@@ -36,15 +36,15 @@ struct FieldArchiveEntries {
 };
 
 // Recognizes the normalized canonical archive path `bin/worldNN/areaNNN.emi` and its area id.
-[[nodiscard]] bool canonical_field_area(std::string_view normalized_path, u32& area) noexcept;
+[[nodiscard]] bool CanonicalFieldArea(std::string_view normalized_path, u32& area) noexcept;
 
 // Finds the unique canonical map, cells, scenes and module entries of a canonical area archive.
-[[nodiscard]] bool canonical_field_entries(const bof3::retail::EmiArchive& archive, u32 area,
-                                           FieldArchiveEntries& entries) noexcept;
+[[nodiscard]] bool CanonicalFieldEntries(const bof3::retail::EmiArchive& archive, u32 area,
+                                         FieldArchiveEntries& entries) noexcept;
 
 // Rebuild only actor operands and direct exit destinations from validated edits.
 // A rejected change leaves the original field module untouched.
-[[nodiscard]] bool apply_field_placement(const FieldPlacement& field, std::span<byte> original,
-                                         std::span<const byte> candidate) noexcept;
+[[nodiscard]] bool ApplyFieldPlacement(const FieldPlacement& field, std::span<byte> original,
+                                       std::span<const byte> candidate) noexcept;
 
 } // namespace bof3::importer

@@ -28,8 +28,8 @@ TEST_CASE("advanced_render: hd2d_sprite_material_shading") {
     mat.alpha_cutout = 0.5f;
 
     // Transparent pixel below cutout is discarded cleanly
-    const Vec4 cut = shade_hd2d_sprite_pixel(mat, Vec4{1.0f, 1.0f, 1.0f, 0.2f}, Vec3{0.0f}, Vec3{0.0f, 0.0f, 1.0f},
-                                             Vec3{0.0f, 1.0f, 1.0f}, Vec3{1.0f, 0.95f, 0.9f}, {}, Vec3{0.1f});
+    const Vec4 cut = ShadeHd2dSpritePixel(mat, Vec4{1.0f, 1.0f, 1.0f, 0.2f}, Vec3{0.0f}, Vec3{0.0f, 0.0f, 1.0f},
+                                          Vec3{0.0f, 1.0f, 1.0f}, Vec3{1.0f, 0.95f, 0.9f}, {}, Vec3{0.1f});
     CHECK(cut.w == doctest::Approx(0.0f));
 
     // Opaque pixel receives palette-LUT albedo + sunlight + local point light + emissive + GI
@@ -37,8 +37,8 @@ TEST_CASE("advanced_render: hd2d_sprite_material_shading") {
         PointLight{Vec3{1.0f, 0.0f, 2.0f}, 10.0f, Vec3{0.2f, 0.6f, 1.0f}, 2.0f, false},
     };
     const Vec4 lit =
-        shade_hd2d_sprite_pixel(mat, Vec4{0.8f, 0.7f, 0.6f, 1.0f}, Vec3{0.0f}, Vec3{0.0f, 0.0f, 1.0f},
-                                Vec3{0.0f, 0.6f, 0.8f}, Vec3{1.0f, 0.95f, 0.85f}, lights, Vec3{0.15f, 0.15f, 0.2f});
+        ShadeHd2dSpritePixel(mat, Vec4{0.8f, 0.7f, 0.6f, 1.0f}, Vec3{0.0f}, Vec3{0.0f, 0.0f, 1.0f},
+                             Vec3{0.0f, 0.6f, 0.8f}, Vec3{1.0f, 0.95f, 0.85f}, lights, Vec3{0.15f, 0.15f, 0.2f});
     CHECK(lit.w == doctest::Approx(1.0f));
     CHECK(lit.x > 0.8f); // includes emissive + sun + GI
     CHECK(lit.z > 0.5f); // includes blue point light
@@ -48,10 +48,10 @@ TEST_CASE("advanced_render: clustered lights include tangent faces and exclude d
     const ClusterGridConfig cfg{2, 2, 2, Vec3{0}, Vec3{2}};
     const std::array lights{PointLight{Vec3{.5f}, .5f}, PointLight{Vec3{1.5f}, .9f}};
     ClusteredLightGrid grid;
-    grid.cull_lights(cfg, lights);
+    grid.CullLights(cfg, lights);
     REQUIRE(grid.total_assignments == 12);
     for (u32 i = 0; i < 8; ++i) {
-        const auto ids = grid.lights_for_cluster(i);
+        const auto ids = grid.LightsForCluster(i);
         const bool touches = i == 0 || i == 1 || i == 2 || i == 4;
         REQUIRE(ids.size() == (touches ? 2 : 1));
         if (touches) CHECK(ids.front() == 0);
@@ -77,23 +77,23 @@ TEST_CASE("advanced_render: clustered_forward_plus_128_lights_and_radiance_casca
     const RadianceCascadesConfig rc_cfg{};
 
     // Warmup once
-    grid.cull_lights(grid_cfg, lights);
-    gi.solve(rc_cfg, lights, emissives);
+    grid.CullLights(grid_cfg, lights);
+    gi.Solve(rc_cfg, lights, emissives);
 
     const auto t0 = std::chrono::steady_clock::now();
-    grid.cull_lights(grid_cfg, lights);
+    grid.CullLights(grid_cfg, lights);
     const auto t1 = std::chrono::steady_clock::now();
-    gi.solve(rc_cfg, lights, emissives);
+    gi.Solve(rc_cfg, lights, emissives);
     const auto t2 = std::chrono::steady_clock::now();
     const f64 cull_ms = std::chrono::duration<f64, std::milli>(t1 - t0).count();
     const f64 rc_ms = std::chrono::duration<f64, std::milli>(t2 - t1).count();
     const f64 total_ms = cull_ms + rc_ms;
 
     CHECK(grid.total_assignments > 144u);
-    const u32 center_cluster = grid.cluster_index_for_pos(Vec3{0.0f, 2.0f, 0.0f});
-    CHECK(!grid.lights_for_cluster(center_cluster).empty());
+    const u32 center_cluster = grid.ClusterIndexForPos(Vec3{0.0f, 2.0f, 0.0f});
+    CHECK(!grid.LightsForCluster(center_cluster).empty());
 
-    const Vec3 irr = gi.sample_irradiance(Vec3{0.0f, 2.0f, 0.0f});
+    const Vec3 irr = gi.SampleIrradiance(Vec3{0.0f, 2.0f, 0.0f});
     CHECK(irr.x > 0.1f);
     CHECK(irr.y > 0.08f);
     CHECK(irr.z > 0.05f);
@@ -106,45 +106,45 @@ TEST_CASE("advanced_render: clustered_forward_plus_128_lights_and_radiance_casca
 
 TEST_CASE("advanced_render: hardware_rtx_ray_queries_live_toggle_no_restart") {
     rhi::Device device;
-    device.set_ray_query_support(true);
-    REQUIRE(device.supports_ray_queries());
+    device.SetRayQuerySupport(true);
+    REQUIRE(device.SupportsRayQueries());
 
     const std::vector<SceneOccluder> occluders{
         SceneOccluder{Vec3{2.0f, 0.0f, -1.0f}, Vec3{4.0f, 4.0f, 1.0f}, Vec3{0.9f, 0.3f, 0.2f}, 0.5f},
     };
     // Shadow ray toward +X hits the occluder; unoccluded lighting differs from RT-shadowed lighting
     const Vec3 base_gi{0.1f, 0.1f, 0.12f};
-    const Vec3 no_rt = evaluate_rtx_lighting(Vec3{0.0f, 1.0f, 0.0f}, Vec3{0.0f, 1.0f, 0.0f}, Vec3{-1.0f, 0.5f, 0.0f},
+    const Vec3 no_rt = EvaluateRtxLighting(Vec3{0.0f, 1.0f, 0.0f}, Vec3{0.0f, 1.0f, 0.0f}, Vec3{-1.0f, 0.5f, 0.0f},
+                                           Vec3{1.0f, 0.0f, 0.0f}, Vec3{2.0f, 2.0f, 2.0f},
+                                           RtxConfig{false, false, false}, occluders, base_gi);
+    const Vec3 with_rt = EvaluateRtxLighting(Vec3{0.0f, 1.0f, 0.0f}, Vec3{0.0f, 1.0f, 0.0f}, Vec3{-1.0f, 0.5f, 0.0f},
                                              Vec3{1.0f, 0.0f, 0.0f}, Vec3{2.0f, 2.0f, 2.0f},
-                                             RtxConfig{false, false, false}, occluders, base_gi);
-    const Vec3 with_rt = evaluate_rtx_lighting(Vec3{0.0f, 1.0f, 0.0f}, Vec3{0.0f, 1.0f, 0.0f}, Vec3{-1.0f, 0.5f, 0.0f},
-                                               Vec3{1.0f, 0.0f, 0.0f}, Vec3{2.0f, 2.0f, 2.0f},
-                                               RtxConfig{true, true, true}, occluders, base_gi);
+                                             RtxConfig{true, true, true}, occluders, base_gi);
     CHECK(with_rt.x != doctest::Approx(no_rt.x));
 
     // Live toggle on the SAME rhi::Device (zero restart!) updates FrameGraph pass structure & frame_hash
     AdvancedHd2dScene scene{};
     scene.light_count = 144u;
-    scene.light_cull_pso = device.create_pipeline(rhi::PipelineDesc{"cull"_id, 1u, "cull"});
-    scene.radiance_cascades_pso = device.create_pipeline(rhi::PipelineDesc{"rc"_id, 2u, "rc"});
-    scene.rtx_rayquery_pso = device.create_pipeline(rhi::PipelineDesc{"rtx"_id, 3u, "rtx"});
-    scene.base_scene.agx_pipeline = device.create_pipeline(rhi::PipelineDesc{"agx"_id, 4u, "agx"});
+    scene.light_cull_pso = device.CreatePipeline(rhi::PipelineDesc{"cull"_id, 1u, "cull"});
+    scene.radiance_cascades_pso = device.CreatePipeline(rhi::PipelineDesc{"rc"_id, 2u, "rc"});
+    scene.rtx_rayquery_pso = device.CreatePipeline(rhi::PipelineDesc{"rtx"_id, 3u, "rtx"});
+    scene.base_scene.agx_pipeline = device.CreatePipeline(rhi::PipelineDesc{"agx"_id, 4u, "agx"});
 
     ModPostPassRegistry mods;
     rhi::ShaderCache cache;
 
     FrameGraph fg_rc;
     scene.gi_tier = GiTier::RadianceCascades;
-    REQUIRE(build_advanced_hd2d_pipeline(fg_rc, device, scene, mods, cache).has_value());
-    (void)fg_rc.compile();
-    const auto stats_rc = fg_rc.execute(device);
+    REQUIRE(BuildAdvancedHd2dPipeline(fg_rc, device, scene, mods, cache).has_value());
+    (void)fg_rc.Compile();
+    const auto stats_rc = fg_rc.Execute(device);
 
     const auto t_rtx0 = std::chrono::steady_clock::now();
     FrameGraph fg_rtx;
     scene.gi_tier = GiTier::HardwareRtx;
-    REQUIRE(build_advanced_hd2d_pipeline(fg_rtx, device, scene, mods, cache).has_value());
-    (void)fg_rtx.compile();
-    const auto stats_rtx = fg_rtx.execute(device);
+    REQUIRE(BuildAdvancedHd2dPipeline(fg_rtx, device, scene, mods, cache).has_value());
+    (void)fg_rtx.Compile();
+    const auto stats_rtx = fg_rtx.Execute(device);
     const auto t_rtx1 = std::chrono::steady_clock::now();
     const f64 rtx_toggle_ms = std::chrono::duration<f64, std::milli>(t_rtx1 - t_rtx0).count();
 
@@ -158,39 +158,39 @@ TEST_CASE("advanced_render: mod_injectable_slang_post_passes_and_hot_reload_unde
     rhi::Device device;
     AdvancedHd2dScene scene{};
     scene.light_count = 128u;
-    scene.light_cull_pso = device.create_pipeline(rhi::PipelineDesc{"cull"_id, 11u, "cull"});
-    scene.radiance_cascades_pso = device.create_pipeline(rhi::PipelineDesc{"rc"_id, 12u, "rc"});
-    scene.base_scene.agx_pipeline = device.create_pipeline(rhi::PipelineDesc{"agx"_id, 13u, "agx"});
+    scene.light_cull_pso = device.CreatePipeline(rhi::PipelineDesc{"cull"_id, 11u, "cull"});
+    scene.radiance_cascades_pso = device.CreatePipeline(rhi::PipelineDesc{"rc"_id, 12u, "rc"});
+    scene.base_scene.agx_pipeline = device.CreatePipeline(rhi::PipelineDesc{"agx"_id, 13u, "agx"});
 
     ModPostPassRegistry mods;
-    mods.register_pass(ModPostPassDesc{"mod.crt"_id, 20, "mods/crt.slang", "float4 ps_main() { return 1; }", true, {}});
-    mods.register_pass(
+    mods.RegisterPass(ModPostPassDesc{"mod.crt"_id, 20, "mods/crt.slang", "float4 ps_main() { return 1; }", true, {}});
+    mods.RegisterPass(
         ModPostPassDesc{"mod.bloom"_id, 10, "mods/bloom.slang", "float4 ps_main() { return 2; }", true, {}});
 
-    const auto ordered = mods.ordered_enabled_passes();
+    const auto ordered = mods.OrderedEnabledPasses();
     REQUIRE(ordered.size() == 2u);
     CHECK(ordered[0]->id == "mod.bloom"_id);
     CHECK(ordered[1]->id == "mod.crt"_id);
 
     rhi::ShaderCache cache;
     FrameGraph fg1;
-    const auto injected1 = build_advanced_hd2d_pipeline(fg1, device, scene, mods, cache);
+    const auto injected1 = BuildAdvancedHd2dPipeline(fg1, device, scene, mods, cache);
     REQUIRE(injected1.has_value());
     CHECK(*injected1 == 2u);
-    (void)fg1.compile();
-    const auto stats1 = fg1.execute(device);
+    (void)fg1.Compile();
+    const auto stats1 = fg1.Execute(device);
     CHECK(stats1.pass_count == 3u); // Hd2dForwardPlusAgx + 2 mod post passes
 
     // Hot-reload modified Slang post pass and verify < 100 ms + updated frame_hash!
     const auto t0 = std::chrono::steady_clock::now();
-    cache.invalidate_path("mods/crt.slang");
-    mods.register_pass(
+    cache.InvalidatePath("mods/crt.slang");
+    mods.RegisterPass(
         ModPostPassDesc{"mod.crt"_id, 20, "mods/crt.slang", "float4 ps_main() { return 0.5; }", true, {}});
     FrameGraph fg2;
-    const auto injected2 = build_advanced_hd2d_pipeline(fg2, device, scene, mods, cache);
+    const auto injected2 = BuildAdvancedHd2dPipeline(fg2, device, scene, mods, cache);
     REQUIRE(injected2.has_value());
-    (void)fg2.compile();
-    const auto stats2 = fg2.execute(device);
+    (void)fg2.Compile();
+    const auto stats2 = fg2.Execute(device);
     const auto t1 = std::chrono::steady_clock::now();
     const f64 reload_ms = std::chrono::duration<f64, std::milli>(t1 - t0).count();
 
@@ -201,7 +201,7 @@ TEST_CASE("advanced_render: mod_injectable_slang_post_passes_and_hot_reload_unde
 }
 
 TEST_CASE("advanced_render: shader_cache_compiles_real_glsl450_to_spirv_and_rejects_dxil") {
-    const auto cache_dir = core::create_private_temp_dir("engine_spv_cache_");
+    const auto cache_dir = core::CreatePrivateTempDir("engine_spv_cache_");
     REQUIRE(cache_dir.has_value());
 
     const Str vs_glsl = R"(#version 450
@@ -229,8 +229,8 @@ void main() {
     // Cold compile via shaderc
     const auto t_cold0 = std::chrono::steady_clock::now();
     rhi::ShaderCache cache(*cache_dir);
-    const auto vs_res = cache.compile_or_load(vs_req);
-    const auto fs_res = cache.compile_or_load(fs_req);
+    const auto vs_res = cache.CompileOrLoad(vs_req);
+    const auto fs_res = cache.CompileOrLoad(fs_req);
     const auto t_cold1 = std::chrono::steady_clock::now();
     const f64 cold_ms = std::chrono::duration<f64, std::milli>(t_cold1 - t_cold0).count();
 
@@ -281,8 +281,8 @@ void main() {
     // Disk .pso cache hit across fresh ShaderCache instance
     rhi::ShaderCache cold_reopen(*cache_dir);
     const auto t_hit0 = std::chrono::steady_clock::now();
-    const auto vs_hit = cold_reopen.compile_or_load(vs_req);
-    const auto fs_hit = cold_reopen.compile_or_load(fs_req);
+    const auto vs_hit = cold_reopen.CompileOrLoad(vs_req);
+    const auto fs_hit = cold_reopen.CompileOrLoad(fs_req);
     const auto t_hit1 = std::chrono::steady_clock::now();
     const f64 hit_ms = std::chrono::duration<f64, std::milli>(t_hit1 - t_hit0).count();
     REQUIRE(vs_hit.has_value());
@@ -296,14 +296,14 @@ void main() {
     const rhi::ShaderCompileRequest bad_req{
         "test.bad"_id, "shaders/bad.frag",       "#version 450\nvoid main() { syntax_error_here }\n",
         "main",        rhi::ShaderTarget::SpirV, rhi::ShaderStage::Fragment};
-    const auto bad_res = cache.compile_or_load(bad_req);
+    const auto bad_res = cache.CompileOrLoad(bad_req);
     CHECK(!bad_res.has_value());
     CHECK(!bad_res.error().empty());
 
     // Dxil remains honestly unimplemented
     const rhi::ShaderCompileRequest dxil_req{"test.dxil"_id, "mods/test.slang", "float4 ps_main() { return 1; }",
                                              "ps_main", rhi::ShaderTarget::Dxil};
-    const auto dxil_res = cache.compile_or_load(dxil_req);
+    const auto dxil_res = cache.CompileOrLoad(dxil_req);
     CHECK(!dxil_res.has_value());
 
     std::cout << "[engine_slang] shaderc_cold_vs_fs_ms=" << cold_ms << " disk_pso_hit_ms=" << hit_ms

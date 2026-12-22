@@ -23,7 +23,7 @@ struct FieldForage {
 
     // Check the leading cell before either edge. A hit stops the sweep even
     // when the pickup failed because there was no free actor slot.
-    static void sweep(f64 x, f64 y, auto probe) {
+    static void Sweep(f64 x, f64 y, auto probe) {
         const f64 column = std::floor(x);
         const f64 row = std::floor(y);
         if (probe(column, row)) return;
@@ -37,7 +37,7 @@ struct FieldForage {
         return roll < 15 ? 2u : 5u;
     };
     u32 quantity{1};
-    [[nodiscard]] bool valid() const noexcept { return advance && coins; }
+    [[nodiscard]] bool Valid() const noexcept { return advance && coins; }
 };
 
 } // namespace bof3

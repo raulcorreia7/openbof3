@@ -27,10 +27,10 @@ inline constexpr u32 kPackFormatVersion = 2u;
 struct PackManifest {
     u32 format_version = 1u;
     Str id;
-    io::version version{};
-    io::version sdk_api_version{};
+    io::Version version{};
+    io::Version sdk_api_version{};
     PackKind kind = PackKind::Mod;
-    std::vector<io::dependency> dependencies;
+    std::vector<io::Dependency> dependencies;
     std::vector<Str> load_after;
     std::vector<Str> conflicts;
     std::vector<Str> replaces;
@@ -75,27 +75,27 @@ inline constexpr u32 kCookManifestFormatVersion = 2u;
 
 struct CookManifest {
     u32 format_version = 0u;
-    std::vector<io::path_alias> aliases; // normalized and sorted by logical path
+    std::vector<io::PathAlias> aliases; // normalized and sorted by logical path
 };
 
-[[nodiscard]] Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text);
+[[nodiscard]] Expected<PackManifest, PackError> ParsePackManifest(StrView toml_text);
 
 // Parses cook_manifest.json (format_version = 1 or 2) and validates alias paths, uniqueness, and acyclicity.
 // For format_version = 2, optional entries sha256 fields are validated as 64 lowercase hex characters.
-[[nodiscard]] Expected<CookManifest, PackError> parse_cook_manifest(StrView json_text);
+[[nodiscard]] Expected<CookManifest, PackError> ParseCookManifest(StrView json_text);
 
 // Wraps a pack mount with validated aliases from its optional cook_manifest.json (format_version = 1 or 2).
 // Returns provider unchanged when cook_manifest.json is absent or defines no aliases.
 // Reads at most min(limit, 64 MiB) bytes.
-[[nodiscard]] Expected<std::shared_ptr<const io::mount>, PackError>
-wrap_pack_mount(std::shared_ptr<const io::mount> provider, Opt<Str>* manifest_text = nullptr,
-                usize limit = std::numeric_limits<usize>::max());
+[[nodiscard]] Expected<std::shared_ptr<const io::Mount>, PackError>
+WrapPackMount(std::shared_ptr<const io::Mount> provider, Opt<Str>* manifest_text = nullptr,
+              usize limit = std::numeric_limits<usize>::max());
 
-[[nodiscard]] Expected<PackPlan, PackProblem>
-resolve_pack_load_order(Span<const PackManifest> packs, io::version current_sdk_version,
-                        io::package_order order = io::package_order::by_level);
+[[nodiscard]] Expected<PackPlan, PackProblem> ResolvePackLoadOrder(Span<const PackManifest> packs,
+                                                                   io::Version current_sdk_version,
+                                                                   io::PackageOrder order = io::PackageOrder::ByLevel);
 
 // Key-level deep merge for TOML data/ and locales/ layers (higher-index layers patch keys without clobbering siblings).
-[[nodiscard]] Expected<Str, PackError> deep_merge_toml_layers(Span<const StrView> toml_layers);
+[[nodiscard]] Expected<Str, PackError> DeepMergeTomlLayers(Span<const StrView> toml_layers);
 
 } // namespace openbof

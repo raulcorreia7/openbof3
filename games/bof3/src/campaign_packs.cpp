@@ -19,11 +19,11 @@ namespace {
 using namespace sim;
 using namespace core;
 
-entt::registry::context& registry_context(const EngineApi* api) {
+entt::registry::context& RegistryContext(const EngineApi* api) {
     return static_cast<entt::registry*>(api->registry)->ctx();
 }
 
-std::expected<void, std::string> validate_campaign(const Session& session, const CampaignData& data) {
+std::expected<void, std::string> ValidateCampaign(const Session& session, const CampaignData& data) {
     if (!session.disc || !session.load_media) {
         if (!data.media.empty()) return std::unexpected("Session does not support media replacements");
         return {};
@@ -37,44 +37,44 @@ std::expected<void, std::string> validate_campaign(const Session& session, const
 } // namespace
 
 // Older hosts pass a single path in the bridge. A world selection takes precedence.
-std::span<const Str> selected_packs(const EngineApi* api, const HostBridge& bridge) {
+std::span<const Str> SelectedPacks(const EngineApi* api, const HostBridge& bridge) {
     if (bridge.perf.vanilla_mode) return {};
-    if (const auto* selection = registry_context(api).find<ModSources>()) return selection->paths;
+    if (const auto* selection = RegistryContext(api).find<ModSources>()) return selection->paths;
     if (bridge.mod_path.empty()) return {};
     return {&bridge.mod_path, 1};
 }
 
-std::expected<CampaignData, std::string> prepare_campaign(const EngineApi* api, const HostBridge& host) {
-    auto& ctx = registry_context(api);
+std::expected<CampaignData, std::string> PrepareCampaign(const EngineApi* api, const HostBridge& host) {
+    auto& ctx = RegistryContext(api);
     auto& world = *static_cast<SimWorld*>(api->world);
     const auto* snapshot = ctx.find<ModStateSnapshot>();
     if (auto* pack = ctx.find<PackState>()) {
-        return CampaignData::prepare(selected_packs(api, host), world, pack->mods.candidate_state(snapshot));
+        return CampaignData::Prepare(SelectedPacks(api, host), world, pack->mods.CandidateState(snapshot));
     }
-    return CampaignData::prepare(selected_packs(api, host), world, snapshot ? *snapshot : ModStateSnapshot{});
+    return CampaignData::Prepare(SelectedPacks(api, host), world, snapshot ? *snapshot : ModStateSnapshot{});
 }
 
-std::expected<void, std::string> apply_campaign_data(const EngineApi* api, CampaignData&& data) {
-    auto& ctx = registry_context(api);
+std::expected<void, std::string> ApplyCampaignData(const EngineApi* api, CampaignData&& data) {
+    auto& ctx = RegistryContext(api);
     auto& pack = ctx.get<PackState>();
     auto& combat = ctx.get<CombatFormulas>();
     auto& encounters = ctx.get<FieldControls>().encounters;
     auto* preview = ctx.find<DialoguePreview>();
-    if (preview && data.dialogue && !preview->accepts(*data.dialogue))
+    if (preview && data.dialogue && !preview->Accepts(*data.dialogue))
         return std::unexpected("Dialogue: cannot replace the active story with pack '" + data.dialogue->pack_id + "'");
 
     std::optional<ModStateSnapshot> preserved;
-    if (const auto* host_state = ctx.find<ModStateSnapshot>(); host_state && pack.mods.active() && !data.control)
-        preserved = pack.mods.candidate_state(host_state);
+    if (const auto* host_state = ctx.find<ModStateSnapshot>(); host_state && pack.mods.Active() && !data.control)
+        preserved = pack.mods.CandidateState(host_state);
 
     const auto& session = *static_cast<const Session*>(ctx.get<HostBridge>().content.data.get());
-    auto validate = [&] { return validate_campaign(session, data); };
-    if (auto applied = pack.mods.commit(std::move(data.control), combat, encounters, ctx, validate); !applied)
+    auto validate = [&] { return ValidateCampaign(session, data); };
+    if (auto applied = pack.mods.Commit(std::move(data.control), combat, encounters, ctx, validate); !applied)
         return applied;
 
-    pack.loaded = !selected_packs(api, ctx.get<HostBridge>()).empty();
+    pack.loaded = !SelectedPacks(api, ctx.get<HostBridge>()).empty();
     if (preview) {
-        auto applied = data.dialogue ? preview->choose_pack(std::move(*data.dialogue)) : preview->clear();
+        auto applied = data.dialogue ? preview->ChoosePack(std::move(*data.dialogue)) : preview->clear();
         if (!applied) return std::unexpected("Dialogue: " + applied.error());
     }
     ctx.get<CampaignCatalog>() = std::move(data.catalog);
@@ -87,8 +87,8 @@ std::expected<void, std::string> apply_campaign_data(const EngineApi* api, Campa
     combat.escape_bonuses = data.escape_bonuses;
     combat.progression = data.progression;
     if (auto* host_state = ctx.find<ModStateSnapshot>()) {
-        if (pack.mods.active()) {
-            pack.mods.publish_snapshot(*host_state);
+        if (pack.mods.Active()) {
+            pack.mods.PublishSnapshot(*host_state);
         } else if (preserved) {
             *host_state = std::move(*preserved);
         }
@@ -96,17 +96,17 @@ std::expected<void, std::string> apply_campaign_data(const EngineApi* api, Campa
     return {};
 }
 
-void reload_packs(const EngineApi* api, HostBridge& host) {
-    const auto* selection = registry_context(api).find<ModSources>();
+void ReloadPacks(const EngineApi* api, HostBridge& host) {
+    const auto* selection = RegistryContext(api).find<ModSources>();
     if (host.perf.vanilla_mode ||
-        (!selection && host.mod_path.empty() && !registry_context(api).get<PackState>().loaded))
+        (!selection && host.mod_path.empty() && !RegistryContext(api).get<PackState>().loaded))
         return;
-    auto data = prepare_campaign(api, host);
+    auto data = PrepareCampaign(api, host);
     if (!data) {
         host.frame.status_banner = "Campaign mod: " + data.error();
         return;
     }
-    if (auto result = apply_campaign_data(api, std::move(*data)); !result) {
+    if (auto result = ApplyCampaignData(api, std::move(*data)); !result) {
         host.frame.status_banner = "Campaign mod: " + result.error();
         return;
     }

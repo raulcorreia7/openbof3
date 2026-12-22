@@ -75,7 +75,7 @@ struct FieldRequests {
         return in.start_pressed;
     };
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return can_accept && leader_switch && menu_request && camera_look && scene_camera;
     }
 };

@@ -41,15 +41,15 @@ struct WalkDispatch {
         void (*redirect)(Target);
     };
 
-    static constexpr Axis across(Axis axis) noexcept {
+    static constexpr Axis Across(Axis axis) noexcept {
         return axis == Axis::Horizontal ? Axis::Vertical : Axis::Horizontal;
     }
-    static constexpr bool horizontal(Facing facing) noexcept {
+    static constexpr bool IsHorizontal(Facing facing) noexcept {
         return facing == Facing::East || facing == Facing::West;
     }
-    static constexpr bool blocked(Cell cell) noexcept { return cell.kind == Kind::Blocked || cell.kind == Kind::Layer; }
+    static constexpr bool Blocked(Cell cell) noexcept { return cell.kind == Kind::Blocked || cell.kind == Kind::Layer; }
 
-    static Terrain corner(const Effects& fx, Actor start, Target target) {
+    static Terrain Corner(const Effects& fx, Actor start, Target target) {
         using enum Axis;
         fx.stage(start.wide, Row::Corner, Horizontal);
         if (fx.cell(Slot::Center).kind == Kind::Ladder) return Terrain::Jump;
@@ -67,7 +67,7 @@ struct WalkDispatch {
             const bool horizontal_exit = fx.cell(Slot::Second).kind == Kind::Exit;
             if (vertical_exit && (actor.facing == Facing::North || actor.facing == Facing::South))
                 return fx.exit(Slot::First);
-            if (horizontal_exit && horizontal(actor.facing)) return fx.exit(Slot::Second);
+            if (horizontal_exit && IsHorizontal(actor.facing)) return fx.exit(Slot::Second);
             if (vertical_exit || horizontal_exit) {
                 fx.face(start.facing);
                 fx.snap(vertical_exit ? Vertical : Horizontal);
@@ -78,27 +78,27 @@ struct WalkDispatch {
             fx.redirect(target);
         else
             for (const auto axis : {Horizontal, Vertical}) {
-                if (!WalkSteering::diagonal(fx.read().facing)) break;
+                if (!WalkSteering::Diagonal(fx.read().facing)) break;
                 if (fx.high(target, axis, Height::Crossing)) {
-                    fx.snap(across(axis));
+                    fx.snap(Across(axis));
                     return Terrain::Open;
                 }
             }
         return Terrain::Step;
     }
 
-    static Terrain leading(const Effects& fx, bool wide, Axis axis, Target target) {
+    static Terrain Leading(const Effects& fx, bool wide, Axis axis, Target target) {
         fx.stage(wide, Row::Leading, axis);
         const auto cell = fx.cell(Slot::Center);
         if (cell.kind == Kind::Ladder) return Terrain::Jump;
         if (wide && cell.kind == Kind::Ledge) return Terrain::Climb;
         if (cell.kind == Kind::Blocked || (wide && cell.kind == Kind::Layer)) return Terrain::Wall;
         if (cell.kind == Kind::Exit) return fx.exit(Slot::Center);
-        if (wide && fx.high(target, across(axis), Height::Forward)) return Terrain::Wall;
+        if (wide && fx.high(target, Across(axis), Height::Forward)) return Terrain::Wall;
         return Terrain::Step;
     }
 
-    static Terrain slide(const Effects& fx, bool wide, Axis axis, Target target) {
+    static Terrain Slide(const Effects& fx, bool wide, Axis axis, Target target) {
         fx.stage(wide, Row::Offset, axis);
         const auto cell = fx.cell(Slot::Center);
         if (cell.kind == Kind::Ladder && (wide || axis == Axis::Horizontal)) return Terrain::Jump;
@@ -106,30 +106,30 @@ struct WalkDispatch {
             fx.snap(axis);
             return Terrain::Climb;
         }
-        const auto side = across(axis);
-        if (blocked(cell)) fx.snap(side);
+        const auto side = Across(axis);
+        if (Blocked(cell)) fx.snap(side);
         if (fx.cell(Slot::Center).kind == Kind::Exit) {
-            if (WalkSteering::diagonal(fx.read().facing)) fx.snap(axis);
+            if (WalkSteering::Diagonal(fx.read().facing)) fx.snap(axis);
             return fx.exit(Slot::Center);
         }
         if (wide) {
             for (const auto probe : {Height::Forward, Height::Reverse}) {
-                if (!WalkSteering::diagonal(fx.read().facing)) break;
+                if (!WalkSteering::Diagonal(fx.read().facing)) break;
                 if (fx.high(target, side, probe)) fx.snap(side);
             }
         }
         return Terrain::Step;
     }
 
-    static bool obstructed(const Effects& fx, bool wide, Axis axis, Cell cell, Facing negative) {
-        const auto positive = WalkSteering::opposite(negative);
+    static bool Obstructed(const Effects& fx, bool wide, Axis axis, Cell cell, Facing negative) {
+        const auto positive = WalkSteering::Opposite(negative);
         if (wide) {
             const auto middle = axis == Axis::Horizontal ? Slot::RawX : Slot::RawY;
             if (cell.kind == Kind::Layer && fx.cell(middle).kind == Kind::Layer) return true;
             if (fx.cell(Slot::Middle).kind == Kind::Blocked || fx.avoid(axis, true, negative, {Kind::Blocked}))
                 return true;
-            constexpr Cell passage{Kind::Exit, WalkCells::Passage};
-            return fx.avoid(axis, true, fx.cell(Slot::Middle) == passage ? positive : negative, passage);
+            constexpr Cell kPassage{Kind::Exit, WalkCells::Passage};
+            return fx.avoid(axis, true, fx.cell(Slot::Middle) == kPassage ? positive : negative, kPassage);
         }
         if (cell.kind == Kind::Layer) return true;
         if (fx.avoid(axis, false, positive, {Kind::Blocked}) || fx.avoid(axis, false, positive, {Kind::Ledge}))
@@ -140,46 +140,46 @@ struct WalkDispatch {
         return false;
     }
 
-    static Terrain offset(const Effects& fx, bool wide, Axis axis, Target target) {
+    static Terrain Offset(const Effects& fx, bool wide, Axis axis, Target target) {
         fx.stage(wide, wide ? Row::Spread : Row::Offset, axis);
         const auto cell = fx.cell(Slot::Center);
         if (cell.kind == Kind::Ladder) return Terrain::Jump;
         if (cell.kind == Kind::Ledge) return Terrain::Climb;
         const auto negative = axis == Axis::Horizontal ? Facing::North : Facing::West;
-        if (blocked(cell)) {
-            if (obstructed(fx, wide, axis, cell, negative)) return Terrain::Wall;
+        if (Blocked(cell)) {
+            if (Obstructed(fx, wide, axis, cell, negative)) return Terrain::Wall;
             if (!wide) return axis == Axis::Horizontal ? Terrain::Step : Terrain::Open;
         }
         if (fx.cell(Slot::Center).kind == Kind::Exit) return fx.exit(Slot::Center);
-        const auto side = across(axis);
+        const auto side = Across(axis);
         if (fx.high(target, side, wide ? Height::Forward : Height::Offset))
             fx.face(negative);
         else if (wide && fx.high(target, side, Height::Reverse))
-            fx.face(WalkSteering::opposite(negative));
+            fx.face(WalkSteering::Opposite(negative));
         else
             return Terrain::Step;
         return Terrain::Open;
     }
 
-    static Terrain choose(const Effects& fx) {
+    static Terrain Choose(const Effects& fx) {
         const auto start = fx.read();
         const bool wide = start.wide;
         if (start.bypass || (start.offset_x != wide && start.offset_y != wide)) return Terrain::Open;
         if (start.facing >= Facing::None) return Terrain::Wall;
         const auto target = fx.fill(wide);
         const auto actor = fx.read();
-        const bool diagonal = WalkSteering::diagonal(actor.facing);
-        const auto travel = horizontal(actor.facing) ? Axis::Horizontal : Axis::Vertical;
+        const bool diagonal = WalkSteering::Diagonal(actor.facing);
+        const auto travel = IsHorizontal(actor.facing) ? Axis::Horizontal : Axis::Vertical;
         if (actor.offset_x == wide && actor.offset_y == wide)
-            return diagonal ? corner(fx, start, target) : leading(fx, wide, travel, target);
+            return diagonal ? Corner(fx, start, target) : Leading(fx, wide, travel, target);
 
         const bool along_x = actor.offset_x && !actor.offset_y;
         const auto axis = along_x == wide ? Axis::Horizontal : Axis::Vertical;
-        if (diagonal) return slide(fx, wide, axis, target);
+        if (diagonal) return Slide(fx, wide, axis, target);
         if (travel != axis) return Terrain::Step;
-        return offset(fx, wide, axis, target);
+        return Offset(fx, wide, axis, target);
     }
-    decltype(&choose) dispatch{choose};
+    decltype(&Choose) dispatch{Choose};
 
     enum class Phase : u8 { Impact, Blink };
     struct FloorEffects {
@@ -199,9 +199,9 @@ struct WalkDispatch {
 
     // The initial knockback spends a tick before moving. Later ticks move
     // first and expire velocity only after the final movement callback.
-    static void impact(const FloorEffects& fx, u32 ticks) {
+    static void Impact(const FloorEffects& fx, u32 ticks) {
         const auto saved = fx.prepare();
-        const auto terrain = fx.probe(WalkSteering::opposite(saved));
+        const auto terrain = fx.probe(WalkSteering::Opposite(saved));
         if (terrain != Terrain::Open && terrain != Terrain::Step)
             fx.clear(false);
         else if (fx.occupied())
@@ -215,9 +215,9 @@ struct WalkDispatch {
         fx.flash(saved, ticks);
     }
 
-    static void react(Phase phase, u32 ticks, const FloorEffects& fx) {
+    static void React(Phase phase, u32 ticks, const FloorEffects& fx) {
         if (phase == Phase::Impact) {
-            impact(fx, ticks);
+            Impact(fx, ticks);
             return;
         }
         if (fx.moving()) {
@@ -231,7 +231,7 @@ struct WalkDispatch {
             fx.display(0, false, true);
     }
     u32 blink_ticks{8};
-    decltype(&react) damage{react};
+    decltype(&React) damage{React};
 };
 
 } // namespace bof3

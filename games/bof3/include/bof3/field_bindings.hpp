@@ -14,7 +14,7 @@ struct FieldBindings {
     CameraOrbit* orbit{};
     CameraOrbit::Effect (*advance_orbit)(CameraOrbit&, CameraOrbit::Range, CameraOrbit::Input) noexcept =
         [](CameraOrbit& orbit, CameraOrbit::Range range, CameraOrbit::Input input) noexcept {
-            return orbit.advance(range, input);
+            return orbit.Advance(range, input);
         };
     const PartyRoster* roster{};
     const FieldControls* rules{};
@@ -22,13 +22,13 @@ struct FieldBindings {
     TurnRamps* turns{};
     WalkingParty walkers{};
 
-    [[nodiscard]] auto resources(this auto& self) noexcept {
+    [[nodiscard]] auto Resources(this auto& self) noexcept {
         return std::tie(self.orbit, self.roster, self.rules, self.pace, self.turns);
     }
 
-    [[nodiscard]] bool valid() const noexcept {
-        return orbit && advance_orbit && roster && roster->valid() && pace && rules && rules->valid() && turns &&
-               walkers.valid();
+    [[nodiscard]] bool Valid() const noexcept {
+        return orbit && advance_orbit && roster && roster->Valid() && pace && rules && rules->Valid() && turns &&
+               walkers.Valid();
     }
 };
 

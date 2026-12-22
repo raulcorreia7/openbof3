@@ -69,18 +69,18 @@ constexpr std::array<EntityKindAliasEntry, 27> kEntityKindAliases = {{
     {"prop", CustomEntityKind::Decoration},
 }};
 
-[[nodiscard]] bool is_in_area_bounds(Vec2 pos, u32 width, u32 height) noexcept {
+[[nodiscard]] bool IsInAreaBounds(Vec2 pos, u32 width, u32 height) noexcept {
     return std::isfinite(pos.x) && std::isfinite(pos.y) && pos.x >= 0.0f && pos.y >= 0.0f &&
            pos.x < static_cast<f32>(width) && pos.y < static_cast<f32>(height);
 }
 
-[[nodiscard]] bool is_valid_trigger_bounds(const CustomAreaTrigger& trig, u32 width, u32 height) noexcept {
+[[nodiscard]] bool IsValidTriggerBounds(const CustomAreaTrigger& trig, u32 width, u32 height) noexcept {
     return std::isfinite(trig.size.x) && std::isfinite(trig.size.y) && trig.size.x > 0.0f && trig.size.y > 0.0f &&
-           is_in_area_bounds(trig.position, width, height);
+           IsInAreaBounds(trig.position, width, height);
 }
 
-void validate_area_region(const CustomAreaSpec& spec, const CustomAreaRegion& region,
-                          std::vector<ValidationIssue>& issues) {
+void ValidateAreaRegion(const CustomAreaSpec& spec, const CustomAreaRegion& region,
+                        std::vector<ValidationIssue>& issues) {
     if (region.w == 0u || region.h == 0u) {
         issues.push_back({ValidationSeverity::Error, "custom_area_region", region.id, "size",
                           "region width and height must be positive"});
@@ -97,9 +97,9 @@ void validate_area_region(const CustomAreaSpec& spec, const CustomAreaRegion& re
     }
 }
 
-void validate_area_entity(const CustomAreaSpec& spec, const CustomAreaEntity& entity,
-                          std::vector<ValidationIssue>& issues) {
-    if (!is_in_area_bounds(entity.position, spec.width, spec.height)) {
+void ValidateAreaEntity(const CustomAreaSpec& spec, const CustomAreaEntity& entity,
+                        std::vector<ValidationIssue>& issues) {
+    if (!IsInAreaBounds(entity.position, spec.width, spec.height)) {
         issues.push_back({ValidationSeverity::Error, "custom_area_entity", entity.id, "position",
                           "entity position is out of custom area bounds"});
     }
@@ -117,9 +117,9 @@ void validate_area_entity(const CustomAreaSpec& spec, const CustomAreaEntity& en
     }
 }
 
-void validate_area_trigger(const CustomAreaSpec& spec, const CustomAreaTrigger& trig,
-                           std::vector<ValidationIssue>& issues) {
-    if (!is_valid_trigger_bounds(trig, spec.width, spec.height)) {
+void ValidateAreaTrigger(const CustomAreaSpec& spec, const CustomAreaTrigger& trig,
+                         std::vector<ValidationIssue>& issues) {
+    if (!IsValidTriggerBounds(trig, spec.width, spec.height)) {
         issues.push_back({ValidationSeverity::Error, "custom_area_trigger", trig.id, "bounds",
                           "trigger position/size is invalid or out of bounds"});
     }
@@ -127,21 +127,21 @@ void validate_area_trigger(const CustomAreaSpec& spec, const CustomAreaTrigger& 
 
 } // namespace
 
-StrView custom_entity_kind_name(CustomEntityKind kind) noexcept {
+StrView CustomEntityKindName(CustomEntityKind kind) noexcept {
     for (const EntityKindNameEntry& entry : kEntityKindNames) {
         if (entry.kind == kind) return entry.name;
     }
     return "actor";
 }
 
-Opt<CustomEntityKind> parse_custom_entity_kind(StrView name) noexcept {
+Opt<CustomEntityKind> ParseCustomEntityKind(StrView name) noexcept {
     for (const EntityKindAliasEntry& entry : kEntityKindAliases) {
         if (entry.name == name) return entry.kind;
     }
     return std::nullopt;
 }
 
-Opt<CustomRampDir> parse_custom_ramp_dir(StrView name) noexcept {
+Opt<CustomRampDir> ParseCustomRampDir(StrView name) noexcept {
     if (name.empty() || name == "none") return CustomRampDir::None;
     if (name == "north" || name == "up") return CustomRampDir::North;
     if (name == "south" || name == "down") return CustomRampDir::South;
@@ -150,8 +150,8 @@ Opt<CustomRampDir> parse_custom_ramp_dir(StrView name) noexcept {
     return std::nullopt;
 }
 
-std::array<f32, 4> compute_ramp_corners(CustomRampDir dir, u32 dx, u32 dy, u32 w, u32 h, f32 start_h,
-                                        f32 end_h) noexcept {
+std::array<f32, 4> ComputeRampCorners(CustomRampDir dir, u32 dx, u32 dy, u32 w, u32 h, f32 start_h,
+                                      f32 end_h) noexcept {
     if (dir == CustomRampDir::None || w == 0u || h == 0u) {
         return {start_h, start_h, start_h, start_h};
     }
@@ -192,7 +192,7 @@ std::array<f32, 4> compute_ramp_corners(CustomRampDir dir, u32 dx, u32 dy, u32 w
     return {start_h, start_h, start_h, start_h};
 }
 
-std::vector<ValidationIssue> validate_custom_area(const CustomAreaSpec& spec) {
+std::vector<ValidationIssue> ValidateCustomArea(const CustomAreaSpec& spec) {
     std::vector<ValidationIssue> issues;
     if (spec.id.empty()) {
         issues.push_back({ValidationSeverity::Error, "custom_area", spec.id, "id", "custom area id must not be empty"});
@@ -211,18 +211,18 @@ std::vector<ValidationIssue> validate_custom_area(const CustomAreaSpec& spec) {
         issues.push_back({ValidationSeverity::Error, "custom_area", spec.id, "dimensions",
                           "custom area dimensions overflow u32 cell count"});
     }
-    if (!is_in_area_bounds(spec.spawn, spec.width, spec.height)) {
+    if (!IsInAreaBounds(spec.spawn, spec.width, spec.height)) {
         issues.push_back({ValidationSeverity::Error, "custom_area", spec.id, "spawn",
                           "custom area spawn position is out of bounds"});
     }
     for (const CustomAreaRegion& region : spec.regions) {
-        validate_area_region(spec, region, issues);
+        ValidateAreaRegion(spec, region, issues);
     }
     for (const CustomAreaEntity& entity : spec.entities) {
-        validate_area_entity(spec, entity, issues);
+        ValidateAreaEntity(spec, entity, issues);
     }
     for (const CustomAreaTrigger& trig : spec.triggers) {
-        validate_area_trigger(spec, trig, issues);
+        ValidateAreaTrigger(spec, trig, issues);
     }
     return issues;
 }

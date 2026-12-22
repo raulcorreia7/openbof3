@@ -18,12 +18,12 @@ constexpr Vec4 kDialogueChoiceColor{0.92f, 0.94f, 1.0f, 1.0f};
 constexpr Vec4 kDialogueSelectedColor{1.0f, 0.96f, 0.62f, 1.0f};
 constexpr Vec4 kDialogueDisabledColor{0.55f, 0.57f, 0.62f, 1.0f};
 
-void draw_lines(RenderFrameOutput& frame, f32 x, f32& y, f32 height, f32 step, StrView text, Vec4 color, u32 layer) {
+void DrawLines(RenderFrameOutput& frame, f32 x, f32& y, f32 height, f32 step, StrView text, Vec4 color, u32 layer) {
     usize start = 0u;
     for (;;) {
         const usize end = text.find('\n', start);
         const StrView line = end == StrView::npos ? text.substr(start) : text.substr(start, end - start);
-        if (!line.empty()) label(frame, x, y, height, line, color, layer);
+        if (!line.empty()) Label(frame, x, y, height, line, color, layer);
         y += step;
         if (end == StrView::npos) break;
         start = end + 1u;
@@ -33,100 +33,100 @@ void draw_lines(RenderFrameOutput& frame, f32 x, f32& y, f32 height, f32 step, S
 } // namespace
 
 DialogueSession::DialogueSession(ScenarioState& scenario, FlagStore& flags, u32 stock_flags, std::string_view locale)
-    : bundle_(scenario, flags, stock_flags, locale) {
-    bundle_.menu().choices_per_page = 3u;
+    : m_bundle(scenario, flags, stock_flags, locale) {
+    m_bundle.Menu().choices_per_page = 3u;
 }
 
-void DialogueSession::set_text_resolver(DialogueContext::ResolveText resolver, void* user) {
-    bundle_.set_text_resolver(resolver, user);
+void DialogueSession::SetTextResolver(DialogueContext::ResolveText resolver, void* user) {
+    m_bundle.SetTextResolver(resolver, user);
 }
 
-bool DialogueSession::set_locale(std::string_view locale) {
-    return bundle_.set_locale(locale);
+bool DialogueSession::SetLocale(std::string_view locale) {
+    return m_bundle.SetLocale(locale);
 }
 
-void DialogueSession::declare_story(std::string_view path) {
-    path_.assign(path);
+void DialogueSession::DeclareStory(std::string_view path) {
+    m_path.assign(path);
 }
 
-std::expected<void, std::string> DialogueSession::load(const io::vfs& library, std::string_view path, usize max_bytes) {
+std::expected<void, std::string> DialogueSession::Load(const io::Vfs& library, std::string_view path, usize max_bytes) {
     if (path.empty()) {
-        path_.clear();
-        max_bytes_ = max_bytes;
+        m_path.clear();
+        m_max_bytes = max_bytes;
         return {};
     }
-    auto result = bundle_.load(library, path, max_bytes);
+    auto result = m_bundle.Load(library, path, max_bytes);
     if (!result) return result;
-    path_.assign(path);
-    max_bytes_ = max_bytes;
-    dismissed_ = false;
+    m_path.assign(path);
+    m_max_bytes = max_bytes;
+    m_dismissed = false;
     return {};
 }
 
-std::expected<void, std::string> DialogueSession::load(const io::vfs& library) {
-    if (path_.empty()) return {};
-    auto result = bundle_.load(library, path_, max_bytes_);
+std::expected<void, std::string> DialogueSession::Load(const io::Vfs& library) {
+    if (m_path.empty()) return {};
+    auto result = m_bundle.Load(library, m_path, m_max_bytes);
     if (!result) return result;
-    dismissed_ = false;
+    m_dismissed = false;
     return {};
 }
 
-std::expected<void, std::string> DialogueSession::reload(const io::vfs& library, std::string_view path, usize max_bytes,
+std::expected<void, std::string> DialogueSession::Reload(const io::Vfs& library, std::string_view path, usize max_bytes,
                                                          const DialogueCursor* resume_at) {
     if (path.empty()) {
-        path_.clear();
-        max_bytes_ = max_bytes;
+        m_path.clear();
+        m_max_bytes = max_bytes;
         return {};
     }
-    auto result = bundle_.reload(library, path, max_bytes, resume_at);
+    auto result = m_bundle.Reload(library, path, max_bytes, resume_at);
     if (!result) return result;
-    path_.assign(path);
-    max_bytes_ = max_bytes;
-    if (resume_at != nullptr) dismissed_ = false;
+    m_path.assign(path);
+    m_max_bytes = max_bytes;
+    if (resume_at != nullptr) m_dismissed = false;
     return {};
 }
 
-std::expected<void, std::string> DialogueSession::reload(const io::vfs& library) {
-    if (path_.empty()) return {};
-    auto result = bundle_.reload(library, path_, max_bytes_);
+std::expected<void, std::string> DialogueSession::Reload(const io::Vfs& library) {
+    if (m_path.empty()) return {};
+    auto result = m_bundle.Reload(library, m_path, m_max_bytes);
     if (!result) return result;
     return {};
 }
 
-bool DialogueSession::presenting() const noexcept {
-    if (dismissed_ || !bundle_.loaded()) return false;
-    return DialogueMenu::mode(bundle_.frame()) != DialogueMenu::Mode::Closed;
+bool DialogueSession::Presenting() const noexcept {
+    if (m_dismissed || !m_bundle.Loaded()) return false;
+    return DialogueMenu::CurrentMode(m_bundle.Frame()) != DialogueMenu::Mode::Closed;
 }
 
-bool DialogueSession::start() {
-    if (!bundle_.loaded()) return false;
-    dismissed_ = false;
-    return bundle_.start();
+bool DialogueSession::Start() {
+    if (!m_bundle.Loaded()) return false;
+    m_dismissed = false;
+    return m_bundle.Start();
 }
 
-bool DialogueSession::advance() {
-    if (!bundle_.loaded()) return false;
-    return bundle_.advance();
+bool DialogueSession::Advance() {
+    if (!m_bundle.Loaded()) return false;
+    return m_bundle.Advance();
 }
 
-bool DialogueSession::choose(std::string_view choice_id) {
-    if (!bundle_.loaded()) return false;
-    return bundle_.choose(choice_id);
+bool DialogueSession::Choose(std::string_view choice_id) {
+    if (!m_bundle.Loaded()) return false;
+    return m_bundle.Choose(choice_id);
 }
 
-bool DialogueSession::resume(const DialogueCursor& cursor) {
-    if (!bundle_.loaded()) return false;
-    if (!bundle_.resume(cursor)) return false;
-    dismissed_ = false;
+bool DialogueSession::Resume(const DialogueCursor& cursor) {
+    if (!m_bundle.Loaded()) return false;
+    if (!m_bundle.Resume(cursor)) return false;
+    m_dismissed = false;
     return true;
 }
 
-bool DialogueSession::refresh() {
-    return bundle_.refresh();
+bool DialogueSession::Refresh() {
+    return m_bundle.Refresh();
 }
 
-bool DialogueSession::tick(const sim::InputSnapshot& input) {
-    if (!presenting()) return false;
+bool DialogueSession::Tick(const sim::InputSnapshot& input) {
+    if (!Presenting()) return false;
     const u32 pressed = input.pressed_mask & kDialogueInputMask;
     if (pressed == 0u) return false;
 
@@ -138,17 +138,17 @@ bool DialogueSession::tick(const sim::InputSnapshot& input) {
     };
     if (menu_input.up && menu_input.down) menu_input.up = menu_input.down = false;
 
-    const DialogueMenu::Step step = bundle_.menu_step(menu_input);
+    const DialogueMenu::Step step = m_bundle.MenuStep(menu_input);
     switch (step.action) {
     case DialogueMenu::Action::Advance:
-        (void)bundle_.advance();
+        (void)m_bundle.Advance();
         break;
     case DialogueMenu::Action::Choose:
-        (void)bundle_.choose(step.choice_id);
+        (void)m_bundle.Choose(step.choice_id);
         break;
     case DialogueMenu::Action::Cancel:
     case DialogueMenu::Action::Close:
-        dismissed_ = true;
+        m_dismissed = true;
         break;
     case DialogueMenu::Action::Page:
     case DialogueMenu::Action::Wait:
@@ -157,32 +157,32 @@ bool DialogueSession::tick(const sim::InputSnapshot& input) {
     return true;
 }
 
-void DialogueSession::render(RenderFrameOutput& frame, std::span<const RenderImage> art, f32 ratio) const {
-    if (!presenting()) return;
+void DialogueSession::Render(RenderFrameOutput& frame, std::span<const RenderImage> art, f32 ratio) const {
+    if (!Presenting()) return;
 
-    const DialogueFrame& current = bundle_.frame();
-    const DialogueMenu::Mode mode = DialogueMenu::mode(current);
+    const DialogueFrame& current = m_bundle.Frame();
+    const DialogueMenu::Mode mode = DialogueMenu::CurrentMode(current);
     const ViewportCanvas canvas = MakeViewportCanvas(ratio);
-    const f32 x = canvas.x(16.0f);
-    const f32 y = canvas.y(120.0f);
-    draw_window_art(frame, art, ratio, x, y, canvas.w(288.0f), canvas.h(108.0f), panel_layer, false);
+    const f32 x = canvas.X(16.0f);
+    const f32 y = canvas.Y(120.0f);
+    DrawWindowArt(frame, art, ratio, x, y, canvas.W(288.0f), canvas.H(108.0f), kPanelLayer, false);
 
-    const f32 left = x + canvas.w(12.0f);
-    const f32 line_height = canvas.h(12.0f);
-    const f32 line_step = canvas.h(16.0f);
-    f32 cursor_y = y + canvas.h(10.0f);
+    const f32 left = x + canvas.W(12.0f);
+    const f32 line_height = canvas.H(12.0f);
+    const f32 line_step = canvas.H(16.0f);
+    f32 cursor_y = y + canvas.H(10.0f);
     if (!current.speaker.empty()) {
-        label(frame, left, cursor_y, line_height, current.speaker, kDialogueSpeakerColor, text_layer);
+        Label(frame, left, cursor_y, line_height, current.speaker, kDialogueSpeakerColor, kTextLayer);
         cursor_y += line_step;
     }
-    const DialogueMenu::PageView page = bundle_.page();
-    draw_lines(frame, left, cursor_y, line_height, line_step, page.text, kDialogueTextColor, text_layer);
+    const DialogueMenu::PageView page = m_bundle.Page();
+    DrawLines(frame, left, cursor_y, line_height, line_step, page.text, kDialogueTextColor, kTextLayer);
 
     if (mode != DialogueMenu::Mode::Choices) return;
-    const DialogueMenu::ChoiceView choices = bundle_.choices();
+    const DialogueMenu::ChoiceView choices = m_bundle.Choices();
     if (!choices.open) return;
 
-    const f32 choice_x = left + canvas.w(12.0f);
+    const f32 choice_x = left + canvas.W(12.0f);
     for (usize i = 0u; i < choices.items.size(); ++i) {
         const DialogueChoiceView& item = choices.items[i];
         const bool selected = choices.first + i == choices.selected;
@@ -191,9 +191,9 @@ void DialogueSession::render(RenderFrameOutput& frame, std::span<const RenderIma
             color = kDialogueDisabledColor;
         else if (selected)
             color = kDialogueSelectedColor;
-        if (selected) draw_cursor_art(frame, art, ratio, left, cursor_y, line_height, cursor_layer);
+        if (selected) DrawCursorArt(frame, art, ratio, left, cursor_y, line_height, kCursorLayer);
         const StrView text = item.text.empty() ? StrView{item.text_key} : StrView{item.text};
-        label(frame, choice_x, cursor_y, line_height, text, color, text_layer);
+        Label(frame, choice_x, cursor_y, line_height, text, color, kTextLayer);
         cursor_y += line_step;
     }
 }

@@ -18,14 +18,14 @@ struct BattleMembersFixture {
     PartyGather gather{};
     bool formed{};
 
-    [[nodiscard]] bool position(Point offset, u32 direction, Point* output) const noexcept {
+    [[nodiscard]] bool Position(Point offset, u32 direction, Point* output) const noexcept {
         if (!formed) return false;
-        const auto at = BattleMemberRules::locate(formation, offset, direction);
+        const auto at = BattleMemberRules::Locate(formation, offset, direction);
         if (output) *output = at;
         return true;
     }
 
-    [[nodiscard]] bool append(u32 character, u32 slot, Point position) noexcept {
+    [[nodiscard]] bool Append(u32 character, u32 slot, Point position) noexcept {
         if (!formed) return false;
         bool found = false;
         u32 order = 0;
@@ -35,7 +35,7 @@ struct BattleMembersFixture {
             found = true;
         }
         members.push_back(
-            BattleMember{character, slot, BattleMemberRules::next_order(found, order), position.x, position.y});
+            BattleMember{character, slot, BattleMemberRules::NextOrder(found, order), position.x, position.y});
         return true;
     }
 
@@ -43,8 +43,8 @@ struct BattleMembersFixture {
         usize chosen = members.size();
         for (usize i = 0; i < members.size(); ++i) {
             const auto& member = members[i];
-            if (!BattleMemberRules::matches(member, character)) continue;
-            if (chosen == members.size() || BattleMemberRules::before(members[chosen], member)) chosen = i;
+            if (!BattleMemberRules::Matches(member, character)) continue;
+            if (chosen == members.size() || BattleMemberRules::Before(members[chosen], member)) chosen = i;
         }
         if (chosen == members.size()) return false;
         members.erase(members.begin() + static_cast<isize>(chosen));
@@ -55,15 +55,15 @@ struct BattleMembersFixture {
         if (!output) return false;
         const BattleMember* chosen = nullptr;
         for (const auto& member : members) {
-            if (!BattleMemberRules::matches(member, character)) continue;
-            if (!chosen || BattleMemberRules::before(member, *chosen)) chosen = &member;
+            if (!BattleMemberRules::Matches(member, character)) continue;
+            if (!chosen || BattleMemberRules::Before(member, *chosen)) chosen = &member;
         }
         if (!chosen) return false;
         *output = *chosen;
         return true;
     }
 
-    [[nodiscard]] u32 count() const noexcept { return static_cast<u32>(members.size()); }
+    [[nodiscard]] u32 Count() const noexcept { return static_cast<u32>(members.size()); }
 
     void clear() noexcept {
         members.clear();
@@ -71,9 +71,9 @@ struct BattleMembersFixture {
         formed = false;
     }
 
-    void reset() noexcept { clear(); }
+    void Reset() noexcept { clear(); }
 
-    [[nodiscard]] BattleMembers bind() noexcept {
+    [[nodiscard]] BattleMembers Bind() noexcept {
         return {
             this,
             [](void* owner, u32 encounter, Point origin, f64 spacing) noexcept {
@@ -84,10 +84,10 @@ struct BattleMembersFixture {
                 return true;
             },
             [](const void* owner, Point offset, u32 direction, Point* output) noexcept {
-                return static_cast<const BattleMembersFixture*>(owner)->position(offset, direction, output);
+                return static_cast<const BattleMembersFixture*>(owner)->Position(offset, direction, output);
             },
             [](void* owner, u32 character, u32 slot, Point position) noexcept {
-                return static_cast<BattleMembersFixture*>(owner)->append(character, slot, position);
+                return static_cast<BattleMembersFixture*>(owner)->Append(character, slot, position);
             },
             [](void* owner, u32 character) noexcept {
                 return static_cast<BattleMembersFixture*>(owner)->erase(character);
@@ -101,9 +101,9 @@ struct BattleMembersFixture {
                 *output = self.formation;
                 return true;
             },
-            [](const void* owner) noexcept { return static_cast<const BattleMembersFixture*>(owner)->count(); },
+            [](const void* owner) noexcept { return static_cast<const BattleMembersFixture*>(owner)->Count(); },
             [](void* owner) noexcept { static_cast<BattleMembersFixture*>(owner)->clear(); },
-            [](void* owner) noexcept { static_cast<BattleMembersFixture*>(owner)->reset(); },
+            [](void* owner) noexcept { static_cast<BattleMembersFixture*>(owner)->Reset(); },
         };
     }
 };

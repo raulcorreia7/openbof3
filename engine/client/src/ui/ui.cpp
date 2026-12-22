@@ -12,13 +12,13 @@ namespace client {
 
 namespace {
 
-[[nodiscard]] f32 clamp_dim(f32 val, f32 min_v, f32 max_v) noexcept {
+[[nodiscard]] f32 ClampDim(f32 val, f32 min_v, f32 max_v) noexcept {
     if (min_v > 0.0f && val < min_v) val = min_v;
     if (max_v > 0.0f && val > max_v) val = max_v;
     return std::max(0.0f, val);
 }
 
-[[nodiscard]] Vec2 resolve_node_size(const UIStyle& style, f32 avail_w, f32 avail_h) noexcept {
+[[nodiscard]] Vec2 ResolveNodeSize(const UIStyle& style, f32 avail_w, f32 avail_h) noexcept {
     f32 w = style.width > 0.0f ? std::min(style.width, avail_w) : avail_w;
     f32 h = style.height > 0.0f ? std::min(style.height, avail_h) : avail_h;
 
@@ -32,11 +32,11 @@ namespace {
 
     const f32 max_w = style.max_width > 0.0f ? std::min(style.max_width, avail_w) : avail_w;
     const f32 max_h = style.max_height > 0.0f ? std::min(style.max_height, avail_h) : avail_h;
-    return Vec2{clamp_dim(w, style.min_width, max_w), clamp_dim(h, style.min_height, max_h)};
+    return Vec2{ClampDim(w, style.min_width, max_w), ClampDim(h, style.min_height, max_h)};
 }
 
-[[nodiscard]] std::vector<f32> compute_child_main_sizes(const std::vector<UINode>& children, bool is_row,
-                                                        f32 main_avail, f32 total_gap, f32& sum_main) {
+[[nodiscard]] std::vector<f32> ComputeChildMainSizes(const std::vector<UINode>& children, bool is_row, f32 main_avail,
+                                                     f32 total_gap, f32& sum_main) {
     const usize count = children.size();
     std::vector<f32> base_main(count, 0.0f);
     f32 fixed_main = 0.0f;
@@ -62,7 +62,7 @@ namespace {
         }
         const f32 min_m = is_row ? cs.min_width : cs.min_height;
         const f32 max_m = is_row ? cs.max_width : cs.max_height;
-        child_main[i] = clamp_dim(sz, min_m, max_m);
+        child_main[i] = ClampDim(sz, min_m, max_m);
         sum_main += child_main[i];
     }
 
@@ -79,8 +79,8 @@ namespace {
     return child_main;
 }
 
-void resolve_justify(FlexJustify justify, f32 main_avail, f32 sum_main, f32 total_gap, usize count, f32& cursor,
-                     f32& gap) noexcept {
+void ResolveJustify(FlexJustify justify, f32 main_avail, f32 sum_main, f32 total_gap, usize count, f32& cursor,
+                    f32& gap) noexcept {
     const f32 free_main = std::max(0.0f, main_avail - sum_main - total_gap);
     switch (justify) {
     case FlexJustify::Start:
@@ -99,8 +99,8 @@ void resolve_justify(FlexJustify justify, f32 main_avail, f32 sum_main, f32 tota
     }
 }
 
-void resolve_cross_axis(FlexAlign align, const UIStyle& child, bool is_row, f32 cross_avail, f32& child_cross,
-                        f32& cross_offset) noexcept {
+void ResolveCrossAxis(FlexAlign align, const UIStyle& child, bool is_row, f32 cross_avail, f32& child_cross,
+                      f32& cross_offset) noexcept {
     const f32 pref_cross = is_row ? child.height : child.width;
     child_cross = (align == FlexAlign::Stretch && pref_cross <= 0.0f)
                       ? cross_avail
@@ -113,8 +113,8 @@ void resolve_cross_axis(FlexAlign align, const UIStyle& child, bool is_row, f32 
     }
 }
 
-void layout_node(UINode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
-    const Vec2 size = resolve_node_size(node.style, avail_w, avail_h);
+void LayoutNode(UINode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
+    const Vec2 size = ResolveNodeSize(node.style, avail_w, avail_h);
     node.computed = UIRect{x, y, size.x, size.y};
     if (node.children.empty()) return;
 
@@ -130,20 +130,20 @@ void layout_node(UINode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
     const f32 total_gap = count > 1 ? node.style.gap * static_cast<f32>(count - 1) : 0.0f;
 
     f32 sum_main = 0.0f;
-    const auto child_main = compute_child_main_sizes(node.children, is_row, main_avail, total_gap, sum_main);
+    const auto child_main = ComputeChildMainSizes(node.children, is_row, main_avail, total_gap, sum_main);
 
     f32 cursor = 0.0f;
     f32 gap = node.style.gap;
-    resolve_justify(node.style.justify, main_avail, sum_main, total_gap, count, cursor, gap);
+    ResolveJustify(node.style.justify, main_avail, sum_main, total_gap, count, cursor, gap);
 
     for (usize i = 0; i < count; ++i) {
         f32 child_cross = 0.0f;
         f32 cross_offset = 0.0f;
-        resolve_cross_axis(node.style.align, node.children[i].style, is_row, cross_avail, child_cross, cross_offset);
+        ResolveCrossAxis(node.style.align, node.children[i].style, is_row, cross_avail, child_cross, cross_offset);
         if (is_row) {
-            layout_node(node.children[i], inner_x + cursor, inner_y + cross_offset, child_main[i], child_cross);
+            LayoutNode(node.children[i], inner_x + cursor, inner_y + cross_offset, child_main[i], child_cross);
         } else {
-            layout_node(node.children[i], inner_x + cross_offset, inner_y + cursor, child_cross, child_main[i]);
+            LayoutNode(node.children[i], inner_x + cross_offset, inner_y + cursor, child_cross, child_main[i]);
         }
         cursor += child_main[i] + gap;
     }
@@ -151,33 +151,33 @@ void layout_node(UINode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
 
 } // namespace
 
-void compute_flexbox_layout(UINode& root, f32 viewport_w, f32 viewport_h) {
-    layout_node(root, 0.0f, 0.0f, viewport_w, viewport_h);
+void ComputeFlexboxLayout(UINode& root, f32 viewport_w, f32 viewport_h) {
+    LayoutNode(root, 0.0f, 0.0f, viewport_w, viewport_h);
 }
 
 // --- DebugHUDRegistry ---
 
-void DebugHUDRegistry::register_panel(StrID id, Str title, PanelFn fn) {
-    (void)unregister_panel(id);
-    panels_.push_back(Panel{id, std::move(title), std::move(fn)});
+void DebugHUDRegistry::RegisterPanel(StrID id, Str title, PanelFn fn) {
+    (void)UnregisterPanel(id);
+    m_panels.push_back(Panel{id, std::move(title), std::move(fn)});
 }
 
-bool DebugHUDRegistry::unregister_panel(StrID id) {
-    const auto it = std::ranges::find_if(panels_, [id](const Panel& p) { return p.id == id; });
-    if (it == panels_.end()) return false;
-    panels_.erase(it);
+bool DebugHUDRegistry::UnregisterPanel(StrID id) {
+    const auto it = std::ranges::find_if(m_panels, [id](const Panel& p) { return p.id == id; });
+    if (it == m_panels.end()) return false;
+    m_panels.erase(it);
     return true;
 }
 
-void DebugHUDRegistry::render_all(DebugHUDContext& ctx) const {
-    for (const Panel& p : panels_) {
+void DebugHUDRegistry::RenderAll(DebugHUDContext& ctx) const {
+    for (const Panel& p : m_panels) {
         if (p.fn) p.fn(ctx);
     }
 }
 
 // --- SDL3 Gamepad seam ---
 
-std::vector<GamepadState> poll_gamepads() {
+std::vector<GamepadState> PollGamepads() {
     std::vector<GamepadState> out;
 #if defined(ENGINE_HAS_SDL3)
     if (!SDL_WasInit(SDL_INIT_GAMEPAD)) {

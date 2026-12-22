@@ -32,7 +32,7 @@ namespace nb = ankerl::nanobench;
 
 } // namespace
 
-void bench_frame_arena_ui_and_batching() {
+void BenchFrameArenaUiAndBatching() {
     std::cout << "\n=== 5. Per-Frame Arena UI Draw List vs Heap std::vector (1024 quads/frame) ===\n";
     constexpr usize kQuads = 1024u;
     FrameArena frame_arena{usize{4} * 1024 * 1024, usize{64} * 1024};
@@ -51,15 +51,15 @@ void bench_frame_arena_ui_and_batching() {
 
     b.run("FrameArena ArenaUIDrawList (0 heap allocs/frame)", [&] {
         frame_arena.swap(false);
-        client::ArenaUIDrawList list{frame_arena.current(), kQuads};
+        client::ArenaUIDrawList list{frame_arena.Current(), kQuads};
         for (usize i = 0; i < kQuads; ++i) {
-            (void)list.push_quad(client::UIDrawQuad{{static_cast<f32>(i), 0.0f, 32.0f, 16.0f}, {1, 1, 1, 1}, 10u, 0u});
+            (void)list.PushQuad(client::UIDrawQuad{{static_cast<f32>(i), 0.0f, 32.0f, 16.0f}, {1, 1, 1, 1}, 10u, 0u});
         }
-        nb::doNotOptimizeAway(list.quads().data());
+        nb::doNotOptimizeAway(list.Quads().data());
     });
 }
 
-void bench_bounded_lru_vs_uncached() {
+void BenchBoundedLruVsUncached() {
     std::cout << "\n=== 6. Bounded O(1) LRU Cache vs Uncached Archive/LZ77 Parse (64 KiB payload) ===\n";
     constexpr usize kPayloadBytes = 64u * 1024u;
     std::vector<byte> raw(kPayloadBytes, byte{0x5A});
@@ -69,7 +69,7 @@ void bench_bounded_lru_vs_uncached() {
         std::vector<byte> out(in.size());
         u64 acc = 0u;
         for (usize i = 0; i < in.size(); ++i) {
-            acc = core::fnv1a64_mix_u64(acc, static_cast<u8>(in[i]));
+            acc = core::Fnv1a64MixU64(acc, static_cast<u8>(in[i]));
             out[i] = static_cast<byte>(static_cast<u8>(in[i]) ^ static_cast<u8>(acc));
         }
         return out;
@@ -78,7 +78,7 @@ void bench_bounded_lru_vs_uncached() {
     BoundedLRUCache<u32, std::shared_ptr<const std::vector<byte>>> cache{64u, usize{16} * 1024 * 1024};
     for (u32 k = 0; k < 16u; ++k) {
         auto parsed = std::make_shared<const std::vector<byte>>(simulate_parse_decompress(raw));
-        (void)cache.put(k, std::move(parsed), kPayloadBytes);
+        (void)cache.Put(k, std::move(parsed), kPayloadBytes);
     }
 
     nb::Bench b;
@@ -96,20 +96,20 @@ void bench_bounded_lru_vs_uncached() {
     });
 }
 
-void bench_rhi_coalesced_and_dedup() {
+void BenchRhiCoalescedAndDedup() {
     std::cout << "\n=== 7. RHI Coalesced Staging + Content-Hash Texture/VB Deduplication ===\n";
     rhi::Device dev;
-    const auto tex = dev.create_texture({256u, 256u, 1u, rhi::TextureFormat::RGBA8Unorm, "atlas", false, true});
-    const auto vb = dev.create_buffer({65536u, 32u, "terrain_vb", rhi::BufferUsage::Vertex});
+    const auto tex = dev.CreateTexture({256u, 256u, 1u, rhi::TextureFormat::RGBA8Unorm, "atlas", false, true});
+    const auto vb = dev.CreateBuffer({65536u, 32u, "terrain_vb", rhi::BufferUsage::Vertex});
     std::vector<byte> pixels(256u * 256u * 4u, byte{0x7F});
     std::vector<byte> verts(65536u, byte{0x33});
 
     // Warm resident content
-    dev.begin_upload_batch();
-    (void)dev.upload_texture_rgba8(tex, pixels);
-    (void)dev.upload_buffer(vb, verts);
-    (void)dev.end_upload_batch();
-    dev.reset_upload_stats();
+    dev.BeginUploadBatch();
+    (void)dev.UploadTextureRgba8(tex, pixels);
+    (void)dev.UploadBuffer(vb, verts);
+    (void)dev.EndUploadBatch();
+    dev.ResetUploadStats();
 
     nb::Bench b;
     b.title("Steady-State Frame Upload (256x256 Atlas + 64 KiB Terrain VB)")
@@ -118,32 +118,32 @@ void bench_rhi_coalesced_and_dedup() {
         .minEpochIterations(200);
 
     b.run("coalesced + hash-deduplicated steady frame", [&] {
-        dev.begin_upload_batch();
-        const bool ok1 = dev.upload_texture_rgba8(tex, pixels);
-        const bool ok2 = dev.upload_buffer(vb, verts);
-        const bool ok3 = dev.end_upload_batch();
+        dev.BeginUploadBatch();
+        const bool ok1 = dev.UploadTextureRgba8(tex, pixels);
+        const bool ok2 = dev.UploadBuffer(vb, verts);
+        const bool ok3 = dev.EndUploadBatch();
         nb::doNotOptimizeAway(ok1 && ok2 && ok3);
     });
 
-    const auto st = dev.upload_stats();
+    const auto st = dev.GetUploadStats();
     std::cout << "RHI steady-state upload telemetry: skipped_dedup=" << st.uploads_skipped_dedup
               << ", staging_submits=" << st.staging_submits << ", bytes_uploaded=" << st.bytes_uploaded << "\n";
-    dev.destroy_buffer(vb);
-    dev.destroy_texture(tex);
+    dev.DestroyBuffer(vb);
+    dev.DestroyTexture(tex);
 }
 
-void bench_async_snapshot_compression() {
+void BenchAsyncSnapshotCompression() {
     std::cout << "\n=== 8. Sync vs Async Zstd Snapshot Compression (256 entities) ===\n";
     sim::SimWorld world;
-    auto& reg = world.registry();
+    auto& reg = world.Registry();
     for (u32 i = 0; i < 256u; ++i) {
         const auto e = reg.create();
         reg.emplace<sim::Transform>(e, sim::Transform{Vec3{static_cast<f32>(i), 1.0f, 2.0f}});
         reg.emplace<sim::PrevTransform>(e, sim::PrevTransform{Vec3{static_cast<f32>(i), 1.0f, 2.0f}});
         reg.emplace<sim::Name>(e, sim::Name{StrID{"actor_" + std::to_string(i)}});
     }
-    const auto raw = sim::save_world_binary(reg, &world.dynamic_storage(), &world.mod_saves());
-    const auto comp = sim::compress_snapshot_bytes(ByteSpan{raw.bytes.data(), raw.bytes.size()}, 3);
+    const auto raw = sim::SaveWorldBinary(reg, &world.DynamicStorage(), &world.ModSaves());
+    const auto comp = sim::CompressSnapshotBytes(ByteSpan{raw.bytes.data(), raw.bytes.size()}, 3);
     std::cout << "Snapshot size: raw=" << raw.bytes.size() << " B, compressed(SNPZ)=" << comp.bytes.size() << " B ("
               << (100.0 * static_cast<f64>(comp.bytes.size()) / static_cast<f64>(raw.bytes.size())) << "% of raw)\n";
 
@@ -153,8 +153,8 @@ void bench_async_snapshot_compression() {
     nb::Bench b;
     b.title("Snapshot Compression Main-Thread Cost").unit("save").warmup(20).minEpochIterations(100);
 
-    b.run("sync Zstd compress (deterministic mode)", [&] { saver.submit(raw, nullptr, false, 3); });
+    b.run("sync Zstd compress (deterministic mode)", [&] { saver.Submit(raw, nullptr, false, 3); });
 
-    b.run("async Zstd compress submit (non-blocking main thread)", [&] { saver.submit(raw, nullptr, true, 3); });
-    saver.wait_all();
+    b.run("async Zstd compress submit (non-blocking main thread)", [&] { saver.Submit(raw, nullptr, true, 3); });
+    saver.WaitAll();
 }

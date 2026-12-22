@@ -20,7 +20,7 @@ struct RouteDecoderState {
     bool saw_turn_or_wait = false;
 };
 
-inline bool step_route_non_move(ByteSpan stream, usize& pc, u32 op, RouteDecoderState& state) noexcept {
+inline bool StepRouteNonMove(ByteSpan stream, usize& pc, u32 op, RouteDecoderState& state) noexcept {
     // Label marker (0x0a) carries one metadata byte with no movement side effect.
     if (op == 0x0au) {
         if (pc + 1u >= stream.size()) return false;
@@ -57,7 +57,7 @@ inline bool step_route_non_move(ByteSpan stream, usize& pc, u32 op, RouteDecoder
     return false;
 }
 
-inline void step_route_move(ByteSpan executable, usize directions_offset, u32 op, RouteDecoderState& state) noexcept {
+inline void StepRouteMove(ByteSpan executable, usize directions_offset, u32 op, RouteDecoderState& state) noexcept {
     const u32 steps = op & 7u;
     if (!steps) {
         state.saw_turn_or_wait = true;
@@ -68,14 +68,14 @@ inline void step_route_move(ByteSpan executable, usize directions_offset, u32 op
     const auto* delta = executable.data() + directions_offset + 8u * direction;
     const i32 ticks = (direction == 2u || direction == 6u) ? 32 : 16;
     const auto axis = [&](usize offset) {
-        const auto displacement = std::bit_cast<i32>(core::load_le<u32>(delta + offset));
+        const auto displacement = std::bit_cast<i32>(core::LoadLe<u32>(delta + offset));
         return static_cast<f32>(displacement) * static_cast<f32>(ticks) / 65536.0f;
     };
     state.pos += Vec2{axis(0u), axis(4u)} * static_cast<f32>(steps);
     state.path.push_back(state.pos);
 }
 
-inline void commit_route(Placement& npc, u32 speed, bool loops, RouteDecoderState& state) {
+inline void CommitRoute(Placement& npc, u32 speed, bool loops, RouteDecoderState& state) {
     if (state.path.empty() || (loops && state.pos != npc.position)) return;
     npc.waypoints = std::move(state.path);
     npc.route_loops = loops;
@@ -88,16 +88,16 @@ inline void commit_route(Placement& npc, u32 speed, bool loops, RouteDecoderStat
     }
 }
 
-inline Opt<usize> resolve_route_program(ByteSpan row, ByteSpan module, ByteSpan header) noexcept {
-    using core::load_le;
+inline Opt<usize> ResolveRouteProgram(ByteSpan row, ByteSpan module, ByteSpan header) noexcept {
+    using core::LoadLe;
     const auto family = std::to_integer<u32>(row[0]) >> 4u;
     if (family == 1u || family > 4u || row[11] == byte{}) return std::nullopt;
-    const auto directory = load_le<u32>(header.data() + 16u);
+    const auto directory = LoadLe<u32>(header.data() + 16u);
     if (!directory) return std::nullopt;
-    constexpr u32 kBase = bof3::retail::usa_addresses.modules[6];
+    constexpr u32 kBase = bof3::retail::kUsaAddresses.modules[6];
     const usize entry = static_cast<usize>(directory - kBase) + 4u * std::to_integer<usize>(row[16]);
     if (entry + 4u > module.size()) return std::nullopt;
-    const usize program = load_le<u32>(module.data() + entry) - kBase;
+    const usize program = LoadLe<u32>(module.data() + entry) - kBase;
     if (program >= module.size()) return std::nullopt;
     return program;
 }
@@ -106,8 +106,8 @@ inline Opt<usize> resolve_route_program(ByteSpan row, ByteSpan module, ByteSpan 
 
 // GAME + 0xbc08 indexes the area movement program directory with actor byte 16.
 // Lowers self-contained patrol, pacing, and one-shot routes; scripts with branches or scene calls stay deferred.
-inline void decode_route(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan header, ByteSpan executable) {
-    const auto program = detail::resolve_route_program(row, module, header);
+inline void DecodeRoute(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan header, ByteSpan executable) {
+    const auto program = detail::ResolveRouteProgram(row, module, header);
     if (!program) return;
 
     // GAME + 0x163a8 reads the USA executable's speed and direction tables.
@@ -126,13 +126,13 @@ inline void decode_route(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan
         const auto op = std::to_integer<u32>(stream[pc]);
         // GAME + 0x13b3c rewinds the program counter (0x0b); 0xff/0xe5 hold the terminal pose.
         if (op == 0x0bu || op == 0xffu || op == 0xe5u) {
-            detail::commit_route(npc, speed, op == 0x0bu, state);
+            detail::CommitRoute(npc, speed, op == 0x0bu, state);
             return;
         }
-        if (detail::step_route_non_move(stream, pc, op, state)) continue;
+        if (detail::StepRouteNonMove(stream, pc, op, state)) continue;
         if (op < 0x10u || op >= 0x50u) return;
         ++pc;
-        detail::step_route_move(executable, kDirectionsOffset, op, state);
+        detail::StepRouteMove(executable, kDirectionsOffset, op, state);
     }
 }
 

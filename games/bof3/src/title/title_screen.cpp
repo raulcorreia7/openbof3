@@ -55,77 +55,77 @@ constexpr f32 kPressStartHeight = 16.0f;
 
 } // namespace
 
-void TitleScreen::reset() noexcept {
-    state_ = TitleState::Begin;
-    counter_ = 0u;
-    state_timer_ = 0u;
-    mural_scroll_ = kMuralStartScroll;
-    mural_alpha_ = 0.0f;
-    primary_alpha_ = 0.0f;
-    secondary_alpha_ = 0.0f;
-    fade_alpha_ = 0.0f;
+void TitleScreen::Reset() noexcept {
+    m_state = TitleState::Begin;
+    m_counter = 0u;
+    m_state_timer = 0u;
+    m_mural_scroll = kMuralStartScroll;
+    m_mural_alpha = 0.0f;
+    m_primary_alpha = 0.0f;
+    m_secondary_alpha = 0.0f;
+    m_fade_alpha = 0.0f;
 }
 
-TitleResult TitleScreen::tick(u32 pressed) noexcept {
-    ++counter_;
-    ++state_timer_;
+TitleResult TitleScreen::Tick(u32 pressed) noexcept {
+    ++m_counter;
+    ++m_state_timer;
 
     const bool start_or_confirm = (pressed & (sim::HostInputMenu | sim::HostInputConfirm)) != 0u;
 
-    if (state_ < TitleState::WaitStart && start_or_confirm) {
-        state_ = TitleState::WaitStart;
-        counter_ = 0u;
-        state_timer_ = 0u;
-        mural_alpha_ = 0.0f;
-        primary_alpha_ = 1.0f;
-        secondary_alpha_ = 1.0f;
-        fade_alpha_ = 0.0f;
+    if (m_state < TitleState::WaitStart && start_or_confirm) {
+        m_state = TitleState::WaitStart;
+        m_counter = 0u;
+        m_state_timer = 0u;
+        m_mural_alpha = 0.0f;
+        m_primary_alpha = 1.0f;
+        m_secondary_alpha = 1.0f;
+        m_fade_alpha = 0.0f;
         return TitleResult::Active;
     }
 
-    switch (state_) {
+    switch (m_state) {
     case TitleState::Begin:
-        state_ = TitleState::WaitFade;
-        state_timer_ = 0u;
-        mural_scroll_ = kMuralStartScroll;
-        mural_alpha_ = 0.0f;
-        primary_alpha_ = 0.0f;
-        secondary_alpha_ = 0.0f;
-        fade_alpha_ = 0.0f;
+        m_state = TitleState::WaitFade;
+        m_state_timer = 0u;
+        m_mural_scroll = kMuralStartScroll;
+        m_mural_alpha = 0.0f;
+        m_primary_alpha = 0.0f;
+        m_secondary_alpha = 0.0f;
+        m_fade_alpha = 0.0f;
         break;
     case TitleState::WaitFade:
-        mural_scroll_ = std::min(kMuralEndScroll, mural_scroll_ + kMuralScrollStep);
-        mural_alpha_ = std::min(1.0f, static_cast<f32>(state_timer_) / kMuralFadeInFrames);
-        if (state_timer_ >= kWaitFadeFrames) {
-            state_ = TitleState::AdvanceFade;
-            state_timer_ = 0u;
+        m_mural_scroll = std::min(kMuralEndScroll, m_mural_scroll + kMuralScrollStep);
+        m_mural_alpha = std::min(1.0f, static_cast<f32>(m_state_timer) / kMuralFadeInFrames);
+        if (m_state_timer >= kWaitFadeFrames) {
+            m_state = TitleState::AdvanceFade;
+            m_state_timer = 0u;
         }
         break;
     case TitleState::AdvanceFade:
-        mural_scroll_ = std::min(kMuralEndScroll, mural_scroll_ + kMuralScrollStep);
-        mural_alpha_ = std::max(0.0f, mural_alpha_ - kMuralFadeOutStep);
-        primary_alpha_ = std::min(1.0f, primary_alpha_ + kPrimaryFadeInStep);
-        secondary_alpha_ = std::min(1.0f, secondary_alpha_ + kSecondaryFadeInStep);
-        if (primary_alpha_ >= 1.0f && secondary_alpha_ >= 1.0f) {
-            state_ = TitleState::WaitStart;
-            counter_ = 0u;
-            state_timer_ = 0u;
-            mural_alpha_ = 0.0f;
+        m_mural_scroll = std::min(kMuralEndScroll, m_mural_scroll + kMuralScrollStep);
+        m_mural_alpha = std::max(0.0f, m_mural_alpha - kMuralFadeOutStep);
+        m_primary_alpha = std::min(1.0f, m_primary_alpha + kPrimaryFadeInStep);
+        m_secondary_alpha = std::min(1.0f, m_secondary_alpha + kSecondaryFadeInStep);
+        if (m_primary_alpha >= 1.0f && m_secondary_alpha >= 1.0f) {
+            m_state = TitleState::WaitStart;
+            m_counter = 0u;
+            m_state_timer = 0u;
+            m_mural_alpha = 0.0f;
         }
         break;
     case TitleState::WaitStart:
         if (start_or_confirm) {
-            state_ = TitleState::FadeOut;
-            state_timer_ = 0u;
-        } else if (state_timer_ >= kAttractTimeoutFrames) {
+            m_state = TitleState::FadeOut;
+            m_state_timer = 0u;
+        } else if (m_state_timer >= kAttractTimeoutFrames) {
             return TitleResult::StartAttract;
         }
         break;
     case TitleState::FadeOut:
-        fade_alpha_ = std::min(1.0f, static_cast<f32>(state_timer_) / static_cast<f32>(kFadeOutFrames));
-        if (state_timer_ >= kFadeOutFrames) {
-            state_ = TitleState::Leave;
-            state_timer_ = 0u;
+        m_fade_alpha = std::min(1.0f, static_cast<f32>(m_state_timer) / static_cast<f32>(kFadeOutFrames));
+        if (m_state_timer >= kFadeOutFrames) {
+            m_state = TitleState::Leave;
+            m_state_timer = 0u;
         }
         break;
     case TitleState::Leave:
@@ -135,41 +135,41 @@ TitleResult TitleScreen::tick(u32 pressed) noexcept {
     return TitleResult::Active;
 }
 
-void TitleScreen::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const {
+void TitleScreen::Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
     const ViewportCanvas c = MakeViewportCanvas(ratio);
 
-    if (mural_alpha_ > kMinVisibleAlpha) {
-        const Vec4 tint{mural_alpha_, mural_alpha_, mural_alpha_, 1.0f};
-        draw_tinted_art(frame, art, UIArt::Mural, c.x(kMuralBaseX - mural_scroll_), c.y(kMuralY), c.w(kMuralWidth),
-                        c.h(kMuralHeight), tint, kTitleMuralLayer);
+    if (m_mural_alpha > kMinVisibleAlpha) {
+        const Vec4 tint{m_mural_alpha, m_mural_alpha, m_mural_alpha, 1.0f};
+        DrawTintedArt(frame, art, UIArt::Mural, c.X(kMuralBaseX - m_mural_scroll), c.Y(kMuralY), c.W(kMuralWidth),
+                      c.H(kMuralHeight), tint, kTitleMuralLayer);
     }
 
-    if (secondary_alpha_ > kMinVisibleAlpha) {
-        const Vec4 sec{secondary_alpha_, secondary_alpha_, secondary_alpha_, 1.0f};
-        draw_tinted_art(frame, art, UIArt::Numeral, c.x(kNumeralX), c.y(kNumeralY), c.w(kNumeralWidth),
-                        c.h(kNumeralHeight), sec, kTitleNumeralLayer);
-        draw_tinted_art(frame, art, UIArt::Copyright, c.x(kCopyrightX), c.y(kCopyrightLine1Y),
-                        c.w(kCopyrightLine1Width), c.h(kCopyrightHeight), sec, kTitleOverlayLayer);
-        draw_tinted_art(frame, art, UIArt::CopyrightLine2, c.x(kCopyrightX), c.y(kCopyrightLine2Y),
-                        c.w(kCopyrightLine2Width), c.h(kCopyrightHeight), sec, kTitleOverlayLayer);
+    if (m_secondary_alpha > kMinVisibleAlpha) {
+        const Vec4 sec{m_secondary_alpha, m_secondary_alpha, m_secondary_alpha, 1.0f};
+        DrawTintedArt(frame, art, UIArt::Numeral, c.X(kNumeralX), c.Y(kNumeralY), c.W(kNumeralWidth),
+                      c.H(kNumeralHeight), sec, kTitleNumeralLayer);
+        DrawTintedArt(frame, art, UIArt::Copyright, c.X(kCopyrightX), c.Y(kCopyrightLine1Y), c.W(kCopyrightLine1Width),
+                      c.H(kCopyrightHeight), sec, kTitleOverlayLayer);
+        DrawTintedArt(frame, art, UIArt::CopyrightLine2, c.X(kCopyrightX), c.Y(kCopyrightLine2Y),
+                      c.W(kCopyrightLine2Width), c.H(kCopyrightHeight), sec, kTitleOverlayLayer);
     }
 
-    if (primary_alpha_ > kMinVisibleAlpha) {
-        const Vec4 pri{primary_alpha_, primary_alpha_, primary_alpha_, 1.0f};
-        draw_tinted_art(frame, art, UIArt::Wordmark, c.x(kWordmarkX), c.y(kWordmarkY), c.w(kWordmarkWidth),
-                        c.h(kWordmarkHeight), pri, kTitleWordmarkLayer);
-        draw_tinted_art(frame, art, UIArt::Trademark, c.x(kTrademarkX), c.y(kTrademarkY), c.w(kTrademarkWidth),
-                        c.h(kTrademarkHeight), pri, kTitleOverlayLayer);
+    if (m_primary_alpha > kMinVisibleAlpha) {
+        const Vec4 pri{m_primary_alpha, m_primary_alpha, m_primary_alpha, 1.0f};
+        DrawTintedArt(frame, art, UIArt::Wordmark, c.X(kWordmarkX), c.Y(kWordmarkY), c.W(kWordmarkWidth),
+                      c.H(kWordmarkHeight), pri, kTitleWordmarkLayer);
+        DrawTintedArt(frame, art, UIArt::Trademark, c.X(kTrademarkX), c.Y(kTrademarkY), c.W(kTrademarkWidth),
+                      c.H(kTrademarkHeight), pri, kTitleOverlayLayer);
     }
 
-    if (state_ == TitleState::WaitStart && (counter_ & kPressStartBlinkMask) == 0u) {
-        draw_tinted_art(frame, art, UIArt::PressStart, c.x(kPressStartX), c.y(kPressStartY), c.w(kPressStartWidth),
-                        c.h(kPressStartHeight), Vec4{1.0f, 1.0f, 1.0f, 1.0f}, kTitlePromptLayer);
+    if (m_state == TitleState::WaitStart && (m_counter & kPressStartBlinkMask) == 0u) {
+        DrawTintedArt(frame, art, UIArt::PressStart, c.X(kPressStartX), c.Y(kPressStartY), c.W(kPressStartWidth),
+                      c.H(kPressStartHeight), Vec4{1.0f, 1.0f, 1.0f, 1.0f}, kTitlePromptLayer);
     }
 
-    if (fade_alpha_ > kMinVisibleAlpha) {
-        rect(frame, 0.0f, 0.0f, 1.0f, 1.0f, Vec4{0.0f, 0.0f, 0.0f, fade_alpha_}, kTitleFadeLayer);
+    if (m_fade_alpha > kMinVisibleAlpha) {
+        Rect(frame, 0.0f, 0.0f, 1.0f, 1.0f, Vec4{0.0f, 0.0f, 0.0f, m_fade_alpha}, kTitleFadeLayer);
     }
 }
 

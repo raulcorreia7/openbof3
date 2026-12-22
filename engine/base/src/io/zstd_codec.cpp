@@ -7,7 +7,7 @@
 
 namespace io {
 
-Expected<std::vector<byte>, ZstdError> zstd_compress(ByteSpan input, i32 level) {
+Expected<std::vector<byte>, ZstdError> ZstdCompress(ByteSpan input, i32 level) {
     const usize bound = ZSTD_compressBound(input.size());
     if (ZSTD_isError(bound) != 0) {
         return std::unexpected(ZstdError::InternalError);
@@ -22,7 +22,7 @@ Expected<std::vector<byte>, ZstdError> zstd_compress(ByteSpan input, i32 level) 
     return out;
 }
 
-Expected<std::vector<byte>, ZstdError> zstd_decompress(ByteSpan input, usize max_output_bytes) {
+Expected<std::vector<byte>, ZstdError> ZstdDecompress(ByteSpan input, usize max_output_bytes) {
     if (input.empty()) {
         return std::unexpected(ZstdError::InvalidInput);
     }

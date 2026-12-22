@@ -40,7 +40,7 @@ struct TitleChoice {
     }
 
     // Draw the current state before advancing. Input edges are not buffered across the slide.
-    [[nodiscard]] Step advance(Input input) noexcept {
+    [[nodiscard]] Step Advance(Input input) noexcept {
         switch (phase) {
         case Phase::Setup:
             phase = Phase::Slide;

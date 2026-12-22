@@ -14,16 +14,16 @@ public:
     Retro(const Retro&) = delete;
     Retro& operator=(const Retro&) = delete;
 
-    void open(const core::Str& core_path, const core::Str& source, const core::Str& profile);
-    void tick(sim::HostBridge& bridge);
-    [[nodiscard]] f64 fps() const;
-    [[nodiscard]] u64 rendered_frames() const;
-    [[nodiscard]] u64 audible_frames() const;
-    [[nodiscard]] u64 xrun_count() const;
+    void Open(const core::Str& core_path, const core::Str& source, const core::Str& profile);
+    void Tick(sim::HostBridge& bridge);
+    [[nodiscard]] f64 Fps() const;
+    [[nodiscard]] u64 RenderedFrames() const;
+    [[nodiscard]] u64 AudibleFrames() const;
+    [[nodiscard]] u64 XrunCount() const;
 
 private:
     struct State;
-    std::unique_ptr<State> state_;
+    std::unique_ptr<State> m_state;
 };
 
 } // namespace client

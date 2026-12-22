@@ -27,26 +27,26 @@ struct WalkSteering {
         bool blocked;
     };
 
-    [[nodiscard]] static constexpr Facing opposite(Facing facing) noexcept {
-        constexpr auto headings = static_cast<u32>(Facing::None);
+    [[nodiscard]] static constexpr Facing Opposite(Facing facing) noexcept {
+        constexpr auto kHeadings = static_cast<u32>(Facing::None);
         if (facing >= Facing::None) return Facing::None;
-        return static_cast<Facing>((static_cast<u32>(facing) + headings / 2) % headings);
+        return static_cast<Facing>((static_cast<u32>(facing) + kHeadings / 2) % kHeadings);
     }
 
-    [[nodiscard]] static constexpr bool diagonal(Facing facing) noexcept {
+    [[nodiscard]] static constexpr bool Diagonal(Facing facing) noexcept {
         return facing == Facing::NorthEast || facing == Facing::NorthWest || facing == Facing::SouthEast ||
                facing == Facing::SouthWest;
     }
 
     Facing (*turn)(Facing, Facing, Facing, Facing) noexcept = [](Facing current, Facing first, Facing second,
                                                                  Facing target) noexcept {
-        if (!diagonal(current)) return current;
-        return current == first || current == second ? target : opposite(target);
+        if (!Diagonal(current)) return current;
+        return current == first || current == second ? target : Opposite(target);
     };
     Choice (*avoid)(Facing, Facing, bool, bool) noexcept = [](Facing current, Facing target, bool first,
                                                               bool second) noexcept {
         if (first == second) return Choice{current, first};
-        return Choice{first ? target : opposite(target), false};
+        return Choice{first ? target : Opposite(target), false};
     };
 
     // Sample one edge at a time. A height probe can change the next origin or heading.
@@ -76,10 +76,10 @@ struct WalkSteering {
         };
         // Each read may shift the origin of the next one.
         using enum Axis;
-        constexpr Side narrow_edges[] = {{Vertical, 0}, {Horizontal, 0}, {Vertical, 1}, {Horizontal, 1}};
-        constexpr Side wide_edges[] = {{Horizontal, 0}, {Horizontal, 1},  {Vertical, 0},
+        constexpr Side kNarrowEdges[] = {{Vertical, 0}, {Horizontal, 0}, {Vertical, 1}, {Horizontal, 1}};
+        constexpr Side kWideEdges[] = {{Horizontal, 0}, {Horizontal, 1},  {Vertical, 0},
                                        {Vertical, 1},   {Horizontal, -1}, {Vertical, -1}};
-        const auto sides = wide ? std::span<const Side>{wide_edges} : std::span<const Side>{narrow_edges};
+        const auto sides = wide ? std::span<const Side>{kWideEdges} : std::span<const Side>{kNarrowEdges};
         if (index > sides.size()) return path;
         const auto side = sides[index - 1];
         if (side.axis == Vertical) {
@@ -89,7 +89,7 @@ struct WalkSteering {
         const auto y = actor.y + side.offset;
         return Segment{{path.from.x, y}, {path.to.x, y}};
     };
-    [[nodiscard]] bool valid() const noexcept { return turn && avoid && edge && sample; }
+    [[nodiscard]] bool Valid() const noexcept { return turn && avoid && edge && sample; }
 };
 
 } // namespace bof3

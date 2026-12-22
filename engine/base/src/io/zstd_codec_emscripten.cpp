@@ -29,7 +29,7 @@ u64 read_u64_le(const u8* src) noexcept {
 
 // Web builds store compressed blobs in a tiny zlib-framed envelope so snapshots
 // round-trip cleanly without linking native libzstd.
-Expected<std::vector<byte>, ZstdError> zstd_compress(ByteSpan input, i32 level) {
+Expected<std::vector<byte>, ZstdError> ZstdCompress(ByteSpan input, i32 level) {
     if (input.size() > static_cast<usize>(std::numeric_limits<uLong>::max())) {
         return std::unexpected(ZstdError::InternalError);
     }
@@ -49,7 +49,7 @@ Expected<std::vector<byte>, ZstdError> zstd_compress(ByteSpan input, i32 level) 
     return out;
 }
 
-Expected<std::vector<byte>, ZstdError> zstd_decompress(ByteSpan input, usize max_output_bytes) {
+Expected<std::vector<byte>, ZstdError> ZstdDecompress(ByteSpan input, usize max_output_bytes) {
     if (input.size() < kHeaderSize) {
         return std::unexpected(ZstdError::InvalidInput);
     }

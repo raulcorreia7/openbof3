@@ -21,36 +21,36 @@ class Bof3UISystem {
 public:
     Bof3UISystem() = default;
 
-    void register_screen(UIScreenSource source);
-    void attach_backend(client::IUIBackend* backend);
-    [[nodiscard]] client::IUIBackend* backend() const noexcept { return backend_; }
+    void RegisterScreen(UIScreenSource source);
+    void AttachBackend(client::IUIBackend* backend);
+    [[nodiscard]] client::IUIBackend* Backend() const noexcept { return m_backend; }
 
-    void set_theme(Bof3UITheme theme);
-    [[nodiscard]] Bof3UITheme theme() const noexcept { return view_model_.theme(); }
+    void SetTheme(Bof3UITheme theme);
+    [[nodiscard]] Bof3UITheme Theme() const noexcept { return m_view_model.Theme(); }
 
-    bool set_active_screen(Bof3UIScreen screen);
-    [[nodiscard]] Bof3UIScreen active_screen() const noexcept { return active_screen_; }
+    bool SetActiveScreen(Bof3UIScreen screen);
+    [[nodiscard]] Bof3UIScreen ActiveScreen() const noexcept { return m_active_screen; }
 
-    [[nodiscard]] u64 push_notification(const client::NotificationRequest& request);
-    bool handle_input(const client::UIInputEvent& event);
-    usize sync_and_update(f32 dt_seconds);
-    usize render(const client::UIRenderTarget& target);
+    [[nodiscard]] u64 PushNotification(const client::NotificationRequest& request);
+    bool HandleInput(const client::UIInputEvent& event);
+    usize SyncAndUpdate(f32 dt_seconds);
+    usize Render(const client::UIRenderTarget& target);
 
-    [[nodiscard]] Bof3UIViewModel& view_model() noexcept { return view_model_; }
-    [[nodiscard]] const Bof3UIViewModel& view_model() const noexcept { return view_model_; }
-    [[nodiscard]] const client::NotificationCenter& notifications() const noexcept { return notifications_; }
-    [[nodiscard]] usize registered_screen_count() const noexcept { return screens_.size(); }
+    [[nodiscard]] Bof3UIViewModel& ViewModel() noexcept { return m_view_model; }
+    [[nodiscard]] const Bof3UIViewModel& ViewModel() const noexcept { return m_view_model; }
+    [[nodiscard]] const client::NotificationCenter& Notifications() const noexcept { return m_notifications; }
+    [[nodiscard]] usize RegisteredScreenCount() const noexcept { return m_screens.size(); }
 
 private:
-    const UIScreenSource* find_screen(Bof3UIScreen screen) const noexcept;
-    bool mount_active_on_backend();
-    [[nodiscard]] static StrView markup_for_backend(const UIScreenSource& source, const client::IUIBackend& backend);
+    const UIScreenSource* FindScreen(Bof3UIScreen screen) const noexcept;
+    bool MountActiveOnBackend();
+    [[nodiscard]] static StrView MarkupForBackend(const UIScreenSource& source, const client::IUIBackend& backend);
 
-    Bof3UIViewModel view_model_;
-    client::NotificationCenter notifications_;
-    std::vector<UIScreenSource> screens_;
-    client::IUIBackend* backend_ = nullptr;
-    Bof3UIScreen active_screen_ = Bof3UIScreen::Title;
+    Bof3UIViewModel m_view_model;
+    client::NotificationCenter m_notifications;
+    std::vector<UIScreenSource> m_screens;
+    client::IUIBackend* m_backend = nullptr;
+    Bof3UIScreen m_active_screen = Bof3UIScreen::Title;
 };
 
 } // namespace bof3::ui

@@ -16,7 +16,7 @@ namespace {
 
 // A numeric string is still text. Converting keys while iterating would also
 // invalidate the key passed to lua_next.
-StrView prototype_text(lua_State* state, int index) {
+StrView PrototypeText(lua_State* state, int index) {
     luaL_checktype(state, index, LUA_TSTRING);
     usize size{};
     const auto* text = lua_tolstring(state, index, &size);
@@ -24,101 +24,101 @@ StrView prototype_text(lua_State* state, int index) {
     return {text, size};
 }
 
-void read_proto_table(lua_State* L, int idx, PrototypeRecord& rec, bool patch) {
+void ReadProtoTable(lua_State* l, int idx, PrototypeRecord& rec, bool patch) {
     rec = {};
-    lua_pushnil(L);
-    while (lua_next(L, idx) != 0) {
-        const auto key = prototype_text(L, -2);
-        if (patch && (key == "type" || key == "id")) luaL_error(L, "A patch cannot change its prototype identity");
+    lua_pushnil(l);
+    while (lua_next(l, idx) != 0) {
+        const auto key = PrototypeText(l, -2);
+        if (patch && (key == "type" || key == "id")) luaL_error(l, "A patch cannot change its prototype identity");
         if (key == "type") {
-            rec.category = prototype_text(L, -1);
+            rec.category = PrototypeText(l, -1);
         } else if (key == "id") {
-            rec.id = prototype_text(L, -1);
-        } else if (lua_type(L, -1) == LUA_TNUMBER) {
-            rec.numbers[Str(key)] = lua_tonumber(L, -1);
-        } else if (lua_type(L, -1) == LUA_TSTRING) {
-            rec.strings[Str(key)] = prototype_text(L, -1);
-        } else if (lua_isboolean(L, -1)) {
-            rec.flags[Str(key)] = lua_toboolean(L, -1) != 0;
+            rec.id = PrototypeText(l, -1);
+        } else if (lua_type(l, -1) == LUA_TNUMBER) {
+            rec.numbers[Str(key)] = lua_tonumber(l, -1);
+        } else if (lua_type(l, -1) == LUA_TSTRING) {
+            rec.strings[Str(key)] = PrototypeText(l, -1);
+        } else if (lua_isboolean(l, -1)) {
+            rec.flags[Str(key)] = lua_toboolean(l, -1) != 0;
         } else {
-            luaL_error(L, "Expected number, text or boolean for prototype field '%s'", lua_tostring(L, -2));
+            luaL_error(l, "Expected number, text or boolean for prototype field '%s'", lua_tostring(l, -2));
         }
-        lua_pop(L, 1);
+        lua_pop(l, 1);
     }
 }
 
-int data_extend(lua_State* L) {
-    auto* host = get_host(L);
-    if (host->pending || host->prototypes.frozen()) luaL_error(L, "Prototype database is frozen");
+int DataExtend(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
     // With data:extend(rows), both the receiver and the argument are tables.
-    const int tbl_idx = lua_gettop(L);
-    if (tbl_idx != 1 && tbl_idx != 2) luaL_error(L, "Expected a prototype array");
-    if (tbl_idx == 2) luaL_checktype(L, 1, LUA_TTABLE);
-    luaL_checktype(L, tbl_idx, LUA_TTABLE);
-    const int n = lua_objlen(L, tbl_idx);
+    const int tbl_idx = lua_gettop(l);
+    if (tbl_idx != 1 && tbl_idx != 2) luaL_error(l, "Expected a prototype array");
+    if (tbl_idx == 2) luaL_checktype(l, 1, LUA_TTABLE);
+    luaL_checktype(l, tbl_idx, LUA_TTABLE);
+    const int n = lua_objlen(l, tbl_idx);
     int rows = 0;
-    lua_pushnil(L);
-    while (lua_next(L, tbl_idx) != 0) {
-        luaL_checktype(L, -2, LUA_TNUMBER);
-        const double key = lua_tonumber(L, -2);
-        if (key < 1 || key > n || std::trunc(key) != key) luaL_error(L, "Expected a dense prototype array");
+    lua_pushnil(l);
+    while (lua_next(l, tbl_idx) != 0) {
+        luaL_checktype(l, -2, LUA_TNUMBER);
+        const double key = lua_tonumber(l, -2);
+        if (key < 1 || key > n || std::trunc(key) != key) luaL_error(l, "Expected a dense prototype array");
         ++rows;
-        lua_pop(L, 1);
+        lua_pop(l, 1);
     }
-    if (rows != n) luaL_error(L, "Expected a dense prototype array");
+    if (rows != n) luaL_error(l, "Expected a dense prototype array");
     // A mod can catch a validation error with pcall. Publish only complete batches.
     auto& pending = host->pending_prototypes;
     pending.clear();
     for (int i = 1; i <= n; ++i) {
-        lua_rawgeti(L, tbl_idx, i);
-        luaL_checktype(L, -1, LUA_TTABLE);
+        lua_rawgeti(l, tbl_idx, i);
+        luaL_checktype(l, -1, LUA_TTABLE);
         auto& record = pending.emplace_back();
-        read_proto_table(L, lua_gettop(L), record, false);
-        if (record.category.empty() || record.id.empty()) luaL_error(L, "Prototype requires a type and id");
-        lua_pop(L, 1);
+        ReadProtoTable(l, lua_gettop(l), record, false);
+        if (record.category.empty() || record.id.empty()) luaL_error(l, "Prototype requires a type and id");
+        lua_pop(l, 1);
     }
-    for (auto& record : pending) host->prototypes.upsert(std::move(record), host->current_mod_id);
+    for (auto& record : pending) host->prototypes.Upsert(std::move(record), host->current_mod_id);
     pending.clear();
     return 0;
 }
 
-int data_patch(lua_State* L) {
-    auto* host = get_host(L);
-    if (host->pending || host->prototypes.frozen()) luaL_error(L, "Prototype database is frozen");
-    const int base = lua_isstring(L, 1) ? 1 : 2;
-    const auto cat = prototype_text(L, base);
-    const auto id = prototype_text(L, base + 1);
-    luaL_checktype(L, base + 2, LUA_TTABLE);
+int DataPatch(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    const auto cat = PrototypeText(l, base);
+    const auto id = PrototypeText(l, base + 1);
+    luaL_checktype(l, base + 2, LUA_TTABLE);
     host->pending_prototypes.clear();
     auto& delta = host->pending_prototypes.emplace_back();
-    read_proto_table(L, base + 2, delta, true);
-    lua_pushboolean(L, host->prototypes.patch(cat, id, delta, host->current_mod_id) ? 1 : 0);
+    ReadProtoTable(l, base + 2, delta, true);
+    lua_pushboolean(l, host->prototypes.Patch(cat, id, delta, host->current_mod_id) ? 1 : 0);
     return 1;
 }
 
-int data_remove(lua_State* L) {
-    auto* host = get_host(L);
-    if (host->pending || host->prototypes.frozen()) luaL_error(L, "Prototype database is frozen");
-    const int base = lua_isstring(L, 1) ? 1 : 2;
-    const auto cat = prototype_text(L, base);
-    const auto id = prototype_text(L, base + 1);
-    lua_pushboolean(L, host->prototypes.remove(cat, id) ? 1 : 0);
+int DataRemove(lua_State* l) {
+    auto* host = GetHost(l);
+    if (host->pending || host->prototypes.Frozen()) luaL_error(l, "Prototype database is frozen");
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    const auto cat = PrototypeText(l, base);
+    const auto id = PrototypeText(l, base + 1);
+    lua_pushboolean(l, host->prototypes.Remove(cat, id) ? 1 : 0);
     return 1;
 }
 
-int data_count(lua_State* L) {
-    auto* host = get_host(L);
-    const int base = lua_isstring(L, 1) ? 1 : 2;
-    if (lua_isstring(L, base)) {
-        lua_pushnumber(L, static_cast<double>(host->prototypes.count(lua_tostring(L, base))));
+int DataCount(lua_State* l) {
+    auto* host = GetHost(l);
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    if (lua_isstring(l, base)) {
+        lua_pushnumber(l, static_cast<double>(host->prototypes.Count(lua_tostring(l, base))));
     } else {
-        lua_pushnumber(L, static_cast<double>(host->prototypes.total_count()));
+        lua_pushnumber(l, static_cast<double>(host->prototypes.TotalCount()));
     }
     return 1;
 }
 
 // Option declarations are ordered so that links can only target earlier controls.
-Str option_text(lua_State* state, cstr key) {
+Str OptionText(lua_State* state, cstr key) {
     lua_rawgetfield(state, 1, key);
     if (!lua_isnil(state, -1) && lua_type(state, -1) != LUA_TSTRING) {
         luaL_error(state, "%s must be a string", key);
@@ -128,7 +128,7 @@ Str option_text(lua_State* state, cstr key) {
     return result;
 }
 
-i32 option_number(lua_State* state, cstr key, i32 fallback) {
+i32 OptionNumber(lua_State* state, cstr key, i32 fallback) {
     lua_rawgetfield(state, 1, key);
     i32 result = fallback;
     if (lua_isboolean(state, -1)) {
@@ -145,7 +145,7 @@ i32 option_number(lua_State* state, cstr key, i32 fallback) {
     return result;
 }
 
-void read_selection(lua_State* state, LuauOption& option) {
+void ReadSelection(lua_State* state, LuauOption& option) {
     if (option.kind == LuauOptionKind::Choice) {
         lua_rawgetfield(state, 1, "choices");
         luaL_checktype(state, -1, LUA_TTABLE);
@@ -158,47 +158,47 @@ void read_selection(lua_State* state, LuauOption& option) {
         }
         lua_pop(state, 1);
     } else if (option.kind != LuauOptionKind::Toggle) {
-        option.minimum = option_number(state, "min", 0);
-        option.maximum = option_number(state, "max", 100);
-        option.step = option_number(state, "step", 1);
+        option.minimum = OptionNumber(state, "min", 0);
+        option.maximum = OptionNumber(state, "max", 100);
+        option.step = OptionNumber(state, "step", 1);
     }
-    option.initial = option_number(state, "default", option.minimum);
+    option.initial = OptionNumber(state, "default", option.minimum);
     if (option.step <= 0 || option.initial < option.minimum || option.initial > option.maximum) {
         luaL_error(state, "Invalid range, step or default for %s", option.id.c_str());
     }
 }
 
-template <LuauOptionKind Kind> int ui_add(lua_State* state) {
+template <LuauOptionKind Kind> int UiAdd(lua_State* state) {
     luaL_checktype(state, 1, LUA_TTABLE);
-    auto* host = get_host(state);
+    auto* host = GetHost(state);
     if (host->callback_dispatch_depth != 0) luaL_error(state, "Cannot register UI controls during a callback");
-    auto& rt = host->mod_runtime(host->current_mod_id);
+    auto& rt = host->EnsureModRuntime(host->current_mod_id);
     auto& option = rt.pending_option;
     option = {};
     option.kind = Kind;
-    option.id = option_text(state, "id");
-    option.label = option_text(state, "label");
+    option.id = OptionText(state, "id");
+    option.label = OptionText(state, "label");
     if (option.id.empty() || option.label.empty() ||
         std::ranges::find(rt.options, option.id, &LuauOption::id) != rt.options.end()) {
         luaL_error(state, "Controls need a unique id and a label");
     }
 
-    option.parent = option_text(state, "parent");
-    option.visible_when = option_text(state, "visible_when");
-    option.equals = option_number(state, "equals", 1);
+    option.parent = OptionText(state, "parent");
+    option.visible_when = OptionText(state, "visible_when");
+    option.equals = OptionNumber(state, "equals", 1);
     if (!option.parent.empty()) {
         const auto page = std::ranges::find(rt.options, option.parent, &LuauOption::id);
-        if (page == rt.options.end() || !page->page()) luaL_error(state, "Unknown parent page");
+        if (page == rt.options.end() || !page->Page()) luaL_error(state, "Unknown parent page");
     }
     if (!option.visible_when.empty()) {
         const auto source = std::ranges::find(rt.options, option.visible_when, &LuauOption::id);
-        if (source == rt.options.end() || !source->editable()) luaL_error(state, "Invalid visibility source");
+        if (source == rt.options.end() || !source->Editable()) luaL_error(state, "Invalid visibility source");
     }
-    if (option.editable()) read_selection(state, option);
+    if (option.Editable()) ReadSelection(state, option);
 
-    constexpr bool action = Kind == LuauOptionKind::Action;
-    lua_rawgetfield(state, 1, action ? "on_press" : "on_change");
-    if (action || !lua_isnil(state, -1)) {
+    constexpr bool kAction = Kind == LuauOptionKind::Action;
+    lua_rawgetfield(state, 1, kAction ? "on_press" : "on_change");
+    if (kAction || !lua_isnil(state, -1)) {
         luaL_checktype(state, -1, LUA_TFUNCTION);
         const int ref = lua_ref(state, -1);
         rt.option_callbacks.emplace(option.id, ref);
@@ -210,18 +210,18 @@ template <LuauOptionKind Kind> int ui_add(lua_State* state) {
 
 // --- saves.* (isolated saves.mods[mod_id]) ---
 
-StrView save_string(lua_State* state, int index) {
+StrView SaveString(lua_State* state, int index) {
     usize length{};
     const char* data = luaL_checklstring(state, index, &length);
     return {data, length};
 }
 
-int saves_set(lua_State* L) {
-    auto* host = get_host(L);
-    const auto key = save_string(L, 1);
-    const auto val = save_string(L, 2);
-    auto& rt = host->mod_runtime(host->current_mod_id);
-    if (!rt.save_valid) luaL_error(L, "Cannot overwrite a malformed mod save");
+int SavesSet(lua_State* l) {
+    auto* host = GetHost(l);
+    const auto key = SaveString(l, 1);
+    const auto val = SaveString(l, 2);
+    auto& rt = host->EnsureModRuntime(host->current_mod_id);
+    if (!rt.save_valid) luaL_error(l, "Cannot overwrite a malformed mod save");
     if (auto it = rt.save_kv.find(key); it != rt.save_kv.end()) {
         if (it->second == val) return 0;
         it->second.assign(val);
@@ -229,66 +229,66 @@ int saves_set(lua_State* L) {
         rt.save_kv.emplace(key, val);
     }
     rt.save_dirty = true;
-    if (!host->pending) host->persist_single_mod_save(host->current_mod_id, rt);
+    if (!host->pending) host->PersistSingleModSave(host->current_mod_id, rt);
     return 0;
 }
 
-int saves_get(lua_State* L) {
-    auto* host = get_host(L);
-    const auto key = save_string(L, 1);
-    const auto& rt = host->mod_runtime(host->current_mod_id);
+int SavesGet(lua_State* l) {
+    auto* host = GetHost(l);
+    const auto key = SaveString(l, 1);
+    const auto& rt = host->EnsureModRuntime(host->current_mod_id);
     const auto it = rt.save_kv.find(key);
     if (it == rt.save_kv.end()) {
-        lua_pushnil(L);
+        lua_pushnil(l);
     } else {
-        lua_pushlstring(L, it->second.data(), it->second.size());
+        lua_pushlstring(l, it->second.data(), it->second.size());
     }
     return 1;
 }
 
-template <core::LogLevel Level> int mod_log_fn(lua_State* L) {
+template <core::LogLevel Level> int ModLogFn(lua_State* l) {
     usize len = 0;
-    const char* msg = luaL_checklstring(L, 1, &len);
-    core::log_emit(core::LogChannel::Mods, Level, StrView{msg, len});
+    const char* msg = luaL_checklstring(l, 1, &len);
+    core::LogEmit(core::LogChannel::Mods, Level, StrView{msg, len});
     return 0;
 }
 
 } // namespace
 
-void register_luau_mod_bridge(lua_State* L, LuauHost::Impl* host) {
-    push_lib_table(L, host, "data",
-                   {
-                       {"extend", &data_extend},
-                       {"patch", &data_patch},
-                       {"remove", &data_remove},
-                       {"count", &data_count},
-                   });
+void RegisterLuauModBridge(lua_State* l, LuauHost::Impl* host) {
+    PushLibTable(l, host, "data",
+                 {
+                     {"extend", &DataExtend},
+                     {"patch", &DataPatch},
+                     {"remove", &DataRemove},
+                     {"count", &DataCount},
+                 });
 
-    push_lib_table(L, host, "ui",
-                   {
-                       {"toggle", &ui_add<LuauOptionKind::Toggle>},
-                       {"int", &ui_add<LuauOptionKind::Integer>},
-                       {"slider", &ui_add<LuauOptionKind::Slider>},
-                       {"choice", &ui_add<LuauOptionKind::Choice>},
-                       {"action", &ui_add<LuauOptionKind::Action>},
-                       {"submenu", &ui_add<LuauOptionKind::Submenu>},
-                       {"section", &ui_add<LuauOptionKind::Section>},
-                   });
+    PushLibTable(l, host, "ui",
+                 {
+                     {"toggle", &UiAdd<LuauOptionKind::Toggle>},
+                     {"int", &UiAdd<LuauOptionKind::Integer>},
+                     {"slider", &UiAdd<LuauOptionKind::Slider>},
+                     {"choice", &UiAdd<LuauOptionKind::Choice>},
+                     {"action", &UiAdd<LuauOptionKind::Action>},
+                     {"submenu", &UiAdd<LuauOptionKind::Submenu>},
+                     {"section", &UiAdd<LuauOptionKind::Section>},
+                 });
 
-    push_lib_table(L, host, "saves",
-                   {
-                       {"set", &saves_set},
-                       {"get", &saves_get},
-                   });
+    PushLibTable(l, host, "saves",
+                 {
+                     {"set", &SavesSet},
+                     {"get", &SavesGet},
+                 });
 
-    push_lib_table(L, host, "log",
-                   {
-                       {"trace", &mod_log_fn<core::LogLevel::Trace>},
-                       {"debug", &mod_log_fn<core::LogLevel::Debug>},
-                       {"info", &mod_log_fn<core::LogLevel::Info>},
-                       {"warn", &mod_log_fn<core::LogLevel::Warn>},
-                       {"error", &mod_log_fn<core::LogLevel::Error>},
-                   });
+    PushLibTable(l, host, "log",
+                 {
+                     {"trace", &ModLogFn<core::LogLevel::Trace>},
+                     {"debug", &ModLogFn<core::LogLevel::Debug>},
+                     {"info", &ModLogFn<core::LogLevel::Info>},
+                     {"warn", &ModLogFn<core::LogLevel::Warn>},
+                     {"error", &ModLogFn<core::LogLevel::Error>},
+                 });
 }
 
 } // namespace sim

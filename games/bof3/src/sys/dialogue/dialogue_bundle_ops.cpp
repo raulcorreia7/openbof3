@@ -8,128 +8,128 @@
 namespace bof3 {
 namespace {
 
-void sync_menu_after_step(DialogueMenu& menu, const DialogueRunner& runner, bool force_reset) {
+void SyncMenuAfterStep(DialogueMenu& menu, const DialogueRunner& runner, bool force_reset) {
     DialogueMenu next = menu;
-    if (force_reset) next.reset();
-    if (next.resume(runner.frame())) menu = std::move(next);
+    if (force_reset) next.Reset();
+    if (next.Resume(runner.Frame())) menu = std::move(next);
 }
 
 } // namespace
 
-bool DialogueBundle::start() {
-    if (!runner_) return false;
-    const bool ok = runner_->start();
-    sync_menu_after_step(menu_, *runner_, true);
+bool DialogueBundle::Start() {
+    if (!m_runner) return false;
+    const bool ok = m_runner->Start();
+    SyncMenuAfterStep(m_menu, *m_runner, true);
     return ok;
 }
 
-bool DialogueBundle::advance() {
-    if (!runner_) return false;
-    const DialogueCursor before = runner_->cursor();
-    const bool ok = runner_->advance();
-    if (ok || runner_->cursor() != before) sync_menu_after_step(menu_, *runner_, false);
+bool DialogueBundle::Advance() {
+    if (!m_runner) return false;
+    const DialogueCursor before = m_runner->Cursor();
+    const bool ok = m_runner->Advance();
+    if (ok || m_runner->Cursor() != before) SyncMenuAfterStep(m_menu, *m_runner, false);
     return ok;
 }
 
-bool DialogueBundle::choose(std::string_view choice_id) {
-    if (!runner_) return false;
-    const DialogueCursor before = runner_->cursor();
-    const bool ok = runner_->choose(choice_id);
-    if (ok || runner_->cursor() != before) sync_menu_after_step(menu_, *runner_, false);
+bool DialogueBundle::Choose(std::string_view choice_id) {
+    if (!m_runner) return false;
+    const DialogueCursor before = m_runner->Cursor();
+    const bool ok = m_runner->Choose(choice_id);
+    if (ok || m_runner->Cursor() != before) SyncMenuAfterStep(m_menu, *m_runner, false);
     return ok;
 }
 
-bool DialogueBundle::resume(const DialogueCursor& cursor) {
-    if (!story_ || !state_ || !runner_) return false;
+bool DialogueBundle::Resume(const DialogueCursor& cursor) {
+    if (!m_story || !m_state || !m_runner) return false;
     try {
-        auto next_runner = std::make_unique<DialogueRunner>(*story_, state_->context(locale_));
-        if (!next_runner->resume(cursor)) return false;
-        DialogueMenu next_menu = menu_;
-        if (!next_menu.resume(next_runner->frame())) return false;
-        runner_ = std::move(next_runner);
-        menu_ = std::move(next_menu);
+        auto next_runner = std::make_unique<DialogueRunner>(*m_story, m_state->Context(m_locale));
+        if (!next_runner->Resume(cursor)) return false;
+        DialogueMenu next_menu = m_menu;
+        if (!next_menu.Resume(next_runner->Frame())) return false;
+        m_runner = std::move(next_runner);
+        m_menu = std::move(next_menu);
         return true;
     } catch (const std::exception&) {
         return false;
     }
 }
 
-bool DialogueBundle::refresh() {
-    return runner_ ? runner_->refresh() : false;
+bool DialogueBundle::Refresh() {
+    return m_runner ? m_runner->Refresh() : false;
 }
 
-const DialogueFrame& DialogueBundle::frame() const noexcept {
-    return runner_ ? runner_->frame() : idle_frame_;
+const DialogueFrame& DialogueBundle::Frame() const noexcept {
+    return m_runner ? m_runner->Frame() : m_idle_frame;
 }
 
-DialogueCursor DialogueBundle::cursor() const {
-    return runner_ ? runner_->cursor() : DialogueCursor{};
+DialogueCursor DialogueBundle::Cursor() const {
+    return m_runner ? m_runner->Cursor() : DialogueCursor{};
 }
 
-DialogueStatus DialogueBundle::status() const noexcept {
-    return runner_ ? runner_->status() : DialogueStatus::Empty;
+DialogueStatus DialogueBundle::Status() const noexcept {
+    return m_runner ? m_runner->Status() : DialogueStatus::Empty;
 }
 
-DialogueBlock DialogueBundle::blocked() const noexcept {
-    return runner_ ? runner_->blocked() : DialogueBlock::None;
+DialogueBlock DialogueBundle::Blocked() const noexcept {
+    return m_runner ? m_runner->Blocked() : DialogueBlock::None;
 }
 
-bool DialogueBundle::valid() const noexcept {
-    return runner_ ? runner_->valid() : story_ != nullptr;
+bool DialogueBundle::Valid() const noexcept {
+    return m_runner ? m_runner->Valid() : m_story != nullptr;
 }
 
-std::span<const DialogueDiagnostic> DialogueBundle::diagnostics() const noexcept {
-    return runner_ ? runner_->diagnostics() : std::span<const DialogueDiagnostic>{};
+std::span<const DialogueDiagnostic> DialogueBundle::Diagnostics() const noexcept {
+    return m_runner ? m_runner->Diagnostics() : std::span<const DialogueDiagnostic>{};
 }
 
-DialogueMenu::Step DialogueBundle::menu_step(DialogueMenu::Input input) {
-    return menu_.step(frame(), input);
+DialogueMenu::Step DialogueBundle::MenuStep(DialogueMenu::Input input) {
+    return m_menu.Advance(Frame(), input);
 }
 
-DialogueMenu::PageView DialogueBundle::page() const noexcept {
-    return menu_.page(frame());
+DialogueMenu::PageView DialogueBundle::Page() const noexcept {
+    return m_menu.Page(Frame());
 }
 
-DialogueMenu::ChoiceView DialogueBundle::choices() const noexcept {
-    return menu_.choices(frame());
+DialogueMenu::ChoiceView DialogueBundle::Choices() const noexcept {
+    return m_menu.Choices(Frame());
 }
 
-std::string_view DialogueBundle::selected_choice() const noexcept {
-    return menu_.selected_choice(frame());
+std::string_view DialogueBundle::SelectedChoice() const noexcept {
+    return m_menu.SelectedChoice(Frame());
 }
 
-std::expected<StoryArchive, StorySaveError> DialogueBundle::save() const {
-    if (!runner_ || !state_ || !scenario_ || !flags_) return std::unexpected(StorySaveError::InvalidState);
-    const DialogueCursor current = runner_->cursor();
+std::expected<StoryArchive, StorySaveError> DialogueBundle::Save() const {
+    if (!m_runner || !m_state || !m_scenario || !m_flags) return std::unexpected(StorySaveError::InvalidState);
+    const DialogueCursor current = m_runner->Cursor();
     if (current.status == DialogueStatus::Empty) return std::unexpected(StorySaveError::InvalidState);
-    return encode_story_state(capture_story_state(*scenario_, *flags_, *state_, current));
+    return EncodeStoryState(CaptureStoryState(*m_scenario, *m_flags, *m_state, current));
 }
 
-StorySaveError DialogueBundle::restore(std::span<const byte> archive) {
-    if (!story_ || !state_ || !runner_ || !scenario_ || !flags_) return StorySaveError::InvalidState;
-    auto decoded = decode_story_state(archive);
+StorySaveError DialogueBundle::Restore(std::span<const byte> archive) {
+    if (!m_story || !m_state || !m_runner || !m_scenario || !m_flags) return StorySaveError::InvalidState;
+    auto decoded = DecodeStoryState(archive);
     if (!decoded) return decoded.error();
     const DialogueCursor target = decoded->cursor;
 
     std::unique_ptr<DialogueRunner> next_runner;
     DialogueMenu next_menu;
     try {
-        next_runner = std::make_unique<DialogueRunner>(*story_, state_->context(locale_));
-        if (!next_runner->resume(target)) return StorySaveError::InvalidCursor;
-        next_menu = menu_;
-        if (!next_menu.resume(next_runner->frame())) return StorySaveError::InvalidCursor;
+        next_runner = std::make_unique<DialogueRunner>(*m_story, m_state->Context(m_locale));
+        if (!next_runner->Resume(target)) return StorySaveError::InvalidCursor;
+        next_menu = m_menu;
+        if (!next_menu.Resume(next_runner->Frame())) return StorySaveError::InvalidCursor;
     } catch (const std::exception&) {
         return StorySaveError::InvalidState;
     }
 
     const StorySaveError error =
-        apply_story_state(std::move(*decoded), *scenario_, *flags_, *state_, *story_, state_->context(locale_));
+        ApplyStoryState(std::move(*decoded), *m_scenario, *m_flags, *m_state, *m_story, m_state->Context(m_locale));
     if (error != StorySaveError::None) return error;
 
-    (void)next_runner->refresh();
-    (void)next_menu.resume(next_runner->frame());
-    runner_ = std::move(next_runner);
-    menu_ = std::move(next_menu);
+    (void)next_runner->Refresh();
+    (void)next_menu.Resume(next_runner->Frame());
+    m_runner = std::move(next_runner);
+    m_menu = std::move(next_menu);
     return StorySaveError::None;
 }
 

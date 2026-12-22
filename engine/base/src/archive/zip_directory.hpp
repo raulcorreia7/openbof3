@@ -6,7 +6,7 @@
 
 namespace io::zip {
 
-struct entry {
+struct Entry {
     core::u64 offset{};
     core::u64 compressed_size{};
     core::u64 size{};
@@ -14,12 +14,12 @@ struct entry {
     bool deflated{};
 };
 
-struct directory {
-    io::name_table names;
-    std::vector<entry> entries;
+struct Directory {
+    io::NameTable names;
+    std::vector<Entry> entries;
 };
 
-[[nodiscard]] std::expected<directory, io::vfs_error> read_directory(const io::byte_source& source,
-                                                                     const zip_limits& limits);
+[[nodiscard]] std::expected<Directory, io::VfsError> ReadDirectory(const io::ByteSource& source,
+                                                                   const ZipLimits& limits);
 
 } // namespace io::zip

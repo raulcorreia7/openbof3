@@ -40,7 +40,7 @@ struct DispatchReport {
     bool aborted = false;
     std::vector<HookFailure> failures;
 
-    [[nodiscard]] bool ok() const noexcept { return failures.empty(); }
+    [[nodiscard]] bool Ok() const noexcept { return failures.empty(); }
 };
 
 // Script-friendly dynamic hook payload shared across native C++ systems and Luau mods.

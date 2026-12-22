@@ -11,9 +11,9 @@ namespace sim {
 namespace {
 
 using namespace core;
-using core::append_le;
-using core::byte_reader;
-using core::store_le;
+using core::AppendLe;
+using core::ByteReader;
+using core::StoreLe;
 
 inline constexpr u32 kSectionSaves = 1u;
 inline constexpr u32 kSectionSettings = 2u;
@@ -23,39 +23,39 @@ inline constexpr u32 kSectionCount = 2u;
 inline constexpr u64 kMinSaveRecordSize = 16u;
 inline constexpr u64 kMinSettingRecordSize = 20u;
 
-void append_bytes(std::vector<byte>& out, const byte* data, usize size) {
+void AppendBytes(std::vector<byte>& out, const byte* data, usize size) {
     if (size == 0) return;
     out.insert(out.end(), data, data + size);
 }
 
-void append_string(std::vector<byte>& out, StrView text) {
-    append_le(out, static_cast<u64>(text.size()));
-    append_bytes(out, reinterpret_cast<const byte*>(text.data()), text.size());
+void AppendString(std::vector<byte>& out, StrView text) {
+    AppendLe(out, static_cast<u64>(text.size()));
+    AppendBytes(out, reinterpret_cast<const byte*>(text.data()), text.size());
 }
 
-void append_blob(std::vector<byte>& out, const std::vector<byte>& blob) {
-    append_le(out, static_cast<u64>(blob.size()));
-    append_bytes(out, blob.data(), blob.size());
+void AppendBlob(std::vector<byte>& out, const std::vector<byte>& blob) {
+    AppendLe(out, static_cast<u64>(blob.size()));
+    AppendBytes(out, blob.data(), blob.size());
 }
 
-usize begin_section(std::vector<byte>& out, u32 tag) {
-    append_le(out, tag);
+usize BeginSection(std::vector<byte>& out, u32 tag) {
+    AppendLe(out, tag);
     const usize length_offset = out.size();
-    append_le(out, u64{0});
+    AppendLe(out, u64{0});
     return length_offset;
 }
 
-void end_section(std::vector<byte>& out, usize length_offset, usize payload_offset) {
+void EndSection(std::vector<byte>& out, usize length_offset, usize payload_offset) {
     const u64 length = static_cast<u64>(out.size() - payload_offset);
-    store_le(out.data() + length_offset, length);
+    StoreLe(out.data() + length_offset, length);
 }
 
-bool read_string(byte_reader& ar, Str& out) {
-    const auto length = ar.le<u64>();
+bool ReadString(ByteReader& ar, Str& out) {
+    const auto length = ar.Le<u64>();
     if (!length) return false;
-    if (*length > static_cast<u64>(ar.remaining())) return false;
+    if (*length > static_cast<u64>(ar.Remaining())) return false;
 
-    const auto bytes = ar.take(static_cast<usize>(*length));
+    const auto bytes = ar.Take(static_cast<usize>(*length));
     if (!bytes) return false;
 
     out.resize(bytes->size());
@@ -63,12 +63,12 @@ bool read_string(byte_reader& ar, Str& out) {
     return true;
 }
 
-bool read_blob(byte_reader& ar, std::vector<byte>& out) {
-    const auto length = ar.le<u64>();
+bool ReadBlob(ByteReader& ar, std::vector<byte>& out) {
+    const auto length = ar.Le<u64>();
     if (!length) return false;
-    if (*length > static_cast<u64>(ar.remaining())) return false;
+    if (*length > static_cast<u64>(ar.Remaining())) return false;
 
-    const auto bytes = ar.take(static_cast<usize>(*length));
+    const auto bytes = ar.Take(static_cast<usize>(*length));
     if (!bytes) return false;
 
     out.resize(bytes->size());
@@ -76,50 +76,50 @@ bool read_blob(byte_reader& ar, std::vector<byte>& out) {
     return true;
 }
 
-void append_save_table(std::vector<byte>& out, const ModSaveStore& saves) {
+void AppendSaveTable(std::vector<byte>& out, const ModSaveStore& saves) {
     std::vector<const Str*> keys;
     keys.reserve(saves.blobs.size());
     for (const auto& [mod_id, _] : saves.blobs) keys.push_back(&mod_id);
     std::ranges::sort(keys, [](const Str* lhs, const Str* rhs) { return *lhs < *rhs; });
 
-    append_le(out, static_cast<u64>(keys.size()));
+    AppendLe(out, static_cast<u64>(keys.size()));
     for (const Str* mod_id : keys) {
-        append_string(out, *mod_id);
-        append_blob(out, saves.blobs.at(*mod_id));
+        AppendString(out, *mod_id);
+        AppendBlob(out, saves.blobs.at(*mod_id));
     }
 }
 
-bool setting_less(const ModSetting& lhs, const ModSetting& rhs) {
+bool SettingLess(const ModSetting& lhs, const ModSetting& rhs) {
     if (lhs.mod_id != rhs.mod_id) return lhs.mod_id < rhs.mod_id;
     if (lhs.id != rhs.id) return lhs.id < rhs.id;
     return lhs.value < rhs.value;
 }
 
-void append_settings_table(std::vector<byte>& out, Span<const ModSetting> settings) {
+void AppendSettingsTable(std::vector<byte>& out, Span<const ModSetting> settings) {
     std::vector<const ModSetting*> ordered;
     ordered.reserve(settings.size());
     for (const ModSetting& setting : settings) ordered.push_back(&setting);
-    std::ranges::sort(ordered, [](const ModSetting* lhs, const ModSetting* rhs) { return setting_less(*lhs, *rhs); });
+    std::ranges::sort(ordered, [](const ModSetting* lhs, const ModSetting* rhs) { return SettingLess(*lhs, *rhs); });
 
-    append_le(out, static_cast<u64>(ordered.size()));
+    AppendLe(out, static_cast<u64>(ordered.size()));
     for (const ModSetting* setting : ordered) {
-        append_string(out, setting->mod_id);
-        append_string(out, setting->id);
-        append_le(out, std::bit_cast<u32>(setting->value));
+        AppendString(out, setting->mod_id);
+        AppendString(out, setting->id);
+        AppendLe(out, std::bit_cast<u32>(setting->value));
     }
 }
 
-bool decode_save_table(byte_reader& ar, ModSaveStore& out) {
-    const auto count = ar.le<u64>();
+bool DecodeSaveTable(ByteReader& ar, ModSaveStore& out) {
+    const auto count = ar.Le<u64>();
     if (!count) return false;
-    if (*count > static_cast<u64>(ar.remaining()) / kMinSaveRecordSize) return false;
+    if (*count > static_cast<u64>(ar.Remaining()) / kMinSaveRecordSize) return false;
 
     for (u64 i = 0; i < *count; ++i) {
         Str mod_id;
-        if (!read_string(ar, mod_id)) return false;
+        if (!ReadString(ar, mod_id)) return false;
 
         std::vector<byte> blob;
-        if (!read_blob(ar, blob)) return false;
+        if (!ReadBlob(ar, blob)) return false;
 
         if (out.blobs.contains(mod_id)) return false;
         out.blobs.emplace(std::move(mod_id), std::move(blob));
@@ -127,106 +127,106 @@ bool decode_save_table(byte_reader& ar, ModSaveStore& out) {
     return true;
 }
 
-bool decode_settings_table(byte_reader& ar, std::vector<ModSetting>& out) {
-    const auto count = ar.le<u64>();
+bool DecodeSettingsTable(ByteReader& ar, std::vector<ModSetting>& out) {
+    const auto count = ar.Le<u64>();
     if (!count) return false;
-    if (*count > static_cast<u64>(ar.remaining()) / kMinSettingRecordSize) return false;
+    if (*count > static_cast<u64>(ar.Remaining()) / kMinSettingRecordSize) return false;
 
     for (u64 i = 0; i < *count; ++i) {
         ModSetting setting;
-        if (!read_string(ar, setting.mod_id) || !read_string(ar, setting.id)) return false;
+        if (!ReadString(ar, setting.mod_id) || !ReadString(ar, setting.id)) return false;
 
-        const auto value_bits = ar.le<u32>();
+        const auto value_bits = ar.Le<u32>();
         if (!value_bits) return false;
         setting.value = std::bit_cast<i32>(*value_bits);
         out.push_back(std::move(setting));
     }
 
-    std::ranges::sort(out, setting_less);
+    std::ranges::sort(out, SettingLess);
     for (usize i = 1; i < out.size(); ++i) {
         if (out[i - 1].mod_id == out[i].mod_id && out[i - 1].id == out[i].id) return false;
     }
     return true;
 }
 
-bool decode_section(byte_reader& ar, ModStateSnapshot& parsed, u32& seen) {
-    const auto tag = ar.le<u32>();
-    const auto length = ar.le<u64>();
+bool DecodeSection(ByteReader& ar, ModStateSnapshot& parsed, u32& seen) {
+    const auto tag = ar.Le<u32>();
+    const auto length = ar.Le<u64>();
     if (!tag || !length) return false;
-    if (*length > static_cast<u64>(ar.remaining())) return false;
+    if (*length > static_cast<u64>(ar.Remaining())) return false;
 
-    const auto section_bytes = ar.take(static_cast<usize>(*length));
+    const auto section_bytes = ar.Take(static_cast<usize>(*length));
     if (!section_bytes) return false;
 
-    byte_reader section{*section_bytes};
+    ByteReader section{*section_bytes};
     if (*tag == kSectionSaves) {
-        if ((seen & 1u) != 0u || !decode_save_table(section, parsed.saves)) return false;
+        if ((seen & 1u) != 0u || !DecodeSaveTable(section, parsed.saves)) return false;
         seen |= 1u;
     } else if (*tag == kSectionSettings) {
-        if ((seen & 2u) != 0u || !decode_settings_table(section, parsed.settings)) return false;
+        if ((seen & 2u) != 0u || !DecodeSettingsTable(section, parsed.settings)) return false;
         seen |= 2u;
     } else {
         return false;
     }
-    return section.remaining() == 0u;
+    return section.Remaining() == 0u;
 }
 
-bool decode_state(ByteSpan data, ModStateSnapshot& parsed) {
-    byte_reader ar{data};
+bool DecodeState(ByteSpan data, ModStateSnapshot& parsed) {
+    ByteReader ar{data};
 
-    const auto magic = ar.le<u32>();
-    const auto version = ar.le<u32>();
-    const auto section_count = ar.le<u32>();
-    const auto reserved = ar.le<u32>();
+    const auto magic = ar.Le<u32>();
+    const auto version = ar.Le<u32>();
+    const auto section_count = ar.Le<u32>();
+    const auto reserved = ar.Le<u32>();
     if (!magic || !version || !section_count || !reserved) return false;
     if (*magic != kModStateFormatMagic || *version != kModStateFormatVersion) return false;
     if (*section_count != kSectionCount || *reserved != 0u) return false;
 
     u32 seen = 0;
     for (u32 i = 0; i < *section_count; ++i) {
-        if (!decode_section(ar, parsed, seen)) return false;
+        if (!DecodeSection(ar, parsed, seen)) return false;
     }
-    return seen == 3u && ar.remaining() == 0u;
+    return seen == 3u && ar.Remaining() == 0u;
 }
 
 } // namespace
 
-std::vector<byte> encode_mod_state(const ModSaveStore& saves, Span<const ModSetting> settings) {
+std::vector<byte> EncodeModState(const ModSaveStore& saves, Span<const ModSetting> settings) {
     std::vector<byte> out;
-    append_le(out, kModStateFormatMagic);
-    append_le(out, kModStateFormatVersion);
-    append_le(out, kSectionCount);
-    append_le(out, u32{0});
+    AppendLe(out, kModStateFormatMagic);
+    AppendLe(out, kModStateFormatVersion);
+    AppendLe(out, kSectionCount);
+    AppendLe(out, u32{0});
 
-    const usize saves_length_offset = begin_section(out, kSectionSaves);
+    const usize saves_length_offset = BeginSection(out, kSectionSaves);
     const usize saves_payload_offset = out.size();
-    append_save_table(out, saves);
-    end_section(out, saves_length_offset, saves_payload_offset);
+    AppendSaveTable(out, saves);
+    EndSection(out, saves_length_offset, saves_payload_offset);
 
-    const usize settings_length_offset = begin_section(out, kSectionSettings);
+    const usize settings_length_offset = BeginSection(out, kSectionSettings);
     const usize settings_payload_offset = out.size();
-    append_settings_table(out, settings);
-    end_section(out, settings_length_offset, settings_payload_offset);
+    AppendSettingsTable(out, settings);
+    EndSection(out, settings_length_offset, settings_payload_offset);
 
     return out;
 }
 
-std::vector<byte> encode_mod_state(const ModStateSnapshot& state) {
-    return encode_mod_state(state.saves, state.settings);
+std::vector<byte> EncodeModState(const ModStateSnapshot& state) {
+    return EncodeModState(state.saves, state.settings);
 }
 
-bool decode_mod_state(ByteSpan data, ModSaveStore& saves, std::vector<ModSetting>& settings) {
+bool DecodeModState(ByteSpan data, ModSaveStore& saves, std::vector<ModSetting>& settings) {
     ModStateSnapshot parsed;
-    if (!decode_state(data, parsed)) return false;
+    if (!DecodeState(data, parsed)) return false;
 
     saves.blobs.swap(parsed.saves.blobs);
     settings.swap(parsed.settings);
     return true;
 }
 
-bool decode_mod_state(ByteSpan data, ModStateSnapshot& state) {
+bool DecodeModState(ByteSpan data, ModStateSnapshot& state) {
     ModStateSnapshot parsed;
-    if (!decode_state(data, parsed)) return false;
+    if (!DecodeState(data, parsed)) return false;
 
     state.saves.blobs.swap(parsed.saves.blobs);
     state.settings.swap(parsed.settings);

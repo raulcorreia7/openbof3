@@ -11,17 +11,17 @@ namespace {
 
 using Host = LuauHost::Impl;
 
-RuleStage checked_stage(lua_State* state) {
-    const auto name = checked_name(state, 3);
+RuleStage CheckedStage(lua_State* state) {
+    const auto name = CheckedName(state, 3);
     if (name == "before") return RuleStage::Before;
     if (name == "resolve") return RuleStage::Resolve;
     if (name == "after") return RuleStage::After;
     luaL_error(state, "rules.add stage must be 'before', 'resolve', or 'after'");
 }
 
-int rules_param(lua_State* state) {
-    const auto name = checked_name(state, 1);
-    if (const auto* ctx = get_host(state)->active_rule) {
+int RulesParam(lua_State* state) {
+    const auto name = CheckedName(state, 1);
+    if (const auto* ctx = GetHost(state)->active_rule) {
         for (const auto& [key, value] : ctx->params) {
             if (key != name) continue;
             lua_pushnumber(state, value);
@@ -32,15 +32,15 @@ int rules_param(lua_State* state) {
     return 1;
 }
 
-int rules_tag(lua_State* state) {
-    if (const auto* ctx = get_host(state)->active_rule)
+int RulesTag(lua_State* state) {
+    if (const auto* ctx = GetHost(state)->active_rule)
         lua_pushlstring(state, ctx->tag.data(), ctx->tag.size());
     else
         lua_pushnil(state);
     return 1;
 }
 
-void quarantine(Host& host, Host::RuleState& rule, StrView reason) noexcept {
+void Quarantine(Host& host, Host::RuleState& rule, StrView reason) noexcept {
     rule.quarantined = true;
     try {
         Str message = "Luau rule failure in mod '" + rule.mod_id + "' rule '" + rule.rule_name + "' (pipeline '" +
@@ -54,14 +54,14 @@ void quarantine(Host& host, Host::RuleState& rule, StrView reason) noexcept {
     }
 }
 
-Str rule_error(lua_State* state) {
+Str RuleError(lua_State* state) {
     if (lua_type(state, -1) != LUA_TSTRING) return "runtime error: non-string value";
     usize length{};
     const auto* text = lua_tolstring(state, -1, &length);
     return Str("runtime error: ").append(text, length);
 }
 
-Opt<Str> apply_rule_result(lua_State* state, LuauRuleContext& ctx, bool& cancelled) {
+Opt<Str> ApplyRuleResult(lua_State* state, LuauRuleContext& ctx, bool& cancelled) {
     const int value_type = lua_type(state, -2);
     const int cancel_type = lua_type(state, -1);
     if (value_type != LUA_TNUMBER && value_type != LUA_TNIL) {
@@ -79,45 +79,45 @@ Opt<Str> apply_rule_result(lua_State* state, LuauRuleContext& ctx, bool& cancell
     return {};
 }
 
-void run_rule(Host& host, Host::RuleState& rule, int ref, LuauRuleContext& ctx, bool& cancelled) {
-    auto* state = host.L;
+void RunRule(Host& host, Host::RuleState& rule, int ref, LuauRuleContext& ctx, bool& cancelled) {
+    auto* state = host.l;
     const int base = lua_gettop(state);
     try {
         lua_getref(state, ref);
         lua_pushnumber(state, ctx.value);
         lua_pushboolean(state, cancelled);
-        if (host.call_lua_ref(rule.mod_id, ref, 2, 2, &ctx) != 0) {
-            quarantine(host, rule, rule_error(state));
-        } else if (auto error = apply_rule_result(state, ctx, cancelled)) {
-            quarantine(host, rule, *error);
+        if (host.CallLuaRef(rule.mod_id, ref, 2, 2, &ctx) != 0) {
+            Quarantine(host, rule, RuleError(state));
+        } else if (auto error = ApplyRuleResult(state, ctx, cancelled)) {
+            Quarantine(host, rule, *error);
         }
     } catch (...) {
-        quarantine(host, rule, "Luau rule callback raised a C++ exception");
+        Quarantine(host, rule, "Luau rule callback raised a C++ exception");
     }
     lua_settop(state, base);
 }
 
-int rules_add(lua_State* state) {
-    auto& host = luau_callbacks_detail::registration_host(state, "rules.add");
-    const auto pipeline = checked_name(state, 1);
-    const auto name = checked_name(state, 2);
-    const auto stage = checked_stage(state);
-    const auto priority = luau_callbacks_detail::checked_priority(state, 4);
+int RulesAdd(lua_State* state) {
+    auto& host = luau_callbacks_detail::RegistrationHost(state, "rules.add");
+    const auto pipeline = CheckedName(state, 1);
+    const auto name = CheckedName(state, 2);
+    const auto stage = CheckedStage(state);
+    const auto priority = luau_callbacks_detail::CheckedPriority(state, 4);
     luaL_checktype(state, 5, LUA_TFUNCTION);
     const StrID pipe_id{pipeline};
     const StrID id{name};
     const StrID owner{host.current_mod_id};
-    auto& registry = host.world.rules();
-    if (!registry.accepts<LuauRuleContext>(pipe_id)) luaL_error(state, "rules.add pipeline context type mismatch");
+    auto& registry = host.world.Rules();
+    if (!registry.Accepts<LuauRuleContext>(pipe_id)) luaL_error(state, "rules.add pipeline context type mismatch");
     const int ref = lua_ref(state, 5);
     auto rule = std::make_shared<Host::RuleState>(Str(host.current_mod_id), Str(pipeline), Str(name));
     auto callback = [&host, alive = host.alive_token, rule = std::move(rule), ref](LuauRuleContext& ctx,
                                                                                    bool& cancelled) {
         if (rule->quarantined || !alive->load(std::memory_order_acquire)) return;
-        run_rule(host, *rule, ref, ctx, cancelled);
+        RunRule(host, *rule, ref, ctx, cancelled);
     };
-    if (!host.pending) registry.get_or_create<LuauRuleContext>(pipe_id).add_rule(owner, id, stage, priority, callback);
-    auto& list = host.mod_runtime(host.current_mod_id).registered_rules;
+    if (!host.pending) registry.GetOrCreate<LuauRuleContext>(pipe_id).AddRule(owner, id, stage, priority, callback);
+    auto& list = host.EnsureModRuntime(host.current_mod_id).registered_rules;
     const auto it =
         std::ranges::find_if(list, [&](const Host::SavedRule& r) { return r.pipe_id == pipe_id && r.rule_id == id; });
     Host::SavedRule entry{owner, pipe_id, id, stage, priority, std::move(callback), ref};
@@ -134,8 +134,8 @@ int rules_add(lua_State* state) {
 
 namespace luau_callbacks_detail {
 
-void register_luau_rules(lua_State* state, Host* host) {
-    push_lib_table(state, host, "rules", {{"add", &rules_add}, {"param", &rules_param}, {"tag", &rules_tag}});
+void RegisterLuauRules(lua_State* state, Host* host) {
+    PushLibTable(state, host, "rules", {{"add", &RulesAdd}, {"param", &RulesParam}, {"tag", &RulesTag}});
 }
 
 } // namespace luau_callbacks_detail

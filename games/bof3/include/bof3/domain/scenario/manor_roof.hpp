@@ -9,7 +9,7 @@ struct RoofOps {
     i32 (*camera_turn_z)(void* user, i32 target, i32 step){};
 };
 
-inline void step_manor_roof_turn(Host& h, const RoofOps& ops) noexcept {
+inline void StepManorRoofTurn(Host& h, const RoofOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 18u:
         if (h.vars->bytes[0] == 0x17u && ops.camera_turn_z(h.user, 0x5A, 2) == 0) {
@@ -34,7 +34,7 @@ inline void step_manor_roof_turn(Host& h, const RoofOps& ops) noexcept {
             h.vars->bytes[2] = 2u;
             h.cursor->sub_step = 22u;
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) ^ kFlagScrollLock));
-            h.area_change(h.user, static_cast<i32>(kAreaMcneilManorRoof), tile_coord(0x27), tile_coord(9),
+            h.area_change(h.user, static_cast<i32>(kAreaMcneilManorRoof), TileCoord(0x27), TileCoord(9),
                           kAreaEntryLoad | kFacingDownRight);
         }
         break;
@@ -42,7 +42,7 @@ inline void step_manor_roof_turn(Host& h, const RoofOps& ops) noexcept {
         if (h.vars->bytes[0] == 7u) {
             h.vars->bytes[2] = 0u;
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
@@ -50,9 +50,9 @@ inline void step_manor_roof_turn(Host& h, const RoofOps& ops) noexcept {
     }
 }
 
-inline void step_manor_roof_climb(Host& h, const RoofOps& ops) noexcept {
+inline void StepManorRoofClimb(Host& h, const RoofOps& ops) noexcept {
     if (h.cursor->sub_step >= 18u) {
-        step_manor_roof_turn(h, ops);
+        StepManorRoofTurn(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -68,7 +68,7 @@ inline void step_manor_roof_climb(Host& h, const RoofOps& ops) noexcept {
             h.run_scenario(h.user, 0);
             h.cursor->sub_step = 17u;
             h.set_flag(h.user, 1u);
-            h.area_change(h.user, static_cast<i32>(kAreaMcneilManorRoof), tile_coord(0x28), tile_coord(7),
+            h.area_change(h.user, static_cast<i32>(kAreaMcneilManorRoof), TileCoord(0x28), TileCoord(7),
                           kAreaEntryLoad | kFacingRight);
         }
         break;
@@ -84,12 +84,12 @@ inline void step_manor_roof_climb(Host& h, const RoofOps& ops) noexcept {
     }
 }
 
-inline void step_manor_roof(Host& h, const RoofOps& ops) noexcept {
+inline void StepManorRoof(Host& h, const RoofOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.vars->bytes[2] = 1u;
         h.cursor->sub_step = 1u;
-        h.area_change(h.user, static_cast<i32>(kAreaMcneilManorRoof), tile_coord(0x38), tile_coord(7), kAreaEntryLoad);
+        h.area_change(h.user, static_cast<i32>(kAreaMcneilManorRoof), TileCoord(0x38), TileCoord(7), kAreaEntryLoad);
         break;
     case 1u:
         if (h.vars->bytes[0] == 1u) {
@@ -108,7 +108,7 @@ inline void step_manor_roof(Host& h, const RoofOps& ops) noexcept {
         if (h.vars->bytes[0] == 7u) {
             h.vars->bytes[2] = 1u;
             h.cursor->sub_step = 7u;
-            h.area_change(h.user, static_cast<i32>(kAreaMcneilManorRoof), tile_coord(0x37), tile_coord(9),
+            h.area_change(h.user, static_cast<i32>(kAreaMcneilManorRoof), TileCoord(0x37), TileCoord(9),
                           kAreaEntryLoad | kFacingUp);
         }
         break;
@@ -116,11 +116,11 @@ inline void step_manor_roof(Host& h, const RoofOps& ops) noexcept {
         if (h.vars->bytes[0] == 9u) {
             h.set_flag(h.user, 0x15u);
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
-        step_manor_roof_climb(h, ops);
+        StepManorRoofClimb(h, ops);
         break;
     }
 }

@@ -31,18 +31,18 @@ class PrefabRegistry {
 public:
     PrefabRegistry() = default;
 
-    void register_prefab(PrefabBlueprint blueprint);
-    [[nodiscard]] bool has_prefab(StrID id) const noexcept;
-    [[nodiscard]] Opt<PrefabBlueprint> resolve(StrID id) const;
+    void RegisterPrefab(PrefabBlueprint blueprint);
+    [[nodiscard]] bool HasPrefab(StrID id) const noexcept;
+    [[nodiscard]] Opt<PrefabBlueprint> Resolve(StrID id) const;
 
-    [[nodiscard]] entt::entity instantiate(entt::registry& registry, StrID prefab_id,
+    [[nodiscard]] entt::entity Instantiate(entt::registry& registry, StrID prefab_id,
                                            DynamicPodStorage* dynamic_storage = nullptr,
                                            const PrefabOverrides& overrides = {}) const;
 
     void clear();
 
 private:
-    ankerl::unordered_dense::map<StrID, PrefabBlueprint> prefabs_;
+    ankerl::unordered_dense::map<StrID, PrefabBlueprint> m_prefabs;
 };
 
 } // namespace sim

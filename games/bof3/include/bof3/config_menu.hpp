@@ -41,14 +41,14 @@ struct ConfigMenu {
 
     // Options and assignments run before the direction-repeat query. Entering the
     // binding list skips that query, preserving the existing input repeat clock.
-    [[nodiscard]] Step advance(const Input& input) noexcept {
+    [[nodiscard]] Step Advance(const Input& input) noexcept {
         switch (phase) {
         case Phase::Header:
-            return header(input);
+            return Header(input);
         case Phase::Options:
-            return input.editing ? edit(input) : navigate(input);
+            return input.editing ? Edit(input) : Navigate(input);
         case Phase::Bindings:
-            return input.editing ? assign(input) : move_binding(input);
+            return input.editing ? Assign(input) : MoveBinding(input);
         case Phase::Close:
             return {};
         }
@@ -56,9 +56,9 @@ struct ConfigMenu {
     }
 
 private:
-    static constexpr u32 first_button = static_cast<u32>(Row::FirstButton);
+    static constexpr u32 kFirstButton = static_cast<u32>(Row::FirstButton);
 
-    Step header(const Input& input) noexcept {
+    Step Header(const Input& input) noexcept {
         timer = 0;
         Step result;
         if (input.left || input.right) {
@@ -83,25 +83,25 @@ private:
         return result;
     }
 
-    static u32 cycle(u32 value, u32 count, bool forward) noexcept {
+    static u32 Cycle(u32 value, u32 count, bool forward) noexcept {
         if (!count) return value;
         if (forward) return value + 1 >= count ? 0 : value + 1;
         return value ? value - 1 : count - 1;
     }
 
-    Step edit(const Input& input) noexcept {
+    Step Edit(const Input& input) noexcept {
         const auto option = static_cast<Row>(row);
         const bool open_bindings = option == Row::Bindings && input.accept;
         if (!input.left && !input.right && !open_bindings) return {};
         switch (option) {
         case Row::Speed:
-            settings.speed = cycle(settings.speed, speeds, input.right);
+            settings.speed = Cycle(settings.speed, speeds, input.right);
             break;
         case Row::Style:
-            settings.style = cycle(settings.style, styles, input.right);
+            settings.style = Cycle(settings.style, styles, input.right);
             break;
         case Row::Color:
-            settings.color = cycle(settings.color, colors, !input.left);
+            settings.color = Cycle(settings.color, colors, !input.left);
             break;
         case Row::Sound:
             settings.mono = !settings.mono;
@@ -111,7 +111,7 @@ private:
             break;
         case Row::Bindings:
             phase = Phase::Bindings;
-            row = first_button;
+            row = kFirstButton;
             break;
         default:
             return {};
@@ -119,7 +119,7 @@ private:
         return {Cue::Change};
     }
 
-    Step navigate(const Input& input) noexcept {
+    Step Navigate(const Input& input) noexcept {
         Step result;
         if (input.up || input.down) {
             result.first = Cue::Move;
@@ -128,7 +128,7 @@ private:
                 --row;
             else
                 ++row;
-            if (row < static_cast<u32>(Row::Speed) || row >= first_button) {
+            if (row < static_cast<u32>(Row::Speed) || row >= kFirstButton) {
                 row = 0;
                 phase = Phase::Header;
             }
@@ -141,7 +141,7 @@ private:
         return result;
     }
 
-    static Step assign(const Input& input) noexcept {
+    static Step Assign(const Input& input) noexcept {
         if (!input.assignment) return {};
         const auto bit = static_cast<u16>(1u << std::countr_zero(input.assignment));
         usize index = 0;
@@ -149,11 +149,11 @@ private:
         return {.first = Cue::Assign, .binding = bit, .swap = index};
     }
 
-    Step move_binding(const Input& input) noexcept {
+    Step MoveBinding(const Input& input) noexcept {
         if (input.up || input.down) {
-            const auto next = cycle(row - first_button, button_count, !input.up);
-            const bool wrapped = input.up ? row == first_button : next == 0;
-            row = first_button + next;
+            const auto next = Cycle(row - kFirstButton, button_count, !input.up);
+            const bool wrapped = input.up ? row == kFirstButton : next == 0;
+            row = kFirstButton + next;
             return {Cue::Move, wrapped ? Cue::Move : Cue::None};
         }
         if (input.left || input.right) {

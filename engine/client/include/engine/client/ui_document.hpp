@@ -32,7 +32,7 @@ using UIDataObserver = std::function<void(StrView key, const UIDataValue& value)
 
 struct UIObserverHandle {
     u64 id = 0u;
-    [[nodiscard]] bool is_valid() const noexcept { return id != 0u; }
+    [[nodiscard]] bool IsValid() const noexcept { return id != 0u; }
     bool operator==(const UIObserverHandle&) const noexcept = default;
 };
 
@@ -41,28 +41,28 @@ public:
     UIDataStore() = default;
 
     // Updates key; bumps revision and notifies observers only when value changes.
-    bool set(StrView key, UIDataValue value);
+    bool Set(StrView key, UIDataValue value);
     bool erase(StrView key);
 
     [[nodiscard]] const UIDataValue* get(StrView key) const noexcept;
-    [[nodiscard]] Opt<bool> get_bool(StrView key) const noexcept;
-    [[nodiscard]] Opt<i64> get_int(StrView key) const noexcept;
-    [[nodiscard]] Opt<f64> get_float(StrView key) const noexcept;
-    [[nodiscard]] Opt<StrView> get_string(StrView key) const noexcept;
+    [[nodiscard]] Opt<bool> GetBool(StrView key) const noexcept;
+    [[nodiscard]] Opt<i64> GetInt(StrView key) const noexcept;
+    [[nodiscard]] Opt<f64> GetFloat(StrView key) const noexcept;
+    [[nodiscard]] Opt<StrView> GetString(StrView key) const noexcept;
 
     // Empty key subscribes as a wildcard observer notified for every change.
-    [[nodiscard]] UIObserverHandle subscribe(StrView key, UIDataObserver observer);
-    bool unsubscribe(UIObserverHandle handle);
+    [[nodiscard]] UIObserverHandle Subscribe(StrView key, UIDataObserver observer);
+    bool Unsubscribe(UIObserverHandle handle);
 
-    [[nodiscard]] u64 revision() const noexcept { return revision_; }
-    [[nodiscard]] static Str format_value(const UIDataValue& value);
+    [[nodiscard]] u64 Revision() const noexcept { return m_revision; }
+    [[nodiscard]] static Str FormatValue(const UIDataValue& value);
 
     // Resolves ${key}, ${key|fallback}, and $${escaped} placeholders.
-    [[nodiscard]] Str interpolate(StrView text) const;
+    [[nodiscard]] Str Interpolate(StrView text) const;
 
     // Evaluates truthy keys, !negation, comparisons (==, !=, <, <=, >, >=),
     // and && / || composition over store values and literals.
-    [[nodiscard]] bool evaluate_condition(StrView expr) const;
+    [[nodiscard]] bool EvaluateCondition(StrView expr) const;
 
 private:
     struct TransparentStrHash {
@@ -84,12 +84,12 @@ private:
         UIDataObserver fn;
     };
 
-    void notify_observers(StrView key, const UIDataValue& value);
+    void NotifyObservers(StrView key, const UIDataValue& value);
 
-    ankerl::unordered_dense::map<Str, UIDataValue, TransparentStrHash, TransparentStrEqual> values_;
-    std::vector<ObserverEntry> observers_;
-    u64 next_observer_id_ = 1u;
-    u64 revision_ = 0u;
+    ankerl::unordered_dense::map<Str, UIDataValue, TransparentStrHash, TransparentStrEqual> m_values;
+    std::vector<ObserverEntry> m_observers;
+    u64 m_next_observer_id = 1u;
+    u64 m_revision = 0u;
 };
 
 // --- Explicit UI View State FSM ---
@@ -103,23 +103,23 @@ enum class UIViewState : u8 {
     Exiting,
 };
 
-[[nodiscard]] bool can_transition_ui_state(UIViewState from, UIViewState to) noexcept;
+[[nodiscard]] bool CanTransitionUiState(UIViewState from, UIViewState to) noexcept;
 
 class UIViewFSM {
 public:
-    explicit UIViewFSM(UIViewState initial = UIViewState::Hidden) noexcept : state_(initial) {}
+    explicit UIViewFSM(UIViewState initial = UIViewState::Hidden) noexcept : m_state(initial) {}
 
-    [[nodiscard]] UIViewState state() const noexcept { return state_; }
-    bool transition_to(UIViewState next) noexcept;
-    [[nodiscard]] u64 transition_count() const noexcept { return transition_count_; }
-    [[nodiscard]] bool is_interactive() const noexcept {
-        return state_ == UIViewState::Visible || state_ == UIViewState::Focused;
+    [[nodiscard]] UIViewState State() const noexcept { return m_state; }
+    bool TransitionTo(UIViewState next) noexcept;
+    [[nodiscard]] u64 TransitionCount() const noexcept { return m_transition_count; }
+    [[nodiscard]] bool IsInteractive() const noexcept {
+        return m_state == UIViewState::Visible || m_state == UIViewState::Focused;
     }
-    [[nodiscard]] bool is_rendered() const noexcept { return state_ != UIViewState::Hidden; }
+    [[nodiscard]] bool IsRendered() const noexcept { return m_state != UIViewState::Hidden; }
 
 private:
-    UIViewState state_ = UIViewState::Hidden;
-    u64 transition_count_ = 0u;
+    UIViewState m_state = UIViewState::Hidden;
+    u64 m_transition_count = 0u;
 };
 
 // --- Schema=1 TOML UI Document Model ---
@@ -166,14 +166,14 @@ struct UIResolvedTree {
 };
 
 // Parses a schema=1 TOML UI document with strict field validation and depth capping.
-[[nodiscard]] Expected<UIDocument, Str> parse_ui_document_toml(StrView toml_text);
+[[nodiscard]] Expected<UIDocument, Str> ParseUiDocumentToml(StrView toml_text);
 
 // Evaluates visible_if predicates, interpolates ${key} text, and computes Flexbox layout.
-[[nodiscard]] UIResolvedTree build_ui_tree(const UIDocument& doc, const UIDataStore& store, f32 viewport_w,
-                                           f32 viewport_h);
+[[nodiscard]] UIResolvedTree BuildUiTree(const UIDocument& doc, const UIDataStore& store, f32 viewport_w,
+                                         f32 viewport_h);
 
 // Emits panels, sprites (including 9-slice), and markdown background quads into ArenaUIDrawList.
-usize emit_ui_tree_quads(ArenaUIDrawList& draw_list, const UIResolvedTree& tree, const UITextureBank& textures,
-                         UIMarkdownLayoutCache& md_cache, u32 base_layer);
+usize EmitUiTreeQuads(ArenaUIDrawList& draw_list, const UIResolvedTree& tree, const UITextureBank& textures,
+                      UIMarkdownLayoutCache& md_cache, u32 base_layer);
 
 } // namespace client

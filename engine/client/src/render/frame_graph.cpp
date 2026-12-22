@@ -9,13 +9,13 @@ namespace client {
 
 namespace {
 
-[[nodiscard]] rhi::ResourceState state_for_access(FGAccess access, rhi::TextureFormat fmt) noexcept {
+[[nodiscard]] rhi::ResourceState StateForAccess(FGAccess access, rhi::TextureFormat fmt) noexcept {
     if (access == FGAccess::Read) return rhi::ResourceState::ShaderResource;
     if (fmt == rhi::TextureFormat::D32Float) return rhi::ResourceState::DepthWrite;
     return rhi::ResourceState::RenderTarget;
 }
 
-[[nodiscard]] bool formats_compatible(const rhi::TextureDesc& a, const rhi::TextureDesc& b) noexcept {
+[[nodiscard]] bool FormatsCompatible(const rhi::TextureDesc& a, const rhi::TextureDesc& b) noexcept {
     return a.width == b.width && a.height == b.height && a.format == b.format && a.mip_levels == b.mip_levels;
 }
 
@@ -26,14 +26,14 @@ struct LifetimeInterval {
     u32 physical_slot = ~0u;
 };
 
-[[nodiscard]] std::vector<std::vector<u32>> build_producers(const std::vector<FGPassDesc>& passes, u32 num_res) {
+[[nodiscard]] std::vector<std::vector<u32>> BuildProducers(const std::vector<FGPassDesc>& passes, u32 num_res) {
     const u32 num_passes = static_cast<u32>(passes.size());
     std::vector<std::vector<u32>> producers(num_passes);
     std::vector<u32> last_writer(num_res, ~0u);
 
     for (u32 p = 0; p < num_passes; ++p) {
         for (const auto& [res, access] : passes[p].accesses) {
-            if (!res.valid() || res.index >= num_res) continue;
+            if (!res.Valid() || res.index >= num_res) continue;
             const bool reads = access == FGAccess::Read || access == FGAccess::ReadWrite;
             if (reads && last_writer[res.index] != ~0u && last_writer[res.index] != p) {
                 producers[p].push_back(last_writer[res.index]);
@@ -46,8 +46,8 @@ struct LifetimeInterval {
     return producers;
 }
 
-void cull_dead_passes(const std::vector<FGPassDesc>& passes, const std::vector<std::vector<u32>>& producers,
-                      std::vector<u32>& execution_order, u32& culled_passes) {
+void CullDeadPasses(const std::vector<FGPassDesc>& passes, const std::vector<std::vector<u32>>& producers,
+                    std::vector<u32>& execution_order, u32& culled_passes) {
     const u32 num_passes = static_cast<u32>(passes.size());
     std::vector<bool> alive(num_passes, false);
     std::queue<u32> q;
@@ -77,7 +77,7 @@ void cull_dead_passes(const std::vector<FGPassDesc>& passes, const std::vector<s
     }
 }
 
-void assign_physical_slots(std::vector<LifetimeInterval>& intervals, u32& aliased_resources) {
+void AssignPhysicalSlots(std::vector<LifetimeInterval>& intervals, u32& aliased_resources) {
     struct PhysicalSlot {
         rhi::TextureDesc desc;
         u32 free_after_pass = 0;
@@ -89,7 +89,7 @@ void assign_physical_slots(std::vector<LifetimeInterval>& intervals, u32& aliase
 
         u32 chosen_slot = ~0u;
         for (u32 s = 0; s < static_cast<u32>(slots.size()); ++s) {
-            if (slots[s].free_after_pass < iv.first_pass && formats_compatible(slots[s].desc, iv.desc)) {
+            if (slots[s].free_after_pass < iv.first_pass && FormatsCompatible(slots[s].desc, iv.desc)) {
                 chosen_slot = s;
                 slots[s].free_after_pass = iv.last_pass;
                 ++aliased_resources;
@@ -106,55 +106,55 @@ void assign_physical_slots(std::vector<LifetimeInterval>& intervals, u32& aliase
 
 } // namespace
 
-FGResourceHandle FrameGraph::create_texture(const rhi::TextureDesc& desc) {
-    const u32 idx = static_cast<u32>(resources_.size());
-    resources_.push_back(ResourceNode{desc, ~0u, 0u, ~0u, rhi::ResourceState::Undefined});
-    is_compiled_ = false;
+FGResourceHandle FrameGraph::CreateTexture(const rhi::TextureDesc& desc) {
+    const u32 idx = static_cast<u32>(m_resources.size());
+    m_resources.push_back(ResourceNode{desc, ~0u, 0u, ~0u, rhi::ResourceState::Undefined});
+    m_is_compiled = false;
     return FGResourceHandle{idx};
 }
 
-void FrameGraph::add_pass(FGPassDesc pass) {
-    passes_.push_back(std::move(pass));
-    is_compiled_ = false;
+void FrameGraph::AddPass(FGPassDesc pass) {
+    m_passes.push_back(std::move(pass));
+    m_is_compiled = false;
 }
 
-FGCompileResult FrameGraph::compile() {
-    compiled_ = FGCompileResult{};
-    barriers_.clear();
+FGCompileResult FrameGraph::Compile() {
+    m_compiled = FGCompileResult{};
+    m_barriers.clear();
 
-    const u32 num_res = static_cast<u32>(resources_.size());
-    if (passes_.empty()) {
-        is_compiled_ = true;
-        return compiled_;
+    const u32 num_res = static_cast<u32>(m_resources.size());
+    if (m_passes.empty()) {
+        m_is_compiled = true;
+        return m_compiled;
     }
 
     // 1. Track latest writer for each resource to build producer -> consumer dependency edges.
-    const auto producers = build_producers(passes_, num_res);
+    const auto producers = BuildProducers(m_passes, num_res);
 
     // 2. Dead-pass culling via backward reachability from side-effect passes.
-    cull_dead_passes(passes_, producers, compiled_.execution_order, compiled_.culled_passes);
+    CullDeadPasses(m_passes, producers, m_compiled.execution_order, m_compiled.culled_passes);
 
     // 3. Compute resource lifetimes [first_pass, last_pass] and derive automatic barriers.
-    for (ResourceNode& r : resources_) {
+    for (ResourceNode& r : m_resources) {
         r.first_pass = ~0u;
         r.last_pass = 0;
         r.physical_slot = ~0u;
         r.tracked_state = rhi::ResourceState::Undefined;
     }
 
-    for (u32 order_idx = 0; order_idx < static_cast<u32>(compiled_.execution_order.size()); ++order_idx) {
-        const u32 p = compiled_.execution_order[order_idx];
-        for (const auto& [res, access] : passes_[p].accesses) {
-            if (!res.valid() || res.index >= num_res) continue;
-            ResourceNode& node = resources_[res.index];
+    for (u32 order_idx = 0; order_idx < static_cast<u32>(m_compiled.execution_order.size()); ++order_idx) {
+        const u32 p = m_compiled.execution_order[order_idx];
+        for (const auto& [res, access] : m_passes[p].accesses) {
+            if (!res.Valid() || res.index >= num_res) continue;
+            ResourceNode& node = m_resources[res.index];
             if (node.first_pass == ~0u) node.first_pass = order_idx;
             node.last_pass = order_idx;
 
-            const rhi::ResourceState target_state = state_for_access(access, node.desc.format);
+            const rhi::ResourceState target_state = StateForAccess(access, node.desc.format);
             if (node.tracked_state != target_state) {
-                barriers_.push_back(PassBarrier{p, res.index, node.tracked_state, target_state});
+                m_barriers.push_back(PassBarrier{p, res.index, node.tracked_state, target_state});
                 node.tracked_state = target_state;
-                ++compiled_.derived_barriers;
+                ++m_compiled.derived_barriers;
             }
         }
     }
@@ -162,81 +162,81 @@ FGCompileResult FrameGraph::compile() {
     // 4. Lifetime interval aliasing for non-overlapping transient textures with matching descriptors.
     std::vector<LifetimeInterval> intervals;
     intervals.reserve(num_res);
-    for (const ResourceNode& node : resources_) {
+    for (const ResourceNode& node : m_resources) {
         intervals.push_back(LifetimeInterval{node.desc, node.first_pass, node.last_pass, ~0u});
     }
-    assign_physical_slots(intervals, compiled_.aliased_resources);
+    AssignPhysicalSlots(intervals, m_compiled.aliased_resources);
     for (u32 r = 0; r < num_res; ++r) {
-        resources_[r].physical_slot = intervals[r].physical_slot;
+        m_resources[r].physical_slot = intervals[r].physical_slot;
     }
 
-    is_compiled_ = true;
-    return compiled_;
+    m_is_compiled = true;
+    return m_compiled;
 }
 
-rhi::FrameStats FrameGraph::execute(rhi::Device& device) {
+rhi::FrameStats FrameGraph::Execute(rhi::Device& device) {
     ENGINE_PROFILE_ZONE_NAMED("frame_graph_execute");
-    if (!is_compiled_) {
-        (void)compile();
+    if (!m_is_compiled) {
+        (void)Compile();
     }
 
     // Allocate physical RHI textures for aliased slots.
     u32 max_slots = 0;
-    for (const ResourceNode& r : resources_) {
+    for (const ResourceNode& r : m_resources) {
         if (r.physical_slot != ~0u && r.physical_slot + 1u > max_slots) {
             max_slots = r.physical_slot + 1u;
         }
     }
 
-    physical_textures_.assign(max_slots, rhi::TextureHandle{});
-    for (const ResourceNode& r : resources_) {
-        if (r.physical_slot != ~0u && !physical_textures_[r.physical_slot].valid()) {
-            physical_textures_[r.physical_slot] = device.create_texture(r.desc);
+    m_physical_textures.assign(max_slots, rhi::TextureHandle{});
+    for (const ResourceNode& r : m_resources) {
+        if (r.physical_slot != ~0u && !m_physical_textures[r.physical_slot].Valid()) {
+            m_physical_textures[r.physical_slot] = device.CreateTexture(r.desc);
         }
     }
 
-    const rhi::CommandListHandle cmd = device.begin_command_list();
+    const rhi::CommandListHandle cmd = device.BeginCommandList();
 
-    for (const u32 p : compiled_.execution_order) {
-        for (const PassBarrier& b : barriers_) {
+    for (const u32 p : m_compiled.execution_order) {
+        for (const PassBarrier& b : m_barriers) {
             if (b.pass_idx == p) {
-                const rhi::TextureHandle phys = physical_texture(FGResourceHandle{b.resource_idx});
-                if (phys.valid()) {
-                    device.cmd_barrier(cmd, rhi::Barrier{phys, b.before, b.after});
+                const rhi::TextureHandle phys = PhysicalTexture(FGResourceHandle{b.resource_idx});
+                if (phys.Valid()) {
+                    device.CmdBarrier(cmd, rhi::Barrier{phys, b.before, b.after});
                 }
             }
         }
 
-        if (passes_[p].execute) {
-            passes_[p].execute(device, cmd);
+        if (m_passes[p].execute) {
+            m_passes[p].execute(device, cmd);
         }
     }
 
-    rhi::FrameStats stats = device.submit(cmd);
+    rhi::FrameStats stats = device.Submit(cmd);
 
     // Release transient physical textures.
-    for (const rhi::TextureHandle h : physical_textures_) {
-        if (h.valid()) device.destroy_texture(h);
+    for (const rhi::TextureHandle h : m_physical_textures) {
+        if (h.Valid()) device.DestroyTexture(h);
     }
-    physical_textures_.clear();
+    m_physical_textures.clear();
 
     return stats;
 }
 
-rhi::TextureHandle FrameGraph::physical_texture(FGResourceHandle h) const noexcept {
-    if (!h.valid() || h.index >= resources_.size()) return {};
-    const u32 slot = resources_[h.index].physical_slot;
-    if (slot == ~0u || slot >= physical_textures_.size()) return {};
-    return physical_textures_[slot];
+rhi::TextureHandle FrameGraph::PhysicalTexture(FGResourceHandle h) const noexcept {
+    if (!h.Valid() || h.index >= m_resources.size()) return {};
+    const u32 slot = m_resources[h.index].physical_slot;
+    if (slot == ~0u || slot >= m_physical_textures.size()) return {};
+    return m_physical_textures[slot];
 }
 
-void FrameGraph::reset() {
-    resources_.clear();
-    passes_.clear();
-    barriers_.clear();
-    physical_textures_.clear();
-    compiled_ = FGCompileResult{};
-    is_compiled_ = false;
+void FrameGraph::Reset() {
+    m_resources.clear();
+    m_passes.clear();
+    m_barriers.clear();
+    m_physical_textures.clear();
+    m_compiled = FGCompileResult{};
+    m_is_compiled = false;
 }
 
 } // namespace client

@@ -11,21 +11,21 @@ HookChannelBase::DispatchGuard::DispatchGuard(HookChannelBase& ch) noexcept : ch
 
 HookChannelBase::DispatchGuard::~DispatchGuard() {
     if (--channel.dispatch_depth == 0 && channel.needs_compaction) {
-        channel.compact();
+        channel.Compact();
     }
 }
 
-void HookChannelBase::compact() {
+void HookChannelBase::Compact() {
     std::erase_if(entries, [](const std::unique_ptr<HookEntryBase>& slot) { return slot == nullptr || !slot->alive; });
     needs_compaction = false;
 }
 
-void HookChannelBase::upsert_entry(std::unique_ptr<HookEntryBase> entry, HookDescriptor desc, u64 token) {
+void HookChannelBase::UpsertEntry(std::unique_ptr<HookEntryBase> entry, HookDescriptor desc, u64 token) {
     const auto existing = std::ranges::find_if(entries, [&](const std::unique_ptr<HookEntryBase>& slot) {
         return slot != nullptr && slot->alive && slot->desc.mod_id == desc.mod_id && slot->desc.id == desc.id;
     });
     if (existing != entries.end()) {
-        deactivate(**existing);
+        Deactivate(**existing);
     }
     entry->desc = std::move(desc);
     entry->token = token;
@@ -33,7 +33,7 @@ void HookChannelBase::upsert_entry(std::unique_ptr<HookEntryBase> entry, HookDes
     dirty = true;
 }
 
-HookEntryBase* HookChannelBase::find_unique_by_id(StrView handler_id) {
+HookEntryBase* HookChannelBase::FindUniqueById(StrView handler_id) {
     HookEntryBase* found = nullptr;
     for (auto& slot : entries) {
         HookEntryBase* const entry = slot.get();
@@ -44,7 +44,7 @@ HookEntryBase* HookChannelBase::find_unique_by_id(StrView handler_id) {
     return found;
 }
 
-HookEntryBase* HookChannelBase::find_identity(StrView mod_id, StrView handler_id) {
+HookEntryBase* HookChannelBase::FindIdentity(StrView mod_id, StrView handler_id) {
     for (auto& slot : entries) {
         HookEntryBase* const entry = slot.get();
         if (entry == nullptr || !entry->alive) continue;
@@ -53,39 +53,39 @@ HookEntryBase* HookChannelBase::find_identity(StrView mod_id, StrView handler_id
     return nullptr;
 }
 
-void HookChannelBase::deactivate(HookEntryBase& entry) {
+void HookChannelBase::Deactivate(HookEntryBase& entry) {
     entry.alive = false;
     if (dispatch_depth == 0) {
-        compact();
+        Compact();
     } else {
         needs_compaction = true;
     }
 }
 
-bool HookChannelBase::remove_handler(StrView handler_id) {
-    HookEntryBase* const entry = find_unique_by_id(handler_id);
+bool HookChannelBase::RemoveHandler(StrView handler_id) {
+    HookEntryBase* const entry = FindUniqueById(handler_id);
     if (entry == nullptr) return false;
-    deactivate(*entry);
+    Deactivate(*entry);
     return true;
 }
 
-bool HookChannelBase::remove_handler(StrView mod_id, StrView handler_id) {
-    HookEntryBase* const entry = find_identity(mod_id, handler_id);
+bool HookChannelBase::RemoveHandler(StrView mod_id, StrView handler_id) {
+    HookEntryBase* const entry = FindIdentity(mod_id, handler_id);
     if (entry == nullptr) return false;
-    deactivate(*entry);
+    Deactivate(*entry);
     return true;
 }
 
-bool HookChannelBase::remove_token(u64 token) {
+bool HookChannelBase::RemoveToken(u64 token) {
     const auto it = std::ranges::find_if(entries, [&](const std::unique_ptr<HookEntryBase>& slot) {
         return slot != nullptr && slot->alive && slot->token == token;
     });
     if (it == entries.end()) return false;
-    deactivate(**it);
+    Deactivate(**it);
     return true;
 }
 
-usize HookChannelBase::remove_mod(StrView mod_id) {
+usize HookChannelBase::RemoveMod(StrView mod_id) {
     usize removed = 0;
     for (auto& slot : entries) {
         HookEntryBase* const entry = slot.get();
@@ -95,7 +95,7 @@ usize HookChannelBase::remove_mod(StrView mod_id) {
     }
     if (removed != 0) {
         if (dispatch_depth == 0) {
-            compact();
+            Compact();
         } else {
             needs_compaction = true;
         }
@@ -103,23 +103,23 @@ usize HookChannelBase::remove_mod(StrView mod_id) {
     return removed;
 }
 
-bool HookChannelBase::set_enabled(StrView handler_id, bool enabled) {
-    HookEntryBase* const entry = find_unique_by_id(handler_id);
+bool HookChannelBase::SetEnabled(StrView handler_id, bool enabled) {
+    HookEntryBase* const entry = FindUniqueById(handler_id);
     if (entry == nullptr) return false;
     entry->enabled = enabled;
     if (enabled) entry->consecutive_failures = 0;
     return true;
 }
 
-bool HookChannelBase::set_enabled(StrView mod_id, StrView handler_id, bool enabled) {
-    HookEntryBase* const entry = find_identity(mod_id, handler_id);
+bool HookChannelBase::SetEnabled(StrView mod_id, StrView handler_id, bool enabled) {
+    HookEntryBase* const entry = FindIdentity(mod_id, handler_id);
     if (entry == nullptr) return false;
     entry->enabled = enabled;
     if (enabled) entry->consecutive_failures = 0;
     return true;
 }
 
-void HookChannelBase::clear_entries() {
+void HookChannelBase::ClearEntries() {
     if (dispatch_depth == 0) {
         entries.clear();
         needs_compaction = false;
@@ -140,7 +140,7 @@ usize HookChannelBase::size() const noexcept {
     return count;
 }
 
-void HookChannelBase::ensure_sorted() {
+void HookChannelBase::EnsureSorted() {
     if (!dirty) return;
     std::ranges::sort(entries, [](const std::unique_ptr<HookEntryBase>& a, const std::unique_ptr<HookEntryBase>& b) {
         const HookDescriptor& da = a->desc;
@@ -162,19 +162,19 @@ void HookChannelBase::ensure_sorted() {
     dirty = false;
 }
 
-void HookChannelBase::prepare_dispatch() {
+void HookChannelBase::PrepareDispatch() {
     if (dispatch_depth == 0) {
-        if (needs_compaction) compact();
-        ensure_sorted();
+        if (needs_compaction) Compact();
+        EnsureSorted();
     }
 }
 
-bool HookChannelBase::should_skip(const HookEntryBase* entry, const DispatchReport& report) noexcept {
+bool HookChannelBase::ShouldSkip(const HookEntryBase* entry, const DispatchReport& report) noexcept {
     if (entry == nullptr || !entry->alive || !entry->enabled) return true;
     return report.cancelled && entry->desc.phase != HookPhase::After;
 }
 
-void HookChannelBase::apply_control(HookControl control, DispatchReport& report) noexcept {
+void HookChannelBase::ApplyControl(HookControl control, DispatchReport& report) noexcept {
     if (control == HookControl::Cancel) {
         report.cancelled = true;
     } else if (control == HookControl::AbortAll) {
@@ -183,8 +183,8 @@ void HookChannelBase::apply_control(HookControl control, DispatchReport& report)
     }
 }
 
-void HookChannelBase::record_failure(StrView hook_name, HookEntryBase& entry, StrView msg, u32 fault_limit,
-                                     const HookErrorSink& error_sink, DispatchReport& report) {
+void HookChannelBase::RecordFailure(StrView hook_name, HookEntryBase& entry, StrView msg, u32 fault_limit,
+                                    const HookErrorSink& error_sink, DispatchReport& report) {
     ++entry.consecutive_failures;
     if (fault_limit > 0 && entry.consecutive_failures >= fault_limit) {
         entry.enabled = false;

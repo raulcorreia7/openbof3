@@ -27,8 +27,8 @@ constexpr HintToken kHintTokens[] = {
 
 static_assert(std::size(kHintTokens) == kHintTokenCount);
 
-void place_hint(HintLayout& layout, const HintToken& token, f32 token_w, f32 max_width, f32 font_px, f32& cursor,
-                usize& line, bool& line_empty) {
+void PlaceHint(HintLayout& layout, const HintToken& token, f32 token_w, f32 max_width, f32 font_px, f32& cursor,
+               usize& line, bool& line_empty) {
     const f32 gap = font_px * 1.15f;
     if (!line_empty && (token.starts_group || cursor + gap + token_w > max_width)) {
         ++line;
@@ -43,7 +43,7 @@ void place_hint(HintLayout& layout, const HintToken& token, f32 token_w, f32 max
     line_empty = false;
 }
 
-HintLayout wrap_hints(f32 max_width, f32 font_px) noexcept {
+HintLayout WrapHints(f32 max_width, f32 font_px) noexcept {
     HintLayout layout;
     if (max_width <= 0.0f || font_px <= 0.0f) return layout;
 
@@ -51,24 +51,24 @@ HintLayout wrap_hints(f32 max_width, f32 font_px) noexcept {
     usize line = 0u;
     bool line_empty = true;
     for (const HintToken& token : kHintTokens) {
-        const f32 token_w = measure_text(token.text, font_px);
-        place_hint(layout, token, token_w, max_width, font_px, cursor, line, line_empty);
+        const f32 token_w = MeasureText(token.text, font_px);
+        PlaceHint(layout, token, token_w, max_width, font_px, cursor, line, line_empty);
     }
     layout.line_count = layout.item_count == 0u ? 0u : line + 1u;
     return layout;
 }
 
-f32 hint_height(usize lines, f32 font_px) noexcept {
+f32 HintHeight(usize lines, f32 font_px) noexcept {
     return static_cast<f32>(lines) * font_px * 1.42f;
 }
 
-f32 required_height(const DrawerMetrics& m, f32 header_h, f32 hint_px, usize hint_lines) noexcept {
-    return header_h + hint_height(hint_lines, hint_px) + m.status_h + m.gap * 3.0f + 8.0f;
+f32 RequiredHeight(const DrawerMetrics& m, f32 header_h, f32 hint_px, usize hint_lines) noexcept {
+    return header_h + HintHeight(hint_lines, hint_px) + m.status_h + m.gap * 3.0f + 8.0f;
 }
 
 } // namespace
 
-bool init_metrics(f32 width, f32 height, DrawerMetrics& m) noexcept {
+bool InitMetrics(f32 width, f32 height, DrawerMetrics& m) noexcept {
     m.width = width;
     m.height = height;
     m.scale = std::clamp(std::min(width / 640.0f, height / 720.0f), 0.45f, 1.80f);
@@ -114,21 +114,21 @@ bool init_metrics(f32 width, f32 height, DrawerMetrics& m) noexcept {
     return true;
 }
 
-void fit_metrics(DrawerMetrics& m, bool has_status) noexcept {
+void FitMetrics(DrawerMetrics& m, bool has_status) noexcept {
     m.status_h = has_status ? m.status_px * 1.55f : 0.0f;
-    m.hints = wrap_hints(m.cw, m.hint_px);
+    m.hints = WrapHints(m.cw, m.hint_px);
     while (m.hint_px > 7.0f) {
-        if (required_height(m, m.header_h, m.hint_px, m.hints.line_count) <= m.ch) break;
+        if (RequiredHeight(m, m.header_h, m.hint_px, m.hints.line_count) <= m.ch) break;
         m.hint_px -= 1.0f;
-        m.hints = wrap_hints(m.cw, m.hint_px);
+        m.hints = WrapHints(m.cw, m.hint_px);
     }
     while (m.title_px > 9.0f) {
-        if (required_height(m, m.header_h, m.hint_px, m.hints.line_count) <= m.ch) break;
+        if (RequiredHeight(m, m.header_h, m.hint_px, m.hints.line_count) <= m.ch) break;
         m.title_px -= 1.0f;
         m.header_h = m.title_px * 1.65f;
     }
     m.hint_line_h = m.hint_px * 1.42f;
-    m.footer_h = hint_height(m.hints.line_count, m.hint_px);
+    m.footer_h = HintHeight(m.hints.line_count, m.hint_px);
 }
 
 } // namespace client::detail

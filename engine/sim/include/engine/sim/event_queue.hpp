@@ -28,56 +28,56 @@ public:
     static constexpr SubscriptionID kInvalidSubscription = 0;
 
     EventQueue() = default;
-    ~EventQueue() noexcept { *lifetime_ = nullptr; }
+    ~EventQueue() noexcept { *m_lifetime = nullptr; }
     EventQueue(const EventQueue&) = delete;
     EventQueue& operator=(const EventQueue&) = delete;
 
-    template <class Event> SubscriptionID subscribe(std::function<void(const Event&)> fn) {
-        return attach<Event>(std::move(fn), {});
+    template <class Event> SubscriptionID Subscribe(std::function<void(const Event&)> fn) {
+        return Attach<Event>(std::move(fn), {});
     }
 
-    bool unsubscribe(SubscriptionID id) noexcept;
-    [[nodiscard]] bool is_subscribed(SubscriptionID id) const noexcept {
-        return std::ranges::binary_search(owners_, id, {}, &Owner::id);
+    bool Unsubscribe(SubscriptionID id) noexcept;
+    [[nodiscard]] bool IsSubscribed(SubscriptionID id) const noexcept {
+        return std::ranges::binary_search(m_owners, id, {}, &Owner::id);
     }
-    [[nodiscard]] usize subscription_count() const noexcept { return owners_.size(); }
-    [[nodiscard]] bool dispatching() const noexcept { return depth_ != 0; }
+    [[nodiscard]] usize SubscriptionCount() const noexcept { return m_owners.size(); }
+    [[nodiscard]] bool Dispatching() const noexcept { return m_depth != 0; }
 
     template <class Event> void reserve(usize capacity) {
-        require_idle();
-        auto& ch = channel<Event>();
+        RequireIdle();
+        auto& ch = GetChannel<Event>();
         ch.pending.reserve(capacity);
         ch.ready.reserve(capacity);
     }
 
-    template <class Event> void enqueue(Event event) { emplace<Event>(std::move(event)); }
+    template <class Event> void Enqueue(Event event) { emplace<Event>(std::move(event)); }
 
-    template <class Event, class... Args> void trigger(Args&&... args) {
-        if (auto* ch = find_channel<Event>()) {
+    template <class Event, class... Args> void Trigger(Args&&... args) {
+        if (auto* ch = FindChannel<Event>()) {
             DispatchGuard guard{*this};
-            ch->invoke(Event(std::forward<Args>(args)...));
+            ch->Invoke(Event(std::forward<Args>(args)...));
         }
     }
 
-    template <class Event> void flush_type() {
-        require_idle();
-        if (auto* ch = find_channel<Event>()) {
+    template <class Event> void FlushType() {
+        RequireIdle();
+        if (auto* ch = FindChannel<Event>()) {
             DispatchGuard guard{*this};
-            ch->begin_dispatch();
-            ch->deliver();
+            ch->BeginDispatch();
+            ch->Deliver();
         }
     }
 
     // A throwing handler consumes its event. Subsequent events remain queued.
-    void flush();
+    void Flush();
     void clear();
 
 private:
     struct DispatchGuard {
         EventQueue& queue;
-        explicit DispatchGuard(EventQueue& owner) noexcept : queue(owner) { ++queue.depth_; }
+        explicit DispatchGuard(EventQueue& owner) noexcept : queue(owner) { ++queue.m_depth; }
         ~DispatchGuard() {
-            if (--queue.depth_ == 0 && queue.retired_) queue.compact();
+            if (--queue.m_depth == 0 && queue.m_retired) queue.Compact();
         }
         DispatchGuard(const DispatchGuard&) = delete;
         DispatchGuard& operator=(const DispatchGuard&) = delete;
@@ -91,11 +91,11 @@ private:
 
     struct IChannel {
         virtual ~IChannel() = default;
-        virtual void begin_dispatch() = 0;
-        virtual void deliver() = 0;
+        virtual void BeginDispatch() = 0;
+        virtual void Deliver() = 0;
         virtual void clear() = 0;
-        virtual void remove(SubscriptionID id) noexcept = 0;
-        virtual void compact() noexcept = 0;
+        virtual void Remove(SubscriptionID id) noexcept = 0;
+        virtual void Compact() noexcept = 0;
     };
 
     template <class Event> struct Channel final : IChannel {
@@ -109,13 +109,13 @@ private:
         std::vector<Event> ready;
         std::vector<std::unique_ptr<Slot>> slots;
 
-        void remove(SubscriptionID id) noexcept override {
+        void Remove(SubscriptionID id) noexcept override {
             const auto it = std::ranges::find(slots, id, &Slot::id);
             if (it == slots.end()) return;
             (*it)->id = kInvalidSubscription;
         }
 
-        void compact() noexcept override {
+        void Compact() noexcept override {
             // Destroy the callable outside vector mutation. Its captures can own other subscriptions.
             while (true) {
                 const auto it = std::ranges::find(slots, kInvalidSubscription, &Slot::id);
@@ -125,7 +125,7 @@ private:
             }
         }
 
-        void invoke(const Event& event) {
+        void Invoke(const Event& event) {
             const usize count = slots.size();
             for (usize i = 0; i < count; ++i) {
                 const auto& slot = *slots[i];
@@ -133,7 +133,7 @@ private:
             }
         }
 
-        void begin_dispatch() override {
+        void BeginDispatch() override {
             if (ready.empty()) {
                 ready.swap(pending);
             } else {
@@ -143,10 +143,10 @@ private:
             }
         }
 
-        void deliver() override {
+        void Deliver() override {
             usize consumed = 0;
             try {
-                while (consumed < ready.size()) invoke(ready[consumed++]);
+                while (consumed < ready.size()) Invoke(ready[consumed++]);
             } catch (...) {
                 ready.erase(ready.begin(), ready.begin() + static_cast<isize>(consumed));
                 throw;
@@ -160,13 +160,13 @@ private:
         }
     };
 
-    void require_idle() const {
-        if (dispatching()) throw std::logic_error("Cannot change an event barrier during dispatch");
+    void RequireIdle() const {
+        if (Dispatching()) throw std::logic_error("Cannot change an event barrier during dispatch");
     }
 
     template <class Event, class... Args> void emplace(Args&&... args) {
-        channel<Event>().pending.emplace_back(std::forward<Args>(args)...);
-        pending_ = true;
+        GetChannel<Event>().pending.emplace_back(std::forward<Args>(args)...);
+        m_pending = true;
     }
 
     struct Owner {
@@ -179,37 +179,37 @@ private:
     };
 
     // Channels are stable for the queue's lifetime. Colliding types fall back to the full index.
-    template <class Event> Lookup& lookup() noexcept {
-        return recent_[entt::type_hash<Event>::value() % recent_.size()];
+    template <class Event> Lookup& LookupSlot() noexcept {
+        return m_recent[entt::type_hash<Event>::value() % m_recent.size()];
     }
 
-    template <class Event> Channel<Event>* find_channel() noexcept {
-        auto& entry = lookup<Event>();
+    template <class Event> Channel<Event>* FindChannel() noexcept {
+        auto& entry = LookupSlot<Event>();
         if (entry.type != &typeid(Event)) {
-            const auto it = channels_.find(typeid(Event));
-            entry = {&typeid(Event), it == channels_.end() ? nullptr : it->second.get()};
+            const auto it = m_channels.find(typeid(Event));
+            entry = {&typeid(Event), it == m_channels.end() ? nullptr : it->second.get()};
         }
         return static_cast<Channel<Event>*>(entry.channel);
     }
 
-    template <class Event> Channel<Event>& channel() {
-        if (auto* data = find_channel<Event>()) return *data;
+    template <class Event> Channel<Event>& GetChannel() {
+        if (auto* data = FindChannel<Event>()) return *data;
         auto created = std::make_unique<Channel<Event>>();
         auto& data = *created;
-        channels_.emplace(typeid(Event), std::move(created));
-        lookup<Event>() = {&typeid(Event), &data};
+        m_channels.emplace(typeid(Event), std::move(created));
+        LookupSlot<Event>() = {&typeid(Event), &data};
         return data;
     }
 
-    template <class Event> SubscriptionID attach(std::function<void(const Event&)> fn, Key key) {
-        if (!fn || !next_id_) return kInvalidSubscription;
-        auto& ch = channel<Event>();
-        if (key.candidate) disconnect<Event>(key);
-        const auto id = next_id_++;
+    template <class Event> SubscriptionID Attach(std::function<void(const Event&)> fn, Key key) {
+        if (!fn || !m_next_id) return kInvalidSubscription;
+        auto& ch = GetChannel<Event>();
+        if (key.candidate) Disconnect<Event>(key);
+        const auto id = m_next_id++;
         auto slot = std::make_unique<typename Channel<Event>::Slot>(id, key, std::move(fn));
         ch.slots.push_back(std::move(slot));
         try {
-            owners_.push_back({id, &ch});
+            m_owners.push_back({id, &ch});
         } catch (...) {
             ch.slots.pop_back();
             throw;
@@ -217,11 +217,11 @@ private:
         return id;
     }
 
-    template <class Event> void disconnect(Key key) {
-        if (auto* ch = find_channel<Event>()) {
+    template <class Event> void Disconnect(Key key) {
+        if (auto* ch = FindChannel<Event>()) {
             for (const auto& slot : ch->slots) {
                 if (slot->id && slot->key == key) {
-                    unsubscribe(slot->id);
+                    Unsubscribe(slot->id);
                     return;
                 }
             }
@@ -229,16 +229,16 @@ private:
     }
 
     // Dense storage preserves insertion order because channels live until the queue is destroyed.
-    ankerl::unordered_dense::map<std::type_index, std::unique_ptr<IChannel>> channels_;
-    std::array<Lookup, 8> recent_{};
+    ankerl::unordered_dense::map<std::type_index, std::unique_ptr<IChannel>> m_channels;
+    std::array<Lookup, 8> m_recent{};
     // Monotonic IDs keep the lookup table sorted without work during publication.
-    std::vector<Owner> owners_;
-    std::shared_ptr<EventQueue*> lifetime_ = std::make_shared<EventQueue*>(this);
-    SubscriptionID next_id_ = 1;
-    void compact() noexcept;
-    u32 depth_{};
-    bool retired_{};
-    bool pending_{};
+    std::vector<Owner> m_owners;
+    std::shared_ptr<EventQueue*> m_lifetime = std::make_shared<EventQueue*>(this);
+    SubscriptionID m_next_id = 1;
+    void Compact() noexcept;
+    u32 m_depth{};
+    bool m_retired{};
+    bool m_pending{};
 
     friend class EventBus;
     friend class EventSubscription;
@@ -247,36 +247,37 @@ private:
 class EventSubscription {
 public:
     EventSubscription() noexcept = default;
-    ~EventSubscription() { reset(); }
+    ~EventSubscription() { Reset(); }
     EventSubscription(const EventSubscription&) = delete;
     EventSubscription& operator=(const EventSubscription&) = delete;
 
     EventSubscription(EventSubscription&& other) noexcept = default;
     EventSubscription& operator=(EventSubscription&& other) noexcept {
         if (this != &other) {
-            reset();
-            owner_ = std::move(other.owner_);
-            id_ = other.id_;
+            Reset();
+            m_owner = std::move(other.m_owner);
+            m_id = other.m_id;
         }
         return *this;
     }
 
-    void reset() noexcept {
-        if (auto owner = owner_.lock(); owner && *owner) (*owner)->unsubscribe(id_);
-        owner_.reset();
+    void Reset() noexcept {
+        if (auto owner = m_owner.lock(); owner && *owner) (*owner)->Unsubscribe(m_id);
+        m_owner.reset();
     }
 
-    [[nodiscard]] bool active() const noexcept {
-        auto owner = owner_.lock();
-        return owner && *owner && (*owner)->is_subscribed(id_);
+    [[nodiscard]] bool Active() const noexcept {
+        auto owner = m_owner.lock();
+        return owner && *owner && (*owner)->IsSubscribed(m_id);
     }
 
 private:
     friend class EventBus;
-    EventSubscription(EventQueue& queue, EventQueue::SubscriptionID id) noexcept : owner_(queue.lifetime_), id_(id) {}
+    EventSubscription(EventQueue& queue, EventQueue::SubscriptionID id) noexcept
+        : m_owner(queue.m_lifetime), m_id(id) {}
 
-    std::weak_ptr<EventQueue*> owner_;
-    EventQueue::SubscriptionID id_{};
+    std::weak_ptr<EventQueue*> m_owner;
+    EventQueue::SubscriptionID m_id{};
 };
 
 } // namespace sim

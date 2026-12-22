@@ -16,7 +16,7 @@ struct GisshanOps {
     void (*spawn_volcano_rocks)(void* user, u16 timer){};
 };
 
-inline void step_gisshan_battle_late(Host& h, const GisshanOps& ops) noexcept {
+inline void StepGisshanBattleLate(Host& h, const GisshanOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 6u:
         if (h.vars->bytes[0] == 0x0Cu) {
@@ -60,14 +60,14 @@ inline void step_gisshan_battle_late(Host& h, const GisshanOps& ops) noexcept {
         h.set_flag(h.user, 3u);
         h.clear_script(h.user);
         h.vars->bytes[0] = 0u;
-        return_to_start(h);
+        ReturnToStart(h);
         break;
     default:
         break;
     }
 }
 
-inline void step_gisshan_battle(Host& h, const GisshanOps& ops) noexcept {
+inline void StepGisshanBattle(Host& h, const GisshanOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u: {
         const u8 slot = h.find_free_spawned(h.user);
@@ -87,7 +87,7 @@ inline void step_gisshan_battle(Host& h, const GisshanOps& ops) noexcept {
         break;
     case 2u:
         if (h.vars->bytes[0] == 2u) {
-            h.battle_encounter(h.user, tile_coord(74), tile_coord(34), 0x1E);
+            h.battle_encounter(h.user, TileCoord(74), TileCoord(34), 0x1E);
             h.setup_party(h.user, 0);
             h.cursor->sub_step = 3u;
         }
@@ -114,7 +114,7 @@ inline void step_gisshan_battle(Host& h, const GisshanOps& ops) noexcept {
             if (slot != kSlotNone) {
                 ops.spawn_camera_current_z(h.user, slot, -0x33E, 0xA0u);
                 h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
-                h.play_se(h.user, area_se(5u));
+                h.play_se(h.user, AreaSe(5u));
                 h.cursor->sub_step = 6u;
             }
         } else {
@@ -122,12 +122,12 @@ inline void step_gisshan_battle(Host& h, const GisshanOps& ops) noexcept {
         }
         break;
     default:
-        step_gisshan_battle_late(h, ops);
+        StepGisshanBattleLate(h, ops);
         break;
     }
 }
 
-inline void step_urkan_camp(Host& h) noexcept {
+inline void StepUrkanCamp(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.area_change(h.user, static_cast<i32>(kAreaCampBeforeAngelTower), 0x120000, 0x180000, kFacingUp);
@@ -145,7 +145,7 @@ inline void step_urkan_camp(Host& h) noexcept {
             h.area_change(h.user, static_cast<i32>(kAreaUrkanTapaWorldMap), 0x350000, 0x230000, kFacingRight);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~kFlagScrollLock)));
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:

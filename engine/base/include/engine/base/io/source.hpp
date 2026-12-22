@@ -11,77 +11,77 @@
 
 namespace io {
 
-enum class read_error : core::u8 {
-    out_of_range,  // the offset lies past the end of the source
-    source_failed, // an underlying source failed or delivered fewer bytes than its size promised
+enum class ReadError : core::u8 {
+    OutOfRange,   // the offset lies past the end of the source
+    SourceFailed, // an underlying source failed or delivered fewer bytes than its size promised
 };
 
 // Read-only bytes with a fixed size. Sources are immutable once constructed; a source that
 // borrows another (slice, composite) must not outlive it.
-class byte_source {
+class ByteSource {
 public:
-    byte_source() = default;
-    byte_source(const byte_source&) = delete;
-    byte_source& operator=(const byte_source&) = delete;
-    virtual ~byte_source() = default;
+    ByteSource() = default;
+    ByteSource(const ByteSource&) = delete;
+    ByteSource& operator=(const ByteSource&) = delete;
+    virtual ~ByteSource() = default;
 
     [[nodiscard]] virtual core::u64 size() const noexcept = 0;
 
     // Copies min(out.size(), size() - offset) bytes to the front of out and returns that count,
     // so a read is short only at the end of the source. offset == size() returns 0.
     // On error the contents of out are unspecified.
-    [[nodiscard]] virtual std::expected<core::usize, read_error> read_at(core::u64 offset,
-                                                                         std::span<std::byte> out) const = 0;
+    [[nodiscard]] virtual std::expected<core::usize, ReadError> ReadAt(core::u64 offset,
+                                                                       std::span<std::byte> out) const = 0;
 };
 
 // Fills all of out or fails. A range outside the source fails before out is touched.
-[[nodiscard]] std::expected<void, read_error> read_exact(const byte_source& source, core::u64 offset,
-                                                         std::span<std::byte> out);
+[[nodiscard]] std::expected<void, ReadError> ReadExact(const ByteSource& source, core::u64 offset,
+                                                       std::span<std::byte> out);
 
-class memory_source final : public byte_source {
+class MemorySource final : public ByteSource {
 public:
     // Borrows bytes that must outlive the source.
-    explicit memory_source(std::span<const std::byte> bytes) noexcept;
+    explicit MemorySource(std::span<const std::byte> bytes) noexcept;
     // Owns the bytes.
-    explicit memory_source(std::vector<std::byte> bytes) noexcept;
+    explicit MemorySource(std::vector<std::byte> bytes) noexcept;
 
     [[nodiscard]] core::u64 size() const noexcept override;
-    [[nodiscard]] std::expected<core::usize, read_error> read_at(core::u64 offset,
-                                                                 std::span<std::byte> out) const override;
+    [[nodiscard]] std::expected<core::usize, ReadError> ReadAt(core::u64 offset,
+                                                               std::span<std::byte> out) const override;
 
 private:
-    std::vector<std::byte> owned_;
-    std::span<const std::byte> bytes_;
+    std::vector<std::byte> m_owned;
+    std::span<const std::byte> m_bytes;
 };
 
 // A window [offset, offset + size) of a parent source. Throws std::out_of_range if the window
 // does not fit inside the parent.
-class slice_source final : public byte_source {
+class SliceSource final : public ByteSource {
 public:
-    slice_source(const byte_source& parent, core::u64 offset, core::u64 size);
+    SliceSource(const ByteSource& parent, core::u64 offset, core::u64 size);
 
     [[nodiscard]] core::u64 size() const noexcept override;
-    [[nodiscard]] std::expected<core::usize, read_error> read_at(core::u64 offset,
-                                                                 std::span<std::byte> out) const override;
+    [[nodiscard]] std::expected<core::usize, ReadError> ReadAt(core::u64 offset,
+                                                               std::span<std::byte> out) const override;
 
 private:
-    const byte_source& parent_;
-    core::u64 offset_;
-    core::u64 size_;
+    const ByteSource& m_parent;
+    core::u64 m_offset;
+    core::u64 m_size;
 };
 
 // The parts back to back, in order. Throws std::overflow_error if the total size overflows.
-class composite_source final : public byte_source {
+class CompositeSource final : public ByteSource {
 public:
-    explicit composite_source(std::vector<std::reference_wrapper<const byte_source>> parts);
+    explicit CompositeSource(std::vector<std::reference_wrapper<const ByteSource>> parts);
 
     [[nodiscard]] core::u64 size() const noexcept override;
-    [[nodiscard]] std::expected<core::usize, read_error> read_at(core::u64 offset,
-                                                                 std::span<std::byte> out) const override;
+    [[nodiscard]] std::expected<core::usize, ReadError> ReadAt(core::u64 offset,
+                                                               std::span<std::byte> out) const override;
 
 private:
-    std::vector<std::reference_wrapper<const byte_source>> parts_;
-    std::vector<core::u64> ends_; // ends_[i] is the offset one past part i
+    std::vector<std::reference_wrapper<const ByteSource>> m_parts;
+    std::vector<core::u64> m_ends; // ends_[i] is the offset one past part i
 };
 
 } // namespace io

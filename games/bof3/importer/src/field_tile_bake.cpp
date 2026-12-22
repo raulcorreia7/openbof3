@@ -10,7 +10,7 @@ namespace bof3::importer::field_bake {
 
 using namespace bof3::retail;
 
-TextureQuad tile_uv(const MapBank& bank, u32 descriptor) {
+TextureQuad TileUv(const MapBank& bank, u32 descriptor) {
     if ((descriptor & 0x800u) != 0u) return bank.quads.at(descriptor & 0x7ffu);
 
     const u32 index = descriptor & 255u;
@@ -21,35 +21,35 @@ TextureQuad tile_uv(const MapBank& bank, u32 descriptor) {
     return {{{rect.u, rect.v}, {right, rect.v}, {rect.u, bottom}, {right, bottom}}};
 }
 
-MapUv texel(const TextureQuad& quad, u32 orientation, u32 x, u32 y) {
-    constexpr u32 edge = kTileSize - 1u;
-    if ((orientation & 1u) != 0u) x = edge - x;
-    if ((orientation & 2u) != 0u) y = edge - y;
+MapUv Texel(const TextureQuad& quad, u32 orientation, u32 x, u32 y) {
+    constexpr u32 kEdge = kTileSize - 1u;
+    if ((orientation & 1u) != 0u) x = kEdge - x;
+    if ((orientation & 2u) != 0u) y = kEdge - y;
     if ((orientation & 4u) != 0u) {
         std::swap(x, y);
-        y = edge - y;
+        y = kEdge - y;
     }
     const auto sample = [x, y](u32 a, u32 b, u32 c, u32 d) {
-        constexpr u32 scale = edge * edge;
-        const u32 top = a * (edge - x) + b * x;
-        const u32 bottom = c * (edge - x) + d * x;
-        return static_cast<u8>((top * (edge - y) + bottom * y + scale / 2u) / scale);
+        constexpr u32 kScale = kEdge * kEdge;
+        const u32 top = a * (kEdge - x) + b * x;
+        const u32 bottom = c * (kEdge - x) + d * x;
+        return static_cast<u8>((top * (kEdge - y) + bottom * y + kScale / 2u) / kScale);
     };
     return {sample(quad[0].u, quad[1].u, quad[2].u, quad[3].u), sample(quad[0].v, quad[1].v, quad[2].v, quad[3].v)};
 }
 
-bool TextureCopy::touches(const MapLayout& map, u32 descriptor) const {
+bool TextureCopy::Touches(const MapLayout& map, u32 descriptor) const {
     if (!descriptor) return false;
     const u32 bank = (descriptor >> 28u) & 3u;
     const u32 pixels = (descriptor >> 31u) != 0u ? 4u : 2u;
-    const auto quad = tile_uv(map.banks[bank], descriptor);
+    const auto quad = TileUv(map.banks[bank], descriptor);
     const auto [left, right] = std::ranges::minmax(quad, {}, &MapUv::u);
     const auto [top, bottom] = std::ranges::minmax(quad, {}, &MapUv::v);
     return bank * 128u + left.u / pixels < x + width && bank * 128u + right.u / pixels >= x && top.v < y + height &&
            bottom.v >= y;
 }
 
-u32 FieldTexture::sample_index(u32 bank, MapUv uv, bool indexed4, const TextureCopy& copy) const {
+u32 FieldTexture::SampleIndex(u32 bank, MapUv uv, bool indexed4, const TextureCopy& copy) const {
     const u32 pixels = indexed4 ? 4u : 2u;
     const u32 colors = indexed4 ? 16u : 256u;
     u32 x = bank * 128u + uv.u / pixels;
@@ -64,11 +64,11 @@ u32 FieldTexture::sample_index(u32 bank, MapUv uv, bool indexed4, const TextureC
     return (word >> ((uv.u % pixels) * (16u / pixels))) & (colors - 1u);
 }
 
-u16 FieldTexture::sample(u32 bank, u32 clut, MapUv uv, bool indexed4, const TextureCopy& copy,
+u16 FieldTexture::Sample(u32 bank, u32 clut, MapUv uv, bool indexed4, const TextureCopy& copy,
                          Span<const PaletteCopy> pal_copies) const {
     // SLUS +0xbf580 and +0xbf78c select 4-bit textures with bit 31.
     // Their sixteen-color palettes share the first 256-color row.
-    const u32 index = sample_index(bank, uv, indexed4, copy);
+    const u32 index = SampleIndex(bank, uv, indexed4, copy);
     const u32 row = indexed4 ? 0u : clut;
     const u32 col = indexed4 ? (clut * 16u + index) : index;
     const u32 sub = col / 16u;
@@ -80,24 +80,24 @@ u16 FieldTexture::sample(u32 bank, u32 clut, MapUv uv, bool indexed4, const Text
     return palette.at(row * 256u + col);
 }
 
-bool FieldTexture::uses_palette_strip(const MapLayout& map, u32 desc, const TextureCopy& copy, u32 dst_row,
-                                      u32 dst_sub) const {
+bool FieldTexture::UsesPaletteStrip(const MapLayout& map, u32 desc, const TextureCopy& copy, u32 dst_row,
+                                    u32 dst_sub) const {
     if (!desc) return false;
     const bool indexed4 = (desc & 0x80000000u) != 0u;
     const u32 clut = (desc >> 24u) & 15u;
     if (indexed4) return dst_row == 0u && dst_sub == clut;
     if (dst_row != clut) return false;
     const u32 bank = (desc >> 28u) & 3u;
-    const auto quad = tile_uv(map.banks[bank], desc);
+    const auto quad = TileUv(map.banks[bank], desc);
     for (u32 y = 0u; y < kTileSize; ++y) {
         for (u32 x = 0u; x < kTileSize; ++x) {
-            if (sample_index(bank, texel(quad, desc >> 16u, x, y), false, copy) / 16u == dst_sub) return true;
+            if (SampleIndex(bank, Texel(quad, desc >> 16u, x, y), false, copy) / 16u == dst_sub) return true;
         }
     }
     return false;
 }
 
-TextureCopy texture_copy(const WordGrid& image, u32 target, u32 source) {
+TextureCopy MakeTextureCopy(const WordGrid& image, u32 target, u32 source) {
     const TextureCopy copy{((target >> 20u) & 15u) * 128u + ((target >> 8u) & 255u) / 2u,
                            target & 255u,
                            source >> 24u,
@@ -111,7 +111,7 @@ TextureCopy texture_copy(const WordGrid& image, u32 target, u32 source) {
     return copy;
 }
 
-bool descriptor_valid(const MapLayout& map, u32 desc) noexcept {
+bool DescriptorValid(const MapLayout& map, u32 desc) noexcept {
     if (desc == 0u) return true;
     const u32 bank_idx = (desc >> 28u) & 3u;
     const auto& bank = map.banks[bank_idx];
@@ -121,8 +121,8 @@ bool descriptor_valid(const MapLayout& map, u32 desc) noexcept {
 }
 
 // Bake once at load time. The host needs only RGBA8 and the grid of atlas slots.
-u32 bake_tile(const MapLayout& map, const FieldTexture& texture, bof3::FieldMap& area, usize slot,
-              const AtlasSlot& source) {
+u32 BakeTile(const MapLayout& map, const FieldTexture& texture, bof3::FieldMap& area, usize slot,
+             const AtlasSlot& source) {
     const u32 desc = source.descriptor;
     if (desc == 0u) return 0u;
     const u32 bank = (desc >> 28u) & 3u;
@@ -131,15 +131,15 @@ u32 bake_tile(const MapLayout& map, const FieldTexture& texture, bof3::FieldMap&
     const u32 light = (desc >> 16u) & 0xf8u;
     const bool semi = ((desc >> 15u) & 1u) != 0u;
     const u32 abr = (desc >> 12u) & 3u;
-    const auto quad = tile_uv(map.banks[bank], desc);
+    const auto quad = TileUv(map.banks[bank], desc);
     const usize start = ((slot / kAtlasColumns) * area.atlas_width + slot % kAtlasColumns) * kTileSize;
     std::array<u32, 3> sum{};
     u32 count = 0u;
     for (u32 y = 0u; y < kTileSize; ++y) {
         for (u32 x = 0u; x < kTileSize; ++x) {
             const u16 color =
-                texture.sample(bank, clut, texel(quad, desc >> 16u, x, y), indexed4, source.copy, source.pal_copies);
-            const auto px = decode_tile_pixel(color, light, semi, abr);
+                texture.Sample(bank, clut, Texel(quad, desc >> 16u, x, y), indexed4, source.copy, source.pal_copies);
+            const auto px = DecodeTilePixel(color, light, semi, abr);
             if (px.a == 0u) continue;
             const usize pixel = (start + y * area.atlas_width + x) * 4u;
             area.atlas[pixel + 0u] = static_cast<byte>(px.r);

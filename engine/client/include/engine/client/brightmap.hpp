@@ -25,17 +25,17 @@ struct BrightmapImage {
 
 // Resolves <stem>_e.png, <stem>_brightmap.png, <stem>_emissive.png in priority order,
 // preserving the normalized directory prefix using io::vfs case-insensitive lookup.
-[[nodiscard]] Opt<Str> resolve_brightmap_path(const io::vfs& vfs, StrView diffuse_path);
+[[nodiscard]] Opt<Str> ResolveBrightmapPath(const io::Vfs& vfs, StrView diffuse_path);
 
 // Loads and decodes the highest-priority companion brightmap using engine/base image decoders.
-[[nodiscard]] Opt<BrightmapImage> load_companion_brightmap(const io::vfs& vfs, StrView diffuse_path,
-                                                           usize max_bytes = kDefaultBrightmapMaxBytes);
+[[nodiscard]] Opt<BrightmapImage> LoadCompanionBrightmap(const io::Vfs& vfs, StrView diffuse_path,
+                                                         usize max_bytes = kDefaultBrightmapMaxBytes);
 
 // Computes luminance- and alpha-weighted average emissive RGB in [0, 1] without heap allocation.
-[[nodiscard]] Vec3 extract_emissive_tint(const BrightmapImage& img) noexcept;
+[[nodiscard]] Vec3 ExtractEmissiveTint(const BrightmapImage& img) noexcept;
 
 // Applies extracted brightmap emissive tint and intensity to scalar material fields.
-void apply_brightmap_emissive(Vec3& emissive_color, f32& emissive_intensity, const BrightmapImage& img,
-                              f32 intensity_scale = 1.0f) noexcept;
+void ApplyBrightmapEmissive(Vec3& emissive_color, f32& emissive_intensity, const BrightmapImage& img,
+                            f32 intensity_scale = 1.0f) noexcept;
 
 } // namespace client

@@ -61,12 +61,12 @@ struct TexBounds {
 
 using TexMap = ankerl::unordered_dense::map<u32, TexBounds>;
 
-usize find_def_rows_end(ByteSpan module, ByteSpan header, usize def_rows_off, usize hdr_off) noexcept {
+usize FindDefRowsEnd(ByteSpan module, ByteSpan header, usize def_rows_off, usize hdr_off) noexcept {
     usize min_end = module.size();
     if (hdr_off > def_rows_off) min_end = std::min(min_end, hdr_off);
     constexpr auto kPtrOffsets = std::to_array<usize>({0, 4, 12, 16, 20, 24, 28, 32, 36, 40, 44, 52, 56, 60, 64});
     for (const usize po : kPtrOffsets) {
-        const u32 addr = core::load_le<u32>(header.data() + po);
+        const u32 addr = core::LoadLe<u32>(header.data() + po);
         if (addr > kOverlayBase + def_rows_off && addr < kOverlayBase + module.size()) {
             min_end = std::min(min_end, static_cast<usize>(addr - kOverlayBase));
         }
@@ -74,7 +74,7 @@ usize find_def_rows_end(ByteSpan module, ByteSpan header, usize def_rows_off, us
     return min_end;
 }
 
-ByteSpan resolve_panel_quads(ByteSpan module, ByteSpan panel_block, u32 quads_addr, usize byte_len) noexcept {
+ByteSpan ResolvePanelQuads(ByteSpan module, ByteSpan panel_block, u32 quads_addr, usize byte_len) noexcept {
     if (quads_addr >= kOverlayBase && static_cast<usize>(quads_addr - kOverlayBase) + byte_len <= module.size()) {
         return module.subspan(static_cast<usize>(quads_addr - kOverlayBase), byte_len);
     }
@@ -85,28 +85,28 @@ ByteSpan resolve_panel_quads(ByteSpan module, ByteSpan panel_block, u32 quads_ad
     return {};
 }
 
-f32 load_s16_field(const byte* panel, usize at) noexcept {
-    return static_cast<f32>(static_cast<i16>(core::load_le<u16>(panel + at)));
+f32 LoadS16Field(const byte* panel, usize at) noexcept {
+    return static_cast<f32>(static_cast<i16>(core::LoadLe<u16>(panel + at)));
 }
 
-void append_panel_quad(const byte* panel, u32 model_idx, bool semi, u8 abr, Span<const u16> stage_palette,
-                       bof3::AreaModel& model, std::vector<RawQuad>& raw_quads, TexMap& tex_map) {
-    const auto clut_raw = static_cast<i16>(core::load_le<u16>(panel));
+void AppendPanelQuad(const byte* panel, u32 model_idx, bool semi, u8 abr, Span<const u16> stage_palette,
+                     bof3::AreaModel& model, std::vector<RawQuad>& raw_quads, TexMap& tex_map) {
+    const auto clut_raw = static_cast<i16>(core::LoadLe<u16>(panel));
     if (clut_raw < 0) return;
     const auto clut = static_cast<u32>(clut_raw);
     if ((usize{clut} + 1u) * kPanelClutColors > stage_palette.size()) return;
 
     bof3::AreaModelQuad quad{};
     for (usize j = 0; j < kQuadCornerCount; ++j) {
-        const f32 x = load_s16_field(panel, kPanelVertexBaseOffset + kPanelVertexStrideBytes * j) / kPanelVertexScale;
+        const f32 x = LoadS16Field(panel, kPanelVertexBaseOffset + kPanelVertexStrideBytes * j) / kPanelVertexScale;
         const f32 y =
-            load_s16_field(panel, kPanelVertexBaseOffset + 2u + kPanelVertexStrideBytes * j) / kPanelVertexScale;
+            LoadS16Field(panel, kPanelVertexBaseOffset + 2u + kPanelVertexStrideBytes * j) / kPanelVertexScale;
         const f32 z =
-            load_s16_field(panel, kPanelVertexBaseOffset + 4u + kPanelVertexStrideBytes * j) / kPanelVertexScale;
+            LoadS16Field(panel, kPanelVertexBaseOffset + 4u + kPanelVertexStrideBytes * j) / kPanelVertexScale;
         quad.vertices[j] = Vec3{x, -z, y};
     }
-    const Vec3 raw_n{load_s16_field(panel, kPanelNormalOffsetX), -load_s16_field(panel, kPanelNormalOffsetZ),
-                     load_s16_field(panel, kPanelNormalOffsetY)};
+    const Vec3 raw_n{LoadS16Field(panel, kPanelNormalOffsetX), -LoadS16Field(panel, kPanelNormalOffsetZ),
+                     LoadS16Field(panel, kPanelNormalOffsetY)};
     const f32 nlen = std::sqrt(raw_n.x * raw_n.x + raw_n.y * raw_n.y + raw_n.z * raw_n.z);
     if (nlen > kMinNormalLen) quad.normal = raw_n / nlen;
 
@@ -133,8 +133,8 @@ void append_panel_quad(const byte* panel, u32 model_idx, bool semi, u8 abr, Span
     raw_quads.push_back(rq);
 }
 
-sim::RenderImage bake_panel_texture(const TexBounds& b, const bof3::retail::WordGrid& stage_texture,
-                                    Span<const u16> stage_palette) {
+sim::RenderImage BakePanelTexture(const TexBounds& b, const bof3::retail::WordGrid& stage_texture,
+                                  Span<const u16> stage_palette) {
     const u32 w = b.max_u - b.min_u + 1u;
     const u32 h = b.max_v - b.min_v + 1u;
     sim::RenderImage img{};
@@ -151,7 +151,7 @@ sim::RenderImage bake_panel_texture(const TexBounds& b, const bof3::retail::Word
             const u32 word = stage_texture.words[usize{v} * stage_texture.width + word_x];
             const u32 idx = (word >> ((u % kPixelsPerWord4Bpp) * kBitsPerPixel4Bpp)) & kPanelClutMask;
             const u16 color = stage_palette[usize{b.clut} * kPanelClutColors + idx];
-            const auto dec = decode_tile_pixel(color, kPanelNeutralBrightness, b.semi, b.abr);
+            const auto dec = DecodeTilePixel(color, kPanelNeutralBrightness, b.semi, b.abr);
             if (dec.a == 0u) continue;
             const usize dst = (usize{py} * w + px) * kRgbaBytesPerPixel;
             img.rgba[dst + 0u] = static_cast<byte>(dec.r);
@@ -166,24 +166,23 @@ sim::RenderImage bake_panel_texture(const TexBounds& b, const bof3::retail::Word
 } // namespace
 
 // Decodes all 3D AreaDefRow / PanelPiece models in the area overlay (or optional 0x80117000 panel block).
-void decode_area_models(const bof3::retail::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
-                        const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
-                        bof3::FieldMap& area) {
-    const usize def_rows_off = offset_of(header, kDefRowsHeaderOffset);
+void DecodeAreaModels(const bof3::retail::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
+                      const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
+                      bof3::FieldMap& area) {
+    const usize def_rows_off = OffsetOf(header, kDefRowsHeaderOffset);
     if (def_rows_off == 0u || def_rows_off + kDefRowBytes > module.size()) return;
-    const usize min_end = find_def_rows_end(module, header, def_rows_off, hdr_off);
-    const ByteSpan panel_block = find_entry(archive, kPanelBlockBase, 0u);
+    const usize min_end = FindDefRowsEnd(module, header, def_rows_off, hdr_off);
+    const ByteSpan panel_block = FindEntry(archive, kPanelBlockBase, 0u);
 
     std::vector<RawQuad> raw_quads;
     TexMap tex_map;
     for (usize off = def_rows_off; off + kDefRowBytes <= min_end; off += kDefRowBytes) {
-        const u8 count = static_cast<u8>(octet(module, off + 0u));
-        const u8 sort_bias = static_cast<u8>(octet(module, off + 1u));
-        const u8 flags = static_cast<u8>(octet(module, off + 3u));
-        const u32 quads_addr = core::load_le<u32>(module.data() + off + 4u);
+        const u8 count = static_cast<u8>(Octet(module, off + 0u));
+        const u8 sort_bias = static_cast<u8>(Octet(module, off + 1u));
+        const u8 flags = static_cast<u8>(Octet(module, off + 3u));
+        const u32 quads_addr = core::LoadLe<u32>(module.data() + off + 4u);
         if (count == 0u || quads_addr == 0u) break;
-        const ByteSpan quad_bytes =
-            resolve_panel_quads(module, panel_block, quads_addr, usize{count} * kPanelQuadBytes);
+        const ByteSpan quad_bytes = ResolvePanelQuads(module, panel_block, quads_addr, usize{count} * kPanelQuadBytes);
         if (quad_bytes.empty()) break;
 
         const bool semi = (flags & kPanelSemiFlag) != 0u;
@@ -196,8 +195,8 @@ void decode_area_models(const bof3::retail::EmiArchive& archive, ByteSpan module
         model.sort_bias = sort_bias;
         model.quads.reserve(count);
         for (u32 qi = 0u; qi < count; ++qi) {
-            append_panel_quad(quad_bytes.data() + usize{qi} * kPanelQuadBytes, model_idx, semi, abr, stage_palette,
-                              model, raw_quads, tex_map);
+            AppendPanelQuad(quad_bytes.data() + usize{qi} * kPanelQuadBytes, model_idx, semi, abr, stage_palette, model,
+                            raw_quads, tex_map);
         }
         area.models.push_back(std::move(model));
     }
@@ -206,7 +205,7 @@ void decode_area_models(const bof3::retail::EmiArchive& archive, ByteSpan module
     area.model_textures.reserve(tex_map.size());
     for (auto& [key, b] : tex_map) {
         b.tex_index = static_cast<u32>(area.model_textures.size());
-        area.model_textures.push_back(bake_panel_texture(b, stage_texture, stage_palette));
+        area.model_textures.push_back(BakePanelTexture(b, stage_texture, stage_palette));
     }
     for (const auto& rq : raw_quads) {
         const auto& b = tex_map.at(rq.tex_key);

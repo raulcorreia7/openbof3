@@ -19,7 +19,7 @@ struct CueTable {
     const std::vector<Cue> records;
 };
 
-CueTable parse_cues(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_cues(const CueTable& table);
+CueTable ParseCues(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeCues(const CueTable& table);
 
 } // namespace bof3::retail

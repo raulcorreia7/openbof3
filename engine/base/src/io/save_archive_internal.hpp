@@ -6,6 +6,6 @@
 
 namespace io::detail {
 
-[[nodiscard]] Expected<void, SaveArchiveError> validate_slot_uniqueness(const std::vector<SaveSlotRecord>& slots);
+[[nodiscard]] Expected<void, SaveArchiveError> ValidateSlotUniqueness(const std::vector<SaveSlotRecord>& slots);
 
 } // namespace io::detail

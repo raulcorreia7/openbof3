@@ -5,7 +5,7 @@
 
 namespace core {
 
-Expected<Str, Str> create_private_temp_dir(StrView prefix) {
+Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
     std::error_code ec;
     const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
     if (ec) {
@@ -20,20 +20,20 @@ Expected<Str, Str> create_private_temp_dir(StrView prefix) {
     return Str(created);
 }
 
-bool DynLib::open(StrView /*path*/) noexcept {
-    close();
+bool DynLib::Open(StrView /*path*/) noexcept {
+    Close();
     return false;
 }
 
-void DynLib::close() noexcept {
-    handle_ = nullptr;
+void DynLib::Close() noexcept {
+    m_handle = nullptr;
 }
 
-void* DynLib::symbol(cstr /*name*/) const noexcept {
+void* DynLib::Symbol(cstr /*name*/) const noexcept {
     return nullptr;
 }
 
-bool DynLib::is_module_mapped(StrView /*path_substring*/) noexcept {
+bool DynLib::IsModuleMapped(StrView /*path_substring*/) noexcept {
     return false;
 }
 

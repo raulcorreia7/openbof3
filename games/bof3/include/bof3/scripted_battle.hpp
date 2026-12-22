@@ -52,7 +52,7 @@ struct ScriptedBattle {
 
     // Return only changes for this dispatch. A previously armed reprisal must
     // survive other actions, but the live script can clear it before the swap.
-    [[nodiscard]] bool advance(Event event) noexcept {
+    [[nodiscard]] bool Advance(Event event) noexcept {
         switch (event.moment) {
         case Moment::Begin:
             phase = Phase::Entering;

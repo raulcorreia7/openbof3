@@ -82,16 +82,16 @@ inline constexpr std::array<Offset, 16> kDefaultSwitchOffsets{{
     {4, -1},
 }};
 
-[[nodiscard]] inline u32 camera_steps_default(f64 dx, f64 dy) noexcept {
+[[nodiscard]] inline u32 CameraStepsDefault(f64 dx, f64 dy) noexcept {
     const f64 span = std::max(std::fabs(dx), std::fabs(dy));
     return static_cast<u32>(std::floor(span * 8.0));
 }
 
-[[nodiscard]] inline i32 camera_height_delta_default(i32 rise, u32 steps) noexcept {
+[[nodiscard]] inline i32 CameraHeightDeltaDefault(i32 rise, u32 steps) noexcept {
     return steps ? rise / static_cast<i32>(steps) : 0;
 }
 
-inline bool test_spot(const SwitchEffects& fx, f64 x, f64 y, u32 width, i32 max_step) {
+inline bool TestSpot(const SwitchEffects& fx, f64 x, f64 y, u32 width, i32 max_step) {
     const i32 value = fx.read_height(x, y);
     const u32 saved = fx.save_and_clear_timer();
     if (fx.probe_spot(x, y, width, value)) return false;
@@ -104,7 +104,7 @@ inline bool test_spot(const SwitchEffects& fx, f64 x, f64 y, u32 width, i32 max_
     return false;
 }
 
-inline bool test_path(const SwitchEffects& fx, f64 x, f64 y, u32 width, i32 max_step) {
+inline bool TestPath(const SwitchEffects& fx, f64 x, f64 y, u32 width, i32 max_step) {
     const f64 lx = fx.leader_x();
     const f64 ly = fx.leader_y();
     const i32 span_x = static_cast<i32>(std::floor(std::fabs(x - lx) * 2.0));
@@ -128,25 +128,25 @@ inline bool test_path(const SwitchEffects& fx, f64 x, f64 y, u32 width, i32 max_
 
 // A follower tries its formation offset before falling back to the leader.
 // Probe calls can move the selected actor, so read staged coordinates after each call.
-[[nodiscard]] inline bool place_member(const std::array<Offset, 16>& offsets, i32 max_step_height,
-                                       const SwitchEffects& fx, u32 member, u32 slot, u32 facing) {
+[[nodiscard]] inline bool PlaceMember(const std::array<Offset, 16>& offsets, i32 max_step_height,
+                                      const SwitchEffects& fx, u32 member, u32 slot, u32 facing) {
     if (!fx.leader_on_map() && slot != 0) {
         const auto off = offsets[(facing & 7u) * 2u + ((slot - 1u) & 1u)];
-        if (test_spot(fx, fx.leader_x() + off.x * 0.5, fx.leader_y() + off.y * 0.5, fx.member_width(member),
-                      max_step_height) &&
-            test_path(fx, fx.staged_x(), fx.staged_y(), fx.member_width(member), max_step_height))
+        if (TestSpot(fx, fx.leader_x() + off.x * 0.5, fx.leader_y() + off.y * 0.5, fx.member_width(member),
+                     max_step_height) &&
+            TestPath(fx, fx.staged_x(), fx.staged_y(), fx.member_width(member), max_step_height))
             return true;
     }
-    return test_spot(fx, fx.leader_x(), fx.leader_y(), fx.member_width(member), max_step_height);
+    return TestSpot(fx, fx.leader_x(), fx.leader_y(), fx.member_width(member), max_step_height);
 }
 
-inline void gather_switch_members(const std::array<Offset, 16>& offsets, i32 max_step_height, const SwitchEffects& fx) {
+inline void GatherSwitchMembers(const std::array<Offset, 16>& offsets, i32 max_step_height, const SwitchEffects& fx) {
     u32 count = fx.party_size();
     const u32 facing = fx.leader_facing();
     for (u32 i = 0; i < count; ++i) {
         fx.select_member(i);
         const u32 slot = i == 0 ? count - 1 : i - 1;
-        if (place_member(offsets, max_step_height, fx, i, slot, facing) && i != 0) fx.mark_switching(i);
+        if (PlaceMember(offsets, max_step_height, fx, i, slot, facing) && i != 0) fx.mark_switching(i);
         count = fx.party_size();
     }
     fx.select_leader(false);
@@ -159,7 +159,7 @@ inline void gather_switch_members(const std::array<Offset, 16>& offsets, i32 max
     fx.set_step(static_cast<u32>(SwitchStep::End));
 }
 
-inline void spin_darken_members(u32 spin_frames, const SwitchEffects& fx) {
+inline void SpinDarkenMembers(u32 spin_frames, const SwitchEffects& fx) {
     const u32 frames = fx.spin_leader(1);
     const i32 limit = -static_cast<i32>(frames << 5);
     for (u32 i = 1; i < fx.party_size(); ++i) {
@@ -170,8 +170,8 @@ inline void spin_darken_members(u32 spin_frames, const SwitchEffects& fx) {
     if (fx.leader_timer() == spin_frames) fx.advance_step();
 }
 
-inline void place_switch_members(const std::array<Offset, 16>& offsets, i32 max_step_height, u32 spin_frames,
-                                 u32 camera_speed, u32 (*steps_fn)(f64, f64) noexcept, const SwitchEffects& fx) {
+inline void PlaceSwitchMembers(const std::array<Offset, 16>& offsets, i32 max_step_height, u32 spin_frames,
+                               u32 camera_speed, u32 (*steps_fn)(f64, f64) noexcept, const SwitchEffects& fx) {
     const u32 saved = fx.saved_flags();
     u32 prev = 0;
     for (u32 i = 1; i < fx.party_size(); ++i) {
@@ -184,7 +184,7 @@ inline void place_switch_members(const std::array<Offset, 16>& offsets, i32 max_
         if (fx.member_mode(i) != 3) continue;
         fx.load_member(i, saved);
         if (i != 0) fx.set_follower_facing(i, fx.leader_facing() ^ 4u);
-        (void)place_member(offsets, max_step_height, fx, i, i, fx.member_facing(i));
+        (void)PlaceMember(offsets, max_step_height, fx, i, i, fx.member_facing(i));
         const f64 px = fx.staged_x();
         const f64 py = fx.staged_y();
         fx.set_member_xy(i, px, py);
@@ -200,7 +200,7 @@ inline void place_switch_members(const std::array<Offset, 16>& offsets, i32 max_
     fx.advance_step();
 }
 
-inline void spin_restore_members(const SwitchEffects& fx) {
+inline void SpinRestoreMembers(const SwitchEffects& fx) {
     const u32 level = fx.spin_leader(-1);
     const i32 tint = -static_cast<i32>(level << 5);
     for (u32 i = 1; i < fx.party_size(); ++i) {

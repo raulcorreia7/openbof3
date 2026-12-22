@@ -9,7 +9,7 @@ namespace sim {
 SchemaCopy::SchemaCopy(const SchemaDesc& from, const SchemaDesc& to) {
     ankerl::unordered_dense::map<StrView, const FieldDesc*> names;
     names.reserve(from.fields.size());
-    fields_.reserve(to.fields.size());
+    m_fields.reserve(to.fields.size());
     for (const auto& field : from.fields) names.try_emplace(field.name, &field);
     for (const auto& field : to.fields) {
         const auto it = names.find(field.name);
@@ -18,60 +18,60 @@ SchemaCopy::SchemaCopy(const SchemaDesc& from, const SchemaDesc& to) {
         if (original.kind == field.kind && original.size == field.size && original.offset <= from.size &&
             original.size <= from.size - original.offset && field.offset <= to.size &&
             field.size <= to.size - field.offset)
-            fields_.push_back({original.offset, field.offset, field.size});
+            m_fields.push_back({original.offset, field.offset, field.size});
     }
 }
 
-void SchemaCopy::copy(const byte* source, byte* cleared) const noexcept {
-    for (const auto& field : fields_) std::memcpy(cleared + field.to, source + field.from, field.size);
+void SchemaCopy::Copy(const byte* source, byte* cleared) const noexcept {
+    for (const auto& field : m_fields) std::memcpy(cleared + field.to, source + field.from, field.size);
 }
 
-bool DynamicPodStorage::Layout::prepare() {
+bool DynamicPodStorage::Layout::Prepare() {
     if (schema.type_id.empty()) schema.type_id = StrID{schema.name};
     if (schema.type_id.empty() || !schema.size) return false;
     // Small components need only a contiguous scan. Larger schemas pay for one index at registration.
     constexpr usize kLinearScanFieldThreshold = 8u;
     const bool index = schema.fields.size() > kLinearScanFieldThreshold;
-    if (index) by_name.reserve(schema.fields.size());
+    if (index) m_by_name.reserve(schema.fields.size());
     for (usize i = 0; i < schema.fields.size(); ++i) {
         auto& field = schema.fields[i];
         if (field.id.empty()) field.id = StrID{field.name};
         if (field.offset > schema.size || field.size > schema.size - field.offset) return false;
-        if (index) by_name.try_emplace(StrID{field.name}, i);
+        if (index) m_by_name.try_emplace(StrID{field.name}, i);
     }
-    schema.layout_hash = compute_schema_hash(schema);
+    schema.layout_hash = ComputeSchemaHash(schema);
     return true;
 }
 
-bool DynamicPodStorage::register_component(SchemaDesc schema) {
+bool DynamicPodStorage::RegisterComponent(SchemaDesc schema) {
     Layout layout;
     layout.schema = std::move(schema);
-    if (!layout.prepare()) return false;
-    auto [it, inserted] = pools_.try_emplace(layout.schema.type_id);
+    if (!layout.Prepare()) return false;
+    auto [it, inserted] = m_pools.try_emplace(layout.schema.type_id);
     if (inserted) it->second.layout = std::move(layout);
     return inserted;
 }
 
-const DynamicPodStorage::Layout* DynamicPodStorage::layout(StrID type_id) const noexcept {
-    const auto it = pools_.find(type_id);
-    return it != pools_.end() ? &it->second.layout : nullptr;
+const DynamicPodStorage::Layout* DynamicPodStorage::FindLayout(StrID type_id) const noexcept {
+    const auto it = m_pools.find(type_id);
+    return it != m_pools.end() ? &it->second.layout : nullptr;
 }
 
-const SchemaDesc* DynamicPodStorage::schema(StrID type_id) const noexcept {
-    const auto* found = layout(type_id);
+const SchemaDesc* DynamicPodStorage::FindSchema(StrID type_id) const noexcept {
+    const auto* found = FindLayout(type_id);
     return found ? &found->schema : nullptr;
 }
 
-std::vector<StrID> DynamicPodStorage::component_ids() const {
+std::vector<StrID> DynamicPodStorage::ComponentIds() const {
     std::vector<StrID> out;
-    out.reserve(pools_.size());
-    for (const auto& [id, _] : pools_) out.push_back(id);
+    out.reserve(m_pools.size());
+    for (const auto& [id, _] : m_pools) out.push_back(id);
     return out;
 }
 
 void* DynamicPodStorage::emplace(StrID type_id, entt::entity entity, ByteSpan initial_bytes) {
-    const auto it = pools_.find(type_id);
-    if (it == pools_.end()) return nullptr;
+    const auto it = m_pools.find(type_id);
+    if (it == m_pools.end()) return nullptr;
     Pool& pool = it->second;
     const usize elem_size = pool.layout.schema.size;
     if (!initial_bytes.empty() && initial_bytes.size() != elem_size) return nullptr;
@@ -95,27 +95,27 @@ void* DynamicPodStorage::emplace(StrID type_id, entt::entity entity, ByteSpan in
 }
 
 void* DynamicPodStorage::get(StrID type_id, entt::entity entity) noexcept {
-    const auto it = pools_.find(type_id);
-    if (it == pools_.end()) return nullptr;
+    const auto it = m_pools.find(type_id);
+    if (it == m_pools.end()) return nullptr;
     Pool& pool = it->second;
     if (!pool.entities.contains(entity)) return nullptr;
     return pool.dense_bytes.data() + pool.entities.index(entity) * pool.layout.schema.size;
 }
 
 const void* DynamicPodStorage::get(StrID type_id, entt::entity entity) const noexcept {
-    const auto it = pools_.find(type_id);
-    if (it == pools_.end()) return nullptr;
+    const auto it = m_pools.find(type_id);
+    if (it == m_pools.end()) return nullptr;
     const Pool& pool = it->second;
     if (!pool.entities.contains(entity)) return nullptr;
     return pool.dense_bytes.data() + pool.entities.index(entity) * pool.layout.schema.size;
 }
 
-bool DynamicPodStorage::has(StrID type_id, entt::entity entity) const noexcept {
-    const auto it = pools_.find(type_id);
-    return it != pools_.end() && it->second.entities.contains(entity);
+bool DynamicPodStorage::Has(StrID type_id, entt::entity entity) const noexcept {
+    const auto it = m_pools.find(type_id);
+    return it != m_pools.end() && it->second.entities.contains(entity);
 }
 
-bool DynamicPodStorage::remove_from_pool(Pool& pool, entt::entity entity) noexcept {
+bool DynamicPodStorage::RemoveFromPool(Pool& pool, entt::entity entity) noexcept {
     if (!pool.entities.contains(entity)) return false;
 
     const usize idx = pool.entities.index(entity);
@@ -131,22 +131,22 @@ bool DynamicPodStorage::remove_from_pool(Pool& pool, entt::entity entity) noexce
     return true;
 }
 
-bool DynamicPodStorage::remove(StrID type_id, entt::entity entity) noexcept {
-    const auto it = pools_.find(type_id);
-    if (it == pools_.end()) return false;
-    return remove_from_pool(it->second, entity);
+bool DynamicPodStorage::Remove(StrID type_id, entt::entity entity) noexcept {
+    const auto it = m_pools.find(type_id);
+    if (it == m_pools.end()) return false;
+    return RemoveFromPool(it->second, entity);
 }
 
-void DynamicPodStorage::on_entity_destroyed(entt::entity entity) noexcept {
-    for (auto& [_, pool] : pools_) {
+void DynamicPodStorage::OnEntityDestroyed(entt::entity entity) noexcept {
+    for (auto& [_, pool] : m_pools) {
         if (!pool.entities.contains(entity)) continue;
-        (void)remove_from_pool(pool, entity);
+        (void)RemoveFromPool(pool, entity);
     }
 }
 
-bool DynamicPodStorage::migrate_schema(StrID type_id, SchemaDesc new_schema) {
-    const auto it = pools_.find(type_id);
-    if (it == pools_.end() || new_schema.size == 0) return false;
+bool DynamicPodStorage::MigrateSchema(StrID type_id, SchemaDesc new_schema) {
+    const auto it = m_pools.find(type_id);
+    if (it == m_pools.end() || new_schema.size == 0) return false;
     Pool& pool = it->second;
 
     const auto& original = pool.layout.schema;
@@ -154,34 +154,34 @@ bool DynamicPodStorage::migrate_schema(StrID type_id, SchemaDesc new_schema) {
     if (new_schema.name.empty()) new_schema.name = original.name;
     Layout next;
     next.schema = std::move(new_schema);
-    if (!next.prepare()) return false;
+    if (!next.Prepare()) return false;
 
     const usize count = pool.entities.size();
     if (count > pool.dense_bytes.max_size() / next.schema.size) return false;
     const SchemaCopy transfer{original, next.schema};
     std::vector<byte> migrated(count * next.schema.size, byte{});
     for (usize i = 0; i < count; ++i) {
-        transfer.copy(pool.dense_bytes.data() + i * original.size, migrated.data() + i * next.schema.size);
+        transfer.Copy(pool.dense_bytes.data() + i * original.size, migrated.data() + i * next.schema.size);
     }
     pool.dense_bytes = std::move(migrated);
     pool.layout = std::move(next);
     return true;
 }
 
-usize DynamicPodStorage::count(StrID type_id) const noexcept {
-    const auto it = pools_.find(type_id);
-    return it != pools_.end() ? it->second.entities.size() : 0;
+usize DynamicPodStorage::Count(StrID type_id) const noexcept {
+    const auto it = m_pools.find(type_id);
+    return it != m_pools.end() ? it->second.entities.size() : 0;
 }
 
-std::vector<entt::entity> DynamicPodStorage::entities(StrID type_id) const {
-    const auto it = pools_.find(type_id);
-    if (it == pools_.end()) return {};
+std::vector<entt::entity> DynamicPodStorage::Entities(StrID type_id) const {
+    const auto it = m_pools.find(type_id);
+    if (it == m_pools.end()) return {};
     const auto& set = it->second.entities;
     return std::vector<entt::entity>{set.data(), set.data() + set.size()};
 }
 
 void DynamicPodStorage::clear() {
-    pools_.clear();
+    m_pools.clear();
 }
 
 } // namespace sim

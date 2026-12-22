@@ -92,7 +92,7 @@ struct State {
     u8 strength{};
 };
 
-[[nodiscard]] constexpr bool tick_remaining(u32& remaining) noexcept {
+[[nodiscard]] constexpr bool TickRemaining(u32& remaining) noexcept {
     if (!remaining) return true;
     --remaining;
     return false;

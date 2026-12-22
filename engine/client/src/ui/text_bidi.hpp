@@ -38,15 +38,15 @@ struct ScriptRun {
     bool rtl = false;
 };
 
-[[nodiscard]] std::vector<DecodedCodepoint> decode_utf8(StrView text);
-[[nodiscard]] DirClass classify_codepoint(u32 cp) noexcept;
-[[nodiscard]] BidiSummary analyze_bidi(const std::vector<DecodedCodepoint>& cps) noexcept;
-[[nodiscard]] Opt<usize> find_prev_resolved(const std::vector<u8>& resolved, usize idx) noexcept;
-[[nodiscard]] Opt<usize> find_next_resolved(const std::vector<u8>& resolved, usize idx) noexcept;
-void resolve_neutral_direction(const std::vector<u8>& cp_rtl, Opt<usize> prev_idx, Opt<usize> next_idx, u8 base_dir,
-                               u8& resolved_dir, Opt<usize>& preferred_neighbor) noexcept;
-[[nodiscard]] std::vector<ScriptRun> build_script_runs(const std::vector<DecodedCodepoint>& cps,
-                                                       const std::vector<u32>& cp_font, const std::vector<u8>& cp_rtl,
-                                                       bool base_rtl);
+[[nodiscard]] std::vector<DecodedCodepoint> DecodeUtf8(StrView text);
+[[nodiscard]] DirClass ClassifyCodepoint(u32 cp) noexcept;
+[[nodiscard]] BidiSummary AnalyzeBidi(const std::vector<DecodedCodepoint>& cps) noexcept;
+[[nodiscard]] Opt<usize> FindPrevResolved(const std::vector<u8>& resolved, usize idx) noexcept;
+[[nodiscard]] Opt<usize> FindNextResolved(const std::vector<u8>& resolved, usize idx) noexcept;
+void ResolveNeutralDirection(const std::vector<u8>& cp_rtl, Opt<usize> prev_idx, Opt<usize> next_idx, u8 base_dir,
+                             u8& resolved_dir, Opt<usize>& preferred_neighbor) noexcept;
+[[nodiscard]] std::vector<ScriptRun> BuildScriptRuns(const std::vector<DecodedCodepoint>& cps,
+                                                     const std::vector<u32>& cp_font, const std::vector<u8>& cp_rtl,
+                                                     bool base_rtl);
 
 } // namespace client::detail

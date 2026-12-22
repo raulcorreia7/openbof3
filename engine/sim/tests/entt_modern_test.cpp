@@ -28,7 +28,7 @@ struct ItemV2 {
     u32 c = 0u;
 };
 
-SchemaDesc make_item_v1_schema(StrID type_id) {
+SchemaDesc MakeItemV1Schema(StrID type_id) {
     SchemaDesc schema{};
     schema.type_id = type_id;
     schema.name = "Item";
@@ -39,7 +39,7 @@ SchemaDesc make_item_v1_schema(StrID type_id) {
     return schema;
 }
 
-SchemaDesc make_item_v2_schema(StrID type_id) {
+SchemaDesc MakeItemV2Schema(StrID type_id) {
     SchemaDesc schema{};
     schema.type_id = type_id;
     schema.name = "Item";
@@ -51,7 +51,7 @@ SchemaDesc make_item_v2_schema(StrID type_id) {
     return schema;
 }
 
-Vec3 world_pos(const entt::registry& reg, entt::entity e) {
+Vec3 WorldPos(const entt::registry& reg, entt::entity e) {
     const Vec4 p = reg.get<WorldTransform>(e).matrix * Vec4{0.0f, 0.0f, 0.0f, 1.0f};
     return Vec3{p.x, p.y, p.z};
 }
@@ -83,13 +83,13 @@ constexpr usize kInitialChildCount = 4u;
 constexpr usize kAfterFirstDestroyCount = 3u;
 constexpr usize kAfterSecondDestroyCount = 2u;
 
-void check_pos(const Vec3& actual, const Vec3& expected) {
+void CheckPos(const Vec3& actual, const Vec3& expected) {
     CHECK(std::abs(actual.x - expected.x) < kPosEpsilon);
     CHECK(std::abs(actual.y - expected.y) < kPosEpsilon);
     CHECK(std::abs(actual.z - expected.z) < kPosEpsilon);
 }
 
-std::vector<entt::entity> collect_children(const entt::registry& reg, entt::entity parent) {
+std::vector<entt::entity> CollectChildren(const entt::registry& reg, entt::entity parent) {
     std::vector<entt::entity> out;
     const auto* ch = reg.try_get<Children>(parent);
     if (ch == nullptr) return out;
@@ -104,7 +104,7 @@ std::vector<entt::entity> collect_children(const entt::registry& reg, entt::enti
 
 TEST_CASE("entt_modern: hierarchy dirty tracking and deep reparenting") {
     SimWorld world;
-    auto& reg = world.registry();
+    auto& reg = world.Registry();
 
     auto* state = reg.ctx().find<HierarchyState>();
     REQUIRE(state != nullptr);
@@ -123,43 +123,43 @@ TEST_CASE("entt_modern: hierarchy dirty tracking and deep reparenting") {
     reg.emplace<Transform>(n3, Transform{Vec3{kNode3PosX, 0.0f, 0.0f}});
 
     // Attach deepest first to force out-of-order insertion in Parent pool.
-    REQUIRE(attach_child(reg, n3, n2));
-    REQUIRE(attach_child(reg, n2, n1));
-    REQUIRE(attach_child(reg, n1, root_a));
+    REQUIRE(AttachChild(reg, n3, n2));
+    REQUIRE(AttachChild(reg, n2, n1));
+    REQUIRE(AttachChild(reg, n1, root_a));
     CHECK(state->sort_dirty);
 
-    propagate_transforms(reg);
+    PropagateTransforms(reg);
     CHECK(!state->sort_dirty);
-    check_pos(world_pos(reg, n3), Vec3{kRootAPosX + kNode1PosX + kNode2PosX + kNode3PosX, 0.0f, 0.0f});
+    CheckPos(WorldPos(reg, n3), Vec3{kRootAPosX + kNode1PosX + kNode2PosX + kNode3PosX, 0.0f, 0.0f});
 
     // Steady-state update modifies transforms without dirtying hierarchy sort order.
     reg.get<Transform>(root_a).position.x = kRootARemovedX;
-    propagate_transforms(reg);
+    PropagateTransforms(reg);
     CHECK(!state->sort_dirty);
-    check_pos(world_pos(reg, n3), Vec3{kRootARemovedX + kNode1PosX + kNode2PosX + kNode3PosX, 0.0f, 0.0f});
+    CheckPos(WorldPos(reg, n3), Vec3{kRootARemovedX + kNode1PosX + kNode2PosX + kNode3PosX, 0.0f, 0.0f});
 
     // Deep reparenting marks dirty and recomputes entire subtree.
-    REQUIRE(attach_child(reg, n2, root_b));
+    REQUIRE(AttachChild(reg, n2, root_b));
     CHECK(state->sort_dirty);
     CHECK(reg.get<Parent>(n2).depth == kDepthChild);
     CHECK(reg.get<Parent>(n3).depth == kDepthGrandchild);
-    propagate_transforms(reg);
+    PropagateTransforms(reg);
     CHECK(!state->sort_dirty);
-    check_pos(world_pos(reg, n3), Vec3{kRootBPosX + kNode2PosX + kNode3PosX, 0.0f, 0.0f});
+    CheckPos(WorldPos(reg, n3), Vec3{kRootBPosX + kNode2PosX + kNode3PosX, 0.0f, 0.0f});
 
     // patch<Parent> marks dirty via on_update signal.
     reg.patch<Parent>(n1, [](Parent& p) { p.depth = kDepthChild; });
     CHECK(state->sort_dirty);
-    propagate_transforms(reg);
+    PropagateTransforms(reg);
     CHECK(!state->sort_dirty);
 
     // detach_child marks dirty and resets subtree root world transform.
-    detach_child(reg, n2);
+    DetachChild(reg, n2);
     CHECK(state->sort_dirty);
-    propagate_transforms(reg);
+    PropagateTransforms(reg);
     CHECK(!state->sort_dirty);
-    check_pos(world_pos(reg, n2), Vec3{kNode2PosX, 0.0f, 0.0f});
-    check_pos(world_pos(reg, n3), Vec3{kNode2PosX + kNode3PosX, 0.0f, 0.0f});
+    CheckPos(WorldPos(reg, n2), Vec3{kNode2PosX, 0.0f, 0.0f});
+    CheckPos(WorldPos(reg, n3), Vec3{kNode2PosX + kNode3PosX, 0.0f, 0.0f});
 }
 
 TEST_CASE("entt_modern: standalone registry hierarchy correctness") {
@@ -186,19 +186,19 @@ TEST_CASE("entt_modern: standalone registry hierarchy correctness") {
     // Direct Parent insertion without signals after an initial propagation must still sort safely.
     reg.emplace<Parent>(leaf, Parent{mid, kDepthGrandchild});
     reg.emplace<Parent>(mid, Parent{root, kDepthChild});
-    propagate_transforms(reg);
-    check_pos(world_pos(reg, leaf), Vec3{kStandaloneRootX, kStandaloneMidY, kStandaloneLeafZ});
+    PropagateTransforms(reg);
+    CheckPos(WorldPos(reg, leaf), Vec3{kStandaloneRootX, kStandaloneMidY, kStandaloneLeafZ});
 
     // Emplace depth-2 before depth-1 directly on standalone registry (no SimWorld signals).
     reg.emplace<Parent>(extra_leaf, Parent{extra_mid, kDepthGrandchild});
     reg.emplace<Parent>(extra_mid, Parent{root, kDepthChild});
-    propagate_transforms(reg);
-    check_pos(world_pos(reg, extra_leaf), Vec3{kStandaloneRootX + kExtraMidX + kExtraLeafX, 0.0f, 0.0f});
+    PropagateTransforms(reg);
+    CheckPos(WorldPos(reg, extra_leaf), Vec3{kStandaloneRootX + kExtraMidX + kExtraLeafX, 0.0f, 0.0f});
 }
 
 TEST_CASE("entt_modern: direct destroy unlinks parent child siblings") {
     SimWorld world;
-    auto& reg = world.registry();
+    auto& reg = world.Registry();
 
     const entt::entity parent = reg.create();
     const entt::entity c1 = reg.create();
@@ -207,36 +207,36 @@ TEST_CASE("entt_modern: direct destroy unlinks parent child siblings") {
     const entt::entity c4 = reg.create();
 
     // attach_child prepends: list order is c4 -> c3 -> c2 -> c1.
-    REQUIRE(attach_child(reg, c1, parent));
-    REQUIRE(attach_child(reg, c2, parent));
-    REQUIRE(attach_child(reg, c3, parent));
-    REQUIRE(attach_child(reg, c4, parent));
+    REQUIRE(AttachChild(reg, c1, parent));
+    REQUIRE(AttachChild(reg, c2, parent));
+    REQUIRE(AttachChild(reg, c3, parent));
+    REQUIRE(AttachChild(reg, c4, parent));
     CHECK(reg.get<Children>(parent).count == kInitialChildCount);
 
     // Destroy middle child (c3).
     reg.destroy(c3);
     CHECK(reg.get<Children>(parent).count == kAfterFirstDestroyCount);
-    CHECK(collect_children(reg, parent) == std::vector<entt::entity>{c4, c2, c1});
+    CHECK(CollectChildren(reg, parent) == std::vector<entt::entity>{c4, c2, c1});
     CHECK(reg.get<Children>(c4).next_sibling == c2);
     CHECK(reg.get<Children>(c2).prev_sibling == c4);
 
     // Destroy head child (c4).
     reg.destroy(c4);
     CHECK(reg.get<Children>(parent).count == kAfterSecondDestroyCount);
-    CHECK(collect_children(reg, parent) == std::vector<entt::entity>{c2, c1});
+    CHECK(CollectChildren(reg, parent) == std::vector<entt::entity>{c2, c1});
     CHECK(reg.get<Children>(c2).prev_sibling == entt::null);
 
     // Destroy tail child (c1).
     reg.destroy(c1);
     CHECK(reg.get<Children>(parent).count == 1u);
-    CHECK(collect_children(reg, parent) == std::vector<entt::entity>{c2});
+    CHECK(CollectChildren(reg, parent) == std::vector<entt::entity>{c2});
     CHECK(reg.get<Children>(c2).next_sibling == entt::null);
 
     // Destroy only remaining child (c2).
     reg.destroy(c2);
     CHECK(reg.get<Children>(parent).count == kDepthRoot);
     CHECK(reg.get<Children>(parent).first_child == entt::null);
-    CHECK(collect_children(reg, parent).empty());
+    CHECK(CollectChildren(reg, parent).empty());
 }
 
 TEST_CASE("entt_modern: dynamic pod storage sparse set operations and snapshots") {
@@ -248,10 +248,10 @@ TEST_CASE("entt_modern: dynamic pod storage sparse set operations and snapshots"
     constexpr usize kSurvivingLastIndex = 4u;
 
     SimWorld world;
-    auto& reg = world.registry();
-    auto& dyn = world.dynamic_storage();
+    auto& reg = world.Registry();
+    auto& dyn = world.DynamicStorage();
 
-    REQUIRE(dyn.register_component(make_item_v1_schema(kItemId)));
+    REQUIRE(dyn.RegisterComponent(MakeItemV1Schema(kItemId)));
 
     std::vector<entt::entity> ents(kInitialPodCount);
     for (usize i = 0u; i < ents.size(); ++i) {
@@ -260,7 +260,7 @@ TEST_CASE("entt_modern: dynamic pod storage sparse set operations and snapshots"
         void* p = dyn.emplace(kItemId, ents[i], ByteSpan{reinterpret_cast<const byte*>(&val), sizeof(val)});
         REQUIRE(p != nullptr);
     }
-    CHECK(dyn.count(kItemId) == kInitialPodCount);
+    CHECK(dyn.Count(kItemId) == kInitialPodCount);
 
     // Overwrite existing entry.
     const ItemV1 updated{kOverwrittenItemA, kOverwrittenItemB};
@@ -269,39 +269,39 @@ TEST_CASE("entt_modern: dynamic pod storage sparse set operations and snapshots"
     CHECK(static_cast<const ItemV1*>(dyn.get(kItemId, ents[kOverwriteIndex]))->a == kOverwrittenItemA);
 
     // Swap-and-pop remove first, middle, and last.
-    REQUIRE(dyn.remove(kItemId, ents[0]));
-    CHECK(!dyn.has(kItemId, ents[0]));
-    CHECK(dyn.count(kItemId) == kInitialPodCount - 1u);
+    REQUIRE(dyn.Remove(kItemId, ents[0]));
+    CHECK(!dyn.Has(kItemId, ents[0]));
+    CHECK(dyn.Count(kItemId) == kInitialPodCount - 1u);
     CHECK(static_cast<const ItemV1*>(dyn.get(kItemId, ents[kSurvivingLastIndex]))->a == kLastRemainingItemA);
 
-    REQUIRE(dyn.remove(kItemId, ents[kRemoveMiddleIndex]));
-    CHECK(!dyn.has(kItemId, ents[kRemoveMiddleIndex]));
-    CHECK(dyn.count(kItemId) == kInitialPodCount - 2u);
+    REQUIRE(dyn.Remove(kItemId, ents[kRemoveMiddleIndex]));
+    CHECK(!dyn.Has(kItemId, ents[kRemoveMiddleIndex]));
+    CHECK(dyn.Count(kItemId) == kInitialPodCount - 2u);
 
-    REQUIRE(dyn.remove(kItemId, ents[kRemoveLastIndex]));
-    CHECK(!dyn.has(kItemId, ents[kRemoveLastIndex]));
-    CHECK(dyn.count(kItemId) == kExpectedRestoredPods);
+    REQUIRE(dyn.Remove(kItemId, ents[kRemoveLastIndex]));
+    CHECK(!dyn.Has(kItemId, ents[kRemoveLastIndex]));
+    CHECK(dyn.Count(kItemId) == kExpectedRestoredPods);
     CHECK(static_cast<const ItemV1*>(dyn.get(kItemId, ents[kSurvivingFirstIndex]))->a == kFirstRemainingItemA);
     CHECK(static_cast<const ItemV1*>(dyn.get(kItemId, ents[kSurvivingLastIndex]))->a == kLastRemainingItemA);
 
     // Entity version recycling safety via SimWorld on_entity_destroyed hook.
     const entt::entity old_e = ents[kSurvivingFirstIndex];
     reg.destroy(old_e);
-    CHECK(!dyn.has(kItemId, old_e));
+    CHECK(!dyn.Has(kItemId, old_e));
     CHECK(dyn.get(kItemId, old_e) == nullptr);
-    CHECK(dyn.count(kItemId) == 1u);
+    CHECK(dyn.Count(kItemId) == 1u);
 
     const entt::entity recycled = reg.create();
-    CHECK(!dyn.has(kItemId, recycled));
+    CHECK(!dyn.Has(kItemId, recycled));
     const ItemV1 recycled_val{kRecycledItemA, kRecycledItemB};
     REQUIRE(dyn.emplace(kItemId, recycled, ByteSpan{reinterpret_cast<const byte*>(&recycled_val), sizeof(ItemV1)}) !=
             nullptr);
-    CHECK(!dyn.has(kItemId, old_e));
-    CHECK(dyn.has(kItemId, recycled));
+    CHECK(!dyn.Has(kItemId, old_e));
+    CHECK(dyn.Has(kItemId, recycled));
     CHECK(static_cast<const ItemV1*>(dyn.get(kItemId, recycled))->a == kRecycledItemA);
 
     // Schema migration preserves surviving fields and zero-initializes new fields.
-    REQUIRE(dyn.migrate_schema(kItemId, make_item_v2_schema(kItemId)));
+    REQUIRE(dyn.MigrateSchema(kItemId, MakeItemV2Schema(kItemId)));
     const auto* migrated = static_cast<const ItemV2*>(dyn.get(kItemId, recycled));
     REQUIRE(migrated != nullptr);
     CHECK(migrated->a == kRecycledItemA);
@@ -311,41 +311,41 @@ TEST_CASE("entt_modern: dynamic pod storage sparse set operations and snapshots"
     // Copy construction rebuilds the sparse set preserving exact indices and values.
     {
         DynamicPodStorage copied{dyn};
-        CHECK(copied.count(kItemId) == dyn.count(kItemId));
+        CHECK(copied.Count(kItemId) == dyn.Count(kItemId));
         const auto* orig_v = static_cast<const ItemV2*>(dyn.get(kItemId, recycled));
         const auto* copy_v = static_cast<const ItemV2*>(copied.get(kItemId, recycled));
         REQUIRE(copy_v != nullptr);
         CHECK(copy_v != orig_v);
         CHECK(copy_v->a == orig_v->a);
-        REQUIRE(copied.remove(kItemId, recycled));
-        CHECK(!copied.has(kItemId, recycled));
-        CHECK(dyn.has(kItemId, recycled));
+        REQUIRE(copied.Remove(kItemId, recycled));
+        CHECK(!copied.Has(kItemId, recycled));
+        CHECK(dyn.Has(kItemId, recycled));
     }
 
     // Binary and JSON snapshot round-trip.
-    const auto bin = save_world_binary(reg, &dyn, &world.mod_saves());
+    const auto bin = SaveWorldBinary(reg, &dyn, &world.ModSaves());
     REQUIRE(!bin.bytes.empty());
     {
         SimWorld restored;
-        REQUIRE(restored.dynamic_storage().register_component(make_item_v2_schema(kItemId)));
-        REQUIRE(load_world_binary(restored.registry(), ByteSpan{bin.bytes.data(), bin.bytes.size()},
-                                  &restored.dynamic_storage(), &restored.mod_saves()));
-        CHECK(restored.dynamic_storage().count(kItemId) == kExpectedRestoredPods);
+        REQUIRE(restored.DynamicStorage().RegisterComponent(MakeItemV2Schema(kItemId)));
+        REQUIRE(LoadWorldBinary(restored.Registry(), ByteSpan{bin.bytes.data(), bin.bytes.size()},
+                                &restored.DynamicStorage(), &restored.ModSaves()));
+        CHECK(restored.DynamicStorage().Count(kItemId) == kExpectedRestoredPods);
         bool saw_recycled = false;
-        for (const entt::entity e : restored.dynamic_storage().entities(kItemId)) {
-            const auto* v = static_cast<const ItemV2*>(restored.dynamic_storage().get(kItemId, e));
+        for (const entt::entity e : restored.DynamicStorage().Entities(kItemId)) {
+            const auto* v = static_cast<const ItemV2*>(restored.DynamicStorage().get(kItemId, e));
             if (v != nullptr && v->a == kRecycledItemA) saw_recycled = true;
         }
         CHECK(saw_recycled);
     }
 
-    const Str json = save_world_json(reg, &dyn, &world.mod_saves());
+    const Str json = SaveWorldJson(reg, &dyn, &world.ModSaves());
     REQUIRE(!json.empty());
     {
         SimWorld restored;
-        REQUIRE(restored.dynamic_storage().register_component(make_item_v2_schema(kItemId)));
-        REQUIRE(load_world_json(restored.registry(), json, &restored.dynamic_storage(), &restored.mod_saves()));
-        CHECK(restored.dynamic_storage().count(kItemId) == kExpectedRestoredPods);
+        REQUIRE(restored.DynamicStorage().RegisterComponent(MakeItemV2Schema(kItemId)));
+        REQUIRE(LoadWorldJson(restored.Registry(), json, &restored.DynamicStorage(), &restored.ModSaves()));
+        CHECK(restored.DynamicStorage().Count(kItemId) == kExpectedRestoredPods);
     }
 }
 
@@ -357,12 +357,12 @@ TEST_CASE("entt_modern: reactive storage tracks construct update and destroy") {
 
     entt::registry reg;
 
-    auto& dirty = observe_construct<ReactiveItem>(reg, kDirtyId);
-    observe_update<ReactiveItem>(reg, kDirtyId);
-    observe_destroy<ReactiveItem>(reg, kDirtyId);
+    auto& dirty = ObserveConstruct<ReactiveItem>(reg, kDirtyId);
+    ObserveUpdate<ReactiveItem>(reg, kDirtyId);
+    ObserveDestroy<ReactiveItem>(reg, kDirtyId);
 
     const auto& const_reg = std::as_const(reg);
-    CHECK(reactive_storage(const_reg, kDirtyId) == &dirty);
+    CHECK(GetReactiveStorage(const_reg, kDirtyId) == &dirty);
 
     const entt::entity e1 = reg.create();
     const entt::entity e2 = reg.create();

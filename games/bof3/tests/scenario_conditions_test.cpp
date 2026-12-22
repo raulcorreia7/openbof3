@@ -24,18 +24,18 @@ constexpr std::array<std::array<Byte, 8>, 20> kNewGameScenarioFlags = {{
     {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00},
 }};
 
-bool reference_bit(Byte value, Byte bit) {
+bool ReferenceBit(Byte value, Byte bit) {
     return ((static_cast<bof3::u32>(value) >> (bit & 0x7u)) & 0x1u) != 0u;
 }
 
-bool reference_scenario_flag(Byte record, Byte flags) {
+bool ReferenceScenarioFlag(Byte record, Byte flags) {
     const bool set = (flags & 0x1u) != 0u;
     return record == 1u ? set : !set;
 }
 
 TEST_CASE("ScenarioConditions defaults match pinned equality, order and inversion rules") {
     const Conditions rules;
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
     for (bof3::u32 record = 0; record < 256; ++record) {
         for (bof3::u32 other = 0; other < 256; ++other) {
@@ -46,7 +46,7 @@ TEST_CASE("ScenarioConditions defaults match pinned equality, order and inversio
             CHECK(rules.cell_type_equal(a, b) == (a == b));
             CHECK(rules.leader_equal(a, b) == (a == b));
             CHECK(rules.scenario_at_most(a, b) == (b <= a));
-            CHECK(rules.scenario_flag(a, b) == reference_scenario_flag(a, b));
+            CHECK(rules.scenario_flag(a, b) == ReferenceScenarioFlag(a, b));
         }
     }
 
@@ -55,9 +55,9 @@ TEST_CASE("ScenarioConditions defaults match pinned equality, order and inversio
     CHECK_FALSE(rules.scenario_equal(256, 0));
     CHECK_FALSE(rules.leader_equal(65537, 1));
 
-    constexpr std::array<bof3::u32, 6> areas = {0u, 1u, 0xFFu, 0x100u, 0x0102u, 0xFFFFu};
+    constexpr std::array<bof3::u32, 6> kAreas = {0u, 1u, 0xFFu, 0x100u, 0x0102u, 0xFFFFu};
     for (bof3::u32 record = 0; record < 256; ++record) {
-        for (const bof3::u32 area : areas) {
+        for (const bof3::u32 area : kAreas) {
             CHECK(rules.area_equal(static_cast<Byte>(record), static_cast<bof3::u16>(area)) == (area == record));
         }
     }
@@ -69,7 +69,7 @@ TEST_CASE("ScenarioConditions flag bit decoding matches pinned boundary values")
         for (const bof3::u32 value : {0u, 1u, 2u, 0x80u, 0xFFu}) {
             const auto flags = static_cast<Byte>(value);
             const auto index = static_cast<Byte>(bit);
-            const bool expected = reference_bit(flags, index);
+            const bool expected = ReferenceBit(flags, index);
             CHECK(rules.scene_flag(flags, index) == expected);
             CHECK(rules.event_flag(flags, index) == expected);
         }
@@ -102,7 +102,7 @@ TEST_CASE("ScenarioConditions callbacks are replaceable per world") {
     second.event_flag = [](Byte, Byte) noexcept { return true; };
     second.scenario_at_most = [](Id, Id) noexcept { return true; };
 
-    REQUIRE(second.valid());
+    REQUIRE(second.Valid());
     CHECK(second.scenario_equal(0u, 0xFFu));
     CHECK(second.area_equal(0u, 0xFFFFu));
     CHECK(second.scene_flag(0u, 7u));
@@ -124,7 +124,7 @@ TEST_CASE("ScenarioConditions callbacks are replaceable per world") {
     CHECK_FALSE(first.scenario_at_most(0u, 0xFFu));
 
     second.scenario_flag = nullptr;
-    CHECK_FALSE(second.valid());
+    CHECK_FALSE(second.Valid());
 }
 
 } // namespace

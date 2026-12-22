@@ -49,7 +49,7 @@ struct Fixture {
         put_u16(vital_items.data() + 1 * kVitalItemStride, kVitalItemDescriptionOffset, 0x5678u);
     }
 
-    ItemTables tables() const noexcept {
+    ItemTables Tables() const noexcept {
         return ItemTables{
             .items = items.data(),
             .weapons = weapons.data(),
@@ -60,7 +60,7 @@ struct Fixture {
     }
 };
 
-void* passthrough_table(const char*, const volatile void* base) {
+void* PassthroughTable(const char*, const volatile void* base) {
     return const_cast<void*>(base);
 }
 
@@ -73,11 +73,11 @@ TEST_CASE("item_catalog get_power reads weapon/armor power and returns 0 otherwi
         return const_cast<void*>(base);
     };
 
-    CHECK(get_power(kCategoryWeapon, 1u, fx.tables(), hook) == 0x4Du);
-    CHECK(get_power(kCategoryArmor, 3u, fx.tables(), hook) == 0x61u);
-    CHECK(get_power(kCategoryItem, 2u, fx.tables(), hook) == 0u);
-    CHECK(get_power(kCategoryAccessory, 2u, fx.tables(), hook) == 0u);
-    CHECK(get_power(kCategoryVital, 1u, fx.tables(), hook) == 0u);
+    CHECK(GetPower(kCategoryWeapon, 1u, fx.Tables(), hook) == 0x4Du);
+    CHECK(GetPower(kCategoryArmor, 3u, fx.Tables(), hook) == 0x61u);
+    CHECK(GetPower(kCategoryItem, 2u, fx.Tables(), hook) == 0u);
+    CHECK(GetPower(kCategoryAccessory, 2u, fx.Tables(), hook) == 0u);
+    CHECK(GetPower(kCategoryVital, 1u, fx.Tables(), hook) == 0u);
     REQUIRE(seen.size() == 2u);
     CHECK(seen[0] == "weapons");
     CHECK(seen[1] == "armors");
@@ -107,23 +107,23 @@ TEST_CASE("item_catalog get_equipability hooks equipment categories only") {
         return val ^ 0x0Fu;
     };
 
-    CHECK(get_equipability(kCategoryWeapon, 1u, fx.tables(), table_hook, equip_hook) == (0x35u ^ 0x0Fu));
+    CHECK(GetEquipability(kCategoryWeapon, 1u, fx.Tables(), table_hook, equip_hook) == (0x35u ^ 0x0Fu));
     CHECK(last_id == kHookCanEquip);
     CHECK(last_val == 0x35);
     CHECK(last_cat == kCategoryWeapon);
     CHECK(last_item == 1);
 
-    CHECK(get_equipability(kCategoryArmor, 3u, fx.tables(), table_hook, equip_hook) == (0x57u ^ 0x0Fu));
+    CHECK(GetEquipability(kCategoryArmor, 3u, fx.Tables(), table_hook, equip_hook) == (0x57u ^ 0x0Fu));
     CHECK(last_cat == kCategoryArmor);
     CHECK(last_item == 3);
 
-    CHECK(get_equipability(kCategoryAccessory, 2u, fx.tables(), table_hook, equip_hook) == (0x79u ^ 0x0Fu));
+    CHECK(GetEquipability(kCategoryAccessory, 2u, fx.Tables(), table_hook, equip_hook) == (0x79u ^ 0x0Fu));
     CHECK(last_cat == kCategoryAccessory);
     CHECK(last_item == 2);
 
-    CHECK(get_equipability(kCategoryItem, 2u, fx.tables(), table_hook, equip_hook) == 0xFFu);
-    CHECK(get_equipability(kCategoryVital, 1u, fx.tables(), table_hook, equip_hook) == 0xFFu);
-    CHECK(get_equipability(9u, 0u, fx.tables(), table_hook, equip_hook) == 0xFFu);
+    CHECK(GetEquipability(kCategoryItem, 2u, fx.Tables(), table_hook, equip_hook) == 0xFFu);
+    CHECK(GetEquipability(kCategoryVital, 1u, fx.Tables(), table_hook, equip_hook) == 0xFFu);
+    CHECK(GetEquipability(9u, 0u, fx.Tables(), table_hook, equip_hook) == 0xFFu);
     CHECK(hook_calls == 3);
     REQUIRE(tables_seen.size() == 3u);
     CHECK(tables_seen[0] == "weapons");
@@ -133,31 +133,31 @@ TEST_CASE("item_catalog get_equipability hooks equipment categories only") {
 
 TEST_CASE("item_catalog get_description masks category and item id and reads u16 across all 5 tables") {
     const Fixture fx;
-    CHECK(get_description(0x100 + kCategoryItem, 0x200 + 2, fx.tables(), passthrough_table) == 0x1234);
-    CHECK(get_description(0x100 + kCategoryWeapon, 0x200 + 1, fx.tables(), passthrough_table) == 0x2345);
-    CHECK(get_description(0x100 + kCategoryArmor, 0x200 + 3, fx.tables(), passthrough_table) == 0x3456);
-    CHECK(get_description(0x100 + kCategoryAccessory, 0x200 + 2, fx.tables(), passthrough_table) == 0x4567);
-    CHECK(get_description(0x100 + kCategoryVital, 0x200 + 1, fx.tables(), passthrough_table) == 0x5678);
-    CHECK(get_description(0xFF, 2, fx.tables(), passthrough_table) == 0x1234);
+    CHECK(GetDescription(0x100 + kCategoryItem, 0x200 + 2, fx.Tables(), PassthroughTable) == 0x1234);
+    CHECK(GetDescription(0x100 + kCategoryWeapon, 0x200 + 1, fx.Tables(), PassthroughTable) == 0x2345);
+    CHECK(GetDescription(0x100 + kCategoryArmor, 0x200 + 3, fx.Tables(), PassthroughTable) == 0x3456);
+    CHECK(GetDescription(0x100 + kCategoryAccessory, 0x200 + 2, fx.Tables(), PassthroughTable) == 0x4567);
+    CHECK(GetDescription(0x100 + kCategoryVital, 0x200 + 1, fx.Tables(), PassthroughTable) == 0x5678);
+    CHECK(GetDescription(0xFF, 2, fx.Tables(), PassthroughTable) == 0x1234);
 }
 
 TEST_CASE("item_catalog get_flags returns zero for vital items and reads table flags otherwise") {
     const Fixture fx;
-    CHECK(get_flags(0x300u + kCategoryItem, 0x400u + 2u, fx.tables(), passthrough_table) == 0x11u);
-    CHECK(get_flags(0x300u + kCategoryWeapon, 0x400u + 1u, fx.tables(), passthrough_table) == 0x22u);
-    CHECK(get_flags(0x300u + kCategoryArmor, 0x400u + 3u, fx.tables(), passthrough_table) == 0x33u);
-    CHECK(get_flags(0x300u + kCategoryAccessory, 0x400u + 2u, fx.tables(), passthrough_table) == 0x44u);
-    CHECK(get_flags(0x300u + kCategoryVital, 0x400u + 1u, fx.tables(), passthrough_table) == 0u);
-    CHECK(get_flags(0xFEu, 2u, fx.tables(), passthrough_table) == 0x11u);
+    CHECK(GetFlags(0x300u + kCategoryItem, 0x400u + 2u, fx.Tables(), PassthroughTable) == 0x11u);
+    CHECK(GetFlags(0x300u + kCategoryWeapon, 0x400u + 1u, fx.Tables(), PassthroughTable) == 0x22u);
+    CHECK(GetFlags(0x300u + kCategoryArmor, 0x400u + 3u, fx.Tables(), PassthroughTable) == 0x33u);
+    CHECK(GetFlags(0x300u + kCategoryAccessory, 0x400u + 2u, fx.Tables(), PassthroughTable) == 0x44u);
+    CHECK(GetFlags(0x300u + kCategoryVital, 0x400u + 1u, fx.Tables(), PassthroughTable) == 0u);
+    CHECK(GetFlags(0xFEu, 2u, fx.Tables(), PassthroughTable) == 0x11u);
 }
 
 TEST_CASE("item_catalog get_icon returns low nibble of type and defaults to items table") {
     const Fixture fx;
-    CHECK(get_icon(0x100 + kCategoryItem, 0x200 + 2, fx.tables(), passthrough_table) == 0x3);
-    CHECK(get_icon(0x100 + kCategoryWeapon, 0x200 + 1, fx.tables(), passthrough_table) == 0x4);
-    CHECK(get_icon(0x100 + kCategoryArmor, 0x200 + 3, fx.tables(), passthrough_table) == 0x5);
-    CHECK(get_icon(0x100 + kCategoryAccessory, 0x200 + 2, fx.tables(), passthrough_table) == 0x6);
-    CHECK(get_icon(kCategoryVital, 2, fx.tables(), passthrough_table) == 0x3);
+    CHECK(GetIcon(0x100 + kCategoryItem, 0x200 + 2, fx.Tables(), PassthroughTable) == 0x3);
+    CHECK(GetIcon(0x100 + kCategoryWeapon, 0x200 + 1, fx.Tables(), PassthroughTable) == 0x4);
+    CHECK(GetIcon(0x100 + kCategoryArmor, 0x200 + 3, fx.Tables(), PassthroughTable) == 0x5);
+    CHECK(GetIcon(0x100 + kCategoryAccessory, 0x200 + 2, fx.Tables(), PassthroughTable) == 0x6);
+    CHECK(GetIcon(kCategoryVital, 2, fx.Tables(), PassthroughTable) == 0x3);
 }
 
 } // namespace

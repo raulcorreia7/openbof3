@@ -38,8 +38,8 @@ struct PostFxChain {
     std::vector<PostFxPassDesc> passes;
 };
 
-[[nodiscard]] StrView postfx_preset_name(PostFxPresetId id) noexcept;
-[[nodiscard]] PostFxChain build_postfx_preset(PostFxPresetId id, f32 sharpness = 0.25f);
+[[nodiscard]] StrView PostfxPresetName(PostFxPresetId id) noexcept;
+[[nodiscard]] PostFxChain BuildPostfxPreset(PostFxPresetId id, f32 sharpness = 0.25f);
 
 enum class PresentRateMode : u8 {
     MatchDisplay = 0,
@@ -67,20 +67,20 @@ class RenderRatePacer {
 public:
     explicit RenderRatePacer(RenderPacingConfig config = {}) noexcept;
 
-    void configure(RenderPacingConfig config) noexcept;
-    void reset() noexcept;
+    void Configure(RenderPacingConfig config) noexcept;
+    void Reset() noexcept;
 
-    [[nodiscard]] RenderPacingStep advance(f64 elapsed_seconds) noexcept;
-    [[nodiscard]] f64 sim_dt() const noexcept { return sim_dt_; }
-    [[nodiscard]] f64 present_dt_target() const noexcept { return present_dt_target_; }
-    [[nodiscard]] f64 interp_alpha() const noexcept;
+    [[nodiscard]] RenderPacingStep Advance(f64 elapsed_seconds) noexcept;
+    [[nodiscard]] f64 SimDt() const noexcept { return m_sim_dt; }
+    [[nodiscard]] f64 PresentDtTarget() const noexcept { return m_present_dt_target; }
+    [[nodiscard]] f64 InterpAlpha() const noexcept;
 
 private:
-    RenderPacingConfig config_{};
-    f64 sim_dt_ = 1.0 / 60.0;
-    f64 present_dt_target_ = 1.0 / 120.0;
-    f64 sim_accum_ = 0.0;
-    f64 present_accum_ = 0.0;
+    RenderPacingConfig m_config{};
+    f64 m_sim_dt = 1.0 / 60.0;
+    f64 m_present_dt_target = 1.0 / 120.0;
+    f64 m_sim_accum = 0.0;
+    f64 m_present_accum = 0.0;
 };
 
 } // namespace client

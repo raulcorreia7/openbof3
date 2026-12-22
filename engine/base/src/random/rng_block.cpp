@@ -10,7 +10,7 @@ namespace {
 constexpr u64 kLow32Mask = 0xFFFF'FFFFULL;
 constexpr f64 kF64UnitScale = 1.0 / 9007199254740992.0; // 2^-53
 
-constexpr void chacha_quarter_round(u32& a, u32& b, u32& c, u32& d) noexcept {
+constexpr void ChachaQuarterRound(u32& a, u32& b, u32& c, u32& d) noexcept {
     a += b;
     d = std::rotl(d ^ a, 16);
     c += d;
@@ -25,12 +25,12 @@ constexpr void chacha_quarter_round(u32& a, u32& b, u32& c, u32& d) noexcept {
 
 // --- Philox4x32_10 ---
 
-Philox4x32_10::Philox4x32_10(u64 key) noexcept
-    : key_{static_cast<u32>(key & kLow32Mask), static_cast<u32>(key >> 32u)} {}
+Philox4x3210::Philox4x3210(u64 key) noexcept
+    : m_key{static_cast<u32>(key & kLow32Mask), static_cast<u32>(key >> 32u)} {}
 
-Philox4x32_10::Philox4x32_10(Key key, Counter counter) noexcept : key_(key), counter_(counter) {}
+Philox4x3210::Philox4x3210(Key key, Counter counter) noexcept : m_key(key), m_counter(counter) {}
 
-Philox4x32_10::Block Philox4x32_10::eval(Counter ctr, Key key) noexcept {
+Philox4x3210::Block Philox4x3210::Eval(Counter ctr, Key key) noexcept {
     static constexpr u32 kM0 = 0xD2511F53U;
     static constexpr u32 kM1 = 0xCD9E8D57U;
     static constexpr u32 kW0 = 0x9E3779B9U;
@@ -52,40 +52,40 @@ Philox4x32_10::Block Philox4x32_10::eval(Counter ctr, Key key) noexcept {
     return ctr;
 }
 
-void Philox4x32_10::seek(u64 counter_lo, u64 counter_hi) noexcept {
-    counter_[0] = static_cast<u32>(counter_lo & kLow32Mask);
-    counter_[1] = static_cast<u32>(counter_lo >> 32u);
-    counter_[2] = static_cast<u32>(counter_hi & kLow32Mask);
-    counter_[3] = static_cast<u32>(counter_hi >> 32u);
-    word_index_ = 4;
+void Philox4x3210::Seek(u64 counter_lo, u64 counter_hi) noexcept {
+    m_counter[0] = static_cast<u32>(counter_lo & kLow32Mask);
+    m_counter[1] = static_cast<u32>(counter_lo >> 32u);
+    m_counter[2] = static_cast<u32>(counter_hi & kLow32Mask);
+    m_counter[3] = static_cast<u32>(counter_hi >> 32u);
+    m_word_index = 4;
 }
 
-void Philox4x32_10::increment_counter() noexcept {
-    if (++counter_[0] != 0) return;
-    if (++counter_[1] != 0) return;
-    if (++counter_[2] != 0) return;
-    ++counter_[3];
+void Philox4x3210::IncrementCounter() noexcept {
+    if (++m_counter[0] != 0) return;
+    if (++m_counter[1] != 0) return;
+    if (++m_counter[2] != 0) return;
+    ++m_counter[3];
 }
 
-Philox4x32_10::Block Philox4x32_10::next_block() noexcept {
-    const Block out = eval(counter_, key_);
-    increment_counter();
-    word_index_ = 4;
+Philox4x3210::Block Philox4x3210::NextBlock() noexcept {
+    const Block out = Eval(m_counter, m_key);
+    IncrementCounter();
+    m_word_index = 4;
     return out;
 }
 
-u32 Philox4x32_10::next_u32() noexcept {
-    if (word_index_ >= 4) {
-        cached_ = eval(counter_, key_);
-        increment_counter();
-        word_index_ = 0;
+u32 Philox4x3210::NextU32() noexcept {
+    if (m_word_index >= 4) {
+        m_cached = Eval(m_counter, m_key);
+        IncrementCounter();
+        m_word_index = 0;
     }
-    return cached_[word_index_++];
+    return m_cached[m_word_index++];
 }
 
-u64 Philox4x32_10::next_u64() noexcept {
-    const u64 lo = next_u32();
-    const u64 hi = next_u32();
+u64 Philox4x3210::NextU64() noexcept {
+    const u64 lo = NextU32();
+    const u64 hi = NextU32();
     return lo | (hi << 32u);
 }
 
@@ -94,21 +94,21 @@ u64 Philox4x32_10::next_u64() noexcept {
 ChaCha8::ChaCha8(u64 seed) noexcept {
     SplitMix64 sm{seed};
     for (usize i = 0; i < 4; ++i) {
-        const u64 w = sm.next_u64();
-        key_[i * 2] = static_cast<u32>(w & kLow32Mask);
-        key_[i * 2 + 1] = static_cast<u32>(w >> 32u);
+        const u64 w = sm.NextU64();
+        m_key[i * 2] = static_cast<u32>(w & kLow32Mask);
+        m_key[i * 2 + 1] = static_cast<u32>(w >> 32u);
     }
-    const u64 n = sm.next_u64();
-    nonce_[0] = static_cast<u32>(n & kLow32Mask);
-    nonce_[1] = static_cast<u32>(n >> 32u);
-    counter_ = 0;
-    word_index_ = 16;
+    const u64 n = sm.NextU64();
+    m_nonce[0] = static_cast<u32>(n & kLow32Mask);
+    m_nonce[1] = static_cast<u32>(n >> 32u);
+    m_counter = 0;
+    m_word_index = 16;
 }
 
 ChaCha8::ChaCha8(std::array<u32, 8> key, std::array<u32, 2> nonce, u64 counter) noexcept
-    : key_(key), nonce_(nonce), counter_(counter) {}
+    : m_key(key), m_nonce(nonce), m_counter(counter) {}
 
-void ChaCha8::generate_block() noexcept {
+void ChaCha8::GenerateBlock() noexcept {
     static constexpr std::array<u32, 4> kSigma{
         0x61707865U,
         0x3320646EU,
@@ -121,73 +121,73 @@ void ChaCha8::generate_block() noexcept {
         kSigma[1],
         kSigma[2],
         kSigma[3],
-        key_[0],
-        key_[1],
-        key_[2],
-        key_[3],
-        key_[4],
-        key_[5],
-        key_[6],
-        key_[7],
-        static_cast<u32>(counter_ & kLow32Mask),
-        static_cast<u32>(counter_ >> 32u),
-        nonce_[0],
-        nonce_[1],
+        m_key[0],
+        m_key[1],
+        m_key[2],
+        m_key[3],
+        m_key[4],
+        m_key[5],
+        m_key[6],
+        m_key[7],
+        static_cast<u32>(m_counter & kLow32Mask),
+        static_cast<u32>(m_counter >> 32u),
+        m_nonce[0],
+        m_nonce[1],
     };
 
     std::array<u32, 16> working = state;
     // 8 rounds = 4 double-rounds (column + diagonal)
     for (int i = 0; i < 4; ++i) {
-        chacha_quarter_round(working[0], working[4], working[8], working[12]);
-        chacha_quarter_round(working[1], working[5], working[9], working[13]);
-        chacha_quarter_round(working[2], working[6], working[10], working[14]);
-        chacha_quarter_round(working[3], working[7], working[11], working[15]);
+        ChachaQuarterRound(working[0], working[4], working[8], working[12]);
+        ChachaQuarterRound(working[1], working[5], working[9], working[13]);
+        ChachaQuarterRound(working[2], working[6], working[10], working[14]);
+        ChachaQuarterRound(working[3], working[7], working[11], working[15]);
 
-        chacha_quarter_round(working[0], working[5], working[10], working[15]);
-        chacha_quarter_round(working[1], working[6], working[11], working[12]);
-        chacha_quarter_round(working[2], working[7], working[8], working[13]);
-        chacha_quarter_round(working[3], working[4], working[9], working[14]);
+        ChachaQuarterRound(working[0], working[5], working[10], working[15]);
+        ChachaQuarterRound(working[1], working[6], working[11], working[12]);
+        ChachaQuarterRound(working[2], working[7], working[8], working[13]);
+        ChachaQuarterRound(working[3], working[4], working[9], working[14]);
     }
 
     for (usize i = 0; i < 16; ++i) {
-        block_[i] = working[i] + state[i];
+        m_block[i] = working[i] + state[i];
     }
 }
 
-u32 ChaCha8::next_u32() noexcept {
-    if (word_index_ >= 16) {
-        generate_block();
-        ++counter_;
-        word_index_ = 0;
+u32 ChaCha8::NextU32() noexcept {
+    if (m_word_index >= 16) {
+        GenerateBlock();
+        ++m_counter;
+        m_word_index = 0;
     }
-    return block_[word_index_++];
+    return m_block[m_word_index++];
 }
 
-u64 ChaCha8::next_u64() noexcept {
-    const u64 lo = next_u32();
-    const u64 hi = next_u32();
+u64 ChaCha8::NextU64() noexcept {
+    const u64 lo = NextU32();
+    const u64 hi = NextU32();
     return lo | (hi << 32u);
 }
 
-f64 ChaCha8::next_f64() noexcept {
-    return static_cast<f64>(next_u64() >> 11u) * kF64UnitScale;
+f64 ChaCha8::NextF64() noexcept {
+    return static_cast<f64>(NextU64() >> 11u) * kF64UnitScale;
 }
 
-ChaCha8::State ChaCha8::save_state() const noexcept {
-    return State{key_, nonce_, counter_, word_index_};
+ChaCha8::State ChaCha8::SaveState() const noexcept {
+    return State{m_key, m_nonce, m_counter, m_word_index};
 }
 
-void ChaCha8::restore_state(const State& state) noexcept {
-    key_ = state.key;
-    nonce_ = state.nonce;
-    counter_ = state.counter;
-    word_index_ = state.word_index > 16 ? 16 : state.word_index;
-    if (word_index_ < 16 && counter_ > 0) {
+void ChaCha8::RestoreState(const State& state) noexcept {
+    m_key = state.key;
+    m_nonce = state.nonce;
+    m_counter = state.counter;
+    m_word_index = state.word_index > 16 ? 16 : state.word_index;
+    if (m_word_index < 16 && m_counter > 0) {
         // Regenerate the block that corresponds to (counter_ - 1)
-        const u64 saved_counter = counter_;
-        counter_ = saved_counter - 1;
-        generate_block();
-        counter_ = saved_counter;
+        const u64 saved_counter = m_counter;
+        m_counter = saved_counter - 1;
+        GenerateBlock();
+        m_counter = saved_counter;
     }
 }
 

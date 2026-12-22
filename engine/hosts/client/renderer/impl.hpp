@@ -40,20 +40,20 @@ struct Renderer::Impl {
 
     ~Impl();
 
-    bool ensure_depth(detail::UVec2 extent);
-    bool sync_images(detail::Span<const sim::RenderImage> frame_images);
-    bool upload_vertex_buffer(detail::BufferHandle& target_buffer, detail::usize& target_capacity,
-                              detail::Span<const detail::Vertex> verts, detail::cstr debug_name);
-    bool ensure_quad_index_buffer(detail::usize required_quads);
-    bool prepare_uploads(const sim::RenderFrameOutput& frame, detail::UVec2 size);
-    bool prepare(const sim::RenderFrameOutput& frame, detail::UVec2 size);
-    [[nodiscard]] detail::PipelineHandle pipeline_for(sim::BlendMode blend, bool depth_test, bool depth_write,
-                                                      bool solid_flash) const noexcept;
-    bool issue_batch_draw(detail::CommandListHandle cmd, const detail::Batch& batch, bool& index_buffer_bound);
-    bool draw_batch(detail::CommandListHandle cmd, const detail::Batch& batch, detail::UVec2 extent,
-                    const detail::Viewport& full_viewport, detail::PipelineHandle& bound_pipeline,
-                    bool& custom_viewport, bool& index_buffer_bound);
-    bool render(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent, detail::Vec4 clear);
+    bool EnsureDepth(detail::UVec2 extent);
+    bool SyncImages(detail::Span<const sim::RenderImage> frame_images);
+    bool UploadVertexBuffer(detail::BufferHandle& target_buffer, detail::usize& target_capacity,
+                            detail::Span<const detail::Vertex> verts, detail::cstr debug_name);
+    bool EnsureQuadIndexBuffer(detail::usize required_quads);
+    bool PrepareUploads(const sim::RenderFrameOutput& frame, detail::UVec2 size);
+    bool Prepare(const sim::RenderFrameOutput& frame, detail::UVec2 size);
+    [[nodiscard]] detail::PipelineHandle PipelineFor(sim::BlendMode blend, bool depth_test, bool depth_write,
+                                                     bool solid_flash) const noexcept;
+    bool IssueBatchDraw(detail::CommandListHandle cmd, const detail::Batch& batch, bool& index_buffer_bound);
+    bool DrawBatch(detail::CommandListHandle cmd, const detail::Batch& batch, detail::UVec2 extent,
+                   const detail::Viewport& full_viewport, detail::PipelineHandle& bound_pipeline, bool& custom_viewport,
+                   bool& index_buffer_bound);
+    bool Render(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent, detail::Vec4 clear);
 };
 
 } // namespace client

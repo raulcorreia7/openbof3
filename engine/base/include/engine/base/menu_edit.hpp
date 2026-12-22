@@ -31,7 +31,7 @@ struct MenuOptionRow {
     bool editable = true;
     bool active_edit_indicator = false;
 
-    [[nodiscard]] Str format_value_display() const {
+    [[nodiscard]] Str FormatValueDisplay() const {
         if (active_edit_indicator) {
             return "[EDIT] < " + std::to_string(draft_value) + " >";
         }
@@ -51,13 +51,13 @@ struct MenuEditSystem {
     MenuEditMode mode = MenuEditMode::Browse;
     Opt<usize> editing_row;
 
-    [[nodiscard]] bool is_editing() const noexcept { return mode == MenuEditMode::Editing; }
+    [[nodiscard]] bool IsEditing() const noexcept { return mode == MenuEditMode::Editing; }
 
-    [[nodiscard]] bool is_editing_row(usize index) const noexcept {
+    [[nodiscard]] bool IsEditingRow(usize index) const noexcept {
         return mode == MenuEditMode::Editing && editing_row.has_value() && *editing_row == index;
     }
 
-    bool move_vertical(i32 delta) noexcept {
+    bool MoveVertical(i32 delta) noexcept {
         if (mode != MenuEditMode::Browse || rows.empty() || delta == 0) return false;
         const i64 n = static_cast<i64>(rows.size());
         i64 next = (static_cast<i64>(cursor) + delta) % n;
@@ -67,7 +67,7 @@ struct MenuEditSystem {
     }
 
     // Strictly NO-OP while browsing (zero value mutation). Adjusts draft_value only while Editing.
-    bool adjust_horizontal(i32 delta) noexcept {
+    bool AdjustHorizontal(i32 delta) noexcept {
         if (mode != MenuEditMode::Editing || !editing_row.has_value() || *editing_row >= rows.size() || delta == 0) {
             return false;
         }
@@ -88,7 +88,7 @@ struct MenuEditSystem {
 
     // In Browse: enters Editing on current editable row and activates its edit indicator.
     // In Editing: commits draft_value -> value, clears indicator, exits to Browse, returns commit event.
-    Opt<MenuCommitEvent> confirm() noexcept {
+    Opt<MenuCommitEvent> Confirm() noexcept {
         if (rows.empty() || cursor >= rows.size()) return std::nullopt;
         if (mode == MenuEditMode::Browse) {
             MenuOptionRow& row = rows[cursor];
@@ -112,7 +112,7 @@ struct MenuEditSystem {
 
     // In Editing: discards draft_value (reverts to committed value), clears indicator, exits to Browse.
     // In Browse: returns false so caller can pop/close the overlay.
-    bool cancel() noexcept {
+    bool Cancel() noexcept {
         if (mode != MenuEditMode::Editing) return false;
         if (editing_row.has_value() && *editing_row < rows.size()) {
             MenuOptionRow& row = rows[*editing_row];

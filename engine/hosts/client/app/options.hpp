@@ -41,6 +41,6 @@ struct Options {
     bool version = false;
 };
 
-Options parse_options(int argc, char** argv);
+Options ParseOptions(int argc, char** argv);
 
 } // namespace client

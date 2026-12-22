@@ -10,44 +10,44 @@
 namespace bof3::story_save_detail {
 namespace {
 
-using core::append_le;
-using core::byte_reader;
-using core::record_error;
+using core::AppendLe;
+using core::ByteReader;
+using core::RecordError;
 
-constexpr usize scenario_variable_bytes = sizeof(u32);
-constexpr usize flag_word_bytes = sizeof(u64);
-constexpr usize named_flag_bytes = sizeof(u64) + 1u + sizeof(u8);
-constexpr usize named_variable_bytes = sizeof(u64) + 1u + sizeof(i64);
+constexpr usize kScenarioVariableBytes = sizeof(u32);
+constexpr usize kFlagWordBytes = sizeof(u64);
+constexpr usize kNamedFlagBytes = sizeof(u64) + 1u + sizeof(u8);
+constexpr usize kNamedVariableBytes = sizeof(u64) + 1u + sizeof(i64);
 
-template <class T> bool read_le(byte_reader& reader, T& value) noexcept {
-    const auto bits = reader.le<T>();
+template <class T> bool ReadLe(ByteReader& reader, T& value) noexcept {
+    const auto bits = reader.Le<T>();
     if (!bits) return false;
     value = *bits;
     return true;
 }
 
-template <class Signed, class Unsigned> bool read_signed(byte_reader& reader, Signed& value) noexcept {
+template <class Signed, class Unsigned> bool ReadSigned(ByteReader& reader, Signed& value) noexcept {
     Unsigned bits = 0;
-    if (!read_le(reader, bits)) return false;
+    if (!ReadLe(reader, bits)) return false;
     value = std::bit_cast<Signed>(bits);
     return true;
 }
 
-bool read_count(byte_reader& reader, usize minimum_bytes, usize& count) noexcept {
+bool ReadCount(ByteReader& reader, usize minimum_bytes, usize& count) noexcept {
     u64 encoded = 0;
-    if (!read_le(reader, encoded) || minimum_bytes == 0) return false;
+    if (!ReadLe(reader, encoded) || minimum_bytes == 0) return false;
     if (encoded > static_cast<u64>(std::numeric_limits<usize>::max())) return false;
-    if (encoded > static_cast<u64>(reader.remaining() / minimum_bytes)) return false;
+    if (encoded > static_cast<u64>(reader.Remaining() / minimum_bytes)) return false;
     count = static_cast<usize>(encoded);
     return true;
 }
 
-bool read_string(byte_reader& reader, std::string& out) {
+bool ReadString(ByteReader& reader, std::string& out) {
     u64 length = 0;
-    if (!read_le(reader, length)) return false;
+    if (!ReadLe(reader, length)) return false;
     if (length > static_cast<u64>(std::numeric_limits<usize>::max())) return false;
-    if (length > static_cast<u64>(reader.remaining())) return false;
-    const auto bytes = reader.take(static_cast<usize>(length));
+    if (length > static_cast<u64>(reader.Remaining())) return false;
+    const auto bytes = reader.Take(static_cast<usize>(length));
     if (!bytes) return false;
     if (bytes->empty()) {
         out.clear();
@@ -57,146 +57,146 @@ bool read_string(byte_reader& reader, std::string& out) {
     return true;
 }
 
-void append_string(std::vector<byte>& out, std::string_view text) {
-    append_le<u64>(out, static_cast<u64>(text.size()));
+void AppendString(std::vector<byte>& out, std::string_view text) {
+    AppendLe<u64>(out, static_cast<u64>(text.size()));
     for (const char ch : text) out.push_back(static_cast<byte>(static_cast<u8>(ch)));
 }
 
-bool read_scenario(byte_reader& reader, ScenarioState& scenario) noexcept {
-    return read_signed<i32, u32>(reader, scenario.scenario_id) && read_le(reader, scenario.flags) &&
-           read_le(reader, scenario.mode) && read_le(reader, scenario.staged_actor_slot) &&
-           read_signed<i32, u32>(reader, scenario.step) && read_le(reader, scenario.sub_step) &&
-           read_le(reader, scenario.timer) && read_le(reader, scenario.last_encounter_steps);
+bool ReadScenario(ByteReader& reader, ScenarioState& scenario) noexcept {
+    return ReadSigned<i32, u32>(reader, scenario.scenario_id) && ReadLe(reader, scenario.flags) &&
+           ReadLe(reader, scenario.mode) && ReadLe(reader, scenario.staged_actor_slot) &&
+           ReadSigned<i32, u32>(reader, scenario.step) && ReadLe(reader, scenario.sub_step) &&
+           ReadLe(reader, scenario.timer) && ReadLe(reader, scenario.last_encounter_steps);
 }
 
-bool read_scenario_variables(byte_reader& reader, ScenarioState& scenario) {
+bool ReadScenarioVariables(ByteReader& reader, ScenarioState& scenario) {
     usize count = 0;
-    if (!read_count(reader, scenario_variable_bytes, count)) return false;
+    if (!ReadCount(reader, kScenarioVariableBytes, count)) return false;
     scenario.variables.reserve(count);
     for (usize i = 0; i < count; ++i) {
         i32 value = 0;
-        if (!read_signed<i32, u32>(reader, value)) return false;
+        if (!ReadSigned<i32, u32>(reader, value)) return false;
         scenario.variables.push_back(value);
     }
     return true;
 }
 
-bool read_flag_words(byte_reader& reader, std::vector<u64>& words) {
+bool ReadFlagWords(ByteReader& reader, std::vector<u64>& words) {
     usize count = 0;
-    if (!read_count(reader, flag_word_bytes, count)) return false;
+    if (!ReadCount(reader, kFlagWordBytes, count)) return false;
     words.reserve(count);
     for (usize i = 0; i < count; ++i) {
         u64 word = 0;
-        if (!read_le(reader, word)) return false;
+        if (!ReadLe(reader, word)) return false;
         words.push_back(word);
     }
     return true;
 }
 
-bool read_named_flags(byte_reader& reader, std::vector<DialogueState::NamedFlag>& flags) {
+bool ReadNamedFlags(ByteReader& reader, std::vector<DialogueState::NamedFlag>& flags) {
     usize count = 0;
-    if (!read_count(reader, named_flag_bytes, count)) return false;
+    if (!ReadCount(reader, kNamedFlagBytes, count)) return false;
     flags.reserve(count);
     for (usize i = 0; i < count; ++i) {
         std::string key;
-        if (!read_string(reader, key)) return false;
+        if (!ReadString(reader, key)) return false;
         u8 value = 0;
-        if (!read_le(reader, value) || value > 1u) return false;
+        if (!ReadLe(reader, value) || value > 1u) return false;
         flags.push_back({std::move(key), value != 0u});
     }
     return true;
 }
 
-bool read_named_variables(byte_reader& reader, std::vector<DialogueState::NamedVariable>& variables) {
+bool ReadNamedVariables(ByteReader& reader, std::vector<DialogueState::NamedVariable>& variables) {
     usize count = 0;
-    if (!read_count(reader, named_variable_bytes, count)) return false;
+    if (!ReadCount(reader, kNamedVariableBytes, count)) return false;
     variables.reserve(count);
     for (usize i = 0; i < count; ++i) {
         std::string key;
-        if (!read_string(reader, key)) return false;
+        if (!ReadString(reader, key)) return false;
         i64 value = 0;
-        if (!read_signed<i64, u64>(reader, value)) return false;
+        if (!ReadSigned<i64, u64>(reader, value)) return false;
         variables.push_back({std::move(key), value});
     }
     return true;
 }
 
-bool read_cursor(byte_reader& reader, DialogueCursor& cursor) {
-    if (!read_string(reader, cursor.story) || !read_string(reader, cursor.node)) return false;
+bool ReadCursor(ByteReader& reader, DialogueCursor& cursor) {
+    if (!ReadString(reader, cursor.story) || !ReadString(reader, cursor.node)) return false;
     u8 status = 0;
     u8 blocked = 0;
-    if (!read_le(reader, status) || !read_le(reader, blocked)) return false;
+    if (!ReadLe(reader, status) || !ReadLe(reader, blocked)) return false;
     cursor.status = static_cast<DialogueStatus>(status);
     cursor.blocked = static_cast<DialogueBlock>(blocked);
-    return valid_status(cursor.status) && valid_block(cursor.blocked);
+    return ValidStatus(cursor.status) && ValidBlock(cursor.blocked);
 }
 
 } // namespace
 
-std::vector<byte> build_payload(const StorySaveState& state) {
+std::vector<byte> BuildPayload(const StorySaveState& state) {
     std::vector<byte> payload;
     const ScenarioState& scenario = state.scenario;
-    append_le<u32>(payload, std::bit_cast<u32>(scenario.scenario_id));
-    append_le<u32>(payload, scenario.flags);
-    append_le<u32>(payload, scenario.mode);
-    append_le<u32>(payload, scenario.staged_actor_slot);
-    append_le<u32>(payload, std::bit_cast<u32>(scenario.step));
-    append_le<u32>(payload, scenario.sub_step);
-    append_le<u32>(payload, scenario.timer);
-    append_le<u32>(payload, scenario.last_encounter_steps);
+    AppendLe<u32>(payload, std::bit_cast<u32>(scenario.scenario_id));
+    AppendLe<u32>(payload, scenario.flags);
+    AppendLe<u32>(payload, scenario.mode);
+    AppendLe<u32>(payload, scenario.staged_actor_slot);
+    AppendLe<u32>(payload, std::bit_cast<u32>(scenario.step));
+    AppendLe<u32>(payload, scenario.sub_step);
+    AppendLe<u32>(payload, scenario.timer);
+    AppendLe<u32>(payload, scenario.last_encounter_steps);
 
-    append_le<u64>(payload, static_cast<u64>(scenario.variables.size()));
-    for (const i32 value : scenario.variables) append_le<u32>(payload, std::bit_cast<u32>(value));
+    AppendLe<u64>(payload, static_cast<u64>(scenario.variables.size()));
+    for (const i32 value : scenario.variables) AppendLe<u32>(payload, std::bit_cast<u32>(value));
 
-    append_le<u64>(payload, static_cast<u64>(state.flag_words.size()));
-    for (const u64 word : state.flag_words) append_le<u64>(payload, word);
+    AppendLe<u64>(payload, static_cast<u64>(state.flag_words.size()));
+    for (const u64 word : state.flag_words) AppendLe<u64>(payload, word);
 
-    append_le<u64>(payload, static_cast<u64>(state.named_flags.size()));
+    AppendLe<u64>(payload, static_cast<u64>(state.named_flags.size()));
     for (const auto& entry : state.named_flags) {
-        append_string(payload, entry.key);
-        append_le<u8>(payload, entry.value ? 1u : 0u);
+        AppendString(payload, entry.key);
+        AppendLe<u8>(payload, entry.value ? 1u : 0u);
     }
 
-    append_le<u64>(payload, static_cast<u64>(state.named_variables.size()));
+    AppendLe<u64>(payload, static_cast<u64>(state.named_variables.size()));
     for (const auto& entry : state.named_variables) {
-        append_string(payload, entry.key);
-        append_le<u64>(payload, std::bit_cast<u64>(entry.value));
+        AppendString(payload, entry.key);
+        AppendLe<u64>(payload, std::bit_cast<u64>(entry.value));
     }
 
-    append_string(payload, state.cursor.story);
-    append_string(payload, state.cursor.node);
-    append_le<u8>(payload, static_cast<u8>(state.cursor.status));
-    append_le<u8>(payload, static_cast<u8>(state.cursor.blocked));
+    AppendString(payload, state.cursor.story);
+    AppendString(payload, state.cursor.node);
+    AppendLe<u8>(payload, static_cast<u8>(state.cursor.status));
+    AppendLe<u8>(payload, static_cast<u8>(state.cursor.blocked));
     return payload;
 }
 
-std::expected<StorySaveState, StorySaveError> decode_body(std::span<const byte> payload) {
-    byte_reader reader{payload};
+std::expected<StorySaveState, StorySaveError> DecodeBody(std::span<const byte> payload) {
+    ByteReader reader{payload};
     StorySaveState state;
-    if (!read_scenario(reader, state.scenario) || !read_scenario_variables(reader, state.scenario) ||
-        !read_flag_words(reader, state.flag_words) || !read_named_flags(reader, state.named_flags) ||
-        !read_named_variables(reader, state.named_variables) || !read_cursor(reader, state.cursor) ||
-        reader.remaining() != 0) {
+    if (!ReadScenario(reader, state.scenario) || !ReadScenarioVariables(reader, state.scenario) ||
+        !ReadFlagWords(reader, state.flag_words) || !ReadNamedFlags(reader, state.named_flags) ||
+        !ReadNamedVariables(reader, state.named_variables) || !ReadCursor(reader, state.cursor) ||
+        reader.Remaining() != 0) {
         return std::unexpected(StorySaveError::Malformed);
     }
-    if (!valid_named_entries(state.named_flags) || !valid_named_entries(state.named_variables)) {
+    if (!ValidNamedEntries(state.named_flags) || !ValidNamedEntries(state.named_variables)) {
         return std::unexpected(StorySaveError::InvalidIdentifier);
     }
-    if (!valid_cursor(state.cursor)) return std::unexpected(StorySaveError::InvalidCursor);
+    if (!ValidCursor(state.cursor)) return std::unexpected(StorySaveError::InvalidCursor);
     return state;
 }
 
-StorySaveError archive_error(record_error error) noexcept {
+StorySaveError ArchiveError(RecordError error) noexcept {
     switch (error) {
-    case record_error::truncated:
+    case RecordError::Truncated:
         return StorySaveError::Truncated;
-    case record_error::bad_tag:
+    case RecordError::BadTag:
         return StorySaveError::BadMagic;
-    case record_error::unsupported_version:
+    case RecordError::UnsupportedVersion:
         return StorySaveError::UnsupportedVersion;
-    case record_error::size_mismatch:
+    case RecordError::SizeMismatch:
         return StorySaveError::SizeMismatch;
-    case record_error::checksum_mismatch:
+    case RecordError::ChecksumMismatch:
         return StorySaveError::ChecksumMismatch;
     }
     return StorySaveError::Malformed;

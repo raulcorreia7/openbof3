@@ -7,7 +7,7 @@
 
 namespace {
 
-constexpr std::string_view valid_campaign = R"json({
+constexpr std::string_view kValidCampaign = R"json({
   "version": 1,
   "id": "test-campaign",
   "title": "Synthetic Test",
@@ -28,9 +28,9 @@ constexpr std::string_view valid_campaign = R"json({
   ]
 })json";
 
-void rejects(std::string_view json, std::string_view expected) {
+void Rejects(std::string_view json, std::string_view expected) {
     try {
-        (void)openbof::content::parse_campaign(json);
+        (void)openbof::content::ParseCampaign(json);
     } catch (const std::runtime_error& error) {
         CHECK_MESSAGE(std::string_view(error.what()).contains(expected), error.what());
         return;
@@ -41,38 +41,38 @@ void rejects(std::string_view json, std::string_view expected) {
 } // namespace
 
 TEST_CASE("sdk_content_campaign") {
-    const auto campaign = openbof::content::parse_campaign(valid_campaign);
+    const auto campaign = openbof::content::ParseCampaign(kValidCampaign);
     REQUIRE_MESSAGE((campaign.id == "test-campaign"), "campaign id was not parsed");
     REQUIRE_MESSAGE((campaign.palette[0] == 0x001122 && campaign.palette[3] == 0xddeeff),
                     "palette colors were not decoded");
     REQUIRE_MESSAGE((campaign.chapters.size() == 3 && campaign.chapters[2].hp == 60), "chapters were not parsed");
 
-    auto invalid = std::string(valid_campaign);
+    auto invalid = std::string(kValidCampaign);
     invalid.insert(invalid.find("\"max_hp\""), "\"surprise\": true,\n  ");
-    rejects(invalid, "unknown field 'surprise'");
+    Rejects(invalid, "unknown field 'surprise'");
 
-    invalid = std::string(valid_campaign);
+    invalid = std::string(kValidCampaign);
     const auto id = invalid.find("test-campaign");
     invalid.replace(id, std::string("test-campaign").size(), "Test-Campaign");
-    rejects(invalid, "id");
+    Rejects(invalid, "id");
 
-    invalid = std::string(valid_campaign);
+    invalid = std::string(kValidCampaign);
     const auto hp = invalid.find("\"max_hp\": 100");
     invalid.replace(hp, std::string("\"max_hp\": 100").size(), "\"max_hp\": true");
-    rejects(invalid, "max_hp");
+    Rejects(invalid, "max_hp");
 
-    invalid = std::string(valid_campaign);
+    invalid = std::string(kValidCampaign);
     const auto color = invalid.find("001122");
     invalid.replace(color, 6, "#01122");
-    rejects(invalid, "palette.sky_dark");
+    Rejects(invalid, "palette.sky_dark");
 
-    invalid = std::string(valid_campaign);
+    invalid = std::string(kValidCampaign);
     invalid.insert(invalid.find("\"id\""), R"("\u0069d":"other",)");
-    rejects(invalid, "duplicate field");
+    Rejects(invalid, "duplicate field");
 
-    invalid = std::string(valid_campaign);
+    invalid = std::string(kValidCampaign);
     invalid.insert(invalid.find("\"hp\""), R"("hp":100,)");
-    rejects(invalid, "duplicate field");
+    Rejects(invalid, "duplicate field");
 
-    rejects(std::string(valid_campaign) + " {}", "invalid campaign JSON");
+    Rejects(std::string(kValidCampaign) + " {}", "invalid campaign JSON");
 }

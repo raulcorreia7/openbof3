@@ -6,37 +6,37 @@
 
 namespace io {
 
-enum class vfs_error : core::u8 {
-    invalid_path, // the path failed normalize_path or normalize_directory
-    not_found,
-    ambiguous,    // two mounts of the same priority, or two names in one mount, claim the same path
-    out_of_range, // a read offset lies past the end of the file
-    denied,       // the mount refused access, for example a symlink leaving its root
-    corrupt,      // the mount's backing data is malformed
-    too_large,    // the entry exceeds a mount limit
-    io,           // the backing source failed
-    unsynced,     // a write is visible, but flushing it to storage failed; it may not survive power loss
+enum class VfsError : core::u8 {
+    InvalidPath, // the path failed normalize_path or normalize_directory
+    NotFound,
+    Ambiguous,  // two mounts of the same priority, or two names in one mount, claim the same path
+    OutOfRange, // a read offset lies past the end of the file
+    Denied,     // the mount refused access, for example a symlink leaving its root
+    Corrupt,    // the mount's backing data is malformed
+    TooLarge,   // the entry exceeds a mount limit
+    Io,         // the backing source failed
+    Unsynced,   // a write is visible, but flushing it to storage failed; it may not survive power loss
 };
 
-[[nodiscard]] constexpr std::string_view vfs_error_name(vfs_error error) noexcept {
+[[nodiscard]] constexpr std::string_view VfsErrorName(VfsError error) noexcept {
     switch (error) {
-    case vfs_error::invalid_path:
+    case VfsError::InvalidPath:
         return "invalid path";
-    case vfs_error::not_found:
+    case VfsError::NotFound:
         return "not found";
-    case vfs_error::ambiguous:
+    case VfsError::Ambiguous:
         return "ambiguous";
-    case vfs_error::out_of_range:
+    case VfsError::OutOfRange:
         return "out of range";
-    case vfs_error::denied:
+    case VfsError::Denied:
         return "denied";
-    case vfs_error::corrupt:
+    case VfsError::Corrupt:
         return "corrupt";
-    case vfs_error::too_large:
+    case VfsError::TooLarge:
         return "too large";
-    case vfs_error::io:
+    case VfsError::Io:
         return "io error";
-    case vfs_error::unsynced:
+    case VfsError::Unsynced:
         return "unsynced";
     }
     return "unknown";

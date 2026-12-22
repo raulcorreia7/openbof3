@@ -11,54 +11,54 @@
 using namespace core;
 
 namespace platform {
-using io::vfs_error;
+using io::VfsError;
 
-struct writable_directory::state {
-    explicit state(backend::directory_handle opened) noexcept : root(std::move(opened)) {}
+struct WritableDirectory::State {
+    explicit State(backend::directory_handle opened) noexcept : root(std::move(opened)) {}
     backend::directory_handle root;
     std::atomic<u64> temporary_sequence{0};
 };
 
-std::expected<std::shared_ptr<writable_directory>, vfs_error>
-writable_directory::open_root(const std::filesystem::path& root, writable_limits limits) {
-    auto opened = backend::open_root(root, backend::root_access::write);
+std::expected<std::shared_ptr<WritableDirectory>, VfsError>
+WritableDirectory::OpenRoot(const std::filesystem::path& root, WritableLimits limits) {
+    auto opened = backend::OpenRoot(root, backend::RootAccess::Write);
     if (!opened) return std::unexpected(opened.error());
-    return std::shared_ptr<writable_directory>(
-        new writable_directory(std::make_unique<state>(std::move(*opened)), limits));
+    return std::shared_ptr<WritableDirectory>(
+        new WritableDirectory(std::make_unique<State>(std::move(*opened)), limits));
 }
 
-writable_directory::writable_directory(std::unique_ptr<state> root, writable_limits limits) noexcept
-    : state_(std::move(root)), limits_(limits) {}
+WritableDirectory::WritableDirectory(std::unique_ptr<State> root, WritableLimits limits) noexcept
+    : m_state(std::move(root)), m_limits(limits) {}
 
-writable_directory::~writable_directory() = default;
+WritableDirectory::~WritableDirectory() = default;
 
-std::expected<io::entry_info, vfs_error> writable_directory::stat(std::string_view path) const {
-    const auto [parent_path, name] = backend::split(path);
-    const auto parent = backend::open_directory(state_->root, parent_path);
+std::expected<io::EntryInfo, VfsError> WritableDirectory::Stat(std::string_view path) const {
+    const auto [parent_path, name] = backend::Split(path);
+    const auto parent = backend::OpenDirectory(m_state->root, parent_path);
     if (!parent) return std::unexpected(parent.error());
-    const auto status = backend::stat_entry(*parent, name);
+    const auto status = backend::StatEntry(*parent, name);
     if (!status) return std::unexpected(status.error());
-    if (status->reparse) return std::unexpected(vfs_error::denied);
-    if (status->directory) return io::entry_info{0, true};
-    if (status->regular) return io::entry_info{status->size, false};
-    return std::unexpected(vfs_error::denied);
+    if (status->reparse) return std::unexpected(VfsError::Denied);
+    if (status->directory) return io::EntryInfo{0, true};
+    if (status->regular) return io::EntryInfo{status->size, false};
+    return std::unexpected(VfsError::Denied);
 }
 
-std::expected<std::unique_ptr<io::byte_source>, vfs_error> writable_directory::open(std::string_view path) const {
-    auto source = backend::open_relative(state_->root, path);
+std::expected<std::unique_ptr<io::ByteSource>, VfsError> WritableDirectory::Open(std::string_view path) const {
+    auto source = backend::OpenRelative(m_state->root, path);
     if (!source) return std::unexpected(source.error());
-    if ((*source)->size() > limits_.max_file_size) return std::unexpected(vfs_error::too_large);
+    if ((*source)->size() > m_limits.max_file_size) return std::unexpected(VfsError::TooLarge);
     return source;
 }
 
-std::expected<std::vector<io::dir_entry>, vfs_error> writable_directory::list(std::string_view directory) const {
-    auto opened = backend::open_directory(state_->root, directory);
+std::expected<std::vector<io::DirEntry>, VfsError> WritableDirectory::List(std::string_view directory) const {
+    auto opened = backend::OpenDirectory(m_state->root, directory);
     if (!opened) return std::unexpected(opened.error());
-    std::vector<io::dir_entry> entries;
-    const auto walked = backend::for_each_entry(
-        *opened, [&](std::string_view name, const backend::entry_status& status) -> std::expected<void, vfs_error> {
+    std::vector<io::DirEntry> entries;
+    const auto walked = backend::ForEachEntry(
+        *opened, [&](std::string_view name, const backend::EntryStatus& status) -> std::expected<void, VfsError> {
             const bool kept =
-                !status.reparse && (status.regular || status.directory) && io::normalize_path(name) == name;
+                !status.reparse && (status.regular || status.directory) && io::NormalizePath(name) == name;
             if (kept) entries.push_back({std::string(name), status.directory});
             return {};
         });
@@ -67,33 +67,33 @@ std::expected<std::vector<io::dir_entry>, vfs_error> writable_directory::list(st
     return entries;
 }
 
-std::expected<void, vfs_error> writable_directory::replace(std::string_view path,
-                                                           std::span<const std::byte> bytes) const {
-    const auto canonical = io::normalize_path(path);
-    if (!canonical) return std::unexpected(vfs_error::invalid_path);
-    if (bytes.size() > limits_.max_file_size) return std::unexpected(vfs_error::too_large);
-    const auto [parent_path, name] = backend::split(*canonical);
-    auto parent = backend::open_directory(state_->root, parent_path, true);
+std::expected<void, VfsError> WritableDirectory::Replace(std::string_view path,
+                                                         std::span<const std::byte> bytes) const {
+    const auto canonical = io::NormalizePath(path);
+    if (!canonical) return std::unexpected(VfsError::InvalidPath);
+    if (bytes.size() > m_limits.max_file_size) return std::unexpected(VfsError::TooLarge);
+    const auto [parent_path, name] = backend::Split(*canonical);
+    auto parent = backend::OpenDirectory(m_state->root, parent_path, true);
     if (!parent) return std::unexpected(parent.error());
 
-    const auto sequence = state_->temporary_sequence.fetch_add(1, std::memory_order_relaxed);
-    const auto instance = static_cast<u64>(reinterpret_cast<uptr>(state_.get()));
-    const auto temporary = backend::temporary_name(name, instance, sequence);
-    auto result = backend::replace_file_contents(*parent, name, temporary, bytes);
+    const auto sequence = m_state->temporary_sequence.fetch_add(1, std::memory_order_relaxed);
+    const auto instance = static_cast<u64>(reinterpret_cast<uptr>(m_state.get()));
+    const auto temporary = backend::TemporaryName(name, instance, sequence);
+    auto result = backend::ReplaceFileContents(*parent, name, temporary, bytes);
     if (!result) return result;
-    if (!backend::flush_directory(*parent)) return std::unexpected(vfs_error::unsynced);
+    if (!backend::FlushDirectory(*parent)) return std::unexpected(VfsError::Unsynced);
     return {};
 }
 
-std::expected<void, vfs_error> writable_directory::remove(std::string_view path) const {
-    const auto canonical = io::normalize_path(path);
-    if (!canonical) return std::unexpected(vfs_error::invalid_path);
-    const auto [parent_path, name] = backend::split(*canonical);
-    auto parent = backend::open_directory(state_->root, parent_path);
+std::expected<void, VfsError> WritableDirectory::Remove(std::string_view path) const {
+    const auto canonical = io::NormalizePath(path);
+    if (!canonical) return std::unexpected(VfsError::InvalidPath);
+    const auto [parent_path, name] = backend::Split(*canonical);
+    auto parent = backend::OpenDirectory(m_state->root, parent_path);
     if (!parent) return std::unexpected(parent.error());
-    const auto removed = backend::remove_entry(*parent, name);
+    const auto removed = backend::RemoveEntry(*parent, name);
     if (!removed) return std::unexpected(removed.error());
-    if (!backend::flush_directory(*parent)) return std::unexpected(vfs_error::unsynced);
+    if (!backend::FlushDirectory(*parent)) return std::unexpected(VfsError::Unsynced);
     return {};
 }
 

@@ -35,7 +35,7 @@ struct ReferenceCommand {
     friend constexpr bool operator==(const ReferenceCommand&, const ReferenceCommand&) noexcept = default;
 };
 
-u8 cue_code(BattleTurnVitals::Cue cue) {
+u8 CueCode(BattleTurnVitals::Cue cue) {
     switch (cue) {
     case BattleTurnVitals::Cue::PartyDamage:
         return kPartyDamage;
@@ -53,7 +53,7 @@ u8 cue_code(BattleTurnVitals::Cue cue) {
 
 // The oracle keeps the retail u16/s16 stores, including the intermediate
 // u16 amount before the max-HP clamp.
-ReferenceHp reference_party_hp(u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
+ReferenceHp ReferencePartyHp(u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
     const bool queue_hp = (flags & 1u) != 0u;
     const bool queue_ap = (flags & 2u) != 0u;
     if (std::cmp_less_equal(hp, change)) {
@@ -66,7 +66,7 @@ ReferenceHp reference_party_hp(u16 hp, u16 max_hp, i16 change, u16 status, u8 fl
     return {next, status, cue, false, queue_hp, queue_ap};
 }
 
-ReferenceHp reference_enemy_hp(u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
+ReferenceHp ReferenceEnemyHp(u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
     const bool queue_hp = (flags & 1u) != 0u;
     if (std::cmp_less_equal(hp, change)) {
         return {0, static_cast<u16>(1u << 14u), kNone, true, queue_hp, false};
@@ -80,11 +80,11 @@ ReferenceHp reference_enemy_hp(u16 hp, u16 max_hp, i16 change, u16 status, u8 fl
 
 // Applies the projection's pinned boundary: narrow the wide survivor HP to the
 // field width, then ask the policy whether max HP caps it.
-ReferenceHp port_party_hp(const BattleTurnVitals& rules, u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
+ReferenceHp PortPartyHp(const BattleTurnVitals& rules, u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
     const auto result = rules.apply_party_hp({hp, max_hp, change, status, flags});
     ReferenceHp out{};
     out.status = result.status;
-    out.cue = cue_code(result.cue);
+    out.cue = CueCode(result.cue);
     out.lethal = result.lethal;
     out.queue_hp = result.queue_hp;
     out.queue_ap = result.queue_ap;
@@ -95,11 +95,11 @@ ReferenceHp port_party_hp(const BattleTurnVitals& rules, u16 hp, u16 max_hp, i16
     return out;
 }
 
-ReferenceHp port_enemy_hp(const BattleTurnVitals& rules, u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
+ReferenceHp PortEnemyHp(const BattleTurnVitals& rules, u16 hp, u16 max_hp, i16 change, u16 status, u8 flags) {
     const auto result = rules.apply_enemy_hp({hp, max_hp, change, status, flags});
     ReferenceHp out{};
     out.status = result.status;
-    out.cue = cue_code(result.cue);
+    out.cue = CueCode(result.cue);
     out.lethal = result.lethal;
     out.queue_hp = result.queue_hp;
     out.queue_ap = result.queue_ap;
@@ -110,13 +110,13 @@ ReferenceHp port_enemy_hp(const BattleTurnVitals& rules, u16 hp, u16 max_hp, i16
     return out;
 }
 
-ReferenceCommand reference_pay_command(u16 ap, u8 cost, u8 command_type) {
+ReferenceCommand ReferencePayCommand(u16 ap, u8 cost, u8 command_type) {
     const bool deducted = command_type == 4u;
     if (deducted) ap = static_cast<u16>(static_cast<i32>(ap) - static_cast<i32>(cost));
     return {ap, 0u, true, deducted};
 }
 
-ReferenceCommand port_pay_command(const BattleTurnVitals& rules, u16 ap, u8 cost, u8 command_type) {
+ReferenceCommand PortPayCommand(const BattleTurnVitals& rules, u16 ap, u8 cost, u8 command_type) {
     const auto result = rules.pay_command({ap, cost, command_type});
     return {static_cast<u16>(result.ap), result.command_type, result.paid, result.deducted};
 }
@@ -139,93 +139,93 @@ struct Trace {
     std::array<Event, 8> events{};
     usize count{};
 
-    void add(Event event) { events[count++] = event; }
+    void Add(Event event) { events[count++] = event; }
 
     friend bool operator==(const Trace&, const Trace&) = default;
 };
 
-Trace reference_party_trace(u16 hp, i16 change, u8 flags) {
+Trace ReferencePartyTrace(u16 hp, i16 change, u8 flags) {
     Trace trace;
     if (std::cmp_less_equal(hp, change)) {
-        trace.add(Event::StatusKo);
-        trace.add(Event::HpWrite);
-        trace.add(Event::PartyKoSe);
+        trace.Add(Event::StatusKo);
+        trace.Add(Event::HpWrite);
+        trace.Add(Event::PartyKoSe);
     } else {
-        trace.add(change < 0 ? Event::PartyHealSe : Event::PartyDamageSe);
-        trace.add(Event::HpWrite);
+        trace.Add(change < 0 ? Event::PartyHealSe : Event::PartyDamageSe);
+        trace.Add(Event::HpWrite);
     }
-    if ((flags & 1u) != 0u) trace.add(Event::QueueHp);
-    if ((flags & 2u) != 0u) trace.add(Event::QueueAp);
-    trace.add(Event::StepAnim);
-    trace.add(Event::SubStep);
+    if ((flags & 1u) != 0u) trace.Add(Event::QueueHp);
+    if ((flags & 2u) != 0u) trace.Add(Event::QueueAp);
+    trace.Add(Event::StepAnim);
+    trace.Add(Event::SubStep);
     return trace;
 }
 
-Trace port_party_trace(const BattleTurnVitals& rules, u16 hp, i16 change, u8 flags) {
+Trace PortPartyTrace(const BattleTurnVitals& rules, u16 hp, i16 change, u8 flags) {
     const auto result = rules.apply_party_hp({hp, 0, change, 0u, flags});
     Trace trace;
     if (result.lethal) {
-        trace.add(Event::StatusKo);
-        trace.add(Event::HpWrite);
-        trace.add(Event::PartyKoSe);
+        trace.Add(Event::StatusKo);
+        trace.Add(Event::HpWrite);
+        trace.Add(Event::PartyKoSe);
     } else {
-        trace.add(result.cue == BattleTurnVitals::Cue::PartyHeal ? Event::PartyHealSe : Event::PartyDamageSe);
-        trace.add(Event::HpWrite);
+        trace.Add(result.cue == BattleTurnVitals::Cue::PartyHeal ? Event::PartyHealSe : Event::PartyDamageSe);
+        trace.Add(Event::HpWrite);
     }
-    if (result.queue_hp) trace.add(Event::QueueHp);
-    if (result.queue_ap) trace.add(Event::QueueAp);
-    trace.add(Event::StepAnim);
-    trace.add(Event::SubStep);
+    if (result.queue_hp) trace.Add(Event::QueueHp);
+    if (result.queue_ap) trace.Add(Event::QueueAp);
+    trace.Add(Event::StepAnim);
+    trace.Add(Event::SubStep);
     return trace;
 }
 
-Trace reference_enemy_trace(u16 hp, i16 change, u8 flags) {
+Trace ReferenceEnemyTrace(u16 hp, i16 change, u8 flags) {
     Trace trace;
     if (std::cmp_less_equal(hp, change)) {
-        trace.add(Event::HpWrite);
-        trace.add(Event::StatusKo);
+        trace.Add(Event::HpWrite);
+        trace.Add(Event::StatusKo);
     } else {
-        if (change < 0) trace.add(Event::EnemyHealSe);
-        trace.add(Event::HpWrite);
+        if (change < 0) trace.Add(Event::EnemyHealSe);
+        trace.Add(Event::HpWrite);
     }
-    if ((flags & 1u) != 0u) trace.add(Event::QueueHp);
-    trace.add(Event::EnemyBlock);
-    trace.add(Event::SubStep);
+    if ((flags & 1u) != 0u) trace.Add(Event::QueueHp);
+    trace.Add(Event::EnemyBlock);
+    trace.Add(Event::SubStep);
     return trace;
 }
 
-Trace port_enemy_trace(const BattleTurnVitals& rules, u16 hp, i16 change, u8 flags) {
+Trace PortEnemyTrace(const BattleTurnVitals& rules, u16 hp, i16 change, u8 flags) {
     const auto result = rules.apply_enemy_hp({hp, 0, change, 0u, flags});
     Trace trace;
     if (result.lethal) {
-        trace.add(Event::HpWrite);
-        trace.add(Event::StatusKo);
+        trace.Add(Event::HpWrite);
+        trace.Add(Event::StatusKo);
     } else {
-        if (result.cue == BattleTurnVitals::Cue::EnemyHeal) trace.add(Event::EnemyHealSe);
-        trace.add(Event::HpWrite);
+        if (result.cue == BattleTurnVitals::Cue::EnemyHeal) trace.Add(Event::EnemyHealSe);
+        trace.Add(Event::HpWrite);
     }
-    if (result.queue_hp) trace.add(Event::QueueHp);
-    trace.add(Event::EnemyBlock);
-    trace.add(Event::SubStep);
+    if (result.queue_hp) trace.Add(Event::QueueHp);
+    trace.Add(Event::EnemyBlock);
+    trace.Add(Event::SubStep);
     return trace;
 }
 
 TEST_CASE("BattleTurnVitals party HP application matches the retail oracle") {
     BattleTurnVitals rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
-    constexpr std::array<u16, 12> hp_values{0, 1, 2, 10, 99, 100, 9999, 32767, 32768, 40000, 65534, 65535};
-    constexpr std::array<u16, 7> max_values{0, 1, 100, 9999, 32767, 40000, 65535};
-    constexpr std::array<i16, 11> change_values{-32768, -32767, -1000, -100, -1, 0, 1, 100, 1000, 32766, 32767};
-    constexpr std::array<u16, 3> status_values{0u, static_cast<u16>(1u << 14u), 0xFFFFu};
+    constexpr std::array<u16, 12> kHpValues{0, 1, 2, 10, 99, 100, 9999, 32767, 32768, 40000, 65534, 65535};
+    constexpr std::array<u16, 7> kMaxValues{0, 1, 100, 9999, 32767, 40000, 65535};
+    constexpr std::array<i16, 11> kChangeValues{-32768, -32767, -1000, -100, -1, 0, 1, 100, 1000, 32766, 32767};
+    constexpr std::array<u16, 3> kStatusValues{0u, static_cast<u16>(1u << 14u), 0xFFFFu};
 
-    for (const u16 hp : hp_values) {
-        for (const u16 max_hp : max_values) {
-            for (const i16 change : change_values) {
-                for (const u16 status : status_values) {
+    for (const u16 hp : kHpValues) {
+        for (const u16 max_hp : kMaxValues) {
+            for (const i16 change : kChangeValues) {
+                for (const u16 status : kStatusValues) {
                     for (u32 flags = 0; flags < 4; ++flags) {
-                        const auto want = reference_party_hp(hp, max_hp, change, status, static_cast<u8>(flags));
-                        CHECK(port_party_hp(rules, hp, max_hp, change, status, static_cast<u8>(flags)) == want);
+                        const auto want = ReferencePartyHp(hp, max_hp, change, status, static_cast<u8>(flags));
+                        CHECK(PortPartyHp(rules, hp, max_hp, change, status, static_cast<u8>(flags)) == want);
                     }
                 }
             }
@@ -236,7 +236,7 @@ TEST_CASE("BattleTurnVitals party HP application matches the retail oracle") {
     struct Sweep {
         u16 hp, max_hp;
     };
-    constexpr std::array<Sweep, 6> sweeps{{
+    constexpr std::array<Sweep, 6> kSweeps{{
         {0, 9999},
         {1, 65535},
         {100, 100},
@@ -244,11 +244,11 @@ TEST_CASE("BattleTurnVitals party HP application matches the retail oracle") {
         {40000, 65535},
         {65535, 65535},
     }};
-    for (const auto& sweep : sweeps) {
+    for (const auto& sweep : kSweeps) {
         for (i32 raw = -32768; raw <= 32767; ++raw) {
             const i16 change = static_cast<i16>(raw);
-            const auto want = reference_party_hp(sweep.hp, sweep.max_hp, change, 0x8001u, 3u);
-            CHECK(port_party_hp(rules, sweep.hp, sweep.max_hp, change, 0x8001u, 3u) == want);
+            const auto want = ReferencePartyHp(sweep.hp, sweep.max_hp, change, 0x8001u, 3u);
+            CHECK(PortPartyHp(rules, sweep.hp, sweep.max_hp, change, 0x8001u, 3u) == want);
         }
     }
 
@@ -262,20 +262,20 @@ TEST_CASE("BattleTurnVitals party HP application matches the retail oracle") {
 
 TEST_CASE("BattleTurnVitals enemy HP application matches the retail oracle") {
     BattleTurnVitals rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
-    constexpr std::array<u16, 10> hp_values{0, 1, 2, 100, 9999, 32767, 32768, 40000, 65534, 65535};
-    constexpr std::array<u16, 7> max_values{0, 1, 100, 9999, 32767, 40000, 65535};
-    constexpr std::array<i16, 9> change_values{-32768, -32767, -1000, -1, 0, 1, 100, 1000, 32767};
-    constexpr std::array<u16, 3> status_values{0u, static_cast<u16>(1u << 14u), 0xFFFFu};
+    constexpr std::array<u16, 10> kHpValues{0, 1, 2, 100, 9999, 32767, 32768, 40000, 65534, 65535};
+    constexpr std::array<u16, 7> kMaxValues{0, 1, 100, 9999, 32767, 40000, 65535};
+    constexpr std::array<i16, 9> kChangeValues{-32768, -32767, -1000, -1, 0, 1, 100, 1000, 32767};
+    constexpr std::array<u16, 3> kStatusValues{0u, static_cast<u16>(1u << 14u), 0xFFFFu};
 
-    for (const u16 hp : hp_values) {
-        for (const u16 max_hp : max_values) {
-            for (const i16 change : change_values) {
-                for (const u16 status : status_values) {
+    for (const u16 hp : kHpValues) {
+        for (const u16 max_hp : kMaxValues) {
+            for (const i16 change : kChangeValues) {
+                for (const u16 status : kStatusValues) {
                     for (u32 flags = 0; flags < 4; ++flags) {
-                        const auto want = reference_enemy_hp(hp, max_hp, change, status, static_cast<u8>(flags));
-                        CHECK(port_enemy_hp(rules, hp, max_hp, change, status, static_cast<u8>(flags)) == want);
+                        const auto want = ReferenceEnemyHp(hp, max_hp, change, status, static_cast<u8>(flags));
+                        CHECK(PortEnemyHp(rules, hp, max_hp, change, status, static_cast<u8>(flags)) == want);
                     }
                 }
             }
@@ -284,8 +284,8 @@ TEST_CASE("BattleTurnVitals enemy HP application matches the retail oracle") {
 
     for (i32 raw = -32768; raw <= 32767; ++raw) {
         const i16 change = static_cast<i16>(raw);
-        const auto want = reference_enemy_hp(40000u, 65535u, change, 0x0040u, 1u);
-        CHECK(port_enemy_hp(rules, 40000u, 65535u, change, 0x0040u, 1u) == want);
+        const auto want = ReferenceEnemyHp(40000u, 65535u, change, 0x0040u, 1u);
+        CHECK(PortEnemyHp(rules, 40000u, 65535u, change, 0x0040u, 1u) == want);
     }
 
     const auto lethal = rules.apply_enemy_hp({100, 100, 100, 0x0040u, 1u});
@@ -299,23 +299,23 @@ TEST_CASE("BattleTurnVitals enemy HP application matches the retail oracle") {
 
 TEST_CASE("BattleTurnVitals command AP payment matches the retail oracle") {
     BattleTurnVitals rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
-    constexpr std::array<u8, 4> costs{0u, 1u, 5u, 255u};
-    constexpr std::array<u8, 6> command_types{0u, 1u, 2u, 4u, 5u, 255u};
-    constexpr std::array<u16, 10> ap_values{0, 1, 5, 254, 255, 256, 999, 32767, 65534, 65535};
-    for (const u16 ap : ap_values) {
-        for (const u8 cost : costs) {
-            for (const u8 command_type : command_types) {
-                CHECK(port_pay_command(rules, ap, cost, command_type) == reference_pay_command(ap, cost, command_type));
+    constexpr std::array<u8, 4> kCosts{0u, 1u, 5u, 255u};
+    constexpr std::array<u8, 6> kCommandTypes{0u, 1u, 2u, 4u, 5u, 255u};
+    constexpr std::array<u16, 10> kApValues{0, 1, 5, 254, 255, 256, 999, 32767, 65534, 65535};
+    for (const u16 ap : kApValues) {
+        for (const u8 cost : kCosts) {
+            for (const u8 command_type : kCommandTypes) {
+                CHECK(PortPayCommand(rules, ap, cost, command_type) == ReferencePayCommand(ap, cost, command_type));
             }
         }
     }
     for (u32 raw = 0; raw <= 65535u; ++raw) {
         const u16 ap = static_cast<u16>(raw);
-        for (const u8 cost : costs) {
+        for (const u8 cost : kCosts) {
             for (const u8 command_type : std::array<u8, 2>{0u, 4u}) {
-                CHECK(port_pay_command(rules, ap, cost, command_type) == reference_pay_command(ap, cost, command_type));
+                CHECK(PortPayCommand(rules, ap, cost, command_type) == ReferencePayCommand(ap, cost, command_type));
             }
         }
     }
@@ -336,14 +336,14 @@ TEST_CASE("BattleTurnVitals command AP payment matches the retail oracle") {
 
 TEST_CASE("BattleTurnVitals differential traces preserve retail effect order") {
     BattleTurnVitals rules{};
-    constexpr std::array<u16, 5> hp_values{0, 1, 100, 40000, 65535};
-    constexpr std::array<i16, 7> changes{-32768, -100, -1, 0, 1, 100, 32767};
-    for (const u16 hp : hp_values) {
-        for (const i16 change : changes) {
+    constexpr std::array<u16, 5> kHpValues{0, 1, 100, 40000, 65535};
+    constexpr std::array<i16, 7> kChanges{-32768, -100, -1, 0, 1, 100, 32767};
+    for (const u16 hp : kHpValues) {
+        for (const i16 change : kChanges) {
             for (u32 flags = 0; flags < 4; ++flags) {
                 const u8 mask = static_cast<u8>(flags);
-                CHECK(port_party_trace(rules, hp, change, mask) == reference_party_trace(hp, change, mask));
-                CHECK(port_enemy_trace(rules, hp, change, mask) == reference_enemy_trace(hp, change, mask));
+                CHECK(PortPartyTrace(rules, hp, change, mask) == ReferencePartyTrace(hp, change, mask));
+                CHECK(PortEnemyTrace(rules, hp, change, mask) == ReferenceEnemyTrace(hp, change, mask));
             }
         }
     }
@@ -351,7 +351,7 @@ TEST_CASE("BattleTurnVitals differential traces preserve retail effect order") {
 
 TEST_CASE("BattleTurnVitals defaults expose retail constants and remain replaceable") {
     BattleTurnVitals rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
     CHECK(BattleTurnVitals::kStatusKo == 0x4000u);
     CHECK(BattleTurnVitals::kHitHp == 0x01u);
     CHECK(BattleTurnVitals::kHitAp == 0x02u);
@@ -370,7 +370,7 @@ TEST_CASE("BattleTurnVitals defaults expose retail constants and remain replacea
     custom.pay_command = [](const BattleTurnVitals::CommandInput& in) noexcept -> BattleTurnVitals::CommandResult {
         return {in.ap + in.cost, BattleTurnVitals::kCommandExamine, false, true};
     };
-    REQUIRE(custom.valid());
+    REQUIRE(custom.Valid());
     CHECK(custom.apply_party_hp({10, 20, 5, 0x1000u, 0u}).remaining == 15);
     CHECK(custom.apply_party_hp({10, 20, 5, 0x1000u, 0u}).status == 0x1001u);
     CHECK(custom.apply_enemy_hp({10, 20, 5, 0x3000u, 0u}).remaining == 20);
@@ -381,16 +381,16 @@ TEST_CASE("BattleTurnVitals defaults expose retail constants and remain replacea
 
     BattleTurnVitals missing{};
     missing.apply_party_hp = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing = BattleTurnVitals{};
     missing.apply_enemy_hp = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing = BattleTurnVitals{};
     missing.cap_hp = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing = BattleTurnVitals{};
     missing.pay_command = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
 }
 
 } // namespace

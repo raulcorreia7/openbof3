@@ -25,22 +25,22 @@ enum class TitleResult : u8 {
 // Retail Title_Update sequence: mural pan -> fade to black -> logo settle -> pulsing PRESS START -> fade out.
 class TitleScreen {
 public:
-    void reset() noexcept;
-    [[nodiscard]] TitleResult tick(u32 pressed) noexcept;
-    void render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
+    void Reset() noexcept;
+    [[nodiscard]] TitleResult Tick(u32 pressed) noexcept;
+    void Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
 
-    [[nodiscard]] TitleState state() const noexcept { return state_; }
-    [[nodiscard]] u32 frame_counter() const noexcept { return counter_; }
+    [[nodiscard]] TitleState State() const noexcept { return m_state; }
+    [[nodiscard]] u32 FrameCounter() const noexcept { return m_counter; }
 
 private:
-    TitleState state_ = TitleState::Begin;
-    u32 counter_ = 0u;
-    u32 state_timer_ = 0u;
-    f32 mural_scroll_ = 200.0f;
-    f32 mural_alpha_ = 0.0f;
-    f32 primary_alpha_ = 0.0f;
-    f32 secondary_alpha_ = 0.0f;
-    f32 fade_alpha_ = 0.0f;
+    TitleState m_state = TitleState::Begin;
+    u32 m_counter = 0u;
+    u32 m_state_timer = 0u;
+    f32 m_mural_scroll = 200.0f;
+    f32 m_mural_alpha = 0.0f;
+    f32 m_primary_alpha = 0.0f;
+    f32 m_secondary_alpha = 0.0f;
+    f32 m_fade_alpha = 0.0f;
 };
 
 } // namespace bof3

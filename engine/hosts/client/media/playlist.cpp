@@ -5,10 +5,10 @@
 
 namespace client {
 
-bool Media::Playlist::open(const core::DynLib& adapter, cstr source, std::vector<Str>& names) {
-    const auto create = reinterpret_cast<Open>(adapter.symbol("engine_open_media"));
-    const auto close = reinterpret_cast<Close>(adapter.symbol("engine_close_media"));
-    select = reinterpret_cast<Select>(adapter.symbol("engine_select_media"));
+bool Media::Playlist::OpenCatalog(const core::DynLib& adapter, cstr source, std::vector<Str>& names) {
+    const auto create = reinterpret_cast<Open>(adapter.Symbol("engine_open_media"));
+    const auto close = reinterpret_cast<Close>(adapter.Symbol("engine_close_media"));
+    select = reinterpret_cast<Select>(adapter.Symbol("engine_select_media"));
     if (!create || !close || !select) return true;
     Str error;
     library = std::unique_ptr<void, Close>{create(source, &names, &error, &movie_id), close};
@@ -19,7 +19,7 @@ bool Media::Playlist::open(const core::DynLib& adapter, cstr source, std::vector
     return true;
 }
 
-Media::Playlist::Track Media::Playlist::decode(Select load, void* catalog, u32 id) {
+Media::Playlist::Track Media::Playlist::Decode(Select load, void* catalog, u32 id) {
     Track track;
     track.id = id;
     if (!load(catalog, id, &track.clip, &track.images, &track.fps, &track.loop, &track.error) && track.error.empty())
@@ -27,18 +27,18 @@ Media::Playlist::Track Media::Playlist::decode(Select load, void* catalog, u32 i
     return track;
 }
 
-void Media::Playlist::update(const sim::RenderFrameOutput& frame) {
-    if (frame.background_music != score.requested) score.request(frame.background_music);
-    score.update(*this);
-    if (frame.stop_media) preview.request(0);
-    if (frame.media_selection) preview.request(frame.media_selection);
-    if (preview.update(*this)) {
+void Media::Playlist::Update(const sim::RenderFrameOutput& frame) {
+    if (frame.background_music != score.requested) score.Request(frame.background_music);
+    score.Update(*this);
+    if (frame.stop_media) preview.Request(0);
+    if (frame.media_selection) preview.Request(frame.media_selection);
+    if (preview.Update(*this)) {
         video_position = 0;
-        video = !preview.current().images.empty();
+        video = !preview.Current().images.empty();
     }
 }
 
-void Media::Playlist::mix(void* user, float* output, u32 count, u32 channels, u32) {
+void Media::Playlist::Mix(void* user, float* output, u32 count, u32 channels, u32) {
     if (channels != 2) return;
     auto& self = *static_cast<Playlist*>(user);
     if (self.continuous) {
@@ -47,7 +47,7 @@ void Media::Playlist::mix(void* user, float* output, u32 count, u32 channels, u3
         self.primed = true;
         Vec2 value{};
         for (usize i = 0; i < count; ++i) {
-            if (!self.pcm.pop(value)) {
+            if (!self.pcm.Pop(value)) {
                 self.underruns.fetch_add(1, std::memory_order_relaxed);
                 self.primed = false;
                 break;
@@ -57,37 +57,37 @@ void Media::Playlist::mix(void* user, float* output, u32 count, u32 channels, u3
         }
         return;
     }
-    const auto& background = self.score.acquire();
-    const auto& selection = self.preview.acquire();
+    const auto& background = self.score.Acquire();
+    const auto& selection = self.preview.Acquire();
     const auto samples = usize{count} * channels;
     const f32 music_scale = self.music_gain.load(std::memory_order_relaxed);
     // A one-shot can end partway through the device buffer. Resume the
     // paused score at its next sample without a block of silence.
-    const auto played = self.preview.render(selection, output, samples, music_scale);
-    if (played < samples) self.score.render(background, output + played, samples - played, music_scale);
+    const auto played = self.preview.Render(selection, output, samples, music_scale);
+    if (played < samples) self.score.Render(background, output + played, samples - played, music_scale);
     self.active.store(played ? selection.id : background.id, std::memory_order_relaxed);
 }
 
-bool Media::Playlist::attach(SoundWorld& audio) {
-    return audio.attach_synth_node({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "playlist", this, mix});
+bool Media::Playlist::Attach(SoundWorld& audio) {
+    return audio.AttachSynthNode({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "playlist", this, Mix});
 }
 
-void Media::Playlist::Stream::request(Opt<u32> id) {
+void Media::Playlist::Stream::Request(Opt<u32> id) {
     requested = id;
     pending = true;
 }
 
-Media::Playlist::Track& Media::Playlist::Stream::current() {
+Media::Playlist::Track& Media::Playlist::Stream::Current() {
     return tracks[published.load(std::memory_order_relaxed)];
 }
 
-void Media::Playlist::Stream::publish(Track track) {
+void Media::Playlist::Stream::Publish(Track track) {
     const u32 next = published.load(std::memory_order_relaxed) ^ 1u;
     tracks[next] = std::move(track);
     published.store(next, std::memory_order_release);
 }
 
-bool Media::Playlist::Stream::update(const Playlist& playlist) {
+bool Media::Playlist::Stream::Update(const Playlist& playlist) {
     if (published.load(std::memory_order_relaxed) != acquired.load(std::memory_order_acquire)) return false;
     if (pending && !requested.value_or(0)) {
         Track track;
@@ -95,7 +95,7 @@ bool Media::Playlist::Stream::update(const Playlist& playlist) {
             track.startup = playlist.startup;
             track.loop = true;
         }
-        publish(std::move(track));
+        Publish(std::move(track));
         pending = false;
         return true;
     }
@@ -105,19 +105,19 @@ bool Media::Playlist::Stream::update(const Playlist& playlist) {
         if (!next.error.empty()) {
             std::cerr << "Media decode failed: " << next.error << '\n';
         } else if (!pending && requested == next.id) {
-            publish(std::move(next));
+            Publish(std::move(next));
             return true;
         }
     }
     if (pending && playlist.library) {
         pending = false;
         decoding =
-            std::async(std::launch::async, &Playlist::decode, playlist.select, playlist.library.get(), *requested);
+            std::async(std::launch::async, &Playlist::Decode, playlist.select, playlist.library.get(), *requested);
     }
     return false;
 }
 
-const Media::Playlist::Track& Media::Playlist::Stream::acquire() {
+const Media::Playlist::Track& Media::Playlist::Stream::Acquire() {
     const auto slot = published.load(std::memory_order_acquire);
     if (slot != acquired.load(std::memory_order_relaxed)) {
         cursor = 0;
@@ -126,7 +126,7 @@ const Media::Playlist::Track& Media::Playlist::Stream::acquire() {
     return tracks[slot];
 }
 
-usize Media::Playlist::Stream::render(const Track& track, float* output, usize count, f32 music_scale) {
+usize Media::Playlist::Stream::Render(const Track& track, float* output, usize count, f32 music_scale) {
     const auto& samples = (track.startup ? *track.startup : track.clip).pcm_interleaved;
     if (samples.empty()) return 0;
     const f32 gain = (track.loop ? 0.275f : 0.55f) * music_scale;

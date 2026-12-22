@@ -9,7 +9,7 @@ namespace sim {
 
 namespace {
 
-[[nodiscard]] StrView luau_type_for_field(FieldKind kind) noexcept {
+[[nodiscard]] StrView LuauTypeForField(FieldKind kind) noexcept {
     switch (kind) {
     case FieldKind::Bool:
         return "boolean";
@@ -35,7 +35,7 @@ namespace {
 
 } // namespace
 
-Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
+Str LuauHost::EmitDts(const SimWorld& world, StrView module_title) {
     std::ostringstream out;
     out << "--!strict\n";
     out << "-- Generated Luau type definitions for " << module_title << "\n\n";
@@ -52,14 +52,14 @@ Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
         << "}\n\n";
 
     // Emit reflected component schemas from ReflectionCatalog in deterministic name order.
-    auto schemas = world.reflection().all_schemas();
+    auto schemas = world.Reflection().AllSchemas();
     std::ranges::sort(schemas, [](const SchemaDesc* a, const SchemaDesc* b) { return a->name < b->name; });
 
     for (const SchemaDesc* schema : schemas) {
         if (schema == nullptr || schema->name.empty()) continue;
         out << "export type " << schema->name << " = {\n";
         for (const FieldDesc& f : schema->fields) {
-            out << "    " << f.name << ": " << luau_type_for_field(f.kind) << ",\n";
+            out << "    " << f.name << ": " << LuauTypeForField(f.kind) << ",\n";
         }
         out << "}\n\n";
     }
@@ -188,7 +188,7 @@ export type UiApi = {
     return out.str();
 }
 
-Expected<void, LuauError> LuauHost::validate_luau_syntax(StrView source) {
+Expected<void, LuauError> LuauHost::ValidateLuauSyntax(StrView source) {
     Luau::Allocator allocator;
     Luau::AstNameTable names(allocator);
     Luau::ParseOptions options{};

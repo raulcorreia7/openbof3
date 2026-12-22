@@ -46,12 +46,12 @@ struct PointLight {
 };
 
 // Deterministic HD-2D sprite shading: palette-LUT color + normal-mapped PBR-lite + emissive + GI irradiance.
-[[nodiscard]] Vec4 shade_hd2d_sprite_pixel(const Hd2dSpriteMaterial& mat, Vec4 palette_rgba, Vec3 world_pos,
-                                           Vec3 view_dir, Vec3 sun_dir, Vec3 sun_color,
-                                           Span<const PointLight> local_lights, Vec3 gi_irradiance) noexcept;
+[[nodiscard]] Vec4 ShadeHd2dSpritePixel(const Hd2dSpriteMaterial& mat, Vec4 palette_rgba, Vec3 world_pos, Vec3 view_dir,
+                                        Vec3 sun_dir, Vec3 sun_color, Span<const PointLight> local_lights,
+                                        Vec3 gi_irradiance) noexcept;
 
 // Applies extracted brightmap emissive tint and intensity to an HD-2D sprite material.
-void apply_brightmap_emissive(Hd2dSpriteMaterial& mat, const BrightmapImage& img, f32 intensity_scale = 1.0f) noexcept;
+void ApplyBrightmapEmissive(Hd2dSpriteMaterial& mat, const BrightmapImage& img, f32 intensity_scale = 1.0f) noexcept;
 
 // --- 2. Clustered Forward+ Light Culling (Uncapped Dynamic Lights) ---
 
@@ -74,9 +74,9 @@ struct ClusteredLightGrid {
     std::vector<u32> light_indices;
     usize total_assignments = 0;
 
-    void cull_lights(const ClusterGridConfig& cfg, Span<const PointLight> lights);
-    [[nodiscard]] u32 cluster_index_for_pos(Vec3 world_pos) const noexcept;
-    [[nodiscard]] Span<const u32> lights_for_cluster(u32 cluster_idx) const noexcept;
+    void CullLights(const ClusterGridConfig& cfg, Span<const PointLight> lights);
+    [[nodiscard]] u32 ClusterIndexForPos(Vec3 world_pos) const noexcept;
+    [[nodiscard]] Span<const u32> LightsForCluster(u32 cluster_idx) const noexcept;
 };
 
 // --- 3. Tier 1 Compute Radiance Cascades GI ---
@@ -94,8 +94,8 @@ struct RadianceCascadesSolver {
     RadianceCascadesConfig config{};
     std::vector<std::vector<Vec3>> cascade_irradiance;
 
-    void solve(const RadianceCascadesConfig& cfg, Span<const PointLight> lights, Span<const Vec4> emissives = {});
-    [[nodiscard]] Vec3 sample_irradiance(Vec3 world_pos) const noexcept;
+    void Solve(const RadianceCascadesConfig& cfg, Span<const PointLight> lights, Span<const Vec4> emissives = {});
+    [[nodiscard]] Vec3 SampleIrradiance(Vec3 world_pos) const noexcept;
 };
 
 // --- 4. Tier 2 Hardware RTX Ray Queries (Live Toggle) ---
@@ -126,12 +126,11 @@ struct RayQueryHit {
     f32 reflectivity = 0.0f;
 };
 
-[[nodiscard]] RayQueryHit trace_ray_query(Vec3 origin, Vec3 dir, f32 max_t,
-                                          Span<const SceneOccluder> occluders) noexcept;
+[[nodiscard]] RayQueryHit TraceRayQuery(Vec3 origin, Vec3 dir, f32 max_t, Span<const SceneOccluder> occluders) noexcept;
 
-[[nodiscard]] Vec3 evaluate_rtx_lighting(Vec3 world_pos, Vec3 normal, Vec3 view_dir, Vec3 sun_dir, Vec3 sun_color,
-                                         const RtxConfig& rtx, Span<const SceneOccluder> occluders,
-                                         Vec3 base_gi) noexcept;
+[[nodiscard]] Vec3 EvaluateRtxLighting(Vec3 world_pos, Vec3 normal, Vec3 view_dir, Vec3 sun_dir, Vec3 sun_color,
+                                       const RtxConfig& rtx, Span<const SceneOccluder> occluders,
+                                       Vec3 base_gi) noexcept;
 
 // --- 5. Mod-Injectable Slang Post Passes ---
 
@@ -147,9 +146,9 @@ struct ModPostPassDesc {
 struct ModPostPassRegistry {
     std::vector<ModPostPassDesc> passes;
 
-    void register_pass(ModPostPassDesc desc);
-    bool unregister_pass(StrID id);
-    [[nodiscard]] std::vector<const ModPostPassDesc*> ordered_enabled_passes() const;
+    void RegisterPass(ModPostPassDesc desc);
+    bool UnregisterPass(StrID id);
+    [[nodiscard]] std::vector<const ModPostPassDesc*> OrderedEnabledPasses() const;
 };
 
 struct AdvancedHd2dScene {
@@ -164,9 +163,9 @@ struct AdvancedHd2dScene {
 
 // Builds Clustered Forward+ + GI (Tier 1 Radiance Cascades or live-toggled Tier 2 RTX) + HD-2D + Mod Slang Post Passes.
 // Returns the number of enabled mod post passes injected into `fg`.
-[[nodiscard]] Expected<usize, Str> build_advanced_hd2d_pipeline(FrameGraph& fg, rhi::Device& device,
-                                                                const AdvancedHd2dScene& scene,
-                                                                const ModPostPassRegistry& mod_passes,
-                                                                rhi::ShaderCache& shader_cache);
+[[nodiscard]] Expected<usize, Str> BuildAdvancedHd2dPipeline(FrameGraph& fg, rhi::Device& device,
+                                                             const AdvancedHd2dScene& scene,
+                                                             const ModPostPassRegistry& mod_passes,
+                                                             rhi::ShaderCache& shader_cache);
 
 } // namespace client

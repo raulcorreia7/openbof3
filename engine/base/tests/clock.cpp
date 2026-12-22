@@ -12,26 +12,26 @@ TEST_CASE("clock: test_partitioned_elapsed") {
     core::FixedStepClock clock(9ms);
     core::u64 steps = 0;
     for (const auto elapsed : std::array{1ms, 17ms, 0ms, 2ms, 13ms}) {
-        steps += clock.advance(elapsed);
+        steps += clock.Advance(elapsed);
     }
     core::FixedStepClock combined(9ms);
-    REQUIRE_MESSAGE((steps == 3 && steps == combined.advance(33ms)), "partitioned steps differed");
-    REQUIRE_MESSAGE((clock.remainder() == 6ms && clock.remainder() == combined.remainder()),
+    REQUIRE_MESSAGE((steps == 3 && steps == combined.Advance(33ms)), "partitioned steps differed");
+    REQUIRE_MESSAGE((clock.Remainder() == 6ms && clock.Remainder() == combined.Remainder()),
                     "partitioned remainders differed");
-    REQUIRE_MESSAGE(clock.step_duration() == 9ms, "step duration was lost");
-    REQUIRE_MESSAGE((clock.step_seconds() > 0.0089 && clock.step_seconds() < 0.0091), "step_seconds differed");
+    REQUIRE_MESSAGE(clock.StepDuration() == 9ms, "step duration was lost");
+    REQUIRE_MESSAGE((clock.StepSeconds() > 0.0089 && clock.StepSeconds() < 0.0091), "step_seconds differed");
 }
 
 TEST_CASE("clock: test_large_elapsed") {
-    constexpr auto maximum = std::chrono::nanoseconds::max();
-    core::FixedStepClock clock(maximum);
-    REQUIRE_MESSAGE(clock.advance(maximum - 1ns) == 0, "large substep produced a full step");
-    REQUIRE_MESSAGE(clock.advance(maximum - 1ns) == 1, "large remainder overflowed");
-    REQUIRE_MESSAGE(clock.remainder() == maximum - 2ns, "large remainder differed");
-    REQUIRE_MESSAGE((clock.advance(2ns) == 1 && clock.remainder() == 0ns), "exact step boundary differed");
+    constexpr auto kMaximum = std::chrono::nanoseconds::max();
+    core::FixedStepClock clock(kMaximum);
+    REQUIRE_MESSAGE(clock.Advance(kMaximum - 1ns) == 0, "large substep produced a full step");
+    REQUIRE_MESSAGE(clock.Advance(kMaximum - 1ns) == 1, "large remainder overflowed");
+    REQUIRE_MESSAGE(clock.Remainder() == kMaximum - 2ns, "large remainder differed");
+    REQUIRE_MESSAGE((clock.Advance(2ns) == 1 && clock.Remainder() == 0ns), "exact step boundary differed");
 }
 
-template <class Function> void check_rejected(Function function) {
+template <class Function> void CheckRejected(Function function) {
     try {
         function();
     } catch (const std::invalid_argument&) {
@@ -41,12 +41,12 @@ template <class Function> void check_rejected(Function function) {
 }
 
 TEST_CASE("clock: test_invalid_elapsed") {
-    check_rejected([] { core::FixedStepClock clock(0ns); });
-    check_rejected([] { core::FixedStepClock clock(-1ns); });
+    CheckRejected([] { core::FixedStepClock clock(0ns); });
+    CheckRejected([] { core::FixedStepClock clock(-1ns); });
     core::FixedStepClock clock(3ns);
-    REQUIRE_MESSAGE(clock.advance(2ns) == 0, "substep produced a full step");
-    check_rejected([&clock] { clock.advance(-1ns); });
-    REQUIRE_MESSAGE(clock.remainder() == 2ns, "invalid elapsed time changed the remainder");
+    REQUIRE_MESSAGE(clock.Advance(2ns) == 0, "substep produced a full step");
+    CheckRejected([&clock] { clock.Advance(-1ns); });
+    REQUIRE_MESSAGE(clock.Remainder() == 2ns, "invalid elapsed time changed the remainder");
 }
 
 } // namespace

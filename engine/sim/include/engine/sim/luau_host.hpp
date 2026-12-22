@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace io {
-class vfs;
+class Vfs;
 }
 
 namespace sim {
@@ -49,27 +49,27 @@ struct PrototypeRecord {
     std::vector<Str> writers;
     Opt<usize> replacement;
     ankerl::unordered_dense::map<Str, usize> edits;
-    [[nodiscard]] StrView writer(StrView field) const;
+    [[nodiscard]] StrView Writer(StrView field) const;
 };
 
 // Uncapped Stage-1 prototype database populated by data.luau -> data-updates.luau -> data-final-fixes.luau.
 class PrototypeDb {
 public:
-    void upsert(PrototypeRecord record, StrView writer = {});
-    bool patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer = {});
-    bool remove(StrView category, StrView id);
+    void Upsert(PrototypeRecord record, StrView writer = {});
+    bool Patch(StrView category, StrView id, const PrototypeRecord& delta, StrView writer = {});
+    bool Remove(StrView category, StrView id);
     [[nodiscard]] const PrototypeRecord* find(StrView category, StrView id) const noexcept;
-    [[nodiscard]] usize count(StrView category) const noexcept;
-    [[nodiscard]] std::vector<Str> categories() const;
-    [[nodiscard]] std::vector<Str> ids(StrView category) const;
-    [[nodiscard]] usize total_count() const noexcept;
-    void freeze() noexcept { frozen_ = true; }
-    [[nodiscard]] bool frozen() const noexcept { return frozen_; }
+    [[nodiscard]] usize Count(StrView category) const noexcept;
+    [[nodiscard]] std::vector<Str> Categories() const;
+    [[nodiscard]] std::vector<Str> Ids(StrView category) const;
+    [[nodiscard]] usize TotalCount() const noexcept;
+    void Freeze() noexcept { m_frozen = true; }
+    [[nodiscard]] bool Frozen() const noexcept { return m_frozen; }
     void clear();
 
 private:
-    bool frozen_{};
-    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> categories_;
+    bool m_frozen{};
+    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, PrototypeRecord>> m_categories;
 };
 
 // Shared C++/Luau rule context for RulePipeline<LuauRuleContext>.
@@ -103,56 +103,56 @@ public:
     LuauHost& operator=(const LuauHost&) = delete;
 
     // Discard script environments and their registrations, keeping the world and quotas.
-    void reset();
+    void Reset();
 
     // Evaluates a sandboxed Luau chunk inside a mod's isolated environment.
-    [[nodiscard]] Expected<void, LuauError> eval_mod_chunk(StrView mod_id, StrView chunk_name, StrView source);
+    [[nodiscard]] Expected<void, LuauError> EvalModChunk(StrView mod_id, StrView chunk_name, StrView source);
 
     // Factorio Stage 1 (Data): runs data.luau -> data-updates.luau -> data-final-fixes.luau in pack order.
-    [[nodiscard]] Expected<void, LuauError> run_stage1_data(Span<const ModScriptSet> ordered_mods);
+    [[nodiscard]] Expected<void, LuauError> RunStage1Data(Span<const ModScriptSet> ordered_mods);
 
     // Factorio Stage 2 (Runtime): runs control.luau per pack with isolated saves.mods[mod_id].
-    [[nodiscard]] Expected<void, LuauError> run_stage2_control(Span<const ModScriptSet> ordered_mods,
-                                                               const ControlActivation& activation = {});
+    [[nodiscard]] Expected<void, LuauError> RunStage2Control(Span<const ModScriptSet> ordered_mods,
+                                                             const ControlActivation& activation = {});
 
     // Live hot-reload (< 5 ms) of a single mod's control script preserving saves.mods[mod_id] and world state.
     // Transactional: safely rolls back to the previous live environment, hooks, rules, and saves on syntax or runtime
     // error.
-    [[nodiscard]] Expected<void, LuauError> reload_mod(StrView mod_id, StrView new_control_source);
+    [[nodiscard]] Expected<void, LuauError> ReloadMod(StrView mod_id, StrView new_control_source);
 
     // Reload from an explicit mount table. No host paths or persistent I/O state.
-    [[nodiscard]] Expected<void, LuauError> reload_mod_from_file(StrView mod_id, const io::vfs& files, StrView path);
+    [[nodiscard]] Expected<void, LuauError> ReloadModFromFile(StrView mod_id, const io::Vfs& files, StrView path);
 
-    [[nodiscard]] u64 reload_generation(StrView mod_id) const noexcept;
+    [[nodiscard]] u64 ReloadGeneration(StrView mod_id) const noexcept;
 
     // Returns and clears the oldest diagnostic from a failed or quarantined Luau rule.
-    [[nodiscard]] Opt<LuauError> take_rule_error();
+    [[nodiscard]] Opt<LuauError> TakeRuleError();
 
     // A copy keeps menu state independent of registry references across script reload.
-    [[nodiscard]] std::vector<LuauOption> options(StrView mod_id) const;
-    [[nodiscard]] Expected<Str, LuauError> activate_option(StrView mod_id, StrView id, i32 value = 0);
+    [[nodiscard]] std::vector<LuauOption> Options(StrView mod_id) const;
+    [[nodiscard]] Expected<Str, LuauError> ActivateOption(StrView mod_id, StrView id, i32 value = 0);
 
     // Flushes all live mod save tables into SimWorld::mod_saves().
-    void persist_mod_saves();
+    void PersistModSaves();
     // Refresh live saves.get() after restoring a world snapshot.
-    void restore_mod_saves();
+    void RestoreModSaves();
     // Monotonic count of committed live save changes since construction.
-    [[nodiscard]] u64 save_revision() const noexcept;
+    [[nodiscard]] u64 SaveRevision() const noexcept;
 
-    [[nodiscard]] PrototypeDb& prototypes() noexcept;
-    [[nodiscard]] const PrototypeDb& prototypes() const noexcept;
-    [[nodiscard]] usize memory_used() const noexcept;
+    [[nodiscard]] PrototypeDb& Prototypes() noexcept;
+    [[nodiscard]] const PrototypeDb& Prototypes() const noexcept;
+    [[nodiscard]] usize MemoryUsed() const noexcept;
 
     // Emits strict .d.luau definitions from ReflectionCatalog, RelationStore, and RulePipelineRegistry.
-    [[nodiscard]] static Str emit_dts(const SimWorld& world, StrView module_title = "Engine SDK");
+    [[nodiscard]] static Str EmitDts(const SimWorld& world, StrView module_title = "Engine SDK");
 
     // Validates Luau source syntax using Luau's Ast parser.
-    [[nodiscard]] static Expected<void, LuauError> validate_luau_syntax(StrView source);
+    [[nodiscard]] static Expected<void, LuauError> ValidateLuauSyntax(StrView source);
 
     struct Impl;
 
 private:
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace sim

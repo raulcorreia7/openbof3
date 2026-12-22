@@ -20,16 +20,16 @@ struct PartyRoster {
         usize active{};
         Id empty{};
 
-        [[nodiscard]] constexpr bool valid() const noexcept {
+        [[nodiscard]] constexpr bool Valid() const noexcept {
             return field.size() == battle.size() && active <= field.size();
         }
 
-        [[nodiscard]] static constexpr usize count(std::span<const Id> row, Id vacant) noexcept {
+        [[nodiscard]] static constexpr usize Count(std::span<const Id> row, Id vacant) noexcept {
             return static_cast<usize>(std::ranges::find(row, vacant) - row.begin());
         }
 
-        [[nodiscard]] constexpr bool remove(Id id, auto select, auto move) const {
-            if (!valid() || !active) return false;
+        [[nodiscard]] constexpr bool Remove(Id id, auto select, auto move) const {
+            if (!Valid() || !active) return false;
             const auto travel = field.first(active);
             const auto combat = battle.first(active);
             const auto leaving = std::ranges::find(travel, id);
@@ -55,8 +55,8 @@ struct PartyRoster {
     // An ordinary join requests the party screen when full. A forced addition
     // may replace the first unlocked member who also appears in battle order.
     template <std::unsigned_integral Id>
-    [[nodiscard]] constexpr Placement add(Orders<Id> orders, Id id, std::span<const u8> locked = {}) const noexcept {
-        if (!orders.valid()) return Placement::Full;
+    [[nodiscard]] constexpr Placement Add(Orders<Id> orders, Id id, std::span<const u8> locked = {}) const noexcept {
+        if (!orders.Valid()) return Placement::Full;
         if (orders.active < orders.field.size()) {
             orders.field[orders.active] = id;
             orders.battle[orders.active] = id;
@@ -93,7 +93,7 @@ struct PartyRoster {
 
     // Leader changes retain the actor's location. Scene staging carries it with
     // the character. Neither operation moves the rest of the task or the save.
-    template <class Row> constexpr void exchange(Row& first, Row& second, bool hold_position) const noexcept {
+    template <class Row> constexpr void Exchange(Row& first, Row& second, bool hold_position) const noexcept {
         const auto parts = transfer(first.character, second.character, hold_position);
         std::swap(first.character, second.character);
         if (parts.placement) std::swap(first.placement, second.placement);
@@ -112,7 +112,7 @@ struct PartyRoster {
 
         // Empty positions still consume a draw. Marker allocation happens
         // before the next draw and cannot change the outcome.
-        [[nodiscard]] Surprise roll(usize active, auto draw, auto chance, auto mark) const {
+        [[nodiscard]] Surprise Roll(usize active, auto draw, auto chance, auto mark) const {
             const auto rolls = std::max(active, minimum_rolls);
             usize wins = 0;
             for (usize i = 0; i < rolls; ++i) {
@@ -125,7 +125,7 @@ struct PartyRoster {
         }
     } initiative;
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return replaceable && formation && can_follow && transfer && initiative.success && initiative.result;
     }
 };

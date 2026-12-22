@@ -25,9 +25,9 @@ struct NavMesh::Impl {
     dtNavMesh* nav_mesh = nullptr;
     dtNavMeshQuery* nav_query = nullptr;
 
-    ~Impl() { reset(); }
+    ~Impl() { Reset(); }
 
-    void reset() noexcept {
+    void Reset() noexcept {
         if (nav_query != nullptr) {
             dtFreeNavMeshQuery(nav_query);
             nav_query = nullptr;

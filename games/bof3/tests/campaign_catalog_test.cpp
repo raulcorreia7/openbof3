@@ -24,7 +24,7 @@ using namespace bof3;
 using namespace openbof;
 using namespace openbof::modding;
 
-std::filesystem::path astral_pack() {
+std::filesystem::path AstralPack() {
 #ifdef PACKS_DIR
     return std::filesystem::path{PACKS_DIR} / "astral";
 #else
@@ -32,9 +32,9 @@ std::filesystem::path astral_pack() {
 #endif
 }
 
-ModPackage base_package() {
+ModPackage BasePackage() {
     ModPackage base;
-    auto manifest = parse_pack_manifest(R"toml(
+    auto manifest = ParsePackManifest(R"toml(
 [pack]
 id = "bof3.base"
 version = "0.1.0"
@@ -49,27 +49,27 @@ type = "base"
 } // namespace
 
 TEST_CASE("campaign catalog imports astral Stage 1 master, dragon gene and party members uncapped") {
-    auto mounted = mount_package_from_path(astral_pack());
+    auto mounted = MountPackageFromPath(AstralPack());
     REQUIRE_MESSAGE(mounted.has_value(), (mounted.has_value() ? "" : mounted.error().message.c_str()));
 
     sim::SimWorld world;
     TwoStageModLoader loader(world);
-    register_campaign_catalog_schemas(loader.prototypes());
-    auto plan = loader.plan_mods({base_package(), std::move(mounted->package)});
+    RegisterCampaignCatalogSchemas(loader.Prototypes());
+    auto plan = loader.PlanMods({BasePackage(), std::move(mounted->package)});
     REQUIRE_MESSAGE(plan.has_value(), (plan.has_value() ? "" : plan.error().message.c_str()));
-    auto stage1 = loader.run_stage1_data();
+    auto stage1 = loader.RunStage1Data();
     REQUIRE_MESSAGE(stage1.has_value(), (stage1.has_value() ? "" : stage1.error().message.c_str()));
 
-    auto from_registry = import_campaign_catalog(loader.prototypes());
+    auto from_registry = ImportCampaignCatalog(loader.Prototypes());
     REQUIRE_MESSAGE(from_registry.has_value(), ("registry import failed"));
-    auto from_db = import_campaign_catalog(loader.luau().prototypes());
+    auto from_db = ImportCampaignCatalog(loader.Luau().Prototypes());
     REQUIRE_MESSAGE(from_db.has_value(), ("PrototypeDb import failed"));
 
     for (const auto* catalog : {&*from_registry, &*from_db}) {
         REQUIRE(catalog->masters.size() == 1u);
         const Master& master = catalog->masters.front();
         CHECK(master.id == "astral");
-        CHECK(master.display_name() == "astral");
+        CHECK(master.DisplayName() == "astral");
         CHECK(master.hp_mod == 10);
         CHECK(master.pwr_mod == 3);
         CHECK(master.ap_mod == 0);
@@ -80,7 +80,7 @@ TEST_CASE("campaign catalog imports astral Stage 1 master, dragon gene and party
         REQUIRE(catalog->dragon_genes.size() == 1u);
         const DragonGene& gene = catalog->dragon_genes.front();
         CHECK(gene.id == "aurora");
-        CHECK(gene.display_name() == "aurora");
+        CHECK(gene.DisplayName() == "aurora");
         CHECK(gene.hp_mult == doctest::Approx(2.5));
         CHECK(gene.pwr_mult == doctest::Approx(3.0));
         CHECK(gene.def_mult == doctest::Approx(1.0));
@@ -97,8 +97,8 @@ TEST_CASE("campaign catalog imports astral Stage 1 master, dragon gene and party
             CHECK(*member.level == (i == 0u ? 500 : 12));
             CHECK(member.exp == 0);
         }
-        CHECK(catalog->find_party_member("star_1") != nullptr);
-        CHECK(catalog->find_master("missing") == nullptr);
+        CHECK(catalog->FindPartyMember("star_1") != nullptr);
+        CHECK(catalog->FindMaster("missing") == nullptr);
 
         // Retail byte fields cannot hold level 500 or skill 9001; multipliers drive stats past 255.
         CHECK(catalog->party_members.front().level.value() > 255);
@@ -130,7 +130,7 @@ TEST_CASE("campaign catalog seeds retail rows for data.patch and merges mod rows
     bunyan.numbers["milestone_skill_2"] = 22;
     bunyan.numbers["milestone_level_3"] = 10;
     bunyan.numbers["milestone_skill_3"] = 23;
-    existing.upsert(bunyan);
+    existing.Upsert(bunyan);
 
     sim::PrototypeRecord question{};
     question.category = "dragon_gene";
@@ -142,19 +142,19 @@ TEST_CASE("campaign catalog seeds retail rows for data.patch and merges mod rows
     question.flags["base"] = true;
     question.numbers["resistance_2"] = 5;
     question.numbers["skill_0"] = 120;
-    existing.upsert(question);
+    existing.Upsert(question);
 
     sim::SimWorld world;
     TwoStageModLoader loader(world);
-    register_campaign_catalog_schemas(loader.prototypes());
-    auto seeded = seed_campaign_catalog(existing, loader.prototypes());
+    RegisterCampaignCatalogSchemas(loader.Prototypes());
+    auto seeded = SeedCampaignCatalog(existing, loader.Prototypes());
     REQUIRE_MESSAGE(seeded.has_value(), ("seed failed"));
-    CHECK(loader.prototypes().find("master", "bunyan") != nullptr);
-    CHECK(loader.prototypes().find("dragon_gene", "question") != nullptr);
+    CHECK(loader.Prototypes().find("master", "bunyan") != nullptr);
+    CHECK(loader.Prototypes().find("dragon_gene", "question") != nullptr);
 
     // data.patch works on a seeded retail row when the registry is exported to the Stage 1 VM.
     sim::LuauHost data(world);
-    export_to_luau_db(loader.prototypes(), data.prototypes());
+    ExportToLuauDb(loader.Prototypes(), data.Prototypes());
     const std::array<sim::ModScriptSet, 1> scripts{sim::ModScriptSet{
         "mod.patch",
         R"luau(data.patch("master", "bunyan", { hp_mod = 300, milestone_level_4 = 20, milestone_skill_4 = 9002 }))luau",
@@ -162,9 +162,9 @@ TEST_CASE("campaign catalog seeds retail rows for data.patch and merges mod rows
         {},
         {},
     }};
-    auto patched_run = data.run_stage1_data(scripts);
+    auto patched_run = data.RunStage1Data(scripts);
     REQUIRE_MESSAGE(patched_run.has_value(), (patched_run.has_value() ? "" : patched_run.error().message.c_str()));
-    auto patched = import_campaign_catalog(data.prototypes());
+    auto patched = ImportCampaignCatalog(data.Prototypes());
     REQUIRE_MESSAGE(patched.has_value(), ("patched import failed"));
     REQUIRE(patched->masters.size() == 1u);
     CHECK(patched->masters.front().hp_mod == 300);
@@ -177,32 +177,32 @@ TEST_CASE("campaign catalog seeds retail rows for data.patch and merges mod rows
     CHECK(patched->dragon_genes.front().resistances.front().element == 2);
     CHECK(patched->dragon_genes.front().resistances.front().rank == 5);
 
-    auto mounted = mount_package_from_path(astral_pack());
+    auto mounted = MountPackageFromPath(AstralPack());
     REQUIRE(mounted.has_value());
     sim::SimWorld astral_world;
     TwoStageModLoader astral_loader(astral_world);
-    register_campaign_catalog_schemas(astral_loader.prototypes());
-    auto plan = astral_loader.plan_mods({base_package(), std::move(mounted->package)});
+    RegisterCampaignCatalogSchemas(astral_loader.Prototypes());
+    auto plan = astral_loader.PlanMods({BasePackage(), std::move(mounted->package)});
     REQUIRE(plan.has_value());
-    auto stage1 = astral_loader.run_stage1_data();
+    auto stage1 = astral_loader.RunStage1Data();
     REQUIRE_MESSAGE(stage1.has_value(), (stage1.has_value() ? "" : stage1.error().message.c_str()));
 
     sim::PrototypeDb merged = existing;
-    const usize merged_rows = merge_campaign_catalog(astral_loader.prototypes(), merged);
+    const usize merged_rows = MergeCampaignCatalog(astral_loader.Prototypes(), merged);
     CHECK(merged_rows == 8u);
     CHECK(merged.find("master", "bunyan") != nullptr);
     CHECK(merged.find("master", "astral") != nullptr);
     CHECK(merged.find("dragon_gene", "question") != nullptr);
     CHECK(merged.find("dragon_gene", "aurora") != nullptr);
-    auto combined = import_campaign_catalog(merged);
+    auto combined = ImportCampaignCatalog(merged);
     REQUIRE_MESSAGE(combined.has_value(), ("merged import failed"));
     CHECK(combined->masters.size() == 2u);
     CHECK(combined->dragon_genes.size() == 2u);
     CHECK(combined->party_members.size() == 6u);
-    REQUIRE(combined->find_master("astral") != nullptr);
-    CHECK(combined->find_master("astral")->hp_mod == 10);
-    CHECK(combined->find_dragon_gene("question")->ap_cost == 8);
-    CHECK(combined->find_dragon_gene("aurora")->pwr_mult == doctest::Approx(3.0));
+    REQUIRE(combined->FindMaster("astral") != nullptr);
+    CHECK(combined->FindMaster("astral")->hp_mod == 10);
+    CHECK(combined->FindDragonGene("question")->ap_cost == 8);
+    CHECK(combined->FindDragonGene("aurora")->pwr_mult == doctest::Approx(3.0));
 }
 
 TEST_CASE("campaign catalog rejects malformed prototypes and schema type violations") {
@@ -214,8 +214,8 @@ TEST_CASE("campaign catalog rejects malformed prototypes and schema type violati
     wide.numbers["pwr_mod"] = -260;
     wide.numbers["milestone_level"] = 250;
     wide.numbers["milestone_skill"] = 9001;
-    db.upsert(wide);
-    auto accepted = import_campaign_catalog(db);
+    db.Upsert(wide);
+    auto accepted = ImportCampaignCatalog(db);
     REQUIRE(accepted.has_value());
     CHECK(accepted->masters.front().hp_mod == 300);
     CHECK(accepted->masters.front().pwr_mod == -260);
@@ -228,7 +228,7 @@ TEST_CASE("campaign catalog rejects malformed prototypes and schema type violati
     bad_master.strings["hp_mod"] = "ten";
     bad_master.numbers["milestone_level"] = 3;
     bad_master.numbers["milestone_level_2"] = 4;
-    db.upsert(bad_master);
+    db.Upsert(bad_master);
 
     sim::PrototypeRecord bad_gene{};
     bad_gene.category = "dragon_gene";
@@ -236,7 +236,7 @@ TEST_CASE("campaign catalog rejects malformed prototypes and schema type violati
     bad_gene.numbers["hp_mult"] = std::numeric_limits<f64>::infinity();
     bad_gene.numbers["ap_cost"] = -1;
     bad_gene.numbers["skill_1"] = 131;
-    db.upsert(bad_gene);
+    db.Upsert(bad_gene);
 
     sim::PrototypeRecord bad_member{};
     bad_member.category = "party_member";
@@ -244,9 +244,9 @@ TEST_CASE("campaign catalog rejects malformed prototypes and schema type violati
     bad_member.strings["master"] = "";
     bad_member.numbers["level"] = 1.5;
     bad_member.numbers["exp"] = -5;
-    db.upsert(bad_member);
+    db.Upsert(bad_member);
 
-    auto rejected = import_campaign_catalog(db);
+    auto rejected = ImportCampaignCatalog(db);
     REQUIRE_FALSE(rejected.has_value());
     const auto has_issue = [&](StrView category, StrView field) {
         return std::ranges::any_of(rejected.error(), [&](const ValidationIssue& issue) {
@@ -264,13 +264,13 @@ TEST_CASE("campaign catalog rejects malformed prototypes and schema type violati
 
     sim::SimWorld world;
     TwoStageModLoader loader(world);
-    register_campaign_catalog_schemas(loader.prototypes());
-    ModPackage bad = base_package();
+    RegisterCampaignCatalogSchemas(loader.Prototypes());
+    ModPackage bad = BasePackage();
     bad.manifest.id = "test.bad_schema";
     bad.manifest.kind = PackKind::Mod;
     bad.data_luau = R"(data.extend({{type="party_member", id="bad", level=1.5}}))";
-    REQUIRE(loader.plan_mods({bad}).has_value());
-    auto stage1 = loader.run_stage1_data();
+    REQUIRE(loader.PlanMods({bad}).has_value());
+    auto stage1 = loader.RunStage1Data();
     CHECK_FALSE(stage1.has_value());
     CHECK(stage1.error().message.contains("Stage 1 Luau prototype validation failed"));
 }
@@ -284,8 +284,8 @@ TEST_CASE("campaign catalog rejects duplicate milestones and duplicate TOML prot
     duplicate.numbers["milestone_skill"] = 10;
     duplicate.numbers["milestone_level_0"] = 2;
     duplicate.numbers["milestone_skill_0"] = 20;
-    db.upsert(duplicate);
-    auto rejected = import_campaign_catalog(db);
+    db.Upsert(duplicate);
+    auto rejected = ImportCampaignCatalog(db);
     REQUIRE_FALSE(rejected.has_value());
     const auto duplicated_milestone = std::ranges::any_of(rejected.error(), [](const ValidationIssue& issue) {
         return StrView{issue.field} == "milestone_level" && StrView{issue.message}.contains("duplicate milestone");
@@ -293,19 +293,19 @@ TEST_CASE("campaign catalog rejects duplicate milestones and duplicate TOML prot
     CHECK(duplicated_milestone);
 
     const fixtures::TemporaryDirectory temporary;
-    const auto directory = temporary.path() / "test.duplicate";
+    const auto directory = temporary.Path() / "test.duplicate";
     using namespace fixtures::control;
-    write_text(directory / "pack.toml", manifest("test.duplicate", "[dependencies]\n\"bof3.base\" = \"0.1.0\"\n"));
-    write_text(directory / "data/rows.toml", "[[master]]\nid = \"dup\"\nname = \"First\"\n"
-                                             "[[master]]\nid = \"dup\"\nname = \"Second\"\n");
-    auto mounted = mount_package_from_path(directory);
+    WriteText(directory / "pack.toml", Manifest("test.duplicate", "[dependencies]\n\"bof3.base\" = \"0.1.0\"\n"));
+    WriteText(directory / "data/rows.toml", "[[master]]\nid = \"dup\"\nname = \"First\"\n"
+                                            "[[master]]\nid = \"dup\"\nname = \"Second\"\n");
+    auto mounted = MountPackageFromPath(directory);
     REQUIRE(mounted.has_value());
 
     sim::SimWorld world;
     TwoStageModLoader loader(world);
-    register_campaign_catalog_schemas(loader.prototypes());
-    REQUIRE(loader.plan_mods({base_package(), std::move(mounted->package)}).has_value());
-    auto stage1 = loader.run_stage1_data();
+    RegisterCampaignCatalogSchemas(loader.Prototypes());
+    REQUIRE(loader.PlanMods({BasePackage(), std::move(mounted->package)}).has_value());
+    auto stage1 = loader.RunStage1Data();
     REQUIRE_FALSE(stage1.has_value());
     REQUIRE_FALSE(stage1.error().validation_issues.empty());
     CHECK(stage1.error().validation_issues.front().message.contains("duplicate"));

@@ -6,7 +6,7 @@ namespace client {
 
 namespace {
 
-[[nodiscard]] bool parse_u32_arg(StrView text, u32& out) noexcept {
+[[nodiscard]] bool ParseU32Arg(StrView text, u32& out) noexcept {
     if (text.empty()) return false;
     u64 value = 0u;
     for (const char ch : text) {
@@ -20,95 +20,95 @@ namespace {
 
 } // namespace
 
-Str DevOverlay::handle_status_command() {
-    const DevFrameStats fs = inspector_.frame_stats();
-    const bool paused = ctx_.paused != nullptr && *ctx_.paused;
-    return Str{"tab="} + Str(dev_inspector_tab_name(inspector_.tab())) + (paused ? " paused" : " live") +
-           " fps=" + std::to_string(static_cast<u32>(fs.fps)) + " " + DevInspector::format_reload_summary(snapshot());
+Str DevOverlay::HandleStatusCommand() {
+    const DevFrameStats fs = m_inspector.FrameStats();
+    const bool paused = m_ctx.paused != nullptr && *m_ctx.paused;
+    return Str{"tab="} + Str(DevInspectorTabName(m_inspector.Tab())) + (paused ? " paused" : " live") +
+           " fps=" + std::to_string(static_cast<u32>(fs.fps)) + " " + DevInspector::FormatReloadSummary(Snapshot());
 }
 
-Str DevOverlay::handle_inspect_command(StrView args) {
+Str DevOverlay::HandleInspectCommand(StrView args) {
     if (args.empty()) {
-        inspector_.cycle_tab();
-        return "inspector tab: " + Str(dev_inspector_tab_name(inspector_.tab()));
+        m_inspector.CycleTab();
+        return "inspector tab: " + Str(DevInspectorTabName(m_inspector.Tab()));
     }
-    const auto parsed = parse_dev_inspector_tab(args);
+    const auto parsed = ParseDevInspectorTab(args);
     if (!parsed) return "usage: inspect [summary|frame|memory|entities|reload|off]";
-    inspector_.set_tab(*parsed);
-    return "inspector tab: " + Str(dev_inspector_tab_name(inspector_.tab()));
+    m_inspector.SetTab(*parsed);
+    return "inspector tab: " + Str(DevInspectorTabName(m_inspector.Tab()));
 }
 
-Str DevOverlay::handle_reload_command(StrView args) {
+Str DevOverlay::HandleReloadCommand(StrView args) {
     if (args.empty() || args == "all") {
-        const bool sh = reload_shaders();
-        const usize as = reload_assets();
-        reload_mods();
-        const bool gm = reload_game();
+        const bool sh = ReloadShaders();
+        const usize as = ReloadAssets();
+        ReloadMods();
+        const bool gm = ReloadGame();
         return "reload all: game=" + Str(gm ? "ok" : "skip/fail") + " shaders=" + Str(sh ? "ok" : "fail") +
                " assets=" + std::to_string(as);
     }
     if (args == "shaders") {
-        if (reload_shaders()) return "shaders reloaded";
-        const StrView err = ctx_.renderer ? ctx_.renderer->last_shader_error() : StrView{"no renderer"};
+        if (ReloadShaders()) return "shaders reloaded";
+        const StrView err = m_ctx.renderer ? m_ctx.renderer->LastShaderError() : StrView{"no renderer"};
         return "shader reload failed: " + Str(err);
     }
-    if (args == "assets") return "assets invalidated: " + std::to_string(reload_assets());
+    if (args == "assets") return "assets invalidated: " + std::to_string(ReloadAssets());
     if (args == "mods") {
-        reload_mods();
+        ReloadMods();
         return "mods reload triggered";
     }
-    if (args == "game") return reload_game() ? "game module reloaded" : "game module reload failed/skipped";
+    if (args == "game") return ReloadGame() ? "game module reloaded" : "game module reload failed/skipped";
     return "usage: reload [game|mods|assets|shaders|all]";
 }
 
-Str DevOverlay::handle_entities_command(StrView args) {
+Str DevOverlay::HandleEntitiesCommand(StrView args) {
     u32 limit = 8u;
-    if (!args.empty() && !parse_u32_arg(args, limit)) return "usage: entities [limit]";
-    return DevInspector::format_entities_summary(snapshot(), limit);
+    if (!args.empty() && !ParseU32Arg(args, limit)) return "usage: entities [limit]";
+    return DevInspector::FormatEntitiesSummary(Snapshot(), limit);
 }
 
-Str DevOverlay::handle_entity_command(StrView args) {
+Str DevOverlay::HandleEntityCommand(StrView args) {
     u32 id = 0u;
-    if (!parse_u32_arg(args, id)) return "usage: entity <id>";
-    inspector_.set_selected_entity(id);
-    return DevInspector::format_entity_detail(snapshot(), id);
+    if (!ParseU32Arg(args, id)) return "usage: entity <id>";
+    m_inspector.SetSelectedEntity(id);
+    return DevInspector::FormatEntityDetail(Snapshot(), id);
 }
 
-Str DevOverlay::handle_step_command(StrView args) const {
+Str DevOverlay::HandleStepCommand(StrView args) const {
     u32 count = 1u;
-    if (!args.empty() && (!parse_u32_arg(args, count) || count == 0u || count > 3600u)) {
+    if (!args.empty() && (!ParseU32Arg(args, count) || count == 0u || count > 3600u)) {
         return "usage: step [1..3600]";
     }
-    if (ctx_.paused) *ctx_.paused = true;
-    if (ctx_.request_step_frames) ctx_.request_step_frames(count);
+    if (m_ctx.paused) *m_ctx.paused = true;
+    if (m_ctx.request_step_frames) m_ctx.request_step_frames(count);
     return "step " + std::to_string(count);
 }
 
-void DevOverlay::register_commands() {
-    console_.register_command("status", "Show inspector, timing, and reload counters",
-                              [this](StrView) { return handle_status_command(); });
-    console_.register_command("memory", "Show arena, TLSF, and asset memory telemetry",
-                              [this](StrView) { return DevInspector::format_memory_summary(snapshot()); });
-    console_.register_command("entities", "Show live entity and schema counts",
-                              [this](StrView args) { return handle_entities_command(args); });
-    console_.register_command("entity", "Inspect dynamic components on entity <id>",
-                              [this](StrView args) { return handle_entity_command(args); });
-    console_.register_command("inspect", "Switch inspector tab",
-                              [this](StrView args) { return handle_inspect_command(args); });
-    console_.register_command("reload", "Hot-reload game, mods, assets, shaders, or all",
-                              [this](StrView args) { return handle_reload_command(args); });
-    console_.register_command("pause", "Pause simulation", [this](StrView) {
-        if (ctx_.paused) *ctx_.paused = true;
+void DevOverlay::RegisterCommands() {
+    m_console.RegisterCommand("status", "Show inspector, timing, and reload counters",
+                              [this](StrView) { return HandleStatusCommand(); });
+    m_console.RegisterCommand("memory", "Show arena, TLSF, and asset memory telemetry",
+                              [this](StrView) { return DevInspector::FormatMemorySummary(Snapshot()); });
+    m_console.RegisterCommand("entities", "Show live entity and schema counts",
+                              [this](StrView args) { return HandleEntitiesCommand(args); });
+    m_console.RegisterCommand("entity", "Inspect dynamic components on entity <id>",
+                              [this](StrView args) { return HandleEntityCommand(args); });
+    m_console.RegisterCommand("inspect", "Switch inspector tab",
+                              [this](StrView args) { return HandleInspectCommand(args); });
+    m_console.RegisterCommand("reload", "Hot-reload game, mods, assets, shaders, or all",
+                              [this](StrView args) { return HandleReloadCommand(args); });
+    m_console.RegisterCommand("pause", "Pause simulation", [this](StrView) {
+        if (m_ctx.paused) *m_ctx.paused = true;
         return Str{"paused"};
     });
-    console_.register_command("resume", "Resume simulation", [this](StrView) {
-        if (ctx_.paused) *ctx_.paused = false;
+    m_console.RegisterCommand("resume", "Resume simulation", [this](StrView) {
+        if (m_ctx.paused) *m_ctx.paused = false;
         return Str{"resumed"};
     });
-    console_.register_command("step", "Pause and step N simulation ticks",
-                              [this](StrView args) { return handle_step_command(args); });
-    console_.register_command("quit", "Request clean client shutdown", [this](StrView) {
-        if (ctx_.request_quit) *ctx_.request_quit = true;
+    m_console.RegisterCommand("step", "Pause and step N simulation ticks",
+                              [this](StrView args) { return HandleStepCommand(args); });
+    m_console.RegisterCommand("quit", "Request clean client shutdown", [this](StrView) {
+        if (m_ctx.request_quit) *m_ctx.request_quit = true;
         return Str{"quitting"};
     });
 }

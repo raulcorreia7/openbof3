@@ -14,12 +14,12 @@ namespace bof3::importer {
 namespace {
 
 namespace fs = std::filesystem;
-using core::path_to_utf8;
-using disc::lowercase;
+using core::PathToUtf8;
+using disc::Lowercase;
 using disc_src::Index;
 using disc_src::SectorFile;
-using io::byte_source;
-using io::read_exact;
+using io::ByteSource;
+using io::ReadExact;
 
 constexpr usize kDefaultCacheEntries = 128u;
 constexpr usize kDefaultCacheBytes = usize{16} * 1024u * 1024u;
@@ -29,7 +29,7 @@ constexpr usize kDefaultCacheBytes = usize{16} * 1024u * 1024u;
 struct DiscSource::State {
     Index index;
     fs::path path;
-    std::shared_ptr<const byte_source> image;
+    std::shared_ptr<const ByteSource> image;
     disc::SectorLayout layout{};
     bool directory = false;
     mutable std::mutex mtx;
@@ -37,48 +37,48 @@ struct DiscSource::State {
                                                                                   kDefaultCacheBytes};
 };
 
-DiscSource::DiscSource() : state_(std::make_shared<State>()) {}
+DiscSource::DiscSource() : m_state(std::make_shared<State>()) {}
 
-const fs::path& DiscSource::bin_path() const noexcept {
+const fs::path& DiscSource::BinPath() const noexcept {
     static const fs::path empty;
-    return state_ ? state_->path : empty;
+    return m_state ? m_state->path : empty;
 }
 
-bool DiscSource::is_open() const noexcept {
-    return state_ && !state_->path.empty();
+bool DiscSource::IsOpen() const noexcept {
+    return m_state && !m_state->path.empty();
 }
-bool DiscSource::is_directory() const noexcept {
-    return state_ && state_->directory;
+bool DiscSource::IsDirectory() const noexcept {
+    return m_state && m_state->directory;
 }
-bool DiscSource::has_image() const noexcept {
-    return state_ && state_->image != nullptr;
+bool DiscSource::HasImage() const noexcept {
+    return m_state && m_state->image != nullptr;
 }
-bool DiscSource::has_host_files() const noexcept {
-    return state_ && !state_->index.local.empty();
+bool DiscSource::HasHostFiles() const noexcept {
+    return m_state && !m_state->index.local.empty();
 }
-u32 DiscSource::sector_size() const noexcept {
-    return state_ ? state_->layout.stride : 0u;
+u32 DiscSource::SectorSize() const noexcept {
+    return m_state ? m_state->layout.stride : 0u;
 }
-u32 DiscSource::sector_data_offset() const noexcept {
-    return state_ ? state_->layout.data_offset : 0u;
+u32 DiscSource::SectorDataOffset() const noexcept {
+    return m_state ? m_state->layout.data_offset : 0u;
 }
-bool DiscSource::has_raw_xa_sectors() const noexcept {
-    return state_ && state_->layout.has_xa();
+bool DiscSource::HasRawXaSectors() const noexcept {
+    return m_state && m_state->layout.HasXa();
 }
 
-Expected<void, Str> DiscSource::open(StrView source_path) {
-    auto location = disc::locate(source_path, "SLUS_004.22");
+Expected<void, Str> DiscSource::Open(StrView source_path) {
+    auto location = disc::Locate(source_path, "SLUS_004.22");
     if (!location) return std::unexpected(location.error());
     if (!location->image && location->tree != disc::Tree::Complete) {
         return std::unexpected("extracted disc folder requires SYSTEM.CNF and SLUS_004.22");
     }
     try {
-        auto index = disc_src::index_files(*location);
+        auto index = disc_src::IndexFiles(*location);
         if (!index) return std::unexpected(index.error());
         const auto& image = location->image;
-        if (image && !image->layout.has_xa()) {
+        if (image && !image->layout.HasXa()) {
             ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
-                               "disc image lacks raw XA sector headers: " + path_to_utf8(image->path));
+                               "disc image lacks raw XA sector headers: " + PathToUtf8(image->path));
         }
         auto next = std::make_shared<State>();
         next->index = std::move(*index);
@@ -88,139 +88,139 @@ Expected<void, Str> DiscSource::open(StrView source_path) {
             next->image = image->source;
             next->layout = image->layout;
         }
-        const auto budget = cache_stats();
-        if (budget.max_entries) next->file_lru.set_budget(budget.max_entries, budget.max_bytes);
-        state_ = std::move(next);
+        const auto budget = CacheStats();
+        if (budget.max_entries) next->file_lru.SetBudget(budget.max_entries, budget.max_bytes);
+        m_state = std::move(next);
         return {};
     } catch (const fs::filesystem_error& e) {
         return std::unexpected(e.what());
     }
 }
 
-std::vector<DiscFileEntry> DiscSource::list_files(StrView suffix_filter) const {
-    if (!state_) return {};
-    if (suffix_filter.empty()) return state_->index.entries;
-    const Str lower_suffix = lowercase(suffix_filter);
+std::vector<DiscFileEntry> DiscSource::ListFiles(StrView suffix_filter) const {
+    if (!m_state) return {};
+    if (suffix_filter.empty()) return m_state->index.entries;
+    const Str lower_suffix = Lowercase(suffix_filter);
     std::vector<DiscFileEntry> out;
-    for (const auto& e : state_->index.entries) {
+    for (const auto& e : m_state->index.entries) {
         if (e.path.ends_with(lower_suffix)) out.push_back(e);
     }
     return out;
 }
 
-Opt<DiscFileEntry> DiscSource::find_file(StrView normalized_path) const {
-    if (!state_) return {};
-    const auto& index = state_->index;
-    const auto it = index.by_path.find(lowercase(normalized_path));
+Opt<DiscFileEntry> DiscSource::FindFile(StrView normalized_path) const {
+    if (!m_state) return {};
+    const auto& index = m_state->index;
+    const auto it = index.by_path.find(Lowercase(normalized_path));
     if (it == index.by_path.end()) return {};
     return index.entries[it->second];
 }
 
-Opt<fs::path> DiscSource::host_path(StrView normalized_path) const {
-    if (!has_host_files()) return {};
-    const auto& paths = state_->index.local;
-    const auto it = paths.find(lowercase(normalized_path));
+Opt<fs::path> DiscSource::HostPath(StrView normalized_path) const {
+    if (!HasHostFiles()) return {};
+    const auto& paths = m_state->index.local;
+    const auto it = paths.find(Lowercase(normalized_path));
     if (it == paths.end()) return {};
     return it->second;
 }
 
-Expected<void, Str> DiscSource::read_image(u64 offset, MutByteSpan out) const {
-    if (!has_image()) return std::unexpected(Str("disc reader has no backing image"));
-    if (!io::read_exact(*state_->image, offset, out).has_value()) {
+Expected<void, Str> DiscSource::ReadImage(u64 offset, MutByteSpan out) const {
+    if (!HasImage()) return std::unexpected(Str("disc reader has no backing image"));
+    if (!io::ReadExact(*m_state->image, offset, out).has_value()) {
         return std::unexpected(Str("failed to read disc image"));
     }
     return {};
 }
 
-Expected<std::unique_ptr<byte_source>, Str> DiscSource::open_file(StrView path) const {
-    const auto entry = find_file(path);
+Expected<std::unique_ptr<ByteSource>, Str> DiscSource::OpenFile(StrView path) const {
+    const auto entry = FindFile(path);
     if (!entry) return std::unexpected("disc file not found: " + Str(path));
-    if (const auto local = host_path(entry->path)) {
-        auto file = platform::open_file_source(*local);
-        if (!file) return std::unexpected("cannot open extracted disc file: " + path_to_utf8(*local));
-        if (disc_src::is_stream(entry->path)) {
-            const auto layout = disc::stream_layout(**file);
-            if (layout.has_xa()) return std::make_unique<SectorFile>(std::move(*file), 0u, entry->size, layout);
+    if (const auto local = HostPath(entry->path)) {
+        auto file = platform::OpenFileSource(*local);
+        if (!file) return std::unexpected("cannot open extracted disc file: " + PathToUtf8(*local));
+        if (disc_src::IsStream(entry->path)) {
+            const auto layout = disc::StreamLayout(**file);
+            if (layout.HasXa()) return std::make_unique<SectorFile>(std::move(*file), 0u, entry->size, layout);
         }
         return std::move(*file);
     }
-    if (!has_image()) return std::unexpected("disc reader has no backing image");
-    return std::make_unique<SectorFile>(state_->image, entry->lba, entry->size, state_->layout);
+    if (!HasImage()) return std::unexpected("disc reader has no backing image");
+    return std::make_unique<SectorFile>(m_state->image, entry->lba, entry->size, m_state->layout);
 }
 
-Expected<std::vector<byte>, Str> DiscSource::read_file_prefix(StrView normalized_path, usize max_bytes) const {
-    if (!is_open()) return std::unexpected(Str("disc reader is not open"));
-    const Str key = lowercase(normalized_path);
-    if (state_) {
-        std::scoped_lock lock(state_->mtx);
-        if (auto* hit = state_->file_lru.find(key); hit != nullptr && *hit != nullptr) {
+Expected<std::vector<byte>, Str> DiscSource::ReadFilePrefix(StrView normalized_path, usize max_bytes) const {
+    if (!IsOpen()) return std::unexpected(Str("disc reader is not open"));
+    const Str key = Lowercase(normalized_path);
+    if (m_state) {
+        std::scoped_lock lock(m_state->mtx);
+        if (auto* hit = m_state->file_lru.find(key); hit != nullptr && *hit != nullptr) {
             const auto& cached = **hit;
             const usize take = std::min(cached.size(), max_bytes);
             return std::vector<byte>(cached.begin(), cached.begin() + static_cast<isize>(take));
         }
     }
 
-    auto file = open_file(key);
+    auto file = OpenFile(key);
     if (!file) return std::unexpected(file.error());
     const auto count = static_cast<usize>(std::min<u64>((*file)->size(), max_bytes));
     std::vector<byte> data(count);
-    if (!read_exact(**file, 0u, data)) return std::unexpected("short disc file read: " + key);
+    if (!ReadExact(**file, 0u, data)) return std::unexpected("short disc file read: " + key);
     if (count == (*file)->size()) {
-        const auto limit = cache_stats().max_bytes;
+        const auto limit = CacheStats().max_bytes;
         if (limit == 0u || count <= limit) {
             auto shared = std::make_shared<const std::vector<byte>>(data);
-            std::scoped_lock lock(state_->mtx);
-            (void)state_->file_lru.put(key, std::move(shared), count);
+            std::scoped_lock lock(m_state->mtx);
+            (void)m_state->file_lru.Put(key, std::move(shared), count);
         }
     }
     return data;
 }
 
-Expected<std::vector<byte>, Str> DiscSource::read_file(StrView normalized_path) const {
-    return read_file_prefix(normalized_path, std::numeric_limits<usize>::max());
+Expected<std::vector<byte>, Str> DiscSource::ReadFile(StrView normalized_path) const {
+    return ReadFilePrefix(normalized_path, std::numeric_limits<usize>::max());
 }
 
-void DiscSource::read_file_async(StrView normalized_path, core::JobSystem& jobs,
-                                 std::function<void(Expected<std::vector<byte>, Str>)> on_done) const {
+void DiscSource::ReadFileAsync(StrView normalized_path, core::JobSystem& jobs,
+                               std::function<void(Expected<std::vector<byte>, Str>)> on_done) const {
     Str path_copy(normalized_path);
-    jobs.submit_async([source = *this, path_copy = std::move(path_copy), cb = std::move(on_done)](u32) {
-        cb(source.read_file(path_copy));
+    jobs.SubmitAsync([source = *this, path_copy = std::move(path_copy), cb = std::move(on_done)](u32) {
+        cb(source.ReadFile(path_copy));
     });
 }
 
-void DiscSource::prefetch_files(Span<const StrView> normalized_paths, core::JobSystem& jobs, bool enabled) const {
-    if (!enabled || !is_open() || normalized_paths.empty()) return;
+void DiscSource::PrefetchFiles(Span<const StrView> normalized_paths, core::JobSystem& jobs, bool enabled) const {
+    if (!enabled || !IsOpen() || normalized_paths.empty()) return;
     for (const StrView p : normalized_paths) {
         if (p.empty()) continue;
-        Str key = lowercase(p);
-        if (state_) {
-            std::scoped_lock lock(state_->mtx);
-            if (state_->file_lru.contains(key)) continue;
+        Str key = Lowercase(p);
+        if (m_state) {
+            std::scoped_lock lock(m_state->mtx);
+            if (m_state->file_lru.contains(key)) continue;
         }
-        jobs.submit_async([source = *this, key = std::move(key)](u32) {
-            if (auto result = source.read_file(key); !result) {
+        jobs.SubmitAsync([source = *this, key = std::move(key)](u32) {
+            if (auto result = source.ReadFile(key); !result) {
                 ENGINE_LOG_CH_WARN(core::LogChannel::Engine, result.error());
             }
         });
     }
 }
 
-void DiscSource::set_cache_budget(usize max_entries, usize max_bytes) const {
-    if (!state_) return;
-    std::scoped_lock lock(state_->mtx);
-    state_->file_lru.set_budget(max_entries, max_bytes);
+void DiscSource::SetCacheBudget(usize max_entries, usize max_bytes) const {
+    if (!m_state) return;
+    std::scoped_lock lock(m_state->mtx);
+    m_state->file_lru.SetBudget(max_entries, max_bytes);
 }
 
-core::LRUCacheStats DiscSource::cache_stats() const {
-    if (!state_) return {};
-    std::scoped_lock lock(state_->mtx);
-    return state_->file_lru.stats();
+core::LRUCacheStats DiscSource::CacheStats() const {
+    if (!m_state) return {};
+    std::scoped_lock lock(m_state->mtx);
+    return m_state->file_lru.Stats();
 }
 
-void DiscSource::clear_cache() const {
-    if (!state_) return;
-    std::scoped_lock lock(state_->mtx);
-    state_->file_lru.clear();
+void DiscSource::ClearCache() const {
+    if (!m_state) return;
+    std::scoped_lock lock(m_state->mtx);
+    m_state->file_lru.clear();
 }
 
 } // namespace bof3::importer

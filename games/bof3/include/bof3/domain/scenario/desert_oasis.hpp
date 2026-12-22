@@ -11,7 +11,7 @@ struct OasisOps {
     void (*thread_wait_one)(void* user){};
 };
 
-inline void step_oasis_late(Host& h, const OasisOps& ops) noexcept {
+inline void StepOasisLate(Host& h, const OasisOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 7u:
         if (h.vars->bytes[0] == 0x24u) {
@@ -22,7 +22,7 @@ inline void step_oasis_late(Host& h, const OasisOps& ops) noexcept {
     case 8u:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
-            wait_message(h, kMsgOasis, 9u);
+            WaitMessage(h, kMsgOasis, 9u);
         }
         break;
     case 9u:
@@ -39,7 +39,7 @@ inline void step_oasis_late(Host& h, const OasisOps& ops) noexcept {
             h.set_script(h.user);
             h.vars->bytes[0] = 0u;
             h.set_flag(h.user, 0x0Cu);
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), tile_coord(60), tile_coord(57), kFacingUp);
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(60), TileCoord(57), kFacingUp);
             h.set_request_type(h.user, kSlotNone);
             h.set_entry_mode(h.user, kSlotNone);
             h.cursor->sub_step = 11u;
@@ -56,7 +56,7 @@ inline void step_oasis_late(Host& h, const OasisOps& ops) noexcept {
         if (h.window_busy(h.user) == 0u) {
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~kFlagScrollLock)));
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
@@ -64,11 +64,11 @@ inline void step_oasis_late(Host& h, const OasisOps& ops) noexcept {
     }
 }
 
-inline void step_oasis(Host& h, const OasisOps& ops) noexcept {
+inline void StepOasis(Host& h, const OasisOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         if (h.vars->bytes[0] == 2u) {
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), tile_half_coord(60), tile_half_coord(55),
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(60), TileHalfCoord(55),
                           kAreaEntryLoad | kFacingUp);
             h.cursor->sub_step = 1u;
         }
@@ -76,7 +76,7 @@ inline void step_oasis(Host& h, const OasisOps& ops) noexcept {
     case 1u:
         if (h.vars->bytes[0] == 8u) {
             h.set_flag(h.user, 0x0Au);
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), tile_half_coord(21), tile_coord(35), kFacingRight);
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(21), TileCoord(35), kFacingRight);
             h.set_request_type(h.user, kSlotNone);
             h.set_entry_mode(h.user, kUiSlowFadeOut);
             h.cursor->sub_step = 2u;
@@ -98,7 +98,7 @@ inline void step_oasis(Host& h, const OasisOps& ops) noexcept {
         break;
     case 4u:
         if (h.vars->bytes[0] == 0x0Au) {
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), tile_half_coord(60), tile_coord(13),
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(60), TileCoord(13),
                           kAreaEntryLoad | kFacingRight);
             h.cursor->sub_step = 5u;
         }
@@ -106,20 +106,20 @@ inline void step_oasis(Host& h, const OasisOps& ops) noexcept {
     case 5u:
         if (h.vars->bytes[0] == 0x18u) {
             h.set_flag(h.user, 0x0Bu);
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), tile_coord(26), tile_coord(25),
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(26), TileCoord(25),
                           kAreaEntryLoad | kFacingDownRight);
             h.cursor->sub_step = 6u;
         }
         break;
     case 6u:
         if (h.vars->bytes[0] == 0x1Bu) {
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), tile_coord(59), tile_half_coord(54),
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(59), TileHalfCoord(54),
                           kAreaEntryLoad | kFacingDown);
             h.cursor->sub_step = 7u;
         }
         break;
     default:
-        step_oasis_late(h, ops);
+        StepOasisLate(h, ops);
         break;
     }
 }

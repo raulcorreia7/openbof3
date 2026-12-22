@@ -9,7 +9,7 @@ namespace core::detail {
 
 namespace {
 
-bool reserve_output(MarkdownRenderState& st, usize bytes) noexcept {
+bool ReserveOutput(MarkdownRenderState& st, usize bytes) noexcept {
     if (st.failed) return false;
     if (st.budget_used > st.options.max_output_bytes || bytes > st.options.max_output_bytes - st.budget_used) {
         st.failed = true;
@@ -19,7 +19,7 @@ bool reserve_output(MarkdownRenderState& st, usize bytes) noexcept {
     return true;
 }
 
-bool append_html_escaped(MarkdownRenderState& st, Str& out, StrView input) {
+bool AppendHtmlEscaped(MarkdownRenderState& st, Str& out, StrView input) {
     usize start = 0;
     for (usize i = 0; i < input.size(); ++i) {
         StrView replacement;
@@ -42,20 +42,20 @@ bool append_html_escaped(MarkdownRenderState& st, Str& out, StrView input) {
         default:
             continue;
         }
-        if (i > start && !append_markdown_literal(st, out, input.substr(start, i - start))) return false;
-        if (!append_markdown_literal(st, out, replacement)) return false;
+        if (i > start && !AppendMarkdownLiteral(st, out, input.substr(start, i - start))) return false;
+        if (!AppendMarkdownLiteral(st, out, replacement)) return false;
         start = i + 1u;
     }
-    return start >= input.size() || append_markdown_literal(st, out, input.substr(start));
+    return start >= input.size() || AppendMarkdownLiteral(st, out, input.substr(start));
 }
 
-bool append_title_attr(MarkdownRenderState& st, StrView title) {
+bool AppendTitleAttr(MarkdownRenderState& st, StrView title) {
     if (title.empty()) return true;
-    return append_markdown_literal(st, st.doc.html, " title=\"") && append_html_escaped(st, st.doc.html, title) &&
-           append_markdown_literal(st, st.doc.html, "\"");
+    return AppendMarkdownLiteral(st, st.doc.html, " title=\"") && AppendHtmlEscaped(st, st.doc.html, title) &&
+           AppendMarkdownLiteral(st, st.doc.html, "\"");
 }
 
-bool flush_pending_text_break(MarkdownRenderState& st) {
+bool FlushPendingTextBreak(MarkdownRenderState& st) {
     if (st.pending_text_break == 0u) return true;
     if (!st.text_started) {
         st.pending_text_break = 0u;
@@ -68,47 +68,47 @@ bool flush_pending_text_break(MarkdownRenderState& st) {
     }
     if (existing < desired) {
         const StrView separator = desired - existing >= 2u ? "\n\n" : "\n";
-        if (!append_markdown_literal(st, st.doc.text, separator)) return false;
+        if (!AppendMarkdownLiteral(st, st.doc.text, separator)) return false;
     }
     st.pending_text_break = 0u;
     return true;
 }
 
-bool append_plain(MarkdownRenderState& st, StrView value) {
+bool AppendPlain(MarkdownRenderState& st, StrView value) {
     if (value.empty()) return true;
-    if (!flush_pending_text_break(st)) return false;
-    if (!append_markdown_literal(st, st.doc.text, value)) return false;
+    if (!FlushPendingTextBreak(st)) return false;
+    if (!AppendMarkdownLiteral(st, st.doc.text, value)) return false;
     st.text_started = true;
     return true;
 }
 
-bool capture_text(MarkdownRenderState& st, StrView value) {
+bool CaptureText(MarkdownRenderState& st, StrView value) {
     if (value.empty()) return true;
-    if (st.in_heading && !append_markdown_literal(st, st.heading_text, value)) return false;
+    if (st.in_heading && !AppendMarkdownLiteral(st, st.heading_text, value)) return false;
     for (auto& link : st.links) {
-        if (!append_markdown_literal(st, link.label, value)) return false;
+        if (!AppendMarkdownLiteral(st, link.label, value)) return false;
     }
-    return st.images.empty() || append_markdown_literal(st, st.images.back().alt, value);
+    return st.images.empty() || AppendMarkdownLiteral(st, st.images.back().alt, value);
 }
 
-bool append_decimal(MarkdownRenderState& st, unsigned value) {
+bool AppendDecimal(MarkdownRenderState& st, unsigned value) {
     char buffer[16];
     const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
     if (result.ec != std::errc{}) {
         st.failed = true;
         return false;
     }
-    return append_markdown_literal(st, st.doc.html, StrView{buffer, static_cast<usize>(result.ptr - buffer)});
+    return AppendMarkdownLiteral(st, st.doc.html, StrView{buffer, static_cast<usize>(result.ptr - buffer)});
 }
 
-bool append_level_tag(MarkdownRenderState& st, StrView prefix, u8 level, StrView suffix) {
+bool AppendLevelTag(MarkdownRenderState& st, StrView prefix, u8 level, StrView suffix) {
     const char digit = static_cast<char>('0' + level);
-    return append_markdown_literal(st, st.doc.html, prefix) &&
-           append_markdown_literal(st, st.doc.html, StrView{&digit, 1u}) &&
-           append_markdown_literal(st, st.doc.html, suffix);
+    return AppendMarkdownLiteral(st, st.doc.html, prefix) &&
+           AppendMarkdownLiteral(st, st.doc.html, StrView{&digit, 1u}) &&
+           AppendMarkdownLiteral(st, st.doc.html, suffix);
 }
 
-bool enter_scoped_node(MarkdownRenderState& st, usize& counter, usize limit) noexcept {
+bool EnterScopedNode(MarkdownRenderState& st, usize& counter, usize limit) noexcept {
     if (counter >= limit || st.depth >= st.options.max_nesting) {
         st.failed = true;
         return false;
@@ -120,50 +120,49 @@ bool enter_scoped_node(MarkdownRenderState& st, usize& counter, usize limit) noe
 
 } // namespace
 
-bool append_markdown_literal(MarkdownRenderState& st, Str& out, StrView value) {
+bool AppendMarkdownLiteral(MarkdownRenderState& st, Str& out, StrView value) {
     if (value.empty()) return true;
-    if (!reserve_output(st, value.size())) return false;
+    if (!ReserveOutput(st, value.size())) return false;
     out.append(value.data(), value.size());
     return true;
 }
 
-void request_markdown_text_break(MarkdownRenderState& st, u8 count) noexcept {
+void RequestMarkdownTextBreak(MarkdownRenderState& st, u8 count) noexcept {
     st.pending_text_break = std::max(count, st.pending_text_break);
 }
 
-bool append_markdown_text_run(MarkdownRenderState& st, StrView value) {
+bool AppendMarkdownTextRun(MarkdownRenderState& st, StrView value) {
     if (value.empty()) return true;
-    return append_html_escaped(st, st.doc.html, value) && append_plain(st, value) && capture_text(st, value);
+    return AppendHtmlEscaped(st, st.doc.html, value) && AppendPlain(st, value) && CaptureText(st, value);
 }
 
-bool append_markdown_line_break(MarkdownRenderState& st, bool hard) {
+bool AppendMarkdownLineBreak(MarkdownRenderState& st, bool hard) {
     StrView html_break = " ";
     if (st.images.empty()) {
         html_break = hard ? StrView{"<br>\n"} : StrView{"\n"};
     }
-    return append_markdown_literal(st, st.doc.html, html_break) && append_plain(st, "\n") && capture_text(st, " ");
+    return AppendMarkdownLiteral(st, st.doc.html, html_break) && AppendPlain(st, "\n") && CaptureText(st, " ");
 }
 
-bool enter_markdown_block_scope(MarkdownRenderState& st) {
-    return enter_scoped_node(st, st.blocks, st.options.max_blocks);
+bool EnterMarkdownBlockScope(MarkdownRenderState& st) {
+    return EnterScopedNode(st, st.blocks, st.options.max_blocks);
 }
 
-bool enter_markdown_span_scope(MarkdownRenderState& st) {
-    return enter_scoped_node(st, st.spans, st.options.max_spans);
+bool EnterMarkdownSpanScope(MarkdownRenderState& st) {
+    return EnterScopedNode(st, st.spans, st.options.max_spans);
 }
 
-bool enter_markdown_image(MarkdownRenderState& st, const MD_SPAN_IMG_DETAIL* detail) {
+bool EnterMarkdownImage(MarkdownRenderState& st, const MD_SPAN_IMG_DETAIL* detail) {
     MarkdownActiveImage image;
     if (detail != nullptr) {
-        image.src = decode_markdown_attribute(detail->src);
-        image.title = decode_markdown_attribute(detail->title);
-        image.safe = is_safe_markdown_url(image.src);
+        image.src = DecodeMarkdownAttribute(detail->src);
+        image.title = DecodeMarkdownAttribute(detail->title);
+        image.safe = IsSafeMarkdownUrl(image.src);
     }
     if (st.images.empty() && image.safe) {
-        if (!reserve_output(st, image.src.size()) || !reserve_output(st, image.title.size())) return false;
-        if (!append_markdown_literal(st, st.doc.html, "<img src=\"") ||
-            !append_html_escaped(st, st.doc.html, image.src) ||
-            !append_markdown_literal(st, st.doc.html, "\" alt=\"")) {
+        if (!ReserveOutput(st, image.src.size()) || !ReserveOutput(st, image.title.size())) return false;
+        if (!AppendMarkdownLiteral(st, st.doc.html, "<img src=\"") || !AppendHtmlEscaped(st, st.doc.html, image.src) ||
+            !AppendMarkdownLiteral(st, st.doc.html, "\" alt=\"")) {
             return false;
         }
         image.emitted = true;
@@ -172,37 +171,37 @@ bool enter_markdown_image(MarkdownRenderState& st, const MD_SPAN_IMG_DETAIL* det
     return true;
 }
 
-bool leave_markdown_image(MarkdownRenderState& st) {
+bool LeaveMarkdownImage(MarkdownRenderState& st) {
     if (st.images.empty()) {
         st.failed = true;
         return false;
     }
     MarkdownActiveImage image = std::move(st.images.back());
     st.images.pop_back();
-    if (!st.images.empty()) return append_markdown_literal(st, st.images.back().alt, image.alt);
+    if (!st.images.empty()) return AppendMarkdownLiteral(st, st.images.back().alt, image.alt);
     if (!image.emitted) return true;
-    if (!append_markdown_literal(st, st.doc.html, "\"") || !append_title_attr(st, image.title) ||
-        !append_markdown_literal(st, st.doc.html, ">")) {
+    if (!AppendMarkdownLiteral(st, st.doc.html, "\"") || !AppendTitleAttr(st, image.title) ||
+        !AppendMarkdownLiteral(st, st.doc.html, ">")) {
         return false;
     }
-    trim_ascii_in_place(image.alt);
+    TrimAsciiInPlace(image.alt);
     st.doc.images.push_back(MarkdownLink{std::move(image.alt), std::move(image.src), std::move(image.title)});
     return true;
 }
 
-bool enter_markdown_link(MarkdownRenderState& st, const MD_SPAN_A_DETAIL* detail) {
+bool EnterMarkdownLink(MarkdownRenderState& st, const MD_SPAN_A_DETAIL* detail) {
     MarkdownActiveLink link;
     if (detail != nullptr) {
-        link.url = decode_markdown_attribute(detail->href);
-        link.title = decode_markdown_attribute(detail->title);
-        link.safe = is_safe_markdown_url(link.url);
+        link.url = DecodeMarkdownAttribute(detail->href);
+        link.title = DecodeMarkdownAttribute(detail->title);
+        link.safe = IsSafeMarkdownUrl(link.url);
     }
     link.emitted = link.safe && st.images.empty();
     if (link.emitted) {
-        if (!reserve_output(st, link.url.size()) || !reserve_output(st, link.title.size())) return false;
-        if (!append_markdown_literal(st, st.doc.html, "<a href=\"") ||
-            !append_html_escaped(st, st.doc.html, link.url) || !append_markdown_literal(st, st.doc.html, "\"") ||
-            !append_title_attr(st, link.title) || !append_markdown_literal(st, st.doc.html, ">")) {
+        if (!ReserveOutput(st, link.url.size()) || !ReserveOutput(st, link.title.size())) return false;
+        if (!AppendMarkdownLiteral(st, st.doc.html, "<a href=\"") || !AppendHtmlEscaped(st, st.doc.html, link.url) ||
+            !AppendMarkdownLiteral(st, st.doc.html, "\"") || !AppendTitleAttr(st, link.title) ||
+            !AppendMarkdownLiteral(st, st.doc.html, ">")) {
             return false;
         }
     }
@@ -210,7 +209,7 @@ bool enter_markdown_link(MarkdownRenderState& st, const MD_SPAN_A_DETAIL* detail
     return true;
 }
 
-bool leave_markdown_link(MarkdownRenderState& st) {
+bool LeaveMarkdownLink(MarkdownRenderState& st) {
     if (st.links.empty()) {
         st.failed = true;
         return false;
@@ -218,76 +217,76 @@ bool leave_markdown_link(MarkdownRenderState& st) {
     MarkdownActiveLink link = std::move(st.links.back());
     st.links.pop_back();
     if (!link.emitted) return true;
-    if (!append_markdown_literal(st, st.doc.html, "</a>")) return false;
-    trim_ascii_in_place(link.label);
+    if (!AppendMarkdownLiteral(st, st.doc.html, "</a>")) return false;
+    TrimAsciiInPlace(link.label);
     st.doc.links.push_back(MarkdownLink{std::move(link.label), std::move(link.url), std::move(link.title)});
     return true;
 }
 
-bool enter_markdown_code_block(MarkdownRenderState& st, const MD_BLOCK_CODE_DETAIL* detail) {
-    if (!append_markdown_literal(st, st.doc.html, "<pre><code")) return false;
+bool EnterMarkdownCodeBlock(MarkdownRenderState& st, const MD_BLOCK_CODE_DETAIL* detail) {
+    if (!AppendMarkdownLiteral(st, st.doc.html, "<pre><code")) return false;
     if (detail != nullptr && detail->lang.text != nullptr && detail->lang.size > 0u) {
-        const Str lang = decode_markdown_attribute(detail->lang);
+        const Str lang = DecodeMarkdownAttribute(detail->lang);
         if (!lang.empty() &&
-            (!append_markdown_literal(st, st.doc.html, " class=\"language-") ||
-             !append_html_escaped(st, st.doc.html, lang) || !append_markdown_literal(st, st.doc.html, "\""))) {
+            (!AppendMarkdownLiteral(st, st.doc.html, " class=\"language-") ||
+             !AppendHtmlEscaped(st, st.doc.html, lang) || !AppendMarkdownLiteral(st, st.doc.html, "\""))) {
             return false;
         }
     }
-    return append_markdown_literal(st, st.doc.html, ">");
+    return AppendMarkdownLiteral(st, st.doc.html, ">");
 }
 
-bool enter_markdown_list_item(MarkdownRenderState& st, const MD_BLOCK_LI_DETAIL* detail) {
+bool EnterMarkdownListItem(MarkdownRenderState& st, const MD_BLOCK_LI_DETAIL* detail) {
     const bool task = detail != nullptr && detail->is_task != 0;
     const bool checked = task && (detail->task_mark == 'x' || detail->task_mark == 'X');
-    if (!task) return append_markdown_literal(st, st.doc.html, "<li>");
-    if (!append_markdown_literal(st, st.doc.html,
-                                 "<li class=\"task-list-item\"><input type=\"checkbox\" "
-                                 "class=\"task-list-item-checkbox\" disabled")) {
+    if (!task) return AppendMarkdownLiteral(st, st.doc.html, "<li>");
+    if (!AppendMarkdownLiteral(st, st.doc.html,
+                               "<li class=\"task-list-item\"><input type=\"checkbox\" "
+                               "class=\"task-list-item-checkbox\" disabled")) {
         return false;
     }
-    if (checked && !append_markdown_literal(st, st.doc.html, " checked")) return false;
-    if (!append_markdown_literal(st, st.doc.html, ">")) return false;
-    request_markdown_text_break(st, 1u);
-    return append_plain(st, checked ? StrView{"[x] "} : StrView{"[ ] "});
+    if (checked && !AppendMarkdownLiteral(st, st.doc.html, " checked")) return false;
+    if (!AppendMarkdownLiteral(st, st.doc.html, ">")) return false;
+    RequestMarkdownTextBreak(st, 1u);
+    return AppendPlain(st, checked ? StrView{"[x] "} : StrView{"[ ] "});
 }
 
-bool enter_markdown_table_cell(MarkdownRenderState& st, MD_BLOCKTYPE type, const MD_BLOCK_TD_DETAIL* detail) {
-    if (!append_markdown_literal(st, st.doc.html, type == MD_BLOCK_TH ? "<th" : "<td")) return false;
+bool EnterMarkdownTableCell(MarkdownRenderState& st, MD_BLOCKTYPE type, const MD_BLOCK_TD_DETAIL* detail) {
+    if (!AppendMarkdownLiteral(st, st.doc.html, type == MD_BLOCK_TH ? "<th" : "<td")) return false;
     if (detail != nullptr) {
         StrView align;
         if (detail->align == MD_ALIGN_LEFT) align = " align=\"left\"";
         if (detail->align == MD_ALIGN_CENTER) align = " align=\"center\"";
         if (detail->align == MD_ALIGN_RIGHT) align = " align=\"right\"";
-        if (!align.empty() && !append_markdown_literal(st, st.doc.html, align)) return false;
+        if (!align.empty() && !AppendMarkdownLiteral(st, st.doc.html, align)) return false;
     }
-    return append_markdown_literal(st, st.doc.html, ">");
+    return AppendMarkdownLiteral(st, st.doc.html, ">");
 }
 
-bool enter_markdown_ordered_list(MarkdownRenderState& st, const MD_BLOCK_OL_DETAIL* ol) {
-    if (ol == nullptr || ol->start == 1u) return append_markdown_literal(st, st.doc.html, "<ol>\n");
-    return append_markdown_literal(st, st.doc.html, "<ol start=\"") && append_decimal(st, ol->start) &&
-           append_markdown_literal(st, st.doc.html, "\">\n");
+bool EnterMarkdownOrderedList(MarkdownRenderState& st, const MD_BLOCK_OL_DETAIL* ol) {
+    if (ol == nullptr || ol->start == 1u) return AppendMarkdownLiteral(st, st.doc.html, "<ol>\n");
+    return AppendMarkdownLiteral(st, st.doc.html, "<ol start=\"") && AppendDecimal(st, ol->start) &&
+           AppendMarkdownLiteral(st, st.doc.html, "\">\n");
 }
 
-bool enter_markdown_heading(MarkdownRenderState& st, const MD_BLOCK_H_DETAIL* h) {
+bool EnterMarkdownHeading(MarkdownRenderState& st, const MD_BLOCK_H_DETAIL* h) {
     const u32 raw_level = h != nullptr ? h->level : 1u;
     const u8 level = static_cast<u8>(std::clamp(raw_level, 1u, 6u));
     st.in_heading = true;
     st.heading_level = level;
     st.heading_text.clear();
-    return append_level_tag(st, "<h", level, ">");
+    return AppendLevelTag(st, "<h", level, ">");
 }
 
-bool leave_markdown_heading(MarkdownRenderState& st) {
+bool LeaveMarkdownHeading(MarkdownRenderState& st) {
     if (!st.in_heading) return true;
-    if (!append_level_tag(st, "</h", st.heading_level, ">\n")) return false;
-    trim_ascii_in_place(st.heading_text);
+    if (!AppendLevelTag(st, "</h", st.heading_level, ">\n")) return false;
+    TrimAsciiInPlace(st.heading_text);
     st.doc.headings.push_back(MarkdownHeading{st.heading_level, std::move(st.heading_text)});
     st.heading_text.clear();
     st.in_heading = false;
     st.heading_level = 0u;
-    request_markdown_text_break(st, 2u);
+    RequestMarkdownTextBreak(st, 2u);
     return true;
 }
 

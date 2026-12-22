@@ -19,16 +19,16 @@ constexpr f32 kLumaG = 0.7152f;
 constexpr f32 kLumaB = 0.0722f;
 constexpr f32 kInvByte = 1.0f / 255.0f;
 
-[[nodiscard]] const core::FormatRegistry& image_registry() {
+[[nodiscard]] const core::FormatRegistry& ImageRegistry() {
     static const auto registry = [] {
         auto reg = std::make_unique<core::FormatRegistry>();
-        core::register_standard_format_adapters(*reg);
+        core::RegisterStandardFormatAdapters(*reg);
         return reg;
     }();
     return *registry;
 }
 
-[[nodiscard]] bool split_dir_and_stem(StrView normalized, StrView& out_dir, StrView& out_stem) noexcept {
+[[nodiscard]] bool SplitDirAndStem(StrView normalized, StrView& out_dir, StrView& out_stem) noexcept {
     const usize slash = normalized.rfind('/');
     StrView filename = normalized;
     if (slash != StrView::npos) {
@@ -48,13 +48,13 @@ constexpr f32 kInvByte = 1.0f / 255.0f;
 
 } // namespace
 
-Opt<Str> resolve_brightmap_path(const io::vfs& vfs, StrView diffuse_path) {
-    const auto normalized = io::normalize_path(diffuse_path);
+Opt<Str> ResolveBrightmapPath(const io::Vfs& vfs, StrView diffuse_path) {
+    const auto normalized = io::NormalizePath(diffuse_path);
     if (!normalized.has_value()) return std::nullopt;
 
     StrView dir;
     StrView stem;
-    if (!split_dir_and_stem(*normalized, dir, stem)) return std::nullopt;
+    if (!SplitDirAndStem(*normalized, dir, stem)) return std::nullopt;
 
     Str candidate;
     candidate.reserve(dir.size() + stem.size() + kBrightmapSuffixes[1].size());
@@ -62,7 +62,7 @@ Opt<Str> resolve_brightmap_path(const io::vfs& vfs, StrView diffuse_path) {
         candidate.assign(dir);
         candidate.append(stem);
         candidate.append(suffix);
-        const auto info = vfs.stat(candidate);
+        const auto info = vfs.Stat(candidate);
         if (info.has_value() && !info->directory) {
             return candidate;
         }
@@ -70,22 +70,22 @@ Opt<Str> resolve_brightmap_path(const io::vfs& vfs, StrView diffuse_path) {
     return std::nullopt;
 }
 
-Opt<BrightmapImage> load_companion_brightmap(const io::vfs& vfs, StrView diffuse_path, usize max_bytes) {
+Opt<BrightmapImage> LoadCompanionBrightmap(const io::Vfs& vfs, StrView diffuse_path, usize max_bytes) {
     if (max_bytes == 0u) return std::nullopt;
 
-    const auto resolved = resolve_brightmap_path(vfs, diffuse_path);
+    const auto resolved = ResolveBrightmapPath(vfs, diffuse_path);
     if (!resolved.has_value()) return std::nullopt;
 
-    const auto file = vfs.open(*resolved);
+    const auto file = vfs.Open(*resolved);
     if (!file.has_value() || *file == nullptr) return std::nullopt;
 
     const u64 file_size = (*file)->size();
     if (file_size == 0u || file_size > static_cast<u64>(max_bytes)) return std::nullopt;
 
     std::vector<byte> raw(static_cast<usize>(file_size));
-    if (!io::read_exact(**file, 0u, raw).has_value()) return std::nullopt;
+    if (!io::ReadExact(**file, 0u, raw).has_value()) return std::nullopt;
 
-    const auto payload = image_registry().decode(core::kFormatPng, ByteSpan{raw});
+    const auto payload = ImageRegistry().Decode(core::kFormatPng, ByteSpan{raw});
     if (!payload.has_value() || payload->custom == nullptr) return std::nullopt;
 
     const auto decoded = std::static_pointer_cast<const core::DecodedImage>(payload->custom);
@@ -104,7 +104,7 @@ Opt<BrightmapImage> load_companion_brightmap(const io::vfs& vfs, StrView diffuse
     return out;
 }
 
-Vec3 extract_emissive_tint(const BrightmapImage& img) noexcept {
+Vec3 ExtractEmissiveTint(const BrightmapImage& img) noexcept {
     if (img.width == 0u || img.height == 0u) return Vec3{0.0f};
     const u64 pixels = static_cast<u64>(img.width) * img.height;
     if (pixels > static_cast<u64>(std::numeric_limits<usize>::max() / 4u)) return Vec3{0.0f};
@@ -138,9 +138,9 @@ Vec3 extract_emissive_tint(const BrightmapImage& img) noexcept {
     };
 }
 
-void apply_brightmap_emissive(Vec3& emissive_color, f32& emissive_intensity, const BrightmapImage& img,
-                              f32 intensity_scale) noexcept {
-    const Vec3 tint = extract_emissive_tint(img);
+void ApplyBrightmapEmissive(Vec3& emissive_color, f32& emissive_intensity, const BrightmapImage& img,
+                            f32 intensity_scale) noexcept {
+    const Vec3 tint = ExtractEmissiveTint(img);
     const f32 luma = kLumaR * tint.x + kLumaG * tint.y + kLumaB * tint.z;
     const f32 safe_scale = (std::isfinite(intensity_scale) && intensity_scale > 0.0f) ? intensity_scale : 0.0f;
     emissive_color = tint;

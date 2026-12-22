@@ -11,55 +11,55 @@ namespace bof3::retail {
 namespace {
 
 using namespace wire;
-constexpr u32 magic = 0x53455170; // pQES
-constexpr std::byte end_marker[]{std::byte{0xff}, std::byte{0x2f}, std::byte{}};
+constexpr u32 kMagic = 0x53455170; // pQES
+constexpr std::byte kEndMarker[]{std::byte{0xff}, std::byte{0x2f}, std::byte{}};
 
-void check(bool valid) {
+void Check(bool valid) {
     if (!valid) throw std::runtime_error("invalid SEP package");
 }
 
-void validate(const Sequence& seq) {
-    check(seq.ticks_per_quarter && seq.microseconds_per_quarter && seq.microseconds_per_quarter <= 0xffffff);
-    check(std::in_range<u32>(seq.score.size()) && seq.score.size() >= std::size(end_marker) &&
-          std::ranges::equal(std::span{seq.score}.last(std::size(end_marker)), end_marker));
+void Validate(const Sequence& seq) {
+    Check(seq.ticks_per_quarter && seq.microseconds_per_quarter && seq.microseconds_per_quarter <= 0xffffff);
+    Check(std::in_range<u32>(seq.score.size()) && seq.score.size() >= std::size(kEndMarker) &&
+          std::ranges::equal(std::span{seq.score}.last(std::size(kEndMarker)), kEndMarker));
 }
 
 } // namespace
 
-SequencePackage parse_sep(Bytes bytes) {
-    check(read32(bytes, 0) == magic && read16(bytes, 4) == 0);
+SequencePackage ParseSep(Bytes bytes) {
+    Check(Read32(bytes, 0) == kMagic && Read16(bytes, 4) == 0);
     bytes = bytes.subspan(6);
     std::vector<Sequence> sequences;
     while (!bytes.empty()) {
-        auto size = std::byteswap(read32(bytes, 9));
-        check(size <= bytes.size() - 13);
+        auto size = std::byteswap(Read32(bytes, 9));
+        Check(size <= bytes.size() - 13);
         auto score = bytes.subspan(13, size);
-        sequences.push_back({std::byteswap(read16(bytes, 0)),
-                             std::byteswap(read16(bytes, 2)),
-                             std::byteswap(read32(bytes, 4)) >> 8,
-                             octet(bytes, 7),
-                             octet(bytes, 8),
+        sequences.push_back({std::byteswap(Read16(bytes, 0)),
+                             std::byteswap(Read16(bytes, 2)),
+                             std::byteswap(Read32(bytes, 4)) >> 8,
+                             Octet(bytes, 7),
+                             Octet(bytes, 8),
                              {score.begin(), score.end()}});
-        validate(sequences.back());
+        Validate(sequences.back());
         bytes = bytes.subspan(13 + score.size());
     }
-    check(!sequences.empty());
+    Check(!sequences.empty());
     return {std::move(sequences)};
 }
 
-Buffer encode_sep(const SequencePackage& package) {
-    check(!package.sequences.empty());
+Buffer EncodeSep(const SequencePackage& package) {
+    Check(!package.sequences.empty());
     Buffer out;
-    put32(out, magic);
-    put16(out, 0);
+    Put32(out, kMagic);
+    Put16(out, 0);
     for (const auto& seq : package.sequences) {
-        validate(seq);
-        put16(out, std::byteswap(seq.id));
-        put16(out, std::byteswap(seq.ticks_per_quarter));
-        put32(out, std::byteswap((seq.microseconds_per_quarter << 8) | seq.beats));
+        Validate(seq);
+        Put16(out, std::byteswap(seq.id));
+        Put16(out, std::byteswap(seq.ticks_per_quarter));
+        Put32(out, std::byteswap((seq.microseconds_per_quarter << 8) | seq.beats));
         out.push_back(std::byte{seq.denominator_power});
-        put32(out, std::byteswap(static_cast<u32>(seq.score.size())));
-        append(out, seq.score);
+        Put32(out, std::byteswap(static_cast<u32>(seq.score.size())));
+        Append(out, seq.score);
     }
     return out;
 }

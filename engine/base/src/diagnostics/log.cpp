@@ -36,7 +36,7 @@ spdlog::sink_ptr g_stderr_sink;
 spdlog::sink_ptr g_file_sink;
 std::shared_ptr<spdlog::logger> g_logger;
 
-spdlog::level::level_enum to_spdlog_level(LogLevel level) noexcept {
+spdlog::level::level_enum ToSpdlogLevel(LogLevel level) noexcept {
     switch (level) {
     case LogLevel::Trace:
         return spdlog::level::trace;
@@ -54,7 +54,7 @@ spdlog::level::level_enum to_spdlog_level(LogLevel level) noexcept {
     return spdlog::level::info;
 }
 
-std::shared_ptr<spdlog::logger> ensure_logger_locked() {
+std::shared_ptr<spdlog::logger> EnsureLoggerLocked() {
     if (!g_stderr_sink) {
         g_stderr_sink = std::make_shared<spdlog::sinks::stderr_color_sink_mt>();
     }
@@ -69,22 +69,22 @@ std::shared_ptr<spdlog::logger> ensure_logger_locked() {
     return g_logger;
 }
 
-[[nodiscard]] u64 monotonic_now_ns() noexcept {
+[[nodiscard]] u64 MonotonicNowNs() noexcept {
     const auto now = std::chrono::steady_clock::now().time_since_epoch();
     const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
     return ns > 0 ? static_cast<u64>(ns) : 0u;
 }
 
-void write_to_file_and_stderr(const LogRecord& rec, ZStrView category_override) noexcept {
+void WriteToFileAndStderr(const LogRecord& rec, ZStrView category_override) noexcept {
     const ZStrView cat = category_override.empty() ? rec.channel_name : category_override;
     try {
         std::shared_ptr<spdlog::logger> logger;
         {
             std::lock_guard lock(g_spdlog_mutex);
-            logger = ensure_logger_locked();
+            logger = EnsureLoggerLocked();
         }
         if (logger) {
-            logger->log(to_spdlog_level(rec.level), "[{}] {}", cat.view(), rec.message.view());
+            logger->log(ToSpdlogLevel(rec.level), "[{}] {}", cat.View(), rec.message.View());
         }
     } catch (...) {
         std::fprintf(stderr, "[%.*s] [%.*s] %.*s\n", static_cast<int>(rec.level_name.size()), rec.level_name.data(),
@@ -93,15 +93,15 @@ void write_to_file_and_stderr(const LogRecord& rec, ZStrView category_override) 
     }
 }
 
-void dispatch_record(LogChannel channel, LogLevel level, ZStrView category_override, ZStrView zmsg, cstr file,
-                     u32 line) noexcept {
+void DispatchRecord(LogChannel channel, LogLevel level, ZStrView category_override, ZStrView zmsg, cstr file,
+                    u32 line) noexcept {
     const LogRecord rec{
-        monotonic_now_ns(),
+        MonotonicNowNs(),
         g_log_sequence.fetch_add(1, std::memory_order_relaxed) + 1u,
         channel,
         level,
-        log_channel_name(channel),
-        log_level_name(level),
+        LogChannelName(channel),
+        LogLevelName(level),
         zmsg,
         file,
         line,
@@ -121,19 +121,19 @@ void dispatch_record(LogChannel channel, LogLevel level, ZStrView category_overr
         }
     }
 
-    write_to_file_and_stderr(rec, category_override);
+    WriteToFileAndStderr(rec, category_override);
 }
 
-void emit_with_buffer(LogChannel channel, LogLevel level, ZStrView category_override, StrView message, cstr file,
-                      u32 line) noexcept {
+void EmitWithBuffer(LogChannel channel, LogLevel level, ZStrView category_override, StrView message, cstr file,
+                    u32 line) noexcept {
     SmallStr<512> stack_buf{};
-    if (stack_buf.assign(message)) {
-        dispatch_record(channel, level, category_override, stack_buf.zview(), file, line);
+    if (stack_buf.Assign(message)) {
+        DispatchRecord(channel, level, category_override, stack_buf.Zview(), file, line);
         return;
     }
     try {
         std::string heap_buf(message);
-        dispatch_record(channel, level, category_override, ZStrView{heap_buf}, file, line);
+        DispatchRecord(channel, level, category_override, ZStrView{heap_buf}, file, line);
     } catch (...) {
         std::fputs("[ERROR] [engine] log heap allocation failed\n", stderr);
     }
@@ -141,14 +141,14 @@ void emit_with_buffer(LogChannel channel, LogLevel level, ZStrView category_over
 
 } // namespace
 
-void set_structured_log_sink(StructuredLogSink sink, void* user_data) noexcept {
+void SetStructuredLogSink(StructuredLogSink sink, void* user_data) noexcept {
     std::lock_guard lock(g_sink_mutex);
     g_structured_sink = sink;
     g_structured_sink_ud = sink != nullptr ? user_data : nullptr;
     g_has_structured_sink.store(sink != nullptr, std::memory_order_release);
 }
 
-bool set_log_file(StrView path) noexcept {
+bool SetLogFile(StrView path) noexcept {
     std::lock_guard lock(g_spdlog_mutex);
     g_file_sink.reset();
     g_logger.reset();
@@ -156,7 +156,7 @@ bool set_log_file(StrView path) noexcept {
     try {
         const Str path_str(path);
         g_file_sink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(path_str, false);
-        (void)ensure_logger_locked();
+        (void)EnsureLoggerLocked();
         return true;
     } catch (...) {
         g_file_sink.reset();
@@ -164,36 +164,36 @@ bool set_log_file(StrView path) noexcept {
     }
 }
 
-void close_log_file() noexcept {
+void CloseLogFile() noexcept {
     std::lock_guard lock(g_spdlog_mutex);
     if (g_logger) g_logger->flush();
     g_file_sink.reset();
     g_logger.reset();
 }
 
-void set_log_level(LogLevel min_level) noexcept {
+void SetLogLevel(LogLevel min_level) noexcept {
     g_global_level.store(static_cast<u8>(min_level), std::memory_order_release);
 }
 
-LogLevel get_log_level() noexcept {
+LogLevel GetLogLevel() noexcept {
     return static_cast<LogLevel>(g_global_level.load(std::memory_order_acquire));
 }
 
-void set_channel_log_level(LogChannel channel, LogLevel min_level) noexcept {
+void SetChannelLogLevel(LogChannel channel, LogLevel min_level) noexcept {
     const auto idx = static_cast<usize>(channel);
     if (idx < kLogChannelCount) {
         g_channel_levels[idx].store(static_cast<u8>(min_level), std::memory_order_release);
     }
 }
 
-void clear_channel_log_level(LogChannel channel) noexcept {
+void ClearChannelLogLevel(LogChannel channel) noexcept {
     const auto idx = static_cast<usize>(channel);
     if (idx < kLogChannelCount) {
         g_channel_levels[idx].store(kInheritLevel, std::memory_order_release);
     }
 }
 
-Opt<LogLevel> get_channel_log_level(LogChannel channel) noexcept {
+Opt<LogLevel> GetChannelLogLevel(LogChannel channel) noexcept {
     const auto idx = static_cast<usize>(channel);
     if (idx >= kLogChannelCount) return std::nullopt;
     const u8 raw = g_channel_levels[idx].load(std::memory_order_acquire);
@@ -201,7 +201,7 @@ Opt<LogLevel> get_channel_log_level(LogChannel channel) noexcept {
     return static_cast<LogLevel>(raw);
 }
 
-LogLevel effective_log_level(LogChannel channel) noexcept {
+LogLevel EffectiveLogLevel(LogChannel channel) noexcept {
     const auto idx = static_cast<usize>(channel);
     if (idx < kLogChannelCount) {
         const u8 raw = g_channel_levels[idx].load(std::memory_order_acquire);
@@ -212,30 +212,30 @@ LogLevel effective_log_level(LogChannel channel) noexcept {
     return static_cast<LogLevel>(g_global_level.load(std::memory_order_acquire));
 }
 
-void reset_log_levels() noexcept {
+void ResetLogLevels() noexcept {
     g_global_level.store(static_cast<u8>(LogLevel::Info), std::memory_order_release);
     for (auto& lvl : g_channel_levels) {
         lvl.store(kInheritLevel, std::memory_order_release);
     }
 }
 
-bool should_log(LogChannel channel, LogLevel level) noexcept {
+bool ShouldLog(LogChannel channel, LogLevel level) noexcept {
     if (level == LogLevel::Off) return false;
-    const LogLevel min_level = effective_log_level(channel);
+    const LogLevel min_level = EffectiveLogLevel(channel);
     if (min_level == LogLevel::Off) return false;
     return static_cast<u8>(level) >= static_cast<u8>(min_level);
 }
 
-void log_emit(LogChannel channel, LogLevel level, StrView message, cstr file, u32 line) noexcept {
-    if (!should_log(channel, level)) return;
-    emit_with_buffer(channel, level, ZStrView{}, message, file, line);
+void LogEmit(LogChannel channel, LogLevel level, StrView message, cstr file, u32 line) noexcept {
+    if (!ShouldLog(channel, level)) return;
+    EmitWithBuffer(channel, level, ZStrView{}, message, file, line);
 }
 
-void log_message(LogLevel level, ZStrView category, StrView message) noexcept {
-    const auto parsed = parse_log_channel(category.view());
+void LogMessage(LogLevel level, ZStrView category, StrView message) noexcept {
+    const auto parsed = ParseLogChannel(category.View());
     const LogChannel channel = parsed.value_or(LogChannel::Engine);
-    if (!should_log(channel, level)) return;
-    emit_with_buffer(channel, level, category, message, nullptr, 0);
+    if (!ShouldLog(channel, level)) return;
+    EmitWithBuffer(channel, level, category, message, nullptr, 0);
 }
 
 } // namespace core

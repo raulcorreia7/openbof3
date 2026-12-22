@@ -50,17 +50,17 @@ struct VirtualEmiOptions {
 };
 
 enum class VirtualEmiErrorCode : u8 {
-    invalid_argument,
-    invalid_path,
-    invalid_overlay,
-    ambiguous_overlay,
-    not_replaceable,
-    oversize_overlay,
-    io_failed,
+    InvalidArgument,
+    InvalidPath,
+    InvalidOverlay,
+    AmbiguousOverlay,
+    NotReplaceable,
+    OversizeOverlay,
+    IoFailed,
 };
 
 struct VirtualEmiError {
-    VirtualEmiErrorCode code = VirtualEmiErrorCode::invalid_argument;
+    VirtualEmiErrorCode code = VirtualEmiErrorCode::InvalidArgument;
     std::string message;
 };
 
@@ -71,7 +71,7 @@ struct EmiSlotClassification {
     const bof3::retail::Format* format = nullptr;
 };
 
-[[nodiscard]] EmiSlotClassification classify_emi_slot(const bof3::retail::EmiEntry& entry);
+[[nodiscard]] EmiSlotClassification ClassifyEmiSlot(const bof3::retail::EmiEntry& entry);
 
 // Applies sparse data-mount overlays at emi/<normalized archive_path>/<decimal slot>.bin from
 // the read-only VFS to an already parsed EMI archive. Overlays may resize a payload and update
@@ -81,8 +81,8 @@ struct EmiSlotClassification {
 // are never executed, and failure returns no partial result. Passing an lvalue copies it before
 // any edit, while std::move avoids that copy.
 [[nodiscard]] std::expected<bof3::retail::EmiArchive, VirtualEmiError>
-resolve_virtual_emi(bof3::retail::EmiArchive base, const io::vfs& files, std::string_view archive_path,
-                    const EmiSlotClassifier& classify, const VirtualEmiOptions& options = {});
+ResolveVirtualEmi(bof3::retail::EmiArchive base, const io::Vfs& files, std::string_view archive_path,
+                  const EmiSlotClassifier& classify, const VirtualEmiOptions& options = {});
 
 struct VirtualEmiResolution {
     bof3::retail::EmiArchive archive;
@@ -92,7 +92,7 @@ struct VirtualEmiResolution {
 // Runs the shared slot policy over the archive, validates each replaced payload with the format
 // and original header shape selected before replacement, and reports the overlay bytes read.
 [[nodiscard]] std::expected<VirtualEmiResolution, VirtualEmiError>
-resolve_policy_virtual_emi(bof3::retail::EmiArchive base, const io::vfs& files, std::string_view archive_path,
-                           const VirtualEmiOptions& options = {});
+ResolvePolicyVirtualEmi(bof3::retail::EmiArchive base, const io::Vfs& files, std::string_view archive_path,
+                        const VirtualEmiOptions& options = {});
 
 } // namespace bof3::importer

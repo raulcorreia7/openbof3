@@ -11,7 +11,7 @@ using std::byte;
 
 namespace {
 
-void synthetic() {
+void Synthetic() {
     std::vector<byte> bytes(105);
     bytes[0] = bytes[1] = byte{1};
     bytes[2] = byte{14};
@@ -35,38 +35,38 @@ void synthetic() {
     bytes[94] = byte{2};
     bytes[99] = byte{0xab};
     bytes[104] = byte{0x41};
-    auto map = parse_area(bytes);
-    const auto& layout = map.layout();
-    require(layout.tiles.at(0).corners[0] == -1, "signed height");
-    require(layout.banks[0].rectangles.at(0).u == 3 && layout.banks[0].quads.at(0)[0].u == 9, "UV order");
-    require(layout.cells.at(0).commands.at(0).operands.at(0) == 0xab000000, "opaque operand");
-    require(encode_area(map) == bytes, "map padding changed");
+    auto map = ParseArea(bytes);
+    const auto& layout = map.Layout();
+    Require(layout.tiles.at(0).corners[0] == -1, "signed height");
+    Require(layout.banks[0].rectangles.at(0).u == 3 && layout.banks[0].quads.at(0)[0].u == 9, "UV order");
+    Require(layout.cells.at(0).commands.at(0).operands.at(0) == 0xab000000, "opaque operand");
+    Require(EncodeArea(map) == bytes, "map padding changed");
     for (core::i32 pos : {0, 2, 4, 6, 20, 32, 36, 40, 42, 74, 76, 80, 84, 90, 94, 100}) {
         auto bad = bytes;
         bad[pos] = byte{33};
-        reject([&] { parse_area(bad); });
+        Reject([&] { ParseArea(bad); });
     }
-    reject([&] { parse_area(std::span(bytes).first(47)); });
+    Reject([&] { ParseArea(std::span(bytes).first(47)); });
     bytes.push_back(byte{});
-    reject([&] { parse_area(bytes); });
+    Reject([&] { ParseArea(bytes); });
 }
 
-void retail(const Disc& bin) {
+void Retail(const Disc& bin) {
     usize tiles = 0;
-    entries<AreaMap>(bin, "area-map", 200, [&](const AreaMap& map) {
-        const auto& layout = map.layout();
-        require(layout.tiles.size() == layout.width * layout.height, "map dimensions");
+    Entries<AreaMap>(bin, "area-map", 200, [&](const AreaMap& map) {
+        const auto& layout = map.Layout();
+        Require(layout.tiles.size() == layout.width * layout.height, "map dimensions");
         tiles += layout.tiles.size();
     });
-    require(tiles == 1263531, "map tile coverage");
+    Require(tiles == 1263531, "map tile coverage");
 }
 
 } // namespace
 
 TEST_CASE("bof3_retail_area") {
-    CHECK_NOTHROW(synthetic());
+    CHECK_NOTHROW(Synthetic());
 }
 
-TEST_CASE("bof3_retail_disc_area" * doctest::skip(corpus::directory() == nullptr)) {
-    CHECK_NOTHROW(retail(corpus::disc()));
+TEST_CASE("bof3_retail_disc_area" * doctest::skip(corpus::Directory() == nullptr)) {
+    CHECK_NOTHROW(Retail(corpus::OpenDisc()));
 }

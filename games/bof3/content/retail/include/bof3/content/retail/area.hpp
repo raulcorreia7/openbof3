@@ -74,15 +74,15 @@ struct MapLayout {
 
 class AreaMap {
 public:
-    const MapLayout& layout() const& { return layout_; }
+    const MapLayout& Layout() const& { return m_layout; }
 
 private:
     AreaMap() = default;
-    MapLayout layout_;
-    friend AreaMap parse_area(std::span<const std::byte>);
+    MapLayout m_layout;
+    friend AreaMap ParseArea(std::span<const std::byte>);
 };
 
-AreaMap parse_area(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_area(const AreaMap& area);
+AreaMap ParseArea(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeArea(const AreaMap& area);
 
 } // namespace bof3::retail

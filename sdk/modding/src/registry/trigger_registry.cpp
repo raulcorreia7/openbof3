@@ -5,19 +5,19 @@
 
 namespace openbof::modding {
 
-TriggerRegistry::Entry* TriggerRegistry::find_live_entry(StrView mod_id, StrView trigger_id) {
+TriggerRegistry::Entry* TriggerRegistry::FindLiveEntry(StrView mod_id, StrView trigger_id) {
     const TriggerKey key{Str(mod_id), Str(trigger_id)};
-    const auto indexed = trigger_to_event_.find(key);
-    if (indexed == trigger_to_event_.end()) return nullptr;
+    const auto indexed = m_trigger_to_event.find(key);
+    if (indexed == m_trigger_to_event.end()) return nullptr;
 
-    for (Entry& entry : pending_entries_) {
+    for (Entry& entry : m_pending_entries) {
         if (entry.alive && entry.spec.mod_id == mod_id && entry.spec.id == trigger_id) {
             return &entry;
         }
     }
 
-    const auto bucket = buckets_.find(indexed->second);
-    if (bucket == buckets_.end()) return nullptr;
+    const auto bucket = m_buckets.find(indexed->second);
+    if (bucket == m_buckets.end()) return nullptr;
     for (Entry& entry : bucket->second.entries) {
         if (entry.alive && entry.spec.mod_id == mod_id && entry.spec.id == trigger_id) {
             return &entry;
@@ -26,11 +26,11 @@ TriggerRegistry::Entry* TriggerRegistry::find_live_entry(StrView mod_id, StrView
     return nullptr;
 }
 
-TriggerRegistry::Entry* TriggerRegistry::find_alive_by_id(StrView trigger_id) {
-    for (Entry& entry : pending_entries_) {
+TriggerRegistry::Entry* TriggerRegistry::FindAliveById(StrView trigger_id) {
+    for (Entry& entry : m_pending_entries) {
         if (entry.alive && entry.spec.id == trigger_id) return &entry;
     }
-    for (auto& [_, bucket] : buckets_) {
+    for (auto& [_, bucket] : m_buckets) {
         for (Entry& entry : bucket.entries) {
             if (entry.alive && entry.spec.id == trigger_id) return &entry;
         }
@@ -38,80 +38,80 @@ TriggerRegistry::Entry* TriggerRegistry::find_alive_by_id(StrView trigger_id) {
     return nullptr;
 }
 
-void TriggerRegistry::index_entry(const TriggerSpec& spec) {
-    trigger_to_event_.insert_or_assign(TriggerKey{spec.mod_id, spec.id}, spec.event_name);
-    IdLookup& lookup = id_lookup_[spec.id];
+void TriggerRegistry::IndexEntry(const TriggerSpec& spec) {
+    m_trigger_to_event.insert_or_assign(TriggerKey{spec.mod_id, spec.id}, spec.event_name);
+    IdLookup& lookup = m_id_lookup[spec.id];
     if (lookup.count == 0) lookup.mod_id = spec.mod_id;
     ++lookup.count;
 }
 
-void TriggerRegistry::unindex_entry(const TriggerSpec& spec) {
-    trigger_to_event_.erase(TriggerKey{spec.mod_id, spec.id});
-    const auto lookup = id_lookup_.find(spec.id);
-    if (lookup == id_lookup_.end()) return;
+void TriggerRegistry::UnindexEntry(const TriggerSpec& spec) {
+    m_trigger_to_event.erase(TriggerKey{spec.mod_id, spec.id});
+    const auto lookup = m_id_lookup.find(spec.id);
+    if (lookup == m_id_lookup.end()) return;
 
     if (lookup->second.count <= 1) {
-        id_lookup_.erase(lookup);
+        m_id_lookup.erase(lookup);
         return;
     }
     --lookup->second.count;
     if (lookup->second.count != 1) return;
 
-    const Entry* remaining = find_alive_by_id(spec.id);
+    const Entry* remaining = FindAliveById(spec.id);
     if (remaining == nullptr) {
-        id_lookup_.erase(lookup);
+        m_id_lookup.erase(lookup);
         return;
     }
     lookup->second.mod_id = remaining->spec.mod_id;
 }
 
-Expected<void, Str> TriggerRegistry::register_trigger(TriggerSpec spec, TriggerCondition condition, ActionFn action) {
+Expected<void, Str> TriggerRegistry::RegisterTrigger(TriggerSpec spec, TriggerCondition condition, ActionFn action) {
     if (spec.id.empty()) return std::unexpected(Str{"trigger id must not be empty"});
     if (spec.event_name.empty()) return std::unexpected(Str{"trigger event_name must not be empty"});
     if (!action) return std::unexpected(Str{"trigger action must not be empty"});
 
-    (void)unregister_scoped(spec.mod_id, spec.id);
-    Entry entry{std::move(spec), std::move(condition), std::move(action), ++next_seq_, false, {}, true};
+    (void)UnregisterScoped(spec.mod_id, spec.id);
+    Entry entry{std::move(spec), std::move(condition), std::move(action), ++m_next_seq, false, {}, true};
 
-    if (dispatch_depth_ > 0) {
-        pending_entries_.push_back(std::move(entry));
-        index_entry(pending_entries_.back().spec);
+    if (m_dispatch_depth > 0) {
+        m_pending_entries.push_back(std::move(entry));
+        IndexEntry(m_pending_entries.back().spec);
         return {};
     }
 
-    EventBucket& bucket = buckets_[entry.spec.event_name];
+    EventBucket& bucket = m_buckets[entry.spec.event_name];
     bucket.entries.push_back(std::move(entry));
     bucket.dirty = true;
-    index_entry(bucket.entries.back().spec);
+    IndexEntry(bucket.entries.back().spec);
     return {};
 }
 
-bool TriggerRegistry::unregister_scoped(StrView mod_id, StrView trigger_id) {
+bool TriggerRegistry::UnregisterScoped(StrView mod_id, StrView trigger_id) {
     const TriggerKey key{Str(mod_id), Str(trigger_id)};
-    const auto indexed = trigger_to_event_.find(key);
-    if (indexed == trigger_to_event_.end()) return false;
+    const auto indexed = m_trigger_to_event.find(key);
+    if (indexed == m_trigger_to_event.end()) return false;
     const Str event_name = indexed->second;
 
     bool found_pending = false;
-    for (Entry& entry : pending_entries_) {
+    for (Entry& entry : m_pending_entries) {
         if (!entry.alive || entry.spec.mod_id != mod_id || entry.spec.id != trigger_id) continue;
         entry.alive = false;
-        unindex_entry(entry.spec);
+        UnindexEntry(entry.spec);
         found_pending = true;
         break;
     }
     if (found_pending) {
-        if (dispatch_depth_ == 0) {
-            std::erase_if(pending_entries_, [](const Entry& entry) { return !entry.alive; });
+        if (m_dispatch_depth == 0) {
+            std::erase_if(m_pending_entries, [](const Entry& entry) { return !entry.alive; });
         } else {
-            deferred_cleanup_ = true;
+            m_deferred_cleanup = true;
         }
         return true;
     }
 
-    const auto bucket = buckets_.find(event_name);
-    if (bucket == buckets_.end()) {
-        trigger_to_event_.erase(key);
+    const auto bucket = m_buckets.find(event_name);
+    if (bucket == m_buckets.end()) {
+        m_trigger_to_event.erase(key);
         return false;
     }
 
@@ -120,137 +120,137 @@ bool TriggerRegistry::unregister_scoped(StrView mod_id, StrView trigger_id) {
         Entry& entry = entries[i];
         if (!entry.alive || entry.spec.mod_id != mod_id || entry.spec.id != trigger_id) continue;
         entry.alive = false;
-        unindex_entry(entry.spec);
-        if (dispatch_depth_ == 0) {
+        UnindexEntry(entry.spec);
+        if (m_dispatch_depth == 0) {
             entries.erase(entries.begin() + static_cast<isize>(i));
-            if (entries.empty()) buckets_.erase(bucket);
+            if (entries.empty()) m_buckets.erase(bucket);
         } else {
-            deferred_cleanup_ = true;
+            m_deferred_cleanup = true;
         }
         return true;
     }
 
-    trigger_to_event_.erase(key);
+    m_trigger_to_event.erase(key);
     return false;
 }
 
-bool TriggerRegistry::unregister(StrView mod_id, StrView trigger_id) {
-    return unregister_scoped(mod_id, trigger_id);
+bool TriggerRegistry::Unregister(StrView mod_id, StrView trigger_id) {
+    return UnregisterScoped(mod_id, trigger_id);
 }
 
-bool TriggerRegistry::unregister(StrView trigger_id) {
-    const auto lookup = id_lookup_.find(trigger_id);
-    if (lookup == id_lookup_.end() || lookup->second.count != 1) return false;
+bool TriggerRegistry::Unregister(StrView trigger_id) {
+    const auto lookup = m_id_lookup.find(trigger_id);
+    if (lookup == m_id_lookup.end() || lookup->second.count != 1) return false;
     const Str mod_id = lookup->second.mod_id;
-    return unregister_scoped(mod_id, trigger_id);
+    return UnregisterScoped(mod_id, trigger_id);
 }
 
-usize TriggerRegistry::unregister_mod(StrView mod_id) {
+usize TriggerRegistry::UnregisterMod(StrView mod_id) {
     usize removed = 0;
-    for (auto it = buckets_.begin(); it != buckets_.end();) {
+    for (auto it = m_buckets.begin(); it != m_buckets.end();) {
         auto& entries = it->second.entries;
         for (Entry& entry : entries) {
             if (!entry.alive || entry.spec.mod_id != mod_id) continue;
             entry.alive = false;
-            unindex_entry(entry.spec);
+            UnindexEntry(entry.spec);
             ++removed;
         }
-        if (dispatch_depth_ == 0) {
+        if (m_dispatch_depth == 0) {
             std::erase_if(entries, [](const Entry& entry) { return !entry.alive; });
             if (entries.empty()) {
-                it = buckets_.erase(it);
+                it = m_buckets.erase(it);
                 continue;
             }
         }
         ++it;
     }
 
-    for (Entry& entry : pending_entries_) {
+    for (Entry& entry : m_pending_entries) {
         if (!entry.alive || entry.spec.mod_id != mod_id) continue;
         entry.alive = false;
-        unindex_entry(entry.spec);
+        UnindexEntry(entry.spec);
         ++removed;
     }
-    if (dispatch_depth_ == 0) {
-        std::erase_if(pending_entries_, [](const Entry& entry) { return !entry.alive; });
+    if (m_dispatch_depth == 0) {
+        std::erase_if(m_pending_entries, [](const Entry& entry) { return !entry.alive; });
     } else if (removed > 0) {
-        deferred_cleanup_ = true;
+        m_deferred_cleanup = true;
     }
     return removed;
 }
 
-bool TriggerRegistry::set_enabled_scoped(StrView mod_id, StrView trigger_id, bool enabled) {
-    Entry* entry = find_live_entry(mod_id, trigger_id);
+bool TriggerRegistry::SetEnabledScoped(StrView mod_id, StrView trigger_id, bool enabled) {
+    Entry* entry = FindLiveEntry(mod_id, trigger_id);
     if (entry == nullptr) return false;
     entry->spec.enabled = enabled;
     return true;
 }
 
-bool TriggerRegistry::set_enabled(StrView mod_id, StrView trigger_id, bool enabled) {
-    return set_enabled_scoped(mod_id, trigger_id, enabled);
+bool TriggerRegistry::SetEnabled(StrView mod_id, StrView trigger_id, bool enabled) {
+    return SetEnabledScoped(mod_id, trigger_id, enabled);
 }
 
-bool TriggerRegistry::set_enabled(StrView trigger_id, bool enabled) {
-    const auto lookup = id_lookup_.find(trigger_id);
-    if (lookup == id_lookup_.end() || lookup->second.count != 1) return false;
+bool TriggerRegistry::SetEnabled(StrView trigger_id, bool enabled) {
+    const auto lookup = m_id_lookup.find(trigger_id);
+    if (lookup == m_id_lookup.end() || lookup->second.count != 1) return false;
     const Str mod_id = lookup->second.mod_id;
-    return set_enabled_scoped(mod_id, trigger_id, enabled);
+    return SetEnabledScoped(mod_id, trigger_id, enabled);
 }
 
-bool TriggerRegistry::reset_scoped(StrView mod_id, StrView trigger_id) {
-    Entry* entry = find_live_entry(mod_id, trigger_id);
+bool TriggerRegistry::ResetScoped(StrView mod_id, StrView trigger_id) {
+    Entry* entry = FindLiveEntry(mod_id, trigger_id);
     if (entry == nullptr) return false;
     entry->fired_once = false;
     entry->last_fired_tick.reset();
     return true;
 }
 
-bool TriggerRegistry::reset(StrView mod_id, StrView trigger_id) {
-    return reset_scoped(mod_id, trigger_id);
+bool TriggerRegistry::Reset(StrView mod_id, StrView trigger_id) {
+    return ResetScoped(mod_id, trigger_id);
 }
 
-bool TriggerRegistry::reset(StrView trigger_id) {
-    const auto lookup = id_lookup_.find(trigger_id);
-    if (lookup == id_lookup_.end() || lookup->second.count != 1) return false;
+bool TriggerRegistry::Reset(StrView trigger_id) {
+    const auto lookup = m_id_lookup.find(trigger_id);
+    if (lookup == m_id_lookup.end() || lookup->second.count != 1) return false;
     const Str mod_id = lookup->second.mod_id;
-    return reset_scoped(mod_id, trigger_id);
+    return ResetScoped(mod_id, trigger_id);
 }
 
-usize TriggerRegistry::count() const noexcept {
-    return trigger_to_event_.size();
+usize TriggerRegistry::Count() const noexcept {
+    return m_trigger_to_event.size();
 }
 
-usize TriggerRegistry::count_for_event(StrView event_name) const noexcept {
+usize TriggerRegistry::CountForEvent(StrView event_name) const noexcept {
     usize count = 0;
-    const auto it = buckets_.find(event_name);
-    if (it != buckets_.end()) {
+    const auto it = m_buckets.find(event_name);
+    if (it != m_buckets.end()) {
         for (const Entry& entry : it->second.entries) {
             if (entry.alive) ++count;
         }
     }
-    for (const Entry& entry : pending_entries_) {
+    for (const Entry& entry : m_pending_entries) {
         if (entry.alive && entry.spec.event_name == event_name) ++count;
     }
     return count;
 }
 
 void TriggerRegistry::clear() {
-    if (dispatch_depth_ > 0) {
-        for (auto& [_, bucket] : buckets_) {
+    if (m_dispatch_depth > 0) {
+        for (auto& [_, bucket] : m_buckets) {
             for (Entry& entry : bucket.entries) entry.alive = false;
         }
-        for (Entry& entry : pending_entries_) entry.alive = false;
-        trigger_to_event_.clear();
-        id_lookup_.clear();
-        deferred_cleanup_ = true;
+        for (Entry& entry : m_pending_entries) entry.alive = false;
+        m_trigger_to_event.clear();
+        m_id_lookup.clear();
+        m_deferred_cleanup = true;
         return;
     }
 
-    buckets_.clear();
-    pending_entries_.clear();
-    trigger_to_event_.clear();
-    id_lookup_.clear();
-    deferred_cleanup_ = false;
+    m_buckets.clear();
+    m_pending_entries.clear();
+    m_trigger_to_event.clear();
+    m_id_lookup.clear();
+    m_deferred_cleanup = false;
 }
 
 } // namespace openbof::modding

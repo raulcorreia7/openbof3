@@ -17,7 +17,7 @@ constexpr usize kXaSubheaderBytes = 8u;
 constexpr usize kXaSubheaderCopyOffset = 4u;
 constexpr usize kXaPayloadBytes = 2328u;
 
-void validate(const XaSector& sector) {
+void Validate(const XaSector& sector) {
     // Video, audio and data are mutually exclusive. Padding can have none.
     if (std::popcount(sector.submode & kXaModeMask) > 1) throw std::runtime_error("conflicting XA sector flags");
     if ((sector.submode & kXaAudioFlag) &&
@@ -27,25 +27,25 @@ void validate(const XaSector& sector) {
 
 } // namespace
 
-XaSector parse_xa(wire::Bytes bytes) {
-    if (bytes.size() != kXaSectorSizeBytes || wire::read32(bytes, 0) != wire::read32(bytes, kXaSubheaderCopyOffset))
+XaSector ParseXa(wire::Bytes bytes) {
+    if (bytes.size() != kXaSectorSizeBytes || wire::Read32(bytes, 0) != wire::Read32(bytes, kXaSubheaderCopyOffset))
         throw std::runtime_error("invalid XA sector size or subheader copy");
     std::array<std::byte, kXaPayloadBytes> data;
     std::ranges::copy(bytes.subspan(kXaSubheaderBytes), data.begin());
-    XaSector sector{wire::octet(bytes, 0), wire::octet(bytes, 1), wire::octet(bytes, 2), wire::octet(bytes, 3), data};
-    validate(sector);
+    XaSector sector{wire::Octet(bytes, 0), wire::Octet(bytes, 1), wire::Octet(bytes, 2), wire::Octet(bytes, 3), data};
+    Validate(sector);
     return sector;
 }
 
-wire::Buffer encode_xa(const XaSector& sector) {
-    validate(sector);
+wire::Buffer EncodeXa(const XaSector& sector) {
+    Validate(sector);
     std::byte header[]{std::byte{sector.file}, std::byte{sector.channel}, std::byte{sector.submode},
                        std::byte{sector.coding}};
     wire::Buffer out;
     out.reserve(kXaSectorSizeBytes);
-    wire::append(out, header);
-    wire::append(out, header);
-    wire::append(out, sector.data);
+    wire::Append(out, header);
+    wire::Append(out, header);
+    wire::Append(out, sector.data);
     return out;
 }
 

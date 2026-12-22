@@ -29,11 +29,11 @@ struct Heightfield {
     Vec3 origin{0.0f, 0.0f, 0.0f};
     std::vector<f32> heights;
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return width >= 2 && depth >= 2 && cell_size > 0.0f && heights.size() == static_cast<usize>(width) * depth;
     }
-    [[nodiscard]] f32 sample_height(f32 x, f32 z) const noexcept;
-    [[nodiscard]] Vec3 sample_normal(f32 x, f32 z) const noexcept;
+    [[nodiscard]] f32 SampleHeight(f32 x, f32 z) const noexcept;
+    [[nodiscard]] Vec3 SampleNormal(f32 x, f32 z) const noexcept;
 };
 
 struct StaticCollider {
@@ -106,40 +106,40 @@ public:
     PhysicsWorld(PhysicsWorld&&) noexcept;
     PhysicsWorld& operator=(PhysicsWorld&&) noexcept;
 
-    [[nodiscard]] static cstr backend_name() noexcept;
+    [[nodiscard]] static cstr BackendName() noexcept;
 
-    void set_heightfield(Heightfield hf);
-    [[nodiscard]] u32 add_static_box(const Aabb& bounds, u32 layer = 1);
-    [[nodiscard]] u32 create_rigid_body(const RigidBodyDesc& desc);
-    [[nodiscard]] Opt<Vec3> body_position(u32 body_id) const noexcept;
+    void SetHeightfield(Heightfield hf);
+    [[nodiscard]] u32 AddStaticBox(const Aabb& bounds, u32 layer = 1);
+    [[nodiscard]] u32 CreateRigidBody(const RigidBodyDesc& desc);
+    [[nodiscard]] Opt<Vec3> BodyPosition(u32 body_id) const noexcept;
 
-    [[nodiscard]] u32 create_character(const CharacterBody& initial);
-    [[nodiscard]] CharacterBody* character(u32 id) noexcept;
-    [[nodiscard]] const CharacterBody* character(u32 id) const noexcept;
+    [[nodiscard]] u32 CreateCharacter(const CharacterBody& initial);
+    [[nodiscard]] CharacterBody* Character(u32 id) noexcept;
+    [[nodiscard]] const CharacterBody* Character(u32 id) const noexcept;
 
-    [[nodiscard]] RayHit raycast(Vec3 origin, Vec3 direction, f32 max_distance) const;
-    [[nodiscard]] std::vector<u32> overlap_aabb(const Aabb& query) const;
+    [[nodiscard]] RayHit Raycast(Vec3 origin, Vec3 direction, f32 max_distance) const;
+    [[nodiscard]] std::vector<u32> OverlapAabb(const Aabb& query) const;
 
-    void step(f32 dt, Span<const std::pair<u32, CharacterInput>> inputs = {});
+    void Step(f32 dt, Span<const std::pair<u32, CharacterInput>> inputs = {});
 
-    [[nodiscard]] PhysicsSnapshot snapshot() const;
-    void restore(const PhysicsSnapshot& snap);
+    [[nodiscard]] PhysicsSnapshot Snapshot() const;
+    void Restore(const PhysicsSnapshot& snap);
 
-    [[nodiscard]] u64 tick_index() const noexcept { return tick_index_; }
-    [[nodiscard]] u64 state_hash() const noexcept;
+    [[nodiscard]] u64 TickIndex() const noexcept { return m_tick_index; }
+    [[nodiscard]] u64 StateHash() const noexcept;
 
 private:
     struct Impl;
 
-    void resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) const noexcept;
+    void ResolveCharacterBoxes(CharacterBody& ch, Vec3 move_delta) const noexcept;
 
-    std::unique_ptr<Impl> impl_;
-    Heightfield heightfield_{};
-    std::vector<StaticCollider> static_boxes_;
-    std::vector<CharacterBody> characters_;
-    u32 next_box_id_ = 1;
-    u32 next_char_id_ = 1;
-    u64 tick_index_ = 0;
+    std::unique_ptr<Impl> m_impl;
+    Heightfield m_heightfield{};
+    std::vector<StaticCollider> m_static_boxes;
+    std::vector<CharacterBody> m_characters;
+    u32 m_next_box_id = 1;
+    u32 m_next_char_id = 1;
+    u64 m_tick_index = 0;
 };
 
 } // namespace sim

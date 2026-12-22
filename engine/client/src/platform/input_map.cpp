@@ -82,66 +82,67 @@ constexpr std::pair<SDL_GamepadButton, InputKeyBits> kDefaultGamepadButtons[] = 
 
 } // namespace
 
-void InputActionMap::reset_defaults() {
-    key_bindings_.assign(std::begin(kDefaultKeyBindings), std::end(kDefaultKeyBindings));
-    gamepad_bindings_.clear();
+void InputActionMap::ResetDefaults() {
+    m_key_bindings.assign(std::begin(kDefaultKeyBindings), std::end(kDefaultKeyBindings));
+    m_gamepad_bindings.clear();
 #if defined(ENGINE_HAS_SDL3)
     for (const auto& [button, bit] : kDefaultGamepadButtons) {
-        gamepad_bindings_.emplace_back(static_cast<u32>(button), static_cast<u32>(bit));
+        m_gamepad_bindings.emplace_back(static_cast<u32>(button), static_cast<u32>(bit));
     }
 #endif
 }
 
-void InputActionMap::rebind_primary_key(u32 action_bit, u32 scancode) {
+void InputActionMap::RebindPrimaryKey(u32 action_bit, u32 scancode) {
     if (action_bit == 0u || scancode == 0u) return;
     // Remove colliding binding for this scancode on other actions so one key maps cleanly.
-    std::erase_if(key_bindings_, [&](const auto& pair) { return pair.first == scancode || pair.second == action_bit; });
-    key_bindings_.emplace_back(scancode, action_bit);
+    std::erase_if(m_key_bindings,
+                  [&](const auto& pair) { return pair.first == scancode || pair.second == action_bit; });
+    m_key_bindings.emplace_back(scancode, action_bit);
 }
 
-void InputActionMap::clear_key_bindings(u32 action_bit) {
-    std::erase_if(key_bindings_, [&](const auto& pair) { return pair.second == action_bit; });
+void InputActionMap::ClearKeyBindings(u32 action_bit) {
+    std::erase_if(m_key_bindings, [&](const auto& pair) { return pair.second == action_bit; });
 }
 
-void InputActionMap::add_key_binding(u32 scancode, u32 action_bit) {
+void InputActionMap::AddKeyBinding(u32 scancode, u32 action_bit) {
     if (scancode == 0u || action_bit == 0u) return;
-    for (const auto& pair : key_bindings_) {
+    for (const auto& pair : m_key_bindings) {
         if (pair.first == scancode && pair.second == action_bit) return;
     }
-    key_bindings_.emplace_back(scancode, action_bit);
+    m_key_bindings.emplace_back(scancode, action_bit);
 }
 
-u32 InputActionMap::action_mask_for_key(u32 scancode) const noexcept {
+u32 InputActionMap::ActionMaskForKey(u32 scancode) const noexcept {
     u32 mask = InputKeyNone;
-    for (const auto& [sc, bit] : key_bindings_) {
+    for (const auto& [sc, bit] : m_key_bindings) {
         if (sc == scancode) mask |= bit;
     }
     return mask;
 }
 
-u32 InputActionMap::action_mask_for_gamepad_button(u32 button) const noexcept {
+u32 InputActionMap::ActionMaskForGamepadButton(u32 button) const noexcept {
     u32 mask = InputKeyNone;
-    for (const auto& [btn, bit] : gamepad_bindings_) {
+    for (const auto& [btn, bit] : m_gamepad_bindings) {
         if (btn == button) mask |= bit;
     }
     return mask;
 }
 
-StrView InputActionMap::action_name(u32 action_bit) noexcept {
+StrView InputActionMap::ActionName(u32 action_bit) noexcept {
     for (const auto& [bit, name] : kActionNames) {
         if (bit == action_bit) return name;
     }
     return {};
 }
 
-u32 InputActionMap::action_bit_from_name(StrView name) noexcept {
+u32 InputActionMap::ActionBitFromName(StrView name) noexcept {
     for (const auto& [bit, label] : kActionNames) {
         if (label == name) return bit;
     }
     return 0u;
 }
 
-Str InputActionMap::scancode_name(u32 scancode) {
+Str InputActionMap::ScancodeName(u32 scancode) {
 #if defined(ENGINE_HAS_SDL3)
     if (const char* name = SDL_GetScancodeName(static_cast<SDL_Scancode>(scancode)); name && *name) {
         return Str{name};
@@ -150,7 +151,7 @@ Str InputActionMap::scancode_name(u32 scancode) {
     return "Key#" + std::to_string(scancode);
 }
 
-u32 InputActionMap::scancode_from_name(StrView name) {
+u32 InputActionMap::ScancodeFromName(StrView name) {
     if (name.empty()) return 0u;
     if (name.starts_with("Key#")) {
         u32 value = 0u;
@@ -168,17 +169,17 @@ u32 InputActionMap::scancode_from_name(StrView name) {
     return 0u;
 }
 
-Str InputActionMap::format_action_keys(u32 action_bit) const {
+Str InputActionMap::FormatActionKeys(u32 action_bit) const {
     Str out;
-    for (const auto& [sc, bit] : key_bindings_) {
+    for (const auto& [sc, bit] : m_key_bindings) {
         if (bit != action_bit) continue;
         if (!out.empty()) out += ", ";
-        out += scancode_name(sc);
+        out += ScancodeName(sc);
     }
     return out.empty() ? Str{"Unbound"} : out;
 }
 
-std::vector<std::pair<u32, Str>> InputActionMap::summary_labels() const {
+std::vector<std::pair<u32, Str>> InputActionMap::SummaryLabels() const {
     std::vector<std::pair<u32, Str>> out;
     out.reserve(std::size(kActionNames));
     for (const auto& [bit, name] : kActionNames) {
@@ -188,29 +189,29 @@ std::vector<std::pair<u32, Str>> InputActionMap::summary_labels() const {
             bit == InputKeyMods || bit == InputKeyDevOverlay || bit == InputKeyDevConsole) {
             continue;
         }
-        out.emplace_back(bit, format_action_keys(bit));
+        out.emplace_back(bit, FormatActionKeys(bit));
     }
     return out;
 }
 
-Str InputActionMap::serialize_toml() const {
+Str InputActionMap::SerializeToml() const {
     std::ostringstream out;
     out << "[keyboard]\n";
     for (const auto& [bit, name] : kActionNames) {
         out << name << " = [";
         bool first = true;
-        for (const auto& [sc, b] : key_bindings_) {
+        for (const auto& [sc, b] : m_key_bindings) {
             if (b != bit) continue;
             if (!first) out << ", ";
             first = false;
-            out << std::quoted(scancode_name(sc));
+            out << std::quoted(ScancodeName(sc));
         }
         out << "]\n";
     }
     return out.str();
 }
 
-bool InputActionMap::load_toml(StrView content) {
+bool InputActionMap::LoadToml(StrView content) {
     try {
         const auto document = toml::parse(content);
         const auto* keyboard = document["keyboard"].as_table();
@@ -218,17 +219,17 @@ bool InputActionMap::load_toml(StrView content) {
         auto updated = *this;
         bool changed = false;
         for (const auto& [key, value] : *keyboard) {
-            const u32 bit = action_bit_from_name(key.str());
+            const u32 bit = ActionBitFromName(key.str());
             if (!bit) continue;
             const auto* codes = value.as_array();
             if (!codes) return false;
-            updated.clear_key_bindings(bit);
+            updated.ClearKeyBindings(bit);
             for (const auto& entry : *codes) {
                 const auto name = entry.value<StrView>();
                 if (!name) return false;
-                const auto code = scancode_from_name(*name);
+                const auto code = ScancodeFromName(*name);
                 if (!code) return false;
-                updated.add_key_binding(code, bit);
+                updated.AddKeyBinding(code, bit);
             }
             changed = true;
         }

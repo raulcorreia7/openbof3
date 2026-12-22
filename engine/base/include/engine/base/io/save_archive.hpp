@@ -56,9 +56,9 @@ struct SaveSlotRecord {
     std::vector<byte> payload;
     std::vector<SaveSection> sections;
 
-    [[nodiscard]] const SaveSection* find_section(std::string_view ns, SectionKind kind) const noexcept;
-    void upsert_section(SaveSection section);
-    bool remove_section(std::string_view ns, SectionKind kind) noexcept;
+    [[nodiscard]] const SaveSection* FindSection(std::string_view ns, SectionKind kind) const noexcept;
+    void UpsertSection(SaveSection section);
+    bool RemoveSection(std::string_view ns, SectionKind kind) noexcept;
 };
 
 struct SaveArchive {
@@ -67,37 +67,37 @@ struct SaveArchive {
     std::vector<SaveSlotRecord> slots;
     std::vector<SaveSection> archive_sections;
 
-    [[nodiscard]] const SaveSlotRecord* find_slot(std::string_view id) const noexcept;
-    [[nodiscard]] SaveSlotRecord* find_slot_mut(std::string_view id) noexcept;
-    void upsert_slot(SaveSlotRecord slot);
-    bool remove_slot(std::string_view id) noexcept;
+    [[nodiscard]] const SaveSlotRecord* FindSlot(std::string_view id) const noexcept;
+    [[nodiscard]] SaveSlotRecord* FindSlotMut(std::string_view id) noexcept;
+    void UpsertSlot(SaveSlotRecord slot);
+    bool RemoveSlot(std::string_view id) noexcept;
 
-    [[nodiscard]] const SaveSection* find_section(std::string_view ns, SectionKind kind) const noexcept;
-    void upsert_section(SaveSection section);
-    bool remove_section(std::string_view ns, SectionKind kind) noexcept;
+    [[nodiscard]] const SaveSection* FindSection(std::string_view ns, SectionKind kind) const noexcept;
+    void UpsertSection(SaveSection section);
+    bool RemoveSection(std::string_view ns, SectionKind kind) noexcept;
 };
 
 struct SaveArchiveLimits {
     u64 max_archive_bytes = kDefaultMaxSaveArchiveBytes;
 };
 
-[[nodiscard]] std::string_view save_archive_error_name(SaveArchiveError err) noexcept;
+[[nodiscard]] std::string_view SaveArchiveErrorName(SaveArchiveError err) noexcept;
 
-[[nodiscard]] Expected<std::vector<byte>, SaveArchiveError> encode_save_archive(const SaveArchive& archive);
-[[nodiscard]] Expected<SaveArchive, SaveArchiveError> decode_save_archive(ByteSpan encoded,
-                                                                          SaveArchiveLimits limits = {});
+[[nodiscard]] Expected<std::vector<byte>, SaveArchiveError> EncodeSaveArchive(const SaveArchive& archive);
+[[nodiscard]] Expected<SaveArchive, SaveArchiveError> DecodeSaveArchive(ByteSpan encoded,
+                                                                        SaveArchiveLimits limits = {});
 
 // Narrow swappable persistence seam for dynamic save slots.
 class ISaveSlotStore {
 public:
     virtual ~ISaveSlotStore() = default;
 
-    [[nodiscard]] virtual std::vector<std::string> list_slot_ids() const = 0;
-    [[nodiscard]] virtual Expected<SaveSlotRecord, SaveArchiveError> load_slot(std::string_view id) const = 0;
-    [[nodiscard]] virtual Expected<void, SaveArchiveError> save_slot(SaveSlotRecord record) = 0;
-    virtual bool delete_slot(std::string_view id) = 0;
-    [[nodiscard]] virtual SaveArchive export_archive() const = 0;
-    [[nodiscard]] virtual Expected<void, SaveArchiveError> import_archive(const SaveArchive& archive) = 0;
+    [[nodiscard]] virtual std::vector<std::string> ListSlotIds() const = 0;
+    [[nodiscard]] virtual Expected<SaveSlotRecord, SaveArchiveError> LoadSlot(std::string_view id) const = 0;
+    [[nodiscard]] virtual Expected<void, SaveArchiveError> SaveSlot(SaveSlotRecord record) = 0;
+    virtual bool DeleteSlot(std::string_view id) = 0;
+    [[nodiscard]] virtual SaveArchive ExportArchive() const = 0;
+    [[nodiscard]] virtual Expected<void, SaveArchiveError> ImportArchive(const SaveArchive& archive) = 0;
 };
 
 // In-memory reference implementation with zero slot-count or payload-size caps.
@@ -105,15 +105,15 @@ class MemorySaveSlotStore final : public ISaveSlotStore {
 public:
     explicit MemorySaveSlotStore(std::string profile_id = "default");
 
-    [[nodiscard]] std::vector<std::string> list_slot_ids() const override;
-    [[nodiscard]] Expected<SaveSlotRecord, SaveArchiveError> load_slot(std::string_view id) const override;
-    [[nodiscard]] Expected<void, SaveArchiveError> save_slot(SaveSlotRecord record) override;
-    bool delete_slot(std::string_view id) override;
-    [[nodiscard]] SaveArchive export_archive() const override { return archive_; }
-    [[nodiscard]] Expected<void, SaveArchiveError> import_archive(const SaveArchive& archive) override;
+    [[nodiscard]] std::vector<std::string> ListSlotIds() const override;
+    [[nodiscard]] Expected<SaveSlotRecord, SaveArchiveError> LoadSlot(std::string_view id) const override;
+    [[nodiscard]] Expected<void, SaveArchiveError> SaveSlot(SaveSlotRecord record) override;
+    bool DeleteSlot(std::string_view id) override;
+    [[nodiscard]] SaveArchive ExportArchive() const override { return m_archive; }
+    [[nodiscard]] Expected<void, SaveArchiveError> ImportArchive(const SaveArchive& archive) override;
 
 private:
-    SaveArchive archive_;
+    SaveArchive m_archive;
 };
 
 } // namespace io

@@ -22,23 +22,23 @@ constexpr u32 kRawSectionSettings = 2u;
 
 const byte kEmptyByte{0};
 
-ByteSpan span_of(const std::vector<byte>& bytes) {
+ByteSpan SpanOf(const std::vector<byte>& bytes) {
     if (bytes.empty()) return ByteSpan{&kEmptyByte, 0};
     return ByteSpan{bytes.data(), bytes.size()};
 }
 
-std::vector<byte> blob_of(std::initializer_list<u8> values) {
+std::vector<byte> BlobOf(std::initializer_list<u8> values) {
     std::vector<byte> out;
     out.reserve(values.size());
     for (const u8 value : values) out.push_back(static_cast<byte>(value));
     return out;
 }
 
-void set_blob(ModSaveStore& saves, StrView mod_id, const std::vector<byte>& bytes) {
-    saves.set(mod_id, span_of(bytes));
+void SetBlob(ModSaveStore& saves, StrView mod_id, const std::vector<byte>& bytes) {
+    saves.Set(mod_id, SpanOf(bytes));
 }
 
-ModStateSnapshot canonical(ModStateSnapshot state) {
+ModStateSnapshot Canonical(ModStateSnapshot state) {
     std::ranges::sort(state.settings, [](const ModSetting& lhs, const ModSetting& rhs) {
         if (lhs.mod_id != rhs.mod_id) return lhs.mod_id < rhs.mod_id;
         if (lhs.id != rhs.id) return lhs.id < rhs.id;
@@ -47,13 +47,13 @@ ModStateSnapshot canonical(ModStateSnapshot state) {
     return state;
 }
 
-void require_blob(const ModSaveStore& saves, StrView mod_id, const std::vector<byte>& expected) {
+void RequireBlob(const ModSaveStore& saves, StrView mod_id, const std::vector<byte>& expected) {
     const auto blob = saves.get(mod_id);
     REQUIRE(blob.has_value());
     CHECK(std::ranges::equal(*blob, expected));
 }
 
-i32 require_setting_value(const std::vector<ModSetting>& settings, StrView mod_id, StrView id) {
+i32 RequireSettingValue(const std::vector<ModSetting>& settings, StrView mod_id, StrView id) {
     const auto it = std::ranges::find_if(
         settings, [&](const ModSetting& setting) { return setting.mod_id == mod_id && setting.id == id; });
     REQUIRE(it != settings.end());
@@ -65,82 +65,82 @@ struct RawSection {
     std::vector<byte> payload;
 };
 
-void append_u32(std::vector<byte>& out, u32 value) {
-    core::append_le(out, value);
+void AppendU32(std::vector<byte>& out, u32 value) {
+    core::AppendLe(out, value);
 }
 
-void append_u64(std::vector<byte>& out, u64 value) {
-    core::append_le(out, value);
+void AppendU64(std::vector<byte>& out, u64 value) {
+    core::AppendLe(out, value);
 }
 
-void append_len_bytes(std::vector<byte>& out, const byte* data, usize size) {
-    append_u64(out, static_cast<u64>(size));
+void AppendLenBytes(std::vector<byte>& out, const byte* data, usize size) {
+    AppendU64(out, static_cast<u64>(size));
     if (size != 0) out.insert(out.end(), data, data + size);
 }
 
-void append_len_string(std::vector<byte>& out, StrView text) {
-    append_len_bytes(out, reinterpret_cast<const byte*>(text.data()), text.size());
+void AppendLenString(std::vector<byte>& out, StrView text) {
+    AppendLenBytes(out, reinterpret_cast<const byte*>(text.data()), text.size());
 }
 
-void append_len_blob(std::vector<byte>& out, const std::vector<byte>& blob) {
-    append_len_bytes(out, blob.data(), blob.size());
+void AppendLenBlob(std::vector<byte>& out, const std::vector<byte>& blob) {
+    AppendLenBytes(out, blob.data(), blob.size());
 }
 
-std::vector<byte> build_raw_snapshot(const std::vector<RawSection>& sections, u32 version = kModStateFormatVersion,
-                                     u32 reserved = 0, u32 declared_sections = 0) {
+std::vector<byte> BuildRawSnapshot(const std::vector<RawSection>& sections, u32 version = kModStateFormatVersion,
+                                   u32 reserved = 0, u32 declared_sections = 0) {
     const u32 section_count = declared_sections == 0 ? static_cast<u32>(sections.size()) : declared_sections;
     std::vector<byte> out;
-    append_u32(out, kModStateFormatMagic);
-    append_u32(out, version);
-    append_u32(out, section_count);
-    append_u32(out, reserved);
+    AppendU32(out, kModStateFormatMagic);
+    AppendU32(out, version);
+    AppendU32(out, section_count);
+    AppendU32(out, reserved);
     for (const RawSection& section : sections) {
-        append_u32(out, section.tag);
-        append_u64(out, static_cast<u64>(section.payload.size()));
+        AppendU32(out, section.tag);
+        AppendU64(out, static_cast<u64>(section.payload.size()));
         out.insert(out.end(), section.payload.begin(), section.payload.end());
     }
     return out;
 }
 
-std::vector<byte> save_payload(const std::vector<std::pair<Str, std::vector<byte>>>& records) {
+std::vector<byte> SavePayload(const std::vector<std::pair<Str, std::vector<byte>>>& records) {
     std::vector<byte> out;
-    append_u64(out, static_cast<u64>(records.size()));
+    AppendU64(out, static_cast<u64>(records.size()));
     for (const auto& [mod_id, blob] : records) {
-        append_len_string(out, mod_id);
-        append_len_blob(out, blob);
+        AppendLenString(out, mod_id);
+        AppendLenBlob(out, blob);
     }
     return out;
 }
 
-std::vector<byte> settings_payload(const std::vector<ModSetting>& records) {
+std::vector<byte> SettingsPayload(const std::vector<ModSetting>& records) {
     std::vector<byte> out;
-    append_u64(out, static_cast<u64>(records.size()));
+    AppendU64(out, static_cast<u64>(records.size()));
     for (const ModSetting& setting : records) {
-        append_len_string(out, setting.mod_id);
-        append_len_string(out, setting.id);
-        append_u32(out, std::bit_cast<u32>(setting.value));
+        AppendLenString(out, setting.mod_id);
+        AppendLenString(out, setting.id);
+        AppendU32(out, std::bit_cast<u32>(setting.value));
     }
     return out;
 }
 
-ModStateSnapshot sentinel_state() {
+ModStateSnapshot SentinelState() {
     ModStateSnapshot state;
-    const std::vector<byte> kept = blob_of({0x10, 0x20, 0x30});
-    set_blob(state.saves, "kept_mod", kept);
+    const std::vector<byte> kept = BlobOf({0x10, 0x20, 0x30});
+    SetBlob(state.saves, "kept_mod", kept);
     state.settings.push_back(ModSetting{"kept_mod", "kept_option", 42});
     return state;
 }
 
-void expect_rejected(ByteSpan data) {
-    const ModStateSnapshot sentinel = sentinel_state();
+void ExpectRejected(ByteSpan data) {
+    const ModStateSnapshot sentinel = SentinelState();
 
     ModStateSnapshot snapshot = sentinel;
-    CHECK_FALSE(decode_mod_state(data, snapshot));
+    CHECK_FALSE(DecodeModState(data, snapshot));
     CHECK(snapshot == sentinel);
 
     ModSaveStore saves = sentinel.saves;
     std::vector<ModSetting> settings = sentinel.settings;
-    CHECK_FALSE(decode_mod_state(data, saves, settings));
+    CHECK_FALSE(DecodeModState(data, saves, settings));
     CHECK(saves.blobs == sentinel.saves.blobs);
     CHECK(settings == sentinel.settings);
 }
@@ -149,10 +149,10 @@ void expect_rejected(ByteSpan data) {
 
 TEST_CASE("mod_profile: deterministic roundtrip and output replacement") {
     ModStateSnapshot first;
-    const std::vector<byte> alpha_blob = blob_of({0xAA, 0x00, 0x55});
-    const std::vector<byte> beta_blob = blob_of({0x01, 0x02, 0x03, 0x04});
-    first.saves.set("beta_pack", span_of(beta_blob));
-    first.saves.set("alpha_pack", span_of(alpha_blob));
+    const std::vector<byte> alpha_blob = BlobOf({0xAA, 0x00, 0x55});
+    const std::vector<byte> beta_blob = BlobOf({0x01, 0x02, 0x03, 0x04});
+    first.saves.Set("beta_pack", SpanOf(beta_blob));
+    first.saves.Set("alpha_pack", SpanOf(alpha_blob));
     first.settings = {
         ModSetting{"beta_pack", "volume", 7},
         ModSetting{"alpha_pack", "difficulty", 3},
@@ -160,38 +160,38 @@ TEST_CASE("mod_profile: deterministic roundtrip and output replacement") {
     };
 
     ModStateSnapshot second;
-    second.saves.set("alpha_pack", span_of(alpha_blob));
-    second.saves.set("beta_pack", span_of(beta_blob));
+    second.saves.Set("alpha_pack", SpanOf(alpha_blob));
+    second.saves.Set("beta_pack", SpanOf(beta_blob));
     second.settings = {
         ModSetting{"alpha_pack", "autosave", 1},
         ModSetting{"beta_pack", "volume", 7},
         ModSetting{"alpha_pack", "difficulty", 3},
     };
 
-    const std::vector<byte> first_bytes = encode_mod_state(first);
-    const std::vector<byte> second_bytes = encode_mod_state(second);
+    const std::vector<byte> first_bytes = EncodeModState(first);
+    const std::vector<byte> second_bytes = EncodeModState(second);
     REQUIRE(first_bytes.size() > 4u);
     CHECK(first_bytes == second_bytes);
     CHECK(std::memcmp(first_bytes.data(), "MODS", 4) == 0);
 
-    const ModStateSnapshot expected = canonical(first);
+    const ModStateSnapshot expected = Canonical(first);
     ModStateSnapshot decoded;
-    set_blob(decoded.saves, "stale_mod", blob_of({0xFF}));
+    SetBlob(decoded.saves, "stale_mod", BlobOf({0xFF}));
     decoded.settings.push_back(ModSetting{"stale_mod", "stale_option", -99});
-    REQUIRE(decode_mod_state(span_of(first_bytes), decoded));
+    REQUIRE(DecodeModState(SpanOf(first_bytes), decoded));
     CHECK(decoded == expected);
-    require_blob(decoded.saves, "alpha_pack", alpha_blob);
-    require_blob(decoded.saves, "beta_pack", beta_blob);
+    RequireBlob(decoded.saves, "alpha_pack", alpha_blob);
+    RequireBlob(decoded.saves, "beta_pack", beta_blob);
 
-    ModSaveStore saves = sentinel_state().saves;
-    std::vector<ModSetting> settings = sentinel_state().settings;
-    REQUIRE(decode_mod_state(span_of(first_bytes), saves, settings));
+    ModSaveStore saves = SentinelState().saves;
+    std::vector<ModSetting> settings = SentinelState().settings;
+    REQUIRE(DecodeModState(SpanOf(first_bytes), saves, settings));
     CHECK(saves.blobs == expected.saves.blobs);
     CHECK(settings == expected.settings);
 
     ModStateSnapshot empty;
-    const std::vector<byte> empty_bytes = encode_mod_state(empty);
-    REQUIRE(decode_mod_state(span_of(empty_bytes), decoded));
+    const std::vector<byte> empty_bytes = EncodeModState(empty);
+    REQUIRE(DecodeModState(SpanOf(empty_bytes), decoded));
     CHECK(decoded == empty);
 }
 
@@ -199,10 +199,10 @@ TEST_CASE("mod_profile: embedded zero bytes, empty payloads, and high values") {
     ModStateSnapshot state;
     const Str nul_mod("mod\0pack", 8);
     const Str nul_option("opt\0ion", 7);
-    const std::vector<byte> nul_blob = blob_of({0x00, 0x41, 0x00, 0x00, 0xFF, 0x00});
+    const std::vector<byte> nul_blob = BlobOf({0x00, 0x41, 0x00, 0x00, 0xFF, 0x00});
     const std::vector<byte> empty_blob;
-    state.saves.set(nul_mod, span_of(nul_blob));
-    set_blob(state.saves, "empty_payload", empty_blob);
+    state.saves.Set(nul_mod, SpanOf(nul_blob));
+    SetBlob(state.saves, "empty_payload", empty_blob);
     state.settings.push_back(ModSetting{nul_mod, nul_option, std::numeric_limits<i32>::min()});
     state.settings.push_back(ModSetting{"high_pack", "max", std::numeric_limits<i32>::max()});
     state.settings.push_back(ModSetting{"high_pack", "min", std::numeric_limits<i32>::min()});
@@ -210,19 +210,19 @@ TEST_CASE("mod_profile: embedded zero bytes, empty payloads, and high values") {
     state.settings.push_back(ModSetting{"high_pack", "zero", 0});
     state.settings.push_back(ModSetting{"", "", 123456789});
 
-    const std::vector<byte> bytes = encode_mod_state(state);
+    const std::vector<byte> bytes = EncodeModState(state);
     ModStateSnapshot decoded;
-    REQUIRE(decode_mod_state(span_of(bytes), decoded));
-    CHECK(decoded == canonical(state));
-    require_blob(decoded.saves, nul_mod, nul_blob);
-    require_blob(decoded.saves, "empty_payload", empty_blob);
+    REQUIRE(DecodeModState(SpanOf(bytes), decoded));
+    CHECK(decoded == Canonical(state));
+    RequireBlob(decoded.saves, nul_mod, nul_blob);
+    RequireBlob(decoded.saves, "empty_payload", empty_blob);
     CHECK(decoded.settings.size() == state.settings.size());
-    CHECK(require_setting_value(decoded.settings, nul_mod, nul_option) == std::numeric_limits<i32>::min());
-    CHECK(require_setting_value(decoded.settings, "high_pack", "max") == std::numeric_limits<i32>::max());
-    CHECK(require_setting_value(decoded.settings, "high_pack", "min") == std::numeric_limits<i32>::min());
-    CHECK(require_setting_value(decoded.settings, "high_pack", "negative_one") == -1);
-    CHECK(require_setting_value(decoded.settings, "high_pack", "zero") == 0);
-    CHECK(require_setting_value(decoded.settings, "", "") == 123456789);
+    CHECK(RequireSettingValue(decoded.settings, nul_mod, nul_option) == std::numeric_limits<i32>::min());
+    CHECK(RequireSettingValue(decoded.settings, "high_pack", "max") == std::numeric_limits<i32>::max());
+    CHECK(RequireSettingValue(decoded.settings, "high_pack", "min") == std::numeric_limits<i32>::min());
+    CHECK(RequireSettingValue(decoded.settings, "high_pack", "negative_one") == -1);
+    CHECK(RequireSettingValue(decoded.settings, "high_pack", "zero") == 0);
+    CHECK(RequireSettingValue(decoded.settings, "", "") == 123456789);
 }
 
 TEST_CASE("mod_profile: reasonable host loads beyond narrow caps") {
@@ -231,7 +231,7 @@ TEST_CASE("mod_profile: reasonable host loads beyond narrow caps") {
     for (usize i = 0; i < large_blob.size(); i += 4096u) {
         large_blob[i] = static_cast<byte>(static_cast<u8>((i / 4096u) & 0xFFu));
     }
-    state.saves.set("large_pack", span_of(large_blob));
+    state.saves.Set("large_pack", SpanOf(large_blob));
 
     const Str long_id(70'000, 'x');
     state.settings.push_back(ModSetting{"large_pack", long_id, std::numeric_limits<i32>::max()});
@@ -239,110 +239,110 @@ TEST_CASE("mod_profile: reasonable host loads beyond narrow caps") {
         state.settings.push_back(ModSetting{"bulk_pack", "opt_" + std::to_string(i), i * 1000});
     }
 
-    const std::vector<byte> bytes = encode_mod_state(state);
+    const std::vector<byte> bytes = EncodeModState(state);
     ModStateSnapshot decoded;
-    REQUIRE(decode_mod_state(span_of(bytes), decoded));
-    CHECK(decoded == canonical(state));
+    REQUIRE(DecodeModState(SpanOf(bytes), decoded));
+    CHECK(decoded == Canonical(state));
     CHECK(decoded.settings.size() == 4097u);
 }
 
 TEST_CASE("mod_profile: rejects malformed input without partial changes") {
-    const std::vector<byte> valid_blob = blob_of({0x01, 0x00, 0x02});
+    const std::vector<byte> valid_blob = BlobOf({0x01, 0x00, 0x02});
     const std::vector<RawSection> valid_sections = {
-        RawSection{kRawSectionSaves, save_payload({{"pack", valid_blob}})},
-        RawSection{kRawSectionSettings, settings_payload({{"pack", "option", -7}})},
+        RawSection{kRawSectionSaves, SavePayload({{"pack", valid_blob}})},
+        RawSection{kRawSectionSettings, SettingsPayload({{"pack", "option", -7}})},
     };
-    const std::vector<byte> valid = build_raw_snapshot(valid_sections);
+    const std::vector<byte> valid = BuildRawSnapshot(valid_sections);
     ModStateSnapshot decoded;
-    REQUIRE(decode_mod_state(span_of(valid), decoded));
+    REQUIRE(DecodeModState(SpanOf(valid), decoded));
     CHECK(decoded.settings.size() == 1u);
 
     for (usize cut = 0; cut < valid.size(); ++cut) {
         const ByteSpan prefix{valid.data(), cut};
-        expect_rejected(prefix);
+        ExpectRejected(prefix);
     }
 
     std::vector<byte> trailing = valid;
     trailing.push_back(byte{0});
-    expect_rejected(span_of(trailing));
+    ExpectRejected(SpanOf(trailing));
 
     std::vector<byte> bad_magic = valid;
     bad_magic[0] = byte{'X'};
-    expect_rejected(span_of(bad_magic));
+    ExpectRejected(SpanOf(bad_magic));
 
-    expect_rejected(span_of(build_raw_snapshot(valid_sections, 0)));
-    expect_rejected(span_of(build_raw_snapshot(valid_sections, kModStateFormatVersion + 1u)));
-    expect_rejected(span_of(build_raw_snapshot(valid_sections, 0xFFFFFFFFu)));
-    expect_rejected(span_of(build_raw_snapshot(valid_sections, kModStateFormatVersion, 1u)));
-    expect_rejected(span_of(build_raw_snapshot(valid_sections, kModStateFormatVersion, 0u, 1u)));
-    expect_rejected(span_of(build_raw_snapshot(valid_sections, kModStateFormatVersion, 0u, 3u)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(valid_sections, 0)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(valid_sections, kModStateFormatVersion + 1u)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(valid_sections, 0xFFFFFFFFu)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(valid_sections, kModStateFormatVersion, 1u)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(valid_sections, kModStateFormatVersion, 0u, 1u)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(valid_sections, kModStateFormatVersion, 0u, 3u)));
 
     const std::vector<RawSection> unknown_tag = {
-        RawSection{kRawSectionSaves, save_payload({{"pack", valid_blob}})},
+        RawSection{kRawSectionSaves, SavePayload({{"pack", valid_blob}})},
         RawSection{99u, {}},
     };
-    expect_rejected(span_of(build_raw_snapshot(unknown_tag)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(unknown_tag)));
 
     const std::vector<RawSection> duplicate_section = {
-        RawSection{kRawSectionSaves, save_payload({{"pack", valid_blob}})},
-        RawSection{kRawSectionSaves, save_payload({{"other", valid_blob}})},
+        RawSection{kRawSectionSaves, SavePayload({{"pack", valid_blob}})},
+        RawSection{kRawSectionSaves, SavePayload({{"other", valid_blob}})},
     };
-    expect_rejected(span_of(build_raw_snapshot(duplicate_section)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(duplicate_section)));
 
     const std::vector<RawSection> duplicate_saves = {
-        RawSection{kRawSectionSaves, save_payload({{"pack", valid_blob}, {"pack", valid_blob}})},
-        RawSection{kRawSectionSettings, settings_payload({})},
+        RawSection{kRawSectionSaves, SavePayload({{"pack", valid_blob}, {"pack", valid_blob}})},
+        RawSection{kRawSectionSettings, SettingsPayload({})},
     };
-    expect_rejected(span_of(build_raw_snapshot(duplicate_saves)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(duplicate_saves)));
 
     const std::vector<RawSection> non_adjacent_duplicate_settings = {
-        RawSection{kRawSectionSaves, save_payload({})},
-        RawSection{kRawSectionSettings, settings_payload({{"pack", "a", 1}, {"pack", "b", 2}, {"pack", "a", 1}})},
+        RawSection{kRawSectionSaves, SavePayload({})},
+        RawSection{kRawSectionSettings, SettingsPayload({{"pack", "a", 1}, {"pack", "b", 2}, {"pack", "a", 1}})},
     };
-    expect_rejected(span_of(build_raw_snapshot(non_adjacent_duplicate_settings)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(non_adjacent_duplicate_settings)));
 
     std::vector<byte> oversized_section_length;
-    append_u32(oversized_section_length, kModStateFormatMagic);
-    append_u32(oversized_section_length, kModStateFormatVersion);
-    append_u32(oversized_section_length, 1u);
-    append_u32(oversized_section_length, 0u);
-    append_u32(oversized_section_length, kRawSectionSaves);
-    append_u64(oversized_section_length, std::numeric_limits<u64>::max());
-    expect_rejected(span_of(oversized_section_length));
+    AppendU32(oversized_section_length, kModStateFormatMagic);
+    AppendU32(oversized_section_length, kModStateFormatVersion);
+    AppendU32(oversized_section_length, 1u);
+    AppendU32(oversized_section_length, 0u);
+    AppendU32(oversized_section_length, kRawSectionSaves);
+    AppendU64(oversized_section_length, std::numeric_limits<u64>::max());
+    ExpectRejected(SpanOf(oversized_section_length));
 
     std::vector<byte> huge_count;
-    append_u64(huge_count, std::numeric_limits<u64>::max());
+    AppendU64(huge_count, std::numeric_limits<u64>::max());
     const std::vector<RawSection> huge_save_count = {
         RawSection{kRawSectionSaves, huge_count},
-        RawSection{kRawSectionSettings, settings_payload({})},
+        RawSection{kRawSectionSettings, SettingsPayload({})},
     };
-    expect_rejected(span_of(build_raw_snapshot(huge_save_count)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(huge_save_count)));
 
     std::vector<byte> huge_string;
-    append_u64(huge_string, 1u);
-    append_u64(huge_string, std::numeric_limits<u64>::max());
+    AppendU64(huge_string, 1u);
+    AppendU64(huge_string, std::numeric_limits<u64>::max());
     const std::vector<RawSection> huge_save_string = {
         RawSection{kRawSectionSaves, huge_string},
-        RawSection{kRawSectionSettings, settings_payload({})},
+        RawSection{kRawSectionSettings, SettingsPayload({})},
     };
-    expect_rejected(span_of(build_raw_snapshot(huge_save_string)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(huge_save_string)));
 
-    std::vector<byte> extra_section_byte = save_payload({{"pack", valid_blob}});
+    std::vector<byte> extra_section_byte = SavePayload({{"pack", valid_blob}});
     extra_section_byte.push_back(byte{0});
     const std::vector<RawSection> extra_payload = {
         RawSection{kRawSectionSaves, extra_section_byte},
-        RawSection{kRawSectionSettings, settings_payload({})},
+        RawSection{kRawSectionSettings, SettingsPayload({})},
     };
-    expect_rejected(span_of(build_raw_snapshot(extra_payload)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(extra_payload)));
 
     std::vector<byte> wrong_setting_count;
-    append_u64(wrong_setting_count, 1u);
-    append_len_string(wrong_setting_count, "pack");
+    AppendU64(wrong_setting_count, 1u);
+    AppendLenString(wrong_setting_count, "pack");
     const std::vector<RawSection> truncated_setting = {
-        RawSection{kRawSectionSaves, save_payload({})},
+        RawSection{kRawSectionSaves, SavePayload({})},
         RawSection{kRawSectionSettings, wrong_setting_count},
     };
-    expect_rejected(span_of(build_raw_snapshot(truncated_setting)));
+    ExpectRejected(SpanOf(BuildRawSnapshot(truncated_setting)));
 }
 
 TEST_CASE("mod_profile: duplicate settings rejected even if encoder input has duplicates") {
@@ -350,9 +350,9 @@ TEST_CASE("mod_profile: duplicate settings rejected even if encoder input has du
     duplicate.settings.push_back(ModSetting{"pack", "same", 1});
     duplicate.settings.push_back(ModSetting{"pack", "same", 2});
 
-    const std::vector<byte> bytes = encode_mod_state(duplicate);
-    const ModStateSnapshot sentinel = sentinel_state();
+    const std::vector<byte> bytes = EncodeModState(duplicate);
+    const ModStateSnapshot sentinel = SentinelState();
     ModStateSnapshot snapshot = sentinel;
-    CHECK_FALSE(decode_mod_state(span_of(bytes), snapshot));
+    CHECK_FALSE(DecodeModState(SpanOf(bytes), snapshot));
     CHECK(snapshot == sentinel);
 }

@@ -11,14 +11,14 @@ namespace {
 constexpr u32 kFenceDescriptorCount = 4u;
 
 // Tile descriptors store the PS1 semi-transparency flag in bit 15 and the ABR blend mode in bits 12..13.
-void apply_descriptor_blend(MapQuad& quad, u32 desc) noexcept {
+void ApplyDescriptorBlend(MapQuad& quad, u32 desc) noexcept {
     quad.semi_transparent = ((desc >> 15u) & 1u) != 0u;
     quad.abr = static_cast<u8>((desc >> 12u) & 3u);
 }
 
 // SLUS +0xc1ce4 builds fences on the north or west edge, raising both
 // endpoints together if the adjacent edge stands higher at either end.
-void fence(const bof3::retail::MapLayout& map, const bof3::retail::MapCell& cell, u32 kind, ByteSpan executable,
+void Fence(const bof3::retail::MapLayout& map, const bof3::retail::MapCell& cell, u32 kind, ByteSpan executable,
            std::vector<u32>& descriptors, std::vector<MapQuad>& faces) {
     const u32 part = kind % kFenceDescriptorCount;
     const bool west = (part & 1u) != 0;
@@ -41,12 +41,12 @@ void fence(const bof3::retail::MapLayout& map, const bof3::retail::MapCell& cell
     u32 texture = 0;
     for (u32 i = 0; i < 4; ++i) texture |= std::to_integer<u32>(executable[offset + i]) << (8 * i);
     MapQuad quad{{left + rise, right + rise, left, right}, static_cast<u32>(descriptors.size())};
-    apply_descriptor_blend(quad, texture);
+    ApplyDescriptorBlend(quad, texture);
     faces.push_back(quad);
     descriptors.push_back(texture);
 }
 
-void emit_tile_walls(const bof3::retail::MapLayout& map, u32 x, u32 z, std::vector<MapQuad>& faces) {
+void EmitTileWalls(const bof3::retail::MapLayout& map, u32 x, u32 z, std::vector<MapQuad>& faces) {
     const usize index = usize{z} * map.width + x;
     const auto& tile = map.tiles[index];
     if (tile.grid == 0u) return;
@@ -62,7 +62,7 @@ void emit_tile_walls(const bof3::retail::MapLayout& map, u32 x, u32 z, std::vect
                 MapQuad quad{{Vec3{x, top[2] / 16.0f, z + 1u}, Vec3{x + 1u, top[3] / 16.0f, z + 1u},
                               Vec3{x, below[0] / 16.0f, z + 1u}, Vec3{x + 1u, below[1] / 16.0f, z + 1u}},
                              slot};
-                apply_descriptor_blend(quad, map.descriptors[slot]);
+                ApplyDescriptorBlend(quad, map.descriptors[slot]);
                 faces.push_back(quad);
             }
         }
@@ -75,22 +75,22 @@ void emit_tile_walls(const bof3::retail::MapLayout& map, u32 x, u32 z, std::vect
                 MapQuad quad{{Vec3{x + 1u, top[3] / 16.0f, z + 1u}, Vec3{x + 1u, top[1] / 16.0f, z},
                               Vec3{x + 1u, right[2] / 16.0f, z + 1u}, Vec3{x + 1u, right[0] / 16.0f, z}},
                              slot};
-                apply_descriptor_blend(quad, map.descriptors[slot]);
+                ApplyDescriptorBlend(quad, map.descriptors[slot]);
                 faces.push_back(quad);
             }
         }
     }
 }
 
-void emit_cell_faces(const bof3::retail::MapCell& cell, const bof3::retail::MapCommand& command,
-                     std::vector<u32>& descriptors, std::vector<MapQuad>& faces) {
+void EmitCellFaces(const bof3::retail::MapCell& cell, const bof3::retail::MapCommand& command,
+                   std::vector<u32>& descriptors, std::vector<MapQuad>& faces) {
     const auto& words = command.operands;
     for (usize i = 0; i + 4u < words.size(); i += 5u) {
         if (words[i + 4u] == 0u) continue;
         auto& face = faces.emplace_back();
         face.texture = static_cast<u32>(descriptors.size());
         face.gate = command.head;
-        apply_descriptor_blend(face, words[i + 4u]);
+        ApplyDescriptorBlend(face, words[i + 4u]);
         descriptors.push_back(words[i + 4u]);
         for (usize j = 0; j < face.vertices.size(); ++j) {
             const u32 word = words[i + j];
@@ -109,11 +109,11 @@ void emit_cell_faces(const bof3::retail::MapCell& cell, const bof3::retail::MapC
 // consumes descriptors in floor, south, east order, advancing only for faces
 // that exist. Adjacent grid slots can share descriptors, so their spacing
 // cannot be used to count walls.
-std::vector<MapQuad> decode_map_geometry(const bof3::retail::MapLayout& map, ByteSpan executable,
-                                         std::vector<u32>& descriptors) {
+std::vector<MapQuad> DecodeMapGeometry(const bof3::retail::MapLayout& map, ByteSpan executable,
+                                       std::vector<u32>& descriptors) {
     std::vector<MapQuad> faces;
     for (u32 z = 0; z < map.height; ++z) {
-        for (u32 x = 0; x < map.width; ++x) emit_tile_walls(map, x, z, faces);
+        for (u32 x = 0; x < map.width; ++x) EmitTileWalls(map, x, z, faces);
     }
     // SLUS +0xc0000 emits opcode-zero faces guarded by command.head (0x4001 is unconditional)
     // and cell-side fences across handler opcodes 0x3f..0x4c.
@@ -123,10 +123,10 @@ std::vector<MapQuad> decode_map_geometry(const bof3::retail::MapLayout& map, Byt
                 const u32 kind = (command.opcode - 0x3fu) / 2u;
                 const u32 first =
                     kind < kFenceDescriptorCount ? kind : ((kind - kFenceDescriptorCount) * 2u) % kFenceDescriptorCount;
-                fence(map, cell, first, executable, descriptors, faces);
-                if (kind >= kFenceDescriptorCount) fence(map, cell, first + 1u, executable, descriptors, faces);
+                Fence(map, cell, first, executable, descriptors, faces);
+                if (kind >= kFenceDescriptorCount) Fence(map, cell, first + 1u, executable, descriptors, faces);
             }
-            if (command.opcode == 0u) emit_cell_faces(cell, command, descriptors, faces);
+            if (command.opcode == 0u) EmitCellFaces(cell, command, descriptors, faces);
         }
     }
     return faces;

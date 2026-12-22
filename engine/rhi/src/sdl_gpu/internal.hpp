@@ -83,12 +83,12 @@ struct CommandListRecord {
     std::vector<TextureHandle> transient_swapchain_handles;
 };
 
-[[nodiscard]] SDL_GPUTextureFormat to_sdl_texture_format(TextureFormat fmt) noexcept;
-void invalidate_buffer_content(BufferRecord& rec) noexcept;
-void invalidate_texture_content(TextureRecord& rec) noexcept;
+[[nodiscard]] SDL_GPUTextureFormat ToSdlTextureFormat(TextureFormat fmt) noexcept;
+void InvalidateBufferContent(BufferRecord& rec) noexcept;
+void InvalidateTextureContent(TextureRecord& rec) noexcept;
 
 template <class HandleT, class RecordT>
-inline void swap_remove_live_handle(core::PoolArena<RecordT>& pool, std::vector<HandleT>& live, usize idx) {
+inline void SwapRemoveLiveHandle(core::PoolArena<RecordT>& pool, std::vector<HandleT>& live, usize idx) {
     using RawHandle = typename core::PoolArena<RecordT>::HandleType;
     if (idx >= live.size()) return;
     const HandleT last = live.back();
@@ -102,13 +102,13 @@ inline void swap_remove_live_handle(core::PoolArena<RecordT>& pool, std::vector<
 }
 
 template <class HandleT, class RecordT, class ReleaseFn>
-inline void destroy_tracked_resource(SDL_GPUDevice* gpu, core::PoolArena<RecordT>& pool, std::vector<HandleT>& live,
-                                     HandleT h, ReleaseFn&& release_gpu) {
+inline void DestroyTrackedResource(SDL_GPUDevice* gpu, core::PoolArena<RecordT>& pool, std::vector<HandleT>& live,
+                                   HandleT h, ReleaseFn&& release_gpu) {
     using RawHandle = typename core::PoolArena<RecordT>::HandleType;
     const RawHandle raw{h.index, h.generation};
     if (auto* rec = pool.get(raw)) {
         release_gpu(gpu, *rec);
-        swap_remove_live_handle(pool, live, rec->live_idx);
+        SwapRemoveLiveHandle(pool, live, rec->live_idx);
     }
     (void)pool.destroy(raw);
 }
@@ -152,14 +152,14 @@ struct Device::Impl {
     SDL_GPUTransferBuffer* readback_buf = nullptr;
     u32 readback_cap = 0;
 
-    bool ensure_staging_capacity(u32 needed);
-    bool ensure_readback_capacity(u32 needed);
-    bool append_staging_bytes(ByteSpan data, u32& out_offset);
-    void invalidate_pending_upload_content() noexcept;
-    void discard_pending_uploads() noexcept;
-    void encode_pending_upload(SDL_GPUCopyPass* copy_pass, const detail::PendingUpload& op);
-    void maybe_reclaim_staging() noexcept;
-    bool flush_uploads();
+    bool EnsureStagingCapacity(u32 needed);
+    bool EnsureReadbackCapacity(u32 needed);
+    bool AppendStagingBytes(ByteSpan data, u32& out_offset);
+    void InvalidatePendingUploadContent() noexcept;
+    void DiscardPendingUploads() noexcept;
+    void EncodePendingUpload(SDL_GPUCopyPass* copy_pass, const detail::PendingUpload& op);
+    void MaybeReclaimStaging() noexcept;
+    bool FlushUploads();
 };
 
 } // namespace rhi

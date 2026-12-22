@@ -9,7 +9,7 @@ namespace {
 
 using namespace client;
 
-[[nodiscard]] std::vector<std::byte> to_bytes(Span<const u8> src) {
+[[nodiscard]] std::vector<std::byte> ToBytes(Span<const u8> src) {
     std::vector<std::byte> out;
     out.reserve(src.size());
     for (const u8 b : src) {
@@ -20,7 +20,7 @@ using namespace client;
 
 TEST_CASE("font_hq: scale2x doubles solid and smooths diagonal alpha glyphs") {
     const std::array<u8, 4> solid{255u, 255u, 255u, 255u};
-    const GlyphImageAlpha out_solid = upscale_glyph_scale2x_alpha(solid, 2u, 2u);
+    const GlyphImageAlpha out_solid = UpscaleGlyphScale2xAlpha(solid, 2u, 2u);
     REQUIRE(out_solid.width == 4u);
     REQUIRE(out_solid.height == 4u);
     CHECK(out_solid.pixels.size() == 16u);
@@ -33,14 +33,14 @@ TEST_CASE("font_hq: scale2x doubles solid and smooths diagonal alpha glyphs") {
     const std::array<u8, 9> diag{
         0u, 255u, 0u, 255u, 0u, 0u, 0u, 0u, 0u,
     };
-    const GlyphImageAlpha out_diag = upscale_glyph_scale2x_alpha(diag, 3u, 3u);
+    const GlyphImageAlpha out_diag = UpscaleGlyphScale2xAlpha(diag, 3u, 3u);
     REQUIRE(out_diag.width == 6u);
     REQUIRE(out_diag.height == 6u);
     CHECK(out_diag.pixels[2u * 6u + 2u] == 255u); // E0 of (1, 1)
     CHECK(out_diag.pixels[3u * 6u + 3u] == 0u);   // E3 of (1, 1)
 
-    CHECK(upscale_glyph_scale2x_alpha(diag, 0u, 3u).pixels.empty());
-    CHECK(upscale_glyph_scale2x_alpha(solid, 4u, 4u).pixels.empty());
+    CHECK(UpscaleGlyphScale2xAlpha(diag, 0u, 3u).pixels.empty());
+    CHECK(UpscaleGlyphScale2xAlpha(solid, 4u, 4u).pixels.empty());
 }
 
 TEST_CASE("font_hq: scale2x RGBA produces smooth bevel pixels") {
@@ -55,7 +55,7 @@ TEST_CASE("font_hq: scale2x RGBA produces smooth bevel pixels") {
     set_px(1u, 0u, 200u, 100u, 50u, 255u);
     set_px(0u, 1u, 200u, 100u, 50u, 255u);
 
-    const GlyphImageRgba out = upscale_glyph_scale2x_rgba(rgba, 3u, 3u);
+    const GlyphImageRgba out = UpscaleGlyphScale2xRgba(rgba, 3u, 3u);
     REQUIRE(out.width == 6u);
     REQUIRE(out.height == 6u);
     const usize e0 = (2u * 6u + 2u) * 4u;
@@ -63,7 +63,7 @@ TEST_CASE("font_hq: scale2x RGBA produces smooth bevel pixels") {
     CHECK(out.pixels[e0 + 1u] == 100u);
     CHECK(out.pixels[e0 + 2u] == 50u);
     CHECK(out.pixels[e0 + 3u] == 255u);
-    CHECK(upscale_glyph_scale2x_rgba(rgba, 5u, 5u).pixels.empty());
+    CHECK(UpscaleGlyphScale2xRgba(rgba, 5u, 5u).pixels.empty());
 }
 
 TEST_CASE("font_hq: validates TTF/OTF/TTC signatures and tracks override revisions") {
@@ -73,47 +73,47 @@ TEST_CASE("font_hq: validates TTF/OTF/TTC signatures and tracks override revisio
     const std::array<u8, 12> bad_hdr{'N', 'O', 'P', 'E', 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
     const std::array<u8, 4> short_hdr{0x00, 0x01, 0x00, 0x00};
 
-    const auto ttf = to_bytes(ttf_hdr);
-    const auto otf = to_bytes(otf_hdr);
-    const auto ttc = to_bytes(ttc_hdr);
-    const auto bad = to_bytes(bad_hdr);
-    const auto short_buf = to_bytes(short_hdr);
+    const auto ttf = ToBytes(ttf_hdr);
+    const auto otf = ToBytes(otf_hdr);
+    const auto ttc = ToBytes(ttc_hdr);
+    const auto bad = ToBytes(bad_hdr);
+    const auto short_buf = ToBytes(short_hdr);
 
-    CHECK(validate_font_bytes(ttf).format == FontFormat::TrueType);
-    CHECK(validate_font_bytes(otf).format == FontFormat::OpenTypeCff);
-    CHECK(validate_font_bytes(ttc).format == FontFormat::TrueTypeCollection);
-    CHECK_FALSE(validate_font_bytes(bad).valid);
-    CHECK_FALSE(validate_font_bytes(short_buf).valid);
+    CHECK(ValidateFontBytes(ttf).format == FontFormat::TrueType);
+    CHECK(ValidateFontBytes(otf).format == FontFormat::OpenTypeCff);
+    CHECK(ValidateFontBytes(ttc).format == FontFormat::TrueTypeCollection);
+    CHECK_FALSE(ValidateFontBytes(bad).valid);
+    CHECK_FALSE(ValidateFontBytes(short_buf).valid);
 
     FontOverrideTracker tracker;
     Str err;
-    CHECK_FALSE(tracker.has_override());
-    CHECK(tracker.revision() == 0u);
+    CHECK_FALSE(tracker.HasOverride());
+    CHECK(tracker.Revision() == 0u);
 
-    REQUIRE(tracker.apply_override("fonts/custom.ttf", ttf, err));
-    CHECK(tracker.has_override());
-    CHECK(tracker.revision() == 1u);
-    CHECK(tracker.active_format() == FontFormat::TrueType);
-    CHECK(tracker.active_sha256().size() == 64u);
+    REQUIRE(tracker.ApplyOverride("fonts/custom.ttf", ttf, err));
+    CHECK(tracker.HasOverride());
+    CHECK(tracker.Revision() == 1u);
+    CHECK(tracker.ActiveFormat() == FontFormat::TrueType);
+    CHECK(tracker.ActiveSha256().size() == 64u);
 
     // Re-applying identical bytes is idempotent.
-    REQUIRE(tracker.apply_override("fonts/custom.ttf", ttf, err));
-    CHECK(tracker.revision() == 1u);
+    REQUIRE(tracker.ApplyOverride("fonts/custom.ttf", ttf, err));
+    CHECK(tracker.Revision() == 1u);
 
     // Invalid override preserves prior valid state.
-    CHECK_FALSE(tracker.apply_override("fonts/broken.ttf", bad, err));
+    CHECK_FALSE(tracker.ApplyOverride("fonts/broken.ttf", bad, err));
     CHECK_FALSE(err.empty());
-    CHECK(tracker.revision() == 1u);
-    CHECK(tracker.active_path() == "fonts/custom.ttf");
+    CHECK(tracker.Revision() == 1u);
+    CHECK(tracker.ActivePath() == "fonts/custom.ttf");
 
-    REQUIRE(tracker.apply_override("fonts/alt.otf", otf, err));
-    CHECK(tracker.revision() == 2u);
-    CHECK(tracker.active_format() == FontFormat::OpenTypeCff);
+    REQUIRE(tracker.ApplyOverride("fonts/alt.otf", otf, err));
+    CHECK(tracker.Revision() == 2u);
+    CHECK(tracker.ActiveFormat() == FontFormat::OpenTypeCff);
 
-    CHECK(tracker.clear_override());
-    CHECK_FALSE(tracker.has_override());
-    CHECK(tracker.revision() == 3u);
-    CHECK_FALSE(tracker.clear_override());
+    CHECK(tracker.ClearOverride());
+    CHECK_FALSE(tracker.HasOverride());
+    CHECK(tracker.Revision() == 3u);
+    CHECK_FALSE(tracker.ClearOverride());
 }
 
 } // namespace

@@ -30,11 +30,11 @@ struct WeatherPreset {
     f32 wind_z = 0.0f;
 };
 
-[[nodiscard]] StrView weather_kind_name(WeatherKind kind) noexcept;
-[[nodiscard]] WeatherPreset make_weather_preset(WeatherKind kind, f32 intensity = 1.0f) noexcept;
+[[nodiscard]] StrView WeatherKindName(WeatherKind kind) noexcept;
+[[nodiscard]] WeatherPreset MakeWeatherPreset(WeatherKind kind, f32 intensity = 1.0f) noexcept;
 
 // Steps `pool` with the preset's emitter config and wind applied as lateral acceleration.
-void step_weather_particles(ParticlePool& pool, f32 dt, Vec3 origin, const WeatherPreset& preset,
-                            core::Xoshiro256PlusPlus& rng) noexcept;
+void StepWeatherParticles(ParticlePool& pool, f32 dt, Vec3 origin, const WeatherPreset& preset,
+                          core::Xoshiro256PlusPlus& rng) noexcept;
 
 } // namespace client

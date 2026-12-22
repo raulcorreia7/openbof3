@@ -26,15 +26,15 @@ constexpr u32 kSecondTextureSlot = 2u;
 constexpr u32 kImagePixelsWide = 64u;
 constexpr u32 kImagePixelsHigh = 32u;
 
-[[nodiscard]] bool same_vertex(const Vertex& lhs, const Vertex& rhs) noexcept {
+[[nodiscard]] bool SameVertex(const Vertex& lhs, const Vertex& rhs) noexcept {
     return lhs.position == rhs.position && lhs.texel == rhs.texel && lhs.color == rhs.color;
 }
 
 TEST_CASE("renderer: quad_capacity reflects 4-vertex indexed quad budget") {
     constexpr usize kLegacySixVertexCapacity =
         std::numeric_limits<u32>::max() / (core::kQuadTriangleIndexCount * sizeof(Vertex));
-    CHECK(Renderer::quad_capacity() == kMaxIndexedQuadCapacity);
-    CHECK(Renderer::quad_capacity() > kLegacySixVertexCapacity);
+    CHECK(Renderer::QuadCapacity() == kMaxIndexedQuadCapacity);
+    CHECK(Renderer::QuadCapacity() > kLegacySixVertexCapacity);
 }
 
 TEST_CASE("scene: quads emit 4 shared vertices per quad and match LoopCCW expansion") {
@@ -59,7 +59,7 @@ TEST_CASE("scene: quads emit 4 shared vertices per quad and match LoopCCW expans
                                        .layer = kLayerOverlay,
                                        .blend = BlendMode::QuarterAdditive});
 
-    REQUIRE(scene.geometry(frame, {}));
+    REQUIRE(scene.Geometry(frame, {}));
     CHECK_FALSE(scene.empty());
     CHECK(scene.vertices.empty());
     CHECK(scene.static_vertices.empty());
@@ -74,7 +74,7 @@ TEST_CASE("scene: quads emit 4 shared vertices per quad and match LoopCCW expans
     CHECK(scene.batches[1].count == kOneQuad * core::kQuadVertexCount);
 
     std::array<u32, core::kQuadTriangleIndexCount> indices{};
-    REQUIRE(core::fill_quad_indices<u32>(MutSpan<u32>{indices}, kOneQuad, 0u, core::QuadOrder::LoopCCW) ==
+    REQUIRE(core::FillQuadIndices<u32>(MutSpan<u32>{indices}, kOneQuad, 0u, core::QuadOrder::LoopCCW) ==
             indices.size());
 
     const auto verify_quad = [&](usize batch_idx, const Vec4& expected_color) {
@@ -85,9 +85,9 @@ TEST_CASE("scene: quads emit 4 shared vertices per quad and match LoopCCW expans
             scene.quad_vertices[base + 2u],
             scene.quad_vertices[base + 3u],
         };
-        const auto expanded = core::quad_to_triangles(quad, core::QuadOrder::LoopCCW);
+        const auto expanded = core::QuadToTriangles(quad, core::QuadOrder::LoopCCW);
         for (usize i = 0u; i < core::kQuadTriangleIndexCount; ++i) {
-            CHECK(same_vertex(scene.quad_vertices[base + indices[i]], expanded[i]));
+            CHECK(SameVertex(scene.quad_vertices[base + indices[i]], expanded[i]));
         }
         CHECK(quad[0].color == expected_color);
     };
@@ -115,7 +115,7 @@ TEST_CASE("scene: dynamic triangles and quads on same layer stay separate and or
                                        .layer = kLayerBackground,
                                        .blend = BlendMode::Alpha});
 
-    REQUIRE(scene.geometry(frame, {}));
+    REQUIRE(scene.Geometry(frame, {}));
     CHECK(scene.vertices.size() == kTriangleVertexCount);
     CHECK(scene.quad_vertices.size() == kTwoQuads * core::kQuadVertexCount);
 
@@ -137,8 +137,8 @@ TEST_CASE("scene: fullscreen image keeps single triangle while multi-image uses 
 
     RenderFrameOutput single_frame;
     single_frame.images.push_back({0.0f, 0.0f, 1.0f, 1.0f, kImagePixelsWide, kImagePixelsHigh, {}, kLayerBackground});
-    REQUIRE(scene.geometry(single_frame, Span<Texture>{textures}.first(1u)));
-    CHECK(scene.vertices.size() == core::fullscreen_triangle().size());
+    REQUIRE(scene.Geometry(single_frame, Span<Texture>{textures}.first(1u)));
+    CHECK(scene.vertices.size() == core::FullscreenTriangle().size());
     CHECK(scene.quad_vertices.empty());
     REQUIRE(scene.batches.size() == 1u);
     CHECK(scene.batches[0].present_image);
@@ -147,7 +147,7 @@ TEST_CASE("scene: fullscreen image keeps single triangle while multi-image uses 
     RenderFrameOutput multi_frame;
     multi_frame.images.push_back({0.0f, 0.0f, 0.5f, 0.5f, kImagePixelsWide, kImagePixelsHigh, {}, kLayerBackground});
     multi_frame.images.push_back({0.5f, 0.5f, 0.5f, 0.5f, kImagePixelsWide, kImagePixelsHigh, {}, kLayerBackground});
-    REQUIRE(scene.geometry(multi_frame, textures));
+    REQUIRE(scene.Geometry(multi_frame, textures));
     CHECK(scene.vertices.empty());
     CHECK(scene.quad_vertices.size() == kTwoQuads * core::kQuadVertexCount);
     REQUIRE(scene.batches.size() == 2u);
@@ -180,7 +180,7 @@ TEST_CASE("scene: static terrain cache stays isolated from indexed quad stream")
                                        .layer = kLayerStatic,
                                        .blend = BlendMode::Alpha});
 
-    REQUIRE(scene.geometry(frame, textures));
+    REQUIRE(scene.Geometry(frame, textures));
     CHECK(scene.static_vertices.size() == kTriangleVertexCount);
     CHECK(scene.quad_vertices.size() == kOneQuad * core::kQuadVertexCount);
     CHECK(scene.vertices.empty());

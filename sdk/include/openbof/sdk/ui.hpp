@@ -12,10 +12,10 @@ using ::AudioSynthNode;
 using ::AudioSynthRenderFn;
 
 using client::BitmapFontDesc;
-using client::compute_flexbox_layout;
+using client::ComputeFlexboxLayout;
 using client::DebugHUDContext;
 using client::DebugHUDRegistry;
-using client::decode_audio_memory;
+using client::DecodeAudioMemory;
 using client::FlexAlign;
 using client::FlexDirection;
 using client::FlexJustify;

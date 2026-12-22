@@ -6,99 +6,99 @@ namespace sim {
 
 GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* assets, core::StringInterner* interner,
                    core::RNGHub* rng)
-    : world_(world), rng_(rng) {
-    core::StringInterner* effective_interner = interner != nullptr ? interner : &core::global_interner();
+    : m_world(world), m_rng(rng) {
+    core::StringInterner* effective_interner = interner != nullptr ? interner : &core::GlobalInterner();
 
-    api_.abi_version = ENGINE_GAME_API_VERSION;
-    api_.struct_size = static_cast<u32>(sizeof(EngineApi));
-    api_.host = this;
-    api_.world = &world_;
-    api_.registry = &world_.registry();
-    api_.meta_ctx = &world_.meta_ctx();
-    api_.jobs = jobs;
-    api_.assets = assets;
-    api_.interner = effective_interner;
-    api_.rng = rng;
-    api_.alloc_fn = &core::engine_alloc;
-    api_.free_fn = &core::engine_free;
-    api_.register_component = &GameHost::cb_register_component;
-    api_.register_system = &GameHost::cb_register_system;
-    api_.track_connection = &GameHost::cb_track_connection;
+    m_api.abi_version = ENGINE_GAME_API_VERSION;
+    m_api.struct_size = static_cast<u32>(sizeof(EngineApi));
+    m_api.host = this;
+    m_api.world = &m_world;
+    m_api.registry = &m_world.Registry();
+    m_api.meta_ctx = &m_world.MetaCtx();
+    m_api.jobs = jobs;
+    m_api.assets = assets;
+    m_api.interner = effective_interner;
+    m_api.rng = rng;
+    m_api.alloc_fn = &core::EngineAlloc;
+    m_api.free_fn = &core::EngineFree;
+    m_api.register_component = &GameHost::CbRegisterComponent;
+    m_api.register_system = &GameHost::CbRegisterSystem;
+    m_api.track_connection = &GameHost::CbTrackConnection;
 
-    services_.abi_version = ENGINE_CONTRACT_ABI_VERSION;
-    services_.struct_size = static_cast<u32>(sizeof(EngineServices));
-    services_.capability_flags =
+    m_services.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+    m_services.struct_size = static_cast<u32>(sizeof(EngineServices));
+    m_services.capability_flags =
         ENGINE_SERVICE_CAP_LOGGING | ENGINE_SERVICE_CAP_ARENA_TLSF | ENGINE_SERVICE_CAP_POD_EVENTS |
         ENGINE_SERVICE_CAP_STATE_HANDOVER | ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT |
         ENGINE_SERVICE_CAP_DRAW_2D | ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION | ENGINE_SERVICE_CAP_FRAME_HUD;
-    services_.reserved = 0u;
-    services_.host = this;
-    services_.heap_alloc = &core::engine_alloc;
-    services_.heap_free = &core::engine_free;
-    services_.frame_alloc = &GameHost::cb_frame_alloc;
-    services_.scene_alloc = &GameHost::cb_scene_alloc;
-    services_.scene_reset = &GameHost::cb_scene_reset;
+    m_services.reserved = 0u;
+    m_services.host = this;
+    m_services.heap_alloc = &core::EngineAlloc;
+    m_services.heap_free = &core::EngineFree;
+    m_services.frame_alloc = &GameHost::CbFrameAlloc;
+    m_services.scene_alloc = &GameHost::CbSceneAlloc;
+    m_services.scene_reset = &GameHost::CbSceneReset;
     // Publish allocation callbacks only after the live world's fixed pool is ready.
-    (void)world_.tlsf_pool();
-    services_.tlsf_alloc = &GameHost::cb_tlsf_alloc;
-    services_.tlsf_free = &GameHost::cb_tlsf_free;
-    services_.memory_telemetry = &GameHost::cb_memory_telemetry;
-    services_.log_write = &GameHost::cb_log_write;
-    services_.log_should_emit = &GameHost::cb_log_should_emit;
-    services_.emit_event = &GameHost::cb_emit_event;
-    services_.trigger_event = &GameHost::cb_trigger_event;
-    services_.subscribe_event = &GameHost::cb_subscribe_event;
-    services_.unsubscribe_event = &GameHost::cb_unsubscribe_event;
-    services_.frame_index = &GameHost::cb_frame_index;
-    services_.rng_next_u64 = &GameHost::cb_rng_next_u64;
-    services_.instance_storage = &GameHost::cb_instance_storage;
-    services_.read_input = &GameHost::cb_read_input;
-    services_.draw_2d = &GameHost::cb_draw_2d;
-    services_.register_system = &GameHost::cb_register_module_system;
-    services_.submit_hud = &GameHost::cb_submit_hud;
+    (void)m_world.TlsfPool();
+    m_services.tlsf_alloc = &GameHost::CbTlsfAlloc;
+    m_services.tlsf_free = &GameHost::CbTlsfFree;
+    m_services.memory_telemetry = &GameHost::CbMemoryTelemetry;
+    m_services.log_write = &GameHost::CbLogWrite;
+    m_services.log_should_emit = &GameHost::CbLogShouldEmit;
+    m_services.emit_event = &GameHost::CbEmitEvent;
+    m_services.trigger_event = &GameHost::CbTriggerEvent;
+    m_services.subscribe_event = &GameHost::CbSubscribeEvent;
+    m_services.unsubscribe_event = &GameHost::CbUnsubscribeEvent;
+    m_services.frame_index = &GameHost::CbFrameIndex;
+    m_services.rng_next_u64 = &GameHost::CbRngNextU64;
+    m_services.instance_storage = &GameHost::CbInstanceStorage;
+    m_services.read_input = &GameHost::CbReadInput;
+    m_services.draw_2d = &GameHost::CbDraw2d;
+    m_services.register_system = &GameHost::CbRegisterModuleSystem;
+    m_services.submit_hud = &GameHost::CbSubmitHud;
 
     // Create the shared render channel in the engine before any reloadable module can subscribe.
-    world_.events().reserve<RenderExtractEvent>(0);
-    world_.event_bus().connect_scoped<PodBoundaryEvent, &GameHost::on_pod_boundary_event>(host_internal_connections_,
-                                                                                          *this);
+    m_world.Events().reserve<RenderExtractEvent>(0);
+    m_world.EventsBus().ConnectScoped<PodBoundaryEvent, &GameHost::OnPodBoundaryEvent>(m_host_internal_connections,
+                                                                                       *this);
 }
 
 GameHost::~GameHost() {
-    unload();
-    host_internal_connections_.disconnect_all();
+    Unload();
+    m_host_internal_connections.DisconnectAll();
 }
 
-StrView GameHost::active_game_id() const noexcept {
-    if (game_module_api_ != nullptr && game_module_api_->game_id != nullptr) {
-        return StrView{game_module_api_->game_id};
+StrView GameHost::ActiveGameId() const noexcept {
+    if (m_game_module_api != nullptr && m_game_module_api->game_id != nullptr) {
+        return StrView{m_game_module_api->game_id};
     }
-    if (game_api_ != nullptr && game_api_->game_id != nullptr) {
-        return StrView{game_api_->game_id};
+    if (m_game_api != nullptr && m_game_api->game_id != nullptr) {
+        return StrView{m_game_api->game_id};
     }
     return {};
 }
 
-bool GameHost::is_library_mapped(StrView path_substring) noexcept {
-    return core::DynLib::is_module_mapped(path_substring);
+bool GameHost::IsLibraryMapped(StrView path_substring) noexcept {
+    return core::DynLib::IsModuleMapped(path_substring);
 }
 
-void GameHost::tick(f64 dt) {
-    world_.tick(dt);
-    if (game_module_api_ != nullptr) {
-        if (game_module_api_->on_tick != nullptr) {
-            game_module_api_->on_tick(&services_, dt);
+void GameHost::Tick(f64 dt) {
+    m_world.Tick(dt);
+    if (m_game_module_api != nullptr) {
+        if (m_game_module_api->on_tick != nullptr) {
+            m_game_module_api->on_tick(&m_services, dt);
         }
-    } else if (game_api_ != nullptr && game_api_->on_tick != nullptr) {
-        game_api_->on_tick(&api_, dt);
+    } else if (m_game_api != nullptr && m_game_api->on_tick != nullptr) {
+        m_game_api->on_tick(&m_api, dt);
     }
 }
 
-void GameHost::render_extract(f64 alpha) {
+void GameHost::RenderExtract(f64 alpha) {
     const f64 clamped = std::clamp(alpha, 0.0, 1.0);
-    if (game_module_api_ != nullptr && game_module_api_->on_render_extract != nullptr) {
-        game_module_api_->on_render_extract(&services_, clamped);
-    } else if (game_api_ != nullptr) {
-        world_.event_bus().trigger<RenderExtractEvent>(RenderExtractEvent{clamped});
+    if (m_game_module_api != nullptr && m_game_module_api->on_render_extract != nullptr) {
+        m_game_module_api->on_render_extract(&m_services, clamped);
+    } else if (m_game_api != nullptr) {
+        m_world.EventsBus().Trigger<RenderExtractEvent>(RenderExtractEvent{clamped});
     }
 }
 

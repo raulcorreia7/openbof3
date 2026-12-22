@@ -22,7 +22,7 @@ struct AbilityTable {
     const std::vector<std::byte> prefix, suffix;
 };
 
-AbilityTable parse_abilities(std::span<const std::byte> payload, usize offset = 0x3570c - 0x800, usize count = 228);
-std::vector<std::byte> encode_abilities(const AbilityTable& table);
+AbilityTable ParseAbilities(std::span<const std::byte> payload, usize offset = 0x3570c - 0x800, usize count = 228);
+std::vector<std::byte> EncodeAbilities(const AbilityTable& table);
 
 } // namespace bof3::retail

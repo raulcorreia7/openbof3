@@ -5,15 +5,15 @@
 
 namespace rhi {
 
-Device::Device() : impl_(std::make_unique<Impl>()) {}
+Device::Device() : m_impl(std::make_unique<Impl>()) {}
 
 Device::~Device() = default;
 
-RHIBackendKind Device::backend() noexcept {
+RHIBackendKind Device::Backend() noexcept {
     return RHIBackendKind::WebGL2;
 }
 
-DeviceCapabilities Device::capabilities() noexcept {
+DeviceCapabilities Device::Capabilities() noexcept {
     return DeviceCapabilities{detail::kWebGL2MaxFragmentSamplers,
                               detail::kWebGL2MaxUniformSlots,
                               detail::kWebGL2MaxUniformSlots,
@@ -23,68 +23,68 @@ DeviceCapabilities Device::capabilities() noexcept {
                               true};
 }
 
-StrView Device::driver_name() const noexcept {
-    if (impl_ == nullptr) return "unavailable";
-    return impl_->has_gl ? "webgl2" : "webgl2-headless";
+StrView Device::DriverName() const noexcept {
+    if (m_impl == nullptr) return "unavailable";
+    return m_impl->has_gl ? "webgl2" : "webgl2-headless";
 }
 
-bool Device::is_ready() const noexcept {
-    return impl_ != nullptr;
+bool Device::IsReady() const noexcept {
+    return m_impl != nullptr;
 }
 
-bool Device::supports_ray_queries() const noexcept {
-    return impl_->ray_queries_supported;
+bool Device::SupportsRayQueries() const noexcept {
+    return m_impl->ray_queries_supported;
 }
 
-void Device::set_ray_query_support(bool supported) noexcept {
-    impl_->ray_queries_supported = supported;
+void Device::SetRayQuerySupport(bool supported) noexcept {
+    m_impl->ray_queries_supported = supported;
 }
 
-u32 Device::bind_texture_bindless(TextureHandle h) {
-    const u32 slot = static_cast<u32>(impl_->bindless_table.size());
-    impl_->bindless_table.push_back(h.packed());
+u32 Device::BindTextureBindless(TextureHandle h) {
+    const u32 slot = static_cast<u32>(m_impl->bindless_table.size());
+    m_impl->bindless_table.push_back(h.Packed());
     return slot;
 }
 
-u32 Device::bind_buffer_bindless(BufferHandle h) {
-    const u32 slot = static_cast<u32>(impl_->bindless_table.size());
-    impl_->bindless_table.push_back(h.packed());
+u32 Device::BindBufferBindless(BufferHandle h) {
+    const u32 slot = static_cast<u32>(m_impl->bindless_table.size());
+    m_impl->bindless_table.push_back(h.Packed());
     return slot;
 }
 
-usize Device::bindless_slot_count() const noexcept {
-    return impl_->bindless_table.size();
+usize Device::BindlessSlotCount() const noexcept {
+    return m_impl->bindless_table.size();
 }
 
-bool Device::claim_window(void* /*sdl_window*/) {
-    return impl_ != nullptr;
+bool Device::ClaimWindow(void* /*sdl_window*/) {
+    return m_impl != nullptr;
 }
 
-void Device::release_window(void* /*sdl_window*/) {
-    (void)impl_;
+void Device::ReleaseWindow(void* /*sdl_window*/) {
+    (void)m_impl;
 }
 
-bool Device::supports_swapchain_composition(void* /*sdl_window*/, SwapchainComposition composition) const noexcept {
-    return impl_ != nullptr && composition == SwapchainComposition::SDR;
+bool Device::SupportsSwapchainComposition(void* /*sdl_window*/, SwapchainComposition composition) const noexcept {
+    return m_impl != nullptr && composition == SwapchainComposition::SDR;
 }
 
-bool Device::configure_swapchain(void* /*sdl_window*/, SwapchainComposition preferred, PresentMode present) {
+bool Device::ConfigureSwapchain(void* /*sdl_window*/, SwapchainComposition preferred, PresentMode present) {
     (void)preferred;
     (void)present;
-    return impl_ != nullptr;
+    return m_impl != nullptr;
 }
 
-SwapchainComposition Device::swapchain_composition(void* /*sdl_window*/) const noexcept {
-    (void)impl_;
+SwapchainComposition Device::GetSwapchainComposition(void* /*sdl_window*/) const noexcept {
+    (void)m_impl;
     return SwapchainComposition::SDR;
 }
 
-TextureFormat Device::swapchain_format(void* /*sdl_window*/) const noexcept {
+TextureFormat Device::SwapchainFormat(void* /*sdl_window*/) const noexcept {
     return TextureFormat::RGBA8Unorm;
 }
 
-bool Device::acquire_swapchain_texture(CommandListHandle /*cmd*/, void* /*sdl_window*/, TextureHandle& out_tex,
-                                       u32& out_w, u32& out_h) {
+bool Device::AcquireSwapchainTexture(CommandListHandle /*cmd*/, void* /*sdl_window*/, TextureHandle& out_tex,
+                                     u32& out_w, u32& out_h) {
     out_tex = TextureHandle{};
     out_w = 0;
     out_h = 0;

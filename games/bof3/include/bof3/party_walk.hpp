@@ -26,8 +26,8 @@ struct PartyWalk {
     Intent (*leader)(bool, Leader) = [](bool locked, Leader probe) {
         if (locked) return Intent::Wait;
         using enum FieldRoutine::Request;
-        constexpr FieldRoutine::Request priority[] = {Interact, Switch, Menu, Personal, Look, Scene};
-        for (auto action : priority) {
+        constexpr FieldRoutine::Request kPriority[] = {Interact, Switch, Menu, Personal, Look, Scene};
+        for (auto action : kPriority) {
             if (probe.request(action)) return Intent::Wait;
         }
         if (probe.turning()) return Intent::Turn;
@@ -59,7 +59,7 @@ struct PartyWalk {
         return !remaining || occupied();
     };
 
-    [[nodiscard]] bool valid() const noexcept { return leader && follower && move && ascending && clear_marker; }
+    [[nodiscard]] bool Valid() const noexcept { return leader && follower && move && ascending && clear_marker; }
 };
 
 } // namespace bof3

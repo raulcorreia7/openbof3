@@ -13,34 +13,34 @@ TEST_CASE("Turn ramps share scripted and terrain motion without sharing state ac
     ActorTurn rules;
     auto& ramp = ramps.slots.back();
     ramp.flags = 3;
-    ramps.start(512, 1, 2, {-15, 20, 42});
-    auto first = ramps.advance(512, rules);
+    ramps.Start(512, 1, 2, {-15, 20, 42});
+    auto first = ramps.Advance(512, rules);
     CHECK(first.x == -15);
     CHECK(first.y == 20);
     CHECK(first.z == 42);
-    CHECK(ramps.moving(512));
-    auto second = ramps.advance(512, rules);
+    CHECK(ramps.Moving(512));
+    auto second = ramps.Advance(512, rules);
     CHECK(second.x == 0);
     CHECK(second.y == 0);
     CHECK(second.z == 42);
-    CHECK_FALSE(ramps.moving(512));
+    CHECK_FALSE(ramps.Moving(512));
     CHECK(ramp.flags == 3);
-    CHECK_FALSE(ramps.moving(0));
-    ramps.start(512, 1, 255, {1, 2, 3});
-    CHECK_FALSE(ramps.moving(512));
+    CHECK_FALSE(ramps.Moving(0));
+    ramps.Start(512, 1, 255, {1, 2, 3});
+    CHECK_FALSE(ramps.Moving(512));
     CHECK(ramp.frames_z == -1);
-    ramps.start(513, 1, 2, {1, 2, 3});
-    CHECK(ramps.advance(513, rules).x == 0);
+    ramps.Start(513, 1, 2, {1, 2, 3});
+    CHECK(ramps.Advance(513, rules).x == 0);
     CHECK(ramps.slots.size() == 513);
 }
 
-bof3::i8 wrapped_decrement(bof3::i8 value) noexcept {
+bof3::i8 WrappedDecrement(bof3::i8 value) noexcept {
     return static_cast<bof3::i8>(static_cast<bof3::u8>(static_cast<bof3::u8>(value) - 1u));
 }
 
 TEST_CASE("ActorTurn clears only the ramp counters and flags") {
     ActorTurn rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
     ActorTurn::Ramp ramp{};
     ramp.flags = 0xFF;
@@ -125,7 +125,7 @@ TEST_CASE("ActorTurn ramp step decrements each active frame count with 8-bit wra
         ramp.frames_xy = static_cast<bof3::i8>(value);
         ramp.frames_z = static_cast<bof3::i8>(value);
         const auto result = rules.step(ramp);
-        const auto expected = value == 0 ? bof3::i8{0} : wrapped_decrement(static_cast<bof3::i8>(value));
+        const auto expected = value == 0 ? bof3::i8{0} : WrappedDecrement(static_cast<bof3::i8>(value));
         CHECK(result.step_xy == (value != 0));
         CHECK(result.step_z == (value != 0));
         CHECK(result.ramp.frames_xy == expected);
@@ -200,17 +200,17 @@ TEST_CASE("ActorTurn callbacks are independently replaceable per world and inval
     CHECK(vanilla.random(4u, 2u).direction == 3u);
 
     custom.ramp_active = nullptr;
-    CHECK_FALSE(custom.valid());
-    CHECK(vanilla.valid());
+    CHECK_FALSE(custom.Valid());
+    CHECK(vanilla.Valid());
     custom.ramp_active = vanilla.ramp_active;
     custom.clear = nullptr;
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
     custom.clear = vanilla.clear;
     custom.step = nullptr;
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
     custom.step = vanilla.step;
     custom.random = nullptr;
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
 }
 
 } // namespace

@@ -20,19 +20,19 @@ constexpr u32 kOpaqueTerrainLayer = 1u;
 constexpr u32 kSemiTerrainLayer = 3u;
 constexpr usize kTrianglesPerQuad = 2u;
 
-[[nodiscard]] bool animation_gate_open(const TileAnimation& anim, const FieldStory& story) noexcept {
+[[nodiscard]] bool AnimationGateOpen(const TileAnimation& anim, const FieldStory& story) noexcept {
     switch (anim.gate_kind) {
     case TileAnimGate::Always:
         return true;
     case TileAnimGate::Disabled:
         return false;
     case TileAnimGate::LocalFlag:
-        return story.test(anim.gate_flag, anim.gate_bank, 0u) != anim.gate_negated;
+        return story.Test(anim.gate_flag, anim.gate_bank, 0u) != anim.gate_negated;
     }
     return false;
 }
 
-[[nodiscard]] u32 resolve_anim_slot(const TileAnimation& anim, f64 sim_seconds) noexcept {
+[[nodiscard]] u32 ResolveAnimSlot(const TileAnimation& anim, f64 sim_seconds) noexcept {
     if (anim.period == 0u || anim.frames.empty()) return anim.slot;
     const f64 rate = anim.frame_rate_hz > 0.0f ? static_cast<f64>(anim.frame_rate_hz) : kDefaultAnimFrameRateHz;
     const auto step = static_cast<u64>(std::floor(std::max(0.0, sim_seconds) * rate + kAnimStepEpsilon)) % anim.period;
@@ -42,12 +42,12 @@ constexpr usize kTrianglesPerQuad = 2u;
     return anim.frames.back().second;
 }
 
-u32 build_slot_remap(std::span<u32> slot_remap, const FieldMap& area, const FieldStory& story, f64 sim_seconds) {
+u32 BuildSlotRemap(std::span<u32> slot_remap, const FieldMap& area, const FieldStory& story, f64 sim_seconds) {
     std::ranges::iota(slot_remap, 0u);
     u32 active_anims = 0u;
     for (const auto& anim : area.animations) {
-        if (anim.slot >= slot_remap.size() || !animation_gate_open(anim, story)) continue;
-        const u32 resolved = resolve_anim_slot(anim, sim_seconds);
+        if (anim.slot >= slot_remap.size() || !AnimationGateOpen(anim, story)) continue;
+        const u32 resolved = ResolveAnimSlot(anim, sim_seconds);
         if (resolved < slot_remap.size()) {
             slot_remap[anim.slot] = resolved;
             ++active_anims;
@@ -61,21 +61,21 @@ struct TerrainView {
     const std::array<f32, 4>* heights{};
 };
 
-TerrainView build_terrain_view(core::VirtualArena& arena, const FieldMap& area, const FieldStory& story, u32 room) {
+TerrainView BuildTerrainView(core::VirtualArena& arena, const FieldMap& area, const FieldStory& story, u32 room) {
     TerrainView view{area.grid.data(), area.corner_heights.data()};
     const usize cell_count = static_cast<usize>(area.width) * area.height;
     if (area.cell_patches.empty() || area.grid.size() < cell_count || area.corner_heights.size() < cell_count) {
         return view;
     }
-    auto g_span = arena.alloc_span<u16>(cell_count);
-    auto h_span = arena.alloc_span<std::array<f32, 4>>(cell_count);
+    auto g_span = arena.AllocSpan<u16>(cell_count);
+    auto h_span = arena.AllocSpan<std::array<f32, 4>>(cell_count);
     if (g_span.size() != cell_count || h_span.size() != cell_count) return view;
 
     std::copy_n(area.grid.begin(), cell_count, g_span.begin());
     std::copy_n(area.corner_heights.begin(), cell_count, h_span.begin());
     for (const auto& patch : area.cell_patches) {
         if (patch.x >= area.width || patch.y >= area.height) continue;
-        if (!gate_active(story, patch.gate, area.initial_chapter, room)) continue;
+        if (!GateActive(story, patch.gate, area.initial_chapter, room)) continue;
         const usize idx = static_cast<usize>(patch.y) * area.width + patch.x;
         if (patch.grid != 0u) g_span[idx] = patch.grid;
         if (patch.has_corners) h_span[idx] = patch.corners;
@@ -96,11 +96,11 @@ struct TerrainContext {
     usize emitted_quads{};
 };
 
-void emit_terrain_quad(TerrainContext& ctx, const std::array<Vec3, 4>& verts, u32 raw_slot, bool default_semi,
-                       u8 default_abr) {
+void EmitTerrainQuad(TerrainContext& ctx, const std::array<Vec3, 4>& verts, u32 raw_slot, bool default_semi,
+                     u8 default_abr) {
     if (raw_slot == 0u || raw_slot >= ctx.total_slots) return;
     ProjectedQuad pq{};
-    if (!project_quad(ctx.camera, ctx.canvas, verts, pq)) return;
+    if (!ProjectQuad(ctx.camera, ctx.canvas, verts, pq)) return;
 
     u32 slot = raw_slot < ctx.slot_remap.size() ? ctx.slot_remap[raw_slot] : raw_slot;
     if (slot >= ctx.total_slots) return;
@@ -120,12 +120,12 @@ void emit_terrain_quad(TerrainContext& ctx, const std::array<Vec3, 4>& verts, u3
     const f32 v1 = static_cast<f32>((row + 1u) * kTilePixels) - kAtlasUvInsetPx;
     const std::array<Vec2, 4> uvs{Vec2{u0, v0}, Vec2{u1, v0}, Vec2{u0, v1}, Vec2{u1, v1}};
     constexpr Vec4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
-    emit_quad_triangles(ctx.frame, ctx.semi_quads, pq, uvs, kWhite, semi ? kSemiTerrainLayer : kOpaqueTerrainLayer,
-                        ctx.atlas_tex, blend_from_abr(semi, abr), semi);
+    EmitQuadTriangles(ctx.frame, ctx.semi_quads, pq, uvs, kWhite, semi ? kSemiTerrainLayer : kOpaqueTerrainLayer,
+                      ctx.atlas_tex, BlendFromAbr(semi, abr), semi);
     ++ctx.emitted_quads;
 }
 
-void render_floor_cells(TerrainContext& ctx, const TerrainView& view) {
+void RenderFloorCells(TerrainContext& ctx, const TerrainView& view) {
     const usize cell_count = static_cast<usize>(ctx.area.width) * ctx.area.height;
     if (ctx.area.grid.size() < cell_count || ctx.area.corner_heights.size() < cell_count) return;
     for (u32 z = 0u; z < ctx.area.height; ++z) {
@@ -138,12 +138,12 @@ void render_floor_cells(TerrainContext& ctx, const TerrainView& view) {
             const f32 fz = static_cast<f32>(z);
             const std::array<Vec3, 4> verts{Vec3{fx, h[0], fz}, Vec3{fx + 1.0f, h[1], fz}, Vec3{fx, h[2], fz + 1.0f},
                                             Vec3{fx + 1.0f, h[3], fz + 1.0f}};
-            emit_terrain_quad(ctx, verts, slot, false, 0u);
+            EmitTerrainQuad(ctx, verts, slot, false, 0u);
         }
     }
 }
 
-void flush_semi_quads(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads) {
+void FlushSemiQuads(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads) {
     if (semi_quads.empty()) return;
     std::ranges::stable_sort(semi_quads,
                              [](const SemiQuad& a, const SemiQuad& b) { return a.mean_cam_z > b.mean_cam_z; });
@@ -156,38 +156,38 @@ void flush_semi_quads(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi
 
 } // namespace
 
-void AreaRenderer::render(sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
+void AreaRenderer::Render(sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
                           const ViewportCanvas& canvas, const FieldStory& story, f64 sim_seconds,
                           Span<const ModelInstance> extra_models) {
     frame.clear_color = area.clear_color;
     const u32 atlas_tex =
-        bind_static_image(frame, area.atlas_width, area.atlas_height, ByteSpan(area.atlas.data(), area.atlas.size()));
+        BindStaticImage(frame, area.atlas_width, area.atlas_height, ByteSpan(area.atlas.data(), area.atlas.size()));
     const u32 atlas_cols = area.atlas_width / kTilePixels;
     const u32 total_slots = atlas_cols * (area.atlas_height / kTilePixels);
     const u32 room = story.room.value_or(0u);
 
-    auto scratch = core::acquire_scratch();
+    auto scratch = core::AcquireScratch();
     std::vector<SemiQuad> semi_quads;
     u32 active_anims = 0u;
     usize emitted_terrain_quads = 0u;
 
     if (atlas_tex != 0u && total_slots > 0u) {
-        auto remap_span = scratch.arena().alloc_span<u32>(total_slots);
+        auto remap_span = scratch.Arena().AllocSpan<u32>(total_slots);
         std::span<u32> slot_remap(remap_span.data(), remap_span.size());
-        active_anims = build_slot_remap(slot_remap, area, story, sim_seconds);
-        const TerrainView view = build_terrain_view(scratch.arena(), area, story, room);
+        active_anims = BuildSlotRemap(slot_remap, area, story, sim_seconds);
+        const TerrainView view = BuildTerrainView(scratch.Arena(), area, story, room);
         TerrainContext ctx{frame, semi_quads, area, camera, canvas, slot_remap, atlas_tex, atlas_cols, total_slots};
-        render_floor_cells(ctx, view);
+        RenderFloorCells(ctx, view);
         for (const auto& q : area.geometry) {
-            if (gate_active(story, q.gate, area.initial_chapter, room)) {
-                emit_terrain_quad(ctx, q.vertices, q.texture, q.semi_transparent, q.abr);
+            if (GateActive(story, q.gate, area.initial_chapter, room)) {
+                EmitTerrainQuad(ctx, q.vertices, q.texture, q.semi_transparent, q.abr);
             }
         }
         emitted_terrain_quads = ctx.emitted_quads;
     }
 
-    const usize emitted_models = render_area_models(frame, semi_quads, area, camera, canvas, story, extra_models);
-    flush_semi_quads(frame, semi_quads);
+    const usize emitted_models = RenderAreaModels(frame, semi_quads, area, camera, canvas, story, extra_models);
+    FlushSemiQuads(frame, semi_quads);
 
     frame.counters.emplace_back("geometry", emitted_terrain_quads);
     frame.counters.emplace_back("models", emitted_models);

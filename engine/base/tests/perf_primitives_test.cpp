@@ -20,7 +20,7 @@ constexpr u8 kValidPng1x1[] = {
 };
 
 TEST_CASE("perf_primitives: RuntimePerfConfig clamps non-vanilla toggles in deterministic/vanilla modes") {
-    auto cfg = RuntimePerfConfig::fluid(240u);
+    auto cfg = RuntimePerfConfig::Fluid(240u);
     CHECK(cfg.high_hz_interpolation);
     CHECK(cfg.late_latch_input);
     CHECK(cfg.async_save_compression);
@@ -29,7 +29,7 @@ TEST_CASE("perf_primitives: RuntimePerfConfig clamps non-vanilla toggles in dete
     CHECK(cfg.present_hz == 240u);
 
     cfg.deterministic_mode = true;
-    const auto det = cfg.effective();
+    const auto det = cfg.Effective();
     CHECK_FALSE(det.high_hz_interpolation);
     CHECK_FALSE(det.late_latch_input);
     CHECK_FALSE(det.async_save_compression);
@@ -37,9 +37,9 @@ TEST_CASE("perf_primitives: RuntimePerfConfig clamps non-vanilla toggles in dete
     CHECK_FALSE(det.mod_live_reload);
     CHECK(det.present_hz == 60u);
 
-    auto van = RuntimePerfConfig::fluid(144u);
+    auto van = RuntimePerfConfig::Fluid(144u);
     van.vanilla_mode = true;
-    const auto eff = van.effective();
+    const auto eff = van.Effective();
     CHECK_FALSE(eff.high_hz_interpolation);
     CHECK_FALSE(eff.late_latch_input);
     CHECK_FALSE(eff.async_save_compression);
@@ -49,48 +49,48 @@ TEST_CASE("perf_primitives: RuntimePerfConfig clamps non-vanilla toggles in dete
 
     // Hardware-aware default cache sizing (RPi3 <= 2 GB tight budget vs Steam Deck / desktop generous budget).
     constexpr usize kMiB = usize{1024} * 1024u;
-    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(0u) == 16u * kMiB);
-    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(1024u) == 4u * kMiB);
-    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(2048u) == 4u * kMiB);
-    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(4096u) == 16u * kMiB);
-    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(8192u) == 32u * kMiB);
-    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(16384u) == 64u * kMiB);
-    CHECK(RuntimePerfConfig::default_cache_budget_for_ram_mb(32768u) == 64u * kMiB);
+    CHECK(RuntimePerfConfig::DefaultCacheBudgetForRamMb(0u) == 16u * kMiB);
+    CHECK(RuntimePerfConfig::DefaultCacheBudgetForRamMb(1024u) == 4u * kMiB);
+    CHECK(RuntimePerfConfig::DefaultCacheBudgetForRamMb(2048u) == 4u * kMiB);
+    CHECK(RuntimePerfConfig::DefaultCacheBudgetForRamMb(4096u) == 16u * kMiB);
+    CHECK(RuntimePerfConfig::DefaultCacheBudgetForRamMb(8192u) == 32u * kMiB);
+    CHECK(RuntimePerfConfig::DefaultCacheBudgetForRamMb(16384u) == 64u * kMiB);
+    CHECK(RuntimePerfConfig::DefaultCacheBudgetForRamMb(32768u) == 64u * kMiB);
 
-    const auto rpi3 = RuntimePerfConfig{}.with_system_ram_mb(1024u).effective();
+    const auto rpi3 = RuntimePerfConfig{}.WithSystemRamMb(1024u).Effective();
     CHECK(rpi3.lru_cache_budget_bytes == 4u * kMiB);
     CHECK(rpi3.texture_cache_budget_bytes == 4u * kMiB);
 
-    const auto deck = RuntimePerfConfig::fluid(90u).with_system_ram_mb(16384u).effective();
+    const auto deck = RuntimePerfConfig::Fluid(90u).WithSystemRamMb(16384u).Effective();
     CHECK(deck.lru_cache_budget_bytes == 64u * kMiB);
     CHECK(deck.texture_cache_budget_bytes == 64u * kMiB);
 }
 
 TEST_CASE("perf_primitives: BoundedLRUCache enforces O(1) MRU and dual entry+byte budgets") {
     BoundedLRUCache<u32, u32> cache{4u, 300u};
-    CHECK(cache.put(1u, 10u, 100u));
-    CHECK(cache.put(2u, 20u, 100u));
-    CHECK(cache.put(3u, 30u, 100u));
+    CHECK(cache.Put(1u, 10u, 100u));
+    CHECK(cache.Put(2u, 20u, 100u));
+    CHECK(cache.Put(3u, 30u, 100u));
     CHECK(cache.size() == 3u);
-    CHECK(cache.bytes_used() == 300u);
+    CHECK(cache.BytesUsed() == 300u);
 
     // Touch key 1 so key 2 becomes LRU victim.
     REQUIRE(cache.find(1u) != nullptr);
     CHECK(*cache.find(1u) == 10u);
 
     // Inserting key 4 (100 bytes) must evict key 2 to stay <= 300 bytes.
-    CHECK(cache.put(4u, 40u, 100u));
+    CHECK(cache.Put(4u, 40u, 100u));
     CHECK_FALSE(cache.contains(2u));
     CHECK(cache.contains(1u));
     CHECK(cache.contains(3u));
     CHECK(cache.contains(4u));
-    CHECK(cache.bytes_used() == 300u);
+    CHECK(cache.BytesUsed() == 300u);
 
     // Oversized item (> max_bytes) is rejected without corrupting cache.
-    CHECK_FALSE(cache.put(99u, 990u, 500u));
+    CHECK_FALSE(cache.Put(99u, 990u, 500u));
     CHECK(cache.size() == 3u);
 
-    const auto st = cache.stats();
+    const auto st = cache.Stats();
     CHECK(st.hits >= 2u);
     CHECK(st.evictions == 1u);
 }
@@ -102,21 +102,21 @@ TEST_CASE("perf_primitives: AsyncTextureDecoder decodes off-thread with Wuffs/st
     std::vector<byte> png(sizeof(kValidPng1x1));
     std::memcpy(png.data(), kValidPng1x1, sizeof(kValidPng1x1));
 
-    CHECK(decoder.prefetch_png("mod.tex.hero"_id, png));
+    CHECK(decoder.PrefetchPng("mod.tex.hero"_id, png));
     // Duplicate in-flight or cached request deduplicates.
-    auto img = decoder.wait_for("mod.tex.hero"_id);
+    auto img = decoder.WaitFor("mod.tex.hero"_id);
     REQUIRE(img != nullptr);
     CHECK(img->width == 1u);
     CHECK(img->height == 1u);
     CHECK(img->rgba8.size() == 4u);
 
-    CHECK_FALSE(decoder.prefetch_png("mod.tex.hero"_id, png));
-    CHECK(decoder.try_get("mod.tex.hero"_id) != nullptr);
+    CHECK_FALSE(decoder.PrefetchPng("mod.tex.hero"_id, png));
+    CHECK(decoder.TryGet("mod.tex.hero"_id) != nullptr);
 
     // Live-reload invalidation removes cached texture so next prefetch re-decodes.
-    CHECK(decoder.invalidate("mod.tex.hero"_id));
-    CHECK(decoder.try_get("mod.tex.hero"_id) == nullptr);
-    CHECK(decoder.stats().completed_decodes == 1u);
+    CHECK(decoder.Invalidate("mod.tex.hero"_id));
+    CHECK(decoder.TryGet("mod.tex.hero"_id) == nullptr);
+    CHECK(decoder.Stats().completed_decodes == 1u);
 }
 
 } // namespace

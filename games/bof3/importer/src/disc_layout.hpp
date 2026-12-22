@@ -7,11 +7,11 @@ namespace bof3::importer {
 
 // SLUS_004.22 stores ISO record starts followed by the audio track boundary.
 // The byte offset includes the executable header (decomp include/sys/cd_format.h).
-inline constexpr usize disc_table_offset = 0xec444;
-[[nodiscard]] inline Opt<u32> disc_sector(ByteSpan executable, usize slot) {
-    constexpr auto table = disc_table_offset;
-    if (executable.size() < table || slot >= (executable.size() - table) / sizeof(u32)) return {};
-    return core::read_le<u32>(executable, table + slot * sizeof(u32));
+inline constexpr usize kDiscTableOffset = 0xec444;
+[[nodiscard]] inline Opt<u32> DiscSector(ByteSpan executable, usize slot) {
+    constexpr auto kTable = kDiscTableOffset;
+    if (executable.size() < kTable || slot >= (executable.size() - kTable) / sizeof(u32)) return {};
+    return core::ReadLe<u32>(executable, kTable + slot * sizeof(u32));
 }
 
 } // namespace bof3::importer

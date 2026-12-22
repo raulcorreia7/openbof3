@@ -13,27 +13,27 @@
 
 namespace bof3::importer {
 
-void load_system_messages(const CatalogSource& disc, GameContent& content);
-std::vector<Str> decode_field_messages(const bof3::retail::EmiArchive& archive,
-                                       std::vector<std::vector<Str>>* choices = nullptr);
-void load_scores(const CatalogSource& disc, GameContent& content);
-void decode_music_zones(ByteSpan data, usize area, FieldMap& out);
-void decode_field_actors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index,
-                         const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
-                         bof3::FieldMap& area);
-void connect_field_entrances(std::vector<bof3::FieldMap>& areas);
+void LoadSystemMessages(const CatalogSource& disc, GameContent& content);
+std::vector<Str> DecodeFieldMessages(const bof3::retail::EmiArchive& archive,
+                                     std::vector<std::vector<Str>>* choices = nullptr);
+void LoadScores(const CatalogSource& disc, GameContent& content);
+void DecodeMusicZones(ByteSpan data, usize area, FieldMap& out);
+void DecodeFieldActors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index,
+                       const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
+                       bof3::FieldMap& area);
+void ConnectFieldEntrances(std::vector<bof3::FieldMap>& areas);
 
-void lower_fishing_catalog(const CatalogSource& disc, sim::PrototypeDb& db);
-void lower_minigames_catalog(const CatalogSource& disc, sim::PrototypeDb& db);
-void load_world_map(const CatalogSource& disc, WorldMapContent& map);
-void lower_party_catalog(const CatalogSource& disc, sim::PrototypeDb& db);
-std::vector<bof3::FieldMap> load_areas(const CatalogSource& disc);
-std::vector<bof3::Item> load_items(const CatalogSource& disc);
-std::vector<bof3::Ability> load_abilities(const CatalogSource& disc);
-std::vector<bof3::Shop> load_stores(const CatalogSource& disc);
-std::vector<sim::RenderImage> load_art_catalog(const CatalogSource& disc);
+void LowerFishingCatalog(const CatalogSource& disc, sim::PrototypeDb& db);
+void LowerMinigamesCatalog(const CatalogSource& disc, sim::PrototypeDb& db);
+void LoadWorldMap(const CatalogSource& disc, WorldMapContent& map);
+void LowerPartyCatalog(const CatalogSource& disc, sim::PrototypeDb& db);
+std::vector<bof3::FieldMap> LoadAreas(const CatalogSource& disc);
+std::vector<bof3::Item> LoadItems(const CatalogSource& disc);
+std::vector<bof3::Ability> LoadAbilities(const CatalogSource& disc);
+std::vector<bof3::Shop> LoadStores(const CatalogSource& disc);
+std::vector<sim::RenderImage> LoadArtCatalog(const CatalogSource& disc);
 
-template <class T, class Decode> bool load_catalog(const char* source, T* out, Str* error, Decode decode) {
+template <class T, class Decode> bool LoadCatalog(const char* source, T* out, Str* error, Decode decode) {
     if (!error) return false;
     error->clear();
     if (!source || !*source || !out) {
@@ -42,7 +42,7 @@ template <class T, class Decode> bool load_catalog(const char* source, T* out, S
     }
     try {
         DiscSource disc;
-        const auto opened = disc.open(source);
+        const auto opened = disc.Open(source);
         if (!opened) throw std::runtime_error(opened.error());
         *out = decode(disc);
         return true;
@@ -52,21 +52,21 @@ template <class T, class Decode> bool load_catalog(const char* source, T* out, S
     }
 }
 
-inline ByteSpan find_entry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) noexcept {
+inline ByteSpan FindEntry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) noexcept {
     for (const auto& file : archive.entries) {
         if (file.file_type == type && file.ram_ptr == address) return file.payload;
     }
     return {};
 }
 
-inline ByteSpan entry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) {
+inline ByteSpan Entry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) {
     for (const auto& file : archive.entries) {
         if (file.file_type == type && file.ram_ptr == address) return file.payload;
     }
     throw std::runtime_error("missing catalog archive entry");
 }
 
-inline void write_rgb555_rgba(MutByteSpan rgba, usize pixel_offset, u32 color) noexcept {
+inline void WriteRgb555Rgba(MutByteSpan rgba, usize pixel_offset, u32 color) noexcept {
     constexpr u32 kChannelBits = 5u;
     constexpr u32 kChannelMask = 31u;
     constexpr u32 kByteMax = 255u;
@@ -77,13 +77,13 @@ inline void write_rgb555_rgba(MutByteSpan rgba, usize pixel_offset, u32 color) n
     rgba[pixel_offset + 3u] = byte{255};
 }
 
-inline Str catalog_name(ByteSpan bytes) {
+inline Str CatalogName(ByteSpan bytes) {
     using namespace openbof::l10n;
-    const auto text = decode_text(TextEncoding::name, bytes);
+    const auto text = DecodeText(TextEncoding::Name, bytes);
     Str name;
     for (const auto& token : text.tokens) {
         const auto* control = std::get_if<TextControl>(&token);
-        if (control && control->code == TextCode::end) break;
+        if (control && control->code == TextCode::End) break;
         const auto* glyph = std::get_if<char32_t>(&token);
         if (!glyph || *glyph > 127) throw std::runtime_error("invalid USA catalog name");
         name.push_back(static_cast<char>(*glyph));
@@ -91,7 +91,7 @@ inline Str catalog_name(ByteSpan bytes) {
     return name;
 }
 
-Str catalog_description(const bof3::retail::MessageTable& table, usize slot);
-void describe_items(const CatalogSource& disc, std::vector<bof3::Item>& items);
+Str CatalogDescription(const bof3::retail::MessageTable& table, usize slot);
+void DescribeItems(const CatalogSource& disc, std::vector<bof3::Item>& items);
 
 } // namespace bof3::importer

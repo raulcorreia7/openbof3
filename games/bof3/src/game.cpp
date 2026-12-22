@@ -28,11 +28,11 @@ namespace {
 using namespace sim;
 using namespace core;
 
-entt::registry::context& context(const EngineApi* api) {
+entt::registry::context& Context(const EngineApi* api) {
     return static_cast<entt::registry*>(api->registry)->ctx();
 }
 
-InputDefaults default_input() {
+InputDefaults DefaultInput() {
     return InputDefaults{R"([keyboard]
 up = ["Up"]
 down = ["Down"]
@@ -54,39 +54,39 @@ right_stick = ["4"]
 )"};
 }
 
-std::expected<void, std::string> install_session(const EngineApi* api, const bof3::Session& session,
-                                                 bof3::CampaignData&& data) {
-    auto& ctx = context(api);
-    if (!bof3::FieldParty::register_components(api)) return std::unexpected("Could not register field components");
-    if (!bof3::BattleMemberStore::register_components(api))
+std::expected<void, std::string> InstallSession(const EngineApi* api, const bof3::Session& session,
+                                                bof3::CampaignData&& data) {
+    auto& ctx = Context(api);
+    if (!bof3::FieldParty::RegisterComponents(api)) return std::unexpected("Could not register field components");
+    if (!bof3::BattleMemberStore::RegisterComponents(api))
         return std::unexpected("Could not register battle components");
     ctx.emplace<bof3::FieldParty>();
-    ctx.emplace<InputDefaults>(default_input());
+    ctx.emplace<InputDefaults>(DefaultInput());
     ctx.emplace<bof3::InputRepeat>();
     ctx.emplace<bof3::PackState>();
     ctx.emplace<bof3::TexturePack>();
     ctx.emplace<bof3::FlagStore>();
-    bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.emplace<T>(); });
+    bof3::SessionControls::ForEachResource([&]<typename T>() { ctx.emplace<T>(); });
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     ctx.get<bof3::ScenarioState>().variables.resize(session.script_slots);
     ctx.emplace<bof3::CampaignCatalog>();
     ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(), 256u, "en");
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
-    auto& events = static_cast<SimWorld*>(api->world)->event_bus();
+    auto& events = static_cast<SimWorld*>(api->world)->EventsBus();
     ctx.emplace<bof3::CampaignDisplay>(ctx.get<HostBridge>(), events, ctx.find<bof3::DialoguePreview>());
-    return bof3::apply_campaign_data(api, std::move(data));
+    return bof3::ApplyCampaignData(api, std::move(data));
 }
 
-void on_unload(const EngineApi* api, bool);
+void OnUnload(const EngineApi* api, bool);
 
-bool on_load(const EngineApi* api, bool) {
+bool OnLoad(const EngineApi* api, bool) {
     if (!api || !api->registry || !api->world) return false;
-    bind_game_meta_context(api);
-    auto& ctx = context(api);
+    BindGameMetaContext(api);
+    auto& ctx = Context(api);
     auto* bridge = ctx.find<HostBridge>();
     if (!bridge) return false;
-    if (bridge->content.schema != bof3::Session::schema || !bridge->content.data ||
-        !static_cast<const bof3::Session*>(bridge->content.data.get())->valid()) {
+    if (bridge->content.schema != bof3::Session::kSchema || !bridge->content.data ||
+        !static_cast<const bof3::Session*>(bridge->content.data.get())->Valid()) {
         bridge->frame.status_banner = "Incompatible game session";
         return false;
     }
@@ -95,13 +95,13 @@ bool on_load(const EngineApi* api, bool) {
         bridge->frame.status_banner = "Could not open save cards. Check profile permissions and card data.";
         return false;
     }
-    auto data = bof3::prepare_campaign(api, *bridge);
+    auto data = bof3::PrepareCampaign(api, *bridge);
     if (!data) {
         bridge->frame.status_banner = "Campaign mod: " + data.error();
         return false;
     }
-    if (auto result = install_session(api, session, std::move(*data)); !result) {
-        on_unload(api, false);
+    if (auto result = InstallSession(api, session, std::move(*data)); !result) {
+        OnUnload(api, false);
         bridge->frame.status_banner = "Campaign mod: " + result.error();
         return false;
     }
@@ -112,32 +112,32 @@ bool on_load(const EngineApi* api, bool) {
     return true;
 }
 
-void on_unload(const EngineApi* api, bool) {
+void OnUnload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
-    auto& ctx = context(api);
+    auto& ctx = Context(api);
     ctx.erase<bof3::CampaignDisplay>();
     ctx.erase<bof3::DialoguePreview>();
     if (auto* pack = ctx.find<bof3::PackState>()) {
-        pack->mods.release(ctx, ctx.find<sim::ModStateSnapshot>());
+        pack->mods.Release(ctx, ctx.find<sim::ModStateSnapshot>());
     }
     if (auto* party = ctx.find<bof3::FieldParty>()) {
         party->clear(*static_cast<entt::registry*>(api->registry));
         ctx.erase<bof3::FieldParty>();
     }
-    bof3::BattleMemberStore::reset(*static_cast<entt::registry*>(api->registry));
+    bof3::BattleMemberStore::Reset(*static_cast<entt::registry*>(api->registry));
     ctx.erase<InputDefaults>();
     ctx.erase<bof3::PackState>();
     ctx.erase<bof3::CampaignCatalog>();
     ctx.erase<bof3::TexturePack>();
     ctx.erase<bof3::InputRepeat>();
-    bof3::SessionControls::for_each_resource([&]<typename T>() { ctx.erase<T>(); });
+    bof3::SessionControls::ForEachResource([&]<typename T>() { ctx.erase<T>(); });
     ctx.erase<bof3::FlagStore>();
     ctx.erase<PlaybackStream>();
 }
 
-bof3::SessionTextures bind_textures(bof3::TexturePack& textures, u64 generation) {
+bof3::SessionTextures BindTextures(bof3::TexturePack& textures, u64 generation) {
     bof3::SessionTextures source{};
-    source.high_resolution = textures.high_resolution();
+    source.high_resolution = textures.HighResolution();
     source.generation = generation;
     if (!textures.empty()) {
         source.context = &textures;
@@ -145,14 +145,14 @@ bof3::SessionTextures bind_textures(bof3::TexturePack& textures, u64 generation)
             return static_cast<bof3::TexturePack*>(ctx)->contains(width, height);
         };
         source.resolve = [](void* ctx, u32 width, u32 height, const u32* native, u32* output) noexcept {
-            return static_cast<bof3::TexturePack*>(ctx)->resolve(width, height, native, output);
+            return static_cast<bof3::TexturePack*>(ctx)->Resolve(width, height, native, output);
         };
     }
     return source;
 }
 
-bof3::SessionPad session_pad(const HostBridge& host, const bof3::SessionControls& controls,
-                             bof3::TexturePack& textures) {
+bof3::SessionPad SessionPad(const HostBridge& host, const bof3::SessionControls& controls,
+                            bof3::TexturePack& textures) {
     const auto& in = host.input;
     auto bits = in.held_mask | in.pressed_mask;
     for (const auto pair : {HostInputLeft | HostInputRight, HostInputUp | HostInputDown}) {
@@ -160,7 +160,7 @@ bof3::SessionPad session_pad(const HostBridge& host, const bof3::SessionControls
     }
     const auto active = [bits](u32 mask) { return (bits & mask) != 0; };
     return {.controls = &controls,
-            .textures = bind_textures(textures, host.frame.reload_count + 1),
+            .textures = BindTextures(textures, host.frame.reload_count + 1),
             .up = active(HostInputUp),
             .down = active(HostInputDown),
             .left = active(HostInputLeft),
@@ -180,11 +180,11 @@ bof3::SessionPad session_pad(const HostBridge& host, const bof3::SessionControls
 }
 
 // Render extraction may repeat between ticks. Only the simulation advances the session.
-void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionControls& controls,
-                  bof3::TexturePack& textures) {
+void TickSession(HostBridge& host, PlaybackStream& stream, const bof3::SessionControls& controls,
+                 bof3::TexturePack& textures) {
     const auto& session = *static_cast<const bof3::Session*>(host.content.data.get());
     auto& frame = host.frame;
-    const auto input = session_pad(host, controls, textures);
+    const auto input = SessionPad(host, controls, textures);
     bof3::SessionFrame output{};
     if (!session.tick(session.instance, &input, &output)) {
         frame.status_banner = "Game session stopped";
@@ -199,7 +199,7 @@ void tick_session(HostBridge& host, PlaybackStream& stream, const bof3::SessionC
     frame.counters.emplace_back("stubs", output.stub_count);
 }
 
-void report_progress(RenderFrameOutput& frame, const bof3::SessionControls& controls, const bof3::FieldParty& party) {
+void ReportProgress(RenderFrameOutput& frame, const bof3::SessionControls& controls, const bof3::FieldParty& party) {
     bof3::BattleFormation formation{};
     const auto& scene = *controls.story.scene;
     if (scene.scenario_id >= 0 && scene.step >= 0) {
@@ -216,45 +216,45 @@ void report_progress(RenderFrameOutput& frame, const bof3::SessionControls& cont
         frame.counters.emplace_back("title_ticks", title.remaining);
     }
     if (!controls.menu.editor->draft.empty()) frame.counters.emplace_back("name_column", controls.menu.editor->column);
-    if (controls.combat.members.count() != 0u && controls.combat.members.formation(&formation))
+    if (controls.combat.members.Count() != 0u && controls.combat.members.Formation(&formation))
         frame.counters.emplace_back("scripted_formation", formation.encounter);
     if (party.dispatches) frame.counters.emplace_back("walk_updates", party.dispatches);
     if (party.projections) frame.counters.emplace_back("actor_projections", party.projections);
 }
 
-void on_tick(const EngineApi* api, f64) {
+void OnTick(const EngineApi* api, f64) {
     if (!api || !api->registry) return;
     auto& registry = *static_cast<entt::registry*>(api->registry);
     auto& ctx = registry.ctx();
     // A tick can resume a suspended script. Rebind every borrow to this world.
     bof3::SessionControls controls{};
-    controls.input = ctx.get<bof3::InputRepeat>().controls();
-    controls.visit([&]<typename T>(T*& resource) { resource = &ctx.get<std::remove_const_t<T>>(); });
-    controls.field.walkers = bof3::FieldParty::bind(registry);
-    controls.combat.members = bof3::BattleMemberStore::bind(registry);
+    controls.input = ctx.get<bof3::InputRepeat>().Controls();
+    controls.Visit([&]<typename T>(T*& resource) { resource = &ctx.get<std::remove_const_t<T>>(); });
+    controls.field.walkers = bof3::FieldParty::Bind(registry);
+    controls.combat.members = bof3::BattleMemberStore::Bind(registry);
     auto& host = ctx.get<HostBridge>();
-    if (host.input.pressed_mask & HostInputReload) bof3::reload_packs(api, host);
+    if (host.input.pressed_mask & HostInputReload) bof3::ReloadPacks(api, host);
     auto* preview = ctx.find<bof3::DialoguePreview>();
-    if (preview && preview->loaded() && !preview->presenting() && (host.input.pressed_mask & HostInputSelect) != 0u) {
-        if (auto started = preview->request({.pack_id = preview->pack_id()}); !started)
+    if (preview && preview->Loaded() && !preview->Presenting() && (host.input.pressed_mask & HostInputSelect) != 0u) {
+        if (auto started = preview->Request({.pack_id = preview->PackId()}); !started)
             host.frame.status_banner = "Dialogue: " + started.error();
     }
-    if (preview && preview->presenting()) {
-        (void)preview->tick(host.input);
+    if (preview && preview->Presenting()) {
+        (void)preview->Tick(host.input);
         ctx.get<PlaybackStream>().stereo = {};
     } else {
-        tick_session(host, ctx.get<PlaybackStream>(), controls, ctx.get<bof3::TexturePack>());
+        TickSession(host, ctx.get<PlaybackStream>(), controls, ctx.get<bof3::TexturePack>());
     }
     if (auto* host_state = ctx.find<sim::ModStateSnapshot>()) {
-        if (auto* pack = ctx.find<bof3::PackState>(); pack && pack->mods.active())
-            pack->mods.publish_snapshot(*host_state);
+        if (auto* pack = ctx.find<bof3::PackState>(); pack && pack->mods.Active())
+            pack->mods.PublishSnapshot(*host_state);
     }
     if (host.request_quit) return;
-    report_progress(host.frame, controls, ctx.get<bof3::FieldParty>());
+    ReportProgress(host.frame, controls, ctx.get<bof3::FieldParty>());
 }
 
 const GameApi kBof3Api{
-    ENGINE_GAME_API_VERSION, static_cast<u32>(sizeof(GameApi)), "bof3.base", &on_load, &on_unload, &on_tick,
+    ENGINE_GAME_API_VERSION, static_cast<u32>(sizeof(GameApi)), "bof3.base", &OnLoad, &OnUnload, &OnTick,
 };
 
 } // namespace

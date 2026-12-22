@@ -10,32 +10,32 @@ using namespace corpus;
 
 namespace {
 
-void synthetic() {
+void Synthetic() {
     std::vector<std::byte> bytes(32768);
     bytes[2048] = std::byte{0xd3};
-    auto sheet = parse_font(bytes);
-    require(sheet.indices[128] == 3 && sheet.indices[129] == 13 && encode_font(sheet) == bytes, "font tile order");
+    auto sheet = ParseFont(bytes);
+    Require(sheet.indices[128] == 3 && sheet.indices[129] == 13 && EncodeFont(sheet) == bytes, "font tile order");
     auto indices = sheet.indices;
     indices[0] = 16;
-    reject([&] { encode_font({indices}); });
-    reject([&] { parse_font(std::span(bytes).first(32767)); });
-    require(glyph_cell(Face::message, 0x12).x == 16 && glyph_cell(Face::message, 0x4f).y == 84 &&
-                glyph_cell(Face::small, 0x4f).y == 128 && glyph_cell(Face::ascii, 0x41).y == 8 &&
-                glyph_cell(Face::digits, 0x39).x == 248,
+    Reject([&] { EncodeFont({indices}); });
+    Reject([&] { ParseFont(std::span(bytes).first(32767)); });
+    Require(LookupGlyphCell(Face::Message, 0x12).x == 16 && LookupGlyphCell(Face::Message, 0x4f).y == 84 &&
+                LookupGlyphCell(Face::Small, 0x4f).y == 128 && LookupGlyphCell(Face::Ascii, 0x41).y == 8 &&
+                LookupGlyphCell(Face::Digits, 0x39).x == 248,
             "glyph coordinates");
-    reject([] { glyph_cell(Face::digits, 0x3a); });
+    Reject([] { LookupGlyphCell(Face::Digits, 0x3a); });
 }
 
-void retail(const Disc& bin) {
-    entries<FontSheet>(bin, "font", 2, [](const FontSheet&) {}, localization_formats());
+void Retail(const Disc& bin) {
+    Entries<FontSheet>(bin, "font", 2, [](const FontSheet&) {}, LocalizationFormats());
 }
 
 } // namespace
 
 TEST_CASE("bof3_retail_font") {
-    CHECK_NOTHROW(synthetic());
+    CHECK_NOTHROW(Synthetic());
 }
 
-TEST_CASE("bof3_retail_disc_font" * doctest::skip(corpus::directory() == nullptr)) {
-    CHECK_NOTHROW(retail(corpus::disc()));
+TEST_CASE("bof3_retail_disc_font" * doctest::skip(corpus::Directory() == nullptr)) {
+    CHECK_NOTHROW(Retail(corpus::OpenDisc()));
 }

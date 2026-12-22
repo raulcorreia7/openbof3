@@ -108,9 +108,9 @@ struct Measurement {
                 .intelligence = static_cast<bof3::i64>(rng.next_bounded(8u)),
             };
             const auto experience = static_cast<bof3::i64>(1u + rng.next_bounded(4096u));
-            const auto applied_experience = add_experience(stats, experience, caps);
-            const auto applied_gain = apply_gain(stats, gain, caps);
-            const bool leveled = level_up(stats, gain, caps);
+            const auto applied_experience = AddExperience(stats, experience, caps);
+            const auto applied_gain = ApplyGain(stats, gain, caps);
+            const bool leveled = LevelUp(stats, gain, caps);
 
             mix_checksum(checksum, static_cast<bof3::u64>(applied_experience));
             mix_checksum(checksum, static_cast<bof3::u64>(applied_gain.hp ^ applied_gain.strength));
@@ -128,7 +128,7 @@ struct Measurement {
     const bof3::u64 members = static_cast<bof3::u64>(party_size);
     const bof3::u64 rounds = std::max(kMinimumTurnRounds, kTargetTurnPairs / (members * members));
     TurnOrder policy;
-    if (initiative) policy.sort_ranks = TurnOrder::initiative_order;
+    if (initiative) policy.sort_ranks = TurnOrder::InitiativeOrder;
 
     std::vector<TurnOrder::PartyInput> party_inputs(party_size);
     std::vector<TurnOrder::EnemyInput> enemy_inputs(party_size);

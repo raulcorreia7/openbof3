@@ -8,8 +8,8 @@ namespace openbof {
 
 namespace {
 
-[[nodiscard]] Opt<PackProblem> validate_sdk_compatibility(Span<const PackManifest> packs,
-                                                          io::version current_sdk_version) {
+[[nodiscard]] Opt<PackProblem> ValidateSdkCompatibility(Span<const PackManifest> packs,
+                                                        io::Version current_sdk_version) {
     for (const PackManifest& pack : packs) {
         const bool major_mismatch = pack.sdk_api_version.major != current_sdk_version.major;
         const bool minor_too_new = pack.sdk_api_version.minor > current_sdk_version.minor;
@@ -25,7 +25,7 @@ namespace {
     return std::nullopt;
 }
 
-[[nodiscard]] Str describe_package_problem(PackProblemKind kind, const io::package_problem& prob) {
+[[nodiscard]] Str DescribePackageProblem(PackProblemKind kind, const io::PackageProblem& prob) {
     switch (kind) {
     case PackProblemKind::Conflict:
         return "pack '" + prob.package + "' conflicts with '" + prob.other + "'";
@@ -43,17 +43,17 @@ namespace {
     return "pack resolution error";
 }
 
-[[nodiscard]] PackProblemKind map_package_problem_kind(io::package_problem::kind k) noexcept {
+[[nodiscard]] PackProblemKind MapPackageProblemKind(io::PackageProblem::Kind k) noexcept {
     switch (k) {
-    case io::package_problem::kind::duplicate_id:
+    case io::PackageProblem::Kind::DuplicateId:
         return PackProblemKind::DuplicateID;
-    case io::package_problem::kind::missing_dependency:
+    case io::PackageProblem::Kind::MissingDependency:
         return PackProblemKind::MissingDependency;
-    case io::package_problem::kind::version_too_old:
+    case io::PackageProblem::Kind::VersionTooOld:
         return PackProblemKind::VersionTooOld;
-    case io::package_problem::kind::conflict:
+    case io::PackageProblem::Kind::Conflict:
         return PackProblemKind::Conflict;
-    case io::package_problem::kind::cycle:
+    case io::PackageProblem::Kind::Cycle:
         return PackProblemKind::Cycle;
     }
     return PackProblemKind::Conflict;
@@ -61,9 +61,9 @@ namespace {
 
 } // namespace
 
-Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest> packs, io::version current_sdk_version,
-                                                        io::package_order order) {
-    if (auto incompat = validate_sdk_compatibility(packs, current_sdk_version)) {
+Expected<PackPlan, PackProblem> ResolvePackLoadOrder(Span<const PackManifest> packs, io::Version current_sdk_version,
+                                                     io::PackageOrder order) {
+    if (auto incompat = ValidateSdkCompatibility(packs, current_sdk_version)) {
         return std::unexpected(std::move(*incompat));
     }
 
@@ -74,7 +74,7 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
         }
     }
 
-    std::vector<io::package> packages;
+    std::vector<io::Package> packages;
     std::unordered_map<Str, PackKind> kind_by_id;
     std::set<Str> dropped_replaced;
 
@@ -84,7 +84,7 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
             dropped_replaced.insert(pack.id);
             continue;
         }
-        io::package pkg{};
+        io::Package pkg{};
         pkg.id = pack.id;
         pkg.version = pack.version;
         pkg.depends = pack.dependencies;
@@ -94,15 +94,15 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
         kind_by_id.emplace(pack.id, pack.kind);
     }
 
-    auto planned = io::plan_packages(packages, order);
+    auto planned = io::PlanPackages(packages, order);
     if (!planned) {
         const auto& prob = planned.error();
-        const PackProblemKind kind = map_package_problem_kind(prob.what);
+        const PackProblemKind kind = MapPackageProblemKind(prob.what);
         return std::unexpected(PackProblem{
             kind,
             prob.package,
             prob.other,
-            describe_package_problem(kind, prob),
+            DescribePackageProblem(kind, prob),
         });
     }
 

@@ -14,20 +14,20 @@ struct TitleFades {
 
     void begin() noexcept { *this = {.mural = Phase::Rising, .scroll = 200}; }
 
-    void open_prompt() noexcept {
+    void OpenPrompt() noexcept {
         mural = Phase::Falling;
         prompt = Phase::Rising;
     }
 
-    [[nodiscard]] bool prompt_open() const noexcept { return mural == Phase::Hidden && prompt == Phase::Full; }
+    [[nodiscard]] bool PromptOpen() const noexcept { return mural == Phase::Hidden && prompt == Phase::Full; }
 
-    [[nodiscard]] i32 marker_brightness() const noexcept {
-        if (!prompt_open()) return -1;
+    [[nodiscard]] i32 MarkerBrightness() const noexcept {
+        if (!PromptOpen()) return -1;
         return static_cast<i32>(std::min(pulse, 64u - pulse) * 4);
     }
 
     // Each visible tile advances the shared fade, including tiles in a wider viewport.
-    [[nodiscard]] std::array<u32, 4> advance(i32 left) noexcept {
+    [[nodiscard]] std::array<u32, 4> Advance(i32 left) noexcept {
         std::array<u32, 4> tiles{};
         if (mural != Phase::Hidden) {
             scroll += 2;
@@ -36,7 +36,7 @@ struct TitleFades {
                 const i32 right = 320 - static_cast<i32>(scroll) + 255 * static_cast<i32>(i) + 256;
                 if (i < scroll / 640 && right <= left) continue;
                 visible = true;
-                advance_tile();
+                AdvanceTile();
                 if (mural != Phase::Hidden) tiles[i] = alpha;
             }
             // Custom durations can scroll the entire mural away before Start.
@@ -50,12 +50,12 @@ struct TitleFades {
             secondary = std::min(secondary + 2, 128u);
             if (primary == 128 && secondary == 128) prompt = Phase::Full;
         }
-        pulse = prompt_open() ? (pulse + 1) % 64 : 0;
+        pulse = PromptOpen() ? (pulse + 1) % 64 : 0;
         return tiles;
     }
 
 private:
-    void advance_tile() noexcept {
+    void AdvanceTile() noexcept {
         if (mural == Phase::Rising) {
             ++alpha;
             if (alpha >= 128) mural = Phase::Full;
@@ -106,13 +106,13 @@ struct TitleSequence {
     Timing timing{};
     TitleFades fades{};
 
-    void reset() noexcept {
+    void Reset() noexcept {
         phase = Phase::Load;
         remaining = 0;
         fades = {};
     }
 
-    [[nodiscard]] Action advance(const Input& input) noexcept {
+    [[nodiscard]] Action Advance(const Input& input) noexcept {
         if (input.enabled && input.start && input.ready && input.window_idle && input.main_idle) {
             if (phase < Phase::Prompt) {
                 phase = Phase::Banner;

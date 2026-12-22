@@ -61,8 +61,8 @@ void emit_line(LogChannel channel, LogLevel level, ZStrView category, StrView me
     for (usize i = 0; i < len; ++i) buf[i] = message[i];
     buf[len] = '\0';
 
-    const ZStrView ch_name = log_channel_name(channel);
-    const ZStrView lvl_name = log_level_name(level);
+    const ZStrView ch_name = LogChannelName(channel);
+    const ZStrView lvl_name = LogLevelName(level);
     const ZStrView cat = category.empty() ? ch_name : category;
     const u64 seq = g_log_sequence.fetch_add(1, std::memory_order_relaxed);
 
@@ -85,20 +85,20 @@ bool parse_filter_token(StrView token, Opt<LogLevel>& next_global,
                         std::array<Opt<LogLevel>, kLogChannelCount>& next_channels) noexcept {
     const usize eq = token.find('=');
     if (eq == StrView::npos) {
-        const auto lvl = parse_log_level(token);
+        const auto lvl = ParseLogLevel(token);
         if (!lvl) return false;
         next_global = *lvl;
         return true;
     }
     const StrView key = trim_ascii(token.substr(0, eq));
     const StrView val = trim_ascii(token.substr(eq + 1));
-    const auto lvl = parse_log_level(val);
+    const auto lvl = ParseLogLevel(val);
     if (!lvl) return false;
     if (ascii_iequals(key, "all") || key == "*") {
         next_global = *lvl;
         return true;
     }
-    const auto ch = parse_log_channel(key);
+    const auto ch = ParseLogChannel(key);
     if (!ch) return false;
     next_channels[static_cast<usize>(*ch)] = *lvl;
     return true;
@@ -106,12 +106,12 @@ bool parse_filter_token(StrView token, Opt<LogLevel>& next_global,
 
 } // namespace
 
-ZStrView log_channel_name(LogChannel channel) noexcept {
+ZStrView LogChannelName(LogChannel channel) noexcept {
     const auto idx = static_cast<usize>(channel);
     return idx < kLogChannelCount ? kChannelNames[idx] : ZStrView{"engine"};
 }
 
-ZStrView log_level_name(LogLevel level) noexcept {
+ZStrView LogLevelName(LogLevel level) noexcept {
     switch (level) {
     case LogLevel::Trace:
         return ZStrView{"trace"};
@@ -129,17 +129,17 @@ ZStrView log_level_name(LogLevel level) noexcept {
     return ZStrView{"info"};
 }
 
-Opt<LogChannel> parse_log_channel(StrView name) noexcept {
+Opt<LogChannel> ParseLogChannel(StrView name) noexcept {
     const StrView trimmed = trim_ascii(name);
     for (usize i = 0; i < kLogChannelCount; ++i) {
-        if (ascii_iequals(trimmed, kChannelNames[i].view())) {
+        if (ascii_iequals(trimmed, kChannelNames[i].View())) {
             return static_cast<LogChannel>(i);
         }
     }
     return std::nullopt;
 }
 
-Opt<LogLevel> parse_log_level(StrView name) noexcept {
+Opt<LogLevel> ParseLogLevel(StrView name) noexcept {
     const StrView trimmed = trim_ascii(name);
     if (ascii_iequals(trimmed, "trace")) return LogLevel::Trace;
     if (ascii_iequals(trimmed, "debug")) return LogLevel::Debug;
@@ -176,11 +176,11 @@ void close_log_file() noexcept {
     }
 }
 
-void set_log_level(LogLevel min_level) noexcept {
+void SetLogLevel(LogLevel min_level) noexcept {
     g_global_level.store(static_cast<u8>(min_level), std::memory_order_release);
 }
 
-LogLevel get_log_level() noexcept {
+LogLevel GetLogLevel() noexcept {
     return static_cast<LogLevel>(g_global_level.load(std::memory_order_acquire));
 }
 
@@ -246,29 +246,29 @@ bool apply_log_filter(StrView spec) noexcept {
     }
 
     if (!parsed_any) return false;
-    if (next_global) set_log_level(*next_global);
+    if (next_global) SetLogLevel(*next_global);
     for (usize i = 0; i < kLogChannelCount; ++i) {
         if (next_channels[i]) set_channel_log_level(static_cast<LogChannel>(i), *next_channels[i]);
     }
     return true;
 }
 
-bool should_log(LogChannel channel, LogLevel level) noexcept {
+bool ShouldLog(LogChannel channel, LogLevel level) noexcept {
     if (level == LogLevel::Off) return false;
     const LogLevel min_level = effective_log_level(channel);
     if (min_level == LogLevel::Off) return false;
     return static_cast<u8>(level) >= static_cast<u8>(min_level);
 }
 
-void log_emit(LogChannel channel, LogLevel level, StrView message, cstr file, u32 line) noexcept {
-    if (!should_log(channel, level)) return;
+void LogEmit(LogChannel channel, LogLevel level, StrView message, cstr file, u32 line) noexcept {
+    if (!ShouldLog(channel, level)) return;
     emit_line(channel, level, ZStrView{}, message, file, line);
 }
 
-void log_message(LogLevel level, ZStrView category, StrView message) noexcept {
-    const auto parsed = parse_log_channel(category.view());
+void LogMessage(LogLevel level, ZStrView category, StrView message) noexcept {
+    const auto parsed = ParseLogChannel(category.View());
     const LogChannel channel = parsed.value_or(LogChannel::Engine);
-    if (!should_log(channel, level)) return;
+    if (!ShouldLog(channel, level)) return;
     emit_line(channel, level, category, message, nullptr, 0);
 }
 

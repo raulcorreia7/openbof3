@@ -44,9 +44,9 @@ struct UIInputEvent {
     f32 value = 0.0f;
     FixedUTF8<kUIInputTextCap> text{};
 
-    [[nodiscard]] StrView text_view() const noexcept { return text.view(); }
+    [[nodiscard]] StrView TextView() const noexcept { return text.View(); }
 
-    [[nodiscard]] static UIInputEvent gamepad_button(u32 button_code, bool is_pressed) noexcept {
+    [[nodiscard]] static UIInputEvent GamepadButton(u32 button_code, bool is_pressed) noexcept {
         UIInputEvent ev{};
         ev.kind = UIInputKind::GamepadButton;
         ev.code = button_code;
@@ -54,7 +54,7 @@ struct UIInputEvent {
         return ev;
     }
 
-    [[nodiscard]] static UIInputEvent pointer_move(f32 px, f32 py) noexcept {
+    [[nodiscard]] static UIInputEvent PointerMove(f32 px, f32 py) noexcept {
         UIInputEvent ev{};
         ev.kind = UIInputKind::PointerMove;
         ev.x = px;
@@ -62,10 +62,10 @@ struct UIInputEvent {
         return ev;
     }
 
-    [[nodiscard]] static UIInputEvent ime_commit(StrView utf8_text) noexcept {
+    [[nodiscard]] static UIInputEvent ImeCommit(StrView utf8_text) noexcept {
         UIInputEvent ev{};
         ev.kind = UIInputKind::IMECommit;
-        ev.text.assign(utf8_text);
+        ev.text.Assign(utf8_text);
         return ev;
     }
 };
@@ -90,17 +90,17 @@ class IUIBackend {
 public:
     virtual ~IUIBackend() = default;
 
-    [[nodiscard]] virtual StrView backend_name() const noexcept = 0;
-    [[nodiscard]] virtual bool mount_document(StrID id, StrView source_markup) = 0;
-    virtual bool unmount_document(StrID id) = 0;
-    virtual void set_theme(const UIThemeSpec& theme) = 0;
-    virtual void bind_model(StrView key, UIDataValue value) = 0;
-    virtual void mark_dirty(StrID id) = 0;
-    [[nodiscard]] virtual u64 push_notification(const NotificationRequest& request) = 0;
-    virtual bool handle_input(const UIInputEvent& event) = 0;
-    virtual void update(f32 dt_seconds) = 0;
-    virtual usize render(const UIRenderTarget& target) = 0;
-    [[nodiscard]] virtual bool hot_reload(StrID id, StrView updated_markup) = 0;
+    [[nodiscard]] virtual StrView BackendName() const noexcept = 0;
+    [[nodiscard]] virtual bool MountDocument(StrID id, StrView source_markup) = 0;
+    virtual bool UnmountDocument(StrID id) = 0;
+    virtual void SetTheme(const UIThemeSpec& theme) = 0;
+    virtual void BindModel(StrView key, UIDataValue value) = 0;
+    virtual void MarkDirty(StrID id) = 0;
+    [[nodiscard]] virtual u64 PushNotification(const NotificationRequest& request) = 0;
+    virtual bool HandleInput(const UIInputEvent& event) = 0;
+    virtual void Update(f32 dt_seconds) = 0;
+    virtual usize Render(const UIRenderTarget& target) = 0;
+    [[nodiscard]] virtual bool HotReload(StrID id, StrView updated_markup) = 0;
 };
 
 // Fallback UI backend wrapping UIDocument (schema=1 TOML), UIDataStore, UITextureBank, and NotificationCenter.
@@ -108,24 +108,24 @@ class NativeOverlayBackend final : public IUIBackend {
 public:
     NativeOverlayBackend() = default;
 
-    [[nodiscard]] StrView backend_name() const noexcept override { return "native_overlay"; }
-    [[nodiscard]] bool mount_document(StrID id, StrView source_markup) override;
-    bool unmount_document(StrID id) override;
-    void set_theme(const UIThemeSpec& theme) override;
-    void bind_model(StrView key, UIDataValue value) override;
-    void mark_dirty(StrID id) override;
-    [[nodiscard]] u64 push_notification(const NotificationRequest& request) override;
-    bool handle_input(const UIInputEvent& event) override;
-    void update(f32 dt_seconds) override;
-    usize render(const UIRenderTarget& target) override;
-    [[nodiscard]] bool hot_reload(StrID id, StrView updated_markup) override;
+    [[nodiscard]] StrView BackendName() const noexcept override { return "native_overlay"; }
+    [[nodiscard]] bool MountDocument(StrID id, StrView source_markup) override;
+    bool UnmountDocument(StrID id) override;
+    void SetTheme(const UIThemeSpec& theme) override;
+    void BindModel(StrView key, UIDataValue value) override;
+    void MarkDirty(StrID id) override;
+    [[nodiscard]] u64 PushNotification(const NotificationRequest& request) override;
+    bool HandleInput(const UIInputEvent& event) override;
+    void Update(f32 dt_seconds) override;
+    usize Render(const UIRenderTarget& target) override;
+    [[nodiscard]] bool HotReload(StrID id, StrView updated_markup) override;
 
-    [[nodiscard]] usize mounted_count() const noexcept { return documents_.size(); }
-    [[nodiscard]] const NotificationCenter& notifications() const noexcept { return notifications_; }
-    [[nodiscard]] const UIDataStore& data_store() const noexcept { return store_; }
-    [[nodiscard]] StrView last_ime_text() const noexcept { return last_ime_.view(); }
-    [[nodiscard]] Vec2 pointer_position() const noexcept { return pointer_; }
-    [[nodiscard]] UITextureBank& textures() noexcept { return textures_; }
+    [[nodiscard]] usize MountedCount() const noexcept { return m_documents.size(); }
+    [[nodiscard]] const NotificationCenter& Notifications() const noexcept { return m_notifications; }
+    [[nodiscard]] const UIDataStore& DataStore() const noexcept { return m_store; }
+    [[nodiscard]] StrView LastImeText() const noexcept { return m_last_ime.View(); }
+    [[nodiscard]] Vec2 PointerPosition() const noexcept { return m_pointer; }
+    [[nodiscard]] UITextureBank& Textures() noexcept { return m_textures; }
 
 private:
     struct MountedDocument {
@@ -135,20 +135,20 @@ private:
         bool dirty = true;
     };
 
-    MountedDocument* find_document(StrID id) noexcept;
-    void mark_all_dirty() noexcept;
+    MountedDocument* FindDocument(StrID id) noexcept;
+    void MarkAllDirty() noexcept;
 
-    UIDataStore store_;
-    UITextureBank textures_;
-    UIMarkdownLayoutCache md_cache_;
-    NotificationCenter notifications_;
-    UIThemeSpec theme_{};
-    std::vector<MountedDocument> documents_;
-    Vec2 pointer_{0.0f, 0.0f};
-    FixedUTF8<kUIInputTextCap> last_ime_{};
-    f32 last_viewport_w_ = 0.0f;
-    f32 last_viewport_h_ = 0.0f;
-    bool theme_dirty_ = true;
+    UIDataStore m_store;
+    UITextureBank m_textures;
+    UIMarkdownLayoutCache m_md_cache;
+    NotificationCenter m_notifications;
+    UIThemeSpec m_theme{};
+    std::vector<MountedDocument> m_documents;
+    Vec2 m_pointer{0.0f, 0.0f};
+    FixedUTF8<kUIInputTextCap> m_last_ime{};
+    f32 m_last_viewport_w = 0.0f;
+    f32 m_last_viewport_h = 0.0f;
+    bool m_theme_dirty = true;
 };
 
 // --- RmlUi 6.x RenderInterface Bridge & Compile-Gated Adapter ---
@@ -168,12 +168,12 @@ class RmlRenderBridge {
 public:
     RmlRenderBridge() = default;
 
-    [[nodiscard]] RmlGeometryHandle compile_geometry(Span<const RmlGeometryVertex> vertices, Span<const i32> indices,
-                                                     u32 texture_slot = 0u);
-    usize render_geometry(RmlGeometryHandle handle, Vec2 translation, ArenaUIDrawList& draw_list,
-                          u32 base_layer = 0u) const;
-    bool release_geometry(RmlGeometryHandle handle) noexcept;
-    [[nodiscard]] usize live_count() const noexcept;
+    [[nodiscard]] RmlGeometryHandle CompileGeometry(Span<const RmlGeometryVertex> vertices, Span<const i32> indices,
+                                                    u32 texture_slot = 0u);
+    usize RenderGeometry(RmlGeometryHandle handle, Vec2 translation, ArenaUIDrawList& draw_list,
+                         u32 base_layer = 0u) const;
+    bool ReleaseGeometry(RmlGeometryHandle handle) noexcept;
+    [[nodiscard]] usize LiveCount() const noexcept;
 
 private:
     struct GeometrySlot {
@@ -186,7 +186,7 @@ private:
         bool alive = false;
     };
 
-    std::vector<GeometrySlot> slots_;
+    std::vector<GeometrySlot> m_slots;
 };
 
 // RmlUi 6.x backend adapter. Links native RmlUi::Core when OPENBOF_ENABLE_RMLUI=ON;
@@ -195,7 +195,7 @@ class RmlUiBackend final : public IUIBackend {
 public:
     RmlUiBackend() = default;
 
-    [[nodiscard]] static constexpr bool compiled_with_rmlui() noexcept {
+    [[nodiscard]] static constexpr bool CompiledWithRmlui() noexcept {
 #if defined(ENGINE_HAS_RMLUI) && ENGINE_HAS_RMLUI
         return true;
 #else
@@ -203,22 +203,22 @@ public:
 #endif
     }
 
-    [[nodiscard]] StrView backend_name() const noexcept override { return "rmlui"; }
-    [[nodiscard]] bool mount_document(StrID id, StrView source_markup) override;
-    bool unmount_document(StrID id) override;
-    void set_theme(const UIThemeSpec& theme) override;
-    void bind_model(StrView key, UIDataValue value) override;
-    void mark_dirty(StrID id) override;
-    [[nodiscard]] u64 push_notification(const NotificationRequest& request) override;
-    bool handle_input(const UIInputEvent& event) override;
-    void update(f32 dt_seconds) override;
-    usize render(const UIRenderTarget& target) override;
-    [[nodiscard]] bool hot_reload(StrID id, StrView updated_markup) override;
+    [[nodiscard]] StrView BackendName() const noexcept override { return "rmlui"; }
+    [[nodiscard]] bool MountDocument(StrID id, StrView source_markup) override;
+    bool UnmountDocument(StrID id) override;
+    void SetTheme(const UIThemeSpec& theme) override;
+    void BindModel(StrView key, UIDataValue value) override;
+    void MarkDirty(StrID id) override;
+    [[nodiscard]] u64 PushNotification(const NotificationRequest& request) override;
+    bool HandleInput(const UIInputEvent& event) override;
+    void Update(f32 dt_seconds) override;
+    usize Render(const UIRenderTarget& target) override;
+    [[nodiscard]] bool HotReload(StrID id, StrView updated_markup) override;
 
-    [[nodiscard]] usize mounted_count() const noexcept { return documents_.size(); }
-    [[nodiscard]] const NotificationCenter& notifications() const noexcept { return notifications_; }
-    [[nodiscard]] RmlRenderBridge& render_bridge() noexcept { return bridge_; }
-    [[nodiscard]] const RmlRenderBridge& render_bridge() const noexcept { return bridge_; }
+    [[nodiscard]] usize MountedCount() const noexcept { return m_documents.size(); }
+    [[nodiscard]] const NotificationCenter& Notifications() const noexcept { return m_notifications; }
+    [[nodiscard]] RmlRenderBridge& RenderBridge() noexcept { return m_bridge; }
+    [[nodiscard]] const RmlRenderBridge& RenderBridge() const noexcept { return m_bridge; }
 
 private:
     struct DocumentSlot {
@@ -228,14 +228,14 @@ private:
         bool dirty = true;
     };
 
-    DocumentSlot* find_document(StrID id) noexcept;
-    void rebuild_geometry(DocumentSlot& slot);
+    DocumentSlot* FindDocument(StrID id) noexcept;
+    void RebuildGeometry(DocumentSlot& slot);
 
-    RmlRenderBridge bridge_;
-    UIDataStore store_;
-    NotificationCenter notifications_;
-    UIThemeSpec theme_{};
-    std::vector<DocumentSlot> documents_;
+    RmlRenderBridge m_bridge;
+    UIDataStore m_store;
+    NotificationCenter m_notifications;
+    UIThemeSpec m_theme{};
+    std::vector<DocumentSlot> m_documents;
 };
 
 } // namespace client

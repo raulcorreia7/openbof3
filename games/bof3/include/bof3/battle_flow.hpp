@@ -61,186 +61,186 @@ struct BattleFlow {
     u32 ko_willpower{1};
     u32 ko_fatigue_limit{5};
 
-    [[nodiscard]] constexpr bool valid() const noexcept {
+    [[nodiscard]] constexpr bool Valid() const noexcept {
         return form_effect && result_step && result_archive && bgm_stream_flags;
     }
 
-    template <class Boundary> void form_end_begin(Boundary& b) const noexcept {
-        const u8 next = static_cast<u8>(b.substep() + 1u);
-        b.set_panel_mode(0u);
-        b.set_selection(0u);
-        b.set_substep(next);
+    template <class Boundary> void FormEndBegin(Boundary& b) const noexcept {
+        const u8 next = static_cast<u8>(b.Substep() + 1u);
+        b.SetPanelMode(0u);
+        b.SetSelection(0u);
+        b.SetSubstep(next);
     }
 
-    template <class Boundary> void form_end_spawn(Boundary& b) const noexcept {
-        u64 cursor = b.selection();
-        const u64 count = b.party_count();
+    template <class Boundary> void FormEndSpawn(Boundary& b) const noexcept {
+        u64 cursor = b.Selection();
+        const u64 count = b.PartyCount();
         if (cursor < count) {
             do {
-                if (!b.slot_blocked(cursor) && b.dragon_form_action(cursor)) {
-                    b.mark_form_effect_playing(cursor);
-                    const FormEffect effect = form_effect(b.character_id(cursor));
-                    if (effect.clear_queued) b.clear_queued_forms();
-                    b.alloc_battler_effect(cursor, effect.effect_id);
-                    b.set_selection(cursor + 1u);
-                    b.set_substep(static_cast<u8>(b.substep() + 1u));
+                if (!b.SlotBlocked(cursor) && b.DragonFormAction(cursor)) {
+                    b.MarkFormEffectPlaying(cursor);
+                    const FormEffect effect = form_effect(b.CharacterId(cursor));
+                    if (effect.clear_queued) b.ClearQueuedForms();
+                    b.AllocBattlerEffect(cursor, effect.effect_id);
+                    b.SetSelection(cursor + 1u);
+                    b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
                     return;
                 }
                 ++cursor;
             } while (cursor < count);
-            b.set_selection(cursor);
+            b.SetSelection(cursor);
         }
-        b.set_substep(static_cast<u8>(b.substep() + 1u));
+        b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void load_end_overlay(Boundary& b) const noexcept {
-        const u64 count = b.party_count();
+    template <class Boundary> void LoadEndOverlay(Boundary& b) const noexcept {
+        const u64 count = b.PartyCount();
         for (u64 i = 0u; i < count; ++i) {
-            if (b.form_effect_playing(i)) return;
+            if (b.FormEffectPlaying(i)) return;
         }
-        if (b.selection() != count) {
-            b.set_substep(static_cast<u8>(b.substep() - 1u));
+        if (b.Selection() != count) {
+            b.SetSubstep(static_cast<u8>(b.Substep() - 1u));
             return;
         }
 
-        if ((b.result() & kResultDefeat) == 0u) {
+        if ((b.Result() & kResultDefeat) == 0u) {
             u64 i = 0u;
-            if (i < b.selection()) {
+            if (i < b.Selection()) {
                 do {
-                    b.select_party_work(i);
-                    if ((b.member_status(i) & kStatusEgg) != 0u) {
-                        b.egg_restore(i);
-                        b.cure_status(i, static_cast<u16>(b.member_status(i) & ~kStatusKo));
+                    b.SelectPartyWork(i);
+                    if ((b.MemberStatus(i) & kStatusEgg) != 0u) {
+                        b.EggRestore(i);
+                        b.CureStatus(i, static_cast<u16>(b.MemberStatus(i) & ~kStatusKo));
                     }
-                    b.cure_status(i, static_cast<u16>(b.member_status(i) & kStatusCureMask));
-                    b.palette_free(i);
-                    b.restore_queued_item(i);
+                    b.CureStatus(i, static_cast<u16>(b.MemberStatus(i) & kStatusCureMask));
+                    b.PaletteFree(i);
+                    b.RestoreQueuedItem(i);
                     ++i;
-                } while (i < b.party_count());
+                } while (i < b.PartyCount());
             }
-            b.clear_action_lock();
+            b.ClearActionLock();
         }
 
-        if (b.encounter_random()) b.set_step(result_step(b.result(), b.step()));
-        b.choose_ending();
-        b.set_bank_layout(0u);
-        const Archive archive = result_archive(b.step());
-        if (archive != Archive::None) b.load_result_archive(archive);
-        b.set_substep(0u);
+        if (b.EncounterRandom()) b.SetStep(result_step(b.Result(), b.Step()));
+        b.ChooseEnding();
+        b.SetBankLayout(0u);
+        const Archive archive = result_archive(b.Step());
+        if (archive != Archive::None) b.LoadResultArchive(archive);
+        b.SetSubstep(0u);
     }
 
-    template <class Boundary> void result_victory_start(Boundary& b) const noexcept {
+    template <class Boundary> void ResultVictoryStart(Boundary& b) const noexcept {
         for (u64 i = 0u; i < kPartySlots; ++i) {
-            if (b.member_in_use(i)) b.set_member_mode(i, 2u);
+            if (b.MemberInUse(i)) b.SetMemberMode(i, 2u);
         }
-        if ((b.options() & kOptionKeepBgm) == 0u) {
-            b.stop_all_sequences();
-            b.play_sequence(0u, 1u, 0x64u, 0x64u);
+        if ((b.Options() & kOptionKeepBgm) == 0u) {
+            b.StopAllSequences();
+            b.PlaySequence(0u, 1u, 0x64u, 0x64u);
         }
-        b.open_panel();
-        b.play_victory_se();
-        b.set_substep(static_cast<u8>(b.substep() + 1u));
+        b.OpenPanel();
+        b.PlayVictorySe();
+        b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void result_victory_wait(Boundary& b) const noexcept {
-        if (b.emi_ready() && b.pad_pressed()) b.set_substep(static_cast<u8>(b.substep() + 1u));
+    template <class Boundary> void ResultVictoryWait(Boundary& b) const noexcept {
+        if (b.EmiReady() && b.PadPressed()) b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void result_defeat_start(Boundary& b) const noexcept {
-        if ((b.options() & kOptionKeepBgm) == 0u) {
-            b.stop_all_sequences();
-            b.play_sequence(0u, 2u, 0x64u, 0x64u);
+    template <class Boundary> void ResultDefeatStart(Boundary& b) const noexcept {
+        if ((b.Options() & kOptionKeepBgm) == 0u) {
+            b.StopAllSequences();
+            b.PlaySequence(0u, 2u, 0x64u, 0x64u);
         }
-        b.open_panel();
-        b.set_defeat_message();
-        b.set_substep(static_cast<u8>(b.substep() + 1u));
+        b.OpenPanel();
+        b.SetDefeatMessage();
+        b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void result_defeat_wait(Boundary& b) const noexcept {
-        if (b.emi_ready()) b.set_substep(static_cast<u8>(b.substep() + 1u));
+    template <class Boundary> void ResultDefeatWait(Boundary& b) const noexcept {
+        if (b.EmiReady()) b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void reload_party_sprites(Boundary& b) const noexcept {
-        const u64 count = b.party_count();
+    template <class Boundary> void ReloadPartySprites(Boundary& b) const noexcept {
+        const u64 count = b.PartyCount();
         for (u64 i = 0u; i < count; ++i) {
-            if (b.form_effect_playing(i)) return;
+            if (b.FormEffectPlaying(i)) return;
         }
-        if (b.selection() != count) {
-            b.set_substep(static_cast<u8>(b.substep() - 1u));
+        if (b.Selection() != count) {
+            b.SetSubstep(static_cast<u8>(b.Substep() - 1u));
             return;
         }
-        b.set_bank_layout(0u);
+        b.SetBankLayout(0u);
         for (u64 i = 0u; i < count; ++i) {
-            b.cure_status(i, static_cast<u16>(b.member_status(i) & kStatusCureMask));
-            b.palette_free(i);
+            b.CureStatus(i, static_cast<u16>(b.MemberStatus(i) & kStatusCureMask));
+            b.PaletteFree(i);
         }
         for (u64 i = 0u; i < count; ++i) {
-            if (b.member_in_use(i)) b.restage_party_script(i);
+            if (b.MemberInUse(i)) b.RestagePartyScript(i);
         }
-        b.load_party_family();
-        b.set_substep(static_cast<u8>(b.substep() + 1u));
+        b.LoadPartyFamily();
+        b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void reload_area_audio(Boundary& b) const noexcept {
-        if (!b.emi_ready()) return;
-        b.reload_area_archive();
-        b.set_substep(static_cast<u8>(b.substep() + 1u));
+    template <class Boundary> void ReloadAreaAudio(Boundary& b) const noexcept {
+        if (!b.EmiReady()) return;
+        b.ReloadAreaArchive();
+        b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void wait_area_reload(Boundary& b) const noexcept {
-        if (!b.emi_ready()) return;
-        b.set_step(4u);
-        b.set_substep(0u);
+    template <class Boundary> void WaitAreaReload(Boundary& b) const noexcept {
+        if (!b.EmiReady()) return;
+        b.SetStep(4u);
+        b.SetSubstep(0u);
     }
 
-    template <class Boundary> void reload_field_text(Boundary& b) const noexcept {
-        b.save_member_stats(0u);
-        b.save_member_stats(1u);
-        b.save_member_stats(2u);
-        b.reset_panel_tasks();
-        b.load_field_text_archive();
-        b.set_substep(static_cast<u8>(b.substep() + 1u));
+    template <class Boundary> void ReloadFieldText(Boundary& b) const noexcept {
+        b.SaveMemberStats(0u);
+        b.SaveMemberStats(1u);
+        b.SaveMemberStats(2u);
+        b.ResetPanelTasks();
+        b.LoadFieldTextArchive();
+        b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void reload_music_bank(Boundary& b) const noexcept {
-        if (!b.emi_ready()) return;
-        b.end_hook();
-        if ((b.options() & kOptionKeepBgm) == 0u) {
-            b.stop_all_sequences();
-            const u8 action = b.snd_bgm_id();
+    template <class Boundary> void ReloadMusicBank(Boundary& b) const noexcept {
+        if (!b.EmiReady()) return;
+        b.EndHook();
+        if ((b.Options() & kOptionKeepBgm) == 0u) {
+            b.StopAllSequences();
+            const u8 action = b.SndBgmId();
             if (action != kNoBgmTrack) {
-                const u8 flags = bgm_stream_flags(b.result());
-                b.restore_bgm(action, flags);
+                const u8 flags = bgm_stream_flags(b.Result());
+                b.RestoreBgm(action, flags);
             } else {
-                b.set_result(static_cast<u8>(b.result() | kResultNoBgm));
+                b.SetResult(static_cast<u8>(b.Result() | kResultNoBgm));
             }
         }
-        b.set_substep(static_cast<u8>(b.substep() + 1u));
+        b.SetSubstep(static_cast<u8>(b.Substep() + 1u));
     }
 
-    template <class Boundary> void write_back_party(Boundary& b) const noexcept {
-        b.clear_enemy_battlers();
-        b.clear_effect_slots();
-        const u64 count = b.party_count();
+    template <class Boundary> void WriteBackParty(Boundary& b) const noexcept {
+        b.ClearEnemyBattlers();
+        b.ClearEffectSlots();
+        const u64 count = b.PartyCount();
         for (u64 i = 0u; i < count; ++i) {
-            if ((b.member_status(i) & kStatusKo) != 0u) {
-                const u32 fatigue = b.saved_fatigue(i);
+            if ((b.MemberStatus(i) & kStatusKo) != 0u) {
+                const u32 fatigue = b.SavedFatigue(i);
                 const u32 next = fatigue < ko_fatigue_limit ? fatigue + 1u : fatigue;
-                b.recover_ko_member(i, ko_hp, ko_willpower, next);
+                b.RecoverKoMember(i, ko_hp, ko_willpower, next);
             }
         }
-        b.copy_characters_to_members();
-        b.set_event_flags(0u);
-        b.set_phase_ui(kModeEntrance, 0u);
-        b.set_ui_mode(0u);
-        b.increment_entry_substep();
+        b.CopyCharactersToMembers();
+        b.SetEventFlags(0u);
+        b.SetPhaseUi(kModeEntrance, 0u);
+        b.SetUiMode(0u);
+        b.IncrementEntrySubstep();
     }
 
-    template <class Boundary> void result_wait_window(Boundary& b) const noexcept {
-        if (!b.window_effect_idle()) return;
-        const u8 next = static_cast<u8>(b.substep() - 1u);
-        b.set_area_draw_flags(0u);
-        b.set_substep(next);
+    template <class Boundary> void ResultWaitWindow(Boundary& b) const noexcept {
+        if (!b.WindowEffectIdle()) return;
+        const u8 next = static_cast<u8>(b.Substep() - 1u);
+        b.SetAreaDrawFlags(0u);
+        b.SetSubstep(next);
     }
 };
 

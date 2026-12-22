@@ -24,7 +24,7 @@ struct UIUVRect {
     f32 u1 = 1.0f;
     f32 v1 = 1.0f;
 
-    [[nodiscard]] bool is_valid() const noexcept {
+    [[nodiscard]] bool IsValid() const noexcept {
         return std::isfinite(u0) && std::isfinite(v0) && std::isfinite(u1) && std::isfinite(v1) && u0 >= 0.0f &&
                v0 >= 0.0f && u1 <= 1.0f && v1 <= 1.0f && u0 < u1 && v0 < v1;
     }
@@ -36,7 +36,7 @@ struct UINineSliceBorders {
     f32 top = 0.0f;
     f32 bottom = 0.0f;
 
-    [[nodiscard]] bool is_valid_for(u32 width, u32 height) const noexcept {
+    [[nodiscard]] bool IsValidFor(u32 width, u32 height) const noexcept {
         if (!std::isfinite(left) || !std::isfinite(right) || !std::isfinite(top) || !std::isfinite(bottom)) {
             return false;
         }
@@ -59,7 +59,7 @@ struct UITextureHandle {
     u32 index = 0u;
     u32 generation = 0u;
 
-    [[nodiscard]] bool is_valid() const noexcept { return generation != 0u; }
+    [[nodiscard]] bool IsValid() const noexcept { return generation != 0u; }
     bool operator==(const UITextureHandle&) const noexcept = default;
 };
 
@@ -81,22 +81,22 @@ public:
     UITextureBank() = default;
 
     [[nodiscard]] Expected<UITextureHandle, UITextureError>
-    register_rgba(StrView name, u32 width, u32 height, ByteSpan rgba8, UIUVRect uv = {},
-                  Opt<UINineSliceBorders> nine_slice = std::nullopt);
+    RegisterRgba(StrView name, u32 width, u32 height, ByteSpan rgba8, UIUVRect uv = {},
+                 Opt<UINineSliceBorders> nine_slice = std::nullopt);
 
     [[nodiscard]] Expected<UITextureHandle, UITextureError>
-    register_slot(StrView name, u32 texture_slot, u32 width, u32 height, UIUVRect uv = {},
-                  Opt<UINineSliceBorders> nine_slice = std::nullopt);
+    RegisterSlot(StrView name, u32 texture_slot, u32 width, u32 height, UIUVRect uv = {},
+                 Opt<UINineSliceBorders> nine_slice = std::nullopt);
 
-    bool unregister(UITextureHandle handle);
-    bool unregister_by_name(StrView name);
+    bool Unregister(UITextureHandle handle);
+    bool UnregisterByName(StrView name);
     void clear() noexcept;
 
-    [[nodiscard]] bool is_alive(UITextureHandle handle) const noexcept;
+    [[nodiscard]] bool IsAlive(UITextureHandle handle) const noexcept;
     [[nodiscard]] UITextureHandle find(StrView name) const noexcept;
     [[nodiscard]] const UISpriteSpec* get(UITextureHandle handle) const noexcept;
-    [[nodiscard]] const UISpriteSpec* get_by_name(StrView name) const noexcept;
-    [[nodiscard]] usize live_count() const noexcept { return live_count_; }
+    [[nodiscard]] const UISpriteSpec* GetByName(StrView name) const noexcept;
+    [[nodiscard]] usize LiveCount() const noexcept { return m_live_count; }
 
 private:
     struct Slot {
@@ -106,20 +106,20 @@ private:
         bool alive = false;
     };
 
-    [[nodiscard]] Expected<UITextureHandle, UITextureError> insert_spec(UISpriteSpec spec);
-    [[nodiscard]] u32 allocate_slot_index();
+    [[nodiscard]] Expected<UITextureHandle, UITextureError> InsertSpec(UISpriteSpec spec);
+    [[nodiscard]] u32 AllocateSlotIndex();
 
-    std::vector<Slot> slots_;
-    std::vector<u32> free_list_;
-    ankerl::unordered_dense::map<StrID, u32> name_index_;
-    usize live_count_ = 0u;
-    u32 next_texture_slot_ = 1u;
+    std::vector<Slot> m_slots;
+    std::vector<u32> m_free_list;
+    ankerl::unordered_dense::map<StrID, u32> m_name_index;
+    usize m_live_count = 0u;
+    u32 m_next_texture_slot = 1u;
 };
 
 // Emits 1 quad for plain sprites or up to 9 UV-subdivided quads for 9-slice sprites.
 // Clamps corner extents proportionally when dest is smaller than borders so zero
 // inverted quads are ever emitted. Returns the number of quads pushed.
-usize emit_sprite_quads(ArenaUIDrawList& draw_list, const UISpriteSpec& sprite, UIRect dest, Vec4 tint,
-                        u32 layer) noexcept;
+usize EmitSpriteQuads(ArenaUIDrawList& draw_list, const UISpriteSpec& sprite, UIRect dest, Vec4 tint,
+                      u32 layer) noexcept;
 
 } // namespace client

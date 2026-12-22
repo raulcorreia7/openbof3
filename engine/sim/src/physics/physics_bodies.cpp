@@ -26,7 +26,7 @@ namespace {
     const std::array<f32, kAxisCount> bmax{box.max.x, box.max.y, box.max.z};
 
     for (usize axis = 0u; axis < kAxisCount; ++axis) {
-        if (near_zero(d[axis], kRayDirEps)) {
+        if (NearZero(d[axis], kRayDirEps)) {
             if (o[axis] < bmin[axis] || o[axis] > bmax[axis]) return false;
             continue;
         }
@@ -62,12 +62,12 @@ void step_fallback_bodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodie
 }
 #endif
 
-u32 PhysicsWorld::add_static_box(const Aabb& bounds, u32 layer) {
-    const u32 id = next_box_id_++;
-    static_boxes_.push_back(StaticCollider{id, bounds, layer});
+u32 PhysicsWorld::AddStaticBox(const Aabb& bounds, u32 layer) {
+    const u32 id = m_next_box_id++;
+    m_static_boxes.push_back(StaticCollider{id, bounds, layer});
 
 #if defined(ENGINE_HAS_BOX3D)
-    if (impl_ && b3World_IsValid(impl_->world)) {
+    if (m_impl && b3World_IsValid(m_impl->world)) {
         const Vec3 center = (bounds.min + bounds.max) * kHalfFactor;
         const Vec3 half = (bounds.max - bounds.min) * kHalfFactor;
         if (half.x > kMinBoxHalfExtent && half.y > kMinBoxHalfExtent && half.z > kMinBoxHalfExtent) {
@@ -75,21 +75,21 @@ u32 PhysicsWorld::add_static_box(const Aabb& bounds, u32 layer) {
             bdef.type = b3_staticBody;
             bdef.position = {center.x, center.y, center.z};
             bdef.userData = reinterpret_cast<void*>(static_cast<uptr>(id));
-            const b3BodyId bid = b3CreateBody(impl_->world, &bdef);
+            const b3BodyId bid = b3CreateBody(m_impl->world, &bdef);
             const b3BoxHull box = b3MakeBoxHull(half.x, half.y, half.z);
             b3ShapeDef sdef = b3DefaultShapeDef();
             (void)b3CreateHullShape(bid, &sdef, &box.base);
-            impl_->bodies[id] = bid;
+            m_impl->bodies[id] = bid;
         }
     }
 #endif
     return id;
 }
 
-u32 PhysicsWorld::create_rigid_body(const RigidBodyDesc& desc) {
-    const u32 id = next_box_id_++;
+u32 PhysicsWorld::CreateRigidBody(const RigidBodyDesc& desc) {
+    const u32 id = m_next_box_id++;
 #if defined(ENGINE_HAS_BOX3D)
-    if (impl_ && b3World_IsValid(impl_->world)) {
+    if (m_impl && b3World_IsValid(m_impl->world)) {
         b3BodyDef bdef = b3DefaultBodyDef();
         if (desc.kind == BodyKind::Static) {
             bdef.type = b3_staticBody;
@@ -100,7 +100,7 @@ u32 PhysicsWorld::create_rigid_body(const RigidBodyDesc& desc) {
         }
         bdef.position = {desc.position.x, desc.position.y, desc.position.z};
         bdef.userData = reinterpret_cast<void*>(static_cast<uptr>(id));
-        const b3BodyId bid = b3CreateBody(impl_->world, &bdef);
+        const b3BodyId bid = b3CreateBody(m_impl->world, &bdef);
 
         b3ShapeDef sdef = b3DefaultShapeDef();
         sdef.density = desc.density;
@@ -117,31 +117,31 @@ u32 PhysicsWorld::create_rigid_body(const RigidBodyDesc& desc) {
                                                 std::max(desc.half_extents.z, kMinShapeExtent));
             (void)b3CreateHullShape(bid, &sdef, &box.base);
         }
-        impl_->bodies[id] = bid;
+        m_impl->bodies[id] = bid;
     }
 #else
-    if (impl_) {
-        impl_->bodies[id] = FallbackBody{desc, desc.position, Vec3{0.0f, 0.0f, 0.0f}};
+    if (m_impl) {
+        m_impl->bodies[id] = FallbackBody{desc, desc.position, Vec3{0.0f, 0.0f, 0.0f}};
     }
 #endif
     return id;
 }
 
-Opt<Vec3> PhysicsWorld::body_position(u32 body_id) const noexcept {
-    if (!impl_) return std::nullopt;
+Opt<Vec3> PhysicsWorld::BodyPosition(u32 body_id) const noexcept {
+    if (!m_impl) return std::nullopt;
 #if defined(ENGINE_HAS_BOX3D)
-    const auto it = impl_->bodies.find(body_id);
-    if (it == impl_->bodies.end() || !b3Body_IsValid(it->second)) return std::nullopt;
+    const auto it = m_impl->bodies.find(body_id);
+    if (it == m_impl->bodies.end() || !b3Body_IsValid(it->second)) return std::nullopt;
     const b3Pos p = b3Body_GetPosition(it->second);
     return Vec3{static_cast<f32>(p.x), static_cast<f32>(p.y), static_cast<f32>(p.z)};
 #else
-    const auto it = impl_->bodies.find(body_id);
-    if (it == impl_->bodies.end()) return std::nullopt;
+    const auto it = m_impl->bodies.find(body_id);
+    if (it == m_impl->bodies.end()) return std::nullopt;
     return it->second.position;
 #endif
 }
 
-RayHit PhysicsWorld::raycast(Vec3 origin, Vec3 direction, f32 max_distance) const {
+RayHit PhysicsWorld::Raycast(Vec3 origin, Vec3 direction, f32 max_distance) const {
     RayHit out{};
     if (max_distance <= 0.0f) return out;
     const f32 len = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
@@ -149,11 +149,11 @@ RayHit PhysicsWorld::raycast(Vec3 origin, Vec3 direction, f32 max_distance) cons
     const Vec3 unit = direction / len;
 
 #if defined(ENGINE_HAS_BOX3D)
-    if (impl_ && b3World_IsValid(impl_->world)) {
+    if (m_impl && b3World_IsValid(m_impl->world)) {
         const b3Pos o{origin.x, origin.y, origin.z};
         const b3Vec3 tr{unit.x * max_distance, unit.y * max_distance, unit.z * max_distance};
         const b3QueryFilter filter = b3DefaultQueryFilter();
-        const b3RayResult res = b3World_CastRayClosest(impl_->world, o, tr, filter);
+        const b3RayResult res = b3World_CastRayClosest(m_impl->world, o, tr, filter);
         if (res.hit) {
             out.hit = true;
             out.fraction = res.fraction;
@@ -166,7 +166,7 @@ RayHit PhysicsWorld::raycast(Vec3 origin, Vec3 direction, f32 max_distance) cons
     }
 #else
     f32 best_t = max_distance;
-    for (const StaticCollider& col : static_boxes_) {
+    for (const StaticCollider& col : m_static_boxes) {
         f32 t = 0.0f;
         Vec3 n{};
         if (ray_hits_aabb(origin, unit, max_distance, col.bounds, t, n) && (!out.hit || t < best_t)) {
@@ -182,10 +182,10 @@ RayHit PhysicsWorld::raycast(Vec3 origin, Vec3 direction, f32 max_distance) cons
     return out;
 }
 
-std::vector<u32> PhysicsWorld::overlap_aabb(const Aabb& query) const {
+std::vector<u32> PhysicsWorld::OverlapAabb(const Aabb& query) const {
     std::vector<u32> hits;
 #if defined(ENGINE_HAS_BOX3D)
-    if (impl_ && b3World_IsValid(impl_->world)) {
+    if (m_impl && b3World_IsValid(m_impl->world)) {
         const b3AABB aabb{{query.min.x, query.min.y, query.min.z}, {query.max.x, query.max.y, query.max.z}};
         const b3QueryFilter filter = b3DefaultQueryFilter();
         auto cb = [](b3ShapeId shape_id, void* ctx) -> bool {
@@ -197,10 +197,10 @@ std::vector<u32> PhysicsWorld::overlap_aabb(const Aabb& query) const {
             }
             return true;
         };
-        (void)b3World_OverlapAABB(impl_->world, aabb, filter, cb, &hits);
+        (void)b3World_OverlapAABB(m_impl->world, aabb, filter, cb, &hits);
     }
 #else
-    for (const StaticCollider& col : static_boxes_) {
+    for (const StaticCollider& col : m_static_boxes) {
         if (aabb_overlaps(query, col.bounds)) hits.push_back(col.id);
     }
 #endif

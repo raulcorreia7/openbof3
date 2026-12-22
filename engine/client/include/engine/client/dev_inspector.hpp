@@ -67,8 +67,8 @@ struct DevInspectorSnapshot {
     u32 selected_entity = 0u;
 };
 
-[[nodiscard]] StrView dev_inspector_tab_name(DevInspectorTab tab) noexcept;
-[[nodiscard]] Opt<DevInspectorTab> parse_dev_inspector_tab(StrView name) noexcept;
+[[nodiscard]] StrView DevInspectorTabName(DevInspectorTab tab) noexcept;
+[[nodiscard]] Opt<DevInspectorTab> ParseDevInspectorTab(StrView name) noexcept;
 
 class DevInspector {
 public:
@@ -77,28 +77,28 @@ public:
 
     DevInspector() = default;
 
-    [[nodiscard]] DevInspectorTab tab() const noexcept { return tab_; }
-    [[nodiscard]] bool is_open() const noexcept { return tab_ != DevInspectorTab::Off; }
-    void set_tab(DevInspectorTab tab) noexcept { tab_ = tab; }
-    void cycle_tab() noexcept;
+    [[nodiscard]] DevInspectorTab Tab() const noexcept { return m_tab; }
+    [[nodiscard]] bool IsOpen() const noexcept { return m_tab != DevInspectorTab::Off; }
+    void SetTab(DevInspectorTab tab) noexcept { m_tab = tab; }
+    void CycleTab() noexcept;
 
-    void set_selected_entity(u32 index) noexcept { selected_entity_ = index; }
-    [[nodiscard]] u32 selected_entity() const noexcept { return selected_entity_; }
+    void SetSelectedEntity(u32 index) noexcept { m_selected_entity = index; }
+    [[nodiscard]] u32 SelectedEntity() const noexcept { return m_selected_entity; }
 
-    void record_frame(f64 frame_ms, u32 sim_ticks, usize quads, usize tris, usize labels, usize images) noexcept;
-    void record_reload_event(StrView channel, bool ok, StrView detail = {});
+    void RecordFrame(f64 frame_ms, u32 sim_ticks, usize quads, usize tris, usize labels, usize images) noexcept;
+    void RecordReloadEvent(StrView channel, bool ok, StrView detail = {});
 
-    [[nodiscard]] DevFrameStats frame_stats() const noexcept;
-    [[nodiscard]] std::vector<DevReloadEvent> reload_events() const;
-    [[nodiscard]] static Str format_memory_summary(const DevInspectorSnapshot& snapshot);
-    [[nodiscard]] static Str format_entities_summary(const DevInspectorSnapshot& snapshot, usize limit = 8u);
-    [[nodiscard]] static Str format_entity_detail(const DevInspectorSnapshot& snapshot, u32 entity_index);
-    [[nodiscard]] static Str format_reload_summary(const DevInspectorSnapshot& snapshot);
+    [[nodiscard]] DevFrameStats FrameStats() const noexcept;
+    [[nodiscard]] std::vector<DevReloadEvent> ReloadEvents() const;
+    [[nodiscard]] static Str FormatMemorySummary(const DevInspectorSnapshot& snapshot);
+    [[nodiscard]] static Str FormatEntitiesSummary(const DevInspectorSnapshot& snapshot, usize limit = 8u);
+    [[nodiscard]] static Str FormatEntityDetail(const DevInspectorSnapshot& snapshot, u32 entity_index);
+    [[nodiscard]] static Str FormatReloadSummary(const DevInspectorSnapshot& snapshot);
 
     // Appends inspector overlay quads and labels when open. Zero work/allocations when Off.
-    void draw(sim::RenderFrameOutput& frame, const DevInspectorSnapshot& snapshot, u32 width, u32 height);
+    void Draw(sim::RenderFrameOutput& frame, const DevInspectorSnapshot& snapshot, u32 width, u32 height);
     // Reclaims quads and labels appended by the most recent draw().
-    void reclaim(sim::RenderFrameOutput& frame) noexcept;
+    void Reclaim(sim::RenderFrameOutput& frame) noexcept;
 
 private:
     struct FrameSample {
@@ -110,25 +110,25 @@ private:
         usize images = 0u;
     };
 
-    void build_lines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
-    void append_summary_lines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
-    void append_frame_lines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
-    static void append_memory_lines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines);
-    void append_entity_lines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
-    void append_reload_lines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
+    void BuildLines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
+    void AppendSummaryLines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
+    void AppendFrameLines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
+    static void AppendMemoryLines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines);
+    void AppendEntityLines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
+    void AppendReloadLines(const DevInspectorSnapshot& snapshot, std::vector<Str>& lines) const;
 
-    DevInspectorTab tab_ = DevInspectorTab::Off;
-    u32 selected_entity_ = 0u;
-    std::array<FrameSample, kFrameHistoryCapacity> frames_{};
-    usize frame_head_ = 0u;
-    usize frame_count_ = 0u;
-    std::array<DevReloadEvent, kReloadEventCapacity> events_{};
-    usize event_head_ = 0u;
-    usize event_count_ = 0u;
-    u64 event_sequence_ = 0u;
-    usize lent_quad_count_ = 0u;
-    usize lent_label_count_ = 0u;
-    bool lent_ = false;
+    DevInspectorTab m_tab = DevInspectorTab::Off;
+    u32 m_selected_entity = 0u;
+    std::array<FrameSample, kFrameHistoryCapacity> m_frames{};
+    usize m_frame_head = 0u;
+    usize m_frame_count = 0u;
+    std::array<DevReloadEvent, kReloadEventCapacity> m_events{};
+    usize m_event_head = 0u;
+    usize m_event_count = 0u;
+    u64 m_event_sequence = 0u;
+    usize m_lent_quad_count = 0u;
+    usize m_lent_label_count = 0u;
+    bool m_lent = false;
 };
 
 } // namespace client

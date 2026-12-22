@@ -44,14 +44,14 @@ struct FieldRoutine {
             return false;
         }
         if (actions.held() && !actions.confused()) actions.reset();
-        constexpr Request priority[] = {Map, Interact, Switch, Menu, Personal, Look, Scene};
-        for (auto request : priority) {
+        constexpr Request kPriority[] = {Map, Interact, Switch, Menu, Personal, Look, Scene};
+        for (auto request : kPriority) {
             if (actions.try_request(request)) return false;
         }
         return actions.held() != 0;
     };
 
-    [[nodiscard]] bool valid() const noexcept { return enter && begin_walk; }
+    [[nodiscard]] bool Valid() const noexcept { return enter && begin_walk; }
 };
 
 } // namespace bof3

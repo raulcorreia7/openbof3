@@ -30,58 +30,58 @@ public:
     SPSCRingBuffer& operator=(SPSCRingBuffer&&) = delete;
 
     [[nodiscard]] static constexpr size_type capacity() noexcept { return Capacity - 1u; }
-    [[nodiscard]] static constexpr size_type max_size() noexcept { return Capacity - 1u; }
+    [[nodiscard]] static constexpr size_type MaxSize() noexcept { return Capacity - 1u; }
 
     // Fails without mutating the ring when full. Only the producer thread may call this until push returns.
-    bool push(const T& item) noexcept {
-        const usize w = write_.load(std::memory_order_relaxed);
+    bool Push(const T& item) noexcept {
+        const usize w = m_write.load(std::memory_order_relaxed);
         const usize next = (w + 1u) & kMask;
-        if (next == read_.load(std::memory_order_acquire)) {
+        if (next == m_read.load(std::memory_order_acquire)) {
             return false;
         }
-        buf_[w] = item;
-        write_.store(next, std::memory_order_release);
+        m_buf[w] = item;
+        m_write.store(next, std::memory_order_release);
         return true;
     }
 
     template <class... Args> bool emplace(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
-        return push(T(std::forward<Args>(args)...));
+        return Push(T(std::forward<Args>(args)...));
     }
 
     // Fails without mutating `out` when empty. Only the consumer thread may call this until pop returns.
-    bool pop(T& out) noexcept {
-        const usize r = read_.load(std::memory_order_relaxed);
-        if (r == write_.load(std::memory_order_acquire)) {
+    bool Pop(T& out) noexcept {
+        const usize r = m_read.load(std::memory_order_relaxed);
+        if (r == m_write.load(std::memory_order_acquire)) {
             return false;
         }
-        out = buf_[r];
-        read_.store((r + 1u) & kMask, std::memory_order_release);
+        out = m_buf[r];
+        m_read.store((r + 1u) & kMask, std::memory_order_release);
         return true;
     }
 
     // Exact within a single thread; across threads this is an advisory snapshot of the shared queue depth.
     [[nodiscard]] size_type size() const noexcept {
-        const usize w = write_.load(std::memory_order_acquire);
-        const usize r = read_.load(std::memory_order_acquire);
+        const usize w = m_write.load(std::memory_order_acquire);
+        const usize r = m_read.load(std::memory_order_acquire);
         return (w - r) & kMask;
     }
 
     [[nodiscard]] bool empty() const noexcept { return size() == 0u; }
-    [[nodiscard]] bool full() const noexcept { return size() == capacity(); }
-    [[nodiscard]] size_type free_space() const noexcept { return (Capacity - 1u) - size(); }
+    [[nodiscard]] bool Full() const noexcept { return size() == capacity(); }
+    [[nodiscard]] size_type FreeSpace() const noexcept { return (Capacity - 1u) - size(); }
 
     // Consumer/single-thread reset.
     void clear() noexcept {
-        read_.store(0u, std::memory_order_release);
-        write_.store(0u, std::memory_order_release);
+        m_read.store(0u, std::memory_order_release);
+        m_write.store(0u, std::memory_order_release);
     }
 
 private:
     static constexpr usize kMask = Capacity - 1u;
 
-    alignas(64) std::atomic<usize> write_{0};
-    alignas(64) std::atomic<usize> read_{0};
-    std::array<T, Capacity> buf_{};
+    alignas(64) std::atomic<usize> m_write{0};
+    alignas(64) std::atomic<usize> m_read{0};
+    std::array<T, Capacity> m_buf{};
 };
 
 } // namespace core

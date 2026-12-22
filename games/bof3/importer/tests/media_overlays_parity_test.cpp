@@ -35,12 +35,12 @@ using namespace bof3::importer;
 TEST_CASE("media_overlays_parity_test: test_spu_synth_node_zero_xrun") {
     const core::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.25f)};
     SpuSynthState spu{&clip};
-    const AudioSynthNode node = make_spu_synth_node(&spu);
+    const AudioSynthNode node = MakeSpuSynthNode(&spu);
     client::SoundWorld audio(48000u, 2u, 32u, 512u);
-    REQUIRE_MESSAGE(audio.attach_synth_node(node), "failed to attach SPU AudioSynthNode");
+    REQUIRE_MESSAGE(audio.AttachSynthNode(node), "failed to attach SPU AudioSynthNode");
     std::vector<f32> out(512u * 2u, 0.0f);
-    audio.render_audio_frames(out.data(), 512u, 2u);
-    REQUIRE_MESSAGE((spu.rendered_frames == 512u && audio.xrun_count() == 0u), "SPU synth render failed");
+    audio.RenderAudioFrames(out.data(), 512u, 2u);
+    REQUIRE_MESSAGE((spu.rendered_frames == 512u && audio.XrunCount() == 0u), "SPU synth render failed");
 }
 
 TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playback") {
@@ -49,10 +49,10 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
     std::vector<Str> names;
     Str error;
     DiscCueReader disc;
-    REQUIRE(disc.open(source).has_value());
-    const auto path = opening_movie(disc);
+    REQUIRE(disc.Open(source).has_value());
+    const auto path = OpeningMovie(disc);
     REQUIRE(path == "logo/capcom30.str");
-    REQUIRE(disc.find_file(path).value().lba == 186252u);
+    REQUIRE(disc.FindFile(path).value().lba == 186252u);
     u32 limit = 0;
     u32 skip = 0;
     engine_opening_policy(&limit, &skip);
@@ -72,10 +72,10 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
     std::cout << "[media] tracks=" << names.size() << " music=" << count("Music  ") << " samples=" << count("Sample  ")
               << " XA=" << count("XA  ") << " movies=" << count("Movie  ") << '\n';
 
-    const auto executable = disc.read_file("slus_004.22");
+    const auto executable = disc.ReadFile("slus_004.22");
     REQUIRE(executable.has_value());
     bof3::GameContent content;
-    load_scores(disc, content);
+    LoadScores(disc, content);
     REQUIRE(content.scores.size() == 165);
     for (const auto& score : content.scores) CHECK(std::ranges::contains(names, score));
     REQUIRE(content.battle_packages.size() == 56);
@@ -88,26 +88,26 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
         for (u32 slot : {0u, 1u, 2u}) {
             // These two endgame packages contain control-only victory slots.
             const bool silent = slot == 1 && (bank == "boss052" || bank == "boss055");
-            CHECK(std::ranges::contains(names, bof3::score_name(bank, slot)) == !silent);
+            CHECK(std::ranges::contains(names, bof3::ScoreName(bank, slot)) == !silent);
         }
     }
     usize zones = 0;
     for (usize i = 0; i < 200; ++i) {
         bof3::FieldMap area;
-        decode_music_zones(*executable, i, area);
+        DecodeMusicZones(*executable, i, area);
         REQUIRE_FALSE(area.music_zones.empty());
         zones += area.music_zones.size();
         if (i == 0) {
-            const auto* room = area.zone({39.9f, 38.2f});
+            const auto* room = area.Zone({39.9f, 38.2f});
             REQUIRE(room);
-            CHECK_FALSE(area.zone({40.0f, 38.2f}));
+            CHECK_FALSE(area.Zone({40.0f, 38.2f}));
             bof3::FieldStory story;
-            CHECK(room->track(story, 0) == 0);
-            story.conditions.push_back(bof3::FieldStory::local_flag(1, 58));
-            CHECK(room->track(story, 0) == 1);
+            CHECK(room->Track(story, 0) == 0);
+            story.conditions.push_back(bof3::FieldStory::LocalFlag(1, 58));
+            CHECK(room->Track(story, 0) == 1);
         }
         if (i == 2) {
-            const auto* room = area.zone({12.5f, 6.5f});
+            const auto* room = area.Zone({12.5f, 6.5f});
             REQUIRE(room);
             REQUIRE(room->music == 3);
             CHECK(content.scores[room->music - 1] == "Music  bgm004 / 1");
@@ -122,11 +122,11 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
     const auto play = [&](u32 id) {
         REQUIRE_MESSAGE(engine_select_media(catalog.get(), id, &clip, &frames, &fps, &loop, &error), error);
         client::SoundWorld audio;
-        REQUIRE(audio.play_clip(&clip, Vec3{0}, 1.0f, loop));
+        REQUIRE(audio.PlayClip(&clip, Vec3{0}, 1.0f, loop));
         std::vector<f32> mixed(4096 * 2);
-        for (usize i = 0; i < clip.pcm_interleaved.size() && !audio.audible_frames(); i += mixed.size())
-            audio.render_audio_frames(mixed.data(), 4096, 2);
-        CHECK(audio.audible_frames() > 0);
+        for (usize i = 0; i < clip.pcm_interleaved.size() && !audio.AudibleFrames(); i += mixed.size())
+            audio.RenderAudioFrames(mixed.data(), 4096, 2);
+        CHECK(audio.AudibleFrames() > 0);
     };
     for (const StrView name :
          {"Music  bgm002 / 0", "Music  bgm019 / 0", "Music  battle / 0", "Music  battle / 1", "Music  battle / 2",
@@ -154,10 +154,10 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
         CHECK(frames.front().width == 320);
         CHECK(frames.front().height == 240);
         // Independent 24-bit slice decode of all 231 USA frames, in STR order with opaque alpha.
-        auto digest = core::fnv1a64_offset_basis;
+        auto digest = core::kFnv1a64OffsetBasis;
         for (const auto& frame : frames) {
             REQUIRE(frame.rgba.size() == 320 * 240 * 4);
-            digest = core::fnv1a64_update(digest, std::span{frame.rgba});
+            digest = core::Fnv1a64Update(digest, std::span{frame.rgba});
         }
         CHECK(digest == 0x0bcaa131f6d031baULL);
         CHECK(clip.pcm_interleaved.size() == 732160);
@@ -182,7 +182,7 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
     }
 
     DiscCueReader disc;
-    const auto opened = disc.open(disc_env);
+    const auto opened = disc.Open(disc_env);
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
 
     std::vector<core::AudioClip> clips;
@@ -204,13 +204,13 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
     }
     SpuSynthState spu{&clips.front()};
     client::SoundWorld audio;
-    REQUIRE(audio.attach_synth_node(make_spu_synth_node(&spu)));
+    REQUIRE(audio.AttachSynthNode(MakeSpuSynthNode(&spu)));
     std::vector<f32> mixed(4096 * 2);
-    audio.render_audio_frames(mixed.data(), 4096, 2);
-    CHECK(audio.audible_frames() > 3000);
-    CHECK(audio.xrun_count() == 0);
+    audio.RenderAudioFrames(mixed.data(), 4096, 2);
+    CHECK(audio.AudibleFrames() > 3000);
+    CHECK(audio.XrunCount() == 0);
 
-    const auto all_files = disc.list_files("");
+    const auto all_files = disc.ListFiles("");
     std::vector<DiscFileEntry> archives;
     for (const auto& f : all_files) {
         if (f.path.ends_with(".emi")) archives.push_back(f);
@@ -220,19 +220,19 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
     std::atomic<usize> verified_words{0};
     std::atomic<usize> failed{0};
 
-    jobs.parallel_for(static_cast<u32>(archives.size()), 4u, [&](u32 start, u32 end, u32) {
+    jobs.ParallelFor(static_cast<u32>(archives.size()), 4u, [&](u32 start, u32 end, u32) {
         for (u32 idx = start; idx < end; ++idx) {
-            const auto raw = disc.read_file(archives[idx].path);
+            const auto raw = disc.ReadFile(archives[idx].path);
             if (!raw) {
                 failed.fetch_add(1u, std::memory_order_relaxed);
                 continue;
             }
             try {
-                const auto emi = bof3::retail::parse_emi(*raw);
+                const auto emi = bof3::retail::ParseEmi(*raw);
                 usize words = 0;
                 for (const auto& entry : emi.entries) {
                     if (entry.payload.size() < sizeof(u32)) continue;
-                    if (core::read_le<u32>(std::span{entry.payload}, 0) != entry.first_word) {
+                    if (core::ReadLe<u32>(std::span{entry.payload}, 0) != entry.first_word) {
                         failed.fetch_add(1u, std::memory_order_relaxed);
                         break;
                     }
@@ -255,13 +255,13 @@ TEST_CASE("media_overlays_parity_test: 35 boss, 124 bmagic, and 19 plchar overla
     if (!disc_env || *disc_env == '\0') return;
 
     DiscCueReader disc;
-    REQUIRE(disc.open(disc_env).has_value());
+    REQUIRE(disc.Open(disc_env).has_value());
 
     const auto verify_emi = [&](const Str& path) {
         CAPTURE(path);
-        const auto raw = disc.read_file(path);
+        const auto raw = disc.ReadFile(path);
         REQUIRE_MESSAGE(raw.has_value(), (raw ? "" : raw.error()));
-        const auto emi = bof3::retail::parse_emi(*raw);
+        const auto emi = bof3::retail::ParseEmi(*raw);
         REQUIRE_FALSE(emi.entries.empty());
         return emi.entries.size();
     };
@@ -292,9 +292,9 @@ TEST_CASE("media_overlays_parity_test: 35 boss, 124 bmagic, and 19 plchar overla
         {"boss040", 16u, 47u, 0u}, {"boss042", 16u, 49u, 0u}, {"boss049", 16u, 52u, 0u},
     }};
     for (const auto& check : kBossDiscChecks) {
-        const auto spec = bof3::BossRules::enemy_spec(check.ai_id, check.var2);
+        const auto spec = bof3::BossRules::EnemySpec(check.ai_id, check.var2);
         REQUIRE(spec.parameterized);
-        const auto emi = read_archive(disc, "bin/boss/" + Str(check.archive) + ".emi");
+        const auto emi = ReadArchive(disc, "bin/boss/" + Str(check.archive) + ".emi");
         REQUIRE(check.entry_index < emi.entries.size());
         const auto& payload = emi.entries[check.entry_index].payload;
         const auto contains_bytes = [&](std::span<const std::byte> needle) {
@@ -356,18 +356,18 @@ TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats,
     if (!disc_env || *disc_env == '\0') return;
 
     DiscCueReader disc;
-    REQUIRE(disc.open(disc_env).has_value());
+    REQUIRE(disc.Open(disc_env).has_value());
 
     // 1. Extended party battle sprites (slots 50..63) + Momo idle record 8 fix.
     bof3::GameContent content;
-    load_battle_party(disc, content);
+    LoadBattleParty(disc, content);
     REQUIRE(content.sprites.size() == 64u);
     REQUIRE(content.party_animations.size() == 64u);
 
     // Momo (battle slot 27 + 4 = 31) battle idle uses record 8 (union canvas covers her ready stance).
-    REQUIRE(content.party_animations[31].idle.sample(0) != nullptr);
-    CHECK(content.party_animations[31].idle.sample(0)->width >= content.sprites[31].width);
-    CHECK(content.party_animations[31].idle.sample(0)->height >= content.sprites[31].height);
+    REQUIRE(content.party_animations[31].idle.Sample(0) != nullptr);
+    CHECK(content.party_animations[31].idle.Sample(0)->width >= content.sprites[31].width);
+    CHECK(content.party_animations[31].idle.Sample(0)->height >= content.sprites[31].height);
 
     // Slots 50..63 must all decode non-empty real retail sprites and animations.
     for (usize slot = 50u; slot < 64u; ++slot) {
@@ -377,8 +377,8 @@ TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats,
         CHECK(img.height > 0u);
         CHECK(img.rgba.size() == usize{img.width} * img.height * 4u);
         CHECK(std::ranges::contains(img.rgba, byte{255}));
-        CHECK(content.party_animations[slot].idle.sample(0) != nullptr);
-        CHECK(content.party_animations[slot].attack.sample(0) != nullptr);
+        CHECK(content.party_animations[slot].idle.Sample(0) != nullptr);
+        CHECK(content.party_animations[slot].attack.Sample(0) != nullptr);
     }
     // Adult Ryu (51), Adult Nina (52), Kaiser Dragon (53), and Weretiger (54) are distinct from base party stances.
     CHECK(content.sprites[51].rgba != content.sprites[27].rgba);
@@ -393,7 +393,7 @@ TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats,
     CHECK(distinct_alt_dragons >= 7u);
 
     // 2. Full retail equipment fields (intl, elements, flags).
-    content.items = load_items(disc);
+    content.items = LoadItems(disc);
     const auto find_item = [&](u32 cat, u32 id) -> const bof3::Item& {
         const auto it = std::ranges::find_if(
             content.items, [&](const bof3::Item& item) { return item.category == cat && item.id == id; });
@@ -415,43 +415,43 @@ TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats,
 
     // 3. Refactored format adapters (kFormatBof3Sprite, kFormatBof3Table, kFormatBof3Text) validate & decode.
     core::FormatRegistry registry;
-    register_retail_format_adapters(registry);
+    RegisterRetailFormatAdapters(registry);
 
     const std::vector<byte> bad_bytes{byte{0xFF}, byte{0xFF}, byte{0x00}, byte{0x01}};
-    CHECK_FALSE(registry.decode(kFormatBof3Sprite, {}).has_value());
-    CHECK_FALSE(registry.decode(kFormatBof3Sprite, bad_bytes).has_value());
-    CHECK_FALSE(registry.decode(kFormatBof3Table, {}).has_value());
-    CHECK_FALSE(registry.decode(kFormatBof3Table, bad_bytes).has_value());
-    CHECK_FALSE(registry.decode(kFormatBof3Text, {}).has_value());
+    CHECK_FALSE(registry.Decode(kFormatBof3Sprite, {}).has_value());
+    CHECK_FALSE(registry.Decode(kFormatBof3Sprite, bad_bytes).has_value());
+    CHECK_FALSE(registry.Decode(kFormatBof3Table, {}).has_value());
+    CHECK_FALSE(registry.Decode(kFormatBof3Table, bad_bytes).has_value());
+    CHECK_FALSE(registry.Decode(kFormatBof3Text, {}).has_value());
     // Truncated color control code (0x05 without operand) must fail decode_text cleanly.
     const std::vector<byte> truncated_text{byte{0x05}};
-    CHECK_FALSE(registry.decode(kFormatBof3Text, truncated_text).has_value());
+    CHECK_FALSE(registry.Decode(kFormatBof3Text, truncated_text).has_value());
 
-    const auto drg_emi = read_archive(disc, "bin/bplchar/drg00_00.emi");
-    const auto raw_sprite = registry.decode(kFormatBof3Sprite, entry(drg_emi, bof3::retail::usa_addresses.sprites[0]));
+    const auto drg_emi = ReadArchive(disc, "bin/bplchar/drg00_00.emi");
+    const auto raw_sprite = registry.Decode(kFormatBof3Sprite, Entry(drg_emi, bof3::retail::kUsaAddresses.sprites[0]));
     REQUIRE(raw_sprite.has_value());
-    CHECK(std::static_pointer_cast<const bof3::retail::SpriteData>(raw_sprite->custom)->sections().size() == 1u);
+    CHECK(std::static_pointer_cast<const bof3::retail::SpriteData>(raw_sprite->custom)->Sections().size() == 1u);
 
-    const auto bpl_emi = read_archive(disc, "bin/bplchar/bpld012.emi");
+    const auto bpl_emi = ReadArchive(disc, "bin/bplchar/bpld012.emi");
     const auto packed_sprite =
-        registry.decode(kFormatBof3Sprite, entry(bpl_emi, bof3::retail::usa_addresses.sprite_magic, 1));
+        registry.Decode(kFormatBof3Sprite, Entry(bpl_emi, bof3::retail::kUsaAddresses.sprite_magic, 1));
     REQUIRE(packed_sprite.has_value());
     CHECK(
-        std::static_pointer_cast<const bof3::retail::PackedSprite>(packed_sprite->custom)->sprite().sections().size() ==
+        std::static_pointer_cast<const bof3::retail::PackedSprite>(packed_sprite->custom)->Sprite().Sections().size() ==
         3u);
 
-    const auto game_emi = read_archive(disc, "bin/etc/game.emi");
-    const auto table_res = registry.decode(kFormatBof3Table, entry(game_emi, bof3::retail::usa_addresses.game));
+    const auto game_emi = ReadArchive(disc, "bin/etc/game.emi");
+    const auto table_res = registry.Decode(kFormatBof3Table, Entry(game_emi, bof3::retail::kUsaAddresses.game));
     REQUIRE(table_res.has_value());
     CHECK(std::static_pointer_cast<const bof3::retail::AbilityTable>(table_res->custom)->rows.size() == 228u);
 
-    const auto area_emi = read_archive(disc, "bin/world00/area000.emi");
-    const auto msg_res = registry.decode(kFormatBof3Text, entry(area_emi, bof3::retail::usa_addresses.messages));
+    const auto area_emi = ReadArchive(disc, "bin/world00/area000.emi");
+    const auto msg_res = registry.Decode(kFormatBof3Text, Entry(area_emi, bof3::retail::kUsaAddresses.messages));
     REQUIRE(msg_res.has_value());
     CHECK_FALSE(std::static_pointer_cast<const bof3::retail::MessageTable>(msg_res->custom)->messages.empty());
 
     const std::vector<byte> sample_name{byte{'R'}, byte{'y'}, byte{'u'}, byte{0x00}};
-    const auto text_res = registry.decode(kFormatBof3Text, sample_name);
+    const auto text_res = registry.Decode(kFormatBof3Text, sample_name);
     REQUIRE(text_res.has_value());
     CHECK(std::static_pointer_cast<const openbof::l10n::GameText>(text_res->custom)->tokens.size() == 4u);
 }

@@ -1,5 +1,5 @@
 # OpenBOF3 strict C++23 static analysis configuration.
-# Lints engine/, sdk/, games/, and benchmarks/; third_party/ is never linted.
+# Lints engine/, sdk/, games/, and benchmarks/; third_party/ and public C11 ABI headers are never linted.
 Checks: >
   -*,
   bugprone-*,
@@ -38,5 +38,27 @@ WarningsAsErrors: "*"
 # Public C ABI headers also compile as C11. Their extern "C" typedefs cannot use C++ aliases.
 CheckOptions:
   modernize-use-using.IgnoreExternC: true
+  readability-identifier-naming.IgnoreMainLikeFunctions: true
+  readability-identifier-naming.NamespaceCase: lower_case
+  readability-identifier-naming.ClassCase: CamelCase
+  readability-identifier-naming.StructCase: CamelCase
+  readability-identifier-naming.EnumCase: CamelCase
+  readability-identifier-naming.ScopedEnumConstantCase: CamelCase
+  readability-identifier-naming.FunctionCase: CamelCase
+  readability-identifier-naming.MethodCase: CamelCase
+  readability-identifier-naming.MethodIgnoredRegexp: "^(begin|end|cbegin|cend|rbegin|rend|size|empty|data|push_back|emplace_back|pop_back|front|back|clear|reserve|resize|capacity|find|contains|insert|erase|at|swap|operator.*|get|value|has_value|error|transform|and_then|allocate|deallocate|construct|destroy|emplace|try_emplace|shrink_to_fit)$"
+  readability-identifier-naming.FunctionIgnoredRegexp: "^(swap|begin|end|operator.*|main|tag_invoke|format_as|openbof_.*|openbof3_.*|engine_game_.*|engine_load_.*|engine_open_media|engine_close_media|engine_select_media|engine_opening_policy|bof3_open_session)$"
+  readability-identifier-naming.PrivateMemberCase: lower_case
+  readability-identifier-naming.PrivateMemberPrefix: "m_"
+  readability-identifier-naming.ProtectedMemberCase: lower_case
+  readability-identifier-naming.ProtectedMemberPrefix: "m_"
+  readability-identifier-naming.PublicMemberCase: lower_case
+  readability-identifier-naming.LocalVariableCase: lower_case
+  readability-identifier-naming.ParameterCase: lower_case
+  readability-identifier-naming.ConstexprVariableCase: CamelCase
+  readability-identifier-naming.ConstexprVariablePrefix: k
+  readability-identifier-naming.GlobalConstantCase: CamelCase
+  readability-identifier-naming.GlobalConstantPrefix: k
+  readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
 HeaderFilterRegex: "(engine|sdk|games|benchmarks|tests)/.*"
-ExcludeHeaderFilterRegex: ".*third_party/.*"
+ExcludeHeaderFilterRegex: "(.*third_party/.*|.*sdk/(abi|ffi)/include/.*\\.h$)"

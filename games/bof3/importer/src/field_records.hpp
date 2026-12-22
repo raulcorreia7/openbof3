@@ -9,8 +9,8 @@ namespace bof3::importer::field {
 using core::u32;
 using core::u8;
 
-inline constexpr u32 first_area_module = 52;
-inline constexpr u32 area_count = 200;
+inline constexpr u32 kFirstAreaModule = 52;
+inline constexpr u32 kAreaCount = 200;
 
 struct Record {
     u8 size;
@@ -20,7 +20,7 @@ struct Record {
 };
 
 // GAME + 0x32c44 selects a record by the high nibble of its opcode.
-inline constexpr std::array<Record, 15> actor_records = {{
+inline constexpr std::array<Record, 15> kActorRecords = {{
     {17, 6, true, true},
     {16, 6, true, true},
     {19, 6, true, true},
@@ -39,6 +39,6 @@ inline constexpr std::array<Record, 15> actor_records = {{
 }};
 
 // Branch tests, switch labels and delimiters are immutable.
-inline constexpr std::array<u8, 16> control_sizes = {3, 3, 0, 0, 2, 1, 2, 1, 1, 2, 1, 0, 0, 1, 1, 1};
+inline constexpr std::array<u8, 16> kControlSizes = {3, 3, 0, 0, 2, 1, 2, 1, 1, 2, 1, 0, 0, 1, 1, 1};
 
 } // namespace bof3::importer::field

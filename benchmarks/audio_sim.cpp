@@ -27,14 +27,14 @@ namespace nb = ankerl::nanobench;
 
 } // namespace
 
-void bench_audio_simd() {
+void BenchAudioSimd() {
     std::cout << "\n=== 4. Interleaved stereo mixing ===\n";
     constexpr usize kL1Frames = 512; // 10.6ms @ 48kHz stereo (L1-resident 4 KiB/buffer)
     constexpr usize kFrames = 16384; // 341ms @ 48kHz stereo
     std::vector<f32> src(kFrames * 2u, 0.25f);
     std::vector<f32> dst(kFrames * 2u, 0.10f);
 
-    std::cout << "\n[audio_simd] mixer = " << client::audio_simd_target_name() << "\n";
+    std::cout << "\n[audio_simd] mixer = " << client::AudioSimdTargetName() << "\n";
 
     nb::Bench l1_bench;
     l1_bench.title("512 Stereo Frames Mix-Add (L1 Working Set)").unit("batch").warmup(100).minEpochIterations(2000);
@@ -48,7 +48,7 @@ void bench_audio_simd() {
     });
 
     l1_bench.run("client stereo mix-add (512 frames)", [&] {
-        client::mix_add_stereo_simd(dst.data(), src.data(), kL1Frames, 0.65f, 0.35f);
+        client::MixAddStereoSimd(dst.data(), src.data(), kL1Frames, 0.65f, 0.35f);
         nb::doNotOptimizeAway(dst.data());
     });
 
@@ -64,12 +64,12 @@ void bench_audio_simd() {
     });
 
     bench.run("client stereo mix-add (16k frames)", [&] {
-        client::mix_add_stereo_simd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);
+        client::MixAddStereoSimd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);
         nb::doNotOptimizeAway(dst.data());
     });
 }
 
-void bench_audio_engine_reverb() {
+void BenchAudioEngineReverb() {
     std::cout << "\n=== 4b. SoundWorld::render_audio_frames (stereo comb reverb + active voices) ===\n";
     constexpr u32 kSampleRate = 48000u;
     constexpr u32 kVoiceCount = 8u;
@@ -87,10 +87,10 @@ void bench_audio_engine_reverb() {
 
     auto make_engine = [&](bool reverb_on) {
         auto eng = std::make_unique<client::SoundWorld>(kSampleRate, 2u, 64u, 1024u);
-        eng->set_reverb_enabled(reverb_on);
+        eng->SetReverbEnabled(reverb_on);
         for (u32 i = 0; i < kVoiceCount; ++i) {
             const f32 pan_x = static_cast<f32>(i) - 3.5f;
-            (void)eng->play_voice(&clip, Vec3{pan_x, 0.0f, 1.0f}, 0.5f, true);
+            (void)eng->PlayVoice(&clip, Vec3{pan_x, 0.0f, 1.0f}, 0.5f, true);
         }
         return eng;
     };
@@ -101,36 +101,36 @@ void bench_audio_engine_reverb() {
 
     // Warm up reverb wet ramp so steady-state benchmarks measure sustained comb processing.
     for (int i = 0; i < 4; ++i) {
-        wet_eng->render_audio_frames(out.data(), 512u, 2u);
-        dry_eng->render_audio_frames(out.data(), 512u, 2u);
+        wet_eng->RenderAudioFrames(out.data(), 512u, 2u);
+        dry_eng->RenderAudioFrames(out.data(), 512u, 2u);
     }
 
     nb::Bench b;
     b.title("SoundWorld 8 Stereo Voices").unit("block").warmup(50).minEpochIterations(500);
 
     b.run("render_audio_frames 256 (dry)", [&] {
-        dry_eng->render_audio_frames(out.data(), 256u, 2u);
+        dry_eng->RenderAudioFrames(out.data(), 256u, 2u);
         nb::doNotOptimizeAway(out.data());
     });
     b.run("render_audio_frames 256 (reverb)", [&] {
-        wet_eng->render_audio_frames(out.data(), 256u, 2u);
+        wet_eng->RenderAudioFrames(out.data(), 256u, 2u);
         nb::doNotOptimizeAway(out.data());
     });
     b.run("render_audio_frames 512 (reverb)", [&] {
-        wet_eng->render_audio_frames(out.data(), 512u, 2u);
+        wet_eng->RenderAudioFrames(out.data(), 512u, 2u);
         nb::doNotOptimizeAway(out.data());
     });
 
-    std::cout << "SoundWorld xruns: dry=" << dry_eng->xrun_count() << ", reverb=" << wet_eng->xrun_count()
-              << ", rendered_frames_reverb=" << wet_eng->rendered_frames() << "\n";
+    std::cout << "SoundWorld xruns: dry=" << dry_eng->XrunCount() << ", reverb=" << wet_eng->XrunCount()
+              << ", rendered_frames_reverb=" << wet_eng->RenderedFrames() << "\n";
 }
 
-void bench_sim_world_tick() {
+void BenchSimWorldTick() {
     using namespace core::literals;
     std::cout << "\n=== 4c. SimWorld::tick Hot Path (256 entities, Transform + PrevTransform + WorldTransform) ===\n";
     constexpr u32 kEntities = 256u;
     sim::SimWorld world;
-    auto& reg = world.registry();
+    auto& reg = world.Registry();
     for (u32 i = 0; i < kEntities; ++i) {
         const auto e = reg.create();
         const Vec3 pos{static_cast<f32>(i), 1.0f, 2.0f};
@@ -140,7 +140,7 @@ void bench_sim_world_tick() {
         reg.emplace<sim::Name>(e, sim::Name{StrID{"ent_" + std::to_string(i)}});
     }
 
-    world.scheduler().register_system(sim::SimPhase::Sim, "integrate_pos"_id, [](entt::registry& r, f64 dt) {
+    world.Scheduler().RegisterSystem(sim::SimPhase::Sim, "integrate_pos"_id, [](entt::registry& r, f64 dt) {
         const f32 step = static_cast<f32>(dt);
         auto view = r.view<sim::Transform, sim::PrevTransform>();
         for (const entt::entity e : view) {
@@ -154,7 +154,7 @@ void bench_sim_world_tick() {
     nb::Bench b;
     b.title("SimWorld::tick (256 Active Entities)").unit("tick").warmup(100).minEpochIterations(2000);
     b.run("SimWorld::tick 256 entities (Transform+PrevTransform)", [&] {
-        world.tick(1.0 / 60.0);
+        world.Tick(1.0 / 60.0);
         nb::doNotOptimizeAway(reg.storage<sim::Transform>().size());
     });
 }

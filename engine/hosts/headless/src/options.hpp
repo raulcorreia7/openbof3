@@ -21,15 +21,15 @@ struct HostOptions {
 };
 
 struct MountedPack {
-    std::shared_ptr<const io::mount> mount;
+    std::shared_ptr<const io::Mount> mount;
     Str pack_id;
     Str pack_kind;
 };
 
-[[nodiscard]] Opt<int> parse_host_options(int argc, char** argv, HostOptions& opts);
-[[nodiscard]] Opt<MountedPack> mount_pack_dirs(StrView pack_dir);
-[[nodiscard]] bool load_mod_scripts(const io::mount& mount, const Str& pack_id, usize max_script_bytes,
-                                    sim::ModScriptSet& mod_scripts);
-[[nodiscard]] bool verify_standard_formats(core::FormatRegistry& registry);
+[[nodiscard]] Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts);
+[[nodiscard]] Opt<MountedPack> MountPackDirs(StrView pack_dir);
+[[nodiscard]] bool LoadModScripts(const io::Mount& mount, const Str& pack_id, usize max_script_bytes,
+                                  sim::ModScriptSet& mod_scripts);
+[[nodiscard]] bool VerifyStandardFormats(core::FormatRegistry& registry);
 
 } // namespace headless

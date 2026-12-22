@@ -31,19 +31,18 @@ struct FrameBounds {
     i32 bottom = std::numeric_limits<i32>::min();
 };
 
-inline i32 cell_width(SpriteCell cell) noexcept {
+inline i32 CellWidth(SpriteCell cell) noexcept {
     return static_cast<i32>(kSpriteCellBaseSize * (1u + (u32{cell.size_flags} & kSpriteCellSizeMask)));
 }
 
-inline i32 cell_height(SpriteCell cell) noexcept {
+inline i32 CellHeight(SpriteCell cell) noexcept {
     return static_cast<i32>(kSpriteCellBaseSize *
                             (1u + ((u32{cell.size_flags} >> kSpriteCellHeightShift) & kSpriteCellSizeMask)));
 }
 
-inline void paint_cell(RenderImage& image, const auto& sample, const FrameBounds& bounds, SpriteCell cell,
-                       bool mirror) {
-    const auto width = static_cast<u32>(cell_width(cell));
-    const auto height = static_cast<u32>(cell_height(cell));
+inline void PaintCell(RenderImage& image, const auto& sample, const FrameBounds& bounds, SpriteCell cell, bool mirror) {
+    const auto width = static_cast<u32>(CellWidth(cell));
+    const auto height = static_cast<u32>(CellHeight(cell));
     const auto left = static_cast<u32>(cell.x - bounds.left);
     const auto top = static_cast<u32>(cell.y - bounds.top);
     for (u32 y = 0; y < height; ++y) {
@@ -54,21 +53,21 @@ inline void paint_cell(RenderImage& image, const auto& sample, const FrameBounds
             const u32 col = left + local;
             const usize row = top + y;
             const usize pixel = (row * image.width + (mirror ? image.width - 1u - col : col)) * 4u;
-            write_rgb555_rgba(image.rgba, pixel, color);
+            WriteRgb555Rgba(image.rgba, pixel, color);
         }
     }
 }
 
-inline void extend(FrameBounds& bounds, Span<const SpriteCell> cells, i32 x = 0, i32 y = 0) noexcept {
+inline void Extend(FrameBounds& bounds, Span<const SpriteCell> cells, i32 x = 0, i32 y = 0) noexcept {
     for (const auto cell : cells) {
         bounds.left = std::min<i32>(bounds.left, x + cell.x);
         bounds.top = std::min<i32>(bounds.top, y + cell.y);
-        bounds.right = std::max(bounds.right, x + cell.x + cell_width(cell));
-        bounds.bottom = std::max(bounds.bottom, y + cell.y + cell_height(cell));
+        bounds.right = std::max(bounds.right, x + cell.x + CellWidth(cell));
+        bounds.bottom = std::max(bounds.bottom, y + cell.y + CellHeight(cell));
     }
 }
 
-inline RenderImage canvas(FrameBounds bounds) {
+inline RenderImage Canvas(FrameBounds bounds) {
     RenderImage image{};
     image.width = static_cast<u32>(bounds.right - bounds.left);
     image.height = static_cast<u32>(bounds.bottom - bounds.top);
@@ -76,17 +75,17 @@ inline RenderImage canvas(FrameBounds bounds) {
     return image;
 }
 
-inline RenderImage composite(Span<const SpriteCell> cells, bool mirror, const auto& sample, FrameBounds bounds = {}) {
+inline RenderImage Composite(Span<const SpriteCell> cells, bool mirror, const auto& sample, FrameBounds bounds = {}) {
     if (cells.empty()) throw std::runtime_error("missing sprite frame");
-    extend(bounds, cells);
-    auto image = canvas(bounds);
-    for (const auto cell : cells) paint_cell(image, sample, bounds, cell, mirror);
+    Extend(bounds, cells);
+    auto image = Canvas(bounds);
+    for (const auto cell : cells) PaintCell(image, sample, bounds, cell, mirror);
     return image;
 }
 
 // Render referenced frames once, sharing a canvas so local offsets survive playback.
 // A high-bit delay is a jump to another step, including the final-pose holds on attacks.
-inline BattleClip animate(const SpriteAnimation& clip, bool mirror, const auto& sample) {
+inline BattleClip Animate(const SpriteAnimation& clip, bool mirror, const auto& sample) {
     BattleClip result;
     std::vector<Opt<u32>> mapped(clip.frames.size());
     std::vector<usize> frames;
@@ -101,56 +100,56 @@ inline BattleClip animate(const SpriteAnimation& clip, bool mirror, const auto& 
         if (!index) {
             index = static_cast<u32>(frames.size());
             frames.push_back(step.target);
-            extend(bounds, clip.frames.at(step.target));
+            Extend(bounds, clip.frames.at(step.target));
         }
-        result.steps.push_back({result.duration() + step.delay, *index});
+        result.steps.push_back({result.Duration() + step.delay, *index});
     }
     result.frames.reserve(frames.size());
-    for (const auto frame : frames) result.frames.push_back(composite(clip.frames.at(frame), mirror, sample, bounds));
+    for (const auto frame : frames) result.frames.push_back(Composite(clip.frames.at(frame), mirror, sample, bounds));
     return result;
 }
 
-inline u8 sheet_index(const SpriteSheet& sheet, const std::vector<u8>& pixels, u32 x, u32 y) {
+inline u8 SheetIndex(const SpriteSheet& sheet, const std::vector<u8>& pixels, u32 x, u32 y) {
     const usize width = usize{sheet.width_words} * 2u;
     if (pixels.empty() || x >= width || y >= sheet.height) throw std::runtime_error("invalid party image cell");
     return pixels[usize{y} * width + x];
 }
 
-inline auto from_sheet(const SpriteSection& section, usize record, bool reverse, const auto& draw,
-                       const SpriteSheet* resident = nullptr, usize palette_index = 0) {
+inline auto FromSheet(const SpriteSection& section, usize record, bool reverse, const auto& draw,
+                      const SpriteSheet* resident = nullptr, usize palette_index = 0) {
     const auto action = section.records.at(record);
     const auto& sheet = section.sheets.at(action.sheet);
     const auto& clip = section.animations.at(section.animation_slots.at(action.animation));
     const usize resolved_palette = palette_index < section.palettes.size() ? palette_index : 0u;
     const auto& palette = section.palettes.at(resolved_palette);
     const bool decodable = sheet.storage == 1u || sheet.storage == 2u;
-    const auto pixels = decodable ? bof3::retail::decode_sprite_sheet(sheet) : std::vector<u8>{};
+    const auto pixels = decodable ? bof3::retail::DecodeSpriteSheet(sheet) : std::vector<u8>{};
     const auto resident_pixels =
-        resident && resident->storage == 1u ? bof3::retail::decode_sprite_sheet(*resident) : std::vector<u8>{};
+        resident && resident->storage == 1u ? bof3::retail::DecodeSpriteSheet(*resident) : std::vector<u8>{};
     return draw(clip, (action.mirror != 0u) != reverse, [&](u32 x, u32 y) {
         if (resident && y >= sheet.height) {
             if (resident->storage != 1u) throw std::runtime_error("invalid party image cell");
-            return palette.at(sheet_index(*resident, resident_pixels, x, y));
+            return palette.at(SheetIndex(*resident, resident_pixels, x, y));
         }
-        return palette.at(sheet_index(sheet, pixels, x, y));
+        return palette.at(SheetIndex(sheet, pixels, x, y));
     });
 }
 
-inline RenderImage pose(const SpriteSection& section, usize record, usize frame, bool reverse = false,
+inline RenderImage Pose(const SpriteSection& section, usize record, usize frame, bool reverse = false,
                         usize palette_index = 0) {
-    return from_sheet(
+    return FromSheet(
         section, record, reverse,
         [&](const auto& clip, bool mirror, const auto& sample) {
-            return composite(clip.frames.at(frame), mirror, sample);
+            return Composite(clip.frames.at(frame), mirror, sample);
         },
         nullptr, palette_index);
 }
 
-inline BattleClip movement(const SpriteSection& section, usize record, bool reverse = false,
+inline BattleClip Movement(const SpriteSection& section, usize record, bool reverse = false,
                            const SpriteSheet* resident = nullptr, usize palette_index = 0) {
-    return from_sheet(
+    return FromSheet(
         section, record, reverse,
-        [](const auto& clip, bool mirror, const auto& sample) { return animate(clip, mirror, sample); }, resident,
+        [](const auto& clip, bool mirror, const auto& sample) { return Animate(clip, mirror, sample); }, resident,
         palette_index);
 }
 

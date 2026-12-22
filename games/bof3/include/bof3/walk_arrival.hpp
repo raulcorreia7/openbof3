@@ -78,7 +78,7 @@ struct WalkArrival {
     };
     bool (*rest)(bool, bool) noexcept = [](bool moving, bool walking) noexcept { return !moving && walking; };
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return boundary && land && route && distance && encounter && continue_walk && rest;
     }
 };

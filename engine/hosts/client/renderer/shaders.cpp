@@ -20,17 +20,17 @@ namespace fs = std::filesystem;
 
 constexpr usize kMaxShaderOverrideBytes = usize{1024} * 1024u;
 
-bool resolve_stage_source(StrView override_dir, cstr filename, StrView fallback, Str& out_path, Str& out_source,
-                          Str* error_out) {
+bool ResolveStageSource(StrView override_dir, cstr filename, StrView fallback, Str& out_path, Str& out_source,
+                        Str* error_out) {
     out_path = filename;
     out_source.assign(fallback.data(), fallback.size());
     if (override_dir.empty()) return true;
-    const fs::path candidate = core::path_from_utf8(override_dir) / filename;
+    const fs::path candidate = core::PathFromUtf8(override_dir) / filename;
     std::error_code ec;
     if (!fs::exists(candidate, ec) || ec || !fs::is_regular_file(candidate, ec) || ec) return true;
     try {
-        out_source = platform::read_file(candidate, kMaxShaderOverrideBytes);
-        out_path = core::path_to_utf8(candidate);
+        out_source = platform::ReadFile(candidate, kMaxShaderOverrideBytes);
+        out_path = core::PathToUtf8(candidate);
         return true;
     } catch (const std::exception& e) {
         if (error_out) *error_out = Str("shader override read failed for ") + filename + ": " + e.what();
@@ -38,13 +38,13 @@ bool resolve_stage_source(StrView override_dir, cstr filename, StrView fallback,
     }
 }
 
-bool compile_stage(rhi::ShaderCache& cache, StrID id, cstr filename, StrView fallback, rhi::ShaderStage stage,
-                   StrView override_dir, std::vector<byte>& out_blob, Str* error_out) {
+bool CompileStage(rhi::ShaderCache& cache, StrID id, cstr filename, StrView fallback, rhi::ShaderStage stage,
+                  StrView override_dir, std::vector<byte>& out_blob, Str* error_out) {
     Str path;
     Str source;
-    if (!resolve_stage_source(override_dir, filename, fallback, path, source, error_out)) return false;
+    if (!ResolveStageSource(override_dir, filename, fallback, path, source, error_out)) return false;
     const rhi::ShaderCompileRequest req{id, path, source, "main", rhi::ShaderTarget::SpirV, stage};
-    const auto compiled = cache.compile_or_load(req);
+    const auto compiled = cache.CompileOrLoad(req);
     if (!compiled) {
         if (error_out) *error_out = Str("shader ") + path + ": " + compiled.error();
         return false;
@@ -66,20 +66,19 @@ struct ShaderStageResult {
     bool ok = false;
 };
 
-bool compile_stage_result(rhi::ShaderCache& cache, const ShaderStageSpec& spec, StrView override_dir,
-                          ShaderStageResult& out) {
-    out.ok =
-        compile_stage(cache, spec.id, spec.filename, spec.fallback, spec.stage, override_dir, out.blob, &out.error);
+bool CompileStageResult(rhi::ShaderCache& cache, const ShaderStageSpec& spec, StrView override_dir,
+                        ShaderStageResult& out) {
+    out.ok = CompileStage(cache, spec.id, spec.filename, spec.fallback, spec.stage, override_dir, out.blob, &out.error);
     return out.ok;
 }
 
 } // namespace
 
 // Compile the shared scene vertex shader and fragment variants, applying optional file overrides.
-Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, rhi::ShaderCache& cache,
-                                                StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
+Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
+                                              StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
     ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
-    const SceneShaderSources src = build_scene_shader_sources(filter);
+    const SceneShaderSources src = BuildSceneShaderSources(filter);
     const std::array<ShaderStageSpec, 6> stages{{
         {"scene.vs"_id, "scene.vert", src.vertex, rhi::ShaderStage::Vertex},
         {"scene.fs"_id, "scene.frag", src.frag_normal, rhi::ShaderStage::Fragment},
@@ -91,15 +90,15 @@ Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, rhi::
     std::array<ShaderStageResult, stages.size()> results{};
     if (jobs != nullptr) {
         // Each worker chunk uses a private ShaderCache so shaderc::Compiler state is never shared across threads.
-        jobs->parallel_for(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
+        jobs->ParallelFor(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
             rhi::ShaderCache worker_cache;
             for (u32 i = start; i < end; ++i) {
-                (void)compile_stage_result(worker_cache, stages[i], shader_override_dir, results[i]);
+                (void)CompileStageResult(worker_cache, stages[i], shader_override_dir, results[i]);
             }
         });
     } else {
         for (usize i = 0; i < stages.size(); ++i) {
-            if (!compile_stage_result(cache, stages[i], shader_override_dir, results[i])) break;
+            if (!CompileStageResult(cache, stages[i], shader_override_dir, results[i])) break;
         }
     }
     for (const ShaderStageResult& res : results) {
@@ -122,9 +121,9 @@ Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, rhi::
 }
 
 // Use texel coordinates so extending the atlas leaves previously built vertices intact.
-PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                               BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
-                               bool present_nearest) {
+PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                              BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
+                              bool present_nearest) {
     const std::array<VertexAttributeDesc, 3> attributes{{
         {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
         {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
@@ -161,7 +160,7 @@ PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shade
         desc.debug_name = "scene_subtractive";
         break;
     }
-    return device.create_graphics_pipeline(desc);
+    return device.CreateGraphicsPipeline(desc);
 }
 
 } // namespace client::detail

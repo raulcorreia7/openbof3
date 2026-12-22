@@ -19,13 +19,13 @@ struct ChoiceSlice {
     bool has_available{};
 };
 
-[[nodiscard]] inline bool has_available_choice(std::span<const DialogueChoiceView> choices) noexcept {
+[[nodiscard]] inline bool HasAvailableChoice(std::span<const DialogueChoiceView> choices) noexcept {
     return std::ranges::any_of(
         choices, [](const DialogueChoiceView& choice) { return choice.state == DialogueChoiceState::Available; });
 }
 
-[[nodiscard]] inline usize resolve_choice_index(const DialogueFrame& frame, std::string_view selected_id,
-                                                bool use_selected) noexcept {
+[[nodiscard]] inline usize ResolveChoiceIndex(const DialogueFrame& frame, std::string_view selected_id,
+                                              bool use_selected) noexcept {
     const usize total = frame.choices.size();
     usize previous = total;
     if (use_selected && !selected_id.empty()) {
@@ -50,12 +50,12 @@ struct ChoiceSlice {
     return total;
 }
 
-[[nodiscard]] inline ChoiceSlice build_choice_slice(const DialogueFrame& frame, std::string_view selected_id,
-                                                    bool use_selected, usize choices_per_page) noexcept {
+[[nodiscard]] inline ChoiceSlice BuildChoiceSlice(const DialogueFrame& frame, std::string_view selected_id,
+                                                  bool use_selected, usize choices_per_page) noexcept {
     ChoiceSlice out{};
-    out.has_available = has_available_choice(frame.choices);
+    out.has_available = HasAvailableChoice(frame.choices);
     const usize total = frame.choices.size();
-    const usize selected = resolve_choice_index(frame, selected_id, use_selected);
+    const usize selected = ResolveChoiceIndex(frame, selected_id, use_selected);
     out.selected = selected;
     if (total == 0) return out;
 
@@ -71,9 +71,9 @@ struct ChoiceSlice {
     return out;
 }
 
-[[nodiscard]] inline bool advance_choice_selection(const DialogueFrame& frame, std::string& selected_id, bool forward) {
+[[nodiscard]] inline bool AdvanceChoiceSelection(const DialogueFrame& frame, std::string& selected_id, bool forward) {
     const usize total = frame.choices.size();
-    const usize current = resolve_choice_index(frame, selected_id, true);
+    const usize current = ResolveChoiceIndex(frame, selected_id, true);
     if (current >= total) return false;
     for (usize offset = 1; offset <= total; ++offset) {
         const usize index = forward ? (current + offset) % total : (current + total - offset % total) % total;

@@ -32,52 +32,52 @@ enum class GameMode : u8 {
 // Root EnTT ctx() runtime owning all live BOF3 state across module reloads (zero mutable globals).
 class Runtime {
 public:
-    explicit Runtime(sim::HostBridge& host) : host_(host) {}
+    explicit Runtime(sim::HostBridge& host) : m_host(host) {}
 
-    void bind_render(sim::EventBus& bus) {
-        render_subscription_ = bus.connect<sim::RenderExtractEvent, &Runtime::on_render_extract>(*this);
+    void BindRender(sim::EventBus& bus) {
+        m_render_subscription = bus.Connect<sim::RenderExtractEvent, &Runtime::OnRenderExtract>(*this);
     }
-    void start(bool is_reload);
-    void suspend();
-    void tick(f64 dt);
-    void render() const;
-    void on_render_extract(const sim::RenderExtractEvent& event) const;
+    void Start(bool is_reload);
+    void Suspend();
+    void Tick(f64 dt);
+    void Render() const;
+    void OnRenderExtract(const sim::RenderExtractEvent& event) const;
 
-    [[nodiscard]] GameMode mode() const noexcept { return mode_; }
-    [[nodiscard]] u32 area_index() const noexcept { return area_index_; }
-    [[nodiscard]] u32 scene_id() const noexcept { return scene_id_; }
-    [[nodiscard]] u32 scene_step() const noexcept { return scene_step_; }
-    [[nodiscard]] const Str& hero_name() const noexcept { return hero_name_; }
-    [[nodiscard]] const FieldCamera& camera() const noexcept { return camera_; }
-    [[nodiscard]] const GameOptions& options() const noexcept { return options_; }
+    [[nodiscard]] GameMode Mode() const noexcept { return m_mode; }
+    [[nodiscard]] u32 AreaIndex() const noexcept { return m_area_index; }
+    [[nodiscard]] u32 SceneId() const noexcept { return m_scene_id; }
+    [[nodiscard]] u32 SceneStep() const noexcept { return m_scene_step; }
+    [[nodiscard]] const Str& HeroName() const noexcept { return m_hero_name; }
+    [[nodiscard]] const FieldCamera& Camera() const noexcept { return m_camera; }
+    [[nodiscard]] const GameOptions& Options() const noexcept { return m_options; }
 
 private:
-    void enter_new_game(const GameContent& content);
-    [[nodiscard]] const FieldMap* current_area(const GameContent& content) const noexcept;
-    [[nodiscard]] static u32 find_area_index(const GameContent& content, core::StrView area_id) noexcept;
+    void EnterNewGame(const GameContent& content);
+    [[nodiscard]] const FieldMap* CurrentArea(const GameContent& content) const noexcept;
+    [[nodiscard]] static u32 FindAreaIndex(const GameContent& content, core::StrView area_id) noexcept;
 
-    sim::HostBridge& host_;
-    sim::EventSubscription render_subscription_;
-    GameMode mode_ = GameMode::Title;
-    TitleScreen title_{};
-    StartScreen start_screen_{};
-    NameEntry name_entry_{};
-    ConfigWindow config_window_{};
+    sim::HostBridge& m_host;
+    sim::EventSubscription m_render_subscription;
+    GameMode m_mode = GameMode::Title;
+    TitleScreen m_title{};
+    StartScreen m_start_screen{};
+    NameEntry m_name_entry{};
+    ConfigWindow m_config_window{};
 
-    GameOptions options_{};
-    InputRepeat input_repeat_{};
-    FlagStore flags_{};
-    FieldStory story_{};
-    FadeState fade_{};
-    FieldCamera camera_{};
+    GameOptions m_options{};
+    InputRepeat m_input_repeat{};
+    FlagStore m_flags{};
+    FieldStory m_story{};
+    FadeState m_fade{};
+    FieldCamera m_camera{};
 
-    Str hero_name_{"Ryu"};
-    u32 area_index_ = 0u;
-    u32 scene_id_ = 0u;
-    u32 scene_step_ = 0u;
-    u64 tick_count_ = 0u;
-    u64 reload_count_ = 0u;
-    f64 sim_seconds_ = 0.0;
+    Str m_hero_name{"Ryu"};
+    u32 m_area_index = 0u;
+    u32 m_scene_id = 0u;
+    u32 m_scene_step = 0u;
+    u64 m_tick_count = 0u;
+    u64 m_reload_count = 0u;
+    f64 m_sim_seconds = 0.0;
 };
 
 } // namespace bof3

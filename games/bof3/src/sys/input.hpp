@@ -14,8 +14,8 @@ struct InputRepeat {
     u32 repeat_delay = 0u;
     u32 repeat_buttons = 0u;
 
-    [[nodiscard]] u32 step(u32 held, u32 pressed_masked) noexcept;
-    [[nodiscard]] RepeatBinding controls() noexcept;
+    [[nodiscard]] u32 Step(u32 held, u32 pressed_masked) noexcept;
+    [[nodiscard]] RepeatBinding Controls() noexcept;
 };
 
 } // namespace bof3

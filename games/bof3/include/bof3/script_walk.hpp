@@ -29,6 +29,6 @@ struct ScriptWalk {
         if (ticks) return Motion::Continue;
         return repeats ? Motion::Repeat : Motion::Read;
     };
-    [[nodiscard]] bool valid() const noexcept { return align && interpret && motion; }
+    [[nodiscard]] bool Valid() const noexcept { return align && interpret && motion; }
 };
 } // namespace bof3

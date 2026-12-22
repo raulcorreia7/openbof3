@@ -7,7 +7,7 @@
 
 namespace bof3::dialogue_menu {
 
-[[nodiscard]] inline bool is_presentable(const DialogueFrame& frame) noexcept {
+[[nodiscard]] inline bool IsPresentable(const DialogueFrame& frame) noexcept {
     switch (frame.status) {
     case DialogueStatus::Blocked:
         return true;
@@ -26,14 +26,14 @@ struct TextPages {
     usize count{1};
 };
 
-[[nodiscard]] constexpr usize content_end(std::string_view text) noexcept {
+[[nodiscard]] constexpr usize ContentEnd(std::string_view text) noexcept {
     usize end = text.size();
     while (end != 0 && (text[end - 1] == '\n' || text[end - 1] == '\f')) --end;
     return end;
 }
 
-[[nodiscard]] inline TextPages paginate_text(std::string_view text, usize requested, usize lines_per_page) noexcept {
-    const usize end = content_end(text);
+[[nodiscard]] inline TextPages PaginateText(std::string_view text, usize requested, usize lines_per_page) noexcept {
+    const usize end = ContentEnd(text);
     if (end == 0) return {.text = {}, .index = 0, .count = 1};
 
     usize page = 0;

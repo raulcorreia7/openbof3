@@ -19,7 +19,7 @@ struct DragnierOps {
     void (*snap_member2_from_script_actor)(void* user){};
 };
 
-inline void step_dragnier_early_cut(Host& h, const DragnierOps& ops) noexcept {
+inline void StepDragnierEarlyCut(Host& h, const DragnierOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 4u:
         if (h.vars->bytes[0] == 0x0Du) {
@@ -58,9 +58,9 @@ inline void step_dragnier_early_cut(Host& h, const DragnierOps& ops) noexcept {
     }
 }
 
-inline void step_dragnier_early(Host& h, const DragnierOps& ops) noexcept {
+inline void StepDragnierEarly(Host& h, const DragnierOps& ops) noexcept {
     if (h.cursor->sub_step >= 4u) {
-        step_dragnier_early_cut(h, ops);
+        StepDragnierEarlyCut(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -97,7 +97,7 @@ inline void step_dragnier_early(Host& h, const DragnierOps& ops) noexcept {
     }
 }
 
-inline void step_dragnier_mid_fade(Host& h) noexcept {
+inline void StepDragnierMidFade(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 12u:
         if (h.game_request(h.user) != kRequestMessage) {
@@ -127,7 +127,7 @@ inline void step_dragnier_mid_fade(Host& h) noexcept {
         if (h.vars->bytes[0] == 0u) {
             h.clear_script(h.user);
             h.set_flag(h.user, 0x12u);
-            return_to_start(h);
+            ReturnToStart(h);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) | 0x10u));
         }
         break;
@@ -136,9 +136,9 @@ inline void step_dragnier_mid_fade(Host& h) noexcept {
     }
 }
 
-inline void step_dragnier_mid(Host& h, const DragnierOps& ops) noexcept {
+inline void StepDragnierMid(Host& h, const DragnierOps& ops) noexcept {
     if (h.cursor->sub_step >= 12u) {
-        step_dragnier_mid_fade(h);
+        StepDragnierMidFade(h);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -174,8 +174,8 @@ inline void step_dragnier_mid(Host& h, const DragnierOps& ops) noexcept {
     case 11u:
         h.cursor->timer = static_cast<u16>(h.cursor->timer - 1u);
         if (h.cursor->timer == 0u) {
-            h.play_se(h.user, area_se(5u));
-            wait_message(h, kMsgDragnierA, 12u);
+            h.play_se(h.user, AreaSe(5u));
+            WaitMessage(h, kMsgDragnierA, 12u);
         }
         break;
     default:
@@ -183,12 +183,12 @@ inline void step_dragnier_mid(Host& h, const DragnierOps& ops) noexcept {
     }
 }
 
-inline void step_dragnier_late_end(Host& h) noexcept {
+inline void StepDragnierLateEnd(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 27u:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, kAreaDrawAll);
-            wait_message(h, kMsgDragnierC, 28u);
+            WaitMessage(h, kMsgDragnierC, 28u);
         }
         break;
     case 28u:
@@ -208,7 +208,7 @@ inline void step_dragnier_late_end(Host& h) noexcept {
             h.clear_script(h.user);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~0x10u)));
             h.set_flag(h.user, 0x16u);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
@@ -216,19 +216,19 @@ inline void step_dragnier_late_end(Host& h) noexcept {
     }
 }
 
-inline void step_dragnier_late(Host& h, const DragnierOps& ops) noexcept {
+inline void StepDragnierLate(Host& h, const DragnierOps& ops) noexcept {
     if (h.cursor->sub_step >= 27u) {
-        step_dragnier_late_end(h);
+        StepDragnierLateEnd(h);
         return;
     }
     switch (h.cursor->sub_step) {
     case 20u:
-        wait_message(h, kMsgDragnierB, 21u);
+        WaitMessage(h, kMsgDragnierB, 21u);
         break;
     case 21u:
         if (h.game_request(h.user) != kRequestMessage) {
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     case 25u:
@@ -255,13 +255,13 @@ inline void step_dragnier_late(Host& h, const DragnierOps& ops) noexcept {
     }
 }
 
-inline void step_dragnier_surface(Host& h, const DragnierOps& ops) noexcept {
+inline void StepDragnierSurface(Host& h, const DragnierOps& ops) noexcept {
     if (h.cursor->sub_step <= 6u) {
-        step_dragnier_early(h, ops);
+        StepDragnierEarly(h, ops);
     } else if (h.cursor->sub_step <= 15u) {
-        step_dragnier_mid(h, ops);
+        StepDragnierMid(h, ops);
     } else {
-        step_dragnier_late(h, ops);
+        StepDragnierLate(h, ops);
     }
 }
 

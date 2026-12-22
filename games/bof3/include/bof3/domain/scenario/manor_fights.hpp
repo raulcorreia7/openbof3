@@ -8,7 +8,7 @@ struct GalleryOps {
     i16 (*camera_angle_y)(void* user){};
 };
 
-inline void step_manor_fight(Host& h) noexcept {
+inline void StepManorFight(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) | kFlagScrollLock));
@@ -24,7 +24,7 @@ inline void step_manor_fight(Host& h) noexcept {
         break;
     case 2u:
         if (h.vars->bytes[0] == 0x1Fu) {
-            h.battle_encounter(h.user, tile_coord(5), tile_coord(55), 9);
+            h.battle_encounter(h.user, TileCoord(5), TileCoord(55), 9);
             h.battle_scripted(h.user, static_cast<i32>(kBattleKassen));
             h.cursor->sub_step = 3u;
         }
@@ -49,7 +49,7 @@ inline void step_manor_fight(Host& h) noexcept {
     }
 }
 
-inline bool spawn_gallery_camera(Host& h, const GalleryOps& ops, i32 angle_x, i32 angle_z) noexcept {
+inline bool SpawnGalleryCamera(Host& h, const GalleryOps& ops, i32 angle_x, i32 angle_z) noexcept {
     const u8 slot = h.find_free_spawned(h.user);
     if (slot == kSlotNone) {
         return false;
@@ -64,7 +64,7 @@ inline bool spawn_gallery_camera(Host& h, const GalleryOps& ops, i32 angle_x, i3
     return true;
 }
 
-inline void step_gallery_fight(Host& h, const GalleryOps& ops) noexcept {
+inline void StepGalleryFight(Host& h, const GalleryOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.setup_party(h.user, 6);
@@ -73,12 +73,12 @@ inline void step_gallery_fight(Host& h, const GalleryOps& ops) noexcept {
         break;
     case 1u:
         if (h.vars->bytes[0] == 0x2Bu) {
-            h.battle_encounter(h.user, tile_coord(0x10), tile_coord(7), 0x0A);
+            h.battle_encounter(h.user, TileCoord(0x10), TileCoord(7), 0x0A);
             h.cursor->sub_step = 2u;
         }
         break;
     case 2u:
-        if (spawn_gallery_camera(h, ops, -0x2BA, 0x260)) {
+        if (SpawnGalleryCamera(h, ops, -0x2BA, 0x260)) {
             h.cursor->sub_step = 3u;
         }
         break;
@@ -95,7 +95,7 @@ inline void step_gallery_fight(Host& h, const GalleryOps& ops) noexcept {
         }
         break;
     case 5u:
-        if (spawn_gallery_camera(h, ops, -0x2AA, kAngle45)) {
+        if (SpawnGalleryCamera(h, ops, -0x2AA, kAngle45)) {
             h.cursor->sub_step = 6u;
         }
         break;
@@ -103,7 +103,7 @@ inline void step_gallery_fight(Host& h, const GalleryOps& ops) noexcept {
         if (h.vars->bytes[0] == 0x31u) {
             h.set_flag(h.user, 0x12u);
             h.set_flag(h.user, 0x13u);
-            finish_script_and_reset(h, false);
+            FinishScriptAndReset(h, false);
         }
         break;
     default:
@@ -111,14 +111,14 @@ inline void step_gallery_fight(Host& h, const GalleryOps& ops) noexcept {
     }
 }
 
-inline void request_upper_return(Host& h, i32 y_tile) noexcept {
+inline void RequestUpperReturn(Host& h, i32 y_tile) noexcept {
     const i32 entry =
         kAreaEntryLoad | kAreaEntryAlt | (h.lead_char_id(h.user) == kCharRyuYoung ? kFacingUpRight : kFacingRight);
-    h.area_change(h.user, static_cast<i32>(kAreaMcneilManor), tile_coord(y_tile == 26 ? 59 : 60), tile_coord(y_tile),
+    h.area_change(h.user, static_cast<i32>(kAreaMcneilManor), TileCoord(y_tile == 26 ? 59 : 60), TileCoord(y_tile),
                   entry);
 }
 
-inline void step_upper_fight_late(Host& h) noexcept {
+inline void StepUpperFightLate(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 5u:
         if (h.vars->bytes[0] == 0x44u) {
@@ -130,7 +130,7 @@ inline void step_upper_fight_late(Host& h) noexcept {
         if (h.vars->bytes[0] == 0x46u) {
             h.vars->bytes[2] = 1u;
             h.cursor->sub_step = 7u;
-            request_upper_return(h, 26);
+            RequestUpperReturn(h, 26);
             h.set_prev_selection(h.user, 0x22u);
         }
         break;
@@ -143,7 +143,7 @@ inline void step_upper_fight_late(Host& h) noexcept {
             h.set_flag(h.user, 0x14u);
             h.vars->bytes[2] = 1u;
             h.cursor->sub_step = 10u;
-            request_upper_return(h, 72);
+            RequestUpperReturn(h, 72);
         }
         break;
     case 10u:
@@ -156,7 +156,7 @@ inline void step_upper_fight_late(Host& h) noexcept {
     }
 }
 
-inline void step_upper_fight(Host& h) noexcept {
+inline void StepUpperFight(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.setup_party(h.user, h.lead_char_id(h.user) == kCharRyuYoung ? 8 : 9);
@@ -170,14 +170,14 @@ inline void step_upper_fight(Host& h) noexcept {
         break;
     case 2u:
         if (h.vars->bytes[0] == 0x41u) {
-            h.play_se(h.user, area_se(4u));
+            h.play_se(h.user, AreaSe(4u));
             h.cursor->sub_step = 3u;
         }
         break;
     case 3u:
         if (h.vars->bytes[0] == 0x42u) {
             h.set_flag(h.user, 0x17u);
-            h.battle_encounter(h.user, tile_coord(59), tile_half_coord(72), 0x0B);
+            h.battle_encounter(h.user, TileCoord(59), TileHalfCoord(72), 0x0B);
             h.cursor->sub_step = 4u;
         }
         break;
@@ -188,7 +188,7 @@ inline void step_upper_fight(Host& h) noexcept {
         }
         break;
     default:
-        step_upper_fight_late(h);
+        StepUpperFightLate(h);
         break;
     }
 }

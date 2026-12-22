@@ -51,7 +51,7 @@ struct PersonalEffects {
     void (*finish)();
 };
 
-inline void run_frame(const FrameEffects& fx) {
+inline void RunFrame(const FrameEffects& fx) {
     fx.gather();
     if (!fx.locked(0)) fx.update_leader();
     for (u32 slot = 1; slot < fx.party_size(); ++slot) {
@@ -59,14 +59,14 @@ inline void run_frame(const FrameEffects& fx) {
     }
 }
 
-inline void run_menu(u32 step, const MenuEffects& fx) {
+inline void RunMenu(u32 step, const MenuEffects& fx) {
     if (step == 0)
         fx.request_menu();
     else if (step == 1 && !fx.menu_open())
         fx.close_menu();
 }
 
-inline void run_battle_gather(u32 step, const BattleGatherEffects& fx) {
+inline void RunBattleGather(u32 step, const BattleGatherEffects& fx) {
     if (step == 0) {
         if (fx.is_random()) {
             fx.roll_preemptive();
@@ -90,8 +90,8 @@ inline void run_battle_gather(u32 step, const BattleGatherEffects& fx) {
     fx.start_battle();
 }
 
-inline void run_personal_action(f64 personal_range, f64 wide_personal_range, const PersonalState& state,
-                                const PersonalEffects& fx) {
+inline void RunPersonalAction(f64 personal_range, f64 wide_personal_range, const PersonalState& state,
+                              const PersonalEffects& fx) {
     bool cancel = state.cancel_input;
     if (state.follower) {
         const f64 range = state.target_wide ? wide_personal_range : personal_range;
@@ -105,7 +105,7 @@ inline void run_personal_action(f64 personal_range, f64 wide_personal_range, con
     if (fx.mode_cleared()) fx.finish();
 }
 
-[[nodiscard]] inline bool can_follower_resume(bool active) noexcept {
+[[nodiscard]] inline bool CanFollowerResume(bool active) noexcept {
     return !active;
 }
 

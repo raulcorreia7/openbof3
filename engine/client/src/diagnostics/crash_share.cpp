@@ -12,7 +12,7 @@ namespace client {
 
 namespace {
 
-[[nodiscard]] bool invoke_open_url(const Str& url, const CrashShareSink* sink) {
+[[nodiscard]] bool InvokeOpenUrl(const Str& url, const CrashShareSink* sink) {
     if (sink != nullptr && sink->open_url) {
         return sink->open_url(url);
     }
@@ -23,7 +23,7 @@ namespace {
 #endif
 }
 
-[[nodiscard]] bool invoke_set_clipboard(const Str& text, const CrashShareSink* sink) {
+[[nodiscard]] bool InvokeSetClipboard(const Str& text, const CrashShareSink* sink) {
     if (sink != nullptr && sink->set_clipboard) {
         return sink->set_clipboard(text);
     }
@@ -36,26 +36,26 @@ namespace {
 
 } // namespace
 
-bool open_crash_folder(StrView crash_dir, const CrashShareSink* sink) {
+bool OpenCrashFolder(StrView crash_dir, const CrashShareSink* sink) {
     if (crash_dir.empty() || crash_dir.contains("..")) return false;
     std::error_code ec;
     const auto abs_path = std::filesystem::weakly_canonical(std::filesystem::path(crash_dir), ec);
     const Str path_str = ec ? Str(crash_dir) : abs_path.generic_string();
     const Str file_url = path_str.starts_with('/') ? ("file://" + path_str) : ("file:///" + path_str);
-    return invoke_open_url(file_url, sink);
+    return InvokeOpenUrl(file_url, sink);
 }
 
-bool open_github_issue(StrView prefilled_url, const CrashShareSink* sink) {
+bool OpenGithubIssue(StrView prefilled_url, const CrashShareSink* sink) {
     if (!prefilled_url.starts_with("https://")) return false;
-    return invoke_open_url(Str(prefilled_url), sink);
+    return InvokeOpenUrl(Str(prefilled_url), sink);
 }
 
-bool copy_crash_summary(StrView issue_markdown, const CrashShareSink* sink) {
+bool CopyCrashSummary(StrView issue_markdown, const CrashShareSink* sink) {
     if (issue_markdown.empty()) return false;
-    return invoke_set_clipboard(Str(issue_markdown), sink);
+    return InvokeSetClipboard(Str(issue_markdown), sink);
 }
 
-Expected<Str, Str> default_crash_dir(StrView org, StrView app) {
+Expected<Str, Str> DefaultCrashDir(StrView org, StrView app) {
     if (org.empty() || app.empty()) {
         return std::unexpected(Str("org and app must be non-empty"));
     }

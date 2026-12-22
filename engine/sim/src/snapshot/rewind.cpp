@@ -7,80 +7,80 @@
 
 namespace sim {
 
-RewindBuffer::RewindBuffer(usize max_bytes) noexcept : max_bytes_(max_bytes) {}
+RewindBuffer::RewindBuffer(usize max_bytes) noexcept : m_max_bytes(max_bytes) {}
 
-bool RewindBuffer::push_frame(u64 tick, ByteSpan raw_bytes) {
-    if (raw_bytes.empty() || max_bytes_ == 0u) return false;
+bool RewindBuffer::PushFrame(u64 tick, ByteSpan raw_bytes) {
+    if (raw_bytes.empty() || m_max_bytes == 0u) return false;
 
     usize written_sz = 0u;
-    if (!detail::rewind_compress(raw_bytes, scratch_, written_sz)) return false;
-    if (written_sz > max_bytes_) return false;
+    if (!detail::RewindCompress(raw_bytes, m_scratch, written_sz)) return false;
+    if (written_sz > m_max_bytes) return false;
 
     // Allocate an exact-sized buffer so heap capacity matches accounted compressed_bytes_ (no 5-20x cap bypass).
     std::vector<byte> compressed(written_sz);
-    std::memcpy(compressed.data(), scratch_.data(), written_sz);
+    std::memcpy(compressed.data(), m_scratch.data(), written_sz);
 
-    evict_to_fit(compressed.size());
-    compressed_bytes_ += compressed.size();
-    raw_bytes_total_ += raw_bytes.size();
-    frames_.push_back(FrameEntry{tick, static_cast<u32>(raw_bytes.size()), std::move(compressed)});
+    EvictToFit(compressed.size());
+    m_compressed_bytes += compressed.size();
+    m_raw_bytes_total += raw_bytes.size();
+    m_frames.push_back(FrameEntry{tick, static_cast<u32>(raw_bytes.size()), std::move(compressed)});
     return true;
 }
 
-bool RewindBuffer::step_back(std::vector<byte>& out_bytes, u64* out_tick) {
-    if (frames_.empty()) return false;
-    const bool ok = rewind_to(frames_.size() - 1u, out_bytes, out_tick);
+bool RewindBuffer::StepBack(std::vector<byte>& out_bytes, u64* out_tick) {
+    if (m_frames.empty()) return false;
+    const bool ok = RewindTo(m_frames.size() - 1u, out_bytes, out_tick);
     if (!ok) return false;
 
-    const FrameEntry& back = frames_.back();
-    compressed_bytes_ -= back.compressed.size();
-    raw_bytes_total_ -= back.raw_size;
-    frames_.pop_back();
+    const FrameEntry& back = m_frames.back();
+    m_compressed_bytes -= back.compressed.size();
+    m_raw_bytes_total -= back.raw_size;
+    m_frames.pop_back();
     return true;
 }
 
-bool RewindBuffer::rewind_to(usize index, std::vector<byte>& out_bytes, u64* out_tick) const {
-    if (index >= frames_.size()) return false;
-    const FrameEntry& entry = frames_[index];
-    if (!detail::rewind_decompress(ByteSpan{entry.compressed}, entry.raw_size, out_bytes)) {
+bool RewindBuffer::RewindTo(usize index, std::vector<byte>& out_bytes, u64* out_tick) const {
+    if (index >= m_frames.size()) return false;
+    const FrameEntry& entry = m_frames[index];
+    if (!detail::RewindDecompress(ByteSpan{entry.compressed}, entry.raw_size, out_bytes)) {
         return false;
     }
     if (out_tick != nullptr) *out_tick = entry.tick;
     return true;
 }
 
-void RewindBuffer::set_max_bytes(usize new_max_bytes) {
-    max_bytes_ = new_max_bytes;
-    evict_to_fit(0u);
+void RewindBuffer::SetMaxBytes(usize new_max_bytes) {
+    m_max_bytes = new_max_bytes;
+    EvictToFit(0u);
 }
 
 void RewindBuffer::clear() noexcept {
-    frames_.clear();
-    scratch_.clear();
-    scratch_.shrink_to_fit();
-    compressed_bytes_ = 0u;
-    raw_bytes_total_ = 0u;
+    m_frames.clear();
+    m_scratch.clear();
+    m_scratch.shrink_to_fit();
+    m_compressed_bytes = 0u;
+    m_raw_bytes_total = 0u;
 }
 
-usize RewindBuffer::allocated_bytes() const noexcept {
+usize RewindBuffer::AllocatedBytes() const noexcept {
     usize total = 0u;
-    for (const FrameEntry& entry : frames_) {
+    for (const FrameEntry& entry : m_frames) {
         total += entry.compressed.capacity();
     }
     return total;
 }
 
-f64 RewindBuffer::compression_ratio() const noexcept {
-    if (compressed_bytes_ == 0u) return 1.0;
-    return static_cast<f64>(raw_bytes_total_) / static_cast<f64>(compressed_bytes_);
+f64 RewindBuffer::CompressionRatio() const noexcept {
+    if (m_compressed_bytes == 0u) return 1.0;
+    return static_cast<f64>(m_raw_bytes_total) / static_cast<f64>(m_compressed_bytes);
 }
 
-void RewindBuffer::evict_to_fit(usize incoming_bytes) noexcept {
-    while (!frames_.empty() && compressed_bytes_ + incoming_bytes > max_bytes_) {
-        const FrameEntry& front = frames_.front();
-        compressed_bytes_ -= front.compressed.size();
-        raw_bytes_total_ -= front.raw_size;
-        frames_.pop_front();
+void RewindBuffer::EvictToFit(usize incoming_bytes) noexcept {
+    while (!m_frames.empty() && m_compressed_bytes + incoming_bytes > m_max_bytes) {
+        const FrameEntry& front = m_frames.front();
+        m_compressed_bytes -= front.compressed.size();
+        m_raw_bytes_total -= front.raw_size;
+        m_frames.pop_front();
     }
 }
 

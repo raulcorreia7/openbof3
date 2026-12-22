@@ -34,12 +34,12 @@ namespace {
 #endif
 
 // Covers Hebrew and Arabic Unicode blocks that mandate RTL shaping.
-[[nodiscard]] constexpr bool is_strong_rtl_codepoint(u32 cp) noexcept {
+[[nodiscard]] constexpr bool IsStrongRtlCodepoint(u32 cp) noexcept {
     return (cp >= 0x0590u && cp <= 0x05FFu) || (cp >= 0x0600u && cp <= 0x06FFu) || (cp >= 0x0750u && cp <= 0x077Fu) ||
            (cp >= 0x08A0u && cp <= 0x08FFu) || (cp >= 0xFB50u && cp <= 0xFDFFu) || (cp >= 0xFE70u && cp <= 0xFEFFu);
 }
 
-[[nodiscard]] constexpr bool is_neutral_codepoint(u32 cp) noexcept {
+[[nodiscard]] constexpr bool IsNeutralCodepoint(u32 cp) noexcept {
     return cp <= 0x2Fu || (cp >= 0x3Au && cp <= 0x40u) || (cp >= 0x5Bu && cp <= 0x60u) ||
            (cp >= 0x7Bu && cp <= 0x7Fu) || cp == 0x00A0u || (cp >= 0x0300u && cp <= 0x036Fu) ||
            (cp >= 0x2000u && cp <= 0x206Fu);
@@ -47,7 +47,7 @@ namespace {
 
 } // namespace
 
-std::vector<DecodedCodepoint> decode_utf8(StrView text) {
+std::vector<DecodedCodepoint> DecodeUtf8(StrView text) {
     std::vector<DecodedCodepoint> out;
     out.reserve(text.size());
 #if defined(ENGINE_HAS_SDL3)
@@ -74,18 +74,18 @@ std::vector<DecodedCodepoint> decode_utf8(StrView text) {
     return out;
 }
 
-DirClass classify_codepoint(u32 cp) noexcept {
-    if (is_strong_rtl_codepoint(cp)) return DirClass::Rtl;
+DirClass ClassifyCodepoint(u32 cp) noexcept {
+    if (IsStrongRtlCodepoint(cp)) return DirClass::Rtl;
     if (cp >= '0' && cp <= '9') return DirClass::Digit;
-    if (is_neutral_codepoint(cp)) return DirClass::Neutral;
+    if (IsNeutralCodepoint(cp)) return DirClass::Neutral;
     return DirClass::Ltr;
 }
 
-BidiSummary analyze_bidi(const std::vector<DecodedCodepoint>& cps) noexcept {
+BidiSummary AnalyzeBidi(const std::vector<DecodedCodepoint>& cps) noexcept {
     BidiSummary summary{};
     bool has_first_strong = false;
     for (const DecodedCodepoint& d : cps) {
-        const DirClass dc = classify_codepoint(d.cp);
+        const DirClass dc = ClassifyCodepoint(d.cp);
         if (dc == DirClass::Rtl) {
             summary.has_rtl = true;
             if (!has_first_strong) {
@@ -100,22 +100,22 @@ BidiSummary analyze_bidi(const std::vector<DecodedCodepoint>& cps) noexcept {
     return summary;
 }
 
-Opt<usize> find_prev_resolved(const std::vector<u8>& resolved, usize idx) noexcept {
+Opt<usize> FindPrevResolved(const std::vector<u8>& resolved, usize idx) noexcept {
     for (usize p = idx; p > 0u; --p) {
         if (resolved[p - 1u] != 0u) return p - 1u;
     }
     return std::nullopt;
 }
 
-Opt<usize> find_next_resolved(const std::vector<u8>& resolved, usize idx) noexcept {
+Opt<usize> FindNextResolved(const std::vector<u8>& resolved, usize idx) noexcept {
     for (usize j = idx + 1u; j < resolved.size(); ++j) {
         if (resolved[j] != 0u) return j;
     }
     return std::nullopt;
 }
 
-void resolve_neutral_direction(const std::vector<u8>& cp_rtl, Opt<usize> prev_idx, Opt<usize> next_idx, u8 base_dir,
-                               u8& resolved_dir, Opt<usize>& preferred_neighbor) noexcept {
+void ResolveNeutralDirection(const std::vector<u8>& cp_rtl, Opt<usize> prev_idx, Opt<usize> next_idx, u8 base_dir,
+                             u8& resolved_dir, Opt<usize>& preferred_neighbor) noexcept {
     resolved_dir = base_dir;
     preferred_neighbor.reset();
     if (prev_idx && next_idx) {
@@ -134,8 +134,8 @@ void resolve_neutral_direction(const std::vector<u8>& cp_rtl, Opt<usize> prev_id
     }
 }
 
-std::vector<ScriptRun> build_script_runs(const std::vector<DecodedCodepoint>& cps, const std::vector<u32>& cp_font,
-                                         const std::vector<u8>& cp_rtl, bool base_rtl) {
+std::vector<ScriptRun> BuildScriptRuns(const std::vector<DecodedCodepoint>& cps, const std::vector<u32>& cp_font,
+                                       const std::vector<u8>& cp_rtl, bool base_rtl) {
     std::vector<ScriptRun> runs;
     for (usize i = 0; i < cps.size(); ++i) {
         const u32 font_idx = cp_font[i];

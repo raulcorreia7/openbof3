@@ -11,16 +11,15 @@
 
 namespace io::detail {
 
-template <class Add>
-std::expected<void, vfs_error> collect_files(const mount& provider, std::string_view root, Add add) {
+template <class Add> std::expected<void, VfsError> CollectFiles(const Mount& provider, std::string_view root, Add add) {
     std::vector<std::string> pending;
     pending.emplace_back(root);
     while (!pending.empty()) {
         auto directory = std::move(pending.back());
         pending.pop_back();
-        auto entries = provider.list(directory);
+        auto entries = provider.List(directory);
         if (!entries) {
-            if (directory != root && entries.error() == vfs_error::not_found) return std::unexpected(vfs_error::io);
+            if (directory != root && entries.error() == VfsError::NotFound) return std::unexpected(VfsError::Io);
             return std::unexpected(entries.error());
         }
         for (auto& entry : *entries) {

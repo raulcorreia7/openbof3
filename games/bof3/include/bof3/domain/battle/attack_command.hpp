@@ -14,12 +14,12 @@ struct Host : examine_command::Host {
     u8 (*party_count)(void* user){};
 };
 
-inline void show_name(Host& h) noexcept {
+inline void ShowName(Host& h) noexcept {
     h.set_action_name(h.user, 0, 0);
     h.set_ui_step(h.user, static_cast<u8>(h.ui_step(h.user) + 1u));
 }
 
-inline void start_target(Host& h) noexcept {
+inline void StartTarget(Host& h) noexcept {
     h.set_target(h.user, h.target_next(h.user, 3u));
     const u8 mode = h.ui_mode(h.user);
     h.set_selection_latch(h.user, 1u);
@@ -27,7 +27,7 @@ inline void start_target(Host& h) noexcept {
     h.set_ui_mode(h.user, static_cast<u8>(mode + 1u));
 }
 
-inline void select_enemy_target(Host& h) noexcept {
+inline void SelectEnemyTarget(Host& h) noexcept {
     const u16 held = h.pressed_buttons(h.user);
     if ((held & h.cancel_mask(h.user)) != 0u) {
         h.set_ui_mode(h.user, 4u);
@@ -44,10 +44,10 @@ inline void select_enemy_target(Host& h) noexcept {
         h.play_se(h.user, examine_command::kSoundCursorMove);
         return;
     }
-    examine_command::step_enemy_target(h, trigger);
+    examine_command::StepEnemyTarget(h, trigger);
 }
 
-inline void select_party_target(Host& h) noexcept {
+inline void SelectPartyTarget(Host& h) noexcept {
     const u16 held = h.pressed_buttons(h.user);
     if ((held & h.cancel_mask(h.user)) != 0u) {
         h.set_ui_mode(h.user, 4u);
@@ -77,7 +77,7 @@ inline void select_party_target(Host& h) noexcept {
     }
 }
 
-inline void confirm(Host& h) noexcept {
+inline void Confirm(Host& h) noexcept {
     h.play_se(h.user, examine_command::kSoundConfirm);
     h.set_selection_latch(h.user, 0u);
     h.set_command_type(h.user, kCommandAttack);
@@ -88,8 +88,8 @@ inline void confirm(Host& h) noexcept {
     h.increment_command_count(h.user);
 }
 
-inline void cancel(Host& h) noexcept {
-    examine_command::cancel(h);
+inline void Cancel(Host& h) noexcept {
+    examine_command::Cancel(h);
     h.set_ui_mode(h.user, 0u);
 }
 

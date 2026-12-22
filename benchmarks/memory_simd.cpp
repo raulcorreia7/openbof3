@@ -35,7 +35,7 @@ namespace {
 using namespace core;
 namespace nb = ankerl::nanobench;
 
-usize current_rss_kib() {
+usize CurrentRssKib() {
     std::ifstream f("/proc/self/status");
     std::string line;
     while (std::getline(f, line)) {
@@ -46,7 +46,7 @@ usize current_rss_kib() {
     return 0;
 }
 
-template <class AllocFn, class FreeFn> f64 measure_p99_ns(AllocFn&& alloc_fn, FreeFn&& free_fn, usize iters) {
+template <class AllocFn, class FreeFn> f64 MeasureP99Ns(AllocFn&& alloc_fn, FreeFn&& free_fn, usize iters) {
     std::vector<f64> samples;
     samples.reserve(iters);
     for (usize i = 0; i < iters; ++i) {
@@ -62,7 +62,7 @@ template <class AllocFn, class FreeFn> f64 measure_p99_ns(AllocFn&& alloc_fn, Fr
 
 } // namespace
 
-void bench_allocators() {
+void BenchAllocators() {
     std::cout << "\n=== 1. Allocator Benchmarks (1-thread, 4-thread, p99, RSS purge) ===\n";
 
     nb::Bench b;
@@ -85,9 +85,9 @@ void bench_allocators() {
     TLSFPool tlsf{usize{4} * 1024 * 1024};
     idx = 0;
     b.run("TLSFPool O(1) alloc/free", [&] {
-        void* p = tlsf.alloc(64 + (idx++ & 7u) * 64);
+        void* p = tlsf.Alloc(64 + (idx++ & 7u) * 64);
         nb::doNotOptimizeAway(p);
-        tlsf.free(p);
+        tlsf.Free(p);
     });
 
     // 4-thread scaling
@@ -114,9 +114,9 @@ void bench_allocators() {
     const f64 mt_sys = run_mt([](usize s) { return std::malloc(s); }, [](void* p) { std::free(p); });
     const f64 mt_mi = run_mt([](usize s) { return mi_malloc(s); }, [](void* p) { mi_free(p); });
 
-    const f64 p99_sys = measure_p99_ns([](usize s) { return std::malloc(s); }, [](void* p) { std::free(p); }, 20000);
-    const f64 p99_mi = measure_p99_ns([](usize s) { return mi_malloc(s); }, [](void* p) { mi_free(p); }, 20000);
-    const f64 p99_tlsf = measure_p99_ns([&](usize s) { return tlsf.alloc(s); }, [&](void* p) { tlsf.free(p); }, 20000);
+    const f64 p99_sys = MeasureP99Ns([](usize s) { return std::malloc(s); }, [](void* p) { std::free(p); }, 20000);
+    const f64 p99_mi = MeasureP99Ns([](usize s) { return mi_malloc(s); }, [](void* p) { mi_free(p); }, 20000);
+    const f64 p99_tlsf = MeasureP99Ns([&](usize s) { return tlsf.Alloc(s); }, [&](void* p) { tlsf.Free(p); }, 20000);
 
     // RSS before/after purge on 32 MiB burst
     std::vector<void*> burst;
@@ -126,17 +126,17 @@ void bench_allocators() {
         std::memset(p, 1, 4096);
         burst.push_back(p);
     }
-    const usize rss_peak = current_rss_kib();
+    const usize rss_peak = CurrentRssKib();
     for (void* p : burst) mi_free(p);
     mi_collect(true);
-    const usize rss_after_mi = current_rss_kib();
+    const usize rss_after_mi = CurrentRssKib();
 
     std::cout << "4-thread (400k ops): system=" << mt_sys << "ms, mimalloc=" << mt_mi << "ms\n";
     std::cout << "p99 latency (ns): system=" << p99_sys << ", mimalloc=" << p99_mi << ", TLSFPool=" << p99_tlsf << "\n";
     std::cout << "mimalloc 32MiB burst RSS (KiB): peak=" << rss_peak << ", after_mi_collect=" << rss_after_mi << "\n";
 }
 
-void bench_hash_maps() {
+void BenchHashMaps() {
     std::cout << "\n=== 2. Hash Map Benchmarks (ankerl::unordered_dense vs std::unordered_map) ===\n";
     constexpr usize kKeys = 10'000;
     std::vector<StrID> keys;
@@ -176,7 +176,7 @@ void bench_hash_maps() {
     });
 }
 
-void bench_simd() {
+void BenchSimd() {
     std::cout << "\n=== 3. SIMD Benchmarks (Google Highway vs Scalar float32 lerp) ===\n";
     constexpr usize kCount = 65536;
     std::vector<f32> a(kCount, 1.25f);

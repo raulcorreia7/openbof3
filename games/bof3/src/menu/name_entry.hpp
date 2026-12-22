@@ -21,19 +21,19 @@ public:
     static constexpr u32 kColumns = 12u;
     static constexpr u32 kRows = 7u;
 
-    void reset(Str initial_name = "Ryu");
-    [[nodiscard]] NameEntryResult tick(u32 repeated, u32 pressed, Str& hero_name);
-    void render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
+    void Reset(Str initial_name = "Ryu");
+    [[nodiscard]] NameEntryResult Tick(u32 repeated, u32 pressed, Str& hero_name);
+    void Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
 
-    [[nodiscard]] const Str& draft() const noexcept { return draft_; }
-    [[nodiscard]] u32 cursor_col() const noexcept { return col_; }
-    [[nodiscard]] u32 cursor_row() const noexcept { return row_; }
+    [[nodiscard]] const Str& Draft() const noexcept { return m_draft; }
+    [[nodiscard]] u32 CursorCol() const noexcept { return m_col; }
+    [[nodiscard]] u32 CursorRow() const noexcept { return m_row; }
 
 private:
-    Str draft_{"Ryu"};
-    u32 col_ = 0u;
-    u32 row_ = 0u;
-    bool replace_ = true;
+    Str m_draft{"Ryu"};
+    u32 m_col = 0u;
+    u32 m_row = 0u;
+    bool m_replace = true;
 };
 
 } // namespace bof3

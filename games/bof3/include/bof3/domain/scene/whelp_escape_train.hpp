@@ -5,7 +5,7 @@
 
 namespace bof3::whelp_scene {
 
-[[nodiscard]] constexpr Effects advance_capture_hoist(State& state, const Input& input) noexcept {
+[[nodiscard]] constexpr Effects AdvanceCaptureHoist(State& state, const Input& input) noexcept {
     using enum Action;
     switch (state.phase) {
     case 5:
@@ -18,7 +18,7 @@ namespace bof3::whelp_scene {
         }
         break;
     case 6:
-        if (!tick_remaining(state.remaining)) return {Pan};
+        if (!TickRemaining(state.remaining)) return {Pan};
         ++state.phase;
         return {.request_delta = 1};
     case 7:
@@ -39,9 +39,9 @@ namespace bof3::whelp_scene {
     return {};
 }
 
-[[nodiscard]] constexpr Effects advance_capture(State& state, const Input& input) noexcept {
+[[nodiscard]] constexpr Effects AdvanceCapture(State& state, const Input& input) noexcept {
     using enum Action;
-    if (state.phase >= 5) return advance_capture_hoist(state, input);
+    if (state.phase >= 5) return AdvanceCaptureHoist(state, input);
     switch (state.phase) {
     case 0:
         ++state.phase;
@@ -68,12 +68,12 @@ namespace bof3::whelp_scene {
     return {};
 }
 
-[[nodiscard]] constexpr Effects advance_dock(State& state) noexcept {
+[[nodiscard]] constexpr Effects AdvanceDock(State& state) noexcept {
     // The area script reuses the quake byte for its synchronization signal.
     if (state.phase == 0 && state.strength == 113) {
         state.remaining = 60;
         state.phase = 2;
-    } else if (state.phase == 2 && tick_remaining(state.remaining)) {
+    } else if (state.phase == 2 && TickRemaining(state.remaining)) {
         state.phase = 0;
         state.strength = 0;
         return {Action::LeaveDock};
@@ -81,14 +81,14 @@ namespace bof3::whelp_scene {
     return {};
 }
 
-[[nodiscard]] constexpr Effects advance_railcar(State& state, const Input& input) noexcept {
+[[nodiscard]] constexpr Effects AdvanceRailcar(State& state, const Input& input) noexcept {
     const auto signal = state.strength;
     if (state.phase == 0 && input.idle) {
         state.remaining = 50;
         ++state.phase;
     } else if (state.phase == 1) {
         // The final rattle consumes both random draws before changing area.
-        const bool approach = signal == 3 && tick_remaining(state.remaining);
+        const bool approach = signal == 3 && TickRemaining(state.remaining);
         if (approach) ++state.phase;
         return {.action = approach ? Action::Approach : Action::Wait, .rattle = (signal & 1u) != 0};
     } else if (state.phase == 2 && input.idle) {
@@ -102,13 +102,13 @@ namespace bof3::whelp_scene {
     return {};
 }
 
-[[nodiscard]] constexpr Effects advance_train(State& state, const Input& input) noexcept {
+[[nodiscard]] constexpr Effects AdvanceTrain(State& state, const Input& input) noexcept {
     if (state.sequence == Sequence::Breakout) return {state.phase == 0 ? Action::Breakout : Action::Wait};
-    if (state.sequence == Sequence::Dock) return advance_dock(state);
-    return advance_railcar(state, input);
+    if (state.sequence == Sequence::Dock) return AdvanceDock(state);
+    return AdvanceRailcar(state, input);
 }
 
-[[nodiscard]] constexpr Effects advance_escape(State& state, const Input& input) noexcept {
+[[nodiscard]] constexpr Effects AdvanceEscape(State& state, const Input& input) noexcept {
     if (state.phase == 0) {
         state.phase = input.room_step;
     } else if (state.phase == 50) {
@@ -122,10 +122,10 @@ namespace bof3::whelp_scene {
             u32 start, request;
             Action meet, battle;
         };
-        constexpr Room rooms[]{{10, 11, Action::MeetEngineer, Action::FightEngineer},
-                               {20, 5, Action::MeetForeman, Action::FightForeman},
-                               {30, 4, Action::MeetMiners, Action::FightMiners}};
-        for (const auto& room : rooms) {
+        constexpr Room kRooms[]{{10, 11, Action::MeetEngineer, Action::FightEngineer},
+                                {20, 5, Action::MeetForeman, Action::FightForeman},
+                                {30, 4, Action::MeetMiners, Action::FightMiners}};
+        for (const auto& room : kRooms) {
             if (state.phase == room.start && (room.start == 10 || !input.blocked)) {
                 ++state.phase;
                 return {room.meet};

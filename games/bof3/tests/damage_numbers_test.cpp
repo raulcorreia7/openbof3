@@ -11,7 +11,7 @@ using namespace bof3;
 
 TEST_CASE("DamageNumbers start lays out signed panel offsets and digit count") {
     DamageNumbers rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
     DamageNumbers::StartInput input{};
     input.screen_x = 0x0123;
@@ -260,7 +260,7 @@ TEST_CASE("DamageNumbers draw selection and rolling animated digits preserve coo
 
 TEST_CASE("DamageNumbers policy is replaceable and validates callbacks") {
     DamageNumbers rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
     rules.start = [](const DamageNumbers::StartInput&) noexcept {
         return DamageNumbers::StartResult{11, -22, 3, 4, 5, 6};
@@ -323,13 +323,13 @@ TEST_CASE("DamageNumbers policy is replaceable and validates callbacks") {
     CHECK(glyph.y == 2);
     CHECK(glyph.palette == 3);
     CHECK(glyph.value == 4);
-    CHECK(rules.valid());
+    CHECK(rules.Valid());
 
     rules.start = nullptr;
-    CHECK_FALSE(rules.valid());
+    CHECK_FALSE(rules.Valid());
     rules = DamageNumbers{};
     rules.rolling_glyph = nullptr;
-    CHECK_FALSE(rules.valid());
+    CHECK_FALSE(rules.Valid());
 }
 
 } // namespace

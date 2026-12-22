@@ -22,9 +22,9 @@ struct EncounterDistanceModifier {
     Context context{};
     Callbacks callbacks{};
 
-    [[nodiscard]] bool active() const noexcept { return callbacks.field_distance != nullptr; }
+    [[nodiscard]] bool Active() const noexcept { return callbacks.field_distance != nullptr; }
 
-    [[nodiscard]] u32 modulate(u32 distance, bool running) const noexcept {
+    [[nodiscard]] u32 Modulate(u32 distance, bool running) const noexcept {
         return callbacks.field_distance ? callbacks.field_distance(context, distance, running) : distance;
     }
 };
@@ -43,21 +43,21 @@ struct EncounterPacing {
         u32 steps{}, threshold{}, phase{};
         bool released{};
 
-        void arm(u32 value) noexcept {
+        void Arm(u32 value) noexcept {
             threshold = value;
             released = false;
         }
 
         // Combat temporarily owns the slot. Normal returns roll a new value,
         // but a defeat can jump straight to Continue without that roll.
-        [[nodiscard]] u32 release() noexcept {
+        [[nodiscard]] u32 Release() noexcept {
             const auto prior = threshold;
             threshold = 0;
             released = true;
             return prior;
         }
 
-        [[nodiscard]] Beat actor(Cadence cadence, bool sample, bool start, bool pending) const noexcept {
+        [[nodiscard]] Beat Actor(Cadence cadence, bool sample, bool start, bool pending) const noexcept {
             if (cadence == Cadence::Free) return {0, true, start};
             const u32 mask = cadence == Cadence::Alternate ? 2u : 1u;
             if (sample && ((steps ^ phase) & mask)) return {cadence == Cadence::Double ? 2u : 1u, true, false};
@@ -115,24 +115,24 @@ struct EncounterPacing {
         return a.on_map ? Route::World : Route::Field;
     };
 
-    [[nodiscard]] u32 scaled_distance(u32 value) const noexcept {
+    [[nodiscard]] u32 ScaledDistance(u32 value) const noexcept {
         if (percent == 100u) return value;
         if (percent == 0u) return 0u;
         const auto scaled = static_cast<u64>(value) * percent / 100u;
         return static_cast<u32>(std::min<u64>(scaled, std::numeric_limits<u32>::max()));
     }
 
-    [[nodiscard]] u32 final_distance(u32 steps, bool running) const noexcept {
-        const u32 scaled = scaled_distance(distance(steps, running));
+    [[nodiscard]] u32 FinalDistance(u32 steps, bool running) const noexcept {
+        const u32 scaled = ScaledDistance(distance(steps, running));
         if (percent == 0u) return 0u;
-        return distance_modifier.modulate(scaled, running);
+        return distance_modifier.Modulate(scaled, running);
     }
 
-    [[nodiscard]] Route decide_route(Approach a, i32 last_draw) const noexcept {
+    [[nodiscard]] Route DecideRoute(Approach a, i32 last_draw) const noexcept {
         return percent == 0u ? Route::Wait : route(a, last_draw);
     }
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return percent <= 400u && contains && arm && distance && route && layout.roll_sides && layout.probes_per_axis;
     }
 };

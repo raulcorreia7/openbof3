@@ -11,18 +11,18 @@ constexpr f64 kInitialBestAtb = -1.0;
 constexpr f64 kZeroAtb = 0.0;
 constexpr i64 kZeroHpAp = 0;
 
-void trigger_on_hit_affixes(entt::registry& reg, entt::entity attacker, entt::entity target, i64 magnitude,
-                            sim::EventBus* bus) {
+void TriggerOnHitAffixes(entt::registry& reg, entt::entity attacker, entt::entity target, i64 magnitude,
+                         sim::EventBus* bus) {
     if (bus == nullptr) return;
     if (const auto* affixes = reg.try_get<ActiveAffixes>(attacker)) {
         for (const core::StrID affix_id : affixes->affix_ids) {
-            bus->emit<AffixTriggeredEvent>(
+            bus->Emit<AffixTriggeredEvent>(
                 AffixTriggeredEvent{attacker, target, affix_id, kAffixOnHitHookId, magnitude});
         }
     }
 }
 
-void clear_current_turn_tags(entt::registry& reg) {
+void ClearCurrentTurnTags(entt::registry& reg) {
     auto prev_turns = reg.view<IsCurrentTurn>();
     for (const entt::entity entity : prev_turns) {
         reg.remove<IsCurrentTurn>(entity);
@@ -34,15 +34,15 @@ void clear_current_turn_tags(entt::registry& reg) {
 
 } // namespace
 
-entt::entity advance_turn_queue(entt::registry& reg, f64 dt_step) {
-    clear_current_turn_tags(reg);
+entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step) {
+    ClearCurrentTurnTags(reg);
 
     entt::entity next_actor = entt::null;
     f64 best_atb = kInitialBestAtb;
 
     const auto tick_group = [&](const auto& view) {
         for (const auto [entity, resolved, vitals] : view.each()) {
-            if (!vitals.alive()) continue;
+            if (!vitals.Alive()) continue;
             const f64 gain = std::max(kMinAtbGainPerSec, static_cast<f64>(resolved.agility)) * dt_step;
             vitals.atb += gain;
             if (vitals.atb >= vitals.atb_threshold && vitals.atb > best_atb) {
@@ -70,8 +70,8 @@ entt::entity advance_turn_queue(entt::registry& reg, f64 dt_step) {
     return next_actor;
 }
 
-SpellCastEvent execute_spell(entt::registry& reg, entt::entity caster, Span<const entt::entity> targets,
-                             const SpellPrototype& spell, sim::EventBus* bus) {
+SpellCastEvent ExecuteSpell(entt::registry& reg, entt::entity caster, Span<const entt::entity> targets,
+                            const SpellPrototype& spell, sim::EventBus* bus) {
     SpellCastEvent event{};
     event.caster = caster;
     event.spell_id = spell.id;
@@ -102,8 +102,8 @@ SpellCastEvent execute_spell(entt::registry& reg, entt::entity caster, Span<cons
 
         const ResolvedAttributes target_stats_copy = *target_stats;
         const i64 max_hp = target_stats_copy.max_hp;
-        const i64 amount = ctx.rules->compute_damage(caster_stats_copy, target_stats_copy, &spell, is_ally,
-                                                     caster_vitals_copy, ctx.rng);
+        const i64 amount = ctx.rules->ComputeDamage(caster_stats_copy, target_stats_copy, &spell, is_ally,
+                                                    caster_vitals_copy, ctx.rng);
 
         reg.patch<Vitals>(target, [amount, max_hp, &spell](Vitals& v) {
             if (spell.is_heal) {
@@ -116,13 +116,13 @@ SpellCastEvent execute_spell(entt::registry& reg, entt::entity caster, Span<cons
         event.total_delta += amount;
 
         if (!spell.is_heal) {
-            trigger_on_hit_affixes(reg, caster, target, amount, bus);
-            (void)evaluate_boss_phases(reg, target, bus);
+            TriggerOnHitAffixes(reg, caster, target, amount, bus);
+            (void)EvaluateBossPhases(reg, target, bus);
         }
     }
 
     if (bus != nullptr) {
-        bus->emit<SpellCastEvent>(event);
+        bus->Emit<SpellCastEvent>(event);
     }
     return event;
 }

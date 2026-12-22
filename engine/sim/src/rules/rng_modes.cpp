@@ -9,98 +9,98 @@ inline constexpr i32 kPercentMax = 100;
 inline constexpr i32 kLuckyFavorBonusPct = 5;
 inline constexpr f64 kClassicUnitScale = 1.0 / 32768.0;
 
-[[nodiscard]] u32 fold_seed_32(u64 seed) noexcept {
-    const u64 mixed = core::SplitMix64(seed).next_u64();
+[[nodiscard]] u32 FoldSeed32(u64 seed) noexcept {
+    const u64 mixed = core::SplitMix64(seed).NextU64();
     return static_cast<u32>(mixed ^ (mixed >> 32u));
 }
 
 } // namespace
 
 DeterministicRng::DeterministicRng(u64 seed, RngMode mode) noexcept
-    : mode_(mode), lcg_state_(fold_seed_32(seed)), xoshiro_(seed) {}
+    : m_mode(mode), m_lcg_state(FoldSeed32(seed)), m_xoshiro(seed) {}
 
-void DeterministicRng::reseed(u64 seed) noexcept {
-    lcg_state_ = fold_seed_32(seed);
-    xoshiro_ = core::Xoshiro256PlusPlus(seed);
+void DeterministicRng::Reseed(u64 seed) noexcept {
+    m_lcg_state = FoldSeed32(seed);
+    m_xoshiro = core::Xoshiro256PlusPlus(seed);
 }
 
-u32 DeterministicRng::next_classic_15() noexcept {
-    lcg_state_ = (lcg_state_ * kClassicLcgMul) + kClassicLcgInc;
-    return (lcg_state_ >> kClassicLcgShift) & kClassicLcgMask;
+u32 DeterministicRng::NextClassic15() noexcept {
+    m_lcg_state = (m_lcg_state * kClassicLcgMul) + kClassicLcgInc;
+    return (m_lcg_state >> kClassicLcgShift) & kClassicLcgMask;
 }
 
-u32 DeterministicRng::next_u32() noexcept {
-    if (mode_ == RngMode::Original) {
-        const u32 hi = next_classic_15();
-        const u32 lo = next_classic_15();
+u32 DeterministicRng::NextU32() noexcept {
+    if (m_mode == RngMode::Original) {
+        const u32 hi = NextClassic15();
+        const u32 lo = NextClassic15();
         return (hi << 15u) | lo;
     }
-    return xoshiro_.next_u32();
+    return m_xoshiro.NextU32();
 }
 
-f64 DeterministicRng::next_unit() noexcept {
-    if (mode_ == RngMode::Original) {
-        return static_cast<f64>(next_classic_15()) * kClassicUnitScale;
+f64 DeterministicRng::NextUnit() noexcept {
+    if (m_mode == RngMode::Original) {
+        return static_cast<f64>(NextClassic15()) * kClassicUnitScale;
     }
-    return xoshiro_.next_f64();
+    return m_xoshiro.NextF64();
 }
 
-u64 DeterministicRng::range(u64 min_inc, u64 max_inc) noexcept {
+u64 DeterministicRng::Range(u64 min_inc, u64 max_inc) noexcept {
     if (max_inc <= min_inc) return min_inc;
-    if (mode_ == RngMode::Original) {
+    if (m_mode == RngMode::Original) {
         const u64 span = (max_inc - min_inc) + 1u;
-        return min_inc + (static_cast<u64>(next_classic_15()) % span);
+        return min_inc + (static_cast<u64>(NextClassic15()) % span);
     }
-    return xoshiro_.range(min_inc, max_inc);
+    return m_xoshiro.Range(min_inc, max_inc);
 }
 
-bool DeterministicRng::roll_percent(i32 pct, bool favored) noexcept {
+bool DeterministicRng::RollPercent(i32 pct, bool favored) noexcept {
     if (pct <= 0) return false;
     if (pct >= kPercentMax) return true;
 
-    if (mode_ == RngMode::Original || mode_ == RngMode::RawModern) {
-        const i32 roll = static_cast<i32>(range(0u, static_cast<u64>(kPercentMax - 1)));
+    if (m_mode == RngMode::Original || m_mode == RngMode::RawModern) {
+        const i32 roll = static_cast<i32>(Range(0u, static_cast<u64>(kPercentMax - 1)));
         return roll < pct;
     }
 
     i32 adjusted = pct;
-    if (mode_ == RngMode::Lucky && favored) {
+    if (m_mode == RngMode::Lucky && favored) {
         adjusted = std::min(kPercentMax, pct + kLuckyFavorBonusPct);
     }
-    const i64 smooth_pct = eval_true_hit_2rn(adjusted);
-    const i32 roll = static_cast<i32>(range(0u, static_cast<u64>(kPercentMax - 1)));
+    const i64 smooth_pct = EvalTrueHit2rn(adjusted);
+    const i32 roll = static_cast<i32>(Range(0u, static_cast<u64>(kPercentMax - 1)));
     return roll < static_cast<i32>(smooth_pct);
 }
 
-bool DeterministicRng::roll_with_pity(PityAccumulator& pity, bool favored) noexcept {
+bool DeterministicRng::RollWithPity(PityAccumulator& pity, bool favored) noexcept {
     if (pity.ceiling <= 0) return false;
-    const i32 base_threshold = pity.threshold();
+    const i32 base_threshold = pity.Threshold();
     i32 eff_threshold = base_threshold;
-    if (mode_ == RngMode::Lucky && favored && pity.ceiling > 0) {
+    if (m_mode == RngMode::Lucky && favored && pity.ceiling > 0) {
         const i32 bonus = std::max(1, (pity.ceiling * kLuckyFavorBonusPct) / kPercentMax);
         eff_threshold = std::min(pity.ceiling, base_threshold + bonus);
     }
-    const i32 roll = static_cast<i32>(range(0u, static_cast<u64>(pity.ceiling - 1)));
+    const i32 roll = static_cast<i32>(Range(0u, static_cast<u64>(pity.ceiling - 1)));
     if (roll < eff_threshold) {
-        pity.reset();
+        pity.Reset();
         return true;
     }
-    (void)pity.record_roll(pity.ceiling);
+    (void)pity.RecordRoll(pity.ceiling);
     return false;
 }
 
-RngSnapshot DeterministicRng::save_state() const noexcept {
+RngSnapshot DeterministicRng::SaveState() const noexcept {
     return RngSnapshot{
-        .mode = mode_,
-        .lcg_state = lcg_state_,
-        .xoshiro_state = xoshiro_.state(),
+        .mode = m_mode,
+        .lcg_state = m_lcg_state,
+        .xoshiro_state = m_xoshiro.GetState(),
     };
 }
 
-void DeterministicRng::restore_state(const RngSnapshot& snapshot) noexcept {
-    mode_ = snapshot.mode;
-    lcg_state_ = snapshot.lcg_state;
-    xoshiro_.set_state(snapshot.xoshiro_state);
+void DeterministicRng::RestoreState(const RngSnapshot& snapshot) noexcept {
+    m_mode = snapshot.mode;
+    m_lcg_state = snapshot.lcg_state;
+    m_xoshiro.SetState(snapshot.xoshiro_state);
 }
 
 } // namespace sim

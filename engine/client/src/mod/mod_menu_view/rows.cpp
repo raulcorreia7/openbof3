@@ -21,7 +21,7 @@ struct RowLayout {
     bool separator = false;
 };
 
-StrView row_value_text(const ModMenuRow& row) noexcept {
+StrView RowValueText(const ModMenuRow& row) noexcept {
     switch (row.kind) {
     case LuauOptionKind::Submenu:
     case LuauOptionKind::Section:
@@ -37,80 +37,80 @@ StrView row_value_text(const ModMenuRow& row) noexcept {
     return {};
 }
 
-Vec4 row_label_color(const ModMenuRow& row) noexcept {
+Vec4 RowLabelColor(const ModMenuRow& row) noexcept {
     if (row.selected || row.editing) return kTextPrimary;
     if (row.kind == LuauOptionKind::Section) return kAccentSoft;
     if (row.editable || row.kind == LuauOptionKind::Action || row.kind == LuauOptionKind::Submenu) return kTextRow;
     return kTextSecondary;
 }
 
-Vec4 row_value_color(const ModMenuRow& row) noexcept {
+Vec4 RowValueColor(const ModMenuRow& row) noexcept {
     if (row.editing) return kAccentSoft;
     if (row.selected) return kTextAccent;
     if (row.editable) return kTextValue;
     return kTextSecondary;
 }
 
-void draw_row_chrome(const DrawSurface& surface, const ModMenuRow& row, const RowLayout& layout, f32 content_left,
-                     f32 inner_w, f32 text_y) {
+void DrawRowChrome(const DrawSurface& surface, const ModMenuRow& row, const RowLayout& layout, f32 content_left,
+                   f32 inner_w, f32 text_y) {
     if (row.selected) {
-        surface.quad(layout.x, layout.y, layout.w, layout.h, kSelectionFill, kShapeLayer);
-        surface.quad(layout.x, layout.y, std::max(2.0f, 3.0f * layout.scale), layout.h, kAccent, kShapeLayer);
+        surface.Quad(layout.x, layout.y, layout.w, layout.h, kSelectionFill, kShapeLayer);
+        surface.Quad(layout.x, layout.y, std::max(2.0f, 3.0f * layout.scale), layout.h, kAccent, kShapeLayer);
     }
     if (layout.separator) {
         const f32 sep_h = std::max(1.0f, std::round(layout.scale));
-        surface.quad(content_left, layout.separator_y - sep_h * 0.5f, inner_w, sep_h, kDivider, kShapeLayer);
+        surface.Quad(content_left, layout.separator_y - sep_h * 0.5f, inner_w, sep_h, kDivider, kShapeLayer);
     }
-    if (row.selected) surface.label(content_left, text_y, layout.font_px, ">", kAccent, kLabelLayer);
+    if (row.selected) surface.Label(content_left, text_y, layout.font_px, ">", kAccent, kLabelLayer);
 }
 
-void draw_row_text(const DrawSurface& surface, const ModMenuRow& row, const RowLayout& layout, f32 content_left,
-                   f32 content_right, f32 inner_w, f32 text_y) {
+void DrawRowText(const DrawSurface& surface, const ModMenuRow& row, const RowLayout& layout, f32 content_left,
+                 f32 content_right, f32 inner_w, f32 text_y) {
     const f32 marker_w = layout.font_px * 0.86f;
     const f32 label_x = content_left + marker_w;
-    const StrView raw_value = row_value_text(row);
+    const StrView raw_value = RowValueText(row);
     Str value_text;
     f32 value_w = 0.0f;
     if (!raw_value.empty() && inner_w > 0.0f) {
-        value_text = fit_text(raw_value, inner_w * 0.42f, layout.font_px);
-        value_w = measure_text(value_text, layout.font_px);
+        value_text = FitText(raw_value, inner_w * 0.42f, layout.font_px);
+        value_w = MeasureText(value_text, layout.font_px);
     }
     const f32 value_gap = value_w > 0.0f ? std::max(2.0f, layout.font_px * 0.45f) : 0.0f;
     const f32 label_max = std::max(0.0f, inner_w - marker_w - value_w - value_gap);
 
-    surface.fitted_label(label_x, text_y, layout.font_px, row.label, label_max, row_label_color(row), kLabelLayer);
+    surface.FittedLabel(label_x, text_y, layout.font_px, row.label, label_max, RowLabelColor(row), kLabelLayer);
     if (value_w <= 0.0f) return;
 
     const f32 value_x = std::max(label_x, content_right - value_w);
-    surface.label(value_x, text_y, layout.font_px, value_text, row_value_color(row), kLabelLayer);
+    surface.Label(value_x, text_y, layout.font_px, value_text, RowValueColor(row), kLabelLayer);
 }
 
-void draw_row(const DrawSurface& surface, const ModMenuRow& row, const RowLayout& layout) {
+void DrawRow(const DrawSurface& surface, const ModMenuRow& row, const RowLayout& layout) {
     const f32 content_left = layout.x + layout.pad;
     const f32 content_right = layout.x + layout.w - layout.pad;
     const f32 inner_w = std::max(0.0f, content_right - content_left);
-    const f32 text_y = centered_text_y(layout.y + layout.h * 0.5f, layout.font_px);
-    draw_row_chrome(surface, row, layout, content_left, inner_w, text_y);
-    draw_row_text(surface, row, layout, content_left, content_right, inner_w, text_y);
+    const f32 text_y = CenteredTextY(layout.y + layout.h * 0.5f, layout.font_px);
+    DrawRowChrome(surface, row, layout, content_left, inner_w, text_y);
+    DrawRowText(surface, row, layout, content_left, content_right, inner_w, text_y);
 }
 
-void draw_empty_state(const DrawSurface& surface, const DrawerMetrics& m, f32 rows_top, f32 rows_avail) {
+void DrawEmptyState(const DrawSurface& surface, const DrawerMetrics& m, f32 rows_top, f32 rows_avail) {
     const f32 empty_px = std::clamp(std::round(19.0f * m.scale), 9.0f, 26.0f);
     if (rows_avail < empty_px * 1.2f) return;
 
-    const Str empty_text = fit_text("No options available", m.cw, empty_px);
-    const f32 empty_w = measure_text(empty_text, empty_px);
+    const Str empty_text = FitText("No options available", m.cw, empty_px);
+    const f32 empty_w = MeasureText(empty_text, empty_px);
     const f32 empty_x = m.cx0 + std::max(0.0f, (m.cw - empty_w) * 0.5f);
-    const f32 empty_y = centered_text_y(rows_top + rows_avail * 0.5f, empty_px);
-    surface.label(empty_x, empty_y, empty_px, empty_text, kTextMuted, kLabelLayer);
+    const f32 empty_y = CenteredTextY(rows_top + rows_avail * 0.5f, empty_px);
+    surface.Label(empty_x, empty_y, empty_px, empty_text, kTextMuted, kLabelLayer);
 }
 
 } // namespace
 
-void draw_rows(const DrawSurface& surface, const DrawerMetrics& m, const ModMenuPage& page, f32 rows_top,
-               f32 rows_avail) {
+void DrawRows(const DrawSurface& surface, const DrawerMetrics& m, const ModMenuPage& page, f32 rows_top,
+              f32 rows_avail) {
     if (page.rows.empty()) {
-        draw_empty_state(surface, m, rows_top, rows_avail);
+        DrawEmptyState(surface, m, rows_top, rows_avail);
         return;
     }
 
@@ -134,7 +134,7 @@ void draw_rows(const DrawSurface& surface, const DrawerMetrics& m, const ModMenu
         layout.scale = m.scale;
         layout.separator = i + 1u < page.rows.size();
         layout.separator_y = rows_top + static_cast<f32>(i + 1u) * slot;
-        draw_row(surface, page.rows[i], layout);
+        DrawRow(surface, page.rows[i], layout);
     }
 }
 

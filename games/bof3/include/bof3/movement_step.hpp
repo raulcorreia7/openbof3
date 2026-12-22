@@ -159,7 +159,7 @@ struct MovementStep {
         return Restart{static_cast<u8>(0x10u / scale), static_cast<u8>(param - 1u)};
     };
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return init && camera_owner && init_velocity && init_camera && advance && surface && refresh && restart;
     }
 };

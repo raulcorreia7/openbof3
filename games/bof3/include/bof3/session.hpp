@@ -5,7 +5,7 @@
 #include <string>
 
 namespace io {
-class vfs;
+class Vfs;
 }
 
 namespace bof3 {
@@ -43,12 +43,12 @@ struct SessionPad {
 };
 
 struct Session {
-    static constexpr u64 schema = 0x424f463353455301ULL;
-    static constexpr u32 version = 39;
+    static constexpr u64 kSchema = 0x424f463353455301ULL;
+    static constexpr u32 kVersion = 39;
     // The target loans width * height RGBA pixels for this call only. A null result declines the frame.
     using AcquireDisplay = u8* (*)(void*, u32 width, u32 height, f32 aspect) noexcept;
     enum class OpenError : u8 { Incompatible, Media, Verification, Startup, None };
-    u32 abi_version{version};
+    u32 abi_version{kVersion};
     u32 struct_size{sizeof(Session)};
     u32 sample_rate{};
     f64 tick_rate{};
@@ -65,10 +65,10 @@ struct Session {
     u32 script_slots{};
     // The provider owns the source. Only the content adapter can interpret and publish a mod layer.
     const SessionDisc* disc{};
-    bool (*load_media)(const SessionDisc&, const io::vfs&, std::string&) noexcept {};
+    bool (*load_media)(const SessionDisc&, const io::Vfs&, std::string&) noexcept {};
 
-    [[nodiscard]] bool valid() const noexcept {
-        return abi_version == version && struct_size >= sizeof(Session) && sample_rate && tick_rate > 0 && instance &&
+    [[nodiscard]] bool Valid() const noexcept {
+        return abi_version == kVersion && struct_size >= sizeof(Session) && sample_rate && tick_rate > 0 && instance &&
                bind_profile && tick && present && destroy;
     }
 };

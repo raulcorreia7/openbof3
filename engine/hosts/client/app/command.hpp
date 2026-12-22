@@ -16,6 +16,6 @@ struct Command {
     Str dev_command;
 };
 
-Command parse_command(const Str& line);
+Command ParseCommand(const Str& line);
 
 } // namespace client

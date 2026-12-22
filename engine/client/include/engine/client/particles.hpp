@@ -68,64 +68,64 @@ public:
 
     void clear() noexcept;
 
-    [[nodiscard]] bool spawn(Vec3 position, Vec3 velocity, f32 max_life, f32 size_start, f32 size_end,
+    [[nodiscard]] bool Spawn(Vec3 position, Vec3 velocity, f32 max_life, f32 size_start, f32 size_end,
                              LinearColor color, f32 emissive, u32 texture_slot) noexcept;
 
-    [[nodiscard]] u32 emit_from_config(Vec3 origin, u32 count, const EmitterConfig& cfg,
-                                       core::Xoshiro256PlusPlus& rng) noexcept;
+    [[nodiscard]] u32 EmitFromConfig(Vec3 origin, u32 count, const EmitterConfig& cfg,
+                                     core::Xoshiro256PlusPlus& rng) noexcept;
 
     // Advances simulation with Euler integration, drag, gravity, size/color/emissive curves,
     // O(1) swap-and-pop dead compaction, and continuous spawn_rate emission from origin.
-    void simulate(f32 dt, const EmitterConfig& cfg, core::Xoshiro256PlusPlus& rng) noexcept;
-    void simulate(f32 dt, Vec3 origin, const EmitterConfig& cfg, core::Xoshiro256PlusPlus& rng) noexcept;
+    void Simulate(f32 dt, const EmitterConfig& cfg, core::Xoshiro256PlusPlus& rng) noexcept;
+    void Simulate(f32 dt, Vec3 origin, const EmitterConfig& cfg, core::Xoshiro256PlusPlus& rng) noexcept;
 
     // Emits depth-sorted billboard instances into `out` (zero allocation once `out` is reserved).
-    void emit_billboards(const Vec3& camera_pos, std::vector<SpriteInstance>& out) const;
+    void EmitBillboards(const Vec3& camera_pos, std::vector<SpriteInstance>& out) const;
 
-    [[nodiscard]] usize live_count() const noexcept { return live_count_; }
-    [[nodiscard]] usize capacity() const noexcept { return capacity_; }
+    [[nodiscard]] usize LiveCount() const noexcept { return m_live_count; }
+    [[nodiscard]] usize capacity() const noexcept { return m_capacity; }
 
-    [[nodiscard]] Span<const f32> pos_x() const noexcept { return Span<const f32>{pos_x_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> pos_y() const noexcept { return Span<const f32>{pos_y_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> pos_z() const noexcept { return Span<const f32>{pos_z_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> vel_x() const noexcept { return Span<const f32>{vel_x_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> vel_y() const noexcept { return Span<const f32>{vel_y_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> vel_z() const noexcept { return Span<const f32>{vel_z_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> age() const noexcept { return Span<const f32>{age_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> size_curr() const noexcept { return Span<const f32>{size_curr_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> color_r() const noexcept { return Span<const f32>{color_r_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> color_g() const noexcept { return Span<const f32>{color_g_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> color_b() const noexcept { return Span<const f32>{color_b_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> color_a() const noexcept { return Span<const f32>{color_a_}.first(live_count_); }
-    [[nodiscard]] Span<const f32> emissive() const noexcept { return Span<const f32>{emissive_}.first(live_count_); }
-    [[nodiscard]] Span<const u32> texture_slot() const noexcept {
-        return Span<const u32>{texture_slot_}.first(live_count_);
+    [[nodiscard]] Span<const f32> PosX() const noexcept { return Span<const f32>{m_pos_x}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> PosY() const noexcept { return Span<const f32>{m_pos_y}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> PosZ() const noexcept { return Span<const f32>{m_pos_z}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> VelX() const noexcept { return Span<const f32>{m_vel_x}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> VelY() const noexcept { return Span<const f32>{m_vel_y}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> VelZ() const noexcept { return Span<const f32>{m_vel_z}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> Age() const noexcept { return Span<const f32>{m_age}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> SizeCurr() const noexcept { return Span<const f32>{m_size_curr}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> ColorR() const noexcept { return Span<const f32>{m_color_r}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> ColorG() const noexcept { return Span<const f32>{m_color_g}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> ColorB() const noexcept { return Span<const f32>{m_color_b}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> ColorA() const noexcept { return Span<const f32>{m_color_a}.first(m_live_count); }
+    [[nodiscard]] Span<const f32> Emissive() const noexcept { return Span<const f32>{m_emissive}.first(m_live_count); }
+    [[nodiscard]] Span<const u32> TextureSlot() const noexcept {
+        return Span<const u32>{m_texture_slot}.first(m_live_count);
     }
 
 private:
-    void swap_and_pop(usize index) noexcept;
+    void SwapAndPop(usize index) noexcept;
 
-    std::vector<f32> pos_x_;
-    std::vector<f32> pos_y_;
-    std::vector<f32> pos_z_;
-    std::vector<f32> vel_x_;
-    std::vector<f32> vel_y_;
-    std::vector<f32> vel_z_;
-    std::vector<f32> age_;
-    std::vector<f32> inv_max_life_;
-    std::vector<f32> size_start_;
-    std::vector<f32> size_end_;
-    std::vector<f32> size_curr_;
-    std::vector<f32> color_r_;
-    std::vector<f32> color_g_;
-    std::vector<f32> color_b_;
-    std::vector<f32> color_a_;
-    std::vector<f32> emissive_;
-    std::vector<u32> texture_slot_;
+    std::vector<f32> m_pos_x;
+    std::vector<f32> m_pos_y;
+    std::vector<f32> m_pos_z;
+    std::vector<f32> m_vel_x;
+    std::vector<f32> m_vel_y;
+    std::vector<f32> m_vel_z;
+    std::vector<f32> m_age;
+    std::vector<f32> m_inv_max_life;
+    std::vector<f32> m_size_start;
+    std::vector<f32> m_size_end;
+    std::vector<f32> m_size_curr;
+    std::vector<f32> m_color_r;
+    std::vector<f32> m_color_g;
+    std::vector<f32> m_color_b;
+    std::vector<f32> m_color_a;
+    std::vector<f32> m_emissive;
+    std::vector<u32> m_texture_slot;
 
-    usize live_count_ = 0u;
-    usize capacity_ = 0u;
-    f32 spawn_accum_ = 0.0f;
+    usize m_live_count = 0u;
+    usize m_capacity = 0u;
+    f32 m_spawn_accum = 0.0f;
 };
 
 } // namespace client

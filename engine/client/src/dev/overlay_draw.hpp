@@ -11,8 +11,8 @@
 
 namespace client::detail {
 
-inline void push_quad(sim::RenderFrameOutput& frame, core::f32 x, core::f32 y, core::f32 w, core::f32 h,
-                      core::Vec4 rgba, core::u32 layer) {
+inline void PushQuad(sim::RenderFrameOutput& frame, core::f32 x, core::f32 y, core::f32 w, core::f32 h, core::Vec4 rgba,
+                     core::u32 layer) {
     sim::RenderQuad2D q{};
     q.x = std::clamp(x, 0.0f, 1.0f);
     q.y = std::clamp(y, 0.0f, 1.0f);
@@ -24,8 +24,8 @@ inline void push_quad(sim::RenderFrameOutput& frame, core::f32 x, core::f32 y, c
     frame.quads.push_back(q);
 }
 
-inline void push_label(sim::RenderFrameOutput& frame, core::f32 x, core::f32 y, core::f32 height, core::Str text,
-                       core::Vec4 rgba, core::u32 layer) {
+inline void PushLabel(sim::RenderFrameOutput& frame, core::f32 x, core::f32 y, core::f32 height, core::Str text,
+                      core::Vec4 rgba, core::u32 layer) {
     if (text.empty()) return;
     sim::RenderLabel lbl{};
     lbl.x = std::clamp(x, 0.0f, 1.0f);
@@ -38,8 +38,8 @@ inline void push_label(sim::RenderFrameOutput& frame, core::f32 x, core::f32 y, 
 }
 
 template <class Item>
-inline void reclaim_tail_in_layer_range(std::vector<Item>& items, core::usize count, core::u32 layer_base,
-                                        core::u32 layer_span) noexcept {
+inline void ReclaimTailInLayerRange(std::vector<Item>& items, core::usize count, core::u32 layer_base,
+                                    core::u32 layer_span) noexcept {
     if (items.size() < count) return;
     const core::usize start = items.size() - count;
     for (core::usize i = start; i < items.size(); ++i) {
@@ -48,8 +48,8 @@ inline void reclaim_tail_in_layer_range(std::vector<Item>& items, core::usize co
     items.resize(start);
 }
 
-inline void reclaim_overlay(sim::RenderFrameOutput& frame, bool& lent, core::usize& lent_quad_count,
-                            core::usize& lent_label_count, core::u32 layer_base, core::u32 layer_span = 10u) noexcept {
+inline void ReclaimOverlay(sim::RenderFrameOutput& frame, bool& lent, core::usize& lent_quad_count,
+                           core::usize& lent_label_count, core::u32 layer_base, core::u32 layer_span = 10u) noexcept {
     if (!lent) return;
     const core::usize q_count = lent_quad_count;
     const core::usize l_count = lent_label_count;
@@ -57,8 +57,8 @@ inline void reclaim_overlay(sim::RenderFrameOutput& frame, bool& lent, core::usi
     lent_quad_count = 0u;
     lent_label_count = 0u;
 
-    reclaim_tail_in_layer_range(frame.quads, q_count, layer_base, layer_span);
-    reclaim_tail_in_layer_range(frame.labels, l_count, layer_base, layer_span);
+    ReclaimTailInLayerRange(frame.quads, q_count, layer_base, layer_span);
+    ReclaimTailInLayerRange(frame.labels, l_count, layer_base, layer_span);
 }
 
 } // namespace client::detail

@@ -8,39 +8,39 @@ using namespace core;
 
 namespace io {
 
-read_queue::read_queue(usize bytes_per_tick) : budget_(bytes_per_tick) {
+ReadQueue::ReadQueue(usize bytes_per_tick) : m_budget(bytes_per_tick) {
     if (bytes_per_tick == 0) throw std::invalid_argument("read_queue needs a nonzero byte budget");
 }
 
-read_queue::ticket read_queue::submit(const vfs& files, std::string_view path, u64 offset, u64 size) {
-    request next{next_++, files.open(path), offset, 0, {}};
+ReadQueue::ticket ReadQueue::Submit(const Vfs& files, std::string_view path, u64 offset, u64 size) {
+    Request next{m_next++, files.Open(path), offset, 0, {}};
     if (next.source) {
         const auto length = (*next.source)->size();
         if (offset > length)
-            next.source = std::unexpected(vfs_error::out_of_range);
+            next.source = std::unexpected(VfsError::OutOfRange);
         else
             next.remaining = std::min(size, length - offset);
     }
-    requests_.push_back(std::move(next));
-    return requests_.back().id;
+    m_requests.push_back(std::move(next));
+    return m_requests.back().id;
 }
 
-bool read_queue::cancel(ticket id) {
-    return std::erase_if(requests_, [id](const request& r) { return r.id == id; }) != 0;
+bool ReadQueue::Cancel(ticket id) {
+    return std::erase_if(m_requests, [id](const Request& r) { return r.id == id; }) != 0;
 }
 
-std::vector<read_queue::completion> read_queue::tick() {
-    std::vector<completion> done;
-    usize budget = budget_;
-    while (!requests_.empty()) {
-        auto& head = requests_.front();
+std::vector<ReadQueue::Completion> ReadQueue::Tick() {
+    std::vector<Completion> done;
+    usize budget = m_budget;
+    while (!m_requests.empty()) {
+        auto& head = m_requests.front();
         if (head.source && head.remaining > 0) {
             if (budget == 0) break;
             const auto chunk = static_cast<usize>(std::min<u64>(budget, head.remaining));
             const auto start = head.bytes.size();
             head.bytes.resize(start + chunk);
-            if (!read_exact(**head.source, head.offset, std::span(head.bytes).subspan(start)))
-                head.source = std::unexpected(vfs_error::io);
+            if (!ReadExact(**head.source, head.offset, std::span(head.bytes).subspan(start)))
+                head.source = std::unexpected(VfsError::Io);
             head.offset += chunk;
             head.remaining -= chunk;
             budget -= chunk;
@@ -51,7 +51,7 @@ std::vector<read_queue::completion> read_queue::tick() {
             done.push_back({head.id, std::move(head.bytes)});
         else
             done.push_back({head.id, std::unexpected(head.source.error())});
-        requests_.pop_front();
+        m_requests.pop_front();
     }
     return done;
 }

@@ -11,7 +11,7 @@ inline constexpr usize kMinSfntHeaderBytes = 12u;
 inline constexpr usize kMinTtcHeaderBytes = 12u;
 inline constexpr usize kRgbaStride = 4u;
 
-[[nodiscard]] u32 read_be32(ByteSpan bytes, usize offset) noexcept {
+[[nodiscard]] u32 ReadBe32(ByteSpan bytes, usize offset) noexcept {
     const auto b0 = std::to_integer<u32>(bytes[offset]);
     const auto b1 = std::to_integer<u32>(bytes[offset + 1u]);
     const auto b2 = std::to_integer<u32>(bytes[offset + 2u]);
@@ -19,13 +19,13 @@ inline constexpr usize kRgbaStride = 4u;
     return (b0 << 24u) | (b1 << 16u) | (b2 << 8u) | b3;
 }
 
-[[nodiscard]] u16 read_be16(ByteSpan bytes, usize offset) noexcept {
+[[nodiscard]] u16 ReadBe16(ByteSpan bytes, usize offset) noexcept {
     const auto b0 = std::to_integer<u16>(bytes[offset]);
     const auto b1 = std::to_integer<u16>(bytes[offset + 1u]);
     return static_cast<u16>((b0 << 8u) | b1);
 }
 
-[[nodiscard]] bool check_2x_dimensions(u32 width, u32 height, usize bpp, usize src_size, usize& out_size) noexcept {
+[[nodiscard]] bool Check2xDimensions(u32 width, u32 height, usize bpp, usize src_size, usize& out_size) noexcept {
     if (width == 0u || height == 0u || bpp == 0u) return false;
     constexpr u32 kMaxDim = std::numeric_limits<u32>::max() / 2u;
     if (width > kMaxDim || height > kMaxDim) return false;
@@ -42,14 +42,14 @@ inline constexpr usize kRgbaStride = 4u;
     return true;
 }
 
-[[nodiscard]] u32 load_rgba_pixel(Span<const u8> src, u32 width, u32 x, u32 y) noexcept {
+[[nodiscard]] u32 LoadRgbaPixel(Span<const u8> src, u32 width, u32 x, u32 y) noexcept {
     const usize idx = (static_cast<usize>(y) * width + x) * kRgbaStride;
     u32 px = 0u;
     std::memcpy(&px, src.data() + idx, kRgbaStride);
     return px;
 }
 
-void store_rgba_pixel(std::vector<u8>& dst, u32 out_width, u32 x, u32 y, u32 px) noexcept {
+void StoreRgbaPixel(std::vector<u8>& dst, u32 out_width, u32 x, u32 y, u32 px) noexcept {
     const usize idx = (static_cast<usize>(y) * out_width + x) * kRgbaStride;
     std::memcpy(dst.data() + idx, &px, kRgbaStride);
 }
@@ -61,7 +61,7 @@ template <class Pixel> struct EpxQuad {
     Pixel e3;
 };
 
-template <class Pixel> [[nodiscard]] EpxQuad<Pixel> eval_epx(Pixel p, Pixel a, Pixel b, Pixel c, Pixel d) noexcept {
+template <class Pixel> [[nodiscard]] EpxQuad<Pixel> EvalEpx(Pixel p, Pixel a, Pixel b, Pixel c, Pixel d) noexcept {
     EpxQuad<Pixel> q{p, p, p, p};
     if (c == a && c != d && a != b) q.e0 = a;
     if (a == b && a != c && b != d) q.e1 = b;
@@ -72,9 +72,9 @@ template <class Pixel> [[nodiscard]] EpxQuad<Pixel> eval_epx(Pixel p, Pixel a, P
 
 } // namespace
 
-GlyphImageRgba upscale_glyph_scale2x_rgba(Span<const u8> src_rgba, u32 width, u32 height) {
+GlyphImageRgba UpscaleGlyphScale2xRgba(Span<const u8> src_rgba, u32 width, u32 height) {
     usize out_size = 0u;
-    if (!check_2x_dimensions(width, height, kRgbaStride, src_rgba.size(), out_size)) {
+    if (!Check2xDimensions(width, height, kRgbaStride, src_rgba.size(), out_size)) {
         return {};
     }
     GlyphImageRgba out{.width = width * 2u, .height = height * 2u, .pixels = std::vector<u8>(out_size)};
@@ -84,24 +84,24 @@ GlyphImageRgba upscale_glyph_scale2x_rgba(Span<const u8> src_rgba, u32 width, u3
         for (u32 x = 0u; x < width; ++x) {
             const u32 xm = x > 0u ? x - 1u : 0u;
             const u32 xp = (x + 1u < width) ? x + 1u : width - 1u;
-            const u32 p = load_rgba_pixel(src_rgba, width, x, y);
-            const u32 a = load_rgba_pixel(src_rgba, width, x, ym);
-            const u32 b = load_rgba_pixel(src_rgba, width, xp, y);
-            const u32 c = load_rgba_pixel(src_rgba, width, xm, y);
-            const u32 d = load_rgba_pixel(src_rgba, width, x, yp);
-            const auto q = eval_epx(p, a, b, c, d);
-            store_rgba_pixel(out.pixels, out.width, x * 2u, y * 2u, q.e0);
-            store_rgba_pixel(out.pixels, out.width, x * 2u + 1u, y * 2u, q.e1);
-            store_rgba_pixel(out.pixels, out.width, x * 2u, y * 2u + 1u, q.e2);
-            store_rgba_pixel(out.pixels, out.width, x * 2u + 1u, y * 2u + 1u, q.e3);
+            const u32 p = LoadRgbaPixel(src_rgba, width, x, y);
+            const u32 a = LoadRgbaPixel(src_rgba, width, x, ym);
+            const u32 b = LoadRgbaPixel(src_rgba, width, xp, y);
+            const u32 c = LoadRgbaPixel(src_rgba, width, xm, y);
+            const u32 d = LoadRgbaPixel(src_rgba, width, x, yp);
+            const auto q = EvalEpx(p, a, b, c, d);
+            StoreRgbaPixel(out.pixels, out.width, x * 2u, y * 2u, q.e0);
+            StoreRgbaPixel(out.pixels, out.width, x * 2u + 1u, y * 2u, q.e1);
+            StoreRgbaPixel(out.pixels, out.width, x * 2u, y * 2u + 1u, q.e2);
+            StoreRgbaPixel(out.pixels, out.width, x * 2u + 1u, y * 2u + 1u, q.e3);
         }
     }
     return out;
 }
 
-GlyphImageAlpha upscale_glyph_scale2x_alpha(Span<const u8> src_alpha, u32 width, u32 height) {
+GlyphImageAlpha UpscaleGlyphScale2xAlpha(Span<const u8> src_alpha, u32 width, u32 height) {
     usize out_size = 0u;
-    if (!check_2x_dimensions(width, height, 1u, src_alpha.size(), out_size)) {
+    if (!Check2xDimensions(width, height, 1u, src_alpha.size(), out_size)) {
         return {};
     }
     GlyphImageAlpha out{.width = width * 2u, .height = height * 2u, .pixels = std::vector<u8>(out_size)};
@@ -116,7 +116,7 @@ GlyphImageAlpha upscale_glyph_scale2x_alpha(Span<const u8> src_alpha, u32 width,
             const u8 b = src_alpha[static_cast<usize>(y) * width + xp];
             const u8 c = src_alpha[static_cast<usize>(y) * width + xm];
             const u8 d = src_alpha[static_cast<usize>(yp) * width + x];
-            const auto q = eval_epx(p, a, b, c, d);
+            const auto q = EvalEpx(p, a, b, c, d);
             const usize row0 = static_cast<usize>(y * 2u) * out.width;
             const usize row1 = static_cast<usize>(y * 2u + 1u) * out.width;
             const auto col0 = static_cast<usize>(x) * 2u;
@@ -129,7 +129,7 @@ GlyphImageAlpha upscale_glyph_scale2x_alpha(Span<const u8> src_alpha, u32 width,
     return out;
 }
 
-FontValidation validate_font_bytes(ByteSpan bytes) {
+FontValidation ValidateFontBytes(ByteSpan bytes) {
     if (bytes.size() < kMinSfntHeaderBytes) {
         return FontValidation{.valid = false, .format = FontFormat::Invalid, .error = "font data too small"};
     }
@@ -138,9 +138,9 @@ FontValidation validate_font_bytes(ByteSpan bytes) {
     constexpr u32 kMagicOttoTag = 0x4F54544Fu; // 'OTTO'
     constexpr u32 kMagicTtcfTag = 0x74746366u; // 'ttcf'
 
-    const u32 tag = read_be32(bytes, 0u);
+    const u32 tag = ReadBe32(bytes, 0u);
     if (tag == kMagicTtcfTag) {
-        if (bytes.size() < kMinTtcHeaderBytes || read_be32(bytes, 8u) == 0u) {
+        if (bytes.size() < kMinTtcHeaderBytes || ReadBe32(bytes, 8u) == 0u) {
             return FontValidation{
                 .valid = false, .format = FontFormat::Invalid, .error = "invalid font collection header"};
         }
@@ -156,38 +156,38 @@ FontValidation validate_font_bytes(ByteSpan bytes) {
         return FontValidation{.valid = false, .format = FontFormat::Invalid, .error = "unrecognized font signature"};
     }
 
-    const u16 num_tables = read_be16(bytes, 4u);
+    const u16 num_tables = ReadBe16(bytes, 4u);
     if (num_tables == 0u) {
         return FontValidation{.valid = false, .format = FontFormat::Invalid, .error = "font has zero tables"};
     }
     return FontValidation{.valid = true, .format = format, .error = {}};
 }
 
-bool FontOverrideTracker::apply_override(StrView logical_path, ByteSpan font_bytes, Str& out_error) {
-    const FontValidation check = validate_font_bytes(font_bytes);
+bool FontOverrideTracker::ApplyOverride(StrView logical_path, ByteSpan font_bytes, Str& out_error) {
+    const FontValidation check = ValidateFontBytes(font_bytes);
     if (!check.valid) {
         out_error = check.error;
         return false;
     }
-    const Str digest = core::sha256_hex(font_bytes);
-    if (format_ == check.format && path_ == logical_path && sha256_ == digest) {
+    const Str digest = core::Sha256Hex(font_bytes);
+    if (m_format == check.format && m_path == logical_path && m_sha256 == digest) {
         out_error.clear();
         return true;
     }
-    path_.assign(logical_path);
-    sha256_ = digest;
-    format_ = check.format;
-    ++revision_;
+    m_path.assign(logical_path);
+    m_sha256 = digest;
+    m_format = check.format;
+    ++m_revision;
     out_error.clear();
     return true;
 }
 
-bool FontOverrideTracker::clear_override() noexcept {
-    if (!has_override()) return false;
-    path_.clear();
-    sha256_.clear();
-    format_ = FontFormat::Invalid;
-    ++revision_;
+bool FontOverrideTracker::ClearOverride() noexcept {
+    if (!HasOverride()) return false;
+    m_path.clear();
+    m_sha256.clear();
+    m_format = FontFormat::Invalid;
+    ++m_revision;
     return true;
 }
 

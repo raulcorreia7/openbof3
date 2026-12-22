@@ -7,9 +7,9 @@
 
 namespace bof3::retail::wire {
 
-enum class ClipSource : u8 { sprite, script };
+enum class ClipSource : u8 { Sprite, Script };
 
-SpriteAnimation read_clip(Bytes bytes, ClipSource source);
-Buffer write_clip(const SpriteAnimation& clip, ClipSource source);
+SpriteAnimation ReadClip(Bytes bytes, ClipSource source);
+Buffer WriteClip(const SpriteAnimation& clip, ClipSource source);
 
 } // namespace bof3::retail::wire

@@ -34,7 +34,7 @@ using namespace reflection_test;
 
 TEST_CASE("reflection_snapshot: test_reflection_and_schema_roundtrip") {
     SimWorld world;
-    auto& catalog = world.reflection();
+    auto& catalog = world.Reflection();
 
     SchemaDesc schema{};
     schema.fields = {
@@ -44,39 +44,39 @@ TEST_CASE("reflection_snapshot: test_reflection_and_schema_roundtrip") {
     };
 
     constexpr StrID kTypeId = "SampleHealth"_id;
-    catalog.register_type<SampleHealth>(kTypeId, "SampleHealth", schema);
+    catalog.RegisterType<SampleHealth>(kTypeId, "SampleHealth", schema);
 
     // Verify entt::meta resolve by 64-bit StrID hash
-    const entt::meta_type mt = entt::resolve(world.meta_ctx(), kTypeId.hash);
+    const entt::meta_type mt = entt::resolve(world.MetaCtx(), kTypeId.hash);
     REQUIRE_MESSAGE(static_cast<bool>(mt), "entt::resolve failed for registered StrID");
 
     const SchemaDesc* desc = catalog.find(kTypeId);
     REQUIRE_MESSAGE((desc != nullptr && desc->layout_hash != 0), "SchemaDesc lookup failed");
 
     SampleHealth src{75, 100, 2.5f};
-    const auto bin = ReflectionCatalog::serialize_binary(*desc, &src);
+    const auto bin = ReflectionCatalog::SerializeBinary(*desc, &src);
     SampleHealth from_bin{};
-    REQUIRE_MESSAGE(ReflectionCatalog::deserialize_binary(*desc, ByteSpan{bin.data(), bin.size()}, &from_bin),
+    REQUIRE_MESSAGE(ReflectionCatalog::DeserializeBinary(*desc, ByteSpan{bin.data(), bin.size()}, &from_bin),
                     "binary deserialize failed");
     REQUIRE_MESSAGE((from_bin.current == 75 && from_bin.maximum == 100 && std::abs(from_bin.regen - 2.5f) < 1e-5f),
                     "binary roundtrip mismatch");
 
-    const Str json = ReflectionCatalog::serialize_json(*desc, &src);
+    const Str json = ReflectionCatalog::SerializeJson(*desc, &src);
     SampleHealth from_json{};
-    REQUIRE_MESSAGE(ReflectionCatalog::deserialize_json(*desc, json, &from_json), "JSON deserialize failed");
+    REQUIRE_MESSAGE(ReflectionCatalog::DeserializeJson(*desc, json, &from_json), "JSON deserialize failed");
     REQUIRE_MESSAGE((from_json.current == 75 && from_json.maximum == 100 && std::abs(from_json.regen - 2.5f) < 1e-5f),
                     "JSON roundtrip mismatch");
 
     // Clean DLL unload reset via entt::meta_reset
-    catalog.unregister_type(kTypeId);
-    REQUIRE_MESSAGE(!static_cast<bool>(entt::resolve(world.meta_ctx(), kTypeId.hash)), "meta_reset did not clear type");
+    catalog.UnregisterType(kTypeId);
+    REQUIRE_MESSAGE(!static_cast<bool>(entt::resolve(world.MetaCtx(), kTypeId.hash)), "meta_reset did not clear type");
     REQUIRE_MESSAGE(catalog.find(kTypeId) == nullptr, "catalog did not remove unregistered schema");
 }
 
 TEST_CASE("reflection_snapshot: test_dynamic_pod_migration") {
     SimWorld world;
-    auto& reg = world.registry();
-    auto& dyn = world.dynamic_storage();
+    auto& reg = world.Registry();
+    auto& dyn = world.DynamicStorage();
 
     constexpr StrID kDynId = "ModHealth"_id;
     SchemaDesc v1{};
@@ -89,7 +89,7 @@ TEST_CASE("reflection_snapshot: test_dynamic_pod_migration") {
         FieldDesc{"maximum", "maximum"_id, offsetof(SampleHealth, maximum), sizeof(i32), FieldKind::I32},
         FieldDesc{"regen", "regen"_id, offsetof(SampleHealth, regen), sizeof(f32), FieldKind::F32},
     };
-    REQUIRE_MESSAGE(dyn.register_component(v1), "DynamicPodStorage register v1 failed");
+    REQUIRE_MESSAGE(dyn.RegisterComponent(v1), "DynamicPodStorage register v1 failed");
 
     const entt::entity e1 = reg.create();
     const entt::entity e2 = reg.create();
@@ -113,14 +113,14 @@ TEST_CASE("reflection_snapshot: test_dynamic_pod_migration") {
         FieldDesc{"regen", "regen"_id, offsetof(SampleHealthV2, regen), sizeof(f32), FieldKind::F32},
         FieldDesc{"shield", "shield"_id, offsetof(SampleHealthV2, shield), sizeof(i32), FieldKind::I32},
     };
-    const auto before = save_world_binary(reg, &dyn).bytes;
+    const auto before = SaveWorldBinary(reg, &dyn).bytes;
     auto malformed = v2;
     malformed.fields.back().offset = ~usize{0};
-    CHECK_FALSE(dyn.migrate_schema(kDynId, malformed));
-    CHECK(dyn.schema(kDynId)->size == sizeof(h1));
-    CHECK(save_world_binary(reg, &dyn).bytes == before);
+    CHECK_FALSE(dyn.MigrateSchema(kDynId, malformed));
+    CHECK(dyn.FindSchema(kDynId)->size == sizeof(h1));
+    CHECK(SaveWorldBinary(reg, &dyn).bytes == before);
 
-    REQUIRE_MESSAGE(dyn.migrate_schema(kDynId, v2), "migrate_schema v1->v2 failed");
+    REQUIRE_MESSAGE(dyn.MigrateSchema(kDynId, v2), "migrate_schema v1->v2 failed");
 
     SampleHealthV2 out1{};
     SampleHealthV2 out2{};
@@ -137,7 +137,7 @@ TEST_CASE("reflection_snapshot: test_dynamic_pod_migration") {
 
 TEST_CASE("reflection_snapshot: hierarchy padding does not affect save bytes") {
     SimWorld world;
-    auto& registry = world.registry();
+    auto& registry = world.Registry();
     const auto root = registry.create();
     const auto child = registry.create();
     auto& parent = registry.emplace<Parent>(child, root, 1u);
@@ -151,18 +151,18 @@ TEST_CASE("reflection_snapshot: hierarchy padding does not affect save bytes") {
         };
         pad(parent, offsetof(Parent, depth) + sizeof(parent.depth));
         pad(children, offsetof(Children, count) + sizeof(children.count));
-        return save_world_binary(registry).bytes;
+        return SaveWorldBinary(registry).bytes;
     };
     const auto expected = save(std::byte{0});
     CHECK(save(std::byte{0x5A}) == expected);
     SimWorld restored;
-    REQUIRE(load_world_binary(restored.registry(), expected));
-    CHECK(save_world_binary(restored.registry()).bytes == expected);
+    REQUIRE(LoadWorldBinary(restored.Registry(), expected));
+    CHECK(SaveWorldBinary(restored.Registry()).bytes == expected);
 }
 
 TEST_CASE("reflection_snapshot: test_snapshot_clone_and_mod_saves") {
     SimWorld src;
-    auto& reg = src.registry();
+    auto& reg = src.Registry();
 
     const entt::entity e1 = reg.create();
     const entt::entity e2 = reg.create();
@@ -171,8 +171,8 @@ TEST_CASE("reflection_snapshot: test_snapshot_clone_and_mod_saves") {
     reg.emplace<Teleported>(e1);
     reg.emplace<Transform>(e2, Transform{Vec3{7.0f, 8.0f, 9.0f}});
     reg.emplace<Name>(e2, Name{"companion"_id});
-    REQUIRE_MESSAGE(attach_child(reg, e2, e1), "attach_child failed");
-    propagate_transforms(reg);
+    REQUIRE_MESSAGE(AttachChild(reg, e2, e1), "attach_child failed");
+    PropagateTransforms(reg);
 
     // Dynamic component + saves.mods[mod_id]
     constexpr StrID kTagComp = "ModCounter"_id;
@@ -182,48 +182,48 @@ TEST_CASE("reflection_snapshot: test_snapshot_clone_and_mod_saves") {
     sc.size = sizeof(u64);
     sc.align = alignof(u64);
     sc.fields = {FieldDesc{"value", "value"_id, 0, sizeof(u64), FieldKind::U64}};
-    REQUIRE_MESSAGE(src.dynamic_storage().register_component(sc), "register ModCounter failed");
+    REQUIRE_MESSAGE(src.DynamicStorage().RegisterComponent(sc), "register ModCounter failed");
     const u64 counter_val = 987654321ULL;
-    REQUIRE_MESSAGE(src.dynamic_storage().emplace(
+    REQUIRE_MESSAGE(src.DynamicStorage().emplace(
                         kTagComp, e1, ByteSpan{reinterpret_cast<const byte*>(&counter_val), sizeof(counter_val)}) !=
                         nullptr,
                     "emplace ModCounter failed");
 
     const Str mod_blob_str = "mod_quest_state_v1";
-    src.mod_saves().set("cool_mod", ByteSpan{reinterpret_cast<const byte*>(mod_blob_str.data()), mod_blob_str.size()});
+    src.ModSaves().Set("cool_mod", ByteSpan{reinterpret_cast<const byte*>(mod_blob_str.data()), mod_blob_str.size()});
 
     // 1. Binary snapshot roundtrip
-    const WorldSnapshotBinary bin = save_world_binary(src.registry(), &src.dynamic_storage(), &src.mod_saves());
+    const WorldSnapshotBinary bin = SaveWorldBinary(src.Registry(), &src.DynamicStorage(), &src.ModSaves());
     SimWorld from_bin;
-    REQUIRE_MESSAGE(load_world_binary(from_bin.registry(), ByteSpan{bin.bytes.data(), bin.bytes.size()},
-                                      &from_bin.dynamic_storage(), &from_bin.mod_saves()),
+    REQUIRE_MESSAGE(LoadWorldBinary(from_bin.Registry(), ByteSpan{bin.bytes.data(), bin.bytes.size()},
+                                    &from_bin.DynamicStorage(), &from_bin.ModSaves()),
                     "load_world_binary failed");
-    REQUIRE_MESSAGE((from_bin.registry().valid(e1) && from_bin.registry().valid(e2)),
+    REQUIRE_MESSAGE((from_bin.Registry().valid(e1) && from_bin.Registry().valid(e2)),
                     "binary snapshot entities missing");
-    REQUIRE_MESSAGE(from_bin.registry().all_of<Teleported>(e1), "binary snapshot Teleported tag missing");
-    REQUIRE_MESSAGE(from_bin.registry().get<Transform>(e1).position.x == 3.0f, "binary snapshot Transform mismatch");
+    REQUIRE_MESSAGE(from_bin.Registry().all_of<Teleported>(e1), "binary snapshot Teleported tag missing");
+    REQUIRE_MESSAGE(from_bin.Registry().get<Transform>(e1).position.x == 3.0f, "binary snapshot Transform mismatch");
     u64 restored_counter = 0;
-    std::memcpy(&restored_counter, from_bin.dynamic_storage().get(kTagComp, e1), sizeof(u64));
+    std::memcpy(&restored_counter, from_bin.DynamicStorage().get(kTagComp, e1), sizeof(u64));
     REQUIRE_MESSAGE(restored_counter == counter_val, "binary snapshot DynamicPodStorage mismatch");
-    auto mod_opt = from_bin.mod_saves().get("cool_mod");
+    auto mod_opt = from_bin.ModSaves().get("cool_mod");
     REQUIRE_MESSAGE((mod_opt.has_value() && mod_opt->size() == mod_blob_str.size()),
                     "binary snapshot saves.mods mismatch");
 
     // 2. JSON snapshot roundtrip
-    const Str json = save_world_json(src.registry(), &src.dynamic_storage(), &src.mod_saves());
+    const Str json = SaveWorldJson(src.Registry(), &src.DynamicStorage(), &src.ModSaves());
     SimWorld from_json;
-    REQUIRE_MESSAGE(load_world_json(from_json.registry(), json, &from_json.dynamic_storage(), &from_json.mod_saves()),
+    REQUIRE_MESSAGE(LoadWorldJson(from_json.Registry(), json, &from_json.DynamicStorage(), &from_json.ModSaves()),
                     "load_world_json failed");
-    REQUIRE_MESSAGE((from_json.registry().valid(e1) && from_json.registry().get<Name>(e2).id == "companion"_id),
+    REQUIRE_MESSAGE((from_json.Registry().valid(e1) && from_json.Registry().get<Name>(e2).id == "companion"_id),
                     "JSON snapshot roundtrip mismatch");
-    REQUIRE_MESSAGE(from_json.mod_saves().get("cool_mod").has_value(), "JSON snapshot saves.mods missing");
+    REQUIRE_MESSAGE(from_json.ModSaves().get("cool_mod").has_value(), "JSON snapshot saves.mods missing");
 
     // 3. Full clone_world (for saves & PIE)
     SimWorld cloned;
-    REQUIRE_MESSAGE(clone_world(src, cloned), "clone_world failed");
-    REQUIRE_MESSAGE((cloned.registry().valid(e1) && cloned.registry().valid(e2)), "cloned entities missing");
-    REQUIRE_MESSAGE(cloned.registry().get<Parent>(e2).parent == e1, "cloned Parent link mismatch");
-    REQUIRE_MESSAGE(cloned.mod_saves().get("cool_mod").has_value(), "cloned saves.mods missing");
+    REQUIRE_MESSAGE(CloneWorld(src, cloned), "clone_world failed");
+    REQUIRE_MESSAGE((cloned.Registry().valid(e1) && cloned.Registry().valid(e2)), "cloned entities missing");
+    REQUIRE_MESSAGE(cloned.Registry().get<Parent>(e2).parent == e1, "cloned Parent link mismatch");
+    REQUIRE_MESSAGE(cloned.ModSaves().get("cool_mod").has_value(), "cloned saves.mods missing");
 }
 
 TEST_CASE("reflection_snapshot: security_bounds_overflow_and_json_key_escaping") {
@@ -238,14 +238,14 @@ TEST_CASE("reflection_snapshot: security_bounds_overflow_and_json_key_escaping")
         FieldDesc{"wrap", "wrap"_id, std::numeric_limits<usize>::max() - 2u, 4u, FieldKind::I32});
 
     DynamicPodStorage dyn;
-    CHECK(!dyn.register_component(bad_schema));
+    CHECK(!dyn.RegisterComponent(bad_schema));
 
     u64 dummy = 42u;
     i32 val = 0;
-    CHECK(!ReflectionCatalog::read_field_bytes(bad_schema, "oob"_id, &dummy,
-                                               MutByteSpan{reinterpret_cast<byte*>(&val), sizeof(val)}));
-    CHECK(!ReflectionCatalog::read_field_bytes(bad_schema, "wrap"_id, &dummy,
-                                               MutByteSpan{reinterpret_cast<byte*>(&val), sizeof(val)}));
+    CHECK(!ReflectionCatalog::ReadFieldBytes(bad_schema, "oob"_id, &dummy,
+                                             MutByteSpan{reinterpret_cast<byte*>(&val), sizeof(val)}));
+    CHECK(!ReflectionCatalog::ReadFieldBytes(bad_schema, "wrap"_id, &dummy,
+                                             MutByteSpan{reinterpret_cast<byte*>(&val), sizeof(val)}));
 
     // 2. JSON object keys with quotes/backslashes/control chars are escaped cleanly
     SchemaDesc key_schema{};
@@ -255,14 +255,14 @@ TEST_CASE("reflection_snapshot: security_bounds_overflow_and_json_key_escaping")
     key_schema.align = 4u;
     key_schema.fields.push_back(FieldDesc{"a\"b\\c\n", "k"_id, 0u, 4u, FieldKind::I32});
     const i32 v = 7;
-    const Str json = ReflectionCatalog::serialize_json(key_schema, &v);
+    const Str json = ReflectionCatalog::SerializeJson(key_schema, &v);
     CHECK(json == R"({"a\"b\\c\n":7})");
     i32 roundtripped = 0;
-    CHECK(ReflectionCatalog::deserialize_json(key_schema, json, &roundtripped));
+    CHECK(ReflectionCatalog::DeserializeJson(key_schema, json, &roundtripped));
     CHECK(roundtripped == 7);
-    CHECK(!ReflectionCatalog::deserialize_json(key_schema, R"({"a\"b\\c\n":7} trailing)", &roundtripped));
-    CHECK(!ReflectionCatalog::deserialize_json(key_schema, R"({"a\"b\\c\n":99999999999999999})", &roundtripped));
-    CHECK(!ReflectionCatalog::deserialize_json(key_schema, R"([])", &roundtripped));
+    CHECK(!ReflectionCatalog::DeserializeJson(key_schema, R"({"a\"b\\c\n":7} trailing)", &roundtripped));
+    CHECK(!ReflectionCatalog::DeserializeJson(key_schema, R"({"a\"b\\c\n":99999999999999999})", &roundtripped));
+    CHECK(!ReflectionCatalog::DeserializeJson(key_schema, R"([])", &roundtripped));
     SchemaDesc bool_schema{};
     bool_schema.type_id = "BoolComp"_id;
     bool_schema.name = "BoolComp";
@@ -270,8 +270,8 @@ TEST_CASE("reflection_snapshot: security_bounds_overflow_and_json_key_escaping")
     bool_schema.align = 1u;
     bool_schema.fields.push_back(FieldDesc{"flag", "flag"_id, 0u, 1u, FieldKind::Bool});
     u8 flag = 0u;
-    CHECK(!ReflectionCatalog::deserialize_json(bool_schema, R"({"flag":"yes"})", &flag));
-    CHECK(ReflectionCatalog::deserialize_json(bool_schema, R"({"flag":true})", &flag));
+    CHECK(!ReflectionCatalog::DeserializeJson(bool_schema, R"({"flag":"yes"})", &flag));
+    CHECK(ReflectionCatalog::DeserializeJson(bool_schema, R"({"flag":true})", &flag));
     CHECK(flag == 1u);
 
     // 3. Crafted huge-count binary snapshot header fails cleanly without OOM
@@ -281,45 +281,45 @@ TEST_CASE("reflection_snapshot: security_bounds_overflow_and_json_key_escaping")
     std::memcpy(crafted.data(), &magic, sizeof(magic));
     std::memcpy(crafted.data() + 4u, &version, sizeof(version));
     SimWorld dst;
-    CHECK(!load_world_binary(dst.registry(), crafted, &dst.dynamic_storage(), &dst.mod_saves()));
+    CHECK(!LoadWorldBinary(dst.Registry(), crafted, &dst.DynamicStorage(), &dst.ModSaves()));
 }
 
 TEST_CASE("reflection_snapshot: compressed_snpz_and_async_snapshot_saver") {
     SimWorld src;
     for (u32 i = 0; i < 64u; ++i) {
-        const auto e = src.registry().create();
-        src.registry().emplace<Transform>(e, Transform{Vec3{static_cast<f32>(i), 2.0f, 3.0f}});
-        src.registry().emplace<Name>(e, Name{StrID{"entity_" + std::to_string(i)}});
+        const auto e = src.Registry().create();
+        src.Registry().emplace<Transform>(e, Transform{Vec3{static_cast<f32>(i), 2.0f, 3.0f}});
+        src.Registry().emplace<Name>(e, Name{StrID{"entity_" + std::to_string(i)}});
     }
 
-    const WorldSnapshotBinary raw = save_world_binary(src.registry(), &src.dynamic_storage(), &src.mod_saves());
-    const WorldSnapshotBinary comp = save_world_compressed(src.registry(), &src.dynamic_storage(), &src.mod_saves(), 3);
+    const WorldSnapshotBinary raw = SaveWorldBinary(src.Registry(), &src.DynamicStorage(), &src.ModSaves());
+    const WorldSnapshotBinary comp = SaveWorldCompressed(src.Registry(), &src.DynamicStorage(), &src.ModSaves(), 3);
     REQUIRE(!raw.bytes.empty());
     REQUIRE(!comp.bytes.empty());
     CHECK(comp.bytes.size() < raw.bytes.size());
 
     // Compressed SNPZ roundtrips cleanly and legacy uncompressed SNAP is also accepted.
     SimWorld dst1;
-    CHECK(load_world_compressed(dst1.registry(), comp.bytes, &dst1.dynamic_storage(), &dst1.mod_saves()));
-    CHECK(dst1.registry().view<Transform>().size() == 64u);
+    CHECK(LoadWorldCompressed(dst1.Registry(), comp.bytes, &dst1.DynamicStorage(), &dst1.ModSaves()));
+    CHECK(dst1.Registry().view<Transform>().size() == 64u);
 
     SimWorld dst2;
-    CHECK(load_world_compressed(dst2.registry(), raw.bytes, &dst2.dynamic_storage(), &dst2.mod_saves()));
-    CHECK(dst2.registry().view<Transform>().size() == 64u);
+    CHECK(LoadWorldCompressed(dst2.Registry(), raw.bytes, &dst2.DynamicStorage(), &dst2.ModSaves()));
+    CHECK(dst2.Registry().view<Transform>().size() == 64u);
 
     // AsyncSnapshotSaver works in both async and deterministic sync modes.
     core::JobSystem jobs{1u};
     AsyncSnapshotSaver saver{jobs};
     WorldSnapshotBinary async_out;
-    saver.submit(raw, [&](WorldSnapshotBinary out) { async_out = std::move(out); }, true, 3);
-    saver.wait_all();
-    CHECK(saver.pending_count() == 0u);
-    CHECK(saver.stats().completed_saves == 1u);
+    saver.Submit(raw, [&](WorldSnapshotBinary out) { async_out = std::move(out); }, true, 3);
+    saver.WaitAll();
+    CHECK(saver.PendingCount() == 0u);
+    CHECK(saver.Stats().completed_saves == 1u);
     CHECK(async_out.bytes == comp.bytes);
 
     WorldSnapshotBinary sync_out;
-    saver.submit(raw, [&](WorldSnapshotBinary out) { sync_out = std::move(out); }, false, 3);
-    CHECK(saver.stats().completed_saves == 2u);
+    saver.Submit(raw, [&](WorldSnapshotBinary out) { sync_out = std::move(out); }, false, 3);
+    CHECK(saver.Stats().completed_saves == 2u);
     CHECK(sync_out.bytes == comp.bytes);
 }
 

@@ -125,13 +125,13 @@ struct MineCollapse {
 struct BossRules {
     static constexpr u8 kBattleResultVictory = 0x02;
 
-    [[nodiscard]] static MineCollapse mine_collapse(u32 ai_id, u32 encounter_id, u8 step, u16 shared_timer,
-                                                    u8 actor_timer) noexcept;
-    [[nodiscard]] static BossEnemySpec enemy_spec(u32 ai_id, u8 var2 = 0) noexcept;
-    [[nodiscard]] static BossEncounterSpec encounter_spec(u32 encounter_id) noexcept;
-    [[nodiscard]] static BossEndingDecision evaluate_ending(u32 encounter_id, u8 result_flags,
-                                                            u8 current_script_var0) noexcept;
-    [[nodiscard]] static BossEndBattleDecision evaluate_end_battle(u32 encounter_id) noexcept;
+    [[nodiscard]] static bof3::MineCollapse EvaluateMineCollapse(u32 ai_id, u32 encounter_id, u8 step, u16 shared_timer,
+                                                                 u8 actor_timer) noexcept;
+    [[nodiscard]] static BossEnemySpec EnemySpec(u32 ai_id, u8 var2 = 0) noexcept;
+    [[nodiscard]] static BossEncounterSpec EncounterSpec(u32 encounter_id) noexcept;
+    [[nodiscard]] static BossEndingDecision EvaluateEnding(u32 encounter_id, u8 result_flags,
+                                                           u8 current_script_var0) noexcept;
+    [[nodiscard]] static BossEndBattleDecision EvaluateEndBattle(u32 encounter_id) noexcept;
 };
 
 } // namespace bof3

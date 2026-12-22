@@ -41,15 +41,15 @@ struct ActorMotion {
     // Negative or zero velocity contributes nothing but still applies the grid.
     Point (*apply_velocity)(Point, i32 velocity_x, i32 velocity_y) noexcept = [](Point position, i32 velocity_x,
                                                                                  i32 velocity_y) noexcept {
-        constexpr u32 grid_mask = 0xFFFF8000u;
+        constexpr u32 kGridMask = 0xFFFF8000u;
         if (velocity_x > 0) {
             position.x = static_cast<i32>(static_cast<u32>(position.x) + static_cast<u32>(velocity_x));
         }
-        position.x = static_cast<i32>(static_cast<u32>(position.x) & grid_mask);
+        position.x = static_cast<i32>(static_cast<u32>(position.x) & kGridMask);
         if (velocity_y > 0) {
             position.y = static_cast<i32>(static_cast<u32>(position.y) + static_cast<u32>(velocity_y));
         }
-        position.y = static_cast<i32>(static_cast<u32>(position.y) & grid_mask);
+        position.y = static_cast<i32>(static_cast<u32>(position.y) & kGridMask);
         return position;
     };
 
@@ -64,7 +64,7 @@ struct ActorMotion {
         return state;
     };
 
-    [[nodiscard]] bool valid() const noexcept { return apply_velocity && reset; }
+    [[nodiscard]] bool Valid() const noexcept { return apply_velocity && reset; }
 };
 
 } // namespace bof3

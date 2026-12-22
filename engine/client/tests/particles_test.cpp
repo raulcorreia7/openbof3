@@ -41,26 +41,26 @@ TEST_CASE("particles: deterministic spawn and simulation produce bit-identical o
     Xoshiro256PlusPlus rng_a{0xCAFEBABE12345678ULL};
     Xoshiro256PlusPlus rng_b{0xCAFEBABE12345678ULL};
 
-    CHECK(a.emit_from_config(Vec3{1.0f, 2.0f, 3.0f}, 32u, cfg, rng_a) == 32u);
-    CHECK(b.emit_from_config(Vec3{1.0f, 2.0f, 3.0f}, 32u, cfg, rng_b) == 32u);
+    CHECK(a.EmitFromConfig(Vec3{1.0f, 2.0f, 3.0f}, 32u, cfg, rng_a) == 32u);
+    CHECK(b.EmitFromConfig(Vec3{1.0f, 2.0f, 3.0f}, 32u, cfg, rng_b) == 32u);
 
     for (int frame = 0; frame < 60; ++frame) {
-        a.simulate(kDt, cfg, rng_a);
-        b.simulate(kDt, cfg, rng_b);
+        a.Simulate(kDt, cfg, rng_a);
+        b.Simulate(kDt, cfg, rng_b);
     }
 
-    REQUIRE(a.live_count() == b.live_count());
-    REQUIRE(a.live_count() > 0u);
-    for (usize i = 0u; i < a.live_count(); ++i) {
-        CHECK(std::bit_cast<u32>(a.pos_x()[i]) == std::bit_cast<u32>(b.pos_x()[i]));
-        CHECK(std::bit_cast<u32>(a.pos_y()[i]) == std::bit_cast<u32>(b.pos_y()[i]));
-        CHECK(std::bit_cast<u32>(a.pos_z()[i]) == std::bit_cast<u32>(b.pos_z()[i]));
-        CHECK(std::bit_cast<u32>(a.vel_x()[i]) == std::bit_cast<u32>(b.vel_x()[i]));
-        CHECK(std::bit_cast<u32>(a.color_r()[i]) == std::bit_cast<u32>(b.color_r()[i]));
-        CHECK(std::bit_cast<u32>(a.color_g()[i]) == std::bit_cast<u32>(b.color_g()[i]));
-        CHECK(std::bit_cast<u32>(a.color_b()[i]) == std::bit_cast<u32>(b.color_b()[i]));
-        CHECK(std::bit_cast<u32>(a.emissive()[i]) == std::bit_cast<u32>(b.emissive()[i]));
-        CHECK(a.texture_slot()[i] == b.texture_slot()[i]);
+    REQUIRE(a.LiveCount() == b.LiveCount());
+    REQUIRE(a.LiveCount() > 0u);
+    for (usize i = 0u; i < a.LiveCount(); ++i) {
+        CHECK(std::bit_cast<u32>(a.PosX()[i]) == std::bit_cast<u32>(b.PosX()[i]));
+        CHECK(std::bit_cast<u32>(a.PosY()[i]) == std::bit_cast<u32>(b.PosY()[i]));
+        CHECK(std::bit_cast<u32>(a.PosZ()[i]) == std::bit_cast<u32>(b.PosZ()[i]));
+        CHECK(std::bit_cast<u32>(a.VelX()[i]) == std::bit_cast<u32>(b.VelX()[i]));
+        CHECK(std::bit_cast<u32>(a.ColorR()[i]) == std::bit_cast<u32>(b.ColorR()[i]));
+        CHECK(std::bit_cast<u32>(a.ColorG()[i]) == std::bit_cast<u32>(b.ColorG()[i]));
+        CHECK(std::bit_cast<u32>(a.ColorB()[i]) == std::bit_cast<u32>(b.ColorB()[i]));
+        CHECK(std::bit_cast<u32>(a.Emissive()[i]) == std::bit_cast<u32>(b.Emissive()[i]));
+        CHECK(a.TextureSlot()[i] == b.TextureSlot()[i]);
     }
 }
 
@@ -68,29 +68,29 @@ TEST_CASE("particles: swap-and-pop compaction and capacity clamping") {
     ParticlePool pool;
     pool.reserve(3u);
     CHECK(pool.capacity() == 3u);
-    CHECK(pool.live_count() == 0u);
+    CHECK(pool.LiveCount() == 0u);
 
-    CHECK(!pool.spawn(Vec3{0.0f}, Vec3{0.0f}, 0.0f, 1.0f, 1.0f, kWhite, 0.0f, 1u));
-    CHECK(pool.spawn(Vec3{1.0f, 0.0f, 0.0f}, Vec3{0.0f}, 10.0f, 1.0f, 1.0f, kWhite, 0.0f, 10u));
-    CHECK(pool.spawn(Vec3{2.0f, 0.0f, 0.0f}, Vec3{0.0f}, 0.1f, 1.0f, 1.0f, kWhite, 0.0f, 20u));
-    CHECK(pool.spawn(Vec3{3.0f, 0.0f, 0.0f}, Vec3{0.0f}, 10.0f, 1.0f, 1.0f, kWhite, 0.0f, 30u));
-    CHECK(!pool.spawn(Vec3{4.0f, 0.0f, 0.0f}, Vec3{0.0f}, 10.0f, 1.0f, 1.0f, kWhite, 0.0f, 40u));
-    REQUIRE(pool.live_count() == 3u);
+    CHECK(!pool.Spawn(Vec3{0.0f}, Vec3{0.0f}, 0.0f, 1.0f, 1.0f, kWhite, 0.0f, 1u));
+    CHECK(pool.Spawn(Vec3{1.0f, 0.0f, 0.0f}, Vec3{0.0f}, 10.0f, 1.0f, 1.0f, kWhite, 0.0f, 10u));
+    CHECK(pool.Spawn(Vec3{2.0f, 0.0f, 0.0f}, Vec3{0.0f}, 0.1f, 1.0f, 1.0f, kWhite, 0.0f, 20u));
+    CHECK(pool.Spawn(Vec3{3.0f, 0.0f, 0.0f}, Vec3{0.0f}, 10.0f, 1.0f, 1.0f, kWhite, 0.0f, 30u));
+    CHECK(!pool.Spawn(Vec3{4.0f, 0.0f, 0.0f}, Vec3{0.0f}, 10.0f, 1.0f, 1.0f, kWhite, 0.0f, 40u));
+    REQUIRE(pool.LiveCount() == 3u);
 
     EmitterConfig cfg{};
     cfg.gravity = Vec3{0.0f};
     Xoshiro256PlusPlus rng{42u};
-    pool.simulate(0.2f, cfg, rng);
+    pool.Simulate(0.2f, cfg, rng);
 
-    REQUIRE(pool.live_count() == 2u);
+    REQUIRE(pool.LiveCount() == 2u);
     // Particle at slot 1 expired and must be replaced by former last slot (texture 30).
-    CHECK(pool.texture_slot()[0] == 10u);
-    CHECK(pool.texture_slot()[1] == 30u);
-    CHECK(pool.pos_x()[0] == doctest::Approx(1.0f));
-    CHECK(pool.pos_x()[1] == doctest::Approx(3.0f));
+    CHECK(pool.TextureSlot()[0] == 10u);
+    CHECK(pool.TextureSlot()[1] == 30u);
+    CHECK(pool.PosX()[0] == doctest::Approx(1.0f));
+    CHECK(pool.PosX()[1] == doctest::Approx(3.0f));
 
     pool.clear();
-    CHECK(pool.live_count() == 0u);
+    CHECK(pool.LiveCount() == 0u);
     CHECK(pool.capacity() == 3u);
 }
 
@@ -109,18 +109,17 @@ TEST_CASE("particles: Oklab vs Linear gradient interpolation over lifetime") {
     pool_lin.reserve(1u);
     pool_ok.reserve(1u);
 
-    REQUIRE(pool_lin.spawn(Vec3{0.0f}, Vec3{0.0f}, 1.0f, 1.0f, 1.0f, cfg_lin.start_color, 0.0f, 0u));
-    REQUIRE(pool_ok.spawn(Vec3{0.0f}, Vec3{0.0f}, 1.0f, 1.0f, 1.0f, cfg_ok.start_color, 0.0f, 0u));
+    REQUIRE(pool_lin.Spawn(Vec3{0.0f}, Vec3{0.0f}, 1.0f, 1.0f, 1.0f, cfg_lin.start_color, 0.0f, 0u));
+    REQUIRE(pool_ok.Spawn(Vec3{0.0f}, Vec3{0.0f}, 1.0f, 1.0f, 1.0f, cfg_ok.start_color, 0.0f, 0u));
 
     Xoshiro256PlusPlus rng{7u};
-    pool_lin.simulate(0.5f, cfg_lin, rng);
-    pool_ok.simulate(0.5f, cfg_ok, rng);
+    pool_lin.Simulate(0.5f, cfg_lin, rng);
+    pool_ok.Simulate(0.5f, cfg_ok, rng);
 
-    const LinearColor got_lin{pool_lin.color_r()[0], pool_lin.color_g()[0], pool_lin.color_b()[0],
-                              pool_lin.color_a()[0]};
-    const LinearColor got_ok{pool_ok.color_r()[0], pool_ok.color_g()[0], pool_ok.color_b()[0], pool_ok.color_a()[0]};
-    const LinearColor exp_lin = mix_linear(cfg_lin.start_color, cfg_lin.end_color, 0.5f);
-    const LinearColor exp_ok = mix_oklab(cfg_ok.start_color, cfg_ok.end_color, 0.5f);
+    const LinearColor got_lin{pool_lin.ColorR()[0], pool_lin.ColorG()[0], pool_lin.ColorB()[0], pool_lin.ColorA()[0]};
+    const LinearColor got_ok{pool_ok.ColorR()[0], pool_ok.ColorG()[0], pool_ok.ColorB()[0], pool_ok.ColorA()[0]};
+    const LinearColor exp_lin = MixLinear(cfg_lin.start_color, cfg_lin.end_color, 0.5f);
+    const LinearColor exp_ok = MixOklab(cfg_ok.start_color, cfg_ok.end_color, 0.5f);
 
     CHECK(got_lin.r == doctest::Approx(exp_lin.r).epsilon(1e-5f));
     CHECK(got_lin.g == doctest::Approx(exp_lin.g).epsilon(1e-5f));
@@ -136,13 +135,13 @@ TEST_CASE("particles: Oklab vs Linear gradient interpolation over lifetime") {
 TEST_CASE("particles: billboard emission count and descending camera depth sort") {
     ParticlePool pool;
     pool.reserve(4u);
-    REQUIRE(pool.spawn(Vec3{0.0f, 0.0f, 2.0f}, Vec3{0.0f}, 5.0f, 1.0f, 1.0f, kWhite, 0.0f, 1u));
-    REQUIRE(pool.spawn(Vec3{0.0f, 0.0f, 10.0f}, Vec3{0.0f}, 5.0f, 2.0f, 2.0f, kWhite, 0.0f, 2u));
-    REQUIRE(pool.spawn(Vec3{3.0f, 4.0f, 0.0f}, Vec3{0.0f}, 5.0f, 0.5f, 0.5f, kWhite, 0.0f, 3u));
+    REQUIRE(pool.Spawn(Vec3{0.0f, 0.0f, 2.0f}, Vec3{0.0f}, 5.0f, 1.0f, 1.0f, kWhite, 0.0f, 1u));
+    REQUIRE(pool.Spawn(Vec3{0.0f, 0.0f, 10.0f}, Vec3{0.0f}, 5.0f, 2.0f, 2.0f, kWhite, 0.0f, 2u));
+    REQUIRE(pool.Spawn(Vec3{3.0f, 4.0f, 0.0f}, Vec3{0.0f}, 5.0f, 0.5f, 0.5f, kWhite, 0.0f, 3u));
 
     std::vector<SpriteInstance> sprites;
     sprites.reserve(4u);
-    pool.emit_billboards(Vec3{0.0f, 0.0f, 0.0f}, sprites);
+    pool.EmitBillboards(Vec3{0.0f, 0.0f, 0.0f}, sprites);
 
     REQUIRE(sprites.size() == 3u);
     CHECK(sprites[0].bindless_texture == 2u);
@@ -179,18 +178,18 @@ TEST_CASE("particles: zero heap allocations during 120 steady-state frames") {
 
     // Warmup
     for (int w = 0; w < 10; ++w) {
-        pool.simulate(1.0f / 60.0f, cfg, rng);
-        pool.emit_billboards(camera, billboards);
+        pool.Simulate(1.0f / 60.0f, cfg, rng);
+        pool.EmitBillboards(camera, billboards);
     }
 
     fixtures::AllocationCounter counter;
     usize emitted_total = 0u;
     for (int frame = 0; frame < 120; ++frame) {
-        pool.simulate(1.0f / 60.0f, cfg, rng);
-        pool.emit_billboards(camera, billboards);
+        pool.Simulate(1.0f / 60.0f, cfg, rng);
+        pool.EmitBillboards(camera, billboards);
         emitted_total += billboards.size();
     }
-    const u64 allocs = counter.finish();
+    const u64 allocs = counter.Finish();
 
     CHECK(emitted_total > 0u);
     REQUIRE_MESSAGE(allocs == 0u, "steady-state particle simulation/emission performed heap allocations!");

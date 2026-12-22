@@ -22,7 +22,7 @@ struct LiftOps {
     void (*wrap_lift_scroll)(void* user){};
 };
 
-inline void step_caer_xhan_lift_ride(Host& h, const LiftOps& ops) noexcept {
+inline void StepCaerXhanLiftRide(Host& h, const LiftOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 15u:
         if (h.window_busy(h.user) == 0u) {
@@ -70,12 +70,12 @@ inline void step_caer_xhan_lift_ride(Host& h, const LiftOps& ops) noexcept {
     }
 }
 
-inline void step_caer_xhan_lift_end(Host& h, const LiftOps& ops) noexcept {
+inline void StepCaerXhanLiftEnd(Host& h, const LiftOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 20u:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
-            wait_message(h, kMsgLiftEnd, 21u);
+            WaitMessage(h, kMsgLiftEnd, 21u);
         }
         break;
     case 21u:
@@ -85,7 +85,7 @@ inline void step_caer_xhan_lift_end(Host& h, const LiftOps& ops) noexcept {
         break;
     case 22u:
         h.vars->bytes[3] = 0x20u;
-        h.area_change(h.user, static_cast<i32>(kAreaMyriaStationWorkers), tile_coord(40), tile_coord(99), 0x8A);
+        h.area_change(h.user, static_cast<i32>(kAreaMyriaStationWorkers), TileCoord(40), TileCoord(99), 0x8A);
         h.set_entry_mode(h.user, kSlotNone);
         h.set_request_type(h.user, kSlotNone);
         h.set_prev_selection(h.user, kSlotNone);
@@ -103,7 +103,7 @@ inline void step_caer_xhan_lift_end(Host& h, const LiftOps& ops) noexcept {
         if (h.vars->bytes[3] == 0x31u && ops.emi_ready(h.user) != 0u) {
             h.vars->bytes[3] = static_cast<u8>(h.vars->bytes[3] + 1u);
             h.set_flag(h.user, 0x11u);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
@@ -111,12 +111,12 @@ inline void step_caer_xhan_lift_end(Host& h, const LiftOps& ops) noexcept {
     }
 }
 
-inline void step_caer_xhan_lift_setup(Host& h, const LiftOps& ops) noexcept {
+inline void StepCaerXhanLiftSetup(Host& h, const LiftOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.vars->bytes[0] = 0u;
         h.set_flag(h.user, 0x10u);
-        h.area_change(h.user, static_cast<i32>(kAreaCaerXhanLiftArea), tile_coord(24), tile_half_coord(38),
+        h.area_change(h.user, static_cast<i32>(kAreaCaerXhanLiftArea), TileCoord(24), TileHalfCoord(38),
                       kAreaEntryLoad | kFacingUpRight);
         h.cursor->sub_step = 1u;
         break;
@@ -127,7 +127,7 @@ inline void step_caer_xhan_lift_setup(Host& h, const LiftOps& ops) noexcept {
         break;
     case 2u:
         if (h.vars->bytes[0] == 2u && ops.spawn_lift_camera(h.user, -0x2AA, static_cast<i16>(kAngle45), 0x98u) != 0u) {
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
@@ -135,9 +135,9 @@ inline void step_caer_xhan_lift_setup(Host& h, const LiftOps& ops) noexcept {
     }
 }
 
-inline void step_caer_xhan_lift(Host& h, const LiftOps& ops) noexcept {
+inline void StepCaerXhanLift(Host& h, const LiftOps& ops) noexcept {
     if (h.cursor->sub_step <= 2u) {
-        step_caer_xhan_lift_setup(h, ops);
+        StepCaerXhanLiftSetup(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -154,7 +154,7 @@ inline void step_caer_xhan_lift(Host& h, const LiftOps& ops) noexcept {
     case 12u:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
-            wait_message(h, kMsgLiftPrompt, 13u);
+            WaitMessage(h, kMsgLiftPrompt, 13u);
         }
         break;
     case 13u:
@@ -164,7 +164,7 @@ inline void step_caer_xhan_lift(Host& h, const LiftOps& ops) noexcept {
         break;
     case 14u:
         ops.set_scene_event_flag(h.user, 0x46u);
-        h.area_change(h.user, static_cast<i32>(kAreaCaerXhanLiftRide), tile_coord(28), tile_coord(12),
+        h.area_change(h.user, static_cast<i32>(kAreaCaerXhanLiftRide), TileCoord(28), TileCoord(12),
                       kAreaEntryLoad | kFacingUpLeft);
         h.set_entry_mode(h.user, kSlotNone);
         h.set_request_type(h.user, kSlotNone);
@@ -173,9 +173,9 @@ inline void step_caer_xhan_lift(Host& h, const LiftOps& ops) noexcept {
         break;
     default:
         if (h.cursor->sub_step <= 19u) {
-            step_caer_xhan_lift_ride(h, ops);
+            StepCaerXhanLiftRide(h, ops);
         } else {
-            step_caer_xhan_lift_end(h, ops);
+            StepCaerXhanLiftEnd(h, ops);
         }
         break;
     }

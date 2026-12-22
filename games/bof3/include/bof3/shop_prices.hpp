@@ -14,18 +14,18 @@ struct ShopDiscounts {
 };
 
 // A participating shop applies the flier instead of stacking both discounts.
-[[nodiscard]] constexpr u32 shop_price_percent(ShopDiscounts discounts) noexcept {
+[[nodiscard]] constexpr u32 ShopPricePercent(ShopDiscounts discounts) noexcept {
     if (discounts.flier && discounts.accepts_flier) return 70;
     return discounts.coupons ? 80u : 100u;
 }
 
-[[nodiscard]] constexpr i64 shop_buy_price(i64 base, u32 percent) noexcept {
+[[nodiscard]] constexpr i64 ShopBuyPrice(i64 base, u32 percent) noexcept {
     if (base < 0 || percent > 100u) return -1;
     const auto pct = static_cast<i64>(percent);
     return std::max<i64>(1, (base / 100) * pct + (base % 100) * pct / 100);
 }
 
-[[nodiscard]] constexpr i64 shop_sell_price(i64 base, u32 category, u32 item, bool antique) noexcept {
+[[nodiscard]] constexpr i64 ShopSellPrice(i64 base, u32 category, u32 item, bool antique) noexcept {
     if (base < 0) return -1;
     if (antique && category == 0u && item >= 43u && item <= 54u) {
         if (base > std::numeric_limits<i64>::max() / 50) return -1;
@@ -37,30 +37,30 @@ struct ShopDiscounts {
 enum class ShopReply : i8 { Reject = -1, Wait, Accept };
 enum class ShopSide : u8 { Buy, Sell };
 
-[[nodiscard]] constexpr ShopReply shop_reply(bool yes, bool confirm, bool cancel) noexcept {
+[[nodiscard]] constexpr ShopReply ShopReply(bool yes, bool confirm, bool cancel) noexcept {
     if (confirm) return yes ? ShopReply::Accept : ShopReply::Reject;
     return cancel ? ShopReply::Reject : ShopReply::Wait;
 }
 
-[[nodiscard]] constexpr i64 shop_trade_delta(ShopSide side, i32 price, u32 count) noexcept {
+[[nodiscard]] constexpr i64 ShopTradeDelta(ShopSide side, i32 price, u32 count) noexcept {
     const auto value = static_cast<i64>(price) * count;
     return side == ShopSide::Buy ? -value : value;
 }
 
-[[nodiscard]] constexpr bool shop_offer_equip(bool offers, bool equipment, bool fishing_gear) noexcept {
+[[nodiscard]] constexpr bool ShopOfferEquip(bool offers, bool equipment, bool fishing_gear) noexcept {
     return offers && equipment && !fishing_gear;
 }
 
 // The stock list, checkout and resale screens consult the same world rules.
 struct ShopPrices {
-    decltype(&shop_price_percent) percent{shop_price_percent};
-    decltype(&shop_buy_price) buy{shop_buy_price};
-    decltype(&shop_sell_price) sell{shop_sell_price};
-    decltype(&shop_reply) reply{shop_reply};
-    decltype(&shop_trade_delta) trade_delta{shop_trade_delta};
-    decltype(&shop_offer_equip) offer_equip{shop_offer_equip};
+    decltype(&ShopPricePercent) percent{ShopPricePercent};
+    decltype(&ShopBuyPrice) buy{ShopBuyPrice};
+    decltype(&ShopSellPrice) sell{ShopSellPrice};
+    decltype(&ShopReply) reply{ShopReply};
+    decltype(&ShopTradeDelta) trade_delta{ShopTradeDelta};
+    decltype(&ShopOfferEquip) offer_equip{ShopOfferEquip};
 
-    [[nodiscard]] bool valid() const noexcept { return percent && buy && sell && reply && trade_delta && offer_equip; }
+    [[nodiscard]] bool Valid() const noexcept { return percent && buy && sell && reply && trade_delta && offer_equip; }
 };
 
 } // namespace bof3

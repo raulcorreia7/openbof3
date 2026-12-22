@@ -5,7 +5,7 @@ namespace bof3 {
 
 namespace {
 
-usize find_free_slot(const u8* flags_base, usize stride, usize count, u8 in_use_mask) noexcept {
+usize FindFreeSlot(const u8* flags_base, usize stride, usize count, u8 in_use_mask) noexcept {
     if (flags_base == nullptr || stride == 0u) {
         return BMagicRules::kNoSlotWide;
     }
@@ -17,32 +17,32 @@ usize find_free_slot(const u8* flags_base, usize stride, usize count, u8 in_use_
     return BMagicRules::kNoSlotWide;
 }
 
-void mark_slot(u8* flags_base, usize stride, usize index, u8 in_use_mask) noexcept {
+void MarkSlot(u8* flags_base, usize stride, usize index, u8 in_use_mask) noexcept {
     auto& flags = flags_base[index * stride];
     flags = static_cast<u8>(flags | in_use_mask);
 }
 
 } // namespace
 
-u8 BMagicRules::alloc_free_slot(u8* flags_base, usize stride, usize count, u8 in_use_mask) noexcept {
-    const auto index = find_free_slot(flags_base, stride, count, in_use_mask);
+u8 BMagicRules::AllocFreeSlot(u8* flags_base, usize stride, usize count, u8 in_use_mask) noexcept {
+    const auto index = FindFreeSlot(flags_base, stride, count, in_use_mask);
     if (index >= static_cast<usize>(kNoSlot)) {
         return kNoSlot;
     }
-    mark_slot(flags_base, stride, index, in_use_mask);
+    MarkSlot(flags_base, stride, index, in_use_mask);
     return static_cast<u8>(index);
 }
 
-usize BMagicRules::alloc_free_slot_wide(u8* flags_base, usize stride, usize count, u8 in_use_mask) noexcept {
-    const auto index = find_free_slot(flags_base, stride, count, in_use_mask);
+usize BMagicRules::AllocFreeSlotWide(u8* flags_base, usize stride, usize count, u8 in_use_mask) noexcept {
+    const auto index = FindFreeSlot(flags_base, stride, count, in_use_mask);
     if (index == kNoSlotWide) {
         return kNoSlotWide;
     }
-    mark_slot(flags_base, stride, index, in_use_mask);
+    MarkSlot(flags_base, stride, index, in_use_mask);
     return index;
 }
 
-bool BMagicRules::step_countdown_advance(u8& count, u8& mode, u8 reload_count) noexcept {
+bool BMagicRules::StepCountdownAdvance(u8& count, u8& mode, u8 reload_count) noexcept {
     count = static_cast<u8>(count - 1u);
     if (count != 0u) {
         return false;
@@ -52,8 +52,7 @@ bool BMagicRules::step_countdown_advance(u8& count, u8& mode, u8 reload_count) n
     return true;
 }
 
-BMagicPaletteFadeStep BMagicRules::step_palette_fade(BMagicPaletteFadeDirection direction, u8& count,
-                                                     u8& mode) noexcept {
+BMagicPaletteFadeStep BMagicRules::StepPaletteFade(BMagicPaletteFadeDirection direction, u8& count, u8& mode) noexcept {
     BMagicPaletteFadeStep result{};
     result.delta = (direction == BMagicPaletteFadeDirection::Brighten) ? i8{1} : i8{-1};
     count = static_cast<u8>(count - 1u);
@@ -64,7 +63,7 @@ BMagicPaletteFadeStep BMagicRules::step_palette_fade(BMagicPaletteFadeDirection 
     return result;
 }
 
-bool BMagicRules::step_wait_below_threshold(u8 live_count, u8 threshold, u8& arg_count, u8& mode) noexcept {
+bool BMagicRules::StepWaitBelowThreshold(u8 live_count, u8 threshold, u8& arg_count, u8& mode) noexcept {
     if (live_count >= threshold) {
         return false;
     }
@@ -73,11 +72,11 @@ bool BMagicRules::step_wait_below_threshold(u8 live_count, u8 threshold, u8& arg
     return true;
 }
 
-u8 BMagicRules::sparkle_launch_delay(u8 delay_step, u8 index) noexcept {
+u8 BMagicRules::SparkleLaunchDelay(u8 delay_step, u8 index) noexcept {
     return static_cast<u8>((delay_step * static_cast<u8>(index >> 2u)) + 1u);
 }
 
-BMagicRingSpec BMagicRules::ring_spec(BMagicRingSpell spell) noexcept {
+BMagicRingSpec BMagicRules::RingSpec(BMagicRingSpell spell) noexcept {
     switch (spell) {
     case BMagicRingSpell::Ebonfire:
         return {.effect_id = 52u,
@@ -97,7 +96,7 @@ BMagicRingSpec BMagicRules::ring_spec(BMagicRingSpell spell) noexcept {
     return {};
 }
 
-bool BMagicRules::step_ring_expand(u8& radius_step, u8& shade_level, u8& mode, u8 expand_limit) noexcept {
+bool BMagicRules::StepRingExpand(u8& radius_step, u8& shade_level, u8& mode, u8 expand_limit) noexcept {
     radius_step = static_cast<u8>(radius_step + 1u);
     shade_level = static_cast<u8>(shade_level + 1u);
     if (radius_step == expand_limit) {
@@ -107,7 +106,7 @@ bool BMagicRules::step_ring_expand(u8& radius_step, u8& shade_level, u8& mode, u
     return false;
 }
 
-bool BMagicRules::step_ring_end(u8 live_rings, u8& radius_step, u8& shade_level) noexcept {
+bool BMagicRules::StepRingEnd(u8 live_rings, u8& radius_step, u8& shade_level) noexcept {
     if (live_rings < 4u && radius_step != 0u) {
         radius_step = static_cast<u8>(radius_step - 1u);
     }
@@ -117,7 +116,7 @@ bool BMagicRules::step_ring_end(u8 live_rings, u8& radius_step, u8& shade_level)
     return shade_level == 0u && live_rings == 0u;
 }
 
-BMagicBuffSpec BMagicRules::buff_spec(BMagicBuffSpell spell) noexcept {
+BMagicBuffSpec BMagicRules::BuffSpec(BMagicBuffSpell spell) noexcept {
     switch (spell) {
     case BMagicBuffSpell::Celerity:
         return {.effect_id = 74u,
@@ -159,7 +158,7 @@ BMagicBuffSpec BMagicRules::buff_spec(BMagicBuffSpell spell) noexcept {
     return {};
 }
 
-BMagicBuffChildInit BMagicRules::buff_child_init(BMagicBuffSpell spell, u8 index) noexcept {
+BMagicBuffChildInit BMagicRules::BuffChildInit(BMagicBuffSpell spell, u8 index) noexcept {
     switch (spell) {
     case BMagicBuffSpell::Celerity:
         return {.param_timer = static_cast<u8>(index * 8u),
@@ -188,8 +187,8 @@ BMagicBuffChildInit BMagicRules::buff_child_init(BMagicBuffSpell spell, u8 index
     return {};
 }
 
-BMagicBuffSpikeSpinStep BMagicRules::step_buff_spike_spin(i32& var0, i32& var1, i32& var2, i32& var5, u8& arg_count,
-                                                          u8& timer, u8 param_timer, u8& step) noexcept {
+BMagicBuffSpikeSpinStep BMagicRules::StepBuffSpikeSpin(i32& var0, i32& var1, i32& var2, i32& var5, u8& arg_count,
+                                                       u8& timer, u8 param_timer, u8& step) noexcept {
     BMagicBuffSpikeSpinStep result{};
     result.glow_mask = (var0 == 4 && timer < 5u) ? 0x40u : 0x18u;
     if (var0 < 4) {
@@ -213,8 +212,8 @@ BMagicBuffSpikeSpinStep BMagicRules::step_buff_spike_spin(i32& var0, i32& var1, 
     return result;
 }
 
-BMagicBuffSpikeOrbitStep BMagicRules::step_buff_spike_orbit(i32 var0, i32& var1, u8& arg_count, u8& param_timer,
-                                                            u8& timer) noexcept {
+BMagicBuffSpikeOrbitStep BMagicRules::StepBuffSpikeOrbit(i32 var0, i32& var1, u8& arg_count, u8& param_timer,
+                                                         u8& timer) noexcept {
     var1 += 4;
     arg_count = static_cast<u8>(arg_count + static_cast<u8>(var0));
     param_timer = static_cast<u8>(param_timer + 2u);
@@ -225,7 +224,7 @@ BMagicBuffSpikeOrbitStep BMagicRules::step_buff_spike_orbit(i32 var0, i32& var1,
     return {.angle = angle, .radius = radius, .finished = (timer == 0x10u)};
 }
 
-u8 BMagicRules::bolt_child_effect_id(BMagicBoltSpell spell) noexcept {
+u8 BMagicRules::BoltChildEffectId(BMagicBoltSpell spell) noexcept {
     switch (spell) {
     case BMagicBoltSpell::Jolt:
         return 20u;
@@ -235,8 +234,8 @@ u8 BMagicRules::bolt_child_effect_id(BMagicBoltSpell spell) noexcept {
     return 0u;
 }
 
-bool BMagicRules::step_countdown_pick_random(u8& arg_count, u8& param_timer, u8& timer, u8& step,
-                                             u8 random_nibble) noexcept {
+bool BMagicRules::StepCountdownPickRandom(u8& arg_count, u8& param_timer, u8& timer, u8& step,
+                                          u8 random_nibble) noexcept {
     arg_count = static_cast<u8>(arg_count - 1u);
     if (arg_count != 0u) {
         return false;
@@ -248,7 +247,7 @@ bool BMagicRules::step_countdown_pick_random(u8& arg_count, u8& param_timer, u8&
     return true;
 }
 
-bool BMagicRules::step_bolt_rise(u8& param_timer, u8& timer, u8& arg_count, u8& step) noexcept {
+bool BMagicRules::StepBoltRise(u8& param_timer, u8& timer, u8& arg_count, u8& step) noexcept {
     param_timer = static_cast<u8>(param_timer + 1u);
     timer = static_cast<u8>(timer + 4u);
     if (timer != 16u) {
@@ -259,7 +258,7 @@ bool BMagicRules::step_bolt_rise(u8& param_timer, u8& timer, u8& arg_count, u8& 
     return true;
 }
 
-bool BMagicRules::step_release_target(u8& param_timer, u8& arg_count, u8& step) noexcept {
+bool BMagicRules::StepReleaseTarget(u8& param_timer, u8& arg_count, u8& step) noexcept {
     param_timer = static_cast<u8>(param_timer + 1u);
     arg_count = static_cast<u8>(arg_count - 1u);
     if (arg_count != 0u) {
@@ -269,11 +268,11 @@ bool BMagicRules::step_release_target(u8& param_timer, u8& arg_count, u8& step) 
     return true;
 }
 
-u8 BMagicRules::target_battler_id(bool enemy_side, u8 sub_battler) noexcept {
+u8 BMagicRules::TargetBattlerId(bool enemy_side, u8 sub_battler) noexcept {
     return enemy_side ? static_cast<u8>(sub_battler + 3u) : sub_battler;
 }
 
-BMagicGroupHealSpec BMagicRules::group_heal_spec(BMagicGroupHealSpell spell) noexcept {
+BMagicGroupHealSpec BMagicRules::GroupHealSpec(BMagicGroupHealSpell spell) noexcept {
     switch (spell) {
     case BMagicGroupHealSpell::Vitalize:
         return {.fade_handler_id = 0x26u, .task_variant = 0u, .stagger_frames = 28u};
@@ -283,7 +282,7 @@ BMagicGroupHealSpec BMagicRules::group_heal_spec(BMagicGroupHealSpell spell) noe
     return {};
 }
 
-bool BMagicRules::should_finish_on_zero_tick(u8 live_count, u8 busy_count) noexcept {
+bool BMagicRules::ShouldFinishOnZeroTick(u8 live_count, u8 busy_count) noexcept {
     return live_count == 0u && busy_count == 0u;
 }
 

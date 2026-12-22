@@ -18,7 +18,7 @@ struct WalkStep {
         u32 ticks{16};
         i32 max_step{64}, max_drop{128};
 
-        [[nodiscard]] constexpr u32 duration(Facing facing, u32 rate, bool wide = false) const noexcept {
+        [[nodiscard]] constexpr u32 Duration(Facing facing, u32 rate, bool wide = false) const noexcept {
             if (!rate || facing >= Facing::None) return 0;
             const bool long_step = facing == Facing::NorthEast || facing == Facing::SouthWest;
             const auto time = u64{ticks} * (long_step ? 2u : 1u) / rate;
@@ -67,7 +67,7 @@ struct WalkStep {
     };
 
     Decision (*advance)(Rules, Attempt, Effects) = [](Rules rule, Attempt input, Effects effect) -> Decision {
-        const u32 ticks = rule.duration(input.facing, input.rate);
+        const u32 ticks = rule.Duration(input.facing, input.rate);
         if (!ticks) return {Action::Blocked};
         const auto distance = u64{ticks} * input.rate * (input.wide ? 2u : 1u);
         if (distance > std::numeric_limits<u32>::max()) return {Action::Blocked};

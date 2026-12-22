@@ -7,9 +7,9 @@
 
 namespace client::detail {
 
-[[nodiscard]] f32 measure_text(StrView text, f32 font_px) noexcept;
-[[nodiscard]] Str fit_text(StrView text, f32 max_px, f32 font_px);
-[[nodiscard]] f32 centered_text_y(f32 center_y, f32 font_px) noexcept;
+[[nodiscard]] f32 MeasureText(StrView text, f32 font_px) noexcept;
+[[nodiscard]] Str FitText(StrView text, f32 max_px, f32 font_px);
+[[nodiscard]] f32 CenteredTextY(f32 center_y, f32 font_px) noexcept;
 
 struct HintPlacement {
     StrView text;
@@ -62,10 +62,10 @@ struct DrawerMetrics {
     HintLayout hints{};
 };
 
-bool init_metrics(f32 width, f32 height, DrawerMetrics& m) noexcept;
-void fit_metrics(DrawerMetrics& m, bool has_status) noexcept;
+bool InitMetrics(f32 width, f32 height, DrawerMetrics& m) noexcept;
+void FitMetrics(DrawerMetrics& m, bool has_status) noexcept;
 
-void build_mod_menu_draw_list(std::vector<sim::RenderQuad2D>& quads, std::vector<sim::RenderLabel>& labels,
-                              const ModMenuPage& page, StrView status, u32 physical_width, u32 physical_height);
+void BuildModMenuDrawList(std::vector<sim::RenderQuad2D>& quads, std::vector<sim::RenderLabel>& labels,
+                          const ModMenuPage& page, StrView status, u32 physical_width, u32 physical_height);
 
 } // namespace client::detail

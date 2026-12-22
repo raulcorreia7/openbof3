@@ -18,16 +18,16 @@
 namespace bof3 {
 namespace {
 
-consteval auto build_chapter_triggers() {
+consteval auto BuildChapterTriggers() {
     using namespace triggers;
 
     // Direct queries use declaration order. Spawned entities use the same
     // priority even when the registry iterates in a different order.
-    constexpr auto count = MineTriggers::defaults.size() + WoodsTriggers::defaults.size() +
-                           std::size(kChildhoodTriggers) + std::size(kScena08Triggers) + std::size(kScena09Triggers) +
-                           std::size(kScena10Triggers) + std::size(kScena11Triggers) + std::size(kScena12Triggers) +
-                           std::size(kScena13Triggers) + std::size(kScena14Triggers) + std::size(kScena15Triggers);
-    std::array<FieldTrigger, count> list{};
+    constexpr auto kCount = MineTriggers::kDefaults.size() + WoodsTriggers::kDefaults.size() +
+                            std::size(kChildhoodTriggers) + std::size(kScena08Triggers) + std::size(kScena09Triggers) +
+                            std::size(kScena10Triggers) + std::size(kScena11Triggers) + std::size(kScena12Triggers) +
+                            std::size(kScena13Triggers) + std::size(kScena14Triggers) + std::size(kScena15Triggers);
+    std::array<FieldTrigger, kCount> list{};
     u32 order = 0;
     const auto add = [&](FieldTrigger trigger) {
         trigger.priority = order;
@@ -38,12 +38,12 @@ consteval auto build_chapter_triggers() {
     };
 
     // SCENA00 uses the same columns and conditions as the campaign's step handler.
-    for (const auto& rule : MineTriggers::defaults) {
+    for (const auto& rule : MineTriggers::kDefaults) {
         add({.chapter = 0,
              .area = rule.area,
-             .x = AxisRange::cell(rule.column),
-             .required_flags = rule.required ? flag_bit(rule.flag) : 0u,
-             .forbidden_flags = rule.required ? 0u : flag_bit(rule.flag),
+             .x = AxisRange::Cell(rule.column),
+             .required_flags = rule.required ? FlagBit(rule.flag) : 0u,
+             .forbidden_flags = rule.required ? 0u : FlagBit(rule.flag),
              .required_room = rule.room,
              .phase = TriggerPhase::Step,
              .effect = {.scene = rule.effect.scene,
@@ -52,7 +52,7 @@ consteval auto build_chapter_triggers() {
     }
 
     // SCENA01 uses the campaign's step and cell rules.
-    for (const auto& rule : WoodsTriggers::defaults) {
+    for (const auto& rule : WoodsTriggers::kDefaults) {
         const auto& hit = rule.effect;
         add({.chapter = 1,
              .area = rule.area,
@@ -61,7 +61,7 @@ consteval auto build_chapter_triggers() {
              .required_flags = rule.required,
              .forbidden_flags = rule.forbidden,
              .phase = rule.facing < 0 ? TriggerPhase::Step : TriggerPhase::CellInteract,
-             .facing_mask = rule.facing < 0 ? kFacingAny : facing_bit(static_cast<u32>(rule.facing)),
+             .facing_mask = rule.facing < 0 ? kFacingAny : FacingBit(static_cast<u32>(rule.facing)),
              .effect = {.scene = hit.scene,
                         .sub_step = hit.sub_step,
                         .warp_area = hit.warp_area,
@@ -93,9 +93,9 @@ consteval auto build_chapter_triggers() {
 
 } // namespace
 
-std::span<const FieldTrigger> all_chapter_triggers() noexcept {
-    static constexpr auto table = build_chapter_triggers();
-    return table;
+std::span<const FieldTrigger> AllChapterTriggers() noexcept {
+    static constexpr auto kTable = BuildChapterTriggers();
+    return kTable;
 }
 
 } // namespace bof3

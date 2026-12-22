@@ -50,7 +50,7 @@ struct ProjectedQuad {
     f32 mean_cam_z = 0.0f;
 };
 
-[[nodiscard]] inline BlendMode blend_from_abr(bool semi, u8 abr) noexcept {
+[[nodiscard]] inline BlendMode BlendFromAbr(bool semi, u8 abr) noexcept {
     if (!semi) return BlendMode::Alpha;
     switch (abr & kAbrModeMask) {
     case kAbrAdditive:
@@ -64,17 +64,17 @@ struct ProjectedQuad {
     }
 }
 
-[[nodiscard]] inline bool gate_active(const FieldStory& story, u16 gate, u32 initial_chapter, u32 room) {
+[[nodiscard]] inline bool GateActive(const FieldStory& story, u16 gate, u32 initial_chapter, u32 room) {
     if (gate == kGateAlwaysOnA || gate == kGateAlwaysOnB) return true;
     if (gate == kGateAlwaysOff) return false;
     if (gate >= kGateLocalNegatedMin && gate < kGateLocalNegatedMax) {
         const u32 bank = ((gate >> kGateBankShift) & kGateBankMask) + ((gate & kGateLowByteMask) >> kGateSubBankShift);
-        return !story.test(FieldStory::local_flag(bank, gate & kGateFlagIndexMask), initial_chapter, room);
+        return !story.Test(FieldStory::LocalFlag(bank, gate & kGateFlagIndexMask), initial_chapter, room);
     }
-    return story.test(gate, initial_chapter, room);
+    return story.Test(gate, initial_chapter, room);
 }
 
-[[nodiscard]] inline u32 bind_static_image(sim::RenderFrameOutput& frame, u32 width, u32 height, ByteSpan bytes) {
+[[nodiscard]] inline u32 BindStaticImage(sim::RenderFrameOutput& frame, u32 width, u32 height, ByteSpan bytes) {
     if (width == 0u || height == 0u || bytes.empty()) return 0u;
     sim::RenderImage img{};
     img.width = width;
@@ -84,22 +84,22 @@ struct ProjectedQuad {
     return static_cast<u32>(frame.images.size());
 }
 
-[[nodiscard]] inline Vec3 rotate_y_facing(Vec3 v, u8 direction) noexcept {
+[[nodiscard]] inline Vec3 RotateYFacing(Vec3 v, u8 direction) noexcept {
     const f32 rad = kActorFacingAnglesRad[direction & kFacingDirectionMask];
     const f32 c = std::cos(rad);
     const f32 s = std::sin(rad);
     return {v.x * c - v.z * s, v.y, v.x * s + v.z * c};
 }
 
-[[nodiscard]] inline bool project_quad(const FieldCamera& camera, const ViewportCanvas& canvas,
-                                       const std::array<Vec3, 4>& verts, ProjectedQuad& out) noexcept {
+[[nodiscard]] inline bool ProjectQuad(const FieldCamera& camera, const ViewportCanvas& canvas,
+                                      const std::array<Vec3, 4>& verts, ProjectedQuad& out) noexcept {
     f32 min_x = kProjectionSentinelCoord;
     f32 max_x = -kProjectionSentinelCoord;
     f32 min_y = kProjectionSentinelCoord;
     f32 max_y = -kProjectionSentinelCoord;
     f32 sum_z = 0.0f;
     for (usize j = 0; j < kQuadVertexCount; ++j) {
-        out.pts[j] = camera.project(verts[j], canvas);
+        out.pts[j] = camera.Project(verts[j], canvas);
         if (!out.pts[j].visible) return false;
         min_x = std::min(min_x, out.pts[j].screen.x);
         max_x = std::max(max_x, out.pts[j].screen.x);
@@ -112,9 +112,9 @@ struct ProjectedQuad {
     return true;
 }
 
-inline void emit_quad_triangles(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads,
-                                const ProjectedQuad& pq, const std::array<Vec2, 4>& uvs, const Vec4& color, u32 layer,
-                                u32 texture, BlendMode blend, bool semi) {
+inline void EmitQuadTriangles(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const ProjectedQuad& pq,
+                              const std::array<Vec2, 4>& uvs, const Vec4& color, u32 layer, u32 texture,
+                              BlendMode blend, bool semi) {
     sim::RenderTriangle t0{};
     t0.a = pq.pts[0].screen;
     t0.b = pq.pts[1].screen;
@@ -151,8 +151,8 @@ inline void emit_quad_triangles(sim::RenderFrameOutput& frame, std::vector<SemiQ
     }
 }
 
-usize render_area_models(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const FieldMap& area,
-                         const FieldCamera& camera, const ViewportCanvas& canvas, const FieldStory& story,
-                         Span<const ModelInstance> extra_models);
+usize RenderAreaModels(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const FieldMap& area,
+                       const FieldCamera& camera, const ViewportCanvas& canvas, const FieldStory& story,
+                       Span<const ModelInstance> extra_models);
 
 } // namespace bof3::area_render_detail

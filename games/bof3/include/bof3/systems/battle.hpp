@@ -181,57 +181,57 @@ class IBattleRules {
 public:
     virtual ~IBattleRules() = default;
 
-    [[nodiscard]] virtual StrView ruleset_name() const noexcept = 0;
-    [[nodiscard]] virtual i64 compute_damage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
-                                             const SpellPrototype* spell, bool is_ally_attacker,
-                                             const Vitals& attacker_vitals, sim::DeterministicRng& rng) const = 0;
-    [[nodiscard]] virtual bool check_hit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
-                                         sim::DeterministicRng& rng) const = 0;
-    [[nodiscard]] virtual bool check_escape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,
-                                            sim::DeterministicRng& rng, sim::PityAccumulator& pity) const = 0;
-    [[nodiscard]] virtual bool check_examine_learn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
-                                                   sim::PityAccumulator& pity) const = 0;
+    [[nodiscard]] virtual StrView RulesetName() const noexcept = 0;
+    [[nodiscard]] virtual i64 ComputeDamage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
+                                            const SpellPrototype* spell, bool is_ally_attacker,
+                                            const Vitals& attacker_vitals, sim::DeterministicRng& rng) const = 0;
+    [[nodiscard]] virtual bool CheckHit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
+                                        sim::DeterministicRng& rng) const = 0;
+    [[nodiscard]] virtual bool CheckEscape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,
+                                           sim::DeterministicRng& rng, sim::PityAccumulator& pity) const = 0;
+    [[nodiscard]] virtual bool CheckExamineLearn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
+                                                 sim::PityAccumulator& pity) const = 0;
 };
 
 class VanillaRules final : public IBattleRules {
 public:
-    explicit VanillaRules(i64 optional_damage_cap = kUnboundDamageCap) noexcept : damage_cap_(optional_damage_cap) {}
+    explicit VanillaRules(i64 optional_damage_cap = kUnboundDamageCap) noexcept : m_damage_cap(optional_damage_cap) {}
 
-    [[nodiscard]] StrView ruleset_name() const noexcept override { return kVanillaRulesetName; }
-    [[nodiscard]] i64 compute_damage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
-                                     const SpellPrototype* spell, bool is_ally_attacker, const Vitals& attacker_vitals,
-                                     sim::DeterministicRng& rng) const override;
-    [[nodiscard]] bool check_hit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
-                                 sim::DeterministicRng& rng) const override;
-    [[nodiscard]] bool check_escape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,
-                                    sim::DeterministicRng& rng, sim::PityAccumulator& pity) const override;
-    [[nodiscard]] bool check_examine_learn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
-                                           sim::PityAccumulator& pity) const override;
+    [[nodiscard]] StrView RulesetName() const noexcept override { return kVanillaRulesetName; }
+    [[nodiscard]] i64 ComputeDamage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
+                                    const SpellPrototype* spell, bool is_ally_attacker, const Vitals& attacker_vitals,
+                                    sim::DeterministicRng& rng) const override;
+    [[nodiscard]] bool CheckHit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
+                                sim::DeterministicRng& rng) const override;
+    [[nodiscard]] bool CheckEscape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,
+                                   sim::DeterministicRng& rng, sim::PityAccumulator& pity) const override;
+    [[nodiscard]] bool CheckExamineLearn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
+                                         sim::PityAccumulator& pity) const override;
 
 private:
-    i64 damage_cap_ = kUnboundDamageCap;
+    i64 m_damage_cap = kUnboundDamageCap;
 };
 
 class ModernRules final : public IBattleRules {
 public:
     explicit ModernRules(sim::ScaleCurve curve = sim::ScaleCurve::Revamped,
                          i32 edge_pct = kDefaultFavoredEdgePct) noexcept
-        : curve_(curve), favored_edge_pct_(edge_pct) {}
+        : m_curve(curve), m_favored_edge_pct(edge_pct) {}
 
-    [[nodiscard]] StrView ruleset_name() const noexcept override { return kModernRulesetName; }
-    [[nodiscard]] i64 compute_damage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
-                                     const SpellPrototype* spell, bool is_ally_attacker, const Vitals& attacker_vitals,
-                                     sim::DeterministicRng& rng) const override;
-    [[nodiscard]] bool check_hit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
-                                 sim::DeterministicRng& rng) const override;
-    [[nodiscard]] bool check_escape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,
-                                    sim::DeterministicRng& rng, sim::PityAccumulator& pity) const override;
-    [[nodiscard]] bool check_examine_learn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
-                                           sim::PityAccumulator& pity) const override;
+    [[nodiscard]] StrView RulesetName() const noexcept override { return kModernRulesetName; }
+    [[nodiscard]] i64 ComputeDamage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
+                                    const SpellPrototype* spell, bool is_ally_attacker, const Vitals& attacker_vitals,
+                                    sim::DeterministicRng& rng) const override;
+    [[nodiscard]] bool CheckHit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
+                                sim::DeterministicRng& rng) const override;
+    [[nodiscard]] bool CheckEscape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,
+                                   sim::DeterministicRng& rng, sim::PityAccumulator& pity) const override;
+    [[nodiscard]] bool CheckExamineLearn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
+                                         sim::PityAccumulator& pity) const override;
 
 private:
-    sim::ScaleCurve curve_ = sim::ScaleCurve::Revamped;
-    i32 favored_edge_pct_ = kDefaultFavoredEdgePct;
+    sim::ScaleCurve m_curve = sim::ScaleCurve::Revamped;
+    i32 m_favored_edge_pct = kDefaultFavoredEdgePct;
 };
 
 struct BattleContext {
@@ -243,24 +243,24 @@ struct BattleContext {
     core::SmallVector<entt::entity, kInlineTurnHistoryCapacity> turn_history;
 
     BattleContext();
-    void set_rules(std::unique_ptr<IBattleRules> next_rules) noexcept;
+    void SetRules(std::unique_ptr<IBattleRules> next_rules) noexcept;
 };
 
 // Returns true if any alive IsBossPart with blocks_core == true references boss.
-[[nodiscard]] bool is_boss_core_blocked(const entt::registry& reg, entt::entity boss);
+[[nodiscard]] bool IsBossCoreBlocked(const entt::registry& reg, entt::entity boss);
 
 // Evaluates BossPhaseGraph thresholds against current HP ratio and emits BossPhaseChangedEvent.
-Opt<BossPhase> evaluate_boss_phases(entt::registry& reg, entt::entity boss, sim::EventBus* bus = nullptr);
+Opt<BossPhase> EvaluateBossPhases(entt::registry& reg, entt::entity boss, sim::EventBus* bus = nullptr);
 
 // Attaches an affix's modifiers, propagates its aura socket to eligible combatants, and emits trigger events.
-void apply_affix(entt::registry& reg, entt::entity target, const AffixPrototype& affix, sim::EventBus* bus = nullptr);
+void ApplyAffix(entt::registry& reg, entt::entity target, const AffixPrototype& affix, sim::EventBus* bus = nullptr);
 
 // Advances ATB across all alive IsAlly and IsEnemy entities, assigns IsCurrentTurn (and WaitingForInput
 // for allies), resets the selected actor's ATB, and returns the active entity.
-entt::entity advance_turn_queue(entt::registry& reg, f64 dt_step = kDefaultTurnDtSec);
+entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step = kDefaultTurnDtSec);
 
 // Resolves a spell across targets via the active IBattleRules in BattleContext and emits SpellCastEvent.
-SpellCastEvent execute_spell(entt::registry& reg, entt::entity caster, Span<const entt::entity> targets,
-                             const SpellPrototype& spell, sim::EventBus* bus = nullptr);
+SpellCastEvent ExecuteSpell(entt::registry& reg, entt::entity caster, Span<const entt::entity> targets,
+                            const SpellPrototype& spell, sim::EventBus* bus = nullptr);
 
 } // namespace bof3::systems

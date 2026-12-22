@@ -132,16 +132,16 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
     // Verify rendering helpers emit ornate 9-slice frames, additive/subtractive bevels, backdrop,
     // gauges, 8x8 icons, and portraits cleanly.
     sim::HostBridge host;
-    host.content = {GameContent::schema, content};
+    host.content = {GameContent::kSchema, content};
     host.width = 640;
     host.height = 360;
     const f32 ratio = static_cast<f32>(host.width) / static_cast<f32>(host.height);
     const Span<const sim::RenderImage> art_span(art.data(), art.size());
-    draw_menu_backdrop(host.frame, art_span, ratio, 9u);
-    draw_window_art(host.frame, art_span, ratio, 0.10f, 0.10f, 0.50f, 0.40f, 10u, true);
-    draw_gauge(host.frame, 0.14f, 0.20f, 0.24f, 0.016f, 0.65f, {0.20f, 0.85f, 0.35f, 1.0f}, 14u);
-    draw_icon8_art(host.frame, art_span, ratio, 1u, 0.14f, 0.26f, 0.03f, 15u);
-    draw_portrait_art(host.frame, art_span, ratio, 0u, 0.18f, 0.26f, 0.10f, 15u);
+    DrawMenuBackdrop(host.frame, art_span, ratio, 9u);
+    DrawWindowArt(host.frame, art_span, ratio, 0.10f, 0.10f, 0.50f, 0.40f, 10u, true);
+    DrawGauge(host.frame, 0.14f, 0.20f, 0.24f, 0.016f, 0.65f, {0.20f, 0.85f, 0.35f, 1.0f}, 14u);
+    DrawIcon8Art(host.frame, art_span, ratio, 1u, 0.14f, 0.26f, 0.03f, 15u);
+    DrawPortraitArt(host.frame, art_span, ratio, 0u, 0.18f, 0.26f, 0.10f, 15u);
     CHECK_FALSE(host.frame.triangles.empty());
     CHECK(std::ranges::any_of(host.frame.quads, [](const auto& q) { return q.blend == sim::BlendMode::Additive; }));
     CHECK(std::ranges::any_of(host.frame.quads, [](const auto& q) { return q.blend == sim::BlendMode::Subtractive; }));

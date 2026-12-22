@@ -6,7 +6,7 @@
 namespace openbof::modding {
 namespace {
 
-[[nodiscard]] Expected<PrototypeValue, Str> toml_node_to_value(const toml::node& node) {
+[[nodiscard]] Expected<PrototypeValue, Str> TomlNodeToValue(const toml::node& node) {
     if (const auto* v = node.as_integer()) {
         return PrototypeValue{static_cast<i64>(v->get())};
     }
@@ -47,12 +47,12 @@ struct PrototypeDocument {
         issues.push_back({ValidationSeverity::Error, Str(category), Str(id), Str(field), std::move(message)});
     }
 
-    PrototypeFieldMap fields(const toml::table& table, StrView category, StrView id, bool metadata = false) {
+    PrototypeFieldMap Fields(const toml::table& table, StrView category, StrView id, bool metadata = false) {
         PrototypeFieldMap result;
         for (const auto& [key, node] : table) {
             const auto name = key.str();
             if (name == "id" || (metadata && (name == "category" || name == "type"))) continue;
-            auto value = toml_node_to_value(node);
+            auto value = TomlNodeToValue(node);
             if (value)
                 result.emplace(Str(name), std::move(*value));
             else
@@ -61,7 +61,7 @@ struct PrototypeDocument {
         return result;
     }
 
-    void array_override(const toml::node& node) {
+    void ArrayOverride(const toml::node& node) {
         const auto* table = node.as_table();
         if (!table) {
             error("override", {}, {}, "[[override]] entries must be tables");
@@ -74,10 +74,10 @@ struct PrototypeDocument {
             error("override", {}, {}, "[[override]] entry requires non-empty 'category' and 'id'");
             return;
         }
-        batch.patches.push_back({Str(*category), Str(*id), Str(mod), fields(*table, *category, *id, true)});
+        batch.patches.push_back({Str(*category), Str(*id), Str(mod), Fields(*table, *category, *id, true)});
     }
 
-    void table_override(StrView category, const toml::node& node) {
+    void TableOverride(StrView category, const toml::node& node) {
         const auto* table = node.as_table();
         if (!table) {
             error(category, {}, {}, "[override.<category>] must be a table");
@@ -90,20 +90,20 @@ struct PrototypeDocument {
                 error(category, id, {}, "[override.<category>.<id>] must be a table");
                 continue;
             }
-            batch.patches.push_back({Str(category), Str(id), Str(mod), fields(*delta, category, id)});
+            batch.patches.push_back({Str(category), Str(id), Str(mod), Fields(*delta, category, id)});
         }
     }
 
-    void overrides(const toml::node& node) {
+    void Overrides(const toml::node& node) {
         if (const auto* array = node.as_array()) {
-            for (const auto& entry : *array) array_override(entry);
+            for (const auto& entry : *array) ArrayOverride(entry);
         } else if (const auto* table = node.as_table()) {
-            for (const auto& [key, entry] : *table) table_override(key.str(), entry);
+            for (const auto& [key, entry] : *table) TableOverride(key.str(), entry);
         } else
             error("override", {}, {}, "'override' must be a table or array of tables");
     }
 
-    void definition(StrView category, const toml::node& entry) {
+    void Definition(StrView category, const toml::node& entry) {
         const auto* table = entry.as_table();
         if (!table) {
             error(category, {}, {}, "[[" + Str(category) + "]] entries must be tables");
@@ -118,17 +118,17 @@ struct PrototypeDocument {
         row.category = category;
         row.id = *id;
         row.source_mod = mod;
-        row.fields = fields(*table, category, *id);
+        row.fields = Fields(*table, category, *id);
         batch.definitions.push_back(std::move(row));
     }
 
-    void read(const toml::table& root) {
+    void Read(const toml::table& root) {
         for (const auto& [key, node] : root) {
             const auto category = key.str();
             if (category == "override") {
-                overrides(node);
+                Overrides(node);
             } else if (const auto* rows = node.as_array()) {
-                for (const auto& entry : *rows) definition(category, entry);
+                for (const auto& entry : *rows) Definition(category, entry);
             } else
                 error(category, {}, {},
                       "top-level prototype section must be an array of tables ([[" + Str(category) + "]])");
@@ -138,18 +138,18 @@ struct PrototypeDocument {
 
 } // namespace
 
-Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::load_toml(StrView text, StrView mod) {
-    if (is_frozen())
+Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::LoadToml(StrView text, StrView mod) {
+    if (IsFrozen())
         return std::unexpected(std::vector<ValidationIssue>{
             {ValidationSeverity::Error, {}, {}, {}, "cannot load TOML: registry is frozen"}});
     PrototypeDocument document{mod, {}, {}};
     try {
-        document.read(toml::parse(text));
+        document.Read(toml::parse(text));
     } catch (const toml::parse_error& err) {
         document.error({}, {}, {}, "TOML parse error: " + Str(err.description()));
     }
     if (!document.issues.empty()) return std::unexpected(std::move(document.issues));
-    return apply(std::move(document.batch));
+    return Apply(std::move(document.batch));
 }
 
 } // namespace openbof::modding

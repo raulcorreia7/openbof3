@@ -69,7 +69,7 @@ struct Device::Impl {
     u32 batch_pending_ops = 0;
     UploadStats upload_stats{};
 
-    void record_upload_submit() noexcept {
+    void RecordUploadSubmit() noexcept {
         if (upload_batch_active) {
             ++batch_pending_ops;
         } else {

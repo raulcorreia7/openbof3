@@ -9,7 +9,7 @@ inline constexpr u8 kActorInUseFlag = 0x01u;
 
 enum class AnimOnceStage : u8 { None, Start, Play, ClearSelf };
 
-[[nodiscard]] constexpr AnimOnceStage anim_once_stage_for(u8 mode) noexcept {
+[[nodiscard]] constexpr AnimOnceStage AnimOnceStageFor(u8 mode) noexcept {
     switch (mode) {
     case 0:
         return AnimOnceStage::Start;
@@ -43,15 +43,15 @@ struct LinkedOffset {
     bool clear_self{};
 };
 
-[[nodiscard]] constexpr LinkedOffset apply_linked_offset(const LinkedOffsetState& state) noexcept {
+[[nodiscard]] constexpr LinkedOffset ApplyLinkedOffset(const LinkedOffsetState& state) noexcept {
     LinkedOffset result{};
     if (state.index >= state.slot_count) return result;
 
     if (!state.hidden) {
         result.write = true;
-        result.screen_x = wrap_add16(state.target_screen_x, state.screen_x);
+        result.screen_x = WrapAdd16(state.target_screen_x, state.screen_x);
         result.screen_y =
-            static_cast<i16>(wrap_add16(static_cast<u16>(state.target_screen_y), static_cast<u16>(state.screen_y)));
+            static_cast<i16>(WrapAdd16(static_cast<u16>(state.target_screen_y), static_cast<u16>(state.screen_y)));
         result.draw_layer = state.draw_layer;
     }
     result.clear_self = (state.target_flags & kActorInUseFlag) == 0u;
@@ -70,6 +70,14 @@ struct AnimOnceStartEffects {
     void (*set_mirror)(u32);
     void (*select_script)(u32);
     void (*set_mode)(u32);
+
+    void SelectScene(u32 scene) const { select_scene(scene); }
+    void SetScaleFlag(u32 flag) const { set_scale_flag(flag); }
+    void SetActiveFlags(u32 flags) const { set_active_flags(flags); }
+    [[nodiscard]] u32 ActionByte() const { return action_byte(); }
+    void SetMirror(u32 mirror) const { set_mirror(mirror); }
+    void SelectScript(u32 script) const { select_script(script); }
+    void SetMode(u32 mode) const { set_mode(mode); }
 };
 
 struct AnimOncePlayStatus {
@@ -84,27 +92,34 @@ struct AnimOncePlayEffects {
     void (*set_mode)(u32);
     AnimOncePlayStatus (*status)();
     void (*add_grid_actor)();
+
+    [[nodiscard]] u32 StepOnce() const { return step_once(); }
+    [[nodiscard]] u32 Timer() const { return timer(); }
+    void SetTimer(u32 value) const { set_timer(value); }
+    void SetMode(u32 mode) const { set_mode(mode); }
+    [[nodiscard]] AnimOncePlayStatus Status() const { return status(); }
+    void AddGridActor() const { add_grid_actor(); }
 };
 
-template <class Callbacks> inline void apply_anim_once_start(AnimOnceStartState state, const Callbacks& effects) {
-    effects.select_scene(state.script_section);
-    effects.set_scale_flag(1);
-    effects.set_active_flags(0);
-    const u32 packed = effects.action_byte() & 0xFFu;
-    effects.set_mirror(packed >> 7);
-    effects.select_script(packed & 0x7Fu);
-    effects.set_mode(1);
+template <class Callbacks> inline void ApplyAnimOnceStart(AnimOnceStartState state, const Callbacks& effects) {
+    effects.SelectScene(state.script_section);
+    effects.SetScaleFlag(1);
+    effects.SetActiveFlags(0);
+    const u32 packed = effects.ActionByte() & 0xFFu;
+    effects.SetMirror(packed >> 7);
+    effects.SelectScript(packed & 0x7Fu);
+    effects.SetMode(1);
 }
 
-template <class Callbacks> inline void apply_anim_once_play(const Callbacks& effects) {
-    if ((effects.step_once() & 0xFFu) != 0u) {
-        const u32 remaining = (effects.timer() - 1u) & 0xFFu;
-        effects.set_timer(remaining);
-        if (remaining == 0u) effects.set_mode(2);
+template <class Callbacks> inline void ApplyAnimOncePlay(const Callbacks& effects) {
+    if ((effects.StepOnce() & 0xFFu) != 0u) {
+        const u32 remaining = (effects.Timer() - 1u) & 0xFFu;
+        effects.SetTimer(remaining);
+        if (remaining == 0u) effects.SetMode(2);
     }
-    const AnimOncePlayStatus status = effects.status();
-    if (status.option_flags != 0u && status.option_flags == status.script_pc_low) effects.set_mode(2);
-    effects.add_grid_actor();
+    const AnimOncePlayStatus status = effects.Status();
+    if (status.option_flags != 0u && status.option_flags == status.script_pc_low) effects.SetMode(2);
+    effects.AddGridActor();
 }
 
 } // namespace bof3::actor_effects

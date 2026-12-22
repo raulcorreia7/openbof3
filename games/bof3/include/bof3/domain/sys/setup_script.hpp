@@ -24,17 +24,17 @@ enum class SetupControl : u8 {
 
 using SetupCallback = u8* (*)(u8*);
 
-inline u8* skip_setup_if(u8* script, std::span<const u8, 16> opcode_lengths) noexcept;
-inline u8* skip_setup_if_chain(u8* script, std::span<const u8, 16> opcode_lengths) noexcept;
+inline u8* SkipSetupIf(u8* script, std::span<const u8, 16> opcode_lengths) noexcept;
+inline u8* SkipSetupIfChain(u8* script, std::span<const u8, 16> opcode_lengths) noexcept;
 
 // Steps over one area setup control record without running it.
-inline u8* skip_setup_branch(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
+inline u8* SkipSetupBranch(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
     switch (static_cast<SetupControl>(script[0])) {
     case SetupControl::If:
     case SetupControl::IfNot:
-        return skip_setup_if(script, opcode_lengths);
+        return SkipSetupIf(script, opcode_lengths);
     case SetupControl::IfChain:
-        return skip_setup_if_chain(script, opcode_lengths);
+        return SkipSetupIfChain(script, opcode_lengths);
     case SetupControl::SetScenarioIdByte:
         return script + 2;
     case SetupControl::SetScenarioID:
@@ -45,13 +45,13 @@ inline u8* skip_setup_branch(u8* script, std::span<const u8, 16> opcode_lengths)
 }
 
 // Steps over a 0xF0 or 0xF1 area setup block up to and including its 0xFE end opcode.
-inline u8* skip_setup_if(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
+inline u8* SkipSetupIf(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
     u8* cursor = script + 3;
     u8 opcode = *cursor;
     while (opcode != static_cast<u8>(SetupControl::BlockEnd)) {
         if (opcode >= static_cast<u8>(SetupControl::If)) {
             if (opcode < static_cast<u8>(SetupControl::BlockElse)) {
-                cursor = skip_setup_branch(cursor, opcode_lengths);
+                cursor = SkipSetupBranch(cursor, opcode_lengths);
             }
             if (*cursor == static_cast<u8>(SetupControl::BlockElse)) {
                 ++cursor;
@@ -65,7 +65,7 @@ inline u8* skip_setup_if(u8* script, std::span<const u8, 16> opcode_lengths) noe
 }
 
 // Steps over a 0xF4 area setup if-chain up to and including its 0xF5 end opcode.
-inline u8* skip_setup_if_chain(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
+inline u8* SkipSetupIfChain(u8* script, std::span<const u8, 16> opcode_lengths) noexcept {
     u8* cursor = script + 2;
     while (true) {
         const u8 opcode = *cursor;
@@ -85,7 +85,7 @@ inline u8* skip_setup_if_chain(u8* script, std::span<const u8, 16> opcode_length
             case SetupControl::IfChain:
             case SetupControl::SetScenarioIdByte:
             case SetupControl::SetScenarioID:
-                cursor = skip_setup_branch(cursor, opcode_lengths);
+                cursor = SkipSetupBranch(cursor, opcode_lengths);
                 break;
             default:
                 break;
@@ -97,7 +97,7 @@ inline u8* skip_setup_if_chain(u8* script, std::span<const u8, 16> opcode_length
 }
 
 // Steps over one if-chain branch up to its 0xF8 end opcode, or stops at the next 0xF6 else-if.
-inline u8* skip_setup_chain_body(u8* cursor, std::span<const u8, 16> opcode_lengths) noexcept {
+inline u8* SkipSetupChainBody(u8* cursor, std::span<const u8, 16> opcode_lengths) noexcept {
     while (true) {
         const u8 opcode = *cursor;
         if (opcode >= static_cast<u8>(SetupControl::If)) {
@@ -107,7 +107,7 @@ inline u8* skip_setup_chain_body(u8* cursor, std::span<const u8, 16> opcode_leng
             case SetupControl::IfChain:
             case SetupControl::SetScenarioIdByte:
             case SetupControl::SetScenarioID:
-                cursor = skip_setup_branch(cursor, opcode_lengths);
+                cursor = SkipSetupBranch(cursor, opcode_lengths);
                 break;
             case SetupControl::ChainElseIf:
                 return cursor;
@@ -126,7 +126,7 @@ inline u8* skip_setup_chain_body(u8* cursor, std::span<const u8, 16> opcode_leng
 }
 
 // Runs the records of one if-chain branch up to and including its 0xF8 end opcode.
-inline u8* run_setup_chain_body(u8* cursor, SetupCallback run_branch, SetupCallback run_record) {
+inline u8* RunSetupChainBody(u8* cursor, SetupCallback run_branch, SetupCallback run_record) {
     while (true) {
         const u8 opcode = *cursor;
         if (opcode >= static_cast<u8>(SetupControl::If)) {

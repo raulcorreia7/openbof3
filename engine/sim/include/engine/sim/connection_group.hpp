@@ -16,15 +16,15 @@ public:
     ConnectionGroup(ConnectionGroup&&) noexcept = default;
     ConnectionGroup& operator=(ConnectionGroup&&) noexcept = default;
 
-    void add(EventSubscription conn);
-    void add(entt::scoped_connection conn);
-    void disconnect_all() noexcept;
-    [[nodiscard]] usize size() const noexcept { return event_subscriptions_.size() + connections_.size(); }
-    [[nodiscard]] bool empty() const noexcept { return event_subscriptions_.empty() && connections_.empty(); }
+    void Add(EventSubscription conn);
+    void Add(entt::scoped_connection conn);
+    void DisconnectAll() noexcept;
+    [[nodiscard]] usize size() const noexcept { return m_event_subscriptions.size() + m_connections.size(); }
+    [[nodiscard]] bool empty() const noexcept { return m_event_subscriptions.empty() && m_connections.empty(); }
 
 private:
-    std::vector<EventSubscription> event_subscriptions_;
-    std::vector<entt::scoped_connection> connections_;
+    std::vector<EventSubscription> m_event_subscriptions;
+    std::vector<entt::scoped_connection> m_connections;
 };
 
 } // namespace sim

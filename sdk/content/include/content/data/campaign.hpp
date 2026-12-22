@@ -22,5 +22,5 @@ struct Campaign {
     std::vector<Chapter> chapters;
 };
 
-Campaign parse_campaign(std::string_view json);
+Campaign ParseCampaign(std::string_view json);
 } // namespace openbof::content

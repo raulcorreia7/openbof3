@@ -16,7 +16,7 @@ inline constexpr usize kQuadVertexCount = 4u;
 inline constexpr usize kQuadTriangleIndexCount = 6u;
 
 [[nodiscard]] constexpr std::array<u16, kQuadTriangleIndexCount>
-quad_triangle_indices(QuadOrder order = QuadOrder::LoopCCW) noexcept {
+QuadTriangleIndices(QuadOrder order = QuadOrder::LoopCCW) noexcept {
     constexpr std::array<u16, kQuadTriangleIndexCount> kLoopCCW{0u, 1u, 2u, 0u, 2u, 3u};
     constexpr std::array<u16, kQuadTriangleIndexCount> kStrip{0u, 1u, 2u, 2u, 1u, 3u};
     return order == QuadOrder::Strip ? kStrip : kLoopCCW;
@@ -24,8 +24,8 @@ quad_triangle_indices(QuadOrder order = QuadOrder::LoopCCW) noexcept {
 
 template <class Vertex>
 [[nodiscard]] constexpr std::array<Vertex, kQuadTriangleIndexCount>
-quad_to_triangles(const std::array<Vertex, kQuadVertexCount>& quad, QuadOrder order = QuadOrder::LoopCCW) noexcept {
-    const auto indices = quad_triangle_indices(order);
+QuadToTriangles(const std::array<Vertex, kQuadVertexCount>& quad, QuadOrder order = QuadOrder::LoopCCW) noexcept {
+    const auto indices = QuadTriangleIndices(order);
     return {{
         quad[indices[0]],
         quad[indices[1]],
@@ -37,17 +37,17 @@ quad_to_triangles(const std::array<Vertex, kQuadVertexCount>& quad, QuadOrder or
 }
 
 template <class Container, class Vertex>
-constexpr void append_quad_triangles(Container& out, const std::array<Vertex, kQuadVertexCount>& quad,
-                                     QuadOrder order = QuadOrder::LoopCCW) {
-    const auto indices = quad_triangle_indices(order);
+constexpr void AppendQuadTriangles(Container& out, const std::array<Vertex, kQuadVertexCount>& quad,
+                                   QuadOrder order = QuadOrder::LoopCCW) {
+    const auto indices = QuadTriangleIndices(order);
     for (const u16 idx : indices) {
         out.push_back(quad[idx]);
     }
 }
 
 template <std::unsigned_integral IndexT>
-constexpr usize fill_quad_indices(MutSpan<IndexT> out, usize quad_count, IndexT base_vertex = 0,
-                                  QuadOrder order = QuadOrder::LoopCCW) noexcept {
+constexpr usize FillQuadIndices(MutSpan<IndexT> out, usize quad_count, IndexT base_vertex = 0,
+                                QuadOrder order = QuadOrder::LoopCCW) noexcept {
     if (quad_count == 0u) return 0u;
     if (quad_count > std::numeric_limits<usize>::max() / kQuadTriangleIndexCount) return 0u;
     const usize index_count = quad_count * kQuadTriangleIndexCount;
@@ -60,7 +60,7 @@ constexpr usize fill_quad_indices(MutSpan<IndexT> out, usize quad_count, IndexT 
     const u64 max_quads_minus_one = (remaining - (kQuadVertexCount - 1u)) / kQuadVertexCount;
     if (static_cast<u64>(quad_count - 1u) > max_quads_minus_one) return 0u;
 
-    const auto pattern = quad_triangle_indices(order);
+    const auto pattern = QuadTriangleIndices(order);
     u64 vbase = base;
     usize write = 0u;
     for (usize q = 0u; q < quad_count; ++q) {
@@ -82,7 +82,7 @@ struct FullscreenTriangleVertex {
     f32 v;
 };
 
-[[nodiscard]] constexpr std::array<FullscreenTriangleVertex, 3u> fullscreen_triangle() noexcept {
+[[nodiscard]] constexpr std::array<FullscreenTriangleVertex, 3u> FullscreenTriangle() noexcept {
     return {{
         {0.0f, 0.0f, 0.0f, 0.0f},
         {2.0f, 0.0f, 2.0f, 0.0f},
@@ -92,14 +92,14 @@ struct FullscreenTriangleVertex {
 
 namespace core {
 
-using ::append_quad_triangles;
-using ::fill_quad_indices;
-using ::fullscreen_triangle;
+using ::AppendQuadTriangles;
+using ::FillQuadIndices;
+using ::FullscreenTriangle;
 using ::FullscreenTriangleVertex;
 using ::kQuadTriangleIndexCount;
 using ::kQuadVertexCount;
-using ::quad_to_triangles;
-using ::quad_triangle_indices;
 using ::QuadOrder;
+using ::QuadToTriangles;
+using ::QuadTriangleIndices;
 
 } // namespace core

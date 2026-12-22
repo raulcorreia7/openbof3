@@ -99,11 +99,11 @@ constexpr bof3::u8 kKtx2[] = {
     0x33, 0x44, 0x55, 0xAA, 0x33, 0x44, 0x55, 0xAA, 0x33, 0x44, 0x55, 0xAA, 0x33, 0x44, 0x55, 0xAA,
 };
 
-std::vector<Byte> copy_bytes(std::span<const bof3::u8> source) {
+std::vector<Byte> CopyBytes(std::span<const bof3::u8> source) {
     return {reinterpret_cast<const Byte*>(source.data()), reinterpret_cast<const Byte*>(source.data()) + source.size()};
 }
 
-std::array<bof3::u8, 64> solid_raw(bof3::u8 r, bof3::u8 g, bof3::u8 b, bof3::u8 a) {
+std::array<bof3::u8, 64> SolidRaw(bof3::u8 r, bof3::u8 g, bof3::u8 b, bof3::u8 a) {
     std::array<bof3::u8, 64> out{};
     for (bof3::usize i = 0; i < out.size(); i += 4) {
         out[i] = r;
@@ -114,37 +114,37 @@ std::array<bof3::u8, 64> solid_raw(bof3::u8 r, bof3::u8 g, bof3::u8 b, bof3::u8 
     return out;
 }
 
-std::string texture_path(bof3::u32 width, bof3::u32 height, std::string_view extension,
-                         std::span<const bof3::u32> native) {
-    const auto digest = core::fnv1a64(std::as_bytes(native));
+std::string TexturePath(bof3::u32 width, bof3::u32 height, std::string_view extension,
+                        std::span<const bof3::u32> native) {
+    const auto digest = core::Fnv1a64(std::as_bytes(native));
     char text[17];
     std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(digest));
     return "media/render/" + std::to_string(width) + "x" + std::to_string(height) + "-" + text + std::string(extension);
 }
 
-std::shared_ptr<const io::mount> make_mount(std::vector<io::named_bytes> files) {
-    auto made = io::make_memory_mount(std::move(files));
+std::shared_ptr<const io::Mount> MakeMount(std::vector<io::NamedBytes> files) {
+    auto made = io::MakeMemoryMount(std::move(files));
     if (!made) throw std::runtime_error("make_memory_mount failed");
     return *made;
 }
 
-std::expected<TexturePack, std::string> load_single(const io::mount& assets, bool png_only = false,
-                                                    std::string_view name = "test") {
+std::expected<TexturePack, std::string> LoadSingle(const io::Mount& assets, bool png_only = false,
+                                                   std::string_view name = "test") {
     const std::array<TexturePack::Layer, 1> layers{{TexturePack::Layer{&assets, png_only, name}}};
-    return TexturePack::load(layers);
+    return TexturePack::Load(layers);
 }
 
-std::string load_error(const std::expected<TexturePack, std::string>& result) {
+std::string LoadError(const std::expected<TexturePack, std::string>& result) {
     return result ? std::string{} : result.error();
 }
 
-constexpr bof3::u32 abgr(bof3::u8 r, bof3::u8 g, bof3::u8 b, bof3::u8 a = 0xffu) {
+constexpr bof3::u32 Abgr(bof3::u8 r, bof3::u8 g, bof3::u8 b, bof3::u8 a = 0xffu) {
     return (static_cast<bof3::u32>(a) << 24u) | (static_cast<bof3::u32>(b) << 16u) | (static_cast<bof3::u32>(g) << 8u) |
            static_cast<bof3::u32>(r);
 }
 
 TEST_CASE("TexturePack decodes 4x textures from every supported format") {
-    const auto raw = solid_raw(0x33, 0x44, 0x55, 0xaa);
+    const auto raw = SolidRaw(0x33, 0x44, 0x55, 0xaa);
     struct FormatCase {
         std::string_view extension;
         std::span<const bof3::u8> encoded;
@@ -165,20 +165,20 @@ TEST_CASE("TexturePack decodes 4x textures from every supported format") {
 
     for (const auto& test_case : cases) {
         const std::array<bof3::u32, 1> native{kOpaqueNative};
-        const auto path = texture_path(1, 1, test_case.extension, native);
-        auto mount = make_mount({{path, copy_bytes(test_case.encoded)}});
+        const auto path = TexturePath(1, 1, test_case.extension, native);
+        auto mount = MakeMount({{path, CopyBytes(test_case.encoded)}});
 
-        const auto loaded = load_single(*mount, false, "formats");
-        REQUIRE_MESSAGE(loaded.has_value(), test_case.extension << ": " << load_error(loaded));
+        const auto loaded = LoadSingle(*mount, false, "formats");
+        REQUIRE_MESSAGE(loaded.has_value(), test_case.extension << ": " << LoadError(loaded));
         CHECK_FALSE(loaded->empty());
         CHECK(loaded->contains(1, 1));
 
         std::array<bof3::u32, 16> output{};
-        REQUIRE(loaded->resolve(1, 1, native.data(), output.data()));
+        REQUIRE(loaded->Resolve(1, 1, native.data(), output.data()));
         for (const auto pixel : output) {
             CHECK((pixel >> 24u) == 0xffu);
             if (!test_case.approximate) {
-                CHECK(pixel == abgr(0x33, 0x44, 0x55));
+                CHECK(pixel == Abgr(0x33, 0x44, 0x55));
                 continue;
             }
 
@@ -207,8 +207,8 @@ TEST_CASE("TexturePack rejects invalid texture dimensions and malformed names") 
     }};
 
     for (const auto& test_case : cases) {
-        auto mount = make_mount({{test_case.path, copy_bytes(kPng)}});
-        const auto loaded = load_single(*mount, false, "dimensions");
+        auto mount = MakeMount({{test_case.path, CopyBytes(kPng)}});
+        const auto loaded = LoadSingle(*mount, false, "dimensions");
         REQUIRE_FALSE(loaded.has_value());
         CHECK_MESSAGE(loaded.error().contains(test_case.reason), test_case.path << ": " << loaded.error());
         CHECK(loaded.error().starts_with("dimensions: "));
@@ -217,72 +217,71 @@ TEST_CASE("TexturePack rejects invalid texture dimensions and malformed names") 
 
 TEST_CASE("TexturePack layer precedence picks raw over PNG and later layers over earlier ones") {
     const std::array<bof3::u32, 1> native{kOpaqueNative};
-    const auto png_path = texture_path(1, 1, ".png", native);
-    const auto raw_path = texture_path(1, 1, ".rgba", native);
-    const auto raw = solid_raw(0x11, 0x22, 0x33, 0x44);
+    const auto png_path = TexturePath(1, 1, ".png", native);
+    const auto raw_path = TexturePath(1, 1, ".rgba", native);
+    const auto raw = SolidRaw(0x11, 0x22, 0x33, 0x44);
 
-    auto mixed = make_mount({{png_path, copy_bytes(kPng)}, {raw_path, copy_bytes(raw)}});
-    const auto raw_wins = load_single(*mixed, false, "mixed");
-    REQUIRE_MESSAGE(raw_wins.has_value(), load_error(raw_wins));
+    auto mixed = MakeMount({{png_path, CopyBytes(kPng)}, {raw_path, CopyBytes(raw)}});
+    const auto raw_wins = LoadSingle(*mixed, false, "mixed");
+    REQUIRE_MESSAGE(raw_wins.has_value(), LoadError(raw_wins));
     std::array<bof3::u32, 16> output{};
-    REQUIRE(raw_wins->resolve(1, 1, native.data(), output.data()));
-    for (const auto pixel : output) CHECK(pixel == abgr(0x11, 0x22, 0x33));
+    REQUIRE(raw_wins->Resolve(1, 1, native.data(), output.data()));
+    for (const auto pixel : output) CHECK(pixel == Abgr(0x11, 0x22, 0x33));
 
-    auto ambiguous =
-        make_mount({{png_path, copy_bytes(kPng)}, {texture_path(1, 1, ".jpg", native), copy_bytes(kJpeg)}});
-    const auto rejected = load_single(*ambiguous, false, "ambiguous");
+    auto ambiguous = MakeMount({{png_path, CopyBytes(kPng)}, {TexturePath(1, 1, ".jpg", native), CopyBytes(kJpeg)}});
+    const auto rejected = LoadSingle(*ambiguous, false, "ambiguous");
     REQUIRE_FALSE(rejected.has_value());
     CHECK(rejected.error().contains("ambiguous"));
 
-    auto raw_layer = make_mount({{raw_path, copy_bytes(raw)}});
-    auto png_layer = make_mount({{png_path, copy_bytes(kPng)}});
+    auto raw_layer = MakeMount({{raw_path, CopyBytes(raw)}});
+    auto png_layer = MakeMount({{png_path, CopyBytes(kPng)}});
     for (const bool png_last : {false, true}) {
         const std::array<TexturePack::Layer, 2> layers{{
             TexturePack::Layer{png_last ? raw_layer.get() : png_layer.get(), false, "first"},
             TexturePack::Layer{png_last ? png_layer.get() : raw_layer.get(), false, "second"},
         }};
-        const auto loaded = TexturePack::load(layers);
-        REQUIRE_MESSAGE(loaded.has_value(), load_error(loaded));
+        const auto loaded = TexturePack::Load(layers);
+        REQUIRE_MESSAGE(loaded.has_value(), LoadError(loaded));
         output.fill(0u);
-        REQUIRE(loaded->resolve(1, 1, native.data(), output.data()));
-        for (const auto pixel : output) CHECK(pixel == (png_last ? abgr(0x33, 0x44, 0x55) : abgr(0x11, 0x22, 0x33)));
+        REQUIRE(loaded->Resolve(1, 1, native.data(), output.data()));
+        for (const auto pixel : output) CHECK(pixel == (png_last ? Abgr(0x33, 0x44, 0x55) : Abgr(0x11, 0x22, 0x33)));
     }
 }
 
 TEST_CASE("TexturePack load is atomic on failure") {
     const std::array<bof3::u32, 1> native{kOpaqueNative};
-    const auto png_path = texture_path(1, 1, ".png", native);
-    const auto jpeg_path = texture_path(1, 1, ".jpeg", native);
-    const auto other_path = texture_path(2, 1, ".png", native);
-    auto good_mount = make_mount({{png_path, copy_bytes(kPng)}});
+    const auto png_path = TexturePath(1, 1, ".png", native);
+    const auto jpeg_path = TexturePath(1, 1, ".jpeg", native);
+    const auto other_path = TexturePath(2, 1, ".png", native);
+    auto good_mount = MakeMount({{png_path, CopyBytes(kPng)}});
 
-    const auto prior = load_single(*good_mount, false, "prior");
-    REQUIRE_MESSAGE(prior.has_value(), load_error(prior));
+    const auto prior = LoadSingle(*good_mount, false, "prior");
+    REQUIRE_MESSAGE(prior.has_value(), LoadError(prior));
 
     const std::array<bof3::u8, 3> corrupt_jpeg{0xff, 0xd8, 0xff};
-    auto bad_layer = make_mount({{jpeg_path, copy_bytes(corrupt_jpeg)}});
+    auto bad_layer = MakeMount({{jpeg_path, CopyBytes(corrupt_jpeg)}});
     const std::array<TexturePack::Layer, 2> layers{{
         TexturePack::Layer{good_mount.get(), false, "good"},
         TexturePack::Layer{bad_layer.get(), false, "bad"},
     }};
-    const auto failed = TexturePack::load(layers);
+    const auto failed = TexturePack::Load(layers);
     REQUIRE_FALSE(failed.has_value());
     CHECK(failed.error().starts_with("bad: "));
     CHECK(failed.error().contains("expected a 4x JPEG texture"));
 
-    auto partial_layer = make_mount({{png_path, copy_bytes(kPng)}, {other_path, copy_bytes(kPng)}});
-    const auto partial = load_single(*partial_layer, false, "partial");
+    auto partial_layer = MakeMount({{png_path, CopyBytes(kPng)}, {other_path, CopyBytes(kPng)}});
+    const auto partial = LoadSingle(*partial_layer, false, "partial");
     REQUIRE_FALSE(partial.has_value());
     CHECK(partial.error().starts_with("partial: "));
     CHECK(partial.error().contains("expected a 4x RGB or RGBA PNG"));
 
     std::array<bof3::u32, 16> output{};
-    REQUIRE(prior->resolve(1, 1, native.data(), output.data()));
-    for (const auto pixel : output) CHECK(pixel == abgr(0x33, 0x44, 0x55));
+    REQUIRE(prior->Resolve(1, 1, native.data(), output.data()));
+    for (const auto pixel : output) CHECK(pixel == Abgr(0x33, 0x44, 0x55));
 }
 
 TEST_CASE("TexturePack strict PNG layers reject every non-PNG format including raw") {
-    const auto raw = solid_raw(0x33, 0x44, 0x55, 0xaa);
+    const auto raw = SolidRaw(0x33, 0x44, 0x55, 0xaa);
     struct StrictCase {
         std::string_view extension;
         std::span<const bof3::u8> encoded;
@@ -301,9 +300,9 @@ TEST_CASE("TexturePack strict PNG layers reject every non-PNG format including r
 
     for (const auto& test_case : rejected) {
         const std::array<bof3::u32, 1> native{kOpaqueNative};
-        const auto path = texture_path(1, 1, test_case.extension, native);
-        auto mount = make_mount({{path, copy_bytes(test_case.encoded)}});
-        const auto loaded = load_single(*mount, true, "enhanced");
+        const auto path = TexturePath(1, 1, test_case.extension, native);
+        auto mount = MakeMount({{path, CopyBytes(test_case.encoded)}});
+        const auto loaded = LoadSingle(*mount, true, "enhanced");
         REQUIRE_FALSE(loaded.has_value());
         CHECK(loaded.error().starts_with("enhanced: "));
         CHECK(loaded.error().contains("strict PNG texture packs cannot include"));
@@ -311,34 +310,34 @@ TEST_CASE("TexturePack strict PNG layers reject every non-PNG format including r
     }
 
     const std::array<bof3::u32, 1> native{kOpaqueNative};
-    const auto png_path = texture_path(1, 1, ".png", native);
-    auto png_mount = make_mount({{png_path, copy_bytes(kPng)}});
-    const auto accepted = load_single(*png_mount, true, "enhanced");
-    REQUIRE_MESSAGE(accepted.has_value(), load_error(accepted));
+    const auto png_path = TexturePath(1, 1, ".png", native);
+    auto png_mount = MakeMount({{png_path, CopyBytes(kPng)}});
+    const auto accepted = LoadSingle(*png_mount, true, "enhanced");
+    REQUIRE_MESSAGE(accepted.has_value(), LoadError(accepted));
     std::array<bof3::u32, 16> output{};
-    REQUIRE(accepted->resolve(1, 1, native.data(), output.data()));
-    for (const auto pixel : output) CHECK(pixel == abgr(0x33, 0x44, 0x55));
+    REQUIRE(accepted->Resolve(1, 1, native.data(), output.data()));
+    for (const auto pixel : output) CHECK(pixel == Abgr(0x33, 0x44, 0x55));
 
-    const auto raw_path = texture_path(1, 1, ".rgba", native);
-    auto mixed = make_mount({{png_path, copy_bytes(kPng)}, {raw_path, copy_bytes(raw)}});
-    const auto rejected_raw = load_single(*mixed, true, "enhanced");
+    const auto raw_path = TexturePath(1, 1, ".rgba", native);
+    auto mixed = MakeMount({{png_path, CopyBytes(kPng)}, {raw_path, CopyBytes(raw)}});
+    const auto rejected_raw = LoadSingle(*mixed, true, "enhanced");
     REQUIRE_FALSE(rejected_raw.has_value());
     CHECK(rejected_raw.error().contains(".rgba"));
     CHECK(rejected_raw.error().contains("strict PNG"));
 }
 
 TEST_CASE("TexturePack load handles empty layers and missing mounts") {
-    auto empty_mount = make_mount({});
-    const auto empty_pack = load_single(*empty_mount, false, "empty");
-    REQUIRE_MESSAGE(empty_pack.has_value(), load_error(empty_pack));
+    auto empty_mount = MakeMount({});
+    const auto empty_pack = LoadSingle(*empty_mount, false, "empty");
+    REQUIRE_MESSAGE(empty_pack.has_value(), LoadError(empty_pack));
     CHECK(empty_pack->empty());
     CHECK_FALSE(empty_pack->contains(1, 1));
     const std::array<bof3::u32, 1> native{kOpaqueNative};
     std::array<bof3::u32, 16> output{};
-    CHECK_FALSE(empty_pack->resolve(1, 1, native.data(), output.data()));
+    CHECK_FALSE(empty_pack->Resolve(1, 1, native.data(), output.data()));
 
     const std::array<TexturePack::Layer, 1> missing{{TexturePack::Layer{nullptr, false, "missing"}}};
-    const auto missing_pack = TexturePack::load(missing);
+    const auto missing_pack = TexturePack::Load(missing);
     REQUIRE_FALSE(missing_pack.has_value());
     CHECK(missing_pack.error().contains("missing texture mount"));
 }

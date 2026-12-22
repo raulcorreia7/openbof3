@@ -12,7 +12,7 @@ struct RepeatBinding {
     u32 (*repeat)(void*, u32 held, u32 pressed) noexcept {};
     void (*reset)(void*, bool clear_delay) noexcept {};
 
-    [[nodiscard]] bool valid() const noexcept { return world && repeat && reset; }
+    [[nodiscard]] bool Valid() const noexcept { return world && repeat && reset; }
 };
 
 } // namespace bof3

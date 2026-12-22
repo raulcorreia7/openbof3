@@ -18,7 +18,7 @@ struct PlayClock {
         u64 hours{};
         u8 minutes{}, seconds{}, thirtieths{};
 
-        [[nodiscard]] constexpr bool stopped(u64 limit) const noexcept {
+        [[nodiscard]] constexpr bool Stopped(u64 limit) const noexcept {
             return hours == limit && minutes == kMinutesPerHour - 1 && seconds == kSecondsPerMinute - 1;
         }
         [[nodiscard]] constexpr bool operator==(const Time&) const noexcept = default;
@@ -36,8 +36,8 @@ struct PlayClock {
 
     static constexpr auto kUnlimited = std::numeric_limits<u64>::max();
 
-    [[nodiscard]] static constexpr Time advance_default(Time time, u64 limit) noexcept {
-        if (time.stopped(limit) || ++time.thirtieths < kThirtiethsPerSecond) return time;
+    [[nodiscard]] static constexpr Time AdvanceDefault(Time time, u64 limit) noexcept {
+        if (time.Stopped(limit) || ++time.thirtieths < kThirtiethsPerSecond) return time;
         time.thirtieths = 0;
         if (++time.seconds < kSecondsPerMinute) return time;
         time.seconds = 0;
@@ -52,7 +52,7 @@ struct PlayClock {
         return time;
     }
 
-    [[nodiscard]] static constexpr Time countdown_default(Time time) noexcept {
+    [[nodiscard]] static constexpr Time CountdownDefault(Time time) noexcept {
         if (time == Time{}) return time;
         // The borrow flag is the sign bit of the result, including after loading
         // a clock with noncanonical subfields.
@@ -72,10 +72,10 @@ struct PlayClock {
     }
 
     bool (*suspended)(Phase) noexcept = [](Phase phase) noexcept { return phase == Phase::SceneCamera; };
-    Time (*advance)(Time, u64) noexcept = advance_default;
-    Time (*countdown)(Time) noexcept = countdown_default;
+    Time (*advance)(Time, u64) noexcept = AdvanceDefault;
+    Time (*countdown)(Time) noexcept = CountdownDefault;
 
-    [[nodiscard]] State update(State state, Phase phase, u64 limit = kUnlimited) const noexcept {
+    [[nodiscard]] State Update(State state, Phase phase, u64 limit = kUnlimited) const noexcept {
         if (suspended(phase)) return state;
         state.play_clock = advance(state.play_clock, limit);
         state.celerity_timer = countdown(state.celerity_timer);
@@ -83,7 +83,7 @@ struct PlayClock {
         return state;
     }
 
-    [[nodiscard]] bool valid() const noexcept { return suspended && advance && countdown; }
+    [[nodiscard]] bool Valid() const noexcept { return suspended && advance && countdown; }
 };
 
 } // namespace bof3

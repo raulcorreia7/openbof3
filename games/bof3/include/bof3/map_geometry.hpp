@@ -44,48 +44,48 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
     return a;
 }
 
-[[nodiscard]] constexpr bool has_flag(CellFlags flags, CellFlags bit) noexcept {
+[[nodiscard]] constexpr bool HasFlag(CellFlags flags, CellFlags bit) noexcept {
     return (std::to_underlying(flags) & std::to_underlying(bit)) != 0u;
 }
 
-[[nodiscard]] constexpr CellFlags ladder_facing_flag(u8 facing) noexcept {
+[[nodiscard]] constexpr CellFlags LadderFacingFlag(u8 facing) noexcept {
     return static_cast<CellFlags>(static_cast<u16>(1u << (kCellLadderFacingShift + (facing & 7u))));
 }
 
-[[nodiscard]] constexpr bool is_cell_ordinary(CellFlags flags) noexcept {
+[[nodiscard]] constexpr bool IsCellOrdinary(CellFlags flags) noexcept {
     return flags == CellFlags::None;
 }
 
-[[nodiscard]] constexpr bool is_split_layer_passable(CellFlags from, CellFlags to) noexcept {
-    if (!has_flag(to, CellFlags::SplitLayer)) return false;
-    return !has_flag(from, CellFlags::SplitLayer) ||
-           has_flag(from, CellFlags::SplitLayerOdd) == has_flag(to, CellFlags::SplitLayerOdd);
+[[nodiscard]] constexpr bool IsSplitLayerPassable(CellFlags from, CellFlags to) noexcept {
+    if (!HasFlag(to, CellFlags::SplitLayer)) return false;
+    return !HasFlag(from, CellFlags::SplitLayer) ||
+           HasFlag(from, CellFlags::SplitLayerOdd) == HasFlag(to, CellFlags::SplitLayerOdd);
 }
 
-[[nodiscard]] constexpr bool is_ladder_facing_allowed(CellFlags flags, u8 facing) noexcept {
-    return has_flag(flags, CellFlags::Ladder) && has_flag(flags, ladder_facing_flag(facing));
+[[nodiscard]] constexpr bool IsLadderFacingAllowed(CellFlags flags, u8 facing) noexcept {
+    return HasFlag(flags, CellFlags::Ladder) && HasFlag(flags, LadderFacingFlag(facing));
 }
 
-[[nodiscard]] constexpr bool is_ladder_climb_up_allowed(CellFlags flags, u8 facing) noexcept {
-    return is_ladder_facing_allowed(flags, static_cast<u8>((facing & 7u) ^ 4u));
+[[nodiscard]] constexpr bool IsLadderClimbUpAllowed(CellFlags flags, u8 facing) noexcept {
+    return IsLadderFacingAllowed(flags, static_cast<u8>((facing & 7u) ^ 4u));
 }
 
 // Pure cell-code decoders for custom mod-defined areas (matches retail walkmesh semantics
 // without pulling in any legacy/compat headers).
-[[nodiscard]] constexpr bool cell_code_is_blocked(u8 code) noexcept {
+[[nodiscard]] constexpr bool CellCodeIsBlocked(u8 code) noexcept {
     // The low nibble selects a variant. A raw code of 1 is open, even though a baked occupancy bit of 1 blocks.
     const u32 type = code & 0xf0u;
     return (type >= 0x10u && type <= 0x50u) || type == 0xa0u || type == 0xb0u || type == 0xf0u;
 }
 
-[[nodiscard]] constexpr bool cell_code_ladder_accepts_facing(u8 code, u8 facing) noexcept {
+[[nodiscard]] constexpr bool CellCodeLadderAcceptsFacing(u8 code, u8 facing) noexcept {
     if ((code & 0xf0u) != 0xb0u) return false;
-    return WalkCells::accepts_ladder(code & 0x0fu, static_cast<WalkStep::Facing>(facing));
+    return WalkCells::AcceptsLadder(code & 0x0fu, static_cast<WalkStep::Facing>(facing));
 }
 
-[[nodiscard]] constexpr CellFlags decode_cell_code_flags(u8 code) noexcept {
+[[nodiscard]] constexpr CellFlags DecodeCellCodeFlags(u8 code) noexcept {
     CellFlags flags = CellFlags::None;
-    if (cell_code_is_blocked(code)) flags |= CellFlags::Blocked;
+    if (CellCodeIsBlocked(code)) flags |= CellFlags::Blocked;
     switch (code & 0xf0u) {
     case 0x20u:
         flags |= CellFlags::SplitLayer;
@@ -100,7 +100,7 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
     case 0xb0u:
         flags |= CellFlags::Ladder;
         for (u8 facing = 0u; facing < 8u; ++facing) {
-            if (cell_code_ladder_accepts_facing(code, facing)) flags |= ladder_facing_flag(facing);
+            if (CellCodeLadderAcceptsFacing(code, facing)) flags |= LadderFacingFlag(facing);
         }
         break;
     case 0xc0u:
@@ -115,8 +115,8 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
 
 namespace detail {
 
-[[nodiscard]] constexpr TerrainContact map_contact(u32 width, u32 height, Span<const std::array<f32, 4>> corners,
-                                                   Vec2 pos) noexcept {
+[[nodiscard]] constexpr TerrainContact MapContact(u32 width, u32 height, Span<const std::array<f32, 4>> corners,
+                                                  Vec2 pos) noexcept {
     const bool inside = pos.x >= 0 && pos.y >= 0 && static_cast<f64>(pos.x) < width && static_cast<f64>(pos.y) < height;
     if (!inside) return {};
     const auto x = static_cast<usize>(pos.x);
@@ -124,22 +124,22 @@ namespace detail {
     const bool hx = pos.x - static_cast<f32>(x) >= 0.5f;
     const bool hy = pos.y - static_cast<f32>(y) >= 0.5f;
     if ((hx && x + 1 >= width) || (hy && y + 1 >= height)) return {};
-    return terrain_contact(y * width + x, width, hx, hy, [corners](usize index, usize corner) {
+    return SampleTerrainContact(y * width + x, width, hx, hy, [corners](usize index, usize corner) {
         return index < corners.size() ? corners[index][corner] : 0.0f;
     });
 }
 
 } // namespace detail
 
-[[nodiscard]] constexpr f32 sample_terrain_height(u32 width, u32 height, Span<const std::array<f32, 4>> corner_heights,
-                                                  Vec2 pos) noexcept {
-    return detail::map_contact(width, height, corner_heights, pos).height();
+[[nodiscard]] constexpr f32 SampleTerrainHeight(u32 width, u32 height, Span<const std::array<f32, 4>> corner_heights,
+                                                Vec2 pos) noexcept {
+    return detail::MapContact(width, height, corner_heights, pos).Height();
 }
 
-[[nodiscard]] constexpr TerrainStepSample sample_terrain_step(u32 width, u32 height,
-                                                              Span<const std::array<f32, 4>> corner_heights, Vec2 pos,
-                                                              u8 facing_mode) noexcept {
-    return detail::map_contact(width, height, corner_heights, pos).step(facing_mode);
+[[nodiscard]] constexpr TerrainStepSample SampleTerrainStep(u32 width, u32 height,
+                                                            Span<const std::array<f32, 4>> corner_heights, Vec2 pos,
+                                                            u8 facing_mode) noexcept {
+    return detail::MapContact(width, height, corner_heights, pos).Step(facing_mode);
 }
 
 // Coordinates in field units, y up. Corners follow atlas order TL, TR, BL, BR.

@@ -44,10 +44,10 @@ struct VabBody {
     const std::vector<AdpcmFrame> frames;
 };
 
-VabHeader parse_vab_header(std::span<const std::byte> bytes);
-VabBody parse_vab_body(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_vab_header(const VabHeader& header);
-std::vector<std::byte> encode_vab_body(const VabBody& body);
-void validate_bank(const VabHeader& header, const VabBody& body);
+VabHeader ParseVabHeader(std::span<const std::byte> bytes);
+VabBody ParseVabBody(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeVabHeader(const VabHeader& header);
+std::vector<std::byte> EncodeVabBody(const VabBody& body);
+void ValidateBank(const VabHeader& header, const VabBody& body);
 
 } // namespace bof3::retail

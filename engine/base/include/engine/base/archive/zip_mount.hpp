@@ -7,7 +7,7 @@ namespace io {
 
 // Budgets apply before allocating the directory or opening an entry. Callers
 // importing larger packs can set their own policy independently of the format.
-struct zip_limits {
+struct ZipLimits {
     core::usize max_entries = 65536;
     core::u64 max_file_size = 64 * 1024 * 1024;
     core::u64 max_total_size = 1024 * 1024 * 1024;
@@ -19,7 +19,7 @@ struct zip_limits {
 // omitted from the virtual directory. The mount owns its source
 // and directory. Parallel opens require a source supporting concurrent read_at.
 // Each opened entry owns its decoded bytes, checked against size and CRC.
-[[nodiscard]] std::expected<std::shared_ptr<const io::mount>, io::vfs_error>
-make_zip_mount(std::shared_ptr<const io::byte_source> source, zip_limits limits = {});
+[[nodiscard]] std::expected<std::shared_ptr<const io::Mount>, io::VfsError>
+MakeZipMount(std::shared_ptr<const io::ByteSource> source, ZipLimits limits = {});
 
 } // namespace io

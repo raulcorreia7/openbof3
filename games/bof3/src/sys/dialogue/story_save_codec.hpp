@@ -11,17 +11,17 @@
 
 namespace bof3::story_save_detail {
 
-bool valid_status(DialogueStatus status) noexcept;
-bool valid_block(DialogueBlock block) noexcept;
-bool valid_cursor(const DialogueCursor& cursor) noexcept;
-bool valid_named_identifier(std::string_view key) noexcept;
+bool ValidStatus(DialogueStatus status) noexcept;
+bool ValidBlock(DialogueBlock block) noexcept;
+bool ValidCursor(const DialogueCursor& cursor) noexcept;
+bool ValidNamedIdentifier(std::string_view key) noexcept;
 
-template <class Entry> bool valid_named_entries(const std::vector<Entry>& entries) noexcept {
+template <class Entry> bool ValidNamedEntries(const std::vector<Entry>& entries) noexcept {
     std::string_view previous;
     bool have_previous = false;
     for (const Entry& entry : entries) {
         const std::string_view key = entry.key;
-        if (!valid_named_identifier(key)) return false;
+        if (!ValidNamedIdentifier(key)) return false;
         if (have_previous && !(previous < key)) return false;
         previous = key;
         have_previous = true;
@@ -29,8 +29,8 @@ template <class Entry> bool valid_named_entries(const std::vector<Entry>& entrie
     return true;
 }
 
-std::vector<byte> build_payload(const StorySaveState& state);
-std::expected<StorySaveState, StorySaveError> decode_body(std::span<const byte> payload);
-[[nodiscard]] StorySaveError archive_error(core::record_error error) noexcept;
+std::vector<byte> BuildPayload(const StorySaveState& state);
+std::expected<StorySaveState, StorySaveError> DecodeBody(std::span<const byte> payload);
+[[nodiscard]] StorySaveError ArchiveError(core::RecordError error) noexcept;
 
 } // namespace bof3::story_save_detail

@@ -23,12 +23,12 @@
 
 namespace bof3 {
 
-[[nodiscard]] constexpr bool is_agility_high_for_ex_turn(i32 agility, i32 opponent_avg_agility,
-                                                         i32 opponent_max_agility) noexcept {
+[[nodiscard]] constexpr bool IsAgilityHighForExTurn(i32 agility, i32 opponent_avg_agility,
+                                                    i32 opponent_max_agility) noexcept {
     return 2LL * opponent_avg_agility <= agility && agility >= opponent_max_agility;
 }
 
-[[nodiscard]] constexpr u32 battle_escape_base(i32 agility_diff, std::span<const u8> thresholds) noexcept {
+[[nodiscard]] constexpr u32 BattleEscapeBase(i32 agility_diff, std::span<const u8> thresholds) noexcept {
     // Division truncates toward zero, so the first bucket starts at -47.
     const auto bucket = (static_cast<i64>(agility_diff) + 32) / 16;
     if (bucket < 0) return 28;
@@ -36,37 +36,37 @@ namespace bof3 {
     return index < thresholds.size() ? thresholds[index] : 56u;
 }
 
-[[nodiscard]] constexpr u32 battle_escape_points(u32 base, u32 attempt, bool low_hp) noexcept {
+[[nodiscard]] constexpr u32 BattleEscapePoints(u32 base, u32 attempt, bool low_hp) noexcept {
     return base + (attempt == 2 ? 8u : 0u) + (low_hp ? 8u : 0u);
 }
 
 // Four additive escape bonuses indexed by second attempt and low HP.
 // Bounded by the 64-point chance clamp so the original byte conversion cannot wrap.
 struct EscapeBonuses {
-    static constexpr u32 limit = 64u;
+    static constexpr u32 kLimit = 64u;
     u32 first_attempt{};
     u32 second_attempt{8u};
     u32 first_attempt_low_hp{8u};
     u32 second_attempt_low_hp{16u};
 
-    [[nodiscard]] constexpr u32 bonus(u32 attempt, bool low_hp) const noexcept {
+    [[nodiscard]] constexpr u32 Bonus(u32 attempt, bool low_hp) const noexcept {
         if (attempt == 2) return low_hp ? second_attempt_low_hp : second_attempt;
         return low_hp ? first_attempt_low_hp : first_attempt;
     }
 
-    [[nodiscard]] constexpr bool valid() const noexcept {
-        return first_attempt <= limit && second_attempt <= limit && first_attempt_low_hp <= limit &&
-               second_attempt_low_hp <= limit;
+    [[nodiscard]] constexpr bool Valid() const noexcept {
+        return first_attempt <= kLimit && second_attempt <= kLimit && first_attempt_low_hp <= kLimit &&
+               second_attempt_low_hp <= kLimit;
     }
 };
 
-[[nodiscard]] constexpr u8 battle_escape_chance(i32 agility_diff, u8 attempt, bool low_hp) noexcept {
-    constexpr auto thresholds = std::to_array<u8>({32, 36, 40, 44, 48, 52});
-    const auto base = battle_escape_base(agility_diff, thresholds);
-    return static_cast<u8>(std::min(battle_escape_points(base, attempt, low_hp), 64u));
+[[nodiscard]] constexpr u8 BattleEscapeChance(i32 agility_diff, u8 attempt, bool low_hp) noexcept {
+    constexpr auto kThresholds = std::to_array<u8>({32, 36, 40, 44, 48, 52});
+    const auto base = BattleEscapeBase(agility_diff, kThresholds);
+    return static_cast<u8>(std::min(BattleEscapePoints(base, attempt, low_hp), 64u));
 }
 
-[[nodiscard]] constexpr i64 battle_party_defense(i64 party_def_sum, usize party_count, i64 target_defense) noexcept {
+[[nodiscard]] constexpr i64 BattlePartyDefense(i64 party_def_sum, usize party_count, i64 target_defense) noexcept {
     if (party_count == 0) return target_defense;
     const auto mean = party_def_sum / static_cast<i64>(party_count);
     // midpoint rounds toward its first argument. Mixed signs can be added safely.
@@ -76,7 +76,7 @@ struct EscapeBonuses {
     return (low + high) / 2;
 }
 
-[[nodiscard]] constexpr i64 battle_poison_damage(i64 hp) noexcept {
+[[nodiscard]] constexpr i64 BattlePoisonDamage(i64 hp) noexcept {
     if (hp <= 0) return 0;
     return hp / 10 + (hp % 10 >= 5 ? 1 : 0);
 }
@@ -104,7 +104,7 @@ struct BattleEntry {
         return adult ? Archive::Adult : Archive::Child;
     };
 
-    [[nodiscard]] bool valid() const noexcept { return prepare && ready && archive; }
+    [[nodiscard]] bool Valid() const noexcept { return prepare && ready && archive; }
 };
 
 // Magic effects sample the clock after the actor's update. The two breath
@@ -117,7 +117,7 @@ struct BattleEffects {
         i32 tick{};
         bool before{};
 
-        [[nodiscard]] constexpr Action sample(i32 clock) const noexcept {
+        [[nodiscard]] constexpr Action Sample(i32 clock) const noexcept {
             const bool ready = before ? clock < tick : clock == tick;
             return ready ? action : Action::Wait;
         }
@@ -141,20 +141,20 @@ struct CombatDamageModifier {
     Context context{};
     Callbacks callbacks{};
 
-    [[nodiscard]] bool active() const noexcept { return callbacks.final_damage != nullptr; }
+    [[nodiscard]] bool Active() const noexcept { return callbacks.final_damage != nullptr; }
 
-    [[nodiscard]] i32 modulate(i32 damage) const noexcept {
+    [[nodiscard]] i32 Modulate(i32 damage) const noexcept {
         return callbacks.final_damage ? callbacks.final_damage(context, damage) : damage;
     }
 };
 
 // Worlds can replace one rule without changing how combatants or RNG are stored.
 struct CombatFormulas {
-    decltype(&is_agility_high_for_ex_turn) extra_turn{is_agility_high_for_ex_turn};
-    decltype(&battle_escape_base) escape_base{battle_escape_base};
-    decltype(&battle_escape_points) escape_points{battle_escape_points};
-    decltype(&battle_party_defense) party_defense{battle_party_defense};
-    decltype(&battle_poison_damage) poison_damage{battle_poison_damage};
+    decltype(&IsAgilityHighForExTurn) extra_turn{IsAgilityHighForExTurn};
+    decltype(&BattleEscapeBase) escape_base{BattleEscapeBase};
+    decltype(&BattleEscapePoints) escape_points{BattleEscapePoints};
+    decltype(&BattlePartyDefense) party_defense{BattlePartyDefense};
+    decltype(&BattlePoisonDamage) poison_damage{BattlePoisonDamage};
 
     Vitals vitals{};
     BattleTurnVitals turn_vitals{};
@@ -174,11 +174,11 @@ struct CombatFormulas {
     std::optional<EscapeBonuses> escape_bonuses{};
     CombatDamageModifier normal_damage_modifier{};
 
-    [[nodiscard]] bool valid() const noexcept {
-        return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.valid() &&
-               turn_vitals.valid() && selection.valid() && flow.valid() && entry.valid() && damage.valid() &&
-               turns.valid() && fade.valid() && progression.valid() && round.valid() && queue.valid() &&
-               rewards.valid() && numbers.valid() && (!escape_bonuses || escape_bonuses->valid());
+    [[nodiscard]] bool Valid() const noexcept {
+        return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.Valid() &&
+               turn_vitals.Valid() && selection.Valid() && flow.Valid() && entry.Valid() && damage.Valid() &&
+               turns.Valid() && fade.Valid() && progression.Valid() && round.Valid() && queue.Valid() &&
+               rewards.Valid() && numbers.Valid() && (!escape_bonuses || escape_bonuses->Valid());
     }
 };
 

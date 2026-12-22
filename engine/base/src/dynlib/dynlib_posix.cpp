@@ -10,7 +10,7 @@
 
 namespace core {
 
-Expected<Str, Str> create_private_temp_dir(StrView prefix) {
+Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
     std::error_code ec;
     const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
     if (ec) {
@@ -26,27 +26,27 @@ Expected<Str, Str> create_private_temp_dir(StrView prefix) {
     return Str(created);
 }
 
-bool DynLib::open(StrView path) noexcept {
-    close();
+bool DynLib::Open(StrView path) noexcept {
+    Close();
     if (path.empty()) return false;
     const Str path_str(path);
-    handle_ = ::dlopen(path_str.c_str(), RTLD_NOW | RTLD_LOCAL);
-    return handle_ != nullptr;
+    m_handle = ::dlopen(path_str.c_str(), RTLD_NOW | RTLD_LOCAL);
+    return m_handle != nullptr;
 }
 
-void DynLib::close() noexcept {
-    if (handle_ != nullptr) {
-        ::dlclose(handle_);
-        handle_ = nullptr;
+void DynLib::Close() noexcept {
+    if (m_handle != nullptr) {
+        ::dlclose(m_handle);
+        m_handle = nullptr;
     }
 }
 
-void* DynLib::symbol(cstr name) const noexcept {
-    if (handle_ == nullptr || name == nullptr) return nullptr;
-    return ::dlsym(handle_, name);
+void* DynLib::Symbol(cstr name) const noexcept {
+    if (m_handle == nullptr || name == nullptr) return nullptr;
+    return ::dlsym(m_handle, name);
 }
 
-bool DynLib::is_module_mapped(StrView path_substring) noexcept {
+bool DynLib::IsModuleMapped(StrView path_substring) noexcept {
     if (path_substring.empty()) return false;
 #if defined(__linux__)
     struct SearchCtx {

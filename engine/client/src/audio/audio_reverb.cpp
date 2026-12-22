@@ -25,21 +25,21 @@ constexpr usize kReverbDelayR = 677u;
 // while removing the denormal compare from the inner recurrence critical path.
 constexpr usize kReverbDenormSubChunk = 32u;
 
-f32 step_wet_rt(f32 wet, f32 wet_target, f32 wet_step) noexcept {
+f32 StepWetRt(f32 wet, f32 wet_target, f32 wet_step) noexcept {
     if (wet < wet_target) return std::min(wet_target, wet + wet_step);
     if (wet > wet_target) return std::max(wet_target, wet - wet_step);
     return wet;
 }
 
-f32 flush_reverb_denorm_rt(f32 lp) noexcept {
-    return near_zero(lp, kReverbDenormEps) ? 0.0f : lp;
+f32 FlushReverbDenormRt(f32 lp) noexcept {
+    return NearZero(lp, kReverbDenormEps) ? 0.0f : lp;
 }
 
 template <bool Ramping>
-void mix_reverb_stereo_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RESTRICT read_l,
-                                const f32* ENGINE_RESTRICT read_r, f32* ENGINE_RESTRICT write_l,
-                                f32* ENGINE_RESTRICT write_r, usize frames, f32 dry_feed, f32 wet_target, f32 wet_step,
-                                f32& wet, f32& lp_l, f32& lp_r) noexcept {
+void MixReverbStereoChunkRt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RESTRICT read_l,
+                            const f32* ENGINE_RESTRICT read_r, f32* ENGINE_RESTRICT write_l,
+                            f32* ENGINE_RESTRICT write_r, usize frames, f32 dry_feed, f32 wet_target, f32 wet_step,
+                            f32& wet, f32& lp_l, f32& lp_r) noexcept {
     f32 cur_wet = wet;
     f32 cur_lp_l = lp_l;
     f32 cur_lp_r = lp_r;
@@ -50,7 +50,7 @@ void mix_reverb_stereo_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_REST
         }
         const usize end = std::min(frames, offset + kReverbDenormSubChunk);
         for (usize i = offset; i < end; ++i) {
-            if constexpr (Ramping) cur_wet = step_wet_rt(cur_wet, wet_target, wet_step);
+            if constexpr (Ramping) cur_wet = StepWetRt(cur_wet, wet_target, wet_step);
             const f32 delayed_l = read_l[i];
             const f32 delayed_r = read_r[i];
             cur_lp_l = delayed_l * kReverbOneMinusDamp + cur_lp_l * kReverbDamp;
@@ -62,8 +62,8 @@ void mix_reverb_stereo_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_REST
             out[i * 2u] = dry_l + delayed_l * cur_wet;
             out[i * 2u + 1u] = dry_r + delayed_r * cur_wet;
         }
-        cur_lp_l = flush_reverb_denorm_rt(cur_lp_l);
-        cur_lp_r = flush_reverb_denorm_rt(cur_lp_r);
+        cur_lp_l = FlushReverbDenormRt(cur_lp_l);
+        cur_lp_r = FlushReverbDenormRt(cur_lp_r);
         offset = end;
     }
     wet = cur_wet;
@@ -71,17 +71,17 @@ void mix_reverb_stereo_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_REST
     lp_r = cur_lp_r;
     if constexpr (Ramping) {
         if (offset < frames) {
-            mix_reverb_stereo_chunk_rt<false>(out + offset * 2u, read_l + offset, read_r + offset, write_l + offset,
-                                              write_r + offset, frames - offset, dry_feed, wet_target, wet_step, wet,
-                                              lp_l, lp_r);
+            MixReverbStereoChunkRt<false>(out + offset * 2u, read_l + offset, read_r + offset, write_l + offset,
+                                          write_r + offset, frames - offset, dry_feed, wet_target, wet_step, wet, lp_l,
+                                          lp_r);
         }
     }
 }
 
-void mix_reverb_generic_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RESTRICT read_l,
-                                 const f32* ENGINE_RESTRICT read_r, f32* ENGINE_RESTRICT write_l,
-                                 f32* ENGINE_RESTRICT write_r, usize frames, u32 channels, f32 dry_feed, f32 wet_target,
-                                 f32 wet_step, f32& wet, f32& lp_l, f32& lp_r) noexcept {
+void MixReverbGenericChunkRt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RESTRICT read_l,
+                             const f32* ENGINE_RESTRICT read_r, f32* ENGINE_RESTRICT write_l,
+                             f32* ENGINE_RESTRICT write_r, usize frames, u32 channels, f32 dry_feed, f32 wet_target,
+                             f32 wet_step, f32& wet, f32& lp_l, f32& lp_r) noexcept {
     f32 cur_wet = wet;
     f32 cur_lp_l = lp_l;
     f32 cur_lp_r = lp_r;
@@ -90,7 +90,7 @@ void mix_reverb_generic_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RES
         const usize end = std::min(frames, offset + kReverbDenormSubChunk);
         const bool steady = (cur_wet == wet_target);
         for (usize i = offset; i < end; ++i) {
-            if (!steady) cur_wet = step_wet_rt(cur_wet, wet_target, wet_step);
+            if (!steady) cur_wet = StepWetRt(cur_wet, wet_target, wet_step);
             const f32 delayed_l = read_l[i];
             const f32 delayed_r = read_r[i];
             cur_lp_l = delayed_l * kReverbOneMinusDamp + cur_lp_l * kReverbDamp;
@@ -102,8 +102,8 @@ void mix_reverb_generic_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RES
             const f32 wet_mono = 0.5f * (delayed_l + delayed_r) * cur_wet;
             for (u32 c = 0; c < channels; ++c) out[off + c] += wet_mono;
         }
-        cur_lp_l = flush_reverb_denorm_rt(cur_lp_l);
-        cur_lp_r = flush_reverb_denorm_rt(cur_lp_r);
+        cur_lp_l = FlushReverbDenormRt(cur_lp_l);
+        cur_lp_r = FlushReverbDenormRt(cur_lp_r);
         offset = end;
     }
     wet = cur_wet;
@@ -113,27 +113,27 @@ void mix_reverb_generic_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RES
 
 } // namespace
 
-void SoundWorld::apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels) noexcept {
+void SoundWorld::ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept {
     // Stereo damped feedback comb delay lines with mutually prime taps (~11.6 ms L, ~14.1 ms R at 48 kHz).
     constexpr usize kMask = kReverbDelayFrames - 1u;
     static_assert((kReverbDelayFrames & kMask) == 0u && kReverbDelayL < kReverbDelayFrames &&
                   kReverbDelayR < kReverbDelayFrames);
 
-    const bool enabled = reverb_enabled_.load(std::memory_order_acquire);
-    if (!enabled && !reverb_.active) return;
-    if (enabled) reverb_.active = true;
+    const bool enabled = m_reverb_enabled.load(std::memory_order_acquire);
+    if (!enabled && !m_reverb.active) return;
+    if (enabled) m_reverb.active = true;
 
-    const f32 ramp_frames = std::max(1.0f, static_cast<f32>(sample_rate_) * 0.01f);
+    const f32 ramp_frames = std::max(1.0f, static_cast<f32>(m_sample_rate) * 0.01f);
     const f32 wet_step = kReverbWetMax / ramp_frames;
     const f32 wet_target = enabled ? kReverbWetMax : 0.0f;
     const f32 dry_feed = enabled ? 1.0f : 0.0f;
 
-    f32* delay_l = reverb_.delay_l.data();
-    f32* delay_r = reverb_.delay_r.data();
-    usize cursor = reverb_.cursor;
-    f32 lp_l = reverb_.lp_l;
-    f32 lp_r = reverb_.lp_r;
-    f32 wet = reverb_.wet;
+    f32* delay_l = m_reverb.delay_l.data();
+    f32* delay_r = m_reverb.delay_r.data();
+    usize cursor = m_reverb.cursor;
+    f32 lp_l = m_reverb.lp_l;
+    f32 lp_r = m_reverb.lp_r;
+    f32 wet = m_reverb.wet;
     usize remaining = frames;
     f32* out = out_interleaved;
 
@@ -148,17 +148,15 @@ void SoundWorld::apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels)
 
         if (channels == 2u) {
             if (wet == wet_target) {
-                mix_reverb_stereo_chunk_rt<false>(out, delay_l + read_l, delay_r + read_r, delay_l + cursor,
-                                                  delay_r + cursor, chunk, dry_feed, wet_target, wet_step, wet, lp_l,
-                                                  lp_r);
+                MixReverbStereoChunkRt<false>(out, delay_l + read_l, delay_r + read_r, delay_l + cursor,
+                                              delay_r + cursor, chunk, dry_feed, wet_target, wet_step, wet, lp_l, lp_r);
             } else {
-                mix_reverb_stereo_chunk_rt<true>(out, delay_l + read_l, delay_r + read_r, delay_l + cursor,
-                                                 delay_r + cursor, chunk, dry_feed, wet_target, wet_step, wet, lp_l,
-                                                 lp_r);
+                MixReverbStereoChunkRt<true>(out, delay_l + read_l, delay_r + read_r, delay_l + cursor,
+                                             delay_r + cursor, chunk, dry_feed, wet_target, wet_step, wet, lp_l, lp_r);
             }
         } else {
-            mix_reverb_generic_chunk_rt(out, delay_l + read_l, delay_r + read_r, delay_l + cursor, delay_r + cursor,
-                                        chunk, channels, dry_feed, wet_target, wet_step, wet, lp_l, lp_r);
+            MixReverbGenericChunkRt(out, delay_l + read_l, delay_r + read_r, delay_l + cursor, delay_r + cursor, chunk,
+                                    channels, dry_feed, wet_target, wet_step, wet, lp_l, lp_r);
         }
 
         cursor = (cursor + chunk) & kMask;
@@ -166,19 +164,19 @@ void SoundWorld::apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels)
         remaining -= chunk;
     }
 
-    reverb_.cursor = cursor;
-    reverb_.lp_l = lp_l;
-    reverb_.lp_r = lp_r;
-    reverb_.wet = wet;
+    m_reverb.cursor = cursor;
+    m_reverb.lp_l = lp_l;
+    m_reverb.lp_r = lp_r;
+    m_reverb.wet = wet;
 
     if (!enabled && wet <= 0.0f) {
-        reverb_.delay_l.fill(0.0f);
-        reverb_.delay_r.fill(0.0f);
-        reverb_.lp_l = 0.0f;
-        reverb_.lp_r = 0.0f;
-        reverb_.cursor = 0u;
-        reverb_.wet = 0.0f;
-        reverb_.active = false;
+        m_reverb.delay_l.fill(0.0f);
+        m_reverb.delay_r.fill(0.0f);
+        m_reverb.lp_l = 0.0f;
+        m_reverb.lp_r = 0.0f;
+        m_reverb.cursor = 0u;
+        m_reverb.wet = 0.0f;
+        m_reverb.active = false;
     }
 }
 

@@ -7,7 +7,7 @@
 
 namespace bof3::boss_detail {
 
-constexpr BossEncounterSpec make_sample_enc() noexcept {
+constexpr BossEncounterSpec MakeSampleEnc() noexcept {
     BossEncounterSpec s{};
     s.parameterized_hooks = true;
     s.ending_kind = BossEndingKind::StandardVictory;
@@ -142,13 +142,13 @@ inline constexpr std::array<EncounterEntry, 20> kEncounterTable{{
       .set_script_var0 = true,
       .set_bgm = true,
       .bgm_before_exit = true}},
-    {40, make_sample_enc()}, // boss040 Sample 2
-    {42, make_sample_enc()}, // boss042 Sample 4
-    {44, make_sample_enc()}, // boss038 Sample 6
-    {45, make_sample_enc()}, // boss049 Sample 7
-    {46, make_sample_enc()}, // boss014 Sample 8 (BOSS046 copy)
-    {48, make_sample_enc()}, // boss024 Sample 10
-    {49,                     // boss049 Manmo
+    {40, MakeSampleEnc()}, // boss040 Sample 2
+    {42, MakeSampleEnc()}, // boss042 Sample 4
+    {44, MakeSampleEnc()}, // boss038 Sample 6
+    {45, MakeSampleEnc()}, // boss049 Sample 7
+    {46, MakeSampleEnc()}, // boss014 Sample 8 (BOSS046 copy)
+    {48, MakeSampleEnc()}, // boss024 Sample 10
+    {49,                   // boss049 Manmo
      {.parameterized_hooks = true,
       .ending_kind = BossEndingKind::StandardVictory,
       .end_battle_kind = BossEndBattleKind::None,
@@ -162,7 +162,7 @@ inline constexpr std::array<EncounterEntry, 20> kEncounterTable{{
       .set_sub_step = true}},
 }};
 
-constexpr BossEncounterSpec lookup_encounter_spec(u32 encounter_id) noexcept {
+constexpr BossEncounterSpec LookupEncounterSpec(u32 encounter_id) noexcept {
     for (const auto& entry : kEncounterTable) {
         if (entry.encounter_id == encounter_id) return entry.spec;
     }

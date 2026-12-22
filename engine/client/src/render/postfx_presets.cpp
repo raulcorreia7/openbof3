@@ -11,17 +11,17 @@ inline constexpr f64 kDefaultPresentHz = 120.0;
 inline constexpr f64 kMaxElapsedClampSec = 0.5;
 inline constexpr f32 kDefaultFsr1Scale = 1.0f;
 
-[[nodiscard]] f64 sanitize_hz(f64 hz, f64 fallback) noexcept {
+[[nodiscard]] f64 SanitizeHz(f64 hz, f64 fallback) noexcept {
     return (std::isfinite(hz) && hz > 0.0) ? hz : fallback;
 }
 
-[[nodiscard]] f32 sanitize_sharpness(f32 value) noexcept {
+[[nodiscard]] f32 SanitizeSharpness(f32 value) noexcept {
     return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.25f;
 }
 
 } // namespace
 
-StrView postfx_preset_name(PostFxPresetId id) noexcept {
+StrView PostfxPresetName(PostFxPresetId id) noexcept {
     switch (id) {
     case PostFxPresetId::None:
         return "none";
@@ -39,11 +39,11 @@ StrView postfx_preset_name(PostFxPresetId id) noexcept {
     return "none";
 }
 
-PostFxChain build_postfx_preset(PostFxPresetId id, f32 sharpness) {
-    const f32 sharp = sanitize_sharpness(sharpness);
+PostFxChain BuildPostfxPreset(PostFxPresetId id, f32 sharpness) {
+    const f32 sharp = SanitizeSharpness(sharpness);
     PostFxChain chain{};
     chain.id = id;
-    chain.name = postfx_preset_name(id);
+    chain.name = PostfxPresetName(id);
 
     switch (id) {
     case PostFxPresetId::None:
@@ -119,58 +119,58 @@ PostFxChain build_postfx_preset(PostFxPresetId id, f32 sharpness) {
 }
 
 RenderRatePacer::RenderRatePacer(RenderPacingConfig config) noexcept {
-    configure(config);
+    Configure(config);
 }
 
-void RenderRatePacer::configure(RenderPacingConfig config) noexcept {
-    config.sim_hz = sanitize_hz(config.sim_hz, kDefaultSimHz);
-    config.present_hz = sanitize_hz(config.present_hz, kDefaultPresentHz);
+void RenderRatePacer::Configure(RenderPacingConfig config) noexcept {
+    config.sim_hz = SanitizeHz(config.sim_hz, kDefaultSimHz);
+    config.present_hz = SanitizeHz(config.present_hz, kDefaultPresentHz);
     config.max_sim_catchup = config.max_sim_catchup > 0u ? config.max_sim_catchup : 1u;
-    config_ = config;
-    sim_dt_ = 1.0 / config_.sim_hz;
-    present_dt_target_ = 1.0 / config_.present_hz;
+    m_config = config;
+    m_sim_dt = 1.0 / m_config.sim_hz;
+    m_present_dt_target = 1.0 / m_config.present_hz;
 }
 
-void RenderRatePacer::reset() noexcept {
-    sim_accum_ = 0.0;
-    present_accum_ = 0.0;
+void RenderRatePacer::Reset() noexcept {
+    m_sim_accum = 0.0;
+    m_present_accum = 0.0;
 }
 
-f64 RenderRatePacer::interp_alpha() const noexcept {
-    if (!std::isfinite(sim_dt_) || sim_dt_ <= 0.0 || !std::isfinite(sim_accum_)) return 0.0;
-    return std::clamp(sim_accum_ / sim_dt_, 0.0, 1.0);
+f64 RenderRatePacer::InterpAlpha() const noexcept {
+    if (!std::isfinite(m_sim_dt) || m_sim_dt <= 0.0 || !std::isfinite(m_sim_accum)) return 0.0;
+    return std::clamp(m_sim_accum / m_sim_dt, 0.0, 1.0);
 }
 
-RenderPacingStep RenderRatePacer::advance(f64 elapsed_seconds) noexcept {
+RenderPacingStep RenderRatePacer::Advance(f64 elapsed_seconds) noexcept {
     RenderPacingStep step{};
     if (!std::isfinite(elapsed_seconds) || elapsed_seconds <= 0.0) {
-        step.interp_alpha = interp_alpha();
+        step.interp_alpha = InterpAlpha();
         return step;
     }
     const f64 clamped = std::min(elapsed_seconds, kMaxElapsedClampSec);
-    sim_accum_ += clamped;
-    while (sim_accum_ >= sim_dt_ && step.sim_ticks < config_.max_sim_catchup) {
-        sim_accum_ -= sim_dt_;
+    m_sim_accum += clamped;
+    while (m_sim_accum >= m_sim_dt && step.sim_ticks < m_config.max_sim_catchup) {
+        m_sim_accum -= m_sim_dt;
         ++step.sim_ticks;
     }
-    if (sim_accum_ >= sim_dt_) {
-        sim_accum_ = std::fmod(sim_accum_, sim_dt_);
+    if (m_sim_accum >= m_sim_dt) {
+        m_sim_accum = std::fmod(m_sim_accum, m_sim_dt);
     }
 
-    if (config_.mode == PresentRateMode::FixedCap) {
-        present_accum_ += clamped;
-        if (present_accum_ + 1e-9 >= present_dt_target_) {
+    if (m_config.mode == PresentRateMode::FixedCap) {
+        m_present_accum += clamped;
+        if (m_present_accum + 1e-9 >= m_present_dt_target) {
             step.should_present = true;
-            step.present_dt = present_accum_;
-            present_accum_ = std::fmod(present_accum_, present_dt_target_);
+            step.present_dt = m_present_accum;
+            m_present_accum = std::fmod(m_present_accum, m_present_dt_target);
         }
     } else {
         step.should_present = true;
         step.present_dt = clamped;
-        present_accum_ = 0.0;
+        m_present_accum = 0.0;
     }
 
-    step.interp_alpha = interp_alpha();
+    step.interp_alpha = InterpAlpha();
     return step;
 }
 

@@ -9,29 +9,29 @@ using namespace corpus;
 
 namespace {
 
-void synthetic() {
+void Synthetic() {
     std::vector<std::byte> bytes(5000);
     Input input{bytes, 0, 0x80032000};
-    const auto& reserve = find_format("reserve");
-    const auto& cells = find_format("area-cells");
-    require(reserve.probe(input) && !cells.probe(input), "zero reserve classified as grid");
+    const auto& reserve = FindFormat("reserve");
+    const auto& cells = FindFormat("area-cells");
+    Require(reserve.probe(input) && !cells.probe(input), "zero reserve classified as grid");
     bytes.back() = std::byte{1};
-    require(!reserve.probe(input) && cells.probe(input), "grid classified as reserve");
-    reject([&] { reserve.validate(input); });
+    Require(!reserve.probe(input) && cells.probe(input), "grid classified as reserve");
+    Reject([&] { reserve.Validate(input); });
 }
 
-void retail(const Disc& bin) {
+void Retail(const Disc& bin) {
     usize bytes = 0;
-    entries<Reserve>(bin, "reserve", 53, [&](Reserve reserve) { bytes += reserve.size; });
-    require(bytes == 765896, "reserved extents");
+    Entries<Reserve>(bin, "reserve", 53, [&](Reserve reserve) { bytes += reserve.size; });
+    Require(bytes == 765896, "reserved extents");
 }
 
 } // namespace
 
 TEST_CASE("bof3_retail_reserve") {
-    CHECK_NOTHROW(synthetic());
+    CHECK_NOTHROW(Synthetic());
 }
 
-TEST_CASE("bof3_retail_disc_reserve" * doctest::skip(corpus::directory() == nullptr)) {
-    CHECK_NOTHROW(retail(corpus::disc()));
+TEST_CASE("bof3_retail_disc_reserve" * doctest::skip(corpus::Directory() == nullptr)) {
+    CHECK_NOTHROW(Retail(corpus::OpenDisc()));
 }

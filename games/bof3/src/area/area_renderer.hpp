@@ -20,7 +20,7 @@ struct ModelInstance {
 // 30 Hz animated tiles, and 3D AreaModel meshes with hardware depth buffering.
 class AreaRenderer {
 public:
-    static void render(sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
+    static void Render(sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
                        const ViewportCanvas& canvas, const FieldStory& story, f64 sim_seconds,
                        Span<const ModelInstance> extra_models = {});
 };

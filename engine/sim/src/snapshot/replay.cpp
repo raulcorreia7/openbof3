@@ -16,27 +16,27 @@ using core::SHA256Hasher;
 inline constexpr StrView kModStackDomainTag = "OBRP-MODS-V1";
 inline constexpr StrView kEnvelopeDomainTag = "OBRP-ENV-V1";
 
-void hash_u8(SHA256Hasher& hasher, u8 value) {
+void HashU8(SHA256Hasher& hasher, u8 value) {
     const byte raw{value};
-    hasher.update(ByteSpan{&raw, 1u});
+    hasher.Update(ByteSpan{&raw, 1u});
 }
 
-template <class T> void hash_le(SHA256Hasher& hasher, T value) {
+template <class T> void HashLe(SHA256Hasher& hasher, T value) {
     std::array<byte, sizeof(T)> bytes{};
-    core::store_le(bytes.data(), value);
-    hasher.update(ByteSpan{bytes.data(), bytes.size()});
+    core::StoreLe(bytes.data(), value);
+    hasher.Update(ByteSpan{bytes.data(), bytes.size()});
 }
 
-void hash_str(SHA256Hasher& hasher, StrView text) {
-    hash_le<u64>(hasher, static_cast<u64>(text.size()));
-    hasher.update(text);
+void HashStr(SHA256Hasher& hasher, StrView text) {
+    HashLe<u64>(hasher, static_cast<u64>(text.size()));
+    hasher.Update(text);
 }
 
 } // namespace
 
 namespace replay_detail {
 
-std::vector<ReplaySettingEntry> canonicalize_settings(Span<ReplaySettingEntry> settings) {
+std::vector<ReplaySettingEntry> CanonicalizeSettings(Span<ReplaySettingEntry> settings) {
     std::vector<ReplaySettingEntry> sorted(settings.begin(), settings.end());
     std::ranges::sort(sorted, [](const ReplaySettingEntry& lhs, const ReplaySettingEntry& rhs) {
         if (lhs.key != rhs.key) return lhs.key < rhs.key;
@@ -45,11 +45,11 @@ std::vector<ReplaySettingEntry> canonicalize_settings(Span<ReplaySettingEntry> s
     return sorted;
 }
 
-bool has_valid_tick_rate(const ReplaySessionHeader& header) noexcept {
+bool HasValidTickRate(const ReplaySessionHeader& header) noexcept {
     return header.tick_rate_num > 0u && header.tick_rate_den > 0u;
 }
 
-bool events_are_monotonic(Span<ReplayEvent> events) noexcept {
+bool EventsAreMonotonic(Span<ReplayEvent> events) noexcept {
     for (usize i = 1u; i < events.size(); ++i) {
         if (events[i].frame < events[i - 1u].frame) return false;
     }
@@ -58,133 +58,133 @@ bool events_are_monotonic(Span<ReplayEvent> events) noexcept {
 
 } // namespace replay_detail
 
-Str ReplaySessionHeader::compute_mod_stack_sha256() const {
+Str ReplaySessionHeader::ComputeModStackSha256() const {
     SHA256Hasher hasher{};
-    hash_str(hasher, kModStackDomainTag);
-    hash_le<u64>(hasher, static_cast<u64>(mod_stack.size()));
+    HashStr(hasher, kModStackDomainTag);
+    HashLe<u64>(hasher, static_cast<u64>(mod_stack.size()));
     for (const auto& mod : mod_stack) {
-        hash_str(hasher, mod.id);
-        hash_str(hasher, mod.version);
-        hash_str(hasher, mod.sha256_hex);
-        hash_u8(hasher, mod.enabled ? u8{1u} : u8{0u});
+        HashStr(hasher, mod.id);
+        HashStr(hasher, mod.version);
+        HashStr(hasher, mod.sha256_hex);
+        HashU8(hasher, mod.enabled ? u8{1u} : u8{0u});
     }
-    return hasher.finalize_hex();
+    return hasher.FinalizeHex();
 }
 
-Str ReplaySessionHeader::compute_envelope_sha256() const {
+Str ReplaySessionHeader::ComputeEnvelopeSha256() const {
     SHA256Hasher hasher{};
-    hash_str(hasher, kEnvelopeDomainTag);
-    hash_le<u32>(hasher, format_version);
-    hash_str(hasher, game_id);
-    hash_str(hasher, content_hash);
-    hash_le<u64>(hasher, rng_seed);
-    hash_le<u32>(hasher, tick_rate_num);
-    hash_le<u32>(hasher, tick_rate_den);
-    hash_le<u64>(hasher, checkpoint_interval_frames);
+    HashStr(hasher, kEnvelopeDomainTag);
+    HashLe<u32>(hasher, format_version);
+    HashStr(hasher, game_id);
+    HashStr(hasher, content_hash);
+    HashLe<u64>(hasher, rng_seed);
+    HashLe<u32>(hasher, tick_rate_num);
+    HashLe<u32>(hasher, tick_rate_den);
+    HashLe<u64>(hasher, checkpoint_interval_frames);
 
-    const auto sorted_settings = replay_detail::canonicalize_settings(settings);
-    hash_le<u64>(hasher, static_cast<u64>(sorted_settings.size()));
+    const auto sorted_settings = replay_detail::CanonicalizeSettings(settings);
+    HashLe<u64>(hasher, static_cast<u64>(sorted_settings.size()));
     for (const auto& entry : sorted_settings) {
-        hash_str(hasher, entry.key);
-        hash_str(hasher, entry.value);
+        HashStr(hasher, entry.key);
+        HashStr(hasher, entry.value);
     }
 
-    hash_str(hasher, compute_mod_stack_sha256());
-    return hasher.finalize_hex();
+    HashStr(hasher, ComputeModStackSha256());
+    return hasher.FinalizeHex();
 }
 
-ReplayEventKind ReplayEvent::kind() const noexcept {
+ReplayEventKind ReplayEvent::Kind() const noexcept {
     if (std::holds_alternative<ReplayInputEvent>(payload)) return ReplayEventKind::Input;
     if (std::holds_alternative<ReplayToggleEvent>(payload)) return ReplayEventKind::ToggleSetting;
     if (std::holds_alternative<ReplayCommandEvent>(payload)) return ReplayEventKind::Command;
     return ReplayEventKind::StateHash;
 }
 
-std::expected<void, ReplayError> ReplaySession::begin_recording(ReplaySessionHeader header) {
-    if (mode_ != ReplayMode::Idle) return std::unexpected(ReplayError::InvalidState);
+std::expected<void, ReplayError> ReplaySession::BeginRecording(ReplaySessionHeader header) {
+    if (m_mode != ReplayMode::Idle) return std::unexpected(ReplayError::InvalidState);
     if (header.format_version != kReplayFormatVersion) return std::unexpected(ReplayError::UnsupportedVersion);
-    if (!replay_detail::has_valid_tick_rate(header)) return std::unexpected(ReplayError::Malformed);
+    if (!replay_detail::HasValidTickRate(header)) return std::unexpected(ReplayError::Malformed);
 
-    header.settings = replay_detail::canonicalize_settings(header.settings);
-    header_ = std::move(header);
-    events_.clear();
-    last_desync_.reset();
-    mode_ = ReplayMode::Recording;
+    header.settings = replay_detail::CanonicalizeSettings(header.settings);
+    m_header = std::move(header);
+    m_events.clear();
+    m_last_desync.reset();
+    m_mode = ReplayMode::Recording;
     return {};
 }
 
-std::expected<void, ReplayError> ReplaySession::append_event(u64 frame, ReplayEventPayload payload) {
-    if (mode_ != ReplayMode::Recording) return std::unexpected(ReplayError::InvalidState);
-    if (!events_.empty() && frame < events_.back().frame) return std::unexpected(ReplayError::NonMonotonicFrame);
-    events_.push_back(ReplayEvent{.frame = frame, .payload = std::move(payload)});
+std::expected<void, ReplayError> ReplaySession::AppendEvent(u64 frame, ReplayEventPayload payload) {
+    if (m_mode != ReplayMode::Recording) return std::unexpected(ReplayError::InvalidState);
+    if (!m_events.empty() && frame < m_events.back().frame) return std::unexpected(ReplayError::NonMonotonicFrame);
+    m_events.push_back(ReplayEvent{.frame = frame, .payload = std::move(payload)});
     return {};
 }
 
-std::expected<void, ReplayError> ReplaySession::record_input(u64 frame, const InputSnapshot& input) {
-    return append_event(frame, ReplayInputEvent{.input = input});
+std::expected<void, ReplayError> ReplaySession::RecordInput(u64 frame, const InputSnapshot& input) {
+    return AppendEvent(frame, ReplayInputEvent{.input = input});
 }
 
-std::expected<void, ReplayError> ReplaySession::record_toggle(u64 frame, StrView key, StrView value) {
-    return append_event(frame, ReplayToggleEvent{.key = Str{key}, .value = Str{value}});
+std::expected<void, ReplayError> ReplaySession::RecordToggle(u64 frame, StrView key, StrView value) {
+    return AppendEvent(frame, ReplayToggleEvent{.key = Str{key}, .value = Str{value}});
 }
 
-std::expected<void, ReplayError> ReplaySession::record_command(u64 frame, StrView command, StrView payload) {
-    return append_event(frame, ReplayCommandEvent{.command = Str{command}, .payload = Str{payload}});
+std::expected<void, ReplayError> ReplaySession::RecordCommand(u64 frame, StrView command, StrView payload) {
+    return AppendEvent(frame, ReplayCommandEvent{.command = Str{command}, .payload = Str{payload}});
 }
 
-std::expected<void, ReplayError> ReplaySession::record_state_hash(u64 frame, u64 state_hash) {
-    return append_event(frame, ReplayStateHashEvent{.state_hash = state_hash});
+std::expected<void, ReplayError> ReplaySession::RecordStateHash(u64 frame, u64 state_hash) {
+    return AppendEvent(frame, ReplayStateHashEvent{.state_hash = state_hash});
 }
 
-std::expected<ReplayRecording, ReplayError> ReplaySession::finish_recording() {
-    if (mode_ != ReplayMode::Recording) return std::unexpected(ReplayError::InvalidState);
-    ReplayRecording out{.header = std::move(header_), .events = std::move(events_)};
-    reset();
+std::expected<ReplayRecording, ReplayError> ReplaySession::FinishRecording() {
+    if (m_mode != ReplayMode::Recording) return std::unexpected(ReplayError::InvalidState);
+    ReplayRecording out{.header = std::move(m_header), .events = std::move(m_events)};
+    Reset();
     return out;
 }
 
-std::expected<void, ReplayError> ReplaySession::begin_playback(ReplayRecording recording,
-                                                               const ReplaySessionHeader& expected_env) {
-    if (mode_ != ReplayMode::Idle) return std::unexpected(ReplayError::InvalidState);
+std::expected<void, ReplayError> ReplaySession::BeginPlayback(ReplayRecording recording,
+                                                              const ReplaySessionHeader& expected_env) {
+    if (m_mode != ReplayMode::Idle) return std::unexpected(ReplayError::InvalidState);
     if (recording.header.format_version != kReplayFormatVersion) {
         return std::unexpected(ReplayError::UnsupportedVersion);
     }
-    if (!replay_detail::has_valid_tick_rate(recording.header)) return std::unexpected(ReplayError::Malformed);
-    if (recording.header.compute_mod_stack_sha256() != expected_env.compute_mod_stack_sha256()) {
+    if (!replay_detail::HasValidTickRate(recording.header)) return std::unexpected(ReplayError::Malformed);
+    if (recording.header.ComputeModStackSha256() != expected_env.ComputeModStackSha256()) {
         return std::unexpected(ReplayError::ModStackMismatch);
     }
-    auto canonical_settings = replay_detail::canonicalize_settings(recording.header.settings);
-    if (canonical_settings != replay_detail::canonicalize_settings(expected_env.settings)) {
+    auto canonical_settings = replay_detail::CanonicalizeSettings(recording.header.settings);
+    if (canonical_settings != replay_detail::CanonicalizeSettings(expected_env.settings)) {
         return std::unexpected(ReplayError::SettingsMismatch);
     }
-    if (recording.header.compute_envelope_sha256() != expected_env.compute_envelope_sha256()) {
+    if (recording.header.ComputeEnvelopeSha256() != expected_env.ComputeEnvelopeSha256()) {
         return std::unexpected(ReplayError::EnvelopeMismatch);
     }
-    if (!replay_detail::events_are_monotonic(recording.events)) {
+    if (!replay_detail::EventsAreMonotonic(recording.events)) {
         return std::unexpected(ReplayError::NonMonotonicFrame);
     }
 
     recording.header.settings = std::move(canonical_settings);
-    header_ = std::move(recording.header);
-    events_ = std::move(recording.events);
-    last_desync_.reset();
-    mode_ = ReplayMode::Playing;
+    m_header = std::move(recording.header);
+    m_events = std::move(recording.events);
+    m_last_desync.reset();
+    m_mode = ReplayMode::Playing;
     return {};
 }
 
-Span<ReplayEvent> ReplaySession::events_for_frame(u64 frame) const noexcept {
-    const auto begin = std::ranges::lower_bound(events_, frame, {}, &ReplayEvent::frame);
-    const auto end = std::ranges::upper_bound(begin, events_.end(), frame, {}, &ReplayEvent::frame);
+Span<ReplayEvent> ReplaySession::EventsForFrame(u64 frame) const noexcept {
+    const auto begin = std::ranges::lower_bound(m_events, frame, {}, &ReplayEvent::frame);
+    const auto end = std::ranges::upper_bound(begin, m_events.end(), frame, {}, &ReplayEvent::frame);
     return Span<ReplayEvent>{begin, end};
 }
 
-bool ReplaySession::should_checkpoint(u64 frame) const noexcept {
-    return header_.checkpoint_interval_frames > 0u && (frame % header_.checkpoint_interval_frames) == 0u;
+bool ReplaySession::ShouldCheckpoint(u64 frame) const noexcept {
+    return m_header.checkpoint_interval_frames > 0u && (frame % m_header.checkpoint_interval_frames) == 0u;
 }
 
-std::expected<void, ReplayDesyncReport> ReplaySession::verify_state_hash(u64 frame, u64 actual_hash) noexcept {
-    if (mode_ != ReplayMode::Playing) return {};
-    for (const auto& event : events_for_frame(frame)) {
+std::expected<void, ReplayDesyncReport> ReplaySession::VerifyStateHash(u64 frame, u64 actual_hash) noexcept {
+    if (m_mode != ReplayMode::Playing) return {};
+    for (const auto& event : EventsForFrame(frame)) {
         const auto* checkpoint = std::get_if<ReplayStateHashEvent>(&event.payload);
         if (checkpoint != nullptr && checkpoint->state_hash != actual_hash) {
             const ReplayDesyncReport report{
@@ -192,19 +192,19 @@ std::expected<void, ReplayDesyncReport> ReplaySession::verify_state_hash(u64 fra
                 .expected_hash = checkpoint->state_hash,
                 .actual_hash = actual_hash,
             };
-            last_desync_ = report;
-            mode_ = ReplayMode::Desynced;
+            m_last_desync = report;
+            m_mode = ReplayMode::Desynced;
             return std::unexpected(report);
         }
     }
     return {};
 }
 
-void ReplaySession::reset() noexcept {
-    mode_ = ReplayMode::Idle;
-    header_ = ReplaySessionHeader{};
-    events_.clear();
-    last_desync_.reset();
+void ReplaySession::Reset() noexcept {
+    m_mode = ReplayMode::Idle;
+    m_header = ReplaySessionHeader{};
+    m_events.clear();
+    m_last_desync.reset();
 }
 
 } // namespace sim

@@ -5,62 +5,62 @@
 
 namespace sim {
 
-entt::registry& LuauReload::entities() {
-    if (entities_) return *entities_;
+entt::registry& LuauReload::Entities() {
+    if (m_entities) return *m_entities;
     // EnTT's entity snapshot preserves generations and the free list without copying game components.
-    auto& preview = entities_.emplace();
+    auto& preview = m_entities.emplace();
     std::vector<entt::id_type> ids;
-    ids.reserve(world_.registry().storage<entt::entity>().size() + 2);
+    ids.reserve(m_world.Registry().storage<entt::entity>().size() + 2);
     auto store = [&](auto value) { ids.push_back(static_cast<entt::id_type>(value)); };
-    entt::snapshot{world_.registry()}.get<entt::entity>(store);
+    entt::snapshot{m_world.Registry()}.get<entt::entity>(store);
     auto next = ids.begin();
     auto load = [&]<class T>(T& value) { value = static_cast<T>(*next++); };
     entt::snapshot_loader{preview}.get<entt::entity>(load);
     return preview;
 }
 
-bool LuauReload::valid(entt::entity entity) const {
-    return entities_ ? entities_->valid(entity) : world_.registry().valid(entity);
+bool LuauReload::Valid(entt::entity entity) const {
+    return m_entities ? m_entities->valid(entity) : m_world.Registry().valid(entity);
 }
 
-entt::entity LuauReload::create() {
-    const auto id = entities().create();
-    edits_.push_back({Kind::Create, id});
+entt::entity LuauReload::Create() {
+    const auto id = Entities().create();
+    m_edits.push_back({Kind::Create, id});
     return id;
 }
 
 void LuauReload::destroy(entt::entity entity) {
-    entities().destroy(entity);
-    storage().on_entity_destroyed(entity);
-    relations().on_entity_destroyed(entity);
-    edits_.push_back({Kind::Destroy, entity});
+    Entities().destroy(entity);
+    Storage().OnEntityDestroyed(entity);
+    Relations().OnEntityDestroyed(entity);
+    m_edits.push_back({Kind::Destroy, entity});
 }
 
-void LuauReload::move(entt::entity entity, Vec3 position) {
-    entities().emplace_or_replace<Transform>(entity, Transform{position});
-    edits_.push_back({Kind::Move, entity, position});
+void LuauReload::Move(entt::entity entity, Vec3 position) {
+    Entities().emplace_or_replace<Transform>(entity, Transform{position});
+    m_edits.push_back({Kind::Move, entity, position});
 }
 
 const Transform* LuauReload::transform(entt::entity entity) const {
-    if (entities_) {
-        if (const auto* changed = entities_->try_get<Transform>(entity)) return changed;
+    if (m_entities) {
+        if (const auto* changed = m_entities->try_get<Transform>(entity)) return changed;
     }
-    return world_.registry().try_get<Transform>(entity);
+    return m_world.Registry().try_get<Transform>(entity);
 }
 
-DynamicPodStorage& LuauReload::storage() {
-    if (!storage_) storage_.emplace(world_.dynamic_storage());
-    return *storage_;
+DynamicPodStorage& LuauReload::Storage() {
+    if (!m_storage) m_storage.emplace(m_world.DynamicStorage());
+    return *m_storage;
 }
 
-RelationStore& LuauReload::relations() {
-    if (!relations_) relations_.emplace(world_.relations());
-    return *relations_;
+RelationStore& LuauReload::Relations() {
+    if (!m_relations) m_relations.emplace(m_world.Relations());
+    return *m_relations;
 }
 
-void LuauReload::commit() {
-    auto& registry = world_.registry();
-    for (const auto& edit : edits_) {
+void LuauReload::Commit() {
+    auto& registry = m_world.Registry();
+    for (const auto& edit : m_edits) {
         switch (edit.kind) {
         case Kind::Create:
             (void)registry.create(edit.entity);
@@ -73,24 +73,24 @@ void LuauReload::commit() {
             break;
         }
     }
-    if (relations_) world_.relations() = std::move(*relations_);
-    if (storage_) world_.dynamic_storage() = std::move(*storage_);
-    for (const auto id : schemas) world_.reflection().register_schema(*world_.dynamic_storage().schema(id));
-    for (const auto& event : events) world_.event_bus().emit<LuauNamedEvent>(event);
+    if (m_relations) m_world.Relations() = std::move(*m_relations);
+    if (m_storage) m_world.DynamicStorage() = std::move(*m_storage);
+    for (const auto id : schemas) m_world.Reflection().RegisterSchema(*m_world.DynamicStorage().FindSchema(id));
+    for (const auto& event : events) m_world.EventsBus().Emit<LuauNamedEvent>(event);
 }
 
-void LuauReload::exclude_system(StrID id) {
-    removed_.push_back(id);
+void LuauReload::ExcludeSystem(StrID id) {
+    m_removed.push_back(id);
 }
 
-bool LuauReload::has_system(StrID id) const {
-    return std::ranges::contains(added_, id) ||
-           (!std::ranges::contains(removed_, id) && world_.scheduler().has_system(id));
+bool LuauReload::HasSystem(StrID id) const {
+    return std::ranges::contains(m_added, id) ||
+           (!std::ranges::contains(m_removed, id) && m_world.Scheduler().HasSystem(id));
 }
 
-bool LuauReload::register_system(StrID id) {
-    if (id.empty() || has_system(id)) return false;
-    added_.push_back(id);
+bool LuauReload::RegisterSystem(StrID id) {
+    if (id.empty() || HasSystem(id)) return false;
+    m_added.push_back(id);
     return true;
 }
 

@@ -12,7 +12,7 @@ using namespace detail;
 
 namespace {
 
-[[nodiscard]] SDL_GPUBufferUsageFlags to_sdl_buffer_usage(BufferUsage usage) noexcept {
+[[nodiscard]] SDL_GPUBufferUsageFlags ToSdlBufferUsage(BufferUsage usage) noexcept {
     switch (usage) {
     case BufferUsage::Vertex:
         return SDL_GPU_BUFFERUSAGE_VERTEX;
@@ -26,7 +26,7 @@ namespace {
 
 } // namespace
 
-SDL_GPUTextureFormat detail::to_sdl_texture_format(TextureFormat fmt) noexcept {
+SDL_GPUTextureFormat detail::ToSdlTextureFormat(TextureFormat fmt) noexcept {
     switch (fmt) {
     case TextureFormat::RGBA8Unorm:
         return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -46,82 +46,82 @@ SDL_GPUTextureFormat detail::to_sdl_texture_format(TextureFormat fmt) noexcept {
     return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 }
 
-void detail::invalidate_buffer_content(BufferRecord& rec) noexcept {
+void detail::InvalidateBufferContent(BufferRecord& rec) noexcept {
     rec.has_content = false;
     rec.content_hash = 0u;
     rec.content_size = 0u;
 }
 
-void detail::invalidate_texture_content(TextureRecord& rec) noexcept {
+void detail::InvalidateTextureContent(TextureRecord& rec) noexcept {
     rec.has_content = false;
     rec.content_hash = 0u;
     rec.content_size = 0u;
 }
 
-BufferHandle Device::create_buffer(const BufferDesc& desc) {
+BufferHandle Device::CreateBuffer(const BufferDesc& desc) {
     if (desc.usage == BufferUsage::Index) {
         if ((desc.stride != 2u && desc.stride != 4u) || desc.size == 0u || (desc.size % desc.stride) != 0u) {
             return {};
         }
     }
     SDL_GPUBuffer* gpu_buf = nullptr;
-    if (impl_->gpu != nullptr && desc.size > 0u && desc.size <= std::numeric_limits<Uint32>::max()) {
+    if (m_impl->gpu != nullptr && desc.size > 0u && desc.size <= std::numeric_limits<Uint32>::max()) {
         SDL_GPUBufferCreateInfo info{};
-        info.usage = to_sdl_buffer_usage(desc.usage);
+        info.usage = ToSdlBufferUsage(desc.usage);
         info.size = static_cast<Uint32>(desc.size);
-        gpu_buf = SDL_CreateGPUBuffer(impl_->gpu, &info);
+        gpu_buf = SDL_CreateGPUBuffer(m_impl->gpu, &info);
     }
     if (gpu_buf == nullptr) return {};
-    const usize idx = impl_->live_buffers.size();
-    const auto raw = impl_->buffers.create(BufferRecord{desc, gpu_buf, idx});
+    const usize idx = m_impl->live_buffers.size();
+    const auto raw = m_impl->buffers.Create(BufferRecord{desc, gpu_buf, idx});
     const BufferHandle h{raw.index, raw.generation};
-    impl_->live_buffers.push_back(h);
+    m_impl->live_buffers.push_back(h);
     return h;
 }
 
-void Device::destroy_buffer(BufferHandle h) {
-    destroy_tracked_resource(impl_->gpu, impl_->buffers, impl_->live_buffers, h,
-                             [](SDL_GPUDevice* gpu, BufferRecord& rec) {
-                                 if (gpu != nullptr && rec.gpu_buf != nullptr) {
-                                     SDL_ReleaseGPUBuffer(gpu, rec.gpu_buf);
-                                     rec.gpu_buf = nullptr;
-                                 }
-                             });
+void Device::DestroyBuffer(BufferHandle h) {
+    DestroyTrackedResource(m_impl->gpu, m_impl->buffers, m_impl->live_buffers, h,
+                           [](SDL_GPUDevice* gpu, BufferRecord& rec) {
+                               if (gpu != nullptr && rec.gpu_buf != nullptr) {
+                                   SDL_ReleaseGPUBuffer(gpu, rec.gpu_buf);
+                                   rec.gpu_buf = nullptr;
+                               }
+                           });
 }
 
-bool Device::valid(BufferHandle h) const noexcept {
-    return impl_->buffers.alive(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
+bool Device::Valid(BufferHandle h) const noexcept {
+    return m_impl->buffers.Alive(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
 }
 
-bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
-    if (impl_->gpu == nullptr || data.empty()) return false;
-    auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
+bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
+    if (m_impl->gpu == nullptr || data.empty()) return false;
+    auto* rec = m_impl->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_buf == nullptr || data.size() > rec->desc.size) return false;
 
-    const u64 hash = core::fnv1a64(data);
+    const u64 hash = core::Fnv1a64(data);
     if (rec->has_content && rec->content_size == data.size() && rec->content_hash == hash) {
-        ++impl_->upload_stats.uploads_skipped_dedup;
+        ++m_impl->upload_stats.uploads_skipped_dedup;
         return true;
     }
 
     u32 off = 0u;
-    if (!impl_->append_staging_bytes(data, off)) return false;
+    if (!m_impl->AppendStagingBytes(data, off)) return false;
     rec->content_hash = hash;
     rec->content_size = data.size();
     rec->has_content = true;
 
-    impl_->pending_uploads.push_back(
+    m_impl->pending_uploads.push_back(
         PendingUpload{false, h, {}, off, static_cast<u32>(data.size()), 0u, 0u, data.size() == rec->desc.size});
-    if (impl_->upload_batch_active) return true;
-    return impl_->flush_uploads();
+    if (m_impl->upload_batch_active) return true;
+    return m_impl->FlushUploads();
 }
 
-TextureHandle Device::create_texture(const TextureDesc& desc) {
+TextureHandle Device::CreateTexture(const TextureDesc& desc) {
     SDL_GPUTexture* gpu_tex = nullptr;
-    if (impl_->gpu != nullptr && desc.width > 0u && desc.height > 0u) {
+    if (m_impl->gpu != nullptr && desc.width > 0u && desc.height > 0u) {
         SDL_GPUTextureCreateInfo info{};
         info.type = SDL_GPU_TEXTURETYPE_2D;
-        info.format = to_sdl_texture_format(desc.format);
+        info.format = ToSdlTextureFormat(desc.format);
         info.width = desc.width;
         info.height = desc.height;
         info.layer_count_or_depth = 1u;
@@ -136,42 +136,42 @@ TextureHandle Device::create_texture(const TextureDesc& desc) {
             if (usage == 0u) usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
             info.usage = usage;
         }
-        gpu_tex = SDL_CreateGPUTexture(impl_->gpu, &info);
+        gpu_tex = SDL_CreateGPUTexture(m_impl->gpu, &info);
     }
     if (gpu_tex == nullptr) return {};
-    const usize idx = impl_->live_textures.size();
-    const auto raw = impl_->textures.create(TextureRecord{desc, ResourceState::Undefined, gpu_tex, true, idx});
+    const usize idx = m_impl->live_textures.size();
+    const auto raw = m_impl->textures.Create(TextureRecord{desc, ResourceState::Undefined, gpu_tex, true, idx});
     const TextureHandle h{raw.index, raw.generation};
-    impl_->live_textures.push_back(h);
+    m_impl->live_textures.push_back(h);
     return h;
 }
 
-void Device::destroy_texture(TextureHandle h) {
+void Device::DestroyTexture(TextureHandle h) {
     const auto raw = core::PoolArena<TextureRecord>::HandleType{h.index, h.generation};
-    if (auto* rec = impl_->textures.get(raw)) {
+    if (auto* rec = m_impl->textures.get(raw)) {
         if (rec->owns_gpu_tex) {
-            if (impl_->gpu != nullptr && rec->gpu_tex != nullptr) {
-                SDL_ReleaseGPUTexture(impl_->gpu, rec->gpu_tex);
+            if (m_impl->gpu != nullptr && rec->gpu_tex != nullptr) {
+                SDL_ReleaseGPUTexture(m_impl->gpu, rec->gpu_tex);
                 rec->gpu_tex = nullptr;
             }
-            swap_remove_live_handle(impl_->textures, impl_->live_textures, rec->live_idx);
+            SwapRemoveLiveHandle(m_impl->textures, m_impl->live_textures, rec->live_idx);
         }
     }
-    (void)impl_->textures.destroy(raw);
+    (void)m_impl->textures.destroy(raw);
 }
 
-bool Device::valid(TextureHandle h) const noexcept {
-    return impl_->textures.alive(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+bool Device::Valid(TextureHandle h) const noexcept {
+    return m_impl->textures.Alive(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
 }
 
-ResourceState Device::texture_state(TextureHandle h) const noexcept {
-    const auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+ResourceState Device::TextureState(TextureHandle h) const noexcept {
+    const auto* rec = m_impl->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
     return rec != nullptr ? rec->state : ResourceState::Undefined;
 }
 
-bool Device::upload_pixels(TextureHandle h, TextureFormat format, ByteSpan bytes) {
-    if (impl_->gpu == nullptr) return false;
-    auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes) {
+    if (m_impl->gpu == nullptr) return false;
+    auto* rec = m_impl->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_tex == nullptr || rec->desc.format != format) return false;
     const u32 bytes_per_pixel = format == TextureFormat::R8Unorm ? 1u : 4u;
     const u64 pixels = u64{rec->desc.width} * rec->desc.height;
@@ -179,22 +179,22 @@ bool Device::upload_pixels(TextureHandle h, TextureFormat format, ByteSpan bytes
     const auto expected = static_cast<usize>(pixels * bytes_per_pixel);
     if (bytes.size() != expected) return false;
 
-    const u64 hash = core::fnv1a64(bytes);
+    const u64 hash = core::Fnv1a64(bytes);
     if (rec->has_content && rec->content_size == expected && rec->content_hash == hash) {
-        ++impl_->upload_stats.uploads_skipped_dedup;
+        ++m_impl->upload_stats.uploads_skipped_dedup;
         return true;
     }
 
     u32 off = 0u;
-    if (!impl_->append_staging_bytes(bytes, off)) return false;
+    if (!m_impl->AppendStagingBytes(bytes, off)) return false;
     rec->content_hash = hash;
     rec->content_size = expected;
     rec->has_content = true;
 
-    impl_->pending_uploads.push_back(PendingUpload{
+    m_impl->pending_uploads.push_back(PendingUpload{
         true, {}, h, off, static_cast<u32>(expected), rec->desc.width, rec->desc.height, rec->desc.mip_levels == 1u});
-    if (impl_->upload_batch_active) return true;
-    return impl_->flush_uploads();
+    if (m_impl->upload_batch_active) return true;
+    return m_impl->FlushUploads();
 }
 
 } // namespace rhi

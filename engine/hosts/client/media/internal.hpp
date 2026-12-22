@@ -32,13 +32,13 @@ struct Media::Movie {
     u8 resample_seed_state = 0; // 0 = empty, 1 = prev loaded, 2 = prev+curr loaded
     f64 resample_pos = 0.0;
 
-    static void mix(void* user, float* output, u32 count, u32 channels, u32);
-    [[nodiscard]] bool pull_input_frame(u32 ch, Vec2& out);
-    void pump_passthrough(u32 ch);
-    void pump_resampled(u32 ch, f64 step);
-    void pump_audio();
-    bool open(cstr path, SoundWorld& engine);
-    bool step(f64 dt);
+    static void Mix(void* user, float* output, u32 count, u32 channels, u32);
+    [[nodiscard]] bool PullInputFrame(u32 ch, Vec2& out);
+    void PumpPassthrough(u32 ch);
+    void PumpResampled(u32 ch, f64 step);
+    void PumpAudio();
+    bool Open(cstr path, SoundWorld& engine);
+    bool Step(f64 dt);
 };
 
 struct Media::Playlist {
@@ -67,12 +67,12 @@ struct Media::Playlist {
         bool pending = false;
         usize cursor = 0;
 
-        void request(Opt<u32> id);
-        Track& current();
-        void publish(Track track);
-        bool update(const Playlist& playlist);
-        const Track& acquire();
-        usize render(const Track& track, float* output, usize count, f32 music_scale);
+        void Request(Opt<u32> id);
+        Track& Current();
+        void Publish(Track track);
+        bool Update(const Playlist& playlist);
+        const Track& Acquire();
+        usize Render(const Track& track, float* output, usize count, f32 music_scale);
     };
 
     std::unique_ptr<void, Close> library{nullptr, nullptr};
@@ -83,16 +83,16 @@ struct Media::Playlist {
     f64 video_position = 0;
     bool video = false;
 
-    bool open(const core::DynLib& adapter, cstr source, std::vector<Str>& names);
-    bool load_audio_assets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
-                           std::vector<Str>* catalog);
-    bool open_disc_intro(const core::DynLib& adapter, u32& opening_skip_mask);
-    bool open_configured_movie(const core::DynLib& adapter, cstr movie_path, std::unique_ptr<Movie>& movie_out,
-                               SoundWorld& audio, u32& opening_skip_mask);
-    static Track decode(Select load, void* catalog, u32 id);
-    void update(const sim::RenderFrameOutput& frame);
-    static void mix(void* user, float* output, u32 count, u32 channels, u32);
-    bool attach(SoundWorld& audio);
+    bool OpenCatalog(const core::DynLib& adapter, cstr source, std::vector<Str>& names);
+    bool LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
+                         std::vector<Str>* catalog);
+    bool OpenDiscIntro(const core::DynLib& adapter, u32& opening_skip_mask);
+    bool OpenConfiguredMovie(const core::DynLib& adapter, cstr movie_path, std::unique_ptr<Movie>& movie_out,
+                             SoundWorld& audio, u32& opening_skip_mask);
+    static Track Decode(Select load, void* catalog, u32 id);
+    void Update(const sim::RenderFrameOutput& frame);
+    static void Mix(void* user, float* output, u32 count, u32 channels, u32);
+    bool Attach(SoundWorld& audio);
 
     // Pause the game score during previews so cancelling resumes at the same sample.
     Stream score, preview;

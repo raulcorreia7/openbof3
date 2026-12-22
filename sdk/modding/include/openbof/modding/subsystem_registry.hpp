@@ -54,16 +54,16 @@ enum class SubsystemError : u8 {
     Unavailable,
 };
 
-[[nodiscard]] StrView subsystem_error_name(SubsystemError error) noexcept;
+[[nodiscard]] StrView SubsystemErrorName(SubsystemError error) noexcept;
 
 // Returns true for fixed slots and parameterized slots:
 // area.<NNN>, chapter.<NN>, boss.<NNN>, magic.<NNN>.
-[[nodiscard]] bool is_valid_subsystem_slot(StrView slot) noexcept;
+[[nodiscard]] bool IsValidSubsystemSlot(StrView slot) noexcept;
 
-[[nodiscard]] Expected<Str, SubsystemError> format_area_slot(u32 index);
-[[nodiscard]] Expected<Str, SubsystemError> format_chapter_slot(u32 index);
-[[nodiscard]] Expected<Str, SubsystemError> format_boss_slot(u32 index);
-[[nodiscard]] Expected<Str, SubsystemError> format_magic_slot(u32 index);
+[[nodiscard]] Expected<Str, SubsystemError> FormatAreaSlot(u32 index);
+[[nodiscard]] Expected<Str, SubsystemError> FormatChapterSlot(u32 index);
+[[nodiscard]] Expected<Str, SubsystemError> FormatBossSlot(u32 index);
+[[nodiscard]] Expected<Str, SubsystemError> FormatMagicSlot(u32 index);
 
 // Typed base interface for replaceable engine/game subsystems.
 // Concrete subclasses expose `static constexpr core::StrID kTypeTag`.
@@ -71,9 +71,9 @@ class ISubsystem {
 public:
     virtual ~ISubsystem() = default;
 
-    [[nodiscard]] virtual StrID type_tag() const noexcept = 0;
-    [[nodiscard]] virtual StrView impl_id() const noexcept = 0;
-    [[nodiscard]] virtual bool available() const noexcept { return true; }
+    [[nodiscard]] virtual StrID TypeTag() const noexcept = 0;
+    [[nodiscard]] virtual StrView ImplId() const noexcept = 0;
+    [[nodiscard]] virtual bool Available() const noexcept { return true; }
 };
 
 struct SubsystemInfo {
@@ -87,33 +87,33 @@ struct SubsystemInfo {
 
 class SubsystemRegistry {
 public:
-    [[nodiscard]] Expected<void, SubsystemError> register_impl(StrView slot, StrView impl_id,
-                                                               std::shared_ptr<ISubsystem> impl, i32 priority = 0);
+    [[nodiscard]] Expected<void, SubsystemError> RegisterImpl(StrView slot, StrView impl_id,
+                                                              std::shared_ptr<ISubsystem> impl, i32 priority = 0);
 
-    bool unregister_impl(StrView slot, StrView impl_id);
+    bool UnregisterImpl(StrView slot, StrView impl_id);
 
-    [[nodiscard]] Expected<void, SubsystemError> select(StrView slot, StrView impl_id);
+    [[nodiscard]] Expected<void, SubsystemError> Select(StrView slot, StrView impl_id);
 
-    void clear_selection(StrView slot);
+    void ClearSelection(StrView slot);
 
     // Resolves the active implementation for `slot`:
     // explicit selection if registered and available, else highest priority
     // tie-broken by earliest registration order, skipping unavailable impls.
-    [[nodiscard]] std::shared_ptr<ISubsystem> resolve(StrView slot) const;
+    [[nodiscard]] std::shared_ptr<ISubsystem> Resolve(StrView slot) const;
 
     template <class T>
         requires std::derived_from<T, ISubsystem>
-    [[nodiscard]] std::shared_ptr<T> resolve_as(StrView slot) const {
-        auto impl = resolve(slot);
-        if (!impl || impl->type_tag() != T::kTypeTag) return nullptr;
+    [[nodiscard]] std::shared_ptr<T> ResolveAs(StrView slot) const {
+        auto impl = Resolve(slot);
+        if (!impl || impl->TypeTag() != T::kTypeTag) return nullptr;
         return std::static_pointer_cast<T>(std::move(impl));
     }
 
     // Sorted by priority descending, then registration_order ascending.
-    [[nodiscard]] std::vector<SubsystemInfo> list(StrView slot) const;
+    [[nodiscard]] std::vector<SubsystemInfo> List(StrView slot) const;
 
     // Sorted lexicographically ascending.
-    [[nodiscard]] std::vector<Str> list_slots() const;
+    [[nodiscard]] std::vector<Str> ListSlots() const;
 
 private:
     struct ImplEntry {
@@ -129,11 +129,11 @@ private:
         std::vector<ImplEntry> impls;
     };
 
-    [[nodiscard]] SlotEntry* find_slot(StrView slot) noexcept;
-    [[nodiscard]] const SlotEntry* find_slot(StrView slot) const noexcept;
+    [[nodiscard]] SlotEntry* FindSlot(StrView slot) noexcept;
+    [[nodiscard]] const SlotEntry* FindSlot(StrView slot) const noexcept;
 
-    std::vector<SlotEntry> slots_; // kept sorted by slot name
-    u64 next_order_ = 1u;
+    std::vector<SlotEntry> m_slots; // kept sorted by slot name
+    u64 m_next_order = 1u;
 };
 
 } // namespace openbof

@@ -14,8 +14,8 @@ struct Reserve {
     const usize size;
 };
 
-bool is_reserve(std::span<const std::byte> bytes);
-Reserve parse_reserve(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_reserve(Reserve reserve);
+bool IsReserve(std::span<const std::byte> bytes);
+Reserve ParseReserve(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeReserve(Reserve reserve);
 
 } // namespace bof3::retail

@@ -6,8 +6,8 @@
 
 namespace client::detail {
 
-[[nodiscard]] Str sanitize_markdown_url(StrView raw);
-[[nodiscard]] Str decode_markdown_entity(StrView ent);
-[[nodiscard]] Str extract_md_attr(const MD_ATTRIBUTE& attr);
+[[nodiscard]] Str SanitizeMarkdownUrl(StrView raw);
+[[nodiscard]] Str DecodeMarkdownEntity(StrView ent);
+[[nodiscard]] Str ExtractMdAttr(const MD_ATTRIBUTE& attr);
 
 } // namespace client::detail

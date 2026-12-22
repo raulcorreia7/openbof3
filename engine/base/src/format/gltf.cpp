@@ -34,41 +34,40 @@ namespace core {
 
 namespace {
 
-Opt<Str> gltf_path(StrView uri) {
+Opt<Str> GltfPath(StrView uri) {
     Str path(uri);
     path.resize(cgltf_decode_uri(path.data()));
     if (path.find_first_of("%?#;\\") != Str::npos) return {};
-    auto normalized = io::normalize_path(path);
+    auto normalized = io::NormalizePath(path);
     if (!normalized) return {};
     return *normalized;
 }
 
 using GLTFDocument = std::unique_ptr<cgltf_data, decltype(&cgltf_free)>;
 
-bool is_valid_gltf_uri(StrView uri) {
-    if (!uri.starts_with("data:")) return gltf_path(uri).has_value();
-    const auto parsed = detail::parse_gltf_data_uri(uri);
+bool IsValidGltfUri(StrView uri) {
+    if (!uri.starts_with("data:")) return GltfPath(uri).has_value();
+    const auto parsed = detail::ParseGltfDataUri(uri);
     if (!parsed) return false;
-    return parsed->base64 ? detail::is_valid_base64(parsed->payload)
-                          : detail::is_valid_percent_encoding(parsed->payload);
+    return parsed->base64 ? detail::IsValidBase64(parsed->payload) : detail::IsValidPercentEncoding(parsed->payload);
 }
 
-bool validate_gltf_buffers(const cgltf_data& data) {
+bool ValidateGltfBuffers(const cgltf_data& data) {
     for (const auto& buffer : std::span(data.buffers, data.buffers_count)) {
         if (!buffer.uri && (&buffer != data.buffers || !data.bin || buffer.size > data.bin_size)) return false;
-        if (buffer.uri && !is_valid_gltf_uri(buffer.uri)) return false;
+        if (buffer.uri && !IsValidGltfUri(buffer.uri)) return false;
     }
     return true;
 }
 
-bool validate_gltf_images(const cgltf_data& data) {
+bool ValidateGltfImages(const cgltf_data& data) {
     return std::ranges::all_of(std::span(data.images, data.images_count), [](const auto& image) {
-        return image.uri ? (!image.buffer_view && is_valid_gltf_uri(image.uri))
+        return image.uri ? (!image.buffer_view && IsValidGltfUri(image.uri))
                          : (image.buffer_view != nullptr && image.mime_type != nullptr);
     });
 }
 
-bool validate_gltf_textures(const cgltf_data& data) {
+bool ValidateGltfTextures(const cgltf_data& data) {
     return std::ranges::all_of(std::span(data.textures, data.textures_count), [](const auto& texture) {
         return (!texture.has_webp || texture.webp_image != nullptr) &&
                (!texture.has_basisu || texture.basisu_image != nullptr) &&
@@ -76,11 +75,11 @@ bool validate_gltf_textures(const cgltf_data& data) {
     });
 }
 
-bool validate_gltf_resources(const cgltf_data& data) {
-    return validate_gltf_buffers(data) && validate_gltf_images(data) && validate_gltf_textures(data);
+bool ValidateGltfResources(const cgltf_data& data) {
+    return ValidateGltfBuffers(data) && ValidateGltfImages(data) && ValidateGltfTextures(data);
 }
 
-GLTFDocument parse_gltf(ByteSpan raw) {
+GLTFDocument ParseGltf(ByteSpan raw) {
     if (raw.empty()) return {nullptr, cgltf_free};
     cgltf_options options{};
     cgltf_data* parsed = nullptr;
@@ -89,29 +88,28 @@ GLTFDocument parse_gltf(ByteSpan raw) {
     if (rc != cgltf_result_success || !data || !data->asset.version || StrView(data->asset.version) != "2.0" ||
         cgltf_validate(data.get()) != cgltf_result_success)
         return {nullptr, cgltf_free};
-    if (!validate_gltf_resources(*data)) return {nullptr, cgltf_free};
+    if (!ValidateGltfResources(*data)) return {nullptr, cgltf_free};
     return data;
 }
 
-Expected<std::vector<byte>, AssetError> read_gltf_uri(StrView uri, const GLTFRead& read) {
+Expected<std::vector<byte>, AssetError> ReadGltfUri(StrView uri, const GLTFRead& read) {
     if (!uri.starts_with("data:")) {
-        auto path = gltf_path(uri);
+        auto path = GltfPath(uri);
         if (!path || !read) return std::unexpected(AssetError::VFSError);
         return read(*path);
     }
 
-    const auto parsed = detail::parse_gltf_data_uri(uri);
+    const auto parsed = detail::ParseGltfDataUri(uri);
     if (!parsed) return std::unexpected(AssetError::DecodeFailed);
-    auto bytes =
-        parsed->base64 ? detail::decode_base64(parsed->payload) : detail::decode_percent_encoded(parsed->payload);
+    auto bytes = parsed->base64 ? detail::DecodeBase64(parsed->payload) : detail::DecodePercentEncoded(parsed->payload);
     if (!bytes) return std::unexpected(AssetError::DecodeFailed);
     return std::move(*bytes);
 }
 
-Expected<ByteSpan, AssetError> read_gltf_image_bytes(const cgltf_data& data, const cgltf_image& image,
-                                                     const GLTFRead& read, std::vector<byte>& owned) {
+Expected<ByteSpan, AssetError> ReadGltfImageBytes(const cgltf_data& data, const cgltf_image& image,
+                                                  const GLTFRead& read, std::vector<byte>& owned) {
     if (image.uri) {
-        auto contents = read_gltf_uri(image.uri, read);
+        auto contents = ReadGltfUri(image.uri, read);
         if (!contents) return std::unexpected(contents.error());
         owned = std::move(*contents);
         return ByteSpan{owned};
@@ -122,7 +120,7 @@ Expected<ByteSpan, AssetError> read_gltf_image_bytes(const cgltf_data& data, con
         return std::unexpected(AssetError::DecodeFailed);
     ByteSpan bytes;
     if (buffer.uri) {
-        auto contents = read_gltf_uri(buffer.uri, read);
+        auto contents = ReadGltfUri(buffer.uri, read);
         if (!contents) return std::unexpected(contents.error());
         owned = std::move(*contents);
         bytes = owned;
@@ -133,14 +131,14 @@ Expected<ByteSpan, AssetError> read_gltf_image_bytes(const cgltf_data& data, con
     return bytes.subspan(view.offset, view.size);
 }
 
-StrView expected_gltf_image_mime(StrID format, ByteSpan bytes) noexcept {
+StrView ExpectedGltfImageMime(StrID format, ByteSpan bytes) noexcept {
     if (format == kFormatKtx2) return "image/ktx2";
     if (format == kFormatWebp) return "image/webp";
-    if (detail::has_png_signature(bytes)) return "image/png";
+    if (detail::HasPngSignature(bytes)) return "image/png";
     return "image/jpeg";
 }
 
-bool valid_gltf_image_signature(StrID format, StrView mime, ByteSpan bytes) noexcept {
+bool ValidGltfImageSignature(StrID format, StrView mime, ByteSpan bytes) noexcept {
     constexpr usize kWebpHeaderSize = 12u;
     constexpr std::array<byte, 2> kJpegSoi{byte{0xFF}, byte{0xD8}};
     if (format == kFormatWebp) {
@@ -153,29 +151,29 @@ bool valid_gltf_image_signature(StrID format, StrView mime, ByteSpan bytes) noex
     return true;
 }
 
-Expected<AssetPayload, AssetError> decode_gltf_image(const cgltf_data& data, const cgltf_image& image, StrID format,
-                                                     const GLTFRead& read) {
+Expected<AssetPayload, AssetError> DecodeGltfImage(const cgltf_data& data, const cgltf_image& image, StrID format,
+                                                   const GLTFRead& read) {
     std::vector<byte> owned;
-    const auto bytes = read_gltf_image_bytes(data, image, read, owned);
+    const auto bytes = ReadGltfImageBytes(data, image, read, owned);
     if (!bytes) return std::unexpected(bytes.error());
 
-    const StrView mime = expected_gltf_image_mime(format, *bytes);
+    const StrView mime = ExpectedGltfImageMime(format, *bytes);
     if (image.mime_type && mime != StrView(image.mime_type)) return std::unexpected(AssetError::DecodeFailed);
     if (image.uri && StrView(image.uri).starts_with("data:")) {
-        const auto data_uri = detail::parse_gltf_data_uri(image.uri);
+        const auto data_uri = detail::ParseGltfDataUri(image.uri);
         if (!data_uri || data_uri->media_type != mime) return std::unexpected(AssetError::DecodeFailed);
     }
-    if (format == kFormatKtx2) return detail::decode_ktx2(*bytes);
-    if (!valid_gltf_image_signature(format, mime, *bytes)) return std::unexpected(AssetError::DecodeFailed);
-    return detail::decode_image_payload(format, *bytes);
+    if (format == kFormatKtx2) return detail::DecodeKtx2(*bytes);
+    if (!ValidGltfImageSignature(format, mime, *bytes)) return std::unexpected(AssetError::DecodeFailed);
+    return detail::DecodeImagePayload(format, *bytes);
 }
 
 } // namespace
 
 namespace detail {
 
-Expected<AssetPayload, AssetError> decode_gltf(ByteSpan raw) {
-    auto data = parse_gltf(raw);
+Expected<AssetPayload, AssetError> DecodeGltf(ByteSpan raw) {
+    auto data = ParseGltf(raw);
     if (!data) return std::unexpected(AssetError::DecodeFailed);
     auto summary = std::make_shared<DecodedModelSummary>();
     summary->mesh_count = data->meshes_count;
@@ -190,8 +188,8 @@ Expected<AssetPayload, AssetError> decode_gltf(ByteSpan raw) {
 
 } // namespace detail
 
-Expected<DecodedGLTFTextures, AssetError> decode_gltf_textures(ByteSpan raw, const GLTFRead& read) {
-    const auto data = parse_gltf(raw);
+Expected<DecodedGLTFTextures, AssetError> DecodeGltfTextures(ByteSpan raw, const GLTFRead& read) {
+    const auto data = ParseGltf(raw);
     if (!data) return std::unexpected(AssetError::DecodeFailed);
 
     DecodedGLTFTextures result;
@@ -208,7 +206,7 @@ Expected<DecodedGLTFTextures, AssetError> decode_gltf_textures(ByteSpan raw, con
         }
         auto& payload = images[cgltf_image_index(data.get(), source)];
         if (!payload) {
-            auto decoded = decode_gltf_image(*data, *source, format, read);
+            auto decoded = DecodeGltfImage(*data, *source, format, read);
             if (!decoded) return std::unexpected(decoded.error());
             payload = std::make_shared<AssetPayload>(std::move(*decoded));
         }

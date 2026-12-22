@@ -10,61 +10,61 @@ namespace {
 
 using namespace wire;
 
-void check(bool valid) {
+void Check(bool valid) {
     if (!valid) throw std::runtime_error("invalid animation stream");
 }
 
-void check_step(SpriteStep step, usize steps, usize frames, ClipSource source) {
+void CheckStep(SpriteStep step, usize steps, usize frames, ClipSource source) {
     if (step.delay >= 128) {
-        check(step.target < steps);
+        Check(step.target < steps);
         return;
     }
     // Some US scripts select the word immediately after the frame directory.
-    check(step.target < frames || (source == ClipSource::script && step.target == frames));
+    Check(step.target < frames || (source == ClipSource::Script && step.target == frames));
 }
 
 } // namespace
 
-SpriteAnimation wire::read_clip(Bytes bytes, ClipSource source) {
+SpriteAnimation wire::ReadClip(Bytes bytes, ClipSource source) {
     SpriteAnimation result;
-    auto frames = octet(bytes, 0);
-    auto steps = octet(bytes, 1);
+    auto frames = Octet(bytes, 0);
+    auto steps = Octet(bytes, 1);
     usize pos = 2;
     for (u32 i = 0; i < steps; ++i) {
-        auto delay = octet(bytes, pos++);
-        auto target = octet(bytes, pos++);
-        check_step({delay, target}, steps, frames, source);
+        auto delay = Octet(bytes, pos++);
+        auto target = Octet(bytes, pos++);
+        CheckStep({delay, target}, steps, frames, source);
         result.steps.push_back({delay, target});
     }
     auto table = pos;
     pos += frames * 2;
     for (u32 i = 0; i < frames; ++i) {
-        check(table + read16(bytes, table + i * 2) == pos);
-        auto count = octet(bytes, pos++);
+        Check(table + Read16(bytes, table + i * 2) == pos);
+        auto count = Octet(bytes, pos++);
         auto& frame = result.frames.emplace_back();
         for (u32 j = 0; j < count; ++j, pos += 5) {
-            check(bytes.size() - pos >= 5);
-            frame.push_back({octet(bytes, pos), static_cast<i8>(bytes[pos + 1]), static_cast<i8>(bytes[pos + 2]),
-                             octet(bytes, pos + 3), octet(bytes, pos + 4)});
+            Check(bytes.size() - pos >= 5);
+            frame.push_back({Octet(bytes, pos), static_cast<i8>(bytes[pos + 1]), static_cast<i8>(bytes[pos + 2]),
+                             Octet(bytes, pos + 3), Octet(bytes, pos + 4)});
         }
     }
     result.padding.assign(bytes.begin() + pos, bytes.end());
     return result;
 }
 
-wire::Buffer wire::write_clip(const SpriteAnimation& clip, ClipSource source) {
-    check(clip.frames.size() <= 255 && clip.steps.size() <= 255);
+wire::Buffer wire::WriteClip(const SpriteAnimation& clip, ClipSource source) {
+    Check(clip.frames.size() <= 255 && clip.steps.size() <= 255);
     wire::Buffer out;
     out.push_back(static_cast<std::byte>(clip.frames.size()));
     out.push_back(static_cast<std::byte>(clip.steps.size()));
     for (auto step : clip.steps) {
-        check_step(step, clip.steps.size(), clip.frames.size(), source);
+        CheckStep(step, clip.steps.size(), clip.frames.size(), source);
         out.insert(out.end(), {std::byte{step.delay}, std::byte{step.target}});
     }
     auto offset = clip.frames.size() * 2;
     for (const auto& frame : clip.frames) {
-        check(frame.size() <= 255 && std::in_range<u16>(offset));
-        wire::put16(out, static_cast<u16>(offset));
+        Check(frame.size() <= 255 && std::in_range<u16>(offset));
+        wire::Put16(out, static_cast<u16>(offset));
         offset += 1 + frame.size() * 5;
     }
     for (const auto& frame : clip.frames) {
@@ -73,16 +73,16 @@ wire::Buffer wire::write_clip(const SpriteAnimation& clip, ClipSource source) {
             out.insert(out.end(), {std::byte{cell.size_flags}, static_cast<std::byte>(cell.x),
                                    static_cast<std::byte>(cell.y), std::byte{cell.u}, std::byte{cell.v}});
     }
-    wire::append(out, clip.padding);
+    wire::Append(out, clip.padding);
     return out;
 }
 
-AnimationStream parse_animation(wire::Bytes bytes) {
-    return {wire::read_clip(bytes, wire::ClipSource::sprite)};
+AnimationStream ParseAnimation(wire::Bytes bytes) {
+    return {wire::ReadClip(bytes, wire::ClipSource::Sprite)};
 }
 
-wire::Buffer encode_animation(const AnimationStream& stream) {
-    return wire::write_clip(stream.clip, wire::ClipSource::sprite);
+wire::Buffer EncodeAnimation(const AnimationStream& stream) {
+    return wire::WriteClip(stream.clip, wire::ClipSource::Sprite);
 }
 
 } // namespace bof3::retail

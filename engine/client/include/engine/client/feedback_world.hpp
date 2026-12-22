@@ -28,7 +28,7 @@ enum class BuiltinFeedbackCue : u8 {
     UIError,
 };
 
-[[nodiscard]] StrID builtin_feedback_cue_id(BuiltinFeedbackCue cue) noexcept;
+[[nodiscard]] StrID BuiltinFeedbackCueId(BuiltinFeedbackCue cue) noexcept;
 
 struct AdaptiveTriggerState {
     f32 left_resistance = 0.0f;
@@ -58,22 +58,22 @@ class FeedbackWorld {
 public:
     FeedbackWorld() noexcept;
 
-    bool register_cue(StrID id, const FeedbackCueDef& def) noexcept;
-    [[nodiscard]] const FeedbackCueDef* find_cue(StrID id) const noexcept;
-    [[nodiscard]] usize cue_count() const noexcept { return cue_count_; }
+    bool RegisterCue(StrID id, const FeedbackCueDef& def) noexcept;
+    [[nodiscard]] const FeedbackCueDef* FindCue(StrID id) const noexcept;
+    [[nodiscard]] usize CueCount() const noexcept { return m_cue_count; }
 
-    void set_master_scale(f32 scale) noexcept;
-    [[nodiscard]] f32 master_scale() const noexcept { return master_scale_; }
-    bool set_device_scale(u32 device_id, f32 scale) noexcept;
-    [[nodiscard]] f32 device_scale(u32 device_id) const noexcept;
+    void SetMasterScale(f32 scale) noexcept;
+    [[nodiscard]] f32 MasterScale() const noexcept { return m_master_scale; }
+    bool SetDeviceScale(u32 device_id, f32 scale) noexcept;
+    [[nodiscard]] f32 DeviceScale(u32 device_id) const noexcept;
 
-    bool trigger(BuiltinFeedbackCue cue, u32 device_id = 0u, f32 gain = 1.0f) noexcept;
-    bool trigger(StrID cue_id, u32 device_id = 0u, f32 gain = 1.0f) noexcept;
+    bool Trigger(BuiltinFeedbackCue cue, u32 device_id = 0u, f32 gain = 1.0f) noexcept;
+    bool Trigger(StrID cue_id, u32 device_id = 0u, f32 gain = 1.0f) noexcept;
 
-    void update(f32 dt_seconds) noexcept;
-    [[nodiscard]] FeedbackDeviceOutput device_output(u32 device_id) const noexcept;
-    [[nodiscard]] usize active_count() const noexcept { return active_count_; }
-    void clear_active() noexcept;
+    void Update(f32 dt_seconds) noexcept;
+    [[nodiscard]] FeedbackDeviceOutput DeviceOutput(u32 device_id) const noexcept;
+    [[nodiscard]] usize ActiveCount() const noexcept { return m_active_count; }
+    void ClearActive() noexcept;
 
 private:
     struct CueSlot {
@@ -103,19 +103,19 @@ private:
         f32 remaining_sec = 0.0f;
     };
 
-    usize find_cue_index(StrID id) const noexcept;
-    usize find_or_add_device(u32 device_id) noexcept;
-    bool check_and_stamp_cooldown(u32 device_id, StrID cue_id, f32 cooldown_sec) noexcept;
-    void recompute_outputs() noexcept;
+    usize FindCueIndex(StrID id) const noexcept;
+    usize FindOrAddDevice(u32 device_id) noexcept;
+    bool CheckAndStampCooldown(u32 device_id, StrID cue_id, f32 cooldown_sec) noexcept;
+    void RecomputeOutputs() noexcept;
 
-    std::array<CueSlot, kMaxFeedbackCues> cues_{};
-    usize cue_count_ = 0u;
-    std::array<DeviceSlot, kMaxFeedbackDevices> devices_{};
-    std::array<CooldownSlot, kMaxActiveFeedbackInstances> cooldowns_{};
-    std::array<ActiveInstance, kMaxActiveFeedbackInstances> active_{};
-    usize active_count_ = 0u;
-    f32 master_scale_ = 1.0f;
-    f64 clock_sec_ = 0.0;
+    std::array<CueSlot, kMaxFeedbackCues> m_cues{};
+    usize m_cue_count = 0u;
+    std::array<DeviceSlot, kMaxFeedbackDevices> m_devices{};
+    std::array<CooldownSlot, kMaxActiveFeedbackInstances> m_cooldowns{};
+    std::array<ActiveInstance, kMaxActiveFeedbackInstances> m_active{};
+    usize m_active_count = 0u;
+    f32 m_master_scale = 1.0f;
+    f64 m_clock_sec = 0.0;
 };
 
 } // namespace client

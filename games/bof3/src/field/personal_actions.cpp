@@ -5,7 +5,7 @@
 
 namespace bof3 {
 
-FieldTurnProfile PersonalActionRules::route_profile(CharacterForm form) noexcept {
+FieldTurnProfile PersonalActionRules::RouteProfile(CharacterForm form) noexcept {
     switch (form) {
     case CharacterForm::RyuChild:
         return {FieldTurnKind::RyuChild,  kFacingRight, kFacingDown, kFacingRight, kFacingDown,
@@ -32,7 +32,7 @@ FieldTurnProfile PersonalActionRules::route_profile(CharacterForm form) noexcept
     return {};
 }
 
-PersonalActionProfile PersonalActionRules::action_profile(CharacterForm form) noexcept {
+PersonalActionProfile PersonalActionRules::ActionProfile(CharacterForm form) noexcept {
     switch (form) {
     case CharacterForm::RyuChild:
         return {PersonalActionKind::WalkInteract, 10, 5, false, false, false, false};
@@ -57,16 +57,16 @@ PersonalActionProfile PersonalActionRules::action_profile(CharacterForm form) no
     return {};
 }
 
-u8 PersonalActionRules::choose_turn_target(u8 direction, u8 back, u8 away) noexcept {
+u8 PersonalActionRules::ChooseTurnTarget(u8 direction, u8 back, u8 away) noexcept {
     const i32 dist_back = std::abs(static_cast<i32>(direction) - static_cast<i32>(back));
     const i32 dist_away = std::abs(static_cast<i32>(direction) - static_cast<i32>(away));
     return dist_back > dist_away ? away : back;
 }
 
-PersonalActionRules::TurnStart PersonalActionRules::start_route_turn(CharacterForm form, u8 direction, u8 scenario_id,
-                                                                     bool cedar_flag_16, u32 field_party_count,
-                                                                     bool area_is_shop) noexcept {
-    const auto profile = route_profile(form);
+PersonalActionRules::TurnStart PersonalActionRules::StartRouteTurn(CharacterForm form, u8 direction, u8 scenario_id,
+                                                                   bool cedar_flag_16, u32 field_party_count,
+                                                                   bool area_is_shop) noexcept {
+    const auto profile = RouteProfile(form);
     switch (profile.kind) {
     case FieldTurnKind::Clear:
         return {.clear_mode = true, .target_facing = 0, .arrival_script = 0, .timer = 0};
@@ -75,7 +75,7 @@ PersonalActionRules::TurnStart PersonalActionRules::start_route_turn(CharacterFo
             return {.clear_mode = true, .target_facing = 0, .arrival_script = 0, .timer = 0};
         }
         return {.clear_mode = false,
-                .target_facing = choose_turn_target(direction, profile.facing_back, profile.facing_away),
+                .target_facing = ChooseTurnTarget(direction, profile.facing_back, profile.facing_away),
                 .arrival_script = 0,
                 .timer = kTurnTimerTicks};
     case FieldTurnKind::RyuChild: {
@@ -99,16 +99,16 @@ PersonalActionRules::TurnStart PersonalActionRules::start_route_turn(CharacterFo
     }
     case FieldTurnKind::Turn:
         return {.clear_mode = false,
-                .target_facing = choose_turn_target(direction, profile.facing_back, profile.facing_away),
+                .target_facing = ChooseTurnTarget(direction, profile.facing_back, profile.facing_away),
                 .arrival_script = 0,
                 .timer = kTurnTimerTicks};
     }
     return {.clear_mode = true, .target_facing = 0, .arrival_script = 0, .timer = 0};
 }
 
-PersonalActionRules::TurnStep PersonalActionRules::advance_route_turn(CharacterForm form, u8 direction, u8 target,
-                                                                      u8 timer, i8 turn_delta, u8 ryu_script) noexcept {
-    const auto profile = route_profile(form);
+PersonalActionRules::TurnStep PersonalActionRules::AdvanceRouteTurn(CharacterForm form, u8 direction, u8 target,
+                                                                    u8 timer, i8 turn_delta, u8 ryu_script) noexcept {
+    const auto profile = RouteProfile(form);
     if (direction == target) {
         if (profile.kind == FieldTurnKind::RyuChild) {
             if (ryu_script == 0x50) {
@@ -167,27 +167,27 @@ PersonalActionRules::TurnStep PersonalActionRules::advance_route_turn(CharacterF
             .advance_step = false};
 }
 
-u8 PersonalActionRules::snap_odd_back(u8 direction) noexcept {
+u8 PersonalActionRules::SnapOddBack(u8 direction) noexcept {
     return (direction & 1U) == 0U ? static_cast<u8>((direction - 1U) & 7U) : direction;
 }
 
-u8 PersonalActionRules::facing_script_id(u8 direction, u8 base) noexcept {
+u8 PersonalActionRules::FacingScriptId(u8 direction, u8 base) noexcept {
     return static_cast<u8>(((static_cast<i32>(direction) - 1) / 2) + static_cast<i32>(base));
 }
 
-bool PersonalActionRules::step_is_too_high(bool has_cell, i32 dist) noexcept {
+bool PersonalActionRules::StepIsTooHigh(bool has_cell, i32 dist) noexcept {
     return has_cell && dist >= kBlockedStepHeight;
 }
 
-bool PersonalActionRules::clearance_is_blocked(bool has_cell, i32 dist, i32 actor_z, i32 cell_z) noexcept {
+bool PersonalActionRules::ClearanceIsBlocked(bool has_cell, i32 dist, i32 actor_z, i32 cell_z) noexcept {
     return has_cell && dist >= kBlockedStepHeight && actor_z < cell_z;
 }
 
-bool PersonalActionRules::cell_blocks_kick(i32 cell) noexcept {
-    return classify_kick_cell(cell) != KickCellKind::None;
+bool PersonalActionRules::CellBlocksKick(i32 cell) noexcept {
+    return ClassifyKickCell(cell) != KickCellKind::None;
 }
 
-PersonalActionRules::KickCellKind PersonalActionRules::classify_kick_cell(i32 cell) noexcept {
+PersonalActionRules::KickCellKind PersonalActionRules::ClassifyKickCell(i32 cell) noexcept {
     const auto plus_10 = static_cast<u8>(static_cast<u32>(cell) + 0x10U);
     if (plus_10 < 2U || (cell & 0xFF) == 0xF4) return KickCellKind::Debris;
     const auto plus_a = static_cast<u8>(static_cast<u32>(cell) + 0x0AU);
@@ -195,17 +195,17 @@ PersonalActionRules::KickCellKind PersonalActionRules::classify_kick_cell(i32 ce
     return KickCellKind::None;
 }
 
-bool PersonalActionRules::kick_debris_bonus(u32 roll) noexcept {
+bool PersonalActionRules::KickDebrisBonus(u32 roll) noexcept {
     return roll >= 6U;
 }
 
-PersonalActionRules::BerryOutcome PersonalActionRules::kick_berry_outcome(u32 roll) noexcept {
+PersonalActionRules::BerryOutcome PersonalActionRules::KickBerryOutcome(u32 roll) noexcept {
     if (roll < 7U) return BerryOutcome::Berries;
     if (roll >= 12U) return BerryOutcome::Caterpillar;
     return BerryOutcome::Empty;
 }
 
-PersonalActionRules::PaletteStep PersonalActionRules::evaluate_palette_script(u8 param_value) noexcept {
+PersonalActionRules::PaletteStep PersonalActionRules::EvaluatePaletteScript(u8 param_value) noexcept {
     bool load_palette = false;
     u8 state = param_value;
     if (state == 1U) {
@@ -221,25 +221,25 @@ PersonalActionRules::PaletteStep PersonalActionRules::evaluate_palette_script(u8
     return {.load_palette = load_palette, .next_param = state, .action = PaletteAction::StepLoopWaitIdle};
 }
 
-PersonalActionRules::LinkPollAction PersonalActionRules::evaluate_link_poll(u8 option_flags, bool anim_done,
-                                                                            bool slot_free) noexcept {
+PersonalActionRules::LinkPollAction PersonalActionRules::EvaluateLinkPoll(u8 option_flags, bool anim_done,
+                                                                          bool slot_free) noexcept {
     if (option_flags != 0U) {
         return anim_done ? LinkPollAction::RequestFacingAndClearOption : LinkPollAction::Wait;
     }
     return (anim_done && slot_free) ? LinkPollAction::Finish : LinkPollAction::Wait;
 }
 
-PersonalActionRules::GarrPauseAction PersonalActionRules::evaluate_garr_pause(u8 timer) noexcept {
+PersonalActionRules::GarrPauseAction PersonalActionRules::EvaluateGarrPause(u8 timer) noexcept {
     return timer == 0U ? GarrPauseAction::Finish : GarrPauseAction::StepMovement;
 }
 
-PersonalActionRules::ReleaseAction PersonalActionRules::evaluate_release_spawned(bool anim_done, u8 counter) noexcept {
+PersonalActionRules::ReleaseAction PersonalActionRules::EvaluateReleaseSpawned(bool anim_done, u8 counter) noexcept {
     if (anim_done) return ReleaseAction::FinishAnim;
     if (counter == 1U) return ReleaseAction::TriggerSpawned;
     return ReleaseAction::Wait;
 }
 
-PersonalActionRules::SpawnParams PersonalActionRules::spawn_params(bool linked) noexcept {
+PersonalActionRules::SpawnParams PersonalActionRules::MakeSpawnParams(bool linked) noexcept {
     return linked ? SpawnParams{.z_offset = 0x200, .link = 1U} : SpawnParams{.z_offset = 0x100, .link = 0U};
 }
 

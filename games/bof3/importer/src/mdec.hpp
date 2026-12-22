@@ -18,14 +18,14 @@ namespace bof3::importer {
 // Standard PS1 MDEC specification (https://psx-spx.consoledev.net/macroblockdecodermdec/).
 class MdecDecoder {
 public:
-    static std::expected<void, std::string_view> decode_rgb24(std::span<const std::byte> bytes, u16 width, u16 height,
-                                                              std::span<std::byte> output) noexcept {
-        return decode_impl<3u>(bytes, width, height, output);
+    static std::expected<void, std::string_view> DecodeRgb24(std::span<const std::byte> bytes, u16 width, u16 height,
+                                                             std::span<std::byte> output) noexcept {
+        return DecodeImpl<3u>(bytes, width, height, output);
     }
 
-    static std::expected<void, std::string_view> decode_rgba8(std::span<const std::byte> bytes, u16 width, u16 height,
-                                                              std::span<std::byte> output) noexcept {
-        return decode_impl<4u>(bytes, width, height, output);
+    static std::expected<void, std::string_view> DecodeRgba8(std::span<const std::byte> bytes, u16 width, u16 height,
+                                                             std::span<std::byte> output) noexcept {
+        return DecodeImpl<4u>(bytes, width, height, output);
     }
 
 private:
@@ -93,39 +93,39 @@ private:
 
     class BitReader {
     public:
-        explicit BitReader(std::span<const std::byte> data) noexcept : data_(data) {}
+        explicit BitReader(std::span<const std::byte> data) noexcept : m_data(data) {}
 
-        std::optional<u32> peek(u32 n) noexcept {
-            while (bits_left_ < n && word_idx_ * 2u + 1u < data_.size()) {
-                const u32 w = rd16(data_, word_idx_ * 2u);
-                ++word_idx_;
-                buf_ = (buf_ << 16u) | w;
-                bits_left_ += 16u;
+        std::optional<u32> Peek(u32 n) noexcept {
+            while (m_bits_left < n && m_word_idx * 2u + 1u < m_data.size()) {
+                const u32 w = Rd16(m_data, m_word_idx * 2u);
+                ++m_word_idx;
+                m_buf = (m_buf << 16u) | w;
+                m_bits_left += 16u;
             }
-            if (bits_left_ < n) return std::nullopt;
-            return static_cast<u32>((buf_ >> (bits_left_ - n)) & ((u64{1} << n) - 1u));
+            if (m_bits_left < n) return std::nullopt;
+            return static_cast<u32>((m_buf >> (m_bits_left - n)) & ((u64{1} << n) - 1u));
         }
 
-        std::optional<u32> read(u32 n) noexcept {
-            const auto value = peek(n);
+        std::optional<u32> Read(u32 n) noexcept {
+            const auto value = Peek(n);
             if (!value) return std::nullopt;
-            bits_left_ -= n;
+            m_bits_left -= n;
             return value;
         }
 
     private:
-        std::span<const std::byte> data_;
-        usize word_idx_ = 0;
-        u64 buf_ = 0;
-        u32 bits_left_ = 0;
+        std::span<const std::byte> m_data;
+        usize m_word_idx = 0;
+        u64 m_buf = 0;
+        u32 m_bits_left = 0;
     };
 
-    static u16 rd16(std::span<const std::byte> data, usize off) noexcept {
+    static u16 Rd16(std::span<const std::byte> data, usize off) noexcept {
         return static_cast<u16>(std::to_integer<u8>(data[off]) |
                                 (static_cast<u16>(std::to_integer<u8>(data[off + 1u])) << 8u));
     }
 
-    static i32 sign_extend_10(u32 v) noexcept {
+    static i32 SignExtend10(u32 v) noexcept {
         return (v & 0x200u) != 0u ? static_cast<i32>(v | ~0x3FFu) : static_cast<i32>(v & 0x3FFu);
     }
 
@@ -137,7 +137,7 @@ private:
         23170,  18204,  -32139, 6392,  27245, -27246, -6393,  32138,  -18205, 12539,  -30274, 30273,  -12540,
         -12540, 30273,  -30274, 12539, 6392,  -18205, 27245,  -32139, 32138,  -27246, 18204,  -6393};
 
-    static i32 wrap_signed(i32 value, i32 bits) noexcept {
+    static i32 WrapSigned(i32 value, i32 bits) noexcept {
         const auto sign = 1 << (bits - 1);
         return ((value + sign) & (2 * sign - 1)) - sign;
     }
@@ -159,14 +159,14 @@ private:
             }
             for (usize x = 0; x < 8; ++x) {
                 result[column * 8 + x] =
-                    static_cast<i16>(vertical ? wrap_signed(sums[x] >> 4, 13)
-                                              : std::clamp((wrap_signed(sums[x], 17) + 128) >> 8, -128, 127));
+                    static_cast<i16>(vertical ? WrapSigned(sums[x] >> 4, 13)
+                                              : std::clamp((WrapSigned(sums[x], 17) + 128) >> 8, -128, 127));
             }
         }
         return result;
     }
 
-    static i16 coefficient(i32 level, usize pos, u16 qscale) noexcept {
+    static i16 Coefficient(i32 level, usize pos, u16 qscale) noexcept {
         if (!qscale) return static_cast<i16>(level * 4);
         i32 magnitude = std::abs(level) * kQuantTable[pos];
         if (pos) magnitude = (magnitude * qscale + (level < 0 ? 7 : 4)) >> 3;
@@ -174,44 +174,44 @@ private:
         return static_cast<i16>(level < 0 ? -odd : odd);
     }
 
-    static std::expected<AcVlc, std::string_view> read_ac(BitReader& bits) noexcept {
+    static std::expected<AcVlc, std::string_view> ReadAc(BitReader& bits) noexcept {
         for (const auto& entry : kAcTable) {
-            const auto code = bits.peek(entry.bits);
+            const auto code = bits.Peek(entry.bits);
             if (!code) return std::unexpected("truncated MDEC code");
             if (*code != entry.code) continue;
-            (void)bits.read(entry.bits);
+            (void)bits.Read(entry.bits);
             return entry;
         }
         return std::unexpected("invalid MDEC coefficient code");
     }
 
-    static std::expected<void, std::string_view> decode_block(BitReader& bits, u16 qscale, Block& output) noexcept {
+    static std::expected<void, std::string_view> DecodeBlock(BitReader& bits, u16 qscale, Block& output) noexcept {
         Block coeff{};
-        const auto dc = bits.read(10);
+        const auto dc = bits.Read(10);
         if (!dc) return std::unexpected("truncated MDEC code");
-        coeff[0] = coefficient(sign_extend_10(*dc), 0, qscale);
+        coeff[0] = Coefficient(SignExtend10(*dc), 0, qscale);
         usize idx = 0;
         // The compressed v2 stream has a mandatory two-bit terminator. Padding words
         // belong to the expanded run-level stream and cannot be skipped here.
         for (;;) {
-            const auto next2 = bits.peek(2);
+            const auto next2 = bits.Peek(2);
             if (!next2) return std::unexpected("truncated MDEC code");
             if (*next2 == 2) break;
             u32 run = 0;
             i32 level = 0;
-            const auto next6 = bits.peek(6);
+            const auto next6 = bits.Peek(6);
             if (!next6) return std::unexpected("truncated MDEC code");
             if (*next6 == 1) {
-                (void)bits.read(6);
-                const auto esc_run = bits.read(6);
-                const auto esc_level = bits.read(10);
+                (void)bits.Read(6);
+                const auto esc_run = bits.Read(6);
+                const auto esc_level = bits.Read(10);
                 if (!esc_run || !esc_level) return std::unexpected("truncated MDEC code");
                 run = *esc_run;
-                level = sign_extend_10(*esc_level);
+                level = SignExtend10(*esc_level);
             } else {
-                const auto code = read_ac(bits);
+                const auto code = ReadAc(bits);
                 if (!code) return std::unexpected(code.error());
-                const auto sign = bits.read(1);
+                const auto sign = bits.Read(1);
                 if (!sign) return std::unexpected("truncated MDEC code");
                 run = code->run;
                 level = *sign ? -code->level : code->level;
@@ -219,21 +219,21 @@ private:
             idx += run + 1;
             if (idx >= coeff.size()) return std::unexpected("MDEC coefficient outside block");
             const usize pos = qscale ? kZigZag[idx] : idx;
-            coeff[pos] = coefficient(level, pos, qscale);
+            coeff[pos] = Coefficient(level, pos, qscale);
         }
-        (void)bits.read(2);
+        (void)bits.Read(2);
         output = transform(transform(coeff, true), false);
         return {};
     }
 
-    static std::byte channel(i32 luma, i32 chroma) noexcept {
-        const auto value = (wrap_signed(luma * 256 + chroma, 17) + 128) >> 8;
+    static std::byte Channel(i32 luma, i32 chroma) noexcept {
+        const auto value = (WrapSigned(luma * 256 + chroma, 17) + 128) >> 8;
         return static_cast<std::byte>(std::clamp(value + 128, 0, 255));
     }
 
     template <usize kChannels>
-    static void write_macroblock(std::span<std::byte> output, u16 width, u16 height, u32 bx, u32 by, const Block& cr,
-                                 const Block& cb, const std::array<Block, 4>& y_blk) noexcept {
+    static void WriteMacroblock(std::span<std::byte> output, u16 width, u16 height, u32 bx, u32 by, const Block& cr,
+                                const Block& cb, const std::array<Block, 4>& y_blk) noexcept {
         static_assert(kChannels == 3u || kChannels == 4u);
         for (u32 ly = 0; ly < 16u; ++ly) {
             const u32 py = by + ly;
@@ -246,23 +246,23 @@ private:
                 const i32 blue = cb[(ly >> 1u) * 8u + (lx >> 1u)];
                 const i32 red = cr[(ly >> 1u) * 8u + (lx >> 1u)];
                 const usize dst = (usize{py} * width + px) * kChannels;
-                output[dst] = channel(luma, 359 * red);
-                output[dst + 1u] = channel(luma, -88 * blue + ((-183 * red) & ~31));
-                output[dst + 2u] = channel(luma, 454 * blue);
+                output[dst] = Channel(luma, 359 * red);
+                output[dst + 1u] = Channel(luma, -88 * blue + ((-183 * red) & ~31));
+                output[dst + 2u] = Channel(luma, 454 * blue);
                 if constexpr (kChannels == 4u) output[dst + 3u] = std::byte{255};
             }
         }
     }
 
     template <usize kChannels>
-    static std::expected<void, std::string_view> decode_impl(std::span<const std::byte> bytes, u16 width, u16 height,
-                                                             std::span<std::byte> output) noexcept {
+    static std::expected<void, std::string_view> DecodeImpl(std::span<const std::byte> bytes, u16 width, u16 height,
+                                                            std::span<std::byte> output) noexcept {
         if (width == 0u || height == 0u) return std::unexpected("invalid MDEC dimensions");
         if (output.size() != usize{width} * height * kChannels)
             return std::unexpected("MDEC output buffer size mismatch");
         if (bytes.size() < 8u) return std::unexpected("truncated MDEC frame");
-        const u16 qscale = rd16(bytes, 4u);
-        const u16 version = rd16(bytes, 6u);
+        const u16 qscale = Rd16(bytes, 4u);
+        const u16 version = Rd16(bytes, 6u);
         if (qscale > 63u) return std::unexpected("invalid MDEC quantizer");
         if (version != 2u) return std::unexpected("unsupported MDEC bitstream version");
 
@@ -277,12 +277,12 @@ private:
         // PS1 MDEC macroblocks are ordered top-to-bottom, left-to-right (column-major).
         for (u32 mx = 0; mx < mb_w; ++mx) {
             for (u32 my = 0; my < mb_h; ++my) {
-                if (const auto res = decode_block(bits, qscale, cr); !res) return res;
-                if (const auto res = decode_block(bits, qscale, cb); !res) return res;
+                if (const auto res = DecodeBlock(bits, qscale, cr); !res) return res;
+                if (const auto res = DecodeBlock(bits, qscale, cb); !res) return res;
                 for (auto& block : y_blk) {
-                    if (const auto res = decode_block(bits, qscale, block); !res) return res;
+                    if (const auto res = DecodeBlock(bits, qscale, block); !res) return res;
                 }
-                write_macroblock<kChannels>(output, width, height, mx * 16u, my * 16u, cr, cb, y_blk);
+                WriteMacroblock<kChannels>(output, width, height, mx * 16u, my * 16u, cr, cb, y_blk);
             }
         }
         return {};

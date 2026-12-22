@@ -9,7 +9,7 @@
 namespace sim {
 
 // Luau argument errors can skip destructors. Validate before taking ownership.
-[[nodiscard]] inline StrView checked_name(lua_State* state, int index) {
+[[nodiscard]] inline StrView CheckedName(lua_State* state, int index) {
     luaL_checktype(state, index, LUA_TSTRING);
     usize size{};
     const auto* data = lua_tolstring(state, index, &size);
@@ -20,19 +20,19 @@ namespace sim {
 
 using EntityIntegral = decltype(entt::to_integral(entt::entity{}));
 
-[[nodiscard]] inline bool finite_vector(const f32* v) noexcept {
+[[nodiscard]] inline bool FiniteVector(const f32* v) noexcept {
     return v && std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
 }
 
-template <class T> [[nodiscard]] bool read_number(lua_State* state, int index, T& out) noexcept {
+template <class T> [[nodiscard]] bool ReadNumber(lua_State* state, int index, T& out) noexcept {
     if (lua_type(state, index) != LUA_TNUMBER) return false;
     const f64 n = lua_tonumber(state, index);
     if (!std::isfinite(n)) return false;
     using Limits = std::numeric_limits<T>;
     if constexpr (std::is_integral_v<T>) {
         // The exclusive power of two is exact even when the largest 64-bit integer rounds up.
-        constexpr f64 upper = static_cast<f64>(u64{1} << (Limits::digits - 1)) * 2;
-        if (n < static_cast<f64>(Limits::lowest()) || n >= upper || std::trunc(n) != n) return false;
+        constexpr f64 kUpper = static_cast<f64>(u64{1} << (Limits::digits - 1)) * 2;
+        if (n < static_cast<f64>(Limits::lowest()) || n >= kUpper || std::trunc(n) != n) return false;
     } else if (std::abs(n) > Limits::max()) {
         return false;
     }
@@ -40,9 +40,9 @@ template <class T> [[nodiscard]] bool read_number(lua_State* state, int index, T
     return true;
 }
 
-inline entt::entity check_entity(lua_State* state, int index) {
+inline entt::entity CheckEntity(lua_State* state, int index) {
     EntityIntegral id{};
-    if (!read_number(state, index, id)) luaL_error(state, "Expected a finite non-negative integer entity id");
+    if (!ReadNumber(state, index, id)) luaL_error(state, "Expected a finite non-negative integer entity id");
     return static_cast<entt::entity>(id);
 }
 
