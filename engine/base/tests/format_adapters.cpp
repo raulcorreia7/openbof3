@@ -6,6 +6,7 @@
 #include <array>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <limits>
 #include <vector>
 
 namespace {
@@ -673,6 +674,124 @@ TEST_CASE("format_adapters: ktx2_compressed_container_path_preserved") {
     CHECK(res->bytes.size() == ktx2.size());
     REQUIRE(hdr->levels.size() == 1u);
     CHECK(hdr->levels[0].byte_length == payload[0].size());
+}
+
+namespace {
+
+u32 test_adler32(const u8* data, usize len) noexcept {
+    constexpr u32 kAdlerMod = 65521u;
+    u32 s1 = 1u;
+    u32 s2 = 0u;
+    for (usize i = 0; i < len; ++i) {
+        s1 = (s1 + data[i]) % kAdlerMod;
+        s2 = (s2 + s1) % kAdlerMod;
+    }
+    return (s2 << 16u) | s1;
+}
+
+std::vector<byte> make_valid_rgba_png(u32 width, u32 height, u8 r, u8 g, u8 b, u8 a) {
+    const usize row_bytes = 1u + static_cast<usize>(width) * kRgbaChannels;
+    std::vector<u8> raw(row_bytes * static_cast<usize>(height), 0u);
+    for (u32 y = 0; y < height; ++y) {
+        const usize row_off = static_cast<usize>(y) * row_bytes;
+        raw[row_off] = 0u; // PNG filter type None
+        for (u32 x = 0; x < width; ++x) {
+            const usize px = row_off + 1u + static_cast<usize>(x) * kRgbaChannels;
+            raw[px + 0u] = r;
+            raw[px + 1u] = g;
+            raw[px + 2u] = b;
+            raw[px + 3u] = a;
+        }
+    }
+
+    // Wrap raw scanlines in a valid uncompressed (stored-block) zlib stream.
+    std::vector<u8> zdata = {0x78u, 0x01u};
+    constexpr usize kMaxStoredBlock = 65535u;
+    for (usize off = 0; off < raw.size(); off += kMaxStoredBlock) {
+        const usize chunk = std::min(kMaxStoredBlock, raw.size() - off);
+        const bool is_final = (off + chunk) == raw.size();
+        zdata.push_back(is_final ? 0x01u : 0x00u);
+        const auto len = static_cast<u16>(chunk);
+        const auto nlen = static_cast<u16>(~len);
+        zdata.push_back(static_cast<u8>(len & 0xFFu));
+        zdata.push_back(static_cast<u8>((len >> 8u) & 0xFFu));
+        zdata.push_back(static_cast<u8>(nlen & 0xFFu));
+        zdata.push_back(static_cast<u8>((nlen >> 8u) & 0xFFu));
+        zdata.insert(zdata.end(), raw.begin() + static_cast<isize>(off), raw.begin() + static_cast<isize>(off + chunk));
+    }
+    const u32 adler = test_adler32(raw.data(), raw.size());
+    zdata.push_back(static_cast<u8>((adler >> 24u) & 0xFFu));
+    zdata.push_back(static_cast<u8>((adler >> 16u) & 0xFFu));
+    zdata.push_back(static_cast<u8>((adler >> 8u) & 0xFFu));
+    zdata.push_back(static_cast<u8>(adler & 0xFFu));
+
+    std::vector<u8> out = {0x89u, 0x50u, 0x4Eu, 0x47u, 0x0Du, 0x0Au, 0x1Au, 0x0Au};
+    auto push_be32 = [&](u32 v) {
+        out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
+        out.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
+        out.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+        out.push_back(static_cast<u8>(v & 0xFFu));
+    };
+    auto push_chunk = [&](const char type[4], const u8* payload, usize len) {
+        push_be32(static_cast<u32>(len));
+        const usize type_off = out.size();
+        out.insert(out.end(), type, type + 4);
+        if (len > 0u) out.insert(out.end(), payload, payload + len);
+        push_be32(test_crc32(out.data() + type_off, 4u + len));
+    };
+
+    std::vector<u8> ihdr;
+    ihdr.reserve(13u);
+    auto put_ihdr_u32 = [&](u32 v) {
+        ihdr.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
+        ihdr.push_back(static_cast<u8>((v >> 16u) & 0xFFu));
+        ihdr.push_back(static_cast<u8>((v >> 8u) & 0xFFu));
+        ihdr.push_back(static_cast<u8>(v & 0xFFu));
+    };
+    put_ihdr_u32(width);
+    put_ihdr_u32(height);
+    ihdr.insert(ihdr.end(), {8u, 6u, 0u, 0u, 0u});
+    push_chunk("IHDR", ihdr.data(), ihdr.size());
+    push_chunk("IDAT", zdata.data(), zdata.size());
+    push_chunk("IEND", nullptr, 0u);
+
+    std::vector<byte> bytes(out.size());
+    std::memcpy(bytes.data(), out.data(), out.size());
+    return bytes;
+}
+
+} // namespace
+
+TEST_CASE("format_adapters: configurable_image_decode_limits") {
+    CHECK_FALSE(image_dimensions_allowed(20000u, 1u));
+    CHECK(image_dimensions_allowed(20000u, 1u, ImageDecodeLimits::unbounded()));
+    CHECK_FALSE(image_dimensions_allowed(0u, 1u, ImageDecodeLimits::unbounded()));
+    CHECK_FALSE(image_dimensions_allowed(1u, 0u, ImageDecodeLimits::unbounded()));
+    CHECK_FALSE(image_dimensions_allowed(std::numeric_limits<u64>::max(), 2u, ImageDecodeLimits::unbounded()));
+    CHECK_FALSE(image_dimensions_allowed(std::numeric_limits<u32>::max(), std::numeric_limits<u32>::max(),
+                                         ImageDecodeLimits::unbounded()));
+
+    constexpr u32 kWideWidth = 20000u;
+    const auto wide_png = make_valid_rgba_png(kWideWidth, 1u, 0x12u, 0x34u, 0x56u, 0xFFu);
+
+    const auto rejected = decode_image(ByteSpan{wide_png});
+    CHECK_FALSE(rejected.has_value());
+    CHECK(rejected.error() == AssetError::DecodeFailed);
+
+    const auto accepted = decode_image(ByteSpan{wide_png}, ImageDecodeLimits::unbounded());
+    REQUIRE(accepted.has_value());
+    CHECK(accepted->width == kWideWidth);
+    CHECK(accepted->height == 1u);
+    REQUIRE(accepted->rgba8.size() == static_cast<usize>(kWideWidth) * kRgbaChannels);
+    CHECK(accepted->rgba8[0] == byte{0x12u});
+    CHECK(accepted->rgba8[1] == byte{0x34u});
+    CHECK(accepted->rgba8[2] == byte{0x56u});
+    CHECK(accepted->rgba8[3] == byte{0xFFu});
+    const usize last = accepted->rgba8.size() - kRgbaChannels;
+    CHECK(accepted->rgba8[last + 0u] == byte{0x12u});
+    CHECK(accepted->rgba8[last + 1u] == byte{0x34u});
+    CHECK(accepted->rgba8[last + 2u] == byte{0x56u});
+    CHECK(accepted->rgba8[last + 3u] == byte{0xFFu});
 }
 
 } // namespace

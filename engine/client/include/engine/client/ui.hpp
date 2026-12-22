@@ -93,12 +93,20 @@ struct ShapedRun {
     bool rtl = false;
 };
 
+inline constexpr u32 kDefaultBitmapFontCellWidthPx = 8u;
+inline constexpr u32 kDefaultBitmapFontCellHeightPx = 16u;
+inline constexpr u32 kDefaultBitmapFontFirstCodepoint = 32u;
+inline constexpr u32 kDefaultFontPixelSizePx = 24u;
+inline constexpr usize kDefaultArenaQuadCapacity = 4096u;
+inline constexpr usize kInitialArenaQuadChunk = 256u;
+inline constexpr usize kArenaQuadGrowthFactor = 2u;
+
 struct BitmapFontDesc {
     StrID font_id{};
     Str png_asset_path;
-    u32 cell_width = 8;
-    u32 cell_height = 16;
-    u32 first_codepoint = 32;
+    u32 cell_width = kDefaultBitmapFontCellWidthPx;
+    u32 cell_height = kDefaultBitmapFontCellHeightPx;
+    u32 first_codepoint = kDefaultBitmapFontFirstCodepoint;
 };
 
 struct GlyphBitmap {
@@ -117,7 +125,7 @@ public:
     TextShaper(const TextShaper&) = delete;
     TextShaper& operator=(const TextShaper&) = delete;
 
-    [[nodiscard]] bool load_font_file(StrView ttf_path, u32 pixel_size = 24);
+    [[nodiscard]] bool load_font_file(StrView ttf_path, u32 pixel_size = kDefaultFontPixelSizePx);
     [[nodiscard]] bool add_fallback_font(StrView ttf_path);
     [[nodiscard]] Opt<GlyphBitmap> rasterize_glyph(u32 glyph_id, u32 font_index = 0) const;
     [[nodiscard]] ShapedRun shape_utf8(StrView utf8_text, bool rtl = false) const;
@@ -183,7 +191,7 @@ struct UIDrawQuad {
 
 class ArenaUIDrawList {
 public:
-    explicit ArenaUIDrawList(core::VirtualArena& arena, usize max_quads = 4096u) noexcept
+    explicit ArenaUIDrawList(core::VirtualArena& arena, usize max_quads = kDefaultArenaQuadCapacity) noexcept
         : arena_(&arena), max_quads_(max_quads) {}
 
     void reset() noexcept {
@@ -195,8 +203,8 @@ public:
     bool push_quad(const UIDrawQuad& quad) noexcept {
         if (count_ >= max_quads_) return false;
         if (count_ == capacity_) {
-            const usize next_cap =
-                capacity_ == 0u ? std::min<usize>(256u, max_quads_) : std::min<usize>(capacity_ * 2u, max_quads_);
+            const usize next_cap = capacity_ == 0u ? std::min<usize>(kInitialArenaQuadChunk, max_quads_)
+                                                   : std::min<usize>(capacity_ * kArenaQuadGrowthFactor, max_quads_);
             auto* next_buf = arena_->alloc<UIDrawQuad>(next_cap);
             if (next_buf == nullptr) return false;
             if (count_ > 0u) std::memcpy(next_buf, data_, count_ * sizeof(UIDrawQuad));
@@ -216,7 +224,7 @@ private:
     UIDrawQuad* data_ = nullptr;
     usize count_ = 0u;
     usize capacity_ = 0u;
-    usize max_quads_ = 4096u;
+    usize max_quads_ = kDefaultArenaQuadCapacity;
 };
 
 } // namespace client
