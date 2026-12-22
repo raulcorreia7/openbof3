@@ -61,7 +61,7 @@ struct BattleTurnVitals {
     // A lethal delta replaces the whole status word with KO, matching the
     // retail store. Otherwise the signed change heals below zero and the
     // original status survives untouched.
-    [[nodiscard]] static constexpr HpResult apply_party_hp_default(const HpInput& in) noexcept {
+    [[nodiscard]] static constexpr HpResult ApplyPartyHpDefault(const HpInput& in) noexcept {
         const bool queue_hp = (in.target_flags & kHitHp) != 0u;
         const bool queue_ap = (in.target_flags & kHitAp) != 0u;
         if (in.hp <= in.change) {
@@ -71,7 +71,7 @@ struct BattleTurnVitals {
         return {in.hp - in.change, in.status, cue, false, queue_hp, queue_ap};
     }
 
-    [[nodiscard]] static constexpr HpResult apply_enemy_hp_default(const HpInput& in) noexcept {
+    [[nodiscard]] static constexpr HpResult ApplyEnemyHpDefault(const HpInput& in) noexcept {
         const bool queue_hp = (in.target_flags & kHitHp) != 0u;
         if (in.hp <= in.change) {
             return {0, kStatusKo, Cue::None, true, queue_hp, false};
@@ -79,11 +79,11 @@ struct BattleTurnVitals {
         return {in.hp - in.change, in.status, in.change < 0 ? Cue::EnemyHeal : Cue::None, false, queue_hp, false};
     }
 
-    [[nodiscard]] static constexpr i64 cap_hp_default(i64 candidate, i64 max_hp) noexcept {
+    [[nodiscard]] static constexpr i64 CapHpDefault(i64 candidate, i64 max_hp) noexcept {
         return max_hp < candidate ? max_hp : candidate;
     }
 
-    [[nodiscard]] static constexpr CommandResult pay_command_default(const CommandInput& in) noexcept {
+    [[nodiscard]] static constexpr CommandResult PayCommandDefault(const CommandInput& in) noexcept {
         const bool ability = in.command_type == kCommandAbility;
         return {ability ? in.ap - in.cost : in.ap, kCommandExamine, true, ability};
     }
@@ -92,12 +92,12 @@ struct BattleTurnVitals {
     using CapFn = i64 (*)(i64, i64) noexcept;
     using CommandFn = CommandResult (*)(const CommandInput&) noexcept;
 
-    HpFn apply_party_hp{apply_party_hp_default};
-    HpFn apply_enemy_hp{apply_enemy_hp_default};
-    CapFn cap_hp{cap_hp_default};
-    CommandFn pay_command{pay_command_default};
+    HpFn apply_party_hp{ApplyPartyHpDefault};
+    HpFn apply_enemy_hp{ApplyEnemyHpDefault};
+    CapFn cap_hp{CapHpDefault};
+    CommandFn pay_command{PayCommandDefault};
 
-    [[nodiscard]] bool valid() const noexcept { return apply_party_hp && apply_enemy_hp && cap_hp && pay_command; }
+    [[nodiscard]] bool Valid() const noexcept { return apply_party_hp && apply_enemy_hp && cap_hp && pay_command; }
 };
 
 } // namespace bof3

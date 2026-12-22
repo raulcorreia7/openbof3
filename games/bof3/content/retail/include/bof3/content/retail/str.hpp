@@ -16,18 +16,18 @@ struct MovieFrame {
 
 class Movie {
 public:
-    std::span<const XaSector> sectors() const { return sectors_; }
-    std::span<const MovieFrame> frames() const { return frames_; }
-    std::vector<std::byte> frame_bytes(usize index) const;
+    std::span<const XaSector> Sectors() const { return m_sectors; }
+    std::span<const MovieFrame> Frames() const { return m_frames; }
+    std::vector<std::byte> FrameBytes(usize index) const;
 
 private:
     Movie() = default;
-    friend Movie parse_str(std::span<const std::byte>);
-    std::vector<XaSector> sectors_;
-    std::vector<MovieFrame> frames_;
+    friend Movie ParseStr(std::span<const std::byte>);
+    std::vector<XaSector> m_sectors;
+    std::vector<MovieFrame> m_frames;
 };
 
-Movie parse_str(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_str(const Movie& movie);
+Movie ParseStr(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeStr(const Movie& movie);
 
 } // namespace bof3::retail

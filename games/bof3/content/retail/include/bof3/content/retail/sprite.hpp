@@ -34,18 +34,18 @@ struct SpriteSection {
 
 class SpriteData {
 public:
-    std::span<const SpriteSection> sections() const { return sections_; }
+    std::span<const SpriteSection> Sections() const { return m_sections; }
 
 private:
     SpriteData() = default;
-    std::vector<SpriteSection> sections_;
-    friend SpriteData parse_sprite(std::span<const std::byte>);
+    std::vector<SpriteSection> m_sections;
+    friend SpriteData ParseSprite(std::span<const std::byte>);
 };
 
-SpriteData parse_sprite(std::span<const std::byte> payload);
-std::vector<std::byte> encode_sprite(const SpriteData& sprite);
+SpriteData ParseSprite(std::span<const std::byte> payload);
+std::vector<std::byte> EncodeSprite(const SpriteData& sprite);
 
 // Palette-index pixels in scanline order for storage variants 1 and 2.
-std::vector<u8> decode_sprite_sheet(const SpriteSheet& sheet);
+std::vector<u8> DecodeSpriteSheet(const SpriteSheet& sheet);
 
 } // namespace bof3::retail

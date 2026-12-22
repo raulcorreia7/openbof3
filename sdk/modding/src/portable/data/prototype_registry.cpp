@@ -6,55 +6,56 @@
 namespace openbof::modding {
 
 PrototypeRegistry::PrototypeRegistry() {
-    register_builtin_schemas();
+    RegisterBuiltinSchemas();
 }
 
-PrototypeHandle PrototypeRegistry::allocate_slot(Prototype proto) {
-    const auto idx = static_cast<u32>(slots_.size());
+PrototypeHandle PrototypeRegistry::AllocateSlot(Prototype proto) {
+    const auto idx = static_cast<u32>(m_slots.size());
     const Str cat = proto.category;
     const Str id = proto.id;
-    slots_.push_back(Slot{std::move(proto), true});
-    index_[cat][id] = idx;
+    m_slots.push_back(Slot{std::move(proto), true});
+    m_index[cat][id] = idx;
     return PrototypeHandle{idx};
 }
 
-Expected<PrototypeHandle, std::vector<ValidationIssue>> PrototypeRegistry::register_prototype(Prototype proto) {
-    if (frozen_) {
+Expected<PrototypeHandle, std::vector<ValidationIssue>> PrototypeRegistry::RegisterPrototype(Prototype proto) {
+    if (m_frozen) {
         return std::unexpected(std::vector<ValidationIssue>{ValidationIssue{
             ValidationSeverity::Error, proto.category, proto.id, {}, "cannot register prototype: registry is frozen"}});
     }
 
-    auto issues = validate_single(proto);
+    auto issues = ValidateSingle(proto);
     if (!issues.empty()) {
         return std::unexpected(std::move(issues));
     }
 
-    if (const auto cat_it = index_.find(proto.category); cat_it != index_.end() && cat_it->second.contains(proto.id)) {
+    if (const auto cat_it = m_index.find(proto.category);
+        cat_it != m_index.end() && cat_it->second.contains(proto.id)) {
         return std::unexpected(std::vector<ValidationIssue>{
             ValidationIssue{ValidationSeverity::Error, proto.category, proto.id, "id",
                             "duplicate prototype '" + proto.category + ":" + proto.id + "'"}});
     }
 
     proto.revision = 1;
-    return allocate_slot(std::move(proto));
+    return AllocateSlot(std::move(proto));
 }
 
-Expected<PrototypeHandle, std::vector<ValidationIssue>> PrototypeRegistry::upsert_prototype(Prototype proto) {
-    if (frozen_) {
+Expected<PrototypeHandle, std::vector<ValidationIssue>> PrototypeRegistry::UpsertPrototype(Prototype proto) {
+    if (m_frozen) {
         return std::unexpected(std::vector<ValidationIssue>{ValidationIssue{
             ValidationSeverity::Error, proto.category, proto.id, {}, "cannot upsert prototype: registry is frozen"}});
     }
 
-    auto issues = validate_single(proto);
+    auto issues = ValidateSingle(proto);
     if (!issues.empty()) {
         return std::unexpected(std::move(issues));
     }
 
-    prepare_replacement(proto);
-    return publish(std::move(proto));
+    PrepareReplacement(proto);
+    return Publish(std::move(proto));
 }
 
-void PrototypeRegistry::prepare_replacement(Prototype& next) const {
+void PrototypeRegistry::PrepareReplacement(Prototype& next) const {
     next.revision = 1u + static_cast<u32>(next.override_history.size());
     const auto* old = find(next.category, next.id);
     if (!old) return;
@@ -67,22 +68,22 @@ void PrototypeRegistry::prepare_replacement(Prototype& next) const {
     next.revision += old->revision;
 }
 
-PrototypeHandle PrototypeRegistry::publish(Prototype next) {
-    const auto handle = handle_of(next.category, next.id);
-    if (!handle) return allocate_slot(std::move(next));
-    slots_[handle.index].proto = std::move(next);
+PrototypeHandle PrototypeRegistry::Publish(Prototype next) {
+    const auto handle = HandleOf(next.category, next.id);
+    if (!handle) return AllocateSlot(std::move(next));
+    m_slots[handle.index].proto = std::move(next);
     return handle;
 }
 
-Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::apply(PrototypeBatch batch) {
-    if (frozen_)
+Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::Apply(PrototypeBatch batch) {
+    if (m_frozen)
         return std::unexpected(std::vector<ValidationIssue>{
             {ValidationSeverity::Error, {}, {}, {}, "cannot apply changes: registry is frozen"}});
 
     const usize count = batch.definitions.size() + batch.patches.size();
     std::vector<ValidationIssue> issues;
     auto validate = [&](const Prototype& proto) {
-        auto errors = validate_single(proto);
+        auto errors = ValidateSingle(proto);
         issues.insert(issues.end(), errors.begin(), errors.end());
     };
 
@@ -98,7 +99,7 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::apply(Prototype
             continue;
         }
         validate(row);
-        prepare_replacement(row);
+        PrepareReplacement(row);
     }
     for (auto& patch : batch.patches) {
         const auto key = std::pair{patch.category, patch.id};
@@ -120,19 +121,19 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::apply(Prototype
         ++row.revision;
     }
     if (!issues.empty()) return std::unexpected(std::move(issues));
-    for (auto& row : rows) publish(std::move(row));
+    for (auto& row : rows) Publish(std::move(row));
     return count;
 }
 
 Expected<void, std::vector<ValidationIssue>>
-PrototypeRegistry::patch_prototype(StrView category, StrView id, const PrototypeFieldMap& delta, StrView mod_id) {
-    if (frozen_) {
+PrototypeRegistry::PatchPrototype(StrView category, StrView id, const PrototypeFieldMap& delta, StrView mod_id) {
+    if (m_frozen) {
         return std::unexpected(std::vector<ValidationIssue>{ValidationIssue{
             ValidationSeverity::Error, Str(category), Str(id), {}, "cannot patch prototype: registry is frozen"}});
     }
 
-    const auto cat_it = index_.find(category);
-    if (cat_it == index_.end()) {
+    const auto cat_it = m_index.find(category);
+    if (cat_it == m_index.end()) {
         return std::unexpected(
             std::vector<ValidationIssue>{ValidationIssue{ValidationSeverity::Error,
                                                          Str(category),
@@ -148,11 +149,11 @@ PrototypeRegistry::patch_prototype(StrView category, StrView id, const Prototype
     }
 
     // Clone and validate atomically so failed patches never corrupt live data.
-    Prototype candidate = slots_[id_it->second].proto;
+    Prototype candidate = m_slots[id_it->second].proto;
     for (const auto& [k, v] : delta) {
         candidate.fields.insert_or_assign(k, v);
     }
-    auto issues = validate_single(candidate);
+    auto issues = ValidateSingle(candidate);
     if (!issues.empty()) {
         return std::unexpected(std::move(issues));
     }
@@ -161,86 +162,86 @@ PrototypeRegistry::patch_prototype(StrView category, StrView id, const Prototype
         candidate.override_history.emplace_back(mod_id);
     }
     candidate.revision += 1u;
-    slots_[id_it->second].proto = std::move(candidate);
+    m_slots[id_it->second].proto = std::move(candidate);
     return {};
 }
 
-Expected<bool, ValidationIssue> PrototypeRegistry::remove_prototype(StrView category, StrView id) {
-    if (frozen_) {
+Expected<bool, ValidationIssue> PrototypeRegistry::RemovePrototype(StrView category, StrView id) {
+    if (m_frozen) {
         return std::unexpected(ValidationIssue{
             ValidationSeverity::Error, Str(category), Str(id), {}, "cannot remove prototype: registry is frozen"});
     }
-    const auto cat_it = index_.find(category);
-    if (cat_it == index_.end()) return false;
+    const auto cat_it = m_index.find(category);
+    if (cat_it == m_index.end()) return false;
     const auto id_it = cat_it->second.find(id);
     if (id_it == cat_it->second.end()) return false;
-    slots_[id_it->second].alive = false;
+    m_slots[id_it->second].alive = false;
     cat_it->second.erase(id_it);
     return true;
 }
 
-Expected<void, std::vector<ValidationIssue>> PrototypeRegistry::freeze() {
-    auto issues = validate_references();
+Expected<void, std::vector<ValidationIssue>> PrototypeRegistry::Freeze() {
+    auto issues = ValidateReferences();
     if (!issues.empty()) {
         return std::unexpected(std::move(issues));
     }
-    frozen_ = true;
+    m_frozen = true;
     return {};
 }
 
 const Prototype* PrototypeRegistry::find(StrView category, StrView id) const noexcept {
-    return get(handle_of(category, id));
+    return get(HandleOf(category, id));
 }
 
 const Prototype* PrototypeRegistry::find(PrototypeCategory category, StrView id) const noexcept {
-    return find(category_name(category), id);
+    return find(CategoryName(category), id);
 }
 
 const Prototype* PrototypeRegistry::get(PrototypeHandle handle) const noexcept {
-    if (!handle.valid() || handle.index >= slots_.size()) return nullptr;
-    const Slot& slot = slots_[handle.index];
+    if (!handle.Valid() || handle.index >= m_slots.size()) return nullptr;
+    const Slot& slot = m_slots[handle.index];
     return slot.alive ? &slot.proto : nullptr;
 }
 
-PrototypeHandle PrototypeRegistry::handle_of(StrView category, StrView id) const noexcept {
-    const auto cat_it = index_.find(category);
-    if (cat_it == index_.end()) return PrototypeHandle{};
+PrototypeHandle PrototypeRegistry::HandleOf(StrView category, StrView id) const noexcept {
+    const auto cat_it = m_index.find(category);
+    if (cat_it == m_index.end()) return PrototypeHandle{};
     const auto id_it = cat_it->second.find(id);
     if (id_it == cat_it->second.end()) return PrototypeHandle{};
     return PrototypeHandle{id_it->second};
 }
 
-usize PrototypeRegistry::count(StrView category) const noexcept {
-    const auto cat_it = index_.find(category);
-    return cat_it != index_.end() ? cat_it->second.size() : 0u;
+usize PrototypeRegistry::Count(StrView category) const noexcept {
+    const auto cat_it = m_index.find(category);
+    return cat_it != m_index.end() ? cat_it->second.size() : 0u;
 }
 
-usize PrototypeRegistry::count(PrototypeCategory category) const noexcept {
-    return count(category_name(category));
+usize PrototypeRegistry::Count(PrototypeCategory category) const noexcept {
+    return Count(CategoryName(category));
 }
 
-usize PrototypeRegistry::total_count() const noexcept {
+usize PrototypeRegistry::TotalCount() const noexcept {
     usize total = 0;
-    for (const auto& [_, id_map] : index_) {
+    for (const auto& [_, id_map] : m_index) {
         total += id_map.size();
     }
     return total;
 }
 
-std::vector<Str> PrototypeRegistry::categories() const {
+std::vector<Str> PrototypeRegistry::Categories() const {
     std::vector<Str> out;
-    out.reserve(index_.size());
-    for (const auto& [cat, id_map] : index_) {
+    out.reserve(m_index.size());
+    for (const auto& [cat, id_map] : m_index) {
         if (!id_map.empty()) out.push_back(cat);
     }
     std::ranges::sort(out);
     return out;
 }
 
-std::vector<Str> PrototypeRegistry::ids(StrView category) const {
+std::vector<Str> PrototypeRegistry::Ids(StrView category) const {
     std::vector<Str> out;
-    const auto cat_it = index_.find(category);
-    if (cat_it == index_.end()) return out;
+    const auto cat_it = m_index.find(category);
+    if (cat_it == m_index.end()) return out;
     out.reserve(cat_it->second.size());
     for (const auto& [id, _] : cat_it->second) {
         out.push_back(id);
@@ -249,14 +250,14 @@ std::vector<Str> PrototypeRegistry::ids(StrView category) const {
     return out;
 }
 
-std::vector<Str> PrototypeRegistry::ids(PrototypeCategory category) const {
-    return ids(category_name(category));
+std::vector<Str> PrototypeRegistry::Ids(PrototypeCategory category) const {
+    return Ids(CategoryName(category));
 }
 
 void PrototypeRegistry::clear() {
-    frozen_ = false;
-    slots_.clear();
-    index_.clear();
+    m_frozen = false;
+    m_slots.clear();
+    m_index.clear();
 }
 
 } // namespace openbof::modding

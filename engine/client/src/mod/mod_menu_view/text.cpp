@@ -13,12 +13,12 @@ struct CodepointStep {
     usize length = 1u;
 };
 
-u32 byte_at(StrView text, usize offset) noexcept {
+u32 ByteAt(StrView text, usize offset) noexcept {
     return static_cast<u32>(static_cast<u8>(text[offset]));
 }
 
-CodepointStep decode_codepoint(StrView text, usize offset) noexcept {
-    const u32 lead = byte_at(text, offset);
+CodepointStep DecodeCodepoint(StrView text, usize offset) noexcept {
+    const u32 lead = ByteAt(text, offset);
     if (lead < 0x80u) return {lead, 1u};
 
     usize length;
@@ -38,14 +38,14 @@ CodepointStep decode_codepoint(StrView text, usize offset) noexcept {
 
     if (offset + length > text.size()) return {0xFFFDu, 1u};
     for (usize i = 1u; i < length; ++i) {
-        const u32 continuation = byte_at(text, offset + i);
+        const u32 continuation = ByteAt(text, offset + i);
         if ((continuation & 0xC0u) != 0x80u) return {0xFFFDu, 1u};
         codepoint = (codepoint << 6u) | (continuation & 0x3Fu);
     }
     return {codepoint, length};
 }
 
-f32 ascii_advance_em(u32 codepoint) noexcept {
+f32 AsciiAdvanceEm(u32 codepoint) noexcept {
     if (codepoint < 0x20u || codepoint == 0x7Fu) return 0.32f;
     const char ch = static_cast<char>(codepoint);
     constexpr StrView kNarrowChars = " ilI.,:;'!|`";
@@ -59,17 +59,17 @@ f32 ascii_advance_em(u32 codepoint) noexcept {
     return 0.58f;
 }
 
-f32 advance_em(u32 codepoint) noexcept {
+f32 AdvanceEm(u32 codepoint) noexcept {
     if (codepoint >= 0x1F000u) return 1.10f;
     if (codepoint >= 0x2E80u) return 1.00f;
-    if (codepoint < 0x80u) return ascii_advance_em(codepoint);
+    if (codepoint < 0x80u) return AsciiAdvanceEm(codepoint);
     if ((codepoint >= 0x0300u && codepoint <= 0x036Fu) || (codepoint >= 0x200Bu && codepoint <= 0x200Fu)) {
         return 0.0f;
     }
     return 0.62f;
 }
 
-void append_sanitized(Str& out, StrView text, usize offset, const CodepointStep& step) {
+void AppendSanitized(Str& out, StrView text, usize offset, const CodepointStep& step) {
     if (step.codepoint < 0x20u || step.codepoint == 0x7Fu || (step.codepoint == 0xFFFDu && step.length == 1u)) {
         out.push_back(' ');
         return;
@@ -79,41 +79,41 @@ void append_sanitized(Str& out, StrView text, usize offset, const CodepointStep&
 
 } // namespace
 
-f32 measure_text(StrView text, f32 font_px) noexcept {
+f32 MeasureText(StrView text, f32 font_px) noexcept {
     if (text.empty() || font_px <= 0.0f) return 0.0f;
     f32 em = 0.0f;
     for (usize i = 0; i < text.size();) {
-        const CodepointStep step = decode_codepoint(text, i);
-        em += advance_em(step.codepoint);
+        const CodepointStep step = DecodeCodepoint(text, i);
+        em += AdvanceEm(step.codepoint);
         i += step.length;
     }
     return em * font_px * kWidthScale;
 }
 
-Str fit_text(StrView text, f32 max_px, f32 font_px) {
+Str FitText(StrView text, f32 max_px, f32 font_px) {
     if (text.empty() || max_px <= 0.0f || font_px <= 0.0f) return {};
 
-    const bool fits = measure_text(text, font_px) <= max_px;
-    constexpr StrView ellipsis = "...";
-    const f32 ellipsis_px = fits ? 0.0f : measure_text(ellipsis, font_px);
+    const bool fits = MeasureText(text, font_px) <= max_px;
+    constexpr StrView kEllipsis = "...";
+    const f32 ellipsis_px = fits ? 0.0f : MeasureText(kEllipsis, font_px);
     if (!fits && max_px < ellipsis_px) return {};
 
     Str out;
-    out.reserve(text.size() + (fits ? 0u : ellipsis.size()));
+    out.reserve(text.size() + (fits ? 0u : kEllipsis.size()));
     f32 used = 0.0f;
     for (usize i = 0; i < text.size();) {
-        const CodepointStep step = decode_codepoint(text, i);
-        const f32 advance = advance_em(step.codepoint) * font_px * kWidthScale;
+        const CodepointStep step = DecodeCodepoint(text, i);
+        const f32 advance = AdvanceEm(step.codepoint) * font_px * kWidthScale;
         if (!fits && used + advance + ellipsis_px > max_px) break;
-        append_sanitized(out, text, i, step);
+        AppendSanitized(out, text, i, step);
         used += advance;
         i += step.length;
     }
-    if (!fits) out += ellipsis;
+    if (!fits) out += kEllipsis;
     return out;
 }
 
-f32 centered_text_y(f32 center_y, f32 font_px) noexcept {
+f32 CenteredTextY(f32 center_y, f32 font_px) noexcept {
     return center_y - font_px * kTextCenterOffset;
 }
 

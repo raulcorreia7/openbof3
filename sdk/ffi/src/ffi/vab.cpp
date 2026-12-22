@@ -8,8 +8,8 @@
 #include <limits>
 
 using namespace core;
-using openbof::ffi_detail::as_const_bytes;
-using openbof::ffi_detail::guard;
+using openbof::ffi_detail::AsConstBytes;
+using openbof::ffi_detail::Guard;
 
 namespace {
 
@@ -23,9 +23,9 @@ constexpr usize kAdpcmBlockSamples = 28U;
 constexpr std::array<i32, 5> kAdpcmFilterPos{0, 60, 115, 98, 122};
 constexpr std::array<i32, 5> kAdpcmFilterNeg{0, 0, -52, -55, -60};
 
-openbof_status_t resolve_vab_sample(const u8* vh_bytes, usize vh_len, usize vb_len, u32 sample_index,
-                                    VabSampleRange& out_range) {
-    const auto header = bof3::retail::parse_vab_header(as_const_bytes(vh_bytes, vh_len));
+openbof_status_t ResolveVabSample(const u8* vh_bytes, usize vh_len, usize vb_len, u32 sample_index,
+                                  VabSampleRange& out_range) {
+    const auto header = bof3::retail::ParseVabHeader(AsConstBytes(vh_bytes, vh_len));
     if (sample_index == 0U || sample_index > header.sample_count) {
         return OPENBOF_STATUS_OUT_OF_RANGE;
     }
@@ -42,7 +42,7 @@ openbof_status_t resolve_vab_sample(const u8* vh_bytes, usize vh_len, usize vb_l
     return OPENBOF_STATUS_OK;
 }
 
-i16 decode_adpcm_nibble(u8 nibble, u32 shift, u32 filter, i32& p1, i32& p2) noexcept {
+i16 DecodeAdpcmNibble(u8 nibble, u32 shift, u32 filter, i32& p1, i32& p2) noexcept {
     const auto raw = static_cast<i16>(static_cast<u16>(nibble & 0x0FU) << 12U);
     const i32 scaled = static_cast<i32>(raw >> shift);
     const i32 pred = ((p1 * kAdpcmFilterPos[filter]) >> 6) + ((p2 * kAdpcmFilterNeg[filter]) >> 6);
@@ -52,7 +52,7 @@ i16 decode_adpcm_nibble(u8 nibble, u32 shift, u32 filter, i32& p1, i32& p2) noex
     return out;
 }
 
-void decode_adpcm_block(const u8* block, i16* out_samples, i32& p1, i32& p2) noexcept {
+void DecodeAdpcmBlock(const u8* block, i16* out_samples, i32& p1, i32& p2) noexcept {
     const u32 raw_shift = static_cast<u32>(block[0] & 0x0FU);
     const u32 shift = raw_shift > 12U ? 9U : raw_shift;
     const u32 raw_filter = static_cast<u32>((block[0] >> 4U) & 0x0FU);
@@ -60,7 +60,7 @@ void decode_adpcm_block(const u8* block, i16* out_samples, i32& p1, i32& p2) noe
     for (usize i = 0U; i < kAdpcmBlockSamples; ++i) {
         const u8 byte = block[2U + i / 2U];
         const u8 nibble = (i % 2U == 0U) ? (byte & 0x0FU) : static_cast<u8>(byte >> 4U);
-        out_samples[i] = decode_adpcm_nibble(nibble, shift, filter, p1, p2);
+        out_samples[i] = DecodeAdpcmNibble(nibble, shift, filter, p1, p2);
     }
 }
 
@@ -76,11 +76,11 @@ openbof_status_t openbof_vab_inspect(const u8* vh_bytes, usize vh_len, const u8*
     if (vh_len > std::numeric_limits<u32>::max() || vb_len > std::numeric_limits<u32>::max()) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const auto header = bof3::retail::parse_vab_header(as_const_bytes(vh_bytes, vh_len));
-        const auto body_span = vb_bytes != nullptr ? as_const_bytes(vb_bytes, vb_len) : std::span<const std::byte>{};
-        const auto body = bof3::retail::parse_vab_body(body_span);
-        bof3::retail::validate_bank(header, body);
+    return Guard([&] {
+        const auto header = bof3::retail::ParseVabHeader(AsConstBytes(vh_bytes, vh_len));
+        const auto body_span = vb_bytes != nullptr ? AsConstBytes(vb_bytes, vb_len) : std::span<const std::byte>{};
+        const auto body = bof3::retail::ParseVabBody(body_span);
+        bof3::retail::ValidateBank(header, body);
         std::memset(out_info, 0, sizeof(*out_info));
         out_info->version = 7U;
         out_info->id = header.id;
@@ -100,9 +100,9 @@ openbof_status_t openbof_vab_sample_info(const u8* vh_bytes, usize vh_len, const
     if (!vh_bytes || !out_offset || !out_bytes || (vb_len > 0U && !vb_bytes)) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
+    return Guard([&] {
         VabSampleRange range{};
-        const auto status = resolve_vab_sample(vh_bytes, vh_len, vb_len, sample_index, range);
+        const auto status = ResolveVabSample(vh_bytes, vh_len, vb_len, sample_index, range);
         if (status != OPENBOF_STATUS_OK) {
             return status;
         }
@@ -118,9 +118,9 @@ openbof_status_t openbof_vab_decode_sample_pcm16(const u8* vh_bytes, usize vh_le
     if (!vh_bytes || !out_samples || (vb_len > 0U && !vb_bytes) || (out_pcm == nullptr && pcm_cap_samples != 0U)) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
+    return Guard([&] {
         VabSampleRange range{};
-        const auto status = resolve_vab_sample(vh_bytes, vh_len, vb_len, sample_index, range);
+        const auto status = ResolveVabSample(vh_bytes, vh_len, vb_len, sample_index, range);
         if (status != OPENBOF_STATUS_OK) {
             return status;
         }
@@ -137,7 +137,7 @@ openbof_status_t openbof_vab_decode_sample_pcm16(const u8* vh_bytes, usize vh_le
         i32 p2 = 0;
         for (usize b = 0U; b < blocks; ++b) {
             const u8* block = vb_bytes + static_cast<usize>(range.offset) + b * kAdpcmBlockBytes;
-            decode_adpcm_block(block, out_pcm + b * kAdpcmBlockSamples, p1, p2);
+            DecodeAdpcmBlock(block, out_pcm + b * kAdpcmBlockSamples, p1, p2);
         }
         return OPENBOF_STATUS_OK;
     });

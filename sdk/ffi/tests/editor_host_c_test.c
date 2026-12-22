@@ -30,7 +30,7 @@ static int report_failure(const char* file, int line, const char* expr) {
         }                                                                                                              \
     } while (0)
 
-static openbof_editor_config_t make_default_config(uint32_t w, uint32_t h, const char* module_path) {
+static openbof_editor_config_t MakeDefaultConfig(uint32_t w, uint32_t h, const char* module_path) {
     openbof_editor_config_t cfg;
     memset(&cfg, 0, sizeof(cfg)); /* NOLINT(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling) */
     cfg.abi_version = OPENBOF_EDITOR_ABI_VERSION;
@@ -43,7 +43,7 @@ static openbof_editor_config_t make_default_config(uint32_t w, uint32_t h, const
     return cfg;
 }
 
-static int test_abi_and_invalid_args(void) {
+static int TestAbiAndInvalidArgs(void) {
     CHECK(OPENBOF_EDITOR_ABI_VERSION == UINT32_C(1));
     CHECK(openbof_editor_abi_version() == OPENBOF_EDITOR_ABI_VERSION);
     openbof_editor_destroy(NULL);
@@ -52,22 +52,22 @@ static int test_abi_and_invalid_args(void) {
     CHECK(openbof_editor_create(NULL, &host) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
     CHECK(openbof_editor_create(NULL, NULL) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
 
-    openbof_editor_config_t bad = make_default_config(64, 64, NULL);
+    openbof_editor_config_t bad = MakeDefaultConfig(64, 64, NULL);
     bad.abi_version = 999U;
     CHECK(openbof_editor_create(&bad, &host) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
 
-    bad = make_default_config(64, 64, NULL);
+    bad = MakeDefaultConfig(64, 64, NULL);
     bad.struct_size = 4U;
     CHECK(openbof_editor_create(&bad, &host) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
 
-    bad = make_default_config(0, 64, NULL);
+    bad = MakeDefaultConfig(0, 64, NULL);
     CHECK(openbof_editor_create(&bad, &host) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
 
-    bad = make_default_config(64, 64, NULL);
+    bad = MakeDefaultConfig(64, 64, NULL);
     bad.fixed_dt_sec = -1.0;
     CHECK(openbof_editor_create(&bad, &host) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
 
-    bad = make_default_config(64, 64, "/nonexistent/path/to/missing_game_module.so");
+    bad = MakeDefaultConfig(64, 64, "/nonexistent/path/to/missing_game_module.so");
     CHECK(openbof_editor_create(&bad, &host) == OPENBOF_EDITOR_STATUS_LOAD_FAILED);
     CHECK(host == NULL);
 
@@ -98,8 +98,8 @@ static int test_abi_and_invalid_args(void) {
     return 0;
 }
 
-static int test_fsm_entities_and_logs_without_module(void) {
-    openbof_editor_config_t cfg = make_default_config(32, 32, NULL);
+static int TestFsmEntitiesAndLogsWithoutModule(void) {
+    openbof_editor_config_t cfg = MakeDefaultConfig(32, 32, NULL);
     openbof_editor_host_t* host = NULL;
     CHECK(openbof_editor_create(&cfg, &host) == OPENBOF_EDITOR_STATUS_OK && host != NULL);
 
@@ -201,12 +201,12 @@ static int test_fsm_entities_and_logs_without_module(void) {
     return 0;
 }
 
-static int test_dynamic_module_render_input_and_reload(void) {
+static int TestDynamicModuleRenderInputAndReload(void) {
     if (OPENBOF_EDITOR_TEST_MODULE_PATH[0] == '\0') {
         return 0;
     }
 
-    openbof_editor_config_t cfg = make_default_config(64, 64, OPENBOF_EDITOR_TEST_MODULE_PATH);
+    openbof_editor_config_t cfg = MakeDefaultConfig(64, 64, OPENBOF_EDITOR_TEST_MODULE_PATH);
     openbof_editor_host_t* host = NULL;
     CHECK(openbof_editor_create(&cfg, &host) == OPENBOF_EDITOR_STATUS_OK && host != NULL);
 
@@ -265,8 +265,8 @@ cleanup:
     return rc;
 }
 
-static int test_live_edit_commands(void) {
-    openbof_editor_config_t cfg = make_default_config(32, 32, NULL);
+static int TestLiveEditCommands(void) {
+    openbof_editor_config_t cfg = MakeDefaultConfig(32, 32, NULL);
     openbof_editor_host_t* host = NULL;
     CHECK(openbof_editor_create(&cfg, &host) == OPENBOF_EDITOR_STATUS_OK && host != NULL);
 
@@ -355,8 +355,8 @@ static int test_live_edit_commands(void) {
 }
 
 int main(void) {
-    if (test_abi_and_invalid_args() != 0 || test_fsm_entities_and_logs_without_module() != 0 ||
-        test_dynamic_module_render_input_and_reload() != 0 || test_live_edit_commands() != 0) {
+    if (TestAbiAndInvalidArgs() != 0 || TestFsmEntitiesAndLogsWithoutModule() != 0 ||
+        TestDynamicModuleRenderInputAndReload() != 0 || TestLiveEditCommands() != 0) {
         return 1;
     }
     (void)puts("sdk_editor_host_c_test: ABI, FSM, reflection JSON, RGBA render, input, logs, hot-reload, and live-edit "

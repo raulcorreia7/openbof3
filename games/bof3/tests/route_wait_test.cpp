@@ -25,17 +25,17 @@ TEST_CASE("Route waits expire on the dispatch after the last countdown") {
 TEST_CASE("Free facing follows live actor probes and per-world preferences") {
     Rules rules;
     const Rules other;
-    constexpr std::array<bof3::u8, 4> order{5, 1, 7, 3};
-    CHECK(rules.alternative(Facing::North, order, 0) == Facing::South);
-    CHECK(rules.alternative(Facing::North, order, order.size()) == Facing::None);
+    constexpr std::array<bof3::u8, 4> kOrder{5, 1, 7, 3};
+    CHECK(rules.alternative(Facing::North, kOrder, 0) == Facing::South);
+    CHECK(rules.alternative(Facing::North, kOrder, kOrder.size()) == Facing::None);
     CHECK(rules.rotate(Facing::West) == Facing::North);
     CHECK(rules.rotate(Facing::None) == Facing::None);
     rules.alternative = [](Facing leader, std::span<const bof3::u8>, bof3::usize) noexcept { return leader; };
-    CHECK(rules.alternative(Facing::North, order, 0) == Facing::North);
-    CHECK(other.alternative(Facing::North, order, 0) == Facing::South);
+    CHECK(rules.alternative(Facing::North, kOrder, 0) == Facing::North);
+    CHECK(other.alternative(Facing::North, kOrder, 0) == Facing::South);
     rules.synchronize = nullptr;
-    CHECK_FALSE(rules.valid());
-    CHECK(other.valid());
+    CHECK_FALSE(rules.Valid());
+    CHECK(other.Valid());
 }
 
 TEST_CASE("A slope takes precedence over a route lock and leaves the scratch flag alone") {

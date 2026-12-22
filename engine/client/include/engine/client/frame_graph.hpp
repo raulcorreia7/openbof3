@@ -19,7 +19,7 @@ using core::Str;
 struct FGResourceHandle {
     u32 index = ~0u;
 
-    [[nodiscard]] constexpr bool valid() const noexcept { return index != ~0u; }
+    [[nodiscard]] constexpr bool Valid() const noexcept { return index != ~0u; }
     constexpr auto operator<=>(const FGResourceHandle&) const noexcept = default;
 };
 
@@ -47,14 +47,14 @@ class FrameGraph {
 public:
     FrameGraph() = default;
 
-    [[nodiscard]] FGResourceHandle create_texture(const rhi::TextureDesc& desc);
-    void add_pass(FGPassDesc pass);
+    [[nodiscard]] FGResourceHandle CreateTexture(const rhi::TextureDesc& desc);
+    void AddPass(FGPassDesc pass);
 
-    [[nodiscard]] FGCompileResult compile();
-    [[nodiscard]] rhi::FrameStats execute(rhi::Device& device);
+    [[nodiscard]] FGCompileResult Compile();
+    [[nodiscard]] rhi::FrameStats Execute(rhi::Device& device);
 
-    [[nodiscard]] rhi::TextureHandle physical_texture(FGResourceHandle h) const noexcept;
-    void reset();
+    [[nodiscard]] rhi::TextureHandle PhysicalTexture(FGResourceHandle h) const noexcept;
+    void Reset();
 
 private:
     struct ResourceNode {
@@ -72,12 +72,12 @@ private:
         rhi::ResourceState after = rhi::ResourceState::Common;
     };
 
-    std::vector<ResourceNode> resources_;
-    std::vector<FGPassDesc> passes_;
-    FGCompileResult compiled_{};
-    std::vector<PassBarrier> barriers_;
-    std::vector<rhi::TextureHandle> physical_textures_;
-    bool is_compiled_ = false;
+    std::vector<ResourceNode> m_resources;
+    std::vector<FGPassDesc> m_passes;
+    FGCompileResult m_compiled{};
+    std::vector<PassBarrier> m_barriers;
+    std::vector<rhi::TextureHandle> m_physical_textures;
+    bool m_is_compiled = false;
 };
 
 // Baseline HD-2D submission structures (zero fixed caps).
@@ -118,16 +118,16 @@ struct TonemapParams {
 };
 
 // AgX HDR tone-mapping curve (smooth desaturation & highlight roll-off in [0, 1]).
-[[nodiscard]] Vec3 agx_tonemap(Vec3 hdr_rgb) noexcept;
+[[nodiscard]] Vec3 AgxTonemap(Vec3 hdr_rgb) noexcept;
 
 // Fitted ACES filmic tone-mapping curve (monotonic, non-finite safe, [0, 1] SDR output).
-[[nodiscard]] Vec3 aces_tonemap(Vec3 hdr_rgb) noexcept;
+[[nodiscard]] Vec3 AcesTonemap(Vec3 hdr_rgb) noexcept;
 
 // Applies exposure and the selected tone-mapping operator.
 // Handles non-finite/negative inputs safely and scales HDR extended-linear headroom when hdr_output is true.
-[[nodiscard]] Vec3 apply_tonemap(Vec3 hdr_rgb, const TonemapParams& params) noexcept;
+[[nodiscard]] Vec3 ApplyTonemap(Vec3 hdr_rgb, const TonemapParams& params) noexcept;
 
 // Builds the baseline HD-2D FrameGraph (3D terrain -> depth-sorted billboards -> AgX HDR -> offscreen capture).
-void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene);
+void BuildHd2dPipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene);
 
 } // namespace client

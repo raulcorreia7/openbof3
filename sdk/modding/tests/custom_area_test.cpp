@@ -122,10 +122,10 @@ data.extend({
 })
 )luau";
 
-    auto report = loader.load_all({std::move(pkg)});
+    auto report = loader.LoadAll({std::move(pkg)});
     REQUIRE(report.has_value());
 
-    auto from_db = extract_custom_areas(loader.luau().prototypes());
+    auto from_db = ExtractCustomAreas(loader.Luau().Prototypes());
     REQUIRE(from_db.has_value());
     REQUIRE(from_db->size() == 1u);
 
@@ -150,7 +150,7 @@ data.extend({
     CHECK(area.triggers.front().payload == doctest::Approx(42.0));
 
     // PrototypeRegistry round-trip must also succeed cleanly.
-    auto from_reg = extract_custom_areas(loader.prototypes());
+    auto from_reg = ExtractCustomAreas(loader.Prototypes());
     REQUIRE(from_reg.has_value());
     REQUIRE(from_reg->size() == 1u);
     CHECK(from_reg->front().id == "dev-gym");
@@ -165,7 +165,7 @@ TEST_CASE("sdk::modding custom_area validates bounds and rejects malformed specs
     area.numbers["height"] = 8;
     area.numbers["spawn_x"] = 20; // Out of bounds!
     area.numbers["spawn_y"] = 4;
-    db.upsert(area);
+    db.Upsert(area);
 
     sim::PrototypeRecord portal{};
     portal.category = "custom_area_entity";
@@ -175,16 +175,16 @@ TEST_CASE("sdk::modding custom_area validates bounds and rejects malformed specs
     portal.numbers["x"] = 4;
     portal.numbers["y"] = 4;
     // Missing target_area!
-    db.upsert(portal);
+    db.Upsert(portal);
 
-    auto res = extract_custom_areas(db);
+    auto res = ExtractCustomAreas(db);
     CHECK_FALSE(res.has_value());
     CHECK(res.error().size() >= 2u);
 }
 
 TEST_CASE("sdk::modding compute_ramp_corners generates continuous monotonic heights") {
-    const auto bottom = compute_ramp_corners(CustomRampDir::North, 0, 3, 1, 4, 0.0f, 0.75f);
-    const auto top = compute_ramp_corners(CustomRampDir::North, 0, 0, 1, 4, 0.0f, 0.75f);
+    const auto bottom = ComputeRampCorners(CustomRampDir::North, 0, 3, 1, 4, 0.0f, 0.75f);
+    const auto top = ComputeRampCorners(CustomRampDir::North, 0, 0, 1, 4, 0.0f, 0.75f);
     CHECK(bottom[2] == doctest::Approx(0.0f));
     CHECK(bottom[0] == doctest::Approx(0.1875f));
     CHECK(top[0] == doctest::Approx(0.75f));
@@ -197,7 +197,7 @@ TEST_CASE("sdk::modding custom_area allows large dimensions and rejects zero or 
     large_sq.width = 512u;
     large_sq.height = 512u;
     large_sq.spawn = {256.0f, 256.0f};
-    CHECK(validate_custom_area(large_sq).empty());
+    CHECK(ValidateCustomArea(large_sq).empty());
 
     CustomAreaSpec large_rect{};
     large_rect.id = "large_rect";
@@ -211,23 +211,23 @@ TEST_CASE("sdk::modding custom_area allows large dimensions and rejects zero or 
     east_hall.w = 124u;
     east_hall.h = 112u;
     large_rect.regions.push_back(east_hall);
-    CHECK(validate_custom_area(large_rect).empty());
+    CHECK(ValidateCustomArea(large_rect).empty());
 
     CustomAreaSpec zero_w = large_sq;
     zero_w.id = "zero_w";
     zero_w.width = 0u;
-    CHECK_FALSE(validate_custom_area(zero_w).empty());
+    CHECK_FALSE(ValidateCustomArea(zero_w).empty());
 
     CustomAreaSpec zero_h = large_sq;
     zero_h.id = "zero_h";
     zero_h.height = 0u;
-    CHECK_FALSE(validate_custom_area(zero_h).empty());
+    CHECK_FALSE(ValidateCustomArea(zero_h).empty());
 
     CustomAreaSpec overflow_dims = large_sq;
     overflow_dims.id = "overflow_dims";
     overflow_dims.width = 100000u;
     overflow_dims.height = 100000u;
-    CHECK_FALSE(validate_custom_area(overflow_dims).empty());
+    CHECK_FALSE(ValidateCustomArea(overflow_dims).empty());
 
     CustomAreaSpec overflow_region = large_sq;
     overflow_region.id = "overflow_region";
@@ -238,5 +238,5 @@ TEST_CASE("sdk::modding custom_area allows large dimensions and rejects zero or 
     bad_span.w = std::numeric_limits<u32>::max();
     bad_span.h = 1u;
     overflow_region.regions.push_back(bad_span);
-    CHECK_FALSE(validate_custom_area(overflow_region).empty());
+    CHECK_FALSE(ValidateCustomArea(overflow_region).empty());
 }

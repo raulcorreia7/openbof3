@@ -14,14 +14,14 @@ namespace bof3::texture_detail {
 using namespace core;
 using Image = std::shared_ptr<const core::DecodedImage>;
 
-inline constexpr usize scale = 4;
-inline constexpr usize max_encoded = 16 * 1024 * 1024;
-inline constexpr usize max_snapshot = 1024 * 1024 * 1024;
+inline constexpr usize kScale = 4;
+inline constexpr usize kMaxEncoded = 16 * 1024 * 1024;
+inline constexpr usize kMaxSnapshot = 1024 * 1024 * 1024;
 // Mirrors the engine format-adapter guard so oversized keys fail before decoding.
-inline constexpr u64 max_image_dimension = 16384;
-inline constexpr u64 max_image_pixels = u64{64} * 1024 * 1024;
+inline constexpr u64 kMaxImageDimension = 16384;
+inline constexpr u64 kMaxImagePixels = u64{64} * 1024 * 1024;
 
-enum class TextureFormat : u8 { png, jpeg, bmp, gif, tga, webp, qoi, ktx2, raw };
+enum class TextureFormat : u8 { Png, Jpeg, Bmp, Gif, Tga, Webp, Qoi, Ktx2, Raw };
 
 struct TextureID {
     u32 width;
@@ -45,11 +45,11 @@ struct Hash {
     usize operator()(const TextureID& id) const noexcept { return static_cast<usize>(id.digest); }
 };
 
-std::optional<ParsedName> parse_name(std::string_view name);
-std::optional<RawLayout> raw_layout(const TextureID& id) noexcept;
-std::optional<RawLayout> image_layout(const TextureID& id) noexcept;
-Image decode_source(const core::FormatRegistry& codecs, TextureFormat format, const RawLayout& layout,
-                    std::span<const byte> bytes);
-std::string invalid_texture_message(TextureFormat format, const std::string& path);
+std::optional<ParsedName> ParseName(std::string_view name);
+std::optional<RawLayout> ComputeRawLayout(const TextureID& id) noexcept;
+std::optional<RawLayout> ComputeImageLayout(const TextureID& id) noexcept;
+Image DecodeSource(const core::FormatRegistry& codecs, TextureFormat format, const RawLayout& layout,
+                   std::span<const byte> bytes);
+std::string InvalidTextureMessage(TextureFormat format, const std::string& path);
 
 } // namespace bof3::texture_detail

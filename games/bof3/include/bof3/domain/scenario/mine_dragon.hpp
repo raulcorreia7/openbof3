@@ -18,10 +18,10 @@ struct MineDragonOps {
     void (*set_found_gene_flag)(void* user, u32 bit){};
 };
 
-inline void step_mine_dragon_early(Host& h, const MineDragonOps& ops) noexcept {
+inline void StepMineDragonEarly(Host& h, const MineDragonOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
-        h.vars->clear_all();
+        h.vars->ClearAll();
         h.setup_party(h.user, 6);
         ops.prepare_camera_scroll(h.user);
         h.cursor->sub_step = 1u;
@@ -81,7 +81,7 @@ inline void step_mine_dragon_early(Host& h, const MineDragonOps& ops) noexcept {
     }
 }
 
-inline void step_mine_dragon_mid(Host& h) noexcept {
+inline void StepMineDragonMid(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 7u: {
         const u16 prev = h.cursor->timer;
@@ -92,7 +92,7 @@ inline void step_mine_dragon_mid(Host& h) noexcept {
         break;
     }
     case 8u:
-        h.play_se(h.user, area_se(0x0Au));
+        h.play_se(h.user, AreaSe(0x0Au));
         h.cursor->sub_step = 9u;
         break;
     case 9u:
@@ -105,14 +105,14 @@ inline void step_mine_dragon_mid(Host& h) noexcept {
         if (h.vars->bytes[0] == 0x17u) {
             h.set_area_draw_flags(h.user, 0u);
             h.bgm_pause(h.user, 0x6C);
-            wait_message(h, kMsgMineDragon, 11u);
+            WaitMessage(h, kMsgMineDragon, 11u);
         }
         break;
     case 11u:
         if (h.game_request(h.user) != kRequestMessage) {
             h.set_area_draw_flags(h.user, kAreaDrawAll);
             h.bgm_resume(h.user, 0x6C);
-            h.play_se(h.user, area_se(0x0Bu));
+            h.play_se(h.user, AreaSe(0x0Bu));
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
             h.cursor->sub_step = 12u;
         }
@@ -128,7 +128,7 @@ inline void step_mine_dragon_mid(Host& h) noexcept {
     }
 }
 
-inline void step_mine_dragon_late(Host& h, const MineDragonOps& ops) noexcept {
+inline void StepMineDragonLate(Host& h, const MineDragonOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 14u:
         ops.load_archive_blocking(h.user, kArchiveA108Se2);
@@ -172,7 +172,7 @@ inline void step_mine_dragon_late(Host& h, const MineDragonOps& ops) noexcept {
             h.set_flag(h.user, 4u);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~kFlagScrollLock)));
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
@@ -180,13 +180,13 @@ inline void step_mine_dragon_late(Host& h, const MineDragonOps& ops) noexcept {
     }
 }
 
-inline void step_mine_dragon(Host& h, const MineDragonOps& ops) noexcept {
+inline void StepMineDragon(Host& h, const MineDragonOps& ops) noexcept {
     if (h.cursor->sub_step <= 6u) {
-        step_mine_dragon_early(h, ops);
+        StepMineDragonEarly(h, ops);
     } else if (h.cursor->sub_step <= 12u) {
-        step_mine_dragon_mid(h);
+        StepMineDragonMid(h);
     } else {
-        step_mine_dragon_late(h, ops);
+        StepMineDragonLate(h, ops);
     }
 }
 

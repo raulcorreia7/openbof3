@@ -6,18 +6,18 @@
 namespace openbof::modding {
 
 ModRuntime::ModRuntime(sim::SimWorld& world, sim::ModStateSnapshot initial)
-    : world_(world), loader_(world), initial_(std::move(initial)) {}
+    : m_world(world), m_loader(world), m_initial(std::move(initial)) {}
 
-Expected<void, Str> ModRuntime::start_control(ModRuntime* previous, const Validate& validate) {
+Expected<void, Str> ModRuntime::StartControl(ModRuntime* previous, const Validate& validate) {
     sim::ControlActivation activation;
-    activation.previous = previous ? &previous->loader().luau() : nullptr;
-    activation.restored = &initial_.saves;
+    activation.previous = previous ? &previous->Loader().Luau() : nullptr;
+    activation.restored = &m_initial.saves;
     Opt<Str> veto;
     activation.validate = [&]() -> Expected<void, sim::LuauError> {
         std::vector<Str> pack_ids;
-        pack_ids.reserve(loader_.plan().order.size());
-        for (const auto& pack : loader_.plan().order) pack_ids.push_back(pack.id);
-        auto built = sim::ModOptions::build(loader_.luau(), pack_ids, initial_.settings);
+        pack_ids.reserve(m_loader.Plan().order.size());
+        for (const auto& pack : m_loader.Plan().order) pack_ids.push_back(pack.id);
+        auto built = sim::ModOptions::Build(m_loader.Luau(), pack_ids, m_initial.settings);
         if (!built) return std::unexpected(std::move(built.error()));
         if (validate) {
             if (auto result = validate(); !result) {
@@ -25,49 +25,49 @@ Expected<void, Str> ModRuntime::start_control(ModRuntime* previous, const Valida
                 return std::unexpected(sim::LuauError{*veto});
             }
         }
-        options_.emplace(std::move(*built));
+        m_options.emplace(std::move(*built));
         return {};
     };
-    if (auto stage2 = loader_.run_stage2_control(activation); !stage2) {
+    if (auto stage2 = m_loader.RunStage2Control(activation); !stage2) {
         if (veto) return std::unexpected(std::move(*veto));
         return std::unexpected(std::move(stage2.error().message));
     }
-    initial_.saves = {};
+    m_initial.saves = {};
     return {};
 }
 
-sim::ModStateSnapshot ModRuntime::snapshot(const sim::ModStateSnapshot* host) {
-    loader_.luau().persist_mod_saves();
+sim::ModStateSnapshot ModRuntime::Snapshot(const sim::ModStateSnapshot* host) {
+    m_loader.Luau().PersistModSaves();
 
     sim::ModStateSnapshot out;
     if (host) {
         out = *host;
-        for (const auto& [id, blob] : world_.mod_saves().blobs) out.saves.set(id, blob);
+        for (const auto& [id, blob] : m_world.ModSaves().blobs) out.saves.Set(id, blob);
     } else {
-        out.saves = world_.mod_saves();
-        out.settings = initial_.settings;
+        out.saves = m_world.ModSaves();
+        out.settings = m_initial.settings;
     }
-    if (options_) options_->merge_settings(out.settings);
+    if (m_options) m_options->MergeSettings(out.settings);
     return out;
 }
 
-bool ModRuntime::dirty() const noexcept {
-    if (publish_pending) return true;
-    if (loader_.luau().save_revision() != seen_save_revision) return true;
-    return options_ && options_->revision() != seen_option_revision;
+bool ModRuntime::Dirty() const noexcept {
+    if (m_publish_pending) return true;
+    if (m_loader.Luau().SaveRevision() != m_seen_save_revision) return true;
+    return m_options && m_options->Revision() != m_seen_option_revision;
 }
 
-bool ModRuntime::publish_snapshot(sim::ModStateSnapshot& host) {
-    if (!dirty()) return false;
-    host = snapshot();
-    seen_save_revision = loader_.luau().save_revision();
-    seen_option_revision = options_ ? options_->revision() : 0;
-    publish_pending = false;
+bool ModRuntime::PublishSnapshot(sim::ModStateSnapshot& host) {
+    if (!Dirty()) return false;
+    host = Snapshot();
+    m_seen_save_revision = m_loader.Luau().SaveRevision();
+    m_seen_option_revision = m_options ? m_options->Revision() : 0;
+    m_publish_pending = false;
     return true;
 }
 
-Opt<sim::LuauError> ModRuntime::take_rule_error() {
-    return loader_.luau().take_rule_error();
+Opt<sim::LuauError> ModRuntime::TakeRuleError() {
+    return m_loader.Luau().TakeRuleError();
 }
 
 } // namespace openbof::modding

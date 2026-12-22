@@ -41,12 +41,12 @@ constexpr f32 kTeleportedX = 100.0f;
 constexpr usize kExpectedParityCount = 3u;
 constexpr f32 kBenchPodInitB = 1.5f;
 
-void verify_interpolation_parity() {
+void VerifyInterpolationParity() {
     using namespace client;
     std::vector<std::pair<entt::entity, InterpolatedTransform>> out;
     entt::registry empty_reg;
-    capture_prev_transforms(empty_reg);
-    present_interpolated(empty_reg, kParityAlpha, out, true);
+    CapturePrevTransforms(empty_reg);
+    PresentInterpolated(empty_reg, kParityAlpha, out, true);
     if (!out.empty()) throw std::runtime_error("interpolation empty parity failed");
 
     entt::registry reg;
@@ -56,13 +56,13 @@ void verify_interpolation_parity() {
     reg.emplace<Transform>(e_no_prev, Transform{Vec3{kNoPrevX, 0.0f, 0.0f}});
     reg.emplace<Transform>(e_move, Transform{Vec3{0.0f, 0.0f, 0.0f}});
     reg.emplace<Transform>(e_tele, Transform{Vec3{0.0f, 0.0f, 0.0f}});
-    capture_prev_transforms(reg);
+    CapturePrevTransforms(reg);
     reg.get<Transform>(e_move).position.x = kMovedX;
     reg.get<Transform>(e_tele).position.x = kTeleportedX;
     reg.emplace<Teleported>(e_tele);
     reg.remove<PrevTransform>(e_no_prev);
 
-    present_interpolated(reg, kParityAlpha, out, true);
+    PresentInterpolated(reg, kParityAlpha, out, true);
     if (out.size() != kExpectedParityCount) throw std::runtime_error("interpolation count parity failed");
     if (reg.storage<Teleported>().size() != 0u) throw std::runtime_error("teleported clear parity failed");
     const f32 expected_mid_x = kMovedX * static_cast<f32>(kParityAlpha);
@@ -76,21 +76,21 @@ void verify_interpolation_parity() {
     }
 }
 
-void bench_hierarchy_modern(nb::Bench& bench) {
+void BenchHierarchyModern(nb::Bench& bench) {
     constexpr usize kBinaryHeapArity = 2u;
     SimWorld world;
-    auto& reg = world.registry();
+    auto& reg = world.Registry();
     std::vector<entt::entity> nodes(kModernCount);
     reg.create(nodes.begin(), nodes.end());
     for (usize i = 0; i < kModernCount; ++i) {
         reg.emplace<Transform>(nodes[i], Transform{Vec3{1.0f, 0.0f, 0.0f}});
     }
     for (usize i = 1; i < kModernCount; ++i) {
-        if (!attach_child(reg, nodes[i], nodes[(i - 1u) / kBinaryHeapArity])) {
+        if (!AttachChild(reg, nodes[i], nodes[(i - 1u) / kBinaryHeapArity])) {
             throw std::runtime_error("hierarchy benchmark attach failed");
         }
     }
-    propagate_transforms(reg);
+    PropagateTransforms(reg);
 
     bench.title("EnTT 4.0 Modernization (4096 nodes / 10k entities)")
         .unit("batch")
@@ -98,18 +98,18 @@ void bench_hierarchy_modern(nb::Bench& bench) {
         .minEpochIterations(kModernMinEpochIters);
 
     bench.run("propagate_transforms steady-state (4096 nodes)", [&] {
-        propagate_transforms(reg);
+        PropagateTransforms(reg);
         nb::doNotOptimizeAway(reg.storage<WorldTransform>().size());
     });
 
     bench.run("propagate_transforms dirty sort (4096 nodes)", [&] {
-        mark_hierarchy_dirty(reg);
-        propagate_transforms(reg);
+        MarkHierarchyDirty(reg);
+        PropagateTransforms(reg);
         nb::doNotOptimizeAway(reg.storage<WorldTransform>().size());
     });
 }
 
-void bench_interpolation_modern(nb::Bench& bench) {
+void BenchInterpolationModern(nb::Bench& bench) {
     using namespace client;
     entt::registry reg;
     std::vector<entt::entity> ents(kModernInterpCount);
@@ -117,21 +117,21 @@ void bench_interpolation_modern(nb::Bench& bench) {
     for (usize i = 0; i < kModernInterpCount; ++i) {
         reg.emplace<Transform>(ents[i], Transform{Vec3{static_cast<f32>(i), 0.0f, 0.0f}});
     }
-    capture_prev_transforms(reg);
+    CapturePrevTransforms(reg);
     std::vector<std::pair<entt::entity, InterpolatedTransform>> presented;
     presented.reserve(kModernInterpCount);
 
     bench.run("capture_prev_transforms steady-state (10k)", [&] {
-        capture_prev_transforms(reg);
+        CapturePrevTransforms(reg);
         nb::doNotOptimizeAway(reg.storage<PrevTransform>().size());
     });
     bench.run("present_interpolated no-teleported (10k)", [&] {
-        present_interpolated(reg, kParityAlpha, presented, false);
+        PresentInterpolated(reg, kParityAlpha, presented, false);
         nb::doNotOptimizeAway(presented.data());
     });
 }
 
-void bench_dynamic_and_reactive_modern(nb::Bench& bench) {
+void BenchDynamicAndReactiveModern(nb::Bench& bench) {
     using namespace core::literals;
     constexpr StrID kPodId = "BenchPod"_id;
     SchemaDesc schema{};
@@ -143,9 +143,9 @@ void bench_dynamic_and_reactive_modern(nb::Bench& bench) {
     schema.fields.push_back(FieldDesc{"b", "b"_id, offsetof(BenchPod, b), sizeof(f32), FieldKind::F32});
 
     SimWorld world;
-    auto& reg = world.registry();
-    auto& dyn = world.dynamic_storage();
-    if (!dyn.register_component(schema)) throw std::runtime_error("BenchPod register failed");
+    auto& reg = world.Registry();
+    auto& dyn = world.DynamicStorage();
+    if (!dyn.RegisterComponent(schema)) throw std::runtime_error("BenchPod register failed");
     std::vector<entt::entity> ents(kModernInterpCount);
     reg.create(ents.begin(), ents.end());
     for (usize i = 0; i < kModernInterpCount; ++i) {
@@ -163,7 +163,7 @@ void bench_dynamic_and_reactive_modern(nb::Bench& bench) {
 
     for (usize i = 0; i < kModernInterpCount; ++i) reg.emplace<BenchPod>(ents[i], BenchPod{static_cast<i32>(i), 1.0f});
     constexpr StrID kDirtyId = "BenchPodDirty"_id;
-    auto& dirty = observe_update<BenchPod>(reg, kDirtyId);
+    auto& dirty = ObserveUpdate<BenchPod>(reg, kDirtyId);
     bench.run("entt::reactive patch+drain 256/10k", [&] {
         for (usize i = 0; i < kModernReactiveBatch; ++i) {
             reg.patch<BenchPod>(ents[i * kModernReactiveStride], [](BenchPod& p) { ++p.a; });
@@ -178,7 +178,7 @@ void bench_dynamic_and_reactive_modern(nb::Bench& bench) {
     });
 }
 
-void populate(entt::registry& reg, std::vector<entt::entity>& entities) {
+void Populate(entt::registry& reg, std::vector<entt::entity>& entities) {
     entities.resize(kEntityCount);
     reg.create(entities.begin(), entities.end());
     for (usize i = 0; i < kEntityCount; ++i) {
@@ -190,19 +190,19 @@ void populate(entt::registry& reg, std::vector<entt::entity>& entities) {
 
 } // namespace ecs_bench
 
-void bench_ecs(ankerl::nanobench::Bench& bench) {
+void BenchEcs(ankerl::nanobench::Bench& bench) {
     using namespace ecs_bench;
     using namespace sim;
     bench.title("ECS 100k Entities").unit("batch").warmup(10).minEpochIterations(20);
 
     SimWorld world;
-    auto& reg = world.registry();
+    auto& reg = world.Registry();
     std::vector<entt::entity> entities;
     entities.reserve(kEntityCount);
 
     bench.run("recreate 100k entities + Transform/Velocity", [&] {
         reg.clear();
-        populate(reg, entities);
+        Populate(reg, entities);
         nb::doNotOptimizeAway(reg.view<Transform>().size());
     });
 
@@ -235,49 +235,49 @@ void bench_ecs(ankerl::nanobench::Bench& bench) {
         nb::doNotOptimizeAway(reg.view<PoisonedTag>().size() + reg.view<HastedTag>().size());
     });
 
-    verify_interpolation_parity();
-    bench_hierarchy_modern(bench);
-    bench_interpolation_modern(bench);
-    bench_dynamic_and_reactive_modern(bench);
+    VerifyInterpolationParity();
+    BenchHierarchyModern(bench);
+    BenchInterpolationModern(bench);
+    BenchDynamicAndReactiveModern(bench);
 }
 
-void bench_dispatch(ankerl::nanobench::Bench& bench) {
+void BenchDispatch(ankerl::nanobench::Bench& bench) {
     using namespace sim;
     using namespace core::literals;
     namespace nb = ankerl::nanobench;
-    constexpr usize batch_size = 512;
+    constexpr usize kBatchSize = 512;
     SimWorld world;
-    auto& bus = world.event_bus();
-    bus.reserve<FrameEndEvent>(batch_size);
+    auto& bus = world.EventsBus();
+    bus.reserve<FrameEndEvent>(kBatchSize);
     u64 sum = 0;
-    auto subscription = bus.subscribe<FrameEndEvent>([&](const auto& event) { sum += event.frame_index; });
-    bench.title("World notifications").unit("event").batch(batch_size).warmup(10).minEpochIterations(30);
+    auto subscription = bus.Subscribe<FrameEndEvent>([&](const auto& event) { sum += event.frame_index; });
+    bench.title("World notifications").unit("event").batch(kBatchSize).warmup(10).minEpochIterations(30);
     bench.run("typed immediate, one listener", [&] {
-        for (usize i = 0; i < batch_size; ++i) bus.trigger<FrameEndEvent>(i, 0u);
+        for (usize i = 0; i < kBatchSize; ++i) bus.Trigger<FrameEndEvent>(i, 0u);
         nb::doNotOptimizeAway(sum);
     });
     bench.run("typed queued and flushed, one listener", [&] {
-        for (usize i = 0; i < batch_size; ++i) bus.emit<FrameEndEvent>(i, 0u);
-        bus.flush();
+        for (usize i = 0; i < kBatchSize; ++i) bus.Emit<FrameEndEvent>(i, 0u);
+        bus.Flush();
         nb::doNotOptimizeAway(sum);
     });
-    auto& scheduler = world.scheduler();
-    scheduler.register_system(SimPhase::Sim, "step"_id, [&](entt::registry&, f64) { ++sum; });
+    auto& scheduler = world.Scheduler();
+    scheduler.RegisterSystem(SimPhase::Sim, "step"_id, [&](entt::registry&, f64) { ++sum; });
     bench.title("World scheduling").unit("tick").batch(1).warmup(100).minEpochIterations(10000);
     auto tick = [&] {
-        world.tick(1.0 / 60.0);
+        world.Tick(1.0 / 60.0);
         nb::doNotOptimizeAway(sum);
     };
     bench.run("seven phases, one native system", tick);
-    scheduler.set_override("step"_id, "owner"_id, 1, [&](entt::registry&, f64) { ++sum; }, true);
+    scheduler.SetOverride("step"_id, "owner"_id, 1, [&](entt::registry&, f64) { ++sum; }, true);
     bench.run("seven phases, one replacement", tick);
 }
 
-void bench_script_fields(ankerl::nanobench::Bench& bench) {
+void BenchScriptFields(ankerl::nanobench::Bench& bench) {
     using namespace sim;
     SimWorld world;
     LuauHost luau{world};
-    const auto init = luau.eval_mod_chunk("stats", "setup", R"luau(
+    const auto init = luau.EvalModChunk("stats", "setup", R"luau(
         assert(ecs.define_component("Stats", { hp = "i32", speed = "f64" }))
         local actor = ecs.create()
         local stats = { hp = 0, speed = 0 }
@@ -290,9 +290,9 @@ void bench_script_fields(ankerl::nanobench::Bench& bench) {
         end))
     )luau");
     if (!init) throw std::runtime_error(init.error().message);
-    world.tick(1.0 / 60.0);
-    const auto bytes = luau.memory_used();
+    world.Tick(1.0 / 60.0);
+    const auto bytes = luau.MemoryUsed();
     bench.title("Script components").unit("update").batch(512).warmup(10).minEpochIterations(30);
-    bench.run("Luau update two fields", [&] { world.tick(1.0 / 60.0); });
-    if (luau.memory_used() != bytes) throw std::runtime_error("Script storage changed during steady updates");
+    bench.run("Luau update two fields", [&] { world.Tick(1.0 / 60.0); });
+    if (luau.MemoryUsed() != bytes) throw std::runtime_error("Script storage changed during steady updates");
 }

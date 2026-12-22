@@ -10,7 +10,7 @@ inline constexpr u32 kMsgPromptAlt = 35u;
 inline constexpr u32 kMsgPromptMain = 36u;
 inline constexpr u32 kMsgPromptFollow = 37u;
 
-inline void step_prompt_arena_entry(Host& h) noexcept {
+inline void StepPromptArenaEntry(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u: {
         if ((h.message_flags(h.user) & kFrontendConfirm) == 0u) {
@@ -40,17 +40,17 @@ inline void step_prompt_arena_entry(Host& h) noexcept {
         }
         break;
     case 2u:
-        wait_message(h, kMsgPromptFollow, 3u);
+        WaitMessage(h, kMsgPromptFollow, 3u);
         break;
     case 3u:
         if (h.game_request(h.user) != kRequestMessage) {
-            finish_script_and_reset(h, true);
+            FinishScriptAndReset(h, true);
         }
         break;
     case 4u:
         if (h.vars->bytes[0] == 0x14u) {
             h.set_flag(h.user, 0x1Au);
-            finish_script_and_reset(h, true);
+            FinishScriptAndReset(h, true);
         }
         break;
     default:
@@ -58,7 +58,7 @@ inline void step_prompt_arena_entry(Host& h) noexcept {
     }
 }
 
-inline void swap_arena_confirm_branch(Host& h, u8 target_step) noexcept {
+inline void SwapArenaConfirmBranch(Host& h, u8 target_step) noexcept {
     if (h.game_request(h.user) == kRequestMessage) {
         return;
     }
@@ -71,7 +71,7 @@ inline void swap_arena_confirm_branch(Host& h, u8 target_step) noexcept {
     }
 }
 
-inline void swap_arena_commit(Host& h, u8 var2, u32 set_bit, u32 clear_bit) noexcept {
+inline void SwapArenaCommit(Host& h, u8 var2, u32 set_bit, u32 clear_bit) noexcept {
     if (h.vars->bytes[0] != 0x33u || h.game_request(h.user) == kRequestMessage) {
         return;
     }
@@ -82,25 +82,25 @@ inline void swap_arena_commit(Host& h, u8 var2, u32 set_bit, u32 clear_bit) noex
     h.area_change(h.user, static_cast<i32>(kAreaContestOuter), 0x270000, 0xAD0000, kFacingRight);
 }
 
-inline void step_swap_arena_alt(Host& h) noexcept {
+inline void StepSwapArenaAlt(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 15u:
         if ((h.message_flags(h.user) & kFrontendConfirm) != 0u) {
-            wait_message(h, kMsgSwapAlt, 17u);
+            WaitMessage(h, kMsgSwapAlt, 17u);
         }
         break;
     case 17u:
-        swap_arena_confirm_branch(h, 18u);
+        SwapArenaConfirmBranch(h, 18u);
         break;
     case 18u:
-        swap_arena_commit(h, 5u, 0x16u, 0x17u);
+        SwapArenaCommit(h, 5u, 0x16u, 0x17u);
         break;
     default:
         break;
     }
 }
 
-inline void step_swap_arena_select(Host& h) noexcept {
+inline void StepSwapArenaSelect(Host& h) noexcept {
     if ((h.message_flags(h.user) & kFrontendConfirm) == 0u) {
         return;
     }
@@ -112,32 +112,32 @@ inline void step_swap_arena_select(Host& h) noexcept {
     }
 }
 
-inline void step_swap_arena_main_finish(Host& h) noexcept {
+inline void StepSwapArenaMainFinish(Host& h) noexcept {
     if (h.cursor->sub_step == 4u) {
         if (h.vars->bytes[0] == 0x2Eu && h.game_request(h.user) != kRequestMessage) {
-            finish_script_and_reset(h, true);
+            FinishScriptAndReset(h, true);
         }
     } else if (h.cursor->sub_step == 5u) {
-        swap_arena_commit(h, 6u, 0x17u, 0x16u);
+        SwapArenaCommit(h, 6u, 0x17u, 0x16u);
     } else if (h.cursor->sub_step == 6u && h.vars->bytes[0] == 2u) {
-        h.vars->clear_except_choice();
+        h.vars->ClearExceptChoice();
         h.clear_script(h.user);
-        return_to_start(h);
+        ReturnToStart(h);
     }
 }
 
-inline void step_swap_arena_partner(Host& h) noexcept {
+inline void StepSwapArenaPartner(Host& h) noexcept {
     if (h.cursor->sub_step >= 15u) {
-        step_swap_arena_alt(h);
+        StepSwapArenaAlt(h);
         return;
     }
     switch (h.cursor->sub_step) {
     case 0u:
-        step_swap_arena_select(h);
+        StepSwapArenaSelect(h);
         break;
     case 1u:
         if ((h.message_flags(h.user) & kFrontendConfirm) != 0u) {
-            wait_message(h, kMsgSwapMain, 2u);
+            WaitMessage(h, kMsgSwapMain, 2u);
         }
         break;
     case 2u:
@@ -146,12 +146,12 @@ inline void step_swap_arena_partner(Host& h) noexcept {
         }
         break;
     case 3u:
-        swap_arena_confirm_branch(h, 5u);
+        SwapArenaConfirmBranch(h, 5u);
         break;
     case 4u:
     case 5u:
     case 6u:
-        step_swap_arena_main_finish(h);
+        StepSwapArenaMainFinish(h);
         break;
     default:
         break;

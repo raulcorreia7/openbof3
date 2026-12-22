@@ -24,25 +24,25 @@ struct WhelpScene {
     u8 strength{};
     Published published{};
 
-    void invalidate() noexcept { published.active = false; }
+    void Invalidate() noexcept { published.active = false; }
 
-    [[nodiscard]] bool needs_roll(u32 frame) const noexcept { return whelp_scene::needs_roll(sequence, phase, frame); }
+    [[nodiscard]] bool NeedsRoll(u32 frame) const noexcept { return whelp_scene::NeedsRoll(sequence, phase, frame); }
 
-    [[nodiscard]] bool needs_music(u32 request) const noexcept {
-        return whelp_scene::needs_music(sequence, phase, request);
+    [[nodiscard]] bool NeedsMusic(u32 request) const noexcept {
+        return whelp_scene::NeedsMusic(sequence, phase, request);
     }
 
-    [[nodiscard]] Effects advance(const Input& input, bool rolled) noexcept {
+    [[nodiscard]] Effects Advance(const Input& input, bool rolled) noexcept {
         whelp_scene::State state{.sequence = sequence, .phase = phase, .remaining = remaining, .strength = strength};
         Effects out{};
         if (state.sequence == Sequence::Escape) {
-            out = whelp_scene::advance_escape(state, input);
+            out = whelp_scene::AdvanceEscape(state, input);
         } else if (state.sequence == Sequence::Capture) {
-            out = whelp_scene::advance_capture(state, input);
+            out = whelp_scene::AdvanceCapture(state, input);
         } else if (state.sequence != Sequence::Awakening) {
-            out = whelp_scene::advance_train(state, input);
+            out = whelp_scene::AdvanceTrain(state, input);
         } else {
-            out = whelp_scene::advance_awakening(state, input, rolled);
+            out = whelp_scene::AdvanceAwakening(state, input, rolled);
         }
         phase = state.phase;
         remaining = state.remaining;

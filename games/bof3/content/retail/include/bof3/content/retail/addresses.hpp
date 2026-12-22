@@ -22,7 +22,7 @@ struct EntryAddresses {
     PaletteArena palettes;
 };
 
-inline constexpr EntryAddresses usa_addresses{
+inline constexpr EntryAddresses kUsaAddresses{
     .game = 0x80195800,
     .modules = {0x80096800, 0x800c1800, 0x800f5000, 0x801ce400, 0x801d0c00, 0x801eec00, 0x801f2c00, 0x801f6c00},
     .sprite_magic = 0x8003b800,

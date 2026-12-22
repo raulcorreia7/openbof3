@@ -12,27 +12,27 @@ using std::byte;
 
 namespace {
 
-void synthetic() {
+void Synthetic() {
     std::vector bytes{byte{1}, byte{},     byte{},  byte{},  byte{3}, byte{1},
                       byte{4}, byte{0xaf}, byte{7}, byte{8}, byte{9}, byte{2}};
-    auto table = parse_actors(bytes);
+    auto table = ParseActors(bytes);
     auto actor = table.actors.at(0);
-    require(actor.id == 259 && actor.clut_select == 0xaf04 && actor.script_section == 2, "actor fields");
-    require(encode_actors(table) == bytes, "clut high byte");
-    table.validate_sections(3);
-    reject([&] { table.validate_sections(2); });
-    reject([&] { parse_actors(std::span(bytes).first(11)); });
-    reject([&] { encode_actors({std::vector<ActorDefinition>(256)}); });
+    Require(actor.id == 259 && actor.clut_select == 0xaf04 && actor.script_section == 2, "actor fields");
+    Require(EncodeActors(table) == bytes, "clut high byte");
+    table.ValidateSections(3);
+    Reject([&] { table.ValidateSections(2); });
+    Reject([&] { ParseActors(std::span(bytes).first(11)); });
+    Reject([&] { EncodeActors({std::vector<ActorDefinition>(256)}); });
     bytes.resize(4 + 8 * 256);
     bytes[0] = byte{};
     bytes[1] = byte{1};
-    reject([&] { parse_actors(bytes); });
+    Reject([&] { ParseActors(bytes); });
 }
 
-void retail(const Disc& bin) {
-    const auto& format = find_format("area-actors");
+void Retail(const Disc& bin) {
+    const auto& format = FindFormat("area-actors");
     usize count = 0;
-    archives(bin, [&](EmiArchive& archive) {
+    Archives(bin, [&](EmiArchive& archive) {
         auto before = count;
         for (auto& entry : archive.entries) {
             Input input{entry.payload, entry.file_type, entry.ram_ptr};
@@ -40,23 +40,23 @@ void retail(const Disc& bin) {
             auto decoded = format.decode(input);
             const auto& table = std::any_cast<const ActorTable&>(decoded);
             auto script = std::ranges::find(archive.entries, 0x800d3800u, &EmiEntry::ram_ptr);
-            require(script != archive.entries.end(), "missing area script");
-            auto scripts = parse_script(script->payload);
-            table.validate_sections(scripts.sections().size());
+            Require(script != archive.entries.end(), "missing area script");
+            auto scripts = ParseScript(script->payload);
+            table.ValidateSections(scripts.Sections().size());
             entry.payload = format.encode(decoded);
             ++count;
         }
         return before != count;
     });
-    require(count == 200, "actor coverage");
+    Require(count == 200, "actor coverage");
 }
 
 } // namespace
 
 TEST_CASE("bof3_retail_actors") {
-    CHECK_NOTHROW(synthetic());
+    CHECK_NOTHROW(Synthetic());
 }
 
-TEST_CASE("bof3_retail_disc_actors" * doctest::skip(corpus::directory() == nullptr)) {
-    CHECK_NOTHROW(retail(corpus::disc()));
+TEST_CASE("bof3_retail_disc_actors" * doctest::skip(corpus::Directory() == nullptr)) {
+    CHECK_NOTHROW(Retail(corpus::OpenDisc()));
 }

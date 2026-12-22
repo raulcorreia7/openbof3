@@ -20,12 +20,12 @@ struct WhelpBreath {
     u8 growth_ticks{8};
     u8 segments_per_tick{3};
 
-    template <class Spawn> void start(u8 facing, Spawn spawn) const {
+    template <class Spawn> void Start(u8 facing, Spawn spawn) const {
         spawn(Actor::Play, Owner::Caster);
         if ((facing & 2u) == 0u) spawn(Actor::Loop, Owner::Caster);
     }
 
-    [[nodiscard]] Stream grow(Stream stream) const noexcept {
+    [[nodiscard]] Stream Grow(Stream stream) const noexcept {
         stream.segments += segments_per_tick;
         if (++stream.ticks == growth_ticks) {
             stream.task_signal = 1u;
@@ -34,7 +34,7 @@ struct WhelpBreath {
         return stream;
     }
 
-    template <class Spawn> void wait_grown(u8 signal, u8& mode, Spawn spawn) const {
+    template <class Spawn> void WaitGrown(u8 signal, u8& mode, Spawn spawn) const {
         if (signal != 1u) return;
         spawn(Actor::Puffs, Owner::Task);
         spawn(Actor::Shade, Owner::Task);
@@ -133,41 +133,41 @@ public:
     // Claims the first free slot in an arbitrarily sized record pool whose
     // flags byte sits at `flags_base + index * stride`. Returns kNoSlot without
     // mutating the pool when the first free slot cannot be represented.
-    [[nodiscard]] static u8 alloc_free_slot(u8* flags_base, usize stride, usize count, u8 in_use_mask = 1u) noexcept;
+    [[nodiscard]] static u8 AllocFreeSlot(u8* flags_base, usize stride, usize count, u8 in_use_mask = 1u) noexcept;
 
     // Wide variant for pools whose slot index does not fit in the byte API.
-    [[nodiscard]] static usize alloc_free_slot_wide(u8* flags_base, usize stride, usize count,
-                                                    u8 in_use_mask = 1u) noexcept;
+    [[nodiscard]] static usize AllocFreeSlotWide(u8* flags_base, usize stride, usize count,
+                                                 u8 in_use_mask = 1u) noexcept;
 
-    [[nodiscard]] static bool step_countdown_advance(u8& count, u8& mode, u8 reload_count) noexcept;
+    [[nodiscard]] static bool StepCountdownAdvance(u8& count, u8& mode, u8 reload_count) noexcept;
 
-    [[nodiscard]] static BMagicPaletteFadeStep step_palette_fade(BMagicPaletteFadeDirection direction, u8& count,
-                                                                 u8& mode) noexcept;
+    [[nodiscard]] static BMagicPaletteFadeStep StepPaletteFade(BMagicPaletteFadeDirection direction, u8& count,
+                                                               u8& mode) noexcept;
 
-    [[nodiscard]] static bool step_wait_below_threshold(u8 live_count, u8 threshold, u8& arg_count, u8& mode) noexcept;
+    [[nodiscard]] static bool StepWaitBelowThreshold(u8 live_count, u8 threshold, u8& arg_count, u8& mode) noexcept;
 
-    [[nodiscard]] static u8 sparkle_launch_delay(u8 delay_step, u8 index) noexcept;
+    [[nodiscard]] static u8 SparkleLaunchDelay(u8 delay_step, u8 index) noexcept;
 
-    [[nodiscard]] static BMagicRingSpec ring_spec(BMagicRingSpell spell) noexcept;
+    [[nodiscard]] static BMagicRingSpec RingSpec(BMagicRingSpell spell) noexcept;
 
-    [[nodiscard]] static bool step_ring_expand(u8& radius_step, u8& shade_level, u8& mode, u8 expand_limit) noexcept;
+    [[nodiscard]] static bool StepRingExpand(u8& radius_step, u8& shade_level, u8& mode, u8 expand_limit) noexcept;
 
-    [[nodiscard]] static bool step_ring_end(u8 live_rings, u8& radius_step, u8& shade_level) noexcept;
+    [[nodiscard]] static bool StepRingEnd(u8 live_rings, u8& radius_step, u8& shade_level) noexcept;
 
-    [[nodiscard]] static BMagicBuffSpec buff_spec(BMagicBuffSpell spell) noexcept;
+    [[nodiscard]] static BMagicBuffSpec BuffSpec(BMagicBuffSpell spell) noexcept;
 
-    [[nodiscard]] static BMagicBuffChildInit buff_child_init(BMagicBuffSpell spell, u8 index) noexcept;
+    [[nodiscard]] static BMagicBuffChildInit BuffChildInit(BMagicBuffSpell spell, u8 index) noexcept;
 
-    [[nodiscard]] static BMagicBuffSpikeSpinStep step_buff_spike_spin(i32& var0, i32& var1, i32& var2, i32& var5,
-                                                                      u8& arg_count, u8& timer, u8 param_timer,
-                                                                      u8& step) noexcept;
+    [[nodiscard]] static BMagicBuffSpikeSpinStep StepBuffSpikeSpin(i32& var0, i32& var1, i32& var2, i32& var5,
+                                                                   u8& arg_count, u8& timer, u8 param_timer,
+                                                                   u8& step) noexcept;
 
-    [[nodiscard]] static BMagicBuffSpikeOrbitStep step_buff_spike_orbit(i32 var0, i32& var1, u8& arg_count,
-                                                                        u8& param_timer, u8& timer) noexcept;
+    [[nodiscard]] static BMagicBuffSpikeOrbitStep StepBuffSpikeOrbit(i32 var0, i32& var1, u8& arg_count,
+                                                                     u8& param_timer, u8& timer) noexcept;
 
     template <class Blocked, class Spawn>
-    [[nodiscard]] static u8 spawn_bolts(BMagicBoltSpell spell, u8 first, u8 count, Blocked blocked, Spawn spawn) {
-        const auto effect = bolt_child_effect_id(spell);
+    [[nodiscard]] static u8 SpawnBolts(BMagicBoltSpell spell, u8 first, u8 count, Blocked blocked, Spawn spawn) {
+        const auto effect = BoltChildEffectId(spell);
         u8 last_slot = 0;
         spawn_at_targets(first, count, 10u, blocked,
                          [&](u8 index, u8 battler, u8 delay) { last_slot = spawn(effect, index, battler, delay); });
@@ -175,35 +175,35 @@ public:
     }
 
     template <class Blocked, class Spawn>
-    static void spawn_heals(BMagicGroupHealSpell spell, u8 first, u8 count, u8& variant, Blocked blocked, Spawn spawn) {
-        const auto spec = group_heal_spec(spell);
+    static void SpawnHeals(BMagicGroupHealSpell spell, u8 first, u8 count, u8& variant, Blocked blocked, Spawn spawn) {
+        const auto spec = GroupHealSpec(spell);
         variant = spec.task_variant;
         spawn_at_targets(first, count, spec.stagger_frames, blocked,
                          [&](u8, u8 battler, u8 delay) { spawn(spec.fade_handler_id, battler, delay); });
     }
 
-    [[nodiscard]] static u8 bolt_child_effect_id(BMagicBoltSpell spell) noexcept;
+    [[nodiscard]] static u8 BoltChildEffectId(BMagicBoltSpell spell) noexcept;
 
-    [[nodiscard]] static bool step_countdown_pick_random(u8& arg_count, u8& param_timer, u8& timer, u8& step,
-                                                         u8 random_nibble) noexcept;
+    [[nodiscard]] static bool StepCountdownPickRandom(u8& arg_count, u8& param_timer, u8& timer, u8& step,
+                                                      u8 random_nibble) noexcept;
 
-    [[nodiscard]] static bool step_bolt_rise(u8& param_timer, u8& timer, u8& arg_count, u8& step) noexcept;
+    [[nodiscard]] static bool StepBoltRise(u8& param_timer, u8& timer, u8& arg_count, u8& step) noexcept;
 
     // Retail Effect_ReleaseTarget increments param.timer every release tick
     // before decrementing arg.count so bolt flicker keeps animating until end.
-    [[nodiscard]] static bool step_release_target(u8& param_timer, u8& arg_count, u8& step) noexcept;
+    [[nodiscard]] static bool StepReleaseTarget(u8& param_timer, u8& arg_count, u8& step) noexcept;
 
-    [[nodiscard]] static u8 target_battler_id(bool enemy_side, u8 sub_battler) noexcept;
+    [[nodiscard]] static u8 TargetBattlerId(bool enemy_side, u8 sub_battler) noexcept;
 
-    [[nodiscard]] static BMagicGroupHealSpec group_heal_spec(BMagicGroupHealSpell spell) noexcept;
+    [[nodiscard]] static BMagicGroupHealSpec GroupHealSpec(BMagicGroupHealSpell spell) noexcept;
 
-    [[nodiscard]] static bool should_finish_on_zero_tick(u8 live_count, u8 busy_count = 0u) noexcept;
+    [[nodiscard]] static bool ShouldFinishOnZeroTick(u8 live_count, u8 busy_count = 0u) noexcept;
 
 private:
     // A successful target consumes one stagger interval. Probe each slot only
     // after the preceding child's allocation and live-count update.
     template <class Blocked, class Spawn>
-    static void spawn_at_targets(u8 first, u8 count, u8 stagger, Blocked blocked, Spawn spawn) {
+    static void SpawnAtTargets(u8 first, u8 count, u8 stagger, Blocked blocked, Spawn spawn) {
         u8 delay = 1u;
         for (u8 index = 0; index < count; ++index) {
             const auto battler = static_cast<u8>(first + index);

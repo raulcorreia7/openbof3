@@ -8,7 +8,7 @@
 
 using namespace core;
 using openbof::editor_detail::DrawItem;
-using openbof::editor_detail::guard;
+using openbof::editor_detail::Guard;
 using openbof::editor_detail::kMaxViewportDim;
 using sim::BlendMode;
 using sim::RenderFrameOutput;
@@ -19,7 +19,7 @@ using sim::Vec4;
 
 namespace {
 
-[[nodiscard]] bool rgba_byte_size(u32 width, u32 height, usize& out_bytes) noexcept {
+[[nodiscard]] bool RgbaByteSize(u32 width, u32 height, usize& out_bytes) noexcept {
     if (width == 0u || height == 0u || width > kMaxViewportDim || height > kMaxViewportDim) {
         return false;
     }
@@ -31,12 +31,12 @@ namespace {
     return true;
 }
 
-[[nodiscard]] u8 clamp_byte(f32 v) noexcept {
+[[nodiscard]] u8 ClampByte(f32 v) noexcept {
     const f32 clamped = std::clamp(v, 0.0f, 1.0f);
     return static_cast<u8>(std::lround(clamped * 255.0f));
 }
 
-void blend_pixel_rgba(u8* dst, f32 sr, f32 sg, f32 sb, f32 sa, BlendMode mode) noexcept {
+void BlendPixelRgba(u8* dst, f32 sr, f32 sg, f32 sb, f32 sa, BlendMode mode) noexcept {
     const f32 a = std::clamp(sa, 0.0f, 1.0f);
     if (a <= 0.0f && mode != BlendMode::Alpha) return;
     const f32 dr = static_cast<f32>(dst[0]) / 255.0f;
@@ -46,39 +46,39 @@ void blend_pixel_rgba(u8* dst, f32 sr, f32 sg, f32 sb, f32 sa, BlendMode mode) n
 
     switch (mode) {
     case BlendMode::Alpha:
-        dst[0] = clamp_byte(sr * a + dr * (1.0f - a));
-        dst[1] = clamp_byte(sg * a + dg * (1.0f - a));
-        dst[2] = clamp_byte(sb * a + db * (1.0f - a));
-        dst[3] = clamp_byte(a + da * (1.0f - a));
+        dst[0] = ClampByte(sr * a + dr * (1.0f - a));
+        dst[1] = ClampByte(sg * a + dg * (1.0f - a));
+        dst[2] = ClampByte(sb * a + db * (1.0f - a));
+        dst[3] = ClampByte(a + da * (1.0f - a));
         return;
     case BlendMode::Additive:
-        dst[0] = clamp_byte(dr + sr * a);
-        dst[1] = clamp_byte(dg + sg * a);
-        dst[2] = clamp_byte(db + sb * a);
-        dst[3] = clamp_byte(std::max(da, a));
+        dst[0] = ClampByte(dr + sr * a);
+        dst[1] = ClampByte(dg + sg * a);
+        dst[2] = ClampByte(db + sb * a);
+        dst[3] = ClampByte(std::max(da, a));
         return;
     case BlendMode::QuarterAdditive: {
         const f32 q = a * 0.25f;
-        dst[0] = clamp_byte(dr + sr * q);
-        dst[1] = clamp_byte(dg + sg * q);
-        dst[2] = clamp_byte(db + sb * q);
-        dst[3] = clamp_byte(std::max(da, q));
+        dst[0] = ClampByte(dr + sr * q);
+        dst[1] = ClampByte(dg + sg * q);
+        dst[2] = ClampByte(db + sb * q);
+        dst[3] = ClampByte(std::max(da, q));
         return;
     }
     case BlendMode::Subtractive:
-        dst[0] = clamp_byte(dr - sr * a);
-        dst[1] = clamp_byte(dg - sg * a);
-        dst[2] = clamp_byte(db - sb * a);
-        dst[3] = clamp_byte(std::max(da, a));
+        dst[0] = ClampByte(dr - sr * a);
+        dst[1] = ClampByte(dg - sg * a);
+        dst[2] = ClampByte(db - sb * a);
+        dst[3] = ClampByte(std::max(da, a));
         return;
     }
 }
 
-void raster_clear(u8* out, usize pixel_count, const Vec4& color) noexcept {
-    const u8 r = clamp_byte(color.x);
-    const u8 g = clamp_byte(color.y);
-    const u8 b = clamp_byte(color.z);
-    const u8 a = clamp_byte(color.w);
+void RasterClear(u8* out, usize pixel_count, const Vec4& color) noexcept {
+    const u8 r = ClampByte(color.x);
+    const u8 g = ClampByte(color.y);
+    const u8 b = ClampByte(color.z);
+    const u8 a = ClampByte(color.w);
     for (usize i = 0u; i < pixel_count; ++i) {
         u8* dst = out + i * 4u;
         dst[0] = r;
@@ -96,7 +96,7 @@ struct PixelBounds {
     bool empty = true;
 };
 
-[[nodiscard]] PixelBounds rect_bounds(f32 x, f32 y, f32 w, f32 h, u32 vp_w, u32 vp_h) noexcept {
+[[nodiscard]] PixelBounds RectBounds(f32 x, f32 y, f32 w, f32 h, u32 vp_w, u32 vp_h) noexcept {
     if (w <= 0.0f || h <= 0.0f || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(w) || !std::isfinite(h)) {
         return {};
     }
@@ -111,23 +111,23 @@ struct PixelBounds {
     return PixelBounds{x0, y0, x1, y1, x1 <= x0 || y1 <= y0};
 }
 
-void raster_quad(u8* out, u32 vp_w, u32 vp_h, const RenderQuad2D& q) noexcept {
-    const PixelBounds b = rect_bounds(q.x, q.y, q.w, q.h, vp_w, vp_h);
+void RasterQuad(u8* out, u32 vp_w, u32 vp_h, const RenderQuad2D& q) noexcept {
+    const PixelBounds b = RectBounds(q.x, q.y, q.w, q.h, vp_w, vp_h);
     if (b.empty) return;
     for (u32 y = b.y0; y < b.y1; ++y) {
         u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * 4u;
         for (u32 x = b.x0; x < b.x1; ++x) {
-            blend_pixel_rgba(row + static_cast<usize>(x) * 4u, q.rgba.x, q.rgba.y, q.rgba.z, q.rgba.w, q.blend);
+            BlendPixelRgba(row + static_cast<usize>(x) * 4u, q.rgba.x, q.rgba.y, q.rgba.z, q.rgba.w, q.blend);
         }
     }
 }
 
-void raster_image(u8* out, u32 vp_w, u32 vp_h, const RenderImage& img) noexcept {
+void RasterImage(u8* out, u32 vp_w, u32 vp_h, const RenderImage& img) noexcept {
     if (img.width == 0u || img.height == 0u) return;
     const usize expected = static_cast<usize>(img.width) * static_cast<usize>(img.height) * 4u;
     const auto src_bytes = img.view.empty() ? std::span<const std::byte>{img.rgba} : img.view;
     if (src_bytes.size() < expected) return;
-    const PixelBounds b = rect_bounds(img.x, img.y, img.w, img.h, vp_w, vp_h);
+    const PixelBounds b = RectBounds(img.x, img.y, img.w, img.h, vp_w, vp_h);
     if (b.empty) return;
 
     const f32 inv_dst_w = 1.0f / (img.w * static_cast<f32>(vp_w));
@@ -147,23 +147,23 @@ void raster_image(u8* out, u32 vp_w, u32 vp_h, const RenderImage& img) noexcept 
             const auto sg = static_cast<f32>(static_cast<u8>(src_bytes[si + 1u])) / 255.0f;
             const auto sb = static_cast<f32>(static_cast<u8>(src_bytes[si + 2u])) / 255.0f;
             const auto sa = static_cast<f32>(static_cast<u8>(src_bytes[si + 3u])) / 255.0f;
-            blend_pixel_rgba(row + static_cast<usize>(x) * 4u, sr, sg, sb, sa, BlendMode::Alpha);
+            BlendPixelRgba(row + static_cast<usize>(x) * 4u, sr, sg, sb, sa, BlendMode::Alpha);
         }
     }
 }
 
-[[nodiscard]] f32 edge_fn(f32 ax, f32 ay, f32 bx, f32 by, f32 px, f32 py) noexcept {
+[[nodiscard]] f32 EdgeFn(f32 ax, f32 ay, f32 bx, f32 by, f32 px, f32 py) noexcept {
     return (px - ax) * (by - ay) - (py - ay) * (bx - ax);
 }
 
-void raster_triangle(u8* out, u32 vp_w, u32 vp_h, const RenderTriangle& tri) noexcept {
+void RasterTriangle(u8* out, u32 vp_w, u32 vp_h, const RenderTriangle& tri) noexcept {
     const f32 ax = tri.a.x * static_cast<f32>(vp_w);
     const f32 ay = tri.a.y * static_cast<f32>(vp_h);
     const f32 bx = tri.b.x * static_cast<f32>(vp_w);
     const f32 by = tri.b.y * static_cast<f32>(vp_h);
     const f32 cx = tri.c.x * static_cast<f32>(vp_w);
     const f32 cy = tri.c.y * static_cast<f32>(vp_h);
-    const f32 area = edge_fn(ax, ay, bx, by, cx, cy);
+    const f32 area = EdgeFn(ax, ay, bx, by, cx, cy);
     if (std::abs(area) <= 1e-6f || !std::isfinite(area)) return;
 
     const f32 min_x = std::clamp(std::min({ax, bx, cx}), 0.0f, static_cast<f32>(vp_w));
@@ -179,22 +179,22 @@ void raster_triangle(u8* out, u32 vp_w, u32 vp_h, const RenderTriangle& tri) noe
         u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * 4u;
         for (u32 x = static_cast<u32>(min_x); x < static_cast<u32>(max_x); ++x) {
             const f32 px = static_cast<f32>(x) + 0.5f;
-            const f32 w0 = edge_fn(bx, by, cx, cy, px, py) * inv_area;
-            const f32 w1 = edge_fn(cx, cy, ax, ay, px, py) * inv_area;
-            const f32 w2 = edge_fn(ax, ay, bx, by, px, py) * inv_area;
+            const f32 w0 = EdgeFn(bx, by, cx, cy, px, py) * inv_area;
+            const f32 w1 = EdgeFn(cx, cy, ax, ay, px, py) * inv_area;
+            const f32 w2 = EdgeFn(ax, ay, bx, by, px, py) * inv_area;
             if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) continue;
             const f32 r = tri.rgba.x * w0 + cb.x * w1 + cc.x * w2;
             const f32 g = tri.rgba.y * w0 + cb.y * w1 + cc.y * w2;
             const f32 b = tri.rgba.z * w0 + cb.z * w1 + cc.z * w2;
             const f32 a = tri.rgba.w * w0 + cb.w * w1 + cc.w * w2;
-            blend_pixel_rgba(row + static_cast<usize>(x) * 4u, r, g, b, a, tri.blend);
+            BlendPixelRgba(row + static_cast<usize>(x) * 4u, r, g, b, a, tri.blend);
         }
     }
 }
 
 } // namespace
 
-void openbof_editor_host::collect_draw_items(const RenderFrameOutput& frame) {
+void openbof_editor_host::CollectDrawItems(const RenderFrameOutput& frame) {
     draw_items.clear();
     for (usize i = 0u; i < frame.images.size(); ++i) {
         draw_items.push_back(DrawItem{frame.images[i].layer, 0u, i});
@@ -212,26 +212,26 @@ void openbof_editor_host::collect_draw_items(const RenderFrameOutput& frame) {
     });
 }
 
-void openbof_editor_host::render_into_rgba(u8* out_rgba) {
+void openbof_editor_host::RenderIntoRgba(u8* out_rgba) {
     RenderFrameOutput& frame = bridge.frame;
-    if (inspector.is_open()) inspector.draw(frame, inspector_snapshot(), width, height);
-    if (console.is_open()) console.draw(frame, width, height);
+    if (inspector.IsOpen()) inspector.Draw(frame, InspectorSnapshot(), width, height);
+    if (console.IsOpen()) console.Draw(frame, width, height);
 
     const usize pixel_count = static_cast<usize>(width) * static_cast<usize>(height);
-    raster_clear(out_rgba, pixel_count, frame.clear_color);
-    collect_draw_items(frame);
+    RasterClear(out_rgba, pixel_count, frame.clear_color);
+    CollectDrawItems(frame);
     for (const DrawItem& item : draw_items) {
         if (item.kind == 0u) {
-            raster_image(out_rgba, width, height, frame.images[item.index]);
+            RasterImage(out_rgba, width, height, frame.images[item.index]);
         } else if (item.kind == 1u) {
-            raster_quad(out_rgba, width, height, frame.quads[item.index]);
+            RasterQuad(out_rgba, width, height, frame.quads[item.index]);
         } else {
-            raster_triangle(out_rgba, width, height, frame.triangles[item.index]);
+            RasterTriangle(out_rgba, width, height, frame.triangles[item.index]);
         }
     }
 
-    console.reclaim(frame);
-    inspector.reclaim(frame);
+    console.Reclaim(frame);
+    inspector.Reclaim(frame);
 }
 
 extern "C" {
@@ -242,7 +242,7 @@ openbof_editor_status_t openbof_editor_render_rgba(openbof_editor_host_t* host, 
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
     usize required = 0u;
-    if (!rgba_byte_size(host->width, host->height, required)) {
+    if (!RgbaByteSize(host->width, host->height, required)) {
         return OPENBOF_EDITOR_STATUS_INTERNAL_ERROR;
     }
     *out_w = host->width;
@@ -253,8 +253,8 @@ openbof_editor_status_t openbof_editor_render_rgba(openbof_editor_host_t* host, 
     if (cap < required) {
         return OPENBOF_EDITOR_STATUS_BUFFER_TOO_SMALL;
     }
-    return guard([&] {
-        host->render_into_rgba(out_rgba);
+    return Guard([&] {
+        host->RenderIntoRgba(out_rgba);
         return OPENBOF_EDITOR_STATUS_OK;
     });
 }

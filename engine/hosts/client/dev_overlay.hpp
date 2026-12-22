@@ -44,66 +44,66 @@ public:
 
     DevOverlay() = default;
 
-    void initialize(DevOverlayContext ctx, Span<const Str> asset_dirs, StrView shader_dir, bool attach_log_sink = true);
-    void shutdown() noexcept;
+    void Initialize(DevOverlayContext ctx, Span<const Str> asset_dirs, StrView shader_dir, bool attach_log_sink = true);
+    void Shutdown() noexcept;
 
-    [[nodiscard]] bool is_active() const noexcept { return active_; }
-    [[nodiscard]] bool console_open() const noexcept { return console_.is_open(); }
-    [[nodiscard]] bool inspector_open() const noexcept { return inspector_.is_open(); }
-    [[nodiscard]] u64 total_reloads() const noexcept {
-        return game_reloads_ + mod_reloads_ + asset_reloads_ + shader_reloads_;
+    [[nodiscard]] bool IsActive() const noexcept { return m_active; }
+    [[nodiscard]] bool ConsoleOpen() const noexcept { return m_console.IsOpen(); }
+    [[nodiscard]] bool InspectorOpen() const noexcept { return m_inspector.IsOpen(); }
+    [[nodiscard]] u64 TotalReloads() const noexcept {
+        return m_game_reloads + m_mod_reloads + m_asset_reloads + m_shader_reloads;
     }
 
-    [[nodiscard]] DevInspector& inspector() noexcept { return inspector_; }
-    [[nodiscard]] const DevInspector& inspector() const noexcept { return inspector_; }
-    [[nodiscard]] DevConsole& console() noexcept { return console_; }
-    [[nodiscard]] const DevConsole& console() const noexcept { return console_; }
+    [[nodiscard]] DevInspector& Inspector() noexcept { return m_inspector; }
+    [[nodiscard]] const DevInspector& Inspector() const noexcept { return m_inspector; }
+    [[nodiscard]] DevConsole& Console() noexcept { return m_console; }
+    [[nodiscard]] const DevConsole& Console() const noexcept { return m_console; }
 
     // Handles F11 inspector tab cycling and Grave console toggle; consumes gameplay input while console is open.
-    void consume_input(sim::InputSnapshot& input);
-    void handle_text_and_keys(StrView text, Span<const u32> scancodes);
-    Str execute_command(StrView command_line);
+    void ConsumeInput(sim::InputSnapshot& input);
+    void HandleTextAndKeys(StrView text, Span<const u32> scancodes);
+    Str ExecuteCommand(StrView command_line);
 
-    [[nodiscard]] bool reload_shaders();
-    [[nodiscard]] usize reload_assets(StrView path = {});
-    [[nodiscard]] bool reload_game();
-    void reload_mods();
-    void note_mod_reload();
-    void note_game_reload(bool ok, StrView detail = {});
+    [[nodiscard]] bool ReloadShaders();
+    [[nodiscard]] usize ReloadAssets(StrView path = {});
+    [[nodiscard]] bool ReloadGame();
+    void ReloadMods();
+    void NoteModReload();
+    void NoteGameReload(bool ok, StrView detail = {});
 
-    void poll_watchers(u64 now_ms);
-    void record_frame(f64 frame_ms, u32 sim_ticks, const sim::RenderFrameOutput& frame) noexcept;
-    void draw(sim::RenderFrameOutput& frame, u32 width, u32 height);
-    void reclaim(sim::RenderFrameOutput& frame) noexcept;
+    void PollWatchers(u64 now_ms);
+    void RecordFrame(f64 frame_ms, u32 sim_ticks, const sim::RenderFrameOutput& frame) noexcept;
+    void Draw(sim::RenderFrameOutput& frame, u32 width, u32 height);
+    void Reclaim(sim::RenderFrameOutput& frame) noexcept;
 
 private:
-    void register_commands();
-    [[nodiscard]] DevInspectorSnapshot snapshot() const noexcept;
-    Str handle_inspect_command(StrView args);
-    Str handle_reload_command(StrView args);
-    Str handle_entities_command(StrView args);
-    Str handle_entity_command(StrView args);
-    Str handle_step_command(StrView args) const;
-    Str handle_status_command();
-    void poll_asset_watchers();
-    void poll_shader_watcher();
-    void poll_game_watcher(u64 now_ms);
+    void RegisterCommands();
+    [[nodiscard]] DevInspectorSnapshot Snapshot() const noexcept;
+    Str HandleInspectCommand(StrView args);
+    Str HandleReloadCommand(StrView args);
+    Str HandleEntitiesCommand(StrView args);
+    Str HandleEntityCommand(StrView args);
+    Str HandleStepCommand(StrView args) const;
+    Str HandleStatusCommand();
+    void PollAssetWatchers();
+    void PollShaderWatcher();
+    void PollGameWatcher(u64 now_ms);
 
-    DevOverlayContext ctx_{};
-    DevInspector inspector_{};
-    DevConsole console_{};
-    std::vector<std::unique_ptr<io::IFileWatcher>> asset_watchers_;
-    std::unique_ptr<io::IFileWatcher> shader_watcher_;
-    Str game_path_;
-    Str shader_dir_;
-    u64 last_game_poll_ms_ = 0u;
-    i64 last_seen_game_mtime_ = 0;
-    bool has_game_mtime_ = false;
-    u64 game_reloads_ = 0u;
-    u64 mod_reloads_ = 0u;
-    u64 asset_reloads_ = 0u;
-    u64 shader_reloads_ = 0u;
-    bool active_ = false;
+    DevOverlayContext m_ctx{};
+    DevInspector m_inspector{};
+    DevConsole m_console{};
+    std::vector<std::unique_ptr<io::IFileWatcher>> m_asset_watchers;
+    std::unique_ptr<io::IFileWatcher> m_shader_watcher;
+    Str m_game_path;
+    Str m_shader_dir;
+    u64 m_last_game_poll_ms = 0u;
+    i64 m_last_seen_game_mtime = 0;
+    bool m_has_game_mtime = false;
+    u64 m_game_reloads = 0u;
+    u64 m_mod_reloads = 0u;
+    u64 m_asset_reloads = 0u;
+    u64 m_shader_reloads = 0u;
+    bool m_active = false;
 };
 
 } // namespace client

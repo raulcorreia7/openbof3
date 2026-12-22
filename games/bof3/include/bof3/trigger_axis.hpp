@@ -28,33 +28,31 @@ struct AxisRange {
     bool has_alt = false;
     f32 alt = 0.0f;
 
-    [[nodiscard]] static constexpr AxisRange any() noexcept { return {}; }
-    [[nodiscard]] static constexpr AxisRange exact(f32 v) noexcept { return {AxisTest::Exact, v, v, false, 0.0f}; }
-    [[nodiscard]] static constexpr AxisRange exact_or(f32 a, f32 b) noexcept {
-        return {AxisTest::Exact, a, a, true, b};
-    }
-    [[nodiscard]] static constexpr AxisRange closed(f32 a, f32 b) noexcept {
+    [[nodiscard]] static constexpr AxisRange Any() noexcept { return {}; }
+    [[nodiscard]] static constexpr AxisRange Exact(f32 v) noexcept { return {AxisTest::Exact, v, v, false, 0.0f}; }
+    [[nodiscard]] static constexpr AxisRange ExactOr(f32 a, f32 b) noexcept { return {AxisTest::Exact, a, a, true, b}; }
+    [[nodiscard]] static constexpr AxisRange Closed(f32 a, f32 b) noexcept {
         return {AxisTest::Closed, a, b, false, 0.0f};
     }
-    [[nodiscard]] static constexpr AxisRange half_open(f32 a, f32 b) noexcept {
+    [[nodiscard]] static constexpr AxisRange HalfOpen(f32 a, f32 b) noexcept {
         return {AxisTest::HalfOpen, a, b, false, 0.0f};
     }
-    [[nodiscard]] static constexpr AxisRange at_least(f32 a) noexcept { return {AxisTest::AtLeast, a, a, false, 0.0f}; }
-    [[nodiscard]] static constexpr AxisRange greater_than(f32 a) noexcept {
+    [[nodiscard]] static constexpr AxisRange AtLeast(f32 a) noexcept { return {AxisTest::AtLeast, a, a, false, 0.0f}; }
+    [[nodiscard]] static constexpr AxisRange GreaterThan(f32 a) noexcept {
         return {AxisTest::GreaterThan, a, a, false, 0.0f};
     }
-    [[nodiscard]] static constexpr AxisRange at_most(f32 b) noexcept { return {AxisTest::AtMost, b, b, false, 0.0f}; }
-    [[nodiscard]] static constexpr AxisRange less_than(f32 b) noexcept {
+    [[nodiscard]] static constexpr AxisRange AtMost(f32 b) noexcept { return {AxisTest::AtMost, b, b, false, 0.0f}; }
+    [[nodiscard]] static constexpr AxisRange LessThan(f32 b) noexcept {
         return {AxisTest::LessThan, b, b, false, 0.0f};
     }
-    [[nodiscard]] static constexpr AxisRange cell(u32 c) noexcept {
+    [[nodiscard]] static constexpr AxisRange Cell(u32 c) noexcept {
         return {AxisTest::CellRange, static_cast<f32>(c), static_cast<f32>(c), false, 0.0f};
     }
-    [[nodiscard]] static constexpr AxisRange cell_range(u32 a, u32 b) noexcept {
+    [[nodiscard]] static constexpr AxisRange CellRange(u32 a, u32 b) noexcept {
         return {AxisTest::CellRange, static_cast<f32>(a), static_cast<f32>(b), false, 0.0f};
     }
 
-    [[nodiscard]] constexpr bool matches(f64 value) const noexcept {
+    [[nodiscard]] constexpr bool Matches(f64 value) const noexcept {
         if (!std::isfinite(value) || value < 0.0f || value >= kFieldCoordinateLimit) return false;
         const f64 v = value;
         switch (kind) {

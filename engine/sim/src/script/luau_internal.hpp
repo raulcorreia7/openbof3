@@ -18,17 +18,17 @@ struct LuauHost::Impl {
     SimWorld& world;
     LuauReload* pending{};
     std::vector<byte> component_patch;
-    [[nodiscard]] bool valid(entt::entity entity) const {
-        return pending ? pending->valid(entity) : world.registry().valid(entity);
+    [[nodiscard]] bool Valid(entt::entity entity) const {
+        return pending ? pending->Valid(entity) : world.Registry().valid(entity);
     }
-    [[nodiscard]] DynamicPodStorage& storage() { return pending ? pending->storage() : world.dynamic_storage(); }
-    [[nodiscard]] RelationStore& relations() { return pending ? pending->relations() : world.relations(); }
+    [[nodiscard]] DynamicPodStorage& Storage() { return pending ? pending->Storage() : world.DynamicStorage(); }
+    [[nodiscard]] RelationStore& Relations() { return pending ? pending->Relations() : world.Relations(); }
     LuauQuotas quotas{};
     usize bytes_allocated = 0;
     u64 interrupt_ticks = 0;
     bool interrupt_armed = false;
 
-    lua_State* L = nullptr;
+    lua_State* l = nullptr;
     PrototypeDb prototypes{};
     // Luau validation errors can longjmp out of a C callback.
     std::vector<PrototypeRecord> pending_prototypes;
@@ -111,46 +111,46 @@ struct LuauHost::Impl {
     explicit Impl(SimWorld& w, LuauQuotas q);
     ~Impl();
 
-    ModRuntime& mod_runtime(StrView mod_id);
-    int get_or_create_mod_env(StrView mod_id);
-    Expected<void, LuauError> compile_and_load_chunk(StrView chunk_name, StrView source) const;
-    Expected<void, LuauError> run_loaded_chunk(StrView mod_id);
-    Expected<void, LuauError> compile_and_run(StrView mod_id, StrView chunk_name, StrView source);
-    void load_mod_save_from_world(StrView mod_id, ModRuntime& rt);
-    bool persist_single_mod_save(StrView mod_id, ModRuntime& rt);
-    u64 system_order_for(ModRuntime& rt) noexcept;
-    void add_event_handler(StrID event_id, EventHandlerRef handler);
-    void detach_mod_hooks(StrView mod_id, const ModRuntime& rt);
-    void attach_mod_hooks(StrView mod_id, ModRuntime& rt);
-    void connect_events();
-    void clear_controls();
-    void unref_mod_runtime(ModRuntime& rt) const;
-    int invoke(StrView mod_id, int nargs, int nresults, bool callback = false,
+    ModRuntime& EnsureModRuntime(StrView mod_id);
+    int GetOrCreateModEnv(StrView mod_id);
+    Expected<void, LuauError> CompileAndLoadChunk(StrView chunk_name, StrView source) const;
+    Expected<void, LuauError> RunLoadedChunk(StrView mod_id);
+    Expected<void, LuauError> CompileAndRun(StrView mod_id, StrView chunk_name, StrView source);
+    void LoadModSaveFromWorld(StrView mod_id, ModRuntime& rt);
+    bool PersistSingleModSave(StrView mod_id, ModRuntime& rt);
+    u64 SystemOrderFor(ModRuntime& rt) noexcept;
+    void AddEventHandler(StrID event_id, EventHandlerRef handler);
+    void DetachModHooks(StrView mod_id, const ModRuntime& rt);
+    void AttachModHooks(StrView mod_id, ModRuntime& rt);
+    void ConnectEvents();
+    void ClearControls();
+    void UnrefModRuntime(ModRuntime& rt) const;
+    int Invoke(StrView mod_id, int nargs, int nresults, bool callback = false,
                const LuauRuleContext* context = nullptr);
-    int call_lua_ref(StrView mod_id, int fn_ref, int nargs, int nresults, const LuauRuleContext* context = nullptr);
+    int CallLuaRef(StrView mod_id, int fn_ref, int nargs, int nresults, const LuauRuleContext* context = nullptr);
     struct Script {
         StrView mod_id;
         StrView source;
     };
     class Batch;
-    Expected<void, LuauError> activate(Span<const Script> scripts, const ControlActivation& activation,
+    Expected<void, LuauError> Activate(Span<const Script> scripts, const ControlActivation& activation,
                                        bool reload = false);
     // Lifecycle changes must reject before detaching refs or moving a runtime whose callbacks are live.
-    [[nodiscard]] bool callbacks_live() const noexcept;
+    [[nodiscard]] bool CallbacksLive() const noexcept;
 };
 
-[[nodiscard]] inline LuauHost::Impl* get_host(lua_State* state) noexcept {
+[[nodiscard]] inline LuauHost::Impl* GetHost(lua_State* state) noexcept {
     return static_cast<LuauHost::Impl*>(lua_touserdata(state, lua_upvalueindex(1)));
 }
 
-int ecs_define_component(lua_State* state);
-int ecs_set_component(lua_State* state);
-int ecs_get_component(lua_State* state);
+int EcsDefineComponent(lua_State* state);
+int EcsSetComponent(lua_State* state);
+int EcsGetComponent(lua_State* state);
 
 using LuauLibrary = std::initializer_list<std::pair<cstr, lua_CFunction>>;
-void push_lib_table(lua_State* state, LuauHost::Impl* host, cstr name, LuauLibrary functions);
-void register_luau_ecs_bridge(lua_State* L, LuauHost::Impl* host);
-void register_luau_mod_bridge(lua_State* L, LuauHost::Impl* host);
-void register_luau_callbacks(lua_State* state, LuauHost::Impl* host);
+void PushLibTable(lua_State* state, LuauHost::Impl* host, cstr name, LuauLibrary functions);
+void RegisterLuauEcsBridge(lua_State* l, LuauHost::Impl* host);
+void RegisterLuauModBridge(lua_State* l, LuauHost::Impl* host);
+void RegisterLuauCallbacks(lua_State* state, LuauHost::Impl* host);
 
 } // namespace sim

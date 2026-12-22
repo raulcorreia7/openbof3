@@ -13,7 +13,7 @@ constexpr f32 kMaxDepth = 1.0f;
 
 } // namespace
 
-void FieldCamera::rebuild_basis() noexcept {
+void FieldCamera::RebuildBasis() noexcept {
     const f32 rx = angles_rad.x;
     const f32 ry = angles_rad.y;
     const f32 rz = angles_rad.z;
@@ -31,13 +31,13 @@ void FieldCamera::rebuild_basis() noexcept {
     row2 = {sz * sx - cz * sy * cx, cz * sx + sz * sy * cx, cy * cx};
 }
 
-void FieldCamera::turn_yaw(f32 delta_rad) noexcept {
+void FieldCamera::TurnYaw(f32 delta_rad) noexcept {
     angles_rad.z = std::fmod(angles_rad.z + delta_rad, math::kTwoPi);
     if (angles_rad.z < 0.0f) angles_rad.z += math::kTwoPi;
-    rebuild_basis();
+    RebuildBasis();
 }
 
-ProjectedPoint FieldCamera::project(Vec3 world_tile, const ViewportCanvas& canvas) const noexcept {
+ProjectedPoint FieldCamera::Project(Vec3 world_tile, const ViewportCanvas& canvas) const noexcept {
     const Vec3 local{
         (world_tile.x - target.x) * kTileToWorldUnits,
         (world_tile.z - target.z) * kTileToWorldUnits,
@@ -58,7 +58,7 @@ ProjectedPoint FieldCamera::project(Vec3 world_tile, const ViewportCanvas& canva
     const f32 depth = std::clamp((cam_z - near_z) / (far_z - near_z), kMinDepth, kMaxDepth);
 
     return {
-        {canvas.x(px), canvas.y(py)},
+        {canvas.X(px), canvas.Y(py)},
         depth,
         cam_z,
         true,

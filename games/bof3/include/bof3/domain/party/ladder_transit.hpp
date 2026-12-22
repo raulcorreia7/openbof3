@@ -34,7 +34,7 @@ struct TransitEffects {
     void (*delay)(u32), (*release)();
 };
 
-inline void ascend_step(Rules rule, Up step, const TransitEffects& fx) {
+inline void AscendStep(Rules rule, Up step, const TransitEffects& fx) {
     switch (step) {
     case Up::Grab:
         fx.grab();
@@ -74,7 +74,7 @@ inline void ascend_step(Rules rule, Up step, const TransitEffects& fx) {
     }
 }
 
-inline void descend_entry_step(Down step, const TransitEffects& fx) {
+inline void DescendEntryStep(Down step, const TransitEffects& fx) {
     const auto select = [&](Down next) { fx.select(static_cast<u32>(next)); };
     switch (step) {
     case Down::Begin:
@@ -98,7 +98,7 @@ inline void descend_entry_step(Down step, const TransitEffects& fx) {
     }
 }
 
-inline void descend_travel_step(Rules rule, Down step, const TransitEffects& fx) {
+inline void DescendTravelStep(Rules rule, Down step, const TransitEffects& fx) {
     switch (step) {
     case Down::Leave: {
         const i32 z = fx.shift(-rule.step);
@@ -135,12 +135,12 @@ inline void descend_travel_step(Rules rule, Down step, const TransitEffects& fx)
     }
 }
 
-inline void descend_step(const Rules& rule, Down step, const TransitEffects& fx) {
+inline void DescendStep(const Rules& rule, Down step, const TransitEffects& fx) {
     if (step <= Down::Lower) {
-        descend_entry_step(step, fx);
+        DescendEntryStep(step, fx);
         return;
     }
-    descend_travel_step(rule, step, fx);
+    DescendTravelStep(rule, step, fx);
 }
 
 } // namespace bof3::party_ladder

@@ -24,15 +24,15 @@ struct MineTriggers {
         Effect effect;
     };
 
-    static constexpr std::array defaults{
+    static constexpr std::array kDefaults{
         Rule{2, 43, -1, 6, true, {.scene = 7, .blocks_step = false, .script_active = false}},
         Rule{24, 20, 0, 7, false, {.scene = 6, .blocks_step = true, .script_active = true}},
     };
 
     // Each world owns its ordered rules. The first matching step wins.
-    std::vector<Rule> rules{defaults.begin(), defaults.end()};
+    std::vector<Rule> rules{kDefaults.begin(), kDefaults.end()};
 
-    [[nodiscard]] Effect test(u32 area, u32 room, i32 column, std::span<const u8> flags) const noexcept {
+    [[nodiscard]] Effect Test(u32 area, u32 room, i32 column, std::span<const u8> flags) const noexcept {
         for (const auto& rule : rules) {
             if (area != rule.area || std::cmp_not_equal(column, rule.column)) continue;
             if (rule.room >= 0 && std::cmp_not_equal(room, rule.room)) continue;

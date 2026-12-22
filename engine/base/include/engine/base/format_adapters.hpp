@@ -46,7 +46,7 @@ struct ImageDecodeLimits {
     u64 max_pixels = kDefaultMaxImagePixels;
     u64 max_workbuf_bytes = kDefaultMaxImageWorkbufBytes;
 
-    [[nodiscard]] static constexpr ImageDecodeLimits unbounded() noexcept {
+    [[nodiscard]] static constexpr ImageDecodeLimits Unbounded() noexcept {
         return ImageDecodeLimits{
             .max_dimension = std::numeric_limits<u32>::max(),
             .max_pixels = std::numeric_limits<u64>::max(),
@@ -55,7 +55,7 @@ struct ImageDecodeLimits {
     }
 };
 
-[[nodiscard]] constexpr bool image_dimensions_allowed(u64 w, u64 h, const ImageDecodeLimits& limits = {}) noexcept {
+[[nodiscard]] constexpr bool ImageDimensionsAllowed(u64 w, u64 h, const ImageDecodeLimits& limits = {}) noexcept {
     if (w == 0u || h == 0u || w > limits.max_dimension || h > limits.max_dimension) return false;
     if (w > (limits.max_pixels / h)) return false;
     const u64 max_rgba_pixels = static_cast<u64>(std::numeric_limits<usize>::max()) / u64{kRgbaChannels};
@@ -69,7 +69,7 @@ struct DecodedImage {
     std::vector<byte> rgba8;
 };
 
-[[nodiscard]] Expected<DecodedImage, AssetError> decode_image(ByteSpan raw, const ImageDecodeLimits& limits = {});
+[[nodiscard]] Expected<DecodedImage, AssetError> DecodeImage(ByteSpan raw, const ImageDecodeLimits& limits = {});
 
 struct DecodedKTX2Level {
     u64 byte_offset = 0;
@@ -115,7 +115,7 @@ struct DecodedGLTFTextures {
 
 // The caller resolves normalized, model-relative paths against its current asset generation.
 using GLTFRead = std::function<Expected<std::vector<byte>, AssetError>(StrView)>;
-[[nodiscard]] Expected<DecodedGLTFTextures, AssetError> decode_gltf_textures(ByteSpan raw, const GLTFRead& read = {});
+[[nodiscard]] Expected<DecodedGLTFTextures, AssetError> DecodeGltfTextures(ByteSpan raw, const GLTFRead& read = {});
 
 struct DecodedCSV {
     std::vector<std::vector<Str>> rows;
@@ -158,7 +158,7 @@ struct MarkdownDocument {
 };
 
 // Validates UTF-8, parses CommonMark/GFM via md4c, and enforces the supplied limits.
-[[nodiscard]] Expected<MarkdownDocument, AssetError> parse_markdown(ByteSpan utf8, const MarkdownOptions& options = {});
+[[nodiscard]] Expected<MarkdownDocument, AssetError> ParseMarkdown(ByteSpan utf8, const MarkdownOptions& options = {});
 
 } // namespace core
 
@@ -176,15 +176,15 @@ enum class MovieCodec : u8 {
 class IMovieSource {
 public:
     virtual ~IMovieSource() = default;
-    [[nodiscard]] virtual MovieCodec codec() const noexcept = 0;
-    [[nodiscard]] virtual u32 width() const noexcept = 0;
-    [[nodiscard]] virtual u32 height() const noexcept = 0;
-    [[nodiscard]] virtual f64 framerate() const noexcept = 0;
-    [[nodiscard]] virtual u32 audio_sample_rate() const noexcept { return 0u; }
-    [[nodiscard]] virtual u32 audio_channels() const noexcept { return 0u; }
-    [[nodiscard]] virtual bool has_ended() const noexcept = 0;
-    [[nodiscard]] virtual bool decode_next_frame_rgba(std::vector<byte>& out_rgba) = 0;
-    [[nodiscard]] virtual bool decode_next_audio_pcm(std::vector<f32>& out_interleaved) {
+    [[nodiscard]] virtual MovieCodec Codec() const noexcept = 0;
+    [[nodiscard]] virtual u32 Width() const noexcept = 0;
+    [[nodiscard]] virtual u32 Height() const noexcept = 0;
+    [[nodiscard]] virtual f64 Framerate() const noexcept = 0;
+    [[nodiscard]] virtual u32 AudioSampleRate() const noexcept { return 0u; }
+    [[nodiscard]] virtual u32 AudioChannels() const noexcept { return 0u; }
+    [[nodiscard]] virtual bool HasEnded() const noexcept = 0;
+    [[nodiscard]] virtual bool DecodeNextFrameRgba(std::vector<byte>& out_rgba) = 0;
+    [[nodiscard]] virtual bool DecodeNextAudioPcm(std::vector<f32>& out_interleaved) {
         out_interleaved.clear();
         return false;
     }
@@ -192,20 +192,20 @@ public:
 
 // Opens a movie container from in-memory bytes (WebM AV1+Opus backend hidden in format_adapters.cpp).
 // Prefer the std::vector<byte> overload to avoid copying the container buffer.
-[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(ByteSpan bytes);
-[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(std::vector<byte> owned_bytes);
-[[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError> open_webm_av1_movie(ByteSpan bytes) {
-    return open_movie(bytes);
+[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(ByteSpan bytes);
+[[nodiscard]] Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(std::vector<byte> owned_bytes);
+[[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError> OpenWebmAv1Movie(ByteSpan bytes) {
+    return OpenMovie(bytes);
 }
 [[nodiscard]] inline Expected<std::unique_ptr<IMovieSource>, AssetError>
-open_webm_av1_movie(std::vector<byte> owned_bytes) {
-    return open_movie(std::move(owned_bytes));
+OpenWebmAv1Movie(std::vector<byte> owned_bytes) {
+    return OpenMovie(std::move(owned_bytes));
 }
 
 // Active link-time backend identifiers (for diagnostics and tests).
-[[nodiscard]] cstr image_decoder_backend_name() noexcept;
-[[nodiscard]] cstr mesh_decoder_backend_name() noexcept;
-[[nodiscard]] cstr ktx2_decoder_backend_name() noexcept;
+[[nodiscard]] cstr ImageDecoderBackendName() noexcept;
+[[nodiscard]] cstr MeshDecoderBackendName() noexcept;
+[[nodiscard]] cstr Ktx2DecoderBackendName() noexcept;
 
 } // namespace core
 
@@ -213,8 +213,8 @@ namespace core {
 
 // Registers all standard modder-first FormatAdapters (PNG/JPEG/BMP/GIF/TGA/WebP/QOI/image, KTX2, glTF, WebM/AV1+Opus,
 // TOML, JSON, CSV, Markdown).
-void register_standard_format_adapters(FormatRegistry& registry);
-void register_standard_format_adapters(AssetSystem& store);
+void RegisterStandardFormatAdapters(FormatRegistry& registry);
+void RegisterStandardFormatAdapters(AssetSystem& store);
 
 // Off-thread Wuffs image texture decoder with a bounded O(1) LRU cache
 // and in-flight request deduplication.
@@ -238,25 +238,25 @@ public:
 
     // Queues an off-thread PNG decode if not already cached or in flight.
     // Returns true if a new decode job was scheduled.
-    bool prefetch_png(StrID asset_id, std::vector<byte> encoded_png);
+    bool PrefetchPng(StrID asset_id, std::vector<byte> encoded_png);
 
     // Non-blocking lookup; returns decoded image if resident in the bounded LRU cache.
-    [[nodiscard]] std::shared_ptr<const DecodedImage> try_get(StrID asset_id);
+    [[nodiscard]] std::shared_ptr<const DecodedImage> TryGet(StrID asset_id);
 
     // Waits until any in-flight decode for `asset_id` finishes (or returns cached entry immediately).
-    [[nodiscard]] std::shared_ptr<const DecodedImage> wait_for(StrID asset_id);
+    [[nodiscard]] std::shared_ptr<const DecodedImage> WaitFor(StrID asset_id);
 
     // Invalidates a cached entry (e.g. on live-reload of a mod texture).
-    bool invalidate(StrID asset_id);
+    bool Invalidate(StrID asset_id);
 
     void clear();
-    void wait_all();
+    void WaitAll();
 
-    [[nodiscard]] AsyncTextureCacheStats stats() const;
+    [[nodiscard]] AsyncTextureCacheStats Stats() const;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace core

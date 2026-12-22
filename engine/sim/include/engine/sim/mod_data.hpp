@@ -31,11 +31,11 @@ struct LuauOption {
     i32 initial = 0;
     std::vector<Str> choices;
 
-    [[nodiscard]] bool page() const noexcept {
+    [[nodiscard]] bool Page() const noexcept {
         return kind == LuauOptionKind::Submenu || kind == LuauOptionKind::Section;
     }
 
-    [[nodiscard]] bool editable() const noexcept { return !page() && kind != LuauOptionKind::Action; }
+    [[nodiscard]] bool Editable() const noexcept { return !Page() && kind != LuauOptionKind::Action; }
 };
 
 } // namespace sim

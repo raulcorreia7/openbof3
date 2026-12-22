@@ -8,7 +8,7 @@ struct CastleOps {
     u8 (*camera_moving)(void* user){};
 };
 
-inline void step_wyndia_castle(Host& h, const CastleOps& ops) noexcept {
+inline void StepWyndiaCastle(Host& h, const CastleOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         if (h.game_request(h.user) != kRequestMessage) {
@@ -21,7 +21,7 @@ inline void step_wyndia_castle(Host& h, const CastleOps& ops) noexcept {
         if (h.vars->bytes[0] == 0x08u) {
             h.cursor->sub_step = 2u;
             h.set_flag(h.user, 0x3Eu);
-            h.area_change(h.user, static_cast<i32>(kAreaWyndiaCastle), tile_coord(30), tile_coord(39),
+            h.area_change(h.user, static_cast<i32>(kAreaWyndiaCastle), TileCoord(30), TileCoord(39),
                           kAreaEntryLoad | kFacingUp);
         }
         break;
@@ -36,7 +36,7 @@ inline void step_wyndia_castle(Host& h, const CastleOps& ops) noexcept {
             h.cursor->sub_step = 4u;
             h.cursor->timer = 180u;
             h.set_area_draw_flags(h.user, 0u);
-            h.area_change(h.user, static_cast<i32>(kAreaWyndiaCastle), tile_half_coord(89), tile_coord(16),
+            h.area_change(h.user, static_cast<i32>(kAreaWyndiaCastle), TileHalfCoord(89), TileCoord(16),
                           kAreaEntryLoad | kFacingUpRight);
         }
         break;
@@ -62,7 +62,7 @@ inline void step_wyndia_castle(Host& h, const CastleOps& ops) noexcept {
             h.set_flag(h.user, 3u);
             h.clear_script(h.user);
             h.vars->bytes[0] = 0u;
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:

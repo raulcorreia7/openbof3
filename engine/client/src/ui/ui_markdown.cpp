@@ -6,7 +6,7 @@ namespace client {
 
 namespace {
 
-[[nodiscard]] bool clip_rect(UIRect local, UIRect viewport, f32 scroll_y, UIRect& clipped) noexcept {
+[[nodiscard]] bool ClipRect(UIRect local, UIRect viewport, f32 scroll_y, UIRect& clipped) noexcept {
     const f32 x0 = viewport.x + local.x;
     const f32 y0 = viewport.y + local.y - scroll_y;
     const f32 cx0 = std::max(x0, viewport.x);
@@ -20,15 +20,15 @@ namespace {
 
 } // namespace
 
-void render_markdown_to_frame(sim::RenderFrameOutput& frame, const MarkdownLayout& layout, UIRect viewport,
-                              u32 physical_width, u32 physical_height, u32 base_layer, f32 scroll_y) {
+void RenderMarkdownToFrame(sim::RenderFrameOutput& frame, const MarkdownLayout& layout, UIRect viewport,
+                           u32 physical_width, u32 physical_height, u32 base_layer, f32 scroll_y) {
     if (physical_width == 0u || physical_height == 0u || viewport.w <= 0.0f || viewport.h <= 0.0f) return;
     const f32 inv_w = 1.0f / static_cast<f32>(physical_width);
     const f32 inv_h = 1.0f / static_cast<f32>(physical_height);
 
     for (const MarkdownLayoutQuad& q : layout.quads) {
         UIRect clipped{};
-        if (!clip_rect(q.rect, viewport, scroll_y, clipped)) continue;
+        if (!ClipRect(q.rect, viewport, scroll_y, clipped)) continue;
         frame.quads.push_back(sim::RenderQuad2D{
             .x = clipped.x * inv_w,
             .y = clipped.y * inv_h,
@@ -56,14 +56,14 @@ void render_markdown_to_frame(sim::RenderFrameOutput& frame, const MarkdownLayou
     }
 }
 
-usize render_markdown_to_draw_list(ArenaUIDrawList& draw_list, const MarkdownLayout& layout, UIRect viewport,
-                                   u32 base_layer, f32 scroll_y) noexcept {
+usize RenderMarkdownToDrawList(ArenaUIDrawList& draw_list, const MarkdownLayout& layout, UIRect viewport,
+                               u32 base_layer, f32 scroll_y) noexcept {
     if (viewport.w <= 0.0f || viewport.h <= 0.0f) return 0u;
     usize emitted = 0u;
     for (const MarkdownLayoutQuad& q : layout.quads) {
         UIRect clipped{};
-        if (!clip_rect(q.rect, viewport, scroll_y, clipped)) continue;
-        if (!draw_list.push_quad(UIDrawQuad{.rect = clipped, .rgba = q.rgba, .layer = base_layer})) break;
+        if (!ClipRect(q.rect, viewport, scroll_y, clipped)) continue;
+        if (!draw_list.PushQuad(UIDrawQuad{.rect = clipped, .rgba = q.rgba, .layer = base_layer})) break;
         ++emitted;
     }
     return emitted;

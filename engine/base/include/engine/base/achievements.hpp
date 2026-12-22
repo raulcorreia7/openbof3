@@ -24,23 +24,23 @@ enum class AchievementsState : u8 {
     Error,
 };
 
-[[nodiscard]] bool is_valid_achievements_transition(AchievementsState from, AchievementsState to) noexcept;
-[[nodiscard]] StrView achievements_state_name(AchievementsState state) noexcept;
+[[nodiscard]] bool IsValidAchievementsTransition(AchievementsState from, AchievementsState to) noexcept;
+[[nodiscard]] StrView AchievementsStateName(AchievementsState state) noexcept;
 
 // Validated lifecycle FSM for achievements hosts. Illegal transitions leave state unchanged.
 class AchievementsStateMachine {
 public:
-    [[nodiscard]] AchievementsState state() const noexcept { return state_; }
-    [[nodiscard]] StrView last_error() const noexcept { return last_error_; }
-    [[nodiscard]] u64 transition_count() const noexcept { return transition_count_; }
-    [[nodiscard]] bool can_transition(AchievementsState target) const noexcept;
+    [[nodiscard]] AchievementsState State() const noexcept { return m_state; }
+    [[nodiscard]] StrView LastError() const noexcept { return m_last_error; }
+    [[nodiscard]] u64 TransitionCount() const noexcept { return m_transition_count; }
+    [[nodiscard]] bool CanTransition(AchievementsState target) const noexcept;
 
-    [[nodiscard]] Expected<AchievementsState, Str> transition_to(AchievementsState target, StrView reason = {});
+    [[nodiscard]] Expected<AchievementsState, Str> TransitionTo(AchievementsState target, StrView reason = {});
 
 private:
-    AchievementsState state_ = AchievementsState::Disabled;
-    Str last_error_;
-    u64 transition_count_ = 0;
+    AchievementsState m_state = AchievementsState::Disabled;
+    Str m_last_error;
+    u64 m_transition_count = 0;
 };
 
 // Read-only view over either a contiguous byte span or a callback-backed sparse address space.
@@ -50,24 +50,24 @@ public:
 
     MemoryPeekView() = default;
 
-    [[nodiscard]] static MemoryPeekView from_bytes(ByteSpan bytes) noexcept;
-    [[nodiscard]] static MemoryPeekView from_reader(u64 total_size, ReaderFn reader);
+    [[nodiscard]] static MemoryPeekView FromBytes(ByteSpan bytes) noexcept;
+    [[nodiscard]] static MemoryPeekView FromReader(u64 total_size, ReaderFn reader);
 
-    [[nodiscard]] u64 size() const noexcept { return size_; }
-    [[nodiscard]] bool empty() const noexcept { return size_ == 0; }
-    [[nodiscard]] usize peek(u64 address, MutByteSpan out) const noexcept;
-    [[nodiscard]] Opt<u8> peek_byte(u64 address) const noexcept;
+    [[nodiscard]] u64 size() const noexcept { return m_size; }
+    [[nodiscard]] bool empty() const noexcept { return m_size == 0; }
+    [[nodiscard]] usize Peek(u64 address, MutByteSpan out) const noexcept;
+    [[nodiscard]] Opt<u8> PeekByte(u64 address) const noexcept;
 
-    template <std::unsigned_integral T> [[nodiscard]] Opt<T> read_le(u64 address) const noexcept {
+    template <std::unsigned_integral T> [[nodiscard]] Opt<T> ReadLe(u64 address) const noexcept {
         byte buf[sizeof(T)]{}; // NOLINT(modernize-avoid-c-arrays)
-        if (peek(address, MutByteSpan{buf, sizeof(T)}) != sizeof(T)) return std::nullopt;
-        return core::load_le<T>(buf);
+        if (Peek(address, MutByteSpan{buf, sizeof(T)}) != sizeof(T)) return std::nullopt;
+        return core::LoadLe<T>(buf);
     }
 
 private:
-    u64 size_ = 0;
-    ByteSpan contiguous_;
-    ReaderFn reader_;
+    u64 m_size = 0;
+    ByteSpan m_contiguous;
+    ReaderFn m_reader;
 };
 
 enum class HardcoreBlockReason : u8 {
@@ -111,62 +111,62 @@ public:
 
     virtual ~IAchievementsHost() = default;
 
-    [[nodiscard]] virtual State state() const noexcept = 0;
-    [[nodiscard]] virtual StrView last_error() const noexcept = 0;
-    [[nodiscard]] virtual Expected<State, Str> transition_to(State target, StrView reason = {}) = 0;
+    [[nodiscard]] virtual State GetState() const noexcept = 0;
+    [[nodiscard]] virtual StrView LastError() const noexcept = 0;
+    [[nodiscard]] virtual Expected<State, Str> TransitionTo(State target, StrView reason = {}) = 0;
 
-    virtual void set_hardcore_requested(bool requested) noexcept = 0;
-    [[nodiscard]] virtual bool is_hardcore_requested() const noexcept = 0;
-    virtual void set_hardcore_gate(HardcoreGateFn gate) = 0;
-    [[nodiscard]] virtual HardcoreStatus evaluate_hardcore_gate() const = 0;
-    [[nodiscard]] virtual bool is_hardcore_effective() const = 0;
+    virtual void SetHardcoreRequested(bool requested) noexcept = 0;
+    [[nodiscard]] virtual bool IsHardcoreRequested() const noexcept = 0;
+    virtual void SetHardcoreGate(HardcoreGateFn gate) = 0;
+    [[nodiscard]] virtual HardcoreStatus EvaluateHardcoreGate() const = 0;
+    [[nodiscard]] virtual bool IsHardcoreEffective() const = 0;
 
-    virtual void bind_memory(MemoryPeekView view) = 0;
-    [[nodiscard]] virtual const MemoryPeekView& memory_view() const noexcept = 0;
+    virtual void BindMemory(MemoryPeekView view) = 0;
+    [[nodiscard]] virtual const MemoryPeekView& MemoryView() const noexcept = 0;
 
-    virtual void set_unlock_callback(AchievementUnlockFn callback) = 0;
-    [[nodiscard]] virtual Expected<void, Str> load_game(const AchievementIdentity& identity) = 0;
-    virtual void unload_game() = 0;
-    virtual void poll_frame(f64 dt_seconds) = 0;
-    [[nodiscard]] virtual Span<AchievementAward> unlocked_awards() const noexcept = 0;
+    virtual void SetUnlockCallback(AchievementUnlockFn callback) = 0;
+    [[nodiscard]] virtual Expected<void, Str> LoadGame(const AchievementIdentity& identity) = 0;
+    virtual void UnloadGame() = 0;
+    virtual void PollFrame(f64 dt_seconds) = 0;
+    [[nodiscard]] virtual Span<AchievementAward> UnlockedAwards() const noexcept = 0;
 };
 
 // Default offline reference host with validated FSM transitions and unlock deduplication.
 class NullAchievementsHost final : public IAchievementsHost {
 public:
-    [[nodiscard]] State state() const noexcept override { return fsm_.state(); }
-    [[nodiscard]] StrView last_error() const noexcept override { return fsm_.last_error(); }
-    [[nodiscard]] Expected<State, Str> transition_to(State target, StrView reason = {}) override;
+    [[nodiscard]] State GetState() const noexcept override { return m_fsm.State(); }
+    [[nodiscard]] StrView LastError() const noexcept override { return m_fsm.LastError(); }
+    [[nodiscard]] Expected<State, Str> TransitionTo(State target, StrView reason = {}) override;
 
-    void set_hardcore_requested(bool requested) noexcept override { hardcore_requested_ = requested; }
-    [[nodiscard]] bool is_hardcore_requested() const noexcept override { return hardcore_requested_; }
-    void set_hardcore_gate(HardcoreGateFn gate) override { hardcore_gate_ = std::move(gate); }
-    [[nodiscard]] HardcoreStatus evaluate_hardcore_gate() const override;
-    [[nodiscard]] bool is_hardcore_effective() const override;
+    void SetHardcoreRequested(bool requested) noexcept override { m_hardcore_requested = requested; }
+    [[nodiscard]] bool IsHardcoreRequested() const noexcept override { return m_hardcore_requested; }
+    void SetHardcoreGate(HardcoreGateFn gate) override { m_hardcore_gate = std::move(gate); }
+    [[nodiscard]] HardcoreStatus EvaluateHardcoreGate() const override;
+    [[nodiscard]] bool IsHardcoreEffective() const override;
 
-    void bind_memory(MemoryPeekView view) override { memory_view_ = std::move(view); }
-    [[nodiscard]] const MemoryPeekView& memory_view() const noexcept override { return memory_view_; }
+    void BindMemory(MemoryPeekView view) override { m_memory_view = std::move(view); }
+    [[nodiscard]] const MemoryPeekView& MemoryView() const noexcept override { return m_memory_view; }
 
-    void set_unlock_callback(AchievementUnlockFn callback) override { unlock_callback_ = std::move(callback); }
-    [[nodiscard]] Expected<void, Str> load_game(const AchievementIdentity& identity) override;
-    void unload_game() override;
-    void poll_frame(f64 dt_seconds) override;
-    [[nodiscard]] Span<AchievementAward> unlocked_awards() const noexcept override { return unlocked_awards_; }
+    void SetUnlockCallback(AchievementUnlockFn callback) override { m_unlock_callback = std::move(callback); }
+    [[nodiscard]] Expected<void, Str> LoadGame(const AchievementIdentity& identity) override;
+    void UnloadGame() override;
+    void PollFrame(f64 dt_seconds) override;
+    [[nodiscard]] Span<AchievementAward> UnlockedAwards() const noexcept override { return m_unlocked_awards; }
 
     // Records an unlock while Active; returns false if inactive or already unlocked.
-    [[nodiscard]] bool record_unlock(AchievementAward award);
-    [[nodiscard]] u64 frame_count() const noexcept { return frame_count_; }
-    [[nodiscard]] const AchievementIdentity& identity() const noexcept { return identity_; }
+    [[nodiscard]] bool RecordUnlock(AchievementAward award);
+    [[nodiscard]] u64 FrameCount() const noexcept { return m_frame_count; }
+    [[nodiscard]] const AchievementIdentity& Identity() const noexcept { return m_identity; }
 
 private:
-    AchievementsStateMachine fsm_;
-    bool hardcore_requested_ = false;
-    HardcoreGateFn hardcore_gate_;
-    MemoryPeekView memory_view_;
-    AchievementUnlockFn unlock_callback_;
-    AchievementIdentity identity_;
-    std::vector<AchievementAward> unlocked_awards_;
-    u64 frame_count_ = 0;
+    AchievementsStateMachine m_fsm;
+    bool m_hardcore_requested = false;
+    HardcoreGateFn m_hardcore_gate;
+    MemoryPeekView m_memory_view;
+    AchievementUnlockFn m_unlock_callback;
+    AchievementIdentity m_identity;
+    std::vector<AchievementAward> m_unlocked_awards;
+    u64 m_frame_count = 0;
 };
 
 } // namespace core

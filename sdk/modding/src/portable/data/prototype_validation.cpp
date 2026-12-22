@@ -8,17 +8,17 @@ namespace openbof::modding {
 
 namespace {
 
-[[nodiscard]] bool is_identifier_char(char ch) noexcept {
+[[nodiscard]] bool IsIdentifierChar(char ch) noexcept {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' ||
            ch == '.' || ch == ':' || ch == '/';
 }
 
-[[nodiscard]] bool is_valid_identifier(StrView id) noexcept {
+[[nodiscard]] bool IsValidIdentifier(StrView id) noexcept {
     if (id.empty() || id.size() > 128u || id.contains("..")) return false;
-    return std::ranges::all_of(id, is_identifier_char);
+    return std::ranges::all_of(id, IsIdentifierChar);
 }
 
-[[nodiscard]] StrView field_type_name(PrototypeFieldType type) noexcept {
+[[nodiscard]] StrView FieldTypeName(PrototypeFieldType type) noexcept {
     switch (type) {
     case PrototypeFieldType::Any:
         return "any";
@@ -36,7 +36,7 @@ namespace {
     return "any";
 }
 
-[[nodiscard]] bool check_numeric_bounds(const FieldRule& rule, f64 num, Str& reason) {
+[[nodiscard]] bool CheckNumericBounds(const FieldRule& rule, f64 num, Str& reason) {
     if (rule.min_value && num < *rule.min_value) {
         reason = "field '" + rule.name + "' below minimum";
         return false;
@@ -48,16 +48,16 @@ namespace {
     return true;
 }
 
-[[nodiscard]] bool matches_int_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+[[nodiscard]] bool MatchesIntRule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
     const auto* iv = std::get_if<i64>(&val);
     if (iv == nullptr) {
         reason = "expected integer for field '" + rule.name + "'";
         return false;
     }
-    return check_numeric_bounds(rule, static_cast<f64>(*iv), reason);
+    return CheckNumericBounds(rule, static_cast<f64>(*iv), reason);
 }
 
-[[nodiscard]] bool matches_number_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+[[nodiscard]] bool MatchesNumberRule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
     f64 num = 0.0;
     if (const auto* fv = std::get_if<f64>(&val)) {
         num = *fv;
@@ -71,10 +71,10 @@ namespace {
         reason = "field '" + rule.name + "' must be finite";
         return false;
     }
-    return check_numeric_bounds(rule, num, reason);
+    return CheckNumericBounds(rule, num, reason);
 }
 
-[[nodiscard]] bool matches_string_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+[[nodiscard]] bool MatchesStringRule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
     const auto* sv = std::get_if<Str>(&val);
     if (sv == nullptr) {
         reason = "expected string for field '" + rule.name + "'";
@@ -87,7 +87,7 @@ namespace {
     return true;
 }
 
-[[nodiscard]] bool matches_string_list_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+[[nodiscard]] bool MatchesStringListRule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
     const auto* lv = std::get_if<std::vector<Str>>(&val);
     if (lv == nullptr) {
         reason = "expected string list for field '" + rule.name + "'";
@@ -106,14 +106,14 @@ namespace {
     return true;
 }
 
-[[nodiscard]] bool matches_field_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+[[nodiscard]] bool MatchesFieldRule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
     switch (rule.type) {
     case PrototypeFieldType::Any:
         return true;
     case PrototypeFieldType::Int:
-        return matches_int_rule(rule, val, reason);
+        return MatchesIntRule(rule, val, reason);
     case PrototypeFieldType::Number:
-        return matches_number_rule(rule, val, reason);
+        return MatchesNumberRule(rule, val, reason);
     case PrototypeFieldType::Bool:
         if (!std::holds_alternative<bool>(val)) {
             reason = "expected bool for field '" + rule.name + "'";
@@ -121,28 +121,28 @@ namespace {
         }
         return true;
     case PrototypeFieldType::String:
-        return matches_string_rule(rule, val, reason);
+        return MatchesStringRule(rule, val, reason);
     case PrototypeFieldType::StringList:
-        return matches_string_list_rule(rule, val, reason);
+        return MatchesStringListRule(rule, val, reason);
     }
-    reason = "unsupported schema type " + Str(field_type_name(rule.type));
+    reason = "unsupported schema type " + Str(FieldTypeName(rule.type));
     return false;
 }
 
 } // namespace
 
-std::vector<ValidationIssue> PrototypeRegistry::validate_single(const Prototype& proto) const {
+std::vector<ValidationIssue> PrototypeRegistry::ValidateSingle(const Prototype& proto) const {
     std::vector<ValidationIssue> issues;
-    if (!is_valid_identifier(proto.category)) {
+    if (!IsValidIdentifier(proto.category)) {
         issues.push_back(ValidationIssue{ValidationSeverity::Error, proto.category, proto.id, "category",
                                          "invalid or empty prototype category"});
     }
-    if (!is_valid_identifier(proto.id)) {
+    if (!IsValidIdentifier(proto.id)) {
         issues.push_back(ValidationIssue{ValidationSeverity::Error, proto.category, proto.id, "id",
                                          "invalid or empty prototype id"});
     }
 
-    if (const auto schema_it = schemas_.find(proto.category); schema_it != schemas_.end()) {
+    if (const auto schema_it = m_schemas.find(proto.category); schema_it != m_schemas.end()) {
         const PrototypeSchema& schema = schema_it->second;
         ankerl::unordered_dense::set<Str> allowed_fields;
         for (const FieldRule& rule : schema.fields) {
@@ -156,7 +156,7 @@ std::vector<ValidationIssue> PrototypeRegistry::validate_single(const Prototype&
                 continue;
             }
             Str reason;
-            if (!matches_field_rule(rule, f_it->second, reason)) {
+            if (!MatchesFieldRule(rule, f_it->second, reason)) {
                 issues.push_back(
                     ValidationIssue{ValidationSeverity::Error, proto.category, proto.id, rule.name, std::move(reason)});
             }
@@ -171,7 +171,7 @@ std::vector<ValidationIssue> PrototypeRegistry::validate_single(const Prototype&
         }
     }
 
-    if (const auto val_it = validators_.find(proto.category); val_it != validators_.end()) {
+    if (const auto val_it = m_validators.find(proto.category); val_it != m_validators.end()) {
         for (const ValidatorFn& fn : val_it->second) {
             fn(proto, issues);
         }
@@ -179,13 +179,13 @@ std::vector<ValidationIssue> PrototypeRegistry::validate_single(const Prototype&
     return issues;
 }
 
-std::vector<ValidationIssue> PrototypeRegistry::validate_references() const {
+std::vector<ValidationIssue> PrototypeRegistry::ValidateReferences() const {
     std::vector<ValidationIssue> issues;
-    for (const auto& [cat, id_map] : index_) {
-        const auto schema_it = schemas_.find(cat);
-        if (schema_it == schemas_.end()) continue;
+    for (const auto& [cat, id_map] : m_index) {
+        const auto schema_it = m_schemas.find(cat);
+        if (schema_it == m_schemas.end()) continue;
         for (const auto& [id, slot_idx] : id_map) {
-            const Prototype& proto = slots_[slot_idx].proto;
+            const Prototype& proto = m_slots[slot_idx].proto;
             for (const FieldRule& rule : schema_it->second.fields) {
                 if (rule.ref_category.empty()) continue;
                 const auto f_it = proto.fields.find(rule.name);

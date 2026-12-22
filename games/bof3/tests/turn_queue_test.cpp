@@ -12,20 +12,20 @@ namespace {
 using TurnQueue = bof3::TurnQueue;
 using Index = bof3::usize;
 
-constexpr Index empty_id = static_cast<Index>(-1);
+constexpr Index kEmptyId = static_cast<Index>(-1);
 
 template <bof3::usize N> using OptionalSlots = std::array<std::optional<Index>, N>;
 
-template <bof3::usize N> TurnQueue::Slots slots_over(OptionalSlots<N>& values) {
-    return TurnQueue::Slots::over(values);
+template <bof3::usize N> TurnQueue::Slots SlotsOver(OptionalSlots<N>& values) {
+    return TurnQueue::Slots::Over(values);
 }
 
-TurnQueue::CancelResult reference_cancel(const TurnQueue::CancelState& state) {
+TurnQueue::CancelResult ReferenceCancel(const TurnQueue::CancelState& state) {
     if (state.player) return {TurnQueue::kCommandExamine, true, true};
     return {TurnQueue::kCommandExamine, true, false};
 }
 
-bool reference_reprisal(const TurnQueue::ReprisalInput& input, Index threshold, bof3::i32 roll) {
+bool ReferenceReprisal(const TurnQueue::ReprisalInput& input, Index threshold, bof3::i32 roll) {
     if (input.pending) return false;
     if (input.examining) return false;
     if (input.active_battler < input.party_count) return false;
@@ -40,23 +40,23 @@ struct AttackContext {
     mutable std::vector<Index> log;
     mutable Index selected{};
 
-    void select_member(Index member) const {
+    void SelectMember(Index member) const {
         log.push_back(100 + member);
         selected = member;
     }
-    Index selected_member() const {
+    Index SelectedMember() const {
         log.push_back(300);
         return selected;
     }
-    void set_command_type(Index member, Index type) const {
+    void SetCommandType(Index member, Index type) const {
         log.push_back(200 + member);
         log.push_back(type);
     }
-    void set_command_target(Index member, Index target) const {
+    void SetCommandTarget(Index member, Index target) const {
         log.push_back(400 + member);
         log.push_back(target);
     }
-    void set_command_count(Index count) const { log.push_back(500 + count); }
+    void SetCommandCount(Index count) const { log.push_back(500 + count); }
 };
 
 struct ReprisalContext {
@@ -64,37 +64,37 @@ struct ReprisalContext {
     Index threshold{};
     bof3::i32 roll{};
 
-    void clear_pending() const { log.push_back(1); }
-    Index filter_chance(Index chance, Index slot) const {
+    void ClearPending() const { log.push_back(1); }
+    Index FilterChance(Index chance, Index slot) const {
         log.push_back(2);
         log.push_back(chance);
         log.push_back(slot);
         return threshold;
     }
-    bof3::i32 roll_percent() const {
+    bof3::i32 RollPercent() const {
         log.push_back(3);
         return roll;
     }
 };
 
-TurnQueue::ReprisalInput base_reprisal() {
+TurnQueue::ReprisalInput BaseReprisal() {
     return {false, false, false, 3u, 3u, false, 0u, 0u, false, false, 40u, 2u};
 }
 
 TEST_CASE("TurnQueue exposes the pinned command and action layout and defaults") {
     TurnQueue policy;
-    REQUIRE(policy.valid());
+    REQUIRE(policy.Valid());
     CHECK(TurnQueue::kCommandExamine == 0);
     CHECK(TurnQueue::kCommandAttack == 1);
     CHECK(TurnQueue::kActionAbility == 4);
     CHECK(TurnQueue::kTimedBlow == 161);
 
     std::array<std::optional<Index>, 1> order{};
-    CHECK(policy.queue_attack_commands({0, slots_over(order), 0}, {}) == 0);
+    CHECK(policy.queue_attack_commands({0, SlotsOver(order), 0}, {}) == 0);
     order[0] = 4;
-    CHECK(policy.queue_attack_commands({0, slots_over(order), 1}, {}) == 0);
-    CHECK_FALSE(policy.can_party_reprisal(base_reprisal(), {}));
-    auto pending = base_reprisal();
+    CHECK(policy.queue_attack_commands({0, SlotsOver(order), 1}, {}) == 0);
+    CHECK_FALSE(policy.can_party_reprisal(BaseReprisal(), {}));
+    auto pending = BaseReprisal();
     pending.pending = true;
     CHECK_FALSE(policy.can_party_reprisal(pending, {}));
     CHECK_FALSE(policy.can_party_reprisal({false, true, false, 3, 3, false, 0, 0, false, false, 40, 0}, {}));
@@ -107,14 +107,14 @@ TEST_CASE("TurnQueue cancel clears defending and pose rules for party and enemy"
             for (const bool alt_pose : {false, true}) {
                 const TurnQueue::CancelState party{true, static_cast<Index>(command), defending, alt_pose};
                 const auto actual = policy.cancel(party);
-                const auto expected = reference_cancel(party);
+                const auto expected = ReferenceCancel(party);
                 CHECK(actual.command_type == expected.command_type);
                 CHECK(actual.clear_defending == expected.clear_defending);
                 CHECK(actual.clear_ability_alt_pose == expected.clear_ability_alt_pose);
 
                 const TurnQueue::CancelState enemy{false, static_cast<Index>(command), defending, alt_pose};
                 const auto enemy_actual = policy.cancel(enemy);
-                const auto enemy_expected = reference_cancel(enemy);
+                const auto enemy_expected = ReferenceCancel(enemy);
                 CHECK(enemy_actual.command_type == enemy_expected.command_type);
                 CHECK(enemy_actual.clear_defending == enemy_expected.clear_defending);
                 CHECK(enemy_actual.clear_ability_alt_pose == enemy_expected.clear_ability_alt_pose);
@@ -136,7 +136,7 @@ TEST_CASE("TurnQueue clear_turn removes every matching wide ID over any span len
         Index{4},
         Index{2},
     }};
-    policy.clear_turn(slots_over(order), 1u);
+    policy.clear_turn(SlotsOver(order), 1u);
     CHECK(order == std::array<std::optional<Index>, 8>{
                        std::nullopt,
                        Index{2},
@@ -150,7 +150,7 @@ TEST_CASE("TurnQueue clear_turn removes every matching wide ID over any span len
 
     OptionalSlots<600> wide{};
     for (bof3::usize i = 0; i < wide.size(); ++i) wide[i] = Index{300} + (i % 7u);
-    policy.clear_turn(slots_over(wide), 303u);
+    policy.clear_turn(SlotsOver(wide), 303u);
     for (bof3::usize i = 0; i < wide.size(); ++i) {
         if (i % 7u == 3u)
             CHECK_FALSE(wide[i].has_value());
@@ -162,29 +162,29 @@ TEST_CASE("TurnQueue clear_turn removes every matching wide ID over any span len
 TEST_CASE("TurnQueue insert_first handles wide cursors and battler IDs without byte wrap") {
     TurnQueue policy;
     OptionalSlots<3> order{{Index{10}, Index{20}, Index{30}}};
-    auto result = policy.insert_first(2u, 7u, slots_over(order));
+    auto result = policy.insert_first(2u, 7u, SlotsOver(order));
     CHECK(result.cursor == 1u);
     CHECK(result.stored);
     CHECK(order == std::array<std::optional<Index>, 3>{{Index{10}, Index{7}, Index{30}}});
 
-    result = policy.insert_first(1u, 9u, slots_over(order));
+    result = policy.insert_first(1u, 9u, SlotsOver(order));
     CHECK(result.cursor == 0u);
     CHECK(result.stored);
     CHECK(order == std::array<std::optional<Index>, 3>{{Index{9}, Index{7}, Index{30}}});
 
-    result = policy.insert_first(0u, 9u, slots_over(order));
-    CHECK(result.cursor == empty_id);
+    result = policy.insert_first(0u, 9u, SlotsOver(order));
+    CHECK(result.cursor == kEmptyId);
     CHECK_FALSE(result.stored);
     CHECK(order == std::array<std::optional<Index>, 3>{{Index{9}, Index{7}, Index{30}}});
 
     OptionalSlots<512> wide{};
-    result = policy.insert_first(400u, 301u, slots_over(wide));
+    result = policy.insert_first(400u, 301u, SlotsOver(wide));
     CHECK(result.cursor == 399u);
     CHECK(result.stored);
     CHECK(wide[399] == Index{301});
     CHECK_FALSE(wide[0].has_value());
 
-    result = policy.insert_first(513u, 302u, slots_over(wide));
+    result = policy.insert_first(513u, 302u, SlotsOver(wide));
     CHECK(result.cursor == 512u);
     CHECK_FALSE(result.stored);
 }
@@ -193,7 +193,7 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
     TurnQueue policy;
     OptionalSlots<3> order{{Index{5}, Index{2}, std::nullopt}};
     AttackContext context;
-    const auto count = TurnQueue::apply_queue_attacks({0u, slots_over(order), 3u}, context);
+    const auto count = TurnQueue::ApplyQueueAttacks({0u, SlotsOver(order), 3u}, context);
     CHECK(count == 2u);
     const std::vector<Index> expected{
         105, 205, 1, 300, 405, 3, 501, 102, 202, 1, 300, 402, 3, 502,
@@ -202,7 +202,7 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
 
     context.log.clear();
     OptionalSlots<3> full_order{{Index{1}, Index{2}, Index{3}}};
-    const auto full = TurnQueue::apply_queue_attacks({0u, slots_over(full_order), 3u}, context);
+    const auto full = TurnQueue::ApplyQueueAttacks({0u, SlotsOver(full_order), 3u}, context);
     CHECK(full == 3u);
     CHECK(context.log ==
           std::vector<Index>{
@@ -210,37 +210,37 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
           });
 
     context.log.clear();
-    CHECK(TurnQueue::apply_queue_attacks({3u, slots_over(order), 3u}, context) == 3u);
+    CHECK(TurnQueue::ApplyQueueAttacks({3u, SlotsOver(order), 3u}, context) == 3u);
     CHECK(context.log.empty());
-    CHECK(TurnQueue::apply_queue_attacks({0u, slots_over(order), 0u}, context) == 0u);
+    CHECK(TurnQueue::ApplyQueueAttacks({0u, SlotsOver(order), 0u}, context) == 0u);
     CHECK(context.log.empty());
-    CHECK(TurnQueue::apply_queue_attacks({2u, slots_over(order), 3u}, context) == 2u);
+    CHECK(TurnQueue::ApplyQueueAttacks({2u, SlotsOver(order), 3u}, context) == 2u);
     CHECK(context.log.empty());
     TurnQueue::Slots empty_slots{0, nullptr, nullptr, nullptr};
-    CHECK(TurnQueue::apply_queue_attacks({0u, empty_slots, 3u}, context) == 0u);
+    CHECK(TurnQueue::ApplyQueueAttacks({0u, empty_slots, 3u}, context) == 0u);
     CHECK(context.log.empty());
 
     // Re-reading member_index selects the target exactly as the retail loop does.
     struct AliasContext {
         mutable std::vector<Index> log;
-        void select_member(Index member) const { log.push_back(member); }
-        Index selected_member() const {
+        void SelectMember(Index member) const { log.push_back(member); }
+        Index SelectedMember() const {
             log.push_back(99);
             return 6u;
         }
-        void set_command_type(Index member, Index type) const {
+        void SetCommandType(Index member, Index type) const {
             log.push_back(10 + member);
             log.push_back(type);
         }
-        void set_command_target(Index member, Index target) const {
+        void SetCommandTarget(Index member, Index target) const {
             log.push_back(20 + member);
             log.push_back(target);
         }
-        void set_command_count(Index count) const { log.push_back(30 + count); }
+        void SetCommandCount(Index count) const { log.push_back(30 + count); }
     };
     AliasContext alias;
     OptionalSlots<2> alias_order{{Index{4}, Index{5}}};
-    CHECK(TurnQueue::apply_queue_attacks({0u, slots_over(alias_order), 2u}, alias) == 2u);
+    CHECK(TurnQueue::ApplyQueueAttacks({0u, SlotsOver(alias_order), 2u}, alias) == 2u);
     CHECK(alias.log == std::vector<Index>{4, 14, 1, 99, 26, 2, 31, 5, 15, 1, 99, 26, 2, 32});
 
     // 512 active command slots with wide battler IDs and counts above 255.
@@ -249,22 +249,22 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
         mutable std::vector<Index> targets;
         mutable std::vector<Index> counts;
         mutable Index selected{};
-        void select_member(Index member) const {
+        void SelectMember(Index member) const {
             selected = member;
             members.push_back(member);
         }
-        Index selected_member() const { return selected; }
-        void set_command_type(Index, Index) const {}
-        void set_command_target(Index member, Index target) const {
+        Index SelectedMember() const { return selected; }
+        void SetCommandType(Index, Index) const {}
+        void SetCommandTarget(Index member, Index target) const {
             targets.push_back(member);
             targets.push_back(target);
         }
-        void set_command_count(Index count) const { counts.push_back(count); }
+        void SetCommandCount(Index count) const { counts.push_back(count); }
     };
     CountFixed wide;
     OptionalSlots<512> active{};
     for (bof3::usize i = 0; i < active.size(); ++i) active[i] = Index{300} + i;
-    const auto result = TurnQueue::apply_queue_attacks({0u, slots_over(active), 512u}, wide);
+    const auto result = TurnQueue::ApplyQueueAttacks({0u, SlotsOver(active), 512u}, wide);
     CHECK(result == 512u);
     CHECK(wide.members.size() == 512u);
     CHECK(wide.members.front() == 300u);
@@ -282,7 +282,7 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
     CountFixed large_count;
     OptionalSlots<600> large_order{};
     for (bof3::usize i = 0; i < large_order.size(); ++i) large_order[i] = Index{300} + i;
-    const auto large = TurnQueue::apply_queue_attacks({300u, slots_over(large_order), 512u}, large_count);
+    const auto large = TurnQueue::ApplyQueueAttacks({300u, SlotsOver(large_order), 512u}, large_count);
     CHECK(large == 512u);
     CHECK(large_count.members.front() == 600u);
     CHECK(large_count.members.back() == Index{811u});
@@ -298,81 +298,81 @@ TEST_CASE("TurnQueue queue_attack_commands preserves per-member mutation and cal
 TEST_CASE("TurnQueue reprisal guards preserve branch order and leave hooks unused on short-circuit") {
     TurnQueue policy;
     {
-        auto input = base_reprisal();
+        auto input = BaseReprisal();
         input.pending = true;
         ReprisalContext context;
         context.threshold = 100u;
         context.roll = 0;
-        CHECK_FALSE(TurnQueue::apply_party_reprisal(input, context));
+        CHECK_FALSE(TurnQueue::ApplyPartyReprisal(input, context));
         CHECK(context.log == std::vector<Index>{1});
     }
     {
-        auto input = base_reprisal();
+        auto input = BaseReprisal();
         input.examining = true;
         input.active_battler = 2u;
         ReprisalContext context;
-        CHECK_FALSE(TurnQueue::apply_party_reprisal(input, context));
+        CHECK_FALSE(TurnQueue::ApplyPartyReprisal(input, context));
         CHECK(context.log.empty());
     }
     {
-        auto input = base_reprisal();
+        auto input = BaseReprisal();
         input.blocked_status = true;
         ReprisalContext context;
-        CHECK_FALSE(TurnQueue::apply_party_reprisal(input, context));
+        CHECK_FALSE(TurnQueue::ApplyPartyReprisal(input, context));
         CHECK(context.log.empty());
     }
     {
-        auto input = base_reprisal();
+        auto input = BaseReprisal();
         input.action_type = TurnQueue::kActionAbility;
         input.action_id = TurnQueue::kTimedBlow;
         ReprisalContext context;
-        CHECK_FALSE(TurnQueue::apply_party_reprisal(input, context));
+        CHECK_FALSE(TurnQueue::ApplyPartyReprisal(input, context));
         CHECK(context.log.empty());
     }
     {
-        auto input = base_reprisal();
+        auto input = BaseReprisal();
         input.action_type = TurnQueue::kActionAbility;
         input.action_id = static_cast<Index>(TurnQueue::kTimedBlow - 1u);
         ReprisalContext context;
         context.threshold = 1u;
         context.roll = 0;
-        CHECK(TurnQueue::apply_party_reprisal(input, context));
+        CHECK(TurnQueue::ApplyPartyReprisal(input, context));
     }
     {
-        auto input = base_reprisal();
+        auto input = BaseReprisal();
         input.action_type = 3u;
         input.action_id = TurnQueue::kTimedBlow;
         ReprisalContext context;
         context.threshold = 1u;
         context.roll = 0;
-        CHECK(TurnQueue::apply_party_reprisal(input, context));
+        CHECK(TurnQueue::ApplyPartyReprisal(input, context));
     }
     {
-        auto input = base_reprisal();
+        auto input = BaseReprisal();
         input.action_locked = true;
         ReprisalContext context;
-        CHECK_FALSE(TurnQueue::apply_party_reprisal(input, context));
+        CHECK_FALSE(TurnQueue::ApplyPartyReprisal(input, context));
         CHECK(context.log.empty());
         input.suppression_exempt = true;
         context.threshold = 1u;
         context.roll = 0;
-        CHECK(TurnQueue::apply_party_reprisal(input, context));
+        CHECK(TurnQueue::ApplyPartyReprisal(input, context));
     }
     {
         // Wide active battler IDs and party sizes above 255.
-        auto input = base_reprisal();
+        auto input = BaseReprisal();
         input.active_battler = 512u;
         input.party_count = 512u;
         ReprisalContext context;
         context.threshold = 1u;
         context.roll = 0;
-        CHECK(TurnQueue::apply_party_reprisal(input, context));
+        CHECK(TurnQueue::ApplyPartyReprisal(input, context));
         CHECK(context.log == std::vector<Index>{2, 40, 2, 3});
 
-        auto party_input = base_reprisal();
+        auto party_input = BaseReprisal();
         party_input.active_battler = 511u;
         party_input.party_count = 512u;
-        CHECK_FALSE(TurnQueue::apply_party_reprisal(party_input, context));
+        CHECK_FALSE(TurnQueue::ApplyPartyReprisal(party_input, context));
     }
 }
 
@@ -381,30 +381,30 @@ TEST_CASE("TurnQueue reprisal chance and roll comparisons match the pinned rule"
     ReprisalContext context;
     context.threshold = 40u;
     context.roll = 39;
-    CHECK(TurnQueue::apply_party_reprisal(base_reprisal(), context));
+    CHECK(TurnQueue::ApplyPartyReprisal(BaseReprisal(), context));
     CHECK(context.log == std::vector<Index>{2, 40, 2, 3});
 
     context.log.clear();
     context.roll = 40;
-    CHECK_FALSE(TurnQueue::apply_party_reprisal(base_reprisal(), context));
+    CHECK_FALSE(TurnQueue::ApplyPartyReprisal(BaseReprisal(), context));
     CHECK(context.log == std::vector<Index>{2, 40, 2, 3});
 
     context.log.clear();
     context.threshold = 0u;
     context.roll = 0;
-    CHECK_FALSE(TurnQueue::apply_party_reprisal(base_reprisal(), context));
+    CHECK_FALSE(TurnQueue::ApplyPartyReprisal(BaseReprisal(), context));
 
     context.log.clear();
     context.threshold = 255u;
     context.roll = 99;
-    CHECK(TurnQueue::apply_party_reprisal(base_reprisal(), context));
+    CHECK(TurnQueue::ApplyPartyReprisal(BaseReprisal(), context));
 
     context.log.clear();
     context.threshold = 40u;
     context.roll = 0;
-    auto input = base_reprisal();
+    auto input = BaseReprisal();
     input.reprisal = true;
-    CHECK(TurnQueue::apply_party_reprisal(input, context));
+    CHECK(TurnQueue::ApplyPartyReprisal(input, context));
     CHECK(context.log.empty());
 
     // Compare the default rule against the pinned reference across representative states.
@@ -418,7 +418,7 @@ TEST_CASE("TurnQueue reprisal chance and roll comparisons match the pinned rule"
                         for (const bool blocked : {false, true}) {
                             for (const Index chance : chances) {
                                 for (const bof3::i32 roll : rolls) {
-                                    auto state = base_reprisal();
+                                    auto state = BaseReprisal();
                                     state.examining = examining;
                                     state.reprisal = reprisal;
                                     state.active_battler = active;
@@ -430,8 +430,8 @@ TEST_CASE("TurnQueue reprisal chance and roll comparisons match the pinned rule"
                                     context.log.clear();
                                     context.threshold = chance;
                                     context.roll = roll;
-                                    const bool actual = TurnQueue::apply_party_reprisal(state, context);
-                                    CHECK(actual == reference_reprisal(state, chance, roll));
+                                    const bool actual = TurnQueue::ApplyPartyReprisal(state, context);
+                                    CHECK(actual == ReferenceReprisal(state, chance, roll));
                                 }
                             }
                         }
@@ -463,7 +463,7 @@ TEST_CASE("TurnQueue lazy reprisal source is read in guard order and short-circu
     };
     struct Driver {
         LazyState* state{};
-        static Index read(const void* context, Field field) noexcept {
+        static Index Read(const void* context, Field field) noexcept {
             const auto* self = static_cast<const Driver*>(context);
             self->state->reads.push_back(field);
             switch (field) {
@@ -499,11 +499,11 @@ TEST_CASE("TurnQueue lazy reprisal source is read in guard order and short-circu
     LazyState state;
     state.pending = true;
     Driver driver{&state};
-    const Input::Source source{&driver, &Driver::read};
+    const Input::Source source{&driver, &Driver::Read};
     Input input{};
     input.source = &source;
     ReprisalContext context;
-    CHECK_FALSE(TurnQueue::apply_party_reprisal(input, context));
+    CHECK_FALSE(TurnQueue::ApplyPartyReprisal(input, context));
     CHECK(state.reads == std::vector<Field>{Field::Pending});
     CHECK(context.log == std::vector<Index>{1});
 
@@ -512,7 +512,7 @@ TEST_CASE("TurnQueue lazy reprisal source is read in guard order and short-circu
     state.party = 512;
     state.reads = {};
     context.log.clear();
-    CHECK_FALSE(TurnQueue::apply_party_reprisal(input, context));
+    CHECK_FALSE(TurnQueue::ApplyPartyReprisal(input, context));
     CHECK(state.reads == std::vector<Field>{
                              Field::Pending,
                              Field::Examining,
@@ -528,7 +528,7 @@ TEST_CASE("TurnQueue lazy reprisal source is read in guard order and short-circu
     context.log.clear();
     context.threshold = 40;
     context.roll = 0;
-    CHECK(TurnQueue::apply_party_reprisal(input, context));
+    CHECK(TurnQueue::ApplyPartyReprisal(input, context));
     CHECK(state.reads == std::vector<Field>{
                              Field::Pending,
                              Field::Examining,
@@ -551,7 +551,7 @@ TEST_CASE("TurnQueue callbacks are replaceable without altering defaults") {
         return TurnQueue::CancelResult{9u, state.defending, state.ability_alt_pose};
     };
     custom.clear_turn = [](TurnQueue::Slots order, Index battler) noexcept {
-        TurnQueue::clear_turn_default(order, battler ^ 1u);
+        TurnQueue::ClearTurnDefault(order, battler ^ 1u);
     };
     custom.insert_first = [](Index cursor, Index, TurnQueue::Slots) noexcept {
         return TurnQueue::InsertResult{cursor, false};
@@ -564,7 +564,7 @@ TEST_CASE("TurnQueue callbacks are replaceable without altering defaults") {
         return true;
     };
 
-    CHECK(custom.valid());
+    CHECK(custom.Valid());
     const auto custom_cancel = custom.cancel({true, 1u, true, true});
     CHECK(custom_cancel.command_type == 9u);
     CHECK(custom_cancel.clear_defending);
@@ -575,28 +575,28 @@ TEST_CASE("TurnQueue callbacks are replaceable without altering defaults") {
     CHECK(default_cancel.clear_ability_alt_pose);
 
     OptionalSlots<3> order{{Index{1}, Index{0}, Index{1}}};
-    custom.clear_turn(slots_over(order), 1u);
+    custom.clear_turn(SlotsOver(order), 1u);
     CHECK(order == std::array<std::optional<Index>, 3>{Index{1}, std::nullopt, Index{1}});
-    const auto inserted = custom.insert_first(4u, 7u, slots_over(order));
+    const auto inserted = custom.insert_first(4u, 7u, SlotsOver(order));
     CHECK(inserted.cursor == 4u);
     CHECK_FALSE(inserted.stored);
-    CHECK(custom.queue_attack_commands({0u, slots_over(order), 1u}, {}) == 7u);
-    CHECK(custom.can_party_reprisal(base_reprisal(), {}));
+    CHECK(custom.queue_attack_commands({0u, SlotsOver(order), 1u}, {}) == 7u);
+    CHECK(custom.can_party_reprisal(BaseReprisal(), {}));
 
     custom.cancel = nullptr;
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
     custom.cancel = policy.cancel;
     custom.clear_turn = nullptr;
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
     custom.clear_turn = policy.clear_turn;
     custom.insert_first = nullptr;
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
     custom.insert_first = policy.insert_first;
     custom.queue_attack_commands = nullptr;
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
     custom.queue_attack_commands = policy.queue_attack_commands;
     custom.can_party_reprisal = nullptr;
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
 }
 
 } // namespace

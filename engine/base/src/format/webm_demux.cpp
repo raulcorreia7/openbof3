@@ -17,7 +17,7 @@ struct EbmlElem {
     bool unknown_size = false;
 };
 
-bool read_ebml_id(ByteSpan data, usize pos, u32& out_id, usize& out_len) noexcept {
+bool ReadEbmlId(ByteSpan data, usize pos, u32& out_id, usize& out_len) noexcept {
     if (pos >= data.size()) return false;
     const u8 first = static_cast<u8>(data[pos]);
     if (first == 0u) return false;
@@ -37,7 +37,7 @@ bool read_ebml_id(ByteSpan data, usize pos, u32& out_id, usize& out_len) noexcep
     return true;
 }
 
-bool read_ebml_vint(ByteSpan data, usize pos, u64& out_val, usize& out_len, bool* is_unknown = nullptr) noexcept {
+bool ReadEbmlVint(ByteSpan data, usize pos, u64& out_val, usize& out_len, bool* is_unknown = nullptr) noexcept {
     if (pos >= data.size()) return false;
     const u8 first = static_cast<u8>(data[pos]);
     if (first == 0u) return false;
@@ -60,16 +60,16 @@ bool read_ebml_vint(ByteSpan data, usize pos, u64& out_val, usize& out_len, bool
     return true;
 }
 
-bool read_ebml_elem(ByteSpan data, usize pos, EbmlElem& out) noexcept {
+bool ReadEbmlElem(ByteSpan data, usize pos, EbmlElem& out) noexcept {
     usize id_len = 0;
     usize sz_len = 0;
-    if (!read_ebml_id(data, pos, out.id, id_len)) return false;
-    if (!read_ebml_vint(data, pos + id_len, out.data_size, sz_len, &out.unknown_size)) return false;
+    if (!ReadEbmlId(data, pos, out.id, id_len)) return false;
+    if (!ReadEbmlVint(data, pos + id_len, out.data_size, sz_len, &out.unknown_size)) return false;
     out.header_len = id_len + sz_len;
     return true;
 }
 
-u64 read_ebml_uint(ByteSpan payload) noexcept {
+u64 ReadEbmlUint(ByteSpan payload) noexcept {
     u64 v = 0;
     for (const byte b : payload) {
         v = (v << 8u) | static_cast<u8>(b);
@@ -77,15 +77,15 @@ u64 read_ebml_uint(ByteSpan payload) noexcept {
     return v;
 }
 
-f64 read_ebml_float(ByteSpan payload) noexcept {
+f64 ReadEbmlFloat(ByteSpan payload) noexcept {
     if (payload.size() == 4u) {
-        u32 bits = static_cast<u32>(read_ebml_uint(payload));
+        u32 bits = static_cast<u32>(ReadEbmlUint(payload));
         f32 f = 0.0f;
         std::memcpy(&f, &bits, sizeof(f));
         return static_cast<f64>(f);
     }
     if (payload.size() == 8u) {
-        u64 bits = read_ebml_uint(payload);
+        u64 bits = ReadEbmlUint(payload);
         f64 d = 0.0;
         std::memcpy(&d, &bits, sizeof(d));
         return d;
@@ -93,45 +93,45 @@ f64 read_ebml_float(ByteSpan payload) noexcept {
     return 0.0;
 }
 
-usize ebml_elem_end(usize limit, usize data_start, const EbmlElem& el) noexcept {
+usize EbmlElemEnd(usize limit, usize data_start, const EbmlElem& el) noexcept {
     return el.unknown_size ? limit : std::min(limit, data_start + static_cast<usize>(el.data_size));
 }
 
-void parse_video_element(ByteSpan payload, u32& pw, u32& ph) noexcept {
+void ParseVideoElement(ByteSpan payload, u32& pw, u32& ph) noexcept {
     usize vp = 0;
     while (vp < payload.size()) {
         EbmlElem vel{};
-        if (!read_ebml_elem(payload, vp, vel)) break;
+        if (!ReadEbmlElem(payload, vp, vel)) break;
         const usize vs = vp + vel.header_len;
-        const usize ve = ebml_elem_end(payload.size(), vs, vel);
+        const usize ve = EbmlElemEnd(payload.size(), vs, vel);
         const ByteSpan vpl = payload.subspan(vs, ve - vs);
-        if (vel.id == 0xB0u) pw = static_cast<u32>(read_ebml_uint(vpl));
-        if (vel.id == 0xBAu) ph = static_cast<u32>(read_ebml_uint(vpl));
+        if (vel.id == 0xB0u) pw = static_cast<u32>(ReadEbmlUint(vpl));
+        if (vel.id == 0xBAu) ph = static_cast<u32>(ReadEbmlUint(vpl));
         vp = ve;
     }
 }
 
-void parse_audio_element(ByteSpan payload, u32& sample_rate, u32& channels) noexcept {
+void ParseAudioElement(ByteSpan payload, u32& sample_rate, u32& channels) noexcept {
     usize ap = 0;
     while (ap < payload.size()) {
         EbmlElem ael{};
-        if (!read_ebml_elem(payload, ap, ael)) break;
+        if (!ReadEbmlElem(payload, ap, ael)) break;
         const usize as = ap + ael.header_len;
-        const usize ae = ebml_elem_end(payload.size(), as, ael);
+        const usize ae = EbmlElemEnd(payload.size(), as, ael);
         const ByteSpan apl = payload.subspan(as, ae - as);
         if (ael.id == 0xB5u) {
-            const f64 sr = read_ebml_float(apl);
+            const f64 sr = ReadEbmlFloat(apl);
             if (sr > 0.0) sample_rate = static_cast<u32>(sr);
         } else if (ael.id == 0x9Fu) {
-            const u64 ch = read_ebml_uint(apl);
+            const u64 ch = ReadEbmlUint(apl);
             if (ch >= 1u && ch <= 2u) channels = static_cast<u32>(ch);
         }
         ap = ae;
     }
 }
 
-void apply_track_entry(const Str& codec_id, u64 track_num, u32 pw, u32 ph, u64 default_duration_ns, u32 sample_rate,
-                       u32 channels, WebmParsed& out) {
+void ApplyTrackEntry(const Str& codec_id, u64 track_num, u32 pw, u32 ph, u64 default_duration_ns, u32 sample_rate,
+                     u32 channels, WebmParsed& out) {
     if (track_num == 0u) return;
     if (codec_id == "V_AV1") {
         out.has_av1 = true;
@@ -149,7 +149,7 @@ void apply_track_entry(const Str& codec_id, u64 track_num, u32 pw, u32 ph, u64 d
     }
 }
 
-void parse_track_entry(ByteSpan buf, WebmParsed& out) {
+void ParseTrackEntry(ByteSpan buf, WebmParsed& out) {
     u64 track_num = 0;
     Str codec_id;
     u32 pw = 0;
@@ -161,34 +161,34 @@ void parse_track_entry(ByteSpan buf, WebmParsed& out) {
     usize pos = 0;
     while (pos < buf.size()) {
         EbmlElem el{};
-        if (!read_ebml_elem(buf, pos, el)) break;
+        if (!ReadEbmlElem(buf, pos, el)) break;
         const usize data_start = pos + el.header_len;
-        const usize data_end = ebml_elem_end(buf.size(), data_start, el);
+        const usize data_end = EbmlElemEnd(buf.size(), data_start, el);
         const ByteSpan payload = buf.subspan(data_start, data_end - data_start);
 
         if (el.id == 0xD7u) { // TrackNumber
-            track_num = read_ebml_uint(payload);
+            track_num = ReadEbmlUint(payload);
         } else if (el.id == 0x86u) { // CodecID
             codec_id.assign(reinterpret_cast<const char*>(payload.data()), payload.size());
         } else if (el.id == 0x23E383u) { // DefaultDuration (ns)
-            default_duration_ns = read_ebml_uint(payload);
+            default_duration_ns = ReadEbmlUint(payload);
         } else if (el.id == 0xE0u) { // Video
-            parse_video_element(payload, pw, ph);
+            ParseVideoElement(payload, pw, ph);
         } else if (el.id == 0xE1u) { // Audio
-            parse_audio_element(payload, sample_rate, channels);
+            ParseAudioElement(payload, sample_rate, channels);
         }
         pos = data_end;
     }
 
-    apply_track_entry(codec_id, track_num, pw, ph, default_duration_ns, sample_rate, channels, out);
+    ApplyTrackEntry(codec_id, track_num, pw, ph, default_duration_ns, sample_rate, channels, out);
 }
 
-void collect_block_packet(ByteSpan root, usize block_off, usize block_len, WebmParsed& out) {
+void CollectBlockPacket(ByteSpan root, usize block_off, usize block_len, WebmParsed& out) {
     if (block_len < 4u || block_off + block_len > root.size()) return;
     const ByteSpan blk = root.subspan(block_off, block_len);
     u64 track_num = 0;
     usize trk_len = 0;
-    if (!read_ebml_vint(blk, 0u, track_num, trk_len)) return;
+    if (!ReadEbmlVint(blk, 0u, track_num, trk_len)) return;
     const usize header_sz = trk_len + 3u; // track vint + int16 timecode + flags byte
     if (header_sz >= block_len) return;
     const u8 flags = static_cast<u8>(blk[trk_len + 2u]);
@@ -203,45 +203,45 @@ void collect_block_packet(ByteSpan root, usize block_off, usize block_len, WebmP
     }
 }
 
-void parse_tracks_element(ByteSpan data, usize start, usize end, WebmParsed& out) {
+void ParseTracksElement(ByteSpan data, usize start, usize end, WebmParsed& out) {
     usize tp = start;
     while (tp < end) {
         EbmlElem tel{};
-        if (!read_ebml_elem(data, tp, tel)) break;
+        if (!ReadEbmlElem(data, tp, tel)) break;
         const usize ts = tp + tel.header_len;
-        const usize te = ebml_elem_end(end, ts, tel);
+        const usize te = EbmlElemEnd(end, ts, tel);
         if (tel.id == 0xAEu) {
-            parse_track_entry(data.subspan(ts, te - ts), out);
+            ParseTrackEntry(data.subspan(ts, te - ts), out);
         }
         tp = te;
     }
 }
 
-void parse_block_group(ByteSpan data, usize start, usize end, WebmParsed& out) {
+void ParseBlockGroup(ByteSpan data, usize start, usize end, WebmParsed& out) {
     usize bp = start;
     while (bp < end) {
         EbmlElem bel{};
-        if (!read_ebml_elem(data, bp, bel)) break;
+        if (!ReadEbmlElem(data, bp, bel)) break;
         const usize bs = bp + bel.header_len;
-        const usize be = ebml_elem_end(end, bs, bel);
+        const usize be = EbmlElemEnd(end, bs, bel);
         if (bel.id == 0xA1u) { // Block
-            collect_block_packet(data, bs, be - bs, out);
+            CollectBlockPacket(data, bs, be - bs, out);
         }
         bp = be;
     }
 }
 
-void parse_cluster_element(ByteSpan data, usize start, usize end, WebmParsed& out) {
+void ParseClusterElement(ByteSpan data, usize start, usize end, WebmParsed& out) {
     usize cp = start;
     while (cp < end) {
         EbmlElem cel{};
-        if (!read_ebml_elem(data, cp, cel)) break;
+        if (!ReadEbmlElem(data, cp, cel)) break;
         const usize cs = cp + cel.header_len;
-        const usize ce = ebml_elem_end(end, cs, cel);
+        const usize ce = EbmlElemEnd(end, cs, cel);
         if (cel.id == 0xA3u) { // SimpleBlock
-            collect_block_packet(data, cs, ce - cs, out);
+            CollectBlockPacket(data, cs, ce - cs, out);
         } else if (cel.id == 0xA0u) { // BlockGroup
-            parse_block_group(data, cs, ce, out);
+            ParseBlockGroup(data, cs, ce, out);
         }
         cp = ce;
     }
@@ -249,27 +249,27 @@ void parse_cluster_element(ByteSpan data, usize start, usize end, WebmParsed& ou
 
 } // namespace
 
-bool parse_webm_container(ByteSpan data, WebmParsed& out) {
+bool ParseWebmContainer(ByteSpan data, WebmParsed& out) {
     if (data.size() < 16u) return false;
     EbmlElem ebml{};
-    if (!read_ebml_elem(data, 0u, ebml) || ebml.id != 0x1A45DFA3u) return false;
+    if (!ReadEbmlElem(data, 0u, ebml) || ebml.id != 0x1A45DFA3u) return false;
     usize pos = ebml.header_len + static_cast<usize>(ebml.data_size);
     if (pos >= data.size()) return false;
 
     EbmlElem seg{};
-    if (!read_ebml_elem(data, pos, seg) || seg.id != 0x18538067u) return false;
+    if (!ReadEbmlElem(data, pos, seg) || seg.id != 0x18538067u) return false;
     pos += seg.header_len;
-    const usize seg_end = ebml_elem_end(data.size(), pos, seg);
+    const usize seg_end = EbmlElemEnd(data.size(), pos, seg);
 
     while (pos < seg_end) {
         EbmlElem el{};
-        if (!read_ebml_elem(data, pos, el)) break;
+        if (!ReadEbmlElem(data, pos, el)) break;
         const usize start = pos + el.header_len;
-        const usize end = ebml_elem_end(seg_end, start, el);
+        const usize end = EbmlElemEnd(seg_end, start, el);
         if (el.id == 0x1654AE6Bu) { // Tracks
-            parse_tracks_element(data, start, end, out);
+            ParseTracksElement(data, start, end, out);
         } else if (el.id == 0x1F43B675u) { // Cluster
-            parse_cluster_element(data, start, end, out);
+            ParseClusterElement(data, start, end, out);
         }
         pos = end;
     }

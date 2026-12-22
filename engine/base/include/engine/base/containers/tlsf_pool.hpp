@@ -25,23 +25,23 @@ public:
     TLSFPool(const TLSFPool&) = delete;
     TLSFPool& operator=(const TLSFPool&) = delete;
 
-    [[nodiscard]] void* alloc(usize size, usize align = alignof(std::max_align_t)) noexcept;
-    void free(void* ptr) noexcept;
+    [[nodiscard]] void* Alloc(usize size, usize align = alignof(std::max_align_t)) noexcept;
+    void Free(void* ptr) noexcept;
 
-    [[nodiscard]] size_type size() const noexcept { return live_blocks_; }
-    [[nodiscard]] bool empty() const noexcept { return live_blocks_ == 0u; }
-    [[nodiscard]] size_type capacity() const noexcept { return capacity_; }
-    [[nodiscard]] size_type max_size() const noexcept { return capacity_; }
-    [[nodiscard]] usize capacity_bytes() const noexcept { return capacity_; }
-    [[nodiscard]] usize used_bytes() const noexcept { return used_bytes_; }
-    [[nodiscard]] usize live_blocks() const noexcept { return live_blocks_; }
+    [[nodiscard]] size_type size() const noexcept { return m_live_blocks; }
+    [[nodiscard]] bool empty() const noexcept { return m_live_blocks == 0u; }
+    [[nodiscard]] size_type capacity() const noexcept { return m_capacity; }
+    [[nodiscard]] size_type MaxSize() const noexcept { return m_capacity; }
+    [[nodiscard]] usize CapacityBytes() const noexcept { return m_capacity; }
+    [[nodiscard]] usize UsedBytes() const noexcept { return m_used_bytes; }
+    [[nodiscard]] usize LiveBlocks() const noexcept { return m_live_blocks; }
 
 private:
     // Only a MemoryContext may defer storage until a staging pool is needed.
     friend class MemoryContext;
     struct Deferred {};
     TLSFPool(usize capacity_bytes, Deferred) noexcept;
-    void initialize();
+    void Initialize();
 
     struct BlockHeader {
         BlockHeader* prev_phys = nullptr;
@@ -50,16 +50,16 @@ private:
         BlockHeader* prev_free = nullptr;
 
         [[nodiscard]] usize size() const noexcept { return size_flags & ~usize{3}; }
-        [[nodiscard]] bool is_free() const noexcept { return (size_flags & usize{1}) != 0; }
-        [[nodiscard]] bool prev_is_free() const noexcept { return (size_flags & usize{2}) != 0; }
-        void set_size(usize s) noexcept { size_flags = (s & ~usize{3}) | (size_flags & usize{3}); }
-        void set_free(bool f) noexcept {
+        [[nodiscard]] bool IsFree() const noexcept { return (size_flags & usize{1}) != 0; }
+        [[nodiscard]] bool PrevIsFree() const noexcept { return (size_flags & usize{2}) != 0; }
+        void SetSize(usize s) noexcept { size_flags = (s & ~usize{3}) | (size_flags & usize{3}); }
+        void SetFree(bool f) noexcept {
             if (f)
                 size_flags |= usize{1};
             else
                 size_flags &= ~usize{1};
         }
-        void set_prev_free(bool f) noexcept {
+        void SetPrevFree(bool f) noexcept {
             if (f)
                 size_flags |= usize{2};
             else
@@ -67,23 +67,23 @@ private:
         }
     };
 
-    static void mapping_insert(usize size, u32& fl, u32& sl) noexcept;
-    static void mapping_search(usize size, u32& fl, u32& sl) noexcept;
+    static void MappingInsert(usize size, u32& fl, u32& sl) noexcept;
+    static void MappingSearch(usize size, u32& fl, u32& sl) noexcept;
 
-    void insert_free_block(BlockHeader* block) noexcept;
-    void remove_free_block(BlockHeader* block) noexcept;
-    [[nodiscard]] BlockHeader* search_suitable_block(u32& fl, u32& sl) noexcept;
-    [[nodiscard]] static BlockHeader* next_phys(BlockHeader* block) noexcept;
+    void InsertFreeBlock(BlockHeader* block) noexcept;
+    void RemoveFreeBlock(BlockHeader* block) noexcept;
+    [[nodiscard]] BlockHeader* SearchSuitableBlock(u32& fl, u32& sl) noexcept;
+    [[nodiscard]] static BlockHeader* NextPhys(BlockHeader* block) noexcept;
 
-    std::vector<byte> storage_;
-    byte* base_ = nullptr;
-    usize capacity_ = 0;
-    usize used_bytes_ = 0;
-    usize live_blocks_ = 0;
+    std::vector<byte> m_storage;
+    byte* m_base = nullptr;
+    usize m_capacity = 0;
+    usize m_used_bytes = 0;
+    usize m_live_blocks = 0;
 
-    u32 fl_bitmap_ = 0;
-    std::array<u32, kFlIndexMax> sl_bitmap_{};
-    std::array<std::array<BlockHeader*, kSlIndexCount>, kFlIndexMax> blocks_{};
+    u32 m_fl_bitmap = 0;
+    std::array<u32, kFlIndexMax> m_sl_bitmap{};
+    std::array<std::array<BlockHeader*, kSlIndexCount>, kFlIndexMax> m_blocks{};
 };
 
 } // namespace core

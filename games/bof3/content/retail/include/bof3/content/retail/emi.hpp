@@ -11,9 +11,9 @@ namespace bof3::retail {
 
 using namespace core;
 
-inline constexpr usize emi_header_size = 0x10;
-inline constexpr usize emi_toc_entry_size = 0x10;
-inline constexpr usize emi_sector_size = 0x800;
+inline constexpr usize kEmiHeaderSize = 0x10;
+inline constexpr usize kEmiTocEntrySize = 0x10;
+inline constexpr usize kEmiSectorSize = 0x800;
 
 struct EmiEntry {
     u64 offset = 0;
@@ -44,13 +44,13 @@ struct EmiRelocation {
     u32 ram_ptr;
 };
 
-EmiArchive parse_emi(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_emi(const EmiArchive& archive);
+EmiArchive ParseEmi(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeEmi(const EmiArchive& archive);
 
-void replace_emi_payload(EmiArchive& archive, usize index, std::span<const std::byte> payload);
-void relocate_emi_entry(EmiArchive& archive, usize index, u32 ram_ptr);
+void ReplaceEmiPayload(EmiArchive& archive, usize index, std::span<const std::byte> payload);
+void RelocateEmiEntry(EmiArchive& archive, usize index, u32 ram_ptr);
 
-std::vector<std::byte> rebuild_emi(std::span<const std::byte> original, std::span<const EmiReplacement> replacements,
-                                   std::span<const EmiRelocation> relocations = {});
+std::vector<std::byte> RebuildEmi(std::span<const std::byte> original, std::span<const EmiReplacement> replacements,
+                                  std::span<const EmiRelocation> relocations = {});
 
 } // namespace bof3::retail

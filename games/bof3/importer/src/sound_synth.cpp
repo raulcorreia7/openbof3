@@ -38,25 +38,25 @@ constexpr f64 kMaxMusicFrames = 256.0 * 1024.0 * 1024.0 / (static_cast<f64>(kSte
 
 class ScoreReader {
 public:
-    explicit ScoreReader(ByteSpan bytes) : bytes_(bytes) {}
+    explicit ScoreReader(ByteSpan bytes) : m_bytes(bytes) {}
 
-    u8 next() {
-        if (bytes_.empty()) throw std::runtime_error("incomplete sequence event");
-        const auto value = std::to_integer<u8>(bytes_.front());
-        bytes_ = bytes_.subspan(1u);
+    u8 Next() {
+        if (m_bytes.empty()) throw std::runtime_error("incomplete sequence event");
+        const auto value = std::to_integer<u8>(m_bytes.front());
+        m_bytes = m_bytes.subspan(1u);
         return value;
     }
 
     u8 data() {
-        const u8 value = next();
+        const u8 value = Next();
         if (value >= kMidiDataByteLimit) throw std::runtime_error("invalid sequence data byte");
         return value;
     }
 
-    u32 delta() {
+    u32 Delta() {
         u32 value = 0;
         for (i32 i = 0; i < kMidiVarLenMaxBytes; ++i) {
-            const u8 octet = next();
+            const u8 octet = Next();
             value = (value << kMidiVarLenShift) | (octet & kMidiVarLenMask);
             if (octet < kMidiDataByteLimit) return value;
         }
@@ -64,7 +64,7 @@ public:
     }
 
 private:
-    ByteSpan bytes_;
+    ByteSpan m_bytes;
 };
 
 struct Sequencer {
@@ -74,7 +74,7 @@ struct Sequencer {
     bool has_notes = false;
     bool reverb_used = false;
 
-    void apply_control(Channel& controls, u8 cc, u8 value) {
+    void ApplyControl(Channel& controls, u8 cc, u8 value) {
         if (cc == kMidiCcVolume) controls.volume = value;
         if (cc == kMidiCcPan) controls.pan = value;
         if (cc == kMidiCcReverb) {
@@ -83,20 +83,20 @@ struct Sequencer {
         }
     }
 
-    void apply_note(const Bank* bank, Channel& controls, u8 channel, u8 key, u8 velocity, u8 kind) {
+    void ApplyNote(const Bank* bank, Channel& controls, u8 channel, u8 key, u8 velocity, u8 kind) {
         for (auto& voice : voices) {
             if (voice.channel == channel && voice.key == key) voice.releasing = true;
         }
         if (velocity != 0u && kind == kMidiStatusNoteOn) {
             has_notes = true;
-            if (bank) play_note(voices, *bank, controls, channel, key, velocity);
+            if (bank) PlayNote(voices, *bank, controls, channel, key, velocity);
         }
     }
 
-    bool event(const Bank* bank, ScoreReader& reader) {
-        u8 arg = reader.next();
+    bool Event(const Bank* bank, ScoreReader& reader) {
+        u8 arg = reader.Next();
         if (arg == kMidiMetaStatus) {
-            if (reader.next() == kMidiEndOfTrack && reader.next() == 0u) return false;
+            if (reader.Next() == kMidiEndOfTrack && reader.Next() == 0u) return false;
             throw std::runtime_error("unsupported sequence meta event");
         }
         if (arg >= kMidiStatusHighBit) {
@@ -112,9 +112,9 @@ struct Sequencer {
         }
         const u8 value = reader.data();
         if (kind == kMidiStatusNoteOff || kind == kMidiStatusNoteOn) {
-            apply_note(bank, controls, channel, arg, value, kind);
+            ApplyNote(bank, controls, channel, arg, value, kind);
         } else if (kind == kMidiStatusControl) {
-            apply_control(controls, arg, value);
+            ApplyControl(controls, arg, value);
         } else if (kind == kMidiStatusPitchBend) {
             controls.bend = (static_cast<f32>(value * kMidiDataByteLimit + arg) - kPitchBendCenter) / kPitchBendScale;
         } else {
@@ -124,7 +124,7 @@ struct Sequencer {
     }
 };
 
-void normalize_pcm(std::vector<f32>& out) {
+void NormalizePcm(std::vector<f32>& out) {
     if (out.empty()) throw std::runtime_error("empty music sequence");
     f32 peak = 0.0f;
     for (const f32 value : out) peak = std::max(peak, std::abs(value));
@@ -132,40 +132,40 @@ void normalize_pcm(std::vector<f32>& out) {
     for (auto& value : out) value /= peak;
 }
 
-void mix_segment(Sequencer& sequencer, SeqReverb& reverb, std::vector<f32>& reverb_bus, MutSpan<f32> segment) {
+void MixSegment(Sequencer& sequencer, SeqReverb& reverb, std::vector<f32>& reverb_bus, MutSpan<f32> segment) {
     MutSpan<f32> reverb_span{};
     if (sequencer.reverb_used) {
         reverb_bus.assign(segment.size(), 0.0f);
         reverb_span = MutSpan<f32>(reverb_bus);
     }
     for (auto& voice : sequencer.voices) {
-        if (!mix_voice(voice, segment, sequencer.channels[voice.channel], reverb_span)) voice.sample = nullptr;
+        if (!MixVoice(voice, segment, sequencer.channels[voice.channel], reverb_span)) voice.sample = nullptr;
     }
-    if (sequencer.reverb_used) reverb.process(segment, reverb_bus);
+    if (sequencer.reverb_used) reverb.Process(segment, reverb_bus);
     std::erase_if(sequencer.voices, [](const Voice& voice) { return !voice.sample; });
 }
 
 } // namespace
 
 // Many SEP slots carry only mixer setup. Use the same event parser as playback.
-bool has_notes(const Sequence& song) {
+bool HasNotes(const Sequence& song) {
     ScoreReader reader(song.score);
     Sequencer sequencer;
     do {
-        (void)reader.delta();
-        if (!sequencer.event(nullptr, reader)) return false;
+        (void)reader.Delta();
+        if (!sequencer.Event(nullptr, reader)) return false;
     } while (!sequencer.has_notes);
     return true;
 }
 
-AudioClip render_music(const DiscSource& disc, StrView path, u32 index) {
-    const auto archive = read_archive(disc, path);
-    const auto package = parse_sep(entry(archive, 0u, kEmiTypeSep));
+AudioClip RenderMusic(const DiscSource& disc, StrView path, u32 index) {
+    const auto archive = ReadArchive(disc, path);
+    const auto package = ParseSep(Entry(archive, 0u, kEmiTypeSep));
     const auto& song = package.sequences.at(index);
     // The first score in BGM019 uses programs 12/13 absent in its local bank.
     // The same score is also slot 2 in BGM108, paired with those instruments.
     const bool shared = path == kSharedBankPath && index == 0u;
-    const Bank bank = shared ? Bank(read_archive(disc, kSharedBankFallbackPath), 0u) : Bank(archive, 0u);
+    const Bank bank = shared ? Bank(ReadArchive(disc, kSharedBankFallbackPath), 0u) : Bank(archive, 0u);
     const f64 samples_per_tick =
         static_cast<f64>(song.microseconds_per_quarter) * kRate / (kMicrosecondsPerSecond * song.ticks_per_quarter);
     ScoreReader reader(song.score);
@@ -176,18 +176,18 @@ AudioClip render_music(const DiscSource& disc, StrView path, u32 index) {
     auto& out = music.pcm_interleaved;
     f64 frame = 0.0;
     do {
-        const u32 delta = reader.delta();
+        const u32 delta = reader.Delta();
         if (!out.empty() || !sequencer.voices.empty()) frame += delta * samples_per_tick;
         if (frame > kMaxMusicFrames) throw std::runtime_error("music exceeds PCM budget");
         const usize offset = out.size();
         out.resize(kStereoChannels * static_cast<usize>(frame));
-        if (out.size() != offset) mix_segment(sequencer, reverb, reverb_bus, MutSpan<f32>(out).subspan(offset));
-    } while (sequencer.event(&bank, reader));
-    normalize_pcm(out);
+        if (out.size() != offset) MixSegment(sequencer, reverb, reverb_bus, MutSpan<f32>(out).subspan(offset));
+    } while (sequencer.Event(&bank, reader));
+    NormalizePcm(out);
     return music;
 }
 
-AudioClip render_effect(const Sample& sample) {
+AudioClip RenderEffect(const Sample& sample) {
     AudioClip clip;
     const usize frames = sample.pcm.size() * kRate / static_cast<usize>(kSpuRate);
     clip.pcm_interleaved.resize(kStereoChannels * frames);
@@ -197,14 +197,14 @@ AudioClip render_effect(const Sample& sample) {
     voice.left = 1.0f;
     voice.right = 1.0f;
     const Channel neutral{};
-    mix_voice(voice, clip.pcm_interleaved, neutral);
+    MixVoice(voice, clip.pcm_interleaved, neutral);
     return clip;
 }
 
 // A type-8 cue selects one or more adjacent VAB tones. Its low key is
 // the played note. Preserve the relative pitch, volume and pan of each layer.
-AudioClip render_cue(const Bank& bank, const Cue& cue) {
-    const auto tones = bank.program_tones(cue.program);
+AudioClip RenderCue(const Bank& bank, const Cue& cue) {
+    const auto tones = bank.ProgramTones(cue.program);
     if (tones.empty()) throw std::runtime_error("invalid effect program");
     std::vector<Voice> voices;
     usize frames = 0;
@@ -229,7 +229,7 @@ AudioClip render_cue(const Bank& bank, const Cue& cue) {
     AudioClip clip;
     clip.pcm_interleaved.resize(kStereoChannels * frames);
     const Channel neutral{};
-    for (auto& voice : voices) mix_voice(voice, clip.pcm_interleaved, neutral);
+    for (auto& voice : voices) MixVoice(voice, clip.pcm_interleaved, neutral);
     return clip;
 }
 

@@ -36,7 +36,7 @@ struct Master {
     i64 intel_mod{};
     std::vector<MasterMilestone> milestones;
 
-    [[nodiscard]] StrView display_name() const noexcept { return name.empty() ? StrView{id} : StrView{name}; }
+    [[nodiscard]] StrView DisplayName() const noexcept { return name.empty() ? StrView{id} : StrView{name}; }
 };
 
 struct GeneResistance {
@@ -59,7 +59,7 @@ struct DragonGene {
     std::vector<i64> skills;
     std::vector<GeneResistance> resistances;
 
-    [[nodiscard]] StrView display_name() const noexcept { return name.empty() ? StrView{id} : StrView{name}; }
+    [[nodiscard]] StrView DisplayName() const noexcept { return name.empty() ? StrView{id} : StrView{name}; }
 };
 
 struct PartyMemberPrototype {
@@ -74,9 +74,9 @@ struct CampaignCatalog {
     std::vector<DragonGene> dragon_genes;
     std::vector<PartyMemberPrototype> party_members;
 
-    [[nodiscard]] const Master* find_master(StrView id) const noexcept;
-    [[nodiscard]] const DragonGene* find_dragon_gene(StrView id) const noexcept;
-    [[nodiscard]] const PartyMemberPrototype* find_party_member(StrView id) const noexcept;
+    [[nodiscard]] const Master* FindMaster(StrView id) const noexcept;
+    [[nodiscard]] const DragonGene* FindDragonGene(StrView id) const noexcept;
+    [[nodiscard]] const PartyMemberPrototype* FindPartyMember(StrView id) const noexcept;
     [[nodiscard]] bool empty() const noexcept;
 };
 
@@ -84,23 +84,23 @@ using CampaignCatalogIssues = std::vector<openbof::modding::ValidationIssue>;
 
 // Registers base field types before Stage 1 runs. Suffix-indexed milestone,
 // skill and resistance fields stay open for unlimited rows.
-void register_campaign_catalog_schemas(openbof::modding::PrototypeRegistry& prototypes);
+void RegisterCampaignCatalogSchemas(openbof::modding::PrototypeRegistry& prototypes);
 
 // Copies existing master, dragon_gene and party_member rows (retail content
 // catalog) into a Stage 1 registry so data.patch can amend them.
 [[nodiscard]] std::expected<void, CampaignCatalogIssues>
-seed_campaign_catalog(const sim::PrototypeDb& existing, openbof::modding::PrototypeRegistry& prototypes);
+SeedCampaignCatalog(const sim::PrototypeDb& existing, openbof::modding::PrototypeRegistry& prototypes);
 
 // Publishes Stage 1 campaign rows into an existing content catalog, keeping
 // unrelated categories and unmodified retail rows intact. Returns rows merged.
-usize merge_campaign_catalog(const openbof::modding::PrototypeRegistry& prototypes, sim::PrototypeDb& catalog);
+usize MergeCampaignCatalog(const openbof::modding::PrototypeRegistry& prototypes, sim::PrototypeDb& catalog);
 
 // Extracts typed BOF3 content from a prototype source. Any malformed record
 // rejects the whole import.
 [[nodiscard]] std::expected<CampaignCatalog, CampaignCatalogIssues>
-import_campaign_catalog(const sim::PrototypeDb& catalog);
+ImportCampaignCatalog(const sim::PrototypeDb& catalog);
 
 [[nodiscard]] std::expected<CampaignCatalog, CampaignCatalogIssues>
-import_campaign_catalog(const openbof::modding::PrototypeRegistry& prototypes);
+ImportCampaignCatalog(const openbof::modding::PrototypeRegistry& prototypes);
 
 } // namespace bof3

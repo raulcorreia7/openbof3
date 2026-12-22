@@ -12,31 +12,31 @@ using namespace openbof;
 using namespace openbof::modding;
 using namespace sim;
 
-PackManifest must_manifest(StrView toml_src) {
-    auto res = parse_pack_manifest(toml_src);
+PackManifest MustManifest(StrView toml_src) {
+    auto res = ParsePackManifest(toml_src);
     REQUIRE(res.has_value());
     return std::move(*res);
 }
 
-ModPackage make_package(StrView id, StrView control = {}, StrView dependency = {}) {
+ModPackage MakePackage(StrView id, StrView control = {}, StrView dependency = {}) {
     Str toml = "[pack]\nid = \"" + Str(id) + "\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"mod\"\n";
     if (!dependency.empty()) toml += "[dependencies]\n\"" + Str(dependency) + "\" = \"1.0.0\"\n";
     ModPackage pkg;
-    pkg.manifest = must_manifest(toml);
+    pkg.manifest = MustManifest(toml);
     pkg.control_luau = Str(control);
     return pkg;
 }
 
-usize live_entities(const SimWorld& world) {
-    const auto* storage = world.registry().storage<entt::entity>();
+usize LiveEntities(const SimWorld& world) {
+    const auto* storage = world.Registry().storage<entt::entity>();
     return storage != nullptr ? storage->free_list() : 0u;
 }
 
-f64 execute_rule(SimWorld& world, StrID pipe, f64 input) {
-    auto* pipeline = world.rules().find<LuauRuleContext>(pipe);
+f64 ExecuteRule(SimWorld& world, StrID pipe, f64 input) {
+    auto* pipeline = world.Rules().find<LuauRuleContext>(pipe);
     REQUIRE(pipeline != nullptr);
     LuauRuleContext ctx{input, "test", {}};
-    REQUIRE(pipeline->execute(ctx));
+    REQUIRE(pipeline->Execute(ctx));
     return ctx.value;
 }
 
@@ -44,31 +44,31 @@ f64 execute_rule(SimWorld& world, StrID pipe, f64 input) {
 
 TEST_CASE("transaction: failed stage2 batch rolls back effects and keeps prior active registrations") {
     SimWorld world;
-    auto& registry = world.registry();
+    auto& registry = world.Registry();
 
     u32 native_runs = 0;
-    REQUIRE(world.scheduler().try_register_system(SimPhase::Sim, "native.sys"_id,
-                                                  [&](entt::registry&, f64) { ++native_runs; }));
+    REQUIRE(world.Scheduler().TryRegisterSystem(SimPhase::Sim, "native.sys"_id,
+                                                [&](entt::registry&, f64) { ++native_runs; }));
 
-    auto& native_pipe = world.rules().get_or_create<LuauRuleContext>("txn.pipe"_id);
-    native_pipe.add_rule("shared"_id, RuleStage::Resolve, 0, [](LuauRuleContext& ctx, bool&) { ctx.value += 1.0; });
+    auto& native_pipe = world.Rules().GetOrCreate<LuauRuleContext>("txn.pipe"_id);
+    native_pipe.AddRule("shared"_id, RuleStage::Resolve, 0, [](LuauRuleContext& ctx, bool&) { ctx.value += 1.0; });
 
     const entt::entity native_entity = registry.create();
     registry.emplace<Transform>(native_entity, Transform{Vec3{1.0f, 2.0f, 3.0f}});
     const entt::entity native_target = registry.create();
-    world.relations().set_exclusive(native_entity, "linked"_id, native_target, "main"_id);
+    world.Relations().SetExclusive(native_entity, "linked"_id, native_target, "main"_id);
 
     std::vector<f64> native_events;
-    auto native_sub = world.event_bus().subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
+    auto native_sub = world.EventsBus().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
         if (ev.name == "txn.event"_id) native_events.push_back(ev.payload);
     });
     u32 prior_ticks = 0;
-    auto prior_tick_sub = world.event_bus().subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
+    auto prior_tick_sub = world.EventsBus().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
         if (ev.name == "prior.tick"_id) ++prior_ticks;
     });
 
     TwoStageModLoader prior{world};
-    auto prior_pkg = make_package("prior.mod", R"luau(
+    auto prior_pkg = MakePackage("prior.mod", R"luau(
         saves.set("marker", "prior")
         systems.register("Sim", "prior.mod.sys", function(dt)
             events.emit("prior.tick", 1)
@@ -80,21 +80,21 @@ TEST_CASE("transaction: failed stage2 batch rolls back effects and keeps prior a
             saves.set("seen", tostring(payload))
         end)
     )luau");
-    auto prior_loaded = prior.load_all({prior_pkg});
+    auto prior_loaded = prior.LoadAll({prior_pkg});
     REQUIRE_MESSAGE(prior_loaded.has_value(), (prior_loaded ? "" : prior_loaded.error().message.c_str()));
-    CHECK(prior.stage() == ModLoaderStage::Stage2Active);
-    CHECK(execute_rule(world, "txn.pipe"_id, 5.0) == doctest::Approx(16.0));
-    world.events().flush();
+    CHECK(prior.Stage() == ModLoaderStage::Stage2Active);
+    CHECK(ExecuteRule(world, "txn.pipe"_id, 5.0) == doctest::Approx(16.0));
+    world.Events().Flush();
     CHECK(native_events.empty());
     CHECK(prior_ticks == 0u);
 
-    const auto baseline_saves = world.mod_saves().blobs;
-    const usize baseline_entities = live_entities(world);
+    const auto baseline_saves = world.ModSaves().blobs;
+    const usize baseline_entities = LiveEntities(world);
     const usize baseline_transforms = registry.view<Transform>().size();
-    const usize baseline_subs = world.events().subscription_count();
+    const usize baseline_subs = world.Events().SubscriptionCount();
 
     TwoStageModLoader failing{world};
-    auto good_pkg = make_package("batch.good", R"luau(
+    auto good_pkg = MakePackage("batch.good", R"luau(
         saves.set("good", "yes")
         local e = ecs.create()
         ecs.set_transform(e, vector.create(1, 1, 1))
@@ -131,22 +131,22 @@ TEST_CASE("transaction: failed stage2 batch rolls back effects and keeps prior a
         events.emit("txn.event", 41)
         error("stage2 body failure after effects")
     )luau";
-    auto fail_pkg = make_package("batch.fail", fail_script, "batch.good");
+    auto fail_pkg = MakePackage("batch.fail", fail_script, "batch.good");
 
-    auto failed = failing.load_all({fail_pkg, good_pkg});
+    auto failed = failing.LoadAll({fail_pkg, good_pkg});
     REQUIRE_FALSE(failed.has_value());
     CHECK(failed.error().message.contains("stage2 body failure after effects"));
-    CHECK(failing.stage() == ModLoaderStage::Stage1Frozen);
-    CHECK(failing.prototypes().is_frozen());
-    CHECK(failing.luau().prototypes().frozen());
+    CHECK(failing.Stage() == ModLoaderStage::Stage1Frozen);
+    CHECK(failing.Prototypes().IsFrozen());
+    CHECK(failing.Luau().Prototypes().Frozen());
 
-    CHECK(world.mod_saves().blobs == baseline_saves);
-    world.events().flush();
+    CHECK(world.ModSaves().blobs == baseline_saves);
+    world.Events().Flush();
     CHECK(native_events.empty());
-    CHECK(world.events().subscription_count() == baseline_subs);
-    CHECK(world.mod_saves().blobs == baseline_saves);
+    CHECK(world.Events().SubscriptionCount() == baseline_subs);
+    CHECK(world.ModSaves().blobs == baseline_saves);
 
-    CHECK(live_entities(world) == baseline_entities);
+    CHECK(LiveEntities(world) == baseline_entities);
     CHECK(registry.view<Transform>().size() == baseline_transforms);
     CHECK(registry.valid(native_entity));
     CHECK(registry.valid(native_target));
@@ -154,65 +154,65 @@ TEST_CASE("transaction: failed stage2 batch rolls back effects and keeps prior a
     CHECK(registry.get<Transform>(native_entity).position.x == doctest::Approx(1.0f));
     CHECK(registry.get<Transform>(native_entity).position.y == doctest::Approx(2.0f));
     CHECK(registry.get<Transform>(native_entity).position.z == doctest::Approx(3.0f));
-    CHECK(world.relations().get_exclusive(native_entity, "linked"_id, "main"_id) == native_target);
-    CHECK(world.relations().get_multi(native_entity, "leaked.multi"_id).empty());
-    CHECK(world.dynamic_storage().schema("LeakedComp"_id) == nullptr);
-    CHECK(world.reflection().find("LeakedComp"_id) == nullptr);
+    CHECK(world.Relations().GetExclusive(native_entity, "linked"_id, "main"_id) == native_target);
+    CHECK(world.Relations().GetMulti(native_entity, "leaked.multi"_id).empty());
+    CHECK(world.DynamicStorage().FindSchema("LeakedComp"_id) == nullptr);
+    CHECK(world.Reflection().find("LeakedComp"_id) == nullptr);
 
-    CHECK(execute_rule(world, "txn.pipe"_id, 5.0) == doctest::Approx(16.0));
-    CHECK(world.rules().find<LuauRuleContext>("batch.pipe"_id) == nullptr);
-    CHECK_FALSE(world.scheduler().disable_system("batch.good.sys"_id));
-    CHECK_FALSE(world.scheduler().disable_system("batch.fail.sys"_id));
+    CHECK(ExecuteRule(world, "txn.pipe"_id, 5.0) == doctest::Approx(16.0));
+    CHECK(world.Rules().find<LuauRuleContext>("batch.pipe"_id) == nullptr);
+    CHECK_FALSE(world.Scheduler().DisableSystem("batch.good.sys"_id));
+    CHECK_FALSE(world.Scheduler().DisableSystem("batch.fail.sys"_id));
 
     native_runs = 0;
     prior_ticks = 0;
-    world.tick(1.0 / 60.0);
+    world.Tick(1.0 / 60.0);
     CHECK(native_runs == 1u);
     CHECK(prior_ticks == 1u);
-    CHECK(world.mod_saves().blobs == baseline_saves);
+    CHECK(world.ModSaves().blobs == baseline_saves);
 }
 
 TEST_CASE("transaction: rollback preserves ambiguous hook and trigger ownership") {
     SimWorld world;
     TwoStageModLoader loader{world};
 
-    REQUIRE(loader.hooks()
-                .register_dynamic("txn.hook", {"shared", "mod_a", HookPhase::Main, 0},
-                                  [](HookPayload& payload) -> Expected<HookControl, Str> {
-                                      payload.value += 1;
-                                      return HookControl::Continue;
-                                  })
+    REQUIRE(loader.Hooks()
+                .RegisterDynamic("txn.hook", {"shared", "mod_a", HookPhase::Main, 0},
+                                 [](HookPayload& payload) -> Expected<HookControl, Str> {
+                                     payload.value += 1;
+                                     return HookControl::Continue;
+                                 })
                 .has_value());
-    REQUIRE(loader.hooks()
-                .register_dynamic("txn.hook", {"shared", "mod_b", HookPhase::Main, 0},
-                                  [](HookPayload& payload) -> Expected<HookControl, Str> {
-                                      payload.value += 2;
-                                      return HookControl::Continue;
-                                  })
+    REQUIRE(loader.Hooks()
+                .RegisterDynamic("txn.hook", {"shared", "mod_b", HookPhase::Main, 0},
+                                 [](HookPayload& payload) -> Expected<HookControl, Str> {
+                                     payload.value += 2;
+                                     return HookControl::Continue;
+                                 })
                 .has_value());
     u32 trigger_fires = 0;
-    REQUIRE(loader.triggers()
-                .register_trigger(TriggerSpec{"shared", "mod_a", "txn.trigger"}, TriggerCondition::always(),
-                                  [&](TriggerContext&) { ++trigger_fires; })
+    REQUIRE(loader.Triggers()
+                .RegisterTrigger(TriggerSpec{"shared", "mod_a", "txn.trigger"}, TriggerCondition::Always(),
+                                 [&](TriggerContext&) { ++trigger_fires; })
                 .has_value());
-    REQUIRE(loader.triggers()
-                .register_trigger(TriggerSpec{"shared", "mod_b", "txn.trigger"}, TriggerCondition::always(),
-                                  [&](TriggerContext&) { ++trigger_fires; })
+    REQUIRE(loader.Triggers()
+                .RegisterTrigger(TriggerSpec{"shared", "mod_b", "txn.trigger"}, TriggerCondition::Always(),
+                                 [&](TriggerContext&) { ++trigger_fires; })
                 .has_value());
-    CHECK_FALSE(loader.hooks().unregister("txn.hook", "shared"));
-    CHECK_FALSE(loader.hooks().set_enabled("txn.hook", "shared", false));
-    CHECK_FALSE(loader.triggers().unregister("shared"));
-    CHECK_FALSE(loader.triggers().set_enabled("shared", false));
-    CHECK(loader.hooks().handler_count("txn.hook") == 2u);
-    CHECK(loader.triggers().count() == 2u);
+    CHECK_FALSE(loader.Hooks().Unregister("txn.hook", "shared"));
+    CHECK_FALSE(loader.Hooks().SetEnabled("txn.hook", "shared", false));
+    CHECK_FALSE(loader.Triggers().Unregister("shared"));
+    CHECK_FALSE(loader.Triggers().SetEnabled("shared", false));
+    CHECK(loader.Hooks().HandlerCount("txn.hook") == 2u);
+    CHECK(loader.Triggers().Count() == 2u);
 
     HookPayload before{};
-    CHECK(loader.hooks().dispatch_dynamic("txn.hook", before).ok());
+    CHECK(loader.Hooks().DispatchDynamic("txn.hook", before).Ok());
     CHECK(before.value == doctest::Approx(3.0));
-    CHECK(loader.triggers().fire("txn.trigger").fired_count == 2u);
+    CHECK(loader.Triggers().Fire("txn.trigger").fired_count == 2u);
     CHECK(trigger_fires == 2u);
 
-    auto failed = loader.load_all({make_package("mod_a", R"luau(
+    auto failed = loader.LoadAll({MakePackage("mod_a", R"luau(
         saves.set("leak", "yes")
         rules.add("leak.pipe", "leak_rule", "resolve", 0, function(v, cancelled)
             return v + 1, cancelled
@@ -222,40 +222,40 @@ TEST_CASE("transaction: rollback preserves ambiguous hook and trigger ownership"
     )luau")});
     REQUIRE_FALSE(failed.has_value());
     CHECK(failed.error().message.contains("rollback after effects"));
-    CHECK(loader.stage() == ModLoaderStage::Stage1Frozen);
+    CHECK(loader.Stage() == ModLoaderStage::Stage1Frozen);
 
-    CHECK(loader.hooks().handler_count("txn.hook") == 2u);
-    CHECK(loader.triggers().count() == 2u);
-    CHECK_FALSE(loader.hooks().unregister("txn.hook", "shared"));
-    CHECK_FALSE(loader.triggers().unregister("shared"));
+    CHECK(loader.Hooks().HandlerCount("txn.hook") == 2u);
+    CHECK(loader.Triggers().Count() == 2u);
+    CHECK_FALSE(loader.Hooks().Unregister("txn.hook", "shared"));
+    CHECK_FALSE(loader.Triggers().Unregister("shared"));
     HookPayload after{};
-    CHECK(loader.hooks().dispatch_dynamic("txn.hook", after).ok());
+    CHECK(loader.Hooks().DispatchDynamic("txn.hook", after).Ok());
     CHECK(after.value == doctest::Approx(3.0));
-    CHECK(loader.triggers().fire("txn.trigger").fired_count == 2u);
+    CHECK(loader.Triggers().Fire("txn.trigger").fired_count == 2u);
     CHECK(trigger_fires == 4u);
-    CHECK(world.mod_saves().get("mod_a") == std::nullopt);
-    CHECK(world.rules().find<LuauRuleContext>("leak.pipe"_id) == nullptr);
-    CHECK(live_entities(world) == 0u);
+    CHECK(world.ModSaves().get("mod_a") == std::nullopt);
+    CHECK(world.Rules().find<LuauRuleContext>("leak.pipe"_id) == nullptr);
+    CHECK(LiveEntities(world) == 0u);
 }
 
 TEST_CASE("transaction: successful stage2 commit, reload, and reset teardown") {
     SimWorld world;
     u32 native_runs = 0;
-    REQUIRE(world.scheduler().try_register_system(SimPhase::Sim, "native.sys"_id,
-                                                  [&](entt::registry&, f64) { ++native_runs; }));
-    const entt::entity native_entity = world.registry().create();
-    world.registry().emplace<Transform>(native_entity, Transform{Vec3{0.0f, 0.0f, 0.0f}});
+    REQUIRE(world.Scheduler().TryRegisterSystem(SimPhase::Sim, "native.sys"_id,
+                                                [&](entt::registry&, f64) { ++native_runs; }));
+    const entt::entity native_entity = world.Registry().create();
+    world.Registry().emplace<Transform>(native_entity, Transform{Vec3{0.0f, 0.0f, 0.0f}});
 
     std::vector<f64> live_ticks;
     std::vector<f64> live_owns;
-    auto sub = world.event_bus().subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
+    auto sub = world.EventsBus().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
         if (ev.name == "live.tick"_id) live_ticks.push_back(ev.payload);
         if (ev.name == "live.own"_id) live_owns.push_back(ev.payload);
     });
-    const usize baseline_subs = world.events().subscription_count();
+    const usize baseline_subs = world.Events().SubscriptionCount();
 
     TwoStageModLoader loader{world};
-    auto pkg = make_package("live.mod", R"luau(
+    auto pkg = MakePackage("live.mod", R"luau(
         saves.set("phase", "v1")
         local e = ecs.create()
         ecs.set_transform(e, vector.create(4, 5, 6))
@@ -275,54 +275,54 @@ TEST_CASE("transaction: successful stage2 commit, reload, and reset teardown") {
         end)
         events.emit("live.event", 3)
     )luau");
-    auto loaded = loader.load_all({pkg});
+    auto loaded = loader.LoadAll({pkg});
     REQUIRE_MESSAGE(loaded.has_value(), (loaded ? "" : loaded.error().message.c_str()));
-    CHECK(loader.stage() == ModLoaderStage::Stage2Active);
+    CHECK(loader.Stage() == ModLoaderStage::Stage2Active);
     CHECK(loaded->stage2.control_scripts_executed == 1u);
-    CHECK(live_entities(world) == 2u);
-    CHECK(world.registry().view<Transform>().size() == 2u);
-    CHECK(world.dynamic_storage().schema("LiveComp"_id) != nullptr);
-    CHECK(world.reflection().find("LiveComp"_id) != nullptr);
-    CHECK(world.dynamic_storage().count("LiveComp"_id) == 1u);
-    CHECK(execute_rule(world, "live.pipe"_id, 10.0) == doctest::Approx(15.0));
-    world.events().flush();
+    CHECK(LiveEntities(world) == 2u);
+    CHECK(world.Registry().view<Transform>().size() == 2u);
+    CHECK(world.DynamicStorage().FindSchema("LiveComp"_id) != nullptr);
+    CHECK(world.Reflection().find("LiveComp"_id) != nullptr);
+    CHECK(world.DynamicStorage().Count("LiveComp"_id) == 1u);
+    CHECK(ExecuteRule(world, "live.pipe"_id, 10.0) == doctest::Approx(15.0));
+    world.Events().Flush();
 
     native_runs = 0;
-    world.tick(1.0 / 60.0);
+    world.Tick(1.0 / 60.0);
     CHECK(native_runs == 0u);
     REQUIRE(live_ticks.size() == 1u);
     CHECK(live_ticks[0] == doctest::Approx(1.0));
     REQUIRE(live_owns.size() == 1u);
     CHECK(live_owns[0] == doctest::Approx(2.0));
 
-    REQUIRE(loader.hooks()
-                .register_dynamic("live.hook", {"shared", "live.mod", HookPhase::Main, 0},
-                                  [](HookPayload& payload) -> Expected<HookControl, Str> {
-                                      payload.value += 10;
-                                      return HookControl::Continue;
-                                  })
+    REQUIRE(loader.Hooks()
+                .RegisterDynamic("live.hook", {"shared", "live.mod", HookPhase::Main, 0},
+                                 [](HookPayload& payload) -> Expected<HookControl, Str> {
+                                     payload.value += 10;
+                                     return HookControl::Continue;
+                                 })
                 .has_value());
-    REQUIRE(loader.hooks()
-                .register_dynamic("live.hook", {"shared", "native", HookPhase::Main, 0},
-                                  [](HookPayload& payload) -> Expected<HookControl, Str> {
-                                      payload.value += 20;
-                                      return HookControl::Continue;
-                                  })
+    REQUIRE(loader.Hooks()
+                .RegisterDynamic("live.hook", {"shared", "native", HookPhase::Main, 0},
+                                 [](HookPayload& payload) -> Expected<HookControl, Str> {
+                                     payload.value += 20;
+                                     return HookControl::Continue;
+                                 })
                 .has_value());
-    REQUIRE(loader.triggers()
-                .register_trigger(TriggerSpec{"shared", "live.mod", "live.trigger"}, TriggerCondition::always(),
-                                  [](TriggerContext&) {})
+    REQUIRE(loader.Triggers()
+                .RegisterTrigger(TriggerSpec{"shared", "live.mod", "live.trigger"}, TriggerCondition::Always(),
+                                 [](TriggerContext&) {})
                 .has_value());
-    REQUIRE(loader.triggers()
-                .register_trigger(TriggerSpec{"shared", "native", "live.trigger"}, TriggerCondition::always(),
-                                  [](TriggerContext&) {})
+    REQUIRE(loader.Triggers()
+                .RegisterTrigger(TriggerSpec{"shared", "native", "live.trigger"}, TriggerCondition::Always(),
+                                 [](TriggerContext&) {})
                 .has_value());
-    CHECK_FALSE(loader.hooks().unregister("live.hook", "shared"));
-    CHECK(loader.hooks().handler_count("live.hook") == 2u);
-    CHECK_FALSE(loader.triggers().unregister("shared"));
-    CHECK(loader.triggers().count() == 2u);
+    CHECK_FALSE(loader.Hooks().Unregister("live.hook", "shared"));
+    CHECK(loader.Hooks().HandlerCount("live.hook") == 2u);
+    CHECK_FALSE(loader.Triggers().Unregister("shared"));
+    CHECK(loader.Triggers().Count() == 2u);
 
-    auto reloaded = loader.reload_control("live.mod", R"luau(
+    auto reloaded = loader.ReloadControl("live.mod", R"luau(
         assert(saves.get("event_seen") == "3")
         assert(saves.get("phase") == "v1")
         saves.set("phase", "v2")
@@ -331,70 +331,70 @@ TEST_CASE("transaction: successful stage2 commit, reload, and reset teardown") {
         end)
     )luau");
     REQUIRE_MESSAGE(reloaded.has_value(), (reloaded.has_value() ? "" : reloaded.error().message.c_str()));
-    CHECK(execute_rule(world, "live.pipe"_id, 10.0) == doctest::Approx(19.0));
-    CHECK(loader.hooks().handler_count("live.hook") == 1u);
+    CHECK(ExecuteRule(world, "live.pipe"_id, 10.0) == doctest::Approx(19.0));
+    CHECK(loader.Hooks().HandlerCount("live.hook") == 1u);
     HookPayload rem{};
-    CHECK(loader.hooks().dispatch_dynamic("live.hook", rem).ok());
+    CHECK(loader.Hooks().DispatchDynamic("live.hook", rem).Ok());
     CHECK(rem.value == doctest::Approx(20.0));
-    CHECK(loader.hooks().unregister("live.hook", "shared"));
-    CHECK(loader.hooks().handler_count("live.hook") == 0u);
-    CHECK(loader.triggers().count() == 1u);
-    CHECK(loader.triggers().fire("live.trigger").fired_count == 1u);
-    CHECK(loader.triggers().unregister("shared"));
-    CHECK(loader.triggers().count() == 0u);
+    CHECK(loader.Hooks().Unregister("live.hook", "shared"));
+    CHECK(loader.Hooks().HandlerCount("live.hook") == 0u);
+    CHECK(loader.Triggers().Count() == 1u);
+    CHECK(loader.Triggers().Fire("live.trigger").fired_count == 1u);
+    CHECK(loader.Triggers().Unregister("shared"));
+    CHECK(loader.Triggers().Count() == 0u);
 
     native_runs = 0;
     live_ticks.clear();
     live_owns.clear();
-    world.tick(1.0 / 60.0);
+    world.Tick(1.0 / 60.0);
     CHECK(native_runs == 1u);
     CHECK(live_ticks.empty());
     CHECK(live_owns.empty());
 
-    REQUIRE(loader.hooks()
-                .register_dynamic("reset.hook", {"keep", "live.mod", HookPhase::Main, 0},
-                                  [](HookPayload&) -> Expected<HookControl, Str> { return HookControl::Continue; })
+    REQUIRE(loader.Hooks()
+                .RegisterDynamic("reset.hook", {"keep", "live.mod", HookPhase::Main, 0},
+                                 [](HookPayload&) -> Expected<HookControl, Str> { return HookControl::Continue; })
                 .has_value());
-    REQUIRE(loader.triggers()
-                .register_trigger(TriggerSpec{"keep", "live.mod", "reset.trigger"}, TriggerCondition::always(),
-                                  [](TriggerContext&) {})
+    REQUIRE(loader.Triggers()
+                .RegisterTrigger(TriggerSpec{"keep", "live.mod", "reset.trigger"}, TriggerCondition::Always(),
+                                 [](TriggerContext&) {})
                 .has_value());
-    loader.reset();
-    CHECK(loader.stage() == ModLoaderStage::Idle);
-    CHECK(loader.prototypes().total_count() == 0u);
-    CHECK(loader.plan().order.empty());
-    CHECK(loader.hooks().handler_count("reset.hook") == 0u);
-    CHECK(loader.triggers().count() == 0u);
-    CHECK_FALSE(loader.merged_locale("en").has_value());
+    loader.Reset();
+    CHECK(loader.Stage() == ModLoaderStage::Idle);
+    CHECK(loader.Prototypes().TotalCount() == 0u);
+    CHECK(loader.Plan().order.empty());
+    CHECK(loader.Hooks().HandlerCount("reset.hook") == 0u);
+    CHECK(loader.Triggers().Count() == 0u);
+    CHECK_FALSE(loader.MergedLocale("en").has_value());
 
     native_runs = 0;
     live_ticks.clear();
     live_owns.clear();
-    world.tick(1.0 / 60.0);
+    world.Tick(1.0 / 60.0);
     CHECK(native_runs == 1u);
     CHECK(live_ticks.empty());
     CHECK(live_owns.empty());
-    if (auto* pipeline = world.rules().find<LuauRuleContext>("live.pipe"_id)) {
+    if (auto* pipeline = world.Rules().find<LuauRuleContext>("live.pipe"_id)) {
         LuauRuleContext ctx{10.0, "test", {}};
-        REQUIRE(pipeline->execute(ctx));
+        REQUIRE(pipeline->Execute(ctx));
         CHECK(ctx.value == doctest::Approx(10.0));
     }
-    CHECK(world.events().subscription_count() == baseline_subs);
-    const auto saved_after_reset = world.mod_saves().blobs;
-    world.events().enqueue(LuauNamedEvent{"live.event"_id, 5.0});
-    world.events().flush();
-    CHECK(world.mod_saves().blobs == saved_after_reset);
+    CHECK(world.Events().SubscriptionCount() == baseline_subs);
+    const auto saved_after_reset = world.ModSaves().blobs;
+    world.Events().Enqueue(LuauNamedEvent{"live.event"_id, 5.0});
+    world.Events().Flush();
+    CHECK(world.ModSaves().blobs == saved_after_reset);
 }
 
 TEST_CASE("transaction: failed load releases IDs for a clean retry") {
     SimWorld world;
     u32 system_ticks = 0;
-    auto sub = world.event_bus().subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
+    auto sub = world.EventsBus().Subscribe<LuauNamedEvent>([&](const LuauNamedEvent& ev) {
         if (ev.name == "reuse.sys"_id) ++system_ticks;
     });
 
     TwoStageModLoader loader{world};
-    auto failed = loader.load_all({make_package("reuse.mod", R"luau(
+    auto failed = loader.LoadAll({MakePackage("reuse.mod", R"luau(
         saves.set("attempt", "first")
         local e = ecs.create()
         ecs.set_transform(e, vector.create(2, 3, 4))
@@ -411,13 +411,13 @@ TEST_CASE("transaction: failed load releases IDs for a clean retry") {
     )luau")});
     REQUIRE_FALSE(failed.has_value());
     CHECK(failed.error().message.contains("first attempt failed after effects"));
-    CHECK(loader.stage() == ModLoaderStage::Stage1Frozen);
-    CHECK(live_entities(world) == 0u);
-    CHECK(world.rules().find<LuauRuleContext>("reuse.pipe"_id) == nullptr);
-    CHECK_FALSE(world.scheduler().disable_system("reuse.sys"_id));
-    CHECK_FALSE(world.mod_saves().get("reuse.mod").has_value());
+    CHECK(loader.Stage() == ModLoaderStage::Stage1Frozen);
+    CHECK(LiveEntities(world) == 0u);
+    CHECK(world.Rules().find<LuauRuleContext>("reuse.pipe"_id) == nullptr);
+    CHECK_FALSE(world.Scheduler().DisableSystem("reuse.sys"_id));
+    CHECK_FALSE(world.ModSaves().get("reuse.mod").has_value());
 
-    auto retried = loader.load_all({make_package("reuse.mod", R"luau(
+    auto retried = loader.LoadAll({MakePackage("reuse.mod", R"luau(
         saves.set("attempt", "second")
         local e = ecs.create()
         ecs.set_transform(e, vector.create(5, 6, 7))
@@ -432,13 +432,13 @@ TEST_CASE("transaction: failed load releases IDs for a clean retry") {
         end)
     )luau")});
     REQUIRE_MESSAGE(retried.has_value(), (retried ? "" : retried.error().message.c_str()));
-    CHECK(loader.stage() == ModLoaderStage::Stage2Active);
-    CHECK(execute_rule(world, "reuse.pipe"_id, 10.0) == doctest::Approx(13.0));
-    world.tick(1.0 / 60.0);
+    CHECK(loader.Stage() == ModLoaderStage::Stage2Active);
+    CHECK(ExecuteRule(world, "reuse.pipe"_id, 10.0) == doctest::Approx(13.0));
+    world.Tick(1.0 / 60.0);
     CHECK(system_ticks == 1u);
-    world.events().enqueue(LuauNamedEvent{"reuse.event"_id, 8.0});
-    world.events().flush();
-    const auto blob = world.mod_saves().get("reuse.mod");
+    world.Events().Enqueue(LuauNamedEvent{"reuse.event"_id, 8.0});
+    world.Events().Flush();
+    const auto blob = world.ModSaves().get("reuse.mod");
     REQUIRE(blob.has_value());
     const Str text(reinterpret_cast<const char*>(blob->data()), blob->size());
     CHECK(text.contains("reuse_seen"));
@@ -448,55 +448,55 @@ TEST_CASE("transaction: failed load releases IDs for a clean retry") {
 TEST_CASE("transaction: empty batch and no-control packs change nothing") {
     SimWorld world;
     u32 native_runs = 0;
-    REQUIRE(world.scheduler().try_register_system(SimPhase::Sim, "native.sys"_id,
-                                                  [&](entt::registry&, f64) { ++native_runs; }));
-    const entt::entity entity = world.registry().create();
-    world.registry().emplace<Transform>(entity, Transform{Vec3{2.0f, 3.0f, 4.0f}});
-    auto& native_pipe = world.rules().get_or_create<LuauRuleContext>("native.pipe"_id);
-    native_pipe.add_rule("base"_id, RuleStage::Resolve, 0, [](LuauRuleContext& ctx, bool&) { ctx.value += 2.0; });
-    const auto baseline_saves = world.mod_saves().blobs;
-    const usize baseline_entities = live_entities(world);
-    const usize baseline_subs = world.events().subscription_count();
+    REQUIRE(world.Scheduler().TryRegisterSystem(SimPhase::Sim, "native.sys"_id,
+                                                [&](entt::registry&, f64) { ++native_runs; }));
+    const entt::entity entity = world.Registry().create();
+    world.Registry().emplace<Transform>(entity, Transform{Vec3{2.0f, 3.0f, 4.0f}});
+    auto& native_pipe = world.Rules().GetOrCreate<LuauRuleContext>("native.pipe"_id);
+    native_pipe.AddRule("base"_id, RuleStage::Resolve, 0, [](LuauRuleContext& ctx, bool&) { ctx.value += 2.0; });
+    const auto baseline_saves = world.ModSaves().blobs;
+    const usize baseline_entities = LiveEntities(world);
+    const usize baseline_subs = world.Events().SubscriptionCount();
 
     TwoStageModLoader loader{world};
-    REQUIRE(loader.hooks()
-                .register_dynamic("native.hook", {"keep", "native", HookPhase::Main, 0},
-                                  [](HookPayload& payload) -> Expected<HookControl, Str> {
-                                      payload.value += 1;
-                                      return HookControl::Continue;
-                                  })
+    REQUIRE(loader.Hooks()
+                .RegisterDynamic("native.hook", {"keep", "native", HookPhase::Main, 0},
+                                 [](HookPayload& payload) -> Expected<HookControl, Str> {
+                                     payload.value += 1;
+                                     return HookControl::Continue;
+                                 })
                 .has_value());
-    REQUIRE(loader.triggers()
-                .register_trigger(TriggerSpec{"keep", "native", "native.event"}, TriggerCondition::always(),
-                                  [](TriggerContext&) {})
+    REQUIRE(loader.Triggers()
+                .RegisterTrigger(TriggerSpec{"keep", "native", "native.event"}, TriggerCondition::Always(),
+                                 [](TriggerContext&) {})
                 .has_value());
 
-    auto empty_batch = loader.load_all({});
+    auto empty_batch = loader.LoadAll({});
     REQUIRE_MESSAGE(empty_batch.has_value(), (empty_batch ? "" : empty_batch.error().message.c_str()));
-    CHECK(loader.stage() == ModLoaderStage::Stage2Active);
-    CHECK(loader.plan().order.empty());
-    CHECK(loader.prototypes().total_count() == 0u);
+    CHECK(loader.Stage() == ModLoaderStage::Stage2Active);
+    CHECK(loader.Plan().order.empty());
+    CHECK(loader.Prototypes().TotalCount() == 0u);
     CHECK(empty_batch->stage2.control_scripts_executed == 0u);
-    CHECK(live_entities(world) == baseline_entities);
-    CHECK(execute_rule(world, "native.pipe"_id, 10.0) == doctest::Approx(12.0));
-    CHECK(world.mod_saves().blobs == baseline_saves);
-    CHECK(world.events().subscription_count() == baseline_subs);
-    CHECK(loader.hooks().handler_count("native.hook") == 1u);
-    CHECK(loader.triggers().count() == 1u);
+    CHECK(LiveEntities(world) == baseline_entities);
+    CHECK(ExecuteRule(world, "native.pipe"_id, 10.0) == doctest::Approx(12.0));
+    CHECK(world.ModSaves().blobs == baseline_saves);
+    CHECK(world.Events().SubscriptionCount() == baseline_subs);
+    CHECK(loader.Hooks().HandlerCount("native.hook") == 1u);
+    CHECK(loader.Triggers().Count() == 1u);
     native_runs = 0;
-    world.tick(1.0 / 60.0);
+    world.Tick(1.0 / 60.0);
     CHECK(native_runs == 1u);
-    loader.reset();
-    CHECK(loader.stage() == ModLoaderStage::Idle);
+    loader.Reset();
+    CHECK(loader.Stage() == ModLoaderStage::Idle);
 
-    auto no_control = loader.load_all({make_package("empty.mod")});
+    auto no_control = loader.LoadAll({MakePackage("empty.mod")});
     REQUIRE_MESSAGE(no_control.has_value(), (no_control ? "" : no_control.error().message.c_str()));
     CHECK(no_control->stage2.control_scripts_executed == 0u);
-    CHECK(loader.stage() == ModLoaderStage::Stage2Active);
-    CHECK(live_entities(world) == baseline_entities);
-    CHECK(world.mod_saves().blobs == baseline_saves);
-    CHECK(world.events().subscription_count() == baseline_subs);
-    CHECK(execute_rule(world, "native.pipe"_id, 10.0) == doctest::Approx(12.0));
-    loader.reset();
-    CHECK(loader.stage() == ModLoaderStage::Idle);
+    CHECK(loader.Stage() == ModLoaderStage::Stage2Active);
+    CHECK(LiveEntities(world) == baseline_entities);
+    CHECK(world.ModSaves().blobs == baseline_saves);
+    CHECK(world.Events().SubscriptionCount() == baseline_subs);
+    CHECK(ExecuteRule(world, "native.pipe"_id, 10.0) == doctest::Approx(12.0));
+    loader.Reset();
+    CHECK(loader.Stage() == ModLoaderStage::Idle);
 }

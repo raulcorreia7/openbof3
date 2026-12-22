@@ -15,7 +15,7 @@ inline constexpr Vec3 kUp{0.0f, 1.0f, 0.0f};
 
 // --- 3. Tier 1 Compute Radiance Cascades GI ---
 
-void RadianceCascadesSolver::solve(const RadianceCascadesConfig& cfg, Span<const PointLight> lights,
+void RadianceCascadesSolver::Solve(const RadianceCascadesConfig& cfg, Span<const PointLight> lights,
                                    Span<const Vec4> emissives) {
     config = cfg;
     const u32 num_c = std::max<u32>(cfg.num_cascades, 1u);
@@ -49,7 +49,7 @@ void RadianceCascadesSolver::solve(const RadianceCascadesConfig& cfg, Span<const
 
                 for (const PointLight& pl : lights) {
                     const Vec3 d{pl.position.x - probe_pos.x, pl.position.y - probe_pos.y, pl.position.z - probe_pos.z};
-                    const f32 d2 = math::dot(d, d);
+                    const f32 d2 = math::Dot(d, d);
                     const f32 eff_r = std::max(pl.radius, reach);
                     if (d2 >= eff_r * eff_r) continue;
                     const f32 atten = 1.0f / (1.0f + d2 * 0.08f);
@@ -89,15 +89,15 @@ void RadianceCascadesSolver::solve(const RadianceCascadesConfig& cfg, Span<const
     }
 }
 
-Vec3 RadianceCascadesSolver::sample_irradiance(Vec3 world_pos) const noexcept {
+Vec3 RadianceCascadesSolver::SampleIrradiance(Vec3 world_pos) const noexcept {
     if (cascade_irradiance.empty() || cascade_irradiance[0].empty()) {
         return Vec3{0.0f};
     }
     const u32 px = std::max<u32>(config.base_probes_x, 1u);
     const u32 pz = std::max<u32>(config.base_probes_y, 1u);
-    const f32 u = math::saturate((world_pos.x - config.world_min.x) /
+    const f32 u = math::Saturate((world_pos.x - config.world_min.x) /
                                  std::max(config.world_max.x - config.world_min.x, kMinWorldSpan));
-    const f32 v = math::saturate((world_pos.z - config.world_min.z) /
+    const f32 v = math::Saturate((world_pos.z - config.world_min.z) /
                                  std::max(config.world_max.z - config.world_min.z, kMinWorldSpan));
     const u32 gx = std::min(static_cast<u32>(u * static_cast<f32>(px)), px - 1u);
     const u32 gz = std::min(static_cast<u32>(v * static_cast<f32>(pz)), pz - 1u);
@@ -106,8 +106,8 @@ Vec3 RadianceCascadesSolver::sample_irradiance(Vec3 world_pos) const noexcept {
 
 // --- 4. Tier 2 Hardware RTX Ray Queries ---
 
-RayQueryHit trace_ray_query(Vec3 origin, Vec3 dir, f32 max_t, Span<const SceneOccluder> occluders) noexcept {
-    const Vec3 d = math::safe_normalize(dir, kUp);
+RayQueryHit TraceRayQuery(Vec3 origin, Vec3 dir, f32 max_t, Span<const SceneOccluder> occluders) noexcept {
+    const Vec3 d = math::SafeNormalize(dir, kUp);
     RayQueryHit best;
     best.t = max_t;
 
@@ -123,7 +123,7 @@ RayQueryHit trace_ray_query(Vec3 origin, Vec3 dir, f32 max_t, Span<const SceneOc
 
         bool intersects = true;
         for (usize axis = 0u; axis < 3u; ++axis) {
-            if (near_zero(dv[axis], kRayDirEps)) {
+            if (NearZero(dv[axis], kRayDirEps)) {
                 if (o[axis] < bmin[axis] || o[axis] > bmax[axis]) {
                     intersects = false;
                     break;
@@ -159,19 +159,19 @@ RayQueryHit trace_ray_query(Vec3 origin, Vec3 dir, f32 max_t, Span<const SceneOc
     return best;
 }
 
-Vec3 evaluate_rtx_lighting(Vec3 world_pos, Vec3 normal, Vec3 view_dir, Vec3 sun_dir, Vec3 sun_color,
-                           const RtxConfig& rtx, Span<const SceneOccluder> occluders, Vec3 base_gi) noexcept {
-    const Vec3 n = math::safe_normalize(normal, kUp);
-    const Vec3 l = math::safe_normalize(sun_dir, kUp);
-    const Vec3 v = math::safe_normalize(view_dir, kUp);
+Vec3 EvaluateRtxLighting(Vec3 world_pos, Vec3 normal, Vec3 view_dir, Vec3 sun_dir, Vec3 sun_color, const RtxConfig& rtx,
+                         Span<const SceneOccluder> occluders, Vec3 base_gi) noexcept {
+    const Vec3 n = math::SafeNormalize(normal, kUp);
+    const Vec3 l = math::SafeNormalize(sun_dir, kUp);
+    const Vec3 v = math::SafeNormalize(view_dir, kUp);
 
     f32 sun_vis = 1.0f;
     if (rtx.rt_shadows) {
-        const RayQueryHit shadow_hit = trace_ray_query(world_pos, l, 128.0f, occluders);
+        const RayQueryHit shadow_hit = TraceRayQuery(world_pos, l, 128.0f, occluders);
         if (shadow_hit.hit) sun_vis = 0.0f;
     }
 
-    const f32 ndl = std::max(math::dot(n, l), 0.0f) * sun_vis;
+    const f32 ndl = std::max(math::Dot(n, l), 0.0f) * sun_vis;
     Vec3 out{
         base_gi.x + sun_color.x * ndl,
         base_gi.y + sun_color.y * ndl,
@@ -179,9 +179,9 @@ Vec3 evaluate_rtx_lighting(Vec3 world_pos, Vec3 normal, Vec3 view_dir, Vec3 sun_
     };
 
     if (rtx.rt_reflections) {
-        const f32 ndv = math::dot(n, v);
-        const Vec3 refl = math::safe_normalize(2.0f * ndv * n - v, kUp);
-        const RayQueryHit refl_hit = trace_ray_query(world_pos, refl, 64.0f, occluders);
+        const f32 ndv = math::Dot(n, v);
+        const Vec3 refl = math::SafeNormalize(2.0f * ndv * n - v, kUp);
+        const RayQueryHit refl_hit = TraceRayQuery(world_pos, refl, 64.0f, occluders);
         if (refl_hit.hit) {
             out.x += refl_hit.albedo.x * refl_hit.reflectivity;
             out.y += refl_hit.albedo.y * refl_hit.reflectivity;
@@ -190,7 +190,7 @@ Vec3 evaluate_rtx_lighting(Vec3 world_pos, Vec3 normal, Vec3 view_dir, Vec3 sun_
     }
 
     if (rtx.rt_assisted_gi) {
-        const RayQueryHit bounce = trace_ray_query(world_pos, n, 32.0f, occluders);
+        const RayQueryHit bounce = TraceRayQuery(world_pos, n, 32.0f, occluders);
         if (bounce.hit) {
             out.x += bounce.albedo.x * 0.25f;
             out.y += bounce.albedo.y * 0.25f;

@@ -12,96 +12,96 @@
 
 namespace bof3::retail::memcard_detail {
 
-inline constexpr u32 block_state_mask = 0xF0U;
-inline constexpr u32 block_state_in_use_mask = 0x50U;
-inline constexpr u32 broken_sector_word = 0xFFFFFFFFU;
-inline constexpr usize broken_sector_frame_begin = 16U;
-inline constexpr usize broken_sector_frame_end = 36U;
-inline constexpr usize test_sector_frame = 63U;
-inline constexpr usize checked_frame_count = 64U;
-inline constexpr usize dir_size_offset = 4U;
-inline constexpr usize dir_next_offset = 8U;
-inline constexpr usize dir_name_offset = 0x0AU;
-inline constexpr usize frame_checksum_offset = memcard_frame_size - 1U;
+inline constexpr u32 kBlockStateMask = 0xF0U;
+inline constexpr u32 kBlockStateInUseMask = 0x50U;
+inline constexpr u32 kBrokenSectorWord = 0xFFFFFFFFU;
+inline constexpr usize kBrokenSectorFrameBegin = 16U;
+inline constexpr usize kBrokenSectorFrameEnd = 36U;
+inline constexpr usize kTestSectorFrame = 63U;
+inline constexpr usize kCheckedFrameCount = 64U;
+inline constexpr usize kDirSizeOffset = 4U;
+inline constexpr usize kDirNextOffset = 8U;
+inline constexpr usize kDirNameOffset = 0x0AU;
+inline constexpr usize kFrameChecksumOffset = kMemcardFrameSize - 1U;
 
-inline u8 compute_frame_checksum(const std::byte* frame) noexcept {
+inline u8 ComputeFrameChecksum(const std::byte* frame) noexcept {
     u8 checksum = 0U;
-    for (usize i = 0; i < frame_checksum_offset; ++i) {
+    for (usize i = 0; i < kFrameChecksumOffset; ++i) {
         checksum = static_cast<u8>(checksum ^ std::to_integer<u8>(frame[i]));
     }
     return checksum;
 }
 
-inline void update_frame_checksum(std::byte* frame) noexcept {
-    frame[frame_checksum_offset] = std::byte{compute_frame_checksum(frame)};
+inline void UpdateFrameChecksum(std::byte* frame) noexcept {
+    frame[kFrameChecksumOffset] = std::byte{ComputeFrameChecksum(frame)};
 }
 
-inline bool frame_checksum_valid(std::span<const std::byte> card, usize frame_index) noexcept {
-    const std::byte* frame = card.data() + (frame_index * memcard_frame_size);
-    return std::to_integer<u8>(frame[frame_checksum_offset]) == compute_frame_checksum(frame);
+inline bool FrameChecksumValid(std::span<const std::byte> card, usize frame_index) noexcept {
+    const std::byte* frame = card.data() + (frame_index * kMemcardFrameSize);
+    return std::to_integer<u8>(frame[kFrameChecksumOffset]) == ComputeFrameChecksum(frame);
 }
 
-inline bool valid_directory_state(u32 state) noexcept {
-    const u32 masked = state & block_state_mask;
-    return masked == block_state_in_use_mask || masked == memcard_state_free;
+inline bool ValidDirectoryState(u32 state) noexcept {
+    const u32 masked = state & kBlockStateMask;
+    return masked == kBlockStateInUseMask || masked == kMemcardStateFree;
 }
 
-inline void write_le16(std::byte* dst, u16 value) noexcept {
+inline void WriteLe16(std::byte* dst, u16 value) noexcept {
     dst[0] = static_cast<std::byte>(value & 0xFFU);
     dst[1] = static_cast<std::byte>((value >> 8U) & 0xFFU);
 }
 
-inline void write_le32(std::byte* dst, u32 value) noexcept {
+inline void WriteLe32(std::byte* dst, u32 value) noexcept {
     for (u32 i = 0; i < 4U; ++i) {
         dst[i] = static_cast<std::byte>((value >> (i * 8U)) & 0xFFU);
     }
 }
 
-inline void write_dir_frame(std::byte* frame, u32 state, u32 size, u16 next, std::string_view name) noexcept {
-    std::memset(frame, 0, memcard_frame_size);
-    write_le32(frame, state);
-    write_le32(frame + dir_size_offset, size);
-    write_le16(frame + dir_next_offset, next);
-    const usize copy_size = std::min(name.size(), memcard_slot_name_bytes);
+inline void WriteDirFrame(std::byte* frame, u32 state, u32 size, u16 next, std::string_view name) noexcept {
+    std::memset(frame, 0, kMemcardFrameSize);
+    WriteLe32(frame, state);
+    WriteLe32(frame + kDirSizeOffset, size);
+    WriteLe16(frame + kDirNextOffset, next);
+    const usize copy_size = std::min(name.size(), kMemcardSlotNameBytes);
     if (copy_size > 0U) {
-        std::memcpy(frame + dir_name_offset, name.data(), copy_size);
+        std::memcpy(frame + kDirNameOffset, name.data(), copy_size);
     }
-    update_frame_checksum(frame);
+    UpdateFrameChecksum(frame);
 }
 
-inline void check_card_and_slot(usize card_bytes, u32 slot) {
-    if (card_bytes != memcard_size) {
+inline void CheckCardAndSlot(usize card_bytes, u32 slot) {
+    if (card_bytes != kMemcardSize) {
         throw std::invalid_argument("memory card image must be 131072 bytes");
     }
-    if (slot < 1U || slot > static_cast<u32>(memcard_slot_count)) {
+    if (slot < 1U || slot > static_cast<u32>(kMemcardSlotCount)) {
         throw std::out_of_range("memory card slot must be in range 1..15");
     }
 }
 
-inline MemCardSlotInfo parse_slot_frame(std::span<const std::byte> card, u32 slot) {
-    check_card_and_slot(card.size(), slot);
+inline MemCardSlotInfo ParseSlotFrame(std::span<const std::byte> card, u32 slot) {
+    CheckCardAndSlot(card.size(), slot);
     const auto frame_index = static_cast<usize>(slot);
-    if (!frame_checksum_valid(card, frame_index)) {
+    if (!FrameChecksumValid(card, frame_index)) {
         throw std::runtime_error("memory card directory frame checksum mismatch");
     }
-    const auto frame = card.subspan(frame_index * memcard_frame_size, memcard_frame_size);
+    const auto frame = card.subspan(frame_index * kMemcardFrameSize, kMemcardFrameSize);
     MemCardSlotInfo info;
-    info.state = wire::read32(frame, 0U);
-    info.size = wire::read32(frame, dir_size_offset);
-    info.next_block = wire::read16(frame, dir_next_offset);
-    info.occupied = info.state == memcard_state_in_use_first;
+    info.state = wire::Read32(frame, 0U);
+    info.size = wire::Read32(frame, kDirSizeOffset);
+    info.next_block = wire::Read16(frame, kDirNextOffset);
+    info.occupied = info.state == kMemcardStateInUseFirst;
 
-    const auto* name_ptr = reinterpret_cast<const char*>(frame.data() + dir_name_offset);
-    const void* end = std::memchr(name_ptr, '\0', memcard_slot_name_bytes);
+    const auto* name_ptr = reinterpret_cast<const char*>(frame.data() + kDirNameOffset);
+    const void* end = std::memchr(name_ptr, '\0', kMemcardSlotNameBytes);
     const usize length =
-        end != nullptr ? static_cast<usize>(static_cast<const char*>(end) - name_ptr) : memcard_slot_name_bytes;
+        end != nullptr ? static_cast<usize>(static_cast<const char*>(end) - name_ptr) : kMemcardSlotNameBytes;
     info.filename.assign(name_ptr, length);
     return info;
 }
 
-inline bool is_slot_free_or_deleted(std::span<const std::byte> card, u32 slot) {
-    const MemCardSlotInfo info = parse_slot_frame(card, slot);
-    return (info.state & block_state_mask) == memcard_state_free;
+inline bool IsSlotFreeOrDeleted(std::span<const std::byte> card, u32 slot) {
+    const MemCardSlotInfo info = ParseSlotFrame(card, slot);
+    return (info.state & kBlockStateMask) == kMemcardStateFree;
 }
 
 } // namespace bof3::retail::memcard_detail

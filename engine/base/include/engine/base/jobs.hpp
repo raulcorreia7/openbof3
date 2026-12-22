@@ -29,13 +29,13 @@ public:
     TaskSet(const TaskSet&) = delete;
     TaskSet& operator=(const TaskSet&) = delete;
 
-    virtual void execute_range(u32 start, u32 end, u32 thread_num) = 0;
+    virtual void ExecuteRange(u32 start, u32 end, u32 thread_num) = 0;
 
-    [[nodiscard]] bool is_complete() const noexcept { return remaining_chunks_.load(std::memory_order_acquire) == 0; }
+    [[nodiscard]] bool IsComplete() const noexcept { return m_remaining_chunks.load(std::memory_order_acquire) == 0; }
 
 private:
     friend class JobSystem;
-    std::atomic<u32> remaining_chunks_{0};
+    std::atomic<u32> m_remaining_chunks{0};
 };
 
 class PinnedTask {
@@ -49,13 +49,13 @@ public:
     PinnedTask(const PinnedTask&) = delete;
     PinnedTask& operator=(const PinnedTask&) = delete;
 
-    virtual void execute() = 0;
+    virtual void Execute() = 0;
 
-    [[nodiscard]] bool is_complete() const noexcept { return completed_.load(std::memory_order_acquire); }
+    [[nodiscard]] bool IsComplete() const noexcept { return m_completed.load(std::memory_order_acquire); }
 
 private:
     friend class JobSystem;
-    std::atomic<bool> completed_{true};
+    std::atomic<bool> m_completed{true};
 };
 
 #if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L
@@ -99,42 +99,42 @@ public:
     JobSystem(const JobSystem&) = delete;
     JobSystem& operator=(const JobSystem&) = delete;
 
-    [[nodiscard]] u32 worker_count() const noexcept;
-    [[nodiscard]] u32 total_threads() const noexcept;
-    [[nodiscard]] static u32 current_thread_index() noexcept;
+    [[nodiscard]] u32 WorkerCount() const noexcept;
+    [[nodiscard]] u32 TotalThreads() const noexcept;
+    [[nodiscard]] static u32 CurrentThreadIndex() noexcept;
 
-    void add_task_set(TaskSet* task);
-    void wait_for_task(const TaskSet* task);
-    void submit_async(AsyncTaskFn fn);
+    void AddTaskSet(TaskSet* task);
+    void WaitForTask(const TaskSet* task);
+    void SubmitAsync(AsyncTaskFn fn);
 
-    void add_pinned_task(PinnedTask* task);
-    void run_pinned_tasks();
-    void wait_for_pinned_task(const PinnedTask* task);
+    void AddPinnedTask(PinnedTask* task);
+    void RunPinnedTasks();
+    void WaitForPinnedTask(const PinnedTask* task);
 
-    template <class Fn> void parallel_for(u32 count, u32 min_range, Fn&& fn) {
+    template <class Fn> void ParallelFor(u32 count, u32 min_range, Fn&& fn) {
         if (count == 0) return;
 
         struct FnTaskSet final : TaskSet {
             Fn& callback;
             FnTaskSet(u32 n, u32 min_r, Fn& cb) noexcept : TaskSet(n, min_r), callback(cb) {}
-            void execute_range(u32 start, u32 end, u32 thread_num) override { callback(start, end, thread_num); }
+            void ExecuteRange(u32 start, u32 end, u32 thread_num) override { callback(start, end, thread_num); }
         };
 
         FnTaskSet task{count, min_range == 0 ? 1u : min_range, fn};
-        add_task_set(&task);
-        wait_for_task(&task);
+        AddTaskSet(&task);
+        WaitForTask(&task);
     }
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
 // Lightweight RAII trace zone hook
 using TraceBeginHook = void (*)(cstr name);
 using TraceEndHook = void (*)();
 
-void set_trace_hooks(TraceBeginHook on_begin, TraceEndHook on_end) noexcept;
+void SetTraceHooks(TraceBeginHook on_begin, TraceEndHook on_end) noexcept;
 
 class TraceZone {
 public:
@@ -145,7 +145,7 @@ public:
     TraceZone& operator=(const TraceZone&) = delete;
 
 private:
-    bool active_ = false;
+    bool m_active = false;
 };
 
 } // namespace core

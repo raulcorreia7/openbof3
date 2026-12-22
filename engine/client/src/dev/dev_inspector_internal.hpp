@@ -5,6 +5,6 @@
 
 namespace client::detail {
 
-[[nodiscard]] core::Str format_bytes(core::usize bytes);
+[[nodiscard]] core::Str FormatBytes(core::usize bytes);
 
 } // namespace client::detail

@@ -26,7 +26,7 @@ private:
         u32 index{};
     };
 
-    static constexpr Label commands[]{
+    static constexpr Label kCommands[]{
         {"command.use", "Use"},        {"command.sort", "Sort"},   {"command.drop", "Drop"},
         {"command.equip", "Eqip"},     {"command.option", "Opti"}, {"command.ability", "Abil"},
         {"command.buy", "Buy"},        {"command.sell", "Sell"},   {"command.change", "Chng"},
@@ -35,32 +35,32 @@ private:
         {"command.note", "Note"},      {"command.fast", "Fast"},   {"command.pool", "Pool"},
         {"command.ally", "Ally"},      {"command.gene", "Gene"},   {"command.type", "Knd"},
         {"command.look", "Look"},      {"command.end", "End"}};
-    static constexpr Label inventory[]{{"inventory.item", "ITEM"},
-                                       {"inventory.weapon", "WEAPON"},
-                                       {"inventory.armor", "ARMOR"},
-                                       {"inventory.option", "OPTION"},
-                                       {"inventory.vital", "VITAL"}};
-    static constexpr Label abilities[]{{"ability.heal", "HEAL"},
-                                       {"ability.assist", "ASSIST"},
-                                       {"ability.attack", "ATTACK"},
-                                       {"ability.skill", "SKILL"}};
-    static constexpr Label equipment[]{{"equipment.item", "ITEM"},
-                                       {"equipment.weapon", "WEAPON"},
-                                       {"equipment.armor", "ARMOR"},
-                                       {"equipment.option", "OPTION"},
-                                       {"equipment.vital", "VITAL"}};
-    static constexpr std::span<const Label> groups[]{commands, inventory, abilities, equipment};
-    std::array<std::vector<std::string>, std::size(groups)> overrides;
+    static constexpr Label kInventory[]{{"inventory.item", "ITEM"},
+                                        {"inventory.weapon", "WEAPON"},
+                                        {"inventory.armor", "ARMOR"},
+                                        {"inventory.option", "OPTION"},
+                                        {"inventory.vital", "VITAL"}};
+    static constexpr Label kAbilities[]{{"ability.heal", "HEAL"},
+                                        {"ability.assist", "ASSIST"},
+                                        {"ability.attack", "ATTACK"},
+                                        {"ability.skill", "SKILL"}};
+    static constexpr Label kEquipment[]{{"equipment.item", "ITEM"},
+                                        {"equipment.weapon", "WEAPON"},
+                                        {"equipment.armor", "ARMOR"},
+                                        {"equipment.option", "OPTION"},
+                                        {"equipment.vital", "VITAL"}};
+    static constexpr std::span<const Label> kGroups[]{kCommands, kInventory, kAbilities, kEquipment};
+    std::array<std::vector<std::string>, std::size(kGroups)> m_overrides;
 
     static constexpr Key find(std::string_view id) noexcept {
-        for (u32 g = 0; g < std::size(groups); ++g)
-            for (u32 i = 0; i < groups[g].size(); ++i)
-                if (groups[g][i].id == id) return {static_cast<Group>(g), i};
-        return {static_cast<Group>(std::size(groups)), 0};
+        for (u32 g = 0; g < std::size(kGroups); ++g)
+            for (u32 i = 0; i < kGroups[g].size(); ++i)
+                if (kGroups[g][i].id == id) return {static_cast<Group>(g), i};
+        return {static_cast<Group>(std::size(kGroups)), 0};
     }
 
     // Compatibility policy for centered text in the classic menus.
-    static constexpr bool encodable(std::string_view text) noexcept {
+    static constexpr bool Encodable(std::string_view text) noexcept {
         if (text.find_first_not_of(' ') == std::string_view::npos) return false;
         return std::ranges::all_of(text, [](char c) {
             return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ';
@@ -68,33 +68,33 @@ private:
     }
 
 public:
-    static constexpr bool known(std::string_view id) noexcept {
-        return static_cast<u32>(find(id).group) < std::size(groups);
+    static constexpr bool Known(std::string_view id) noexcept {
+        return static_cast<u32>(find(id).group) < std::size(kGroups);
     }
 
-    static constexpr std::string_view original(Group group, u32 index) noexcept {
+    static constexpr std::string_view Original(Group group, u32 index) noexcept {
         const auto g = static_cast<u32>(group);
-        if (g >= std::size(groups) || index >= groups[g].size()) return {};
-        return groups[g][index].text;
+        if (g >= std::size(kGroups) || index >= kGroups[g].size()) return {};
+        return kGroups[g][index].text;
     }
 
     // A command has 37 px inside its frame. The wider titles are centered
     // at 78 px, with the right tab starting at 120 px. Each glyph uses 8 px.
-    static constexpr bool fits_classic(Group group, u32 index, std::string_view text) noexcept {
+    static constexpr bool FitsClassic(Group group, u32 index, std::string_view text) noexcept {
         const auto limit = group == Group::Command ? 4u : 10u;
-        return !original(group, index).empty() && text.size() <= limit && encodable(text);
+        return !Original(group, index).empty() && text.size() <= limit && Encodable(text);
     }
 
-    static constexpr bool fits_classic(std::string_view id, std::string_view text) noexcept {
+    static constexpr bool FitsClassic(std::string_view id, std::string_view text) noexcept {
         const auto key = find(id);
-        return fits_classic(key.group, key.index, text);
+        return FitsClassic(key.group, key.index, text);
     }
 
     [[nodiscard]] std::string_view get(Group group, u32 index) const noexcept {
         const auto g = static_cast<u32>(group);
-        if (g < overrides.size() && index < overrides[g].size() && !overrides[g][index].empty())
-            return overrides[g][index];
-        return original(group, index);
+        if (g < m_overrides.size() && index < m_overrides[g].size() && !m_overrides[g][index].empty())
+            return m_overrides[g][index];
+        return Original(group, index);
     }
 
     [[nodiscard]] std::string_view get(std::string_view id) const noexcept {
@@ -102,27 +102,27 @@ public:
         return get(key.group, key.index);
     }
 
-    bool replace(Group group, u32 index, std::string_view value) {
-        if (original(group, index).empty() || value.empty() || value.contains('\0')) return false;
-        auto& changed = overrides[static_cast<u32>(group)];
-        if (changed.empty()) changed.resize(groups[static_cast<u32>(group)].size());
+    bool Replace(Group group, u32 index, std::string_view value) {
+        if (Original(group, index).empty() || value.empty() || value.contains('\0')) return false;
+        auto& changed = m_overrides[static_cast<u32>(group)];
+        if (changed.empty()) changed.resize(kGroups[static_cast<u32>(group)].size());
         changed[index] = value;
         return true;
     }
 
-    bool replace(std::string_view id, std::string_view value) {
+    bool Replace(std::string_view id, std::string_view value) {
         const auto key = find(id);
-        return replace(key.group, key.index, value);
+        return Replace(key.group, key.index, value);
     }
 
-    void reset(Group group, u32 index) noexcept {
+    void Reset(Group group, u32 index) noexcept {
         const auto g = static_cast<u32>(group);
-        if (g < overrides.size() && index < overrides[g].size()) overrides[g][index].clear();
+        if (g < m_overrides.size() && index < m_overrides[g].size()) m_overrides[g][index].clear();
     }
 
-    void reset(std::string_view id) noexcept {
+    void Reset(std::string_view id) noexcept {
         const auto key = find(id);
-        reset(key.group, key.index);
+        Reset(key.group, key.index);
     }
 };
 } // namespace bof3

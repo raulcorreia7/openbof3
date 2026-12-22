@@ -18,178 +18,178 @@ using namespace sim;
 
 namespace {
 
-using core::path_from_utf8;
+using core::PathFromUtf8;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
-std::chrono::nanoseconds compute_frame_period(const Opt<Retro>& retro, f64 tick_seconds) {
+std::chrono::nanoseconds ComputeFramePeriod(const Opt<Retro>& retro, f64 tick_seconds) {
     if (!retro) return std::chrono::nanoseconds{std::llround(1e9 * tick_seconds)};
-    const auto rate = retro->fps();
+    const auto rate = retro->Fps();
     if (!std::isfinite(rate) || rate < 1 || rate > 1000) throw std::runtime_error("invalid core frame rate");
     return std::chrono::nanoseconds{std::llround(1e9 / rate)};
 }
 
 } // namespace
 
-void Client::apply_reset_bindings() {
-    auto& bridge = sim_.bridge;
+void Client::ApplyResetBindings() {
+    auto& bridge = m_sim.bridge;
     if (!bridge.reset_bindings) return;
     bridge.reset_bindings = false;
-    reset_input_bindings();
-    save_input_bindings();
+    ResetInputBindings();
+    SaveInputBindings();
     bridge.last_rebind_status = "Controls reset to defaults";
-    overlays_.mod_overlay.reclaim(bridge.frame);
-    overlays_.mod_overlay.invalidate();
-    sim_.late_input.clear();
+    m_overlays.mod_overlay.Reclaim(bridge.frame);
+    m_overlays.mod_overlay.Invalidate();
+    m_sim.late_input.clear();
 }
 
-void Client::handle_rebinding() {
-    auto& bridge = sim_.bridge;
+void Client::HandleRebinding() {
+    auto& bridge = m_sim.bridge;
     if (bridge.rebind_action_bit == 0u) return;
-    const u32 sc = present_.window.last_pressed_scancode();
+    const u32 sc = m_present.window.LastPressedScancode();
     if (sc == 0u) return;
     constexpr u32 kEscapeScancode = 41u;
     if (sc == kEscapeScancode) {
         bridge.last_rebind_status = "Rebind cancelled";
     } else {
-        present_.window.action_map().rebind_primary_key(bridge.rebind_action_bit, sc);
-        save_input_bindings();
-        bridge.last_rebind_status = "Bound to " + InputActionMap::scancode_name(sc);
+        m_present.window.ActionMap().RebindPrimaryKey(bridge.rebind_action_bit, sc);
+        SaveInputBindings();
+        bridge.last_rebind_status = "Bound to " + InputActionMap::ScancodeName(sc);
     }
     bridge.rebind_action_bit = 0u;
-    overlays_.mod_overlay.reclaim(bridge.frame);
-    overlays_.mod_overlay.invalidate();
-    sim_.late_input.clear();
+    m_overlays.mod_overlay.Reclaim(bridge.frame);
+    m_overlays.mod_overlay.Invalidate();
+    m_sim.late_input.clear();
 }
 
-void Client::sync_dev_console_input() {
-    const bool open = overlays_.dev_overlay.console_open();
-    if (open != session_.dev_console_was_open) {
-        session_.dev_console_was_open = open;
-        present_.window.set_text_input_enabled(open);
-        (void)present_.window.take_text_input();
-        (void)present_.window.drain_pressed_scancodes();
+void Client::SyncDevConsoleInput() {
+    const bool open = m_overlays.dev_overlay.ConsoleOpen();
+    if (open != m_session.dev_console_was_open) {
+        m_session.dev_console_was_open = open;
+        m_present.window.SetTextInputEnabled(open);
+        (void)m_present.window.TakeTextInput();
+        (void)m_present.window.DrainPressedScancodes();
         return;
     }
     if (!open) return;
-    const Str text = present_.window.take_text_input();
-    const auto scancodes = present_.window.drain_pressed_scancodes();
-    overlays_.dev_overlay.handle_text_and_keys(text, scancodes);
+    const Str text = m_present.window.TakeTextInput();
+    const auto scancodes = m_present.window.DrainPressedScancodes();
+    m_overlays.dev_overlay.HandleTextAndKeys(text, scancodes);
 }
 
-void Client::poll_live_input(bool mod_live_reload, u32& suppressed) {
-    auto& window = present_.window;
-    const auto& options = sim_.options;
-    const bool rebinding = sim_.bridge.rebind_action_bit != 0u;
-    if (rebinding || !window.has_focus()) sim_.late_input.clear();
-    suppressed &= window.input_mask();
-    if (rebinding) suppressed |= window.input_mask() | window.pressed_mask();
-    const bool console_capturing = options.dev_mode && overlays_.dev_overlay.console_open();
-    const Vec2 stick = (rebinding || console_capturing) ? Vec2{} : window.analog_move();
-    u32 live_held = window.input_mask() & ~suppressed;
-    u32 live_pressed = window.pressed_mask() & ~suppressed;
+void Client::PollLiveInput(bool mod_live_reload, u32& suppressed) {
+    auto& window = m_present.window;
+    const auto& options = m_sim.options;
+    const bool rebinding = m_sim.bridge.rebind_action_bit != 0u;
+    if (rebinding || !window.HasFocus()) m_sim.late_input.clear();
+    suppressed &= window.InputMask();
+    if (rebinding) suppressed |= window.InputMask() | window.PressedMask();
+    const bool console_capturing = options.dev_mode && m_overlays.dev_overlay.ConsoleOpen();
+    const Vec2 stick = (rebinding || console_capturing) ? Vec2{} : window.AnalogMove();
+    u32 live_held = window.InputMask() & ~suppressed;
+    u32 live_pressed = window.PressedMask() & ~suppressed;
     if (options.dev_mode) {
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
-        overlays_.dev_overlay.poll_watchers(ms > 0 ? static_cast<u64>(ms) : 0u);
-        sync_dev_console_input();
-        if (overlays_.dev_overlay.console_open()) {
+        m_overlays.dev_overlay.PollWatchers(ms > 0 ? static_cast<u64>(ms) : 0u);
+        SyncDevConsoleInput();
+        if (m_overlays.dev_overlay.ConsoleOpen()) {
             constexpr u32 kDevKeys = InputKeyDevOverlay | InputKeyDevConsole;
             live_held &= kDevKeys;
             live_pressed &= kDevKeys;
         }
-        if (session_.dev_mod_reload_pending) {
-            session_.dev_mod_reload_pending = false;
+        if (m_session.dev_mod_reload_pending) {
+            m_session.dev_mod_reload_pending = false;
             live_pressed |= InputKeyReload;
         }
     }
     if (mod_live_reload || options.dev_mode) {
-        for (auto& watcher : overlays_.mod_watchers) {
-            if (!watcher->poll_changes().empty()) live_pressed |= InputKeyReload;
+        for (auto& watcher : m_overlays.mod_watchers) {
+            if (!watcher->PollChanges().empty()) live_pressed |= InputKeyReload;
         }
     }
     // Keep short taps until a simulation tick consumes them, including high refresh frames.
-    sim_.late_input.publish(live_held, live_pressed, stick.x, stick.y);
+    m_sim.late_input.Publish(live_held, live_pressed, stick.x, stick.y);
 }
 
-void Client::present_decoupled_frame(FixedTimestepClock& fixed_clock, f64 elapsed) {
-    const auto res = fixed_clock.advance(elapsed);
-    sim_.bridge.present_alpha = res.alpha;
+void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed) {
+    const auto res = fixed_clock.Advance(elapsed);
+    m_sim.bridge.present_alpha = res.alpha;
     if (res.sim_ticks > 0u) {
-        const auto latched = sim_.late_input.latch(true, {});
-        step({latched, res.sim_ticks, {}, {}});
+        const auto latched = m_sim.late_input.Latch(true, {});
+        Step({latched, res.sim_ticks, {}, {}});
         return;
     }
-    reclaim_overlays();
-    if (!present_.media.playing_movie()) sim_.host.render_extract(sim_.bridge.present_alpha);
-    draw_overlays();
-    if (!present_.renderer.draw(sim_.bridge.frame, sim_.bridge.width, sim_.bridge.height, nullptr)) {
+    ReclaimOverlays();
+    if (!m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
+    DrawOverlays();
+    if (!m_present.renderer.Draw(m_sim.bridge.frame, m_sim.bridge.width, m_sim.bridge.height, nullptr)) {
         throw std::runtime_error("GPU draw failed");
     }
 }
 
-bool Client::step_offscreen_command(Str& line) {
+bool Client::StepOffscreenCommand(Str& line) {
     if (!std::getline(std::cin, line)) return false;
-    step(parse_command(line));
-    apply_reset_bindings();
-    if (session_.pcm.is_open() && !session_.pcm.flush()) throw std::runtime_error("PCM capture flush failed");
-    print_frame();
+    Step(ParseCommand(line));
+    ApplyResetBindings();
+    if (m_session.pcm.is_open() && !m_session.pcm.flush()) throw std::runtime_error("PCM capture flush failed");
+    PrintFrame();
     return true;
 }
 
-void Client::step_paced_frame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
-                              bool decoupled_present, f64& elapsed) {
+void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
+                            bool decoupled_present, f64& elapsed) {
     if (decoupled_present) {
-        present_decoupled_frame(fixed_clock, elapsed);
-        (void)present_schedule.advance(Clock::now());
-        if (present_schedule.sleep_duration(Clock::now()).count() > 0) {
-            std::this_thread::sleep_until(present_schedule.deadline());
+        PresentDecoupledFrame(fixed_clock, elapsed);
+        (void)present_schedule.Advance(Clock::now());
+        if (present_schedule.SleepDuration(Clock::now()).count() > 0) {
+            std::this_thread::sleep_until(present_schedule.Deadline());
         }
         return;
     }
-    const auto ticks = schedule.advance(Clock::now());
+    const auto ticks = schedule.Advance(Clock::now());
     if (ticks) {
-        const auto latched = sim_.late_input.latch(true, {});
-        step({latched, ticks, {}, {}});
+        const auto latched = m_sim.late_input.Latch(true, {});
+        Step({latched, ticks, {}, {}});
     }
-    if (schedule.sleep_duration(Clock::now()).count() > 0) {
-        std::this_thread::sleep_until(schedule.deadline());
+    if (schedule.SleepDuration(Clock::now()).count() > 0) {
+        std::this_thread::sleep_until(schedule.Deadline());
     }
 }
 
-void Client::run() {
-    auto& bridge = sim_.bridge;
-    const auto& options = sim_.options;
-    const auto period = compute_frame_period(present_.retro, session_.tick_seconds);
+void Client::Run() {
+    auto& bridge = m_sim.bridge;
+    const auto& options = m_sim.options;
+    const auto period = ComputeFramePeriod(m_present.retro, m_session.tick_seconds);
     FrameSchedule schedule(Clock::now(), period);
-    const auto effective_perf = bridge.perf.effective();
-    const bool decoupled_present = !options.offscreen && !present_.retro && effective_perf.high_hz_interpolation &&
+    const auto effective_perf = bridge.perf.Effective();
+    const bool decoupled_present = !options.offscreen && !m_present.retro && effective_perf.high_hz_interpolation &&
                                    effective_perf.present_hz > 60u;
-    if (!decoupled_present && sim_.host.game_module_api()) bridge.present_alpha = 1.0;
+    if (!decoupled_present && m_sim.host.ModuleApi()) bridge.present_alpha = 1.0;
     const auto present_period =
         decoupled_present ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(effective_perf.present_hz))}
                           : period;
-    FixedTimestepClock fixed_clock(session_.tick_seconds, FrameSchedule::catch_up_limit);
+    FixedTimestepClock fixed_clock(m_session.tick_seconds, FrameSchedule::kCatchUpLimit);
     FrameSchedule present_schedule(Clock::now(), present_period);
     auto last_present = Clock::now();
     Str line;
     u32 suppressed = 0u;
-    while (!bridge.request_quit && !present_.window.should_close()) {
-        present_.window.poll_events();
+    while (!bridge.request_quit && !m_present.window.ShouldClose()) {
+        m_present.window.PollEvents();
         if (options.offscreen) {
-            if (!step_offscreen_command(line)) break;
+            if (!StepOffscreenCommand(line)) break;
             continue;
         }
-        apply_reset_bindings();
-        handle_rebinding();
-        poll_live_input(effective_perf.mod_live_reload, suppressed);
-        const auto size = present_.window.framebuffer_size();
+        ApplyResetBindings();
+        HandleRebinding();
+        PollLiveInput(effective_perf.mod_live_reload, suppressed);
+        const auto size = m_present.window.FramebufferSize();
         if (!size.x || !size.y) {
             // Power-efficient OS-blocking wait while minimized/occluded (zero spin-wait).
-            present_.window.wait_event_timeout_ms(100);
+            m_present.window.WaitEventTimeoutMs(100);
             const auto after_wait = Clock::now();
             schedule = FrameSchedule(after_wait + period, period);
             present_schedule = FrameSchedule(after_wait + present_period, present_period);
-            fixed_clock.reset();
+            fixed_clock.Reset();
             last_present = after_wait;
             continue;
         }
@@ -198,41 +198,41 @@ void Client::run() {
         const auto now = Clock::now();
         f64 elapsed = std::chrono::duration<f64>(now - last_present).count();
         if (decoupled_present) last_present = now;
-        step_paced_frame(schedule, present_schedule, fixed_clock, decoupled_present, elapsed);
+        StepPacedFrame(schedule, present_schedule, fixed_clock, decoupled_present, elapsed);
     }
 }
 
-void Client::reset_input_bindings() {
-    auto& bindings = present_.window.action_map();
-    bindings.reset_defaults();
-    const auto* defaults = sim_.world.registry().ctx().find<InputDefaults>();
-    if (defaults && !bindings.load_toml(defaults->bindings)) throw std::runtime_error("invalid game controls");
+void Client::ResetInputBindings() {
+    auto& bindings = m_present.window.ActionMap();
+    bindings.ResetDefaults();
+    const auto* defaults = m_sim.world.Registry().ctx().find<InputDefaults>();
+    if (defaults && !bindings.LoadToml(defaults->bindings)) throw std::runtime_error("invalid game controls");
 }
 
-void Client::load_input_bindings() {
-    reset_input_bindings();
-    const auto path = path_from_utf8(sim_.options.profile) / "input.toml";
+void Client::LoadInputBindings() {
+    ResetInputBindings();
+    const auto path = PathFromUtf8(m_sim.options.profile) / "input.toml";
     try {
         if (fs::exists(path)) {
-            const auto text = platform::read_file(path, 64u * 1024u);
-            if (!present_.window.action_map().load_toml(text)) {
+            const auto text = platform::ReadFile(path, 64u * 1024u);
+            if (!m_present.window.ActionMap().LoadToml(text)) {
                 ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "invalid input.toml, using game defaults");
             }
         }
     } catch (const std::exception& e) {
         ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str("failed reading input.toml: ") + e.what());
     }
-    sim_.bridge.action_binding_labels = present_.window.action_map().summary_labels();
+    m_sim.bridge.action_binding_labels = m_present.window.ActionMap().SummaryLabels();
 }
 
-void Client::save_input_bindings() {
-    const auto path = path_from_utf8(sim_.options.profile) / "input.toml";
+void Client::SaveInputBindings() {
+    const auto path = PathFromUtf8(m_sim.options.profile) / "input.toml";
     try {
-        platform::replace_file(path, present_.window.action_map().serialize_toml());
+        platform::ReplaceFile(path, m_present.window.ActionMap().SerializeToml());
     } catch (const std::exception& e) {
         ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str("failed writing input.toml: ") + e.what());
     }
-    sim_.bridge.action_binding_labels = present_.window.action_map().summary_labels();
+    m_sim.bridge.action_binding_labels = m_present.window.ActionMap().SummaryLabels();
 }
 
 } // namespace client

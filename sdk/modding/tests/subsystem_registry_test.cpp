@@ -19,9 +19,9 @@ struct FakeRules final : ISubsystem {
 
     FakeRules(StrView name, i32 val, bool avail = true) : id(name), value(val), is_available(avail) {}
 
-    StrID type_tag() const noexcept override { return kTypeTag; }
-    StrView impl_id() const noexcept override { return id; }
-    bool available() const noexcept override { return is_available; }
+    StrID TypeTag() const noexcept override { return kTypeTag; }
+    StrView ImplId() const noexcept override { return id; }
+    bool Available() const noexcept override { return is_available; }
 };
 
 struct FakeAudio final : ISubsystem {
@@ -30,55 +30,55 @@ struct FakeAudio final : ISubsystem {
     Str id;
     explicit FakeAudio(StrView name) : id(name) {}
 
-    StrID type_tag() const noexcept override { return kTypeTag; }
-    StrView impl_id() const noexcept override { return id; }
+    StrID TypeTag() const noexcept override { return kTypeTag; }
+    StrView ImplId() const noexcept override { return id; }
 };
 
 } // namespace
 
 TEST_CASE("subsystem_registry validates fixed and parameterized slots") {
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kUIBackend));
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kUIHud));
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kUIMenu));
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kBattleRules));
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kRenderPostFX));
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kAudioMixer));
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kClientFeedback));
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kClientNotifications));
-    CHECK(is_valid_subsystem_slot(subsystem_slots::kGameMode));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kUIBackend));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kUIHud));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kUIMenu));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kBattleRules));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kRenderPostFX));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kAudioMixer));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kClientFeedback));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kClientNotifications));
+    CHECK(IsValidSubsystemSlot(subsystem_slots::kGameMode));
 
-    CHECK(is_valid_subsystem_slot("area.000"));
-    CHECK(is_valid_subsystem_slot("area.142"));
-    CHECK(is_valid_subsystem_slot("chapter.01"));
-    CHECK(is_valid_subsystem_slot("chapter.99"));
-    CHECK(is_valid_subsystem_slot("boss.007"));
-    CHECK(is_valid_subsystem_slot("magic.999"));
+    CHECK(IsValidSubsystemSlot("area.000"));
+    CHECK(IsValidSubsystemSlot("area.142"));
+    CHECK(IsValidSubsystemSlot("chapter.01"));
+    CHECK(IsValidSubsystemSlot("chapter.99"));
+    CHECK(IsValidSubsystemSlot("boss.007"));
+    CHECK(IsValidSubsystemSlot("magic.999"));
 
-    CHECK_FALSE(is_valid_subsystem_slot(""));
-    CHECK_FALSE(is_valid_subsystem_slot("unknown.slot"));
-    CHECK_FALSE(is_valid_subsystem_slot("area.12"));
-    CHECK_FALSE(is_valid_subsystem_slot("area.1234"));
-    CHECK_FALSE(is_valid_subsystem_slot("area.01a"));
-    CHECK_FALSE(is_valid_subsystem_slot("chapter.1"));
-    CHECK_FALSE(is_valid_subsystem_slot("chapter.001"));
-    CHECK_FALSE(is_valid_subsystem_slot("boss.9"));
-    CHECK_FALSE(is_valid_subsystem_slot("magic.1000"));
+    CHECK_FALSE(IsValidSubsystemSlot(""));
+    CHECK_FALSE(IsValidSubsystemSlot("unknown.slot"));
+    CHECK_FALSE(IsValidSubsystemSlot("area.12"));
+    CHECK_FALSE(IsValidSubsystemSlot("area.1234"));
+    CHECK_FALSE(IsValidSubsystemSlot("area.01a"));
+    CHECK_FALSE(IsValidSubsystemSlot("chapter.1"));
+    CHECK_FALSE(IsValidSubsystemSlot("chapter.001"));
+    CHECK_FALSE(IsValidSubsystemSlot("boss.9"));
+    CHECK_FALSE(IsValidSubsystemSlot("magic.1000"));
 
-    const auto area = format_area_slot(7u);
+    const auto area = FormatAreaSlot(7u);
     REQUIRE(area.has_value());
     CHECK(*area == "area.007");
-    CHECK(format_area_slot(1000u) == std::unexpected(SubsystemError::InvalidSlot));
+    CHECK(FormatAreaSlot(1000u) == std::unexpected(SubsystemError::InvalidSlot));
 
-    const auto chapter = format_chapter_slot(3u);
+    const auto chapter = FormatChapterSlot(3u);
     REQUIRE(chapter.has_value());
     CHECK(*chapter == "chapter.03");
-    CHECK(format_chapter_slot(100u) == std::unexpected(SubsystemError::InvalidSlot));
+    CHECK(FormatChapterSlot(100u) == std::unexpected(SubsystemError::InvalidSlot));
 
-    const auto boss = format_boss_slot(42u);
+    const auto boss = FormatBossSlot(42u);
     REQUIRE(boss.has_value());
     CHECK(*boss == "boss.042");
 
-    const auto magic = format_magic_slot(255u);
+    const auto magic = FormatMagicSlot(255u);
     REQUIRE(magic.has_value());
     CHECK(*magic == "magic.255");
 }
@@ -89,23 +89,23 @@ TEST_CASE("subsystem_registry orders by priority desc and registration order asc
     auto second = std::make_shared<FakeRules>("second", 2);
     auto higher = std::make_shared<FakeRules>("higher", 3);
 
-    REQUIRE(reg.register_impl(subsystem_slots::kBattleRules, "first", first, 10).has_value());
-    REQUIRE(reg.register_impl(subsystem_slots::kBattleRules, "second", second, 10).has_value());
-    REQUIRE(reg.register_impl(subsystem_slots::kBattleRules, "higher", higher, 20).has_value());
+    REQUIRE(reg.RegisterImpl(subsystem_slots::kBattleRules, "first", first, 10).has_value());
+    REQUIRE(reg.RegisterImpl(subsystem_slots::kBattleRules, "second", second, 10).has_value());
+    REQUIRE(reg.RegisterImpl(subsystem_slots::kBattleRules, "higher", higher, 20).has_value());
 
-    const auto resolved = reg.resolve_as<FakeRules>(subsystem_slots::kBattleRules);
+    const auto resolved = reg.ResolveAs<FakeRules>(subsystem_slots::kBattleRules);
     REQUIRE(resolved != nullptr);
     CHECK(resolved->value == 3);
 
-    const auto entries = reg.list(subsystem_slots::kBattleRules);
+    const auto entries = reg.List(subsystem_slots::kBattleRules);
     REQUIRE(entries.size() == 3u);
     CHECK(entries[0].impl_id == "higher");
     CHECK(entries[1].impl_id == "first");
     CHECK(entries[2].impl_id == "second");
     CHECK(entries[1].registration_order < entries[2].registration_order);
 
-    REQUIRE(reg.unregister_impl(subsystem_slots::kBattleRules, "higher"));
-    const auto tie_winner = reg.resolve_as<FakeRules>(subsystem_slots::kBattleRules);
+    REQUIRE(reg.UnregisterImpl(subsystem_slots::kBattleRules, "higher"));
+    const auto tie_winner = reg.ResolveAs<FakeRules>(subsystem_slots::kBattleRules);
     REQUIRE(tie_winner != nullptr);
     CHECK(tie_winner->id == "first");
 }
@@ -115,60 +115,60 @@ TEST_CASE("subsystem_registry handles explicit selection and availability fallba
     auto base = std::make_shared<FakeRules>("base", 10, true);
     auto alt = std::make_shared<FakeRules>("alt", 20, true);
 
-    REQUIRE(reg.register_impl("area.001", "base", base, 100).has_value());
-    REQUIRE(reg.register_impl("area.001", "alt", alt, 1).has_value());
+    REQUIRE(reg.RegisterImpl("area.001", "base", base, 100).has_value());
+    REQUIRE(reg.RegisterImpl("area.001", "alt", alt, 1).has_value());
 
-    REQUIRE(reg.select("area.001", "alt").has_value());
-    auto active = reg.resolve_as<FakeRules>("area.001");
+    REQUIRE(reg.Select("area.001", "alt").has_value());
+    auto active = reg.ResolveAs<FakeRules>("area.001");
     REQUIRE(active != nullptr);
     CHECK(active->id == "alt");
 
     // Selected impl becomes unavailable: gracefully falls back to base.
     alt->is_available = false;
-    active = reg.resolve_as<FakeRules>("area.001");
+    active = reg.ResolveAs<FakeRules>("area.001");
     REQUIRE(active != nullptr);
     CHECK(active->id == "base");
 
     // When available again, explicit selection resumes.
     alt->is_available = true;
-    active = reg.resolve_as<FakeRules>("area.001");
+    active = reg.ResolveAs<FakeRules>("area.001");
     REQUIRE(active != nullptr);
     CHECK(active->id == "alt");
 
     // Unregistering selected impl falls back cleanly to base.
-    CHECK(reg.unregister_impl("area.001", "alt"));
-    active = reg.resolve_as<FakeRules>("area.001");
+    CHECK(reg.UnregisterImpl("area.001", "alt"));
+    active = reg.ResolveAs<FakeRules>("area.001");
     REQUIRE(active != nullptr);
     CHECK(active->id == "base");
 
     // All unavailable yields nullptr.
     base->is_available = false;
-    CHECK(reg.resolve("area.001") == nullptr);
+    CHECK(reg.Resolve("area.001") == nullptr);
 }
 
 TEST_CASE("subsystem_registry rejects errors and checks type tags safely") {
     SubsystemRegistry reg;
     auto rules = std::make_shared<FakeRules>("rules", 99);
 
-    CHECK(reg.register_impl("bad.slot", "rules", rules) == std::unexpected(SubsystemError::InvalidSlot));
-    CHECK(reg.register_impl(subsystem_slots::kGameMode, "", rules) == std::unexpected(SubsystemError::EmptyImplID));
-    CHECK(reg.register_impl(subsystem_slots::kGameMode, "null", nullptr) ==
+    CHECK(reg.RegisterImpl("bad.slot", "rules", rules) == std::unexpected(SubsystemError::InvalidSlot));
+    CHECK(reg.RegisterImpl(subsystem_slots::kGameMode, "", rules) == std::unexpected(SubsystemError::EmptyImplID));
+    CHECK(reg.RegisterImpl(subsystem_slots::kGameMode, "null", nullptr) ==
           std::unexpected(SubsystemError::Unavailable));
-    REQUIRE(reg.register_impl(subsystem_slots::kGameMode, "rules", rules).has_value());
-    CHECK(reg.register_impl(subsystem_slots::kGameMode, "rules", rules) ==
+    REQUIRE(reg.RegisterImpl(subsystem_slots::kGameMode, "rules", rules).has_value());
+    CHECK(reg.RegisterImpl(subsystem_slots::kGameMode, "rules", rules) ==
           std::unexpected(SubsystemError::DuplicateImpl));
 
-    CHECK(reg.select(subsystem_slots::kGameMode, "missing") == std::unexpected(SubsystemError::NotFound));
-    CHECK(reg.select("bad.slot", "rules") == std::unexpected(SubsystemError::InvalidSlot));
+    CHECK(reg.Select(subsystem_slots::kGameMode, "missing") == std::unexpected(SubsystemError::NotFound));
+    CHECK(reg.Select("bad.slot", "rules") == std::unexpected(SubsystemError::InvalidSlot));
 
     // Type mismatch returns nullptr instead of unsafe cast.
-    CHECK(reg.resolve_as<FakeAudio>(subsystem_slots::kGameMode) == nullptr);
-    const auto typed = reg.resolve_as<FakeRules>(subsystem_slots::kGameMode);
+    CHECK(reg.ResolveAs<FakeAudio>(subsystem_slots::kGameMode) == nullptr);
+    const auto typed = reg.ResolveAs<FakeRules>(subsystem_slots::kGameMode);
     REQUIRE(typed != nullptr);
     CHECK(typed->value == 99);
 
-    REQUIRE(reg.register_impl("boss.001", "b", std::make_shared<FakeAudio>("b")).has_value());
-    REQUIRE(reg.register_impl("area.010", "a", std::make_shared<FakeAudio>("a")).has_value());
+    REQUIRE(reg.RegisterImpl("boss.001", "b", std::make_shared<FakeAudio>("b")).has_value());
+    REQUIRE(reg.RegisterImpl("area.010", "a", std::make_shared<FakeAudio>("a")).has_value());
     const std::vector<Str> expected_slots{"area.010", "boss.001", "game.mode"};
-    CHECK(reg.list_slots() == expected_slots);
+    CHECK(reg.ListSlots() == expected_slots);
 }

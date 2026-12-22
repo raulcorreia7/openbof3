@@ -47,18 +47,18 @@ struct TriggerCondition {
     std::vector<TriggerCondition> children;
     PredicateFn custom_fn;
 
-    [[nodiscard]] static TriggerCondition always();
-    [[nodiscard]] static TriggerCondition field_exists(Str field_name);
-    [[nodiscard]] static TriggerCondition field_equals(Str field_name, PrototypeValue value);
-    [[nodiscard]] static TriggerCondition field_not_equals(Str field_name, PrototypeValue value);
-    [[nodiscard]] static TriggerCondition field_gte(Str field_name, f64 min_val);
-    [[nodiscard]] static TriggerCondition field_lte(Str field_name, f64 max_val);
-    [[nodiscard]] static TriggerCondition all_of(std::vector<TriggerCondition> conditions);
-    [[nodiscard]] static TriggerCondition any_of(std::vector<TriggerCondition> conditions);
-    [[nodiscard]] static TriggerCondition negate(TriggerCondition child);
-    [[nodiscard]] static TriggerCondition custom(PredicateFn fn);
+    [[nodiscard]] static TriggerCondition Always();
+    [[nodiscard]] static TriggerCondition FieldExists(Str field_name);
+    [[nodiscard]] static TriggerCondition FieldEquals(Str field_name, PrototypeValue value);
+    [[nodiscard]] static TriggerCondition FieldNotEquals(Str field_name, PrototypeValue value);
+    [[nodiscard]] static TriggerCondition FieldGte(Str field_name, f64 min_val);
+    [[nodiscard]] static TriggerCondition FieldLte(Str field_name, f64 max_val);
+    [[nodiscard]] static TriggerCondition AllOf(std::vector<TriggerCondition> conditions);
+    [[nodiscard]] static TriggerCondition AnyOf(std::vector<TriggerCondition> conditions);
+    [[nodiscard]] static TriggerCondition Negate(TriggerCondition child);
+    [[nodiscard]] static TriggerCondition Custom(PredicateFn fn);
 
-    [[nodiscard]] bool evaluate(const TriggerContext& ctx) const;
+    [[nodiscard]] bool Evaluate(const TriggerContext& ctx) const;
 };
 
 struct TriggerSpec {
@@ -84,7 +84,7 @@ struct TriggerReport {
     std::vector<Str> fired_ids;
     std::vector<TriggerFailure> failures;
 
-    [[nodiscard]] bool ok() const noexcept { return failures.empty(); }
+    [[nodiscard]] bool Ok() const noexcept { return failures.empty(); }
 };
 
 class TriggerRegistry {
@@ -95,38 +95,38 @@ public:
 
     TriggerRegistry() = default;
 
-    [[nodiscard]] Expected<void, Str> register_trigger(TriggerSpec spec, TriggerCondition condition, ActionFn action);
+    [[nodiscard]] Expected<void, Str> RegisterTrigger(TriggerSpec spec, TriggerCondition condition, ActionFn action);
 
     template <class Fn>
         requires std::invocable<Fn&, TriggerContext&> && std::same_as<std::invoke_result_t<Fn&, TriggerContext&>, void>
-    [[nodiscard]] Expected<void, Str> register_trigger(TriggerSpec spec, TriggerCondition condition, Fn action) {
+    [[nodiscard]] Expected<void, Str> RegisterTrigger(TriggerSpec spec, TriggerCondition condition, Fn action) {
         ActionFn wrapped = [cb = std::move(action)](TriggerContext& ctx) mutable -> Expected<void, Str> {
             cb(ctx);
             return {};
         };
-        return register_trigger(std::move(spec), std::move(condition), std::move(wrapped));
+        return RegisterTrigger(std::move(spec), std::move(condition), std::move(wrapped));
     }
 
-    TriggerReport fire(TriggerContext& ctx);
-    TriggerReport fire(StrView event_name, PrototypeFieldMap data = {}, u64 tick = 0);
+    TriggerReport Fire(TriggerContext& ctx);
+    TriggerReport Fire(StrView event_name, PrototypeFieldMap data = {}, u64 tick = 0);
 
-    bool unregister(StrView trigger_id);
-    usize unregister_mod(StrView mod_id);
-    bool set_enabled(StrView trigger_id, bool enabled);
-    bool reset(StrView trigger_id);
+    bool Unregister(StrView trigger_id);
+    usize UnregisterMod(StrView mod_id);
+    bool SetEnabled(StrView trigger_id, bool enabled);
+    bool Reset(StrView trigger_id);
 
     // Scoped identities let different mods (and native) use the same trigger id.
-    bool unregister(StrView mod_id, StrView trigger_id);
-    bool unregister_scoped(StrView mod_id, StrView trigger_id);
-    bool set_enabled(StrView mod_id, StrView trigger_id, bool enabled);
-    bool set_enabled_scoped(StrView mod_id, StrView trigger_id, bool enabled);
-    bool reset(StrView mod_id, StrView trigger_id);
-    bool reset_scoped(StrView mod_id, StrView trigger_id);
+    bool Unregister(StrView mod_id, StrView trigger_id);
+    bool UnregisterScoped(StrView mod_id, StrView trigger_id);
+    bool SetEnabled(StrView mod_id, StrView trigger_id, bool enabled);
+    bool SetEnabledScoped(StrView mod_id, StrView trigger_id, bool enabled);
+    bool Reset(StrView mod_id, StrView trigger_id);
+    bool ResetScoped(StrView mod_id, StrView trigger_id);
 
-    [[nodiscard]] usize count() const noexcept;
-    [[nodiscard]] usize count_for_event(StrView event_name) const noexcept;
+    [[nodiscard]] usize Count() const noexcept;
+    [[nodiscard]] usize CountForEvent(StrView event_name) const noexcept;
 
-    void set_error_sink(ErrorSink sink) { error_sink_ = std::move(sink); }
+    void SetErrorSink(ErrorSink sink) { m_error_sink = std::move(sink); }
     void clear();
 
 private:
@@ -152,21 +152,21 @@ private:
 
     using TriggerKey = std::pair<Str, Str>;
 
-    static void ensure_sorted(EventBucket& bucket);
-    [[nodiscard]] Entry* find_live_entry(StrView mod_id, StrView trigger_id);
-    [[nodiscard]] Entry* find_alive_by_id(StrView trigger_id);
-    void index_entry(const TriggerSpec& spec);
-    void unindex_entry(const TriggerSpec& spec);
-    void finish_dispatch();
+    static void EnsureSorted(EventBucket& bucket);
+    [[nodiscard]] Entry* FindLiveEntry(StrView mod_id, StrView trigger_id);
+    [[nodiscard]] Entry* FindAliveById(StrView trigger_id);
+    void IndexEntry(const TriggerSpec& spec);
+    void UnindexEntry(const TriggerSpec& spec);
+    void FinishDispatch();
 
-    StringMap<EventBucket> buckets_;
-    ankerl::unordered_dense::map<TriggerKey, Str> trigger_to_event_;
-    StringMap<IdLookup> id_lookup_;
-    std::vector<Entry> pending_entries_;
-    ErrorSink error_sink_;
-    u64 next_seq_ = 0;
-    u32 dispatch_depth_ = 0;
-    bool deferred_cleanup_ = false;
+    StringMap<EventBucket> m_buckets;
+    ankerl::unordered_dense::map<TriggerKey, Str> m_trigger_to_event;
+    StringMap<IdLookup> m_id_lookup;
+    std::vector<Entry> m_pending_entries;
+    ErrorSink m_error_sink;
+    u64 m_next_seq = 0;
+    u32 m_dispatch_depth = 0;
+    bool m_deferred_cleanup = false;
 };
 
 } // namespace openbof::modding

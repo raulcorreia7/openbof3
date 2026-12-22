@@ -25,7 +25,7 @@ struct EffectSlot {
     void* target{};
 };
 
-inline void reset_slot(EffectSlot& slot) noexcept {
+inline void ResetSlot(EffectSlot& slot) noexcept {
     slot.flags = 0u;
     slot.effect_type = 0u;
     slot.slot_mode = 0u;
@@ -39,7 +39,7 @@ inline void reset_slot(EffectSlot& slot) noexcept {
     slot.tint_b = 0u;
 }
 
-inline u32 allocate_slot(std::span<EffectSlot> slots, u8 slot_mode, u8 effect_type) noexcept {
+inline u32 AllocateSlot(std::span<EffectSlot> slots, u8 slot_mode, u8 effect_type) noexcept {
     for (usize i = 0u; i < slots.size(); ++i) {
         if ((slots[i].flags & kSlotInUse) == 0u) {
             slots[i].flags |= kSlotInUse;
@@ -51,15 +51,15 @@ inline u32 allocate_slot(std::span<EffectSlot> slots, u8 slot_mode, u8 effect_ty
     return kSlotNone;
 }
 
-inline void clear_all_slots(std::span<EffectSlot> slots) noexcept {
+inline void ClearAllSlots(std::span<EffectSlot> slots) noexcept {
     for (EffectSlot& slot : slots) {
-        reset_slot(slot);
+        ResetSlot(slot);
     }
 }
 
 using DispatchFn = void (*)(void* user, usize slot_index, void* target, u8 mode);
 
-inline void update_slots(std::span<const EffectSlot> slots, DispatchFn dispatch, void* user) noexcept {
+inline void UpdateSlots(std::span<const EffectSlot> slots, DispatchFn dispatch, void* user) noexcept {
     for (usize i = 0u; i < slots.size(); ++i) {
         if (slots[i].flags != 0u) {
             dispatch(user, i, slots[i].target, slots[i].slot_mode);

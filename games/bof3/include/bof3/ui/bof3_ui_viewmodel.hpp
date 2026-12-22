@@ -23,9 +23,9 @@ enum class Bof3UITheme : u8 {
     Modern,
 };
 
-[[nodiscard]] StrID bof3_theme_id(Bof3UITheme theme) noexcept;
-[[nodiscard]] StrView bof3_theme_label(Bof3UITheme theme) noexcept;
-[[nodiscard]] client::UIThemeSpec bof3_theme_spec(Bof3UITheme theme) noexcept;
+[[nodiscard]] StrID Bof3ThemeId(Bof3UITheme theme) noexcept;
+[[nodiscard]] StrView Bof3ThemeLabel(Bof3UITheme theme) noexcept;
+[[nodiscard]] client::UIThemeSpec Bof3ThemeSpec(Bof3UITheme theme) noexcept;
 
 enum class Bof3UIScreen : u8 {
     Title = 0,
@@ -37,7 +37,7 @@ enum class Bof3UIScreen : u8 {
     SettingsAndMods,
 };
 
-[[nodiscard]] StrID bof3_screen_id(Bof3UIScreen screen) noexcept;
+[[nodiscard]] StrID Bof3ScreenId(Bof3UIScreen screen) noexcept;
 
 struct PartyMemberView {
     Str name;
@@ -118,7 +118,7 @@ enum class DirtyFlag : u16 {
     All = 0x03FFu,
 };
 
-[[nodiscard]] constexpr u32 dirty_bit(DirtyFlag flag) noexcept {
+[[nodiscard]] constexpr u32 DirtyBit(DirtyFlag flag) noexcept {
     return static_cast<u32>(flag);
 }
 
@@ -126,62 +126,62 @@ class Bof3UIViewModel {
 public:
     Bof3UIViewModel() = default;
 
-    void set_theme(Bof3UITheme theme) noexcept;
-    [[nodiscard]] Bof3UITheme theme() const noexcept { return theme_; }
+    void SetTheme(Bof3UITheme theme) noexcept;
+    [[nodiscard]] Bof3UITheme Theme() const noexcept { return m_theme; }
 
-    void set_field_state(StrView area_name, StrView play_clock, i64 currency);
-    void set_party(std::vector<PartyMemberView> roster);
-    void set_enemies(std::vector<EnemyView> enemies);
-    void set_boss(BossPhaseBarView boss);
-    void set_dragon_genes(std::vector<DragonGeneSlotView> genes);
-    void set_dialogue(DialogueView dialogue);
-    void set_shop(StrView title, std::vector<ShopItemView> items, bool confirm_open);
-    void set_save_slots(std::vector<SaveSlotDiffView> slots);
-    void set_mods(std::vector<ModEntryView> mods);
-    void set_settings(SettingsView settings);
-    void sync_notifications(const client::NotificationCenter& center);
+    void SetFieldState(StrView area_name, StrView play_clock, i64 currency);
+    void SetParty(std::vector<PartyMemberView> roster);
+    void SetEnemies(std::vector<EnemyView> enemies);
+    void SetBoss(BossPhaseBarView boss);
+    void SetDragonGenes(std::vector<DragonGeneSlotView> genes);
+    void SetDialogue(DialogueView dialogue);
+    void SetShop(StrView title, std::vector<ShopItemView> items, bool confirm_open);
+    void SetSaveSlots(std::vector<SaveSlotDiffView> slots);
+    void SetMods(std::vector<ModEntryView> mods);
+    void SetSettings(SettingsView settings);
+    void SyncNotifications(const client::NotificationCenter& center);
 
-    void mark_all_dirty() noexcept { dirty_mask_ = dirty_bit(DirtyFlag::All); }
-    [[nodiscard]] u32 dirty_mask() const noexcept { return dirty_mask_; }
-    [[nodiscard]] bool is_dirty() const noexcept { return dirty_mask_ != 0u; }
+    void MarkAllDirty() noexcept { m_dirty_mask = DirtyBit(DirtyFlag::All); }
+    [[nodiscard]] u32 DirtyMask() const noexcept { return m_dirty_mask; }
+    [[nodiscard]] bool IsDirty() const noexcept { return m_dirty_mask != 0u; }
 
     // Pushes only dirty sections into the attached UI backend and clears synced bits.
-    usize sync_dirty_to(client::IUIBackend& backend);
+    usize SyncDirtyTo(client::IUIBackend& backend);
 
-    [[nodiscard]] usize party_count() const noexcept { return party_.size(); }
-    [[nodiscard]] usize enemy_count() const noexcept { return enemies_.size(); }
-    [[nodiscard]] usize dragon_gene_count() const noexcept { return dragon_genes_.size(); }
-    [[nodiscard]] usize notification_count() const noexcept { return notification_count_; }
+    [[nodiscard]] usize PartyCount() const noexcept { return m_party.size(); }
+    [[nodiscard]] usize EnemyCount() const noexcept { return m_enemies.size(); }
+    [[nodiscard]] usize DragonGeneCount() const noexcept { return m_dragon_genes.size(); }
+    [[nodiscard]] usize NotificationCount() const noexcept { return m_notification_count; }
 
 private:
-    usize push_field(client::IUIBackend& backend) const;
-    usize push_party(client::IUIBackend& backend) const;
-    usize push_battle(client::IUIBackend& backend) const;
-    usize push_dialogue(client::IUIBackend& backend) const;
-    usize push_shop(client::IUIBackend& backend) const;
-    usize push_saves(client::IUIBackend& backend) const;
-    usize push_mods(client::IUIBackend& backend) const;
-    usize push_settings(client::IUIBackend& backend) const;
+    usize PushField(client::IUIBackend& backend) const;
+    usize PushParty(client::IUIBackend& backend) const;
+    usize PushBattle(client::IUIBackend& backend) const;
+    usize PushDialogue(client::IUIBackend& backend) const;
+    usize PushShop(client::IUIBackend& backend) const;
+    usize PushSaves(client::IUIBackend& backend) const;
+    usize PushMods(client::IUIBackend& backend) const;
+    usize PushSettings(client::IUIBackend& backend) const;
 
-    Bof3UITheme theme_ = Bof3UITheme::Modern;
-    Str area_name_;
-    Str play_clock_ = "00:00:00";
-    i64 currency_ = 0;
-    std::vector<PartyMemberView> party_;
-    std::vector<EnemyView> enemies_;
-    BossPhaseBarView boss_{};
-    std::vector<DragonGeneSlotView> dragon_genes_;
-    DialogueView dialogue_{};
-    Str shop_title_;
-    std::vector<ShopItemView> shop_items_;
-    bool shop_confirm_open_ = false;
-    std::vector<SaveSlotDiffView> save_slots_;
-    std::vector<ModEntryView> mods_;
-    SettingsView settings_{};
-    usize notification_count_ = 0u;
-    Str top_notification_title_;
-    Str top_notification_body_;
-    u32 dirty_mask_ = dirty_bit(DirtyFlag::All);
+    Bof3UITheme m_theme = Bof3UITheme::Modern;
+    Str m_area_name;
+    Str m_play_clock = "00:00:00";
+    i64 m_currency = 0;
+    std::vector<PartyMemberView> m_party;
+    std::vector<EnemyView> m_enemies;
+    BossPhaseBarView m_boss{};
+    std::vector<DragonGeneSlotView> m_dragon_genes;
+    DialogueView m_dialogue{};
+    Str m_shop_title;
+    std::vector<ShopItemView> m_shop_items;
+    bool m_shop_confirm_open = false;
+    std::vector<SaveSlotDiffView> m_save_slots;
+    std::vector<ModEntryView> m_mods;
+    SettingsView m_settings{};
+    usize m_notification_count = 0u;
+    Str m_top_notification_title;
+    Str m_top_notification_body;
+    u32 m_dirty_mask = DirtyBit(DirtyFlag::All);
 };
 
 } // namespace bof3::ui

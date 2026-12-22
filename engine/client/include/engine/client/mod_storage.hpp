@@ -13,7 +13,7 @@
 #include <memory>
 
 namespace platform {
-class writable_directory;
+class WritableDirectory;
 }
 
 namespace client {
@@ -22,13 +22,13 @@ using namespace core;
 using core::Str;
 
 enum class ModProfileError : u8 {
-    invalid_path,
-    denied,
-    too_large,
-    corrupt,
-    conflict,
-    io,
-    unsynced,
+    InvalidPath,
+    Denied,
+    TooLarge,
+    Corrupt,
+    Conflict,
+    Io,
+    Unsynced,
 };
 
 struct ModProfileLimits {
@@ -41,23 +41,23 @@ struct ModProfileLimits {
 class ModProfileStore {
 public:
     // Opens the profile file path. Missing file is a normal first run, not an error.
-    [[nodiscard]] static std::expected<ModProfileStore, ModProfileError> open(const std::filesystem::path& profile_file,
+    [[nodiscard]] static std::expected<ModProfileStore, ModProfileError> Open(const std::filesystem::path& profile_file,
                                                                               ModProfileLimits limits = {});
 
     // Missing file yields an empty snapshot. Corrupt or oversized files yield an error and are
     // never rewritten by load.
-    [[nodiscard]] std::expected<sim::ModStateSnapshot, ModProfileError> load() const;
+    [[nodiscard]] std::expected<sim::ModStateSnapshot, ModProfileError> Load() const;
 
     // Atomically replaces the file: temporary write, flush, rename, directory flush. unsynced means
     // the new file is in place but the directory flush failed; other errors leave the old file.
-    [[nodiscard]] std::expected<void, ModProfileError> save(const sim::ModStateSnapshot& state);
+    [[nodiscard]] std::expected<void, ModProfileError> Save(const sim::ModStateSnapshot& state);
 
 private:
-    ModProfileStore(std::shared_ptr<platform::writable_directory> root, Str path, ModProfileLimits limits) noexcept;
+    ModProfileStore(std::shared_ptr<platform::WritableDirectory> root, Str path, ModProfileLimits limits) noexcept;
 
-    std::shared_ptr<platform::writable_directory> root_;
-    Str path_;
-    ModProfileLimits limits_;
+    std::shared_ptr<platform::WritableDirectory> m_root;
+    Str m_path;
+    ModProfileLimits m_limits;
 };
 
 } // namespace client

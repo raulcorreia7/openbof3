@@ -9,15 +9,15 @@
 
 namespace bof3::importer::disc {
 
-SectorLayout stream_layout(const io::byte_source& source) {
-    constexpr std::array<byte, 12> sync = {byte{0},    byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF},
-                                           byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0}};
+SectorLayout StreamLayout(const io::ByteSource& source) {
+    constexpr std::array<byte, 12> kSync = {byte{0},    byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF},
+                                            byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0}};
     std::array<byte, 12> header{};
-    if (io::read_exact(source, 0, header)) {
-        if (source.size() % 2352 == 0 && header == sync) return {2352, 24};
+    if (io::ReadExact(source, 0, header)) {
+        if (source.size() % 2352 == 0 && header == kSync) return {2352, 24};
         if (source.size() % 2336 == 0 && std::memcmp(header.data(), header.data() + 4, 4) == 0) return {2336, 8};
     }
-    return {sector_bytes, 0};
+    return {kSectorBytes, 0};
 }
 
 namespace {
@@ -27,8 +27,8 @@ struct Index {
     ankerl::unordered_dense::set<u32> seen;
     std::vector<DiscFileEntry> files;
 
-    [[nodiscard]] bool add(DiscFileEntry file, bool directory) {
-        const auto count = (u64{file.size} + sector_bytes - 1) / sector_bytes;
+    [[nodiscard]] bool Add(DiscFileEntry file, bool directory) {
+        const auto count = (u64{file.size} + kSectorBytes - 1) / kSectorBytes;
         if (u64{file.lba} + count > sectors) return false;
         if (!directory)
             files.push_back(std::move(file));
@@ -39,8 +39,8 @@ struct Index {
         return true;
     }
 
-    [[nodiscard]] bool record(StrView parent, ByteSpan data) {
-        using core::read_le;
+    [[nodiscard]] bool Record(StrView parent, ByteSpan data) {
+        using core::ReadLe;
         if (data.size() < 34) return false;
         const auto size = std::to_integer<usize>(data[32]);
         if (size == 0 || size > data.size() - 33) return false;
@@ -52,21 +52,21 @@ struct Index {
             return false;
         Str path(parent);
         if (!path.empty()) path += '/';
-        path += lowercase(name);
-        return add({std::move(path), *read_le<u32>(data, 2), *read_le<u32>(data, 10)},
+        path += Lowercase(name);
+        return Add({std::move(path), *ReadLe<u32>(data, 2), *ReadLe<u32>(data, 10)},
                    (std::to_integer<u8>(data[25]) & 2u) != 0);
     }
 
-    [[nodiscard]] bool directory(const Image& image, const DiscFileEntry& folder) {
-        std::array<byte, sector_bytes> sector{};
+    [[nodiscard]] bool Directory(const Image& image, const DiscFileEntry& folder) {
+        std::array<byte, kSectorBytes> sector{};
         u64 remaining = folder.size;
         for (u64 lba = folder.lba; remaining; ++lba) {
-            if (!io::read_exact(*image.source, image.layout.offset(lba), sector)) return false;
+            if (!io::ReadExact(*image.source, image.layout.Offset(lba), sector)) return false;
             const auto used = static_cast<usize>(std::min<u64>(sector.size(), remaining));
             auto data = ByteSpan(sector).first(used);
             while (!data.empty() && data.front() != byte{0}) {
                 const auto count = std::to_integer<usize>(data.front());
-                if (count > data.size() || !record(folder.path, data.first(count))) return false;
+                if (count > data.size() || !Record(folder.path, data.first(count))) return false;
                 data = data.subspan(count);
             }
             remaining -= used;
@@ -76,13 +76,13 @@ struct Index {
 };
 } // namespace
 
-Expected<std::vector<DiscFileEntry>, Str> image_files(const Image& image) {
+Expected<std::vector<DiscFileEntry>, Str> ImageFiles(const Image& image) {
     Index index{image.source->size() / image.layout.stride, {}, {}, {}};
-    if (!index.add({{}, image.root_lba, image.root_size}, true)) return std::unexpected("invalid ISO root extent");
+    if (!index.Add({{}, image.root_lba, image.root_size}, true)) return std::unexpected("invalid ISO root extent");
     while (!index.pending.empty()) {
         auto folder = std::move(index.pending.back());
         index.pending.pop_back();
-        if (!index.directory(image, folder)) return std::unexpected("invalid ISO directory: " + folder.path);
+        if (!index.Directory(image, folder)) return std::unexpected("invalid ISO directory: " + folder.path);
     }
     std::ranges::sort(index.files, {}, &DiscFileEntry::path);
     return std::move(index.files);

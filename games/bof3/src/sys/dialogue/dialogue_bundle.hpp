@@ -13,7 +13,7 @@
 #include <string_view>
 
 namespace io {
-class vfs;
+class Vfs;
 }
 
 namespace bof3 {
@@ -24,7 +24,7 @@ class DialogueBundle {
 public:
     using TextResolver = DialogueContext::ResolveText;
 
-    static constexpr usize max_source_bytes = 64u * 1024u;
+    static constexpr usize kMaxSourceBytes = 64u * 1024u;
 
     DialogueBundle(ScenarioState& scenario, FlagStore& flags, u32 stock_flags = 0, std::string_view locale = {});
     ~DialogueBundle();
@@ -33,74 +33,76 @@ public:
     DialogueBundle(DialogueBundle&& other) noexcept;
     DialogueBundle& operator=(DialogueBundle&& other) noexcept;
 
-    void set_text_resolver(TextResolver resolver, void* user = nullptr);
-    [[nodiscard]] bool set_locale(std::string_view locale);
+    void SetTextResolver(TextResolver resolver, void* user = nullptr);
+    [[nodiscard]] bool SetLocale(std::string_view locale);
 
     // Explicit narrative path inside the VFS library, bounded by max_bytes. A failed load
     // leaves the previous story, runner and world untouched.
-    [[nodiscard]] std::expected<void, std::string> load(const io::vfs& library, std::string_view path,
-                                                        usize max_bytes = max_source_bytes);
-    [[nodiscard]] std::expected<void, std::string> load_source(std::string_view source);
+    [[nodiscard]] std::expected<void, std::string> Load(const io::Vfs& library, std::string_view path,
+                                                        usize max_bytes = kMaxSourceBytes);
+    [[nodiscard]] std::expected<void, std::string> LoadSource(std::string_view source);
     // Installs an already parsed story; a non-empty locale replaces the bundle locale on success.
-    [[nodiscard]] std::expected<void, std::string> load_story(DialogueStory story, std::string_view locale = {});
+    [[nodiscard]] std::expected<void, std::string> LoadStory(DialogueStory story, std::string_view locale = {});
 
     // Atomically replaces the narrative while keeping named world values. With resume_at,
     // the new story must resume there; otherwise an active bundle resumes at its current
     // cursor and an unstarted bundle stays unstarted.
-    [[nodiscard]] std::expected<void, std::string> reload(const io::vfs& library, std::string_view path,
-                                                          usize max_bytes = max_source_bytes,
+    [[nodiscard]] std::expected<void, std::string> Reload(const io::Vfs& library, std::string_view path,
+                                                          usize max_bytes = kMaxSourceBytes,
                                                           const DialogueCursor* resume_at = nullptr);
-    [[nodiscard]] std::expected<void, std::string> reload_source(std::string_view source,
-                                                                 const DialogueCursor* resume_at = nullptr);
+    [[nodiscard]] std::expected<void, std::string> ReloadSource(std::string_view source,
+                                                                const DialogueCursor* resume_at = nullptr);
     [[nodiscard]] std::expected<void, std::string>
-    reload_story(DialogueStory story, const DialogueCursor* resume_at = nullptr, std::string_view locale = {});
+    ReloadStory(DialogueStory story, const DialogueCursor* resume_at = nullptr, std::string_view locale = {});
     // Rebuilds the live story's per-world state and menu without reparsing the story.
-    [[nodiscard]] std::expected<void, std::string> reset_story();
+    [[nodiscard]] std::expected<void, std::string> ResetStory();
 
-    [[nodiscard]] bool loaded() const noexcept { return story_ != nullptr && state_ != nullptr && runner_ != nullptr; }
-    [[nodiscard]] const DialogueStory* story() const noexcept { return story_.get(); }
-    [[nodiscard]] DialogueState* state() noexcept { return state_.get(); }
-    [[nodiscard]] const DialogueState* state() const noexcept { return state_.get(); }
-    [[nodiscard]] const DialogueRunner* runner() const noexcept { return runner_.get(); }
+    [[nodiscard]] bool Loaded() const noexcept {
+        return m_story != nullptr && m_state != nullptr && m_runner != nullptr;
+    }
+    [[nodiscard]] const DialogueStory* Story() const noexcept { return m_story.get(); }
+    [[nodiscard]] DialogueState* State() noexcept { return m_state.get(); }
+    [[nodiscard]] const DialogueState* State() const noexcept { return m_state.get(); }
+    [[nodiscard]] const DialogueRunner* Runner() const noexcept { return m_runner.get(); }
 
-    bool start();
-    bool advance();
-    bool choose(std::string_view choice_id);
-    [[nodiscard]] bool resume(const DialogueCursor& cursor);
-    bool refresh();
+    bool Start();
+    bool Advance();
+    bool Choose(std::string_view choice_id);
+    [[nodiscard]] bool Resume(const DialogueCursor& cursor);
+    bool Refresh();
 
-    [[nodiscard]] const DialogueFrame& frame() const noexcept;
-    [[nodiscard]] DialogueCursor cursor() const;
-    [[nodiscard]] DialogueStatus status() const noexcept;
-    [[nodiscard]] DialogueBlock blocked() const noexcept;
-    [[nodiscard]] bool valid() const noexcept;
-    [[nodiscard]] std::span<const DialogueDiagnostic> diagnostics() const noexcept;
+    [[nodiscard]] const DialogueFrame& Frame() const noexcept;
+    [[nodiscard]] DialogueCursor Cursor() const;
+    [[nodiscard]] DialogueStatus Status() const noexcept;
+    [[nodiscard]] DialogueBlock Blocked() const noexcept;
+    [[nodiscard]] bool Valid() const noexcept;
+    [[nodiscard]] std::span<const DialogueDiagnostic> Diagnostics() const noexcept;
 
-    [[nodiscard]] DialogueMenu& menu() noexcept { return menu_; }
-    [[nodiscard]] const DialogueMenu& menu() const noexcept { return menu_; }
-    [[nodiscard]] DialogueMenu::Step menu_step(DialogueMenu::Input input);
-    [[nodiscard]] DialogueMenu::PageView page() const noexcept;
-    [[nodiscard]] DialogueMenu::ChoiceView choices() const noexcept;
-    [[nodiscard]] std::string_view selected_choice() const noexcept;
+    [[nodiscard]] DialogueMenu& Menu() noexcept { return m_menu; }
+    [[nodiscard]] const DialogueMenu& Menu() const noexcept { return m_menu; }
+    [[nodiscard]] DialogueMenu::Step MenuStep(DialogueMenu::Input input);
+    [[nodiscard]] DialogueMenu::PageView Page() const noexcept;
+    [[nodiscard]] DialogueMenu::ChoiceView Choices() const noexcept;
+    [[nodiscard]] std::string_view SelectedChoice() const noexcept;
 
-    [[nodiscard]] std::expected<StoryArchive, StorySaveError> save() const;
-    StorySaveError restore(std::span<const byte> archive);
+    [[nodiscard]] std::expected<StoryArchive, StorySaveError> Save() const;
+    StorySaveError Restore(std::span<const byte> archive);
 
 private:
-    [[nodiscard]] std::expected<void, std::string> install(DialogueStory candidate, const DialogueCursor* resume_at,
+    [[nodiscard]] std::expected<void, std::string> Install(DialogueStory candidate, const DialogueCursor* resume_at,
                                                            bool resume_current, std::string_view locale);
 
-    ScenarioState* scenario_;
-    FlagStore* flags_;
-    u32 stock_flags_;
-    std::string locale_;
-    TextResolver resolver_{};
-    void* resolver_user_{};
-    DialogueMenu menu_{};
-    DialogueFrame idle_frame_{};
-    std::unique_ptr<DialogueStory> story_;
-    std::unique_ptr<DialogueState> state_;
-    std::unique_ptr<DialogueRunner> runner_;
+    ScenarioState* m_scenario;
+    FlagStore* m_flags;
+    u32 m_stock_flags;
+    std::string m_locale;
+    TextResolver m_resolver{};
+    void* m_resolver_user{};
+    DialogueMenu m_menu{};
+    DialogueFrame m_idle_frame{};
+    std::unique_ptr<DialogueStory> m_story;
+    std::unique_ptr<DialogueState> m_state;
+    std::unique_ptr<DialogueRunner> m_runner;
 };
 
 } // namespace bof3

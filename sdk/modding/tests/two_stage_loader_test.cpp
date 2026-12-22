@@ -10,11 +10,11 @@
 namespace {
 
 using namespace openbof;
-using openbof::test::write_stored_zip;
+using openbof::test::WriteStoredZip;
 using namespace openbof::modding;
 
-PackManifest must_manifest(StrView toml_src) {
-    auto res = parse_pack_manifest(toml_src);
+PackManifest MustManifest(StrView toml_src) {
+    auto res = ParsePackManifest(toml_src);
     REQUIRE(res.has_value());
     return std::move(*res);
 }
@@ -24,7 +24,7 @@ TEST_CASE("two_stage_loader: preserve scalar types through patches and reject in
     for (const auto* value : {"0", "false", "'99'", "{}", "2^63", "1.5", "0/0"}) {
         CAPTURE(value);
         ModPackage mod;
-        mod.manifest = must_manifest(R"toml(
+        mod.manifest = MustManifest(R"toml(
 [pack]
 id = "test.typed"
 version = "1.0.0"
@@ -35,17 +35,17 @@ type = "mod"
         mod.data_updates_luau = R"(data.patch("item","herb",{price="free"}))";
         mod.data_final_fixes_luau = Str{R"(data.patch("item","herb",{price=)"} + value + "})";
         TwoStageModLoader loader(world);
-        REQUIRE(loader.plan_mods({mod}).has_value());
-        const auto result = loader.run_stage1_data();
+        REQUIRE(loader.PlanMods({mod}).has_value());
+        const auto result = loader.RunStage1Data();
         if (StrView{value} == "0") {
             REQUIRE_MESSAGE(result.has_value(), (result ? "" : result.error().message.c_str()));
-            const auto* herb = loader.prototypes().find("item", "herb");
+            const auto* herb = loader.Prototypes().find("item", "herb");
             REQUIRE(herb);
-            CHECK(herb->get_string("name") == "001");
-            CHECK(herb->get_int("price") == 0);
+            CHECK(herb->GetString("name") == "001");
+            CHECK(herb->GetInt("price") == 0);
         } else {
             CHECK_FALSE(result.has_value());
-            CHECK(loader.stage() == ModLoaderStage::Planned);
+            CHECK(loader.Stage() == ModLoaderStage::Planned);
         }
     }
 }
@@ -55,7 +55,7 @@ TEST_CASE("two_stage_loader: end-to-end Stage 0 -> Stage 1 (TOML+Luau+freeze) ->
     TwoStageModLoader loader{world};
 
     ModPackage base{};
-    base.manifest = must_manifest(R"toml(
+    base.manifest = MustManifest(R"toml(
 [pack]
 id = "core.base"
 version = "1.0.0"
@@ -101,7 +101,7 @@ start = "New Journey"
     )luau";
 
     ModPackage expansion{};
-    expansion.manifest = must_manifest(R"toml(
+    expansion.manifest = MustManifest(R"toml(
 [pack]
 id = "mod.expansion"
 version = "1.1.0"
@@ -145,52 +145,52 @@ title = "Expanded Adventure"
     )luau";
 
     // Pass out-of-order to verify topological sorting places core.base before mod.expansion.
-    auto report = loader.load_all({expansion, base}, io::version{1, 0, 0});
+    auto report = loader.LoadAll({expansion, base}, io::Version{1, 0, 0});
     REQUIRE_MESSAGE(report.has_value(), (report ? "" : report.error().message.c_str()));
 
-    CHECK(loader.stage() == ModLoaderStage::Stage2Active);
+    CHECK(loader.Stage() == ModLoaderStage::Stage2Active);
     REQUIRE(report->plan.order.size() == 2u);
     CHECK(report->plan.order[0].id == "core.base");
     CHECK(report->plan.order[1].id == "mod.expansion");
 
     // Verify unlimited Stage 1 prototypes (351 items + 1 skill + 1 enemy + 1 formation + 1 area = 355).
-    CHECK(loader.prototypes().is_frozen());
-    CHECK(loader.prototypes().count(PrototypeCategory::Item) == 351u);
-    CHECK(loader.prototypes().count(PrototypeCategory::Area) == 1u);
-    CHECK(loader.prototypes().total_count() == 355u);
+    CHECK(loader.Prototypes().IsFrozen());
+    CHECK(loader.Prototypes().Count(PrototypeCategory::Item) == 351u);
+    CHECK(loader.Prototypes().Count(PrototypeCategory::Area) == 1u);
+    CHECK(loader.Prototypes().TotalCount() == 355u);
 
-    const Prototype* herb = loader.prototypes().find("item", "herb");
+    const Prototype* herb = loader.Prototypes().find("item", "herb");
     REQUIRE(herb != nullptr);
-    CHECK(herb->get_int("price").value_or(0) == 18);
-    CHECK(herb->get_bool("finalized").value_or(false));
+    CHECK(herb->GetInt("price").value_or(0) == 18);
+    CHECK(herb->GetBool("finalized").value_or(false));
 
-    const Prototype* goblin = loader.prototypes().find("enemy", "goblin");
+    const Prototype* goblin = loader.Prototypes().find("enemy", "goblin");
     REQUIRE(goblin != nullptr);
-    CHECK(goblin->get_int("hp").value_or(0) == 95);
+    CHECK(goblin->GetInt("hp").value_or(0) == 95);
 
     // Locale deep-merge overrides title while keeping untouched 'start' sibling key.
-    auto en_locale = loader.merged_locale("en");
+    auto en_locale = loader.MergedLocale("en");
     REQUIRE(en_locale.has_value());
     CHECK(en_locale->contains("Expanded Adventure"));
     CHECK(en_locale->contains("New Journey"));
 
     // Wire Stage 2 Luau rule pipeline into HookRegistry.
-    REQUIRE(loader.hooks().bridge_luau_rule_pipeline("battle.damage", world.rules(), "battle.damage").has_value());
+    REQUIRE(loader.Hooks().BridgeLuauRulePipeline("battle.damage", world.Rules(), "battle.damage").has_value());
     HookPayload payload{};
     payload.value = 100.0;
-    auto disp = loader.hooks().dispatch_dynamic("battle.damage", payload);
-    CHECK(disp.ok());
+    auto disp = loader.Hooks().DispatchDynamic("battle.damage", payload);
+    CHECK(disp.Ok());
     CHECK(payload.value == doctest::Approx(140.0));
 
     // Hot-reload Stage 2 control.luau: syntax error is rejected cleanly, valid reload preserves saves & updates rule.
-    CHECK_FALSE(loader.reload_control("mod.expansion", "rules.add(").has_value());
-    REQUIRE(loader.hooks().register_dynamic(
+    CHECK_FALSE(loader.ReloadControl("mod.expansion", "rules.add(").has_value());
+    REQUIRE(loader.Hooks().RegisterDynamic(
         "mod.test", {"watch", "mod.expansion", HookPhase::Before, 0},
         [](HookPayload&) -> Expected<HookControl, Str> { return HookControl::Continue; }));
-    CHECK_FALSE(loader.reload_control("mod.expansion", "error('failed replacement')"));
-    CHECK(loader.hooks().handler_count("mod.test") == 1);
+    CHECK_FALSE(loader.ReloadControl("mod.expansion", "error('failed replacement')"));
+    CHECK(loader.Hooks().HandlerCount("mod.test") == 1);
     REQUIRE(loader
-                .reload_control("mod.expansion", R"luau(
+                .ReloadControl("mod.expansion", R"luau(
         assert(saves.get("visits") == "1")
         saves.set("visits", "2")
         rules.add("battle.damage", "exp_bonus", "resolve", 10, function(v, cancelled)
@@ -201,16 +201,16 @@ title = "Expanded Adventure"
 
     HookPayload payload2{};
     payload2.value = 100.0;
-    CHECK(loader.hooks().dispatch_dynamic("battle.damage", payload2).ok());
+    CHECK(loader.Hooks().DispatchDynamic("battle.damage", payload2).Ok());
     CHECK(payload2.value == doctest::Approx(200.0));
-    CHECK(loader.hooks().handler_count("mod.test") == 0);
+    CHECK(loader.Hooks().HandlerCount("mod.test") == 0);
 
-    CHECK_FALSE(loader.plan_mods({base}));
-    CHECK(loader.stage() == ModLoaderStage::Stage2Active);
-    loader.reset();
-    CHECK(loader.stage() == ModLoaderStage::Idle);
-    CHECK(loader.prototypes().total_count() == 0);
-    const auto saved = world.mod_saves();
+    CHECK_FALSE(loader.PlanMods({base}));
+    CHECK(loader.Stage() == ModLoaderStage::Stage2Active);
+    loader.Reset();
+    CHECK(loader.Stage() == ModLoaderStage::Idle);
+    CHECK(loader.Prototypes().TotalCount() == 0);
+    const auto saved = world.ModSaves();
     expansion.control_luau = R"(saves.set("visits","invalid"); error("broken control"))";
     base.control_luau = R"(
         saves.set("pending","yes")
@@ -218,20 +218,20 @@ title = "Expanded Adventure"
             return v + 3, cancelled
         end)
     )";
-    REQUIRE_FALSE(loader.load_all({base, expansion}));
-    CHECK(loader.stage() == ModLoaderStage::Stage1Frozen);
-    CHECK(world.mod_saves().blobs == saved.blobs);
-    CHECK(loader.luau().prototypes().frozen());
-    REQUIRE(loader.hooks().bridge_luau_rule_pipeline("battle.damage", world.rules(), "battle.damage"));
+    REQUIRE_FALSE(loader.LoadAll({base, expansion}));
+    CHECK(loader.Stage() == ModLoaderStage::Stage1Frozen);
+    CHECK(world.ModSaves().blobs == saved.blobs);
+    CHECK(loader.Luau().Prototypes().Frozen());
+    REQUIRE(loader.Hooks().BridgeLuauRulePipeline("battle.damage", world.Rules(), "battle.damage"));
     HookPayload unchanged{};
     unchanged.value = 100.0;
-    CHECK(loader.hooks().dispatch_dynamic("battle.damage", unchanged).ok());
+    CHECK(loader.Hooks().DispatchDynamic("battle.damage", unchanged).Ok());
     CHECK(unchanged.value == doctest::Approx(100.0));
 }
 
 TEST_CASE("two_stage_loader: loads loose mod directory from disk cleanly") {
     const fixtures::TemporaryDirectory temporary;
-    const auto tmp = temporary.path();
+    const auto tmp = temporary.Path();
     std::filesystem::create_directories(tmp / "data");
     std::filesystem::create_directories(tmp / "scripts");
 
@@ -248,12 +248,12 @@ TEST_CASE("two_stage_loader: loads loose mod directory from disk cleanly") {
         f << "saves.set(\"loaded\", \"true\")\n";
     }
 
-    CHECK_FALSE(load_package_from_directory(tmp, {.max_script_bytes = 2}));
-    CHECK_FALSE(mount_package_from_path(tmp, {.max_total_bytes = 1}));
-    auto pkg = load_package_from_directory(tmp);
+    CHECK_FALSE(LoadPackageFromDirectory(tmp, {.max_script_bytes = 2}));
+    CHECK_FALSE(MountPackageFromPath(tmp, {.max_total_bytes = 1}));
+    auto pkg = LoadPackageFromDirectory(tmp);
     std::filesystem::create_directories(tmp / "scripts" / "data-updates.luau");
     std::ofstream(tmp / "scripts" / "data-updates.luau" / "misplaced.luau") << "return";
-    auto unreadable = load_package_from_directory(tmp);
+    auto unreadable = LoadPackageFromDirectory(tmp);
     REQUIRE_FALSE(unreadable);
     CHECK(unreadable.error().mod_id == "disk.sample");
     CHECK(unreadable.error().message.contains("scripts/data-updates.luau"));
@@ -265,26 +265,26 @@ TEST_CASE("two_stage_loader: loads loose mod directory from disk cleanly") {
 
     sim::SimWorld world;
     TwoStageModLoader loader{world};
-    auto res = loader.load_all({std::move(*pkg)});
+    auto res = loader.LoadAll({std::move(*pkg)});
     REQUIRE(res.has_value());
-    CHECK(loader.prototypes().find("item", "disk_apple") != nullptr);
+    CHECK(loader.Prototypes().find("item", "disk_apple") != nullptr);
 }
 
 TEST_CASE("two_stage_loader: mounts and executes cooked .pk4 zip archive cleanly") {
     const fixtures::TemporaryDirectory temporary;
-    const auto pk4_path = temporary.path() / "pack.PK4";
+    const auto pk4_path = temporary.Path() / "pack.PK4";
 
-    write_stored_zip(pk4_path,
-                     {
-                         {"data/items.toml", "[[item]]\nid = \"pk4_elixir\"\nname = \"Elixir\"\nprice = 250\n"},
-                         {"pack.toml", "[pack]\nid = \"pk4.sample\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
-                                       "type = \"mod\"\n"},
-                         {"scripts/control.luau", "saves.set(\"from_pk4\", \"yes\")\n"},
-                     });
+    WriteStoredZip(pk4_path,
+                   {
+                       {"data/items.toml", "[[item]]\nid = \"pk4_elixir\"\nname = \"Elixir\"\nprice = 250\n"},
+                       {"pack.toml", "[pack]\nid = \"pk4.sample\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
+                                     "type = \"mod\"\n"},
+                       {"scripts/control.luau", "saves.set(\"from_pk4\", \"yes\")\n"},
+                   });
 
-    CHECK_FALSE(load_package_from_pk4(pk4_path, {.max_script_bytes = 2}));
-    CHECK_FALSE(load_package_from_path(pk4_path, {.max_document_bytes = 2}));
-    auto pkg = load_package_from_path(pk4_path);
+    CHECK_FALSE(LoadPackageFromPk4(pk4_path, {.max_script_bytes = 2}));
+    CHECK_FALSE(LoadPackageFromPath(pk4_path, {.max_document_bytes = 2}));
+    auto pkg = LoadPackageFromPath(pk4_path);
     std::filesystem::remove(pk4_path);
 
     REQUIRE_MESSAGE(pkg.has_value(), (pkg ? "" : pkg.error().message.c_str()));
@@ -292,20 +292,20 @@ TEST_CASE("two_stage_loader: mounts and executes cooked .pk4 zip archive cleanly
 
     sim::SimWorld world;
     TwoStageModLoader loader{world};
-    auto res = loader.load_all({std::move(*pkg)});
+    auto res = loader.LoadAll({std::move(*pkg)});
     REQUIRE_MESSAGE(res.has_value(), (res ? "" : res.error().message.c_str()));
-    const Prototype* elixir = loader.prototypes().find("item", "pk4_elixir");
+    const Prototype* elixir = loader.Prototypes().find("item", "pk4_elixir");
     REQUIRE(elixir != nullptr);
-    CHECK(elixir->get_int("price").value_or(0) == 250);
-    CHECK(world.mod_saves().get("pk4.sample").has_value());
+    CHECK(elixir->GetInt("price").value_or(0) == 250);
+    CHECK(world.ModSaves().get("pk4.sample").has_value());
 }
 
 TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and resolves aliases") {
     const fixtures::TemporaryDirectory temporary;
-    const auto good_pk4 = temporary.path() / "aliases.pk4";
-    const auto bad_pk4 = temporary.path() / "bad-cook.pk4";
+    const auto good_pk4 = temporary.Path() / "aliases.pk4";
+    const auto bad_pk4 = temporary.Path() / "bad-cook.pk4";
 
-    write_stored_zip(
+    WriteStoredZip(
         good_pk4,
         {
             {"assets/shared_items.toml", "[[item]]\nid = \"aliased_potion\"\nname = \"Potion\"\nprice = 42\n"},
@@ -315,11 +315,11 @@ TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and re
                           "type = \"mod\"\n"},
         });
 
-    auto pkg = load_package_from_pk4(good_pk4);
+    auto pkg = LoadPackageFromPk4(good_pk4);
     std::filesystem::remove(good_pk4);
     REQUIRE_MESSAGE(pkg.has_value(), (pkg ? "" : pkg.error().message.c_str()));
     REQUIRE(pkg->cook_manifest_json.has_value());
-    const auto parsed_cook = parse_cook_manifest(*pkg->cook_manifest_json);
+    const auto parsed_cook = ParseCookManifest(*pkg->cook_manifest_json);
     REQUIRE(parsed_cook.has_value());
     CHECK(parsed_cook->format_version == 1u);
     REQUIRE(parsed_cook->aliases.size() == 1u);
@@ -329,53 +329,53 @@ TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and re
 
     sim::SimWorld world;
     TwoStageModLoader loader{world};
-    auto res = loader.load_all({std::move(*pkg)});
+    auto res = loader.LoadAll({std::move(*pkg)});
     REQUIRE_MESSAGE(res.has_value(), (res ? "" : res.error().message.c_str()));
-    const Prototype* potion = loader.prototypes().find("item", "aliased_potion");
+    const Prototype* potion = loader.Prototypes().find("item", "aliased_potion");
     REQUIRE(potion != nullptr);
-    CHECK(potion->get_int("price").value_or(0) == 42);
+    CHECK(potion->GetInt("price").value_or(0) == 42);
 
     // Invalid cook_manifest.json (unsupported format_version or alias cycle) must be rejected cleanly.
-    write_stored_zip(bad_pk4,
-                     {
-                         {"cook_manifest.json", R"json({"format_version":3,"aliases":{}})json"},
-                         {"pack.toml", "[pack]\nid = \"pk4.bad\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
-                                       "type = \"mod\"\n"},
-                     });
-    CHECK_FALSE(load_package_from_pk4(bad_pk4).has_value());
-    write_stored_zip(
+    WriteStoredZip(bad_pk4,
+                   {
+                       {"cook_manifest.json", R"json({"format_version":3,"aliases":{}})json"},
+                       {"pack.toml", "[pack]\nid = \"pk4.bad\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
+                                     "type = \"mod\"\n"},
+                   });
+    CHECK_FALSE(LoadPackageFromPk4(bad_pk4).has_value());
+    WriteStoredZip(
         bad_pk4,
         {
             {"cook_manifest.json", R"json({"format_version":1,"aliases":{"a.toml":"b.toml","b.toml":"a.toml"}})json"},
             {"pack.toml", "[pack]\nid = \"pk4.bad\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
                           "type = \"mod\"\n"},
         });
-    CHECK_FALSE(load_package_from_pk4(bad_pk4).has_value());
+    CHECK_FALSE(LoadPackageFromPk4(bad_pk4).has_value());
     std::filesystem::remove(bad_pk4);
 }
 
 TEST_CASE("two_stage_loader: loose and archived assets override one logical name and fall back on removal") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path() / "assets";
+    const auto root = temporary.Path() / "assets";
     const auto loose = root / "loose";
     REQUIRE(std::filesystem::create_directory(root));
     std::filesystem::create_directories(loose / "assets");
     const auto archive = root / "base.pk4";
-    write_stored_zip(archive,
-                     {
-                         {"pack.toml", "[pack]\nid='base.art'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='base'"},
-                         {"cook_manifest.json", R"({"format_version":1,"aliases":{
+    WriteStoredZip(archive,
+                   {
+                       {"pack.toml", "[pack]\nid='base.art'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='base'"},
+                       {"cook_manifest.json", R"({"format_version":1,"aliases":{
             "assets/a":"assets/shared","assets/b":"assets/shared","assets/c":"assets/shared"}})"},
-                         {"assets/shared", "base"},
-                         {"assets/c", "file"},
-                     });
-    const auto base = mount_package_from_path(archive);
+                       {"assets/shared", "base"},
+                       {"assets/c", "file"},
+                   });
+    const auto base = MountPackageFromPath(archive);
     REQUIRE(base);
-    io::vfs assets;
-    assets.add(base->assets);
+    io::Vfs assets;
+    assets.Add(base->assets);
     const auto read = [&](StrView path) {
         Str bytes(4, '\0');
-        const auto count = assets.read_range(path, 0, std::as_writable_bytes(std::span(bytes)));
+        const auto count = assets.ReadRange(path, 0, std::as_writable_bytes(std::span(bytes)));
         REQUIRE(count);
         REQUIRE(*count == bytes.size());
         return bytes;
@@ -386,72 +386,72 @@ TEST_CASE("two_stage_loader: loose and archived assets override one logical name
     std::ofstream(loose / "pack.toml") << manifest;
     std::ofstream(loose / "assets/a") << "edit";
     const auto pk4 = root / "mod.pk4";
-    write_stored_zip(pk4, {{"pack.toml", manifest}, {"assets/a", "edit"}});
+    WriteStoredZip(pk4, {{"pack.toml", manifest}, {"assets/a", "edit"}});
     for (const auto& path : {loose, pk4}) {
-        auto layer = mount_package_from_path(path);
+        auto layer = MountPackageFromPath(path);
         REQUIRE(layer);
         CHECK(layer->package.manifest.id == "mod.art");
-        const auto id = assets.add(std::move(layer->assets));
+        const auto id = assets.Add(std::move(layer->assets));
         CHECK(read("ASSETS/A") == "edit");
         CHECK(read("assets/b") == "base");
         std::ofstream(loose / "cook_manifest.json") << R"({"format_version":1,"aliases":{"assets/b":"missing"}})";
-        CHECK_FALSE(mount_package_from_path(loose));
+        CHECK_FALSE(MountPackageFromPath(loose));
         CHECK(read("assets/a") == "edit");
-        REQUIRE(assets.remove(id));
+        REQUIRE(assets.Remove(id));
         CHECK(read("assets/a") == "base");
     }
 }
 
-ModPackage data_pack(StrView id, StrView metadata = {}, StrView items = {}) {
+ModPackage DataPack(StrView id, StrView metadata = {}, StrView items = {}) {
     ModPackage pkg;
     const auto* const kind = id == "core.base" ? "base" : "mod";
-    pkg.manifest = must_manifest("[pack]\nid='" + Str(id) + "'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='" + kind +
-                                 "'\n" + Str(metadata));
+    pkg.manifest = MustManifest("[pack]\nid='" + Str(id) + "'\nversion='1.0.0'\nrequires_sdk='1.0.0'\ntype='" + kind +
+                                "'\n" + Str(metadata));
     if (!items.empty()) pkg.data_toml_files.emplace_back("data/items.toml", Str(items));
     return pkg;
 }
 
 TEST_CASE("two_stage_loader: request order, dependencies, load_after and invalid plans") {
-    using io::package_order;
-    const auto base = data_pack("core.base", {}, "[[item]]\nid='herb'\nname='Base Herb'\nprice=10");
-    constexpr StrView depends = "[dependencies]\n'core.base'='1.0.0'";
-    const auto alpha = data_pack("mod.alpha", depends, "[override.item.herb]\nname='Alpha Herb'\nprice=15");
-    const auto zeta = data_pack("mod.zeta", depends, "[override.item.herb]\nname='Zeta Herb'\nprice=25");
-    const auto after = data_pack("mod.after_zeta", "load_after=['mod.zeta']\n[dependencies]\n'core.base'='1.0.0'",
-                                 "[override.item.herb]\nname='Final Herb'\nprice=99");
+    using io::PackageOrder;
+    const auto base = DataPack("core.base", {}, "[[item]]\nid='herb'\nname='Base Herb'\nprice=10");
+    constexpr StrView kDepends = "[dependencies]\n'core.base'='1.0.0'";
+    const auto alpha = DataPack("mod.alpha", kDepends, "[override.item.herb]\nname='Alpha Herb'\nprice=15");
+    const auto zeta = DataPack("mod.zeta", kDepends, "[override.item.herb]\nname='Zeta Herb'\nprice=25");
+    const auto after = DataPack("mod.after_zeta", "load_after=['mod.zeta']\n[dependencies]\n'core.base'='1.0.0'",
+                                "[override.item.herb]\nname='Final Herb'\nprice=99");
 
     const auto check_order = [](std::vector<ModPackage> packs, const ModPackage& first, const ModPackage& last,
-                                StrView name, int price, package_order order = package_order::by_request) {
+                                StrView name, int price, PackageOrder order = PackageOrder::ByRequest) {
         sim::SimWorld world;
         TwoStageModLoader loader(world);
-        auto result = loader.load_all(std::move(packs), {1, 0, 0}, order);
+        auto result = loader.LoadAll(std::move(packs), {1, 0, 0}, order);
         REQUIRE_MESSAGE(result, (result ? "" : result.error().message.c_str()));
         REQUIRE(result->plan.order.size() == 3);
         CHECK(result->plan.order[0].id == "core.base");
         CHECK(result->plan.order[1].id == first.manifest.id);
         CHECK(result->plan.order[2].id == last.manifest.id);
-        const auto* herb = loader.prototypes().find("item", "herb");
+        const auto* herb = loader.Prototypes().find("item", "herb");
         REQUIRE(herb);
-        CHECK(herb->get_string("name") == name);
-        CHECK(herb->get_int("price") == price);
+        CHECK(herb->GetString("name") == name);
+        CHECK(herb->GetInt("price") == price);
         CHECK(herb->source_mod == "core.base");
         CHECK(herb->override_history == std::vector<Str>{first.manifest.id, last.manifest.id});
     };
     check_order({base, zeta, alpha}, zeta, alpha, "Alpha Herb", 15);
     check_order({base, alpha, zeta}, alpha, zeta, "Zeta Herb", 25);
-    check_order({base, zeta, alpha}, alpha, zeta, "Zeta Herb", 25, package_order::by_level);
+    check_order({base, zeta, alpha}, alpha, zeta, "Zeta Herb", 25, PackageOrder::ByLevel);
     check_order({after, zeta, base}, zeta, after, "Final Herb", 99);
 
     sim::SimWorld world;
     TwoStageModLoader loader(world);
     const auto reject = [&](std::vector<ModPackage> packs, StrView reason) {
-        auto result = loader.plan_mods(std::move(packs));
+        auto result = loader.PlanMods(std::move(packs));
         REQUIRE_FALSE(result);
         CHECK(result.error().message.contains(reason));
     };
-    reject({base, alpha, data_pack("conflict", "conflicts=['mod.alpha']")}, "conflicts");
-    reject({data_pack("a", "[dependencies]\nb='1.0.0'"), data_pack("b", "[dependencies]\na='1.0.0'")}, "cycle");
-    reject({base, data_pack("needs_v2", "[dependencies]\n'core.base'='2.0.0'")}, "newer version");
+    reject({base, alpha, DataPack("conflict", "conflicts=['mod.alpha']")}, "conflicts");
+    reject({DataPack("a", "[dependencies]\nb='1.0.0'"), DataPack("b", "[dependencies]\na='1.0.0'")}, "cycle");
+    reject({base, DataPack("needs_v2", "[dependencies]\n'core.base'='2.0.0'")}, "newer version");
     reject({alpha}, "missing dependency");
     reject({base, base}, "duplicate");
 }
@@ -460,7 +460,7 @@ TEST_CASE("two_stage_loader: cross-pack Stage 1 Luau phases, data.remove sync, a
     sim::SimWorld world;
     TwoStageModLoader loader{world};
 
-    auto base = data_pack("core.base");
+    auto base = DataPack("core.base");
     base.data_toml_files.emplace_back("data/items.toml", R"toml(
 [[item]]
 id = "herb"
@@ -478,49 +478,49 @@ name = "Antidote"
 price = 20
 )toml");
 
-    auto mod_a = data_pack("mod.a", "[dependencies]\n'core.base'='1.0.0'");
+    auto mod_a = DataPack("mod.a", "[dependencies]\n'core.base'='1.0.0'");
     mod_a.data_luau = R"luau(
         data.extend({ { type = "item", id = "tonic", name = "Tonic", price = 35 } })
         data.patch("item", "herb", { price = 12 })
     )luau";
 
-    auto mod_b = data_pack("mod.b", "[dependencies]\n'mod.a'='1.0.0'");
+    auto mod_b = DataPack("mod.b", "[dependencies]\n'mod.a'='1.0.0'");
     mod_b.data_updates_luau = R"luau(
         data.patch("item", "herb", { price = 15, consumable = true })
         data.remove("item", "antidote")
     )luau";
 
-    auto mod_c = data_pack("mod.c", "[dependencies]\n'mod.b'='1.0.0'");
+    auto mod_c = DataPack("mod.c", "[dependencies]\n'mod.b'='1.0.0'");
     mod_c.data_final_fixes_luau = R"luau(
         data.patch("item", "herb", { name = "Fine Herb" })
     )luau";
 
-    auto report = loader.load_all({mod_c, mod_b, mod_a, base});
+    auto report = loader.LoadAll({mod_c, mod_b, mod_a, base});
     REQUIRE_MESSAGE(report.has_value(), (report ? "" : report.error().message.c_str()));
 
     // Untouched TOML prototype keeps original provenance and revision == 1.
-    const Prototype* elixir = loader.prototypes().find("item", "elixir");
+    const Prototype* elixir = loader.Prototypes().find("item", "elixir");
     REQUIRE(elixir != nullptr);
     CHECK(elixir->source_mod == "core.base");
     CHECK(elixir->override_history.empty());
     CHECK(elixir->revision == 1u);
 
     // Removed TOML prototype is absent after Stage 1 sync.
-    CHECK(loader.prototypes().find("item", "antidote") == nullptr);
+    CHECK(loader.Prototypes().find("item", "antidote") == nullptr);
 
     // Prototype created in Luau tracks creating mod without spurious override history.
-    const Prototype* tonic = loader.prototypes().find("item", "tonic");
+    const Prototype* tonic = loader.Prototypes().find("item", "tonic");
     REQUIRE(tonic != nullptr);
     CHECK(tonic->source_mod == "mod.a");
     CHECK(tonic->override_history.empty());
-    CHECK(tonic->get_int("price") == 35);
+    CHECK(tonic->GetInt("price") == 35);
 
     // Cross-pack Stage 1a -> 1b -> 1c patches preserve exact writer chain.
-    const Prototype* herb = loader.prototypes().find("item", "herb");
+    const Prototype* herb = loader.Prototypes().find("item", "herb");
     REQUIRE(herb != nullptr);
-    CHECK(herb->get_string("name") == "Fine Herb");
-    CHECK(herb->get_int("price") == 15);
-    CHECK(herb->get_bool("consumable") == true);
+    CHECK(herb->GetString("name") == "Fine Herb");
+    CHECK(herb->GetInt("price") == 15);
+    CHECK(herb->GetBool("consumable") == true);
     CHECK(herb->source_mod == "core.base");
     CHECK(herb->override_history == std::vector<Str>{"mod.a", "mod.b", "mod.c"});
 
@@ -531,11 +531,11 @@ price = 20
     bad_b.data_updates_luau = R"luau(
         data.patch("item", "herb", { price = -5 })
     )luau";
-    REQUIRE(bad_loader.plan_mods({base, mod_a, bad_b}).has_value());
-    const auto bad_stage1 = bad_loader.run_stage1_data();
+    REQUIRE(bad_loader.PlanMods({base, mod_a, bad_b}).has_value());
+    const auto bad_stage1 = bad_loader.RunStage1Data();
     REQUIRE_FALSE(bad_stage1.has_value());
     CHECK(bad_stage1.error().mod_id == "mod.b");
-    CHECK(bad_loader.stage() == ModLoaderStage::Planned);
+    CHECK(bad_loader.Stage() == ModLoaderStage::Planned);
 }
 
 TEST_CASE("two_stage_loader: writes include custom rows, exact TOML fields and independent identities") {
@@ -573,16 +573,16 @@ wide = 9007199254740993
         assert(data.count("extra") == 1)
         assert(not pcall(function() data.remove("extra", "label:x") end))
     )luau";
-    auto report = loader.load_all({overlay, base});
+    auto report = loader.LoadAll({overlay, base});
     REQUIRE_MESSAGE(report, (report ? "" : report.error().message.c_str()));
-    const auto* caption = loader.prototypes().find("caption", "existing");
+    const auto* caption = loader.Prototypes().find("caption", "existing");
     REQUIRE(caption);
-    CHECK(caption->get_string("title") == "Updated");
-    CHECK(caption->get_int("wide") == 9007199254740993LL);
-    REQUIRE(caption->get_string_list("ids"));
-    CHECK(*caption->get_string_list("ids") == std::vector<Str>{"a,b", "", "c"});
-    const auto* first = loader.prototypes().find("extra:label", "x");
-    const auto* second = loader.prototypes().find("extra", "label:x");
+    CHECK(caption->GetString("title") == "Updated");
+    CHECK(caption->GetInt("wide") == 9007199254740993LL);
+    REQUIRE(caption->GetStringList("ids"));
+    CHECK(*caption->GetStringList("ids") == std::vector<Str>{"a,b", "", "c"});
+    const auto* first = loader.Prototypes().find("extra:label", "x");
+    const auto* second = loader.Prototypes().find("extra", "label:x");
     REQUIRE(first);
     REQUIRE(second);
     CHECK(first->source_mod == "core");
@@ -599,8 +599,8 @@ TEST_CASE("two_stage_loader: failure preserves published prototypes, locales and
     base.manifest.sdk_api_version = {1, 0, 0};
     base.locale_toml_files.emplace_back("en", R"(message = "previous")");
     base.data_luau = R"(data.extend({{type="item", id="herb", name="Herb", price=10}}))";
-    REQUIRE(loader.plan_mods({base}));
-    REQUIRE(loader.run_stage1_data());
+    REQUIRE(loader.PlanMods({base}));
+    REQUIRE(loader.RunStage1Data());
     base.locale_toml_files.front().second = R"(message = "unpublished")";
     ModPackage later;
     later.manifest.id = "later";
@@ -611,25 +611,25 @@ TEST_CASE("two_stage_loader: failure preserves published prototypes, locales and
           R"(data.remove("item","herb\000ignored"))", R"(data.patch("item","herb",{id="replacement"}))"}) {
         CAPTURE(bad);
         base.data_updates_luau = Str{R"(saves.set("temp","unpublished"); )"} + bad;
-        REQUIRE(loader.plan_mods({base, later}));
-        auto result = loader.run_stage1_data();
+        REQUIRE(loader.PlanMods({base, later}));
+        auto result = loader.RunStage1Data();
         REQUIRE_FALSE(result);
         CHECK(result.error().mod_id == "core");
-        CHECK(loader.stage() == ModLoaderStage::Planned);
-        CHECK(loader.prototypes().is_frozen());
-        REQUIRE(loader.prototypes().find("item", "herb"));
-        CHECK(loader.prototypes().find("item", "herb")->get_int("price") == 10);
-        REQUIRE(loader.luau().prototypes().find("item", "herb"));
-        CHECK(loader.luau().prototypes().find("item", "herb")->numbers.at("price") == 10);
-        REQUIRE(loader.merged_locale("en"));
-        CHECK(loader.merged_locale("en")->contains("previous"));
-        CHECK_FALSE(world.mod_saves().get("core").has_value());
+        CHECK(loader.Stage() == ModLoaderStage::Planned);
+        CHECK(loader.Prototypes().IsFrozen());
+        REQUIRE(loader.Prototypes().find("item", "herb"));
+        CHECK(loader.Prototypes().find("item", "herb")->GetInt("price") == 10);
+        REQUIRE(loader.Luau().Prototypes().find("item", "herb"));
+        CHECK(loader.Luau().Prototypes().find("item", "herb")->numbers.at("price") == 10);
+        REQUIRE(loader.MergedLocale("en"));
+        CHECK(loader.MergedLocale("en")->contains("previous"));
+        CHECK_FALSE(world.ModSaves().get("core").has_value());
     }
 }
 
 TEST_CASE("two_stage_loader: load_package_from_path accepts literal punctuation and archive suffixes in directories") {
     const fixtures::TemporaryDirectory temporary;
-    const auto tmp = temporary.path() / "literal;semi.pk4";
+    const auto tmp = temporary.Path() / "literal;semi.pk4";
     std::filesystem::create_directories(tmp / "data");
     {
         std::ofstream f(tmp / "pack.toml");
@@ -639,7 +639,7 @@ TEST_CASE("two_stage_loader: load_package_from_path accepts literal punctuation 
         std::ofstream f(tmp / "data" / "items.toml");
         f << "[[item]]\nid = \"berry\"\nname = \"Berry\"\nprice = 7\n";
     }
-    auto pkg = load_package_from_path(tmp);
+    auto pkg = LoadPackageFromPath(tmp);
     REQUIRE_MESSAGE(pkg.has_value(), (pkg ? "" : pkg.error().message.c_str()));
     CHECK(pkg->manifest.id == "disk.literal");
 }

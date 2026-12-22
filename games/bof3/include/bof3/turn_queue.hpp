@@ -27,16 +27,16 @@ struct TurnQueue {
         std::optional<Index> (*read)(const void*, usize) noexcept = nullptr;
         void (*write)(void*, usize, std::optional<Index>) noexcept = nullptr;
 
-        [[nodiscard]] static constexpr Slots over(std::span<std::optional<Index>> values) noexcept {
-            return {values.size(), values.data(), &read_optional, &write_optional};
+        [[nodiscard]] static constexpr Slots Over(std::span<std::optional<Index>> values) noexcept {
+            return {values.size(), values.data(), &ReadOptional, &WriteOptional};
         }
 
     private:
-        [[nodiscard]] static std::optional<Index> read_optional(const void* context, usize index) noexcept {
+        [[nodiscard]] static std::optional<Index> ReadOptional(const void* context, usize index) noexcept {
             return static_cast<const std::optional<Index>*>(context)[index];
         }
 
-        static void write_optional(void* context, usize index, std::optional<Index> value) noexcept {
+        static void WriteOptional(void* context, usize index, std::optional<Index> value) noexcept {
             static_cast<std::optional<Index>*>(context)[index] = value;
         }
     };
@@ -71,6 +71,12 @@ struct TurnQueue {
         void (*set_command_type)(Index, Index) noexcept = nullptr;
         void (*set_command_target)(Index, Index) noexcept = nullptr;
         void (*set_command_count)(Index) noexcept = nullptr;
+
+        void SelectMember(Index member) const noexcept { select_member(member); }
+        [[nodiscard]] Index SelectedMember() const noexcept { return selected_member(); }
+        void SetCommandType(Index member, Index type) const noexcept { set_command_type(member, type); }
+        void SetCommandTarget(Index member, Index target) const noexcept { set_command_target(member, target); }
+        void SetCommandCount(Index count) const noexcept { set_command_count(count); }
     };
 
     enum class ReprisalField : u8 {
@@ -144,13 +150,19 @@ struct TurnQueue {
         void (*clear_pending)() noexcept = nullptr;
         Index (*filter_chance)(Index chance, Index slot) noexcept = nullptr;
         i32 (*roll_percent)() noexcept = nullptr;
+
+        void ClearPending() const noexcept { clear_pending(); }
+        [[nodiscard]] Index FilterChance(Index chance, Index slot) const noexcept {
+            return filter_chance(chance, slot);
+        }
+        [[nodiscard]] i32 RollPercent() const noexcept { return roll_percent(); }
     };
 
-    [[nodiscard]] static constexpr CancelResult cancel_default(const CancelState& state) noexcept {
+    [[nodiscard]] static constexpr CancelResult CancelDefault(const CancelState& state) noexcept {
         return {kCommandExamine, true, state.player};
     }
 
-    static constexpr void clear_turn_default(Slots turn_order, Index battler) noexcept {
+    static constexpr void ClearTurnDefault(Slots turn_order, Index battler) noexcept {
         if (!turn_order.read || !turn_order.write) return;
         for (usize index = 0; index < turn_order.count; ++index) {
             const auto slot = turn_order.read(turn_order.context, index);
@@ -158,8 +170,8 @@ struct TurnQueue {
         }
     }
 
-    [[nodiscard]] static constexpr InsertResult insert_first_default(Index cursor, Index battler,
-                                                                     Slots turn_order) noexcept {
+    [[nodiscard]] static constexpr InsertResult InsertFirstDefault(Index cursor, Index battler,
+                                                                   Slots turn_order) noexcept {
         const auto next = cursor - 1;
         if (!turn_order.write || next >= turn_order.count) return {next, false};
         turn_order.write(turn_order.context, next, battler);
@@ -167,30 +179,30 @@ struct TurnQueue {
     }
 
     template <class Callbacks>
-    [[nodiscard]] static constexpr Index apply_queue_attacks(const AttackQueueState& state,
-                                                             const Callbacks& effects) noexcept {
+    [[nodiscard]] static constexpr Index ApplyQueueAttacks(const AttackQueueState& state,
+                                                           const Callbacks& effects) noexcept {
         Index count = state.command_count;
         if (!state.command_order.read) return count;
         while (count < state.party_count && count < state.command_order.count) {
             const auto member = state.command_order.read(state.command_order.context, count);
             if (!member) break;
-            effects.select_member(*member);
-            effects.set_command_type(*member, kCommandAttack);
-            const Index selected = effects.selected_member();
-            effects.set_command_target(selected, state.party_count);
+            effects.SelectMember(*member);
+            effects.SetCommandType(*member, kCommandAttack);
+            const Index selected = effects.SelectedMember();
+            effects.SetCommandTarget(selected, state.party_count);
             ++count;
-            effects.set_command_count(count);
+            effects.SetCommandCount(count);
         }
         return count;
     }
 
     template <class Callbacks>
-    [[nodiscard]] static constexpr bool apply_party_reprisal(const ReprisalInput& input,
-                                                             const Callbacks& effects) noexcept {
+    [[nodiscard]] static constexpr bool ApplyPartyReprisal(const ReprisalInput& input,
+                                                           const Callbacks& effects) noexcept {
         const auto field = [&input](ReprisalField field_name) noexcept { return input.value(field_name); };
 
         if (field(ReprisalField::Pending) != 0u) {
-            effects.clear_pending();
+            effects.ClearPending();
             return false;
         }
         if (field(ReprisalField::Examining) != 0u) return false;
@@ -206,35 +218,34 @@ struct TurnQueue {
         if (field(ReprisalField::Reprisal) == 0u) {
             const Index chance = field(ReprisalField::ReprisalChance);
             const Index slot = field(ReprisalField::Slot);
-            const Index threshold = effects.filter_chance(chance, slot);
-            const i32 roll = effects.roll_percent();
+            const Index threshold = effects.FilterChance(chance, slot);
+            const i32 roll = effects.RollPercent();
             return std::cmp_less(roll, threshold);
         }
         return true;
     }
 
-    [[nodiscard]] static constexpr Index queue_attack_commands_default(const AttackQueueState& state,
-                                                                       const AttackEffects& effects) noexcept {
+    [[nodiscard]] static constexpr Index QueueAttackCommandsDefault(const AttackQueueState& state,
+                                                                    const AttackEffects& effects) noexcept {
         if (!effects.select_member || !effects.selected_member || !effects.set_command_type ||
             !effects.set_command_target || !effects.set_command_count)
             return state.command_count;
-        return apply_queue_attacks(state, effects);
+        return ApplyQueueAttacks(state, effects);
     }
 
-    [[nodiscard]] static constexpr bool can_party_reprisal_default(const ReprisalInput& input,
-                                                                   const ReprisalEffects& effects) noexcept {
+    [[nodiscard]] static constexpr bool CanPartyReprisalDefault(const ReprisalInput& input,
+                                                                const ReprisalEffects& effects) noexcept {
         if (!effects.clear_pending || !effects.filter_chance || !effects.roll_percent) return false;
-        return apply_party_reprisal(input, effects);
+        return ApplyPartyReprisal(input, effects);
     }
 
-    CancelResult (*cancel)(const CancelState&) noexcept = cancel_default;
-    void (*clear_turn)(Slots, Index) noexcept = clear_turn_default;
-    InsertResult (*insert_first)(Index, Index, Slots) noexcept = insert_first_default;
-    Index (*queue_attack_commands)(const AttackQueueState&,
-                                   const AttackEffects&) noexcept = queue_attack_commands_default;
-    bool (*can_party_reprisal)(const ReprisalInput&, const ReprisalEffects&) noexcept = can_party_reprisal_default;
+    CancelResult (*cancel)(const CancelState&) noexcept = CancelDefault;
+    void (*clear_turn)(Slots, Index) noexcept = ClearTurnDefault;
+    InsertResult (*insert_first)(Index, Index, Slots) noexcept = InsertFirstDefault;
+    Index (*queue_attack_commands)(const AttackQueueState&, const AttackEffects&) noexcept = QueueAttackCommandsDefault;
+    bool (*can_party_reprisal)(const ReprisalInput&, const ReprisalEffects&) noexcept = CanPartyReprisalDefault;
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return cancel && clear_turn && insert_first && queue_attack_commands && can_party_reprisal;
     }
 };

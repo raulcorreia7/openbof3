@@ -11,13 +11,13 @@ namespace {
 using namespace client;
 using namespace core::literals;
 
-void verify_no_overlap_or_clipping(const UINode& parent, f32 vp_w, f32 vp_h) {
+void VerifyNoOverlapOrClipping(const UINode& parent, f32 vp_w, f32 vp_h) {
     const UIRect& r = parent.computed;
     REQUIRE_MESSAGE((r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= vp_w + 0.01f && r.y + r.h <= vp_h + 0.01f),
                     "UI node clipped outside viewport");
 
     for (usize i = 0; i < parent.children.size(); ++i) {
-        verify_no_overlap_or_clipping(parent.children[i], vp_w, vp_h);
+        VerifyNoOverlapOrClipping(parent.children[i], vp_w, vp_h);
         for (usize j = i + 1; j < parent.children.size(); ++j) {
             const UIRect& a = parent.children[i].computed;
             const UIRect& b = parent.children[j].computed;
@@ -74,15 +74,15 @@ TEST_CASE("ui_test: test_flexbox_responsive_aspect_ratios") {
 
         root.children = {top_bar, main_row};
 
-        compute_flexbox_layout(root, vw, vh);
-        verify_no_overlap_or_clipping(root, vw, vh);
+        ComputeFlexboxLayout(root, vw, vh);
+        VerifyNoOverlapOrClipping(root, vw, vh);
         REQUIRE_MESSAGE((root.computed.w == vw && root.computed.h == vh), "root did not fill viewport");
         REQUIRE_MESSAGE(root.children[1].children[1].computed.w > root.children[1].children[0].computed.w,
                         "flex_grow 2:1 proportion violated");
     }
 }
 
-Str find_system_font() {
+Str FindSystemFont() {
     const std::array<const char*, 4> preferred{
         "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
         "/usr/share/fonts/TTF/FiraSans-Book.ttf",
@@ -102,29 +102,29 @@ Str find_system_font() {
 }
 
 TEST_CASE("ui_test: test_13_language_harfbuzz_freetype_shaping") {
-    const Str font_path = find_system_font();
+    const Str font_path = FindSystemFont();
     REQUIRE_MESSAGE(!font_path.empty(), "no system TTF font found for HarfBuzz/FreeType shaping test");
 
     TextShaper shaper;
-    REQUIRE_MESSAGE(shaper.load_font_file(font_path, 24), "TextShaper::load_font_file failed");
+    REQUIRE_MESSAGE(shaper.LoadFontFile(font_path, 24), "TextShaper::load_font_file failed");
     const std::array<const char*, 6> fallbacks{
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc", "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
         "/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf",  "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
         "/usr/share/fonts/noto/NotoSansThai-Regular.ttf",    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
     };
     for (const char* fb : fallbacks) {
-        if (std::filesystem::exists(fb)) (void)shaper.add_fallback_font(fb);
+        if (std::filesystem::exists(fb)) (void)shaper.AddFallbackFont(fb);
     }
 
-    const auto letter = shaper.shape_utf8("A");
+    const auto letter = shaper.ShapeUtf8("A");
     REQUIRE(letter.glyphs.size() == 1);
-    const auto raster = shaper.rasterize_glyph(letter.glyphs.front().glyph_id, letter.glyphs.front().font_index);
+    const auto raster = shaper.RasterizeGlyph(letter.glyphs.front().glyph_id, letter.glyphs.front().font_index);
     REQUIRE(raster.has_value());
     CHECK(raster->coverage.size() == static_cast<usize>(raster->width) * raster->height);
     CHECK(std::ranges::any_of(raster->coverage, [](u8 value) { return value > 0; }));
 
     // Arabic auto-detects RTL even when caller passes rtl=false.
-    const auto ar_auto = shaper.shape_utf8("\xD9\x84\xD8\xB9\xD8\xA8\xD8\xA9", false);
+    const auto ar_auto = shaper.ShapeUtf8("\xD9\x84\xD8\xB9\xD8\xA8\xD8\xA9", false);
     CHECK(ar_auto.rtl);
     CHECK(!ar_auto.glyphs.empty());
 
@@ -156,7 +156,7 @@ TEST_CASE("ui_test: test_13_language_harfbuzz_freetype_shaping") {
     }};
 
     for (const Sample& s : samples) {
-        const ShapedRun run = shaper.shape_utf8(s.utf8, s.rtl);
+        const ShapedRun run = shaper.ShapeUtf8(s.utf8, s.rtl);
         REQUIRE_MESSAGE(!run.glyphs.empty(), "HarfBuzz produced empty glyph run");
         REQUIRE_MESSAGE(run.total_advance_x > 0.0f, "HarfBuzz produced non-positive advance");
         REQUIRE_MESSAGE(run.rtl == s.rtl, "RTL flag mismatch");
@@ -169,19 +169,19 @@ TEST_CASE("ui_test: test_13_language_harfbuzz_freetype_shaping") {
 
 TEST_CASE("ui_test: test_debug_hud_and_gamepads") {
     DebugHUDRegistry hud;
-    hud.register_panel("fps"_id, "Perf", [](DebugHUDContext& ctx) { ctx.text("FPS: 120"); });
-    REQUIRE_MESSAGE(hud.panel_count() == 1u, "DebugHUDRegistry register failed");
+    hud.RegisterPanel("fps"_id, "Perf", [](DebugHUDContext& ctx) { ctx.Text("FPS: 120"); });
+    REQUIRE_MESSAGE(hud.PanelCount() == 1u, "DebugHUDRegistry register failed");
 
     DebugHUDContext ctx;
-    hud.render_all(ctx);
+    hud.RenderAll(ctx);
     REQUIRE_MESSAGE((ctx.lines.size() == 1u && ctx.lines[0] == "FPS: 120"), "DebugHUDRegistry render mismatch");
-    REQUIRE_MESSAGE((hud.unregister_panel("fps"_id) && hud.panel_count() == 0u), "DebugHUDRegistry unregister failed");
+    REQUIRE_MESSAGE((hud.UnregisterPanel("fps"_id) && hud.PanelCount() == 0u), "DebugHUDRegistry unregister failed");
 
-    const auto pads = poll_gamepads();
+    const auto pads = PollGamepads();
     (void)pads;
 }
 
-UISelectToEditController make_sample_option_controller() {
+UISelectToEditController MakeSampleOptionController() {
     UISelectToEditController ctrl;
     ctrl.rows.push_back(UIOptionRow{"opt.volume"_id, "Master Volume", 80, 0, 100, 10, 80, false, true, false});
     ctrl.rows.push_back(UIOptionRow{"opt.mode"_id, "Display Mode", 0, 0, 3, 1, 0, true, true, false});
@@ -190,55 +190,55 @@ UISelectToEditController make_sample_option_controller() {
 }
 
 TEST_CASE("ui_test: test_browse_never_mutates_and_cancel_reverts") {
-    auto ctrl = make_sample_option_controller();
+    auto ctrl = MakeSampleOptionController();
 
     // Horizontal input in Browse mode must never mutate option values.
-    REQUIRE_MESSAGE(!ctrl.is_editing(), "controller must start in Browse mode");
-    REQUIRE_MESSAGE(!ctrl.adjust_horizontal(1), "Right while browsing must return false");
-    REQUIRE_MESSAGE(!ctrl.adjust_horizontal(-1), "Left while browsing must return false");
+    REQUIRE_MESSAGE(!ctrl.IsEditing(), "controller must start in Browse mode");
+    REQUIRE_MESSAGE(!ctrl.AdjustHorizontal(1), "Right while browsing must return false");
+    REQUIRE_MESSAGE(!ctrl.AdjustHorizontal(-1), "Left while browsing must return false");
     REQUIRE_MESSAGE((ctrl.rows[0].value == 80 && ctrl.rows[0].draft_value == 80), "Browse mutated row 0!");
-    REQUIRE_MESSAGE(!ctrl.cancel(), "Cancel in Browse must return false (allow caller to pop overlay)");
+    REQUIRE_MESSAGE(!ctrl.Cancel(), "Cancel in Browse must return false (allow caller to pop overlay)");
 
-    REQUIRE_MESSAGE(!ctrl.confirm().has_value(), "Confirm in Browse should enter Editing without committing");
-    REQUIRE_MESSAGE((ctrl.is_editing() && ctrl.is_editing_row(0u)), "row 0 must be active editing row");
-    REQUIRE_MESSAGE((ctrl.rows[0].active_edit_indicator && ctrl.rows[0].format_value_display() == "[EDIT] < 80 >"),
+    REQUIRE_MESSAGE(!ctrl.Confirm().has_value(), "Confirm in Browse should enter Editing without committing");
+    REQUIRE_MESSAGE((ctrl.IsEditing() && ctrl.IsEditingRow(0u)), "row 0 must be active editing row");
+    REQUIRE_MESSAGE((ctrl.rows[0].active_edit_indicator && ctrl.rows[0].FormatValueDisplay() == "[EDIT] < 80 >"),
                     "active edit indicator missing");
 
     // Vertical navigation is locked while editing an active row.
-    REQUIRE_MESSAGE((!ctrl.move_vertical(1) && ctrl.cursor == 0u), "vertical movement must be locked while Editing");
+    REQUIRE_MESSAGE((!ctrl.MoveVertical(1) && ctrl.cursor == 0u), "vertical movement must be locked while Editing");
 
-    REQUIRE_MESSAGE(ctrl.adjust_horizontal(-2), "Left in Editing must adjust draft");
+    REQUIRE_MESSAGE(ctrl.AdjustHorizontal(-2), "Left in Editing must adjust draft");
     REQUIRE_MESSAGE((ctrl.rows[0].draft_value == 60 && ctrl.rows[0].value == 80),
                     "draft edited without mutating live value");
-    REQUIRE_MESSAGE(ctrl.rows[0].format_value_display() == "[EDIT] < 60 >", "draft indicator did not update");
+    REQUIRE_MESSAGE(ctrl.rows[0].FormatValueDisplay() == "[EDIT] < 60 >", "draft indicator did not update");
 
-    REQUIRE_MESSAGE(ctrl.cancel(), "Cancel in Editing must return true");
-    REQUIRE_MESSAGE((!ctrl.is_editing() && !ctrl.rows[0].active_edit_indicator), "Cancel did not exit Editing");
+    REQUIRE_MESSAGE(ctrl.Cancel(), "Cancel in Editing must return true");
+    REQUIRE_MESSAGE((!ctrl.IsEditing() && !ctrl.rows[0].active_edit_indicator), "Cancel did not exit Editing");
     REQUIRE_MESSAGE((ctrl.rows[0].value == 80 && ctrl.rows[0].draft_value == 80), "Cancel did not revert draft");
 }
 
 TEST_CASE("ui_test: test_select_to_edit_commit_wrap_and_readonly") {
-    auto ctrl = make_sample_option_controller();
+    auto ctrl = MakeSampleOptionController();
 
-    (void)ctrl.confirm();
-    REQUIRE_MESSAGE(ctrl.adjust_horizontal(1), "Right in Editing failed");
-    const auto committed = ctrl.confirm();
+    (void)ctrl.Confirm();
+    REQUIRE_MESSAGE(ctrl.AdjustHorizontal(1), "Right in Editing failed");
+    const auto committed = ctrl.Confirm();
     REQUIRE_MESSAGE((committed.has_value() && committed->row_id == "opt.volume"_id && committed->old_value == 80 &&
                      committed->new_value == 90),
                     "Confirm in Editing did not commit new value");
-    REQUIRE_MESSAGE((!ctrl.is_editing() && ctrl.rows[0].value == 90 && !ctrl.rows[0].active_edit_indicator),
+    REQUIRE_MESSAGE((!ctrl.IsEditing() && ctrl.rows[0].value == 90 && !ctrl.rows[0].active_edit_indicator),
                     "post-commit state invalid");
 
     // Wrapping enum row wraps around past bounds; read-only rows cannot enter Editing.
-    REQUIRE_MESSAGE((ctrl.move_vertical(1) && ctrl.cursor == 1u), "move_vertical to row 1 failed");
-    (void)ctrl.confirm();
-    REQUIRE_MESSAGE((ctrl.adjust_horizontal(-1) && ctrl.rows[1].draft_value == 3), "wrap-around Left failed");
-    const auto committed_mode = ctrl.confirm();
+    REQUIRE_MESSAGE((ctrl.MoveVertical(1) && ctrl.cursor == 1u), "move_vertical to row 1 failed");
+    (void)ctrl.Confirm();
+    REQUIRE_MESSAGE((ctrl.AdjustHorizontal(-1) && ctrl.rows[1].draft_value == 3), "wrap-around Left failed");
+    const auto committed_mode = ctrl.Confirm();
     REQUIRE_MESSAGE((committed_mode.has_value() && committed_mode->new_value == 3 && ctrl.rows[1].value == 3),
                     "wrap-around commit failed");
 
-    REQUIRE_MESSAGE((ctrl.move_vertical(1) && ctrl.cursor == 2u), "move_vertical to read-only row failed");
-    REQUIRE_MESSAGE((!ctrl.confirm().has_value() && !ctrl.is_editing()), "read-only row must not enter Editing");
+    REQUIRE_MESSAGE((ctrl.MoveVertical(1) && ctrl.cursor == 2u), "move_vertical to read-only row failed");
+    REQUIRE_MESSAGE((!ctrl.Confirm().has_value() && !ctrl.IsEditing()), "read-only row must not enter Editing");
 }
 
 } // namespace

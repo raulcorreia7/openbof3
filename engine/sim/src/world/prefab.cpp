@@ -4,17 +4,17 @@
 
 namespace sim {
 
-void PrefabRegistry::register_prefab(PrefabBlueprint blueprint) {
+void PrefabRegistry::RegisterPrefab(PrefabBlueprint blueprint) {
     if (blueprint.id.empty()) return;
-    prefabs_.insert_or_assign(blueprint.id, std::move(blueprint));
+    m_prefabs.insert_or_assign(blueprint.id, std::move(blueprint));
 }
 
-bool PrefabRegistry::has_prefab(StrID id) const noexcept {
-    return prefabs_.contains(id);
+bool PrefabRegistry::HasPrefab(StrID id) const noexcept {
+    return m_prefabs.contains(id);
 }
 
-Opt<PrefabBlueprint> PrefabRegistry::resolve(StrID id) const {
-    if (!prefabs_.contains(id)) return std::nullopt;
+Opt<PrefabBlueprint> PrefabRegistry::Resolve(StrID id) const {
+    if (!m_prefabs.contains(id)) return std::nullopt;
 
     // Collect inheritance chain from root ancestor down to `id` (with cycle guard).
     std::vector<const PrefabBlueprint*> chain;
@@ -25,8 +25,8 @@ Opt<PrefabBlueprint> PrefabRegistry::resolve(StrID id) const {
         if (!visited.insert(cur).second) {
             return std::nullopt; // cycle detected
         }
-        const auto it = prefabs_.find(cur);
-        if (it == prefabs_.end()) break;
+        const auto it = m_prefabs.find(cur);
+        if (it == m_prefabs.end()) break;
         chain.push_back(&it->second);
         cur = it->second.parent_id;
     }
@@ -47,9 +47,9 @@ Opt<PrefabBlueprint> PrefabRegistry::resolve(StrID id) const {
     return merged;
 }
 
-entt::entity PrefabRegistry::instantiate(entt::registry& registry, StrID prefab_id, DynamicPodStorage* dynamic_storage,
+entt::entity PrefabRegistry::Instantiate(entt::registry& registry, StrID prefab_id, DynamicPodStorage* dynamic_storage,
                                          const PrefabOverrides& overrides) const {
-    auto resolved = resolve(prefab_id);
+    auto resolved = Resolve(prefab_id);
     if (!resolved) return entt::null;
 
     const entt::entity entity = registry.create();
@@ -84,7 +84,7 @@ entt::entity PrefabRegistry::instantiate(entt::registry& registry, StrID prefab_
 }
 
 void PrefabRegistry::clear() {
-    prefabs_.clear();
+    m_prefabs.clear();
 }
 
 } // namespace sim

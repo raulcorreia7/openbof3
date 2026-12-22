@@ -70,33 +70,33 @@ struct RockCollision {
         CellCodeHook cell_code{};
     };
 
-    [[nodiscard]] static constexpr i16 narrow16(i32 value) noexcept {
+    [[nodiscard]] static constexpr i16 Narrow16(i32 value) noexcept {
         return static_cast<i16>(static_cast<u16>(static_cast<u32>(value)));
     }
 
-    [[nodiscard]] static constexpr i32 wrap_add(i32 left, i32 right) noexcept {
+    [[nodiscard]] static constexpr i32 WrapAdd(i32 left, i32 right) noexcept {
         return static_cast<i32>(static_cast<u32>(left) + static_cast<u32>(right));
     }
 
-    [[nodiscard]] static constexpr i32 whole_coord(i16 cell) noexcept {
+    [[nodiscard]] static constexpr i32 WholeCoord(i16 cell) noexcept {
         return static_cast<i32>(static_cast<u32>(static_cast<u16>(cell)) << 16);
     }
 
-    [[nodiscard]] static constexpr i32 half_coord(i32 whole) noexcept {
+    [[nodiscard]] static constexpr i32 HalfCoord(i32 whole) noexcept {
         return static_cast<i32>((static_cast<u32>(whole) << 16) | 0x8000u);
     }
 
     // A solid map cell, a cliff height above the rock or a drop below it.
     // Grid first; only a present cell samples height and cell code in that order.
-    [[nodiscard]] static bool cell_blocked_default(void*, const CellQuery& query) noexcept {
+    [[nodiscard]] static bool CellBlockedDefault(void*, const CellQuery& query) noexcept {
         if (!query.grid) return false;
-        const i16 x = narrow16(query.raw_x);
-        const i16 y = narrow16(query.raw_y);
+        const i16 x = Narrow16(query.raw_x);
+        const i16 y = Narrow16(query.raw_y);
 
         if (query.grid(query.context, x, y) == 0) return true;
         if (!query.height_sample || !query.cell_code) return false;
-        const i32 origin = whole_coord(x);
-        const i32 tile_y = whole_coord(y);
+        const i32 origin = WholeCoord(x);
+        const i32 tile_y = WholeCoord(y);
         const auto dist = query.height_sample(query.context, origin, tile_y);
         const i32 tile = query.cell_code(query.context, x, y);
         const auto elevation = query.actor_z;
@@ -110,8 +110,8 @@ struct RockCollision {
     }
 
     // Own cell, leading half cell and the next cell along the rock velocity.
-    [[nodiscard]] static bool point_blocked_default(void* context, const PointQuery& query,
-                                                    const RockCollision& rules) noexcept {
+    [[nodiscard]] static bool PointBlockedDefault(void* context, const PointQuery& query,
+                                                  const RockCollision& rules) noexcept {
         if (!rules.cell_blocked) return false;
         const i32 x = query.x;
         const i32 y = query.y;
@@ -129,55 +129,55 @@ struct RockCollision {
         if (query.velocity_x != 0) {
             if ((static_cast<u32>(x) & 0xFFFFu) == 0u) return false;
             if (!query.height_probe || !query.height_sample) return false;
-            const i32 probe = half_coord(xh);
+            const i32 probe = HalfCoord(xh);
             if (query.height_probe(query.context, probe, y, query.direction) != 0) {
                 if (query.actor_z < query.height_sample(query.context, probe, y)) return true;
             }
             if (query.velocity_x <= 0) return false;
-            next_x = narrow16(xh + 1);
+            next_x = Narrow16(xh + 1);
             next_y = yh;
         } else {
             if ((static_cast<u32>(y) & 0xFFFFu) == 0u) return false;
             if (!query.height_probe || !query.height_sample) return false;
-            const i32 probe = half_coord(yh);
+            const i32 probe = HalfCoord(yh);
             if (query.height_probe(query.context, x, probe, query.direction) != 0) {
                 if (query.actor_z < query.height_sample(query.context, x, probe)) return true;
             }
             if (query.velocity_y <= 0) return false;
             next_x = xh;
-            next_y = narrow16(yh + 1);
+            next_y = Narrow16(yh + 1);
         }
         return rules.cell_blocked(context, cell(next_x, next_y));
     }
 
     // Two facing steps ahead, with the step offsets supplied by the world.
-    [[nodiscard]] static bool blocked_ahead_default(void* context, const AheadQuery& query,
-                                                    const RockCollision& rules) noexcept {
+    [[nodiscard]] static bool BlockedAheadDefault(void* context, const AheadQuery& query,
+                                                  const RockCollision& rules) noexcept {
         if (!rules.point_blocked) return false;
         PointQuery moved = query.point;
-        moved.x = wrap_add(moved.x, static_cast<i32>(static_cast<u32>(query.step_x) * 2u));
-        moved.y = wrap_add(moved.y, static_cast<i32>(static_cast<u32>(query.step_y) * 2u));
+        moved.x = WrapAdd(moved.x, static_cast<i32>(static_cast<u32>(query.step_x) * 2u));
+        moved.y = WrapAdd(moved.y, static_cast<i32>(static_cast<u32>(query.step_y) * 2u));
         return rules.point_blocked(context, moved, rules);
     }
 
     // The leading cell edge selected by the facing. Only the four cardinal
     // directions move the probe; diagonals keep the rock's own position.
-    [[nodiscard]] static bool blocked_at_edge_default(void* context, const PointQuery& query,
-                                                      const RockCollision& rules) noexcept {
+    [[nodiscard]] static bool BlockedAtEdgeDefault(void* context, const PointQuery& query,
+                                                   const RockCollision& rules) noexcept {
         if (!rules.point_blocked) return false;
         PointQuery moved = query;
         switch (query.direction) {
         case kFacingUp:
-            if ((static_cast<u32>(moved.y) & 0x8000u) == 0u) moved.y = wrap_add(moved.y, -0x10000);
+            if ((static_cast<u32>(moved.y) & 0x8000u) == 0u) moved.y = WrapAdd(moved.y, -0x10000);
             break;
         case kFacingRight:
-            if ((static_cast<u32>(moved.x) & 0x8000u) != 0u) moved.x = wrap_add(moved.x, 0x10000);
+            if ((static_cast<u32>(moved.x) & 0x8000u) != 0u) moved.x = WrapAdd(moved.x, 0x10000);
             break;
         case kFacingDown:
-            if ((static_cast<u32>(moved.y) & 0x8000u) != 0u) moved.y = wrap_add(moved.y, 0x10000);
+            if ((static_cast<u32>(moved.y) & 0x8000u) != 0u) moved.y = WrapAdd(moved.y, 0x10000);
             break;
         case kFacingLeft:
-            if ((static_cast<u32>(moved.x) & 0x8000u) == 0u) moved.x = wrap_add(moved.x, -0x10000);
+            if ((static_cast<u32>(moved.x) & 0x8000u) == 0u) moved.x = WrapAdd(moved.x, -0x10000);
             break;
         default:
             break;
@@ -188,7 +188,7 @@ struct RockCollision {
     // A rock touched by an actor or party member ends and flags that target.
     // The party lookup runs only when no actor was found, and -1 ends without
     // the mode/animation/draw callbacks. IDs retain the width of the lookup result.
-    [[nodiscard]] static bool rock_hit_default(void*, const HitQuery& query) noexcept {
+    [[nodiscard]] static bool RockHitDefault(void*, const HitQuery& query) noexcept {
         if (!query.find_actor || !query.signal_actor || !query.find_party || !query.signal_party ||
             !query.set_mode_end || !query.anim_step_loop || !query.set_draw_mode)
             return false;
@@ -208,7 +208,7 @@ struct RockCollision {
 
     // A projectile hit: an actor in range, or high ground/blocked cell beyond
     // the leader's height. The height sample gates the cell-code read.
-    [[nodiscard]] static bool projectile_hit_default(void*, const ProjectileQuery& query) noexcept {
+    [[nodiscard]] static bool ProjectileHitDefault(void*, const ProjectileQuery& query) noexcept {
         if (!query.find_actor || !query.signal_actor || !query.height_sample || !query.cell_code) return false;
         const i32 id = query.find_actor(query.context, query.x, query.y, 0);
         if (id >= 0) {
@@ -218,21 +218,21 @@ struct RockCollision {
         if (static_cast<i64>(query.leader_z) + 64 < query.height_sample(query.context, query.x, query.y)) {
             return true;
         }
-        const i16 cell_x = narrow16(query.x >> 16);
-        const i16 cell_y = narrow16(query.y >> 16);
+        const i16 cell_x = Narrow16(query.x >> 16);
+        const i16 cell_y = Narrow16(query.y >> 16);
         return (query.cell_code(query.context, cell_x, cell_y) & 0xFF) == 0x11;
     }
 
     // Explicit non-owning context for replaceable policy rules.
     void* context{};
-    bool (*cell_blocked)(void* context, const CellQuery&) noexcept = cell_blocked_default;
-    bool (*point_blocked)(void* context, const PointQuery&, const RockCollision&) noexcept = point_blocked_default;
-    bool (*blocked_ahead)(void* context, const AheadQuery&, const RockCollision&) noexcept = blocked_ahead_default;
-    bool (*blocked_at_edge)(void* context, const PointQuery&, const RockCollision&) noexcept = blocked_at_edge_default;
-    bool (*rock_hit)(void* context, const HitQuery&) noexcept = rock_hit_default;
-    bool (*projectile_hit)(void* context, const ProjectileQuery&) noexcept = projectile_hit_default;
+    bool (*cell_blocked)(void* context, const CellQuery&) noexcept = CellBlockedDefault;
+    bool (*point_blocked)(void* context, const PointQuery&, const RockCollision&) noexcept = PointBlockedDefault;
+    bool (*blocked_ahead)(void* context, const AheadQuery&, const RockCollision&) noexcept = BlockedAheadDefault;
+    bool (*blocked_at_edge)(void* context, const PointQuery&, const RockCollision&) noexcept = BlockedAtEdgeDefault;
+    bool (*rock_hit)(void* context, const HitQuery&) noexcept = RockHitDefault;
+    bool (*projectile_hit)(void* context, const ProjectileQuery&) noexcept = ProjectileHitDefault;
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return cell_blocked && point_blocked && blocked_ahead && blocked_at_edge && rock_hit && projectile_hit;
     }
 };

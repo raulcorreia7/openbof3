@@ -67,7 +67,7 @@ struct Host {
     void (*increment_enemy_count)(void* user){};
 };
 
-inline void init_enemy(Host& h, u8 enemy_slot, u16 enemy_index, i32 x, i32 y) noexcept {
+inline void InitEnemy(Host& h, u8 enemy_slot, u16 enemy_index, i32 x, i32 y) noexcept {
     h.arm_self(h.user, enemy_slot);
     const EncounterInfo info = h.encounter_info(h.user, enemy_index);
     const bool special = info.scene_id == kSpecialSceneIdA || info.scene_id == kSpecialSceneIdB;

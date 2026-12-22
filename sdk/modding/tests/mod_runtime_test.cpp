@@ -9,27 +9,27 @@ using namespace sim;
 using namespace openbof;
 using namespace openbof::modding;
 
-PackManifest make_manifest(StrView id, StrView kind = "mod", StrView dependency = {}) {
+PackManifest MakeManifest(StrView id, StrView kind = "mod", StrView dependency = {}) {
     Str toml = "[pack]\nid = \"" + Str(id) + "\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"" +
                Str(kind) + "\"\n";
     if (!dependency.empty()) toml += "[dependencies]\n\"" + Str(dependency) + "\" = \"1.0.0\"\n";
-    auto parsed = parse_pack_manifest(toml);
+    auto parsed = ParsePackManifest(toml);
     REQUIRE(parsed.has_value());
     return std::move(*parsed);
 }
 
-ByteSpan bytes_of(const Str& text) {
+ByteSpan BytesOf(const Str& text) {
     return ByteSpan{reinterpret_cast<const byte*>(text.data()), text.size()};
 }
 
-const ModSetting* find_setting(const std::vector<ModSetting>& settings, StrView mod_id, StrView id) {
+const ModSetting* FindSetting(const std::vector<ModSetting>& settings, StrView mod_id, StrView id) {
     for (const ModSetting& setting : settings) {
         if (setting.mod_id == mod_id && setting.id == id) return &setting;
     }
     return nullptr;
 }
 
-std::string saved_text(const ModStateSnapshot& snapshot, StrView mod_id) {
+std::string SavedText(const ModStateSnapshot& snapshot, StrView mod_id) {
     const auto blob = snapshot.saves.get(mod_id);
     if (!blob) return {};
     return {reinterpret_cast<const char*>(blob->data()), blob->size()};
@@ -38,7 +38,7 @@ std::string saved_text(const ModStateSnapshot& snapshot, StrView mod_id) {
 TEST_CASE("mod_runtime: plan order, restored options, snapshot merge, tick, and rule errors") {
     const Str disabled_blob = "disabled-opaque";
     ModStateSnapshot initial;
-    initial.saves.set("disabled.mod", bytes_of(disabled_blob));
+    initial.saves.Set("disabled.mod", BytesOf(disabled_blob));
     initial.settings = {
         ModSetting{"disabled.mod", "keep", 42},
         ModSetting{"alpha", "volume", 7},
@@ -49,7 +49,7 @@ TEST_CASE("mod_runtime: plan order, restored options, snapshot merge, tick, and 
     ModRuntime runtime{world, initial};
 
     ModPackage alpha;
-    alpha.manifest = make_manifest("alpha", "base");
+    alpha.manifest = MakeManifest("alpha", "base");
     alpha.control_luau = R"luau(
         ui.toggle { id = "flag", label = "Flag", default = true,
                     on_change = function(v) saves.set("flag", tostring(v)) end }
@@ -71,94 +71,94 @@ TEST_CASE("mod_runtime: plan order, restored options, snapshot merge, tick, and 
     )luau";
 
     ModPackage beta;
-    beta.manifest = make_manifest("beta", "mod", "alpha");
+    beta.manifest = MakeManifest("beta", "mod", "alpha");
     beta.control_luau = R"luau(
         ui.int { id = "count", label = "Count", min = 0, max = 10, step = 1, default = 3 }
     )luau";
 
-    auto plan = runtime.loader().plan_mods({beta, alpha});
+    auto plan = runtime.Loader().PlanMods({beta, alpha});
     REQUIRE_MESSAGE(plan.has_value(), (plan ? "" : plan.error().message.c_str()));
     REQUIRE(plan->order.size() == 2u);
     CHECK(plan->order[0].id == "alpha");
     CHECK(plan->order[1].id == "beta");
-    CHECK(runtime.options() == nullptr);
+    CHECK(runtime.Options() == nullptr);
 
-    auto stage1 = runtime.loader().run_stage1_data();
+    auto stage1 = runtime.Loader().RunStage1Data();
     REQUIRE_MESSAGE(stage1.has_value(), (stage1 ? "" : stage1.error().message.c_str()));
 
-    auto started = runtime.start_control();
+    auto started = runtime.StartControl();
     REQUIRE_MESSAGE(started.has_value(), (started ? "" : started.error().c_str()));
-    ModOptions* options = runtime.options();
+    ModOptions* options = runtime.Options();
     REQUIRE(options != nullptr);
-    REQUIRE(options->rows().size() == 5u);
-    CHECK(options->rows()[0].mod_id == "alpha");
-    CHECK(options->rows()[0].option.id == "flag");
-    CHECK(options->rows()[1].option.id == "volume");
-    CHECK(options->rows()[2].option.id == "guarded");
-    CHECK(options->rows()[3].option.id == "page");
-    CHECK(options->rows()[4].mod_id == "beta");
-    CHECK(options->rows()[4].option.id == "count");
-    CHECK(options->rows()[0].value == 1);
-    CHECK(options->rows()[1].value == 7);
-    CHECK(options->rows()[4].value == 3);
+    REQUIRE(options->Rows().size() == 5u);
+    CHECK(options->Rows()[0].mod_id == "alpha");
+    CHECK(options->Rows()[0].option.id == "flag");
+    CHECK(options->Rows()[1].option.id == "volume");
+    CHECK(options->Rows()[2].option.id == "guarded");
+    CHECK(options->Rows()[3].option.id == "page");
+    CHECK(options->Rows()[4].mod_id == "beta");
+    CHECK(options->Rows()[4].option.id == "count");
+    CHECK(options->Rows()[0].value == 1);
+    CHECK(options->Rows()[1].value == 7);
+    CHECK(options->Rows()[4].value == 3);
 
-    auto changed = options->change(1, 9);
+    auto changed = options->Change(1, 9);
     REQUIRE_MESSAGE(changed.has_value(), (changed ? "" : changed.error().message.c_str()));
-    CHECK(options->rows()[1].value == 9);
+    CHECK(options->Rows()[1].value == 9);
 
-    auto rejected = options->change(2, 1);
+    auto rejected = options->Change(2, 1);
     REQUIRE_FALSE(rejected.has_value());
     CHECK(rejected.error().message.contains("rejected"));
-    CHECK(options->rows()[2].value == 0);
+    CHECK(options->Rows()[2].value == 0);
 
-    runtime.world().mod_saves().blobs.erase(Str("alpha"));
-    CHECK_FALSE(runtime.world().mod_saves().get("alpha").has_value());
+    runtime.World().ModSaves().blobs.erase(Str("alpha"));
+    CHECK_FALSE(runtime.World().ModSaves().get("alpha").has_value());
 
-    const ModStateSnapshot snap = runtime.snapshot();
+    const ModStateSnapshot snap = runtime.Snapshot();
     REQUIRE(snap.saves.get("alpha").has_value());
     REQUIRE(snap.saves.get("disabled.mod").has_value());
     const auto disabled_saved = snap.saves.get("disabled.mod");
     CHECK(Str(reinterpret_cast<const char*>(disabled_saved->data()), disabled_saved->size()) == disabled_blob);
 
-    const ModSetting* disabled_keep = find_setting(snap.settings, "disabled.mod", "keep");
+    const ModSetting* disabled_keep = FindSetting(snap.settings, "disabled.mod", "keep");
     REQUIRE(disabled_keep != nullptr);
     CHECK(disabled_keep->value == 42);
-    const ModSetting* volume = find_setting(snap.settings, "alpha", "volume");
+    const ModSetting* volume = FindSetting(snap.settings, "alpha", "volume");
     REQUIRE(volume != nullptr);
     CHECK(volume->value == 9);
-    const ModSetting* unrelated = find_setting(snap.settings, "alpha", "unrelated_setting");
+    const ModSetting* unrelated = FindSetting(snap.settings, "alpha", "unrelated_setting");
     REQUIRE(unrelated != nullptr);
     CHECK(unrelated->value == 9);
-    const ModSetting* flag = find_setting(snap.settings, "alpha", "flag");
+    const ModSetting* flag = FindSetting(snap.settings, "alpha", "flag");
     REQUIRE(flag != nullptr);
     CHECK(flag->value == 1);
-    const ModSetting* count = find_setting(snap.settings, "beta", "count");
+    const ModSetting* count = FindSetting(snap.settings, "beta", "count");
     REQUIRE(count != nullptr);
     CHECK(count->value == 3);
-    CHECK(find_setting(snap.settings, "alpha", "page") == nullptr);
+    CHECK(FindSetting(snap.settings, "alpha", "page") == nullptr);
 
-    runtime.world().tick(1.0f);
-    auto& pipeline = runtime.world().rules().get_or_create<LuauRuleContext>("battle.damage"_id);
+    runtime.World().Tick(1.0f);
+    auto& pipeline = runtime.World().Rules().GetOrCreate<LuauRuleContext>("battle.damage"_id);
     LuauRuleContext ctx{100.0, "hit", {}};
-    REQUIRE(pipeline.execute(ctx));
+    REQUIRE(pipeline.Execute(ctx));
     CHECK(ctx.value == doctest::Approx(110.0));
-    auto rule_error = runtime.take_rule_error();
+    auto rule_error = runtime.TakeRuleError();
     REQUIRE(rule_error.has_value());
     CHECK(rule_error->message.contains("alpha"));
     CHECK(rule_error->message.contains("bad_cancel"));
-    CHECK_FALSE(runtime.take_rule_error().has_value());
+    CHECK_FALSE(runtime.TakeRuleError().has_value());
 }
 
 TEST_CASE("mod_runtime: callback error and failed candidate starts leave active runtime untouched") {
     const Str disabled_blob = "keep-me";
     ModStateSnapshot initial;
-    initial.saves.set("disabled.mod", bytes_of(disabled_blob));
+    initial.saves.Set("disabled.mod", BytesOf(disabled_blob));
     initial.settings.push_back(ModSetting{"disabled.mod", "keep", 17});
 
     SimWorld world;
     ModRuntime active{world, initial};
     ModPackage worker;
-    worker.manifest = make_manifest("worker");
+    worker.manifest = MakeManifest("worker");
     worker.control_luau = R"luau(
         ui.toggle { id = "guarded", label = "Guarded", default = false,
                     on_change = function(v)
@@ -170,19 +170,19 @@ TEST_CASE("mod_runtime: callback error and failed candidate starts leave active 
         end)
         saves.set("active_marker", "yes")
     )luau";
-    REQUIRE(active.loader().plan_mods({worker}).has_value());
-    REQUIRE(active.loader().run_stage1_data().has_value());
-    auto active_started = active.start_control();
+    REQUIRE(active.Loader().PlanMods({worker}).has_value());
+    REQUIRE(active.Loader().RunStage1Data().has_value());
+    auto active_started = active.StartControl();
     REQUIRE_MESSAGE(active_started.has_value(), (active_started ? "" : active_started.error().c_str()));
-    REQUIRE(active.options() != nullptr);
-    const ModStateSnapshot before = active.snapshot();
+    REQUIRE(active.Options() != nullptr);
+    const ModStateSnapshot before = active.Snapshot();
 
     ModStateSnapshot candidate_state = before;
     candidate_state.settings.push_back(ModSetting{"bad", "guarded", 1});
     {
         ModRuntime candidate{world, candidate_state};
         ModPackage bad;
-        bad.manifest = make_manifest("bad");
+        bad.manifest = MakeManifest("bad");
         bad.control_luau = R"luau(
             ui.toggle { id = "guarded", label = "Guarded", default = false,
                         on_change = function(v)
@@ -190,50 +190,50 @@ TEST_CASE("mod_runtime: callback error and failed candidate starts leave active 
                         end }
             saves.set("candidate_only", "yes")
         )luau";
-        REQUIRE(candidate.loader().plan_mods({bad}).has_value());
-        REQUIRE(candidate.loader().run_stage1_data().has_value());
-        auto failed = candidate.start_control(&active);
+        REQUIRE(candidate.Loader().PlanMods({bad}).has_value());
+        REQUIRE(candidate.Loader().RunStage1Data().has_value());
+        auto failed = candidate.StartControl(&active);
         REQUIRE_FALSE(failed.has_value());
         CHECK(failed.error().contains("activation rejected"));
-        CHECK(candidate.options() == nullptr);
+        CHECK(candidate.Options() == nullptr);
     }
 
     {
         ModRuntime candidate{world, before};
         ModPackage broken;
-        broken.manifest = make_manifest("broken");
+        broken.manifest = MakeManifest("broken");
         broken.control_luau = R"luau(
             saves.set("partial", "yes")
             error("control boom")
         )luau";
-        REQUIRE(candidate.loader().plan_mods({broken}).has_value());
-        REQUIRE(candidate.loader().run_stage1_data().has_value());
-        auto failed = candidate.start_control(&active);
+        REQUIRE(candidate.Loader().PlanMods({broken}).has_value());
+        REQUIRE(candidate.Loader().RunStage1Data().has_value());
+        auto failed = candidate.StartControl(&active);
         REQUIRE_FALSE(failed.has_value());
         CHECK(failed.error().contains("control boom"));
-        CHECK(candidate.options() == nullptr);
+        CHECK(candidate.Options() == nullptr);
     }
 
-    CHECK(active.snapshot() == before);
-    REQUIRE(active.options() != nullptr);
-    auto rejected = active.options()->change(0, 1);
+    CHECK(active.Snapshot() == before);
+    REQUIRE(active.Options() != nullptr);
+    auto rejected = active.Options()->Change(0, 1);
     REQUIRE_FALSE(rejected.has_value());
     CHECK(rejected.error().message.contains("rejected"));
-    CHECK(active.options()->rows()[0].value == 0);
+    CHECK(active.Options()->Rows()[0].value == 0);
     LuauRuleContext ctx{10.0, "hit", {}};
-    REQUIRE(active.world().rules().get_or_create<LuauRuleContext>("steady"_id).execute(ctx));
+    REQUIRE(active.World().Rules().GetOrCreate<LuauRuleContext>("steady"_id).Execute(ctx));
     CHECK(ctx.value == doctest::Approx(17.0));
 }
 
 TEST_CASE("mod_runtime: publish_snapshot updates only dirty state and failed reload rolls back saves") {
     ModStateSnapshot initial;
-    initial.saves.set("prior.mod", bytes_of("prior-blob"));
+    initial.saves.Set("prior.mod", BytesOf("prior-blob"));
     initial.settings.push_back(ModSetting{"prior.mod", "keep", 42});
 
     SimWorld world;
     ModRuntime runtime{world, initial};
     ModPackage worker;
-    worker.manifest = make_manifest("worker");
+    worker.manifest = MakeManifest("worker");
     worker.control_luau = R"luau(
         saves.set("boot", "yes")
         ui.int { id = "power", label = "Power", min = 0, max = 10, step = 1, default = 2,
@@ -243,59 +243,59 @@ TEST_CASE("mod_runtime: publish_snapshot updates only dirty state and failed rel
             return "pong"
         end }
     )luau";
-    REQUIRE(runtime.loader().plan_mods({worker}).has_value());
-    REQUIRE(runtime.loader().run_stage1_data().has_value());
-    auto started = runtime.start_control();
+    REQUIRE(runtime.Loader().PlanMods({worker}).has_value());
+    REQUIRE(runtime.Loader().RunStage1Data().has_value());
+    auto started = runtime.StartControl();
     REQUIRE_MESSAGE(started.has_value(), (started ? "" : started.error().c_str()));
-    REQUIRE(runtime.options() != nullptr);
-    CHECK(runtime.dirty());
+    REQUIRE(runtime.Options() != nullptr);
+    CHECK(runtime.Dirty());
 
     ModStateSnapshot host;
-    CHECK(runtime.publish_snapshot(host));
-    CHECK_FALSE(runtime.dirty());
-    CHECK(saved_text(host, "prior.mod") == "prior-blob");
-    CHECK(saved_text(host, "worker").contains("boot"));
-    CHECK(find_setting(host.settings, "prior.mod", "keep")->value == 42);
-    CHECK(find_setting(host.settings, "worker", "power")->value == 2);
-    CHECK_FALSE(runtime.publish_snapshot(host));
+    CHECK(runtime.PublishSnapshot(host));
+    CHECK_FALSE(runtime.Dirty());
+    CHECK(SavedText(host, "prior.mod") == "prior-blob");
+    CHECK(SavedText(host, "worker").contains("boot"));
+    CHECK(FindSetting(host.settings, "prior.mod", "keep")->value == 42);
+    CHECK(FindSetting(host.settings, "worker", "power")->value == 2);
+    CHECK_FALSE(runtime.PublishSnapshot(host));
 
-    REQUIRE(runtime.options()->change(0, 8).has_value());
-    CHECK(runtime.dirty());
-    CHECK(runtime.publish_snapshot(host));
-    CHECK_FALSE(runtime.dirty());
-    CHECK(find_setting(host.settings, "worker", "power")->value == 8);
+    REQUIRE(runtime.Options()->Change(0, 8).has_value());
+    CHECK(runtime.Dirty());
+    CHECK(runtime.PublishSnapshot(host));
+    CHECK_FALSE(runtime.Dirty());
+    CHECK(FindSetting(host.settings, "worker", "power")->value == 8);
 
-    auto action = runtime.options()->change(1, 0);
+    auto action = runtime.Options()->Change(1, 0);
     REQUIRE(action.has_value());
     CHECK(*action == "pong");
-    CHECK(runtime.dirty());
-    CHECK(runtime.publish_snapshot(host));
-    CHECK_FALSE(runtime.dirty());
-    CHECK(saved_text(host, "worker").contains("pinged"));
-    CHECK(saved_text(host, "prior.mod") == "prior-blob");
+    CHECK(runtime.Dirty());
+    CHECK(runtime.PublishSnapshot(host));
+    CHECK_FALSE(runtime.Dirty());
+    CHECK(SavedText(host, "worker").contains("pinged"));
+    CHECK(SavedText(host, "prior.mod") == "prior-blob");
 
     const ModStateSnapshot before_failed_reload = host;
     auto failed =
-        runtime.loader().reload_control("worker", R"luau(saves.set("partial", "yes") error("reload-failed"))luau");
+        runtime.Loader().ReloadControl("worker", R"luau(saves.set("partial", "yes") error("reload-failed"))luau");
     REQUIRE_FALSE(failed.has_value());
     CHECK(failed.error().message.contains("reload-failed"));
-    CHECK_FALSE(runtime.dirty());
-    CHECK_FALSE(runtime.publish_snapshot(host));
+    CHECK_FALSE(runtime.Dirty());
+    CHECK_FALSE(runtime.PublishSnapshot(host));
     CHECK(host == before_failed_reload);
-    CHECK_FALSE(saved_text(runtime.snapshot(), "worker").contains("partial"));
-    CHECK(saved_text(runtime.snapshot(), "worker").contains("boot"));
+    CHECK_FALSE(SavedText(runtime.Snapshot(), "worker").contains("partial"));
+    CHECK(SavedText(runtime.Snapshot(), "worker").contains("boot"));
 
-    auto reloaded = runtime.loader().reload_control("worker", R"luau(
+    auto reloaded = runtime.Loader().ReloadControl("worker", R"luau(
         saves.set("reloaded", "yes")
         ui.int { id = "power", label = "Power", min = 0, max = 10, step = 1, default = 2 }
         ui.action { id = "ping", label = "Ping", on_press = function() return "pong" end }
     )luau");
     REQUIRE_MESSAGE(reloaded.has_value(), (reloaded.has_value() ? "" : reloaded.error().message.c_str()));
-    CHECK(runtime.dirty());
-    CHECK(runtime.publish_snapshot(host));
-    CHECK_FALSE(runtime.dirty());
-    CHECK(saved_text(host, "worker").contains("reloaded"));
-    CHECK(saved_text(host, "prior.mod") == "prior-blob");
+    CHECK(runtime.Dirty());
+    CHECK(runtime.PublishSnapshot(host));
+    CHECK_FALSE(runtime.Dirty());
+    CHECK(SavedText(host, "worker").contains("reloaded"));
+    CHECK(SavedText(host, "prior.mod") == "prior-blob");
 }
 
 } // namespace

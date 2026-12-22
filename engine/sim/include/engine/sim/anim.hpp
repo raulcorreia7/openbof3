@@ -41,16 +41,16 @@ struct PoseBuffer {
     std::vector<JointTransform> local_transforms;
 };
 
-[[nodiscard]] cstr backend_name() noexcept;
+[[nodiscard]] cstr BackendName() noexcept;
 
 // Samples an animation clip at normalized or absolute time `time_sec` into `out_pose`.
-void sample_clip(const SkeletonDesc& skeleton, const AnimClip& clip, f32 time_sec, bool looping, PoseBuffer& out_pose);
+void SampleClip(const SkeletonDesc& skeleton, const AnimClip& clip, f32 time_sec, bool looping, PoseBuffer& out_pose);
 
 // Blends two local-space poses with weight `alpha` in [0, 1] (SLERP rotations, LERP translation/scale).
-void blend_poses(const PoseBuffer& a, const PoseBuffer& b, f32 alpha, PoseBuffer& out_pose);
+void BlendPoses(const PoseBuffer& a, const PoseBuffer& b, f32 alpha, PoseBuffer& out_pose);
 
 // Computes hierarchical model-space 4x4 matrices from local-space joint transforms.
-void compute_model_matrices(const SkeletonDesc& skeleton, const PoseBuffer& local_pose,
-                            std::vector<Mat4>& out_model_matrices);
+void ComputeModelMatrices(const SkeletonDesc& skeleton, const PoseBuffer& local_pose,
+                          std::vector<Mat4>& out_model_matrices);
 
 } // namespace anim

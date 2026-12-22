@@ -21,15 +21,15 @@ struct CombatBindings {
     ScriptedBattle* battle{};
     BattleMembers members{};
     bool (*advance_battle)(ScriptedBattle&, ScriptedBattle::Event) noexcept =
-        [](ScriptedBattle& battle, ScriptedBattle::Event event) noexcept { return battle.advance(event); };
+        [](ScriptedBattle& battle, ScriptedBattle::Event event) noexcept { return battle.Advance(event); };
 
-    [[nodiscard]] auto resources(this auto& self) noexcept {
+    [[nodiscard]] auto Resources(this auto& self) noexcept {
         return std::tie(self.inventory, self.shop, self.abilities, self.formulas, self.gather, self.battle);
     }
 
-    [[nodiscard]] bool valid() const noexcept {
-        return inventory && inventory->valid() && shop && shop->valid() && abilities && abilities->valid() &&
-               formulas && formulas->valid() && gather && battle && advance_battle && members.valid();
+    [[nodiscard]] bool Valid() const noexcept {
+        return inventory && inventory->Valid() && shop && shop->Valid() && abilities && abilities->Valid() &&
+               formulas && formulas->Valid() && gather && battle && advance_battle && members.Valid();
     }
 };
 

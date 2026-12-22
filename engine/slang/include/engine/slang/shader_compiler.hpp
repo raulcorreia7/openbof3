@@ -60,27 +60,27 @@ public:
     ShaderCache(ShaderCache&&) noexcept;
     ShaderCache& operator=(ShaderCache&&) noexcept;
 
-    [[nodiscard]] static u64 compute_content_hash(const ShaderCompileRequest& req) noexcept;
+    [[nodiscard]] static u64 ComputeContentHash(const ShaderCompileRequest& req) noexcept;
 
-    [[nodiscard]] Expected<CompiledShader, Str> compile_or_load(const ShaderCompileRequest& req);
+    [[nodiscard]] Expected<CompiledShader, Str> CompileOrLoad(const ShaderCompileRequest& req);
 
-    void attach_watcher(io::IFileWatcher* watcher) noexcept;
-    u32 poll_hot_reloads();
-    void invalidate_path(StrView source_path);
-    void clear_memory_cache();
+    void AttachWatcher(io::IFileWatcher* watcher) noexcept;
+    u32 PollHotReloads();
+    void InvalidatePath(StrView source_path);
+    void ClearMemoryCache();
 
-    [[nodiscard]] u64 compile_count() const noexcept { return compile_count_; }
-    [[nodiscard]] u64 cache_hit_count() const noexcept { return cache_hit_count_; }
+    [[nodiscard]] u64 CompileCount() const noexcept { return m_compile_count; }
+    [[nodiscard]] u64 CacheHitCount() const noexcept { return m_cache_hit_count; }
 
 private:
     struct CompilerState;
-    Str cache_dir_;
-    io::IFileWatcher* watcher_ = nullptr;
-    std::unique_ptr<CompilerState> compiler_;
-    ankerl::unordered_dense::map<u64, CompiledShader> memory_cache_;
-    ankerl::unordered_dense::map<Str, std::vector<u64>> hashes_by_path_;
-    u64 compile_count_ = 0;
-    u64 cache_hit_count_ = 0;
+    Str m_cache_dir;
+    io::IFileWatcher* m_watcher = nullptr;
+    std::unique_ptr<CompilerState> m_compiler;
+    ankerl::unordered_dense::map<u64, CompiledShader> m_memory_cache;
+    ankerl::unordered_dense::map<Str, std::vector<u64>> m_hashes_by_path;
+    u64 m_compile_count = 0;
+    u64 m_cache_hit_count = 0;
 };
 
 } // namespace rhi

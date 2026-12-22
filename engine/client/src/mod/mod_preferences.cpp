@@ -8,7 +8,7 @@
 namespace client {
 namespace {
 
-std::vector<sim::ModSetting> ordered_settings(Span<const sim::ModSetting> current) {
+std::vector<sim::ModSetting> OrderedSettings(Span<const sim::ModSetting> current) {
     std::vector<sim::ModSetting> out(current.begin(), current.end());
     std::ranges::sort(out, [](const sim::ModSetting& lhs, const sim::ModSetting& rhs) {
         if (lhs.mod_id != rhs.mod_id) return lhs.mod_id < rhs.mod_id;
@@ -20,47 +20,47 @@ std::vector<sim::ModSetting> ordered_settings(Span<const sim::ModSetting> curren
 
 } // namespace
 
-Expected<ModPreferences, ModProfileError> ModPreferences::open(StrView profile_dir, ModProfileLimits limits) {
+Expected<ModPreferences, ModProfileError> ModPreferences::Open(StrView profile_dir, ModProfileLimits limits) {
     ModPreferences out;
     if (profile_dir.empty()) return out;
 
-    const auto directory = core::path_from_utf8(profile_dir);
-    if (directory.empty()) return std::unexpected(ModProfileError::invalid_path);
+    const auto directory = core::PathFromUtf8(profile_dir);
+    if (directory.empty()) return std::unexpected(ModProfileError::InvalidPath);
 
-    auto store = ModProfileStore::open(directory / "mods.bin", limits);
+    auto store = ModProfileStore::Open(directory / "mods.bin", limits);
     if (!store) return std::unexpected(store.error());
 
-    auto loaded = store->load();
+    auto loaded = store->Load();
     if (!loaded) return std::unexpected(loaded.error());
 
-    out.store_.emplace(std::move(*store));
-    out.baseline_ = std::move(*loaded);
+    out.m_store.emplace(std::move(*store));
+    out.m_baseline = std::move(*loaded);
     return out;
 }
 
-Expected<void, ModProfileError> ModPreferences::save(Span<const sim::ModSetting> current) {
-    if (!store_) return {};
+Expected<void, ModProfileError> ModPreferences::Save(Span<const sim::ModSetting> current) {
+    if (!m_store) return {};
 
-    auto ordered = ordered_settings(current);
-    if (ordered == baseline_.settings) return {};
+    auto ordered = OrderedSettings(current);
+    if (ordered == m_baseline.settings) return {};
 
-    auto persisted = store_->load();
+    auto persisted = m_store->Load();
     if (!persisted) return std::unexpected(persisted.error());
 
-    if (persisted->settings != baseline_.settings) return std::unexpected(ModProfileError::conflict);
+    if (persisted->settings != m_baseline.settings) return std::unexpected(ModProfileError::Conflict);
     persisted->settings = std::move(ordered);
-    auto saved = store_->save(*persisted);
+    auto saved = m_store->Save(*persisted);
     if (!saved) return std::unexpected(saved.error());
 
-    baseline_.settings = std::move(persisted->settings);
+    m_baseline.settings = std::move(persisted->settings);
     return {};
 }
 
-Expected<void, ModProfileError> ModPreferences::save_blobs(const sim::ModSaveStore& saves) {
-    if (!store_ || saves.blobs == baseline_.saves.blobs) return {};
-    auto current = store_->load();
+Expected<void, ModProfileError> ModPreferences::SaveBlobs(const sim::ModSaveStore& saves) {
+    if (!m_store || saves.blobs == m_baseline.saves.blobs) return {};
+    auto current = m_store->Load();
     if (!current) return std::unexpected(current.error());
-    const auto& original = baseline_.saves.blobs;
+    const auto& original = m_baseline.saves.blobs;
     auto& disk = current->saves.blobs;
     bool changed = false;
     for (const auto& [id, bytes] : saves.blobs) {
@@ -70,14 +70,14 @@ Expected<void, ModProfileError> ModPreferences::save_blobs(const sim::ModSaveSto
         if (existing != disk.end() && existing->second == bytes) continue;
         if ((before == original.end()) != (existing == disk.end()) ||
             (existing != disk.end() && existing->second != before->second))
-            return std::unexpected(ModProfileError::conflict);
+            return std::unexpected(ModProfileError::Conflict);
         disk.insert_or_assign(id, bytes);
         changed = true;
     }
     if (changed) {
-        if (auto result = store_->save(*current); !result) return result;
+        if (auto result = m_store->Save(*current); !result) return result;
     }
-    baseline_.saves = saves;
+    m_baseline.saves = saves;
     return {};
 }
 

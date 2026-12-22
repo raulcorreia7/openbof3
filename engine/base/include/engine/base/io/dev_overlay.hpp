@@ -21,25 +21,25 @@ inline constexpr core::i32 kDevOverlayPriority = std::numeric_limits<core::i32>:
 
 // Normalizes a non-prefixed logical path and returns "dev/<normalized>".
 // Rejects empty, absolute, traversal, invalid-character, and overlong paths.
-[[nodiscard]] std::expected<std::string, path_error> dev_path_for(std::string_view logical_path);
+[[nodiscard]] std::expected<std::string, PathError> DevPathFor(std::string_view logical_path);
 
 // Wraps a root mount so it exposes only entries under "dev/" with that prefix stripped.
 // Returns nullptr when `root` is null.
-[[nodiscard]] std::shared_ptr<const mount> make_dev_overlay_mount(std::shared_ptr<const mount> root);
+[[nodiscard]] std::shared_ptr<const Mount> MakeDevOverlayMount(std::shared_ptr<const Mount> root);
 
 // Manages a single live highest-priority overlay mount attached to an io::vfs.
 class DevOverlay {
 public:
-    bool attach(vfs& vfs_table, std::shared_ptr<const mount> overlay_mount);
-    bool attach_from_root(vfs& vfs_table, std::shared_ptr<const mount> root_mount);
-    bool detach(vfs& vfs_table);
+    bool Attach(Vfs& vfs_table, std::shared_ptr<const Mount> overlay_mount);
+    bool AttachFromRoot(Vfs& vfs_table, std::shared_ptr<const Mount> root_mount);
+    bool Detach(Vfs& vfs_table);
 
-    [[nodiscard]] bool active() const noexcept { return mount_id_ != 0u; }
-    [[nodiscard]] vfs::mount_id mount_id() const noexcept { return mount_id_; }
-    [[nodiscard]] bool is_overridden(const vfs& vfs_table, std::string_view logical_path) const;
+    [[nodiscard]] bool Active() const noexcept { return m_mount_id != 0u; }
+    [[nodiscard]] Vfs::mount_id MountId() const noexcept { return m_mount_id; }
+    [[nodiscard]] bool IsOverridden(const Vfs& vfs_table, std::string_view logical_path) const;
 
 private:
-    vfs::mount_id mount_id_ = 0u;
+    Vfs::mount_id m_mount_id = 0u;
 };
 
 } // namespace io

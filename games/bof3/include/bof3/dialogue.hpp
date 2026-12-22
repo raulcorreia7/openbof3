@@ -123,7 +123,7 @@ struct DialogueDiagnostic {
 
 // Reports malformed references and identifiers once at load time. Cycles with
 // advancing guards are legal; the runtime bounds automatic branch traversal.
-[[nodiscard]] std::vector<DialogueDiagnostic> validate(const DialogueStory& story);
+[[nodiscard]] std::vector<DialogueDiagnostic> Validate(const DialogueStory& story);
 
 enum class DialogueValueKind : u8 { Flag, Variable, Chapter };
 
@@ -212,21 +212,21 @@ public:
     DialogueRunner& operator=(const DialogueRunner&) = delete;
 
     // True when the action settles on an active or terminal frame.
-    bool start();
-    bool advance();
-    bool choose(std::string_view choice_id);
+    bool Start();
+    bool Advance();
+    bool Choose(std::string_view choice_id);
     // Restores any structural cursor, including terminal and blocked frames.
-    bool resume(const DialogueCursor& cursor);
+    bool Resume(const DialogueCursor& cursor);
     // Re-resolves text and choice guards against the current world state.
-    bool refresh();
+    bool Refresh();
 
-    [[nodiscard]] DialogueCursor cursor() const;
+    [[nodiscard]] DialogueCursor Cursor() const;
     // Frame views borrow the story and text provider until the next mutation.
-    [[nodiscard]] const DialogueFrame& frame() const noexcept { return frame_; }
-    [[nodiscard]] DialogueStatus status() const noexcept { return status_; }
-    [[nodiscard]] DialogueBlock blocked() const noexcept { return blocked_; }
-    [[nodiscard]] bool valid() const noexcept { return diagnostics_.empty(); }
-    [[nodiscard]] std::span<const DialogueDiagnostic> diagnostics() const noexcept { return diagnostics_; }
+    [[nodiscard]] const DialogueFrame& Frame() const noexcept { return m_frame; }
+    [[nodiscard]] DialogueStatus Status() const noexcept { return m_status; }
+    [[nodiscard]] DialogueBlock Blocked() const noexcept { return m_blocked; }
+    [[nodiscard]] bool Valid() const noexcept { return m_diagnostics.empty(); }
+    [[nodiscard]] std::span<const DialogueDiagnostic> Diagnostics() const noexcept { return m_diagnostics; }
 
 private:
     struct NodeRef {
@@ -239,30 +239,30 @@ private:
 
     enum class Check : u8 { True, False, Invalid };
 
-    [[nodiscard]] usize find_node(std::string_view id) const noexcept;
-    [[nodiscard]] Check check_condition(const DialogueCondition& condition, const StagedState& staged) const noexcept;
-    [[nodiscard]] Check check_conditions(std::span<const DialogueCondition> conditions,
-                                         const StagedState& staged) const noexcept;
-    [[nodiscard]] bool stage_effects(std::span<const DialogueEffect> effects, StagedState& staged) const;
-    [[nodiscard]] bool commit_staged(StagedState& staged) const;
-    [[nodiscard]] SettleResult settle(usize start, StagedState& staged) const;
-    [[nodiscard]] bool apply_settle(usize start, StagedState& staged);
-    void resolve_text(std::string_view key, std::string_view& text, bool& resolved) const noexcept;
-    void rebuild_frame();
-    bool block(DialogueBlock reason, usize node, bool has_node);
+    [[nodiscard]] usize FindNode(std::string_view id) const noexcept;
+    [[nodiscard]] Check CheckCondition(const DialogueCondition& condition, const StagedState& staged) const noexcept;
+    [[nodiscard]] Check CheckConditions(std::span<const DialogueCondition> conditions,
+                                        const StagedState& staged) const noexcept;
+    [[nodiscard]] bool StageEffects(std::span<const DialogueEffect> effects, StagedState& staged) const;
+    [[nodiscard]] bool CommitStaged(StagedState& staged) const;
+    [[nodiscard]] SettleResult Settle(usize start, StagedState& staged) const;
+    [[nodiscard]] bool ApplySettle(usize start, StagedState& staged);
+    void ResolveText(std::string_view key, std::string_view& text, bool& resolved) const noexcept;
+    void RebuildFrame();
+    bool Block(DialogueBlock reason, usize node, bool has_node);
 
     static constexpr usize kNoNode = static_cast<usize>(-1);
 
-    const DialogueStory* story_{};
-    DialogueContext context_{};
-    std::string locale_;
-    std::vector<NodeRef> node_order_;
-    std::vector<DialogueDiagnostic> diagnostics_;
-    std::vector<DialogueChoiceView> choices_;
-    DialogueFrame frame_;
-    usize current_{kNoNode};
-    DialogueStatus status_{DialogueStatus::Empty};
-    DialogueBlock blocked_{DialogueBlock::None};
+    const DialogueStory* m_story{};
+    DialogueContext m_context{};
+    std::string m_locale;
+    std::vector<NodeRef> m_node_order;
+    std::vector<DialogueDiagnostic> m_diagnostics;
+    std::vector<DialogueChoiceView> m_choices;
+    DialogueFrame m_frame;
+    usize m_current{kNoNode};
+    DialogueStatus m_status{DialogueStatus::Empty};
+    DialogueBlock m_blocked{DialogueBlock::None};
 };
 
 } // namespace bof3

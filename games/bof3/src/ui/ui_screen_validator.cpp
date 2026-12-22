@@ -9,11 +9,11 @@ namespace {
 
 inline constexpr u32 kMinTouchTargetDp = 48u;
 
-[[nodiscard]] bool is_void_tag(StrView name) noexcept {
+[[nodiscard]] bool IsVoidTag(StrView name) noexcept {
     return name == "link" || name == "br" || name == "hr" || name == "img" || name == "input";
 }
 
-[[nodiscard]] Str normalize_relative_path(StrView base_file, StrView href) {
+[[nodiscard]] Str NormalizeRelativePath(StrView base_file, StrView href) {
     const usize slash = base_file.rfind('/');
     Str combined = slash == StrView::npos ? Str{href} : Str{base_file.substr(0u, slash + 1u)} + Str{href};
     std::vector<StrView> parts;
@@ -38,7 +38,7 @@ inline constexpr u32 kMinTouchTargetDp = 48u;
     return out;
 }
 
-[[nodiscard]] bool process_xml_tag(StrView inner, std::vector<Str>& stack, std::vector<Str>& errors) {
+[[nodiscard]] bool ProcessXmlTag(StrView inner, std::vector<Str>& stack, std::vector<Str>& errors) {
     if (inner.empty()) {
         return true;
     }
@@ -56,14 +56,14 @@ inline constexpr u32 kMinTouchTargetDp = 48u;
     }
     const usize name_end = inner.find_first_of(" \t\r\n/");
     const StrView tag = name_end == StrView::npos ? inner : inner.substr(0u, name_end);
-    const bool self_close = inner.back() == '/' || is_void_tag(tag);
+    const bool self_close = inner.back() == '/' || IsVoidTag(tag);
     if (!self_close && !tag.empty()) {
         stack.emplace_back(tag);
     }
     return true;
 }
 
-void check_xml_tags(StrView rml_text, std::vector<Str>& errors) {
+void CheckXmlTags(StrView rml_text, std::vector<Str>& errors) {
     std::vector<Str> stack;
     usize pos = 0u;
     while (pos < rml_text.size()) {
@@ -83,7 +83,7 @@ void check_xml_tags(StrView rml_text, std::vector<Str>& errors) {
             errors.emplace_back("unclosed '<' tag delimiter");
             return;
         }
-        if (!process_xml_tag(rml_text.substr(lt + 1u, gt - lt - 1u), stack, errors)) {
+        if (!ProcessXmlTag(rml_text.substr(lt + 1u, gt - lt - 1u), stack, errors)) {
             return;
         }
         pos = gt + 1u;
@@ -93,7 +93,7 @@ void check_xml_tags(StrView rml_text, std::vector<Str>& errors) {
     }
 }
 
-void check_links(StrView doc_path, StrView rml_text, Span<const Str> known_assets, std::vector<Str>& errors) {
+void CheckLinks(StrView doc_path, StrView rml_text, Span<const Str> known_assets, std::vector<Str>& errors) {
     usize pos = 0u;
     while (pos < rml_text.size()) {
         const usize href = rml_text.find("href=\"", pos);
@@ -104,7 +104,7 @@ void check_links(StrView doc_path, StrView rml_text, Span<const Str> known_asset
             errors.emplace_back("unterminated href attribute");
             return;
         }
-        const Str resolved = normalize_relative_path(doc_path, rml_text.substr(val_start, val_end - val_start));
+        const Str resolved = NormalizeRelativePath(doc_path, rml_text.substr(val_start, val_end - val_start));
         const bool exists =
             std::ranges::any_of(known_assets, [&resolved](const Str& path) { return path == resolved; });
         if (!exists) {
@@ -114,12 +114,12 @@ void check_links(StrView doc_path, StrView rml_text, Span<const Str> known_asset
     }
 }
 
-[[nodiscard]] bool has_legacy_cap_literal(StrView text) noexcept {
+[[nodiscard]] bool HasLegacyCapLiteral(StrView text) noexcept {
     return text.find("max=999") != StrView::npos || text.find("9999999") != StrView::npos ||
            text.find("party_cap=3") != StrView::npos;
 }
 
-void check_touch_token(StrView rcss_text, std::vector<Str>& errors) {
+void CheckTouchToken(StrView rcss_text, std::vector<Str>& errors) {
     const usize key = rcss_text.find("--touch-min-size:");
     if (key == StrView::npos) {
         errors.emplace_back("tokens.rcss missing --touch-min-size");
@@ -142,7 +142,7 @@ void check_touch_token(StrView rcss_text, std::vector<Str>& errors) {
     }
 }
 
-void check_rcss_braces(StrView rcss_text, std::vector<Str>& errors) {
+void CheckRcssBraces(StrView rcss_text, std::vector<Str>& errors) {
     i32 depth = 0;
     usize pos = 0u;
     while (pos < rcss_text.size()) {
@@ -173,11 +173,11 @@ void check_rcss_braces(StrView rcss_text, std::vector<Str>& errors) {
 
 } // namespace
 
-UIValidationReport UIScreenValidator::validate_rml(StrView document_path, StrView rml_text,
-                                                   Span<const Str> known_asset_paths, bool is_screen) {
+UIValidationReport UIScreenValidator::ValidateRml(StrView document_path, StrView rml_text,
+                                                  Span<const Str> known_asset_paths, bool is_screen) {
     UIValidationReport report;
-    check_xml_tags(rml_text, report.errors);
-    check_links(document_path, rml_text, known_asset_paths, report.errors);
+    CheckXmlTags(rml_text, report.errors);
+    CheckLinks(document_path, rml_text, known_asset_paths, report.errors);
     if (rml_text.find("data-model=\"bof3_ui\"") == StrView::npos) {
         report.errors.emplace_back("missing required data-model=\"bof3_ui\" binding");
     }
@@ -192,18 +192,18 @@ UIValidationReport UIScreenValidator::validate_rml(StrView document_path, StrVie
     if (is_screen && rml_text.find("theme_modern.rcss") == StrView::npos) {
         report.errors.emplace_back("screen missing theme_modern.rcss link");
     }
-    if (has_legacy_cap_literal(rml_text)) {
+    if (HasLegacyCapLiteral(rml_text)) {
         report.errors.emplace_back("contains forbidden hardcoded legacy cap literal");
     }
     return report;
 }
 
-UIValidationReport UIScreenValidator::validate_rcss(StrView stylesheet_path, StrView rcss_text,
-                                                    bool require_token_only) {
+UIValidationReport UIScreenValidator::ValidateRcss(StrView stylesheet_path, StrView rcss_text,
+                                                   bool require_token_only) {
     UIValidationReport report;
-    check_rcss_braces(rcss_text, report.errors);
+    CheckRcssBraces(rcss_text, report.errors);
     if (stylesheet_path.ends_with("tokens.rcss")) {
-        check_touch_token(rcss_text, report.errors);
+        CheckTouchToken(rcss_text, report.errors);
     }
     if (!require_token_only) {
         return report;

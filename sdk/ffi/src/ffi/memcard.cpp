@@ -7,20 +7,20 @@
 #include <string_view>
 
 using namespace core;
-using openbof::ffi_detail::as_const_bytes;
-using openbof::ffi_detail::as_mut_bytes;
-using openbof::ffi_detail::guard;
+using openbof::ffi_detail::AsConstBytes;
+using openbof::ffi_detail::AsMutBytes;
+using openbof::ffi_detail::Guard;
 
 extern "C" {
 
 openbof_status_t openbof_memcard_frame_checksum(const u8* frame, usize frame_len, u8* out_checksum) {
-    if (!frame || !out_checksum || frame_len != bof3::retail::memcard_frame_size) {
+    if (!frame || !out_checksum || frame_len != bof3::retail::kMemcardFrameSize) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const auto bytes = std::span<const std::byte, bof3::retail::memcard_frame_size>(
-            reinterpret_cast<const std::byte*>(frame), bof3::retail::memcard_frame_size);
-        *out_checksum = bof3::retail::memcard_frame_checksum(bytes);
+    return Guard([&] {
+        const auto bytes = std::span<const std::byte, bof3::retail::kMemcardFrameSize>(
+            reinterpret_cast<const std::byte*>(frame), bof3::retail::kMemcardFrameSize);
+        *out_checksum = bof3::retail::MemcardFrameChecksum(bytes);
         return OPENBOF_STATUS_OK;
     });
 }
@@ -29,20 +29,20 @@ openbof_status_t openbof_memcard_validate(const u8* card, usize card_len, u8* ou
     if (!out_valid || (card_len > 0U && !card)) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        *out_valid = (card != nullptr && bof3::retail::validate_memcard(as_const_bytes(card, card_len))) ? 1U : 0U;
+    return Guard([&] {
+        *out_valid = (card != nullptr && bof3::retail::ValidateMemcard(AsConstBytes(card, card_len))) ? 1U : 0U;
         return OPENBOF_STATUS_OK;
     });
 }
 
 openbof_status_t openbof_memcard_format_blank(u8* out_card, usize card_len) {
-    if (!out_card || card_len != bof3::retail::memcard_size) {
+    if (!out_card || card_len != bof3::retail::kMemcardSize) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const auto bytes = std::span<std::byte, bof3::retail::memcard_size>(reinterpret_cast<std::byte*>(out_card),
-                                                                            bof3::retail::memcard_size);
-        bof3::retail::format_blank_memcard(bytes);
+    return Guard([&] {
+        const auto bytes = std::span<std::byte, bof3::retail::kMemcardSize>(reinterpret_cast<std::byte*>(out_card),
+                                                                            bof3::retail::kMemcardSize);
+        bof3::retail::FormatBlankMemcard(bytes);
         return OPENBOF_STATUS_OK;
     });
 }
@@ -52,14 +52,14 @@ openbof_status_t openbof_memcard_read_slot(const u8* card, usize card_len, u32 s
     if (!card || !out_info) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    if (out_data != nullptr && data_len < bof3::retail::memcard_block_size) {
+    if (out_data != nullptr && data_len < bof3::retail::kMemcardBlockSize) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     if (out_data == nullptr && data_len != 0U) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const auto slot_data = bof3::retail::read_memcard_slot(as_const_bytes(card, card_len), slot);
+    return Guard([&] {
+        const auto slot_data = bof3::retail::ReadMemcardSlot(AsConstBytes(card, card_len), slot);
         std::memset(out_info, 0, sizeof(*out_info));
         out_info->state = slot_data.info.state;
         out_info->size = slot_data.info.size;
@@ -71,7 +71,7 @@ openbof_status_t openbof_memcard_read_slot(const u8* card, usize card_len, u32 s
         }
         out_info->filename[copy_len] = '\0';
         if (out_data != nullptr) {
-            std::memcpy(out_data, slot_data.data.data(), bof3::retail::memcard_block_size);
+            std::memcpy(out_data, slot_data.data.data(), bof3::retail::kMemcardBlockSize);
         }
         return OPENBOF_STATUS_OK;
     });
@@ -85,12 +85,12 @@ openbof_status_t openbof_memcard_write_slot(u8* card, usize card_len, u32 slot, 
     if (data == nullptr && data_len != 0U) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    if (data != nullptr && data_len != bof3::retail::memcard_block_size) {
+    if (data != nullptr && data_len != bof3::retail::kMemcardBlockSize) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const auto payload = data != nullptr ? as_const_bytes(data, data_len) : std::span<const std::byte>{};
-        bof3::retail::write_memcard_slot(as_mut_bytes(card, card_len), slot, std::string_view(filename), payload);
+    return Guard([&] {
+        const auto payload = data != nullptr ? AsConstBytes(data, data_len) : std::span<const std::byte>{};
+        bof3::retail::WriteMemcardSlot(AsMutBytes(card, card_len), slot, std::string_view(filename), payload);
         return OPENBOF_STATUS_OK;
     });
 }

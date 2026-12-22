@@ -10,12 +10,12 @@ using core::usize;
 
 // Count placements separately even when multiple archives hold the same bytes.
 template <class Definition, class Inspect>
-void entries(const Disc& bin, std::string_view id, usize expected, Inspect inspect,
-             std::span<const bof3::retail::Format> catalog = bof3::retail::formats()) {
+void Entries(const Disc& bin, std::string_view id, usize expected, Inspect inspect,
+             std::span<const bof3::retail::Format> catalog = bof3::retail::Formats()) {
     using namespace bof3::retail;
-    const auto& format = find_format(id, "usa", 1, catalog);
+    const auto& format = FindFormat(id, "usa", 1, catalog);
     usize count = 0;
-    archives(bin, [&](EmiArchive& archive) {
+    Archives(bin, [&](EmiArchive& archive) {
         auto before = count;
         for (auto& entry : archive.entries) {
             Input input{entry.payload, entry.file_type, entry.ram_ptr};

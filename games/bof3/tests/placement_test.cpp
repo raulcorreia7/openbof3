@@ -19,43 +19,43 @@ using Steps = std::vector<StepCall>;
 using CellTestCall = std::array<bof3::i32, 5>;
 using CellTestCalls = std::vector<CellTestCall>;
 
-constexpr bof3::i32 bits(bof3::u32 value) noexcept {
+constexpr bof3::i32 Bits(bof3::u32 value) noexcept {
     return static_cast<bof3::i32>(value);
 }
 
-template <class Context> bof3::i32 hook_cell_code(void* context, bof3::i32 cell_x, bof3::i32 cell_y) {
-    return static_cast<Context*>(context)->cell_code(cell_x, cell_y);
+template <class Context> bof3::i32 HookCellCode(void* context, bof3::i32 cell_x, bof3::i32 cell_y) {
+    return static_cast<Context*>(context)->CellCode(cell_x, cell_y);
 }
 
 template <class Context>
-bof3::i32 hook_cell_test(void* context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag, bof3::i32 wanted_code,
-                         bof3::u8 mask_cells) {
-    return static_cast<Context*>(context)->cell_test(pos_x, pos_y, flag, wanted_code, mask_cells);
+bof3::i32 HookCellTest(void* context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag, bof3::i32 wanted_code,
+                       bof3::u8 mask_cells) {
+    return static_cast<Context*>(context)->CellTest(pos_x, pos_y, flag, wanted_code, mask_cells);
 }
 
-template <class Context> bof3::i32 hook_height_read(void* context, bof3::i32 pos_x, bof3::i32 pos_y) {
-    return static_cast<Context*>(context)->height_read(pos_x, pos_y);
+template <class Context> bof3::i32 HookHeightRead(void* context, bof3::i32 pos_x, bof3::i32 pos_y) {
+    return static_cast<Context*>(context)->HeightRead(pos_x, pos_y);
 }
 
 template <class Context>
-PlacementRules::HeightStep hook_height_step(void* context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::u32 direction) {
-    return static_cast<Context*>(context)->height_step(pos_x, pos_y, direction);
+PlacementRules::HeightStep HookHeightStep(void* context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::u32 direction) {
+    return static_cast<Context*>(context)->HeightStep(pos_x, pos_y, direction);
 }
 
-template <class Context> bof3::i32 hook_find_actor(void* context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 mode) {
-    return static_cast<Context*>(context)->find_actor(pos_x, pos_y, mode);
+template <class Context> bof3::i32 HookFindActor(void* context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 mode) {
+    return static_cast<Context*>(context)->FindActor(pos_x, pos_y, mode);
 }
 
-template <class Context> bof3::i32 hook_actor_height(void* context) {
-    return static_cast<Context*>(context)->actor_height();
+template <class Context> bof3::i32 HookActorHeight(void* context) {
+    return static_cast<Context*>(context)->ActorHeight();
 }
 
-template <class Context> void hook_set_actor_height(void* context, bof3::i32 height) {
-    static_cast<Context*>(context)->set_actor_height(height);
+template <class Context> void HookSetActorHeight(void* context, bof3::i32 height) {
+    static_cast<Context*>(context)->SetActorHeight(height);
 }
 
-template <class Context> bof3::i32 hook_field_flags(void* context) {
-    return static_cast<Context*>(context)->field_flags();
+template <class Context> bof3::i32 HookFieldFlags(void* context) {
+    return static_cast<Context*>(context)->FieldFlags();
 }
 
 struct MapScript {
@@ -63,7 +63,7 @@ struct MapScript {
     bof3::usize next{};
     Coords calls;
 
-    bof3::i32 cell_code(bof3::i32 x, bof3::i32 y) {
+    bof3::i32 CellCode(bof3::i32 x, bof3::i32 y) {
         calls.emplace_back(x, y);
         const bof3::i32 value = next < results.size() ? results[next] : 0;
         ++next;
@@ -113,9 +113,9 @@ struct PlacementScript {
     Ints blocked_flags;
     std::string events;
 
-    static bof3::i32 cell_code(bof3::i32, bof3::i32) { return 0; }
+    static bof3::i32 CellCode(bof3::i32, bof3::i32) { return 0; }
 
-    bof3::i32 cell_test(bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag, bof3::i32 wanted_code, bof3::u8 mask_cells) {
+    bof3::i32 CellTest(bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag, bof3::i32 wanted_code, bof3::u8 mask_cells) {
         cell_test_calls.push_back({wanted_code, static_cast<bof3::i32>(mask_cells), pos_x, pos_y, flag});
         events.push_back('c');
         const bof3::i32 value = cell_test_next < cell_test_results.size() ? cell_test_results[cell_test_next] : 1;
@@ -123,13 +123,13 @@ struct PlacementScript {
         return value;
     }
 
-    bof3::i32 field_flags() {
+    bof3::i32 FieldFlags() {
         ++field_reads;
         events.push_back('f');
         return field_flag;
     }
 
-    PlacementRules::HeightStep height_step(bof3::i32 x, bof3::i32 y, bof3::u32 direction) {
+    PlacementRules::HeightStep HeightStep(bof3::i32 x, bof3::i32 y, bof3::u32 direction) {
         step_calls.push_back({x, y, static_cast<bof3::i32>(direction)});
         events.push_back('s');
         const auto value = step_next < step_results.size() ? step_results[step_next] : PlacementRules::HeightStep{};
@@ -137,32 +137,32 @@ struct PlacementScript {
         return value;
     }
 
-    bof3::i32 height_read(bof3::i32, bof3::i32) {
+    bof3::i32 HeightRead(bof3::i32, bof3::i32) {
         ++height_reads;
         events.push_back('h');
         return height_result;
     }
 
-    bof3::i32 find_actor(bof3::i32, bof3::i32, bof3::i32 mode) {
+    bof3::i32 FindActor(bof3::i32, bof3::i32, bof3::i32 mode) {
         find_modes.push_back(mode);
         find_observed_heights.push_back(actor_height_value);
         events.push_back('n');
         return find_result;
     }
 
-    bof3::i32 actor_height() {
+    bof3::i32 ActorHeight() {
         events.push_back('a');
         return actor_height_value;
     }
 
-    void set_actor_height(bof3::i32 height) {
+    void SetActorHeight(bof3::i32 height) {
         actor_height_sets.push_back(height);
         actor_height_value = static_cast<bof3::i16>(height);
         events.push_back('z');
     }
 };
 
-bool scripted_blocked(const PlacementRules::PlacementQuery& query, const PlacementRules&) noexcept {
+bool ScriptedBlocked(const PlacementRules::PlacementQuery& query, const PlacementRules&) noexcept {
     auto* script = static_cast<PlacementScript*>(query.context);
     ++script->blocked_calls;
     script->blocked_flags.push_back(query.probe_flag);
@@ -170,34 +170,34 @@ bool scripted_blocked(const PlacementRules::PlacementQuery& query, const Placeme
     return script->blocked_result;
 }
 
-void use_scripted_blocked(PlacementRules& rules) noexcept {
-    rules.cells_blocked = &scripted_blocked;
+void UseScriptedBlocked(PlacementRules& rules) noexcept {
+    rules.cells_blocked = &ScriptedBlocked;
 }
 
-template <class Context> PlacementRules::MapCellsQuery map_query(Context& context) {
+template <class Context> PlacementRules::MapCellsQuery MapQuery(Context& context) {
     PlacementRules::MapCellsQuery query{};
     query.context = &context;
-    query.cell_code = &hook_cell_code<Context>;
+    query.cell_code = &HookCellCode<Context>;
     return query;
 }
 
-template <class Context> PlacementRules::PlacementQuery placement_query(Context& context) {
+template <class Context> PlacementRules::PlacementQuery PlacementQuery(Context& context) {
     PlacementRules::PlacementQuery query{};
     query.context = &context;
-    query.cell_test_corners = &hook_cell_test<Context>;
-    query.height_read = &hook_height_read<Context>;
-    query.height_step = &hook_height_step<Context>;
-    query.find_actor = &hook_find_actor<Context>;
-    query.actor_height = &hook_actor_height<Context>;
-    query.set_actor_height = &hook_set_actor_height<Context>;
-    query.field_flags = &hook_field_flags<Context>;
+    query.cell_test_corners = &HookCellTest<Context>;
+    query.height_read = &HookHeightRead<Context>;
+    query.height_step = &HookHeightStep<Context>;
+    query.find_actor = &HookFindActor<Context>;
+    query.actor_height = &HookActorHeight<Context>;
+    query.set_actor_height = &HookSetActorHeight<Context>;
+    query.field_flags = &HookFieldFlags<Context>;
     return query;
 }
 
 template <class Context>
-PlacementRules::MapCellsQuery map_query(Context& context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag,
-                                        bof3::i32 wanted, bof3::u8 mask) {
-    auto query = map_query(context);
+PlacementRules::MapCellsQuery MapQuery(Context& context, bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag,
+                                       bof3::i32 wanted, bof3::u8 mask) {
+    auto query = MapQuery(context);
     query.pos_x = pos_x;
     query.pos_y = pos_y;
     query.flag = flag;
@@ -207,9 +207,9 @@ PlacementRules::MapCellsQuery map_query(Context& context, bof3::i32 pos_x, bof3:
 }
 
 template <class Context>
-PlacementRules::PlacementQuery placement_query(Context& context, bof3::i32 pos_x, bof3::i32 pos_y,
-                                               bof3::i32 probe_flag = 0, bof3::i32 probe_range = 0) {
-    auto query = placement_query(context);
+PlacementRules::PlacementQuery PlacementQuery(Context& context, bof3::i32 pos_x, bof3::i32 pos_y,
+                                              bof3::i32 probe_flag = 0, bof3::i32 probe_range = 0) {
+    auto query = PlacementQuery(context);
     query.pos_x = pos_x;
     query.pos_y = pos_y;
     query.probe_flag = probe_flag;
@@ -222,7 +222,7 @@ struct ComparisonModel {
     bof3::i32 actor_z{100};
     bool active{};
 
-    static bof3::u8 model_cell(bof3::i32 cell_x, bof3::i32 cell_y) {
+    static bof3::u8 ModelCell(bof3::i32 cell_x, bof3::i32 cell_y) {
         const bof3::u32 x = static_cast<bof3::u16>(static_cast<bof3::i16>(cell_x));
         const bof3::u32 y = static_cast<bof3::u16>(static_cast<bof3::i16>(cell_y));
         const bof3::u32 h = ((x >> 2) * 37u + (y >> 2) * 101u + ((x >> 2) >> 3) + ((y >> 2) >> 3)) & 0xFFFFu;
@@ -246,12 +246,12 @@ struct ComparisonModel {
         }
     }
 
-    static bof3::i32 cell_code(bof3::i32 cell_x, bof3::i32 cell_y) {
-        return model_cell(static_cast<bof3::i16>(cell_x), static_cast<bof3::i16>(cell_y));
+    static bof3::i32 CellCode(bof3::i32 cell_x, bof3::i32 cell_y) {
+        return ModelCell(static_cast<bof3::i16>(cell_x), static_cast<bof3::i16>(cell_y));
     }
 
-    static bof3::i32 cell_test(bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag, bof3::i32 wanted_code,
-                               bof3::u8 mask_cells) {
+    static bof3::i32 CellTest(bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 flag, bof3::i32 wanted_code,
+                              bof3::u8 mask_cells) {
         const auto x =
             static_cast<bof3::u16>(static_cast<bof3::i16>((static_cast<bof3::u32>(pos_x) >> 16) + (flag != 0 ? 1 : 0)));
         const auto y =
@@ -265,13 +265,13 @@ struct ComparisonModel {
         return 1;
     }
 
-    static bof3::i32 height_read(bof3::i32 x, bof3::i32 y) {
+    static bof3::i32 HeightRead(bof3::i32 x, bof3::i32 y) {
         const bof3::u32 ux = (static_cast<bof3::u32>(x) >> 16) & 0xFFFFu;
         const bof3::u32 uy = (static_cast<bof3::u32>(y) >> 16) & 0xFFFFu;
         return static_cast<bof3::i16>(static_cast<bof3::i32>((ux * 17u + uy * 31u) % 401u) - 200);
     }
 
-    PlacementRules::HeightStep height_step(bof3::i32 x, bof3::i32 y, bof3::u32 mode) {
+    PlacementRules::HeightStep HeightStep(bof3::i32 x, bof3::i32 y, bof3::u32 mode) {
         const bof3::u32 ux = (static_cast<bof3::u32>(x) >> 16) & 0xFFFFu;
         const bof3::u32 uy = (static_cast<bof3::u32>(y) >> 16) & 0xFFFFu;
         const bof3::u32 frac = static_cast<bof3::u32>(x) & 0xFFFFu;
@@ -284,7 +284,7 @@ struct ComparisonModel {
         return {height, active};
     }
 
-    bof3::i32 find_actor(bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 mode) const {
+    bof3::i32 FindActor(bof3::i32 pos_x, bof3::i32 pos_y, bof3::i32 mode) const {
         bof3::u32 h = ((static_cast<bof3::u32>(pos_x) >> 16) * 19u + (static_cast<bof3::u32>(pos_y) >> 16) * 43u +
                        static_cast<bof3::u32>(mode) * 7u + static_cast<bof3::u32>(actor_z) * 5u) &
                       0xFFFFu;
@@ -293,9 +293,9 @@ struct ComparisonModel {
         return static_cast<bof3::i32>(static_cast<bof3::i8>(h - 1u));
     }
 
-    bof3::i32 actor_height() const { return actor_z; }
-    void set_actor_height(bof3::i32 height) { actor_z = static_cast<bof3::i16>(height); }
-    bof3::i32 field_flags() const { return static_cast<bof3::i32>(flags); }
+    bof3::i32 ActorHeight() const { return actor_z; }
+    void SetActorHeight(bof3::i32 height) { actor_z = static_cast<bof3::i16>(height); }
+    bof3::i32 FieldFlags() const { return static_cast<bof3::i32>(flags); }
 };
 
 struct ComparisonCase {
@@ -340,7 +340,7 @@ constexpr ComparisonCase kComparison[] = {
 
 TEST_CASE("PlacementRules defaults are valid and nested rules remain replaceable") {
     PlacementRules rules;
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
     CHECK(rules.test_map_cells != nullptr);
     CHECK(rules.map_cells_narrow != nullptr);
     CHECK(rules.map_cells_wide != nullptr);
@@ -430,7 +430,7 @@ TEST_CASE("PlacementRules defaults are valid and nested rules remain replaceable
     for (const auto invalidate : invalidations) {
         PlacementRules invalid;
         invalidate(invalid);
-        CHECK_FALSE(invalid.valid());
+        CHECK_FALSE(invalid.Valid());
     }
 }
 
@@ -441,7 +441,7 @@ TEST_CASE("PlacementRules map cells preserve narrow and wide reads, masks and bo
     auto run = [&](bof3::i32 flag, bof3::i32 x, bof3::i32 y, bof3::i32 wanted, bof3::u8 mask, Ints results) {
         script = {};
         script.results = std::move(results);
-        return rules.test_map_cells(map_query(script, x, y, flag, wanted, mask), rules);
+        return rules.test_map_cells(MapQuery(script, x, y, flag, wanted, mask), rules);
     };
     auto narrow = [&](bof3::i32 x, bof3::i32 y, bof3::i32 wanted, bof3::u8 mask, Ints results) {
         return run(0, x, y, wanted, mask, std::move(results));
@@ -501,7 +501,7 @@ TEST_CASE("PlacementRules map cells preserve narrow and wide reads, masks and bo
     CHECK(wide(0x00020000, 0x00030000, 0x10, 1, {0x1E, 0x1F, 0x1E, 0x1F, 0x1E, 0x1F, 0x1E, 0x1F, 0x1F}) == 1);
     CHECK(wide(0x00020000, 0x00030000, 0x10, 1, {0x1E, 0x1F, 0x1E, 0x1F, 0x1E, 0x1F, 0x1E, 0x1F, 0x2F}) == 0);
 
-    CHECK(wide(0x7FFF0000, bits(0x80000000u), 0x12, 0, {0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12}) == 1);
+    CHECK(wide(0x7FFF0000, Bits(0x80000000u), 0x12, 0, {0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12, 0x12}) == 1);
     CHECK(script.calls.size() == 9);
     CHECK(script.calls[0] == std::pair<bof3::i32, bof3::i32>{32767, -32768});
     CHECK(script.calls[1] == std::pair<bof3::i32, bof3::i32>{32768, -32768});
@@ -520,7 +520,7 @@ TEST_CASE("PlacementRules cells blocked probes codes in order and honors field f
         script = {};
         script.field_flag = field_flag;
         script.cell_test_results = std::move(results);
-        return rules.cells_blocked(placement_query(script, 0x00028001, 0x00038001, 7), rules);
+        return rules.cells_blocked(PlacementQuery(script, 0x00028001, 0x00038001, 7), rules);
     };
     auto expect_probes = [](const PlacementScript& state, const Ints& wanted, const Ints& masks,
                             bof3::i32 field_reads) {
@@ -578,11 +578,11 @@ TEST_CASE("PlacementRules cells blocked probes codes in order and honors field f
 
 TEST_CASE("PlacementRules narrow placement preserves half probes, height wrap and actor height swap") {
     PlacementRules rules;
-    use_scripted_blocked(rules);
+    UseScriptedBlocked(rules);
     PlacementScript script;
     auto reset = [&](bof3::i32 x = 0x00020000, bof3::i32 y = 0x00030000, bof3::i32 flag = 0) {
         script = {};
-        return placement_query(script, x, y, flag);
+        return PlacementQuery(script, x, y, flag);
     };
     auto query = reset(0x00020001, 0x00030000, 0x100);
     query.probe_range = -5;
@@ -697,14 +697,14 @@ TEST_CASE("PlacementRules narrow placement preserves half probes, height wrap an
 
 TEST_CASE("PlacementRules wide placement preserves every boundary step and fixed-point wrap") {
     PlacementRules rules;
-    use_scripted_blocked(rules);
+    UseScriptedBlocked(rules);
     PlacementScript script;
     auto reset = [&](bof3::i32 x = 0x00020000, bof3::i32 y = 0x00030000, bof3::i32 flag = 0x101) {
         script = {};
-        return placement_query(script, x, y, flag);
+        return PlacementQuery(script, x, y, flag);
     };
     auto query = reset();
-    constexpr StepCall expected[] = {
+    constexpr StepCall kExpected[] = {
         {0x00028000, 0x00038000, 4}, {0x00028000, 0x00030000, 3}, {0x00020000, 0x00038000, 5},
         {0x00018000, 0x00030000, 7}, {0x00018000, 0x00040000, 7}, {0x00028000, 0x00040000, 7},
         {0x00010000, 0x00038000, 1}, {0x00030000, 0x00038000, 1}, {0x00020000, 0x00028000, 1},
@@ -716,34 +716,34 @@ TEST_CASE("PlacementRules wide placement preserves every boundary step and fixed
     script.find_result = -1;
     CHECK(rules.test_placement(query, rules) == 0);
     CHECK(script.blocked_flags == Ints{1});
-    CHECK(script.step_calls.size() == std::size(expected));
-    for (bof3::usize i = 0; i < std::size(expected); ++i) {
-        CHECK(script.step_calls[i] == expected[i]);
+    CHECK(script.step_calls.size() == std::size(kExpected));
+    for (bof3::usize i = 0; i < std::size(kExpected); ++i) {
+        CHECK(script.step_calls[i] == kExpected[i]);
     }
     CHECK(script.events == "b" + std::string(14, 's') + "haznz");
     CHECK(script.find_modes == Ints{1});
 
-    for (bof3::usize blocked_at = 0; blocked_at < std::size(expected); ++blocked_at) {
+    for (bof3::usize blocked_at = 0; blocked_at < std::size(kExpected); ++blocked_at) {
         query = reset();
-        script.step_results.assign(std::size(expected), PlacementRules::HeightStep{});
+        script.step_results.assign(std::size(kExpected), PlacementRules::HeightStep{});
         script.step_results[blocked_at] = {65, true};
         CHECK(rules.test_placement(query, rules) == 1);
         CHECK(script.step_calls.size() == blocked_at + 1);
-        CHECK(script.step_calls.back() == expected[blocked_at]);
+        CHECK(script.step_calls.back() == kExpected[blocked_at]);
         CHECK(script.height_reads == 0);
         CHECK(script.find_modes.empty());
     }
 
     // Non-blocking height wrap or inactive scratchpad continues.
     query = reset();
-    script.step_results.assign(std::size(expected), PlacementRules::HeightStep{0x10041, false});
+    script.step_results.assign(std::size(kExpected), PlacementRules::HeightStep{0x10041, false});
     script.find_result = 0;
     CHECK(rules.test_placement(query, rules) == 1);
-    CHECK(script.step_calls.size() == std::size(expected));
+    CHECK(script.step_calls.size() == std::size(kExpected));
     query = reset();
-    script.step_results.assign(std::size(expected), PlacementRules::HeightStep{64, true});
+    script.step_results.assign(std::size(kExpected), PlacementRules::HeightStep{64, true});
     CHECK(rules.test_placement(query, rules) == 0);
-    CHECK(script.step_calls.size() == std::size(expected));
+    CHECK(script.step_calls.size() == std::size(kExpected));
 
     // Fractional positions skip aligned boundary probes but still test placement range.
     query = reset(0x00028000, 0x00038000, 1);
@@ -758,14 +758,14 @@ TEST_CASE("PlacementRules wide placement preserves every boundary step and fixed
     CHECK(script.step_calls.size() == 8);
     CHECK(script.events == "b" + std::string(8, 's') + "haznz");
     CHECK(script.find_modes == Ints{1});
-    for (bof3::usize i = 0; i < 8; ++i) CHECK(script.step_calls[i] == expected[i]);
+    for (bof3::usize i = 0; i < 8; ++i) CHECK(script.step_calls[i] == kExpected[i]);
 
     query = reset(0x00028000, 0x00030000, 1);
     CHECK(rules.test_placement(query, rules) == 0);
     CHECK(script.step_calls.size() == 8);
     CHECK(script.events == "b" + std::string(8, 's') + "haznz");
     CHECK(script.find_modes == Ints{1});
-    for (bof3::usize i = 0; i < 3; ++i) CHECK(script.step_calls[i] == expected[i]);
+    for (bof3::usize i = 0; i < 3; ++i) CHECK(script.step_calls[i] == kExpected[i]);
     CHECK(script.step_calls[3] == StepCall{0x00020000, 0x00028000, 1});
     CHECK(script.step_calls[7] == StepCall{0x00028000, 0x00040000, 3});
 
@@ -775,14 +775,14 @@ TEST_CASE("PlacementRules wide placement preserves every boundary step and fixed
     script.height_result = 100;
     script.find_result = -1;
     CHECK(rules.test_placement(query, rules) == 0);
-    CHECK(script.step_calls.size() == std::size(expected));
+    CHECK(script.step_calls.size() == std::size(kExpected));
     CHECK(script.find_modes == Ints{1});
     CHECK(script.actor_height_sets == Ints{-92, 100});
     query = reset();
     query.probe_range = -293;
     script.height_result = -100;
     CHECK(rules.test_placement(query, rules) == 1);
-    CHECK(script.step_calls.size() == std::size(expected));
+    CHECK(script.step_calls.size() == std::size(kExpected));
     CHECK(script.find_modes.empty());
     query.probe_range = -292;
     CHECK(rules.test_placement(query, rules) == 0);
@@ -798,26 +798,26 @@ TEST_CASE("PlacementRules wide placement preserves every boundary step and fixed
     CHECK(script.find_modes == Ints{1});
 
     // Wrap around the 16-bit Coord integer boundaries.
-    query = reset(0x7FFF0000, bits(0x80000000u));
-    constexpr StepCall wrapped[] = {
-        {0x7FFF8000, bits(0x80008000u), 4},
-        {0x7FFF8000, bits(0x80000000u), 3},
-        {0x7FFF0000, bits(0x80008000u), 5},
-        {0x7FFE8000, bits(0x80000000u), 7},
-        {0x7FFE8000, bits(0x80010000u), 7},
-        {0x7FFF8000, bits(0x80010000u), 7},
-        {0x7FFE0000, bits(0x80008000u), 1},
-        {bits(0x80000000u), bits(0x80008000u), 1},
+    query = reset(0x7FFF0000, Bits(0x80000000u));
+    constexpr StepCall kWrapped[] = {
+        {0x7FFF8000, Bits(0x80008000u), 4},
+        {0x7FFF8000, Bits(0x80000000u), 3},
+        {0x7FFF0000, Bits(0x80008000u), 5},
+        {0x7FFE8000, Bits(0x80000000u), 7},
+        {0x7FFE8000, Bits(0x80010000u), 7},
+        {0x7FFF8000, Bits(0x80010000u), 7},
+        {0x7FFE0000, Bits(0x80008000u), 1},
+        {Bits(0x80000000u), Bits(0x80008000u), 1},
         {0x7FFF0000, 0x7FFF8000, 1},
-        {bits(0x80000000u), 0x7FFF8000, 1},
-        {bits(0x80000000u), bits(0x80008000u), 1},
+        {Bits(0x80000000u), 0x7FFF8000, 1},
+        {Bits(0x80000000u), Bits(0x80008000u), 1},
         {0x7FFF8000, 0x7FFF0000, 3},
-        {0x7FFF8000, bits(0x80010000u), 3},
+        {0x7FFF8000, Bits(0x80010000u), 3},
         {0x7FFE8000, 0x7FFF8000, 0},
     };
     CHECK(rules.test_placement(query, rules) == 0);
-    REQUIRE(script.step_calls.size() == std::size(wrapped));
-    for (bof3::usize i = 0; i < std::size(wrapped); ++i) CHECK(script.step_calls[i] == wrapped[i]);
+    REQUIRE(script.step_calls.size() == std::size(kWrapped));
+    for (bof3::usize i = 0; i < std::size(kWrapped); ++i) CHECK(script.step_calls[i] == kWrapped[i]);
 }
 
 TEST_CASE("PlacementRules matches pinned game_placement_test comparison data") {
@@ -827,11 +827,11 @@ TEST_CASE("PlacementRules matches pinned game_placement_test comparison data") {
         model.flags = static_cast<bof3::u32>(comparison.field_flag);
         const auto x = static_cast<bof3::i32>(comparison.x);
         const auto y = static_cast<bof3::i32>(comparison.y);
-        const auto map = map_query(model, x, y, comparison.flag, comparison.wanted, comparison.mask);
+        const auto map = MapQuery(model, x, y, comparison.flag, comparison.wanted, comparison.mask);
         CHECK(rules.test_map_cells(map, rules) == comparison.map_result);
 
         model.actor_z = 100;
-        const auto placement = placement_query(model, x, y, comparison.probe_flag, comparison.range);
+        const auto placement = PlacementQuery(model, x, y, comparison.probe_flag, comparison.range);
         CHECK(rules.test_placement(placement, rules) == comparison.placement_result);
         CHECK(model.actor_z == 100);
     }

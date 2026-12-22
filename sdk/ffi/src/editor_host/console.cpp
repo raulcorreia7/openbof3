@@ -11,17 +11,17 @@ using namespace core;
 using client::DevConsole;
 using client::DevFrameStats;
 using client::DevInspector;
-using client::parse_dev_inspector_tab;
-using openbof::editor_detail::format_single_entity_json;
-using openbof::editor_detail::guard;
-using openbof::editor_detail::live_entity_count;
-using openbof::editor_detail::mode_name;
-using openbof::editor_detail::write_string_out;
+using client::ParseDevInspectorTab;
+using openbof::editor_detail::FormatSingleEntityJson;
+using openbof::editor_detail::Guard;
+using openbof::editor_detail::LiveEntityCount;
+using openbof::editor_detail::ModeName;
+using openbof::editor_detail::WriteStringOut;
 using sim::Transform;
 
 namespace {
 
-[[nodiscard]] bool parse_mode_name(StrView name, openbof_editor_mode_t& out) noexcept {
+[[nodiscard]] bool ParseModeName(StrView name, openbof_editor_mode_t& out) noexcept {
     if (name == "edit") {
         out = OPENBOF_EDITOR_MODE_EDIT;
         return true;
@@ -41,7 +41,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] bool parse_u64_arg(StrView text, u64& out) noexcept {
+[[nodiscard]] bool ParseU64Arg(StrView text, u64& out) noexcept {
     if (text.empty()) return false;
     u64 value = 0u;
     for (const char c : text) {
@@ -54,7 +54,7 @@ namespace {
     return true;
 }
 
-[[nodiscard]] u32 parse_reload_flag(StrView args, bool& out_valid) noexcept {
+[[nodiscard]] u32 ParseReloadFlag(StrView args, bool& out_valid) noexcept {
     out_valid = true;
     if (args.empty() || args == "all") return OPENBOF_EDITOR_RELOAD_ALL;
     if (args == "game") return OPENBOF_EDITOR_RELOAD_GAME;
@@ -67,8 +67,8 @@ namespace {
 
 } // namespace
 
-Str openbof_editor_host::format_pending_logs(u64& out_high_seq) const {
-    const auto entries = console.snapshot_logs(DevConsole::kMaxLogLines);
+Str openbof_editor_host::FormatPendingLogs(u64& out_high_seq) const {
+    const auto entries = console.SnapshotLogs(DevConsole::kMaxLogLines);
     Str out;
     out_high_seq = last_drained_log_seq;
     for (const auto& entry : entries) {
@@ -83,70 +83,70 @@ Str openbof_editor_host::format_pending_logs(u64& out_high_seq) const {
     return out;
 }
 
-void openbof_editor_host::register_session_commands() {
-    console.register_command("status", "Show mode, tick count, entities, and reloads", [this](StrView) {
+void openbof_editor_host::RegisterSessionCommands() {
+    console.RegisterCommand("status", "Show mode, tick count, entities, and reloads", [this](StrView) {
         const u64 total_reloads = game_reloads + mod_reloads + asset_reloads + shader_reloads;
-        return Str{"mode="} + Str{mode_name(mode)} + " ticks=" + std::to_string(tick_count) +
-               " entities=" + std::to_string(live_entity_count(world)) + " reloads=" + std::to_string(total_reloads);
+        return Str{"mode="} + Str{ModeName(mode)} + " ticks=" + std::to_string(tick_count) +
+               " entities=" + std::to_string(LiveEntityCount(world)) + " reloads=" + std::to_string(total_reloads);
     });
-    console.register_command("mode", "Switch editor mode [edit|play|pause|step]", [this](StrView args) -> Str {
-        if (args.empty()) return Str{"mode="} + Str{mode_name(mode)};
+    console.RegisterCommand("mode", "Switch editor mode [edit|play|pause|step]", [this](StrView args) -> Str {
+        if (args.empty()) return Str{"mode="} + Str{ModeName(mode)};
         openbof_editor_mode_t next = OPENBOF_EDITOR_MODE_EDIT;
-        if (!parse_mode_name(args, next)) return "usage: mode [edit|play|pause|step]";
-        const auto st = set_mode(next);
-        return st == OPENBOF_EDITOR_STATUS_OK ? (Str{"mode="} + Str{mode_name(mode)}) : Str{"invalid transition"};
+        if (!ParseModeName(args, next)) return "usage: mode [edit|play|pause|step]";
+        const auto st = SetMode(next);
+        return st == OPENBOF_EDITOR_STATUS_OK ? (Str{"mode="} + Str{ModeName(mode)}) : Str{"invalid transition"};
     });
-    console.register_command("step", "Step one simulation frame", [this](StrView) -> Str {
-        return step_frame() == OPENBOF_EDITOR_STATUS_OK ? Str{"stepped"} : Str{"invalid transition"};
+    console.RegisterCommand("step", "Step one simulation frame", [this](StrView) -> Str {
+        return StepFrame() == OPENBOF_EDITOR_STATUS_OK ? Str{"stepped"} : Str{"invalid transition"};
     });
-    console.register_command("memory", "Show memory telemetry",
-                             [this](StrView) { return DevInspector::format_memory_summary(inspector_snapshot()); });
-    console.register_command("inspect", "Set inspector tab", [this](StrView args) -> Str {
+    console.RegisterCommand("memory", "Show memory telemetry",
+                            [this](StrView) { return DevInspector::FormatMemorySummary(InspectorSnapshot()); });
+    console.RegisterCommand("inspect", "Set inspector tab", [this](StrView args) -> Str {
         if (args.empty()) {
-            inspector.cycle_tab();
-            return Str{"tab="} + Str{client::dev_inspector_tab_name(inspector.tab())};
+            inspector.CycleTab();
+            return Str{"tab="} + Str{client::DevInspectorTabName(inspector.Tab())};
         }
-        const auto tab = parse_dev_inspector_tab(args);
+        const auto tab = ParseDevInspectorTab(args);
         if (!tab) return "usage: inspect [off|summary|frame|memory|entities|reload]";
-        inspector.set_tab(*tab);
-        return Str{"tab="} + Str{client::dev_inspector_tab_name(inspector.tab())};
+        inspector.SetTab(*tab);
+        return Str{"tab="} + Str{client::DevInspectorTabName(inspector.Tab())};
     });
-    console.register_command("reload", "Hot-reload [all|game|assets|shaders|mods]", [this](StrView args) -> Str {
+    console.RegisterCommand("reload", "Hot-reload [all|game|assets|shaders|mods]", [this](StrView args) -> Str {
         bool valid = false;
-        const u32 flags = parse_reload_flag(args, valid);
+        const u32 flags = ParseReloadFlag(args, valid);
         if (!valid) return "usage: reload [all|game|assets|shaders|mods]";
-        return hot_reload(flags) == OPENBOF_EDITOR_STATUS_OK ? Str{"reloaded"} : Str{"reload failed"};
+        return HotReload(flags) == OPENBOF_EDITOR_STATUS_OK ? Str{"reloaded"} : Str{"reload failed"};
     });
 }
 
-void openbof_editor_host::register_entity_commands() {
-    console.register_command("spawn", "Create an entity with default Transform", [this](StrView) -> Str {
-        const entt::entity e = world.registry().create();
-        world.registry().emplace<Transform>(e, Transform{});
+void openbof_editor_host::RegisterEntityCommands() {
+    console.RegisterCommand("spawn", "Create an entity with default Transform", [this](StrView) -> Str {
+        const entt::entity e = world.Registry().create();
+        world.Registry().emplace<Transform>(e, Transform{});
         return std::to_string(static_cast<u64>(entt::to_integral(e)));
     });
-    console.register_command("destroy", "Destroy entity <id>", [this](StrView args) -> Str {
+    console.RegisterCommand("destroy", "Destroy entity <id>", [this](StrView args) -> Str {
         u64 raw = 0u;
-        if (!parse_u64_arg(args, raw)) return "usage: destroy <id>";
+        if (!ParseU64Arg(args, raw)) return "usage: destroy <id>";
         const auto e = static_cast<entt::entity>(raw);
-        if (!world.registry().valid(e)) return "invalid entity";
-        world.registry().destroy(e);
+        if (!world.Registry().valid(e)) return "invalid entity";
+        world.Registry().destroy(e);
         return "destroyed " + std::to_string(raw);
     });
-    console.register_command("entities", "Summarize live entities and schemas",
-                             [this](StrView) { return DevInspector::format_entities_summary(inspector_snapshot()); });
-    console.register_command("entity", "Inspect entity <id>", [this](StrView args) -> Str {
+    console.RegisterCommand("entities", "Summarize live entities and schemas",
+                            [this](StrView) { return DevInspector::FormatEntitiesSummary(InspectorSnapshot()); });
+    console.RegisterCommand("entity", "Inspect entity <id>", [this](StrView args) -> Str {
         u64 raw = 0u;
-        if (!parse_u64_arg(args, raw)) return "usage: entity <id>";
+        if (!ParseU64Arg(args, raw)) return "usage: entity <id>";
         const auto e = static_cast<entt::entity>(raw);
-        if (!world.registry().valid(e)) return "invalid entity";
-        return format_single_entity_json(world, e, transform_schema);
+        if (!world.Registry().valid(e)) return "invalid entity";
+        return FormatSingleEntityJson(world, e, transform_schema);
     });
 }
 
-void openbof_editor_host::register_commands() {
-    register_session_commands();
-    register_entity_commands();
+void openbof_editor_host::RegisterCommands() {
+    RegisterSessionCommands();
+    RegisterEntityCommands();
 }
 
 extern "C" {
@@ -156,25 +156,25 @@ openbof_editor_status_t openbof_editor_exec_command(openbof_editor_host_t* host,
     if (!host || !cmd || !out_written || (!out_buf && cap != 0u)) {
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const Str response = host->console.execute(StrView{cmd});
-        return write_string_out(response, out_buf, cap, out_written);
+    return Guard([&] {
+        const Str response = host->console.Execute(StrView{cmd});
+        return WriteStringOut(response, out_buf, cap, out_written);
     });
 }
 
 openbof_editor_status_t openbof_editor_poll_metrics(const openbof_editor_host_t* host,
                                                     openbof_editor_metrics_t* out_metrics) {
     if (!host || !out_metrics) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
-    const DevFrameStats fs = host->inspector.frame_stats();
-    const auto mem = host->world.memory().telemetry();
+    const DevFrameStats fs = host->inspector.FrameStats();
+    const auto mem = host->world.Memory().Telemetry();
     std::memset(out_metrics, 0, sizeof(*out_metrics));
     out_metrics->frame_time_ms = fs.last_ms;
     out_metrics->avg_frame_time_ms = fs.avg_ms;
     out_metrics->tick_count = host->tick_count;
-    out_metrics->entity_count = static_cast<u64>(live_entity_count(host->world));
+    out_metrics->entity_count = static_cast<u64>(LiveEntityCount(host->world));
     out_metrics->memory_bytes = static_cast<u64>(mem.frame_committed + mem.scene_committed + mem.tlsf_used);
     out_metrics->hot_reload_count = host->game_reloads + host->mod_reloads + host->asset_reloads + host->shader_reloads;
-    out_metrics->game_reload_generation = host->game_host.reload_generation();
+    out_metrics->game_reload_generation = host->game_host.ReloadGeneration();
     out_metrics->viewport_width = host->width;
     out_metrics->viewport_height = host->height;
     out_metrics->mode = static_cast<u32>(host->mode);
@@ -186,10 +186,10 @@ openbof_editor_status_t openbof_editor_drain_logs(openbof_editor_host_t* host, c
     if (!host || !out_written || (!out_buf && cap != 0u)) {
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
+    return Guard([&] {
         u64 high_seq = host->last_drained_log_seq;
-        const Str logs = host->format_pending_logs(high_seq);
-        const auto st = write_string_out(logs, out_buf, cap, out_written);
+        const Str logs = host->FormatPendingLogs(high_seq);
+        const auto st = WriteStringOut(logs, out_buf, cap, out_written);
         if (st == OPENBOF_EDITOR_STATUS_OK && out_buf != nullptr) {
             host->last_drained_log_seq = high_seq;
         }

@@ -23,9 +23,9 @@ struct CrashShareSink {
     std::function<bool(StrView)> set_clipboard;
 };
 
-[[nodiscard]] bool open_crash_folder(StrView crash_dir, const CrashShareSink* sink = nullptr);
-[[nodiscard]] bool open_github_issue(StrView prefilled_url, const CrashShareSink* sink = nullptr);
-[[nodiscard]] bool copy_crash_summary(StrView issue_markdown, const CrashShareSink* sink = nullptr);
-[[nodiscard]] Expected<Str, Str> default_crash_dir(StrView org, StrView app);
+[[nodiscard]] bool OpenCrashFolder(StrView crash_dir, const CrashShareSink* sink = nullptr);
+[[nodiscard]] bool OpenGithubIssue(StrView prefilled_url, const CrashShareSink* sink = nullptr);
+[[nodiscard]] bool CopyCrashSummary(StrView issue_markdown, const CrashShareSink* sink = nullptr);
+[[nodiscard]] Expected<Str, Str> DefaultCrashDir(StrView org, StrView app);
 
 } // namespace client

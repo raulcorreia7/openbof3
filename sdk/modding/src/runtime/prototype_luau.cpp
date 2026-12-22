@@ -11,21 +11,21 @@ namespace openbof::modding {
 
 namespace {
 
-PrototypeFieldType field_type(const PrototypeSchema* schema, StrView name) {
+PrototypeFieldType FieldType(const PrototypeSchema* schema, StrView name) {
     if (!schema) return PrototypeFieldType::Any;
     const auto it = std::ranges::find(schema->fields, name, &FieldRule::name);
     return it == schema->fields.end() ? PrototypeFieldType::Any : it->type;
 }
 
-PrototypeValue from_number(f64 value, PrototypeFieldType type) {
+PrototypeValue FromNumber(f64 value, PrototypeFieldType type) {
     // The highest signed integer rounds up to 2^63 as a double.
-    constexpr f64 lower = static_cast<f64>(std::numeric_limits<i64>::min());
-    if (type == PrototypeFieldType::Int && value >= lower && value < -lower && std::trunc(value) == value)
+    constexpr f64 kLower = static_cast<f64>(std::numeric_limits<i64>::min());
+    if (type == PrototypeFieldType::Int && value >= kLower && value < -kLower && std::trunc(value) == value)
         return static_cast<i64>(value);
     return value;
 }
 
-PrototypeValue from_string(const Str& value, PrototypeFieldType type) {
+PrototypeValue FromString(const Str& value, PrototypeFieldType type) {
     if (type != PrototypeFieldType::StringList) return value;
     std::vector<Str> fields;
     for (auto part : value | std::views::split(',')) {
@@ -34,8 +34,8 @@ PrototypeValue from_string(const Str& value, PrototypeFieldType type) {
     return fields;
 }
 
-Prototype project_record(const sim::PrototypeRecord& record, const PrototypeSchema* schema, const Prototype* existing,
-                         StrView default_mod_id) {
+Prototype ProjectRecord(const sim::PrototypeRecord& record, const PrototypeSchema* schema, const Prototype* existing,
+                        StrView default_mod_id) {
     Prototype row;
     row.category = record.category;
     row.id = record.id;
@@ -47,43 +47,43 @@ Prototype project_record(const sim::PrototypeRecord& record, const PrototypeSche
     if (patched) row.fields = existing->fields;
     const auto edited = [&](const Str& name) { return !patched || record.edits.contains(name); };
     for (const auto& [key, value] : record.numbers)
-        if (edited(key)) row.set(key, from_number(value, field_type(schema, key)));
+        if (edited(key)) row.Set(key, FromNumber(value, FieldType(schema, key)));
     for (const auto& [key, value] : record.strings)
-        if (edited(key)) row.set(key, from_string(value, field_type(schema, key)));
+        if (edited(key)) row.Set(key, FromString(value, FieldType(schema, key)));
     for (const auto& [key, value] : record.flags)
-        if (edited(key)) row.set(key, value);
+        if (edited(key)) row.Set(key, value);
     return row;
 }
 
 } // namespace
 
-Expected<usize, std::vector<ValidationIssue>>
-import_from_luau_db(PrototypeRegistry& registry, const sim::PrototypeDb& db, StrView default_mod_id, bool synchronize) {
+Expected<usize, std::vector<ValidationIssue>> ImportFromLuauDb(PrototypeRegistry& registry, const sim::PrototypeDb& db,
+                                                               StrView default_mod_id, bool synchronize) {
     PrototypeBatch batch;
-    for (const auto& category : db.categories()) {
-        const auto* schema = registry.find_schema(category);
-        for (const auto& id : db.ids(category)) {
+    for (const auto& category : db.Categories()) {
+        const auto* schema = registry.FindSchema(category);
+        for (const auto& id : db.Ids(category)) {
             const auto& record = *db.find(category, id);
             const auto* existing = synchronize ? registry.find(category, id) : nullptr;
             if (existing && record.writers.empty()) continue;
-            batch.definitions.push_back(project_record(record, schema, existing, default_mod_id));
+            batch.definitions.push_back(ProjectRecord(record, schema, existing, default_mod_id));
         }
     }
 
-    auto applied = registry.apply(std::move(batch));
+    auto applied = registry.Apply(std::move(batch));
     if (!applied || !synchronize) return applied;
-    for (const auto& category : registry.categories()) {
-        for (const auto& id : registry.ids(category)) {
+    for (const auto& category : registry.Categories()) {
+        for (const auto& id : registry.Ids(category)) {
             if (db.find(category, id)) continue;
-            if (auto removed = registry.remove_prototype(category, id); !removed)
+            if (auto removed = registry.RemovePrototype(category, id); !removed)
                 return std::unexpected(std::vector<ValidationIssue>{std::move(removed.error())});
         }
     }
     return applied;
 }
 
-void export_to_luau_db(const PrototypeRegistry& registry, sim::PrototypeDb& db) {
-    registry.for_each([&](const Prototype& proto) {
+void ExportToLuauDb(const PrototypeRegistry& registry, sim::PrototypeDb& db) {
+    registry.ForEach([&](const Prototype& proto) {
         sim::PrototypeRecord rec{};
         rec.category = proto.category;
         rec.id = proto.id;
@@ -105,7 +105,7 @@ void export_to_luau_db(const PrototypeRegistry& registry, sim::PrototypeDb& db) 
                 rec.strings.insert_or_assign(k, std::move(joined));
             }
         }
-        db.upsert(std::move(rec));
+        db.Upsert(std::move(rec));
     });
 }
 

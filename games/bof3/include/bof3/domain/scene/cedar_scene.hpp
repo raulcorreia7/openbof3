@@ -22,18 +22,18 @@ struct CedarScene {
     State state{};
     Rules rules{};
 
-    [[nodiscard]] Cue advance(Input input) noexcept {
+    [[nodiscard]] Cue Advance(Input input) noexcept {
         switch (input.stage) {
         case Stage::Plate:
-            return cedar_scene::advance_plate(state, rules, input);
+            return cedar_scene::AdvancePlate(state, rules, input);
         case Stage::Ambush:
-            return cedar_scene::advance_ambush(state, rules, input);
+            return cedar_scene::AdvanceAmbush(state, rules, input);
         case Stage::Arrival:
-            return cedar_scene::advance_arrive(state, rules);
+            return cedar_scene::AdvanceArrive(state, rules);
         case Stage::Waking:
-            return cedar_scene::advance_wake(state, rules, input);
+            return cedar_scene::AdvanceWake(state, rules, input);
         default:
-            return cedar_scene::advance_entry(state, rules, input);
+            return cedar_scene::AdvanceEntry(state, rules, input);
         }
     }
 };

@@ -4,8 +4,8 @@
 
 namespace openbof::modding {
 
-void PrototypeRegistry::register_builtin_schemas() {
-    register_schema(PrototypeSchema{
+void PrototypeRegistry::RegisterBuiltinSchemas() {
+    RegisterSchema(PrototypeSchema{
         "item",
         {
             FieldRule{"name", PrototypeFieldType::String, true, std::nullopt, std::nullopt, true, {}},
@@ -20,7 +20,7 @@ void PrototypeRegistry::register_builtin_schemas() {
         true,
     });
 
-    register_schema(PrototypeSchema{
+    RegisterSchema(PrototypeSchema{
         "skill",
         {
             FieldRule{"name", PrototypeFieldType::String, true, std::nullopt, std::nullopt, true, {}},
@@ -33,7 +33,7 @@ void PrototypeRegistry::register_builtin_schemas() {
         true,
     });
 
-    register_schema(PrototypeSchema{
+    RegisterSchema(PrototypeSchema{
         "enemy",
         {
             FieldRule{"name", PrototypeFieldType::String, true, std::nullopt, std::nullopt, true, {}},
@@ -51,7 +51,7 @@ void PrototypeRegistry::register_builtin_schemas() {
         true,
     });
 
-    register_schema(PrototypeSchema{
+    RegisterSchema(PrototypeSchema{
         "formation",
         {
             FieldRule{"name", PrototypeFieldType::String, true, std::nullopt, std::nullopt, true, {}},
@@ -63,7 +63,7 @@ void PrototypeRegistry::register_builtin_schemas() {
         true,
     });
 
-    register_schema(PrototypeSchema{
+    RegisterSchema(PrototypeSchema{
         "area",
         {
             FieldRule{"name", PrototypeFieldType::String, true, std::nullopt, std::nullopt, true, {}},
@@ -77,7 +77,7 @@ void PrototypeRegistry::register_builtin_schemas() {
         true,
     });
 
-    register_schema(PrototypeSchema{
+    RegisterSchema(PrototypeSchema{
         "quest",
         {
             FieldRule{"name", PrototypeFieldType::String, true, std::nullopt, std::nullopt, true, {}},
@@ -92,7 +92,7 @@ void PrototypeRegistry::register_builtin_schemas() {
         true,
     });
 
-    register_schema(PrototypeSchema{
+    RegisterSchema(PrototypeSchema{
         "recipe",
         {
             FieldRule{"name", PrototypeFieldType::String, true, std::nullopt, std::nullopt, true, {}},
@@ -106,20 +106,20 @@ void PrototypeRegistry::register_builtin_schemas() {
     });
 }
 
-void PrototypeRegistry::register_schema(PrototypeSchema schema) {
+void PrototypeRegistry::RegisterSchema(PrototypeSchema schema) {
     if (schema.category.empty()) return;
     Str key = schema.category;
-    schemas_.insert_or_assign(std::move(key), std::move(schema));
+    m_schemas.insert_or_assign(std::move(key), std::move(schema));
 }
 
-void PrototypeRegistry::register_validator(Str category, ValidatorFn validator) {
+void PrototypeRegistry::RegisterValidator(Str category, ValidatorFn validator) {
     if (category.empty() || !validator) return;
-    validators_[std::move(category)].push_back(std::move(validator));
+    m_validators[std::move(category)].push_back(std::move(validator));
 }
 
-const PrototypeSchema* PrototypeRegistry::find_schema(StrView category) const noexcept {
-    const auto it = schemas_.find(category);
-    return it == schemas_.end() ? nullptr : &it->second;
+const PrototypeSchema* PrototypeRegistry::FindSchema(StrView category) const noexcept {
+    const auto it = m_schemas.find(category);
+    return it == m_schemas.end() ? nullptr : &it->second;
 }
 
 } // namespace openbof::modding

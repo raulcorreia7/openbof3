@@ -10,8 +10,8 @@ namespace client {
 
 using core::StrView;
 
-Command parse_command(const Str& line) {
-    static constexpr std::pair<StrView, u32> keys[] = {{"none", 0},
+Command ParseCommand(const Str& line) {
+    static constexpr std::pair<StrView, u32> kEys[] = {{"none", 0},
                                                        {"up", InputKeyUp},
                                                        {"down", InputKeyDown},
                                                        {"left", InputKeyLeft},
@@ -59,8 +59,8 @@ Command parse_command(const Str& line) {
     std::getline(input >> std::ws, cmd.capture);
     std::istringstream chord{key};
     while (std::getline(chord, key, '+')) {
-        const auto* const match = std::ranges::find_if(keys, [&](const auto& binding) { return binding.first == key; });
-        if (match == std::end(keys)) throw std::invalid_argument("unknown input " + key);
+        const auto* const match = std::ranges::find_if(kEys, [&](const auto& binding) { return binding.first == key; });
+        if (match == std::end(kEys)) throw std::invalid_argument("unknown input " + key);
         cmd.input.held_mask |= match->second;
     }
     cmd.input.pressed_mask = cmd.input.held_mask;

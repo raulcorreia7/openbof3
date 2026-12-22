@@ -43,49 +43,48 @@ class Client {
 public:
     explicit Client(const Options& opts);
 
-    void open();
-    void open_game();
-    void report(StrView reason) const;
-    void screenshot() const;
-    void step(Command cmd);
-    void tick_game(const InputSnapshot& input, f64 dt, bool fast, bool extract);
-    void print_frame() const;
-    void close();
-    void run();
+    void Open();
+    void OpenGame();
+    void Report(StrView reason) const;
+    void Screenshot() const;
+    void Step(Command cmd);
+    void TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extract);
+    void PrintFrame() const;
+    void Close();
+    void Run();
 
 private:
-    void configure_bridge_and_perf();
-    void configure_cleanroom_services();
-    void open_runtime_module();
-    void open_stream_and_media();
-    void handle_host_commands(Command& cmd);
-    void present_frame_with_overlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg);
-    void present_single_frame(const Command& cmd, bool last, bool snapshot,
-                              std::chrono::steady_clock::time_point start);
-    void run_single_frame(Command& cmd, bool last, bool fast, bool snapshot);
-    void run_command_frames(Command& cmd, bool fast, bool snapshot);
-    void process_playback_stream(bool fast);
-    void apply_reset_bindings();
-    void handle_rebinding();
-    void poll_live_input(bool mod_live_reload, u32& suppressed);
-    void present_decoupled_frame(FixedTimestepClock& fixed_clock, f64 elapsed);
-    bool step_offscreen_command(Str& line);
-    void step_paced_frame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
-                          bool decoupled_present, f64& elapsed_out);
-    void draw_overlays();
-    void reclaim_overlays() noexcept;
-    void handle_dev_command(Command& cmd);
-    void sync_dev_console_input();
-    void reset_input_bindings();
-    void load_input_bindings();
-    void save_input_bindings();
+    void ConfigureBridgeAndPerf();
+    void ConfigureCleanroomServices();
+    void OpenRuntimeModule();
+    void OpenStreamAndMedia();
+    void HandleHostCommands(Command& cmd);
+    void PresentFrameWithOverlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg);
+    void PresentSingleFrame(const Command& cmd, bool last, bool snapshot, std::chrono::steady_clock::time_point start);
+    void RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot);
+    void RunCommandFrames(Command& cmd, bool fast, bool snapshot);
+    void ProcessPlaybackStream(bool fast);
+    void ApplyResetBindings();
+    void HandleRebinding();
+    void PollLiveInput(bool mod_live_reload, u32& suppressed);
+    void PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed);
+    bool StepOffscreenCommand(Str& line);
+    void StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_schedule, FixedTimestepClock& fixed_clock,
+                        bool decoupled_present, f64& elapsed_out);
+    void DrawOverlays();
+    void ReclaimOverlays() noexcept;
+    void HandleDevCommand(Command& cmd);
+    void SyncDevConsoleInput();
+    void ResetInputBindings();
+    void LoadInputBindings();
+    void SaveInputBindings();
 
     struct CoreServices {
         core::JobSystem jobs{2u};
         io::AsyncVFS vfs{jobs};
         core::AssetSystem assets{vfs};
         core::RNGHub rng{kDefaultRngSeed};
-        io::vfs dev_vfs{};
+        io::Vfs dev_vfs{};
         io::DevOverlay vfs_dev_overlay{};
     };
 
@@ -106,7 +105,7 @@ private:
         LateLatchInput late_input{};
 
         SimulationState(const Options& opts, CoreServices& core)
-            : options(opts), bridge(world.registry().ctx().emplace<HostBridge>()),
+            : options(opts), bridge(world.Registry().ctx().emplace<HostBridge>()),
               host(world, &core.jobs, &core.assets, nullptr, &core.rng) {}
     };
 
@@ -125,7 +124,7 @@ private:
 
     struct SessionState {
         std::ofstream pcm{};
-        f64 tick_seconds = FrameSchedule::seconds;
+        f64 tick_seconds = FrameSchedule::kSeconds;
         u64 shares = 0;
         u32 pending_dev_steps = 0;
         bool paused = false;
@@ -135,13 +134,13 @@ private:
 
     static constexpr u64 kDefaultRngSeed = 0xB0F3'0001ULL;
     // The adapter outlives decoded content, media, and the game host.
-    DynLib adapter;
-    CoreServices core_{};
-    CleanRoomServices services_{};
-    SimulationState sim_;
-    PresentationState present_{};
-    OverlayState overlays_{};
-    SessionState session_{};
+    DynLib m_adapter;
+    CoreServices m_core{};
+    CleanRoomServices m_services{};
+    SimulationState m_sim;
+    PresentationState m_present{};
+    OverlayState m_overlays{};
+    SessionState m_session{};
 };
 
 } // namespace client

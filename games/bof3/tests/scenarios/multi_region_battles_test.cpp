@@ -68,7 +68,7 @@ constexpr usize kManorEnemySize = 4u;
 constexpr u32 kGamepadSlotZero = 0u;
 constexpr u8 kNotifyPriorityHigh = 3u;
 
-entt::entity spawn_unit(entt::registry& reg, bool ally, i64 hp, i64 ap, i64 pwr, i64 def, i64 agi, i64 intl) {
+entt::entity SpawnUnit(entt::registry& reg, bool ally, i64 hp, i64 ap, i64 pwr, i64 def, i64 agi, i64 intl) {
     const entt::entity e = reg.create();
     BaseAttributes base{};
     base.max_hp = hp;
@@ -87,7 +87,7 @@ entt::entity spawn_unit(entt::registry& reg, bool ally, i64 hp, i64 ap, i64 pwr,
     return e;
 }
 
-SpellPrototype make_heal_spell() {
+SpellPrototype MakeHealSpell() {
     SpellPrototype heal{};
     heal.id = "spell_heal"_id;
     heal.name = "Heal";
@@ -100,7 +100,7 @@ SpellPrototype make_heal_spell() {
     return heal;
 }
 
-SpellPrototype make_flare_spell() {
+SpellPrototype MakeFlareSpell() {
     SpellPrototype flare{};
     flare.id = "spell_flare"_id;
     flare.name = "Flare";
@@ -116,7 +116,7 @@ SpellPrototype make_flare_spell() {
     return flare;
 }
 
-AffixPrototype make_vanguard_affix() {
+AffixPrototype MakeVanguardAffix() {
     AffixPrototype elite{};
     elite.id = "affix_frenzied"_id;
     elite.name = "Frenzied";
@@ -137,20 +137,20 @@ AffixPrototype make_vanguard_affix() {
 
 TEST_CASE("scenario multi_region_battles: Cedar Woods skirmish rules, heal, escape, and rewards") {
     entt::registry reg;
-    register_stat_reactors(reg);
+    RegisterStatReactors(reg);
 
     std::array<entt::entity, kCedarPartySize> allies{};
     std::array<entt::entity, kCedarEnemySize> enemies{};
     for (usize i = 0u; i < kCedarPartySize; ++i) {
-        allies[i] = spawn_unit(reg, true, kAllyEarlyHp, kAllyEarlyAp, kAllyEarlyPwr, kAllyEarlyDef,
-                               kAllyEarlyAgi + static_cast<i64>(i), kAllyEarlyInt);
+        allies[i] = SpawnUnit(reg, true, kAllyEarlyHp, kAllyEarlyAp, kAllyEarlyPwr, kAllyEarlyDef,
+                              kAllyEarlyAgi + static_cast<i64>(i), kAllyEarlyInt);
     }
     for (usize i = 0u; i < kCedarEnemySize; ++i) {
-        enemies[i] = spawn_unit(reg, false, kEnemyEarlyHp, 0, kAllyEarlyPwr, kEnemyEarlyDef, kEnemyEarlyAgi, 0);
+        enemies[i] = SpawnUnit(reg, false, kEnemyEarlyHp, 0, kAllyEarlyPwr, kEnemyEarlyDef, kEnemyEarlyAgi, 0);
     }
-    CHECK(resolve_dirty_stats(reg) == kCedarPartySize + kCedarEnemySize);
+    CHECK(ResolveDirtyStats(reg) == kCedarPartySize + kCedarEnemySize);
 
-    const entt::entity first_actor = advance_turn_queue(reg, kTurnDtStepSec);
+    const entt::entity first_actor = AdvanceTurnQueue(reg, kTurnDtStepSec);
     REQUIRE(first_actor == allies.back());
     CHECK(reg.all_of<IsCurrentTurn, WaitingForInput>(first_actor));
 
@@ -161,33 +161,33 @@ TEST_CASE("scenario multi_region_battles: Cedar Woods skirmish rules, heal, esca
     const auto& atk = reg.get<ResolvedAttributes>(first_actor);
     const auto& def = reg.get<ResolvedAttributes>(enemies[0]);
     const auto& vit = reg.get<Vitals>(first_actor);
-    const i64 vanilla_dmg = vanilla.compute_damage(atk, def, nullptr, true, vit, vanilla_rng);
-    const i64 modern_dmg = modern.compute_damage(atk, def, nullptr, true, vit, modern_rng);
+    const i64 vanilla_dmg = vanilla.ComputeDamage(atk, def, nullptr, true, vit, vanilla_rng);
+    const i64 modern_dmg = modern.ComputeDamage(atk, def, nullptr, true, vit, modern_rng);
     CHECK(vanilla_dmg > 0);
     CHECK(modern_dmg > 0);
 
     reg.patch<Vitals>(allies[0], [](Vitals& v) { v.hp = kDamagedAllyHp; });
     auto& ctx = reg.ctx().emplace<BattleContext>();
-    ctx.set_rules(std::make_unique<ModernRules>());
+    ctx.SetRules(std::make_unique<ModernRules>());
     const entt::entity injured_targets[1] = {allies[0]};
-    const SpellCastEvent heal_event = execute_spell(reg, first_actor, injured_targets, make_heal_spell());
+    const SpellCastEvent heal_event = ExecuteSpell(reg, first_actor, injured_targets, MakeHealSpell());
     CHECK(heal_event.total_delta > 0);
     CHECK(reg.get<Vitals>(allies[0]).hp > kDamagedAllyHp);
 
     sim::PityAccumulator escape_pity{};
-    CHECK(modern.check_escape(atk, kAvgEnemyAgiForEscape, static_cast<u32>(kEscapeTestAttempts), modern_rng,
-                              escape_pity));
+    CHECK(
+        modern.CheckEscape(atk, kAvgEnemyAgiForEscape, static_cast<u32>(kEscapeTestAttempts), modern_rng, escape_pity));
 
     Inventory rewards{};
     rewards.currency += kEarlyRewardZenny;
-    CHECK(add_stack(rewards, "healing_herb"_id, kEarlyRewardHerbs) == kEarlyRewardHerbs);
+    CHECK(AddStack(rewards, "healing_herb"_id, kEarlyRewardHerbs) == kEarlyRewardHerbs);
     CHECK(rewards.currency == kEarlyRewardZenny);
-    CHECK(stack_count(rewards, "healing_herb"_id) == kEarlyRewardHerbs);
+    CHECK(StackCount(rewards, "healing_herb"_id) == kEarlyRewardHerbs);
 }
 
 TEST_CASE("scenario multi_region_battles: Manor elite affixes, spell VFX cues, and feedback routing") {
     entt::registry reg;
-    register_stat_reactors(reg);
+    RegisterStatReactors(reg);
 
     sim::EventBus bus;
     usize affix_event_count = 0u;
@@ -196,17 +196,17 @@ TEST_CASE("scenario multi_region_battles: Manor elite affixes, spell VFX cues, a
     client::NotificationCenter notifications;
 
     const auto affix_sub =
-        bus.subscribe<AffixTriggeredEvent>([&affix_event_count](const AffixTriggeredEvent&) { ++affix_event_count; });
-    const auto spell_sub = bus.subscribe<SpellCastEvent>([&](const SpellCastEvent& ev) {
+        bus.Subscribe<AffixTriggeredEvent>([&affix_event_count](const AffixTriggeredEvent&) { ++affix_event_count; });
+    const auto spell_sub = bus.Subscribe<SpellCastEvent>([&](const SpellCastEvent& ev) {
         ++spell_event_count;
-        REQUIRE(feedback.register_cue(ev.feedback.sfx_id, client::FeedbackCueDef{ev.feedback.rumble_low,
-                                                                                 ev.feedback.rumble_high,
-                                                                                 ev.feedback.duration_sec,
-                                                                                 kCueCooldownSec,
-                                                                                 kNotifyPriorityHigh,
-                                                                                 {}}));
-        CHECK(feedback.trigger(ev.feedback.sfx_id, kGamepadSlotZero));
-        CHECK(notifications.push({client::NotificationSeverity::Info, ev.spell_id, "Spell Cast",
+        REQUIRE(feedback.RegisterCue(ev.feedback.sfx_id, client::FeedbackCueDef{ev.feedback.rumble_low,
+                                                                                ev.feedback.rumble_high,
+                                                                                ev.feedback.duration_sec,
+                                                                                kCueCooldownSec,
+                                                                                kNotifyPriorityHigh,
+                                                                                {}}));
+        CHECK(feedback.Trigger(ev.feedback.sfx_id, kGamepadSlotZero));
+        CHECK(notifications.Push({client::NotificationSeverity::Info, ev.spell_id, "Spell Cast",
                                   "Flare struck all elites.", kNotifyTtlSec, kNotifyPriorityHigh, true}) != 0u);
     });
     (void)affix_sub;
@@ -215,35 +215,35 @@ TEST_CASE("scenario multi_region_battles: Manor elite affixes, spell VFX cues, a
     std::array<entt::entity, kManorPartySize> party{};
     std::array<entt::entity, kManorEnemySize> enemies{};
     for (usize i = 0u; i < kManorPartySize; ++i) {
-        party[i] = spawn_unit(reg, true, kMidAllyHp, kMidAllyAp, kMidAllyPwr, kMidAllyDef, kMidAllyAgi, kMidAllyInt);
+        party[i] = SpawnUnit(reg, true, kMidAllyHp, kMidAllyAp, kMidAllyPwr, kMidAllyDef, kMidAllyAgi, kMidAllyInt);
     }
     for (usize i = 0u; i < kManorEnemySize; ++i) {
-        enemies[i] = spawn_unit(reg, false, kMidEnemyHp, 0, kMidAllyPwr, kMidEnemyDef, kMidEnemyAgi, 0);
+        enemies[i] = SpawnUnit(reg, false, kMidEnemyHp, 0, kMidAllyPwr, kMidEnemyDef, kMidEnemyAgi, 0);
     }
-    CHECK(resolve_dirty_stats(reg) == kManorPartySize + kManorEnemySize);
+    CHECK(ResolveDirtyStats(reg) == kManorPartySize + kManorEnemySize);
 
-    const AffixPrototype vanguard = make_vanguard_affix();
-    apply_affix(reg, enemies[0], vanguard, &bus);
+    const AffixPrototype vanguard = MakeVanguardAffix();
+    ApplyAffix(reg, enemies[0], vanguard, &bus);
     CHECK(reg.all_of<ActiveAffixes>(enemies[0]));
-    CHECK(resolve_dirty_stats(reg) == kManorEnemySize);
+    CHECK(ResolveDirtyStats(reg) == kManorEnemySize);
     CHECK(reg.get<ResolvedAttributes>(enemies[1]).defense == kMidEnemyDef + static_cast<i64>(kEliteAuraDefFlat));
 
     reg.ctx().emplace<BattleContext>();
-    const SpellCastEvent cast = execute_spell(reg, party[0], enemies, make_flare_spell(), &bus);
+    const SpellCastEvent cast = ExecuteSpell(reg, party[0], enemies, MakeFlareSpell(), &bus);
     CHECK(cast.total_delta > 0);
     CHECK(cast.particles.burst_count == kEmitterBurstCount);
-    bus.flush();
+    bus.Flush();
 
     CHECK(spell_event_count == 1u);
     CHECK(affix_event_count >= 1u);
-    CHECK(feedback.active_count() == 1u);
-    const auto out = feedback.device_output(kGamepadSlotZero);
+    CHECK(feedback.ActiveCount() == 1u);
+    const auto out = feedback.DeviceOutput(kGamepadSlotZero);
     CHECK(out.active);
     CHECK(out.low_freq == doctest::Approx(kCueRumbleLow));
-    CHECK(notifications.active_count() == 1u);
+    CHECK(notifications.ActiveCount() == 1u);
 
-    feedback.update(kFeedbackStepSec);
-    CHECK(feedback.active_count() == 1u);
-    CHECK(notifications.update(kNotifyExpireSec) == 1u);
+    feedback.Update(kFeedbackStepSec);
+    CHECK(feedback.ActiveCount() == 1u);
+    CHECK(notifications.Update(kNotifyExpireSec) == 1u);
     CHECK(notifications.empty());
 }

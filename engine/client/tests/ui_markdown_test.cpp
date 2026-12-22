@@ -31,7 +31,7 @@ int x = 1;
 | hp   | 100   |
 )";
 
-    const auto parsed = parse_ui_markdown(kDoc, true);
+    const auto parsed = ParseUiMarkdown(kDoc, true);
     REQUIRE(parsed.has_value());
     CHECK(parsed->gfm_enabled);
     CHECK(parsed->content_hash != 0u);
@@ -65,7 +65,7 @@ TEST_CASE("ui_markdown_test: parses_inline_spans_entities_and_sanitizes_links") 
     constexpr StrView kDoc = "Hello **bold** *italic* `code` ~~strike~~ and [link](https://example.com) plus "
                              "[bad](javascript:alert(1)). Entity &amp; &#65; &#x42; test.\n";
 
-    const auto parsed = parse_ui_markdown(kDoc, true);
+    const auto parsed = ParseUiMarkdown(kDoc, true);
     REQUIRE(parsed.has_value());
 
     bool saw_bold = false;
@@ -99,7 +99,7 @@ TEST_CASE("ui_markdown_test: parses_inline_spans_entities_and_sanitizes_links") 
 
 TEST_CASE("ui_markdown_test: rejects_oversized_input") {
     const Str huge(kMaxMarkdownBytes + 1u, 'a');
-    const auto parsed = parse_ui_markdown(huge);
+    const auto parsed = ParseUiMarkdown(huge);
     CHECK(!parsed.has_value());
 }
 
@@ -114,41 +114,41 @@ TEST_CASE("ui_markdown_test: layout_cache_hit_and_invalidation") {
         return static_cast<f32>(text.size()) * font_size * 0.6f;
     };
 
-    const MarkdownLayout& first = cache.get_or_build(kMd, 220.0f, theme, measure);
-    CHECK(cache.rebuild_count() == 1u);
+    const MarkdownLayout& first = cache.GetOrBuild(kMd, 220.0f, theme, measure);
+    CHECK(cache.RebuildCount() == 1u);
     CHECK(measure_calls > 0u);
     CHECK(!first.labels.empty());
     CHECK(first.content_height > 0.0f);
 
     const usize calls_after_first = measure_calls;
-    const MarkdownLayout& second = cache.get_or_build(kMd, 220.0f, theme, measure);
-    CHECK(cache.rebuild_count() == 1u);
+    const MarkdownLayout& second = cache.GetOrBuild(kMd, 220.0f, theme, measure);
+    CHECK(cache.RebuildCount() == 1u);
     CHECK(measure_calls == calls_after_first);
     CHECK(second.content_height == first.content_height);
 
-    (void)cache.get_or_build(kMd, 120.0f, theme, measure);
-    CHECK(cache.rebuild_count() == 2u);
+    (void)cache.GetOrBuild(kMd, 120.0f, theme, measure);
+    CHECK(cache.RebuildCount() == 2u);
 
     theme.base_font_size = 20.0f;
-    (void)cache.get_or_build(kMd, 120.0f, theme, measure);
-    CHECK(cache.rebuild_count() == 3u);
+    (void)cache.GetOrBuild(kMd, 120.0f, theme, measure);
+    CHECK(cache.RebuildCount() == 3u);
 
-    cache.invalidate();
-    CHECK(!cache.is_valid());
-    (void)cache.get_or_build(kMd, 120.0f, theme, measure);
-    CHECK(cache.rebuild_count() == 4u);
+    cache.Invalidate();
+    CHECK(!cache.IsValid());
+    (void)cache.GetOrBuild(kMd, 120.0f, theme, measure);
+    CHECK(cache.RebuildCount() == 4u);
 }
 
 TEST_CASE("ui_markdown_test: render_to_frame_and_draw_list_scroll_clipping") {
     constexpr StrView kMd = "# Top\n\n```txt\nline1\nline2\n```\n\n---\n\n~~crossed~~\n";
     UIMarkdownLayoutCache cache;
-    const MarkdownLayout& layout = cache.get_or_build(kMd, 300.0f);
+    const MarkdownLayout& layout = cache.GetOrBuild(kMd, 300.0f);
     CHECK(!layout.quads.empty());
     CHECK(!layout.labels.empty());
 
     sim::RenderFrameOutput frame{};
     const UIRect viewport{10.0f, 20.0f, 320.0f, 200.0f};
-    render_markdown_to_frame(frame, layout, viewport, 640u, 480u, 10u, 0.0f);
+    RenderMarkdownToFrame(frame, layout, viewport, 640u, 480u, 10u, 0.0f);
     CHECK(!frame.quads.empty());
     CHECK(!frame.labels.empty());
     for (const auto& q : frame.quads) {
@@ -161,15 +161,15 @@ TEST_CASE("ui_markdown_test: render_to_frame_and_draw_list_scroll_clipping") {
 
     // Scrolling far past the document clips all items away.
     sim::RenderFrameOutput scrolled{};
-    render_markdown_to_frame(scrolled, layout, viewport, 640u, 480u, 10u, 5000.0f);
+    RenderMarkdownToFrame(scrolled, layout, viewport, 640u, 480u, 10u, 5000.0f);
     CHECK(scrolled.quads.empty());
     CHECK(scrolled.labels.empty());
 
     core::VirtualArena arena(core::VirtualArenaConfig{.reserve_bytes = usize{64} * 1024u});
     ArenaUIDrawList draw_list(arena);
-    const usize pushed = render_markdown_to_draw_list(draw_list, layout, viewport, 20u, 0.0f);
+    const usize pushed = RenderMarkdownToDrawList(draw_list, layout, viewport, 20u, 0.0f);
     CHECK(pushed == layout.quads.size());
-    CHECK(draw_list.count() == pushed);
+    CHECK(draw_list.Count() == pushed);
 }
 
 } // namespace

@@ -7,208 +7,208 @@
 
 namespace client {
 
-void DevOverlay::initialize(DevOverlayContext ctx, Span<const Str> asset_dirs, StrView shader_dir,
+void DevOverlay::Initialize(DevOverlayContext ctx, Span<const Str> asset_dirs, StrView shader_dir,
                             bool attach_log_sink) {
-    shutdown();
-    ctx_ = std::move(ctx);
-    game_path_.assign(ctx_.game_path.data(), ctx_.game_path.size());
-    shader_dir_.assign(shader_dir.data(), shader_dir.size());
-    active_ = true;
-    last_game_poll_ms_ = 0u;
-    has_game_mtime_ = false;
-    game_reloads_ = mod_reloads_ = asset_reloads_ = shader_reloads_ = 0u;
+    Shutdown();
+    m_ctx = std::move(ctx);
+    m_game_path.assign(m_ctx.game_path.data(), m_ctx.game_path.size());
+    m_shader_dir.assign(shader_dir.data(), shader_dir.size());
+    m_active = true;
+    m_last_game_poll_ms = 0u;
+    m_has_game_mtime = false;
+    m_game_reloads = m_mod_reloads = m_asset_reloads = m_shader_reloads = 0u;
 
-    if (attach_log_sink) console_.attach_log_sink();
+    if (attach_log_sink) m_console.AttachLogSink();
     for (const Str& dir : asset_dirs) {
-        auto watcher = make_polling_file_watcher(100u);
-        if (watcher && watcher->watch_directory(dir)) asset_watchers_.push_back(std::move(watcher));
+        auto watcher = MakePollingFileWatcher(100u);
+        if (watcher && watcher->WatchDirectory(dir)) m_asset_watchers.push_back(std::move(watcher));
     }
-    if (!shader_dir_.empty()) {
-        auto watcher = make_polling_file_watcher(100u);
-        if (watcher && watcher->watch_directory(shader_dir_)) shader_watcher_ = std::move(watcher);
+    if (!m_shader_dir.empty()) {
+        auto watcher = MakePollingFileWatcher(100u);
+        if (watcher && watcher->WatchDirectory(m_shader_dir)) m_shader_watcher = std::move(watcher);
     }
-    register_commands();
+    RegisterCommands();
 }
 
-void DevOverlay::shutdown() noexcept {
-    console_.detach_log_sink();
-    asset_watchers_.clear();
-    shader_watcher_.reset();
-    active_ = false;
+void DevOverlay::Shutdown() noexcept {
+    m_console.DetachLogSink();
+    m_asset_watchers.clear();
+    m_shader_watcher.reset();
+    m_active = false;
 }
 
-DevInspectorSnapshot DevOverlay::snapshot() const noexcept {
+DevInspectorSnapshot DevOverlay::Snapshot() const noexcept {
     DevInspectorSnapshot snap{};
-    snap.world = ctx_.world;
-    snap.assets = ctx_.assets;
-    snap.game_generation = ctx_.host ? ctx_.host->reload_generation() : 0u;
+    snap.world = m_ctx.world;
+    snap.assets = m_ctx.assets;
+    snap.game_generation = m_ctx.host ? m_ctx.host->ReloadGeneration() : 0u;
     snap.game_path =
-        ctx_.host && !ctx_.host->source_path().empty() ? StrView{ctx_.host->source_path()} : StrView{game_path_};
-    snap.game_reloads = game_reloads_;
-    snap.mod_reloads = mod_reloads_;
-    snap.asset_reloads = asset_reloads_;
-    snap.shader_reloads = shader_reloads_;
-    snap.last_shader_error = ctx_.renderer ? ctx_.renderer->last_shader_error() : StrView{};
-    snap.paused = ctx_.paused != nullptr && *ctx_.paused;
-    snap.selected_entity = inspector_.selected_entity();
+        m_ctx.host && !m_ctx.host->SourcePath().empty() ? StrView{m_ctx.host->SourcePath()} : StrView{m_game_path};
+    snap.game_reloads = m_game_reloads;
+    snap.mod_reloads = m_mod_reloads;
+    snap.asset_reloads = m_asset_reloads;
+    snap.shader_reloads = m_shader_reloads;
+    snap.last_shader_error = m_ctx.renderer ? m_ctx.renderer->LastShaderError() : StrView{};
+    snap.paused = m_ctx.paused != nullptr && *m_ctx.paused;
+    snap.selected_entity = m_inspector.SelectedEntity();
     return snap;
 }
 
-void DevOverlay::consume_input(sim::InputSnapshot& input) {
-    if (!active_) return;
+void DevOverlay::ConsumeInput(sim::InputSnapshot& input) {
+    if (!m_active) return;
     const bool toggle_overlay = (input.pressed_mask & InputKeyDevOverlay) != 0u;
     const bool toggle_console = (input.pressed_mask & InputKeyDevConsole) != 0u;
     input.held_mask &= ~(InputKeyDevOverlay | InputKeyDevConsole);
     input.pressed_mask &= ~(InputKeyDevOverlay | InputKeyDevConsole);
-    if (toggle_overlay) inspector_.cycle_tab();
-    if (toggle_console) console_.toggle();
-    if (console_.is_open()) {
+    if (toggle_overlay) m_inspector.CycleTab();
+    if (toggle_console) m_console.Toggle();
+    if (m_console.IsOpen()) {
         input = {};
     }
 }
 
-void DevOverlay::handle_text_and_keys(StrView text, Span<const u32> scancodes) {
-    if (!active_ || !console_.is_open()) return;
-    if (!text.empty()) console_.append_text(text);
+void DevOverlay::HandleTextAndKeys(StrView text, Span<const u32> scancodes) {
+    if (!m_active || !m_console.IsOpen()) return;
+    if (!text.empty()) m_console.AppendText(text);
     for (const u32 sc : scancodes) {
-        console_.handle_scancode(sc);
+        m_console.HandleScancode(sc);
     }
 }
 
-Str DevOverlay::execute_command(StrView command_line) {
-    if (!active_) return "dev mode not active";
-    return console_.execute(command_line);
+Str DevOverlay::ExecuteCommand(StrView command_line) {
+    if (!m_active) return "dev mode not active";
+    return m_console.Execute(command_line);
 }
 
-bool DevOverlay::reload_shaders() {
-    if (!ctx_.renderer) {
-        inspector_.record_reload_event("shaders", false, "no renderer");
+bool DevOverlay::ReloadShaders() {
+    if (!m_ctx.renderer) {
+        m_inspector.RecordReloadEvent("shaders", false, "no renderer");
         return false;
     }
-    const cstr dir = shader_dir_.empty() ? nullptr : shader_dir_.c_str();
-    const bool ok = ctx_.renderer->reload_shaders(dir);
+    const cstr dir = m_shader_dir.empty() ? nullptr : m_shader_dir.c_str();
+    const bool ok = m_ctx.renderer->ReloadShaders(dir);
     if (ok) {
-        ++shader_reloads_;
-        inspector_.record_reload_event("shaders", true, "reloaded");
+        ++m_shader_reloads;
+        m_inspector.RecordReloadEvent("shaders", true, "reloaded");
     } else {
-        inspector_.record_reload_event("shaders", false, ctx_.renderer->last_shader_error());
+        m_inspector.RecordReloadEvent("shaders", false, m_ctx.renderer->LastShaderError());
     }
     return ok;
 }
 
-usize DevOverlay::reload_assets(StrView path) {
-    if (!ctx_.assets) {
-        inspector_.record_reload_event("assets", false, "no asset store");
+usize DevOverlay::ReloadAssets(StrView path) {
+    if (!m_ctx.assets) {
+        m_inspector.RecordReloadEvent("assets", false, "no asset store");
         return 0u;
     }
-    const usize count = path.empty() ? ctx_.assets->invalidate_all() : ctx_.assets->invalidate_path(path);
+    const usize count = path.empty() ? m_ctx.assets->InvalidateAll() : m_ctx.assets->InvalidatePath(path);
     if (count > 0u) {
-        asset_reloads_ += static_cast<u64>(count);
-        inspector_.record_reload_event("assets", true,
-                                       (path.empty() ? Str{"all"} : Str(path)) + " (" + std::to_string(count) + ")");
+        m_asset_reloads += static_cast<u64>(count);
+        m_inspector.RecordReloadEvent("assets", true,
+                                      (path.empty() ? Str{"all"} : Str(path)) + " (" + std::to_string(count) + ")");
     }
     return count;
 }
 
-bool DevOverlay::reload_game() {
-    if (!ctx_.host) {
-        inspector_.record_reload_event("game", false, "no game host");
+bool DevOverlay::ReloadGame() {
+    if (!m_ctx.host) {
+        m_inspector.RecordReloadEvent("game", false, "no game host");
         return false;
     }
-    const auto* module = ctx_.host->game_module_api();
+    const auto* module = m_ctx.host->ModuleApi();
     if (module && (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) == 0u) {
-        inspector_.record_reload_event("game", false, "module not hot-reloadable");
+        m_inspector.RecordReloadEvent("game", false, "module not hot-reloadable");
         return false;
     }
-    if (ctx_.before_game_reload) ctx_.before_game_reload();
-    const StrView target = game_path_.empty() ? StrView{ctx_.host->source_path()} : StrView{game_path_};
-    const bool ok = ctx_.host->reload_dynamic(target);
-    note_game_reload(ok, ok ? "manual reload" : "reload rejected");
+    if (m_ctx.before_game_reload) m_ctx.before_game_reload();
+    const StrView target = m_game_path.empty() ? StrView{m_ctx.host->SourcePath()} : StrView{m_game_path};
+    const bool ok = m_ctx.host->ReloadDynamic(target);
+    NoteGameReload(ok, ok ? "manual reload" : "reload rejected");
     return ok;
 }
 
-void DevOverlay::reload_mods() {
-    if (ctx_.trigger_mod_reload) ctx_.trigger_mod_reload();
-    note_mod_reload();
+void DevOverlay::ReloadMods() {
+    if (m_ctx.trigger_mod_reload) m_ctx.trigger_mod_reload();
+    NoteModReload();
 }
 
-void DevOverlay::note_mod_reload() {
-    ++mod_reloads_;
-    inspector_.record_reload_event("mods", true, "reloaded");
+void DevOverlay::NoteModReload() {
+    ++m_mod_reloads;
+    m_inspector.RecordReloadEvent("mods", true, "reloaded");
 }
 
-void DevOverlay::note_game_reload(bool ok, StrView detail) {
-    if (ok) ++game_reloads_;
-    inspector_.record_reload_event("game", ok, detail);
+void DevOverlay::NoteGameReload(bool ok, StrView detail) {
+    if (ok) ++m_game_reloads;
+    m_inspector.RecordReloadEvent("game", ok, detail);
 }
 
-void DevOverlay::poll_asset_watchers() {
-    for (auto& watcher : asset_watchers_) {
-        const auto changes = watcher->poll_changes();
+void DevOverlay::PollAssetWatchers() {
+    for (auto& watcher : m_asset_watchers) {
+        const auto changes = watcher->PollChanges();
         for (const auto& ev : changes) {
-            (void)reload_assets(ev.path);
+            (void)ReloadAssets(ev.path);
         }
     }
 }
 
-void DevOverlay::poll_shader_watcher() {
-    if (!shader_watcher_) return;
-    if (!shader_watcher_->poll_changes().empty()) {
-        (void)reload_shaders();
+void DevOverlay::PollShaderWatcher() {
+    if (!m_shader_watcher) return;
+    if (!m_shader_watcher->PollChanges().empty()) {
+        (void)ReloadShaders();
     }
 }
 
-void DevOverlay::poll_game_watcher(u64 now_ms) {
-    if (!ctx_.host || ctx_.host->source_path().empty()) return;
-    if (now_ms >= last_game_poll_ms_ && (now_ms - last_game_poll_ms_) < kGamePollIntervalMs) return;
-    last_game_poll_ms_ = now_ms;
-    const auto* module = ctx_.host->game_module_api();
+void DevOverlay::PollGameWatcher(u64 now_ms) {
+    if (!m_ctx.host || m_ctx.host->SourcePath().empty()) return;
+    if (now_ms >= m_last_game_poll_ms && (now_ms - m_last_game_poll_ms) < kGamePollIntervalMs) return;
+    m_last_game_poll_ms = now_ms;
+    const auto* module = m_ctx.host->ModuleApi();
     if (module && (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) == 0u) return;
 
     std::error_code ec;
-    const auto mtime = std::filesystem::last_write_time(core::path_from_utf8(ctx_.host->source_path()), ec);
+    const auto mtime = std::filesystem::last_write_time(core::PathFromUtf8(m_ctx.host->SourcePath()), ec);
     if (ec) return;
     const i64 ticks = static_cast<i64>(mtime.time_since_epoch().count());
-    if (!has_game_mtime_) {
-        has_game_mtime_ = true;
-        last_seen_game_mtime_ = ticks;
+    if (!m_has_game_mtime) {
+        m_has_game_mtime = true;
+        m_last_seen_game_mtime = ticks;
         return;
     }
-    if (ticks == last_seen_game_mtime_) return;
-    last_seen_game_mtime_ = ticks;
+    if (ticks == m_last_seen_game_mtime) return;
+    m_last_seen_game_mtime = ticks;
 
-    if (ctx_.before_game_reload) ctx_.before_game_reload();
-    const u64 prev_gen = ctx_.host->reload_generation();
-    const bool ok = ctx_.host->poll_hot_reload();
-    if (ok || ctx_.host->reload_generation() != prev_gen) {
-        note_game_reload(true, "gen=" + std::to_string(ctx_.host->reload_generation()));
+    if (m_ctx.before_game_reload) m_ctx.before_game_reload();
+    const u64 prev_gen = m_ctx.host->ReloadGeneration();
+    const bool ok = m_ctx.host->PollHotReload();
+    if (ok || m_ctx.host->ReloadGeneration() != prev_gen) {
+        NoteGameReload(true, "gen=" + std::to_string(m_ctx.host->ReloadGeneration()));
     } else {
-        note_game_reload(false, "hot reload rejected");
+        NoteGameReload(false, "hot reload rejected");
     }
 }
 
-void DevOverlay::poll_watchers(u64 now_ms) {
-    if (!active_) return;
-    poll_asset_watchers();
-    poll_shader_watcher();
-    poll_game_watcher(now_ms);
+void DevOverlay::PollWatchers(u64 now_ms) {
+    if (!m_active) return;
+    PollAssetWatchers();
+    PollShaderWatcher();
+    PollGameWatcher(now_ms);
 }
 
-void DevOverlay::record_frame(f64 frame_ms, u32 sim_ticks, const sim::RenderFrameOutput& frame) noexcept {
-    if (!active_) return;
-    inspector_.record_frame(frame_ms, sim_ticks, frame.quads.size(), frame.triangles.size(), frame.labels.size(),
+void DevOverlay::RecordFrame(f64 frame_ms, u32 sim_ticks, const sim::RenderFrameOutput& frame) noexcept {
+    if (!m_active) return;
+    m_inspector.RecordFrame(frame_ms, sim_ticks, frame.quads.size(), frame.triangles.size(), frame.labels.size(),
                             frame.images.size());
 }
 
-void DevOverlay::draw(sim::RenderFrameOutput& frame, u32 width, u32 height) {
-    if (!active_) return;
-    if (inspector_.is_open()) inspector_.draw(frame, snapshot(), width, height);
-    if (console_.is_open()) console_.draw(frame, width, height);
+void DevOverlay::Draw(sim::RenderFrameOutput& frame, u32 width, u32 height) {
+    if (!m_active) return;
+    if (m_inspector.IsOpen()) m_inspector.Draw(frame, Snapshot(), width, height);
+    if (m_console.IsOpen()) m_console.Draw(frame, width, height);
 }
 
-void DevOverlay::reclaim(sim::RenderFrameOutput& frame) noexcept {
-    console_.reclaim(frame);
-    inspector_.reclaim(frame);
+void DevOverlay::Reclaim(sim::RenderFrameOutput& frame) noexcept {
+    m_console.Reclaim(frame);
+    m_inspector.Reclaim(frame);
 }
 
 } // namespace client

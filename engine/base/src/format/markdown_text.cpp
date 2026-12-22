@@ -9,23 +9,23 @@ namespace core::detail {
 
 namespace {
 
-constexpr bool is_ascii_ws(char ch) noexcept {
+constexpr bool IsAsciiWs(char ch) noexcept {
     return ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\f' || ch == '\v';
 }
 
-constexpr bool is_ascii_alpha(char ch) noexcept {
+constexpr bool IsAsciiAlpha(char ch) noexcept {
     return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z');
 }
 
-constexpr bool is_ascii_digit(char ch) noexcept {
+constexpr bool IsAsciiDigit(char ch) noexcept {
     return ch >= '0' && ch <= '9';
 }
 
-constexpr bool is_ascii_alnum(char ch) noexcept {
-    return is_ascii_alpha(ch) || is_ascii_digit(ch);
+constexpr bool IsAsciiAlnum(char ch) noexcept {
+    return IsAsciiAlpha(ch) || IsAsciiDigit(ch);
 }
 
-bool decode_utf8_lead(u8 lead, usize& extra, u32& codepoint) noexcept {
+bool DecodeUtf8Lead(u8 lead, usize& extra, u32& codepoint) noexcept {
     if (lead >= 0xC2u && lead <= 0xDFu) {
         extra = 1;
         codepoint = static_cast<u32>(lead & 0x1Fu);
@@ -44,13 +44,13 @@ bool decode_utf8_lead(u8 lead, usize& extra, u32& codepoint) noexcept {
     return false;
 }
 
-bool valid_utf8_codepoint(usize extra, u32 codepoint) noexcept {
+bool ValidUtf8Codepoint(usize extra, u32 codepoint) noexcept {
     if (extra == 2u) return codepoint >= 0x800u && (codepoint < 0xD800u || codepoint > 0xDFFFu);
     if (extra == 3u) return codepoint >= 0x10000u && codepoint <= 0x10FFFFu;
     return true;
 }
 
-void append_utf8(Str& out, u32 codepoint) {
+void AppendUtf8(Str& out, u32 codepoint) {
     if (codepoint == 0u || codepoint > 0x10FFFFu || (codepoint >= 0xD800u && codepoint <= 0xDFFFu)) {
         codepoint = 0xFFFDu;
     }
@@ -71,7 +71,7 @@ void append_utf8(Str& out, u32 codepoint) {
     }
 }
 
-int entity_digit_value(char ch, bool hex) noexcept {
+int EntityDigitValue(char ch, bool hex) noexcept {
     if (ch >= '0' && ch <= '9') return ch - '0';
     if (!hex) return -1;
     if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
@@ -79,7 +79,7 @@ int entity_digit_value(char ch, bool hex) noexcept {
     return -1;
 }
 
-bool decode_numeric_entity(StrView entity, Str& out) {
+bool DecodeNumericEntity(StrView entity, Str& out) {
     const bool hex = entity[2] == 'x' || entity[2] == 'X';
     const usize first = hex ? 3u : 2u;
     const u32 base = hex ? 16u : 10u;
@@ -88,7 +88,7 @@ bool decode_numeric_entity(StrView entity, Str& out) {
     bool overflow = false;
     usize i = first;
     for (; i < entity.size() && entity[i] != ';'; ++i) {
-        const int digit = entity_digit_value(entity[i], hex);
+        const int digit = EntityDigitValue(entity[i], hex);
         if (digit < 0) {
             overflow = true;
             break;
@@ -102,24 +102,24 @@ bool decode_numeric_entity(StrView entity, Str& out) {
         }
     }
     if (i + 1u != entity.size() || entity[i] != ';' || !any) return false;
-    append_utf8(out, overflow ? 0xFFFDu : codepoint);
+    AppendUtf8(out, overflow ? 0xFFFDu : codepoint);
     return true;
 }
 
-StrView trim_ascii_view(StrView value) noexcept {
-    while (!value.empty() && is_ascii_ws(value.front())) value.remove_prefix(1u);
-    while (!value.empty() && is_ascii_ws(value.back())) value.remove_suffix(1u);
+StrView TrimAsciiView(StrView value) noexcept {
+    while (!value.empty() && IsAsciiWs(value.front())) value.remove_prefix(1u);
+    while (!value.empty() && IsAsciiWs(value.back())) value.remove_suffix(1u);
     return value;
 }
 
-bool has_ascii_control(StrView value) noexcept {
+bool HasAsciiControl(StrView value) noexcept {
     return std::ranges::any_of(value, [](char ch) noexcept {
         const auto b = static_cast<unsigned char>(ch);
         return b < 0x20u || b == 0x7Fu;
     });
 }
 
-bool equals_ascii_ci(StrView value, StrView lower_literal) noexcept {
+bool EqualsAsciiCi(StrView value, StrView lower_literal) noexcept {
     if (value.size() != lower_literal.size()) return false;
     for (usize i = 0; i < value.size(); ++i) {
         char ch = value[i];
@@ -129,18 +129,18 @@ bool equals_ascii_ci(StrView value, StrView lower_literal) noexcept {
     return true;
 }
 
-bool is_allowed_url_scheme(StrView scheme) noexcept {
-    if (scheme.empty() || !is_ascii_alpha(scheme.front())) return false;
+bool IsAllowedUrlScheme(StrView scheme) noexcept {
+    if (scheme.empty() || !IsAsciiAlpha(scheme.front())) return false;
     for (const char ch : scheme) {
-        if (!is_ascii_alnum(ch) && ch != '+' && ch != '-' && ch != '.') return false;
+        if (!IsAsciiAlnum(ch) && ch != '+' && ch != '-' && ch != '.') return false;
     }
-    return equals_ascii_ci(scheme, "http") || equals_ascii_ci(scheme, "https") || equals_ascii_ci(scheme, "mailto") ||
-           equals_ascii_ci(scheme, "tel");
+    return EqualsAsciiCi(scheme, "http") || EqualsAsciiCi(scheme, "https") || EqualsAsciiCi(scheme, "mailto") ||
+           EqualsAsciiCi(scheme, "tel");
 }
 
 } // namespace
 
-bool valid_markdown_utf8(ByteSpan raw) noexcept {
+bool ValidMarkdownUtf8(ByteSpan raw) noexcept {
     if (raw.empty()) return true;
     const auto* data = reinterpret_cast<const u8*>(raw.data());
     const usize size = raw.size();
@@ -153,30 +153,30 @@ bool valid_markdown_utf8(ByteSpan raw) noexcept {
         }
         usize extra = 0;
         u32 codepoint = 0;
-        if (!decode_utf8_lead(lead, extra, codepoint) || extra > size - i - 1u) return false;
+        if (!DecodeUtf8Lead(lead, extra, codepoint) || extra > size - i - 1u) return false;
         for (usize j = 1; j <= extra; ++j) {
             const u8 next = data[i + j];
             if ((next & 0xC0u) != 0x80u) return false;
             codepoint = (codepoint << 6u) | static_cast<u32>(next & 0x3Fu);
         }
-        if (!valid_utf8_codepoint(extra, codepoint)) return false;
+        if (!ValidUtf8Codepoint(extra, codepoint)) return false;
         i += extra + 1u;
     }
     return true;
 }
 
-Str decode_markdown_entity(StrView entity) {
+Str DecodeMarkdownEntity(StrView entity) {
     Str out;
     if (entity.size() >= 4u && entity[0] == '&' && entity[1] == '#') {
-        if (decode_numeric_entity(entity, out)) return out;
+        if (DecodeNumericEntity(entity, out)) return out;
         out.assign(entity);
         return out;
     }
     if (!entity.empty() && entity[0] == '&' && entity.back() == ';') {
         const ENTITY* found = entity_lookup(entity.data(), entity.size());
         if (found != nullptr) {
-            append_utf8(out, found->codepoints[0]);
-            if (found->codepoints[1] != 0u) append_utf8(out, found->codepoints[1]);
+            AppendUtf8(out, found->codepoints[0]);
+            if (found->codepoints[1] != 0u) AppendUtf8(out, found->codepoints[1]);
             return out;
         }
     }
@@ -184,7 +184,7 @@ Str decode_markdown_entity(StrView entity) {
     return out;
 }
 
-Str decode_markdown_attribute(const MD_ATTRIBUTE& attr) {
+Str DecodeMarkdownAttribute(const MD_ATTRIBUTE& attr) {
     Str out;
     if (attr.text == nullptr || attr.size == 0u) return out;
     if (attr.substr_offsets == nullptr || attr.substr_types == nullptr) {
@@ -199,7 +199,7 @@ Str decode_markdown_attribute(const MD_ATTRIBUTE& attr) {
         const StrView part{attr.text + begin, static_cast<usize>(end - begin)};
         switch (attr.substr_types[i]) {
         case MD_TEXT_ENTITY:
-            out.append(decode_markdown_entity(part));
+            out.append(DecodeMarkdownEntity(part));
             break;
         case MD_TEXT_NULLCHAR:
             out.append(kMarkdownReplacementView);
@@ -212,22 +212,22 @@ Str decode_markdown_attribute(const MD_ATTRIBUTE& attr) {
     return out;
 }
 
-bool is_safe_markdown_url(StrView url) noexcept {
-    url = trim_ascii_view(url);
+bool IsSafeMarkdownUrl(StrView url) noexcept {
+    url = TrimAsciiView(url);
     if (url.empty()) return true;
-    if (has_ascii_control(url)) return false;
+    if (HasAsciiControl(url)) return false;
     const usize colon = url.find(':');
     if (colon == StrView::npos) return true;
     const usize delimiter = url.find_first_of("/?#");
     if (delimiter != StrView::npos && delimiter < colon) return true;
-    return is_allowed_url_scheme(url.substr(0u, colon));
+    return IsAllowedUrlScheme(url.substr(0u, colon));
 }
 
-void trim_ascii_in_place(Str& value) {
+void TrimAsciiInPlace(Str& value) {
     usize begin = 0;
-    while (begin < value.size() && is_ascii_ws(value[begin])) ++begin;
+    while (begin < value.size() && IsAsciiWs(value[begin])) ++begin;
     usize end = value.size();
-    while (end > begin && is_ascii_ws(value[end - 1u])) --end;
+    while (end > begin && IsAsciiWs(value[end - 1u])) --end;
     if (begin == 0u && end == value.size()) return;
     if (begin > 0u) value.erase(0u, begin);
     value.resize(end - begin);

@@ -21,7 +21,7 @@ using namespace sim;
 using namespace core::literals;
 using test_game::TestStats;
 
-void stats_tick_v2(void* reg_ptr, f64, void*) {
+void StatsTickV2(void* reg_ptr, f64, void*) {
     auto& reg = *static_cast<entt::registry*>(reg_ptr);
     auto view = reg.view<TestStats>();
     for (const entt::entity e : view) {
@@ -29,8 +29,8 @@ void stats_tick_v2(void* reg_ptr, f64, void*) {
     }
 }
 
-bool game_on_load_v2(const EngineApi* api, bool) {
-    bind_game_meta_context(api);
+bool GameOnLoadV2(const EngineApi* api, bool) {
+    BindGameMetaContext(api);
 
     SchemaDesc schema{};
     schema.fields = {
@@ -38,20 +38,20 @@ bool game_on_load_v2(const EngineApi* api, bool) {
         FieldDesc{"shield", "shield"_id, offsetof(TestStats, shield), sizeof(i64), FieldKind::I64},
         FieldDesc{"hp", "hp"_id, offsetof(TestStats, hp), sizeof(i64), FieldKind::I64},
     };
-    if (!register_game_component<TestStats>(api, "TestStats"_id, "TestStats", schema)) {
+    if (!RegisterGameComponent<TestStats>(api, "TestStats"_id, "TestStats", schema)) {
         return false;
     }
 
-    return register_game_system(api, SimPhase::Sim, "stats_tick"_id, &stats_tick_v2);
+    return RegisterGameSystem(api, SimPhase::Sim, "stats_tick"_id, &StatsTickV2);
 }
 
-void game_on_unload_v2(const EngineApi*, bool) {}
+void GameOnUnloadV2(const EngineApi*, bool) {}
 
-void game_on_tick_v2(const EngineApi*, f64) {}
+void GameOnTickV2(const EngineApi*, f64) {}
 
 const GameApi kGameApiV2{
-    ENGINE_GAME_API_VERSION, static_cast<u32>(sizeof(GameApi)), "test_game_v2", &game_on_load_v2, &game_on_unload_v2,
-    &game_on_tick_v2,
+    ENGINE_GAME_API_VERSION, static_cast<u32>(sizeof(GameApi)), "test_game_v2", &GameOnLoadV2, &GameOnUnloadV2,
+    &GameOnTickV2,
 };
 
 } // namespace

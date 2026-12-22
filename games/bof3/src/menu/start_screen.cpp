@@ -20,36 +20,36 @@ constexpr f32 kCursorHeight = 12.0f;
 
 } // namespace
 
-StartResult StartScreen::tick(u32 repeated, u32 pressed) noexcept {
+StartResult StartScreen::Tick(u32 repeated, u32 pressed) noexcept {
     if ((repeated & (sim::HostInputUp | sim::HostInputDown)) != 0u) {
-        selection_ ^= 1u;
+        m_selection ^= 1u;
     }
     if ((pressed & sim::HostInputCancel) != 0u) {
         return StartResult::BackToTitle;
     }
     if ((pressed & (sim::HostInputConfirm | sim::HostInputMenu)) != 0u) {
-        return selection_ == 0u ? StartResult::NewGame : StartResult::LoadGame;
+        return m_selection == 0u ? StartResult::NewGame : StartResult::LoadGame;
     }
     return StartResult::Active;
 }
 
-void StartScreen::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const {
+void StartScreen::Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
     const ViewportCanvas c = MakeViewportCanvas(ratio);
 
-    constexpr Vec4 dim{kDimAlpha, kDimAlpha, kDimAlpha, 1.0f};
-    draw_tinted_art(frame, art, UIArt::Numeral, c.x(26.0f), c.y(24.0f), c.w(288.0f), c.h(160.0f), dim, kNumeralLayer);
-    draw_tinted_art(frame, art, UIArt::Wordmark, c.x(-6.0f), c.y(28.0f), c.w(320.0f), c.h(128.0f), dim, kWordmarkLayer);
+    constexpr Vec4 kDim{kDimAlpha, kDimAlpha, kDimAlpha, 1.0f};
+    DrawTintedArt(frame, art, UIArt::Numeral, c.X(26.0f), c.Y(24.0f), c.W(288.0f), c.H(160.0f), kDim, kNumeralLayer);
+    DrawTintedArt(frame, art, UIArt::Wordmark, c.X(-6.0f), c.Y(28.0f), c.W(320.0f), c.H(128.0f), kDim, kWordmarkLayer);
 
     const Vec4 active_tint{1.0f, 1.0f, 1.0f, 1.0f};
     const Vec4 idle_tint{kIdleAlpha, kIdleAlpha, kIdleAlpha, 1.0f};
-    draw_tinted_art(frame, art, UIArt::NewGame, c.x(96.0f), c.y(kNewGameY), c.w(128.0f), c.h(16.0f),
-                    selection_ == 0u ? active_tint : idle_tint, kOptionLayer);
-    draw_tinted_art(frame, art, UIArt::LoadGame, c.x(92.0f), c.y(kLoadGameY), c.w(144.0f), c.h(16.0f),
-                    selection_ == 1u ? active_tint : idle_tint, kOptionLayer);
+    DrawTintedArt(frame, art, UIArt::NewGame, c.X(96.0f), c.Y(kNewGameY), c.W(128.0f), c.H(16.0f),
+                  m_selection == 0u ? active_tint : idle_tint, kOptionLayer);
+    DrawTintedArt(frame, art, UIArt::LoadGame, c.X(92.0f), c.Y(kLoadGameY), c.W(144.0f), c.H(16.0f),
+                  m_selection == 1u ? active_tint : idle_tint, kOptionLayer);
 
-    const f32 cursor_y = selection_ == 0u ? kNewGameY : kLoadGameY;
-    draw_cursor_art(frame, art, ratio, c.x(kCursorX), c.y(cursor_y + kCursorYOffset), c.h(kCursorHeight), kCursorLayer);
+    const f32 cursor_y = m_selection == 0u ? kNewGameY : kLoadGameY;
+    DrawCursorArt(frame, art, ratio, c.X(kCursorX), c.Y(cursor_y + kCursorYOffset), c.H(kCursorHeight), kCursorLayer);
 }
 
 } // namespace bof3

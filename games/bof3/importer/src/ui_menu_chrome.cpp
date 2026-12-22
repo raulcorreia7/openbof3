@@ -48,18 +48,18 @@ constexpr std::array<u8, 76> kStripEntries{{
 constexpr std::array<u8, kWindowStyleCount> kStripStarts{{0x00, 0x16, 0x2A, 0x3C}};
 constexpr std::array<u32, kWindowStyleCount> kStripCluts{{3u, 5u, 4u, 6u}};
 
-void blit_strip_cell(RenderImage& strip, const Sheet& sheet, u32 clut, u32 pair, u32 y, const StripCell& cell) {
+void BlitStripCell(RenderImage& strip, const Sheet& sheet, u32 clut, u32 pair, u32 y, const StripCell& cell) {
     for (u32 dy = 0; dy < cell.h && y + dy < kStripHeight; ++dy) {
         for (u32 dx = 0; dx < cell.w; ++dx) {
-            const u32 color = sheet.sample(cell.u + dx, cell.v + dy, clut);
+            const u32 color = sheet.Sample(cell.u + dx, cell.v + dy, clut);
             if (color == 0u) continue;
             const usize dst = (usize{y + dy} * kStripWidth + pair * kStripColumnWidth + dx) * 4u;
-            write_rgb555_rgba(strip.rgba, dst, color);
+            WriteRgb555Rgba(strip.rgba, dst, color);
         }
     }
 }
 
-RenderImage decode_backdrop_strip(const Sheet& sheet, u32 style) {
+RenderImage DecodeBackdropStrip(const Sheet& sheet, u32 style) {
     RenderImage strip{};
     strip.width = kStripWidth;
     strip.height = kStripHeight;
@@ -69,7 +69,7 @@ RenderImage decode_backdrop_strip(const Sheet& sheet, u32 style) {
         u32 y = 0u;
         while (y < kStripHeight && pos < kStripEntries.size()) {
             const auto& cell = kStripCells[kStripEntries[pos++]];
-            blit_strip_cell(strip, sheet, kStripCluts[style], pair, y, cell);
+            BlitStripCell(strip, sheet, kStripCluts[style], pair, y, cell);
             y += cell.h;
         }
     }
@@ -78,20 +78,20 @@ RenderImage decode_backdrop_strip(const Sheet& sheet, u32 style) {
 
 } // namespace
 
-void decode_menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const WordGrid& font,
-                        Span<u16> text_colors, Span<u16> frame_colors, Span<u16> face_colors) {
+void DecodeMenuChrome(std::vector<RenderImage>& art, const EmiArchive& start, const WordGrid& font,
+                      Span<u16> text_colors, Span<u16> frame_colors, Span<u16> face_colors) {
     // UI_WindowDraw tiles the 16x16 stone swatch at (0, 240) of FONT_TPAGE using opaque 4-bit CLUTs
     // (style * 2) in palette row 1 (0x80033a00) for retail styles 0..3; style 4 reuses CLUT 2 so it
     // never samples the unrelated icon palette at CLUT 8.
-    art[std::to_underlying(UIArt::Window)] = decode(80u, 16u, [&](u32 x, u32 y) {
+    art[std::to_underlying(UIArt::Window)] = Decode(80u, 16u, [&](u32 x, u32 y) {
         const u32 style = x / 16u;
         const u32 clut = style < kWindowStyleCount ? style * 2u : kStyleFallbackClut;
-        return Sheet{font, frame_colors, 4u}.sample(x % 16u, 240u + y, clut);
+        return Sheet{font, frame_colors, 4u}.Sample(x % 16u, 240u + y, clut);
     });
 
     // UI_WindowDrawFrame/UI_WindowDrawOutline read UI_WINDOW_COLOR((style << 6) | 0x20) from
     // g_AreaPaletteArena[1][4] (0x80033a00, entry 4 of CLUT style * 2 + 1) for the 3D bevel color.
-    art[std::to_underlying(UIArt::StyleColors)] = decode(5u, 1u, [&](u32 x, u32) -> u16 {
+    art[std::to_underlying(UIArt::StyleColors)] = Decode(5u, 1u, [&](u32 x, u32) -> u16 {
         const u32 idx = x < kWindowStyleCount ? (x * 2u + 1u) * 16u + 4u : kStyleFallbackClut * 16u + 4u;
         return idx < frame_colors.size() ? frame_colors[idx] : u16{0};
     });
@@ -101,29 +101,29 @@ void decode_menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, 
     const Sheet font_sheet{font, text_colors, 4u};
     for (u32 i = 0; i < kIconCount; ++i) {
         const u32 clut = (i == 1u || i == 3u || i == 15u) ? 14u : 12u;
-        art[std::to_underlying(UIArt::Icons8) + i] = region(font_sheet, clut, 56u + i * 8u, 248u, 8u, 8u);
+        art[std::to_underlying(UIArt::Icons8) + i] = Region(font_sheet, clut, 56u + i * 8u, 248u, 8u, 8u);
     }
 
     // Menu_DrawWindowFrame and Menu_DrawClutStrip source from VRAM page (832, 256) uploaded by
     // start.emi at 0x1a080200, paired with CLUT 11 of 0x80033a00 for ornate frames and CLUTs 3/5/4/6
     // of 0x80033c00 for the four full-height menu tapestry backdrops.
-    const auto menu_page = texture(start, kMenuPageUpload);
+    const auto menu_page = Texture(start, kMenuPageUpload);
     const Sheet frame_sheet{menu_page, frame_colors, 4u};
     const auto corners = std::to_underlying(UIArt::FrameCorners);
-    art[corners + 0u] = region(frame_sheet, kFrameClut, 96u, 152u, 16u, 16u);
-    art[corners + 1u] = region(frame_sheet, kFrameClut, 120u, 152u, 16u, 16u);
-    art[corners + 2u] = region(frame_sheet, kFrameClut, 136u, 152u, 16u, 16u);
-    art[corners + 3u] = region(frame_sheet, kFrameClut, 160u, 152u, 16u, 16u);
+    art[corners + 0u] = Region(frame_sheet, kFrameClut, 96u, 152u, 16u, 16u);
+    art[corners + 1u] = Region(frame_sheet, kFrameClut, 120u, 152u, 16u, 16u);
+    art[corners + 2u] = Region(frame_sheet, kFrameClut, 136u, 152u, 16u, 16u);
+    art[corners + 3u] = Region(frame_sheet, kFrameClut, 160u, 152u, 16u, 16u);
 
     const auto edges = std::to_underlying(UIArt::FrameEdges);
-    art[edges + 0u] = region(frame_sheet, kFrameClut, 112u, 152u, 8u, 8u);
-    art[edges + 1u] = region(frame_sheet, kFrameClut, 152u, 160u, 8u, 8u);
-    art[edges + 2u] = region(frame_sheet, kFrameClut, 176u, 152u, 8u, 8u);
-    art[edges + 3u] = region(frame_sheet, kFrameClut, 176u, 160u, 8u, 8u);
+    art[edges + 0u] = Region(frame_sheet, kFrameClut, 112u, 152u, 8u, 8u);
+    art[edges + 1u] = Region(frame_sheet, kFrameClut, 152u, 160u, 8u, 8u);
+    art[edges + 2u] = Region(frame_sheet, kFrameClut, 176u, 152u, 8u, 8u);
+    art[edges + 3u] = Region(frame_sheet, kFrameClut, 176u, 160u, 8u, 8u);
 
     const Sheet backdrop_sheet{menu_page, face_colors, 4u};
     for (u32 style = 0; style < kWindowStyleCount; ++style) {
-        art[std::to_underlying(UIArt::MenuBackdrop) + style] = decode_backdrop_strip(backdrop_sheet, style);
+        art[std::to_underlying(UIArt::MenuBackdrop) + style] = DecodeBackdropStrip(backdrop_sheet, style);
     }
 }
 

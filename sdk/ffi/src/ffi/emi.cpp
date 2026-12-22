@@ -5,8 +5,8 @@
 #include <cstring>
 
 using namespace core;
-using openbof::ffi_detail::as_const_bytes;
-using openbof::ffi_detail::guard;
+using openbof::ffi_detail::AsConstBytes;
+using openbof::ffi_detail::Guard;
 
 extern "C" {
 
@@ -14,12 +14,12 @@ openbof_status_t openbof_emi_inspect(const u8* bytes, usize len, openbof_emi_inf
     if (!bytes || !out_info) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const auto archive = bof3::retail::parse_emi(as_const_bytes(bytes, len));
+    return Guard([&] {
+        const auto archive = bof3::retail::ParseEmi(AsConstBytes(bytes, len));
         std::memset(out_info, 0, sizeof(*out_info));
         out_info->version = archive.version;
         out_info->entry_count = static_cast<u32>(archive.entries.size());
-        out_info->sector_size = static_cast<u32>(bof3::retail::emi_sector_size);
+        out_info->sector_size = static_cast<u32>(bof3::retail::kEmiSectorSize);
         std::memcpy(out_info->magic, archive.magic.data(), archive.magic.size());
         out_info->magic[archive.magic.size()] = '\0';
         return OPENBOF_STATUS_OK;
@@ -30,8 +30,8 @@ openbof_status_t openbof_emi_entry_info(const u8* bytes, usize len, u32 index, o
     if (!bytes || !out_entry) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const auto archive = bof3::retail::parse_emi(as_const_bytes(bytes, len));
+    return Guard([&] {
+        const auto archive = bof3::retail::ParseEmi(AsConstBytes(bytes, len));
         if (static_cast<usize>(index) >= archive.entries.size()) {
             return OPENBOF_STATUS_OUT_OF_RANGE;
         }
@@ -51,8 +51,8 @@ openbof_status_t openbof_emi_extract_entry(const u8* bytes, usize len, u32 index
     if (!bytes || !out_written || (out_buf == nullptr && buf_cap != 0U)) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const auto archive = bof3::retail::parse_emi(as_const_bytes(bytes, len));
+    return Guard([&] {
+        const auto archive = bof3::retail::ParseEmi(AsConstBytes(bytes, len));
         if (static_cast<usize>(index) >= archive.entries.size()) {
             return OPENBOF_STATUS_OUT_OF_RANGE;
         }

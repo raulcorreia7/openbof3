@@ -151,7 +151,7 @@ struct RenderFrameOutput {
     std::vector<std::pair<Str, usize>> counters;
     bool reload_safe = false;
     bool menu_editing = false;
-    [[nodiscard]] Opt<usize> counter(core::StrView name) const {
+    [[nodiscard]] Opt<usize> Counter(core::StrView name) const {
         for (const auto& [key, value] : counters)
             if (name == key) return value;
         return {};

@@ -102,10 +102,10 @@ struct Placement {
     bool paces = false;
     u8 direction = 0u;
 
-    [[nodiscard]] bool active(const FieldStory& story, const FieldMap& data) const;
+    [[nodiscard]] bool Active(const FieldStory& story, const FieldMap& data) const;
 };
 
-inline Str score_name(const Str& package, u32 slot) {
+inline Str ScoreName(const Str& package, u32 slot) {
     return "Music  " + package + " / " + std::to_string(slot);
 }
 
@@ -116,9 +116,9 @@ struct MusicZone {
     std::vector<std::pair<u16, u32>> variations;
     u32 encounter_rate = 0;
 
-    [[nodiscard]] u32 track(const FieldStory& story, u32 chapter) const {
+    [[nodiscard]] u32 Track(const FieldStory& story, u32 chapter) const {
         for (const auto& [flag, id] : variations)
-            if (story.test(flag, chapter, room)) return id;
+            if (story.Test(flag, chapter, room)) return id;
         return music;
     }
 };
@@ -157,7 +157,7 @@ struct FieldMap {
     std::vector<RenderImage> model_textures;
 
     // Retail room bounds are inclusive tile indices. The adapter converts to half-open world coordinates.
-    [[nodiscard]] const MusicZone* zone(Vec2 position) const {
+    [[nodiscard]] const MusicZone* Zone(Vec2 position) const {
         for (const auto& region : music_zones) {
             if (position.x >= region.start.x && position.y >= region.start.y && position.x < region.end.x &&
                 position.y < region.end.y)
@@ -167,16 +167,16 @@ struct FieldMap {
     }
 };
 
-inline bool Placement::active(const FieldStory& story, const FieldMap& data) const {
-    if (story.room) return guard.matches(story, data.initial_chapter, *story.room);
+inline bool Placement::Active(const FieldStory& story, const FieldMap& data) const {
+    if (story.room) return guard.Matches(story, data.initial_chapter, *story.room);
     for (u32 room = 0; room <= data.last_room; ++room)
-        if (guard.matches(story, data.initial_chapter, room)) return true;
+        if (guard.Matches(story, data.initial_chapter, room)) return true;
     return false;
 }
 
 // Shared by the game module and its optional retail adapter. The engine only owns its lifetime.
 struct GameContent {
-    static constexpr u64 schema = 0x424f463300000007ULL;
+    static constexpr u64 kSchema = 0x424f463300000007ULL;
     std::vector<Str> system_messages;
     sim::PrototypeDb catalog;
     WorldMapContent world_map;
@@ -191,8 +191,8 @@ struct GameContent {
     std::vector<Str> battle_packages;
 };
 
-inline const GameContent& game_content(const sim::HostBridge& host) {
-    if (host.content.schema == GameContent::schema && host.content.data)
+inline const GameContent& GetGameContent(const sim::HostBridge& host) {
+    if (host.content.schema == GameContent::kSchema && host.content.data)
         return *static_cast<const GameContent*>(host.content.data.get());
     static const GameContent empty{};
     return empty;

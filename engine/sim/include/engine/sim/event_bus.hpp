@@ -63,57 +63,57 @@ struct PodBoundaryEvent {
 
 class EventBus {
 public:
-    EventBus() : owned_(std::in_place), queue_(*owned_) {}
-    explicit EventBus(EventQueue& queue) noexcept : queue_(queue) {}
+    EventBus() : m_owned(std::in_place), m_queue(*m_owned) {}
+    explicit EventBus(EventQueue& queue) noexcept : m_queue(queue) {}
     EventBus(const EventBus&) = delete;
     EventBus& operator=(const EventBus&) = delete;
 
-    [[nodiscard]] EventQueue& queue() noexcept { return queue_; }
-    [[nodiscard]] const EventQueue& queue() const noexcept { return queue_; }
+    [[nodiscard]] EventQueue& Queue() noexcept { return m_queue; }
+    [[nodiscard]] const EventQueue& Queue() const noexcept { return m_queue; }
 
-    template <class Event, auto Candidate, class Type> [[nodiscard]] EventSubscription connect(Type& instance) {
-        const auto id = queue_.attach<Event>([&instance](const Event& ev) { std::invoke(Candidate, instance, ev); },
-                                             {&tag<Candidate>, &instance});
-        return {queue_, id};
+    template <class Event, auto Candidate, class Type> [[nodiscard]] EventSubscription Connect(Type& instance) {
+        const auto id = m_queue.Attach<Event>([&instance](const Event& ev) { std::invoke(Candidate, instance, ev); },
+                                              {&kTag<Candidate>, &instance});
+        return {m_queue, id};
     }
 
-    template <class Event, auto Candidate> [[nodiscard]] EventSubscription connect() {
+    template <class Event, auto Candidate> [[nodiscard]] EventSubscription Connect() {
         const auto id =
-            queue_.attach<Event>([](const Event& ev) { std::invoke(Candidate, ev); }, {&tag<Candidate>, nullptr});
-        return {queue_, id};
+            m_queue.Attach<Event>([](const Event& ev) { std::invoke(Candidate, ev); }, {&kTag<Candidate>, nullptr});
+        return {m_queue, id};
     }
 
-    template <class Event, auto Candidate, class Type> void disconnect(Type& instance) {
-        queue_.disconnect<Event>({&tag<Candidate>, &instance});
+    template <class Event, auto Candidate, class Type> void Disconnect(Type& instance) {
+        m_queue.Disconnect<Event>({&kTag<Candidate>, &instance});
     }
 
-    template <class Event, auto Candidate> void disconnect() { queue_.disconnect<Event>({&tag<Candidate>, nullptr}); }
+    template <class Event, auto Candidate> void Disconnect() { m_queue.Disconnect<Event>({&kTag<Candidate>, nullptr}); }
 
-    template <class Event, auto Candidate, class Type> void connect_scoped(ConnectionGroup& group, Type& instance) {
-        group.add(connect<Event, Candidate>(instance));
+    template <class Event, auto Candidate, class Type> void ConnectScoped(ConnectionGroup& group, Type& instance) {
+        group.Add(Connect<Event, Candidate>(instance));
     }
 
-    template <class Event> [[nodiscard]] EventSubscription subscribe(std::function<void(const Event&)> fn) {
-        return {queue_, queue_.subscribe<Event>(std::move(fn))};
+    template <class Event> [[nodiscard]] EventSubscription Subscribe(std::function<void(const Event&)> fn) {
+        return {m_queue, m_queue.Subscribe<Event>(std::move(fn))};
     }
 
-    template <class Event, class... Args> void emit(Args&&... args) {
-        queue_.emplace<Event>(std::forward<Args>(args)...);
+    template <class Event, class... Args> void Emit(Args&&... args) {
+        m_queue.emplace<Event>(std::forward<Args>(args)...);
     }
 
-    template <class Event> void reserve(usize capacity) { queue_.reserve<Event>(capacity); }
-    template <class Event, class... Args> void trigger(Args&&... args) {
-        queue_.trigger<Event>(std::forward<Args>(args)...);
+    template <class Event> void reserve(usize capacity) { m_queue.reserve<Event>(capacity); }
+    template <class Event, class... Args> void Trigger(Args&&... args) {
+        m_queue.Trigger<Event>(std::forward<Args>(args)...);
     }
 
-    template <class Event> void flush_type() { queue_.flush_type<Event>(); }
-    void flush() { queue_.flush(); }
-    void clear() { queue_.clear(); }
+    template <class Event> void FlushType() { m_queue.FlushType<Event>(); }
+    void Flush() { m_queue.Flush(); }
+    void clear() { m_queue.clear(); }
 
 private:
-    template <auto Candidate> static constexpr char tag{};
-    Opt<EventQueue> owned_;
-    EventQueue& queue_;
+    template <auto Candidate> static constexpr char kTag{};
+    Opt<EventQueue> m_owned;
+    EventQueue& m_queue;
 };
 
 } // namespace sim

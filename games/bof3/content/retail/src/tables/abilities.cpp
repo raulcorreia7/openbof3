@@ -8,14 +8,14 @@
 namespace bof3::retail {
 namespace {
 
-void check_count(usize count) {
+void CheckCount(usize count) {
     if (count == 0 || count > 256) throw std::runtime_error("invalid ability count for byte indices");
 }
 
 } // namespace
 
-AbilityTable parse_abilities(wire::Bytes payload, usize offset, usize count) {
-    check_count(count);
+AbilityTable ParseAbilities(wire::Bytes payload, usize offset, usize count) {
+    CheckCount(count);
     if (offset > payload.size() || count > (payload.size() - offset) / 20)
         throw std::runtime_error("truncated ability table");
     std::vector<Ability> rows(count);
@@ -31,16 +31,16 @@ AbilityTable parse_abilities(wire::Bytes payload, usize offset, usize count) {
     return {std::move(rows), {payload.begin(), payload.begin() + offset}, {payload.begin() + pos, payload.end()}};
 }
 
-wire::Buffer encode_abilities(const AbilityTable& table) {
-    check_count(table.rows.size());
+wire::Buffer EncodeAbilities(const AbilityTable& table) {
+    CheckCount(table.rows.size());
     auto bytes = table.prefix;
     for (const auto& row : table.rows) {
-        wire::append(bytes, row.name);
+        wire::Append(bytes, row.name);
         for (auto field : {row.flags, row.type, row.cost, row.power, row.elements, row.ability_flags})
             bytes.push_back(std::byte{field});
-        wire::append(bytes, row.reserved);
+        wire::Append(bytes, row.reserved);
     }
-    wire::append(bytes, table.suffix);
+    wire::Append(bytes, table.suffix);
     return bytes;
 }
 

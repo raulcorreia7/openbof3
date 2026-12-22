@@ -19,23 +19,23 @@ struct StubHost {
     void (*member_join)(void* user, u8 char_id){};
 };
 
-inline void run_frame(StubHost& h) noexcept {
+inline void RunFrame(StubHost& h) noexcept {
     h.dispatch_frame(h.user, h.cursor->mode);
 }
 
-inline void select_mode_enter_area(StubHost& h) noexcept {
+inline void SelectModeEnterArea(StubHost& h) noexcept {
     h.cursor->mode = 1u;
 }
 
-inline void mode_enter_area(StubHost& h) noexcept {
+inline void ModeEnterArea(StubHost& h) noexcept {
     h.cursor->mode = 2u;
 }
 
-inline void mode_run(StubHost& h) noexcept {
+inline void ModeRun(StubHost& h) noexcept {
     h.dispatch_state(h.user, h.cursor->step);
 }
 
-inline void set_party_young_trio(StubHost& h) noexcept {
+inline void SetPartyYoungTrio(StubHost& h) noexcept {
     h.load_party_archives(h.user, kCharRyuYoung, 1u, kCharRei, 0);
     h.set_party_size(h.user, 0u);
     h.member_join(h.user, kCharRyuYoung);
@@ -43,12 +43,12 @@ inline void set_party_young_trio(StubHost& h) noexcept {
     h.member_join(h.user, kCharRei);
 }
 
-inline i8 test_trigger_none(i32 /*x*/, i32 /*y*/) noexcept {
+inline i8 TestTriggerNone(i32 /*x*/, i32 /*y*/) noexcept {
     return 0;
 }
 
-inline void try_debug_spawn(u16 pressed, u8 (*find_free)(void*), void (*mark_spawned)(void*, u8, u8),
-                            void* user) noexcept {
+inline void TryDebugSpawn(u16 pressed, u8 (*find_free)(void*), void (*mark_spawned)(void*, u8, u8),
+                          void* user) noexcept {
     if ((pressed & kPadR1) == 0u) {
         return;
     }

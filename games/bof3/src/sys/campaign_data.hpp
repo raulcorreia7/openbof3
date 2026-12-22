@@ -39,7 +39,7 @@ struct CampaignData {
     Progression progression{};
     u32 encounter_percent{100};
     std::optional<EscapeBonuses> escape_bonuses;
-    io::vfs media;
+    io::Vfs media;
     // Optional opt-in story preview: a selected pack with dialogue.toml and its
     // localized text layers, validated during prepare and installed by the game.
     std::optional<DialoguePack> dialogue;
@@ -53,7 +53,7 @@ struct CampaignData {
     ~CampaignData();
 
     [[nodiscard]] static std::expected<CampaignData, std::string>
-    prepare(std::span<const std::string> paths, sim::SimWorld& world, sim::ModStateSnapshot state = {});
+    Prepare(std::span<const std::string> paths, sim::SimWorld& world, sim::ModStateSnapshot state = {});
 };
 
 } // namespace bof3

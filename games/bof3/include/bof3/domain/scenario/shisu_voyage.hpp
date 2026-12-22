@@ -18,21 +18,21 @@ struct BoatOps {
     u8 (*camera_moving)(void* user){};
 };
 
-inline bool has_all_shisu_ingredients(Host& h, const ShisuOps& ops) noexcept {
+inline bool HasAllShisuIngredients(Host& h, const ShisuOps& ops) noexcept {
     return ops.item_count(h.user, kItemCategoryItem, kItemShalySeed, 0) != 0u &&
            ops.item_count(h.user, kItemCategoryItem, kItemVinegar, 0) != 0u &&
            ops.item_count(h.user, kItemCategoryItem, kItemHorseradish, 0) != 0u &&
            ops.item_count(h.user, kItemCategoryItem, kItemMackerel, 0) != 0u;
 }
 
-inline void step_shisu_cook(Host& h) noexcept {
+inline void StepShisuCook(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 11u:
-        wait_message(h, kMsgMissingIngredients, 12u);
+        WaitMessage(h, kMsgMissingIngredients, 12u);
         break;
     case 12u:
         if (h.game_request(h.user) != kRequestMessage && h.vars->bytes[0] == 6u) {
-            finish_script_and_reset(h, true);
+            FinishScriptAndReset(h, true);
         }
         break;
     case 15u:
@@ -44,8 +44,8 @@ inline void step_shisu_cook(Host& h) noexcept {
         if (h.game_request(h.user) != kRequestMessage && h.vars->bytes[0] == 5u) {
             h.clear_script(h.user);
             h.set_flag(h.user, 9u);
-            h.vars->clear_except_choice();
-            return_to_start(h);
+            h.vars->ClearExceptChoice();
+            ReturnToStart(h);
         }
         break;
     default:
@@ -53,7 +53,7 @@ inline void step_shisu_cook(Host& h) noexcept {
     }
 }
 
-inline void step_shisu_ingredients(Host& h, const ShisuOps& ops) noexcept {
+inline void StepShisuIngredients(Host& h, const ShisuOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         if (h.game_request(h.user) != kRequestMessage) {
@@ -66,22 +66,22 @@ inline void step_shisu_ingredients(Host& h, const ShisuOps& ops) noexcept {
         if (h.vars->bytes[0] == 6u) {
             h.set_flag(h.user, 6u);
             h.clear_script(h.user);
-            h.vars->clear_except_choice();
-            return_to_start(h);
+            h.vars->ClearExceptChoice();
+            ReturnToStart(h);
         }
         break;
     case 10u:
         if (h.game_request(h.user) != kRequestMessage) {
-            h.cursor->sub_step = has_all_shisu_ingredients(h, ops) ? 15u : 11u;
+            h.cursor->sub_step = HasAllShisuIngredients(h, ops) ? 15u : 11u;
         }
         break;
     default:
-        step_shisu_cook(h);
+        StepShisuCook(h);
         break;
     }
 }
 
-inline void step_boat_voyage_fade(Host& h) noexcept {
+inline void StepBoatVoyageFade(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 3u:
         if (h.vars->bytes[0] == 2u) {
@@ -111,12 +111,12 @@ inline void step_boat_voyage_fade(Host& h) noexcept {
     }
 }
 
-inline void step_boat_voyage_early(Host& h, const BoatOps& ops) noexcept {
+inline void StepBoatVoyageEarly(Host& h, const BoatOps& ops) noexcept {
     if (h.cursor->sub_step == 4u && h.vars->bytes[0] == 1u) {
         ops.reset_camera_offset_y(h.user);
     }
     if (h.cursor->sub_step >= 3u) {
-        step_boat_voyage_fade(h);
+        StepBoatVoyageFade(h);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -150,7 +150,7 @@ inline void step_boat_voyage_early(Host& h, const BoatOps& ops) noexcept {
     }
 }
 
-inline void step_boat_voyage_end(Host& h) noexcept {
+inline void StepBoatVoyageEnd(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 13u:
         if (h.window_busy(h.user) == 0u) {
@@ -172,29 +172,29 @@ inline void step_boat_voyage_end(Host& h) noexcept {
             h.set_flag(h.user, 0u);
             h.set_flag(h.user, 4u);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) ^ kFlagScrollLock));
-            finish_script_and_reset(h, true);
+            FinishScriptAndReset(h, true);
         }
         break;
     case 0x32u:
-        wait_message(h, kMsgBoatA, 0x33u);
+        WaitMessage(h, kMsgBoatA, 0x33u);
         break;
     case 0x33u:
         if (h.game_request(h.user) != kRequestMessage) {
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     case 0x3Cu:
-        wait_message(h, kMsgBoatB, 0x33u);
+        WaitMessage(h, kMsgBoatB, 0x33u);
         break;
     default:
         break;
     }
 }
 
-inline void step_boat_voyage_late(Host& h, const BoatOps& ops) noexcept {
+inline void StepBoatVoyageLate(Host& h, const BoatOps& ops) noexcept {
     if (h.cursor->sub_step >= 13u) {
-        step_boat_voyage_end(h);
+        StepBoatVoyageEnd(h);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -237,15 +237,15 @@ inline void step_boat_voyage_late(Host& h, const BoatOps& ops) noexcept {
     }
 }
 
-inline void step_boat_voyage(Host& h, const BoatOps& ops) noexcept {
+inline void StepBoatVoyage(Host& h, const BoatOps& ops) noexcept {
     if (h.cursor->sub_step <= 7u) {
-        step_boat_voyage_early(h, ops);
+        StepBoatVoyageEarly(h, ops);
     } else {
-        step_boat_voyage_late(h, ops);
+        StepBoatVoyageLate(h, ops);
     }
 }
 
-inline void step_boat_arrival(Host& h) noexcept {
+inline void StepBoatArrival(Host& h) noexcept {
     if (h.cursor->sub_step == 0u) {
         if (h.game_request(h.user) != kRequestMessage) {
             h.vars->bytes[0] = 1u;
@@ -255,7 +255,7 @@ inline void step_boat_arrival(Host& h) noexcept {
     } else if (h.cursor->sub_step == 1u && h.vars->bytes[0] == 3u) {
         h.set_flag(h.user, 5u);
         h.clear_script(h.user);
-        return_to_start(h);
+        ReturnToStart(h);
     }
 }
 

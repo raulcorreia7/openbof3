@@ -58,10 +58,10 @@ struct ViewportCanvas {
     f32 logical_width = kVirtualCanvasWidthPx;
     f32 logical_height = kVirtualCanvasHeightPx;
 
-    [[nodiscard]] constexpr f32 x(f32 px) const noexcept { return origin_x + (px / logical_width) * width; }
-    [[nodiscard]] constexpr f32 y(f32 py) const noexcept { return origin_y + (py / logical_height) * height; }
-    [[nodiscard]] constexpr f32 w(f32 pw) const noexcept { return (pw / logical_width) * width; }
-    [[nodiscard]] constexpr f32 h(f32 ph) const noexcept { return (ph / logical_height) * height; }
+    [[nodiscard]] constexpr f32 X(f32 px) const noexcept { return origin_x + (px / logical_width) * width; }
+    [[nodiscard]] constexpr f32 Y(f32 py) const noexcept { return origin_y + (py / logical_height) * height; }
+    [[nodiscard]] constexpr f32 W(f32 pw) const noexcept { return (pw / logical_width) * width; }
+    [[nodiscard]] constexpr f32 H(f32 ph) const noexcept { return (ph / logical_height) * height; }
     [[nodiscard]] constexpr f32 CenterX() const noexcept { return logical_width * 0.5f; }
     [[nodiscard]] constexpr f32 CenterY() const noexcept { return logical_height * 0.5f; }
 };

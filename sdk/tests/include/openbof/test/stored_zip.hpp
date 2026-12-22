@@ -10,7 +10,7 @@
 namespace openbof::test {
 
 // Store small synthetic archives without a dependency on a ZIP writer.
-inline u32 crc32_bytes(StrView data) noexcept {
+inline u32 Crc32Bytes(StrView data) noexcept {
     u32 crc = 0xFFFF'FFFFu;
     for (const char ch : data) {
         crc ^= static_cast<u8>(ch);
@@ -22,7 +22,7 @@ inline u32 crc32_bytes(StrView data) noexcept {
     return ~crc;
 }
 
-inline void write_stored_zip(const std::filesystem::path& path, const std::vector<std::pair<Str, Str>>& files) {
+inline void WriteStoredZip(const std::filesystem::path& path, const std::vector<std::pair<Str, Str>>& files) {
     std::vector<u8> out;
     auto push16 = [&](u16 v) {
         out.push_back(static_cast<u8>(v & 0xFFu));
@@ -48,7 +48,7 @@ inline void write_stored_zip(const std::filesystem::path& path, const std::vecto
 
     for (const auto& [name, content] : files) {
         const auto offset = static_cast<u32>(out.size());
-        const u32 crc = crc32_bytes(content);
+        const u32 crc = Crc32Bytes(content);
         const auto sz = static_cast<u32>(content.size());
         push32(0x0403'4B50u); // Local file header signature
         push16(20u);          // Version needed

@@ -10,10 +10,10 @@ public:
     AllocationCounter(const AllocationCounter&) = delete;
     AllocationCounter& operator=(const AllocationCounter&) = delete;
 
-    [[nodiscard]] core::u64 finish() const noexcept;
+    [[nodiscard]] core::u64 Finish() const noexcept;
 
 private:
-    core::u64 baseline_;
+    core::u64 m_baseline;
 };
 
 } // namespace fixtures

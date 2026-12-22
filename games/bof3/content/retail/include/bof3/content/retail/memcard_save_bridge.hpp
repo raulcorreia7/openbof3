@@ -20,11 +20,10 @@ inline constexpr std::string_view kMemCardLegacySectionNamespace = "ps1.memcard.
 // Validates a 128 KiB PS1 card image and imports all single/multi-block saves into a SaveArchive.
 // Each imported slot carries a SectionKind::LegacyImport section recording its original slot metadata.
 [[nodiscard]] std::expected<io::SaveArchive, std::string>
-import_memcard_to_archive(std::span<const std::byte> card, std::string_view profile_id = "memcard");
+ImportMemcardToArchive(std::span<const std::byte> card, std::string_view profile_id = "memcard");
 
 // Formats a blank 128 KiB PS1 card image and writes every slot from archive.
 // Fails explicitly if any slot exceeds 122880 bytes or total required blocks exceed 15.
-[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
-export_archive_to_memcard(const io::SaveArchive& archive);
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string> ExportArchiveToMemcard(const io::SaveArchive& archive);
 
 } // namespace bof3::retail

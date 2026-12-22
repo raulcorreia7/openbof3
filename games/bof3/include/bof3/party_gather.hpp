@@ -37,9 +37,9 @@ struct PartyGather {
         origin = at;
     }
 
-    void stop() noexcept { active = false; }
+    void Stop() noexcept { active = false; }
 
-    [[nodiscard]] Plan advance(const State& s) const noexcept {
+    [[nodiscard]] Plan Advance(const State& s) const noexcept {
         if (!active || s.count == 0) return {};
         if (mode == Mode::Drop) {
             if (slot && !s.previous_ready) return {};

@@ -45,7 +45,7 @@ struct TriggerEffect {
     bool door_sound = false;
     bool switch_entry = false;
 
-    [[nodiscard]] constexpr bool active() const noexcept {
+    [[nodiscard]] constexpr bool Active() const noexcept {
         return blocks_step || script_active || scene != 0u || warp_area != 0u || set_flag != 0u || clear_flag != 0u ||
                event_flag != 0u || message_id != kNoMessage;
     }
@@ -106,7 +106,7 @@ struct FieldTrigger {
     TriggerExtraRule extra = TriggerExtraRule::None;
     TriggerEffect effect{};
 
-    [[nodiscard]] bool matches(Vec2 pos, const TriggerContext& ctx) const noexcept;
+    [[nodiscard]] bool Matches(Vec2 pos, const TriggerContext& ctx) const noexcept;
 };
 
 struct TriggerHit {
@@ -114,26 +114,26 @@ struct TriggerHit {
     Vec2 position{0.0f, 0.0f};
 };
 
-[[nodiscard]] Opt<u32> parse_area_index(StrView area_id) noexcept;
-[[nodiscard]] u64 chapter_flag_mask(const FieldStory& story, u32 chapter) noexcept;
+[[nodiscard]] Opt<u32> ParseAreaIndex(StrView area_id) noexcept;
+[[nodiscard]] u64 ChapterFlagMask(const FieldStory& story, u32 chapter) noexcept;
 
 // Returns the immutable native trigger table covering all chapters SCENA00..SCENA19.
-[[nodiscard]] std::span<const FieldTrigger> all_chapter_triggers() noexcept;
+[[nodiscard]] std::span<const FieldTrigger> AllChapterTriggers() noexcept;
 
 // Populates EnTT FieldTrigger entities in world.registry() for (chapter, area_id).
-void spawn_area_triggers(sim::SimWorld& world, u32 chapter, u32 area_id);
+void SpawnAreaTriggers(sim::SimWorld& world, u32 chapter, u32 area_id);
 
 // Evaluates triggers for (chapter, area_id, phase) directly at a single tile coordinate.
-[[nodiscard]] TriggerEffect evaluate_trigger_point(u32 chapter, u32 area_id, TriggerPhase phase, Vec2 pos,
-                                                   const TriggerContext& ctx) noexcept;
+[[nodiscard]] TriggerEffect EvaluateTriggerPoint(u32 chapter, u32 area_id, TriggerPhase phase, Vec2 pos,
+                                                 const TriggerContext& ctx) noexcept;
 
 // Evaluates a continuous movement segment [from, to] against spawned EnTT FieldTrigger entities,
 // sampling exact half-cell lattice crossings (zero heap allocations).
-[[nodiscard]] Opt<TriggerHit> probe_field_triggers(const sim::SimWorld& world, Vec2 from, Vec2 to,
-                                                   const TriggerContext& ctx) noexcept;
+[[nodiscard]] Opt<TriggerHit> ProbeFieldTriggers(const sim::SimWorld& world, Vec2 from, Vec2 to,
+                                                 const TriggerContext& ctx) noexcept;
 
 // Evaluates spawned CellInteract EnTT FieldTrigger entities at integer cell (cx, cy).
-[[nodiscard]] Opt<TriggerEffect> probe_cell_triggers(const sim::SimWorld& world, u32 cell_x, u32 cell_y,
-                                                     const TriggerContext& ctx) noexcept;
+[[nodiscard]] Opt<TriggerEffect> ProbeCellTriggers(const sim::SimWorld& world, u32 cell_x, u32 cell_y,
+                                                   const TriggerContext& ctx) noexcept;
 
 } // namespace bof3

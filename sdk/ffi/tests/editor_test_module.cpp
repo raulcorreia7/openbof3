@@ -17,7 +17,7 @@ struct EditorTestSnapshot {
     f32 pos_y = 0.25f;
 };
 
-bool test_on_load(const EngineServices* services, bool is_reload) {
+bool TestOnLoad(const EngineServices* services, bool is_reload) {
     if (!engine_validate_services_abi(services)) return false;
     auto* state =
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
@@ -32,14 +32,14 @@ bool test_on_load(const EngineServices* services, bool is_reload) {
     return true;
 }
 
-void test_on_unload(const EngineServices* services, bool is_reload) {
+void TestOnUnload(const EngineServices* services, bool is_reload) {
     if (services && services->log_write) {
         services->log_write(ENGINE_LOG_CHANNEL_GAME, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<u32>(__LINE__),
                             is_reload ? "editor_test_module reloading" : "editor_test_module unloaded");
     }
 }
 
-void test_on_tick(const EngineServices* services, f64 dt) {
+void TestOnTick(const EngineServices* services, f64 dt) {
     auto* state =
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
     if (!state) return;
@@ -57,7 +57,7 @@ void test_on_tick(const EngineServices* services, f64 dt) {
     }
 }
 
-void test_on_render_extract(const EngineServices* services, f64) {
+void TestOnRenderExtract(const EngineServices* services, f64) {
     auto* state =
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
     if (!state || !services->draw_2d) return;
@@ -73,7 +73,7 @@ void test_on_render_extract(const EngineServices* services, f64) {
     (void)services->draw_2d(services->host, &list);
 }
 
-bool test_serialize_state(const EngineServices* services, const EngineStateWriter* writer) {
+bool TestSerializeState(const EngineServices* services, const EngineStateWriter* writer) {
     if (!services || !writer || !writer->write) return false;
     auto* state =
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
@@ -82,7 +82,7 @@ bool test_serialize_state(const EngineServices* services, const EngineStateWrite
     return writer->write(writer->ctx, 1u, &snap, sizeof(snap));
 }
 
-bool test_deserialize_state(const EngineServices* services, const EngineStateView* view) {
+bool TestDeserializeState(const EngineServices* services, const EngineStateView* view) {
     if (!services || !view || !view->data || view->schema_version != 1u || view->size != sizeof(EditorTestSnapshot)) {
         return false;
     }
@@ -103,13 +103,13 @@ const GameModuleApi kEditorTestModuleApi{
     ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER,
     "editor.test.module",
     "1.0.0",
-    &test_on_load,
+    &TestOnLoad,
     nullptr,
-    &test_on_unload,
-    &test_on_tick,
-    &test_on_render_extract,
-    &test_serialize_state,
-    &test_deserialize_state,
+    &TestOnUnload,
+    &TestOnTick,
+    &TestOnRenderExtract,
+    &TestSerializeState,
+    &TestDeserializeState,
 };
 
 } // namespace

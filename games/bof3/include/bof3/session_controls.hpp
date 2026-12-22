@@ -20,23 +20,23 @@ struct SessionControls {
     StoryBindings story;
     CombatBindings combat;
 
-    [[nodiscard]] bool valid() const noexcept {
-        return input.valid() && menu.valid() && field.valid() && story.valid() && combat.valid();
+    [[nodiscard]] bool Valid() const noexcept {
+        return input.Valid() && menu.Valid() && field.Valid() && story.Valid() && combat.Valid();
     }
 
     // One inventory composed from each domain for registry setup, tick binding, shutdown and disc fixtures.
-    [[nodiscard]] auto resources(this auto& self) noexcept {
-        return std::tuple_cat(self.menu.resources(), self.field.resources(), self.story.resources(),
-                              self.combat.resources());
+    [[nodiscard]] auto Resources(this auto& self) noexcept {
+        return std::tuple_cat(self.menu.Resources(), self.field.Resources(), self.story.Resources(),
+                              self.combat.Resources());
     }
 
-    void visit(this auto& self, auto&& use) {
-        std::apply([&](auto&... members) { (use(members), ...); }, self.resources());
+    void Visit(this auto& self, auto&& use) {
+        std::apply([&](auto&... members) { (use(members), ...); }, self.Resources());
     }
 
-    static void for_each_resource(auto&& use) {
+    static void ForEachResource(auto&& use) {
         SessionControls bindings{};
-        bindings.visit([&]<typename T>(T*) { use.template operator()<std::remove_const_t<T>>(); });
+        bindings.Visit([&]<typename T>(T*) { use.template operator()<std::remove_const_t<T>>(); });
     }
 };
 

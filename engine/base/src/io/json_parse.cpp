@@ -8,31 +8,31 @@ namespace core::json {
 
 namespace {
 
-[[nodiscard]] Expected<Value, Str> convert_element(simdjson::dom::element elem, usize depth);
+[[nodiscard]] Expected<Value, Str> ConvertElement(simdjson::dom::element elem, usize depth);
 
-[[nodiscard]] Expected<Value, Str> convert_array(simdjson::dom::array arr, usize depth) {
+[[nodiscard]] Expected<Value, Str> ConvertArray(simdjson::dom::array arr, usize depth) {
     Value::Array out;
     out.reserve(arr.size());
     for (const simdjson::dom::element item : arr) {
-        auto parsed = convert_element(item, depth + 1u);
+        auto parsed = ConvertElement(item, depth + 1u);
         if (!parsed) return std::unexpected(std::move(parsed.error()));
         out.push_back(std::move(*parsed));
     }
     return Value{std::move(out)};
 }
 
-[[nodiscard]] Expected<Value, Str> convert_object(simdjson::dom::object obj, usize depth) {
+[[nodiscard]] Expected<Value, Str> ConvertObject(simdjson::dom::object obj, usize depth) {
     Value::Object out;
     out.reserve(obj.size());
     for (const auto entry : obj) {
-        auto parsed = convert_element(entry.value, depth + 1u);
+        auto parsed = ConvertElement(entry.value, depth + 1u);
         if (!parsed) return std::unexpected(std::move(parsed.error()));
         out.emplace_back(Str{entry.key}, std::move(*parsed));
     }
     return Value{std::move(out)};
 }
 
-[[nodiscard]] Expected<Value, Str> convert_element(simdjson::dom::element elem, usize depth) {
+[[nodiscard]] Expected<Value, Str> ConvertElement(simdjson::dom::element elem, usize depth) {
     if (depth > kMaxParseDepth) {
         return std::unexpected(Str{"json nesting depth exceeds limit"});
     }
@@ -50,9 +50,9 @@ namespace {
     case simdjson::dom::element_type::STRING:
         return Value{Str{StrView{elem}}};
     case simdjson::dom::element_type::ARRAY:
-        return convert_array(simdjson::dom::array{elem}, depth);
+        return ConvertArray(simdjson::dom::array{elem}, depth);
     case simdjson::dom::element_type::OBJECT:
-        return convert_object(simdjson::dom::object{elem}, depth);
+        return ConvertObject(simdjson::dom::object{elem}, depth);
     case simdjson::dom::element_type::BIGINT:
         return std::unexpected(Str{"bigint json values are not supported"});
     }
@@ -61,16 +61,16 @@ namespace {
 
 } // namespace
 
-bool Value::is_number() const noexcept {
-    return is_int() || is_uint() || std::holds_alternative<f64>(data);
+bool Value::IsNumber() const noexcept {
+    return IsInt() || IsUint() || std::holds_alternative<f64>(data);
 }
 
-Opt<bool> Value::as_bool() const noexcept {
+Opt<bool> Value::AsBool() const noexcept {
     if (const auto* v = std::get_if<bool>(&data)) return *v;
     return std::nullopt;
 }
 
-Opt<i64> Value::as_i64() const noexcept {
+Opt<i64> Value::AsI64() const noexcept {
     if (const auto* v = std::get_if<i64>(&data)) return *v;
     if (const auto* u = std::get_if<u64>(&data)) {
         if (*u <= static_cast<u64>(std::numeric_limits<i64>::max())) {
@@ -80,7 +80,7 @@ Opt<i64> Value::as_i64() const noexcept {
     return std::nullopt;
 }
 
-Opt<u64> Value::as_u64() const noexcept {
+Opt<u64> Value::AsU64() const noexcept {
     if (const auto* u = std::get_if<u64>(&data)) return *u;
     if (const auto* v = std::get_if<i64>(&data)) {
         if (*v >= 0) return static_cast<u64>(*v);
@@ -88,34 +88,34 @@ Opt<u64> Value::as_u64() const noexcept {
     return std::nullopt;
 }
 
-Opt<f64> Value::as_f64() const noexcept {
+Opt<f64> Value::AsF64() const noexcept {
     if (const auto* f = std::get_if<f64>(&data)) return *f;
     if (const auto* v = std::get_if<i64>(&data)) return static_cast<f64>(*v);
     if (const auto* u = std::get_if<u64>(&data)) return static_cast<f64>(*u);
     return std::nullopt;
 }
 
-Opt<StrView> Value::as_string() const noexcept {
+Opt<StrView> Value::AsString() const noexcept {
     if (const auto* s = std::get_if<Str>(&data)) return StrView{*s};
     return std::nullopt;
 }
 
-const Value::Array* Value::as_array() const noexcept {
+const Value::Array* Value::AsArray() const noexcept {
     return std::get_if<Array>(&data);
 }
 
-const Value::Object* Value::as_object() const noexcept {
+const Value::Object* Value::AsObject() const noexcept {
     return std::get_if<Object>(&data);
 }
 
 const Value* Value::find(StrView key) const noexcept {
-    const auto* obj = as_object();
+    const auto* obj = AsObject();
     if (obj == nullptr) return nullptr;
     const auto it = std::ranges::find_if(*obj, [key](const auto& entry) { return entry.first == key; });
     return it == obj->end() ? nullptr : &it->second;
 }
 
-Expected<Value, Str> parse_text(StrView text) {
+Expected<Value, Str> ParseText(StrView text) {
     if (text.empty()) {
         return std::unexpected(Str{"json input is empty"});
     }
@@ -126,7 +126,7 @@ Expected<Value, Str> parse_text(StrView text) {
     if (ec != simdjson::SUCCESS) {
         return std::unexpected(Str{simdjson::error_message(ec)});
     }
-    return convert_element(root, 0u);
+    return ConvertElement(root, 0u);
 }
 
 } // namespace core::json

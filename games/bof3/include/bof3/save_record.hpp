@@ -14,18 +14,18 @@ struct SaveRecord {
     enum class Sound : u8 { Corrupt, Stereo, Mono };
     enum class Restore : u8 { Wait, SavedControls, DefaultControls };
 
-    [[nodiscard]] static constexpr u16 checksum(std::span<const u8> payload) noexcept {
+    [[nodiscard]] static constexpr u16 Checksum(std::span<const u8> payload) noexcept {
         return static_cast<u16>(std::accumulate(payload.begin(), payload.end(), u32{}));
     }
 
-    [[nodiscard]] static constexpr Sound verify_payload(std::span<const u8> payload, u16 stored, bool mono) noexcept {
-        if (checksum(payload) != stored) return Sound::Corrupt;
+    [[nodiscard]] static constexpr Sound VerifyPayload(std::span<const u8> payload, u16 stored, bool mono) noexcept {
+        if (Checksum(payload) != stored) return Sound::Corrupt;
         return mono ? Sound::Mono : Sound::Stereo;
     }
 
     // The last fade tick still waits. Start held on the restore tick affects
     // the next read, since controls are selected before the window redraw.
-    [[nodiscard]] static constexpr Restore restore_controls(u32 remaining, bool reset) noexcept {
+    [[nodiscard]] static constexpr Restore RestoreControls(u32 remaining, bool reset) noexcept {
         if (remaining) return Restore::Wait;
         return reset ? Restore::DefaultControls : Restore::SavedControls;
     }
@@ -37,11 +37,11 @@ struct SaveRecord {
 
     // Save names use NUL padding. Rei has an alternate portrait in all but
     // two character archives, independently of his field position.
-    static constexpr void original_summary(Summary summary, u32 archive) noexcept {
+    static constexpr void OriginalSummary(Summary summary, u32 archive) noexcept {
         std::ranges::fill(std::ranges::find(summary.name, 0), summary.name.end(), 0);
-        constexpr u8 rei = 4;
-        constexpr u8 alternate = 11;
-        if (archive != 5 && archive != 12) std::ranges::replace(summary.portraits, rei, alternate);
+        constexpr u8 kRei = 4;
+        constexpr u8 kAlternate = 11;
+        if (archive != 5 && archive != 12) std::ranges::replace(summary.portraits, kRei, kAlternate);
     }
 
     struct Slot {
@@ -49,13 +49,13 @@ struct SaveRecord {
         bool append{};
     };
 
-    [[nodiscard]] static constexpr Slot build(std::span<const u8> payload, u32 row, u32 count) noexcept {
-        return {checksum(payload), row == count};
+    [[nodiscard]] static constexpr Slot Build(std::span<const u8> payload, u32 row, u32 count) noexcept {
+        return {Checksum(payload), row == count};
     }
 
-    decltype(&original_summary) summarize{original_summary};
-    decltype(&verify_payload) verify{verify_payload};
-    decltype(&restore_controls) restore{restore_controls};
+    decltype(&OriginalSummary) summarize{OriginalSummary};
+    decltype(&VerifyPayload) verify{VerifyPayload};
+    decltype(&RestoreControls) restore{RestoreControls};
     u32 confirmation_ticks{60};
 };
 

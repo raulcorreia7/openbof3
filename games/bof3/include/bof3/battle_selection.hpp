@@ -72,24 +72,24 @@ struct BattleSelection {
     using OrderFn = usize (*)(const State&, std::span<u8>, const BattleSelection&) noexcept;
     using MemberFn = CommandMember (*)(const State&, std::span<const u8>, usize, u8) noexcept;
 
-    [[nodiscard]] static const Combatant* member_at(const State& state, u8 slot) noexcept {
+    [[nodiscard]] static const Combatant* MemberAt(const State& state, u8 slot) noexcept {
         return static_cast<usize>(slot) < state.party.size() ? &state.party[static_cast<usize>(slot)] : nullptr;
     }
 
-    [[nodiscard]] static const Combatant* enemy_at(const State& state, u8 index) noexcept {
+    [[nodiscard]] static const Combatant* EnemyAt(const State& state, u8 index) noexcept {
         return static_cast<usize>(index) < state.enemies.size() ? &state.enemies[static_cast<usize>(index)] : nullptr;
     }
 
-    [[nodiscard]] static bool blocked_default(const State& state, u8 slot) noexcept {
+    [[nodiscard]] static bool BlockedDefault(const State& state, u8 slot) noexcept {
         if (slot < kPartySlots) {
-            const Combatant* member = member_at(state, slot);
+            const Combatant* member = MemberAt(state, slot);
             return !member || !member->present || (member->status & kStatusKo) != 0u;
         }
-        const Combatant* enemy = enemy_at(state, static_cast<u8>(slot - kEnemyBase));
+        const Combatant* enemy = EnemyAt(state, static_cast<u8>(slot - kEnemyBase));
         return !enemy || !enemy->present || (enemy->status & kStatusKo) != 0u;
     }
 
-    [[nodiscard]] static u8 target_next_default(const State& state, u8 start, const BattleSelection& rules) noexcept {
+    [[nodiscard]] static u8 TargetNextDefault(const State& state, u8 start, const BattleSelection& rules) noexcept {
         if (!rules.blocked) return kNone;
         if (start < kPartySlots) {
             for (u8 slot = start; slot < kPartySlots; ++slot) {
@@ -111,7 +111,7 @@ struct BattleSelection {
         return kNone;
     }
 
-    [[nodiscard]] static u8 target_prev_default(const State& state, u8 slot, const BattleSelection& rules) noexcept {
+    [[nodiscard]] static u8 TargetPrevDefault(const State& state, u8 slot, const BattleSelection& rules) noexcept {
         if (!rules.blocked) return kNone;
         if (slot < kPartySlots) {
             for (i8 index = static_cast<i8>(slot); index >= 0; --index) {
@@ -137,16 +137,16 @@ struct BattleSelection {
         return kNone;
     }
 
-    [[nodiscard]] static bool can_command_default(const State& state, u8 slot) noexcept {
+    [[nodiscard]] static bool CanCommandDefault(const State& state, u8 slot) noexcept {
         if (slot < kPartySlots) {
-            const Combatant* member = member_at(state, slot);
+            const Combatant* member = MemberAt(state, slot);
             if (!member || !member->present) return false;
             if ((member->status & kPartyCommandBlocked) != 0u) return false;
             if (state.action_lock != 0u && (member->action_flags & kActionSuppressionExempt) == 0u) return false;
             if ((member->action_flags & kCommandBlockingActions) != 0u) return false;
             return state.surprise != kSurpriseParty && state.surprise != kSurpriseBoth;
         }
-        const Combatant* enemy = enemy_at(state, static_cast<u8>(slot - kEnemyBase));
+        const Combatant* enemy = EnemyAt(state, static_cast<u8>(slot - kEnemyBase));
         if (!enemy || !enemy->present) return false;
         if ((enemy->status & kEnemyCommandBlocked) != 0u) return false;
         if (state.action_lock != 0u && (enemy->action_flags & kActionSuppressionExempt) == 0u) return false;
@@ -154,23 +154,23 @@ struct BattleSelection {
         return state.surprise != kSurpriseEnemy && state.surprise != kSurpriseBoth;
     }
 
-    [[nodiscard]] static bool can_act_default(const State& state, u8 slot) noexcept {
+    [[nodiscard]] static bool CanActDefault(const State& state, u8 slot) noexcept {
         if (slot < kPartySlots) {
-            const Combatant* member = member_at(state, slot);
+            const Combatant* member = MemberAt(state, slot);
             if (!member || !member->present) return false;
             if ((member->status & kPartyActBlocked) != 0u) return false;
             if (state.action_lock != 0u && (member->action_flags & kActionSuppressionExempt) == 0u) return false;
             return state.surprise != kSurpriseParty && state.surprise != kSurpriseBoth;
         }
-        const Combatant* enemy = enemy_at(state, static_cast<u8>(slot - kEnemyBase));
+        const Combatant* enemy = EnemyAt(state, static_cast<u8>(slot - kEnemyBase));
         if (!enemy || !enemy->present) return false;
         if ((enemy->status & kEnemyActBlocked) != 0u) return false;
         if (state.action_lock != 0u && (enemy->action_flags & kActionSuppressionExempt) == 0u) return false;
         return state.surprise != kSurpriseEnemy && state.surprise != kSurpriseBoth;
     }
 
-    [[nodiscard]] static usize build_command_order_default(const State& state, std::span<u8> order,
-                                                           const BattleSelection& rules) noexcept {
+    [[nodiscard]] static usize BuildCommandOrderDefault(const State& state, std::span<u8> order,
+                                                        const BattleSelection& rules) noexcept {
         for (u8& slot : order) slot = kNone;
         if (!rules.can_command) return 0;
 
@@ -205,8 +205,8 @@ struct BattleSelection {
         return stored;
     }
 
-    [[nodiscard]] static CommandMember next_command_member_default(const State& state, std::span<const u8> order,
-                                                                   usize count, u8 member_index) noexcept {
+    [[nodiscard]] static CommandMember NextCommandMemberDefault(const State& state, std::span<const u8> order,
+                                                                usize count, u8 member_index) noexcept {
         usize index = count;
         u8 current = member_index;
         if (index < order.size()) {
@@ -224,15 +224,15 @@ struct BattleSelection {
         return {kNone, index, current, true};
     }
 
-    BlockedFn blocked{blocked_default};
-    TargetFn target_next{target_next_default};
-    TargetFn target_prev{target_prev_default};
-    EligibleFn can_command{can_command_default};
-    EligibleFn can_act{can_act_default};
-    OrderFn build_command_order{build_command_order_default};
-    MemberFn next_command_member{next_command_member_default};
+    BlockedFn blocked{BlockedDefault};
+    TargetFn target_next{TargetNextDefault};
+    TargetFn target_prev{TargetPrevDefault};
+    EligibleFn can_command{CanCommandDefault};
+    EligibleFn can_act{CanActDefault};
+    OrderFn build_command_order{BuildCommandOrderDefault};
+    MemberFn next_command_member{NextCommandMemberDefault};
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return blocked && target_next && target_prev && can_command && can_act && build_command_order &&
                next_command_member;
     }

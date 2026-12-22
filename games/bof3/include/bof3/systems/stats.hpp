@@ -62,7 +62,7 @@ struct BaseAttributes {
     f64 accuracy = kDefaultAccuracyPct;
 
     [[nodiscard]] f64 get(StatKind kind) const noexcept;
-    void set(StatKind kind, f64 value) noexcept;
+    void Set(StatKind kind, f64 value) noexcept;
 };
 
 // Tier 2: stat modifier usable either inline (in StatModifierList) or on a child entity.
@@ -96,7 +96,7 @@ struct ResolvedAttributes {
     u64 revision = 0u;
 
     [[nodiscard]] f64 get(StatKind kind) const noexcept;
-    void set(StatKind kind, f64 value) noexcept;
+    void Set(StatKind kind, f64 value) noexcept;
 };
 
 struct Vitals {
@@ -105,7 +105,7 @@ struct Vitals {
     f64 atb = 0.0;
     f64 atb_threshold = kDefaultAtbThreshold;
 
-    [[nodiscard]] constexpr bool alive() const noexcept { return hp > 0; }
+    [[nodiscard]] constexpr bool Alive() const noexcept { return hp > 0; }
 };
 
 // Optional registry.ctx() scaling policy applied when computing effective combat stats.
@@ -117,25 +117,25 @@ struct StatScalingConfig {
 constexpr core::StrID kStatsDirtyReactiveId{"bof3.systems.stats_dirty"};
 
 // Idempotently connects EnTT 4.0 reactive storages and StatModifier signals.
-void register_stat_reactors(entt::registry& reg);
+void RegisterStatReactors(entt::registry& reg);
 
 // Marks an actor entity for ResolvedAttributes recomputation on the next resolve pass.
-void mark_stats_dirty(entt::registry& reg, entt::entity entity);
+void MarkStatsDirty(entt::registry& reg, entt::entity entity);
 
 // Attaches a child-entity StatModifier targeting owner and returns the modifier entity.
-entt::entity attach_modifier(entt::registry& reg, entt::entity owner, const StatModifier& mod);
+entt::entity AttachModifier(entt::registry& reg, entt::entity owner, const StatModifier& mod);
 
 // Removes all inline and child-entity modifiers matching source_id from owner.
-void detach_modifiers_by_source(entt::registry& reg, entt::entity owner, core::StrID source_id);
+void DetachModifiersBySource(entt::registry& reg, entt::entity owner, core::StrID source_id);
 
 // Computes ResolvedAttributes for one entity without draining the dirty queue.
-[[nodiscard]] ResolvedAttributes compute_resolved_attributes(const entt::registry& reg, entt::entity entity);
+[[nodiscard]] ResolvedAttributes ComputeResolvedAttributes(const entt::registry& reg, entt::entity entity);
 
 // Evaluates a stat through the active StatScalingConfig curve (returns raw when uncapped).
-[[nodiscard]] i64 effective_stat_value(const entt::registry& reg, i64 raw_value);
+[[nodiscard]] i64 EffectiveStatValue(const entt::registry& reg, i64 raw_value);
 
 // Drains dirty entities in the reactive storage, updates ResolvedAttributes, clamps Vitals,
 // and returns the number of entities recomputed.
-usize resolve_dirty_stats(entt::registry& reg);
+usize ResolveDirtyStats(entt::registry& reg);
 
 } // namespace bof3::systems

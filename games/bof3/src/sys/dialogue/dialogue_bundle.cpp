@@ -16,9 +16,9 @@
 namespace bof3 {
 namespace {
 
-std::expected<DialogueStory, std::string> parse_owned(std::string_view source) {
+std::expected<DialogueStory, std::string> ParseOwned(std::string_view source) {
     try {
-        auto parsed = parse_dialogue(source);
+        auto parsed = ParseDialogue(source);
         if (!parsed) return std::unexpected(std::move(parsed.error()));
         return std::move(*parsed);
     } catch (const std::bad_alloc&) {
@@ -28,106 +28,106 @@ std::expected<DialogueStory, std::string> parse_owned(std::string_view source) {
     }
 }
 
-std::expected<std::string, std::string> read_source(const io::vfs& library, std::string_view path, usize max_bytes) {
-    auto source = io::read_text(library, path, max_bytes);
+std::expected<std::string, std::string> ReadSource(const io::Vfs& library, std::string_view path, usize max_bytes) {
+    auto source = io::ReadText(library, path, max_bytes);
     if (!source) {
-        return std::unexpected(std::string(path) + ": " + std::string(io::vfs_error_name(source.error())));
+        return std::unexpected(std::string(path) + ": " + std::string(io::VfsErrorName(source.error())));
     }
     return *source;
 }
 
-std::expected<void, std::string> preserve_named_state(const DialogueState& previous, DialogueState& next,
-                                                      const DialogueStory& story) {
+std::expected<void, std::string> PreserveNamedState(const DialogueState& previous, DialogueState& next,
+                                                    const DialogueStory& story) {
     std::vector<DialogueWrite> carry;
-    carry.reserve(previous.named_flags().size() + previous.named_variables().size());
-    for (const auto& entry : previous.named_flags()) {
-        if (!next.register_flag(entry.key)) return std::unexpected("dialogue: cannot preserve named flag");
+    carry.reserve(previous.NamedFlags().size() + previous.NamedVariables().size());
+    for (const auto& entry : previous.NamedFlags()) {
+        if (!next.RegisterFlag(entry.key)) return std::unexpected("dialogue: cannot preserve named flag");
         carry.push_back({.key = entry.key, .kind = DialogueValueKind::Flag, .flag = entry.value});
     }
-    for (const auto& entry : previous.named_variables()) {
-        if (!next.register_variable(entry.key)) return std::unexpected("dialogue: cannot preserve named variable");
+    for (const auto& entry : previous.NamedVariables()) {
+        if (!next.RegisterVariable(entry.key)) return std::unexpected("dialogue: cannot preserve named variable");
         carry.push_back({.value = entry.value, .key = entry.key, .kind = DialogueValueKind::Variable});
     }
-    next.register_story(story);
-    if (!carry.empty() && !next.commit(carry)) return std::unexpected("dialogue: cannot preserve named state");
+    next.RegisterStory(story);
+    if (!carry.empty() && !next.Commit(carry)) return std::unexpected("dialogue: cannot preserve named state");
     return {};
 }
 
 } // namespace
 
 DialogueBundle::DialogueBundle(ScenarioState& scenario, FlagStore& flags, u32 stock_flags, std::string_view locale)
-    : scenario_(&scenario), flags_(&flags), stock_flags_(stock_flags), locale_(locale) {}
+    : m_scenario(&scenario), m_flags(&flags), m_stock_flags(stock_flags), m_locale(locale) {}
 
 DialogueBundle::~DialogueBundle() = default;
 
 DialogueBundle::DialogueBundle(DialogueBundle&& other) noexcept
-    : scenario_(other.scenario_), flags_(other.flags_), stock_flags_(other.stock_flags_),
-      locale_(std::move(other.locale_)), resolver_(other.resolver_), resolver_user_(other.resolver_user_),
-      menu_(std::move(other.menu_)), idle_frame_(), story_(std::move(other.story_)), state_(std::move(other.state_)),
-      runner_(std::move(other.runner_)) {
-    other.scenario_ = nullptr;
-    other.flags_ = nullptr;
-    other.stock_flags_ = 0;
-    other.resolver_ = nullptr;
-    other.resolver_user_ = nullptr;
+    : m_scenario(other.m_scenario), m_flags(other.m_flags), m_stock_flags(other.m_stock_flags),
+      m_locale(std::move(other.m_locale)), m_resolver(other.m_resolver), m_resolver_user(other.m_resolver_user),
+      m_menu(std::move(other.m_menu)), m_idle_frame(), m_story(std::move(other.m_story)),
+      m_state(std::move(other.m_state)), m_runner(std::move(other.m_runner)) {
+    other.m_scenario = nullptr;
+    other.m_flags = nullptr;
+    other.m_stock_flags = 0;
+    other.m_resolver = nullptr;
+    other.m_resolver_user = nullptr;
 }
 
 DialogueBundle& DialogueBundle::operator=(DialogueBundle&& other) noexcept {
     if (this == &other) return *this;
-    runner_ = std::move(other.runner_);
-    state_ = std::move(other.state_);
-    story_ = std::move(other.story_);
-    menu_ = std::move(other.menu_);
-    idle_frame_ = DialogueFrame{};
-    scenario_ = other.scenario_;
-    flags_ = other.flags_;
-    stock_flags_ = other.stock_flags_;
-    locale_ = std::move(other.locale_);
-    resolver_ = other.resolver_;
-    resolver_user_ = other.resolver_user_;
-    other.scenario_ = nullptr;
-    other.flags_ = nullptr;
-    other.stock_flags_ = 0;
-    other.resolver_ = nullptr;
-    other.resolver_user_ = nullptr;
-    other.locale_.clear();
+    m_runner = std::move(other.m_runner);
+    m_state = std::move(other.m_state);
+    m_story = std::move(other.m_story);
+    m_menu = std::move(other.m_menu);
+    m_idle_frame = DialogueFrame{};
+    m_scenario = other.m_scenario;
+    m_flags = other.m_flags;
+    m_stock_flags = other.m_stock_flags;
+    m_locale = std::move(other.m_locale);
+    m_resolver = other.m_resolver;
+    m_resolver_user = other.m_resolver_user;
+    other.m_scenario = nullptr;
+    other.m_flags = nullptr;
+    other.m_stock_flags = 0;
+    other.m_resolver = nullptr;
+    other.m_resolver_user = nullptr;
+    other.m_locale.clear();
     return *this;
 }
 
-void DialogueBundle::set_text_resolver(TextResolver resolver, void* user) {
-    resolver_ = resolver;
-    resolver_user_ = user;
-    if (state_) state_->set_text_resolver(resolver_, resolver_user_);
-    if (runner_) (void)runner_->refresh();
+void DialogueBundle::SetTextResolver(TextResolver resolver, void* user) {
+    m_resolver = resolver;
+    m_resolver_user = user;
+    if (m_state) m_state->SetTextResolver(m_resolver, m_resolver_user);
+    if (m_runner) (void)m_runner->Refresh();
 }
 
-bool DialogueBundle::set_locale(std::string_view locale) {
+bool DialogueBundle::SetLocale(std::string_view locale) {
     std::string next(locale);
-    if (!story_ || !state_ || !runner_) {
-        locale_ = std::move(next);
+    if (!m_story || !m_state || !m_runner) {
+        m_locale = std::move(next);
         return true;
     }
     try {
-        auto next_runner = std::make_unique<DialogueRunner>(*story_, state_->context(next));
-        const DialogueCursor current = runner_->cursor();
+        auto next_runner = std::make_unique<DialogueRunner>(*m_story, m_state->Context(next));
+        const DialogueCursor current = m_runner->Cursor();
         const bool started = current.status != DialogueStatus::Empty;
-        if (started && !next_runner->resume(current)) return false;
-        DialogueMenu next_menu = menu_;
+        if (started && !next_runner->Resume(current)) return false;
+        DialogueMenu next_menu = m_menu;
         if (started) {
-            if (!next_menu.resume(next_runner->frame())) return false;
+            if (!next_menu.Resume(next_runner->Frame())) return false;
         } else {
-            next_menu.reset();
+            next_menu.Reset();
         }
-        locale_ = std::move(next);
-        runner_ = std::move(next_runner);
-        menu_ = std::move(next_menu);
+        m_locale = std::move(next);
+        m_runner = std::move(next_runner);
+        m_menu = std::move(next_menu);
         return true;
     } catch (const std::exception&) {
         return false;
     }
 }
 
-std::expected<void, std::string> DialogueBundle::install(DialogueStory candidate, const DialogueCursor* resume_at,
+std::expected<void, std::string> DialogueBundle::Install(DialogueStory candidate, const DialogueCursor* resume_at,
                                                          bool resume_current, std::string_view locale) {
     try {
         auto next_story = std::make_unique<DialogueStory>(std::move(candidate));
@@ -136,32 +136,32 @@ std::expected<void, std::string> DialogueBundle::install(DialogueStory candidate
         if (resume_at) {
             target = *resume_at;
             have_target = true;
-        } else if (resume_current && runner_) {
-            target = runner_->cursor();
+        } else if (resume_current && m_runner) {
+            target = m_runner->Cursor();
             have_target = target.status != DialogueStatus::Empty;
         }
 
-        auto next_state = std::make_unique<DialogueState>(*scenario_, *flags_, stock_flags_);
-        next_state->set_text_resolver(resolver_, resolver_user_);
-        if (resume_current && state_) {
-            if (auto preserved = preserve_named_state(*state_, *next_state, *next_story); !preserved) return preserved;
+        auto next_state = std::make_unique<DialogueState>(*m_scenario, *m_flags, m_stock_flags);
+        next_state->SetTextResolver(m_resolver, m_resolver_user);
+        if (resume_current && m_state) {
+            if (auto preserved = PreserveNamedState(*m_state, *next_state, *next_story); !preserved) return preserved;
         } else {
-            next_state->register_story(*next_story);
+            next_state->RegisterStory(*next_story);
         }
 
-        const std::string_view next_locale = locale.empty() ? std::string_view(locale_) : locale;
-        auto next_runner = std::make_unique<DialogueRunner>(*next_story, next_state->context(next_locale));
-        DialogueMenu next_menu = menu_;
-        next_menu.reset();
+        const std::string_view next_locale = locale.empty() ? std::string_view(m_locale) : locale;
+        auto next_runner = std::make_unique<DialogueRunner>(*next_story, next_state->Context(next_locale));
+        DialogueMenu next_menu = m_menu;
+        next_menu.Reset();
         if (have_target) {
-            if (!next_runner->resume(target)) return std::unexpected("dialogue: cursor cannot resume");
-            if (!next_menu.resume(next_runner->frame())) return std::unexpected("dialogue: cursor cannot present");
+            if (!next_runner->Resume(target)) return std::unexpected("dialogue: cursor cannot resume");
+            if (!next_menu.Resume(next_runner->Frame())) return std::unexpected("dialogue: cursor cannot present");
         }
-        if (!locale.empty()) locale_.assign(locale);
-        menu_ = std::move(next_menu);
-        runner_ = std::move(next_runner);
-        state_ = std::move(next_state);
-        story_ = std::move(next_story);
+        if (!locale.empty()) m_locale.assign(locale);
+        m_menu = std::move(next_menu);
+        m_runner = std::move(next_runner);
+        m_state = std::move(next_state);
+        m_story = std::move(next_story);
         return {};
     } catch (const std::bad_alloc&) {
         return std::unexpected("dialogue: out of memory");
@@ -170,57 +170,57 @@ std::expected<void, std::string> DialogueBundle::install(DialogueStory candidate
     }
 }
 
-std::expected<void, std::string> DialogueBundle::load_story(DialogueStory story, std::string_view locale) {
-    return install(std::move(story), nullptr, false, locale);
+std::expected<void, std::string> DialogueBundle::LoadStory(DialogueStory story, std::string_view locale) {
+    return Install(std::move(story), nullptr, false, locale);
 }
 
-std::expected<void, std::string> DialogueBundle::load_source(std::string_view source) {
-    auto story = parse_owned(source);
+std::expected<void, std::string> DialogueBundle::LoadSource(std::string_view source) {
+    auto story = ParseOwned(source);
     if (!story) return std::unexpected(std::move(story.error()));
-    return load_story(std::move(*story));
+    return LoadStory(std::move(*story));
 }
 
-std::expected<void, std::string> DialogueBundle::load(const io::vfs& library, std::string_view path, usize max_bytes) {
-    auto source = read_source(library, path, max_bytes);
+std::expected<void, std::string> DialogueBundle::Load(const io::Vfs& library, std::string_view path, usize max_bytes) {
+    auto source = ReadSource(library, path, max_bytes);
     if (!source) return std::unexpected(std::move(source.error()));
-    auto result = load_source(*source);
+    auto result = LoadSource(*source);
     if (!result) return std::unexpected(std::string(path) + ": " + result.error());
     return {};
 }
 
-std::expected<void, std::string> DialogueBundle::reload_story(DialogueStory story, const DialogueCursor* resume_at,
-                                                              std::string_view locale) {
-    return install(std::move(story), resume_at, true, locale);
+std::expected<void, std::string> DialogueBundle::ReloadStory(DialogueStory story, const DialogueCursor* resume_at,
+                                                             std::string_view locale) {
+    return Install(std::move(story), resume_at, true, locale);
 }
 
-std::expected<void, std::string> DialogueBundle::reload_source(std::string_view source,
-                                                               const DialogueCursor* resume_at) {
-    auto story = parse_owned(source);
+std::expected<void, std::string> DialogueBundle::ReloadSource(std::string_view source,
+                                                              const DialogueCursor* resume_at) {
+    auto story = ParseOwned(source);
     if (!story) return std::unexpected(std::move(story.error()));
-    return reload_story(std::move(*story), resume_at);
+    return ReloadStory(std::move(*story), resume_at);
 }
 
-std::expected<void, std::string> DialogueBundle::reload(const io::vfs& library, std::string_view path, usize max_bytes,
+std::expected<void, std::string> DialogueBundle::Reload(const io::Vfs& library, std::string_view path, usize max_bytes,
                                                         const DialogueCursor* resume_at) {
-    auto source = read_source(library, path, max_bytes);
+    auto source = ReadSource(library, path, max_bytes);
     if (!source) return std::unexpected(std::move(source.error()));
-    auto result = reload_source(*source, resume_at);
+    auto result = ReloadSource(*source, resume_at);
     if (!result) return std::unexpected(std::string(path) + ": " + result.error());
     return {};
 }
 
-std::expected<void, std::string> DialogueBundle::reset_story() {
-    if (!loaded() || !scenario_ || !flags_) return std::unexpected("dialogue: no narrative");
+std::expected<void, std::string> DialogueBundle::ResetStory() {
+    if (!Loaded() || !m_scenario || !m_flags) return std::unexpected("dialogue: no narrative");
     try {
-        auto next_state = std::make_unique<DialogueState>(*scenario_, *flags_, stock_flags_);
-        next_state->set_text_resolver(resolver_, resolver_user_);
-        next_state->register_story(*story_);
-        auto next_runner = std::make_unique<DialogueRunner>(*story_, next_state->context(locale_));
-        DialogueMenu next_menu = menu_;
-        next_menu.reset();
-        menu_ = std::move(next_menu);
-        runner_ = std::move(next_runner);
-        state_ = std::move(next_state);
+        auto next_state = std::make_unique<DialogueState>(*m_scenario, *m_flags, m_stock_flags);
+        next_state->SetTextResolver(m_resolver, m_resolver_user);
+        next_state->RegisterStory(*m_story);
+        auto next_runner = std::make_unique<DialogueRunner>(*m_story, next_state->Context(m_locale));
+        DialogueMenu next_menu = m_menu;
+        next_menu.Reset();
+        m_menu = std::move(next_menu);
+        m_runner = std::move(next_runner);
+        m_state = std::move(next_state);
         return {};
     } catch (const std::bad_alloc&) {
         return std::unexpected("dialogue: out of memory");

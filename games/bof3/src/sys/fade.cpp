@@ -4,7 +4,7 @@
 
 namespace bof3 {
 
-void FadeState::start(FadeKind fade_kind, u32 frames) noexcept {
+void FadeState::Start(FadeKind fade_kind, u32 frames) noexcept {
     kind = fade_kind;
     speed = 1.0f / static_cast<f32>(std::max(frames, 1u));
     is_white = (fade_kind == FadeKind::WhiteIn || fade_kind == FadeKind::WhiteOut);
@@ -23,7 +23,7 @@ void FadeState::start(FadeKind fade_kind, u32 frames) noexcept {
     }
 }
 
-void FadeState::step() noexcept {
+void FadeState::Step() noexcept {
     switch (kind) {
     case FadeKind::None:
         return;
@@ -40,11 +40,11 @@ void FadeState::step() noexcept {
     }
 }
 
-bool FadeState::idle() const noexcept {
+bool FadeState::Idle() const noexcept {
     return kind == FadeKind::None;
 }
 
-Vec4 FadeState::overlay_color() const noexcept {
+Vec4 FadeState::OverlayColor() const noexcept {
     if (alpha <= 0.0f) return {0.0f, 0.0f, 0.0f, 0.0f};
     const f32 c = is_white ? 1.0f : 0.0f;
     return {c, c, c, std::clamp(alpha, 0.0f, 1.0f)};

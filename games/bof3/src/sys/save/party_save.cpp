@@ -10,149 +10,149 @@
 namespace bof3 {
 namespace {
 
-using core::append_le;
-using core::append_record;
-using core::byte_reader;
-using core::read_record;
-using core::record_contract;
-using core::record_error;
+using core::AppendLe;
+using core::AppendRecord;
+using core::ByteReader;
+using core::ReadRecord;
+using core::RecordContract;
+using core::RecordError;
 
-static_assert(party_save_header_size == core::record_header_size);
+static_assert(kPartySaveHeaderSize == core::kRecordHeaderSize);
 
-constexpr usize min_member_bytes = 14u * sizeof(u64);
-constexpr usize min_stack_bytes = 2u * sizeof(u64);
-constexpr usize min_id_bytes = sizeof(u64);
+constexpr usize kMinMemberBytes = 14u * sizeof(u64);
+constexpr usize kMinStackBytes = 2u * sizeof(u64);
+constexpr usize kMinIdBytes = sizeof(u64);
 
-void append_i64(std::vector<byte>& out, i64 value) {
-    append_le<u64>(out, std::bit_cast<u64>(value));
+void AppendI64(std::vector<byte>& out, i64 value) {
+    AppendLe<u64>(out, std::bit_cast<u64>(value));
 }
 
-[[nodiscard]] bool read_i64(byte_reader& reader, i64& value) {
-    const auto bits = reader.le<u64>();
+[[nodiscard]] bool ReadI64(ByteReader& reader, i64& value) {
+    const auto bits = reader.Le<u64>();
     if (!bits) return false;
     value = std::bit_cast<i64>(*bits);
     return true;
 }
 
-void append_stats(std::vector<byte>& out, const CharacterStats& stats) {
-    append_i64(out, stats.hp);
-    append_i64(out, stats.ap);
-    append_i64(out, stats.strength);
-    append_i64(out, stats.defense);
-    append_i64(out, stats.agility);
-    append_i64(out, stats.intelligence);
-    append_i64(out, stats.level);
-    append_i64(out, stats.experience);
+void AppendStats(std::vector<byte>& out, const CharacterStats& stats) {
+    AppendI64(out, stats.hp);
+    AppendI64(out, stats.ap);
+    AppendI64(out, stats.strength);
+    AppendI64(out, stats.defense);
+    AppendI64(out, stats.agility);
+    AppendI64(out, stats.intelligence);
+    AppendI64(out, stats.level);
+    AppendI64(out, stats.experience);
 }
 
-[[nodiscard]] bool read_stats(byte_reader& reader, CharacterStats& stats) {
-    return read_i64(reader, stats.hp) && read_i64(reader, stats.ap) && read_i64(reader, stats.strength) &&
-           read_i64(reader, stats.defense) && read_i64(reader, stats.agility) && read_i64(reader, stats.intelligence) &&
-           read_i64(reader, stats.level) && read_i64(reader, stats.experience);
+[[nodiscard]] bool ReadStats(ByteReader& reader, CharacterStats& stats) {
+    return ReadI64(reader, stats.hp) && ReadI64(reader, stats.ap) && ReadI64(reader, stats.strength) &&
+           ReadI64(reader, stats.defense) && ReadI64(reader, stats.agility) && ReadI64(reader, stats.intelligence) &&
+           ReadI64(reader, stats.level) && ReadI64(reader, stats.experience);
 }
 
-void append_ids(std::vector<byte>& out, std::span<const StableID> ids) {
-    append_le<u64>(out, static_cast<u64>(ids.size()));
-    for (const auto id : ids) append_le<u64>(out, id);
+void AppendIds(std::vector<byte>& out, std::span<const StableID> ids) {
+    AppendLe<u64>(out, static_cast<u64>(ids.size()));
+    for (const auto id : ids) AppendLe<u64>(out, id);
 }
 
-[[nodiscard]] bool read_count(byte_reader& reader, usize minimum_bytes, usize& count) {
-    const auto encoded = reader.le<u64>();
+[[nodiscard]] bool ReadCount(ByteReader& reader, usize minimum_bytes, usize& count) {
+    const auto encoded = reader.Le<u64>();
     if (!encoded || minimum_bytes == 0) return false;
-    if (*encoded > reader.remaining() / minimum_bytes) return false;
+    if (*encoded > reader.Remaining() / minimum_bytes) return false;
     count = static_cast<usize>(*encoded);
     return true;
 }
 
-[[nodiscard]] bool read_ids(byte_reader& reader, std::vector<StableID>& ids) {
+[[nodiscard]] bool ReadIds(ByteReader& reader, std::vector<StableID>& ids) {
     usize count = 0;
-    if (!read_count(reader, min_id_bytes, count)) return false;
+    if (!ReadCount(reader, kMinIdBytes, count)) return false;
     ids.clear();
     ids.reserve(count);
     for (usize i = 0; i < count; ++i) {
-        const auto id = reader.le<u64>();
+        const auto id = reader.Le<u64>();
         if (!id) return false;
         ids.push_back(*id);
     }
     return true;
 }
 
-void append_member(std::vector<byte>& out, const PartyMember& member) {
-    append_le<u64>(out, member.id);
-    append_le<u64>(out, member.equipment.weapon);
-    append_ids(out, member.equipment.armor);
-    append_ids(out, member.equipment.accessories);
-    append_stats(out, member.stats);
-    append_i64(out, member.vitals.health);
-    append_i64(out, member.vitals.ability);
+void AppendMember(std::vector<byte>& out, const PartyMember& member) {
+    AppendLe<u64>(out, member.id);
+    AppendLe<u64>(out, member.equipment.weapon);
+    AppendIds(out, member.equipment.armor);
+    AppendIds(out, member.equipment.accessories);
+    AppendStats(out, member.stats);
+    AppendI64(out, member.vitals.health);
+    AppendI64(out, member.vitals.ability);
 }
 
-[[nodiscard]] bool read_equipment(byte_reader& reader, PartyEquipment& equipment) {
-    const auto weapon = reader.le<u64>();
+[[nodiscard]] bool ReadEquipment(ByteReader& reader, PartyEquipment& equipment) {
+    const auto weapon = reader.Le<u64>();
     if (!weapon) return false;
     equipment.weapon = *weapon;
-    return read_ids(reader, equipment.armor) && read_ids(reader, equipment.accessories);
+    return ReadIds(reader, equipment.armor) && ReadIds(reader, equipment.accessories);
 }
 
-[[nodiscard]] bool read_member(byte_reader& reader, PartyMember& member) {
-    const auto id = reader.le<u64>();
+[[nodiscard]] bool ReadMember(ByteReader& reader, PartyMember& member) {
+    const auto id = reader.Le<u64>();
     if (!id) return false;
     member.id = *id;
-    return read_equipment(reader, member.equipment) && read_stats(reader, member.stats) &&
-           read_i64(reader, member.vitals.health) && read_i64(reader, member.vitals.ability);
+    return ReadEquipment(reader, member.equipment) && ReadStats(reader, member.stats) &&
+           ReadI64(reader, member.vitals.health) && ReadI64(reader, member.vitals.ability);
 }
 
-void append_members(std::vector<byte>& out, const PartyState& state) {
-    append_le<u64>(out, static_cast<u64>(state.members.size()));
-    for (const auto& member : state.members) append_member(out, member);
+void AppendMembers(std::vector<byte>& out, const PartyState& state) {
+    AppendLe<u64>(out, static_cast<u64>(state.members.size()));
+    for (const auto& member : state.members) AppendMember(out, member);
 }
 
-void append_inventory(std::vector<byte>& out, const PartyInventory& inventory) {
-    append_le<u64>(out, static_cast<u64>(inventory.ids.size()));
+void AppendInventory(std::vector<byte>& out, const PartyInventory& inventory) {
+    AppendLe<u64>(out, static_cast<u64>(inventory.ids.size()));
     for (usize i = 0; i < inventory.ids.size(); ++i) {
-        append_le<u64>(out, inventory.ids[i]);
-        append_le<u64>(out, inventory.quantities[i]);
+        AppendLe<u64>(out, inventory.ids[i]);
+        AppendLe<u64>(out, inventory.quantities[i]);
     }
 }
 
-[[nodiscard]] std::vector<byte> build_payload(const PartyState& state) {
+[[nodiscard]] std::vector<byte> BuildPayload(const PartyState& state) {
     std::vector<byte> payload;
-    append_members(payload, state);
-    append_ids(payload, state.field_order);
-    append_ids(payload, state.battle_order);
-    append_inventory(payload, state.inventory);
-    append_le<u64>(payload, state.wallet.held);
-    append_le<u64>(payload, state.wallet.earned);
+    AppendMembers(payload, state);
+    AppendIds(payload, state.field_order);
+    AppendIds(payload, state.battle_order);
+    AppendInventory(payload, state.inventory);
+    AppendLe<u64>(payload, state.wallet.held);
+    AppendLe<u64>(payload, state.wallet.earned);
     return payload;
 }
 
-[[nodiscard]] bool read_members(byte_reader& reader, std::vector<PartyMember>& members) {
+[[nodiscard]] bool ReadMembers(ByteReader& reader, std::vector<PartyMember>& members) {
     usize count = 0;
-    if (!read_count(reader, min_member_bytes, count)) return false;
+    if (!ReadCount(reader, kMinMemberBytes, count)) return false;
     members.clear();
     members.reserve(count);
     for (usize i = 0; i < count; ++i) {
         PartyMember member{};
-        if (!read_member(reader, member)) return false;
+        if (!ReadMember(reader, member)) return false;
         members.push_back(std::move(member));
     }
     return true;
 }
 
-[[nodiscard]] bool read_orders(byte_reader& reader, PartyState& state) {
-    return read_ids(reader, state.field_order) && read_ids(reader, state.battle_order);
+[[nodiscard]] bool ReadOrders(ByteReader& reader, PartyState& state) {
+    return ReadIds(reader, state.field_order) && ReadIds(reader, state.battle_order);
 }
 
-[[nodiscard]] bool read_inventory(byte_reader& reader, PartyInventory& inventory) {
+[[nodiscard]] bool ReadInventory(ByteReader& reader, PartyInventory& inventory) {
     usize count = 0;
-    if (!read_count(reader, min_stack_bytes, count)) return false;
+    if (!ReadCount(reader, kMinStackBytes, count)) return false;
     inventory.ids.clear();
     inventory.quantities.clear();
     inventory.ids.reserve(count);
     inventory.quantities.reserve(count);
     for (usize i = 0; i < count; ++i) {
-        const auto id = reader.le<u64>();
-        const auto quantity = reader.le<u64>();
+        const auto id = reader.Le<u64>();
+        const auto quantity = reader.Le<u64>();
         if (!id || !quantity) return false;
         inventory.ids.push_back(*id);
         inventory.quantities.push_back(*quantity);
@@ -160,30 +160,30 @@ void append_inventory(std::vector<byte>& out, const PartyInventory& inventory) {
     return true;
 }
 
-[[nodiscard]] std::expected<PartyState, PartySaveError> decode_body(std::span<const byte> payload) {
-    byte_reader reader{payload};
+[[nodiscard]] std::expected<PartyState, PartySaveError> DecodeBody(std::span<const byte> payload) {
+    ByteReader reader{payload};
     PartyState state{};
-    if (!read_members(reader, state.members) || !read_orders(reader, state) || !read_inventory(reader, state.inventory))
+    if (!ReadMembers(reader, state.members) || !ReadOrders(reader, state) || !ReadInventory(reader, state.inventory))
         return std::unexpected(PartySaveError::Malformed);
-    const auto held = reader.le<u64>();
-    const auto earned = reader.le<u64>();
-    if (!held || !earned || reader.remaining() != 0) return std::unexpected(PartySaveError::Malformed);
+    const auto held = reader.Le<u64>();
+    const auto earned = reader.Le<u64>();
+    if (!held || !earned || reader.Remaining() != 0) return std::unexpected(PartySaveError::Malformed);
     state.wallet = InventoryRules::Wallet{*held, *earned};
-    if (!state.valid()) return std::unexpected(PartySaveError::InvalidState);
+    if (!state.Valid()) return std::unexpected(PartySaveError::InvalidState);
     return state;
 }
 
-[[nodiscard]] PartySaveError archive_error(record_error error) noexcept {
+[[nodiscard]] PartySaveError ArchiveError(RecordError error) noexcept {
     switch (error) {
-    case record_error::truncated:
+    case RecordError::Truncated:
         return PartySaveError::Truncated;
-    case record_error::bad_tag:
+    case RecordError::BadTag:
         return PartySaveError::BadMagic;
-    case record_error::unsupported_version:
+    case RecordError::UnsupportedVersion:
         return PartySaveError::UnsupportedVersion;
-    case record_error::size_mismatch:
+    case RecordError::SizeMismatch:
         return PartySaveError::SizeMismatch;
-    case record_error::checksum_mismatch:
+    case RecordError::ChecksumMismatch:
         return PartySaveError::ChecksumMismatch;
     }
     return PartySaveError::Malformed;
@@ -191,22 +191,22 @@ void append_inventory(std::vector<byte>& out, const PartyInventory& inventory) {
 
 } // namespace
 
-std::expected<PartyArchive, PartySaveError> encode_party_state(const PartyState& state) {
-    if (!state.valid()) return std::unexpected(PartySaveError::InvalidState);
-    const auto payload = build_payload(state);
+std::expected<PartyArchive, PartySaveError> EncodePartyState(const PartyState& state) {
+    if (!state.Valid()) return std::unexpected(PartySaveError::InvalidState);
+    const auto payload = BuildPayload(state);
     PartyArchive archive;
-    append_record(archive, record_contract{party_save_magic, party_save_version}, payload);
+    AppendRecord(archive, RecordContract{kPartySaveMagic, kPartySaveVersion}, payload);
     return archive;
 }
 
-std::expected<PartyState, PartySaveError> decode_party_state(std::span<const byte> bytes) {
-    const auto payload = read_record(bytes, record_contract{party_save_magic, party_save_version});
-    if (!payload) return std::unexpected(archive_error(payload.error()));
-    return decode_body(*payload);
+std::expected<PartyState, PartySaveError> DecodePartyState(std::span<const byte> bytes) {
+    const auto payload = ReadRecord(bytes, RecordContract{kPartySaveMagic, kPartySaveVersion});
+    if (!payload) return std::unexpected(ArchiveError(payload.error()));
+    return DecodeBody(*payload);
 }
 
-PartySaveError restore_party_state(std::span<const byte> bytes, PartyState& target) {
-    auto decoded = decode_party_state(bytes);
+PartySaveError RestorePartyState(std::span<const byte> bytes, PartyState& target) {
+    auto decoded = DecodePartyState(bytes);
     if (!decoded) return decoded.error();
     std::swap(target, *decoded);
     return PartySaveError::None;

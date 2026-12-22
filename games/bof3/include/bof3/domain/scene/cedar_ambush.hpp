@@ -5,7 +5,7 @@
 
 namespace bof3::cedar_scene {
 
-[[nodiscard]] constexpr Cue advance_ambush_lift(State& state, const Rules& rules, Input input) noexcept {
+[[nodiscard]] constexpr Cue AdvanceAmbushLift(State& state, const Rules& rules, Input input) noexcept {
     switch (state.phase) {
     case 0:
         state.phase = 1;
@@ -32,7 +32,7 @@ namespace bof3::cedar_scene {
     }
 }
 
-[[nodiscard]] constexpr Cue advance_ambush_shots(State& state, const Rules& rules, Input input) noexcept {
+[[nodiscard]] constexpr Cue AdvanceAmbushShots(State& state, const Rules& rules, Input input) noexcept {
     switch (state.phase) {
     case 17:
         if (state.request == 10) {
@@ -64,8 +64,8 @@ namespace bof3::cedar_scene {
     }
 }
 
-[[nodiscard]] constexpr Cue advance_ambush_road(State& state, const Rules& rules, Input input) noexcept {
-    if (state.phase >= 17) return advance_ambush_shots(state, rules, input);
+[[nodiscard]] constexpr Cue AdvanceAmbushRoad(State& state, const Rules& rules, Input input) noexcept {
+    if (state.phase >= 17) return AdvanceAmbushShots(state, rules, input);
     switch (state.phase) {
     case 10:
         state.phase = 11;
@@ -94,12 +94,12 @@ namespace bof3::cedar_scene {
     }
 }
 
-[[nodiscard]] constexpr Cue advance_ambush(State& state, const Rules& rules, Input input) noexcept {
-    if (state.phase <= 4) return advance_ambush_lift(state, rules, input);
-    return advance_ambush_road(state, rules, input);
+[[nodiscard]] constexpr Cue AdvanceAmbush(State& state, const Rules& rules, Input input) noexcept {
+    if (state.phase <= 4) return AdvanceAmbushLift(state, rules, input);
+    return AdvanceAmbushRoad(state, rules, input);
 }
 
-[[nodiscard]] constexpr Cue advance_plate(State& state, const Rules& rules, Input input) noexcept {
+[[nodiscard]] constexpr Cue AdvancePlate(State& state, const Rules& rules, Input input) noexcept {
     switch (state.phase) {
     case 0:
         state.phase = input.rei_leads ? 2 : 1;

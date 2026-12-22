@@ -21,7 +21,7 @@ struct FieldParty {
     std::deque<Slot> slots;
     u64 dispatches{}, projections{};
 
-    static bool register_components(const EngineApi* api) {
+    static bool RegisterComponents(const EngineApi* api) {
         using namespace sim;
         using core::StrID;
         SchemaDesc actor{};
@@ -35,7 +35,7 @@ struct FieldParty {
             FieldDesc{"height", {}, offsetof(FieldActor, height), sizeof(FieldActor::height), FieldKind::F64},
             FieldDesc{"facing", {}, offsetof(FieldActor, facing), sizeof(FieldActor::facing), FieldKind::U32},
         };
-        if (!register_game_component<FieldActor>(api, StrID{"bof3.field_actor"}, "FieldActor", std::move(actor)))
+        if (!RegisterGameComponent<FieldActor>(api, StrID{"bof3.field_actor"}, "FieldActor", std::move(actor)))
             return false;
         SchemaDesc schema{};
         schema.fields = {
@@ -46,10 +46,10 @@ struct FieldParty {
                 "remaining", {}, offsetof(FieldMotion, remaining), sizeof(FieldMotion::remaining), FieldKind::U32},
             FieldDesc{"active", {}, offsetof(FieldMotion, active), sizeof(FieldMotion::active), FieldKind::Bool},
         };
-        return register_game_component<FieldMotion>(api, StrID{"bof3.field_motion"}, "FieldMotion", std::move(schema));
+        return RegisterGameComponent<FieldMotion>(api, StrID{"bof3.field_motion"}, "FieldMotion", std::move(schema));
     }
 
-    static Slot& position(entt::registry& reg, u32 index) {
+    static Slot& Position(entt::registry& reg, u32 index) {
         auto& slots = reg.ctx().get<FieldParty>().slots;
         if (slots.size() <= index) slots.resize(static_cast<usize>(index) + 1);
         auto& slot = slots[index];
@@ -60,7 +60,7 @@ struct FieldParty {
         return slot;
     }
 
-    static WalkingParty bind(entt::registry& registry) noexcept {
+    static WalkingParty Bind(entt::registry& registry) noexcept {
         return {&registry, [](void* world, u32 index, bool moving) {
                     auto& reg = *static_cast<entt::registry*>(world);
                     auto& party = reg.ctx().get<FieldParty>();
@@ -68,7 +68,7 @@ struct FieldParty {
                         ++party.dispatches;
                     else
                         ++party.projections;
-                    auto& slot = position(reg, index);
+                    auto& slot = Position(reg, index);
                     return FieldWalker{reg.get_or_emplace<FieldActor>(slot.entity), slot.last_task,
                                        reg.get_or_emplace<FieldMotion>(slot.entity), slot.published};
                 }};

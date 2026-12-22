@@ -18,135 +18,135 @@ height = 120
 
 } // namespace
 
-const UIScreenSource* Bof3UISystem::find_screen(Bof3UIScreen screen) const noexcept {
+const UIScreenSource* Bof3UISystem::FindScreen(Bof3UIScreen screen) const noexcept {
     const auto it =
-        std::ranges::find_if(screens_, [screen](const UIScreenSource& entry) { return entry.screen == screen; });
-    return it != screens_.end() ? &(*it) : nullptr;
+        std::ranges::find_if(m_screens, [screen](const UIScreenSource& entry) { return entry.screen == screen; });
+    return it != m_screens.end() ? &(*it) : nullptr;
 }
 
-StrView Bof3UISystem::markup_for_backend(const UIScreenSource& source, const client::IUIBackend& backend) {
-    if (backend.backend_name() == "native_overlay") {
+StrView Bof3UISystem::MarkupForBackend(const UIScreenSource& source, const client::IUIBackend& backend) {
+    if (backend.BackendName() == "native_overlay") {
         return source.overlay_toml.empty() ? kFallbackOverlayToml : StrView{source.overlay_toml};
     }
     return source.rml_markup;
 }
 
-bool Bof3UISystem::mount_active_on_backend() {
-    if (backend_ == nullptr) {
+bool Bof3UISystem::MountActiveOnBackend() {
+    if (m_backend == nullptr) {
         return false;
     }
-    const UIScreenSource* src = find_screen(active_screen_);
+    const UIScreenSource* src = FindScreen(m_active_screen);
     if (src == nullptr) {
         return false;
     }
-    const StrID id = bof3_screen_id(active_screen_);
-    return backend_->mount_document(id, markup_for_backend(*src, *backend_));
+    const StrID id = Bof3ScreenId(m_active_screen);
+    return m_backend->MountDocument(id, MarkupForBackend(*src, *m_backend));
 }
 
-void Bof3UISystem::register_screen(UIScreenSource source) {
+void Bof3UISystem::RegisterScreen(UIScreenSource source) {
     const Bof3UIScreen registered = source.screen;
     const auto it = std::ranges::find_if(
-        screens_, [registered](const UIScreenSource& entry) { return entry.screen == registered; });
-    if (it != screens_.end()) {
+        m_screens, [registered](const UIScreenSource& entry) { return entry.screen == registered; });
+    if (it != m_screens.end()) {
         *it = std::move(source);
     } else {
-        screens_.push_back(std::move(source));
+        m_screens.push_back(std::move(source));
     }
-    if (backend_ != nullptr && registered == active_screen_) {
-        (void)mount_active_on_backend();
+    if (m_backend != nullptr && registered == m_active_screen) {
+        (void)MountActiveOnBackend();
     }
 }
 
-void Bof3UISystem::attach_backend(client::IUIBackend* backend) {
-    if (backend_ == backend) {
+void Bof3UISystem::AttachBackend(client::IUIBackend* backend) {
+    if (m_backend == backend) {
         return;
     }
-    if (backend_ != nullptr) {
-        (void)backend_->unmount_document(bof3_screen_id(active_screen_));
+    if (m_backend != nullptr) {
+        (void)m_backend->UnmountDocument(Bof3ScreenId(m_active_screen));
     }
-    backend_ = backend;
-    if (backend_ == nullptr) {
+    m_backend = backend;
+    if (m_backend == nullptr) {
         return;
     }
-    view_model_.set_settings(SettingsView{
-        .backend_name = Str{backend_->backend_name()},
+    m_view_model.SetSettings(SettingsView{
+        .backend_name = Str{m_backend->BackendName()},
     });
-    view_model_.mark_all_dirty();
-    backend_->set_theme(bof3_theme_spec(view_model_.theme()));
-    for (const client::NotificationEntry& entry : notifications_.active_entries()) {
-        (void)backend_->push_notification(client::NotificationRequest{
+    m_view_model.MarkAllDirty();
+    m_backend->SetTheme(Bof3ThemeSpec(m_view_model.Theme()));
+    for (const client::NotificationEntry& entry : m_notifications.ActiveEntries()) {
+        (void)m_backend->PushNotification(client::NotificationRequest{
             .severity = entry.severity,
             .group_key = entry.group_key,
-            .title = entry.title(),
-            .body = entry.body(),
+            .title = entry.Title(),
+            .body = entry.Body(),
             .ttl_sec = entry.remaining_sec,
             .priority = entry.priority,
             .dismissible = entry.dismissible,
         });
     }
-    (void)mount_active_on_backend();
-    (void)view_model_.sync_dirty_to(*backend_);
+    (void)MountActiveOnBackend();
+    (void)m_view_model.SyncDirtyTo(*m_backend);
 }
 
-void Bof3UISystem::set_theme(Bof3UITheme theme) {
-    view_model_.set_theme(theme);
-    if (backend_ != nullptr) {
-        backend_->set_theme(bof3_theme_spec(theme));
-        backend_->mark_dirty(bof3_screen_id(active_screen_));
+void Bof3UISystem::SetTheme(Bof3UITheme theme) {
+    m_view_model.SetTheme(theme);
+    if (m_backend != nullptr) {
+        m_backend->SetTheme(Bof3ThemeSpec(theme));
+        m_backend->MarkDirty(Bof3ScreenId(m_active_screen));
     }
 }
 
-bool Bof3UISystem::set_active_screen(Bof3UIScreen screen) {
-    if (find_screen(screen) == nullptr) {
+bool Bof3UISystem::SetActiveScreen(Bof3UIScreen screen) {
+    if (FindScreen(screen) == nullptr) {
         return false;
     }
-    if (backend_ != nullptr && active_screen_ != screen) {
-        (void)backend_->unmount_document(bof3_screen_id(active_screen_));
+    if (m_backend != nullptr && m_active_screen != screen) {
+        (void)m_backend->UnmountDocument(Bof3ScreenId(m_active_screen));
     }
-    active_screen_ = screen;
-    if (backend_ != nullptr) {
-        return mount_active_on_backend();
+    m_active_screen = screen;
+    if (m_backend != nullptr) {
+        return MountActiveOnBackend();
     }
     return true;
 }
 
-u64 Bof3UISystem::push_notification(const client::NotificationRequest& request) {
-    const u64 id = notifications_.push(request);
-    view_model_.sync_notifications(notifications_);
-    if (backend_ != nullptr && id != 0u) {
-        (void)backend_->push_notification(request);
+u64 Bof3UISystem::PushNotification(const client::NotificationRequest& request) {
+    const u64 id = m_notifications.Push(request);
+    m_view_model.SyncNotifications(m_notifications);
+    if (m_backend != nullptr && id != 0u) {
+        (void)m_backend->PushNotification(request);
     }
     return id;
 }
 
-bool Bof3UISystem::handle_input(const client::UIInputEvent& event) {
+bool Bof3UISystem::HandleInput(const client::UIInputEvent& event) {
     bool handled = false;
     if (event.kind == client::UIInputKind::GamepadButton && event.pressed && event.code == 1u) {
-        handled = notifications_.dismiss_top_gamepad();
-        view_model_.sync_notifications(notifications_);
+        handled = m_notifications.DismissTopGamepad();
+        m_view_model.SyncNotifications(m_notifications);
     }
-    if (backend_ != nullptr) {
-        handled = backend_->handle_input(event) || handled;
+    if (m_backend != nullptr) {
+        handled = m_backend->HandleInput(event) || handled;
     }
     return handled;
 }
 
-usize Bof3UISystem::sync_and_update(f32 dt_seconds) {
-    (void)notifications_.update(dt_seconds);
-    view_model_.sync_notifications(notifications_);
+usize Bof3UISystem::SyncAndUpdate(f32 dt_seconds) {
+    (void)m_notifications.Update(dt_seconds);
+    m_view_model.SyncNotifications(m_notifications);
     usize synced = 0u;
-    if (backend_ != nullptr) {
-        synced = view_model_.sync_dirty_to(*backend_);
-        backend_->update(dt_seconds);
+    if (m_backend != nullptr) {
+        synced = m_view_model.SyncDirtyTo(*m_backend);
+        m_backend->Update(dt_seconds);
     }
     return synced;
 }
 
-usize Bof3UISystem::render(const client::UIRenderTarget& target) {
-    if (backend_ == nullptr) {
+usize Bof3UISystem::Render(const client::UIRenderTarget& target) {
+    if (m_backend == nullptr) {
         return 0u;
     }
-    return backend_->render(target);
+    return m_backend->Render(target);
 }
 
 } // namespace bof3::ui

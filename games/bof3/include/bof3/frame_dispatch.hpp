@@ -60,7 +60,7 @@ struct AreaFrameSteps {
     StepFn area_scene_draw;
 };
 
-inline void run_scene_frame(const SceneFrameSteps& steps) {
+inline void RunSceneFrame(const SceneFrameSteps& steps) {
     steps.party_run_frame();
     steps.camera_update();
     steps.area_draw_indicator();
@@ -72,13 +72,13 @@ inline void run_scene_frame(const SceneFrameSteps& steps) {
     steps.area_scene_draw();
 }
 
-inline void run_menu_update_frame(const MenuFrameSteps& steps) {
+inline void RunMenuUpdateFrame(const MenuFrameSteps& steps) {
     steps.game_scenario_update();
     steps.menu_dispatch_step();
     steps.ui_panel_update_tasks();
 }
 
-inline void run_field_frame(const FieldFrameSteps& steps) {
+inline void RunFieldFrame(const FieldFrameSteps& steps) {
     steps.camera_update();
     steps.area_update_party();
     steps.area_queue_party_draw();
@@ -89,12 +89,12 @@ inline void run_field_frame(const FieldFrameSteps& steps) {
     steps.menu_dispatch_screen();
 }
 
-inline void run_two_step_frame(const TwoStepFrame& steps) {
+inline void RunTwoStepFrame(const TwoStepFrame& steps) {
     steps.update();
     steps.ui_panel_update_tasks();
 }
 
-inline void run_area_frame(const AreaFrameSteps& steps) {
+inline void RunAreaFrame(const AreaFrameSteps& steps) {
     steps.actor_update_scroll_mode();
     steps.area_step_party_actors();
     steps.party_run_frame();
@@ -109,13 +109,13 @@ inline void run_area_frame(const AreaFrameSteps& steps) {
     steps.area_scene_draw();
 }
 
-inline void run_area_scenario_frame(const AreaFrameSteps& steps) {
+inline void RunAreaScenarioFrame(const AreaFrameSteps& steps) {
     steps.game_scenario_update();
     steps.ui_panel_update_tasks();
-    run_area_frame(steps);
+    RunAreaFrame(steps);
 }
 
-inline void run_area_loading_frame(const AreaFrameSteps& steps) {
+inline void RunAreaLoadingFrame(const AreaFrameSteps& steps) {
     steps.camera_update();
     steps.area_update_party();
     steps.area_queue_party_draw();

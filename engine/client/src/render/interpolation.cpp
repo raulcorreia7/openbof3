@@ -20,29 +20,29 @@ constexpr f32 kMaxValidFovRad = std::numbers::pi_v<f32> - 0.01f;
 constexpr f32 kDefaultVerticalFovRad = std::numbers::pi_v<f32> / 3.0f;
 constexpr std::array<f64, 5> kHarmonicRatios = {0.25, 1.0 / 3.0, 0.5, 1.0, 2.0};
 
-[[nodiscard]] f32 sanitize_alpha(f32 alpha) noexcept {
+[[nodiscard]] f32 SanitizeAlpha(f32 alpha) noexcept {
     if (!std::isfinite(alpha)) return 0.0f;
     return std::clamp(alpha, 0.0f, 1.0f);
 }
 
-[[nodiscard]] f64 sanitize_alpha(f64 alpha) noexcept {
+[[nodiscard]] f64 SanitizeAlpha(f64 alpha) noexcept {
     if (!std::isfinite(alpha)) return 0.0;
     return std::clamp(alpha, 0.0, 1.0);
 }
 
-[[nodiscard]] Quat normalize_or_identity(const Quat& q) noexcept {
-    const f32 len_sq = math::dot(q, q);
+[[nodiscard]] Quat NormalizeOrIdentity(const Quat& q) noexcept {
+    const f32 len_sq = math::Dot(q, q);
     if (!std::isfinite(len_sq) || len_sq <= kQuatLenSqEps) {
         return Quat{1.0f, 0.0f, 0.0f, 0.0f};
     }
-    return math::normalize(q);
+    return math::Normalize(q);
 }
 
-[[nodiscard]] Quat slerp_shortest_arc(const Quat& from, const Quat& to, f32 t) noexcept {
-    const Quat a = normalize_or_identity(from);
-    Quat b = normalize_or_identity(to);
+[[nodiscard]] Quat SlerpShortestArc(const Quat& from, const Quat& to, f32 t) noexcept {
+    const Quat a = NormalizeOrIdentity(from);
+    Quat b = NormalizeOrIdentity(to);
 
-    f32 cos_theta = math::dot(a, b);
+    f32 cos_theta = math::Dot(a, b);
     if (cos_theta < 0.0f) {
         b = -b;
         cos_theta = -cos_theta;
@@ -58,17 +58,17 @@ constexpr std::array<f64, 5> kHarmonicRatios = {0.25, 1.0 / 3.0, 0.5, 1.0, 2.0};
             a.y + (b.y - a.y) * t,
             a.z + (b.z - a.z) * t,
         };
-        return normalize_or_identity(blended);
+        return NormalizeOrIdentity(blended);
     }
 
-    return math::slerp(a, b, t);
+    return math::Slerp(a, b, t);
 }
 
-[[nodiscard]] f32 lerp_angle_shortest(f32 a, f32 b, f32 t) noexcept {
-    return math::lerp_angle_shortest(a, b, t);
+[[nodiscard]] f32 LerpAngleShortest(f32 a, f32 b, f32 t) noexcept {
+    return math::LerpAngleShortest(a, b, t);
 }
 
-[[nodiscard]] f64 snap_elapsed_to_harmonic(f64 elapsed_seconds, f64 sim_dt) noexcept {
+[[nodiscard]] f64 SnapElapsedToHarmonic(f64 elapsed_seconds, f64 sim_dt) noexcept {
     const f64 snap_tol = std::min(kVsyncJitterSnapSec, sim_dt * kVsyncSnapMaxSimFraction);
     for (const f64 ratio : kHarmonicRatios) {
         const f64 target = sim_dt * ratio;
@@ -79,15 +79,15 @@ constexpr std::array<f64, 5> kHarmonicRatios = {0.25, 1.0 / 3.0, 0.5, 1.0, 2.0};
     return elapsed_seconds;
 }
 
-[[nodiscard]] bool is_finite_vec3(const Vec3& v) noexcept {
+[[nodiscard]] bool IsFiniteVec3(const Vec3& v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-[[nodiscard]] bool is_valid_fov_rad(f32 fov_rad) noexcept {
+[[nodiscard]] bool IsValidFovRad(f32 fov_rad) noexcept {
     return std::isfinite(fov_rad) && fov_rad > 0.0f && fov_rad < std::numbers::pi_v<f32>;
 }
 
-[[nodiscard]] bool is_within_frustum_axis(f32 coord, f32 depth, f32 radius, f32 fov_rad, f32 guard_band) noexcept {
+[[nodiscard]] bool IsWithinFrustumAxis(f32 coord, f32 depth, f32 radius, f32 fov_rad, f32 guard_band) noexcept {
     const f32 margin = std::isfinite(guard_band) ? std::max(0.0f, guard_band) : 0.0f;
     const f32 tan_half = std::tan(0.5f * fov_rad) * (1.0f + margin);
     const f32 plane_len = std::hypot(1.0f, tan_half);
@@ -96,7 +96,7 @@ constexpr std::array<f64, 5> kHarmonicRatios = {0.25, 1.0 / 3.0, 0.5, 1.0, 2.0};
 
 } // namespace
 
-void capture_prev_transforms(entt::registry& registry) {
+void CapturePrevTransforms(entt::registry& registry) {
     registry.view<const sim::Transform, sim::PrevTransform>().each(
         [](const auto& tr, auto& prev) noexcept { prev = sim::PrevTransform{tr.position, tr.rotation, tr.scale}; });
 
@@ -106,24 +106,24 @@ void capture_prev_transforms(entt::registry& registry) {
     }
 }
 
-InterpolatedTransform interpolate_transform(const sim::PrevTransform& prev, const sim::Transform& curr, bool teleported,
-                                            f32 alpha) noexcept {
+InterpolatedTransform InterpolateTransform(const sim::PrevTransform& prev, const sim::Transform& curr, bool teleported,
+                                           f32 alpha) noexcept {
     if (teleported) {
         return InterpolatedTransform{curr.position, curr.rotation, curr.scale};
     }
 
-    const f32 t = sanitize_alpha(alpha);
+    const f32 t = SanitizeAlpha(alpha);
     return InterpolatedTransform{
-        math::lerp(prev.position, curr.position, t),
-        slerp_shortest_arc(prev.rotation, curr.rotation, t),
-        math::lerp(prev.scale, curr.scale, t),
+        math::Lerp(prev.position, curr.position, t),
+        SlerpShortestArc(prev.rotation, curr.rotation, t),
+        math::Lerp(prev.scale, curr.scale, t),
     };
 }
 
-void present_interpolated(entt::registry& registry, f64 alpha,
-                          std::vector<std::pair<entt::entity, InterpolatedTransform>>& out, bool clear_teleported) {
+void PresentInterpolated(entt::registry& registry, f64 alpha,
+                         std::vector<std::pair<entt::entity, InterpolatedTransform>>& out, bool clear_teleported) {
     out.clear();
-    const f32 t = static_cast<f32>(sanitize_alpha(alpha));
+    const f32 t = static_cast<f32>(SanitizeAlpha(alpha));
 
     const auto& const_reg = std::as_const(registry);
     const auto* teleported_pool = const_reg.storage<sim::Teleported>();
@@ -140,7 +140,7 @@ void present_interpolated(entt::registry& registry, f64 alpha,
         if (is_teleported || !has_prev) {
             out.emplace_back(e, InterpolatedTransform{curr.position, curr.rotation, curr.scale});
         } else {
-            out.emplace_back(e, interpolate_transform(prev_pool->get(e), curr, false, t));
+            out.emplace_back(e, InterpolateTransform(prev_pool->get(e), curr, false, t));
         }
     }
 
@@ -149,18 +149,18 @@ void present_interpolated(entt::registry& registry, f64 alpha,
     }
 }
 
-CameraState interpolate_camera(const CameraState& prev, const CameraState& curr, bool teleported, f32 alpha) noexcept {
+CameraState InterpolateCamera(const CameraState& prev, const CameraState& curr, bool teleported, f32 alpha) noexcept {
     if (teleported) return curr;
-    const f32 t = sanitize_alpha(alpha);
+    const f32 t = SanitizeAlpha(alpha);
     return CameraState{
-        math::lerp(prev.position, curr.position, t),     lerp_angle_shortest(prev.yaw_rad, curr.yaw_rad, t),
+        math::Lerp(prev.position, curr.position, t),     LerpAngleShortest(prev.yaw_rad, curr.yaw_rad, t),
         std::lerp(prev.pitch_rad, curr.pitch_rad, t),    std::lerp(prev.distance, curr.distance, t),
-        math::lerp(prev.pan_offset, curr.pan_offset, t),
+        math::Lerp(prev.pan_offset, curr.pan_offset, t),
     };
 }
 
-ViewportProjection compute_viewport_projection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
-                                               f32 guard_band) noexcept {
+ViewportProjection ComputeViewportProjection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
+                                             f32 guard_band) noexcept {
     f32 aspect = kBaseAspectRatio;
     if (viewport_w > 0u && viewport_h > 0u) {
         const f32 raw_aspect = static_cast<f32>(viewport_w) / static_cast<f32>(viewport_h);
@@ -178,11 +178,10 @@ ViewportProjection compute_viewport_projection(u32 viewport_w, u32 viewport_h, f
     return ViewportProjection{aspect, vfov, hfov, margin, margin};
 }
 
-bool is_sphere_visible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius, f32 near_z,
-                       f32 far_z) noexcept {
-    const bool valid_inputs = is_finite_vec3(view_space_pos) && std::isfinite(radius) && std::isfinite(near_z) &&
+bool IsSphereVisible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius, f32 near_z, f32 far_z) noexcept {
+    const bool valid_inputs = IsFiniteVec3(view_space_pos) && std::isfinite(radius) && std::isfinite(near_z) &&
                               std::isfinite(far_z) && near_z <= far_z;
-    if (!valid_inputs || !is_valid_fov_rad(proj.horizontal_fov_rad) || !is_valid_fov_rad(proj.vertical_fov_rad)) {
+    if (!valid_inputs || !IsValidFovRad(proj.horizontal_fov_rad) || !IsValidFovRad(proj.vertical_fov_rad)) {
         return false;
     }
 
@@ -192,61 +191,61 @@ bool is_sphere_visible(const ViewportProjection& proj, Vec3 view_space_pos, f32 
         return false;
     }
 
-    if (!is_within_frustum_axis(view_space_pos.x, depth, r, proj.horizontal_fov_rad, proj.guard_band_margin_x)) {
+    if (!IsWithinFrustumAxis(view_space_pos.x, depth, r, proj.horizontal_fov_rad, proj.guard_band_margin_x)) {
         return false;
     }
-    return is_within_frustum_axis(view_space_pos.y, depth, r, proj.vertical_fov_rad, proj.guard_band_margin_y);
+    return IsWithinFrustumAxis(view_space_pos.y, depth, r, proj.vertical_fov_rad, proj.guard_band_margin_y);
 }
 
-StepResult FixedTimestepClock::advance(f64 elapsed_seconds) noexcept {
-    if (!std::isfinite(accumulator_)) {
-        accumulator_ = 0.0;
+StepResult FixedTimestepClock::Advance(f64 elapsed_seconds) noexcept {
+    if (!std::isfinite(m_accumulator)) {
+        m_accumulator = 0.0;
     }
     if (!std::isfinite(elapsed_seconds) || elapsed_seconds <= 0.0) {
-        return StepResult{0u, alpha()};
+        return StepResult{0u, Alpha()};
     }
 
-    const f64 snapped_elapsed = snap_elapsed_to_harmonic(elapsed_seconds, sim_dt_);
-    accumulator_ += snapped_elapsed;
-    const f64 max_accum = sim_dt_ * static_cast<f64>(max_catchup_);
-    accumulator_ = std::min(accumulator_, max_accum);
+    const f64 snapped_elapsed = SnapElapsedToHarmonic(elapsed_seconds, m_sim_dt);
+    m_accumulator += snapped_elapsed;
+    const f64 max_accum = m_sim_dt * static_cast<f64>(m_max_catchup);
+    m_accumulator = std::min(m_accumulator, max_accum);
 
-    const f64 accum_eps = sim_dt_ * kAccumEpsilonFactor;
+    const f64 accum_eps = m_sim_dt * kAccumEpsilonFactor;
     u32 ticks = 0u;
-    while (accumulator_ + accum_eps >= sim_dt_ && ticks < max_catchup_) {
-        accumulator_ = std::max(0.0, accumulator_ - sim_dt_);
+    while (m_accumulator + accum_eps >= m_sim_dt && ticks < m_max_catchup) {
+        m_accumulator = std::max(0.0, m_accumulator - m_sim_dt);
         ++ticks;
     }
-    if (accumulator_ < accum_eps) {
-        accumulator_ = 0.0;
+    if (m_accumulator < accum_eps) {
+        m_accumulator = 0.0;
     }
-    return StepResult{ticks, alpha()};
+    return StepResult{ticks, Alpha()};
 }
 
-void LateLatchInput::publish(u32 held_mask, u32 pressed_mask, f32 move_x, f32 move_y) noexcept {
-    held_.store(held_mask, std::memory_order_release);
-    move_x_.store(move_x, std::memory_order_release);
-    move_y_.store(move_y, std::memory_order_release);
+void LateLatchInput::Publish(u32 held_mask, u32 pressed_mask, f32 move_x, f32 move_y) noexcept {
+    m_held.store(held_mask, std::memory_order_release);
+    m_move_x.store(move_x, std::memory_order_release);
+    m_move_y.store(move_y, std::memory_order_release);
     if (pressed_mask != 0u) {
-        pressed_accum_.fetch_or(pressed_mask, std::memory_order_acq_rel);
+        m_pressed_accum.fetch_or(pressed_mask, std::memory_order_acq_rel);
     }
 }
 
-sim::InputSnapshot LateLatchInput::latch(bool enabled, sim::InputSnapshot deterministic_fallback) noexcept {
+sim::InputSnapshot LateLatchInput::Latch(bool enabled, sim::InputSnapshot deterministic_fallback) noexcept {
     if (!enabled) return deterministic_fallback;
     sim::InputSnapshot snap{};
-    snap.held_mask = held_.load(std::memory_order_acquire);
-    snap.pressed_mask = pressed_accum_.exchange(0u, std::memory_order_acq_rel);
-    snap.move_x = move_x_.load(std::memory_order_acquire);
-    snap.move_y = move_y_.load(std::memory_order_acquire);
+    snap.held_mask = m_held.load(std::memory_order_acquire);
+    snap.pressed_mask = m_pressed_accum.exchange(0u, std::memory_order_acq_rel);
+    snap.move_x = m_move_x.load(std::memory_order_acquire);
+    snap.move_y = m_move_y.load(std::memory_order_acquire);
     return snap;
 }
 
 void LateLatchInput::clear() noexcept {
-    held_.store(0u, std::memory_order_release);
-    pressed_accum_.store(0u, std::memory_order_release);
-    move_x_.store(0.0f, std::memory_order_release);
-    move_y_.store(0.0f, std::memory_order_release);
+    m_held.store(0u, std::memory_order_release);
+    m_pressed_accum.store(0u, std::memory_order_release);
+    m_move_x.store(0.0f, std::memory_order_release);
+    m_move_y.store(0.0f, std::memory_order_release);
 }
 
 } // namespace client

@@ -17,54 +17,54 @@ struct JobSystem::Impl {
     std::deque<PinnedTask*> pinned;
 };
 
-JobSystem::JobSystem(u32 /*worker_count*/) : impl_(std::make_unique<Impl>()) {}
+JobSystem::JobSystem(u32 /*worker_count*/) : m_impl(std::make_unique<Impl>()) {}
 
 JobSystem::~JobSystem() = default;
 
-u32 JobSystem::worker_count() const noexcept {
+u32 JobSystem::WorkerCount() const noexcept {
     return 0u;
 }
 
-u32 JobSystem::total_threads() const noexcept {
+u32 JobSystem::TotalThreads() const noexcept {
     return 1u;
 }
 
-u32 JobSystem::current_thread_index() noexcept {
+u32 JobSystem::CurrentThreadIndex() noexcept {
     return 0u;
 }
 
-void JobSystem::add_task_set(TaskSet* task) {
+void JobSystem::AddTaskSet(TaskSet* task) {
     if (task == nullptr || task->set_size == 0) return;
-    task->remaining_chunks_.store(1u, std::memory_order_release);
-    task->execute_range(0u, task->set_size, 0u);
-    task->remaining_chunks_.store(0u, std::memory_order_release);
+    task->m_remaining_chunks.store(1u, std::memory_order_release);
+    task->ExecuteRange(0u, task->set_size, 0u);
+    task->m_remaining_chunks.store(0u, std::memory_order_release);
 }
 
-void JobSystem::wait_for_task(const TaskSet* /*task*/) {}
+void JobSystem::WaitForTask(const TaskSet* /*task*/) {}
 
-void JobSystem::submit_async(AsyncTaskFn fn) {
+void JobSystem::SubmitAsync(AsyncTaskFn fn) {
     if (fn) fn(0u);
 }
 
-void JobSystem::add_pinned_task(PinnedTask* task) {
+void JobSystem::AddPinnedTask(PinnedTask* task) {
     if (task == nullptr) return;
-    task->completed_.store(false, std::memory_order_release);
-    impl_->pinned.push_back(task);
+    task->m_completed.store(false, std::memory_order_release);
+    m_impl->pinned.push_back(task);
 }
 
-void JobSystem::run_pinned_tasks() {
-    while (!impl_->pinned.empty()) {
-        PinnedTask* task = impl_->pinned.front();
-        impl_->pinned.pop_front();
+void JobSystem::RunPinnedTasks() {
+    while (!m_impl->pinned.empty()) {
+        PinnedTask* task = m_impl->pinned.front();
+        m_impl->pinned.pop_front();
         if (task != nullptr) {
-            task->execute();
-            task->completed_.store(true, std::memory_order_release);
+            task->Execute();
+            task->m_completed.store(true, std::memory_order_release);
         }
     }
 }
 
-void JobSystem::wait_for_pinned_task(const PinnedTask* /*task*/) {
-    run_pinned_tasks();
+void JobSystem::WaitForPinnedTask(const PinnedTask* /*task*/) {
+    RunPinnedTasks();
 }
 
 void set_trace_hooks(TraceBeginHook on_begin, TraceEndHook on_end) noexcept {
@@ -76,12 +76,12 @@ TraceZone::TraceZone(cstr name) noexcept {
     const TraceBeginHook begin = g_trace_begin.load(std::memory_order_acquire);
     if (begin != nullptr) {
         begin(name);
-        active_ = true;
+        m_active = true;
     }
 }
 
 TraceZone::~TraceZone() noexcept {
-    if (active_) {
+    if (m_active) {
         const TraceEndHook end = g_trace_end.load(std::memory_order_acquire);
         if (end != nullptr) {
             end();

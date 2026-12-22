@@ -19,7 +19,7 @@ namespace {
 
 constexpr u32 kMaxLocaleDepth = 32u;
 
-bool valid_locale(std::string_view locale) noexcept {
+bool ValidLocale(std::string_view locale) noexcept {
     if (locale.empty()) return false;
     return std::ranges::all_of(locale, [](char ch) noexcept {
         return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' ||
@@ -27,16 +27,16 @@ bool valid_locale(std::string_view locale) noexcept {
     });
 }
 
-std::string locale_file(std::string_view locale) {
-    std::string path{dialogue_locale_directory};
+std::string LocaleFile(std::string_view locale) {
+    std::string path{kDialogueLocaleDirectory};
     path += '/';
     path.append(locale);
     path += ".toml";
     return path;
 }
 
-void collect_locale_entries(const toml::table& table, std::string_view prefix, u32 depth,
-                            std::vector<DialogueTextEntry>& out, std::string& error) {
+void CollectLocaleEntries(const toml::table& table, std::string_view prefix, u32 depth,
+                          std::vector<DialogueTextEntry>& out, std::string& error) {
     if (depth > kMaxLocaleDepth) {
         error = "locale tables nest deeper than " + std::to_string(kMaxLocaleDepth);
         return;
@@ -60,7 +60,7 @@ void collect_locale_entries(const toml::table& table, std::string_view prefix, u
             path.append(key);
         }
         if (const auto* child = value.as_table()) {
-            collect_locale_entries(*child, path, depth + 1u, out, error);
+            CollectLocaleEntries(*child, path, depth + 1u, out, error);
             if (!error.empty()) return;
             continue;
         }
@@ -81,7 +81,7 @@ void collect_locale_entries(const toml::table& table, std::string_view prefix, u
     }
 }
 
-std::expected<std::vector<DialogueTextEntry>, std::string> parse_locale_layer(std::string_view source) {
+std::expected<std::vector<DialogueTextEntry>, std::string> ParseLocaleLayer(std::string_view source) {
     toml::table root;
     try {
         root = toml::parse(source);
@@ -90,7 +90,7 @@ std::expected<std::vector<DialogueTextEntry>, std::string> parse_locale_layer(st
     }
     std::vector<DialogueTextEntry> entries;
     std::string error;
-    collect_locale_entries(root, {}, 0u, entries, error);
+    CollectLocaleEntries(root, {}, 0u, entries, error);
     if (!error.empty()) return std::unexpected(std::move(error));
 
     std::ranges::sort(entries, {}, &DialogueTextEntry::key);
@@ -102,7 +102,7 @@ std::expected<std::vector<DialogueTextEntry>, std::string> parse_locale_layer(st
     return entries;
 }
 
-void merge_text_entries(std::vector<DialogueTextEntry>& merged, std::vector<DialogueTextEntry> layer) {
+void MergeTextEntries(std::vector<DialogueTextEntry>& merged, std::vector<DialogueTextEntry> layer) {
     std::vector<DialogueTextEntry> next;
     next.reserve(merged.size() + layer.size());
     usize existing = 0u;
@@ -123,32 +123,32 @@ void merge_text_entries(std::vector<DialogueTextEntry>& merged, std::vector<Dial
     merged = std::move(next);
 }
 
-std::expected<void, std::string> require_text(const DialogueTextTable& texts, std::string_view key,
-                                              std::string_view node, std::string_view locale) {
+std::expected<void, std::string> RequireText(const DialogueTextTable& texts, std::string_view key,
+                                             std::string_view node, std::string_view locale) {
     if (!texts.find(key).empty()) return {};
     return std::unexpected("missing localized key '" + std::string(key) + "' for node '" + std::string(node) +
                            "' in locale '" + std::string(locale) + "'");
 }
 
-std::expected<void, std::string> validate_texts(const DialogueStory& story, const DialogueTextTable& texts,
-                                                std::string_view locale) {
+std::expected<void, std::string> ValidateTexts(const DialogueStory& story, const DialogueTextTable& texts,
+                                               std::string_view locale) {
     for (const DialogueNode& node : story.nodes) {
         if (const auto* line = std::get_if<DialogueLine>(&node.body)) {
-            if (auto result = require_text(texts, line->text_key, node.id, locale); !result) return result;
+            if (auto result = RequireText(texts, line->text_key, node.id, locale); !result) return result;
             if (!line->speaker_key.empty()) {
-                if (auto result = require_text(texts, line->speaker_key, node.id, locale); !result) return result;
+                if (auto result = RequireText(texts, line->speaker_key, node.id, locale); !result) return result;
             }
             continue;
         }
         if (const auto* choices = std::get_if<DialogueChoiceNode>(&node.body)) {
-            if (auto result = require_text(texts, choices->prompt_key, node.id, locale); !result) return result;
+            if (auto result = RequireText(texts, choices->prompt_key, node.id, locale); !result) return result;
             for (const DialogueChoice& choice : choices->choices) {
-                if (auto result = require_text(texts, choice.text_key, node.id, locale); !result) return result;
+                if (auto result = RequireText(texts, choice.text_key, node.id, locale); !result) return result;
             }
             continue;
         }
         if (const auto* ending = std::get_if<DialogueEnd>(&node.body)) {
-            if (auto result = require_text(texts, ending->ending_key, node.id, locale); !result) return result;
+            if (auto result = RequireText(texts, ending->ending_key, node.id, locale); !result) return result;
         }
     }
     return {};
@@ -163,11 +163,11 @@ std::string_view DialogueTextTable::find(std::string_view key) const noexcept {
     return it->text;
 }
 
-std::expected<DialoguePack, std::string> load_dialogue_pack(std::span<const DialoguePackLayer> layers,
-                                                            const DialoguePackSelection& selection,
-                                                            DialoguePackLimits limits) {
+std::expected<DialoguePack, std::string> LoadDialoguePack(std::span<const DialoguePackLayer> layers,
+                                                          const DialoguePackSelection& selection,
+                                                          DialoguePackLimits limits) {
     if (selection.pack_id.empty()) return std::unexpected(std::string("dialogue pack selection is empty"));
-    if (!valid_locale(selection.locale)) return std::unexpected("invalid dialogue locale '" + selection.locale + "'");
+    if (!ValidLocale(selection.locale)) return std::unexpected("invalid dialogue locale '" + selection.locale + "'");
     if (limits.max_story_bytes == 0u || limits.max_locale_bytes == 0u)
         return std::unexpected(std::string("dialogue pack byte limits must be positive"));
 
@@ -180,45 +180,45 @@ std::expected<DialoguePack, std::string> load_dialogue_pack(std::span<const Dial
     if (chosen == nullptr) return std::unexpected("dialogue pack '" + selection.pack_id + "' is not selected");
     if (chosen->files == nullptr) return std::unexpected("dialogue pack '" + selection.pack_id + "' has no files");
 
-    const std::string story_label = selection.pack_id + "/" + std::string(dialogue_story_path);
-    auto story_source = io::read_text(*chosen->files, dialogue_story_path, limits.max_story_bytes);
+    const std::string story_label = selection.pack_id + "/" + std::string(kDialogueStoryPath);
+    auto story_source = io::ReadText(*chosen->files, kDialogueStoryPath, limits.max_story_bytes);
     if (!story_source) {
         const auto error = story_source.error();
-        if (error == io::vfs_error::not_found) {
+        if (error == io::VfsError::NotFound) {
             return std::unexpected("dialogue pack '" + selection.pack_id + "' has no " +
-                                   std::string(dialogue_story_path));
+                                   std::string(kDialogueStoryPath));
         }
-        return std::unexpected("cannot read '" + story_label + "': " + std::string(io::vfs_error_name(error)));
+        return std::unexpected("cannot read '" + story_label + "': " + std::string(io::VfsErrorName(error)));
     }
-    auto story = parse_dialogue(*story_source);
+    auto story = ParseDialogue(*story_source);
     if (!story) return std::unexpected(story_label + ": " + story.error());
 
-    const std::string text_path = locale_file(selection.locale);
+    const std::string text_path = LocaleFile(selection.locale);
     DialogueTextTable texts;
     usize locale_layers = 0u;
     for (const DialoguePackLayer& layer : layers) {
         if (layer.files == nullptr) continue;
-        auto source = io::read_text(*layer.files, text_path, limits.max_locale_bytes);
+        auto source = io::ReadText(*layer.files, text_path, limits.max_locale_bytes);
         if (!source) {
             const auto error = source.error();
-            if (error == io::vfs_error::not_found) continue;
+            if (error == io::VfsError::NotFound) continue;
             return std::unexpected("cannot read '" + std::string(layer.pack_id) + "/" + text_path +
-                                   "': " + std::string(io::vfs_error_name(error)));
+                                   "': " + std::string(io::VfsErrorName(error)));
         }
-        auto entries = parse_locale_layer(*source);
+        auto entries = ParseLocaleLayer(*source);
         if (!entries) {
             return std::unexpected(std::string(layer.pack_id) + "/" + text_path + ": " + entries.error());
         }
-        merge_text_entries(texts.entries, std::move(*entries));
+        MergeTextEntries(texts.entries, std::move(*entries));
         ++locale_layers;
     }
     if (locale_layers == 0u)
         return std::unexpected("dialogue pack '" + selection.pack_id + "' has no " + text_path + " layer");
-    if (auto valid = validate_texts(*story, texts, selection.locale); !valid) return std::unexpected(valid.error());
+    if (auto valid = ValidateTexts(*story, texts, selection.locale); !valid) return std::unexpected(valid.error());
 
     return DialoguePack{
         .pack_id = selection.pack_id,
-        .story_path = std::string(dialogue_story_path),
+        .story_path = std::string(kDialogueStoryPath),
         .locale = selection.locale,
         .story_source = std::move(*story_source),
         .story = std::move(*story),

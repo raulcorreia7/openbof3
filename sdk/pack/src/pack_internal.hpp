@@ -6,12 +6,12 @@
 
 namespace openbof::detail {
 
-[[nodiscard]] constexpr bool is_lower_hex(char ch) noexcept {
+[[nodiscard]] constexpr bool IsLowerHex(char ch) noexcept {
     return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
 }
 
-[[nodiscard]] inline bool is_sha256_hex(StrView text) noexcept {
-    return text.size() == 64u && std::ranges::all_of(text, is_lower_hex);
+[[nodiscard]] inline bool IsSha256Hex(StrView text) noexcept {
+    return text.size() == 64u && std::ranges::all_of(text, IsLowerHex);
 }
 
 } // namespace openbof::detail

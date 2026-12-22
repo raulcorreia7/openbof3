@@ -9,58 +9,58 @@ namespace {
 using namespace bof3;
 
 // The disc lookup returns a signed byte even when the caller supplied a wider ID.
-constexpr bof3::i32 provider_slot(bof3::u32 id) noexcept {
+constexpr bof3::i32 ProviderSlot(bof3::u32 id) noexcept {
     const auto byte = static_cast<bof3::u8>(id);
     return byte < 128 ? byte : byte - 256;
 }
 
-template <class Context> bof3::i32 hook_grid(void* context, bof3::i32 cell_x, bof3::i32 cell_y) {
-    return static_cast<Context*>(context)->grid(cell_x, cell_y);
+template <class Context> bof3::i32 HookGrid(void* context, bof3::i32 cell_x, bof3::i32 cell_y) {
+    return static_cast<Context*>(context)->Grid(cell_x, cell_y);
 }
 
-template <class Context> bof3::i32 hook_height(void* context, bof3::i32 x, bof3::i32 y) {
-    return static_cast<Context*>(context)->height(x, y);
+template <class Context> bof3::i32 HookHeight(void* context, bof3::i32 x, bof3::i32 y) {
+    return static_cast<Context*>(context)->Height(x, y);
 }
 
-template <class Context> bof3::i32 hook_code(void* context, bof3::i32 cell_x, bof3::i32 cell_y) {
-    return static_cast<Context*>(context)->code(cell_x, cell_y);
+template <class Context> bof3::i32 HookCode(void* context, bof3::i32 cell_x, bof3::i32 cell_y) {
+    return static_cast<Context*>(context)->Code(cell_x, cell_y);
 }
 
-template <class Context> bof3::i32 hook_probe(void* context, bof3::i32 x, bof3::i32 y, bof3::u32 direction) {
-    return static_cast<Context*>(context)->probe(x, y, direction);
+template <class Context> bof3::i32 HookProbe(void* context, bof3::i32 x, bof3::i32 y, bof3::u32 direction) {
+    return static_cast<Context*>(context)->Probe(x, y, direction);
 }
 
-template <class Context> bof3::i32 hook_find_actor(void* context, bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
-    return static_cast<Context*>(context)->find_actor(x, y, reach);
+template <class Context> bof3::i32 HookFindActor(void* context, bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
+    return static_cast<Context*>(context)->FindActor(x, y, reach);
 }
 
-template <class Context> void hook_signal_actor(void* context, bof3::i32 slot) {
-    static_cast<Context*>(context)->signal_actor(slot);
+template <class Context> void HookSignalActor(void* context, bof3::i32 slot) {
+    static_cast<Context*>(context)->SignalActor(slot);
 }
 
-template <class Context> bof3::i32 hook_find_party(void* context, bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
-    return static_cast<Context*>(context)->find_party(x, y, reach);
+template <class Context> bof3::i32 HookFindParty(void* context, bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
+    return static_cast<Context*>(context)->FindParty(x, y, reach);
 }
 
-template <class Context> void hook_signal_party(void* context, bof3::i32 slot) {
-    static_cast<Context*>(context)->signal_party(slot);
+template <class Context> void HookSignalParty(void* context, bof3::i32 slot) {
+    static_cast<Context*>(context)->SignalParty(slot);
 }
 
-template <class Context> void hook_set_mode_end(void* context) {
-    static_cast<Context*>(context)->set_mode_end();
+template <class Context> void HookSetModeEnd(void* context) {
+    static_cast<Context*>(context)->SetModeEnd();
 }
 
-template <class Context> void hook_anim_step_loop(void* context) {
-    static_cast<Context*>(context)->anim_step_loop();
+template <class Context> void HookAnimStepLoop(void* context) {
+    static_cast<Context*>(context)->AnimStepLoop();
 }
 
-template <class Context> void hook_set_draw_mode(void* context) {
-    static_cast<Context*>(context)->set_draw_mode();
+template <class Context> void HookSetDrawMode(void* context) {
+    static_cast<Context*>(context)->SetDrawMode();
 }
 
 TEST_CASE("RockCollision defaults are valid and nested rules remain replaceable") {
     RockCollision rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
     CHECK(rules.rock_hit != nullptr);
     CHECK(rules.projectile_hit != nullptr);
 
@@ -120,22 +120,22 @@ TEST_CASE("RockCollision defaults are valid and nested rules remain replaceable"
     // Every replaceable rule is required for a valid policy.
     RockCollision invalid{};
     invalid.cell_blocked = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = RockCollision{};
     invalid.point_blocked = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = RockCollision{};
     invalid.blocked_ahead = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = RockCollision{};
     invalid.blocked_at_edge = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = RockCollision{};
     invalid.rock_hit = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = RockCollision{};
     invalid.projectile_hit = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
 }
 
 TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, code order") {
@@ -145,7 +145,7 @@ TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, c
         bof3::i32 grid_x{}, grid_y{}, height_x{}, height_y{}, code_x{}, code_y{};
         std::string events;
 
-        void clear_observations() {
+        void ClearObservations() {
             grid_x = 0;
             grid_y = 0;
             height_x = 0;
@@ -155,21 +155,21 @@ TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, c
             events.clear();
         }
 
-        bof3::i32 grid(bof3::i32 x, bof3::i32 y) {
+        bof3::i32 Grid(bof3::i32 x, bof3::i32 y) {
             grid_x = x;
             grid_y = y;
             events.push_back('g');
             return grid_result;
         }
 
-        bof3::i32 height(bof3::i32 x, bof3::i32 y) {
+        bof3::i32 Height(bof3::i32 x, bof3::i32 y) {
             height_x = x;
             height_y = y;
             events.push_back('h');
             return height_result;
         }
 
-        bof3::i32 code(bof3::i32 x, bof3::i32 y) {
+        bof3::i32 Code(bof3::i32 x, bof3::i32 y) {
             code_x = x;
             code_y = y;
             events.push_back('c');
@@ -178,9 +178,8 @@ TEST_CASE("RockCollision cell test narrows coordinates and keeps grid, height, c
     };
     Trace trace;
     const auto check = [&](bof3::i32 raw_x, bof3::i32 raw_y, bof3::i16 z, bool expected) {
-        trace.clear_observations();
-        RockCollision::CellQuery query{
-            raw_x, raw_y, z, &trace, &hook_grid<Trace>, &hook_height<Trace>, &hook_code<Trace>};
+        trace.ClearObservations();
+        RockCollision::CellQuery query{raw_x, raw_y, z, &trace, &HookGrid<Trace>, &HookHeight<Trace>, &HookCode<Trace>};
         CHECK(rules.cell_blocked(rules.context, query) == expected);
     };
 
@@ -258,7 +257,7 @@ TEST_CASE("RockCollision point walk preserves velocity branch, probe order and c
         bof3::u32 probe_dir[8]{};
         std::string events;
 
-        bof3::i32 grid(bof3::i32 x, bof3::i32 y) {
+        bof3::i32 Grid(bof3::i32 x, bof3::i32 y) {
             const bof3::i32 i = grid_count++;
             grid_x[i] = x;
             grid_y[i] = y;
@@ -266,7 +265,7 @@ TEST_CASE("RockCollision point walk preserves velocity branch, probe order and c
             return grid_results[i & 7];
         }
 
-        bof3::i32 height(bof3::i32 x, bof3::i32 y) {
+        bof3::i32 Height(bof3::i32 x, bof3::i32 y) {
             const bof3::i32 i = height_count++;
             height_x[i] = x;
             height_y[i] = y;
@@ -274,7 +273,7 @@ TEST_CASE("RockCollision point walk preserves velocity branch, probe order and c
             return height_results[i & 7];
         }
 
-        bof3::i32 code(bof3::i32 x, bof3::i32 y) {
+        bof3::i32 Code(bof3::i32 x, bof3::i32 y) {
             const bof3::i32 i = code_count++;
             code_x[i] = x;
             code_y[i] = y;
@@ -282,7 +281,7 @@ TEST_CASE("RockCollision point walk preserves velocity branch, probe order and c
             return code_results[i & 7];
         }
 
-        bof3::i32 probe(bof3::i32 x, bof3::i32 y, bof3::u32 direction) {
+        bof3::i32 Probe(bof3::i32 x, bof3::i32 y, bof3::u32 direction) {
             const bof3::i32 i = probe_count++;
             probe_x[i] = x;
             probe_y[i] = y;
@@ -297,10 +296,10 @@ TEST_CASE("RockCollision point walk preserves velocity branch, probe order and c
         q.actor_z = 10;
         q.direction = 3;
         q.context = &trace;
-        q.height_probe = &hook_probe<Trace>;
-        q.grid = &hook_grid<Trace>;
-        q.height_sample = &hook_height<Trace>;
-        q.cell_code = &hook_code<Trace>;
+        q.height_probe = &HookProbe<Trace>;
+        q.grid = &HookGrid<Trace>;
+        q.height_sample = &HookHeight<Trace>;
+        q.cell_code = &HookCode<Trace>;
         return q;
     };
 
@@ -515,7 +514,7 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
         bof3::i32 actor_signal_calls{}, party_signal_calls{};
         std::string events;
 
-        bof3::i32 find_actor(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
+        bof3::i32 FindActor(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
             actor_x = x;
             actor_y = y;
             actor_reach = reach;
@@ -524,13 +523,13 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
             return actor_result;
         }
 
-        void signal_actor(bof3::i32 slot) {
+        void SignalActor(bof3::i32 slot) {
             actor_slot = slot;
             ++actor_signal_calls;
             events.push_back('a');
         }
 
-        bof3::i32 find_party(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
+        bof3::i32 FindParty(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
             party_x = x;
             party_y = y;
             party_reach = reach;
@@ -539,28 +538,28 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
             return party_result;
         }
 
-        void signal_party(bof3::i32 slot) {
+        void SignalParty(bof3::i32 slot) {
             party_slot = slot;
             ++party_signal_calls;
             events.push_back('s');
         }
 
-        void set_mode_end() { events.push_back('e'); }
-        void anim_step_loop() { events.push_back('l'); }
-        void set_draw_mode() { events.push_back('d'); }
+        void SetModeEnd() { events.push_back('e'); }
+        void AnimStepLoop() { events.push_back('l'); }
+        void SetDrawMode() { events.push_back('d'); }
     };
     Trace trace;
     RockCollision::HitQuery query{};
     query.x = 0x00123456;
     query.y = static_cast<bof3::i32>(0xFFEDCBA9u);
     query.context = &trace;
-    query.find_actor = &hook_find_actor<Trace>;
-    query.signal_actor = &hook_signal_actor<Trace>;
-    query.find_party = &hook_find_party<Trace>;
-    query.signal_party = &hook_signal_party<Trace>;
-    query.set_mode_end = &hook_set_mode_end<Trace>;
-    query.anim_step_loop = &hook_anim_step_loop<Trace>;
-    query.set_draw_mode = &hook_set_draw_mode<Trace>;
+    query.find_actor = &HookFindActor<Trace>;
+    query.signal_actor = &HookSignalActor<Trace>;
+    query.find_party = &HookFindParty<Trace>;
+    query.signal_party = &HookSignalParty<Trace>;
+    query.set_mode_end = &HookSetModeEnd<Trace>;
+    query.anim_step_loop = &HookAnimStepLoop<Trace>;
+    query.set_draw_mode = &HookSetDrawMode<Trace>;
 
     trace = {};
     trace.actor_result = 5;
@@ -614,7 +613,7 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
         CHECK(trace.events == "fpseld");
     }
     trace = {};
-    trace.actor_result = provider_slot(0xFF);
+    trace.actor_result = ProviderSlot(0xFF);
     trace.party_result = 2;
     CHECK(rules.rock_hit(rules.context, query));
     CHECK(trace.events == "fpseld");
@@ -622,20 +621,20 @@ TEST_CASE("RockCollision hit rule preserves lookup, signalling and callback orde
     CHECK(trace.party_slot == 2);
 
     trace = {};
-    trace.actor_result = provider_slot(0x100);
+    trace.actor_result = ProviderSlot(0x100);
     CHECK(rules.rock_hit(rules.context, query));
     CHECK(trace.events == "faeld");
     CHECK(trace.actor_slot == 0);
 
     trace = {};
     trace.actor_result = -1;
-    trace.party_result = provider_slot(0xFF);
+    trace.party_result = ProviderSlot(0xFF);
     CHECK_FALSE(rules.rock_hit(rules.context, query));
     CHECK(trace.events == "fp");
 
     trace = {};
     trace.actor_result = -1;
-    trace.party_result = provider_slot(0x100);
+    trace.party_result = ProviderSlot(0x100);
     CHECK(rules.rock_hit(rules.context, query));
     CHECK(trace.events == "fpeld");
     CHECK(trace.party_signal_calls == 0);
@@ -654,7 +653,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
         bof3::i32 actor_slot{}, actor_signal_calls{};
         std::string events;
 
-        bof3::i32 find_actor(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
+        bof3::i32 FindActor(bof3::i32 x, bof3::i32 y, bof3::i32 reach) {
             actor_x = x;
             actor_y = y;
             actor_reach = reach;
@@ -663,13 +662,13 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
             return actor_result;
         }
 
-        void signal_actor(bof3::i32 slot) {
+        void SignalActor(bof3::i32 slot) {
             actor_slot = slot;
             ++actor_signal_calls;
             events.push_back('a');
         }
 
-        bof3::i32 height(bof3::i32 x, bof3::i32 y) {
+        bof3::i32 Height(bof3::i32 x, bof3::i32 y) {
             height_x = x;
             height_y = y;
             ++height_calls;
@@ -677,7 +676,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
             return height_result;
         }
 
-        bof3::i32 code(bof3::i32 x, bof3::i32 y) {
+        bof3::i32 Code(bof3::i32 x, bof3::i32 y) {
             code_x = x;
             code_y = y;
             ++code_calls;
@@ -691,10 +690,10 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
     query.y = 0x7FFF7FFF;
     query.leader_z = 10;
     query.context = &trace;
-    query.find_actor = &hook_find_actor<Trace>;
-    query.signal_actor = &hook_signal_actor<Trace>;
-    query.height_sample = &hook_height<Trace>;
-    query.cell_code = &hook_code<Trace>;
+    query.find_actor = &HookFindActor<Trace>;
+    query.signal_actor = &HookSignalActor<Trace>;
+    query.height_sample = &HookHeight<Trace>;
+    query.cell_code = &HookCode<Trace>;
 
     trace = {};
     trace.actor_result = 2;
@@ -721,7 +720,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
 
     // Height above leader + 64 hits before any cell-code read.
     trace = {};
-    trace.actor_result = provider_slot(0xFF);
+    trace.actor_result = ProviderSlot(0xFF);
     query.leader_z = 10;
     trace.height_result = 75;
     CHECK(rules.projectile_hit(rules.context, query));
@@ -733,7 +732,7 @@ TEST_CASE("RockCollision projectile hit gates height and cell-code probes in ord
 
     // Equal height does not hit; the narrowed cell coordinates decide.
     trace = {};
-    trace.actor_result = provider_slot(0x1FF);
+    trace.actor_result = ProviderSlot(0x1FF);
     query.leader_z = 10;
     trace.height_result = 74;
     trace.code_result = 0x11;

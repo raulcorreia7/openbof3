@@ -29,12 +29,12 @@ public:
 
     RingBuffer() noexcept = default;
     RingBuffer(const RingBuffer& other) {
-        for (size_type i = 0u; i < other.size_; ++i) {
+        for (size_type i = 0u; i < other.m_size; ++i) {
             (void)try_push_back(other[i]);
         }
     }
     RingBuffer(RingBuffer&& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
-        for (size_type i = 0u; i < other.size_; ++i) {
+        for (size_type i = 0u; i < other.m_size; ++i) {
             (void)try_push_back(std::move(other[i]));
         }
         other.clear();
@@ -42,7 +42,7 @@ public:
     RingBuffer& operator=(const RingBuffer& other) {
         if (this == &other) return *this;
         clear();
-        for (size_type i = 0u; i < other.size_; ++i) {
+        for (size_type i = 0u; i < other.m_size; ++i) {
             (void)try_push_back(other[i]);
         }
         return *this;
@@ -50,7 +50,7 @@ public:
     RingBuffer& operator=(RingBuffer&& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
         if (this == &other) return *this;
         clear();
-        for (size_type i = 0u; i < other.size_; ++i) {
+        for (size_type i = 0u; i < other.m_size; ++i) {
             (void)try_push_back(std::move(other[i]));
         }
         other.clear();
@@ -58,56 +58,55 @@ public:
     }
     ~RingBuffer() noexcept { clear(); }
 
-    [[nodiscard]] bool empty() const noexcept { return size_ == 0u; }
-    [[nodiscard]] bool full() const noexcept { return size_ == Capacity; }
-    [[nodiscard]] size_type size() const noexcept { return size_; }
+    [[nodiscard]] bool empty() const noexcept { return m_size == 0u; }
+    [[nodiscard]] bool Full() const noexcept { return m_size == Capacity; }
+    [[nodiscard]] size_type size() const noexcept { return m_size; }
     [[nodiscard]] static constexpr size_type capacity() noexcept { return Capacity; }
-    [[nodiscard]] static constexpr size_type max_size() noexcept { return Capacity; }
+    [[nodiscard]] static constexpr size_type MaxSize() noexcept { return Capacity; }
 
     [[nodiscard]] reference operator[](size_type index) noexcept {
-        assert(index < size_);
-        return slot_ptr(wrap_add(head_, index))[0];
+        assert(index < m_size);
+        return SlotPtr(WrapAdd(m_head, index))[0];
     }
     [[nodiscard]] const_reference operator[](size_type index) const noexcept {
-        assert(index < size_);
-        return slot_ptr(wrap_add(head_, index))[0];
+        assert(index < m_size);
+        return SlotPtr(WrapAdd(m_head, index))[0];
     }
 
     [[nodiscard]] reference front() noexcept {
-        assert(size_ > 0u);
+        assert(m_size > 0u);
         return (*this)[0];
     }
     [[nodiscard]] const_reference front() const noexcept {
-        assert(size_ > 0u);
+        assert(m_size > 0u);
         return (*this)[0];
     }
     [[nodiscard]] reference back() noexcept {
-        assert(size_ > 0u);
-        return (*this)[size_ - 1u];
+        assert(m_size > 0u);
+        return (*this)[m_size - 1u];
     }
     [[nodiscard]] const_reference back() const noexcept {
-        assert(size_ > 0u);
-        return (*this)[size_ - 1u];
+        assert(m_size > 0u);
+        return (*this)[m_size - 1u];
     }
 
-    template <class... Args>
-    bool try_emplace_back(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
-        if (full()) return false;
-        const size_type tail = wrap_add(head_, size_);
-        std::construct_at(slot_ptr(tail), std::forward<Args>(args)...);
-        ++size_;
+    template <class... Args> bool TryEmplaceBack(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
+        if (Full()) return false;
+        const size_type tail = WrapAdd(m_head, m_size);
+        std::construct_at(SlotPtr(tail), std::forward<Args>(args)...);
+        ++m_size;
         return true;
     }
 
-    bool try_push_back(const T& value) noexcept(std::is_nothrow_copy_constructible_v<T>) {
+    bool TryPushBack(const T& value) noexcept(std::is_nothrow_copy_constructible_v<T>) {
         return try_emplace_back(value);
     }
-    bool try_push_back(T&& value) noexcept(std::is_nothrow_move_constructible_v<T>) {
-        return try_emplace_back(std::move(value));
+    bool TryPushBack(T&& value) noexcept(std::is_nothrow_move_constructible_v<T>) {
+        return TryEmplaceBack(std::move(value));
     }
 
     template <class... Args> reference emplace_back(Args&&... args) {
-        assert(!full());
+        assert(!Full());
         (void)try_emplace_back(std::forward<Args>(args)...);
         return back();
     }
@@ -115,31 +114,31 @@ public:
     void push_back(const T& value) { (void)emplace_back(value); }
     void push_back(T&& value) { (void)emplace_back(std::move(value)); }
 
-    void push_overwrite(const T& value) {
-        if (full()) pop_front();
+    void PushOverwrite(const T& value) {
+        if (Full()) PopFront();
         (void)try_push_back(value);
     }
 
-    void push_overwrite(T&& value) {
-        if (full()) pop_front();
-        (void)try_push_back(std::move(value));
+    void PushOverwrite(T&& value) {
+        if (Full()) PopFront();
+        (void)TryPushBack(std::move(value));
     }
 
-    void pop_front() noexcept {
-        assert(size_ > 0u);
-        std::destroy_at(slot_ptr(head_));
-        head_ = wrap_add(head_, 1u);
-        --size_;
+    void PopFront() noexcept {
+        assert(m_size > 0u);
+        std::destroy_at(SlotPtr(m_head));
+        m_head = WrapAdd(m_head, 1u);
+        --m_size;
     }
 
     void clear() noexcept {
         if constexpr (!std::is_trivially_destructible_v<T>) {
-            for (size_type i = 0u; i < size_; ++i) {
-                std::destroy_at(slot_ptr(wrap_add(head_, i)));
+            for (size_type i = 0u; i < m_size; ++i) {
+                std::destroy_at(SlotPtr(WrapAdd(m_head, i)));
             }
         }
-        head_ = 0u;
-        size_ = 0u;
+        m_head = 0u;
+        m_size = 0u;
     }
 
 private:
@@ -153,27 +152,27 @@ private:
         using Owner = std::conditional_t<IsConst, const RingBuffer, RingBuffer>;
 
         Iterator() = default;
-        Iterator(Owner* owner, size_type index) noexcept : owner_(owner), index_(index) {}
+        Iterator(Owner* owner, size_type index) noexcept : m_owner(owner), m_index(index) {}
 
-        [[nodiscard]] reference operator*() const noexcept { return (*owner_)[index_]; }
-        [[nodiscard]] pointer operator->() const noexcept { return &(*owner_)[index_]; }
+        [[nodiscard]] reference operator*() const noexcept { return (*m_owner)[m_index]; }
+        [[nodiscard]] pointer operator->() const noexcept { return &(*m_owner)[m_index]; }
 
         Iterator& operator++() noexcept {
-            ++index_;
+            ++m_index;
             return *this;
         }
         Iterator operator++(int) noexcept {
             Iterator copy = *this;
-            ++index_;
+            ++m_index;
             return copy;
         }
         [[nodiscard]] friend bool operator==(const Iterator& a, const Iterator& b) noexcept {
-            return a.owner_ == b.owner_ && a.index_ == b.index_;
+            return a.m_owner == b.m_owner && a.m_index == b.m_index;
         }
 
     private:
-        Owner* owner_ = nullptr;
-        size_type index_ = 0u;
+        Owner* m_owner = nullptr;
+        size_type m_index = 0u;
     };
 
 public:
@@ -181,14 +180,14 @@ public:
     using const_iterator = Iterator<true>;
 
     [[nodiscard]] iterator begin() noexcept { return iterator{this, 0u}; }
-    [[nodiscard]] iterator end() noexcept { return iterator{this, size_}; }
+    [[nodiscard]] iterator end() noexcept { return iterator{this, m_size}; }
     [[nodiscard]] const_iterator begin() const noexcept { return const_iterator{this, 0u}; }
-    [[nodiscard]] const_iterator end() const noexcept { return const_iterator{this, size_}; }
+    [[nodiscard]] const_iterator end() const noexcept { return const_iterator{this, m_size}; }
     [[nodiscard]] const_iterator cbegin() const noexcept { return begin(); }
     [[nodiscard]] const_iterator cend() const noexcept { return end(); }
 
 private:
-    [[nodiscard]] static constexpr size_type wrap_add(size_type base, size_type offset) noexcept {
+    [[nodiscard]] static constexpr size_type WrapAdd(size_type base, size_type offset) noexcept {
         if constexpr (std::has_single_bit(Capacity)) {
             return (base + offset) & (Capacity - 1u);
         } else {
@@ -196,16 +195,16 @@ private:
         }
     }
 
-    [[nodiscard]] pointer slot_ptr(size_type i) noexcept {
-        return std::launder(reinterpret_cast<T*>(storage_.data())) + i;
+    [[nodiscard]] pointer SlotPtr(size_type i) noexcept {
+        return std::launder(reinterpret_cast<T*>(m_storage.data())) + i;
     }
-    [[nodiscard]] const_pointer slot_ptr(size_type i) const noexcept {
-        return std::launder(reinterpret_cast<const T*>(storage_.data())) + i;
+    [[nodiscard]] const_pointer SlotPtr(size_type i) const noexcept {
+        return std::launder(reinterpret_cast<const T*>(m_storage.data())) + i;
     }
 
-    alignas(T) std::array<byte, Capacity * sizeof(T)> storage_;
-    size_type head_ = 0u;
-    size_type size_ = 0u;
+    alignas(T) std::array<byte, Capacity * sizeof(T)> m_storage;
+    size_type m_head = 0u;
+    size_type m_size = 0u;
 };
 
 } // namespace core

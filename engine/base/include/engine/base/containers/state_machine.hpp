@@ -12,45 +12,45 @@ template <class State> struct AllowAllTransitions {
     [[nodiscard]] constexpr bool operator()(State, State) const noexcept { return true; }
 };
 
-template <class State, class Validator = AllowAllTransitions<State>>
-    requires std::is_enum_v<State> || std::is_integral_v<State>
+template <class StateT, class Validator = AllowAllTransitions<StateT>>
+    requires std::is_enum_v<StateT> || std::is_integral_v<StateT>
 class StateMachine {
 public:
-    using state_type = State;
+    using state_type = StateT;
     using validator_type = Validator;
 
-    constexpr explicit StateMachine(State initial = State{}, Validator validator = Validator{}) noexcept
-        : state_(initial), previous_(initial), validator_(validator) {}
+    constexpr explicit StateMachine(StateT initial = StateT{}, Validator validator = Validator{}) noexcept
+        : m_state(initial), m_previous(initial), m_validator(validator) {}
 
-    [[nodiscard]] constexpr State state() const noexcept { return state_; }
-    [[nodiscard]] constexpr State previous() const noexcept { return previous_; }
-    [[nodiscard]] constexpr u64 transition_count() const noexcept { return transition_count_; }
+    [[nodiscard]] constexpr StateT State() const noexcept { return m_state; }
+    [[nodiscard]] constexpr StateT Previous() const noexcept { return m_previous; }
+    [[nodiscard]] constexpr u64 TransitionCount() const noexcept { return m_transition_count; }
 
-    [[nodiscard]] constexpr bool can_transition(State target) const noexcept { return validator_(state_, target); }
+    [[nodiscard]] constexpr bool CanTransition(StateT target) const noexcept { return m_validator(m_state, target); }
 
-    constexpr bool transition_to(State target) noexcept {
-        if (!can_transition(target)) return false;
-        previous_ = state_;
-        state_ = target;
-        ++transition_count_;
+    constexpr bool TransitionTo(StateT target) noexcept {
+        if (!CanTransition(target)) return false;
+        m_previous = m_state;
+        m_state = target;
+        ++m_transition_count;
         return true;
     }
 
-    constexpr void reset(State initial) noexcept {
-        state_ = initial;
-        previous_ = initial;
-        transition_count_ = 0u;
+    constexpr void Reset(StateT initial) noexcept {
+        m_state = initial;
+        m_previous = initial;
+        m_transition_count = 0u;
     }
 
     [[nodiscard]] constexpr bool operator==(const StateMachine& rhs) const noexcept {
-        return state_ == rhs.state_ && previous_ == rhs.previous_ && transition_count_ == rhs.transition_count_;
+        return m_state == rhs.m_state && m_previous == rhs.m_previous && m_transition_count == rhs.m_transition_count;
     }
 
 private:
-    State state_{};
-    State previous_{};
-    u64 transition_count_ = 0u;
-    [[no_unique_address]] Validator validator_{};
+    StateT m_state{};
+    StateT m_previous{};
+    u64 m_transition_count = 0u;
+    [[no_unique_address]] Validator m_validator{};
 };
 
 } // namespace core

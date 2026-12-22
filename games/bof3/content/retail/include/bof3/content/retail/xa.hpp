@@ -17,7 +17,7 @@ struct XaSector {
     const std::array<std::byte, 2328> data;
 };
 
-XaSector parse_xa(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_xa(const XaSector& sector);
+XaSector ParseXa(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeXa(const XaSector& sector);
 
 } // namespace bof3::retail

@@ -95,7 +95,7 @@ struct TurnOrder {
 
     // Large encounters can opt into O(n log n) initiative with an explicit
     // slot tie-break. The campaign uses the original swap sequence below.
-    static void initiative_order(std::span<Rank> ranks) noexcept {
+    static void InitiativeOrder(std::span<Rank> ranks) noexcept {
         std::ranges::sort(ranks, [](const Rank& a, const Rank& b) {
             return a.value == b.value ? a.index < b.index : a.value > b.value;
         });
@@ -114,7 +114,7 @@ struct TurnOrder {
         }
     };
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return able && threshold && party_speed && enemy_speed && preemptive_thresholds && sort_ranks;
     }
 };

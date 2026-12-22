@@ -33,7 +33,7 @@ struct FieldContact {
         u32 height_per_reach{128};
     } bounds;
 
-    [[nodiscard]] i32 floor_height(i32 actor, i32 floor) const noexcept {
+    [[nodiscard]] i32 FloorHeight(i32 actor, i32 floor) const noexcept {
         return std::abs(static_cast<f64>(actor) - floor) > bounds.floor_tolerance ? actor : floor;
     }
 
@@ -57,7 +57,7 @@ struct FieldContact {
     // Occupancy excludes the caller. A facing probe signals every responsive actor,
     // including the caller if its projected stride intersects the probe.
     template <typename Read, typename Signal>
-    [[nodiscard]] i32 search(const FieldPath& path, Body probe, Search kind, u32 count, Read read,
+    [[nodiscard]] i32 Search(const FieldPath& path, Body probe, Search kind, u32 count, Read read,
                              Signal signal) const {
         i32 found = -1;
         for (u32 i = 0; i < count; ++i) {
@@ -100,7 +100,7 @@ struct FieldContact {
                 probes.inspect(probes.facing));
     };
 
-    [[nodiscard]] bool valid() const noexcept { return overlap && personal && kick && push && talk && interact; }
+    [[nodiscard]] bool Valid() const noexcept { return overlap && personal && kick && push && talk && interact; }
 };
 
 } // namespace bof3

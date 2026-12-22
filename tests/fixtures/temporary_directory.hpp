@@ -13,20 +13,20 @@ public:
         const auto root = std::filesystem::temp_directory_path();
         std::random_device random;
         do {
-            directory_ = root / ("engine_test_" + std::to_string(random()));
-        } while (!std::filesystem::create_directory(directory_));
+            m_directory = root / ("engine_test_" + std::to_string(random()));
+        } while (!std::filesystem::create_directory(m_directory));
     }
     TemporaryDirectory(const TemporaryDirectory&) = delete;
     TemporaryDirectory& operator=(const TemporaryDirectory&) = delete;
     ~TemporaryDirectory() {
         std::error_code ignored;
-        std::filesystem::remove_all(directory_, ignored);
+        std::filesystem::remove_all(m_directory, ignored);
     }
 
-    [[nodiscard]] std::filesystem::path path() const { return directory_; }
+    [[nodiscard]] std::filesystem::path Path() const { return m_directory; }
 
 private:
-    std::filesystem::path directory_;
+    std::filesystem::path m_directory;
 };
 
 } // namespace fixtures

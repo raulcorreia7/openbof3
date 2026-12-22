@@ -81,107 +81,106 @@ struct StatusFade {
     using EffectScriptFn = u32 (*)(u32, const StatusFade&) noexcept;
     using CountdownFn = Countdown (*)(u8, const StatusFade&) noexcept;
 
-    [[nodiscard]] static constexpr Startup begin_default(u32 status, const StatusFade& rules) noexcept {
+    [[nodiscard]] static constexpr Startup BeginDefault(u32 status, const StatusFade& rules) noexcept {
         if ((status & rules.poison_mask) == 0u) return {false, Palette{0, 0, 0, 0}};
         return {true, rules.poison_palette};
     }
 
-    [[nodiscard]] static constexpr bool recovery_chance_default(u32 counter, i32 roll,
-                                                                const StatusFade& rules) noexcept {
+    [[nodiscard]] static constexpr bool RecoveryChanceDefault(u32 counter, i32 roll, const StatusFade& rules) noexcept {
         if (counter == 0u) return false;
         if (counter < rules.recovery_chance_count && counter < rules.recovery_chances.size())
             return std::cmp_greater_equal(rules.recovery_chances[counter], roll);
         return roll < rules.recovery_fallback_roll;
     }
 
-    [[nodiscard]] static constexpr bool recovery_success_default(u32 resistance, i32 roll,
-                                                                 const StatusFade& rules) noexcept {
+    [[nodiscard]] static constexpr bool RecoverySuccessDefault(u32 resistance, i32 roll,
+                                                               const StatusFade& rules) noexcept {
         const auto limit = static_cast<i64>(rules.recovery_limit_base) -
-                           static_cast<i64>(rules.recovery_penalty(resistance)) * rules.recovery_penalty_scale;
+                           static_cast<i64>(rules.RecoveryPenalty(resistance)) * rules.recovery_penalty_scale;
         return static_cast<i64>(roll) <= limit;
     }
 
-    [[nodiscard]] static constexpr FlashStart flash_start_default(const StatusFade& rules) noexcept {
+    [[nodiscard]] static constexpr FlashStart FlashStartDefault(const StatusFade& rules) noexcept {
         return {rules.flash_initial_count, rules.flash_initial_offset, rules.flash_initial_shade};
     }
 
-    [[nodiscard]] static constexpr FlashRaise flash_raise_default(u32 count, i32 shade,
-                                                                  const StatusFade& rules) noexcept {
+    [[nodiscard]] static constexpr FlashRaise FlashRaiseDefault(u32 count, i32 shade,
+                                                                const StatusFade& rules) noexcept {
         if (count != 0u) return {count - 1u, shade + rules.flash_shade_step, false};
         return {rules.flash_reload_count, shade + rules.flash_shade_step, true};
     }
 
-    [[nodiscard]] static constexpr FlashLower flash_lower_default(u32 count, i32 shade,
-                                                                  const StatusFade& rules) noexcept {
+    [[nodiscard]] static constexpr FlashLower FlashLowerDefault(u32 count, i32 shade,
+                                                                const StatusFade& rules) noexcept {
         return {count != 0u ? count - 1u : count, shade - rules.flash_shade_step, count == 0u};
     }
 
-    [[nodiscard]] static constexpr FadeStep fade_step_default(u8 count, const StatusFade& rules) noexcept {
+    [[nodiscard]] static constexpr FadeStep FadeStepDefault(u8 count, const StatusFade& rules) noexcept {
         const auto next = static_cast<u8>(count + 1u);
         return {next, next == rules.fade_terminal_count};
     }
 
-    [[nodiscard]] static constexpr u32 effect_script_default(u32 trait_mask, const StatusFade& rules) noexcept {
+    [[nodiscard]] static constexpr u32 EffectScriptDefault(u32 trait_mask, const StatusFade& rules) noexcept {
         return (trait_mask & rules.effect_script_match_mask) != 0u ? rules.effect_script_matched
                                                                    : rules.effect_script_fallback;
     }
 
-    [[nodiscard]] static constexpr Countdown countdown_default(u8 count, const StatusFade&) noexcept {
+    [[nodiscard]] static constexpr Countdown CountdownDefault(u8 count, const StatusFade&) noexcept {
         const auto next = static_cast<u8>(count - 1u);
         return {next, next == 0u};
     }
 
-    BeginFn begin{begin_default};
-    RecoveryChanceFn recovery_chance{recovery_chance_default};
-    RecoverySuccessFn recovery_success{recovery_success_default};
-    FlashStartFn flash_start{flash_start_default};
-    FlashRaiseFn flash_raise{flash_raise_default};
-    FlashLowerFn flash_lower{flash_lower_default};
-    FadeStepFn fade_step{fade_step_default};
-    EffectScriptFn effect_script{effect_script_default};
-    CountdownFn countdown{countdown_default};
+    BeginFn begin{BeginDefault};
+    RecoveryChanceFn recovery_chance{RecoveryChanceDefault};
+    RecoverySuccessFn recovery_success{RecoverySuccessDefault};
+    FlashStartFn flash_start{FlashStartDefault};
+    FlashRaiseFn flash_raise{FlashRaiseDefault};
+    FlashLowerFn flash_lower{FlashLowerDefault};
+    FadeStepFn fade_step{FadeStepDefault};
+    EffectScriptFn effect_script{EffectScriptDefault};
+    CountdownFn countdown{CountdownDefault};
 
-    [[nodiscard]] constexpr Startup start_status(u32 status) const noexcept { return begin(status, *this); }
+    [[nodiscard]] constexpr Startup StartStatus(u32 status) const noexcept { return begin(status, *this); }
 
-    [[nodiscard]] constexpr bool chance_passes(u32 counter, i32 roll) const noexcept {
+    [[nodiscard]] constexpr bool ChancePasses(u32 counter, i32 roll) const noexcept {
         return recovery_chance(counter, roll, *this);
     }
 
-    [[nodiscard]] constexpr bool recovery_passes(u32 resistance, i32 roll) const noexcept {
+    [[nodiscard]] constexpr bool RecoveryPasses(u32 resistance, i32 roll) const noexcept {
         return recovery_success(resistance, roll, *this);
     }
 
-    [[nodiscard]] constexpr u32 recovery_penalty(u32 resistance) const noexcept {
+    [[nodiscard]] constexpr u32 RecoveryPenalty(u32 resistance) const noexcept {
         return resistance < recovery_penalties.size() ? recovery_penalties[resistance] : 0u;
     }
 
-    [[nodiscard]] constexpr u32 spawn_effect_type(bool in_use) const noexcept {
+    [[nodiscard]] constexpr u32 SpawnEffectType(bool in_use) const noexcept {
         return in_use ? used_effect_type : empty_effect_type;
     }
 
-    [[nodiscard]] constexpr FlashStart start_flash() const noexcept { return flash_start(*this); }
+    [[nodiscard]] constexpr FlashStart StartFlash() const noexcept { return flash_start(*this); }
 
-    [[nodiscard]] constexpr FlashRaise raise_flash(u32 count, i32 shade) const noexcept {
+    [[nodiscard]] constexpr FlashRaise RaiseFlash(u32 count, i32 shade) const noexcept {
         return flash_raise(count, shade, *this);
     }
 
-    [[nodiscard]] constexpr FlashLower lower_flash(u32 count, i32 shade) const noexcept {
+    [[nodiscard]] constexpr FlashLower LowerFlash(u32 count, i32 shade) const noexcept {
         return flash_lower(count, shade, *this);
     }
 
-    [[nodiscard]] constexpr u8 start_fade() const noexcept { return fade_initial_count; }
+    [[nodiscard]] constexpr u8 StartFade() const noexcept { return fade_initial_count; }
 
-    [[nodiscard]] constexpr FadeStep raise_fade(u8 count) const noexcept { return fade_step(count, *this); }
+    [[nodiscard]] constexpr FadeStep RaiseFade(u8 count) const noexcept { return fade_step(count, *this); }
 
-    [[nodiscard]] constexpr u32 script_for_effect(u32 trait_mask) const noexcept {
+    [[nodiscard]] constexpr u32 ScriptForEffect(u32 trait_mask) const noexcept {
         return effect_script(trait_mask, *this);
     }
 
-    [[nodiscard]] constexpr u8 effect_wait_count() const noexcept { return effect_wait_frames; }
+    [[nodiscard]] constexpr u8 EffectWaitCount() const noexcept { return effect_wait_frames; }
 
-    [[nodiscard]] constexpr Countdown step_effect_countdown(u8 count) const noexcept { return countdown(count, *this); }
+    [[nodiscard]] constexpr Countdown StepEffectCountdown(u8 count) const noexcept { return countdown(count, *this); }
 
-    [[nodiscard]] constexpr bool valid() const noexcept {
+    [[nodiscard]] constexpr bool Valid() const noexcept {
         return begin && recovery_chance && recovery_success && flash_start && flash_raise && flash_lower && fade_step &&
                effect_script && countdown && recovery_chance_count <= recovery_chances.size();
     }

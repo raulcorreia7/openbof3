@@ -14,8 +14,8 @@
 namespace bof3::importer {
 namespace {
 
+using bof3::retail::kUsaShops;
 using bof3::retail::ShopCategory;
-using bof3::retail::usa_shops;
 using sim::PrototypeDb;
 using sim::PrototypeRecord;
 
@@ -38,56 +38,56 @@ constexpr std::array<ItemTableLayout, 5> kItemTables{{
     {0x33fdcu - kGameHeaderBytes, 16u},
 }};
 
-std::vector<Item> parse_items(ByteSpan payload) {
-    if (payload.size() < usa_shops.offset) throw std::runtime_error("truncated USA item tables");
+std::vector<Item> ParseItems(ByteSpan payload) {
+    if (payload.size() < kUsaShops.offset) throw std::runtime_error("truncated USA item tables");
     std::vector<Item> items;
     for (u32 category = 0; category < kItemTables.size(); ++category) {
         const auto [start, stride] = kItemTables[category];
-        const usize count = usa_shops.category_sizes[category];
-        if (start + stride * count > usa_shops.offset ||
-            catalog_name(payload.subspan(start, kItemNameBytes)) != "Nothing") {
+        const usize count = kUsaShops.category_sizes[category];
+        if (start + stride * count > kUsaShops.offset ||
+            CatalogName(payload.subspan(start, kItemNameBytes)) != "Nothing") {
             throw std::runtime_error("bad item table placement");
         }
         // Slot zero in each category denotes empty equipment or no item.
         for (u32 id = 1; id < count; ++id) {
             const auto row = payload.subspan(start + stride * id, stride);
             Item item{};
-            item.name = catalog_name(row.first(kItemNameBytes));
+            item.name = CatalogName(row.first(kItemNameBytes));
             item.id = id;
             item.category = category;
-            item.price = static_cast<i32>(core::load_le<u16>(row.data() + stride - 2u));
+            item.price = static_cast<i32>(core::LoadLe<u16>(row.data() + stride - 2u));
             // The final two words in every GAME record are the FIRST.EMI help reference and price.
-            const auto reference = core::load_le<u16>(row.data() + stride - 4u);
+            const auto reference = core::LoadLe<u16>(row.data() + stride - 4u);
             if (reference < kHelpRefBase) throw std::runtime_error("invalid item help reference");
             item.effect = reference - kHelpRefBase;
-            if (category == std::to_underlying(ShopCategory::item)) {
+            if (category == std::to_underlying(ShopCategory::Item)) {
                 item.flags = std::to_integer<u32>(row[12]);
-            } else if (category >= std::to_underlying(ShopCategory::weapon) &&
-                       category <= std::to_underlying(ShopCategory::accessory)) {
+            } else if (category >= std::to_underlying(ShopCategory::Weapon) &&
+                       category <= std::to_underlying(ShopCategory::Accessory)) {
                 item.eligible = std::to_integer<u32>(row[12]);
                 item.flags = std::to_integer<u32>(row[13]);
                 item.slot = std::to_integer<u32>(row[14]);
             }
-            if (category == std::to_underlying(ShopCategory::weapon)) {
+            if (category == std::to_underlying(ShopCategory::Weapon)) {
                 item.elements = std::to_integer<u32>(row[15]);
                 item.agl = -std::to_integer<i32>(row[16]);
-                item.pwr = static_cast<i32>(core::load_le<u16>(row.data() + 18u));
-            } else if (category == std::to_underlying(ShopCategory::armor)) {
+                item.pwr = static_cast<i32>(core::LoadLe<u16>(row.data() + 18u));
+            } else if (category == std::to_underlying(ShopCategory::Armor)) {
                 item.agl = -std::to_integer<i32>(row[15]);
-                item.def = static_cast<i32>(core::load_le<u16>(row.data() + 16u));
-            } else if (category == std::to_underlying(ShopCategory::accessory)) {
+                item.def = static_cast<i32>(core::LoadLe<u16>(row.data() + 16u));
+            } else if (category == std::to_underlying(ShopCategory::Accessory)) {
                 item.agl = -std::to_integer<i32>(row[15]);
             }
-            apply_retail_equipment_modifiers(item);
+            ApplyRetailEquipmentModifiers(item);
             items.push_back(std::move(item));
         }
     }
     return items;
 }
 
-void lower_shops(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
-    const auto shops = bof3::retail::parse_shops(payload);
-    for (const auto& shop : shops.rows()) {
+void LowerShops(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
+    const auto shops = bof3::retail::ParseShops(payload);
+    for (const auto& shop : shops.GetRows()) {
         PrototypeRecord rec{};
         rec.category = "shop";
         rec.id = "shop_" + std::to_string(counts.shops++);
@@ -97,12 +97,12 @@ void lower_shops(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
             rec.numbers["category_" + std::to_string(i)] = std::to_underlying(slot.category);
             rec.numbers["item_" + std::to_string(i)] = slot.index;
         }
-        db.upsert(std::move(rec));
+        db.Upsert(std::move(rec));
     }
 }
 
-void lower_items(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
-    for (const auto& item : parse_items(payload)) {
+void LowerItems(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
+    for (const auto& item : ParseItems(payload)) {
         const bool equipment = item.category >= 1 && item.category <= 3;
         PrototypeRecord rec{};
         rec.category = equipment ? "equipment" : "item";
@@ -117,40 +117,40 @@ void lower_items(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
         rec.numbers["intl_bonus"] = item.intl;
         rec.numbers["elements"] = item.elements;
         rec.numbers["flags"] = item.flags;
-        db.upsert(std::move(rec));
+        db.Upsert(std::move(rec));
         // The last 24 accessories are the USA lure and fishing rod records.
-        if (item.category == std::to_underlying(ShopCategory::accessory) && item.id >= kFirstFishingAccessoryId) {
+        if (item.category == std::to_underlying(ShopCategory::Accessory) && item.id >= kFirstFishingAccessoryId) {
             PrototypeRecord fish{};
             fish.category = "fishing";
             fish.id = "fish_" + std::to_string(counts.fishing_catalog++);
             fish.strings["name"] = item.name;
             fish.numbers["price"] = item.price;
             fish.numbers["index"] = item.id;
-            db.upsert(std::move(fish));
+            db.Upsert(std::move(fish));
         }
     }
 }
 
-std::vector<Ability> parse_spellbook(const CatalogSource& disc, ByteSpan payload) {
-    const auto first = read_archive(disc, "bin/etc/first.emi");
-    const auto resources = bof3::retail::parse_resources(entry(first, bof3::retail::usa_addresses.resources));
-    const auto table = bof3::retail::parse_abilities(payload);
+std::vector<Ability> ParseSpellbook(const CatalogSource& disc, ByteSpan payload) {
+    const auto first = ReadArchive(disc, "bin/etc/first.emi");
+    const auto resources = bof3::retail::ParseResources(Entry(first, bof3::retail::kUsaAddresses.resources));
+    const auto table = bof3::retail::ParseAbilities(payload);
     std::vector<Ability> abilities;
     abilities.reserve(table.rows.size());
     for (const auto& row : table.rows) {
         const auto id = static_cast<u32>(abilities.size());
         // The last word references the help text bank in FIRST.EMI. Slot zero is blank.
-        const u32 reference = core::load_le<u16>(row.reserved.data());
+        const u32 reference = core::LoadLe<u16>(row.reserved.data());
         if (reference < kHelpRefBase) throw std::runtime_error("invalid ability help reference");
         abilities.push_back(
-            {catalog_name(row.name), id, row.cost, row.power, row.elements, row.type, row.flags, row.ability_flags,
-             reference == kHelpRefBase ? Str{} : catalog_description(resources.second, reference - kHelpRefBase)});
+            {CatalogName(row.name), id, row.cost, row.power, row.elements, row.type, row.flags, row.ability_flags,
+             reference == kHelpRefBase ? Str{} : CatalogDescription(resources.second, reference - kHelpRefBase)});
     }
     return abilities;
 }
 
-void lower_abilities(const CatalogSource& disc, ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
-    const auto abilities = parse_spellbook(disc, payload);
+void LowerAbilities(const CatalogSource& disc, ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
+    const auto abilities = ParseSpellbook(disc, payload);
     counts.abilities = abilities.size();
     for (const auto& ability : abilities) {
         PrototypeRecord rec{};
@@ -165,44 +165,44 @@ void lower_abilities(const CatalogSource& disc, ByteSpan payload, PrototypeDb& d
         rec.numbers["type"] = ability.type;
         rec.numbers["flags"] = ability.flags;
         rec.numbers["ability_flags"] = ability.ability_flags;
-        db.upsert(std::move(rec));
+        db.Upsert(std::move(rec));
     }
 }
 
 } // namespace
 
-std::vector<Ability> load_abilities(const CatalogSource& disc) {
-    const auto game = read_archive(disc, "bin/etc/game.emi");
-    return parse_spellbook(disc, entry(game, bof3::retail::usa_addresses.game));
+std::vector<Ability> LoadAbilities(const CatalogSource& disc) {
+    const auto game = ReadArchive(disc, "bin/etc/game.emi");
+    return ParseSpellbook(disc, Entry(game, bof3::retail::kUsaAddresses.game));
 }
 
-std::vector<Item> load_items(const CatalogSource& disc) {
-    const auto game = read_archive(disc, "bin/etc/game.emi");
-    auto result = parse_items(entry(game, bof3::retail::usa_addresses.game));
-    describe_items(disc, result);
+std::vector<Item> LoadItems(const CatalogSource& disc) {
+    const auto game = ReadArchive(disc, "bin/etc/game.emi");
+    auto result = ParseItems(Entry(game, bof3::retail::kUsaAddresses.game));
+    DescribeItems(disc, result);
     return result;
 }
 
 extern "C" bool engine_load_abilities(const char* source, std::vector<Ability>* out, Str* error) {
-    return load_catalog(source, out, error, load_abilities);
+    return LoadCatalog(source, out, error, LoadAbilities);
 }
 
 extern "C" bool engine_load_items(const char* source, std::vector<Item>* items, Str* error) {
-    return load_catalog(source, items, error, load_items);
+    return LoadCatalog(source, items, error, LoadItems);
 }
 
-Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscSource& disc, PrototypeDb& out_db) {
+Expected<RetailTableCounts, Str> LowerRetailTablesToPrototypes(const DiscSource& disc, PrototypeDb& out_db) {
     RetailTableCounts counts{};
     try {
-        const auto game = read_archive(disc, "bin/etc/game.emi");
-        const auto payload = entry(game, bof3::retail::usa_addresses.game);
-        lower_items(payload, out_db, counts);
-        lower_shops(payload, out_db, counts);
-        lower_abilities(disc, payload, out_db, counts);
-        lower_encounters(disc, out_db, counts);
-        lower_party_catalog(disc, out_db);
-        counts.masters = out_db.count("master");
-        counts.dragon_genes = out_db.count("dragon_gene");
+        const auto game = ReadArchive(disc, "bin/etc/game.emi");
+        const auto payload = Entry(game, bof3::retail::kUsaAddresses.game);
+        LowerItems(payload, out_db, counts);
+        LowerShops(payload, out_db, counts);
+        LowerAbilities(disc, payload, out_db, counts);
+        LowerEncounters(disc, out_db, counts);
+        LowerPartyCatalog(disc, out_db);
+        counts.masters = out_db.Count("master");
+        counts.dragon_genes = out_db.Count("dragon_gene");
     } catch (const std::exception& err) {
         return std::unexpected(Str("retail tables: ") + err.what());
     }

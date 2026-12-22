@@ -7,30 +7,30 @@
 
 namespace core {
 
-bool is_valid_achievements_transition(AchievementsState from, AchievementsState to) noexcept {
-    constexpr auto bit = [](AchievementsState s) constexpr noexcept -> u8 {
+bool IsValidAchievementsTransition(AchievementsState from, AchievementsState to) noexcept {
+    constexpr auto kBit = [](AchievementsState s) constexpr noexcept -> u8 {
         return static_cast<u8>(1U << static_cast<u8>(s));
     };
     constexpr std::array<u8, 6> kAllowed = {
-        static_cast<u8>(bit(AchievementsState::Offline) | bit(AchievementsState::LoggingIn)),
-        static_cast<u8>(bit(AchievementsState::Disabled) | bit(AchievementsState::LoggingIn) |
-                        bit(AchievementsState::Ready) | bit(AchievementsState::Error)),
-        static_cast<u8>(bit(AchievementsState::Ready) | bit(AchievementsState::Offline) |
-                        bit(AchievementsState::Disabled) | bit(AchievementsState::Error)),
-        static_cast<u8>(bit(AchievementsState::Active) | bit(AchievementsState::Offline) |
-                        bit(AchievementsState::Disabled) | bit(AchievementsState::Error)),
-        static_cast<u8>(bit(AchievementsState::Ready) | bit(AchievementsState::Offline) |
-                        bit(AchievementsState::Disabled) | bit(AchievementsState::Error)),
-        static_cast<u8>(bit(AchievementsState::Disabled) | bit(AchievementsState::Offline) |
-                        bit(AchievementsState::LoggingIn)),
+        static_cast<u8>(kBit(AchievementsState::Offline) | kBit(AchievementsState::LoggingIn)),
+        static_cast<u8>(kBit(AchievementsState::Disabled) | kBit(AchievementsState::LoggingIn) |
+                        kBit(AchievementsState::Ready) | kBit(AchievementsState::Error)),
+        static_cast<u8>(kBit(AchievementsState::Ready) | kBit(AchievementsState::Offline) |
+                        kBit(AchievementsState::Disabled) | kBit(AchievementsState::Error)),
+        static_cast<u8>(kBit(AchievementsState::Active) | kBit(AchievementsState::Offline) |
+                        kBit(AchievementsState::Disabled) | kBit(AchievementsState::Error)),
+        static_cast<u8>(kBit(AchievementsState::Ready) | kBit(AchievementsState::Offline) |
+                        kBit(AchievementsState::Disabled) | kBit(AchievementsState::Error)),
+        static_cast<u8>(kBit(AchievementsState::Disabled) | kBit(AchievementsState::Offline) |
+                        kBit(AchievementsState::LoggingIn)),
     };
     const auto f = static_cast<usize>(from);
     const auto t = static_cast<usize>(to);
     if (f >= kAllowed.size() || t >= kAllowed.size()) return false;
-    return from == to || (kAllowed[f] & bit(to)) != 0U;
+    return from == to || (kAllowed[f] & kBit(to)) != 0U;
 }
 
-StrView achievements_state_name(AchievementsState state) noexcept {
+StrView AchievementsStateName(AchievementsState state) noexcept {
     switch (state) {
     case AchievementsState::Disabled:
         return "Disabled";
@@ -48,117 +48,117 @@ StrView achievements_state_name(AchievementsState state) noexcept {
     return "Unknown";
 }
 
-bool AchievementsStateMachine::can_transition(AchievementsState target) const noexcept {
-    return is_valid_achievements_transition(state_, target);
+bool AchievementsStateMachine::CanTransition(AchievementsState target) const noexcept {
+    return IsValidAchievementsTransition(m_state, target);
 }
 
-Expected<AchievementsState, Str> AchievementsStateMachine::transition_to(AchievementsState target, StrView reason) {
-    if (!can_transition(target)) {
+Expected<AchievementsState, Str> AchievementsStateMachine::TransitionTo(AchievementsState target, StrView reason) {
+    if (!CanTransition(target)) {
         return std::unexpected(std::format("illegal achievements state transition: {} -> {}",
-                                           achievements_state_name(state_), achievements_state_name(target)));
+                                           AchievementsStateName(m_state), AchievementsStateName(target)));
     }
-    if (state_ == target) {
-        if (target == AchievementsState::Error && !reason.empty()) last_error_.assign(reason);
-        return state_;
+    if (m_state == target) {
+        if (target == AchievementsState::Error && !reason.empty()) m_last_error.assign(reason);
+        return m_state;
     }
     if (target == AchievementsState::Error) {
-        last_error_.assign(reason);
-    } else if (state_ == AchievementsState::Error) {
-        last_error_.clear();
+        m_last_error.assign(reason);
+    } else if (m_state == AchievementsState::Error) {
+        m_last_error.clear();
     }
-    state_ = target;
-    ++transition_count_;
-    return state_;
+    m_state = target;
+    ++m_transition_count;
+    return m_state;
 }
 
-MemoryPeekView MemoryPeekView::from_bytes(ByteSpan bytes) noexcept {
+MemoryPeekView MemoryPeekView::FromBytes(ByteSpan bytes) noexcept {
     MemoryPeekView view;
-    view.size_ = static_cast<u64>(bytes.size());
-    view.contiguous_ = bytes;
+    view.m_size = static_cast<u64>(bytes.size());
+    view.m_contiguous = bytes;
     return view;
 }
 
-MemoryPeekView MemoryPeekView::from_reader(u64 total_size, ReaderFn reader) {
+MemoryPeekView MemoryPeekView::FromReader(u64 total_size, ReaderFn reader) {
     MemoryPeekView view;
-    view.size_ = total_size;
-    view.reader_ = std::move(reader);
+    view.m_size = total_size;
+    view.m_reader = std::move(reader);
     return view;
 }
 
-usize MemoryPeekView::peek(u64 address, MutByteSpan out) const noexcept {
-    if (out.empty() || address >= size_) return 0;
-    const u64 available = size_ - address;
+usize MemoryPeekView::Peek(u64 address, MutByteSpan out) const noexcept {
+    if (out.empty() || address >= m_size) return 0;
+    const u64 available = m_size - address;
     const usize count = static_cast<usize>(std::min<u64>(available, static_cast<u64>(out.size())));
-    if (reader_) {
+    if (m_reader) {
         try {
-            return std::min(reader_(address, out.first(count)), count);
+            return std::min(m_reader(address, out.first(count)), count);
         } catch (...) {
             return 0;
         }
     }
-    if (contiguous_.empty()) return 0;
-    std::memcpy(out.data(), contiguous_.data() + static_cast<usize>(address), count);
+    if (m_contiguous.empty()) return 0;
+    std::memcpy(out.data(), m_contiguous.data() + static_cast<usize>(address), count);
     return count;
 }
 
-Opt<u8> MemoryPeekView::peek_byte(u64 address) const noexcept {
+Opt<u8> MemoryPeekView::PeekByte(u64 address) const noexcept {
     byte value{};
-    if (peek(address, MutByteSpan{&value, 1}) != 1) return std::nullopt;
+    if (Peek(address, MutByteSpan{&value, 1}) != 1) return std::nullopt;
     return std::to_integer<u8>(value);
 }
 
-Expected<AchievementsState, Str> NullAchievementsHost::transition_to(State target, StrView reason) {
-    return fsm_.transition_to(target, reason);
+Expected<AchievementsState, Str> NullAchievementsHost::TransitionTo(State target, StrView reason) {
+    return m_fsm.TransitionTo(target, reason);
 }
 
-HardcoreStatus NullAchievementsHost::evaluate_hardcore_gate() const {
-    if (!hardcore_gate_) return HardcoreStatus{};
-    return hardcore_gate_();
+HardcoreStatus NullAchievementsHost::EvaluateHardcoreGate() const {
+    if (!m_hardcore_gate) return HardcoreStatus{};
+    return m_hardcore_gate();
 }
 
-bool NullAchievementsHost::is_hardcore_effective() const {
-    return hardcore_requested_ && evaluate_hardcore_gate().allowed;
+bool NullAchievementsHost::IsHardcoreEffective() const {
+    return m_hardcore_requested && EvaluateHardcoreGate().allowed;
 }
 
-Expected<void, Str> NullAchievementsHost::load_game(const AchievementIdentity& identity) {
-    const State current = state();
+Expected<void, Str> NullAchievementsHost::LoadGame(const AchievementIdentity& identity) {
+    const State current = GetState();
     if (current != State::Ready && current != State::Active) {
         return std::unexpected(
-            std::format("cannot load game while achievements host is {}", achievements_state_name(current)));
+            std::format("cannot load game while achievements host is {}", AchievementsStateName(current)));
     }
-    identity_ = identity;
-    unlocked_awards_.clear();
+    m_identity = identity;
+    m_unlocked_awards.clear();
     if (current == State::Ready) {
-        const auto next = fsm_.transition_to(State::Active);
+        const auto next = m_fsm.TransitionTo(State::Active);
         if (!next) return std::unexpected(next.error());
     }
     return {};
 }
 
-void NullAchievementsHost::unload_game() {
-    identity_ = {};
-    unlocked_awards_.clear();
-    if (state() == State::Active) {
-        const auto transitioned = fsm_.transition_to(State::Ready);
+void NullAchievementsHost::UnloadGame() {
+    m_identity = {};
+    m_unlocked_awards.clear();
+    if (GetState() == State::Active) {
+        const auto transitioned = m_fsm.TransitionTo(State::Ready);
         if (!transitioned) {
             return;
         }
     }
 }
 
-void NullAchievementsHost::poll_frame(f64 dt_seconds) {
-    if (state() != State::Active || dt_seconds < 0.0) return;
-    ++frame_count_;
+void NullAchievementsHost::PollFrame(f64 dt_seconds) {
+    if (GetState() != State::Active || dt_seconds < 0.0) return;
+    ++m_frame_count;
 }
 
-bool NullAchievementsHost::record_unlock(AchievementAward award) {
-    if (state() != State::Active) return false;
+bool NullAchievementsHost::RecordUnlock(AchievementAward award) {
+    if (GetState() != State::Active) return false;
     const auto existing =
-        std::ranges::find_if(unlocked_awards_, [&](const AchievementAward& entry) { return entry.id == award.id; });
-    if (existing != unlocked_awards_.end()) return false;
-    award.hardcore = award.hardcore && is_hardcore_effective();
-    unlocked_awards_.push_back(std::move(award));
-    if (unlock_callback_) unlock_callback_(unlocked_awards_.back());
+        std::ranges::find_if(m_unlocked_awards, [&](const AchievementAward& entry) { return entry.id == award.id; });
+    if (existing != m_unlocked_awards.end()) return false;
+    award.hardcore = award.hardcore && IsHardcoreEffective();
+    m_unlocked_awards.push_back(std::move(award));
+    if (m_unlock_callback) m_unlock_callback(m_unlocked_awards.back());
     return true;
 }
 

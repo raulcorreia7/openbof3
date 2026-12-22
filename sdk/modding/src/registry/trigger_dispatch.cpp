@@ -8,7 +8,7 @@ namespace openbof::modding {
 
 namespace {
 
-template <class EntryT> [[nodiscard]] bool is_entry_eligible(const EntryT& entry, u64 tick) noexcept {
+template <class EntryT> [[nodiscard]] bool IsEntryEligible(const EntryT& entry, u64 tick) noexcept {
     if (!entry.alive || !entry.spec.enabled) return false;
     if (entry.spec.once && entry.fired_once) return false;
     if (entry.spec.cooldown_ticks > 0 && entry.last_fired_tick.has_value() && tick >= *entry.last_fired_tick &&
@@ -18,10 +18,10 @@ template <class EntryT> [[nodiscard]] bool is_entry_eligible(const EntryT& entry
     return true;
 }
 
-[[nodiscard]] Opt<bool> try_evaluate_condition(const TriggerCondition& condition, const TriggerContext& ctx,
-                                               Str& error_out) {
+[[nodiscard]] Opt<bool> TryEvaluateCondition(const TriggerCondition& condition, const TriggerContext& ctx,
+                                             Str& error_out) {
     try {
-        return condition.evaluate(ctx);
+        return condition.Evaluate(ctx);
     } catch (const std::exception& ex) {
         error_out = Str{"condition threw: "} + ex.what();
     } catch (...) {
@@ -30,7 +30,7 @@ template <class EntryT> [[nodiscard]] bool is_entry_eligible(const EntryT& entry
     return std::nullopt;
 }
 
-template <class ActionT> [[nodiscard]] bool try_run_action(const ActionT& action, TriggerContext& ctx, Str& error_out) {
+template <class ActionT> [[nodiscard]] bool TryRunAction(const ActionT& action, TriggerContext& ctx, Str& error_out) {
     try {
         auto res = action(ctx);
         if (res) return true;
@@ -44,8 +44,8 @@ template <class ActionT> [[nodiscard]] bool try_run_action(const ActionT& action
 }
 
 template <class EntryT>
-void record_trigger_failure(const TriggerRegistry::ErrorSink& error_sink, TriggerReport& report, const EntryT& entry,
-                            StrView event_name, StrView message) {
+void RecordTriggerFailure(const TriggerRegistry::ErrorSink& error_sink, TriggerReport& report, const EntryT& entry,
+                          StrView event_name, StrView message) {
     TriggerFailure fail{entry.spec.id, entry.spec.mod_id, Str(event_name), Str(message)};
     if (error_sink) error_sink(fail);
     report.failures.push_back(std::move(fail));
@@ -53,7 +53,7 @@ void record_trigger_failure(const TriggerRegistry::ErrorSink& error_sink, Trigge
 
 } // namespace
 
-void TriggerRegistry::ensure_sorted(EventBucket& bucket) {
+void TriggerRegistry::EnsureSorted(EventBucket& bucket) {
     if (!bucket.dirty) return;
     std::ranges::sort(bucket.entries, [](const Entry& a, const Entry& b) {
         if (a.spec.priority != b.spec.priority) return a.spec.priority < b.spec.priority;
@@ -64,57 +64,57 @@ void TriggerRegistry::ensure_sorted(EventBucket& bucket) {
     bucket.dirty = false;
 }
 
-void TriggerRegistry::finish_dispatch() {
-    if (dispatch_depth_ == 0) return;
-    --dispatch_depth_;
-    if (dispatch_depth_ != 0) return;
+void TriggerRegistry::FinishDispatch() {
+    if (m_dispatch_depth == 0) return;
+    --m_dispatch_depth;
+    if (m_dispatch_depth != 0) return;
 
-    if (deferred_cleanup_) {
-        for (auto it = buckets_.begin(); it != buckets_.end();) {
+    if (m_deferred_cleanup) {
+        for (auto it = m_buckets.begin(); it != m_buckets.end();) {
             auto& entries = it->second.entries;
             std::erase_if(entries, [](const Entry& entry) { return !entry.alive; });
             if (entries.empty()) {
-                it = buckets_.erase(it);
+                it = m_buckets.erase(it);
             } else {
                 ++it;
             }
         }
-        deferred_cleanup_ = false;
+        m_deferred_cleanup = false;
     }
 
-    for (Entry& entry : pending_entries_) {
+    for (Entry& entry : m_pending_entries) {
         if (!entry.alive) continue;
-        EventBucket& bucket = buckets_[entry.spec.event_name];
+        EventBucket& bucket = m_buckets[entry.spec.event_name];
         bucket.entries.push_back(std::move(entry));
         bucket.dirty = true;
     }
-    pending_entries_.clear();
+    m_pending_entries.clear();
 }
 
-TriggerReport TriggerRegistry::fire(TriggerContext& ctx) {
+TriggerReport TriggerRegistry::Fire(TriggerContext& ctx) {
     TriggerReport report{};
-    const auto it = buckets_.find(ctx.event_name);
-    if (it == buckets_.end()) return report;
+    const auto it = m_buckets.find(ctx.event_name);
+    if (it == m_buckets.end()) return report;
 
-    ++dispatch_depth_;
+    ++m_dispatch_depth;
     try {
         EventBucket& bucket = it->second;
-        ensure_sorted(bucket);
+        EnsureSorted(bucket);
 
         for (Entry& entry : bucket.entries) {
-            if (!is_entry_eligible(entry, ctx.tick)) continue;
+            if (!IsEntryEligible(entry, ctx.tick)) continue;
 
             ++report.evaluated_count;
             Str error_message;
-            const auto matched = try_evaluate_condition(entry.condition, ctx, error_message);
+            const auto matched = TryEvaluateCondition(entry.condition, ctx, error_message);
             if (!matched.has_value()) {
-                record_trigger_failure(error_sink_, report, entry, ctx.event_name, error_message);
+                RecordTriggerFailure(m_error_sink, report, entry, ctx.event_name, error_message);
                 continue;
             }
             if (!*matched || !entry.alive) continue;
 
-            if (!try_run_action(entry.action, ctx, error_message)) {
-                record_trigger_failure(error_sink_, report, entry, ctx.event_name, error_message);
+            if (!TryRunAction(entry.action, ctx, error_message)) {
+                RecordTriggerFailure(m_error_sink, report, entry, ctx.event_name, error_message);
                 continue;
             }
 
@@ -126,17 +126,17 @@ TriggerReport TriggerRegistry::fire(TriggerContext& ctx) {
             report.fired_ids.push_back(entry.spec.id);
         }
     } catch (...) {
-        finish_dispatch();
+        FinishDispatch();
         throw;
     }
 
-    finish_dispatch();
+    FinishDispatch();
     return report;
 }
 
-TriggerReport TriggerRegistry::fire(StrView event_name, PrototypeFieldMap data, u64 tick) {
+TriggerReport TriggerRegistry::Fire(StrView event_name, PrototypeFieldMap data, u64 tick) {
     TriggerContext ctx{Str(event_name), tick, std::move(data), false};
-    return fire(ctx);
+    return Fire(ctx);
 }
 
 } // namespace openbof::modding

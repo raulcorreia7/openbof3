@@ -7,7 +7,7 @@ namespace {
 using namespace sim;
 using namespace core::literals;
 
-const FieldDesc* field_named(const SchemaDesc* schema, StrView name) {
+const FieldDesc* FieldNamed(const SchemaDesc* schema, StrView name) {
     if (schema == nullptr) return nullptr;
     for (const FieldDesc& field : schema->fields) {
         if (StrView{field.name.data(), field.name.size()} == name) return &field;
@@ -18,7 +18,7 @@ const FieldDesc* field_named(const SchemaDesc* schema, StrView name) {
 TEST_CASE("luau_fields_test: all component field kinds round-trip deterministically") {
     SimWorld world;
     LuauHost luau{world};
-    const auto result = luau.eval_mod_chunk("fields", "all_kinds", R"luau(
+    const auto result = luau.EvalModChunk("fields", "all_kinds", R"luau(
         assert(ecs.define_component("AllKinds", {
             flag = "bool", i = "i32", big = "i64", u = "u32", ubig = "u64",
             small = "f32", real = "f64", tag = "strid", ref = "entity", pos = "vec3"
@@ -51,14 +51,14 @@ TEST_CASE("luau_fields_test: all component field kinds round-trip deterministica
     )luau");
     REQUIRE_MESSAGE(result.has_value(), (result ? "" : result.error().message.c_str()));
 
-    const SchemaDesc* all = world.dynamic_storage().schema("AllKinds"_id);
+    const SchemaDesc* all = world.DynamicStorage().FindSchema("AllKinds"_id);
     REQUIRE(all != nullptr);
     CHECK(all->fields.size() == 10u);
     for (usize i = 1; i < all->fields.size(); ++i) {
         CHECK(all->fields[i - 1].name < all->fields[i].name);
     }
-    const SchemaDesc* order_a = world.dynamic_storage().schema("OrderA"_id);
-    const SchemaDesc* order_b = world.dynamic_storage().schema("OrderB"_id);
+    const SchemaDesc* order_a = world.DynamicStorage().FindSchema("OrderA"_id);
+    const SchemaDesc* order_b = world.DynamicStorage().FindSchema("OrderB"_id);
     REQUIRE(order_a != nullptr);
     REQUIRE(order_b != nullptr);
     REQUIRE(order_a->fields.size() == 2u);
@@ -74,7 +74,7 @@ TEST_CASE("luau_fields_test: all component field kinds round-trip deterministica
 
 TEST_CASE("luau_fields_test: invalid values reject atomically without partial writes") {
     SimWorld world;
-    auto& registry = world.registry();
+    auto& registry = world.Registry();
     const entt::entity untouched = registry.create();
     LuauHost luau{world};
     const Str source = Str("local untouched = ") + std::to_string(entt::to_integral(untouched)) + R"luau(
@@ -126,16 +126,16 @@ TEST_CASE("luau_fields_test: invalid values reject atomically without partial wr
         assert(ecs.set_component(untouched, "Strict", { i = 5, real = 0/0 }) == false)
         assert(ecs.get_component(untouched, "Strict") == nil)
     )luau";
-    const auto result = luau.eval_mod_chunk("fields", "invalid_values", source);
+    const auto result = luau.EvalModChunk("fields", "invalid_values", source);
     REQUIRE_MESSAGE(result.has_value(), (result ? "" : result.error().message.c_str()));
-    CHECK_FALSE(world.dynamic_storage().has("Strict"_id, untouched));
-    CHECK(world.dynamic_storage().count("Strict"_id) == 1u);
+    CHECK_FALSE(world.DynamicStorage().Has("Strict"_id, untouched));
+    CHECK(world.DynamicStorage().Count("Strict"_id) == 1u);
 }
 
 TEST_CASE("luau_fields_test: invalid entity ids and transform positions reject before casts") {
     SimWorld world;
     LuauHost luau{world};
-    const auto result = luau.eval_mod_chunk("fields", "invalid_entities", R"luau(
+    const auto result = luau.EvalModChunk("fields", "invalid_entities", R"luau(
         assert(ecs.define_component("Box", { x = "i32" }))
         local actor = ecs.create()
         local target = ecs.create()
@@ -176,11 +176,11 @@ TEST_CASE("luau_fields_test: malformed and duplicate schemas never overwrite liv
         native.size = 8u;
         native.align = 8u;
         native.fields = {FieldDesc{"only", "only"_id, 0u, sizeof(i32), FieldKind::I32}};
-        native.layout_hash = compute_schema_hash(native);
-        world.reflection().register_schema(native);
+        native.layout_hash = ComputeSchemaHash(native);
+        world.Reflection().RegisterSchema(native);
     }
     LuauHost luau{world};
-    const auto live = luau.eval_mod_chunk("fields", "live_schema", R"luau(
+    const auto live = luau.EvalModChunk("fields", "live_schema", R"luau(
         assert(ecs.define_component("Live", { hp = "i32", speed = "f64" }))
         local e = ecs.create()
         assert(ecs.set_component(e, "Live", { hp = 10, speed = 2.5 }))
@@ -207,33 +207,33 @@ TEST_CASE("luau_fields_test: malformed and duplicate schemas never overwrite liv
     )luau");
     REQUIRE_MESSAGE(live.has_value(), (live ? "" : live.error().message.c_str()));
 
-    const SchemaDesc* schema = world.dynamic_storage().schema("Live"_id);
+    const SchemaDesc* schema = world.DynamicStorage().FindSchema("Live"_id);
     REQUIRE(schema != nullptr);
     REQUIRE(schema->fields.size() == 2u);
-    const FieldDesc* hp = field_named(schema, "hp");
-    const FieldDesc* speed = field_named(schema, "speed");
+    const FieldDesc* hp = FieldNamed(schema, "hp");
+    const FieldDesc* speed = FieldNamed(schema, "speed");
     REQUIRE(hp != nullptr);
     REQUIRE(speed != nullptr);
     CHECK(hp->kind == FieldKind::I32);
     CHECK(speed->kind == FieldKind::F64);
-    const SchemaDesc* reflected = world.reflection().find("Live"_id);
+    const SchemaDesc* reflected = world.Reflection().find("Live"_id);
     REQUIRE(reflected != nullptr);
     CHECK(reflected->layout_hash == schema->layout_hash);
     CHECK(reflected->fields.size() == 2u);
-    CHECK(world.dynamic_storage().schema("BadKind"_id) == nullptr);
-    CHECK(world.reflection().find("BadKind"_id) == nullptr);
+    CHECK(world.DynamicStorage().FindSchema("BadKind"_id) == nullptr);
+    CHECK(world.Reflection().find("BadKind"_id) == nullptr);
 
-    const SchemaDesc* native = world.reflection().find("Native"_id);
+    const SchemaDesc* native = world.Reflection().find("Native"_id);
     REQUIRE(native != nullptr);
     REQUIRE(native->fields.size() == 1u);
     CHECK(native->fields[0].name == "only");
-    CHECK(world.dynamic_storage().schema("Native"_id) == nullptr);
+    CHECK(world.DynamicStorage().FindSchema("Native"_id) == nullptr);
 }
 
 TEST_CASE("luau_fields_test: large sparse patches and a rejected reload preserve every other field") {
     SimWorld world;
     LuauHost luau{world};
-    const auto init = luau.eval_mod_chunk("stats", "large", R"luau(
+    const auto init = luau.EvalModChunk("stats", "large", R"luau(
         local schema, values = {}, {}
         for i = 1, 512 do
             local name = "stat" .. i
@@ -247,7 +247,7 @@ TEST_CASE("luau_fields_test: large sparse patches and a rejected reload preserve
     )luau");
     REQUIRE_MESSAGE(init, (init ? "" : init.error().message.c_str()));
 
-    const auto failed = luau.reload_mod("stats", R"luau(
+    const auto failed = luau.ReloadMod("stats", R"luau(
         local actor = tonumber(saves.get("actor"))
         assert(ecs.set_component(actor, "Stats", {stat501 = 7}))
         assert(ecs.get_component(actor, "Stats").stat501 == 7)
@@ -255,7 +255,7 @@ TEST_CASE("luau_fields_test: large sparse patches and a rejected reload preserve
     )luau");
     REQUIRE_FALSE(failed);
     CHECK(failed.error().message.contains("abort candidate"));
-    const auto check = luau.eval_mod_chunk("stats", "read", R"luau(
+    const auto check = luau.EvalModChunk("stats", "read", R"luau(
         local actor = tonumber(saves.get("actor"))
         assert(not ecs.set_component(actor, "Stats", {stat500 = 3, missing = 4}))
         local values = ecs.get_component(actor, "Stats")
@@ -269,7 +269,7 @@ TEST_CASE("luau_fields_test: large sparse patches and a rejected reload preserve
 TEST_CASE("luau_fields_test: hot component updates stay allocation-free and deterministic") {
     SimWorld world;
     LuauHost luau{world};
-    REQUIRE(luau.eval_mod_chunk("fields", "hot_init", R"luau(
+    REQUIRE(luau.EvalModChunk("fields", "hot_init", R"luau(
         assert(ecs.define_component("Hot", { x = "i32", y = "f64" }))
         local e = ecs.create()
         local tick = 0
@@ -283,11 +283,11 @@ TEST_CASE("luau_fields_test: hot component updates stay allocation-free and dete
         saves.set("hot_entity", tostring(e))
     )luau")
                 .has_value());
-    world.tick(1.0 / 60.0);
-    const usize used = luau.memory_used();
-    for (i32 i = 0; i < 100; ++i) world.tick(1.0 / 60.0);
-    CHECK(luau.memory_used() == used);
-    REQUIRE(luau.eval_mod_chunk("fields", "hot_check", R"luau(
+    world.Tick(1.0 / 60.0);
+    const usize used = luau.MemoryUsed();
+    for (i32 i = 0; i < 100; ++i) world.Tick(1.0 / 60.0);
+    CHECK(luau.MemoryUsed() == used);
+    REQUIRE(luau.EvalModChunk("fields", "hot_check", R"luau(
         local e = tonumber(saves.get("hot_entity"))
         local c = ecs.get_component(e, "Hot")
         assert(c.x == 101 and c.y == 101.5)

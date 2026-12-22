@@ -12,10 +12,10 @@ struct FactoryOps {
     void (*spawn_slug_actor)(void* user, u8 slot){};
 };
 
-inline void step_factory_prompts(Host& h) noexcept {
+inline void StepFactoryPrompts(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 20u:
-        wait_message(h, kMsgFactoryA, 21u);
+        WaitMessage(h, kMsgFactoryA, 21u);
         break;
     case 21u:
         if (h.game_request(h.user) == kRequestMessage) {
@@ -23,7 +23,7 @@ inline void step_factory_prompts(Host& h) noexcept {
         }
         if (h.vars->bytes[0] != 0x0Au) {
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
             break;
         }
         h.setup_party(h.user, 8);
@@ -33,16 +33,16 @@ inline void step_factory_prompts(Host& h) noexcept {
         if (h.vars->bytes[0] == 0x19u) {
             h.set_flag(h.user, 0x2Cu);
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     case 30u:
-        wait_message(h, kMsgFactoryB, 31u);
+        WaitMessage(h, kMsgFactoryB, 31u);
         break;
     case 31u:
         if (h.game_request(h.user) != kRequestMessage) {
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
@@ -50,7 +50,7 @@ inline void step_factory_prompts(Host& h) noexcept {
     }
 }
 
-inline void step_factory_boss_exit(Host& h) noexcept {
+inline void StepFactoryBossExit(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 5u:
         if (h.window_busy(h.user) == 0u) {
@@ -66,7 +66,7 @@ inline void step_factory_boss_exit(Host& h) noexcept {
         if (h.vars->bytes[0] == 1u) {
             h.set_ui_mode(h.user, kUiSlowFadeIn);
             h.set_area_draw_flags(h.user, kAreaDrawAll);
-            h.play_se(h.user, area_se(12u));
+            h.play_se(h.user, AreaSe(12u));
             h.cursor->sub_step = 7u;
         }
         break;
@@ -80,16 +80,16 @@ inline void step_factory_boss_exit(Host& h) noexcept {
         if (h.vars->bytes[0] == 0x0Eu) {
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) ^ kFlagScrollLock));
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
-        step_factory_prompts(h);
+        StepFactoryPrompts(h);
         break;
     }
 }
 
-inline void step_factory_boss(Host& h, const FactoryOps& ops) noexcept {
+inline void StepFactoryBoss(Host& h, const FactoryOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         if (ops.member2_field_mode(h.user) != 3u) {
@@ -130,16 +130,16 @@ inline void step_factory_boss(Host& h, const FactoryOps& ops) noexcept {
         }
         break;
     default:
-        step_factory_boss_exit(h);
+        StepFactoryBossExit(h);
         break;
     }
 }
 
-inline void step_plant_camp(Host& h) noexcept {
+inline void StepPlantCamp(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.cursor->sub_step = 1u;
-        h.area_change(h.user, static_cast<i32>(kAreaCampBeforeAngelTower), tile_half_coord(61), tile_coord(11),
+        h.area_change(h.user, static_cast<i32>(kAreaCampBeforeAngelTower), TileHalfCoord(61), TileCoord(11),
                       kAreaEntryLoad | kFacingDown);
         break;
     case 1u:
@@ -160,8 +160,7 @@ inline void step_plant_camp(Host& h) noexcept {
         break;
     case 3u:
         h.cursor->sub_step = 4u;
-        h.area_change(h.user, static_cast<i32>(kAreaMomoTowerWorldMap), tile_coord(41), tile_coord(50),
-                      kFacingDownRight);
+        h.area_change(h.user, static_cast<i32>(kAreaMomoTowerWorldMap), TileCoord(41), TileCoord(50), kFacingDownRight);
         break;
     case 4u:
         h.set_flag(h.user, 0x2Eu);
@@ -169,7 +168,7 @@ inline void step_plant_camp(Host& h) noexcept {
         h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) ^ 0x0Eu));
         h.clear_script(h.user);
         h.vars->bytes[0] = 0u;
-        return_to_start(h);
+        ReturnToStart(h);
         break;
     default:
         break;

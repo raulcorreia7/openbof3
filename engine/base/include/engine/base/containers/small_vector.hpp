@@ -29,46 +29,46 @@ public:
     using iterator = T*;
     using const_iterator = const T*;
 
-    SmallVector() noexcept : data_(inline_ptr()), capacity_(InlineCapacity) {}
+    SmallVector() noexcept : m_data(InlinePtr()), m_capacity(InlineCapacity) {}
 
     explicit SmallVector(size_type count) : SmallVector() { resize(count); }
     SmallVector(size_type count, const T& value) : SmallVector() {
         reserve(count);
         for (size_type i = 0u; i < count; ++i) {
-            std::construct_at(data_ + i, value);
+            std::construct_at(m_data + i, value);
         }
-        size_ = count;
+        m_size = count;
     }
 
     SmallVector(std::initializer_list<T> init) : SmallVector() {
         reserve(init.size());
         for (const T& item : init) {
-            std::construct_at(data_ + size_, item);
-            ++size_;
+            std::construct_at(m_data + m_size, item);
+            ++m_size;
         }
     }
 
     SmallVector(const SmallVector& other) : SmallVector() {
-        reserve(other.size_);
-        for (size_type i = 0u; i < other.size_; ++i) {
-            std::construct_at(data_ + i, other.data_[i]);
+        reserve(other.m_size);
+        for (size_type i = 0u; i < other.m_size; ++i) {
+            std::construct_at(m_data + i, other.m_data[i]);
         }
-        size_ = other.size_;
+        m_size = other.m_size;
     }
 
     SmallVector(SmallVector&& other) noexcept(std::is_nothrow_move_constructible_v<T>) : SmallVector() {
-        if (!other.is_inline()) {
-            data_ = other.data_;
-            size_ = other.size_;
-            capacity_ = other.capacity_;
-            other.data_ = other.inline_ptr();
-            other.size_ = 0u;
-            other.capacity_ = InlineCapacity;
+        if (!other.IsInline()) {
+            m_data = other.m_data;
+            m_size = other.m_size;
+            m_capacity = other.m_capacity;
+            other.m_data = other.InlinePtr();
+            other.m_size = 0u;
+            other.m_capacity = InlineCapacity;
         } else {
-            for (size_type i = 0u; i < other.size_; ++i) {
-                std::construct_at(data_ + i, std::move(other.data_[i]));
+            for (size_type i = 0u; i < other.m_size; ++i) {
+                std::construct_at(m_data + i, std::move(other.m_data[i]));
             }
-            size_ = other.size_;
+            m_size = other.m_size;
             other.clear();
         }
     }
@@ -76,32 +76,32 @@ public:
     SmallVector& operator=(const SmallVector& other) {
         if (this == &other) return *this;
         clear();
-        reserve(other.size_);
-        for (size_type i = 0u; i < other.size_; ++i) {
-            std::construct_at(data_ + i, other.data_[i]);
+        reserve(other.m_size);
+        for (size_type i = 0u; i < other.m_size; ++i) {
+            std::construct_at(m_data + i, other.m_data[i]);
         }
-        size_ = other.size_;
+        m_size = other.m_size;
         return *this;
     }
 
     SmallVector& operator=(SmallVector&& other) noexcept(std::is_nothrow_move_constructible_v<T>) {
         if (this == &other) return *this;
         clear();
-        deallocate_heap();
-        if (!other.is_inline()) {
-            data_ = other.data_;
-            size_ = other.size_;
-            capacity_ = other.capacity_;
-            other.data_ = other.inline_ptr();
-            other.size_ = 0u;
-            other.capacity_ = InlineCapacity;
+        DeallocateHeap();
+        if (!other.IsInline()) {
+            m_data = other.m_data;
+            m_size = other.m_size;
+            m_capacity = other.m_capacity;
+            other.m_data = other.InlinePtr();
+            other.m_size = 0u;
+            other.m_capacity = InlineCapacity;
         } else {
-            data_ = inline_ptr();
-            capacity_ = InlineCapacity;
-            for (size_type i = 0u; i < other.size_; ++i) {
-                std::construct_at(data_ + i, std::move(other.data_[i]));
+            m_data = InlinePtr();
+            m_capacity = InlineCapacity;
+            for (size_type i = 0u; i < other.m_size; ++i) {
+                std::construct_at(m_data + i, std::move(other.m_data[i]));
             }
-            size_ = other.size_;
+            m_size = other.m_size;
             other.clear();
         }
         return *this;
@@ -109,160 +109,160 @@ public:
 
     ~SmallVector() noexcept {
         clear();
-        deallocate_heap();
+        DeallocateHeap();
     }
 
-    [[nodiscard]] bool is_inline() const noexcept { return data_ == inline_ptr(); }
-    [[nodiscard]] bool empty() const noexcept { return size_ == 0u; }
-    [[nodiscard]] size_type size() const noexcept { return size_; }
-    [[nodiscard]] size_type capacity() const noexcept { return capacity_; }
-    [[nodiscard]] static constexpr size_type max_size() noexcept {
+    [[nodiscard]] bool IsInline() const noexcept { return m_data == InlinePtr(); }
+    [[nodiscard]] bool empty() const noexcept { return m_size == 0u; }
+    [[nodiscard]] size_type size() const noexcept { return m_size; }
+    [[nodiscard]] size_type capacity() const noexcept { return m_capacity; }
+    [[nodiscard]] static constexpr size_type MaxSize() noexcept {
         return std::numeric_limits<size_type>::max() / sizeof(T);
     }
 
-    [[nodiscard]] pointer data() noexcept { return data_; }
-    [[nodiscard]] const_pointer data() const noexcept { return data_; }
-    [[nodiscard]] iterator begin() noexcept { return data_; }
-    [[nodiscard]] iterator end() noexcept { return data_ + size_; }
-    [[nodiscard]] const_iterator begin() const noexcept { return data_; }
-    [[nodiscard]] const_iterator end() const noexcept { return data_ + size_; }
-    [[nodiscard]] const_iterator cbegin() const noexcept { return data_; }
-    [[nodiscard]] const_iterator cend() const noexcept { return data_ + size_; }
+    [[nodiscard]] pointer data() noexcept { return m_data; }
+    [[nodiscard]] const_pointer data() const noexcept { return m_data; }
+    [[nodiscard]] iterator begin() noexcept { return m_data; }
+    [[nodiscard]] iterator end() noexcept { return m_data + m_size; }
+    [[nodiscard]] const_iterator begin() const noexcept { return m_data; }
+    [[nodiscard]] const_iterator end() const noexcept { return m_data + m_size; }
+    [[nodiscard]] const_iterator cbegin() const noexcept { return m_data; }
+    [[nodiscard]] const_iterator cend() const noexcept { return m_data + m_size; }
 
     [[nodiscard]] reference operator[](size_type i) noexcept {
-        assert(i < size_);
-        return data_[i];
+        assert(i < m_size);
+        return m_data[i];
     }
     [[nodiscard]] const_reference operator[](size_type i) const noexcept {
-        assert(i < size_);
-        return data_[i];
+        assert(i < m_size);
+        return m_data[i];
     }
     [[nodiscard]] reference front() noexcept {
-        assert(size_ > 0u);
-        return data_[0];
+        assert(m_size > 0u);
+        return m_data[0];
     }
     [[nodiscard]] const_reference front() const noexcept {
-        assert(size_ > 0u);
-        return data_[0];
+        assert(m_size > 0u);
+        return m_data[0];
     }
     [[nodiscard]] reference back() noexcept {
-        assert(size_ > 0u);
-        return data_[size_ - 1u];
+        assert(m_size > 0u);
+        return m_data[m_size - 1u];
     }
     [[nodiscard]] const_reference back() const noexcept {
-        assert(size_ > 0u);
-        return data_[size_ - 1u];
+        assert(m_size > 0u);
+        return m_data[m_size - 1u];
     }
 
     void reserve(size_type new_cap) {
-        if (new_cap <= capacity_) return;
-        T* next = allocate_heap(new_cap);
-        for (size_type i = 0u; i < size_; ++i) {
-            std::construct_at(next + i, std::move_if_noexcept(data_[i]));
+        if (new_cap <= m_capacity) return;
+        T* next = AllocateHeap(new_cap);
+        for (size_type i = 0u; i < m_size; ++i) {
+            std::construct_at(next + i, std::move_if_noexcept(m_data[i]));
         }
-        destroy_elements(data_, size_);
-        deallocate_heap();
-        data_ = next;
-        capacity_ = new_cap;
+        DestroyElements(m_data, m_size);
+        DeallocateHeap();
+        m_data = next;
+        m_capacity = new_cap;
     }
 
     void push_back(const T& value) { (void)emplace_back(value); }
     void push_back(T&& value) { (void)emplace_back(std::move(value)); }
 
     template <class... Args> reference emplace_back(Args&&... args) {
-        if (size_ == capacity_) {
-            const size_type next_cap = std::max(capacity_ * 2u, capacity_ + 1u);
+        if (m_size == m_capacity) {
+            const size_type next_cap = std::max(m_capacity * 2u, m_capacity + 1u);
             reserve(next_cap);
         }
-        T* elem = std::construct_at(data_ + size_, std::forward<Args>(args)...);
-        ++size_;
+        T* elem = std::construct_at(m_data + m_size, std::forward<Args>(args)...);
+        ++m_size;
         return *elem;
     }
 
     void pop_back() noexcept {
-        assert(size_ > 0u);
-        --size_;
-        std::destroy_at(data_ + size_);
+        assert(m_size > 0u);
+        --m_size;
+        std::destroy_at(m_data + m_size);
     }
 
     void clear() noexcept {
-        destroy_elements(data_, size_);
-        size_ = 0u;
+        DestroyElements(m_data, m_size);
+        m_size = 0u;
     }
 
     void resize(size_type count) {
-        if (count < size_) {
-            destroy_elements(data_ + count, size_ - count);
-            size_ = count;
+        if (count < m_size) {
+            DestroyElements(m_data + count, m_size - count);
+            m_size = count;
             return;
         }
-        if (count > size_) {
+        if (count > m_size) {
             reserve(count);
-            for (size_type i = size_; i < count; ++i) {
-                std::construct_at(data_ + i);
+            for (size_type i = m_size; i < count; ++i) {
+                std::construct_at(m_data + i);
             }
-            size_ = count;
+            m_size = count;
         }
     }
 
     void resize(size_type count, const T& value) {
-        if (count < size_) {
-            destroy_elements(data_ + count, size_ - count);
-            size_ = count;
+        if (count < m_size) {
+            DestroyElements(m_data + count, m_size - count);
+            m_size = count;
             return;
         }
-        if (count > size_) {
+        if (count > m_size) {
             reserve(count);
-            for (size_type i = size_; i < count; ++i) {
-                std::construct_at(data_ + i, value);
+            for (size_type i = m_size; i < count; ++i) {
+                std::construct_at(m_data + i, value);
             }
-            size_ = count;
+            m_size = count;
         }
     }
 
     template <class... Args> iterator emplace(const_iterator pos, Args&&... args) {
-        const auto index = static_cast<size_type>(pos - data_);
-        assert(index <= size_);
-        if (index == size_) {
+        const auto index = static_cast<size_type>(pos - m_data);
+        assert(index <= m_size);
+        if (index == m_size) {
             (void)emplace_back(std::forward<Args>(args)...);
-            return data_ + index;
+            return m_data + index;
         }
         T temp(std::forward<Args>(args)...);
-        if (size_ == capacity_) {
-            reserve(std::max(capacity_ * 2u, capacity_ + 1u));
+        if (m_size == m_capacity) {
+            reserve(std::max(m_capacity * 2u, m_capacity + 1u));
         }
-        std::construct_at(data_ + size_, std::move(data_[size_ - 1u]));
-        for (size_type i = size_ - 1u; i > index; --i) {
-            data_[i] = std::move(data_[i - 1u]);
+        std::construct_at(m_data + m_size, std::move(m_data[m_size - 1u]));
+        for (size_type i = m_size - 1u; i > index; --i) {
+            m_data[i] = std::move(m_data[i - 1u]);
         }
-        data_[index] = std::move(temp);
-        ++size_;
-        return data_ + index;
+        m_data[index] = std::move(temp);
+        ++m_size;
+        return m_data + index;
     }
 
     iterator erase(const_iterator pos) noexcept(std::is_nothrow_move_assignable_v<T>) {
-        const auto index = static_cast<size_type>(pos - data_);
-        assert(index < size_);
-        for (size_type i = index + 1u; i < size_; ++i) {
-            data_[i - 1u] = std::move(data_[i]);
+        const auto index = static_cast<size_type>(pos - m_data);
+        assert(index < m_size);
+        for (size_type i = index + 1u; i < m_size; ++i) {
+            m_data[i - 1u] = std::move(m_data[i]);
         }
-        --size_;
-        std::destroy_at(data_ + size_);
-        return data_ + index;
+        --m_size;
+        std::destroy_at(m_data + m_size);
+        return m_data + index;
     }
 
     [[nodiscard]] friend bool operator==(const SmallVector& a, const SmallVector& b) {
-        if (a.size_ != b.size_) return false;
+        if (a.m_size != b.m_size) return false;
         return std::equal(a.begin(), a.end(), b.begin());
     }
 
 private:
-    [[nodiscard]] pointer inline_ptr() noexcept { return std::launder(reinterpret_cast<T*>(inline_buf_.data())); }
-    [[nodiscard]] const_pointer inline_ptr() const noexcept {
-        return std::launder(reinterpret_cast<const T*>(inline_buf_.data()));
+    [[nodiscard]] pointer InlinePtr() noexcept { return std::launder(reinterpret_cast<T*>(m_inline_buf.data())); }
+    [[nodiscard]] const_pointer InlinePtr() const noexcept {
+        return std::launder(reinterpret_cast<const T*>(m_inline_buf.data()));
     }
 
-    [[nodiscard]] static pointer allocate_heap(size_type count) {
+    [[nodiscard]] static pointer AllocateHeap(size_type count) {
         const size_type bytes = count * sizeof(T);
         if constexpr (alignof(T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
             return static_cast<pointer>(::operator new(bytes, std::align_val_t{alignof(T)}));
@@ -271,16 +271,16 @@ private:
         }
     }
 
-    void deallocate_heap() noexcept {
-        if (is_inline()) return;
+    void DeallocateHeap() noexcept {
+        if (IsInline()) return;
         if constexpr (alignof(T) > __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
-            ::operator delete(data_, std::align_val_t{alignof(T)});
+            ::operator delete(m_data, std::align_val_t{alignof(T)});
         } else {
-            ::operator delete(data_);
+            ::operator delete(m_data);
         }
     }
 
-    static void destroy_elements(pointer ptr, size_type count) noexcept {
+    static void DestroyElements(pointer ptr, size_type count) noexcept {
         if constexpr (!std::is_trivially_destructible_v<T>) {
             std::destroy_n(ptr, count);
         } else {
@@ -289,10 +289,10 @@ private:
         }
     }
 
-    alignas(T) std::array<byte, InlineCapacity * sizeof(T)> inline_buf_;
-    pointer data_ = nullptr;
-    size_type size_ = 0u;
-    size_type capacity_ = InlineCapacity;
+    alignas(T) std::array<byte, InlineCapacity * sizeof(T)> m_inline_buf;
+    pointer m_data = nullptr;
+    size_type m_size = 0u;
+    size_type m_capacity = InlineCapacity;
 };
 
 } // namespace core

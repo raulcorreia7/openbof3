@@ -6,7 +6,7 @@ namespace bof3::domain::scenario::wyndia_lower {
 
 inline constexpr u32 kMsgWyndiaLower = 32u;
 
-inline void step_wyndia_lower_late(Host& h) noexcept {
+inline void StepWyndiaLowerLate(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 6u:
         if (h.cursor->timer != 0u) {
@@ -16,7 +16,7 @@ inline void step_wyndia_lower_late(Host& h) noexcept {
         h.set_script(h.user);
         h.set_flag(h.user, 0x15u);
         h.vars->bytes[0] = 1u;
-        h.area_change(h.user, static_cast<i32>(kAreaWyndiaLower), tile_coord(45), tile_coord(40),
+        h.area_change(h.user, static_cast<i32>(kAreaWyndiaLower), TileCoord(45), TileCoord(40),
                       kAreaEntryLoad | kFacingUpRight);
         h.cursor->sub_step = 7u;
         break;
@@ -30,7 +30,7 @@ inline void step_wyndia_lower_late(Host& h) noexcept {
         if (h.vars->bytes[0] == 0x0Fu) {
             h.vars->bytes[0] = 0u;
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     case 10u:
@@ -44,7 +44,7 @@ inline void step_wyndia_lower_late(Host& h) noexcept {
     }
 }
 
-inline void step_wyndia_lower(Host& h) noexcept {
+inline void StepWyndiaLower(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.setup_party(h.user, 0);
@@ -67,7 +67,7 @@ inline void step_wyndia_lower(Host& h) noexcept {
         break;
     case 3u:
         if (h.game_request(h.user) != kRequestMessage) {
-            h.area_change(h.user, static_cast<i32>(kAreaWyndiaLower), tile_coord(45), tile_coord(40),
+            h.area_change(h.user, static_cast<i32>(kAreaWyndiaLower), TileCoord(45), TileCoord(40),
                           kAreaEntryLoad | kFacingUp);
             h.set_entry_mode(h.user, kSlotNone);
             h.cursor->sub_step = 4u;
@@ -86,7 +86,7 @@ inline void step_wyndia_lower(Host& h) noexcept {
         }
         break;
     default:
-        step_wyndia_lower_late(h);
+        StepWyndiaLowerLate(h);
         break;
     }
 }

@@ -11,15 +11,15 @@ class ModRuntime;
 namespace bof3 {
 
 struct CampaignRulePipelines {
-    static constexpr core::StrView damage = "bof3.luau_damage_mod";
-    static constexpr core::StrView encounter_distance = "bof3.luau_encounter_mod";
+    static constexpr core::StrView kDamage = "bof3.luau_damage_mod";
+    static constexpr core::StrView kEncounterDistance = "bof3.luau_encounter_mod";
 };
 
 // The bound ModRuntime/world and modifier objects must outlive the installed callbacks.
-void bind_combat_modifier(openbof::modding::ModRuntime& runtime, CombatFormulas& combat) noexcept;
-void bind_encounter_modifier(openbof::modding::ModRuntime& runtime, EncounterPacing& encounters) noexcept;
-void unbind_combat_modifier(CombatFormulas& combat) noexcept;
-void unbind_encounter_modifier(EncounterPacing& encounters) noexcept;
+void BindCombatModifier(openbof::modding::ModRuntime& runtime, CombatFormulas& combat) noexcept;
+void BindEncounterModifier(openbof::modding::ModRuntime& runtime, EncounterPacing& encounters) noexcept;
+void UnbindCombatModifier(CombatFormulas& combat) noexcept;
+void UnbindEncounterModifier(EncounterPacing& encounters) noexcept;
 
 class CampaignControl {
 public:
@@ -29,17 +29,17 @@ public:
     CampaignControl(const CampaignControl&) = delete;
     CampaignControl& operator=(const CampaignControl&) = delete;
 
-    void bind(openbof::modding::ModRuntime& runtime, CombatFormulas& combat, EncounterPacing& encounters) noexcept;
-    void unbind_combat() noexcept;
-    void unbind_encounter() noexcept;
-    void unbind() noexcept;
+    void Bind(openbof::modding::ModRuntime& runtime, CombatFormulas& combat, EncounterPacing& encounters) noexcept;
+    void UnbindCombat() noexcept;
+    void UnbindEncounter() noexcept;
+    void Unbind() noexcept;
 
-    [[nodiscard]] bool combat_bound() const noexcept { return combat_ != nullptr; }
-    [[nodiscard]] bool encounter_bound() const noexcept { return encounters_ != nullptr; }
+    [[nodiscard]] bool CombatBound() const noexcept { return m_combat != nullptr; }
+    [[nodiscard]] bool EncounterBound() const noexcept { return m_encounters != nullptr; }
 
 private:
-    CombatFormulas* combat_ = nullptr;
-    EncounterPacing* encounters_ = nullptr;
+    CombatFormulas* m_combat = nullptr;
+    EncounterPacing* m_encounters = nullptr;
 };
 
 } // namespace bof3

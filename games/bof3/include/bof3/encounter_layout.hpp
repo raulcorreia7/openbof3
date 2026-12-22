@@ -18,7 +18,7 @@ struct EncounterLayout {
     f64 enemy_advance{5};
     f64 spacing{0.5};
 
-    [[nodiscard]] u32 pick(u32 draw, auto weight, auto row_count, auto project) const {
+    [[nodiscard]] u32 Pick(u32 draw, auto weight, auto row_count, auto project) const {
         const u32 roll = draw % roll_sides + 1;
         u32 sum = 0;
         u32 index = 0;
@@ -30,10 +30,10 @@ struct EncounterLayout {
         return 0;
     }
 
-    [[nodiscard]] bool spawn(u32 chance, u32 draw) const noexcept { return draw % roll_sides < chance; }
+    [[nodiscard]] bool Spawn(u32 chance, u32 draw) const noexcept { return draw % roll_sides < chance; }
 
     // Large footprints place first. Preserve party order for equal footprints.
-    template <class Index> [[nodiscard]] static bool prioritize(std::span<Index> order, auto large) {
+    template <class Index> [[nodiscard]] static bool Prioritize(std::span<Index> order, auto large) {
         usize next = 0;
         bool moved = false;
         for (usize i = 0; i < order.size(); ++i) {
@@ -47,18 +47,18 @@ struct EncounterLayout {
         return moved;
     }
 
-    [[nodiscard]] static constexpr Point rotate(Point offset, u32 from, u32 to) noexcept {
+    [[nodiscard]] static constexpr Point Rotate(Point offset, u32 from, u32 to) noexcept {
         for (u32 turns = (to - from) % 4; turns; --turns) offset = {offset.y, -offset.x};
         return offset;
     }
 
-    [[nodiscard]] bool party(Point& at, Point origin, Point offset, u32 facing, bool horizontal, auto clear) const {
-        const auto start = origin + rotate(offset, facing, 2);
+    [[nodiscard]] bool Party(Point& at, Point origin, Point offset, u32 facing, bool horizontal, auto clear) const {
+        const auto start = origin + Rotate(offset, facing, 2);
         const auto toward = [this](f64 n) {
             if (n == 0) return 0.0;
             return n < 0 ? spacing : -spacing;
         };
-        const auto step = rotate({toward(offset.x), toward(offset.y)}, facing, 2);
+        const auto step = Rotate({toward(offset.x), toward(offset.y)}, facing, 2);
         for (u32 axis = 0; axis < 2; ++axis) {
             at = start;
             for (u32 i = 0; i < probes_per_axis; ++i) {
@@ -73,9 +73,9 @@ struct EncounterLayout {
         return false;
     }
 
-    [[nodiscard]] bool enemy(Point origin, Point offset, u32 facing, u32 probes, auto spiral, auto clear) const {
+    [[nodiscard]] bool Enemy(Point origin, Point offset, u32 facing, u32 probes, auto spiral, auto clear) const {
         offset.x += enemy_advance;
-        const auto start = origin + rotate(offset, facing, 0);
+        const auto start = origin + Rotate(offset, facing, 0);
         for (u32 i = 0; i < probes; ++i) {
             const auto delta = spiral(i);
             if (clear(start + Point{spacing * delta.x, spacing * delta.y})) return true;

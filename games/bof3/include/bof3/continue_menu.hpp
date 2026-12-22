@@ -50,7 +50,7 @@ struct ContinueMenu {
 
     // Confirm takes priority over automatic dismissal and preserves the timer.
     enum class Response : u8 { Wait, Acknowledge, Advance, CountDown, Expire };
-    [[nodiscard]] static constexpr Response respond(bool confirm, bool loaded, u32 remaining) noexcept {
+    [[nodiscard]] static constexpr Response Respond(bool confirm, bool loaded, u32 remaining) noexcept {
         if (confirm) return loaded ? Response::Advance : Response::Acknowledge;
         if (!loaded) return Response::Wait;
         return remaining == 1 ? Response::Expire : Response::CountDown;
@@ -79,7 +79,7 @@ struct ContinueMenu {
 
     SaveRecord record{};
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return scan && report && card && slot && choose && record.summarize && record.verify && record.restore;
     }
 };

@@ -32,7 +32,7 @@ struct AnimationStream {
     const SpriteAnimation clip;
 };
 
-AnimationStream parse_animation(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_animation(const AnimationStream& stream);
+AnimationStream ParseAnimation(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeAnimation(const AnimationStream& stream);
 
 } // namespace bof3::retail

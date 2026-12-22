@@ -62,8 +62,8 @@ struct ReplaySessionHeader {
     std::vector<ReplaySettingEntry> settings;
     std::vector<ReplayModEntry> mod_stack;
 
-    [[nodiscard]] Str compute_mod_stack_sha256() const;
-    [[nodiscard]] Str compute_envelope_sha256() const;
+    [[nodiscard]] Str ComputeModStackSha256() const;
+    [[nodiscard]] Str ComputeEnvelopeSha256() const;
 };
 
 enum class ReplayEventKind : u8 {
@@ -97,7 +97,7 @@ struct ReplayEvent {
     u64 frame = 0u;
     ReplayEventPayload payload;
 
-    [[nodiscard]] ReplayEventKind kind() const noexcept;
+    [[nodiscard]] ReplayEventKind Kind() const noexcept;
 };
 
 struct ReplayDesyncReport {
@@ -122,34 +122,34 @@ enum class ReplayMode : u8 {
 
 class ReplaySession {
 public:
-    [[nodiscard]] ReplayMode mode() const noexcept { return mode_; }
-    [[nodiscard]] const ReplaySessionHeader& header() const noexcept { return header_; }
+    [[nodiscard]] ReplayMode Mode() const noexcept { return m_mode; }
+    [[nodiscard]] const ReplaySessionHeader& Header() const noexcept { return m_header; }
 
-    std::expected<void, ReplayError> begin_recording(ReplaySessionHeader header);
-    std::expected<void, ReplayError> record_input(u64 frame, const InputSnapshot& input);
-    std::expected<void, ReplayError> record_toggle(u64 frame, StrView key, StrView value);
-    std::expected<void, ReplayError> record_command(u64 frame, StrView command, StrView payload = {});
-    std::expected<void, ReplayError> record_state_hash(u64 frame, u64 state_hash);
-    std::expected<ReplayRecording, ReplayError> finish_recording();
+    std::expected<void, ReplayError> BeginRecording(ReplaySessionHeader header);
+    std::expected<void, ReplayError> RecordInput(u64 frame, const InputSnapshot& input);
+    std::expected<void, ReplayError> RecordToggle(u64 frame, StrView key, StrView value);
+    std::expected<void, ReplayError> RecordCommand(u64 frame, StrView command, StrView payload = {});
+    std::expected<void, ReplayError> RecordStateHash(u64 frame, u64 state_hash);
+    std::expected<ReplayRecording, ReplayError> FinishRecording();
 
-    std::expected<void, ReplayError> begin_playback(ReplayRecording recording, const ReplaySessionHeader& expected_env);
-    [[nodiscard]] Span<ReplayEvent> events_for_frame(u64 frame) const noexcept;
-    [[nodiscard]] bool should_checkpoint(u64 frame) const noexcept;
-    std::expected<void, ReplayDesyncReport> verify_state_hash(u64 frame, u64 actual_hash) noexcept;
-    [[nodiscard]] const Opt<ReplayDesyncReport>& last_desync() const noexcept { return last_desync_; }
+    std::expected<void, ReplayError> BeginPlayback(ReplayRecording recording, const ReplaySessionHeader& expected_env);
+    [[nodiscard]] Span<ReplayEvent> EventsForFrame(u64 frame) const noexcept;
+    [[nodiscard]] bool ShouldCheckpoint(u64 frame) const noexcept;
+    std::expected<void, ReplayDesyncReport> VerifyStateHash(u64 frame, u64 actual_hash) noexcept;
+    [[nodiscard]] const Opt<ReplayDesyncReport>& LastDesync() const noexcept { return m_last_desync; }
 
-    void reset() noexcept;
+    void Reset() noexcept;
 
 private:
-    std::expected<void, ReplayError> append_event(u64 frame, ReplayEventPayload payload);
+    std::expected<void, ReplayError> AppendEvent(u64 frame, ReplayEventPayload payload);
 
-    ReplayMode mode_ = ReplayMode::Idle;
-    ReplaySessionHeader header_{};
-    std::vector<ReplayEvent> events_;
-    Opt<ReplayDesyncReport> last_desync_{};
+    ReplayMode m_mode = ReplayMode::Idle;
+    ReplaySessionHeader m_header{};
+    std::vector<ReplayEvent> m_events;
+    Opt<ReplayDesyncReport> m_last_desync{};
 };
 
-[[nodiscard]] std::expected<std::vector<byte>, ReplayError> encode_replay(const ReplayRecording& recording);
-[[nodiscard]] std::expected<ReplayRecording, ReplayError> decode_replay(ByteSpan bytes);
+[[nodiscard]] std::expected<std::vector<byte>, ReplayError> EncodeReplay(const ReplayRecording& recording);
+[[nodiscard]] std::expected<ReplayRecording, ReplayError> DecodeReplay(ByteSpan bytes);
 
 } // namespace sim

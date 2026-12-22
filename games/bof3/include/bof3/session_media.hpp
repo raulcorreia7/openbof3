@@ -18,12 +18,12 @@ struct SessionArchive {
 
 struct SessionDisc {
     // Limit original reads before allocation, including the remaining budget of a multi-file load.
-    static constexpr usize default_budget = 256U * 1024U * 1024U;
+    static constexpr usize kDefaultBudget = 256U * 1024U * 1024U;
 
     void* source{};
     bool (*read)(void*, std::string_view, usize available, std::vector<std::byte>&, std::string&) noexcept {};
     bool (*replace)(void*, std::span<const SessionArchive>, std::string&) noexcept {};
-    usize byte_budget{default_budget};
+    usize byte_budget{kDefaultBudget};
 };
 
 } // namespace bof3

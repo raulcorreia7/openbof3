@@ -12,15 +12,15 @@ public:
     explicit FixedStepClock(std::chrono::nanoseconds step_duration);
 
     // Returns the number of whole steps and retains the time toward the next step.
-    u64 advance(std::chrono::nanoseconds elapsed);
+    u64 Advance(std::chrono::nanoseconds elapsed);
 
-    [[nodiscard]] std::chrono::nanoseconds step_duration() const noexcept;
-    [[nodiscard]] f64 step_seconds() const noexcept;
-    [[nodiscard]] std::chrono::nanoseconds remainder() const noexcept;
+    [[nodiscard]] std::chrono::nanoseconds StepDuration() const noexcept;
+    [[nodiscard]] f64 StepSeconds() const noexcept;
+    [[nodiscard]] std::chrono::nanoseconds Remainder() const noexcept;
 
 private:
-    std::chrono::nanoseconds step_duration_;
-    std::chrono::nanoseconds remainder_{};
+    std::chrono::nanoseconds m_step_duration;
+    std::chrono::nanoseconds m_remainder{};
 };
 
 } // namespace core

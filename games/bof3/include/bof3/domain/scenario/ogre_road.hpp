@@ -16,7 +16,7 @@ struct OgreOps {
     i16 (*camera_angle_z)(void* user){};
 };
 
-inline void step_ogre_road_late(Host& h, const OgreOps& ops) noexcept {
+inline void StepOgreRoadLate(Host& h, const OgreOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 4u:
         if ((ops.spawned_flags(h.user, ops.active_cam_slot(h.user)) & kActorInUse) == 0u) {
@@ -26,7 +26,7 @@ inline void step_ogre_road_late(Host& h, const OgreOps& ops) noexcept {
                 ops.spawn_cam_with_angles(h.user, slot, {-0x2AA, 0, kAngle45, 0x5Au});
             }
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
-            h.battle_encounter(h.user, tile_coord(0x43), tile_coord(0x38), 0x21);
+            h.battle_encounter(h.user, TileCoord(0x43), TileCoord(0x38), 0x21);
             h.setup_party(h.user, 1);
             h.cursor->sub_step = 5u;
         }
@@ -47,7 +47,7 @@ inline void step_ogre_road_late(Host& h, const OgreOps& ops) noexcept {
         h.vars->bytes[0] = 0u;
         h.clear_script(h.user);
         h.set_flag(h.user, 8u);
-        return_to_start(h);
+        ReturnToStart(h);
         h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~kFlagScrollLock)));
         break;
     default:
@@ -55,7 +55,7 @@ inline void step_ogre_road_late(Host& h, const OgreOps& ops) noexcept {
     }
 }
 
-inline void step_ogre_road(Host& h, const OgreOps& ops) noexcept {
+inline void StepOgreRoad(Host& h, const OgreOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         ops.decrescendo_current_bgm(h.user, static_cast<i32>(kBgmCueLevel), 0x20);
@@ -101,7 +101,7 @@ inline void step_ogre_road(Host& h, const OgreOps& ops) noexcept {
         }
         break;
     default:
-        step_ogre_road_late(h, ops);
+        StepOgreRoadLate(h, ops);
         break;
     }
 }

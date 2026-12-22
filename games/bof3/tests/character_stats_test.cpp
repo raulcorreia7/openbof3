@@ -10,7 +10,7 @@ using namespace bof3;
 
 TEST_CASE("CharacterStats defaults are valid and uncapped") {
     const CharacterStats empty{};
-    CHECK(empty.valid());
+    CHECK(empty.Valid());
     CHECK(empty.level == 1);
     CHECK(empty.hp == 0);
     CHECK(empty.experience == 0);
@@ -25,7 +25,7 @@ TEST_CASE("CharacterStats defaults are valid and uncapped") {
         .level = 500,
         .experience = 1'000'000,
     };
-    const auto preserved = StatCaps{}.apply(wide);
+    const auto preserved = StatCaps{}.Apply(wide);
     CHECK(preserved.hp == wide.hp);
     CHECK(preserved.ap == wide.ap);
     CHECK(preserved.strength == wide.strength);
@@ -37,8 +37,8 @@ TEST_CASE("CharacterStats defaults are valid and uncapped") {
 
     // The Classic compatibility pack opts into HP, strength and level ceilings only.
     const StatCaps classic{.hp = 999, .strength = 999, .level = 99};
-    CHECK(classic.valid());
-    const auto capped = classic.apply(wide);
+    CHECK(classic.Valid());
+    const auto capped = classic.Apply(wide);
     CHECK(capped.hp == 999);
     CHECK(capped.strength == 999);
     CHECK(capped.level == 99);
@@ -50,8 +50,8 @@ TEST_CASE("CharacterStats defaults are valid and uncapped") {
 }
 
 TEST_CASE("StatCaps validation and normalization keep wide values nonnegative") {
-    CHECK_FALSE(StatCaps{.hp = -1}.valid());
-    CHECK_FALSE(StatCaps{.experience = -1}.valid());
+    CHECK_FALSE(StatCaps{.hp = -1}.Valid());
+    CHECK_FALSE(StatCaps{.experience = -1}.Valid());
 
     const StatCaps caps{
         .hp = 40,
@@ -63,9 +63,9 @@ TEST_CASE("StatCaps validation and normalization keep wide values nonnegative") 
         .level = 5,
         .experience = 200,
     };
-    CHECK(caps.valid());
+    CHECK(caps.Valid());
 
-    const auto normalized = caps.apply(CharacterStats{
+    const auto normalized = caps.Apply(CharacterStats{
         .hp = -5,
         .ap = 100,
         .strength = 30,
@@ -75,7 +75,7 @@ TEST_CASE("StatCaps validation and normalization keep wide values nonnegative") 
         .level = 0,
         .experience = 500,
     });
-    CHECK(normalized.valid());
+    CHECK(normalized.Valid());
     CHECK(normalized.hp == 0);
     CHECK(normalized.ap == 20);
     CHECK(normalized.strength == 30);
@@ -87,27 +87,27 @@ TEST_CASE("StatCaps validation and normalization keep wide values nonnegative") 
 }
 
 TEST_CASE("Saturating arithmetic covers overflow boundaries") {
-    constexpr auto maximum = std::numeric_limits<bof3::i64>::max();
-    constexpr auto minimum = std::numeric_limits<bof3::i64>::min();
-    static_assert(saturating_add(maximum, 1) == maximum);
-    static_assert(saturating_add(minimum, -1) == minimum);
-    static_assert(saturating_mul(maximum, 2) == maximum);
-    static_assert(saturating_mul(minimum, -1) == maximum);
+    constexpr auto kMaximum = std::numeric_limits<bof3::i64>::max();
+    constexpr auto kMinimum = std::numeric_limits<bof3::i64>::min();
+    static_assert(SaturatingAdd(kMaximum, 1) == kMaximum);
+    static_assert(SaturatingAdd(kMinimum, -1) == kMinimum);
+    static_assert(SaturatingMul(kMaximum, 2) == kMaximum);
+    static_assert(SaturatingMul(kMinimum, -1) == kMaximum);
 
-    CHECK(saturating_add(maximum, maximum) == maximum);
-    CHECK(saturating_add(minimum, minimum) == minimum);
-    CHECK(saturating_add(maximum, minimum) == -1);
-    CHECK(saturating_add(-1, 1) == 0);
-    CHECK(saturating_add(20, 22) == 42);
+    CHECK(SaturatingAdd(kMaximum, kMaximum) == kMaximum);
+    CHECK(SaturatingAdd(kMinimum, kMinimum) == kMinimum);
+    CHECK(SaturatingAdd(kMaximum, kMinimum) == -1);
+    CHECK(SaturatingAdd(-1, 1) == 0);
+    CHECK(SaturatingAdd(20, 22) == 42);
 
-    CHECK(saturating_mul(maximum, -1) == -maximum);
-    CHECK(saturating_mul(minimum, 2) == minimum);
-    CHECK(saturating_mul(-2, minimum) == maximum);
-    CHECK(saturating_mul(minimum, minimum) == maximum);
-    CHECK(saturating_mul(0, minimum) == 0);
-    CHECK(saturating_mul(-3, -7) == 21);
-    CHECK(saturating_mul(-3, 7) == -21);
-    CHECK(saturating_mul(3, -7) == -21);
+    CHECK(SaturatingMul(kMaximum, -1) == -kMaximum);
+    CHECK(SaturatingMul(kMinimum, 2) == kMinimum);
+    CHECK(SaturatingMul(-2, kMinimum) == kMaximum);
+    CHECK(SaturatingMul(kMinimum, kMinimum) == kMaximum);
+    CHECK(SaturatingMul(0, kMinimum) == 0);
+    CHECK(SaturatingMul(-3, -7) == 21);
+    CHECK(SaturatingMul(-3, 7) == -21);
+    CHECK(SaturatingMul(3, -7) == -21);
 }
 
 TEST_CASE("Experience and growth clamp independently from uncapped defaults") {
@@ -122,18 +122,18 @@ TEST_CASE("Experience and growth clamp independently from uncapped defaults") {
         .experience = 0,
     };
 
-    CHECK(add_experience(stats, -10) == 0);
+    CHECK(AddExperience(stats, -10) == 0);
     CHECK(stats.experience == 0);
-    CHECK(add_experience(stats, 150) == 150);
+    CHECK(AddExperience(stats, 150) == 150);
     CHECK(stats.experience == 150);
 
-    CHECK(add_experience(stats, 100, StatCaps{.experience = 200}) == 50);
+    CHECK(AddExperience(stats, 100, StatCaps{.experience = 200}) == 50);
     CHECK(stats.experience == 200);
-    CHECK(add_experience(stats, 100, StatCaps{.experience = 200}) == 0);
+    CHECK(AddExperience(stats, 100, StatCaps{.experience = 200}) == 0);
     CHECK(stats.experience == 200);
 
     CharacterStats near_limit{.experience = std::numeric_limits<bof3::i64>::max() - 5};
-    CHECK(add_experience(near_limit, 100) == 5);
+    CHECK(AddExperience(near_limit, 100) == 5);
     CHECK(near_limit.experience == std::numeric_limits<bof3::i64>::max());
 
     const StatCaps caps{
@@ -152,7 +152,7 @@ TEST_CASE("Experience and growth clamp independently from uncapped defaults") {
         .agility = 1,
         .intelligence = 1,
     };
-    const auto applied = apply_gain(stats, gain, caps);
+    const auto applied = ApplyGain(stats, gain, caps);
     CHECK(applied.hp == 50);
     CHECK(applied.ap == 5);
     CHECK(applied.strength == 5);
@@ -167,12 +167,12 @@ TEST_CASE("Experience and growth clamp independently from uncapped defaults") {
     CHECK(stats.intelligence == 14);
 
     CharacterStats near_max{.hp = std::numeric_limits<bof3::i64>::max() - 2};
-    const auto saturated = apply_gain(near_max, StatGain{.hp = 10});
+    const auto saturated = ApplyGain(near_max, StatGain{.hp = 10});
     CHECK(saturated.hp == 2);
     CHECK(near_max.hp == std::numeric_limits<bof3::i64>::max());
 
     const auto before = near_max;
-    const auto rejected = apply_gain(near_max, StatGain{.hp = -1});
+    const auto rejected = ApplyGain(near_max, StatGain{.hp = -1});
     CHECK(rejected.hp == 0);
     CHECK(rejected.ap == 0);
     CHECK(rejected.strength == 0);
@@ -186,7 +186,7 @@ TEST_CASE("Level up advances once and rejects capped or invalid updates atomical
     CharacterStats stats{.hp = 40, .ap = 8, .strength = 5, .defense = 4, .agility = 6, .intelligence = 3};
     const StatGain gain{.hp = 7, .ap = 2, .strength = 1, .defense = 2, .agility = 1, .intelligence = 2};
 
-    CHECK(level_up(stats, gain));
+    CHECK(LevelUp(stats, gain));
     CHECK(stats.level == 2);
     CHECK(stats.hp == 47);
     CHECK(stats.ap == 10);
@@ -197,22 +197,22 @@ TEST_CASE("Level up advances once and rejects capped or invalid updates atomical
 
     const StatCaps level_cap{.level = 2};
     const auto snapshot = stats;
-    CHECK_FALSE(level_up(stats, gain, level_cap));
+    CHECK_FALSE(LevelUp(stats, gain, level_cap));
     CHECK(stats.level == snapshot.level);
     CHECK(stats.hp == snapshot.hp);
     CHECK(stats.defense == snapshot.defense);
 
     CharacterStats invalid_gain_stats{.level = 1};
-    CHECK_FALSE(level_up(invalid_gain_stats, StatGain{.strength = -1}));
+    CHECK_FALSE(LevelUp(invalid_gain_stats, StatGain{.strength = -1}));
     CHECK(invalid_gain_stats.level == 1);
 
     CharacterStats max_level{.level = std::numeric_limits<bof3::i64>::max()};
-    CHECK_FALSE(level_up(max_level, gain));
+    CHECK_FALSE(LevelUp(max_level, gain));
     CHECK(max_level.level == std::numeric_limits<bof3::i64>::max());
 
     CharacterStats capped_growth{.hp = 10};
     const StatCaps hp_cap{.hp = 12};
-    CHECK(level_up(capped_growth, StatGain{.hp = 10}, hp_cap));
+    CHECK(LevelUp(capped_growth, StatGain{.hp = 10}, hp_cap));
     CHECK(capped_growth.level == 2);
     CHECK(capped_growth.hp == 12);
 }

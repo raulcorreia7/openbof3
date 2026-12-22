@@ -55,14 +55,14 @@ using AddPercentFn = u32 (*)(u8* value, u8 delta);
 using AddResistanceFn = i32 (*)(u8* counter, i32 delta);
 
 // Clears ACTOR_FLAG_HIDDEN on the three battle party member headers.
-inline void battlers_show(u8* game_members, usize stride = kBattleMemberStride) noexcept {
+inline void BattlersShow(u8* game_members, usize stride = kBattleMemberStride) noexcept {
     for (usize i = 0u; i < kBattleMemberCount; ++i) {
         game_members[i * stride] = static_cast<u8>(game_members[i * stride] & static_cast<u8>(~kActorFlagHidden));
     }
 }
 
 // Sets ACTOR_FLAG_HIDDEN on the three battle party member headers.
-inline void battlers_hide(u8* game_members, usize stride = kBattleMemberStride) noexcept {
+inline void BattlersHide(u8* game_members, usize stride = kBattleMemberStride) noexcept {
     for (usize i = 0u; i < kBattleMemberCount; ++i) {
         game_members[i * stride] = static_cast<u8>(game_members[i * stride] | kActorFlagHidden);
     }
@@ -71,8 +71,8 @@ inline void battlers_hide(u8* game_members, usize stride = kBattleMemberStride) 
 // Copies one Character record, applies the 6-byte equipment patch, rebuilds stats on the copy,
 // and writes comparison flags (0=equal, 2=lower, 3=higher) and preview values for
 // [power, defense, intelligence, agility] in that exact retail order.
-inline void preview_equip_stats(const u8* save_data, i32 index, const u8* patch, u8* flags, u16* values,
-                                RebuildStatsFn rebuild_stats) {
+inline void PreviewEquipStats(const u8* save_data, i32 index, const u8* patch, u8* flags, u16* values,
+                              RebuildStatsFn rebuild_stats) {
     static constexpr std::array<usize, kPreviewStatCount> kStatOffsets{
         kStatsPowerOffset,
         kStatsDefenseOffset,
@@ -108,8 +108,8 @@ inline void preview_equip_stats(const u8* save_data, i32 index, const u8* patch,
 
 // Applies weapon base power/weight (calling hook_table_base("weapons", default_weapons) twice
 // in the exact retail order) plus special per-weapon stat/percent/resistance bonuses.
-inline void apply_weapon(u8* character, const volatile void* default_weapons, HookTableBaseFn hook_table_base,
-                         AddStatFn add_stat, AddPercentFn add_percent, AddResistanceFn add_resistance) {
+inline void ApplyWeapon(u8* character, const volatile void* default_weapons, HookTableBaseFn hook_table_base,
+                        AddStatFn add_stat, AddPercentFn add_percent, AddResistanceFn add_resistance) {
     const u8 type = character[kCharacterEquipOffset];
     const usize weapon_offset = static_cast<usize>(type) * kWeaponStride;
 

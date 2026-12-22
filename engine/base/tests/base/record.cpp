@@ -10,13 +10,13 @@ namespace {
 using namespace core;
 using namespace core;
 
-constexpr u32 story_tag = 0x54533342u; // "B3ST" bytes
-constexpr u32 party_tag = 0x53503342u; // "B3PS" bytes
-constexpr u32 schema_version = 1u;
+constexpr u32 kStoryTag = 0x54533342u; // "B3ST" bytes
+constexpr u32 kPartyTag = 0x53503342u; // "B3PS" bytes
+constexpr u32 kSchemaVersion = 1u;
 
 // Staged story and party codec output for populated states. Payload schemas are
 // opaque to the base framing contract and must round-trip unchanged.
-constexpr std::array<byte, 235> story_archive{
+constexpr std::array<byte, 235> kStoryArchive{
     byte{0x42}, byte{0x33}, byte{0x53}, byte{0x54}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0xd7},
     byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x86}, byte{0x5c},
     byte{0x49}, byte{0x86}, byte{0x2a}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0xef}, byte{0xbe}, byte{0xad},
@@ -46,7 +46,7 @@ constexpr std::array<byte, 235> story_archive{
     byte{0x00},
 };
 
-constexpr std::array<byte, 260> party_archive{
+constexpr std::array<byte, 260> kPartyArchive{
     byte{0x42}, byte{0x33}, byte{0x50}, byte{0x53}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0xf0},
     byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x18}, byte{0xf0},
     byte{0x50}, byte{0xaf}, byte{0x01}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
@@ -78,45 +78,45 @@ constexpr std::array<byte, 260> party_archive{
     byte{0x2e}, byte{0x16}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00}, byte{0x00},
 };
 
-static_assert(record_header_size == 20u);
+static_assert(kRecordHeaderSize == 20u);
 
-void expect_error(std::span<const byte> bytes, record_contract contract, record_error expected) {
-    const auto result = read_record(bytes, contract);
+void ExpectError(std::span<const byte> bytes, RecordContract contract, RecordError expected) {
+    const auto result = ReadRecord(bytes, contract);
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error() == expected);
 }
 
-void check_staged_archive(std::span<const byte> staged, u32 tag) {
-    const record_contract contract{tag, schema_version};
-    const auto payload = read_record(staged, contract);
+void CheckStagedArchive(std::span<const byte> staged, u32 tag) {
+    const RecordContract contract{tag, kSchemaVersion};
+    const auto payload = ReadRecord(staged, contract);
     REQUIRE(payload.has_value());
-    CHECK(payload->size() == staged.size() - record_header_size);
+    CHECK(payload->size() == staged.size() - kRecordHeaderSize);
 
     std::vector<byte> rebuilt;
-    append_record(rebuilt, contract, *payload);
+    AppendRecord(rebuilt, contract, *payload);
     CHECK(std::ranges::equal(rebuilt, staged));
 }
 
 } // namespace
 
 TEST_CASE("foundation_base_record preserves staged archives") {
-    check_staged_archive(story_archive, story_tag);
-    check_staged_archive(party_archive, party_tag);
+    CheckStagedArchive(kStoryArchive, kStoryTag);
+    CheckStagedArchive(kPartyArchive, kPartyTag);
 
-    CHECK(load_le<u32>(story_archive.data()) == story_tag);
-    CHECK(load_le<u32>(party_archive.data()) == party_tag);
-    CHECK(load_le<u32>(story_archive.data() + 4u) == schema_version);
-    CHECK(load_le<u32>(party_archive.data() + 4u) == schema_version);
-    CHECK(load_le<u64>(story_archive.data() + 8u) == story_archive.size() - record_header_size);
-    CHECK(load_le<u64>(party_archive.data() + 8u) == party_archive.size() - record_header_size);
+    CHECK(LoadLe<u32>(kStoryArchive.data()) == kStoryTag);
+    CHECK(LoadLe<u32>(kPartyArchive.data()) == kPartyTag);
+    CHECK(LoadLe<u32>(kStoryArchive.data() + 4u) == kSchemaVersion);
+    CHECK(LoadLe<u32>(kPartyArchive.data() + 4u) == kSchemaVersion);
+    CHECK(LoadLe<u64>(kStoryArchive.data() + 8u) == kStoryArchive.size() - kRecordHeaderSize);
+    CHECK(LoadLe<u64>(kPartyArchive.data() + 8u) == kPartyArchive.size() - kRecordHeaderSize);
 }
 
 TEST_CASE("foundation_base_record rejects malformed framing in order") {
-    const std::span<const byte> staged(story_archive);
-    const record_contract contract{story_tag, schema_version};
+    const std::span<const byte> staged(kStoryArchive);
+    const RecordContract contract{kStoryTag, kSchemaVersion};
 
-    for (usize size = 0; size < record_header_size; ++size) {
-        expect_error(staged.first(size), contract, record_error::truncated);
+    for (usize size = 0; size < kRecordHeaderSize; ++size) {
+        ExpectError(staged.first(size), contract, RecordError::Truncated);
     }
 
     std::vector<byte> corrupted(staged.begin(), staged.end());
@@ -124,34 +124,34 @@ TEST_CASE("foundation_base_record rejects malformed framing in order") {
     corrupted[4] = byte{2};
     corrupted[8] = byte{0};
     corrupted[16] ^= byte{1};
-    expect_error(corrupted, contract, record_error::bad_tag);
+    ExpectError(corrupted, contract, RecordError::BadTag);
 
     corrupted[0] = staged[0];
-    expect_error(corrupted, contract, record_error::unsupported_version);
+    ExpectError(corrupted, contract, RecordError::UnsupportedVersion);
 
     corrupted[4] = staged[4];
-    expect_error(corrupted, contract, record_error::size_mismatch);
+    ExpectError(corrupted, contract, RecordError::SizeMismatch);
 
     corrupted[8] = staged[8];
-    expect_error(corrupted, contract, record_error::checksum_mismatch);
+    ExpectError(corrupted, contract, RecordError::ChecksumMismatch);
 
     std::vector<byte> short_payload(staged.begin(), staged.end() - 1);
-    expect_error(short_payload, contract, record_error::size_mismatch);
+    ExpectError(short_payload, contract, RecordError::SizeMismatch);
 
     std::vector<byte> long_payload(staged.begin(), staged.end());
     long_payload.push_back(byte{0});
-    expect_error(long_payload, contract, record_error::size_mismatch);
+    ExpectError(long_payload, contract, RecordError::SizeMismatch);
 }
 
 TEST_CASE("foundation_base_record accepts empty payloads") {
     std::vector<byte> out{byte{0xaa}};
-    append_record(out, {party_tag, schema_version}, std::span<const byte>{});
+    AppendRecord(out, {kPartyTag, kSchemaVersion}, std::span<const byte>{});
     const std::span<const byte> record(out.data() + 1u, out.size() - 1u);
-    CHECK(record.size() == record_header_size);
+    CHECK(record.size() == kRecordHeaderSize);
 
-    const auto payload = read_record(record, {party_tag, schema_version});
+    const auto payload = ReadRecord(record, {kPartyTag, kSchemaVersion});
     REQUIRE(payload.has_value());
     CHECK(payload->empty());
-    CHECK(load_le<u64>(record.data() + 8u) == 0u);
-    CHECK(load_le<u32>(record.data() + 16u) == 0u);
+    CHECK(LoadLe<u64>(record.data() + 8u) == 0u);
+    CHECK(LoadLe<u32>(record.data() + 16u) == 0u);
 }

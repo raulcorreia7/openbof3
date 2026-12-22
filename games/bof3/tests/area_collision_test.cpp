@@ -12,8 +12,8 @@ using namespace bof3;
 TEST_CASE("FieldPath reach separation & footprint clearance are uncapped and per-world") {
     FieldControls world_a{};
     FieldControls world_b{};
-    REQUIRE(world_a.valid());
-    REQUIRE(world_b.valid());
+    REQUIRE(world_a.Valid());
+    REQUIRE(world_b.Valid());
 
     // Default separation: half-extents (reach + 1) * 0.5 -> limit = (r1 + r2 + 2) * 0.5.
     CHECK_FALSE(world_a.path.separated({10.0, 20.0}, {10.99, 20.0}, 0, 0));
@@ -45,9 +45,9 @@ TEST_CASE("FieldPath reach separation & footprint clearance are uncapped and per
 
     // Validity rejects null policies.
     world_a.path.footprint = nullptr;
-    CHECK_FALSE(world_a.path.valid());
-    CHECK_FALSE(world_a.valid());
-    CHECK(world_b.valid());
+    CHECK_FALSE(world_a.path.Valid());
+    CHECK_FALSE(world_a.Valid());
+    CHECK(world_b.Valid());
 }
 
 TEST_CASE("WalkCells blocked policy and PartyLadder climb rules are stateless, uncapped, and per-world") {
@@ -158,9 +158,9 @@ TEST_CASE("WalkCells blocked policy and PartyLadder climb rules are stateless, u
     CHECK(vanilla.ladder.rules.jump_gravity == -8);
 
     custom.ladder.climb = nullptr;
-    CHECK_FALSE(custom.ladder.valid());
-    CHECK_FALSE(custom.valid());
-    CHECK(vanilla.valid());
+    CHECK_FALSE(custom.ladder.Valid());
+    CHECK_FALSE(custom.Valid());
+    CHECK(vanilla.Valid());
 }
 
 } // namespace

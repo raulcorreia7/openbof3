@@ -11,7 +11,7 @@ using namespace detail;
 
 namespace {
 
-[[nodiscard]] TextureFormat from_sdl_texture_format(SDL_GPUTextureFormat fmt) noexcept {
+[[nodiscard]] TextureFormat FromSdlTextureFormat(SDL_GPUTextureFormat fmt) noexcept {
     switch (fmt) {
     case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM:
     case SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB:
@@ -31,7 +31,7 @@ namespace {
     }
 }
 
-[[nodiscard]] SDL_GPUSwapchainComposition to_sdl_swapchain_composition(SwapchainComposition comp) noexcept {
+[[nodiscard]] SDL_GPUSwapchainComposition ToSdlSwapchainComposition(SwapchainComposition comp) noexcept {
     switch (comp) {
     case SwapchainComposition::SDR:
         return SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
@@ -45,7 +45,7 @@ namespace {
     return SDL_GPU_SWAPCHAINCOMPOSITION_SDR;
 }
 
-[[nodiscard]] SDL_GPUPresentMode to_sdl_present_mode(PresentMode mode) noexcept {
+[[nodiscard]] SDL_GPUPresentMode ToSdlPresentMode(PresentMode mode) noexcept {
     switch (mode) {
     case PresentMode::VSync:
         return SDL_GPU_PRESENTMODE_VSYNC;
@@ -57,79 +57,79 @@ namespace {
     return SDL_GPU_PRESENTMODE_VSYNC;
 }
 
-[[nodiscard]] uptr window_key(void* sdl_window) noexcept {
+[[nodiscard]] uptr WindowKey(void* sdl_window) noexcept {
     return std::bit_cast<uptr>(sdl_window);
 }
 
 } // namespace
 
-bool Device::claim_window(void* sdl_window) {
-    if (impl_->gpu == nullptr || sdl_window == nullptr) return false;
-    if (!SDL_ClaimWindowForGPUDevice(impl_->gpu, static_cast<SDL_Window*>(sdl_window))) return false;
-    impl_->window_compositions[window_key(sdl_window)] = SwapchainComposition::SDR;
+bool Device::ClaimWindow(void* sdl_window) {
+    if (m_impl->gpu == nullptr || sdl_window == nullptr) return false;
+    if (!SDL_ClaimWindowForGPUDevice(m_impl->gpu, static_cast<SDL_Window*>(sdl_window))) return false;
+    m_impl->window_compositions[WindowKey(sdl_window)] = SwapchainComposition::SDR;
     return true;
 }
 
-void Device::release_window(void* sdl_window) {
-    if (impl_->gpu == nullptr || sdl_window == nullptr) return;
-    impl_->window_compositions.erase(window_key(sdl_window));
-    SDL_ReleaseWindowFromGPUDevice(impl_->gpu, static_cast<SDL_Window*>(sdl_window));
+void Device::ReleaseWindow(void* sdl_window) {
+    if (m_impl->gpu == nullptr || sdl_window == nullptr) return;
+    m_impl->window_compositions.erase(WindowKey(sdl_window));
+    SDL_ReleaseWindowFromGPUDevice(m_impl->gpu, static_cast<SDL_Window*>(sdl_window));
 }
 
-bool Device::supports_swapchain_composition(void* sdl_window, SwapchainComposition composition) const noexcept {
-    if (impl_->gpu == nullptr || sdl_window == nullptr) return false;
-    return SDL_WindowSupportsGPUSwapchainComposition(impl_->gpu, static_cast<SDL_Window*>(sdl_window),
-                                                     to_sdl_swapchain_composition(composition));
+bool Device::SupportsSwapchainComposition(void* sdl_window, SwapchainComposition composition) const noexcept {
+    if (m_impl->gpu == nullptr || sdl_window == nullptr) return false;
+    return SDL_WindowSupportsGPUSwapchainComposition(m_impl->gpu, static_cast<SDL_Window*>(sdl_window),
+                                                     ToSdlSwapchainComposition(composition));
 }
 
-bool Device::configure_swapchain(void* sdl_window, SwapchainComposition preferred, PresentMode present) {
-    if (impl_->gpu == nullptr || sdl_window == nullptr) return false;
+bool Device::ConfigureSwapchain(void* sdl_window, SwapchainComposition preferred, PresentMode present) {
+    if (m_impl->gpu == nullptr || sdl_window == nullptr) return false;
     auto* win = static_cast<SDL_Window*>(sdl_window);
     SwapchainComposition selected_comp = SwapchainComposition::SDR;
-    if (SDL_WindowSupportsGPUSwapchainComposition(impl_->gpu, win, to_sdl_swapchain_composition(preferred))) {
+    if (SDL_WindowSupportsGPUSwapchainComposition(m_impl->gpu, win, ToSdlSwapchainComposition(preferred))) {
         selected_comp = preferred;
     }
     PresentMode selected_present = PresentMode::VSync;
-    if (SDL_WindowSupportsGPUPresentMode(impl_->gpu, win, to_sdl_present_mode(present))) {
+    if (SDL_WindowSupportsGPUPresentMode(m_impl->gpu, win, ToSdlPresentMode(present))) {
         selected_present = present;
     }
-    if (!SDL_SetGPUSwapchainParameters(impl_->gpu, win, to_sdl_swapchain_composition(selected_comp),
-                                       to_sdl_present_mode(selected_present))) {
+    if (!SDL_SetGPUSwapchainParameters(m_impl->gpu, win, ToSdlSwapchainComposition(selected_comp),
+                                       ToSdlPresentMode(selected_present))) {
         if (selected_comp == SwapchainComposition::SDR && selected_present == PresentMode::VSync) return false;
         selected_comp = SwapchainComposition::SDR;
-        if (!SDL_SetGPUSwapchainParameters(impl_->gpu, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
+        if (!SDL_SetGPUSwapchainParameters(m_impl->gpu, win, SDL_GPU_SWAPCHAINCOMPOSITION_SDR,
                                            SDL_GPU_PRESENTMODE_VSYNC)) {
             return false;
         }
     }
-    impl_->window_compositions[window_key(sdl_window)] = selected_comp;
+    m_impl->window_compositions[WindowKey(sdl_window)] = selected_comp;
     return true;
 }
 
-SwapchainComposition Device::swapchain_composition(void* sdl_window) const noexcept {
-    if (impl_ == nullptr || sdl_window == nullptr) return SwapchainComposition::SDR;
-    if (const auto it = impl_->window_compositions.find(window_key(sdl_window));
-        it != impl_->window_compositions.end()) {
+SwapchainComposition Device::GetSwapchainComposition(void* sdl_window) const noexcept {
+    if (m_impl == nullptr || sdl_window == nullptr) return SwapchainComposition::SDR;
+    if (const auto it = m_impl->window_compositions.find(WindowKey(sdl_window));
+        it != m_impl->window_compositions.end()) {
         return it->second;
     }
     return SwapchainComposition::SDR;
 }
 
-TextureFormat Device::swapchain_format(void* sdl_window) const noexcept {
-    if (impl_->gpu == nullptr || sdl_window == nullptr) return TextureFormat::RGBA8Unorm;
-    return from_sdl_texture_format(SDL_GetGPUSwapchainTextureFormat(impl_->gpu, static_cast<SDL_Window*>(sdl_window)));
+TextureFormat Device::SwapchainFormat(void* sdl_window) const noexcept {
+    if (m_impl->gpu == nullptr || sdl_window == nullptr) return TextureFormat::RGBA8Unorm;
+    return FromSdlTextureFormat(SDL_GetGPUSwapchainTextureFormat(m_impl->gpu, static_cast<SDL_Window*>(sdl_window)));
 }
 
-bool Device::acquire_swapchain_texture(CommandListHandle cmd, void* sdl_window, TextureHandle& out_tex, u32& out_w,
-                                       u32& out_h) {
+bool Device::AcquireSwapchainTexture(CommandListHandle cmd, void* sdl_window, TextureHandle& out_tex, u32& out_w,
+                                     u32& out_h) {
     out_tex = TextureHandle{};
     out_w = 0;
     out_h = 0;
-    if (impl_->gpu == nullptr || sdl_window == nullptr) return false;
-    auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (m_impl->gpu == nullptr || sdl_window == nullptr) return false;
+    auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return false;
     if (cl->cmd_buf == nullptr) {
-        cl->cmd_buf = SDL_AcquireGPUCommandBuffer(impl_->gpu);
+        cl->cmd_buf = SDL_AcquireGPUCommandBuffer(m_impl->gpu);
         if (cl->cmd_buf == nullptr) return false;
     }
 
@@ -145,10 +145,10 @@ bool Device::acquire_swapchain_texture(CommandListHandle cmd, void* sdl_window, 
     TextureDesc desc{};
     desc.width = w;
     desc.height = h;
-    desc.format = swapchain_format(sdl_window);
+    desc.format = SwapchainFormat(sdl_window);
     desc.sampled = false;
     desc.debug_name = "swapchain";
-    const auto raw = impl_->textures.create(TextureRecord{desc, ResourceState::RenderTarget, swap_tex, false, 0u});
+    const auto raw = m_impl->textures.Create(TextureRecord{desc, ResourceState::RenderTarget, swap_tex, false, 0u});
     out_tex = TextureHandle{raw.index, raw.generation};
     out_w = w;
     out_h = h;

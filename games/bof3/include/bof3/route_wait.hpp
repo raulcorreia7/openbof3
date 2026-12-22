@@ -41,9 +41,9 @@ struct RouteWait {
     };
 
     Facing (*rotate)(Facing) noexcept = [](Facing facing) noexcept {
-        constexpr auto count = static_cast<u32>(Facing::None);
+        constexpr auto kCount = static_cast<u32>(Facing::None);
         if (facing >= Facing::None) return Facing::None;
-        return static_cast<Facing>((static_cast<u32>(facing) + count / 4) % count);
+        return static_cast<Facing>((static_cast<u32>(facing) + kCount / 4) % kCount);
     };
 
     Step (*respond)(Contact) noexcept = [](Contact contact) noexcept {
@@ -58,7 +58,7 @@ struct RouteWait {
         return Update{Motion::Update, activity.unset || !activity.matches, activity.unset};
     };
 
-    [[nodiscard]] bool valid() const noexcept { return advance && alternative && rotate && respond && synchronize; }
+    [[nodiscard]] bool Valid() const noexcept { return advance && alternative && rotate && respond && synchronize; }
 };
 
 } // namespace bof3

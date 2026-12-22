@@ -15,7 +15,7 @@ struct ModuleImage {
     const std::vector<std::byte> body;
 };
 
-ModuleImage parse_module(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_module(const ModuleImage& image);
+ModuleImage ParseModule(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeModule(const ModuleImage& image);
 
 } // namespace bof3::retail

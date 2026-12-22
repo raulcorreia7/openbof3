@@ -26,32 +26,32 @@ using namespace bof3::importer;
 
 TEST_CASE("legacy_adapter_test: test_adapter_registration_and_spu_hook") {
     core::FormatRegistry registry;
-    register_retail_format_adapters(registry);
+    RegisterRetailFormatAdapters(registry);
 
     const StrID expected[] = {
         kFormatBof3Emi,  kFormatBof3AreaMap, kFormatBof3Cells, kFormatBof3Texture, kFormatBof3Sprite, kFormatBof3Table,
         kFormatBof3Text, kFormatBof3Script,  kFormatBof3Vab,   kFormatBof3Sep,     kFormatBof3Xa,
     };
     for (StrID fmt : expected) {
-        REQUIRE_MESSAGE(registry.has_adapter(fmt), "missing registered retail format adapter");
+        REQUIRE_MESSAGE(registry.HasAdapter(fmt), "missing registered retail format adapter");
     }
 
     // Verify SPU AudioSynthNode hook integrates cleanly with SoundWorld
     const core::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.5f)};
     SpuSynthState spu{&clip, 0.5f};
-    const AudioSynthNode node = make_spu_synth_node(&spu);
+    const AudioSynthNode node = MakeSpuSynthNode(&spu);
     client::SoundWorld audio(48000, 2, 16, 512);
-    REQUIRE_MESSAGE(audio.attach_synth_node(node), "attach_synth_node failed");
+    REQUIRE_MESSAGE(audio.AttachSynthNode(node), "attach_synth_node failed");
 
     std::vector<f32> out(512u * 2u, 0.0f);
-    audio.render_audio_frames(out.data(), 512, 2);
+    audio.RenderAudioFrames(out.data(), 512, 2);
     REQUIRE_MESSAGE(spu.rendered_frames == 512, "SPU synth hook did not render 512 frames");
     f32 peak = 0.0f;
     for (f32 s : out) peak = std::max(peak, std::abs(s));
     REQUIRE_MESSAGE(peak > 0.05f, "SPU synth hook produced silence");
     CHECK(peak == 0.25f);
-    audio.render_audio_frames(out.data(), 512, 2);
-    CHECK(audio.audible_frames() == 512);
+    audio.RenderAudioFrames(out.data(), 512, 2);
+    CHECK(audio.AudibleFrames() == 512);
 }
 
 TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
@@ -62,22 +62,22 @@ TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
     }
 
     DiscCueReader disc;
-    auto open_res = disc.open(disc_env);
+    auto open_res = disc.Open(disc_env);
     REQUIRE_MESSAGE(open_res.has_value(), (open_res ? "" : open_res.error().c_str()));
 
-    const auto emis = disc.list_files(".emi");
+    const auto emis = disc.ListFiles(".emi");
     REQUIRE_MESSAGE(emis.size() >= 800, "expected >= 800 .EMI archives on retail BOF3 disc");
 
     core::JobSystem jobs(2);
     const fixtures::TemporaryDirectory temporary;
-    const auto cache_dir = temporary.path() / "cache";
+    const auto cache_dir = temporary.Path() / "cache";
 
     // Find and stream real area .EMI archives (e.g., McNeil / Cedar Woods area001..area010)
     usize cooked_areas = 0;
     Str first_area_path;
     for (const auto& entry : emis) {
         if (!entry.path.contains("area")) continue;
-        auto res = stream_and_cook_area_async(disc, entry.path, jobs, cache_dir.string());
+        auto res = StreamAndCookAreaAsync(disc, entry.path, jobs, cache_dir.string());
         if (res && res->has_area_map && res->map_width > 0 && res->map_height > 0 && res->tile_count > 0) {
             if (first_area_path.empty()) first_area_path = entry.path;
             ++cooked_areas;
@@ -90,37 +90,37 @@ TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
     REQUIRE_MESSAGE(cooked_areas >= 3, "expected at least 3 retail area EMI maps streamed and decoded from BOF3_DISC");
 
     // Verify disk cache hit on second request
-    auto cached = stream_and_cook_area_async(disc, first_area_path, jobs, cache_dir.string());
+    auto cached = StreamAndCookAreaAsync(disc, first_area_path, jobs, cache_dir.string());
     REQUIRE_MESSAGE((cached.has_value() && cached->from_disk_cache && cached->has_area_map),
                     "expected disk cache hit on repeated area stream");
 }
 
 using Counts = std::map<StrView, usize>;
 
-Counts audit_archive(const std::vector<byte>& bytes) {
+Counts AuditArchive(const std::vector<byte>& bytes) {
     using namespace bof3::retail;
-    auto archive = parse_emi(bytes);
+    auto archive = ParseEmi(bytes);
     Counts counts;
     for (auto& entry : archive.entries) {
         const Input input{entry.payload, entry.file_type, entry.ram_ptr};
-        const auto* codec = classify_entry(input);
+        const auto* codec = ClassifyEntry(input);
         REQUIRE(codec != nullptr);
         CAPTURE(codec->id);
         entry.payload = codec->encode(codec->decode(input));
         ++counts[codec->id];
     }
-    REQUIRE(encode_emi(archive) == bytes);
+    REQUIRE(EncodeEmi(archive) == bytes);
     return counts;
 }
 
-Counts audit_stream(const DiscCueReader& disc, const DiscFileEntry& file) {
+Counts AuditStream(const DiscCueReader& disc, const DiscFileEntry& file) {
     using namespace bof3::retail;
     REQUIRE(file.size % 2048 == 0);
     Counts counts;
     std::vector<byte> movie;
-    sectors(disc, file, [&](ByteSpan payload) {
-        const auto xa = parse_xa(payload);
-        REQUIRE(std::ranges::equal(encode_xa(xa), payload));
+    Sectors(disc, file, [&](ByteSpan payload) {
+        const auto xa = ParseXa(payload);
+        REQUIRE(std::ranges::equal(EncodeXa(xa), payload));
         if ((xa.submode & 4u) != 0)
             ++counts["audio-sector"];
         else if ((xa.submode & 2u) != 0)
@@ -130,19 +130,19 @@ Counts audit_stream(const DiscCueReader& disc, const DiscFileEntry& file) {
         if (file.path.starts_with("logo/")) movie.insert(movie.end(), payload.begin(), payload.end());
     });
     if (!movie.empty()) {
-        const auto decoded = parse_str(movie);
-        REQUIRE(encode_str(decoded) == movie);
-        counts["movie-frame"] = decoded.frames().size();
+        const auto decoded = ParseStr(movie);
+        REQUIRE(EncodeStr(decoded) == movie);
+        counts["movie-frame"] = decoded.Frames().size();
     }
     return counts;
 }
 
-Counts audit_file(const DiscCueReader& disc, const DiscFileEntry& file) {
-    if (file.path.ends_with(".str")) return audit_stream(disc, file);
-    auto bytes = disc.read_file(file.path);
+Counts AuditFile(const DiscCueReader& disc, const DiscFileEntry& file) {
+    if (file.path.ends_with(".str")) return AuditStream(disc, file);
+    auto bytes = disc.ReadFile(file.path);
     REQUIRE_MESSAGE(bytes.has_value(), (bytes ? "" : bytes.error().c_str()));
     REQUIRE(bytes->size() == file.size);
-    if (file.path.ends_with(".emi")) return audit_archive(*bytes);
+    if (file.path.ends_with(".emi")) return AuditArchive(*bytes);
     const StrView view{reinterpret_cast<const char*>(bytes->data()), bytes->size()};
     if (file.path == "system.cnf") {
         REQUIRE(view.starts_with("BOOT = cdrom:"));
@@ -160,14 +160,14 @@ TEST_CASE("legacy_adapter_test: disc asset inventory") {
         return;
     }
     DiscCueReader disc;
-    const auto opened = disc.open(source);
+    const auto opened = disc.Open(source);
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
 
-    auto files = disc.list_files();
+    auto files = disc.ListFiles();
     std::ranges::sort(files, {}, &DiscFileEntry::path);
     REQUIRE(files.size() == 887);
-    REQUIRE(disc.list_files(".emi").size() == 880);
-    REQUIRE(disc.list_files(".str").size() == 4);
+    REQUIRE(disc.ListFiles(".emi").size() == 880);
+    REQUIRE(disc.ListFiles(".str").size() == 4);
     std::ostringstream manifest;
     manifest << "path\tlba\tiso_bytes\tdecoded_parts\n";
     Counts totals;
@@ -181,7 +181,7 @@ TEST_CASE("legacy_adapter_test: disc asset inventory") {
         previous = file.path;
         iso_bytes += file.size;
         manifest << file.path << '\t' << file.lba << '\t' << file.size << '\t';
-        const auto parts = audit_file(disc, file);
+        const auto parts = AuditFile(disc, file);
         for (const auto& [id, count] : parts) {
             totals[id] += count;
             if (file.path.ends_with(".emi")) archive_entries += count;
@@ -199,25 +199,25 @@ TEST_CASE("legacy_adapter_test: disc asset inventory") {
     std::cout << "[disc inventory] files=" << files.size() << " iso_bytes=" << iso_bytes
               << " archive_entries=" << archive_entries << '\n';
     for (const auto& [id, count] : totals) std::cout << id << '=' << count << '\n';
-    if (output && *output) platform::replace_file(output, manifest.view());
+    if (output && *output) platform::ReplaceFile(output, manifest.view());
 }
 
 TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_validation") {
     // 1. Missing and invalid files MUST fail cleanly without fabricating replacements.
     {
         DiscCueReader missing_disc;
-        const auto bad_open = missing_disc.open("/nonexistent/openbof3_missing_disc.cue");
+        const auto bad_open = missing_disc.Open("/nonexistent/openbof3_missing_disc.cue");
         CHECK_FALSE(bad_open.has_value());
 
         // Corrupt CUE pointing to missing BIN
         const fixtures::TemporaryDirectory temporary;
-        const auto tmp_dir = temporary.path();
+        const auto tmp_dir = temporary.Path();
         std::filesystem::create_directories(tmp_dir);
         const auto bad_cue = tmp_dir / "broken.cue";
-        platform::replace_file(bad_cue.string(),
-                               "FILE \"missing_track.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+        platform::ReplaceFile(bad_cue.string(),
+                              "FILE \"missing_track.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
         DiscCueReader broken_disc;
-        CHECK_FALSE(broken_disc.open(bad_cue.string()).has_value());
+        CHECK_FALSE(broken_disc.Open(bad_cue.string()).has_value());
 
         // C entrypoints must reject missing disc without fabricating data.
         Str error;
@@ -242,24 +242,24 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
         // Empty directory, ambiguous multi-cue directory, unsupported .chd, and incomplete BIN-only folder.
         const auto empty_dir = tmp_dir / "empty";
         std::filesystem::create_directories(empty_dir);
-        CHECK_FALSE(broken_disc.open(empty_dir.string()).has_value());
+        CHECK_FALSE(broken_disc.Open(empty_dir.string()).has_value());
 
         const auto multi_cue_dir = tmp_dir / "multi_cue";
         std::filesystem::create_directories(multi_cue_dir);
-        platform::replace_file((multi_cue_dir / "a.cue").string(), "FILE \"a.bin\" BINARY\n");
-        platform::replace_file((multi_cue_dir / "b.cue").string(), "FILE \"b.bin\" BINARY\n");
-        const auto multi_err = broken_disc.open(multi_cue_dir.string());
+        platform::ReplaceFile((multi_cue_dir / "a.cue").string(), "FILE \"a.bin\" BINARY\n");
+        platform::ReplaceFile((multi_cue_dir / "b.cue").string(), "FILE \"b.bin\" BINARY\n");
+        const auto multi_err = broken_disc.Open(multi_cue_dir.string());
         CHECK_FALSE(multi_err.has_value());
 
         const auto fake_chd = tmp_dir / "disc.chd";
-        platform::replace_file(fake_chd.string(), "MComprHD");
-        const auto chd_err = broken_disc.open(fake_chd.string());
+        platform::ReplaceFile(fake_chd.string(), "MComprHD");
+        const auto chd_err = broken_disc.Open(fake_chd.string());
         CHECK_FALSE(chd_err.has_value());
         if (!chd_err) CHECK_FALSE(chd_err.error().empty());
 
         const auto bin_only = tmp_dir / "bin_only";
         std::filesystem::create_directories(bin_only / "BIN");
-        CHECK_FALSE(broken_disc.open(bin_only.string()).has_value());
+        CHECK_FALSE(broken_disc.Open(bin_only.string()).has_value());
 
         // Minimal synthetic 2048-byte ISO-9660 image (sector 16 PVD, sector 17 root dir, sector 18 HELLO.TXT;1).
         {
@@ -295,98 +295,98 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
             out.close();
 
             DiscCueReader iso_disc;
-            REQUIRE(iso_disc.open(iso_path.string()).has_value());
-            CHECK(iso_disc.sector_size() == 2048u);
-            CHECK_FALSE(iso_disc.has_raw_xa_sectors());
-            const auto content = iso_disc.read_file("hello.txt");
+            REQUIRE(iso_disc.Open(iso_path.string()).has_value());
+            CHECK(iso_disc.SectorSize() == 2048u);
+            CHECK_FALSE(iso_disc.HasRawXaSectors());
+            const auto content = iso_disc.ReadFile("hello.txt");
             REQUIRE(content.has_value());
             REQUIRE(content->size() == 11u);
             CHECK(std::memcmp(content->data(), "hello world", 11u) == 0);
-            const auto prefix = iso_disc.read_file_prefix("hello.txt", 4u);
+            const auto prefix = iso_disc.ReadFilePrefix("hello.txt", 4u);
             REQUIRE(prefix.has_value());
             REQUIRE(prefix->size() == 4u);
             CHECK(std::memcmp(prefix->data(), "hell", 4u) == 0);
 
             DiscCueReader folder_iso;
-            REQUIRE(folder_iso.open(iso_dir.string() + "/").has_value());
-            CHECK(folder_iso.sector_size() == 2048u);
-            CHECK(folder_iso.find_file("hello.txt").has_value());
+            REQUIRE(folder_iso.Open(iso_dir.string() + "/").has_value());
+            CHECK(folder_iso.SectorSize() == 2048u);
+            CHECK(folder_iso.FindFile("hello.txt").has_value());
         }
 
         // Synthetic extracted PS1 disc tree opened via root folder and via its BIN/ subfolder.
         {
             const auto ext_dir = tmp_dir / "extracted_disc";
             std::filesystem::create_directories(ext_dir / "BIN" / "ETC");
-            platform::replace_file((ext_dir / "SYSTEM.CNF").string(), "BOOT = cdrom:\\SLUS_004.22;1\r\n");
-            platform::replace_file((ext_dir / "SLUS_004.22").string(), "PS-X EXE");
-            platform::replace_file((ext_dir / "BIN" / "ETC" / "TEST.EMI").string(), "01234567MATH_TBL");
+            platform::ReplaceFile((ext_dir / "SYSTEM.CNF").string(), "BOOT = cdrom:\\SLUS_004.22;1\r\n");
+            platform::ReplaceFile((ext_dir / "SLUS_004.22").string(), "PS-X EXE");
+            platform::ReplaceFile((ext_dir / "BIN" / "ETC" / "TEST.EMI").string(), "01234567MATH_TBL");
 
             DiscCueReader ext_disc;
-            REQUIRE(ext_disc.open(ext_dir.string() + "/").has_value());
-            CHECK(ext_disc.is_directory());
-            CHECK(ext_disc.has_host_files());
-            const auto full = ext_disc.read_file("bin/etc/test.emi");
+            REQUIRE(ext_disc.Open(ext_dir.string() + "/").has_value());
+            CHECK(ext_disc.IsDirectory());
+            CHECK(ext_disc.HasHostFiles());
+            const auto full = ext_disc.ReadFile("bin/etc/test.emi");
             REQUIRE(full.has_value());
             REQUIRE(full->size() == 16u);
             CHECK(std::memcmp(full->data() + 8u, "MATH_TBL", 8u) == 0);
-            const auto pref = ext_disc.read_file_prefix("bin/etc/test.emi", 8u);
+            const auto pref = ext_disc.ReadFilePrefix("bin/etc/test.emi", 8u);
             REQUIRE(pref.has_value());
             REQUIRE(pref->size() == 8u);
             CHECK(std::memcmp(pref->data(), "01234567", 8u) == 0);
 
             DiscCueReader via_bin;
-            REQUIRE(via_bin.open((ext_dir / "BIN").string() + "/").has_value());
-            CHECK(via_bin.is_directory());
-            CHECK(via_bin.find_file("slus_004.22").has_value());
-            CHECK(via_bin.find_file("bin/etc/test.emi").has_value());
+            REQUIRE(via_bin.Open((ext_dir / "BIN").string() + "/").has_value());
+            CHECK(via_bin.IsDirectory());
+            CHECK(via_bin.FindFile("slus_004.22").has_value());
+            CHECK(via_bin.FindFile("bin/etc/test.emi").has_value());
         }
     }
     {
         // Truncated / malformed EMI archives and corrupt LZ77 payloads must throw without fabricating data.
         const std::vector<byte> empty_bytes{};
-        CHECK_THROWS(bof3::retail::parse_emi(empty_bytes));
+        CHECK_THROWS(bof3::retail::ParseEmi(empty_bytes));
         const std::vector<byte> bad_magic(64, byte{0xAB});
-        CHECK_THROWS(bof3::retail::parse_emi(bad_magic));
+        CHECK_THROWS(bof3::retail::ParseEmi(bad_magic));
         std::vector<byte> truncated_emi(2048, byte{0});
         // Valid-looking count=999 exceeding 2048-byte header capacity.
         truncated_emi[0] = byte{0xE7};
         truncated_emi[1] = byte{0x03};
-        CHECK_THROWS(bof3::retail::parse_emi(truncated_emi));
+        CHECK_THROWS(bof3::retail::ParseEmi(truncated_emi));
         // Truncated packed sprite and malformed area payloads must throw without fabricating data.
         const std::vector<byte> bad_packed{byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0x80}};
-        CHECK_THROWS(bof3::retail::parse_packed_sprite(bad_packed));
-        CHECK_THROWS(bof3::retail::parse_area(bad_magic));
+        CHECK_THROWS(bof3::retail::ParsePackedSprite(bad_packed));
+        CHECK_THROWS(bof3::retail::ParseArea(bad_magic));
     }
 
     // 2. Real-disc consumer accounting across all 887 files (including all 171 scan-only files) + missing-entry check.
     const char* source = std::getenv("BOF3_DISC");
     if (!source || !*source) return;
     DiscCueReader disc;
-    REQUIRE(disc.open(source).has_value());
+    REQUIRE(disc.Open(source).has_value());
 
     // Requesting a non-existent archive inside a valid disc must return an error without fabricating an area.
     core::JobSystem jobs(2);
     const fixtures::TemporaryDirectory temporary;
-    const auto cache_dir = temporary.path() / "cache";
-    const auto missing_area = stream_and_cook_area_async(disc, "bin/world00/area999.emi", jobs, cache_dir.string());
+    const auto cache_dir = temporary.Path() / "cache";
+    const auto missing_area = StreamAndCookAreaAsync(disc, "bin/world00/area999.emi", jobs, cache_dir.string());
     CHECK_FALSE(missing_area.has_value());
 
     // Every one of the 887 files on disc maps to a known retail consumer family.
-    const auto files = disc.list_files();
+    const auto files = disc.ListFiles();
     REQUIRE(files.size() == 887u);
 
     // Reopen the resolved source through both entry points. The caller may
     // already have selected a folder or an extracted BIN subdirectory.
-    const auto root = disc.is_directory() ? disc.bin_path() : disc.bin_path().parent_path();
-    const auto data = disc.is_directory() ? root / "BIN" : disc.bin_path();
+    const auto root = disc.IsDirectory() ? disc.BinPath() : disc.BinPath().parent_path();
+    const auto data = disc.IsDirectory() ? root / "BIN" : disc.BinPath();
     for (const auto& selection : {root / "", data}) {
         DiscCueReader reopened;
-        const auto result = reopened.open(selection.string());
+        const auto result = reopened.Open(selection.string());
         REQUIRE_MESSAGE(result.has_value(), (result ? "" : result.error().c_str()));
-        REQUIRE(reopened.list_files().size() == files.size());
+        REQUIRE(reopened.ListFiles().size() == files.size());
         for (const auto& file : files) {
             CAPTURE(file.path);
-            const auto entry = reopened.find_file(file.path);
+            const auto entry = reopened.FindFile(file.path);
             REQUIRE(entry.has_value());
             CHECK(entry->lba == file.lba);
             CHECK(entry->size == file.size);
@@ -443,9 +443,9 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
     };
     for (const StrView path : kNamedScanOnly) {
         CAPTURE(path);
-        const auto bytes = disc.read_file(path);
+        const auto bytes = disc.ReadFile(path);
         REQUIRE(bytes.has_value());
-        CHECK_FALSE(bof3::retail::parse_emi(*bytes).entries.empty());
+        CHECK_FALSE(bof3::retail::ParseEmi(*bytes).entries.empty());
     }
 
     // 3. Media catalog open -> reject 0 and out-of-range ids -> select valid track (1-based) -> clean close/release.

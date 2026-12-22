@@ -20,7 +20,7 @@ struct Input {
     std::span<const std::byte> bytes;
     u16 type = 0;
     u32 address = 0;
-    std::reference_wrapper<const EntryAddresses> layout = usa_addresses;
+    std::reference_wrapper<const EntryAddresses> layout = kUsaAddresses;
 };
 
 struct Format {
@@ -33,11 +33,11 @@ struct Format {
     u32 version = 1;
 
     // Probes select candidates. Full validation always traverses the actual parser.
-    void validate(Input input) const { (void)decode(input); }
+    void Validate(Input input) const { (void)decode(input); }
 };
 
 template <auto Read, auto Write>
-constexpr Format codec(std::string_view id, std::string_view family, bool (*probe)(Input)) {
+constexpr Format Codec(std::string_view id, std::string_view family, bool (*probe)(Input)) {
     return {id, family, probe, [](Input input) -> std::any { return Read(input); },
             [](const std::any& value) {
                 auto typed = std::any_cast<decltype(Read(Input{}))>(&value);
@@ -46,10 +46,10 @@ constexpr Format codec(std::string_view id, std::string_view family, bool (*prob
             }};
 }
 
-std::span<const Format> formats();
+std::span<const Format> Formats();
 // Whole EMI entries only. Unknown placements return nullptr. Decode validates the candidate.
-const Format* classify_entry(Input input);
-const Format& find_format(std::string_view id, std::string_view revision = "usa", u32 version = 1,
-                          std::span<const Format> catalog = formats());
+const Format* ClassifyEntry(Input input);
+const Format& FindFormat(std::string_view id, std::string_view revision = "usa", u32 version = 1,
+                         std::span<const Format> catalog = Formats());
 
 } // namespace bof3::retail

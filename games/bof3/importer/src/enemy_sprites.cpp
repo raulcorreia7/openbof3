@@ -15,7 +15,7 @@ using sim::RenderImage;
 
 using SpawnActors = std::array<Opt<u16>, 8>;
 
-Opt<u16> actor_id(const EncounterBlock& block, usize local, const SpawnActors& spawns) {
+Opt<u16> ActorId(const EncounterBlock& block, usize local, const SpawnActors& spawns) {
     // At 0x16 ordinary opponents reference an actor in this area's script.
     const auto& enemy = block.enemies.at(local);
     const auto id = static_cast<u16>(enemy.unknown_15[1] | (u32{enemy.unknown_15[2]} << 8u));
@@ -41,41 +41,41 @@ Opt<u16> actor_id(const EncounterBlock& block, usize local, const SpawnActors& s
 }
 
 // AREA172 selects Teepo (actor 0x0b) and changes his sprite before the fight.
-u16 dragon_lord(const EmiArchive& archive) {
-    const auto module = entry(archive, usa_addresses.modules[6]);
-    constexpr usize event = 0x28d4;
-    if (core::read_be<u32>(module, event) != 0xa10bda52u || module.size() < event + 7 ||
-        module[event + 4] != byte{0xcb})
+u16 DragonLord(const EmiArchive& archive) {
+    const auto module = Entry(archive, kUsaAddresses.modules[6]);
+    constexpr usize kEvent = 0x28d4;
+    if (core::ReadBe<u32>(module, kEvent) != 0xa10bda52u || module.size() < kEvent + 7 ||
+        module[kEvent + 4] != byte{0xcb})
         throw std::runtime_error("invalid Dragon Lord transformation");
-    return core::load_be<u16>(module.data() + event + 5);
+    return core::LoadBe<u16>(module.data() + kEvent + 5);
 }
 
-bof3::BattleClip myria_idle(const CatalogSource& disc, const AreaSprites& sprites) {
-    const auto boss = read_archive(disc, "bin/boss/boss055.emi");
-    const auto module = entry(boss, usa_addresses.modules[1]);
+bof3::BattleClip MyriaIdle(const CatalogSource& disc, const AreaSprites& sprites) {
+    const auto boss = ReadArchive(disc, "bin/boss/boss055.emi");
+    const auto module = Entry(boss, kUsaAddresses.modules[1]);
     // The setup routines load two actor IDs. The draw routine at BOSS055+0x1c64
     // indexes signed X/Y offsets by part at 0x800c34d4.
     if (module.size() < 0x1ce0) throw std::runtime_error("missing Myria layer table");
-    const auto word = [&](usize at) { return core::load_le<u16>(module.data() + at); };
+    const auto word = [&](usize at) { return core::LoadLe<u16>(module.data() + at); };
     const auto layer = [&](usize setup, usize slot, usize part) {
         const usize offset = 0x1cd4 + 4 * part;
         return SpriteLayer{word(setup), slot, static_cast<i16>(word(offset)), static_cast<i16>(word(offset + 2))};
     };
     const std::array layers{layer(0xf8c, 0, 0), layer(0x10ec, 0, 2), layer(0x10ec, 1, 1)};
-    return sprites.layered_animation(layers);
+    return sprites.LayeredAnimation(layers);
 }
 
-void register_enemy_entry(const CatalogSource& disc, const AreaSprites& sprites, const Enemy& enemy, u16 actor,
-                          usize area, bool variant, std::vector<RenderImage>& result, bof3::GameContent* content) {
+void RegisterEnemyEntry(const CatalogSource& disc, const AreaSprites& sprites, const Enemy& enemy, u16 actor,
+                        usize area, bool variant, std::vector<RenderImage>& result, bof3::GameContent* content) {
     const u32 index = variant ? static_cast<u32>(result.size()) : enemy.id;
     if (index >= result.size()) result.resize(usize{index} + 1u);
     const usize ready = enemy.id == 1125u ? 1u : 0u;
     bof3::BattleClip idle;
     if (enemy.id == 181u) {
-        idle = myria_idle(disc, sprites);
+        idle = MyriaIdle(disc, sprites);
         result[index] = idle.frames.front();
     } else {
-        result[index] = sprites.render(actor, ready);
+        result[index] = sprites.Render(actor, ready);
     }
     if (!content) return;
     if (variant) {
@@ -86,39 +86,39 @@ void register_enemy_entry(const CatalogSource& disc, const AreaSprites& sprites,
     auto& animations = content->enemy_animations;
     if (index >= animations.size()) animations.resize(usize{index} + 1u);
     auto& action = animations[index];
-    action.idle = idle.frames.empty() ? sprites.animation(actor, ready) : std::move(idle);
-    if ((enemy.unknown_15[1] != 255u || enemy.id == 1125u) && sprites.available(actor, 2u)) {
-        action.attack = sprites.animation(actor, 2u);
+    action.idle = idle.frames.empty() ? sprites.Animation(actor, ready) : std::move(idle);
+    if ((enemy.unknown_15[1] != 255u || enemy.id == 1125u) && sprites.Available(actor, 2u)) {
+        action.attack = sprites.Animation(actor, 2u);
     }
 }
 
-void load_area_enemy_sprites(const CatalogSource& disc, const DiscFileEntry& file, ByteSpan executable, usize area,
-                             std::map<u16, u16>& identities, std::vector<RenderImage>& result,
-                             bof3::GameContent* content) {
-    const auto archive = read_archive(disc, file.path);
-    const auto block = parse_encounters(entry(archive, usa_addresses.encounters));
-    const auto spawns = scripted_actors(archive, executable, area);
+void LoadAreaEnemySprites(const CatalogSource& disc, const DiscFileEntry& file, ByteSpan executable, usize area,
+                          std::map<u16, u16>& identities, std::vector<RenderImage>& result,
+                          bof3::GameContent* content) {
+    const auto archive = ReadArchive(disc, file.path);
+    const auto block = ParseEncounters(Entry(archive, kUsaAddresses.encounters));
+    const auto spawns = ScriptedActors(archive, executable, area);
     Opt<AreaSprites> sprites;
     for (usize local = 0; local < block.enemies.size(); ++local) {
         const auto& enemy = block.enemies[local];
         if (!enemy.hp) continue;
-        auto actor = enemy.id == 425u ? Opt<u16>{dragon_lord(archive)} : actor_id(block, local, spawns);
+        auto actor = enemy.id == 425u ? Opt<u16>{DragonLord(archive)} : ActorId(block, local, spawns);
         if (!actor) continue;
         const auto [it, first] = identities.emplace(enemy.id, *actor);
         // Balio and Sunder share standing pixels but have different event scripts.
         const bool variant = it->second != *actor;
         if (!first && (!variant || !content)) continue;
         if (!sprites) sprites.emplace(archive);
-        register_enemy_entry(disc, *sprites, enemy, *actor, area, variant, result, content);
+        RegisterEnemyEntry(disc, *sprites, enemy, *actor, area, variant, result, content);
     }
 }
 
-std::vector<RenderImage> enemy_sprites(const CatalogSource& disc, bof3::GameContent* content) {
+std::vector<RenderImage> EnemySprites(const CatalogSource& disc, bof3::GameContent* content) {
     std::vector<RenderImage> result;
-    auto files = disc.list_files(".emi");
+    auto files = disc.ListFiles(".emi");
     std::erase_if(files, [](const auto& file) { return !file.path.contains("/area"); });
     std::ranges::sort(files, {}, &DiscFileEntry::path);
-    const auto executable = disc.read_file("slus_004.22");
+    const auto executable = disc.ReadFile("slus_004.22");
     if (!executable) throw std::runtime_error(executable.error());
     if (content) {
         usize capacity = 0;
@@ -130,7 +130,7 @@ std::vector<RenderImage> enemy_sprites(const CatalogSource& disc, bof3::GameCont
     std::map<u16, u16> identities;
     for (usize area = 0; area < files.size(); ++area) {
         try {
-            load_area_enemy_sprites(disc, files[area], *executable, area, identities, result, content);
+            LoadAreaEnemySprites(disc, files[area], *executable, area, identities, result, content);
         } catch (const std::exception& e) {
             throw std::runtime_error(files[area].path + ": " + e.what());
         }
@@ -141,11 +141,11 @@ std::vector<RenderImage> enemy_sprites(const CatalogSource& disc, bof3::GameCont
 
 } // namespace
 
-void bof3::importer::load_enemy_art(const CatalogSource& disc, GameContent& content) {
-    content.enemies = enemy_sprites(disc, &content);
+void bof3::importer::LoadEnemyArt(const CatalogSource& disc, GameContent& content) {
+    content.enemies = EnemySprites(disc, &content);
 }
 
 extern "C" bool engine_load_enemies(const char* source, std::vector<sim::RenderImage>* out, core::Str* error) {
-    return bof3::importer::load_catalog(source, out, error,
-                                        [](const CatalogSource& disc) { return enemy_sprites(disc, nullptr); });
+    return bof3::importer::LoadCatalog(source, out, error,
+                                       [](const CatalogSource& disc) { return EnemySprites(disc, nullptr); });
 }

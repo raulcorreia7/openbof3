@@ -35,7 +35,7 @@ struct RuntimePerfConfig {
     //   - <= 4096 MiB (4 GB low-RAM system): 16 MiB
     //   - <= 8192 MiB (8 GB handheld/laptop): 32 MiB
     //   - >  8192 MiB (Steam Deck 16 GB / desktop): generous 64 MiB
-    [[nodiscard]] static constexpr usize default_cache_budget_for_ram_mb(u64 system_ram_mb) noexcept {
+    [[nodiscard]] static constexpr usize DefaultCacheBudgetForRamMb(u64 system_ram_mb) noexcept {
         constexpr usize kMiB = usize{1024} * 1024u;
         if (system_ram_mb == 0u) return 16u * kMiB;
         if (system_ram_mb <= 2048u) return 4u * kMiB;
@@ -44,19 +44,19 @@ struct RuntimePerfConfig {
         return 64u * kMiB;
     }
 
-    constexpr void apply_system_ram_budget(u64 system_ram_mb) noexcept {
-        const usize budget = default_cache_budget_for_ram_mb(system_ram_mb);
+    constexpr void ApplySystemRamBudget(u64 system_ram_mb) noexcept {
+        const usize budget = DefaultCacheBudgetForRamMb(system_ram_mb);
         lru_cache_budget_bytes = budget;
         texture_cache_budget_bytes = budget;
     }
 
-    [[nodiscard]] constexpr RuntimePerfConfig with_system_ram_mb(u64 system_ram_mb) const noexcept {
+    [[nodiscard]] constexpr RuntimePerfConfig WithSystemRamMb(u64 system_ram_mb) const noexcept {
         RuntimePerfConfig out = *this;
-        out.apply_system_ram_budget(system_ram_mb);
+        out.ApplySystemRamBudget(system_ram_mb);
         return out;
     }
 
-    [[nodiscard]] constexpr RuntimePerfConfig effective() const noexcept {
+    [[nodiscard]] constexpr RuntimePerfConfig Effective() const noexcept {
         RuntimePerfConfig out = *this;
         if (out.deterministic_mode || out.vanilla_mode) {
             out.high_hz_interpolation = false;
@@ -71,13 +71,13 @@ struct RuntimePerfConfig {
         return out;
     }
 
-    [[nodiscard]] static constexpr RuntimePerfConfig deterministic() noexcept {
+    [[nodiscard]] static constexpr RuntimePerfConfig Deterministic() noexcept {
         RuntimePerfConfig cfg{};
         cfg.deterministic_mode = true;
-        return cfg.effective();
+        return cfg.Effective();
     }
 
-    [[nodiscard]] static constexpr RuntimePerfConfig fluid(u32 hz = 120u) noexcept {
+    [[nodiscard]] static constexpr RuntimePerfConfig Fluid(u32 hz = 120u) noexcept {
         RuntimePerfConfig cfg{};
         cfg.high_hz_interpolation = true;
         cfg.late_latch_input = true;
@@ -85,7 +85,7 @@ struct RuntimePerfConfig {
         cfg.predictive_prefetch = true;
         cfg.mod_live_reload = true;
         cfg.present_hz = hz;
-        return cfg.effective();
+        return cfg.Effective();
     }
 };
 

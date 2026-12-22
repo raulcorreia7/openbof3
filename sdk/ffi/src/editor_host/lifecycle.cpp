@@ -7,12 +7,12 @@
 
 using namespace core;
 using client::DevInspectorSnapshot;
-using client::make_polling_file_watcher;
-using openbof::editor_detail::guard;
+using client::MakePollingFileWatcher;
+using openbof::editor_detail::Guard;
 using openbof::editor_detail::kDefaultFixedDtSec;
 using openbof::editor_detail::kMaxDtSec;
 using openbof::editor_detail::kMaxViewportDim;
-using openbof::editor_detail::make_transform_schema;
+using openbof::editor_detail::MakeTransformSchema;
 using sim::HostBridge;
 using sim::InputSnapshot;
 using sim::ModSources;
@@ -21,22 +21,22 @@ namespace {
 
 constexpr usize kInitialDrawReserve = 256u;
 
-[[nodiscard]] bool is_valid_viewport(u32 width, u32 height) noexcept {
+[[nodiscard]] bool IsValidViewport(u32 width, u32 height) noexcept {
     return width > 0u && height > 0u && width <= kMaxViewportDim && height <= kMaxViewportDim;
 }
 
-[[nodiscard]] bool is_valid_dir_list(const char* const* dirs, usize count) noexcept {
+[[nodiscard]] bool IsValidDirList(const char* const* dirs, usize count) noexcept {
     return count == 0u || dirs != nullptr;
 }
 
-[[nodiscard]] bool validate_config(const openbof_editor_config_t* config, f64& out_fixed_dt) noexcept {
+[[nodiscard]] bool ValidateConfig(const openbof_editor_config_t* config, f64& out_fixed_dt) noexcept {
     if (!config || config->abi_version != OPENBOF_EDITOR_ABI_VERSION ||
         config->struct_size < sizeof(openbof_editor_config_t)) {
         return false;
     }
-    if (!is_valid_viewport(config->width, config->height)) return false;
-    if (!is_valid_dir_list(config->asset_dirs, config->asset_dir_count) ||
-        !is_valid_dir_list(config->mod_dirs, config->mod_dir_count)) {
+    if (!IsValidViewport(config->width, config->height)) return false;
+    if (!IsValidDirList(config->asset_dirs, config->asset_dir_count) ||
+        !IsValidDirList(config->mod_dirs, config->mod_dir_count)) {
         return false;
     }
 
@@ -50,7 +50,7 @@ constexpr usize kInitialDrawReserve = 256u;
 
 namespace openbof::editor_detail {
 
-openbof_editor_status_t write_string_out(StrView text, char* out_buf, usize cap, usize* out_written) noexcept {
+openbof_editor_status_t WriteStringOut(StrView text, char* out_buf, usize cap, usize* out_written) noexcept {
     if (!out_written || (!out_buf && cap != 0u)) {
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
@@ -72,9 +72,9 @@ openbof_editor_status_t write_string_out(StrView text, char* out_buf, usize cap,
 } // namespace openbof::editor_detail
 
 openbof_editor_host::openbof_editor_host(const openbof_editor_config_t& config, f64 resolved_dt)
-    : bridge(world.registry().ctx().emplace<HostBridge>()), game_host(world, &jobs, &assets, nullptr, &rng),
-      transform_schema(make_transform_schema()), width(config.width), height(config.height), fixed_dt_sec(resolved_dt) {
-    world.reflection().register_schema(transform_schema);
+    : bridge(world.Registry().ctx().emplace<HostBridge>()), game_host(world, &jobs, &assets, nullptr, &rng),
+      transform_schema(MakeTransformSchema()), width(config.width), height(config.height), fixed_dt_sec(resolved_dt) {
+    world.Reflection().RegisterSchema(transform_schema);
     bridge.width = width;
     bridge.height = height;
     if (config.profile_dir && config.profile_dir[0] != '\0') {
@@ -85,61 +85,61 @@ openbof_editor_host::openbof_editor_host(const openbof_editor_config_t& config, 
     }
     if (config.shader_dir && config.shader_dir[0] != '\0') {
         shader_dir = config.shader_dir;
-        add_watcher(shader_dir);
+        AddWatcher(shader_dir);
     }
-    register_dir_list(config.asset_dirs, config.asset_dir_count);
+    RegisterDirList(config.asset_dirs, config.asset_dir_count);
     if (config.mod_dir_count > 0u) {
         ModSources mods{};
         mods.paths.reserve(config.mod_dir_count);
         for (usize i = 0u; i < config.mod_dir_count; ++i) {
             if (config.mod_dirs[i] && config.mod_dirs[i][0] != '\0') {
                 mods.paths.emplace_back(config.mod_dirs[i]);
-                add_watcher(mods.paths.back());
+                AddWatcher(mods.paths.back());
             }
         }
         if (mods.paths.size() == 1u) bridge.mod_path = mods.paths.front();
-        if (!mods.paths.empty()) world.registry().ctx().emplace<ModSources>(std::move(mods));
+        if (!mods.paths.empty()) world.Registry().ctx().emplace<ModSources>(std::move(mods));
     }
     draw_items.reserve(kInitialDrawReserve);
     if ((config.flags & OPENBOF_EDITOR_CONFIG_FLAG_NO_LOG_SINK) == 0u) {
-        console.attach_log_sink();
+        console.AttachLogSink();
     }
-    openbof::editor_detail::init_default_subsystems(*this);
-    register_commands();
+    openbof::editor_detail::InitDefaultSubsystems(*this);
+    RegisterCommands();
 }
 
 openbof_editor_host::~openbof_editor_host() {
-    console.detach_log_sink();
-    game_host.unload();
+    console.DetachLogSink();
+    game_host.Unload();
 }
 
-void openbof_editor_host::add_watcher(StrView dir) {
-    auto watcher = make_polling_file_watcher(100u);
-    if (watcher && watcher->watch_directory(dir)) {
+void openbof_editor_host::AddWatcher(StrView dir) {
+    auto watcher = MakePollingFileWatcher(100u);
+    if (watcher && watcher->WatchDirectory(dir)) {
         watchers.push_back(std::move(watcher));
     }
 }
 
-void openbof_editor_host::register_dir_list(const char* const* dirs, usize count) {
+void openbof_editor_host::RegisterDirList(const char* const* dirs, usize count) {
     for (usize i = 0u; i < count; ++i) {
         if (dirs[i] && dirs[i][0] != '\0') {
-            add_watcher(dirs[i]);
+            AddWatcher(dirs[i]);
         }
     }
 }
 
-DevInspectorSnapshot openbof_editor_host::inspector_snapshot() const noexcept {
+DevInspectorSnapshot openbof_editor_host::InspectorSnapshot() const noexcept {
     DevInspectorSnapshot snap{};
     snap.world = &world;
     snap.assets = &assets;
-    snap.game_generation = game_host.reload_generation();
+    snap.game_generation = game_host.ReloadGeneration();
     snap.game_path = game_module_path;
     snap.game_reloads = game_reloads;
     snap.mod_reloads = mod_reloads;
     snap.asset_reloads = asset_reloads;
     snap.shader_reloads = shader_reloads;
     snap.paused = (mode == OPENBOF_EDITOR_MODE_PAUSED);
-    snap.selected_entity = inspector.selected_entity();
+    snap.selected_entity = inspector.SelectedEntity();
     return snap;
 }
 
@@ -153,16 +153,16 @@ openbof_editor_status_t openbof_editor_create(const openbof_editor_config_t* con
     if (!out_host) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     *out_host = nullptr;
     f64 fixed_dt = kDefaultFixedDtSec;
-    if (!validate_config(config, fixed_dt)) {
+    if (!ValidateConfig(config, fixed_dt)) {
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
+    return Guard([&] {
         auto host = std::make_unique<openbof_editor_host>(*config, fixed_dt);
         if (!host->game_module_path.empty()) {
-            if (!host->game_host.load_dynamic(host->game_module_path)) {
+            if (!host->game_host.LoadDynamic(host->game_module_path)) {
                 return OPENBOF_EDITOR_STATUS_LOAD_FAILED;
             }
-            host->game_host.render_extract(0.0);
+            host->game_host.RenderExtract(0.0);
         }
         *out_host = host.release();
         return OPENBOF_EDITOR_STATUS_OK;

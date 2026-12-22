@@ -26,9 +26,9 @@ public:
     static constexpr u32 kInvalid = detail::kLRUInvalid;
 
     explicit BoundedLRUCache(usize max_entries = 256u, usize max_bytes = usize{16} * 1024 * 1024)
-        : max_entries_(std::max<usize>(1u, max_entries)), max_bytes_(max_bytes),
-          table_(std::max<usize>(16u, max_entries_ * 2u)) {
-        slots_.reserve(std::min<usize>(max_entries_, 1024u));
+        : m_max_entries(std::max<usize>(1u, max_entries)), m_max_bytes(max_bytes),
+          m_table(std::max<usize>(16u, m_max_entries * 2u)) {
+        m_slots.reserve(std::min<usize>(m_max_entries, 1024u));
     }
 
     BoundedLRUCache(const BoundedLRUCache&) = delete;
@@ -38,55 +38,56 @@ public:
 
     // O(1) lookup; promotes hit to MRU head.
     template <class K> [[nodiscard]] Value* find(const K& key) {
-        const u32 slot_idx = lookup_slot(key);
+        const u32 slot_idx = LookupSlot(key);
         if (slot_idx == kInvalid) {
-            ++misses_;
+            ++m_misses;
             return nullptr;
         }
-        ++hits_;
-        move_to_front(slot_idx);
-        return &slots_[slot_idx].value;
+        ++m_hits;
+        MoveToFront(slot_idx);
+        return &m_slots[slot_idx].value;
     }
 
-    template <class K> [[nodiscard]] const Value* peek(const K& key) const {
+    template <class K> [[nodiscard]] const Value* Peek(const K& key) const {
         const u32 slot_idx = lookup_slot(key);
         if (slot_idx == kInvalid) return nullptr;
-        return &slots_[slot_idx].value;
+        return &m_slots[slot_idx].value;
     }
 
-    template <class K> [[nodiscard]] bool contains(const K& key) const { return lookup_slot(key) != kInvalid; }
+    template <class K> [[nodiscard]] bool contains(const K& key) const { return LookupSlot(key) != kInvalid; }
 
     // O(1) insert or update; evicts LRU tail entries until within both entry and byte budgets.
     // Returns false if a single item exceeds max_bytes_ (when max_bytes_ > 0) and was not cached.
-    bool put(Key key, Value value, usize byte_cost = 0u) {
-        if (max_bytes_ > 0u && byte_cost > max_bytes_) {
+    bool Put(Key key, Value value, usize byte_cost = 0u) {
+        if (m_max_bytes > 0u && byte_cost > m_max_bytes) {
             (void)erase(key);
             return false;
         }
 
-        const u32 existing = lookup_slot(key);
+        const u32 existing = LookupSlot(key);
         if (existing != kInvalid) {
-            Slot& s = slots_[existing];
-            bytes_used_ -= s.byte_cost;
+            Slot& s = m_slots[existing];
+            m_bytes_used -= s.byte_cost;
             s.value = std::move(value);
             s.byte_cost = byte_cost;
-            bytes_used_ += byte_cost;
-            move_to_front(existing);
-            evict_if_needed();
+            m_bytes_used += byte_cost;
+            MoveToFront(existing);
+            EvictIfNeeded();
             return true;
         }
 
         // Ensure room before allocating a new slot if already at capacity.
-        while (count_ >= max_entries_ || (max_bytes_ > 0u && bytes_used_ + byte_cost > max_bytes_ && count_ > 0u)) {
-            evict_tail();
+        while (m_count >= m_max_entries ||
+               (m_max_bytes > 0u && m_bytes_used + byte_cost > m_max_bytes && m_count > 0u)) {
+            EvictTail();
         }
 
-        if (table_.needs_rehash(count_)) {
-            rehash(table_.capacity() * 2u);
+        if (m_table.NeedsRehash(m_count)) {
+            Rehash(m_table.capacity() * 2u);
         }
 
-        const u32 idx = allocate_slot();
-        Slot& s = slots_[idx];
+        const u32 idx = AllocateSlot();
+        Slot& s = m_slots[idx];
         s.key = std::move(key);
         s.value = std::move(value);
         s.byte_cost = byte_cost;
@@ -94,56 +95,56 @@ public:
         s.prev = kInvalid;
         s.next = kInvalid;
 
-        table_.insert_bucket(idx, compute_hash(s.key));
-        detail::lru_push_front(slots_, head_, tail_, idx);
-        ++count_;
-        bytes_used_ += byte_cost;
+        m_table.InsertBucket(idx, ComputeHash(s.key));
+        detail::LruPushFront(m_slots, m_head, m_tail, idx);
+        ++m_count;
+        m_bytes_used += byte_cost;
         return true;
     }
 
     template <class... Args> bool emplace(Key key, Args&&... args) {
-        return put(std::move(key), Value(std::forward<Args>(args)...), 0u);
+        return Put(std::move(key), Value(std::forward<Args>(args)...), 0u);
     }
 
     template <class K> bool erase(const K& key) {
-        const usize bucket_idx = find_bucket(key);
-        if (bucket_idx == table_.capacity()) return false;
-        release_slot(table_.slot_at(bucket_idx), bucket_idx);
+        const usize bucket_idx = FindBucket(key);
+        if (bucket_idx == m_table.capacity()) return false;
+        ReleaseSlot(m_table.SlotAt(bucket_idx), bucket_idx);
         return true;
     }
 
     void clear() noexcept {
-        slots_.clear();
-        free_list_.clear();
-        table_.clear();
-        head_ = kInvalid;
-        tail_ = kInvalid;
-        count_ = 0u;
-        bytes_used_ = 0u;
+        m_slots.clear();
+        m_free_list.clear();
+        m_table.clear();
+        m_head = kInvalid;
+        m_tail = kInvalid;
+        m_count = 0u;
+        m_bytes_used = 0u;
     }
 
-    void set_budget(usize max_entries, usize max_bytes) {
-        max_entries_ = std::max<usize>(1u, max_entries);
-        max_bytes_ = max_bytes;
-        evict_if_needed();
+    void SetBudget(usize max_entries, usize max_bytes) {
+        m_max_entries = std::max<usize>(1u, max_entries);
+        m_max_bytes = max_bytes;
+        EvictIfNeeded();
     }
 
-    [[nodiscard]] size_type size() const noexcept { return count_; }
-    [[nodiscard]] bool empty() const noexcept { return count_ == 0u; }
-    [[nodiscard]] size_type capacity() const noexcept { return max_entries_; }
-    [[nodiscard]] size_type max_size() const noexcept { return max_entries_; }
-    [[nodiscard]] usize bytes_used() const noexcept { return bytes_used_; }
-    [[nodiscard]] usize max_bytes() const noexcept { return max_bytes_; }
-    [[nodiscard]] usize max_entries() const noexcept { return max_entries_; }
+    [[nodiscard]] size_type size() const noexcept { return m_count; }
+    [[nodiscard]] bool empty() const noexcept { return m_count == 0u; }
+    [[nodiscard]] size_type capacity() const noexcept { return m_max_entries; }
+    [[nodiscard]] size_type MaxSize() const noexcept { return m_max_entries; }
+    [[nodiscard]] usize BytesUsed() const noexcept { return m_bytes_used; }
+    [[nodiscard]] usize MaxBytes() const noexcept { return m_max_bytes; }
+    [[nodiscard]] usize MaxEntries() const noexcept { return m_max_entries; }
 
-    [[nodiscard]] LRUCacheStats stats() const noexcept {
-        return LRUCacheStats{count_, max_entries_, bytes_used_, max_bytes_, hits_, misses_, evictions_};
+    [[nodiscard]] LRUCacheStats Stats() const noexcept {
+        return LRUCacheStats{m_count, m_max_entries, m_bytes_used, m_max_bytes, m_hits, m_misses, m_evictions};
     }
 
-    void reset_stats() noexcept {
-        hits_ = 0u;
-        misses_ = 0u;
-        evictions_ = 0u;
+    void ResetStats() noexcept {
+        m_hits = 0u;
+        m_misses = 0u;
+        m_evictions = 0u;
     }
 
 private:
@@ -170,18 +171,18 @@ private:
         };
 
         Iterator() = default;
-        Iterator(SlotVec* slots, u32 idx) noexcept : slots_(slots), idx_(idx) {}
+        Iterator(SlotVec* slots, u32 idx) noexcept : m_slots(slots), m_idx(idx) {}
 
         [[nodiscard]] value_type operator*() const noexcept {
-            auto& s = (*slots_)[idx_];
+            auto& s = (*m_slots)[m_idx];
             return {s.key, s.value};
         }
 
         [[nodiscard]] ArrowProxy operator->() const noexcept { return ArrowProxy{**this}; }
 
         Iterator& operator++() noexcept {
-            if (slots_ != nullptr && idx_ != kInvalid) {
-                idx_ = (*slots_)[idx_].next;
+            if (m_slots != nullptr && m_idx != kInvalid) {
+                m_idx = (*m_slots)[m_idx].next;
             }
             return *this;
         }
@@ -192,12 +193,12 @@ private:
         }
 
         [[nodiscard]] friend bool operator==(const Iterator& a, const Iterator& b) noexcept {
-            return a.slots_ == b.slots_ && a.idx_ == b.idx_;
+            return a.m_slots == b.m_slots && a.m_idx == b.m_idx;
         }
 
     private:
-        SlotVec* slots_ = nullptr;
-        u32 idx_ = kInvalid;
+        SlotVec* m_slots = nullptr;
+        u32 m_idx = kInvalid;
     };
 
 public:
@@ -205,91 +206,91 @@ public:
     using const_iterator = Iterator<true>;
 
     // Iterates in MRU -> LRU order.
-    [[nodiscard]] iterator begin() noexcept { return iterator{&slots_, head_}; }
-    [[nodiscard]] iterator end() noexcept { return iterator{&slots_, kInvalid}; }
-    [[nodiscard]] const_iterator begin() const noexcept { return const_iterator{&slots_, head_}; }
-    [[nodiscard]] const_iterator end() const noexcept { return const_iterator{&slots_, kInvalid}; }
+    [[nodiscard]] iterator begin() noexcept { return iterator{&m_slots, m_head}; }
+    [[nodiscard]] iterator end() noexcept { return iterator{&m_slots, kInvalid}; }
+    [[nodiscard]] const_iterator begin() const noexcept { return const_iterator{&m_slots, m_head}; }
+    [[nodiscard]] const_iterator end() const noexcept { return const_iterator{&m_slots, kInvalid}; }
     [[nodiscard]] const_iterator cbegin() const noexcept { return begin(); }
     [[nodiscard]] const_iterator cend() const noexcept { return end(); }
 
 private:
-    template <class K> [[nodiscard]] u64 compute_hash(const K& key) const {
-        const u64 h = static_cast<u64>(hasher_(key));
+    template <class K> [[nodiscard]] u64 ComputeHash(const K& key) const {
+        const u64 h = static_cast<u64>(m_hasher(key));
         return h == 0u ? 1u : h;
     }
 
-    template <class K> [[nodiscard]] usize find_bucket(const K& key) const {
-        return table_.find_bucket(compute_hash(key), count_, [&](u32 slot) { return eq_(slots_[slot].key, key); });
+    template <class K> [[nodiscard]] usize FindBucket(const K& key) const {
+        return m_table.FindBucket(ComputeHash(key), m_count, [&](u32 slot) { return m_eq(m_slots[slot].key, key); });
     }
 
-    template <class K> [[nodiscard]] u32 lookup_slot(const K& key) const { return table_.slot_at(find_bucket(key)); }
+    template <class K> [[nodiscard]] u32 LookupSlot(const K& key) const { return m_table.SlotAt(FindBucket(key)); }
 
-    void rehash(usize new_cap) {
-        table_.reset(new_cap);
-        for (u32 i = 0; i < static_cast<u32>(slots_.size()); ++i) {
-            if (slots_[i].occupied) {
-                table_.insert_bucket(i, compute_hash(slots_[i].key));
+    void Rehash(usize new_cap) {
+        m_table.Reset(new_cap);
+        for (u32 i = 0; i < static_cast<u32>(m_slots.size()); ++i) {
+            if (m_slots[i].occupied) {
+                m_table.InsertBucket(i, ComputeHash(m_slots[i].key));
             }
         }
     }
 
-    [[nodiscard]] u32 allocate_slot() {
-        if (!free_list_.empty()) {
-            const u32 idx = free_list_.back();
-            free_list_.pop_back();
+    [[nodiscard]] u32 AllocateSlot() {
+        if (!m_free_list.empty()) {
+            const u32 idx = m_free_list.back();
+            m_free_list.pop_back();
             return idx;
         }
-        const u32 idx = static_cast<u32>(slots_.size());
-        slots_.emplace_back();
+        const u32 idx = static_cast<u32>(m_slots.size());
+        m_slots.emplace_back();
         return idx;
     }
 
-    void release_slot(u32 slot_idx, usize bucket_idx) {
-        table_.mark_tombstone(bucket_idx);
-        detail::lru_unlink(slots_, head_, tail_, slot_idx);
-        bytes_used_ -= slots_[slot_idx].byte_cost;
-        slots_[slot_idx].occupied = false;
-        slots_[slot_idx].key = Key{};
-        slots_[slot_idx].value = Value{};
-        slots_[slot_idx].byte_cost = 0u;
-        free_list_.push_back(slot_idx);
-        --count_;
+    void ReleaseSlot(u32 slot_idx, usize bucket_idx) {
+        m_table.MarkTombstone(bucket_idx);
+        detail::LruUnlink(m_slots, m_head, m_tail, slot_idx);
+        m_bytes_used -= m_slots[slot_idx].byte_cost;
+        m_slots[slot_idx].occupied = false;
+        m_slots[slot_idx].key = Key{};
+        m_slots[slot_idx].value = Value{};
+        m_slots[slot_idx].byte_cost = 0u;
+        m_free_list.push_back(slot_idx);
+        --m_count;
     }
 
-    void move_to_front(u32 idx) noexcept {
-        if (head_ == idx) return;
-        detail::lru_unlink(slots_, head_, tail_, idx);
-        detail::lru_push_front(slots_, head_, tail_, idx);
+    void MoveToFront(u32 idx) noexcept {
+        if (m_head == idx) return;
+        detail::LruUnlink(m_slots, m_head, m_tail, idx);
+        detail::LruPushFront(m_slots, m_head, m_tail, idx);
     }
 
-    void evict_tail() {
-        if (tail_ == kInvalid) return;
-        const u32 victim = tail_;
-        release_slot(victim, find_bucket(slots_[victim].key));
-        ++evictions_;
+    void EvictTail() {
+        if (m_tail == kInvalid) return;
+        const u32 victim = m_tail;
+        ReleaseSlot(victim, FindBucket(m_slots[victim].key));
+        ++m_evictions;
     }
 
-    void evict_if_needed() {
-        while (count_ > max_entries_ || (max_bytes_ > 0u && bytes_used_ > max_bytes_ && count_ > 0u)) {
-            evict_tail();
+    void EvictIfNeeded() {
+        while (m_count > m_max_entries || (m_max_bytes > 0u && m_bytes_used > m_max_bytes && m_count > 0u)) {
+            EvictTail();
         }
     }
 
-    usize max_entries_ = 256u;
-    usize max_bytes_ = usize{16} * 1024 * 1024;
-    usize count_ = 0u;
-    usize bytes_used_ = 0u;
-    u32 head_ = kInvalid;
-    u32 tail_ = kInvalid;
-    u64 hits_ = 0u;
-    u64 misses_ = 0u;
-    u64 evictions_ = 0u;
+    usize m_max_entries = 256u;
+    usize m_max_bytes = usize{16} * 1024 * 1024;
+    usize m_count = 0u;
+    usize m_bytes_used = 0u;
+    u32 m_head = kInvalid;
+    u32 m_tail = kInvalid;
+    u64 m_hits = 0u;
+    u64 m_misses = 0u;
+    u64 m_evictions = 0u;
 
-    std::vector<Slot> slots_;
-    std::vector<u32> free_list_;
-    detail::LRUHashTable table_;
-    Hash hasher_{};
-    KeyEqual eq_{};
+    std::vector<Slot> m_slots;
+    std::vector<u32> m_free_list;
+    detail::LRUHashTable m_table;
+    Hash m_hasher{};
+    KeyEqual m_eq{};
 };
 
 } // namespace core

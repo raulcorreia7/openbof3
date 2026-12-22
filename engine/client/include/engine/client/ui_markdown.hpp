@@ -125,37 +125,37 @@ struct MarkdownLayout {
 
 // Parses UTF-8 CommonMark (and optional GFM tables, strikethrough, autolinks, task lists)
 // via MIT md4c. Dangerous link schemes (javascript:, vbscript:, data:) are stripped.
-[[nodiscard]] Expected<UIMarkdownDocument, Str> parse_ui_markdown(StrView utf8, bool enable_gfm = true);
+[[nodiscard]] Expected<UIMarkdownDocument, Str> ParseUiMarkdown(StrView utf8, bool enable_gfm = true);
 
 // Caches word-wrapped MarkdownLayout results keyed by source hash, length, width, theme hash, and GFM flag.
 class UIMarkdownLayoutCache {
 public:
     UIMarkdownLayoutCache() = default;
 
-    [[nodiscard]] const MarkdownLayout& get_or_build(StrView utf8, f32 max_width, const MarkdownTheme& theme = {},
-                                                     const MarkdownMeasureFn& measure = {}, bool enable_gfm = true);
+    [[nodiscard]] const MarkdownLayout& GetOrBuild(StrView utf8, f32 max_width, const MarkdownTheme& theme = {},
+                                                   const MarkdownMeasureFn& measure = {}, bool enable_gfm = true);
 
-    void invalidate() noexcept;
-    [[nodiscard]] u64 rebuild_count() const noexcept { return rebuild_count_; }
-    [[nodiscard]] bool is_valid() const noexcept { return valid_; }
+    void Invalidate() noexcept;
+    [[nodiscard]] u64 RebuildCount() const noexcept { return m_rebuild_count; }
+    [[nodiscard]] bool IsValid() const noexcept { return m_valid; }
 
 private:
-    u64 cached_source_hash_ = 0u;
-    usize cached_source_len_ = 0u;
-    u64 cached_theme_hash_ = 0u;
-    f32 cached_max_width_ = 0.0f;
-    bool cached_gfm_ = true;
-    bool valid_ = false;
-    u64 rebuild_count_ = 0u;
-    MarkdownLayout cached_layout_;
+    u64 m_cached_source_hash = 0u;
+    usize m_cached_source_len = 0u;
+    u64 m_cached_theme_hash = 0u;
+    f32 m_cached_max_width = 0.0f;
+    bool m_cached_gfm = true;
+    bool m_valid = false;
+    u64 m_rebuild_count = 0u;
+    MarkdownLayout m_cached_layout;
 };
 
 // Emits clipped, scrolled markdown quads and labels into RenderFrameOutput (normalized [0, 1] coords).
-void render_markdown_to_frame(sim::RenderFrameOutput& frame, const MarkdownLayout& layout, UIRect viewport,
-                              u32 physical_width, u32 physical_height, u32 base_layer, f32 scroll_y = 0.0f);
+void RenderMarkdownToFrame(sim::RenderFrameOutput& frame, const MarkdownLayout& layout, UIRect viewport,
+                           u32 physical_width, u32 physical_height, u32 base_layer, f32 scroll_y = 0.0f);
 
 // Emits clipped, scrolled markdown background/decoration quads into ArenaUIDrawList with zero heap allocations.
-usize render_markdown_to_draw_list(ArenaUIDrawList& draw_list, const MarkdownLayout& layout, UIRect viewport,
-                                   u32 base_layer, f32 scroll_y = 0.0f) noexcept;
+usize RenderMarkdownToDrawList(ArenaUIDrawList& draw_list, const MarkdownLayout& layout, UIRect viewport,
+                               u32 base_layer, f32 scroll_y = 0.0f) noexcept;
 
 } // namespace client

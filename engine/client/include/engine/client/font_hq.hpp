@@ -26,8 +26,8 @@ struct GlyphImageAlpha {
 
 // AdvanceMAME Scale2x/EPX 2x edge-smoothing kernel on tightly packed RGBA8 / A8 buffers.
 // Returns an empty image if dimensions are zero, overflow, or the source buffer is too small.
-[[nodiscard]] GlyphImageRgba upscale_glyph_scale2x_rgba(Span<const u8> src_rgba, u32 width, u32 height);
-[[nodiscard]] GlyphImageAlpha upscale_glyph_scale2x_alpha(Span<const u8> src_alpha, u32 width, u32 height);
+[[nodiscard]] GlyphImageRgba UpscaleGlyphScale2xRgba(Span<const u8> src_rgba, u32 width, u32 height);
+[[nodiscard]] GlyphImageAlpha UpscaleGlyphScale2xAlpha(Span<const u8> src_alpha, u32 width, u32 height);
 
 enum class FontFormat : u8 {
     Invalid = 0,
@@ -42,7 +42,7 @@ struct FontValidation {
     Str error;
 };
 
-[[nodiscard]] FontValidation validate_font_bytes(ByteSpan bytes);
+[[nodiscard]] FontValidation ValidateFontBytes(ByteSpan bytes);
 
 // Tracks an active custom font override and bumps `revision()` only on real state changes.
 class FontOverrideTracker {
@@ -51,20 +51,20 @@ public:
 
     // Validates `font_bytes`, hashes via SHA-256, and activates the override.
     // On failure, leaves the previous valid override untouched.
-    bool apply_override(StrView logical_path, ByteSpan font_bytes, Str& out_error);
-    bool clear_override() noexcept;
+    bool ApplyOverride(StrView logical_path, ByteSpan font_bytes, Str& out_error);
+    bool ClearOverride() noexcept;
 
-    [[nodiscard]] bool has_override() const noexcept { return format_ != FontFormat::Invalid; }
-    [[nodiscard]] u64 revision() const noexcept { return revision_; }
-    [[nodiscard]] StrView active_path() const noexcept { return path_; }
-    [[nodiscard]] FontFormat active_format() const noexcept { return format_; }
-    [[nodiscard]] StrView active_sha256() const noexcept { return sha256_; }
+    [[nodiscard]] bool HasOverride() const noexcept { return m_format != FontFormat::Invalid; }
+    [[nodiscard]] u64 Revision() const noexcept { return m_revision; }
+    [[nodiscard]] StrView ActivePath() const noexcept { return m_path; }
+    [[nodiscard]] FontFormat ActiveFormat() const noexcept { return m_format; }
+    [[nodiscard]] StrView ActiveSha256() const noexcept { return m_sha256; }
 
 private:
-    Str path_;
-    Str sha256_;
-    FontFormat format_ = FontFormat::Invalid;
-    u64 revision_ = 0u;
+    Str m_path;
+    Str m_sha256;
+    FontFormat m_format = FontFormat::Invalid;
+    u64 m_revision = 0u;
 };
 
 } // namespace client

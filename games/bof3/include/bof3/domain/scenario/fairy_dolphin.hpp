@@ -4,7 +4,7 @@
 
 namespace bof3::domain::scenario::fairy_dolphin {
 
-inline void step_fairy_dolphin(Host& h) noexcept {
+inline void StepFairyDolphin(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         if (h.vars->bytes[0] == 3u) {
@@ -37,8 +37,8 @@ inline void step_fairy_dolphin(Host& h) noexcept {
             h.bgm_resume(h.user, h.bgm_id(h.user));
             h.cursor->flags = static_cast<u8>(h.cursor->flags & 0xFEu);
             h.set_flag(h.user, 2u);
-            h.area_change(h.user, static_cast<i32>(kAreaFairyVillageDolphin), tile_coord(0x2D) + kCoordHalf,
-                          tile_coord(0x5E), kAreaEntryLoad | kFacingRight);
+            h.area_change(h.user, static_cast<i32>(kAreaFairyVillageDolphin), TileCoord(0x2D) + kCoordHalf,
+                          TileCoord(0x5E), kAreaEntryLoad | kFacingRight);
             h.set_request_type(h.user, kSlotNone);
             h.set_entry_mode(h.user, kSlotNone);
             h.cursor->sub_step = 5u;
@@ -56,7 +56,7 @@ inline void step_fairy_dolphin(Host& h) noexcept {
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
             h.clear_script(h.user);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~kFlagScrollLock)));
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:

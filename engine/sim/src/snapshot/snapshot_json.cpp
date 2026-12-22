@@ -9,7 +9,7 @@ namespace sim {
 
 namespace {
 
-[[nodiscard]] Str bytes_to_hex(ByteSpan bytes) {
+[[nodiscard]] Str BytesToHex(ByteSpan bytes) {
     static constexpr char kHex[] = "0123456789abcdef";
     Str out;
     out.reserve(bytes.size() * 2);
@@ -21,7 +21,7 @@ namespace {
     return out;
 }
 
-[[nodiscard]] bool hex_to_bytes(StrView hex, std::vector<byte>& out) {
+[[nodiscard]] bool HexToBytes(StrView hex, std::vector<byte>& out) {
     if ((hex.size() % 2) != 0) return false;
     out.resize(hex.size() / 2);
     auto nibble = [](char c) -> i32 {
@@ -41,23 +41,23 @@ namespace {
 
 } // namespace
 
-Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn, const ModSaveStore* mod_saves) {
-    const WorldSnapshotBinary bin = save_world_binary(registry, dyn, mod_saves);
+Str SaveWorldJson(const entt::registry& registry, const DynamicPodStorage* dyn, const ModSaveStore* mod_saves) {
+    const WorldSnapshotBinary bin = SaveWorldBinary(registry, dyn, mod_saves);
     const auto* ent_storage = registry.storage<entt::entity>();
     const usize ent_count = ent_storage != nullptr ? ent_storage->free_list() : 0u;
 
     json::Writer writer;
-    writer.begin_object()
-        .key("format")
+    writer.BeginObject()
+        .Key("format")
         .value("open_world_snapshot")
-        .key("version")
+        .Key("version")
         .value(kSnapshotVersion)
-        .key("entity_count")
+        .Key("entity_count")
         .value(ent_count)
-        .key("saves")
-        .begin_object()
-        .key("mods")
-        .begin_object();
+        .Key("saves")
+        .BeginObject()
+        .Key("mods")
+        .BeginObject();
 
     if (mod_saves != nullptr) {
         std::vector<Str> keys;
@@ -66,29 +66,26 @@ Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn
         std::ranges::sort(keys);
         for (const Str& key : keys) {
             const auto& blob = mod_saves->blobs.at(key);
-            writer.key(key).value(bytes_to_hex(ByteSpan{blob.data(), blob.size()}));
+            writer.Key(key).value(BytesToHex(ByteSpan{blob.data(), blob.size()}));
         }
     }
 
-    writer.end_object()
-        .end_object()
-        .key("payload_hex")
-        .value(bytes_to_hex(ByteSpan{bin.bytes.data(), bin.bytes.size()}));
-    writer.end_object();
-    return writer.take();
+    writer.EndObject().EndObject().Key("payload_hex").value(BytesToHex(ByteSpan{bin.bytes.data(), bin.bytes.size()}));
+    writer.EndObject();
+    return writer.Take();
 }
 
-bool load_world_json(entt::registry& registry, StrView json_text, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
-    const auto root = json::parse_text(json_text);
+bool LoadWorldJson(entt::registry& registry, StrView json_text, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
+    const auto root = json::ParseText(json_text);
     if (!root) return false;
     const json::Value* payload = root->find("payload_hex");
     if (payload == nullptr) return false;
-    const Opt<StrView> hex = payload->as_string();
+    const Opt<StrView> hex = payload->AsString();
     if (!hex) return false;
 
     std::vector<byte> raw;
-    if (!hex_to_bytes(*hex, raw)) return false;
-    return load_world_binary(registry, ByteSpan{raw.data(), raw.size()}, dyn, mod_saves);
+    if (!HexToBytes(*hex, raw)) return false;
+    return LoadWorldBinary(registry, ByteSpan{raw.data(), raw.size()}, dyn, mod_saves);
 }
 
 } // namespace sim

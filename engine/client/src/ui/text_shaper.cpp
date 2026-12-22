@@ -18,7 +18,7 @@ using detail::DecodedCodepoint;
 using detail::DirClass;
 using detail::ScriptRun;
 
-void shape_script_run(hb_buffer_t* buf, hb_font_t* hb_font, StrView utf8_text, const ScriptRun& run, ShapedRun& out) {
+void ShapeScriptRun(hb_buffer_t* buf, hb_font_t* hb_font, StrView utf8_text, const ScriptRun& run, ShapedRun& out) {
     hb_buffer_clear_contents(buf);
     hb_buffer_add_utf8(buf, utf8_text.data(), static_cast<int>(utf8_text.size()),
                        static_cast<unsigned int>(run.byte_start), static_cast<int>(run.byte_len));
@@ -53,14 +53,14 @@ void shape_script_run(hb_buffer_t* buf, hb_font_t* hb_font, StrView utf8_text, c
 }
 
 template <typename ImplT>
-void resolve_codepoint_runs(const ImplT& impl, const std::vector<DecodedCodepoint>& cps, bool rtl, bool has_rtl,
-                            u8 base_dir, std::vector<u32>& cp_font, std::vector<u8>& cp_rtl) {
+void ResolveCodepointRuns(const ImplT& impl, const std::vector<DecodedCodepoint>& cps, bool rtl, bool has_rtl,
+                          u8 base_dir, std::vector<u32>& cp_font, std::vector<u8>& cp_rtl) {
     const usize n = cps.size();
     std::vector<u8> cp_resolved(n, 0u);
     for (usize i = 0; i < n; ++i) {
-        const DirClass dc = detail::classify_codepoint(cps[i].cp);
+        const DirClass dc = detail::ClassifyCodepoint(cps[i].cp);
         if (dc == DirClass::Neutral) continue;
-        cp_font[i] = impl.find_font_for(cps[i].cp);
+        cp_font[i] = impl.FindFontFor(cps[i].cp);
         cp_rtl[i] = (dc == DirClass::Rtl || (rtl && !has_rtl)) ? 1u : 0u;
         cp_resolved[i] = 1u;
     }
@@ -69,15 +69,15 @@ void resolve_codepoint_runs(const ImplT& impl, const std::vector<DecodedCodepoin
     for (usize i = 0; i < n; ++i) {
         if (cp_resolved[i] != 0u) continue;
         Opt<usize> preferred_neighbor;
-        detail::resolve_neutral_direction(cp_rtl, detail::find_prev_resolved(cp_resolved, i),
-                                          detail::find_next_resolved(cp_resolved, i), base_dir, cp_rtl[i],
-                                          preferred_neighbor);
+        detail::ResolveNeutralDirection(cp_rtl, detail::FindPrevResolved(cp_resolved, i),
+                                        detail::FindNextResolved(cp_resolved, i), base_dir, cp_rtl[i],
+                                        preferred_neighbor);
 
         const u32 cp = cps[i].cp;
         const bool is_joiner = (cp == 0x200Cu || cp == 0x200Du);
         const bool reuse_neighbor =
-            preferred_neighbor && (is_joiner || impl.font_supports(cp_font[*preferred_neighbor], cp));
-        cp_font[i] = reuse_neighbor ? cp_font[*preferred_neighbor] : impl.find_font_for(cp);
+            preferred_neighbor && (is_joiner || impl.FontSupports(cp_font[*preferred_neighbor], cp));
+        cp_font[i] = reuse_neighbor ? cp_font[*preferred_neighbor] : impl.FindFontFor(cp);
         cp_resolved[i] = 1u;
     }
 }
@@ -98,7 +98,7 @@ struct TextShaper::Impl {
 
     Impl() { (void)FT_Init_FreeType(&ft_lib); }
 
-    void clear_fonts() noexcept {
+    void ClearFonts() noexcept {
         for (FontEntry& entry : fonts) {
             if (entry.hb_font != nullptr) {
                 hb_font_destroy(entry.hb_font);
@@ -112,7 +112,7 @@ struct TextShaper::Impl {
         fonts.clear();
     }
 
-    [[nodiscard]] bool append_font(StrView ttf_path) {
+    [[nodiscard]] bool AppendFont(StrView ttf_path) {
         if (ft_lib == nullptr || ttf_path.empty()) return false;
         const Str path_str(ttf_path);
         FT_Face face = nullptr;
@@ -132,20 +132,20 @@ struct TextShaper::Impl {
         return true;
     }
 
-    [[nodiscard]] bool font_supports(u32 font_index, u32 cp) const noexcept {
+    [[nodiscard]] bool FontSupports(u32 font_index, u32 cp) const noexcept {
         return font_index < fonts.size() && fonts[font_index].ft_face != nullptr &&
                FT_Get_Char_Index(fonts[font_index].ft_face, cp) != 0u;
     }
 
-    [[nodiscard]] u32 find_font_for(u32 cp) const noexcept {
+    [[nodiscard]] u32 FindFontFor(u32 cp) const noexcept {
         for (u32 i = 0; i < static_cast<u32>(fonts.size()); ++i) {
-            if (font_supports(i, cp)) return i;
+            if (FontSupports(i, cp)) return i;
         }
         return 0u;
     }
 
     ~Impl() {
-        clear_fonts();
+        ClearFonts();
         if (ft_lib != nullptr) {
             FT_Done_FreeType(ft_lib);
             ft_lib = nullptr;
@@ -153,24 +153,24 @@ struct TextShaper::Impl {
     }
 };
 
-TextShaper::TextShaper() : impl_(std::make_unique<Impl>()) {}
+TextShaper::TextShaper() : m_impl(std::make_unique<Impl>()) {}
 
 TextShaper::~TextShaper() = default;
 
-bool TextShaper::load_font_file(StrView ttf_path, u32 pixel_size) {
-    if (impl_->ft_lib == nullptr || ttf_path.empty()) return false;
-    impl_->clear_fonts();
-    impl_->pixel_size = pixel_size;
-    return impl_->append_font(ttf_path);
+bool TextShaper::LoadFontFile(StrView ttf_path, u32 pixel_size) {
+    if (m_impl->ft_lib == nullptr || ttf_path.empty()) return false;
+    m_impl->ClearFonts();
+    m_impl->pixel_size = pixel_size;
+    return m_impl->AppendFont(ttf_path);
 }
 
-bool TextShaper::add_fallback_font(StrView ttf_path) {
-    return impl_->append_font(ttf_path);
+bool TextShaper::AddFallbackFont(StrView ttf_path) {
+    return m_impl->AppendFont(ttf_path);
 }
 
-Opt<GlyphBitmap> TextShaper::rasterize_glyph(u32 glyph_id, u32 font_index) const {
-    if (font_index >= impl_->fonts.size()) return std::nullopt;
-    FT_Face face = impl_->fonts[font_index].ft_face;
+Opt<GlyphBitmap> TextShaper::RasterizeGlyph(u32 glyph_id, u32 font_index) const {
+    if (font_index >= m_impl->fonts.size()) return std::nullopt;
+    FT_Face face = m_impl->fonts[font_index].ft_face;
     if (face == nullptr || FT_Load_Glyph(face, glyph_id, FT_LOAD_RENDER | FT_LOAD_NO_BITMAP) != 0) {
         return std::nullopt;
     }
@@ -187,28 +187,28 @@ Opt<GlyphBitmap> TextShaper::rasterize_glyph(u32 glyph_id, u32 font_index) const
     return out;
 }
 
-ShapedRun TextShaper::shape_utf8(StrView utf8_text, bool rtl) const {
+ShapedRun TextShaper::ShapeUtf8(StrView utf8_text, bool rtl) const {
     ShapedRun out{};
     out.rtl = rtl;
-    if (impl_->fonts.empty() || utf8_text.empty()) return out;
+    if (m_impl->fonts.empty() || utf8_text.empty()) return out;
 
-    const auto cps = detail::decode_utf8(utf8_text);
+    const auto cps = detail::DecodeUtf8(utf8_text);
     if (cps.empty()) return out;
 
-    const BidiSummary bidi = detail::analyze_bidi(cps);
+    const BidiSummary bidi = detail::AnalyzeBidi(cps);
     const bool base_rtl = rtl || bidi.first_strong_rtl;
     const u8 base_dir = static_cast<u8>(base_rtl ? 1u : 0u);
     out.rtl = rtl || bidi.has_rtl;
 
     std::vector<u32> cp_font(cps.size(), 0u);
     std::vector<u8> cp_rtl(cps.size(), base_dir);
-    resolve_codepoint_runs(*impl_, cps, rtl, bidi.has_rtl, base_dir, cp_font, cp_rtl);
+    ResolveCodepointRuns(*m_impl, cps, rtl, bidi.has_rtl, base_dir, cp_font, cp_rtl);
 
-    const auto runs = detail::build_script_runs(cps, cp_font, cp_rtl, base_rtl);
+    const auto runs = detail::BuildScriptRuns(cps, cp_font, cp_rtl, base_rtl);
     hb_buffer_t* buf = hb_buffer_create();
     for (const ScriptRun& run : runs) {
-        hb_font_t* hb_font = impl_->fonts[run.font_index].hb_font;
-        if (hb_font != nullptr) shape_script_run(buf, hb_font, utf8_text, run, out);
+        hb_font_t* hb_font = m_impl->fonts[run.font_index].hb_font;
+        if (hb_font != nullptr) ShapeScriptRun(buf, hb_font, utf8_text, run, out);
     }
     hb_buffer_destroy(buf);
     return out;

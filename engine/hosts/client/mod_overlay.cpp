@@ -14,136 +14,136 @@ using sim::ModOptions;
 using sim::ModSetting;
 using sim::ModStateSnapshot;
 
-void ModOverlay::load_profile(StrView profile_dir) {
-    preferences_.reset();
-    bound_options_ = nullptr;
+void ModOverlay::LoadProfile(StrView profile_dir) {
+    m_preferences.reset();
+    m_bound_options = nullptr;
     if (profile_dir.empty()) return;
-    auto preferences = ModPreferences::open(profile_dir);
+    auto preferences = ModPreferences::Open(profile_dir);
     if (!preferences) {
         ENGINE_LOG_CH_WARN(core::LogChannel::Mods, "Unreadable mod profile. Saving disabled.");
         return;
     }
-    preferences_.emplace(std::move(*preferences));
+    m_preferences.emplace(std::move(*preferences));
 }
 
-ModStateSnapshot ModOverlay::initial_state() const {
-    return preferences_ ? preferences_->state() : ModStateSnapshot{};
+ModStateSnapshot ModOverlay::InitialState() const {
+    return m_preferences ? m_preferences->State() : ModStateSnapshot{};
 }
 
-bool ModOverlay::save_blobs(const sim::ModSaveStore& saves) {
-    return !preferences_ || preferences_->save_blobs(saves).has_value();
+bool ModOverlay::SaveBlobs(const sim::ModSaveStore& saves) {
+    return !m_preferences || m_preferences->SaveBlobs(saves).has_value();
 }
 
-bool ModOverlay::consume(sim::InputSnapshot& input, ModOptions* options) {
+bool ModOverlay::Consume(sim::InputSnapshot& input, ModOptions* options) {
     const bool toggle = (input.pressed_mask & InputKeyMods) != 0;
     input.held_mask &= ~InputKeyMods;
     input.pressed_mask &= ~InputKeyMods;
-    if (options && options->rows().empty()) options = nullptr;
-    sync(options);
+    if (options && options->Rows().empty()) options = nullptr;
+    Sync(options);
     if (!options) return false;
     if ((input.pressed_mask & InputKeyReload) != 0) {
-        if (is_open()) {
-            close();
+        if (IsOpen()) {
+            Close();
             input = {};
             input.pressed_mask = InputKeyReload;
         }
         return false;
     }
     if (toggle) {
-        if (is_open())
-            close();
+        if (IsOpen())
+            Close();
         else
-            open();
+            Open();
         input = {};
         return true;
     }
-    if (!is_open()) return false;
-    handle_input(input, *options);
+    if (!IsOpen()) return false;
+    HandleInput(input, *options);
     return true;
 }
 
-void ModOverlay::open() noexcept {
-    input_.reset();
-    input_.open();
-    view_.invalidate();
-    status_.clear();
+void ModOverlay::Open() noexcept {
+    m_input.Reset();
+    m_input.Open();
+    m_view.Invalidate();
+    m_status.clear();
 }
 
-void ModOverlay::close() noexcept {
-    input_.close();
-    view_.invalidate();
-    status_.clear();
+void ModOverlay::Close() noexcept {
+    m_input.Close();
+    m_view.Invalidate();
+    m_status.clear();
 }
 
-void ModOverlay::invalidate_views() noexcept {
-    input_.invalidate();
-    view_.invalidate();
+void ModOverlay::InvalidateViews() noexcept {
+    m_input.Invalidate();
+    m_view.Invalidate();
 }
 
-bool ModOverlay::handle_input(sim::InputSnapshot& input, ModOptions& options) {
-    if (!input_.is_open()) return false;
-    ModMenuInputResult result = input_.handle(input, options);
+bool ModOverlay::HandleInput(sim::InputSnapshot& input, ModOptions& options) {
+    if (!m_input.IsOpen()) return false;
+    ModMenuInputResult result = m_input.Handle(input, options);
     input = {};
 
     if (result.error) {
-        status_ = result.error->message;
+        m_status = result.error->message;
     } else if (!result.message.empty()) {
-        status_ = std::move(result.message);
+        m_status = std::move(result.message);
     }
-    if (result.action == ModMenuInputAction::CommitEdit && result.value_changed) save_settings(options);
+    if (result.action == ModMenuInputAction::CommitEdit && result.value_changed) SaveSettings(options);
     if (result.action == ModMenuInputAction::OpenPage || result.action == ModMenuInputAction::BackPage) {
-        invalidate_views();
+        InvalidateViews();
     }
-    if (!input_.is_open()) {
-        view_.invalidate();
-        status_.clear();
+    if (!m_input.IsOpen()) {
+        m_view.Invalidate();
+        m_status.clear();
     }
-    return input_.is_open();
+    return m_input.IsOpen();
 }
 
-void ModOverlay::save_settings(const ModOptions& options) {
-    if (!preferences_) {
-        if (status_.empty()) status_ = "Profile unavailable";
+void ModOverlay::SaveSettings(const ModOptions& options) {
+    if (!m_preferences) {
+        if (m_status.empty()) m_status = "Profile unavailable";
         return;
     }
 
-    const auto current = preferences_->settings();
+    const auto current = m_preferences->Settings();
     std::vector<ModSetting> settings(current.begin(), current.end());
-    options.merge_settings(settings);
-    auto saved = preferences_->save(settings);
+    options.MergeSettings(settings);
+    auto saved = m_preferences->Save(settings);
     if (!saved) {
         ENGINE_LOG_CH_WARN(core::LogChannel::Mods, "failed to save mod settings");
-        status_ = "Mod settings save failed";
+        m_status = "Mod settings save failed";
         return;
     }
-    if (status_.empty()) status_ = "Settings saved";
+    if (m_status.empty()) m_status = "Settings saved";
 }
 
-void ModOverlay::draw(sim::RenderFrameOutput& frame, const ModOptions& options, u32 physical_width,
+void ModOverlay::Draw(sim::RenderFrameOutput& frame, const ModOptions& options, u32 physical_width,
                       u32 physical_height) {
-    if (!input_.is_open()) return;
-    view_.draw(frame, input_.cached_page(options), status_, physical_width, physical_height);
+    if (!m_input.IsOpen()) return;
+    m_view.Draw(frame, m_input.CachedPage(options), m_status, physical_width, physical_height);
 }
 
-void ModOverlay::reclaim(sim::RenderFrameOutput& frame) noexcept {
-    view_.reclaim(frame);
+void ModOverlay::Reclaim(sim::RenderFrameOutput& frame) noexcept {
+    m_view.Reclaim(frame);
 }
 
-void ModOverlay::invalidate() noexcept {
-    input_.reset();
-    view_.invalidate();
-    status_.clear();
+void ModOverlay::Invalidate() noexcept {
+    m_input.Reset();
+    m_view.Invalidate();
+    m_status.clear();
 }
 
-void ModOverlay::sync(const ModOptions* options) noexcept {
+void ModOverlay::Sync(const ModOptions* options) noexcept {
     if (options == nullptr) {
-        bound_options_ = nullptr;
-        if (is_open()) close();
+        m_bound_options = nullptr;
+        if (IsOpen()) Close();
         return;
     }
-    if (options == bound_options_) return;
-    bound_options_ = options;
-    invalidate();
+    if (options == m_bound_options) return;
+    m_bound_options = options;
+    Invalidate();
 }
 
 } // namespace client

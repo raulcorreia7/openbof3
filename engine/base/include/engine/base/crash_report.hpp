@@ -42,24 +42,24 @@ struct CrashBundleResult {
 };
 
 // Scrubs /home/<user>/, /Users/<user>/, C:\Users\<user>\, C:/Users/<user>/, plus caller private_roots & tokens.
-[[nodiscard]] Str sanitize_crash_text(StrView raw, Span<const Str> private_roots = {},
-                                      Span<const Str> sensitive_tokens = {});
+[[nodiscard]] Str SanitizeCrashText(StrView raw, Span<const Str> private_roots = {},
+                                    Span<const Str> sensitive_tokens = {});
 
 // Strict attachment allowlist/denylist: allows only safe text/diagnostic files, rejects saves & game/binary dumps.
-[[nodiscard]] bool is_safe_crash_attachment(StrView filename);
+[[nodiscard]] bool IsSafeCrashAttachment(StrView filename);
 
 // RFC-3986 percent-encoding for URL query parameters.
-[[nodiscard]] Str percent_encode_uri(StrView raw);
+[[nodiscard]] Str PercentEncodeUri(StrView raw);
 
 // Builds a bounded, percent-encoded GitHub pre-filled issue URL (https://github.com/<repo>/issues/new?...).
-[[nodiscard]] Str build_github_issue_url(StrView repo_slug, StrView title, StrView body, Span<const Str> labels = {},
-                                         usize max_url_length = 6000u);
+[[nodiscard]] Str BuildGithubIssueUrl(StrView repo_slug, StrView title, StrView body, Span<const Str> labels = {},
+                                      usize max_url_length = 6000u);
 
 // Keeps only the `max_keep` newest managed crash bundles (*.share.zip + paired *.ISSUE.md); leaves unrelated files.
-[[nodiscard]] Expected<usize, Str> prune_crash_bundles(StrView crash_dir, usize max_keep = 5u);
+[[nodiscard]] Expected<usize, Str> PruneCrashBundles(StrView crash_dir, usize max_keep = 5u);
 
 // Builds sanitized <bundle_id>.share.zip + <bundle_id>.ISSUE.md, enforces last-N retention, returns summary + URL.
-[[nodiscard]] Expected<CrashBundleResult, Str> create_crash_bundle(StrView crash_dir, const CrashReportInput& input,
-                                                                   usize max_keep = 5u);
+[[nodiscard]] Expected<CrashBundleResult, Str> CreateCrashBundle(StrView crash_dir, const CrashReportInput& input,
+                                                                 usize max_keep = 5u);
 
 } // namespace core

@@ -115,10 +115,10 @@ constexpr std::array<EquipmentModifier, 26> kAccessoryModifiers{{
     {27u, 0, 0, 0, 0, 0, kFlagShopDiscount},                // Coupons
 }};
 
-Span<const EquipmentModifier> modifiers_for_category(u32 category) noexcept {
-    if (category == std::to_underlying(ShopCategory::weapon)) return kWeaponModifiers;
-    if (category == std::to_underlying(ShopCategory::armor)) return kArmorModifiers;
-    if (category == std::to_underlying(ShopCategory::accessory)) return kAccessoryModifiers;
+Span<const EquipmentModifier> ModifiersForCategory(u32 category) noexcept {
+    if (category == std::to_underlying(ShopCategory::Weapon)) return kWeaponModifiers;
+    if (category == std::to_underlying(ShopCategory::Armor)) return kArmorModifiers;
+    if (category == std::to_underlying(ShopCategory::Accessory)) return kAccessoryModifiers;
     return {};
 }
 
@@ -126,8 +126,8 @@ Span<const EquipmentModifier> modifiers_for_category(u32 category) noexcept {
 
 // Retail per-item bonuses mirror SLUS_004.22 Char_ApplyWeapon, Char_ApplyArmor, Char_ApplyAccessories,
 // Char_AbilityGetCost, and Area_EncounterCheck.
-void apply_retail_equipment_modifiers(Item& item) {
-    for (const auto& mod : modifiers_for_category(item.category)) {
+void ApplyRetailEquipmentModifiers(Item& item) {
+    for (const auto& mod : ModifiersForCategory(item.category)) {
         if (mod.id != item.id) continue;
         item.pwr += mod.pwr;
         item.def += mod.def;

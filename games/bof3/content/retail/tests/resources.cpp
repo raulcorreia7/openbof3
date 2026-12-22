@@ -10,34 +10,34 @@ using std::byte;
 
 namespace {
 
-void synthetic() {
+void Synthetic() {
     std::vector bytes{byte{8}, byte{},  byte{}, byte{},     byte{11}, byte{}, byte{},
                       byte{},  byte{2}, byte{}, byte{0xfa}, byte{2},  byte{}};
-    auto table = parse_resources(bytes);
-    require(table.first.messages.size() == 1 && table.second.messages.empty() && encode_resources(table) == bytes,
+    auto table = ParseResources(bytes);
+    Require(table.first.messages.size() == 1 && table.second.messages.empty() && EncodeResources(table) == bytes,
             "resource boundaries");
     for (auto offset : {7, 12, 14}) {
         bytes[4] = static_cast<byte>(offset);
-        reject([&] { parse_resources(bytes); });
+        Reject([&] { ParseResources(bytes); });
     }
 }
 
-void retail(const Disc& bin) {
+void Retail(const Disc& bin) {
     usize first = 0;
     usize second = 0;
-    entries<ResourceTable>(bin, "resources", 44, [&](const ResourceTable& table) {
+    Entries<ResourceTable>(bin, "resources", 44, [&](const ResourceTable& table) {
         first += table.first.messages.size();
         second += table.second.messages.size();
     });
-    require(first == 6228 && second == 19624, "resource record coverage");
+    Require(first == 6228 && second == 19624, "resource record coverage");
 }
 
 } // namespace
 
 TEST_CASE("bof3_retail_resources") {
-    CHECK_NOTHROW(synthetic());
+    CHECK_NOTHROW(Synthetic());
 }
 
-TEST_CASE("bof3_retail_disc_resources" * doctest::skip(corpus::directory() == nullptr)) {
-    CHECK_NOTHROW(retail(corpus::disc()));
+TEST_CASE("bof3_retail_disc_resources" * doctest::skip(corpus::Directory() == nullptr)) {
+    CHECK_NOTHROW(Retail(corpus::OpenDisc()));
 }

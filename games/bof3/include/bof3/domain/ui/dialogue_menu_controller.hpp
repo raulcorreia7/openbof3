@@ -57,7 +57,7 @@ struct DialogueMenu {
     usize lines_per_page{3};
     usize choices_per_page{8};
 
-    [[nodiscard]] static Mode mode(const DialogueFrame& frame) noexcept {
+    [[nodiscard]] static Mode CurrentMode(const DialogueFrame& frame) noexcept {
         switch (frame.status) {
         case DialogueStatus::Blocked:
             return Mode::Blocked;
@@ -72,57 +72,57 @@ struct DialogueMenu {
         }
     }
 
-    void reset() noexcept {
-        bound_ = false;
-        node_.clear();
-        selected_id_.clear();
-        status_ = DialogueStatus::Empty;
-        blocked_ = DialogueBlock::None;
-        kind_ = DialogueNodeKind::None;
-        page_ = 0;
+    void Reset() noexcept {
+        m_bound = false;
+        m_node.clear();
+        m_selected_id.clear();
+        m_status = DialogueStatus::Empty;
+        m_blocked = DialogueBlock::None;
+        m_kind = DialogueNodeKind::None;
+        m_page = 0;
     }
 
     // Reattaches to the runner's actual frame after start/resume/load. Presentable
     // frames start on their first page with the first available choice selected.
-    [[nodiscard]] bool resume(const DialogueFrame& frame) {
-        reset();
-        if (!dialogue_menu::is_presentable(frame)) return false;
-        bind(frame);
+    [[nodiscard]] bool Resume(const DialogueFrame& frame) {
+        Reset();
+        if (!dialogue_menu::IsPresentable(frame)) return false;
+        Bind(frame);
         return true;
     }
 
-    [[nodiscard]] Step step(const DialogueFrame& frame, Input input) {
-        sync(frame);
-        Step out{.mode = mode(frame)};
+    [[nodiscard]] Step Advance(const DialogueFrame& frame, Input input) {
+        Sync(frame);
+        Step out{.mode = CurrentMode(frame)};
         switch (out.mode) {
         case Mode::Closed:
             return out;
         case Mode::Blocked:
-            if (input.cancel || input.confirm) finish(out, Action::Close);
+            if (input.cancel || input.confirm) Finish(out, Action::Close);
             return out;
         case Mode::Ended:
             if (input.cancel) {
-                finish(out, Action::Close);
+                Finish(out, Action::Close);
                 return out;
             }
-            if (input.confirm) page_or(out, frame, Action::Close);
+            if (input.confirm) PageOr(out, frame, Action::Close);
             return out;
         case Mode::Text:
             if (input.cancel) {
-                finish(out, Action::Cancel);
+                Finish(out, Action::Cancel);
                 return out;
             }
-            if (input.confirm) page_or(out, frame, Action::Advance);
+            if (input.confirm) PageOr(out, frame, Action::Advance);
             return out;
         case Mode::Choices:
-            return step_choice(out, frame, input);
+            return StepChoice(out, frame, input);
         }
         return out;
     }
 
-    [[nodiscard]] PageView page(const DialogueFrame& frame) const noexcept {
-        const usize requested = is_bound(frame) ? page_ : 0;
-        const auto info = dialogue_menu::paginate_text(frame.text, requested, lines_per_page);
+    [[nodiscard]] PageView Page(const DialogueFrame& frame) const noexcept {
+        const usize requested = IsBound(frame) ? m_page : 0;
+        const auto info = dialogue_menu::PaginateText(frame.text, requested, lines_per_page);
         return {
             .text = info.text,
             .page = info.index,
@@ -132,11 +132,11 @@ struct DialogueMenu {
         };
     }
 
-    [[nodiscard]] ChoiceView choices(const DialogueFrame& frame) const noexcept {
-        const bool bound = is_bound(frame);
-        const usize requested = bound ? page_ : 0;
-        const auto info = dialogue_menu::paginate_text(frame.text, requested, lines_per_page);
-        const auto slice = dialogue_menu::build_choice_slice(frame, selected_id_, bound, choices_per_page);
+    [[nodiscard]] ChoiceView Choices(const DialogueFrame& frame) const noexcept {
+        const bool bound = IsBound(frame);
+        const usize requested = bound ? m_page : 0;
+        const auto info = dialogue_menu::PaginateText(frame.text, requested, lines_per_page);
+        const auto slice = dialogue_menu::BuildChoiceSlice(frame, m_selected_id, bound, choices_per_page);
         return {
             .items = slice.items,
             .first = slice.first,
@@ -148,67 +148,67 @@ struct DialogueMenu {
         };
     }
 
-    [[nodiscard]] std::string_view selected_choice(const DialogueFrame& frame) const noexcept {
-        const usize index = dialogue_menu::resolve_choice_index(frame, selected_id_, is_bound(frame));
+    [[nodiscard]] std::string_view SelectedChoice(const DialogueFrame& frame) const noexcept {
+        const usize index = dialogue_menu::ResolveChoiceIndex(frame, m_selected_id, IsBound(frame));
         return index < frame.choices.size() ? frame.choices[index].id : std::string_view{};
     }
 
 private:
-    [[nodiscard]] bool is_bound(const DialogueFrame& frame) const noexcept {
-        return bound_ && status_ == frame.status && blocked_ == frame.blocked && kind_ == frame.kind &&
-               std::string_view(node_) == frame.node_id;
+    [[nodiscard]] bool IsBound(const DialogueFrame& frame) const noexcept {
+        return m_bound && m_status == frame.status && m_blocked == frame.blocked && m_kind == frame.kind &&
+               std::string_view(m_node) == frame.node_id;
     }
 
-    void bind(const DialogueFrame& frame) {
-        bound_ = true;
-        status_ = frame.status;
-        blocked_ = frame.blocked;
-        kind_ = frame.kind;
-        if (std::string_view(node_) != frame.node_id) node_.assign(frame.node_id);
+    void Bind(const DialogueFrame& frame) {
+        m_bound = true;
+        m_status = frame.status;
+        m_blocked = frame.blocked;
+        m_kind = frame.kind;
+        if (std::string_view(m_node) != frame.node_id) m_node.assign(frame.node_id);
     }
 
-    void sync(const DialogueFrame& frame) {
-        if (!is_bound(frame)) {
-            bind(frame);
-            clear_progress();
+    void Sync(const DialogueFrame& frame) {
+        if (!IsBound(frame)) {
+            Bind(frame);
+            ClearProgress();
         }
-        const usize count = dialogue_menu::paginate_text(frame.text, 0, lines_per_page).count;
-        if (page_ >= count) page_ = count - 1;
-        if (frame.status != DialogueStatus::Active || frame.kind != DialogueNodeKind::Choice) selected_id_.clear();
+        const usize count = dialogue_menu::PaginateText(frame.text, 0, lines_per_page).count;
+        if (m_page >= count) m_page = count - 1;
+        if (frame.status != DialogueStatus::Active || frame.kind != DialogueNodeKind::Choice) m_selected_id.clear();
     }
 
-    void clear_progress() noexcept {
-        page_ = 0;
-        selected_id_.clear();
+    void ClearProgress() noexcept {
+        m_page = 0;
+        m_selected_id.clear();
     }
 
-    void finish(Step& out, Action action) noexcept {
-        clear_progress();
+    void Finish(Step& out, Action action) noexcept {
+        ClearProgress();
         out.action = action;
     }
 
-    void page_or(Step& out, const DialogueFrame& frame, Action final_action) noexcept {
-        const auto info = dialogue_menu::paginate_text(frame.text, page_, lines_per_page);
+    void PageOr(Step& out, const DialogueFrame& frame, Action final_action) noexcept {
+        const auto info = dialogue_menu::PaginateText(frame.text, m_page, lines_per_page);
         if (info.index + 1 < info.count) {
-            page_ = info.index + 1;
+            m_page = info.index + 1;
             out.action = Action::Page;
             out.moved = true;
             return;
         }
-        finish(out, final_action);
+        Finish(out, final_action);
     }
 
-    Step step_choice(Step& out, const DialogueFrame& frame, Input input) {
-        out.has_choices = dialogue_menu::resolve_choice_index(frame, selected_id_, true) < frame.choices.size();
+    Step StepChoice(Step& out, const DialogueFrame& frame, Input input) {
+        out.has_choices = dialogue_menu::ResolveChoiceIndex(frame, m_selected_id, true) < frame.choices.size();
         if (input.cancel) {
-            finish(out, Action::Cancel);
+            Finish(out, Action::Cancel);
             return out;
         }
 
-        const auto info = dialogue_menu::paginate_text(frame.text, page_, lines_per_page);
+        const auto info = dialogue_menu::PaginateText(frame.text, m_page, lines_per_page);
         if (info.index + 1 < info.count) {
             if (input.confirm) {
-                page_ = info.index + 1;
+                m_page = info.index + 1;
                 out.action = Action::Page;
                 out.moved = true;
             }
@@ -216,27 +216,27 @@ private:
         }
 
         if (input.confirm) {
-            const usize index = dialogue_menu::resolve_choice_index(frame, selected_id_, true);
+            const usize index = dialogue_menu::ResolveChoiceIndex(frame, m_selected_id, true);
             if (index < frame.choices.size()) {
                 out.action = Action::Choose;
                 out.choice_id = frame.choices[index].id;
-                clear_progress();
+                ClearProgress();
             }
             return out;
         }
         if (input.up || input.down) {
-            out.moved = dialogue_menu::advance_choice_selection(frame, selected_id_, !input.up);
+            out.moved = dialogue_menu::AdvanceChoiceSelection(frame, m_selected_id, !input.up);
         }
         return out;
     }
 
-    std::string node_{};
-    std::string selected_id_{};
-    DialogueStatus status_{DialogueStatus::Empty};
-    DialogueBlock blocked_{DialogueBlock::None};
-    DialogueNodeKind kind_{DialogueNodeKind::None};
-    usize page_{};
-    bool bound_{};
+    std::string m_node{};
+    std::string m_selected_id{};
+    DialogueStatus m_status{DialogueStatus::Empty};
+    DialogueBlock m_blocked{DialogueBlock::None};
+    DialogueNodeKind m_kind{DialogueNodeKind::None};
+    usize m_page{};
+    bool m_bound{};
 };
 
 } // namespace bof3

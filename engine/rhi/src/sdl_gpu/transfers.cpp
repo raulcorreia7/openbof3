@@ -17,12 +17,12 @@ namespace {
 
 constexpr u64 kMinReadbackBytes = 65536ull;
 
-[[nodiscard]] constexpr bool is_rgba8_transfer_format(TextureFormat fmt) noexcept {
+[[nodiscard]] constexpr bool IsRgba8TransferFormat(TextureFormat fmt) noexcept {
     return fmt == TextureFormat::RGBA8Unorm;
 }
 
-bool allocate_transfer_buffer(SDL_GPUDevice* gpu, SDL_GPUTransferBuffer*& buf, u32& cap, u32 needed, u64 min_bytes,
-                              SDL_GPUTransferBufferUsage usage, byte** mapped = nullptr) {
+bool AllocateTransferBuffer(SDL_GPUDevice* gpu, SDL_GPUTransferBuffer*& buf, u32& cap, u32 needed, u64 min_bytes,
+                            SDL_GPUTransferBufferUsage usage, byte** mapped = nullptr) {
     if (needed == 0u) return true;
     if (buf != nullptr && cap >= needed) return true;
     if (buf != nullptr) {
@@ -48,17 +48,17 @@ bool allocate_transfer_buffer(SDL_GPUDevice* gpu, SDL_GPUTransferBuffer*& buf, u
 
 } // namespace
 
-bool Device::Impl::ensure_staging_capacity(u32 needed) {
-    return allocate_transfer_buffer(gpu, staging_buf, staging_cap, needed, static_cast<u64>(kMinStagingBytes),
-                                    SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, &staging_mapped);
+bool Device::Impl::EnsureStagingCapacity(u32 needed) {
+    return AllocateTransferBuffer(gpu, staging_buf, staging_cap, needed, static_cast<u64>(kMinStagingBytes),
+                                  SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, &staging_mapped);
 }
 
-bool Device::Impl::ensure_readback_capacity(u32 needed) {
-    return allocate_transfer_buffer(gpu, readback_buf, readback_cap, needed, kMinReadbackBytes,
-                                    SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD);
+bool Device::Impl::EnsureReadbackCapacity(u32 needed) {
+    return AllocateTransferBuffer(gpu, readback_buf, readback_cap, needed, kMinReadbackBytes,
+                                  SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD);
 }
 
-bool Device::Impl::append_staging_bytes(ByteSpan data, u32& out_offset) {
+bool Device::Impl::AppendStagingBytes(ByteSpan data, u32& out_offset) {
     if (gpu == nullptr || data.size() > std::numeric_limits<Uint32>::max()) return false;
     const u32 data_len = static_cast<u32>(data.size());
     u64 aligned_off = (static_cast<u64>(staging_cursor) + 15ull) & ~15ull;
@@ -68,12 +68,12 @@ bool Device::Impl::append_staging_bytes(ByteSpan data, u32& out_offset) {
         if (!pending_uploads.empty()) {
             // Flush queued uploads first, then grow so subsequent frames coalesce into a single copy pass.
             target_cap = std::max<u64>(data_len, std::min<u64>(aligned_off + data_len, kMaxRetainedStagingBytes));
-            if (!flush_uploads()) return false;
+            if (!FlushUploads()) return false;
             aligned_off = 0u;
         }
         const u32 capped =
             static_cast<u32>(std::min<u64>(target_cap, static_cast<u64>(std::numeric_limits<Uint32>::max())));
-        if (!ensure_staging_capacity(capped)) return false;
+        if (!EnsureStagingCapacity(capped)) return false;
     }
 
     if (staging_mapped == nullptr) {
@@ -87,29 +87,29 @@ bool Device::Impl::append_staging_bytes(ByteSpan data, u32& out_offset) {
     return true;
 }
 
-void Device::Impl::invalidate_pending_upload_content() noexcept {
+void Device::Impl::InvalidatePendingUploadContent() noexcept {
     for (const PendingUpload& op : pending_uploads) {
         if (!op.is_texture) {
             if (auto* rec =
                     buffers.get(core::PoolArena<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation})) {
-                invalidate_buffer_content(*rec);
+                InvalidateBufferContent(*rec);
             }
         } else {
             if (auto* rec =
                     textures.get(core::PoolArena<TextureRecord>::HandleType{op.texture.index, op.texture.generation})) {
-                invalidate_texture_content(*rec);
+                InvalidateTextureContent(*rec);
             }
         }
     }
 }
 
-void Device::Impl::discard_pending_uploads() noexcept {
-    invalidate_pending_upload_content();
+void Device::Impl::DiscardPendingUploads() noexcept {
+    InvalidatePendingUploadContent();
     pending_uploads.clear();
     staging_cursor = 0;
 }
 
-void Device::Impl::encode_pending_upload(SDL_GPUCopyPass* copy_pass, const PendingUpload& op) {
+void Device::Impl::EncodePendingUpload(SDL_GPUCopyPass* copy_pass, const PendingUpload& op) {
     if (!op.is_texture) {
         auto* rec = buffers.get(core::PoolArena<BufferRecord>::HandleType{op.buffer.index, op.buffer.generation});
         if (rec == nullptr || rec->gpu_buf == nullptr) return;
@@ -137,7 +137,7 @@ void Device::Impl::encode_pending_upload(SDL_GPUCopyPass* copy_pass, const Pendi
     upload_stats.bytes_uploaded += op.byte_size;
 }
 
-void Device::Impl::maybe_reclaim_staging() noexcept {
+void Device::Impl::MaybeReclaimStaging() noexcept {
     // Reclaim oversized one-shot loading spikes (> 16 MiB) once submitted.
     if (staging_cap > kMaxRetainedStagingBytes && staging_buf != nullptr) {
         SDL_ReleaseGPUTransferBuffer(gpu, staging_buf);
@@ -146,7 +146,7 @@ void Device::Impl::maybe_reclaim_staging() noexcept {
     }
 }
 
-bool Device::Impl::flush_uploads() {
+bool Device::Impl::FlushUploads() {
     if (staging_mapped != nullptr && gpu != nullptr && staging_buf != nullptr) {
         SDL_UnmapGPUTransferBuffer(gpu, staging_buf);
         staging_mapped = nullptr;
@@ -156,67 +156,67 @@ bool Device::Impl::flush_uploads() {
         return true;
     }
     if (gpu == nullptr || staging_buf == nullptr) {
-        discard_pending_uploads();
+        DiscardPendingUploads();
         return false;
     }
 
     SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(gpu);
     if (cmd == nullptr) {
-        discard_pending_uploads();
+        DiscardPendingUploads();
         return false;
     }
     SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
     if (copy_pass == nullptr) {
         (void)SDL_CancelGPUCommandBuffer(cmd);
-        discard_pending_uploads();
+        DiscardPendingUploads();
         return false;
     }
     for (const PendingUpload& op : pending_uploads) {
-        encode_pending_upload(copy_pass, op);
+        EncodePendingUpload(copy_pass, op);
     }
     SDL_EndGPUCopyPass(copy_pass);
     const bool submitted = SDL_SubmitGPUCommandBuffer(cmd);
     if (submitted) {
         ++upload_stats.staging_submits;
     } else {
-        invalidate_pending_upload_content();
+        InvalidatePendingUploadContent();
     }
     pending_uploads.clear();
     staging_cursor = 0;
 
-    maybe_reclaim_staging();
+    MaybeReclaimStaging();
     return submitted;
 }
 
-void Device::begin_upload_batch() {
-    impl_->upload_batch_active = true;
+void Device::BeginUploadBatch() {
+    m_impl->upload_batch_active = true;
 }
 
-bool Device::end_upload_batch() {
-    impl_->upload_batch_active = false;
-    return impl_->flush_uploads();
+bool Device::EndUploadBatch() {
+    m_impl->upload_batch_active = false;
+    return m_impl->FlushUploads();
 }
 
-UploadStats Device::upload_stats() const noexcept {
-    return impl_->upload_stats;
+UploadStats Device::GetUploadStats() const noexcept {
+    return m_impl->upload_stats;
 }
 
-void Device::reset_upload_stats() noexcept {
-    impl_->upload_stats = {};
+void Device::ResetUploadStats() noexcept {
+    m_impl->upload_stats = {};
 }
 
-bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba) {
-    if (impl_->gpu == nullptr) return false;
-    auto* rec = impl_->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
-    if (rec == nullptr || rec->gpu_tex == nullptr || !is_rgba8_transfer_format(rec->desc.format)) return false;
+bool Device::DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba) {
+    if (m_impl->gpu == nullptr) return false;
+    auto* rec = m_impl->textures.get(core::PoolArena<TextureRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr || rec->gpu_tex == nullptr || !IsRgba8TransferFormat(rec->desc.format)) return false;
     const u64 pixel_count = static_cast<u64>(rec->desc.width) * static_cast<u64>(rec->desc.height);
     if (pixel_count == 0u || pixel_count > std::numeric_limits<Uint32>::max() / 4u) return false;
     const auto byte_size = static_cast<usize>(pixel_count * 4u);
 
-    if (!impl_->ensure_readback_capacity(static_cast<u32>(byte_size))) return false;
-    SDL_GPUTransferBuffer* transfer = impl_->readback_buf;
+    if (!m_impl->EnsureReadbackCapacity(static_cast<u32>(byte_size))) return false;
+    SDL_GPUTransferBuffer* transfer = m_impl->readback_buf;
 
-    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(impl_->gpu);
+    SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_impl->gpu);
     if (cmd == nullptr) return false;
     SDL_GPUCopyPass* copy_pass = SDL_BeginGPUCopyPass(cmd);
     if (copy_pass == nullptr) {
@@ -238,20 +238,20 @@ bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba
 
     SDL_GPUFence* fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
     if (fence == nullptr) return false;
-    const bool waited = SDL_WaitForGPUFences(impl_->gpu, true, &fence, 1u);
-    SDL_ReleaseGPUFence(impl_->gpu, fence);
+    const bool waited = SDL_WaitForGPUFences(m_impl->gpu, true, &fence, 1u);
+    SDL_ReleaseGPUFence(m_impl->gpu, fence);
     if (!waited) return false;
 
-    const void* mapped = SDL_MapGPUTransferBuffer(impl_->gpu, transfer, false);
+    const void* mapped = SDL_MapGPUTransferBuffer(m_impl->gpu, transfer, false);
     if (mapped == nullptr) return false;
     out_rgba.resize(byte_size);
     std::memcpy(out_rgba.data(), mapped, byte_size);
-    SDL_UnmapGPUTransferBuffer(impl_->gpu, transfer);
+    SDL_UnmapGPUTransferBuffer(m_impl->gpu, transfer);
 
-    if (impl_->readback_cap > Impl::kMaxRetainedStagingBytes && impl_->readback_buf != nullptr) {
-        SDL_ReleaseGPUTransferBuffer(impl_->gpu, impl_->readback_buf);
-        impl_->readback_buf = nullptr;
-        impl_->readback_cap = 0;
+    if (m_impl->readback_cap > Impl::kMaxRetainedStagingBytes && m_impl->readback_buf != nullptr) {
+        SDL_ReleaseGPUTransferBuffer(m_impl->gpu, m_impl->readback_buf);
+        m_impl->readback_buf = nullptr;
+        m_impl->readback_cap = 0;
     }
     return true;
 }

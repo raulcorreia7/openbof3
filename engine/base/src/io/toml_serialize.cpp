@@ -17,7 +17,7 @@ inline constexpr usize kNumBufSize = 64u;
 inline constexpr usize kDefaultReserveBytes = 256u;
 inline constexpr StrView kHexDigits = "0123456789abcdef";
 
-void append_escaped_toml_string(Str& out, StrView text) {
+void AppendEscapedTomlString(Str& out, StrView text) {
     out.push_back('"');
     for (const char c : text) {
         switch (c) {
@@ -58,22 +58,22 @@ void append_escaped_toml_string(Str& out, StrView text) {
     out.push_back('"');
 }
 
-[[nodiscard]] bool is_bare_key(StrView key) noexcept {
+[[nodiscard]] bool IsBareKey(StrView key) noexcept {
     if (key.empty()) return false;
     return std::ranges::all_of(key, [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-';
     });
 }
 
-void append_key(Str& out, StrView key) {
-    if (is_bare_key(key)) {
+void AppendKey(Str& out, StrView key) {
+    if (IsBareKey(key)) {
         out.append(key);
     } else {
-        append_escaped_toml_string(out, key);
+        AppendEscapedTomlString(out, key);
     }
 }
 
-void append_float(Str& out, f64 v) {
+void AppendFloat(Str& out, f64 v) {
     if (std::isnan(v)) {
         out += "nan";
         return;
@@ -96,20 +96,20 @@ void append_float(Str& out, f64 v) {
     }
 }
 
-void append_inline_value(Str& out, const Value& val);
+void AppendInlineValue(Str& out, const Value& val);
 
-void append_inline_table(Str& out, const Table& table) {
+void AppendInlineTable(Str& out, const Table& table) {
     out += "{ ";
     for (usize i = 0u; i < table.entries.size(); ++i) {
         if (i > 0u) out += ", ";
-        append_key(out, table.entries[i].first);
+        AppendKey(out, table.entries[i].first);
         out += " = ";
-        append_inline_value(out, table.entries[i].second);
+        AppendInlineValue(out, table.entries[i].second);
     }
     out += " }";
 }
 
-void append_inline_value(Str& out, const Value& val) {
+void AppendInlineValue(Str& out, const Value& val) {
     if (const auto* b = std::get_if<bool>(&val.data)) {
         out += *b ? "true" : "false";
     } else if (const auto* i = std::get_if<i64>(&val.data)) {
@@ -117,34 +117,34 @@ void append_inline_value(Str& out, const Value& val) {
         const auto [ptr, ec] = std::to_chars(tmp.data(), tmp.data() + tmp.size(), *i);
         if (ec == std::errc{}) out.append(tmp.data(), ptr);
     } else if (const auto* f = std::get_if<f64>(&val.data)) {
-        append_float(out, *f);
+        AppendFloat(out, *f);
     } else if (const auto* s = std::get_if<Str>(&val.data)) {
-        append_escaped_toml_string(out, *s);
+        AppendEscapedTomlString(out, *s);
     } else if (const auto* arr = std::get_if<Array>(&val.data)) {
         out.push_back('[');
         for (usize idx = 0u; idx < arr->size(); ++idx) {
             if (idx > 0u) out += ", ";
-            append_inline_value(out, (*arr)[idx]);
+            AppendInlineValue(out, (*arr)[idx]);
         }
         out.push_back(']');
     } else if (const auto* tbl = std::get_if<Table>(&val.data)) {
-        append_inline_table(out, *tbl);
+        AppendInlineTable(out, *tbl);
     }
 }
 
-void append_table_sections(Str& out, const Table& table, StrView prefix) {
+void AppendTableSections(Str& out, const Table& table, StrView prefix) {
     bool wrote_scalar = false;
     for (const auto& [k, v] : table.entries) {
-        if (v.is_table()) continue;
-        append_key(out, k);
+        if (v.IsTable()) continue;
+        AppendKey(out, k);
         out += " = ";
-        append_inline_value(out, v);
+        AppendInlineValue(out, v);
         out.push_back('\n');
         wrote_scalar = true;
     }
 
     for (const auto& [k, v] : table.entries) {
-        const Table* sub = v.as_table();
+        const Table* sub = v.AsTable();
         if (sub == nullptr) continue;
         if (wrote_scalar || !out.empty()) out.push_back('\n');
         Str header;
@@ -152,21 +152,21 @@ void append_table_sections(Str& out, const Table& table, StrView prefix) {
             header.append(prefix);
             header.push_back('.');
         }
-        append_key(header, k);
+        AppendKey(header, k);
         out.push_back('[');
         out.append(header);
         out += "]\n";
-        append_table_sections(out, *sub, header);
+        AppendTableSections(out, *sub, header);
         wrote_scalar = true;
     }
 }
 
 } // namespace
 
-Str serialize(const Table& table) {
+Str Serialize(const Table& table) {
     Str out;
     out.reserve(kDefaultReserveBytes);
-    append_table_sections(out, table, StrView{});
+    AppendTableSections(out, table, StrView{});
     return out;
 }
 

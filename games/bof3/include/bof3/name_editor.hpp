@@ -36,12 +36,12 @@ struct NameEditor {
     std::vector<Glyph> draft;
     usize row{}, column{}, slot{};
 
-    void reset(std::span<const Glyph> initial) {
+    void Reset(std::span<const Glyph> initial) {
         draft.assign(initial.begin(), initial.end());
         row = column = slot = 0;
     }
 
-    [[nodiscard]] Effects advance(const Grid& grid, std::span<const Glyph> fallback, Input input) noexcept {
+    [[nodiscard]] Effects Advance(const Grid& grid, std::span<const Glyph> fallback, Input input) noexcept {
         Effects effects;
         if (grid.columns == 0 || grid.cells.size() % grid.columns || grid.command_width >= grid.columns ||
             row >= grid.cells.size() / grid.columns || column >= grid.columns || slot >= draft.size() ||
@@ -49,20 +49,20 @@ struct NameEditor {
             return effects;
 
         if (input.up || input.down || input.left || input.right) {
-            move(grid, input);
+            Move(grid, input);
             effects.movement = Cue::Move;
         }
-        if (input.choose) choose(grid.cells[row * grid.columns + column], effects);
+        if (input.choose) Choose(grid.cells[row * grid.columns + column], effects);
 
         if (input.next || input.back) {
-            if (shift(input.next)) effects.edit = Cue::Shift;
+            if (Shift(input.next)) effects.edit = Cue::Shift;
         } else if (input.erase) {
-            if (slot && (draft[slot] == blank || draft[slot] == 0)) --slot;
-            draft[slot] = blank;
+            if (slot && (draft[slot] == kBlank || draft[slot] == 0)) --slot;
+            draft[slot] = kBlank;
             effects.changed = true;
             effects.edit = Cue::Delete;
         } else if (input.start || effects.press_start) {
-            const auto used = std::ranges::find_if(std::views::reverse(draft), [](Glyph g) { return g != blank; });
+            const auto used = std::ranges::find_if(std::views::reverse(draft), [](Glyph g) { return g != kBlank; });
             if (used == draft.rend()) {
                 std::ranges::copy(fallback, draft.begin());
             } else {
@@ -76,9 +76,9 @@ struct NameEditor {
 
 private:
     enum class Key : Glyph { Hole, Next, Back, Quit, Start, Alternate };
-    static constexpr Glyph blank = 0xff;
+    static constexpr Glyph kBlank = 0xff;
 
-    void move(const Grid& grid, Input input) noexcept {
+    void Move(const Grid& grid, Input input) noexcept {
         const auto cell = [&]() { return static_cast<Key>(grid.cells[row * grid.columns + column]); };
         const bool vertical = input.up || input.down;
         const bool reverse = vertical ? input.up : input.left;
@@ -98,7 +98,7 @@ private:
         }
     }
 
-    bool shift(bool forward) noexcept {
+    bool Shift(bool forward) noexcept {
         if (forward) {
             if (slot + 1 == draft.size()) return false;
             ++slot;
@@ -109,13 +109,13 @@ private:
         return true;
     }
 
-    void choose(Glyph glyph, Effects& effects) noexcept {
+    void Choose(Glyph glyph, Effects& effects) noexcept {
         const auto key = static_cast<Key>(glyph);
         effects.selection = Cue::Pick;
         switch (key) {
         case Key::Next:
         case Key::Back:
-            if (!shift(key == Key::Next)) effects.selection = Cue::Blocked;
+            if (!Shift(key == Key::Next)) effects.selection = Cue::Blocked;
             break;
         case Key::Quit:
             effects.quit = true;
@@ -127,7 +127,7 @@ private:
         default:
             draft[slot] = glyph;
             effects.changed = true;
-            shift(true);
+            Shift(true);
             break;
         }
     }

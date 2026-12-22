@@ -15,7 +15,7 @@ using namespace core;
 
 namespace fs = std::filesystem;
 
-[[nodiscard]] Str read_file_text(const fs::path& path) {
+[[nodiscard]] Str ReadFileText(const fs::path& path) {
     std::ifstream in(path);
     REQUIRE_MESSAGE(in.good(), path.string());
     std::ostringstream ss;
@@ -30,7 +30,7 @@ struct UIAssetBundle {
     std::vector<std::pair<Str, Str>> screens;
 };
 
-[[nodiscard]] UIAssetBundle load_ui_bundle() {
+[[nodiscard]] UIAssetBundle LoadUiBundle() {
     UIAssetBundle bundle;
     const fs::path root{BOF3_UI_DIR};
     for (const auto& subdir : {"styles", "components", "screens"}) {
@@ -39,7 +39,7 @@ struct UIAssetBundle {
         for (const auto& entry : fs::directory_iterator(dir)) {
             if (!entry.is_regular_file()) continue;
             const Str rel = Str{subdir} + "/" + entry.path().filename().string();
-            const Str text = read_file_text(entry.path());
+            const Str text = ReadFileText(entry.path());
             bundle.all_rel_paths.push_back(rel);
             if (StrView{subdir} == "styles") bundle.styles.emplace_back(rel, text);
             if (StrView{subdir} == "components") bundle.components.emplace_back(rel, text);
@@ -50,42 +50,42 @@ struct UIAssetBundle {
 }
 
 TEST_CASE("bof3_ui_screens: validates all RCSS stylesheets, components, and screens") {
-    const UIAssetBundle bundle = load_ui_bundle();
+    const UIAssetBundle bundle = LoadUiBundle();
     CHECK(bundle.styles.size() == 4u);
     CHECK(bundle.components.size() == 8u);
     CHECK(bundle.screens.size() == 7u);
 
     for (const auto& [path, text] : bundle.styles) {
         const bool token_only = path.ends_with("components.rcss");
-        const UIValidationReport report = UIScreenValidator::validate_rcss(path, text, token_only);
-        CHECK_MESSAGE(report.ok(), path, ": ", report.errors.empty() ? "" : report.errors[0]);
+        const UIValidationReport report = UIScreenValidator::ValidateRcss(path, text, token_only);
+        CHECK_MESSAGE(report.Ok(), path, ": ", report.errors.empty() ? "" : report.errors[0]);
     }
     for (const auto& [path, text] : bundle.components) {
-        const UIValidationReport report = UIScreenValidator::validate_rml(path, text, bundle.all_rel_paths, false);
-        CHECK_MESSAGE(report.ok(), path, ": ", report.errors.empty() ? "" : report.errors[0]);
+        const UIValidationReport report = UIScreenValidator::ValidateRml(path, text, bundle.all_rel_paths, false);
+        CHECK_MESSAGE(report.Ok(), path, ": ", report.errors.empty() ? "" : report.errors[0]);
     }
     for (const auto& [path, text] : bundle.screens) {
-        const UIValidationReport report = UIScreenValidator::validate_rml(path, text, bundle.all_rel_paths, true);
-        CHECK_MESSAGE(report.ok(), path, ": ", report.errors.empty() ? "" : report.errors[0]);
+        const UIValidationReport report = UIScreenValidator::ValidateRml(path, text, bundle.all_rel_paths, true);
+        CHECK_MESSAGE(report.Ok(), path, ": ", report.errors.empty() ? "" : report.errors[0]);
     }
 }
 
 TEST_CASE("bof3_ui_screens: validator rejects malformed RML, bad href, and raw tokens") {
     const std::vector<Str> empty_assets;
     const UIValidationReport bad_xml =
-        UIScreenValidator::validate_rml("screens/bad.rml", "<rml><body><div></span></body></rml>", empty_assets, true);
-    CHECK(!bad_xml.ok());
+        UIScreenValidator::ValidateRml("screens/bad.rml", "<rml><body><div></span></body></rml>", empty_assets, true);
+    CHECK(!bad_xml.Ok());
 
-    const UIValidationReport bad_href = UIScreenValidator::validate_rml(
+    const UIValidationReport bad_href = UIScreenValidator::ValidateRml(
         "screens/bad.rml",
         "<rml><head><link type=\"text/rcss\" href=\"../styles/missing.rcss\" /></head>"
         "<body data-model=\"bof3_ui\" nav-up=\"a\" nav-down=\"a\" nav-left=\"a\" nav-right=\"a\"></body></rml>",
         empty_assets, true);
-    CHECK(!bad_href.ok());
+    CHECK(!bad_href.Ok());
 
     const UIValidationReport bad_rcss =
-        UIScreenValidator::validate_rcss("styles/components.rcss", ".x { color: #ff0000; width: 10px; }", true);
-    CHECK(!bad_rcss.ok());
+        UIScreenValidator::ValidateRcss("styles/components.rcss", ".x { color: #ff0000; width: 10px; }", true);
+    CHECK(!bad_rcss.Ok());
     CHECK(bad_rcss.errors.size() >= 3u);
 }
 
@@ -107,30 +107,30 @@ TEST_CASE("bof3_ui_screens: unbounded rosters and dirty-only ViewModel syncing")
     for (u32 i = 0u; i < 8u; ++i) {
         genes.push_back(DragonGeneSlotView{.name = "Gene", .ap_cost = static_cast<i64>(i + 1u), .equipped = i < 2u});
     }
-    vm.set_party(std::move(party));
-    vm.set_enemies(std::move(enemies));
-    vm.set_boss(
+    vm.SetParty(std::move(party));
+    vm.SetEnemies(std::move(enemies));
+    vm.SetBoss(
         BossPhaseBarView{.active = true, .name = "Archon", .phase = 2u, .phase_total = 4u, .hp = 2500, .max_hp = 5000});
-    vm.set_dragon_genes(std::move(genes));
-    vm.set_save_slots({SaveSlotDiffView{.index = 1u, .label = "Slot A", .area_name = "Plains", .mod_diff_count = 3u}});
-    vm.set_mods({ModEntryView{.name = "Textures", .version = "1.0.0", .enabled = true}});
-    CHECK(vm.party_count() == 12u);
-    CHECK(vm.enemy_count() == 10u);
-    CHECK(vm.dragon_gene_count() == 8u);
+    vm.SetDragonGenes(std::move(genes));
+    vm.SetSaveSlots({SaveSlotDiffView{.index = 1u, .label = "Slot A", .area_name = "Plains", .mod_diff_count = 3u}});
+    vm.SetMods({ModEntryView{.name = "Textures", .version = "1.0.0", .enabled = true}});
+    CHECK(vm.PartyCount() == 12u);
+    CHECK(vm.EnemyCount() == 10u);
+    CHECK(vm.DragonGeneCount() == 8u);
 
     client::RmlUiBackend backend;
-    const usize first_sync = vm.sync_dirty_to(backend);
+    const usize first_sync = vm.SyncDirtyTo(backend);
     CHECK(first_sync > 0u);
-    CHECK(!vm.is_dirty());
-    CHECK(vm.sync_dirty_to(backend) == 0u);
+    CHECK(!vm.IsDirty());
+    CHECK(vm.SyncDirtyTo(backend) == 0u);
 
-    vm.set_theme(Bof3UITheme::Classic);
-    CHECK(vm.sync_dirty_to(backend) == 2u);
-    CHECK(vm.sync_dirty_to(backend) == 0u);
+    vm.SetTheme(Bof3UITheme::Classic);
+    CHECK(vm.SyncDirtyTo(backend) == 2u);
+    CHECK(vm.SyncDirtyTo(backend) == 0u);
 }
 
 TEST_CASE("bof3_ui_screens: live theme switching and RmlUi/NativeOverlay hot-swap") {
-    const UIAssetBundle bundle = load_ui_bundle();
+    const UIAssetBundle bundle = LoadUiBundle();
     const auto find_screen_text = [&bundle](StrView filename) -> Str {
         for (const auto& [path, text] : bundle.screens) {
             if (path.ends_with(filename)) return text;
@@ -139,41 +139,41 @@ TEST_CASE("bof3_ui_screens: live theme switching and RmlUi/NativeOverlay hot-swa
     };
 
     Bof3UISystem ui;
-    ui.register_screen(
+    ui.RegisterScreen(
         UIScreenSource{.screen = Bof3UIScreen::BattleHud, .rml_markup = find_screen_text("battle_hud.rml")});
-    ui.register_screen(UIScreenSource{.screen = Bof3UIScreen::SettingsAndMods,
-                                      .rml_markup = find_screen_text("settings_and_mods.rml")});
-    REQUIRE(ui.set_active_screen(Bof3UIScreen::BattleHud));
+    ui.RegisterScreen(UIScreenSource{.screen = Bof3UIScreen::SettingsAndMods,
+                                     .rml_markup = find_screen_text("settings_and_mods.rml")});
+    REQUIRE(ui.SetActiveScreen(Bof3UIScreen::BattleHud));
 
     client::RmlUiBackend rml;
     client::NativeOverlayBackend overlay;
     core::VirtualArena arena;
     client::ArenaUIDrawList draw_list(arena, 256u);
 
-    ui.attach_backend(&rml);
-    CHECK(ui.push_notification(client::NotificationRequest{
+    ui.AttachBackend(&rml);
+    CHECK(ui.PushNotification(client::NotificationRequest{
               .severity = client::NotificationSeverity::Achievement,
               .title = "Phase Clear",
               .ttl_sec = 5.0f,
           }) != 0u);
-    (void)ui.sync_and_update(1.0f / 60.0f);
-    draw_list.reset();
-    CHECK(ui.render(client::UIRenderTarget{.draw_list = &draw_list}) >= 2u);
+    (void)ui.SyncAndUpdate(1.0f / 60.0f);
+    draw_list.Reset();
+    CHECK(ui.Render(client::UIRenderTarget{.draw_list = &draw_list}) >= 2u);
 
-    ui.set_theme(Bof3UITheme::Classic);
-    CHECK(ui.theme() == Bof3UITheme::Classic);
-    CHECK(bof3_theme_label(ui.theme()) == "bof3.classic");
+    ui.SetTheme(Bof3UITheme::Classic);
+    CHECK(ui.Theme() == Bof3UITheme::Classic);
+    CHECK(Bof3ThemeLabel(ui.Theme()) == "bof3.classic");
 
     // Hot-swap live to NativeOverlayBackend and verify notifications/theme remain coherent.
-    ui.attach_backend(&overlay);
-    CHECK(ui.active_screen() == Bof3UIScreen::BattleHud);
-    CHECK(overlay.mounted_count() == 1u);
-    CHECK(ui.set_active_screen(Bof3UIScreen::SettingsAndMods));
-    draw_list.reset();
-    CHECK(ui.render(client::UIRenderTarget{.draw_list = &draw_list}) >= 1u);
+    ui.AttachBackend(&overlay);
+    CHECK(ui.ActiveScreen() == Bof3UIScreen::BattleHud);
+    CHECK(overlay.MountedCount() == 1u);
+    CHECK(ui.SetActiveScreen(Bof3UIScreen::SettingsAndMods));
+    draw_list.Reset();
+    CHECK(ui.Render(client::UIRenderTarget{.draw_list = &draw_list}) >= 1u);
 
-    CHECK(ui.handle_input(client::UIInputEvent::gamepad_button(1u, true)));
-    CHECK(ui.notifications().empty());
+    CHECK(ui.HandleInput(client::UIInputEvent::GamepadButton(1u, true)));
+    CHECK(ui.Notifications().empty());
 }
 
 } // namespace

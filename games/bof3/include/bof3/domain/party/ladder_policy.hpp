@@ -26,22 +26,22 @@ struct PartyLadder {
 
     Rules rules{};
 
-    void (*ascend)(Rules, Up, const Effects&) = &party_ladder::ascend_step;
-    void (*descend)(const Rules&, Down, const Effects&) = &party_ladder::descend_step;
-    ClimbInput (*follower_action)(const Rules&, FollowerGuide) noexcept = &party_ladder::follower_action_step;
-    void (*grab)(Rules, const ClimbEffects&) = &party_ladder::grab_step;
-    void (*mount_approach_begin)(const Rules&, const ClimbEffects&) = &party_ladder::mount_approach_begin_step;
-    bool (*mount_approach)(Rules, const ClimbEffects&) = &party_ladder::mount_approach_step;
-    bool (*mount_turn)(Rules, const ClimbEffects&) = &party_ladder::mount_turn_step;
-    bool (*mount_turn_wait)(Rules, const ClimbEffects&) = &party_ladder::mount_turn_wait_step;
-    bool (*mount_lower)(Rules, const ClimbEffects&) = &party_ladder::mount_lower_step;
-    void (*dismount_begin)(Rules, const ClimbEffects&) = &party_ladder::dismount_begin_step;
-    bool (*dismount_rise)(Rules, const ClimbEffects&) = &party_ladder::dismount_rise_step;
-    bool (*dismount_exit_begin)(const Rules&, const ClimbEffects&) = &party_ladder::dismount_exit_begin_step;
-    bool (*dismount_exit)(Rules, const ClimbEffects&) = &party_ladder::dismount_exit_step;
-    void (*climb_up)(Rules, const ClimbEffects&) = &party_ladder::climb_up_step;
-    void (*climb_down)(const Rules&, const ClimbEffects&) = &party_ladder::climb_down_step;
-    void (*jump_off)(Rules, const ClimbEffects&) = &party_ladder::jump_off_step;
+    void (*ascend)(Rules, Up, const Effects&) = &party_ladder::AscendStep;
+    void (*descend)(const Rules&, Down, const Effects&) = &party_ladder::DescendStep;
+    ClimbInput (*follower_action)(const Rules&, FollowerGuide) noexcept = &party_ladder::FollowerActionStep;
+    void (*grab)(Rules, const ClimbEffects&) = &party_ladder::GrabStep;
+    void (*mount_approach_begin)(const Rules&, const ClimbEffects&) = &party_ladder::MountApproachBeginStep;
+    bool (*mount_approach)(Rules, const ClimbEffects&) = &party_ladder::MountApproachStep;
+    bool (*mount_turn)(Rules, const ClimbEffects&) = &party_ladder::MountTurnStep;
+    bool (*mount_turn_wait)(Rules, const ClimbEffects&) = &party_ladder::MountTurnWaitStep;
+    bool (*mount_lower)(Rules, const ClimbEffects&) = &party_ladder::MountLowerStep;
+    void (*dismount_begin)(Rules, const ClimbEffects&) = &party_ladder::DismountBeginStep;
+    bool (*dismount_rise)(Rules, const ClimbEffects&) = &party_ladder::DismountRiseStep;
+    bool (*dismount_exit_begin)(const Rules&, const ClimbEffects&) = &party_ladder::DismountExitBeginStep;
+    bool (*dismount_exit)(Rules, const ClimbEffects&) = &party_ladder::DismountExitStep;
+    void (*climb_up)(Rules, const ClimbEffects&) = &party_ladder::ClimbUpStep;
+    void (*climb_down)(const Rules&, const ClimbEffects&) = &party_ladder::ClimbDownStep;
+    void (*jump_off)(Rules, const ClimbEffects&) = &party_ladder::JumpOffStep;
 
     void (*mount)(const PartyLadder&, MountPhase, const ClimbEffects&) = [](const PartyLadder& self, MountPhase phase,
                                                                             const ClimbEffects& fx) {
@@ -134,16 +134,16 @@ struct PartyLadder {
             }
         };
 
-    [[nodiscard]] bool mount_valid() const noexcept {
+    [[nodiscard]] bool MountValid() const noexcept {
         return grab && mount_approach_begin && mount_approach && mount_turn && mount_turn_wait && mount_lower;
     }
 
-    [[nodiscard]] bool dismount_valid() const noexcept {
+    [[nodiscard]] bool DismountValid() const noexcept {
         return dismount_begin && dismount_rise && dismount_exit_begin && dismount_exit;
     }
 
-    [[nodiscard]] bool valid() const noexcept {
-        return ascend && descend && follower_action && mount_valid() && dismount_valid() && climb_up && climb_down &&
+    [[nodiscard]] bool Valid() const noexcept {
+        return ascend && descend && follower_action && MountValid() && DismountValid() && climb_up && climb_down &&
                jump_off && mount && dismount && climb_ladder && climb;
     }
 };

@@ -21,7 +21,7 @@ struct Vitals {
         bool applied{};
     };
 
-    [[nodiscard]] static constexpr Result adjust(const Change& change) noexcept {
+    [[nodiscard]] static constexpr Result Adjust(const Change& change) noexcept {
         const auto [gauge, action, current, maximum, amount] = change;
         if (current < 0 || maximum < 0) return {current, false};
         // These field costs leave at least one point, even when the gauge started empty.
@@ -33,11 +33,11 @@ struct Vitals {
 
     // Restore clears the warning at exactly one quarter. Field regeneration
     // must pass the threshold before it can clear the same warning.
-    [[nodiscard]] static constexpr bool warning(Action action, i64 hp, i64 maximum) noexcept {
+    [[nodiscard]] static constexpr bool Warning(Action action, i64 hp, i64 maximum) noexcept {
         return action == Action::Restore ? hp < maximum / 4 : hp <= maximum / 4;
     }
 
-    [[nodiscard]] static constexpr u64 clear_bits(u64 status, u64 mask) noexcept { return status & ~mask; }
+    [[nodiscard]] static constexpr u64 ClearBits(u64 status, u64 mask) noexcept { return status & ~mask; }
 
     enum class Ailment : u8 { Poison, Confusion };
     struct FieldTick {
@@ -51,17 +51,17 @@ struct Vitals {
     };
 
     // A new condition starts its own timer. Poison repeats, confusion expires once.
-    [[nodiscard]] static constexpr FieldTick advance(Ailment effect, u64 remaining, bool start) noexcept {
-        constexpr u64 poison_period = 10;
+    [[nodiscard]] static constexpr FieldTick Advance(Ailment effect, u64 remaining, bool start) noexcept {
+        constexpr u64 kPoisonPeriod = 10;
         const bool poison = effect == Ailment::Poison;
-        if (start) return {poison ? poison_period : 40u, 0, false};
+        if (start) return {poison ? kPoisonPeriod : 40u, 0, false};
         if (!remaining) return {};
         if (remaining > 1) return {remaining - 1, 0, false};
-        return poison ? FieldTick{poison_period, 1, true} : FieldTick{0, 0, true};
+        return poison ? FieldTick{kPoisonPeriod, 1, true} : FieldTick{0, 0, true};
     }
 
     // Two copies of the same accessory grant a single recovery event.
-    [[nodiscard]] static constexpr i64 regeneration(const Equipment& gear) noexcept { return gear.copies ? 1 : 0; }
+    [[nodiscard]] static constexpr i64 Regeneration(const Equipment& gear) noexcept { return gear.copies ? 1 : 0; }
 
     struct FloorDamage {
         u64 hp, ap, status;
@@ -82,13 +82,13 @@ struct Vitals {
         return effect;
     };
 
-    decltype(&adjust) update{adjust};
-    decltype(&warning) low_hp{warning};
-    decltype(&clear_bits) clear{clear_bits};
-    decltype(&advance) field_tick{advance};
-    decltype(&regeneration) regenerate{regeneration};
+    decltype(&Adjust) update{Adjust};
+    decltype(&Warning) low_hp{Warning};
+    decltype(&ClearBits) clear{ClearBits};
+    decltype(&Advance) field_tick{Advance};
+    decltype(&Regeneration) regenerate{Regeneration};
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return update && low_hp && clear && field_tick && regenerate && hazard && floor_damage;
     }
 };

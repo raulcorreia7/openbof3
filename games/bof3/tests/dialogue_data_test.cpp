@@ -15,7 +15,7 @@ namespace {
 
 using namespace bof3;
 
-std::string read_fixture() {
+std::string ReadFixture() {
     const auto path = std::filesystem::path{TESTS_DIR} / "fixtures" / "dialogue.toml";
     std::ifstream file(path, std::ios::binary);
     REQUIRE(file.good());
@@ -24,18 +24,18 @@ std::string read_fixture() {
     return text.str();
 }
 
-void expect_error(std::string_view source, std::string_view fragment) {
+void ExpectError(std::string_view source, std::string_view fragment) {
     INFO(source);
-    const auto parsed = parse_dialogue(source);
+    const auto parsed = ParseDialogue(source);
     REQUIRE_MESSAGE(!parsed.has_value(), "expected parse failure");
     INFO(parsed.error());
     CHECK(parsed.error().find(fragment) != std::string::npos);
 }
 
 TEST_CASE("dialogue fixture parses into the typed story model") {
-    const auto story = parse_dialogue(read_fixture());
+    const auto story = ParseDialogue(ReadFixture());
     REQUIRE(story.has_value());
-    CHECK(validate(*story).empty());
+    CHECK(Validate(*story).empty());
     CHECK_EQ(story->id, "orchard_gate");
     CHECK_EQ(story->initial, "arrival");
     REQUIRE_EQ(story->nodes.size(), 6u);
@@ -140,7 +140,7 @@ TEST_CASE("dialogue fixture parses into the typed story model") {
 }
 
 TEST_CASE("dialogue parser supports every guarded condition and effect variant") {
-    constexpr std::string_view source = R"toml(
+    constexpr std::string_view kSource = R"toml(
 version = 1
 id = "ops"
 initial = "start"
@@ -180,7 +180,7 @@ kind = "end"
 ending = "ops.ending"
 )toml";
 
-    const auto story = parse_dialogue(source);
+    const auto story = ParseDialogue(kSource);
     REQUIRE(story.has_value());
     const auto* branch = std::get_if<DialogueBranch>(&story->nodes[0].body);
     REQUIRE(branch != nullptr);
@@ -197,13 +197,13 @@ ending = "ops.ending"
     CHECK_EQ(flag_false->key, "explicit_false");
     CHECK_FALSE(flag_false->value);
 
-    constexpr DialogueCompare compares[] = {
+    constexpr DialogueCompare kCompares[] = {
         DialogueCompare::Equal,   DialogueCompare::NotEqual,     DialogueCompare::Less, DialogueCompare::LessEqual,
         DialogueCompare::Greater, DialogueCompare::GreaterEqual, DialogueCompare::Equal};
     for (usize i = 0; i < 7u; ++i) {
         const auto* variable = std::get_if<DialogueVariableCondition>(&edge.conditions[2u + i]);
         REQUIRE(variable != nullptr);
-        CHECK(variable->compare == compares[i]);
+        CHECK(variable->compare == kCompares[i]);
         CHECK_EQ(variable->value, 1);
     }
     const auto* chapter_equal = std::get_if<DialogueChapterCondition>(&edge.conditions[9]);
@@ -250,146 +250,142 @@ TEST_CASE("dialogue parser rejects malformed schema, values and references") {
     };
     const auto one = [&root](std::string_view node) { return root("[[nodes]]\n" + std::string(node)); };
 
-    expect_error("version = ", "malformed TOML");
-    expect_error("version = 1\nversion = 1\nid = \"story\"\ninitial = \"start\"\nnodes = []\n", "malformed TOML");
-    expect_error("version = 2\nid = \"story\"\ninitial = \"start\"\nnodes = []\n",
-                 "unsupported dialogue schema version 2");
-    expect_error("id = \"story\"\ninitial = \"start\"\nnodes = []\n", "missing required key 'version'");
-    expect_error("version = \"1\"\nid = \"story\"\ninitial = \"start\"\nnodes = []\n", "expected an integer");
-    expect_error(root("extra = true\nnodes = []\n"), "unknown key 'extra'");
-    expect_error("version = 1\nid = 7\ninitial = \"start\"\nnodes = []\n", "dialogue.id: expected a string");
-    expect_error(root("nodes = \"none\"\n"), "dialogue.nodes: expected an array");
-    expect_error(root("nodes = [1]\n"), "dialogue.nodes[0]: expected a table");
-    expect_error(root("nodes = []\n"), "missing initial node");
-    expect_error("version = 1\nid = \"story\"\ninitial = \"\"\nnodes = []\n", "empty initial node");
-    expect_error("version = 1\nid = \"\"\ninitial = \"start\"\n[[nodes]]\nid = \"start\"\nkind = \"end\"\nending = "
-                 "\"end\"\n",
-                 "empty story id");
-    expect_error(root("[[nodes]]\nid = \"start\"\nkind = \"end\"\nending = \"end\"\n[[nodes]]\nid = \"start\"\nkind = "
-                      "\"end\"\nending = \"end\"\n"),
-                 "duplicate node id");
+    ExpectError("version = ", "malformed TOML");
+    ExpectError("version = 1\nversion = 1\nid = \"story\"\ninitial = \"start\"\nnodes = []\n", "malformed TOML");
+    ExpectError("version = 2\nid = \"story\"\ninitial = \"start\"\nnodes = []\n",
+                "unsupported dialogue schema version 2");
+    ExpectError("id = \"story\"\ninitial = \"start\"\nnodes = []\n", "missing required key 'version'");
+    ExpectError("version = \"1\"\nid = \"story\"\ninitial = \"start\"\nnodes = []\n", "expected an integer");
+    ExpectError(root("extra = true\nnodes = []\n"), "unknown key 'extra'");
+    ExpectError("version = 1\nid = 7\ninitial = \"start\"\nnodes = []\n", "dialogue.id: expected a string");
+    ExpectError(root("nodes = \"none\"\n"), "dialogue.nodes: expected an array");
+    ExpectError(root("nodes = [1]\n"), "dialogue.nodes[0]: expected a table");
+    ExpectError(root("nodes = []\n"), "missing initial node");
+    ExpectError("version = 1\nid = \"story\"\ninitial = \"\"\nnodes = []\n", "empty initial node");
+    ExpectError("version = 1\nid = \"\"\ninitial = \"start\"\n[[nodes]]\nid = \"start\"\nkind = \"end\"\nending = "
+                "\"end\"\n",
+                "empty story id");
+    ExpectError(root("[[nodes]]\nid = \"start\"\nkind = \"end\"\nending = \"end\"\n[[nodes]]\nid = \"start\"\nkind = "
+                     "\"end\"\nending = \"end\"\n"),
+                "duplicate node id");
 
-    expect_error(one("id = \"start\"\nkind = \"end\"\nending = \"end\"\nmusic = \"x\"\n"), "unknown key 'music'");
-    expect_error(one("id = \"start\"\nkind = 1\n"), "dialogue.nodes[0].kind: expected a string");
-    expect_error(one("id = \"start\"\nkind = \"dialogue\"\n"), "unknown node kind 'dialogue'");
-    expect_error(one("id = \"start\"\nkind = \"end\"\n"), "missing required key 'ending'");
-    expect_error(one("id = \"start\"\nkind = \"end\"\nending = \"\"\n"), "empty ending key");
-    expect_error(one("id = \"\"\nkind = \"end\"\nending = \"end\"\n"), "empty node id");
-    expect_error(one("id = \"start\"\nkind = \"line\"\ntext = 5\nnext = \"start\"\n"),
-                 "dialogue.nodes[0].text: expected a string");
-    expect_error(one("id = \"start\"\nkind = \"line\"\ntext = \"t\"\nnext = \"start\"\nspeaker = true\n"),
-                 "dialogue.nodes[0].speaker: expected a string");
-    expect_error(one("id = \"start\"\nkind = \"line\"\ntext = \"\"\nnext = \"start\"\n"), "empty text key");
-    expect_error(one("id = \"start\"\nkind = \"line\"\ntext = \"t\"\nnext = \"missing\"\n"), "missing target node");
-    expect_error(one("id = \"start\"\nkind = \"line\"\ntext = \"t\"\n"), "missing required key 'next'");
+    ExpectError(one("id = \"start\"\nkind = \"end\"\nending = \"end\"\nmusic = \"x\"\n"), "unknown key 'music'");
+    ExpectError(one("id = \"start\"\nkind = 1\n"), "dialogue.nodes[0].kind: expected a string");
+    ExpectError(one("id = \"start\"\nkind = \"dialogue\"\n"), "unknown node kind 'dialogue'");
+    ExpectError(one("id = \"start\"\nkind = \"end\"\n"), "missing required key 'ending'");
+    ExpectError(one("id = \"start\"\nkind = \"end\"\nending = \"\"\n"), "empty ending key");
+    ExpectError(one("id = \"\"\nkind = \"end\"\nending = \"end\"\n"), "empty node id");
+    ExpectError(one("id = \"start\"\nkind = \"line\"\ntext = 5\nnext = \"start\"\n"),
+                "dialogue.nodes[0].text: expected a string");
+    ExpectError(one("id = \"start\"\nkind = \"line\"\ntext = \"t\"\nnext = \"start\"\nspeaker = true\n"),
+                "dialogue.nodes[0].speaker: expected a string");
+    ExpectError(one("id = \"start\"\nkind = \"line\"\ntext = \"\"\nnext = \"start\"\n"), "empty text key");
+    ExpectError(one("id = \"start\"\nkind = \"line\"\ntext = \"t\"\nnext = \"missing\"\n"), "missing target node");
+    ExpectError(one("id = \"start\"\nkind = \"line\"\ntext = \"t\"\n"), "missing required key 'next'");
 
-    expect_error(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = \"none\"\n"),
-                 "dialogue.nodes[0].choices: expected an array");
-    expect_error(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [1]\n"),
-                 "dialogue.nodes[0].choices[0]: expected a table");
-    expect_error(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = []\n"), "empty choice list");
-    expect_error(one("id = \"start\"\nkind = \"choice\"\nchoices = []\n"), "missing required key 'prompt'");
-    expect_error(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [{ id = \"a\", text = \"t\", next = "
-                     "\"start\", icon = \"x\" }]\n"),
-                 "unknown key 'icon'");
-    expect_error(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [\n"
-                     "  { id = \"a\", text = \"t\", next = \"start\" },\n"
-                     "  { id = \"a\", text = \"t\", next = \"start\" },\n"
-                     "]\n"),
-                 "duplicate choice id");
-    expect_error(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [{ id = \"\", text = \"t\", next = "
-                     "\"start\" }]\n"),
-                 "empty choice id");
-    expect_error(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [{ id = \"a\", text = \"t\", next = "
-                     "\"nowhere\" }]\n"),
-                 "missing target node");
+    ExpectError(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = \"none\"\n"),
+                "dialogue.nodes[0].choices: expected an array");
+    ExpectError(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [1]\n"),
+                "dialogue.nodes[0].choices[0]: expected a table");
+    ExpectError(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = []\n"), "empty choice list");
+    ExpectError(one("id = \"start\"\nkind = \"choice\"\nchoices = []\n"), "missing required key 'prompt'");
+    ExpectError(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [{ id = \"a\", text = \"t\", next = "
+                    "\"start\", icon = \"x\" }]\n"),
+                "unknown key 'icon'");
+    ExpectError(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [\n"
+                    "  { id = \"a\", text = \"t\", next = \"start\" },\n"
+                    "  { id = \"a\", text = \"t\", next = \"start\" },\n"
+                    "]\n"),
+                "duplicate choice id");
+    ExpectError(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [{ id = \"\", text = \"t\", next = "
+                    "\"start\" }]\n"),
+                "empty choice id");
+    ExpectError(one("id = \"start\"\nkind = \"choice\"\nprompt = \"p\"\nchoices = [{ id = \"a\", text = \"t\", next = "
+                    "\"nowhere\" }]\n"),
+                "missing target node");
 
-    expect_error(one("id = \"start\"\nkind = \"branch\"\n"), "missing required key 'edges'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = \"none\"\n"),
-                 "dialogue.nodes[0].edges: expected an array");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [1]\n"),
-                 "dialogue.nodes[0].edges[0]: expected a table");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = []\n"), "empty branch");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", weight = 1 }]\n"),
-                 "unknown key 'weight'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"nowhere\" }]\n"), "missing target node");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ conditions = [] }]\n"),
-                 "missing required key 'target'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\n"), "missing required key 'edges'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = \"none\"\n"),
+                "dialogue.nodes[0].edges: expected an array");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [1]\n"),
+                "dialogue.nodes[0].edges[0]: expected a table");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = []\n"), "empty branch");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", weight = 1 }]\n"),
+                "unknown key 'weight'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"nowhere\" }]\n"), "missing target node");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ conditions = [] }]\n"),
+                "missing required key 'target'");
 
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = \"none\" }]\n"),
-                 "dialogue.nodes[0].edges[0].conditions: expected an array");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [1] }]\n"),
-                 "dialogue.nodes[0].edges[0].conditions[0]: expected a table");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [1] }]\n"),
-                 "dialogue.nodes[0].edges[0].effects[0]: expected a table");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ value = 1 }] "
-                     "}]\n"),
-                 "condition requires exactly one of 'flag', 'variable' or 'chapter'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = \"a\", "
-                     "chapter = 1 }] }]\n"),
-                 "condition requires exactly one of 'flag', 'variable' or 'chapter'");
-    expect_error(
-        one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ value = 1 }] }]\n"),
-        "effect requires exactly one of 'flag', 'variable' or 'chapter'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ flag = \"a\", "
-                     "chapter = 1 }] }]\n"),
-                 "effect requires exactly one of 'flag', 'variable' or 'chapter'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = \"none\" }]\n"),
+                "dialogue.nodes[0].edges[0].conditions: expected an array");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [1] }]\n"),
+                "dialogue.nodes[0].edges[0].conditions[0]: expected a table");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [1] }]\n"),
+                "dialogue.nodes[0].edges[0].effects[0]: expected a table");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ value = 1 }] "
+                    "}]\n"),
+                "condition requires exactly one of 'flag', 'variable' or 'chapter'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = \"a\", "
+                    "chapter = 1 }] }]\n"),
+                "condition requires exactly one of 'flag', 'variable' or 'chapter'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ value = 1 }] }]\n"),
+                "effect requires exactly one of 'flag', 'variable' or 'chapter'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ flag = \"a\", "
+                    "chapter = 1 }] }]\n"),
+                "effect requires exactly one of 'flag', 'variable' or 'chapter'");
 
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = \"a\", "
-                     "compare = \"equal\" }] }]\n"),
-                 "unknown key 'compare'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = 1 }] "
-                     "}]\n"),
-                 "expected a string");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = \"a\", "
-                     "value = 1 }] }]\n"),
-                 "expected a boolean");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = \"\" }] "
-                     "}]\n"),
-                 "empty condition or effect key");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
-                     "\"a\", compare = \"approx\", value = 1 }] }]\n"),
-                 "unknown comparison 'approx'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
-                     "\"a\", compare = 1, value = 1 }] }]\n"),
-                 "expected a string");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
-                     "\"a\", value = \"1\" }] }]\n"),
-                 "expected an integer");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
-                     "\"a\" }] }]\n"),
-                 "missing required key 'value'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
-                     "\"\", value = 1 }] }]\n"),
-                 "empty condition or effect key");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ chapter = "
-                     "\"1\" }] }]\n"),
-                 "expected an integer");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = \"a\", "
+                    "compare = \"equal\" }] }]\n"),
+                "unknown key 'compare'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = 1 }] "
+                    "}]\n"),
+                "expected a string");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = \"a\", "
+                    "value = 1 }] }]\n"),
+                "expected a boolean");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ flag = \"\" }] "
+                    "}]\n"),
+                "empty condition or effect key");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
+                    "\"a\", compare = \"approx\", value = 1 }] }]\n"),
+                "unknown comparison 'approx'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
+                    "\"a\", compare = 1, value = 1 }] }]\n"),
+                "expected a string");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
+                    "\"a\", value = \"1\" }] }]\n"),
+                "expected an integer");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
+                    "\"a\" }] }]\n"),
+                "missing required key 'value'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ variable = "
+                    "\"\", value = 1 }] }]\n"),
+                "empty condition or effect key");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", conditions = [{ chapter = "
+                    "\"1\" }] }]\n"),
+                "expected an integer");
 
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ flag = \"a\", "
-                     "value = true }] }]\n"),
-                 "unknown key 'value'");
-    expect_error(
-        one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ flag = \"a\", op = "
-            "\"flip\" }] }]\n"),
-        "unknown flag operation 'flip'");
-    expect_error(
-        one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ flag = \"a\", op = "
-            "1 }] }]\n"),
-        "expected a string");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ variable = \"a\", "
-                     "op = \"increment\", value = 1 }] }]\n"),
-                 "unknown variable operation 'increment'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ variable = \"a\" "
-                     "}] }]\n"),
-                 "missing required key 'value'");
-    expect_error(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ variable = \"\", "
-                     "value = 1 }] }]\n"),
-                 "empty condition or effect key");
-    expect_error(
-        one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ chapter = \"1\" }] "
-            "}]\n"),
-        "expected an integer");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ flag = \"a\", "
+                    "value = true }] }]\n"),
+                "unknown key 'value'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ flag = \"a\", op = "
+                    "\"flip\" }] }]\n"),
+                "unknown flag operation 'flip'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ flag = \"a\", op = "
+                    "1 }] }]\n"),
+                "expected a string");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ variable = \"a\", "
+                    "op = \"increment\", value = 1 }] }]\n"),
+                "unknown variable operation 'increment'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ variable = \"a\" "
+                    "}] }]\n"),
+                "missing required key 'value'");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ variable = \"\", "
+                    "value = 1 }] }]\n"),
+                "empty condition or effect key");
+    ExpectError(one("id = \"start\"\nkind = \"branch\"\nedges = [{ target = \"start\", effects = [{ chapter = \"1\" }] "
+                    "}]\n"),
+                "expected an integer");
 }
 
 TEST_CASE("dialogue parser accepts uncapped node and choice counts") {
@@ -425,7 +421,7 @@ kind = "end"
 ending = "wide.ending"
 )";
 
-    const auto story = parse_dialogue(source);
+    const auto story = ParseDialogue(source);
     REQUIRE(story.has_value());
     CHECK_EQ(story->nodes.size(), kNodes + 2u);
     const auto* menu = std::get_if<DialogueChoiceNode>(&story->nodes[0].body);

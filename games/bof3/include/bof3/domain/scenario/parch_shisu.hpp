@@ -10,7 +10,7 @@ struct ParchOps {
     void (*lose_ryu_adult_hp)(void* user, u16 amount){};
 };
 
-inline void step_parch_intro_fade(Host& h) noexcept {
+inline void StepParchIntroFade(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 10u:
         h.set_script(h.user);
@@ -39,9 +39,9 @@ inline void step_parch_intro_fade(Host& h) noexcept {
     }
 }
 
-inline void step_parch_intro(Host& h) noexcept {
+inline void StepParchIntro(Host& h) noexcept {
     if (h.cursor->sub_step >= 10u && h.cursor->sub_step <= 12u) {
-        step_parch_intro_fade(h);
+        StepParchIntroFade(h);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -74,7 +74,7 @@ inline void step_parch_intro(Host& h) noexcept {
     case 7u:
     case 14u:
         if (h.vars->bytes[0] == 3u) {
-            finish_script_and_reset(h, false);
+            FinishScriptAndReset(h, false);
         }
         break;
     default:
@@ -82,7 +82,7 @@ inline void step_parch_intro(Host& h) noexcept {
     }
 }
 
-inline void step_parch_fail_branch(Host& h, const ParchOps& ops) noexcept {
+inline void StepParchFailBranch(Host& h, const ParchOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 30u:
         h.set_area_draw_flags(h.user, kAreaDrawAll);
@@ -114,7 +114,7 @@ inline void step_parch_fail_branch(Host& h, const ParchOps& ops) noexcept {
     case 35u:
         if (h.vars->bytes[0] == 6u) {
             ops.lose_ryu_adult_hp(h.user, 0xFFFFu);
-            finish_script_and_reset(h, false);
+            FinishScriptAndReset(h, false);
         }
         break;
     default:
@@ -122,7 +122,7 @@ inline void step_parch_fail_branch(Host& h, const ParchOps& ops) noexcept {
     }
 }
 
-inline void step_parch_success_outro(Host& h) noexcept {
+inline void StepParchSuccessOutro(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 45u:
         if (h.game_request(h.user) != kRequestMessage) {
@@ -149,7 +149,7 @@ inline void step_parch_success_outro(Host& h) noexcept {
     case 48u:
         if (h.vars->bytes[0] == 0x0Au) {
             h.set_flag(h.user, 0x0Cu);
-            finish_script_and_reset(h, false);
+            FinishScriptAndReset(h, false);
         }
         break;
     default:
@@ -157,9 +157,9 @@ inline void step_parch_success_outro(Host& h) noexcept {
     }
 }
 
-inline void step_parch_success_branch(Host& h) noexcept {
+inline void StepParchSuccessBranch(Host& h) noexcept {
     if (h.cursor->sub_step >= 45u) {
-        step_parch_success_outro(h);
+        StepParchSuccessOutro(h);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -188,14 +188,14 @@ inline void step_parch_success_branch(Host& h) noexcept {
         }
         break;
     case 44u:
-        wait_message(h, kMsgParchOutro, 45u);
+        WaitMessage(h, kMsgParchOutro, 45u);
         break;
     default:
         break;
     }
 }
 
-inline void step_parch_shisu(Host& h, const ParchOps& ops) noexcept {
+inline void StepParchShisu(Host& h, const ParchOps& ops) noexcept {
     if (h.cursor->sub_step == 20u) {
         if (h.game_request(h.user) != kRequestIdle) {
             return;
@@ -213,11 +213,11 @@ inline void step_parch_shisu(Host& h, const ParchOps& ops) noexcept {
         return;
     }
     if (h.cursor->sub_step < 20u) {
-        step_parch_intro(h);
+        StepParchIntro(h);
     } else if (h.cursor->sub_step < 40u) {
-        step_parch_fail_branch(h, ops);
+        StepParchFailBranch(h, ops);
     } else {
-        step_parch_success_branch(h);
+        StepParchSuccessBranch(h);
     }
 }
 

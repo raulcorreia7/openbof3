@@ -51,14 +51,14 @@ struct BattleRewards {
     // Optional ceiling semantics preserve the pinned `raised < limit` check
     // without subtracting from the limit. Additions saturate at 64 bits.
     bool (*exp_fits)(ExpInput) noexcept = [](ExpInput input) noexcept {
-        const auto raised = saturating_add(input.current, input.gain);
+        const auto raised = SaturatingAdd(input.current, input.gain);
         return !input.limit || raised < *input.limit;
     };
     i64 (*exp_added)(ExpValue) noexcept = [](ExpValue input) noexcept {
-        return saturating_add(input.current, input.gain);
+        return SaturatingAdd(input.current, input.gain);
     };
     i64 (*exp_clamped)(ExpInput) noexcept = [](ExpInput input) noexcept {
-        const auto raised = saturating_add(input.current, input.gain);
+        const auto raised = SaturatingAdd(input.current, input.gain);
         if (!input.limit) return raised;
         return raised < *input.limit ? raised : *input.limit;
     };
@@ -98,7 +98,7 @@ struct BattleRewards {
         return result;
     };
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return exp_recipient && exp_fits && exp_added && exp_clamped && character_slot && wrap_target &&
                pick_top_level_enemy;
     }

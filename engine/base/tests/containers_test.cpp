@@ -30,17 +30,17 @@ struct DoorValidator {
 TEST_CASE("containers: SmallVector inline, heap spill, erase, and non-trivial types") {
     core::SmallVector<std::string, 3> vec;
     CHECK(vec.empty());
-    CHECK(vec.is_inline());
+    CHECK(vec.IsInline());
     CHECK(vec.capacity() == 3u);
     vec.push_back("one");
     vec.emplace_back("two");
     vec.push_back("three");
-    CHECK(vec.is_inline());
+    CHECK(vec.IsInline());
     CHECK(vec.size() == 3u);
 
     // Spill onto heap.
     vec.push_back("four");
-    CHECK_FALSE(vec.is_inline());
+    CHECK_FALSE(vec.IsInline());
     CHECK(vec.size() == 4u);
     CHECK(vec.front() == "one");
     CHECK(vec.back() == "four");
@@ -60,19 +60,19 @@ TEST_CASE("containers: SmallVector inline, heap spill, erase, and non-trivial ty
     // Re-assign moved-from vector to verify it remains reusable.
     moved.clear();
     CHECK(moved.empty());
-    CHECK(moved.max_size() > 1000u);
+    CHECK(moved.MaxSize() > 1000u);
 }
 
 TEST_CASE("containers: FixedVector zero-heap contract") {
     core::FixedVector<std::string, 3> vec;
     CHECK(vec.empty());
     CHECK(vec.capacity() == 3u);
-    CHECK(vec.max_size() == 3u);
-    CHECK(vec.try_push_back("a"));
-    CHECK(vec.try_emplace_back("b") != nullptr);
-    CHECK(vec.try_push_back("c"));
-    CHECK(vec.full());
-    CHECK_FALSE(vec.try_push_back("d"));
+    CHECK(vec.MaxSize() == 3u);
+    CHECK(vec.TryPushBack("a"));
+    CHECK(vec.TryEmplaceBack("b") != nullptr);
+    CHECK(vec.TryPushBack("c"));
+    CHECK(vec.Full());
+    CHECK_FALSE(vec.TryPushBack("d"));
     CHECK(vec.size() == 3u);
 
     vec.erase(vec.begin() + 1);
@@ -89,13 +89,13 @@ TEST_CASE("containers: RingBuffer wraparound, overwrite, and iteration") {
     core::RingBuffer<i32, 3> rb;
     CHECK(rb.empty());
     CHECK(rb.capacity() == 3u);
-    CHECK(rb.try_push_back(1));
-    CHECK(rb.try_push_back(2));
-    CHECK(rb.try_push_back(3));
-    CHECK(rb.full());
-    CHECK_FALSE(rb.try_push_back(4));
+    CHECK(rb.TryPushBack(1));
+    CHECK(rb.TryPushBack(2));
+    CHECK(rb.TryPushBack(3));
+    CHECK(rb.Full());
+    CHECK_FALSE(rb.TryPushBack(4));
 
-    rb.push_overwrite(4);
+    rb.PushOverwrite(4);
     CHECK(rb.size() == 3u);
     CHECK(rb.front() == 2);
     CHECK(rb.back() == 4);
@@ -104,7 +104,7 @@ TEST_CASE("containers: RingBuffer wraparound, overwrite, and iteration") {
     for (const i32 v : rb) collected.push_back(v);
     CHECK(collected == std::vector<i32>{2, 3, 4});
 
-    rb.pop_front();
+    rb.PopFront();
     CHECK(rb.front() == 3);
     rb.clear();
     CHECK(rb.empty());
@@ -113,51 +113,51 @@ TEST_CASE("containers: RingBuffer wraparound, overwrite, and iteration") {
 TEST_CASE("containers: BitSet ops, popcount, and bit iteration") {
     core::BitSet bits(130u, false);
     CHECK(bits.size() == 130u);
-    CHECK(bits.none());
-    CHECK_FALSE(bits.any());
+    CHECK(bits.None());
+    CHECK_FALSE(bits.Any());
 
-    bits.set(0u);
-    bits.set(63u);
-    bits.set(64u);
-    bits.set(129u);
+    bits.Set(0u);
+    bits.Set(63u);
+    bits.Set(64u);
+    bits.Set(129u);
     CHECK(bits.contains(64u));
     CHECK_FALSE(bits.contains(65u));
     CHECK_FALSE(bits.contains(999u));
-    CHECK(bits.count() == 4u);
+    CHECK(bits.Count() == 4u);
 
     std::vector<usize> set_indices;
     for (const usize idx : bits) set_indices.push_back(idx);
     CHECK(set_indices == std::vector<usize>{0u, 63u, 64u, 129u});
 
-    bits.flip(63u);
-    CHECK_FALSE(bits.test(63u));
-    bits.reset(0u);
-    CHECK(bits.count() == 2u);
+    bits.Flip(63u);
+    CHECK_FALSE(bits.Test(63u));
+    bits.Reset(0u);
+    CHECK(bits.Count() == 2u);
 
     core::DynamicBitSet other(130u, true);
-    CHECK(other.all());
+    CHECK(other.All());
     other &= bits;
     CHECK(other == bits);
-    other.reset();
-    CHECK(other.none());
+    other.Reset();
+    CHECK(other.None());
 }
 
 TEST_CASE("containers: StateMachine validated explicit transitions") {
     core::StateMachine<DoorState, DoorValidator> fsm{DoorState::Closed};
-    CHECK(fsm.state() == DoorState::Closed);
-    CHECK(fsm.transition_count() == 0u);
-    CHECK_FALSE(fsm.can_transition(DoorState::Open));
-    CHECK_FALSE(fsm.transition_to(DoorState::Open));
-    CHECK(fsm.state() == DoorState::Closed);
+    CHECK(fsm.State() == DoorState::Closed);
+    CHECK(fsm.TransitionCount() == 0u);
+    CHECK_FALSE(fsm.CanTransition(DoorState::Open));
+    CHECK_FALSE(fsm.TransitionTo(DoorState::Open));
+    CHECK(fsm.State() == DoorState::Closed);
 
-    REQUIRE(fsm.transition_to(DoorState::Opening));
-    CHECK(fsm.previous() == DoorState::Closed);
-    CHECK(fsm.state() == DoorState::Opening);
-    CHECK(fsm.transition_count() == 1u);
+    REQUIRE(fsm.TransitionTo(DoorState::Opening));
+    CHECK(fsm.Previous() == DoorState::Closed);
+    CHECK(fsm.State() == DoorState::Opening);
+    CHECK(fsm.TransitionCount() == 1u);
 
-    fsm.reset(DoorState::Closed);
-    CHECK(fsm.state() == DoorState::Closed);
-    CHECK(fsm.transition_count() == 0u);
+    fsm.Reset(DoorState::Closed);
+    CHECK(fsm.State() == DoorState::Closed);
+    CHECK(fsm.TransitionCount() == 0u);
 }
 
 TEST_CASE("containers: promoted SlotPool, SPSCRingBuffer, BoundedLRUCache, StringMap, Arena, TLSFPool") {
@@ -201,17 +201,17 @@ TEST_CASE("containers: promoted SlotPool, SPSCRingBuffer, BoundedLRUCache, Strin
 
     core::InlineArena<256> arena;
     CHECK(arena.empty());
-    CHECK(arena.alloc<i32>(4) != nullptr);
+    CHECK(arena.Alloc<i32>(4) != nullptr);
     CHECK(arena.size() > 0u);
     arena.clear();
     CHECK(arena.empty());
 
     core::TLSFPool tlsf{4096u};
     CHECK(tlsf.empty());
-    void* p = tlsf.alloc(128u);
+    void* p = tlsf.Alloc(128u);
     REQUIRE(p != nullptr);
     CHECK(tlsf.size() == 1u);
-    tlsf.free(p);
+    tlsf.Free(p);
     CHECK(tlsf.empty());
 }
 

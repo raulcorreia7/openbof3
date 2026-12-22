@@ -3,133 +3,133 @@
 namespace sim {
 namespace {
 
-void push_entity(lua_State* state, entt::entity entity) {
+void PushEntity(lua_State* state, entt::entity entity) {
     lua_pushnumber(state, static_cast<f64>(entt::to_integral(entity)));
 }
 
-StrID optional_slot(lua_State* state, int index) {
-    return lua_isnoneornil(state, index) ? StrID{} : StrID{checked_name(state, index)};
+StrID OptionalSlot(lua_State* state, int index) {
+    return lua_isnoneornil(state, index) ? StrID{} : StrID{CheckedName(state, index)};
 }
 
-int ecs_create(lua_State* L) {
-    auto* host = get_host(L);
-    push_entity(L, host->pending ? host->pending->create() : host->world.registry().create());
+int EcsCreate(lua_State* l) {
+    auto* host = GetHost(l);
+    PushEntity(l, host->pending ? host->pending->Create() : host->world.Registry().create());
     return 1;
 }
 
-int ecs_destroy(lua_State* L) {
-    auto* host = get_host(L);
-    const entt::entity e = check_entity(L, 1);
-    if (host->valid(e)) {
+int EcsDestroy(lua_State* l) {
+    auto* host = GetHost(l);
+    const entt::entity e = CheckEntity(l, 1);
+    if (host->Valid(e)) {
         if (host->pending)
             host->pending->destroy(e);
         else
-            host->world.registry().destroy(e);
+            host->world.Registry().destroy(e);
     }
     return 0;
 }
 
-int ecs_valid(lua_State* L) {
-    auto* host = get_host(L);
-    lua_pushboolean(L, host->valid(check_entity(L, 1)) ? 1 : 0);
+int EcsValid(lua_State* l) {
+    auto* host = GetHost(l);
+    lua_pushboolean(l, host->Valid(CheckEntity(l, 1)) ? 1 : 0);
     return 1;
 }
 
-int ecs_set_transform(lua_State* L) {
-    auto* host = get_host(L);
-    const entt::entity e = check_entity(L, 1);
-    const f32* v = luaL_checkvector(L, 2);
-    if (!finite_vector(v)) luaL_error(L, "Transform position must be finite");
-    if (host->valid(e)) {
+int EcsSetTransform(lua_State* l) {
+    auto* host = GetHost(l);
+    const entt::entity e = CheckEntity(l, 1);
+    const f32* v = luaL_checkvector(l, 2);
+    if (!FiniteVector(v)) luaL_error(l, "Transform position must be finite");
+    if (host->Valid(e)) {
         const Vec3 position{v[0], v[1], v[2]};
         if (host->pending)
-            host->pending->move(e, position);
+            host->pending->Move(e, position);
         else
-            host->world.registry().emplace_or_replace<Transform>(e, Transform{position});
+            host->world.Registry().emplace_or_replace<Transform>(e, Transform{position});
     }
     return 0;
 }
 
-int ecs_get_transform(lua_State* L) {
-    auto* host = get_host(L);
-    const entt::entity e = check_entity(L, 1);
-    if (host->valid(e)) {
+int EcsGetTransform(lua_State* l) {
+    auto* host = GetHost(l);
+    const entt::entity e = CheckEntity(l, 1);
+    if (host->Valid(e)) {
         if (const auto* tr =
-                host->pending ? host->pending->transform(e) : host->world.registry().try_get<Transform>(e)) {
-            lua_pushvector(L, tr->position.x, tr->position.y, tr->position.z);
+                host->pending ? host->pending->transform(e) : host->world.Registry().try_get<Transform>(e)) {
+            lua_pushvector(l, tr->position.x, tr->position.y, tr->position.z);
             return 1;
         }
     }
-    lua_pushnil(L);
+    lua_pushnil(l);
     return 1;
 }
 
-int ecs_set_relation(lua_State* L) {
-    auto* host = get_host(L);
-    const entt::entity src = check_entity(L, 1);
-    const StrView rel = checked_name(L, 2);
-    const entt::entity tgt = check_entity(L, 3);
-    const auto slot = optional_slot(L, 4);
-    if (!host->valid(src) || !host->valid(tgt)) luaL_error(L, "Invalid relation endpoint");
-    host->relations().set_exclusive(src, StrID{rel}, tgt, slot);
+int EcsSetRelation(lua_State* l) {
+    auto* host = GetHost(l);
+    const entt::entity src = CheckEntity(l, 1);
+    const StrView rel = CheckedName(l, 2);
+    const entt::entity tgt = CheckEntity(l, 3);
+    const auto slot = OptionalSlot(l, 4);
+    if (!host->Valid(src) || !host->Valid(tgt)) luaL_error(l, "Invalid relation endpoint");
+    host->Relations().SetExclusive(src, StrID{rel}, tgt, slot);
     return 0;
 }
 
-int ecs_get_relation(lua_State* L) {
-    auto* host = get_host(L);
-    const entt::entity src = check_entity(L, 1);
-    const StrView rel = checked_name(L, 2);
-    const auto slot = optional_slot(L, 3);
-    const entt::entity tgt = host->relations().get_exclusive(src, StrID{rel}, slot);
+int EcsGetRelation(lua_State* l) {
+    auto* host = GetHost(l);
+    const entt::entity src = CheckEntity(l, 1);
+    const StrView rel = CheckedName(l, 2);
+    const auto slot = OptionalSlot(l, 3);
+    const entt::entity tgt = host->Relations().GetExclusive(src, StrID{rel}, slot);
     if (tgt == entt::null) {
-        lua_pushnil(L);
+        lua_pushnil(l);
     } else {
-        push_entity(L, tgt);
+        PushEntity(l, tgt);
     }
     return 1;
 }
 
-int ecs_add_multi_relation(lua_State* L) {
-    auto* host = get_host(L);
-    const entt::entity src = check_entity(L, 1);
-    const StrView rel = checked_name(L, 2);
-    const entt::entity tgt = check_entity(L, 3);
-    if (!host->valid(src) || !host->valid(tgt)) luaL_error(L, "Invalid relation endpoint");
-    host->relations().add_multi(src, StrID{rel}, tgt);
+int EcsAddMultiRelation(lua_State* l) {
+    auto* host = GetHost(l);
+    const entt::entity src = CheckEntity(l, 1);
+    const StrView rel = CheckedName(l, 2);
+    const entt::entity tgt = CheckEntity(l, 3);
+    if (!host->Valid(src) || !host->Valid(tgt)) luaL_error(l, "Invalid relation endpoint");
+    host->Relations().AddMulti(src, StrID{rel}, tgt);
     return 0;
 }
 
-int ecs_query_relations(lua_State* L) {
-    auto* host = get_host(L);
-    const entt::entity src = check_entity(L, 1);
-    const StrView rel = checked_name(L, 2);
-    const auto targets = host->relations().get_multi(src, StrID{rel});
-    lua_createtable(L, static_cast<int>(targets.size()), 0);
+int EcsQueryRelations(lua_State* l) {
+    auto* host = GetHost(l);
+    const entt::entity src = CheckEntity(l, 1);
+    const StrView rel = CheckedName(l, 2);
+    const auto targets = host->Relations().GetMulti(src, StrID{rel});
+    lua_createtable(l, static_cast<int>(targets.size()), 0);
     for (usize i = 0; i < targets.size(); ++i) {
-        push_entity(L, targets[i]);
-        lua_rawseti(L, -2, static_cast<int>(i + 1));
+        PushEntity(l, targets[i]);
+        lua_rawseti(l, -2, static_cast<int>(i + 1));
     }
     return 1;
 }
 
 } // namespace
 
-void register_luau_ecs_bridge(lua_State* L, LuauHost::Impl* host) {
-    push_lib_table(L, host, "ecs",
-                   {
-                       {"create", &ecs_create},
-                       {"destroy", &ecs_destroy},
-                       {"valid", &ecs_valid},
-                       {"set_transform", &ecs_set_transform},
-                       {"get_transform", &ecs_get_transform},
-                       {"define_component", &ecs_define_component},
-                       {"set_component", &ecs_set_component},
-                       {"get_component", &ecs_get_component},
-                       {"set_relation", &ecs_set_relation},
-                       {"get_relation", &ecs_get_relation},
-                       {"add_multi_relation", &ecs_add_multi_relation},
-                       {"query_relations", &ecs_query_relations},
-                   });
+void RegisterLuauEcsBridge(lua_State* l, LuauHost::Impl* host) {
+    PushLibTable(l, host, "ecs",
+                 {
+                     {"create", &EcsCreate},
+                     {"destroy", &EcsDestroy},
+                     {"valid", &EcsValid},
+                     {"set_transform", &EcsSetTransform},
+                     {"get_transform", &EcsGetTransform},
+                     {"define_component", &EcsDefineComponent},
+                     {"set_component", &EcsSetComponent},
+                     {"get_component", &EcsGetComponent},
+                     {"set_relation", &EcsSetRelation},
+                     {"get_relation", &EcsGetRelation},
+                     {"add_multi_relation", &EcsAddMultiRelation},
+                     {"query_relations", &EcsQueryRelations},
+                 });
 }
 
 } // namespace sim

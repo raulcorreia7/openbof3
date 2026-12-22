@@ -50,23 +50,23 @@ struct Inventory {
 };
 
 // Adds stackable quantity, returning the actual amount added (unlimited when cap == 0).
-i64 add_stack(Inventory& inventory, core::StrID item_id, i64 quantity, i64 max_stack = kUnboundStackCap);
+i64 AddStack(Inventory& inventory, core::StrID item_id, i64 quantity, i64 max_stack = kUnboundStackCap);
 
 // Removes stackable quantity if available, returning true on success.
-bool remove_stack(Inventory& inventory, core::StrID item_id, i64 quantity);
+bool RemoveStack(Inventory& inventory, core::StrID item_id, i64 quantity);
 
 // Queries current count of a stackable item ID.
-[[nodiscard]] i64 stack_count(const Inventory& inventory, core::StrID item_id) noexcept;
+[[nodiscard]] i64 StackCount(const Inventory& inventory, core::StrID item_id) noexcept;
 
 // Spawns a unique item entity in the registry and appends its handle to inventory.
-entt::entity create_unique_item(entt::registry& reg, Inventory& inventory, const UniqueItem& spec);
+entt::entity CreateUniqueItem(entt::registry& reg, Inventory& inventory, const UniqueItem& spec);
 
 // Equips a unique item entity from inventory into slot_id, replacing any prior item in that slot
 // and applying rolled modifiers via child StatModifier entities.
-bool equip_unique_item(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id,
-                       entt::entity item_entity);
+bool EquipUniqueItem(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id,
+                     entt::entity item_entity);
 
 // Unequips slot_id, detaches its stat modifiers, and returns the item entity to inventory.
-Opt<entt::entity> unequip_slot(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id);
+Opt<entt::entity> UnequipSlot(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id);
 
 } // namespace bof3::systems

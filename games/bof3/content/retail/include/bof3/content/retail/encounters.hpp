@@ -50,7 +50,7 @@ struct EncounterBlock {
     const std::vector<std::byte> tail;
 };
 
-EncounterBlock parse_encounters(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_encounters(const EncounterBlock& block);
+EncounterBlock ParseEncounters(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeEncounters(const EncounterBlock& block);
 
 } // namespace bof3::retail

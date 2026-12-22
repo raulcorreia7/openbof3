@@ -4,39 +4,39 @@
 
 namespace core {
 
-FixedStepClock::FixedStepClock(std::chrono::nanoseconds step_duration) : step_duration_(step_duration) {
+FixedStepClock::FixedStepClock(std::chrono::nanoseconds step_duration) : m_step_duration(step_duration) {
     if (step_duration <= std::chrono::nanoseconds::zero()) {
         throw std::invalid_argument("fixed step duration must be positive");
     }
 }
 
-u64 FixedStepClock::advance(std::chrono::nanoseconds elapsed) {
+u64 FixedStepClock::Advance(std::chrono::nanoseconds elapsed) {
     if (elapsed < std::chrono::nanoseconds::zero()) {
         throw std::invalid_argument("elapsed time must be nonnegative");
     }
 
-    const auto steps = static_cast<u64>(elapsed / step_duration_);
-    const auto partial = elapsed % step_duration_;
-    const auto until_next_step = step_duration_ - remainder_;
+    const auto steps = static_cast<u64>(elapsed / m_step_duration);
+    const auto partial = elapsed % m_step_duration;
+    const auto until_next_step = m_step_duration - m_remainder;
     if (partial >= until_next_step) {
-        remainder_ = partial - until_next_step;
+        m_remainder = partial - until_next_step;
         return steps + 1;
     }
 
-    remainder_ += partial;
+    m_remainder += partial;
     return steps;
 }
 
-std::chrono::nanoseconds FixedStepClock::step_duration() const noexcept {
-    return step_duration_;
+std::chrono::nanoseconds FixedStepClock::StepDuration() const noexcept {
+    return m_step_duration;
 }
 
-f64 FixedStepClock::step_seconds() const noexcept {
-    return std::chrono::duration<f64>(step_duration_).count();
+f64 FixedStepClock::StepSeconds() const noexcept {
+    return std::chrono::duration<f64>(m_step_duration).count();
 }
 
-std::chrono::nanoseconds FixedStepClock::remainder() const noexcept {
-    return remainder_;
+std::chrono::nanoseconds FixedStepClock::Remainder() const noexcept {
+    return m_remainder;
 }
 
 } // namespace core

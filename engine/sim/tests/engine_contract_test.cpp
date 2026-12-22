@@ -40,7 +40,7 @@ struct StaticModuleState {
 
 StaticModuleState g_static_state{};
 
-bool static_mod_load(const EngineServices* services, bool) {
+bool StaticModLoad(const EngineServices* services, bool) {
     if (!engine_validate_services_abi(services)) return false;
     ++g_static_state.loads;
 
@@ -60,26 +60,26 @@ bool static_mod_load(const EngineServices* services, bool) {
     EngineMemoryTelemetry mem_tel{};
     g_static_state.telemetry_ok = services->memory_telemetry(services->host, &mem_tel) && mem_tel.tlsf_capacity > 0u;
 
-    g_static_state.pod_event_ok = service_emit_pod(services, kTelemetryPodId, TelemetryPod{7u, 42});
+    g_static_state.pod_event_ok = ServiceEmitPod(services, kTelemetryPodId, TelemetryPod{7u, 42});
 
-    service_log(services, LogChannel::Game, LogLevel::Info, "static module loaded", __FILE__, __LINE__);
+    ServiceLog(services, LogChannel::Game, LogLevel::Info, "static module loaded", __FILE__, __LINE__);
     return true;
 }
 
-void static_mod_quiesce(const EngineServices*, bool) {
+void StaticModQuiesce(const EngineServices*, bool) {
     ++g_static_state.quiesces;
     g_static_state.quiesced_before_unload = (g_static_state.unloads == 0u);
 }
 
-void static_mod_unload(const EngineServices*, bool) {
+void StaticModUnload(const EngineServices*, bool) {
     ++g_static_state.unloads;
 }
 
-void static_mod_tick(const EngineServices*, f64) {
+void StaticModTick(const EngineServices*, f64) {
     ++g_static_state.ticks;
 }
 
-void static_mod_render_extract(const EngineServices*, f64 alpha) {
+void StaticModRenderExtract(const EngineServices*, f64 alpha) {
     ++g_static_state.render_extracts;
     g_static_state.last_alpha = alpha;
 }
@@ -92,11 +92,11 @@ const GameModuleApi kValidStaticModule{
         ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT,
     "static.contract.test",
     "1.0.0",
-    &static_mod_load,
-    &static_mod_quiesce,
-    &static_mod_unload,
-    &static_mod_tick,
-    &static_mod_render_extract,
+    &StaticModLoad,
+    &StaticModQuiesce,
+    &StaticModUnload,
+    &StaticModTick,
+    &StaticModRenderExtract,
     nullptr,
     nullptr,
 };
@@ -108,10 +108,10 @@ const GameModuleApi kWrongAbiModule{
     ENGINE_GAME_MODULE_FLAG_NONE,
     "bad.abi.test",
     "0.0.0",
-    &static_mod_load,
+    &StaticModLoad,
     nullptr,
-    &static_mod_unload,
-    &static_mod_tick,
+    &StaticModUnload,
+    &StaticModTick,
     nullptr,
     nullptr,
     nullptr,
@@ -124,24 +124,24 @@ const GameModuleApi kTruncatedSizeModule{
     ENGINE_GAME_MODULE_FLAG_NONE,
     "bad.size.test",
     "0.0.0",
-    &static_mod_load,
+    &StaticModLoad,
     nullptr,
-    &static_mod_unload,
-    &static_mod_tick,
+    &StaticModUnload,
+    &StaticModTick,
     nullptr,
     nullptr,
     nullptr,
 };
 
-const GameModuleApi* get_valid_static_module() {
+const GameModuleApi* GetValidStaticModule() {
     return &kValidStaticModule;
 }
 
-const GameModuleApi* get_wrong_abi_module() {
+const GameModuleApi* GetWrongAbiModule() {
     return &kWrongAbiModule;
 }
 
-const GameModuleApi* get_truncated_size_module() {
+const GameModuleApi* GetTruncatedSizeModule() {
     return &kTruncatedSizeModule;
 }
 
@@ -149,14 +149,14 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
     SimWorld world;
     GameHost host{world};
 
-    CHECK(engine_validate_services_abi(&host.engine_services()));
+    CHECK(engine_validate_services_abi(&host.Services()));
     CHECK_FALSE(engine_validate_services_abi(nullptr));
 
-    EngineServices bad_svc = host.engine_services();
+    EngineServices bad_svc = host.Services();
     bad_svc.abi_version = ENGINE_CONTRACT_ABI_VERSION + 1u;
     CHECK_FALSE(engine_validate_services_abi(&bad_svc));
 
-    EngineServices tiny_svc = host.engine_services();
+    EngineServices tiny_svc = host.Services();
     tiny_svc.struct_size = 8u;
     CHECK_FALSE(engine_validate_services_abi(&tiny_svc));
 
@@ -170,32 +170,32 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
     CHECK_FALSE(engine_validate_game_module_abi(&empty_id_mod));
 
     // Reject bad ABI and truncated struct_size in GameHost::load_static
-    CHECK_FALSE(host.load_static(&get_wrong_abi_module));
-    CHECK_FALSE(host.is_loaded());
-    CHECK_FALSE(host.load_static(&get_truncated_size_module));
-    CHECK_FALSE(host.is_loaded());
+    CHECK_FALSE(host.LoadStatic(&GetWrongAbiModule));
+    CHECK_FALSE(host.IsLoaded());
+    CHECK_FALSE(host.LoadStatic(&GetTruncatedSizeModule));
+    CHECK_FALSE(host.IsLoaded());
 
     // Capture flat POD boundary events from static module + engine lifecycle events on SimWorld's EventBus
     std::vector<TelemetryPod> telemetry_events;
     std::vector<Str> loaded_ids;
     std::vector<Str> unloading_ids;
-    auto sub_tel = world.event_bus().subscribe<PodBoundaryEvent>([&](const PodBoundaryEvent& ev) {
+    auto sub_tel = world.EventsBus().Subscribe<PodBoundaryEvent>([&](const PodBoundaryEvent& ev) {
         if (ev.type_id == kTelemetryPodId && ev.payload.size() == sizeof(TelemetryPod)) {
             TelemetryPod pod{};
             std::memcpy(&pod, ev.payload.data(), sizeof(pod));
             telemetry_events.push_back(pod);
         }
     });
-    auto sub_load = world.event_bus().subscribe<GameModuleLoadedEvent>(
+    auto sub_load = world.EventsBus().Subscribe<GameModuleLoadedEvent>(
         [&](const GameModuleLoadedEvent& ev) { loaded_ids.push_back(ev.game_id); });
-    auto sub_unload = world.event_bus().subscribe<GameModuleUnloadingEvent>(
+    auto sub_unload = world.EventsBus().Subscribe<GameModuleUnloadingEvent>(
         [&](const GameModuleUnloadingEvent& ev) { unloading_ids.push_back(ev.game_id); });
 
     g_static_state = {};
-    REQUIRE(host.load_static(&get_valid_static_module));
-    CHECK(host.is_loaded());
-    CHECK(host.is_module_contract());
-    CHECK(host.active_game_id() == "static.contract.test");
+    REQUIRE(host.LoadStatic(&GetValidStaticModule));
+    CHECK(host.IsLoaded());
+    CHECK(host.IsModuleContract());
+    CHECK(host.ActiveGameId() == "static.contract.test");
     CHECK(g_static_state.loads == 1u);
     CHECK(g_static_state.frame_alloc_ok);
     CHECK(g_static_state.scene_alloc_ok);
@@ -207,12 +207,12 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
 
     // Deferred TelemetryEvent emitted in on_load flushes during tick()
     CHECK(telemetry_events.empty());
-    host.tick(1.0 / 60.0);
+    host.Tick(1.0 / 60.0);
     CHECK(g_static_state.ticks == 1u);
-    host.render_extract(0.375);
+    host.RenderExtract(0.375);
     CHECK(g_static_state.render_extracts == 1u);
     CHECK(g_static_state.last_alpha == doctest::Approx(0.375));
-    host.render_extract(2.5);
+    host.RenderExtract(2.5);
     CHECK(g_static_state.last_alpha == doctest::Approx(1.0));
     REQUIRE(telemetry_events.size() == 1u);
     CHECK(telemetry_events[0].tag == 7u);
@@ -221,17 +221,17 @@ TEST_CASE("engine_contract: abi_validation_and_engine_services_wiring") {
     // Scene reset through EngineServices updates SimWorld scene arena + fires SceneResetEvent
     u64 reset_gen = 0;
     Str reset_name;
-    auto sub_reset = world.event_bus().subscribe<SceneResetEvent>([&](const SceneResetEvent& ev) {
+    auto sub_reset = world.EventsBus().Subscribe<SceneResetEvent>([&](const SceneResetEvent& ev) {
         reset_gen = ev.generation;
         reset_name = ev.scene_name;
     });
-    host.engine_services().scene_reset(host.engine_services().host, "castle_courtyard", true);
+    host.Services().scene_reset(host.Services().host, "castle_courtyard", true);
     CHECK(reset_gen == 1u);
     CHECK(reset_name == "castle_courtyard");
-    CHECK(world.memory().telemetry().scene_used == 0u);
-    CHECK(world.memory().telemetry().scene_committed == 0u);
+    CHECK(world.Memory().Telemetry().scene_used == 0u);
+    CHECK(world.Memory().Telemetry().scene_committed == 0u);
 
-    host.unload();
+    host.Unload();
     CHECK(g_static_state.quiesces == 1u);
     CHECK(g_static_state.quiesced_before_unload);
     CHECK(g_static_state.unloads == 1u);
@@ -244,51 +244,51 @@ TEST_CASE("engine_contract: typed_event_bus_immediate_deferred_and_scoped_lifeti
 
     struct MemberListener {
         i32 sum = 0;
-        void on_ev(const TelemetryPod& ev) { sum += ev.delta; }
+        void OnEv(const TelemetryPod& ev) { sum += ev.delta; }
     } listener;
 
     ConnectionGroup group;
-    world.event_bus().connect_scoped<TelemetryPod, &MemberListener::on_ev>(group, listener);
+    world.EventsBus().ConnectScoped<TelemetryPod, &MemberListener::OnEv>(group, listener);
 
     i32 lambda_sum = 0;
     {
         auto sub =
-            world.event_bus().subscribe<TelemetryPod>([&](const TelemetryPod& ev) { lambda_sum += ev.delta * 2; });
+            world.EventsBus().Subscribe<TelemetryPod>([&](const TelemetryPod& ev) { lambda_sum += ev.delta * 2; });
 
         // Immediate trigger delivers synchronously
-        world.event_bus().trigger<TelemetryPod>(TelemetryPod{1u, 5});
+        world.EventsBus().Trigger<TelemetryPod>(TelemetryPod{1u, 5});
         CHECK(listener.sum == 5);
         CHECK(lambda_sum == 10);
 
         // Deferred emit waits until flush()
-        world.event_bus().emit<TelemetryPod>(TelemetryPod{2u, 10});
+        world.EventsBus().Emit<TelemetryPod>(TelemetryPod{2u, 10});
         CHECK(listener.sum == 5);
         CHECK(lambda_sum == 10);
 
-        world.event_bus().flush();
+        world.EventsBus().Flush();
         CHECK(listener.sum == 15);
         CHECK(lambda_sum == 30);
     }
 
     // Lambda subscription auto-disconnected; member listener still active
-    world.event_bus().trigger<TelemetryPod>(TelemetryPod{3u, 4});
+    world.EventsBus().Trigger<TelemetryPod>(TelemetryPod{3u, 4});
     CHECK(listener.sum == 19);
     CHECK(lambda_sum == 30);
 
     // ConnectionGroup disconnect stops member listener
-    group.disconnect_all();
-    world.event_bus().trigger<TelemetryPod>(TelemetryPod{4u, 99});
+    group.DisconnectAll();
+    world.EventsBus().Trigger<TelemetryPod>(TelemetryPod{4u, 99});
     CHECK(listener.sum == 19);
 
     // Frame lifecycle events fire through begin_frame() / end_frame()
     u64 seen_begin = 0;
     u64 seen_end = 0;
     auto sub_b =
-        world.event_bus().subscribe<FrameBeginEvent>([&](const FrameBeginEvent& ev) { seen_begin = ev.frame_index; });
+        world.EventsBus().Subscribe<FrameBeginEvent>([&](const FrameBeginEvent& ev) { seen_begin = ev.frame_index; });
     auto sub_e =
-        world.event_bus().subscribe<FrameEndEvent>([&](const FrameEndEvent& ev) { seen_end = ev.frame_index; });
-    world.begin_frame(1.0 / 60.0);
-    world.end_frame();
+        world.EventsBus().Subscribe<FrameEndEvent>([&](const FrameEndEvent& ev) { seen_end = ev.frame_index; });
+    world.BeginFrame(1.0 / 60.0);
+    world.EndFrame();
     CHECK(seen_begin == 1u);
     CHECK(seen_end == 1u);
 
@@ -296,27 +296,27 @@ TEST_CASE("engine_contract: typed_event_bus_immediate_deferred_and_scoped_lifeti
     EventSubscription dangling_guard;
     {
         EventBus local_bus;
-        dangling_guard = local_bus.subscribe<TelemetryPod>([](const TelemetryPod&) {});
-        CHECK(dangling_guard.active());
+        dangling_guard = local_bus.Subscribe<TelemetryPod>([](const TelemetryPod&) {});
+        CHECK(dangling_guard.Active());
     }
-    CHECK_FALSE(dangling_guard.active());
-    dangling_guard.reset();
+    CHECK_FALSE(dangling_guard.Active());
+    dangling_guard.Reset();
 }
 
 TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_back_on_errors") {
     SimWorld world;
     LuauHost luau{world, LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
 
-    auto& dmg_pipe = world.rules().get_or_create<LuauRuleContext>("combat_dmg"_id);
-    dmg_pipe.add_rule("base"_id, RuleStage::Resolve, 10, [](LuauRuleContext& ctx, bool&) { ctx.value *= 2.0; });
+    auto& dmg_pipe = world.Rules().GetOrCreate<LuauRuleContext>("combat_dmg"_id);
+    dmg_pipe.AddRule("base"_id, RuleStage::Resolve, 10, [](LuauRuleContext& ctx, bool&) { ctx.value *= 2.0; });
 
     std::vector<ScriptReloadedEvent> reload_events;
-    auto sub_reload = world.event_bus().subscribe<ScriptReloadedEvent>(
+    auto sub_reload = world.EventsBus().Subscribe<ScriptReloadedEvent>(
         [&](const ScriptReloadedEvent& ev) { reload_events.push_back(ev); });
 
     // Seed an EnTT entity directly in C++ so we verify world state survives every reload/rollback
-    const entt::entity hero = world.registry().create();
-    world.registry().emplace<Transform>(hero, Transform{Vec3{10.0f, 20.0f, 30.0f}});
+    const entt::entity hero = world.Registry().create();
+    world.Registry().emplace<Transform>(hero, Transform{Vec3{10.0f, 20.0f, 30.0f}});
 
     ModScriptSet mod{};
     mod.mod_id = "battle_mod";
@@ -338,28 +338,28 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     )luau";
 
     const std::array<ModScriptSet, 1> mods{mod};
-    auto init_res = luau.run_stage2_control(mods);
+    auto init_res = luau.RunStage2Control(mods);
     REQUIRE_MESSAGE(init_res.has_value(), (init_res ? "" : init_res.error().message.c_str()));
 
-    world.events().enqueue(LuauNamedEvent{"battle_ping"_id, 7.0});
-    world.tick(1.0 / 60.0);
-    CHECK(luau.activate_option("battle_mod", "status").value_or("") == "v1_ok");
+    world.Events().Enqueue(LuauNamedEvent{"battle_ping"_id, 7.0});
+    world.Tick(1.0 / 60.0);
+    CHECK(luau.ActivateOption("battle_mod", "status").value_or("") == "v1_ok");
 
     LuauRuleContext c1{100.0, "hit", {}};
-    REQUIRE(dmg_pipe.execute(c1));
+    REQUIRE(dmg_pipe.Execute(c1));
     CHECK(c1.value == doctest::Approx(230.0)); // (100 + 15) * 2
 
     // 1. Syntax error rollback: must fail without touching v1 rule, system, saves, or EnTT state.
-    auto bad_syntax = luau.reload_mod("battle_mod", "function broken( return end");
+    auto bad_syntax = luau.ReloadMod("battle_mod", "function broken( return end");
     CHECK_FALSE(bad_syntax.has_value());
-    CHECK(luau.reload_generation("battle_mod") == 0u);
+    CHECK(luau.ReloadGeneration("battle_mod") == 0u);
     REQUIRE(reload_events.size() == 1u);
     CHECK_FALSE(reload_events.back().succeeded);
 
     LuauRuleContext c_after_syntax{100.0, "hit", {}};
-    REQUIRE(dmg_pipe.execute(c_after_syntax));
+    REQUIRE(dmg_pipe.Execute(c_after_syntax));
     CHECK(c_after_syntax.value == doctest::Approx(230.0));
-    CHECK(luau.activate_option("battle_mod", "status").value_or("") == "v1_ok");
+    CHECK(luau.ActivateOption("battle_mod", "status").value_or("") == "v1_ok");
 
     // 2. Runtime error rollback: failing script mutates saves AND registers bogus hooks BEFORE throwing!
     const Str runtime_boom = R"luau(
@@ -370,33 +370,33 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
         ui.action { id = "status", label = "Status", on_press = function() return "broken" end }
         error("simulated runtime crash during hot reload")
     )luau";
-    auto bad_runtime = luau.reload_mod("battle_mod", runtime_boom);
+    auto bad_runtime = luau.ReloadMod("battle_mod", runtime_boom);
     CHECK_FALSE(bad_runtime.has_value());
     CHECK(bad_runtime.error().message.contains("simulated runtime crash"));
-    CHECK(luau.reload_generation("battle_mod") == 0u);
+    CHECK(luau.ReloadGeneration("battle_mod") == 0u);
     REQUIRE(reload_events.size() == 2u);
     CHECK_FALSE(reload_events.back().succeeded);
 
     // Verify v1 rule, v1 system, v1 event handler, v1 UI option, v1 saves, and EnTT entity are 100% intact!
     LuauRuleContext c_after_rt{100.0, "hit", {}};
-    REQUIRE(dmg_pipe.execute(c_after_rt));
+    REQUIRE(dmg_pipe.Execute(c_after_rt));
     CHECK(c_after_rt.value == doctest::Approx(230.0));
-    CHECK(luau.activate_option("battle_mod", "status").value_or("") == "v1_ok");
+    CHECK(luau.ActivateOption("battle_mod", "status").value_or("") == "v1_ok");
 
-    world.events().enqueue(LuauNamedEvent{"battle_ping"_id, 9.0});
-    world.tick(1.0 / 60.0);
-    REQUIRE(world.registry().valid(hero));
-    CHECK(world.registry().get<Transform>(hero).position.x == doctest::Approx(10.0f));
+    world.Events().Enqueue(LuauNamedEvent{"battle_ping"_id, 9.0});
+    world.Tick(1.0 / 60.0);
+    REQUIRE(world.Registry().valid(hero));
+    CHECK(world.Registry().get<Transform>(hero).position.x == doctest::Approx(10.0f));
 
     // 3. Instruction quota exceeded during reload must also roll back cleanly to v1!
     const Str infinite_loop = R"luau(
         saves.set("phase", "INFINITE")
         while true do end
     )luau";
-    auto bad_quota = luau.reload_mod("battle_mod", infinite_loop);
+    auto bad_quota = luau.ReloadMod("battle_mod", infinite_loop);
     CHECK_FALSE(bad_quota.has_value());
     CHECK(bad_quota.error().message.contains("quota"));
-    CHECK(luau.reload_generation("battle_mod") == 0u);
+    CHECK(luau.ReloadGeneration("battle_mod") == 0u);
 
     // 4. Valid live hot-reload from mounted VFS memory: verifies the higher-priority source wins,
     //    v1 saves were rolled back (not CORRUPTED/INFINITE), and ticks advanced cleanly (2 ticks total),
@@ -406,7 +406,7 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
         if (!text.empty()) std::memcpy(out.data(), text.data(), text.size());
         return out;
     };
-    constexpr StrView script_path = "mods/battle_mod/scripts/control.luau";
+    constexpr StrView kScriptPath = "mods/battle_mod/scripts/control.luau";
     const Str v2_source = R"luau(
         assert(saves.get("phase") == "v1_active", "saves were corrupted by failed reload!")
         assert(saves.get("ticks") == "2", "v1 system did not keep ticking after rollback!")
@@ -417,47 +417,47 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
         end)
         ui.action { id = "status", label = "Status", on_press = function() return "v2_ok" end }
     )luau";
-    auto shadow_mount = io::make_memory_mount({
-        {Str(script_path), to_bytes("error('lower priority source must not win')")},
+    auto shadow_mount = io::MakeMemoryMount({
+        {Str(kScriptPath), to_bytes("error('lower priority source must not win')")},
     });
     REQUIRE(shadow_mount.has_value());
-    io::vfs files;
-    files.add(*shadow_mount, 10);
-    auto memory_mount = io::make_memory_mount({
-        {Str(script_path), to_bytes(v2_source)},
+    io::Vfs files;
+    files.Add(*shadow_mount, 10);
+    auto memory_mount = io::MakeMemoryMount({
+        {Str(kScriptPath), to_bytes(v2_source)},
     });
     REQUIRE(memory_mount.has_value());
-    files.add(*memory_mount, 20);
+    files.Add(*memory_mount, 20);
 
-    auto missing = luau.reload_mod_from_file("battle_mod", files, "mods/battle_mod/scripts/missing.luau");
+    auto missing = luau.ReloadModFromFile("battle_mod", files, "mods/battle_mod/scripts/missing.luau");
     REQUIRE_FALSE(missing.has_value());
     CHECK(missing.error().message.contains("not found"));
-    auto directory = luau.reload_mod_from_file("battle_mod", files, "mods/battle_mod/scripts");
+    auto directory = luau.ReloadModFromFile("battle_mod", files, "mods/battle_mod/scripts");
     REQUIRE_FALSE(directory.has_value());
     CHECK(directory.error().message.contains("not found"));
-    CHECK(luau.reload_generation("battle_mod") == 0u);
+    CHECK(luau.ReloadGeneration("battle_mod") == 0u);
 
-    auto ok_reload = luau.reload_mod_from_file("battle_mod", files, script_path);
+    auto ok_reload = luau.ReloadModFromFile("battle_mod", files, kScriptPath);
     REQUIRE_MESSAGE(ok_reload.has_value(), (ok_reload ? "" : ok_reload.error().message.c_str()));
-    CHECK(luau.reload_generation("battle_mod") == 1u);
+    CHECK(luau.ReloadGeneration("battle_mod") == 1u);
     CHECK(reload_events.back().succeeded);
-    CHECK(luau.activate_option("battle_mod", "status").value_or("") == "v2_ok");
+    CHECK(luau.ActivateOption("battle_mod", "status").value_or("") == "v2_ok");
 
     LuauRuleContext c_v2{100.0, "hit", {}};
-    REQUIRE(dmg_pipe.execute(c_v2));
+    REQUIRE(dmg_pipe.Execute(c_v2));
     CHECK(c_v2.value == doctest::Approx(280.0)); // (100 + 40) * 2
-    CHECK(world.registry().valid(hero));
-    CHECK(world.registry().get<Transform>(hero).position.z == doctest::Approx(30.0f));
+    CHECK(world.Registry().valid(hero));
+    CHECK(world.Registry().get<Transform>(hero).position.z == doctest::Approx(30.0f));
 
     // 5. Bounded VFS read rejects scripts above LuauQuotas::max_script_bytes without reloading.
     SimWorld limited_world;
     LuauHost limited{limited_world, LuauQuotas{usize{16} * 1024 * 1024, 50'000, 32}};
-    auto oversized_mount = io::make_memory_mount({
+    auto oversized_mount = io::MakeMemoryMount({
         {"mods/oversized/control.luau", to_bytes(Str(33, 'x'))},
     });
     REQUIRE(oversized_mount.has_value());
-    files.add(*oversized_mount);
-    auto too_large = limited.reload_mod_from_file("oversized", files, "mods/oversized/control.luau");
+    files.Add(*oversized_mount);
+    auto too_large = limited.ReloadModFromFile("oversized", files, "mods/oversized/control.luau");
     REQUIRE_FALSE(too_large.has_value());
     CHECK(too_large.error().message.contains("too large"));
 }
@@ -475,8 +475,8 @@ TEST_CASE("engine_contract: luau_max_script_bytes_covers_eval_reload_data_and_co
     LuauHost luau{world, quotas};
 
     // Evaluation accepts the exact limit and rejects one byte over before compile or execution.
-    CHECK(luau.eval_mod_chunk("eval_mod", "eval_ok", pad_to_limit("local a = 1")).has_value());
-    auto eval_too_large = luau.eval_mod_chunk("eval_mod", "eval_big", pad_to_limit("local a = 1") + " ");
+    CHECK(luau.EvalModChunk("eval_mod", "eval_ok", pad_to_limit("local a = 1")).has_value());
+    auto eval_too_large = luau.EvalModChunk("eval_mod", "eval_big", pad_to_limit("local a = 1") + " ");
     REQUIRE_FALSE(eval_too_large.has_value());
     CHECK(eval_too_large.error().message.contains("too large"));
 
@@ -487,9 +487,9 @@ TEST_CASE("engine_contract: luau_max_script_bytes_covers_eval_reload_data_and_co
     data_mod.data_updates_luau = pad_to_limit(R"luau(data.patch("item", "quota_item", {power = 2}))luau");
     data_mod.data_final_fixes_luau = pad_to_limit(R"luau(data.patch("item", "quota_item", {finalized = true}))luau");
     const std::array<ModScriptSet, 1> data_mods{data_mod};
-    auto data_ok = luau.run_stage1_data(data_mods);
+    auto data_ok = luau.RunStage1Data(data_mods);
     REQUIRE_MESSAGE(data_ok.has_value(), (data_ok ? "" : data_ok.error().message.c_str()));
-    const PrototypeRecord* quota_item = luau.prototypes().find("item", "quota_item");
+    const PrototypeRecord* quota_item = luau.Prototypes().find("item", "quota_item");
     REQUIRE(quota_item != nullptr);
     CHECK(quota_item->numbers.at("power") == doctest::Approx(2.0));
     CHECK(quota_item->flags.at("finalized"));
@@ -505,52 +505,52 @@ TEST_CASE("engine_contract: luau_max_script_bytes_covers_eval_reload_data_and_co
         else
             over.data_final_fixes_luau = too_big_data;
         const std::array<ModScriptSet, 1> over_mods{over};
-        auto rejected = luau.run_stage1_data(over_mods);
+        auto rejected = luau.RunStage1Data(over_mods);
         REQUIRE_FALSE(rejected.has_value());
         CHECK(rejected.error().message.contains("too large"));
     }
 
     // Stage 2 control accepts the exact limit and rejects one byte over.
-    auto& pipe = world.rules().get_or_create<LuauRuleContext>("quota_pipe"_id);
+    auto& pipe = world.Rules().GetOrCreate<LuauRuleContext>("quota_pipe"_id);
     ModScriptSet live{};
     live.mod_id = "live_mod";
     live.control_luau =
         pad_to_limit(R"luau(rules.add("quota_pipe", "r", "before", 1, function(v) return v + 7 end))luau");
     const std::array<ModScriptSet, 1> live_mods{live};
-    auto control_ok = luau.run_stage2_control(live_mods);
+    auto control_ok = luau.RunStage2Control(live_mods);
     REQUIRE_MESSAGE(control_ok.has_value(), (control_ok ? "" : control_ok.error().message.c_str()));
     LuauRuleContext c1{100.0, "hit", {}};
-    REQUIRE(pipe.execute(c1));
+    REQUIRE(pipe.Execute(c1));
     CHECK(c1.value == doctest::Approx(107.0));
 
     ModScriptSet over_control{};
     over_control.mod_id = "over_control";
     over_control.control_luau = pad_to_limit(R"luau(saves.set("control", "over"))luau") + " ";
     const std::array<ModScriptSet, 1> over_control_mods{over_control};
-    auto control_rejected = luau.run_stage2_control(over_control_mods);
+    auto control_rejected = luau.RunStage2Control(over_control_mods);
     REQUIRE_FALSE(control_rejected.has_value());
     CHECK(control_rejected.error().message.contains("too large"));
 
     // Direct reload accepts the exact limit and updates the live rule.
     const Str reload_ok =
         pad_to_limit(R"luau(rules.add("quota_pipe", "r", "before", 1, function(v) return v + 9 end))luau");
-    auto reload_accepted = luau.reload_mod("live_mod", reload_ok);
+    auto reload_accepted = luau.ReloadMod("live_mod", reload_ok);
     REQUIRE_MESSAGE(reload_accepted.has_value(), (reload_accepted ? "" : reload_accepted.error().message.c_str()));
-    CHECK(luau.reload_generation("live_mod") == 1u);
+    CHECK(luau.ReloadGeneration("live_mod") == 1u);
     LuauRuleContext c2{100.0, "hit", {}};
-    REQUIRE(pipe.execute(c2));
+    REQUIRE(pipe.Execute(c2));
     CHECK(c2.value == doctest::Approx(109.0));
 
     // An oversized, syntactically invalid reload fails on size before parsing and preserves the live rule.
     const Str reload_too_big =
         pad_to_limit(R"luau(rules.add("quota_pipe", "r", "before", 1, function(v) return v + 9999 end) error()luau") +
         " ";
-    auto reload_rejected = luau.reload_mod("live_mod", reload_too_big);
+    auto reload_rejected = luau.ReloadMod("live_mod", reload_too_big);
     REQUIRE_FALSE(reload_rejected.has_value());
     CHECK(reload_rejected.error().message.contains("too large"));
-    CHECK(luau.reload_generation("live_mod") == 1u);
+    CHECK(luau.ReloadGeneration("live_mod") == 1u);
     LuauRuleContext c3{100.0, "hit", {}};
-    REQUIRE(pipe.execute(c3));
+    REQUIRE(pipe.Execute(c3));
     CHECK(c3.value == doctest::Approx(109.0));
 }
 
@@ -567,23 +567,23 @@ TEST_CASE("engine_contract: rewind_buffer_exact_memory_accounting") {
         raw[0] = static_cast<byte>((tick >> 8u) & 0xFFu);
         raw[kFrameRawBytes - 1u] = static_cast<byte>(tick & 0x7Fu);
 
-        REQUIRE(rewind.push_frame(tick, ByteSpan{raw}));
-        CHECK(rewind.compressed_bytes() <= kMaxBytes);
-        CHECK(rewind.allocated_bytes() == rewind.compressed_bytes());
-        CHECK(rewind.allocated_bytes() <= kMaxBytes);
+        REQUIRE(rewind.PushFrame(tick, ByteSpan{raw}));
+        CHECK(rewind.CompressedBytes() <= kMaxBytes);
+        CHECK(rewind.AllocatedBytes() == rewind.CompressedBytes());
+        CHECK(rewind.AllocatedBytes() <= kMaxBytes);
     }
 
-    CHECK(rewind.frame_count() > 1u);
+    CHECK(rewind.FrameCount() > 1u);
     std::vector<byte> restored;
     u64 restored_tick = 0;
-    REQUIRE(rewind.step_back(restored, &restored_tick));
+    REQUIRE(rewind.StepBack(restored, &restored_tick));
     CHECK(restored_tick == 100u);
     CHECK(restored == raw);
 
     rewind.clear();
-    CHECK(rewind.frame_count() == 0u);
-    CHECK(rewind.compressed_bytes() == 0u);
-    CHECK(rewind.allocated_bytes() == 0u);
+    CHECK(rewind.FrameCount() == 0u);
+    CHECK(rewind.CompressedBytes() == 0u);
+    CHECK(rewind.AllocatedBytes() == 0u);
 }
 
 struct PlayStorageState {
@@ -593,36 +593,36 @@ struct PlayStorageState {
 
 constexpr u32 kPlayStorageMagic = 0x504C5931u;
 
-PlayStorageState* play_storage(const EngineServices* services) {
+PlayStorageState* PlayStorage(const EngineServices* services) {
     return static_cast<PlayStorageState*>(
         services->instance_storage(services->host, sizeof(PlayStorageState), alignof(PlayStorageState)));
 }
 
-bool play_load(const EngineServices* services, bool) {
+bool PlayLoad(const EngineServices* services, bool) {
     if (!engine_supports_play(services)) return false;
-    PlayStorageState* state = play_storage(services);
+    PlayStorageState* state = PlayStorage(services);
     if (state == nullptr || state->magic != 0u || state->ticks != 0u) return false;
     state->magic = kPlayStorageMagic;
-    if (play_storage(services) != state) return false;
+    if (PlayStorage(services) != state) return false;
 
     // Activation callbacks run before the module is fully loaded and cannot present yet.
     const EngineDrawList activation_draw{{0.0f, 0.0f, 0.0f, 1.0f}, nullptr, 0u};
     return !services->draw_2d(services->host, &activation_draw);
 }
 
-void play_tick(const EngineServices* services, f64) {
-    if (PlayStorageState* state = play_storage(services)) ++state->ticks;
+void PlayTick(const EngineServices* services, f64) {
+    if (PlayStorageState* state = PlayStorage(services)) ++state->ticks;
 }
 
-void play_unload(const EngineServices* services, bool) {
-    PlayStorageState* state = play_storage(services);
+void PlayUnload(const EngineServices* services, bool) {
+    PlayStorageState* state = PlayStorage(services);
     const EngineDrawList empty_draw{{0.0f, 0.0f, 0.0f, 1.0f}, nullptr, 0u};
     CHECK_FALSE(services->draw_2d(services->host, &empty_draw));
     REQUIRE(state != nullptr);
     CHECK(state->magic == kPlayStorageMagic);
 }
 
-const GameModuleApi* get_play_module() {
+const GameModuleApi* GetPlayModule() {
     static const GameModuleApi api{
         ENGINE_CONTRACT_ABI_VERSION,
         static_cast<u32>(sizeof(GameModuleApi)),
@@ -630,10 +630,10 @@ const GameModuleApi* get_play_module() {
         ENGINE_GAME_MODULE_FLAG_NONE,
         "play.storage.fixture",
         "1.0.0",
-        &play_load,
+        &PlayLoad,
         nullptr,
-        &play_unload,
-        &play_tick,
+        &PlayUnload,
+        &PlayTick,
         nullptr,
         nullptr,
         nullptr,
@@ -644,7 +644,7 @@ const GameModuleApi* get_play_module() {
 TEST_CASE("engine_contract: play_services_prefix_compatibility_and_tail_probes") {
     SimWorld world;
     GameHost host{world};
-    const EngineServices& host_svc = host.engine_services();
+    const EngineServices& host_svc = host.Services();
     CHECK(engine_supports_play(&host_svc));
     CHECK_FALSE(engine_supports_play(nullptr));
 
@@ -706,11 +706,11 @@ TEST_CASE("engine_contract: static_module_play_storage_isolation_and_lifetime") 
     const auto request = [](const EngineServices& svc, usize size, usize alignment) {
         return svc.instance_storage(svc.host, size, alignment);
     };
-    CHECK(request(host_a.engine_services(), sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
-    REQUIRE(host_a.load_static(&get_play_module));
-    REQUIRE(host_b.load_static(&get_play_module));
-    const EngineServices& svc_a = host_a.engine_services();
-    const EngineServices& svc_b = host_b.engine_services();
+    CHECK(request(host_a.Services(), sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
+    REQUIRE(host_a.LoadStatic(&GetPlayModule));
+    REQUIRE(host_b.LoadStatic(&GetPlayModule));
+    const EngineServices& svc_a = host_a.Services();
+    const EngineServices& svc_b = host_b.Services();
 
     auto* state_a = static_cast<PlayStorageState*>(request(svc_a, sizeof(PlayStorageState), alignof(PlayStorageState)));
     auto* state_b = static_cast<PlayStorageState*>(request(svc_b, sizeof(PlayStorageState), alignof(PlayStorageState)));
@@ -726,31 +726,31 @@ TEST_CASE("engine_contract: static_module_play_storage_isolation_and_lifetime") 
     CHECK(request(svc_a, sizeof(PlayStorageState) + 8u, alignof(PlayStorageState)) == nullptr);
     CHECK(request(svc_a, sizeof(PlayStorageState), alignof(PlayStorageState)) == state_a);
 
-    host_a.tick(1.0 / 60.0);
-    host_a.tick(1.0 / 60.0);
-    host_b.tick(1.0 / 60.0);
+    host_a.Tick(1.0 / 60.0);
+    host_a.Tick(1.0 / 60.0);
+    host_b.Tick(1.0 / 60.0);
     CHECK(state_a->ticks == 2u);
     CHECK(state_b->ticks == 1u);
 
-    host_a.unload();
-    CHECK_FALSE(host_a.is_loaded());
+    host_a.Unload();
+    CHECK_FALSE(host_a.IsLoaded());
     CHECK(request(svc_a, sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
-    CHECK(host_b.is_loaded());
-    host_b.tick(1.0 / 60.0);
+    CHECK(host_b.IsLoaded());
+    host_b.Tick(1.0 / 60.0);
     CHECK(state_b->ticks == 2u);
 
-    REQUIRE(host_a.load_static(&get_play_module));
-    REQUIRE(play_storage(&svc_a) != nullptr);
-    CHECK(play_storage(&svc_a)->ticks == 0u);
+    REQUIRE(host_a.LoadStatic(&GetPlayModule));
+    REQUIRE(PlayStorage(&svc_a) != nullptr);
+    CHECK(PlayStorage(&svc_a)->ticks == 0u);
     CHECK(state_b->ticks == 2u);
-    host_a.unload();
-    host_b.unload();
+    host_a.Unload();
+    host_b.Unload();
 }
 
 TEST_CASE("engine_contract: play_input_and_copied_draws_reject_invalid_data") {
     SimWorld world;
     GameHost host{world};
-    auto& bridge = world.registry().ctx().emplace<HostBridge>();
+    auto& bridge = world.Registry().ctx().emplace<HostBridge>();
     bridge.width = 1280u;
     bridge.height = 720u;
     bridge.input.held_mask = ENGINE_INPUT_UP | ENGINE_INPUT_CONFIRM | ENGINE_INPUT_MENU;
@@ -764,10 +764,10 @@ TEST_CASE("engine_contract: play_input_and_copied_draws_reject_invalid_data") {
     };
     const EngineQuad original[2] = {quads[0], quads[1]};
     EngineDrawList list{{0.125f, 0.25f, 0.5f, 1.0f}, quads, 2u};
-    const EngineServices& svc = host.engine_services();
+    const EngineServices& svc = host.Services();
     CHECK(svc.instance_storage(svc.host, sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
     CHECK_FALSE(svc.draw_2d(svc.host, &list));
-    REQUIRE(host.load_static(&get_play_module));
+    REQUIRE(host.LoadStatic(&GetPlayModule));
     CHECK(engine_supports_play(&svc));
 
     EngineGameInput input{};
@@ -857,17 +857,17 @@ TEST_CASE("engine_contract: play_input_and_copied_draws_reject_invalid_data") {
     CHECK_FALSE(svc.draw_2d(svc.host, &list));
     check_unchanged();
     bridge.quad_capacity = 2u;
-    host.unload();
+    host.Unload();
     CHECK(svc.instance_storage(svc.host, sizeof(PlayStorageState), alignof(PlayStorageState)) == nullptr);
     CHECK_FALSE(svc.draw_2d(svc.host, &list));
     check_unchanged();
 
     SimWorld bare_world;
     GameHost bare_host{bare_world};
-    REQUIRE(bare_host.load_static(&get_play_module));
+    REQUIRE(bare_host.LoadStatic(&GetPlayModule));
     EngineGameInput none{};
-    CHECK_FALSE(bare_host.engine_services().read_input(bare_host.engine_services().host, &none));
-    CHECK_FALSE(bare_host.engine_services().draw_2d(bare_host.engine_services().host, &list));
+    CHECK_FALSE(bare_host.Services().read_input(bare_host.Services().host, &none));
+    CHECK_FALSE(bare_host.Services().draw_2d(bare_host.Services().host, &list));
 }
 
 } // namespace

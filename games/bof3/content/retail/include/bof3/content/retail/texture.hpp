@@ -18,7 +18,7 @@ struct WordGrid {
     std::vector<u16> words;
 };
 
-enum class TimMode : u8 { indexed4, indexed8, direct15, direct24 };
+enum class TimMode : u8 { Indexed4, Indexed8, Direct15, Direct24 };
 
 struct TimImage {
     const TimMode mode;
@@ -36,15 +36,15 @@ struct TextureData {
 struct PaletteData {
     const u32 address;
     const std::vector<u16> colors;
-    const PaletteArena arena = usa_addresses.palettes;
+    const PaletteArena arena = kUsaAddresses.palettes;
 };
 
-TimImage decode_tim(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_tim(const TimImage& tim);
+TimImage DecodeTim(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeTim(const TimImage& tim);
 
-TextureData parse_texture(u32 load_argument, std::span<const std::byte> payload);
-std::vector<std::byte> encode_texture(const TextureData& texture);
-PaletteData parse_palette(u32 address, std::span<const std::byte> payload, PaletteArena arena = usa_addresses.palettes);
-std::vector<std::byte> encode_palette(const PaletteData& palette);
+TextureData ParseTexture(u32 load_argument, std::span<const std::byte> payload);
+std::vector<std::byte> EncodeTexture(const TextureData& texture);
+PaletteData ParsePalette(u32 address, std::span<const std::byte> payload, PaletteArena arena = kUsaAddresses.palettes);
+std::vector<std::byte> EncodePalette(const PaletteData& palette);
 
 } // namespace bof3::retail

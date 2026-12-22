@@ -6,7 +6,7 @@ namespace bof3::systems {
 
 namespace {
 
-bool erase_unique_item(Inventory& inventory, entt::entity item_entity) noexcept {
+bool EraseUniqueItem(Inventory& inventory, entt::entity item_entity) noexcept {
     for (usize i = 0u; i < inventory.unique_items.size(); ++i) {
         if (inventory.unique_items[i] == item_entity) {
             inventory.unique_items.erase(inventory.unique_items.begin() + static_cast<isize>(i));
@@ -25,7 +25,7 @@ entt::entity EquippedGear::find(core::StrID slot_id) const noexcept {
     return entt::null;
 }
 
-i64 add_stack(Inventory& inventory, core::StrID item_id, i64 quantity, i64 max_stack) {
+i64 AddStack(Inventory& inventory, core::StrID item_id, i64 quantity, i64 max_stack) {
     if (item_id.empty() || quantity <= 0) return 0;
 
     for (ItemStack& stack : inventory.stacks) {
@@ -42,7 +42,7 @@ i64 add_stack(Inventory& inventory, core::StrID item_id, i64 quantity, i64 max_s
     return added;
 }
 
-bool remove_stack(Inventory& inventory, core::StrID item_id, i64 quantity) {
+bool RemoveStack(Inventory& inventory, core::StrID item_id, i64 quantity) {
     if (item_id.empty() || quantity <= 0) return false;
 
     for (usize i = 0u; i < inventory.stacks.size(); ++i) {
@@ -57,31 +57,31 @@ bool remove_stack(Inventory& inventory, core::StrID item_id, i64 quantity) {
     return false;
 }
 
-i64 stack_count(const Inventory& inventory, core::StrID item_id) noexcept {
+i64 StackCount(const Inventory& inventory, core::StrID item_id) noexcept {
     for (const ItemStack& stack : inventory.stacks) {
         if (stack.item_id == item_id) return stack.quantity;
     }
     return 0;
 }
 
-entt::entity create_unique_item(entt::registry& reg, Inventory& inventory, const UniqueItem& spec) {
+entt::entity CreateUniqueItem(entt::registry& reg, Inventory& inventory, const UniqueItem& spec) {
     const entt::entity item_entity = reg.create();
     reg.emplace<UniqueItem>(item_entity, spec);
     inventory.unique_items.push_back(item_entity);
     return item_entity;
 }
 
-bool equip_unique_item(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id,
-                       entt::entity item_entity) {
+bool EquipUniqueItem(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id,
+                     entt::entity item_entity) {
     if (actor == entt::null || !reg.valid(actor) || slot_id.empty()) return false;
     if (item_entity == entt::null || !reg.valid(item_entity) || !reg.all_of<UniqueItem>(item_entity)) {
         return false;
     }
-    if (!erase_unique_item(inventory, item_entity)) {
+    if (!EraseUniqueItem(inventory, item_entity)) {
         return false;
     }
 
-    (void)unequip_slot(reg, actor, inventory, slot_id);
+    (void)UnequipSlot(reg, actor, inventory, slot_id);
 
     auto& gear = reg.get_or_emplace<EquippedGear>(actor);
     bool updated = false;
@@ -100,12 +100,12 @@ bool equip_unique_item(entt::registry& reg, entt::entity actor, Inventory& inven
     for (const StatModifier& base_mod : unique.rolled_modifiers) {
         StatModifier mod = base_mod;
         mod.source_id = slot_id;
-        attach_modifier(reg, actor, mod);
+        AttachModifier(reg, actor, mod);
     }
     return true;
 }
 
-Opt<entt::entity> unequip_slot(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id) {
+Opt<entt::entity> UnequipSlot(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id) {
     if (actor == entt::null || !reg.valid(actor) || slot_id.empty()) return std::nullopt;
     auto* gear = reg.try_get<EquippedGear>(actor);
     if (gear == nullptr) return std::nullopt;
@@ -114,7 +114,7 @@ Opt<entt::entity> unequip_slot(entt::registry& reg, entt::entity actor, Inventor
         if (gear->slots[i].slot_id != slot_id) continue;
         const entt::entity removed = gear->slots[i].item_entity;
         gear->slots.erase(gear->slots.begin() + static_cast<isize>(i));
-        detach_modifiers_by_source(reg, actor, slot_id);
+        DetachModifiersBySource(reg, actor, slot_id);
         if (removed != entt::null && reg.valid(removed)) {
             inventory.unique_items.push_back(removed);
             return removed;

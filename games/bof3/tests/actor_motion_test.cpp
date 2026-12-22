@@ -13,7 +13,7 @@ struct VelocityCase {
 
 TEST_CASE("ActorMotion applies retail velocity integration and fixed-point grid boundaries") {
     const ActorMotion motion{};
-    REQUIRE(motion.valid());
+    REQUIRE(motion.Valid());
 
     // Expected values follow the pinned Actor_ApplyVelocity: integrate only
     // positive velocities, wrap the 32-bit word, then mask both axes by -0x8000.
@@ -77,8 +77,8 @@ TEST_CASE("ActorMotion reset clears the work record and current actor independen
         value.current.callback_index = 3;
         return value;
     };
-    CHECK(custom.valid());
-    CHECK(motion.valid());
+    CHECK(custom.Valid());
+    CHECK(motion.Valid());
     const auto custom_point = custom.apply_velocity({1, 2}, 3, 4);
     CHECK(custom_point == ActorMotion::Point{11, -22});
     const auto vanilla_point = motion.apply_velocity({1, 2}, 0x8000, 0x8000);
@@ -90,10 +90,10 @@ TEST_CASE("ActorMotion reset clears the work record and current actor independen
 
     ActorMotion invalid{};
     invalid.apply_velocity = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = ActorMotion{};
     invalid.reset = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
 }
 
 } // namespace

@@ -14,7 +14,7 @@
 #include <string_view>
 
 namespace io {
-class vfs;
+class Vfs;
 }
 
 namespace bof3 {
@@ -24,9 +24,9 @@ namespace bof3 {
 class DialogueSession {
 public:
     // Dialogue band 30..33: above field/UI art, below mods UI and screen fades.
-    static constexpr u32 panel_layer = 30u;
-    static constexpr u32 text_layer = panel_layer + 2u;
-    static constexpr u32 cursor_layer = panel_layer + 3u;
+    static constexpr u32 kPanelLayer = 30u;
+    static constexpr u32 kTextLayer = kPanelLayer + 2u;
+    static constexpr u32 kCursorLayer = kPanelLayer + 3u;
 
     DialogueSession(ScenarioState& scenario, FlagStore& flags, u32 stock_flags = 0, std::string_view locale = {});
     DialogueSession(const DialogueSession&) = delete;
@@ -34,48 +34,48 @@ public:
     DialogueSession(DialogueSession&&) noexcept = default;
     DialogueSession& operator=(DialogueSession&&) noexcept = default;
 
-    void set_text_resolver(DialogueContext::ResolveText resolver, void* user = nullptr);
-    [[nodiscard]] bool set_locale(std::string_view locale);
+    void SetTextResolver(DialogueContext::ResolveText resolver, void* user = nullptr);
+    [[nodiscard]] bool SetLocale(std::string_view locale);
 
     // Empty path keeps the session dormant and preserves any provider story.
-    void declare_story(std::string_view path);
-    [[nodiscard]] std::string_view story_path() const noexcept { return path_; }
-    [[nodiscard]] bool opted_in() const noexcept { return !path_.empty(); }
+    void DeclareStory(std::string_view path);
+    [[nodiscard]] std::string_view StoryPath() const noexcept { return m_path; }
+    [[nodiscard]] bool OptedIn() const noexcept { return !m_path.empty(); }
 
-    [[nodiscard]] std::expected<void, std::string> load(const io::vfs& library, std::string_view path,
-                                                        usize max_bytes = DialogueBundle::max_source_bytes);
-    [[nodiscard]] std::expected<void, std::string> load(const io::vfs& library);
-    [[nodiscard]] std::expected<void, std::string> reload(const io::vfs& library, std::string_view path,
-                                                          usize max_bytes = DialogueBundle::max_source_bytes,
+    [[nodiscard]] std::expected<void, std::string> Load(const io::Vfs& library, std::string_view path,
+                                                        usize max_bytes = DialogueBundle::kMaxSourceBytes);
+    [[nodiscard]] std::expected<void, std::string> Load(const io::Vfs& library);
+    [[nodiscard]] std::expected<void, std::string> Reload(const io::Vfs& library, std::string_view path,
+                                                          usize max_bytes = DialogueBundle::kMaxSourceBytes,
                                                           const DialogueCursor* resume_at = nullptr);
-    [[nodiscard]] std::expected<void, std::string> reload(const io::vfs& library);
+    [[nodiscard]] std::expected<void, std::string> Reload(const io::Vfs& library);
 
-    [[nodiscard]] bool loaded() const noexcept { return bundle_.loaded(); }
-    [[nodiscard]] bool presenting() const noexcept;
+    [[nodiscard]] bool Loaded() const noexcept { return m_bundle.Loaded(); }
+    [[nodiscard]] bool Presenting() const noexcept;
 
-    bool start();
-    bool advance();
-    bool choose(std::string_view choice_id);
-    [[nodiscard]] bool resume(const DialogueCursor& cursor);
-    bool refresh();
+    bool Start();
+    bool Advance();
+    bool Choose(std::string_view choice_id);
+    [[nodiscard]] bool Resume(const DialogueCursor& cursor);
+    bool Refresh();
 
     // Consumes edge-triggered dialogue input; idle ticks return false before touching story or heap.
-    bool tick(const sim::InputSnapshot& input);
-    void render(sim::RenderFrameOutput& frame, std::span<const sim::RenderImage> art, f32 ratio) const;
+    bool Tick(const sim::InputSnapshot& input);
+    void Render(sim::RenderFrameOutput& frame, std::span<const sim::RenderImage> art, f32 ratio) const;
 
-    [[nodiscard]] const DialogueFrame& frame() const noexcept { return bundle_.frame(); }
-    [[nodiscard]] DialogueCursor cursor() const { return bundle_.cursor(); }
-    [[nodiscard]] DialogueStatus status() const noexcept { return bundle_.status(); }
-    [[nodiscard]] DialogueState* state() noexcept { return bundle_.state(); }
-    [[nodiscard]] const DialogueState* state() const noexcept { return bundle_.state(); }
-    [[nodiscard]] DialogueBundle& bundle() noexcept { return bundle_; }
-    [[nodiscard]] const DialogueBundle& bundle() const noexcept { return bundle_; }
+    [[nodiscard]] const DialogueFrame& Frame() const noexcept { return m_bundle.Frame(); }
+    [[nodiscard]] DialogueCursor Cursor() const { return m_bundle.Cursor(); }
+    [[nodiscard]] DialogueStatus Status() const noexcept { return m_bundle.Status(); }
+    [[nodiscard]] DialogueState* State() noexcept { return m_bundle.State(); }
+    [[nodiscard]] const DialogueState* State() const noexcept { return m_bundle.State(); }
+    [[nodiscard]] DialogueBundle& Bundle() noexcept { return m_bundle; }
+    [[nodiscard]] const DialogueBundle& Bundle() const noexcept { return m_bundle; }
 
 private:
-    DialogueBundle bundle_;
-    std::string path_;
-    usize max_bytes_ = DialogueBundle::max_source_bytes;
-    bool dismissed_ = false;
+    DialogueBundle m_bundle;
+    std::string m_path;
+    usize m_max_bytes = DialogueBundle::kMaxSourceBytes;
+    bool m_dismissed = false;
 };
 
 } // namespace bof3

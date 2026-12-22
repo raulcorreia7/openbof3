@@ -12,15 +12,15 @@ inline constexpr i32 kCoordShift = 16;
 inline constexpr i32 kCoordHalf = 0x8000;
 inline constexpr u8 kSlotNone = 0xFFu;
 
-constexpr i32 tile_coord(i32 tile) noexcept {
+constexpr i32 TileCoord(i32 tile) noexcept {
     return tile * (1 << kCoordShift);
 }
 
-constexpr i32 tile_half_coord(i32 half_tile) noexcept {
+constexpr i32 TileHalfCoord(i32 half_tile) noexcept {
     return half_tile * kCoordHalf;
 }
 
-constexpr i32 coord_int(i32 fixed_val) noexcept {
+constexpr i32 CoordInt(i32 fixed_val) noexcept {
     return fixed_val >> kCoordShift;
 }
 
@@ -113,7 +113,7 @@ inline constexpr u32 kArchiveA108Se2 = 597u;
 inline constexpr u16 kPadR1 = 0x0008u;
 inline constexpr u16 kPadRUp = 0x0010u;
 
-constexpr u32 area_se(u32 index) noexcept {
+constexpr u32 AreaSe(u32 index) noexcept {
     return (kSoundBankArea << 8u) + index;
 }
 
@@ -130,13 +130,13 @@ struct Cursor {
 struct ScriptVars {
     std::array<u8, 4> bytes{};
 
-    void clear_except_choice() noexcept {
+    void ClearExceptChoice() noexcept {
         bytes[1] = 0u;
         bytes[2] = 0u;
         bytes[3] = 0u;
     }
 
-    void clear_all() noexcept { bytes = {}; }
+    void ClearAll() noexcept { bytes = {}; }
 };
 
 struct SpawnCameraSpec {
@@ -196,28 +196,28 @@ struct Host {
     u16 (*message_request)(void* user){};
 };
 
-inline void return_to_start(Host& h) noexcept {
+inline void ReturnToStart(Host& h) noexcept {
     h.cursor->sub_step = 0u;
     h.cursor->step = 0;
 }
 
-inline void finish_script_and_reset(Host& h, bool clear_all_vars) noexcept {
+inline void FinishScriptAndReset(Host& h, bool clear_all_vars) noexcept {
     if (clear_all_vars) {
-        h.vars->clear_all();
+        h.vars->ClearAll();
     } else {
-        h.vars->clear_except_choice();
+        h.vars->ClearExceptChoice();
     }
     h.clear_script(h.user);
-    return_to_start(h);
+    ReturnToStart(h);
 }
 
-inline void wait_message(Host& h, u32 msg_id, u8 next_step) noexcept {
+inline void WaitMessage(Host& h, u32 msg_id, u8 next_step) noexcept {
     h.start_message(h.user, msg_id);
     h.set_game_request(h.user, kRequestMessage);
     h.cursor->sub_step = next_step;
 }
 
-inline void show_warning_step(Host& h, u32 msg_id, i8 next_step) noexcept {
+inline void ShowWarningStep(Host& h, u32 msg_id, i8 next_step) noexcept {
     if (h.cursor->sub_step == 0u) {
         h.start_message(h.user, msg_id);
         h.set_game_request(h.user, kRequestMessage);

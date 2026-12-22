@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <vector>
 
-inline std::vector<std::byte> sprite_fixture() {
+inline std::vector<std::byte> SpriteFixture() {
     using std::byte;
     std::vector<byte> bytes(125);
     bytes[0] = byte{16};

@@ -18,19 +18,20 @@ struct AsyncSnapshotSaver::Impl {
     explicit Impl(core::JobSystem& js) : jobs(js) {}
 };
 
-AsyncSnapshotSaver::AsyncSnapshotSaver(core::JobSystem& jobs) : impl_(std::make_unique<Impl>(jobs)) {}
+AsyncSnapshotSaver::AsyncSnapshotSaver(core::JobSystem& jobs) : m_impl(std::make_unique<Impl>(jobs)) {}
 
 AsyncSnapshotSaver::~AsyncSnapshotSaver() {
-    wait_all();
+    WaitAll();
 }
 
-void AsyncSnapshotSaver::submit(WorldSnapshotBinary raw_snapshot, CompletionCallback on_done, bool async_enabled,
+void AsyncSnapshotSaver::Submit(WorldSnapshotBinary raw_snapshot, CompletionCallback on_done, bool async_enabled,
                                 i32 zstd_level) {
-    auto run_work = [impl = impl_.get(), raw = std::move(raw_snapshot), cb = std::move(on_done), zstd_level]() mutable {
+    auto run_work = [impl = m_impl.get(), raw = std::move(raw_snapshot), cb = std::move(on_done),
+                     zstd_level]() mutable {
         const auto t0 = std::chrono::steady_clock::now();
         const usize raw_sz = raw.bytes.size();
         WorldSnapshotBinary compressed =
-            compress_snapshot_bytes(ByteSpan{raw.bytes.data(), raw.bytes.size()}, zstd_level);
+            CompressSnapshotBytes(ByteSpan{raw.bytes.data(), raw.bytes.size()}, zstd_level);
         const usize comp_sz = compressed.bytes.size();
         const auto t1 = std::chrono::steady_clock::now();
         const u64 us = static_cast<u64>(std::chrono::duration_cast<std::chrono::microseconds>(t1 - t0).count());
@@ -50,12 +51,12 @@ void AsyncSnapshotSaver::submit(WorldSnapshotBinary raw_snapshot, CompletionCall
     }
 
     {
-        std::scoped_lock lock(impl_->mtx);
-        ++impl_->in_flight;
+        std::scoped_lock lock(m_impl->mtx);
+        ++m_impl->in_flight;
     }
 
-    Impl* impl = impl_.get();
-    impl->jobs.submit_async([impl, work = std::move(run_work)](u32) mutable {
+    Impl* impl = m_impl.get();
+    impl->jobs.SubmitAsync([impl, work = std::move(run_work)](u32) mutable {
         work();
         std::scoped_lock lock(impl->mtx);
         --impl->in_flight;
@@ -63,20 +64,20 @@ void AsyncSnapshotSaver::submit(WorldSnapshotBinary raw_snapshot, CompletionCall
     });
 }
 
-void AsyncSnapshotSaver::wait_all() {
-    if (!impl_) return;
-    std::unique_lock lock(impl_->mtx);
-    impl_->cv.wait(lock, [this] { return impl_->in_flight == 0u; });
+void AsyncSnapshotSaver::WaitAll() {
+    if (!m_impl) return;
+    std::unique_lock lock(m_impl->mtx);
+    m_impl->cv.wait(lock, [this] { return m_impl->in_flight == 0u; });
 }
 
-u64 AsyncSnapshotSaver::pending_count() const {
-    std::scoped_lock lock(impl_->mtx);
-    return impl_->in_flight;
+u64 AsyncSnapshotSaver::PendingCount() const {
+    std::scoped_lock lock(m_impl->mtx);
+    return m_impl->in_flight;
 }
 
-AsyncSaveStats AsyncSnapshotSaver::stats() const {
-    std::scoped_lock lock(impl_->mtx);
-    return impl_->stats;
+AsyncSaveStats AsyncSnapshotSaver::Stats() const {
+    std::scoped_lock lock(m_impl->mtx);
+    return m_impl->stats;
 }
 
 } // namespace sim

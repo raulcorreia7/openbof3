@@ -16,7 +16,7 @@ struct CellGrid {
     const Values values;
 };
 
-CellGrid parse_cells(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_cells(const CellGrid& grid);
+CellGrid ParseCells(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeCells(const CellGrid& grid);
 
 } // namespace bof3::retail

@@ -10,47 +10,47 @@ namespace sim {
 
 namespace {
 
-[[nodiscard]] bool is_module_symbol(StrView sym) noexcept {
+[[nodiscard]] bool IsModuleSymbol(StrView sym) noexcept {
     return sym == ENGINE_GAME_MODULE_SYMBOL;
 }
 
-[[nodiscard]] bool log_and_close(core::DynLib& lib, StrView message) {
-    lib.close();
+[[nodiscard]] bool LogAndClose(core::DynLib& lib, StrView message) {
+    lib.Close();
     ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
     return false;
 }
 
-[[nodiscard]] bool resolve_explicit_symbol(core::DynLib& lib, cstr entry_symbol, const GameModuleApi*& mod_api,
-                                           const GameApi*& leg_api, Str& used_symbol) {
-    void* sym = lib.symbol(entry_symbol);
+[[nodiscard]] bool ResolveExplicitSymbol(core::DynLib& lib, cstr entry_symbol, const GameModuleApi*& mod_api,
+                                         const GameApi*& leg_api, Str& used_symbol) {
+    void* sym = lib.Symbol(entry_symbol);
     if (sym == nullptr) {
-        return log_and_close(lib, "requested game module entry symbol not found");
+        return LogAndClose(lib, "requested game module entry symbol not found");
     }
     used_symbol = entry_symbol;
-    if (is_module_symbol(entry_symbol)) {
+    if (IsModuleSymbol(entry_symbol)) {
         auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
         mod_api = fn();
         if (!engine_validate_game_module_abi(mod_api)) {
-            return log_and_close(lib, "GameModuleApi ABI validation failed");
+            return LogAndClose(lib, "GameModuleApi ABI validation failed");
         }
         return true;
     }
     auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
     leg_api = fn();
     if (!engine_validate_legacy_game_abi(leg_api)) {
-        return log_and_close(lib, "GameApi ABI validation failed");
+        return LogAndClose(lib, "GameApi ABI validation failed");
     }
     return true;
 }
 
-[[nodiscard]] bool resolve_auto_symbol(core::DynLib& lib, const GameModuleApi*& mod_api, const GameApi*& leg_api,
-                                       Str& used_symbol) {
+[[nodiscard]] bool ResolveAutoSymbol(core::DynLib& lib, const GameModuleApi*& mod_api, const GameApi*& leg_api,
+                                     Str& used_symbol) {
     // Auto-negotiate: prefer flat C ABI GameModuleApi, fall back cleanly to legacy GameApi.
-    if (void* sym = lib.symbol(ENGINE_GAME_MODULE_SYMBOL)) {
+    if (void* sym = lib.Symbol(ENGINE_GAME_MODULE_SYMBOL)) {
         auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
         mod_api = fn();
         if (!engine_validate_game_module_abi(mod_api)) {
-            return log_and_close(lib, "GameModuleApi ABI validation failed");
+            return LogAndClose(lib, "GameModuleApi ABI validation failed");
         }
         used_symbol = ENGINE_GAME_MODULE_SYMBOL;
         return true;
@@ -59,22 +59,22 @@ namespace {
     const cstr legacy_candidates[] = {ENGINE_GAME_PRODUCT_LEGACY_SYMBOL, "engine_game_get_api"};
     for (const cstr candidate : legacy_candidates) {
         if (candidate[0] == '\0') continue;
-        void* sym = lib.symbol(candidate);
+        void* sym = lib.Symbol(candidate);
         if (sym == nullptr) continue;
         auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
         leg_api = fn();
         if (!engine_validate_legacy_game_abi(leg_api)) {
-            return log_and_close(lib, "GameApi ABI validation failed");
+            return LogAndClose(lib, "GameApi ABI validation failed");
         }
         used_symbol = candidate;
         return true;
     }
 
-    return log_and_close(lib, "no valid game module entry point exported");
+    return LogAndClose(lib, "no valid game module entry point exported");
 }
 
-[[nodiscard]] bool invoke_module_on_load(const GameModuleApi* mod_api, const EngineServices& services,
-                                         const GameApi* legacy_api, const EngineApi& api, bool is_reload) {
+[[nodiscard]] bool InvokeModuleOnLoad(const GameModuleApi* mod_api, const EngineServices& services,
+                                      const GameApi* legacy_api, const EngineApi& api, bool is_reload) {
     if (mod_api != nullptr) {
         return mod_api->on_load == nullptr || mod_api->on_load(&services, is_reload);
     }
@@ -85,8 +85,8 @@ namespace {
 }
 
 template <typename HandoverT>
-[[nodiscard]] bool restore_handover_state(const GameModuleApi* mod_api, const EngineServices& services, bool is_reload,
-                                          const HandoverT* handover) {
+[[nodiscard]] bool RestoreHandoverState(const GameModuleApi* mod_api, const EngineServices& services, bool is_reload,
+                                        const HandoverT* handover) {
     if (!is_reload || handover == nullptr || !handover->present || mod_api == nullptr ||
         mod_api->deserialize_state == nullptr) {
         return true;
@@ -98,41 +98,40 @@ template <typename HandoverT>
 
 } // namespace
 
-void GameHost::cleanup_shadow_file() noexcept {
-    if (!shadow_path_.empty()) {
-        core::remove_library_file(shadow_path_);
-        shadow_path_.clear();
+void GameHost::CleanupShadowFile() noexcept {
+    if (!m_shadow_path.empty()) {
+        core::RemoveLibraryFile(m_shadow_path);
+        m_shadow_path.clear();
     }
 }
 
-bool GameHost::open_shadow_module(StrView resolved_source, cstr entry_symbol, u64 generation, ResolvedModule& out) {
-    if (shadow_dir_.empty()) {
-        auto dir = core::create_private_temp_dir("engine_hotreload_");
+bool GameHost::OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 generation, ResolvedModule& out) {
+    if (m_shadow_dir.empty()) {
+        auto dir = core::CreatePrivateTempDir("engine_hotreload_");
         if (!dir.has_value()) {
             ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to create private shadow directory");
             return false;
         }
-        shadow_dir_ = std::move(*dir);
+        m_shadow_dir = std::move(*dir);
     }
 
     // Each host has a private directory. A failed reload can retry the same generation.
-    const Str shadow = core::copy_library_to_shadow_dir(resolved_source, shadow_dir_, generation, ++shadow_sequence_);
+    const Str shadow = core::CopyLibraryToShadowDir(resolved_source, m_shadow_dir, generation, ++m_shadow_sequence);
     if (shadow.empty()) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to create shadow copy for game module");
         return false;
     }
 
-    if (!open_shadow_library(shadow, resolved_source, entry_symbol, out)) {
-        core::remove_library_file(shadow);
+    if (!OpenShadowLibrary(shadow, resolved_source, entry_symbol, out)) {
+        core::RemoveLibraryFile(shadow);
         return false;
     }
     return true;
 }
 
-bool GameHost::open_shadow_library(StrView shadow_path, StrView resolved_source, cstr entry_symbol,
-                                   ResolvedModule& out) {
+bool GameHost::OpenShadowLibrary(StrView shadow_path, StrView resolved_source, cstr entry_symbol, ResolvedModule& out) {
     core::DynLib lib;
-    if (!lib.open(shadow_path)) {
+    if (!lib.Open(shadow_path)) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "failed to open shadow game module library");
         return false;
     }
@@ -141,8 +140,8 @@ bool GameHost::open_shadow_library(StrView shadow_path, StrView resolved_source,
     const GameApi* leg_api = nullptr;
     Str used_symbol;
     const bool has_explicit = entry_symbol != nullptr && entry_symbol[0] != '\0';
-    const bool resolved = has_explicit ? resolve_explicit_symbol(lib, entry_symbol, mod_api, leg_api, used_symbol)
-                                       : resolve_auto_symbol(lib, mod_api, leg_api, used_symbol);
+    const bool resolved = has_explicit ? ResolveExplicitSymbol(lib, entry_symbol, mod_api, leg_api, used_symbol)
+                                       : ResolveAutoSymbol(lib, mod_api, leg_api, used_symbol);
     if (!resolved) return false;
 
     out.lib = std::move(lib);
@@ -154,68 +153,69 @@ bool GameHost::open_shadow_library(StrView shadow_path, StrView resolved_source,
     return true;
 }
 
-bool GameHost::activate_loaded_module(ResolvedModule&& mod, Activation activation,
-                                      const std::vector<SchemaBuffer>* buffers, const HandoverState* handover) {
+bool GameHost::ActivateLoadedModule(ResolvedModule&& mod, Activation activation,
+                                    const std::vector<SchemaBuffer>* buffers, const HandoverState* handover) {
     const bool is_reload = activation != Activation::Load;
-    dynlib_ = std::move(mod.lib);
-    shadow_path_ = std::move(mod.shadow);
-    source_path_ = std::move(mod.resolved_source);
-    active_entry_symbol_ = std::move(mod.entry_symbol);
-    game_module_api_ = mod.module_api;
-    game_api_ = mod.legacy_api;
-    is_static_ = false;
+    m_dynlib = std::move(mod.lib);
+    m_shadow_path = std::move(mod.shadow);
+    m_source_path = std::move(mod.resolved_source);
+    m_active_entry_symbol = std::move(mod.entry_symbol);
+    m_game_module_api = mod.module_api;
+    m_game_api = mod.legacy_api;
+    m_is_static = false;
 
-    has_source_mtime_ = core::query_library_mtime(source_path_, source_mtime_);
+    m_has_source_mtime = core::QueryLibraryMtime(m_source_path, m_source_mtime);
 
     auto abort_activation = [&](StrView message) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
-        (void)quiesce_and_snapshot(false);
-        dynlib_.close();
-        cleanup_shadow_file();
+        (void)QuiesceAndSnapshot(false);
+        m_dynlib.Close();
+        CleanupShadowFile();
         return false;
     };
 
-    if (!invoke_module_on_load(game_module_api_, services_, game_api_, api_, is_reload)) {
+    if (!InvokeModuleOnLoad(m_game_module_api, m_services, m_game_api, m_api, is_reload)) {
         return abort_activation("game module on_load returned false");
     }
 
     if (buffers != nullptr && !buffers->empty()) {
-        restore_and_migrate(*buffers);
+        RestoreAndMigrate(*buffers);
     }
 
-    if (!restore_handover_state(game_module_api_, services_, is_reload, handover)) {
+    if (!RestoreHandoverState(m_game_module_api, m_services, is_reload, handover)) {
         return abort_activation("game module deserialize_state returned false");
     }
 
-    module_active_ = game_module_api_ != nullptr;
-    if (activation != Activation::Rollback) ++reload_generation_;
-    const Str loaded_id(active_game_id());
+    m_module_active = m_game_module_api != nullptr;
+    if (activation != Activation::Rollback) ++m_reload_generation;
+    const Str loaded_id(ActiveGameId());
     ENGINE_LOG_CH_INFO(core::LogChannel::HotReload,
                        is_reload ? Str("reloaded game module: ") + loaded_id : Str("loaded game module: ") + loaded_id);
-    world_.event_bus().trigger<GameModuleLoadedEvent>(GameModuleLoadedEvent{loaded_id, reload_generation_, is_reload});
+    m_world.EventsBus().Trigger<GameModuleLoadedEvent>(
+        GameModuleLoadedEvent{loaded_id, m_reload_generation, is_reload});
     return true;
 }
 
-bool GameHost::load_dynamic(StrView path_or_stem, cstr entry_symbol) {
-    if (world_.dispatching()) return false;
-    if (is_loaded()) unload();
+bool GameHost::LoadDynamic(StrView path_or_stem, cstr entry_symbol) {
+    if (m_world.Dispatching()) return false;
+    if (IsLoaded()) Unload();
 
-    const Str resolved = core::resolve_module_path(path_or_stem);
+    const Str resolved = core::ResolveModulePath(path_or_stem);
     if (resolved.empty()) {
         ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, "game module path could not be resolved");
         return false;
     }
 
     ResolvedModule mod{};
-    if (!open_shadow_module(resolved, entry_symbol, reload_generation_ + 1u, mod)) {
+    if (!OpenShadowModule(resolved, entry_symbol, m_reload_generation + 1u, mod)) {
         return false;
     }
-    return activate_loaded_module(std::move(mod), Activation::Load, nullptr, nullptr);
+    return ActivateLoadedModule(std::move(mod), Activation::Load, nullptr, nullptr);
 }
 
-bool GameHost::load_static(EngineGameModuleGetApiFn get_module_fn) {
-    if (world_.dispatching()) return false;
-    if (is_loaded()) unload();
+bool GameHost::LoadStatic(EngineGameModuleGetApiFn get_module_fn) {
+    if (m_world.Dispatching()) return false;
+    if (IsLoaded()) Unload();
     if (get_module_fn == nullptr) return false;
 
     const GameModuleApi* mod_api = get_module_fn();
@@ -224,30 +224,30 @@ bool GameHost::load_static(EngineGameModuleGetApiFn get_module_fn) {
         return false;
     }
 
-    dynlib_.close();
-    shadow_path_.clear();
-    source_path_.clear();
-    active_entry_symbol_.clear();
-    has_source_mtime_ = false;
-    game_module_api_ = mod_api;
-    game_api_ = nullptr;
-    is_static_ = true;
-    ++reload_generation_;
+    m_dynlib.Close();
+    m_shadow_path.clear();
+    m_source_path.clear();
+    m_active_entry_symbol.clear();
+    m_has_source_mtime = false;
+    m_game_module_api = mod_api;
+    m_game_api = nullptr;
+    m_is_static = true;
+    ++m_reload_generation;
 
-    if (game_module_api_->on_load != nullptr && !game_module_api_->on_load(&services_, false)) {
-        unload();
+    if (m_game_module_api->on_load != nullptr && !m_game_module_api->on_load(&m_services, false)) {
+        Unload();
         return false;
     }
-    module_active_ = true;
+    m_module_active = true;
 
-    const Str loaded_id(active_game_id());
-    world_.event_bus().trigger<GameModuleLoadedEvent>(GameModuleLoadedEvent{loaded_id, reload_generation_, false});
+    const Str loaded_id(ActiveGameId());
+    m_world.EventsBus().Trigger<GameModuleLoadedEvent>(GameModuleLoadedEvent{loaded_id, m_reload_generation, false});
     return true;
 }
 
-bool GameHost::load_static(EngineGameGetApiFn get_api_fn) {
-    if (world_.dispatching()) return false;
-    if (is_loaded()) unload();
+bool GameHost::LoadStatic(EngineGameGetApiFn get_api_fn) {
+    if (m_world.Dispatching()) return false;
+    if (IsLoaded()) Unload();
     if (get_api_fn == nullptr) return false;
 
     const GameApi* gapi = get_api_fn();
@@ -256,42 +256,42 @@ bool GameHost::load_static(EngineGameGetApiFn get_api_fn) {
         return false;
     }
 
-    dynlib_.close();
-    shadow_path_.clear();
-    source_path_.clear();
-    active_entry_symbol_.clear();
-    has_source_mtime_ = false;
-    game_module_api_ = nullptr;
-    game_api_ = gapi;
-    is_static_ = true;
-    ++reload_generation_;
+    m_dynlib.Close();
+    m_shadow_path.clear();
+    m_source_path.clear();
+    m_active_entry_symbol.clear();
+    m_has_source_mtime = false;
+    m_game_module_api = nullptr;
+    m_game_api = gapi;
+    m_is_static = true;
+    ++m_reload_generation;
 
-    if (game_api_->on_load != nullptr && !game_api_->on_load(&api_, false)) {
-        unload();
+    if (m_game_api->on_load != nullptr && !m_game_api->on_load(&m_api, false)) {
+        Unload();
         return false;
     }
 
-    const Str loaded_id(active_game_id());
-    world_.event_bus().trigger<GameModuleLoadedEvent>(GameModuleLoadedEvent{loaded_id, reload_generation_, false});
+    const Str loaded_id(ActiveGameId());
+    m_world.EventsBus().Trigger<GameModuleLoadedEvent>(GameModuleLoadedEvent{loaded_id, m_reload_generation, false});
     return true;
 }
 
-void GameHost::unload() {
-    if (world_.dispatching()) return;
-    if (!is_loaded() && !dynlib_.is_loaded() && shadow_dir_.empty()) return;
+void GameHost::Unload() {
+    if (m_world.Dispatching()) return;
+    if (!IsLoaded() && !m_dynlib.IsLoaded() && m_shadow_dir.empty()) return;
 
-    (void)quiesce_and_snapshot(false);
+    (void)QuiesceAndSnapshot(false);
 
-    dynlib_.close();
-    cleanup_shadow_file();
-    if (!shadow_dir_.empty()) {
-        core::remove_private_temp_dir(shadow_dir_);
-        shadow_dir_.clear();
+    m_dynlib.Close();
+    CleanupShadowFile();
+    if (!m_shadow_dir.empty()) {
+        core::RemovePrivateTempDir(m_shadow_dir);
+        m_shadow_dir.clear();
     }
-    source_path_.clear();
-    active_entry_symbol_.clear();
-    has_source_mtime_ = false;
-    is_static_ = false;
+    m_source_path.clear();
+    m_active_entry_symbol.clear();
+    m_has_source_mtime = false;
+    m_is_static = false;
 }
 
 } // namespace sim

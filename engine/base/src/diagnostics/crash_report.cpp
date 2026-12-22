@@ -13,7 +13,7 @@ namespace core {
 
 namespace {
 
-[[nodiscard]] bool is_valid_bundle_id(StrView id) noexcept {
+[[nodiscard]] bool IsValidBundleId(StrView id) noexcept {
     if (id.empty() || id.size() > 128u || id == "." || id == ".." || id.contains("..")) return false;
     return std::ranges::all_of(id, [](char c) noexcept {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
@@ -21,13 +21,13 @@ namespace {
     });
 }
 
-[[nodiscard]] Str make_default_bundle_id() {
+[[nodiscard]] Str MakeDefaultBundleId() {
     const auto now = std::chrono::system_clock::now();
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count();
     return "crash-" + std::to_string(ms);
 }
 
-[[nodiscard]] bool write_text_file(const std::filesystem::path& path, StrView content) {
+[[nodiscard]] bool WriteTextFile(const std::filesystem::path& path, StrView content) {
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs) return false;
     ofs.write(content.data(), static_cast<std::streamsize>(content.size()));
@@ -39,49 +39,49 @@ struct ZipEntrySpec {
     Str content;
 };
 
-[[nodiscard]] bool write_store_zip(const std::filesystem::path& path, const std::vector<ZipEntrySpec>& entries) {
+[[nodiscard]] bool WriteStoreZip(const std::filesystem::path& path, const std::vector<ZipEntrySpec>& entries) {
     std::vector<u8> out;
     std::vector<u8> central;
     for (const auto& entry : entries) {
         if (entry.name.size() > 0xFFFFu || entry.content.size() > 0xFFFFFFFFu) return false;
         const u32 local_offset = static_cast<u32>(out.size());
-        const u32 crc = core::crc32_str(entry.content);
+        const u32 crc = core::Crc32Str(entry.content);
         const u32 sz = static_cast<u32>(entry.content.size());
         const u16 name_len = static_cast<u16>(entry.name.size());
 
         // Local file header (PK\x03\x04)
-        core::append_le<u32>(out, 0x04034B50u);
-        core::append_le<u16>(out, 20u);     // version needed
-        core::append_le<u16>(out, 0x0800u); // UTF-8 filename flag
-        core::append_le<u16>(out, 0u);      // compression: store
-        core::append_le<u16>(out, 0u);      // mod time
-        core::append_le<u16>(out, 0x0021u); // mod date (1980-01-01)
-        core::append_le<u32>(out, crc);
-        core::append_le<u32>(out, sz);
-        core::append_le<u32>(out, sz);
-        core::append_le<u16>(out, name_len);
-        core::append_le<u16>(out, 0u); // extra len
+        core::AppendLe<u32>(out, 0x04034B50u);
+        core::AppendLe<u16>(out, 20u);     // version needed
+        core::AppendLe<u16>(out, 0x0800u); // UTF-8 filename flag
+        core::AppendLe<u16>(out, 0u);      // compression: store
+        core::AppendLe<u16>(out, 0u);      // mod time
+        core::AppendLe<u16>(out, 0x0021u); // mod date (1980-01-01)
+        core::AppendLe<u32>(out, crc);
+        core::AppendLe<u32>(out, sz);
+        core::AppendLe<u32>(out, sz);
+        core::AppendLe<u16>(out, name_len);
+        core::AppendLe<u16>(out, 0u); // extra len
         out.insert(out.end(), entry.name.begin(), entry.name.end());
         out.insert(out.end(), entry.content.begin(), entry.content.end());
 
         // Central directory header (PK\x01\x02)
-        core::append_le<u32>(central, 0x02014B50u);
-        core::append_le<u16>(central, 20u); // version made by
-        core::append_le<u16>(central, 20u); // version needed
-        core::append_le<u16>(central, 0x0800u);
-        core::append_le<u16>(central, 0u);
-        core::append_le<u16>(central, 0u);
-        core::append_le<u16>(central, 0x0021u);
-        core::append_le<u32>(central, crc);
-        core::append_le<u32>(central, sz);
-        core::append_le<u32>(central, sz);
-        core::append_le<u16>(central, name_len);
-        core::append_le<u16>(central, 0u); // extra
-        core::append_le<u16>(central, 0u); // comment
-        core::append_le<u16>(central, 0u); // disk start
-        core::append_le<u16>(central, 0u); // internal attr
-        core::append_le<u32>(central, 0u); // external attr
-        core::append_le<u32>(central, local_offset);
+        core::AppendLe<u32>(central, 0x02014B50u);
+        core::AppendLe<u16>(central, 20u); // version made by
+        core::AppendLe<u16>(central, 20u); // version needed
+        core::AppendLe<u16>(central, 0x0800u);
+        core::AppendLe<u16>(central, 0u);
+        core::AppendLe<u16>(central, 0u);
+        core::AppendLe<u16>(central, 0x0021u);
+        core::AppendLe<u32>(central, crc);
+        core::AppendLe<u32>(central, sz);
+        core::AppendLe<u32>(central, sz);
+        core::AppendLe<u16>(central, name_len);
+        core::AppendLe<u16>(central, 0u); // extra
+        core::AppendLe<u16>(central, 0u); // comment
+        core::AppendLe<u16>(central, 0u); // disk start
+        core::AppendLe<u16>(central, 0u); // internal attr
+        core::AppendLe<u32>(central, 0u); // external attr
+        core::AppendLe<u32>(central, local_offset);
         central.insert(central.end(), entry.name.begin(), entry.name.end());
     }
 
@@ -90,14 +90,14 @@ struct ZipEntrySpec {
     out.insert(out.end(), central.begin(), central.end());
 
     // End of central directory record (PK\x05\x06)
-    core::append_le<u32>(out, 0x06054B50u);
-    core::append_le<u16>(out, 0u);
-    core::append_le<u16>(out, 0u);
-    core::append_le<u16>(out, static_cast<u16>(entries.size()));
-    core::append_le<u16>(out, static_cast<u16>(entries.size()));
-    core::append_le<u32>(out, cd_size);
-    core::append_le<u32>(out, cd_offset);
-    core::append_le<u16>(out, 0u);
+    core::AppendLe<u32>(out, 0x06054B50u);
+    core::AppendLe<u16>(out, 0u);
+    core::AppendLe<u16>(out, 0u);
+    core::AppendLe<u16>(out, static_cast<u16>(entries.size()));
+    core::AppendLe<u16>(out, static_cast<u16>(entries.size()));
+    core::AppendLe<u32>(out, cd_size);
+    core::AppendLe<u32>(out, cd_offset);
+    core::AppendLe<u16>(out, 0u);
 
     std::ofstream ofs(path, std::ios::binary | std::ios::trunc);
     if (!ofs) return false;
@@ -107,7 +107,7 @@ struct ZipEntrySpec {
 
 } // namespace
 
-Expected<usize, Str> prune_crash_bundles(StrView crash_dir, usize max_keep) {
+Expected<usize, Str> PruneCrashBundles(StrView crash_dir, usize max_keep) {
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path dir(crash_dir);
@@ -139,19 +139,19 @@ Expected<usize, Str> prune_crash_bundles(StrView crash_dir, usize max_keep) {
     return pruned;
 }
 
-Expected<CrashBundleResult, Str> create_crash_bundle(StrView crash_dir, const CrashReportInput& input, usize max_keep) {
+Expected<CrashBundleResult, Str> CreateCrashBundle(StrView crash_dir, const CrashReportInput& input, usize max_keep) {
     namespace fs = std::filesystem;
     std::error_code ec;
     const fs::path dir(crash_dir);
     fs::create_directories(dir, ec);
     if (ec) return std::unexpected(Str("failed to create crash directory: ") + ec.message());
 
-    const Str bundle_id = input.bundle_id.empty() ? make_default_bundle_id() : input.bundle_id;
-    if (!is_valid_bundle_id(bundle_id)) {
+    const Str bundle_id = input.bundle_id.empty() ? MakeDefaultBundleId() : input.bundle_id;
+    if (!IsValidBundleId(bundle_id)) {
         return std::unexpected(Str("invalid bundle_id: must match [A-Za-z0-9._-] without path traversal"));
     }
     const auto sanitize = [&](StrView text) {
-        return sanitize_crash_text(text, input.private_roots, input.sensitive_tokens);
+        return SanitizeCrashText(text, input.private_roots, input.sensitive_tokens);
     };
 
     const Str clean_title = sanitize(input.summary_title.empty() ? "Crash report" : input.summary_title);
@@ -163,7 +163,7 @@ Expected<CrashBundleResult, Str> create_crash_bundle(StrView crash_dir, const Cr
     std::vector<CrashAttachment> safe_attachments;
     usize omitted = 0u;
     for (const CrashAttachment& att : input.extra_attachments) {
-        if (!is_safe_crash_attachment(att.filename)) {
+        if (!IsSafeCrashAttachment(att.filename)) {
             ++omitted;
             continue;
         }
@@ -205,15 +205,15 @@ Expected<CrashBundleResult, Str> create_crash_bundle(StrView crash_dir, const Cr
         zip_entries.push_back({att.filename, att.text_content});
     }
 
-    if (!write_store_zip(zip_path, zip_entries)) {
+    if (!WriteStoreZip(zip_path, zip_entries)) {
         return std::unexpected(Str("failed to write crash share zip archive"));
     }
 
-    if (!write_text_file(md_path, issue_md)) {
+    if (!WriteTextFile(md_path, issue_md)) {
         return std::unexpected(Str("failed to write paired ISSUE.md"));
     }
 
-    const auto pruned = prune_crash_bundles(crash_dir, max_keep);
+    const auto pruned = PruneCrashBundles(crash_dir, max_keep);
     if (!pruned.has_value()) {
         return std::unexpected(pruned.error());
     }
@@ -224,7 +224,7 @@ Expected<CrashBundleResult, Str> create_crash_bundle(StrView crash_dir, const Cr
     result.share_zip_path = zip_path.string();
     result.issue_md_path = md_path.string();
     result.issue_markdown = issue_md;
-    result.github_issue_url = build_github_issue_url(repo, clean_title, issue_md, input.labels);
+    result.github_issue_url = BuildGithubIssueUrl(repo, clean_title, issue_md, input.labels);
     result.omitted_attachments = omitted;
     result.pruned_bundles = *pruned;
     return result;

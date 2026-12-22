@@ -46,29 +46,28 @@ struct MarkdownRenderState {
     std::vector<MarkdownActiveImage> images;
 };
 
-[[nodiscard]] bool valid_markdown_utf8(ByteSpan raw) noexcept;
-[[nodiscard]] Str decode_markdown_entity(StrView entity);
-[[nodiscard]] Str decode_markdown_attribute(const MD_ATTRIBUTE& attr);
-[[nodiscard]] bool is_safe_markdown_url(StrView url) noexcept;
-void trim_ascii_in_place(Str& value);
+[[nodiscard]] bool ValidMarkdownUtf8(ByteSpan raw) noexcept;
+[[nodiscard]] Str DecodeMarkdownEntity(StrView entity);
+[[nodiscard]] Str DecodeMarkdownAttribute(const MD_ATTRIBUTE& attr);
+[[nodiscard]] bool IsSafeMarkdownUrl(StrView url) noexcept;
+void TrimAsciiInPlace(Str& value);
 
-[[nodiscard]] bool append_markdown_literal(MarkdownRenderState& st, Str& out, StrView value);
-[[nodiscard]] bool append_markdown_text_run(MarkdownRenderState& st, StrView value);
-[[nodiscard]] bool append_markdown_line_break(MarkdownRenderState& st, bool hard);
-void request_markdown_text_break(MarkdownRenderState& st, u8 count) noexcept;
+[[nodiscard]] bool AppendMarkdownLiteral(MarkdownRenderState& st, Str& out, StrView value);
+[[nodiscard]] bool AppendMarkdownTextRun(MarkdownRenderState& st, StrView value);
+[[nodiscard]] bool AppendMarkdownLineBreak(MarkdownRenderState& st, bool hard);
+void RequestMarkdownTextBreak(MarkdownRenderState& st, u8 count) noexcept;
 
-[[nodiscard]] bool enter_markdown_block_scope(MarkdownRenderState& st);
-[[nodiscard]] bool enter_markdown_span_scope(MarkdownRenderState& st);
-[[nodiscard]] bool enter_markdown_image(MarkdownRenderState& st, const MD_SPAN_IMG_DETAIL* detail);
-[[nodiscard]] bool leave_markdown_image(MarkdownRenderState& st);
-[[nodiscard]] bool enter_markdown_link(MarkdownRenderState& st, const MD_SPAN_A_DETAIL* detail);
-[[nodiscard]] bool leave_markdown_link(MarkdownRenderState& st);
-[[nodiscard]] bool enter_markdown_code_block(MarkdownRenderState& st, const MD_BLOCK_CODE_DETAIL* detail);
-[[nodiscard]] bool enter_markdown_list_item(MarkdownRenderState& st, const MD_BLOCK_LI_DETAIL* detail);
-[[nodiscard]] bool enter_markdown_table_cell(MarkdownRenderState& st, MD_BLOCKTYPE type,
-                                             const MD_BLOCK_TD_DETAIL* detail);
-[[nodiscard]] bool enter_markdown_ordered_list(MarkdownRenderState& st, const MD_BLOCK_OL_DETAIL* ol);
-[[nodiscard]] bool enter_markdown_heading(MarkdownRenderState& st, const MD_BLOCK_H_DETAIL* h);
-[[nodiscard]] bool leave_markdown_heading(MarkdownRenderState& st);
+[[nodiscard]] bool EnterMarkdownBlockScope(MarkdownRenderState& st);
+[[nodiscard]] bool EnterMarkdownSpanScope(MarkdownRenderState& st);
+[[nodiscard]] bool EnterMarkdownImage(MarkdownRenderState& st, const MD_SPAN_IMG_DETAIL* detail);
+[[nodiscard]] bool LeaveMarkdownImage(MarkdownRenderState& st);
+[[nodiscard]] bool EnterMarkdownLink(MarkdownRenderState& st, const MD_SPAN_A_DETAIL* detail);
+[[nodiscard]] bool LeaveMarkdownLink(MarkdownRenderState& st);
+[[nodiscard]] bool EnterMarkdownCodeBlock(MarkdownRenderState& st, const MD_BLOCK_CODE_DETAIL* detail);
+[[nodiscard]] bool EnterMarkdownListItem(MarkdownRenderState& st, const MD_BLOCK_LI_DETAIL* detail);
+[[nodiscard]] bool EnterMarkdownTableCell(MarkdownRenderState& st, MD_BLOCKTYPE type, const MD_BLOCK_TD_DETAIL* detail);
+[[nodiscard]] bool EnterMarkdownOrderedList(MarkdownRenderState& st, const MD_BLOCK_OL_DETAIL* ol);
+[[nodiscard]] bool EnterMarkdownHeading(MarkdownRenderState& st, const MD_BLOCK_H_DETAIL* h);
+[[nodiscard]] bool LeaveMarkdownHeading(MarkdownRenderState& st);
 
 } // namespace core::detail

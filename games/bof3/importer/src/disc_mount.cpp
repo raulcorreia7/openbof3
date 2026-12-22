@@ -6,51 +6,51 @@
 namespace bof3::importer {
 namespace {
 
-class disc_mount final : public io::mount {
+class DiscMount final : public io::Mount {
 public:
-    disc_mount(DiscSource reader, io::name_table names, std::vector<DiscFileEntry> entries)
-        : reader_(std::move(reader)), names_(std::move(names)), entries_(std::move(entries)) {}
+    DiscMount(DiscSource reader, io::NameTable names, std::vector<DiscFileEntry> entries)
+        : m_reader(std::move(reader)), m_names(std::move(names)), m_entries(std::move(entries)) {}
 
-    std::expected<io::entry_info, io::vfs_error> stat(std::string_view path) const override {
-        const auto index = names_.find(path);
-        if (index) return io::entry_info{entries_[*index].size};
-        if (names_.is_directory(path)) return io::entry_info{0, true};
-        return std::unexpected(io::vfs_error::not_found);
+    std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override {
+        const auto index = m_names.find(path);
+        if (index) return io::EntryInfo{m_entries[*index].size};
+        if (m_names.IsDirectory(path)) return io::EntryInfo{0, true};
+        return std::unexpected(io::VfsError::NotFound);
     }
 
-    std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open(std::string_view path) const override {
-        const auto index = names_.find(path);
-        if (!index) return std::unexpected(io::vfs_error::not_found);
+    std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(std::string_view path) const override {
+        const auto index = m_names.find(path);
+        if (!index) return std::unexpected(io::VfsError::NotFound);
 
-        auto source = reader_.open_file(entries_[*index].path);
-        if (!source) return std::unexpected(io::vfs_error::io);
+        auto source = m_reader.OpenFile(m_entries[*index].path);
+        if (!source) return std::unexpected(io::VfsError::Io);
         return std::move(*source);
     }
 
-    std::expected<std::vector<io::dir_entry>, io::vfs_error> list(std::string_view directory) const override {
-        return names_.list(directory);
+    std::expected<std::vector<io::DirEntry>, io::VfsError> List(std::string_view directory) const override {
+        return m_names.List(directory);
     }
 
 private:
-    DiscSource reader_;
-    io::name_table names_;
-    std::vector<DiscFileEntry> entries_;
+    DiscSource m_reader;
+    io::NameTable m_names;
+    std::vector<DiscFileEntry> m_entries;
 };
 
 } // namespace
 
-std::expected<std::shared_ptr<const io::mount>, io::vfs_error>
-make_disc_mount(const std::shared_ptr<const DiscSource>& reader) {
-    if (!reader || !reader->is_open()) return std::unexpected(io::vfs_error::io);
+std::expected<std::shared_ptr<const io::Mount>, io::VfsError>
+MakeDiscMount(const std::shared_ptr<const DiscSource>& reader) {
+    if (!reader || !reader->IsOpen()) return std::unexpected(io::VfsError::Io);
 
-    auto entries = reader->list_files();
+    auto entries = reader->ListFiles();
     std::vector<std::string_view> raw_names;
     raw_names.reserve(entries.size());
     for (const auto& entry : entries) raw_names.push_back(entry.path);
 
-    auto names = io::name_table::build(raw_names);
+    auto names = io::NameTable::Build(raw_names);
     if (!names) return std::unexpected(names.error());
-    return std::make_shared<const disc_mount>(*reader, std::move(*names), std::move(entries));
+    return std::make_shared<const DiscMount>(*reader, std::move(*names), std::move(entries));
 }
 
 } // namespace bof3::importer

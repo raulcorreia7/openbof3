@@ -34,9 +34,9 @@ struct FieldCamera {
     Vec3 row1{0.0f, 1.0f, 0.0f};
     Vec3 row2{0.0f, 0.0f, 1.0f};
 
-    void rebuild_basis() noexcept;
-    void turn_yaw(f32 delta_rad) noexcept;
-    [[nodiscard]] ProjectedPoint project(Vec3 world_tile, const ViewportCanvas& canvas) const noexcept;
+    void RebuildBasis() noexcept;
+    void TurnYaw(f32 delta_rad) noexcept;
+    [[nodiscard]] ProjectedPoint Project(Vec3 world_tile, const ViewportCanvas& canvas) const noexcept;
 };
 
 } // namespace bof3

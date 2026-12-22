@@ -55,15 +55,15 @@ struct SpuSynthState {
 };
 
 // Registers all 11 optional retail FormatAdapters into core::FormatRegistry.
-void register_retail_format_adapters(core::FormatRegistry& registry);
+void RegisterRetailFormatAdapters(core::FormatRegistry& registry);
 
 // Streams a retail area .EMI asynchronously from a read-only DiscSource on JobSystem worker threads,
 // decodes its EMI entries + AreaMap, and caches neutral metadata to `cache_dir` when non-empty.
-[[nodiscard]] Expected<CookedAreaSummary, Str>
-stream_and_cook_area_async(const DiscSource& disc, StrView emi_path, core::JobSystem& jobs, StrView cache_dir = {});
+[[nodiscard]] Expected<CookedAreaSummary, Str> StreamAndCookAreaAsync(const DiscSource& disc, StrView emi_path,
+                                                                      core::JobSystem& jobs, StrView cache_dir = {});
 
 // Builds an AudioSynthNode C-ABI custom synth hook for SPU ADPCM/voice playback.
-[[nodiscard]] AudioSynthNode make_spu_synth_node(SpuSynthState* state) noexcept;
+[[nodiscard]] AudioSynthNode MakeSpuSynthNode(SpuSynthState* state) noexcept;
 
 // Decode the score and effect bank to immutable 48 kHz stereo clips. Slot zero is the looping score.
 extern "C" bool engine_load_audio(const char* source, std::vector<core::AudioClip>* clips, Str* error);

@@ -12,7 +12,7 @@
 namespace bof3::importer {
 namespace {
 
-using bof3::retail::usa_shops;
+using bof3::retail::kUsaShops;
 using sim::PrototypeDb;
 using sim::PrototypeRecord;
 
@@ -22,15 +22,15 @@ constexpr u8 kEnemyPatternCount = 35u;
 constexpr u8 kUnusedEnemyActionCondition = 99u;
 constexpr u8 kBossMarkerByte = 255u;
 
-Loot enemy_loot(bof3::retail::EnemyItem item) {
-    const auto& sizes = usa_shops.category_sizes;
+Loot EnemyLoot(bof3::retail::EnemyItem item) {
+    const auto& sizes = kUsaShops.category_sizes;
     if (item.category >= sizes.size() || item.index >= sizes[item.category] || item.rate > kMaxDropRate) {
         throw std::runtime_error("invalid enemy item");
     }
     return {item.index, item.category, item.rate, item.flags};
 }
 
-void lower_enemy(const Enemy& unit, const Str& path, PrototypeDb& db, RetailTableCounts& counts) {
+void LowerEnemy(const Enemy& unit, const Str& path, PrototypeDb& db, RetailTableCounts& counts) {
     PrototypeRecord rec{};
     rec.category = "enemy";
     rec.id = "enemy_" + std::to_string(counts.enemies++);
@@ -64,18 +64,18 @@ void lower_enemy(const Enemy& unit, const Str& path, PrototypeDb& db, RetailTabl
     for (usize i = 0; i < unit.resistances.size(); ++i) {
         rec.numbers["resistance_" + std::to_string(i)] = unit.resistances[i];
     }
-    db.upsert(std::move(rec));
+    db.Upsert(std::move(rec));
 }
 
 } // namespace
 
-void lower_encounters(const CatalogSource& disc, PrototypeDb& db, RetailTableCounts& counts) {
-    const auto battle_archive = read_archive(disc, "bin/battle/battle.emi");
-    const auto battle = entry(battle_archive, bof3::retail::usa_addresses.modules[0]);
-    for (const auto& file : disc.list_files(".emi")) {
+void LowerEncounters(const CatalogSource& disc, PrototypeDb& db, RetailTableCounts& counts) {
+    const auto battle_archive = ReadArchive(disc, "bin/battle/battle.emi");
+    const auto battle = Entry(battle_archive, bof3::retail::kUsaAddresses.modules[0]);
+    for (const auto& file : disc.ListFiles(".emi")) {
         if (!file.path.contains("/area")) continue;
-        const auto archive = read_archive(disc, file.path);
-        const auto block = bof3::retail::parse_encounters(entry(archive, bof3::retail::usa_addresses.encounters));
+        const auto archive = ReadArchive(disc, file.path);
+        const auto block = bof3::retail::ParseEncounters(Entry(archive, bof3::retail::kUsaAddresses.encounters));
         ++counts.emi_archives_scanned;
         for (const auto& encounter : block.encounters) {
             if (!encounter.rate) continue;
@@ -84,18 +84,18 @@ void lower_encounters(const CatalogSource& disc, PrototypeDb& db, RetailTableCou
             rec.id = "enc_" + std::to_string(counts.encounters++);
             rec.numbers["rate"] = encounter.rate;
             rec.strings["area"] = file.path;
-            db.upsert(std::move(rec));
+            db.Upsert(std::move(rec));
         }
         for (const auto& enemy : block.enemies) {
-            if (enemy.hp) lower_enemy(decode_enemy(enemy, battle), file.path, db, counts);
+            if (enemy.hp) LowerEnemy(DecodeEnemy(enemy, battle), file.path, db, counts);
         }
     }
 }
 
-Enemy decode_enemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
+Enemy DecodeEnemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
     // The enemy decision routine selects a random two-bit pair from the pattern byte.
     const auto pattern = [&](u8 index) {
-        constexpr usize kTableOffset = kEnemyPatternTableAddr - bof3::retail::usa_addresses.modules[0];
+        constexpr usize kTableOffset = kEnemyPatternTableAddr - bof3::retail::kUsaAddresses.modules[0];
         if (index >= kEnemyPatternCount || kTableOffset + index >= battle.size()) {
             throw std::runtime_error("invalid enemy decision pattern");
         }
@@ -104,7 +104,7 @@ Enemy decode_enemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
     Enemy unit{};
     unit.id = enemy.id;
     unit.sprite_id = unit.id;
-    unit.name = catalog_name(std::as_bytes(std::span{enemy.name}));
+    unit.name = CatalogName(std::as_bytes(std::span{enemy.name}));
     unit.hp = enemy.hp;
     unit.ap = enemy.ap;
     unit.level = enemy.level;
@@ -114,8 +114,8 @@ Enemy decode_enemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
     unit.intellect = enemy.intellect;
     unit.xp = enemy.experience;
     unit.money = enemy.zenny;
-    unit.drop = enemy_loot(enemy.drop);
-    unit.steal = enemy_loot(enemy.steal);
+    unit.drop = EnemyLoot(enemy.drop);
+    unit.steal = EnemyLoot(enemy.steal);
     unit.resistances.assign(enemy.resistances.begin(), enemy.resistances.end());
 
     // Every USA scripted opponent has a nonzero index at +0x84 and 0xffff at +0x16.

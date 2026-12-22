@@ -8,7 +8,7 @@ namespace {
 
 using namespace bof3;
 
-MovementStep::Surface reference_surface(const MovementStep::SurfaceInput& in) noexcept {
+MovementStep::Surface ReferenceSurface(const MovementStep::SurfaceInput& in) noexcept {
     MovementStep::Surface out{};
     out.pos_z = in.pos_z;
     out.mirror = static_cast<bof3::u8>(in.flags & 1u);
@@ -29,7 +29,7 @@ MovementStep::Surface reference_surface(const MovementStep::SurfaceInput& in) no
 
 TEST_CASE("MovementStep init setup matches pinned route scaling and zero-scale guard") {
     MovementStep rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
     const MovementStep::InitSetup expected[] = {
         {false, 0, 0, 0, 0, 0},       {true, 0, 4, 3, 16, 0x123400}, {true, 0, 128, 127, 2, -256},
@@ -133,7 +133,7 @@ TEST_CASE("MovementStep surface handles clamp, stop, landing, mode 6 and mirror 
     for (bof3::usize i = 0; i < 9; ++i) {
         const auto got = rules.surface(inputs[i]);
         CHECK(got == expected[i]);
-        CHECK(got == reference_surface(inputs[i]));
+        CHECK(got == ReferenceSurface(inputs[i]));
     }
 
     for (bof3::u32 flags = 0; flags < 4; ++flags) {
@@ -149,7 +149,7 @@ TEST_CASE("MovementStep surface handles clamp, stop, landing, mode 6 and mirror 
                                                                 script,
                                                                 static_cast<bof3::u8>(flags),
                                                                 static_cast<bof3::u8>(mode)};
-                            CHECK(rules.surface(in) == reference_surface(in));
+                            CHECK(rules.surface(in) == ReferenceSurface(in));
                         }
                     }
                 }
@@ -194,7 +194,7 @@ TEST_CASE("MovementStep swaps every decision independently") {
     };
     custom.refresh = [](bof3::u8, bof3::u8) noexcept { return MovementStep::Refresh::Finish; };
     custom.restart = [](bof3::u8, bof3::u8) noexcept { return MovementStep::Restart{29, 30}; };
-    CHECK(custom.valid());
+    CHECK(custom.Valid());
 
     const MovementStep vanilla{};
     CHECK(custom.init(1, 0, 0, 0) == MovementStep::InitSetup{true, 7, 8, 9, 10, 11});
@@ -209,28 +209,28 @@ TEST_CASE("MovementStep swaps every decision independently") {
 
     MovementStep invalid{};
     invalid.init = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = MovementStep{};
     invalid.camera_owner = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = MovementStep{};
     invalid.init_velocity = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = MovementStep{};
     invalid.init_camera = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = MovementStep{};
     invalid.advance = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = MovementStep{};
     invalid.surface = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = MovementStep{};
     invalid.refresh = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
     invalid = MovementStep{};
     invalid.restart = nullptr;
-    CHECK_FALSE(invalid.valid());
+    CHECK_FALSE(invalid.Valid());
 }
 
 } // namespace

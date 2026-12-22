@@ -10,7 +10,7 @@
 
 namespace platform {
 
-struct directory_limits {
+struct DirectoryLimits {
     core::usize max_files = 65536;
     core::usize max_depth = 32;
 };
@@ -22,7 +22,7 @@ struct directory_limits {
 // Fails with invalid_path for a name that is not a valid virtual path, ambiguous for two names
 // with one canonical key (such as "A.BIN" and "a.bin"), too_large past the limits, or the error
 // that opening root produced.
-[[nodiscard]] std::expected<std::shared_ptr<const io::mount>, io::vfs_error>
-make_directory_mount(const std::filesystem::path& root, directory_limits limits = {});
+[[nodiscard]] std::expected<std::shared_ptr<const io::Mount>, io::VfsError>
+MakeDirectoryMount(const std::filesystem::path& root, DirectoryLimits limits = {});
 
 } // namespace platform

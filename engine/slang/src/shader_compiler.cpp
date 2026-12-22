@@ -16,11 +16,11 @@ constexpr u32 kSpirvMagic = 0x07230203u;
 constexpr u32 kShaderCacheFormatVersion = 2u;
 std::atomic<u64> g_tmp_counter{1u};
 
-constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
-    h = core::fnv1a64_mix_u64(h, v);
+constexpr void FnvMixU64(u64& h, u64 v) noexcept {
+    h = core::Fnv1a64MixU64(h, v);
 }
 
-[[nodiscard]] Str hash_to_hex(u64 h) {
+[[nodiscard]] Str HashToHex(u64 h) {
     static constexpr char kHex[] = "0123456789abcdef";
     std::array<char, 16> buf{};
     for (usize i = 0; i < 16u; ++i) {
@@ -30,7 +30,7 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     return {buf.data(), buf.size()};
 }
 
-[[nodiscard]] shaderc_shader_kind to_shaderc_kind(ShaderStage stage) noexcept {
+[[nodiscard]] shaderc_shader_kind ToShadercKind(ShaderStage stage) noexcept {
     switch (stage) {
     case ShaderStage::Vertex:
         return shaderc_vertex_shader;
@@ -42,8 +42,8 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     return shaderc_vertex_shader;
 }
 
-[[nodiscard]] Expected<std::vector<byte>, Str> compile_glsl_to_spirv(shaderc::Compiler& compiler,
-                                                                     const ShaderCompileRequest& req) {
+[[nodiscard]] Expected<std::vector<byte>, Str> CompileGlslToSpirv(shaderc::Compiler& compiler,
+                                                                  const ShaderCompileRequest& req) {
     if (!compiler.IsValid()) {
         return std::unexpected(Str("shaderc::Compiler failed to initialize"));
     }
@@ -56,7 +56,7 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     const Str entry = req.entry_point.empty() ? Str("main") : req.entry_point;
 
     const shaderc::SpvCompilationResult result =
-        compiler.CompileGlslToSpv(req.source_code.data(), req.source_code.size(), to_shaderc_kind(req.stage),
+        compiler.CompileGlslToSpv(req.source_code.data(), req.source_code.size(), ToShadercKind(req.stage),
                                   input_name.c_str(), entry.c_str(), options);
 
     if (result.GetCompilationStatus() != shaderc_compilation_status_success) {
@@ -78,7 +78,7 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     return blob;
 }
 
-[[nodiscard]] std::vector<byte> build_deterministic_ir_blob(const ShaderCompileRequest& req, u64 hash) {
+[[nodiscard]] std::vector<byte> BuildDeterministicIrBlob(const ShaderCompileRequest& req, u64 hash) {
     // Deterministic shader bundle envelope (magic + target + content_hash + entry_point + source payload).
     static constexpr u32 kMagic = 0x534C4952u; // "SLIR"
     const u32 target_u32 = static_cast<u32>(req.target);
@@ -107,9 +107,9 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     return blob;
 }
 
-[[nodiscard]] Opt<std::vector<byte>> read_disk_cache(StrView cache_dir, u64 hash) {
+[[nodiscard]] Opt<std::vector<byte>> ReadDiskCache(StrView cache_dir, u64 hash) {
     if (cache_dir.empty()) return std::nullopt;
-    const std::filesystem::path pso_path = std::filesystem::path(cache_dir) / (hash_to_hex(hash) + ".pso");
+    const std::filesystem::path pso_path = std::filesystem::path(cache_dir) / (HashToHex(hash) + ".pso");
     std::error_code ec;
     if (!std::filesystem::exists(pso_path, ec)) return std::nullopt;
 
@@ -124,9 +124,9 @@ constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
     return blob;
 }
 
-void write_disk_cache_atomic(StrView cache_dir, u64 hash, const std::vector<byte>& blob) {
+void WriteDiskCacheAtomic(StrView cache_dir, u64 hash, const std::vector<byte>& blob) {
     if (cache_dir.empty()) return;
-    const Str hex = hash_to_hex(hash);
+    const Str hex = HashToHex(hash);
     const std::filesystem::path pso_path = std::filesystem::path(cache_dir) / (hex + ".pso");
     const u64 seq = g_tmp_counter.fetch_add(1u, std::memory_order_relaxed);
     const std::filesystem::path tmp_path = std::filesystem::path(cache_dir) / (hex + ".pso.tmp." + std::to_string(seq));
@@ -156,10 +156,10 @@ struct ShaderCache::CompilerState {
     shaderc::Compiler compiler;
 };
 
-ShaderCache::ShaderCache(Str cache_dir) : cache_dir_(std::move(cache_dir)) {
-    if (!cache_dir_.empty()) {
+ShaderCache::ShaderCache(Str cache_dir) : m_cache_dir(std::move(cache_dir)) {
+    if (!m_cache_dir.empty()) {
         std::error_code ec;
-        std::filesystem::create_directories(cache_dir_, ec);
+        std::filesystem::create_directories(m_cache_dir, ec);
     }
 }
 
@@ -167,26 +167,26 @@ ShaderCache::~ShaderCache() = default;
 ShaderCache::ShaderCache(ShaderCache&&) noexcept = default;
 ShaderCache& ShaderCache::operator=(ShaderCache&&) noexcept = default;
 
-u64 ShaderCache::compute_content_hash(const ShaderCompileRequest& req) noexcept {
+u64 ShaderCache::ComputeContentHash(const ShaderCompileRequest& req) noexcept {
     unsigned int spv_version = 0;
     unsigned int spv_revision = 0;
     shaderc_get_spv_version(&spv_version, &spv_revision);
 
-    u64 h = core::fnv1a64_offset_basis;
-    fnv_mix_u64(h, kShaderCacheFormatVersion);
-    fnv_mix_u64(h, req.shader_id.hash);
-    fnv_mix_u64(h, core::hash_str64(req.entry_point));
-    fnv_mix_u64(h, core::hash_str64(req.source_code));
-    fnv_mix_u64(h, static_cast<u64>(req.target));
-    fnv_mix_u64(h, static_cast<u64>(req.stage));
-    fnv_mix_u64(h, static_cast<u64>(shaderc_target_env_vulkan));
-    fnv_mix_u64(h, static_cast<u64>(shaderc_env_version_vulkan_1_2));
-    fnv_mix_u64(h, static_cast<u64>(shaderc_optimization_level_performance));
-    fnv_mix_u64(h, (static_cast<u64>(spv_version) << 32u) | static_cast<u64>(spv_revision));
+    u64 h = core::kFnv1a64OffsetBasis;
+    FnvMixU64(h, kShaderCacheFormatVersion);
+    FnvMixU64(h, req.shader_id.hash);
+    FnvMixU64(h, core::HashStr64(req.entry_point));
+    FnvMixU64(h, core::HashStr64(req.source_code));
+    FnvMixU64(h, static_cast<u64>(req.target));
+    FnvMixU64(h, static_cast<u64>(req.stage));
+    FnvMixU64(h, static_cast<u64>(shaderc_target_env_vulkan));
+    FnvMixU64(h, static_cast<u64>(shaderc_env_version_vulkan_1_2));
+    FnvMixU64(h, static_cast<u64>(shaderc_optimization_level_performance));
+    FnvMixU64(h, (static_cast<u64>(spv_version) << 32u) | static_cast<u64>(spv_revision));
     return h;
 }
 
-Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRequest& req) {
+Expected<CompiledShader, Str> ShaderCache::CompileOrLoad(const ShaderCompileRequest& req) {
     if (req.target == ShaderTarget::Dxil) {
         return std::unexpected(Str("Dxil compilation requires a DXC backend (not enabled)"));
     }
@@ -194,23 +194,23 @@ Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRe
         return std::unexpected(Str("shader source_code is empty"));
     }
 
-    const u64 hash = compute_content_hash(req);
+    const u64 hash = ComputeContentHash(req);
 
     // 1. In-memory cache hit
-    if (const auto it = memory_cache_.find(hash); it != memory_cache_.end()) {
-        ++cache_hit_count_;
+    if (const auto it = m_memory_cache.find(hash); it != m_memory_cache.end()) {
+        ++m_cache_hit_count;
         CompiledShader out = it->second;
         out.from_cache = true;
         return out;
     }
 
     // 2. Disk cache hit (zero compile hitch across cold process restarts!)
-    if (auto disk_blob = read_disk_cache(cache_dir_, hash)) {
-        ++cache_hit_count_;
+    if (auto disk_blob = ReadDiskCache(m_cache_dir, hash)) {
+        ++m_cache_hit_count;
         CompiledShader out{req.shader_id, hash, req.target, std::move(*disk_blob), true};
-        memory_cache_.emplace(hash, out);
+        m_memory_cache.emplace(hash, out);
         if (!req.source_path.empty()) {
-            hashes_by_path_[req.source_path].push_back(hash);
+            m_hashes_by_path[req.source_path].push_back(hash);
         }
         return out;
     }
@@ -218,59 +218,59 @@ Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRe
     // 3. Cache miss -> compile requested target and persist atomically to disk cache
     std::vector<byte> blob;
     if (req.target == ShaderTarget::SpirV) {
-        if (!compiler_) {
-            compiler_ = std::make_unique<CompilerState>();
+        if (!m_compiler) {
+            m_compiler = std::make_unique<CompilerState>();
         }
-        auto compiled = compile_glsl_to_spirv(compiler_->compiler, req);
+        auto compiled = CompileGlslToSpirv(m_compiler->compiler, req);
         if (!compiled.has_value()) {
             return std::unexpected(compiled.error());
         }
         blob = std::move(*compiled);
     } else {
-        blob = build_deterministic_ir_blob(req, hash);
+        blob = BuildDeterministicIrBlob(req, hash);
     }
-    ++compile_count_;
+    ++m_compile_count;
 
-    write_disk_cache_atomic(cache_dir_, hash, blob);
+    WriteDiskCacheAtomic(m_cache_dir, hash, blob);
 
     CompiledShader out{req.shader_id, hash, req.target, std::move(blob), false};
-    memory_cache_.emplace(hash, out);
+    m_memory_cache.emplace(hash, out);
     if (!req.source_path.empty()) {
-        hashes_by_path_[req.source_path].push_back(hash);
+        m_hashes_by_path[req.source_path].push_back(hash);
     }
     return out;
 }
 
-void ShaderCache::attach_watcher(io::IFileWatcher* watcher) noexcept {
-    watcher_ = watcher;
+void ShaderCache::AttachWatcher(io::IFileWatcher* watcher) noexcept {
+    m_watcher = watcher;
 }
 
-u32 ShaderCache::poll_hot_reloads() {
-    if (watcher_ == nullptr) return 0;
-    const auto events = watcher_->poll_changes();
+u32 ShaderCache::PollHotReloads() {
+    if (m_watcher == nullptr) return 0;
+    const auto events = m_watcher->PollChanges();
     u32 invalidated = 0;
     for (const auto& ev : events) {
-        invalidate_path(ev.path);
+        InvalidatePath(ev.path);
         ++invalidated;
     }
     return invalidated;
 }
 
-void ShaderCache::invalidate_path(StrView source_path) {
-    const auto it = hashes_by_path_.find(Str(source_path));
-    if (it == hashes_by_path_.end()) return;
+void ShaderCache::InvalidatePath(StrView source_path) {
+    const auto it = m_hashes_by_path.find(Str(source_path));
+    if (it == m_hashes_by_path.end()) return;
     for (const u64 h : it->second) {
-        memory_cache_.erase(h);
-        if (!cache_dir_.empty()) {
+        m_memory_cache.erase(h);
+        if (!m_cache_dir.empty()) {
             std::error_code ec;
-            std::filesystem::remove(std::filesystem::path(cache_dir_) / (hash_to_hex(h) + ".pso"), ec);
+            std::filesystem::remove(std::filesystem::path(m_cache_dir) / (HashToHex(h) + ".pso"), ec);
         }
     }
-    hashes_by_path_.erase(it);
+    m_hashes_by_path.erase(it);
 }
 
-void ShaderCache::clear_memory_cache() {
-    memory_cache_.clear();
+void ShaderCache::ClearMemoryCache() {
+    m_memory_cache.clear();
 }
 
 } // namespace rhi

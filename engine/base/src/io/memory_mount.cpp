@@ -6,86 +6,86 @@
 namespace io {
 namespace {
 
-class memory_mount final : public mount {
+class MemoryMount final : public Mount {
 public:
-    memory_mount(name_table names, std::vector<named_bytes> files)
-        : names_(std::move(names)), files_(std::move(files)) {}
+    MemoryMount(NameTable names, std::vector<NamedBytes> files)
+        : m_names(std::move(names)), m_files(std::move(files)) {}
 
-    std::expected<entry_info, vfs_error> stat(std::string_view path) const override {
-        const auto index = names_.find(path);
-        if (index) return entry_info{files_[*index].bytes.size()};
-        if (names_.is_directory(path)) return entry_info{0, true};
-        return std::unexpected(vfs_error::not_found);
+    std::expected<EntryInfo, VfsError> Stat(std::string_view path) const override {
+        const auto index = m_names.find(path);
+        if (index) return EntryInfo{m_files[*index].bytes.size()};
+        if (m_names.IsDirectory(path)) return EntryInfo{0, true};
+        return std::unexpected(VfsError::NotFound);
     }
 
-    std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const override {
-        const auto index = names_.find(path);
-        if (!index) return std::unexpected(vfs_error::not_found);
-        return std::make_unique<memory_source>(std::span<const std::byte>(files_[*index].bytes));
+    std::expected<std::unique_ptr<ByteSource>, VfsError> Open(std::string_view path) const override {
+        const auto index = m_names.find(path);
+        if (!index) return std::unexpected(VfsError::NotFound);
+        return std::make_unique<MemorySource>(std::span<const std::byte>(m_files[*index].bytes));
     }
 
-    std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const override {
-        return names_.list(directory);
+    std::expected<std::vector<DirEntry>, VfsError> List(std::string_view directory) const override {
+        return m_names.List(directory);
     }
 
 private:
-    name_table names_;
-    std::vector<named_bytes> files_;
+    NameTable m_names;
+    std::vector<NamedBytes> m_files;
 };
 
-class slice_mount final : public mount {
+class SliceMount final : public Mount {
 public:
-    slice_mount(const byte_source& backing, name_table names, std::vector<named_range> files)
-        : backing_(backing), names_(std::move(names)), files_(std::move(files)) {}
+    SliceMount(const ByteSource& backing, NameTable names, std::vector<NamedRange> files)
+        : m_backing(backing), m_names(std::move(names)), m_files(std::move(files)) {}
 
-    std::expected<entry_info, vfs_error> stat(std::string_view path) const override {
-        const auto index = names_.find(path);
-        if (index) return entry_info{files_[*index].size};
-        if (names_.is_directory(path)) return entry_info{0, true};
-        return std::unexpected(vfs_error::not_found);
+    std::expected<EntryInfo, VfsError> Stat(std::string_view path) const override {
+        const auto index = m_names.find(path);
+        if (index) return EntryInfo{m_files[*index].size};
+        if (m_names.IsDirectory(path)) return EntryInfo{0, true};
+        return std::unexpected(VfsError::NotFound);
     }
 
-    std::expected<std::unique_ptr<byte_source>, vfs_error> open(std::string_view path) const override {
-        const auto index = names_.find(path);
-        if (!index) return std::unexpected(vfs_error::not_found);
-        const auto& file = files_[*index];
-        return std::make_unique<slice_source>(backing_, file.offset, file.size);
+    std::expected<std::unique_ptr<ByteSource>, VfsError> Open(std::string_view path) const override {
+        const auto index = m_names.find(path);
+        if (!index) return std::unexpected(VfsError::NotFound);
+        const auto& file = m_files[*index];
+        return std::make_unique<SliceSource>(m_backing, file.offset, file.size);
     }
 
-    std::expected<std::vector<dir_entry>, vfs_error> list(std::string_view directory) const override {
-        return names_.list(directory);
+    std::expected<std::vector<DirEntry>, VfsError> List(std::string_view directory) const override {
+        return m_names.List(directory);
     }
 
 private:
-    const byte_source& backing_;
-    name_table names_;
-    std::vector<named_range> files_;
+    const ByteSource& m_backing;
+    NameTable m_names;
+    std::vector<NamedRange> m_files;
 };
 
-template <class File> std::expected<name_table, vfs_error> names_of(const std::vector<File>& files) {
+template <class File> std::expected<NameTable, VfsError> NamesOf(const std::vector<File>& files) {
     std::vector<std::string_view> raw;
     raw.reserve(files.size());
     for (const auto& file : files) raw.push_back(file.path);
-    return name_table::build(raw);
+    return NameTable::Build(raw);
 }
 
 } // namespace
 
-std::expected<std::shared_ptr<const mount>, vfs_error> make_memory_mount(std::vector<named_bytes> files) {
-    auto names = names_of(files);
+std::expected<std::shared_ptr<const Mount>, VfsError> MakeMemoryMount(std::vector<NamedBytes> files) {
+    auto names = NamesOf(files);
     if (!names) return std::unexpected(names.error());
-    return std::make_shared<const memory_mount>(std::move(*names), std::move(files));
+    return std::make_shared<const MemoryMount>(std::move(*names), std::move(files));
 }
 
-std::expected<std::shared_ptr<const mount>, vfs_error> make_slice_mount(const byte_source& backing,
-                                                                        std::vector<named_range> files) {
-    auto names = names_of(files);
+std::expected<std::shared_ptr<const Mount>, VfsError> MakeSliceMount(const ByteSource& backing,
+                                                                     std::vector<NamedRange> files) {
+    auto names = NamesOf(files);
     if (!names) return std::unexpected(names.error());
     for (const auto& file : files) {
-        const auto end = core::checked_add(file.offset, file.size);
-        if (!end || *end > backing.size()) return std::unexpected(vfs_error::corrupt);
+        const auto end = core::CheckedAdd(file.offset, file.size);
+        if (!end || *end > backing.size()) return std::unexpected(VfsError::Corrupt);
     }
-    return std::make_shared<const slice_mount>(backing, std::move(*names), std::move(files));
+    return std::make_shared<const SliceMount>(backing, std::move(*names), std::move(files));
 }
 
 } // namespace io

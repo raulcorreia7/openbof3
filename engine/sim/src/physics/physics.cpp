@@ -11,18 +11,18 @@ namespace sim {
 
 namespace {
 
-void fnv_mix_bytes(u64& h, const void* ptr, usize len) noexcept {
-    h = core::fnv1a64_update(h, std::span<const u8>{static_cast<const u8*>(ptr), len});
+void FnvMixBytes(u64& h, const void* ptr, usize len) noexcept {
+    h = core::Fnv1a64Update(h, std::span<const u8>{static_cast<const u8*>(ptr), len});
 }
 
 } // namespace
 
-PhysicsWorld::PhysicsWorld() : impl_(std::make_unique<Impl>()) {}
+PhysicsWorld::PhysicsWorld() : m_impl(std::make_unique<Impl>()) {}
 PhysicsWorld::~PhysicsWorld() = default;
 PhysicsWorld::PhysicsWorld(PhysicsWorld&&) noexcept = default;
 PhysicsWorld& PhysicsWorld::operator=(PhysicsWorld&&) noexcept = default;
 
-cstr PhysicsWorld::backend_name() noexcept {
+cstr PhysicsWorld::BackendName() noexcept {
 #if defined(ENGINE_HAS_BOX3D)
     return "box3d";
 #else
@@ -30,8 +30,8 @@ cstr PhysicsWorld::backend_name() noexcept {
 #endif
 }
 
-f32 Heightfield::sample_height(f32 x, f32 z) const noexcept {
-    if (!valid()) return 0.0f;
+f32 Heightfield::SampleHeight(f32 x, f32 z) const noexcept {
+    if (!Valid()) return 0.0f;
     const f32 gx = std::clamp((x - origin.x) / cell_size, 0.0f, static_cast<f32>(width - 1u));
     const f32 gz = std::clamp((z - origin.z) / cell_size, 0.0f, static_cast<f32>(depth - 1u));
 
@@ -53,77 +53,77 @@ f32 Heightfield::sample_height(f32 x, f32 z) const noexcept {
     return origin.y + hx0 + (hx1 - hx0) * tz;
 }
 
-Vec3 Heightfield::sample_normal(f32 x, f32 z) const noexcept {
-    if (!valid()) return Vec3{0.0f, 1.0f, 0.0f};
+Vec3 Heightfield::SampleNormal(f32 x, f32 z) const noexcept {
+    if (!Valid()) return Vec3{0.0f, 1.0f, 0.0f};
     const f32 eps = cell_size * kHalfFactor;
-    const f32 h_l = sample_height(x - eps, z);
-    const f32 h_r = sample_height(x + eps, z);
-    const f32 h_d = sample_height(x, z - eps);
-    const f32 h_u = sample_height(x, z + eps);
+    const f32 h_l = SampleHeight(x - eps, z);
+    const f32 h_r = SampleHeight(x + eps, z);
+    const f32 h_d = SampleHeight(x, z - eps);
+    const f32 h_u = SampleHeight(x, z + eps);
 
     const Vec3 n{h_l - h_r, 2.0f * eps, h_d - h_u};
     const f32 len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
     return len > kMinNormalLen ? (n / len) : Vec3{0.0f, 1.0f, 0.0f};
 }
 
-void PhysicsWorld::set_heightfield(Heightfield hf) {
-    heightfield_ = std::move(hf);
+void PhysicsWorld::SetHeightfield(Heightfield hf) {
+    m_heightfield = std::move(hf);
 #if defined(ENGINE_HAS_BOX3D)
-    if (!impl_ || !b3World_IsValid(impl_->world)) return;
-    if (b3Body_IsValid(impl_->heightfield_body)) {
-        b3DestroyBody(impl_->heightfield_body);
-        impl_->heightfield_body = b3_nullBodyId;
+    if (!m_impl || !b3World_IsValid(m_impl->world)) return;
+    if (b3Body_IsValid(m_impl->heightfield_body)) {
+        b3DestroyBody(m_impl->heightfield_body);
+        m_impl->heightfield_body = b3_nullBodyId;
     }
-    if (impl_->heightfield_data != nullptr) {
-        b3DestroyHeightField(impl_->heightfield_data);
-        impl_->heightfield_data = nullptr;
+    if (m_impl->heightfield_data != nullptr) {
+        b3DestroyHeightField(m_impl->heightfield_data);
+        m_impl->heightfield_data = nullptr;
     }
-    if (!heightfield_.valid()) return;
+    if (!m_heightfield.Valid()) return;
 
-    auto [min_it, max_it] = std::ranges::minmax_element(heightfield_.heights);
+    auto [min_it, max_it] = std::ranges::minmax_element(m_heightfield.heights);
     const f32 min_h = *min_it;
     f32 max_h = *max_it;
     if (max_h <= min_h) max_h = min_h + kMinHeightfieldSpan;
 
-    std::vector<f32> hcopy = heightfield_.heights;
+    std::vector<f32> hcopy = m_heightfield.heights;
     b3HeightFieldDef hf_def{};
     hf_def.heights = hcopy.data();
     hf_def.materialIndices = nullptr;
-    hf_def.scale = {heightfield_.cell_size, 1.0f, heightfield_.cell_size};
-    hf_def.countX = static_cast<int>(heightfield_.width);
-    hf_def.countZ = static_cast<int>(heightfield_.depth);
+    hf_def.scale = {m_heightfield.cell_size, 1.0f, m_heightfield.cell_size};
+    hf_def.countX = static_cast<int>(m_heightfield.width);
+    hf_def.countZ = static_cast<int>(m_heightfield.depth);
     hf_def.globalMinimumHeight = min_h;
     hf_def.globalMaximumHeight = max_h;
     hf_def.clockwiseWinding = false;
 
-    impl_->heightfield_data = b3CreateHeightField(&hf_def);
-    if (impl_->heightfield_data != nullptr) {
+    m_impl->heightfield_data = b3CreateHeightField(&hf_def);
+    if (m_impl->heightfield_data != nullptr) {
         b3BodyDef bdef = b3DefaultBodyDef();
         bdef.type = b3_staticBody;
-        bdef.position = {heightfield_.origin.x, heightfield_.origin.y, heightfield_.origin.z};
-        impl_->heightfield_body = b3CreateBody(impl_->world, &bdef);
+        bdef.position = {m_heightfield.origin.x, m_heightfield.origin.y, m_heightfield.origin.z};
+        m_impl->heightfield_body = b3CreateBody(m_impl->world, &bdef);
         b3ShapeDef sdef = b3DefaultShapeDef();
-        (void)b3CreateHeightFieldShape(impl_->heightfield_body, &sdef, impl_->heightfield_data);
+        (void)b3CreateHeightFieldShape(m_impl->heightfield_body, &sdef, m_impl->heightfield_data);
     }
 #endif
 }
 
-void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> inputs) {
+void PhysicsWorld::Step(f32 dt, Span<const std::pair<u32, CharacterInput>> inputs) {
     ENGINE_PROFILE_ZONE_NAMED("physics_step");
     if (dt <= 0.0f) return;
 
 #if defined(ENGINE_HAS_BOX3D)
-    if (impl_ && b3World_IsValid(impl_->world)) {
-        b3World_Step(impl_->world, dt, kSolverSubSteps);
+    if (m_impl && b3World_IsValid(m_impl->world)) {
+        b3World_Step(m_impl->world, dt, kSolverSubSteps);
     }
 #else
-    if (impl_) {
-        step_fallback_bodies(impl_->bodies, dt);
+    if (m_impl) {
+        step_fallback_bodies(m_impl->bodies, dt);
     }
 #endif
 
-    for (CharacterBody& ch : characters_) {
-        const CharacterInput in = find_character_input(ch.id, inputs);
+    for (CharacterBody& ch : m_characters) {
+        const CharacterInput in = FindCharacterInput(ch.id, inputs);
         ch.velocity.x = in.wish_velocity.x;
         ch.velocity.z = in.wish_velocity.z;
 
@@ -134,38 +134,38 @@ void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
             ch.velocity.y += ch.gravity * dt;
         }
 
-        resolve_character_boxes(ch, Vec3{ch.velocity.x * dt, 0.0f, ch.velocity.z * dt});
+        ResolveCharacterBoxes(ch, Vec3{ch.velocity.x * dt, 0.0f, ch.velocity.z * dt});
 
         ch.position.y += ch.velocity.y * dt;
         ch.grounded = false;
 
-        resolve_character_ground_boxes(ch, static_boxes_);
-        resolve_character_heightfield(ch, heightfield_, dt);
+        ResolveCharacterGroundBoxes(ch, m_static_boxes);
+        ResolveCharacterHeightfield(ch, m_heightfield, dt);
     }
 
-    ++tick_index_;
+    ++m_tick_index;
 }
 
-PhysicsSnapshot PhysicsWorld::snapshot() const {
-    return PhysicsSnapshot{characters_, tick_index_};
+PhysicsSnapshot PhysicsWorld::Snapshot() const {
+    return PhysicsSnapshot{m_characters, m_tick_index};
 }
 
-void PhysicsWorld::restore(const PhysicsSnapshot& snap) {
-    characters_ = snap.characters;
+void PhysicsWorld::Restore(const PhysicsSnapshot& snap) {
+    m_characters = snap.characters;
     // Characters are append-only and snapshots retain creation order.
-    next_char_id_ = characters_.empty() ? 1u : characters_.back().id + 1u;
-    tick_index_ = snap.tick_index;
+    m_next_char_id = m_characters.empty() ? 1u : m_characters.back().id + 1u;
+    m_tick_index = snap.tick_index;
 }
 
-u64 PhysicsWorld::state_hash() const noexcept {
-    u64 h = core::fnv1a64_offset_basis;
-    fnv_mix_bytes(h, &tick_index_, sizeof(tick_index_));
-    for (const CharacterBody& ch : characters_) {
-        fnv_mix_bytes(h, &ch.id, sizeof(ch.id));
-        fnv_mix_bytes(h, &ch.position, sizeof(ch.position));
-        fnv_mix_bytes(h, &ch.velocity, sizeof(ch.velocity));
+u64 PhysicsWorld::StateHash() const noexcept {
+    u64 h = core::kFnv1a64OffsetBasis;
+    FnvMixBytes(h, &m_tick_index, sizeof(m_tick_index));
+    for (const CharacterBody& ch : m_characters) {
+        FnvMixBytes(h, &ch.id, sizeof(ch.id));
+        FnvMixBytes(h, &ch.position, sizeof(ch.position));
+        FnvMixBytes(h, &ch.velocity, sizeof(ch.velocity));
         const u8 g = ch.grounded ? 1u : 0u;
-        fnv_mix_bytes(h, &g, sizeof(g));
+        FnvMixBytes(h, &g, sizeof(g));
     }
     return h;
 }

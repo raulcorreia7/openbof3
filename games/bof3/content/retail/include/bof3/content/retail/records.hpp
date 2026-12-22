@@ -11,7 +11,7 @@ namespace bof3::retail {
 
 using namespace core;
 
-enum class ShopCategory : u8 { item = 0, weapon = 1, armor = 2, accessory = 3, vital = 4, empty = 0xff };
+enum class ShopCategory : u8 { Item = 0, Weapon = 1, Armor = 2, Accessory = 3, Vital = 4, Empty = 0xff };
 
 struct ShopSlot {
     ShopCategory category;
@@ -30,19 +30,19 @@ struct ShopProfile {
     std::array<usize, 5> category_sizes;
 };
 
-inline constexpr ShopProfile usa_shops{0x3528c - 0x800, 40, {92, 83, 68, 52, 16}};
+inline constexpr ShopProfile kUsaShops{0x3528c - 0x800, 40, {92, 83, 68, 52, 16}};
 
 // Row position is the retail shop ID. Only the profile's rows are serialized.
 class ShopTable {
 public:
     using Rows = std::array<ShopDefinition, 40>;
-    explicit ShopTable(const Rows& rows, ShopProfile profile = usa_shops);
-    const ShopProfile& profile() const& { return profile_; }
-    const Rows& rows() const& { return rows_; }
+    explicit ShopTable(const Rows& rows, ShopProfile profile = kUsaShops);
+    const ShopProfile& Profile() const& { return m_profile; }
+    const Rows& GetRows() const& { return m_rows; }
 
 private:
-    Rows rows_;
-    ShopProfile profile_;
+    Rows m_rows;
+    ShopProfile m_profile;
 };
 
 // Registry representation retains the surrounding entry for rebuilding.
@@ -51,7 +51,7 @@ struct ShopPayload {
     std::vector<std::byte> base;
 };
 
-ShopTable parse_shops(std::span<const std::byte> game_payload, ShopProfile profile = usa_shops);
-void encode_shops(const ShopTable& shops, std::span<std::byte> game_payload);
+ShopTable ParseShops(std::span<const std::byte> game_payload, ShopProfile profile = kUsaShops);
+void EncodeShops(const ShopTable& shops, std::span<std::byte> game_payload);
 
 } // namespace bof3::retail

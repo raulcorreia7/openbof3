@@ -12,7 +12,7 @@ constexpr f32 kMinReverbSend = 1e-5f;
 constexpr f32 kMinVoiceEnv = 1e-4f;
 constexpr f32 kDenormalCutoff = 1e-15f;
 
-f32 spu_release_step(u16 adsr2) noexcept {
+f32 SpuReleaseStep(u16 adsr2) noexcept {
     // Low 5 bits encode SPU release shift Rr (0..31); baseline -8/32768 per 44.1 kHz tick at Rr=11.
     constexpr i32 kBaseShift = 11;
     constexpr f32 kBaseStep = 8.0f / 32768.0f;
@@ -22,7 +22,7 @@ f32 spu_release_step(u16 adsr2) noexcept {
     return std::clamp(step_44k * (kSpuRate / static_cast<f32>(kRate)), kMinStep, 1.0f);
 }
 
-void update_voice_targets(const Voice& voice, const Channel& controls, f32& target_l, f32& target_r, f32& target_rev) {
+void UpdateVoiceTargets(const Voice& voice, const Channel& controls, f32& target_l, f32& target_r, f32& target_rev) {
     target_l = voice.left;
     target_r = voice.right;
     target_rev = voice.reverb_send;
@@ -37,7 +37,7 @@ void update_voice_targets(const Voice& voice, const Channel& controls, f32& targ
 
 } // namespace
 
-void SeqReverb::process(MutSpan<f32> output, Span<const f32> send_bus) noexcept {
+void SeqReverb::Process(MutSpan<f32> output, Span<const f32> send_bus) noexcept {
     constexpr f32 kWet = 0.35f;
     constexpr f32 kFeedback = 0.50f;
     constexpr f32 kDamp = 0.30f;
@@ -57,9 +57,9 @@ void SeqReverb::process(MutSpan<f32> output, Span<const f32> send_bus) noexcept 
     }
 }
 
-void play_note(std::vector<Voice>& voices, const Bank& bank, Channel controls, u8 channel, u8 key, u8 velocity) {
+void PlayNote(std::vector<Voice>& voices, const Bank& bank, Channel controls, u8 channel, u8 key, u8 velocity) {
     if (controls.program >= bank.header.programs.size()) return;
-    const auto tones = bank.program_tones(controls.program);
+    const auto tones = bank.ProgramTones(controls.program);
     if (tones.empty()) return;
     const auto& program = bank.header.programs[controls.program];
     for (const auto& tone : tones) {
@@ -84,7 +84,7 @@ void play_note(std::vector<Voice>& voices, const Bank& bank, Channel controls, u
         v.left = gain * (1.0f - pan);
         v.right = gain * pan;
         v.reverb_send = reverb_send;
-        v.release_step = spu_release_step(tone.adsr2);
+        v.release_step = SpuReleaseStep(tone.adsr2);
         v.release_exp = ((tone.adsr2 >> 5u) & 1u) != 0u;
         v.dynamic_cc = true;
         voices.push_back(v);
@@ -92,7 +92,7 @@ void play_note(std::vector<Voice>& voices, const Bank& bank, Channel controls, u
 }
 
 // Mix a run between two sequence events, smoothing live CC 7/10/91 sweeps and preserving waveform loop points.
-bool mix_voice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus) {
+bool MixVoice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus) {
     const auto& sample = *voice.sample;
     const f64 pitch = voice.pitch * std::exp2(controls.bend / kSemitonesPerOctave);
     const auto length = static_cast<f64>(sample.pcm.size());
@@ -101,7 +101,7 @@ bool mix_voice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSp
     f32 target_l = 0.0f;
     f32 target_r = 0.0f;
     f32 target_rev = 0.0f;
-    update_voice_targets(voice, controls, target_l, target_r, target_rev);
+    UpdateVoiceTargets(voice, controls, target_l, target_r, target_rev);
 
     const bool write_reverb = reverb_bus.size() == output.size();
     for (usize i = 0; i < output.size(); i += 2u) {

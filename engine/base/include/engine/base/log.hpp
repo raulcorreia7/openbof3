@@ -49,39 +49,39 @@ struct LogRecord {
 
 using StructuredLogSink = void (*)(const LogRecord& record, void* user_data);
 
-[[nodiscard]] ZStrView log_channel_name(LogChannel channel) noexcept;
-[[nodiscard]] ZStrView log_level_name(LogLevel level) noexcept;
-[[nodiscard]] Opt<LogChannel> parse_log_channel(StrView name) noexcept;
-[[nodiscard]] Opt<LogLevel> parse_log_level(StrView name) noexcept;
+[[nodiscard]] ZStrView LogChannelName(LogChannel channel) noexcept;
+[[nodiscard]] ZStrView LogLevelName(LogLevel level) noexcept;
+[[nodiscard]] Opt<LogChannel> ParseLogChannel(StrView name) noexcept;
+[[nodiscard]] Opt<LogLevel> ParseLogLevel(StrView name) noexcept;
 
-void set_structured_log_sink(StructuredLogSink sink, void* user_data = nullptr) noexcept;
-[[nodiscard]] bool set_log_file(StrView path) noexcept;
-void close_log_file() noexcept;
+void SetStructuredLogSink(StructuredLogSink sink, void* user_data = nullptr) noexcept;
+[[nodiscard]] bool SetLogFile(StrView path) noexcept;
+void CloseLogFile() noexcept;
 
-void set_log_level(LogLevel min_level) noexcept;
-[[nodiscard]] LogLevel get_log_level() noexcept;
+void SetLogLevel(LogLevel min_level) noexcept;
+[[nodiscard]] LogLevel GetLogLevel() noexcept;
 
-void set_channel_log_level(LogChannel channel, LogLevel min_level) noexcept;
-void clear_channel_log_level(LogChannel channel) noexcept;
-[[nodiscard]] Opt<LogLevel> get_channel_log_level(LogChannel channel) noexcept;
-[[nodiscard]] LogLevel effective_log_level(LogChannel channel) noexcept;
-void reset_log_levels() noexcept;
+void SetChannelLogLevel(LogChannel channel, LogLevel min_level) noexcept;
+void ClearChannelLogLevel(LogChannel channel) noexcept;
+[[nodiscard]] Opt<LogLevel> GetChannelLogLevel(LogChannel channel) noexcept;
+[[nodiscard]] LogLevel EffectiveLogLevel(LogChannel channel) noexcept;
+void ResetLogLevels() noexcept;
 
 // Parses comma/semicolon-separated runtime filter specs, e.g. "warn,hotreload=trace,battle=debug".
 // Validates the entire spec before mutating runtime levels; returns false on unknown token.
-[[nodiscard]] bool apply_log_filter(StrView spec) noexcept;
+[[nodiscard]] bool ApplyLogFilter(StrView spec) noexcept;
 
-[[nodiscard]] bool should_log(LogChannel channel, LogLevel level) noexcept;
+[[nodiscard]] bool ShouldLog(LogChannel channel, LogLevel level) noexcept;
 
-void log_emit(LogChannel channel, LogLevel level, StrView message, cstr file = nullptr, u32 line = 0) noexcept;
-void log_message(LogLevel level, ZStrView category, StrView message) noexcept;
+void LogEmit(LogChannel channel, LogLevel level, StrView message, cstr file = nullptr, u32 line = 0) noexcept;
+void LogMessage(LogLevel level, ZStrView category, StrView message) noexcept;
 
 } // namespace core
 
 #define ENGINE_LOG(channel, level, message)                                                                            \
     do {                                                                                                               \
-        if (::core::should_log((channel), (level))) {                                                                  \
-            ::core::log_emit((channel), (level), (message), __FILE__, static_cast<::core::u32>(__LINE__));             \
+        if (::core::ShouldLog((channel), (level))) {                                                                   \
+            ::core::LogEmit((channel), (level), (message), __FILE__, static_cast<::core::u32>(__LINE__));              \
         }                                                                                                              \
     } while (false)
 
@@ -91,8 +91,8 @@ void log_message(LogLevel level, ZStrView category, StrView message) noexcept;
 #define ENGINE_LOG_CH_WARN(channel, message) ENGINE_LOG((channel), ::core::LogLevel::Warn, (message))
 #define ENGINE_LOG_CH_ERROR(channel, message) ENGINE_LOG((channel), ::core::LogLevel::Error, (message))
 
-#define ENGINE_LOG_TRACE(category, message) ::core::log_message(::core::LogLevel::Trace, (category), (message))
-#define ENGINE_LOG_DEBUG(category, message) ::core::log_message(::core::LogLevel::Debug, (category), (message))
-#define ENGINE_LOG_INFO(category, message) ::core::log_message(::core::LogLevel::Info, (category), (message))
-#define ENGINE_LOG_WARN(category, message) ::core::log_message(::core::LogLevel::Warn, (category), (message))
-#define ENGINE_LOG_ERROR(category, message) ::core::log_message(::core::LogLevel::Error, (category), (message))
+#define ENGINE_LOG_TRACE(category, message) ::core::LogMessage(::core::LogLevel::Trace, (category), (message))
+#define ENGINE_LOG_DEBUG(category, message) ::core::LogMessage(::core::LogLevel::Debug, (category), (message))
+#define ENGINE_LOG_INFO(category, message) ::core::LogMessage(::core::LogLevel::Info, (category), (message))
+#define ENGINE_LOG_WARN(category, message) ::core::LogMessage(::core::LogLevel::Warn, (category), (message))
+#define ENGINE_LOG_ERROR(category, message) ::core::LogMessage(::core::LogLevel::Error, (category), (message))

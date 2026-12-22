@@ -4,7 +4,7 @@
 
 namespace openbof::modding {
 
-StrView category_name(PrototypeCategory category) noexcept {
+StrView CategoryName(PrototypeCategory category) noexcept {
     switch (category) {
     case PrototypeCategory::Item:
         return "item";
@@ -26,7 +26,7 @@ StrView category_name(PrototypeCategory category) noexcept {
     return "custom";
 }
 
-PrototypeCategory parse_category(StrView name) noexcept {
+PrototypeCategory ParseCategory(StrView name) noexcept {
     if (name == "item") return PrototypeCategory::Item;
     if (name == "skill") return PrototypeCategory::Skill;
     if (name == "enemy") return PrototypeCategory::Enemy;
@@ -37,23 +37,23 @@ PrototypeCategory parse_category(StrView name) noexcept {
     return PrototypeCategory::Custom;
 }
 
-Prototype& Prototype::set(Str key, PrototypeValue value) {
+Prototype& Prototype::Set(Str key, PrototypeValue value) {
     fields.insert_or_assign(std::move(key), std::move(value));
     return *this;
 }
 
-bool Prototype::has_field(StrView key) const noexcept {
+bool Prototype::HasField(StrView key) const noexcept {
     return fields.contains(key);
 }
 
-Opt<i64> Prototype::get_int(StrView key) const noexcept {
+Opt<i64> Prototype::GetInt(StrView key) const noexcept {
     const auto it = fields.find(key);
     if (it == fields.end()) return std::nullopt;
     if (const auto* iv = std::get_if<i64>(&it->second)) return *iv;
     return std::nullopt;
 }
 
-Opt<f64> Prototype::get_number(StrView key) const noexcept {
+Opt<f64> Prototype::GetNumber(StrView key) const noexcept {
     const auto it = fields.find(key);
     if (it == fields.end()) return std::nullopt;
     if (const auto* fv = std::get_if<f64>(&it->second)) return *fv;
@@ -61,21 +61,21 @@ Opt<f64> Prototype::get_number(StrView key) const noexcept {
     return std::nullopt;
 }
 
-Opt<bool> Prototype::get_bool(StrView key) const noexcept {
+Opt<bool> Prototype::GetBool(StrView key) const noexcept {
     const auto it = fields.find(key);
     if (it == fields.end()) return std::nullopt;
     if (const auto* bv = std::get_if<bool>(&it->second)) return *bv;
     return std::nullopt;
 }
 
-Opt<StrView> Prototype::get_string(StrView key) const noexcept {
+Opt<StrView> Prototype::GetString(StrView key) const noexcept {
     const auto it = fields.find(key);
     if (it == fields.end()) return std::nullopt;
     if (const auto* sv = std::get_if<Str>(&it->second)) return StrView{*sv};
     return std::nullopt;
 }
 
-const std::vector<Str>* Prototype::get_string_list(StrView key) const noexcept {
+const std::vector<Str>* Prototype::GetStringList(StrView key) const noexcept {
     const auto it = fields.find(key);
     if (it == fields.end()) return nullptr;
     return std::get_if<std::vector<Str>>(&it->second);

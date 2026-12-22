@@ -24,7 +24,7 @@ rule:
               kind: function_definition
               has:
                 field: declarator
-                regex: '^AsyncSnapshotSaver::submit\('
+                regex: '^AsyncSnapshotSaver::Submit\('
     - kind: call_expression
       has:
         field: function
