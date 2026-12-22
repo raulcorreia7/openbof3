@@ -219,6 +219,7 @@ if(BUILD_TESTING)
 		actor_ops ui_message_ops ui_text_ops
 		game_ops party_ops sound_ops
 		ui_panel_ops state_mode_ops actor_task_ops
+		actor_script_ops area_scene_ops ui_palette_ops
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
 		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
 		turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
