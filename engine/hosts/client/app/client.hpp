@@ -3,10 +3,15 @@
 #include <engine/base/asset_store.hpp>
 #include <engine/base/dynlib.hpp>
 #include <engine/base/io/async_vfs.hpp>
+#include <engine/base/io/dev_overlay.hpp>
 #include <engine/base/jobs.hpp>
 #include <engine/base/rng.hpp>
+#include <engine/client/feedback_world.hpp>
 #include <engine/client/interpolation.hpp>
+#include <engine/client/notification_center.hpp>
 #include <engine/client/platform.hpp>
+#include <engine/client/ui_backend.hpp>
+#include <engine/client/visual_registry.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -50,6 +55,7 @@ public:
 
 private:
     void configure_bridge_and_perf();
+    void configure_cleanroom_services();
     void open_runtime_module();
     void open_stream_and_media();
     void handle_host_commands(Command& cmd);
@@ -77,8 +83,19 @@ private:
     struct CoreServices {
         core::JobSystem jobs{2u};
         io::AsyncVFS vfs{jobs};
-        core::AssetStore assets{vfs};
+        core::AssetSystem assets{vfs};
         core::RNGHub rng{kDefaultRngSeed};
+        io::vfs dev_vfs{};
+        io::DevOverlay vfs_dev_overlay{};
+    };
+
+    struct CleanRoomServices {
+        VisualRegistry visuals{};
+        FeedbackWorld feedback{};
+        NotificationCenter notifications{};
+        std::shared_ptr<NativeOverlayBackend> overlay_ui{};
+        std::shared_ptr<RmlUiBackend> rml_ui{};
+        std::shared_ptr<IUIBackend> ui_backend{};
     };
 
     struct SimulationState {
@@ -120,6 +137,7 @@ private:
     // The adapter outlives decoded content, media, and the game host.
     DynLib adapter;
     CoreServices core_{};
+    CleanRoomServices services_{};
     SimulationState sim_;
     PresentationState present_{};
     OverlayState overlays_{};

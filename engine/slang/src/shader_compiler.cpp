@@ -8,7 +8,7 @@
 #include <fstream>
 #include <shaderc/shaderc.hpp>
 
-namespace slang {
+namespace rhi {
 
 namespace {
 
@@ -273,4 +273,4 @@ void ShaderCache::clear_memory_cache() {
     memory_cache_.clear();
 }
 
-} // namespace slang
+} // namespace rhi

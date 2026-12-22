@@ -42,7 +42,7 @@ AUDIO_TEST_NOINLINE void operator delete(void* ptr, core::usize) noexcept {
 
 namespace {
 
-using namespace audio;
+using namespace client;
 
 struct SineSynthState {
     f64 phase = 0.0;
@@ -102,7 +102,7 @@ TEST_CASE("audio_test: test_wav_decode_and_10s_lock_free_mix") {
     REQUIRE_MESSAGE(decoded->pcm_interleaved.size() == 4800u * 2u, "decoded WAV frame count mismatch");
 
     // 2. Render 10 seconds of 48 kHz stereo audio (480,000 frames) with concurrent game-thread SPSC commands
-    AudioEngine engine{48000, 2, 128, 512};
+    SoundWorld engine{48000, 2, 128, 512};
     SineSynthState synth_state{};
     AudioSynthNode synth{};
     synth.abi_version = ENGINE_AUDIO_SYNTH_ABI_VERSION;
@@ -179,14 +179,14 @@ TEST_CASE("audio_test: test_wav_decode_and_10s_lock_free_mix") {
     const f32 kCenterGain = std::sqrt(0.5f);
 
     // 3a. AutoVol: smooth linear ramp from 1.0 down to 0.2 over 0.05s (2400 frames).
-    AudioEngine vol_eng{48000u, 2u, 16u, 512u};
+    SoundWorld vol_eng{48000u, 2u, 16u, 512u};
     CHECK_FALSE(vol_eng.set_voice_auto_vol(VoiceHandle{}, 0.5f, 0.05f));
     const VoiceHandle vh = vol_eng.play_voice(&dc_clip, Vec3{0.0f}, 1.0f, false);
     REQUIRE(vh.valid());
     REQUIRE(vol_eng.set_voice_auto_vol(vh, 0.2f, 0.05f));
 
     // 3b. AutoPan: smooth stereo sweep from hard-left (-1.0) to hard-right (+1.0) over 0.05s.
-    AudioEngine pan_eng{48000u, 2u, 16u, 512u};
+    SoundWorld pan_eng{48000u, 2u, 16u, 512u};
     CHECK_FALSE(pan_eng.set_voice_auto_pan(VoiceHandle{}, 0.0f, 0.05f));
     const VoiceHandle ph = pan_eng.play_voice(&dc_clip, Vec3{0.0f}, 1.0f, false);
     REQUIRE(ph.valid());
@@ -194,11 +194,11 @@ TEST_CASE("audio_test: test_wav_decode_and_10s_lock_free_mix") {
     REQUIRE(pan_eng.set_voice_auto_pan(ph, 1.0f, 0.05f));
 
     // 3c. Reverb: stereo comb tail when enabled vs silence when disabled.
-    AudioEngine rev_off_eng{48000u, 2u, 16u, 512u};
+    SoundWorld rev_off_eng{48000u, 2u, 16u, 512u};
     CHECK_FALSE(rev_off_eng.reverb_enabled());
     REQUIRE(rev_off_eng.play_clip(&burst_clip, Vec3{0.0f}, 1.0f, false));
 
-    AudioEngine rev_on_eng{48000u, 2u, 16u, 512u};
+    SoundWorld rev_on_eng{48000u, 2u, 16u, 512u};
     rev_on_eng.set_reverb_enabled(true);
     CHECK(rev_on_eng.reverb_enabled());
     REQUIRE(rev_on_eng.play_clip(&burst_clip, Vec3{0.0f}, 1.0f, false));
@@ -271,7 +271,7 @@ TEST_CASE("audio_test: test_wav_decode_and_10s_lock_free_mix") {
 }
 
 TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
-    AudioEngine engine{48000, 2, 64, 512};
+    SoundWorld engine{48000, 2, 64, 512};
     SineSynthState synth_state{};
     AudioSynthNode synth{};
     synth.abi_version = ENGINE_AUDIO_SYNTH_ABI_VERSION;
@@ -284,7 +284,7 @@ TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
     REQUIRE_MESSAGE(engine.open_sdl_stream(), "open_sdl_stream failed under SDL_AUDIO_DRIVER=dummy");
     CHECK(engine.is_sdl_stream_open());
 
-    const auto check_playback = [](const AudioEngine& playing) {
+    const auto check_playback = [](const SoundWorld& playing) {
         const auto previous = playing.rendered_frames();
         for (int i = 0; i < 40 && playing.rendered_frames() == previous; ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
@@ -294,7 +294,7 @@ TEST_CASE("audio_test: sdl_audio_stream_callback_dummy_driver") {
     check_playback(engine);
     CHECK(engine.audible_frames() > 0u);
     CHECK(engine.xrun_count() == 0u);
-    AudioEngine other{48000, 2, 64, 512};
+    SoundWorld other{48000, 2, 64, 512};
     REQUIRE(other.open_sdl_stream());
     engine.close_sdl_stream();
     CHECK(!engine.is_sdl_stream_open());
@@ -309,7 +309,7 @@ TEST_CASE("audio_test: constant_power_panning_and_mono_spatialization") {
 
     // Center pan: constant-power cos(pi/4) = sin(pi/4) ~= 0.7071 (zero -3 dB dip).
     {
-        AudioEngine eng{48000u, 2u, 16u, 128u};
+        SoundWorld eng{48000u, 2u, 16u, 128u};
         REQUIRE(eng.set_listener(Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}));
         REQUIRE(eng.play_clip(&mono, Vec3{0.0f}, 1.0f, false));
         std::vector<f32> out(64u * 2u, 0.0f);
@@ -321,7 +321,7 @@ TEST_CASE("audio_test: constant_power_panning_and_mono_spatialization") {
 
     // Hard-right mono voice: right channel carries energy while left channel is silent.
     {
-        AudioEngine eng{48000u, 2u, 16u, 128u};
+        SoundWorld eng{48000u, 2u, 16u, 128u};
         REQUIRE(eng.set_listener(Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}));
         REQUIRE(eng.play_clip(&mono, Vec3{10.0f, 0.0f, 0.0f}, 1.0f, false));
         std::vector<f32> out(64u * 2u, 0.0f);
@@ -427,7 +427,7 @@ TEST_CASE("audio_test: reverb_scalar_reference_parity_and_wrap_boundaries") {
     constexpr u32 kBlocks[] = {13u, 256u, 300u, 557u, 677u, 512u, 1024u, 777u, 600u, 512u, 512u, 512u};
 
     for (const u32 channels : {1u, 2u}) {
-        AudioEngine eng{kSampleRate, channels, 16u, 1024u};
+        SoundWorld eng{kSampleRate, channels, 16u, 1024u};
         PhaseSynthState eng_state{};
         PhaseSynthState ref_state{};
         AudioSynthNode node{};
@@ -497,7 +497,7 @@ TEST_CASE("audio_test: gain_only_ramp_matches_per_sample_constant_power_pan") {
         stereo_clip.pcm_interleaved[static_cast<usize>(f) * 2u + 1u] = std::cos(static_cast<f32>(f) * 0.05f);
     }
 
-    AudioEngine eng{kSampleRate, 2u, 16u, kFrames};
+    SoundWorld eng{kSampleRate, 2u, 16u, kFrames};
     const VoiceHandle vh = eng.play_voice(&stereo_clip, Vec3{0.0f}, kStartGain, false);
     REQUIRE(vh.valid());
     REQUIRE(eng.set_voice_auto_pan(vh, kPan, 0.0f));

@@ -15,7 +15,7 @@ std::atomic<u32> g_log_count{0};
 std::atomic<u32> g_trace_begins{0};
 std::atomic<u32> g_trace_ends{0};
 
-void test_log_sink(LogLevel, ZStrView, ZStrView) {
+void test_log_sink(const LogRecord&, void*) {
     g_log_count.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -128,13 +128,13 @@ TEST_CASE("jobs: test_concurrent_scratch_and_interner_stress") {
 }
 
 TEST_CASE("jobs: test_log_and_trace_macros") {
-    set_log_sink(&test_log_sink);
+    set_structured_log_sink(&test_log_sink, nullptr);
     set_log_level(LogLevel::Warn);
     ENGINE_LOG_INFO("jobs", "filtered_out");
     ENGINE_LOG_WARN("jobs", "emitted_warn");
     ENGINE_LOG_ERROR("jobs", "emitted_error");
     REQUIRE_MESSAGE(g_log_count.load() == 2u, "log level filtering or sink count mismatch");
-    set_log_sink(nullptr);
+    set_structured_log_sink(nullptr, nullptr);
     set_log_level(LogLevel::Info);
 
     set_trace_hooks(&test_trace_begin, &test_trace_end);

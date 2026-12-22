@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-namespace physics {
+namespace sim {
 
 #if !defined(ENGINE_HAS_BOX3D)
 namespace {
@@ -208,4 +208,4 @@ std::vector<u32> PhysicsWorld::overlap_aabb(const Aabb& query) const {
     return hits;
 }
 
-} // namespace physics
+} // namespace sim

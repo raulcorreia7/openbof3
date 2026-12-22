@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace physics {
+namespace sim {
 
 namespace {
 
@@ -151,4 +151,4 @@ void resolve_character_heightfield(CharacterBody& ch, const Heightfield& heightf
     }
 }
 
-} // namespace physics
+} // namespace sim

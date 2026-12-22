@@ -1,6 +1,6 @@
 #pragma once
 
-// Renderer for ModMenuController pages: a bounded overlay drawer built only from
+// Renderer for ModMenuSystem pages: a bounded overlay drawer built only from
 // RenderFrameOutput quads and text labels, with no host or game-specific dependencies.
 
 #include <engine/base/math.hpp>
@@ -44,7 +44,7 @@ public:
     void reclaim(sim::RenderFrameOutput& frame) noexcept;
 
     // Appends the drawer, rebuilding only when page revision, status, or viewport changes.
-    // Pages produced outside ModMenuController must call invalidate() when replaced.
+    // Pages produced outside ModMenuSystem must call invalidate() when replaced.
     void draw(sim::RenderFrameOutput& frame, const ModMenuPage& page, StrView status, u32 physical_width,
               u32 physical_height);
 

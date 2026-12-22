@@ -78,7 +78,7 @@ class ArchitectureTests(unittest.TestCase):
                 "no-simulation-upward-references",
             ),
             "engine/client/src/audio/audio.cpp": (
-                "void AudioEngine::render_audio_frames() noexcept { auto* p=new int; }",
+                "void SoundWorld::render_audio_frames() noexcept { auto* p=new int; }",
                 "no-rt-audio-heap-blocking",
             ),
             "sdk/modding/src/runtime/test.c": (

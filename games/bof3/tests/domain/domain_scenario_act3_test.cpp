@@ -85,7 +85,7 @@ struct Act3Fake {
     }
 };
 
-TEST_CASE("wave10c boat voyage, arrival, and parch shisu handle transitions") {
+TEST_CASE("bof3_domain boat voyage, arrival, and parch shisu handle transitions") {
     Act3Fake bt{};
     Host bh = bt.host();
     shisu_voyage::BoatOps bops{
@@ -119,7 +119,7 @@ TEST_CASE("wave10c boat voyage, arrival, and parch shisu handle transitions") {
     CHECK(pr.clears == 1);
 }
 
-TEST_CASE("wave10c ogre road, mine dragon, and momo tower trigger scripted battles") {
+TEST_CASE("bof3_domain ogre road, mine dragon, and momo tower trigger scripted battles") {
     Act3Fake og{};
     Host oh = og.host();
     ogre_road::OgreOps oops{
@@ -168,7 +168,7 @@ TEST_CASE("wave10c ogre road, mine dragon, and momo tower trigger scripted battl
     CHECK(mt.last_battle == static_cast<i32>(kBattleShroom));
 }
 
-TEST_CASE("wave10c dragnier surface, oasis, and caer xhan lift progress cleanly") {
+TEST_CASE("bof3_domain dragnier surface, oasis, and caer xhan lift progress cleanly") {
     Act3Fake dr{};
     Host dh = dr.host();
     dragnier_surface::DragnierOps dops{

@@ -43,8 +43,7 @@ TEST_CASE("primitives: Segment2D/3D, Triangle2D/3D, Quad2D/3D, and short names")
     CHECK(fullscreen_triangle().size() == 3u);
 
     const Rect r{1.0f, 2.0f, 3.0f, 4.0f};
-    const Rect2D r_alias = r;
-    CHECK(r_alias == r);
+    CHECK(r.w == doctest::Approx(3.0f));
 }
 
 TEST_CASE("primitives: ray intersections with bounds, plane, and triangle") {

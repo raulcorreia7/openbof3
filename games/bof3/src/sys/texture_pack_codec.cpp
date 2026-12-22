@@ -104,7 +104,7 @@ bool same_dimensions(u32 width, u32 height, const RawLayout& layout) noexcept {
     return width == layout.width && height == layout.height;
 }
 
-Image decode_image(const core::FormatAdapterRegistry& codecs, TextureFormat format, const RawLayout& layout,
+Image decode_image(const core::FormatRegistry& codecs, TextureFormat format, const RawLayout& layout,
                    std::span<const byte> bytes) {
     if (!matches_format(format, bytes)) return {};
     const auto payload = codecs.decode(adapter_id(format), bytes);
@@ -116,7 +116,7 @@ Image decode_image(const core::FormatAdapterRegistry& codecs, TextureFormat form
     return image;
 }
 
-Image decode_ktx2(const core::FormatAdapterRegistry& codecs, const RawLayout& layout, std::span<const byte> bytes) {
+Image decode_ktx2(const core::FormatRegistry& codecs, const RawLayout& layout, std::span<const byte> bytes) {
     const auto payload = codecs.decode(core::kFormatKtx2, bytes);
     if (!payload) return {};
     const auto header = std::static_pointer_cast<const core::DecodedKTX2Header>(payload->custom);
@@ -162,7 +162,7 @@ std::optional<RawLayout> image_layout(const TextureID& id) noexcept {
     return layout_for(id, max_image_pixels * 4u, max_image_dimension);
 }
 
-Image decode_source(const core::FormatAdapterRegistry& codecs, TextureFormat format, const RawLayout& layout,
+Image decode_source(const core::FormatRegistry& codecs, TextureFormat format, const RawLayout& layout,
                     std::span<const byte> bytes) {
     if (format == TextureFormat::raw) {
         if (static_cast<u64>(bytes.size()) != layout.bytes) return {};

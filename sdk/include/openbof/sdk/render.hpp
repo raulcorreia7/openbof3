@@ -46,10 +46,10 @@ using rhi::TextureFormat;
 using rhi::TextureHandle;
 
 #if defined(ENGINE_HAS_SLANG)
-using slang::CompiledShader;
-using slang::ShaderCache;
-using slang::ShaderCompileRequest;
-using slang::ShaderTarget;
+using rhi::CompiledShader;
+using rhi::ShaderCache;
+using rhi::ShaderCompileRequest;
+using rhi::ShaderTarget;
 #endif
 
 } // namespace openbof

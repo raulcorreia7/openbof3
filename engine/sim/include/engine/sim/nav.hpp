@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-namespace nav {
+namespace sim {
 
 using namespace core;
 
@@ -54,4 +54,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace nav
+} // namespace sim

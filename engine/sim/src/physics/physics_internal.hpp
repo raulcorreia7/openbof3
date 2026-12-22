@@ -17,7 +17,7 @@
   #endif
 #endif
 
-namespace physics {
+namespace sim {
 
 inline constexpr f32 kDefaultGravityY = -20.0f;
 inline constexpr f32 kMinNormalLen = 1e-6f;
@@ -78,4 +78,4 @@ void step_fallback_bodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodie
 void resolve_character_ground_boxes(CharacterBody& ch, Span<const StaticCollider> static_boxes) noexcept;
 void resolve_character_heightfield(CharacterBody& ch, const Heightfield& heightfield, f32 dt) noexcept;
 
-} // namespace physics
+} // namespace sim

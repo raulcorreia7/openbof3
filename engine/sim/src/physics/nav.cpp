@@ -5,7 +5,7 @@
 #include <new>
 #include <vector>
 
-namespace nav {
+namespace sim {
 
 namespace {
 
@@ -161,4 +161,4 @@ NavPath NavMesh::find_path(Vec3 start, Vec3 end, Vec3 half_extents) const {
 #endif
 }
 
-} // namespace nav
+} // namespace sim

@@ -68,7 +68,7 @@ void Media::Playlist::mix(void* user, float* output, u32 count, u32 channels, u3
     self.active.store(played ? selection.id : background.id, std::memory_order_relaxed);
 }
 
-bool Media::Playlist::attach(AudioEngine& audio) {
+bool Media::Playlist::attach(SoundWorld& audio) {
     return audio.attach_synth_node({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "playlist", this, mix});
 }
 

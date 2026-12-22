@@ -14,6 +14,6 @@ namespace core::detail {
 [[nodiscard]] Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan raw);
 [[nodiscard]] Expected<AssetPayload, AssetError> decode_markdown(StrID format, ByteSpan raw,
                                                                  const MarkdownOptions& options = {});
-[[nodiscard]] Expected<std::unique_ptr<media::IMovieSource>, AssetError> open_webm_impl(std::vector<byte> owned);
+[[nodiscard]] Expected<std::unique_ptr<core::IMovieSource>, AssetError> open_webm_impl(std::vector<byte> owned);
 
 } // namespace core::detail

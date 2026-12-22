@@ -26,11 +26,6 @@ TEST_CASE("math: global zero-prefix foundational types and short aliases") {
     static_assert(std::is_same_v<Str, core::Str>);
     static_assert(std::is_same_v<StrView, core::StrView>);
     static_assert(std::is_same_v<ZStrView, core::ZStrView>);
-    static_assert(std::is_same_v<Bounds, AABB3D>);
-    static_assert(std::is_same_v<Sphere, Sphere3D>);
-    static_assert(std::is_same_v<Plane, Plane3D>);
-    static_assert(std::is_same_v<Ray, Ray3D>);
-    static_assert(std::is_same_v<Rect, Rect2D>);
     static_assert(std::is_same_v<Color, Color32>);
     static_assert(sizeof(Vec2) == 8 && sizeof(Vec3) == 12 && sizeof(Vec4) == 16);
     static_assert(sizeof(DVec2) == 16 && sizeof(DVec3) == 24 && sizeof(DVec4) == 32);

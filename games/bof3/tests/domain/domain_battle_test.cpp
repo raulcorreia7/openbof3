@@ -76,7 +76,7 @@ struct CmdFake {
     }
 };
 
-TEST_CASE("wave10c levelup formats match retail byte strings") {
+TEST_CASE("bof3_domain levelup formats match retail byte strings") {
     CHECK(std::strcmp(levelup_formats::kGainFormat.data(), "%d") == 0);
     CHECK(std::strcmp(levelup_formats::kExpFormat.data(), "%6d") == 0);
     CHECK(std::strcmp(levelup_formats::kLevelFormat.data(), "%2d") == 0);
@@ -85,7 +85,7 @@ TEST_CASE("wave10c levelup formats match retail byte strings") {
     CHECK(levelup_formats::kDropFormat[5] == '\x1D');
 }
 
-TEST_CASE("wave10c command grid icon initializes defaults and selects combo script") {
+TEST_CASE("bof3_domain command grid icon initializes defaults and selects combo script") {
     struct State {
         command_grid_icon::IconState icon{.header_mode = 2u, .arg_count = 1u, .timer = 3u};
         i16 saved_row{};
@@ -111,7 +111,7 @@ TEST_CASE("wave10c command grid icon initializes defaults and selects combo scri
     CHECK(st.selected == 9u);
 }
 
-TEST_CASE("wave10c enemy initializer applies special boss flags and sets identified after load") {
+TEST_CASE("bof3_domain enemy initializer applies special boss flags and sets identified after load") {
     struct InitState {
         enemy_initializer::EnemySlotState written{};
         u8 identified{};
@@ -149,7 +149,7 @@ TEST_CASE("wave10c enemy initializer applies special boss flags and sets identif
     CHECK(st.count == 1u);
 }
 
-TEST_CASE("wave10c examine and attack commands handle targeting, confirm, and cancel") {
+TEST_CASE("bof3_domain examine and attack commands handle targeting, confirm, and cancel") {
     CmdFake ex{};
     auto eh = ex.host();
     examine_command::start_target(eh);
@@ -181,7 +181,7 @@ TEST_CASE("wave10c examine and attack commands handle targeting, confirm, and ca
     CHECK(at.panels_dismissed == 1);
 }
 
-TEST_CASE("wave10c effect slots allocate, dispatch active slots, and clear cleanly") {
+TEST_CASE("bof3_domain effect slots allocate, dispatch active slots, and clear cleanly") {
     std::array<effect_slots::EffectSlot, effect_slots::kEffectSlotCount> slots{};
     const u32 idx = effect_slots::allocate_slot(slots, 2u, 7u);
     CHECK(idx == 0u);

@@ -67,7 +67,7 @@ void dav1d_picture_to_rgba(const Dav1dPicture& pic, std::vector<byte>& out_rgba)
     }
 }
 
-class WebmAv1MovieSource final : public media::IMovieSource {
+class WebmAv1MovieSource final : public core::IMovieSource {
 public:
     WebmAv1MovieSource(std::vector<byte> raw_bytes, WebmParsed parsed, Dav1dContext* dav1d, OpusDecoder* opus) noexcept
         : bytes_(std::move(raw_bytes)), parsed_(std::move(parsed)), dav1d_(dav1d), opus_(opus) {}
@@ -82,7 +82,7 @@ public:
         }
     }
 
-    [[nodiscard]] media::MovieCodec codec() const noexcept override { return media::MovieCodec::Av1Webm; }
+    [[nodiscard]] core::MovieCodec codec() const noexcept override { return core::MovieCodec::Av1Webm; }
     [[nodiscard]] u32 width() const noexcept override { return parsed_.width; }
     [[nodiscard]] u32 height() const noexcept override { return parsed_.height; }
     [[nodiscard]] f64 framerate() const noexcept override { return parsed_.framerate; }
@@ -170,7 +170,7 @@ Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan raw) {
     return out;
 }
 
-Expected<std::unique_ptr<media::IMovieSource>, AssetError> open_webm_impl(std::vector<byte> owned) {
+Expected<std::unique_ptr<core::IMovieSource>, AssetError> open_webm_impl(std::vector<byte> owned) {
     WebmParsed parsed{};
     if (!parse_webm_container(ByteSpan{owned}, parsed)) {
         return std::unexpected(AssetError::DecodeFailed);
@@ -199,7 +199,7 @@ Expected<std::unique_ptr<media::IMovieSource>, AssetError> open_webm_impl(std::v
 
 } // namespace core::detail
 
-namespace media {
+namespace core {
 
 Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(ByteSpan bytes) {
     return core::detail::open_webm_impl(std::vector<byte>(bytes.begin(), bytes.end()));
@@ -209,4 +209,4 @@ Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(std::vector<byte>
     return core::detail::open_webm_impl(std::move(owned_bytes));
 }
 
-} // namespace media
+} // namespace core

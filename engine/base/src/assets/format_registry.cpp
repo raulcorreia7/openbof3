@@ -5,7 +5,7 @@
 
 namespace core {
 
-FormatAdapterRegistry::FormatAdapterRegistry() {
+FormatRegistry::FormatRegistry() {
     register_adapter(kFormatRaw, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
         AssetPayload out{};
         out.format = kFormatRaw;
@@ -36,17 +36,17 @@ FormatAdapterRegistry::FormatAdapterRegistry() {
     });
 }
 
-void FormatAdapterRegistry::register_adapter(StrID format, FormatDecodeFn fn) {
+void FormatRegistry::register_adapter(StrID format, FormatDecodeFn fn) {
     std::unique_lock lock(mtx_);
     adapters_.insert_or_assign(format, std::move(fn));
 }
 
-bool FormatAdapterRegistry::has_adapter(StrID format) const {
+bool FormatRegistry::has_adapter(StrID format) const {
     std::shared_lock lock(mtx_);
     return adapters_.contains(format);
 }
 
-Expected<AssetPayload, AssetError> FormatAdapterRegistry::decode(StrID format, ByteSpan raw_bytes) const {
+Expected<AssetPayload, AssetError> FormatRegistry::decode(StrID format, ByteSpan raw_bytes) const {
     FormatDecodeFn fn;
     {
         std::shared_lock lock(mtx_);

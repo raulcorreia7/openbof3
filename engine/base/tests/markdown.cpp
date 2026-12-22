@@ -245,8 +245,8 @@ Visit https://example.com now.)";
     CHECK(gfm->links[0].url == "https://example.com");
 }
 
-TEST_CASE("markdown: registers standard adapters and decodes through AssetStore") {
-    FormatAdapterRegistry registry;
+TEST_CASE("markdown: registers standard adapters and decodes through AssetSystem") {
+    FormatRegistry registry;
     register_standard_format_adapters(registry);
     REQUIRE(registry.has_adapter(kFormatMd));
     REQUIRE(registry.has_adapter(kFormatMarkdown));
@@ -282,7 +282,7 @@ TEST_CASE("markdown: registers standard adapters and decodes through AssetStore"
     REQUIRE(mount);
     vfs.add_mount(*mount, 0);
 
-    AssetStore store{vfs};
+    AssetSystem store{vfs};
     register_standard_format_adapters(store);
     const AssetHandle handle = store.request("readme.md"_id, "docs/readme.md", kFormatMd);
     REQUIRE(store.wait(handle));

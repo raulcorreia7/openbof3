@@ -34,7 +34,7 @@ void bench_audio_simd() {
     std::vector<f32> src(kFrames * 2u, 0.25f);
     std::vector<f32> dst(kFrames * 2u, 0.10f);
 
-    std::cout << "\n[audio_simd] mixer = " << audio::audio_simd_target_name() << "\n";
+    std::cout << "\n[audio_simd] mixer = " << client::audio_simd_target_name() << "\n";
 
     nb::Bench l1_bench;
     l1_bench.title("512 Stereo Frames Mix-Add (L1 Working Set)").unit("batch").warmup(100).minEpochIterations(2000);
@@ -48,7 +48,7 @@ void bench_audio_simd() {
     });
 
     l1_bench.run("client stereo mix-add (512 frames)", [&] {
-        audio::mix_add_stereo_simd(dst.data(), src.data(), kL1Frames, 0.65f, 0.35f);
+        client::mix_add_stereo_simd(dst.data(), src.data(), kL1Frames, 0.65f, 0.35f);
         nb::doNotOptimizeAway(dst.data());
     });
 
@@ -64,18 +64,18 @@ void bench_audio_simd() {
     });
 
     bench.run("client stereo mix-add (16k frames)", [&] {
-        audio::mix_add_stereo_simd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);
+        client::mix_add_stereo_simd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);
         nb::doNotOptimizeAway(dst.data());
     });
 }
 
 void bench_audio_engine_reverb() {
-    std::cout << "\n=== 4b. AudioEngine::render_audio_frames (stereo comb reverb + active voices) ===\n";
+    std::cout << "\n=== 4b. SoundWorld::render_audio_frames (stereo comb reverb + active voices) ===\n";
     constexpr u32 kSampleRate = 48000u;
     constexpr u32 kVoiceCount = 8u;
     constexpr u32 kClipFrames = 4096u;
 
-    audio::AudioClip clip{};
+    core::AudioClip clip{};
     clip.sample_rate = kSampleRate;
     clip.channels = 2u;
     clip.pcm_interleaved.resize(static_cast<usize>(kClipFrames) * 2u);
@@ -86,7 +86,7 @@ void bench_audio_engine_reverb() {
     }
 
     auto make_engine = [&](bool reverb_on) {
-        auto eng = std::make_unique<audio::AudioEngine>(kSampleRate, 2u, 64u, 1024u);
+        auto eng = std::make_unique<client::SoundWorld>(kSampleRate, 2u, 64u, 1024u);
         eng->set_reverb_enabled(reverb_on);
         for (u32 i = 0; i < kVoiceCount; ++i) {
             const f32 pan_x = static_cast<f32>(i) - 3.5f;
@@ -106,7 +106,7 @@ void bench_audio_engine_reverb() {
     }
 
     nb::Bench b;
-    b.title("AudioEngine 8 Stereo Voices").unit("block").warmup(50).minEpochIterations(500);
+    b.title("SoundWorld 8 Stereo Voices").unit("block").warmup(50).minEpochIterations(500);
 
     b.run("render_audio_frames 256 (dry)", [&] {
         dry_eng->render_audio_frames(out.data(), 256u, 2u);
@@ -121,7 +121,7 @@ void bench_audio_engine_reverb() {
         nb::doNotOptimizeAway(out.data());
     });
 
-    std::cout << "AudioEngine xruns: dry=" << dry_eng->xrun_count() << ", reverb=" << wet_eng->xrun_count()
+    std::cout << "SoundWorld xruns: dry=" << dry_eng->xrun_count() << ", reverb=" << wet_eng->xrun_count()
               << ", rendered_frames_reverb=" << wet_eng->rendered_frames() << "\n";
 }
 

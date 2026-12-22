@@ -40,10 +40,7 @@ SPATIAL_TEST_NOINLINE void operator delete(void* ptr, core::usize) noexcept {
 
 namespace {
 
-using core::AABB3D;
 using core::f32;
-using core::Ray3D;
-using core::Sphere3D;
 using core::u32;
 using core::u64;
 using core::usize;
@@ -54,7 +51,7 @@ using sim::SpatialRayHit;
 
 struct OracleItem {
     entt::entity entity = entt::null;
-    AABB3D bounds{};
+    Bounds bounds{};
 };
 
 constexpr u64 kOracleSeed = 0x51A71A1C0FFEE123ULL;
@@ -97,8 +94,8 @@ constexpr f32 kLargeMultiCellSpan = 9.0f;
     }
 }
 
-[[nodiscard]] AABB3D make_box(Vec3 center, Vec3 half_extents) noexcept {
-    return AABB3D{center - half_extents, center + half_extents};
+[[nodiscard]] Bounds make_box(Vec3 center, Vec3 half_extents) noexcept {
+    return Bounds{center - half_extents, center + half_extents};
 }
 
 void sort_entities(std::vector<entt::entity>& entities) {
@@ -133,7 +130,7 @@ TEST_CASE("spatial_hash: cell_size sanitization, insert, update, remove, and cle
     const auto e2 = static_cast<entt::entity>(2u);
 
     // Multi-cell box spanning negative and positive coordinates.
-    const AABB3D large_box = make_box(Vec3{-1.0f, 0.5f, 0.0f}, Vec3{kLargeMultiCellSpan});
+    const Bounds large_box = make_box(Vec3{-1.0f, 0.5f, 0.0f}, Vec3{kLargeMultiCellSpan});
     grid.insert(e1, large_box);
     CHECK(grid.contains(e1));
     CHECK(grid.entity_count() == 1u);
@@ -146,10 +143,10 @@ TEST_CASE("spatial_hash: cell_size sanitization, insert, update, remove, and cle
     CHECK(hits[0u] == e1);
 
     // Same-cell fast-path update keeps cell count identical and updates exact bounds.
-    const AABB3D small_a = make_box(Vec3{1.0f, 1.0f, 1.0f}, Vec3{0.25f});
+    const Bounds small_a = make_box(Vec3{1.0f, 1.0f, 1.0f}, Vec3{0.25f});
     grid.insert(e2, small_a);
     const usize cells_before = grid.cell_count();
-    const AABB3D small_b = make_box(Vec3{1.5f, 1.25f, 1.5f}, Vec3{0.2f});
+    const Bounds small_b = make_box(Vec3{1.5f, 1.25f, 1.5f}, Vec3{0.2f});
     grid.update(e2, small_b);
     CHECK(grid.cell_count() == cells_before);
     grid.query_aabb(make_box(Vec3{0.8f, 0.8f, 0.8f}, Vec3{0.05f}), hits);
@@ -159,7 +156,7 @@ TEST_CASE("spatial_hash: cell_size sanitization, insert, update, remove, and cle
 
     // Cross-cell move updates occupancy cleanly.
     constexpr f32 kFarCoord = 50.0f;
-    const AABB3D far_box = make_box(Vec3{kFarCoord, -kFarCoord, kFarCoord}, Vec3{0.5f});
+    const Bounds far_box = make_box(Vec3{kFarCoord, -kFarCoord, kFarCoord}, Vec3{0.5f});
     grid.update(e2, far_box);
     grid.query_aabb(small_b, hits);
     CHECK(std::ranges::find(hits, e2) == hits.end());
@@ -194,40 +191,40 @@ TEST_CASE("spatial_hash: degenerate and non-finite inputs are safe") {
     const auto e2 = static_cast<entt::entity>(11u);
 
     grid.insert(entt::null, make_box(Vec3{0.0f}, Vec3{1.0f}));
-    grid.insert(e1, AABB3D{Vec3{2.0f}, Vec3{1.0f}});
-    grid.insert(e1, AABB3D{Vec3{nan}, Vec3{1.0f}});
-    grid.insert(e1, AABB3D{Vec3{-inf}, Vec3{1.0f}});
+    grid.insert(e1, Bounds{Vec3{2.0f}, Vec3{1.0f}});
+    grid.insert(e1, Bounds{Vec3{nan}, Vec3{1.0f}});
+    grid.insert(e1, Bounds{Vec3{-inf}, Vec3{1.0f}});
     CHECK(grid.entity_count() == 0u);
 
-    const AABB3D valid = make_box(Vec3{-2.0f, 3.0f, -4.0f}, Vec3{1.0f});
+    const Bounds valid = make_box(Vec3{-2.0f, 3.0f, -4.0f}, Vec3{1.0f});
     grid.insert(e2, valid);
     REQUIRE(grid.contains(e2));
 
     std::vector<entt::entity> hits;
-    grid.query_aabb(AABB3D{Vec3{5.0f}, Vec3{1.0f}}, hits);
+    grid.query_aabb(Bounds{Vec3{5.0f}, Vec3{1.0f}}, hits);
     CHECK(hits.empty());
-    grid.query_aabb(AABB3D{Vec3{nan}, Vec3{1.0f}}, hits);
+    grid.query_aabb(Bounds{Vec3{nan}, Vec3{1.0f}}, hits);
     CHECK(hits.empty());
-    grid.query_sphere(Sphere3D{Vec3{0.0f}, -1.0f}, hits);
+    grid.query_sphere(Sphere{Vec3{0.0f}, -1.0f}, hits);
     CHECK(hits.empty());
-    grid.query_sphere(Sphere3D{Vec3{nan}, 5.0f}, hits);
+    grid.query_sphere(Sphere{Vec3{nan}, 5.0f}, hits);
     CHECK(hits.empty());
 
     std::vector<SpatialRayHit> ray_hits;
     constexpr f32 kRayLen = 100.0f;
-    grid.raycast(Ray3D{Vec3{0.0f}, Vec3{0.0f}}, kRayLen, ray_hits);
+    grid.raycast(Ray{Vec3{0.0f}, Vec3{0.0f}}, kRayLen, ray_hits);
     CHECK(ray_hits.empty());
-    grid.raycast(Ray3D{Vec3{0.0f}, Vec3{nan, 1.0f, 0.0f}}, kRayLen, ray_hits);
+    grid.raycast(Ray{Vec3{0.0f}, Vec3{nan, 1.0f, 0.0f}}, kRayLen, ray_hits);
     CHECK(ray_hits.empty());
-    grid.raycast(Ray3D{Vec3{inf, 0.0f, 0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, kRayLen, ray_hits);
+    grid.raycast(Ray{Vec3{inf, 0.0f, 0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, kRayLen, ray_hits);
     CHECK(ray_hits.empty());
-    grid.raycast(Ray3D{Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, -1.0f, ray_hits);
+    grid.raycast(Ray{Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, -1.0f, ray_hits);
     CHECK(ray_hits.empty());
-    grid.raycast(Ray3D{Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, inf, ray_hits);
+    grid.raycast(Ray{Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, inf, ray_hits);
     CHECK(ray_hits.empty());
 
     // Updating an existing entity with invalid bounds removes it safely.
-    grid.update(e2, AABB3D{Vec3{nan}, Vec3{1.0f}});
+    grid.update(e2, Bounds{Vec3{nan}, Vec3{1.0f}});
     CHECK(!grid.contains(e2));
     CHECK(grid.entity_count() == 0u);
 }
@@ -244,7 +241,7 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence on 560 deterministic ent
         const bool make_large = (i % 19u == 0u);
         const Vec3 half =
             make_large ? Vec3{kLargeBoxHalfExtent} : rand_vec3(rng, kHalfExtentMin, kHalfExtentMin + kHalfExtentRange);
-        const AABB3D bounds = make_box(center, half);
+        const Bounds bounds = make_box(center, half);
         grid.insert(entity, bounds);
         oracle.push_back(OracleItem{entity, bounds});
     }
@@ -277,7 +274,7 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence on 560 deterministic ent
     expected_rays.reserve(kInitialReserve);
 
     for (usize q = 0u; q < kOracleQueryCount; ++q) {
-        const AABB3D query_box = make_box(rand_vec3(rng, -kWorldSpan, kWorldSpan),
+        const Bounds query_box = make_box(rand_vec3(rng, -kWorldSpan, kWorldSpan),
                                           rand_vec3(rng, kQueryHalfExtentMin, kQueryHalfExtentRange));
         grid.query_aabb(query_box, actual_ids);
         expected_ids.clear();
@@ -288,8 +285,8 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence on 560 deterministic ent
         sort_entities(expected_ids);
         CHECK(actual_ids == expected_ids);
 
-        const Sphere3D sphere{rand_vec3(rng, -kWorldSpan, kWorldSpan),
-                              rand_range(rng, kQueryRadiusMin, kQueryRadiusRange)};
+        const Sphere sphere{rand_vec3(rng, -kWorldSpan, kWorldSpan),
+                            rand_range(rng, kQueryRadiusMin, kQueryRadiusRange)};
         grid.query_sphere(sphere, actual_ids);
         expected_ids.clear();
         for (const OracleItem& item : oracle) {
@@ -299,7 +296,7 @@ TEST_CASE("spatial_hash: brute-force oracle equivalence on 560 deterministic ent
         sort_entities(expected_ids);
         CHECK(actual_ids == expected_ids);
 
-        const Ray3D ray{rand_vec3(rng, -kWorldSpan * 1.5f, kWorldSpan * 1.5f), rand_unit_dir(rng)};
+        const Ray ray{rand_vec3(rng, -kWorldSpan * 1.5f, kWorldSpan * 1.5f), rand_unit_dir(rng)};
         const f32 max_dist = rand_range(rng, kRayMaxDistMin, kRayMaxDistMin + kRayMaxDistRange);
         grid.raycast(ray, max_dist, actual_rays);
         expected_rays.clear();
@@ -327,7 +324,7 @@ TEST_CASE("spatial_hash: raycast handles negative coords, non-unit dirs, and asc
     grid.insert(near_e, make_box(Vec3{-4.0f, 0.0f, 0.0f}, Vec3{1.0f}));
 
     std::vector<SpatialRayHit> hits;
-    grid.raycast(Ray3D{Vec3{2.0f, 0.0f, 0.0f}, Vec3{-kDirScale, 0.0f, 0.0f}}, kRayLen, hits);
+    grid.raycast(Ray{Vec3{2.0f, 0.0f, 0.0f}, Vec3{-kDirScale, 0.0f, 0.0f}}, kRayLen, hits);
     REQUIRE(hits.size() == 2u);
     CHECK(hits[0u].entity == near_e);
     CHECK(std::abs(hits[0u].distance - 5.0f) <= kRayDistanceEps);
@@ -348,9 +345,9 @@ TEST_CASE("spatial_hash: zero steady-state heap allocations over 120 query frame
     entities.reserve(kInitialReserve);
     ray_hits.reserve(kInitialReserve);
 
-    const AABB3D query_box = make_box(Vec3{0.0f}, Vec3{kQueryHalfExtentRange});
-    const Sphere3D query_sphere{Vec3{0.0f}, kQueryRadiusRange};
-    const Ray3D query_ray{Vec3{-kWorldSpan, 0.0f, 0.0f}, Vec3{1.0f, 0.0f, 0.0f}};
+    const Bounds query_box = make_box(Vec3{0.0f}, Vec3{kQueryHalfExtentRange});
+    const Sphere query_sphere{Vec3{0.0f}, kQueryRadiusRange};
+    const Ray query_ray{Vec3{-kWorldSpan, 0.0f, 0.0f}, Vec3{1.0f, 0.0f, 0.0f}};
     constexpr f32 kFrameRayLen = kWorldSpan * 2.0f;
 
     // Warm up query buffers before counting allocations.

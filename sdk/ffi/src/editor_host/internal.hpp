@@ -72,7 +72,7 @@ void init_default_subsystems(openbof_editor_host& host);
 struct openbof_editor_host {
     core::JobSystem jobs{2u};
     io::AsyncVFS vfs{jobs};
-    core::AssetStore assets{vfs};
+    core::AssetSystem assets{vfs};
     core::RNGHub rng{openbof::editor_detail::kDefaultRngSeed};
     sim::SimWorld world;
     sim::HostBridge& bridge;

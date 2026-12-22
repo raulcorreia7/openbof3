@@ -12,7 +12,7 @@
 namespace {
 
 using namespace rhi;
-using namespace slang;
+using namespace rhi;
 using namespace core::literals;
 
 struct ColorVertex {

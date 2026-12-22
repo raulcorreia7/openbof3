@@ -25,7 +25,7 @@ namespace {
 using namespace bof3::importer;
 
 TEST_CASE("legacy_adapter_test: test_adapter_registration_and_spu_hook") {
-    core::FormatAdapterRegistry registry;
+    core::FormatRegistry registry;
     register_retail_format_adapters(registry);
 
     const StrID expected[] = {
@@ -36,11 +36,11 @@ TEST_CASE("legacy_adapter_test: test_adapter_registration_and_spu_hook") {
         REQUIRE_MESSAGE(registry.has_adapter(fmt), "missing registered retail format adapter");
     }
 
-    // Verify SPU AudioSynthNode hook integrates cleanly with AudioEngine
-    const audio::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.5f)};
+    // Verify SPU AudioSynthNode hook integrates cleanly with SoundWorld
+    const core::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.5f)};
     SpuSynthState spu{&clip, 0.5f};
     const AudioSynthNode node = make_spu_synth_node(&spu);
-    audio::AudioEngine audio(48000, 2, 16, 512);
+    client::SoundWorld audio(48000, 2, 16, 512);
     REQUIRE_MESSAGE(audio.attach_synth_node(node), "attach_synth_node failed");
 
     std::vector<f32> out(512u * 2u, 0.0f);
@@ -458,7 +458,7 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
     CHECK_FALSE(catalog_names.empty());
     CHECK(movie_id > 0u);
 
-    audio::AudioClip clip;
+    core::AudioClip clip;
     std::vector<sim::RenderImage> frames;
     f32 fps = 0.0f;
     bool loop = false;

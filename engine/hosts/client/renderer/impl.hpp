@@ -33,7 +33,7 @@ struct Renderer::Impl {
     PresentationFilter filter = PresentationFilter::Nearest;
     detail::TextureFormat swapchain_format = detail::TextureFormat::RGBA8Unorm;
     detail::Str shader_dir;
-    slang::ShaderCache shader_cache;
+    rhi::ShaderCache shader_cache;
     core::JobSystem* jobs = nullptr;
     detail::u64 shader_reload_count = 0;
     detail::Str last_shader_error;

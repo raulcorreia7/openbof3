@@ -55,7 +55,7 @@ struct DevFrameStats {
 
 struct DevInspectorSnapshot {
     const sim::SimWorld* world = nullptr;
-    const core::AssetStore* assets = nullptr;
+    const core::AssetSystem* assets = nullptr;
     u64 game_generation = 0u;
     StrView game_path{};
     u64 game_reloads = 0u;

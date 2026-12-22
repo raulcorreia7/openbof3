@@ -19,9 +19,9 @@ constexpr f32 kLumaG = 0.7152f;
 constexpr f32 kLumaB = 0.0722f;
 constexpr f32 kInvByte = 1.0f / 255.0f;
 
-[[nodiscard]] const core::FormatAdapterRegistry& image_registry() {
+[[nodiscard]] const core::FormatRegistry& image_registry() {
     static const auto registry = [] {
-        auto reg = std::make_unique<core::FormatAdapterRegistry>();
+        auto reg = std::make_unique<core::FormatRegistry>();
         core::register_standard_format_adapters(*reg);
         return reg;
     }();

@@ -13,13 +13,13 @@
 
 namespace bof3::importer::sound {
 
-using audio::AudioClip;
 using bof3::retail::AdpcmFrame;
 using bof3::retail::Cue;
 using bof3::retail::EmiArchive;
 using bof3::retail::Sequence;
 using bof3::retail::VabHeader;
 using bof3::retail::VabTone;
+using core::AudioClip;
 
 constexpr u32 kRate = 48000u;
 constexpr f32 kSpuRate = 44100.0f;

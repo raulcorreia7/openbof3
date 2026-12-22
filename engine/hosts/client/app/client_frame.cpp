@@ -36,6 +36,12 @@ void Client::handle_host_commands(Command& cmd) {
         cmd.input = {};
         const bool ok = host.reload_dynamic(options.game);
         if (options.dev_mode) overlays_.dev_overlay.note_game_reload(ok, ok ? "F5 reload" : "reload rejected");
+        constexpr f32 kReloadNoticeTtlSec = 3.0f;
+        constexpr u8 kReloadNoticePriority = 2u;
+        using core::operator""_id;
+        (void)services_.notifications.push({ok ? NotificationSeverity::Success : NotificationSeverity::Error,
+                                            "hotreload.game"_id, "Game Module", ok ? "Reloaded" : "Reload rejected",
+                                            kReloadNoticeTtlSec, kReloadNoticePriority, true});
         if (!ok) {
             if (!host.is_loaded()) throw std::runtime_error("game module reload failed");
             std::cerr << "Reload rejected. Continuing with the previous game module.\n";
@@ -206,6 +212,10 @@ void Client::tick_game(const InputSnapshot& input, f64 dt, bool fast, bool extra
             bridge.frame.rumble = {};
         }
     }
+    const f32 dt_f = static_cast<f32>(dt);
+    services_.feedback.update(dt_f);
+    (void)services_.notifications.update(dt_f);
+    if (services_.ui_backend) services_.ui_backend->update(dt_f);
     sim_.world.end_frame();
 }
 

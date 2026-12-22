@@ -29,8 +29,8 @@ public:
 
     [[nodiscard]] core::f32 cell_size() const noexcept { return cell_size_; }
 
-    void insert(entt::entity entity, const core::AABB3D& bounds);
-    void update(entt::entity entity, const core::AABB3D& bounds);
+    void insert(entt::entity entity, const core::Bounds& bounds);
+    void update(entt::entity entity, const core::Bounds& bounds);
     void remove(entt::entity entity);
 
     [[nodiscard]] bool contains(entt::entity entity) const noexcept { return entity_to_slot_.contains(entity); }
@@ -40,12 +40,12 @@ public:
     void clear() noexcept;
 
     // Steady-state queries perform zero heap allocations once `out` has sufficient capacity.
-    void query_aabb(const core::AABB3D& box, std::vector<entt::entity>& out) const;
-    void query_sphere(const core::Sphere3D& sphere, std::vector<entt::entity>& out) const;
+    void query_aabb(const core::Bounds& box, std::vector<entt::entity>& out) const;
+    void query_sphere(const core::Sphere& sphere, std::vector<entt::entity>& out) const;
 
     // Traverses occupied cells with 3D Amanatides-Woo DDA and verifies exact ray-AABB hits.
     // Normalizes ray.dir; max_distance and returned hit distances are in world units, sorted ascending.
-    void raycast(const core::Ray3D& ray, core::f32 max_distance, std::vector<SpatialRayHit>& out) const;
+    void raycast(const core::Ray& ray, core::f32 max_distance, std::vector<SpatialRayHit>& out) const;
 
 private:
     struct CellHash {
@@ -59,7 +59,7 @@ private:
 
     struct Entry {
         entt::entity entity = entt::null;
-        core::AABB3D bounds{};
+        core::Bounds bounds{};
         core::IVec3 min_cell{0};
         core::IVec3 max_cell{0};
         mutable core::u64 query_stamp = 0u;

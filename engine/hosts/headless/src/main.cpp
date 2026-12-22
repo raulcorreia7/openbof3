@@ -132,8 +132,8 @@ int run_headless_host(const HostOptions& opts) {
     io::AsyncVFS vfs(jobs);
     vfs.add_mount(packed->mount, 100, packed->pack_id);
 
-    core::AssetStore assets(vfs);
-    core::FormatAdapterRegistry adapters;
+    core::AssetSystem assets(vfs);
+    core::FormatRegistry adapters;
     core::register_standard_format_adapters(adapters);
     core::register_standard_format_adapters(assets);
 

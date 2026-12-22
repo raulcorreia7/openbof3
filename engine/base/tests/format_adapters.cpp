@@ -103,7 +103,7 @@ TEST_CASE("format_adapters: glTF dependencies, texture extensions and material b
     CHECK(from_buffer->textures.size() == 1);
     CHECK_FALSE(decode_gltf_textures(view, [](StrView) { return std::vector<byte>(73); }));
 
-    FormatAdapterRegistry reg;
+    FormatRegistry reg;
     register_standard_format_adapters(reg);
     for (const StrView invalid :
          {R"({"asset":{"version":"1.0"}})", R"({"asset":{"version":"2.0"},"images":[{"uri":"%2e%2e/other.png"}]})",
@@ -118,11 +118,11 @@ TEST_CASE("format_adapters: glTF dependencies, texture extensions and material b
 }
 
 TEST_CASE("format_adapters: test_standard_format_adapters") {
-    FormatAdapterRegistry reg;
+    FormatRegistry reg;
     register_standard_format_adapters(reg);
 
     // 1. Valid 1x1 red RGBA PNG (70 bytes) — decoded via Wuffs memory-safe PNG decoder
-    CHECK(StrView(media::image_decoder_backend_name()) == "wuffs");
+    CHECK(StrView(core::image_decoder_backend_name()) == "wuffs");
     auto png_res = reg.decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Png), sizeof(kRed1x1Png)});
     REQUIRE_MESSAGE(png_res.has_value(), "PNG decode failed");
     auto png_img = std::static_pointer_cast<const DecodedImage>(png_res->custom);
@@ -273,14 +273,14 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
         0x02, // Channels = 2
     };
     auto webm_mv =
-        media::open_webm_av1_movie(ByteSpan{reinterpret_cast<const byte*>(kMinimalWebm), sizeof(kMinimalWebm)});
+        core::open_webm_av1_movie(ByteSpan{reinterpret_cast<const byte*>(kMinimalWebm), sizeof(kMinimalWebm)});
     REQUIRE_MESSAGE(webm_mv.has_value(), "valid WebM AV1+Opus header failed to open");
-    CHECK((*webm_mv)->codec() == media::MovieCodec::Av1Webm);
+    CHECK((*webm_mv)->codec() == core::MovieCodec::Av1Webm);
     CHECK((*webm_mv)->width() == 320u);
     CHECK((*webm_mv)->height() == 240u);
     CHECK((*webm_mv)->audio_sample_rate() == 48000u);
     CHECK((*webm_mv)->audio_channels() == 2u);
-    CHECK(StrView(media::ktx2_decoder_backend_name()) == "builtin");
+    CHECK(StrView(core::ktx2_decoder_backend_name()) == "builtin");
 }
 
 namespace {
@@ -326,7 +326,7 @@ std::vector<byte> make_png_header_only(u32 width, u32 height) {
 } // namespace
 
 TEST_CASE("format_adapters: rejects_oversized_and_malicious_png") {
-    FormatAdapterRegistry reg;
+    FormatRegistry reg;
     register_standard_format_adapters(reg);
 
     // Exceeds per-axis dimension cap (> 16384)
@@ -356,7 +356,7 @@ TEST_CASE("format_adapters: rejects_oversized_and_malicious_png") {
 }
 
 TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
-    FormatAdapterRegistry reg;
+    FormatRegistry reg;
     register_standard_format_adapters(reg);
 
     // 1. 1x1 JPEG (red, ~255,0,0,255) via Wuffs JPEG decoder
@@ -559,7 +559,7 @@ std::vector<u8> make_ktx2_image(u32 vk_format, u32 width, u32 height, u32 level_
 }
 
 TEST_CASE("format_adapters: ktx2_uncompressed_color_formats_channel_order") {
-    FormatAdapterRegistry reg;
+    FormatRegistry reg;
     register_standard_format_adapters(reg);
 
     struct FormatCase {
@@ -603,7 +603,7 @@ TEST_CASE("format_adapters: ktx2_uncompressed_color_formats_channel_order") {
 }
 
 TEST_CASE("format_adapters: ktx2_mip_size_validation_and_bounds") {
-    FormatAdapterRegistry reg;
+    FormatRegistry reg;
     register_standard_format_adapters(reg);
     auto span = [](const std::vector<u8>& bytes) {
         return ByteSpan{reinterpret_cast<const byte*>(bytes.data()), bytes.size()};
@@ -659,7 +659,7 @@ TEST_CASE("format_adapters: ktx2_mip_size_validation_and_bounds") {
 }
 
 TEST_CASE("format_adapters: ktx2_compressed_container_path_preserved") {
-    FormatAdapterRegistry reg;
+    FormatRegistry reg;
     register_standard_format_adapters(reg);
 
     const std::vector<std::vector<u8>> payload = {{0x10u, 0x20u, 0x30u, 0x40u}};

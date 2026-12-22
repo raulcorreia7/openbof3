@@ -28,7 +28,7 @@ namespace sim {
 
 class GameHost {
 public:
-    explicit GameHost(SimWorld& world, core::JobSystem* jobs = nullptr, core::AssetStore* assets = nullptr,
+    explicit GameHost(SimWorld& world, core::JobSystem* jobs = nullptr, core::AssetSystem* assets = nullptr,
                       core::StringInterner* interner = nullptr, core::RNGHub* rng = nullptr);
     ~GameHost();
 

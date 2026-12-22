@@ -35,4 +35,4 @@ rule:
           # Setup/teardown and decode helpers may allocate before audio enters the RT callback.
           has:
             field: declarator
-            regex: '(AudioEngine::AudioEngine|AudioEngine::~AudioEngine|decode_audio_memory|open_sdl_stream|close_sdl_stream|vorbis_backend_(init|uninit)|opus_backend_(init|uninit))'
+            regex: '(SoundWorld::SoundWorld|SoundWorld::~SoundWorld|decode_audio_memory|open_sdl_stream|close_sdl_stream|vorbis_backend_(init|uninit)|opus_backend_(init|uninit))'

@@ -10,7 +10,7 @@
   #define ENGINE_RESTRICT
 #endif
 
-namespace audio {
+namespace client {
 
 namespace {
 
@@ -113,7 +113,7 @@ void mix_reverb_generic_chunk_rt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RES
 
 } // namespace
 
-void AudioEngine::apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels) noexcept {
+void SoundWorld::apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels) noexcept {
     // Stereo damped feedback comb delay lines with mutually prime taps (~11.6 ms L, ~14.1 ms R at 48 kHz).
     constexpr usize kMask = kReverbDelayFrames - 1u;
     static_assert((kReverbDelayFrames & kMask) == 0u && kReverbDelayL < kReverbDelayFrames &&
@@ -182,4 +182,4 @@ void AudioEngine::apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels
     }
 }
 
-} // namespace audio
+} // namespace client

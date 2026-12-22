@@ -36,18 +36,18 @@ namespace {
 
 } // namespace
 
-AssetStore::AssetStore(io::AsyncVFS& vfs) : vfs_(vfs) {}
+AssetSystem::AssetSystem(io::AsyncVFS& vfs) : vfs_(vfs) {}
 
-AssetStore::~AssetStore() {
+AssetSystem::~AssetSystem() {
     std::unique_lock lock(mtx_);
     cv_.wait(lock, [this] { return in_flight_ == 0; });
 }
 
-void AssetStore::register_adapter(StrID format, FormatDecodeFn fn) {
+void AssetSystem::register_adapter(StrID format, FormatDecodeFn fn) {
     adapters_.register_adapter(format, std::move(fn));
 }
 
-void AssetStore::dispatch_load_locked(u32 slot_index, u32 generation, u64 epoch, const Str& vfs_path, StrID format) {
+void AssetSystem::dispatch_load_locked(u32 slot_index, u32 generation, u64 epoch, const Str& vfs_path, StrID format) {
     ++in_flight_;
     dispatch_count_.fetch_add(1, std::memory_order_relaxed);
 
@@ -85,7 +85,7 @@ void AssetStore::dispatch_load_locked(u32 slot_index, u32 generation, u64 epoch,
     });
 }
 
-AssetHandle AssetStore::request(StrID asset_id, StrView vfs_path, StrID format) {
+AssetHandle AssetSystem::request(StrID asset_id, StrView vfs_path, StrID format) {
     std::scoped_lock lock(mtx_);
 
     if (const auto it = by_id_.find(asset_id); it != by_id_.end()) {
@@ -129,7 +129,7 @@ AssetHandle AssetStore::request(StrID asset_id, StrView vfs_path, StrID format) 
     return AssetHandle{idx, entry.generation};
 }
 
-AssetState AssetStore::state(AssetHandle handle) const {
+AssetState AssetSystem::state(AssetHandle handle) const {
     std::scoped_lock lock(mtx_);
     if (!handle.valid() || handle.index >= slots_.size()) return AssetState::Failed;
     const Entry& e = slots_[handle.index];
@@ -137,7 +137,7 @@ AssetState AssetStore::state(AssetHandle handle) const {
     return e.state;
 }
 
-AssetError AssetStore::error(AssetHandle handle) const {
+AssetError AssetSystem::error(AssetHandle handle) const {
     std::scoped_lock lock(mtx_);
     if (!handle.valid() || handle.index >= slots_.size()) return AssetError::InvalidHandle;
     const Entry& e = slots_[handle.index];
@@ -145,7 +145,7 @@ AssetError AssetStore::error(AssetHandle handle) const {
     return e.error;
 }
 
-std::shared_ptr<const AssetPayload> AssetStore::get(AssetHandle handle) const {
+std::shared_ptr<const AssetPayload> AssetSystem::get(AssetHandle handle) const {
     std::scoped_lock lock(mtx_);
     if (!handle.valid() || handle.index >= slots_.size()) return nullptr;
     const Entry& e = slots_[handle.index];
@@ -153,7 +153,7 @@ std::shared_ptr<const AssetPayload> AssetStore::get(AssetHandle handle) const {
     return e.payload;
 }
 
-bool AssetStore::wait(AssetHandle handle) const {
+bool AssetSystem::wait(AssetHandle handle) const {
     std::unique_lock lock(mtx_);
     if (!handle.valid() || handle.index >= slots_.size()) return false;
     cv_.wait(lock, [this, handle] {
@@ -164,7 +164,7 @@ bool AssetStore::wait(AssetHandle handle) const {
     return e.occupied && e.generation == handle.generation && e.state == AssetState::Ready;
 }
 
-void AssetStore::release(AssetHandle handle) {
+void AssetSystem::release(AssetHandle handle) {
     std::scoped_lock lock(mtx_);
     if (!handle.valid() || handle.index >= slots_.size()) return;
     Entry& e = slots_[handle.index];
@@ -183,7 +183,7 @@ void AssetStore::release(AssetHandle handle) {
     }
 }
 
-void AssetStore::invalidate_slot_locked(u32 slot_index) {
+void AssetSystem::invalidate_slot_locked(u32 slot_index) {
     Entry& e = slots_[slot_index];
     e.state = AssetState::Pending;
     e.error = AssetError::None;
@@ -193,7 +193,7 @@ void AssetStore::invalidate_slot_locked(u32 slot_index) {
     dispatch_load_locked(slot_index, e.generation, e.load_epoch, e.vfs_path, e.format);
 }
 
-bool AssetStore::invalidate(StrID asset_id) {
+bool AssetSystem::invalidate(StrID asset_id) {
     std::scoped_lock lock(mtx_);
     const auto it = by_id_.find(asset_id);
     if (it == by_id_.end()) return false;
@@ -204,7 +204,7 @@ bool AssetStore::invalidate(StrID asset_id) {
     return true;
 }
 
-usize AssetStore::invalidate_path(StrView vfs_path) {
+usize AssetSystem::invalidate_path(StrView vfs_path) {
     const Str query = normalize_match_path(vfs_path);
     if (query.empty()) return 0u;
 
@@ -221,7 +221,7 @@ usize AssetStore::invalidate_path(StrView vfs_path) {
     return reloaded;
 }
 
-usize AssetStore::invalidate_all() {
+usize AssetSystem::invalidate_all() {
     std::scoped_lock lock(mtx_);
     usize reloaded = 0u;
     for (u32 idx = 0u; idx < static_cast<u32>(slots_.size()); ++idx) {
@@ -232,16 +232,16 @@ usize AssetStore::invalidate_all() {
     return reloaded;
 }
 
-usize AssetStore::resident_count() const {
+usize AssetSystem::resident_count() const {
     std::scoped_lock lock(mtx_);
     return by_id_.size();
 }
 
-u64 AssetStore::dispatch_count() const noexcept {
+u64 AssetSystem::dispatch_count() const noexcept {
     return dispatch_count_.load(std::memory_order_relaxed);
 }
 
-u64 AssetStore::invalidation_count() const noexcept {
+u64 AssetSystem::invalidation_count() const noexcept {
     return invalidation_count_.load(std::memory_order_relaxed);
 }
 

@@ -40,9 +40,9 @@ private:
     std::unique_ptr<Movie> movie_;
     u64 movie_frames_ = 0;
     u32 opening_skip_mask_ = 0;
-    std::vector<audio::AudioClip> clips_;
+    std::vector<core::AudioClip> clips_;
     // Close the callback stream before freeing the immutable clips and movie queue.
-    std::unique_ptr<audio::AudioEngine> audio_;
+    std::unique_ptr<client::SoundWorld> audio_;
 };
 
 } // namespace client

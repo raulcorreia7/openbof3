@@ -47,7 +47,6 @@ struct LogRecord {
     u32 line = 0;
 };
 
-using LogSink = void (*)(LogLevel level, ZStrView category, ZStrView message);
 using StructuredLogSink = void (*)(const LogRecord& record, void* user_data);
 
 [[nodiscard]] ZStrView log_channel_name(LogChannel channel) noexcept;
@@ -55,7 +54,6 @@ using StructuredLogSink = void (*)(const LogRecord& record, void* user_data);
 [[nodiscard]] Opt<LogChannel> parse_log_channel(StrView name) noexcept;
 [[nodiscard]] Opt<LogLevel> parse_log_level(StrView name) noexcept;
 
-void set_log_sink(LogSink sink) noexcept;
 void set_structured_log_sink(StructuredLogSink sink, void* user_data = nullptr) noexcept;
 [[nodiscard]] bool set_log_file(StrView path) noexcept;
 void close_log_file() noexcept;

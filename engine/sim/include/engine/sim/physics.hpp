@@ -13,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace physics {
+namespace sim {
 
 using namespace core;
 
@@ -142,8 +142,4 @@ private:
     u64 tick_index_ = 0;
 };
 
-} // namespace physics
-
-namespace sim {
-using namespace physics;
 } // namespace sim
