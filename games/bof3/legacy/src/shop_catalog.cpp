@@ -15,6 +15,53 @@ using bof3::Item;
 using bof3::Shop;
 using namespace bof3::retail;
 
+namespace {
+
+void append_raw_description_byte(Str& text, byte raw) {
+    switch (raw) {
+    case byte{0x93}:
+        text.push_back('%');
+        break;
+    case byte{0x91}:
+        text.push_back(',');
+        break;
+    case byte{0x81}:
+        text.push_back('x');
+        break;
+    case byte{0x40}:
+        text.push_back('=');
+        break;
+    default:
+        break;
+    }
+}
+
+bool append_description_token(Str& text, const openbof::l10n::TextToken& token) {
+    using namespace openbof::l10n;
+    if (const auto* control = std::get_if<TextControl>(&token)) {
+        if (control->code == TextCode::end) return false;
+        if ((control->code == TextCode::newline || control->code == TextCode::page) && !text.empty() &&
+            text.back() != ' ') {
+            text.push_back(' ');
+        }
+        return true;
+    }
+    if (const auto* glyph = std::get_if<char32_t>(&token)) {
+        if (*glyph == U'\uff0c') {
+            text += ',';
+        } else if (*glyph == U'\uff1a') {
+            text += ':';
+        } else if (*glyph < 128) {
+            text.push_back(static_cast<char>(*glyph));
+        }
+        return true;
+    }
+    append_raw_description_byte(text, std::get<byte>(token));
+    return true;
+}
+
+} // namespace
+
 // Menu descriptions include inline colour commands and line breaks. Shape only visible text.
 Str catalog_description(const MessageTable& table, usize slot) {
     using namespace openbof::l10n;
@@ -23,36 +70,7 @@ Str catalog_description(const MessageTable& table, usize slot) {
     const auto message = decode_text(TextEncoding::message, table.messages.at(*index));
     Str text;
     for (const auto& token : message.tokens) {
-        if (const auto* control = std::get_if<TextControl>(&token)) {
-            if (control->code == TextCode::end) break;
-            if ((control->code == TextCode::newline || control->code == TextCode::page) && !text.empty() &&
-                text.back() != ' ')
-                text.push_back(' ');
-        } else if (const auto* glyph = std::get_if<char32_t>(&token)) {
-            if (*glyph == U'\uff0c')
-                text += ',';
-            else if (*glyph == U'\uff1a')
-                text += ':';
-            else if (*glyph < 128)
-                text.push_back(static_cast<char>(*glyph));
-        } else {
-            switch (std::get<byte>(token)) {
-            case byte{0x93}:
-                text.push_back('%');
-                break;
-            case byte{0x91}:
-                text.push_back(',');
-                break;
-            case byte{0x81}:
-                text.push_back('x');
-                break;
-            case byte{0x40}:
-                text.push_back('=');
-                break;
-            default:
-                break;
-            }
-        }
+        if (!append_description_token(text, token)) break;
     }
     return text;
 }
@@ -100,68 +118,82 @@ void describe_items(const CatalogSource& disc, std::vector<Item>& items) {
     }
 }
 
+namespace {
+
+sim::PrototypeRecord make_fishing_record(Str category, u32 id) {
+    sim::PrototypeRecord result;
+    result.category = std::move(category);
+    result.id = std::to_string(id);
+    return result;
+}
+
+void lower_fishing_gear(ByteSpan data, sim::PrototypeDb& db) {
+    const auto number = [&](usize p) { return std::to_integer<u32>(data[p]); };
+    for (u32 i = 0; i < 6u; ++i) {
+        const usize row = 0x11d14u + 10u * i;
+        auto rod = make_fishing_record("rod", 46u + i);
+        rod.numbers["range"] = number(row + 2u);
+        rod.numbers["strength"] = number(row + 3u);
+        db.upsert(std::move(rod));
+    }
+    for (u32 i = 0; i < 18u; ++i) {
+        const usize row = 0x11d50u + 20u * i;
+        auto lure = make_fishing_record("lure", 28u + i);
+        lure.numbers["family"] = number(row + 14u) & 127u;
+        lure.numbers["level"] = number(row + 15u);
+        db.upsert(std::move(lure));
+    }
+    for (u32 i = 0; i < 22u; ++i) {
+        const usize row = 0x11eb8u + 36u * i;
+        auto fish = make_fishing_record("fish", 56u + i);
+        fish.numbers["max_cm"] = number(row + 31u);
+        fish.numbers["points"] = core::load_le<u16>(data.data() + row + 34u);
+        for (u32 j = 0; j < 6u; ++j) fish.numbers["lure_" + std::to_string(j)] = number(row + 20u + j);
+        db.upsert(std::move(fish));
+    }
+}
+
+void lower_fishing_spots(ByteSpan data, sim::PrototypeDb& db) {
+    const auto number = [&](usize p) { return std::to_integer<u32>(data[p]); };
+    for (u32 i = 0; i < 55u; ++i) {
+        const usize row = 0x1237cu + 8u * i;
+        auto trade = make_fishing_record("manillo", i);
+        trade.numbers["item"] = number(row);
+        trade.numbers["category"] = number(row + 1u);
+        for (u32 j = 0; j < 3u; ++j) {
+            const auto fish = number(row + 2u + j);
+            if (fish == 255u) continue;
+            if (fish >= 22u) throw std::runtime_error("invalid Manillo fish index");
+            trade.numbers["fish_" + std::to_string(56u + fish)] = number(row + 5u + j);
+        }
+        db.upsert(std::move(trade));
+    }
+    for (u32 i = 0; i < 17u; ++i) {
+        auto spot = make_fishing_record("fishing_spot", i);
+        for (u32 j = 0; j < 22u; ++j) {
+            const auto count = number(0x121f4u + i * 23u + j);
+            if (count) spot.numbers["fish_" + std::to_string(56u + j)] = count;
+        }
+        for (u32 j = 0; j < 10u; ++j) {
+            const auto trade = number(0x12534u + i * 10u + j);
+            if (trade == 255u) break;
+            if (trade >= 55u) throw std::runtime_error("invalid Manillo recipe");
+            spot.numbers["trade_" + std::to_string(j)] = trade;
+        }
+        db.upsert(std::move(spot));
+    }
+}
+
+} // namespace
+
 // The USA fishing overlay follows the rod and lure records with a 23rd species
 // (Manillo), the population matrix, barter recipes and ten recipe indices per spot.
 void lower_fishing_catalog(const CatalogSource& disc, sim::PrototypeDb& db) {
     const auto area = read_archive(disc, "bin/world00/area030.emi");
     const auto data = entry(area, usa_addresses.modules[4]);
-    if (data.size() < 0x125de) throw std::runtime_error("truncated fishing catalog");
-    const auto number = [&](usize p) { return std::to_integer<u32>(data[p]); };
-    const auto record = [](Str category, u32 id) {
-        sim::PrototypeRecord result;
-        result.category = std::move(category);
-        result.id = std::to_string(id);
-        return result;
-    };
-    for (u32 i = 0; i < 6; ++i) {
-        const usize row = 0x11d14 + 10 * i;
-        auto rod = record("rod", 46 + i);
-        rod.numbers["range"] = number(row + 2);
-        rod.numbers["strength"] = number(row + 3);
-        db.upsert(std::move(rod));
-    }
-    for (u32 i = 0; i < 18; ++i) {
-        const usize row = 0x11d50 + 20 * i;
-        auto lure = record("lure", 28 + i);
-        lure.numbers["family"] = number(row + 14) & 127u;
-        lure.numbers["level"] = number(row + 15);
-        db.upsert(std::move(lure));
-    }
-    for (u32 i = 0; i < 22; ++i) {
-        const usize row = 0x11eb8 + 36 * i;
-        auto fish = record("fish", 56 + i);
-        fish.numbers["max_cm"] = number(row + 31);
-        fish.numbers["points"] = core::load_le<u16>(data.data() + row + 34);
-        for (u32 j = 0; j < 6; ++j) fish.numbers["lure_" + std::to_string(j)] = number(row + 20 + j);
-        db.upsert(std::move(fish));
-    }
-    for (u32 i = 0; i < 55; ++i) {
-        const usize row = 0x1237c + 8 * i;
-        auto trade = record("manillo", i);
-        trade.numbers["item"] = number(row);
-        trade.numbers["category"] = number(row + 1);
-        for (u32 j = 0; j < 3; ++j) {
-            const auto fish = number(row + 2 + j);
-            if (fish == 255) continue;
-            if (fish >= 22) throw std::runtime_error("invalid Manillo fish index");
-            trade.numbers["fish_" + std::to_string(56 + fish)] = number(row + 5 + j);
-        }
-        db.upsert(std::move(trade));
-    }
-    for (u32 i = 0; i < 17; ++i) {
-        auto spot = record("fishing_spot", i);
-        for (u32 j = 0; j < 22; ++j) {
-            const auto count = number(0x121f4 + i * 23 + j);
-            if (count) spot.numbers["fish_" + std::to_string(56 + j)] = count;
-        }
-        for (u32 j = 0; j < 10; ++j) {
-            const auto trade = number(0x12534 + i * 10 + j);
-            if (trade == 255) break;
-            if (trade >= 55) throw std::runtime_error("invalid Manillo recipe");
-            spot.numbers["trade_" + std::to_string(j)] = trade;
-        }
-        db.upsert(std::move(spot));
-    }
+    if (data.size() < 0x125deu) throw std::runtime_error("truncated fishing catalog");
+    lower_fishing_gear(data, db);
+    lower_fishing_spots(data, db);
 }
 
 std::vector<Shop> load_stores(const CatalogSource& disc) {

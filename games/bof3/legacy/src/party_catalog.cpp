@@ -132,71 +132,82 @@ void decode_masters(ByteSpan menu, const MessageTable& text, PrototypeDb& db) {
     }
 }
 
-void decode_genes(ByteSpan battle, const MessageTable& text, const MessageTable& forms, PrototypeDb& db) {
-    // USA battle module 0. Costs, menu slots and recipe rows all use the same zero-based gene indices.
-    constexpr usize costs = 0xa847c - 0x8a000;
-    constexpr usize names = 0xa8490 - 0x8a000;
-    constexpr usize recipes = 0xa8558 - 0x8a000;
-    constexpr usize affinities = 0xa857c - 0x8a000;
-    constexpr usize basic_stats = 0xa8678 - 0x8a000;
-    constexpr usize ranks = 0xa8694 - 0x8a000;
-    constexpr usize basic_skills = 0xa86a4 - 0x8a000;
-    constexpr usize special_stats = 0xa86e0 - 0x8a000;
-    constexpr usize special_skills = 0xa8808 - 0x8a000;
-    constexpr u32 basic_forms = 4;
-    constexpr u32 special_forms = 21;
-    constexpr u32 gene_count = 18;
-    if (battle.size() < special_skills + 8 * special_forms) throw std::runtime_error("truncated Dragon Gene table");
+constexpr usize kGeneCosts = 0xa847c - 0x8a000;
+constexpr usize kGeneNames = 0xa8490 - 0x8a000;
+constexpr usize kGeneRecipes = 0xa8558 - 0x8a000;
+constexpr usize kGeneAffinities = 0xa857c - 0x8a000;
+constexpr usize kGeneBasicStats = 0xa8678 - 0x8a000;
+constexpr usize kGeneRanks = 0xa8694 - 0x8a000;
+constexpr usize kGeneBasicSkills = 0xa86a4 - 0x8a000;
+constexpr usize kGeneSpecialStats = 0xa86e0 - 0x8a000;
+constexpr usize kGeneSpecialSkills = 0xa8808 - 0x8a000;
+constexpr u32 kGeneBasicForms = 4u;
+constexpr u32 kGeneSpecialForms = 21u;
+constexpr u32 kGeneCount = 18u;
 
-    std::array<Str, gene_count> ids;
-    for (u32 i = 0; i < gene_count; ++i) {
-        auto gene = named("dragon_gene", message(text, 370 + i), i);
-        gene.flags["base"] = true;
-        gene.strings["description"] = catalog_description(text, 388 + i);
-        gene.numbers["ap_cost"] = std::to_integer<u32>(battle[costs + i]);
-        if (i < 5) {
-            read_skills(gene, battle.subspan(basic_skills + 3 * (basic_forms + i), 3));
-            for (usize j = 0; j < 5; ++j) {
-                const auto affinity = std::bit_cast<i8>(battle[affinities + 14 * i + j]);
-                if (!affinity) continue;
-                if (affinity < -2 || affinity > 2) throw std::runtime_error("invalid Dragon Gene affinity");
-                const auto rank = battle[ranks + static_cast<usize>(2 + affinity)];
-                gene.numbers["resistance_" + std::to_string(j)] = std::to_integer<u32>(rank);
-            }
-        }
-        ids[i] = gene.id;
-        db.upsert(std::move(gene));
+void apply_base_gene_affinities(ByteSpan battle, u32 index, PrototypeRecord& gene) {
+    read_skills(gene, battle.subspan(kGeneBasicSkills + 3u * (kGeneBasicForms + index), 3u));
+    for (usize j = 0; j < 5u; ++j) {
+        const auto affinity = std::bit_cast<i8>(battle[kGeneAffinities + 14u * index + j]);
+        if (!affinity) continue;
+        if (affinity < -2 || affinity > 2) throw std::runtime_error("invalid Dragon Gene affinity");
+        const auto rank = battle[kGeneRanks + static_cast<usize>(2 + affinity)];
+        gene.numbers["resistance_" + std::to_string(j)] = std::to_integer<u32>(rank);
     }
+}
 
-    constexpr auto stats = std::to_array<cstr>({"hp_mult", "pwr_mult", "def_mult", "agl_mult", "intel_mult"});
-    for (u32 i = 0; i < basic_forms + special_forms; ++i) {
-        const auto label = std::to_integer<u32>(battle[names + i]);
+void apply_splice_identity(u32 index, Str& id) {
+    // Three Kaiser rows, two Whelps and the ally-specific Hybrids share their menu labels.
+    if (index == 4u) id += "_controlled";
+    if (index == 7u || index == 9u) id += "_failure";
+    if (index == 8u) id += "_berserk";
+    if (index >= 15u) id += "_" + std::to_string(index - 15u);
+}
+
+void decode_dragon_splices(ByteSpan battle, const MessageTable& forms, Span<const Str> ids, PrototypeDb& db) {
+    constexpr auto kStats = std::to_array<cstr>({"hp_mult", "pwr_mult", "def_mult", "agl_mult", "intel_mult"});
+    for (u32 i = 0; i < kGeneBasicForms + kGeneSpecialForms; ++i) {
+        const auto label = std::to_integer<u32>(battle[kGeneNames + i]);
         auto form = named("dragon_splice", message(forms, label), i);
-        const bool basic = i < basic_forms;
-        const usize row = basic ? i : i - basic_forms;
-        const auto offset = basic ? basic_stats + row * stats.size() : special_stats + row * 14;
-        for (usize j = 0; j < stats.size(); ++j)
-            form.numbers[stats[j]] = std::to_integer<u32>(battle[offset + j]) / 10.0;
+        const bool basic = i < kGeneBasicForms;
+        const usize row = basic ? i : i - kGeneBasicForms;
+        const auto offset = basic ? kGeneBasicStats + row * kStats.size() : kGeneSpecialStats + row * 14u;
+        for (usize j = 0; j < kStats.size(); ++j) {
+            form.numbers[kStats[j]] = std::to_integer<u32>(battle[offset + j]) / 10.0;
+        }
         // The unmodified Whelp row supplies the neutral ranks for the four basic forms.
-        const auto resistances = basic ? special_stats + 3 * 14 : offset;
-        read_resistances(form, battle.subspan(resistances + stats.size(), 9));
-        read_skills(form,
-                    basic ? battle.subspan(basic_skills + 3 * row, 3) : battle.subspan(special_skills + 8 * row, 8));
-
-        // Three Kaiser rows, two Whelps and the ally-specific Hybrids share their menu labels.
-        if (i == 4) form.id += "_controlled";
-        if (i == 7 || i == 9) form.id += "_failure";
-        if (i == 8) form.id += "_berserk";
-        if (i >= 15) form.id += "_" + std::to_string(i - 15);
-        if (!basic && row < 11) {
-            for (usize j = 0; j < 3; ++j) {
-                const auto gene = std::to_integer<u32>(battle[recipes + row * 3 + j]);
-                if (gene == 0xff) break;
-                form.strings["gene_" + std::to_string(j)] = ids.at(gene);
+        const auto resistances = basic ? kGeneSpecialStats + 3u * 14u : offset;
+        read_resistances(form, battle.subspan(resistances + kStats.size(), 9u));
+        read_skills(form, basic ? battle.subspan(kGeneBasicSkills + 3u * row, 3u)
+                                : battle.subspan(kGeneSpecialSkills + 8u * row, 8u));
+        apply_splice_identity(i, form.id);
+        if (!basic && row < 11u) {
+            for (usize j = 0; j < 3u; ++j) {
+                const auto gene = std::to_integer<u32>(battle[kGeneRecipes + row * 3u + j]);
+                if (gene == 0xFFu) break;
+                form.strings["gene_" + std::to_string(j)] = ids[gene];
             }
         }
         db.upsert(std::move(form));
     }
+}
+
+void decode_genes(ByteSpan battle, const MessageTable& text, const MessageTable& forms, PrototypeDb& db) {
+    // USA battle module 0. Costs, menu slots and recipe rows all use the same zero-based gene indices.
+    if (battle.size() < kGeneSpecialSkills + 8u * kGeneSpecialForms) {
+        throw std::runtime_error("truncated Dragon Gene table");
+    }
+    std::array<Str, kGeneCount> ids;
+    for (u32 i = 0; i < kGeneCount; ++i) {
+        auto gene = named("dragon_gene", message(text, 370u + i), i);
+        gene.flags["base"] = true;
+        gene.strings["description"] = catalog_description(text, 388u + i);
+        gene.numbers["ap_cost"] = std::to_integer<u32>(battle[kGeneCosts + i]);
+        if (i < 5u) apply_base_gene_affinities(battle, i, gene);
+        ids[i] = gene.id;
+        db.upsert(std::move(gene));
+    }
+    decode_dragon_splices(battle, forms, ids, db);
 }
 
 } // namespace

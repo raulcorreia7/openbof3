@@ -92,6 +92,31 @@ bool same_trigger(Bytes before, Bytes after) noexcept {
            before[11] == after[11];
 }
 
+usize collect_exit_donors(Bytes exits, u32 area, u8 width, u8 height, std::array<Destination, kMaxExitRows>& targets) {
+    usize count = 0;
+    for (usize at = 0; at < exits.size(); at += kExitRow) {
+        const auto row = exits.subspan(at, kExitRow);
+        if (direct_exit(row, area, width, height)) targets[count++] = destination(row);
+    }
+    return count;
+}
+
+bool resolve_exit_sources(Bytes exits, Bytes replacements, const ExitTable& table, u8 width, u8 height,
+                          std::span<const Destination> donors, std::array<usize, kMaxExitRows>& sources) noexcept {
+    const usize count = donors.size();
+    for (usize i = 0; i < table.rows; ++i) {
+        const auto before = exits.subspan(i * kExitRow, kExitRow);
+        const auto after = replacements.subspan(i * kExitRow, kExitRow);
+        sources[i] = count;
+        if (std::ranges::equal(before, after)) continue;
+        if (!same_trigger(before, after) || !direct_exit(before, table.area, width, height)) return false;
+        const auto donor = std::ranges::find(donors, destination(after));
+        if (donor == donors.end()) return false;
+        sources[i] = static_cast<usize>(donor - donors.begin());
+    }
+    return true;
+}
+
 } // namespace
 
 bool apply_exit_changes(std::span<byte> original, Bytes candidate, usize setup_start, usize area_load, u8 width,
@@ -106,26 +131,12 @@ bool apply_exit_changes(std::span<byte> original, Bytes candidate, usize setup_s
     if (!table) return false;
     const auto exits = original.subspan(table->start, table->rows * kExitRow);
     const auto replacements = candidate.subspan(table->start, exits.size());
-    std::array<Destination, kMaxExitRows> targets;
-    usize count = 0;
-    for (usize at = 0; at < exits.size(); at += kExitRow) {
-        const auto row = exits.subspan(at, kExitRow);
-        if (direct_exit(row, table->area, width, height)) targets[count++] = destination(row);
-    }
-
+    std::array<Destination, kMaxExitRows> targets{};
+    const usize count = collect_exit_donors(exits, table->area, width, height, targets);
     // Snapshot donor targets before validation so swaps cannot cascade or partially apply.
     const std::span<const Destination> donors{targets.data(), count};
-    std::array<usize, kMaxExitRows> sources;
-    for (usize i = 0; i < table->rows; ++i) {
-        const auto before = exits.subspan(i * kExitRow, kExitRow);
-        const auto after = replacements.subspan(i * kExitRow, kExitRow);
-        sources[i] = count;
-        if (std::ranges::equal(before, after)) continue;
-        if (!same_trigger(before, after) || !direct_exit(before, table->area, width, height)) return false;
-        const auto donor = std::ranges::find(donors, destination(after));
-        if (donor == donors.end()) return false;
-        sources[i] = static_cast<usize>(donor - donors.begin());
-    }
+    std::array<usize, kMaxExitRows> sources{};
+    if (!resolve_exit_sources(exits, replacements, *table, width, height, donors, sources)) return false;
     for (usize i = 0; i < table->rows; ++i) {
         if (sources[i] != count) write_destination(exits.subspan(i * kExitRow, kExitRow), donors[sources[i]]);
     }

@@ -65,6 +65,54 @@ bof3::BattleClip myria_idle(const CatalogSource& disc, const AreaSprites& sprite
     return sprites.layered_animation(layers);
 }
 
+void register_enemy_entry(const CatalogSource& disc, const AreaSprites& sprites, const Enemy& enemy, u16 actor,
+                          usize area, bool variant, std::vector<RenderImage>& result, bof3::GameContent* content) {
+    const u32 index = variant ? static_cast<u32>(result.size()) : enemy.id;
+    if (index >= result.size()) result.resize(usize{index} + 1u);
+    const usize ready = enemy.id == 1125u ? 1u : 0u;
+    bof3::BattleClip idle;
+    if (enemy.id == 181u) {
+        idle = myria_idle(disc, sprites);
+        result[index] = idle.frames.front();
+    } else {
+        result[index] = sprites.render(actor, ready);
+    }
+    if (!content) return;
+    if (variant) {
+        for (auto& unit : content->areas.at(area).units) {
+            if (unit.id == enemy.id) unit.sprite_id = index;
+        }
+    }
+    auto& animations = content->enemy_animations;
+    if (index >= animations.size()) animations.resize(usize{index} + 1u);
+    auto& action = animations[index];
+    action.idle = idle.frames.empty() ? sprites.animation(actor, ready) : std::move(idle);
+    if ((enemy.unknown_15[1] != 255u || enemy.id == 1125u) && sprites.available(actor, 2u)) {
+        action.attack = sprites.animation(actor, 2u);
+    }
+}
+
+void load_area_enemy_sprites(const CatalogSource& disc, const DiscFileEntry& file, ByteSpan executable, usize area,
+                             std::map<u16, u16>& identities, std::vector<RenderImage>& result,
+                             bof3::GameContent* content) {
+    const auto archive = read_archive(disc, file.path);
+    const auto block = parse_encounters(entry(archive, usa_addresses.encounters));
+    const auto spawns = scripted_actors(archive, executable, area);
+    Opt<AreaSprites> sprites;
+    for (usize local = 0; local < block.enemies.size(); ++local) {
+        const auto& enemy = block.enemies[local];
+        if (!enemy.hp) continue;
+        auto actor = enemy.id == 425u ? Opt<u16>{dragon_lord(archive)} : actor_id(block, local, spawns);
+        if (!actor) continue;
+        const auto [it, first] = identities.emplace(enemy.id, *actor);
+        // Balio and Sunder share standing pixels but have different event scripts.
+        const bool variant = it->second != *actor;
+        if (!first && (!variant || !content)) continue;
+        if (!sprites) sprites.emplace(archive);
+        register_enemy_entry(disc, *sprites, enemy, *actor, area, variant, result, content);
+    }
+}
+
 std::vector<RenderImage> enemy_sprites(const CatalogSource& disc, bof3::GameContent* content) {
     std::vector<RenderImage> result;
     auto files = disc.list_files(".emi");
@@ -74,53 +122,17 @@ std::vector<RenderImage> enemy_sprites(const CatalogSource& disc, bof3::GameCont
     if (!executable) throw std::runtime_error(executable.error());
     if (content) {
         usize capacity = 0;
-        for (const auto& map : content->areas)
-            for (const auto& unit : map.units) capacity = std::max(capacity, usize{unit.id} + 1);
+        for (const auto& map : content->areas) {
+            for (const auto& unit : map.units) capacity = std::max(capacity, usize{unit.id} + 1u);
+        }
         result.resize(capacity);
     }
     std::map<u16, u16> identities;
     for (usize area = 0; area < files.size(); ++area) {
-        const auto& file = files[area];
         try {
-            const auto archive = read_archive(disc, file.path);
-            const auto block = parse_encounters(entry(archive, usa_addresses.encounters));
-            const auto spawns = scripted_actors(archive, *executable, area);
-            Opt<AreaSprites> sprites;
-            for (usize local = 0; local < block.enemies.size(); ++local) {
-                const auto& enemy = block.enemies[local];
-                if (!enemy.hp) continue;
-                auto actor = actor_id(block, local, spawns);
-                if (enemy.id == 425) actor = dragon_lord(archive);
-                if (!actor) continue;
-                const auto [it, first] = identities.emplace(enemy.id, *actor);
-                // Balio and Sunder share standing pixels but have different event scripts.
-                const bool variant = it->second != *actor;
-                if (!first && (!variant || !content)) continue;
-                const u32 index = variant ? static_cast<u32>(result.size()) : enemy.id;
-                if (!sprites) sprites.emplace(archive);
-                if (index >= result.size()) result.resize(usize{index} + 1);
-                const usize ready = enemy.id == 1125 ? 1 : 0;
-                bof3::BattleClip idle;
-                if (enemy.id == 181) {
-                    idle = myria_idle(disc, *sprites);
-                    result[index] = idle.frames.front();
-                } else {
-                    result[index] = sprites->render(*actor, ready);
-                }
-                if (!content) continue;
-                if (variant) {
-                    for (auto& unit : content->areas.at(area).units)
-                        if (unit.id == enemy.id) unit.sprite_id = index;
-                }
-                auto& animations = content->enemy_animations;
-                if (index >= animations.size()) animations.resize(usize{index} + 1);
-                auto& action = animations[index];
-                action.idle = idle.frames.empty() ? sprites->animation(*actor, ready) : std::move(idle);
-                if ((enemy.unknown_15[1] != 255 || enemy.id == 1125) && sprites->available(*actor, 2))
-                    action.attack = sprites->animation(*actor, 2);
-            }
+            load_area_enemy_sprites(disc, files[area], *executable, area, identities, result, content);
         } catch (const std::exception& e) {
-            throw std::runtime_error(file.path + ": " + e.what());
+            throw std::runtime_error(files[area].path + ": " + e.what());
         }
     }
     if (result.empty()) throw std::runtime_error("missing enemy catalog");

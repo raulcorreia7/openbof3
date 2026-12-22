@@ -1,6 +1,7 @@
 # EMI composition has no host, client, or disc dependency.
 add_library(bof3_emi STATIC
 	src/virtual_emi.cpp
+	src/virtual_emi_validate.cpp
 	src/field_placement.cpp
 	src/field_exits.cpp
 	src/field_map_patch.cpp
@@ -14,6 +15,7 @@ target_link_libraries(bof3_emi PUBLIC engine::io bof3::retail PRIVATE engine::wa
 add_library(bof3_legacy SHARED
 	src/retail_adapter.cpp
 	src/disc_source.cpp
+	src/disc_source_index.cpp
 	src/disc_location.cpp
 	src/disc_index.cpp
 	src/disc_mount.cpp
@@ -28,16 +30,26 @@ add_library(bof3_legacy SHARED
 	src/map_geometry.cpp
 	src/field_music.cpp
 	src/field_actors.cpp
+	src/field_portals.cpp
+	src/field_area_models.cpp
 	src/enemy_sprites.cpp
 	src/ui_assets.cpp
+	src/ui_menu_chrome.cpp
 	src/world_map.cpp
 	src/party_catalog.cpp
 	src/shop_catalog.cpp
 	src/minigames_catalog.cpp
 	src/streams.cpp
 	src/field_sprites.cpp
+	src/party_sprites.cpp
 	src/sound.cpp
+	src/sound_bank.cpp
+	src/sound_mix.cpp
+	src/sound_synth.cpp
 	src/retail_tables.cpp
+	src/retail_equipment_modifiers.cpp
+	src/retail_enemies.cpp
+	src/ps1_mc_block.cpp
 )
 add_library(bof3::legacy ALIAS bof3_legacy)
 set_target_properties(bof3_legacy PROPERTIES PREFIX "" OUTPUT_NAME game_legacy)

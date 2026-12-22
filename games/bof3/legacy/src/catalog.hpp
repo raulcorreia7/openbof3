@@ -52,11 +52,29 @@ template <class T, class Decode> bool load_catalog(const char* source, T* out, S
     }
 }
 
+inline ByteSpan find_entry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) noexcept {
+    for (const auto& file : archive.entries) {
+        if (file.file_type == type && file.ram_ptr == address) return file.payload;
+    }
+    return {};
+}
+
 inline ByteSpan entry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) {
     for (const auto& file : archive.entries) {
         if (file.file_type == type && file.ram_ptr == address) return file.payload;
     }
     throw std::runtime_error("missing catalog archive entry");
+}
+
+inline void write_rgb555_rgba(MutByteSpan rgba, usize pixel_offset, u32 color) noexcept {
+    constexpr u32 kChannelBits = 5u;
+    constexpr u32 kChannelMask = 31u;
+    constexpr u32 kByteMax = 255u;
+    for (u32 k = 0; k < 3u; ++k) {
+        rgba[pixel_offset + k] =
+            static_cast<byte>(((color >> (k * kChannelBits)) & kChannelMask) * kByteMax / kChannelMask);
+    }
+    rgba[pixel_offset + 3u] = byte{255};
 }
 
 inline Str catalog_name(ByteSpan bytes) {
