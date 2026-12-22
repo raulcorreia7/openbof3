@@ -135,23 +135,23 @@ struct CustomAreaSpec {
     std::vector<CustomAreaTrigger> triggers;
 };
 
-[[nodiscard]] StrView custom_entity_kind_name(CustomEntityKind kind) noexcept;
-[[nodiscard]] Opt<CustomEntityKind> parse_custom_entity_kind(StrView name) noexcept;
-[[nodiscard]] Opt<CustomRampDir> parse_custom_ramp_dir(StrView name) noexcept;
+[[nodiscard]] StrView CustomEntityKindName(CustomEntityKind kind) noexcept;
+[[nodiscard]] Opt<CustomEntityKind> ParseCustomEntityKind(StrView name) noexcept;
+[[nodiscard]] Opt<CustomRampDir> ParseCustomRampDir(StrView name) noexcept;
 
 // Computes TL, TR, BL, BR corner heights for cell (dx, dy) inside a (w x h) ramp region.
-[[nodiscard]] std::array<f32, 4> compute_ramp_corners(CustomRampDir dir, u32 dx, u32 dy, u32 w, u32 h, f32 start_h,
-                                                      f32 end_h) noexcept;
+[[nodiscard]] std::array<f32, 4> ComputeRampCorners(CustomRampDir dir, u32 dx, u32 dy, u32 w, u32 h, f32 start_h,
+                                                    f32 end_h) noexcept;
 
 // Validates bounds, dimensions, cell codes, spawn location, and entity/trigger geometry.
-[[nodiscard]] std::vector<ValidationIssue> validate_custom_area(const CustomAreaSpec& spec);
+[[nodiscard]] std::vector<ValidationIssue> ValidateCustomArea(const CustomAreaSpec& spec);
 
 // Extracts and validates all mod-defined custom areas from a Stage-1 PrototypeDb.
 [[nodiscard]] Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
-extract_custom_areas(const sim::PrototypeDb& db);
+ExtractCustomAreas(const sim::PrototypeDb& db);
 
 // Extracts and validates all mod-defined custom areas from a PrototypeRegistry.
 [[nodiscard]] Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
-extract_custom_areas(const PrototypeRegistry& registry);
+ExtractCustomAreas(const PrototypeRegistry& registry);
 
 } // namespace openbof::modding

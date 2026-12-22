@@ -17,7 +17,7 @@ struct Enemy;
 
 namespace bof3::importer {
 
-[[nodiscard]] Enemy decode_enemy(const bof3::retail::Enemy& enemy, ByteSpan battle);
+[[nodiscard]] Enemy DecodeEnemy(const bof3::retail::Enemy& enemy, ByteSpan battle);
 
 struct RetailTableCounts {
     usize items = 0;
@@ -42,11 +42,11 @@ struct Ps1MemoryCardImport {
 };
 
 // Lower GAME, AREA, STATUS, AFLDKWA, SISYOU and BATTLE records from the supplied disc.
-[[nodiscard]] Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscSource& disc,
-                                                                                 sim::PrototypeDb& out_db);
+[[nodiscard]] Expected<RetailTableCounts, Str> LowerRetailTablesToPrototypes(const DiscSource& disc,
+                                                                             sim::PrototypeDb& out_db);
 
 // Encodes and parses synthetic PS1 8 KiB memory-card save blocks (header magic + XOR checksum).
-[[nodiscard]] std::vector<byte> encode_synthetic_ps1_mc_block(const Ps1MemoryCardImport& data);
-[[nodiscard]] Expected<Ps1MemoryCardImport, Str> import_ps1_memory_card_block(ByteSpan raw_block);
+[[nodiscard]] std::vector<byte> EncodeSyntheticPs1McBlock(const Ps1MemoryCardImport& data);
+[[nodiscard]] Expected<Ps1MemoryCardImport, Str> ImportPs1MemoryCardBlock(ByteSpan raw_block);
 
 } // namespace bof3::importer

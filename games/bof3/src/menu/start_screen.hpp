@@ -17,14 +17,14 @@ enum class StartResult : u8 {
 // Retail Start menu overlay over the dimmed title artwork (New Game / Load Game).
 class StartScreen {
 public:
-    void reset() noexcept { selection_ = 0u; }
-    [[nodiscard]] StartResult tick(u32 repeated, u32 pressed) noexcept;
-    void render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
+    void Reset() noexcept { m_selection = 0u; }
+    [[nodiscard]] StartResult Tick(u32 repeated, u32 pressed) noexcept;
+    void Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
 
-    [[nodiscard]] u32 selection() const noexcept { return selection_; }
+    [[nodiscard]] u32 Selection() const noexcept { return m_selection; }
 
 private:
-    u32 selection_ = 0u;
+    u32 m_selection = 0u;
 };
 
 } // namespace bof3

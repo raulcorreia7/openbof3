@@ -16,7 +16,7 @@ struct MessageTable {
     const std::vector<std::vector<std::byte>> messages;
 };
 
-MessageTable parse_messages(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_messages(const MessageTable& table);
+MessageTable ParseMessages(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeMessages(const MessageTable& table);
 
 } // namespace bof3::retail

@@ -15,7 +15,7 @@ struct DecodedPixel {
     u8 a = 0u;
 };
 
-[[nodiscard]] constexpr DecodedPixel decode_tile_pixel(u16 color, u32 light, bool semi, u32 abr) noexcept {
+[[nodiscard]] constexpr DecodedPixel DecodeTilePixel(u16 color, u32 light, bool semi, u32 abr) noexcept {
     constexpr u16 kStpBit = 0x8000u;
     constexpr u32 kChannelMask = 31u;
     constexpr u32 kRedShift = 0u;

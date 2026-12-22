@@ -12,21 +12,21 @@
 namespace bof3::importer::disc_src {
 
 namespace fs = std::filesystem;
-using io::byte_source;
-using io::read_error;
+using io::ByteSource;
+using io::ReadError;
 
-class SectorFile final : public byte_source {
+class SectorFile final : public ByteSource {
 public:
-    SectorFile(std::shared_ptr<const byte_source> image, u64 lba, u64 size, disc::SectorLayout layout);
+    SectorFile(std::shared_ptr<const ByteSource> image, u64 lba, u64 size, disc::SectorLayout layout);
 
     [[nodiscard]] u64 size() const noexcept override;
-    [[nodiscard]] Expected<usize, read_error> read_at(u64 offset, MutByteSpan out) const override;
+    [[nodiscard]] Expected<usize, ReadError> ReadAt(u64 offset, MutByteSpan out) const override;
 
 private:
-    std::shared_ptr<const byte_source> source_;
-    u64 lba_;
-    u64 size_;
-    disc::SectorLayout layout_;
+    std::shared_ptr<const ByteSource> m_source;
+    u64 m_lba;
+    u64 m_size;
+    disc::SectorLayout m_layout;
 };
 
 using Paths = ankerl::unordered_dense::map<Str, fs::path>;
@@ -37,10 +37,10 @@ struct Index {
     Paths local;
     Names by_path;
 
-    [[nodiscard]] Expected<void, Str> overlay(const disc::Location& location);
+    [[nodiscard]] Expected<void, Str> Overlay(const disc::Location& location);
 };
 
-bool is_stream(StrView name);
-Expected<Index, Str> index_files(const disc::Location& location);
+bool IsStream(StrView name);
+Expected<Index, Str> IndexFiles(const disc::Location& location);
 
 } // namespace bof3::importer::disc_src

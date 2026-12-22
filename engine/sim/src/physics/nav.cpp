@@ -14,15 +14,15 @@ constexpr usize kInitialNavPolyCapacity = 256u;
 constexpr usize kNavPolyGrowthFactor = 2u;
 constexpr usize kCoordsPerVertex = 3u;
 
-[[nodiscard]] usize next_nav_capacity(usize current, usize upper_bound) noexcept {
+[[nodiscard]] usize NextNavCapacity(usize current, usize upper_bound) noexcept {
     if (current >= upper_bound) return 0u;
     if (current > upper_bound / kNavPolyGrowthFactor) return upper_bound;
     return current * kNavPolyGrowthFactor;
 }
 
-[[nodiscard]] bool find_poly_corridor(const dtNavMeshQuery& query, dtPolyRef start_ref, dtPolyRef end_ref,
-                                      const f32* start_pos, const f32* end_pos, const dtQueryFilter& filter,
-                                      std::vector<dtPolyRef>& out_polys) {
+[[nodiscard]] bool FindPolyCorridor(const dtNavMeshQuery& query, dtPolyRef start_ref, dtPolyRef end_ref,
+                                    const f32* start_pos, const f32* end_pos, const dtQueryFilter& filter,
+                                    std::vector<dtPolyRef>& out_polys) {
     const auto max_polys = static_cast<usize>(std::numeric_limits<int>::max());
     usize capacity = std::min(kInitialNavPolyCapacity, max_polys);
     for (;;) {
@@ -35,14 +35,14 @@ constexpr usize kCoordsPerVertex = 3u;
             out_polys.resize(static_cast<usize>(poly_count));
             return true;
         }
-        capacity = next_nav_capacity(capacity, max_polys);
+        capacity = NextNavCapacity(capacity, max_polys);
         if (capacity == 0u) return false;
     }
 }
 
-[[nodiscard]] bool find_straight_waypoints(const dtNavMeshQuery& query, const f32* start_pos, const f32* end_pos,
-                                           const std::vector<dtPolyRef>& polys, std::vector<f32>& out_straight,
-                                           int& out_count) {
+[[nodiscard]] bool FindStraightWaypoints(const dtNavMeshQuery& query, const f32* start_pos, const f32* end_pos,
+                                         const std::vector<dtPolyRef>& polys, std::vector<f32>& out_straight,
+                                         int& out_count) {
     const usize max_verts = std::min<usize>(static_cast<usize>(std::numeric_limits<int>::max()),
                                             std::numeric_limits<usize>::max() / kCoordsPerVertex);
     usize capacity = std::min(std::max(kInitialNavPolyCapacity, polys.size()), max_verts);
@@ -57,7 +57,7 @@ constexpr usize kCoordsPerVertex = 3u;
             out_count = straight_count;
             return true;
         }
-        capacity = next_nav_capacity(capacity, max_verts);
+        capacity = NextNavCapacity(capacity, max_verts);
         if (capacity == 0u) return false;
     }
 }
@@ -65,12 +65,12 @@ constexpr usize kCoordsPerVertex = 3u;
 
 } // namespace
 
-NavMesh::NavMesh() : impl_(std::make_unique<Impl>()) {}
+NavMesh::NavMesh() : m_impl(std::make_unique<Impl>()) {}
 NavMesh::~NavMesh() = default;
 NavMesh::NavMesh(NavMesh&&) noexcept = default;
 NavMesh& NavMesh::operator=(NavMesh&&) noexcept = default;
 
-cstr NavMesh::backend_name() noexcept {
+cstr NavMesh::BackendName() noexcept {
 #if defined(ENGINE_HAS_RECAST)
     return "recast+detour";
 #else
@@ -78,40 +78,40 @@ cstr NavMesh::backend_name() noexcept {
 #endif
 }
 
-bool NavMesh::valid() const noexcept {
-    if (!impl_) return false;
+bool NavMesh::Valid() const noexcept {
+    if (!m_impl) return false;
 #if defined(ENGINE_HAS_RECAST)
-    return impl_->nav_mesh != nullptr && impl_->nav_query != nullptr;
+    return m_impl->nav_mesh != nullptr && m_impl->nav_query != nullptr;
 #else
-    return impl_->built;
+    return m_impl->built;
 #endif
 }
 
-Opt<Vec3> NavMesh::find_nearest_point(Vec3 position, Vec3 half_extents) const {
-    if (!valid()) return std::nullopt;
+Opt<Vec3> NavMesh::FindNearestPoint(Vec3 position, Vec3 half_extents) const {
+    if (!Valid()) return std::nullopt;
 #if defined(ENGINE_HAS_RECAST)
     dtQueryFilter filter;
     const f32 center[kCoordsPerVertex] = {position.x, position.y, position.z};
     const f32 ext[kCoordsPerVertex] = {half_extents.x, half_extents.y, half_extents.z};
     dtPolyRef ref = 0;
     f32 nearest[kCoordsPerVertex] = {0.0f, 0.0f, 0.0f};
-    if (dtStatusFailed(impl_->nav_query->findNearestPoly(center, ext, &filter, &ref, nearest)) || ref == 0) {
+    if (dtStatusFailed(m_impl->nav_query->findNearestPoly(center, ext, &filter, &ref, nearest)) || ref == 0) {
         return std::nullopt;
     }
     return Vec3{nearest[0], nearest[1], nearest[2]};
 #else
     (void)half_extents;
     return Vec3{
-        std::clamp(position.x, impl_->bounds_min.x, impl_->bounds_max.x),
-        std::clamp(position.y, impl_->bounds_min.y, impl_->bounds_max.y),
-        std::clamp(position.z, impl_->bounds_min.z, impl_->bounds_max.z),
+        std::clamp(position.x, m_impl->bounds_min.x, m_impl->bounds_max.x),
+        std::clamp(position.y, m_impl->bounds_min.y, m_impl->bounds_max.y),
+        std::clamp(position.z, m_impl->bounds_min.z, m_impl->bounds_max.z),
     };
 #endif
 }
 
-NavPath NavMesh::find_path(Vec3 start, Vec3 end, Vec3 half_extents) const {
+NavPath NavMesh::FindPath(Vec3 start, Vec3 end, Vec3 half_extents) const {
     NavPath out{};
-    if (!valid()) return out;
+    if (!Valid()) return out;
 #if defined(ENGINE_HAS_RECAST)
     dtQueryFilter filter;
     const f32 s_pos[kCoordsPerVertex] = {start.x, start.y, start.z};
@@ -122,22 +122,22 @@ NavPath NavMesh::find_path(Vec3 start, Vec3 end, Vec3 half_extents) const {
     dtPolyRef end_ref = 0;
     f32 s_near[kCoordsPerVertex]{};
     f32 e_near[kCoordsPerVertex]{};
-    if (dtStatusFailed(impl_->nav_query->findNearestPoly(s_pos, ext, &filter, &start_ref, s_near)) || start_ref == 0) {
+    if (dtStatusFailed(m_impl->nav_query->findNearestPoly(s_pos, ext, &filter, &start_ref, s_near)) || start_ref == 0) {
         return out;
     }
-    if (dtStatusFailed(impl_->nav_query->findNearestPoly(e_pos, ext, &filter, &end_ref, e_near)) || end_ref == 0) {
+    if (dtStatusFailed(m_impl->nav_query->findNearestPoly(e_pos, ext, &filter, &end_ref, e_near)) || end_ref == 0) {
         return out;
     }
 
     try {
         std::vector<dtPolyRef> polys;
-        if (!find_poly_corridor(*impl_->nav_query, start_ref, end_ref, s_near, e_near, filter, polys)) {
+        if (!FindPolyCorridor(*m_impl->nav_query, start_ref, end_ref, s_near, e_near, filter, polys)) {
             return out;
         }
 
         std::vector<f32> straight;
         int straight_count = 0;
-        if (!find_straight_waypoints(*impl_->nav_query, s_near, e_near, polys, straight, straight_count)) {
+        if (!FindStraightWaypoints(*m_impl->nav_query, s_near, e_near, polys, straight, straight_count)) {
             return out;
         }
 
@@ -152,8 +152,8 @@ NavPath NavMesh::find_path(Vec3 start, Vec3 end, Vec3 half_extents) const {
         return NavPath{};
     }
 #else
-    const auto s = find_nearest_point(start, half_extents);
-    const auto e = find_nearest_point(end, half_extents);
+    const auto s = FindNearestPoint(start, half_extents);
+    const auto e = FindNearestPoint(end, half_extents);
     if (!s || !e) return out;
     out.found = true;
     out.waypoints = {*s, *e};

@@ -73,9 +73,9 @@ struct PhysicsWorld::Impl {
 void step_fallback_bodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodies, f32 dt) noexcept;
 #endif
 
-[[nodiscard]] CharacterInput find_character_input(u32 char_id,
-                                                  Span<const std::pair<u32, CharacterInput>> inputs) noexcept;
-void resolve_character_ground_boxes(CharacterBody& ch, Span<const StaticCollider> static_boxes) noexcept;
-void resolve_character_heightfield(CharacterBody& ch, const Heightfield& heightfield, f32 dt) noexcept;
+[[nodiscard]] CharacterInput FindCharacterInput(u32 char_id,
+                                                Span<const std::pair<u32, CharacterInput>> inputs) noexcept;
+void ResolveCharacterGroundBoxes(CharacterBody& ch, Span<const StaticCollider> static_boxes) noexcept;
+void ResolveCharacterHeightfield(CharacterBody& ch, const Heightfield& heightfield, f32 dt) noexcept;
 
 } // namespace sim

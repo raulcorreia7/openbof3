@@ -3,7 +3,8 @@
 
 namespace bof3 {
 
-MineCollapse BossRules::mine_collapse(u32 ai_id, u32 encounter_id, u8 step, u16 shared_timer, u8 actor_timer) noexcept {
+MineCollapse BossRules::EvaluateMineCollapse(u32 ai_id, u32 encounter_id, u8 step, u16 shared_timer,
+                                             u8 actor_timer) noexcept {
     using namespace boss_detail;
     if (ai_id != kMineCrew && ai_id != kGary && ai_id != kMogu) {
         return {};
@@ -36,24 +37,24 @@ MineCollapse BossRules::mine_collapse(u32 ai_id, u32 encounter_id, u8 step, u16 
         return result;
     }
 
-    constexpr u32 engineer_foreman = 5;
+    constexpr u32 kEngineerForeman = 5;
     result.phase = MineCollapsePhase::Drop;
-    result.mirror = ai_id == kMineCrew && encounter_id != engineer_foreman;
+    result.mirror = ai_id == kMineCrew && encounter_id != kEngineerForeman;
     result.script_id = ai_id == kMogu ? 0 : 1;
     result.scripts = ai_id == kMogu ? kMoguCharredScripts : kCharredScripts;
     return result;
 }
 
-BossEnemySpec BossRules::enemy_spec(u32 ai_id, u8 var2) noexcept {
-    return boss_detail::lookup_enemy_spec(ai_id, var2);
+BossEnemySpec BossRules::EnemySpec(u32 ai_id, u8 var2) noexcept {
+    return boss_detail::LookupEnemySpec(ai_id, var2);
 }
 
-BossEncounterSpec BossRules::encounter_spec(u32 encounter_id) noexcept {
-    return boss_detail::lookup_encounter_spec(encounter_id);
+BossEncounterSpec BossRules::EncounterSpec(u32 encounter_id) noexcept {
+    return boss_detail::LookupEncounterSpec(encounter_id);
 }
 
-BossEndingDecision BossRules::evaluate_ending(u32 encounter_id, u8 result_flags, u8 current_script_var0) noexcept {
-    const auto spec = encounter_spec(encounter_id);
+BossEndingDecision BossRules::EvaluateEnding(u32 encounter_id, u8 result_flags, u8 current_script_var0) noexcept {
+    const auto spec = EncounterSpec(encounter_id);
     BossEndingDecision out{};
     switch (spec.ending_kind) {
     case BossEndingKind::StandardVictory:
@@ -103,8 +104,8 @@ BossEndingDecision BossRules::evaluate_ending(u32 encounter_id, u8 result_flags,
     return out;
 }
 
-BossEndBattleDecision BossRules::evaluate_end_battle(u32 encounter_id) noexcept {
-    const auto spec = encounter_spec(encounter_id);
+BossEndBattleDecision BossRules::EvaluateEndBattle(u32 encounter_id) noexcept {
+    const auto spec = EncounterSpec(encounter_id);
     BossEndBattleDecision out{};
     switch (spec.end_battle_kind) {
     case BossEndBattleKind::ShowActors:

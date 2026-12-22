@@ -17,16 +17,16 @@ inline constexpr i32 kDigitDivisor = 0x64;
 inline constexpr i16 kStartOffsetY = 9;
 inline constexpr i16 kNumberXShift = 12;
 
-[[nodiscard]] constexpr i16 wrap16(i32 value) noexcept {
+[[nodiscard]] constexpr i16 Wrap16(i32 value) noexcept {
     return static_cast<i16>(static_cast<u16>(static_cast<u32>(value)));
 }
 
-[[nodiscard]] constexpr i32 add32(i32 left, i32 right) noexcept {
+[[nodiscard]] constexpr i32 Add32(i32 left, i32 right) noexcept {
     return static_cast<i32>(static_cast<u32>(left) + static_cast<u32>(right));
 }
 
 // COORD_INT reads the signed high half of a 16.16 fixed coordinate.
-[[nodiscard]] constexpr i16 coord_int(i32 fixed) noexcept {
+[[nodiscard]] constexpr i16 CoordInt(i32 fixed) noexcept {
     return static_cast<i16>(static_cast<u16>(static_cast<u32>(fixed) >> 16));
 }
 
@@ -106,10 +106,10 @@ struct EndResult {
     bool finish{};
 };
 
-[[nodiscard]] constexpr StartResult start_default(const StartInput& in) noexcept {
-    const i16 x = wrap16(static_cast<i32>(in.screen_x) + in.panel_offset_x);
-    i16 y = wrap16(static_cast<i16>(in.screen_y) + in.panel_offset_y);
-    if (in.lower_by_nine) y = wrap16(static_cast<i32>(y) - kStartOffsetY);
+[[nodiscard]] constexpr StartResult StartDefault(const StartInput& in) noexcept {
+    const i16 x = Wrap16(static_cast<i32>(in.screen_x) + in.panel_offset_x);
+    i16 y = Wrap16(static_cast<i16>(in.screen_y) + in.panel_offset_y);
+    if (in.lower_by_nine) y = Wrap16(static_cast<i32>(y) - kStartOffsetY);
 
     // Drop a decimal place per pass until the value still fits the divisor.
     u8 digits = kMaxRiseDigits;
@@ -123,7 +123,7 @@ struct EndResult {
     return {.x = x, .y = y, .timer = digits, .count = kStartCount, .depth = 0, .mode = static_cast<u8>(in.mode + 1u)};
 }
 
-[[nodiscard]] constexpr HoldResult hold_default(const HoldInput& in) noexcept {
+[[nodiscard]] constexpr HoldResult HoldDefault(const HoldInput& in) noexcept {
     const bool advance = in.count == 0u;
     return {
         .count = advance ? kHoldCount : static_cast<u8>(in.count - 1u),
@@ -132,36 +132,36 @@ struct EndResult {
     };
 }
 
-[[nodiscard]] constexpr RiseResult rise_default(const RiseInput& in) noexcept {
+[[nodiscard]] constexpr RiseResult RiseDefault(const RiseInput& in) noexcept {
     RiseResult result{};
-    result.pos_y = add32(in.pos_y, kRiseStep);
+    result.pos_y = Add32(in.pos_y, kRiseStep);
     result.count = static_cast<u8>(in.count - 1u);
     result.advance = in.count == 0u;
     result.mode = result.advance ? static_cast<u8>(in.mode + 1u) : in.mode;
     if (result.advance) {
         result.vars0 = kBounceVelocityX;
         result.vars1 = kBounceVelocityY;
-        result.anchor_y = coord_int(result.pos_y);
+        result.anchor_y = CoordInt(result.pos_y);
         result.anchor_x = in.pos_x_int;
     }
     return result;
 }
 
-[[nodiscard]] constexpr BounceResult bounce_default(const BounceInput& in) noexcept {
+[[nodiscard]] constexpr BounceResult BounceDefault(const BounceInput& in) noexcept {
     BounceResult result{.pos_x = in.pos_x, .pos_y = in.pos_y, .vy = in.vy, .mode = in.mode};
-    if ((coord_int(in.pos_y) >= in.anchor_y) && (in.anchor_x != coord_int(in.pos_x))) {
+    if ((CoordInt(in.pos_y) >= in.anchor_y) && (in.anchor_x != CoordInt(in.pos_x))) {
         result.count = kBounceHoldCount;
         result.mode = static_cast<u8>(in.mode + 1u);
         result.advance = true;
     } else {
-        result.pos_x = add32(in.pos_x, in.vx);
-        result.pos_y = add32(in.pos_y, in.vy);
-        result.vy = add32(in.vy, kBounceGravity);
+        result.pos_x = Add32(in.pos_x, in.vx);
+        result.pos_y = Add32(in.pos_y, in.vy);
+        result.vy = Add32(in.vy, kBounceGravity);
     }
     return result;
 }
 
-[[nodiscard]] constexpr EndResult end_default(const EndInput& in) noexcept {
+[[nodiscard]] constexpr EndResult EndDefault(const EndInput& in) noexcept {
     return {static_cast<u8>(in.count - 1u), in.count == 0u};
 }
 

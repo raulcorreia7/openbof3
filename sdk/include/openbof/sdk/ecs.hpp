@@ -7,20 +7,20 @@
 
 namespace openbof {
 
-using sim::attach_child;
+using sim::AttachChild;
 using sim::Children;
-using sim::clone_world;
+using sim::CloneWorld;
 using sim::ConnectionGroup;
-using sim::destroy_subtree;
-using sim::detach_child;
+using sim::DestroySubtree;
+using sim::DetachChild;
 using sim::DynamicPodStorage;
 using sim::EventBus;
 using sim::EventQueue;
 using sim::EventSubscription;
 using sim::FieldDesc;
 using sim::FieldKind;
-using sim::load_world_binary;
-using sim::load_world_json;
+using sim::LoadWorldBinary;
+using sim::LoadWorldJson;
 using sim::ModSaveStore;
 using sim::Name;
 using sim::Parent;
@@ -30,14 +30,14 @@ using sim::PrefabOverrides;
 using sim::PrefabRef;
 using sim::PrefabRegistry;
 using sim::PrevTransform;
-using sim::propagate_transforms;
+using sim::PropagateTransforms;
 using sim::ReflectionCatalog;
 using sim::RelationStore;
 using sim::RulePipeline;
 using sim::RulePipelineRegistry;
 using sim::RuleStage;
-using sim::save_world_binary;
-using sim::save_world_json;
+using sim::SaveWorldBinary;
+using sim::SaveWorldJson;
 using sim::SchemaDesc;
 using sim::SimPhase;
 using sim::SimWorld;

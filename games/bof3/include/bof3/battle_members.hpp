@@ -46,21 +46,21 @@ static_assert(std::is_trivially_copyable_v<BattleFormation>);
 struct BattleMemberRules {
     using Point = EncounterLayout::Point;
 
-    [[nodiscard]] static constexpr Point locate(const BattleFormation& formation, Point offset,
+    [[nodiscard]] static constexpr Point Locate(const BattleFormation& formation, Point offset,
                                                 u32 direction) noexcept {
-        const auto delta = EncounterLayout::rotate(offset, direction, 2);
+        const auto delta = EncounterLayout::Rotate(offset, direction, 2);
         return {formation.origin_x + delta.x * formation.spacing, formation.origin_y + delta.y * formation.spacing};
     }
 
-    [[nodiscard]] static constexpr bool matches(const BattleMember& member, u32 character) noexcept {
+    [[nodiscard]] static constexpr bool Matches(const BattleMember& member, u32 character) noexcept {
         return member.character == character;
     }
 
-    [[nodiscard]] static constexpr bool before(const BattleMember& lhs, const BattleMember& rhs) noexcept {
+    [[nodiscard]] static constexpr bool Before(const BattleMember& lhs, const BattleMember& rhs) noexcept {
         return lhs.order < rhs.order;
     }
 
-    [[nodiscard]] static constexpr u32 next_order(bool found, u32 order) noexcept { return found ? order + 1u : 0u; }
+    [[nodiscard]] static constexpr u32 NextOrder(bool found, u32 order) noexcept { return found ? order + 1u : 0u; }
 };
 
 // Non-owning per-world bridge, mirroring WalkingParty. Callbacks borrow the
@@ -78,7 +78,7 @@ struct BattleMembers {
     void (*clear_fn)(void*) noexcept {};
     void (*reset_fn)(void*) noexcept {};
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return world && begin_fn && position_fn && append_fn && erase_fn && find_fn && formation_fn && count_fn &&
                clear_fn && reset_fn;
     }
@@ -87,18 +87,18 @@ struct BattleMembers {
         return begin_fn(world, encounter, origin, spacing);
     }
 
-    [[nodiscard]] bool position(Point offset, u32 direction, Point* output = nullptr) const noexcept {
+    [[nodiscard]] bool Position(Point offset, u32 direction, Point* output = nullptr) const noexcept {
         return position_fn(world, offset, direction, output);
     }
 
-    bool append(u32 character, u32 slot, Point position) const noexcept {
+    bool Append(u32 character, u32 slot, Point position) const noexcept {
         return append_fn(world, character, slot, position);
     }
 
-    bool place(u32 character, u32 slot, Point offset, u32 direction, Point* output = nullptr) const noexcept {
+    bool Place(u32 character, u32 slot, Point offset, u32 direction, Point* output = nullptr) const noexcept {
         Point at{};
-        if (!position(offset, direction, &at)) return false;
-        if (!append(character, slot, at)) return false;
+        if (!Position(offset, direction, &at)) return false;
+        if (!Append(character, slot, at)) return false;
         if (output) *output = at;
         return true;
     }
@@ -109,13 +109,13 @@ struct BattleMembers {
     // Report the earliest appended placement for character.
     [[nodiscard]] bool find(u32 character, BattleMember* out) const noexcept { return find_fn(world, character, out); }
 
-    [[nodiscard]] bool formation(BattleFormation* out) const noexcept { return formation_fn(world, out); }
+    [[nodiscard]] bool Formation(BattleFormation* out) const noexcept { return formation_fn(world, out); }
 
-    [[nodiscard]] u32 count() const noexcept { return count_fn(world); }
+    [[nodiscard]] u32 Count() const noexcept { return count_fn(world); }
 
     void clear() const noexcept { clear_fn(world); }
 
-    void reset() const noexcept { reset_fn(world); }
+    void Reset() const noexcept { reset_fn(world); }
 };
 
 } // namespace bof3

@@ -23,32 +23,32 @@ using namespace core;
 class FrameSchedule {
 public:
     using Clock = std::chrono::steady_clock;
-    static constexpr auto interval = std::chrono::nanoseconds{16'666'667};
-    static constexpr u32 catch_up_limit = 6;
-    static constexpr f64 seconds = 1.0 / 60;
+    static constexpr auto kInterval = std::chrono::nanoseconds{16'666'667};
+    static constexpr u32 kCatchUpLimit = 6;
+    static constexpr f64 kSeconds = 1.0 / 60;
 
-    explicit FrameSchedule(Clock::time_point start, std::chrono::nanoseconds period = interval)
-        : next_(start), period_(period.count() > 0 ? period : interval) {}
-    [[nodiscard]] Clock::time_point deadline() const noexcept { return next_; }
+    explicit FrameSchedule(Clock::time_point start, std::chrono::nanoseconds period = kInterval)
+        : m_next(start), m_period(period.count() > 0 ? period : kInterval) {}
+    [[nodiscard]] Clock::time_point Deadline() const noexcept { return m_next; }
 
-    [[nodiscard]] std::chrono::nanoseconds sleep_duration(Clock::time_point now) const noexcept {
-        return now < next_ ? (next_ - now) : std::chrono::nanoseconds{0};
+    [[nodiscard]] std::chrono::nanoseconds SleepDuration(Clock::time_point now) const noexcept {
+        return now < m_next ? (m_next - now) : std::chrono::nanoseconds{0};
     }
 
-    [[nodiscard]] u32 advance(Clock::time_point now) noexcept {
-        if (now < next_) return 0;
-        const auto behind = (now - next_) / period_;
-        if (std::cmp_greater_equal(behind, catch_up_limit)) {
-            next_ = now + period_;
-            return catch_up_limit;
+    [[nodiscard]] u32 Advance(Clock::time_point now) noexcept {
+        if (now < m_next) return 0;
+        const auto behind = (now - m_next) / m_period;
+        if (std::cmp_greater_equal(behind, kCatchUpLimit)) {
+            m_next = now + m_period;
+            return kCatchUpLimit;
         }
-        next_ += period_ * (1 + behind);
+        m_next += m_period * (1 + behind);
         return static_cast<u32>(1 + behind);
     }
 
 private:
-    Clock::time_point next_;
-    std::chrono::nanoseconds period_;
+    Clock::time_point m_next;
+    std::chrono::nanoseconds m_period;
 };
 
 struct InterpolatedTransform {
@@ -58,18 +58,18 @@ struct InterpolatedTransform {
 };
 
 // Captures current Transform into PrevTransform before running a fixed simulation step.
-void capture_prev_transforms(entt::registry& registry);
+void CapturePrevTransforms(entt::registry& registry);
 
 // Interpolates between PrevTransform and Transform at alpha in [0, 1].
 // If `teleported` is true, snaps immediately to `curr` with zero intermediate warp-smear.
-[[nodiscard]] InterpolatedTransform interpolate_transform(const sim::PrevTransform& prev, const sim::Transform& curr,
-                                                          bool teleported, f32 alpha) noexcept;
+[[nodiscard]] InterpolatedTransform InterpolateTransform(const sim::PrevTransform& prev, const sim::Transform& curr,
+                                                         bool teleported, f32 alpha) noexcept;
 
 // Produces interpolated presentation transforms for all entities with Transform.
 // Clears Teleported tags after snapshotting when `clear_teleported` is true.
-void present_interpolated(entt::registry& registry, f64 alpha,
-                          std::vector<std::pair<entt::entity, InterpolatedTransform>>& out,
-                          bool clear_teleported = true);
+void PresentInterpolated(entt::registry& registry, f64 alpha,
+                         std::vector<std::pair<entt::entity, InterpolatedTransform>>& out,
+                         bool clear_teleported = true);
 
 // Camera pose for decoupled high-Hz presentation interpolation.
 struct CameraState {
@@ -81,8 +81,8 @@ struct CameraState {
 };
 
 // Shortest-arc angular + linear camera interpolation; snaps immediately when teleported.
-[[nodiscard]] CameraState interpolate_camera(const CameraState& prev, const CameraState& curr, bool teleported,
-                                             f32 alpha) noexcept;
+[[nodiscard]] CameraState InterpolateCamera(const CameraState& prev, const CameraState& curr, bool teleported,
+                                            f32 alpha) noexcept;
 
 inline constexpr f32 kBaseAspectRatio = 16.0f / 9.0f;
 
@@ -100,13 +100,13 @@ struct ViewportProjection {
 // Computes a Hor+ projection keeping vertical FOV constant across all positive finite
 // aspects (portrait, square, standard, wide, ultrawide, and arbitrary resize).
 // Zero or non-finite dimensions fall back to kBaseAspectRatio.
-[[nodiscard]] ViewportProjection compute_viewport_projection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
-                                                             f32 guard_band = 0.1f) noexcept;
+[[nodiscard]] ViewportProjection ComputeViewportProjection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
+                                                           f32 guard_band = 0.1f) noexcept;
 
 // Tests a sphere in right-handed view space (-Z forward) against the frustum expanded
 // by guard_band_margin_x and guard_band_margin_y.
-[[nodiscard]] bool is_sphere_visible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius,
-                                     f32 near_z = 0.05f, f32 far_z = 1000.0f) noexcept;
+[[nodiscard]] bool IsSphereVisible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius, f32 near_z = 0.05f,
+                                   f32 far_z = 1000.0f) noexcept;
 
 // Decoupled fixed-timestep simulation accumulator with normalized presentation alpha in [0, 1].
 struct StepResult {
@@ -116,40 +116,40 @@ struct StepResult {
 
 class FixedTimestepClock {
 public:
-    explicit FixedTimestepClock(f64 sim_dt_seconds = FrameSchedule::seconds,
-                                u32 max_catchup = FrameSchedule::catch_up_limit) noexcept
-        : sim_dt_((std::isfinite(sim_dt_seconds) && sim_dt_seconds > 0.0) ? sim_dt_seconds : FrameSchedule::seconds),
-          max_catchup_(max_catchup > 0u ? max_catchup : 1u) {}
+    explicit FixedTimestepClock(f64 sim_dt_seconds = FrameSchedule::kSeconds,
+                                u32 max_catchup = FrameSchedule::kCatchUpLimit) noexcept
+        : m_sim_dt((std::isfinite(sim_dt_seconds) && sim_dt_seconds > 0.0) ? sim_dt_seconds : FrameSchedule::kSeconds),
+          m_max_catchup(max_catchup > 0u ? max_catchup : 1u) {}
 
-    [[nodiscard]] StepResult advance(f64 elapsed_seconds) noexcept;
-    void reset() noexcept { accumulator_ = 0.0; }
-    [[nodiscard]] f64 sim_dt() const noexcept { return sim_dt_; }
-    [[nodiscard]] f64 alpha() const noexcept {
-        if (!std::isfinite(sim_dt_) || sim_dt_ <= 0.0 || !std::isfinite(accumulator_)) {
+    [[nodiscard]] StepResult Advance(f64 elapsed_seconds) noexcept;
+    void Reset() noexcept { m_accumulator = 0.0; }
+    [[nodiscard]] f64 SimDt() const noexcept { return m_sim_dt; }
+    [[nodiscard]] f64 Alpha() const noexcept {
+        if (!std::isfinite(m_sim_dt) || m_sim_dt <= 0.0 || !std::isfinite(m_accumulator)) {
             return 0.0;
         }
-        return std::clamp(accumulator_ / sim_dt_, 0.0, 1.0);
+        return std::clamp(m_accumulator / m_sim_dt, 0.0, 1.0);
     }
 
 private:
-    f64 sim_dt_;
-    u32 max_catchup_;
-    f64 accumulator_ = 0.0;
+    f64 m_sim_dt;
+    u32 m_max_catchup;
+    f64 m_accumulator = 0.0;
 };
 
 // Lock-free late-latch input buffer: captures freshest platform input right before tick/present
 // when enabled; cleanly bypassed in deterministic/vanilla modes.
 class LateLatchInput {
 public:
-    void publish(u32 held_mask, u32 pressed_mask, f32 move_x = 0.0f, f32 move_y = 0.0f) noexcept;
-    [[nodiscard]] sim::InputSnapshot latch(bool enabled, sim::InputSnapshot deterministic_fallback) noexcept;
+    void Publish(u32 held_mask, u32 pressed_mask, f32 move_x = 0.0f, f32 move_y = 0.0f) noexcept;
+    [[nodiscard]] sim::InputSnapshot Latch(bool enabled, sim::InputSnapshot deterministic_fallback) noexcept;
     void clear() noexcept;
 
 private:
-    std::atomic<u32> held_{0u};
-    std::atomic<u32> pressed_accum_{0u};
-    std::atomic<f32> move_x_{0.0f};
-    std::atomic<f32> move_y_{0.0f};
+    std::atomic<u32> m_held{0u};
+    std::atomic<u32> m_pressed_accum{0u};
+    std::atomic<f32> m_move_x{0.0f};
+    std::atomic<f32> m_move_y{0.0f};
 };
 
 } // namespace client

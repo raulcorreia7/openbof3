@@ -8,13 +8,13 @@ namespace {
 
 inline constexpr f32 kMaxWeatherIntensity = 4.0f;
 
-[[nodiscard]] f32 sanitize_intensity(f32 value) noexcept {
+[[nodiscard]] f32 SanitizeIntensity(f32 value) noexcept {
     return std::isfinite(value) ? std::clamp(value, 0.0f, kMaxWeatherIntensity) : 0.0f;
 }
 
 } // namespace
 
-StrView weather_kind_name(WeatherKind kind) noexcept {
+StrView WeatherKindName(WeatherKind kind) noexcept {
     switch (kind) {
     case WeatherKind::Clear:
         return "clear";
@@ -32,8 +32,8 @@ StrView weather_kind_name(WeatherKind kind) noexcept {
     return "clear";
 }
 
-WeatherPreset make_weather_preset(WeatherKind kind, f32 intensity) noexcept {
-    const f32 scale = sanitize_intensity(intensity);
+WeatherPreset MakeWeatherPreset(WeatherKind kind, f32 intensity) noexcept {
+    const f32 scale = SanitizeIntensity(intensity);
     WeatherPreset preset{};
     preset.kind = kind;
     preset.emitter.shape = EmitterShape::Box;
@@ -138,13 +138,13 @@ WeatherPreset make_weather_preset(WeatherKind kind, f32 intensity) noexcept {
     return preset;
 }
 
-void step_weather_particles(ParticlePool& pool, f32 dt, Vec3 origin, const WeatherPreset& preset,
-                            core::Xoshiro256PlusPlus& rng) noexcept {
+void StepWeatherParticles(ParticlePool& pool, f32 dt, Vec3 origin, const WeatherPreset& preset,
+                          core::Xoshiro256PlusPlus& rng) noexcept {
     if (!std::isfinite(dt) || dt <= 0.0f) return;
     EmitterConfig effective = preset.emitter;
     effective.gravity.x += preset.wind_x;
     effective.gravity.z += preset.wind_z;
-    pool.simulate(dt, origin, effective, rng);
+    pool.Simulate(dt, origin, effective, rng);
 }
 
 } // namespace client

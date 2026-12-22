@@ -20,25 +20,25 @@ struct Rules {
     i32 fall_clearance{0x80};
 };
 
-[[nodiscard]] constexpr i16 whole_cell(i32 fixed) noexcept {
+[[nodiscard]] constexpr i16 WholeCell(i32 fixed) noexcept {
     return static_cast<i16>(static_cast<u32>(fixed) >> 16);
 }
 
-[[nodiscard]] constexpr i32 wrap_add(i32 left, i32 right) noexcept {
+[[nodiscard]] constexpr i32 WrapAdd(i32 left, i32 right) noexcept {
     return static_cast<i32>(static_cast<u32>(left) + static_cast<u32>(right));
 }
 
-[[nodiscard]] constexpr i32 wrap_sub(i32 left, i32 right) noexcept {
+[[nodiscard]] constexpr i32 WrapSub(i32 left, i32 right) noexcept {
     return static_cast<i32>(static_cast<u32>(left) - static_cast<u32>(right));
 }
 
-[[nodiscard]] constexpr u16 wrap_add16(u16 left, u16 right) noexcept {
+[[nodiscard]] constexpr u16 WrapAdd16(u16 left, u16 right) noexcept {
     return static_cast<u16>(static_cast<u32>(left) + static_cast<u32>(right));
 }
 
 enum class TossStage : u8 { None, Start, Launch, Fall, ClearSelf };
 
-[[nodiscard]] constexpr TossStage toss_stage_for(u8 mode) noexcept {
+[[nodiscard]] constexpr TossStage TossStageFor(u8 mode) noexcept {
     switch (mode) {
     case 0:
         return TossStage::Start;
@@ -76,6 +76,21 @@ struct TossStartEffects {
     void (*set_tint_rgb)(u32, u32, u32);
     void (*move_route)(u32, u32, u32);
     void (*launch)();
+
+    void SetDirection(u32 direction) const { set_direction(direction); }
+    void SelectScene(u32 scene) const { select_scene(scene); }
+    void SetScaleFlag(u32 flag) const { set_scale_flag(flag); }
+    void SetActiveFlags(u32 flags) const { set_active_flags(flags); }
+    void SetMirror(u32 mirror) const { set_mirror(mirror); }
+    void SelectScript(u32 script) const { select_script(script); }
+    [[nodiscard]] Position SourcePosition() const { return source_position(); }
+    void SetPositionX(i32 x) const { set_position_x(x); }
+    void SetPositionY(i32 y) const { set_position_y(y); }
+    void SetTintFlags(u32 flags) const { set_tint_flags(flags); }
+    void SetPositionZ(i32 z) const { set_position_z(z); }
+    void SetTintRgb(u32 r, u32 g, u32 b) const { set_tint_rgb(r, g, b); }
+    void MoveRoute(u32 a, u32 b, u32 c) const { move_route(a, b, c); }
+    void Launch() const { launch(); }
 };
 
 struct TossLaunchState {
@@ -94,6 +109,12 @@ struct TossLaunchEffects {
     void (*set_vertical_speed)(i32 vz);
     void (*anim_loop)();
     void (*set_draw_mode)();
+
+    void LoadArc(i32 vz, i32 gravity, u8 mode) const { load_arc(vz, gravity, mode); }
+    void SetPosition(i32 x, i32 y, i32 z) const { set_position(x, y, z); }
+    void SetVerticalSpeed(i32 vz) const { set_vertical_speed(vz); }
+    void AnimLoop() const { anim_loop(); }
+    void SetDrawMode() const { set_draw_mode(); }
 };
 
 struct TossFallState {
@@ -110,60 +131,68 @@ struct Motion {
 struct TossFallEffects {
     void (*set_mode)(u8);
     void (*play_sound)();
-    Motion (*motion)();
+    Motion (*get_motion)();
     void (*set_position_z)(i32);
     void (*set_vertical_speed)(i32);
     void (*anim_loop)();
     void (*set_draw_mode)();
+
+    void SetMode(u8 mode) const { set_mode(mode); }
+    void PlaySound() const { play_sound(); }
+    [[nodiscard]] Motion GetMotion() const { return get_motion(); }
+    void SetPositionZ(i32 z) const { set_position_z(z); }
+    void SetVerticalSpeed(i32 vz) const { set_vertical_speed(vz); }
+    void AnimLoop() const { anim_loop(); }
+    void SetDrawMode() const { set_draw_mode(); }
 };
 
-template <class Callbacks> inline void apply_toss_start(TossStartState state, const Callbacks& effects) {
+template <class Callbacks> inline void ApplyTossStart(TossStartState state, const Callbacks& effects) {
     const u32 direction = state.leader_facing & 7u;
-    effects.set_direction(direction);
-    effects.select_scene(0x18);
-    effects.set_scale_flag(0);
-    effects.set_active_flags(0);
-    effects.set_mirror(0);
-    effects.select_script(8);
-    const Position source = effects.source_position();
-    effects.set_position_x(source.x);
-    effects.set_position_y(source.y);
-    effects.set_tint_flags(0);
-    effects.set_position_z(source.z);
-    effects.set_tint_rgb(0, 0, 0);
-    effects.move_route(3, 0, direction);
-    effects.launch();
+    effects.SetDirection(direction);
+    effects.SelectScene(0x18);
+    effects.SetScaleFlag(0);
+    effects.SetActiveFlags(0);
+    effects.SetMirror(0);
+    effects.SelectScript(8);
+    const Position source = effects.SourcePosition();
+    effects.SetPositionX(source.x);
+    effects.SetPositionY(source.y);
+    effects.SetTintFlags(0);
+    effects.SetPositionZ(source.z);
+    effects.SetTintRgb(0, 0, 0);
+    effects.MoveRoute(3, 0, direction);
+    effects.Launch();
 }
 
 template <class Callbacks>
-inline void apply_toss_launch(const Rules& table, const TossLaunchState& state, const Callbacks& effects) {
+inline void ApplyTossLaunch(const Rules& table, const TossLaunchState& state, const Callbacks& effects) {
     i32 vz = state.vz;
     i32 gravity = state.gravity;
-    if (state.floor >= whole_cell(state.z) || state.offscreen || state.mode == 0) {
+    if (state.floor >= WholeCell(state.z) || state.offscreen || state.mode == 0) {
         const Arc arc = state.step < table.arcs.size() ? table.arcs[state.step] : Arc{};
-        effects.load_arc(arc.rise, arc.gravity, static_cast<u8>(state.mode + 1u));
+        effects.LoadArc(arc.rise, arc.gravity, static_cast<u8>(state.mode + 1u));
         vz = arc.rise;
         gravity = arc.gravity;
     }
-    effects.set_position(wrap_add(state.x, state.vx), wrap_add(state.y, state.vy), wrap_add(state.z, vz));
-    effects.set_vertical_speed(wrap_sub(vz, gravity));
-    effects.anim_loop();
-    effects.set_draw_mode();
+    effects.SetPosition(WrapAdd(state.x, state.vx), WrapAdd(state.y, state.vy), WrapAdd(state.z, vz));
+    effects.SetVerticalSpeed(WrapSub(vz, gravity));
+    effects.AnimLoop();
+    effects.SetDrawMode();
 }
 
 template <class Callbacks>
-inline void apply_toss_fall(const Rules& table, TossFallState state, const Callbacks& effects) {
+inline void ApplyTossFall(const Rules& table, TossFallState state, const Callbacks& effects) {
     const i32 counter = state.counter;
     const i32 floor = state.floor;
     if (counter >= floor + table.fall_clearance || counter < floor || state.offscreen) {
-        effects.set_mode(static_cast<u8>(state.mode + 1u));
-        effects.play_sound();
+        effects.SetMode(static_cast<u8>(state.mode + 1u));
+        effects.PlaySound();
     }
-    const Motion motion = effects.motion();
-    effects.set_position_z(wrap_add(motion.z, motion.vz));
-    effects.set_vertical_speed(wrap_sub(motion.vz, motion.gravity));
-    effects.anim_loop();
-    effects.set_draw_mode();
+    const Motion motion = effects.GetMotion();
+    effects.SetPositionZ(WrapAdd(motion.z, motion.vz));
+    effects.SetVerticalSpeed(WrapSub(motion.vz, motion.gravity));
+    effects.AnimLoop();
+    effects.SetDrawMode();
 }
 
 } // namespace bof3::actor_effects

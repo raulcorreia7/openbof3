@@ -19,21 +19,21 @@ using namespace core;
 using namespace core::literals;
 
 // Synthetic >100 MiB streaming byte_source (zero RAM backing) that records caller thread IDs.
-class SyntheticLargeSource final : public io::byte_source {
+class SyntheticLargeSource final : public io::ByteSource {
 public:
     SyntheticLargeSource(u64 total_size, std::thread::id main_tid, std::atomic<bool>& saw_main_thread)
-        : total_size_(total_size), main_tid_(main_tid), saw_main_thread_(saw_main_thread) {}
+        : m_total_size(total_size), m_main_tid(main_tid), m_saw_main_thread(saw_main_thread) {}
 
-    [[nodiscard]] u64 size() const noexcept override { return total_size_; }
+    [[nodiscard]] u64 size() const noexcept override { return m_total_size; }
 
-    [[nodiscard]] std::expected<usize, io::read_error> read_at(u64 offset, MutByteSpan out) const override {
-        if (std::this_thread::get_id() == main_tid_) {
-            saw_main_thread_.store(true, std::memory_order_relaxed);
+    [[nodiscard]] std::expected<usize, io::ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
+        if (std::this_thread::get_id() == m_main_tid) {
+            m_saw_main_thread.store(true, std::memory_order_relaxed);
         }
-        if (offset > total_size_) {
-            return std::unexpected(io::read_error::out_of_range);
+        if (offset > m_total_size) {
+            return std::unexpected(io::ReadError::OutOfRange);
         }
-        const u64 avail = total_size_ - offset;
+        const u64 avail = m_total_size - offset;
         const usize n = static_cast<usize>(std::min<u64>(static_cast<u64>(out.size()), avail));
         // Deterministic fast fill pattern (only stamp stride points + boundaries for speed under TSan/ASan)
         const u8 pattern = static_cast<u8>((offset >> 16u) ^ 0x5Au);
@@ -44,73 +44,73 @@ public:
     }
 
 private:
-    u64 total_size_;
-    std::thread::id main_tid_;
-    std::atomic<bool>& saw_main_thread_;
+    u64 m_total_size;
+    std::thread::id m_main_tid;
+    std::atomic<bool>& m_saw_main_thread;
 };
 
-class SyntheticLargeMount final : public io::mount {
+class SyntheticLargeMount final : public io::Mount {
 public:
     SyntheticLargeMount(Str path, u64 size, std::thread::id main_tid, std::atomic<bool>& saw_main_thread)
-        : path_(std::move(path)), size_(size), main_tid_(main_tid), saw_main_thread_(saw_main_thread) {}
+        : m_path(std::move(path)), m_size(size), m_main_tid(main_tid), m_saw_main_thread(saw_main_thread) {}
 
-    [[nodiscard]] std::expected<io::entry_info, io::vfs_error> stat(std::string_view path) const override {
-        if (path == path_) return io::entry_info{size_, false};
-        return std::unexpected(io::vfs_error::not_found);
+    [[nodiscard]] std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override {
+        if (path == m_path) return io::EntryInfo{m_size, false};
+        return std::unexpected(io::VfsError::NotFound);
     }
 
-    [[nodiscard]] std::expected<std::unique_ptr<io::byte_source>, io::vfs_error>
-    open(std::string_view path) const override {
-        if (path == path_) {
-            return std::make_unique<SyntheticLargeSource>(size_, main_tid_, saw_main_thread_);
+    [[nodiscard]] std::expected<std::unique_ptr<io::ByteSource>, io::VfsError>
+    Open(std::string_view path) const override {
+        if (path == m_path) {
+            return std::make_unique<SyntheticLargeSource>(m_size, m_main_tid, m_saw_main_thread);
         }
-        return std::unexpected(io::vfs_error::not_found);
+        return std::unexpected(io::VfsError::NotFound);
     }
 
-    [[nodiscard]] std::expected<std::vector<io::dir_entry>, io::vfs_error> list(std::string_view) const override {
-        return std::vector<io::dir_entry>{};
+    [[nodiscard]] std::expected<std::vector<io::DirEntry>, io::VfsError> List(std::string_view) const override {
+        return std::vector<io::DirEntry>{};
     }
 
 private:
-    Str path_;
-    u64 size_;
-    std::thread::id main_tid_;
-    std::atomic<bool>& saw_main_thread_;
+    Str m_path;
+    u64 m_size;
+    std::thread::id m_main_tid;
+    std::atomic<bool>& m_saw_main_thread;
 };
 
 // Mutable memory mount for testing AssetSystem::invalidate() hot-reload.
-class MutableMemoryMount final : public io::mount {
+class MutableMemoryMount final : public io::Mount {
 public:
-    void set(Str path, std::vector<byte> data) {
-        std::scoped_lock lock(mtx_);
-        files_[std::move(path)] = std::move(data);
+    void Set(Str path, std::vector<byte> data) {
+        std::scoped_lock lock(m_mtx);
+        m_files[std::move(path)] = std::move(data);
     }
 
-    [[nodiscard]] std::expected<io::entry_info, io::vfs_error> stat(std::string_view path) const override {
-        std::scoped_lock lock(mtx_);
-        const auto it = files_.find(Str(path));
-        if (it == files_.end()) return std::unexpected(io::vfs_error::not_found);
-        return io::entry_info{it->second.size(), false};
+    [[nodiscard]] std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override {
+        std::scoped_lock lock(m_mtx);
+        const auto it = m_files.find(Str(path));
+        if (it == m_files.end()) return std::unexpected(io::VfsError::NotFound);
+        return io::EntryInfo{it->second.size(), false};
     }
 
-    [[nodiscard]] std::expected<std::unique_ptr<io::byte_source>, io::vfs_error>
-    open(std::string_view path) const override {
-        std::scoped_lock lock(mtx_);
-        const auto it = files_.find(Str(path));
-        if (it == files_.end()) return std::unexpected(io::vfs_error::not_found);
-        return std::make_unique<io::memory_source>(it->second);
+    [[nodiscard]] std::expected<std::unique_ptr<io::ByteSource>, io::VfsError>
+    Open(std::string_view path) const override {
+        std::scoped_lock lock(m_mtx);
+        const auto it = m_files.find(Str(path));
+        if (it == m_files.end()) return std::unexpected(io::VfsError::NotFound);
+        return std::make_unique<io::MemorySource>(it->second);
     }
 
-    [[nodiscard]] std::expected<std::vector<io::dir_entry>, io::vfs_error> list(std::string_view) const override {
-        return std::vector<io::dir_entry>{};
+    [[nodiscard]] std::expected<std::vector<io::DirEntry>, io::VfsError> List(std::string_view) const override {
+        return std::vector<io::DirEntry>{};
     }
 
 private:
-    mutable std::mutex mtx_;
-    std::unordered_map<Str, std::vector<byte>> files_;
+    mutable std::mutex m_mtx;
+    std::unordered_map<Str, std::vector<byte>> m_files;
 };
 
-std::vector<byte> to_bytes(StrView text) {
+std::vector<byte> ToBytes(StrView text) {
     std::vector<byte> out(text.size());
     if (!text.empty()) std::memcpy(out.data(), text.data(), text.size());
     return out;
@@ -133,9 +133,9 @@ TEST_CASE("vfs_assets: test_large_streaming_off_main_thread") {
     std::atomic<u64> reported_total{0};
 
     auto mount = std::make_shared<SyntheticLargeMount>("big_stream.bin", kLargeSize, main_tid, saw_main_in_source);
-    vfs.add_mount(mount, 0);
+    vfs.AddMount(mount, 0);
 
-    vfs.stream_async(
+    vfs.StreamAsync(
         "big_stream.bin", kChunkSize,
         [&](u64 offset, ByteSpan chunk) -> bool {
             if (std::this_thread::get_id() == main_tid) {
@@ -149,7 +149,7 @@ TEST_CASE("vfs_assets: test_large_streaming_off_main_thread") {
             bytes_seen.fetch_add(chunk.size(), std::memory_order_relaxed);
             return true;
         },
-        [&](Expected<u64, io::vfs_error> total) {
+        [&](Expected<u64, io::VfsError> total) {
             if (total) {
                 reported_total.store(*total, std::memory_order_release);
             }
@@ -163,7 +163,7 @@ TEST_CASE("vfs_assets: test_large_streaming_off_main_thread") {
         std::this_thread::yield();
     }
 
-    vfs.wait_all();
+    vfs.WaitAll();
 
     REQUIRE_MESSAGE(!saw_main_in_source.load(), "byte_source::read_at ran on main thread!");
     REQUIRE_MESSAGE(!saw_main_in_chunk.load(), "stream chunk callback ran on main thread!");
@@ -181,16 +181,16 @@ TEST_CASE("vfs_assets: test_zstd_roundtrip_and_bomb_cap") {
         plain[i] = static_cast<byte>(i % 13u);
     }
 
-    auto compressed = io::zstd_compress(ByteSpan{plain}, 3);
+    auto compressed = io::ZstdCompress(ByteSpan{plain}, 3);
     REQUIRE_MESSAGE(compressed.has_value(), "io::zstd_compress failed");
     REQUIRE_MESSAGE(compressed->size() < plain.size() / 10u, "zstd did not compress repetitive payload");
 
-    auto restored = io::zstd_decompress(ByteSpan{*compressed}, plain.size());
+    auto restored = io::ZstdDecompress(ByteSpan{*compressed}, plain.size());
     REQUIRE_MESSAGE(restored.has_value(), "io::zstd_decompress failed");
     REQUIRE_MESSAGE(*restored == plain, "zstd roundtrip mismatch");
 
     // Zip-bomb cap: reject when output exceeds max_output_bytes
-    auto rejected = io::zstd_decompress(ByteSpan{*compressed}, usize{64} * 1024);
+    auto rejected = io::ZstdDecompress(ByteSpan{*compressed}, usize{64} * 1024);
     REQUIRE_MESSAGE((!rejected.has_value() && rejected.error() == io::ZstdError::OutputTooLarge),
                     "io::zstd_decompress did not reject payload exceeding max_output_bytes");
 }
@@ -200,19 +200,19 @@ TEST_CASE("vfs_assets: test_asset_store_lifecycle_and_hot_reload") {
     io::AsyncVFS vfs{jobs};
     auto mount = std::make_shared<MutableMemoryMount>();
 
-    const std::vector<byte> raw_text = to_bytes("hello_open_asset_v1");
-    auto zstd_blob = io::zstd_compress(ByteSpan{raw_text}, 3);
+    const std::vector<byte> raw_text = ToBytes("hello_open_asset_v1");
+    auto zstd_blob = io::ZstdCompress(ByteSpan{raw_text}, 3);
     REQUIRE_MESSAGE(zstd_blob.has_value(), "test io::zstd_compress failed");
 
-    mount->set("data/greeting.txt", raw_text);
-    mount->set("data/greeting.zst", *zstd_blob);
-    vfs.add_mount(mount, 0);
+    mount->Set("data/greeting.txt", raw_text);
+    mount->Set("data/greeting.zst", *zstd_blob);
+    vfs.AddMount(mount, 0);
 
     AssetSystem store{vfs};
 
     // Custom FormatAdapter
     static constexpr StrID kFormatUpper = "upper"_id;
-    store.register_adapter(kFormatUpper, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
+    store.RegisterAdapter(kFormatUpper, [](ByteSpan raw) -> Expected<AssetPayload, AssetError> {
         AssetPayload out{};
         out.format = kFormatUpper;
         out.text.resize(raw.size());
@@ -225,83 +225,83 @@ TEST_CASE("vfs_assets: test_asset_store_lifecycle_and_hot_reload") {
 
     // Deduplicated concurrent requests for the same asset_id
     constexpr StrID kAssetId = "greeting_text"_id;
-    const AssetHandle h1 = store.request(kAssetId, "data/greeting.txt", kFormatUtf8);
-    const AssetHandle h2 = store.request(kAssetId, "data/greeting.txt", kFormatUtf8);
+    const AssetHandle h1 = store.Request(kAssetId, "data/greeting.txt", kFormatUtf8);
+    const AssetHandle h2 = store.Request(kAssetId, "data/greeting.txt", kFormatUtf8);
     REQUIRE_MESSAGE(h1 == h2, "concurrent requests for same asset_id did not deduplicate");
-    REQUIRE_MESSAGE(store.dispatch_count() == 1u, "deduplicated requests dispatched more than once");
+    REQUIRE_MESSAGE(store.DispatchCount() == 1u, "deduplicated requests dispatched more than once");
 
-    REQUIRE_MESSAGE(store.wait(h1), "AssetSystem wait(h1) failed");
+    REQUIRE_MESSAGE(store.Wait(h1), "AssetSystem wait(h1) failed");
     auto p1 = store.get(h1);
     REQUIRE_MESSAGE((p1 != nullptr && p1->text == "hello_open_asset_v1"), "UTF-8 asset payload mismatch");
 
     // Cache hit after Ready
-    const AssetHandle h3 = store.request(kAssetId, "data/greeting.txt", kFormatUtf8);
-    REQUIRE_MESSAGE((h3 == h1 && store.dispatch_count() == 1u), "cache hit re-dispatched load");
+    const AssetHandle h3 = store.Request(kAssetId, "data/greeting.txt", kFormatUtf8);
+    REQUIRE_MESSAGE((h3 == h1 && store.DispatchCount() == 1u), "cache hit re-dispatched load");
 
     // Built-in zstd adapter
-    const AssetHandle hz = store.request("greeting_zstd"_id, "data/greeting.zst", kFormatZstd);
-    REQUIRE_MESSAGE(store.wait(hz), "zstd asset wait failed");
+    const AssetHandle hz = store.Request("greeting_zstd"_id, "data/greeting.zst", kFormatZstd);
+    REQUIRE_MESSAGE(store.Wait(hz), "zstd asset wait failed");
     auto pz = store.get(hz);
     REQUIRE_MESSAGE((pz != nullptr && pz->bytes == raw_text), "zstd asset payload mismatch");
 
     // Custom adapter
-    const AssetHandle hu = store.request("greeting_upper"_id, "data/greeting.txt", kFormatUpper);
-    REQUIRE_MESSAGE(store.wait(hu), "custom upper asset wait failed");
+    const AssetHandle hu = store.Request("greeting_upper"_id, "data/greeting.txt", kFormatUpper);
+    REQUIRE_MESSAGE(store.Wait(hu), "custom upper asset wait failed");
     auto pu = store.get(hu);
     REQUIRE_MESSAGE((pu != nullptr && pu->text == "HELLO_OPEN_ASSET_V1"), "custom adapter payload mismatch");
 
     // Live hot-reload via invalidate()
-    mount->set("data/greeting.txt", to_bytes("hello_open_asset_v2"));
-    REQUIRE_MESSAGE(store.invalidate(kAssetId), "invalidate failed for resident asset");
-    REQUIRE_MESSAGE(store.wait(h1), "wait after invalidate failed");
+    mount->Set("data/greeting.txt", ToBytes("hello_open_asset_v2"));
+    REQUIRE_MESSAGE(store.Invalidate(kAssetId), "invalidate failed for resident asset");
+    REQUIRE_MESSAGE(store.Wait(h1), "wait after invalidate failed");
     auto p1_reloaded = store.get(h1);
     REQUIRE_MESSAGE((p1_reloaded != nullptr && p1_reloaded->text == "hello_open_asset_v2"),
                     "hot-reloaded payload mismatch");
 
     // Ref-counted release & eviction (h1, h2, h3 hold 3 refs)
-    store.release(h1);
-    store.release(h2);
+    store.Release(h1);
+    store.Release(h2);
     REQUIRE_MESSAGE(store.get(h3) != nullptr, "asset evicted while ref_count > 0");
-    store.release(h3);
+    store.Release(h3);
     REQUIRE_MESSAGE(store.get(h3) == nullptr, "asset still accessible after ref_count reached 0");
 
-    store.release(hz);
-    store.release(hu);
-    REQUIRE_MESSAGE(store.resident_count() == 0u, "resident_count != 0 after releasing all handles");
+    store.Release(hz);
+    store.Release(hu);
+    REQUIRE_MESSAGE(store.ResidentCount() == 0u, "resident_count != 0 after releasing all handles");
 }
 
-class StatOnlyTrackingMount final : public io::mount {
+class StatOnlyTrackingMount final : public io::Mount {
 public:
-    void add_file(Str path, u64 size) { files_[std::move(path)] = size; }
-    void add_dir(Str path) { dirs_.insert(std::move(path)); }
+    void AddFile(Str path, u64 size) { m_files[std::move(path)] = size; }
+    void AddDir(Str path) { m_dirs.insert(std::move(path)); }
 
-    std::expected<io::entry_info, io::vfs_error> stat(std::string_view path) const override {
+    std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override {
         stat_calls.fetch_add(1u, std::memory_order_relaxed);
         const Str key(path);
-        if (const auto it = files_.find(key); it != files_.end()) {
-            return io::entry_info{it->second, false};
+        if (const auto it = m_files.find(key); it != m_files.end()) {
+            return io::EntryInfo{it->second, false};
         }
-        if (dirs_.contains(key)) {
-            return io::entry_info{0u, true};
+        if (m_dirs.contains(key)) {
+            return io::EntryInfo{0u, true};
         }
-        return std::unexpected(io::vfs_error::not_found);
+        return std::unexpected(io::VfsError::NotFound);
     }
 
-    std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open(std::string_view) const override {
+    std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(std::string_view) const override {
         open_calls.fetch_add(1u, std::memory_order_relaxed);
-        return std::unexpected(io::vfs_error::io);
+        return std::unexpected(io::VfsError::Io);
     }
 
-    std::expected<std::vector<io::dir_entry>, io::vfs_error> list(std::string_view) const override {
-        return std::vector<io::dir_entry>{};
+    std::expected<std::vector<io::DirEntry>, io::VfsError> List(std::string_view) const override {
+        return std::vector<io::DirEntry>{};
     }
 
     mutable std::atomic<u32> stat_calls{0u};
     mutable std::atomic<u32> open_calls{0u};
 
 private:
-    ankerl::unordered_dense::map<Str, u64> files_;
-    ankerl::unordered_dense::set<Str> dirs_;
+    ankerl::unordered_dense::map<Str, u64> m_files;
+    ankerl::unordered_dense::set<Str> m_dirs;
 };
 
 TEST_CASE("vfs_assets: resolve_provenance_uses_stat_only_never_open") {
@@ -309,28 +309,28 @@ TEST_CASE("vfs_assets: resolve_provenance_uses_stat_only_never_open") {
     io::AsyncVFS vfs{jobs};
 
     auto base = std::make_shared<StatOnlyTrackingMount>();
-    base->add_dir("data");
-    base->add_file("data/shared.dat", 1024u);
-    base->add_file("data/base_only.dat", 512u);
+    base->AddDir("data");
+    base->AddFile("data/shared.dat", 1024u);
+    base->AddFile("data/base_only.dat", 512u);
 
     auto mod = std::make_shared<StatOnlyTrackingMount>();
-    mod->add_dir("data");
-    mod->add_file("data/shared.dat", 2048u);
+    mod->AddDir("data");
+    mod->AddFile("data/shared.dat", 2048u);
 
-    vfs.add_mount(base, 10, "pack.base");
-    vfs.add_mount(mod, 50, "pack.mod");
+    vfs.AddMount(base, 10, "pack.base");
+    vfs.AddMount(mod, 50, "pack.mod");
 
-    const auto p_shared = vfs.resolve_provenance("data/shared.dat");
+    const auto p_shared = vfs.ResolveProvenance("data/shared.dat");
     REQUIRE(p_shared.has_value());
     CHECK(*p_shared == "pack.mod");
 
-    const auto p_base = vfs.resolve_provenance("data/base_only.dat");
+    const auto p_base = vfs.ResolveProvenance("data/base_only.dat");
     REQUIRE(p_base.has_value());
     CHECK(*p_base == "pack.base");
 
     // Directories must not resolve as file provenance hits
-    CHECK_FALSE(vfs.resolve_provenance("data").has_value());
-    CHECK_FALSE(vfs.resolve_provenance("data/missing.dat").has_value());
+    CHECK_FALSE(vfs.ResolveProvenance("data").has_value());
+    CHECK_FALSE(vfs.ResolveProvenance("data/missing.dat").has_value());
 
     CHECK(base->stat_calls.load(std::memory_order_relaxed) > 0u);
     CHECK(mod->stat_calls.load(std::memory_order_relaxed) > 0u);
@@ -342,38 +342,38 @@ TEST_CASE("vfs_assets: async_vfs_aliases_provenance_and_override_isolation") {
     JobSystem jobs{2};
     io::AsyncVFS vfs{jobs};
 
-    auto pack = io::make_memory_mount({{"assets/sprites/a.png", to_bytes("CANON")}});
+    auto pack = io::MakeMemoryMount({{"assets/sprites/a.png", ToBytes("CANON")}});
     REQUIRE(pack.has_value());
-    auto aliased = io::make_aliased_mount(
+    auto aliased = io::MakeAliasedMount(
         *pack, {{"assets/sprites/b.png", "assets/sprites/a.png"}, {"assets/sprites/c.png", "assets/sprites/a.png"}});
     REQUIRE(aliased.has_value());
-    vfs.add_mount(std::move(*aliased), 10, "pack.remaster");
+    vfs.AddMount(std::move(*aliased), 10, "pack.remaster");
 
-    CHECK(vfs.resolve_provenance("Assets\\Sprites\\B.PNG;1") == Opt<Str>{"pack.remaster"});
+    CHECK(vfs.ResolveProvenance("Assets\\Sprites\\B.PNG;1") == Opt<Str>{"pack.remaster"});
 
     // Loose override of canonical path replaces only a.png without touching b.png or c.png.
-    auto loose = io::make_memory_mount({{"assets/sprites/a.png", to_bytes("MOD_A")}});
+    auto loose = io::MakeMemoryMount({{"assets/sprites/a.png", ToBytes("MOD_A")}});
     REQUIRE(loose.has_value());
-    const auto loose_id = vfs.add_mount(*loose, 50, "mod.loose");
+    const auto loose_id = vfs.AddMount(*loose, 50, "mod.loose");
 
-    CHECK(vfs.resolve_provenance("assets/sprites/a.png") == Opt<Str>{"mod.loose"});
-    CHECK(vfs.resolve_provenance("assets/sprites/b.png") == Opt<Str>{"pack.remaster"});
+    CHECK(vfs.ResolveProvenance("assets/sprites/a.png") == Opt<Str>{"mod.loose"});
+    CHECK(vfs.ResolveProvenance("assets/sprites/b.png") == Opt<Str>{"pack.remaster"});
 
     // Same-priority conflict produces ambiguity rather than arbitrary provenance.
-    auto rival = io::make_memory_mount({{"assets/sprites/a.png", to_bytes("RIVAL_A")}});
+    auto rival = io::MakeMemoryMount({{"assets/sprites/a.png", ToBytes("RIVAL_A")}});
     REQUIRE(rival.has_value());
-    const auto rival_id = vfs.add_mount(*rival, 50, "mod.rival");
-    CHECK_FALSE(vfs.resolve_provenance("assets/sprites/a.png").has_value());
-    REQUIRE(vfs.remove_mount(rival_id));
+    const auto rival_id = vfs.AddMount(*rival, 50, "mod.rival");
+    CHECK_FALSE(vfs.ResolveProvenance("assets/sprites/a.png").has_value());
+    REQUIRE(vfs.RemoveMount(rival_id));
 
     auto read_sync = [&](StrView path) -> Str {
         Str out;
-        vfs.read_async(path, [&](io::AsyncVFS::ReadResult res) {
+        vfs.ReadAsync(path, [&](io::AsyncVFS::ReadResult res) {
             if (res) {
                 out.assign(reinterpret_cast<const char*>(res->data()), res->size());
             }
         });
-        vfs.wait_all();
+        vfs.WaitAll();
         return out;
     };
 
@@ -381,8 +381,8 @@ TEST_CASE("vfs_assets: async_vfs_aliases_provenance_and_override_isolation") {
     CHECK(read_sync("assets/sprites/b.png") == "CANON");
     CHECK(read_sync("assets/sprites/c.png") == "CANON");
 
-    REQUIRE(vfs.remove_mount(loose_id));
-    CHECK(vfs.resolve_provenance("assets/sprites/a.png") == Opt<Str>{"pack.remaster"});
+    REQUIRE(vfs.RemoveMount(loose_id));
+    CHECK(vfs.ResolveProvenance("assets/sprites/a.png") == Opt<Str>{"pack.remaster"});
     CHECK(read_sync("assets/sprites/a.png") == "CANON");
 }
 
@@ -390,57 +390,57 @@ TEST_CASE("vfs_assets: asset_store_invalidate_path_and_all") {
     JobSystem jobs{2};
     io::AsyncVFS vfs{jobs};
     auto mount = std::make_shared<MutableMemoryMount>();
-    mount->set("textures/hero.png", to_bytes("hero_v1"));
-    mount->set("textures/enemy.png", to_bytes("enemy_v1"));
-    mount->set("data/my_hero.png", to_bytes("other_v1"));
-    vfs.add_mount(mount, 0);
+    mount->Set("textures/hero.png", ToBytes("hero_v1"));
+    mount->Set("textures/enemy.png", ToBytes("enemy_v1"));
+    mount->Set("data/my_hero.png", ToBytes("other_v1"));
+    vfs.AddMount(mount, 0);
 
     AssetSystem store{vfs};
-    const AssetHandle h_hero = store.request("hero"_id, "textures/hero.png", kFormatUtf8);
-    const AssetHandle h_enemy = store.request("enemy"_id, "textures/enemy.png", kFormatUtf8);
-    const AssetHandle h_other = store.request("other"_id, "data/my_hero.png", kFormatUtf8);
-    REQUIRE(store.wait(h_hero));
-    REQUIRE(store.wait(h_enemy));
-    REQUIRE(store.wait(h_other));
-    CHECK(store.invalidation_count() == 0u);
-    CHECK(store.dispatch_count() == 3u);
+    const AssetHandle h_hero = store.Request("hero"_id, "textures/hero.png", kFormatUtf8);
+    const AssetHandle h_enemy = store.Request("enemy"_id, "textures/enemy.png", kFormatUtf8);
+    const AssetHandle h_other = store.Request("other"_id, "data/my_hero.png", kFormatUtf8);
+    REQUIRE(store.Wait(h_hero));
+    REQUIRE(store.Wait(h_enemy));
+    REQUIRE(store.Wait(h_other));
+    CHECK(store.InvalidationCount() == 0u);
+    CHECK(store.DispatchCount() == 3u);
 
-    mount->set("textures/hero.png", to_bytes("hero_v2"));
-    mount->set("data/my_hero.png", to_bytes("other_v2"));
+    mount->Set("textures/hero.png", ToBytes("hero_v2"));
+    mount->Set("data/my_hero.png", ToBytes("other_v2"));
 
     // Path-boundary suffix match reloads textures/hero.png without touching data/my_hero.png or textures/enemy.png.
-    CHECK(store.invalidate_path("hero.png") == 1u);
-    CHECK(store.invalidation_count() == 1u);
-    CHECK(store.dispatch_count() == 4u);
-    REQUIRE(store.wait(h_hero));
+    CHECK(store.InvalidatePath("hero.png") == 1u);
+    CHECK(store.InvalidationCount() == 1u);
+    CHECK(store.DispatchCount() == 4u);
+    REQUIRE(store.Wait(h_hero));
     CHECK(store.get(h_hero)->text == "hero_v2");
     CHECK(store.get(h_other)->text == "other_v1");
 
     // Full host watch path ending with the VFS path also matches.
-    mount->set("textures/hero.png", to_bytes("hero_v3"));
-    CHECK(store.invalidate_path("/watch/root/textures/hero.png") == 1u);
-    CHECK(store.invalidation_count() == 2u);
-    REQUIRE(store.wait(h_hero));
+    mount->Set("textures/hero.png", ToBytes("hero_v3"));
+    CHECK(store.InvalidatePath("/watch/root/textures/hero.png") == 1u);
+    CHECK(store.InvalidationCount() == 2u);
+    REQUIRE(store.Wait(h_hero));
     CHECK(store.get(h_hero)->text == "hero_v3");
 
     // Non-matching path leaves invalidation count unchanged.
-    CHECK(store.invalidate_path("missing/file.png") == 0u);
-    CHECK(store.invalidation_count() == 2u);
+    CHECK(store.InvalidatePath("missing/file.png") == 0u);
+    CHECK(store.InvalidationCount() == 2u);
 
     // invalidate_all reloads every resident asset.
-    mount->set("textures/enemy.png", to_bytes("enemy_v2"));
-    CHECK(store.invalidate_all() == 3u);
-    CHECK(store.invalidation_count() == 5u);
-    REQUIRE(store.wait(h_hero));
-    REQUIRE(store.wait(h_enemy));
-    REQUIRE(store.wait(h_other));
+    mount->Set("textures/enemy.png", ToBytes("enemy_v2"));
+    CHECK(store.InvalidateAll() == 3u);
+    CHECK(store.InvalidationCount() == 5u);
+    REQUIRE(store.Wait(h_hero));
+    REQUIRE(store.Wait(h_enemy));
+    REQUIRE(store.Wait(h_other));
     CHECK(store.get(h_enemy)->text == "enemy_v2");
     CHECK(store.get(h_other)->text == "other_v2");
 
-    store.release(h_hero);
-    store.release(h_enemy);
-    store.release(h_other);
-    CHECK(store.resident_count() == 0u);
+    store.Release(h_hero);
+    store.Release(h_enemy);
+    store.Release(h_other);
+    CHECK(store.ResidentCount() == 0u);
 }
 
 } // namespace

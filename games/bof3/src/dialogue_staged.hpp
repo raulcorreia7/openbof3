@@ -10,25 +10,25 @@ namespace bof3 {
 
 constexpr u32 kDefaultBranchSteps = 1024;
 
-constexpr bool add_checked(i64 a, i64 b, i64& out) noexcept {
-    constexpr i64 max = std::numeric_limits<i64>::max();
-    constexpr i64 min = std::numeric_limits<i64>::min();
-    if (b > 0 && a > max - b) return false;
-    if (b < 0 && a < min - b) return false;
+constexpr bool AddChecked(i64 a, i64 b, i64& out) noexcept {
+    constexpr i64 kMax = std::numeric_limits<i64>::max();
+    constexpr i64 kMin = std::numeric_limits<i64>::min();
+    if (b > 0 && a > kMax - b) return false;
+    if (b < 0 && a < kMin - b) return false;
     out = a + b;
     return true;
 }
 
-constexpr bool sub_checked(i64 a, i64 b, i64& out) noexcept {
-    constexpr i64 max = std::numeric_limits<i64>::max();
-    constexpr i64 min = std::numeric_limits<i64>::min();
-    if (b > 0 && a < min + b) return false;
-    if (b < 0 && a > max + b) return false;
+constexpr bool SubChecked(i64 a, i64 b, i64& out) noexcept {
+    constexpr i64 kMax = std::numeric_limits<i64>::max();
+    constexpr i64 kMin = std::numeric_limits<i64>::min();
+    if (b > 0 && a < kMin + b) return false;
+    if (b < 0 && a > kMax + b) return false;
     out = a - b;
     return true;
 }
 
-constexpr bool compare_dialogue_values(DialogueCompare op, i64 lhs, i64 rhs, bool& out) noexcept {
+constexpr bool CompareDialogueValues(DialogueCompare op, i64 lhs, i64 rhs, bool& out) noexcept {
     switch (op) {
     case DialogueCompare::Equal:
         out = lhs == rhs;
@@ -69,7 +69,7 @@ struct DialogueRunner::StagedState {
         return nullptr;
     }
 
-    [[nodiscard]] bool read_flag(const DialogueContext& context, std::string_view key, bool& out) const noexcept {
+    [[nodiscard]] bool ReadFlag(const DialogueContext& context, std::string_view key, bool& out) const noexcept {
         if (const auto* write = find(DialogueValueKind::Flag, key)) {
             out = write->flag;
             return true;
@@ -77,7 +77,7 @@ struct DialogueRunner::StagedState {
         return context.read_flag && context.read_flag(context.user, key, out);
     }
 
-    [[nodiscard]] bool read_variable(const DialogueContext& context, std::string_view key, i64& out) const noexcept {
+    [[nodiscard]] bool ReadVariable(const DialogueContext& context, std::string_view key, i64& out) const noexcept {
         if (const auto* write = find(DialogueValueKind::Variable, key)) {
             out = write->value;
             return true;
@@ -85,7 +85,7 @@ struct DialogueRunner::StagedState {
         return context.read_variable && context.read_variable(context.user, key, out);
     }
 
-    [[nodiscard]] bool read_chapter(const DialogueContext& context, i64& out) const noexcept {
+    [[nodiscard]] bool ReadChapter(const DialogueContext& context, i64& out) const noexcept {
         if (const auto* write = find(DialogueValueKind::Chapter, {})) {
             out = write->value;
             return true;

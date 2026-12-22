@@ -25,7 +25,7 @@ struct ModKeyHash : ankerl::unordered_dense::hash<StrView> {
 struct ModSaveStore {
     ankerl::unordered_dense::map<Str, std::vector<byte>, ModKeyHash, std::equal_to<>> blobs;
 
-    void set(StrView mod_id, ByteSpan data) { blobs[Str(mod_id)].assign(data.begin(), data.end()); }
+    void Set(StrView mod_id, ByteSpan data) { blobs[Str(mod_id)].assign(data.begin(), data.end()); }
 
     [[nodiscard]] Opt<ByteSpan> get(StrView mod_id) const noexcept {
         const auto it = blobs.find(mod_id);
@@ -54,12 +54,12 @@ struct ModStateSnapshot {
 };
 
 // Deterministic encoding: save blobs sort by mod_id; settings sort by (mod_id, id, value).
-[[nodiscard]] std::vector<byte> encode_mod_state(const ModSaveStore& saves, Span<const ModSetting> settings);
-[[nodiscard]] std::vector<byte> encode_mod_state(const ModStateSnapshot& state);
+[[nodiscard]] std::vector<byte> EncodeModState(const ModSaveStore& saves, Span<const ModSetting> settings);
+[[nodiscard]] std::vector<byte> EncodeModState(const ModStateSnapshot& state);
 
 // Atomic decode: on failure outputs remain unchanged. Rejects unknown versions, duplicate keys, and truncation.
 // On success settings are returned sorted by (mod_id, id, value).
-[[nodiscard]] bool decode_mod_state(ByteSpan data, ModSaveStore& saves, std::vector<ModSetting>& settings);
-[[nodiscard]] bool decode_mod_state(ByteSpan data, ModStateSnapshot& state);
+[[nodiscard]] bool DecodeModState(ByteSpan data, ModSaveStore& saves, std::vector<ModSetting>& settings);
+[[nodiscard]] bool DecodeModState(ByteSpan data, ModStateSnapshot& state);
 
 } // namespace sim

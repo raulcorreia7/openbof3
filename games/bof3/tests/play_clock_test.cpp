@@ -13,10 +13,10 @@ using State = PlayClock::State;
 
 TEST_CASE("Modern play time crosses save clock limits without rolling over") {
     const PlayClock policy;
-    REQUIRE(policy.valid());
+    REQUIRE(policy.Valid());
     const State before{{99, 59, 59, 29}, {}, {}};
-    CHECK(policy.update(before, Phase::Playing).play_clock == Time{100, 0, 0, 0});
-    CHECK(policy.update(before, Phase::Playing, 99) == before);
+    CHECK(policy.Update(before, Phase::Playing).play_clock == Time{100, 0, 0, 0});
+    CHECK(policy.Update(before, Phase::Playing, 99) == before);
     CHECK(policy.advance(Time{1ULL << 36, 59, 59, 29}, PlayClock::kUnlimited) == Time{(1ULL << 36) + 1, 0, 0, 0});
     CHECK(policy.advance(Time{PlayClock::kUnlimited, 59, 59, 29}, PlayClock::kUnlimited) ==
           Time{PlayClock::kUnlimited, 59, 59, 29});
@@ -75,8 +75,8 @@ TEST_CASE("PlayClock preserves the scene camera request gate and value boundarie
         {{99, 59, 59, 29}, {0, 0, 0, 0}, {12, 34, 56, 7}},
     }};
     for (const auto& state : states) {
-        CHECK(policy.update(state, Phase::SceneCamera, 99) == state);
-        CHECK(policy.update(state, Phase::Playing, 99) == State{policy.advance(state.play_clock, 99),
+        CHECK(policy.Update(state, Phase::SceneCamera, 99) == state);
+        CHECK(policy.Update(state, Phase::Playing, 99) == State{policy.advance(state.play_clock, 99),
                                                                 policy.countdown(state.celerity_timer),
                                                                 policy.countdown(state.bonebreak_timer)});
     }
@@ -86,8 +86,8 @@ TEST_CASE("PlayClock callbacks replace timing per world without shared state") {
     const PlayClock first;
     PlayClock second;
     const State input{{1, 2, 3, 4}, {0, 0, 1, 0}, {2, 0, 0, 0}};
-    CHECK(second.valid());
-    CHECK(second.update(input, Phase::SceneCamera) == input);
+    CHECK(second.Valid());
+    CHECK(second.Update(input, Phase::SceneCamera) == input);
 
     second.suspended = [](Phase phase) noexcept { return phase == Phase::Playing; };
     second.advance = [](Time time, bof3::u64) noexcept {
@@ -98,15 +98,15 @@ TEST_CASE("PlayClock callbacks replace timing per world without shared state") {
         time.minutes += 1u;
         return time;
     };
-    CHECK(second.valid());
+    CHECK(second.Valid());
 
-    CHECK(second.update(input, Phase::Playing) == input);
-    CHECK(second.update(input, Phase::SceneCamera) == State{{11, 2, 3, 4}, {0, 1, 1, 0}, {2, 1, 0, 0}});
-    CHECK(first.update(input, Phase::Playing) == State{{1, 2, 3, 5}, {0, 0, 0, 29}, {1, 59, 59, 29}});
+    CHECK(second.Update(input, Phase::Playing) == input);
+    CHECK(second.Update(input, Phase::SceneCamera) == State{{11, 2, 3, 4}, {0, 1, 1, 0}, {2, 1, 0, 0}});
+    CHECK(first.Update(input, Phase::Playing) == State{{1, 2, 3, 5}, {0, 0, 0, 29}, {1, 59, 59, 29}});
 
     second.suspended = nullptr;
-    CHECK_FALSE(second.valid());
-    CHECK(first.valid());
+    CHECK_FALSE(second.Valid());
+    CHECK(first.Valid());
 }
 
 } // namespace

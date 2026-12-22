@@ -17,10 +17,10 @@ struct ActorDefinition {
 
 struct ActorTable {
     const std::vector<ActorDefinition> actors;
-    void validate_sections(usize section_count) const;
+    void ValidateSections(usize section_count) const;
 };
 
-ActorTable parse_actors(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_actors(const ActorTable& table);
+ActorTable ParseActors(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeActors(const ActorTable& table);
 
 } // namespace bof3::retail

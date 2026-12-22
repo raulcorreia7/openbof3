@@ -12,7 +12,7 @@ namespace {
 constexpr u64 kFnvOffset = 14695981039346656037ULL;
 constexpr u64 kFnvPrime = 1099511628211ULL;
 
-[[nodiscard]] u64 fnv1a_bytes(u64 seed, const void* data, usize len) noexcept {
+[[nodiscard]] u64 Fnv1aBytes(u64 seed, const void* data, usize len) noexcept {
     const auto* bytes = static_cast<const u8*>(data);
     u64 h = seed;
     for (usize i = 0u; i < len; ++i) {
@@ -22,35 +22,35 @@ constexpr u64 kFnvPrime = 1099511628211ULL;
     return h;
 }
 
-template <class T> void mix_pod(u64& hash, const T& value) noexcept {
-    hash = fnv1a_bytes(hash, &value, sizeof(T));
+template <class T> void MixPod(u64& hash, const T& value) noexcept {
+    hash = Fnv1aBytes(hash, &value, sizeof(T));
 }
 
-[[nodiscard]] u64 hash_theme(const MarkdownTheme& t) noexcept {
+[[nodiscard]] u64 HashTheme(const MarkdownTheme& t) noexcept {
     u64 h = kFnvOffset;
-    mix_pod(h, t.base_font_size);
-    mix_pod(h, t.heading_scales);
-    mix_pod(h, t.line_height_factor);
-    mix_pod(h, t.paragraph_spacing);
-    mix_pod(h, t.block_padding);
-    mix_pod(h, t.indent_step);
-    mix_pod(h, t.rule_height);
-    mix_pod(h, t.table_cell_padding);
-    mix_pod(h, t.text_color);
-    mix_pod(h, t.heading_color);
-    mix_pod(h, t.link_color);
-    mix_pod(h, t.code_bg_color);
-    mix_pod(h, t.code_text_color);
-    mix_pod(h, t.quote_bar_color);
-    mix_pod(h, t.rule_color);
-    mix_pod(h, t.table_header_bg);
-    mix_pod(h, t.table_border_color);
-    mix_pod(h, t.strike_color);
-    mix_pod(h, t.marker_color);
+    MixPod(h, t.base_font_size);
+    MixPod(h, t.heading_scales);
+    MixPod(h, t.line_height_factor);
+    MixPod(h, t.paragraph_spacing);
+    MixPod(h, t.block_padding);
+    MixPod(h, t.indent_step);
+    MixPod(h, t.rule_height);
+    MixPod(h, t.table_cell_padding);
+    MixPod(h, t.text_color);
+    MixPod(h, t.heading_color);
+    MixPod(h, t.link_color);
+    MixPod(h, t.code_bg_color);
+    MixPod(h, t.code_text_color);
+    MixPod(h, t.quote_bar_color);
+    MixPod(h, t.rule_color);
+    MixPod(h, t.table_header_bg);
+    MixPod(h, t.table_border_color);
+    MixPod(h, t.strike_color);
+    MixPod(h, t.marker_color);
     return h;
 }
 
-[[nodiscard]] f32 estimate_text_width(StrView text, f32 font_size, u8 style_mask, const MarkdownMeasureFn& measure) {
+[[nodiscard]] f32 EstimateTextWidth(StrView text, f32 font_size, u8 style_mask, const MarkdownMeasureFn& measure) {
     if (measure) return std::max(0.0f, measure(text, font_size, style_mask));
     const f32 factor = (style_mask & kMdStyleCode) != 0u ? 0.60f : 0.54f;
     return static_cast<f32>(text.size()) * font_size * factor;
@@ -67,20 +67,20 @@ struct WrapContext {
     Vec4 base_color{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
-[[nodiscard]] Vec4 resolve_run_color(const MarkdownInlineRun& run, const MarkdownTheme& theme, Vec4 fallback) noexcept {
+[[nodiscard]] Vec4 ResolveRunColor(const MarkdownInlineRun& run, const MarkdownTheme& theme, Vec4 fallback) noexcept {
     if ((run.style_mask & kMdStyleLink) != 0u) return theme.link_color;
     if ((run.style_mask & kMdStyleCode) != 0u) return theme.code_text_color;
     if ((run.style_mask & kMdStyleStrike) != 0u) return theme.strike_color;
     return fallback;
 }
 
-void emit_wrapped_segment(WrapContext& ctx, f32& cursor_x, f32& cursor_y, const MarkdownInlineRun& run, StrView token) {
-    const f32 w = estimate_text_width(token, ctx.font_size, run.style_mask, ctx.measure);
+void EmitWrappedSegment(WrapContext& ctx, f32& cursor_x, f32& cursor_y, const MarkdownInlineRun& run, StrView token) {
+    const f32 w = EstimateTextWidth(token, ctx.font_size, run.style_mask, ctx.measure);
     if (cursor_x > ctx.x_start && (cursor_x - ctx.x_start) + w > ctx.max_width) {
         cursor_x = ctx.x_start;
         cursor_y += ctx.line_h;
     }
-    const Vec4 color = resolve_run_color(run, ctx.theme, ctx.base_color);
+    const Vec4 color = ResolveRunColor(run, ctx.theme, ctx.base_color);
     if ((run.style_mask & kMdStyleStrike) != 0u) {
         ctx.out.quads.push_back(MarkdownLayoutQuad{
             .rect = UIRect{cursor_x, cursor_y + ctx.font_size * 0.52f, w, 1.5f},
@@ -100,7 +100,7 @@ void emit_wrapped_segment(WrapContext& ctx, f32& cursor_x, f32& cursor_y, const 
     ctx.out.content_width = std::max(ctx.out.content_width, cursor_x);
 }
 
-void layout_inline_runs(WrapContext& ctx, const std::vector<MarkdownInlineRun>& runs, f32& cursor_y) {
+void LayoutInlineRuns(WrapContext& ctx, const std::vector<MarkdownInlineRun>& runs, f32& cursor_y) {
     f32 cursor_x = ctx.x_start;
     for (const MarkdownInlineRun& run : runs) {
         usize pos = 0u;
@@ -112,7 +112,7 @@ void layout_inline_runs(WrapContext& ctx, const std::vector<MarkdownInlineRun>& 
             while (tok < line.size()) {
                 const usize sp = line.find(' ', tok);
                 const StrView word = sp == StrView::npos ? line.substr(tok) : line.substr(tok, sp - tok + 1u);
-                if (!word.empty()) emit_wrapped_segment(ctx, cursor_x, cursor_y, run, word);
+                if (!word.empty()) EmitWrappedSegment(ctx, cursor_x, cursor_y, run, word);
                 tok = sp == StrView::npos ? line.size() : sp + 1u;
             }
             if (nl == StrView::npos) break;
@@ -124,8 +124,8 @@ void layout_inline_runs(WrapContext& ctx, const std::vector<MarkdownInlineRun>& 
     cursor_y += ctx.line_h;
 }
 
-void layout_table_block(MarkdownLayout& out, const MarkdownBlock& blk, const MarkdownTheme& theme,
-                        const MarkdownMeasureFn& measure, f32 max_width, f32& cursor_y) {
+void LayoutTableBlock(MarkdownLayout& out, const MarkdownBlock& blk, const MarkdownTheme& theme,
+                      const MarkdownMeasureFn& measure, f32 max_width, f32& cursor_y) {
     usize cols = 0u;
     for (const auto& row : blk.table_rows) cols = std::max(cols, row.cells.size());
     if (cols == 0u) return;
@@ -155,7 +155,7 @@ void layout_table_block(MarkdownLayout& out, const MarkdownBlock& blk, const Mar
                 .line_h = line_h,
                 .base_color = is_hdr ? theme.heading_color : theme.text_color,
             };
-            layout_inline_runs(cell_ctx, row.cells[c].runs, cell_y);
+            LayoutInlineRuns(cell_ctx, row.cells[c].runs, cell_y);
             row_bottom = std::max(row_bottom, cell_y + pad);
         }
         if (is_hdr) out.quads[quad_start].rect = UIRect{indent, row_top, table_w, row_bottom - row_top};
@@ -169,14 +169,14 @@ void layout_table_block(MarkdownLayout& out, const MarkdownBlock& blk, const Mar
     cursor_y += theme.paragraph_spacing;
 }
 
-Str format_list_marker(const MarkdownBlock& blk) {
+Str FormatListMarker(const MarkdownBlock& blk) {
     if (blk.is_task_item) return blk.task_checked ? "[x] " : "[ ] ";
     if (blk.ordered_item) return std::to_string(blk.list_index) + ". ";
     return "- ";
 }
 
-void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const MarkdownTheme& theme,
-                         const MarkdownMeasureFn& measure, f32 max_width, f32& cursor_y) {
+void LayoutSingleBlock(MarkdownLayout& out, const MarkdownBlock& blk, const MarkdownTheme& theme,
+                       const MarkdownMeasureFn& measure, f32 max_width, f32& cursor_y) {
     const f32 indent = static_cast<f32>(blk.indent_depth) * theme.indent_step;
     const f32 avail_w = std::max(1.0f, max_width - indent);
     if (blk.kind == MarkdownBlockKind::Rule) {
@@ -188,7 +188,7 @@ void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const Ma
         return;
     }
     if (blk.kind == MarkdownBlockKind::Table) {
-        layout_table_block(out, blk, theme, measure, max_width, cursor_y);
+        LayoutTableBlock(out, blk, theme, measure, max_width, cursor_y);
         return;
     }
     if (blk.kind == MarkdownBlockKind::CodeBlock) {
@@ -207,7 +207,7 @@ void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const Ma
             .line_h = theme.base_font_size * theme.line_height_factor,
             .base_color = theme.code_text_color,
         };
-        layout_inline_runs(code_ctx, blk.runs, inner_y);
+        LayoutInlineRuns(code_ctx, blk.runs, inner_y);
         const f32 box_h = (inner_y - top) + pad;
         out.quads[bg_idx].rect = UIRect{indent, top, avail_w, box_h};
         cursor_y = top + box_h + theme.paragraph_spacing;
@@ -220,8 +220,8 @@ void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const Ma
         font_size *= theme.heading_scales[idx];
         color = theme.heading_color;
     } else if (blk.kind == MarkdownBlockKind::ListItem) {
-        Str marker = format_list_marker(blk);
-        const f32 mw = estimate_text_width(marker, font_size, kMdStyleNone, measure);
+        Str marker = FormatListMarker(blk);
+        const f32 mw = EstimateTextWidth(marker, font_size, kMdStyleNone, measure);
         out.labels.push_back(MarkdownLayoutLabel{
             .x = std::max(0.0f, indent - mw),
             .y = cursor_y,
@@ -242,44 +242,45 @@ void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const Ma
         .line_h = font_size * theme.line_height_factor,
         .base_color = color,
     };
-    layout_inline_runs(ctx, blk.runs, cursor_y);
+    LayoutInlineRuns(ctx, blk.runs, cursor_y);
     cursor_y += theme.paragraph_spacing;
 }
 
 } // namespace
 
-const MarkdownLayout& UIMarkdownLayoutCache::get_or_build(StrView utf8, f32 max_width, const MarkdownTheme& theme,
-                                                          const MarkdownMeasureFn& measure, bool enable_gfm) {
-    const u64 src_hash = core::hash_str64(utf8);
-    const u64 t_hash = hash_theme(theme);
+const MarkdownLayout& UIMarkdownLayoutCache::GetOrBuild(StrView utf8, f32 max_width, const MarkdownTheme& theme,
+                                                        const MarkdownMeasureFn& measure, bool enable_gfm) {
+    const u64 src_hash = core::HashStr64(utf8);
+    const u64 t_hash = HashTheme(theme);
     const f32 clamped_w = std::max(1.0f, max_width);
-    if (valid_ && cached_source_hash_ == src_hash && cached_source_len_ == utf8.size() &&
-        cached_theme_hash_ == t_hash && cached_gfm_ == enable_gfm && std::abs(cached_max_width_ - clamped_w) < 0.01f) {
-        return cached_layout_;
+    if (m_valid && m_cached_source_hash == src_hash && m_cached_source_len == utf8.size() &&
+        m_cached_theme_hash == t_hash && m_cached_gfm == enable_gfm &&
+        std::abs(m_cached_max_width - clamped_w) < 0.01f) {
+        return m_cached_layout;
     }
 
-    cached_layout_ = MarkdownLayout{};
-    if (auto parsed = parse_ui_markdown(utf8, enable_gfm); parsed.has_value()) {
+    m_cached_layout = MarkdownLayout{};
+    if (auto parsed = ParseUiMarkdown(utf8, enable_gfm); parsed.has_value()) {
         f32 cursor_y = 0.0f;
         for (const MarkdownBlock& blk : parsed->blocks) {
-            layout_single_block(cached_layout_, blk, theme, measure, clamped_w, cursor_y);
+            LayoutSingleBlock(m_cached_layout, blk, theme, measure, clamped_w, cursor_y);
         }
-        cached_layout_.content_height = cursor_y;
+        m_cached_layout.content_height = cursor_y;
     }
 
-    cached_source_hash_ = src_hash;
-    cached_source_len_ = utf8.size();
-    cached_theme_hash_ = t_hash;
-    cached_max_width_ = clamped_w;
-    cached_gfm_ = enable_gfm;
-    valid_ = true;
-    ++rebuild_count_;
-    return cached_layout_;
+    m_cached_source_hash = src_hash;
+    m_cached_source_len = utf8.size();
+    m_cached_theme_hash = t_hash;
+    m_cached_max_width = clamped_w;
+    m_cached_gfm = enable_gfm;
+    m_valid = true;
+    ++m_rebuild_count;
+    return m_cached_layout;
 }
 
-void UIMarkdownLayoutCache::invalidate() noexcept {
-    valid_ = false;
-    cached_layout_ = MarkdownLayout{};
+void UIMarkdownLayoutCache::Invalidate() noexcept {
+    m_valid = false;
+    m_cached_layout = MarkdownLayout{};
 }
 
 } // namespace client

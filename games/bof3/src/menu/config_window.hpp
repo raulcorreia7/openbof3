@@ -28,15 +28,15 @@ class ConfigWindow {
 public:
     static constexpr u32 kRowCount = 7u;
 
-    void reset() noexcept { row_ = 0u; }
-    [[nodiscard]] ConfigResult tick(u32 repeated, u32 pressed, GameOptions& options) noexcept;
-    void render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio,
+    void Reset() noexcept { m_row = 0u; }
+    [[nodiscard]] ConfigResult Tick(u32 repeated, u32 pressed, GameOptions& options) noexcept;
+    void Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio,
                 const GameOptions& options) const;
 
-    [[nodiscard]] u32 selected_row() const noexcept { return row_; }
+    [[nodiscard]] u32 SelectedRow() const noexcept { return m_row; }
 
 private:
-    u32 row_ = 0u;
+    u32 m_row = 0u;
 };
 
 } // namespace bof3

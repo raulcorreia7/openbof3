@@ -22,7 +22,7 @@ struct BattleMemberStore {
     static constexpr core::StrID kMemberTypeId{"bof3.battle_member"};
     static constexpr core::StrID kFormationTypeId{"bof3.battle_formation"};
 
-    static bool register_components(const EngineApi* api) {
+    static bool RegisterComponents(const EngineApi* api) {
         using namespace sim;
         using core::StrID;
 
@@ -34,8 +34,8 @@ struct BattleMemberStore {
                       sizeof(BattleCharacterLink::character),
                       FieldKind::U32},
         };
-        if (!register_game_component<BattleCharacterLink>(api, kCharacterTypeId, "BattleCharacterLink",
-                                                          std::move(character)))
+        if (!RegisterGameComponent<BattleCharacterLink>(api, kCharacterTypeId, "BattleCharacterLink",
+                                                        std::move(character)))
             return false;
 
         SchemaDesc member{};
@@ -47,7 +47,7 @@ struct BattleMemberStore {
             FieldDesc{"x", {}, offsetof(BattleMember, x), sizeof(BattleMember::x), FieldKind::F64},
             FieldDesc{"y", {}, offsetof(BattleMember, y), sizeof(BattleMember::y), FieldKind::F64},
         };
-        if (!register_game_component<BattleMember>(api, kMemberTypeId, "BattleMember", std::move(member))) return false;
+        if (!RegisterGameComponent<BattleMember>(api, kMemberTypeId, "BattleMember", std::move(member))) return false;
 
         SchemaDesc formation{};
         formation.fields = {
@@ -63,10 +63,10 @@ struct BattleMemberStore {
             FieldDesc{
                 "origin_y", {}, offsetof(BattleFormation, origin_y), sizeof(BattleFormation::origin_y), FieldKind::F64},
         };
-        return register_game_component<BattleFormation>(api, kFormationTypeId, "BattleFormation", std::move(formation));
+        return RegisterGameComponent<BattleFormation>(api, kFormationTypeId, "BattleFormation", std::move(formation));
     }
 
-    [[nodiscard]] static entt::entity entity_of(const entt::registry& registry, u32 character) noexcept {
+    [[nodiscard]] static entt::entity EntityOf(const entt::registry& registry, u32 character) noexcept {
         const auto view = registry.view<const BattleCharacterLink>();
         for (const auto entity : view) {
             if (view.get<const BattleCharacterLink>(entity).character == character) return entity;
@@ -76,7 +76,7 @@ struct BattleMemberStore {
 
     // Attach one character link to entity and remove duplicate links left on
     // other entities, destroying duplicates left orphan.
-    static entt::entity link(entt::registry& registry, entt::entity entity, u32 character) noexcept {
+    static entt::entity Link(entt::registry& registry, entt::entity entity, u32 character) noexcept {
         if (!registry.valid(entity)) return entt::null;
         for (;;) {
             entt::entity duplicate = entt::null;
@@ -98,29 +98,29 @@ struct BattleMemberStore {
         return entity;
     }
 
-    [[nodiscard]] static entt::entity ensure_link(entt::registry& registry, u32 character) noexcept {
-        const auto entity = entity_of(registry, character);
+    [[nodiscard]] static entt::entity EnsureLink(entt::registry& registry, u32 character) noexcept {
+        const auto entity = EntityOf(registry, character);
         if (entity != entt::null) return entity;
         const auto created = registry.create();
         registry.emplace<BattleCharacterLink>(created, BattleCharacterLink{character});
         return created;
     }
 
-    [[nodiscard]] static const BattleFormation* formation_of(const entt::registry& registry) noexcept {
+    [[nodiscard]] static const BattleFormation* FormationOf(const entt::registry& registry) noexcept {
         const auto view = registry.view<const BattleFormation>();
         if (view.empty()) return nullptr;
         return &view.get<const BattleFormation>(*view.begin());
     }
 
-    [[nodiscard]] static entt::entity member_entity(const entt::registry& registry, u32 character,
-                                                    bool latest) noexcept {
+    [[nodiscard]] static entt::entity MemberEntity(const entt::registry& registry, u32 character,
+                                                   bool latest) noexcept {
         const auto view = registry.view<const BattleMember>();
         const BattleMember* chosen = nullptr;
         entt::entity entity = entt::null;
         for (const auto candidate : view) {
             const auto& member = view.get<const BattleMember>(candidate);
-            if (!Rules::matches(member, character)) continue;
-            const bool better = !chosen || (latest ? Rules::before(*chosen, member) : Rules::before(member, *chosen));
+            if (!Rules::Matches(member, character)) continue;
+            const bool better = !chosen || (latest ? Rules::Before(*chosen, member) : Rules::Before(member, *chosen));
             if (!better) continue;
             chosen = &member;
             entity = candidate;
@@ -128,20 +128,20 @@ struct BattleMemberStore {
         return entity;
     }
 
-    [[nodiscard]] static const BattleMember* member_of(const entt::registry& registry, u32 character) noexcept {
-        const auto entity = member_entity(registry, character, false);
+    [[nodiscard]] static const BattleMember* MemberOf(const entt::registry& registry, u32 character) noexcept {
+        const auto entity = MemberEntity(registry, character, false);
         if (entity == entt::null) return nullptr;
         const auto* members = registry.storage<BattleMember>();
         if (!members || !members->contains(entity)) return nullptr;
         return &members->get(entity);
     }
 
-    [[nodiscard]] static u32 count(const entt::registry& registry) noexcept {
+    [[nodiscard]] static u32 Count(const entt::registry& registry) noexcept {
         const auto* members = registry.storage<BattleMember>();
         return members ? static_cast<u32>(members->size()) : 0u;
     }
 
-    [[nodiscard]] static u32 next_order(const entt::registry& registry) noexcept {
+    [[nodiscard]] static u32 NextOrder(const entt::registry& registry) noexcept {
         const auto view = registry.view<const BattleMember>();
         bool found = false;
         u32 order = 0;
@@ -151,7 +151,7 @@ struct BattleMemberStore {
             order = member.order;
             found = true;
         }
-        return Rules::next_order(found, order);
+        return Rules::NextOrder(found, order);
     }
 
     static bool begin(entt::registry& registry, u32 encounter, Point origin, f64 spacing = 1.0) noexcept {
@@ -161,26 +161,26 @@ struct BattleMemberStore {
         return true;
     }
 
-    [[nodiscard]] static bool position(const entt::registry& registry, Point offset, u32 direction,
+    [[nodiscard]] static bool Position(const entt::registry& registry, Point offset, u32 direction,
                                        Point* output) noexcept {
-        const auto* active = formation_of(registry);
+        const auto* active = FormationOf(registry);
         if (!active) return false;
-        const auto at = Rules::locate(*active, offset, direction);
+        const auto at = Rules::Locate(*active, offset, direction);
         if (output) *output = at;
         return true;
     }
 
-    static bool append(entt::registry& registry, u32 character, u32 slot, Point position) noexcept {
-        if (!formation_of(registry)) return false;
-        (void)ensure_link(registry, character);
-        const auto order = next_order(registry);
+    static bool Append(entt::registry& registry, u32 character, u32 slot, Point position) noexcept {
+        if (!FormationOf(registry)) return false;
+        (void)EnsureLink(registry, character);
+        const auto order = NextOrder(registry);
         const auto entity = registry.create();
         registry.emplace<BattleMember>(entity, BattleMember{character, slot, order, position.x, position.y});
         return true;
     }
 
     static bool erase(entt::registry& registry, u32 character) noexcept {
-        const auto entity = member_entity(registry, character, true);
+        const auto entity = MemberEntity(registry, character, true);
         if (entity == entt::null) return false;
         registry.remove<BattleMember>(entity);
         if (registry.orphan(entity)) registry.destroy(entity);
@@ -207,7 +207,7 @@ struct BattleMemberStore {
         }
     }
 
-    static void reset(entt::registry& registry) noexcept {
+    static void Reset(entt::registry& registry) noexcept {
         clear(registry);
         const auto& const_registry = registry;
         for (;;) {
@@ -219,7 +219,7 @@ struct BattleMemberStore {
         }
     }
 
-    [[nodiscard]] static BattleMembers bind(entt::registry& registry) noexcept {
+    [[nodiscard]] static BattleMembers Bind(entt::registry& registry) noexcept {
         return BattleMembers{
             .world = &registry,
             .begin_fn =
@@ -228,12 +228,12 @@ struct BattleMemberStore {
                 },
             .position_fn =
                 [](const void* world, Point offset, u32 direction, Point* output) noexcept {
-                    return BattleMemberStore::position(*static_cast<const entt::registry*>(world), offset, direction,
+                    return BattleMemberStore::Position(*static_cast<const entt::registry*>(world), offset, direction,
                                                        output);
                 },
             .append_fn =
                 [](void* world, u32 character, u32 slot, Point position) noexcept {
-                    return BattleMemberStore::append(*static_cast<entt::registry*>(world), character, slot, position);
+                    return BattleMemberStore::Append(*static_cast<entt::registry*>(world), character, slot, position);
                 },
             .erase_fn =
                 [](void* world, u32 character) noexcept {
@@ -242,7 +242,7 @@ struct BattleMemberStore {
             .find_fn =
                 [](const void* world, u32 character, BattleMember* out) noexcept {
                     if (!out) return false;
-                    const auto* found = member_of(*static_cast<const entt::registry*>(world), character);
+                    const auto* found = MemberOf(*static_cast<const entt::registry*>(world), character);
                     if (!found) return false;
                     *out = *found;
                     return true;
@@ -250,14 +250,14 @@ struct BattleMemberStore {
             .formation_fn =
                 [](const void* world, BattleFormation* out) noexcept {
                     if (!out) return false;
-                    const auto* found = formation_of(*static_cast<const entt::registry*>(world));
+                    const auto* found = FormationOf(*static_cast<const entt::registry*>(world));
                     if (!found) return false;
                     *out = *found;
                     return true;
                 },
-            .count_fn = [](const void* world) noexcept { return count(*static_cast<const entt::registry*>(world)); },
+            .count_fn = [](const void* world) noexcept { return Count(*static_cast<const entt::registry*>(world)); },
             .clear_fn = [](void* world) noexcept { clear(*static_cast<entt::registry*>(world)); },
-            .reset_fn = [](void* world) noexcept { reset(*static_cast<entt::registry*>(world)); },
+            .reset_fn = [](void* world) noexcept { Reset(*static_cast<entt::registry*>(world)); },
         };
     }
 };

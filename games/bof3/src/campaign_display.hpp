@@ -17,8 +17,8 @@ struct CampaignDisplay {
 
     CampaignDisplay(sim::HostBridge& bridge, sim::EventBus& events, DialoguePreview* dialogue);
 
-    static u8* acquire(void* context, u32 width, u32 height, f32 ratio) noexcept;
-    void extract(const sim::RenderExtractEvent&);
+    static u8* Acquire(void* context, u32 width, u32 height, f32 ratio) noexcept;
+    void Extract(const sim::RenderExtractEvent&);
 };
 
 } // namespace bof3

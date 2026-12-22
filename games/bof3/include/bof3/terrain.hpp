@@ -13,7 +13,7 @@ struct TerrainStepSample {
     f32 rise_tiles = 0.0f;
     bool is_step = false;
 
-    [[nodiscard]] constexpr bool too_high() const noexcept { return is_step && rise_tiles > kMaxStepRiseTiles; }
+    [[nodiscard]] constexpr bool TooHigh() const noexcept { return is_step && rise_tiles > kMaxStepRiseTiles; }
 
     constexpr bool operator==(const TerrainStepSample&) const noexcept = default;
 };
@@ -25,35 +25,35 @@ struct TerrainContact {
     Shape shape{};
     std::array<f32, 4> corners{};
 
-    [[nodiscard]] constexpr f32 height() const noexcept {
+    [[nodiscard]] constexpr f32 Height() const noexcept {
         const auto& c = corners;
         if (shape == Shape::Junction) return std::max({c[0], c[1], c[2], c[3]});
         const f32 sum = c[0] + c[1];
         return (shape == Shape::Floor ? sum : std::max(sum, c[2] + c[3])) * 0.5f;
     }
 
-    [[nodiscard]] constexpr TerrainStepSample step(u32 facing) const noexcept {
+    [[nodiscard]] constexpr TerrainStepSample Step(u32 facing) const noexcept {
         const auto& c = corners;
-        if (shape == Shape::Floor) return {height(), false};
+        if (shape == Shape::Floor) return {Height(), false};
         if (shape == Shape::Edge) {
-            if (c[0] == c[2] && c[1] == c[3]) return {height(), false};
-            return {distance(c[0] + c[1], c[2] + c[3]) * 0.5f, true};
+            if (c[0] == c[2] && c[1] == c[3]) return {Height(), false};
+            return {Distance(c[0] + c[1], c[2] + c[3]) * 0.5f, true};
         }
         if (c[0] == c[1] && c[0] == c[2] && c[0] == c[3]) return {c[0], false};
         const u32 side = (facing >> 1u) & 3u;
         const f32 top = (facing & 1u) ? std::max(c[side], c[(side + 1u) & 3u]) : c[side];
-        return {distance(top, c[(side + 2u) & 3u]), true};
+        return {Distance(top, c[(side + 2u) & 3u]), true};
     }
 
 private:
-    static constexpr f32 distance(f32 a, f32 b) noexcept { return a < b ? b - a : a - b; }
+    static constexpr f32 Distance(f32 a, f32 b) noexcept { return a < b ? b - a : a - b; }
 };
 
 // Corner indices run TL, TR, BL, BR. At a junction the four touching
 // corners are ordered clockwise starting in the north-west cell.
 template <typename Corner>
-[[nodiscard]] constexpr TerrainContact terrain_contact(usize index, usize stride, bool half_x, bool half_y,
-                                                       Corner corner) noexcept {
+[[nodiscard]] constexpr TerrainContact SampleTerrainContact(usize index, usize stride, bool half_x, bool half_y,
+                                                            Corner corner) noexcept {
     using Shape = TerrainContact::Shape;
     if (!half_x && !half_y) return {Shape::Floor, {corner(index, 1), corner(index, 2)}};
     if (half_x && half_y) {

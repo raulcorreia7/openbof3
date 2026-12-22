@@ -17,7 +17,7 @@
 namespace bof3::importer::emi_internal {
 
 using bof3::retail::EmiArchive;
-using io::vfs_error;
+using io::VfsError;
 using Payload = std::vector<std::byte>;
 
 struct FieldArchive {
@@ -28,19 +28,19 @@ struct FieldArchive {
     const bof3::retail::EmiEntry* animation = nullptr;
 };
 
-[[nodiscard]] inline std::unexpected<VirtualEmiError> fail(VirtualEmiErrorCode code, std::string message) {
+[[nodiscard]] inline std::unexpected<VirtualEmiError> Fail(VirtualEmiErrorCode code, std::string message) {
     return std::unexpected(VirtualEmiError{code, std::move(message)});
 }
 
-VirtualEmiErrorCode map_vfs_error(vfs_error error);
-bool area_animation(const bof3::retail::EmiEntry& entry) noexcept;
-void validate_payload(const bof3::retail::Format& format, const bof3::retail::EmiEntry& entry,
-                      std::span<const std::byte> bytes, EmiLayout layout);
-FieldArchive inspect_field(const EmiArchive& archive, std::string_view path);
-std::expected<Payload, VirtualEmiError> read_overlay(const io::vfs& files, const std::string& path,
-                                                     const VirtualEmiOptions& options, u64 total_bytes,
-                                                     usize original_size, bool same_size);
-std::expected<void, VirtualEmiError> rebuild_setup(const FieldArchive& field, const VirtualEmiOptions& options,
-                                                   Payload& candidate, const std::string& path);
+VirtualEmiErrorCode MapVfsError(io::VfsError error);
+bool AreaAnimation(const bof3::retail::EmiEntry& entry) noexcept;
+void ValidatePayload(const bof3::retail::Format& format, const bof3::retail::EmiEntry& entry,
+                     std::span<const std::byte> bytes, EmiLayout layout);
+FieldArchive InspectField(const EmiArchive& archive, std::string_view path);
+std::expected<Payload, VirtualEmiError> ReadOverlay(const io::Vfs& files, const std::string& path,
+                                                    const VirtualEmiOptions& options, u64 total_bytes,
+                                                    usize original_size, bool same_size);
+std::expected<void, VirtualEmiError> RebuildSetup(const FieldArchive& field, const VirtualEmiOptions& options,
+                                                  Payload& candidate, const std::string& path);
 
 } // namespace bof3::importer::emi_internal

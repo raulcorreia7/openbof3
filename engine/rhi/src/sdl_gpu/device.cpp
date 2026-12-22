@@ -9,70 +9,70 @@ namespace rhi {
 
 using namespace detail;
 
-Device::Device() : impl_(std::make_unique<Impl>()) {
-    impl_->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
-    impl_->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
-    if (impl_->gpu != nullptr) {
-        const char* drv = SDL_GetGPUDeviceDriver(impl_->gpu);
-        impl_->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
+Device::Device() : m_impl(std::make_unique<Impl>()) {
+    m_impl->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    m_impl->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
+    if (m_impl->gpu != nullptr) {
+        const char* drv = SDL_GetGPUDeviceDriver(m_impl->gpu);
+        m_impl->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
     } else {
-        impl_->driver = Str("unavailable");
+        m_impl->driver = Str("unavailable");
     }
 }
 
 Device::~Device() {
-    if (impl_ == nullptr) return;
-    if (impl_->gpu != nullptr) {
-        if (impl_->staging_buf != nullptr) {
-            if (impl_->staging_mapped != nullptr) {
-                SDL_UnmapGPUTransferBuffer(impl_->gpu, impl_->staging_buf);
-                impl_->staging_mapped = nullptr;
+    if (m_impl == nullptr) return;
+    if (m_impl->gpu != nullptr) {
+        if (m_impl->staging_buf != nullptr) {
+            if (m_impl->staging_mapped != nullptr) {
+                SDL_UnmapGPUTransferBuffer(m_impl->gpu, m_impl->staging_buf);
+                m_impl->staging_mapped = nullptr;
             }
-            SDL_ReleaseGPUTransferBuffer(impl_->gpu, impl_->staging_buf);
-            impl_->staging_buf = nullptr;
-            impl_->staging_cap = 0;
+            SDL_ReleaseGPUTransferBuffer(m_impl->gpu, m_impl->staging_buf);
+            m_impl->staging_buf = nullptr;
+            m_impl->staging_cap = 0;
         }
-        if (impl_->readback_buf != nullptr) {
-            SDL_ReleaseGPUTransferBuffer(impl_->gpu, impl_->readback_buf);
-            impl_->readback_buf = nullptr;
-            impl_->readback_cap = 0;
+        if (m_impl->readback_buf != nullptr) {
+            SDL_ReleaseGPUTransferBuffer(m_impl->gpu, m_impl->readback_buf);
+            m_impl->readback_buf = nullptr;
+            m_impl->readback_cap = 0;
         }
-        while (!impl_->live_pipelines.empty()) destroy_pipeline(impl_->live_pipelines.back());
-        while (!impl_->live_samplers.empty()) destroy_sampler(impl_->live_samplers.back());
-        while (!impl_->live_textures.empty()) destroy_texture(impl_->live_textures.back());
-        while (!impl_->live_buffers.empty()) destroy_buffer(impl_->live_buffers.back());
-        SDL_DestroyGPUDevice(impl_->gpu);
-        impl_->gpu = nullptr;
+        while (!m_impl->live_pipelines.empty()) DestroyPipeline(m_impl->live_pipelines.back());
+        while (!m_impl->live_samplers.empty()) DestroySampler(m_impl->live_samplers.back());
+        while (!m_impl->live_textures.empty()) DestroyTexture(m_impl->live_textures.back());
+        while (!m_impl->live_buffers.empty()) DestroyBuffer(m_impl->live_buffers.back());
+        SDL_DestroyGPUDevice(m_impl->gpu);
+        m_impl->gpu = nullptr;
     }
-    if (impl_->video_inited) {
+    if (m_impl->video_inited) {
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
-        impl_->video_inited = false;
+        m_impl->video_inited = false;
     }
 }
 
-RHIBackendKind Device::backend() noexcept {
+RHIBackendKind Device::Backend() noexcept {
     return RHIBackendKind::SDLGPU;
 }
 
-DeviceCapabilities Device::capabilities() noexcept {
+DeviceCapabilities Device::Capabilities() noexcept {
     return DeviceCapabilities{
         kSdlMaxFragmentSamplers, kSdlMaxUniformSlots, kSdlMaxUniformSlots, kSdlMaxUniformBytes, true, true, true};
 }
 
-StrView Device::driver_name() const noexcept {
-    return impl_->driver;
+StrView Device::DriverName() const noexcept {
+    return m_impl->driver;
 }
 
-bool Device::is_ready() const noexcept {
-    return impl_->gpu != nullptr;
+bool Device::IsReady() const noexcept {
+    return m_impl->gpu != nullptr;
 }
 
-bool Device::supports_ray_queries() const noexcept {
-    return impl_->ray_queries_supported;
+bool Device::SupportsRayQueries() const noexcept {
+    return m_impl->ray_queries_supported;
 }
 
-void Device::set_ray_query_support(bool supported) noexcept {
-    impl_->ray_queries_supported = supported;
+void Device::SetRayQuerySupport(bool supported) noexcept {
+    m_impl->ray_queries_supported = supported;
 }
 
 } // namespace rhi

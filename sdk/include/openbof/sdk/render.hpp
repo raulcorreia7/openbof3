@@ -12,19 +12,19 @@
 
 namespace openbof {
 
-using client::agx_tonemap;
-using client::build_hd2d_pipeline;
-using client::capture_prev_transforms;
+using client::AgxTonemap;
+using client::BuildHd2dPipeline;
+using client::CapturePrevTransforms;
 using client::FGAccess;
 using client::FGCompileResult;
 using client::FGPassDesc;
 using client::FGResourceHandle;
 using client::FrameGraph;
 using client::Hd2dSceneSubmission;
-using client::interpolate_transform;
 using client::InterpolatedTransform;
+using client::InterpolateTransform;
 using client::MeshInstance;
-using client::present_interpolated;
+using client::PresentInterpolated;
 using client::SpriteInstance;
 
 using rhi::Barrier;

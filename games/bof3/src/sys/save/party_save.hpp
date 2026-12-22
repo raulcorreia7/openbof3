@@ -24,14 +24,14 @@ enum class PartySaveError : u8 {
     InvalidState,
 };
 
-inline constexpr u32 party_save_magic = 0x53503342u; // "B3PS" bytes in little-endian order
-inline constexpr u32 party_save_version = 1u;
-inline constexpr usize party_save_header_size = 4u + 4u + 8u + 4u;
+inline constexpr u32 kPartySaveMagic = 0x53503342u; // "B3PS" bytes in little-endian order
+inline constexpr u32 kPartySaveVersion = 1u;
+inline constexpr usize kPartySaveHeaderSize = 4u + 4u + 8u + 4u;
 
 using PartyArchive = std::vector<byte>;
 
-[[nodiscard]] std::expected<PartyArchive, PartySaveError> encode_party_state(const PartyState& state);
-[[nodiscard]] std::expected<PartyState, PartySaveError> decode_party_state(std::span<const byte> bytes);
-PartySaveError restore_party_state(std::span<const byte> bytes, PartyState& target);
+[[nodiscard]] std::expected<PartyArchive, PartySaveError> EncodePartyState(const PartyState& state);
+[[nodiscard]] std::expected<PartyState, PartySaveError> DecodePartyState(std::span<const byte> bytes);
+PartySaveError RestorePartyState(std::span<const byte> bytes, PartyState& target);
 
 } // namespace bof3

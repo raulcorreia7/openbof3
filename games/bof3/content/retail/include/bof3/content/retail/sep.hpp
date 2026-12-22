@@ -21,7 +21,7 @@ struct SequencePackage {
     const std::vector<Sequence> sequences;
 };
 
-SequencePackage parse_sep(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_sep(const SequencePackage& package);
+SequencePackage ParseSep(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeSep(const SequencePackage& package);
 
 } // namespace bof3::retail

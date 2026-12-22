@@ -20,7 +20,7 @@
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using core::fnv1a64_update;
+using core::Fnv1a64Update;
 using core::u32;
 using core::u64;
 using core::usize;

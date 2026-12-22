@@ -130,7 +130,7 @@ struct BlockMotion {
 
 private:
     // The high bytes retain their slot even if an aligned edge skips a neighbour.
-    static void visit_cells(i32 fixed_x, i32 fixed_y, auto visit) noexcept {
+    static void VisitCells(i32 fixed_x, i32 fixed_y, auto visit) noexcept {
         const i32 x = fixed_x >> 16;
         const i32 y = fixed_y >> 16;
         const bool right = static_cast<u16>(fixed_x) != 0u;
@@ -146,7 +146,7 @@ private:
 public:
     u32 (*claim)(i32, i32, CellEffects) noexcept = [](i32 fixed_x, i32 fixed_y, CellEffects fx) noexcept {
         u32 saved{};
-        visit_cells(fixed_x, fixed_y, [&](i32 x, i32 y, u32 shift) {
+        VisitCells(fixed_x, fixed_y, [&](i32 x, i32 y, u32 shift) {
             fx.height_set(x, y, kBlockHeight);
             saved |= (fx.cell_get(x, y) & 0xFFu) << shift;
             fx.cell_set(x, y, kBlockCode);
@@ -156,13 +156,13 @@ public:
 
     void (*release)(i32, i32, u32, CellEffects) noexcept = [](i32 fixed_x, i32 fixed_y, u32 saved,
                                                               CellEffects fx) noexcept {
-        visit_cells(fixed_x, fixed_y, [&](i32 x, i32 y, u32 shift) {
+        VisitCells(fixed_x, fixed_y, [&](i32 x, i32 y, u32 shift) {
             fx.height_set(x, y, 0u);
             fx.cell_set(x, y, (saved >> shift) & 0xFFu);
         });
     };
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return solid && push_response && push && slide && shatter && start && blocked && claim && release;
     }
 };

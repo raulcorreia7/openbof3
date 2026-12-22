@@ -71,7 +71,7 @@ struct UINode {
 };
 
 // Computes Flexbox layout for the tree rooted at `root` within [0, viewport_w] x [0, viewport_h].
-void compute_flexbox_layout(UINode& root, f32 viewport_w, f32 viewport_h);
+void ComputeFlexboxLayout(UINode& root, f32 viewport_w, f32 viewport_h);
 
 // --- Complex Text Shaping (HarfBuzz + FreeType2 + MSDF/SDF metrics + Bitmap PNG font descriptor) ---
 
@@ -125,31 +125,31 @@ public:
     TextShaper(const TextShaper&) = delete;
     TextShaper& operator=(const TextShaper&) = delete;
 
-    [[nodiscard]] bool load_font_file(StrView ttf_path, u32 pixel_size = kDefaultFontPixelSizePx);
-    [[nodiscard]] bool add_fallback_font(StrView ttf_path);
-    [[nodiscard]] Opt<GlyphBitmap> rasterize_glyph(u32 glyph_id, u32 font_index = 0) const;
-    [[nodiscard]] ShapedRun shape_utf8(StrView utf8_text, bool rtl = false) const;
+    [[nodiscard]] bool LoadFontFile(StrView ttf_path, u32 pixel_size = kDefaultFontPixelSizePx);
+    [[nodiscard]] bool AddFallbackFont(StrView ttf_path);
+    [[nodiscard]] Opt<GlyphBitmap> RasterizeGlyph(u32 glyph_id, u32 font_index = 0) const;
+    [[nodiscard]] ShapedRun ShapeUtf8(StrView utf8_text, bool rtl = false) const;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
 // --- Debug HUD Panel Registry (Dear ImGui-compatible diagnostic seam) ---
 
 struct DebugHUDContext {
     std::vector<Str> lines;
-    void text(StrView line) { lines.emplace_back(line); }
+    void Text(StrView line) { lines.emplace_back(line); }
 };
 
 class DebugHUDRegistry {
 public:
     using PanelFn = std::function<void(DebugHUDContext&)>;
 
-    void register_panel(StrID id, Str title, PanelFn fn);
-    bool unregister_panel(StrID id);
-    void render_all(DebugHUDContext& ctx) const;
-    [[nodiscard]] usize panel_count() const noexcept { return panels_.size(); }
+    void RegisterPanel(StrID id, Str title, PanelFn fn);
+    bool UnregisterPanel(StrID id);
+    void RenderAll(DebugHUDContext& ctx) const;
+    [[nodiscard]] usize PanelCount() const noexcept { return m_panels.size(); }
 
 private:
     struct Panel {
@@ -157,7 +157,7 @@ private:
         Str title;
         PanelFn fn;
     };
-    std::vector<Panel> panels_;
+    std::vector<Panel> m_panels;
 };
 
 // --- SDL3 Gamepad Input Seam ---
@@ -169,7 +169,7 @@ struct GamepadState {
     u32 buttons_mask = 0;
 };
 
-[[nodiscard]] std::vector<GamepadState> poll_gamepads();
+[[nodiscard]] std::vector<GamepadState> PollGamepads();
 
 // --- Explicit Select-to-Edit UI Interaction Model ---
 
@@ -192,39 +192,39 @@ struct UIDrawQuad {
 class ArenaUIDrawList {
 public:
     explicit ArenaUIDrawList(core::VirtualArena& arena, usize max_quads = kDefaultArenaQuadCapacity) noexcept
-        : arena_(&arena), max_quads_(max_quads) {}
+        : m_arena(&arena), m_max_quads(max_quads) {}
 
-    void reset() noexcept {
-        data_ = nullptr;
-        count_ = 0u;
-        capacity_ = 0u;
+    void Reset() noexcept {
+        m_data = nullptr;
+        m_count = 0u;
+        m_capacity = 0u;
     }
 
-    bool push_quad(const UIDrawQuad& quad) noexcept {
-        if (count_ >= max_quads_) return false;
-        if (count_ == capacity_) {
-            const usize next_cap = capacity_ == 0u ? std::min<usize>(kInitialArenaQuadChunk, max_quads_)
-                                                   : std::min<usize>(capacity_ * kArenaQuadGrowthFactor, max_quads_);
-            auto* next_buf = arena_->alloc<UIDrawQuad>(next_cap);
+    bool PushQuad(const UIDrawQuad& quad) noexcept {
+        if (m_count >= m_max_quads) return false;
+        if (m_count == m_capacity) {
+            const usize next_cap = m_capacity == 0u ? std::min<usize>(kInitialArenaQuadChunk, m_max_quads)
+                                                    : std::min<usize>(m_capacity * kArenaQuadGrowthFactor, m_max_quads);
+            auto* next_buf = m_arena->Alloc<UIDrawQuad>(next_cap);
             if (next_buf == nullptr) return false;
-            if (count_ > 0u) std::memcpy(next_buf, data_, count_ * sizeof(UIDrawQuad));
-            data_ = next_buf;
-            capacity_ = next_cap;
+            if (m_count > 0u) std::memcpy(next_buf, m_data, m_count * sizeof(UIDrawQuad));
+            m_data = next_buf;
+            m_capacity = next_cap;
         }
-        data_[count_++] = quad;
+        m_data[m_count++] = quad;
         return true;
     }
 
-    [[nodiscard]] Span<const UIDrawQuad> quads() const noexcept { return Span<const UIDrawQuad>{data_, count_}; }
-    [[nodiscard]] usize count() const noexcept { return count_; }
-    [[nodiscard]] bool empty() const noexcept { return count_ == 0u; }
+    [[nodiscard]] Span<const UIDrawQuad> Quads() const noexcept { return Span<const UIDrawQuad>{m_data, m_count}; }
+    [[nodiscard]] usize Count() const noexcept { return m_count; }
+    [[nodiscard]] bool empty() const noexcept { return m_count == 0u; }
 
 private:
-    core::VirtualArena* arena_ = nullptr;
-    UIDrawQuad* data_ = nullptr;
-    usize count_ = 0u;
-    usize capacity_ = 0u;
-    usize max_quads_ = kDefaultArenaQuadCapacity;
+    core::VirtualArena* m_arena = nullptr;
+    UIDrawQuad* m_data = nullptr;
+    usize m_count = 0u;
+    usize m_capacity = 0u;
+    usize m_max_quads = kDefaultArenaQuadCapacity;
 };
 
 } // namespace client

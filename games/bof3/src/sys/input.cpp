@@ -4,7 +4,7 @@
 
 namespace bof3 {
 
-u32 InputRepeat::step(u32 held, u32 pressed_masked) noexcept {
+u32 InputRepeat::Step(u32 held, u32 pressed_masked) noexcept {
     if (pressed_masked != 0u) {
         repeat_delay = cadence.delay;
         repeat_buttons = held;
@@ -22,11 +22,11 @@ u32 InputRepeat::step(u32 held, u32 pressed_masked) noexcept {
     return 0u;
 }
 
-RepeatBinding InputRepeat::controls() noexcept {
+RepeatBinding InputRepeat::Controls() noexcept {
     return {
         this,
         [](void* owner, u32 held, u32 pressed) noexcept {
-            return static_cast<InputRepeat*>(owner)->step(held, pressed);
+            return static_cast<InputRepeat*>(owner)->Step(held, pressed);
         },
         [](void* owner, bool clear_delay) noexcept {
             auto& repeat = *static_cast<InputRepeat*>(owner);

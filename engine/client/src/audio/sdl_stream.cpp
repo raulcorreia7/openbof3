@@ -9,33 +9,33 @@
 
 namespace client {
 
-bool SoundWorld::open_sdl_stream() {
+bool SoundWorld::OpenSdlStream() {
 #if defined(ENGINE_HAS_SDL3)
-    close_sdl_stream();
-    sdl_audio_inited_ = SDL_InitSubSystem(SDL_INIT_AUDIO);
-    if (!sdl_audio_inited_) return false;
+    CloseSdlStream();
+    m_sdl_audio_inited = SDL_InitSubSystem(SDL_INIT_AUDIO);
+    if (!m_sdl_audio_inited) return false;
 
     SDL_AudioSpec spec{};
     spec.format = SDL_AUDIO_F32;
-    spec.channels = static_cast<int>(channels_);
-    spec.freq = static_cast<int>(sample_rate_);
+    spec.channels = static_cast<int>(m_channels);
+    spec.freq = static_cast<int>(m_sample_rate);
 
     auto callback = [](void* userdata, SDL_AudioStream* stream, int additional_amount, int /*total_amount*/) {
         auto* self = static_cast<SoundWorld*>(userdata);
         if (self == nullptr || stream == nullptr || additional_amount <= 0) return;
-        const usize channels = std::max<usize>(self->channels_, 1u);
+        const usize channels = std::max<usize>(self->m_channels, 1u);
         const usize frame_bytes = channels * sizeof(f32);
-        const usize max_frames = self->sdl_callback_scratch_.size() / channels;
+        const usize max_frames = self->m_sdl_callback_scratch.size() / channels;
         if (max_frames == 0u) return;
 
         auto remaining_bytes = static_cast<usize>(additional_amount);
         while (remaining_bytes >= frame_bytes) {
             const usize req_frames = remaining_bytes / frame_bytes;
             const u32 chunk_frames = static_cast<u32>(std::min<usize>(req_frames, max_frames));
-            self->render_audio_frames(self->sdl_callback_scratch_.data(), chunk_frames, self->channels_);
+            self->RenderAudioFrames(self->m_sdl_callback_scratch.data(), chunk_frames, self->m_channels);
             const usize chunk_bytes = static_cast<usize>(chunk_frames) * frame_bytes;
-            if (!SDL_PutAudioStreamData(stream, self->sdl_callback_scratch_.data(), static_cast<int>(chunk_bytes))) {
-                self->xrun_count_.fetch_add(1, std::memory_order_relaxed);
+            if (!SDL_PutAudioStreamData(stream, self->m_sdl_callback_scratch.data(), static_cast<int>(chunk_bytes))) {
+                self->m_xrun_count.fetch_add(1, std::memory_order_relaxed);
                 return;
             }
             remaining_bytes -= chunk_bytes;
@@ -43,9 +43,9 @@ bool SoundWorld::open_sdl_stream() {
     };
 
     SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, callback, this);
-    sdl_stream_ = stream;
+    m_sdl_stream = stream;
     if (!stream || !SDL_ResumeAudioStreamDevice(stream)) {
-        close_sdl_stream();
+        CloseSdlStream();
         return false;
     }
     return true;
@@ -54,15 +54,15 @@ bool SoundWorld::open_sdl_stream() {
 #endif
 }
 
-void SoundWorld::close_sdl_stream() noexcept {
+void SoundWorld::CloseSdlStream() noexcept {
 #if defined(ENGINE_HAS_SDL3)
-    if (sdl_stream_ != nullptr) {
-        SDL_DestroyAudioStream(static_cast<SDL_AudioStream*>(sdl_stream_));
-        sdl_stream_ = nullptr;
+    if (m_sdl_stream != nullptr) {
+        SDL_DestroyAudioStream(static_cast<SDL_AudioStream*>(m_sdl_stream));
+        m_sdl_stream = nullptr;
     }
-    if (sdl_audio_inited_) {
+    if (m_sdl_audio_inited) {
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        sdl_audio_inited_ = false;
+        m_sdl_audio_inited = false;
     }
 #endif
 }

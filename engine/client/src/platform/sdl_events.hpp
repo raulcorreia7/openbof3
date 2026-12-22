@@ -23,10 +23,10 @@ struct PollState {
     std::vector<u32>& pressed_scancodes;
 };
 
-void open_connected_gamepads(std::vector<void*>& gamepads);
-void poll_sdl_events(PollState& state, u32& input_mask);
-void close_all_gamepads(std::vector<void*>& gamepads) noexcept;
-void rumble_gamepads(const std::vector<void*>& gamepads, f32 low_frequency, f32 high_frequency,
-                     u32 duration_ms) noexcept;
+void OpenConnectedGamepads(std::vector<void*>& gamepads);
+void PollSdlEvents(PollState& state, u32& input_mask);
+void CloseAllGamepads(std::vector<void*>& gamepads) noexcept;
+void RumbleGamepads(const std::vector<void*>& gamepads, f32 low_frequency, f32 high_frequency,
+                    u32 duration_ms) noexcept;
 
 } // namespace client::detail

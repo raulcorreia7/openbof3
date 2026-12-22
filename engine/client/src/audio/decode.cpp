@@ -40,9 +40,9 @@ namespace client {
 namespace {
 
 #if defined(ENGINE_HAS_LIBVORBIS)
-ma_result vorbis_backend_init(void*, ma_read_proc on_read, ma_seek_proc on_seek, ma_tell_proc on_tell,
-                              void* read_seek_tell_ud, const ma_decoding_backend_config* cfg,
-                              const ma_allocation_callbacks* alloc_cb, ma_data_source** out_backend) {
+ma_result VorbisBackendInit(void*, ma_read_proc on_read, ma_seek_proc on_seek, ma_tell_proc on_tell,
+                            void* read_seek_tell_ud, const ma_decoding_backend_config* cfg,
+                            const ma_allocation_callbacks* alloc_cb, ma_data_source** out_backend) {
     auto* vorbis = static_cast<ma_libvorbis*>(ma_malloc(sizeof(ma_libvorbis), alloc_cb));
     if (vorbis == nullptr) return MA_OUT_OF_MEMORY;
     const ma_result res = ma_libvorbis_init(on_read, on_seek, on_tell, read_seek_tell_ud, cfg, alloc_cb, vorbis);
@@ -54,21 +54,21 @@ ma_result vorbis_backend_init(void*, ma_read_proc on_read, ma_seek_proc on_seek,
     return MA_SUCCESS;
 }
 
-void vorbis_backend_uninit(void*, ma_data_source* backend, const ma_allocation_callbacks* alloc_cb) {
+void VorbisBackendUninit(void*, ma_data_source* backend, const ma_allocation_callbacks* alloc_cb) {
     auto* vorbis = static_cast<ma_libvorbis*>(backend);
     ma_libvorbis_uninit(vorbis, alloc_cb);
     ma_free(vorbis, alloc_cb);
 }
 
 ma_decoding_backend_vtable g_vorbis_vtable = {
-    vorbis_backend_init, nullptr, nullptr, nullptr, vorbis_backend_uninit,
+    VorbisBackendInit, nullptr, nullptr, nullptr, VorbisBackendUninit,
 };
 #endif
 
 #if defined(ENGINE_HAS_LIBOPUS)
-ma_result opus_backend_init(void*, ma_read_proc on_read, ma_seek_proc on_seek, ma_tell_proc on_tell,
-                            void* read_seek_tell_ud, const ma_decoding_backend_config* cfg,
-                            const ma_allocation_callbacks* alloc_cb, ma_data_source** out_backend) {
+ma_result OpusBackendInit(void*, ma_read_proc on_read, ma_seek_proc on_seek, ma_tell_proc on_tell,
+                          void* read_seek_tell_ud, const ma_decoding_backend_config* cfg,
+                          const ma_allocation_callbacks* alloc_cb, ma_data_source** out_backend) {
     auto* opus = static_cast<ma_libopus*>(ma_malloc(sizeof(ma_libopus), alloc_cb));
     if (opus == nullptr) return MA_OUT_OF_MEMORY;
     const ma_result res = ma_libopus_init(on_read, on_seek, on_tell, read_seek_tell_ud, cfg, alloc_cb, opus);
@@ -80,20 +80,20 @@ ma_result opus_backend_init(void*, ma_read_proc on_read, ma_seek_proc on_seek, m
     return MA_SUCCESS;
 }
 
-void opus_backend_uninit(void*, ma_data_source* backend, const ma_allocation_callbacks* alloc_cb) {
+void OpusBackendUninit(void*, ma_data_source* backend, const ma_allocation_callbacks* alloc_cb) {
     auto* opus = static_cast<ma_libopus*>(backend);
     ma_libopus_uninit(opus, alloc_cb);
     ma_free(opus, alloc_cb);
 }
 
 ma_decoding_backend_vtable g_opus_vtable = {
-    opus_backend_init, nullptr, nullptr, nullptr, opus_backend_uninit,
+    OpusBackendInit, nullptr, nullptr, nullptr, OpusBackendUninit,
 };
 #endif
 
 } // namespace
 
-Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes, u32 target_sample_rate, u32 target_channels) {
+Expected<AudioClip, Str> DecodeAudioMemory(ByteSpan encoded_bytes, u32 target_sample_rate, u32 target_channels) {
     if (encoded_bytes.empty() || target_sample_rate == 0 || target_channels == 0) {
         return std::unexpected(Str("invalid audio decode parameters"));
     }

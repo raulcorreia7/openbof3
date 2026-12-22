@@ -12,45 +12,45 @@ using std::byte;
 
 namespace {
 
-void synthetic() {
-    auto raw = sprite_fixture();
+void Synthetic() {
+    auto raw = SpriteFixture();
     std::vector packed{byte{125}, byte{0}, byte{0}, byte{0}, byte{255}, byte{255}, byte{16}, byte{21}};
     packed.insert(packed.end(), raw.begin(), raw.begin() + 37);
     // Copy 62 zeros from distance one, then the remaining 26 literals.
     packed.insert(packed.end(), {byte{0xef}, byte{255}, byte{44}, byte{16}, byte{10}});
     packed.insert(packed.end(), raw.begin() + 99, raw.end());
     packed.insert(packed.end(), {byte{255}, byte{0xad}});
-    auto sprite = parse_packed_sprite(packed);
-    require(sprite.runs().size() == 3 && sprite.runs()[1].distance == 1, "overlap");
-    require(encode_sprite(sprite.sprite()) == raw, "expanded sprite");
-    require(encode_packed_sprite(sprite) == packed, "original run controls or tail changed");
+    auto sprite = ParsePackedSprite(packed);
+    Require(sprite.Runs().size() == 3 && sprite.Runs()[1].distance == 1, "overlap");
+    Require(EncodeSprite(sprite.Sprite()) == raw, "expanded sprite");
+    Require(EncodePackedSprite(sprite) == packed, "original run controls or tail changed");
     for (core::i32 pos : {0, 4, 6, 7, 45, 46, 47, 49}) {
         auto bad = packed;
         bad[pos] = byte{};
-        reject([&] { parse_packed_sprite(bad); });
+        Reject([&] { ParsePackedSprite(bad); });
     }
-    for (usize i = 0; i + 1 < packed.size(); ++i) reject([&] { parse_packed_sprite(std::span(packed).first(i)); });
+    for (usize i = 0; i + 1 < packed.size(); ++i) Reject([&] { ParsePackedSprite(std::span(packed).first(i)); });
 }
 
-void retail(const Disc& bin) {
+void Retail(const Disc& bin) {
     usize slots = 0;
     usize clips = 0;
-    entries<PackedSprite>(bin, "packed-sprite", 65, [&](const PackedSprite& packed) {
-        require(packed.sprite().sections().size() == 3, "missing sprite sections");
-        for (const auto& section : packed.sprite().sections()) {
+    Entries<PackedSprite>(bin, "packed-sprite", 65, [&](const PackedSprite& packed) {
+        Require(packed.Sprite().Sections().size() == 3, "missing sprite sections");
+        for (const auto& section : packed.Sprite().Sections()) {
             slots += section.animation_slots.size();
             clips += section.animations.size();
         }
     });
-    require(slots == 6558 && clips == 6554, "shared animations");
+    Require(slots == 6558 && clips == 6554, "shared animations");
 }
 
 } // namespace
 
 TEST_CASE("bof3_retail_packed_sprite") {
-    CHECK_NOTHROW(synthetic());
+    CHECK_NOTHROW(Synthetic());
 }
 
-TEST_CASE("bof3_retail_disc_packed_sprite" * doctest::skip(corpus::directory() == nullptr)) {
-    CHECK_NOTHROW(retail(corpus::disc()));
+TEST_CASE("bof3_retail_disc_packed_sprite" * doctest::skip(corpus::Directory() == nullptr)) {
+    CHECK_NOTHROW(Retail(corpus::OpenDisc()));
 }

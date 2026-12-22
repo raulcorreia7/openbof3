@@ -28,19 +28,19 @@ constexpr std::array<KnownCode, 20> kKnownCodes{{
     {0xae, 0xae}, {0xaf, 0xaf}, {0xb0, 0xb8}, {0xc0, 0xc0}, {0xf0, 0xf0}, {0xfd, 0xfd},
 }};
 
-bool known_code(u8 code) noexcept {
+bool IsKnownCode(u8 code) noexcept {
     return std::ranges::any_of(kKnownCodes,
                                [code](KnownCode range) { return code >= range.first && code <= range.last; });
 }
 
-bool same_preserved_layout(const MapLayout& a, const MapLayout& b) noexcept {
+bool SamePreservedLayout(const MapLayout& a, const MapLayout& b) noexcept {
     return a.colors == b.colors && a.scroll_seat == b.scroll_seat && a.reserved == b.reserved && a.banks == b.banks &&
            a.lists == b.lists && a.objects == b.objects && a.cells == b.cells && a.code_padding == b.code_padding &&
            a.grid_padding == b.grid_padding;
 }
 
 // Matches TileField::Page/Tile and the rectangle/quad selector ranges.
-bool valid_reference(const MapLayout& map, u32 word) noexcept {
+bool ValidReference(const MapLayout& map, u32 word) noexcept {
     const usize page = (word >> 28u) & 3u;
     const u32 tile = word & 0xfffu;
     const u32 kind = tile >> 8u;
@@ -49,7 +49,7 @@ bool valid_reference(const MapLayout& map, u32 word) noexcept {
     return static_cast<usize>(tile & 0x7ffu) < map.banks[page].quads.size();
 }
 
-bool valid_parsed(const MapLayout& original, const MapLayout& candidate) noexcept {
+bool ValidParsed(const MapLayout& original, const MapLayout& candidate) noexcept {
     if (candidate.width != original.width || candidate.height != original.height ||
         candidate.descriptors.size() != original.descriptors.size() ||
         candidate.heights.empty() != original.heights.empty()) {
@@ -58,7 +58,7 @@ bool valid_parsed(const MapLayout& original, const MapLayout& candidate) noexcep
     for (usize cell = 0; cell < original.tiles.size(); ++cell) {
         const auto& before = original.tiles[cell];
         const auto& after = candidate.tiles[cell];
-        if (after.code != before.code && !known_code(after.code)) return false;
+        if (after.code != before.code && !IsKnownCode(after.code)) return false;
         if (after.grid != before.grid && after.grid != 0u &&
             static_cast<usize>(after.grid) >= candidate.descriptors.size()) {
             return false;
@@ -66,20 +66,20 @@ bool valid_parsed(const MapLayout& original, const MapLayout& candidate) noexcep
     }
     for (usize index = 0; index < original.descriptors.size(); ++index) {
         if (candidate.descriptors[index] != original.descriptors[index] &&
-            !valid_reference(original, candidate.descriptors[index])) {
+            !ValidReference(original, candidate.descriptors[index])) {
             return false;
         }
     }
-    return same_preserved_layout(original, candidate);
+    return SamePreservedLayout(original, candidate);
 }
 
 } // namespace
 
-bool valid_field_map(std::span<const byte> original, std::span<const byte> candidate) noexcept {
+bool ValidFieldMap(std::span<const byte> original, std::span<const byte> candidate) noexcept {
     try {
-        const auto before = bof3::retail::parse_area(original);
-        const auto after = bof3::retail::parse_area(candidate);
-        return valid_parsed(before.layout(), after.layout());
+        const auto before = bof3::retail::ParseArea(original);
+        const auto after = bof3::retail::ParseArea(candidate);
+        return ValidParsed(before.Layout(), after.Layout());
     } catch (const std::exception&) {
         return false;
     }

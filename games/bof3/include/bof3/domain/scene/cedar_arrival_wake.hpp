@@ -5,7 +5,7 @@
 
 namespace bof3::cedar_scene {
 
-[[nodiscard]] constexpr Cue advance_arrive(State& state, const Rules& rules) noexcept {
+[[nodiscard]] constexpr Cue AdvanceArrive(State& state, const Rules& rules) noexcept {
     if (state.phase == 0 && state.request == 1) {
         state = {1, state.request, 1, 1};
         return {Cue::Tree, rules.tree};
@@ -21,7 +21,7 @@ namespace bof3::cedar_scene {
     return {};
 }
 
-[[nodiscard]] constexpr Cue advance_wake(State& state, const Rules& rules, Input input) noexcept {
+[[nodiscard]] constexpr Cue AdvanceWake(State& state, const Rules& rules, Input input) noexcept {
     // Room programs signal each camera cut through the request byte.
     struct Cut {
         u32 phase, request, route;
@@ -59,7 +59,7 @@ namespace bof3::cedar_scene {
     return {};
 }
 
-[[nodiscard]] constexpr Cue advance_cabin_entry(const State& state, Input input) noexcept {
+[[nodiscard]] constexpr Cue AdvanceCabinEntry(const State& state, Input input) noexcept {
     switch (state.signal) {
     case 0:
         return {input.complete ? Cue::None : Cue::ShowCabin};
@@ -75,7 +75,7 @@ namespace bof3::cedar_scene {
     }
 }
 
-[[nodiscard]] constexpr Cue advance_party_entry(State& state, const Rules& rules, Input input) noexcept {
+[[nodiscard]] constexpr Cue AdvancePartyEntry(State& state, const Rules& rules, Input input) noexcept {
     switch (input.stage) {
     case Stage::OpeningParty:
         return {.kind = Cue::Assemble, .lineup = rules.opening};
@@ -94,14 +94,14 @@ namespace bof3::cedar_scene {
     }
 }
 
-[[nodiscard]] constexpr Cue advance_entry(State& state, const Rules& rules, Input input) noexcept {
+[[nodiscard]] constexpr Cue AdvanceEntry(State& state, const Rules& rules, Input input) noexcept {
     switch (input.stage) {
     case Stage::EnterWoods:
         if (input.complete || state.signal) return {};
         state.phase = 0;
         return {Cue::Begin};
     case Stage::EnterCabin:
-        return advance_cabin_entry(state, input);
+        return AdvanceCabinEntry(state, input);
     case Stage::EnterMap:
         state = {};
         return {Cue::WorldMap};
@@ -120,7 +120,7 @@ namespace bof3::cedar_scene {
         state.request = state.route = 0;
         return {Cue::Recruit};
     default:
-        return advance_party_entry(state, rules, input);
+        return AdvancePartyEntry(state, rules, input);
     }
 }
 

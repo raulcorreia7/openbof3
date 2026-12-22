@@ -13,10 +13,10 @@
 
 namespace client {
 
-using core::path_from_utf8;
-using core::path_to_utf8;
+using core::PathFromUtf8;
+using core::PathToUtf8;
 
-bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
+bool SavePngRgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
 #if defined(ENGINE_HAS_SDL3)
   #if SDL_VERSION_ATLEAST(3, 4, 0)
     if (path == nullptr || width == 0 || height == 0 || width > std::numeric_limits<int>::max() / 4 ||
@@ -38,7 +38,7 @@ bool save_png_rgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
     return false;
 }
 
-u64 query_system_ram_mb() noexcept {
+u64 QuerySystemRamMb() noexcept {
 #if defined(ENGINE_HAS_SDL3)
     const int ram_mb = SDL_GetSystemRAM();
     return ram_mb > 0 ? static_cast<u64>(ram_mb) : 0u;
@@ -47,73 +47,73 @@ u64 query_system_ram_mb() noexcept {
 #endif
 }
 
-Str resolve_default_module_path(StrView compiled, StrView argv0) {
+Str ResolveDefaultModulePath(StrView compiled, StrView argv0) {
     if (compiled.empty()) return {};
     namespace fs = std::filesystem;
-    const fs::path module = path_from_utf8(compiled);
+    const fs::path module = PathFromUtf8(compiled);
     if (module.empty()) return {};
     if (module.is_absolute()) return Str{compiled};
 
     fs::path base;
 #if defined(ENGINE_HAS_SDL3)
-    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = path_from_utf8(dir);
+    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = PathFromUtf8(dir);
 #endif
     if (base.empty()) {
-        const fs::path argv_path = path_from_utf8(argv0.empty() ? StrView{"openbof"} : argv0);
+        const fs::path argv_path = PathFromUtf8(argv0.empty() ? StrView{"openbof"} : argv0);
         if (argv_path.empty()) return {};
         std::error_code ec;
         base = fs::absolute(argv_path, ec).parent_path();
         if (ec || base.empty()) return Str{compiled};
     }
-    return path_to_utf8((base / ".." / "lib" / module).lexically_normal());
+    return PathToUtf8((base / ".." / "lib" / module).lexically_normal());
 }
 
-bool HeadlessPlatform::initialize(const WindowDesc& desc) {
-    size_ = UVec2{desc.width, desc.height};
-    closed_ = false;
+bool HeadlessPlatform::Initialize(const WindowDesc& desc) {
+    m_size = UVec2{desc.width, desc.height};
+    m_closed = false;
     return true;
 }
 
-void HeadlessPlatform::poll_events() {}
+void HeadlessPlatform::PollEvents() {}
 
-void HeadlessPlatform::shutdown() {
-    closed_ = true;
+void HeadlessPlatform::Shutdown() {
+    m_closed = true;
 }
 
 SDLWindowPlatform::~SDLWindowPlatform() {
-    shutdown();
+    Shutdown();
 }
 
-bool SDLWindowPlatform::initialize(const WindowDesc& desc) {
+bool SDLWindowPlatform::Initialize(const WindowDesc& desc) {
 #if defined(ENGINE_HAS_SDL3)
-    shutdown();
+    Shutdown();
     // Each owner holds a subsystem reference until its own shutdown.
-    video_inited_ = SDL_InitSubSystem(SDL_INIT_VIDEO);
-    if (!video_inited_) return false;
-    gamepad_inited_ = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    m_video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    if (!m_video_inited) return false;
+    m_gamepad_inited = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
 
     const int w = static_cast<int>(desc.width > 0u ? desc.width : 1280u);
     const int h = static_cast<int>(desc.height > 0u ? desc.height : 720u);
     const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (desc.fullscreen ? SDL_WINDOW_FULLSCREEN : 0u);
     SDL_Window* win = SDL_CreateWindow(desc.title.c_str(), w, h, flags);
     if (win == nullptr) {
-        shutdown();
+        Shutdown();
         return false;
     }
 
-    window_ = win;
-    if (gamepad_inited_) detail::open_connected_gamepads(gamepads_);
+    m_window = win;
+    if (m_gamepad_inited) detail::OpenConnectedGamepads(m_gamepads);
     int px_w = w;
     int px_h = h;
     if (SDL_GetWindowSizeInPixels(win, &px_w, &px_h) && px_w > 0 && px_h > 0) {
-        size_ = UVec2{static_cast<u32>(px_w), static_cast<u32>(px_h)};
+        m_size = UVec2{static_cast<u32>(px_w), static_cast<u32>(px_h)};
     } else {
-        size_ = UVec2{static_cast<u32>(w), static_cast<u32>(h)};
+        m_size = UVec2{static_cast<u32>(w), static_cast<u32>(h)};
     }
-    should_close_ = false;
-    has_focus_ = true;
-    input_mask_ = InputKeyNone;
-    key_down_.fill(0u);
+    m_should_close = false;
+    m_has_focus = true;
+    m_input_mask = InputKeyNone;
+    m_key_down.fill(0u);
     return true;
 #else
     (void)desc;
@@ -121,33 +121,33 @@ bool SDLWindowPlatform::initialize(const WindowDesc& desc) {
 #endif
 }
 
-void SDLWindowPlatform::wait_event_timeout_ms(i32 timeout_ms) {
+void SDLWindowPlatform::WaitEventTimeoutMs(i32 timeout_ms) {
 #if defined(ENGINE_HAS_SDL3)
     // A null destination waits without removing the oldest input event.
     (void)SDL_WaitEventTimeout(nullptr, std::max<i32>(0, timeout_ms));
-    poll_events();
+    PollEvents();
 #else
     (void)timeout_ms;
 #endif
 }
 
-void SDLWindowPlatform::poll_events() {
-    detail::PollState state{should_close_,      size_,
-                            has_focus_,         gamepads_,
-                            action_map_,        pressed_mask_,
-                            mouse_mask_,        last_pressed_scancode_,
-                            analog_move_,       key_down_.data(),
-                            key_down_.size(),   text_input_enabled_,
-                            text_input_buffer_, pressed_scancodes_};
-    detail::poll_sdl_events(state, input_mask_);
+void SDLWindowPlatform::PollEvents() {
+    detail::PollState state{m_should_close,      m_size,
+                            m_has_focus,         m_gamepads,
+                            m_action_map,        m_pressed_mask,
+                            m_mouse_mask,        m_last_pressed_scancode,
+                            m_analog_move,       m_key_down.data(),
+                            m_key_down.size(),   m_text_input_enabled,
+                            m_text_input_buffer, m_pressed_scancodes};
+    detail::PollSdlEvents(state, m_input_mask);
 }
 
-void SDLWindowPlatform::set_text_input_enabled(bool enabled) noexcept {
-    text_input_enabled_ = enabled;
-    if (!enabled) text_input_buffer_.clear();
+void SDLWindowPlatform::SetTextInputEnabled(bool enabled) noexcept {
+    m_text_input_enabled = enabled;
+    if (!enabled) m_text_input_buffer.clear();
 #if defined(ENGINE_HAS_SDL3)
-    if (window_ == nullptr) return;
-    auto* win = static_cast<SDL_Window*>(window_);
+    if (m_window == nullptr) return;
+    auto* win = static_cast<SDL_Window*>(m_window);
     if (enabled) {
         (void)SDL_StartTextInput(win);
     } else {
@@ -156,51 +156,51 @@ void SDLWindowPlatform::set_text_input_enabled(bool enabled) noexcept {
 #endif
 }
 
-Str SDLWindowPlatform::take_text_input() {
+Str SDLWindowPlatform::TakeTextInput() {
     Str out;
-    out.swap(text_input_buffer_);
+    out.swap(m_text_input_buffer);
     return out;
 }
 
-std::vector<u32> SDLWindowPlatform::drain_pressed_scancodes() {
+std::vector<u32> SDLWindowPlatform::DrainPressedScancodes() {
     std::vector<u32> out;
-    out.swap(pressed_scancodes_);
+    out.swap(m_pressed_scancodes);
     return out;
 }
 
-void SDLWindowPlatform::rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
-    detail::rumble_gamepads(gamepads_, low_frequency, high_frequency, duration_ms);
+void SDLWindowPlatform::Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
+    detail::RumbleGamepads(m_gamepads, low_frequency, high_frequency, duration_ms);
 }
 
-void SDLWindowPlatform::shutdown() {
-    detail::close_all_gamepads(gamepads_);
+void SDLWindowPlatform::Shutdown() {
+    detail::CloseAllGamepads(m_gamepads);
 #if defined(ENGINE_HAS_SDL3)
-    if (window_ != nullptr) {
-        if (text_input_enabled_) (void)SDL_StopTextInput(static_cast<SDL_Window*>(window_));
-        SDL_DestroyWindow(static_cast<SDL_Window*>(window_));
-        window_ = nullptr;
+    if (m_window != nullptr) {
+        if (m_text_input_enabled) (void)SDL_StopTextInput(static_cast<SDL_Window*>(m_window));
+        SDL_DestroyWindow(static_cast<SDL_Window*>(m_window));
+        m_window = nullptr;
     }
-    if (gamepad_inited_) {
+    if (m_gamepad_inited) {
         SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
-        gamepad_inited_ = false;
+        m_gamepad_inited = false;
     }
-    if (video_inited_) {
+    if (m_video_inited) {
         SDL_QuitSubSystem(SDL_INIT_VIDEO);
-        video_inited_ = false;
+        m_video_inited = false;
     }
 #endif
-    should_close_ = true;
-    text_input_enabled_ = false;
-    mouse_mask_ = pressed_mask_ = input_mask_ = last_pressed_scancode_ = InputKeyNone;
-    analog_move_ = Vec2{0.0f, 0.0f};
-    key_down_.fill(0u);
-    text_input_buffer_.clear();
-    pressed_scancodes_.clear();
+    m_should_close = true;
+    m_text_input_enabled = false;
+    m_mouse_mask = m_pressed_mask = m_input_mask = m_last_pressed_scancode = InputKeyNone;
+    m_analog_move = Vec2{0.0f, 0.0f};
+    m_key_down.fill(0u);
+    m_text_input_buffer.clear();
+    m_pressed_scancodes.clear();
 }
 
-bool SDLWindowPlatform::is_key_down(u32 scancode) const noexcept {
-    if (scancode >= key_down_.size()) return false;
-    return key_down_[scancode] != 0u;
+bool SDLWindowPlatform::IsKeyDown(u32 scancode) const noexcept {
+    if (scancode >= m_key_down.size()) return false;
+    return m_key_down[scancode] != 0u;
 }
 
 } // namespace client

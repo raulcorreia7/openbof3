@@ -34,32 +34,32 @@ public:
     CampaignMods(CampaignMods&&) = delete;
     CampaignMods& operator=(CampaignMods&&) = delete;
 
-    [[nodiscard]] bool active() const noexcept { return runtime_ != nullptr; }
-    [[nodiscard]] openbof::modding::ModRuntime* runtime() noexcept { return runtime_.get(); }
-    [[nodiscard]] const openbof::modding::ModRuntime* runtime() const noexcept { return runtime_.get(); }
-    [[nodiscard]] sim::ModOptions* options() noexcept;
+    [[nodiscard]] bool Active() const noexcept { return m_runtime != nullptr; }
+    [[nodiscard]] openbof::modding::ModRuntime* Runtime() noexcept { return m_runtime.get(); }
+    [[nodiscard]] const openbof::modding::ModRuntime* Runtime() const noexcept { return m_runtime.get(); }
+    [[nodiscard]] sim::ModOptions* Options() noexcept;
 
     // Host snapshot with the live active generation overlaid, used to seed a candidate load.
-    [[nodiscard]] sim::ModStateSnapshot candidate_state(const sim::ModStateSnapshot* host);
+    [[nodiscard]] sim::ModStateSnapshot CandidateState(const sim::ModStateSnapshot* host);
 
-    [[nodiscard]] static bool preflight(openbof::modding::ModRuntime* candidate) noexcept;
+    [[nodiscard]] static bool Preflight(openbof::modding::ModRuntime* candidate) noexcept;
 
     using Validate = std::function<std::expected<void, std::string>()>;
-    [[nodiscard]] std::expected<void, std::string> commit(std::unique_ptr<openbof::modding::ModRuntime> candidate,
+    [[nodiscard]] std::expected<void, std::string> Commit(std::unique_ptr<openbof::modding::ModRuntime> candidate,
                                                           CombatFormulas& combat, EncounterPacing& encounters,
                                                           entt::registry::context& ctx, const Validate& validate = {});
 
     // Writes active saves and option values into the host-owned snapshot.
-    void publish_snapshot(sim::ModStateSnapshot& host);
+    void PublishSnapshot(sim::ModStateSnapshot& host);
 
     // Captures active state, unbinds callbacks, erases the options alias, then destroys the runtime.
-    void release(entt::registry::context& ctx, sim::ModStateSnapshot* host) noexcept;
+    void Release(entt::registry::context& ctx, sim::ModStateSnapshot* host) noexcept;
 
 private:
-    void unpublish() noexcept;
-    std::unique_ptr<openbof::modding::ModRuntime> runtime_;
+    void Unpublish() noexcept;
+    std::unique_ptr<openbof::modding::ModRuntime> m_runtime;
     // Declared after runtime_ so destruction unbinds callbacks before releasing their rules.
-    CampaignControl control_;
+    CampaignControl m_control;
 };
 
 } // namespace bof3

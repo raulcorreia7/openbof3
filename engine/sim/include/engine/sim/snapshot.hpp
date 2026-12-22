@@ -27,33 +27,33 @@ struct WorldSnapshotBinary {
     std::vector<byte> bytes;
 };
 
-[[nodiscard]] WorldSnapshotBinary save_world_binary(const entt::registry& registry,
-                                                    const DynamicPodStorage* dyn = nullptr,
-                                                    const ModSaveStore* mod_saves = nullptr);
+[[nodiscard]] WorldSnapshotBinary SaveWorldBinary(const entt::registry& registry,
+                                                  const DynamicPodStorage* dyn = nullptr,
+                                                  const ModSaveStore* mod_saves = nullptr);
 
-[[nodiscard]] bool load_world_binary(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
-                                     ModSaveStore* mod_saves = nullptr);
-
-[[nodiscard]] Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn = nullptr,
-                                  const ModSaveStore* mod_saves = nullptr);
-
-[[nodiscard]] bool load_world_json(entt::registry& registry, StrView json, DynamicPodStorage* dyn = nullptr,
+[[nodiscard]] bool LoadWorldBinary(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
                                    ModSaveStore* mod_saves = nullptr);
 
-[[nodiscard]] bool clone_world(const SimWorld& src, SimWorld& dst);
+[[nodiscard]] Str SaveWorldJson(const entt::registry& registry, const DynamicPodStorage* dyn = nullptr,
+                                const ModSaveStore* mod_saves = nullptr);
+
+[[nodiscard]] bool LoadWorldJson(entt::registry& registry, StrView json, DynamicPodStorage* dyn = nullptr,
+                                 ModSaveStore* mod_saves = nullptr);
+
+[[nodiscard]] bool CloneWorld(const SimWorld& src, SimWorld& dst);
 
 // Zstd-compressed binary snapshot ("SNPZ" envelope; load_world_compressed transparently
 // accepts both compressed "SNPZ" and legacy uncompressed "SNAP" payloads).
-[[nodiscard]] WorldSnapshotBinary save_world_compressed(const entt::registry& registry,
-                                                        const DynamicPodStorage* dyn = nullptr,
-                                                        const ModSaveStore* mod_saves = nullptr, i32 zstd_level = 3);
+[[nodiscard]] WorldSnapshotBinary SaveWorldCompressed(const entt::registry& registry,
+                                                      const DynamicPodStorage* dyn = nullptr,
+                                                      const ModSaveStore* mod_saves = nullptr, i32 zstd_level = 3);
 
-[[nodiscard]] bool load_world_compressed(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
-                                         ModSaveStore* mod_saves = nullptr);
+[[nodiscard]] bool LoadWorldCompressed(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
+                                       ModSaveStore* mod_saves = nullptr);
 
 // Compresses a raw binary snapshot payload into a "SNPZ" envelope (or decompresses it).
-[[nodiscard]] WorldSnapshotBinary compress_snapshot_bytes(ByteSpan raw_snapshot, i32 zstd_level = 3);
-[[nodiscard]] Opt<std::vector<byte>> decompress_snapshot_bytes(ByteSpan data);
+[[nodiscard]] WorldSnapshotBinary CompressSnapshotBytes(ByteSpan raw_snapshot, i32 zstd_level = 3);
+[[nodiscard]] Opt<std::vector<byte>> DecompressSnapshotBytes(ByteSpan data);
 
 struct AsyncSaveStats {
     u64 completed_saves = 0u;
@@ -74,15 +74,15 @@ public:
     AsyncSnapshotSaver(const AsyncSnapshotSaver&) = delete;
     AsyncSnapshotSaver& operator=(const AsyncSnapshotSaver&) = delete;
 
-    void submit(WorldSnapshotBinary raw_snapshot, CompletionCallback on_done, bool async_enabled = true,
+    void Submit(WorldSnapshotBinary raw_snapshot, CompletionCallback on_done, bool async_enabled = true,
                 i32 zstd_level = 3);
-    void wait_all();
-    [[nodiscard]] u64 pending_count() const;
-    [[nodiscard]] AsyncSaveStats stats() const;
+    void WaitAll();
+    [[nodiscard]] u64 PendingCount() const;
+    [[nodiscard]] AsyncSaveStats Stats() const;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace sim

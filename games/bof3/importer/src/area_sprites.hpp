@@ -8,9 +8,9 @@
 
 namespace bof3::importer {
 
-std::array<Opt<u16>, 8> scripted_actors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index);
-void load_battle_party(const CatalogSource& disc, GameContent& content);
-void load_enemy_art(const CatalogSource& disc, GameContent& content);
+std::array<Opt<u16>, 8> ScriptedActors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index);
+void LoadBattleParty(const CatalogSource& disc, GameContent& content);
+void LoadEnemyArt(const CatalogSource& disc, GameContent& content);
 
 struct SpriteLayer {
     u16 actor;
@@ -22,17 +22,17 @@ struct SpriteLayer {
 class AreaSprites {
 public:
     explicit AreaSprites(const bof3::retail::EmiArchive& archive);
-    [[nodiscard]] BattleClip animation(u16 actor_id, usize slot) const;
-    [[nodiscard]] BattleClip layered_animation(Span<const SpriteLayer> layers) const;
-    [[nodiscard]] bool available(u16 actor_id, usize slot) const;
-    [[nodiscard]] sim::RenderImage render(u16 actor_id, usize slot = 0, bool mirror = false, usize frame = 0) const;
+    [[nodiscard]] BattleClip Animation(u16 actor_id, usize slot) const;
+    [[nodiscard]] BattleClip LayeredAnimation(Span<const SpriteLayer> layers) const;
+    [[nodiscard]] bool Available(u16 actor_id, usize slot) const;
+    [[nodiscard]] sim::RenderImage Render(u16 actor_id, usize slot = 0, bool mirror = false, usize frame = 0) const;
 
 private:
-    template <class Draw> auto from_area(u16 actor_id, usize slot, const Draw& draw) const;
-    bof3::retail::ActorTable table;
-    bof3::retail::ScriptTable scripts;
-    bof3::retail::TextureData texture;
-    bof3::retail::PaletteData colors;
+    template <class Draw> auto FromArea(u16 actor_id, usize slot, const Draw& draw) const;
+    bof3::retail::ActorTable m_table;
+    bof3::retail::ScriptTable m_scripts;
+    bof3::retail::TextureData m_texture;
+    bof3::retail::PaletteData m_colors;
 };
 
 } // namespace bof3::importer

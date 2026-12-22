@@ -4,34 +4,34 @@
 namespace core {
 
 MemoryContext::MemoryContext(MemoryContextConfig config) noexcept
-    : frame_arena_(config.frame_reserve_bytes, config.commit_granularity),
-      scene_arena_(VirtualArenaConfig{config.scene_reserve_bytes, config.commit_granularity, "scene", MemTag::Area}),
-      tlsf_pool_(config.tlsf_capacity_bytes, TLSFPool::Deferred{}) {}
+    : m_frame_arena(config.frame_reserve_bytes, config.commit_granularity),
+      m_scene_arena(VirtualArenaConfig{config.scene_reserve_bytes, config.commit_granularity, "scene", MemTag::Area}),
+      m_tlsf_pool(config.tlsf_capacity_bytes, TLSFPool::Deferred{}) {}
 
-void MemoryContext::begin_frame(bool decommit_excess) noexcept {
-    frame_arena_.swap(decommit_excess);
+void MemoryContext::BeginFrame(bool decommit_excess) noexcept {
+    m_frame_arena.swap(decommit_excess);
 }
 
-void MemoryContext::reset_scene(bool decommit_excess) noexcept {
-    scene_arena_.reset(decommit_excess);
-    ++scene_generation_;
+void MemoryContext::ResetScene(bool decommit_excess) noexcept {
+    m_scene_arena.Reset(decommit_excess);
+    ++m_scene_generation;
     ENGINE_LOG_CH_DEBUG(LogChannel::Engine, "scene arena reset");
 }
 
-MemoryTelemetry MemoryContext::telemetry() const noexcept {
+MemoryTelemetry MemoryContext::Telemetry() const noexcept {
     return MemoryTelemetry{
-        frame_arena_.frame_index(),
-        frame_arena_.current().used(),
-        frame_arena_.current().committed(),
-        frame_arena_.current().high_water(),
-        frame_arena_.previous().used(),
-        scene_generation_,
-        scene_arena_.used(),
-        scene_arena_.committed(),
-        scene_arena_.high_water(),
-        tlsf_pool_.used_bytes(),
-        tlsf_pool_.capacity_bytes(),
-        tlsf_pool_.live_blocks(),
+        m_frame_arena.FrameIndex(),
+        m_frame_arena.Current().Used(),
+        m_frame_arena.Current().Committed(),
+        m_frame_arena.Current().HighWater(),
+        m_frame_arena.Previous().Used(),
+        m_scene_generation,
+        m_scene_arena.Used(),
+        m_scene_arena.Committed(),
+        m_scene_arena.HighWater(),
+        m_tlsf_pool.UsedBytes(),
+        m_tlsf_pool.CapacityBytes(),
+        m_tlsf_pool.LiveBlocks(),
     };
 }
 

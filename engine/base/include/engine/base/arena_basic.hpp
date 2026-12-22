@@ -12,204 +12,204 @@
 namespace core {
 
 // Generic zero-vtable linear arena parameterized on a storage policy.
-template <IArenaStorage Storage> class BasicArena {
+template <IArenaStorage StorageT> class BasicArena {
 public:
-    using StorageType = Storage;
-    using Mark = ArenaMark;
+    using StorageType = StorageT;
+    using MarkType = ArenaMark;
 
-    BasicArena() noexcept(std::is_nothrow_default_constructible_v<Storage>)
-        requires std::default_initializable<Storage>
+    BasicArena() noexcept(std::is_nothrow_default_constructible_v<StorageT>)
+        requires std::default_initializable<StorageT>
     = default;
 
     template <class... Args>
         requires(sizeof...(Args) >= 1) && (!std::same_as<std::remove_cvref_t<Args>, BasicArena> && ...) &&
-                std::constructible_from<Storage, Args...>
-    explicit BasicArena(Args&&... args) noexcept(std::is_nothrow_constructible_v<Storage, Args...>)
-        : storage_(std::forward<Args>(args)...) {}
+                std::constructible_from<StorageT, Args...>
+    explicit BasicArena(Args&&... args) noexcept(std::is_nothrow_constructible_v<StorageT, Args...>)
+        : m_storage(std::forward<Args>(args)...) {}
 
     ~BasicArena() = default;
     BasicArena(const BasicArena&) = delete;
     BasicArena& operator=(const BasicArena&) = delete;
 
     BasicArena(BasicArena&& other) noexcept
-        requires std::movable<Storage>
-        : storage_(std::move(other.storage_)) {
-        cursor_.take(other.cursor_);
+        requires std::movable<StorageT>
+        : m_storage(std::move(other.m_storage)) {
+        m_cursor.Take(other.m_cursor);
     }
 
     BasicArena& operator=(BasicArena&& other) noexcept
-        requires std::movable<Storage>
+        requires std::movable<StorageT>
     {
         if (this == &other) return *this;
-        storage_ = std::move(other.storage_);
-        cursor_.take(other.cursor_);
+        m_storage = std::move(other.m_storage);
+        m_cursor.Take(other.m_cursor);
         return *this;
     }
 
-    [[nodiscard]] void* alloc_bytes_no_zero(usize size, usize alignment = kDefaultAlign) noexcept {
-        byte* const base = storage_.data();
-        byte* const ptr = detail::aligned_block(base, storage_.capacity(), cursor_.used, size, alignment);
+    [[nodiscard]] void* AllocBytesNoZero(usize size, usize alignment = kDefaultAlign) noexcept {
+        byte* const base = m_storage.data();
+        byte* const ptr = detail::AlignedBlock(base, m_storage.capacity(), m_cursor.used, size, alignment);
         if (!ptr) return nullptr;
         const usize end = static_cast<usize>(ptr - base) + size;
-        if (!storage_.ensure_committed(end)) return nullptr;
-        asan_unpoison_region(ptr, size);
-        cursor_.advance(end, ptr);
+        if (!m_storage.EnsureCommitted(end)) return nullptr;
+        AsanUnpoisonRegion(ptr, size);
+        m_cursor.Advance(end, ptr);
         return ptr;
     }
 
-    [[nodiscard]] void* alloc_bytes(usize size, usize alignment = kDefaultAlign) noexcept {
-        void* const ptr = alloc_bytes_no_zero(size, alignment);
+    [[nodiscard]] void* AllocBytes(usize size, usize alignment = kDefaultAlign) noexcept {
+        void* const ptr = AllocBytesNoZero(size, alignment);
         if (ptr != nullptr && size > 0) std::memset(ptr, 0, size);
         return ptr;
     }
 
-    [[nodiscard]] void* calloc(usize count, usize elem_size, usize alignment = kDefaultAlign) noexcept {
-        return detail::calloc_bytes(*this, count, elem_size, alignment);
+    [[nodiscard]] void* Calloc(usize count, usize elem_size, usize alignment = kDefaultAlign) noexcept {
+        return detail::CallocBytes(*this, count, elem_size, alignment);
     }
 
-    [[nodiscard]] void* realloc_bytes_no_zero(void* ptr, usize old_size, usize new_size,
-                                              usize alignment = kDefaultAlign) noexcept {
-        return realloc_bytes_impl(ptr, old_size, new_size, alignment, false);
+    [[nodiscard]] void* ReallocBytesNoZero(void* ptr, usize old_size, usize new_size,
+                                           usize alignment = kDefaultAlign) noexcept {
+        return ReallocBytesImpl(ptr, old_size, new_size, alignment, false);
     }
 
-    [[nodiscard]] void* realloc_bytes(void* ptr, usize old_size, usize new_size,
-                                      usize alignment = kDefaultAlign) noexcept {
-        return realloc_bytes_impl(ptr, old_size, new_size, alignment, true);
+    [[nodiscard]] void* ReallocBytes(void* ptr, usize old_size, usize new_size,
+                                     usize alignment = kDefaultAlign) noexcept {
+        return ReallocBytesImpl(ptr, old_size, new_size, alignment, true);
     }
 
-    bool free_last(const void* ptr) noexcept { return cursor_.free_last(storage_.data(), ptr); }
+    bool FreeLast(const void* ptr) noexcept { return m_cursor.FreeLast(m_storage.data(), ptr); }
 
     template <class T>
         requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* alloc(usize count = 1) noexcept {
-        return detail::alloc_typed<T>(*this, count, true);
-    }
-
-    template <class T>
-        requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* alloc_no_zero(usize count = 1) noexcept {
-        return detail::alloc_typed<T>(*this, count, false);
+    [[nodiscard]] T* Alloc(usize count = 1) noexcept {
+        return detail::AllocTyped<T>(*this, count, true);
     }
 
     template <class T>
         requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] MutSpan<T> alloc_span(usize count) noexcept {
-        return detail::alloc_span_typed<T>(*this, count, true);
+    [[nodiscard]] T* AllocNoZero(usize count = 1) noexcept {
+        return detail::AllocTyped<T>(*this, count, false);
     }
 
     template <class T>
         requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] MutSpan<T> alloc_span_no_zero(usize count) noexcept {
-        return detail::alloc_span_typed<T>(*this, count, false);
+    [[nodiscard]] MutSpan<T> AllocSpan(usize count) noexcept {
+        return detail::AllocSpanTyped<T>(*this, count, true);
+    }
+
+    template <class T>
+        requires std::is_trivially_destructible_v<T>
+    [[nodiscard]] MutSpan<T> AllocSpanNoZero(usize count) noexcept {
+        return detail::AllocSpanTyped<T>(*this, count, false);
     }
 
     template <class T>
         requires std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* realloc(T* ptr, usize old_count, usize new_count) noexcept {
-        return detail::realloc_typed<T>(*this, ptr, old_count, new_count, true);
+    [[nodiscard]] T* Realloc(T* ptr, usize old_count, usize new_count) noexcept {
+        return detail::ReallocTyped<T>(*this, ptr, old_count, new_count, true);
     }
 
     template <class T>
         requires std::is_trivially_copyable_v<T> && std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* realloc_no_zero(T* ptr, usize old_count, usize new_count) noexcept {
-        return detail::realloc_typed<T>(*this, ptr, old_count, new_count, false);
+    [[nodiscard]] T* ReallocNoZero(T* ptr, usize old_count, usize new_count) noexcept {
+        return detail::ReallocTyped<T>(*this, ptr, old_count, new_count, false);
     }
 
     template <class T, class... Args>
         requires std::is_trivially_destructible_v<T> && std::constructible_from<T, Args...>
-    [[nodiscard]] T* make(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
-        return detail::make_in<T>(*this, std::forward<Args>(args)...);
+    [[nodiscard]] T* Make(Args&&... args) noexcept(std::is_nothrow_constructible_v<T, Args...>) {
+        return detail::MakeIn<T>(*this, std::forward<Args>(args)...);
     }
 
     template <class T>
         requires std::is_trivially_copyable_v<std::remove_const_t<T>> &&
                  std::is_trivially_destructible_v<std::remove_const_t<T>>
-    [[nodiscard]] MutSpan<std::remove_const_t<T>> clone(std::span<T> src) noexcept {
-        return detail::clone_span(*this, src);
+    [[nodiscard]] MutSpan<std::remove_const_t<T>> Clone(std::span<T> src) noexcept {
+        return detail::CloneSpan(*this, src);
     }
 
-    [[nodiscard]] ZStrView dup_string(StrView text) noexcept { return detail::dup_string_into(*this, text); }
-    [[nodiscard]] ArenaMark mark() const noexcept { return cursor_.mark(); }
-    [[nodiscard]] bool owns(const void* ptr) const noexcept {
-        return detail::contains(storage_.data(), storage_.capacity(), ptr);
+    [[nodiscard]] ZStrView DupString(StrView text) noexcept { return detail::DupStringInto(*this, text); }
+    [[nodiscard]] ArenaMark Mark() const noexcept { return m_cursor.Mark(); }
+    [[nodiscard]] bool Owns(const void* ptr) const noexcept {
+        return detail::Contains(m_storage.data(), m_storage.capacity(), ptr);
     }
-    void rewind(ArenaMark saved) noexcept { cursor_.rewind(storage_.data(), saved); }
-    void reset(bool decommit_excess = Storage::kDefaultDecommit) noexcept {
-        cursor_.reset(storage_.data());
-        storage_.on_reset(decommit_excess);
+    void Rewind(ArenaMark saved) noexcept { m_cursor.Rewind(m_storage.data(), saved); }
+    void Reset(bool decommit_excess = StorageT::kDefaultDecommit) noexcept {
+        m_cursor.Reset(m_storage.data());
+        m_storage.OnReset(decommit_excess);
     }
 
-    [[nodiscard]] usize used() const noexcept { return cursor_.used; }
-    [[nodiscard]] usize size() const noexcept { return cursor_.used; }
-    [[nodiscard]] bool empty() const noexcept { return cursor_.used == 0u; }
-    [[nodiscard]] usize capacity() const noexcept { return storage_.capacity(); }
-    [[nodiscard]] usize max_size() const noexcept { return storage_.capacity(); }
-    [[nodiscard]] usize remaining() const noexcept { return storage_.capacity() - cursor_.used; }
-    [[nodiscard]] usize high_water() const noexcept { return cursor_.peak; }
-    void clear() noexcept { reset(); }
-    [[nodiscard]] Storage& storage() noexcept { return storage_; }
-    [[nodiscard]] const Storage& storage() const noexcept { return storage_; }
+    [[nodiscard]] usize Used() const noexcept { return m_cursor.used; }
+    [[nodiscard]] usize size() const noexcept { return m_cursor.used; }
+    [[nodiscard]] bool empty() const noexcept { return m_cursor.used == 0u; }
+    [[nodiscard]] usize capacity() const noexcept { return m_storage.capacity(); }
+    [[nodiscard]] usize MaxSize() const noexcept { return m_storage.capacity(); }
+    [[nodiscard]] usize Remaining() const noexcept { return m_storage.capacity() - m_cursor.used; }
+    [[nodiscard]] usize HighWater() const noexcept { return m_cursor.peak; }
+    void clear() noexcept { Reset(); }
+    [[nodiscard]] StorageT& Storage() noexcept { return m_storage; }
+    [[nodiscard]] const StorageT& Storage() const noexcept { return m_storage; }
 
-    [[nodiscard]] usize committed() const noexcept
-        requires requires(const Storage& s) { s.committed(); }
+    [[nodiscard]] usize Committed() const noexcept
+        requires requires(const StorageT& s) { s.Committed(); }
     {
-        return storage_.committed();
+        return m_storage.Committed();
     }
-    [[nodiscard]] usize reserved() const noexcept
-        requires requires(const Storage& s) { s.reserved(); }
+    [[nodiscard]] usize Reserved() const noexcept
+        requires requires(const StorageT& s) { s.Reserved(); }
     {
-        return storage_.reserved();
+        return m_storage.Reserved();
     }
-    [[nodiscard]] cstr debug_name() const noexcept
-        requires requires(const Storage& s) { s.debug_name(); }
+    [[nodiscard]] cstr DebugName() const noexcept
+        requires requires(const StorageT& s) { s.DebugName(); }
     {
-        return storage_.debug_name();
+        return m_storage.DebugName();
     }
-    [[nodiscard]] MemTag tag() const noexcept
-        requires requires(const Storage& s) { s.tag(); }
+    [[nodiscard]] MemTag Tag() const noexcept
+        requires requires(const StorageT& s) { s.Tag(); }
     {
-        return storage_.tag();
+        return m_storage.Tag();
     }
 
 private:
-    [[nodiscard]] void* realloc_in_place(byte* base, void* ptr, usize ptr_off, usize old_size, usize new_size,
-                                         bool zero_tail) noexcept {
+    [[nodiscard]] void* ReallocInPlace(byte* base, void* ptr, usize ptr_off, usize old_size, usize new_size,
+                                       bool zero_tail) noexcept {
         if (new_size <= old_size) {
-            asan_poison_region(base + ptr_off + new_size, old_size - new_size);
-            cursor_.used = ptr_off + new_size;
+            AsanPoisonRegion(base + ptr_off + new_size, old_size - new_size);
+            m_cursor.used = ptr_off + new_size;
             return ptr;
         }
-        if (new_size > storage_.capacity() - ptr_off) return nullptr;
+        if (new_size > m_storage.capacity() - ptr_off) return nullptr;
         const usize new_end = ptr_off + new_size;
-        if (!storage_.ensure_committed(new_end)) return nullptr;
+        if (!m_storage.EnsureCommitted(new_end)) return nullptr;
         byte* const tail = base + ptr_off + old_size;
         const usize grow_bytes = new_size - old_size;
-        asan_unpoison_region(tail, grow_bytes);
+        AsanUnpoisonRegion(tail, grow_bytes);
         if (zero_tail) std::memset(tail, 0, grow_bytes);
-        cursor_.advance(new_end, ptr);
+        m_cursor.Advance(new_end, ptr);
         return ptr;
     }
 
-    [[nodiscard]] void* realloc_bytes_impl(void* ptr, usize old_size, usize new_size, usize alignment,
-                                           bool zero_tail) noexcept {
-        if (!is_power_of_two(alignment)) return nullptr;
+    [[nodiscard]] void* ReallocBytesImpl(void* ptr, usize old_size, usize new_size, usize alignment,
+                                         bool zero_tail) noexcept {
+        if (!IsPowerOfTwo(alignment)) return nullptr;
         if (new_size == 0) {
-            free_last(ptr);
+            FreeLast(ptr);
             return nullptr;
         }
         if (ptr == nullptr) {
-            return zero_tail ? alloc_bytes(new_size, alignment) : alloc_bytes_no_zero(new_size, alignment);
+            return zero_tail ? AllocBytes(new_size, alignment) : AllocBytesNoZero(new_size, alignment);
         }
 
-        byte* const base = storage_.data();
+        byte* const base = m_storage.data();
         usize ptr_off = 0;
-        if (detail::is_last_alloc_tail(cursor_, base, ptr, old_size, alignment, ptr_off)) {
-            return realloc_in_place(base, ptr, ptr_off, old_size, new_size, zero_tail);
+        if (detail::IsLastAllocTail(m_cursor, base, ptr, old_size, alignment, ptr_off)) {
+            return ReallocInPlace(base, ptr, ptr_off, old_size, new_size, zero_tail);
         }
 
         if (new_size <= old_size && (reinterpret_cast<uptr>(ptr) & (alignment - 1u)) == 0u) return ptr;
 
-        void* const fresh = alloc_bytes_no_zero(new_size, alignment);
+        void* const fresh = AllocBytesNoZero(new_size, alignment);
         if (!fresh) return nullptr;
         const usize copy_bytes = std::min(old_size, new_size);
         if (copy_bytes > 0) std::memcpy(fresh, ptr, copy_bytes);
@@ -219,8 +219,8 @@ private:
         return fresh;
     }
 
-    Storage storage_;
-    detail::ArenaCursor cursor_;
+    StorageT m_storage;
+    detail::ArenaCursor m_cursor;
 };
 
 using LinearArena = BasicArena<BorrowedStorage>;
@@ -232,15 +232,15 @@ template <class Arena>
     requires IArena<Arena>
 class ArenaScope {
 public:
-    explicit ArenaScope(Arena& arena) noexcept : arena_(arena), mark_(arena.mark()) {}
-    ~ArenaScope() noexcept { arena_.rewind(mark_); }
+    explicit ArenaScope(Arena& arena) noexcept : m_arena(arena), m_mark(arena.Mark()) {}
+    ~ArenaScope() noexcept { m_arena.Rewind(m_mark); }
 
     ArenaScope(const ArenaScope&) = delete;
     ArenaScope& operator=(const ArenaScope&) = delete;
 
 private:
-    Arena& arena_;
-    ArenaMark mark_;
+    Arena& m_arena;
+    ArenaMark m_mark;
 };
 
 } // namespace core

@@ -31,9 +31,9 @@ struct CellWalk {
     };
 
     Facing (*choose)(Facing, i32, i32, Terrain) = [](Facing start, i32 height, i32 limit, Terrain terrain) {
-        constexpr auto directions = static_cast<u32>(Facing::None);
-        for (u32 i = 0; i < directions; ++i) {
-            const auto next = static_cast<Facing>((static_cast<u32>(start) + i) % directions);
+        constexpr auto kDirections = static_cast<u32>(Facing::None);
+        for (u32 i = 0; i < kDirections; ++i) {
+            const auto next = static_cast<Facing>((static_cast<u32>(start) + i) % kDirections);
             if (terrain.open(next)) return next;
         }
         auto best = start;
@@ -81,9 +81,9 @@ struct CellWalk {
         const auto speed = i64{velocity} - gravity;
         return Fall{static_cast<Facing>(next), height + speed, speed};
     };
-    [[nodiscard]] bool below_exit(i32 floor, i32 height) const noexcept { return i64{floor} - height >= exit_depth; }
+    [[nodiscard]] bool BelowExit(i32 floor, i32 height) const noexcept { return i64{floor} - height >= exit_depth; }
 
-    [[nodiscard]] bool valid() const noexcept { return choose && ledge && spin; }
+    [[nodiscard]] bool Valid() const noexcept { return choose && ledge && spin; }
 };
 
 } // namespace bof3

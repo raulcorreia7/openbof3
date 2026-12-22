@@ -36,22 +36,22 @@ public:
     NavMesh(NavMesh&&) noexcept;
     NavMesh& operator=(NavMesh&&) noexcept;
 
-    [[nodiscard]] static cstr backend_name() noexcept;
+    [[nodiscard]] static cstr BackendName() noexcept;
 
     // Builds a navigable mesh from world-space triangles (indices.size() % 3 == 0).
-    [[nodiscard]] bool build_from_triangles(Span<const Vec3> vertices, Span<const u32> indices,
-                                            const NavMeshConfig& cfg = {});
-    [[nodiscard]] bool valid() const noexcept;
+    [[nodiscard]] bool BuildFromTriangles(Span<const Vec3> vertices, Span<const u32> indices,
+                                          const NavMeshConfig& cfg = {});
+    [[nodiscard]] bool Valid() const noexcept;
 
     // Finds the closest navigable point within half_extents around `position`.
-    [[nodiscard]] Opt<Vec3> find_nearest_point(Vec3 position, Vec3 half_extents = {2.0f, 4.0f, 2.0f}) const;
+    [[nodiscard]] Opt<Vec3> FindNearestPoint(Vec3 position, Vec3 half_extents = {2.0f, 4.0f, 2.0f}) const;
 
     // Finds a straight-line corridor path from `start` to `end`.
-    [[nodiscard]] NavPath find_path(Vec3 start, Vec3 end, Vec3 half_extents = {2.0f, 4.0f, 2.0f}) const;
+    [[nodiscard]] NavPath FindPath(Vec3 start, Vec3 end, Vec3 half_extents = {2.0f, 4.0f, 2.0f}) const;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace sim

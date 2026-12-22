@@ -29,47 +29,47 @@ using namespace core::literals;
 
 namespace fs = std::filesystem;
 
-Options parse_vec(std::vector<Str> args) {
+Options ParseVec(std::vector<Str> args) {
     std::vector<char*> argv;
     argv.reserve(args.size());
     for (Str& s : args) argv.push_back(s.data());
-    return parse_options(static_cast<int>(argv.size()), argv.data());
+    return ParseOptions(static_cast<int>(argv.size()), argv.data());
 }
 
-void write_text_file(const fs::path& path, StrView text) {
+void WriteTextFile(const fs::path& path, StrView text) {
     fs::create_directories(path.parent_path());
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
-class SimpleMount final : public io::mount {
+class SimpleMount final : public io::Mount {
 public:
-    explicit SimpleMount(Str path, Str data) : path_(std::move(path)), data_(std::move(data)) {}
+    explicit SimpleMount(Str path, Str data) : m_path(std::move(path)), m_data(std::move(data)) {}
 
-    std::expected<io::entry_info, io::vfs_error> stat(std::string_view path) const override {
-        if (path == path_) return io::entry_info{data_.size(), false};
-        return std::unexpected(io::vfs_error::not_found);
+    std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override {
+        if (path == m_path) return io::EntryInfo{m_data.size(), false};
+        return std::unexpected(io::VfsError::NotFound);
     }
 
-    std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open(std::string_view path) const override {
-        if (path != path_) return std::unexpected(io::vfs_error::not_found);
-        std::vector<byte> bytes(data_.size());
-        for (usize i = 0u; i < data_.size(); ++i) bytes[i] = static_cast<byte>(data_[i]);
-        return std::make_unique<io::memory_source>(std::move(bytes));
+    std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(std::string_view path) const override {
+        if (path != m_path) return std::unexpected(io::VfsError::NotFound);
+        std::vector<byte> bytes(m_data.size());
+        for (usize i = 0u; i < m_data.size(); ++i) bytes[i] = static_cast<byte>(m_data[i]);
+        return std::make_unique<io::MemorySource>(std::move(bytes));
     }
 
-    std::expected<std::vector<io::dir_entry>, io::vfs_error> list(std::string_view) const override {
-        return std::vector<io::dir_entry>{};
+    std::expected<std::vector<io::DirEntry>, io::VfsError> List(std::string_view) const override {
+        return std::vector<io::DirEntry>{};
     }
 
 private:
-    Str path_;
-    Str data_;
+    Str m_path;
+    Str m_data;
 };
 
 TEST_CASE("dev_overlay: CLI options parse dev-mode, shader-dir, asset-dir, and reject vanilla conflict") {
-    const Options dev = parse_vec({"openbof", "--standalone", "--game", "dummy.so", "--dev-mode", "--shader-dir",
-                                   "/tmp/sh", "--asset-dir", "/tmp/a1", "--asset-dir", "/tmp/a2"});
+    const Options dev = ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--dev-mode", "--shader-dir",
+                                  "/tmp/sh", "--asset-dir", "/tmp/a1", "--asset-dir", "/tmp/a2"});
     CHECK(dev.dev_mode);
     CHECK(dev.log_level == "debug");
     CHECK(dev.shader_dir == "/tmp/sh");
@@ -78,13 +78,13 @@ TEST_CASE("dev_overlay: CLI options parse dev-mode, shader-dir, asset-dir, and r
     CHECK(dev.asset_dirs[1] == "/tmp/a2");
 
     const Options explicit_lvl =
-        parse_vec({"openbof", "--standalone", "--game", "dummy.so", "--dev-mode", "--log-level", "warn"});
+        ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--dev-mode", "--log-level", "warn"});
     CHECK(explicit_lvl.log_level == "warn");
 
     bool rejected = false;
     Str message;
     try {
-        (void)parse_vec({"openbof", "--standalone", "--game", "dummy.so", "--dev-mode", "--vanilla"});
+        (void)ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--dev-mode", "--vanilla"});
     } catch (const std::invalid_argument& e) {
         rejected = true;
         message = e.what();
@@ -92,24 +92,24 @@ TEST_CASE("dev_overlay: CLI options parse dev-mode, shader-dir, asset-dir, and r
     CHECK(rejected);
     CHECK(message.contains("--dev-mode is incompatible with --vanilla"));
 
-    const Command c_dev = parse_command("dev inspect memory");
+    const Command c_dev = ParseCommand("dev inspect memory");
     CHECK(c_dev.dev_command == "inspect memory");
     CHECK(c_dev.frames == 0u);
-    CHECK(parse_command("dev").dev_command == "help");
-    CHECK(parse_command("dev_overlay 1").input.pressed_mask == InputKeyDevOverlay);
-    CHECK(parse_command("dev_console 1").input.pressed_mask == InputKeyDevConsole);
+    CHECK(ParseCommand("dev").dev_command == "help");
+    CHECK(ParseCommand("dev_overlay 1").input.pressed_mask == InputKeyDevOverlay);
+    CHECK(ParseCommand("dev_console 1").input.pressed_mask == InputKeyDevConsole);
 }
 
 TEST_CASE("dev_overlay: coordinator commands, input consumption, and overlay reclaim") {
     JobSystem jobs{2};
     io::AsyncVFS vfs{jobs};
-    vfs.add_mount(std::make_shared<SimpleMount>("data/test.txt", "payload"), 0);
+    vfs.AddMount(std::make_shared<SimpleMount>("data/test.txt", "payload"), 0);
     AssetSystem assets{vfs};
-    const AssetHandle handle = assets.request("test_asset"_id, "data/test.txt", kFormatUtf8);
-    REQUIRE(assets.wait(handle));
+    const AssetHandle handle = assets.Request("test_asset"_id, "data/test.txt", kFormatUtf8);
+    REQUIRE(assets.Wait(handle));
 
     SimWorld world;
-    const entt::entity e = world.registry().create();
+    const entt::entity e = world.Registry().create();
     bool paused = false;
     bool quit = false;
     u32 stepped = 0u;
@@ -123,56 +123,56 @@ TEST_CASE("dev_overlay: coordinator commands, input consumption, and overlay rec
     ctx.request_quit = &quit;
     ctx.trigger_mod_reload = [&] { ++mod_reloads; };
     ctx.request_step_frames = [&](u32 n) { stepped += n; };
-    overlay.initialize(std::move(ctx), {}, {}, false);
+    overlay.Initialize(std::move(ctx), {}, {}, false);
 
-    CHECK(overlay.execute_command("help").contains("reload"));
-    CHECK(overlay.execute_command("inspect memory").contains("memory"));
-    CHECK(overlay.inspector().tab() == DevInspectorTab::Memory);
-    CHECK(overlay.execute_command("memory").contains("assets=1"));
-    CHECK(overlay.execute_command("entities").contains("entities=1"));
-    CHECK(overlay.execute_command("entity " + std::to_string(entt::to_integral(e))).contains("entity #"));
-    CHECK(overlay.execute_command("reload assets").contains("1"));
-    CHECK(assets.invalidation_count() == 1u);
-    CHECK(overlay.execute_command("reload mods").contains("mods"));
+    CHECK(overlay.ExecuteCommand("help").contains("reload"));
+    CHECK(overlay.ExecuteCommand("inspect memory").contains("memory"));
+    CHECK(overlay.Inspector().Tab() == DevInspectorTab::Memory);
+    CHECK(overlay.ExecuteCommand("memory").contains("assets=1"));
+    CHECK(overlay.ExecuteCommand("entities").contains("entities=1"));
+    CHECK(overlay.ExecuteCommand("entity " + std::to_string(entt::to_integral(e))).contains("entity #"));
+    CHECK(overlay.ExecuteCommand("reload assets").contains("1"));
+    CHECK(assets.InvalidationCount() == 1u);
+    CHECK(overlay.ExecuteCommand("reload mods").contains("mods"));
     CHECK(mod_reloads == 1u);
-    CHECK(overlay.execute_command("pause") == "paused");
+    CHECK(overlay.ExecuteCommand("pause") == "paused");
     CHECK(paused);
-    CHECK(overlay.execute_command("step 3") == "step 3");
+    CHECK(overlay.ExecuteCommand("step 3") == "step 3");
     CHECK(stepped == 3u);
-    CHECK(overlay.execute_command("resume") == "resumed");
+    CHECK(overlay.ExecuteCommand("resume") == "resumed");
     CHECK_FALSE(paused);
-    CHECK(overlay.execute_command("status").contains("tab=memory"));
-    CHECK(overlay.execute_command("quit") == "quitting");
+    CHECK(overlay.ExecuteCommand("status").contains("tab=memory"));
+    CHECK(overlay.ExecuteCommand("quit") == "quitting");
     CHECK(quit);
 
     // Input consumption clears gameplay bits while console is open.
     InputSnapshot in{};
     in.pressed_mask = InputKeyDevConsole | InputKeyConfirm;
     in.held_mask = InputKeyRight;
-    overlay.consume_input(in);
-    CHECK(overlay.console_open());
+    overlay.ConsumeInput(in);
+    CHECK(overlay.ConsoleOpen());
     CHECK(in.pressed_mask == 0u);
     CHECK(in.held_mask == 0u);
 
     RenderFrameOutput frame;
-    overlay.record_frame(16.6, 1u, frame);
-    overlay.draw(frame, 1280u, 720u);
+    overlay.RecordFrame(16.6, 1u, frame);
+    overlay.Draw(frame, 1280u, 720u);
     CHECK_FALSE(frame.quads.empty());
     CHECK_FALSE(frame.labels.empty());
-    overlay.reclaim(frame);
+    overlay.Reclaim(frame);
     CHECK(frame.quads.empty());
     CHECK(frame.labels.empty());
 
-    overlay.shutdown();
-    assets.release(handle);
+    overlay.Shutdown();
+    assets.Release(handle);
 }
 
 TEST_CASE("dev_overlay: renderer shader override and atomic rollback on broken GLSL") {
-    if (rhi::Device::backend() != rhi::RHIBackendKind::SDLGPU) {
+    if (rhi::Device::Backend() != rhi::RHIBackendKind::SDLGPU) {
         return;
     }
     fixtures::TemporaryDirectory temp;
-    const fs::path shader_dir = temp.path() / "shaders";
+    const fs::path shader_dir = temp.Path() / "shaders";
     const fs::path frag_path = shader_dir / "scene.frag";
 
     constexpr StrView kValidFrag = R"(#version 450
@@ -188,10 +188,10 @@ void main() {
 void main() { THIS_IS_NOT_VALID_GLSL
 )";
 
-    write_text_file(frag_path, kValidFrag);
+    WriteTextFile(frag_path, kValidFrag);
     JobSystem jobs{2u};
     Renderer renderer;
-    REQUIRE(renderer.open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str(), &jobs));
+    REQUIRE(renderer.Open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str(), &jobs));
 
     RenderFrameOutput frame;
     RenderQuad2D q{};
@@ -201,23 +201,23 @@ void main() { THIS_IS_NOT_VALID_GLSL
     q.h = 0.5f;
     q.rgba = Vec4{0.2f, 0.8f, 0.3f, 1.0f};
     frame.quads.push_back(q);
-    REQUIRE(renderer.draw(frame, 64u, 64u));
-    CHECK(renderer.shader_reload_count() == 0u);
-    CHECK(renderer.last_shader_error().empty());
+    REQUIRE(renderer.Draw(frame, 64u, 64u));
+    CHECK(renderer.ShaderReloadCount() == 0u);
+    CHECK(renderer.LastShaderError().empty());
 
     // Broken GLSL must fail atomically and leave existing pipelines working.
-    write_text_file(frag_path, kBrokenFrag);
-    CHECK_FALSE(renderer.reload_shaders());
-    CHECK(renderer.shader_reload_count() == 0u);
-    CHECK_FALSE(renderer.last_shader_error().empty());
-    CHECK(renderer.draw(frame, 64u, 64u));
+    WriteTextFile(frag_path, kBrokenFrag);
+    CHECK_FALSE(renderer.ReloadShaders());
+    CHECK(renderer.ShaderReloadCount() == 0u);
+    CHECK_FALSE(renderer.LastShaderError().empty());
+    CHECK(renderer.Draw(frame, 64u, 64u));
 
     // Restoring valid GLSL succeeds and bumps reload count.
-    write_text_file(frag_path, kValidFrag);
-    REQUIRE(renderer.reload_shaders());
-    CHECK(renderer.shader_reload_count() == 1u);
-    CHECK(renderer.last_shader_error().empty());
-    CHECK(renderer.draw(frame, 64u, 64u));
+    WriteTextFile(frag_path, kValidFrag);
+    REQUIRE(renderer.ReloadShaders());
+    CHECK(renderer.ShaderReloadCount() == 1u);
+    CHECK(renderer.LastShaderError().empty());
+    CHECK(renderer.Draw(frame, 64u, 64u));
 }
 
 } // namespace

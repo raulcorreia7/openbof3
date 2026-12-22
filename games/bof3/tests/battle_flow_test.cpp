@@ -143,30 +143,30 @@ struct Reads {
     unsigned pad_pressed{};
 };
 
-void add(State& s, Act kind, u64 a = 0, u64 b = 0, u64 c = 0, u64 d = 0) {
+void Add(State& s, Act kind, u64 a = 0, u64 b = 0, u64 c = 0, u64 d = 0) {
     s.log.push_back({kind, a, b, c, d});
 }
 
-bool slot_blocked(const State& s, u64 slot) {
+bool SlotBlocked(const State& s, u64 slot) {
     if (slot >= s.members.size()) return true;
     const auto& member = s.members[slot];
     return !member.in_use || (member.status & kStatusKo) != 0u;
 }
 
-void provider_select_work(State& s, unsigned index) {
+void ProviderSelectWork(State& s, unsigned index) {
     s.selected_work = static_cast<u8>(index);
-    add(s, Act::SelectWork, index);
+    Add(s, Act::SelectWork, index);
 }
 
-void provider_egg_restore(State& s, unsigned index) {
+void ProviderEggRestore(State& s, unsigned index) {
     auto& member = s.members[index];
     member.hp = member.stats_max_hp;
     member.ap = member.stats_max_ap;
     member.willpower = member.stats_willpower;
-    add(s, Act::EggRestore, index);
+    Add(s, Act::EggRestore, index);
 }
 
-void provider_cure_status(State& s, unsigned index, unsigned mask) {
+void ProviderCureStatus(State& s, unsigned index, unsigned mask) {
     u16 status = s.members[index].status;
     if ((mask & kStatusKo) != 0u) status &= static_cast<u16>(~kStatusKo);
     if ((mask & kStatusPoisoned) != 0u) status &= static_cast<u16>(~kStatusPoisoned);
@@ -181,81 +181,81 @@ void provider_cure_status(State& s, unsigned index, unsigned mask) {
         status &= static_cast<u16>(~kStatusConfused);
     }
     s.members[index].status = status;
-    add(s, Act::Cure, index, mask);
+    Add(s, Act::Cure, index, mask);
 }
 
-void provider_palette_free(State& s, unsigned index) {
-    add(s, Act::PaletteFree, index);
+void ProviderPaletteFree(State& s, unsigned index) {
+    Add(s, Act::PaletteFree, index);
 }
 
-void provider_restore_queued_item(State& s, unsigned index) {
-    add(s, Act::RestoreQueuedItem, index);
+void ProviderRestoreQueuedItem(State& s, unsigned index) {
+    Add(s, Act::RestoreQueuedItem, index);
 }
 
-void provider_mark_form_playing(State& s, unsigned index) {
+void ProviderMarkFormPlaying(State& s, unsigned index) {
     s.members[index].damage_flags |= kDamageFormPlaying;
 }
 
-void provider_clear_queued_forms(State& s) {
+void ProviderClearQueuedForms(State& s) {
     for (bool& queued : s.templates_queued) queued = false;
-    add(s, Act::ClearQueuedForms);
+    Add(s, Act::ClearQueuedForms);
 }
 
-void provider_alloc_effect(State& s, unsigned index, unsigned effect_id) {
-    add(s, Act::AllocEffect, index, effect_id);
+void ProviderAllocEffect(State& s, unsigned index, unsigned effect_id) {
+    Add(s, Act::AllocEffect, index, effect_id);
 }
 
-void provider_stop_sequences(State& s) {
-    add(s, Act::StopSequences);
+void ProviderStopSequences(State& s) {
+    Add(s, Act::StopSequences);
 }
 
-void provider_play_sequence(State& s, unsigned slot, unsigned sequence, unsigned volume, unsigned pan) {
-    add(s, Act::PlaySequence, slot, sequence, volume, pan);
+void ProviderPlaySequence(State& s, unsigned slot, unsigned sequence, unsigned volume, unsigned pan) {
+    Add(s, Act::PlaySequence, slot, sequence, volume, pan);
 }
 
-void provider_open_panel(State& s) {
-    add(s, Act::OpenPanel);
+void ProviderOpenPanel(State& s) {
+    Add(s, Act::OpenPanel);
 }
 
-void provider_play_victory_se(State& s) {
-    add(s, Act::PlayVictorySe);
+void ProviderPlayVictorySe(State& s) {
+    Add(s, Act::PlayVictorySe);
 }
 
-void provider_set_defeat_message(State& s) {
-    add(s, Act::SetDefeatMessage);
+void ProviderSetDefeatMessage(State& s) {
+    Add(s, Act::SetDefeatMessage);
 }
 
-void provider_choose_ending(State& s) {
+void ProviderChooseEnding(State& s) {
     s.ending_hook_called = true;
-    add(s, Act::ChooseEnding);
+    Add(s, Act::ChooseEnding);
 }
 
-void provider_set_bank_layout(State& s, unsigned layout) {
+void ProviderSetBankLayout(State& s, unsigned layout) {
     s.bank_layout = static_cast<u8>(layout);
-    add(s, Act::SetBankLayout, layout);
+    Add(s, Act::SetBankLayout, layout);
 }
 
-void provider_load_archive(State& s, unsigned archive) {
-    add(s, Act::LoadArchive, archive);
+void ProviderLoadArchive(State& s, unsigned archive) {
+    Add(s, Act::LoadArchive, archive);
 }
 
-void provider_restage_script(State& s, unsigned index) {
+void ProviderRestageScript(State& s, unsigned index) {
     s.selected_work = static_cast<u8>(index);
     const auto& member = s.members[index];
-    add(s, Act::RestageScript, index, member.script_pc, member.script_record);
+    Add(s, Act::RestageScript, index, member.script_pc, member.script_record);
 }
 
-void provider_load_party_family(State& s) {
-    add(s, Act::LoadPartyFamily, s.emi_loaded_index & 0x7Fu);
+void ProviderLoadPartyFamily(State& s) {
+    Add(s, Act::LoadPartyFamily, s.emi_loaded_index & 0x7Fu);
 }
 
-void provider_reload_area_archive(State& s) {
+void ProviderReloadAreaArchive(State& s) {
     s.emi_stream_flags |= 0x20u;
-    add(s, Act::ReloadAreaArchive, s.area_id);
+    Add(s, Act::ReloadAreaArchive, s.area_id);
 }
 
-void provider_save_member_stats(State& s, unsigned index) {
-    add(s, Act::SaveMemberStats, index);
+void ProviderSaveMemberStats(State& s, unsigned index) {
+    Add(s, Act::SaveMemberStats, index);
     if (index >= s.members.size()) return;
     auto& member = s.members[index];
     if (!member.in_use) return;
@@ -269,20 +269,20 @@ void provider_save_member_stats(State& s, unsigned index) {
     s.chars[rec].status = flags;
 }
 
-void provider_reset_panel_tasks(State& s) {
-    add(s, Act::ResetPanelTasks);
+void ProviderResetPanelTasks(State& s) {
+    Add(s, Act::ResetPanelTasks);
 }
 
-void provider_load_field_text_archive(State& s) {
-    add(s, Act::LoadFieldTextArchive);
+void ProviderLoadFieldTextArchive(State& s) {
+    Add(s, Act::LoadFieldTextArchive);
 }
 
-void provider_end_hook(State& s) {
+void ProviderEndHook(State& s) {
     s.end_hook_called = true;
-    add(s, Act::EndHook);
+    Add(s, Act::EndHook);
 }
 
-void provider_restore_bgm(State& s, unsigned action, unsigned stream_flags) {
+void ProviderRestoreBgm(State& s, unsigned action, unsigned stream_flags) {
     if (action >= s.tracks.size()) return;
     u8 sep = s.tracks[action].sep;
     u8 base = s.emi_stream_flags;
@@ -292,19 +292,19 @@ void provider_restore_bgm(State& s, unsigned action, unsigned stream_flags) {
     s.pending_seq = seq;
     s.emi_stream_flags = static_cast<u8>(base | stream_flags);
     s.step_counter = bank;
-    add(s, Act::RestoreBgm, action, stream_flags, bank);
+    Add(s, Act::RestoreBgm, action, stream_flags, bank);
 }
 
-void provider_clear_enemies(State& s) {
-    add(s, Act::ClearEnemies);
+void ProviderClearEnemies(State& s) {
+    Add(s, Act::ClearEnemies);
 }
 
-void provider_clear_effects(State& s) {
-    add(s, Act::ClearEffects);
+void ProviderClearEffects(State& s) {
+    Add(s, Act::ClearEffects);
 }
 
-void provider_recover_ko(State& s, unsigned index, unsigned hp, unsigned willpower, unsigned fatigue) {
-    add(s, Act::RecoverKo, index, hp, willpower, fatigue);
+void ProviderRecoverKo(State& s, unsigned index, unsigned hp, unsigned willpower, unsigned fatigue) {
+    Add(s, Act::RecoverKo, index, hp, willpower, fatigue);
     if (index >= s.members.size()) return;
     unsigned rec = s.members[index].character_index;
     if (rec >= s.chars.size()) return;
@@ -316,8 +316,8 @@ void provider_recover_ko(State& s, unsigned index, unsigned hp, unsigned willpow
     s.chars[rec].rebuilds += 1u;
 }
 
-void provider_copy_members(State& s) {
-    add(s, Act::CopyMembers);
+void ProviderCopyMembers(State& s) {
+    Add(s, Act::CopyMembers);
     for (usize i = 0; i < s.party_count && i < s.members.size(); ++i) {
         auto& member = s.members[i];
         unsigned rec = member.character_index;
@@ -333,106 +333,106 @@ struct MockBoundary {
     State& s;
     Reads* reads{};
 
-    [[nodiscard]] u64 party_count() const noexcept { return s.party_count; }
-    [[nodiscard]] u64 selection() const noexcept { return s.selection; }
-    [[nodiscard]] u8 step() const noexcept { return s.phase_step; }
-    [[nodiscard]] u8 substep() const noexcept { return s.phase_substep; }
-    [[nodiscard]] u8 options() const noexcept { return s.options; }
-    [[nodiscard]] u8 result() const noexcept { return s.result; }
-    [[nodiscard]] bool encounter_random() const noexcept { return s.encounter == 0u; }
-    [[nodiscard]] bool emi_ready() const noexcept {
+    [[nodiscard]] u64 PartyCount() const noexcept { return s.party_count; }
+    [[nodiscard]] u64 Selection() const noexcept { return s.selection; }
+    [[nodiscard]] u8 Step() const noexcept { return s.phase_step; }
+    [[nodiscard]] u8 Substep() const noexcept { return s.phase_substep; }
+    [[nodiscard]] u8 Options() const noexcept { return s.options; }
+    [[nodiscard]] u8 Result() const noexcept { return s.result; }
+    [[nodiscard]] bool EncounterRandom() const noexcept { return s.encounter == 0u; }
+    [[nodiscard]] bool EmiReady() const noexcept {
         if (reads) reads->emi_ready += 1u;
         return s.emi_ready != 0u;
     }
-    [[nodiscard]] bool pad_pressed() const noexcept {
+    [[nodiscard]] bool PadPressed() const noexcept {
         if (reads) reads->pad_pressed += 1u;
         return s.pad_pressed != 0u;
     }
-    [[nodiscard]] bool window_effect_idle() const noexcept { return s.window_idle != 0u; }
-    [[nodiscard]] bool slot_blocked(u64 slot) const noexcept { return ::slot_blocked(s, slot); }
-    [[nodiscard]] bool dragon_form_action(u64 index) const noexcept {
+    [[nodiscard]] bool WindowEffectIdle() const noexcept { return s.window_idle != 0u; }
+    [[nodiscard]] bool SlotBlocked(u64 slot) const noexcept { return ::SlotBlocked(s, slot); }
+    [[nodiscard]] bool DragonFormAction(u64 index) const noexcept {
         if (index >= s.members.size()) return false;
         const u32 flags = s.members[index].action_flags;
         return (flags & (kActionQueued | kActionForm)) != 0u;
     }
-    [[nodiscard]] bool form_effect_playing(u64 index) const noexcept {
+    [[nodiscard]] bool FormEffectPlaying(u64 index) const noexcept {
         return index < s.members.size() && (s.members[index].damage_flags & kDamageFormPlaying) != 0u;
     }
-    [[nodiscard]] bool member_in_use(u64 index) const noexcept {
+    [[nodiscard]] bool MemberInUse(u64 index) const noexcept {
         return index < s.members.size() && s.members[index].in_use;
     }
-    [[nodiscard]] u16 member_status(u64 index) const noexcept {
+    [[nodiscard]] u16 MemberStatus(u64 index) const noexcept {
         return index < s.members.size() ? s.members[index].status : 0u;
     }
-    [[nodiscard]] u64 character_id(u64 index) const noexcept {
+    [[nodiscard]] u64 CharacterId(u64 index) const noexcept {
         return index < s.members.size() ? s.members[index].character_id : 0u;
     }
-    [[nodiscard]] u32 saved_fatigue(u64 index) const noexcept {
+    [[nodiscard]] u32 SavedFatigue(u64 index) const noexcept {
         if (index >= s.members.size()) return 0u;
         unsigned rec = s.members[index].character_index;
         return rec < s.chars.size() ? s.chars[rec].fatigue : 0u;
     }
-    [[nodiscard]] u8 snd_bgm_id() const noexcept { return s.snd_bgm_id; }
+    [[nodiscard]] u8 SndBgmId() const noexcept { return s.snd_bgm_id; }
 
-    void set_selection(u64 value) noexcept { s.selection = static_cast<u8>(value); }
-    void set_step(u8 value) noexcept { s.phase_step = value; }
-    void set_substep(u8 value) noexcept { s.phase_substep = value; }
-    void set_result(u8 value) noexcept { s.result = value; }
-    void set_panel_mode(u32 value) noexcept { s.panel_mode = static_cast<u8>(value); }
-    void set_ui_mode(u32 value) noexcept { s.ui_mode = static_cast<u8>(value); }
-    void set_area_draw_flags(u32 value) noexcept { s.area_draw_flags = static_cast<u8>(value); }
-    void set_event_flags(u32 value) noexcept { s.event_flags = static_cast<u8>(value); }
-    void set_phase_ui(u8 mode, u8 step) noexcept {
+    void SetSelection(u64 value) noexcept { s.selection = static_cast<u8>(value); }
+    void SetStep(u8 value) noexcept { s.phase_step = value; }
+    void SetSubstep(u8 value) noexcept { s.phase_substep = value; }
+    void SetResult(u8 value) noexcept { s.result = value; }
+    void SetPanelMode(u32 value) noexcept { s.panel_mode = static_cast<u8>(value); }
+    void SetUiMode(u32 value) noexcept { s.ui_mode = static_cast<u8>(value); }
+    void SetAreaDrawFlags(u32 value) noexcept { s.area_draw_flags = static_cast<u8>(value); }
+    void SetEventFlags(u32 value) noexcept { s.event_flags = static_cast<u8>(value); }
+    void SetPhaseUi(u8 mode, u8 step) noexcept {
         s.phase_mode = mode;
         s.phase_step = step;
         s.phase_substep = 0u;
         s.ui_step = 0u;
     }
-    void increment_entry_substep() noexcept { s.entry_substep = static_cast<u16>(s.entry_substep + 1u); }
-    void clear_action_lock() noexcept { s.action_lock = 0u; }
-    void clear_queued_forms() noexcept { provider_clear_queued_forms(s); }
-    void alloc_battler_effect(u64 index, u8 effect_id) noexcept {
-        provider_alloc_effect(s, static_cast<unsigned>(index), effect_id);
+    void IncrementEntrySubstep() noexcept { s.entry_substep = static_cast<u16>(s.entry_substep + 1u); }
+    void ClearActionLock() noexcept { s.action_lock = 0u; }
+    void ClearQueuedForms() noexcept { ProviderClearQueuedForms(s); }
+    void AllocBattlerEffect(u64 index, u8 effect_id) noexcept {
+        ProviderAllocEffect(s, static_cast<unsigned>(index), effect_id);
     }
-    void mark_form_effect_playing(u64 index) noexcept { provider_mark_form_playing(s, static_cast<unsigned>(index)); }
-    void select_party_work(u64 index) noexcept { provider_select_work(s, static_cast<unsigned>(index)); }
-    void egg_restore(u64 index) noexcept { provider_egg_restore(s, static_cast<unsigned>(index)); }
-    void cure_status(u64 index, u16 mask) noexcept { provider_cure_status(s, static_cast<unsigned>(index), mask); }
-    void palette_free(u64 index) noexcept { provider_palette_free(s, static_cast<unsigned>(index)); }
-    void restore_queued_item(u64 index) noexcept { provider_restore_queued_item(s, static_cast<unsigned>(index)); }
-    void set_member_mode(u64 index, u32 mode) noexcept {
+    void MarkFormEffectPlaying(u64 index) noexcept { ProviderMarkFormPlaying(s, static_cast<unsigned>(index)); }
+    void SelectPartyWork(u64 index) noexcept { ProviderSelectWork(s, static_cast<unsigned>(index)); }
+    void EggRestore(u64 index) noexcept { ProviderEggRestore(s, static_cast<unsigned>(index)); }
+    void CureStatus(u64 index, u16 mask) noexcept { ProviderCureStatus(s, static_cast<unsigned>(index), mask); }
+    void PaletteFree(u64 index) noexcept { ProviderPaletteFree(s, static_cast<unsigned>(index)); }
+    void RestoreQueuedItem(u64 index) noexcept { ProviderRestoreQueuedItem(s, static_cast<unsigned>(index)); }
+    void SetMemberMode(u64 index, u32 mode) noexcept {
         if (index < s.members.size()) s.members[index].header_mode = static_cast<u8>(mode);
     }
-    void stop_all_sequences() noexcept { provider_stop_sequences(s); }
-    void play_sequence(u32 slot, u32 sequence, u32 volume, u32 pan) noexcept {
-        provider_play_sequence(s, slot, sequence, volume, pan);
+    void StopAllSequences() noexcept { ProviderStopSequences(s); }
+    void PlaySequence(u32 slot, u32 sequence, u32 volume, u32 pan) noexcept {
+        ProviderPlaySequence(s, slot, sequence, volume, pan);
     }
-    void open_panel() noexcept { provider_open_panel(s); }
-    void play_victory_se() noexcept { provider_play_victory_se(s); }
-    void set_defeat_message() noexcept { provider_set_defeat_message(s); }
-    void choose_ending() noexcept { provider_choose_ending(s); }
-    void set_bank_layout(u32 layout) noexcept { provider_set_bank_layout(s, layout); }
-    void load_result_archive(Policy::Archive archive) noexcept {
-        if (archive == Policy::Archive::BattleEnd) provider_load_archive(s, 1u);
-        if (archive == Policy::Archive::BattleOverlay) provider_load_archive(s, 2u);
+    void OpenPanel() noexcept { ProviderOpenPanel(s); }
+    void PlayVictorySe() noexcept { ProviderPlayVictorySe(s); }
+    void SetDefeatMessage() noexcept { ProviderSetDefeatMessage(s); }
+    void ChooseEnding() noexcept { ProviderChooseEnding(s); }
+    void SetBankLayout(u32 layout) noexcept { ProviderSetBankLayout(s, layout); }
+    void LoadResultArchive(Policy::Archive archive) noexcept {
+        if (archive == Policy::Archive::BattleEnd) ProviderLoadArchive(s, 1u);
+        if (archive == Policy::Archive::BattleOverlay) ProviderLoadArchive(s, 2u);
     }
-    void restage_party_script(u64 index) noexcept { provider_restage_script(s, static_cast<unsigned>(index)); }
-    void load_party_family() noexcept { provider_load_party_family(s); }
-    void reload_area_archive() noexcept { provider_reload_area_archive(s); }
-    void save_member_stats(u32 index) noexcept { provider_save_member_stats(s, index); }
-    void reset_panel_tasks() noexcept { provider_reset_panel_tasks(s); }
-    void load_field_text_archive() noexcept { provider_load_field_text_archive(s); }
-    void end_hook() noexcept { provider_end_hook(s); }
-    void restore_bgm(u8 action, u8 stream_flags) noexcept { provider_restore_bgm(s, action, stream_flags); }
-    void clear_enemy_battlers() noexcept { provider_clear_enemies(s); }
-    void clear_effect_slots() noexcept { provider_clear_effects(s); }
-    void recover_ko_member(u64 index, u32 hp, u32 willpower, u32 fatigue) noexcept {
-        provider_recover_ko(s, static_cast<unsigned>(index), hp, willpower, fatigue);
+    void RestagePartyScript(u64 index) noexcept { ProviderRestageScript(s, static_cast<unsigned>(index)); }
+    void LoadPartyFamily() noexcept { ProviderLoadPartyFamily(s); }
+    void ReloadAreaArchive() noexcept { ProviderReloadAreaArchive(s); }
+    void SaveMemberStats(u32 index) noexcept { ProviderSaveMemberStats(s, index); }
+    void ResetPanelTasks() noexcept { ProviderResetPanelTasks(s); }
+    void LoadFieldTextArchive() noexcept { ProviderLoadFieldTextArchive(s); }
+    void EndHook() noexcept { ProviderEndHook(s); }
+    void RestoreBgm(u8 action, u8 stream_flags) noexcept { ProviderRestoreBgm(s, action, stream_flags); }
+    void ClearEnemyBattlers() noexcept { ProviderClearEnemies(s); }
+    void ClearEffectSlots() noexcept { ProviderClearEffects(s); }
+    void RecoverKoMember(u64 index, u32 hp, u32 willpower, u32 fatigue) noexcept {
+        ProviderRecoverKo(s, static_cast<unsigned>(index), hp, willpower, fatigue);
     }
-    void copy_characters_to_members() noexcept { provider_copy_members(s); }
+    void CopyCharactersToMembers() noexcept { ProviderCopyMembers(s); }
 };
 
-void check_same(const State& actual, const State& expected) {
+void CheckSame(const State& actual, const State& expected) {
     CHECK(actual.phase_mode == expected.phase_mode);
     CHECK(actual.phase_step == expected.phase_step);
     CHECK(actual.phase_substep == expected.phase_substep);
@@ -507,7 +507,7 @@ void check_same(const State& actual, const State& expected) {
     }
 }
 
-State base_state() {
+State BaseState() {
     State s{};
     s.phase_step = 0u;
     s.phase_substep = 1u;
@@ -548,25 +548,25 @@ State base_state() {
     return s;
 }
 
-void reference_form_end_begin(State& s) {
+void ReferenceFormEndBegin(State& s) {
     u8 count = s.phase_substep;
     s.panel_mode = 0u;
     s.selection = 0u;
     s.phase_substep = static_cast<u8>(count + 1u);
 }
 
-void reference_form_end_spawn(State& s) {
+void ReferenceFormEndSpawn(State& s) {
     if (s.selection < s.party_count) {
         do {
-            if (!slot_blocked(s, s.selection)) {
+            if (!SlotBlocked(s, s.selection)) {
                 auto& member = s.members[s.selection];
                 if ((member.action_flags & kActionQueued) != 0u || (member.action_flags & kActionForm) != 0u) {
-                    provider_mark_form_playing(s, s.selection);
+                    ProviderMarkFormPlaying(s, s.selection);
                     if (member.character_id == 4u) {
-                        provider_alloc_effect(s, s.selection, 11u);
+                        ProviderAllocEffect(s, s.selection, 11u);
                     } else {
-                        provider_clear_queued_forms(s);
-                        provider_alloc_effect(s, s.selection, 12u);
+                        ProviderClearQueuedForms(s);
+                        ProviderAllocEffect(s, s.selection, 12u);
                     }
                     s.selection = static_cast<u8>(s.selection + 1u);
                     s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
@@ -579,7 +579,7 @@ void reference_form_end_spawn(State& s) {
     s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
 }
 
-void reference_load_end_overlay(State& s) {
+void ReferenceLoadEndOverlay(State& s) {
     u8 i = 0u;
     if (s.party_count != 0u) {
         do {
@@ -595,15 +595,14 @@ void reference_load_end_overlay(State& s) {
         i = 0u;
         if (i < s.selection) {
             do {
-                provider_select_work(s, i);
+                ProviderSelectWork(s, i);
                 if ((s.members[i].status & kStatusEgg) != 0u) {
-                    provider_egg_restore(s, i);
-                    provider_cure_status(s, i,
-                                         static_cast<unsigned>(s.members[i].status & static_cast<u16>(~kStatusKo)));
+                    ProviderEggRestore(s, i);
+                    ProviderCureStatus(s, i, static_cast<unsigned>(s.members[i].status & static_cast<u16>(~kStatusKo)));
                 }
-                provider_cure_status(s, i, static_cast<unsigned>(s.members[i].status & kStatusCureMask));
-                provider_palette_free(s, i);
-                provider_restore_queued_item(s, i);
+                ProviderCureStatus(s, i, static_cast<unsigned>(s.members[i].status & kStatusCureMask));
+                ProviderPaletteFree(s, i);
+                ProviderRestoreQueuedItem(s, i);
                 i += 1u;
             } while (i < s.party_count);
         }
@@ -614,45 +613,45 @@ void reference_load_end_overlay(State& s) {
         if ((flags & 0x1u) != 0u) s.phase_step = 2u;
         if ((flags & kResultVictory) != 0u) s.phase_step = 1u;
     }
-    provider_choose_ending(s);
-    provider_set_bank_layout(s, 0u);
-    if (s.phase_step == 1u) provider_load_archive(s, 1u);
-    if (s.phase_step == 2u) provider_load_archive(s, 2u);
+    ProviderChooseEnding(s);
+    ProviderSetBankLayout(s, 0u);
+    if (s.phase_step == 1u) ProviderLoadArchive(s, 1u);
+    if (s.phase_step == 2u) ProviderLoadArchive(s, 2u);
     s.phase_substep = 0u;
 }
 
-void reference_result_victory_start(State& s) {
+void ReferenceResultVictoryStart(State& s) {
     for (usize i = 0; i < 3; ++i) {
         if (s.members[i].in_use) s.members[i].header_mode = 2u;
     }
     if ((s.options & kOptionKeepBgm) == 0u) {
-        provider_stop_sequences(s);
-        provider_play_sequence(s, 0u, 1u, 0x64u, 0x64u);
+        ProviderStopSequences(s);
+        ProviderPlaySequence(s, 0u, 1u, 0x64u, 0x64u);
     }
-    provider_open_panel(s);
-    provider_play_victory_se(s);
+    ProviderOpenPanel(s);
+    ProviderPlayVictorySe(s);
     s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
 }
 
-void reference_result_victory_wait(State& s) {
+void ReferenceResultVictoryWait(State& s) {
     if (s.emi_ready != 0u && s.pad_pressed != 0u) s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
 }
 
-void reference_result_defeat_start(State& s) {
+void ReferenceResultDefeatStart(State& s) {
     if ((s.options & kOptionKeepBgm) == 0u) {
-        provider_stop_sequences(s);
-        provider_play_sequence(s, 0u, 2u, 0x64u, 0x64u);
+        ProviderStopSequences(s);
+        ProviderPlaySequence(s, 0u, 2u, 0x64u, 0x64u);
     }
-    provider_open_panel(s);
-    provider_set_defeat_message(s);
+    ProviderOpenPanel(s);
+    ProviderSetDefeatMessage(s);
     s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
 }
 
-void reference_result_defeat_wait(State& s) {
+void ReferenceResultDefeatWait(State& s) {
     if (s.emi_ready != 0u) s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
 }
 
-void reference_reload_party_sprites(State& s) {
+void ReferenceReloadPartySprites(State& s) {
     u8 i = 0u;
     if (s.party_count != 0u) {
         do {
@@ -664,55 +663,55 @@ void reference_reload_party_sprites(State& s) {
         s.phase_substep = static_cast<u8>(s.phase_substep - 1u);
         return;
     }
-    provider_set_bank_layout(s, 0u);
+    ProviderSetBankLayout(s, 0u);
     i = 0u;
     if (s.party_count != 0u) {
         do {
-            provider_cure_status(s, i, static_cast<unsigned>(s.members[i].status & kStatusCureMask));
-            provider_palette_free(s, i);
+            ProviderCureStatus(s, i, static_cast<unsigned>(s.members[i].status & kStatusCureMask));
+            ProviderPaletteFree(s, i);
             i += 1u;
         } while (i < s.party_count);
     }
     for (i = 0u; i < s.party_count; i += 1u) {
-        if (s.members[i].in_use) provider_restage_script(s, i);
+        if (s.members[i].in_use) ProviderRestageScript(s, i);
     }
-    provider_load_party_family(s);
+    ProviderLoadPartyFamily(s);
     s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
 }
 
-void reference_reload_area_audio(State& s) {
+void ReferenceReloadAreaAudio(State& s) {
     if (s.emi_ready != 0u) {
-        provider_reload_area_archive(s);
+        ProviderReloadAreaArchive(s);
         s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
     }
 }
 
-void reference_wait_area_reload(State& s) {
+void ReferenceWaitAreaReload(State& s) {
     if (s.emi_ready != 0u) {
         s.phase_step = 4u;
         s.phase_substep = 0u;
     }
 }
 
-void reference_reload_field_text(State& s) {
-    provider_save_member_stats(s, 0u);
-    provider_save_member_stats(s, 1u);
-    provider_save_member_stats(s, 2u);
-    provider_reset_panel_tasks(s);
-    provider_load_field_text_archive(s);
+void ReferenceReloadFieldText(State& s) {
+    ProviderSaveMemberStats(s, 0u);
+    ProviderSaveMemberStats(s, 1u);
+    ProviderSaveMemberStats(s, 2u);
+    ProviderResetPanelTasks(s);
+    ProviderLoadFieldTextArchive(s);
     s.phase_substep = static_cast<u8>(s.phase_substep + 1u);
 }
 
-void reference_reload_music_bank(State& s) {
+void ReferenceReloadMusicBank(State& s) {
     if (s.emi_ready != 0u) {
-        provider_end_hook(s);
+        ProviderEndHook(s);
         if ((s.options & kOptionKeepBgm) == 0u) {
-            provider_stop_sequences(s);
+            ProviderStopSequences(s);
             u32 action = s.snd_bgm_id;
             if (action != 0xFFu) {
                 u8 flag = s.result;
                 u8 stream_flags = (flag & 0x10u) != 0u ? 0x60u : 0x20u;
-                provider_restore_bgm(s, action, stream_flags);
+                ProviderRestoreBgm(s, action, stream_flags);
             } else {
                 s.result |= kResultNoBgm;
             }
@@ -721,9 +720,9 @@ void reference_reload_music_bank(State& s) {
     }
 }
 
-void reference_write_back_party(State& s) {
-    provider_clear_enemies(s);
-    provider_clear_effects(s);
+void ReferenceWriteBackParty(State& s) {
+    ProviderClearEnemies(s);
+    ProviderClearEffects(s);
     u32 i = 0u;
     if (s.party_count != 0u) {
         do {
@@ -732,12 +731,12 @@ void reference_write_back_party(State& s) {
                 unsigned rec = s.members[index].character_index;
                 u8 value = s.chars[rec].fatigue;
                 u32 fatigue = value < 5u ? static_cast<u32>(value + 1u) : static_cast<u32>(value);
-                provider_recover_ko(s, index, 1u, 1u, fatigue);
+                ProviderRecoverKo(s, index, 1u, 1u, fatigue);
             }
             i += 1u;
         } while ((i & 0xFFu) < s.party_count);
     }
-    provider_copy_members(s);
+    ProviderCopyMembers(s);
     u16 count = s.entry_substep;
     s.event_flags = 0u;
     s.phase_mode = 0u;
@@ -748,7 +747,7 @@ void reference_write_back_party(State& s) {
     s.entry_substep = static_cast<u16>(count + 1u);
 }
 
-void reference_result_wait_window(State& s) {
+void ReferenceResultWaitWindow(State& s) {
     if (s.window_idle != 0u) {
         u8 steps = s.phase_substep;
         s.area_draw_flags = 0u;
@@ -756,18 +755,18 @@ void reference_result_wait_window(State& s) {
     }
 }
 
-void run_check(State state, void (*reference)(State&), auto&& apply) {
+void RunCheck(State state, void (*reference)(State&), auto&& apply) {
     State expected = state;
     MockBoundary boundary{state, nullptr};
     Policy policy{};
     apply(policy, boundary);
     reference(expected);
-    check_same(state, expected);
+    CheckSame(state, expected);
 }
 
 TEST_CASE("BattleFlow exposes pinned masks, values and callback validation") {
     Policy policy{};
-    REQUIRE(policy.valid());
+    REQUIRE(policy.Valid());
     CHECK(Policy::kStatusConfused == kStatusConfused);
     CHECK(Policy::kStatusPoisoned == kStatusPoisoned);
     CHECK(Policy::kStatusEgg == kStatusEgg);
@@ -787,25 +786,25 @@ TEST_CASE("BattleFlow exposes pinned masks, values and callback validation") {
     CHECK(policy.ko_fatigue_limit == 5u);
 
     policy.form_effect = nullptr;
-    CHECK_FALSE(policy.valid());
+    CHECK_FALSE(policy.Valid());
     policy = Policy{};
     policy.result_step = nullptr;
-    CHECK_FALSE(policy.valid());
+    CHECK_FALSE(policy.Valid());
     policy = Policy{};
     policy.result_archive = nullptr;
-    CHECK_FALSE(policy.valid());
+    CHECK_FALSE(policy.Valid());
     policy = Policy{};
     policy.bgm_stream_flags = nullptr;
-    CHECK_FALSE(policy.valid());
+    CHECK_FALSE(policy.Valid());
 }
 
 TEST_CASE("BattleFlow form end begin and spawn match the pinned handlers") {
     for (u8 substep : {u8{0}, u8{1}, u8{0xFE}, u8{0xFF}}) {
-        State s = base_state();
+        State s = BaseState();
         s.phase_substep = substep;
         s.panel_mode = 9u;
         s.selection = 2u;
-        run_check(s, reference_form_end_begin, [](const Policy& p, MockBoundary& b) { p.form_end_begin(b); });
+        RunCheck(s, ReferenceFormEndBegin, [](const Policy& p, MockBoundary& b) { p.FormEndBegin(b); });
     }
 
     for (u8 start = 0u; start < 4u; ++start) {
@@ -813,7 +812,7 @@ TEST_CASE("BattleFlow form end begin and spawn match the pinned handlers") {
             for (u32 action : {u32{0}, kActionQueued, kActionForm, kActionQueued | kActionForm}) {
                 for (bool blocked : {false, true}) {
                     for (u64 character : {u64{0}, u64{4}, u64{7}}) {
-                        State s = base_state();
+                        State s = BaseState();
                         s.party_count = count;
                         s.selection = start;
                         s.phase_substep = 0xFEu;
@@ -824,8 +823,7 @@ TEST_CASE("BattleFlow form end begin and spawn match the pinned handlers") {
                         s.members[1].action_flags = kActionQueued;
                         s.members[2].action_flags = kActionForm;
                         s.templates_queued = {true, true, true};
-                        run_check(s, reference_form_end_spawn,
-                                  [](const Policy& p, MockBoundary& b) { p.form_end_spawn(b); });
+                        RunCheck(s, ReferenceFormEndSpawn, [](const Policy& p, MockBoundary& b) { p.FormEndSpawn(b); });
                     }
                 }
             }
@@ -841,7 +839,7 @@ TEST_CASE("BattleFlow load end overlay matches the pinned handler") {
                 for (u8 encounter : {u8{0}, u8{4}}) {
                     for (u16 status0 : {u16{0}, kStatusEgg, u16{kStatusPoisoned | kStatusConfused | kStatusEgg},
                                         u16{kStatusKo | kStatusEgg | kStatusConfused}}) {
-                        State s = base_state();
+                        State s = BaseState();
                         s.selection = selection;
                         s.result = result;
                         s.encounter = encounter;
@@ -852,8 +850,8 @@ TEST_CASE("BattleFlow load end overlay matches the pinned handler") {
                         s.members[0].damage_flags = playing ? kDamageFormPlaying : 0u;
                         s.members[1].status = kStatusConfused | kStatusEgg;
                         s.members[2].status = kStatusPoisoned | (1u << 8);
-                        run_check(s, reference_load_end_overlay,
-                                  [](const Policy& p, MockBoundary& b) { p.load_end_overlay(b); });
+                        RunCheck(s, ReferenceLoadEndOverlay,
+                                 [](const Policy& p, MockBoundary& b) { p.LoadEndOverlay(b); });
                     }
                 }
             }
@@ -864,48 +862,45 @@ TEST_CASE("BattleFlow load end overlay matches the pinned handler") {
 TEST_CASE("BattleFlow victory and defeat overlays match the pinned handlers") {
     for (u8 options : {u8{0}, kOptionKeepBgm}) {
         for (bool in0 : {false, true}) {
-            State s = base_state();
+            State s = BaseState();
             s.options = options;
             s.phase_substep = 0u;
             s.members[0].in_use = in0;
             s.members[1].in_use = false;
             s.members[2].in_use = true;
-            run_check(s, reference_result_victory_start,
-                      [](const Policy& p, MockBoundary& b) { p.result_victory_start(b); });
+            RunCheck(s, ReferenceResultVictoryStart, [](const Policy& p, MockBoundary& b) { p.ResultVictoryStart(b); });
         }
-        State d = base_state();
+        State d = BaseState();
         d.options = options;
         d.phase_substep = 1u;
-        run_check(d, reference_result_defeat_start, [](const Policy& p, MockBoundary& b) { p.result_defeat_start(b); });
+        RunCheck(d, ReferenceResultDefeatStart, [](const Policy& p, MockBoundary& b) { p.ResultDefeatStart(b); });
     }
 
     for (u8 emi : {u8{0}, u8{1}}) {
         for (u8 pressed : {u8{0}, u8{1}}) {
-            State v = base_state();
+            State v = BaseState();
             v.emi_ready = emi;
             v.pad_pressed = pressed;
             v.phase_substep = 1u;
-            run_check(v, reference_result_victory_wait,
-                      [](const Policy& p, MockBoundary& b) { p.result_victory_wait(b); });
-            State d = base_state();
+            RunCheck(v, ReferenceResultVictoryWait, [](const Policy& p, MockBoundary& b) { p.ResultVictoryWait(b); });
+            State d = BaseState();
             d.emi_ready = emi;
             d.pad_pressed = pressed;
             d.phase_substep = 1u;
-            run_check(d, reference_result_defeat_wait,
-                      [](const Policy& p, MockBoundary& b) { p.result_defeat_wait(b); });
+            RunCheck(d, ReferenceResultDefeatWait, [](const Policy& p, MockBoundary& b) { p.ResultDefeatWait(b); });
         }
     }
 }
 
 TEST_CASE("BattleFlow victory wait short-circuits on archive readiness") {
     Policy policy{};
-    State s = base_state();
+    State s = BaseState();
     s.emi_ready = 0u;
     s.pad_pressed = 1u;
     s.phase_substep = 4u;
     Reads reads{};
     MockBoundary boundary{s, &reads};
-    policy.result_victory_wait(boundary);
+    policy.ResultVictoryWait(boundary);
     CHECK(s.phase_substep == 4u);
     CHECK(reads.emi_ready == 1u);
     CHECK(reads.pad_pressed == 0u);
@@ -915,38 +910,38 @@ TEST_CASE("BattleFlow reload steps match the pinned handlers") {
     for (bool playing : {false, true}) {
         for (u8 selection : {u8{2}, u8{3}}) {
             for (bool in0 : {false, true}) {
-                State s = base_state();
+                State s = BaseState();
                 s.selection = selection;
                 s.phase_substep = 2u;
                 s.members[0].in_use = in0;
                 s.members[0].damage_flags = playing ? kDamageFormPlaying : 0u;
                 s.members[0].status = kStatusConfused | kStatusEgg | kStatusPoisoned | kStatusKo;
                 s.members[1].status = (1u << 8) | kStatusConfused;
-                run_check(s, reference_reload_party_sprites,
-                          [](const Policy& p, MockBoundary& b) { p.reload_party_sprites(b); });
+                RunCheck(s, ReferenceReloadPartySprites,
+                         [](const Policy& p, MockBoundary& b) { p.ReloadPartySprites(b); });
             }
         }
     }
 
     for (u8 emi : {u8{0}, u8{1}}) {
-        State audio = base_state();
+        State audio = BaseState();
         audio.emi_ready = emi;
         audio.phase_substep = 3u;
-        run_check(audio, reference_reload_area_audio, [](const Policy& p, MockBoundary& b) { p.reload_area_audio(b); });
+        RunCheck(audio, ReferenceReloadAreaAudio, [](const Policy& p, MockBoundary& b) { p.ReloadAreaAudio(b); });
 
-        State wait = base_state();
+        State wait = BaseState();
         wait.emi_ready = emi;
         wait.phase_step = 3u;
         wait.phase_substep = 4u;
-        run_check(wait, reference_wait_area_reload, [](const Policy& p, MockBoundary& b) { p.wait_area_reload(b); });
+        RunCheck(wait, ReferenceWaitAreaReload, [](const Policy& p, MockBoundary& b) { p.WaitAreaReload(b); });
     }
 
-    State text = base_state();
+    State text = BaseState();
     text.phase_substep = 0u;
     text.members[0].status = kStatusKo | kStatusPoisoned | kStatusConfused | kStatusLowHp | kStatusEgg;
     text.members[1].status = kStatusConfused | kStatusPoisoned | kStatusLowHp | (1u << 8);
     text.members[2].in_use = false;
-    run_check(text, reference_reload_field_text, [](const Policy& p, MockBoundary& b) { p.reload_field_text(b); });
+    RunCheck(text, ReferenceReloadFieldText, [](const Policy& p, MockBoundary& b) { p.ReloadFieldText(b); });
 }
 
 TEST_CASE("BattleFlow music bank reload matches the pinned handler") {
@@ -954,15 +949,15 @@ TEST_CASE("BattleFlow music bank reload matches the pinned handler") {
         for (u8 options : {u8{0}, kOptionKeepBgm}) {
             for (u8 bgm : {u8{0xFF}, u8{0}, u8{1}, u8{64}}) {
                 for (u8 result : {u8{0}, u8{0x10}, u8{kResultVictory | 0x10}}) {
-                    State s = base_state();
+                    State s = BaseState();
                     s.emi_ready = emi;
                     s.options = options;
                     s.snd_bgm_id = bgm;
                     s.result = result;
                     s.emi_stream_flags = 0x80u;
                     s.phase_substep = 1u;
-                    run_check(s, reference_reload_music_bank,
-                              [](const Policy& p, MockBoundary& b) { p.reload_music_bank(b); });
+                    RunCheck(s, ReferenceReloadMusicBank,
+                             [](const Policy& p, MockBoundary& b) { p.ReloadMusicBank(b); });
                 }
             }
         }
@@ -970,13 +965,13 @@ TEST_CASE("BattleFlow music bank reload matches the pinned handler") {
 
     Policy policy;
     policy.bgm_stream_flags = [](u8) noexcept -> u8 { return 0x40u; };
-    State custom = base_state();
+    State custom = BaseState();
     custom.options = 0u;
     custom.snd_bgm_id = 7u;
     custom.result = 0x10u;
     custom.emi_stream_flags = 0x04u;
     MockBoundary boundary{custom, nullptr};
-    policy.reload_music_bank(boundary);
+    policy.ReloadMusicBank(boundary);
     CHECK(custom.emi_stream_flags == 0x44u);
     CHECK(custom.pending_sep == 7u);
     CHECK(custom.pending_seq == 8u);
@@ -986,7 +981,7 @@ TEST_CASE("BattleFlow music bank reload matches the pinned handler") {
 TEST_CASE("BattleFlow party writeback and result window match the pinned handlers") {
     for (u8 count : {u8{0}, u8{1}, u8{2}, u8{3}}) {
         for (u8 fatigue0 : {u8{0}, u8{4}, u8{5}, u8{9}}) {
-            State s = base_state();
+            State s = BaseState();
             s.party_count = count;
             s.entry_substep = 0x1234u;
             s.event_flags = 0xAAu;
@@ -1006,18 +1001,17 @@ TEST_CASE("BattleFlow party writeback and result window match the pinned handler
             s.chars[1].fatigue = 3u;
             s.chars[1].status = kStatusKo;
             s.chars[1].party_flags = 0x04u;
-            run_check(s, reference_write_back_party, [](const Policy& p, MockBoundary& b) { p.write_back_party(b); });
+            RunCheck(s, ReferenceWriteBackParty, [](const Policy& p, MockBoundary& b) { p.WriteBackParty(b); });
         }
     }
 
     for (u8 idle : {u8{0}, u8{1}}) {
         for (u8 substep : {u8{0}, u8{1}, u8{2}}) {
-            State s = base_state();
+            State s = BaseState();
             s.window_idle = idle;
             s.phase_substep = substep;
             s.area_draw_flags = 0x80u;
-            run_check(s, reference_result_wait_window,
-                      [](const Policy& p, MockBoundary& b) { p.result_wait_window(b); });
+            RunCheck(s, ReferenceResultWaitWindow, [](const Policy& p, MockBoundary& b) { p.ResultWaitWindow(b); });
         }
     }
 }
@@ -1037,16 +1031,16 @@ TEST_CASE("BattleFlow policies can vary field return rules per world") {
     policy.ko_hp = 9u;
     policy.ko_willpower = 8u;
     policy.ko_fatigue_limit = 2u;
-    REQUIRE(policy.valid());
+    REQUIRE(policy.Valid());
 
-    State spawn = base_state();
+    State spawn = BaseState();
     spawn.party_count = 1u;
     spawn.selection = 0u;
     spawn.members[0].action_flags = kActionForm;
     spawn.members[0].character_id = 4u;
     {
         MockBoundary boundary{spawn, nullptr};
-        policy.form_end_spawn(boundary);
+        policy.FormEndSpawn(boundary);
     }
     REQUIRE(spawn.log.size() == 1u);
     CHECK(spawn.log[0].kind == Act::AllocEffect);
@@ -1055,14 +1049,14 @@ TEST_CASE("BattleFlow policies can vary field return rules per world") {
     CHECK(spawn.selection == 1u);
     CHECK(spawn.phase_substep == 2u);
 
-    State overlay = base_state();
+    State overlay = BaseState();
     overlay.selection = 3u;
     overlay.result = kResultDefeat;
     overlay.encounter = 0u;
     overlay.phase_step = 3u;
     {
         MockBoundary boundary{overlay, nullptr};
-        policy.load_end_overlay(boundary);
+        policy.LoadEndOverlay(boundary);
     }
     CHECK(overlay.phase_step == 7u);
     bool loaded_overlay = false;
@@ -1071,7 +1065,7 @@ TEST_CASE("BattleFlow policies can vary field return rules per world") {
     }
     CHECK(loaded_overlay);
 
-    State writeback = base_state();
+    State writeback = BaseState();
     writeback.party_count = 1u;
     writeback.members[0].status = kStatusKo;
     writeback.members[0].character_id = 7u;
@@ -1080,7 +1074,7 @@ TEST_CASE("BattleFlow policies can vary field return rules per world") {
     writeback.chars[3].party_flags = 0xFFu;
     {
         MockBoundary boundary{writeback, nullptr};
-        policy.write_back_party(boundary);
+        policy.WriteBackParty(boundary);
     }
     CHECK(writeback.chars[3].hp == 9u);
     CHECK(writeback.chars[3].willpower == 8u);

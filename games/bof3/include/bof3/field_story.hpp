@@ -21,21 +21,21 @@ struct FieldStory {
     Opt<u32> leader{}; // Derived from the current party, independent of player-edited names.
     std::array<i32, 4> script_vars{};
     // Keep chapter-local flags distinct even when a branch queries another chapter.
-    static constexpr u16 local_flag(u32 bank, u32 bit) { return static_cast<u16>(0x8000u | (bank << 6u) | bit); }
+    static constexpr u16 LocalFlag(u32 bank, u32 bit) { return static_cast<u16>(0x8000u | (bank << 6u) | bit); }
 
-    void set_script_var(u32 index, i32 value) noexcept {
+    void SetScriptVar(u32 index, i32 value) noexcept {
         if (index < script_vars.size()) script_vars[index] = value;
     }
 
-    void inc_script_var(u32 index, i32 delta = 1) noexcept {
+    void IncScriptVar(u32 index, i32 delta = 1) noexcept {
         if (index >= script_vars.size()) return;
-        constexpr i64 low = std::numeric_limits<i32>::min();
-        constexpr i64 high = std::numeric_limits<i32>::max();
+        constexpr i64 kLow = std::numeric_limits<i32>::min();
+        constexpr i64 kHigh = std::numeric_limits<i32>::max();
         const i64 next = static_cast<i64>(script_vars[index]) + static_cast<i64>(delta);
-        script_vars[index] = static_cast<i32>(std::clamp(next, low, high));
+        script_vars[index] = static_cast<i32>(std::clamp(next, kLow, kHigh));
     }
 
-    [[nodiscard]] bool test(u16 key, u32 initial_chapter, u32 current_room) const {
+    [[nodiscard]] bool Test(u16 key, u32 initial_chapter, u32 current_room) const {
         const u32 current = chapter.value_or(initial_chapter);
         const auto has = [&](u16 flag) { return std::ranges::contains(conditions, flag); };
         const u32 group = key >> 8u;
@@ -48,7 +48,7 @@ struct FieldStory {
         case 0:
             return current == value;
         case 2:
-            return has(key) || has(local_flag(current, value));
+            return has(key) || has(LocalFlag(current, value));
         case 3:
         case 4:
         case 5:
@@ -73,7 +73,7 @@ struct FieldStory {
         }
     }
 
-    [[nodiscard]] bool same_progress(const FieldStory& other) const {
+    [[nodiscard]] bool SameProgress(const FieldStory& other) const {
         return chapter == other.chapter && scene == other.scene && step == other.step && scenario == other.scenario &&
                conditions == other.conditions && script_vars == other.script_vars;
     }
@@ -90,8 +90,8 @@ struct FieldClause {
 struct FieldGuard {
     std::vector<FieldClause> clauses;
 
-    [[nodiscard]] bool matches(const FieldStory& story, u32 initial_chapter, u32 room) const {
-        const auto test = [&](u16 key) { return story.test(key, initial_chapter, room); };
+    [[nodiscard]] bool Matches(const FieldStory& story, u32 initial_chapter, u32 room) const {
+        const auto test = [&](u16 key) { return story.Test(key, initial_chapter, room); };
         return std::ranges::all_of(clauses, [&](const FieldClause& clause) {
             return std::ranges::any_of(clause.keys, test) != clause.negate;
         });

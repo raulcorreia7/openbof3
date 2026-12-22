@@ -36,7 +36,7 @@ struct DrawSurface {
     f32 width;
     f32 height;
 
-    void quad(f32 x, f32 y, f32 w, f32 h, Vec4 color, u32 layer) const {
+    void Quad(f32 x, f32 y, f32 w, f32 h, Vec4 color, u32 layer) const {
         if (w <= 0.0f || h <= 0.0f) return;
         const f32 x0 = std::clamp(x, 0.0f, width);
         const f32 y0 = std::clamp(y, 0.0f, height);
@@ -56,7 +56,7 @@ struct DrawSurface {
         quads.push_back(out);
     }
 
-    void label(f32 x, f32 y, f32 font_px, StrView text, Vec4 color, u32 layer) const {
+    void Label(f32 x, f32 y, f32 font_px, StrView text, Vec4 color, u32 layer) const {
         if (text.empty() || font_px <= 0.0f) return;
         const f32 clamped_font = std::min(font_px, height);
         const f32 x_px = std::clamp(x, 0.0f, width);
@@ -72,15 +72,15 @@ struct DrawSurface {
         labels.push_back(std::move(out));
     }
 
-    void fitted_label(f32 x, f32 y, f32 font_px, StrView text, f32 max_width, Vec4 color, u32 layer) const {
+    void FittedLabel(f32 x, f32 y, f32 font_px, StrView text, f32 max_width, Vec4 color, u32 layer) const {
         if (max_width <= 0.0f) return;
-        const Str fitted = fit_text(text, max_width, font_px);
+        const Str fitted = FitText(text, max_width, font_px);
         if (fitted.empty()) return;
-        label(x, y, font_px, fitted, color, layer);
+        Label(x, y, font_px, fitted, color, layer);
     }
 };
 
-void draw_rows(const DrawSurface& surface, const DrawerMetrics& m, const ModMenuPage& page, f32 rows_top,
-               f32 rows_avail);
+void DrawRows(const DrawSurface& surface, const DrawerMetrics& m, const ModMenuPage& page, f32 rows_top,
+              f32 rows_avail);
 
 } // namespace client::detail

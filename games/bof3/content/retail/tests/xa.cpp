@@ -13,46 +13,46 @@ using std::byte;
 
 namespace {
 
-void synthetic() {
+void Synthetic() {
     std::vector<byte> bytes(2336);
     bytes[1] = bytes[5] = byte{7};
     bytes[2] = bytes[6] = byte{0x64};
     bytes[3] = bytes[7] = byte{1};
     bytes.back() = byte{0xce};
-    auto sector = parse_xa(bytes);
-    require(sector.channel == 7 && sector.coding == 1 && encode_xa(sector) == bytes, "XA subheader");
-    reject([&] { parse_xa(std::span(bytes).first(2048)); });
+    auto sector = ParseXa(bytes);
+    Require(sector.channel == 7 && sector.coding == 1 && EncodeXa(sector) == bytes, "XA subheader");
+    Reject([&] { ParseXa(std::span(bytes).first(2048)); });
     bytes[4] = byte{1};
-    reject([&] { parse_xa(bytes); });
-    reject([] { encode_xa({1, 0, 0x66, 0, {}}); });
-    reject([] { encode_xa({1, 0, 0x64, 2, {}}); });
+    Reject([&] { ParseXa(bytes); });
+    Reject([] { EncodeXa({1, 0, 0x66, 0, {}}); });
+    Reject([] { EncodeXa({1, 0, 0x64, 2, {}}); });
 }
 
-void retail(const Disc& bin) {
-    const auto& format = find_format("xa");
+void Retail(const Disc& bin) {
+    const auto& format = FindFormat("xa");
     core::u32 sectors = 0;
     core::u32 audio = 0;
     for (const auto* path : {"bmag_xa/magic00.str", "sce_xa/s_xa00.str", "sce_xa/voice.str"}) {
-        auto file = bin.files.open(bin.prefix + path).value();
+        auto file = bin.files.Open(bin.prefix + path).value();
         std::array<byte, 2336> bytes;
         for (u64 at = 0; at < file->size(); at += bytes.size()) {
-            require(file->read_at(at, bytes) == bytes.size(), "incomplete XA sector");
-            require(format.probe({bytes}), "XA probe");
+            Require(file->ReadAt(at, bytes) == bytes.size(), "incomplete XA sector");
+            Require(format.probe({bytes}), "XA probe");
             auto decoded = format.decode({bytes});
             if (std::any_cast<const XaSector&>(decoded).submode & 4) ++audio;
-            require(std::ranges::equal(format.encode(decoded), bytes), "XA sector changed");
+            Require(std::ranges::equal(format.encode(decoded), bytes), "XA sector changed");
             ++sectors;
         }
     }
-    require(sectors == 59360 && audio == 26455, "XA stream coverage");
+    Require(sectors == 59360 && audio == 26455, "XA stream coverage");
 }
 
 } // namespace
 
 TEST_CASE("bof3_retail_xa") {
-    CHECK_NOTHROW(synthetic());
+    CHECK_NOTHROW(Synthetic());
 }
 
-TEST_CASE("bof3_retail_disc_xa" * doctest::skip(corpus::directory() == nullptr)) {
-    CHECK_NOTHROW(retail(corpus::disc()));
+TEST_CASE("bof3_retail_disc_xa" * doctest::skip(corpus::Directory() == nullptr)) {
+    CHECK_NOTHROW(Retail(corpus::OpenDisc()));
 }

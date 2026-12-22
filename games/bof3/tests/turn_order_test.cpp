@@ -20,7 +20,7 @@ constexpr std::array<std::array<bof3::i8, 16>, 4> kRolls = {{
     {10, 5, 5, 5, 0, 0, 0, 0, 0, 0, -4, -4, -4, -5, -5, -10},
 }};
 
-bof3::u8 reference_threshold(bof3::u8 level, bof3::u32 table) {
+bof3::u8 ReferenceThreshold(bof3::u8 level, bof3::u32 table) {
     const bof3::usize base = static_cast<bof3::usize>(table) * 6;
     for (bof3::u32 i = 0; i < 6; ++i) {
         if (level < kThresholds[base + i]) return static_cast<bof3::u8>(i);
@@ -28,7 +28,7 @@ bof3::u8 reference_threshold(bof3::u8 level, bof3::u32 table) {
     return 5;
 }
 
-bof3::i16 reference_party_speed(bof3::u16 agility, bof3::u8 command, bof3::u8 ability, bof3::u16 multiplier) {
+bof3::i16 ReferencePartySpeed(bof3::u16 agility, bof3::u8 command, bof3::u8 ability, bof3::u16 multiplier) {
     bof3::i16 value = 0;
     if (command == 4) {
         if (ability == 0)
@@ -43,7 +43,7 @@ bof3::i16 reference_party_speed(bof3::u16 agility, bof3::u8 command, bof3::u8 ab
 
 TEST_CASE("TurnOrder able decisions use distinct party and enemy status masks") {
     TurnOrder policy;
-    REQUIRE(policy.valid());
+    REQUIRE(policy.Valid());
     CHECK(TurnOrder::kPartyAbleBlocked == 0x4944u);
     CHECK(TurnOrder::kEnemyAbleBlocked == 0x4144u);
 
@@ -66,7 +66,7 @@ TEST_CASE("TurnOrder level thresholds match the pinned tables across every byte"
     for (bof3::u32 table = 0; table < 2; ++table) {
         for (bof3::u32 level = 0; level <= 0xFFu; ++level) {
             CHECK(policy.threshold(static_cast<bof3::u8>(level), table, values) ==
-                  reference_threshold(static_cast<bof3::u8>(level), table));
+                  ReferenceThreshold(static_cast<bof3::u8>(level), table));
         }
     }
     CHECK(policy.threshold(0, 1, values) == 0);
@@ -90,7 +90,7 @@ TEST_CASE("TurnOrder party and enemy speeds match pinned priority multipliers an
                 const TurnOrder::PartyInput input{17, multiplier, static_cast<bof3::u8>(command),
                                                   static_cast<bof3::u8>(ability)};
                 CHECK(policy.party_speed(input) ==
-                      reference_party_speed(input.agility, input.command_type, input.ability_type, input.multiplier));
+                      ReferencePartySpeed(input.agility, input.command_type, input.ability_type, input.multiplier));
             }
         }
     }
@@ -115,29 +115,29 @@ TEST_CASE("TurnOrder preemptive thresholds narrow the accumulator like the origi
     TurnOrder policy;
     CHECK(policy.preemptive_thresholds(std::span<const bof3::u16>{}).average == 0);
     CHECK(policy.preemptive_thresholds(std::span<const bof3::u16>{}).maximum == 0);
-    constexpr std::array<bof3::u16, 3> values = {10, 20, 30};
-    const auto thresholds = policy.preemptive_thresholds(values);
+    constexpr std::array<bof3::u16, 3> kValues = {10, 20, 30};
+    const auto thresholds = policy.preemptive_thresholds(kValues);
     CHECK(thresholds.average == 20);
     CHECK(thresholds.maximum == 30);
-    constexpr std::array<bof3::u16, 3> zeros = {0, 0, 0};
-    CHECK(policy.preemptive_thresholds(zeros).average == 0);
-    CHECK(policy.preemptive_thresholds(zeros).maximum == 0);
-    constexpr std::array<bof3::u16, 3> wrapped = {65535, 1, 1};
-    const auto wrap = policy.preemptive_thresholds(wrapped);
+    constexpr std::array<bof3::u16, 3> kZeros = {0, 0, 0};
+    CHECK(policy.preemptive_thresholds(kZeros).average == 0);
+    CHECK(policy.preemptive_thresholds(kZeros).maximum == 0);
+    constexpr std::array<bof3::u16, 3> kWrapped = {65535, 1, 1};
+    const auto wrap = policy.preemptive_thresholds(kWrapped);
     CHECK(wrap.average == 0);
     CHECK(wrap.maximum == 65535);
 }
 
 TEST_CASE("TurnOrder initiative supports wide scores and deterministic slot ties") {
     TurnOrder policy;
-    policy.sort_ranks = TurnOrder::initiative_order;
-    constexpr bof3::i64 fast = 1LL << 45;
-    std::array<TurnOrder::Rank, 4> ranks{{{fast, 90000}, {-fast, 3}, {fast, 70000}, {2, 4}}};
+    policy.sort_ranks = TurnOrder::InitiativeOrder;
+    constexpr bof3::i64 kFast = 1LL << 45;
+    std::array<TurnOrder::Rank, 4> ranks{{{kFast, 90000}, {-kFast, 3}, {kFast, 70000}, {2, 4}}};
     policy.sort_ranks(ranks);
     CHECK(ranks[0].index == 70000);
     CHECK(ranks[1].index == 90000);
     CHECK(ranks[2].value == 2);
-    CHECK(ranks[3].value == -fast);
+    CHECK(ranks[3].value == -kFast);
 }
 
 TEST_CASE("TurnOrder selection sort preserves original tie order and replacement hook") {

@@ -44,31 +44,31 @@ class ModMenuInput {
 public:
     explicit ModMenuInput(usize page_size = 8) noexcept;
 
-    [[nodiscard]] bool is_open() const noexcept { return open_; }
-    [[nodiscard]] bool is_editing() const noexcept { return controller_.is_editing(); }
-    void open() noexcept;
-    void close() noexcept;
-    void reset() noexcept;
+    [[nodiscard]] bool IsOpen() const noexcept { return m_open; }
+    [[nodiscard]] bool IsEditing() const noexcept { return m_controller.IsEditing(); }
+    void Open() noexcept;
+    void Close() noexcept;
+    void Reset() noexcept;
 
-    [[nodiscard]] ModMenuPage page(const sim::ModOptions& options) const;
+    [[nodiscard]] ModMenuPage Page(const sim::ModOptions& options) const;
     // Prepared page reused by draw frames while open and unchanged.
-    [[nodiscard]] const ModMenuPage& cached_page(const sim::ModOptions& options) const;
+    [[nodiscard]] const ModMenuPage& CachedPage(const sim::ModOptions& options) const;
     // Drops cached preparation after open/close/reload; safe to call any time.
-    void invalidate() noexcept;
+    void Invalidate() noexcept;
 
     // While open, Up/Down navigate, Left/Right adjust only while editing, Confirm is
     // Enter/Apply/Run/Open page, and Cancel discards, pops a page, or closes at root.
-    [[nodiscard]] ModMenuInputResult handle(const InputSnapshot& input, sim::ModOptions& options);
+    [[nodiscard]] ModMenuInputResult Handle(const InputSnapshot& input, sim::ModOptions& options);
 
 private:
-    [[nodiscard]] ModMenuInputResult handle_cancel(sim::ModOptions& options);
-    [[nodiscard]] ModMenuInputResult handle_confirm(sim::ModOptions& options);
-    [[nodiscard]] ModMenuInputResult handle_vertical(sim::ModOptions& options, i32 delta);
-    [[nodiscard]] ModMenuInputResult handle_horizontal(sim::ModOptions& options, i32 delta);
-    [[nodiscard]] ModMenuInputResult finish(ModMenuInputResult out) const noexcept;
+    [[nodiscard]] ModMenuInputResult HandleCancel(sim::ModOptions& options);
+    [[nodiscard]] ModMenuInputResult HandleConfirm(sim::ModOptions& options);
+    [[nodiscard]] ModMenuInputResult HandleVertical(sim::ModOptions& options, i32 delta);
+    [[nodiscard]] ModMenuInputResult HandleHorizontal(sim::ModOptions& options, i32 delta);
+    [[nodiscard]] ModMenuInputResult Finish(ModMenuInputResult out) const noexcept;
 
-    ModMenuSystem controller_;
-    bool open_ = false;
+    ModMenuSystem m_controller;
+    bool m_open = false;
 };
 
 } // namespace client

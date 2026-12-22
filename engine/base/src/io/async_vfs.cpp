@@ -8,40 +8,40 @@
 
 namespace io {
 
-AsyncVFS::AsyncVFS(JobSystem& jobs, io::vfs initial_vfs) : jobs_(jobs), vfs_(std::move(initial_vfs)) {}
+AsyncVFS::AsyncVFS(JobSystem& jobs, io::Vfs initial_vfs) : m_jobs(jobs), m_vfs(std::move(initial_vfs)) {}
 
 AsyncVFS::~AsyncVFS() {
-    wait_all();
+    WaitAll();
 }
 
-io::vfs::mount_id AsyncVFS::add_mount(std::shared_ptr<const io::mount> provider, i32 priority, Str pack_id) {
-    std::unique_lock lock(vfs_mtx_);
-    auto id = vfs_.add(provider, priority);
-    mounts_.push_back(MountRecord{id, priority, next_seq_++, std::move(pack_id), std::move(provider)});
-    std::ranges::sort(mounts_, [](const MountRecord& a, const MountRecord& b) {
+io::Vfs::mount_id AsyncVFS::AddMount(std::shared_ptr<const io::Mount> provider, i32 priority, Str pack_id) {
+    std::unique_lock lock(m_vfs_mtx);
+    auto id = m_vfs.Add(provider, priority);
+    m_mounts.push_back(MountRecord{id, priority, m_next_seq++, std::move(pack_id), std::move(provider)});
+    std::ranges::sort(m_mounts, [](const MountRecord& a, const MountRecord& b) {
         if (a.priority != b.priority) return a.priority > b.priority;
         return a.seq > b.seq;
     });
     return id;
 }
 
-io::vfs::mount_id AsyncVFS::add_mount(std::shared_ptr<const io::mount> provider) {
-    return add_mount(std::move(provider), 0, {});
+io::Vfs::mount_id AsyncVFS::AddMount(std::shared_ptr<const io::Mount> provider) {
+    return AddMount(std::move(provider), 0, {});
 }
 
-bool AsyncVFS::remove_mount(io::vfs::mount_id id) {
-    std::unique_lock lock(vfs_mtx_);
-    std::erase_if(mounts_, [&](const MountRecord& rec) { return rec.id == id; });
-    return vfs_.remove(id);
+bool AsyncVFS::RemoveMount(io::Vfs::mount_id id) {
+    std::unique_lock lock(m_vfs_mtx);
+    std::erase_if(m_mounts, [&](const MountRecord& rec) { return rec.id == id; });
+    return m_vfs.Remove(id);
 }
 
-Opt<Str> AsyncVFS::resolve_provenance(StrView virtual_path) const {
-    std::shared_lock lock(vfs_mtx_);
-    const auto resolved = vfs_.resolve(virtual_path);
+Opt<Str> AsyncVFS::ResolveProvenance(StrView virtual_path) const {
+    std::shared_lock lock(m_vfs_mtx);
+    const auto resolved = m_vfs.Resolve(virtual_path);
     if (!resolved || resolved->info.directory) {
         return std::nullopt;
     }
-    for (const auto& rec : mounts_) {
+    for (const auto& rec : m_mounts) {
         if (rec.id == resolved->mount) {
             return rec.pack_id;
         }
@@ -49,34 +49,34 @@ Opt<Str> AsyncVFS::resolve_provenance(StrView virtual_path) const {
     return std::nullopt;
 }
 
-io::vfs AsyncVFS::snapshot() const {
-    std::shared_lock lock(vfs_mtx_);
-    return vfs_;
+io::Vfs AsyncVFS::Snapshot() const {
+    std::shared_lock lock(m_vfs_mtx);
+    return m_vfs;
 }
 
-void AsyncVFS::finish_job() noexcept {
-    std::scoped_lock lock(flight_mtx_);
-    --in_flight_;
-    flight_cv_.notify_all();
+void AsyncVFS::FinishJob() noexcept {
+    std::scoped_lock lock(m_flight_mtx);
+    --m_in_flight;
+    m_flight_cv.notify_all();
 }
 
-void AsyncVFS::read_async(StrView path, ReadCallback on_complete) {
-    io::vfs snap = snapshot();
+void AsyncVFS::ReadAsync(StrView path, ReadCallback on_complete) {
+    io::Vfs snap = Snapshot();
     Str owned_path(path);
 
     {
-        std::scoped_lock lock(flight_mtx_);
-        ++in_flight_;
+        std::scoped_lock lock(m_flight_mtx);
+        ++m_in_flight;
     }
 
-    jobs_.submit_async(
+    m_jobs.SubmitAsync(
         [this, snap = std::move(snap), owned_path = std::move(owned_path), cb = std::move(on_complete)](u32) mutable {
             struct FlightGuard {
                 AsyncVFS* owner;
-                ~FlightGuard() noexcept { owner->finish_job(); }
+                ~FlightGuard() noexcept { owner->FinishJob(); }
             } guard{this};
 
-            auto opened = snap.open(owned_path);
+            auto opened = snap.Open(owned_path);
             if (!opened) {
                 if (cb) cb(std::unexpected(opened.error()));
                 return;
@@ -84,7 +84,7 @@ void AsyncVFS::read_async(StrView path, ReadCallback on_complete) {
 
             const u64 file_size = (*opened)->size();
             if (file_size > static_cast<u64>(std::numeric_limits<usize>::max())) {
-                if (cb) cb(std::unexpected(io::vfs_error::too_large));
+                if (cb) cb(std::unexpected(io::VfsError::TooLarge));
                 return;
             }
 
@@ -92,13 +92,13 @@ void AsyncVFS::read_async(StrView path, ReadCallback on_complete) {
             u64 offset = 0;
             while (offset < file_size) {
                 const auto remaining = static_cast<usize>(file_size - offset);
-                auto read_res = (*opened)->read_at(offset, MutByteSpan{buffer.data() + offset, remaining});
+                auto read_res = (*opened)->ReadAt(offset, MutByteSpan{buffer.data() + offset, remaining});
                 if (!read_res) {
-                    if (cb) cb(std::unexpected(io::vfs_error::io));
+                    if (cb) cb(std::unexpected(io::VfsError::Io));
                     return;
                 }
                 if (*read_res == 0) {
-                    if (cb) cb(std::unexpected(io::vfs_error::io));
+                    if (cb) cb(std::unexpected(io::VfsError::Io));
                     return;
                 }
                 offset += *read_res;
@@ -108,24 +108,24 @@ void AsyncVFS::read_async(StrView path, ReadCallback on_complete) {
         });
 }
 
-void AsyncVFS::stream_async(StrView path, usize chunk_bytes, ChunkCallback on_chunk, DoneCallback on_done) {
-    io::vfs snap = snapshot();
+void AsyncVFS::StreamAsync(StrView path, usize chunk_bytes, ChunkCallback on_chunk, DoneCallback on_done) {
+    io::Vfs snap = Snapshot();
     Str owned_path(path);
     const usize effective_chunk = chunk_bytes == 0 ? usize{64} * 1024 : chunk_bytes;
 
     {
-        std::scoped_lock lock(flight_mtx_);
-        ++in_flight_;
+        std::scoped_lock lock(m_flight_mtx);
+        ++m_in_flight;
     }
 
-    jobs_.submit_async([this, snap = std::move(snap), owned_path = std::move(owned_path), effective_chunk,
+    m_jobs.SubmitAsync([this, snap = std::move(snap), owned_path = std::move(owned_path), effective_chunk,
                         chunk_cb = std::move(on_chunk), done_cb = std::move(on_done)](u32) mutable {
         struct FlightGuard {
             AsyncVFS* owner;
-            ~FlightGuard() noexcept { owner->finish_job(); }
+            ~FlightGuard() noexcept { owner->FinishJob(); }
         } guard{this};
 
-        auto opened = snap.open(owned_path);
+        auto opened = snap.Open(owned_path);
         if (!opened) {
             if (done_cb) done_cb(std::unexpected(opened.error()));
             return;
@@ -140,9 +140,9 @@ void AsyncVFS::stream_async(StrView path, usize chunk_bytes, ChunkCallback on_ch
         while (offset < total_size) {
             const usize to_read =
                 static_cast<usize>(std::min<u64>(static_cast<u64>(chunk_buf.size()), total_size - offset));
-            auto read_res = (*opened)->read_at(offset, MutByteSpan{chunk_buf.data(), to_read});
+            auto read_res = (*opened)->ReadAt(offset, MutByteSpan{chunk_buf.data(), to_read});
             if (!read_res) {
-                if (done_cb) done_cb(std::unexpected(io::vfs_error::io));
+                if (done_cb) done_cb(std::unexpected(io::VfsError::Io));
                 return;
             }
             if (*read_res == 0) {
@@ -159,12 +159,12 @@ void AsyncVFS::stream_async(StrView path, usize chunk_bytes, ChunkCallback on_ch
     });
 }
 
-void AsyncVFS::wait_all() {
-    std::unique_lock lock(flight_mtx_);
-    flight_cv_.wait(lock, [this] { return in_flight_ == 0; });
+void AsyncVFS::WaitAll() {
+    std::unique_lock lock(m_flight_mtx);
+    m_flight_cv.wait(lock, [this] { return m_in_flight == 0; });
 }
 
-WatchAssetKind classify_watched_path(StrView path) noexcept {
+WatchAssetKind ClassifyWatchedPath(StrView path) noexcept {
     const usize dot = path.rfind('.');
     if (dot == StrView::npos) return WatchAssetKind::Other;
     const StrView ext = path.substr(dot);

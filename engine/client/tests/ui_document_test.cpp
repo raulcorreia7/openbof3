@@ -11,67 +11,67 @@ TEST_CASE("ui_document_test: data_store_reactivity_interpolation_and_conditions"
     UIDataStore store;
     usize key_hits = 0u;
     usize wildcard_hits = 0u;
-    const auto h_hp = store.subscribe("player.hp", [&key_hits](StrView, const UIDataValue&) { ++key_hits; });
-    const auto h_all = store.subscribe("", [&wildcard_hits](StrView, const UIDataValue&) { ++wildcard_hits; });
-    CHECK(h_hp.is_valid());
-    CHECK(h_all.is_valid());
+    const auto h_hp = store.Subscribe("player.hp", [&key_hits](StrView, const UIDataValue&) { ++key_hits; });
+    const auto h_all = store.Subscribe("", [&wildcard_hits](StrView, const UIDataValue&) { ++wildcard_hits; });
+    CHECK(h_hp.IsValid());
+    CHECK(h_all.IsValid());
 
-    CHECK(store.set("player.hp", i64{75}));
-    CHECK(!store.set("player.hp", i64{75})); // No-op does not bump revision or notify.
-    CHECK(store.revision() == 1u);
+    CHECK(store.Set("player.hp", i64{75}));
+    CHECK(!store.Set("player.hp", i64{75})); // No-op does not bump revision or notify.
+    CHECK(store.Revision() == 1u);
     CHECK(key_hits == 1u);
     CHECK(wildcard_hits == 1u);
 
-    CHECK(store.set("player.name", Str{"Hero"}));
-    CHECK(store.set("player.alive", true));
-    CHECK(store.set("player.ratio", 0.75));
-    CHECK(store.get_int("player.hp") == 75);
-    CHECK(store.get_string("player.name") == "Hero");
-    CHECK(store.get_bool("player.alive") == true);
-    CHECK(store.get_float("player.ratio").value() == doctest::Approx(0.75));
+    CHECK(store.Set("player.name", Str{"Hero"}));
+    CHECK(store.Set("player.alive", true));
+    CHECK(store.Set("player.ratio", 0.75));
+    CHECK(store.GetInt("player.hp") == 75);
+    CHECK(store.GetString("player.name") == "Hero");
+    CHECK(store.GetBool("player.alive") == true);
+    CHECK(store.GetFloat("player.ratio").value() == doctest::Approx(0.75));
 
-    CHECK(store.unsubscribe(h_hp));
-    CHECK(store.set("player.hp", i64{50}));
+    CHECK(store.Unsubscribe(h_hp));
+    CHECK(store.Set("player.hp", i64{50}));
     CHECK(key_hits == 1u);
     CHECK(wildcard_hits == 5u);
 
-    CHECK(store.interpolate("${player.name}: ${player.hp}/${missing|100} $${raw}") == "Hero: 50/100 ${raw}");
+    CHECK(store.Interpolate("${player.name}: ${player.hp}/${missing|100} $${raw}") == "Hero: 50/100 ${raw}");
 
-    CHECK(store.evaluate_condition("player.alive"));
-    CHECK(!store.evaluate_condition("!player.alive"));
-    CHECK(store.evaluate_condition("player.hp >= 50 && player.name == \"Hero\""));
-    CHECK(store.evaluate_condition("player.hp < 10 || player.ratio > 0.5"));
-    CHECK(!store.evaluate_condition("player.hp < 10 && player.alive"));
+    CHECK(store.EvaluateCondition("player.alive"));
+    CHECK(!store.EvaluateCondition("!player.alive"));
+    CHECK(store.EvaluateCondition("player.hp >= 50 && player.name == \"Hero\""));
+    CHECK(store.EvaluateCondition("player.hp < 10 || player.ratio > 0.5"));
+    CHECK(!store.EvaluateCondition("player.hp < 10 && player.alive"));
 }
 
 TEST_CASE("ui_document_test: view_state_fsm_enforces_valid_transitions") {
     UIViewFSM fsm;
-    CHECK(fsm.state() == UIViewState::Hidden);
-    CHECK(!fsm.is_rendered());
-    CHECK(!fsm.is_interactive());
+    CHECK(fsm.State() == UIViewState::Hidden);
+    CHECK(!fsm.IsRendered());
+    CHECK(!fsm.IsInteractive());
 
-    CHECK(!fsm.transition_to(UIViewState::Focused)); // Invalid directly from Hidden.
-    CHECK(fsm.transition_to(UIViewState::Entering));
-    CHECK(fsm.is_rendered());
-    CHECK(!fsm.is_interactive());
+    CHECK(!fsm.TransitionTo(UIViewState::Focused)); // Invalid directly from Hidden.
+    CHECK(fsm.TransitionTo(UIViewState::Entering));
+    CHECK(fsm.IsRendered());
+    CHECK(!fsm.IsInteractive());
 
-    CHECK(fsm.transition_to(UIViewState::Visible));
-    CHECK(fsm.is_interactive());
-    CHECK(fsm.transition_to(UIViewState::Focused));
-    CHECK(fsm.transition_to(UIViewState::Disabled));
-    CHECK(!fsm.is_interactive());
-    CHECK(!fsm.transition_to(UIViewState::Focused)); // Must return to Visible first.
-    CHECK(fsm.transition_to(UIViewState::Exiting));
-    CHECK(!fsm.transition_to(UIViewState::Visible)); // Cannot jump out of Exiting.
-    CHECK(fsm.transition_to(UIViewState::Hidden));
-    CHECK(!fsm.is_rendered());
-    CHECK(fsm.transition_count() == 6u);
+    CHECK(fsm.TransitionTo(UIViewState::Visible));
+    CHECK(fsm.IsInteractive());
+    CHECK(fsm.TransitionTo(UIViewState::Focused));
+    CHECK(fsm.TransitionTo(UIViewState::Disabled));
+    CHECK(!fsm.IsInteractive());
+    CHECK(!fsm.TransitionTo(UIViewState::Focused)); // Must return to Visible first.
+    CHECK(fsm.TransitionTo(UIViewState::Exiting));
+    CHECK(!fsm.TransitionTo(UIViewState::Visible)); // Cannot jump out of Exiting.
+    CHECK(fsm.TransitionTo(UIViewState::Hidden));
+    CHECK(!fsm.IsRendered());
+    CHECK(fsm.TransitionCount() == 6u);
 }
 
 TEST_CASE("ui_document_test: schema1_toml_loader_and_draw_list_integration") {
-    CHECK(!parse_ui_document_toml("[root]\nid = \"x\"\n").has_value());
-    CHECK(!parse_ui_document_toml("schema = 2\n[root]\nid = \"x\"\n").has_value());
-    CHECK(!parse_ui_document_toml("schema = 1\n[root]\nid = \"x\"\ncolor = \"nope\"\n").has_value());
+    CHECK(!ParseUiDocumentToml("[root]\nid = \"x\"\n").has_value());
+    CHECK(!ParseUiDocumentToml("schema = 2\n[root]\nid = \"x\"\n").has_value());
+    CHECK(!ParseUiDocumentToml("schema = 1\n[root]\nid = \"x\"\ncolor = \"nope\"\n").has_value());
 
     constexpr StrView kToml = R"(
 schema = 1
@@ -109,21 +109,21 @@ flex_grow = 1.0
 text = "# ${title}\n\n```txt\ncode\n```"
 )";
 
-    const auto doc = parse_ui_document_toml(kToml);
+    const auto doc = ParseUiDocumentToml(kToml);
     REQUIRE(doc.has_value());
     CHECK(doc->schema == 1);
 
     UIDataStore store;
-    store.set("show_banner", true);
-    store.set("show_secret", false);
-    store.set("title", Str{"Status"});
+    store.Set("show_banner", true);
+    store.Set("show_secret", false);
+    store.Set("title", Str{"Status"});
 
     UITextureBank bank;
     const auto sprite_h =
-        bank.register_slot("banner_frame", 9u, 32u, 32u, UIUVRect{}, UINineSliceBorders{4.0f, 4.0f, 4.0f, 4.0f});
+        bank.RegisterSlot("banner_frame", 9u, 32u, 32u, UIUVRect{}, UINineSliceBorders{4.0f, 4.0f, 4.0f, 4.0f});
     REQUIRE(sprite_h.has_value());
 
-    const UIResolvedTree tree = build_ui_tree(*doc, store, 640.0f, 360.0f);
+    const UIResolvedTree tree = BuildUiTree(*doc, store, 640.0f, 360.0f);
     CHECK(tree.elements.size() == 4u); // hud, bg, banner, notes (hidden_panel filtered out)
     CHECK(tree.elements[3].text.find("# Status") != Str::npos);
     CHECK(tree.layout_root.computed.w == doctest::Approx(640.0f));
@@ -132,10 +132,10 @@ text = "# ${title}\n\n```txt\ncode\n```"
     core::VirtualArena arena(core::VirtualArenaConfig{.reserve_bytes = usize{64} * 1024u});
     ArenaUIDrawList draw_list(arena);
     UIMarkdownLayoutCache md_cache;
-    const usize emitted = emit_ui_tree_quads(draw_list, tree, bank, md_cache, 5u);
+    const usize emitted = EmitUiTreeQuads(draw_list, tree, bank, md_cache, 5u);
     CHECK(emitted >= 11u); // 1 panel + 9-slice sprite + >=1 markdown code-block quad
-    CHECK(draw_list.count() == emitted);
-    CHECK(md_cache.rebuild_count() == 1u);
+    CHECK(draw_list.Count() == emitted);
+    CHECK(md_cache.RebuildCount() == 1u);
 }
 
 } // namespace

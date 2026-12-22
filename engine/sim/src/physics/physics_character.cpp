@@ -11,8 +11,7 @@ constexpr f32 kMinPenetrationDistSq = 1e-8f;
 constexpr f32 kGroundSnapMargin = 0.5f;
 constexpr f32 kSlopeSlideFactor = 2.0f;
 
-[[nodiscard]] bool capsule_horizontal_overlaps_aabb(const CharacterBody& ch, const Vec3& pos,
-                                                    const Aabb& box) noexcept {
+[[nodiscard]] bool CapsuleHorizontalOverlapsAabb(const CharacterBody& ch, const Vec3& pos, const Aabb& box) noexcept {
     const f32 cx = std::clamp(pos.x, box.min.x, box.max.x);
     const f32 cz = std::clamp(pos.z, box.min.z, box.max.z);
     const f32 dx = pos.x - cx;
@@ -20,48 +19,48 @@ constexpr f32 kSlopeSlideFactor = 2.0f;
     return (dx * dx + dz * dz) < (ch.radius * ch.radius);
 }
 
-[[nodiscard]] bool capsule_overlaps_aabb(const CharacterBody& ch, const Vec3& pos, const Aabb& box) noexcept {
+[[nodiscard]] bool CapsuleOverlapsAabb(const CharacterBody& ch, const Vec3& pos, const Aabb& box) noexcept {
     const f32 feet_y = pos.y - ch.half_height;
     const f32 head_y = pos.y + ch.half_height;
     if (head_y <= box.min.y || feet_y >= box.max.y) return false;
-    return capsule_horizontal_overlaps_aabb(ch, pos, box);
+    return CapsuleHorizontalOverlapsAabb(ch, pos, box);
 }
 
 } // namespace
 
-u32 PhysicsWorld::create_character(const CharacterBody& initial) {
+u32 PhysicsWorld::CreateCharacter(const CharacterBody& initial) {
     CharacterBody ch = initial;
-    ch.id = next_char_id_++;
-    characters_.push_back(ch);
+    ch.id = m_next_char_id++;
+    m_characters.push_back(ch);
     return ch.id;
 }
 
-CharacterBody* PhysicsWorld::character(u32 id) noexcept {
-    for (CharacterBody& ch : characters_) {
+CharacterBody* PhysicsWorld::Character(u32 id) noexcept {
+    for (CharacterBody& ch : m_characters) {
         if (ch.id == id) return &ch;
     }
     return nullptr;
 }
 
-const CharacterBody* PhysicsWorld::character(u32 id) const noexcept {
-    for (const CharacterBody& ch : characters_) {
+const CharacterBody* PhysicsWorld::Character(u32 id) const noexcept {
+    for (const CharacterBody& ch : m_characters) {
         if (ch.id == id) return &ch;
     }
     return nullptr;
 }
 
-void PhysicsWorld::resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) const noexcept {
+void PhysicsWorld::ResolveCharacterBoxes(CharacterBody& ch, Vec3 move_delta) const noexcept {
     Vec3 target = ch.position + Vec3{move_delta.x, 0.0f, move_delta.z};
 
-    for (const StaticCollider& col : static_boxes_) {
-        if (!capsule_overlaps_aabb(ch, target, col.bounds)) continue;
+    for (const StaticCollider& col : m_static_boxes) {
+        if (!CapsuleOverlapsAabb(ch, target, col.bounds)) continue;
 
         const f32 feet_y = target.y - ch.half_height;
         const f32 step_rise = col.bounds.max.y - feet_y;
         if (step_rise > 0.0f && step_rise <= ch.step_height) {
             Vec3 stepped = target;
             stepped.y = col.bounds.max.y + ch.half_height;
-            if (!capsule_overlaps_aabb(ch, stepped, col.bounds)) {
+            if (!CapsuleOverlapsAabb(ch, stepped, col.bounds)) {
                 target = stepped;
                 ch.grounded = true;
                 continue;
@@ -110,16 +109,16 @@ void PhysicsWorld::resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) c
     ch.position = target;
 }
 
-CharacterInput find_character_input(u32 char_id, Span<const std::pair<u32, CharacterInput>> inputs) noexcept {
+CharacterInput FindCharacterInput(u32 char_id, Span<const std::pair<u32, CharacterInput>> inputs) noexcept {
     for (const auto& [cid, ci] : inputs) {
         if (cid == char_id) return ci;
     }
     return CharacterInput{};
 }
 
-void resolve_character_ground_boxes(CharacterBody& ch, Span<const StaticCollider> static_boxes) noexcept {
+void ResolveCharacterGroundBoxes(CharacterBody& ch, Span<const StaticCollider> static_boxes) noexcept {
     for (const StaticCollider& col : static_boxes) {
-        if (capsule_horizontal_overlaps_aabb(ch, ch.position, col.bounds)) {
+        if (CapsuleHorizontalOverlapsAabb(ch, ch.position, col.bounds)) {
             const f32 feet_y = ch.position.y - ch.half_height;
             if (feet_y <= col.bounds.max.y && feet_y >= col.bounds.max.y - ch.step_height - kGroundSnapMargin &&
                 ch.velocity.y <= 0.0f) {
@@ -131,13 +130,13 @@ void resolve_character_ground_boxes(CharacterBody& ch, Span<const StaticCollider
     }
 }
 
-void resolve_character_heightfield(CharacterBody& ch, const Heightfield& heightfield, f32 dt) noexcept {
-    if (!heightfield.valid()) return;
-    const f32 ground_y = heightfield.sample_height(ch.position.x, ch.position.z);
+void ResolveCharacterHeightfield(CharacterBody& ch, const Heightfield& heightfield, f32 dt) noexcept {
+    if (!heightfield.Valid()) return;
+    const f32 ground_y = heightfield.SampleHeight(ch.position.x, ch.position.z);
     const f32 min_center_y = ground_y + ch.half_height;
     if (ch.position.y > min_center_y) return;
 
-    const Vec3 normal = heightfield.sample_normal(ch.position.x, ch.position.z);
+    const Vec3 normal = heightfield.SampleNormal(ch.position.x, ch.position.z);
     ch.position.y = min_center_y;
     if (normal.y >= ch.max_slope_cos) {
         ch.velocity.y = std::max(ch.velocity.y, 0.0f);

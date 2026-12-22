@@ -11,7 +11,7 @@ namespace openbof {
 using namespace core;
 
 using core::ArenaStr;
-using core::hash_str64;
+using core::HashStr64;
 using core::SmallStr;
 using core::Str;
 using core::StrID;

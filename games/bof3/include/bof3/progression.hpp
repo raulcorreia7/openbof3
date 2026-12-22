@@ -13,29 +13,29 @@ namespace bof3 {
 // resolved cap; zero selects the full representable u16 range (65535).
 // Level growth remains bounded by the fixed experience table.
 struct Progression {
-    static constexpr u32 full_cap = std::numeric_limits<u16>::max();
+    static constexpr u32 kFullCap = std::numeric_limits<u16>::max();
 
     std::optional<u32> hp_limit{};
     std::optional<u32> ap_limit{};
     std::optional<u32> stat_limit{};
 
-    [[nodiscard]] constexpr bool valid() const noexcept {
-        return valid_limit(hp_limit) && valid_limit(ap_limit) && valid_limit(stat_limit);
+    [[nodiscard]] constexpr bool Valid() const noexcept {
+        return ValidLimit(hp_limit) && ValidLimit(ap_limit) && ValidLimit(stat_limit);
     }
 
-    [[nodiscard]] constexpr u16 hp_cap(u32 provider_cap) const noexcept { return resolve(hp_limit, provider_cap); }
+    [[nodiscard]] constexpr u16 HpCap(u32 provider_cap) const noexcept { return Resolve(hp_limit, provider_cap); }
 
-    [[nodiscard]] constexpr u16 ap_cap(u32 provider_cap) const noexcept { return resolve(ap_limit, provider_cap); }
+    [[nodiscard]] constexpr u16 ApCap(u32 provider_cap) const noexcept { return Resolve(ap_limit, provider_cap); }
 
-    [[nodiscard]] constexpr u16 stat_cap(u32 provider_cap) const noexcept { return resolve(stat_limit, provider_cap); }
+    [[nodiscard]] constexpr u16 StatCap(u32 provider_cap) const noexcept { return Resolve(stat_limit, provider_cap); }
 
     // Upper-capped addition matching Char_AddCappedStat. Returns 1 when the
     // record is visited, 0 when it already sits at its cap.
-    [[nodiscard]] constexpr i32 add_capped_stat(u16& value, i32 delta, u32 provider_cap) const noexcept {
-        const auto cap = stat_cap(provider_cap);
+    [[nodiscard]] constexpr i32 AddCappedStat(u16& value, i32 delta, u32 provider_cap) const noexcept {
+        const auto cap = StatCap(provider_cap);
         const u16 current = value;
         if (current == cap) return 0;
-        if (cap != full_cap) {
+        if (cap != kFullCap) {
             const auto next = static_cast<u16>(static_cast<u32>(current) + static_cast<u32>(delta));
             value = next;
             if (next > cap) value = cap;
@@ -55,8 +55,8 @@ struct Progression {
 
     // Signed addition matching Char_AddStat. Returns the clamped distance, or
     // zero when the requested delta lands without crossing a bound.
-    [[nodiscard]] constexpr i16 add_stat(u16& value, i32 change, u32 provider_cap) const noexcept {
-        const auto cap = stat_cap(provider_cap);
+    [[nodiscard]] constexpr i16 AddStat(u16& value, i32 change, u32 provider_cap) const noexcept {
+        const auto cap = StatCap(provider_cap);
         const auto delta = static_cast<i16>(change);
         const u16 current = value;
         if (delta > 0) {
@@ -64,7 +64,7 @@ struct Progression {
             const i64 sum = static_cast<i64>(current) + delta;
             if (std::cmp_greater(sum, cap)) {
                 value = cap;
-                return narrow_delta(static_cast<i32>(cap) - static_cast<i32>(current));
+                return NarrowDelta(static_cast<i32>(cap) - static_cast<i32>(current));
             }
             value = static_cast<u16>(sum);
             return 0;
@@ -76,27 +76,27 @@ struct Progression {
                 return 0;
             }
             value = 0;
-            return narrow_delta(-static_cast<i32>(current));
+            return NarrowDelta(-static_cast<i32>(current));
         }
         return 0;
     }
 
-    [[nodiscard]] constexpr u16 gain_hp(u16 current, i32 gain, u32 provider_cap) const noexcept {
-        return apply_gain(current, gain, hp_cap(provider_cap));
+    [[nodiscard]] constexpr u16 GainHp(u16 current, i32 gain, u32 provider_cap) const noexcept {
+        return ApplyGain(current, gain, HpCap(provider_cap));
     }
 
-    [[nodiscard]] constexpr u16 gain_ap(u16 current, i32 gain, u32 provider_cap) const noexcept {
-        return apply_gain(current, gain, ap_cap(provider_cap));
+    [[nodiscard]] constexpr u16 GainAp(u16 current, i32 gain, u32 provider_cap) const noexcept {
+        return ApplyGain(current, gain, ApCap(provider_cap));
     }
 
-    [[nodiscard]] constexpr u16 gain_stat(u16 current, i32 gain, u32 provider_cap) const noexcept {
-        return apply_gain(current, gain, stat_cap(provider_cap));
+    [[nodiscard]] constexpr u16 GainStat(u16 current, i32 gain, u32 provider_cap) const noexcept {
+        return ApplyGain(current, gain, StatCap(provider_cap));
     }
 
     // Stat scaling for Battle_ScaleStat: (stat * percent) / 100, clamped to
     // [0, cap]. Percent uses the provider's percent denominator.
-    [[nodiscard]] constexpr u16 scale_stat(i32 stat, i32 percent, u32 provider_cap) const noexcept {
-        const auto cap = stat_cap(provider_cap);
+    [[nodiscard]] constexpr u16 ScaleStat(i32 stat, i32 percent, u32 provider_cap) const noexcept {
+        const auto cap = StatCap(provider_cap);
         const i64 scaled = (static_cast<i64>(stat) * percent) / 100;
         if (scaled <= 0) return 0;
         if (std::cmp_greater(scaled, cap)) return cap;
@@ -105,23 +105,23 @@ struct Progression {
 
     // Battle enemy-event scaling computes its own scaled value before applying
     // the stat cap.
-    [[nodiscard]] constexpr u16 clamp_stat(u32 value, u32 provider_cap) const noexcept {
-        const auto cap = stat_cap(provider_cap);
+    [[nodiscard]] constexpr u16 ClampStat(u32 value, u32 provider_cap) const noexcept {
+        const auto cap = StatCap(provider_cap);
         return value > cap ? cap : static_cast<u16>(value);
     }
 
 private:
-    [[nodiscard]] static constexpr bool valid_limit(const std::optional<u32>& limit) noexcept {
-        return !limit || *limit <= full_cap;
+    [[nodiscard]] static constexpr bool ValidLimit(const std::optional<u32>& limit) noexcept {
+        return !limit || *limit <= kFullCap;
     }
 
-    [[nodiscard]] static constexpr u16 resolve(const std::optional<u32>& limit, u32 provider_cap) noexcept {
+    [[nodiscard]] static constexpr u16 Resolve(const std::optional<u32>& limit, u32 provider_cap) noexcept {
         u32 resolved = provider_cap;
-        if (limit) resolved = *limit == 0 ? full_cap : *limit;
-        return static_cast<u16>(resolved > full_cap ? full_cap : resolved);
+        if (limit) resolved = *limit == 0 ? kFullCap : *limit;
+        return static_cast<u16>(resolved > kFullCap ? kFullCap : resolved);
     }
 
-    [[nodiscard]] static constexpr u16 apply_gain(u16 current, i32 gain, u16 cap) noexcept {
+    [[nodiscard]] static constexpr u16 ApplyGain(u16 current, i32 gain, u16 cap) noexcept {
         gain = std::max(gain, 0);
         const i64 sum = static_cast<i64>(current) + gain;
         if (sum <= 0) return 0;
@@ -129,7 +129,7 @@ private:
         return static_cast<u16>(sum);
     }
 
-    [[nodiscard]] static constexpr i16 narrow_delta(i32 delta) noexcept {
+    [[nodiscard]] static constexpr i16 NarrowDelta(i32 delta) noexcept {
         return static_cast<i16>(std::clamp(delta, static_cast<i32>(std::numeric_limits<i16>::min()),
                                            static_cast<i32>(std::numeric_limits<i16>::max())));
     }

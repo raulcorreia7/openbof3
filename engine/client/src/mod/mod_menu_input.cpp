@@ -17,7 +17,7 @@ using sim::ModOptions;
 
 namespace {
 
-void absorb(ModMenuInputResult& out, ModMenuResult result) {
+void Absorb(ModMenuInputResult& out, ModMenuResult result) {
     out.changed = result.changed;
     out.value_changed = result.committed || result.invoked;
     out.editing = result.editing;
@@ -27,61 +27,61 @@ void absorb(ModMenuInputResult& out, ModMenuResult result) {
 
 } // namespace
 
-ModMenuInput::ModMenuInput(usize page_size) noexcept : controller_(page_size) {}
+ModMenuInput::ModMenuInput(usize page_size) noexcept : m_controller(page_size) {}
 
-void ModMenuInput::open() noexcept {
-    open_ = true;
+void ModMenuInput::Open() noexcept {
+    m_open = true;
 }
 
-void ModMenuInput::close() noexcept {
-    open_ = false;
-    controller_.reset();
+void ModMenuInput::Close() noexcept {
+    m_open = false;
+    m_controller.Reset();
 }
 
-void ModMenuInput::reset() noexcept {
-    controller_.reset();
+void ModMenuInput::Reset() noexcept {
+    m_controller.Reset();
 }
 
-void ModMenuInput::invalidate() noexcept {
-    controller_.invalidate_page();
+void ModMenuInput::Invalidate() noexcept {
+    m_controller.InvalidatePage();
 }
 
-ModMenuPage ModMenuInput::page(const ModOptions& options) const {
-    return controller_.page(options);
+ModMenuPage ModMenuInput::Page(const ModOptions& options) const {
+    return m_controller.Page(options);
 }
 
-const ModMenuPage& ModMenuInput::cached_page(const ModOptions& options) const {
-    return controller_.page_view(options);
+const ModMenuPage& ModMenuInput::CachedPage(const ModOptions& options) const {
+    return m_controller.PageView(options);
 }
 
-ModMenuInputResult ModMenuInput::finish(ModMenuInputResult out) const noexcept {
-    out.open = open_;
-    out.editing = controller_.is_editing();
+ModMenuInputResult ModMenuInput::Finish(ModMenuInputResult out) const noexcept {
+    out.open = m_open;
+    out.editing = m_controller.IsEditing();
     return out;
 }
 
-ModMenuInputResult ModMenuInput::handle_cancel(ModOptions& options) {
+ModMenuInputResult ModMenuInput::HandleCancel(ModOptions& options) {
     ModMenuInputResult out;
     out.consumed = true;
-    const bool was_editing = controller_.is_editing();
-    ModMenuResult result = controller_.back(options);
+    const bool was_editing = m_controller.IsEditing();
+    ModMenuResult result = m_controller.back(options);
     if (result.close_requested) {
-        open_ = false;
-        controller_.reset();
+        m_open = false;
+        m_controller.Reset();
         out.action = ModMenuInputAction::Close;
     } else {
         out.action = was_editing ? ModMenuInputAction::CancelEdit : ModMenuInputAction::BackPage;
     }
-    absorb(out, std::move(result));
-    return finish(std::move(out));
+    Absorb(out, std::move(result));
+    return Finish(std::move(out));
 }
 
-ModMenuInputResult ModMenuInput::handle_confirm(ModOptions& options) {
+ModMenuInputResult ModMenuInput::HandleConfirm(ModOptions& options) {
     ModMenuInputResult out;
     out.consumed = true;
-    const bool was_editing = controller_.is_editing();
-    const Opt<ModMenuRow> selected = was_editing ? std::nullopt : controller_.selected(options);
-    ModMenuResult result = controller_.confirm(options);
+    const bool was_editing = m_controller.IsEditing();
+    const Opt<ModMenuRow> selected = was_editing ? std::nullopt : m_controller.Selected(options);
+    ModMenuResult result = m_controller.Confirm(options);
     if (result.page_changed) {
         out.action = ModMenuInputAction::OpenPage;
     } else if (result.entered_edit) {
@@ -97,48 +97,48 @@ ModMenuInputResult ModMenuInput::handle_confirm(ModOptions& options) {
     } else if (selected.has_value() && selected->editable) {
         out.action = ModMenuInputAction::EnterEdit;
     }
-    absorb(out, std::move(result));
-    return finish(std::move(out));
+    Absorb(out, std::move(result));
+    return Finish(std::move(out));
 }
 
-ModMenuInputResult ModMenuInput::handle_vertical(ModOptions& options, i32 delta) {
+ModMenuInputResult ModMenuInput::HandleVertical(ModOptions& options, i32 delta) {
     ModMenuInputResult out;
     out.consumed = true;
-    ModMenuResult result = controller_.move_vertical(options, delta);
+    ModMenuResult result = m_controller.MoveVertical(options, delta);
     out.action = result.changed ? ModMenuInputAction::Navigate : ModMenuInputAction::None;
-    absorb(out, std::move(result));
-    return finish(std::move(out));
+    Absorb(out, std::move(result));
+    return Finish(std::move(out));
 }
 
-ModMenuInputResult ModMenuInput::handle_horizontal(ModOptions& options, i32 delta) {
+ModMenuInputResult ModMenuInput::HandleHorizontal(ModOptions& options, i32 delta) {
     ModMenuInputResult out;
     out.consumed = true;
-    ModMenuResult result = controller_.adjust_horizontal(options, delta);
+    ModMenuResult result = m_controller.AdjustHorizontal(options, delta);
     out.action = result.changed ? ModMenuInputAction::AdjustDraft : ModMenuInputAction::None;
-    absorb(out, std::move(result));
-    return finish(std::move(out));
+    Absorb(out, std::move(result));
+    return Finish(std::move(out));
 }
 
-ModMenuInputResult ModMenuInput::handle(const InputSnapshot& input, ModOptions& options) {
+ModMenuInputResult ModMenuInput::Handle(const InputSnapshot& input, ModOptions& options) {
     ModMenuInputResult out;
-    out.open = open_;
-    out.editing = controller_.is_editing();
-    if (!open_) return out;
+    out.open = m_open;
+    out.editing = m_controller.IsEditing();
+    if (!m_open) return out;
 
     out.consumed = true;
     const u32 pressed = input.pressed_mask;
 
-    if ((pressed & HostInputCancel) != 0u) return handle_cancel(options);
-    if ((pressed & (HostInputConfirm | HostInputMenu)) != 0u) return handle_confirm(options);
+    if ((pressed & HostInputCancel) != 0u) return HandleCancel(options);
+    if ((pressed & (HostInputConfirm | HostInputMenu)) != 0u) return HandleConfirm(options);
 
     const u32 vertical = pressed & (HostInputUp | HostInputDown);
     if (vertical == HostInputUp || vertical == HostInputDown) {
-        return handle_vertical(options, vertical == HostInputUp ? -1 : 1);
+        return HandleVertical(options, vertical == HostInputUp ? -1 : 1);
     }
 
     const u32 horizontal = pressed & (HostInputLeft | HostInputRight);
     if (horizontal == HostInputLeft || horizontal == HostInputRight) {
-        return handle_horizontal(options, horizontal == HostInputLeft ? -1 : 1);
+        return HandleHorizontal(options, horizontal == HostInputLeft ? -1 : 1);
     }
     return out;
 }

@@ -6,11 +6,11 @@
 
 namespace sim {
 
-void PhaseScheduler::resolve(SystemEntry& entry) noexcept {
+void PhaseScheduler::Resolve(SystemEntry& entry) noexcept {
     entry.replacement = nullptr;
     entry.enabled = entry.base_enabled;
-    const auto it = std::ranges::find(overrides_, entry.id, &OverrideSet::id);
-    if (it == overrides_.end()) return;
+    const auto it = std::ranges::find(m_overrides, entry.id, &OverrideSet::id);
+    if (it == m_overrides.end()) return;
 
     const auto higher = [](const OverrideLayer& layer, const OverrideLayer* best) {
         return !best || layer.order > best->order || (layer.order == best->order && layer.owner > best->owner);
@@ -26,33 +26,33 @@ void PhaseScheduler::resolve(SystemEntry& entry) noexcept {
     if (enabled) entry.enabled = *enabled->enabled;
 }
 
-bool PhaseScheduler::has_system(StrID id) const noexcept {
+bool PhaseScheduler::HasSystem(StrID id) const noexcept {
     return std::ranges::any_of(
-        phases_, [id](const auto& list) { return std::ranges::find(list, id, &SystemEntry::id) != list.end(); });
+        m_phases, [id](const auto& list) { return std::ranges::find(list, id, &SystemEntry::id) != list.end(); });
 }
 
-PhaseScheduler::SystemEntry* PhaseScheduler::find_system(StrID id) noexcept {
+PhaseScheduler::SystemEntry* PhaseScheduler::FindSystem(StrID id) noexcept {
     if (id.empty()) return nullptr;
-    for (auto& list : phases_) {
+    for (auto& list : m_phases) {
         const auto it = std::ranges::find(list, id, &SystemEntry::id);
         if (it != list.end()) return &*it;
     }
     return nullptr;
 }
 
-void PhaseScheduler::register_system(SimPhase phase, StrID id, SystemFn fn, i32 priority) {
-    (void)install(phase, id, std::move(fn), priority, true);
+void PhaseScheduler::RegisterSystem(SimPhase phase, StrID id, SystemFn fn, i32 priority) {
+    (void)Install(phase, id, std::move(fn), priority, true);
 }
 
-bool PhaseScheduler::try_register_system(SimPhase phase, StrID id, SystemFn fn, i32 priority) {
-    return install(phase, id, std::move(fn), priority, false);
+bool PhaseScheduler::TryRegisterSystem(SimPhase phase, StrID id, SystemFn fn, i32 priority) {
+    return Install(phase, id, std::move(fn), priority, false);
 }
 
-bool PhaseScheduler::install(SimPhase phase, StrID id, SystemFn fn, i32 priority, bool update) {
+bool PhaseScheduler::Install(SimPhase phase, StrID id, SystemFn fn, i32 priority, bool update) {
     const auto index = static_cast<usize>(phase);
-    if (ticking_ || index >= kPhaseCount || id.empty() || !fn) return false;
-    auto& list = phases_[index];
-    auto* entry = find_system(id);
+    if (m_ticking || index >= kPhaseCount || id.empty() || !fn) return false;
+    auto& list = m_phases[index];
+    auto* entry = FindSystem(id);
     if (entry) {
         if (!update || std::ranges::find(list, id, &SystemEntry::id) == list.end()) return false;
         entry->fn = std::move(fn);
@@ -61,14 +61,14 @@ bool PhaseScheduler::install(SimPhase phase, StrID id, SystemFn fn, i32 priority
     } else {
         entry = &list.emplace_back(id, priority, std::move(fn));
     }
-    resolve(*entry);
-    dirty_[index] = true;
+    Resolve(*entry);
+    m_dirty[index] = true;
     return true;
 }
 
-bool PhaseScheduler::unregister_system(StrID id) {
-    if (ticking_ || id.empty()) return false;
-    for (auto& list : phases_) {
+bool PhaseScheduler::UnregisterSystem(StrID id) {
+    if (m_ticking || id.empty()) return false;
+    for (auto& list : m_phases) {
         const auto it = std::ranges::find(list, id, &SystemEntry::id);
         if (it == list.end()) continue;
         list.erase(it);
@@ -77,149 +77,148 @@ bool PhaseScheduler::unregister_system(StrID id) {
     return false;
 }
 
-bool PhaseScheduler::set_enabled(StrID id, bool enabled) {
-    auto* entry = find_system(id);
-    if (ticking_ || !entry) return false;
+bool PhaseScheduler::SetEnabled(StrID id, bool enabled) {
+    auto* entry = FindSystem(id);
+    if (m_ticking || !entry) return false;
     entry->base_enabled = enabled;
-    resolve(*entry);
+    Resolve(*entry);
     return true;
 }
 
-bool PhaseScheduler::disable_system(StrID id) {
-    return set_enabled(id, false);
+bool PhaseScheduler::DisableSystem(StrID id) {
+    return SetEnabled(id, false);
 }
-bool PhaseScheduler::enable_system(StrID id) {
-    return set_enabled(id, true);
+bool PhaseScheduler::EnableSystem(StrID id) {
+    return SetEnabled(id, true);
 }
 
-bool PhaseScheduler::replace_system(StrID id, SystemFn replacement) {
-    auto* entry = find_system(id);
-    if (ticking_ || !entry || !replacement) return false;
+bool PhaseScheduler::ReplaceSystem(StrID id, SystemFn replacement) {
+    auto* entry = FindSystem(id);
+    if (m_ticking || !entry || !replacement) return false;
     entry->fn = std::move(replacement);
     return true;
 }
 
-bool PhaseScheduler::set_priority(StrID id, i32 priority) {
-    if (ticking_ || id.empty()) return false;
+bool PhaseScheduler::SetPriority(StrID id, i32 priority) {
+    if (m_ticking || id.empty()) return false;
     for (usize p = 0; p < kPhaseCount; ++p) {
-        auto& list = phases_[p];
+        auto& list = m_phases[p];
         const auto it = std::ranges::find(list, id, &SystemEntry::id);
         if (it == list.end()) continue;
         if (it->priority != priority) {
             it->priority = priority;
-            dirty_[p] = true;
+            m_dirty[p] = true;
         }
         return true;
     }
     return false;
 }
 
-bool PhaseScheduler::wrap_system(StrID id, WrapSystemFn wrapper) {
-    auto* entry = find_system(id);
-    if (ticking_ || !entry || !wrapper) return false;
+bool PhaseScheduler::WrapSystem(StrID id, WrapSystemFn wrapper) {
+    auto* entry = FindSystem(id);
+    if (m_ticking || !entry || !wrapper) return false;
     entry->fn = [w = std::move(wrapper), next = std::move(entry->fn)](entt::registry& reg, f64 dt) {
         w(reg, dt, next);
     };
     return true;
 }
 
-bool PhaseScheduler::set_override(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled) {
-    return apply_override(id, {owner, order, std::move(replacement), enabled}, false);
+bool PhaseScheduler::SetOverride(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled) {
+    return ApplyOverride(id, {owner, order, std::move(replacement), enabled}, false);
 }
 
-bool PhaseScheduler::restore_override(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled) {
-    return apply_override(id, {owner, order, std::move(replacement), enabled}, true);
+bool PhaseScheduler::RestoreOverride(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled) {
+    return ApplyOverride(id, {owner, order, std::move(replacement), enabled}, true);
 }
 
-bool PhaseScheduler::apply_override(StrID id, OverrideLayer layer, bool restore) {
-    if (ticking_ || id.empty() || layer.owner.empty()) return false;
-    auto* entry = find_system(id);
+bool PhaseScheduler::ApplyOverride(StrID id, OverrideLayer layer, bool restore) {
+    if (m_ticking || id.empty() || layer.owner.empty()) return false;
+    auto* entry = FindSystem(id);
     if (!entry && !restore) return false;
-    const auto group = std::ranges::find(overrides_, id, &OverrideSet::id);
-    auto& layers = group == overrides_.end() ? overrides_.emplace_back(OverrideSet{id, {}}).layers : group->layers;
+    const auto group = std::ranges::find(m_overrides, id, &OverrideSet::id);
+    auto& layers = group == m_overrides.end() ? m_overrides.emplace_back(OverrideSet{id, {}}).layers : group->layers;
     const auto it = std::ranges::find(layers, layer.owner, &OverrideLayer::owner);
     if (it == layers.end())
         layers.push_back(std::move(layer));
     else
         *it = std::move(layer);
-    if (entry) resolve(*entry);
+    if (entry) Resolve(*entry);
     return true;
 }
 
-bool PhaseScheduler::remove_override(StrID id, StrID owner) {
-    if (ticking_ || owner.empty()) return false;
-    const auto it = std::ranges::find(overrides_, id, &OverrideSet::id);
-    if (it == overrides_.end()) return false;
+bool PhaseScheduler::RemoveOverride(StrID id, StrID owner) {
+    if (m_ticking || owner.empty()) return false;
+    const auto it = std::ranges::find(m_overrides, id, &OverrideSet::id);
+    if (it == m_overrides.end()) return false;
     if (!std::erase_if(it->layers, [owner](const auto& layer) { return layer.owner == owner; })) return false;
-    if (it->layers.empty()) overrides_.erase(it);
-    if (auto* entry = find_system(id)) resolve(*entry);
+    if (it->layers.empty()) m_overrides.erase(it);
+    if (auto* entry = FindSystem(id)) Resolve(*entry);
     return true;
 }
 
-void PhaseScheduler::retire_system(StrID id) noexcept {
-    if (!ticking_) {
-        (void)unregister_system(id);
-    } else if (auto* entry = find_system(id)) {
+void PhaseScheduler::RetireSystem(StrID id) noexcept {
+    if (!m_ticking) {
+        (void)UnregisterSystem(id);
+    } else if (auto* entry = FindSystem(id)) {
         entry->enabled = false;
         entry->id = {};
-        retired_ = true;
+        m_retired = true;
     }
 }
 
-void PhaseScheduler::retire_override(StrID id, StrID owner) noexcept {
-    if (!ticking_) {
-        (void)remove_override(id, owner);
+void PhaseScheduler::RetireOverride(StrID id, StrID owner) noexcept {
+    if (!m_ticking) {
+        (void)RemoveOverride(id, owner);
         return;
     }
-    const auto it = std::ranges::find(overrides_, id, &OverrideSet::id);
-    if (it == overrides_.end() || owner.empty()) return;
+    const auto it = std::ranges::find(m_overrides, id, &OverrideSet::id);
+    if (it == m_overrides.end() || owner.empty()) return;
     const auto layer = std::ranges::find(it->layers, owner, &OverrideLayer::owner);
     if (layer == it->layers.end()) return;
     layer->owner = {};
-    retired_ = true;
-    if (auto* entry = find_system(id)) resolve(*entry);
+    m_retired = true;
+    if (auto* entry = FindSystem(id)) Resolve(*entry);
 }
 
-void PhaseScheduler::finish_tick() noexcept {
-    if (retired_) {
-        for (auto& group : overrides_) {
+void PhaseScheduler::FinishTick() noexcept {
+    if (m_retired) {
+        for (auto& group : m_overrides) {
             if (std::erase_if(group.layers, [](const auto& layer) { return layer.owner.empty(); })) {
-                if (auto* entry = find_system(group.id)) resolve(*entry);
+                if (auto* entry = FindSystem(group.id)) Resolve(*entry);
             }
         }
-        std::erase_if(overrides_, [](const auto& group) { return group.layers.empty(); });
-        for (auto& list : phases_) std::erase_if(list, [](const auto& entry) { return entry.id.empty(); });
-        retired_ = false;
+        std::erase_if(m_overrides, [](const auto& group) { return group.layers.empty(); });
+        for (auto& list : m_phases) std::erase_if(list, [](const auto& entry) { return entry.id.empty(); });
+        m_retired = false;
     }
-    ticking_ = false;
+    m_ticking = false;
 }
 
-void PhaseScheduler::tick(entt::registry& registry, f64 dt, EventQueue* events) {
-    if (ticking_) throw std::logic_error("Cannot run a nested simulation tick");
+void PhaseScheduler::Tick(entt::registry& registry, f64 dt, EventQueue* events) {
+    if (m_ticking) throw std::logic_error("Cannot run a nested simulation tick");
     struct Guard {
         PhaseScheduler& scheduler;
-        ~Guard() { scheduler.finish_tick(); }
+        ~Guard() { scheduler.FinishTick(); }
     } guard{*this};
-    ticking_ = true;
+    m_ticking = true;
     for (usize p = 0; p < kPhaseCount; ++p) {
-        auto& list = phases_[p];
-        if (dirty_[p]) {
+        auto& list = m_phases[p];
+        if (m_dirty[p]) {
             std::ranges::sort(list, [](const SystemEntry& a, const SystemEntry& b) {
                 return a.priority != b.priority ? a.priority < b.priority : a.id < b.id;
             });
-            dirty_[p] = false;
+            m_dirty[p] = false;
         }
         for (const auto& entry : list) {
             if (!entry.enabled) continue;
             const auto& fn = entry.replacement ? *entry.replacement : entry.fn;
             fn(registry, dt);
         }
-        if (events) events->flush();
+        if (events) events->Flush();
     }
 }
 
-u32 PhaseScheduler::execute_organizer_waves(entt::organizer& organizer, entt::registry& registry,
-                                            core::JobSystem& jobs) {
+u32 PhaseScheduler::ExecuteOrganizerWaves(entt::organizer& organizer, entt::registry& registry, core::JobSystem& jobs) {
     const auto graph = organizer.graph();
     const usize n = graph.size();
     if (n == 0) return 0;
@@ -252,7 +251,7 @@ u32 PhaseScheduler::execute_organizer_waves(entt::organizer& organizer, entt::re
                 v.callback()(v.data(), registry);
             }
         } else {
-            jobs.parallel_for(static_cast<u32>(current_wave.size()), 1u, [&](u32 start, u32 end, u32) {
+            jobs.ParallelFor(static_cast<u32>(current_wave.size()), 1u, [&](u32 start, u32 end, u32) {
                 for (u32 idx = start; idx < end; ++idx) {
                     const auto& v = graph[current_wave[idx]];
                     if (v.callback() != nullptr) {
@@ -280,10 +279,10 @@ u32 PhaseScheduler::execute_organizer_waves(entt::organizer& organizer, entt::re
 }
 
 void PhaseScheduler::clear() {
-    if (ticking_) return;
-    for (auto& list : phases_) list.clear();
-    overrides_.clear();
-    dirty_.fill(false);
+    if (m_ticking) return;
+    for (auto& list : m_phases) list.clear();
+    m_overrides.clear();
+    m_dirty.fill(false);
 }
 
 } // namespace sim

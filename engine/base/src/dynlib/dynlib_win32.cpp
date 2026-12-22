@@ -11,14 +11,14 @@
 
 namespace core {
 
-using core::path_from_utf8;
-using core::path_to_utf8;
+using core::PathFromUtf8;
+using core::PathToUtf8;
 
 namespace {
 std::atomic<u64> g_win_tmp_seq{0};
 }
 
-Expected<Str, Str> create_private_temp_dir(StrView prefix) {
+Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
     const auto name = path_from_utf8(prefix.empty() ? StrView("engine_tmp_") : prefix);
     if (name.empty() || name.has_parent_path()) return std::unexpected(Str("invalid temp directory prefix"));
     std::error_code ec;
@@ -41,27 +41,27 @@ Expected<Str, Str> create_private_temp_dir(StrView prefix) {
     return std::unexpected(Str("failed to find an unused temp directory name"));
 }
 
-bool DynLib::open(StrView path) noexcept {
-    close();
+bool DynLib::Open(StrView path) noexcept {
+    Close();
     const auto native = path_from_utf8(path);
     if (native.empty()) return false;
-    handle_ = static_cast<void*>(::LoadLibraryW(native.c_str()));
-    return handle_ != nullptr;
+    m_handle = static_cast<void*>(::LoadLibraryW(native.c_str()));
+    return m_handle != nullptr;
 }
 
-void DynLib::close() noexcept {
-    if (handle_ != nullptr) {
-        ::FreeLibrary(static_cast<HMODULE>(handle_));
-        handle_ = nullptr;
+void DynLib::Close() noexcept {
+    if (m_handle != nullptr) {
+        ::FreeLibrary(static_cast<HMODULE>(m_handle));
+        m_handle = nullptr;
     }
 }
 
-void* DynLib::symbol(cstr name) const noexcept {
-    if (handle_ == nullptr || name == nullptr) return nullptr;
-    return reinterpret_cast<void*>(::GetProcAddress(static_cast<HMODULE>(handle_), name));
+void* DynLib::Symbol(cstr name) const noexcept {
+    if (m_handle == nullptr || name == nullptr) return nullptr;
+    return reinterpret_cast<void*>(::GetProcAddress(static_cast<HMODULE>(m_handle), name));
 }
 
-bool DynLib::is_module_mapped(StrView path_substring) noexcept {
+bool DynLib::IsModuleMapped(StrView path_substring) noexcept {
     const auto native = path_from_utf8(path_substring);
     if (native.empty()) return false;
     return ::GetModuleHandleW(native.c_str()) != nullptr;

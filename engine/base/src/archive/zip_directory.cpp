@@ -13,160 +13,160 @@ namespace io::zip {
 namespace {
 
 using namespace core;
-using core::load_le;
-using io::byte_source;
-using io::vfs_error;
+using core::LoadLe;
+using io::ByteSource;
+using io::VfsError;
 
-constexpr auto corrupt = std::unexpected(vfs_error::corrupt);
-constexpr auto too_large = std::unexpected(vfs_error::too_large);
+constexpr auto kCorrupt = std::unexpected(VfsError::Corrupt);
+constexpr auto kTooLarge = std::unexpected(VfsError::TooLarge);
 
-struct directory_location {
+struct DirectoryLocation {
     u64 offset;
     u64 size;
     u64 count;
 };
 
-constexpr bool fits(u64 end, u64 offset, u64 size) noexcept {
+constexpr bool Fits(u64 end, u64 offset, u64 size) noexcept {
     return offset <= end && size <= end - offset;
 }
 
-template <usize N> std::expected<std::array<byte, N>, vfs_error> read_record(const byte_source& source, u64 offset) {
+template <usize N> std::expected<std::array<byte, N>, VfsError> ReadRecord(const ByteSource& source, u64 offset) {
     std::array<byte, N> data;
-    if (!fits(source.size(), offset, N)) return corrupt;
-    if (!io::read_exact(source, offset, data)) return std::unexpected(vfs_error::io);
+    if (!Fits(source.size(), offset, N)) return kCorrupt;
+    if (!io::ReadExact(source, offset, data)) return std::unexpected(VfsError::Io);
     return data;
 }
 
-std::expected<directory_location, vfs_error> read_zip64_directory(const byte_source& source, const byte* locator,
-                                                                  u64& boundary) {
-    if (load_le<u32>(locator + 4) != 0 || load_le<u32>(locator + 16) != 1) return corrupt;
-    const auto offset = load_le<u64>(locator + 8);
-    const auto extended = read_record<56>(source, offset);
+std::expected<DirectoryLocation, VfsError> ReadZip64Directory(const ByteSource& source, const byte* locator,
+                                                              u64& boundary) {
+    if (LoadLe<u32>(locator + 4) != 0 || LoadLe<u32>(locator + 16) != 1) return kCorrupt;
+    const auto offset = LoadLe<u64>(locator + 8);
+    const auto extended = ReadRecord<56>(source, offset);
     if (!extended) return std::unexpected(extended.error());
     const auto* data = extended->data();
-    if (load_le<u32>(data) != 0x06064b50u || !fits(boundary, offset, extended->size()) ||
-        load_le<u64>(data + 4) != boundary - offset - 12 || load_le<u64>(data + 16) != 0 ||
-        load_le<u64>(data + 24) != load_le<u64>(data + 32))
-        return corrupt;
+    if (LoadLe<u32>(data) != 0x06064b50u || !Fits(boundary, offset, extended->size()) ||
+        LoadLe<u64>(data + 4) != boundary - offset - 12 || LoadLe<u64>(data + 16) != 0 ||
+        LoadLe<u64>(data + 24) != LoadLe<u64>(data + 32))
+        return kCorrupt;
     boundary = offset;
-    return directory_location{load_le<u64>(data + 48), load_le<u64>(data + 40), load_le<u64>(data + 32)};
+    return DirectoryLocation{LoadLe<u64>(data + 48), LoadLe<u64>(data + 40), LoadLe<u64>(data + 32)};
 }
 
 // PKWARE APPNOTE 4.3.14-16. The locator immediately precedes the ordinary
 // trailer. A classic archive with exactly 65,535 entries can lack a locator.
-std::expected<directory_location, vfs_error> locate_directory(const byte_source& source) {
-    constexpr usize trailer_size = 22;
-    constexpr usize locator_size = 20;
-    constexpr usize max_tail = trailer_size + locator_size + 65535;
-    if (source.size() < trailer_size) return corrupt;
-    const auto tail_size = static_cast<usize>(std::min<u64>(source.size(), max_tail));
+std::expected<DirectoryLocation, VfsError> LocateDirectory(const ByteSource& source) {
+    constexpr usize kTrailerSize = 22;
+    constexpr usize kLocatorSize = 20;
+    constexpr usize kMaxTail = kTrailerSize + kLocatorSize + 65535;
+    if (source.size() < kTrailerSize) return kCorrupt;
+    const auto tail_size = static_cast<usize>(std::min<u64>(source.size(), kMaxTail));
     const u64 first = source.size() - tail_size;
     std::vector<byte> tail(tail_size);
-    if (!io::read_exact(source, first, tail)) return std::unexpected(vfs_error::io);
+    if (!io::ReadExact(source, first, tail)) return std::unexpected(VfsError::Io);
 
-    for (usize pos = tail.size() - trailer_size + 1; pos-- > 0;) {
+    for (usize pos = tail.size() - kTrailerSize + 1; pos-- > 0;) {
         const auto* end = tail.data() + pos;
-        if (load_le<u32>(end) != 0x06054b50u || pos + trailer_size + load_le<u16>(end + 20) != tail.size()) continue;
-        if (load_le<u32>(end + 4) != 0 || load_le<u16>(end + 8) != load_le<u16>(end + 10)) return corrupt;
+        if (LoadLe<u32>(end) != 0x06054b50u || pos + kTrailerSize + LoadLe<u16>(end + 20) != tail.size()) continue;
+        if (LoadLe<u32>(end + 4) != 0 || LoadLe<u16>(end + 8) != LoadLe<u16>(end + 10)) return kCorrupt;
         auto boundary = first + pos;
-        directory_location result{load_le<u32>(end + 16), load_le<u32>(end + 12), load_le<u16>(end + 10)};
-        if (pos >= locator_size && load_le<u32>(end - locator_size) == 0x07064b50u) {
-            boundary -= locator_size;
-            const auto zip64 = read_zip64_directory(source, end - locator_size, boundary);
+        DirectoryLocation result{LoadLe<u32>(end + 16), LoadLe<u32>(end + 12), LoadLe<u16>(end + 10)};
+        if (pos >= kLocatorSize && LoadLe<u32>(end - kLocatorSize) == 0x07064b50u) {
+            boundary -= kLocatorSize;
+            const auto zip64 = ReadZip64Directory(source, end - kLocatorSize, boundary);
             if (!zip64) return std::unexpected(zip64.error());
             result = *zip64;
         }
-        if (!fits(boundary, result.offset, result.size) || result.count > result.size / 46u) return corrupt;
+        if (!Fits(boundary, result.offset, result.size) || result.count > result.size / 46u) return kCorrupt;
         return result;
     }
-    return corrupt;
+    return kCorrupt;
 }
 
 // APPNOTE 4.5.3. Only sentinel fields consume values from the ZIP64 record,
 // in fixed order. Disk zero is the sole supported volume.
-bool expand_sizes(std::span<const byte> extras, entry& item, u16 disk) {
-    constexpr auto marker = std::numeric_limits<u32>::max();
-    if (item.size != marker && item.compressed_size != marker && item.offset != marker && disk == 0) return true;
-    core::byte_reader fields(extras);
-    while (fields.remaining() > 0) {
-        const auto tag = fields.le<u16>();
-        const auto length = fields.le<u16>();
+bool ExpandSizes(std::span<const byte> extras, Entry& item, u16 disk) {
+    constexpr auto kMarker = std::numeric_limits<u32>::max();
+    if (item.size != kMarker && item.compressed_size != kMarker && item.offset != kMarker && disk == 0) return true;
+    core::ByteReader fields(extras);
+    while (fields.Remaining() > 0) {
+        const auto tag = fields.Le<u16>();
+        const auto length = fields.Le<u16>();
         if (!tag || !length) return false;
-        const auto payload = fields.take(*length);
+        const auto payload = fields.Take(*length);
         if (!payload) return false;
         if (*tag != 1) continue;
-        core::byte_reader sizes(*payload);
+        core::ByteReader sizes(*payload);
         for (auto* value : {&item.size, &item.compressed_size, &item.offset}) {
-            if (*value != marker) continue;
-            const auto wide = sizes.le<u64>();
+            if (*value != kMarker) continue;
+            const auto wide = sizes.Le<u64>();
             if (!wide) return false;
             *value = *wide;
         }
-        return disk == 0 || (disk == 0xffffu && sizes.le<u32>() == 0u);
+        return disk == 0 || (disk == 0xffffu && sizes.Le<u32>() == 0u);
     }
     return false;
 }
 
-bool local_header_matches(const byte* local, usize header_size, const entry& item, u16 flags, std::string_view name) {
-    return load_le<u32>(local) == 0x04034b50u && load_le<u16>(local + 6) == flags &&
-           load_le<u16>(local + 8) == (item.deflated ? 8 : 0) && load_le<u16>(local + 26) == name.size() &&
+bool LocalHeaderMatches(const byte* local, usize header_size, const Entry& item, u16 flags, std::string_view name) {
+    return LoadLe<u32>(local) == 0x04034b50u && LoadLe<u16>(local + 6) == flags &&
+           LoadLe<u16>(local + 8) == (item.deflated ? 8 : 0) && LoadLe<u16>(local + 26) == name.size() &&
            std::string_view(reinterpret_cast<const char*>(local + header_size), name.size()) == name;
 }
 
-std::expected<void, vfs_error> verify_local_sizes(const byte_source& source, const byte* local, u64 extra_offset,
-                                                  u16 extra_length, const entry& item, u16 flags,
-                                                  std::vector<byte>& scratch) {
-    entry recorded{0, load_le<u32>(local + 18), load_le<u32>(local + 22), load_le<u32>(local + 14)};
-    if (!expand_sizes({}, recorded, 0)) {
+std::expected<void, VfsError> VerifyLocalSizes(const ByteSource& source, const byte* local, u64 extra_offset,
+                                               u16 extra_length, const Entry& item, u16 flags,
+                                               std::vector<byte>& scratch) {
+    Entry recorded{0, LoadLe<u32>(local + 18), LoadLe<u32>(local + 22), LoadLe<u32>(local + 14)};
+    if (!ExpandSizes({}, recorded, 0)) {
         scratch.resize(extra_length);
-        if (!io::read_exact(source, extra_offset, scratch)) return std::unexpected(vfs_error::io);
-        if (!expand_sizes(scratch, recorded, 0)) return corrupt;
+        if (!io::ReadExact(source, extra_offset, scratch)) return std::unexpected(VfsError::Io);
+        if (!ExpandSizes(scratch, recorded, 0)) return kCorrupt;
     }
     const auto agrees = [streamed = (flags & 8u) != 0](u64 actual, u64 expected) {
         return actual == expected || (streamed && actual == 0);
     };
     if (!agrees(recorded.size, item.size) || !agrees(recorded.compressed_size, item.compressed_size) ||
         !agrees(recorded.crc, item.crc))
-        return corrupt;
+        return kCorrupt;
     return {};
 }
 
 // Resolve the data offset once. A streaming writer (bit 3) can leave sizes
 // and CRC unset in the local header until it appends a data descriptor.
-std::expected<u64, vfs_error> data_offset(const byte_source& source, u64 boundary, const entry& item, u16 flags,
-                                          std::string_view name, std::vector<byte>& scratch) {
-    constexpr usize header_size = 30;
-    scratch.resize(header_size + name.size());
-    if (!fits(boundary, item.offset, scratch.size())) return corrupt;
-    if (!io::read_exact(source, item.offset, scratch)) return std::unexpected(vfs_error::io);
+std::expected<u64, VfsError> DataOffset(const ByteSource& source, u64 boundary, const Entry& item, u16 flags,
+                                        std::string_view name, std::vector<byte>& scratch) {
+    constexpr usize kHeaderSize = 30;
+    scratch.resize(kHeaderSize + name.size());
+    if (!Fits(boundary, item.offset, scratch.size())) return kCorrupt;
+    if (!io::ReadExact(source, item.offset, scratch)) return std::unexpected(VfsError::Io);
     const auto* local = scratch.data();
-    if (!local_header_matches(local, header_size, item, flags, name)) return corrupt;
-    const auto extra_length = load_le<u16>(local + 28);
+    if (!LocalHeaderMatches(local, kHeaderSize, item, flags, name)) return kCorrupt;
+    const auto extra_length = LoadLe<u16>(local + 28);
     const auto extra_offset = item.offset + scratch.size();
-    if (!fits(boundary, extra_offset, extra_length)) return corrupt;
+    if (!Fits(boundary, extra_offset, extra_length)) return kCorrupt;
     const auto start = extra_offset + extra_length;
-    if (!fits(boundary, start, item.compressed_size)) return corrupt;
-    if (const auto verified = verify_local_sizes(source, local, extra_offset, extra_length, item, flags, scratch);
+    if (!Fits(boundary, start, item.compressed_size)) return kCorrupt;
+    if (const auto verified = VerifyLocalSizes(source, local, extra_offset, extra_length, item, flags, scratch);
         !verified)
         return std::unexpected(verified.error());
     return start;
 }
 
-bool is_unix_symlink(const byte* file) noexcept {
+bool IsUnixSymlink(const byte* file) noexcept {
     // Unix creators put the file mode in the high word of external attributes.
     // A link's payload is a path, never a readable package asset.
-    constexpr auto unix_creator = byte{3};
-    constexpr auto macos_creator = byte{19};
-    const auto mode = load_le<u16>(file + 40);
-    return (file[5] == unix_creator || file[5] == macos_creator) && (mode & 0170000u) == 0120000u;
+    constexpr auto kUnixCreator = byte{3};
+    constexpr auto kMacosCreator = byte{19};
+    const auto mode = LoadLe<u16>(file + 40);
+    return (file[5] == kUnixCreator || file[5] == kMacosCreator) && (mode & 0170000u) == 0120000u;
 }
 
-bool exceeds_size_limits(const entry& item, u64 remaining, const zip_limits& limits) noexcept {
+bool ExceedsSizeLimits(const Entry& item, u64 remaining, const ZipLimits& limits) noexcept {
     return item.size > limits.max_file_size || item.size > remaining || item.size > std::vector<byte>{}.max_size() ||
            (item.size && (!item.compressed_size || (item.size - 1) / item.compressed_size >= limits.max_ratio));
 }
 
-struct central_header {
+struct CentralHeader {
     std::string_view name;
     std::span<const byte> extras;
     const byte* file = nullptr;
@@ -175,81 +175,81 @@ struct central_header {
     bool skip = false;
 };
 
-std::expected<central_header, vfs_error> read_central_header(core::byte_reader& records) {
-    const auto header = records.take(46);
-    if (!header) return corrupt;
+std::expected<CentralHeader, VfsError> ReadCentralHeader(core::ByteReader& records) {
+    const auto header = records.Take(46);
+    if (!header) return kCorrupt;
     const auto* file = header->data();
-    if (load_le<u32>(file) != 0x02014b50u) return corrupt;
-    const auto flags = load_le<u16>(file + 8);
-    const auto method = load_le<u16>(file + 10);
-    if ((flags & 1u) != 0) return std::unexpected(vfs_error::denied);
-    if (method != 0 && method != 8) return corrupt;
-    const auto filename = records.take(load_le<u16>(file + 28));
-    const auto extras = records.take(load_le<u16>(file + 30));
-    if (!filename || !extras || !records.take(load_le<u16>(file + 32))) return corrupt;
-    if (is_unix_symlink(file)) return central_header{{}, {}, nullptr, 0, 0, true};
+    if (LoadLe<u32>(file) != 0x02014b50u) return kCorrupt;
+    const auto flags = LoadLe<u16>(file + 8);
+    const auto method = LoadLe<u16>(file + 10);
+    if ((flags & 1u) != 0) return std::unexpected(VfsError::Denied);
+    if (method != 0 && method != 8) return kCorrupt;
+    const auto filename = records.Take(LoadLe<u16>(file + 28));
+    const auto extras = records.Take(LoadLe<u16>(file + 30));
+    if (!filename || !extras || !records.Take(LoadLe<u16>(file + 32))) return kCorrupt;
+    if (IsUnixSymlink(file)) return CentralHeader{{}, {}, nullptr, 0, 0, true};
     const std::string_view name{reinterpret_cast<const char*>(filename->data()), filename->size()};
-    return central_header{name, *extras, file, flags, method, false};
+    return CentralHeader{name, *extras, file, flags, method, false};
 }
 
-struct parsed_entry {
+struct ParsedEntry {
     std::string_view name;
-    entry item{};
+    Entry item{};
     bool skip = false;
 };
 
-std::expected<parsed_entry, vfs_error> read_central_entry(const byte_source& source, u64 boundary,
-                                                          core::byte_reader& records, const zip_limits& limits,
-                                                          u64& remaining, std::vector<byte>& scratch) {
-    const auto hdr = read_central_header(records);
+std::expected<ParsedEntry, VfsError> ReadCentralEntry(const ByteSource& source, u64 boundary, core::ByteReader& records,
+                                                      const ZipLimits& limits, u64& remaining,
+                                                      std::vector<byte>& scratch) {
+    const auto hdr = ReadCentralHeader(records);
     if (!hdr) return std::unexpected(hdr.error());
-    if (hdr->skip) return parsed_entry{{}, {}, true};
+    if (hdr->skip) return ParsedEntry{{}, {}, true};
 
-    entry item{load_le<u32>(hdr->file + 42), load_le<u32>(hdr->file + 20), load_le<u32>(hdr->file + 24),
-               load_le<u32>(hdr->file + 16), hdr->method == 8};
-    if (!expand_sizes(hdr->extras, item, load_le<u16>(hdr->file + 34))) return corrupt;
+    Entry item{LoadLe<u32>(hdr->file + 42), LoadLe<u32>(hdr->file + 20), LoadLe<u32>(hdr->file + 24),
+               LoadLe<u32>(hdr->file + 16), hdr->method == 8};
+    if (!ExpandSizes(hdr->extras, item, LoadLe<u16>(hdr->file + 34))) return kCorrupt;
     if (hdr->name.ends_with('/')) {
-        if (!io::normalize_directory(hdr->name)) return std::unexpected(vfs_error::invalid_path);
-        return item.size == 0 ? std::expected<parsed_entry, vfs_error>(parsed_entry{{}, {}, true}) : corrupt;
+        if (!io::NormalizeDirectory(hdr->name)) return std::unexpected(VfsError::InvalidPath);
+        return item.size == 0 ? std::expected<ParsedEntry, VfsError>(ParsedEntry{{}, {}, true}) : kCorrupt;
     }
-    if (hdr->name.empty() || hdr->name.size() > io::max_path_size) return std::unexpected(vfs_error::invalid_path);
-    if (!item.deflated && item.compressed_size != item.size) return corrupt;
-    if (exceeds_size_limits(item, remaining, limits)) return too_large;
+    if (hdr->name.empty() || hdr->name.size() > io::kMaxPathSize) return std::unexpected(VfsError::InvalidPath);
+    if (!item.deflated && item.compressed_size != item.size) return kCorrupt;
+    if (ExceedsSizeLimits(item, remaining, limits)) return kTooLarge;
     remaining -= item.size;
-    const auto offset = data_offset(source, boundary, item, hdr->flags, hdr->name, scratch);
+    const auto offset = DataOffset(source, boundary, item, hdr->flags, hdr->name, scratch);
     if (!offset) return std::unexpected(offset.error());
     item.offset = *offset;
-    return parsed_entry{hdr->name, item, false};
+    return ParsedEntry{hdr->name, item, false};
 }
 
 } // namespace
 
-std::expected<directory, vfs_error> read_directory(const byte_source& source, const zip_limits& limits) {
-    const auto location = locate_directory(source);
+std::expected<Directory, VfsError> ReadDirectory(const ByteSource& source, const ZipLimits& limits) {
+    const auto location = LocateDirectory(source);
     if (!location) return std::unexpected(location.error());
-    if (location->count > limits.max_entries || location->size > limits.max_directory_bytes) return too_large;
+    if (location->count > limits.max_entries || location->size > limits.max_directory_bytes) return kTooLarge;
 
     std::vector<byte> central(static_cast<usize>(location->size));
-    if (!io::read_exact(source, location->offset, central)) return std::unexpected(vfs_error::io);
-    core::byte_reader records{std::span{central}};
+    if (!io::ReadExact(source, location->offset, central)) return std::unexpected(VfsError::Io);
+    core::ByteReader records{std::span{central}};
     std::vector<byte> scratch;
     std::vector<std::string_view> names;
-    std::vector<entry> entries;
+    std::vector<Entry> entries;
     const auto count = static_cast<usize>(location->count);
     names.reserve(count);
     entries.reserve(count);
     auto remaining = limits.max_total_size;
     for (usize i = 0; i < count; ++i) {
-        const auto parsed = read_central_entry(source, location->offset, records, limits, remaining, scratch);
+        const auto parsed = ReadCentralEntry(source, location->offset, records, limits, remaining, scratch);
         if (!parsed) return std::unexpected(parsed.error());
         if (parsed->skip) continue;
         entries.push_back(parsed->item);
         names.push_back(parsed->name);
     }
-    if (records.remaining() != 0) return corrupt;
-    auto table = io::name_table::build(names);
+    if (records.Remaining() != 0) return kCorrupt;
+    auto table = io::NameTable::Build(names);
     if (!table) return std::unexpected(table.error());
-    return directory{std::move(*table), std::move(entries)};
+    return Directory{std::move(*table), std::move(entries)};
 }
 
 } // namespace io::zip

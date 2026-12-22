@@ -11,9 +11,9 @@ namespace bof3 {
 
 CampaignDisplay::CampaignDisplay(sim::HostBridge& bridge, sim::EventBus& events, DialoguePreview* dialogue)
     : host(bridge), preview(dialogue),
-      on_render(events.connect<sim::RenderExtractEvent, &CampaignDisplay::extract>(*this)) {}
+      on_render(events.Connect<sim::RenderExtractEvent, &CampaignDisplay::Extract>(*this)) {}
 
-u8* CampaignDisplay::acquire(void* context, u32 width, u32 height, f32 ratio) noexcept {
+u8* CampaignDisplay::Acquire(void* context, u32 width, u32 height, f32 ratio) noexcept {
     if (!width || !height || !std::isfinite(ratio) || ratio <= 0.f) return nullptr;
     auto& self = *static_cast<CampaignDisplay*>(context);
     auto& images = self.host.frame.images;
@@ -32,7 +32,7 @@ u8* CampaignDisplay::acquire(void* context, u32 width, u32 height, f32 ratio) no
     }
 }
 
-void CampaignDisplay::extract(const sim::RenderExtractEvent&) {
+void CampaignDisplay::Extract(const sim::RenderExtractEvent&) {
     if (!host.width || !host.height || host.request_quit) return;
     auto& frame = host.frame;
     // The provider owns the framed image. Overlays (dialogue and mod UI) are
@@ -42,7 +42,7 @@ void CampaignDisplay::extract(const sim::RenderExtractEvent&) {
     frame.labels.clear();
     if (frame.images.size() > 1u) frame.images.resize(1u);
     const auto& session = *static_cast<const Session*>(host.content.data.get());
-    if (!session.present(session.instance, this, acquire)) {
+    if (!session.present(session.instance, this, Acquire)) {
         frame.status_banner = "Game display unavailable";
         host.request_quit = true;
         return;
@@ -56,9 +56,9 @@ void CampaignDisplay::extract(const sim::RenderExtractEvent&) {
     image.h = std::min(1.0f, std::round(width / aspect) / height);
     image.x = (1.f - image.w) * .5f;
     image.y = (1.f - image.h) * .5f;
-    if (preview && preview->presenting()) {
-        const auto& content = game_content(host);
-        preview->render(frame, core::Span<const sim::RenderImage>(content.art.data(), content.art.size()), aspect);
+    if (preview && preview->Presenting()) {
+        const auto& content = GetGameContent(host);
+        preview->Render(frame, core::Span<const sim::RenderImage>(content.art.data(), content.art.size()), aspect);
     }
 }
 

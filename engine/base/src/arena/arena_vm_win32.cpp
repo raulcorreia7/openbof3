@@ -9,36 +9,36 @@
 
 namespace core::detail {
 
-void* aligned_allocate(usize size, usize align) noexcept {
+void* AlignedAllocate(usize size, usize align) noexcept {
     return ::_aligned_malloc(size, align);
 }
 
-void aligned_free(void* ptr) noexcept {
-    ::_aligned_free(ptr);
+void AlignedFree(void* ptr) noexcept {
+    ::_AlignedFree(ptr);
 }
 
-usize vm_page_size() noexcept {
+usize VmPageSize() noexcept {
     SYSTEM_INFO info{};
     ::GetSystemInfo(&info);
     return info.dwPageSize > 0 ? static_cast<usize>(info.dwPageSize) : usize{4096};
 }
 
-void* vm_reserve(usize size) noexcept {
+void* VmReserve(usize size) noexcept {
     if (size == 0) return nullptr;
     return ::VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS);
 }
 
-bool vm_commit(void* ptr, usize size) noexcept {
+bool VmCommit(void* ptr, usize size) noexcept {
     if (ptr == nullptr || size == 0) return false;
     return ::VirtualAlloc(ptr, size, MEM_COMMIT, PAGE_READWRITE) != nullptr;
 }
 
-bool vm_decommit(void* ptr, usize size) noexcept {
+bool VmDecommit(void* ptr, usize size) noexcept {
     if (ptr == nullptr || size == 0) return false;
     return ::VirtualFree(ptr, size, MEM_DECOMMIT) != 0;
 }
 
-void vm_release(void* ptr, usize) noexcept {
+void VmRelease(void* ptr, usize) noexcept {
     if (ptr != nullptr) {
         (void)::VirtualFree(ptr, 0, MEM_RELEASE);
     }

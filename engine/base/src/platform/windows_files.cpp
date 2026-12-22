@@ -10,14 +10,14 @@ namespace platform::backend {
 
 namespace {
 
-class file_source final : public io::byte_source {
+class file_source final : public io::ByteSource {
 public:
     explicit file_source(opened_file file) : file_(std::move(file)) {}
 
     [[nodiscard]] u64 size() const noexcept override { return file_.size; }
 
-    [[nodiscard]] std::expected<usize, io::read_error> read_at(u64 offset, std::span<std::byte> out) const override {
-        if (offset > file_.size) return std::unexpected(io::read_error::out_of_range);
+    [[nodiscard]] std::expected<usize, io::ReadError> read_at(u64 offset, std::span<std::byte> out) const override {
+        if (offset > file_.size) return std::unexpected(io::ReadError::out_of_range);
         const auto wanted = static_cast<usize>(std::min<u64>(out.size(), file_.size - offset));
         usize count = 0;
         while (count < wanted) {
@@ -30,9 +30,9 @@ public:
             DWORD received = 0;
             // Explicit offsets keep parallel reads on one handle independent and leave its file position alone.
             if (!::ReadFile(file_.file.get(), out.data() + count, chunk, &received, &overlapped))
-                return std::unexpected(io::read_error::source_failed);
+                return std::unexpected(io::ReadError::source_failed);
             // A file that shrank after it was opened cannot keep the size it promised.
-            if (received == 0) return std::unexpected(io::read_error::source_failed);
+            if (received == 0) return std::unexpected(io::ReadError::source_failed);
             count += static_cast<usize>(received);
         }
         return count;
@@ -60,9 +60,8 @@ std::expected<void, DWORD> flush_file(HANDLE file) {
 
 std::expected<void, DWORD> replace_native_paths(const std::wstring& source, const std::wstring& target) {
     const auto target_status = detail::status_at_path(target);
-    if (!target_status && target_status.error() != io::vfs_error::not_found)
-        return std::unexpected(target_status.error() == io::vfs_error::denied ? ERROR_ACCESS_DENIED
-                                                                              : ERROR_GEN_FAILURE);
+    if (!target_status && target_status.error() != io::VfsError::not_found)
+        return std::unexpected(target_status.error() == io::VfsError::denied ? ERROR_ACCESS_DENIED : ERROR_GEN_FAILURE);
     if (target_status && target_status->directory) return std::unexpected(ERROR_ACCESS_DENIED);
     // A reparse point is not a mounted file. Detach it before publishing the replacement.
     if (target_status && target_status->reparse && !::DeleteFileW(target.c_str()))
@@ -82,9 +81,9 @@ std::wstring temporary_suffix(u64 instance, u64 sequence) {
 
 } // namespace
 
-std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open_file(const directory_handle& opened,
-                                                                         std::string_view name) {
-    if (!opened) return std::unexpected(io::vfs_error::io);
+std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> open_file(const directory_handle& opened,
+                                                                       std::string_view name) {
+    if (!opened) return std::unexpected(io::VfsError::io);
     auto wide = detail::component_name(name);
     if (!wide) return std::unexpected(wide.error());
     const auto& node = *opened;
@@ -117,7 +116,7 @@ std::expected<void, DWORD> replace_file_native(const std::wstring& target, const
     return {};
 }
 
-std::expected<opened_file, io::vfs_error> open_path_file(const std::filesystem::path& path) {
+std::expected<opened_file, io::VfsError> open_path_file(const std::filesystem::path& path) {
     auto native = host_path(path);
     if (!native) return std::unexpected(native.error());
     return open_regular_at_path(*native);
@@ -134,9 +133,9 @@ std::wstring temporary_path(std::wstring_view path, u64 instance, u64 sequence) 
     return std::wstring(path) + temporary_suffix(instance, sequence);
 }
 
-std::expected<void, io::vfs_error> replace_file_contents(const directory_handle& parent, std::string_view name,
-                                                         std::string_view temporary, std::span<const std::byte> bytes) {
-    if (!parent) return std::unexpected(io::vfs_error::io);
+std::expected<void, io::VfsError> replace_file_contents(const directory_handle& parent, std::string_view name,
+                                                        std::string_view temporary, std::span<const std::byte> bytes) {
+    if (!parent) return std::unexpected(io::VfsError::io);
     auto wide_name = detail::component_name(name);
     if (!wide_name) return std::unexpected(wide_name.error());
     auto wide_temporary = detail::component_name(temporary);
@@ -148,8 +147,8 @@ std::expected<void, io::vfs_error> replace_file_contents(const directory_handle&
     return {};
 }
 
-std::expected<void, io::vfs_error> remove_entry(const directory_handle& parent, std::string_view name) {
-    if (!parent) return std::unexpected(io::vfs_error::io);
+std::expected<void, io::VfsError> remove_entry(const directory_handle& parent, std::string_view name) {
+    if (!parent) return std::unexpected(io::VfsError::io);
     auto wide = detail::component_name(name);
     if (!wide) return std::unexpected(wide.error());
     const auto& node = *parent;
@@ -196,7 +195,7 @@ void replace_file(const std::filesystem::path& path, std::string_view bytes) {
     throw_os_error(path, ERROR_FILE_EXISTS);
 }
 
-std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open_file_source(const std::filesystem::path& path) {
+std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenFileSource(const std::filesystem::path& path) {
     auto file = backend::detail::open_path_file(path);
     if (!file) return std::unexpected(file.error());
     return std::make_unique<backend::file_source>(std::move(*file));

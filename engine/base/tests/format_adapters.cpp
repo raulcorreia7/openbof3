@@ -17,33 +17,33 @@ TEST_CASE("format_adapters: test_tlsf_pool_and_purge") {
     ENGINE_PROFILE_ZONE_NAMED("test_tlsf_pool");
 
     TLSFPool pool{usize{256} * 1024};
-    REQUIRE_MESSAGE((pool.live_blocks() == 0 && pool.used_bytes() == 0), "initial TLSFPool state wrong");
+    REQUIRE_MESSAGE((pool.LiveBlocks() == 0 && pool.UsedBytes() == 0), "initial TLSFPool state wrong");
 
     std::vector<void*> ptrs;
     for (usize i = 0; i < 64; ++i) {
         const usize sz = 64u + (i % 17u) * 128u;
-        void* p = pool.alloc(sz, 16);
+        void* p = pool.Alloc(sz, 16);
         REQUIRE_MESSAGE(p != nullptr, "TLSFPool alloc failed");
         std::memset(p, static_cast<int>(i & 0xFFu), sz);
         ptrs.push_back(p);
     }
-    REQUIRE_MESSAGE((pool.live_blocks() == 64u && pool.used_bytes() > 0), "TLSFPool live block count mismatch");
+    REQUIRE_MESSAGE((pool.LiveBlocks() == 64u && pool.UsedBytes() > 0), "TLSFPool live block count mismatch");
 
     // Free alternating blocks to exercise coalescing in both directions
-    for (usize i = 0; i < ptrs.size(); i += 2) pool.free(ptrs[i]);
-    for (usize i = 1; i < ptrs.size(); i += 2) pool.free(ptrs[i]);
-    REQUIRE_MESSAGE((pool.live_blocks() == 0u && pool.used_bytes() == 0u), "TLSFPool did not reclaim all blocks");
+    for (usize i = 0; i < ptrs.size(); i += 2) pool.Free(ptrs[i]);
+    for (usize i = 1; i < ptrs.size(); i += 2) pool.Free(ptrs[i]);
+    REQUIRE_MESSAGE((pool.LiveBlocks() == 0u && pool.UsedBytes() == 0u), "TLSFPool did not reclaim all blocks");
 
     // After full coalescing, a single large allocation must succeed
-    void* big = pool.alloc(usize{200} * 1024, 16);
+    void* big = pool.Alloc(usize{200} * 1024, 16);
     REQUIRE_MESSAGE(big != nullptr, "TLSFPool coalesced large alloc failed");
-    pool.free(big);
+    pool.Free(big);
 
     // Tier-5 purge hook smoke test
-    void* heap_p = engine_alloc(1024, 64);
+    void* heap_p = EngineAlloc(1024, 64);
     REQUIRE_MESSAGE(heap_p != nullptr, "engine_alloc failed");
-    engine_free(heap_p);
-    engine_purge_memory();
+    EngineFree(heap_p);
+    EnginePurgeMemory();
 }
 
 constexpr u8 kRed1x1Png[] = {
@@ -53,12 +53,12 @@ constexpr u8 kRed1x1Png[] = {
     0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
 };
 
-ByteSpan model_bytes(StrView json) {
+ByteSpan ModelBytes(StrView json) {
     return {reinterpret_cast<const byte*>(json.data()), json.size()};
 }
 
 TEST_CASE("format_adapters: glTF dependencies, texture extensions and material bindings") {
-    constexpr StrView json = R"({
+    constexpr StrView kJson = R"({
         "asset":{"version":"2.0"},
         "extensionsUsed":["EXT_texture_webp"],
         "images":[{"uri":"textures/Red%20pixel.png"},
@@ -66,11 +66,11 @@ TEST_CASE("format_adapters: glTF dependencies, texture extensions and material b
         "textures":[{"source":0},{"source":0},{"source":0,"extensions":{"EXT_texture_webp":{"source":1}}}],
         "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":2}},"normalTexture":{"index":0}}]
     })";
-    const auto missing = decode_gltf_textures(model_bytes(json));
+    const auto missing = DecodeGltfTextures(ModelBytes(kJson));
     REQUIRE_FALSE(missing);
     CHECK(missing.error() == AssetError::VFSError);
     usize reads = 0;
-    const auto loaded = decode_gltf_textures(model_bytes(json), [&](StrView path) {
+    const auto loaded = DecodeGltfTextures(ModelBytes(kJson), [&](StrView path) {
         ++reads;
         CHECK(path == "textures/red pixel.png");
         const auto png = std::as_bytes(std::span{kRed1x1Png});
@@ -89,10 +89,10 @@ TEST_CASE("format_adapters: glTF dependencies, texture extensions and material b
     CHECK(loaded->materials[0].normal == 0);
     CHECK_FALSE(loaded->materials[0].emissive);
 
-    const auto view = model_bytes(R"({"asset":{"version":"2.0"},"buffers":[{"uri":"data.bin","byteLength":74}],
+    const auto view = ModelBytes(R"({"asset":{"version":"2.0"},"buffers":[{"uri":"data.bin","byteLength":74}],
         "bufferViews":[{"buffer":0,"byteOffset":4,"byteLength":70}],
         "images":[{"bufferView":0,"mimeType":"image/png"}],"textures":[{"source":0}]})");
-    const auto from_buffer = decode_gltf_textures(view, [](StrView path) {
+    const auto from_buffer = DecodeGltfTextures(view, [](StrView path) {
         CHECK(path == "data.bin");
         std::vector<byte> buffer(4);
         const auto png = std::as_bytes(std::span{kRed1x1Png});
@@ -101,29 +101,29 @@ TEST_CASE("format_adapters: glTF dependencies, texture extensions and material b
     });
     REQUIRE(from_buffer);
     CHECK(from_buffer->textures.size() == 1);
-    CHECK_FALSE(decode_gltf_textures(view, [](StrView) { return std::vector<byte>(73); }));
+    CHECK_FALSE(DecodeGltfTextures(view, [](StrView) { return std::vector<byte>(73); }));
 
     FormatRegistry reg;
-    register_standard_format_adapters(reg);
+    RegisterStandardFormatAdapters(reg);
     for (const StrView invalid :
          {R"({"asset":{"version":"1.0"}})", R"({"asset":{"version":"2.0"},"images":[{"uri":"%2e%2e/other.png"}]})",
           R"({"asset":{"version":"2.0"},"buffers":[{"uri":"https://host/file.bin","byteLength":4}]})",
           R"({"asset":{"version":"2.0"},"textures":[{"extensions":{"EXT_texture_webp":{}}}]})",
           R"({"asset":{"version":"2.0"},"images":[{"uri":"a.png"}],"textures":[{"source":1}]})",
           R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":100}]})"}) {
-        CHECK_FALSE(reg.decode(kFormatGltf, model_bytes(invalid)));
+        CHECK_FALSE(reg.Decode(kFormatGltf, ModelBytes(invalid)));
     }
-    CHECK_FALSE(decode_gltf_textures(model_bytes(R"({"asset":{"version":"2.0"},
+    CHECK_FALSE(DecodeGltfTextures(ModelBytes(R"({"asset":{"version":"2.0"},
         "images":[{"uri":"data:image/png;base64,AAAA"}],"textures":[{"source":0}]})")));
 }
 
 TEST_CASE("format_adapters: test_standard_format_adapters") {
     FormatRegistry reg;
-    register_standard_format_adapters(reg);
+    RegisterStandardFormatAdapters(reg);
 
     // 1. Valid 1x1 red RGBA PNG (70 bytes) — decoded via Wuffs memory-safe PNG decoder
-    CHECK(StrView(core::image_decoder_backend_name()) == "wuffs");
-    auto png_res = reg.decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Png), sizeof(kRed1x1Png)});
+    CHECK(StrView(core::ImageDecoderBackendName()) == "wuffs");
+    auto png_res = reg.Decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Png), sizeof(kRed1x1Png)});
     REQUIRE_MESSAGE(png_res.has_value(), "PNG decode failed");
     auto png_img = std::static_pointer_cast<const DecodedImage>(png_res->custom);
     REQUIRE_MESSAGE((png_img && png_img->width == 1u && png_img->height == 1u && png_img->rgba8.size() == 4u &&
@@ -151,7 +151,7 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     ktx2[105] = 0x22u;
     ktx2[106] = 0x33u;
     ktx2[107] = 0xFFu;
-    auto ktx_res = reg.decode(kFormatKtx2, ByteSpan{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()});
+    auto ktx_res = reg.Decode(kFormatKtx2, ByteSpan{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()});
     REQUIRE_MESSAGE(ktx_res.has_value(), "KTX2 decode failed");
     auto ktx_hdr = std::static_pointer_cast<const DecodedKTX2Header>(ktx_res->custom);
     REQUIRE_MESSAGE((ktx_hdr && ktx_hdr->pixel_width == 2u && ktx_hdr->pixel_height == 2u &&
@@ -160,33 +160,33 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
                     "KTX2 header/level0 mismatch");
 
     const ByteSpan container{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
-    const auto textures = decode_gltf_textures(model_bytes(R"({"asset":{"version":"2.0"},
+    const auto textures = DecodeGltfTextures(ModelBytes(R"({"asset":{"version":"2.0"},
         "extensionsUsed":["KHR_texture_basisu"], "images":[{"uri":"color.ktx2"}],
         "textures":[{"extensions":{"KHR_texture_basisu":{"source":0}}}]})"),
-                                               [&](StrView path) {
-                                                   CHECK(path == "color.ktx2");
-                                                   return std::vector<byte>(container.begin(), container.end());
-                                               });
+                                             [&](StrView path) {
+                                                 CHECK(path == "color.ktx2");
+                                                 return std::vector<byte>(container.begin(), container.end());
+                                             });
     REQUIRE(textures);
     REQUIRE(textures->textures.size() == 1);
     CHECK(textures->textures.front()->format == kFormatKtx2);
-    CHECK_FALSE(reg.decode(kFormatKtx2, container.first(80)));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, container.first(80)));
     ktx2[88] = 15;
-    CHECK_FALSE(reg.decode(kFormatKtx2, container));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, container));
     std::memset(ktx2.data() + 80, 0xff, 8);
-    CHECK_FALSE(reg.decode(kFormatKtx2, container));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, container));
 
     // 3. Minimal valid glTF 2.0 JSON via cgltf
     const Str minimal_gltf = R"({"asset":{"version":"2.0"},"nodes":[{"name":"root"}],"meshes":[{"primitives":[]}]})";
     auto gltf_res =
-        reg.decode(kFormatGltf, ByteSpan{reinterpret_cast<const byte*>(minimal_gltf.data()), minimal_gltf.size()});
+        reg.Decode(kFormatGltf, ByteSpan{reinterpret_cast<const byte*>(minimal_gltf.data()), minimal_gltf.size()});
     REQUIRE_MESSAGE(gltf_res.has_value(), "glTF cgltf decode failed");
     auto model = std::static_pointer_cast<const DecodedModelSummary>(gltf_res->custom);
     REQUIRE_MESSAGE((model && model->mesh_count == 1u && model->node_count == 1u), "glTF summary mismatch");
 
     // 4. CSV decode
     const Str csv_text = "id,name,cost\n1,Herb,8\n2,Vitamin,50\n";
-    auto csv_res = reg.decode(kFormatCsv, ByteSpan{reinterpret_cast<const byte*>(csv_text.data()), csv_text.size()});
+    auto csv_res = reg.Decode(kFormatCsv, ByteSpan{reinterpret_cast<const byte*>(csv_text.data()), csv_text.size()});
     REQUIRE_MESSAGE(csv_res.has_value(), "CSV decode failed");
     auto csv = std::static_pointer_cast<const DecodedCSV>(csv_res->custom);
     REQUIRE_MESSAGE((csv && csv->rows.size() == 3u && csv->rows[1][1] == "Herb" && csv->rows[2][2] == "50"),
@@ -194,7 +194,7 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
 
     // 5. WebM (AV1+Opus via dav1d+libopus) adapter registered & opens valid WebM header, rejects garbage
     const Str junk = "not_a_webm_stream";
-    auto webm_bad = reg.decode(kFormatWebm, ByteSpan{reinterpret_cast<const byte*>(junk.data()), junk.size()});
+    auto webm_bad = reg.Decode(kFormatWebm, ByteSpan{reinterpret_cast<const byte*>(junk.data()), junk.size()});
     REQUIRE_MESSAGE(!webm_bad.has_value(), "invalid WebM stream should fail cleanly");
 
     // Minimal valid EBML + Segment + Tracks(V_AV1 320x240 + A_OPUS 48kHz stereo) container
@@ -272,20 +272,19 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
         0x81,
         0x02, // Channels = 2
     };
-    auto webm_mv =
-        core::open_webm_av1_movie(ByteSpan{reinterpret_cast<const byte*>(kMinimalWebm), sizeof(kMinimalWebm)});
+    auto webm_mv = core::OpenWebmAv1Movie(ByteSpan{reinterpret_cast<const byte*>(kMinimalWebm), sizeof(kMinimalWebm)});
     REQUIRE_MESSAGE(webm_mv.has_value(), "valid WebM AV1+Opus header failed to open");
-    CHECK((*webm_mv)->codec() == core::MovieCodec::Av1Webm);
-    CHECK((*webm_mv)->width() == 320u);
-    CHECK((*webm_mv)->height() == 240u);
-    CHECK((*webm_mv)->audio_sample_rate() == 48000u);
-    CHECK((*webm_mv)->audio_channels() == 2u);
-    CHECK(StrView(core::ktx2_decoder_backend_name()) == "builtin");
+    CHECK((*webm_mv)->Codec() == core::MovieCodec::Av1Webm);
+    CHECK((*webm_mv)->Width() == 320u);
+    CHECK((*webm_mv)->Height() == 240u);
+    CHECK((*webm_mv)->AudioSampleRate() == 48000u);
+    CHECK((*webm_mv)->AudioChannels() == 2u);
+    CHECK(StrView(core::Ktx2DecoderBackendName()) == "builtin");
 }
 
 namespace {
 
-u32 test_crc32(const u8* data, usize len) noexcept {
+u32 TestCrc32(const u8* data, usize len) noexcept {
     u32 crc = 0xFFFFFFFFu;
     for (usize i = 0; i < len; ++i) {
         crc ^= data[i];
@@ -296,7 +295,7 @@ u32 test_crc32(const u8* data, usize len) noexcept {
     return ~crc;
 }
 
-std::vector<byte> make_png_header_only(u32 width, u32 height) {
+std::vector<byte> MakePngHeaderOnly(u32 width, u32 height) {
     std::vector<u8> out = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
     auto push_be32 = [&](u32 v) {
         out.push_back(static_cast<u8>((v >> 24u) & 0xFFu));
@@ -311,12 +310,12 @@ std::vector<byte> make_png_header_only(u32 width, u32 height) {
     push_be32(width);
     push_be32(height);
     out.insert(out.end(), {8u, 6u, 0u, 0u, 0u}); // 8-bit RGBA
-    push_be32(test_crc32(out.data() + ihdr_type_off, 17u));
+    push_be32(TestCrc32(out.data() + ihdr_type_off, 17u));
     // IEND chunk
     push_be32(0u);
     const usize iend_type_off = out.size();
     out.insert(out.end(), {'I', 'E', 'N', 'D'});
-    push_be32(test_crc32(out.data() + iend_type_off, 4u));
+    push_be32(TestCrc32(out.data() + iend_type_off, 4u));
 
     std::vector<byte> bytes(out.size());
     std::memcpy(bytes.data(), out.data(), out.size());
@@ -327,37 +326,37 @@ std::vector<byte> make_png_header_only(u32 width, u32 height) {
 
 TEST_CASE("format_adapters: rejects_oversized_and_malicious_png") {
     FormatRegistry reg;
-    register_standard_format_adapters(reg);
+    RegisterStandardFormatAdapters(reg);
 
     // Exceeds per-axis dimension cap (> 16384)
-    const auto huge_dim = make_png_header_only(20000u, 20000u);
-    const auto res_dim = reg.decode(kFormatPng, ByteSpan{huge_dim});
+    const auto huge_dim = MakePngHeaderOnly(20000u, 20000u);
+    const auto res_dim = reg.Decode(kFormatPng, ByteSpan{huge_dim});
     CHECK(!res_dim.has_value());
     CHECK(res_dim.error() == AssetError::DecodeFailed);
 
     // Within per-axis cap (16384x16384) but exceeds total pixel cap (268M > 64M pixels)
-    const auto huge_pixels = make_png_header_only(16384u, 16384u);
-    const auto res_pixels = reg.decode(kFormatPng, ByteSpan{huge_pixels});
+    const auto huge_pixels = MakePngHeaderOnly(16384u, 16384u);
+    const auto res_pixels = reg.Decode(kFormatPng, ByteSpan{huge_pixels});
     CHECK(!res_pixels.has_value());
     CHECK(res_pixels.error() == AssetError::DecodeFailed);
 
     // Zero dimension header
-    const auto zero_dim = make_png_header_only(0u, 16u);
-    const auto res_zero = reg.decode(kFormatPng, ByteSpan{zero_dim});
+    const auto zero_dim = MakePngHeaderOnly(0u, 16u);
+    const auto res_zero = reg.Decode(kFormatPng, ByteSpan{zero_dim});
     CHECK(!res_zero.has_value());
     CHECK(res_zero.error() == AssetError::DecodeFailed);
 
     // Corrupt PNG payload with valid signature must fail and never fall through
     static constexpr u8 kCorruptPng[] = {0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xDE, 0xAD, 0xBE, 0xEF};
     const auto res_corrupt =
-        reg.decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kCorruptPng), sizeof(kCorruptPng)});
+        reg.Decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kCorruptPng), sizeof(kCorruptPng)});
     CHECK(!res_corrupt.has_value());
     CHECK(res_corrupt.error() == AssetError::DecodeFailed);
 }
 
 TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
     FormatRegistry reg;
-    register_standard_format_adapters(reg);
+    RegisterStandardFormatAdapters(reg);
 
     // 1. 1x1 JPEG (red, ~255,0,0,255) via Wuffs JPEG decoder
     static constexpr u8 kRed1x1Jpeg[] = {
@@ -399,7 +398,7 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
         0x3F, 0xEF, 0xE0, 0xFF, 0xD9,
     };
     {
-        auto res = reg.decode(kFormatJpeg, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Jpeg), sizeof(kRed1x1Jpeg)});
+        auto res = reg.Decode(kFormatJpeg, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Jpeg), sizeof(kRed1x1Jpeg)});
         REQUIRE_MESSAGE(res.has_value(), "JPEG Wuffs decode failed");
         auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
         REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
@@ -417,7 +416,7 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
         0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00,
     };
     {
-        auto res = reg.decode(kFormatBmp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Bmp), sizeof(kGreen1x1Bmp)});
+        auto res = reg.Decode(kFormatBmp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Bmp), sizeof(kGreen1x1Bmp)});
         REQUIRE_MESSAGE(res.has_value(), "BMP Wuffs decode failed");
         auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
         REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
@@ -434,7 +433,7 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
         0x01, 0x00, 0x01, 0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x04, 0x00, 0x3B,
     };
     {
-        auto res = reg.decode(kFormatGif, ByteSpan{reinterpret_cast<const byte*>(kBlue1x1Gif), sizeof(kBlue1x1Gif)});
+        auto res = reg.Decode(kFormatGif, ByteSpan{reinterpret_cast<const byte*>(kBlue1x1Gif), sizeof(kBlue1x1Gif)});
         REQUIRE_MESSAGE(res.has_value(), "GIF Wuffs decode failed");
         auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
         REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
@@ -452,7 +451,7 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
     };
     {
         auto res =
-            reg.decode(kFormatTga, ByteSpan{reinterpret_cast<const byte*>(kYellow1x1Tga), sizeof(kYellow1x1Tga)});
+            reg.Decode(kFormatTga, ByteSpan{reinterpret_cast<const byte*>(kYellow1x1Tga), sizeof(kYellow1x1Tga)});
         REQUIRE_MESSAGE(res.has_value(), "TGA Wuffs decode failed");
         auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
         REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
@@ -469,7 +468,7 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
     };
     {
         auto res =
-            reg.decode(kFormatWebp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Webp), sizeof(kGreen1x1Webp)});
+            reg.Decode(kFormatWebp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Webp), sizeof(kGreen1x1Webp)});
         REQUIRE_MESSAGE(res.has_value(), "WebP Wuffs decode failed");
         auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
         REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
@@ -485,7 +484,7 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
         0xFF, 0x11, 0x22, 0x33, 0xCC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
     };
     {
-        auto res = reg.decode(kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(kPixel1x1Qoi), sizeof(kPixel1x1Qoi)});
+        auto res = reg.Decode(kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(kPixel1x1Qoi), sizeof(kPixel1x1Qoi)});
         REQUIRE_MESSAGE(res.has_value(), "QOI Wuffs decode failed");
         auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
         REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
@@ -499,7 +498,7 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
     static constexpr u8 kExotic1x1Ppm[] = {'P', '6', '\n', '1', ' ', '1', '\n', '2', '5', '5', '\n', 0x12, 0x34, 0x56};
     {
         auto res =
-            reg.decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kExotic1x1Ppm), sizeof(kExotic1x1Ppm)});
+            reg.Decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kExotic1x1Ppm), sizeof(kExotic1x1Ppm)});
         REQUIRE_MESSAGE(res.has_value(), "Exotic PPM fallback via guarded stb_image failed");
         auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
         REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
@@ -514,7 +513,7 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
         'P', '6', '\n', '2', '0', '0', '0', '0', ' ', '2', '0', '0', '0', '0', '\n', '2', '5', '5', '\n', 0, 0, 0,
     };
     const auto res_ppm_dim =
-        reg.decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kOversizedPpmDim), sizeof(kOversizedPpmDim)});
+        reg.Decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kOversizedPpmDim), sizeof(kOversizedPpmDim)});
     CHECK(!res_ppm_dim.has_value());
     CHECK(res_ppm_dim.error() == AssetError::DecodeFailed);
 
@@ -522,14 +521,14 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
         'P', '6', '\n', '1', '6', '3', '8', '4', ' ', '1', '6', '3', '8', '4', '\n', '2', '5', '5', '\n', 0, 0, 0,
     };
     const auto res_ppm_px =
-        reg.decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kOversizedPpmPx), sizeof(kOversizedPpmPx)});
+        reg.Decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kOversizedPpmPx), sizeof(kOversizedPpmPx)});
     CHECK(!res_ppm_px.has_value());
     CHECK(res_ppm_px.error() == AssetError::DecodeFailed);
 }
 
-std::vector<u8> make_ktx2_image(u32 vk_format, u32 width, u32 height, u32 level_count,
-                                const std::vector<std::vector<u8>>& level_data, u32 supercompression_scheme = 0u,
-                                const std::vector<u64>& uncompressed_lengths = {}) {
+std::vector<u8> MakeKtx2Image(u32 vk_format, u32 width, u32 height, u32 level_count,
+                              const std::vector<std::vector<u8>>& level_data, u32 supercompression_scheme = 0u,
+                              const std::vector<u64>& uncompressed_lengths = {}) {
     static constexpr u8 kKtx2Magic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
     const u32 entries = level_count == 0u ? 1u : level_count;
     const usize table_end = 80u + static_cast<usize>(entries) * 24u;
@@ -560,28 +559,28 @@ std::vector<u8> make_ktx2_image(u32 vk_format, u32 width, u32 height, u32 level_
 
 TEST_CASE("format_adapters: ktx2_uncompressed_color_formats_channel_order") {
     FormatRegistry reg;
-    register_standard_format_adapters(reg);
+    RegisterStandardFormatAdapters(reg);
 
     struct FormatCase {
         u32 vk_format;
         u8 channels;
         bool bgr;
     };
-    constexpr FormatCase cases[] = {
+    constexpr FormatCase kCases[] = {
         {9u, 1u, false}, {15u, 1u, false}, {16u, 2u, false}, {22u, 2u, false}, {23u, 3u, false}, {29u, 3u, false},
         {30u, 3u, true}, {36u, 3u, true},  {37u, 4u, false}, {43u, 4u, false}, {44u, 4u, true},  {50u, 4u, true},
     };
 
-    for (const FormatCase& tc : cases) {
+    for (const FormatCase& tc : kCases) {
         std::vector<u8> source(2u * tc.channels);
         for (u32 px = 0; px < 2u; ++px) {
             for (u32 ch = 0; ch < tc.channels; ++ch) {
                 source[px * tc.channels + ch] = static_cast<u8>(0x10u * px + ch + 1u);
             }
         }
-        const auto ktx2 = make_ktx2_image(tc.vk_format, 2u, 1u, 1u, {source});
+        const auto ktx2 = MakeKtx2Image(tc.vk_format, 2u, 1u, 1u, {source});
         const ByteSpan span{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
-        const auto res = reg.decode(kFormatKtx2, span);
+        const auto res = reg.Decode(kFormatKtx2, span);
         REQUIRE_MESSAGE(res.has_value(), "KTX2 format " << tc.vk_format << " decode failed");
         const auto hdr = std::static_pointer_cast<const DecodedKTX2Header>(res->custom);
         REQUIRE(hdr);
@@ -604,7 +603,7 @@ TEST_CASE("format_adapters: ktx2_uncompressed_color_formats_channel_order") {
 
 TEST_CASE("format_adapters: ktx2_mip_size_validation_and_bounds") {
     FormatRegistry reg;
-    register_standard_format_adapters(reg);
+    RegisterStandardFormatAdapters(reg);
     auto span = [](const std::vector<u8>& bytes) {
         return ByteSpan{reinterpret_cast<const byte*>(bytes.data()), bytes.size()};
     };
@@ -614,8 +613,8 @@ TEST_CASE("format_adapters: ktx2_mip_size_validation_and_bounds") {
         {0u, 1u, 2u, 3u, 4u, 5u, 6u, 7u, 8u, 9u, 10u, 11u},
         {0xAAu, 0xBBu, 0xCCu},
     };
-    auto ktx2 = make_ktx2_image(23u, 2u, 2u, 2u, mip_data);
-    auto res = reg.decode(kFormatKtx2, span(ktx2));
+    auto ktx2 = MakeKtx2Image(23u, 2u, 2u, 2u, mip_data);
+    auto res = reg.Decode(kFormatKtx2, span(ktx2));
     REQUIRE(res);
     auto hdr = std::static_pointer_cast<const DecodedKTX2Header>(res->custom);
     REQUIRE((hdr && hdr->levels.size() == 2u && hdr->levels[1].byte_length == 3u));
@@ -625,47 +624,47 @@ TEST_CASE("format_adapters: ktx2_mip_size_validation_and_bounds") {
     CHECK(hdr->rgba8_level0[3] == byte{0xFF});
 
     // Non-tight level sizes and mismatched uncompressed lengths are rejected for every mip.
-    auto wrong_uncompressed = make_ktx2_image(23u, 2u, 2u, 2u, mip_data, 0u, {12u, 4u});
-    CHECK_FALSE(reg.decode(kFormatKtx2, span(wrong_uncompressed)));
+    auto wrong_uncompressed = MakeKtx2Image(23u, 2u, 2u, 2u, mip_data, 0u, {12u, 4u});
+    CHECK_FALSE(reg.Decode(kFormatKtx2, span(wrong_uncompressed)));
 
     auto wrong_mip_length = ktx2;
     const u64 bad_length = 4u;
     std::memcpy(wrong_mip_length.data() + 80u + 24u + 8u, &bad_length, sizeof(bad_length));
-    CHECK_FALSE(reg.decode(kFormatKtx2, span(wrong_mip_length)));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, span(wrong_mip_length)));
 
     // level_count beyond the mip chain defined by the dimensions is rejected.
-    auto too_many_mips = make_ktx2_image(23u, 2u, 2u, 3u, {mip_data[0], mip_data[1], mip_data[1]});
-    CHECK_FALSE(reg.decode(kFormatKtx2, span(too_many_mips)));
+    auto too_many_mips = MakeKtx2Image(23u, 2u, 2u, 3u, {mip_data[0], mip_data[1], mip_data[1]});
+    CHECK_FALSE(reg.Decode(kFormatKtx2, span(too_many_mips)));
 
     // Strict payload bounds: truncated, overlapping the level table, zero length, and out of range.
     auto truncated = ktx2;
     truncated.pop_back();
-    CHECK_FALSE(reg.decode(kFormatKtx2, span(truncated)));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, span(truncated)));
 
     auto overlaps_table = ktx2;
     const u64 bad_offset = 96u;
     std::memcpy(overlaps_table.data() + 80u, &bad_offset, sizeof(bad_offset));
-    CHECK_FALSE(reg.decode(kFormatKtx2, span(overlaps_table)));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, span(overlaps_table)));
 
     auto zero_length = ktx2;
     const u64 zero = 0u;
     std::memcpy(zero_length.data() + 80u + 8u, &zero, sizeof(zero));
-    CHECK_FALSE(reg.decode(kFormatKtx2, span(zero_length)));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, span(zero_length)));
 
     auto out_of_range = ktx2;
     const u64 past_end = ktx2.size() + 1u;
     std::memcpy(out_of_range.data() + 80u, &past_end, sizeof(past_end));
-    CHECK_FALSE(reg.decode(kFormatKtx2, span(out_of_range)));
+    CHECK_FALSE(reg.Decode(kFormatKtx2, span(out_of_range)));
 }
 
 TEST_CASE("format_adapters: ktx2_compressed_container_path_preserved") {
     FormatRegistry reg;
-    register_standard_format_adapters(reg);
+    RegisterStandardFormatAdapters(reg);
 
     const std::vector<std::vector<u8>> payload = {{0x10u, 0x20u, 0x30u, 0x40u}};
-    const auto ktx2 = make_ktx2_image(0u, 1u, 1u, 1u, payload, 1u);
+    const auto ktx2 = MakeKtx2Image(0u, 1u, 1u, 1u, payload, 1u);
     const ByteSpan span{reinterpret_cast<const byte*>(ktx2.data()), ktx2.size()};
-    const auto res = reg.decode(kFormatKtx2, span);
+    const auto res = reg.Decode(kFormatKtx2, span);
     REQUIRE(res);
     const auto hdr = std::static_pointer_cast<const DecodedKTX2Header>(res->custom);
     REQUIRE(hdr);
@@ -678,7 +677,7 @@ TEST_CASE("format_adapters: ktx2_compressed_container_path_preserved") {
 
 namespace {
 
-u32 test_adler32(const u8* data, usize len) noexcept {
+u32 TestAdler32(const u8* data, usize len) noexcept {
     constexpr u32 kAdlerMod = 65521u;
     u32 s1 = 1u;
     u32 s2 = 0u;
@@ -689,7 +688,7 @@ u32 test_adler32(const u8* data, usize len) noexcept {
     return (s2 << 16u) | s1;
 }
 
-std::vector<byte> make_valid_rgba_png(u32 width, u32 height, u8 r, u8 g, u8 b, u8 a) {
+std::vector<byte> MakeValidRgbaPng(u32 width, u32 height, u8 r, u8 g, u8 b, u8 a) {
     const usize row_bytes = 1u + static_cast<usize>(width) * kRgbaChannels;
     std::vector<u8> raw(row_bytes * static_cast<usize>(height), 0u);
     for (u32 y = 0; y < height; ++y) {
@@ -719,7 +718,7 @@ std::vector<byte> make_valid_rgba_png(u32 width, u32 height, u8 r, u8 g, u8 b, u
         zdata.push_back(static_cast<u8>((nlen >> 8u) & 0xFFu));
         zdata.insert(zdata.end(), raw.begin() + static_cast<isize>(off), raw.begin() + static_cast<isize>(off + chunk));
     }
-    const u32 adler = test_adler32(raw.data(), raw.size());
+    const u32 adler = TestAdler32(raw.data(), raw.size());
     zdata.push_back(static_cast<u8>((adler >> 24u) & 0xFFu));
     zdata.push_back(static_cast<u8>((adler >> 16u) & 0xFFu));
     zdata.push_back(static_cast<u8>((adler >> 8u) & 0xFFu));
@@ -737,7 +736,7 @@ std::vector<byte> make_valid_rgba_png(u32 width, u32 height, u8 r, u8 g, u8 b, u
         const usize type_off = out.size();
         out.insert(out.end(), type, type + 4);
         if (len > 0u) out.insert(out.end(), payload, payload + len);
-        push_be32(test_crc32(out.data() + type_off, 4u + len));
+        push_be32(TestCrc32(out.data() + type_off, 4u + len));
     };
 
     std::vector<u8> ihdr;
@@ -763,22 +762,22 @@ std::vector<byte> make_valid_rgba_png(u32 width, u32 height, u8 r, u8 g, u8 b, u
 } // namespace
 
 TEST_CASE("format_adapters: configurable_image_decode_limits") {
-    CHECK_FALSE(image_dimensions_allowed(20000u, 1u));
-    CHECK(image_dimensions_allowed(20000u, 1u, ImageDecodeLimits::unbounded()));
-    CHECK_FALSE(image_dimensions_allowed(0u, 1u, ImageDecodeLimits::unbounded()));
-    CHECK_FALSE(image_dimensions_allowed(1u, 0u, ImageDecodeLimits::unbounded()));
-    CHECK_FALSE(image_dimensions_allowed(std::numeric_limits<u64>::max(), 2u, ImageDecodeLimits::unbounded()));
-    CHECK_FALSE(image_dimensions_allowed(std::numeric_limits<u32>::max(), std::numeric_limits<u32>::max(),
-                                         ImageDecodeLimits::unbounded()));
+    CHECK_FALSE(ImageDimensionsAllowed(20000u, 1u));
+    CHECK(ImageDimensionsAllowed(20000u, 1u, ImageDecodeLimits::Unbounded()));
+    CHECK_FALSE(ImageDimensionsAllowed(0u, 1u, ImageDecodeLimits::Unbounded()));
+    CHECK_FALSE(ImageDimensionsAllowed(1u, 0u, ImageDecodeLimits::Unbounded()));
+    CHECK_FALSE(ImageDimensionsAllowed(std::numeric_limits<u64>::max(), 2u, ImageDecodeLimits::Unbounded()));
+    CHECK_FALSE(ImageDimensionsAllowed(std::numeric_limits<u32>::max(), std::numeric_limits<u32>::max(),
+                                       ImageDecodeLimits::Unbounded()));
 
     constexpr u32 kWideWidth = 20000u;
-    const auto wide_png = make_valid_rgba_png(kWideWidth, 1u, 0x12u, 0x34u, 0x56u, 0xFFu);
+    const auto wide_png = MakeValidRgbaPng(kWideWidth, 1u, 0x12u, 0x34u, 0x56u, 0xFFu);
 
-    const auto rejected = decode_image(ByteSpan{wide_png});
+    const auto rejected = DecodeImage(ByteSpan{wide_png});
     CHECK_FALSE(rejected.has_value());
     CHECK(rejected.error() == AssetError::DecodeFailed);
 
-    const auto accepted = decode_image(ByteSpan{wide_png}, ImageDecodeLimits::unbounded());
+    const auto accepted = DecodeImage(ByteSpan{wide_png}, ImageDecodeLimits::Unbounded());
     REQUIRE(accepted.has_value());
     CHECK(accepted->width == kWideWidth);
     CHECK(accepted->height == 1u);

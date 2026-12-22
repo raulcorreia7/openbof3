@@ -16,7 +16,7 @@ struct WalkVelocity {
     i32 retry_rise{128};
     Plan (*plan)(WalkStep::Rules, WalkStep::Facing, u32, bool, f64, f64) noexcept =
         [](WalkStep::Rules timing, WalkStep::Facing facing, u32 rate, bool wide, f64 x, f64 y) noexcept {
-            return Plan{x * rate, y * rate, timing.duration(facing, rate, wide)};
+            return Plan{x * rate, y * rate, timing.Duration(facing, rate, wide)};
         };
     f64 (*rise)(i32 delta, u32 ticks) noexcept = [](i32 delta, u32 ticks) noexcept {
         return ticks ? static_cast<f64>(delta) / ticks : 0.;
@@ -28,7 +28,7 @@ struct WalkVelocity {
         return leader && !locked;
     };
 
-    [[nodiscard]] bool valid() const noexcept { return plan && rise && retry && scroll; }
+    [[nodiscard]] bool Valid() const noexcept { return plan && rise && retry && scroll; }
 };
 
 } // namespace bof3

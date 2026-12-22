@@ -14,51 +14,51 @@
 #include <exception>
 #include <iostream>
 
-void bench_arena(ankerl::nanobench::Bench& bench);
-void bench_math();
-void bench_ecs(ankerl::nanobench::Bench& bench);
-void bench_dispatch(ankerl::nanobench::Bench& bench);
-void bench_script_fields(ankerl::nanobench::Bench& bench);
-void bench_allocators();
-void bench_hash_maps();
-void bench_simd();
-void bench_audio_simd();
-void bench_audio_engine_reverb();
-void bench_sim_world_tick();
-void bench_frame_arena_ui_and_batching();
-void bench_bounded_lru_vs_uncached();
-void bench_rhi_coalesced_and_dedup();
-void bench_async_snapshot_compression();
+void BenchArena(ankerl::nanobench::Bench& bench);
+void BenchMath();
+void BenchEcs(ankerl::nanobench::Bench& bench);
+void BenchDispatch(ankerl::nanobench::Bench& bench);
+void BenchScriptFields(ankerl::nanobench::Bench& bench);
+void BenchAllocators();
+void BenchHashMaps();
+void BenchSimd();
+void BenchAudioSimd();
+void BenchAudioEngineReverb();
+void BenchSimWorldTick();
+void BenchFrameArenaUiAndBatching();
+void BenchBoundedLruVsUncached();
+void BenchRhiCoalescedAndDedup();
+void BenchAsyncSnapshotCompression();
 
 int main() {
     try {
-        bench_allocators();
-        bench_math();
+        BenchAllocators();
+        BenchMath();
         {
             ankerl::nanobench::Bench arena_bench;
-            bench_arena(arena_bench);
+            BenchArena(arena_bench);
         }
         {
             ankerl::nanobench::Bench ecs;
-            bench_ecs(ecs);
+            BenchEcs(ecs);
         }
         {
             ankerl::nanobench::Bench dispatch;
-            bench_dispatch(dispatch);
+            BenchDispatch(dispatch);
         }
         {
             ankerl::nanobench::Bench fields;
-            bench_script_fields(fields);
+            BenchScriptFields(fields);
         }
-        bench_hash_maps();
-        bench_simd();
-        bench_audio_simd();
-        bench_audio_engine_reverb();
-        bench_sim_world_tick();
-        bench_frame_arena_ui_and_batching();
-        bench_bounded_lru_vs_uncached();
-        bench_rhi_coalesced_and_dedup();
-        bench_async_snapshot_compression();
+        BenchHashMaps();
+        BenchSimd();
+        BenchAudioSimd();
+        BenchAudioEngineReverb();
+        BenchSimWorldTick();
+        BenchFrameArenaUiAndBatching();
+        BenchBoundedLruVsUncached();
+        BenchRhiCoalescedAndDedup();
+        BenchAsyncSnapshotCompression();
     } catch (const std::exception& err) {
         std::cerr << "benchmark failed: " << err.what() << '\n';
         return 1;

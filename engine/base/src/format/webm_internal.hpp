@@ -25,6 +25,6 @@ struct WebmParsed {
     std::vector<WebmPacket> audio_packets;
 };
 
-[[nodiscard]] bool parse_webm_container(ByteSpan data, WebmParsed& out);
+[[nodiscard]] bool ParseWebmContainer(ByteSpan data, WebmParsed& out);
 
 } // namespace core::detail

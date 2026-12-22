@@ -32,14 +32,14 @@ struct ParseState {
     bool failed = false;
     Str error;
 
-    [[nodiscard]] u8 current_style() const noexcept {
+    [[nodiscard]] u8 CurrentStyle() const noexcept {
         return style_stack.empty() ? u8{kMdStyleNone} : style_stack.back();
     }
-    [[nodiscard]] StrView current_link() const noexcept {
+    [[nodiscard]] StrView CurrentLink() const noexcept {
         return link_stack.empty() ? StrView{} : StrView{link_stack.back()};
     }
 
-    [[nodiscard]] std::vector<MarkdownInlineRun>* active_runs() noexcept {
+    [[nodiscard]] std::vector<MarkdownInlineRun>* ActiveRuns() noexcept {
         if (doc.blocks.empty()) return nullptr;
         MarkdownBlock& blk = doc.blocks.back();
         if (blk.kind == MarkdownBlockKind::Table && in_table_cell && !blk.table_rows.empty()) {
@@ -49,7 +49,7 @@ struct ParseState {
         return &blk.runs;
     }
 
-    bool push_block(MarkdownBlock blk) {
+    bool PushBlock(MarkdownBlock blk) {
         if (block_count >= kMaxMarkdownBlocks) {
             failed = true;
             error = "markdown block limit exceeded";
@@ -60,11 +60,11 @@ struct ParseState {
         return true;
     }
 
-    void append_text(StrView view, u8 extra_style = kMdStyleNone) {
-        auto* runs = active_runs();
+    void AppendText(StrView view, u8 extra_style = kMdStyleNone) {
+        auto* runs = ActiveRuns();
         if (runs == nullptr || view.empty()) return;
-        const u8 mask = static_cast<u8>(current_style() | extra_style);
-        const StrView link = current_link();
+        const u8 mask = static_cast<u8>(CurrentStyle() | extra_style);
+        const StrView link = CurrentLink();
         if (!runs->empty() && runs->back().style_mask == mask && runs->back().link_url == link) {
             runs->back().text.append(view);
             return;
@@ -73,7 +73,7 @@ struct ParseState {
     }
 };
 
-void enter_list_block(ParseState& st, MD_BLOCKTYPE type, void* detail_ptr) {
+void EnterListBlock(ParseState& st, MD_BLOCKTYPE type, void* detail_ptr) {
     ListFrame frame{};
     if (type == MD_BLOCK_OL) {
         const auto* ol = static_cast<const MD_BLOCK_OL_DETAIL*>(detail_ptr);
@@ -83,12 +83,12 @@ void enter_list_block(ParseState& st, MD_BLOCKTYPE type, void* detail_ptr) {
     st.lists.push_back(frame);
 }
 
-bool enter_table_block(ParseState& st, MD_BLOCKTYPE type) {
+bool EnterTableBlock(ParseState& st, MD_BLOCKTYPE type) {
     if (type == MD_BLOCK_TABLE) {
         MarkdownBlock blk{};
         blk.kind = MarkdownBlockKind::Table;
         blk.indent_depth = st.quote_depth;
-        return st.push_block(std::move(blk));
+        return st.PushBlock(std::move(blk));
     }
     if (type == MD_BLOCK_THEAD) {
         st.in_table_header = true;
@@ -106,7 +106,7 @@ bool enter_table_block(ParseState& st, MD_BLOCKTYPE type) {
     return true;
 }
 
-bool enter_list_item_block(ParseState& st, void* detail_ptr, MarkdownBlock& blk) {
+bool EnterListItemBlock(ParseState& st, void* detail_ptr, MarkdownBlock& blk) {
     const auto* li = static_cast<const MD_BLOCK_LI_DETAIL*>(detail_ptr);
     blk.kind = MarkdownBlockKind::ListItem;
     if (!st.lists.empty()) {
@@ -117,10 +117,10 @@ bool enter_list_item_block(ParseState& st, void* detail_ptr, MarkdownBlock& blk)
         blk.is_task_item = true;
         blk.task_checked = (li->task_mark == 'x' || li->task_mark == 'X');
     }
-    return st.push_block(std::move(blk));
+    return st.PushBlock(std::move(blk));
 }
 
-bool enter_content_block(ParseState& st, MD_BLOCKTYPE type, void* detail_ptr) {
+bool EnterContentBlock(ParseState& st, MD_BLOCKTYPE type, void* detail_ptr) {
     MarkdownBlock blk{};
     blk.indent_depth = static_cast<u8>(st.quote_depth + st.lists.size());
     switch (type) {
@@ -128,7 +128,7 @@ bool enter_content_block(ParseState& st, MD_BLOCKTYPE type, void* detail_ptr) {
         const auto* h = static_cast<const MD_BLOCK_H_DETAIL*>(detail_ptr);
         blk.kind = MarkdownBlockKind::Heading;
         blk.heading_level = h != nullptr ? static_cast<u8>(std::clamp(h->level, 1u, 6u)) : 1u;
-        return st.push_block(std::move(blk));
+        return st.PushBlock(std::move(blk));
     }
     case MD_BLOCK_P: {
         const bool in_empty_list_item = !st.doc.blocks.empty() &&
@@ -136,23 +136,23 @@ bool enter_content_block(ParseState& st, MD_BLOCKTYPE type, void* detail_ptr) {
                                         st.doc.blocks.back().runs.empty();
         if (st.in_table_cell || in_empty_list_item) return true;
         blk.kind = MarkdownBlockKind::Paragraph;
-        return st.push_block(std::move(blk));
+        return st.PushBlock(std::move(blk));
     }
     case MD_BLOCK_CODE:
         blk.kind = MarkdownBlockKind::CodeBlock;
         st.in_code_block = true;
-        return st.push_block(std::move(blk));
+        return st.PushBlock(std::move(blk));
     case MD_BLOCK_HR:
         blk.kind = MarkdownBlockKind::Rule;
-        return st.push_block(std::move(blk));
+        return st.PushBlock(std::move(blk));
     case MD_BLOCK_LI:
-        return enter_list_item_block(st, detail_ptr, blk);
+        return EnterListItemBlock(st, detail_ptr, blk);
     default:
         return true;
     }
 }
 
-int on_enter_block(MD_BLOCKTYPE type, void* detail_ptr, void* userdata) {
+int OnEnterBlock(MD_BLOCKTYPE type, void* detail_ptr, void* userdata) {
     auto& st = *static_cast<ParseState*>(userdata);
     if (st.failed) return 1;
     if (++st.depth > kMaxMarkdownNesting) {
@@ -166,17 +166,17 @@ int on_enter_block(MD_BLOCKTYPE type, void* detail_ptr, void* userdata) {
         return 0;
     }
     if (type == MD_BLOCK_UL || type == MD_BLOCK_OL) {
-        enter_list_block(st, type, detail_ptr);
+        EnterListBlock(st, type, detail_ptr);
         return 0;
     }
     if (type == MD_BLOCK_TABLE || type == MD_BLOCK_THEAD || type == MD_BLOCK_TBODY || type == MD_BLOCK_TR ||
         type == MD_BLOCK_TH || type == MD_BLOCK_TD) {
-        return enter_table_block(st, type) ? 0 : 1;
+        return EnterTableBlock(st, type) ? 0 : 1;
     }
-    return enter_content_block(st, type, detail_ptr) ? 0 : 1;
+    return EnterContentBlock(st, type, detail_ptr) ? 0 : 1;
 }
 
-int on_leave_block(MD_BLOCKTYPE type, void*, void* userdata) {
+int OnLeaveBlock(MD_BLOCKTYPE type, void*, void* userdata) {
     auto& st = *static_cast<ParseState*>(userdata);
     if (st.depth > 0u) --st.depth;
     if (type == MD_BLOCK_QUOTE && st.quote_depth > 0u)
@@ -192,10 +192,10 @@ int on_leave_block(MD_BLOCKTYPE type, void*, void* userdata) {
     return 0;
 }
 
-int on_enter_span(MD_SPANTYPE type, void* detail_ptr, void* userdata) {
+int OnEnterSpan(MD_SPANTYPE type, void* detail_ptr, void* userdata) {
     auto& st = *static_cast<ParseState*>(userdata);
     if (st.failed) return 1;
-    u8 next = st.current_style();
+    u8 next = st.CurrentStyle();
     switch (type) {
     case MD_SPAN_STRONG:
         next = static_cast<u8>(next | kMdStyleBold);
@@ -211,13 +211,13 @@ int on_enter_span(MD_SPANTYPE type, void* detail_ptr, void* userdata) {
         break;
     case MD_SPAN_A: {
         const auto* a = static_cast<const MD_SPAN_A_DETAIL*>(detail_ptr);
-        const Str safe = a != nullptr ? detail::sanitize_markdown_url(detail::extract_md_attr(a->href)) : Str{};
+        const Str safe = a != nullptr ? detail::SanitizeMarkdownUrl(detail::ExtractMdAttr(a->href)) : Str{};
         st.link_stack.push_back(safe);
         if (!safe.empty()) next = static_cast<u8>(next | kMdStyleLink);
         break;
     }
     case MD_SPAN_IMG:
-        st.append_text("[img: ");
+        st.AppendText("[img: ");
         break;
     default:
         break;
@@ -226,17 +226,17 @@ int on_enter_span(MD_SPANTYPE type, void* detail_ptr, void* userdata) {
     return 0;
 }
 
-int on_leave_span(MD_SPANTYPE type, void*, void* userdata) {
+int OnLeaveSpan(MD_SPANTYPE type, void*, void* userdata) {
     auto& st = *static_cast<ParseState*>(userdata);
     if (type == MD_SPAN_IMG)
-        st.append_text("]");
+        st.AppendText("]");
     else if (type == MD_SPAN_A && !st.link_stack.empty())
         st.link_stack.pop_back();
     if (!st.style_stack.empty()) st.style_stack.pop_back();
     return 0;
 }
 
-int on_text(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* userdata) {
+int OnText(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* userdata) {
     auto& st = *static_cast<ParseState*>(userdata);
     if (st.failed) return 1;
     const StrView view = (text != nullptr && size > 0u) ? StrView{text, static_cast<usize>(size)} : StrView{};
@@ -244,22 +244,22 @@ int on_text(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* userdata)
     case MD_TEXT_NORMAL:
     case MD_TEXT_HTML:
     case MD_TEXT_LATEXMATH:
-        st.append_text(view);
+        st.AppendText(view);
         break;
     case MD_TEXT_CODE:
-        st.append_text(view, kMdStyleCode);
+        st.AppendText(view, kMdStyleCode);
         break;
     case MD_TEXT_NULLCHAR:
-        st.append_text("\xEF\xBF\xBD");
+        st.AppendText("\xEF\xBF\xBD");
         break;
     case MD_TEXT_ENTITY:
-        st.append_text(detail::decode_markdown_entity(view));
+        st.AppendText(detail::DecodeMarkdownEntity(view));
         break;
     case MD_TEXT_BR:
-        st.append_text("\n");
+        st.AppendText("\n");
         break;
     case MD_TEXT_SOFTBR:
-        st.append_text(st.in_code_block ? "\n" : " ");
+        st.AppendText(st.in_code_block ? "\n" : " ");
         break;
     default:
         break;
@@ -269,7 +269,7 @@ int on_text(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* userdata)
 
 } // namespace
 
-Expected<UIMarkdownDocument, Str> parse_ui_markdown(StrView utf8, bool enable_gfm) {
+Expected<UIMarkdownDocument, Str> ParseUiMarkdown(StrView utf8, bool enable_gfm) {
     if (utf8.size() > kMaxMarkdownBytes) return std::unexpected(Str{"markdown input exceeds 1 MiB limit"});
     if (utf8.size() > static_cast<usize>(std::numeric_limits<MD_SIZE>::max())) {
         return std::unexpected(Str{"markdown input exceeds parser size limit"});
@@ -278,15 +278,15 @@ Expected<UIMarkdownDocument, Str> parse_ui_markdown(StrView utf8, bool enable_gf
     ParseState st{};
     st.doc.source_bytes = utf8.size();
     st.doc.gfm_enabled = enable_gfm;
-    st.doc.content_hash = core::hash_str64(utf8);
+    st.doc.content_hash = core::HashStr64(utf8);
 
     MD_PARSER parser{};
     parser.flags = enable_gfm ? kPortableGfmFlags : kPortableCommonMarkFlags;
-    parser.enter_block = &on_enter_block;
-    parser.leave_block = &on_leave_block;
-    parser.enter_span = &on_enter_span;
-    parser.leave_span = &on_leave_span;
-    parser.text = &on_text;
+    parser.enter_block = &OnEnterBlock;
+    parser.leave_block = &OnLeaveBlock;
+    parser.enter_span = &OnEnterSpan;
+    parser.leave_span = &OnLeaveSpan;
+    parser.text = &OnText;
 
     const MD_CHAR* input = utf8.empty() ? "" : utf8.data();
     const int rc = md_parse(input, static_cast<MD_SIZE>(utf8.size()), &parser, &st);

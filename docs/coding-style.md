@@ -46,11 +46,12 @@ Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `openbof3`, `C*`
 
 ## Functions, types, files, and arguments
 
-- **Functions:** use `snake_case` starting with an action verb (`load_`, `parse_`, `validate_`, `build_`, `apply_`, `clear_`, `write_`, `render_`). Use `is_`, `has_`, or `can_` for boolean queries. Avoid vague names such as `handle_`, `process_`, `do_work`, `manager`, `helper`, or `util`.
-- **Types and enums:** use `PascalCase` (for example `AudioEngine`, `PrototypeRegistry`, `CmdKind`).
+- **Functions and methods:** use `PascalCase` starting with an action verb (`LoadFile`, `ParseManifest`, `ValidatePack`, `BuildIndex`, `ApplyDamage`, `ClearBuffer`, `WriteSnapshot`, `RenderFrame`). Use `Is`, `Has`, or `Can` for boolean queries. Avoid vague names such as `Handle`, `Process`, `DoWork`, `Manager`, `Helper`, or `Util`. C11 ABI exports (`openbof_*`, `engine_game_*`, `engine_load_*`, `bof3_open_session`), `main`, operators, ADL customization points (`swap`, `begin`, `end`, `tag_invoke`, `format_as`), and STL-contract container methods remain exempt.
+- **Types and enums:** use `PascalCase` (for example `SoundWorld`, `PrototypeRegistry`, `CmdKind`). Scoped enum constants also use `PascalCase`.
 - **Acronyms:** write acronyms in UPPERCASE inside `PascalCase` types and functions (`UI`, `IO`, `API`, `ABI`, `GPU`, `CPU`, `SPU`, `HUD`, `JSON`, `TOML`, `URL`, `HTTP`, `PNG`, `VRAM`, `VFS`, `SHA256`, `UTF8`, `ID`). Suffixes matching `prefixId` (such as `StrId` or `ActionId`) remain acceptable. Keep acronyms lowercase in namespaces and `snake_case` identifiers.
 - **Constants and no magic numbers:** use `kCamelCase` (for example `kReverbDelayFrames`, `kItemStride`). Replace every non-trivial numeric, hex, bitmask, offset, threshold, or capacity literal with a clear, named, typed `constexpr` constant, `enum class`, or `offsetof` instead of inline literals.
-- **Private fields:** use `snake_case_` with a trailing underscore (for example `sample_rate_`, `voices_`).
+- **Members, locals, and parameters:** use `m_lower_case` for private and protected fields (for example `m_sample_rate`, `m_voices`). Public fields, parameters, and local variables use `lower_case`.
+- **Macros:** use `UPPER_CASE`.
 - **Files:** use `snake_case` matching the single domain concept the file owns.
 - **Scalars and vocabulary:** include `<engine/base/scalars.hpp>` (or `<bof3/types.hpp>` in `games/bof3/`) and use `u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `uptr`, `f32`, `f64`, `Str`, `StrView`, `Span`, and `MutSpan` instead of raw `uint32_t` or `size_t` in C++ code (`rules/ast-grep/no-raw-scalars.yml`). Keep standard C types in C11 headers. Keep `engine/base/math.hpp` as the clean GLM vocabulary seam.
 - **Hot-path containers:** use `ankerl::unordered_dense` on hot paths and `simdjson` for JSON parsing; never use `std::any` (`rules/ast-grep/no-std-any.yml`) or node-based `std::unordered_map` on hot paths (`rules/ast-grep/hot-path-dense-maps.yml`).

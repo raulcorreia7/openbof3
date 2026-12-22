@@ -26,8 +26,8 @@ inline constexpr u32 kModMenuLabelLayer = kModMenuLayerBase + 3u;
 // Appends the mod menu drawer to frame. Existing frame content and the borrowed page/status
 // stay untouched; coordinates are physical pixels and output is normalized to the frame.
 // Layers above kModMenuLayerBase keep the scrim, shapes, and labels over the host's menus.
-void draw_mod_menu(sim::RenderFrameOutput& frame, const ModMenuPage& page, StrView status, u32 physical_width,
-                   u32 physical_height);
+void DrawModMenu(sim::RenderFrameOutput& frame, const ModMenuPage& page, StrView status, u32 physical_width,
+                 u32 physical_height);
 
 // Retains the prepared drawer across frames. Quads are appended and labels are lent to
 // the frame; call reclaim() before the frame's labels are cleared or destroyed so the
@@ -37,39 +37,39 @@ public:
     ModMenuView() = default;
 
     // Drops prepared output after open/close/reload.
-    void invalidate() noexcept;
+    void Invalidate() noexcept;
 
     // Returns any labels currently lent to frame. Validates the tail slice before
     // moving text back; a cleared or foreign frame invalidates the cache instead.
-    void reclaim(sim::RenderFrameOutput& frame) noexcept;
+    void Reclaim(sim::RenderFrameOutput& frame) noexcept;
 
     // Appends the drawer, rebuilding only when page revision, status, or viewport changes.
     // Pages produced outside ModMenuSystem must call invalidate() when replaced.
-    void draw(sim::RenderFrameOutput& frame, const ModMenuPage& page, StrView status, u32 physical_width,
+    void Draw(sim::RenderFrameOutput& frame, const ModMenuPage& page, StrView status, u32 physical_width,
               u32 physical_height);
 
-    [[nodiscard]] bool prepared() const noexcept { return valid_; }
+    [[nodiscard]] bool Prepared() const noexcept { return m_valid; }
 
 private:
-    void rebuild(const ModMenuPage& page, StrView status, u32 physical_width, u32 physical_height);
-    void append_to(sim::RenderFrameOutput& frame);
-    [[nodiscard]] bool matches_key(const ModMenuPage& page, StrView status, u32 physical_width,
-                                   u32 physical_height) const noexcept;
-    [[nodiscard]] bool label_tail_matches(const sim::RenderFrameOutput& frame, usize start, usize count) const noexcept;
-    [[nodiscard]] bool quad_tail_matches(const sim::RenderFrameOutput& frame, usize start, usize count) const noexcept;
+    void Rebuild(const ModMenuPage& page, StrView status, u32 physical_width, u32 physical_height);
+    void AppendTo(sim::RenderFrameOutput& frame);
+    [[nodiscard]] bool MatchesKey(const ModMenuPage& page, StrView status, u32 physical_width,
+                                  u32 physical_height) const noexcept;
+    [[nodiscard]] bool LabelTailMatches(const sim::RenderFrameOutput& frame, usize start, usize count) const noexcept;
+    [[nodiscard]] bool QuadTailMatches(const sim::RenderFrameOutput& frame, usize start, usize count) const noexcept;
 
-    std::vector<sim::RenderQuad2D> quads_;
-    std::vector<sim::RenderLabel> labels_;
-    std::vector<u64> label_hashes_;
-    Str status_;
-    const ModMenuPage* page_{};
-    u64 revision_ = 0;
-    u32 width_ = 0;
-    u32 height_ = 0;
-    usize lent_label_count_ = 0;
-    usize lent_quad_count_ = 0;
-    bool valid_ = false;
-    bool lent_ = false;
+    std::vector<sim::RenderQuad2D> m_quads;
+    std::vector<sim::RenderLabel> m_labels;
+    std::vector<u64> m_label_hashes;
+    Str m_status;
+    const ModMenuPage* m_page{};
+    u64 m_revision = 0;
+    u32 m_width = 0;
+    u32 m_height = 0;
+    usize m_lent_label_count = 0;
+    usize m_lent_quad_count = 0;
+    bool m_valid = false;
+    bool m_lent = false;
 };
 
 } // namespace client

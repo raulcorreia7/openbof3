@@ -27,21 +27,21 @@ namespace fs = std::filesystem;
 using namespace bof3;
 using bof3::importer::DiscCueReader;
 using bof3::importer::DiscSource;
-using bof3::importer::make_disc_mount;
-using bof3::importer::sectors;
-using io::vfs_error;
+using bof3::importer::MakeDiscMount;
+using bof3::importer::Sectors;
+using io::VfsError;
 
-void write_file(const fs::path& path, std::string_view bytes) {
+void WriteFile(const fs::path& path, std::string_view bytes) {
     fs::create_directories(path.parent_path());
     std::ofstream out(path, std::ios::binary);
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 }
 
-std::string read_all(const io::mount& mount, std::string_view path) {
-    auto source = mount.open(path);
+std::string ReadAll(const io::Mount& mount, std::string_view path) {
+    auto source = mount.Open(path);
     if (!source) return "<error>";
     std::string out(static_cast<usize>((*source)->size()), '\0');
-    const auto read = (*source)->read_at(0, std::as_writable_bytes(std::span(out)));
+    const auto read = (*source)->ReadAt(0, std::as_writable_bytes(std::span(out)));
     return read && *read == out.size() ? out : "<short>";
 }
 
@@ -60,7 +60,7 @@ struct IsoNode {
     u32 lba = 0;
 };
 
-IsoNode& child_directory(IsoNode& parent, std::string_view name) {
+IsoNode& ChildDirectory(IsoNode& parent, std::string_view name) {
     for (auto& child : parent.children) {
         if (child.directory && child.name == name) return child;
     }
@@ -71,7 +71,7 @@ IsoNode& child_directory(IsoNode& parent, std::string_view name) {
     return parent.children.back();
 }
 
-void insert_iso_file(IsoNode& root, std::string_view path, std::string bytes) {
+void InsertIsoFile(IsoNode& root, std::string_view path, std::string bytes) {
     const usize slash = path.find('/');
     if (slash == std::string_view::npos) {
         IsoNode file{};
@@ -80,14 +80,14 @@ void insert_iso_file(IsoNode& root, std::string_view path, std::string bytes) {
         root.children.push_back(std::move(file));
         return;
     }
-    insert_iso_file(child_directory(root, path.substr(0, slash)), path.substr(slash + 1), std::move(bytes));
+    InsertIsoFile(ChildDirectory(root, path.substr(0, slash)), path.substr(slash + 1), std::move(bytes));
 }
 
-u32 assign_iso_lbas(IsoNode& node, u32 next_lba) {
+u32 AssignIsoLbas(IsoNode& node, u32 next_lba) {
     for (auto& child : node.children) {
         if (child.directory) {
             child.lba = next_lba++;
-            next_lba = assign_iso_lbas(child, next_lba);
+            next_lba = AssignIsoLbas(child, next_lba);
         } else {
             const u32 sectors = static_cast<u32>((child.bytes.size() + kSectorBytes - 1u) / kSectorBytes);
             child.lba = sectors == 0u ? 0u : next_lba;
@@ -97,14 +97,14 @@ u32 assign_iso_lbas(IsoNode& node, u32 next_lba) {
     return next_lba;
 }
 
-void write_le32(std::vector<byte>& out, usize offset, u32 value) {
+void WriteLe32(std::vector<byte>& out, usize offset, u32 value) {
     out[offset] = static_cast<byte>(value & 0xFFu);
     out[offset + 1u] = static_cast<byte>((value >> 8u) & 0xFFu);
     out[offset + 2u] = static_cast<byte>((value >> 16u) & 0xFFu);
     out[offset + 3u] = static_cast<byte>((value >> 24u) & 0xFFu);
 }
 
-void write_iso_directory(std::vector<byte>& iso, const IsoNode& node) {
+void WriteIsoDirectory(std::vector<byte>& iso, const IsoNode& node) {
     usize cursor = static_cast<usize>(node.lba) * kSectorBytes;
     for (const auto& child : node.children) {
         std::string name = child.name;
@@ -112,15 +112,15 @@ void write_iso_directory(std::vector<byte>& iso, const IsoNode& node) {
         if (!child.directory) name += ";1";
         const usize rec_len = (33u + name.size() + 1u) & ~usize{1u};
         iso[cursor] = static_cast<byte>(rec_len);
-        write_le32(iso, cursor + 2u, child.lba);
-        write_le32(iso, cursor + 10u,
-                   child.directory ? static_cast<u32>(kSectorBytes) : static_cast<u32>(child.bytes.size()));
+        WriteLe32(iso, cursor + 2u, child.lba);
+        WriteLe32(iso, cursor + 10u,
+                  child.directory ? static_cast<u32>(kSectorBytes) : static_cast<u32>(child.bytes.size()));
         iso[cursor + 25u] = child.directory ? byte{0x02} : byte{0x00};
         iso[cursor + 32u] = static_cast<byte>(name.size());
         std::memcpy(iso.data() + cursor + 33u, name.data(), name.size());
         cursor += rec_len;
         if (child.directory) {
-            write_iso_directory(iso, child);
+            WriteIsoDirectory(iso, child);
         } else if (!child.bytes.empty()) {
             std::memcpy(iso.data() + static_cast<usize>(child.lba) * kSectorBytes, child.bytes.data(),
                         child.bytes.size());
@@ -128,46 +128,46 @@ void write_iso_directory(std::vector<byte>& iso, const IsoNode& node) {
     }
 }
 
-std::vector<byte> make_logical_iso(const std::vector<SyntheticFile>& files) {
+std::vector<byte> MakeLogicalIso(const std::vector<SyntheticFile>& files) {
     IsoNode root{};
     root.directory = true;
     root.lba = 17u;
-    for (const auto& file : files) insert_iso_file(root, file.path, file.bytes);
-    const u32 next = assign_iso_lbas(root, 18u);
+    for (const auto& file : files) InsertIsoFile(root, file.path, file.bytes);
+    const u32 next = AssignIsoLbas(root, 18u);
     const u32 sectors = std::max<u32>(next, 19u);
     std::vector<byte> iso(static_cast<usize>(sectors) * kSectorBytes, byte{0});
     const usize pvd = 16u * kSectorBytes;
     iso[pvd] = byte{0x01};
     std::memcpy(iso.data() + pvd + 1u, "CD001", 5u);
     iso[pvd + 6u] = byte{0x01};
-    write_le32(iso, pvd + 156u + 2u, 17u);
-    write_le32(iso, pvd + 156u + 10u, static_cast<u32>(kSectorBytes));
-    write_iso_directory(iso, root);
+    WriteLe32(iso, pvd + 156u + 2u, 17u);
+    WriteLe32(iso, pvd + 156u + 10u, static_cast<u32>(kSectorBytes));
+    WriteIsoDirectory(iso, root);
     return iso;
 }
 
-enum class IsoLayout : u8 { Cooked2048, Mode2_2352, Mode2_2336 };
+enum class IsoLayout : u8 { Cooked2048, Mode22352, Mode22336 };
 
-std::vector<byte> wrap_iso(const std::vector<byte>& logical, IsoLayout layout) {
+std::vector<byte> WrapIso(const std::vector<byte>& logical, IsoLayout layout) {
     if (layout == IsoLayout::Cooked2048) return logical;
     constexpr std::array<byte, 12> kSync = {byte{0x00}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF},
                                             byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0x00}};
     constexpr std::array<byte, 8> kSubheader = {byte{0x00}, byte{0x00}, byte{0x08}, byte{0x01},
                                                 byte{0x00}, byte{0x00}, byte{0x08}, byte{0x01}};
-    const u32 stride = layout == IsoLayout::Mode2_2352 ? 2352u : 2336u;
-    const u32 data_offset = layout == IsoLayout::Mode2_2352 ? 24u : 8u;
+    const u32 stride = layout == IsoLayout::Mode22352 ? 2352u : 2336u;
+    const u32 data_offset = layout == IsoLayout::Mode22352 ? 24u : 8u;
     const usize sectors = logical.size() / kSectorBytes;
     std::vector<byte> out(static_cast<usize>(sectors) * stride, byte{0});
     for (usize i = 0; i < sectors; ++i) {
         byte* dest = out.data() + i * stride;
-        if (layout == IsoLayout::Mode2_2352) std::memcpy(dest, kSync.data(), kSync.size());
+        if (layout == IsoLayout::Mode22352) std::memcpy(dest, kSync.data(), kSync.size());
         std::memcpy(dest + data_offset - 8u, kSubheader.data(), kSubheader.size());
         std::memcpy(dest + data_offset, logical.data() + i * kSectorBytes, kSectorBytes);
     }
     return out;
 }
 
-void write_bytes(const fs::path& path, const std::vector<byte>& bytes) {
+void WriteBytes(const fs::path& path, const std::vector<byte>& bytes) {
     fs::create_directories(path.parent_path());
     std::ofstream out(path, std::ios::binary);
     if (!bytes.empty()) {
@@ -175,11 +175,11 @@ void write_bytes(const fs::path& path, const std::vector<byte>& bytes) {
     }
 }
 
-std::string as_string(const std::vector<byte>& bytes) {
+std::string AsString(const std::vector<byte>& bytes) {
     return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-std::vector<byte> as_bytes(std::string_view text) {
+std::vector<byte> AsBytes(std::string_view text) {
     std::vector<byte> out(text.size());
     std::memcpy(out.data(), text.data(), text.size());
     return out;
@@ -188,54 +188,54 @@ std::vector<byte> as_bytes(std::string_view text) {
 
 TEST_CASE("disc mount adapts an extracted disc folder with indexed directories") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
-    write_file(root / "SYSTEM.CNF", "BOOT = cdrom:\\SLUS_004.22;1\n");
-    write_file(root / "SLUS_004.22", "PS-X EXE");
-    write_file(root / "BIN/AREA001.EMI", "field-bytes");
-    write_file(root / "BIN/AREA002.EMI", "second");
+    const auto root = temporary.Path();
+    WriteFile(root / "SYSTEM.CNF", "BOOT = cdrom:\\SLUS_004.22;1\n");
+    WriteFile(root / "SLUS_004.22", "PS-X EXE");
+    WriteFile(root / "BIN/AREA001.EMI", "field-bytes");
+    WriteFile(root / "BIN/AREA002.EMI", "second");
 
     auto reader = std::make_shared<DiscCueReader>();
-    const auto opened = reader->open(root.string());
+    const auto opened = reader->Open(root.string());
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
 
-    auto mounted = make_disc_mount(reader);
+    auto mounted = MakeDiscMount(reader);
     REQUIRE(mounted.has_value());
     const auto& mount = **mounted;
 
-    io::vfs vfs;
-    vfs.add(*mounted);
-    const auto file = mount.stat("bin/area001.emi");
-    const auto directory = mount.stat("bin");
-    const auto alias = vfs.stat("BIN/AREA001.EMI;1");
+    io::Vfs vfs;
+    vfs.Add(*mounted);
+    const auto file = mount.Stat("bin/area001.emi");
+    const auto directory = mount.Stat("bin");
+    const auto alias = vfs.Stat("BIN/AREA001.EMI;1");
     REQUIRE(file);
     REQUIRE(directory);
     REQUIRE(alias);
     CHECK(file->size == 11);
     CHECK(directory->directory);
     CHECK(alias->size == file->size);
-    CHECK(read_all(mount, "bin/area001.emi") == "field-bytes");
-    CHECK(read_all(mount, "slus_004.22") == "PS-X EXE");
-    CHECK(mount.open("bin/missing.emi") == std::unexpected(vfs_error::not_found));
-    CHECK(mount.stat("bin/missing.emi") == std::unexpected(vfs_error::not_found));
+    CHECK(ReadAll(mount, "bin/area001.emi") == "field-bytes");
+    CHECK(ReadAll(mount, "slus_004.22") == "PS-X EXE");
+    CHECK(mount.Open("bin/missing.emi") == std::unexpected(VfsError::NotFound));
+    CHECK(mount.Stat("bin/missing.emi") == std::unexpected(VfsError::NotFound));
 
-    const auto root_list = mount.list("");
+    const auto root_list = mount.List("");
     REQUIRE(root_list.has_value());
-    CHECK(std::ranges::find(*root_list, io::dir_entry{"bin", true}) != root_list->end());
-    const auto bin_list = mount.list("bin");
+    CHECK(std::ranges::find(*root_list, io::DirEntry{"bin", true}) != root_list->end());
+    const auto bin_list = mount.List("bin");
     REQUIRE(bin_list.has_value());
-    CHECK(std::ranges::find(*bin_list, io::dir_entry{"area001.emi", false}) != bin_list->end());
-    CHECK(mount.list("missing") == std::unexpected(vfs_error::not_found));
+    CHECK(std::ranges::find(*bin_list, io::DirEntry{"area001.emi", false}) != bin_list->end());
+    CHECK(mount.List("missing") == std::unexpected(VfsError::NotFound));
 
     reader.reset();
-    REQUIRE(vfs.stat("bin/area002.emi"));
-    CHECK(read_all(mount, "bin/area002.emi") == "second");
-    CHECK(vfs.stat("bin/area002.emi")->size == 6);
+    REQUIRE(vfs.Stat("bin/area002.emi"));
+    CHECK(ReadAll(mount, "bin/area002.emi") == "second");
+    CHECK(vfs.Stat("bin/area002.emi")->size == 6);
 }
 
 TEST_CASE("disc mount rejects a missing or unopened reader") {
-    CHECK(make_disc_mount(nullptr) == std::unexpected(vfs_error::io));
+    CHECK(MakeDiscMount(nullptr) == std::unexpected(VfsError::Io));
     auto reader = std::make_shared<DiscCueReader>();
-    CHECK(make_disc_mount(std::move(reader)) == std::unexpected(vfs_error::io));
+    CHECK(MakeDiscMount(std::move(reader)) == std::unexpected(VfsError::Io));
 }
 
 TEST_CASE("disc mount reads from the real disc when available") {
@@ -243,23 +243,23 @@ TEST_CASE("disc mount reads from the real disc when available") {
     if (!source || !*source) return;
 
     auto reader = std::make_shared<DiscCueReader>();
-    const auto opened = reader->open(source);
+    const auto opened = reader->Open(source);
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
-    const auto entry = reader->find_file("system.cnf");
+    const auto entry = reader->FindFile("system.cnf");
     REQUIRE(entry.has_value());
 
-    auto mounted = make_disc_mount(reader);
+    auto mounted = MakeDiscMount(reader);
     REQUIRE(mounted.has_value());
     const auto& mount = **mounted;
-    REQUIRE(mount.stat("system.cnf"));
-    CHECK(mount.stat("system.cnf")->size == entry->size);
+    REQUIRE(mount.Stat("system.cnf"));
+    CHECK(mount.Stat("system.cnf")->size == entry->size);
 
-    auto expected = reader->read_file("system.cnf");
+    auto expected = reader->ReadFile("system.cnf");
     REQUIRE(expected.has_value());
-    auto opened_source = mount.open("system.cnf");
+    auto opened_source = mount.Open("system.cnf");
     REQUIRE(opened_source.has_value());
     std::string actual(static_cast<usize>((*opened_source)->size()), '\0');
-    const auto read = (*opened_source)->read_at(0, std::as_writable_bytes(std::span(actual)));
+    const auto read = (*opened_source)->ReadAt(0, std::as_writable_bytes(std::span(actual)));
     REQUIRE(read.has_value());
     CHECK(*read == actual.size());
     CHECK(actual.size() == expected->size());
@@ -269,142 +269,142 @@ TEST_CASE("disc mount reads from the real disc when available") {
 
 TEST_CASE("disc source prefers an extracted folder over malformed or ambiguous cues") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
-    write_file(root / "SYSTEM.CNF", "BOOT = cdrom:\\SLUS_004.22;1\n");
-    write_file(root / "SLUS_004.22", "PS-X EXE");
-    write_file(root / "BIN/AREA001.EMI", "host-bytes");
-    write_file(root / "broken.cue", "not a cue file\n");
-    write_file(root / "missing.cue", "FILE \"gone.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
+    const auto root = temporary.Path();
+    WriteFile(root / "SYSTEM.CNF", "BOOT = cdrom:\\SLUS_004.22;1\n");
+    WriteFile(root / "SLUS_004.22", "PS-X EXE");
+    WriteFile(root / "BIN/AREA001.EMI", "host-bytes");
+    WriteFile(root / "broken.cue", "not a cue file\n");
+    WriteFile(root / "missing.cue", "FILE \"gone.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
 
     DiscSource source;
-    const auto opened = source.open(root.string());
+    const auto opened = source.Open(root.string());
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
-    CHECK(source.is_directory());
-    CHECK_FALSE(source.has_image());
-    const auto entry = source.find_file("bin/area001.emi");
+    CHECK(source.IsDirectory());
+    CHECK_FALSE(source.HasImage());
+    const auto entry = source.FindFile("bin/area001.emi");
     REQUIRE(entry.has_value());
-    const auto bytes = source.read_file("bin/area001.emi");
+    const auto bytes = source.ReadFile("bin/area001.emi");
     REQUIRE(bytes.has_value());
-    CHECK(as_string(*bytes) == "host-bytes");
+    CHECK(AsString(*bytes) == "host-bytes");
 
     DiscCueReader compatible;
-    CHECK(compatible.open(root.string()).has_value());
+    CHECK(compatible.Open(root.string()).has_value());
 
     fs::remove(root / "broken.cue");
     fs::remove(root / "missing.cue");
-    write_bytes(root / "data.img", make_logical_iso({{"BIN/AREA001.EMI", "ignored"}, {"BIN/OTHER.EMI", "from-image"}}));
-    REQUIRE(source.open(root.string()));
-    CHECK(source.is_directory());
-    CHECK(source.has_image());
-    CHECK(source.read_file("bin/area001.emi") == as_bytes("host-bytes"));
-    CHECK(source.read_file("bin/other.emi") == as_bytes("from-image"));
+    WriteBytes(root / "data.img", MakeLogicalIso({{"BIN/AREA001.EMI", "ignored"}, {"BIN/OTHER.EMI", "from-image"}}));
+    REQUIRE(source.Open(root.string()));
+    CHECK(source.IsDirectory());
+    CHECK(source.HasImage());
+    CHECK(source.ReadFile("bin/area001.emi") == AsBytes("host-bytes"));
+    CHECK(source.ReadFile("bin/other.emi") == AsBytes("from-image"));
 }
 
 TEST_CASE("disc source overlays a partial folder on an image and delegates misses") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
-    write_bytes(root / "disc.iso", make_logical_iso({{"SYSTEM.CNF", "image-cnf"},
-                                                     {"SLUS_004.22", "PS-X EXE"},
-                                                     {"BIN/FROM_IMAGE.EMI", "image-data"},
-                                                     {"BIN/OVERRIDE.EMI", "image-override"}}));
-    write_file(root / "SYSTEM.CNF", "host-cnf");
-    write_file(root / "BIN/OVERRIDE.EMI", "host-override-bytes");
+    const auto root = temporary.Path();
+    WriteBytes(root / "disc.iso", MakeLogicalIso({{"SYSTEM.CNF", "image-cnf"},
+                                                  {"SLUS_004.22", "PS-X EXE"},
+                                                  {"BIN/FROM_IMAGE.EMI", "image-data"},
+                                                  {"BIN/OVERRIDE.EMI", "image-override"}}));
+    WriteFile(root / "SYSTEM.CNF", "host-cnf");
+    WriteFile(root / "BIN/OVERRIDE.EMI", "host-override-bytes");
 
     DiscSource source;
-    const auto opened = source.open(root.string());
+    const auto opened = source.Open(root.string());
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
-    CHECK(source.has_image());
-    CHECK(source.has_host_files());
-    CHECK(source.host_path("system.cnf").has_value());
-    CHECK_FALSE(source.host_path("slus_004.22").has_value());
-    const auto cnf = source.read_file("system.cnf");
+    CHECK(source.HasImage());
+    CHECK(source.HasHostFiles());
+    CHECK(source.HostPath("system.cnf").has_value());
+    CHECK_FALSE(source.HostPath("slus_004.22").has_value());
+    const auto cnf = source.ReadFile("system.cnf");
     REQUIRE(cnf.has_value());
-    CHECK(as_string(*cnf) == "host-cnf");
-    const auto slus = source.read_file("slus_004.22");
+    CHECK(AsString(*cnf) == "host-cnf");
+    const auto slus = source.ReadFile("slus_004.22");
     REQUIRE(slus.has_value());
-    CHECK(as_string(*slus) == "PS-X EXE");
-    const auto override_file = source.read_file("bin/override.emi");
+    CHECK(AsString(*slus) == "PS-X EXE");
+    const auto override_file = source.ReadFile("bin/override.emi");
     REQUIRE(override_file.has_value());
-    CHECK(as_string(*override_file) == "host-override-bytes");
-    const auto image_file = source.read_file("bin/from_image.emi");
+    CHECK(AsString(*override_file) == "host-override-bytes");
+    const auto image_file = source.ReadFile("bin/from_image.emi");
     REQUIRE(image_file.has_value());
-    CHECK(as_string(*image_file) == "image-data");
-    const auto override_entry = source.find_file("bin/override.emi");
+    CHECK(AsString(*image_file) == "image-data");
+    const auto override_entry = source.FindFile("bin/override.emi");
     REQUIRE(override_entry.has_value());
     CHECK(override_entry->size == 19u);
 
     DiscSource via_bin;
-    const auto bin_opened = via_bin.open((root / "BIN").string());
+    const auto bin_opened = via_bin.Open((root / "BIN").string());
     REQUIRE_MESSAGE(bin_opened.has_value(), (bin_opened ? "" : bin_opened.error().c_str()));
-    const auto delegated = via_bin.read_file("bin/from_image.emi");
+    const auto delegated = via_bin.ReadFile("bin/from_image.emi");
     REQUIRE(delegated.has_value());
-    CHECK(as_string(*delegated) == "image-data");
-    const auto overridden = via_bin.read_file("bin/override.emi");
+    CHECK(AsString(*delegated) == "image-data");
+    const auto overridden = via_bin.ReadFile("bin/override.emi");
     REQUIRE(overridden.has_value());
-    CHECK(as_string(*overridden) == "host-override-bytes");
+    CHECK(AsString(*overridden) == "host-override-bytes");
 }
 
 TEST_CASE("disc source rejects ambiguous image fallbacks but accepts cue and track pairs") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
-    const auto iso = make_logical_iso({{"HELLO.TXT", "hello world"}});
+    const auto root = temporary.Path();
+    const auto iso = MakeLogicalIso({{"HELLO.TXT", "hello world"}});
 
     const fs::path cue_dir = root / "cue_pair";
-    write_bytes(cue_dir / "track.bin", iso);
-    write_file(cue_dir / "game.cue", "FILE \"track.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
+    WriteBytes(cue_dir / "track.bin", iso);
+    WriteFile(cue_dir / "game.cue", "FILE \"track.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
     DiscSource cue_source;
-    const auto cue_opened = cue_source.open(cue_dir.string());
+    const auto cue_opened = cue_source.Open(cue_dir.string());
     REQUIRE_MESSAGE(cue_opened.has_value(), (cue_opened ? "" : cue_opened.error().c_str()));
-    const auto cue_hello = cue_source.read_file("hello.txt");
+    const auto cue_hello = cue_source.ReadFile("hello.txt");
     REQUIRE(cue_hello.has_value());
-    CHECK(as_string(*cue_hello) == "hello world");
+    CHECK(AsString(*cue_hello) == "hello world");
 
     const fs::path multi_dir = root / "multi_image";
-    write_bytes(multi_dir / "a.iso", iso);
-    write_bytes(multi_dir / "b.iso", iso);
+    WriteBytes(multi_dir / "a.iso", iso);
+    WriteBytes(multi_dir / "b.iso", iso);
     DiscSource multi;
-    const auto multi_result = multi.open(multi_dir.string());
+    const auto multi_result = multi.Open(multi_dir.string());
     CHECK_FALSE(multi_result.has_value());
     if (!multi_result) CHECK(multi_result.error().find("multiple") != std::string::npos);
 
     const fs::path mixed_dir = root / "cue_plus_iso";
-    write_bytes(mixed_dir / "track.bin", iso);
-    write_bytes(mixed_dir / "extra.iso", iso);
-    write_file(mixed_dir / "game.cue", "FILE \"track.bin\" BINARY\n");
+    WriteBytes(mixed_dir / "track.bin", iso);
+    WriteBytes(mixed_dir / "extra.iso", iso);
+    WriteFile(mixed_dir / "game.cue", "FILE \"track.bin\" BINARY\n");
     DiscSource mixed;
-    const auto mixed_result = mixed.open(mixed_dir.string());
+    const auto mixed_result = mixed.Open(mixed_dir.string());
     CHECK_FALSE(mixed_result.has_value());
     if (!mixed_result) CHECK(mixed_result.error().find("multiple") != std::string::npos);
 }
 
 TEST_CASE("disc source keeps the anchored image open across host replacement") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
-    write_bytes(root / "disc.iso", make_logical_iso({{"HELLO.TXT", "hello world"}}));
+    const auto root = temporary.Path();
+    WriteBytes(root / "disc.iso", MakeLogicalIso({{"HELLO.TXT", "hello world"}}));
 
     DiscSource source;
-    const auto opened = source.open((root / "disc.iso").string());
+    const auto opened = source.Open((root / "disc.iso").string());
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
     std::error_code ec;
     fs::rename(root / "disc.iso", root / "moved.iso", ec);
     REQUIRE_FALSE(ec);
-    write_bytes(root / "disc.iso", make_logical_iso({{"HELLO.TXT", "replacement"}}));
+    WriteBytes(root / "disc.iso", MakeLogicalIso({{"HELLO.TXT", "replacement"}}));
 
-    const auto bytes = source.read_file("hello.txt");
+    const auto bytes = source.ReadFile("hello.txt");
     REQUIRE(bytes.has_value());
-    CHECK(as_string(*bytes) == "hello world");
-    const auto prefix = source.read_file_prefix("hello.txt", 5u);
+    CHECK(AsString(*bytes) == "hello world");
+    const auto prefix = source.ReadFilePrefix("hello.txt", 5u);
     REQUIRE(prefix.has_value());
-    CHECK(as_string(*prefix) == "hello");
+    CHECK(AsString(*prefix) == "hello");
 
     std::array<byte, 5> identity{};
-    REQUIRE(source.read_image(16u * kSectorBytes + 1u, identity).has_value());
+    REQUIRE(source.ReadImage(16u * kSectorBytes + 1u, identity).has_value());
     CHECK(std::memcmp(identity.data(), "CD001", 5u) == 0);
 }
 
 TEST_CASE("disc source preserves 2048/2352/2336 layouts and XA sector iteration") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
+    const auto root = temporary.Path();
     std::string str_logical;
     str_logical.append("XA-SECTOR-0", 11u);
     str_logical.resize(kSectorBytes, '\x11');
@@ -418,32 +418,32 @@ TEST_CASE("disc source preserves 2048/2352/2336 layouts and XA sector iteration"
         u32 stride;
         u32 offset;
     };
-    constexpr LayoutCase layouts[] = {{IsoLayout::Cooked2048, "layout_2048.iso", 2048, 0},
-                                      {IsoLayout::Mode2_2352, "layout_2352.bin", 2352, 24},
-                                      {IsoLayout::Mode2_2336, "layout_2336.bin", 2336, 8}};
-    for (const auto& [layout, filename, stride, data_offset] : layouts) {
-        const auto iso = make_logical_iso({{"HELLO.TXT", "hello world"}, {"BIN/TEST.STR", str_logical}});
+    constexpr LayoutCase kLayouts[] = {{IsoLayout::Cooked2048, "layout_2048.iso", 2048, 0},
+                                       {IsoLayout::Mode22352, "layout_2352.bin", 2352, 24},
+                                       {IsoLayout::Mode22336, "layout_2336.bin", 2336, 8}};
+    for (const auto& [layout, filename, stride, data_offset] : kLayouts) {
+        const auto iso = MakeLogicalIso({{"HELLO.TXT", "hello world"}, {"BIN/TEST.STR", str_logical}});
         const fs::path image_path = root / filename;
-        write_bytes(image_path, wrap_iso(iso, layout));
+        WriteBytes(image_path, WrapIso(iso, layout));
 
         DiscSource source;
-        const auto opened = source.open(image_path.string());
+        const auto opened = source.Open(image_path.string());
         REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
-        CHECK(source.sector_size() == stride);
-        CHECK(source.sector_data_offset() == data_offset);
-        CHECK(source.has_raw_xa_sectors() == (layout != IsoLayout::Cooked2048));
+        CHECK(source.SectorSize() == stride);
+        CHECK(source.SectorDataOffset() == data_offset);
+        CHECK(source.HasRawXaSectors() == (layout != IsoLayout::Cooked2048));
 
-        const auto hello = source.read_file("hello.txt");
+        const auto hello = source.ReadFile("hello.txt");
         REQUIRE(hello.has_value());
-        CHECK(as_string(*hello) == "hello world");
-        const auto prefix = source.read_file_prefix("hello.txt", 5u);
+        CHECK(AsString(*hello) == "hello world");
+        const auto prefix = source.ReadFilePrefix("hello.txt", 5u);
         REQUIRE(prefix.has_value());
-        CHECK(as_string(*prefix) == "hello");
+        CHECK(AsString(*prefix) == "hello");
 
-        const auto entry = source.find_file("bin/test.str");
+        const auto entry = source.FindFile("bin/test.str");
         REQUIRE(entry.has_value());
         usize visits = 0;
-        sectors(source, *entry, [&](ByteSpan raw) {
+        Sectors(source, *entry, [&](ByteSpan raw) {
             REQUIRE(raw.size() == 2336u);
             const usize base = visits == 0 ? 0u : second;
             CHECK(std::memcmp(raw.data() + 8u, str_logical.data() + base, 11u) == 0);
@@ -453,24 +453,24 @@ TEST_CASE("disc source preserves 2048/2352/2336 layouts and XA sector iteration"
     }
 
     const std::array<std::pair<IsoLayout, const char*>, 2> host_layouts = {{
-        {IsoLayout::Mode2_2352, "host_2352"},
-        {IsoLayout::Mode2_2336, "host_2336"},
+        {IsoLayout::Mode22352, "host_2352"},
+        {IsoLayout::Mode22336, "host_2336"},
     }};
     for (const auto& [layout, name] : host_layouts) {
         const fs::path folder = root / name;
-        write_file(folder / "SYSTEM.CNF", "BOOT = cdrom:\\SLUS_004.22;1\n");
-        write_file(folder / "SLUS_004.22", "PS-X EXE");
-        write_bytes(folder / "BIN/TEST.STR", wrap_iso(as_bytes(str_logical), layout));
+        WriteFile(folder / "SYSTEM.CNF", "BOOT = cdrom:\\SLUS_004.22;1\n");
+        WriteFile(folder / "SLUS_004.22", "PS-X EXE");
+        WriteBytes(folder / "BIN/TEST.STR", WrapIso(AsBytes(str_logical), layout));
 
         DiscSource source;
-        const auto opened = source.open(folder.string());
+        const auto opened = source.Open(folder.string());
         REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
-        CHECK(source.is_directory());
-        const auto entry = source.find_file("bin/test.str");
+        CHECK(source.IsDirectory());
+        const auto entry = source.FindFile("bin/test.str");
         REQUIRE(entry.has_value());
         CHECK(entry->size == 2u * kSectorBytes);
         usize visits = 0;
-        sectors(source, *entry, [&](ByteSpan raw) {
+        Sectors(source, *entry, [&](ByteSpan raw) {
             REQUIRE(raw.size() == 2336u);
             const usize base = visits == 0 ? 0u : second;
             CHECK(std::memcmp(raw.data() + 8u, str_logical.data() + base, 11u) == 0);
@@ -482,85 +482,84 @@ TEST_CASE("disc source preserves 2048/2352/2336 layouts and XA sector iteration"
 
 TEST_CASE("disc views outlive the reader and read unaligned ranges over sector boundaries") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
+    const auto root = temporary.Path();
     const auto folder = root / u8"東京 - Café";
     std::string contents(kSectorBytes - 2, 'x');
     contents += "payload";
-    for (const auto layout : {IsoLayout::Cooked2048, IsoLayout::Mode2_2336, IsoLayout::Mode2_2352}) {
-        write_bytes(folder / "DATA.BIN", wrap_iso(make_logical_iso({{"BIN/TEST.EMI", contents}}), layout));
-        write_file(folder / "read.CUE", "FILE \"data.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
+    for (const auto layout : {IsoLayout::Cooked2048, IsoLayout::Mode22336, IsoLayout::Mode22352}) {
+        WriteBytes(folder / "DATA.BIN", WrapIso(MakeLogicalIso({{"BIN/TEST.EMI", contents}}), layout));
+        WriteFile(folder / "read.CUE", "FILE \"data.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
         auto source = std::make_shared<DiscSource>();
-        REQUIRE(source->open(core::path_to_utf8(folder / "read.CUE")));
-        auto mount = make_disc_mount(source);
+        REQUIRE(source->Open(core::PathToUtf8(folder / "read.CUE")));
+        auto mount = MakeDiscMount(source);
         REQUIRE(mount);
-        auto view = (*mount)->open("bin/test.emi");
+        auto view = (*mount)->Open("bin/test.emi");
         REQUIRE(view);
-        CHECK(source->cache_stats().entries == 0);
+        CHECK(source->CacheStats().entries == 0);
         mount->reset();
         source.reset();
         std::array<byte, 12> out{};
         CHECK((*view)->size() == contents.size());
-        REQUIRE((*view)->read_at(kSectorBytes - 2, out) == 7);
+        REQUIRE((*view)->ReadAt(kSectorBytes - 2, out) == 7);
         CHECK(std::memcmp(out.data(), "payload", 7) == 0);
         CHECK(out[7] == byte{0});
-        CHECK((*view)->read_at(contents.size(), out) == 0);
-        CHECK((*view)->read_at(contents.size() + 1, out) == std::unexpected(io::read_error::out_of_range));
+        CHECK((*view)->ReadAt(contents.size(), out) == 0);
+        CHECK((*view)->ReadAt(contents.size() + 1, out) == std::unexpected(io::ReadError::OutOfRange));
     }
 }
 
 TEST_CASE("disc index rejects invalid extents, recursive directories and malformed names before replacing the reader") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
-    const auto valid = make_logical_iso({{"BIN/HELLO.TXT", "intact"}});
-    write_bytes(root / "ok.iso", valid);
+    const auto root = temporary.Path();
+    const auto valid = MakeLogicalIso({{"BIN/HELLO.TXT", "intact"}});
+    WriteBytes(root / "ok.iso", valid);
     DiscSource source;
-    REQUIRE(source.open((root / "ok.iso").string()));
+    REQUIRE(source.Open((root / "ok.iso").string()));
     for (unsigned corruption = 0; corruption < 4; ++corruption) {
         auto image = valid;
-        constexpr usize directory = 17 * kSectorBytes;
+        constexpr usize kDirectory = 17 * kSectorBytes;
         switch (corruption) {
         case 0:
-            write_le32(image, directory + 2, 17);
+            WriteLe32(image, kDirectory + 2, 17);
             break;
         case 1:
-            write_le32(image, directory + 10, 0xffffffffu);
+            WriteLe32(image, kDirectory + 10, 0xffffffffu);
             break;
         case 2:
-            image[directory + 32] = byte{255};
+            image[kDirectory + 32] = byte{255};
             break;
         default:
-            write_le32(image, 18 * kSectorBytes + 2, 100);
+            WriteLe32(image, 18 * kSectorBytes + 2, 100);
             break;
         }
-        write_bytes(root / "bad.iso", image);
-        CHECK_FALSE(source.open((root / "bad.iso").string()));
-        CHECK(source.read_file("bin/hello.txt") == as_bytes("intact"));
+        WriteBytes(root / "bad.iso", image);
+        CHECK_FALSE(source.Open((root / "bad.iso").string()));
+        CHECK(source.ReadFile("bin/hello.txt") == AsBytes("intact"));
     }
 }
 
 TEST_CASE("disc mounts and queued reads retain the selected image across reopen") {
     const fixtures::TemporaryDirectory temporary;
-    const auto root = temporary.path();
-    write_bytes(root / "first.iso", make_logical_iso({{"PAYLOAD", "before"}}));
-    write_bytes(root / "second.iso", make_logical_iso({{"PAYLOAD", "after"}}));
+    const auto root = temporary.Path();
+    WriteBytes(root / "first.iso", MakeLogicalIso({{"PAYLOAD", "before"}}));
+    WriteBytes(root / "second.iso", MakeLogicalIso({{"PAYLOAD", "after"}}));
     auto reader = std::make_shared<DiscSource>();
-    reader->set_cache_budget(3, 128);
-    REQUIRE(reader->open((root / "first.iso").string()));
-    const auto mounted = make_disc_mount(reader);
+    reader->SetCacheBudget(3, 128);
+    REQUIRE(reader->Open((root / "first.iso").string()));
+    const auto mounted = MakeDiscMount(reader);
     REQUIRE(mounted);
     core::JobSystem jobs(1);
     std::promise<void> release;
     std::promise<std::string> result;
     auto ready = release.get_future().share();
-    jobs.submit_async([ready](u32) { ready.wait(); });
-    reader->read_file_async("payload", jobs,
-                            [&](const auto& bytes) { result.set_value(bytes ? as_string(*bytes) : ""); });
-    const auto reopened = reader->open((root / "second.iso").string());
+    jobs.SubmitAsync([ready](u32) { ready.wait(); });
+    reader->ReadFileAsync("payload", jobs, [&](const auto& bytes) { result.set_value(bytes ? AsString(*bytes) : ""); });
+    const auto reopened = reader->Open((root / "second.iso").string());
     release.set_value();
     REQUIRE(reopened);
     CHECK(result.get_future().get() == "before");
-    CHECK(read_all(**mounted, "payload") == "before");
-    CHECK(reader->read_file("payload") == as_bytes("after"));
-    CHECK(reader->cache_stats().max_entries == 3);
-    CHECK(reader->cache_stats().max_bytes == 128);
+    CHECK(ReadAll(**mounted, "payload") == "before");
+    CHECK(reader->ReadFile("payload") == AsBytes("after"));
+    CHECK(reader->CacheStats().max_entries == 3);
+    CHECK(reader->CacheStats().max_bytes == 128);
 }

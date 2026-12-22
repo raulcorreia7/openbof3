@@ -28,30 +28,31 @@ class ZStrView {
 public:
     constexpr ZStrView() noexcept = default;
 
-    template <usize N> constexpr ZStrView(const c8 (&literal)[N]) noexcept : data_(literal), size_(N > 0 ? N - 1 : 0) {}
+    template <usize N>
+    constexpr ZStrView(const c8 (&literal)[N]) noexcept : m_data(literal), m_size(N > 0 ? N - 1 : 0) {}
 
     constexpr ZStrView(cstr nul_terminated, usize length) noexcept
-        : data_(nul_terminated ? nul_terminated : ""), size_(nul_terminated ? length : 0) {}
+        : m_data(nul_terminated ? nul_terminated : ""), m_size(nul_terminated ? length : 0) {}
 
     constexpr explicit ZStrView(cstr nul_terminated) noexcept
-        : data_(nul_terminated ? nul_terminated : ""),
-          size_(nul_terminated ? std::char_traits<c8>::length(nul_terminated) : 0) {}
+        : m_data(nul_terminated ? nul_terminated : ""),
+          m_size(nul_terminated ? std::char_traits<c8>::length(nul_terminated) : 0) {}
 
-    ZStrView(const Str& s) noexcept : data_(s.c_str()), size_(s.size()) {}
-    ZStrView(const std::pmr::string& s) noexcept : data_(s.c_str()), size_(s.size()) {}
+    ZStrView(const Str& s) noexcept : m_data(s.c_str()), m_size(s.size()) {}
+    ZStrView(const std::pmr::string& s) noexcept : m_data(s.c_str()), m_size(s.size()) {}
 
-    [[nodiscard]] constexpr cstr c_str() const noexcept { return data_; }
-    [[nodiscard]] constexpr const c8* data() const noexcept { return data_; }
-    [[nodiscard]] constexpr usize size() const noexcept { return size_; }
-    [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
-    [[nodiscard]] constexpr StrView view() const noexcept { return {data_, size_}; }
-    constexpr operator StrView() const noexcept { return view(); }
+    [[nodiscard]] constexpr cstr CStr() const noexcept { return m_data; }
+    [[nodiscard]] constexpr const c8* data() const noexcept { return m_data; }
+    [[nodiscard]] constexpr usize size() const noexcept { return m_size; }
+    [[nodiscard]] constexpr bool empty() const noexcept { return m_size == 0; }
+    [[nodiscard]] constexpr StrView View() const noexcept { return {m_data, m_size}; }
+    constexpr operator StrView() const noexcept { return View(); }
 
-    [[nodiscard]] constexpr bool operator==(StrView rhs) const noexcept { return view() == rhs; }
+    [[nodiscard]] constexpr bool operator==(StrView rhs) const noexcept { return View() == rhs; }
 
 private:
-    cstr data_ = "";
-    usize size_ = 0;
+    cstr m_data = "";
+    usize m_size = 0;
 };
 
 namespace core {
@@ -62,8 +63,8 @@ using ::ZStrView;
 using ArenaStr = std::pmr::string;
 
 // Compile-time 64-bit FNV-1a hash (delegates to canonical core::fnv1a64_str)
-[[nodiscard]] constexpr u64 hash_str64(StrView text) noexcept {
-    return fnv1a64_str(text);
+[[nodiscard]] constexpr u64 HashStr64(StrView text) noexcept {
+    return Fnv1a64Str(text);
 }
 
 // 1. Interned / Hashed Identifier (8 bytes, trivially copyable, O(1) compare, POD & ABI-safe)
@@ -72,7 +73,7 @@ struct StrID {
 
     constexpr StrID() noexcept = default;
     constexpr explicit StrID(u64 raw) noexcept : hash(raw) {}
-    constexpr explicit StrID(StrView text) noexcept : hash(text.empty() ? 0 : hash_str64(text)) {}
+    constexpr explicit StrID(StrView text) noexcept : hash(text.empty() ? 0 : HashStr64(text)) {}
 
     [[nodiscard]] constexpr bool empty() const noexcept { return hash == 0; }
     [[nodiscard]] constexpr explicit operator bool() const noexcept { return hash != 0; }
@@ -94,52 +95,52 @@ template <usize Capacity> class SmallStr {
 public:
     constexpr SmallStr() noexcept = default;
 
-    constexpr explicit SmallStr(StrView text) noexcept { (void)assign(text); }
+    constexpr explicit SmallStr(StrView text) noexcept { (void)Assign(text); }
 
-    constexpr bool assign(StrView text) noexcept {
+    constexpr bool Assign(StrView text) noexcept {
         if (text.size() > Capacity) return false;
-        size_ = static_cast<u32>(text.size());
-        for (usize i = 0; i < text.size(); ++i) buf_[i] = text[i];
-        buf_[size_] = '\0';
+        m_size = static_cast<u32>(text.size());
+        for (usize i = 0; i < text.size(); ++i) m_buf[i] = text[i];
+        m_buf[m_size] = '\0';
         return true;
     }
 
-    constexpr bool append(StrView text) noexcept {
-        if (text.size() > Capacity || size_ > Capacity - text.size()) return false;
-        for (usize i = 0; i < text.size(); ++i) buf_[size_ + i] = text[i];
-        size_ += static_cast<u32>(text.size());
-        buf_[size_] = '\0';
+    constexpr bool Append(StrView text) noexcept {
+        if (text.size() > Capacity || m_size > Capacity - text.size()) return false;
+        for (usize i = 0; i < text.size(); ++i) m_buf[m_size + i] = text[i];
+        m_size += static_cast<u32>(text.size());
+        m_buf[m_size] = '\0';
         return true;
     }
 
     constexpr void clear() noexcept {
-        size_ = 0;
-        buf_[0] = '\0';
+        m_size = 0;
+        m_buf[0] = '\0';
     }
 
-    [[nodiscard]] constexpr cstr c_str() const noexcept { return buf_.data(); }
-    [[nodiscard]] constexpr const c8* data() const noexcept { return buf_.data(); }
-    [[nodiscard]] constexpr usize size() const noexcept { return size_; }
+    [[nodiscard]] constexpr cstr CStr() const noexcept { return m_buf.data(); }
+    [[nodiscard]] constexpr const c8* data() const noexcept { return m_buf.data(); }
+    [[nodiscard]] constexpr usize size() const noexcept { return m_size; }
     [[nodiscard]] constexpr usize capacity() const noexcept { return Capacity; }
-    [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
-    [[nodiscard]] constexpr StrView view() const noexcept { return {buf_.data(), size_}; }
-    [[nodiscard]] constexpr ZStrView zview() const noexcept { return {buf_.data(), size_}; }
-    constexpr operator StrView() const noexcept { return view(); }
+    [[nodiscard]] constexpr bool empty() const noexcept { return m_size == 0; }
+    [[nodiscard]] constexpr StrView View() const noexcept { return {m_buf.data(), m_size}; }
+    [[nodiscard]] constexpr ZStrView Zview() const noexcept { return {m_buf.data(), m_size}; }
+    constexpr operator StrView() const noexcept { return View(); }
 
-    [[nodiscard]] constexpr bool operator==(const SmallStr& rhs) const noexcept { return view() == rhs.view(); }
-    [[nodiscard]] constexpr bool operator==(StrView rhs) const noexcept { return view() == rhs; }
+    [[nodiscard]] constexpr bool operator==(const SmallStr& rhs) const noexcept { return View() == rhs.View(); }
+    [[nodiscard]] constexpr bool operator==(StrView rhs) const noexcept { return View() == rhs; }
 
 private:
-    std::array<c8, Capacity + 1> buf_{};
-    u32 size_ = 0;
+    std::array<c8, Capacity + 1> m_buf{};
+    u32 m_size = 0;
 };
 
 // 4. Stable localized display text handle
 struct TextID {
     u64 value = 0;
 
-    [[nodiscard]] constexpr bool valid() const noexcept { return value != 0; }
-    [[nodiscard]] constexpr explicit operator bool() const noexcept { return valid(); }
+    [[nodiscard]] constexpr bool Valid() const noexcept { return value != 0; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return Valid(); }
     constexpr auto operator<=>(const TextID&) const noexcept = default;
 };
 
@@ -155,20 +156,20 @@ public:
     StringInterner& operator=(const StringInterner&) = delete;
 
     // Interns UTF-8 text into engine-owned permanent arena and returns its canonical StrID.
-    StrID intern(StrView text);
+    StrID Intern(StrView text);
     // Reverse-resolves StrID for inspector, serialization, and logs; empty if unknown/stripped.
-    [[nodiscard]] ZStrView resolve(StrID id) const noexcept;
-    [[nodiscard]] usize count() const noexcept;
+    [[nodiscard]] ZStrView Resolve(StrID id) const noexcept;
+    [[nodiscard]] usize Count() const noexcept;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
 static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remain a zero-vtable concrete type");
 
 // Process-wide singleton interner owned by libengine_base.
-[[nodiscard]] StringInterner& global_interner() noexcept;
+[[nodiscard]] StringInterner& GlobalInterner() noexcept;
 
 } // namespace core
 

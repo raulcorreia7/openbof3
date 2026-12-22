@@ -57,25 +57,25 @@ using headless::MountedPack;
 constexpr u64 kDefaultRngSeed = 0xC0FFEE42ULL;
 constexpr u64 kDummyPipelineHash = 0x1234ULL;
 
-u32 configure_game_world(sim::SimWorld& world, bool enable_physics) {
+u32 ConfigureGameWorld(sim::SimWorld& world, bool enable_physics) {
     if (!enable_physics) return 0;
-    auto& physics = world.registry().ctx().emplace<sim::PhysicsWorld>();
+    auto& physics = world.Registry().ctx().emplace<sim::PhysicsWorld>();
     sim::Heightfield hf{};
     hf.width = 16;
     hf.depth = 16;
     hf.heights.assign(16u * 16u, 0.0f);
-    physics.set_heightfield(std::move(hf));
+    physics.SetHeightfield(std::move(hf));
     sim::CharacterBody body{};
     body.position = Vec3{4.0f, 1.0f, 4.0f};
-    return physics.create_character(body);
+    return physics.CreateCharacter(body);
 }
 
-sim::PhysicsWorld* find_physics(sim::SimWorld& world, bool enable_physics) noexcept {
-    return enable_physics ? world.registry().ctx().find<sim::PhysicsWorld>() : nullptr;
+sim::PhysicsWorld* FindPhysics(sim::SimWorld& world, bool enable_physics) noexcept {
+    return enable_physics ? world.Registry().ctx().find<sim::PhysicsWorld>() : nullptr;
 }
 
-u64 run_tick_loop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi_device, rhi::PipelineHandle pso,
-                  const HostOptions& opts) {
+u64 RunTickLoop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi_device, rhi::PipelineHandle pso,
+                const HostOptions& opts) {
     constexpr f64 kDt = 1.0 / 60.0;
     [[maybe_unused]] constexpr u32 kWarmupTicks = 10;
 
@@ -86,22 +86,22 @@ u64 run_tick_loop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& r
             g_count_steady_allocs = true;
         }
 #endif
-        world.begin_frame(kDt);
-        game_host.tick(kDt);
-        if (auto* physics = find_physics(world, opts.physics)) {
-            physics->step(static_cast<f32>(kDt));
+        world.BeginFrame(kDt);
+        game_host.Tick(kDt);
+        if (auto* physics = FindPhysics(world, opts.physics)) {
+            physics->Step(static_cast<f32>(kDt));
         }
 
-        const auto cmd = rhi_device.begin_command_list();
+        const auto cmd = rhi_device.BeginCommandList();
         rhi::RenderPassDesc pass{};
         pass.debug_name = "headless_main";
-        rhi_device.cmd_begin_pass(cmd, pass);
-        rhi_device.cmd_bind_pipeline(cmd, pso);
-        rhi_device.cmd_draw(cmd, 3, 1);
-        rhi_device.cmd_end_pass(cmd);
-        (void)rhi_device.submit(cmd);
+        rhi_device.CmdBeginPass(cmd, pass);
+        rhi_device.CmdBindPipeline(cmd, pso);
+        rhi_device.CmdDraw(cmd, 3, 1);
+        rhi_device.CmdEndPass(cmd);
+        (void)rhi_device.Submit(cmd);
 
-        world.end_frame();
+        world.EndFrame();
     }
 
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
@@ -112,64 +112,64 @@ u64 run_tick_loop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& r
 #endif
 }
 
-void print_telemetry(const MountedPack& packed, const HostOptions& opts, const sim::LuauHost& luau,
-                     const sim::PhysicsWorld* physics, u32 body_id, u64 steady_allocs) {
-    const auto* final_body = physics ? physics->character(body_id) : nullptr;
+void PrintTelemetry(const MountedPack& packed, const HostOptions& opts, const sim::LuauHost& luau,
+                    const sim::PhysicsWorld* physics, u32 body_id, u64 steady_allocs) {
+    const auto* final_body = physics ? physics->Character(body_id) : nullptr;
     std::cout << "headless_telemetry"
               << " pack_id=" << packed.pack_id << " pack_type=" << packed.pack_kind << " ticks=" << opts.ticks
-              << " prototypes=" << luau.prototypes().total_count()
-              << " physics_hash=" << (physics ? physics->state_hash() : 0u)
+              << " prototypes=" << luau.Prototypes().TotalCount()
+              << " physics_hash=" << (physics ? physics->StateHash() : 0u)
               << " body_y=" << (final_body ? final_body->position.y : 0.0f)
-              << " rhi_backend=" << static_cast<u32>(rhi::Device::backend()) << " steady_state_allocs=" << steady_allocs
+              << " rhi_backend=" << static_cast<u32>(rhi::Device::Backend()) << " steady_state_allocs=" << steady_allocs
               << '\n';
 }
 
-int run_headless_host(const HostOptions& opts) {
-    const auto packed = headless::mount_pack_dirs(opts.pack_dir);
+int RunHeadlessHost(const HostOptions& opts) {
+    const auto packed = headless::MountPackDirs(opts.pack_dir);
     if (!packed) return 2;
 
     core::JobSystem jobs(2);
     io::AsyncVFS vfs(jobs);
-    vfs.add_mount(packed->mount, 100, packed->pack_id);
+    vfs.AddMount(packed->mount, 100, packed->pack_id);
 
     core::AssetSystem assets(vfs);
     core::FormatRegistry adapters;
-    core::register_standard_format_adapters(adapters);
-    core::register_standard_format_adapters(assets);
+    core::RegisterStandardFormatAdapters(adapters);
+    core::RegisterStandardFormatAdapters(assets);
 
-    if (opts.verify_formats && !headless::verify_standard_formats(adapters)) {
+    if (opts.verify_formats && !headless::VerifyStandardFormats(adapters)) {
         std::cerr << "headless: standard format adapter verification failed\n";
         return 3;
     }
 
     core::RNGHub rng(kDefaultRngSeed);
     sim::SimWorld world;
-    const u32 body_id = configure_game_world(world, opts.physics);
+    const u32 body_id = ConfigureGameWorld(world, opts.physics);
 
-    constexpr sim::LuauQuotas quotas{};
-    sim::LuauHost luau(world, quotas);
+    constexpr sim::LuauQuotas kQuotas{};
+    sim::LuauHost luau(world, kQuotas);
     std::array<sim::ModScriptSet, 1> ordered_mods{};
     auto& mod_scripts = ordered_mods.front();
-    if (!headless::load_mod_scripts(*packed->mount, packed->pack_id, quotas.max_script_bytes, mod_scripts)) return 4;
-    if (auto s1 = luau.run_stage1_data(ordered_mods); !s1) {
+    if (!headless::LoadModScripts(*packed->mount, packed->pack_id, kQuotas.max_script_bytes, mod_scripts)) return 4;
+    if (auto s1 = luau.RunStage1Data(ordered_mods); !s1) {
         std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
         return 4;
     }
-    luau.prototypes().freeze();
+    luau.Prototypes().Freeze();
 
     // Register the game's base systems before any control script installs overrides.
-    sim::GameHost game_host(world, &jobs, &assets, &core::global_interner(), &rng);
+    sim::GameHost game_host(world, &jobs, &assets, &core::GlobalInterner(), &rng);
     if (!opts.game_lib.empty()) {
-        auto& bridge = world.registry().ctx().emplace<sim::HostBridge>();
+        auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
         bridge.width = bridge.height = 0;
-        if (!game_host.load_dynamic(opts.game_lib)) {
+        if (!game_host.LoadDynamic(opts.game_lib)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
             return 5;
         }
     }
 
     if (!mod_scripts.control_luau.empty()) {
-        if (auto s2 = luau.run_stage2_control(ordered_mods); !s2) {
+        if (auto s2 = luau.RunStage2Control(ordered_mods); !s2) {
             std::cerr << "headless: control.luau failed: " << s2.error().message << '\n';
             return 4;
         }
@@ -177,15 +177,15 @@ int run_headless_host(const HostOptions& opts) {
 
     rhi::Device rhi_device;
     const auto pso =
-        rhi_device.create_pipeline(rhi::PipelineDesc{core::StrID{"headless.pass"}, kDummyPipelineHash, "headless_pso"});
+        rhi_device.CreatePipeline(rhi::PipelineDesc{core::StrID{"headless.pass"}, kDummyPipelineHash, "headless_pso"});
 
-    const u64 steady_allocs = run_tick_loop(world, game_host, rhi_device, pso, opts);
+    const u64 steady_allocs = RunTickLoop(world, game_host, rhi_device, pso, opts);
 
-    if (game_host.is_loaded()) {
-        game_host.unload();
+    if (game_host.IsLoaded()) {
+        game_host.Unload();
     }
 
-    print_telemetry(*packed, opts, luau, find_physics(world, opts.physics), body_id, steady_allocs);
+    PrintTelemetry(*packed, opts, luau, FindPhysics(world, opts.physics), body_id, steady_allocs);
 
     if (opts.verify_zero_alloc && steady_allocs != 0) {
         std::cerr << "headless: ZeroFrameAllocations FAILED (steady_state_allocs=" << steady_allocs << ")\n";
@@ -198,8 +198,8 @@ int run_headless_host(const HostOptions& opts) {
 
 int main(int argc, char** argv) {
     HostOptions opts{};
-    if (const auto exit_code = headless::parse_host_options(argc, argv, opts)) {
+    if (const auto exit_code = headless::ParseHostOptions(argc, argv, opts)) {
         return *exit_code;
     }
-    return run_headless_host(opts);
+    return RunHeadlessHost(opts);
 }

@@ -14,70 +14,70 @@
 namespace core {
 
 VirtualStorage::VirtualStorage(VirtualArenaConfig config) noexcept
-    : debug_name_(config.debug_name ? config.debug_name : "arena"), tag_(config.tag) {
-    const usize page = detail::vm_page_size();
+    : m_debug_name(config.debug_name ? config.debug_name : "arena"), m_tag(config.tag) {
+    const usize page = detail::VmPageSize();
     const usize gran = std::max(config.commit_granularity, page);
-    commit_granularity_ = core::checked_align_up(gran, page).value_or(0);
-    if (commit_granularity_ == 0) commit_granularity_ = page;
+    m_commit_granularity = core::CheckedAlignUp(gran, page).value_or(0);
+    if (m_commit_granularity == 0) m_commit_granularity = page;
 
-    const usize requested = config.reserve_bytes > 0 ? config.reserve_bytes : commit_granularity_;
-    const usize aligned_reserve = core::checked_align_up(requested, commit_granularity_).value_or(0);
+    const usize requested = config.reserve_bytes > 0 ? config.reserve_bytes : m_commit_granularity;
+    const usize aligned_reserve = core::CheckedAlignUp(requested, m_commit_granularity).value_or(0);
     if (aligned_reserve == 0) return;
 
-    void* mem = detail::vm_reserve(aligned_reserve);
+    void* mem = detail::VmReserve(aligned_reserve);
     if (mem == nullptr) return;
 
-    base_ = static_cast<byte*>(mem);
-    reserved_ = aligned_reserve;
+    m_base = static_cast<byte*>(mem);
+    m_reserved = aligned_reserve;
 }
 
-void VirtualStorage::release() noexcept {
-    if (!base_) return;
-    asan_unpoison_region(base_, committed_);
-    detail::vm_release(base_, reserved_);
-    base_ = nullptr;
-    reserved_ = 0;
-    committed_ = 0;
+void VirtualStorage::Release() noexcept {
+    if (!m_base) return;
+    AsanUnpoisonRegion(m_base, m_committed);
+    detail::VmRelease(m_base, m_reserved);
+    m_base = nullptr;
+    m_reserved = 0;
+    m_committed = 0;
 }
 
 VirtualStorage::VirtualStorage(VirtualStorage&& other) noexcept
-    : base_(std::exchange(other.base_, nullptr)), reserved_(std::exchange(other.reserved_, 0)),
-      committed_(std::exchange(other.committed_, 0)), commit_granularity_(other.commit_granularity_),
-      debug_name_(other.debug_name_), tag_(other.tag_) {}
+    : m_base(std::exchange(other.m_base, nullptr)), m_reserved(std::exchange(other.m_reserved, 0)),
+      m_committed(std::exchange(other.m_committed, 0)), m_commit_granularity(other.m_commit_granularity),
+      m_debug_name(other.m_debug_name), m_tag(other.m_tag) {}
 
 VirtualStorage& VirtualStorage::operator=(VirtualStorage&& other) noexcept {
     if (this == &other) return *this;
-    release();
-    base_ = std::exchange(other.base_, nullptr);
-    reserved_ = std::exchange(other.reserved_, 0);
-    committed_ = std::exchange(other.committed_, 0);
-    commit_granularity_ = other.commit_granularity_;
-    debug_name_ = other.debug_name_;
-    tag_ = other.tag_;
+    Release();
+    m_base = std::exchange(other.m_base, nullptr);
+    m_reserved = std::exchange(other.m_reserved, 0);
+    m_committed = std::exchange(other.m_committed, 0);
+    m_commit_granularity = other.m_commit_granularity;
+    m_debug_name = other.m_debug_name;
+    m_tag = other.m_tag;
     return *this;
 }
 
-bool VirtualStorage::commit_to(usize end) noexcept {
-    const usize next = core::checked_align_up(end, commit_granularity_).value_or(reserved_);
-    const usize bytes = std::min(next, reserved_) - committed_;
-    if (!detail::vm_commit(base_ + committed_, bytes)) return false;
-    asan_poison_region(base_ + committed_, bytes);
-    committed_ += bytes;
+bool VirtualStorage::CommitTo(usize end) noexcept {
+    const usize next = core::CheckedAlignUp(end, m_commit_granularity).value_or(m_reserved);
+    const usize bytes = std::min(next, m_reserved) - m_committed;
+    if (!detail::VmCommit(m_base + m_committed, bytes)) return false;
+    AsanPoisonRegion(m_base + m_committed, bytes);
+    m_committed += bytes;
     return true;
 }
 
-void VirtualStorage::on_reset(bool decommit_excess) noexcept {
-    if (decommit_excess && base_ != nullptr && committed_ > 0) {
-        if (detail::vm_decommit(base_, committed_)) {
-            asan_unpoison_region(base_, committed_);
-            committed_ = 0;
+void VirtualStorage::OnReset(bool decommit_excess) noexcept {
+    if (decommit_excess && m_base != nullptr && m_committed > 0) {
+        if (detail::VmDecommit(m_base, m_committed)) {
+            AsanUnpoisonRegion(m_base, m_committed);
+            m_committed = 0;
         } else {
-            asan_poison_region(base_, committed_);
+            AsanPoisonRegion(m_base, m_committed);
         }
     }
 }
 
-ScratchGuard acquire_scratch(Span<const VirtualArena*> conflicts) {
+ScratchGuard AcquireScratch(Span<const VirtualArena*> conflicts) {
     struct Slot {
         VirtualArena arena{VirtualArenaConfig{usize{64} * 1024 * 1024, usize{64} * 1024, "scratch", MemTag::Scratch}};
         bool busy{};
@@ -98,37 +98,37 @@ ScratchGuard acquire_scratch(Span<const VirtualArena*> conflicts) {
 }
 
 FrameArena::FrameArena(usize reserve_per_buffer, usize commit_granularity) noexcept
-    : buffers_{
+    : m_buffers{
           VirtualArena{VirtualArenaConfig{reserve_per_buffer, commit_granularity, "frame_a", MemTag::Frame}},
           VirtualArena{VirtualArenaConfig{reserve_per_buffer, commit_granularity, "frame_b", MemTag::Frame}},
       } {}
 
 void FrameArena::swap(bool decommit_excess) noexcept {
-    active_ = 1 - active_;
-    ++frame_index_;
-    buffers_[active_].reset(decommit_excess);
+    m_active = 1 - m_active;
+    ++m_frame_index;
+    m_buffers[m_active].Reset(decommit_excess);
 }
 
-void* engine_alloc(usize size, usize align) noexcept {
-    if (!is_power_of_two(align)) return nullptr;
+void* EngineAlloc(usize size, usize align) noexcept {
+    if (!IsPowerOfTwo(align)) return nullptr;
     const usize eff_align = std::max(align, alignof(void*));
     const usize req_size = size == 0 ? eff_align : size;
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
     return mi_malloc_aligned(req_size, eff_align);
 #else
-    return detail::aligned_allocate(req_size, eff_align);
+    return detail::AlignedAllocate(req_size, eff_align);
 #endif
 }
 
-void engine_free(void* ptr) noexcept {
+void EngineFree(void* ptr) noexcept {
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
     mi_free(ptr);
 #else
-    detail::aligned_free(ptr);
+    detail::AlignedFree(ptr);
 #endif
 }
 
-void engine_purge_memory() noexcept {
+void EnginePurgeMemory() noexcept {
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
     mi_collect(true);
 #endif

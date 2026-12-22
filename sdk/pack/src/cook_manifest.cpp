@@ -17,19 +17,18 @@ constexpr usize kMaxCookManifestBytes = usize{64} * 1024u * 1024u;
 constexpr usize kMaxCookJsonDepth = 64u;
 
 // Metadata can contain nested objects, including fields this reader does not use yet.
-[[nodiscard]] bool valid_metadata(simdjson::dom::element value) {
+[[nodiscard]] bool ValidMetadata(simdjson::dom::element value) {
     if (value.is_object()) {
         ankerl::unordered_dense::set<StrView> seen;
         const auto object = value.get_object().value();
         seen.reserve(object.size());
         for (const auto field : object) {
-            if (field.key.contains('\0') || !seen.insert(field.key).second || !valid_metadata(field.value))
-                return false;
+            if (field.key.contains('\0') || !seen.insert(field.key).second || !ValidMetadata(field.value)) return false;
         }
     } else if (value.is_array()) {
         const auto array = value.get_array().value();
         for (const auto item : array) {
-            if (!valid_metadata(item)) return false;
+            if (!ValidMetadata(item)) return false;
         }
     } else if (value.is_string()) {
         return !value.get_string().value().contains('\0');
@@ -37,36 +36,36 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return true;
 }
 
-[[nodiscard]] Str describe_alias_vfs_error(io::vfs_error err) {
+[[nodiscard]] Str DescribeAliasVfsError(io::VfsError err) {
     switch (err) {
-    case io::vfs_error::invalid_path:
+    case io::VfsError::InvalidPath:
         return "cook_manifest.json contains an invalid alias path";
-    case io::vfs_error::ambiguous:
+    case io::VfsError::Ambiguous:
         return "cook_manifest.json aliases conflict with existing mount paths";
-    case io::vfs_error::corrupt:
+    case io::VfsError::Corrupt:
         return "cook_manifest.json aliases contain a cycle or invalid canonical target";
-    case io::vfs_error::not_found:
+    case io::VfsError::NotFound:
         return "cook_manifest.json alias target was not found";
-    case io::vfs_error::too_large:
+    case io::VfsError::TooLarge:
         return "cook_manifest.json exceeds mount size limits";
-    case io::vfs_error::denied:
+    case io::VfsError::Denied:
         return "access denied while reading cook_manifest.json";
-    case io::vfs_error::out_of_range:
-    case io::vfs_error::io:
-    case io::vfs_error::unsynced:
+    case io::VfsError::OutOfRange:
+    case io::VfsError::Io:
+    case io::VfsError::Unsynced:
         return "I/O error while applying cook_manifest.json aliases";
     }
     return "failed to apply cook_manifest.json aliases";
 }
 
-[[nodiscard]] bool valid_cook_entry_sha256(simdjson::dom::object entry) {
+[[nodiscard]] bool ValidCookEntrySha256(simdjson::dom::object entry) {
     StrView digest;
     const auto err = entry["sha256"].get_string().get(digest);
     if (err == simdjson::NO_SUCH_FIELD) return true;
-    return err == simdjson::SUCCESS && detail::is_sha256_hex(digest);
+    return err == simdjson::SUCCESS && detail::IsSha256Hex(digest);
 }
 
-[[nodiscard]] Expected<void, PackError> validate_cook_entries_v2(simdjson::dom::element root) {
+[[nodiscard]] Expected<void, PackError> ValidateCookEntriesV2(simdjson::dom::element root) {
     simdjson::dom::element entries;
     const auto err = root["entries"].get(entries);
     if (err == simdjson::NO_SUCH_FIELD) return {};
@@ -74,7 +73,7 @@ constexpr usize kMaxCookJsonDepth = 64u;
 
     if (entries.is_array()) {
         for (const auto item : entries.get_array().value()) {
-            if (!item.is_object() || !valid_cook_entry_sha256(item.get_object().value())) {
+            if (!item.is_object() || !ValidCookEntrySha256(item.get_object().value())) {
                 return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
             }
         }
@@ -82,8 +81,8 @@ constexpr usize kMaxCookJsonDepth = 64u;
     }
     if (entries.is_object()) {
         for (const auto field : entries.get_object().value()) {
-            const bool ok = (field.value.is_string() && detail::is_sha256_hex(field.value.get_string().value())) ||
-                            (field.value.is_object() && valid_cook_entry_sha256(field.value.get_object().value()));
+            const bool ok = (field.value.is_string() && detail::IsSha256Hex(field.value.get_string().value())) ||
+                            (field.value.is_object() && ValidCookEntrySha256(field.value.get_object().value()));
             if (!ok) {
                 return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
             }
@@ -93,8 +92,8 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return std::unexpected(PackError{"cook_manifest.json entries must be an object or array"});
 }
 
-[[nodiscard]] Expected<std::vector<io::path_alias>, PackError> parse_cook_aliases(simdjson::dom::element root) {
-    std::vector<io::path_alias> out;
+[[nodiscard]] Expected<std::vector<io::PathAlias>, PackError> ParseCookAliases(simdjson::dom::element root) {
+    std::vector<io::PathAlias> out;
     simdjson::dom::object aliases;
     const auto error = root["aliases"].get_object().get(aliases);
     if (error == simdjson::NO_SUCH_FIELD) return out;
@@ -110,7 +109,7 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return out;
 }
 
-Expected<CookManifest, PackError> read_manifest(StrView json_text) {
+Expected<CookManifest, PackError> ReadManifest(StrView json_text) {
     if (json_text.empty()) {
         return std::unexpected(PackError{"cook_manifest.json is empty"});
     }
@@ -132,7 +131,7 @@ Expected<CookManifest, PackError> read_manifest(StrView json_text) {
         parse_err != simdjson::SUCCESS) {
         return std::unexpected(PackError{Str("invalid cook_manifest.json: ") + simdjson::error_message(parse_err)});
     }
-    if (!valid_metadata(root)) {
+    if (!ValidMetadata(root)) {
         return std::unexpected(PackError{"cook_manifest.json contains a duplicate key or embedded NUL"});
     }
     i64 version{};
@@ -140,53 +139,53 @@ Expected<CookManifest, PackError> read_manifest(StrView json_text) {
         return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1 or 2"});
     }
     if (version == 2) {
-        if (auto entries_ok = validate_cook_entries_v2(root); !entries_ok) {
+        if (auto entries_ok = ValidateCookEntriesV2(root); !entries_ok) {
             return std::unexpected(entries_ok.error());
         }
     }
-    auto aliases = parse_cook_aliases(root);
+    auto aliases = ParseCookAliases(root);
     if (!aliases) return std::unexpected(aliases.error());
     return CookManifest{.format_version = static_cast<u32>(version), .aliases = std::move(*aliases)};
 }
 
 } // namespace
 
-Expected<CookManifest, PackError> parse_cook_manifest(StrView json_text) {
-    auto parsed = read_manifest(json_text);
+Expected<CookManifest, PackError> ParseCookManifest(StrView json_text) {
+    auto parsed = ReadManifest(json_text);
     if (!parsed) return parsed;
-    if (auto table = io::name_table::build_aliases(parsed->aliases); !table) {
-        return std::unexpected(PackError{describe_alias_vfs_error(table.error())});
+    if (auto table = io::NameTable::BuildAliases(parsed->aliases); !table) {
+        return std::unexpected(PackError{DescribeAliasVfsError(table.error())});
     }
-    std::ranges::sort(parsed->aliases, {}, &io::path_alias::logical);
+    std::ranges::sort(parsed->aliases, {}, &io::PathAlias::logical);
     return parsed;
 }
 
-Expected<std::shared_ptr<const io::mount>, PackError> wrap_pack_mount(std::shared_ptr<const io::mount> provider,
-                                                                      Opt<Str>* manifest_text, usize limit) {
+Expected<std::shared_ptr<const io::Mount>, PackError> WrapPackMount(std::shared_ptr<const io::Mount> provider,
+                                                                    Opt<Str>* manifest_text, usize limit) {
     if (manifest_text) manifest_text->reset();
     if (!provider) {
         return std::unexpected(PackError{"pack mount provider is null"});
     }
 
     const usize read_limit = std::min(limit, kMaxCookManifestBytes);
-    auto raw = io::read_text(*provider, "cook_manifest.json", read_limit);
+    auto raw = io::ReadText(*provider, "cook_manifest.json", read_limit);
     if (!raw) {
         const auto error = raw.error();
-        if (error == io::vfs_error::not_found) return provider;
-        if (error == io::vfs_error::invalid_path)
+        if (error == io::VfsError::NotFound) return provider;
+        if (error == io::VfsError::InvalidPath)
             return std::unexpected(PackError{"cook_manifest.json must be a regular file"});
-        if (error == io::vfs_error::too_large)
+        if (error == io::VfsError::TooLarge)
             return std::unexpected(PackError{"cook_manifest.json exceeds maximum supported size"});
-        if (error == io::vfs_error::io) return std::unexpected(PackError{"failed to read cook_manifest.json"});
-        return std::unexpected(PackError{describe_alias_vfs_error(error)});
+        if (error == io::VfsError::Io) return std::unexpected(PackError{"failed to read cook_manifest.json"});
+        return std::unexpected(PackError{DescribeAliasVfsError(error)});
     }
-    auto manifest = read_manifest(*raw);
+    auto manifest = ReadManifest(*raw);
     if (!manifest) {
         return std::unexpected(std::move(manifest.error()));
     }
-    auto aliased = io::make_aliased_mount(std::move(provider), std::move(manifest->aliases));
+    auto aliased = io::MakeAliasedMount(std::move(provider), std::move(manifest->aliases));
     if (!aliased) {
-        return std::unexpected(PackError{describe_alias_vfs_error(aliased.error())});
+        return std::unexpected(PackError{DescribeAliasVfsError(aliased.error())});
     }
     if (manifest_text) *manifest_text = std::move(*raw);
     return std::move(*aliased);

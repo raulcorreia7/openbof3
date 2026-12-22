@@ -25,7 +25,7 @@
 
 namespace bof3::importer {
 namespace {
-void spu_synth_render(void* userdata, f32* out_interleaved, u32 frames, u32 channels, u32 sample_rate) {
+void SpuSynthRender(void* userdata, f32* out_interleaved, u32 frames, u32 channels, u32 sample_rate) {
     auto* st = static_cast<SpuSynthState*>(userdata);
     if (!st || !st->clip || !out_interleaved || channels == 0) return;
     const auto& clip = *st->clip;
@@ -38,7 +38,7 @@ void spu_synth_render(void* userdata, f32* out_interleaved, u32 frames, u32 chan
     st->rendered_frames += count;
 }
 
-template <auto Decode> bool try_decode(core::AssetPayload& asset, ByteSpan bytes) {
+template <auto Decode> bool TryDecode(core::AssetPayload& asset, ByteSpan bytes) {
     try {
         asset.custom = std::make_shared<decltype(Decode(bytes))>(Decode(bytes));
         return true;
@@ -47,52 +47,52 @@ template <auto Decode> bool try_decode(core::AssetPayload& asset, ByteSpan bytes
     }
 }
 
-template <auto... Decoders> void register_format(core::FormatRegistry& registry, StrID format) {
+template <auto... Decoders> void RegisterFormat(core::FormatRegistry& registry, StrID format) {
     using core::AssetError;
     using core::AssetPayload;
-    registry.register_adapter(format, [format](ByteSpan bytes) -> Expected<AssetPayload, AssetError> {
+    registry.RegisterAdapter(format, [format](ByteSpan bytes) -> Expected<AssetPayload, AssetError> {
         if constexpr (sizeof...(Decoders) > 1) {
             if (bytes.empty()) return std::unexpected(AssetError::DecodeFailed);
         }
         AssetPayload result;
         result.format = format;
-        if ((try_decode<Decoders>(result, bytes) || ...)) return result;
+        if ((TryDecode<Decoders>(result, bytes) || ...)) return result;
         return std::unexpected(AssetError::DecodeFailed);
     });
 }
 
 } // namespace
 
-void register_retail_format_adapters(core::FormatRegistry& registry) {
+void RegisterRetailFormatAdapters(core::FormatRegistry& registry) {
     using namespace bof3::retail;
-    constexpr auto abilities = [](ByteSpan bytes) { return parse_abilities(bytes); };
-    constexpr auto shops = [](ByteSpan bytes) { return parse_shops(bytes); };
-    constexpr auto text = [](ByteSpan bytes) {
-        return openbof::l10n::decode_text(openbof::l10n::TextEncoding::message, bytes);
+    constexpr auto kAbilities = [](ByteSpan bytes) { return ParseAbilities(bytes); };
+    constexpr auto kShops = [](ByteSpan bytes) { return ParseShops(bytes); };
+    constexpr auto kText = [](ByteSpan bytes) {
+        return openbof::l10n::DecodeText(openbof::l10n::TextEncoding::Message, bytes);
     };
 
-    register_format<parse_emi>(registry, kFormatBof3Emi);
-    register_format<parse_area>(registry, kFormatBof3AreaMap);
-    register_format<parse_cells>(registry, kFormatBof3Cells);
-    register_format<decode_tim>(registry, kFormatBof3Texture);
-    register_format<parse_sprite, parse_packed_sprite>(registry, kFormatBof3Sprite);
-    register_format<abilities, shops, parse_encounters, parse_actors>(registry, kFormatBof3Table);
-    register_format<parse_messages, text>(registry, kFormatBof3Text);
-    register_format<parse_script>(registry, kFormatBof3Script);
-    register_format<parse_vab_header>(registry, kFormatBof3Vab);
-    register_format<parse_sep>(registry, kFormatBof3Sep);
-    register_format<parse_xa>(registry, kFormatBof3Xa);
+    RegisterFormat<ParseEmi>(registry, kFormatBof3Emi);
+    RegisterFormat<ParseArea>(registry, kFormatBof3AreaMap);
+    RegisterFormat<ParseCells>(registry, kFormatBof3Cells);
+    RegisterFormat<DecodeTim>(registry, kFormatBof3Texture);
+    RegisterFormat<ParseSprite, ParsePackedSprite>(registry, kFormatBof3Sprite);
+    RegisterFormat<kAbilities, kShops, ParseEncounters, ParseActors>(registry, kFormatBof3Table);
+    RegisterFormat<ParseMessages, kText>(registry, kFormatBof3Text);
+    RegisterFormat<ParseScript>(registry, kFormatBof3Script);
+    RegisterFormat<ParseVabHeader>(registry, kFormatBof3Vab);
+    RegisterFormat<ParseSep>(registry, kFormatBof3Sep);
+    RegisterFormat<ParseXa>(registry, kFormatBof3Xa);
 }
 
-Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscSource& disc, StrView emi_path,
-                                                            core::JobSystem& jobs, StrView cache_dir) {
+Expected<CookedAreaSummary, Str> StreamAndCookAreaAsync(const DiscSource& disc, StrView emi_path, core::JobSystem& jobs,
+                                                        StrView cache_dir) {
     std::filesystem::path cache_file;
     if (!cache_dir.empty()) {
         Str safe_name(emi_path);
         for (char& ch : safe_name) {
             if (ch == '/' || ch == '\\') ch = '_';
         }
-        cache_file = core::path_from_utf8(cache_dir) / core::path_from_utf8(safe_name + ".summary");
+        cache_file = core::PathFromUtf8(cache_dir) / core::PathFromUtf8(safe_name + ".summary");
         if (std::filesystem::exists(cache_file)) {
             std::ifstream in(cache_file);
             CookedAreaSummary cached{};
@@ -109,7 +109,7 @@ Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscSource& di
 
     std::promise<Expected<std::vector<byte>, Str>> prom;
     auto fut = prom.get_future();
-    disc.read_file_async(emi_path, jobs, [&](Expected<std::vector<byte>, Str> res) { prom.set_value(std::move(res)); });
+    disc.ReadFileAsync(emi_path, jobs, [&](Expected<std::vector<byte>, Str> res) { prom.set_value(std::move(res)); });
 
     auto raw_emi = fut.get();
     if (!raw_emi) return std::unexpected(raw_emi.error());
@@ -117,13 +117,13 @@ Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscSource& di
     CookedAreaSummary summary{};
     summary.emi_path = Str(emi_path);
     try {
-        const auto archive = bof3::retail::parse_emi(*raw_emi);
+        const auto archive = bof3::retail::ParseEmi(*raw_emi);
         summary.emi_entry_count = archive.entries.size();
         for (const auto& entry : archive.entries) {
             if (entry.payload.size() < 64) continue;
             try {
-                const auto map = bof3::retail::parse_area(entry.payload);
-                const auto& layout = map.layout();
+                const auto map = bof3::retail::ParseArea(entry.payload);
+                const auto& layout = map.Layout();
                 summary.map_width = layout.width;
                 summary.map_height = layout.height;
                 summary.tile_count = layout.tiles.size();
@@ -136,7 +136,7 @@ Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscSource& di
             }
         }
     } catch (const std::exception& e) {
-        return std::unexpected(Str("parse_emi failed: ") + e.what());
+        return std::unexpected(Str("ParseEmi failed: ") + e.what());
     }
 
     if (!cache_file.empty()) {
@@ -148,13 +148,13 @@ Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscSource& di
     return summary;
 }
 
-AudioSynthNode make_spu_synth_node(SpuSynthState* state) noexcept {
+AudioSynthNode MakeSpuSynthNode(SpuSynthState* state) noexcept {
     AudioSynthNode node{};
     node.abi_version = ENGINE_AUDIO_SYNTH_ABI_VERSION;
     node.struct_size = static_cast<u32>(sizeof(AudioSynthNode));
     node.node_id = "bof3.spu_synth";
     node.userdata = state;
-    node.render_fn = &spu_synth_render;
+    node.render_fn = &SpuSynthRender;
     return node;
 }
 

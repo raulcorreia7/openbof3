@@ -119,14 +119,14 @@ struct FieldControls {
     Stride (*stride)(u32, bool) noexcept = [](u32 ticks, bool running) noexcept {
         return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
     };
-    [[nodiscard]] bool valid() const noexcept {
-        return requests.valid() && placement.valid() && routine.valid() && walk.test && walk.advance &&
-               velocity.valid() && steering.valid() && path.valid() && directions && face && pace && stride &&
-               map.choose && map.camp && map.region && map.landmark && contact.valid() && forage.valid() &&
-               motion.valid() && turning.valid() && blocks.valid() && effects.valid() && step_motion.valid() &&
-               route_wait.valid() && rocks.valid() && cells.valid() && movement.dispatch && movement.damage &&
-               arrival.valid() && encounters.valid() && jump.update && ladder.valid() && party_modes.valid() &&
-               cell_walk.valid() && party_walk.valid() && script_walk.valid() && schedule.valid();
+    [[nodiscard]] bool Valid() const noexcept {
+        return requests.Valid() && placement.Valid() && routine.Valid() && walk.test && walk.advance &&
+               velocity.Valid() && steering.Valid() && path.Valid() && directions && face && pace && stride &&
+               map.choose && map.camp && map.region && map.landmark && contact.Valid() && forage.Valid() &&
+               motion.Valid() && turning.Valid() && blocks.Valid() && effects.Valid() && step_motion.Valid() &&
+               route_wait.Valid() && rocks.Valid() && cells.Valid() && movement.dispatch && movement.damage &&
+               arrival.Valid() && encounters.Valid() && jump.update && ladder.Valid() && party_modes.Valid() &&
+               cell_walk.Valid() && party_walk.Valid() && script_walk.Valid() && schedule.Valid();
     }
 };
 

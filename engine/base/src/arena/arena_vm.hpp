@@ -6,13 +6,13 @@ namespace core::detail {
 
 using namespace core;
 
-[[nodiscard]] void* aligned_allocate(usize size, usize align) noexcept;
-void aligned_free(void* ptr) noexcept;
+[[nodiscard]] void* AlignedAllocate(usize size, usize align) noexcept;
+void AlignedFree(void* ptr) noexcept;
 
-[[nodiscard]] usize vm_page_size() noexcept;
-[[nodiscard]] void* vm_reserve(usize size) noexcept;
-[[nodiscard]] bool vm_commit(void* ptr, usize size) noexcept;
-[[nodiscard]] bool vm_decommit(void* ptr, usize size) noexcept;
-void vm_release(void* ptr, usize size) noexcept;
+[[nodiscard]] usize VmPageSize() noexcept;
+[[nodiscard]] void* VmReserve(usize size) noexcept;
+[[nodiscard]] bool VmCommit(void* ptr, usize size) noexcept;
+[[nodiscard]] bool VmDecommit(void* ptr, usize size) noexcept;
+void VmRelease(void* ptr, usize size) noexcept;
 
 } // namespace core::detail

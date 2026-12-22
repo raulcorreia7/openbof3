@@ -48,7 +48,7 @@ struct Bank {
     std::array<ProgramToneLayout, kVabProgramCount> program_offsets{};
 
     Bank(const EmiArchive& archive, u32 address);
-    [[nodiscard]] Span<const VabTone> program_tones(usize program_index) const noexcept;
+    [[nodiscard]] Span<const VabTone> ProgramTones(usize program_index) const noexcept;
 };
 
 struct Channel {
@@ -90,15 +90,15 @@ struct SeqReverb {
     f32 lp_l = 0.0f;
     f32 lp_r = 0.0f;
 
-    void process(MutSpan<f32> output, Span<const f32> send_bus) noexcept;
+    void Process(MutSpan<f32> output, Span<const f32> send_bus) noexcept;
 };
 
-void play_note(std::vector<Voice>& voices, const Bank& bank, Channel controls, u8 channel, u8 key, u8 velocity);
-bool mix_voice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus = {});
-void index_archive(const DiscSource& disc, StrView path, std::vector<Track>& tracks);
-bool has_notes(const Sequence& song);
-AudioClip render_music(const DiscSource& disc, StrView path, u32 index);
-AudioClip render_effect(const Sample& sample);
-AudioClip render_cue(const Bank& bank, const Cue& cue);
+void PlayNote(std::vector<Voice>& voices, const Bank& bank, Channel controls, u8 channel, u8 key, u8 velocity);
+bool MixVoice(Voice& voice, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus = {});
+void IndexArchive(const DiscSource& disc, StrView path, std::vector<Track>& tracks);
+bool HasNotes(const Sequence& song);
+AudioClip RenderMusic(const DiscSource& disc, StrView path, u32 index);
+AudioClip RenderEffect(const Sample& sample);
+AudioClip RenderCue(const Bank& bank, const Cue& cue);
 
 } // namespace bof3::importer::sound

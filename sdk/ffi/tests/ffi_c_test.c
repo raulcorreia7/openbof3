@@ -8,14 +8,14 @@
   #define OPENBOF_GOLDEN_DIR_ENV "OPENBOF_GOLDEN_DIR"
 #endif
 
-static void zero_bytes(void* dst, size_t n) {
+static void ZeroBytes(void* dst, size_t n) {
     unsigned char* p = (unsigned char*)dst;
     for (size_t i = 0; i < n; ++i) {
         p[i] = 0;
     }
 }
 
-static void copy_bytes(void* dst, const void* src, size_t n) {
+static void CopyBytes(void* dst, const void* src, size_t n) {
     unsigned char* d = (unsigned char*)dst;
     const unsigned char* s = (const unsigned char*)src;
     for (size_t i = 0; i < n; ++i) {
@@ -23,7 +23,7 @@ static void copy_bytes(void* dst, const void* src, size_t n) {
     }
 }
 
-static void write_int_stderr(int value) {
+static void WriteIntStderr(int value) {
     char digits[32];
     size_t pos = sizeof(digits);
     unsigned int u = (value < 0) ? (unsigned int)(-(value + 1)) + 1U : (unsigned int)value;
@@ -41,7 +41,7 @@ static int report_failure(const char* file, int line, const char* expr) {
     (void)fputs("FAIL ", stderr);
     (void)fputs(file, stderr);
     (void)fputc(':', stderr);
-    write_int_stderr(line);
+    WriteIntStderr(line);
     (void)fputs(": ", stderr);
     (void)fputs(expr, stderr);
     (void)fputc('\n', stderr);
@@ -63,16 +63,16 @@ static int report_failure(const char* file, int line, const char* expr) {
         }                                                                                                              \
     } while (0)
 
-static uint8_t* read_all(const char* dir, const char* name, size_t* out_len) {
+static uint8_t* ReadAll(const char* dir, const char* name, size_t* out_len) {
     char path[1024];
     const size_t dir_len = strlen(dir);
     const size_t name_len = strlen(name);
     if (dir_len >= sizeof(path) || name_len >= sizeof(path) - dir_len - 1U) {
         return NULL;
     }
-    copy_bytes(path, dir, dir_len);
+    CopyBytes(path, dir, dir_len);
     path[dir_len] = '/';
-    copy_bytes(path + dir_len + 1U, name, name_len);
+    CopyBytes(path + dir_len + 1U, name, name_len);
     path[dir_len + 1U + name_len] = '\0';
     FILE* file = fopen(path, "rb");
     if (!file) {
@@ -103,7 +103,7 @@ static uint8_t* read_all(const char* dir, const char* name, size_t* out_len) {
     return buf;
 }
 
-static const char* golden_dir(void) {
+static const char* GoldenDir(void) {
     const char* preferred = getenv("OPENBOF_GOLDEN_DIR");
     if (preferred && *preferred) {
         return preferred;
@@ -115,46 +115,46 @@ static const char* golden_dir(void) {
     return NULL;
 }
 
-static void write_u16_le(uint8_t* dst, uint16_t value) {
+static void WriteU16Le(uint8_t* dst, uint16_t value) {
     dst[0] = (uint8_t)(value & 0xFFU);
     dst[1] = (uint8_t)((value >> 8U) & 0xFFU);
 }
 
-static void write_u32_le(uint8_t* dst, uint32_t value) {
+static void WriteU32Le(uint8_t* dst, uint32_t value) {
     dst[0] = (uint8_t)(value & 0xFFU);
     dst[1] = (uint8_t)((value >> 8U) & 0xFFU);
     dst[2] = (uint8_t)((value >> 16U) & 0xFFU);
     dst[3] = (uint8_t)((value >> 24U) & 0xFFU);
 }
 
-static size_t write_tim_block(uint8_t* dst, uint16_t x, uint16_t y, uint16_t width, uint16_t height,
-                              const uint16_t* words) {
+static size_t WriteTimBlock(uint8_t* dst, uint16_t x, uint16_t y, uint16_t width, uint16_t height,
+                            const uint16_t* words) {
     size_t count = (size_t)width * (size_t)height;
     uint32_t block_bytes = (uint32_t)(12U + count * 2U);
-    write_u32_le(dst, block_bytes);
-    write_u16_le(dst + 4, x);
-    write_u16_le(dst + 6, y);
-    write_u16_le(dst + 8, width);
-    write_u16_le(dst + 10, height);
+    WriteU32Le(dst, block_bytes);
+    WriteU16Le(dst + 4, x);
+    WriteU16Le(dst + 6, y);
+    WriteU16Le(dst + 8, width);
+    WriteU16Le(dst + 10, height);
     for (size_t i = 0; i < count; ++i) {
-        write_u16_le(dst + 12 + i * 2, words[i]);
+        WriteU16Le(dst + 12 + i * 2, words[i]);
     }
     return (size_t)block_bytes;
 }
 
-static size_t build_tim(uint8_t* out, uint32_t flags, const uint16_t* clut_words, uint16_t clut_w, uint16_t clut_h,
-                        const uint16_t* img_words, uint16_t img_w, uint16_t img_h) {
-    write_u32_le(out, UINT32_C(0x10));
-    write_u32_le(out + 4, flags);
+static size_t BuildTim(uint8_t* out, uint32_t flags, const uint16_t* clut_words, uint16_t clut_w, uint16_t clut_h,
+                       const uint16_t* img_words, uint16_t img_w, uint16_t img_h) {
+    WriteU32Le(out, UINT32_C(0x10));
+    WriteU32Le(out + 4, flags);
     size_t at = 8;
     if ((flags & 8U) != 0U) {
-        at += write_tim_block(out + at, 0, 0, clut_w, clut_h, clut_words);
+        at += WriteTimBlock(out + at, 0, 0, clut_w, clut_h, clut_words);
     }
-    at += write_tim_block(out + at, 0, 0, img_w, img_h, img_words);
+    at += WriteTimBlock(out + at, 0, 0, img_w, img_h, img_words);
     return at;
 }
 
-static int test_abi_and_memcard_roundtrip(void) {
+static int TestAbiAndMemcardRoundtrip(void) {
     CHECK(OPENBOF_FFI_ABI_VERSION == UINT32_C(2));
     CHECK(openbof_ffi_abi_version() == OPENBOF_FFI_ABI_VERSION);
 
@@ -212,17 +212,17 @@ fail:
     return rc;
 }
 
-static int test_synthetic_emi_extract(void) {
+static int TestSyntheticEmiExtract(void) {
     uint8_t emi[4096];
-    zero_bytes(emi, sizeof(emi));
-    write_u32_le(emi, 2);
-    write_u32_le(emi + 4, 0);
-    copy_bytes(emi + 8, "MATH_TBL", 8);
+    ZeroBytes(emi, sizeof(emi));
+    WriteU32Le(emi, 2);
+    WriteU32Le(emi + 4, 0);
+    CopyBytes(emi + 8, "MATH_TBL", 8);
     /* Entry 0: 16 bytes; Entry 1: 0 bytes. */
-    write_u32_le(emi + 16, 16);
-    write_u32_le(emi + 20, UINT32_C(0x80010000));
-    write_u32_le(emi + 32, 0);
-    write_u32_le(emi + 36, UINT32_C(0x80020000));
+    WriteU32Le(emi + 16, 16);
+    WriteU32Le(emi + 20, UINT32_C(0x80010000));
+    WriteU32Le(emi + 32, 0);
+    WriteU32Le(emi + 36, UINT32_C(0x80020000));
     for (uint8_t i = 0; i < 16; ++i) {
         emi[2048 + i] = (uint8_t)(0x10U + i);
     }
@@ -233,7 +233,7 @@ static int test_synthetic_emi_extract(void) {
     CHECK(written == 16);
 
     uint8_t out[16];
-    zero_bytes(out, sizeof(out));
+    ZeroBytes(out, sizeof(out));
     CHECK(openbof_emi_extract_entry(emi, sizeof(emi), 0, out, 15, &written) == OPENBOF_STATUS_BUFFER_TOO_SMALL);
     CHECK(written == 16);
     CHECK(openbof_emi_extract_entry(emi, sizeof(emi), 0, out, sizeof(out), &written) == OPENBOF_STATUS_OK);
@@ -248,9 +248,9 @@ static int test_synthetic_emi_extract(void) {
     return 0;
 }
 
-static int test_synthetic_tim_4bpp(void) {
+static int TestSyntheticTim4bpp(void) {
     uint16_t clut[32];
-    zero_bytes(clut, sizeof(clut));
+    ZeroBytes(clut, sizeof(clut));
     clut[0] = UINT16_C(0x0000);
     clut[1] = UINT16_C(0x8000);
     clut[2] = UINT16_C(0x001F);
@@ -261,7 +261,7 @@ static int test_synthetic_tim_4bpp(void) {
     clut[19] = UINT16_C(0x0001);
     const uint16_t img[1] = {UINT16_C(0x3210)};
     uint8_t tim[128];
-    size_t len = build_tim(tim, 8U, clut, 16, 2, img, 1, 1);
+    size_t len = BuildTim(tim, 8U, clut, 16, 2, img, 1, 1);
 
     uint32_t w = 0;
     uint32_t h = 0;
@@ -282,12 +282,12 @@ static int test_synthetic_tim_4bpp(void) {
     CHECK(memcmp(rgba, exp1, sizeof(exp1)) == 0);
 
     /* Indexed TIM missing CLUT block returns OUT_OF_RANGE. */
-    size_t no_clut_len = build_tim(tim, 0U, NULL, 0, 0, img, 1, 1);
+    size_t no_clut_len = BuildTim(tim, 0U, NULL, 0, 0, img, 1, 1);
     CHECK(openbof_tim_decode_rgba8(tim, no_clut_len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OUT_OF_RANGE);
     return 0;
 }
 
-static int test_synthetic_tim_other_modes(void) {
+static int TestSyntheticTimOtherModes(void) {
     uint8_t tim[128];
     uint8_t rgba[16];
     uint32_t w = 0;
@@ -296,47 +296,47 @@ static int test_synthetic_tim_other_modes(void) {
     /* 8bpp valid + out-of-bounds CLUT index. */
     const uint16_t clut8[4] = {UINT16_C(0x0000), UINT16_C(0x001F), UINT16_C(0x83E0), UINT16_C(0x7C00)};
     const uint16_t img8_ok[1] = {UINT16_C(0x0201)};
-    size_t len = build_tim(tim, 9U, clut8, 4, 1, img8_ok, 1, 1);
+    size_t len = BuildTim(tim, 9U, clut8, 4, 1, img8_ok, 1, 1);
     const uint8_t exp8[8] = {0xFF, 0, 0, 0xFF, 0, 0xFF, 0, 0x80};
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OK);
     CHECK(w == 2 && h == 1 && memcmp(rgba, exp8, sizeof(exp8)) == 0);
 
     const uint16_t img8_bad[1] = {UINT16_C(0x0501)};
-    len = build_tim(tim, 9U, clut8, 4, 1, img8_bad, 1, 1);
+    len = BuildTim(tim, 9U, clut8, 4, 1, img8_bad, 1, 1);
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_INVALID_FORMAT);
 
     /* 15bpp direct color. */
     const uint16_t img15[4] = {UINT16_C(0x0000), UINT16_C(0x8000), UINT16_C(0x801F), UINT16_C(0x7FFF)};
-    len = build_tim(tim, 2U, NULL, 0, 0, img15, 4, 1);
+    len = BuildTim(tim, 2U, NULL, 0, 0, img15, 4, 1);
     const uint8_t exp15[16] = {0, 0, 0, 0x00, 0, 0, 0, 0x80, 0xFF, 0, 0, 0x80, 0xFF, 0xFF, 0xFF, 0xFF};
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OK);
     CHECK(w == 4 && h == 1 && memcmp(rgba, exp15, sizeof(exp15)) == 0);
 
     /* 24bpp direct color (3 words = 6 bytes = 2 pixels) + non-multiple-of-3 rejection. */
     const uint16_t img24[3] = {UINT16_C(0x2211), UINT16_C(0xAA33), UINT16_C(0xCCBB)};
-    len = build_tim(tim, 3U, NULL, 0, 0, img24, 3, 1);
+    len = BuildTim(tim, 3U, NULL, 0, 0, img24, 3, 1);
     const uint8_t exp24[8] = {0x11, 0x22, 0x33, 0xFF, 0xAA, 0xBB, 0xCC, 0xFF};
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_OK);
     CHECK(w == 2 && h == 1 && memcmp(rgba, exp24, sizeof(exp24)) == 0);
 
     const uint16_t img24_bad[2] = {0, 0};
-    len = build_tim(tim, 3U, NULL, 0, 0, img24_bad, 2, 1);
+    len = BuildTim(tim, 3U, NULL, 0, 0, img24_bad, 2, 1);
     CHECK(openbof_tim_decode_rgba8(tim, len, 0, rgba, sizeof(rgba), &w, &h) == OPENBOF_STATUS_INVALID_FORMAT);
     return 0;
 }
 
-static int test_synthetic_vab_decode(void) {
+static int TestSyntheticVabDecode(void) {
     /* 0-program VAB header: 32 + 128*16 + 256*2 = 2592 bytes. */
     uint8_t vh[2592];
     uint8_t vb[48];
-    zero_bytes(vh, sizeof(vh));
-    zero_bytes(vb, sizeof(vb));
-    copy_bytes(vh, "pBAV", 4);
-    write_u32_le(vh + 4, 7);
-    write_u32_le(vh + 12, (uint32_t)(sizeof(vh) + sizeof(vb)));
-    write_u16_le(vh + 22, 2);       /* sample_count */
-    write_u16_le(vh + 2080 + 2, 2); /* sample 1: 16 bytes (1 block) */
-    write_u16_le(vh + 2080 + 4, 4); /* sample 2: 32 bytes (2 blocks) */
+    ZeroBytes(vh, sizeof(vh));
+    ZeroBytes(vb, sizeof(vb));
+    CopyBytes(vh, "pBAV", 4);
+    WriteU32Le(vh + 4, 7);
+    WriteU32Le(vh + 12, (uint32_t)(sizeof(vh) + sizeof(vb)));
+    WriteU16Le(vh + 22, 2);       /* sample_count */
+    WriteU16Le(vh + 2080 + 2, 2); /* sample 1: 16 bytes (1 block) */
+    WriteU16Le(vh + 2080 + 4, 4); /* sample 2: 32 bytes (2 blocks) */
 
     /* Sample 1: filter 1, shift 8, nibbles 7, 7, 0 -> [112, 217, 203]. */
     vb[0] = 0x18;
@@ -379,17 +379,17 @@ static int test_synthetic_vab_decode(void) {
     return 0;
 }
 
-static int test_synthetic_codecs(void) {
-    if (test_synthetic_emi_extract() != 0 || test_synthetic_tim_4bpp() != 0 || test_synthetic_tim_other_modes() != 0) {
+static int TestSyntheticCodecs(void) {
+    if (TestSyntheticEmiExtract() != 0 || TestSyntheticTim4bpp() != 0 || TestSyntheticTimOtherModes() != 0) {
         return 1;
     }
-    return test_synthetic_vab_decode();
+    return TestSyntheticVabDecode();
 }
 
-static int test_golden_memcard(const char* dir) {
+static int TestGoldenMemcard(const char* dir) {
     int rc = 1;
     size_t len = 0;
-    uint8_t* blank = read_all(dir, "memcard_blank.mcr", &len);
+    uint8_t* blank = ReadAll(dir, "memcard_blank.mcr", &len);
     uint8_t* one_slot = NULL;
     CHECK_FAIL(blank != NULL);
     CHECK_FAIL(len == OPENBOF_MEMCARD_SIZE);
@@ -399,7 +399,7 @@ static int test_golden_memcard(const char* dir) {
     free(blank);
     blank = NULL;
 
-    one_slot = read_all(dir, "memcard_one_slot.mcr", &len);
+    one_slot = ReadAll(dir, "memcard_one_slot.mcr", &len);
     CHECK_FAIL(one_slot != NULL);
     CHECK_FAIL(len == OPENBOF_MEMCARD_SIZE);
     CHECK_FAIL(openbof_memcard_validate(one_slot, len, &valid) == OPENBOF_STATUS_OK);
@@ -420,10 +420,10 @@ fail:
     return rc;
 }
 
-static int test_golden_emi(const char* dir) {
+static int TestGoldenEmi(const char* dir) {
     int rc = 1;
     size_t len = 0;
-    uint8_t* emi = read_all(dir, "synthetic.emi", &len);
+    uint8_t* emi = ReadAll(dir, "synthetic.emi", &len);
     uint8_t* tim = NULL;
     CHECK_FAIL(emi != NULL);
     CHECK_FAIL(len == 6144);
@@ -443,7 +443,7 @@ static int test_golden_emi(const char* dir) {
 
     /* Extract entry 0 and verify it matches synthetic.tim byte-for-byte. */
     size_t tim_len = 0;
-    tim = read_all(dir, "synthetic.tim", &tim_len);
+    tim = ReadAll(dir, "synthetic.tim", &tim_len);
     CHECK_FAIL(tim != NULL && tim_len == 192);
     size_t written = 0;
     CHECK_FAIL(openbof_emi_extract_entry(emi, len, 0, NULL, 0, &written) == OPENBOF_STATUS_OK && written == 192);
@@ -465,10 +465,10 @@ fail:
     return rc;
 }
 
-static int test_golden_tim(const char* dir) {
+static int TestGoldenTim(const char* dir) {
     int rc = 1;
     size_t len = 0;
-    uint8_t* tim = read_all(dir, "synthetic.tim", &len);
+    uint8_t* tim = ReadAll(dir, "synthetic.tim", &len);
     CHECK_FAIL(tim != NULL);
     CHECK_FAIL(len == 192);
     openbof_tim_info_t tim_info;
@@ -505,12 +505,12 @@ fail:
     return rc;
 }
 
-static int test_golden_vab(const char* dir) {
+static int TestGoldenVab(const char* dir) {
     int rc = 1;
     size_t vh_len = 0;
     size_t vb_len = 0;
-    uint8_t* vh = read_all(dir, "synthetic.vh", &vh_len);
-    uint8_t* vb = read_all(dir, "synthetic.vb", &vb_len);
+    uint8_t* vh = ReadAll(dir, "synthetic.vh", &vh_len);
+    uint8_t* vb = ReadAll(dir, "synthetic.vb", &vb_len);
     CHECK_FAIL(vh != NULL && vh_len == 3104);
     CHECK_FAIL(vb != NULL && vb_len == 32);
     openbof_vab_info_t vab_info;
@@ -551,29 +551,29 @@ fail:
     return rc;
 }
 
-static int test_golden_fixtures(const char* dir) {
-    if (test_golden_memcard(dir) != 0) {
+static int TestGoldenFixtures(const char* dir) {
+    if (TestGoldenMemcard(dir) != 0) {
         return 1;
     }
-    if (test_golden_emi(dir) != 0) {
+    if (TestGoldenEmi(dir) != 0) {
         return 1;
     }
-    if (test_golden_tim(dir) != 0) {
+    if (TestGoldenTim(dir) != 0) {
         return 1;
     }
-    return test_golden_vab(dir);
+    return TestGoldenVab(dir);
 }
 
 int main(void) {
-    if (test_abi_and_memcard_roundtrip() != 0 || test_synthetic_codecs() != 0) {
+    if (TestAbiAndMemcardRoundtrip() != 0 || TestSyntheticCodecs() != 0) {
         return 1;
     }
-    const char* dir = golden_dir();
+    const char* dir = GoldenDir();
     if (!dir) {
         printf("sdk_ffi_c_test: ABI and memcard round-trip PASSED (golden checks skipped; env unset)\n");
         return 0;
     }
-    if (test_golden_fixtures(dir) != 0) {
+    if (TestGoldenFixtures(dir) != 0) {
         return 1;
     }
     printf("sdk_ffi_c_test: ABI, memcard round-trip, and golden fixtures PASSED\n");

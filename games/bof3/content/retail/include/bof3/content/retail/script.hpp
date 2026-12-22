@@ -16,15 +16,15 @@ struct ScriptSection {
 
 class ScriptTable {
 public:
-    std::span<const ScriptSection> sections() const { return sections_; }
+    std::span<const ScriptSection> Sections() const { return m_sections; }
 
 private:
     ScriptTable() = default;
-    std::vector<ScriptSection> sections_;
-    friend ScriptTable parse_script(std::span<const std::byte>);
+    std::vector<ScriptSection> m_sections;
+    friend ScriptTable ParseScript(std::span<const std::byte>);
 };
 
-ScriptTable parse_script(std::span<const std::byte> bytes);
-std::vector<std::byte> encode_script(const ScriptTable& scripts);
+ScriptTable ParseScript(std::span<const std::byte> bytes);
+std::vector<std::byte> EncodeScript(const ScriptTable& scripts);
 
 } // namespace bof3::retail

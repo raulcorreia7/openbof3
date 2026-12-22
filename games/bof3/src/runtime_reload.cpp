@@ -37,111 +37,111 @@ struct ReloadHeader {
 
 } // namespace
 
-u32 Runtime::find_area_index(const GameContent& content, core::StrView area_id) noexcept {
+u32 Runtime::FindAreaIndex(const GameContent& content, core::StrView area_id) noexcept {
     for (u32 i = 0u; i < content.areas.size(); ++i) {
         if (content.areas[i].area_id == area_id) return i;
     }
     return 0u;
 }
 
-const FieldMap* Runtime::current_area(const GameContent& content) const noexcept {
-    if (area_index_ < content.areas.size()) return &content.areas[area_index_];
+const FieldMap* Runtime::CurrentArea(const GameContent& content) const noexcept {
+    if (m_area_index < content.areas.size()) return &content.areas[m_area_index];
     return content.areas.empty() ? nullptr : &content.areas.front();
 }
 
-void Runtime::enter_new_game(const GameContent& content) {
-    mode_ = GameMode::Field;
-    area_index_ = find_area_index(content, "area024");
-    scene_id_ = 5u;
-    scene_step_ = 0u;
-    story_ = {};
-    story_.chapter = 0u;
-    story_.scenario = 0u;
-    story_.scene = scene_id_;
-    story_.step = scene_step_;
+void Runtime::EnterNewGame(const GameContent& content) {
+    m_mode = GameMode::Field;
+    m_area_index = FindAreaIndex(content, "area024");
+    m_scene_id = 5u;
+    m_scene_step = 0u;
+    m_story = {};
+    m_story.chapter = 0u;
+    m_story.scenario = 0u;
+    m_story.scene = m_scene_id;
+    m_story.step = m_scene_step;
 
-    camera_ = FieldCamera{};
-    const FieldMap* area = current_area(content);
-    const f32 ground_y =
-        area != nullptr ? sample_terrain_height(area->width, area->height, area->corner_heights, Vec2{99.5f, 13.0f})
-                        : 0.0f;
-    camera_.target = {99.5f, ground_y, 13.0f};
-    camera_.rebuild_basis();
-    fade_.start(FadeKind::BlackIn, 16u);
+    m_camera = FieldCamera{};
+    const FieldMap* area = CurrentArea(content);
+    const f32 ground_y = area != nullptr
+                             ? SampleTerrainHeight(area->width, area->height, area->corner_heights, Vec2{99.5f, 13.0f})
+                             : 0.0f;
+    m_camera.target = {99.5f, ground_y, 13.0f};
+    m_camera.RebuildBasis();
+    m_fade.Start(FadeKind::BlackIn, 16u);
 }
 
-void Runtime::start(bool is_reload) {
-    camera_.rebuild_basis();
-    if (!is_reload || host_.reload_state.size() < sizeof(ReloadHeader)) {
-        mode_ = GameMode::Title;
-        title_.reset();
-        start_screen_.reset();
-        name_entry_.reset(hero_name_);
-        config_window_.reset();
-        render();
+void Runtime::Start(bool is_reload) {
+    m_camera.RebuildBasis();
+    if (!is_reload || m_host.reload_state.size() < sizeof(ReloadHeader)) {
+        m_mode = GameMode::Title;
+        m_title.Reset();
+        m_start_screen.Reset();
+        m_name_entry.Reset(m_hero_name);
+        m_config_window.Reset();
+        Render();
         return;
     }
 
     ReloadHeader hdr{};
-    std::memcpy(&hdr, host_.reload_state.data(), sizeof(ReloadHeader));
+    std::memcpy(&hdr, m_host.reload_state.data(), sizeof(ReloadHeader));
     if (hdr.magic != kReloadMagic || hdr.version != kReloadVersion) {
-        mode_ = GameMode::Title;
-        title_.reset();
-        render();
+        m_mode = GameMode::Title;
+        m_title.Reset();
+        Render();
         return;
     }
 
-    mode_ = static_cast<GameMode>(std::min<u8>(hdr.mode, static_cast<u8>(GameMode::Field)));
-    options_.message_speed = hdr.message_speed % 3u;
-    options_.window_style = hdr.window_style % 4u;
-    options_.window_clut = hdr.window_clut % 4u;
-    options_.mono_sound = hdr.mono_sound != 0u;
-    options_.autorun = hdr.autorun != 0u;
-    options_.controller_preset = hdr.controller_preset & 1u;
-    area_index_ = hdr.area_index;
-    scene_id_ = hdr.scene_id;
-    scene_step_ = hdr.scene_step;
-    story_.scene = scene_id_;
-    story_.step = scene_step_;
-    tick_count_ = hdr.tick_count;
-    reload_count_ = hdr.reload_count + 1u;
-    sim_seconds_ = hdr.sim_seconds;
-    camera_.target = {hdr.cam_tx, hdr.cam_ty, hdr.cam_tz};
-    camera_.angles_rad.z = hdr.cam_yaw;
-    camera_.rebuild_basis();
+    m_mode = static_cast<GameMode>(std::min<u8>(hdr.mode, static_cast<u8>(GameMode::Field)));
+    m_options.message_speed = hdr.message_speed % 3u;
+    m_options.window_style = hdr.window_style % 4u;
+    m_options.window_clut = hdr.window_clut % 4u;
+    m_options.mono_sound = hdr.mono_sound != 0u;
+    m_options.autorun = hdr.autorun != 0u;
+    m_options.controller_preset = hdr.controller_preset & 1u;
+    m_area_index = hdr.area_index;
+    m_scene_id = hdr.scene_id;
+    m_scene_step = hdr.scene_step;
+    m_story.scene = m_scene_id;
+    m_story.step = m_scene_step;
+    m_tick_count = hdr.tick_count;
+    m_reload_count = hdr.reload_count + 1u;
+    m_sim_seconds = hdr.sim_seconds;
+    m_camera.target = {hdr.cam_tx, hdr.cam_ty, hdr.cam_tz};
+    m_camera.angles_rad.z = hdr.cam_yaw;
+    m_camera.RebuildBasis();
 
-    if (hdr.name_len > 0u && sizeof(ReloadHeader) + hdr.name_len <= host_.reload_state.size()) {
-        hero_name_.assign(reinterpret_cast<const char*>(host_.reload_state.data() + sizeof(ReloadHeader)),
-                          hdr.name_len);
+    if (hdr.name_len > 0u && sizeof(ReloadHeader) + hdr.name_len <= m_host.reload_state.size()) {
+        m_hero_name.assign(reinterpret_cast<const char*>(m_host.reload_state.data() + sizeof(ReloadHeader)),
+                           hdr.name_len);
     }
-    render();
+    Render();
 }
 
-void Runtime::suspend() {
+void Runtime::Suspend() {
     ReloadHeader hdr{};
-    hdr.mode = static_cast<u8>(mode_);
-    hdr.message_speed = options_.message_speed;
-    hdr.window_style = options_.window_style;
-    hdr.window_clut = options_.window_clut;
-    hdr.mono_sound = options_.mono_sound ? 1u : 0u;
-    hdr.autorun = options_.autorun ? 1u : 0u;
-    hdr.controller_preset = options_.controller_preset;
-    hdr.area_index = area_index_;
-    hdr.scene_id = scene_id_;
-    hdr.scene_step = scene_step_;
-    hdr.tick_count = tick_count_;
-    hdr.reload_count = reload_count_;
-    hdr.sim_seconds = sim_seconds_;
-    hdr.cam_tx = camera_.target.x;
-    hdr.cam_ty = camera_.target.y;
-    hdr.cam_tz = camera_.target.z;
-    hdr.cam_yaw = camera_.angles_rad.z;
-    hdr.name_len = static_cast<u32>(hero_name_.size());
+    hdr.mode = static_cast<u8>(m_mode);
+    hdr.message_speed = m_options.message_speed;
+    hdr.window_style = m_options.window_style;
+    hdr.window_clut = m_options.window_clut;
+    hdr.mono_sound = m_options.mono_sound ? 1u : 0u;
+    hdr.autorun = m_options.autorun ? 1u : 0u;
+    hdr.controller_preset = m_options.controller_preset;
+    hdr.area_index = m_area_index;
+    hdr.scene_id = m_scene_id;
+    hdr.scene_step = m_scene_step;
+    hdr.tick_count = m_tick_count;
+    hdr.reload_count = m_reload_count;
+    hdr.sim_seconds = m_sim_seconds;
+    hdr.cam_tx = m_camera.target.x;
+    hdr.cam_ty = m_camera.target.y;
+    hdr.cam_tz = m_camera.target.z;
+    hdr.cam_yaw = m_camera.angles_rad.z;
+    hdr.name_len = static_cast<u32>(m_hero_name.size());
 
-    host_.reload_state.resize(sizeof(ReloadHeader) + hero_name_.size());
-    std::memcpy(host_.reload_state.data(), &hdr, sizeof(ReloadHeader));
-    if (!hero_name_.empty()) {
-        std::memcpy(host_.reload_state.data() + sizeof(ReloadHeader), hero_name_.data(), hero_name_.size());
+    m_host.reload_state.resize(sizeof(ReloadHeader) + m_hero_name.size());
+    std::memcpy(m_host.reload_state.data(), &hdr, sizeof(ReloadHeader));
+    if (!m_hero_name.empty()) {
+        std::memcpy(m_host.reload_state.data() + sizeof(ReloadHeader), m_hero_name.data(), m_hero_name.size());
     }
 }
 

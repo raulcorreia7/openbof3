@@ -8,7 +8,7 @@ namespace bof3::domain::scenario::manor_infiltration {
 inline constexpr u32 kMsgCourtyardRetreat = 48u;
 inline constexpr u32 kMsgGuardCapture = 22u;
 
-inline void clear_manor_area_flags(Host& h) noexcept {
+inline void ClearManorAreaFlags(Host& h) noexcept {
     h.clear_flag(h.user, 0x24u);
     if (h.test_flag(h.user, 7u) == 0u) {
         return;
@@ -22,13 +22,13 @@ inline void clear_manor_area_flags(Host& h) noexcept {
     }
 }
 
-inline void step_manor_cutscene_late(Host& h) noexcept {
+inline void StepManorCutsceneLate(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 5u:
         if (h.vars->bytes[0] == 1u) {
             h.vars->bytes[2] = 0u;
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     case 10u:
@@ -42,7 +42,7 @@ inline void step_manor_cutscene_late(Host& h) noexcept {
         if (h.vars->bytes[0] == 1u) {
             h.vars->bytes[2] = 4u;
             h.cursor->sub_step = 0x0Cu;
-            h.area_change(h.user, static_cast<i32>(kAreaMcneilManor), tile_coord(0x5C), tile_coord(0x48), 0x93);
+            h.area_change(h.user, static_cast<i32>(kAreaMcneilManor), TileCoord(0x5C), TileCoord(0x48), 0x93);
         }
         break;
     case 12u:
@@ -56,7 +56,7 @@ inline void step_manor_cutscene_late(Host& h) noexcept {
             h.vars->bytes[1] = 0u;
             h.vars->bytes[2] = 0u;
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) ^ kFlagScrollLock));
         }
         break;
@@ -65,7 +65,7 @@ inline void step_manor_cutscene_late(Host& h) noexcept {
     }
 }
 
-inline void step_manor_cutscene_entry(Host& h) noexcept {
+inline void StepManorCutsceneEntry(Host& h) noexcept {
     if (h.cursor->sub_step == 0u) {
         if (h.vars->bytes[0] == 5u) {
             h.vars->bytes[0] = 0u;
@@ -78,7 +78,7 @@ inline void step_manor_cutscene_entry(Host& h) noexcept {
             h.vars->bytes[1] = 0u;
             h.vars->bytes[2] = 0u;
             h.clear_script(h.user);
-            return_to_start(h);
+            ReturnToStart(h);
         }
         return;
     }
@@ -90,16 +90,16 @@ inline void step_manor_cutscene_entry(Host& h) noexcept {
             entry = 0x8C;
         }
         h.cursor->sub_step = 5u;
-        h.area_change(h.user, static_cast<i32>(kAreaMcneilManor), tile_coord(0x5E), tile_coord(0x49), entry);
+        h.area_change(h.user, static_cast<i32>(kAreaMcneilManor), TileCoord(0x5E), TileCoord(0x49), entry);
         h.bgm_play(h.user, 0x21, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
     }
 }
 
-inline void step_manor_cutscene(Host& h) noexcept {
+inline void StepManorCutscene(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
     case 4u:
-        step_manor_cutscene_entry(h);
+        StepManorCutsceneEntry(h);
         break;
     case 1u:
         if (h.window_busy(h.user) == 0u) {
@@ -119,16 +119,16 @@ inline void step_manor_cutscene(Host& h) noexcept {
         }
         break;
     default:
-        step_manor_cutscene_late(h);
+        StepManorCutsceneLate(h);
         break;
     }
 }
 
-inline void step_courtyard_retreat(Host& h) noexcept {
+inline void StepCourtyardRetreat(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.set_script(h.user);
-        wait_message(h, kMsgCourtyardRetreat, 1u);
+        WaitMessage(h, kMsgCourtyardRetreat, 1u);
         break;
     case 1u:
         if (h.game_request(h.user) != kRequestMessage) {
@@ -148,12 +148,12 @@ inline void step_courtyard_retreat(Host& h) noexcept {
         h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) | 0x80u));
         break;
     case 3u:
-        clear_manor_area_flags(h);
+        ClearManorAreaFlags(h);
         h.clear_script(h.user);
-        return_to_start(h);
+        ReturnToStart(h);
         break;
     case 5u:
-        finish_script_and_reset(h, true);
+        FinishScriptAndReset(h, true);
         h.vars->bytes[1] = h.test_flag(h.user, 0x3Au) == 0u ? 0u : 1u;
         break;
     default:
@@ -161,7 +161,7 @@ inline void step_courtyard_retreat(Host& h) noexcept {
     }
 }
 
-inline void step_guard_capture(Host& h) noexcept {
+inline void StepGuardCapture(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         h.vars->bytes[2] = 5u;
@@ -177,7 +177,7 @@ inline void step_guard_capture(Host& h) noexcept {
     case 2u:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
-            wait_message(h, kMsgGuardCapture, 3u);
+            WaitMessage(h, kMsgGuardCapture, 3u);
         }
         break;
     case 3u:
@@ -185,7 +185,7 @@ inline void step_guard_capture(Host& h) noexcept {
             h.vars->bytes[2] = 0u;
             h.vars->bytes[0] = 0u;
             h.cursor->sub_step = 4u;
-            h.area_change(h.user, static_cast<i32>(kAreaMcneilManorArea), tile_coord(38), tile_coord(25),
+            h.area_change(h.user, static_cast<i32>(kAreaMcneilManorArea), TileCoord(38), TileCoord(25),
                           kAreaEntryLoad | kFacingDownLeft);
             h.set_prev_selection(h.user, 0x11u);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) | 0x80u));
@@ -193,8 +193,8 @@ inline void step_guard_capture(Host& h) noexcept {
         break;
     case 4u:
         h.clear_script(h.user);
-        return_to_start(h);
-        clear_manor_area_flags(h);
+        ReturnToStart(h);
+        ClearManorAreaFlags(h);
         break;
     default:
         break;

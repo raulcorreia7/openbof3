@@ -11,7 +11,7 @@ namespace {
 using bof3::retail::ScriptSection;
 using bof3::retail::SpriteAnimation;
 
-bool valid_clip(const SpriteAnimation& before, const SpriteAnimation& after) noexcept {
+bool ValidClip(const SpriteAnimation& before, const SpriteAnimation& after) noexcept {
     if (before.frames != after.frames || before.padding != after.padding || before.steps.size() != after.steps.size())
         return false;
     for (usize i = 0; i < before.steps.size(); ++i) {
@@ -25,25 +25,25 @@ bool valid_clip(const SpriteAnimation& before, const SpriteAnimation& after) noe
     return true;
 }
 
-bool valid_section(const ScriptSection& before, const ScriptSection& after) noexcept {
+bool ValidSection(const ScriptSection& before, const ScriptSection& after) noexcept {
     if (before.slots != after.slots || before.records.size() != after.records.size()) return false;
     for (usize i = 0; i < before.records.size(); ++i) {
         const auto& a = before.records[i];
         const auto& b = after.records[i];
-        if (a.has_value() != b.has_value() || (a && !valid_clip(*a, *b))) return false;
+        if (a.has_value() != b.has_value() || (a && !ValidClip(*a, *b))) return false;
     }
     return true;
 }
 
 } // namespace
 
-bool valid_field_animation(std::span<const byte> original, std::span<const byte> candidate) noexcept {
+bool ValidFieldAnimation(std::span<const byte> original, std::span<const byte> candidate) noexcept {
     if (original.size() != candidate.size() || original.empty() || original.size() > 65536) return false;
     try {
         // The decoder enforces canonical offsets. Preserving aliases and every record size fixes the directories.
-        const auto before = bof3::retail::parse_script(original);
-        const auto after = bof3::retail::parse_script(candidate);
-        return std::ranges::equal(before.sections(), after.sections(), valid_section);
+        const auto before = bof3::retail::ParseScript(original);
+        const auto after = bof3::retail::ParseScript(candidate);
+        return std::ranges::equal(before.Sections(), after.Sections(), ValidSection);
     } catch (const std::exception&) {
         return false;
     }

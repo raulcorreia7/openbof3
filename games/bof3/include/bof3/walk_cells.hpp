@@ -39,17 +39,17 @@ struct WalkCells {
 
     // Six ladder selectors specify an exact heading. The shared approach
     // accepts both positive axes.
-    [[nodiscard]] static constexpr bool accepts_ladder(u32 selector, WalkStep::Facing facing) noexcept {
+    [[nodiscard]] static constexpr bool AcceptsLadder(u32 selector, WalkStep::Facing facing) noexcept {
         using Facing = WalkStep::Facing;
         if (selector <= static_cast<u32>(Facing::South)) return selector == static_cast<u32>(facing);
         return selector == 8 && (facing == Facing::East || facing == Facing::South);
     }
 
-    [[nodiscard]] static constexpr bool different_layers(Cell a, Cell b) noexcept {
+    [[nodiscard]] static constexpr bool DifferentLayers(Cell a, Cell b) noexcept {
         return a.kind == Kind::Layer && b.kind == Kind::Layer && a.variant != b.variant;
     }
 
-    [[nodiscard]] static constexpr Plan sample_exit(const Sample& input) noexcept {
+    [[nodiscard]] static constexpr Plan SampleExit(const Sample& input) noexcept {
         if (input.approach.kind == Kind::Threshold) {
             if (input.world_map && (input.variant == Edge || input.variant == Warp)) return {Result::Open};
             if (input.variant == Return) return {Result::Door};
@@ -61,14 +61,14 @@ struct WalkCells {
 
     // Decide which height reads are required before sampling. The provider
     // updates the current step flag even when the path is already blocked.
-    [[nodiscard]] static constexpr Plan plan(const Sample& input) noexcept {
+    [[nodiscard]] static constexpr Plan ComputePlan(const Sample& input) noexcept {
         const auto from = input.approach;
         switch (input.surface) {
         case Surface::Hazard:
             if (input.follower) return {Result::Reject};
             [[fallthrough]];
         case Surface::Floor:
-            if (from.kind == Kind::Ladder && accepts_ladder(from.variant, input.facing)) return {Result::Ladder};
+            if (from.kind == Kind::Ladder && AcceptsLadder(from.variant, input.facing)) return {Result::Ladder};
             return {Result::Keep, Check::Step};
         case Surface::Gate:
             return {input.gate_open ? Result::Open : Result::Reject};
@@ -81,15 +81,15 @@ struct WalkCells {
                 return {Result::Reject, Check::Step};
             return {Result::Layer, Check::Step};
         case Surface::Exit:
-            return sample_exit(input);
+            return SampleExit(input);
         default:
             return {Result::Reject};
         }
     }
 
-    decltype(&plan) sample{plan};
+    decltype(&ComputePlan) sample{ComputePlan};
 
-    [[nodiscard]] static constexpr Cell single_exit(Footprint row, bool straight) noexcept {
+    [[nodiscard]] static constexpr Cell SingleExit(Footprint row, bool straight) noexcept {
         if (row.size() == 2) {
             if (row[0].kind != Kind::Exit || row[1].kind != Kind::Exit) return {Kind::Blocked};
             if (row[0] == row[1]) {
@@ -106,7 +106,7 @@ struct WalkCells {
         return row.size() == 1 ? row.front() : Cell{Kind::Floor};
     }
 
-    [[nodiscard]] static constexpr Cell wide_exit(Footprint row, bool straight) noexcept {
+    [[nodiscard]] static constexpr Cell WideExit(Footprint row, bool straight) noexcept {
         if (row.size() != 2 && row.size() != 3) return {Kind::Blocked};
         const auto center = row[1];
         if (center.kind != Kind::Exit || center.variant == Edge || (center.variant == Passage && !straight) ||
@@ -120,7 +120,7 @@ struct WalkCells {
         return center;
     }
 
-    [[nodiscard]] static constexpr Cell classify(Footprint row, Width width, bool straight) noexcept {
+    [[nodiscard]] static constexpr Cell Classify(Footprint row, Width width, bool straight) noexcept {
         if (row.size() == 2 && row[0].kind == Kind::Ledge && row[1].kind == Kind::Ledge) return {Kind::Ledge};
         bool ladder = true;
         bool exit = false;
@@ -132,19 +132,19 @@ struct WalkCells {
             exit |= cell.kind == Kind::Exit;
             if (cell.kind == Kind::Layer) {
                 // Preserve distinct sublayers here, even when both share the same odd/even layer flag.
-                split |= different_layers(layer, cell);
+                split |= DifferentLayers(layer, cell);
                 layer = cell;
             }
         }
         if (ladder) return {Kind::Ladder};
         if (exit) {
-            const auto result = width == Width::Wide ? wide_exit(row, straight) : single_exit(row, straight);
+            const auto result = width == Width::Wide ? WideExit(row, straight) : SingleExit(row, straight);
             if (result.kind != Kind::Floor) return result;
         }
         return {split ? Kind::Layer : Kind::Floor};
     }
 
-    decltype(&classify) evaluate{classify};
+    decltype(&Classify) evaluate{Classify};
     WalkStep::Terrain (*action)(u32) noexcept = [](u32 variant) noexcept {
         using Terrain = WalkStep::Terrain;
         if (variant == Door || variant == Return) return Terrain::Exit;
@@ -159,7 +159,7 @@ struct WalkCells {
     bool (*blocked)(Kind) noexcept = [](Kind kind) noexcept {
         return kind == Kind::Blocked || kind == Kind::Layer || kind == Kind::Ladder || kind == Kind::Exit;
     };
-    [[nodiscard]] bool valid() const noexcept { return sample && evaluate && action && resolve && blocked; }
+    [[nodiscard]] bool Valid() const noexcept { return sample && evaluate && action && resolve && blocked; }
 };
 
 } // namespace bof3

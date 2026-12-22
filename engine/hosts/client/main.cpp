@@ -8,12 +8,12 @@
 #include <stdexcept>
 
 using namespace client;
-using core::path_from_utf8;
-using core::path_to_utf8;
+using core::PathFromUtf8;
+using core::PathToUtf8;
 
 int main(int argc, char** argv) try {
-    const auto options = parse_options(argc, argv);
-    const Str prog = argc > 0 && argv[0] ? path_to_utf8(path_from_utf8(argv[0]).filename()) : Str{"openbof"};
+    const auto options = ParseOptions(argc, argv);
+    const Str prog = argc > 0 && argv[0] ? PathToUtf8(PathFromUtf8(argv[0]).filename()) : Str{"openbof"};
     if (options.version) {
         std::cout << DEFAULT_WINDOW_TITLE << " " << DEFAULT_APP_VERSION << '\n';
         return 0;
@@ -60,27 +60,27 @@ int main(int argc, char** argv) try {
         }
         return 0;
     }
-    if (!core::apply_log_filter(options.log_level)) {
+    if (!core::ApplyLogFilter(options.log_level)) {
         throw std::invalid_argument("invalid --log-level filter specification: " + options.log_level);
     }
     if (!options.log_file.empty()) {
-        (void)core::set_log_file(options.log_file);
+        (void)core::SetLogFile(options.log_file);
         ENGINE_LOG_CH_INFO(core::LogChannel::Engine,
                            "starting " + prog +
                                (options.standalone ? " standalone game=" + options.game : " disc=" + options.disc) +
                                " level=" + options.log_level);
     }
     Client client(options);
-    client.open();
+    client.Open();
     try {
-        client.run();
-        client.close();
+        client.Run();
+        client.Close();
     } catch (const std::runtime_error& error) {
-        client.report(error.what());
-        core::close_log_file();
+        client.Report(error.what());
+        core::CloseLogFile();
         throw;
     }
-    core::close_log_file();
+    core::CloseLogFile();
     return 0;
 } catch (const std::exception& error) {
     std::cerr << "openbof: " << error.what() << '\n';

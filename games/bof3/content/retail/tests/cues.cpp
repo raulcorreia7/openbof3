@@ -11,36 +11,36 @@ using std::byte;
 
 namespace {
 
-void synthetic() {
+void Synthetic() {
     std::vector bytes{byte{3}, byte{0x85}, byte{0xb2}, byte{0x51}};
-    auto table = parse_cues(bytes);
+    auto table = ParseCues(bytes);
     auto cue = table.records.at(0);
-    require(cue.program == 5 && cue.use_cue_volume && cue.tone == 11 && cue.group == 2 && cue.layers == 2 &&
-                cue.voice == 17 && encode_cues(table) == bytes,
+    Require(cue.program == 5 && cue.use_cue_volume && cue.tone == 11 && cue.group == 2 && cue.layers == 2 &&
+                cue.voice == 17 && EncodeCues(table) == bytes,
             "cue fields");
     cue.tone = 16;
-    reject([&] { encode_cues({{cue}}); });
-    reject([&] { parse_cues(std::vector<byte>(128)); });
-    reject([&] { parse_cues(std::span(bytes).first(3)); });
+    Reject([&] { EncodeCues({{cue}}); });
+    Reject([&] { ParseCues(std::vector<byte>(128)); });
+    Reject([&] { ParseCues(std::span(bytes).first(3)); });
     for (core::i32 pos : {0, 3}) {
         auto bad = bytes;
         bad[pos] |= byte{128};
-        reject([&] { parse_cues(bad); });
+        Reject([&] { ParseCues(bad); });
     }
 }
 
-void retail(const Disc& bin) {
+void Retail(const Disc& bin) {
     usize count = 0;
-    entries<CueTable>(bin, "cues", 904, [&](const CueTable& table) { count += table.records.size(); });
-    require(count == 8608, "cue coverage");
+    Entries<CueTable>(bin, "cues", 904, [&](const CueTable& table) { count += table.records.size(); });
+    Require(count == 8608, "cue coverage");
 }
 
 } // namespace
 
 TEST_CASE("bof3_retail_cues") {
-    CHECK_NOTHROW(synthetic());
+    CHECK_NOTHROW(Synthetic());
 }
 
-TEST_CASE("bof3_retail_disc_cues" * doctest::skip(corpus::directory() == nullptr)) {
-    CHECK_NOTHROW(retail(corpus::disc()));
+TEST_CASE("bof3_retail_disc_cues" * doctest::skip(corpus::Directory() == nullptr)) {
+    CHECK_NOTHROW(Retail(corpus::OpenDisc()));
 }

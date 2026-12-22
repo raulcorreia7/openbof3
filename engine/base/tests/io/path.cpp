@@ -6,67 +6,67 @@
 namespace {
 using namespace io;
 
-bool file_is(std::string_view path, std::string_view expected) {
-    return normalize_path(path) == std::string(expected);
+bool FileIs(std::string_view path, std::string_view expected) {
+    return NormalizePath(path) == std::string(expected);
 }
-bool file_fails(std::string_view path, path_error error) {
-    return normalize_path(path) == std::unexpected(error);
+bool FileFails(std::string_view path, PathError error) {
+    return NormalizePath(path) == std::unexpected(error);
 }
-bool dir_is(std::string_view path, std::string_view expected) {
-    return normalize_directory(path) == std::string(expected);
-}
-
-void test_canonical() {
-    CHECK(file_is("data/bin/field.dat", "data/bin/field.dat"));
-    CHECK(file_is("Data\\BIN//Field.DAT;1", "data/bin/field.dat"));
-    CHECK(file_is("./BIN/./WORLD00.DAT", "bin/world00.dat"));
-    CHECK(file_is("SYSTEM.CNF;1", "system.cnf"));
-    CHECK(file_is("README.;1", "readme"));
-    CHECK(file_is("v.1;12", "v.1"));
-    CHECK(file_is("Field.DAT;1/.", "field.dat")); // a trailing "." component changes nothing, like "a/." -> "a"
-    CHECK(file_is("a/.", "a"));
-    CHECK(file_is("caf\xc3\xa9.TXT", "caf\xc3\xa9.txt"));
-    CHECK(file_is("...hidden", "...hidden"));
-    CHECK(file_is(std::string(max_component_size, 'a'), std::string(max_component_size, 'a')));
+bool DirIs(std::string_view path, std::string_view expected) {
+    return NormalizeDirectory(path) == std::string(expected);
 }
 
-void test_rejected() {
-    CHECK(file_fails("", path_error::empty));
-    CHECK(file_fails(".", path_error::empty));
-    CHECK(file_fails("bin/", path_error::empty));
-    CHECK(file_fails("bin/;1", path_error::empty));
-    CHECK(file_fails("bin/.;1", path_error::empty));
-    CHECK(file_fails("/bin/a", path_error::absolute));
-    CHECK(file_fails("\\bin\\a", path_error::absolute));
-    CHECK(file_fails("C:/bin/a", path_error::absolute));
-    CHECK(file_fails("c:a", path_error::absolute));
-    CHECK(file_fails("../a", path_error::traversal));
-    CHECK(file_fails("bin/../../a", path_error::traversal));
-    CHECK(file_fails("bin\\..\\a", path_error::traversal));
-    CHECK(file_fails("bin/a:stream", path_error::invalid_character));
-    CHECK(file_fails("bin/a\nb", path_error::invalid_character));
-    CHECK(file_fails(std::string("a\0b", 3), path_error::invalid_character));
-    CHECK(file_fails("bin;1/a", path_error::invalid_character));
-    CHECK(file_fails("a;b", path_error::invalid_character));
-    CHECK(file_fails("a;", path_error::invalid_character));
-    CHECK(file_fails(std::string(max_component_size + 1, 'a'), path_error::too_long));
-    CHECK(file_fails(std::string(max_path_size + 1, 'a'), path_error::too_long));
+void TestCanonical() {
+    CHECK(FileIs("data/bin/field.dat", "data/bin/field.dat"));
+    CHECK(FileIs("Data\\BIN//Field.DAT;1", "data/bin/field.dat"));
+    CHECK(FileIs("./BIN/./WORLD00.DAT", "bin/world00.dat"));
+    CHECK(FileIs("SYSTEM.CNF;1", "system.cnf"));
+    CHECK(FileIs("README.;1", "readme"));
+    CHECK(FileIs("v.1;12", "v.1"));
+    CHECK(FileIs("Field.DAT;1/.", "field.dat")); // a trailing "." component changes nothing, like "a/." -> "a"
+    CHECK(FileIs("a/.", "a"));
+    CHECK(FileIs("caf\xc3\xa9.TXT", "caf\xc3\xa9.txt"));
+    CHECK(FileIs("...hidden", "...hidden"));
+    CHECK(FileIs(std::string(kMaxComponentSize, 'a'), std::string(kMaxComponentSize, 'a')));
 }
 
-void test_directory() {
-    CHECK(dir_is("", ""));
-    CHECK(dir_is(".", ""));
-    CHECK(dir_is("BIN/", "bin"));
-    CHECK(dir_is("Data\\Bin\\", "data/bin"));
-    CHECK(normalize_directory("/") == std::unexpected(path_error::absolute));
-    CHECK(normalize_directory("bin/..") == std::unexpected(path_error::traversal));
-    CHECK(normalize_directory("bin;1") == std::unexpected(path_error::invalid_character));
+void TestRejected() {
+    CHECK(FileFails("", PathError::Empty));
+    CHECK(FileFails(".", PathError::Empty));
+    CHECK(FileFails("bin/", PathError::Empty));
+    CHECK(FileFails("bin/;1", PathError::Empty));
+    CHECK(FileFails("bin/.;1", PathError::Empty));
+    CHECK(FileFails("/bin/a", PathError::Absolute));
+    CHECK(FileFails("\\bin\\a", PathError::Absolute));
+    CHECK(FileFails("C:/bin/a", PathError::Absolute));
+    CHECK(FileFails("c:a", PathError::Absolute));
+    CHECK(FileFails("../a", PathError::Traversal));
+    CHECK(FileFails("bin/../../a", PathError::Traversal));
+    CHECK(FileFails("bin\\..\\a", PathError::Traversal));
+    CHECK(FileFails("bin/a:stream", PathError::InvalidCharacter));
+    CHECK(FileFails("bin/a\nb", PathError::InvalidCharacter));
+    CHECK(FileFails(std::string("a\0b", 3), PathError::InvalidCharacter));
+    CHECK(FileFails("bin;1/a", PathError::InvalidCharacter));
+    CHECK(FileFails("a;b", PathError::InvalidCharacter));
+    CHECK(FileFails("a;", PathError::InvalidCharacter));
+    CHECK(FileFails(std::string(kMaxComponentSize + 1, 'a'), PathError::TooLong));
+    CHECK(FileFails(std::string(kMaxPathSize + 1, 'a'), PathError::TooLong));
+}
+
+void TestDirectory() {
+    CHECK(DirIs("", ""));
+    CHECK(DirIs(".", ""));
+    CHECK(DirIs("BIN/", "bin"));
+    CHECK(DirIs("Data\\Bin\\", "data/bin"));
+    CHECK(NormalizeDirectory("/") == std::unexpected(PathError::Absolute));
+    CHECK(NormalizeDirectory("bin/..") == std::unexpected(PathError::Traversal));
+    CHECK(NormalizeDirectory("bin;1") == std::unexpected(PathError::InvalidCharacter));
 }
 } // namespace
 
 TEST_CASE("foundation_io_path") {
 
-    test_canonical();
-    test_rejected();
-    test_directory();
+    TestCanonical();
+    TestRejected();
+    TestDirectory();
 }

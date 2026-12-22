@@ -24,48 +24,48 @@ struct StringInterner::Impl {
     ankerl::unordered_dense::map<u64, ZStrView, IdentityHash> entries;
 };
 
-StringInterner::StringInterner(usize reserve_bytes) : impl_(std::make_unique<Impl>(reserve_bytes)) {}
+StringInterner::StringInterner(usize reserve_bytes) : m_impl(std::make_unique<Impl>(reserve_bytes)) {}
 
 StringInterner::~StringInterner() = default;
 
-StrID StringInterner::intern(StrView text) {
+StrID StringInterner::Intern(StrView text) {
     if (text.empty()) return StrID{};
 
     const StrID id{text};
 
     // Fast path: shared lock lookup
     {
-        std::shared_lock lock(impl_->mutex);
-        if (impl_->entries.contains(id.hash)) {
+        std::shared_lock lock(m_impl->mutex);
+        if (m_impl->entries.contains(id.hash)) {
             return id;
         }
     }
 
     // Slow path: unique lock insert into permanent VirtualArena
-    std::unique_lock lock(impl_->mutex);
-    if (impl_->entries.contains(id.hash)) {
+    std::unique_lock lock(m_impl->mutex);
+    if (m_impl->entries.contains(id.hash)) {
         return id;
     }
-    const ZStrView copy = impl_->arena.dup_string(text);
+    const ZStrView copy = m_impl->arena.DupString(text);
     if (!copy.empty()) {
-        impl_->entries.emplace(id.hash, copy);
+        m_impl->entries.emplace(id.hash, copy);
     }
     return id;
 }
 
-ZStrView StringInterner::resolve(StrID id) const noexcept {
+ZStrView StringInterner::Resolve(StrID id) const noexcept {
     if (id.empty()) return ZStrView{""};
-    std::shared_lock lock(impl_->mutex);
-    const auto it = impl_->entries.find(id.hash);
-    return it != impl_->entries.end() ? it->second : ZStrView{""};
+    std::shared_lock lock(m_impl->mutex);
+    const auto it = m_impl->entries.find(id.hash);
+    return it != m_impl->entries.end() ? it->second : ZStrView{""};
 }
 
-usize StringInterner::count() const noexcept {
-    std::shared_lock lock(impl_->mutex);
-    return impl_->entries.size();
+usize StringInterner::Count() const noexcept {
+    std::shared_lock lock(m_impl->mutex);
+    return m_impl->entries.size();
 }
 
-StringInterner& global_interner() noexcept {
+StringInterner& GlobalInterner() noexcept {
     static StringInterner instance{};
     return instance;
 }

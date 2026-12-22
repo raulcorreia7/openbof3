@@ -18,7 +18,7 @@ struct CampaignEntry {
     Phase phase{};
     u32 elapsed{}, remaining{};
 
-    void advance(Event event) noexcept {
+    void Advance(Event event) noexcept {
         switch (event) {
         case Event::CloseCamp:
             if (phase != Phase::Sliding) elapsed = 0;

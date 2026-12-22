@@ -17,13 +17,13 @@ struct PackState {
     CampaignMods mods;
 };
 
-[[nodiscard]] std::span<const core::Str> selected_packs(const EngineApi* api, const sim::HostBridge& bridge);
+[[nodiscard]] std::span<const core::Str> SelectedPacks(const EngineApi* api, const sim::HostBridge& bridge);
 
-[[nodiscard]] std::expected<CampaignData, std::string> prepare_campaign(const EngineApi* api,
-                                                                        const sim::HostBridge& host);
+[[nodiscard]] std::expected<CampaignData, std::string> PrepareCampaign(const EngineApi* api,
+                                                                       const sim::HostBridge& host);
 
-[[nodiscard]] std::expected<void, std::string> apply_campaign_data(const EngineApi* api, CampaignData&& data);
+[[nodiscard]] std::expected<void, std::string> ApplyCampaignData(const EngineApi* api, CampaignData&& data);
 
-void reload_packs(const EngineApi* api, sim::HostBridge& host);
+void ReloadPacks(const EngineApi* api, sim::HostBridge& host);
 
 } // namespace bof3

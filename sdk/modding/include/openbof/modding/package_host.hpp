@@ -7,21 +7,21 @@
 namespace openbof::modding {
 
 struct PackageSource {
-    std::shared_ptr<const io::mount> files;
+    std::shared_ptr<const io::Mount> files;
     Str filename;
     bool directory{};
 };
 
 // Open once when an importer needs to inspect a second manifest format.
-[[nodiscard]] Expected<PackageSource, ModLoadError> open_package_source(StrView utf8_path);
+[[nodiscard]] Expected<PackageSource, ModLoadError> OpenPackageSource(StrView utf8_path);
 
-[[nodiscard]] Expected<MountedPackage, ModLoadError> mount_package_from_path(const std::filesystem::path& path,
-                                                                             PackageReadLimits limits = {});
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_directory(const std::filesystem::path& dir,
-                                                                             PackageReadLimits limits = {});
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_pk4(const std::filesystem::path& pk4_path,
-                                                                       PackageReadLimits limits = {});
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem::path& path,
-                                                                        PackageReadLimits limits = {});
+[[nodiscard]] Expected<MountedPackage, ModLoadError> MountPackageFromPath(const std::filesystem::path& path,
+                                                                          PackageReadLimits limits = {});
+[[nodiscard]] Expected<ModPackage, ModLoadError> LoadPackageFromDirectory(const std::filesystem::path& dir,
+                                                                          PackageReadLimits limits = {});
+[[nodiscard]] Expected<ModPackage, ModLoadError> LoadPackageFromPk4(const std::filesystem::path& pk4_path,
+                                                                    PackageReadLimits limits = {});
+[[nodiscard]] Expected<ModPackage, ModLoadError> LoadPackageFromPath(const std::filesystem::path& path,
+                                                                     PackageReadLimits limits = {});
 
 } // namespace openbof::modding

@@ -71,14 +71,14 @@ struct FieldPath {
         return sub == 0u;
     };
 
-    [[nodiscard]] bool walk(Cell from, Cell to, Clearance clearance) const noexcept {
-        return traverse(from, to, clearance) || traverse(to, from, clearance);
+    [[nodiscard]] bool Walk(Cell from, Cell to, Clearance clearance) const noexcept {
+        return Traverse(from, to, clearance) || Traverse(to, from, clearance);
     }
 
-    [[nodiscard]] bool valid() const noexcept { return step && separated && footprint; }
+    [[nodiscard]] bool Valid() const noexcept { return step && separated && footprint; }
 
 private:
-    bool traverse(Cell pos, Cell goal, Clearance clearance) const noexcept {
+    bool Traverse(Cell pos, Cell goal, Clearance clearance) const noexcept {
         while (pos != goal) {
             const Cell before = pos;
             if (pos.x != goal.x) {

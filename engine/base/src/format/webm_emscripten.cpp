@@ -5,7 +5,7 @@
 
 namespace core::detail {
 
-Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan /*raw*/) {
+Expected<AssetPayload, AssetError> DecodeWebmContainer(ByteSpan /*raw*/) {
     return std::unexpected(AssetError::DecodeFailed);
 }
 

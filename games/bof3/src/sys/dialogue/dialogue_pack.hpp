@@ -17,8 +17,8 @@
 
 namespace bof3 {
 
-inline constexpr std::string_view dialogue_story_path = "dialogue.toml";
-inline constexpr std::string_view dialogue_locale_directory = "locales";
+inline constexpr std::string_view kDialogueStoryPath = "dialogue.toml";
+inline constexpr std::string_view kDialogueLocaleDirectory = "locales";
 
 struct DialoguePackLimits {
     usize max_story_bytes = 64u * 1024u;
@@ -29,7 +29,7 @@ struct DialoguePackLimits {
 // (directory, archive, or aliased mount). Later layers override locale keys.
 struct DialoguePackLayer {
     std::string_view pack_id;
-    const io::mount* files{};
+    const io::Mount* files{};
 };
 
 // Explicit pack choice. An empty pack_id disables the dialogue preview.
@@ -66,8 +66,8 @@ struct DialoguePack {
 // Reads the selected pack's dialogue.toml and merges locales/<locale>.toml from
 // the supplied layers in order. Validates story structure and every referenced
 // localized key; no world or preview state is modified.
-[[nodiscard]] std::expected<DialoguePack, std::string> load_dialogue_pack(std::span<const DialoguePackLayer> layers,
-                                                                          const DialoguePackSelection& selection,
-                                                                          DialoguePackLimits limits = {});
+[[nodiscard]] std::expected<DialoguePack, std::string> LoadDialoguePack(std::span<const DialoguePackLayer> layers,
+                                                                        const DialoguePackSelection& selection,
+                                                                        DialoguePackLimits limits = {});
 
 } // namespace bof3

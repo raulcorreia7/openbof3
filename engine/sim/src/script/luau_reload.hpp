@@ -7,19 +7,19 @@ namespace sim {
 // Control scripts can observe their own changes. Only a successful load may notify the live registry.
 class LuauReload {
 public:
-    explicit LuauReload(SimWorld& world) : world_(world) {}
+    explicit LuauReload(SimWorld& world) : m_world(world) {}
 
-    entt::entity create();
+    entt::entity Create();
     void destroy(entt::entity entity);
-    void move(entt::entity entity, Vec3 position);
+    void Move(entt::entity entity, Vec3 position);
     [[nodiscard]] const Transform* transform(entt::entity entity) const;
-    [[nodiscard]] bool valid(entt::entity entity) const;
-    [[nodiscard]] DynamicPodStorage& storage();
-    [[nodiscard]] RelationStore& relations();
-    void commit();
-    void exclude_system(StrID id);
-    [[nodiscard]] bool has_system(StrID id) const;
-    [[nodiscard]] bool register_system(StrID id);
+    [[nodiscard]] bool Valid(entt::entity entity) const;
+    [[nodiscard]] DynamicPodStorage& Storage();
+    [[nodiscard]] RelationStore& Relations();
+    void Commit();
+    void ExcludeSystem(StrID id);
+    [[nodiscard]] bool HasSystem(StrID id) const;
+    [[nodiscard]] bool RegisterSystem(StrID id);
     const ModSaveStore* restored{};
 
     std::vector<LuauNamedEvent> events;
@@ -33,15 +33,15 @@ private:
         Vec3 position{};
     };
 
-    entt::registry& entities();
+    entt::registry& Entities();
 
-    SimWorld& world_;
-    Opt<entt::registry> entities_;
-    Opt<DynamicPodStorage> storage_;
-    Opt<RelationStore> relations_;
-    std::vector<Edit> edits_;
-    std::vector<StrID> removed_;
-    std::vector<StrID> added_;
+    SimWorld& m_world;
+    Opt<entt::registry> m_entities;
+    Opt<DynamicPodStorage> m_storage;
+    Opt<RelationStore> m_relations;
+    std::vector<Edit> m_edits;
+    std::vector<StrID> m_removed;
+    std::vector<StrID> m_added;
 };
 
 } // namespace sim

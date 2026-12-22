@@ -9,16 +9,16 @@
 namespace properties {
 using Random = core::Xoshiro256PlusPlus;
 
-inline void check(bool passed, std::string_view property,
+inline void Check(bool passed, std::string_view property,
                   std::source_location where = std::source_location::current()) {
     if (!passed)
         throw std::runtime_error(std::string(where.file_name()) + ":" + std::to_string(where.line()) + ": " +
                                  std::string(property));
 }
 
-void check_gameplay(Random&);
-void check_vfs(Random&);
-void check_emi(Random&);
-void check_packs(Random&);
-void check_world(Random&);
+void CheckGameplay(Random&);
+void CheckVfs(Random&);
+void CheckEmi(Random&);
+void CheckPacks(Random&);
+void CheckWorld(Random&);
 } // namespace properties

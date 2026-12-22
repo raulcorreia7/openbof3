@@ -10,7 +10,7 @@ namespace {
 constexpr f64 kMinAtbRatio = 0.0;
 constexpr f64 kMaxAtbRatio = 1.0;
 
-[[nodiscard]] ActorCardView build_actor_card(const entt::registry& reg, entt::entity entity, bool is_ally) {
+[[nodiscard]] ActorCardView BuildActorCard(const entt::registry& reg, entt::entity entity, bool is_ally) {
     ActorCardView card{};
     card.entity = entity;
     card.is_ally = is_ally;
@@ -31,7 +31,7 @@ constexpr f64 kMaxAtbRatio = 1.0;
     return card;
 }
 
-template <class Queue> [[nodiscard]] auto pop_front_intent(Queue& queue) {
+template <class Queue> [[nodiscard]] auto PopFrontIntent(Queue& queue) {
     using Value = typename Queue::value_type;
     if (queue.empty()) return Opt<Value>{std::nullopt};
     Value front = std::move(queue.front());
@@ -41,77 +41,77 @@ template <class Queue> [[nodiscard]] auto pop_front_intent(Queue& queue) {
 
 } // namespace
 
-void ClassicMenuUI::sync(const MenuViewModel& model) {
-    snapshot_ = model;
+void ClassicMenuUI::Sync(const MenuViewModel& model) {
+    m_snapshot = model;
 }
 
-Opt<MenuIntent> ClassicMenuUI::poll_menu_intent() {
-    return pop_front_intent(menu_queue_);
+Opt<MenuIntent> ClassicMenuUI::PollMenuIntent() {
+    return PopFrontIntent(m_menu_queue);
 }
 
-Opt<BattleIntent> ClassicMenuUI::poll_battle_intent() {
-    return pop_front_intent(battle_queue_);
+Opt<BattleIntent> ClassicMenuUI::PollBattleIntent() {
+    return PopFrontIntent(m_battle_queue);
 }
 
-void ClassicMenuUI::enqueue_menu_intent(MenuIntent intent) {
-    (void)menu_queue_.try_push_back(intent);
+void ClassicMenuUI::EnqueueMenuIntent(MenuIntent intent) {
+    (void)m_menu_queue.TryPushBack(intent);
 }
 
-void ClassicMenuUI::enqueue_battle_intent(BattleIntent intent) {
-    (void)battle_queue_.try_push_back(std::move(intent));
+void ClassicMenuUI::EnqueueBattleIntent(BattleIntent intent) {
+    (void)m_battle_queue.TryPushBack(std::move(intent));
 }
 
-Span<const ActorCardView> ClassicMenuUI::visible_party_page(usize page, usize page_size) const noexcept {
-    if (page_size == 0u || snapshot_.party_cards.empty()) return {};
+Span<const ActorCardView> ClassicMenuUI::VisiblePartyPage(usize page, usize page_size) const noexcept {
+    if (page_size == 0u || m_snapshot.party_cards.empty()) return {};
     const usize start = page * page_size;
-    if (start >= snapshot_.party_cards.size()) return {};
-    const usize count = std::min(page_size, snapshot_.party_cards.size() - start);
-    return {snapshot_.party_cards.data() + start, count};
+    if (start >= m_snapshot.party_cards.size()) return {};
+    const usize count = std::min(page_size, m_snapshot.party_cards.size() - start);
+    return {m_snapshot.party_cards.data() + start, count};
 }
 
-void ModernMenuUI::sync(const MenuViewModel& model) {
-    snapshot_ = model;
+void ModernMenuUI::Sync(const MenuViewModel& model) {
+    m_snapshot = model;
 }
 
-Opt<MenuIntent> ModernMenuUI::poll_menu_intent() {
-    return pop_front_intent(menu_queue_);
+Opt<MenuIntent> ModernMenuUI::PollMenuIntent() {
+    return PopFrontIntent(m_menu_queue);
 }
 
-Opt<BattleIntent> ModernMenuUI::poll_battle_intent() {
-    return pop_front_intent(battle_queue_);
+Opt<BattleIntent> ModernMenuUI::PollBattleIntent() {
+    return PopFrontIntent(m_battle_queue);
 }
 
-void ModernMenuUI::enqueue_menu_intent(MenuIntent intent) {
-    menu_queue_.push_back(intent);
+void ModernMenuUI::EnqueueMenuIntent(MenuIntent intent) {
+    m_menu_queue.push_back(intent);
 }
 
-void ModernMenuUI::enqueue_battle_intent(BattleIntent intent) {
-    battle_queue_.push_back(std::move(intent));
+void ModernMenuUI::EnqueueBattleIntent(BattleIntent intent) {
+    m_battle_queue.push_back(std::move(intent));
 }
 
-Span<const ActorCardView> ModernMenuUI::all_party_cards() const noexcept {
-    return {snapshot_.party_cards.data(), snapshot_.party_cards.size()};
+Span<const ActorCardView> ModernMenuUI::AllPartyCards() const noexcept {
+    return {m_snapshot.party_cards.data(), m_snapshot.party_cards.size()};
 }
 
-Span<const ActorCardView> ModernMenuUI::all_enemy_cards() const noexcept {
-    return {snapshot_.enemy_cards.data(), snapshot_.enemy_cards.size()};
+Span<const ActorCardView> ModernMenuUI::AllEnemyCards() const noexcept {
+    return {m_snapshot.enemy_cards.data(), m_snapshot.enemy_cards.size()};
 }
 
-MenuViewModel build_menu_view_model(const entt::registry& reg, const PartyRoster& roster, const Inventory* inventory) {
+MenuViewModel BuildMenuViewModel(const entt::registry& reg, const PartyRoster& roster, const Inventory* inventory) {
     MenuViewModel model{};
     if (const auto* ctx = reg.ctx().find<BattleContext>(); ctx != nullptr && ctx->rules != nullptr) {
-        model.active_ruleset = Str{ctx->rules->ruleset_name()};
+        model.active_ruleset = Str{ctx->rules->RulesetName()};
     }
 
     for (const entt::entity member : roster.active_members) {
         if (reg.valid(member)) {
-            model.party_cards.push_back(build_actor_card(reg, member, true));
+            model.party_cards.push_back(BuildActorCard(reg, member, true));
         }
     }
 
     const auto enemies = reg.view<const IsEnemy>();
     for (const entt::entity enemy : enemies) {
-        model.enemy_cards.push_back(build_actor_card(reg, enemy, false));
+        model.enemy_cards.push_back(BuildActorCard(reg, enemy, false));
     }
 
     if (inventory != nullptr) {

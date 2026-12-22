@@ -27,10 +27,10 @@ void operator delete(void* ptr, usize) noexcept {
 
 namespace fixtures {
 
-AllocationCounter::AllocationCounter() noexcept : baseline_(allocations.load(std::memory_order_relaxed)) {}
+AllocationCounter::AllocationCounter() noexcept : m_baseline(allocations.load(std::memory_order_relaxed)) {}
 
-u64 AllocationCounter::finish() const noexcept {
-    return allocations.load(std::memory_order_relaxed) - baseline_;
+u64 AllocationCounter::Finish() const noexcept {
+    return allocations.load(std::memory_order_relaxed) - m_baseline;
 }
 
 } // namespace fixtures

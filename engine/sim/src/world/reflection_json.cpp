@@ -7,7 +7,7 @@ namespace sim {
 
 namespace {
 
-[[nodiscard]] Str bytes_to_hex(ByteSpan bytes) {
+[[nodiscard]] Str BytesToHex(ByteSpan bytes) {
     static constexpr char kHex[] = "0123456789abcdef";
     Str out;
     out.reserve(bytes.size() * 2);
@@ -19,13 +19,13 @@ namespace {
     return out;
 }
 
-template <class T> void write_json_scalar(json::Writer& writer, const byte* ptr) {
+template <class T> void WriteJsonScalar(json::Writer& writer, const byte* ptr) {
     T v{};
     std::memcpy(&v, ptr, sizeof(v));
     writer.value(v);
 }
 
-void serialize_scalar_field(json::Writer& writer, FieldKind kind, const byte* ptr) {
+void SerializeScalarField(json::Writer& writer, FieldKind kind, const byte* ptr) {
     switch (kind) {
     case FieldKind::Bool: {
         u8 v = 0;
@@ -34,24 +34,24 @@ void serialize_scalar_field(json::Writer& writer, FieldKind kind, const byte* pt
         return;
     }
     case FieldKind::I32:
-        write_json_scalar<i32>(writer, ptr);
+        WriteJsonScalar<i32>(writer, ptr);
         return;
     case FieldKind::I64:
-        write_json_scalar<i64>(writer, ptr);
+        WriteJsonScalar<i64>(writer, ptr);
         return;
     case FieldKind::U32:
-        write_json_scalar<u32>(writer, ptr);
+        WriteJsonScalar<u32>(writer, ptr);
         return;
     case FieldKind::U64:
     case FieldKind::StrID:
     case FieldKind::TextID:
-        write_json_scalar<u64>(writer, ptr);
+        WriteJsonScalar<u64>(writer, ptr);
         return;
     case FieldKind::F32:
-        write_json_scalar<f32>(writer, ptr);
+        WriteJsonScalar<f32>(writer, ptr);
         return;
     case FieldKind::F64:
-        write_json_scalar<f64>(writer, ptr);
+        WriteJsonScalar<f64>(writer, ptr);
         return;
     case FieldKind::Entity:
     case FieldKind::Vec3:
@@ -61,7 +61,7 @@ void serialize_scalar_field(json::Writer& writer, FieldKind kind, const byte* pt
     }
 }
 
-void serialize_field_value(json::Writer& writer, const FieldDesc& f, const byte* ptr) {
+void SerializeFieldValue(json::Writer& writer, const FieldDesc& f, const byte* ptr) {
     switch (f.kind) {
     case FieldKind::Entity: {
         entt::entity e = entt::null;
@@ -72,39 +72,39 @@ void serialize_field_value(json::Writer& writer, const FieldDesc& f, const byte*
     case FieldKind::Vec3: {
         Vec3 v{};
         std::memcpy(&v, ptr, sizeof(v));
-        writer.begin_array().value(v.x).value(v.y).value(v.z).end_array();
+        writer.BeginArray().value(v.x).value(v.y).value(v.z).EndArray();
         return;
     }
     case FieldKind::Quat: {
         Quat q{};
         std::memcpy(&q, ptr, sizeof(q));
-        writer.begin_array().value(q.w).value(q.x).value(q.y).value(q.z).end_array();
+        writer.BeginArray().value(q.w).value(q.x).value(q.y).value(q.z).EndArray();
         return;
     }
     case FieldKind::Bytes:
-        writer.value(bytes_to_hex(ByteSpan{ptr, f.size}));
+        writer.value(BytesToHex(ByteSpan{ptr, f.size}));
         return;
     default:
-        serialize_scalar_field(writer, f.kind, ptr);
+        SerializeScalarField(writer, f.kind, ptr);
         return;
     }
 }
 
 } // namespace
 
-Str ReflectionCatalog::serialize_json(const SchemaDesc& schema, const void* instance) {
+Str ReflectionCatalog::SerializeJson(const SchemaDesc& schema, const void* instance) {
     if (instance == nullptr) return "{}";
     json::Writer writer;
-    writer.begin_object();
+    writer.BeginObject();
     const auto* raw = static_cast<const byte*>(instance);
 
     for (const FieldDesc& f : schema.fields) {
         if (f.offset > schema.size || f.size > schema.size - f.offset) continue;
-        writer.key(f.name);
-        serialize_field_value(writer, f, raw + f.offset);
+        writer.Key(f.name);
+        SerializeFieldValue(writer, f, raw + f.offset);
     }
-    writer.end_object();
-    return writer.take();
+    writer.EndObject();
+    return writer.Take();
 }
 
 } // namespace sim

@@ -50,50 +50,49 @@ public:
     TwoStageModLoader& operator=(const TwoStageModLoader&) = delete;
 
     // Stage 0: Resolve dependencies, SDK API compatibility, conflicts, and TotalConversion replacements.
-    [[nodiscard]] Expected<PackPlan, ModLoadError> plan_mods(std::vector<ModPackage> packages,
-                                                             io::version sdk_version = {1, 0, 0},
-                                                             io::package_order order = io::package_order::by_level);
+    [[nodiscard]] Expected<PackPlan, ModLoadError> PlanMods(std::vector<ModPackage> packages,
+                                                            io::Version sdk_version = {1, 0, 0},
+                                                            io::PackageOrder order = io::PackageOrder::ByLevel);
 
     // Stage 1: Load data/*.toml + locales/*.toml, run data -> data-updates -> data-final-fixes, validate & freeze.
-    [[nodiscard]] Expected<Stage1Report, ModLoadError> run_stage1_data();
+    [[nodiscard]] Expected<Stage1Report, ModLoadError> RunStage1Data();
 
     // Stage 2: Run control.luau per mod in topological order against frozen prototypes.
-    [[nodiscard]] Expected<Stage2Report, ModLoadError>
-    run_stage2_control(const sim::ControlActivation& activation = {});
+    [[nodiscard]] Expected<Stage2Report, ModLoadError> RunStage2Control(const sim::ControlActivation& activation = {});
 
     // Full convenience pipeline: Stage 0 -> Stage 1 -> Stage 2.
-    [[nodiscard]] Expected<ModLoadReport, ModLoadError> load_all(std::vector<ModPackage> packages,
-                                                                 io::version sdk_version = {1, 0, 0},
-                                                                 io::package_order order = io::package_order::by_level);
+    [[nodiscard]] Expected<ModLoadReport, ModLoadError> LoadAll(std::vector<ModPackage> packages,
+                                                                io::Version sdk_version = {1, 0, 0},
+                                                                io::PackageOrder order = io::PackageOrder::ByLevel);
 
     // Live Stage 2 hot-reload for a single mod: preserves frozen PrototypeRegistry and isolated mod saves.
-    [[nodiscard]] Expected<void, ModLoadError> reload_control(StrView mod_id, StrView new_control_source);
+    [[nodiscard]] Expected<void, ModLoadError> ReloadControl(StrView mod_id, StrView new_control_source);
 
-    void reset();
+    void Reset();
 
-    [[nodiscard]] ModLoaderStage stage() const noexcept { return stage_; }
-    [[nodiscard]] const PackPlan& plan() const noexcept { return plan_; }
-    [[nodiscard]] PrototypeRegistry& prototypes() noexcept { return prototypes_; }
-    [[nodiscard]] const PrototypeRegistry& prototypes() const noexcept { return prototypes_; }
-    [[nodiscard]] HookRegistry& hooks() noexcept { return hooks_; }
-    [[nodiscard]] const HookRegistry& hooks() const noexcept { return hooks_; }
-    [[nodiscard]] TriggerRegistry& triggers() noexcept { return triggers_; }
-    [[nodiscard]] const TriggerRegistry& triggers() const noexcept { return triggers_; }
-    [[nodiscard]] sim::LuauHost& luau() noexcept { return luau_; }
-    [[nodiscard]] const sim::LuauHost& luau() const noexcept { return luau_; }
-    [[nodiscard]] Opt<StrView> merged_locale(StrView locale_key) const noexcept;
+    [[nodiscard]] ModLoaderStage Stage() const noexcept { return m_stage; }
+    [[nodiscard]] const PackPlan& Plan() const noexcept { return m_plan; }
+    [[nodiscard]] PrototypeRegistry& Prototypes() noexcept { return m_prototypes; }
+    [[nodiscard]] const PrototypeRegistry& Prototypes() const noexcept { return m_prototypes; }
+    [[nodiscard]] HookRegistry& Hooks() noexcept { return m_hooks; }
+    [[nodiscard]] const HookRegistry& Hooks() const noexcept { return m_hooks; }
+    [[nodiscard]] TriggerRegistry& Triggers() noexcept { return m_triggers; }
+    [[nodiscard]] const TriggerRegistry& Triggers() const noexcept { return m_triggers; }
+    [[nodiscard]] sim::LuauHost& Luau() noexcept { return m_luau; }
+    [[nodiscard]] const sim::LuauHost& Luau() const noexcept { return m_luau; }
+    [[nodiscard]] Opt<StrView> MergedLocale(StrView locale_key) const noexcept;
 
 private:
-    sim::LuauQuotas quotas_;
-    sim::LuauHost luau_;
-    PrototypeRegistry prototypes_;
-    HookRegistry hooks_;
-    TriggerRegistry triggers_;
+    sim::LuauQuotas m_quotas;
+    sim::LuauHost m_luau;
+    PrototypeRegistry m_prototypes;
+    HookRegistry m_hooks;
+    TriggerRegistry m_triggers;
 
-    ModLoaderStage stage_ = ModLoaderStage::Idle;
-    PackPlan plan_{};
-    std::vector<ModPackage> ordered_packages_;
-    ankerl::unordered_dense::map<Str, Str> merged_locales_;
+    ModLoaderStage m_stage = ModLoaderStage::Idle;
+    PackPlan m_plan{};
+    std::vector<ModPackage> m_ordered_packages;
+    ankerl::unordered_dense::map<Str, Str> m_merged_locales;
 };
 
 } // namespace openbof::modding

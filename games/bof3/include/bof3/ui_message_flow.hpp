@@ -39,56 +39,56 @@ inline constexpr usize kBoxEndStepHandlerCount = 2u;
 
 using CallbackFn = void (*)(void);
 
-[[nodiscard]] inline u16 read_u16(const u8* ptr) noexcept {
+[[nodiscard]] inline u16 ReadU16(const u8* ptr) noexcept {
     u16 value = 0u;
     std::memcpy(&value, ptr, sizeof(value));
     return value;
 }
 
-inline void write_u16(u8* ptr, u16 value) noexcept {
+inline void WriteU16(u8* ptr, u16 value) noexcept {
     std::memcpy(ptr, &value, sizeof(value));
 }
 
 // Snapshots the selected entry before invoking it (safe against handler-table mutation).
-template <usize N> inline void dispatch_from_table(const std::array<CallbackFn, N>& handlers, isize index) {
+template <usize N> inline void DispatchFromTable(const std::array<CallbackFn, N>& handlers, isize index) {
     const CallbackFn fn = handlers[static_cast<usize>(index)];
     fn();
 }
 
-inline void dispatch_choice_mode(const std::array<CallbackFn, kChoiceModeHandlerCount>& handlers,
-                                 const u8* message_state) {
-    dispatch_from_table(handlers, static_cast<isize>(message_state[kMessageChoiceModeOffset]));
+inline void DispatchChoiceMode(const std::array<CallbackFn, kChoiceModeHandlerCount>& handlers,
+                               const u8* message_state) {
+    DispatchFromTable(handlers, static_cast<isize>(message_state[kMessageChoiceModeOffset]));
 }
 
-inline void dispatch_step(const std::array<CallbackFn, kStepHandlerCount>& handlers, const u8* message_state) {
+inline void DispatchStep(const std::array<CallbackFn, kStepHandlerCount>& handlers, const u8* message_state) {
     const auto index = static_cast<isize>(static_cast<i32>(message_state[kMessageWindowStepIdOffset]) -
                                           static_cast<i32>(kMessageStepIdBase));
-    dispatch_from_table(handlers, index);
+    DispatchFromTable(handlers, index);
 }
 
-inline void run_choice(const std::array<CallbackFn, kChoiceStateStepHandlerCount>& handlers, const u8* message_state) {
-    dispatch_from_table(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
+inline void RunChoice(const std::array<CallbackFn, kChoiceStateStepHandlerCount>& handlers, const u8* message_state) {
+    DispatchFromTable(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
 }
 
-inline void run_scroll_choice(const std::array<CallbackFn, kScrollStateStepHandlerCount>& handlers,
-                              const u8* message_state) {
-    dispatch_from_table(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
+inline void RunScrollChoice(const std::array<CallbackFn, kScrollStateStepHandlerCount>& handlers,
+                            const u8* message_state) {
+    DispatchFromTable(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
 }
 
-inline void run_box_end(CallbackFn tick_box_end, CallbackFn confirm_when_closed, const u8* message_state) {
+inline void RunBoxEnd(CallbackFn tick_box_end, CallbackFn confirm_when_closed, const u8* message_state) {
     const std::array<CallbackFn, kBoxEndStepHandlerCount> handlers{tick_box_end, confirm_when_closed};
-    dispatch_from_table(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
+    DispatchFromTable(handlers, static_cast<isize>(message_state[kMessageStepByteOffset]));
 }
 
 // Steps message_state.step once the choice panel task reaches state 2 (open).
-inline void wait_choice_open(const u8* panel_tasks, u8* message_state) noexcept {
+inline void WaitChoiceOpen(const u8* panel_tasks, u8* message_state) noexcept {
     if (panel_tasks[kChoicePanelStateOffset] == kPanelStateOpen) {
         message_state[kMessageStepByteOffset] = static_cast<u8>(message_state[kMessageStepByteOffset] + 1u);
     }
 }
 
 // Steps message_state.step once the choice panel is open (2) and the message panel is closed (4).
-inline void wait_choice_ready(const u8* panel_tasks, u8* message_state) noexcept {
+inline void WaitChoiceReady(const u8* panel_tasks, u8* message_state) noexcept {
     if (panel_tasks[kChoicePanelStateOffset] == kPanelStateOpen &&
         panel_tasks[kMessagePanelStateOffset] == kPanelStateClosed) {
         message_state[kMessageStepByteOffset] = static_cast<u8>(message_state[kMessageStepByteOffset] + 1u);
@@ -96,39 +96,39 @@ inline void wait_choice_ready(const u8* panel_tasks, u8* message_state) noexcept
 }
 
 // Once the choice panel is closed (4), finishes the message if no request is pending, else steps on.
-inline void wait_choice_closed(const u8* panel_tasks, u8* message_state) noexcept {
+inline void WaitChoiceClosed(const u8* panel_tasks, u8* message_state) noexcept {
     if (panel_tasks[kChoicePanelStateOffset] != kPanelStateClosed) {
         return;
     }
-    if (read_u16(message_state + kMessageRequestOffset) == kMessageNone) {
+    if (ReadU16(message_state + kMessageRequestOffset) == kMessageNone) {
         message_state[kMessageStateByteOffset] = 2u;
         message_state[kMessageStepByteOffset] = 0u;
-        const u16 flags = static_cast<u16>(read_u16(message_state + kMessageFlagsOffset) | kFrontendFlagModeLatch);
-        write_u16(message_state + kMessageFlagsOffset, flags);
+        const u16 flags = static_cast<u16>(ReadU16(message_state + kMessageFlagsOffset) | kFrontendFlagModeLatch);
+        WriteU16(message_state + kMessageFlagsOffset, flags);
         return;
     }
     message_state[kMessageStepByteOffset] = static_cast<u8>(message_state[kMessageStepByteOffset] + 1u);
 }
 
 // When message panel is open (2), resets count to 0x10, calls start_request, then toggles selection flag.
-inline void restart_request(const u8* panel_tasks, u8* message_state, CallbackFn start_request) {
+inline void RestartRequest(const u8* panel_tasks, u8* message_state, CallbackFn start_request) {
     if (panel_tasks[kMessagePanelStateOffset] != kPanelStateOpen) {
         return;
     }
     message_state[kMessageCountOffset] = kMessageRestartCount;
     start_request();
-    const u16 flags = static_cast<u16>(read_u16(message_state + kMessageFlagsOffset) ^ kFrontendFlagSelection);
-    write_u16(message_state + kMessageFlagsOffset, flags);
+    const u16 flags = static_cast<u16>(ReadU16(message_state + kMessageFlagsOffset) ^ kFrontendFlagSelection);
+    WriteU16(message_state + kMessageFlagsOffset, flags);
 }
 
 // When message panel is open (2), clears step and toggles the selection flag.
-inline void toggle_choice_window(const u8* panel_tasks, u8* message_state) noexcept {
+inline void ToggleChoiceWindow(const u8* panel_tasks, u8* message_state) noexcept {
     if (panel_tasks[kMessagePanelStateOffset] != kPanelStateOpen) {
         return;
     }
     message_state[kMessageStepByteOffset] = 0u;
-    const u16 flags = static_cast<u16>(read_u16(message_state + kMessageFlagsOffset) ^ kFrontendFlagSelection);
-    write_u16(message_state + kMessageFlagsOffset, flags);
+    const u16 flags = static_cast<u16>(ReadU16(message_state + kMessageFlagsOffset) ^ kFrontendFlagSelection);
+    WriteU16(message_state + kMessageFlagsOffset, flags);
 }
 
 } // namespace bof3::message_flow

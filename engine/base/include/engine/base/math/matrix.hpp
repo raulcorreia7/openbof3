@@ -27,48 +27,48 @@ static_assert(sizeof(Mat4) == 64 && std::is_trivially_copyable_v<Mat4>);
 
 namespace math {
 
-[[nodiscard]] constexpr Vec3 mul(const Mat3& m, const Vec3& v) noexcept {
+[[nodiscard]] constexpr Vec3 Mul(const Mat3& m, const Vec3& v) noexcept {
     return m * v;
 }
 
-[[nodiscard]] constexpr Mat3 mul(const Mat3& a, const Mat3& b) noexcept {
+[[nodiscard]] constexpr Mat3 Mul(const Mat3& a, const Mat3& b) noexcept {
     return a * b;
 }
 
-[[nodiscard]] constexpr Vec4 mul(const Mat4& m, const Vec4& v) noexcept {
+[[nodiscard]] constexpr Vec4 Mul(const Mat4& m, const Vec4& v) noexcept {
     return m * v;
 }
 
-[[nodiscard]] constexpr Mat4 mul(const Mat4& a, const Mat4& b) noexcept {
+[[nodiscard]] constexpr Mat4 Mul(const Mat4& a, const Mat4& b) noexcept {
     return a * b;
 }
 
-[[nodiscard]] constexpr Mat3 transpose(const Mat3& m) noexcept {
+[[nodiscard]] constexpr Mat3 Transpose(const Mat3& m) noexcept {
     return glm::transpose(m);
 }
 
-[[nodiscard]] constexpr Mat4 transpose(const Mat4& m) noexcept {
+[[nodiscard]] constexpr Mat4 Transpose(const Mat4& m) noexcept {
     return glm::transpose(m);
 }
 
-[[nodiscard]] constexpr f32 det(const Mat3& m) noexcept {
+[[nodiscard]] constexpr f32 Det(const Mat3& m) noexcept {
     return glm::determinant(m);
 }
 
-[[nodiscard]] constexpr f32 det(const Mat4& m) noexcept {
+[[nodiscard]] constexpr f32 Det(const Mat4& m) noexcept {
     return glm::determinant(m);
 }
 
-[[nodiscard]] constexpr Mat3 inverse(const Mat3& m) noexcept {
+[[nodiscard]] constexpr Mat3 Inverse(const Mat3& m) noexcept {
     return glm::inverse(m);
 }
 
-[[nodiscard]] constexpr Mat4 inverse(const Mat4& m) noexcept {
+[[nodiscard]] constexpr Mat4 Inverse(const Mat4& m) noexcept {
     return glm::inverse(m);
 }
 
 // Fast inverse for orthonormal rotation + translation matrices (no scale/shear).
-[[nodiscard]] constexpr Mat4 inverse_rigid(const Mat4& m) noexcept {
+[[nodiscard]] constexpr Mat4 InverseRigid(const Mat4& m) noexcept {
     const Vec4 c0{m[0].x, m[1].x, m[2].x, 0.0f};
     const Vec4 c1{m[0].y, m[1].y, m[2].y, 0.0f};
     const Vec4 c2{m[0].z, m[1].z, m[2].z, 0.0f};
@@ -83,8 +83,8 @@ namespace math {
 }
 
 // Direct 0-matmul TRS composition (T * R * S).
-[[nodiscard]] inline Mat4 compose_trs(const Vec3& pos, const Quat& rot, const Vec3& scale_vec) noexcept {
-    const Quat q = normalize(rot);
+[[nodiscard]] inline Mat4 ComposeTrs(const Vec3& pos, const Quat& rot, const Vec3& scale_vec) noexcept {
+    const Quat q = Normalize(rot);
     const f32 xx = q.x * q.x;
     const f32 yy = q.y * q.y;
     const f32 zz = q.z * q.z;
@@ -117,49 +117,49 @@ namespace math {
     };
 }
 
-[[nodiscard]] constexpr Mat4 translate(const Vec3& pos) noexcept {
+[[nodiscard]] constexpr Mat4 Translate(const Vec3& pos) noexcept {
     return glm::translate(Mat4{1.0f}, pos);
 }
 
-[[nodiscard]] constexpr Mat4 scale(const Vec3& s) noexcept {
+[[nodiscard]] constexpr Mat4 Scale(const Vec3& s) noexcept {
     return glm::scale(Mat4{1.0f}, s);
 }
 
-[[nodiscard]] inline Mat3 to_mat3(const Quat& rot) noexcept {
-    return glm::mat3_cast(normalize(rot));
+[[nodiscard]] inline Mat3 ToMat3(const Quat& rot) noexcept {
+    return glm::mat3_cast(Normalize(rot));
 }
 
-[[nodiscard]] inline Mat4 to_mat4(const Quat& rot) noexcept {
-    return glm::mat4_cast(normalize(rot));
+[[nodiscard]] inline Mat4 ToMat4(const Quat& rot) noexcept {
+    return glm::mat4_cast(Normalize(rot));
 }
 
-[[nodiscard]] constexpr Mat3 to_mat3(const Mat4& m) noexcept {
+[[nodiscard]] constexpr Mat3 ToMat3(const Mat4& m) noexcept {
     return Mat3{m};
 }
 
-[[nodiscard]] constexpr Mat4 to_mat4(const Mat3& m) noexcept {
+[[nodiscard]] constexpr Mat4 ToMat4(const Mat3& m) noexcept {
     return Mat4{m};
 }
 
-[[nodiscard]] inline Mat4 look_at(const Vec3& eye, const Vec3& center, const Vec3& up) noexcept {
+[[nodiscard]] inline Mat4 LookAt(const Vec3& eye, const Vec3& center, const Vec3& up) noexcept {
     return glm::lookAtRH(eye, center, up);
 }
 
-[[nodiscard]] inline Mat4 perspective_zo(f32 fov_y_rad, f32 aspect, f32 z_near, f32 z_far) noexcept {
+[[nodiscard]] inline Mat4 PerspectiveZo(f32 fov_y_rad, f32 aspect, f32 z_near, f32 z_far) noexcept {
     const f32 safe_aspect = aspect > 0.0f ? aspect : 1.0f;
     return glm::perspectiveRH_ZO(fov_y_rad, safe_aspect, z_near, z_far);
 }
 
-[[nodiscard]] constexpr Mat4 ortho_zo(f32 left, f32 right, f32 bottom, f32 top, f32 z_near, f32 z_far) noexcept {
+[[nodiscard]] constexpr Mat4 OrthoZo(f32 left, f32 right, f32 bottom, f32 top, f32 z_near, f32 z_far) noexcept {
     return glm::orthoRH_ZO(left, right, bottom, top, z_near, z_far);
 }
 
-[[nodiscard]] constexpr Vec3 transform_point(const Mat4& m, const Vec3& p) noexcept {
+[[nodiscard]] constexpr Vec3 TransformPoint(const Mat4& m, const Vec3& p) noexcept {
     const Vec4 r = m * Vec4{p, 1.0f};
     return Vec3{r.x, r.y, r.z};
 }
 
-[[nodiscard]] constexpr Vec3 transform_dir(const Mat4& m, const Vec3& d) noexcept {
+[[nodiscard]] constexpr Vec3 TransformDir(const Mat4& m, const Vec3& d) noexcept {
     const Vec4 r = m * Vec4{d, 0.0f};
     return Vec3{r.x, r.y, r.z};
 }

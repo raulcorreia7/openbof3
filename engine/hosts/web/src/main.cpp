@@ -26,7 +26,7 @@ constexpr float kFixedDt = 1.0f / 60.0f;
 struct WebRuntime {
     std::unique_ptr<rhi::Device> device;
     rhi::PipelineHandle clear_pso{};
-    io::vfs vfs;
+    io::Vfs vfs;
     sim::SimWorld world;
     sim::RewindBuffer rewind{kMaxRewindBytes};
     core::u32 width = kDefaultWidth;
@@ -48,32 +48,32 @@ bool is_archive_extension(const std::filesystem::path& path) {
 }
 
 void render_one_frame(WebRuntime& rt) {
-    if (!rt.device || !rt.device->is_ready()) return;
-    const auto cmd = rt.device->begin_command_list();
+    if (!rt.device || !rt.device->IsReady()) return;
+    const auto cmd = rt.device->BeginCommandList();
     const float phase = static_cast<float>(rt.ticks % 360u) * 0.0174532925f;
     rhi::RenderPassDesc pass{};
     pass.debug_name = "web_frame";
     pass.clear_color = true;
     pass.clear_value = core::Vec4{0.06f + 0.03f * std::sin(phase), 0.09f + 0.03f * std::sin(phase + 2.094f),
                                   0.16f + 0.04f * std::sin(phase + 4.188f), 1.0f};
-    rt.device->cmd_begin_pass(cmd, pass);
-    rt.device->cmd_set_viewport(
+    rt.device->CmdBeginPass(cmd, pass);
+    rt.device->CmdSetViewport(
         cmd, rhi::Viewport{0.0f, 0.0f, static_cast<float>(rt.width), static_cast<float>(rt.height), 0.0f, 1.0f});
-    if (rt.device->valid(rt.clear_pso)) {
-        rt.device->cmd_bind_pipeline(cmd, rt.clear_pso);
+    if (rt.device->Valid(rt.clear_pso)) {
+        rt.device->CmdBindPipeline(cmd, rt.clear_pso);
     }
-    rt.device->cmd_end_pass(cmd);
-    (void)rt.device->submit(cmd);
+    rt.device->CmdEndPass(cmd);
+    (void)rt.device->Submit(cmd);
 }
 
 void step_once(WebRuntime& rt) {
-    rt.world.tick(kFixedDt);
+    rt.world.Tick(kFixedDt);
     ++rt.ticks;
     if ((rt.ticks % 30u) == 0u || rt.ticks == 1u) {
-        const auto bin = sim::save_world_binary(rt.world.registry(), nullptr, nullptr);
+        const auto bin = sim::SaveWorldBinary(rt.world.Registry(), nullptr, nullptr);
         rt.snapshot_ok = !bin.bytes.empty();
         if (rt.snapshot_ok) {
-            (void)rt.rewind.push_frame(rt.ticks, core::ByteSpan{bin.bytes});
+            (void)rt.rewind.PushFrame(rt.ticks, core::ByteSpan{bin.bytes});
         }
     }
     render_one_frame(rt);
@@ -93,8 +93,7 @@ int openbof_web_init(core::u32 width, core::u32 height) {
     rt->height = height > 0u ? height : kDefaultHeight;
     rt->idbfs_mounted = web::mount_idbfs_saves();
     rt->device = std::make_unique<rhi::Device>();
-    rt->clear_pso =
-        rt->device->create_pipeline(rhi::PipelineDesc{core::StrID{"web.clear"}, 0x57454232ULL, "web_clear"});
+    rt->clear_pso = rt->device->CreatePipeline(rhi::PipelineDesc{core::StrID{"web.clear"}, 0x57454232ULL, "web_clear"});
     g_runtime = rt.release();
     return 1;
 }
@@ -103,30 +102,30 @@ int openbof_web_mount_pack_file(const char* vfs_path) {
     if (g_runtime == nullptr || vfs_path == nullptr || vfs_path[0] == '\0') {
         return 0;
     }
-    const std::filesystem::path fs_path = core::path_from_utf8(vfs_path);
+    const std::filesystem::path fs_path = core::PathFromUtf8(vfs_path);
     std::error_code ec;
     if (!std::filesystem::exists(fs_path, ec)) {
         g_runtime->last_error = std::string("pack path not found: ") + vfs_path;
         return 0;
     }
 
-    std::shared_ptr<const io::mount> mount;
+    std::shared_ptr<const io::Mount> mount;
     if (std::filesystem::is_directory(fs_path, ec)) {
-        auto dir_res = platform::make_directory_mount(fs_path);
+        auto dir_res = platform::MakeDirectoryMount(fs_path);
         if (!dir_res) {
             g_runtime->last_error = "failed to mount directory pack";
             return 0;
         }
         mount = std::move(*dir_res);
     } else if (is_archive_extension(fs_path)) {
-        auto zip_res = platform::make_zip_mount(fs_path);
+        auto zip_res = platform::MakeZipMount(fs_path);
         if (!zip_res) {
             g_runtime->last_error = "failed to mount archive pack";
             return 0;
         }
         mount = std::move(*zip_res);
     } else {
-        auto dir_res = platform::make_directory_mount(fs_path.parent_path());
+        auto dir_res = platform::MakeDirectoryMount(fs_path.parent_path());
         if (!dir_res) {
             g_runtime->last_error = "failed to mount parent directory for user file";
             return 0;
@@ -134,7 +133,7 @@ int openbof_web_mount_pack_file(const char* vfs_path) {
         mount = std::move(*dir_res);
     }
 
-    (void)g_runtime->vfs.add(std::move(mount), static_cast<core::i32>(100 + g_runtime->packs_mounted));
+    (void)g_runtime->vfs.Add(std::move(mount), static_cast<core::i32>(100 + g_runtime->packs_mounted));
     ++g_runtime->packs_mounted;
     g_runtime->last_error.clear();
     return 1;
@@ -163,36 +162,36 @@ const char* openbof_web_status_json() {
                "\"packs_mounted\":0,\"snapshot_ok\":false,\"rewind_frames\":0,"
                "\"idbfs_mounted\":false,\"last_error\":\"not initialized\"}";
     }
-    const core::usize entity_count = g_runtime->world.registry().storage<entt::entity>().free_list();
-    const core::StrView drv = g_runtime->device ? g_runtime->device->driver_name() : core::StrView{"none"};
+    const core::usize entity_count = g_runtime->world.Registry().storage<entt::entity>().free_list();
+    const core::StrView drv = g_runtime->device ? g_runtime->device->DriverName() : core::StrView{"none"};
     const bool gl_active = drv == "webgl2";
 
     core::json::Writer writer;
-    writer.begin_object()
-        .key("backend")
+    writer.BeginObject()
+        .Key("backend")
         .value("webgl2")
-        .key("driver")
+        .Key("driver")
         .value(drv)
-        .key("webgl_active")
+        .Key("webgl_active")
         .value(gl_active)
-        .key("ticks")
+        .Key("ticks")
         .value(g_runtime->ticks)
-        .key("entities")
+        .Key("entities")
         .value(entity_count)
-        .key("packs_mounted")
+        .Key("packs_mounted")
         .value(g_runtime->packs_mounted)
-        .key("input_mask")
+        .Key("input_mask")
         .value(g_runtime->input_mask)
-        .key("snapshot_ok")
+        .Key("snapshot_ok")
         .value(g_runtime->snapshot_ok)
-        .key("rewind_frames")
-        .value(g_runtime->rewind.frame_count())
-        .key("idbfs_mounted")
+        .Key("rewind_frames")
+        .value(g_runtime->rewind.FrameCount())
+        .Key("idbfs_mounted")
         .value(g_runtime->idbfs_mounted)
-        .key("last_error")
+        .Key("last_error")
         .value(core::StrView{g_runtime->last_error})
-        .end_object();
-    g_runtime->status_json = writer.take();
+        .EndObject();
+    g_runtime->status_json = writer.Take();
     return g_runtime->status_json.c_str();
 }
 

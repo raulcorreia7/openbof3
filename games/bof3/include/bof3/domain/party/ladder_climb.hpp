@@ -37,7 +37,7 @@ struct ClimbEffects {
     FollowerGuide (*follower_guide)();
 };
 
-[[nodiscard]] inline ClimbInput follower_action_step(const Rules& rule, FollowerGuide guide) noexcept {
+[[nodiscard]] inline ClimbInput FollowerActionStep(const Rules& rule, FollowerGuide guide) noexcept {
     if (guide.target_climbing) {
         const auto diff = static_cast<i64>(guide.self_height) - guide.target_height;
         const auto gap = diff < 0 ? -diff : diff;
@@ -47,11 +47,11 @@ struct ClimbEffects {
     return guide.target_height < guide.self_height ? ClimbInput::JumpOff : ClimbInput::Up;
 }
 
-inline void grab_step(Rules rule, const ClimbEffects& fx) {
+inline void GrabStep(Rules rule, const ClimbEffects& fx) {
     fx.request_anim(fx.facing() == Facing::West ? rule.grab_left_anim : rule.grab_right_anim);
 }
 
-inline void mount_approach_begin_step(const Rules& rule, const ClimbEffects& fx) {
+inline void MountApproachBeginStep(const Rules& rule, const ClimbEffects& fx) {
     const u32 base = fx.prepare_walk(fx.span() + 2u);
     const u32 total = fx.set_timer((base * 2u) * (fx.span() + 1u));
     (void)fx.set_counter(total >> 1u);
@@ -60,7 +60,7 @@ inline void mount_approach_begin_step(const Rules& rule, const ClimbEffects& fx)
     (void)fx.set_timer(fx.timer() - 1u);
 }
 
-inline bool mount_approach_step(Rules rule, const ClimbEffects& fx) {
+inline bool MountApproachStep(Rules rule, const ClimbEffects& fx) {
     const u32 frames = fx.timer();
     bool ended = false;
     if (frames != 0u) {
@@ -76,7 +76,7 @@ inline bool mount_approach_step(Rules rule, const ClimbEffects& fx) {
     return ended;
 }
 
-inline bool mount_turn_step(Rules rule, const ClimbEffects& fx) {
+inline bool MountTurnStep(Rules rule, const ClimbEffects& fx) {
     const u32 frames = fx.set_counter(fx.counter() - 1u);
     if (frames == 0u) {
         fx.request_anim(fx.facing() == Facing::East ? rule.dismount_left_anim : rule.dismount_right_anim);
@@ -91,13 +91,13 @@ inline bool mount_turn_step(Rules rule, const ClimbEffects& fx) {
     return false;
 }
 
-inline bool mount_turn_wait_step(Rules rule, const ClimbEffects& fx) {
+inline bool MountTurnWaitStep(Rules rule, const ClimbEffects& fx) {
     if (!fx.anim_step_once()) return false;
     fx.request_anim(fx.facing() == Facing::West ? rule.turn_left_anim : rule.turn_right_anim);
     return true;
 }
 
-inline bool mount_lower_step(Rules rule, const ClimbEffects& fx) {
+inline bool MountLowerStep(Rules rule, const ClimbEffects& fx) {
     const i32 z = fx.height();
     const i32 ground = fx.ahead_height();
     const i32 hold = fx.grip();
@@ -116,12 +116,12 @@ inline bool mount_lower_step(Rules rule, const ClimbEffects& fx) {
     return landed;
 }
 
-inline void dismount_begin_step(Rules rule, const ClimbEffects& fx) {
+inline void DismountBeginStep(Rules rule, const ClimbEffects& fx) {
     fx.clear_palette();
     fx.request_anim(fx.facing() == Facing::West ? rule.dismount_left_anim : rule.dismount_right_anim);
 }
 
-inline bool dismount_rise_step(Rules rule, const ClimbEffects& fx) {
+inline bool DismountRiseStep(Rules rule, const ClimbEffects& fx) {
     bool done = false;
     if (fx.height() < fx.ahead_height()) {
         (void)fx.shift_height(fx.rise_step());
@@ -135,7 +135,7 @@ inline bool dismount_rise_step(Rules rule, const ClimbEffects& fx) {
     return done;
 }
 
-inline bool dismount_exit_begin_step(const Rules& rule, const ClimbEffects& fx) {
+inline bool DismountExitBeginStep(const Rules& rule, const ClimbEffects& fx) {
     if (!fx.anim_step_once()) return false;
     const u32 base = fx.prepare_walk(fx.span() + 2u);
     const u32 total = fx.set_timer((base * 2u) * (fx.span() + 1u));
@@ -146,7 +146,7 @@ inline bool dismount_exit_begin_step(const Rules& rule, const ClimbEffects& fx) 
     return true;
 }
 
-inline bool dismount_exit_step(Rules, const ClimbEffects& fx) {
+inline bool DismountExitStep(Rules, const ClimbEffects& fx) {
     const u32 frames = fx.timer();
     if (frames == 0u) {
         fx.request_anim(static_cast<u32>(fx.facing()));
@@ -160,7 +160,7 @@ inline bool dismount_exit_step(Rules, const ClimbEffects& fx) {
     return false;
 }
 
-inline void climb_up_step(Rules rule, const ClimbEffects& fx) {
+inline void ClimbUpStep(Rules rule, const ClimbEffects& fx) {
     const i32 z = fx.shift_height(rule.step);
     const i32 ground = fx.ahead_height();
     const i32 hold = fx.grip();
@@ -168,7 +168,7 @@ inline void climb_up_step(Rules rule, const ClimbEffects& fx) {
     fx.anim_loop();
 }
 
-inline void climb_down_step(const Rules& rule, const ClimbEffects& fx) {
+inline void ClimbDownStep(const Rules& rule, const ClimbEffects& fx) {
     const i32 z = fx.shift_height(-rule.step);
     const i32 ground = fx.floor_height();
     if (z < ground) {
@@ -180,7 +180,7 @@ inline void climb_down_step(const Rules& rule, const ClimbEffects& fx) {
     fx.anim_loop();
 }
 
-inline void jump_off_step(Rules rule, const ClimbEffects& fx) {
+inline void JumpOffStep(Rules rule, const ClimbEffects& fx) {
     fx.flip_facing();
     fx.request_anim(fx.facing() == Facing::East ? rule.jump_right_anim : rule.jump_left_anim);
     fx.restore_palette();

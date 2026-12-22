@@ -15,19 +15,19 @@ struct SpriteRun {
 
 class PackedSprite {
 public:
-    const SpriteData& sprite() const& { return sprite_; }
-    std::span<const SpriteRun> runs() const { return runs_; }
+    const SpriteData& Sprite() const& { return m_sprite; }
+    std::span<const SpriteRun> Runs() const { return m_runs; }
 
 private:
     explicit PackedSprite(SpriteData sprite);
-    SpriteData sprite_;
-    std::vector<SpriteRun> runs_;
-    std::vector<std::byte> tail_;
-    friend PackedSprite parse_packed_sprite(std::span<const std::byte>);
-    friend std::vector<std::byte> encode_packed_sprite(const PackedSprite&);
+    SpriteData m_sprite;
+    std::vector<SpriteRun> m_runs;
+    std::vector<std::byte> m_tail;
+    friend PackedSprite ParsePackedSprite(std::span<const std::byte>);
+    friend std::vector<std::byte> EncodePackedSprite(const PackedSprite&);
 };
 
-PackedSprite parse_packed_sprite(std::span<const std::byte> input);
-std::vector<std::byte> encode_packed_sprite(const PackedSprite& sprite);
+PackedSprite ParsePackedSprite(std::span<const std::byte> input);
+std::vector<std::byte> EncodePackedSprite(const PackedSprite& sprite);
 
 } // namespace bof3::retail

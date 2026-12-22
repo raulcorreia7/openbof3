@@ -43,37 +43,37 @@ public:
     // publishes atomically. An empty selection disables the preview. Re-selecting
     // an active story (F6) keeps its cursor and named state; any failure keeps the
     // prior story, localized text and world untouched.
-    [[nodiscard]] std::expected<void, std::string> choose_pack(std::span<const DialoguePackLayer> layers,
-                                                               const DialoguePackSelection& selection,
-                                                               DialoguePackLimits limits = {});
+    [[nodiscard]] std::expected<void, std::string> ChoosePack(std::span<const DialoguePackLayer> layers,
+                                                              const DialoguePackSelection& selection,
+                                                              DialoguePackLimits limits = {});
     // Installs an already validated pack from CampaignData::prepare. Same atomicity
     // and active-story rules as choose_pack(layers, selection).
-    [[nodiscard]] std::expected<void, std::string> choose_pack(DialoguePack pack);
+    [[nodiscard]] std::expected<void, std::string> ChoosePack(DialoguePack pack);
     [[nodiscard]] std::expected<void, std::string> clear();
 
     // Applies an explicit Start request. Rejects a missing or different pack id
     // and an already open preview; dismiss first, then an explicit Start restarts.
-    [[nodiscard]] std::expected<void, std::string> request(const DialoguePreviewRequest& request);
+    [[nodiscard]] std::expected<void, std::string> Request(const DialoguePreviewRequest& request);
 
     // Consumes edge-triggered pad input only after Start. Idle ticks do not
     // resolve text or write dialogue effects into the world.
-    bool tick(const sim::InputSnapshot& input);
-    void render(sim::RenderFrameOutput& frame, std::span<const sim::RenderImage> art, f32 ratio) const;
+    bool Tick(const sim::InputSnapshot& input);
+    void Render(sim::RenderFrameOutput& frame, std::span<const sim::RenderImage> art, f32 ratio) const;
 
-    [[nodiscard]] bool loaded() const noexcept;
-    [[nodiscard]] bool started() const noexcept;
-    [[nodiscard]] bool presenting() const noexcept;
-    [[nodiscard]] bool accepts(const DialoguePack& pack) const noexcept;
-    [[nodiscard]] std::string_view pack_id() const noexcept;
-    [[nodiscard]] std::string_view locale() const noexcept;
-    [[nodiscard]] const DialogueFrame& frame() const noexcept;
-    [[nodiscard]] DialogueCursor cursor() const;
-    [[nodiscard]] DialogueStatus status() const noexcept;
-    [[nodiscard]] const DialogueSession& session() const noexcept;
+    [[nodiscard]] bool Loaded() const noexcept;
+    [[nodiscard]] bool Started() const noexcept;
+    [[nodiscard]] bool Presenting() const noexcept;
+    [[nodiscard]] bool Accepts(const DialoguePack& pack) const noexcept;
+    [[nodiscard]] std::string_view PackId() const noexcept;
+    [[nodiscard]] std::string_view Locale() const noexcept;
+    [[nodiscard]] const DialogueFrame& Frame() const noexcept;
+    [[nodiscard]] DialogueCursor Cursor() const;
+    [[nodiscard]] DialogueStatus Status() const noexcept;
+    [[nodiscard]] const DialogueSession& Session() const noexcept;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
 } // namespace bof3

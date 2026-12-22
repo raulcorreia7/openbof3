@@ -39,7 +39,7 @@ struct ModuleInstance {
     EngineEventSubHandle ping_sub = 0;
     EngineEventSubHandle query_sub = 0;
 
-    void on_internal_ping(const InternalPing& ev) {
+    void OnInternalPing(const InternalPing& ev) {
         score += static_cast<i64>(ev.amount) * 10;
         if (services != nullptr && services->emit_event != nullptr) {
             const PongPod pong{1u, score, ticks, 1};
@@ -50,14 +50,14 @@ struct ModuleInstance {
 
 std::unique_ptr<ModuleInstance> g_mod;
 
-void cb_on_ping(u64 event_type_id, const void* payload, usize payload_size, void*) {
+void CbOnPing(u64 event_type_id, const void* payload, usize payload_size, void*) {
     if (!g_mod || event_type_id != kEventPingId || payload == nullptr || payload_size != sizeof(PingPod)) return;
     PingPod pod{};
     std::memcpy(&pod, payload, sizeof(pod));
     g_mod->dispatcher.trigger<InternalPing>(InternalPing{pod.amount});
 }
 
-void cb_on_query_stats(u64 event_type_id, const void*, usize, void*) {
+void CbOnQueryStats(u64 event_type_id, const void*, usize, void*) {
     if (!g_mod || event_type_id != kEventQueryStatsId) return;
     StatsReportPod rep{};
     rep.entity_count = static_cast<u32>(g_mod->entities.size());
@@ -74,7 +74,7 @@ void cb_on_query_stats(u64 event_type_id, const void*, usize, void*) {
     g_mod->services->trigger_event(g_mod->services->host, kEventStatsReportId, &rep, sizeof(rep));
 }
 
-bool mod_on_load(const EngineServices* services, bool is_reload) {
+bool ModOnLoad(const EngineServices* services, bool is_reload) {
     if (!engine_validate_services_abi(services)) return false;
 
     // Exercise 5-tier frame/scene/TLSF allocators + telemetry strictly through flat C EngineServices.
@@ -95,9 +95,9 @@ bool mod_on_load(const EngineServices* services, bool is_reload) {
 
     g_mod = std::make_unique<ModuleInstance>();
     g_mod->services = services;
-    g_mod->dispatcher.sink<InternalPing>().connect<&ModuleInstance::on_internal_ping>(*g_mod);
-    g_mod->ping_sub = services->subscribe_event(services->host, kEventPingId, &cb_on_ping, nullptr);
-    g_mod->query_sub = services->subscribe_event(services->host, kEventQueryStatsId, &cb_on_query_stats, nullptr);
+    g_mod->dispatcher.sink<InternalPing>().connect<&ModuleInstance::OnInternalPing>(*g_mod);
+    g_mod->ping_sub = services->subscribe_event(services->host, kEventPingId, &CbOnPing, nullptr);
+    g_mod->query_sub = services->subscribe_event(services->host, kEventQueryStatsId, &CbOnQueryStats, nullptr);
 
     if (!is_reload) {
         g_mod->entities.reserve(kUnitCount);
@@ -111,7 +111,7 @@ bool mod_on_load(const EngineServices* services, bool is_reload) {
     return true;
 }
 
-void mod_on_unload(const EngineServices* services, bool) {
+void ModOnUnload(const EngineServices* services, bool) {
     if (services != nullptr && services->log_write != nullptr) {
         services->log_write(ENGINE_LOG_CHANNEL_GAME, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<u32>(__LINE__),
                             "test_module_v1 unloading");
@@ -123,7 +123,7 @@ void mod_on_unload(const EngineServices* services, bool) {
     g_mod.reset();
 }
 
-void mod_on_tick(const EngineServices*, double) {
+void ModOnTick(const EngineServices*, double) {
     if (!g_mod) return;
     ++g_mod->ticks;
     g_mod->score += 5;
@@ -132,7 +132,7 @@ void mod_on_tick(const EngineServices*, double) {
     }
 }
 
-bool mod_serialize_state(const EngineServices*, const EngineStateWriter* writer) {
+bool ModSerializeState(const EngineServices*, const EngineStateWriter* writer) {
     if (!g_mod || writer == nullptr || writer->write == nullptr) return false;
     SnapshotRev1 snap{};
     snap.magic = kStateMagic;
@@ -146,7 +146,7 @@ bool mod_serialize_state(const EngineServices*, const EngineStateWriter* writer)
     return writer->write(writer->ctx, 1u, &snap, sizeof(snap));
 }
 
-bool mod_deserialize_state(const EngineServices*, const EngineStateView* state) {
+bool ModDeserializeState(const EngineServices*, const EngineStateView* state) {
     if (!g_mod || state == nullptr || state->data == nullptr || state->schema_version != 1u ||
         state->size != sizeof(SnapshotRev1)) {
         return false;
@@ -174,13 +174,13 @@ const GameModuleApi kModuleApi{
     ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER,
     "contract.module.rev1",
     "1.0.0",
-    &mod_on_load,
+    &ModOnLoad,
     nullptr,
-    &mod_on_unload,
-    &mod_on_tick,
+    &ModOnUnload,
+    &ModOnTick,
     nullptr,
-    &mod_serialize_state,
-    &mod_deserialize_state,
+    &ModSerializeState,
+    &ModDeserializeState,
 };
 
 } // namespace

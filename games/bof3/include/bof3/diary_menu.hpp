@@ -85,7 +85,7 @@ struct DiaryMenu {
         }
     };
 
-    [[nodiscard]] bool valid() const noexcept { return slot && select && answer && write && report; }
+    [[nodiscard]] bool Valid() const noexcept { return slot && select && answer && write && report; }
 };
 
 } // namespace bof3

@@ -2,23 +2,23 @@
 
 namespace bof3::retail {
 
-using io::vfs;
-using io::vfs_error;
+using io::Vfs;
+using io::VfsError;
 
-std::expected<std::vector<std::byte>, vfs_error> read_asset(const vfs& files, std::string_view path, usize limit) {
-    auto source = files.open(path);
+std::expected<std::vector<std::byte>, VfsError> ReadAsset(const Vfs& files, std::string_view path, usize limit) {
+    auto source = files.Open(path);
     if (!source) return std::unexpected(source.error());
     auto size = (*source)->size();
     std::vector<std::byte> bytes;
-    if (size > limit || size > bytes.max_size()) return std::unexpected(vfs_error::too_large);
+    if (size > limit || size > bytes.max_size()) return std::unexpected(VfsError::TooLarge);
     bytes.resize(static_cast<usize>(size));
-    if (!io::read_exact(**source, 0, bytes)) return std::unexpected(vfs_error::io);
+    if (!io::ReadExact(**source, 0, bytes)) return std::unexpected(VfsError::Io);
     return bytes;
 }
 
-std::expected<std::any, vfs_error> decode_asset(const vfs& files, std::string_view path, usize limit,
-                                                const Format& format, u16 type, u32 address) {
-    auto bytes = read_asset(files, path, limit);
+std::expected<std::any, VfsError> DecodeAsset(const Vfs& files, std::string_view path, usize limit,
+                                              const Format& format, u16 type, u32 address) {
+    auto bytes = ReadAsset(files, path, limit);
     if (!bytes) return std::unexpected(bytes.error());
     return format.decode({*bytes, type, address});
 }

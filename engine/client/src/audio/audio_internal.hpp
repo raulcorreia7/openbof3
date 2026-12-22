@@ -10,7 +10,7 @@ namespace client::audio_detail {
 inline constexpr f32 kMinPanDistance = 1e-4f;
 
 // Projects a world-space offset onto the listener's stereo right axis in [-1, 1].
-[[nodiscard]] inline f32 compute_spatial_pan(Vec3 pos, Vec3 listener_pos, Vec3 listener_right) noexcept {
+[[nodiscard]] inline f32 ComputeSpatialPan(Vec3 pos, Vec3 listener_pos, Vec3 listener_right) noexcept {
     const Vec3 rel = pos - listener_pos;
     const f32 dist = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
     return dist > kMinPanDistance
@@ -19,7 +19,7 @@ inline constexpr f32 kMinPanDistance = 1e-4f;
                : 0.0f;
 }
 
-inline void advance_ramp_rt(f32& value, f32 target, f32 step, u32& ramp_frames) noexcept {
+inline void AdvanceRampRt(f32& value, f32 target, f32 step, u32& ramp_frames) noexcept {
     if (ramp_frames == 0u) return;
     --ramp_frames;
     value = (ramp_frames == 0u) ? target : (value + step);

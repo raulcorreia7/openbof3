@@ -15,62 +15,62 @@ using namespace openbof;
 using namespace openbof::modding;
 using namespace bof3;
 
-PackManifest make_manifest(StrView id) {
+PackManifest MakeManifest(StrView id) {
     const Str toml =
         "[pack]\nid = \"" + Str(id) + "\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"mod\"\n";
-    auto parsed = parse_pack_manifest(toml);
+    auto parsed = ParsePackManifest(toml);
     REQUIRE(parsed.has_value());
     return std::move(*parsed);
 }
 
-void start_mod(ModRuntime& runtime, StrView id, StrView control) {
+void StartMod(ModRuntime& runtime, StrView id, StrView control) {
     ModPackage package;
-    package.manifest = make_manifest(id);
+    package.manifest = MakeManifest(id);
     package.control_luau = Str(control);
-    auto planned = runtime.loader().plan_mods({std::move(package)});
+    auto planned = runtime.Loader().PlanMods({std::move(package)});
     REQUIRE_MESSAGE(planned.has_value(), (planned ? "" : planned.error().message.c_str()));
-    auto data = runtime.loader().run_stage1_data();
+    auto data = runtime.Loader().RunStage1Data();
     REQUIRE_MESSAGE(data.has_value(), (data ? "" : data.error().message.c_str()));
-    auto started = runtime.start_control();
+    auto started = runtime.StartControl();
     REQUIRE_MESSAGE(started.has_value(), (started ? "" : started.error().c_str()));
 }
 
 TEST_CASE("campaign_control: empty pipelines bypass modulation and unbind leaves foreign callbacks") {
     SimWorld world;
     ModRuntime runtime{world};
-    start_mod(runtime, "plain", R"luau(saves.set("ready", "yes"))luau");
+    StartMod(runtime, "plain", R"luau(saves.set("ready", "yes"))luau");
 
     CombatFormulas combat{};
     EncounterPacing encounters{};
-    bind_combat_modifier(runtime, combat);
-    bind_encounter_modifier(runtime, encounters);
-    CHECK(combat.normal_damage_modifier.active());
-    CHECK(encounters.distance_modifier.active());
-    CHECK(combat.normal_damage_modifier.modulate(37) == 37);
-    CHECK(combat.normal_damage_modifier.modulate(0) == 0);
-    CHECK(encounters.distance_modifier.modulate(1234u, true) == 1234u);
-    CHECK(encounters.distance_modifier.modulate(0u, false) == 0u);
+    BindCombatModifier(runtime, combat);
+    BindEncounterModifier(runtime, encounters);
+    CHECK(combat.normal_damage_modifier.Active());
+    CHECK(encounters.distance_modifier.Active());
+    CHECK(combat.normal_damage_modifier.Modulate(37) == 37);
+    CHECK(combat.normal_damage_modifier.Modulate(0) == 0);
+    CHECK(encounters.distance_modifier.Modulate(1234u, true) == 1234u);
+    CHECK(encounters.distance_modifier.Modulate(0u, false) == 0u);
 
-    unbind_combat_modifier(combat);
-    unbind_encounter_modifier(encounters);
-    CHECK_FALSE(combat.normal_damage_modifier.active());
-    CHECK_FALSE(encounters.distance_modifier.active());
-    CHECK(combat.normal_damage_modifier.modulate(9) == 9);
-    CHECK(encounters.distance_modifier.modulate(9u, true) == 9u);
+    UnbindCombatModifier(combat);
+    UnbindEncounterModifier(encounters);
+    CHECK_FALSE(combat.normal_damage_modifier.Active());
+    CHECK_FALSE(encounters.distance_modifier.Active());
+    CHECK(combat.normal_damage_modifier.Modulate(9) == 9);
+    CHECK(encounters.distance_modifier.Modulate(9u, true) == 9u);
 
     CombatFormulas custom{};
     custom.normal_damage_modifier.callbacks.final_damage = [](CombatDamageModifier::Context, i32 damage) noexcept {
         return damage + 1;
     };
-    unbind_combat_modifier(custom);
-    CHECK(custom.normal_damage_modifier.active());
-    CHECK(custom.normal_damage_modifier.modulate(4) == 5);
+    UnbindCombatModifier(custom);
+    CHECK(custom.normal_damage_modifier.Active());
+    CHECK(custom.normal_damage_modifier.Modulate(4) == 5);
 }
 
 TEST_CASE("campaign_control: typed damage and encounter pipelines expose documented fields and stages") {
     SimWorld world;
     ModRuntime runtime{world};
-    start_mod(runtime, "rules", R"luau(
+    StartMod(runtime, "rules", R"luau(
         rules.add("bof3.luau_damage_mod", "before_bonus", "before", 5, function(value, cancelled)
             return value + 10, cancelled
         end)
@@ -85,12 +85,12 @@ TEST_CASE("campaign_control: typed damage and encounter pipelines expose documen
     Str damage_tag;
     Str encounter_tag;
     f64 encounter_running = -1.0;
-    auto& damage_pipe = runtime.world().rules().get_or_create<LuauRuleContext>(StrID{CampaignRulePipelines::damage});
-    damage_pipe.add_rule("capture"_id, RuleStage::Resolve, 0,
-                         [&](LuauRuleContext& ctx, bool&) { damage_tag = ctx.tag; });
+    auto& damage_pipe = runtime.World().Rules().GetOrCreate<LuauRuleContext>(StrID{CampaignRulePipelines::kDamage});
+    damage_pipe.AddRule("capture"_id, RuleStage::Resolve, 0,
+                        [&](LuauRuleContext& ctx, bool&) { damage_tag = ctx.tag; });
     auto& encounter_pipe =
-        runtime.world().rules().get_or_create<LuauRuleContext>(StrID{CampaignRulePipelines::encounter_distance});
-    encounter_pipe.add_rule("capture"_id, RuleStage::Resolve, 0, [&](LuauRuleContext& ctx, bool&) {
+        runtime.World().Rules().GetOrCreate<LuauRuleContext>(StrID{CampaignRulePipelines::kEncounterDistance});
+    encounter_pipe.AddRule("capture"_id, RuleStage::Resolve, 0, [&](LuauRuleContext& ctx, bool&) {
         encounter_tag = ctx.tag;
         const auto it = ctx.params.find(Str{"running"});
         encounter_running = it != ctx.params.end() ? it->second : -1.0;
@@ -99,33 +99,33 @@ TEST_CASE("campaign_control: typed damage and encounter pipelines expose documen
     CombatFormulas combat{};
     EncounterPacing encounters{};
     CampaignControl control;
-    control.bind(runtime, combat, encounters);
-    REQUIRE(control.combat_bound());
-    REQUIRE(control.encounter_bound());
+    control.Bind(runtime, combat, encounters);
+    REQUIRE(control.CombatBound());
+    REQUIRE(control.EncounterBound());
 
-    CHECK(combat.normal_damage_modifier.modulate(100) == 220);
+    CHECK(combat.normal_damage_modifier.Modulate(100) == 220);
     CHECK(damage_tag == "damage");
 
-    CHECK(encounters.distance_modifier.modulate(123u, true) == 130u);
+    CHECK(encounters.distance_modifier.Modulate(123u, true) == 130u);
     CHECK(encounter_tag == "encounter");
     CHECK(encounter_running == 1.0);
-    CHECK(encounters.distance_modifier.modulate(10u, false) == 17u);
+    CHECK(encounters.distance_modifier.Modulate(10u, false) == 17u);
     CHECK(encounter_running == 0.0);
 
-    control.unbind_combat();
-    CHECK_FALSE(control.combat_bound());
-    CHECK_FALSE(combat.normal_damage_modifier.active());
-    CHECK(control.encounter_bound());
-    CHECK(encounters.distance_modifier.active());
-    control.unbind();
-    CHECK_FALSE(control.encounter_bound());
-    CHECK_FALSE(encounters.distance_modifier.active());
+    control.UnbindCombat();
+    CHECK_FALSE(control.CombatBound());
+    CHECK_FALSE(combat.normal_damage_modifier.Active());
+    CHECK(control.EncounterBound());
+    CHECK(encounters.distance_modifier.Active());
+    control.Unbind();
+    CHECK_FALSE(control.EncounterBound());
+    CHECK_FALSE(encounters.distance_modifier.Active());
 }
 
 TEST_CASE("campaign_control: script errors leave inputs intact, quarantine, and skip later calls") {
     SimWorld world;
     ModRuntime runtime{world};
-    start_mod(runtime, "errors", R"luau(
+    StartMod(runtime, "errors", R"luau(
         rules.add("bof3.luau_damage_mod", "throws", "after", 0, function(value, cancelled)
             error("damage exploded")
         end)
@@ -139,36 +139,36 @@ TEST_CASE("campaign_control: script errors leave inputs intact, quarantine, and 
 
     CombatFormulas combat{};
     EncounterPacing encounters{};
-    bind_combat_modifier(runtime, combat);
-    bind_encounter_modifier(runtime, encounters);
+    BindCombatModifier(runtime, combat);
+    BindEncounterModifier(runtime, encounters);
 
-    CHECK(combat.normal_damage_modifier.modulate(123) == 123);
-    auto first = runtime.take_rule_error();
+    CHECK(combat.normal_damage_modifier.Modulate(123) == 123);
+    auto first = runtime.TakeRuleError();
     REQUIRE(first.has_value());
     CHECK(first->message.contains("throws"));
-    auto second = runtime.take_rule_error();
+    auto second = runtime.TakeRuleError();
     REQUIRE(second.has_value());
     CHECK(second->message.contains("bad_type"));
-    CHECK_FALSE(runtime.take_rule_error().has_value());
+    CHECK_FALSE(runtime.TakeRuleError().has_value());
 
-    CHECK(combat.normal_damage_modifier.modulate(456) == 456);
-    CHECK_FALSE(runtime.take_rule_error().has_value());
+    CHECK(combat.normal_damage_modifier.Modulate(456) == 456);
+    CHECK_FALSE(runtime.TakeRuleError().has_value());
 
-    CHECK(encounters.distance_modifier.modulate(77u, true) == 77u);
-    auto bad_number = runtime.take_rule_error();
+    CHECK(encounters.distance_modifier.Modulate(77u, true) == 77u);
+    auto bad_number = runtime.TakeRuleError();
     REQUIRE(bad_number.has_value());
     CHECK(bad_number->message.contains("nan_value"));
-    CHECK(encounters.distance_modifier.modulate(88u, false) == 88u);
-    CHECK_FALSE(runtime.take_rule_error().has_value());
+    CHECK(encounters.distance_modifier.Modulate(88u, false) == 88u);
+    CHECK_FALSE(runtime.TakeRuleError().has_value());
 
-    unbind_combat_modifier(combat);
-    unbind_encounter_modifier(encounters);
+    UnbindCombatModifier(combat);
+    UnbindEncounterModifier(encounters);
 }
 
 TEST_CASE("campaign_control: results truncate and saturate, and reload keeps the previous rules on failure") {
     SimWorld world;
     ModRuntime runtime{world};
-    start_mod(runtime, "alpha", R"luau(
+    StartMod(runtime, "alpha", R"luau(
         rules.add("bof3.luau_damage_mod", "limits", "after", 0, function(value, cancelled)
             if value == 1 then return 1e30, cancelled end
             if value == 2 then return -1e30, cancelled end
@@ -187,22 +187,22 @@ TEST_CASE("campaign_control: results truncate and saturate, and reload keeps the
     CombatFormulas combat{};
     EncounterPacing encounters{};
     CampaignControl control;
-    control.bind(runtime, combat, encounters);
-    REQUIRE(control.combat_bound());
-    REQUIRE(control.encounter_bound());
+    control.Bind(runtime, combat, encounters);
+    REQUIRE(control.CombatBound());
+    REQUIRE(control.EncounterBound());
 
-    CHECK(combat.normal_damage_modifier.modulate(1) == std::numeric_limits<i32>::max());
-    CHECK(combat.normal_damage_modifier.modulate(2) == std::numeric_limits<i32>::min());
-    CHECK(combat.normal_damage_modifier.modulate(3) == 7);
-    CHECK(combat.normal_damage_modifier.modulate(4) == -7);
-    CHECK(combat.normal_damage_modifier.modulate(10) == 11);
+    CHECK(combat.normal_damage_modifier.Modulate(1) == std::numeric_limits<i32>::max());
+    CHECK(combat.normal_damage_modifier.Modulate(2) == std::numeric_limits<i32>::min());
+    CHECK(combat.normal_damage_modifier.Modulate(3) == 7);
+    CHECK(combat.normal_damage_modifier.Modulate(4) == -7);
+    CHECK(combat.normal_damage_modifier.Modulate(10) == 11);
 
-    CHECK(encounters.distance_modifier.modulate(1u, true) == std::numeric_limits<u32>::max());
-    CHECK(encounters.distance_modifier.modulate(2u, true) == 0u);
-    CHECK(encounters.distance_modifier.modulate(3u, false) == 12u);
-    CHECK(encounters.distance_modifier.modulate(10u, false) == 11u);
+    CHECK(encounters.distance_modifier.Modulate(1u, true) == std::numeric_limits<u32>::max());
+    CHECK(encounters.distance_modifier.Modulate(2u, true) == 0u);
+    CHECK(encounters.distance_modifier.Modulate(3u, false) == 12u);
+    CHECK(encounters.distance_modifier.Modulate(10u, false) == 11u);
 
-    auto reloaded = runtime.loader().reload_control("alpha", R"luau(
+    auto reloaded = runtime.Loader().ReloadControl("alpha", R"luau(
         rules.add("bof3.luau_damage_mod", "reloaded", "after", 0, function(value, cancelled)
             return value + 9, cancelled
         end)
@@ -211,24 +211,24 @@ TEST_CASE("campaign_control: results truncate and saturate, and reload keeps the
         end)
     )luau");
     REQUIRE_MESSAGE(reloaded.has_value(), (reloaded ? "" : reloaded.error().message.c_str()));
-    CHECK(combat.normal_damage_modifier.modulate(10) == 19);
-    CHECK(encounters.distance_modifier.modulate(10u, true) == 21u);
+    CHECK(combat.normal_damage_modifier.Modulate(10) == 19);
+    CHECK(encounters.distance_modifier.Modulate(10u, true) == 21u);
 
-    auto failed = runtime.loader().reload_control("alpha", R"luau(error("bad reload"))luau");
+    auto failed = runtime.Loader().ReloadControl("alpha", R"luau(error("bad reload"))luau");
     REQUIRE_FALSE(failed.has_value());
     CHECK(failed.error().message.contains("bad reload"));
-    CHECK(combat.normal_damage_modifier.modulate(10) == 19);
-    CHECK(encounters.distance_modifier.modulate(10u, true) == 21u);
+    CHECK(combat.normal_damage_modifier.Modulate(10) == 19);
+    CHECK(encounters.distance_modifier.Modulate(10u, true) == 21u);
 
-    control.unbind();
+    control.Unbind();
     {
         CampaignControl scoped;
-        scoped.bind(runtime, combat, encounters);
-        REQUIRE(scoped.combat_bound());
-        REQUIRE(scoped.encounter_bound());
+        scoped.Bind(runtime, combat, encounters);
+        REQUIRE(scoped.CombatBound());
+        REQUIRE(scoped.EncounterBound());
     }
-    CHECK_FALSE(combat.normal_damage_modifier.active());
-    CHECK_FALSE(encounters.distance_modifier.active());
+    CHECK_FALSE(combat.normal_damage_modifier.Active());
+    CHECK_FALSE(encounters.distance_modifier.Active());
 }
 
 } // namespace

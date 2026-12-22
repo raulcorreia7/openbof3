@@ -7,8 +7,8 @@
 
 namespace bof3::importer {
 
-void apply_retail_equipment_modifiers(Item& item);
+void ApplyRetailEquipmentModifiers(Item& item);
 
-void lower_encounters(const CatalogSource& disc, sim::PrototypeDb& db, RetailTableCounts& counts);
+void LowerEncounters(const CatalogSource& disc, sim::PrototypeDb& db, RetailTableCounts& counts);
 
 } // namespace bof3::importer

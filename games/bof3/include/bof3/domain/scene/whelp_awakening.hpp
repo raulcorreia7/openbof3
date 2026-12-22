@@ -5,15 +5,15 @@
 
 namespace bof3::whelp_scene {
 
-[[nodiscard]] constexpr bool needs_roll(Sequence sequence, u32 phase, u32 frame) noexcept {
+[[nodiscard]] constexpr bool NeedsRoll(Sequence sequence, u32 phase, u32 frame) noexcept {
     return sequence == Sequence::Awakening && phase >= Tremor && phase <= Burst && frame % 16 == 0;
 }
 
-[[nodiscard]] constexpr bool needs_music(Sequence sequence, u32 phase, u32 request) noexcept {
+[[nodiscard]] constexpr bool NeedsMusic(Sequence sequence, u32 phase, u32 request) noexcept {
     return sequence == Sequence::Awakening && phase == AwaitMusic && request == 4;
 }
 
-constexpr void awaken_step(State& state, const Input& input, Effects& out) noexcept {
+constexpr void AwakenStep(State& state, const Input& input, Effects& out) noexcept {
     switch (state.phase) {
     case Start:
         out.action = Action::Begin;
@@ -38,7 +38,7 @@ constexpr void awaken_step(State& state, const Input& input, Effects& out) noexc
         }
         break;
     case Tremor:
-        if (tick_remaining(state.remaining)) {
+        if (TickRemaining(state.remaining)) {
             state.phase = AwaitBurst;
             out.request_delta = 1;
         }
@@ -50,7 +50,7 @@ constexpr void awaken_step(State& state, const Input& input, Effects& out) noexc
         }
         break;
     case Burst:
-        if (tick_remaining(state.remaining)) {
+        if (TickRemaining(state.remaining)) {
             out.action = Action::Spawn;
             state.remaining = 132;
             state.phase = AwaitFlash;
@@ -62,7 +62,7 @@ constexpr void awaken_step(State& state, const Input& input, Effects& out) noexc
     }
 }
 
-constexpr void encounter_flash_step(State& state, const Input& input, Effects& out) noexcept {
+constexpr void EncounterFlashStep(State& state, const Input& input, Effects& out) noexcept {
     switch (state.phase) {
     case AwaitFlash:
         --state.remaining;
@@ -72,7 +72,7 @@ constexpr void encounter_flash_step(State& state, const Input& input, Effects& o
         }
         break;
     case Flash:
-        if (tick_remaining(state.remaining)) {
+        if (TickRemaining(state.remaining)) {
             out.request_delta = 20 - static_cast<i32>(input.request);
             state.remaining = 64;
             state.phase = Reenter;
@@ -88,7 +88,7 @@ constexpr void encounter_flash_step(State& state, const Input& input, Effects& o
         }
         break;
     case Reenter:
-        if (tick_remaining(state.remaining)) {
+        if (TickRemaining(state.remaining)) {
             out.action = Action::EnterMine;
             state.phase = FadeIn;
         }
@@ -98,7 +98,7 @@ constexpr void encounter_flash_step(State& state, const Input& input, Effects& o
     }
 }
 
-constexpr void encounter_mine_step(State& state, const Input& input, Effects& out) noexcept {
+constexpr void EncounterMineStep(State& state, const Input& input, Effects& out) noexcept {
     switch (state.phase) {
     case FadeIn:
         if (input.idle) {
@@ -107,7 +107,7 @@ constexpr void encounter_mine_step(State& state, const Input& input, Effects& ou
         }
         break;
     case AwaitMusic:
-        if (needs_music(state.sequence, state.phase, input.request) && input.ready) {
+        if (NeedsMusic(state.sequence, state.phase, input.request) && input.ready) {
             out.action = Action::PlayMusic;
             state.phase = AwaitShake;
         }
@@ -119,7 +119,7 @@ constexpr void encounter_mine_step(State& state, const Input& input, Effects& ou
         }
         break;
     case Shake:
-        if (tick_remaining(state.remaining))
+        if (TickRemaining(state.remaining))
             state.phase = AwaitFight;
         else
             out.shake = input.quake;
@@ -140,15 +140,15 @@ constexpr void encounter_mine_step(State& state, const Input& input, Effects& ou
     }
 }
 
-constexpr void encounter_step(State& state, const Input& input, Effects& out) noexcept {
+constexpr void EncounterStep(State& state, const Input& input, Effects& out) noexcept {
     if (state.phase <= Reenter) {
-        encounter_flash_step(state, input, out);
+        EncounterFlashStep(state, input, out);
         return;
     }
-    encounter_mine_step(state, input, out);
+    EncounterMineStep(state, input, out);
 }
 
-[[nodiscard]] constexpr Effects advance_awakening(State& state, const Input& input, bool rolled) noexcept {
+[[nodiscard]] constexpr Effects AdvanceAwakening(State& state, const Input& input, bool rolled) noexcept {
     Effects out{};
     if (rolled) {
         out.signal = 1u << (input.roll % 3);
@@ -161,9 +161,9 @@ constexpr void encounter_step(State& state, const Input& input, Effects& out) no
         out.focus = input.quake * 4;
     }
     if (state.phase <= Burst)
-        awaken_step(state, input, out);
+        AwakenStep(state, input, out);
     else
-        encounter_step(state, input, out);
+        EncounterStep(state, input, out);
     return out;
 }
 

@@ -30,8 +30,8 @@ struct BattleParty {
         members.clear();
     }
 
-    [[nodiscard]] Point place(u32 character, usize slot, Point offset, u32 direction) {
-        const auto delta = EncounterLayout::rotate(offset, direction, 2);
+    [[nodiscard]] Point Place(u32 character, usize slot, Point offset, u32 direction) {
+        const auto delta = EncounterLayout::Rotate(offset, direction, 2);
         const auto position = origin + Point{delta.x * spacing, delta.y * spacing};
         members.push_back({character, slot, position});
         return position;

@@ -17,7 +17,7 @@ struct FieldMotion {
 
     // The route provider has already consumed the first tick. Finishing a
     // segment takes a separate dispatch after the last displacement.
-    [[nodiscard]] FieldControls::Stride advance(FieldActor& actor, const FieldControls& rules, bool first,
+    [[nodiscard]] FieldControls::Stride Advance(FieldActor& actor, const FieldControls& rules, bool first,
                                                 bool running) noexcept {
         const auto step = rules.stride(first ? 1u : remaining, running);
         if (!first) remaining = step.remaining;
@@ -39,7 +39,7 @@ struct FieldWalker {
     FieldMotion& route;
     FieldMotion& last_route;
 
-    [[nodiscard]] FieldActor resume(const FieldActor& input) const noexcept {
+    [[nodiscard]] FieldActor Resume(const FieldActor& input) const noexcept {
         const bool changed_owner = input.character != current.character || input.follower != current.follower;
         if (changed_owner || input != published) {
             // A walk assigns its timer step *after* the first displacement.
@@ -58,9 +58,9 @@ struct WalkingParty {
     void* world{};
     FieldWalker (*acquire)(void*, u32 slot, bool moving){};
 
-    [[nodiscard]] bool valid() const noexcept { return world && acquire; }
-    [[nodiscard]] FieldWalker motion(u32 slot) const { return std::invoke(acquire, world, slot, true); }
-    [[nodiscard]] FieldWalker task(u32 slot) const { return std::invoke(acquire, world, slot, false); }
+    [[nodiscard]] bool Valid() const noexcept { return world && acquire; }
+    [[nodiscard]] FieldWalker Motion(u32 slot) const { return std::invoke(acquire, world, slot, true); }
+    [[nodiscard]] FieldWalker Task(u32 slot) const { return std::invoke(acquire, world, slot, false); }
 };
 
 } // namespace bof3

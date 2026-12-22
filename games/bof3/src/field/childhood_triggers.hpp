@@ -12,11 +12,11 @@
 
 namespace bof3::triggers {
 
-consteval auto make_childhood_triggers() {
-    constexpr usize count = std::size(kScena02ManorTriggers) + std::size(kScena03WyndiaTriggers) +
-                            std::size(kScena04TowerTriggers) + std::size(kScena05ContestTriggers) +
-                            std::size(kScena06RhapalaTriggers) + std::size(kScena07AngelTowerTriggers);
-    std::array<FieldTrigger, count> out{};
+consteval auto MakeChildhoodTriggers() {
+    constexpr usize kCount = std::size(kScena02ManorTriggers) + std::size(kScena03WyndiaTriggers) +
+                             std::size(kScena04TowerTriggers) + std::size(kScena05ContestTriggers) +
+                             std::size(kScena06RhapalaTriggers) + std::size(kScena07AngelTowerTriggers);
+    std::array<FieldTrigger, kCount> out{};
     usize index = 0;
     const auto append = [&](const auto& group) {
         for (const auto& entry : group) out[index++] = entry;
@@ -30,6 +30,6 @@ consteval auto make_childhood_triggers() {
     return out;
 }
 
-inline constexpr auto kChildhoodTriggers = make_childhood_triggers();
+inline constexpr auto kChildhoodTriggers = MakeChildhoodTriggers();
 
 } // namespace bof3::triggers

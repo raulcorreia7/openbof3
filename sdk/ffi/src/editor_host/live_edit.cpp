@@ -9,14 +9,14 @@
 #include <string>
 
 using namespace core;
-using openbof::editor_detail::apply_component_json;
-using openbof::editor_detail::guard;
+using openbof::editor_detail::ApplyComponentJson;
+using openbof::editor_detail::Guard;
 using openbof::editor_detail::SubsystemSlot;
-using openbof::editor_detail::write_string_out;
+using openbof::editor_detail::WriteStringOut;
 
 namespace {
 
-[[nodiscard]] bool is_safe_asset_path(StrView path) noexcept {
+[[nodiscard]] bool IsSafeAssetPath(StrView path) noexcept {
     if (path.empty()) return false;
     if (path == "*") return true;
     if (path.find('\\') != StrView::npos) return false;
@@ -32,26 +32,26 @@ namespace {
     return true;
 }
 
-[[nodiscard]] Str format_subsystems_json(const std::vector<SubsystemSlot>& slots) {
+[[nodiscard]] Str FormatSubsystemsJson(const std::vector<SubsystemSlot>& slots) {
     json::Writer writer;
-    writer.begin_array();
+    writer.BeginArray();
     for (const auto& slot : slots) {
-        writer.begin_object().key("kind").value(slot.kind).key("active").value(slot.active).key("available");
-        writer.begin_array();
+        writer.BeginObject().Key("kind").value(slot.kind).Key("active").value(slot.active).Key("available");
+        writer.BeginArray();
         for (const auto& backend : slot.available) {
             writer.value(backend);
         }
-        writer.end_array().end_object();
+        writer.EndArray().EndObject();
     }
-    writer.end_array();
-    return writer.take();
+    writer.EndArray();
+    return writer.Take();
 }
 
 } // namespace
 
 namespace openbof::editor_detail {
 
-void init_default_subsystems(openbof_editor_host& host) {
+void InitDefaultSubsystems(openbof_editor_host& host) {
     host.subsystems = {
         SubsystemSlot{"renderer", "software", {"software", "sdl_gpu", "null"}},
         SubsystemSlot{"audio", "null", {"miniaudio", "null"}},
@@ -72,11 +72,11 @@ openbof_editor_status_t openbof_editor_set_component_json(openbof_editor_host_t*
     const StrView payload{component_json};
     if (name.empty() || payload.empty()) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
 
-    return guard([&] {
-        const auto status = apply_component_json(host->world, host->transform_schema, entity_id, name, payload);
+    return Guard([&] {
+        const auto status = ApplyComponentJson(host->world, host->transform_schema, entity_id, name, payload);
         if (status == OPENBOF_EDITOR_STATUS_OK) {
-            host->console.append_line(Str{"patched component "} + Str{name} + " on entity " + std::to_string(entity_id),
-                                      LogLevel::Info, "editor");
+            host->console.AppendLine(Str{"patched component "} + Str{name} + " on entity " + std::to_string(entity_id),
+                                     LogLevel::Info, "editor");
         }
         return status;
     });
@@ -85,15 +85,15 @@ openbof_editor_status_t openbof_editor_set_component_json(openbof_editor_host_t*
 openbof_editor_status_t openbof_editor_reload_asset(openbof_editor_host_t* host, const char* logical_path) {
     if (!host || !logical_path) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     const StrView path{logical_path};
-    if (!is_safe_asset_path(path)) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+    if (!IsSafeAssetPath(path)) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
 
-    return guard([&] {
-        const usize reloaded = (path == "*") ? host->assets.invalidate_all() : host->assets.invalidate_path(path);
+    return Guard([&] {
+        const usize reloaded = (path == "*") ? host->assets.InvalidateAll() : host->assets.InvalidatePath(path);
         ++host->asset_reloads;
         host->last_reloaded_asset = Str{path};
         const Str detail = Str{path} + " (resident=" + std::to_string(reloaded) + ")";
-        host->inspector.record_reload_event("assets", true, detail);
-        host->console.append_line(Str{"reload asset: "} + detail, LogLevel::Info, "reload");
+        host->inspector.RecordReloadEvent("assets", true, detail);
+        host->console.AppendLine(Str{"reload asset: "} + detail, LogLevel::Info, "reload");
         return OPENBOF_EDITOR_STATUS_OK;
     });
 }
@@ -106,12 +106,12 @@ openbof_editor_status_t openbof_editor_trigger_feedback_cue(openbof_editor_host_
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
 
-    return guard([&] {
+    return Guard([&] {
         ++host->feedback_cue_count;
         host->last_feedback_cue = {Str{name}, intensity, duration_ms, host->feedback_cue_count};
         std::ostringstream oss;
         oss << "feedback cue: " << name << " intensity=" << intensity << " duration=" << duration_ms << "ms";
-        host->console.append_line(oss.str(), LogLevel::Info, "feedback");
+        host->console.AppendLine(oss.str(), LogLevel::Info, "feedback");
         return OPENBOF_EDITOR_STATUS_OK;
     });
 }
@@ -121,9 +121,9 @@ openbof_editor_status_t openbof_editor_list_subsystems(const openbof_editor_host
     if (!host || !out_written || (!out_buf && cap != 0u)) {
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
-    return guard([&] {
-        const Str json = format_subsystems_json(host->subsystems);
-        return write_string_out(json, out_buf, cap, out_written);
+    return Guard([&] {
+        const Str json = FormatSubsystemsJson(host->subsystems);
+        return WriteStringOut(json, out_buf, cap, out_written);
     });
 }
 
@@ -134,7 +134,7 @@ openbof_editor_status_t openbof_editor_select_subsystem(openbof_editor_host_t* h
     const StrView backend_view{backend_name};
     if (kind_view.empty() || backend_view.empty()) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
 
-    return guard([&] {
+    return Guard([&] {
         auto it = std::ranges::find_if(host->subsystems,
                                        [kind_view](const SubsystemSlot& slot) { return slot.kind == kind_view; });
         if (it == host->subsystems.end()) {
@@ -145,8 +145,8 @@ openbof_editor_status_t openbof_editor_select_subsystem(openbof_editor_host_t* h
             return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
         }
         it->active = Str{backend_view};
-        host->console.append_line(Str{"subsystem "} + Str{kind_view} + " -> " + Str{backend_view}, LogLevel::Info,
-                                  "editor");
+        host->console.AppendLine(Str{"subsystem "} + Str{kind_view} + " -> " + Str{backend_view}, LogLevel::Info,
+                                 "editor");
         return OPENBOF_EDITOR_STATUS_OK;
     });
 }

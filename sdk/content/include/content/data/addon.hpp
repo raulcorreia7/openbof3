@@ -16,6 +16,6 @@ struct Addon {
     Feature feature;
 };
 
-Addon parse_addon(std::string_view json);
+Addon ParseAddon(std::string_view json);
 
 } // namespace openbof::content

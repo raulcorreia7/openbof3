@@ -4,7 +4,7 @@
 
 namespace bof3::retail {
 
-CellGrid parse_cells(std::span<const std::byte> bytes) {
+CellGrid ParseCells(std::span<const std::byte> bytes) {
     CellGrid::Values values;
     if (bytes.size() != values.size() / 2) throw std::runtime_error("invalid area cell grid length");
     for (usize i = 0; i < bytes.size(); ++i) {
@@ -15,7 +15,7 @@ CellGrid parse_cells(std::span<const std::byte> bytes) {
     return {values};
 }
 
-std::vector<std::byte> encode_cells(const CellGrid& grid) {
+std::vector<std::byte> EncodeCells(const CellGrid& grid) {
     std::vector<std::byte> bytes(grid.values.size() / 2);
     for (usize i = 0; i < bytes.size(); ++i) {
         auto low = grid.values[2 * i];

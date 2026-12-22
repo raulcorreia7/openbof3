@@ -69,7 +69,7 @@ struct ActorTurn {
         return Turn{next, true};
     };
 
-    [[nodiscard]] bool valid() const noexcept { return ramp_active && clear && step && random; }
+    [[nodiscard]] bool Valid() const noexcept { return ramp_active && clear && step && random; }
 };
 
 // Scripted turns, terrain following and area effects address the same actor
@@ -81,7 +81,7 @@ struct TurnRamps {
         return slot < self.slots.size() ? &self.slots[slot] : nullptr;
     }
 
-    void start(usize slot, i32 frames_xy, i32 frames_z, ActorTurn::Angle delta) noexcept {
+    void Start(usize slot, i32 frames_xy, i32 frames_z, ActorTurn::Angle delta) noexcept {
         if (auto* ramp = find(slot)) {
             ramp->frames_xy = static_cast<i8>(frames_xy);
             ramp->frames_z = static_cast<i8>(frames_z);
@@ -89,13 +89,13 @@ struct TurnRamps {
         }
     }
 
-    [[nodiscard]] bool moving(usize slot) const noexcept {
+    [[nodiscard]] bool Moving(usize slot) const noexcept {
         const auto* ramp = find(slot);
         // The script checks a signed sum. Opposite counts cancel.
         return ramp && ramp->frames_xy + ramp->frames_z != 0;
     }
 
-    [[nodiscard]] ActorTurn::Angle advance(usize slot, const ActorTurn& rule) noexcept {
+    [[nodiscard]] ActorTurn::Angle Advance(usize slot, const ActorTurn& rule) noexcept {
         auto* ramp = find(slot);
         if (!ramp) return {};
         const auto step = rule.step(*ramp);

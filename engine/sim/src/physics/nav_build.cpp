@@ -7,8 +7,8 @@ namespace sim {
 
 namespace {
 
-[[nodiscard]] bool valid_nav_build_input(Span<const Vec3> vertices, Span<const u32> indices,
-                                         const NavMeshConfig& cfg) noexcept {
+[[nodiscard]] bool ValidNavBuildInput(Span<const Vec3> vertices, Span<const u32> indices,
+                                      const NavMeshConfig& cfg) noexcept {
     if (vertices.empty() || indices.size() < 3u || (indices.size() % 3u) != 0u) return false;
     return cfg.cell_size > 0.0f && cfg.cell_height > 0.0f;
 }
@@ -27,7 +27,7 @@ using ContourSetPtr = std::unique_ptr<rcContourSet, decltype(&rcFreeContourSet)>
 using PolyMeshPtr = std::unique_ptr<rcPolyMesh, decltype(&rcFreePolyMesh)>;
 using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePolyMeshDetail)>;
 
-[[nodiscard]] bool prepare_nav_geometry(Span<const Vec3> vertices, Span<const u32> indices, NavBuildGeometry& out) {
+[[nodiscard]] bool PrepareNavGeometry(Span<const Vec3> vertices, Span<const u32> indices, NavBuildGeometry& out) {
     out.verts.resize(vertices.size() * 3u);
     out.bmin = vertices[0];
     out.bmax = vertices[0];
@@ -52,7 +52,7 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
     return true;
 }
 
-[[nodiscard]] rcConfig make_recast_config(const NavMeshConfig& cfg, const Vec3& bmin, const Vec3& bmax) noexcept {
+[[nodiscard]] rcConfig MakeRecastConfig(const NavMeshConfig& cfg, const Vec3& bmin, const Vec3& bmax) noexcept {
     rcConfig rcfg{};
     rcfg.cs = cfg.cell_size;
     rcfg.ch = cfg.cell_height;
@@ -77,8 +77,8 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
     return rcfg;
 }
 
-[[nodiscard]] bool build_compact_heightfield(rcContext& ctx, const rcConfig& rcfg, const NavBuildGeometry& geom,
-                                             CompactHeightfieldPtr& out_chf) {
+[[nodiscard]] bool BuildCompactHeightfield(rcContext& ctx, const rcConfig& rcfg, const NavBuildGeometry& geom,
+                                           CompactHeightfieldPtr& out_chf) {
     HeightfieldPtr solid(rcAllocHeightfield(), &rcFreeHeightField);
     if (!solid || !rcCreateHeightfield(&ctx, *solid, rcfg.width, rcfg.height, rcfg.bmin, rcfg.bmax, rcfg.cs, rcfg.ch)) {
         return false;
@@ -106,8 +106,8 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
     return rcBuildRegions(&ctx, *out_chf, 0, rcfg.minRegionArea, rcfg.mergeRegionArea);
 }
 
-[[nodiscard]] bool build_poly_meshes(rcContext& ctx, const rcConfig& rcfg, rcCompactHeightfield& chf,
-                                     PolyMeshPtr& out_pmesh, PolyMeshDetailPtr& out_dmesh) {
+[[nodiscard]] bool BuildPolyMeshes(rcContext& ctx, const rcConfig& rcfg, rcCompactHeightfield& chf,
+                                   PolyMeshPtr& out_pmesh, PolyMeshDetailPtr& out_dmesh) {
     ContourSetPtr cset(rcAllocContourSet(), &rcFreeContourSet);
     if (!cset || !rcBuildContours(&ctx, chf, rcfg.maxSimplificationError, rcfg.maxEdgeLen, *cset)) return false;
 
@@ -128,8 +128,8 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
     return true;
 }
 
-[[nodiscard]] bool init_detour_navmesh(const rcPolyMesh& pmesh, const rcPolyMeshDetail& dmesh, const NavMeshConfig& cfg,
-                                       const rcConfig& rcfg, dtNavMesh*& out_nav_mesh, dtNavMeshQuery*& out_nav_query) {
+[[nodiscard]] bool InitDetourNavmesh(const rcPolyMesh& pmesh, const rcPolyMeshDetail& dmesh, const NavMeshConfig& cfg,
+                                     const rcConfig& rcfg, dtNavMesh*& out_nav_mesh, dtNavMeshQuery*& out_nav_query) {
     dtNavMeshCreateParams params{};
     params.verts = pmesh.verts;
     params.vertCount = pmesh.nverts;
@@ -185,33 +185,33 @@ void compute_vertex_bounds(Span<const Vec3> vertices, Vec3& out_min, Vec3& out_m
 
 } // namespace
 
-bool NavMesh::build_from_triangles(Span<const Vec3> vertices, Span<const u32> indices, const NavMeshConfig& cfg) {
-    if (!impl_ || !valid_nav_build_input(vertices, indices, cfg)) return false;
+bool NavMesh::BuildFromTriangles(Span<const Vec3> vertices, Span<const u32> indices, const NavMeshConfig& cfg) {
+    if (!m_impl || !ValidNavBuildInput(vertices, indices, cfg)) return false;
 
 #if defined(ENGINE_HAS_RECAST)
-    impl_->reset();
+    m_impl->Reset();
 
     NavBuildGeometry geom{};
-    if (!prepare_nav_geometry(vertices, indices, geom)) return false;
+    if (!PrepareNavGeometry(vertices, indices, geom)) return false;
 
     rcContext ctx(false);
-    const rcConfig rcfg = make_recast_config(cfg, geom.bmin, geom.bmax);
+    const rcConfig rcfg = MakeRecastConfig(cfg, geom.bmin, geom.bmax);
 
     CompactHeightfieldPtr chf(nullptr, &rcFreeCompactHeightfield);
-    if (!build_compact_heightfield(ctx, rcfg, geom, chf)) return false;
+    if (!BuildCompactHeightfield(ctx, rcfg, geom, chf)) return false;
 
     PolyMeshPtr pmesh(nullptr, &rcFreePolyMesh);
     PolyMeshDetailPtr dmesh(nullptr, &rcFreePolyMeshDetail);
-    if (!build_poly_meshes(ctx, rcfg, *chf, pmesh, dmesh)) return false;
+    if (!BuildPolyMeshes(ctx, rcfg, *chf, pmesh, dmesh)) return false;
 
-    if (!init_detour_navmesh(*pmesh, *dmesh, cfg, rcfg, impl_->nav_mesh, impl_->nav_query)) {
-        impl_->reset();
+    if (!InitDetourNavmesh(*pmesh, *dmesh, cfg, rcfg, m_impl->nav_mesh, m_impl->nav_query)) {
+        m_impl->Reset();
         return false;
     }
     return true;
 #else
-    compute_vertex_bounds(vertices, impl_->bounds_min, impl_->bounds_max);
-    impl_->built = true;
+    compute_vertex_bounds(vertices, m_impl->bounds_min, m_impl->bounds_max);
+    m_impl->built = true;
     return true;
 #endif
 }

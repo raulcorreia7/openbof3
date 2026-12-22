@@ -59,106 +59,106 @@ static_assert(std::is_trivially_copyable_v<Vec2> && std::is_trivially_copyable_v
 namespace math {
 
 template <glm::length_t L, typename T, glm::qualifier Q>
-[[nodiscard]] constexpr T dot(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
+[[nodiscard]] constexpr T Dot(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
     return glm::dot(a, b);
 }
 
 template <typename T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<3, T, Q> cross(const glm::vec<3, T, Q>& a, const glm::vec<3, T, Q>& b) noexcept {
+[[nodiscard]] constexpr glm::vec<3, T, Q> Cross(const glm::vec<3, T, Q>& a, const glm::vec<3, T, Q>& b) noexcept {
     return glm::cross(a, b);
 }
 
 template <glm::length_t L, typename T, glm::qualifier Q>
-[[nodiscard]] constexpr T length_sq(const glm::vec<L, T, Q>& v) noexcept {
+[[nodiscard]] constexpr T LengthSq(const glm::vec<L, T, Q>& v) noexcept {
     return glm::dot(v, v);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] inline T length(const glm::vec<L, T, Q>& v) noexcept {
+[[nodiscard]] inline T Length(const glm::vec<L, T, Q>& v) noexcept {
     return glm::length(v);
 }
 
 template <glm::length_t L, typename T, glm::qualifier Q>
-[[nodiscard]] constexpr T distance_sq(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
+[[nodiscard]] constexpr T DistanceSq(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
     const auto d = a - b;
     return glm::dot(d, d);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] inline T distance(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
+[[nodiscard]] inline T Distance(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
     return glm::distance(a, b);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] inline glm::vec<L, T, Q> safe_normalize(const glm::vec<L, T, Q>& v,
-                                                      const glm::vec<L, T, Q>& fallback = glm::vec<L, T, Q>{T(0)},
-                                                      T min_len_sq = T(1e-12)) noexcept {
+[[nodiscard]] inline glm::vec<L, T, Q> SafeNormalize(const glm::vec<L, T, Q>& v,
+                                                     const glm::vec<L, T, Q>& fallback = glm::vec<L, T, Q>{T(0)},
+                                                     T min_len_sq = T(1e-12)) noexcept {
     const T len_sq = glm::dot(v, v);
     if (!std::isfinite(len_sq) || !(len_sq > min_len_sq)) return fallback;
     return v * (T(1) / std::sqrt(len_sq));
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] inline glm::vec<L, T, Q> normalize(const glm::vec<L, T, Q>& v) noexcept {
-    return safe_normalize(v, glm::vec<L, T, Q>{T(0)}, T(0));
+[[nodiscard]] inline glm::vec<L, T, Q> Normalize(const glm::vec<L, T, Q>& v) noexcept {
+    return SafeNormalize(v, glm::vec<L, T, Q>{T(0)}, T(0));
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<L, T, Q> lerp(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b, T t) noexcept {
+[[nodiscard]] constexpr glm::vec<L, T, Q> Lerp(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b, T t) noexcept {
     return a + (b - a) * t;
 }
 
 template <glm::length_t L, typename T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<L, T, Q> min(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
+[[nodiscard]] constexpr glm::vec<L, T, Q> Min(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
     return glm::min(a, b);
 }
 
 template <glm::length_t L, typename T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<L, T, Q> max(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
+[[nodiscard]] constexpr glm::vec<L, T, Q> Max(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b) noexcept {
     return glm::max(a, b);
 }
 
 template <glm::length_t L, typename T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<L, T, Q> clamp(const glm::vec<L, T, Q>& v, const glm::vec<L, T, Q>& lo,
+[[nodiscard]] constexpr glm::vec<L, T, Q> Clamp(const glm::vec<L, T, Q>& v, const glm::vec<L, T, Q>& lo,
                                                 const glm::vec<L, T, Q>& hi) noexcept {
     return glm::clamp(v, lo, hi);
 }
 
 template <glm::length_t L, typename T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<L, T, Q> abs(const glm::vec<L, T, Q>& v) noexcept {
+[[nodiscard]] constexpr glm::vec<L, T, Q> Abs(const glm::vec<L, T, Q>& v) noexcept {
     return glm::abs(v);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] inline glm::vec<L, T, Q> round(const glm::vec<L, T, Q>& v) noexcept {
+[[nodiscard]] inline glm::vec<L, T, Q> Round(const glm::vec<L, T, Q>& v) noexcept {
     return glm::round(v);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] inline glm::vec<L, T, Q> floor(const glm::vec<L, T, Q>& v) noexcept {
+[[nodiscard]] inline glm::vec<L, T, Q> Floor(const glm::vec<L, T, Q>& v) noexcept {
     return glm::floor(v);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] inline glm::vec<L, T, Q> ceil(const glm::vec<L, T, Q>& v) noexcept {
+[[nodiscard]] inline glm::vec<L, T, Q> Ceil(const glm::vec<L, T, Q>& v) noexcept {
     return glm::ceil(v);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<L, T, Q> reflect(const glm::vec<L, T, Q>& incident,
+[[nodiscard]] constexpr glm::vec<L, T, Q> Reflect(const glm::vec<L, T, Q>& incident,
                                                   const glm::vec<L, T, Q>& normal) noexcept {
     return glm::reflect(incident, normal);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<L, T, Q> project(const glm::vec<L, T, Q>& v, const glm::vec<L, T, Q>& onto) noexcept {
+[[nodiscard]] constexpr glm::vec<L, T, Q> Project(const glm::vec<L, T, Q>& v, const glm::vec<L, T, Q>& onto) noexcept {
     const T denom = glm::dot(onto, onto);
     if (!(denom > T(0))) return glm::vec<L, T, Q>{T(0)};
     return onto * (glm::dot(v, onto) / denom);
 }
 
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
-[[nodiscard]] inline glm::vec<L, T, Q> fma(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b,
+[[nodiscard]] inline glm::vec<L, T, Q> Fma(const glm::vec<L, T, Q>& a, const glm::vec<L, T, Q>& b,
                                            const glm::vec<L, T, Q>& c) noexcept {
     return glm::fma(a, b, c);
 }

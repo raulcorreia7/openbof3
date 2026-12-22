@@ -39,29 +39,29 @@ struct DamageNumbers {
     using GlyphInput = damage_numbers::GlyphInput;
     using Glyph = damage_numbers::Glyph;
 
-    [[nodiscard]] static constexpr StartResult start_default(const StartInput& in) noexcept {
-        return damage_numbers::start_default(in);
+    [[nodiscard]] static constexpr StartResult StartDefault(const StartInput& in) noexcept {
+        return damage_numbers::StartDefault(in);
     }
-    [[nodiscard]] static constexpr HoldResult hold_default(const HoldInput& in) noexcept {
-        return damage_numbers::hold_default(in);
+    [[nodiscard]] static constexpr HoldResult HoldDefault(const HoldInput& in) noexcept {
+        return damage_numbers::HoldDefault(in);
     }
-    [[nodiscard]] static constexpr RiseResult rise_default(const RiseInput& in) noexcept {
-        return damage_numbers::rise_default(in);
+    [[nodiscard]] static constexpr RiseResult RiseDefault(const RiseInput& in) noexcept {
+        return damage_numbers::RiseDefault(in);
     }
-    [[nodiscard]] static constexpr BounceResult bounce_default(const BounceInput& in) noexcept {
-        return damage_numbers::bounce_default(in);
+    [[nodiscard]] static constexpr BounceResult BounceDefault(const BounceInput& in) noexcept {
+        return damage_numbers::BounceDefault(in);
     }
-    [[nodiscard]] static constexpr EndResult end_default(const EndInput& in) noexcept {
-        return damage_numbers::end_default(in);
+    [[nodiscard]] static constexpr EndResult EndDefault(const EndInput& in) noexcept {
+        return damage_numbers::EndDefault(in);
     }
-    [[nodiscard]] static constexpr DrawPlan view_default(const ViewInput& in) noexcept {
-        return damage_numbers::view_default(in);
+    [[nodiscard]] static constexpr DrawPlan ViewDefault(const ViewInput& in) noexcept {
+        return damage_numbers::ViewDefault(in);
     }
-    [[nodiscard]] static constexpr i16 rolling_advance_default(i16 digit) noexcept {
-        return damage_numbers::rolling_advance_default(digit);
+    [[nodiscard]] static constexpr i16 RollingAdvanceDefault(i16 digit) noexcept {
+        return damage_numbers::RollingAdvanceDefault(digit);
     }
-    [[nodiscard]] static constexpr Glyph rolling_glyph_default(const GlyphInput& in) noexcept {
-        return damage_numbers::rolling_glyph_default(in);
+    [[nodiscard]] static constexpr Glyph RollingGlyphDefault(const GlyphInput& in) noexcept {
+        return damage_numbers::RollingGlyphDefault(in);
     }
 
     using StartFn = StartResult (*)(const StartInput&) noexcept;
@@ -73,16 +73,16 @@ struct DamageNumbers {
     using RollingAdvanceFn = i16 (*)(i16) noexcept;
     using RollingGlyphFn = Glyph (*)(const GlyphInput&) noexcept;
 
-    StartFn start{start_default};
-    ViewFn view{view_default};
-    HoldFn hold{hold_default};
-    RiseFn rise{rise_default};
-    BounceFn bounce{bounce_default};
-    EndFn end{end_default};
-    RollingAdvanceFn rolling_advance{rolling_advance_default};
-    RollingGlyphFn rolling_glyph{rolling_glyph_default};
+    StartFn start{StartDefault};
+    ViewFn view{ViewDefault};
+    HoldFn hold{HoldDefault};
+    RiseFn rise{RiseDefault};
+    BounceFn bounce{BounceDefault};
+    EndFn end{EndDefault};
+    RollingAdvanceFn rolling_advance{RollingAdvanceDefault};
+    RollingGlyphFn rolling_glyph{RollingGlyphDefault};
 
-    [[nodiscard]] bool valid() const noexcept {
+    [[nodiscard]] bool Valid() const noexcept {
         return start && view && hold && rise && bounce && end && rolling_advance && rolling_glyph;
     }
 };

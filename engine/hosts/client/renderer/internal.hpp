@@ -27,7 +27,7 @@ using namespace core;
 using namespace rhi;
 using namespace core::literals;
 
-inline constexpr u32 font_size = 36;
+inline constexpr u32 kFontSize = 36;
 inline constexpr usize kTriangleVertexCount = 3u;
 
 struct Vertex {
@@ -50,8 +50,8 @@ struct CompiledSceneShaders {
     std::vector<byte> frag_present;
 };
 
-[[nodiscard]] constexpr usize pipeline_index(BlendState blend, bool depth_test, bool depth_write,
-                                             bool solid_flash) noexcept {
+[[nodiscard]] constexpr usize PipelineIndex(BlendState blend, bool depth_test, bool depth_write,
+                                            bool solid_flash) noexcept {
     usize blend_idx = 0u;
     switch (blend) {
     case BlendState::Alpha:
@@ -68,7 +68,7 @@ struct CompiledSceneShaders {
     return (((blend_idx * 2u + (depth_test ? 1u : 0u)) * 2u + (depth_write ? 1u : 0u)) * 2u) + (solid_flash ? 1u : 0u);
 }
 
-[[nodiscard]] constexpr BlendState to_rhi_blend(sim::BlendMode blend) noexcept {
+[[nodiscard]] constexpr BlendState ToRhiBlend(sim::BlendMode blend) noexcept {
     switch (blend) {
     case sim::BlendMode::Alpha:
         return BlendState::Alpha;
@@ -81,12 +81,12 @@ struct CompiledSceneShaders {
     return BlendState::Alpha;
 }
 
-Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, rhi::ShaderCache& cache,
-                                                StrView shader_override_dir = {}, Str* error_out = nullptr,
-                                                core::JobSystem* jobs = nullptr);
-PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                               BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
-                               bool present_nearest = false);
+Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::ShaderCache& cache,
+                                              StrView shader_override_dir = {}, Str* error_out = nullptr,
+                                              core::JobSystem* jobs = nullptr);
+PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                              BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
+                              bool present_nearest = false);
 
 struct Texture {
     TextureHandle handle{};
@@ -97,7 +97,7 @@ struct Texture {
     bool has_hash = false;
 
     bool resize(Device& device, UVec2 extent, bool target);
-    bool upload(Device& device, const sim::RenderImage& image);
+    bool Upload(Device& device, const sim::RenderImage& image);
 };
 
 struct Glyph {
@@ -108,23 +108,23 @@ struct Glyph {
 
 class GlyphAtlas {
 public:
-    bool load(cstr path);
+    bool Load(cstr path);
     Opt<Glyph> find(u32 id, u32 font_index = 0);
-    bool upload(Device& device);
+    bool Upload(Device& device);
 
     TextShaper shaper;
     Texture texture;
 
 private:
-    static constexpr u32 width = 1024;
-    u32 height = 128;
-    u32 x = 2;
-    u32 y = 1;
-    u32 bottom = 1;
-    bool dirty = true;
-    ankerl::unordered_dense::map<u64, Glyph> glyphs;
+    static constexpr u32 kWidth = 1024;
+    u32 m_height = 128;
+    u32 m_x = 2;
+    u32 m_y = 1;
+    u32 m_bottom = 1;
+    bool m_dirty = true;
+    ankerl::unordered_dense::map<u64, Glyph> m_glyphs;
     using Pixel = std::array<u8, 4>;
-    std::vector<Pixel> pixels{static_cast<usize>(width) * height, Pixel{255, 255, 255, 0}};
+    std::vector<Pixel> m_pixels{static_cast<usize>(kWidth) * m_height, Pixel{255, 255, 255, 0}};
 };
 
 struct Batch {
@@ -166,12 +166,12 @@ struct Scene {
     }
     void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
                bool depth_test = false, bool depth_write = false, bool solid_flash = false, bool indexed_quads = false);
-    void begin_quads(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha);
-    void rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {});
-    bool label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
-    bool geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
+    void BeginQuads(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha);
+    void Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {});
+    bool Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
+    bool Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
 };
 
-bool capture(Device& device, const Texture& target, cstr path);
+bool Capture(Device& device, const Texture& target, cstr path);
 
 } // namespace client::detail

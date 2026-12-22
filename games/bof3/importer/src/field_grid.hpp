@@ -15,8 +15,8 @@ inline constexpr usize kFieldGridBytes = 5000;
 
 // Studio edits may rewrite only the high-nibble-first grid cells inside a
 // 5000-byte field grid; unused tail bytes and an odd trailing low nibble stay intact.
-[[nodiscard]] inline bool valid_field_grid(std::span<const byte> original, std::span<const byte> candidate, u8 width,
-                                           u8 height) noexcept {
+[[nodiscard]] inline bool ValidFieldGrid(std::span<const byte> original, std::span<const byte> candidate, u8 width,
+                                         u8 height) noexcept {
     const auto cells = static_cast<usize>(width) * height;
     if (original.size() != kFieldGridBytes || candidate.size() != kFieldGridBytes || cells == 0 ||
         cells > 2 * kFieldGridBytes) {

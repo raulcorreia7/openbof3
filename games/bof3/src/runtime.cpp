@@ -25,7 +25,7 @@ constexpr f32 kOpeningCrystalTileX = 99.5f;
 constexpr f32 kOpeningCrystalTileZ = 13.0f;
 constexpr u32 kOpeningCrystalModelIndex = 0u;
 
-[[nodiscard]] const char* mode_name(GameMode mode) noexcept {
+[[nodiscard]] const char* ModeName(GameMode mode) noexcept {
     switch (mode) {
     case GameMode::Title:
         return "Title";
@@ -41,9 +41,9 @@ constexpr u32 kOpeningCrystalModelIndex = 0u;
     return "Title";
 }
 
-void tick_field_camera(FieldCamera& camera, const sim::InputSnapshot& input, const FieldMap* area, f64 dt) {
-    if ((input.pressed_mask & sim::HostInputPrevious) != 0u) camera.turn_yaw(-kCameraQuarterTurnRad);
-    if ((input.pressed_mask & sim::HostInputNext) != 0u) camera.turn_yaw(kCameraQuarterTurnRad);
+void TickFieldCamera(FieldCamera& camera, const sim::InputSnapshot& input, const FieldMap* area, f64 dt) {
+    if ((input.pressed_mask & sim::HostInputPrevious) != 0u) camera.TurnYaw(-kCameraQuarterTurnRad);
+    if ((input.pressed_mask & sim::HostInputNext) != 0u) camera.TurnYaw(kCameraQuarterTurnRad);
 
     const f32 move_speed = kFieldMoveTilesPerSec * static_cast<f32>(dt);
     f32 dx = input.move_x;
@@ -65,79 +65,79 @@ void tick_field_camera(FieldCamera& camera, const sim::InputSnapshot& input, con
     camera.target.x = std::clamp(camera.target.x + world_dx, kAreaEdgeMarginTiles, max_x);
     camera.target.z = std::clamp(camera.target.z + world_dz, kAreaEdgeMarginTiles, max_z);
     camera.target.y =
-        sample_terrain_height(area->width, area->height, area->corner_heights, Vec2{camera.target.x, camera.target.z});
+        SampleTerrainHeight(area->width, area->height, area->corner_heights, Vec2{camera.target.x, camera.target.z});
 }
 
 } // namespace
 
-void Runtime::tick(f64 dt) {
-    ++tick_count_;
-    sim_seconds_ += dt;
-    fade_.step();
+void Runtime::Tick(f64 dt) {
+    ++m_tick_count;
+    m_sim_seconds += dt;
+    m_fade.Step();
 
     constexpr u32 kDirectional = sim::HostInputUp | sim::HostInputDown | sim::HostInputLeft | sim::HostInputRight;
     const u32 repeated =
-        input_repeat_.step(host_.input.held_mask & kDirectional, host_.input.pressed_mask & kDirectional);
-    const u32 pressed = host_.input.pressed_mask;
-    const GameContent& content = game_content(host_);
+        m_input_repeat.Step(m_host.input.held_mask & kDirectional, m_host.input.pressed_mask & kDirectional);
+    const u32 pressed = m_host.input.pressed_mask;
+    const GameContent& content = GetGameContent(m_host);
 
-    switch (mode_) {
+    switch (m_mode) {
     case GameMode::Title: {
-        const TitleResult res = title_.tick(pressed);
+        const TitleResult res = m_title.Tick(pressed);
         if (res == TitleResult::OpenStartMenu) {
-            mode_ = GameMode::StartMenu;
-            start_screen_.reset();
+            m_mode = GameMode::StartMenu;
+            m_start_screen.Reset();
         } else if (res == TitleResult::StartAttract) {
-            title_.reset();
+            m_title.Reset();
         }
         break;
     }
     case GameMode::StartMenu: {
-        const StartResult res = start_screen_.tick(repeated, pressed);
+        const StartResult res = m_start_screen.Tick(repeated, pressed);
         if (res == StartResult::NewGame) {
-            mode_ = GameMode::NameEntry;
-            name_entry_.reset(hero_name_);
+            m_mode = GameMode::NameEntry;
+            m_name_entry.Reset(m_hero_name);
         } else if (res == StartResult::BackToTitle) {
-            mode_ = GameMode::Title;
-            title_.reset();
+            m_mode = GameMode::Title;
+            m_title.Reset();
         }
         break;
     }
     case GameMode::NameEntry: {
-        const NameEntryResult res = name_entry_.tick(repeated, pressed, hero_name_);
+        const NameEntryResult res = m_name_entry.Tick(repeated, pressed, m_hero_name);
         if (res == NameEntryResult::Confirmed) {
-            mode_ = GameMode::Config;
-            config_window_.reset();
+            m_mode = GameMode::Config;
+            m_config_window.Reset();
         } else if (res == NameEntryResult::Cancelled) {
-            mode_ = GameMode::StartMenu;
-            start_screen_.reset();
+            m_mode = GameMode::StartMenu;
+            m_start_screen.Reset();
         }
         break;
     }
     case GameMode::Config: {
-        const ConfigResult res = config_window_.tick(repeated, pressed, options_);
+        const ConfigResult res = m_config_window.Tick(repeated, pressed, m_options);
         if (res == ConfigResult::Confirmed) {
-            enter_new_game(content);
+            EnterNewGame(content);
         } else if (res == ConfigResult::Cancelled) {
-            mode_ = GameMode::NameEntry;
-            name_entry_.reset(hero_name_);
+            m_mode = GameMode::NameEntry;
+            m_name_entry.Reset(m_hero_name);
         }
         break;
     }
     case GameMode::Field:
-        tick_field_camera(camera_, host_.input, current_area(content), dt);
+        TickFieldCamera(m_camera, m_host.input, CurrentArea(content), dt);
         break;
     }
 
-    render();
+    Render();
 }
 
-void Runtime::on_render_extract(const sim::RenderExtractEvent& /*event*/) const {
-    render();
+void Runtime::OnRenderExtract(const sim::RenderExtractEvent& /*event*/) const {
+    Render();
 }
 
-void Runtime::render() const {
-    auto& frame = host_.frame;
+void Runtime::Render() const {
+    auto& frame = m_host.frame;
     frame.quads.clear();
     frame.triangles.clear();
     frame.labels.clear();
@@ -146,74 +146,74 @@ void Runtime::render() const {
     frame.counters.clear();
     frame.status_banner.clear();
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
-    frame.window_style = options_.window_style;
-    frame.audio_mix.mono = options_.mono_sound;
-    frame.active_mode = mode_name(mode_);
-    frame.reload_count = reload_count_;
+    frame.window_style = m_options.window_style;
+    frame.audio_mix.mono = m_options.mono_sound;
+    frame.active_mode = ModeName(m_mode);
+    frame.reload_count = m_reload_count;
     frame.reload_safe = true;
-    frame.menu_editing = (mode_ == GameMode::NameEntry);
+    frame.menu_editing = (m_mode == GameMode::NameEntry);
 
-    const GameContent& content = game_content(host_);
+    const GameContent& content = GetGameContent(m_host);
     frame.sprites = content.sprites;
     const f32 ratio =
-        host_.height > 0u ? static_cast<f32>(host_.width) / static_cast<f32>(host_.height) : kDefaultAspectRatio;
+        m_host.height > 0u ? static_cast<f32>(m_host.width) / static_cast<f32>(m_host.height) : kDefaultAspectRatio;
     const Span<const sim::RenderImage> art(content.art.data(), content.art.size());
 
-    switch (mode_) {
+    switch (m_mode) {
     case GameMode::Title:
-        title_.render(frame, art, ratio);
+        m_title.Render(frame, art, ratio);
         frame.location = "title";
         break;
     case GameMode::StartMenu:
-        start_screen_.render(frame, art, ratio);
+        m_start_screen.Render(frame, art, ratio);
         frame.location = "start_menu";
         break;
     case GameMode::NameEntry:
-        name_entry_.render(frame, art, ratio);
+        m_name_entry.Render(frame, art, ratio);
         frame.location = "name_entry";
         break;
     case GameMode::Config:
-        config_window_.render(frame, art, ratio, options_);
+        m_config_window.Render(frame, art, ratio, m_options);
         frame.location = "config";
         break;
     case GameMode::Field: {
-        const FieldMap* area = current_area(content);
+        const FieldMap* area = CurrentArea(content);
         if (area != nullptr) {
             frame.location = area->area_id;
-            frame.position = camera_.target;
+            frame.position = m_camera.target;
             const ViewportCanvas canvas = MakeViewportCanvas(ratio);
 
             // Render Dauna Mine opening Chrysm crystal during SCENA00 intro until Pass 2B ports scena00 actors.
             std::vector<ModelInstance> extra_models;
-            if (area->area_id == "area024" && scene_id_ == kOpeningMineIntroSceneId && !area->models.empty()) {
-                const f32 cy = sample_terrain_height(area->width, area->height, area->corner_heights,
-                                                     Vec2{kOpeningCrystalTileX, kOpeningCrystalTileZ});
+            if (area->area_id == "area024" && m_scene_id == kOpeningMineIntroSceneId && !area->models.empty()) {
+                const f32 cy = SampleTerrainHeight(area->width, area->height, area->corner_heights,
+                                                   Vec2{kOpeningCrystalTileX, kOpeningCrystalTileZ});
                 extra_models.push_back(
                     {kOpeningCrystalModelIndex, Vec3{kOpeningCrystalTileX, cy, kOpeningCrystalTileZ}, 0u});
             }
-            AreaRenderer::render(frame, *area, camera_, canvas, story_, sim_seconds_,
+            AreaRenderer::Render(frame, *area, m_camera, canvas, m_story, m_sim_seconds,
                                  Span<const ModelInstance>(extra_models.data(), extra_models.size()));
         }
         break;
     }
     }
 
-    const Vec4 fade_color = fade_.overlay_color();
+    const Vec4 fade_color = m_fade.OverlayColor();
     if (fade_color.w > kMinVisibleFadeAlpha) {
-        rect(frame, 0.0f, 0.0f, 1.0f, 1.0f, fade_color, kFadeOverlayLayer);
+        Rect(frame, 0.0f, 0.0f, 1.0f, 1.0f, fade_color, kFadeOverlayLayer);
     }
 
-    apply_menu_font(frame, art, host_.width, host_.height);
+    ApplyMenuFont(frame, art, m_host.width, m_host.height);
 
-    frame.counters.emplace_back("ticks", static_cast<usize>(tick_count_));
-    frame.counters.emplace_back("mode_id", static_cast<usize>(mode_));
-    frame.counters.emplace_back("title_state", static_cast<usize>(std::to_underlying(title_.state())));
-    frame.counters.emplace_back("area_index", static_cast<usize>(area_index_));
-    frame.counters.emplace_back("scene", static_cast<usize>(scene_id_));
-    frame.counters.emplace_back("step", static_cast<usize>(scene_step_));
-    frame.counters.emplace_back("camera_yaw", static_cast<usize>(std::lround(math::rad_to_deg(camera_.angles_rad.z))));
-    frame.counters.emplace_back("win_style", static_cast<usize>(options_.window_style));
-    frame.counters.emplace_back("win_clut", static_cast<usize>(options_.window_clut));
+    frame.counters.emplace_back("ticks", static_cast<usize>(m_tick_count));
+    frame.counters.emplace_back("mode_id", static_cast<usize>(m_mode));
+    frame.counters.emplace_back("title_state", static_cast<usize>(std::to_underlying(m_title.State())));
+    frame.counters.emplace_back("area_index", static_cast<usize>(m_area_index));
+    frame.counters.emplace_back("scene", static_cast<usize>(m_scene_id));
+    frame.counters.emplace_back("step", static_cast<usize>(m_scene_step));
+    frame.counters.emplace_back("camera_yaw", static_cast<usize>(std::lround(math::RadToDeg(m_camera.angles_rad.z))));
+    frame.counters.emplace_back("win_style", static_cast<usize>(m_options.window_style));
+    frame.counters.emplace_back("win_clut", static_cast<usize>(m_options.window_clut));
     frame.counters.emplace_back("areas", content.areas.size());
     frame.counters.emplace_back("art", content.art.size());
 }

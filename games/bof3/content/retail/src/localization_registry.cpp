@@ -5,24 +5,24 @@
 namespace bof3::retail {
 namespace {
 
-template <openbof::l10n::TextEncoding mode> auto field(std::string_view id) {
-    return codec<[](Input input) { return openbof::l10n::decode_text(mode, input.bytes); },
+template <openbof::l10n::TextEncoding mode> auto Field(std::string_view id) {
+    return Codec<[](Input input) { return openbof::l10n::DecodeText(mode, input.bytes); },
                  [](const openbof::l10n::GameText& text) {
                      if (text.encoding != mode) throw std::invalid_argument("wrong field encoding");
-                     return openbof::l10n::encode_text(text);
+                     return openbof::l10n::EncodeText(text);
                  }>(id, "text", [](Input) { return false; });
 }
 
 } // namespace
 
-std::span<const Format> localization_formats() {
+std::span<const Format> LocalizationFormats() {
     static const auto catalog = [] {
-        auto base = bof3::retail::formats();
+        auto base = bof3::retail::Formats();
         std::vector<Format> result(base.begin(), base.end());
-        result.push_back(field<openbof::l10n::TextEncoding::name>("name"));
-        result.push_back(field<openbof::l10n::TextEncoding::message>("message"));
-        result.push_back(codec<[](Input i) { return parse_font(i.bytes); }, encode_font>(
-            "font", "font", [](Input i) { return i.type == 3 && i.address == FontSheet::upload; }));
+        result.push_back(Field<openbof::l10n::TextEncoding::Name>("name"));
+        result.push_back(Field<openbof::l10n::TextEncoding::Message>("message"));
+        result.push_back(Codec<[](Input i) { return ParseFont(i.bytes); }, EncodeFont>(
+            "font", "font", [](Input i) { return i.type == 3 && i.address == FontSheet::kUpload; }));
         return result;
     }();
     return catalog;

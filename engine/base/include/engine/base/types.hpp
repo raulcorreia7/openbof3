@@ -30,12 +30,12 @@ template <class Tag> struct Handle {
     u32 index = 0;
     u32 generation = 0;
 
-    [[nodiscard]] constexpr bool valid() const noexcept { return generation != 0; }
-    [[nodiscard]] constexpr explicit operator bool() const noexcept { return valid(); }
-    [[nodiscard]] constexpr u64 packed() const noexcept {
+    [[nodiscard]] constexpr bool Valid() const noexcept { return generation != 0; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept { return Valid(); }
+    [[nodiscard]] constexpr u64 Packed() const noexcept {
         return (static_cast<u64>(generation) << 32) | static_cast<u64>(index);
     }
-    [[nodiscard]] static constexpr Handle unpack(u64 bits) noexcept {
+    [[nodiscard]] static constexpr Handle Unpack(u64 bits) noexcept {
         return Handle{
             static_cast<u32>(bits & 0xFFFF'FFFFULL),
             static_cast<u32>(bits >> 32),

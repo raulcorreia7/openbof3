@@ -15,6 +15,6 @@ struct SceneShaderSources {
     cstr present_path = nullptr;
 };
 
-[[nodiscard]] SceneShaderSources build_scene_shader_sources(PresentationFilter filter);
+[[nodiscard]] SceneShaderSources BuildSceneShaderSources(PresentationFilter filter);
 
 } // namespace client::detail

@@ -20,64 +20,64 @@ using namespace core;
 namespace io {
 
 // What one priority level says about a path.
-struct vfs::claim {
-    enum class kind : u8 { none, file, directory, hidden, ambiguous };
-    kind what = kind::none;
-    resolution found{};
-    std::vector<const slot*> directories; // the level's mounts that hold the path as a directory
+struct Vfs::Claim {
+    enum class Kind : u8 { None, File, Directory, Hidden, Ambiguous };
+    Kind what = Kind::None;
+    Resolution found{};
+    std::vector<const Slot*> directories; // the level's mounts that hold the path as a directory
 };
 
 namespace {
 
 // Whether a file at one of path's ancestors hides it within this mount.
-std::expected<bool, vfs_error> under_file(const mount& provider, const std::string& path) {
+std::expected<bool, VfsError> UnderFile(const Mount& provider, const std::string& path) {
     for (auto slash = path.find('/'); slash != std::string::npos; slash = path.find('/', slash + 1)) {
-        const auto info = provider.stat(std::string_view(path).substr(0, slash));
+        const auto info = provider.Stat(std::string_view(path).substr(0, slash));
         if (info && !info->directory) return true;
-        if (!info && info.error() != vfs_error::not_found) return std::unexpected(info.error());
+        if (!info && info.error() != VfsError::NotFound) return std::unexpected(info.error());
     }
     return false;
 }
 
 // Keeps the mount alive while a source it handed out is still open.
-class leased_source final : public byte_source {
+class LeasedSource final : public ByteSource {
 public:
-    leased_source(std::shared_ptr<const mount> owner, std::unique_ptr<byte_source> source)
-        : owner_(std::move(owner)), source_(std::move(source)) {}
+    LeasedSource(std::shared_ptr<const Mount> owner, std::unique_ptr<ByteSource> source)
+        : m_owner(std::move(owner)), m_source(std::move(source)) {}
 
-    u64 size() const noexcept override { return source_->size(); }
-    std::expected<usize, read_error> read_at(u64 offset, std::span<std::byte> out) const override {
-        return source_->read_at(offset, out);
+    u64 size() const noexcept override { return m_source->size(); }
+    std::expected<usize, ReadError> ReadAt(u64 offset, std::span<std::byte> out) const override {
+        return m_source->ReadAt(offset, out);
     }
 
 private:
-    std::shared_ptr<const mount> owner_; // declared first so it is destroyed after the source
-    std::unique_ptr<byte_source> source_;
+    std::shared_ptr<const Mount> m_owner; // declared first so it is destroyed after the source
+    std::unique_ptr<ByteSource> m_source;
 };
 
 template <class Slot>
-std::expected<void, vfs_error> merge_level_entries(const std::vector<const Slot*>& directories,
-                                                   const std::string& canonical, std::vector<dir_entry>& merged) {
-    std::vector<dir_entry> level_entries;
+std::expected<void, VfsError> MergeLevelEntries(const std::vector<const Slot*>& directories,
+                                                const std::string& canonical, std::vector<DirEntry>& merged) {
+    std::vector<DirEntry> level_entries;
     for (const Slot* holder : directories) {
-        const auto entries = holder->provider->list(canonical);
-        if (!entries && entries.error() == vfs_error::not_found) continue;
+        const auto entries = holder->provider->List(canonical);
+        if (!entries && entries.error() == VfsError::NotFound) continue;
         if (!entries) return std::unexpected(entries.error());
         level_entries.insert(level_entries.end(), entries->begin(), entries->end());
     }
     // Names a higher level already decided are hidden here, conflicts included.
-    std::erase_if(level_entries, [&](const dir_entry& entry) {
-        return std::ranges::binary_search(merged, entry.name, {}, &dir_entry::name);
+    std::erase_if(level_entries, [&](const DirEntry& entry) {
+        return std::ranges::binary_search(merged, entry.name, {}, &DirEntry::name);
     });
     std::ranges::sort(level_entries);
     const auto [first, last] = std::ranges::unique(level_entries);
     level_entries.erase(first, last);
-    const auto same_name = [](const dir_entry& a, const dir_entry& b) { return a.name == b.name; };
+    const auto same_name = [](const DirEntry& a, const DirEntry& b) { return a.name == b.name; };
     if (std::ranges::adjacent_find(level_entries, same_name) != level_entries.end())
-        return std::unexpected(vfs_error::ambiguous);
+        return std::unexpected(VfsError::Ambiguous);
 
     for (auto& entry : level_entries) {
-        const auto at = std::ranges::lower_bound(merged, entry.name, {}, &dir_entry::name);
+        const auto at = std::ranges::lower_bound(merged, entry.name, {}, &DirEntry::name);
         if (at == merged.end() || at->name != entry.name) merged.insert(at, std::move(entry));
     }
     return {};
@@ -85,138 +85,137 @@ std::expected<void, vfs_error> merge_level_entries(const std::vector<const Slot*
 
 } // namespace
 
-vfs::mount_id vfs::insert(std::shared_ptr<const mount> provider, i64 priority) {
-    const auto id = next_id_++;
-    const auto position = std::ranges::find_if(slots_, [&](const slot& s) { return s.priority < priority; });
-    slots_.insert(position, slot{id, priority, std::move(provider)});
+Vfs::mount_id Vfs::insert(std::shared_ptr<const Mount> provider, i64 priority) {
+    const auto id = m_next_id++;
+    const auto position = std::ranges::find_if(m_slots, [&](const Slot& s) { return s.priority < priority; });
+    m_slots.insert(position, Slot{id, priority, std::move(provider)});
     return id;
 }
 
-vfs::mount_id vfs::add(std::shared_ptr<const mount> provider, i32 priority) {
+Vfs::mount_id Vfs::Add(std::shared_ptr<const Mount> provider, i32 priority) {
     return insert(std::move(provider), priority);
 }
 
-vfs::mount_id vfs::add(std::shared_ptr<const mount> provider) {
-    if (slots_.empty()) return insert(std::move(provider), 0);
-    const auto top = slots_.front().priority;
+Vfs::mount_id Vfs::Add(std::shared_ptr<const Mount> provider) {
+    if (m_slots.empty()) return insert(std::move(provider), 0);
+    const auto top = m_slots.front().priority;
     if (top == std::numeric_limits<i64>::max())
         throw std::overflow_error("no priority level is left above the top mount");
     return insert(std::move(provider), top + 1);
 }
 
-bool vfs::remove(mount_id id) {
-    return std::erase_if(slots_, [id](const slot& s) { return s.id == id; }) != 0;
+bool Vfs::Remove(mount_id id) {
+    return std::erase_if(m_slots, [id](const Slot& s) { return s.id == id; }) != 0;
 }
 
 // Calls visit(claim) for each priority level, highest first, until visit returns false.
-template <class Visit>
-std::expected<void, vfs_error> vfs::for_each_level(const std::string& path, Visit&& visit) const {
-    for (auto level = slots_.begin(); level != slots_.end();) {
+template <class Visit> std::expected<void, VfsError> Vfs::ForEachLevel(const std::string& path, Visit&& visit) const {
+    for (auto level = m_slots.begin(); level != m_slots.end();) {
         const auto level_end =
-            std::ranges::find_if(level, slots_.end(), [&](const slot& s) { return s.priority != level->priority; });
-        claim result;
+            std::ranges::find_if(level, m_slots.end(), [&](const Slot& s) { return s.priority != level->priority; });
+        Claim result;
         for (auto it = level; it != level_end; ++it) {
-            auto what = claim::kind::directory; // every mount holds the root
-            entry_info info{0, true};
+            auto what = Claim::Kind::Directory; // every mount holds the root
+            EntryInfo info{0, true};
             if (!path.empty()) {
-                const auto stat = it->provider->stat(path);
+                const auto stat = it->provider->Stat(path);
                 if (stat) {
                     info = *stat;
-                    what = stat->directory ? claim::kind::directory : claim::kind::file;
-                } else if (stat.error() != vfs_error::not_found) {
+                    what = stat->directory ? Claim::Kind::Directory : Claim::Kind::File;
+                } else if (stat.error() != VfsError::NotFound) {
                     return std::unexpected(stat.error());
                 } else {
-                    const auto hidden = under_file(*it->provider, path);
+                    const auto hidden = UnderFile(*it->provider, path);
                     if (!hidden) return std::unexpected(hidden.error());
                     if (!*hidden) continue;
-                    what = claim::kind::hidden;
+                    what = Claim::Kind::Hidden;
                 }
             }
 
-            if (what == claim::kind::directory) result.directories.push_back(&*it);
-            if (result.what == claim::kind::none) {
+            if (what == Claim::Kind::Directory) result.directories.push_back(&*it);
+            if (result.what == Claim::Kind::None) {
                 result.what = what;
-                result.found = resolution{it->id, info};
-            } else if (result.what != what || what == claim::kind::file) {
-                result.what = claim::kind::ambiguous;
+                result.found = Resolution{it->id, info};
+            } else if (result.what != what || what == Claim::Kind::File) {
+                result.what = Claim::Kind::Ambiguous;
             }
         }
-        if (result.what != claim::kind::none && !visit(result)) return {};
+        if (result.what != Claim::Kind::None && !visit(result)) return {};
         level = level_end;
     }
     return {};
 }
 
-std::expected<vfs::resolution, vfs_error> vfs::resolve(std::string_view path) const {
-    const auto canonical = normalize_path(path);
-    if (!canonical) return std::unexpected(vfs_error::invalid_path);
+std::expected<Vfs::Resolution, VfsError> Vfs::Resolve(std::string_view path) const {
+    const auto canonical = NormalizePath(path);
+    if (!canonical) return std::unexpected(VfsError::InvalidPath);
 
-    return resolve_canonical(*canonical);
+    return ResolveCanonical(*canonical);
 }
 
-std::expected<vfs::resolution, vfs_error> vfs::resolve_canonical(const std::string& path) const {
-    std::expected<resolution, vfs_error> decided = std::unexpected(vfs_error::not_found);
-    const auto walked = for_each_level(path, [&](const claim& level) {
-        if (level.what == claim::kind::ambiguous) decided = std::unexpected(vfs_error::ambiguous);
-        if (level.what == claim::kind::file || level.what == claim::kind::directory) decided = level.found;
+std::expected<Vfs::Resolution, VfsError> Vfs::ResolveCanonical(const std::string& path) const {
+    std::expected<Resolution, VfsError> decided = std::unexpected(VfsError::NotFound);
+    const auto walked = ForEachLevel(path, [&](const Claim& level) {
+        if (level.what == Claim::Kind::Ambiguous) decided = std::unexpected(VfsError::Ambiguous);
+        if (level.what == Claim::Kind::File || level.what == Claim::Kind::Directory) decided = level.found;
         return false; // the first level with a claim decides; hidden stays not_found
     });
     if (!walked) return std::unexpected(walked.error());
     return decided;
 }
 
-std::expected<entry_info, vfs_error> vfs::stat(std::string_view path) const {
-    return resolve(path).transform([](const resolution& found) { return found.info; });
+std::expected<EntryInfo, VfsError> Vfs::Stat(std::string_view path) const {
+    return Resolve(path).transform([](const Resolution& found) { return found.info; });
 }
 
-std::expected<vfs::file_ref, vfs_error> vfs::select_file(std::string_view path) const {
-    auto canonical = normalize_path(path);
-    if (!canonical) return std::unexpected(vfs_error::invalid_path);
-    const auto found = resolve_canonical(*canonical);
+std::expected<Vfs::FileRef, VfsError> Vfs::SelectFile(std::string_view path) const {
+    auto canonical = NormalizePath(path);
+    if (!canonical) return std::unexpected(VfsError::InvalidPath);
+    const auto found = ResolveCanonical(*canonical);
     if (!found) return std::unexpected(found.error());
-    if (found->info.directory) return std::unexpected(vfs_error::not_found);
-    const auto winner = std::ranges::find(slots_, found->mount, &slot::id);
-    return file_ref{winner->provider, std::move(*canonical), found->info.size};
+    if (found->info.directory) return std::unexpected(VfsError::NotFound);
+    const auto winner = std::ranges::find(m_slots, found->mount, &Slot::id);
+    return FileRef{winner->provider, std::move(*canonical), found->info.size};
 }
 
-std::expected<std::unique_ptr<byte_source>, vfs_error> vfs::file_ref::open() const {
-    auto source = owner_->open(path_);
+std::expected<std::unique_ptr<ByteSource>, VfsError> Vfs::FileRef::Open() const {
+    auto source = m_owner->Open(m_path);
     if (!source) return std::unexpected(source.error());
-    if ((*source)->size() != size_) return std::unexpected(vfs_error::io);
-    return std::make_unique<leased_source>(owner_, std::move(*source));
+    if ((*source)->size() != m_size) return std::unexpected(VfsError::Io);
+    return std::make_unique<LeasedSource>(m_owner, std::move(*source));
 }
 
-std::expected<std::unique_ptr<byte_source>, vfs_error> vfs::open(std::string_view path) const {
-    const auto file = select_file(path);
+std::expected<std::unique_ptr<ByteSource>, VfsError> Vfs::Open(std::string_view path) const {
+    const auto file = SelectFile(path);
     if (!file) return std::unexpected(file.error());
-    return file->open();
+    return file->Open();
 }
 
-std::expected<usize, vfs_error> vfs::read_range(std::string_view path, u64 offset, std::span<std::byte> out) const {
-    const auto source = open(path);
+std::expected<usize, VfsError> Vfs::ReadRange(std::string_view path, u64 offset, std::span<std::byte> out) const {
+    const auto source = Open(path);
     if (!source) return std::unexpected(source.error());
-    return (*source)->read_at(offset, out).transform_error([](read_error error) {
-        return error == read_error::out_of_range ? vfs_error::out_of_range : vfs_error::io;
+    return (*source)->ReadAt(offset, out).transform_error([](ReadError error) {
+        return error == ReadError::OutOfRange ? VfsError::OutOfRange : VfsError::Io;
     });
 }
 
-std::expected<std::vector<dir_entry>, vfs_error> vfs::list(std::string_view directory) const {
-    const auto canonical = normalize_directory(directory);
-    if (!canonical) return std::unexpected(vfs_error::invalid_path);
+std::expected<std::vector<DirEntry>, VfsError> Vfs::List(std::string_view directory) const {
+    const auto canonical = NormalizeDirectory(directory);
+    if (!canonical) return std::unexpected(VfsError::InvalidPath);
 
-    std::vector<dir_entry> merged; // sorted by name; higher levels first decided each name
-    std::expected<void, vfs_error> failure;
+    std::vector<DirEntry> merged; // sorted by name; higher levels first decided each name
+    std::expected<void, VfsError> failure;
     bool decided = canonical->empty();
-    const auto walked = for_each_level(*canonical, [&](const claim& level) {
-        if (level.what != claim::kind::directory) {
+    const auto walked = ForEachLevel(*canonical, [&](const Claim& level) {
+        if (level.what != Claim::Kind::Directory) {
             // Above the deciding level this is the answer; below it a file or conflict hides the rest.
             if (!decided)
                 failure =
-                    std::unexpected(level.what == claim::kind::ambiguous ? vfs_error::ambiguous : vfs_error::not_found);
+                    std::unexpected(level.what == Claim::Kind::Ambiguous ? VfsError::Ambiguous : VfsError::NotFound);
             return false;
         }
         decided = true;
-        const auto merged_level = merge_level_entries(level.directories, *canonical, merged);
+        const auto merged_level = MergeLevelEntries(level.directories, *canonical, merged);
         if (!merged_level) {
             failure = std::unexpected(merged_level.error());
             return false;
@@ -225,29 +224,29 @@ std::expected<std::vector<dir_entry>, vfs_error> vfs::list(std::string_view dire
     });
     if (!walked) return std::unexpected(walked.error());
     if (!failure) return std::unexpected(failure.error());
-    if (!decided) return std::unexpected(vfs_error::not_found);
+    if (!decided) return std::unexpected(VfsError::NotFound);
     return merged;
 }
 
-std::expected<std::vector<vfs::overlap>, vfs_error> vfs::overlaps() const {
+std::expected<std::vector<Vfs::Overlap>, VfsError> Vfs::Overlaps() const {
     std::set<std::string> files;
-    for (const auto& s : slots_) {
-        auto result = detail::collect_files(*s.provider, "", [&](std::string path) { files.insert(std::move(path)); });
+    for (const auto& s : m_slots) {
+        auto result = detail::CollectFiles(*s.provider, "", [&](std::string path) { files.insert(std::move(path)); });
         if (!result) return std::unexpected(result.error());
     }
 
-    std::vector<overlap> report;
+    std::vector<Overlap> report;
     for (const auto& path : files) {
-        overlap entry{path, {}, std::unexpected(vfs_error::not_found)};
-        for (const auto& s : slots_) {
-            const auto info = s.provider->stat(path);
+        Overlap entry{path, {}, std::unexpected(VfsError::NotFound)};
+        for (const auto& s : m_slots) {
+            const auto info = s.provider->Stat(path);
             if (info && !info->directory) entry.holders.push_back(s.id);
-            if (!info && info.error() != vfs_error::not_found) return std::unexpected(info.error());
+            if (!info && info.error() != VfsError::NotFound) return std::unexpected(info.error());
         }
-        const auto resolved = resolve(path);
+        const auto resolved = Resolve(path);
         if (resolved)
             entry.winner = resolved->mount;
-        else if (resolved.error() == vfs_error::ambiguous || resolved.error() == vfs_error::not_found)
+        else if (resolved.error() == VfsError::Ambiguous || resolved.error() == VfsError::NotFound)
             entry.winner = std::unexpected(resolved.error());
         else
             return std::unexpected(resolved.error());

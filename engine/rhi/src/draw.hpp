@@ -9,17 +9,17 @@
 
 namespace rhi::detail {
 
-constexpr void fnv_mix_u64(u64& h, u64 value) noexcept {
-    h = core::fnv1a64_mix_u64(h, value);
+constexpr void FnvMixU64(u64& h, u64 value) noexcept {
+    h = core::Fnv1a64MixU64(h, value);
 }
 
-[[nodiscard]] constexpr bool valid_scissor_rect(const ScissorRect& rect) noexcept {
+[[nodiscard]] constexpr bool ValidScissorRect(const ScissorRect& rect) noexcept {
     // All backends accept the same viewport coordinates, including an empty clip.
     return std::in_range<u16>(rect.x) && std::in_range<u16>(rect.y) && std::in_range<u16>(rect.width) &&
            std::in_range<u16>(rect.height);
 }
 
-[[nodiscard]] constexpr bool valid_index_binding(const BufferDesc& buffer, IndexFormat format, u32 offset) noexcept {
+[[nodiscard]] constexpr bool ValidIndexBinding(const BufferDesc& buffer, IndexFormat format, u32 offset) noexcept {
     if (buffer.usage != BufferUsage::Index || offset >= buffer.size) return false;
     switch (format) {
     case IndexFormat::Uint16:
@@ -38,48 +38,49 @@ struct IndexedRange {
 
 // Validate the binding ranges without reading index data back from the GPU.
 // The caller owns the index values, including their sum with a signed base.
-[[nodiscard]] inline std::optional<IndexedRange> indexed_range(const BufferDesc& vertices, u32 stride, u32 vertex_bytes,
-                                                               i32 base, const BufferDesc& indices, IndexFormat format,
-                                                               u32 index_bytes, u32 first, u32 count) noexcept {
-    if (vertices.usage != BufferUsage::Vertex || !valid_index_binding(indices, format, index_bytes)) return {};
+[[nodiscard]] inline std::optional<IndexedRange> ComputeIndexedRange(const BufferDesc& vertices, u32 stride,
+                                                                     u32 vertex_bytes, i32 base,
+                                                                     const BufferDesc& indices, IndexFormat format,
+                                                                     u32 index_bytes, u32 first, u32 count) noexcept {
+    if (vertices.usage != BufferUsage::Vertex || !ValidIndexBinding(indices, format, index_bytes)) return {};
     if (!stride) stride = vertices.stride;
     if (!stride || vertex_bytes % stride != 0u) return {};
 
     const u64 start = u64{first} + index_bytes / indices.stride;
     const u64 total = vertices.size / stride;
     const u64 vertex = u64{vertex_bytes / stride} + (base > 0 ? static_cast<u32>(base) : 0u);
-    constexpr u32 limit = std::numeric_limits<u32>::max();
-    if (start > limit || start + count > indices.size / indices.stride || vertex >= total || total > limit) return {};
+    constexpr u32 kLimit = std::numeric_limits<u32>::max();
+    if (start > kLimit || start + count > indices.size / indices.stride || vertex >= total || total > kLimit) return {};
     return IndexedRange{static_cast<u32>(start), static_cast<u32>(vertex), static_cast<u32>(total - vertex)};
 }
 
-inline void record_indexed_draw(FrameStats& stats, u32 count, u32 instances, u32 first, i32 base) noexcept {
+inline void RecordIndexedDraw(FrameStats& stats, u32 count, u32 instances, u32 first, i32 base) noexcept {
     ++stats.draw_calls;
-    fnv_mix_u64(stats.frame_hash, 0xD1Du ^ ((u64{count} << 32u) | instances));
-    fnv_mix_u64(stats.frame_hash, (u64{first} << 32u) | static_cast<u32>(base));
+    FnvMixU64(stats.frame_hash, 0xD1Du ^ ((u64{count} << 32u) | instances));
+    FnvMixU64(stats.frame_hash, (u64{first} << 32u) | static_cast<u32>(base));
 }
 
-template <class CommandListT> inline void clear_index_binding(CommandListT& cl) noexcept {
+template <class CommandListT> inline void ClearIndexBinding(CommandListT& cl) noexcept {
     cl.bound_ib = {};
     cl.bound_ib_offset = 0u;
 }
 
 template <class CommandListT, class TexturePoolT>
-inline void validate_and_record_barrier(CommandListT* cl, TexturePoolT& textures, const Barrier& barrier) noexcept {
+inline void ValidateAndRecordBarrier(CommandListT* cl, TexturePoolT& textures, const Barrier& barrier) noexcept {
     if (cl == nullptr) return;
     using TexHandle = typename TexturePoolT::HandleType;
     if (auto* tex = textures.get(TexHandle{barrier.texture.index, barrier.texture.generation})) {
         tex->state = barrier.after;
     }
     ++cl->stats.barrier_count;
-    fnv_mix_u64(cl->stats.frame_hash, 0xB1u);
-    fnv_mix_u64(cl->stats.frame_hash, static_cast<u64>(barrier.before));
-    fnv_mix_u64(cl->stats.frame_hash, static_cast<u64>(barrier.after));
+    FnvMixU64(cl->stats.frame_hash, 0xB1u);
+    FnvMixU64(cl->stats.frame_hash, static_cast<u64>(barrier.before));
+    FnvMixU64(cl->stats.frame_hash, static_cast<u64>(barrier.after));
 }
 
 template <class CommandListT, class BufferPoolT>
-[[nodiscard]] inline auto validate_bind_vertex_buffer(CommandListT* cl, BufferPoolT& buffers, BufferHandle buf,
-                                                      u32 slot, u32 offset) noexcept
+[[nodiscard]] inline auto ValidateBindVertexBuffer(CommandListT* cl, BufferPoolT& buffers, BufferHandle buf, u32 slot,
+                                                   u32 offset) noexcept
     -> decltype(buffers.get(typename BufferPoolT::HandleType{})) {
     if (cl == nullptr || !cl->in_pass) return nullptr;
     using BufHandle = typename BufferPoolT::HandleType;
@@ -91,7 +92,7 @@ template <class CommandListT, class BufferPoolT>
         }
         return nullptr;
     }
-    fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
+    FnvMixU64(cl->stats.frame_hash, buf.Packed() ^ (u64{slot} << 32u) ^ u64{offset});
     if (slot == 0u) {
         cl->bound_vb = buf;
         cl->bound_vb_offset = offset;
@@ -100,27 +101,27 @@ template <class CommandListT, class BufferPoolT>
 }
 
 template <class CommandListT, class BufferPoolT, class ExtraCheck>
-[[nodiscard]] inline auto validate_bind_index_buffer(CommandListT* cl, BufferPoolT& buffers, BufferHandle buf,
-                                                     IndexFormat format, u32 offset, ExtraCheck&& extra_valid) noexcept
+[[nodiscard]] inline auto ValidateBindIndexBuffer(CommandListT* cl, BufferPoolT& buffers, BufferHandle buf,
+                                                  IndexFormat format, u32 offset, ExtraCheck&& extra_valid) noexcept
     -> decltype(buffers.get(typename BufferPoolT::HandleType{})) {
     if (cl == nullptr || !cl->in_pass) return nullptr;
     using BufHandle = typename BufferPoolT::HandleType;
     auto* rec = buffers.get(BufHandle{buf.index, buf.generation});
-    if (rec == nullptr || !extra_valid(*rec) || !valid_index_binding(rec->desc, format, offset)) {
-        clear_index_binding(*cl);
+    if (rec == nullptr || !extra_valid(*rec) || !ValidIndexBinding(rec->desc, format, offset)) {
+        ClearIndexBinding(*cl);
         return nullptr;
     }
     cl->bound_ib = buf;
     cl->bound_ib_format = format;
     cl->bound_ib_offset = offset;
-    fnv_mix_u64(cl->stats.frame_hash, 0x1D3Cu ^ buf.packed() ^ (static_cast<u64>(format) << 40u) ^ u64{offset});
+    FnvMixU64(cl->stats.frame_hash, 0x1D3Cu ^ buf.Packed() ^ (static_cast<u64>(format) << 40u) ^ u64{offset});
     return rec;
 }
 
 template <class CommandListT, class PipelinePoolT, class BufferPoolT, class DrawFn>
-[[nodiscard]] inline bool validate_and_record_indexed_draw(CommandListT* cl, PipelinePoolT& pipelines,
-                                                           BufferPoolT& buffers, u32 index_count, u32 instance_count,
-                                                           u32 first_index, i32 vertex_offset, DrawFn&& draw_fn) {
+[[nodiscard]] inline bool ValidateAndRecordIndexedDraw(CommandListT* cl, PipelinePoolT& pipelines, BufferPoolT& buffers,
+                                                       u32 index_count, u32 instance_count, u32 first_index,
+                                                       i32 vertex_offset, DrawFn&& draw_fn) {
     if (cl == nullptr || !cl->in_pass || index_count == 0u || instance_count == 0u) return false;
     using PipeHandle = typename PipelinePoolT::HandleType;
     using BufHandle = typename BufferPoolT::HandleType;
@@ -128,11 +129,11 @@ template <class CommandListT, class PipelinePoolT, class BufferPoolT, class Draw
     const auto* vb = buffers.get(BufHandle{cl->bound_vb.index, cl->bound_vb.generation});
     const auto* ib = buffers.get(BufHandle{cl->bound_ib.index, cl->bound_ib.generation});
     if (!pso || !vb || !ib) return false;
-    const auto range = indexed_range(vb->desc, pso->vertex_stride, cl->bound_vb_offset, vertex_offset, ib->desc,
-                                     cl->bound_ib_format, cl->bound_ib_offset, first_index, index_count);
+    const auto range = ComputeIndexedRange(vb->desc, pso->vertex_stride, cl->bound_vb_offset, vertex_offset, ib->desc,
+                                           cl->bound_ib_format, cl->bound_ib_offset, first_index, index_count);
     if (!range) return false;
     if (!draw_fn(*pso, *vb, *ib, *range)) return false;
-    record_indexed_draw(cl->stats, index_count, instance_count, first_index, vertex_offset);
+    RecordIndexedDraw(cl->stats, index_count, instance_count, first_index, vertex_offset);
     return true;
 }
 

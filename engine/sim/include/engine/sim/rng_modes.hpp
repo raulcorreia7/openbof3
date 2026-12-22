@@ -29,23 +29,23 @@ class DeterministicRng {
 public:
     explicit DeterministicRng(u64 seed = 0u, RngMode mode = RngMode::Modern) noexcept;
 
-    void reseed(u64 seed) noexcept;
-    void set_mode(RngMode mode) noexcept { mode_ = mode; }
-    [[nodiscard]] RngMode mode() const noexcept { return mode_; }
+    void Reseed(u64 seed) noexcept;
+    void SetMode(RngMode mode) noexcept { m_mode = mode; }
+    [[nodiscard]] RngMode Mode() const noexcept { return m_mode; }
 
-    [[nodiscard]] u32 next_u32() noexcept;
-    [[nodiscard]] f64 next_unit() noexcept;
-    [[nodiscard]] u64 range(u64 min_inc, u64 max_inc) noexcept;
+    [[nodiscard]] u32 NextU32() noexcept;
+    [[nodiscard]] f64 NextUnit() noexcept;
+    [[nodiscard]] u64 Range(u64 min_inc, u64 max_inc) noexcept;
 
     // Evaluates a [0, 100] percent check. Modern/Lucky apply 2RN True Hit smoothing;
     // Lucky adds a mild player-favorable bias when `favored` is true.
-    [[nodiscard]] bool roll_percent(i32 pct, bool favored = false) noexcept;
+    [[nodiscard]] bool RollPercent(i32 pct, bool favored = false) noexcept;
 
     // Evaluates a pity-protected check against `pity.ceiling` and updates miss counter.
-    [[nodiscard]] bool roll_with_pity(PityAccumulator& pity, bool favored = false) noexcept;
+    [[nodiscard]] bool RollWithPity(PityAccumulator& pity, bool favored = false) noexcept;
 
-    [[nodiscard]] RngSnapshot save_state() const noexcept;
-    void restore_state(const RngSnapshot& snapshot) noexcept;
+    [[nodiscard]] RngSnapshot SaveState() const noexcept;
+    void RestoreState(const RngSnapshot& snapshot) noexcept;
 
 private:
     static constexpr u32 kClassicLcgMul = 1103515245u;
@@ -53,11 +53,11 @@ private:
     static constexpr u32 kClassicLcgShift = 16u;
     static constexpr u32 kClassicLcgMask = 0x7FFFu;
 
-    [[nodiscard]] u32 next_classic_15() noexcept;
+    [[nodiscard]] u32 NextClassic15() noexcept;
 
-    RngMode mode_ = RngMode::Modern;
-    u32 lcg_state_ = 0u;
-    core::Xoshiro256PlusPlus xoshiro_;
+    RngMode m_mode = RngMode::Modern;
+    u32 m_lcg_state = 0u;
+    core::Xoshiro256PlusPlus m_xoshiro;
 };
 
 } // namespace sim

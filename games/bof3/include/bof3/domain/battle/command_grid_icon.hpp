@@ -41,7 +41,7 @@ struct Host {
     void (*select_script)(void* user, u8 slot){};
 };
 
-inline void start_icon(Host& h) noexcept {
+inline void StartIcon(Host& h) noexcept {
     IconState s = h.read_self(h.user);
     s.draw_layer = kDefaultDrawLayer;
     s.sheet_page = kDefaultSheetPage;

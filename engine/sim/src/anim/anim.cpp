@@ -10,25 +10,25 @@ namespace {
 
 constexpr f32 kMinKeyframeSpan = 1e-6f;
 
-[[nodiscard]] JointTransform lerp_transform(const JointTransform& a, const JointTransform& b, f32 t) noexcept {
+[[nodiscard]] JointTransform LerpTransform(const JointTransform& a, const JointTransform& b, f32 t) noexcept {
     JointTransform out{};
-    out.translation = math::lerp(a.translation, b.translation, t);
-    out.rotation = math::slerp(a.rotation, b.rotation, t);
-    out.scale = math::lerp(a.scale, b.scale, t);
+    out.translation = math::Lerp(a.translation, b.translation, t);
+    out.rotation = math::Slerp(a.rotation, b.rotation, t);
+    out.scale = math::Lerp(a.scale, b.scale, t);
     return out;
 }
 
-[[nodiscard]] Mat4 trs_matrix(const JointTransform& xform) noexcept {
-    return math::compose_trs(xform.translation, xform.rotation, xform.scale);
+[[nodiscard]] Mat4 TrsMatrix(const JointTransform& xform) noexcept {
+    return math::ComposeTrs(xform.translation, xform.rotation, xform.scale);
 }
 
 } // namespace
 
-cstr backend_name() noexcept {
+cstr BackendName() noexcept {
     return "builtin";
 }
 
-void sample_clip(const SkeletonDesc& skeleton, const AnimClip& clip, f32 time_sec, bool looping, PoseBuffer& out_pose) {
+void SampleClip(const SkeletonDesc& skeleton, const AnimClip& clip, f32 time_sec, bool looping, PoseBuffer& out_pose) {
     out_pose.local_transforms = skeleton.rest_pose;
     const usize joint_count = skeleton.parent_indices.size();
     if (out_pose.local_transforms.size() < joint_count) {
@@ -63,25 +63,25 @@ void sample_clip(const SkeletonDesc& skeleton, const AnimClip& clip, f32 time_se
         const usize i0 = i1 - 1u;
         const f32 span = track.times[i1] - track.times[i0];
         const f32 alpha = span > kMinKeyframeSpan ? std::clamp((t - track.times[i0]) / span, 0.0f, 1.0f) : 0.0f;
-        out_pose.local_transforms[track.joint_index] = lerp_transform(track.values[i0], track.values[i1], alpha);
+        out_pose.local_transforms[track.joint_index] = LerpTransform(track.values[i0], track.values[i1], alpha);
     }
 }
 
-void blend_poses(const PoseBuffer& a, const PoseBuffer& b, f32 alpha, PoseBuffer& out_pose) {
+void BlendPoses(const PoseBuffer& a, const PoseBuffer& b, f32 alpha, PoseBuffer& out_pose) {
     const usize n = std::min(a.local_transforms.size(), b.local_transforms.size());
     const f32 w = std::clamp(alpha, 0.0f, 1.0f);
     out_pose.local_transforms.resize(n);
     for (usize i = 0; i < n; ++i) {
-        out_pose.local_transforms[i] = lerp_transform(a.local_transforms[i], b.local_transforms[i], w);
+        out_pose.local_transforms[i] = LerpTransform(a.local_transforms[i], b.local_transforms[i], w);
     }
 }
 
-void compute_model_matrices(const SkeletonDesc& skeleton, const PoseBuffer& local_pose,
-                            std::vector<Mat4>& out_model_matrices) {
+void ComputeModelMatrices(const SkeletonDesc& skeleton, const PoseBuffer& local_pose,
+                          std::vector<Mat4>& out_model_matrices) {
     const usize n = std::min(skeleton.parent_indices.size(), local_pose.local_transforms.size());
     out_model_matrices.resize(n, Mat4(1.0f));
     for (usize i = 0; i < n; ++i) {
-        const Mat4 local = trs_matrix(local_pose.local_transforms[i]);
+        const Mat4 local = TrsMatrix(local_pose.local_transforms[i]);
         const i32 parent = skeleton.parent_indices[i];
         if (parent >= 0 && std::cmp_less(parent, i)) {
             out_model_matrices[i] = out_model_matrices[static_cast<usize>(parent)] * local;

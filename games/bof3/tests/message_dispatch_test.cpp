@@ -20,7 +20,7 @@ TEST_CASE("message_dispatch request_message resolves handle, stores fields and r
 
     order.clear();
     std::array<u8, 0x40> msg_state{};
-    bof3::message::request_message(
+    bof3::message::RequestMessage(
         msg_state.data(), static_cast<bof3::i32>(0x12345678u),
         [](u32 id) -> u8* {
             order.push_back("get");
@@ -52,11 +52,11 @@ TEST_CASE("message_dispatch resume_script transitions only when panel task 0 sta
     msg_state[0] = 5u;
 
     panel[3] = 1u;
-    bof3::message::resume_script(panel.data(), msg_state.data());
+    bof3::message::ResumeScript(panel.data(), msg_state.data());
     CHECK(msg_state[0] == 5u);
 
     panel[3] = 2u;
-    bof3::message::resume_script(panel.data(), msg_state.data());
+    bof3::message::ResumeScript(panel.data(), msg_state.data());
     CHECK(msg_state[0] == 0u);
 }
 
@@ -73,7 +73,7 @@ TEST_CASE("message_dispatch dispatch_state snapshots table before invoking selec
     for (u8 state = 0u; state < 8u; ++state) {
         msg_state[0] = state;
         invoked = -1;
-        bof3::message::dispatch_state(table, msg_state.data());
+        bof3::message::DispatchState(table, msg_state.data());
         CHECK(invoked == static_cast<int>(state));
     }
 }
@@ -92,11 +92,11 @@ TEST_CASE("message_dispatch run_scenario indexes by scenario_id and low byte of 
     const std::array<bof3::message::CallbackFn*, 2> scenarios{sc0.data(), sc1.data()};
 
     hit = -1;
-    bof3::message::run_scenario(scenarios.data(), i8{0}, 0x102);
+    bof3::message::RunScenario(scenarios.data(), i8{0}, 0x102);
     CHECK(hit == 12);
 
     hit = -1;
-    bof3::message::run_scenario(scenarios.data(), i8{1}, 0x201);
+    bof3::message::RunScenario(scenarios.data(), i8{1}, 0x201);
     CHECK(hit == 21);
 }
 

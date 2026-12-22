@@ -35,28 +35,28 @@ struct HookChannelBase {
     HookChannelBase(const HookChannelBase&) = delete;
     HookChannelBase& operator=(const HookChannelBase&) = delete;
 
-    [[nodiscard]] virtual std::type_index type() const noexcept = 0;
+    [[nodiscard]] virtual std::type_index Type() const noexcept = 0;
 
-    void compact();
-    void upsert_entry(std::unique_ptr<HookEntryBase> entry, HookDescriptor desc, u64 token);
-    [[nodiscard]] HookEntryBase* find_unique_by_id(StrView handler_id);
-    [[nodiscard]] HookEntryBase* find_identity(StrView mod_id, StrView handler_id);
-    void deactivate(HookEntryBase& entry);
-    bool remove_handler(StrView handler_id);
-    bool remove_handler(StrView mod_id, StrView handler_id);
-    bool remove_token(u64 token);
-    usize remove_mod(StrView mod_id);
-    bool set_enabled(StrView handler_id, bool enabled);
-    bool set_enabled(StrView mod_id, StrView handler_id, bool enabled);
-    void clear_entries();
+    void Compact();
+    void UpsertEntry(std::unique_ptr<HookEntryBase> entry, HookDescriptor desc, u64 token);
+    [[nodiscard]] HookEntryBase* FindUniqueById(StrView handler_id);
+    [[nodiscard]] HookEntryBase* FindIdentity(StrView mod_id, StrView handler_id);
+    void Deactivate(HookEntryBase& entry);
+    bool RemoveHandler(StrView handler_id);
+    bool RemoveHandler(StrView mod_id, StrView handler_id);
+    bool RemoveToken(u64 token);
+    usize RemoveMod(StrView mod_id);
+    bool SetEnabled(StrView handler_id, bool enabled);
+    bool SetEnabled(StrView mod_id, StrView handler_id, bool enabled);
+    void ClearEntries();
     [[nodiscard]] usize size() const noexcept;
-    void ensure_sorted();
-    void prepare_dispatch();
+    void EnsureSorted();
+    void PrepareDispatch();
 
-    static bool should_skip(const HookEntryBase* entry, const DispatchReport& report) noexcept;
-    static void apply_control(HookControl control, DispatchReport& report) noexcept;
-    static void record_failure(StrView hook_name, HookEntryBase& entry, StrView msg, u32 fault_limit,
-                               const HookErrorSink& error_sink, DispatchReport& report);
+    static bool ShouldSkip(const HookEntryBase* entry, const DispatchReport& report) noexcept;
+    static void ApplyControl(HookControl control, DispatchReport& report) noexcept;
+    static void RecordFailure(StrView hook_name, HookEntryBase& entry, StrView msg, u32 fault_limit,
+                              const HookErrorSink& error_sink, DispatchReport& report);
 
     struct DispatchGuard {
         HookChannelBase& channel;
@@ -72,15 +72,15 @@ template <class Ctx> struct TypedHookChannel final : HookChannelBase {
         Fn fn;
     };
 
-    [[nodiscard]] std::type_index type() const noexcept override { return std::type_index(typeid(Ctx)); }
+    [[nodiscard]] std::type_index Type() const noexcept override { return std::type_index(typeid(Ctx)); }
 
-    void upsert(HookDescriptor desc, u64 token, Fn fn) {
+    void Upsert(HookDescriptor desc, u64 token, Fn fn) {
         auto entry = std::make_unique<TypedEntry>();
         entry->fn = std::move(fn);
-        upsert_entry(std::move(entry), std::move(desc), token);
+        UpsertEntry(std::move(entry), std::move(desc), token);
     }
 
-    static bool invoke_entry(TypedEntry& entry, Ctx& ctx, HookControl& control, Str& error) {
+    static bool InvokeEntry(TypedEntry& entry, Ctx& ctx, HookControl& control, Str& error) {
         try {
             auto res = entry.fn(ctx);
             if (res) {
@@ -96,25 +96,25 @@ template <class Ctx> struct TypedHookChannel final : HookChannelBase {
         return false;
     }
 
-    DispatchReport dispatch(StrView hook_name, Ctx& ctx, u32 fault_limit, const HookErrorSink& error_sink) {
-        prepare_dispatch();
+    DispatchReport Dispatch(StrView hook_name, Ctx& ctx, u32 fault_limit, const HookErrorSink& error_sink) {
+        PrepareDispatch();
         DispatchGuard guard{*this};
 
         DispatchReport report{};
         const usize snapshot = entries.size();
         for (usize i = 0; i < snapshot && !report.aborted; ++i) {
             auto* const entry = static_cast<TypedEntry*>(entries[i].get());
-            if (should_skip(entry, report)) continue;
+            if (ShouldSkip(entry, report)) continue;
 
             ++report.executed_count;
             HookControl control = HookControl::Continue;
             Str error;
-            if (!invoke_entry(*entry, ctx, control, error)) {
-                record_failure(hook_name, *entry, error, fault_limit, error_sink, report);
+            if (!InvokeEntry(*entry, ctx, control, error)) {
+                RecordFailure(hook_name, *entry, error, fault_limit, error_sink, report);
                 continue;
             }
             entry->consecutive_failures = 0;
-            apply_control(control, report);
+            ApplyControl(control, report);
         }
         return report;
     }

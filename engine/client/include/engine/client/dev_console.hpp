@@ -49,36 +49,36 @@ public:
     DevConsole(DevConsole&&) = delete;
     DevConsole& operator=(DevConsole&&) = delete;
 
-    void attach_log_sink() noexcept;
-    void detach_log_sink() noexcept;
-    [[nodiscard]] bool log_sink_attached() const noexcept { return sink_attached_; }
+    void AttachLogSink() noexcept;
+    void DetachLogSink() noexcept;
+    [[nodiscard]] bool LogSinkAttached() const noexcept { return m_sink_attached; }
 
-    void toggle() noexcept { open_ = !open_; }
-    void set_open(bool open) noexcept { open_ = open; }
-    [[nodiscard]] bool is_open() const noexcept { return open_; }
+    void Toggle() noexcept { m_open = !m_open; }
+    void SetOpen(bool open) noexcept { m_open = open; }
+    [[nodiscard]] bool IsOpen() const noexcept { return m_open; }
 
-    void append_text(StrView utf8);
-    void backspace();
-    void handle_scancode(u32 scancode);
-    Str submit();
-    void history_prev();
-    void history_next();
-    void set_input_line(StrView text);
-    [[nodiscard]] StrView input_line() const noexcept { return input_; }
+    void AppendText(StrView utf8);
+    void Backspace();
+    void HandleScancode(u32 scancode);
+    Str Submit();
+    void HistoryPrev();
+    void HistoryNext();
+    void SetInputLine(StrView text);
+    [[nodiscard]] StrView InputLine() const noexcept { return m_input; }
 
-    void register_command(Str name, Str help, DevCommandHandler handler);
-    Str execute(StrView command_line);
-    [[nodiscard]] Str autocomplete(StrView prefix) const;
+    void RegisterCommand(Str name, Str help, DevCommandHandler handler);
+    Str Execute(StrView command_line);
+    [[nodiscard]] Str Autocomplete(StrView prefix) const;
 
-    void append_line(StrView text, core::LogLevel level = core::LogLevel::Info, StrView channel = "console");
-    void clear_logs();
-    void set_log_filter_text(StrView filter);
-    [[nodiscard]] StrView log_filter_text() const noexcept { return log_filter_; }
-    [[nodiscard]] std::vector<DevConsoleLogEntry> snapshot_logs(usize max_lines = kMaxLogLines) const;
-    [[nodiscard]] usize log_count() const;
+    void AppendLine(StrView text, core::LogLevel level = core::LogLevel::Info, StrView channel = "console");
+    void ClearLogs();
+    void SetLogFilterText(StrView filter);
+    [[nodiscard]] StrView LogFilterText() const noexcept { return m_log_filter; }
+    [[nodiscard]] std::vector<DevConsoleLogEntry> SnapshotLogs(usize max_lines = kMaxLogLines) const;
+    [[nodiscard]] usize LogCount() const;
 
-    void draw(sim::RenderFrameOutput& frame, u32 width, u32 height);
-    void reclaim(sim::RenderFrameOutput& frame) noexcept;
+    void Draw(sim::RenderFrameOutput& frame, u32 width, u32 height);
+    void Reclaim(sim::RenderFrameOutput& frame) noexcept;
 
 private:
     struct CommandEntry {
@@ -87,28 +87,28 @@ private:
         DevCommandHandler handler;
     };
 
-    static void log_sink_callback(const core::LogRecord& record, void* user_data);
-    void push_log_entry(u64 seq, core::LogLevel level, StrView channel, StrView message);
-    [[nodiscard]] bool matches_filter_locked(const DevConsoleLogEntry& entry) const noexcept;
-    [[nodiscard]] Str format_help() const;
-    void push_history(const Str& command);
+    static void LogSinkCallback(const core::LogRecord& record, void* user_data);
+    void PushLogEntry(u64 seq, core::LogLevel level, StrView channel, StrView message);
+    [[nodiscard]] bool MatchesFilterLocked(const DevConsoleLogEntry& entry) const noexcept;
+    [[nodiscard]] Str FormatHelp() const;
+    void PushHistory(const Str& command);
 
-    mutable std::mutex log_mtx_;
-    std::array<DevConsoleLogEntry, kMaxLogLines> logs_{};
-    usize log_head_ = 0u;
-    usize log_count_ = 0u;
-    u64 local_sequence_ = 0u;
-    Str log_filter_;
+    mutable std::mutex m_log_mtx;
+    std::array<DevConsoleLogEntry, kMaxLogLines> m_logs{};
+    usize m_log_head = 0u;
+    usize m_log_count = 0u;
+    u64 m_local_sequence = 0u;
+    Str m_log_filter;
 
-    std::vector<CommandEntry> commands_;
-    std::vector<Str> history_;
-    usize history_cursor_ = 0u;
-    Str input_;
-    bool open_ = false;
-    bool sink_attached_ = false;
-    usize lent_quad_count_ = 0u;
-    usize lent_label_count_ = 0u;
-    bool lent_ = false;
+    std::vector<CommandEntry> m_commands;
+    std::vector<Str> m_history;
+    usize m_history_cursor = 0u;
+    Str m_input;
+    bool m_open = false;
+    bool m_sink_attached = false;
+    usize m_lent_quad_count = 0u;
+    usize m_lent_label_count = 0u;
+    bool m_lent = false;
 };
 
 } // namespace client

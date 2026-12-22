@@ -31,21 +31,21 @@ inline constexpr usize kAudioCommandRingCapacity = 1024u;
 struct VoiceHandle {
     u32 id = 0;
 
-    [[nodiscard]] constexpr bool valid() const noexcept { return id != 0u; }
-    [[nodiscard]] explicit constexpr operator bool() const noexcept { return valid(); }
+    [[nodiscard]] constexpr bool Valid() const noexcept { return id != 0u; }
+    [[nodiscard]] explicit constexpr operator bool() const noexcept { return Valid(); }
     [[nodiscard]] constexpr bool operator==(const VoiceHandle&) const noexcept = default;
 };
 
 // Decodes WAV / FLAC / OGG / MP3 from memory into interleaved float32 PCM via miniaudio.
-[[nodiscard]] Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes,
-                                                           u32 target_sample_rate = kDefaultAudioSampleRateHz,
-                                                           u32 target_channels = kDefaultAudioChannels);
+[[nodiscard]] Expected<AudioClip, Str> DecodeAudioMemory(ByteSpan encoded_bytes,
+                                                         u32 target_sample_rate = kDefaultAudioSampleRateHz,
+                                                         u32 target_channels = kDefaultAudioChannels);
 
 // Add interleaved stereo frames with independent gains. Source and destination must not overlap.
-void mix_add_stereo_simd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept;
+void MixAddStereoSimd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept;
 
 // Name of the mixer implementation used in benchmark reports.
-[[nodiscard]] const char* audio_simd_target_name() noexcept;
+[[nodiscard]] const char* AudioSimdTargetName() noexcept;
 
 class SoundWorld {
 public:
@@ -58,35 +58,35 @@ public:
     SoundWorld& operator=(const SoundWorld&) = delete;
 
     // Game-thread API (pushes lock-free commands over SPSC ring; never blocks RT audio thread).
-    [[nodiscard]] bool play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f, bool looping = false,
-                                 VoiceHandle* out_handle = nullptr) noexcept;
-    [[nodiscard]] VoiceHandle play_voice(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f,
-                                         bool looping = false) noexcept;
+    [[nodiscard]] bool PlayClip(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f, bool looping = false,
+                                VoiceHandle* out_handle = nullptr) noexcept;
+    [[nodiscard]] VoiceHandle PlayVoice(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f,
+                                        bool looping = false) noexcept;
     // Smoothly ramps a playing voice's linear gain or stereo pan (-1..+1) inside the RT audio mix callback.
-    [[nodiscard]] bool set_voice_auto_vol(VoiceHandle h, f32 target_gain, f32 duration_sec) noexcept;
-    [[nodiscard]] bool set_voice_auto_pan(VoiceHandle h, f32 target_pan, f32 duration_sec) noexcept;
+    [[nodiscard]] bool SetVoiceAutoVol(VoiceHandle h, f32 target_gain, f32 duration_sec) noexcept;
+    [[nodiscard]] bool SetVoiceAutoPan(VoiceHandle h, f32 target_pan, f32 duration_sec) noexcept;
     // Toggles the pre-allocated stereo feedback comb reverb send with a click-free wet ramp.
-    void set_reverb_enabled(bool enabled) noexcept;
-    [[nodiscard]] bool reverb_enabled() const noexcept { return reverb_enabled_.load(std::memory_order_acquire); }
-    [[nodiscard]] bool set_listener(Vec3 position, Vec3 right_axis) noexcept;
-    [[nodiscard]] bool attach_synth_node(const AudioSynthNode& node) noexcept;
-    [[nodiscard]] bool detach_synth_node() noexcept;
+    void SetReverbEnabled(bool enabled) noexcept;
+    [[nodiscard]] bool ReverbEnabled() const noexcept { return m_reverb_enabled.load(std::memory_order_acquire); }
+    [[nodiscard]] bool SetListener(Vec3 position, Vec3 right_axis) noexcept;
+    [[nodiscard]] bool AttachSynthNode(const AudioSynthNode& node) noexcept;
+    [[nodiscard]] bool DetachSynthNode() noexcept;
     // Lock-free atomic master/SFX bus gains and mono downmix toggle (safe to call from game thread).
-    void set_bus_mix(f32 master_gain, f32 sfx_gain, bool mono) noexcept;
+    void SetBusMix(f32 master_gain, f32 sfx_gain, bool mono) noexcept;
 
     // Real-time audio callback: ZERO heap allocations, ZERO mutexes, ZERO syscalls.
-    void render_audio_frames(f32* out_interleaved, u32 frames, u32 channels) noexcept;
+    void RenderAudioFrames(f32* out_interleaved, u32 frames, u32 channels) noexcept;
 
     // Optional SDL3 SDL_AudioStream output seam (safe under SDL_AUDIO_DRIVER=dummy).
-    [[nodiscard]] bool open_sdl_stream();
-    void close_sdl_stream() noexcept;
-    [[nodiscard]] bool is_sdl_stream_open() const noexcept { return sdl_stream_ != nullptr; }
+    [[nodiscard]] bool OpenSdlStream();
+    void CloseSdlStream() noexcept;
+    [[nodiscard]] bool IsSdlStreamOpen() const noexcept { return m_sdl_stream != nullptr; }
 
-    [[nodiscard]] u32 sample_rate() const noexcept { return sample_rate_; }
-    [[nodiscard]] u32 channels() const noexcept { return channels_; }
-    [[nodiscard]] u64 xrun_count() const noexcept { return xrun_count_.load(std::memory_order_acquire); }
-    [[nodiscard]] u64 audible_frames() const noexcept { return audible_frames_.load(std::memory_order_acquire); }
-    [[nodiscard]] u64 rendered_frames() const noexcept { return rendered_frames_.load(std::memory_order_acquire); }
+    [[nodiscard]] u32 SampleRate() const noexcept { return m_sample_rate; }
+    [[nodiscard]] u32 Channels() const noexcept { return m_channels; }
+    [[nodiscard]] u64 XrunCount() const noexcept { return m_xrun_count.load(std::memory_order_acquire); }
+    [[nodiscard]] u64 AudibleFrames() const noexcept { return m_audible_frames.load(std::memory_order_acquire); }
+    [[nodiscard]] u64 RenderedFrames() const noexcept { return m_rendered_frames.load(std::memory_order_acquire); }
 
 private:
     static constexpr usize kReverbDelayFrames = 2048u;
@@ -141,31 +141,31 @@ private:
         bool active = false;
     };
 
-    [[nodiscard]] VoiceHandle allocate_voice_handle() noexcept;
-    void drain_commands_rt() noexcept;
-    void apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
+    [[nodiscard]] VoiceHandle AllocateVoiceHandle() noexcept;
+    void DrainCommandsRt() noexcept;
+    void ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
 
-    SPSCRingBuffer<AudioCommand, kAudioCommandRingCapacity> cmd_ring_{};
-    std::atomic<u32> next_voice_id_{1};
-    std::atomic<u64> xrun_count_{0};
-    std::atomic<u64> rendered_frames_{0};
-    std::atomic<u64> audible_frames_{0};
-    std::atomic<f32> master_gain_{1.0f};
-    std::atomic<f32> sfx_gain_{1.0f};
-    std::atomic<bool> mono_{false};
-    std::atomic<bool> reverb_enabled_{false};
-    void* sdl_stream_ = nullptr;
-    bool sdl_audio_inited_ = false;
-    std::vector<Voice> voices_;
-    std::vector<f32> synth_scratch_;
-    std::vector<f32> sdl_callback_scratch_;
-    ReverbCombState reverb_{};
-    AudioSynthNode active_synth_{};
-    u32 sample_rate_ = kDefaultAudioSampleRateHz;
-    u32 channels_ = kDefaultAudioChannels;
-    Vec3 listener_pos_{0.0f};
-    Vec3 listener_right_{1.0f, 0.0f, 0.0f};
-    bool has_synth_ = false;
+    SPSCRingBuffer<AudioCommand, kAudioCommandRingCapacity> m_cmd_ring{};
+    std::atomic<u32> m_next_voice_id{1};
+    std::atomic<u64> m_xrun_count{0};
+    std::atomic<u64> m_rendered_frames{0};
+    std::atomic<u64> m_audible_frames{0};
+    std::atomic<f32> m_master_gain{1.0f};
+    std::atomic<f32> m_sfx_gain{1.0f};
+    std::atomic<bool> m_mono{false};
+    std::atomic<bool> m_reverb_enabled{false};
+    void* m_sdl_stream = nullptr;
+    bool m_sdl_audio_inited = false;
+    std::vector<Voice> m_voices;
+    std::vector<f32> m_synth_scratch;
+    std::vector<f32> m_sdl_callback_scratch;
+    ReverbCombState m_reverb{};
+    AudioSynthNode m_active_synth{};
+    u32 m_sample_rate = kDefaultAudioSampleRateHz;
+    u32 m_channels = kDefaultAudioChannels;
+    Vec3 m_listener_pos{0.0f};
+    Vec3 m_listener_right{1.0f, 0.0f, 0.0f};
+    bool m_has_synth = false;
 };
 
 } // namespace client

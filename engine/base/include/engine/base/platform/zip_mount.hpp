@@ -6,11 +6,11 @@
 
 namespace platform {
 
-using io::zip_limits;
+using io::ZipLimits;
 
 // Pins the selected file. Replacing the path atomically publishes a new
 // version to future mounts while existing worlds continue reading the old one.
-[[nodiscard]] std::expected<std::shared_ptr<const io::mount>, io::vfs_error>
-make_zip_mount(const std::filesystem::path& path, zip_limits limits = {});
+[[nodiscard]] std::expected<std::shared_ptr<const io::Mount>, io::VfsError>
+MakeZipMount(const std::filesystem::path& path, ZipLimits limits = {});
 
 } // namespace platform

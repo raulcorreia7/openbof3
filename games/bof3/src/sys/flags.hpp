@@ -12,13 +12,13 @@ struct FlagStore {
     std::vector<u64> words;
     std::vector<i32> script_vars;
 
-    [[nodiscard]] bool test(u32 bit) const noexcept;
-    void set(u32 bit);
+    [[nodiscard]] bool Test(u32 bit) const noexcept;
+    void Set(u32 bit);
     void clear(u32 bit) noexcept;
-    void set_value(u32 bit, bool on);
+    void SetValue(u32 bit, bool on);
 
-    [[nodiscard]] i32 var(usize index) const noexcept;
-    void set_var(usize index, i32 value);
+    [[nodiscard]] i32 Var(usize index) const noexcept;
+    void SetVar(usize index, i32 value);
 };
 
 } // namespace bof3

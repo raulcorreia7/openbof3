@@ -23,29 +23,29 @@ TEST_CASE("spsc_ring: boundaries and non-copy/move") {
     SPSCRingBuffer<u32, 4> ring;
     CHECK(ring.capacity() == 3u);
     CHECK(ring.size() == 0u);
-    CHECK(ring.free_space() == 3u);
+    CHECK(ring.FreeSpace() == 3u);
 
     u32 out = 0xDEADBEEFu;
-    CHECK_FALSE(ring.pop(out));
+    CHECK_FALSE(ring.Pop(out));
     CHECK(out == 0xDEADBEEFu);
 
-    CHECK(ring.push(10u));
-    CHECK(ring.push(20u));
-    CHECK(ring.push(30u));
-    CHECK_FALSE(ring.push(40u));
+    CHECK(ring.Push(10u));
+    CHECK(ring.Push(20u));
+    CHECK(ring.Push(30u));
+    CHECK_FALSE(ring.Push(40u));
     CHECK(ring.size() == 3u);
-    CHECK(ring.free_space() == 0u);
+    CHECK(ring.FreeSpace() == 0u);
 
-    REQUIRE(ring.pop(out));
+    REQUIRE(ring.Pop(out));
     CHECK(out == 10u);
-    REQUIRE(ring.pop(out));
+    REQUIRE(ring.Pop(out));
     CHECK(out == 20u);
-    REQUIRE(ring.pop(out));
+    REQUIRE(ring.Pop(out));
     CHECK(out == 30u);
-    CHECK_FALSE(ring.pop(out));
+    CHECK_FALSE(ring.Pop(out));
     CHECK(out == 30u);
     CHECK(ring.size() == 0u);
-    CHECK(ring.free_space() == 3u);
+    CHECK(ring.FreeSpace() == 3u);
 }
 
 TEST_CASE("spsc_ring: fifo ordering across index wrap") {
@@ -54,18 +54,18 @@ TEST_CASE("spsc_ring: fifo ordering across index wrap") {
     u32 next_pop = 0;
 
     for (u32 step = 0; step < 1000u; ++step) {
-        const bool pushed = ring.push(next_push);
+        const bool pushed = ring.Push(next_push);
         if (pushed) {
             ++next_push;
         } else {
-            CHECK(ring.free_space() == 0u);
+            CHECK(ring.FreeSpace() == 0u);
         }
         CHECK(ring.size() == next_push - next_pop);
-        CHECK(ring.free_space() == 7u - (next_push - next_pop));
+        CHECK(ring.FreeSpace() == 7u - (next_push - next_pop));
 
         if (step % 2u == 1u) {
             u32 out = 0xFFFFFFFFu;
-            const bool popped = ring.pop(out);
+            const bool popped = ring.Pop(out);
             if (popped) {
                 CHECK(out == next_pop);
                 ++next_pop;
@@ -76,7 +76,7 @@ TEST_CASE("spsc_ring: fifo ordering across index wrap") {
     }
 
     u32 out = 0;
-    while (ring.pop(out)) {
+    while (ring.Pop(out)) {
         CHECK(out == next_pop);
         ++next_pop;
     }
@@ -93,7 +93,7 @@ TEST_CASE("spsc_ring: two threads preserve order and visibility") {
     std::thread producer([&] {
         for (u32 seq = 0; seq < kTotal; ++seq) {
             const Payload payload{seq, seq ^ 0xA5A5A5A5u};
-            while (!ring.push(payload)) {
+            while (!ring.Push(payload)) {
                 std::this_thread::yield();
             }
         }
@@ -105,7 +105,7 @@ TEST_CASE("spsc_ring: two threads preserve order and visibility") {
     bool order_ok = true;
     Payload out{};
     while (next_expected < kTotal) {
-        if (!ring.pop(out)) {
+        if (!ring.Pop(out)) {
             if (producer_done.load(std::memory_order_acquire)) {
                 break;
             }

@@ -7,13 +7,13 @@ namespace sim {
 class SchemaCopy {
 public:
     SchemaCopy(const SchemaDesc& from, const SchemaDesc& to);
-    void copy(const byte* source, byte* cleared) const noexcept;
+    void Copy(const byte* source, byte* cleared) const noexcept;
 
 private:
     struct Field {
         usize from, to, size;
     };
-    std::vector<Field> fields_;
+    std::vector<Field> m_fields;
 };
 
 } // namespace sim

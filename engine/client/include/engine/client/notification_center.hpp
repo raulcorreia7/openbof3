@@ -34,7 +34,7 @@ template <usize Capacity> struct FixedUTF8 {
     std::array<char, Capacity> bytes{};
     usize length = 0u;
 
-    void assign(StrView text) noexcept {
+    void Assign(StrView text) noexcept {
         const usize max_len = Capacity > 0u ? Capacity - 1u : 0u;
         usize n = std::min(text.size(), max_len);
         // Back up past any trailing UTF-8 continuation bytes (0b10xxxxxx) if we truncated mid-sequence.
@@ -53,7 +53,7 @@ template <usize Capacity> struct FixedUTF8 {
         length = n;
     }
 
-    [[nodiscard]] StrView view() const noexcept { return StrView{bytes.data(), length}; }
+    [[nodiscard]] StrView View() const noexcept { return StrView{bytes.data(), length}; }
 };
 
 struct NotificationRequest {
@@ -78,8 +78,8 @@ struct NotificationEntry {
     FixedUTF8<kNotificationTitleCap> title_buf{};
     FixedUTF8<kNotificationBodyCap> body_buf{};
 
-    [[nodiscard]] StrView title() const noexcept { return title_buf.view(); }
-    [[nodiscard]] StrView body() const noexcept { return body_buf.view(); }
+    [[nodiscard]] StrView Title() const noexcept { return title_buf.View(); }
+    [[nodiscard]] StrView Body() const noexcept { return body_buf.View(); }
 };
 
 class NotificationCenter {
@@ -87,32 +87,32 @@ public:
     NotificationCenter() noexcept = default;
 
     // Pushes or deduplicates a notification. Returns 0 when dropped due to full lower-priority ring.
-    [[nodiscard]] u64 push(const NotificationRequest& request) noexcept;
+    [[nodiscard]] u64 Push(const NotificationRequest& request) noexcept;
 
     // Advances TTL timers and compacts expired entries. Returns number of entries removed.
-    usize update(f32 dt_seconds) noexcept;
+    usize Update(f32 dt_seconds) noexcept;
 
-    bool dismiss(u64 id) noexcept;
+    bool Dismiss(u64 id) noexcept;
     // Dismisses the highest-priority dismissible entry (suitable for gamepad cancel/dismiss input).
-    bool dismiss_top_gamepad() noexcept;
+    bool DismissTopGamepad() noexcept;
     void clear() noexcept;
 
-    [[nodiscard]] usize active_count() const noexcept { return count_; }
-    [[nodiscard]] bool empty() const noexcept { return count_ == 0u; }
-    [[nodiscard]] Span<const NotificationEntry> active_entries() const noexcept {
-        return Span<const NotificationEntry>{entries_.data(), count_};
+    [[nodiscard]] usize ActiveCount() const noexcept { return m_count; }
+    [[nodiscard]] bool empty() const noexcept { return m_count == 0u; }
+    [[nodiscard]] Span<const NotificationEntry> ActiveEntries() const noexcept {
+        return Span<const NotificationEntry>{m_entries.data(), m_count};
     }
     [[nodiscard]] const NotificationEntry* find(u64 id) const noexcept;
-    [[nodiscard]] u64 dropped_count() const noexcept { return dropped_count_; }
+    [[nodiscard]] u64 DroppedCount() const noexcept { return m_dropped_count; }
 
 private:
-    usize find_group_index(StrID group_key) const noexcept;
-    void sort_active() noexcept;
+    usize FindGroupIndex(StrID group_key) const noexcept;
+    void SortActive() noexcept;
 
-    std::array<NotificationEntry, kMaxNotifications> entries_{};
-    usize count_ = 0u;
-    u64 next_id_ = 1u;
-    u64 dropped_count_ = 0u;
+    std::array<NotificationEntry, kMaxNotifications> m_entries{};
+    usize m_count = 0u;
+    u64 m_next_id = 1u;
+    u64 m_dropped_count = 0u;
 };
 
 } // namespace client

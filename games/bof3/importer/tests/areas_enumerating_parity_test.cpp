@@ -97,7 +97,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         }
         const auto open = std::ranges::count(area.tiles, 0);
         if (open > 0) ++traversable;
-        ordinary += static_cast<usize>(std::ranges::count_if(area.cell_flags, bof3::is_cell_ordinary));
+        ordinary += static_cast<usize>(std::ranges::count_if(area.cell_flags, bof3::IsCellOrdinary));
         ground += static_cast<usize>(open);
     }
 
@@ -203,17 +203,17 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     // Verify AREA023 directional ladders and AREA015 one-way ledges using native float terrain & CellFlags.
     const auto& mt_glaus = areas.at(23);
     CHECK(std::ranges::count_if(mt_glaus.cell_flags,
-                                [](bof3::CellFlags f) { return bof3::has_flag(f, bof3::CellFlags::Ladder); }) == 8);
-    CHECK(bof3::is_ladder_facing_allowed(mt_glaus.cell_flags.at(65u * mt_glaus.width + 27u), 3u));
-    CHECK(bof3::is_ladder_climb_up_allowed(mt_glaus.cell_flags.at(65u * mt_glaus.width + 27u), 7u));
+                                [](bof3::CellFlags f) { return bof3::HasFlag(f, bof3::CellFlags::Ladder); }) == 8);
+    CHECK(bof3::IsLadderFacingAllowed(mt_glaus.cell_flags.at(65u * mt_glaus.width + 27u), 3u));
+    CHECK(bof3::IsLadderClimbUpAllowed(mt_glaus.cell_flags.at(65u * mt_glaus.width + 27u), 7u));
     const auto& manor = areas.at(15);
     CHECK(std::ranges::count_if(manor.cell_flags,
-                                [](bof3::CellFlags f) { return bof3::has_flag(f, bof3::CellFlags::Ledge); }) == 12);
+                                [](bof3::CellFlags f) { return bof3::HasFlag(f, bof3::CellFlags::Ledge); }) == 12);
     const auto ledge_step =
-        bof3::sample_terrain_step(manor.width, manor.height, manor.corner_heights, {29.0f, 16.5f}, 5u);
-    CHECK(ledge_step.too_high());
-    CHECK(bof3::sample_terrain_height(manor.width, manor.height, manor.corner_heights, {29.0f, 16.0f}) >
-          bof3::sample_terrain_height(manor.width, manor.height, manor.corner_heights, {29.0f, 17.0f}));
+        bof3::SampleTerrainStep(manor.width, manor.height, manor.corner_heights, {29.0f, 16.5f}, 5u);
+    CHECK(ledge_step.TooHigh());
+    CHECK(bof3::SampleTerrainHeight(manor.width, manor.height, manor.corner_heights, {29.0f, 16.0f}) >
+          bof3::SampleTerrainHeight(manor.width, manor.height, manor.corner_heights, {29.0f, 17.0f}));
     CHECK(cells == 26219u);
     CHECK(formations == 544u);
     CHECK(scripted == 55u);
@@ -222,7 +222,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     const auto& hazards = areas.at(103);
     REQUIRE(hazards.tiles.size() == hazards.cell_flags.size());
     CHECK(std::ranges::count_if(hazards.cell_flags,
-                                [](bof3::CellFlags f) { return bof3::has_flag(f, bof3::CellFlags::Hazard); }) == 847);
+                                [](bof3::CellFlags f) { return bof3::HasFlag(f, bof3::CellFlags::Hazard); }) == 847);
     CHECK(std::ranges::count(hazards.tiles, 0) == 2133);
     CHECK(traversable == 191u);
     CHECK(units == 448u);
@@ -235,12 +235,12 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(first.tiles.at(255) == 0);
     CHECK(first.tiles.at(336) == 1);
     CHECK(first.grid.at(336) == 223);
-    constexpr std::array<f32, 4> slope{10.0f / 16.0f, 8.0f / 16.0f, 8.0f / 16.0f, 8.0f / 16.0f};
-    CHECK(first.corner_heights.at(336) == slope);
+    constexpr std::array<f32, 4> kSlope{10.0f / 16.0f, 8.0f / 16.0f, 8.0f / 16.0f, 8.0f / 16.0f};
+    CHECK(first.corner_heights.at(336) == kSlope);
     // Area000, tile 223, bank 1, palette 4, U=16, V=0.
     const usize pixel = ((223 / 32) * first.atlas_width + 223 % 32) * 16 * 4;
-    constexpr std::array<byte, 4> sample{byte{90}, byte{139}, byte{41}, byte{255}};
-    for (usize i = 0; i < sample.size(); ++i) CHECK(first.atlas.at(pixel + i) == sample[i]);
+    constexpr std::array<byte, 4> kSample{byte{90}, byte{139}, byte{41}, byte{255}};
+    for (usize i = 0; i < kSample.size(); ++i) CHECK(first.atlas.at(pixel + i) == kSample[i]);
     // Animated terrain in area104 depends on initial copies into two otherwise blank texture rows.
     const auto& animated = areas.at(104);
     CHECK(animated.atlas.at(22 * 16 * 4 + 1) == byte{41});
@@ -297,15 +297,15 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         const auto& source_area = areas.at(3);
         for (const auto& warp : source_area.placements)
             if (warp.kind == PlacementKind::Warp && warp.position == Vec2(1.5f, 49.0f) &&
-                warp.active(route, source_area))
+                warp.Active(route, source_area))
                 destinations.push_back(warp.value);
         REQUIRE(destinations.size() == 1u);
         return destinations.front();
     };
     CHECK(doorway() == 5u);
-    route.conditions.push_back(bof3::FieldStory::local_flag(2, 28));
+    route.conditions.push_back(bof3::FieldStory::LocalFlag(2, 28));
     CHECK(doorway() == 11u);
-    route.conditions.push_back(bof3::FieldStory::local_flag(2, 32));
+    route.conditions.push_back(bof3::FieldStory::LocalFlag(2, 32));
     CHECK(doorway() == 12u);
 
     const auto walker = std::ranges::find(first.placements, 1899u, &Placement::id);
@@ -314,7 +314,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(walker->route_loops);
     CHECK(walker->waypoints.front() == Vec2(32, 25));
     CHECK(walker->waypoints.back() == Vec2(32, 24));
-    CHECK(walker->motion.duration() > 0);
+    CHECK(walker->motion.Duration() > 0);
 
     const auto placement = [&](usize area, PlacementKind kind) -> const Placement& {
         const auto& rows = areas.at(area).placements;
@@ -404,41 +404,41 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(sprites.front().height == 40);
 
     DiscCueReader disc;
-    REQUIRE(disc.open(source).has_value());
+    REQUIRE(disc.Open(source).has_value());
     bof3::GameContent content;
     content.areas = std::move(areas);
-    load_system_messages(disc, content);
+    LoadSystemMessages(disc, content);
     REQUIRE(content.system_messages.size() == 309);
     CHECK(content.system_messages[0x02].empty());
     CHECK(content.system_messages[0xd5].empty());
     CHECK(content.system_messages[0xf8] == "I feel something...\nSomething incredibly\npowerful...The Brood?");
     CHECK(content.system_messages[0xf9] == "{hero_name} hears the voice\nof The Brood sealed\nin the chrysm");
     CHECK(content.system_messages[0xfa] == "You found the\n{gene} gene!");
-    load_battle_party(disc, content);
-    load_enemy_art(disc, content);
+    LoadBattleParty(disc, content);
+    LoadEnemyArt(disc, content);
     const auto& clips = content.enemy_animations;
-    const auto has_idle = [](const auto& action) { return action.idle.sample(0) != nullptr; };
-    const auto has_attack = [](const auto& action) { return action.attack.sample(0) != nullptr; };
+    const auto has_idle = [](const auto& action) { return action.idle.Sample(0) != nullptr; };
+    const auto has_attack = [](const auto& action) { return action.attack.Sample(0) != nullptr; };
     CHECK(std::ranges::count_if(clips, has_idle) == 177);
     CHECK(std::ranges::count_if(clips, has_attack) == 106);
     CHECK(std::ranges::count_if(content.party_animations, has_idle) == 31);
     CHECK(std::ranges::count_if(content.party_animations, has_attack) == 31);
-    CHECK(content.party_animations.at(27).idle.duration() == 18);
-    CHECK(content.party_animations.at(27).attack.duration() == 19);
-    CHECK(content.party_animations.at(38).attack.duration() == 16);
-    CHECK(content.party_animations.at(46).idle.duration() == 16);
-    CHECK(content.party_animations.at(46).attack.duration() == 35);
+    CHECK(content.party_animations.at(27).idle.Duration() == 18);
+    CHECK(content.party_animations.at(27).attack.Duration() == 19);
+    CHECK(content.party_animations.at(38).attack.Duration() == 16);
+    CHECK(content.party_animations.at(46).idle.Duration() == 16);
+    CHECK(content.party_animations.at(46).attack.Duration() == 35);
     const auto& goo = clips.at(23);
-    CHECK(goo.idle.duration() == 22);
-    CHECK(goo.idle.sample(0) == goo.idle.sample(1));
-    CHECK(goo.idle.sample(0) != goo.idle.sample(2));
-    CHECK(goo.idle.sample(0) == goo.idle.sample(22));
-    CHECK(goo.attack.duration() == 20);
-    CHECK(goo.attack.sample(19) == goo.attack.sample(200));
-    CHECK(clips.at(1125).attack.duration() == 35);
+    CHECK(goo.idle.Duration() == 22);
+    CHECK(goo.idle.Sample(0) == goo.idle.Sample(1));
+    CHECK(goo.idle.Sample(0) != goo.idle.Sample(2));
+    CHECK(goo.idle.Sample(0) == goo.idle.Sample(22));
+    CHECK(goo.attack.Duration() == 20);
+    CHECK(goo.attack.Sample(19) == goo.attack.Sample(200));
+    CHECK(clips.at(1125).attack.Duration() == 35);
     const auto& myria = clips.at(181).idle;
     REQUIRE(myria.frames.size() == 8);
-    CHECK(myria.duration() == 40);
+    CHECK(myria.Duration() == 40);
     CHECK(myria.frames[0].rgba != myria.frames[1].rgba);
     // Balio and Sunder share standing pixels across chapters. Their local
     // actor records differ, including Sunder's final hold on action ten.
@@ -449,10 +449,10 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         CHECK(early.sprite_id != late.sprite_id);
         CHECK(content.enemies.at(early.sprite_id).rgba == content.enemies.at(late.sprite_id).rgba);
     }
-    const AreaSprites first_duel(read_archive(disc, "bin/world00/area011.emi"));
-    const AreaSprites second_duel(read_archive(disc, "bin/world01/area041.emi"));
-    CHECK(first_duel.animation(68, 10).duration() == 24);
-    CHECK(second_duel.animation(321, 10).duration() == 19);
+    const AreaSprites first_duel(ReadArchive(disc, "bin/world00/area011.emi"));
+    const AreaSprites second_duel(ReadArchive(disc, "bin/world01/area041.emi"));
+    CHECK(first_duel.Animation(68, 10).Duration() == 24);
+    CHECK(second_duel.Animation(321, 10).Duration() == 19);
     for (const auto& area : content.areas)
         for (const auto& unit : area.units) {
             CAPTURE(unit.name);

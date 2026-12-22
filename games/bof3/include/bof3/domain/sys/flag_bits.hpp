@@ -17,7 +17,7 @@ inline constexpr u8 kStringNum = 0x15u;
 inline constexpr u32 kTextNameMaxLength = 12u;
 
 // Sets bit (bit_index & 0xFF) in byte array bits and returns the masked bit index.
-inline u32 set_flag_bit(void* bits, u32 bit_index) noexcept {
+inline u32 SetFlagBit(void* bits, u32 bit_index) noexcept {
     const u32 masked = bit_index & 0xFFu;
     auto* bytes = static_cast<u8*>(bits);
     bytes[masked >> 3u] = static_cast<u8>(bytes[masked >> 3u] | static_cast<u8>(1u << (masked & 7u)));
@@ -25,7 +25,7 @@ inline u32 set_flag_bit(void* bits, u32 bit_index) noexcept {
 }
 
 // Clears bit (bit_index & 0xFF) in byte array bits and returns the masked bit index.
-inline u32 clear_flag_bit(void* bits, u32 bit_index) noexcept {
+inline u32 ClearFlagBit(void* bits, u32 bit_index) noexcept {
     const u32 masked = bit_index & 0xFFu;
     auto* bytes = static_cast<u8*>(bits);
     bytes[masked >> 3u] = static_cast<u8>(bytes[masked >> 3u] & static_cast<u8>(~(1u << (masked & 7u))));
@@ -33,27 +33,27 @@ inline u32 clear_flag_bit(void* bits, u32 bit_index) noexcept {
 }
 
 // Returns bit (static_cast<u32>(bit_index) & 0xFF) of byte array bits as 0 or 1.
-[[nodiscard]] inline i32 test_flag_bit(const void* bits, i32 bit_index) noexcept {
+[[nodiscard]] inline i32 TestFlagBit(const void* bits, i32 bit_index) noexcept {
     const u32 masked = static_cast<u32>(bit_index) & 0xFFu;
     const auto* bytes = static_cast<const u8*>(bits);
     return static_cast<i32>((static_cast<u32>(bytes[masked >> 3u]) >> (masked & 7u)) & 1u);
 }
 
 // Toggles bit bit_index in byte array bits.
-inline void toggle_flag_bit(void* bits, u8 bit_index) noexcept {
+inline void ToggleFlagBit(void* bits, u8 bit_index) noexcept {
     auto* bytes = static_cast<u8*>(bits);
     bytes[bit_index >> 3u] = static_cast<u8>(bytes[bit_index >> 3u] ^ static_cast<u8>(1u << (bit_index & 7u)));
 }
 
 // Front-to-back byte copy; no-op when count <= 0. Preserves overlapping forward propagation.
-inline void copy_bytes_forward(u8* dest, const u8* src, i32 count) noexcept {
+inline void CopyBytesForward(u8* dest, const u8* src, i32 count) noexcept {
     for (i32 i = 0; i < count; ++i) {
         dest[i] = src[i];
     }
 }
 
 // Copies at most (limit & 0xFF) bytes from src to dest, stopping at NUL, and always NUL-terminates dest.
-inline void copy_string(u8* dest, const u8* src, i32 limit) noexcept {
+inline void CopyString(u8* dest, const u8* src, i32 limit) noexcept {
     const u32 count = static_cast<u32>(limit) & 0xFFu;
     u32 index = 0u;
     while (index < count) {
@@ -69,7 +69,7 @@ inline void copy_string(u8* dest, const u8* src, i32 limit) noexcept {
 
 // Counts visible glyphs in an encoded item/ability name (up to 12 raw bytes),
 // skipping operand bytes of two-byte text control codes (0x12, 0x13, 0x15).
-[[nodiscard]] inline i32 count_command_glyphs(const u8* command_stream) noexcept {
+[[nodiscard]] inline i32 CountCommandGlyphs(const u8* command_stream) noexcept {
     const u8* cursor = command_stream;
     u32 count = 0u;
     u32 index = 0u;

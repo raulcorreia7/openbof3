@@ -14,7 +14,7 @@ namespace {
 
 using namespace bof3;
 
-DialogueStory orchard_story() {
+DialogueStory OrchardStory() {
     DialogueStory story;
     story.id = "orchard_gate";
     story.initial = "arrival";
@@ -78,7 +78,7 @@ DialogueStory orchard_story() {
     return story;
 }
 
-DialogueStory overflow_story() {
+DialogueStory OverflowStory() {
     DialogueStory story;
     story.id = "atomic";
     story.initial = "ask";
@@ -107,15 +107,15 @@ DialogueStory overflow_story() {
     return story;
 }
 
-DialogueChoiceState choice_state(const DialogueFrame& frame, std::string_view id) {
+DialogueChoiceState ChoiceState(const DialogueFrame& frame, std::string_view id) {
     for (const DialogueChoiceView& choice : frame.choices) {
         if (choice.id == id) return choice.state;
     }
     return DialogueChoiceState::Invalid;
 }
 
-void check_named_flags(const DialogueState& state, bool dismissed, bool kept, bool blessed, bool shared) {
-    const auto entries = state.named_flags();
+void CheckNamedFlags(const DialogueState& state, bool dismissed, bool kept, bool blessed, bool shared) {
+    const auto entries = state.NamedFlags();
     REQUIRE_EQ(entries.size(), 4u);
     CHECK_EQ(entries[0].key, "dismissed");
     CHECK_EQ(entries[0].value, dismissed);
@@ -143,27 +143,27 @@ TEST_CASE("Dialogue state maps stock IDs directly and keeps named values distinc
     scene.scenario_id = 1;
     scene.variables = {11, 22, 33, 44, 55};
     World world(std::move(scene));
-    world.state.register_story(orchard_story());
+    world.state.RegisterStory(OrchardStory());
 
     i64 value = 0;
-    REQUIRE(world.state.read_variable("4", value));
+    REQUIRE(world.state.ReadVariable("4", value));
     CHECK_EQ(value, 55);
-    CHECK_FALSE(world.state.read_variable("5", value));
-    CHECK_FALSE(world.state.read_variable("256", value));
+    CHECK_FALSE(world.state.ReadVariable("5", value));
+    CHECK_FALSE(world.state.ReadVariable("256", value));
 
-    world.flags.set(600u);
+    world.flags.Set(600u);
     bool flag = false;
-    REQUIRE(world.state.read_flag("600", flag));
+    REQUIRE(world.state.ReadFlag("600", flag));
     CHECK(flag);
-    CHECK_FALSE(world.state.read_flag("700", flag));
-    CHECK_FALSE(world.state.read_flag("", flag));
-    CHECK_FALSE(world.state.read_flag("01", flag));
+    CHECK_FALSE(world.state.ReadFlag("700", flag));
+    CHECK_FALSE(world.state.ReadFlag("", flag));
+    CHECK_FALSE(world.state.ReadFlag("01", flag));
 
-    CHECK_FALSE(world.state.register_flag("42"));
-    CHECK_FALSE(world.state.register_variable("0"));
-    CHECK_FALSE(world.state.register_flag(""));
-    check_named_flags(world.state, false, false, false, false);
-    const auto variables = world.state.named_variables();
+    CHECK_FALSE(world.state.RegisterFlag("42"));
+    CHECK_FALSE(world.state.RegisterVariable("0"));
+    CHECK_FALSE(world.state.RegisterFlag(""));
+    CheckNamedFlags(world.state, false, false, false, false);
+    const auto variables = world.state.NamedVariables();
     REQUIRE_EQ(variables.size(), 1u);
     CHECK_EQ(variables[0].key, "trust");
     CHECK_EQ(variables[0].value, 0);
@@ -173,8 +173,8 @@ TEST_CASE("Dialogue state maps stock IDs directly and keeps named values distinc
         {.value = -42, .key = "3", .kind = DialogueValueKind::Variable},
         {.value = 7, .key = {}, .kind = DialogueValueKind::Chapter},
     };
-    REQUIRE(world.state.commit(stock_writes));
-    CHECK_FALSE(world.flags.test(600u));
+    REQUIRE(world.state.Commit(stock_writes));
+    CHECK_FALSE(world.flags.Test(600u));
     CHECK_EQ(world.scene.variables[3], -42);
     CHECK_EQ(world.scene.scenario_id, 7);
     CHECK_EQ(world.scene.variables.size(), 5u);
@@ -182,104 +182,104 @@ TEST_CASE("Dialogue state maps stock IDs directly and keeps named values distinc
     const DialogueWrite out_of_range_stock[] = {
         {.key = "700", .kind = DialogueValueKind::Flag, .flag = true},
     };
-    CHECK_FALSE(world.state.commit(out_of_range_stock));
-    CHECK_FALSE(world.flags.test(700u));
+    CHECK_FALSE(world.state.Commit(out_of_range_stock));
+    CHECK_FALSE(world.flags.Test(700u));
     const DialogueWrite out_of_range_variable[] = {
         {.value = 1, .key = "5", .kind = DialogueValueKind::Variable},
     };
-    CHECK_FALSE(world.state.commit(out_of_range_variable));
+    CHECK_FALSE(world.state.Commit(out_of_range_variable));
     CHECK_EQ(world.scene.variables.size(), 5u);
 }
 
 TEST_CASE("Dialogue runner commits the orchard fixture across named and stock state") {
     World shared(ScenarioState{.scenario_id = 1, .variables = {1, 2, 3, 4}});
-    const DialogueStory story = orchard_story();
-    shared.state.register_story(story);
-    DialogueRunner runner(story, shared.state.context("en"));
-    REQUIRE(runner.start());
-    REQUIRE(runner.advance());
-    REQUIRE_EQ(runner.frame().node_id, "ask");
-    CHECK(choice_state(runner.frame(), "share") == DialogueChoiceState::Available);
-    CHECK(choice_state(runner.frame(), "keep") == DialogueChoiceState::Available);
-    CHECK(choice_state(runner.frame(), "leave") == DialogueChoiceState::Available);
-    REQUIRE(runner.choose("share"));
-    CHECK(runner.status() == DialogueStatus::Active);
-    CHECK_EQ(runner.frame().node_id, "trusted");
-    check_named_flags(shared.state, false, false, true, true);
-    const auto shared_vars = shared.state.named_variables();
+    const DialogueStory story = OrchardStory();
+    shared.state.RegisterStory(story);
+    DialogueRunner runner(story, shared.state.Context("en"));
+    REQUIRE(runner.Start());
+    REQUIRE(runner.Advance());
+    REQUIRE_EQ(runner.Frame().node_id, "ask");
+    CHECK(ChoiceState(runner.Frame(), "share") == DialogueChoiceState::Available);
+    CHECK(ChoiceState(runner.Frame(), "keep") == DialogueChoiceState::Available);
+    CHECK(ChoiceState(runner.Frame(), "leave") == DialogueChoiceState::Available);
+    REQUIRE(runner.Choose("share"));
+    CHECK(runner.Status() == DialogueStatus::Active);
+    CHECK_EQ(runner.Frame().node_id, "trusted");
+    CheckNamedFlags(shared.state, false, false, true, true);
+    const auto shared_vars = shared.state.NamedVariables();
     REQUIRE_EQ(shared_vars.size(), 1u);
     CHECK_EQ(shared_vars[0].key, "trust");
     CHECK_EQ(shared_vars[0].value, 1);
     CHECK_EQ(shared.scene.scenario_id, 2);
     CHECK_EQ(shared.scene.variables, (std::vector<i32>{1, 2, 3, 4}));
     CHECK(shared.flags.words.empty());
-    REQUIRE(runner.advance());
-    CHECK(runner.status() == DialogueStatus::Ended);
-    CHECK_EQ(runner.frame().node_id, "done");
+    REQUIRE(runner.Advance());
+    CHECK(runner.Status() == DialogueStatus::Ended);
+    CHECK_EQ(runner.Frame().node_id, "done");
 
     World kept(ScenarioState{.scenario_id = 1, .variables = {1, 2, 3, 4}});
-    kept.state.register_story(story);
-    DialogueRunner keep_runner(story, kept.state.context("en"));
-    REQUIRE(keep_runner.start());
-    REQUIRE(keep_runner.advance());
-    REQUIRE(keep_runner.choose("keep"));
-    CHECK_EQ(keep_runner.frame().node_id, "farewell");
-    check_named_flags(kept.state, false, true, false, false);
-    CHECK_EQ(kept.state.named_variables()[0].value, -1);
+    kept.state.RegisterStory(story);
+    DialogueRunner keep_runner(story, kept.state.Context("en"));
+    REQUIRE(keep_runner.Start());
+    REQUIRE(keep_runner.Advance());
+    REQUIRE(keep_runner.Choose("keep"));
+    CHECK_EQ(keep_runner.Frame().node_id, "farewell");
+    CheckNamedFlags(kept.state, false, true, false, false);
+    CHECK_EQ(kept.state.NamedVariables()[0].value, -1);
     CHECK_EQ(kept.scene.scenario_id, 1);
     CHECK_EQ(kept.scene.variables, (std::vector<i32>{1, 2, 3, 4}));
 
     World left(ScenarioState{.scenario_id = 1, .variables = {1, 2, 3, 4}});
-    left.state.register_story(story);
-    DialogueRunner leave_runner(story, left.state.context("en"));
-    REQUIRE(leave_runner.start());
-    REQUIRE(leave_runner.advance());
-    REQUIRE(leave_runner.choose("leave"));
-    CHECK_EQ(leave_runner.frame().node_id, "farewell");
-    check_named_flags(left.state, false, false, false, false);
-    CHECK_EQ(left.state.named_variables()[0].value, 0);
+    left.state.RegisterStory(story);
+    DialogueRunner leave_runner(story, left.state.Context("en"));
+    REQUIRE(leave_runner.Start());
+    REQUIRE(leave_runner.Advance());
+    REQUIRE(leave_runner.Choose("leave"));
+    CHECK_EQ(leave_runner.Frame().node_id, "farewell");
+    CheckNamedFlags(left.state, false, false, false, false);
+    CHECK_EQ(left.state.NamedVariables()[0].value, 0);
     CHECK_EQ(left.scene.scenario_id, 1);
     CHECK(left.flags.words.empty());
 }
 
 TEST_CASE("Dialogue context reads live borrowed world state") {
     World world(ScenarioState{.scenario_id = 1, .variables = {1, 2, 3, 4}});
-    const DialogueStory story = orchard_story();
-    world.state.register_story(story);
-    DialogueRunner runner(story, world.state.context("en"));
-    REQUIRE(runner.start());
-    REQUIRE(runner.advance());
-    CHECK(choice_state(runner.frame(), "leave") == DialogueChoiceState::Available);
+    const DialogueStory story = OrchardStory();
+    world.state.RegisterStory(story);
+    DialogueRunner runner(story, world.state.Context("en"));
+    REQUIRE(runner.Start());
+    REQUIRE(runner.Advance());
+    CHECK(ChoiceState(runner.Frame(), "leave") == DialogueChoiceState::Available);
 
     const DialogueWrite dismiss[] = {
         {.key = "dismissed", .kind = DialogueValueKind::Flag, .flag = true},
     };
-    REQUIRE(world.state.commit(dismiss));
-    REQUIRE(runner.refresh());
-    CHECK(choice_state(runner.frame(), "leave") == DialogueChoiceState::Unavailable);
+    REQUIRE(world.state.Commit(dismiss));
+    REQUIRE(runner.Refresh());
+    CHECK(ChoiceState(runner.Frame(), "leave") == DialogueChoiceState::Unavailable);
 
     const DialogueWrite allow[] = {
         {.key = "dismissed", .kind = DialogueValueKind::Flag, .flag = false},
     };
-    REQUIRE(world.state.commit(allow));
-    REQUIRE(runner.refresh());
-    CHECK(choice_state(runner.frame(), "leave") == DialogueChoiceState::Available);
+    REQUIRE(world.state.Commit(allow));
+    REQUIRE(runner.Refresh());
+    CHECK(ChoiceState(runner.Frame(), "leave") == DialogueChoiceState::Available);
 }
 
 TEST_CASE("Dialogue batch commits all domains or leaves every store untouched") {
     World world(ScenarioState{.scenario_id = 1, .variables = {1, 2, 3, 4}});
-    const DialogueStory story = overflow_story();
-    world.state.register_story(story);
-    DialogueRunner runner(story, world.state.context("en"));
-    REQUIRE(runner.start());
-    CHECK_FALSE(runner.choose("go"));
-    CHECK(runner.status() == DialogueStatus::Blocked);
-    CHECK(runner.blocked() == DialogueBlock::CommitFailed);
+    const DialogueStory story = OverflowStory();
+    world.state.RegisterStory(story);
+    DialogueRunner runner(story, world.state.Context("en"));
+    REQUIRE(runner.Start());
+    CHECK_FALSE(runner.Choose("go"));
+    CHECK(runner.Status() == DialogueStatus::Blocked);
+    CHECK(runner.Blocked() == DialogueBlock::CommitFailed);
     CHECK_EQ(world.scene.scenario_id, 1);
     CHECK_EQ(world.scene.variables, (std::vector<i32>{1, 2, 3, 4}));
     CHECK(world.flags.words.empty());
-    CHECK_EQ(world.state.named_flags()[0].value, false);
-    CHECK_EQ(world.state.named_variables()[0].value, 0);
+    CHECK_EQ(world.state.NamedFlags()[0].value, false);
+    CHECK_EQ(world.state.NamedVariables()[0].value, 0);
 
     const i64 large = static_cast<i64>((u64{1} << 60u) + 12345u);
     const DialogueWrite all_domains[] = {
@@ -289,12 +289,12 @@ TEST_CASE("Dialogue batch commits all domains or leaves every store untouched") 
         {.value = large, .key = "atomic_var", .kind = DialogueValueKind::Variable},
         {.value = 3, .key = {}, .kind = DialogueValueKind::Chapter},
     };
-    REQUIRE(world.state.commit(all_domains));
-    CHECK(world.flags.test(12u));
+    REQUIRE(world.state.Commit(all_domains));
+    CHECK(world.flags.Test(12u));
     CHECK_EQ(world.scene.variables[1], -7);
     CHECK_EQ(world.scene.scenario_id, 3);
-    CHECK_EQ(world.state.named_flags()[0].value, true);
-    CHECK_EQ(world.state.named_variables()[0].value, large);
+    CHECK_EQ(world.state.NamedFlags()[0].value, true);
+    CHECK_EQ(world.state.NamedVariables()[0].value, large);
 
     const DialogueWrite rejected[] = {
         {.key = "12", .kind = DialogueValueKind::Flag, .flag = false},
@@ -303,71 +303,71 @@ TEST_CASE("Dialogue batch commits all domains or leaves every store untouched") 
         {.value = 9, .key = "4", .kind = DialogueValueKind::Variable},
         {.value = 8, .key = {}, .kind = DialogueValueKind::Chapter},
     };
-    CHECK_FALSE(world.state.commit(rejected));
-    CHECK(world.flags.test(12u));
+    CHECK_FALSE(world.state.Commit(rejected));
+    CHECK(world.flags.Test(12u));
     CHECK_EQ(world.scene.variables[1], -7);
     CHECK_EQ(world.scene.scenario_id, 3);
-    CHECK_EQ(world.state.named_flags()[0].value, true);
-    CHECK_EQ(world.state.named_variables()[0].value, large);
+    CHECK_EQ(world.state.NamedFlags()[0].value, true);
+    CHECK_EQ(world.state.NamedVariables()[0].value, large);
 
     const DialogueWrite resize_and_fail[] = {
         {.key = "250", .kind = DialogueValueKind::Flag, .flag = true},
         {.value = 1, .key = "4", .kind = DialogueValueKind::Variable},
     };
-    CHECK_FALSE(world.state.commit(resize_and_fail));
+    CHECK_FALSE(world.state.Commit(resize_and_fail));
     CHECK_EQ(world.flags.words.size(), 1u);
-    CHECK_FALSE(world.flags.test(250u));
+    CHECK_FALSE(world.flags.Test(250u));
 
     const DialogueWrite unregistered[] = {
         {.key = "missing_flag", .kind = DialogueValueKind::Flag, .flag = true},
     };
-    CHECK_FALSE(world.state.commit(unregistered));
+    CHECK_FALSE(world.state.Commit(unregistered));
     bool missing = true;
-    CHECK_FALSE(world.state.read_flag("missing_flag", missing));
+    CHECK_FALSE(world.state.ReadFlag("missing_flag", missing));
     i64 value = 0;
-    CHECK_FALSE(world.state.read_variable("missing_var", value));
-    CHECK(world.state.commit({}));
+    CHECK_FALSE(world.state.ReadVariable("missing_var", value));
+    CHECK(world.state.Commit({}));
     CHECK_EQ(world.scene.scenario_id, 3);
     CHECK_EQ(world.scene.variables, (std::vector<i32>{1, -7, 3, 4}));
 }
 
 TEST_CASE("Dialogue named state is world-local, sorted and durable across runners") {
-    const DialogueStory story = orchard_story();
+    const DialogueStory story = OrchardStory();
     World first(ScenarioState{.scenario_id = 1, .variables = {1, 2, 3, 4}});
     World second(ScenarioState{.scenario_id = 1, .variables = {5, 6, 7, 8}});
-    first.state.register_story(story);
-    second.state.register_story(story);
+    first.state.RegisterStory(story);
+    second.state.RegisterStory(story);
 
-    DialogueRunner share_runner(story, first.state.context());
-    REQUIRE(share_runner.start());
-    REQUIRE(share_runner.advance());
-    REQUIRE(share_runner.choose("share"));
-    DialogueRunner keep_runner(story, second.state.context());
-    REQUIRE(keep_runner.start());
-    REQUIRE(keep_runner.advance());
-    REQUIRE(keep_runner.choose("keep"));
+    DialogueRunner share_runner(story, first.state.Context());
+    REQUIRE(share_runner.Start());
+    REQUIRE(share_runner.Advance());
+    REQUIRE(share_runner.Choose("share"));
+    DialogueRunner keep_runner(story, second.state.Context());
+    REQUIRE(keep_runner.Start());
+    REQUIRE(keep_runner.Advance());
+    REQUIRE(keep_runner.Choose("keep"));
 
-    CHECK_EQ(first.state.named_variables()[0].value, 1);
-    CHECK_EQ(second.state.named_variables()[0].value, -1);
+    CHECK_EQ(first.state.NamedVariables()[0].value, 1);
+    CHECK_EQ(second.state.NamedVariables()[0].value, -1);
     CHECK_EQ(first.scene.scenario_id, 2);
     CHECK_EQ(second.scene.scenario_id, 1);
-    check_named_flags(first.state, false, false, true, true);
-    check_named_flags(second.state, false, true, false, false);
+    CheckNamedFlags(first.state, false, false, true, true);
+    CheckNamedFlags(second.state, false, true, false, false);
 
-    REQUIRE(second.state.register_variable("aaa"));
-    second.state.register_story(story);
-    const auto entries = second.state.named_variables();
+    REQUIRE(second.state.RegisterVariable("aaa"));
+    second.state.RegisterStory(story);
+    const auto entries = second.state.NamedVariables();
     REQUIRE_EQ(entries.size(), 2u);
     CHECK_EQ(entries[0].key, "aaa");
     CHECK_EQ(entries[0].value, 0);
     CHECK_EQ(entries[1].key, "trust");
     CHECK_EQ(entries[1].value, -1);
 
-    DialogueRunner recreated(story, first.state.context());
-    REQUIRE(recreated.start());
-    CHECK_EQ(recreated.frame().node_id, "arrival");
-    CHECK_EQ(first.state.named_variables()[0].value, 1);
-    check_named_flags(first.state, false, false, true, true);
+    DialogueRunner recreated(story, first.state.Context());
+    REQUIRE(recreated.Start());
+    CHECK_EQ(recreated.Frame().node_id, "arrival");
+    CHECK_EQ(first.state.NamedVariables()[0].value, 1);
+    CheckNamedFlags(first.state, false, false, true, true);
 }
 
 TEST_CASE("Dialogue stock flag clears do not grow flag storage") {
@@ -380,25 +380,25 @@ TEST_CASE("Dialogue stock flag clears do not grow flag storage") {
     const DialogueWrite clear_high[] = {
         {.key = "600", .kind = DialogueValueKind::Flag, .flag = false},
     };
-    REQUIRE(world.state.commit(clear_high));
+    REQUIRE(world.state.Commit(clear_high));
     CHECK(world.flags.words.empty());
 
     const DialogueWrite set_and_clear[] = {
         {.key = "600", .kind = DialogueValueKind::Flag, .flag = true},
         {.key = "650", .kind = DialogueValueKind::Flag, .flag = false},
     };
-    REQUIRE(world.state.commit(set_and_clear));
+    REQUIRE(world.state.Commit(set_and_clear));
     CHECK_EQ(world.flags.words.size(), 10u);
-    CHECK(world.flags.test(600u));
-    CHECK_FALSE(world.flags.test(650u));
+    CHECK(world.flags.Test(600u));
+    CHECK_FALSE(world.flags.Test(650u));
 
     const DialogueWrite clear_existing[] = {
         {.key = "600", .kind = DialogueValueKind::Flag, .flag = false},
         {.key = "699", .kind = DialogueValueKind::Flag, .flag = false},
     };
-    REQUIRE(world.state.commit(clear_existing));
+    REQUIRE(world.state.Commit(clear_existing));
     CHECK_EQ(world.flags.words.size(), 10u);
-    CHECK_FALSE(world.flags.test(600u));
+    CHECK_FALSE(world.flags.Test(600u));
 }
 
 } // namespace

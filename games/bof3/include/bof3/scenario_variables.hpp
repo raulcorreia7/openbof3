@@ -22,21 +22,21 @@ struct ScenarioVariables {
         return current == std::numeric_limits<Value>::max() ? current : current + 1;
     };
 
-    [[nodiscard]] bool matches(std::span<const Value> vars, Slot slot, Value expected) const noexcept {
+    [[nodiscard]] bool Matches(std::span<const Value> vars, Slot slot, Value expected) const noexcept {
         return slot < vars.size() && equal(slot, vars[slot], expected);
     }
-    [[nodiscard]] bool set(std::span<Value> vars, Slot slot, Value next) const noexcept {
+    [[nodiscard]] bool Set(std::span<Value> vars, Slot slot, Value next) const noexcept {
         if (slot >= vars.size()) return false;
         vars[slot] = assign(slot, vars[slot], next);
         return true;
     }
-    [[nodiscard]] bool advance(std::span<Value> vars, Slot slot) const noexcept {
+    [[nodiscard]] bool Advance(std::span<Value> vars, Slot slot) const noexcept {
         if (slot >= vars.size()) return false;
         vars[slot] = increment(slot, vars[slot]);
         return true;
     }
 
-    [[nodiscard]] bool valid() const noexcept { return equal && assign && increment; }
+    [[nodiscard]] bool Valid() const noexcept { return equal && assign && increment; }
 };
 
 } // namespace bof3

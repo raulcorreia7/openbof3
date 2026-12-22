@@ -26,19 +26,19 @@ inline constexpr u64 kSplitMixMul2 = 0x94D049BB133111EBULL;
 
 class SplitMix64 {
 public:
-    constexpr explicit SplitMix64(u64 seed = 0) noexcept : state_(seed) {}
+    constexpr explicit SplitMix64(u64 seed = 0) noexcept : m_state(seed) {}
 
-    [[nodiscard]] constexpr u64 next_u64() noexcept {
-        u64 z = (state_ += detail::kSplitMixIncrement);
+    [[nodiscard]] constexpr u64 NextU64() noexcept {
+        u64 z = (m_state += detail::kSplitMixIncrement);
         z = (z ^ (z >> 30u)) * detail::kSplitMixMul1;
         z = (z ^ (z >> 27u)) * detail::kSplitMixMul2;
         return z ^ (z >> 31u);
     }
 
-    [[nodiscard]] constexpr u64 state() const noexcept { return state_; }
+    [[nodiscard]] constexpr u64 State() const noexcept { return m_state; }
 
 private:
-    u64 state_ = 0;
+    u64 m_state = 0;
 };
 
 class Xoshiro256PlusPlus {
@@ -50,60 +50,60 @@ public:
     explicit Xoshiro256PlusPlus(u64 seed = 0) noexcept;
     explicit Xoshiro256PlusPlus(State state) noexcept;
 
-    [[nodiscard]] u64 next_u64() noexcept;
-    [[nodiscard]] u32 next_u32() noexcept;
-    [[nodiscard]] f64 next_f64() noexcept;
-    [[nodiscard]] f32 next_f32() noexcept;
-    [[nodiscard]] u64 range(u64 min_inclusive, u64 max_inclusive) noexcept;
+    [[nodiscard]] u64 NextU64() noexcept;
+    [[nodiscard]] u32 NextU32() noexcept;
+    [[nodiscard]] f64 NextF64() noexcept;
+    [[nodiscard]] f32 NextF32() noexcept;
+    [[nodiscard]] u64 Range(u64 min_inclusive, u64 max_inclusive) noexcept;
 
     // O(1) jump: advances state by 2^128 steps for non-overlapping parallel substreams.
-    void jump() noexcept;
+    void Jump() noexcept;
     // O(1) long jump: advances state by 2^192 steps.
-    void long_jump() noexcept;
+    void LongJump() noexcept;
 
     // O(1) domain-separated substream derived from this 256-bit state and `domain_id`
     // without mutating the parent stream.
-    [[nodiscard]] Xoshiro256PlusPlus split_stream(u64 domain_id) const noexcept;
-    [[nodiscard]] Xoshiro256PlusPlus split_stream(StrID domain_id) const noexcept;
+    [[nodiscard]] Xoshiro256PlusPlus SplitStream(u64 domain_id) const noexcept;
+    [[nodiscard]] Xoshiro256PlusPlus SplitStream(StrID domain_id) const noexcept;
 
-    [[nodiscard]] State state() const noexcept { return s_; }
-    void set_state(State state) noexcept;
+    [[nodiscard]] State GetState() const noexcept { return m_s; }
+    void SetState(State state) noexcept;
 
     // Canonical little-endian 256-bit (32-byte) state serialization for snapshots & replays.
-    [[nodiscard]] SerializedState serialize_state() const noexcept;
-    [[nodiscard]] bool deserialize_state(ByteSpan bytes) noexcept;
-    [[nodiscard]] static Opt<Xoshiro256PlusPlus> from_bytes(ByteSpan bytes) noexcept;
+    [[nodiscard]] SerializedState SerializeState() const noexcept;
+    [[nodiscard]] bool DeserializeState(ByteSpan bytes) noexcept;
+    [[nodiscard]] static Opt<Xoshiro256PlusPlus> FromBytes(ByteSpan bytes) noexcept;
 
 private:
-    State s_{};
+    State m_s{};
 };
 
-class Philox4x32_10 {
+class Philox4x3210 {
 public:
     using Counter = std::array<u32, 4>;
     using Key = std::array<u32, 2>;
     using Block = std::array<u32, 4>;
 
-    explicit Philox4x32_10(u64 key = 0) noexcept;
-    explicit Philox4x32_10(Key key, Counter counter = {}) noexcept;
+    explicit Philox4x3210(u64 key = 0) noexcept;
+    explicit Philox4x3210(Key key, Counter counter = {}) noexcept;
 
-    [[nodiscard]] static Block eval(Counter ctr, Key key) noexcept;
+    [[nodiscard]] static Block Eval(Counter ctr, Key key) noexcept;
 
-    void seek(u64 counter_lo, u64 counter_hi = 0) noexcept;
-    [[nodiscard]] Counter counter() const noexcept { return counter_; }
-    [[nodiscard]] Key key() const noexcept { return key_; }
+    void Seek(u64 counter_lo, u64 counter_hi = 0) noexcept;
+    [[nodiscard]] Counter GetCounter() const noexcept { return m_counter; }
+    [[nodiscard]] Key GetKey() const noexcept { return m_key; }
 
-    [[nodiscard]] Block next_block() noexcept;
-    [[nodiscard]] u32 next_u32() noexcept;
-    [[nodiscard]] u64 next_u64() noexcept;
+    [[nodiscard]] Block NextBlock() noexcept;
+    [[nodiscard]] u32 NextU32() noexcept;
+    [[nodiscard]] u64 NextU64() noexcept;
 
 private:
-    void increment_counter() noexcept;
+    void IncrementCounter() noexcept;
 
-    Key key_{};
-    Counter counter_{};
-    Block cached_{};
-    u32 word_index_ = 4;
+    Key m_key{};
+    Counter m_counter{};
+    Block m_cached{};
+    u32 m_word_index = 4;
 };
 
 class ChaCha8 {
@@ -120,21 +120,21 @@ public:
     explicit ChaCha8(u64 seed = 0) noexcept;
     explicit ChaCha8(std::array<u32, 8> key, std::array<u32, 2> nonce = {}, u64 counter = 0) noexcept;
 
-    [[nodiscard]] u32 next_u32() noexcept;
-    [[nodiscard]] u64 next_u64() noexcept;
-    [[nodiscard]] f64 next_f64() noexcept;
+    [[nodiscard]] u32 NextU32() noexcept;
+    [[nodiscard]] u64 NextU64() noexcept;
+    [[nodiscard]] f64 NextF64() noexcept;
 
-    [[nodiscard]] State save_state() const noexcept;
-    void restore_state(const State& state) noexcept;
+    [[nodiscard]] State SaveState() const noexcept;
+    void RestoreState(const State& state) noexcept;
 
 private:
-    void generate_block() noexcept;
+    void GenerateBlock() noexcept;
 
-    std::array<u32, 8> key_{};
-    std::array<u32, 2> nonce_{};
-    u64 counter_ = 0;
-    std::array<u32, 16> block_{};
-    u32 word_index_ = 16;
+    std::array<u32, 8> m_key{};
+    std::array<u32, 2> m_nonce{};
+    u64 m_counter = 0;
+    std::array<u32, 16> m_block{};
+    u32 m_word_index = 16;
 };
 
 // Isolates deterministic named RNG streams derived from a single master seed via SplitMix64.
@@ -149,29 +149,29 @@ public:
 
     explicit RNGHub(u64 master_seed = 0);
 
-    void reseed(u64 master_seed);
-    [[nodiscard]] u64 master_seed() const noexcept { return master_seed_; }
+    void Reseed(u64 master_seed);
+    [[nodiscard]] u64 MasterSeed() const noexcept { return m_master_seed; }
 
-    [[nodiscard]] Xoshiro256PlusPlus& battle() { return stream(kStreamBattle); }
-    [[nodiscard]] Xoshiro256PlusPlus& encounter() { return stream(kStreamEncounter); }
-    [[nodiscard]] Xoshiro256PlusPlus& drops() { return stream(kStreamDrops); }
-    [[nodiscard]] Xoshiro256PlusPlus& ai() { return stream(kStreamAi); }
-    [[nodiscard]] Xoshiro256PlusPlus& minigame() { return stream(kStreamMinigame); }
-    [[nodiscard]] Xoshiro256PlusPlus& fx_cosmetic() { return stream(kStreamFxCosmetic); }
+    [[nodiscard]] Xoshiro256PlusPlus& Battle() { return Stream(kStreamBattle); }
+    [[nodiscard]] Xoshiro256PlusPlus& Encounter() { return Stream(kStreamEncounter); }
+    [[nodiscard]] Xoshiro256PlusPlus& Drops() { return Stream(kStreamDrops); }
+    [[nodiscard]] Xoshiro256PlusPlus& Ai() { return Stream(kStreamAi); }
+    [[nodiscard]] Xoshiro256PlusPlus& Minigame() { return Stream(kStreamMinigame); }
+    [[nodiscard]] Xoshiro256PlusPlus& FxCosmetic() { return Stream(kStreamFxCosmetic); }
 
     using StreamEntry = std::pair<StrID, Xoshiro256PlusPlus::SerializedState>;
 
-    [[nodiscard]] Xoshiro256PlusPlus& stream(StrID id);
-    [[nodiscard]] Xoshiro256PlusPlus split_stream(u64 domain_id) const noexcept;
-    [[nodiscard]] Xoshiro256PlusPlus split_stream(StrID domain_id) const noexcept;
-    [[nodiscard]] static u64 derive_stream_seed(u64 master_seed, StrID id) noexcept;
+    [[nodiscard]] Xoshiro256PlusPlus& Stream(StrID id);
+    [[nodiscard]] Xoshiro256PlusPlus SplitStream(u64 domain_id) const noexcept;
+    [[nodiscard]] Xoshiro256PlusPlus SplitStream(StrID domain_id) const noexcept;
+    [[nodiscard]] static u64 DeriveStreamSeed(u64 master_seed, StrID id) noexcept;
     // Canonical deterministic stream serialization (sorted by StrID::hash) for save/reload.
-    [[nodiscard]] std::vector<StreamEntry> serialize_streams() const;
-    [[nodiscard]] bool deserialize_streams(u64 master_seed, Span<const StreamEntry> entries);
+    [[nodiscard]] std::vector<StreamEntry> SerializeStreams() const;
+    [[nodiscard]] bool DeserializeStreams(u64 master_seed, Span<const StreamEntry> entries);
 
 private:
-    u64 master_seed_ = 0;
-    ankerl::unordered_dense::segmented_map<StrID, Xoshiro256PlusPlus> streams_;
+    u64 m_master_seed = 0;
+    ankerl::unordered_dense::segmented_map<StrID, Xoshiro256PlusPlus> m_streams;
 };
 
 } // namespace core

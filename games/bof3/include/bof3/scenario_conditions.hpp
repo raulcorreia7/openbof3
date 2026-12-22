@@ -11,22 +11,22 @@ struct ScenarioConditions {
     using Predicate = bool (*)(Id, Id) noexcept;
     using BitTest = bool (*)(Byte, Byte) noexcept;
 
-    [[nodiscard]] static constexpr bool equal(Id record, Id current) noexcept { return record == current; }
-    [[nodiscard]] static constexpr bool bit_is_set(Byte value, Byte bit) noexcept {
+    [[nodiscard]] static constexpr bool Equal(Id record, Id current) noexcept { return record == current; }
+    [[nodiscard]] static constexpr bool BitIsSet(Byte value, Byte bit) noexcept {
         return ((static_cast<u32>(value) >> (bit & 7u)) & 1u) != 0u;
     }
 
-    Predicate scenario_equal = equal;
-    Predicate area_equal = equal;
-    Predicate state_equal = equal;
-    Predicate cell_type_equal = equal;
-    Predicate leader_equal = equal;
+    Predicate scenario_equal = Equal;
+    Predicate area_equal = Equal;
+    Predicate state_equal = Equal;
+    Predicate cell_type_equal = Equal;
+    Predicate leader_equal = Equal;
     Predicate scenario_at_most = [](Id limit, Id scenario) noexcept { return scenario <= limit; };
     Predicate scenario_flag = [](Id record, Id flags) noexcept { return (record == 1) == ((flags & 1u) != 0); };
-    BitTest scene_flag = bit_is_set;
-    BitTest event_flag = bit_is_set;
+    BitTest scene_flag = BitIsSet;
+    BitTest event_flag = BitIsSet;
 
-    [[nodiscard]] constexpr bool valid() const noexcept {
+    [[nodiscard]] constexpr bool Valid() const noexcept {
         return scenario_equal && area_equal && scene_flag && state_equal && cell_type_equal && scenario_flag &&
                leader_equal && event_flag && scenario_at_most;
     }

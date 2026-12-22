@@ -30,63 +30,63 @@ width = 400
 height = 160
 )";
 
-void exercise_backend(IUIBackend& backend, StrView doc_source, StrView reloaded_source) {
+void ExerciseBackend(IUIBackend& backend, StrView doc_source, StrView reloaded_source) {
     core::VirtualArena arena;
     ArenaUIDrawList draw_list(arena, 128u);
 
     const StrID doc_id = "hud.main"_id;
-    CHECK(backend.mount_document(doc_id, doc_source));
-    CHECK(!backend.mount_document(StrID{}, doc_source));
-    backend.set_theme(UIThemeSpec{.id = "dark"_id, .scale = 1.25f});
-    backend.bind_model("player.name", Str{"Hero"});
-    backend.mark_dirty(doc_id);
+    CHECK(backend.MountDocument(doc_id, doc_source));
+    CHECK(!backend.MountDocument(StrID{}, doc_source));
+    backend.SetTheme(UIThemeSpec{.id = "dark"_id, .scale = 1.25f});
+    backend.BindModel("player.name", Str{"Hero"});
+    backend.MarkDirty(doc_id);
 
-    const u64 toast_id = backend.push_notification(NotificationRequest{
+    const u64 toast_id = backend.PushNotification(NotificationRequest{
         .severity = NotificationSeverity::Info,
         .title = "Ready",
         .ttl_sec = 3.0f,
     });
     CHECK(toast_id != 0u);
 
-    CHECK(backend.handle_input(UIInputEvent::pointer_move(100.0f, 200.0f)));
-    CHECK(backend.handle_input(UIInputEvent::ime_commit("abc")));
+    CHECK(backend.HandleInput(UIInputEvent::PointerMove(100.0f, 200.0f)));
+    CHECK(backend.HandleInput(UIInputEvent::ImeCommit("abc")));
 
-    draw_list.reset();
-    const usize drawn = backend.render(UIRenderTarget{
+    draw_list.Reset();
+    const usize drawn = backend.Render(UIRenderTarget{
         .viewport_w = 1280.0f,
         .viewport_h = 720.0f,
         .dpi_scale = 1.0f,
         .draw_list = &draw_list,
     });
     CHECK(drawn >= 2u);
-    CHECK(draw_list.count() == drawn);
+    CHECK(draw_list.Count() == drawn);
 
     // Gamepad cancel button dismisses the notification.
-    CHECK(backend.handle_input(UIInputEvent::gamepad_button(1u, true)));
-    backend.update(1.0f / 60.0f);
+    CHECK(backend.HandleInput(UIInputEvent::GamepadButton(1u, true)));
+    backend.Update(1.0f / 60.0f);
 
-    CHECK(backend.hot_reload(doc_id, reloaded_source));
-    CHECK(!backend.hot_reload("missing"_id, reloaded_source));
-    CHECK(backend.unmount_document(doc_id));
-    CHECK(!backend.unmount_document(doc_id));
+    CHECK(backend.HotReload(doc_id, reloaded_source));
+    CHECK(!backend.HotReload("missing"_id, reloaded_source));
+    CHECK(backend.UnmountDocument(doc_id));
+    CHECK(!backend.UnmountDocument(doc_id));
 }
 
 TEST_CASE("ui_backend: NativeOverlayBackend conforms to IUIBackend") {
     NativeOverlayBackend native;
-    CHECK(native.backend_name() == "native_overlay");
-    exercise_backend(native, kSampleDocument, kReloadedDocument);
-    CHECK(native.mounted_count() == 0u);
-    CHECK(native.last_ime_text() == "abc");
-    CHECK(native.pointer_position().x == doctest::Approx(100.0f));
-    CHECK(native.notifications().empty());
+    CHECK(native.BackendName() == "native_overlay");
+    ExerciseBackend(native, kSampleDocument, kReloadedDocument);
+    CHECK(native.MountedCount() == 0u);
+    CHECK(native.LastImeText() == "abc");
+    CHECK(native.PointerPosition().x == doctest::Approx(100.0f));
+    CHECK(native.Notifications().empty());
 }
 
 TEST_CASE("ui_backend: RmlUiBackend conforms to IUIBackend and rejects bad hot reload") {
     RmlUiBackend rml;
-    CHECK(rml.backend_name() == "rmlui");
-    exercise_backend(rml, "<rml><body>Hello</body></rml>", "<rml><body>Updated</body></rml>");
-    CHECK(rml.mounted_count() == 0u);
-    CHECK(rml.render_bridge().live_count() == 0u);
+    CHECK(rml.BackendName() == "rmlui");
+    ExerciseBackend(rml, "<rml><body>Hello</body></rml>", "<rml><body>Updated</body></rml>");
+    CHECK(rml.MountedCount() == 0u);
+    CHECK(rml.RenderBridge().LiveCount() == 0u);
 }
 
 TEST_CASE("ui_backend: RmlRenderBridge compiles, renders, and releases geometry") {
@@ -106,14 +106,14 @@ TEST_CASE("ui_backend: RmlRenderBridge compiles, renders, and releases geometry"
     };
     const std::array<i32, 6> indices = {0, 1, 2, 0, 2, 3};
 
-    const RmlGeometryHandle handle = bridge.compile_geometry(verts, indices, 3u);
-    REQUIRE(handle.valid());
-    CHECK(bridge.live_count() == 1u);
+    const RmlGeometryHandle handle = bridge.CompileGeometry(verts, indices, 3u);
+    REQUIRE(handle.Valid());
+    CHECK(bridge.LiveCount() == 1u);
 
-    draw_list.reset();
-    CHECK(bridge.render_geometry(handle, Vec2{5.0f, 10.0f}, draw_list, 4u) == 1u);
-    REQUIRE(draw_list.count() == 1u);
-    const UIDrawQuad& q = draw_list.quads()[0];
+    draw_list.Reset();
+    CHECK(bridge.RenderGeometry(handle, Vec2{5.0f, 10.0f}, draw_list, 4u) == 1u);
+    REQUIRE(draw_list.Count() == 1u);
+    const UIDrawQuad& q = draw_list.Quads()[0];
     CHECK(q.rect.x == doctest::Approx(15.0f));
     CHECK(q.rect.y == doctest::Approx(30.0f));
     CHECK(q.rect.w == doctest::Approx(100.0f));
@@ -121,10 +121,10 @@ TEST_CASE("ui_backend: RmlRenderBridge compiles, renders, and releases geometry"
     CHECK(q.texture_slot == 3u);
     CHECK(q.layer == 4u);
 
-    CHECK(bridge.release_geometry(handle));
-    CHECK(!bridge.release_geometry(handle));
-    CHECK(bridge.live_count() == 0u);
-    CHECK(bridge.render_geometry(handle, Vec2{0.0f, 0.0f}, draw_list, 0u) == 0u);
+    CHECK(bridge.ReleaseGeometry(handle));
+    CHECK(!bridge.ReleaseGeometry(handle));
+    CHECK(bridge.LiveCount() == 0u);
+    CHECK(bridge.RenderGeometry(handle, Vec2{0.0f, 0.0f}, draw_list, 0u) == 0u);
 }
 
 } // namespace

@@ -8,8 +8,8 @@ namespace {
 
 using namespace bof3;
 
-bool reference_can_accept(bof3::u32 flags, bof3::u32 walk_flags, bof3::u32 party_size, bof3::u32 second_mode,
-                          bof3::u32 third_mode) {
+bool ReferenceCanAccept(bof3::u32 flags, bof3::u32 walk_flags, bof3::u32 party_size, bof3::u32 second_mode,
+                        bof3::u32 third_mode) {
     if (((flags | walk_flags) & 0x7u) != 0u) return false;
     if (party_size <= 1u || (second_mode != 1u && second_mode != 6u) || party_size != 3u || third_mode == 1u ||
         third_mode == 6u)
@@ -22,7 +22,7 @@ struct SwitchProbe {
     bool result;
 };
 
-bool probe_switch(void* context) noexcept {
+bool ProbeSwitch(void* context) noexcept {
     auto* probe = static_cast<SwitchProbe*>(context);
     ++probe->calls;
     return probe->result;
@@ -30,7 +30,7 @@ bool probe_switch(void* context) noexcept {
 
 TEST_CASE("FieldRequests exposes pinned masks and defaults") {
     FieldRequests rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
     CHECK(FieldRequests::kMenuLock == 0x40u);
     CHECK(FieldRequests::kCameraLock == 0x2000u);
     CHECK(FieldRequests::kWalkBusyAll == 0x7u);
@@ -39,19 +39,19 @@ TEST_CASE("FieldRequests exposes pinned masks and defaults") {
 
     FieldRequests missing{};
     missing.can_accept = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.can_accept = FieldRequests{}.can_accept;
     missing.leader_switch = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.leader_switch = FieldRequests{}.leader_switch;
     missing.menu_request = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.menu_request = FieldRequests{}.menu_request;
     missing.camera_look = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.camera_look = FieldRequests{}.camera_look;
     missing.scene_camera = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
 }
 
 TEST_CASE("FieldRequests eligibility matches the pinned accept rule across boundary inputs") {
@@ -63,7 +63,7 @@ TEST_CASE("FieldRequests eligibility matches the pinned accept rule across bound
                 for (bof3::u32 second_mode : {0u, 1u, 2u, 5u, 6u, 7u, 255u}) {
                     for (bof3::u32 third_mode : {0u, 1u, 2u, 5u, 6u, 7u, 255u}) {
                         const bool expected =
-                            reference_can_accept(flags, walk_flags, party_size, second_mode, third_mode);
+                            ReferenceCanAccept(flags, walk_flags, party_size, second_mode, third_mode);
                         const bool actual = rules.can_accept({flags, walk_flags, party_size, second_mode, third_mode});
                         if (actual != expected) ++mismatches;
                     }
@@ -85,7 +85,7 @@ TEST_CASE("FieldRequests leader switch gates preserve order and lazy eligibility
                         const bool expected =
                             party_size >= 2u && ((flags | walk_flags) & 0x10u) == 0u && pressed && eligible;
                         const bool actual =
-                            rules.leader_switch({party_size, flags, walk_flags, pressed, &probe, &probe_switch});
+                            rules.leader_switch({party_size, flags, walk_flags, pressed, &probe, &ProbeSwitch});
                         CHECK(actual == expected);
                         const bof3::i32 gate_passed =
                             party_size >= 2u && ((flags | walk_flags) & 0x10u) == 0u && pressed;
@@ -95,7 +95,7 @@ TEST_CASE("FieldRequests leader switch gates preserve order and lazy eligibility
             }
         }
         SwitchProbe unused{0, true};
-        CHECK_FALSE(rules.leader_switch({party_size, 0u, 0u, false, &unused, &probe_switch}));
+        CHECK_FALSE(rules.leader_switch({party_size, 0u, 0u, false, &unused, &ProbeSwitch}));
         CHECK(unused.calls == 0);
         CHECK_FALSE(rules.leader_switch({party_size, 0u, 0u, true, nullptr, nullptr}));
     }
@@ -127,7 +127,7 @@ TEST_CASE("FieldRequests rules remain independently replaceable") {
     rules.menu_request = [](FieldRequests::MenuInput in) noexcept { return in.flags == 9u; };
     rules.camera_look = [](FieldRequests::LookInput in) noexcept { return in.view_held && !in.flags; };
     rules.scene_camera = [](FieldRequests::SceneInput in) noexcept { return in.request_flags == 4u; };
-    CHECK(rules.valid());
+    CHECK(rules.Valid());
     CHECK(rules.can_accept({0, 0, 2, 0, 0}));
     CHECK_FALSE(rules.can_accept({0, 0, 1, 0, 0}));
     CHECK(rules.leader_switch({3, 0, 0, false, nullptr, nullptr}));

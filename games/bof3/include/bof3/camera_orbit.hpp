@@ -23,8 +23,8 @@ struct CameraOrbit {
     f64 pitch{}, yaw{};
     bool from_left{};
 
-    [[nodiscard]] Effect advance(const Range& range, Input input) noexcept {
-        if (input.easing) return ease(range);
+    [[nodiscard]] Effect Advance(const Range& range, Input input) noexcept {
+        if (input.easing) return Ease(range);
         if (!input.view) {
             if (yaw != range.rest_yaw) from_left = yaw < range.rest_yaw;
             return {.released = true};
@@ -40,7 +40,7 @@ struct CameraOrbit {
 
 private:
     // Travel a full step even across the target. Snap only on the next dispatch.
-    Effect ease(const Range& range) noexcept {
+    Effect Ease(const Range& range) noexcept {
         Effect result;
         if (pitch > range.rest_pitch) {
             pitch -= range.step;

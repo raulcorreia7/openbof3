@@ -54,13 +54,13 @@ class FormatRegistry {
 public:
     FormatRegistry();
 
-    void register_adapter(StrID format, FormatDecodeFn fn);
-    [[nodiscard]] bool has_adapter(StrID format) const;
-    [[nodiscard]] Expected<AssetPayload, AssetError> decode(StrID format, ByteSpan raw_bytes) const;
+    void RegisterAdapter(StrID format, FormatDecodeFn fn);
+    [[nodiscard]] bool HasAdapter(StrID format) const;
+    [[nodiscard]] Expected<AssetPayload, AssetError> Decode(StrID format, ByteSpan raw_bytes) const;
 
 private:
-    mutable std::shared_mutex mtx_;
-    ankerl::unordered_dense::map<StrID, FormatDecodeFn> adapters_;
+    mutable std::shared_mutex m_mtx;
+    ankerl::unordered_dense::map<StrID, FormatDecodeFn> m_adapters;
 };
 
 // Uncapped async residency cache: deduplicates concurrent requests, tracks ref-counts,
@@ -73,38 +73,38 @@ public:
     AssetSystem(const AssetSystem&) = delete;
     AssetSystem& operator=(const AssetSystem&) = delete;
 
-    void register_adapter(StrID format, FormatDecodeFn fn);
+    void RegisterAdapter(StrID format, FormatDecodeFn fn);
 
     // Requests an asset asynchronously on JobSystem worker threads.
     // Concurrent or repeated requests for the same asset_id deduplicate and increment ref-count.
-    [[nodiscard]] AssetHandle request(StrID asset_id, StrView vfs_path, StrID format = kFormatRaw);
+    [[nodiscard]] AssetHandle Request(StrID asset_id, StrView vfs_path, StrID format = kFormatRaw);
 
-    [[nodiscard]] AssetState state(AssetHandle handle) const;
+    [[nodiscard]] AssetState State(AssetHandle handle) const;
     [[nodiscard]] AssetError error(AssetHandle handle) const;
     [[nodiscard]] std::shared_ptr<const AssetPayload> get(AssetHandle handle) const;
 
     // Waits until handle is no longer Pending. Returns true if Ready.
-    bool wait(AssetHandle handle) const;
+    bool Wait(AssetHandle handle) const;
 
     // Releases one reference; evicts slot and bumps generation when ref-count reaches zero.
-    void release(AssetHandle handle);
+    void Release(AssetHandle handle);
 
     // Triggers an asynchronous reload of a resident asset for live hot-reload.
     // Returns true if the asset_id was resident and reload was scheduled.
-    bool invalidate(StrID asset_id);
+    bool Invalidate(StrID asset_id);
 
     // Triggers asynchronous reloads for resident assets whose vfs_path matches
     // the exact path or a path-boundary-aligned relative suffix of vfs_path.
     // Returns the number of resident assets scheduled for reload.
-    usize invalidate_path(StrView vfs_path);
+    usize InvalidatePath(StrView vfs_path);
 
     // Triggers asynchronous reloads for all resident assets.
     // Returns the number of resident assets scheduled for reload.
-    usize invalidate_all();
+    usize InvalidateAll();
 
-    [[nodiscard]] usize resident_count() const;
-    [[nodiscard]] u64 dispatch_count() const noexcept;
-    [[nodiscard]] u64 invalidation_count() const noexcept;
+    [[nodiscard]] usize ResidentCount() const;
+    [[nodiscard]] u64 DispatchCount() const noexcept;
+    [[nodiscard]] u64 InvalidationCount() const noexcept;
 
 private:
     struct Entry {
@@ -120,23 +120,23 @@ private:
         std::shared_ptr<const AssetPayload> payload;
     };
 
-    void dispatch_load_locked(u32 slot_index, u32 generation, u64 epoch, const Str& vfs_path, StrID format);
-    void invalidate_slot_locked(u32 slot_index);
-    [[nodiscard]] static constexpr u32 next_generation(u32 gen) noexcept {
+    void DispatchLoadLocked(u32 slot_index, u32 generation, u64 epoch, const Str& vfs_path, StrID format);
+    void InvalidateSlotLocked(u32 slot_index);
+    [[nodiscard]] static constexpr u32 NextGeneration(u32 gen) noexcept {
         return gen == std::numeric_limits<u32>::max() ? 1u : gen + 1u;
     }
 
-    io::AsyncVFS& vfs_;
-    FormatRegistry adapters_;
+    io::AsyncVFS& m_vfs;
+    FormatRegistry m_adapters;
 
-    mutable std::mutex mtx_;
-    mutable std::condition_variable cv_;
-    std::vector<Entry> slots_;
-    std::vector<u32> free_list_;
-    ankerl::unordered_dense::map<StrID, u32> by_id_;
-    u64 in_flight_ = 0;
-    std::atomic<u64> dispatch_count_{0};
-    std::atomic<u64> invalidation_count_{0};
+    mutable std::mutex m_mtx;
+    mutable std::condition_variable m_cv;
+    std::vector<Entry> m_slots;
+    std::vector<u32> m_free_list;
+    ankerl::unordered_dense::map<StrID, u32> m_by_id;
+    u64 m_in_flight = 0;
+    std::atomic<u64> m_dispatch_count{0};
+    std::atomic<u64> m_invalidation_count{0};
 };
 
 } // namespace core

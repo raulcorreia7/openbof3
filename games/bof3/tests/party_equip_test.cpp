@@ -20,12 +20,12 @@ TEST_CASE("party_equip battlers_show and battlers_hide toggle only ACTOR_FLAG_HI
     members[bof3::party_equip::kBattleMemberStride] = 0x12u;
     members[2u * bof3::party_equip::kBattleMemberStride] = 0xFFu;
 
-    bof3::party_equip::battlers_show(members.data());
+    bof3::party_equip::BattlersShow(members.data());
     CHECK(members[0] == 0x1Au);
     CHECK(members[bof3::party_equip::kBattleMemberStride] == 0x12u);
     CHECK(members[2u * bof3::party_equip::kBattleMemberStride] == 0xBFu);
 
-    bof3::party_equip::battlers_hide(members.data());
+    bof3::party_equip::BattlersHide(members.data());
     CHECK(members[0] == 0x5Au);
     CHECK(members[bof3::party_equip::kBattleMemberStride] == 0x52u);
     CHECK(members[2u * bof3::party_equip::kBattleMemberStride] == 0xFFu);
@@ -55,7 +55,7 @@ TEST_CASE("party_equip preview_equip_stats patches copy and reports [pow,def,int
     std::array<u8, 4> flags{};
     std::array<u16, 4> values{};
     // Index masked to low byte (0x101 -> 1).
-    bof3::party_equip::preview_equip_stats(save.data(), 0x101, patch.data(), flags.data(), values.data(), rebuild);
+    bof3::party_equip::PreviewEquipStats(save.data(), 0x101, patch.data(), flags.data(), values.data(), rebuild);
 
     CHECK(seen_patch == patch);
     CHECK(flags == std::array<u8, 4>{3u, 2u, 0u, 3u});
@@ -103,7 +103,7 @@ TEST_CASE("party_equip apply_weapon preserves double hook call and applies speci
     stat_calls.clear();
     pct_calls.clear();
     res_calls.clear();
-    bof3::party_equip::apply_weapon(ch.data(), weapons.data(), hook, add_stat, add_pct, add_res);
+    bof3::party_equip::ApplyWeapon(ch.data(), weapons.data(), hook, add_stat, add_pct, add_res);
     REQUIRE(events.size() == 2u);
     CHECK(events[0] == "weapons");
     CHECK(events[1] == "weapons");
@@ -122,7 +122,7 @@ TEST_CASE("party_equip apply_weapon preserves double hook call and applies speci
     stat_calls.clear();
     pct_calls.clear();
     res_calls.clear();
-    bof3::party_equip::apply_weapon(ch.data(), weapons.data(), hook, add_stat, add_pct, add_res);
+    bof3::party_equip::ApplyWeapon(ch.data(), weapons.data(), hook, add_stat, add_pct, add_res);
     REQUIRE(pct_calls.size() == 2u);
     CHECK(pct_calls[0] == std::pair<bof3::usize, u8>{0x34u, 5u});
     CHECK(pct_calls[1] == std::pair<bof3::usize, u8>{0x36u, 4u});
@@ -132,7 +132,7 @@ TEST_CASE("party_equip apply_weapon preserves double hook call and applies speci
     stat_calls.clear();
     pct_calls.clear();
     res_calls.clear();
-    bof3::party_equip::apply_weapon(ch.data(), weapons.data(), hook, add_stat, add_pct, add_res);
+    bof3::party_equip::ApplyWeapon(ch.data(), weapons.data(), hook, add_stat, add_pct, add_res);
     REQUIRE(stat_calls.size() == 5u);
     CHECK(stat_calls[2] == std::pair<bof3::usize, i32>{0x22u, 5});
     CHECK(stat_calls[3] == std::pair<bof3::usize, i32>{0x24u, 5});
@@ -141,7 +141,7 @@ TEST_CASE("party_equip apply_weapon preserves double hook call and applies speci
     // Homing Bomb (77): +30 accuracy.
     ch[bof3::party_equip::kCharacterEquipOffset] = bof3::party_equip::kWeaponHomingBomb;
     pct_calls.clear();
-    bof3::party_equip::apply_weapon(ch.data(), weapons.data(), hook, add_stat, add_pct, add_res);
+    bof3::party_equip::ApplyWeapon(ch.data(), weapons.data(), hook, add_stat, add_pct, add_res);
     REQUIRE(pct_calls.size() == 1u);
     CHECK(pct_calls[0] == std::pair<bof3::usize, u8>{0x38u, 30u});
 }

@@ -98,33 +98,33 @@ struct Retro::State {
 
     ~State();
 
-    template <class Fn> Fn symbol(cstr name) const {
-        const auto fn = reinterpret_cast<Fn>(library.symbol(name));
+    template <class Fn> Fn Symbol(cstr name) const {
+        const auto fn = reinterpret_cast<Fn>(library.Symbol(name));
         if (!fn) throw std::runtime_error(Str("Missing core function ") + name);
         return fn;
     }
 
     enum class EnvResult : u8 { Unhandled, Ok, Fail };
 
-    void options(const RetroVariable* list);
-    static EnvResult environment_query(State& self, u32 command, void* data);
-    static EnvResult environment_configure(State& self, u32 command, void* data);
-    static bool environment(u32 command, void* data) noexcept;
-    static void video(const void* data, u32 width, u32 height, usize pitch) noexcept;
-    static void sample(i16 left, i16 right);
-    static usize batch(const i16* pcm, usize count);
-    static void mix(void* userdata, float* out, u32 count, u32 channels, u32);
-    static i16 button(u32 port, u32 device, u32 index, u32 id);
+    void Options(const RetroVariable* list);
+    static EnvResult EnvironmentQuery(State& self, u32 command, void* data);
+    static EnvResult EnvironmentConfigure(State& self, u32 command, void* data);
+    static bool Environment(u32 command, void* data) noexcept;
+    static void Video(const void* data, u32 width, u32 height, usize pitch) noexcept;
+    static void Sample(i16 left, i16 right);
+    static usize Batch(const i16* pcm, usize count);
+    static void Mix(void* userdata, float* out, u32 count, u32 channels, u32);
+    static i16 Button(u32 port, u32 device, u32 index, u32 id);
 
-    MutSpan<char> memory() const;
-    void restore_card();
-    void flush();
-    void state(bool saving);
-    void bind_symbols();
-    void configure_callbacks(RetroSystemInfo& info);
-    void init_audio();
-    void open(const Str& path, const Str& source, const Str& profile);
-    void tick(HostBridge& bridge);
+    MutSpan<char> Memory() const;
+    void RestoreCard();
+    void Flush();
+    void SaveOrLoadState(bool saving);
+    void BindSymbols();
+    void ConfigureCallbacks(RetroSystemInfo& info);
+    void InitAudio();
+    void Open(const Str& path, const Str& source, const Str& profile);
+    void Tick(HostBridge& bridge);
 };
 
 } // namespace client

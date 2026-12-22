@@ -10,35 +10,35 @@
 namespace bof3::importer {
 namespace {
 
-using bof3::retail::parse_cues;
+using bof3::retail::ParseCues;
 using core::AudioClip;
 using sound::Bank;
-using sound::index_archive;
-using sound::render_cue;
-using sound::render_effect;
-using sound::render_music;
+using sound::IndexArchive;
+using sound::RenderCue;
+using sound::RenderEffect;
+using sound::RenderMusic;
 
 constexpr u16 kEmiTypeCues = 8u;
 
-std::vector<AudioClip> sound_bank(const DiscSource& disc) {
+std::vector<AudioClip> SoundBank(const DiscSource& disc) {
     std::vector<AudioClip> clips;
-    clips.push_back(render_music(disc, "bin/etc/demo.emi", 0u));
+    clips.push_back(RenderMusic(disc, "bin/etc/demo.emi", 0u));
     // BATTLE includes both the common menu bank (1) and battle effects (2).
-    const auto archive = read_archive(disc, "bin/battle/battle.emi");
+    const auto archive = ReadArchive(disc, "bin/battle/battle.emi");
     for (const u32 id : {1u, 2u}) {
         const Bank bank(archive, id);
-        const auto cues = parse_cues(entry(archive, id, kEmiTypeCues));
-        for (const auto& cue : cues.records) clips.push_back(render_cue(bank, cue));
+        const auto cues = ParseCues(Entry(archive, id, kEmiTypeCues));
+        for (const auto& cue : cues.records) clips.push_back(RenderCue(bank, cue));
     }
     return clips;
 }
 
-Str track_name(const Track& track) {
+Str TrackName(const Track& track) {
     const auto file = std::filesystem::path(track.path).stem().string();
     const auto number = std::to_string(track.index);
     switch (track.kind) {
     case TrackKind::Music:
-        return score_name(file, track.index);
+        return ScoreName(file, track.index);
     case TrackKind::Xa:
         return "XA  " + file + " / " + number;
     case TrackKind::Movie:
@@ -53,32 +53,32 @@ struct MediaCatalog {
     DiscSource disc;
     std::vector<Track> tracks;
 
-    std::vector<Str> index() {
-        for (const auto& file : disc.list_files(".emi")) index_archive(disc, file.path, tracks);
-        index_streams(disc, tracks);
+    std::vector<Str> Index() {
+        for (const auto& file : disc.ListFiles(".emi")) IndexArchive(disc, file.path, tracks);
+        IndexStreams(disc, tracks);
         std::ranges::sort(tracks, [](const Track& a, const Track& b) {
             return std::tie(a.kind, a.path, a.bank, a.index) < std::tie(b.kind, b.path, b.bank, b.index);
         });
         std::vector<Str> names;
         names.reserve(tracks.size());
-        for (const auto& track : tracks) names.push_back(track_name(track));
+        for (const auto& track : tracks) names.push_back(TrackName(track));
         return names;
     }
 
-    AudioClip decode(const Track& track, std::vector<sim::RenderImage>& frames, f32& fps) const {
-        if (track.kind == TrackKind::Music) return render_music(disc, track.path, track.index);
+    AudioClip Decode(const Track& track, std::vector<sim::RenderImage>& frames, f32& fps) const {
+        if (track.kind == TrackKind::Music) return RenderMusic(disc, track.path, track.index);
         if (track.kind == TrackKind::Sample) {
-            const Bank bank(read_archive(disc, track.path), track.bank);
-            return render_effect(bank.samples.at(track.index));
+            const Bank bank(ReadArchive(disc, track.path), track.bank);
+            return RenderEffect(bank.samples.at(track.index));
         }
-        return decode_stream(disc, track, frames, fps);
+        return DecodeStream(disc, track, frames, fps);
     }
 };
 
 } // namespace
 
 extern "C" bool engine_load_audio(const char* source, std::vector<AudioClip>* clips, Str* error) {
-    return load_catalog(source, clips, error, sound_bank);
+    return LoadCatalog(source, clips, error, SoundBank);
 }
 
 extern "C" void* engine_open_media(const char* source, std::vector<Str>* names, Str* error, u32* movie_id) {
@@ -86,12 +86,12 @@ extern "C" void* engine_open_media(const char* source, std::vector<Str>* names, 
     error->clear();
     try {
         auto catalog = std::make_unique<MediaCatalog>();
-        const auto opened = catalog->disc.open(source);
+        const auto opened = catalog->disc.Open(source);
         if (!opened) throw std::runtime_error(opened.error());
-        *names = catalog->index();
+        *names = catalog->Index();
         if (movie_id) {
             const auto& tracks = catalog->tracks;
-            const auto path = opening_movie(catalog->disc);
+            const auto path = OpeningMovie(catalog->disc);
             const auto movie = std::ranges::find_if(
                 tracks, [&](const Track& track) { return track.kind == TrackKind::Movie && track.path == path; });
             *movie_id = movie == tracks.end() ? 0u : static_cast<u32>(movie - tracks.begin()) + 1u;
@@ -117,7 +117,7 @@ extern "C" bool engine_select_media(void* catalog, u32 id, AudioClip* clip, std:
         const auto& track = library.tracks[id - 1];
         std::vector<sim::RenderImage> decoded;
         f32 rate = 0;
-        *clip = library.decode(track, decoded, rate);
+        *clip = library.Decode(track, decoded, rate);
         *frames = std::move(decoded);
         *fps = rate;
         *loop = track.kind == TrackKind::Music;

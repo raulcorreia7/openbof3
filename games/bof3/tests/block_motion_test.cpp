@@ -8,23 +8,23 @@ namespace {
 
 using namespace bof3;
 
-constexpr bof3::i32 fix(bof3::i32 integer, bof3::u32 fraction = 0u) {
+constexpr bof3::i32 Fix(bof3::i32 integer, bof3::u32 fraction = 0u) {
     return static_cast<bof3::i32>((static_cast<bof3::u32>(static_cast<bof3::u16>(integer)) << 16) | fraction);
 }
 
-bool reference_solid(bof3::u32 code) {
+bool ReferenceSolid(bof3::u32 code) {
     const bof3::u32 low = code & 0xffu;
     return low != 0u && low != 0xc0u && (code & 0xf0u) != 0x80u && (code & 0xf0u) != 0xa0u && low != 0x20u;
 }
 
 TEST_CASE("BlockMotion cell classification matches the pinned solidity rule") {
     BlockMotion blocks{};
-    REQUIRE(blocks.valid());
+    REQUIRE(blocks.Valid());
     for (bof3::u32 code = 0; code < 0x10000u; ++code) {
-        CHECK(blocks.solid(code) == reference_solid(code));
+        CHECK(blocks.solid(code) == ReferenceSolid(code));
     }
     for (bof3::u32 code : {0u, 0x20u, 0x80u, 0xa0u, 0xc0u, 0x120u, 0x1c0u, 0xffu, 0x7fffu}) {
-        CHECK(blocks.solid(code) == reference_solid(code));
+        CHECK(blocks.solid(code) == ReferenceSolid(code));
     }
 }
 
@@ -74,9 +74,9 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
 
     // Open flat quad: find sees the unmasked point with reach 1, signal is forwarded,
     // all four solid tests and height samples run in order.
-    CHECK_FALSE(probe(fix(4, 0x1234u), fix(7, 0xabcd)));
-    CHECK(log.find_x == fix(4, 0x1234u));
-    CHECK(log.find_y == fix(7, 0xabcd));
+    CHECK_FALSE(probe(Fix(4, 0x1234u), Fix(7, 0xabcd)));
+    CHECK(log.find_x == Fix(4, 0x1234u));
+    CHECK(log.find_y == Fix(7, 0xabcd));
     CHECK(log.find_reach == 1);
     CHECK(log.signalled == 3u);
     CHECK(log.signal_calls == 1u);
@@ -88,7 +88,7 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
         log = {};
         active = &log;
         log.solid_mask = 1u << corner;
-        CHECK(probe(fix(-2, 0x10u), fix(9, 0x20u)));
+        CHECK(probe(Fix(-2, 0x10u), Fix(9, 0x20u)));
         CHECK(log.height_calls == static_cast<bof3::i32>(corner));
         CHECK(log.solid_calls == static_cast<bof3::i32>(corner + 1));
     }
@@ -97,16 +97,16 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
     log = {};
     active = &log;
     log.heights = {12, 12, 12, 11};
-    CHECK(probe(fix(0), fix(0)));
+    CHECK(probe(Fix(0), Fix(0)));
     CHECK(log.height_calls == 4);
     log = {};
     active = &log;
     log.heights = {12, 11, 12, 12};
-    CHECK(probe(fix(0), fix(0)));
+    CHECK(probe(Fix(0), Fix(0)));
     log = {};
     active = &log;
     log.heights = {12, 12, 11, 12};
-    CHECK(probe(fix(0), fix(0)));
+    CHECK(probe(Fix(0), Fix(0)));
 
     // GAME_NONE masks the signed -1 sentinel and suppresses the signal.
     log = {};
@@ -127,8 +127,8 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
     static bof3::i32 first_y = 0;
     first_x = first_y = 0;
     BlockMotion::PathProbe masked{};
-    masked.x = fix(5, 0xffffu);
-    masked.y = fix(6, 0x1234u);
+    masked.x = Fix(5, 0xffffu);
+    masked.y = Fix(6, 0x1234u);
     masked.find = [](bof3::i32, bof3::i32, bof3::i32) -> bof3::i32 { return 0xff; };
     masked.signal = [](bof3::u32) {};
     masked.solid = [](bof3::i32 cx, bof3::i32 cy) -> bof3::i32 {
@@ -148,18 +148,18 @@ TEST_CASE("BlockMotion path probe preserves corner order, height samples and act
     BlockMotion custom{};
     custom.solid = [](bof3::u32) noexcept { return true; };
     CHECK(custom.solid(0u));
-    CHECK(blocks.solid(0u) == reference_solid(0u));
+    CHECK(blocks.solid(0u) == ReferenceSolid(0u));
     custom.blocked = [](BlockMotion::PathProbe) noexcept { return false; };
     custom.claim = [](bof3::i32, bof3::i32, BlockMotion::CellEffects) noexcept { return 73u; };
     custom.release = nullptr;
     CHECK_FALSE(custom.blocked(masked));
     CHECK(custom.claim(0, 0, {}) == 73u);
-    CHECK_FALSE(custom.valid());
+    CHECK_FALSE(custom.Valid());
     custom.release = blocks.release;
-    CHECK(custom.valid());
+    CHECK(custom.Valid());
     custom.solid = nullptr;
-    CHECK_FALSE(custom.valid());
-    CHECK(blocks.valid());
+    CHECK_FALSE(custom.Valid());
+    CHECK(blocks.Valid());
     active = nullptr;
 }
 
@@ -198,7 +198,7 @@ TEST_CASE("BlockMotion claim and release mirror fractional cell footprint and sa
     };
 
     // Integer-aligned coordinates claim one cell and restore only that cell.
-    bof3::u32 saved = blocks.claim(fix(5), fix(-9), fx);
+    bof3::u32 saved = blocks.claim(Fix(5), Fix(-9), fx);
     CHECK(saved == 0x40u);
     CHECK(trace.height_count == 1u);
     CHECK(trace.count == 1u);
@@ -209,14 +209,14 @@ TEST_CASE("BlockMotion claim and release mirror fractional cell footprint and sa
     state = &trace;
     trace = {};
     trace.writes = 1u;
-    blocks.release(fix(5), fix(-9), saved, fx);
+    blocks.release(Fix(5), Fix(-9), saved, fx);
     CHECK(trace.height_count == 1u);
     CHECK(trace.heights[0] == 0u);
     CHECK(trace.cells[0] == 0x40u);
 
     // Both fractional halves claim four cells in x, y, then diagonal order.
     trace = {};
-    saved = blocks.claim(fix(5, 0x100u), fix(9, 0x200u), fx);
+    saved = blocks.claim(Fix(5, 0x100u), Fix(9, 0x200u), fx);
     CHECK(saved == (0x40u | (0x41u << 8) | (0x42u << 16) | (0x43u << 24)));
     CHECK(trace.height_count == 4u);
     CHECK(trace.count == 4u);
@@ -233,7 +233,7 @@ TEST_CASE("BlockMotion claim and release mirror fractional cell footprint and sa
     CHECK(trace.cx[3] == 6);
     CHECK(trace.cy[3] == 10);
     trace = {};
-    blocks.release(fix(5, 0x100u), fix(9, 0x200u), saved, fx);
+    blocks.release(Fix(5, 0x100u), Fix(9, 0x200u), saved, fx);
     CHECK(trace.count == 4u);
     CHECK(trace.heights[0] == 0u);
     CHECK(trace.heights[3] == 0u);
@@ -244,7 +244,7 @@ TEST_CASE("BlockMotion claim and release mirror fractional cell footprint and sa
 
     // Fractional x only claims the leading and next column cells.
     trace = {};
-    saved = blocks.claim(fix(2, 1u), fix(3), fx);
+    saved = blocks.claim(Fix(2, 1u), Fix(3), fx);
     CHECK(trace.count == 2u);
     CHECK(trace.cx[0] == 2);
     CHECK(trace.cy[0] == 3);
@@ -254,7 +254,7 @@ TEST_CASE("BlockMotion claim and release mirror fractional cell footprint and sa
 
     // 16-bit cell coordinate wrap on the +1 neighbor.
     trace = {};
-    (void)blocks.claim(fix(0x7fff, 1u), fix(0), fx);
+    (void)blocks.claim(Fix(0x7fff, 1u), Fix(0), fx);
     CHECK(trace.cx[1] == -32768);
     state = nullptr;
 }
@@ -262,27 +262,27 @@ TEST_CASE("BlockMotion claim and release mirror fractional cell footprint and sa
 TEST_CASE("BlockMotion push, slide, shatter and start responses preserve retail state rules") {
     BlockMotion blocks{};
 
-    const auto push = blocks.push(5u, -1, 0, fix(10, 0x4000u), fix(20, 0x8000u));
+    const auto push = blocks.push(5u, -1, 0, Fix(10, 0x4000u), Fix(20, 0x8000u));
     CHECK(push.direction == 5u);
     CHECK(push.vx == -2);
     CHECK(push.vy == 0);
     CHECK(push.timer == 16u);
-    CHECK(push.move_x == fix(10, 0x4000u) - 32);
-    CHECK(push.move_y == fix(20, 0x8000u));
+    CHECK(push.move_x == Fix(10, 0x4000u) - 32);
+    CHECK(push.move_y == Fix(20, 0x8000u));
     CHECK(blocks.push_response(false) == BlockMotion::Response::Slide);
     CHECK(blocks.push_response(true) == BlockMotion::Response::Shatter);
 
     // Timer counts down before movement is applied; zero wraps instead of finishing.
-    const auto moving = blocks.slide(fix(10), fix(20), 2, -3, 3u, true);
-    CHECK(moving.x == fix(10) + 2);
-    CHECK(moving.y == fix(20) - 3);
+    const auto moving = blocks.slide(Fix(10), Fix(20), 2, -3, 3u, true);
+    CHECK(moving.x == Fix(10) + 2);
+    CHECK(moving.y == Fix(20) - 3);
     CHECK(moving.timer == 2u);
     CHECK_FALSE(moving.finished);
     CHECK(moving.flag == BlockMotion::FlagAction::None);
-    const auto wrapped = blocks.slide(fix(10), fix(20), 2, -3, 0u, true);
+    const auto wrapped = blocks.slide(Fix(10), Fix(20), 2, -3, 0u, true);
     CHECK(wrapped.timer == 255u);
     CHECK_FALSE(wrapped.finished);
-    CHECK(wrapped.x == fix(10) + 2);
+    CHECK(wrapped.x == Fix(10) + 2);
 
     // Finishing in Angel Tower Lower sets flag only at the exact half-cell target.
     const auto angel = blocks.slide(BlockMotion::kAngelX - 1, BlockMotion::kAngelY, 1, 0, 1u, true);
@@ -290,7 +290,7 @@ TEST_CASE("BlockMotion push, slide, shatter and start responses preserve retail 
     CHECK(angel.x == BlockMotion::kAngelX);
     CHECK(angel.y == BlockMotion::kAngelY);
     CHECK(angel.flag == BlockMotion::FlagAction::Set);
-    const auto elsewhere = blocks.slide(fix(0), fix(0), 0, 0, 1u, true);
+    const auto elsewhere = blocks.slide(Fix(0), Fix(0), 0, 0, 1u, true);
     CHECK(elsewhere.finished);
     CHECK(elsewhere.flag == BlockMotion::FlagAction::Clear);
     const auto outside = blocks.slide(BlockMotion::kAngelX, BlockMotion::kAngelY, 0, 0, 1u, false);
@@ -325,8 +325,8 @@ TEST_CASE("BlockMotion push, slide, shatter and start responses preserve retail 
     CHECK(custom.shatter(9u).clear);
     CHECK_FALSE(blocks.shatter(9u).clear);
     custom.shatter = nullptr;
-    CHECK_FALSE(custom.valid());
-    CHECK(blocks.valid());
+    CHECK_FALSE(custom.Valid());
+    CHECK(blocks.Valid());
 }
 
 } // namespace

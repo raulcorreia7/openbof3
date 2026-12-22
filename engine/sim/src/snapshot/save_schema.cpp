@@ -5,7 +5,7 @@
 
 namespace sim {
 
-StrView save_schema_error_name(SaveSchemaError error) noexcept {
+StrView SaveSchemaErrorName(SaveSchemaError error) noexcept {
     switch (error) {
     case SaveSchemaError::BadMagic:
         return "bad magic";
@@ -29,19 +29,19 @@ StrView save_schema_error_name(SaveSchemaError error) noexcept {
     return "unknown";
 }
 
-const SaveRecord* SaveEnvelope::find_record(StrView id) const noexcept {
+const SaveRecord* SaveEnvelope::FindRecord(StrView id) const noexcept {
     const auto it = std::ranges::find_if(records, [id](const SaveRecord& rec) { return rec.id == id; });
     return it == records.end() ? nullptr : &(*it);
 }
 
-SaveRecord* SaveEnvelope::find_record(StrView id) noexcept {
+SaveRecord* SaveEnvelope::FindRecord(StrView id) noexcept {
     const auto it = std::ranges::find_if(records, [id](const SaveRecord& rec) { return rec.id == id; });
     return it == records.end() ? nullptr : &(*it);
 }
 
-Expected<void, SaveSchemaError> SaveEnvelope::upsert_record(SaveRecord record) {
+Expected<void, SaveSchemaError> SaveEnvelope::UpsertRecord(SaveRecord record) {
     if (record.id.empty()) return std::unexpected(SaveSchemaError::InvalidRecord);
-    if (auto* existing = find_record(record.id)) {
+    if (auto* existing = FindRecord(record.id)) {
         *existing = std::move(record);
         return {};
     }
@@ -49,15 +49,15 @@ Expected<void, SaveSchemaError> SaveEnvelope::upsert_record(SaveRecord record) {
     return {};
 }
 
-bool SaveEnvelope::remove_record(StrView id) noexcept {
+bool SaveEnvelope::RemoveRecord(StrView id) noexcept {
     return std::erase_if(records, [id](const SaveRecord& rec) { return rec.id == id; }) != 0u;
 }
 
-SaveModDiffReport SaveEnvelope::diff(Span<SaveModRef> active_mods) const {
-    return diff_mods(mods, active_mods);
+SaveModDiffReport SaveEnvelope::Diff(Span<SaveModRef> active_mods) const {
+    return DiffMods(mods, active_mods);
 }
 
-SaveModDiffReport diff_mods(Span<SaveModRef> saved_mods, Span<SaveModRef> active_mods) {
+SaveModDiffReport DiffMods(Span<SaveModRef> saved_mods, Span<SaveModRef> active_mods) {
     std::vector<const SaveModRef*> saved_sorted;
     saved_sorted.reserve(saved_mods.size());
     for (const auto& mod : saved_mods) saved_sorted.push_back(&mod);

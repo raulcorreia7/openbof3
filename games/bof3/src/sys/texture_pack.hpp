@@ -9,7 +9,7 @@
 #include <string_view>
 
 namespace io {
-class mount;
+class Mount;
 }
 
 namespace bof3 {
@@ -17,24 +17,24 @@ namespace bof3 {
 class TexturePack {
 public:
     struct Layer {
-        const io::mount* assets;
+        const io::Mount* assets;
         bool png_only{};
         std::string_view name{};
     };
 
     // Validate all selected layers before exposing a new immutable generation.
-    [[nodiscard]] static std::expected<TexturePack, std::string> load(std::span<const Layer> layers);
+    [[nodiscard]] static std::expected<TexturePack, std::string> Load(std::span<const Layer> layers);
     [[nodiscard]] bool empty() const noexcept;
     [[nodiscard]] bool contains(u32 width, u32 height) const noexcept;
-    [[nodiscard]] bool resolve(u32 width, u32 height, const u32* native, u32* output) const noexcept;
-    [[nodiscard]] bool high_resolution() const noexcept { return high_resolution_; }
+    [[nodiscard]] bool Resolve(u32 width, u32 height, const u32* native, u32* output) const noexcept;
+    [[nodiscard]] bool HighResolution() const noexcept { return m_high_resolution; }
 
 private:
     friend struct CampaignData;
-    [[nodiscard]] std::expected<void, std::string> add(const io::mount& assets, bool png_only = false);
+    [[nodiscard]] std::expected<void, std::string> Add(const io::Mount& assets, bool png_only = false);
     struct Generation;
-    std::shared_ptr<Generation> generation_;
-    bool high_resolution_{};
+    std::shared_ptr<Generation> m_generation;
+    bool m_high_resolution{};
 };
 
 } // namespace bof3

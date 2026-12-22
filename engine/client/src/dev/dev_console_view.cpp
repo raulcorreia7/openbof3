@@ -8,8 +8,8 @@ namespace client {
 
 namespace {
 
-using detail::push_label;
-using detail::push_quad;
+using detail::PushLabel;
+using detail::PushQuad;
 using sim::RenderFrameOutput;
 
 constexpr u32 kScancodeReturn = 40u;
@@ -28,7 +28,7 @@ constexpr Vec4 kTextWarn{1.0f, 0.82f, 0.42f, 1.0f};
 constexpr Vec4 kTextError{1.0f, 0.46f, 0.42f, 1.0f};
 constexpr Vec4 kTextInput{0.96f, 0.99f, 1.0f, 1.0f};
 
-[[nodiscard]] Vec4 color_for_level(core::LogLevel level) noexcept {
+[[nodiscard]] Vec4 ColorForLevel(core::LogLevel level) noexcept {
     switch (level) {
     case core::LogLevel::Trace:
     case core::LogLevel::Debug:
@@ -46,73 +46,73 @@ constexpr Vec4 kTextInput{0.96f, 0.99f, 1.0f, 1.0f};
 
 } // namespace
 
-void DevConsole::append_text(StrView utf8) {
+void DevConsole::AppendText(StrView utf8) {
     for (const char ch : utf8) {
         if (static_cast<unsigned char>(ch) < 0x20u || ch == '`' || ch == '~') continue;
-        input_.push_back(ch);
+        m_input.push_back(ch);
     }
 }
 
-void DevConsole::backspace() {
-    if (input_.empty()) return;
-    while (!input_.empty() && (static_cast<unsigned char>(input_.back()) & 0xC0u) == 0x80u) {
-        input_.pop_back();
+void DevConsole::Backspace() {
+    if (m_input.empty()) return;
+    while (!m_input.empty() && (static_cast<unsigned char>(m_input.back()) & 0xC0u) == 0x80u) {
+        m_input.pop_back();
     }
-    if (!input_.empty()) input_.pop_back();
+    if (!m_input.empty()) m_input.pop_back();
 }
 
-void DevConsole::set_input_line(StrView text) {
-    input_.assign(text.data(), text.size());
+void DevConsole::SetInputLine(StrView text) {
+    m_input.assign(text.data(), text.size());
 }
 
-void DevConsole::push_history(const Str& command) {
+void DevConsole::PushHistory(const Str& command) {
     if (command.empty()) return;
-    if (!history_.empty() && history_.back() == command) {
-        history_cursor_ = history_.size();
+    if (!m_history.empty() && m_history.back() == command) {
+        m_history_cursor = m_history.size();
         return;
     }
-    if (history_.size() >= kMaxHistory) history_.erase(history_.begin());
-    history_.push_back(command);
-    history_cursor_ = history_.size();
+    if (m_history.size() >= kMaxHistory) m_history.erase(m_history.begin());
+    m_history.push_back(command);
+    m_history_cursor = m_history.size();
 }
 
-void DevConsole::history_prev() {
-    if (history_.empty() || history_cursor_ == 0u) return;
-    --history_cursor_;
-    input_ = history_[history_cursor_];
+void DevConsole::HistoryPrev() {
+    if (m_history.empty() || m_history_cursor == 0u) return;
+    --m_history_cursor;
+    m_input = m_history[m_history_cursor];
 }
 
-void DevConsole::history_next() {
-    if (history_.empty()) return;
-    if (history_cursor_ + 1u < history_.size()) {
-        ++history_cursor_;
-        input_ = history_[history_cursor_];
+void DevConsole::HistoryNext() {
+    if (m_history.empty()) return;
+    if (m_history_cursor + 1u < m_history.size()) {
+        ++m_history_cursor;
+        m_input = m_history[m_history_cursor];
         return;
     }
-    history_cursor_ = history_.size();
-    input_.clear();
+    m_history_cursor = m_history.size();
+    m_input.clear();
 }
 
-void DevConsole::handle_scancode(u32 scancode) {
+void DevConsole::HandleScancode(u32 scancode) {
     switch (scancode) {
     case kScancodeBackspace:
-        backspace();
+        Backspace();
         break;
     case kScancodeReturn:
-        (void)submit();
+        (void)Submit();
         break;
     case kScancodeEscape:
-        open_ = false;
+        m_open = false;
         break;
     case kScancodeUp:
-        history_prev();
+        HistoryPrev();
         break;
     case kScancodeDown:
-        history_next();
+        HistoryNext();
         break;
     case kScancodeTab: {
-        const Str completed = autocomplete(input_);
-        if (!completed.empty()) input_ = completed;
+        const Str completed = Autocomplete(m_input);
+        if (!completed.empty()) m_input = completed;
         break;
     }
     default:
@@ -120,9 +120,9 @@ void DevConsole::handle_scancode(u32 scancode) {
     }
 }
 
-void DevConsole::draw(RenderFrameOutput& frame, u32 width, u32 height) {
-    if (!open_ || width == 0u || height == 0u) return;
-    if (lent_) reclaim(frame);
+void DevConsole::Draw(RenderFrameOutput& frame, u32 width, u32 height) {
+    if (!m_open || width == 0u || height == 0u) return;
+    if (m_lent) Reclaim(frame);
 
     const usize q0 = frame.quads.size();
     const usize l0 = frame.labels.size();
@@ -132,29 +132,29 @@ void DevConsole::draw(RenderFrameOutput& frame, u32 width, u32 height) {
     constexpr f32 kLineH = 0.023f;
     constexpr f32 kLineStep = 0.027f;
     const auto max_visible = static_cast<usize>((kDrawerH - kInputH - 0.02f) / kLineStep);
-    auto visible = snapshot_logs(max_visible);
+    auto visible = SnapshotLogs(max_visible);
 
-    push_quad(frame, 0.0f, 0.0f, 1.0f, kDrawerH, kBackdrop, kDevConsoleBackdropLayer);
-    push_quad(frame, 0.0f, kDrawerH - kInputH, 1.0f, kInputH, kInputBg, kDevConsoleShapeLayer);
-    push_quad(frame, 0.0f, kDrawerH, 1.0f, 0.004f, kBorder, kDevConsoleShapeLayer);
+    PushQuad(frame, 0.0f, 0.0f, 1.0f, kDrawerH, kBackdrop, kDevConsoleBackdropLayer);
+    PushQuad(frame, 0.0f, kDrawerH - kInputH, 1.0f, kInputH, kInputBg, kDevConsoleShapeLayer);
+    PushQuad(frame, 0.0f, kDrawerH, 1.0f, 0.004f, kBorder, kDevConsoleShapeLayer);
 
     f32 y = 0.01f;
     for (const auto& entry : visible) {
         Str line = "[" + entry.channel + "] " + entry.message;
-        push_label(frame, 0.012f, y, kLineH, std::move(line), color_for_level(entry.level), kDevConsoleLabelLayer);
+        PushLabel(frame, 0.012f, y, kLineH, std::move(line), ColorForLevel(entry.level), kDevConsoleLabelLayer);
         y += kLineStep;
     }
 
-    push_label(frame, 0.012f, kDrawerH - kInputH + 0.009f, 0.026f, "> " + input_ + "_", kTextInput,
-               kDevConsoleLabelLayer);
+    PushLabel(frame, 0.012f, kDrawerH - kInputH + 0.009f, 0.026f, "> " + m_input + "_", kTextInput,
+              kDevConsoleLabelLayer);
 
-    lent_quad_count_ = frame.quads.size() - q0;
-    lent_label_count_ = frame.labels.size() - l0;
-    lent_ = lent_quad_count_ > 0u || lent_label_count_ > 0u;
+    m_lent_quad_count = frame.quads.size() - q0;
+    m_lent_label_count = frame.labels.size() - l0;
+    m_lent = m_lent_quad_count > 0u || m_lent_label_count > 0u;
 }
 
-void DevConsole::reclaim(RenderFrameOutput& frame) noexcept {
-    detail::reclaim_overlay(frame, lent_, lent_quad_count_, lent_label_count_, kDevConsoleLayerBase);
+void DevConsole::Reclaim(RenderFrameOutput& frame) noexcept {
+    detail::ReclaimOverlay(frame, m_lent, m_lent_quad_count, m_lent_label_count, kDevConsoleLayerBase);
 }
 
 } // namespace client

@@ -32,11 +32,11 @@ enum class ZstdError : u8 {
     InternalError,
 };
 
-[[nodiscard]] Expected<std::vector<byte>, ZstdError> zstd_compress(ByteSpan input, i32 level = 3);
+[[nodiscard]] Expected<std::vector<byte>, ZstdError> ZstdCompress(ByteSpan input, i32 level = 3);
 
 // Decompresses a Zstd frame with a configurable maximum output size safety cap (prevents zip-bomb OOM).
-[[nodiscard]] Expected<std::vector<byte>, ZstdError> zstd_decompress(ByteSpan input,
-                                                                     usize max_output_bytes = usize{256} * 1024 * 1024);
+[[nodiscard]] Expected<std::vector<byte>, ZstdError> ZstdDecompress(ByteSpan input,
+                                                                    usize max_output_bytes = usize{256} * 1024 * 1024);
 
 // OS-agnostic file watcher interface (implemented by host/client providers without leaking OS headers into
 // core).
@@ -55,69 +55,69 @@ struct FileChangeEvent {
     bool removed = false;
 };
 
-[[nodiscard]] WatchAssetKind classify_watched_path(StrView path) noexcept;
+[[nodiscard]] WatchAssetKind ClassifyWatchedPath(StrView path) noexcept;
 
 class IFileWatcher {
 public:
     virtual ~IFileWatcher() = default;
-    virtual bool watch_directory(StrView directory) = 0;
-    [[nodiscard]] virtual std::vector<FileChangeEvent> poll_changes() = 0;
-    virtual void stop() = 0;
+    virtual bool WatchDirectory(StrView directory) = 0;
+    [[nodiscard]] virtual std::vector<FileChangeEvent> PollChanges() = 0;
+    virtual void Stop() = 0;
 };
 
 // Executes all io::vfs byte_source reads strictly on JobSystem worker threads.
 class AsyncVFS {
 public:
-    using ReadResult = Expected<std::vector<byte>, io::vfs_error>;
+    using ReadResult = Expected<std::vector<byte>, io::VfsError>;
     using ReadCallback = std::function<void(ReadResult)>;
     using ChunkCallback = std::function<bool(u64 offset, ByteSpan chunk)>;
-    using DoneCallback = std::function<void(Expected<u64, io::vfs_error> total_bytes)>;
+    using DoneCallback = std::function<void(Expected<u64, io::VfsError> total_bytes)>;
 
-    explicit AsyncVFS(JobSystem& jobs, io::vfs initial_vfs = {});
+    explicit AsyncVFS(JobSystem& jobs, io::Vfs initial_vfs = {});
     ~AsyncVFS();
 
     AsyncVFS(const AsyncVFS&) = delete;
     AsyncVFS& operator=(const AsyncVFS&) = delete;
 
-    io::vfs::mount_id add_mount(std::shared_ptr<const io::mount> provider, i32 priority, Str pack_id = {});
-    io::vfs::mount_id add_mount(std::shared_ptr<const io::mount> provider);
-    bool remove_mount(io::vfs::mount_id id);
+    io::Vfs::mount_id AddMount(std::shared_ptr<const io::Mount> provider, i32 priority, Str pack_id = {});
+    io::Vfs::mount_id AddMount(std::shared_ptr<const io::Mount> provider);
+    bool RemoveMount(io::Vfs::mount_id id);
 
     // Deterministic VFS provenance: returns the winning pack_id for `virtual_path` (highest priority first).
-    [[nodiscard]] Opt<Str> resolve_provenance(StrView virtual_path) const;
+    [[nodiscard]] Opt<Str> ResolveProvenance(StrView virtual_path) const;
 
-    [[nodiscard]] io::vfs snapshot() const;
+    [[nodiscard]] io::Vfs Snapshot() const;
 
     // Reads an entire file asynchronously on a worker thread.
-    void read_async(StrView path, ReadCallback on_complete);
+    void ReadAsync(StrView path, ReadCallback on_complete);
 
     // Streams an arbitrarily large file (>100 MiB+) in bounded chunks strictly on a worker thread.
     // Returning false from `on_chunk` cancels streaming early and delivers bytes read so far to `on_done`.
-    void stream_async(StrView path, usize chunk_bytes, ChunkCallback on_chunk, DoneCallback on_done);
+    void StreamAsync(StrView path, usize chunk_bytes, ChunkCallback on_chunk, DoneCallback on_done);
 
     // Blocks until all currently queued async reads and streams have completed.
-    void wait_all();
+    void WaitAll();
 
 private:
-    void finish_job() noexcept;
+    void FinishJob() noexcept;
 
     struct MountRecord {
-        io::vfs::mount_id id{};
+        io::Vfs::mount_id id{};
         i32 priority = 0;
         u64 seq = 0;
         Str pack_id;
-        std::shared_ptr<const io::mount> provider;
+        std::shared_ptr<const io::Mount> provider;
     };
 
-    JobSystem& jobs_;
-    mutable std::shared_mutex vfs_mtx_;
-    io::vfs vfs_;
-    std::vector<MountRecord> mounts_;
-    u64 next_seq_ = 1;
+    JobSystem& m_jobs;
+    mutable std::shared_mutex m_vfs_mtx;
+    io::Vfs m_vfs;
+    std::vector<MountRecord> m_mounts;
+    u64 m_next_seq = 1;
 
-    mutable std::mutex flight_mtx_;
-    std::condition_variable flight_cv_;
-    u64 in_flight_ = 0;
+    mutable std::mutex m_flight_mtx;
+    std::condition_variable m_flight_cv;
+    u64 m_in_flight = 0;
 };
 
 } // namespace io

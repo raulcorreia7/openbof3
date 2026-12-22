@@ -40,7 +40,7 @@ struct Glyph {
     u16 value{};
 };
 
-[[nodiscard]] constexpr DrawPlan view_default(const ViewInput& in) noexcept {
+[[nodiscard]] constexpr DrawPlan ViewDefault(const ViewInput& in) noexcept {
     DrawPlan plan{};
     switch (in.label) {
     case 0:
@@ -49,7 +49,7 @@ struct Glyph {
             plan.kind = DrawKind::RollingDigits;
         } else {
             plan.kind = DrawKind::Number;
-            plan.x = wrap16(static_cast<i32>(in.x) - kNumberXShift);
+            plan.x = Wrap16(static_cast<i32>(in.x) - kNumberXShift);
             plan.y = in.y;
             plan.value = in.value;
         }
@@ -81,14 +81,14 @@ struct Glyph {
     return plan;
 }
 
-[[nodiscard]] constexpr i16 rolling_advance_default(i16 digit) noexcept {
-    const i16 counter = wrap16(static_cast<i32>(digit) + 1);
-    return wrap16(static_cast<i32>(counter) % 10);
+[[nodiscard]] constexpr i16 RollingAdvanceDefault(i16 digit) noexcept {
+    const i16 counter = Wrap16(static_cast<i32>(digit) + 1);
+    return Wrap16(static_cast<i32>(counter) % 10);
 }
 
-[[nodiscard]] constexpr Glyph rolling_glyph_default(const GlyphInput& in) noexcept {
+[[nodiscard]] constexpr Glyph RollingGlyphDefault(const GlyphInput& in) noexcept {
     return {
-        .x = wrap16(static_cast<i32>(in.x) - static_cast<i32>(in.index) * 8 - 12),
+        .x = Wrap16(static_cast<i32>(in.x) - static_cast<i32>(in.index) * 8 - 12),
         .y = in.y,
         .palette = in.palette,
         .value = static_cast<u16>((static_cast<i32>(in.digit) + static_cast<i32>(in.index)) % 10),

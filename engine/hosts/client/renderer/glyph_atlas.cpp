@@ -7,19 +7,19 @@
 
 namespace client::detail {
 
-bool GlyphAtlas::load(cstr path) {
+bool GlyphAtlas::Load(cstr path) {
     Str primary_loaded;
     if (path != nullptr) {
-        if (!shaper.load_font_file(path, font_size)) return false;
+        if (!shaper.LoadFontFile(path, kFontSize)) return false;
         primary_loaded = path;
     } else {
-        constexpr std::array fonts{
+        constexpr std::array kFonts{
             "/usr/share/fonts/noto/NotoSans-Regular.ttf",       "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",  "/usr/share/fonts/TTF/DejaVuSans.ttf",
             "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
         };
-        for (cstr font : fonts) {
-            if (shaper.load_font_file(font, font_size)) {
+        for (cstr font : kFonts) {
+            if (shaper.LoadFontFile(font, kFontSize)) {
                 primary_loaded = font;
                 break;
             }
@@ -27,7 +27,7 @@ bool GlyphAtlas::load(cstr path) {
         if (primary_loaded.empty()) return false;
     }
 
-    constexpr std::array fallbacks{
+    constexpr std::array kFallbacks{
         "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/noto/NotoSans-Regular.ttf",
         "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
@@ -40,49 +40,49 @@ bool GlyphAtlas::load(cstr path) {
         "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
     };
     std::error_code ec;
-    for (cstr fb : fallbacks) {
+    for (cstr fb : kFallbacks) {
         if (primary_loaded == fb) continue;
         if (!std::filesystem::exists(fb, ec) || ec) continue;
-        (void)shaper.add_fallback_font(fb);
+        (void)shaper.AddFallbackFont(fb);
     }
     return true;
 }
 
 Opt<Glyph> GlyphAtlas::find(u32 id, u32 font_index) {
     const u64 key = (u64{font_index} << 32u) | u64{id};
-    if (auto it = glyphs.find(key); it != glyphs.end()) return it->second;
-    const auto bitmap = shaper.rasterize_glyph(id, font_index);
-    if (!bitmap || bitmap->width >= width) return std::nullopt;
-    if (x + bitmap->width >= width) {
-        x = 1;
-        y = bottom;
+    if (auto it = m_glyphs.find(key); it != m_glyphs.end()) return it->second;
+    const auto bitmap = shaper.RasterizeGlyph(id, font_index);
+    if (!bitmap || bitmap->width >= kWidth) return std::nullopt;
+    if (m_x + bitmap->width >= kWidth) {
+        m_x = 1;
+        m_y = m_bottom;
     }
-    bottom = std::max(bottom, y + bitmap->height + 1);
+    m_bottom = std::max(m_bottom, m_y + bitmap->height + 1);
     // Keep a transparent border around glyphs for linear filtering.
-    if (bottom > height) {
-        height = std::bit_ceil(bottom);
-        pixels.resize(static_cast<usize>(width) * height, {255, 255, 255, 0});
+    if (m_bottom > m_height) {
+        m_height = std::bit_ceil(m_bottom);
+        m_pixels.resize(static_cast<usize>(kWidth) * m_height, {255, 255, 255, 0});
     }
     for (u32 row = 0; row < bitmap->height; ++row) {
         for (u32 col = 0; col < bitmap->width; ++col) {
-            pixels[(y + row) * width + x + col][3] = bitmap->coverage[row * bitmap->width + col];
+            m_pixels[(m_y + row) * kWidth + m_x + col][3] = bitmap->coverage[row * bitmap->width + col];
         }
     }
-    const Glyph glyph{{x, y}, {bitmap->width, bitmap->height}, {bitmap->left, -bitmap->top}};
-    x += bitmap->width + 1;
-    dirty = true;
-    glyphs.emplace(key, glyph);
+    const Glyph glyph{{m_x, m_y}, {bitmap->width, bitmap->height}, {bitmap->left, -bitmap->top}};
+    m_x += bitmap->width + 1;
+    m_dirty = true;
+    m_glyphs.emplace(key, glyph);
     return glyph;
 }
 
-bool GlyphAtlas::upload(Device& device) {
-    if (!dirty) return true;
+bool GlyphAtlas::Upload(Device& device) {
+    if (!m_dirty) return true;
     // A single white texel lets solid shapes share draw calls with text.
-    pixels.front()[3] = 255;
-    if (!texture.resize(device, {width, height}, false) ||
-        !device.upload_texture_rgba8(texture.handle, std::as_bytes(std::span{pixels})))
+    m_pixels.front()[3] = 255;
+    if (!texture.resize(device, {kWidth, m_height}, false) ||
+        !device.UploadTextureRgba8(texture.handle, std::as_bytes(std::span{m_pixels})))
         return false;
-    dirty = false;
+    m_dirty = false;
     return true;
 }
 

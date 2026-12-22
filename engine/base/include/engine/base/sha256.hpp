@@ -24,21 +24,21 @@ public:
     SHA256Hasher(SHA256Hasher&&) noexcept;
     SHA256Hasher& operator=(SHA256Hasher&&) noexcept;
 
-    void reset();
-    void update(ByteSpan data);
-    void update(StrView text);
-    [[nodiscard]] SHA256Digest finalize() const;
-    [[nodiscard]] Str finalize_hex() const;
+    void Reset();
+    void Update(ByteSpan data);
+    void Update(StrView text);
+    [[nodiscard]] SHA256Digest Finalize() const;
+    [[nodiscard]] Str FinalizeHex() const;
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::unique_ptr<Impl> m_impl;
 };
 
-[[nodiscard]] SHA256Digest sha256(ByteSpan data);
-[[nodiscard]] SHA256Digest sha256(StrView text);
-[[nodiscard]] Str format_sha256_hex(const SHA256Digest& digest);
-[[nodiscard]] Str sha256_hex(ByteSpan data);
-[[nodiscard]] Str sha256_hex(StrView text);
+[[nodiscard]] SHA256Digest Sha256(ByteSpan data);
+[[nodiscard]] SHA256Digest Sha256(StrView text);
+[[nodiscard]] Str FormatSha256Hex(const SHA256Digest& digest);
+[[nodiscard]] Str Sha256Hex(ByteSpan data);
+[[nodiscard]] Str Sha256Hex(StrView text);
 
 } // namespace core

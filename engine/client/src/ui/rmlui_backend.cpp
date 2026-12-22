@@ -53,12 +53,12 @@ public:
         if (active_draw_list_ == nullptr) {
             return;
         }
-        const RmlGeometryHandle handle = RmlGeometryHandle::unpack(static_cast<u64>(geometry));
+        const RmlGeometryHandle handle = RmlGeometryHandle::Unpack(static_cast<u64>(geometry));
         (void)bridge_->render_geometry(handle, Vec2{translation.x, translation.y}, *active_draw_list_, 0u);
     }
 
     void ReleaseGeometry(Rml::CompiledGeometryHandle geometry) override {
-        const RmlGeometryHandle handle = RmlGeometryHandle::unpack(static_cast<u64>(geometry));
+        const RmlGeometryHandle handle = RmlGeometryHandle::Unpack(static_cast<u64>(geometry));
         (void)bridge_->release_geometry(handle);
     }
 
@@ -70,8 +70,8 @@ private:
 
 } // namespace
 
-RmlGeometryHandle RmlRenderBridge::compile_geometry(Span<const RmlGeometryVertex> vertices, Span<const i32> indices,
-                                                    u32 texture_slot) {
+RmlGeometryHandle RmlRenderBridge::CompileGeometry(Span<const RmlGeometryVertex> vertices, Span<const i32> indices,
+                                                   u32 texture_slot) {
     if (vertices.empty() || indices.empty()) {
         return {};
     }
@@ -95,17 +95,17 @@ RmlGeometryHandle RmlRenderBridge::compile_geometry(Span<const RmlGeometryVertex
         max_v = std::max(max_v, v.uv.y);
     }
 
-    usize slot_index = slots_.size();
-    for (usize i = 0u; i < slots_.size(); ++i) {
-        if (!slots_[i].alive) {
+    usize slot_index = m_slots.size();
+    for (usize i = 0u; i < m_slots.size(); ++i) {
+        if (!m_slots[i].alive) {
             slot_index = i;
             break;
         }
     }
-    if (slot_index == slots_.size()) {
-        slots_.push_back(GeometrySlot{});
+    if (slot_index == m_slots.size()) {
+        m_slots.push_back(GeometrySlot{});
     }
-    GeometrySlot& slot = slots_[slot_index];
+    GeometrySlot& slot = m_slots[slot_index];
     slot.bounds = UIRect{min_x, min_y, std::max(0.0f, max_x - min_x), std::max(0.0f, max_y - min_y)};
     slot.color = vertices[0].color;
     slot.uv_min = Vec2{min_u, min_v};
@@ -115,12 +115,12 @@ RmlGeometryHandle RmlRenderBridge::compile_geometry(Span<const RmlGeometryVertex
     return RmlGeometryHandle{static_cast<u32>(slot_index), slot.generation};
 }
 
-usize RmlRenderBridge::render_geometry(RmlGeometryHandle handle, Vec2 translation, ArenaUIDrawList& draw_list,
-                                       u32 base_layer) const {
-    if (!handle.valid() || handle.index >= slots_.size()) {
+usize RmlRenderBridge::RenderGeometry(RmlGeometryHandle handle, Vec2 translation, ArenaUIDrawList& draw_list,
+                                      u32 base_layer) const {
+    if (!handle.Valid() || handle.index >= m_slots.size()) {
         return 0u;
     }
-    const GeometrySlot& slot = slots_[handle.index];
+    const GeometrySlot& slot = m_slots[handle.index];
     if (!slot.alive || slot.generation != handle.generation) {
         return 0u;
     }
@@ -131,14 +131,14 @@ usize RmlRenderBridge::render_geometry(RmlGeometryHandle handle, Vec2 translatio
     quad.texture_slot = slot.texture_slot;
     quad.uv_min = slot.uv_min;
     quad.uv_max = slot.uv_max;
-    return draw_list.push_quad(quad) ? 1u : 0u;
+    return draw_list.PushQuad(quad) ? 1u : 0u;
 }
 
-bool RmlRenderBridge::release_geometry(RmlGeometryHandle handle) noexcept {
-    if (!handle.valid() || handle.index >= slots_.size()) {
+bool RmlRenderBridge::ReleaseGeometry(RmlGeometryHandle handle) noexcept {
+    if (!handle.Valid() || handle.index >= m_slots.size()) {
         return false;
     }
-    GeometrySlot& slot = slots_[handle.index];
+    GeometrySlot& slot = m_slots[handle.index];
     if (!slot.alive || slot.generation != handle.generation) {
         return false;
     }
@@ -147,9 +147,9 @@ bool RmlRenderBridge::release_geometry(RmlGeometryHandle handle) noexcept {
     return true;
 }
 
-usize RmlRenderBridge::live_count() const noexcept {
+usize RmlRenderBridge::LiveCount() const noexcept {
     usize live = 0u;
-    for (const GeometrySlot& slot : slots_) {
+    for (const GeometrySlot& slot : m_slots) {
         if (slot.alive) {
             ++live;
         }
@@ -157,8 +157,8 @@ usize RmlRenderBridge::live_count() const noexcept {
     return live;
 }
 
-RmlUiBackend::DocumentSlot* RmlUiBackend::find_document(StrID id) noexcept {
-    for (DocumentSlot& slot : documents_) {
+RmlUiBackend::DocumentSlot* RmlUiBackend::FindDocument(StrID id) noexcept {
+    for (DocumentSlot& slot : m_documents) {
         if (slot.id == id) {
             return &slot;
         }
@@ -166,106 +166,106 @@ RmlUiBackend::DocumentSlot* RmlUiBackend::find_document(StrID id) noexcept {
     return nullptr;
 }
 
-void RmlUiBackend::rebuild_geometry(DocumentSlot& slot) {
-    if (slot.geometry.valid()) {
-        (void)bridge_.release_geometry(slot.geometry);
+void RmlUiBackend::RebuildGeometry(DocumentSlot& slot) {
+    if (slot.geometry.Valid()) {
+        (void)m_bridge.ReleaseGeometry(slot.geometry);
     }
-    const f32 w = kDefaultCardWidth * theme_.scale;
-    const f32 h = kDefaultCardHeight * theme_.scale;
+    const f32 w = kDefaultCardWidth * m_theme.scale;
+    const f32 h = kDefaultCardHeight * m_theme.scale;
     const std::array<RmlGeometryVertex, 4> verts = {
-        RmlGeometryVertex{.position = Vec2{0.0f, 0.0f}, .color = theme_.surface_rgba, .uv = Vec2{0.0f, 0.0f}},
-        RmlGeometryVertex{.position = Vec2{w, 0.0f}, .color = theme_.surface_rgba, .uv = Vec2{1.0f, 0.0f}},
-        RmlGeometryVertex{.position = Vec2{w, h}, .color = theme_.surface_rgba, .uv = Vec2{1.0f, 1.0f}},
-        RmlGeometryVertex{.position = Vec2{0.0f, h}, .color = theme_.surface_rgba, .uv = Vec2{0.0f, 1.0f}},
+        RmlGeometryVertex{.position = Vec2{0.0f, 0.0f}, .color = m_theme.surface_rgba, .uv = Vec2{0.0f, 0.0f}},
+        RmlGeometryVertex{.position = Vec2{w, 0.0f}, .color = m_theme.surface_rgba, .uv = Vec2{1.0f, 0.0f}},
+        RmlGeometryVertex{.position = Vec2{w, h}, .color = m_theme.surface_rgba, .uv = Vec2{1.0f, 1.0f}},
+        RmlGeometryVertex{.position = Vec2{0.0f, h}, .color = m_theme.surface_rgba, .uv = Vec2{0.0f, 1.0f}},
     };
     const std::array<i32, 6> indices = {0, 1, 2, 0, 2, 3};
-    slot.geometry = bridge_.compile_geometry(verts, indices, 0u);
+    slot.geometry = m_bridge.CompileGeometry(verts, indices, 0u);
     slot.dirty = false;
 }
 
-bool RmlUiBackend::mount_document(StrID id, StrView source_markup) {
+bool RmlUiBackend::MountDocument(StrID id, StrView source_markup) {
     if (!id || source_markup.empty()) {
         return false;
     }
-    if (DocumentSlot* existing = find_document(id)) {
+    if (DocumentSlot* existing = FindDocument(id)) {
         existing->markup.assign(source_markup);
         existing->dirty = true;
         return true;
     }
-    documents_.push_back(DocumentSlot{.id = id, .markup = Str{source_markup}, .geometry = {}, .dirty = true});
+    m_documents.push_back(DocumentSlot{.id = id, .markup = Str{source_markup}, .geometry = {}, .dirty = true});
     return true;
 }
 
-bool RmlUiBackend::unmount_document(StrID id) {
-    const auto it = std::ranges::find_if(documents_, [id](const DocumentSlot& slot) { return slot.id == id; });
-    if (it == documents_.end()) {
+bool RmlUiBackend::UnmountDocument(StrID id) {
+    const auto it = std::ranges::find_if(m_documents, [id](const DocumentSlot& slot) { return slot.id == id; });
+    if (it == m_documents.end()) {
         return false;
     }
-    if (it->geometry.valid()) {
-        (void)bridge_.release_geometry(it->geometry);
+    if (it->geometry.Valid()) {
+        (void)m_bridge.ReleaseGeometry(it->geometry);
     }
-    documents_.erase(it);
+    m_documents.erase(it);
     return true;
 }
 
-void RmlUiBackend::set_theme(const UIThemeSpec& theme) {
-    theme_ = theme;
-    theme_.scale = std::isfinite(theme.scale) && theme.scale > 0.0f ? theme.scale : 1.0f;
-    for (DocumentSlot& slot : documents_) {
+void RmlUiBackend::SetTheme(const UIThemeSpec& theme) {
+    m_theme = theme;
+    m_theme.scale = std::isfinite(theme.scale) && theme.scale > 0.0f ? theme.scale : 1.0f;
+    for (DocumentSlot& slot : m_documents) {
         slot.dirty = true;
     }
 }
 
-void RmlUiBackend::bind_model(StrView key, UIDataValue value) {
-    if (store_.set(key, std::move(value))) {
-        for (DocumentSlot& slot : documents_) {
+void RmlUiBackend::BindModel(StrView key, UIDataValue value) {
+    if (m_store.Set(key, std::move(value))) {
+        for (DocumentSlot& slot : m_documents) {
             slot.dirty = true;
         }
     }
 }
 
-void RmlUiBackend::mark_dirty(StrID id) {
-    if (DocumentSlot* slot = find_document(id)) {
+void RmlUiBackend::MarkDirty(StrID id) {
+    if (DocumentSlot* slot = FindDocument(id)) {
         slot->dirty = true;
     }
 }
 
-u64 RmlUiBackend::push_notification(const NotificationRequest& request) {
-    return notifications_.push(request);
+u64 RmlUiBackend::PushNotification(const NotificationRequest& request) {
+    return m_notifications.Push(request);
 }
 
-bool RmlUiBackend::handle_input(const UIInputEvent& event) {
+bool RmlUiBackend::HandleInput(const UIInputEvent& event) {
     if (event.kind == UIInputKind::GamepadButton && event.pressed && event.code == kRmlCancelButton) {
-        return notifications_.dismiss_top_gamepad();
+        return m_notifications.DismissTopGamepad();
     }
     return event.kind == UIInputKind::PointerMove || event.kind == UIInputKind::TextInput ||
            event.kind == UIInputKind::IMECommit;
 }
 
-void RmlUiBackend::update(f32 dt_seconds) {
-    (void)notifications_.update(dt_seconds);
+void RmlUiBackend::Update(f32 dt_seconds) {
+    (void)m_notifications.Update(dt_seconds);
 }
 
-usize RmlUiBackend::render(const UIRenderTarget& target) {
+usize RmlUiBackend::Render(const UIRenderTarget& target) {
     if (target.draw_list == nullptr || target.viewport_w <= 0.0f || target.viewport_h <= 0.0f) {
         return 0u;
     }
     usize emitted = 0u;
-    f32 y = 16.0f * theme_.scale;
-    for (DocumentSlot& slot : documents_) {
+    f32 y = 16.0f * m_theme.scale;
+    for (DocumentSlot& slot : m_documents) {
         if (slot.dirty) {
-            rebuild_geometry(slot);
+            RebuildGeometry(slot);
         }
-        emitted += bridge_.render_geometry(slot.geometry, Vec2{16.0f * theme_.scale, y}, *target.draw_list, 0u);
-        y += (kDefaultCardHeight + 8.0f) * theme_.scale;
+        emitted += m_bridge.RenderGeometry(slot.geometry, Vec2{16.0f * m_theme.scale, y}, *target.draw_list, 0u);
+        y += (kDefaultCardHeight + 8.0f) * m_theme.scale;
     }
-    for (const NotificationEntry& entry : notifications_.active_entries()) {
+    for (const NotificationEntry& entry : m_notifications.ActiveEntries()) {
         UIDrawQuad toast{};
         toast.rect = UIRect{target.viewport_w - 300.0f, 12.0f, 288.0f, 40.0f};
         toast.rgba =
-            entry.severity == NotificationSeverity::Error ? Vec4{0.75f, 0.18f, 0.18f, 0.92f} : theme_.accent_rgba;
+            entry.severity == NotificationSeverity::Error ? Vec4{0.75f, 0.18f, 0.18f, 0.92f} : m_theme.accent_rgba;
         toast.layer = kNotificationLayer;
-        if (!target.draw_list->push_quad(toast)) {
+        if (!target.draw_list->PushQuad(toast)) {
             break;
         }
         ++emitted;
@@ -273,11 +273,11 @@ usize RmlUiBackend::render(const UIRenderTarget& target) {
     return emitted;
 }
 
-bool RmlUiBackend::hot_reload(StrID id, StrView updated_markup) {
-    if (!find_document(id) || updated_markup.empty()) {
+bool RmlUiBackend::HotReload(StrID id, StrView updated_markup) {
+    if (!FindDocument(id) || updated_markup.empty()) {
         return false;
     }
-    return mount_document(id, updated_markup);
+    return MountDocument(id, updated_markup);
 }
 
 } // namespace client

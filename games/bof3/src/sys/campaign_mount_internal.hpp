@@ -22,7 +22,7 @@ struct MountedCampaign {
 };
 
 struct CampaignAssets {
-    std::shared_ptr<const io::mount> source;
+    std::shared_ptr<const io::Mount> source;
     bool enhanced;
     bool emi;
     bool dialogue;
@@ -34,13 +34,13 @@ struct CampaignPacks {
     std::string profile_id;
     bool has_control{};
 
-    Check add(MountedCampaign layer);
-    static std::expected<bool, std::string> directory(const openbof::modding::MountedPackage& mounted,
+    Check Add(MountedCampaign layer);
+    static std::expected<bool, std::string> Directory(const openbof::modding::MountedPackage& mounted,
                                                       const std::string& path);
 };
 
-std::string describe(const openbof::modding::ModLoadError& error);
-std::string describe(const CampaignCatalogIssues& issues);
-std::expected<CampaignPacks, std::string> mount_packs(std::span<const std::string> paths);
+std::string Describe(const openbof::modding::ModLoadError& error);
+std::string Describe(const CampaignCatalogIssues& issues);
+std::expected<CampaignPacks, std::string> MountPacks(std::span<const std::string> paths);
 
 } // namespace bof3::campaign_detail

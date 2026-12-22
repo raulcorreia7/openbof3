@@ -27,54 +27,54 @@ public:
     SimWorld(const SimWorld&) = delete;
     SimWorld& operator=(const SimWorld&) = delete;
 
-    [[nodiscard]] entt::registry& registry() noexcept { return ecs_.registry; }
-    [[nodiscard]] const entt::registry& registry() const noexcept { return ecs_.registry; }
+    [[nodiscard]] entt::registry& Registry() noexcept { return m_ecs.registry; }
+    [[nodiscard]] const entt::registry& Registry() const noexcept { return m_ecs.registry; }
 
-    [[nodiscard]] entt::meta_ctx& meta_ctx() noexcept { return ecs_.meta_ctx; }
-    [[nodiscard]] const entt::meta_ctx& meta_ctx() const noexcept { return ecs_.meta_ctx; }
+    [[nodiscard]] entt::meta_ctx& MetaCtx() noexcept { return m_ecs.meta_ctx; }
+    [[nodiscard]] const entt::meta_ctx& MetaCtx() const noexcept { return m_ecs.meta_ctx; }
 
-    [[nodiscard]] EventBus& event_bus() noexcept { return services_.event_bus; }
-    [[nodiscard]] const EventBus& event_bus() const noexcept { return services_.event_bus; }
+    [[nodiscard]] sim::EventBus& EventsBus() noexcept { return m_services.event_bus; }
+    [[nodiscard]] const sim::EventBus& EventsBus() const noexcept { return m_services.event_bus; }
 
-    [[nodiscard]] core::MemoryContext& memory() noexcept { return services_.memory; }
-    [[nodiscard]] const core::MemoryContext& memory() const noexcept { return services_.memory; }
+    [[nodiscard]] core::MemoryContext& Memory() noexcept { return m_services.memory; }
+    [[nodiscard]] const core::MemoryContext& Memory() const noexcept { return m_services.memory; }
 
-    [[nodiscard]] core::FrameArena& frame_arena() noexcept { return services_.memory.frame_arena(); }
-    [[nodiscard]] core::AreaArena& scene_arena() noexcept { return services_.memory.scene_arena(); }
-    [[nodiscard]] core::TLSFPool& tlsf_pool() noexcept { return services_.memory.tlsf_pool(); }
+    [[nodiscard]] core::FrameArena& FrameArena() noexcept { return m_services.memory.FrameBuffers(); }
+    [[nodiscard]] core::AreaArena& SceneArena() noexcept { return m_services.memory.SceneArena(); }
+    [[nodiscard]] core::TLSFPool& TlsfPool() noexcept { return m_services.memory.TlsfPool(); }
 
-    void begin_frame(f64 dt = 0.0, bool decommit_excess = false);
-    void end_frame();
-    void reset_scene(StrView scene_name = {}, bool decommit_excess = true);
+    void BeginFrame(f64 dt = 0.0, bool decommit_excess = false);
+    void EndFrame();
+    void ResetScene(StrView scene_name = {}, bool decommit_excess = true);
 
-    [[nodiscard]] RelationStore& relations() noexcept { return ecs_.relations; }
-    [[nodiscard]] const RelationStore& relations() const noexcept { return ecs_.relations; }
+    [[nodiscard]] RelationStore& Relations() noexcept { return m_ecs.relations; }
+    [[nodiscard]] const RelationStore& Relations() const noexcept { return m_ecs.relations; }
 
-    [[nodiscard]] ReflectionCatalog& reflection() noexcept { return ecs_.reflection; }
-    [[nodiscard]] const ReflectionCatalog& reflection() const noexcept { return ecs_.reflection; }
+    [[nodiscard]] ReflectionCatalog& Reflection() noexcept { return m_ecs.reflection; }
+    [[nodiscard]] const ReflectionCatalog& Reflection() const noexcept { return m_ecs.reflection; }
 
-    [[nodiscard]] DynamicPodStorage& dynamic_storage() noexcept { return ecs_.dynamic_storage; }
-    [[nodiscard]] const DynamicPodStorage& dynamic_storage() const noexcept { return ecs_.dynamic_storage; }
+    [[nodiscard]] DynamicPodStorage& DynamicStorage() noexcept { return m_ecs.dynamic_storage; }
+    [[nodiscard]] const DynamicPodStorage& DynamicStorage() const noexcept { return m_ecs.dynamic_storage; }
 
-    [[nodiscard]] PrefabRegistry& prefabs() noexcept { return ecs_.prefabs; }
-    [[nodiscard]] const PrefabRegistry& prefabs() const noexcept { return ecs_.prefabs; }
+    [[nodiscard]] PrefabRegistry& Prefabs() noexcept { return m_ecs.prefabs; }
+    [[nodiscard]] const PrefabRegistry& Prefabs() const noexcept { return m_ecs.prefabs; }
 
-    [[nodiscard]] EventQueue& events() noexcept { return services_.event_bus.queue(); }
-    [[nodiscard]] const EventQueue& events() const noexcept { return services_.event_bus.queue(); }
+    [[nodiscard]] EventQueue& Events() noexcept { return m_services.event_bus.Queue(); }
+    [[nodiscard]] const EventQueue& Events() const noexcept { return m_services.event_bus.Queue(); }
 
-    [[nodiscard]] RulePipelineRegistry& rules() noexcept { return execution_.rules; }
-    [[nodiscard]] const RulePipelineRegistry& rules() const noexcept { return execution_.rules; }
+    [[nodiscard]] RulePipelineRegistry& Rules() noexcept { return m_execution.rules; }
+    [[nodiscard]] const RulePipelineRegistry& Rules() const noexcept { return m_execution.rules; }
 
-    [[nodiscard]] PhaseScheduler& scheduler() noexcept { return execution_.scheduler; }
-    [[nodiscard]] const PhaseScheduler& scheduler() const noexcept { return execution_.scheduler; }
+    [[nodiscard]] PhaseScheduler& Scheduler() noexcept { return m_execution.scheduler; }
+    [[nodiscard]] const PhaseScheduler& Scheduler() const noexcept { return m_execution.scheduler; }
 
-    [[nodiscard]] ModSaveStore& mod_saves() noexcept { return services_.mod_saves; }
-    [[nodiscard]] const ModSaveStore& mod_saves() const noexcept { return services_.mod_saves; }
+    [[nodiscard]] ModSaveStore& ModSaves() noexcept { return m_services.mod_saves; }
+    [[nodiscard]] const ModSaveStore& ModSaves() const noexcept { return m_services.mod_saves; }
 
-    [[nodiscard]] bool dispatching() const noexcept {
-        return execution_.scheduler.dispatching() || events().dispatching() || execution_.rules.dispatching();
+    [[nodiscard]] bool Dispatching() const noexcept {
+        return m_execution.scheduler.Dispatching() || Events().Dispatching() || m_execution.rules.Dispatching();
     }
-    void tick(f64 dt);
+    void Tick(f64 dt);
 
 private:
     struct ECSState {
@@ -99,13 +99,13 @@ private:
         PhaseScheduler scheduler{};
     };
 
-    void on_entity_destroyed(entt::registry&, entt::entity entity);
+    void OnEntityDestroyed(entt::registry&, entt::entity entity);
 
-    ECSState ecs_{};
-    RuntimeServices services_{};
-    ExecutionState execution_{};
+    ECSState m_ecs{};
+    RuntimeServices m_services{};
+    ExecutionState m_execution{};
     // Kept last so internal signal connections disconnect before owned ECS stores unwind.
-    ConnectionGroup internal_connections_{};
+    ConnectionGroup m_internal_connections{};
 };
 
 } // namespace sim

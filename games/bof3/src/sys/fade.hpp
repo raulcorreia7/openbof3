@@ -20,10 +20,10 @@ struct FadeState {
     f32 speed = 1.0f / 16.0f;
     bool is_white = false;
 
-    void start(FadeKind fade_kind, u32 frames = 16u) noexcept;
-    void step() noexcept;
-    [[nodiscard]] bool idle() const noexcept;
-    [[nodiscard]] Vec4 overlay_color() const noexcept;
+    void Start(FadeKind fade_kind, u32 frames = 16u) noexcept;
+    void Step() noexcept;
+    [[nodiscard]] bool Idle() const noexcept;
+    [[nodiscard]] Vec4 OverlayColor() const noexcept;
 };
 
 } // namespace bof3

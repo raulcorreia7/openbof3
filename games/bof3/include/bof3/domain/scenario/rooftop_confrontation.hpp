@@ -14,7 +14,7 @@ struct RooftopOps {
     i32 (*camera_turn_x)(void* user, i32 target, i32 step){};
 };
 
-inline void step_escape_sequence(Host& h) noexcept {
+inline void StepEscapeSequence(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 6u:
         if (h.vars->bytes[0] == 0x12u) {
@@ -22,7 +22,7 @@ inline void step_escape_sequence(Host& h) noexcept {
             h.cursor->sub_step = 14u;
             h.cursor->flags = static_cast<u8>(h.cursor->flags | 1u);
             h.set_flag(h.user, 9u);
-            h.area_change(h.user, static_cast<i32>(kAreaMountGlaus), tile_coord(0x48), tile_coord(6),
+            h.area_change(h.user, static_cast<i32>(kAreaMountGlaus), TileCoord(0x48), TileCoord(6),
                           kAreaEntryLoad | kFacingLeft);
         }
         break;
@@ -30,7 +30,7 @@ inline void step_escape_sequence(Host& h) noexcept {
         if (h.vars->bytes[0] == 0x14u) {
             h.vars->bytes[2] = 4u;
             h.cursor->sub_step = 15u;
-            h.area_change(h.user, static_cast<i32>(kAreaMountGlaus), tile_coord(0x4B), tile_coord(5), 0x88);
+            h.area_change(h.user, static_cast<i32>(kAreaMountGlaus), TileCoord(0x4B), TileCoord(5), 0x88);
         }
         break;
     case 15u:
@@ -43,8 +43,8 @@ inline void step_escape_sequence(Host& h) noexcept {
         const u16 prev = h.cursor->timer;
         h.cursor->timer = static_cast<u16>(prev - 1u);
         if (prev == 0u) {
-            h.play_se(h.user, area_se(4u));
-            wait_message(h, kMsgEscape, 17u);
+            h.play_se(h.user, AreaSe(4u));
+            WaitMessage(h, kMsgEscape, 17u);
         }
         break;
     }
@@ -78,7 +78,7 @@ inline void step_escape_sequence(Host& h) noexcept {
     }
 }
 
-inline void step_nue_battle(Host& h) noexcept {
+inline void StepNueBattle(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 55u:
         if (h.vars->bytes[0] == 0x1Fu) {
@@ -88,7 +88,7 @@ inline void step_nue_battle(Host& h) noexcept {
         break;
     case 56u:
         if (h.vars->bytes[0] == 0x20u) {
-            h.battle_encounter(h.user, tile_coord(30), tile_coord(26), 2);
+            h.battle_encounter(h.user, TileCoord(30), TileCoord(26), 2);
             h.start_scroll(h.user, 2);
             h.cursor->sub_step = 57u;
         }
@@ -113,7 +113,7 @@ inline void step_nue_battle(Host& h) noexcept {
         if (h.vars->bytes[0] == 40u) {
             h.vars->bytes[1] = 0u;
             h.vars->bytes[2] = 0u;
-            return_to_start(h);
+            ReturnToStart(h);
             h.cursor->timer = 0u;
             h.clear_script(h.user);
             h.set_flag(h.user, 10u);
@@ -124,11 +124,11 @@ inline void step_nue_battle(Host& h) noexcept {
     }
 }
 
-inline void step_rooftop_wait(Host& h, const RooftopOps& ops) noexcept {
+inline void StepRooftopWait(Host& h, const RooftopOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 3u:
         if (++h.cursor->timer >= 180u) {
-            h.play_se(h.user, area_se(7u));
+            h.play_se(h.user, AreaSe(7u));
             h.cursor->timer = 0u;
             h.vars->bytes[0] = 8u;
             h.cursor->sub_step = 4u;
@@ -151,9 +151,9 @@ inline void step_rooftop_wait(Host& h, const RooftopOps& ops) noexcept {
     }
 }
 
-inline void step_rooftop_opening(Host& h, const RooftopOps& ops) noexcept {
+inline void StepRooftopOpening(Host& h, const RooftopOps& ops) noexcept {
     if (h.cursor->sub_step >= 3u) {
-        step_rooftop_wait(h, ops);
+        StepRooftopWait(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -183,7 +183,7 @@ inline void step_rooftop_opening(Host& h, const RooftopOps& ops) noexcept {
             h.vars->bytes[0] = 5u;
             h.cursor->timer = 0u;
             h.cursor->sub_step = 3u;
-            h.play_se(h.user, area_se(0u));
+            h.play_se(h.user, AreaSe(0u));
             ops.set_scene_mode(h.user, 2u);
         }
         break;
@@ -192,13 +192,13 @@ inline void step_rooftop_opening(Host& h, const RooftopOps& ops) noexcept {
     }
 }
 
-inline void step_rooftop_confrontation(Host& h, const RooftopOps& ops) noexcept {
+inline void StepRooftopConfrontation(Host& h, const RooftopOps& ops) noexcept {
     if (h.cursor->sub_step <= 5u) {
-        step_rooftop_opening(h, ops);
+        StepRooftopOpening(h, ops);
     } else if (h.cursor->sub_step >= 55u) {
-        step_nue_battle(h);
+        StepNueBattle(h);
     } else {
-        step_escape_sequence(h);
+        StepEscapeSequence(h);
     }
 }
 

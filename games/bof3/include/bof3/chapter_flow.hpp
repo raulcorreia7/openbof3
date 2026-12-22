@@ -14,16 +14,16 @@ struct ChapterFlow {
         u32 local_flags{};
     };
 
-    [[nodiscard]] static constexpr Opening original(u32 chapter, Route route) noexcept {
-        constexpr u32 title = 16;
+    [[nodiscard]] static constexpr Opening Original(u32 chapter, Route route) noexcept {
+        constexpr u32 kTitle = 16;
         if (route == Route::Advance) {
             ++chapter;
-            if (chapter == title) ++chapter;
+            if (chapter == kTitle) ++chapter;
         }
         return {chapter};
     }
 
-    decltype(&original) select{original};
+    decltype(&Original) select{Original};
 };
 
 } // namespace bof3

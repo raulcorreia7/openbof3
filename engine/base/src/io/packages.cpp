@@ -11,83 +11,83 @@ using namespace core;
 namespace io {
 namespace {
 
-using problem = std::unexpected<package_problem>;
+using problem = std::unexpected<PackageProblem>;
 
-class planner {
+class Planner {
 public:
-    explicit planner(const std::vector<package>& packages) : packages_(packages) {}
+    explicit Planner(const std::vector<Package>& packages) : m_packages(packages) {}
 
-    std::expected<std::vector<planned_package>, package_problem> run(package_order order) {
+    std::expected<std::vector<PlannedPackage>, PackageProblem> Run(PackageOrder order) {
         std::set<std::string_view> duplicates;
-        for (usize i = 0; i < packages_.size(); ++i) {
-            const auto& p = packages_[i];
-            if (!by_id_.emplace(p.id, i).second) duplicates.insert(p.id);
+        for (usize i = 0; i < m_packages.size(); ++i) {
+            const auto& p = m_packages[i];
+            if (!m_by_id.emplace(p.id, i).second) duplicates.insert(p.id);
         }
         if (!duplicates.empty())
-            return problem({package_problem::kind::duplicate_id, std::string(*duplicates.begin()), {}});
-        for (const auto& [id, index] : by_id_)
-            if (auto checked = check(packages_[index]); !checked) return std::unexpected(checked.error());
+            return problem({PackageProblem::Kind::DuplicateId, std::string(*duplicates.begin()), {}});
+        for (const auto& [id, index] : m_by_id)
+            if (auto checked = Check(m_packages[index]); !checked) return std::unexpected(checked.error());
 
-        std::vector<planned_package> plan;
-        plan.reserve(packages_.size());
-        for (const auto& [id, index] : by_id_) {
-            const auto level = level_of(packages_[index]);
+        std::vector<PlannedPackage> plan;
+        plan.reserve(m_packages.size());
+        for (const auto& [id, index] : m_by_id) {
+            const auto level = LevelOf(m_packages[index]);
             if (!level) return std::unexpected(level.error());
-            if (order == package_order::by_level) plan.push_back({id, *level});
+            if (order == PackageOrder::ByLevel) plan.push_back({id, *level});
         }
-        if (order == package_order::by_level) {
+        if (order == PackageOrder::ByLevel) {
             std::ranges::sort(plan, {},
-                              [](const planned_package& p) { return std::pair(p.level, std::string_view(p.id)); });
+                              [](const PlannedPackage& p) { return std::pair(p.level, std::string_view(p.id)); });
             return plan;
         }
 
-        std::vector<bool> emitted(packages_.size(), false);
-        for (usize i = 0; i < packages_.size(); ++i) emit_by_request(i, emitted, plan);
+        std::vector<bool> emitted(m_packages.size(), false);
+        for (usize i = 0; i < m_packages.size(); ++i) EmitByRequest(i, emitted, plan);
         return plan;
     }
 
 private:
     // Validate in ID order first so choosing an override order never changes the reported problem.
-    void emit_by_request(usize idx, std::vector<bool>& emitted, std::vector<planned_package>& plan) const {
+    void EmitByRequest(usize idx, std::vector<bool>& emitted, std::vector<PlannedPackage>& plan) const {
         if (emitted[idx]) return;
-        const package& p = packages_[idx];
+        const Package& p = m_packages[idx];
         std::vector<usize> predecessors;
         predecessors.reserve(p.depends.size() + p.after.size());
         const auto add_predecessor = [&](const std::string& id) {
-            if (const auto found = by_id_.find(id); found != by_id_.end()) predecessors.push_back(found->second);
+            if (const auto found = m_by_id.find(id); found != m_by_id.end()) predecessors.push_back(found->second);
         };
         for (const auto& need : p.depends) add_predecessor(need.id);
         for (const auto& id : p.after) add_predecessor(id);
         std::ranges::sort(predecessors);
-        for (const usize pred : predecessors) emit_by_request(pred, emitted, plan);
+        for (const usize pred : predecessors) EmitByRequest(pred, emitted, plan);
         emitted[idx] = true;
-        plan.push_back({p.id, *levels_.at(p.id)});
+        plan.push_back({p.id, *m_levels.at(p.id)});
     }
 
-    std::expected<void, package_problem> check(const package& p) const {
+    std::expected<void, PackageProblem> Check(const Package& p) const {
         for (const auto& need : p.depends) {
-            const auto found = by_id_.find(need.id);
-            if (found == by_id_.end()) return problem({package_problem::kind::missing_dependency, p.id, need.id});
-            if (packages_[found->second].version < need.minimum)
-                return problem({package_problem::kind::version_too_old, p.id, need.id});
+            const auto found = m_by_id.find(need.id);
+            if (found == m_by_id.end()) return problem({PackageProblem::Kind::MissingDependency, p.id, need.id});
+            if (m_packages[found->second].version < need.minimum)
+                return problem({PackageProblem::Kind::VersionTooOld, p.id, need.id});
         }
         for (const auto& other : p.conflicts)
-            if (by_id_.contains(other)) return problem({package_problem::kind::conflict, p.id, other});
+            if (m_by_id.contains(other)) return problem({PackageProblem::Kind::Conflict, p.id, other});
         return {};
     }
 
-    std::expected<u32, package_problem> level_of(const package& p) {
-        if (const auto known = levels_.find(p.id); known != levels_.end()) {
-            if (!known->second) return problem({package_problem::kind::cycle, p.id, {}});
+    std::expected<u32, PackageProblem> LevelOf(const Package& p) {
+        if (const auto known = m_levels.find(p.id); known != m_levels.end()) {
+            if (!known->second) return problem({PackageProblem::Kind::Cycle, p.id, {}});
             return *known->second;
         }
-        levels_[p.id] = std::nullopt; // on the current path
+        m_levels[p.id] = std::nullopt; // on the current path
 
         u32 level = 0;
-        const auto follow = [&](const std::string& id) -> std::expected<void, package_problem> {
-            const auto found = by_id_.find(id);
-            if (found == by_id_.end()) return {}; // an absent after entry imposes nothing
-            const auto below = level_of(packages_[found->second]);
+        const auto follow = [&](const std::string& id) -> std::expected<void, PackageProblem> {
+            const auto found = m_by_id.find(id);
+            if (found == m_by_id.end()) return {}; // an absent after entry imposes nothing
+            const auto below = LevelOf(m_packages[found->second]);
             if (!below) return std::unexpected(below.error());
             level = std::max(level, *below + 1);
             return {};
@@ -97,20 +97,20 @@ private:
         for (const auto& id : p.after)
             if (auto followed = follow(id); !followed) return std::unexpected(followed.error());
 
-        levels_[p.id] = level;
+        m_levels[p.id] = level;
         return level;
     }
 
-    const std::vector<package>& packages_;
-    std::map<std::string, usize, std::less<>> by_id_;
-    std::map<std::string, std::optional<u32>, std::less<>> levels_;
+    const std::vector<Package>& m_packages;
+    std::map<std::string, usize, std::less<>> m_by_id;
+    std::map<std::string, std::optional<u32>, std::less<>> m_levels;
 };
 
 } // namespace
 
-std::expected<std::vector<planned_package>, package_problem> plan_packages(const std::vector<package>& packages,
-                                                                           package_order order) {
-    return planner(packages).run(order);
+std::expected<std::vector<PlannedPackage>, PackageProblem> PlanPackages(const std::vector<Package>& packages,
+                                                                        PackageOrder order) {
+    return Planner(packages).Run(order);
 }
 
 } // namespace io

@@ -44,7 +44,7 @@ struct FeedbackCueRecord {
     core::u64 sequence = 0u;
 };
 
-template <typename Fn> openbof_editor_status_t guard(Fn&& fn) noexcept {
+template <typename Fn> openbof_editor_status_t Guard(Fn&& fn) noexcept {
     try {
         return fn();
     } catch (...) {
@@ -52,19 +52,19 @@ template <typename Fn> openbof_editor_status_t guard(Fn&& fn) noexcept {
     }
 }
 
-[[nodiscard]] openbof_editor_status_t write_string_out(core::StrView text, char* out_buf, core::usize cap,
-                                                       core::usize* out_written) noexcept;
+[[nodiscard]] openbof_editor_status_t WriteStringOut(core::StrView text, char* out_buf, core::usize cap,
+                                                     core::usize* out_written) noexcept;
 
-[[nodiscard]] core::StrView mode_name(openbof_editor_mode_t mode) noexcept;
+[[nodiscard]] core::StrView ModeName(openbof_editor_mode_t mode) noexcept;
 
-[[nodiscard]] sim::SchemaDesc make_transform_schema();
-[[nodiscard]] core::usize live_entity_count(const sim::SimWorld& world) noexcept;
-[[nodiscard]] core::Str format_single_entity_json(const sim::SimWorld& world, entt::entity e,
-                                                  const sim::SchemaDesc& transform_schema);
-[[nodiscard]] openbof_editor_status_t apply_component_json(sim::SimWorld& world,
-                                                           const sim::SchemaDesc& transform_schema, core::u64 entity_id,
-                                                           core::StrView component_name, core::StrView component_json);
-void init_default_subsystems(openbof_editor_host& host);
+[[nodiscard]] sim::SchemaDesc MakeTransformSchema();
+[[nodiscard]] core::usize LiveEntityCount(const sim::SimWorld& world) noexcept;
+[[nodiscard]] core::Str FormatSingleEntityJson(const sim::SimWorld& world, entt::entity e,
+                                               const sim::SchemaDesc& transform_schema);
+[[nodiscard]] openbof_editor_status_t ApplyComponentJson(sim::SimWorld& world, const sim::SchemaDesc& transform_schema,
+                                                         core::u64 entity_id, core::StrView component_name,
+                                                         core::StrView component_json);
+void InitDefaultSubsystems(openbof_editor_host& host);
 
 } // namespace openbof::editor_detail
 
@@ -108,18 +108,18 @@ struct openbof_editor_host {
     openbof_editor_host(const openbof_editor_host&) = delete;
     openbof_editor_host& operator=(const openbof_editor_host&) = delete;
 
-    void add_watcher(core::StrView dir);
-    void register_dir_list(const char* const* dirs, core::usize count);
-    [[nodiscard]] client::DevInspectorSnapshot inspector_snapshot() const noexcept;
-    [[nodiscard]] openbof_editor_status_t set_mode(core::u32 raw_mode);
-    void run_sim_tick(core::f64 dt_sec);
-    [[nodiscard]] openbof_editor_status_t tick(core::f64 dt_sec);
-    [[nodiscard]] openbof_editor_status_t step_frame();
-    [[nodiscard]] openbof_editor_status_t hot_reload(core::u32 flags);
-    void collect_draw_items(const sim::RenderFrameOutput& frame);
-    void render_into_rgba(core::u8* out_rgba);
-    [[nodiscard]] core::Str format_pending_logs(core::u64& out_high_seq) const;
-    void register_session_commands();
-    void register_entity_commands();
-    void register_commands();
+    void AddWatcher(core::StrView dir);
+    void RegisterDirList(const char* const* dirs, core::usize count);
+    [[nodiscard]] client::DevInspectorSnapshot InspectorSnapshot() const noexcept;
+    [[nodiscard]] openbof_editor_status_t SetMode(core::u32 raw_mode);
+    void RunSimTick(core::f64 dt_sec);
+    [[nodiscard]] openbof_editor_status_t Tick(core::f64 dt_sec);
+    [[nodiscard]] openbof_editor_status_t StepFrame();
+    [[nodiscard]] openbof_editor_status_t HotReload(core::u32 flags);
+    void CollectDrawItems(const sim::RenderFrameOutput& frame);
+    void RenderIntoRgba(core::u8* out_rgba);
+    [[nodiscard]] core::Str FormatPendingLogs(core::u64& out_high_seq) const;
+    void RegisterSessionCommands();
+    void RegisterEntityCommands();
+    void RegisterCommands();
 };

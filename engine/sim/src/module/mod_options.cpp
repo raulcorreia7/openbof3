@@ -18,88 +18,88 @@ using PackIds = ankerl::unordered_dense::map<Str, usize>;
 
 } // namespace
 
-Expected<ModOptions, LuauError> ModOptions::build(LuauHost& host, Span<const Str> pack_ids,
+Expected<ModOptions, LuauError> ModOptions::Build(LuauHost& host, Span<const Str> pack_ids,
                                                   Span<const ModSetting> restored) {
-    if (auto unique = validate_pack_ids(pack_ids); !unique) return std::unexpected(std::move(unique.error()));
+    if (auto unique = ValidatePackIds(pack_ids); !unique) return std::unexpected(std::move(unique.error()));
 
     RestoredMap restored_values;
-    if (auto collected = collect_restored(restored, restored_values); !collected) {
+    if (auto collected = CollectRestored(restored, restored_values); !collected) {
         return std::unexpected(std::move(collected.error()));
     }
 
     ModOptions out;
-    out.host_ = &host;
+    out.m_host = &host;
     for (const Str& pack_id : pack_ids) {
-        if (auto added = out.append_pack(host, pack_id); !added) {
+        if (auto added = out.AppendPack(host, pack_id); !added) {
             return std::unexpected(std::move(added.error()));
         }
     }
-    if (auto ordered = out.sort_order(); !ordered) return std::unexpected(std::move(ordered.error()));
-    if (auto activated = activate_editable(host, out.rows_, restored_values); !activated) {
+    if (auto ordered = out.SortOrder(); !ordered) return std::unexpected(std::move(ordered.error()));
+    if (auto activated = ActivateEditable(host, out.m_rows, restored_values); !activated) {
         return std::unexpected(std::move(activated.error()));
     }
 
-    out.visible_.assign(out.rows_.size(), 0);
-    out.recompute_visibility();
+    out.m_visible.assign(out.m_rows.size(), 0);
+    out.RecomputeVisibility();
     return out;
 }
 
-Expected<void, LuauError> ModOptions::append_pack(LuauHost& host, StrView pack_id) {
-    const usize base = rows_.size();
+Expected<void, LuauError> ModOptions::AppendPack(LuauHost& host, StrView pack_id) {
+    const usize base = m_rows.size();
     PackIds ids;
-    std::vector<LuauOption> options = host.options(pack_id);
+    std::vector<LuauOption> options = host.Options(pack_id);
 
     for (LuauOption& option : options) {
         if (option.id.empty()) {
             return std::unexpected(LuauError{Str("Mod pack ") + Str(pack_id) + " has an option with empty id"});
         }
-        const usize index = rows_.size();
+        const usize index = m_rows.size();
         if (!ids.emplace(option.id, index).second) {
             return std::unexpected(LuauError{Str("Duplicate option id in ") + Str(pack_id) + ": " + option.id});
         }
         const i32 initial = option.initial;
-        rows_.push_back(ModOptionRow{Str(pack_id), std::move(option), initial});
-        links_.push_back(Link{});
+        m_rows.push_back(ModOptionRow{Str(pack_id), std::move(option), initial});
+        m_links.push_back(Link{});
     }
 
-    for (usize index = base; index < rows_.size(); ++index) {
-        const ModOptionRow& row = rows_[index];
-        if (auto schema = validate_option_schema(row); !schema) return std::unexpected(std::move(schema.error()));
+    for (usize index = base; index < m_rows.size(); ++index) {
+        const ModOptionRow& row = m_rows[index];
+        if (auto schema = ValidateOptionSchema(row); !schema) return std::unexpected(std::move(schema.error()));
 
-        Link& link = links_[index];
+        Link& link = m_links[index];
         if (!row.option.parent.empty()) {
             const auto parent = ids.find(row.option.parent);
-            if (parent == ids.end()) return std::unexpected(option_error(row, "unknown parent page"));
-            if (!rows_[parent->second].option.page()) {
-                return std::unexpected(option_error(row, "parent is not a page"));
+            if (parent == ids.end()) return std::unexpected(OptionError(row, "unknown parent page"));
+            if (!m_rows[parent->second].option.Page()) {
+                return std::unexpected(OptionError(row, "parent is not a page"));
             }
-            if (parent->second == index) return std::unexpected(option_error(row, "option is its own parent"));
+            if (parent->second == index) return std::unexpected(OptionError(row, "option is its own parent"));
             link.parent = parent->second;
         }
 
         if (row.option.visible_when.empty()) continue;
         const auto source = ids.find(row.option.visible_when);
-        if (source == ids.end()) return std::unexpected(option_error(row, "unknown visible_when source"));
-        const LuauOption& source_option = rows_[source->second].option;
-        if (!source_option.editable()) {
-            return std::unexpected(option_error(row, "visible_when source is not editable"));
+        if (source == ids.end()) return std::unexpected(OptionError(row, "unknown visible_when source"));
+        const LuauOption& source_option = m_rows[source->second].option;
+        if (!source_option.Editable()) {
+            return std::unexpected(OptionError(row, "visible_when source is not editable"));
         }
         if (source->second == index) {
-            return std::unexpected(option_error(row, "option depends on its own visibility"));
+            return std::unexpected(OptionError(row, "option depends on its own visibility"));
         }
-        if (!valid_option_value(source_option, row.option.equals)) {
-            return std::unexpected(option_error(row, "visible_when equals is invalid for source"));
+        if (!ValidOptionValue(source_option, row.option.equals)) {
+            return std::unexpected(OptionError(row, "visible_when equals is invalid for source"));
         }
         link.visible_source = source->second;
     }
     return {};
 }
 
-Expected<void, LuauError> ModOptions::sort_order() {
-    std::vector<std::vector<usize>> children(rows_.size());
-    std::vector<usize> indegree(rows_.size(), 0);
-    for (usize index = 0; index < rows_.size(); ++index) {
-        const Link& link = links_[index];
+Expected<void, LuauError> ModOptions::SortOrder() {
+    std::vector<std::vector<usize>> children(m_rows.size());
+    std::vector<usize> indegree(m_rows.size(), 0);
+    for (usize index = 0; index < m_rows.size(); ++index) {
+        const Link& link = m_links[index];
         if (link.parent != kNone) {
             children[link.parent].push_back(index);
             ++indegree[index];
@@ -111,84 +111,84 @@ Expected<void, LuauError> ModOptions::sort_order() {
     }
 
     std::vector<usize> ready;
-    for (usize index = 0; index < rows_.size(); ++index) {
+    for (usize index = 0; index < m_rows.size(); ++index) {
         if (indegree[index] == 0) ready.push_back(index);
     }
-    order_.reserve(rows_.size());
+    m_order.reserve(m_rows.size());
     while (!ready.empty()) {
         const usize node = ready.back();
         ready.pop_back();
-        order_.push_back(node);
+        m_order.push_back(node);
         for (const usize child : children[node]) {
             if (--indegree[child] == 0) ready.push_back(child);
         }
     }
-    if (order_.size() != rows_.size()) {
+    if (m_order.size() != m_rows.size()) {
         return std::unexpected(LuauError{"Mod option hierarchy cycle detected"});
     }
     return {};
 }
 
 ModOptions::ModOptions(ModOptions&& other) noexcept
-    : host_(std::exchange(other.host_, nullptr)), revision_(other.revision_), rows_(std::move(other.rows_)),
-      links_(std::move(other.links_)), visible_(std::move(other.visible_)), order_(std::move(other.order_)) {}
+    : m_host(std::exchange(other.m_host, nullptr)), m_revision(other.m_revision), m_rows(std::move(other.m_rows)),
+      m_links(std::move(other.m_links)), m_visible(std::move(other.m_visible)), m_order(std::move(other.m_order)) {}
 
 ModOptions& ModOptions::operator=(ModOptions&& other) noexcept {
     if (this == &other) return *this;
-    host_ = std::exchange(other.host_, nullptr);
-    revision_ = other.revision_;
-    rows_ = std::move(other.rows_);
-    links_ = std::move(other.links_);
-    visible_ = std::move(other.visible_);
-    order_ = std::move(other.order_);
+    m_host = std::exchange(other.m_host, nullptr);
+    m_revision = other.m_revision;
+    m_rows = std::move(other.m_rows);
+    m_links = std::move(other.m_links);
+    m_visible = std::move(other.m_visible);
+    m_order = std::move(other.m_order);
     return *this;
 }
 
-bool ModOptions::visible(usize index) const noexcept {
-    return index < visible_.size() && visible_[index] != 0;
+bool ModOptions::Visible(usize index) const noexcept {
+    return index < m_visible.size() && m_visible[index] != 0;
 }
 
-void ModOptions::recompute_visibility() noexcept {
-    for (const usize index : order_) {
-        const Link& link = links_[index];
-        const ModOptionRow& row = rows_[index];
+void ModOptions::RecomputeVisibility() noexcept {
+    for (const usize index : m_order) {
+        const Link& link = m_links[index];
+        const ModOptionRow& row = m_rows[index];
 
-        bool shown = link.parent == kNone || visible_[link.parent] != 0;
+        bool shown = link.parent == kNone || m_visible[link.parent] != 0;
         if (shown && link.visible_source != kNone) {
-            shown = visible_[link.visible_source] != 0 && rows_[link.visible_source].value == row.option.equals;
+            shown = m_visible[link.visible_source] != 0 && m_rows[link.visible_source].value == row.option.equals;
         }
-        visible_[index] = static_cast<u8>(shown);
+        m_visible[index] = static_cast<u8>(shown);
     }
 }
 
-Expected<Str, LuauError> ModOptions::change(usize index, i32 value) {
-    if (host_ == nullptr) return std::unexpected(LuauError{"ModOptions is detached from its Luau host"});
-    if (index >= rows_.size()) return std::unexpected(LuauError{"Unknown mod option index"});
+Expected<Str, LuauError> ModOptions::Change(usize index, i32 value) {
+    if (m_host == nullptr) return std::unexpected(LuauError{"ModOptions is detached from its Luau host"});
+    if (index >= m_rows.size()) return std::unexpected(LuauError{"Unknown mod option index"});
 
-    ModOptionRow& row = rows_[index];
-    if (row.option.page()) {
+    ModOptionRow& row = m_rows[index];
+    if (row.option.Page()) {
         return std::unexpected(
             LuauError{Str("Mod option ") + row.mod_id + "." + row.option.id + " is a page, not a control"});
     }
-    if (row.option.kind != LuauOptionKind::Action && !valid_option_value(row.option, value)) {
+    if (row.option.kind != LuauOptionKind::Action && !ValidOptionValue(row.option, value)) {
         return std::unexpected(LuauError{Str("Invalid value for mod option ") + row.mod_id + "." + row.option.id});
     }
 
-    auto result = host_->activate_option(row.mod_id, row.option.id, value);
+    auto result = m_host->ActivateOption(row.mod_id, row.option.id, value);
     if (!result) return result;
 
-    if (row.option.editable()) {
-        if (row.value != value) ++revision_;
+    if (row.option.Editable()) {
+        if (row.value != value) ++m_revision;
         row.value = value;
-        recompute_visibility();
+        RecomputeVisibility();
     }
     return result;
 }
 
-void ModOptions::merge_settings(std::vector<ModSetting>& settings) const {
+void ModOptions::MergeSettings(std::vector<ModSetting>& settings) const {
     using IdIndex = ankerl::unordered_dense::map<Str, usize>;
     ankerl::unordered_dense::map<Str, IdIndex> index;
-    index.reserve(settings.size() + rows_.size());
+    index.reserve(settings.size() + m_rows.size());
 
     usize kept = 0;
     for (usize i = 0; i < settings.size(); ++i) {
@@ -203,8 +203,8 @@ void ModOptions::merge_settings(std::vector<ModSetting>& settings) const {
     }
     settings.resize(kept);
 
-    for (const ModOptionRow& row : rows_) {
-        if (!row.option.editable()) continue;
+    for (const ModOptionRow& row : m_rows) {
+        if (!row.option.Editable()) continue;
 
         const auto mod_it = index.find(row.mod_id);
         if (mod_it == index.end()) {

@@ -22,8 +22,8 @@ TEST_CASE("retail_tables_parity_test: test_ps1_memory_card_synthetic_import") {
     expected.hero_pwr = 48;
     expected.inventory_items = {{101u, 12}, {205u, 3}};
 
-    auto raw = encode_synthetic_ps1_mc_block(expected);
-    const auto imported = import_ps1_memory_card_block(raw);
+    auto raw = EncodeSyntheticPs1McBlock(expected);
+    const auto imported = ImportPs1MemoryCardBlock(raw);
     REQUIRE_MESSAGE(imported.has_value(), "synthetic PS1 memory-card import failed");
     REQUIRE_MESSAGE((imported->area_id == expected.area_id && imported->zenny == expected.zenny &&
                      imported->hero_level == expected.hero_level && imported->hero_hp == expected.hero_hp &&
@@ -32,16 +32,16 @@ TEST_CASE("retail_tables_parity_test: test_ps1_memory_card_synthetic_import") {
 
     // Verify corrupted byte fails checksum validation
     raw[100] ^= byte{0xFFu};
-    REQUIRE_MESSAGE(!import_ps1_memory_card_block(raw).has_value(), "corrupted PS1 memory-card block must be rejected");
+    REQUIRE_MESSAGE(!ImportPs1MemoryCardBlock(raw).has_value(), "corrupted PS1 memory-card block must be rejected");
 }
 
-void check_enemy_catalog(const sim::PrototypeDb& db) {
+void CheckEnemyCatalog(const sim::PrototypeDb& db) {
     usize thefts = 0;
     usize drops = 0;
     usize scripted = 0;
     usize skill_count = 0;
     std::vector<u32> bosses;
-    for (const auto& key : db.ids("enemy")) {
+    for (const auto& key : db.Ids("enemy")) {
         const auto* row = db.find("enemy", key);
         REQUIRE(row);
         const auto& numbers = row->numbers;
@@ -122,11 +122,11 @@ TEST_CASE("Retail party, master, and dragon gene tables decode cleanly from disc
     sim::PrototypeDb party;
     Str error;
     REQUIRE_MESSAGE(engine_load_party(disc_env, &party, &error), error.c_str());
-    REQUIRE(party.count("character") == 7);
-    REQUIRE(party.count("master") == 17);
-    REQUIRE(party.count("dragon_gene") == 18);
-    CHECK(party.count("dragon_splice") == 25);
-    CHECK(party.count("growth") == 693);
+    REQUIRE(party.Count("character") == 7);
+    REQUIRE(party.Count("master") == 17);
+    REQUIRE(party.Count("dragon_gene") == 18);
+    CHECK(party.Count("dragon_splice") == 25);
+    CHECK(party.Count("growth") == 693);
 
     const auto* whelp = party.find("dragon_form", "whelp");
     REQUIRE(whelp);
@@ -162,7 +162,7 @@ TEST_CASE("Retail party, master, and dragon gene tables decode cleanly from disc
     CHECK(gene->numbers.at("ap_cost") == 8);
 
     usize lessons = 0;
-    for (const auto& id : party.ids("master")) {
+    for (const auto& id : party.Ids("master")) {
         for (const auto& [key, skill] : party.find("master", id)->numbers) {
             if (!key.starts_with("milestone_skill")) continue;
             CHECK(skill > 0);
@@ -173,21 +173,21 @@ TEST_CASE("Retail party, master, and dragon gene tables decode cleanly from disc
     CHECK(lessons == 55);
 }
 
-void check_village_and_manillo(const sim::PrototypeDb& db) {
-    CHECK(db.count("fairy") == 60);
-    CHECK(db.count("expedition") == 3);
-    CHECK(db.count("numbers_prize") == 48);
-    CHECK(db.count("village_gift") == 20);
+void CheckVillageAndManillo(const sim::PrototypeDb& db) {
+    CHECK(db.Count("fairy") == 60);
+    CHECK(db.Count("expedition") == 3);
+    CHECK(db.Count("numbers_prize") == 48);
+    CHECK(db.Count("village_gift") == 20);
     REQUIRE(db.find("fairy", "0"));
     CHECK(db.find("fairy", "0")->strings.at("name") == "Palce");
     CHECK(db.find("fairy", "0")->numbers.at("hunting") == 3);
     REQUIRE(db.find("shisu_text", "43"));
     CHECK(db.find("shisu_text", "43")->strings.at("text") == "Knead the shisu");
-    CHECK(db.count("rod") == 6);
-    CHECK(db.count("lure") == 18);
-    CHECK(db.count("fish") == 22);
-    CHECK(db.count("fishing_spot") == 17);
-    CHECK(db.count("manillo") == 55);
+    CHECK(db.Count("rod") == 6);
+    CHECK(db.Count("lure") == 18);
+    CHECK(db.Count("fish") == 22);
+    CHECK(db.Count("fishing_spot") == 17);
+    CHECK(db.Count("manillo") == 55);
     REQUIRE(db.find("fish", "76"));
     CHECK(db.find("fish", "76")->numbers.at("points") == 999);
 }
@@ -200,7 +200,7 @@ TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
     }
 
     DiscCueReader disc;
-    const auto opened = disc.open(disc_env);
+    const auto opened = disc.Open(disc_env);
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
 
     Str error;
@@ -246,7 +246,7 @@ TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
     CHECK(stores.size() == 40);
 
     sim::PrototypeDb db;
-    const auto counts = lower_retail_tables_to_prototypes(disc, db);
+    const auto counts = LowerRetailTablesToPrototypes(disc, db);
     REQUIRE_MESSAGE(counts.has_value(), (counts ? "" : counts.error().c_str()));
 
     std::cout << "[games_bof3_retail_tables_parity] lowered retail tables from BOF3_DISC:"
@@ -256,10 +256,10 @@ TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
               << "/17"
               << " dragon_genes=" << counts->dragon_genes << "/18"
               << " fishing=" << counts->fishing_catalog << " emi_scanned=" << counts->emi_archives_scanned
-              << " total_prototypes=" << db.total_count() << '\n';
+              << " total_prototypes=" << db.TotalCount() << '\n';
 
-    check_village_and_manillo(db);
-    check_enemy_catalog(db);
+    CheckVillageAndManillo(db);
+    CheckEnemyCatalog(db);
     REQUIRE_MESSAGE(counts->abilities == 228u, "expected 228 retail abilities from GAME.EMI");
     REQUIRE_MESSAGE((counts->encounters > 0u && counts->enemies == 448u),
                     "expected real retail encounters and enemies from disc");
@@ -267,7 +267,7 @@ TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
     REQUIRE_MESSAGE(
         (counts->items == 106u && counts->equipment == 200u && counts->shops == 40u && counts->fishing_catalog == 24u),
         "retail catalog prototype counts mismatch");
-    REQUIRE_MESSAGE((db.count("ability") == 228u && db.count("dragon_gene") == 18u && db.count("master") == 17u),
+    REQUIRE_MESSAGE((db.Count("ability") == 228u && db.Count("dragon_gene") == 18u && db.Count("master") == 17u),
                     "PrototypeDb category counts mismatch");
 }
 

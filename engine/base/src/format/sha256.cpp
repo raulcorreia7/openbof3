@@ -42,7 +42,7 @@ struct WuffsFreeDeleter {
 
 using WuffsSHA256Ptr = std::unique_ptr<wuffs_sha256__hasher, WuffsFreeDeleter>;
 
-[[nodiscard]] SHA256Digest bitvec256_to_digest(const wuffs_base__bitvec256& bits) noexcept {
+[[nodiscard]] SHA256Digest Bitvec256ToDigest(const wuffs_base__bitvec256& bits) noexcept {
     SHA256Digest digest{};
     // Wuffs stores the MSB word in elements_u64[3] and the LSB word in elements_u64[0].
     for (usize word_index = 0u; word_index < 4u; ++word_index) {
@@ -55,7 +55,7 @@ using WuffsSHA256Ptr = std::unique_ptr<wuffs_sha256__hasher, WuffsFreeDeleter>;
     return digest;
 }
 
-[[nodiscard]] ByteSpan as_byte_span(StrView text) noexcept {
+[[nodiscard]] ByteSpan AsByteSpan(StrView text) noexcept {
     return ByteSpan{reinterpret_cast<const byte*>(text.data()), text.size()};
 }
 
@@ -73,64 +73,64 @@ struct SHA256Hasher::Impl {
     }
 };
 
-SHA256Hasher::SHA256Hasher() : impl_(std::make_unique<Impl>()) {}
+SHA256Hasher::SHA256Hasher() : m_impl(std::make_unique<Impl>()) {}
 SHA256Hasher::~SHA256Hasher() = default;
 SHA256Hasher::SHA256Hasher(SHA256Hasher&&) noexcept = default;
 SHA256Hasher& SHA256Hasher::operator=(SHA256Hasher&&) noexcept = default;
 
-void SHA256Hasher::reset() {
-    if (impl_ == nullptr) {
-        impl_ = std::make_unique<Impl>();
+void SHA256Hasher::Reset() {
+    if (m_impl == nullptr) {
+        m_impl = std::make_unique<Impl>();
         return;
     }
     const wuffs_base__status status =
-        wuffs_sha256__hasher__initialize(impl_->hasher.get(), sizeof__wuffs_sha256__hasher(), WUFFS_VERSION, 0u);
+        wuffs_sha256__hasher__initialize(m_impl->hasher.get(), sizeof__wuffs_sha256__hasher(), WUFFS_VERSION, 0u);
     if (!wuffs_base__status__is_ok(&status)) {
-        impl_->hasher.reset(wuffs_sha256__hasher__alloc());
-        if (impl_->hasher == nullptr) {
+        m_impl->hasher.reset(wuffs_sha256__hasher__alloc());
+        if (m_impl->hasher == nullptr) {
             throw std::bad_alloc{};
         }
     }
-    wuffs_sha256__hasher__update(impl_->hasher.get(), wuffs_base__empty_slice_u8());
+    wuffs_sha256__hasher__update(m_impl->hasher.get(), wuffs_base__empty_slice_u8());
 }
 
-void SHA256Hasher::update(ByteSpan data) {
+void SHA256Hasher::Update(ByteSpan data) {
     if (data.empty()) return;
-    if (impl_ == nullptr) {
-        impl_ = std::make_unique<Impl>();
+    if (m_impl == nullptr) {
+        m_impl = std::make_unique<Impl>();
     }
     auto* ptr = const_cast<u8*>(reinterpret_cast<const u8*>(data.data()));
-    wuffs_sha256__hasher__update(impl_->hasher.get(), wuffs_base__make_slice_u8(ptr, data.size()));
+    wuffs_sha256__hasher__update(m_impl->hasher.get(), wuffs_base__make_slice_u8(ptr, data.size()));
 }
 
-void SHA256Hasher::update(StrView text) {
-    update(as_byte_span(text));
+void SHA256Hasher::Update(StrView text) {
+    Update(AsByteSpan(text));
 }
 
-SHA256Digest SHA256Hasher::finalize() const {
-    if (impl_ == nullptr || impl_->hasher == nullptr) {
+SHA256Digest SHA256Hasher::Finalize() const {
+    if (m_impl == nullptr || m_impl->hasher == nullptr) {
         const SHA256Hasher empty{};
-        return empty.finalize();
+        return empty.Finalize();
     }
-    const wuffs_base__bitvec256 bits = wuffs_sha256__hasher__checksum_bitvec256(impl_->hasher.get());
-    return bitvec256_to_digest(bits);
+    const wuffs_base__bitvec256 bits = wuffs_sha256__hasher__checksum_bitvec256(m_impl->hasher.get());
+    return Bitvec256ToDigest(bits);
 }
 
-Str SHA256Hasher::finalize_hex() const {
-    return format_sha256_hex(finalize());
+Str SHA256Hasher::FinalizeHex() const {
+    return FormatSha256Hex(Finalize());
 }
 
-SHA256Digest sha256(ByteSpan data) {
+SHA256Digest Sha256(ByteSpan data) {
     SHA256Hasher hasher{};
-    hasher.update(data);
-    return hasher.finalize();
+    hasher.Update(data);
+    return hasher.Finalize();
 }
 
-SHA256Digest sha256(StrView text) {
-    return sha256(as_byte_span(text));
+SHA256Digest Sha256(StrView text) {
+    return Sha256(AsByteSpan(text));
 }
 
-Str format_sha256_hex(const SHA256Digest& digest) {
+Str FormatSha256Hex(const SHA256Digest& digest) {
     static constexpr std::array<char, 16> kHexDigits = {
         '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
     };
@@ -144,12 +144,12 @@ Str format_sha256_hex(const SHA256Digest& digest) {
     return out;
 }
 
-Str sha256_hex(ByteSpan data) {
-    return format_sha256_hex(sha256(data));
+Str Sha256Hex(ByteSpan data) {
+    return FormatSha256Hex(Sha256(data));
 }
 
-Str sha256_hex(StrView text) {
-    return format_sha256_hex(sha256(text));
+Str Sha256Hex(StrView text) {
+    return FormatSha256Hex(Sha256(text));
 }
 
 } // namespace core

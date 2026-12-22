@@ -16,20 +16,20 @@ namespace core::json {
 inline constexpr usize kDefaultReserveBytes = 256u;
 inline constexpr usize kMaxParseDepth = 128u;
 
-[[nodiscard]] Str escape(StrView text);
-void append_escaped(Str& out, StrView text);
+[[nodiscard]] Str Escape(StrView text);
+void AppendEscaped(Str& out, StrView text);
 
 class Writer {
 public:
     explicit Writer(usize reserve_bytes = kDefaultReserveBytes);
 
-    Writer& begin_object();
-    Writer& end_object();
-    Writer& begin_array();
-    Writer& end_array();
+    Writer& BeginObject();
+    Writer& EndObject();
+    Writer& BeginArray();
+    Writer& EndArray();
 
-    Writer& key(StrView name);
-    Writer& null_value();
+    Writer& Key(StrView name);
+    Writer& NullValue();
     Writer& value(bool v);
     Writer& value(i32 v);
     Writer& value(i64 v);
@@ -39,7 +39,7 @@ public:
     Writer& value(f64 v);
     Writer& value(StrView v);
     Writer& value(cstr v);
-    Writer& raw_json(StrView fragment);
+    Writer& RawJson(StrView fragment);
 
     template <std::same_as<usize> SizeT>
         requires(!std::same_as<SizeT, u64> && !std::same_as<SizeT, u32>)
@@ -47,8 +47,8 @@ public:
         return value(static_cast<u64>(v));
     }
 
-    [[nodiscard]] StrView view() const noexcept { return buf_; }
-    [[nodiscard]] Str take();
+    [[nodiscard]] StrView View() const noexcept { return m_buf; }
+    [[nodiscard]] Str Take();
     void clear() noexcept;
 
 private:
@@ -63,12 +63,12 @@ private:
         bool expecting_value = false;
     };
 
-    void begin_value();
-    void append_signed(i64 v);
-    void append_unsigned(u64 v);
+    void BeginValue();
+    void AppendSigned(i64 v);
+    void AppendUnsigned(u64 v);
 
-    Str buf_;
-    std::vector<Scope> scopes_;
+    Str m_buf;
+    std::vector<Scope> m_scopes;
 };
 
 struct Value {
@@ -78,25 +78,25 @@ struct Value {
 
     Storage data{};
 
-    [[nodiscard]] bool is_null() const noexcept { return std::holds_alternative<std::monostate>(data); }
-    [[nodiscard]] bool is_bool() const noexcept { return std::holds_alternative<bool>(data); }
-    [[nodiscard]] bool is_int() const noexcept { return std::holds_alternative<i64>(data); }
-    [[nodiscard]] bool is_uint() const noexcept { return std::holds_alternative<u64>(data); }
-    [[nodiscard]] bool is_number() const noexcept;
-    [[nodiscard]] bool is_string() const noexcept { return std::holds_alternative<Str>(data); }
-    [[nodiscard]] bool is_array() const noexcept { return std::holds_alternative<Array>(data); }
-    [[nodiscard]] bool is_object() const noexcept { return std::holds_alternative<Object>(data); }
+    [[nodiscard]] bool IsNull() const noexcept { return std::holds_alternative<std::monostate>(data); }
+    [[nodiscard]] bool IsBool() const noexcept { return std::holds_alternative<bool>(data); }
+    [[nodiscard]] bool IsInt() const noexcept { return std::holds_alternative<i64>(data); }
+    [[nodiscard]] bool IsUint() const noexcept { return std::holds_alternative<u64>(data); }
+    [[nodiscard]] bool IsNumber() const noexcept;
+    [[nodiscard]] bool IsString() const noexcept { return std::holds_alternative<Str>(data); }
+    [[nodiscard]] bool IsArray() const noexcept { return std::holds_alternative<Array>(data); }
+    [[nodiscard]] bool IsObject() const noexcept { return std::holds_alternative<Object>(data); }
 
-    [[nodiscard]] Opt<bool> as_bool() const noexcept;
-    [[nodiscard]] Opt<i64> as_i64() const noexcept;
-    [[nodiscard]] Opt<u64> as_u64() const noexcept;
-    [[nodiscard]] Opt<f64> as_f64() const noexcept;
-    [[nodiscard]] Opt<StrView> as_string() const noexcept;
-    [[nodiscard]] const Array* as_array() const noexcept;
-    [[nodiscard]] const Object* as_object() const noexcept;
+    [[nodiscard]] Opt<bool> AsBool() const noexcept;
+    [[nodiscard]] Opt<i64> AsI64() const noexcept;
+    [[nodiscard]] Opt<u64> AsU64() const noexcept;
+    [[nodiscard]] Opt<f64> AsF64() const noexcept;
+    [[nodiscard]] Opt<StrView> AsString() const noexcept;
+    [[nodiscard]] const Array* AsArray() const noexcept;
+    [[nodiscard]] const Object* AsObject() const noexcept;
     [[nodiscard]] const Value* find(StrView key) const noexcept;
 };
 
-[[nodiscard]] Expected<Value, Str> parse_text(StrView text);
+[[nodiscard]] Expected<Value, Str> ParseText(StrView text);
 
 } // namespace core::json

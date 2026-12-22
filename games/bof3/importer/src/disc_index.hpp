@@ -6,7 +6,7 @@
 
 namespace bof3::importer::disc {
 
-[[nodiscard]] Expected<std::vector<DiscFileEntry>, Str> image_files(const Image& image);
-[[nodiscard]] SectorLayout stream_layout(const io::byte_source& source);
+[[nodiscard]] Expected<std::vector<DiscFileEntry>, Str> ImageFiles(const Image& image);
+[[nodiscard]] SectorLayout StreamLayout(const io::ByteSource& source);
 
 } // namespace bof3::importer::disc

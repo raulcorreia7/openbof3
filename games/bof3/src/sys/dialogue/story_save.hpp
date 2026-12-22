@@ -32,9 +32,9 @@ enum class StorySaveError : u8 {
     InvalidCursor,
 };
 
-inline constexpr u32 story_save_magic = 0x54533342u; // "B3ST" bytes in little-endian order
-inline constexpr u32 story_save_version = 1u;
-inline constexpr usize story_save_header_size = 4u + 4u + 8u + 4u;
+inline constexpr u32 kStorySaveMagic = 0x54533342u; // "B3ST" bytes in little-endian order
+inline constexpr u32 kStorySaveVersion = 1u;
+inline constexpr usize kStorySaveHeaderSize = 4u + 4u + 8u + 4u;
 
 using StoryArchive = std::vector<byte>;
 
@@ -46,19 +46,19 @@ struct StorySaveState {
     DialogueCursor cursor;
 };
 
-[[nodiscard]] StorySaveState capture_story_state(const ScenarioState& scenario, const FlagStore& flags,
-                                                 const DialogueState& dialogue, const DialogueCursor& cursor);
-[[nodiscard]] std::expected<StoryArchive, StorySaveError> encode_story_state(const StorySaveState& state);
-[[nodiscard]] std::expected<StorySaveState, StorySaveError> decode_story_state(std::span<const byte> bytes);
+[[nodiscard]] StorySaveState CaptureStoryState(const ScenarioState& scenario, const FlagStore& flags,
+                                               const DialogueState& dialogue, const DialogueCursor& cursor);
+[[nodiscard]] std::expected<StoryArchive, StorySaveError> EncodeStoryState(const StorySaveState& state);
+[[nodiscard]] std::expected<StorySaveState, StorySaveError> DecodeStoryState(std::span<const byte> bytes);
 
 // Validates named identifiers, registry presence and runner.resume against
 // story/context before committing. Registered names absent from the archive
 // keep their live values.
-[[nodiscard]] StorySaveError apply_story_state(StorySaveState state, ScenarioState& scenario, FlagStore& flags,
+[[nodiscard]] StorySaveError ApplyStoryState(StorySaveState state, ScenarioState& scenario, FlagStore& flags,
+                                             DialogueState& dialogue, const DialogueStory& story,
+                                             const DialogueContext& context);
+[[nodiscard]] StorySaveError RestoreStoryState(std::span<const byte> bytes, ScenarioState& scenario, FlagStore& flags,
                                                DialogueState& dialogue, const DialogueStory& story,
                                                const DialogueContext& context);
-[[nodiscard]] StorySaveError restore_story_state(std::span<const byte> bytes, ScenarioState& scenario, FlagStore& flags,
-                                                 DialogueState& dialogue, const DialogueStory& story,
-                                                 const DialogueContext& context);
 
 } // namespace bof3

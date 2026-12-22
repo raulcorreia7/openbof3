@@ -10,7 +10,7 @@ struct PresentVariant {
     cstr body = nullptr;
 };
 
-[[nodiscard]] PresentVariant present_variant(PresentationFilter filter) noexcept {
+[[nodiscard]] PresentVariant SelectPresentVariant(PresentationFilter filter) noexcept {
     switch (filter) {
     case PresentationFilter::Linear:
         return {"scene_present_linear.fs"_id, "scene_present_linear.frag", R"(
@@ -170,7 +170,7 @@ vec4 sample_bilinear_at(vec2 center_coord) {
 
 } // namespace
 
-SceneShaderSources build_scene_shader_sources(PresentationFilter filter) {
+SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     const Str frag_header = kFragHeader;
     SceneShaderSources out{};
     out.vertex = kVertexSource;
@@ -201,7 +201,7 @@ SceneShaderSources build_scene_shader_sources(PresentationFilter filter) {
 )";
     out.present_id = "scene_present.fs"_id;
     out.present_path = "scene_present.frag";
-    if (const PresentVariant variant = present_variant(filter); variant.body != nullptr) {
+    if (const PresentVariant variant = SelectPresentVariant(filter); variant.body != nullptr) {
         out.frag_present = frag_header + kPresentHelpers + variant.body + R"(void main() {
     pixel = tint * sample_filter(uv);
 }

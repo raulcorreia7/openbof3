@@ -13,7 +13,7 @@
 
 namespace platform {
 
-struct writable_limits {
+struct WritableLimits {
     core::u64 max_file_size = 64 * 1024 * 1024;
 };
 
@@ -21,38 +21,38 @@ struct writable_limits {
 // names, so "Slot1.SAV" and "slot1.sav" are one file. Names on disk that are not canonical are not
 // listed. Symbolic links inside the directory are refused with denied. Unlike other mounts it is
 // not a snapshot: a vfs holding it sees each write at once.
-class writable_directory final : public io::mount {
-    struct state;
+class WritableDirectory final : public io::Mount {
+    struct State;
 
 public:
     // Creates missing parents. The final root component must be a directory, never a link.
-    [[nodiscard]] static std::expected<std::shared_ptr<writable_directory>, io::vfs_error>
-    open_root(const std::filesystem::path& root, writable_limits limits = {});
+    [[nodiscard]] static std::expected<std::shared_ptr<WritableDirectory>, io::VfsError>
+    OpenRoot(const std::filesystem::path& root, WritableLimits limits = {});
 
-    writable_directory(const writable_directory&) = delete;
-    writable_directory& operator=(const writable_directory&) = delete;
-    writable_directory(writable_directory&&) = delete;
-    writable_directory& operator=(writable_directory&&) = delete;
-    ~writable_directory() override;
+    WritableDirectory(const WritableDirectory&) = delete;
+    WritableDirectory& operator=(const WritableDirectory&) = delete;
+    WritableDirectory(WritableDirectory&&) = delete;
+    WritableDirectory& operator=(WritableDirectory&&) = delete;
+    ~WritableDirectory() override;
 
-    [[nodiscard]] std::expected<io::entry_info, io::vfs_error> stat(std::string_view path) const override;
-    [[nodiscard]] std::expected<std::unique_ptr<io::byte_source>, io::vfs_error>
-    open(std::string_view path) const override;
-    [[nodiscard]] std::expected<std::vector<io::dir_entry>, io::vfs_error>
-    list(std::string_view directory) const override;
+    [[nodiscard]] std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override;
+    [[nodiscard]] std::expected<std::unique_ptr<io::ByteSource>, io::VfsError>
+    Open(std::string_view path) const override;
+    [[nodiscard]] std::expected<std::vector<io::DirEntry>, io::VfsError>
+    List(std::string_view directory) const override;
 
     // Flushes a temporary file before publishing it. Existing regular files remain readable through
     // old handles. A final symlink is discarded without writing through it. POSIX reports unsynced
     // if directory fsync fails after commit. Windows uses a write-through rename when available.
-    [[nodiscard]] std::expected<void, io::vfs_error> replace(std::string_view path,
-                                                             std::span<const std::byte> bytes) const;
+    [[nodiscard]] std::expected<void, io::VfsError> Replace(std::string_view path,
+                                                            std::span<const std::byte> bytes) const;
     // unsynced means the file is gone but the directory flush failed; any other error means it stays.
-    [[nodiscard]] std::expected<void, io::vfs_error> remove(std::string_view path) const;
+    [[nodiscard]] std::expected<void, io::VfsError> Remove(std::string_view path) const;
 
 private:
-    explicit writable_directory(std::unique_ptr<state> root, writable_limits limits) noexcept;
-    std::unique_ptr<state> state_;
-    writable_limits limits_;
+    explicit WritableDirectory(std::unique_ptr<State> root, WritableLimits limits) noexcept;
+    std::unique_ptr<State> m_state;
+    WritableLimits m_limits;
 };
 
 } // namespace platform

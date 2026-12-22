@@ -14,7 +14,7 @@ namespace core {
 
 namespace detail {
 
-[[nodiscard]] u32& tls_thread_index() noexcept;
+[[nodiscard]] u32& TlsThreadIndex() noexcept;
 
 struct WorkChunk {
     TaskSet* task = nullptr;
@@ -51,11 +51,11 @@ struct JobSystem::Impl {
     explicit Impl(u32 requested_workers);
     ~Impl();
 
-    bool pop_local_chunk(u32 queue_idx, detail::WorkChunk& out);
-    bool steal_chunk(u32 start_queue, detail::WorkChunk& out);
-    bool pop_pinned(u32 thread_idx, PinnedTask*& out);
-    bool try_execute_one(u32 thread_idx);
-    void worker_loop(u32 worker_idx);
+    bool PopLocalChunk(u32 queue_idx, detail::WorkChunk& out);
+    bool StealChunk(u32 start_queue, detail::WorkChunk& out);
+    bool PopPinned(u32 thread_idx, PinnedTask*& out);
+    bool TryExecuteOne(u32 thread_idx);
+    void WorkerLoop(u32 worker_idx);
 };
 
 } // namespace core

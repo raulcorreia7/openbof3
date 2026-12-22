@@ -19,7 +19,7 @@ TEST_CASE("ui_message_flow dispatch_choice_mode invokes handler selected by choi
     for (u8 i = 0u; i < kChoiceModeHandlerCount; ++i) {
         msg[kMessageChoiceModeOffset] = i;
         hit = -1;
-        dispatch_choice_mode(handlers, msg.data());
+        DispatchChoiceMode(handlers, msg.data());
         CHECK(hit == static_cast<int>(i));
     }
 }
@@ -33,15 +33,15 @@ TEST_CASE("ui_message_flow dispatch_step rebases window step_id by 0x80") {
 
     std::array<u8, 0x40> msg{};
     msg[kMessageWindowStepIdOffset] = 0x80u;
-    dispatch_step(handlers, msg.data());
+    DispatchStep(handlers, msg.data());
     CHECK(hit == 100);
 
     msg[kMessageWindowStepIdOffset] = 0x87u;
-    dispatch_step(handlers, msg.data());
+    DispatchStep(handlers, msg.data());
     CHECK(hit == 107);
 
     msg[kMessageWindowStepIdOffset] = 0x8Fu;
-    dispatch_step(handlers, msg.data());
+    DispatchStep(handlers, msg.data());
     CHECK(hit == 115);
 }
 
@@ -58,19 +58,19 @@ TEST_CASE("ui_message_flow run_choice, run_scroll_choice and run_box_end dispatc
 
     std::array<u8, 0x40> msg{};
     msg[kMessageStepByteOffset] = 6u;
-    run_choice(choice_handlers, msg.data());
+    RunChoice(choice_handlers, msg.data());
     CHECK(hit == 6);
 
     msg[kMessageStepByteOffset] = 4u;
-    run_scroll_choice(scroll_handlers, msg.data());
+    RunScrollChoice(scroll_handlers, msg.data());
     CHECK(hit == 14);
 
     msg[kMessageStepByteOffset] = 0u;
-    run_box_end([]() { hit = 20; }, []() { hit = 21; }, msg.data());
+    RunBoxEnd([]() { hit = 20; }, []() { hit = 21; }, msg.data());
     CHECK(hit == 20);
 
     msg[kMessageStepByteOffset] = 1u;
-    run_box_end([]() { hit = 20; }, []() { hit = 21; }, msg.data());
+    RunBoxEnd([]() { hit = 20; }, []() { hit = 21; }, msg.data());
     CHECK(hit == 21);
 }
 
@@ -80,19 +80,19 @@ TEST_CASE("ui_message_flow wait_choice_open and wait_choice_ready gate on panel 
     msg[kMessageStepByteOffset] = 3u;
 
     panels[kChoicePanelStateOffset] = 1u;
-    wait_choice_open(panels.data(), msg.data());
+    WaitChoiceOpen(panels.data(), msg.data());
     CHECK(msg[kMessageStepByteOffset] == 3u);
 
     panels[kChoicePanelStateOffset] = kPanelStateOpen;
-    wait_choice_open(panels.data(), msg.data());
+    WaitChoiceOpen(panels.data(), msg.data());
     CHECK(msg[kMessageStepByteOffset] == 4u);
 
     panels[kMessagePanelStateOffset] = 2u;
-    wait_choice_ready(panels.data(), msg.data());
+    WaitChoiceReady(panels.data(), msg.data());
     CHECK(msg[kMessageStepByteOffset] == 4u);
 
     panels[kMessagePanelStateOffset] = kPanelStateClosed;
-    wait_choice_ready(panels.data(), msg.data());
+    WaitChoiceReady(panels.data(), msg.data());
     CHECK(msg[kMessageStepByteOffset] == 5u);
 }
 
@@ -101,26 +101,26 @@ TEST_CASE("ui_message_flow wait_choice_closed ends on MESSAGE_NONE or advances s
     std::array<u8, 0x40> msg{};
     msg[kMessageStateByteOffset] = 1u;
     msg[kMessageStepByteOffset] = 4u;
-    write_u16(msg.data() + kMessageFlagsOffset, 0x0010u);
-    write_u16(msg.data() + kMessageRequestOffset, kMessageNone);
+    WriteU16(msg.data() + kMessageFlagsOffset, 0x0010u);
+    WriteU16(msg.data() + kMessageRequestOffset, kMessageNone);
 
     panels[kChoicePanelStateOffset] = 2u;
-    wait_choice_closed(panels.data(), msg.data());
+    WaitChoiceClosed(panels.data(), msg.data());
     CHECK(msg[kMessageStateByteOffset] == 1u);
     CHECK(msg[kMessageStepByteOffset] == 4u);
 
     panels[kChoicePanelStateOffset] = kPanelStateClosed;
-    write_u16(msg.data() + kMessageRequestOffset, 0x0042u);
-    wait_choice_closed(panels.data(), msg.data());
+    WriteU16(msg.data() + kMessageRequestOffset, 0x0042u);
+    WaitChoiceClosed(panels.data(), msg.data());
     CHECK(msg[kMessageStateByteOffset] == 1u);
     CHECK(msg[kMessageStepByteOffset] == 5u);
-    CHECK(read_u16(msg.data() + kMessageFlagsOffset) == 0x0010u);
+    CHECK(ReadU16(msg.data() + kMessageFlagsOffset) == 0x0010u);
 
-    write_u16(msg.data() + kMessageRequestOffset, kMessageNone);
-    wait_choice_closed(panels.data(), msg.data());
+    WriteU16(msg.data() + kMessageRequestOffset, kMessageNone);
+    WaitChoiceClosed(panels.data(), msg.data());
     CHECK(msg[kMessageStateByteOffset] == 2u);
     CHECK(msg[kMessageStepByteOffset] == 0u);
-    CHECK(read_u16(msg.data() + kMessageFlagsOffset) == (0x0010u | kFrontendFlagModeLatch));
+    CHECK(ReadU16(msg.data() + kMessageFlagsOffset) == (0x0010u | kFrontendFlagModeLatch));
 }
 
 TEST_CASE("ui_message_flow restart_request and toggle_choice_window check panel 0 open") {
@@ -134,33 +134,33 @@ TEST_CASE("ui_message_flow restart_request and toggle_choice_window check panel 
 
     msg[kMessageStepByteOffset] = 7u;
     msg[kMessageCountOffset] = 3u;
-    write_u16(msg.data() + kMessageFlagsOffset, 0x0001u);
+    WriteU16(msg.data() + kMessageFlagsOffset, 0x0001u);
 
     panels[kMessagePanelStateOffset] = 1u;
-    restart_request(panels.data(), msg.data(), []() {
+    RestartRequest(panels.data(), msg.data(), []() {
         ++calls;
         seen_count = msg_ptr[kMessageCountOffset];
     });
-    toggle_choice_window(panels.data(), msg.data());
+    ToggleChoiceWindow(panels.data(), msg.data());
     CHECK(calls == 0);
     CHECK(msg[kMessageCountOffset] == 3u);
     CHECK(msg[kMessageStepByteOffset] == 7u);
-    CHECK(read_u16(msg.data() + kMessageFlagsOffset) == 0x0001u);
+    CHECK(ReadU16(msg.data() + kMessageFlagsOffset) == 0x0001u);
 
     panels[kMessagePanelStateOffset] = kPanelStateOpen;
-    restart_request(panels.data(), msg.data(), []() {
+    RestartRequest(panels.data(), msg.data(), []() {
         ++calls;
         seen_count = msg_ptr[kMessageCountOffset];
         // Verify selection flag has not been toggled yet when start_request executes.
-        CHECK(read_u16(msg_ptr + kMessageFlagsOffset) == 0x0001u);
+        CHECK(ReadU16(msg_ptr + kMessageFlagsOffset) == 0x0001u);
     });
     CHECK(calls == 1);
     CHECK(seen_count == kMessageRestartCount);
-    CHECK(read_u16(msg.data() + kMessageFlagsOffset) == (0x0001u ^ kFrontendFlagSelection));
+    CHECK(ReadU16(msg.data() + kMessageFlagsOffset) == (0x0001u ^ kFrontendFlagSelection));
 
-    toggle_choice_window(panels.data(), msg.data());
+    ToggleChoiceWindow(panels.data(), msg.data());
     CHECK(msg[kMessageStepByteOffset] == 0u);
-    CHECK(read_u16(msg.data() + kMessageFlagsOffset) == 0x0001u);
+    CHECK(ReadU16(msg.data() + kMessageFlagsOffset) == 0x0001u);
 }
 
 } // namespace

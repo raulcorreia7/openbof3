@@ -9,7 +9,7 @@ using core::byte;
 using core::ByteSpan;
 using core::usize;
 
-bool rewind_compress(ByteSpan raw_bytes, std::vector<byte>& scratch, usize& out_size) noexcept {
+bool RewindCompress(ByteSpan raw_bytes, std::vector<byte>& scratch, usize& out_size) noexcept {
     if (raw_bytes.size() > static_cast<usize>(std::numeric_limits<uLong>::max())) return false;
     uLongf bound = ::compressBound(static_cast<uLong>(raw_bytes.size()));
     if (scratch.size() < static_cast<usize>(bound)) {
@@ -23,7 +23,7 @@ bool rewind_compress(ByteSpan raw_bytes, std::vector<byte>& scratch, usize& out_
     return true;
 }
 
-bool rewind_decompress(ByteSpan compressed, usize expected_raw_size, std::vector<byte>& out_bytes) noexcept {
+bool RewindDecompress(ByteSpan compressed, usize expected_raw_size, std::vector<byte>& out_bytes) noexcept {
     if (expected_raw_size > static_cast<usize>(std::numeric_limits<uLongf>::max())) return false;
     out_bytes.resize(expected_raw_size);
     uLongf dest_len = static_cast<uLongf>(expected_raw_size);

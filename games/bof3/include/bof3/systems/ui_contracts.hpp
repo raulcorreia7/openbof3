@@ -81,12 +81,12 @@ class IGameUI {
 public:
     virtual ~IGameUI() = default;
 
-    [[nodiscard]] virtual StrView style_name() const noexcept = 0;
-    virtual void sync(const MenuViewModel& model) = 0;
-    [[nodiscard]] virtual Opt<MenuIntent> poll_menu_intent() = 0;
-    [[nodiscard]] virtual Opt<BattleIntent> poll_battle_intent() = 0;
-    virtual void enqueue_menu_intent(MenuIntent intent) = 0;
-    virtual void enqueue_battle_intent(BattleIntent intent) = 0;
+    [[nodiscard]] virtual StrView StyleName() const noexcept = 0;
+    virtual void Sync(const MenuViewModel& model) = 0;
+    [[nodiscard]] virtual Opt<MenuIntent> PollMenuIntent() = 0;
+    [[nodiscard]] virtual Opt<BattleIntent> PollBattleIntent() = 0;
+    virtual void EnqueueMenuIntent(MenuIntent intent) = 0;
+    virtual void EnqueueBattleIntent(BattleIntent intent) = 0;
 };
 
 // Classic paginated menu view-model adapter (zero domain mutations).
@@ -94,45 +94,45 @@ class ClassicMenuUI final : public IGameUI {
 public:
     static constexpr usize kDefaultPageSize = 4u;
 
-    [[nodiscard]] StrView style_name() const noexcept override { return kClassicStyleName; }
-    void sync(const MenuViewModel& model) override;
-    [[nodiscard]] Opt<MenuIntent> poll_menu_intent() override;
-    [[nodiscard]] Opt<BattleIntent> poll_battle_intent() override;
-    void enqueue_menu_intent(MenuIntent intent) override;
-    void enqueue_battle_intent(BattleIntent intent) override;
+    [[nodiscard]] StrView StyleName() const noexcept override { return kClassicStyleName; }
+    void Sync(const MenuViewModel& model) override;
+    [[nodiscard]] Opt<MenuIntent> PollMenuIntent() override;
+    [[nodiscard]] Opt<BattleIntent> PollBattleIntent() override;
+    void EnqueueMenuIntent(MenuIntent intent) override;
+    void EnqueueBattleIntent(BattleIntent intent) override;
 
-    [[nodiscard]] Span<const ActorCardView> visible_party_page(usize page,
-                                                               usize page_size = kDefaultPageSize) const noexcept;
-    [[nodiscard]] const MenuViewModel& snapshot() const noexcept { return snapshot_; }
+    [[nodiscard]] Span<const ActorCardView> VisiblePartyPage(usize page,
+                                                             usize page_size = kDefaultPageSize) const noexcept;
+    [[nodiscard]] const MenuViewModel& Snapshot() const noexcept { return m_snapshot; }
 
 private:
-    MenuViewModel snapshot_{};
-    core::FixedVector<MenuIntent, kClassicQueueCapacity> menu_queue_;
-    core::FixedVector<BattleIntent, kClassicQueueCapacity> battle_queue_;
+    MenuViewModel m_snapshot{};
+    core::FixedVector<MenuIntent, kClassicQueueCapacity> m_menu_queue;
+    core::FixedVector<BattleIntent, kClassicQueueCapacity> m_battle_queue;
 };
 
 // Modern unbounded grid/list menu view-model adapter (displays all N allies and M enemies).
 class ModernMenuUI final : public IGameUI {
 public:
-    [[nodiscard]] StrView style_name() const noexcept override { return kModernStyleName; }
-    void sync(const MenuViewModel& model) override;
-    [[nodiscard]] Opt<MenuIntent> poll_menu_intent() override;
-    [[nodiscard]] Opt<BattleIntent> poll_battle_intent() override;
-    void enqueue_menu_intent(MenuIntent intent) override;
-    void enqueue_battle_intent(BattleIntent intent) override;
+    [[nodiscard]] StrView StyleName() const noexcept override { return kModernStyleName; }
+    void Sync(const MenuViewModel& model) override;
+    [[nodiscard]] Opt<MenuIntent> PollMenuIntent() override;
+    [[nodiscard]] Opt<BattleIntent> PollBattleIntent() override;
+    void EnqueueMenuIntent(MenuIntent intent) override;
+    void EnqueueBattleIntent(BattleIntent intent) override;
 
-    [[nodiscard]] Span<const ActorCardView> all_party_cards() const noexcept;
-    [[nodiscard]] Span<const ActorCardView> all_enemy_cards() const noexcept;
-    [[nodiscard]] const MenuViewModel& snapshot() const noexcept { return snapshot_; }
+    [[nodiscard]] Span<const ActorCardView> AllPartyCards() const noexcept;
+    [[nodiscard]] Span<const ActorCardView> AllEnemyCards() const noexcept;
+    [[nodiscard]] const MenuViewModel& Snapshot() const noexcept { return m_snapshot; }
 
 private:
-    MenuViewModel snapshot_{};
-    core::SmallVector<MenuIntent, kInlineIntentCapacity> menu_queue_;
-    core::SmallVector<BattleIntent, kInlineIntentCapacity> battle_queue_;
+    MenuViewModel m_snapshot{};
+    core::SmallVector<MenuIntent, kInlineIntentCapacity> m_menu_queue;
+    core::SmallVector<BattleIntent, kInlineIntentCapacity> m_battle_queue;
 };
 
 // Pure read-only projection from EnTT registry into a MenuViewModel.
-[[nodiscard]] MenuViewModel build_menu_view_model(const entt::registry& reg, const PartyRoster& roster,
-                                                  const Inventory* inventory = nullptr);
+[[nodiscard]] MenuViewModel BuildMenuViewModel(const entt::registry& reg, const PartyRoster& roster,
+                                               const Inventory* inventory = nullptr);
 
 } // namespace bof3::systems

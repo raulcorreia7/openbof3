@@ -34,8 +34,8 @@ struct MixerDispatch {
     const char* name;
 };
 
-void mix_add_stereo_scalar(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src, usize frame_count, f32 gain_l,
-                           f32 gain_r) noexcept {
+void MixAddStereoScalar(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src, usize frame_count, f32 gain_l,
+                        f32 gain_r) noexcept {
     for (usize f = 0; f < frame_count; ++f) {
         dst[f * 2u] += src[f * 2u] * gain_l;
         dst[f * 2u + 1u] += src[f * 2u + 1u] * gain_r;
@@ -43,8 +43,8 @@ void mix_add_stereo_scalar(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT 
 }
 
 #if ENGINE_AUDIO_SIMD_X86_ATTR
-__attribute__((target("sse2"))) void mix_add_stereo_sse2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src,
-                                                         usize frame_count, f32 gain_l, f32 gain_r) noexcept {
+__attribute__((target("sse2"))) void MixAddStereoSse2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src,
+                                                      usize frame_count, f32 gain_l, f32 gain_r) noexcept {
     const __m128 gains = _mm_set_ps(gain_r, gain_l, gain_r, gain_l);
     usize f = 0;
     for (; f + 2u <= frame_count; f += 2u) {
@@ -53,12 +53,12 @@ __attribute__((target("sse2"))) void mix_add_stereo_sse2(f32* ENGINE_RESTRICT ds
         const __m128 d = _mm_loadu_ps(dst + idx);
         _mm_storeu_ps(dst + idx, _mm_add_ps(d, _mm_mul_ps(s, gains)));
     }
-    mix_add_stereo_scalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
+    MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
 }
 
 // Keep pure AVX2 without assuming FMA because SDL3 reports SDL_HasAVX2() but not FMA separately.
-__attribute__((target("avx2"))) void mix_add_stereo_avx2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src,
-                                                         usize frame_count, f32 gain_l, f32 gain_r) noexcept {
+__attribute__((target("avx2"))) void MixAddStereoAvx2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src,
+                                                      usize frame_count, f32 gain_l, f32 gain_r) noexcept {
     const __m256 gains = _mm256_set_ps(gain_r, gain_l, gain_r, gain_l, gain_r, gain_l, gain_r, gain_l);
     usize f = 0;
     for (; f + 4u <= frame_count; f += 4u) {
@@ -67,7 +67,7 @@ __attribute__((target("avx2"))) void mix_add_stereo_avx2(f32* ENGINE_RESTRICT ds
         const __m256 d = _mm256_loadu_ps(dst + idx);
         _mm256_storeu_ps(dst + idx, _mm256_add_ps(d, _mm256_mul_ps(s, gains)));
     }
-    mix_add_stereo_scalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
+    MixAddStereoScalar(dst + f * 2u, src + f * 2u, frame_count - f, gain_l, gain_r);
 }
 #endif
 
@@ -86,14 +86,14 @@ void mix_add_stereo_neon(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT sr
 }
 #endif
 
-MixerDispatch select_mixer() noexcept {
+MixerDispatch SelectMixer() noexcept {
 #if defined(ENGINE_HAS_SDL3)
   #if ENGINE_AUDIO_SIMD_X86_ATTR
     if (SDL_HasAVX2()) {
-        return {&mix_add_stereo_avx2, "SDL3/AVX2"};
+        return {&MixAddStereoAvx2, "SDL3/AVX2"};
     }
     if (SDL_HasSSE2()) {
-        return {&mix_add_stereo_sse2, "SDL3/SSE2"};
+        return {&MixAddStereoSse2, "SDL3/SSE2"};
     }
   #elif defined(__ARM_NEON)
     if (SDL_HasNEON()) {
@@ -105,23 +105,23 @@ MixerDispatch select_mixer() noexcept {
 #elif defined(__ARM_NEON)
     return {&mix_add_stereo_neon, "NEON"};
 #endif
-    return {&mix_add_stereo_scalar, "Portable"};
+    return {&MixAddStereoScalar, "Portable"};
 }
 
-const MixerDispatch& active_mixer() noexcept {
-    static const MixerDispatch kDispatch = select_mixer();
-    return kDispatch;
+const MixerDispatch& ActiveMixer() noexcept {
+    static const MixerDispatch k_dispatch = SelectMixer();
+    return k_dispatch;
 }
 
 } // namespace
 
-void mix_add_stereo_simd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept {
+void MixAddStereoSimd(f32* dst, const f32* src, usize frame_count, f32 gain_l, f32 gain_r) noexcept {
     if (dst == nullptr || src == nullptr || frame_count == 0u) return;
-    active_mixer().fn(dst, src, frame_count, gain_l, gain_r);
+    ActiveMixer().fn(dst, src, frame_count, gain_l, gain_r);
 }
 
-const char* audio_simd_target_name() noexcept {
-    return active_mixer().name;
+const char* AudioSimdTargetName() noexcept {
+    return ActiveMixer().name;
 }
 
 } // namespace client

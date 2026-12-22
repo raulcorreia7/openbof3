@@ -8,14 +8,14 @@ namespace {
 
 using namespace bof3;
 
-RoundEnd::PartyTurnInput party_input(bof3::u16 max_hp = 100u) {
+RoundEnd::PartyTurnInput PartyInput(bof3::u16 max_hp = 100u) {
     RoundEnd::PartyTurnInput in{};
     in.character_id = 1u;
     in.max_hp = max_hp;
     return in;
 }
 
-RoundEnd::TurnDamage reference_party_turn(const RoundEnd::PartyTurnInput& in) {
+RoundEnd::TurnDamage ReferencePartyTurn(const RoundEnd::PartyTurnInput& in) {
     bof3::i64 hp_change = 0;
 
     if (in.formation == 5u) hp_change -= 1;
@@ -37,7 +37,7 @@ RoundEnd::TurnDamage reference_party_turn(const RoundEnd::PartyTurnInput& in) {
     return {hp_change, 0};
 }
 
-RoundEnd::TurnDamage reference_enemy_turn(const RoundEnd::EnemyTurnInput& in) {
+RoundEnd::TurnDamage ReferenceEnemyTurn(const RoundEnd::EnemyTurnInput& in) {
     const bof3::i64 hp_change =
         (in.status & 1u) != 0u ? static_cast<bof3::i16>(-static_cast<bof3::i32>(in.max_hp >> 1)) : 0;
     return {hp_change, 0};
@@ -45,7 +45,7 @@ RoundEnd::TurnDamage reference_enemy_turn(const RoundEnd::EnemyTurnInput& in) {
 
 TEST_CASE("RoundEnd defaults expose pinned status, flag and follow-up data") {
     RoundEnd rules{};
-    REQUIRE(rules.valid());
+    REQUIRE(rules.Valid());
 
     CHECK(RoundEnd::kStatusUnknown0 == 0x0001u);
     CHECK(RoundEnd::kStatusConfused == 0x0020u);
@@ -131,15 +131,15 @@ TEST_CASE("RoundEnd status eligibility and recovery are shared by party and enem
 TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rules") {
     RoundEnd rules{};
 
-    CHECK(rules.party_turn(party_input()) == RoundEnd::TurnDamage{0, 0});
+    CHECK(rules.party_turn(PartyInput()) == RoundEnd::TurnDamage{0, 0});
 
-    auto formation = party_input();
+    auto formation = PartyInput();
     formation.formation = 5u;
     CHECK(rules.party_turn(formation) == RoundEnd::TurnDamage{-1, 0});
     formation.formation = 4u;
     CHECK(rules.party_turn(formation) == RoundEnd::TurnDamage{0, 0});
 
-    auto peco = party_input(9u);
+    auto peco = PartyInput(9u);
     peco.character_id = 6u;
     CHECK(rules.party_turn(peco) == RoundEnd::TurnDamage{0, 0});
     peco.max_hp = 10u;
@@ -154,7 +154,7 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
     CHECK(rules.party_turn(peco) == RoundEnd::TurnDamage{-3277, 0});
 
     for (const bof3::u8 ryu : std::array<bof3::u8, 2>{0u, 7u}) {
-        auto dragon = party_input(100u);
+        auto dragon = PartyInput(100u);
         dragon.character_id = ryu;
         dragon.dragon_form = true;
         dragon.battle_dragon_form = 0x12u;
@@ -169,7 +169,7 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
         CHECK(rules.party_turn(dragon) == RoundEnd::TurnDamage{0, 0});
     }
 
-    auto spear = party_input(100u);
+    auto spear = PartyInput(100u);
     spear.weapon = 82u;
     spear.hp = 100u;
     CHECK(rules.party_turn(spear) == RoundEnd::TurnDamage{5, 0});
@@ -180,52 +180,52 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
     spear.hp = 0u;
     CHECK(rules.party_turn(spear) == RoundEnd::TurnDamage{-1, 0});
 
-    auto spear_combo = party_input(100u);
+    auto spear_combo = PartyInput(100u);
     spear_combo.formation = 5u;
     spear_combo.character_id = 6u;
     spear_combo.weapon = 82u;
     spear_combo.hp = 1u;
     CHECK(rules.party_turn(spear_combo) == RoundEnd::TurnDamage{-1, 0});
 
-    auto armor = party_input();
+    auto armor = PartyInput();
     armor.armor = 31u;
     CHECK(rules.party_turn(armor) == RoundEnd::TurnDamage{-1, 0});
 
-    auto first_cupid = party_input();
+    auto first_cupid = PartyInput();
     first_cupid.accessory_first = 22u;
     CHECK(rules.party_turn(first_cupid) == RoundEnd::TurnDamage{-1, 0});
-    auto second_cupid = party_input();
+    auto second_cupid = PartyInput();
     second_cupid.accessory_second = 22u;
     CHECK(rules.party_turn(second_cupid) == RoundEnd::TurnDamage{-1, 0});
-    auto both_cupid = party_input();
+    auto both_cupid = PartyInput();
     both_cupid.accessory_first = 22u;
     both_cupid.accessory_second = 22u;
     CHECK(rules.party_turn(both_cupid) == RoundEnd::TurnDamage{-2, 0});
-    auto mixed_charms = party_input();
+    auto mixed_charms = PartyInput();
     mixed_charms.accessory_first = 22u;
     mixed_charms.accessory_second = 23u;
     CHECK(rules.party_turn(mixed_charms) == RoundEnd::TurnDamage{-2, 0});
-    auto first_ivory = party_input();
+    auto first_ivory = PartyInput();
     first_ivory.accessory_first = 23u;
     CHECK(rules.party_turn(first_ivory) == RoundEnd::TurnDamage{-1, 0});
-    auto second_ivory = party_input();
+    auto second_ivory = PartyInput();
     second_ivory.accessory_second = 23u;
     CHECK(rules.party_turn(second_ivory) == RoundEnd::TurnDamage{-1, 0});
 
-    auto status = party_input(101u);
+    auto status = PartyInput(101u);
     status.status = 1u;
     CHECK(rules.party_turn(status) == RoundEnd::TurnDamage{-50, 0});
-    auto status_odd = party_input(1u);
+    auto status_odd = PartyInput(1u);
     status_odd.status = 1u;
     CHECK(rules.party_turn(status_odd) == RoundEnd::TurnDamage{0, 0});
-    auto status_even = party_input(2u);
+    auto status_even = PartyInput(2u);
     status_even.status = 1u;
     CHECK(rules.party_turn(status_even) == RoundEnd::TurnDamage{-1, 0});
-    auto other_status = party_input(100u);
+    auto other_status = PartyInput(100u);
     other_status.status = 0x80u;
     CHECK(rules.party_turn(other_status) == RoundEnd::TurnDamage{0, 0});
 
-    auto stacked = party_input(100u);
+    auto stacked = PartyInput(100u);
     stacked.formation = 5u;
     stacked.character_id = 6u;
     stacked.armor = 31u;
@@ -234,7 +234,7 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
     stacked.status = 1u;
     CHECK(rules.party_turn(stacked) == RoundEnd::TurnDamage{-59, 0});
 
-    auto wrapped = party_input(65535u);
+    auto wrapped = PartyInput(65535u);
     wrapped.formation = 5u;
     wrapped.character_id = 6u;
     wrapped.status = 1u;
@@ -247,36 +247,36 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
     wide.character_id = 262;
     CHECK(rules.party_turn(wide).hp_change == -5000000001LL);
     CHECK(rules.enemy_turn({1u, INT64_MAX}).hp_change == -(INT64_MAX / 2));
-    CHECK(RoundEnd::party_drain(INT64_MAX) == INT64_MAX / 20);
+    CHECK(RoundEnd::PartyDrain(INT64_MAX) == INT64_MAX / 20);
 
     for (bof3::u32 max_hp = 0u; max_hp <= 0xFFFFu; ++max_hp) {
-        auto peco_case = party_input(static_cast<bof3::u16>(max_hp));
+        auto peco_case = PartyInput(static_cast<bof3::u16>(max_hp));
         peco_case.character_id = 6u;
-        CHECK(rules.party_turn(peco_case) == reference_party_turn(peco_case));
+        CHECK(rules.party_turn(peco_case) == ReferencePartyTurn(peco_case));
 
-        auto ryu_case = party_input(static_cast<bof3::u16>(max_hp));
+        auto ryu_case = PartyInput(static_cast<bof3::u16>(max_hp));
         ryu_case.character_id = 7u;
         ryu_case.dragon_form = true;
         ryu_case.battle_dragon_form = 0x12u;
-        CHECK(rules.party_turn(ryu_case) == reference_party_turn(ryu_case));
+        CHECK(rules.party_turn(ryu_case) == ReferencePartyTurn(ryu_case));
 
-        auto spear_case = party_input(static_cast<bof3::u16>(max_hp));
+        auto spear_case = PartyInput(static_cast<bof3::u16>(max_hp));
         spear_case.weapon = 82u;
         spear_case.hp = static_cast<bof3::u16>(max_hp >> 1);
-        CHECK(rules.party_turn(spear_case) == reference_party_turn(spear_case));
+        CHECK(rules.party_turn(spear_case) == ReferencePartyTurn(spear_case));
 
-        auto status_case = party_input(static_cast<bof3::u16>(max_hp));
+        auto status_case = PartyInput(static_cast<bof3::u16>(max_hp));
         status_case.status = 1u;
-        CHECK(rules.party_turn(status_case) == reference_party_turn(status_case));
+        CHECK(rules.party_turn(status_case) == ReferencePartyTurn(status_case));
     }
 
     const struct {
         RoundEnd::PartyTurnInput input;
         bof3::i16 expected;
     } cases[] = {
-        {party_input(100u), 0},
+        {PartyInput(100u), 0},
         {[] {
-             auto in = party_input(100u);
+             auto in = PartyInput(100u);
              in.formation = 5u;
              in.character_id = 6u;
              in.armor = 31u;
@@ -285,7 +285,7 @@ TEST_CASE("RoundEnd party turn damage matches pinned drain, gear and status rule
          }(),
          -8},
         {[] {
-             auto in = party_input(0u);
+             auto in = PartyInput(0u);
              in.weapon = 82u;
              in.hp = 0u;
              return in;
@@ -311,7 +311,7 @@ TEST_CASE("RoundEnd enemy turn drain and follow-up flags match the native hook p
          std::array<bof3::u32, 11>{0u, 1u, 2u, 99u, 100u, 101u, 1000u, 32767u, 32768u, 65534u, 65535u}) {
         for (bof3::u32 status = 0u; status <= 0xFFFFu; ++status) {
             const RoundEnd::EnemyTurnInput input{static_cast<bof3::u16>(status), static_cast<bof3::u16>(max_hp)};
-            CHECK(rules.enemy_turn(input) == reference_enemy_turn(input));
+            CHECK(rules.enemy_turn(input) == ReferenceEnemyTurn(input));
         }
     }
 
@@ -361,7 +361,7 @@ TEST_CASE("RoundEnd callbacks are independently replaceable and validate null") 
     custom.turn_followup = [](bof3::i64 hp_change, bof3::i64 ap_change) noexcept -> RoundEnd::FollowUp {
         return {static_cast<bof3::u8>(hp_change), static_cast<bof3::u8>(ap_change), 7u, 8u, 9u};
     };
-    REQUIRE(custom.valid());
+    REQUIRE(custom.Valid());
 
     CHECK(custom.status_applies(false, 0u, 0u));
     const auto recovery = custom.recover_status(0xFFFFu, 1u, 0x00FFu, true);
@@ -374,7 +374,7 @@ TEST_CASE("RoundEnd callbacks are independently replaceable and validate null") 
     const auto poison = custom.poison_followup();
     CHECK(poison.mode == 1u);
     CHECK(poison.target_flags == 5u);
-    CHECK(custom.party_turn(party_input(7u)).hp_change == 0);
+    CHECK(custom.party_turn(PartyInput(7u)).hp_change == 0);
     CHECK(custom.enemy_turn({9u, 4u}).hp_change == 9);
     CHECK_FALSE(custom.turn_active(1, 0));
     CHECK(custom.turn_active(0, 1));
@@ -391,30 +391,30 @@ TEST_CASE("RoundEnd callbacks are independently replaceable and validate null") 
 
     RoundEnd missing{};
     missing.status_applies = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.status_applies = defaults.status_applies;
     missing.recover_status = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.recover_status = defaults.recover_status;
     missing.recovery_message = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.recovery_message = defaults.recovery_message;
     missing.poison_followup = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.poison_followup = defaults.poison_followup;
     missing.party_turn = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.party_turn = defaults.party_turn;
     missing.enemy_turn = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.enemy_turn = defaults.enemy_turn;
     missing.turn_active = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.turn_active = defaults.turn_active;
     missing.turn_followup = nullptr;
-    CHECK_FALSE(missing.valid());
+    CHECK_FALSE(missing.Valid());
     missing.turn_followup = defaults.turn_followup;
-    CHECK(missing.valid());
+    CHECK(missing.Valid());
 }
 
 } // namespace

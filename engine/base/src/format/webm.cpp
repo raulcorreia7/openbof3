@@ -15,11 +15,11 @@ namespace core::detail {
 
 namespace {
 
-inline u8 clamp_u8(i32 v) noexcept {
+inline u8 ClampU8(i32 v) noexcept {
     return static_cast<u8>(std::clamp(v, 0, 255));
 }
 
-void dav1d_picture_to_rgba(const Dav1dPicture& pic, std::vector<byte>& out_rgba) {
+void Dav1dPictureToRgba(const Dav1dPicture& pic, std::vector<byte>& out_rgba) {
     const auto w = static_cast<usize>(pic.p.w);
     const auto h = static_cast<usize>(pic.p.h);
     out_rgba.resize(w * h * 4u);
@@ -44,24 +44,24 @@ void dav1d_picture_to_rgba(const Dav1dPicture& pic, std::vector<byte>& out_rgba)
         return static_cast<i32>(row[x] >> shift);
     };
 
-    for (usize y = 0; y < h; ++y) {
-        const usize cy = sub_y ? (y >> 1u) : y;
+    for (usize row = 0; row < h; ++row) {
+        const usize cy = sub_y ? (row >> 1u) : row;
         for (usize x = 0; x < w; ++x) {
             const usize cx = sub_x ? (x >> 1u) : x;
-            const i32 Y = sample_plane(y_plane, y_stride, x, y) - 16;
-            const i32 U = mono ? 0 : (sample_plane(u_plane, uv_stride, cx, cy) - 128);
-            const i32 V = mono ? 0 : (sample_plane(v_plane, uv_stride, cx, cy) - 128);
+            const i32 y = sample_plane(y_plane, y_stride, x, row) - 16;
+            const i32 u = mono ? 0 : (sample_plane(u_plane, uv_stride, cx, cy) - 128);
+            const i32 v = mono ? 0 : (sample_plane(v_plane, uv_stride, cx, cy) - 128);
 
             // BT.709 integer approximation
-            const i32 c = 298 * Y;
-            const i32 r = (c + 459 * V + 128) >> 8;
-            const i32 g = (c - 55 * U - 136 * V + 128) >> 8;
-            const i32 b = (c + 541 * U + 128) >> 8;
+            const i32 c = 298 * y;
+            const i32 r = (c + 459 * v + 128) >> 8;
+            const i32 g = (c - 55 * u - 136 * v + 128) >> 8;
+            const i32 b = (c + 541 * u + 128) >> 8;
 
-            const usize dst = (y * w + x) * 4u;
-            out_rgba[dst + 0u] = static_cast<byte>(clamp_u8(r));
-            out_rgba[dst + 1u] = static_cast<byte>(clamp_u8(g));
-            out_rgba[dst + 2u] = static_cast<byte>(clamp_u8(b));
+            const usize dst = (row * w + x) * 4u;
+            out_rgba[dst + 0u] = static_cast<byte>(ClampU8(r));
+            out_rgba[dst + 1u] = static_cast<byte>(ClampU8(g));
+            out_rgba[dst + 2u] = static_cast<byte>(ClampU8(b));
             out_rgba[dst + 3u] = byte{255};
         }
     }
@@ -70,98 +70,98 @@ void dav1d_picture_to_rgba(const Dav1dPicture& pic, std::vector<byte>& out_rgba)
 class WebmAv1MovieSource final : public core::IMovieSource {
 public:
     WebmAv1MovieSource(std::vector<byte> raw_bytes, WebmParsed parsed, Dav1dContext* dav1d, OpusDecoder* opus) noexcept
-        : bytes_(std::move(raw_bytes)), parsed_(std::move(parsed)), dav1d_(dav1d), opus_(opus) {}
+        : m_bytes(std::move(raw_bytes)), m_parsed(std::move(parsed)), m_dav1d(dav1d), m_opus(opus) {}
 
     ~WebmAv1MovieSource() override {
-        if (dav1d_ != nullptr) {
-            dav1d_close(&dav1d_);
+        if (m_dav1d != nullptr) {
+            dav1d_close(&m_dav1d);
         }
-        if (opus_ != nullptr) {
-            opus_decoder_destroy(opus_);
-            opus_ = nullptr;
+        if (m_opus != nullptr) {
+            opus_decoder_destroy(m_opus);
+            m_opus = nullptr;
         }
     }
 
-    [[nodiscard]] core::MovieCodec codec() const noexcept override { return core::MovieCodec::Av1Webm; }
-    [[nodiscard]] u32 width() const noexcept override { return parsed_.width; }
-    [[nodiscard]] u32 height() const noexcept override { return parsed_.height; }
-    [[nodiscard]] f64 framerate() const noexcept override { return parsed_.framerate; }
-    [[nodiscard]] u32 audio_sample_rate() const noexcept override { return parsed_.has_opus ? 48000u : 0u; }
-    [[nodiscard]] u32 audio_channels() const noexcept override {
-        return parsed_.has_opus ? parsed_.audio_channels : 0u;
+    [[nodiscard]] core::MovieCodec Codec() const noexcept override { return core::MovieCodec::Av1Webm; }
+    [[nodiscard]] u32 Width() const noexcept override { return m_parsed.width; }
+    [[nodiscard]] u32 Height() const noexcept override { return m_parsed.height; }
+    [[nodiscard]] f64 Framerate() const noexcept override { return m_parsed.framerate; }
+    [[nodiscard]] u32 AudioSampleRate() const noexcept override { return m_parsed.has_opus ? 48000u : 0u; }
+    [[nodiscard]] u32 AudioChannels() const noexcept override {
+        return m_parsed.has_opus ? m_parsed.audio_channels : 0u;
     }
-    [[nodiscard]] bool has_ended() const noexcept override { return video_ended_; }
+    [[nodiscard]] bool HasEnded() const noexcept override { return m_video_ended; }
 
-    [[nodiscard]] bool decode_next_frame_rgba(std::vector<byte>& out_rgba) override {
-        if (dav1d_ == nullptr || video_ended_) return false;
+    [[nodiscard]] bool DecodeNextFrameRgba(std::vector<byte>& out_rgba) override {
+        if (m_dav1d == nullptr || m_video_ended) return false;
         while (true) {
             Dav1dPicture pic{};
-            const int got = dav1d_get_picture(dav1d_, &pic);
+            const int got = dav1d_get_picture(m_dav1d, &pic);
             if (got == 0) {
-                parsed_.width = static_cast<u32>(pic.p.w);
-                parsed_.height = static_cast<u32>(pic.p.h);
-                dav1d_picture_to_rgba(pic, out_rgba);
+                m_parsed.width = static_cast<u32>(pic.p.w);
+                m_parsed.height = static_cast<u32>(pic.p.h);
+                Dav1dPictureToRgba(pic, out_rgba);
                 dav1d_picture_unref(&pic);
                 return true;
             }
-            if (got != DAV1D_ERR(EAGAIN) || video_index_ >= parsed_.video_packets.size()) {
-                video_ended_ = true;
+            if (got != DAV1D_ERR(EAGAIN) || m_video_index >= m_parsed.video_packets.size()) {
+                m_video_ended = true;
                 return false;
             }
 
-            const WebmPacket pkt = parsed_.video_packets[video_index_++];
+            const WebmPacket pkt = m_parsed.video_packets[m_video_index++];
             Dav1dData ddata{};
             u8* dst = dav1d_data_create(&ddata, pkt.size);
             if (dst == nullptr) {
-                video_ended_ = true;
+                m_video_ended = true;
                 return false;
             }
-            std::memcpy(dst, bytes_.data() + pkt.offset, pkt.size);
+            std::memcpy(dst, m_bytes.data() + pkt.offset, pkt.size);
 
             int rc = 0;
             do {
-                rc = dav1d_send_data(dav1d_, &ddata);
+                rc = dav1d_send_data(m_dav1d, &ddata);
             } while (rc == DAV1D_ERR(EAGAIN));
             if (rc < 0) {
                 dav1d_data_unref(&ddata);
-                video_ended_ = true;
+                m_video_ended = true;
                 return false;
             }
         }
     }
 
-    [[nodiscard]] bool decode_next_audio_pcm(std::vector<f32>& out_interleaved) override {
+    [[nodiscard]] bool DecodeNextAudioPcm(std::vector<f32>& out_interleaved) override {
         out_interleaved.clear();
-        if (opus_ == nullptr || audio_index_ >= parsed_.audio_packets.size()) return false;
-        const WebmPacket pkt = parsed_.audio_packets[audio_index_++];
+        if (m_opus == nullptr || m_audio_index >= m_parsed.audio_packets.size()) return false;
+        const WebmPacket pkt = m_parsed.audio_packets[m_audio_index++];
         constexpr int kMaxOpusFrame = 5760; // 120ms @ 48 kHz
-        out_interleaved.resize(static_cast<usize>(kMaxOpusFrame) * parsed_.audio_channels);
+        out_interleaved.resize(static_cast<usize>(kMaxOpusFrame) * m_parsed.audio_channels);
         const int decoded =
-            opus_decode_float(opus_, reinterpret_cast<const unsigned char*>(bytes_.data() + pkt.offset),
+            opus_decode_float(m_opus, reinterpret_cast<const unsigned char*>(m_bytes.data() + pkt.offset),
                               static_cast<opus_int32>(pkt.size), out_interleaved.data(), kMaxOpusFrame, 0);
         if (decoded < 0) {
             out_interleaved.clear();
             return false;
         }
-        out_interleaved.resize(static_cast<usize>(decoded) * parsed_.audio_channels);
+        out_interleaved.resize(static_cast<usize>(decoded) * m_parsed.audio_channels);
         return true;
     }
 
 private:
-    std::vector<byte> bytes_;
-    WebmParsed parsed_;
-    Dav1dContext* dav1d_ = nullptr;
-    OpusDecoder* opus_ = nullptr;
-    usize video_index_ = 0;
-    usize audio_index_ = 0;
-    bool video_ended_ = false;
+    std::vector<byte> m_bytes;
+    WebmParsed m_parsed;
+    Dav1dContext* m_dav1d = nullptr;
+    OpusDecoder* m_opus = nullptr;
+    usize m_video_index = 0;
+    usize m_audio_index = 0;
+    bool m_video_ended = false;
 };
 
 } // namespace
 
-Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan raw) {
+Expected<AssetPayload, AssetError> DecodeWebmContainer(ByteSpan raw) {
     WebmParsed parsed{};
-    if (!parse_webm_container(raw, parsed)) {
+    if (!ParseWebmContainer(raw, parsed)) {
         return std::unexpected(AssetError::DecodeFailed);
     }
     AssetPayload out{};
@@ -170,9 +170,9 @@ Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan raw) {
     return out;
 }
 
-Expected<std::unique_ptr<core::IMovieSource>, AssetError> open_webm_impl(std::vector<byte> owned) {
+Expected<std::unique_ptr<core::IMovieSource>, AssetError> OpenWebmImpl(std::vector<byte> owned) {
     WebmParsed parsed{};
-    if (!parse_webm_container(ByteSpan{owned}, parsed)) {
+    if (!ParseWebmContainer(ByteSpan{owned}, parsed)) {
         return std::unexpected(AssetError::DecodeFailed);
     }
 
@@ -201,12 +201,12 @@ Expected<std::unique_ptr<core::IMovieSource>, AssetError> open_webm_impl(std::ve
 
 namespace core {
 
-Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(ByteSpan bytes) {
-    return core::detail::open_webm_impl(std::vector<byte>(bytes.begin(), bytes.end()));
+Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(ByteSpan bytes) {
+    return core::detail::OpenWebmImpl(std::vector<byte>(bytes.begin(), bytes.end()));
 }
 
-Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(std::vector<byte> owned_bytes) {
-    return core::detail::open_webm_impl(std::move(owned_bytes));
+Expected<std::unique_ptr<IMovieSource>, AssetError> OpenMovie(std::vector<byte> owned_bytes) {
+    return core::detail::OpenWebmImpl(std::move(owned_bytes));
 }
 
 } // namespace core

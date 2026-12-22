@@ -43,71 +43,71 @@ public:
     MemoryContext& operator=(const MemoryContext&) = delete;
 
     // Tier-2 thread-local scratch (zero aliasing with caller-supplied conflict arenas).
-    [[nodiscard]] static ScratchGuard scratch(Span<const VirtualArena*> conflicts = {}) {
-        return acquire_scratch(conflicts);
+    [[nodiscard]] static ScratchGuard Scratch(Span<const VirtualArena*> conflicts = {}) {
+        return AcquireScratch(conflicts);
     }
 
     // Tier-3 ping-pong frame arena lifecycle.
-    void begin_frame(bool decommit_excess = false) noexcept;
+    void BeginFrame(bool decommit_excess = false) noexcept;
 
-    [[nodiscard]] void* frame_alloc(usize size, usize alignment = kDefaultAlign) noexcept {
-        return frame_arena_.current().alloc_bytes(size, alignment);
+    [[nodiscard]] void* FrameAlloc(usize size, usize alignment = kDefaultAlign) noexcept {
+        return m_frame_arena.Current().AllocBytes(size, alignment);
     }
 
     template <class T>
         requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* frame_alloc_typed(usize count = 1) noexcept {
-        return frame_arena_.current().alloc<T>(count);
+    [[nodiscard]] T* FrameAllocTyped(usize count = 1) noexcept {
+        return m_frame_arena.Current().Alloc<T>(count);
     }
 
-    [[nodiscard]] FrameArena& frame_arena() noexcept { return frame_arena_; }
-    [[nodiscard]] const FrameArena& frame_arena() const noexcept { return frame_arena_; }
+    [[nodiscard]] core::FrameArena& FrameBuffers() noexcept { return m_frame_arena; }
+    [[nodiscard]] const core::FrameArena& FrameBuffers() const noexcept { return m_frame_arena; }
 
     // Tier-4a scene/area arena lifecycle.
-    [[nodiscard]] void* scene_alloc(usize size, usize alignment = kDefaultAlign) noexcept {
-        return scene_arena_.alloc_bytes(size, alignment);
+    [[nodiscard]] void* SceneAlloc(usize size, usize alignment = kDefaultAlign) noexcept {
+        return m_scene_arena.AllocBytes(size, alignment);
     }
 
     template <class T>
         requires std::is_trivially_destructible_v<T>
-    [[nodiscard]] T* scene_alloc_typed(usize count = 1) noexcept {
-        return scene_arena_.alloc<T>(count);
+    [[nodiscard]] T* SceneAllocTyped(usize count = 1) noexcept {
+        return m_scene_arena.Alloc<T>(count);
     }
 
-    void reset_scene(bool decommit_excess = true) noexcept;
+    void ResetScene(bool decommit_excess = true) noexcept;
 
-    [[nodiscard]] AreaArena& scene_arena() noexcept { return scene_arena_; }
-    [[nodiscard]] const AreaArena& scene_arena() const noexcept { return scene_arena_; }
-    [[nodiscard]] u64 scene_generation() const noexcept { return scene_generation_; }
+    [[nodiscard]] AreaArena& SceneArena() noexcept { return m_scene_arena; }
+    [[nodiscard]] const AreaArena& SceneArena() const noexcept { return m_scene_arena; }
+    [[nodiscard]] u64 SceneGeneration() const noexcept { return m_scene_generation; }
 
     // Call tlsf_pool() before a time-critical loop. Staging worlds that never
     // use TLSF still report the full usable capacity without touching its pages.
-    [[nodiscard]] void* tlsf_alloc(usize size, usize alignment = kDefaultAlign) noexcept {
-        return tlsf_pool().alloc(size, alignment);
+    [[nodiscard]] void* TlsfAlloc(usize size, usize alignment = kDefaultAlign) noexcept {
+        return TlsfPool().Alloc(size, alignment);
     }
 
-    void tlsf_free(void* ptr) noexcept { tlsf_pool_.free(ptr); }
+    void TlsfFree(void* ptr) noexcept { m_tlsf_pool.Free(ptr); }
 
-    [[nodiscard]] TLSFPool& tlsf_pool() noexcept {
-        if (tlsf_pool_.base_ == nullptr) tlsf_pool_.initialize();
-        return tlsf_pool_;
+    [[nodiscard]] TLSFPool& TlsfPool() noexcept {
+        if (m_tlsf_pool.m_base == nullptr) m_tlsf_pool.Initialize();
+        return m_tlsf_pool;
     }
-    [[nodiscard]] const TLSFPool& tlsf_pool() const noexcept { return tlsf_pool_; }
+    [[nodiscard]] const TLSFPool& TlsfPool() const noexcept { return m_tlsf_pool; }
 
     // Tier-5 aligned engine heap boundary.
-    [[nodiscard]] static void* heap_alloc(usize size, usize alignment = kDefaultAlign) noexcept {
-        return engine_alloc(size, alignment);
+    [[nodiscard]] static void* HeapAlloc(usize size, usize alignment = kDefaultAlign) noexcept {
+        return EngineAlloc(size, alignment);
     }
 
-    static void heap_free(void* ptr) noexcept { engine_free(ptr); }
+    static void HeapFree(void* ptr) noexcept { EngineFree(ptr); }
 
-    [[nodiscard]] MemoryTelemetry telemetry() const noexcept;
+    [[nodiscard]] MemoryTelemetry Telemetry() const noexcept;
 
 private:
-    FrameArena frame_arena_;
-    AreaArena scene_arena_;
-    TLSFPool tlsf_pool_;
-    u64 scene_generation_ = 0;
+    FrameArena m_frame_arena;
+    AreaArena m_scene_arena;
+    TLSFPool m_tlsf_pool;
+    u64 m_scene_generation = 0;
 };
 
 } // namespace core

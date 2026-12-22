@@ -14,12 +14,12 @@ using namespace core;
 TEST_CASE("nav_anim_test: configured navigation backend builds a mesh and finds a path") {
     sim::NavMesh nav;
 #ifdef ENGINE_HAS_RECAST
-    CHECK(core::StrView(sim::NavMesh::backend_name()) == "recast+detour");
+    CHECK(core::StrView(sim::NavMesh::BackendName()) == "recast+detour");
 #else
     CHECK(core::StrView(sim::NavMesh::backend_name()) == "fallback");
 #endif
-    CHECK_FALSE(nav.valid());
-    CHECK_FALSE(nav.find_path({}, {}).found);
+    CHECK_FALSE(nav.Valid());
+    CHECK_FALSE(nav.FindPath({}, {}).found);
 
     // 20m x 20m flat walkable floor quad (CCW upward facing normal +Y)
     const std::array<Vec3, 4> verts = {{
@@ -30,14 +30,14 @@ TEST_CASE("nav_anim_test: configured navigation backend builds a mesh and finds 
     }};
     const std::array<u32, 6> indices = {0, 1, 2, 0, 2, 3};
 
-    REQUIRE(nav.build_from_triangles(verts, indices));
-    REQUIRE(nav.valid());
+    REQUIRE(nav.BuildFromTriangles(verts, indices));
+    REQUIRE(nav.Valid());
 
-    const auto nearest = nav.find_nearest_point({0.0f, 1.0f, 0.0f});
+    const auto nearest = nav.FindNearestPoint({0.0f, 1.0f, 0.0f});
     REQUIRE(nearest.has_value());
     CHECK(std::abs(nearest->y) < 0.5f);
 
-    const auto path = nav.find_path({-6.0f, 0.0f, -6.0f}, {6.0f, 0.0f, 6.0f});
+    const auto path = nav.FindPath({-6.0f, 0.0f, -6.0f}, {6.0f, 0.0f, 6.0f});
     REQUIRE(path.found);
     REQUIRE(path.waypoints.size() >= 2u);
     CHECK(path.waypoints.front().x < -5.0f);
@@ -66,18 +66,18 @@ TEST_CASE("nav_anim_test: skeletal_animation_sample_blend_and_hierarchy") {
     clip.tracks.push_back(std::move(root_track));
 
     anim::PoseBuffer pose_mid{};
-    anim::sample_clip(skel, clip, 0.5f, true, pose_mid);
+    anim::SampleClip(skel, clip, 0.5f, true, pose_mid);
     REQUIRE(pose_mid.local_transforms.size() == 2u);
     CHECK(std::abs(pose_mid.local_transforms[0].translation.x - 2.0f) < 1e-4f);
 
     anim::PoseBuffer pose_end{};
-    anim::sample_clip(skel, clip, 1.0f, false, pose_end);
+    anim::SampleClip(skel, clip, 1.0f, false, pose_end);
     anim::PoseBuffer blended{};
-    anim::blend_poses(pose_mid, pose_end, 0.5f, blended);
+    anim::BlendPoses(pose_mid, pose_end, 0.5f, blended);
     CHECK(std::abs(blended.local_transforms[0].translation.x - 3.0f) < 1e-4f);
 
     std::vector<Mat4> mats;
-    anim::compute_model_matrices(skel, blended, mats);
+    anim::ComputeModelMatrices(skel, blended, mats);
     REQUIRE(mats.size() == 2u);
     // Child inherits root X=3.0 plus its own Y=1.0
     CHECK(std::abs(mats[1][3][0] - 3.0f) < 1e-4f);
@@ -129,12 +129,12 @@ TEST_CASE("nav_anim_test: find_path grows polygon and waypoint buffers beyond 25
     cfg.agent_radius = 0.25f;
 
     sim::NavMesh nav;
-    REQUIRE(nav.build_from_triangles(verts, indices, cfg));
-    REQUIRE(nav.valid());
+    REQUIRE(nav.BuildFromTriangles(verts, indices, cfg));
+    REQUIRE(nav.Valid());
 
     const Vec3 start{1.0f, 0.0f, 1.0f};
     const Vec3 goal{1.0f, 0.0f, static_cast<f32>(kRows - 1u) * kPitch + 1.0f};
-    const auto path = nav.find_path(start, goal, {1.0f, 2.0f, 1.0f});
+    const auto path = nav.FindPath(start, goal, {1.0f, 2.0f, 1.0f});
     REQUIRE(path.found);
     CHECK(path.waypoints.size() > 256u);
     const Vec3& last = path.waypoints.back();

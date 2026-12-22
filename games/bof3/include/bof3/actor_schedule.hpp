@@ -74,9 +74,9 @@ struct ActorSchedule {
     bool (*blocked)(Gate, bool) noexcept = [](Gate, bool busy) noexcept { return busy; };
     u32 (*delay)(u32) noexcept = [](u32 ticks) noexcept { return ticks; };
 
-    [[nodiscard]] bool valid() const noexcept { return matches && blocked && delay; }
+    [[nodiscard]] bool Valid() const noexcept { return matches && blocked && delay; }
 
-    template <class Stream> [[nodiscard]] u32 run(Stream& stream, u32 facing) const {
+    template <class Stream> [[nodiscard]] u32 Run(Stream& stream, u32 facing) const {
         while (advance(stream, facing)) {
         }
         const Action action = stream.issue();
@@ -111,7 +111,7 @@ struct ActorSchedule {
     }
 
 private:
-    template <class Stream> bool advance(Stream& stream, u32& facing) const {
+    template <class Stream> bool Advance(Stream& stream, u32& facing) const {
         const Instruction op = stream.read();
         if (const auto* jump = std::get_if<Jump>(&op)) {
             stream.shift(jump->offset);

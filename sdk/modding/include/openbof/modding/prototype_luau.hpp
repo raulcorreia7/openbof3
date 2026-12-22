@@ -13,11 +13,11 @@ namespace openbof::modding {
 
 // Bridges Factorio Stage 1 Luau PrototypeDb records into this validated registry.
 // A synchronized import applies removals and preserves unchanged TOML values and provenance.
-[[nodiscard]] Expected<usize, std::vector<ValidationIssue>> import_from_luau_db(PrototypeRegistry& registry,
-                                                                                const sim::PrototypeDb& db,
-                                                                                StrView default_mod_id = "luau",
-                                                                                bool synchronize = false);
+[[nodiscard]] Expected<usize, std::vector<ValidationIssue>> ImportFromLuauDb(PrototypeRegistry& registry,
+                                                                             const sim::PrototypeDb& db,
+                                                                             StrView default_mod_id = "luau",
+                                                                             bool synchronize = false);
 
-void export_to_luau_db(const PrototypeRegistry& registry, sim::PrototypeDb& db);
+void ExportToLuauDb(const PrototypeRegistry& registry, sim::PrototypeDb& db);
 
 } // namespace openbof::modding

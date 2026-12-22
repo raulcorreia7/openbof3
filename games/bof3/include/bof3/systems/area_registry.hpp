@@ -88,47 +88,47 @@ using MagicHookFn = std::function<void(entt::registry&, MagicId, entt::entity)>;
 
 class DomainRegistry {
 public:
-    void register_area(AreaEntry entry);
-    void register_chapter(ChapterEntry entry);
-    void register_boss(BossEntry entry);
-    void register_magic(MagicEntry entry);
-    void register_commu(CommuEntry entry);
+    void RegisterArea(AreaEntry entry);
+    void RegisterChapter(ChapterEntry entry);
+    void RegisterBoss(BossEntry entry);
+    void RegisterMagic(MagicEntry entry);
+    void RegisterCommu(CommuEntry entry);
 
-    [[nodiscard]] const AreaEntry* find_area(StrView key) const noexcept;
-    [[nodiscard]] const AreaEntry* find_area(AreaId id) const noexcept;
-    [[nodiscard]] const ChapterEntry* find_chapter(StrView key) const noexcept;
-    [[nodiscard]] const BossEntry* find_boss(StrView key) const noexcept;
-    [[nodiscard]] const MagicEntry* find_magic(StrView key) const noexcept;
-    [[nodiscard]] const CommuEntry* find_commu(StrView key) const noexcept;
+    [[nodiscard]] const AreaEntry* FindArea(StrView key) const noexcept;
+    [[nodiscard]] const AreaEntry* FindArea(AreaId id) const noexcept;
+    [[nodiscard]] const ChapterEntry* FindChapter(StrView key) const noexcept;
+    [[nodiscard]] const BossEntry* FindBoss(StrView key) const noexcept;
+    [[nodiscard]] const MagicEntry* FindMagic(StrView key) const noexcept;
+    [[nodiscard]] const CommuEntry* FindCommu(StrView key) const noexcept;
 
-    void bind_area_hook(AreaId id, AreaHookFn hook);
-    void bind_chapter_hook(ChapterId id, ChapterHookFn hook);
-    void bind_boss_hook(BossId id, BossHookFn hook);
-    void bind_magic_hook(MagicId id, MagicHookFn hook);
+    void BindAreaHook(AreaId id, AreaHookFn hook);
+    void BindChapterHook(ChapterId id, ChapterHookFn hook);
+    void BindBossHook(BossId id, BossHookFn hook);
+    void BindMagicHook(MagicId id, MagicHookFn hook);
 
-    usize dispatch_area_enter(entt::registry& reg, AreaId id) const;
-    usize dispatch_chapter_start(entt::registry& reg, ChapterId id) const;
-    usize dispatch_boss_spawn(entt::registry& reg, BossId id, entt::entity boss) const;
-    usize dispatch_magic_cast(entt::registry& reg, MagicId id, entt::entity caster) const;
+    usize DispatchAreaEnter(entt::registry& reg, AreaId id) const;
+    usize DispatchChapterStart(entt::registry& reg, ChapterId id) const;
+    usize DispatchBossSpawn(entt::registry& reg, BossId id, entt::entity boss) const;
+    usize DispatchMagicCast(entt::registry& reg, MagicId id, entt::entity caster) const;
 
-    [[nodiscard]] usize area_count() const noexcept { return areas_.size(); }
-    [[nodiscard]] usize chapter_count() const noexcept { return chapters_.size(); }
-    [[nodiscard]] usize boss_count() const noexcept { return bosses_.size(); }
-    [[nodiscard]] usize magic_count() const noexcept { return magics_.size(); }
-    [[nodiscard]] usize commu_count() const noexcept { return commus_.size(); }
+    [[nodiscard]] usize AreaCount() const noexcept { return m_areas.size(); }
+    [[nodiscard]] usize ChapterCount() const noexcept { return m_chapters.size(); }
+    [[nodiscard]] usize BossCount() const noexcept { return m_bosses.size(); }
+    [[nodiscard]] usize MagicCount() const noexcept { return m_magics.size(); }
+    [[nodiscard]] usize CommuCount() const noexcept { return m_commus.size(); }
 
 private:
-    StringMap<AreaEntry> areas_;
-    StringMap<ChapterEntry> chapters_;
-    StringMap<BossEntry> bosses_;
-    StringMap<MagicEntry> magics_;
-    StringMap<CommuEntry> commus_;
+    StringMap<AreaEntry> m_areas;
+    StringMap<ChapterEntry> m_chapters;
+    StringMap<BossEntry> m_bosses;
+    StringMap<MagicEntry> m_magics;
+    StringMap<CommuEntry> m_commus;
 
-    ankerl::unordered_dense::map<u64, Str> area_keys_;
-    ankerl::unordered_dense::map<u64, core::SmallVector<AreaHookFn, kInlineHookCapacity>> area_hooks_;
-    ankerl::unordered_dense::map<u64, core::SmallVector<ChapterHookFn, kInlineHookCapacity>> chapter_hooks_;
-    ankerl::unordered_dense::map<u64, core::SmallVector<BossHookFn, kInlineHookCapacity>> boss_hooks_;
-    ankerl::unordered_dense::map<u64, core::SmallVector<MagicHookFn, kInlineHookCapacity>> magic_hooks_;
+    ankerl::unordered_dense::map<u64, Str> m_area_keys;
+    ankerl::unordered_dense::map<u64, core::SmallVector<AreaHookFn, kInlineHookCapacity>> m_area_hooks;
+    ankerl::unordered_dense::map<u64, core::SmallVector<ChapterHookFn, kInlineHookCapacity>> m_chapter_hooks;
+    ankerl::unordered_dense::map<u64, core::SmallVector<BossHookFn, kInlineHookCapacity>> m_boss_hooks;
+    ankerl::unordered_dense::map<u64, core::SmallVector<MagicHookFn, kInlineHookCapacity>> m_magic_hooks;
 };
 
 } // namespace bof3::systems

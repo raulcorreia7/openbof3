@@ -32,7 +32,7 @@ struct Fixture {
     u8 action_lock{};
     bool preemptive{};
 
-    [[nodiscard]] Policy::State state() const noexcept {
+    [[nodiscard]] Policy::State State() const noexcept {
         return {
             std::span<const Policy::Combatant>{party},
             std::span<const Policy::Combatant>{enemies},
@@ -42,7 +42,7 @@ struct Fixture {
         };
     }
 
-    void set_blocked(u8 slot, bool blocked) {
+    void SetBlocked(u8 slot, bool blocked) {
         if (slot < kPartySlots) {
             party[slot].present = !blocked;
             party[slot].status = 0;
@@ -53,7 +53,7 @@ struct Fixture {
     }
 };
 
-bool reference_blocked(const Fixture& fixture, u8 slot) {
+bool ReferenceBlocked(const Fixture& fixture, u8 slot) {
     if (slot < kPartySlots) {
         const auto& member = fixture.party[slot];
         return !member.present || (member.status & kStatusKo) != 0u;
@@ -62,49 +62,49 @@ bool reference_blocked(const Fixture& fixture, u8 slot) {
     return !enemy.present || (enemy.status & kStatusKo) != 0u;
 }
 
-u8 reference_target_next(const Fixture& fixture, u8 start) {
+u8 ReferenceTargetNext(const Fixture& fixture, u8 start) {
     if (start < kPartySlots) {
         for (u8 slot = start; slot < kPartySlots; ++slot) {
-            if (!reference_blocked(fixture, slot)) return slot;
+            if (!ReferenceBlocked(fixture, slot)) return slot;
         }
         for (u8 slot = 0; slot < start; ++slot) {
-            if (!reference_blocked(fixture, slot)) return slot;
+            if (!ReferenceBlocked(fixture, slot)) return slot;
         }
         return kNone;
     }
     for (u8 slot = start; slot < kCombatants; ++slot) {
-        if (!reference_blocked(fixture, slot)) return slot;
+        if (!ReferenceBlocked(fixture, slot)) return slot;
     }
     for (u8 slot = kEnemyBase; slot < start; ++slot) {
-        if (!reference_blocked(fixture, slot)) return slot;
+        if (!ReferenceBlocked(fixture, slot)) return slot;
     }
     return kNone;
 }
 
-u8 reference_target_prev(const Fixture& fixture, u8 slot) {
+u8 ReferenceTargetPrev(const Fixture& fixture, u8 slot) {
     if (slot < kPartySlots) {
         for (i8 index = static_cast<i8>(slot); index >= 0; --index) {
             const auto candidate = static_cast<u8>(index);
-            if (!reference_blocked(fixture, candidate)) return candidate;
+            if (!ReferenceBlocked(fixture, candidate)) return candidate;
         }
         for (i8 index = 2; static_cast<i8>(slot) < index; --index) {
             const auto candidate = static_cast<u8>(index);
-            if (!reference_blocked(fixture, candidate)) return candidate;
+            if (!ReferenceBlocked(fixture, candidate)) return candidate;
         }
         return kNone;
     }
     for (i8 index = static_cast<i8>(slot); index >= 3; --index) {
         const auto candidate = static_cast<u8>(index);
-        if (!reference_blocked(fixture, candidate)) return candidate;
+        if (!ReferenceBlocked(fixture, candidate)) return candidate;
     }
     for (i8 index = 10; static_cast<i8>(slot) < index; --index) {
         const auto candidate = static_cast<u8>(index);
-        if (!reference_blocked(fixture, candidate)) return candidate;
+        if (!ReferenceBlocked(fixture, candidate)) return candidate;
     }
     return kNone;
 }
 
-bool reference_can_command(const Fixture& fixture, u8 slot) {
+bool ReferenceCanCommand(const Fixture& fixture, u8 slot) {
     if (slot < kPartySlots) {
         const auto& member = fixture.party[slot];
         if (!member.present) return false;
@@ -121,7 +121,7 @@ bool reference_can_command(const Fixture& fixture, u8 slot) {
     return fixture.surprise != 1u && fixture.surprise != 3u;
 }
 
-bool reference_can_act(const Fixture& fixture, u8 slot) {
+bool ReferenceCanAct(const Fixture& fixture, u8 slot) {
     if (slot < kPartySlots) {
         const auto& member = fixture.party[slot];
         if (!member.present) return false;
@@ -141,7 +141,7 @@ struct OrderResult {
     u8 count{};
 };
 
-OrderResult reference_build_order(const Fixture& fixture) {
+OrderResult ReferenceBuildOrder(const Fixture& fixture) {
     struct Entry {
         u16 value{};
         u8 index{};
@@ -150,7 +150,7 @@ OrderResult reference_build_order(const Fixture& fixture) {
     u8 n = 0;
     for (u8 i = 0; i < kPartySlots; ++i) {
         if (fixture.preemptive && (fixture.party[i].action_flags & (1u << 15)) == 0u) continue;
-        if (reference_can_command(fixture, i)) {
+        if (ReferenceCanCommand(fixture, i)) {
             entries[n] = {fixture.party[i].agility, i};
             ++n;
         }
@@ -170,15 +170,15 @@ OrderResult reference_build_order(const Fixture& fixture) {
     OrderResult result{};
     result.order.fill(kNone);
     for (u8 i = 0; i < count; ++i) {
-        if (reference_can_command(fixture, entries[i].index)) {
+        if (ReferenceCanCommand(fixture, entries[i].index)) {
             result.order[result.count++] = entries[i].index;
         }
     }
     return result;
 }
 
-Policy::CommandMember reference_next_member(const Fixture& fixture, const std::array<u8, kPartySlots>& order,
-                                            u8 command_count, u8 member_index) {
+Policy::CommandMember ReferenceNextMember(const Fixture& fixture, const std::array<u8, kPartySlots>& order,
+                                          u8 command_count, u8 member_index) {
     u8 count = command_count;
     u8 current = member_index;
     if (count < kPartySlots) {
@@ -196,15 +196,15 @@ Policy::CommandMember reference_next_member(const Fixture& fixture, const std::a
     return {kNone, static_cast<usize>(count), current, true};
 }
 
-void set_blocked(Fixture& fixture, u8 slot, bool blocked) {
-    fixture.set_blocked(slot, blocked);
+void SetBlocked(Fixture& fixture, u8 slot, bool blocked) {
+    fixture.SetBlocked(slot, blocked);
 }
 
 } // namespace
 
 TEST_CASE("BattleSelection exposes pinned masks and validates callbacks") {
     Policy policy{};
-    REQUIRE(policy.valid());
+    REQUIRE(policy.Valid());
 
     CHECK(Policy::kNone == 0xFFu);
     CHECK(Policy::kPartySlots == 3u);
@@ -217,7 +217,7 @@ TEST_CASE("BattleSelection exposes pinned masks and validates callbacks") {
     CHECK(Policy::kCommandBlockingActions == 0x14001u);
 
     policy.next_command_member = nullptr;
-    CHECK_FALSE(policy.valid());
+    CHECK_FALSE(policy.Valid());
 }
 
 TEST_CASE("BattleSelection eligibility matches pinned status, lock and surprise masks") {
@@ -239,10 +239,10 @@ TEST_CASE("BattleSelection eligibility matches pinned status, lock and surprise 
             } else {
                 fixture.enemies[slot - kEnemyBase].status = static_cast<u16>(status);
             }
-            const auto state = fixture.state();
-            CHECK(policy.blocked(state, slot) == reference_blocked(fixture, slot));
-            CHECK(policy.can_command(state, slot) == reference_can_command(fixture, slot));
-            CHECK(policy.can_act(state, slot) == reference_can_act(fixture, slot));
+            const auto state = fixture.State();
+            CHECK(policy.blocked(state, slot) == ReferenceBlocked(fixture, slot));
+            CHECK(policy.can_command(state, slot) == ReferenceCanCommand(fixture, slot));
+            CHECK(policy.can_act(state, slot) == ReferenceCanAct(fixture, slot));
         }
         if (slot < kPartySlots) {
             fixture.party[slot].status = 0;
@@ -265,9 +265,9 @@ TEST_CASE("BattleSelection eligibility matches pinned status, lock and surprise 
                 for (u8 action_lock = 0; action_lock < 3; ++action_lock) {
                     fixture.surprise = surprise;
                     fixture.action_lock = action_lock;
-                    const auto state = fixture.state();
-                    CHECK(policy.can_command(state, slot) == reference_can_command(fixture, slot));
-                    CHECK(policy.can_act(state, slot) == reference_can_act(fixture, slot));
+                    const auto state = fixture.State();
+                    CHECK(policy.can_command(state, slot) == ReferenceCanCommand(fixture, slot));
+                    CHECK(policy.can_act(state, slot) == ReferenceCanAct(fixture, slot));
                 }
             }
         }
@@ -284,11 +284,11 @@ TEST_CASE("BattleSelection eligibility matches pinned status, lock and surprise 
     fixture.enemies[2].present = false;
     fixture.party[0].status = kStatusKo;
     fixture.enemies[2].status = kStatusKo;
-    const auto state = fixture.state();
+    const auto state = fixture.State();
     for (u8 slot = 0; slot < kCombatants; ++slot) {
-        CHECK(policy.blocked(state, slot) == reference_blocked(fixture, slot));
-        CHECK(policy.can_command(state, slot) == reference_can_command(fixture, slot));
-        CHECK(policy.can_act(state, slot) == reference_can_act(fixture, slot));
+        CHECK(policy.blocked(state, slot) == ReferenceBlocked(fixture, slot));
+        CHECK(policy.can_command(state, slot) == ReferenceCanCommand(fixture, slot));
+        CHECK(policy.can_act(state, slot) == ReferenceCanAct(fixture, slot));
     }
 }
 
@@ -298,14 +298,14 @@ TEST_CASE("BattleSelection target cycling matches pinned scans over every blocke
 
     for (u32 mask = 0; mask < (1u << kCombatants); ++mask) {
         for (u8 slot = 0; slot < kCombatants; ++slot) {
-            set_blocked(fixture, slot, ((mask >> slot) & 1u) != 0u);
+            SetBlocked(fixture, slot, ((mask >> slot) & 1u) != 0u);
         }
-        const auto state = fixture.state();
+        const auto state = fixture.State();
         for (u8 start = 0; start < kCombatants; ++start) {
-            CHECK(policy.target_next(state, start, policy) == reference_target_next(fixture, start));
+            CHECK(policy.target_next(state, start, policy) == ReferenceTargetNext(fixture, start));
         }
         for (u8 slot = 0; slot < kCombatants; ++slot) {
-            CHECK(policy.target_prev(state, slot, policy) == reference_target_prev(fixture, slot));
+            CHECK(policy.target_prev(state, slot, policy) == ReferenceTargetPrev(fixture, slot));
         }
     }
 
@@ -318,12 +318,12 @@ TEST_CASE("BattleSelection target cycling matches pinned scans over every blocke
             fixture.enemies[slot - kEnemyBase] = {true, status, 0, 0};
         }
     }
-    const auto state = fixture.state();
+    const auto state = fixture.State();
     for (u8 start = 0; start < kCombatants; ++start) {
-        CHECK(policy.target_next(state, start, policy) == reference_target_next(fixture, start));
+        CHECK(policy.target_next(state, start, policy) == ReferenceTargetNext(fixture, start));
     }
     for (u8 slot = 0; slot < kCombatants; ++slot) {
-        CHECK(policy.target_prev(state, slot, policy) == reference_target_prev(fixture, slot));
+        CHECK(policy.target_prev(state, slot, policy) == ReferenceTargetPrev(fixture, slot));
     }
 }
 
@@ -365,10 +365,10 @@ TEST_CASE("BattleSelection command order matches pinned agility selection and pr
                                 kPartyFlags[static_cast<usize>(slot + action_lock + (preemptive ? 1u : 0u)) %
                                             kPartyFlags.size()];
                         }
-                        const auto expected = reference_build_order(fixture);
+                        const auto expected = ReferenceBuildOrder(fixture);
                         std::array<u8, kPartySlots> order{};
                         order.fill(0xAA);
-                        const auto count = policy.build_command_order(fixture.state(), order, policy);
+                        const auto count = policy.build_command_order(fixture.State(), order, policy);
                         CHECK(count == expected.count);
                         CHECK(order == expected.order);
                     }
@@ -385,7 +385,7 @@ TEST_CASE("BattleSelection command order matches pinned agility selection and pr
     Policy override_policy{};
     override_policy.can_command = [](const Policy::State&, u8 slot) noexcept { return slot == 1u; };
     std::array<u8, kPartySlots> order{};
-    const auto count = override_policy.build_command_order(fixture.state(), order, override_policy);
+    const auto count = override_policy.build_command_order(fixture.State(), order, override_policy);
     CHECK(count == 1u);
     CHECK(order[0] == 1u);
     CHECK(order[1] == kNone);
@@ -427,12 +427,12 @@ TEST_CASE("BattleSelection next command member matches pinned scan and cursor") 
                 for (u8 slot = 0; slot < kPartySlots; ++slot) {
                     fixture.party[slot] = {true, statuses[slot], flags[slot], 0};
                 }
-                const auto state = fixture.state();
+                const auto state = fixture.State();
                 for (u8 command_count = 0; command_count <= 4; ++command_count) {
                     for (u8 member_index : {static_cast<u8>(0), static_cast<u8>(1), static_cast<u8>(2), kNone}) {
                         const auto result =
                             policy.next_command_member(state, order, static_cast<usize>(command_count), member_index);
-                        CHECK(result == reference_next_member(fixture, order, command_count, member_index));
+                        CHECK(result == ReferenceNextMember(fixture, order, command_count, member_index));
                     }
                 }
             }
@@ -443,19 +443,19 @@ TEST_CASE("BattleSelection next command member matches pinned scan and cursor") 
     for (u8 slot = 0; slot < kPartySlots; ++slot) fixture.party[slot] = {true, 0, 0, 0};
     fixture.party[0].status = kStatusConfused;
     const std::array<u8, kPartySlots> order{0, 1, 2};
-    auto result = policy.next_command_member(fixture.state(), order, 0u, 0u);
+    auto result = policy.next_command_member(fixture.State(), order, 0u, 0u);
     CHECK(result.member == 1u);
     CHECK(result.count == 1u);
     CHECK(result.member_index == 1u);
     CHECK_FALSE(result.finished);
-    result = policy.next_command_member(fixture.state(), order, 1u, 1u);
+    result = policy.next_command_member(fixture.State(), order, 1u, 1u);
     CHECK(result.member == 1u);
     CHECK(result.count == 1u);
     CHECK(result.member_index == 1u);
     CHECK_FALSE(result.finished);
     fixture.party[1].status = kStatusConfused;
     fixture.party[2].status = kStatusConfused;
-    result = policy.next_command_member(fixture.state(), order, 1u, 1u);
+    result = policy.next_command_member(fixture.State(), order, 1u, 1u);
     CHECK(result.member == kNone);
     CHECK(result.count == 3u);
     CHECK(result.member_index == 2u);
@@ -465,14 +465,14 @@ TEST_CASE("BattleSelection next command member matches pinned scan and cursor") 
 TEST_CASE("BattleSelection overrides drive dependent rules and tolerate missing slots") {
     Policy policy{};
     Fixture fixture{};
-    for (u8 slot = 0; slot < kCombatants; ++slot) set_blocked(fixture, slot, false);
-    set_blocked(fixture, 4, true);
+    for (u8 slot = 0; slot < kCombatants; ++slot) SetBlocked(fixture, slot, false);
+    SetBlocked(fixture, 4, true);
 
     Policy only_slot_four{};
     only_slot_four.blocked = [](const Policy::State&, u8 slot) noexcept { return slot != 4u; };
-    CHECK(only_slot_four.target_next(fixture.state(), 0u, only_slot_four) == kNone);
-    CHECK(only_slot_four.target_next(fixture.state(), 3u, only_slot_four) == 4u);
-    CHECK(only_slot_four.target_prev(fixture.state(), 10u, only_slot_four) == 4u);
+    CHECK(only_slot_four.target_next(fixture.State(), 0u, only_slot_four) == kNone);
+    CHECK(only_slot_four.target_next(fixture.State(), 3u, only_slot_four) == 4u);
+    CHECK(only_slot_four.target_prev(fixture.State(), 10u, only_slot_four) == 4u);
 
     Fixture short_fixture{};
     Policy::State short_state{};

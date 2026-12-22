@@ -24,7 +24,7 @@ using namespace ecs_churn_test;
 
 TEST_CASE("ecs_churn: owning groups and sparse tags on 100k entities") {
     SimWorld world;
-    auto& reg = world.registry();
+    auto& reg = world.Registry();
 
     constexpr usize kEntityCount = 100'000;
     std::vector<entt::entity> entities(kEntityCount);

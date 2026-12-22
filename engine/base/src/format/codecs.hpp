@@ -4,16 +4,16 @@
 
 namespace core::detail {
 
-[[nodiscard]] bool has_png_signature(ByteSpan raw) noexcept;
+[[nodiscard]] bool HasPngSignature(ByteSpan raw) noexcept;
 
-[[nodiscard]] Expected<AssetPayload, AssetError> decode_png(ByteSpan raw);
-[[nodiscard]] Expected<AssetPayload, AssetError> decode_image_payload(StrID fmt, ByteSpan raw,
-                                                                      const ImageDecodeLimits& limits = {});
-[[nodiscard]] Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw);
-[[nodiscard]] Expected<AssetPayload, AssetError> decode_gltf(ByteSpan raw);
-[[nodiscard]] Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan raw);
-[[nodiscard]] Expected<AssetPayload, AssetError> decode_markdown(StrID format, ByteSpan raw,
-                                                                 const MarkdownOptions& options = {});
-[[nodiscard]] Expected<std::unique_ptr<core::IMovieSource>, AssetError> open_webm_impl(std::vector<byte> owned);
+[[nodiscard]] Expected<AssetPayload, AssetError> DecodePng(ByteSpan raw);
+[[nodiscard]] Expected<AssetPayload, AssetError> DecodeImagePayload(StrID fmt, ByteSpan raw,
+                                                                    const ImageDecodeLimits& limits = {});
+[[nodiscard]] Expected<AssetPayload, AssetError> DecodeKtx2(ByteSpan raw);
+[[nodiscard]] Expected<AssetPayload, AssetError> DecodeGltf(ByteSpan raw);
+[[nodiscard]] Expected<AssetPayload, AssetError> DecodeWebmContainer(ByteSpan raw);
+[[nodiscard]] Expected<AssetPayload, AssetError> DecodeMarkdown(StrID format, ByteSpan raw,
+                                                                const MarkdownOptions& options = {});
+[[nodiscard]] Expected<std::unique_ptr<core::IMovieSource>, AssetError> OpenWebmImpl(std::vector<byte> owned);
 
 } // namespace core::detail

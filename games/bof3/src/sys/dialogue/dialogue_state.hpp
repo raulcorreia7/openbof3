@@ -39,46 +39,46 @@ public:
 
     // Scheduled registration. Numeric addresses are rejected here; existing
     // named values keep their state.
-    bool register_flag(std::string_view key);
-    bool register_variable(std::string_view key);
-    void register_story(const DialogueStory& story);
+    bool RegisterFlag(std::string_view key);
+    bool RegisterVariable(std::string_view key);
+    void RegisterStory(const DialogueStory& story);
 
     // Text resolution is borrowed for context() calls; user must outlive the runner.
-    void set_text_resolver(DialogueContext::ResolveText resolver, void* user = nullptr) noexcept;
+    void SetTextResolver(DialogueContext::ResolveText resolver, void* user = nullptr) noexcept;
     // The returned callbacks borrow this per-world object; it must outlive the
     // runner that receives the context.
-    [[nodiscard]] DialogueContext context(std::string_view locale = {}) noexcept;
+    [[nodiscard]] DialogueContext Context(std::string_view locale = {}) noexcept;
 
-    [[nodiscard]] bool read_flag(std::string_view key, bool& out) const noexcept;
-    [[nodiscard]] bool read_variable(std::string_view key, i64& out) const noexcept;
-    [[nodiscard]] bool read_chapter(i64& out) const noexcept;
+    [[nodiscard]] bool ReadFlag(std::string_view key, bool& out) const noexcept;
+    [[nodiscard]] bool ReadVariable(std::string_view key, i64& out) const noexcept;
+    [[nodiscard]] bool ReadChapter(i64& out) const noexcept;
 
     // Applies every write or none across stock flags, stock variables, chapter
     // and named values. Named keys must already be registered.
-    bool commit(std::span<const DialogueWrite> writes) noexcept;
+    bool Commit(std::span<const DialogueWrite> writes) noexcept;
 
-    [[nodiscard]] std::span<const NamedFlag> named_flags() const noexcept { return named_flags_; }
-    [[nodiscard]] std::span<const NamedVariable> named_variables() const noexcept { return named_variables_; }
+    [[nodiscard]] std::span<const NamedFlag> NamedFlags() const noexcept { return m_named_flags; }
+    [[nodiscard]] std::span<const NamedVariable> NamedVariables() const noexcept { return m_named_variables; }
 
 private:
     enum class KeyKind : u8 { Invalid, Stock, Named };
 
-    [[nodiscard]] static KeyKind classify_key(std::string_view key, u64& index) noexcept;
-    [[nodiscard]] NamedFlag* find_named_flag(std::string_view key) noexcept;
-    [[nodiscard]] const NamedFlag* find_named_flag(std::string_view key) const noexcept;
-    [[nodiscard]] NamedVariable* find_named_variable(std::string_view key) noexcept;
-    [[nodiscard]] const NamedVariable* find_named_variable(std::string_view key) const noexcept;
-    [[nodiscard]] bool valid_stock_flag(u64 index) const noexcept;
-    [[nodiscard]] bool plan_commit(std::span<const DialogueWrite> writes, usize& flag_words) const noexcept;
-    void apply_commit(std::span<const DialogueWrite> writes) noexcept;
+    [[nodiscard]] static KeyKind ClassifyKey(std::string_view key, u64& index) noexcept;
+    [[nodiscard]] NamedFlag* FindNamedFlag(std::string_view key) noexcept;
+    [[nodiscard]] const NamedFlag* FindNamedFlag(std::string_view key) const noexcept;
+    [[nodiscard]] NamedVariable* FindNamedVariable(std::string_view key) noexcept;
+    [[nodiscard]] const NamedVariable* FindNamedVariable(std::string_view key) const noexcept;
+    [[nodiscard]] bool ValidStockFlag(u64 index) const noexcept;
+    [[nodiscard]] bool PlanCommit(std::span<const DialogueWrite> writes, usize& flag_words) const noexcept;
+    void ApplyCommit(std::span<const DialogueWrite> writes) noexcept;
 
-    ScenarioState* scenario_;
-    FlagStore* flags_;
-    u32 stock_flags_;
-    DialogueContext::ResolveText text_resolver_{};
-    void* text_resolver_user_{};
-    std::vector<NamedFlag> named_flags_;
-    std::vector<NamedVariable> named_variables_;
+    ScenarioState* m_scenario;
+    FlagStore* m_flags;
+    u32 m_stock_flags;
+    DialogueContext::ResolveText m_text_resolver{};
+    void* m_text_resolver_user{};
+    std::vector<NamedFlag> m_named_flags;
+    std::vector<NamedVariable> m_named_variables;
 };
 
 } // namespace bof3

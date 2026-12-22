@@ -45,7 +45,7 @@ struct ModLoadError {
 // resolved pack order and decode loose files before publishing a reload.
 struct MountedPackage {
     ModPackage package;
-    std::shared_ptr<const io::mount> assets;
+    std::shared_ptr<const io::Mount> assets;
 };
 
 struct PackageReadLimits {
@@ -56,11 +56,11 @@ struct PackageReadLimits {
 
 // Loads a ModPackage from any io::mount (directory, .pk4 zip archive, or memory mount).
 // All reads finish before returning. The caller retains ownership of source.
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_mount(const io::mount& source,
-                                                                         PackageReadLimits limits = {});
+[[nodiscard]] Expected<ModPackage, ModLoadError> LoadPackageFromMount(const io::Mount& source,
+                                                                      PackageReadLimits limits = {});
 
 // Wraps source with validated cook_manifest.json aliases, then loads the package and returns the mount.
-[[nodiscard]] Expected<MountedPackage, ModLoadError> mount_package(std::shared_ptr<const io::mount> source,
-                                                                   PackageReadLimits limits = {});
+[[nodiscard]] Expected<MountedPackage, ModLoadError> MountPackage(std::shared_ptr<const io::Mount> source,
+                                                                  PackageReadLimits limits = {});
 
 } // namespace openbof::modding

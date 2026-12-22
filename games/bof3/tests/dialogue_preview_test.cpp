@@ -130,34 +130,34 @@ constexpr std::string_view kEnBlessing = "The embers remember your name.";
 constexpr std::string_view kJaAsk = "どうする？";
 constexpr std::string_view kJaBlessing = "炭火はその名を覚えている。";
 
-std::vector<std::byte> bytes_of(std::string_view text) {
+std::vector<std::byte> BytesOf(std::string_view text) {
     std::vector<std::byte> bytes(text.size());
     std::ranges::transform(text, bytes.begin(),
                            [](char ch) { return static_cast<std::byte>(static_cast<unsigned char>(ch)); });
     return bytes;
 }
 
-std::shared_ptr<const io::mount>
-memory_mount(std::initializer_list<std::pair<std::string_view, std::string_view>> files) {
-    std::vector<io::named_bytes> entries;
+std::shared_ptr<const io::Mount>
+MemoryMount(std::initializer_list<std::pair<std::string_view, std::string_view>> files) {
+    std::vector<io::NamedBytes> entries;
     entries.reserve(files.size());
-    for (const auto& [path, text] : files) entries.push_back({std::string(path), bytes_of(text)});
-    auto made = io::make_memory_mount(std::move(entries));
+    for (const auto& [path, text] : files) entries.push_back({std::string(path), BytesOf(text)});
+    auto made = io::MakeMemoryMount(std::move(entries));
     REQUIRE_MESSAGE(made.has_value(), "memory mount failed");
     return *made;
 }
 
-std::filesystem::path preview_pack_path() {
+std::filesystem::path PreviewPackPath() {
     return std::filesystem::path{PACKS_DIR} / "dialogue_preview";
 }
 
-std::shared_ptr<const io::mount> preview_pack_mount() {
-    auto mounted = platform::make_directory_mount(preview_pack_path());
+std::shared_ptr<const io::Mount> PreviewPackMount() {
+    auto mounted = platform::MakeDirectoryMount(PreviewPackPath());
     REQUIRE_MESSAGE(mounted.has_value(), "dialogue preview pack directory mount failed");
     return *mounted;
 }
 
-sim::InputSnapshot press(u32 key) noexcept {
+sim::InputSnapshot Press(u32 key) noexcept {
     return {.pressed_mask = key};
 }
 
@@ -166,29 +166,29 @@ struct WorldSnapshot {
     std::vector<u64> words;
 };
 
-WorldSnapshot snapshot(const ScenarioState& scenario, const FlagStore& flags) {
+WorldSnapshot Snapshot(const ScenarioState& scenario, const FlagStore& flags) {
     return {scenario, flags.words};
 }
 
-bool same_world(const WorldSnapshot& lhs, const WorldSnapshot& rhs) {
+bool SameWorld(const WorldSnapshot& lhs, const WorldSnapshot& rhs) {
     return lhs.scenario == rhs.scenario && lhs.words == rhs.words;
 }
 
-bool has_label(const sim::RenderFrameOutput& frame, std::string_view text) {
+bool HasLabel(const sim::RenderFrameOutput& frame, std::string_view text) {
     return std::ranges::any_of(frame.labels, [text](const sim::RenderLabel& label) { return label.text == text; });
 }
 
-DialoguePackSelection selection(std::string pack_id, std::string locale = "en") {
+DialoguePackSelection Selection(std::string pack_id, std::string locale = "en") {
     return {.pack_id = std::move(pack_id), .locale = std::move(locale)};
 }
 
 TEST_CASE("Dialogue pack loader merges localized layers and validates keys without world access") {
-    const auto story_pack = memory_mount({
+    const auto story_pack = MemoryMount({
         {"pack.toml", "[pack]\nid = \"probe.story\"\n"},
         {"dialogue.toml", kProbeStory},
         {"locales/en.toml", kBaseLocale},
     });
-    const auto locale_pack = memory_mount({
+    const auto locale_pack = MemoryMount({
         {"pack.toml", "[pack]\nid = \"probe.locale\"\n"},
         {"locales/en.toml", kOverrideLocale},
     });
@@ -197,7 +197,7 @@ TEST_CASE("Dialogue pack loader merges localized layers and validates keys witho
         {.pack_id = "probe.locale", .files = locale_pack.get()},
     }};
 
-    const auto pack = load_dialogue_pack(layers, selection("probe.story"));
+    const auto pack = LoadDialoguePack(layers, Selection("probe.story"));
     REQUIRE_MESSAGE(pack.has_value(), pack.error());
     CHECK_EQ(pack->pack_id, "probe.story");
     CHECK_EQ(pack->story_path, "dialogue.toml");
@@ -209,243 +209,243 @@ TEST_CASE("Dialogue pack loader merges localized layers and validates keys witho
     CHECK_EQ(pack->texts.entries.size(), 3u);
     CHECK(std::ranges::is_sorted(pack->texts.entries, {}, &DialogueTextEntry::key));
 
-    const auto unselected = load_dialogue_pack(layers, selection("probe.missing"));
+    const auto unselected = LoadDialoguePack(layers, Selection("probe.missing"));
     REQUIRE_FALSE(unselected.has_value());
     CHECK(unselected.error().find("not selected") != std::string::npos);
 
-    const auto bad_locale = load_dialogue_pack(layers, selection("probe.story", "../en"));
+    const auto bad_locale = LoadDialoguePack(layers, Selection("probe.story", "../en"));
     REQUIRE_FALSE(bad_locale.has_value());
     CHECK(bad_locale.error().find("invalid dialogue locale") != std::string::npos);
 
-    const auto no_story = memory_mount({
+    const auto no_story = MemoryMount({
         {"pack.toml", "[pack]\nid = \"probe.empty\"\n"},
         {"locales/en.toml", kBaseLocale},
     });
     const std::array<DialoguePackLayer, 1> no_story_layers{{{.pack_id = "probe.empty", .files = no_story.get()}}};
-    const auto missing_story = load_dialogue_pack(no_story_layers, selection("probe.empty"));
+    const auto missing_story = LoadDialoguePack(no_story_layers, Selection("probe.empty"));
     REQUIRE_FALSE(missing_story.has_value());
     CHECK(missing_story.error().find("dialogue.toml") != std::string::npos);
 
-    const auto no_locale = memory_mount({{"dialogue.toml", kProbeStory}});
+    const auto no_locale = MemoryMount({{"dialogue.toml", kProbeStory}});
     const std::array<DialoguePackLayer, 1> no_locale_layers{{{.pack_id = "probe.nolocale", .files = no_locale.get()}}};
-    const auto missing_locale = load_dialogue_pack(no_locale_layers, selection("probe.nolocale"));
+    const auto missing_locale = LoadDialoguePack(no_locale_layers, Selection("probe.nolocale"));
     REQUIRE_FALSE(missing_locale.has_value());
     CHECK(missing_locale.error().find("locales/en.toml") != std::string::npos);
 
-    const auto missing_key_pack = memory_mount({
+    const auto missing_key_pack = MemoryMount({
         {"dialogue.toml", kProbeStory},
         {"locales/en.toml", kMissingLocale},
     });
     const std::array<DialoguePackLayer, 1> missing_key_layers{
         {{.pack_id = "probe.missingkey", .files = missing_key_pack.get()}}};
-    const auto missing_key = load_dialogue_pack(missing_key_layers, selection("probe.missingkey"));
+    const auto missing_key = LoadDialoguePack(missing_key_layers, Selection("probe.missingkey"));
     REQUIRE_FALSE(missing_key.has_value());
     CHECK(missing_key.error().find("probe.ending") != std::string::npos);
     CHECK(missing_key.error().find("done") != std::string::npos);
 
-    const auto non_string_pack = memory_mount({
+    const auto non_string_pack = MemoryMount({
         {"dialogue.toml", kProbeStory},
         {"locales/en.toml", kNonStringLocale},
     });
     const std::array<DialoguePackLayer, 1> non_string_layers{
         {{.pack_id = "probe.nonstring", .files = non_string_pack.get()}}};
-    const auto non_string = load_dialogue_pack(non_string_layers, selection("probe.nonstring"));
+    const auto non_string = LoadDialoguePack(non_string_layers, Selection("probe.nonstring"));
     REQUIRE_FALSE(non_string.has_value());
     CHECK(non_string.error().find("must be a string") != std::string::npos);
 
-    const auto duplicate_pack = memory_mount({
+    const auto duplicate_pack = MemoryMount({
         {"dialogue.toml", kProbeStory},
         {"locales/en.toml", kDuplicateLocale},
     });
     const std::array<DialoguePackLayer, 1> duplicate_layers{
         {{.pack_id = "probe.duplicate", .files = duplicate_pack.get()}}};
-    const auto duplicate = load_dialogue_pack(duplicate_layers, selection("probe.duplicate"));
+    const auto duplicate = LoadDialoguePack(duplicate_layers, Selection("probe.duplicate"));
     REQUIRE_FALSE(duplicate.has_value());
     CHECK(duplicate.error().find("duplicate localized key") != std::string::npos);
 }
 
 TEST_CASE("Dialogue preview starts only on request, writes on input and reloads transactionally on F6") {
-    const auto pack_mount = preview_pack_mount();
+    const auto pack_mount = PreviewPackMount();
     const std::array<DialoguePackLayer, 1> layers{{{.pack_id = kPreviewPackId, .files = pack_mount.get()}}};
 
     ScenarioState scenario{.scenario_id = 4, .variables = {10, 20, 30}};
     FlagStore flags;
     flags.words = {0x2u};
-    const auto initial_world = snapshot(scenario, flags);
+    const auto initial_world = Snapshot(scenario, flags);
 
     DialoguePreview preview(scenario, flags, 64u, "en");
-    CHECK_FALSE(preview.loaded());
-    CHECK_FALSE(preview.started());
-    CHECK_FALSE(preview.presenting());
+    CHECK_FALSE(preview.Loaded());
+    CHECK_FALSE(preview.Started());
+    CHECK_FALSE(preview.Presenting());
 
-    const auto chosen = preview.choose_pack(layers, selection(std::string(kPreviewPackId), "en"));
+    const auto chosen = preview.ChoosePack(layers, Selection(std::string(kPreviewPackId), "en"));
     REQUIRE_MESSAGE(chosen.has_value(), chosen.error());
-    CHECK(preview.loaded());
-    CHECK_FALSE(preview.started());
-    CHECK_FALSE(preview.presenting());
-    CHECK_EQ(preview.pack_id(), kPreviewPackId);
-    CHECK_EQ(preview.locale(), "en");
-    CHECK(same_world(initial_world, snapshot(scenario, flags)));
-    CHECK_FALSE(preview.tick(press(sim::HostInputConfirm)));
-    CHECK(same_world(initial_world, snapshot(scenario, flags)));
+    CHECK(preview.Loaded());
+    CHECK_FALSE(preview.Started());
+    CHECK_FALSE(preview.Presenting());
+    CHECK_EQ(preview.PackId(), kPreviewPackId);
+    CHECK_EQ(preview.Locale(), "en");
+    CHECK(SameWorld(initial_world, Snapshot(scenario, flags)));
+    CHECK_FALSE(preview.Tick(Press(sim::HostInputConfirm)));
+    CHECK(SameWorld(initial_world, Snapshot(scenario, flags)));
 
-    const auto wrong_pack = preview.request({.pack_id = "other.pack"});
+    const auto wrong_pack = preview.Request({.pack_id = "other.pack"});
     REQUIRE_FALSE(wrong_pack.has_value());
-    CHECK_FALSE(preview.started());
-    CHECK(same_world(initial_world, snapshot(scenario, flags)));
+    CHECK_FALSE(preview.Started());
+    CHECK(SameWorld(initial_world, Snapshot(scenario, flags)));
 
-    const auto started = preview.request({.pack_id = kPreviewPackId});
+    const auto started = preview.Request({.pack_id = kPreviewPackId});
     REQUIRE_MESSAGE(started.has_value(), started.error());
-    CHECK(preview.started());
-    CHECK(preview.presenting());
-    CHECK_EQ(preview.frame().node_id, "arrival");
-    CHECK(preview.frame().text_resolved);
-    CHECK_EQ(preview.frame().speaker, "Mira");
-    CHECK_EQ(preview.frame().text, kEnArrival);
-    CHECK(same_world(initial_world, snapshot(scenario, flags)));
+    CHECK(preview.Started());
+    CHECK(preview.Presenting());
+    CHECK_EQ(preview.Frame().node_id, "arrival");
+    CHECK(preview.Frame().text_resolved);
+    CHECK_EQ(preview.Frame().speaker, "Mira");
+    CHECK_EQ(preview.Frame().text, kEnArrival);
+    CHECK(SameWorld(initial_world, Snapshot(scenario, flags)));
 
     sim::RenderFrameOutput rendered;
-    preview.render(rendered, {}, 4.0f / 3.0f);
-    CHECK(has_label(rendered, "Mira"));
-    CHECK(has_label(rendered, "The campfire holds against the dark."));
+    preview.Render(rendered, {}, 4.0f / 3.0f);
+    CHECK(HasLabel(rendered, "Mira"));
+    CHECK(HasLabel(rendered, "The campfire holds against the dark."));
 
-    CHECK_FALSE(preview.tick({}));
-    CHECK(same_world(initial_world, snapshot(scenario, flags)));
-    REQUIRE(preview.tick(press(sim::HostInputConfirm)));
-    CHECK_EQ(preview.frame().node_id, "ask");
-    CHECK_EQ(preview.frame().text, kEnAsk);
-    REQUIRE_EQ(preview.frame().choices.size(), 2u);
-    CHECK_EQ(preview.frame().choices[0].id, "share");
-    CHECK_EQ(preview.frame().choices[0].state, DialogueChoiceState::Available);
-    CHECK(same_world(initial_world, snapshot(scenario, flags)));
+    CHECK_FALSE(preview.Tick({}));
+    CHECK(SameWorld(initial_world, Snapshot(scenario, flags)));
+    REQUIRE(preview.Tick(Press(sim::HostInputConfirm)));
+    CHECK_EQ(preview.Frame().node_id, "ask");
+    CHECK_EQ(preview.Frame().text, kEnAsk);
+    REQUIRE_EQ(preview.Frame().choices.size(), 2u);
+    CHECK_EQ(preview.Frame().choices[0].id, "share");
+    CHECK_EQ(preview.Frame().choices[0].state, DialogueChoiceState::Available);
+    CHECK(SameWorld(initial_world, Snapshot(scenario, flags)));
 
-    REQUIRE(preview.tick(press(sim::HostInputConfirm)));
-    CHECK_EQ(preview.frame().node_id, "blessing");
-    CHECK_EQ(preview.frame().text, kEnBlessing);
+    REQUIRE(preview.Tick(Press(sim::HostInputConfirm)));
+    CHECK_EQ(preview.Frame().node_id, "blessing");
+    CHECK_EQ(preview.Frame().text, kEnBlessing);
     CHECK_EQ(scenario.variables, std::vector<i32>{10, 22, 30});
-    CHECK(flags.test(9u));
-    CHECK(flags.test(1u));
-    const auto after_choice = snapshot(scenario, flags);
+    CHECK(flags.Test(9u));
+    CHECK(flags.Test(1u));
+    const auto after_choice = Snapshot(scenario, flags);
 
-    const auto translated = preview.choose_pack(layers, selection(std::string(kPreviewPackId), "ja"));
+    const auto translated = preview.ChoosePack(layers, Selection(std::string(kPreviewPackId), "ja"));
     REQUIRE_MESSAGE(translated.has_value(), translated.error());
-    CHECK_EQ(preview.locale(), "ja");
-    CHECK_EQ(preview.cursor().story, "camp_hearth");
-    CHECK_EQ(preview.frame().node_id, "blessing");
-    CHECK_EQ(preview.frame().speaker, "ミラ");
-    CHECK_EQ(preview.frame().text, kJaBlessing);
-    CHECK(same_world(after_choice, snapshot(scenario, flags)));
+    CHECK_EQ(preview.Locale(), "ja");
+    CHECK_EQ(preview.Cursor().story, "camp_hearth");
+    CHECK_EQ(preview.Frame().node_id, "blessing");
+    CHECK_EQ(preview.Frame().speaker, "ミラ");
+    CHECK_EQ(preview.Frame().text, kJaBlessing);
+    CHECK(SameWorld(after_choice, Snapshot(scenario, flags)));
     RenderFrameOutput ja_frame;
-    preview.render(ja_frame, {}, 4.0f / 3.0f);
-    CHECK(has_label(ja_frame, "ミラ"));
-    CHECK(has_label(ja_frame, kJaBlessing));
+    preview.Render(ja_frame, {}, 4.0f / 3.0f);
+    CHECK(HasLabel(ja_frame, "ミラ"));
+    CHECK(HasLabel(ja_frame, kJaBlessing));
     std::vector<RenderImage> latin_art(std::to_underlying(UIArt::Latin) + 1u);
     auto& latin = latin_art[std::to_underlying(UIArt::Latin)];
     latin.width = 31u * 8u;
     latin.height = 3u * 12u;
     latin.rgba.assign(static_cast<usize>(latin.width) * latin.height * 4u, std::byte{0xFF});
-    apply_menu_font(ja_frame, latin_art, 640u, 480u);
-    CHECK(has_label(ja_frame, "ミラ"));
-    CHECK(has_label(ja_frame, kJaBlessing));
+    ApplyMenuFont(ja_frame, latin_art, 640u, 480u);
+    CHECK(HasLabel(ja_frame, "ミラ"));
+    CHECK(HasLabel(ja_frame, kJaBlessing));
 
-    const auto other_pack = memory_mount({
+    const auto other_pack = MemoryMount({
         {"dialogue.toml", kOtherStory},
         {"locales/en.toml", kOtherLocale},
     });
     const std::array<DialoguePackLayer, 1> other_layers{{{.pack_id = "probe.other", .files = other_pack.get()}}};
-    const auto mismatched = preview.choose_pack(other_layers, selection("probe.other"));
+    const auto mismatched = preview.ChoosePack(other_layers, Selection("probe.other"));
     REQUIRE_FALSE(mismatched.has_value());
     CHECK(mismatched.error().find("cursor cannot resume") != std::string::npos);
-    CHECK_EQ(preview.pack_id(), kPreviewPackId);
-    CHECK_EQ(preview.locale(), "ja");
-    CHECK_EQ(preview.frame().node_id, "blessing");
-    CHECK_EQ(preview.frame().text, kJaBlessing);
-    CHECK(same_world(after_choice, snapshot(scenario, flags)));
+    CHECK_EQ(preview.PackId(), kPreviewPackId);
+    CHECK_EQ(preview.Locale(), "ja");
+    CHECK_EQ(preview.Frame().node_id, "blessing");
+    CHECK_EQ(preview.Frame().text, kJaBlessing);
+    CHECK(SameWorld(after_choice, Snapshot(scenario, flags)));
 
-    const auto invalid_pack = memory_mount({
+    const auto invalid_pack = MemoryMount({
         {"dialogue.toml", kProbeStory},
         {"locales/en.toml", kMissingLocale},
     });
     const std::array<DialoguePackLayer, 1> invalid_layers{{{.pack_id = "probe.invalid", .files = invalid_pack.get()}}};
-    const auto rejected = preview.choose_pack(invalid_layers, selection("probe.invalid"));
+    const auto rejected = preview.ChoosePack(invalid_layers, Selection("probe.invalid"));
     REQUIRE_FALSE(rejected.has_value());
     CHECK(rejected.error().find("probe.ending") != std::string::npos);
-    CHECK_EQ(preview.pack_id(), kPreviewPackId);
-    CHECK_EQ(preview.locale(), "ja");
-    CHECK_EQ(preview.frame().text, kJaBlessing);
-    CHECK(same_world(after_choice, snapshot(scenario, flags)));
+    CHECK_EQ(preview.PackId(), kPreviewPackId);
+    CHECK_EQ(preview.Locale(), "ja");
+    CHECK_EQ(preview.Frame().text, kJaBlessing);
+    CHECK(SameWorld(after_choice, Snapshot(scenario, flags)));
 
-    REQUIRE(preview.tick(press(sim::HostInputCancel)));
-    CHECK_FALSE(preview.presenting());
-    CHECK(preview.status() != DialogueStatus::Empty);
-    const auto restarted = preview.request({.pack_id = kPreviewPackId});
+    REQUIRE(preview.Tick(Press(sim::HostInputCancel)));
+    CHECK_FALSE(preview.Presenting());
+    CHECK(preview.Status() != DialogueStatus::Empty);
+    const auto restarted = preview.Request({.pack_id = kPreviewPackId});
     REQUIRE_MESSAGE(restarted.has_value(), restarted.error());
-    CHECK(preview.presenting());
-    CHECK_EQ(preview.frame().node_id, "arrival");
-    CHECK(same_world(after_choice, snapshot(scenario, flags)));
+    CHECK(preview.Presenting());
+    CHECK_EQ(preview.Frame().node_id, "arrival");
+    CHECK(SameWorld(after_choice, Snapshot(scenario, flags)));
 
-    const auto disabled = preview.choose_pack(layers, selection(""));
+    const auto disabled = preview.ChoosePack(layers, Selection(""));
     REQUIRE_MESSAGE(disabled.has_value(), disabled.error());
-    CHECK_FALSE(preview.loaded());
-    CHECK_FALSE(preview.started());
-    CHECK_FALSE(preview.presenting());
-    CHECK(same_world(after_choice, snapshot(scenario, flags)));
-    CHECK(preview.request({.pack_id = kPreviewPackId}).has_value() == false);
+    CHECK_FALSE(preview.Loaded());
+    CHECK_FALSE(preview.Started());
+    CHECK_FALSE(preview.Presenting());
+    CHECK(SameWorld(after_choice, Snapshot(scenario, flags)));
+    CHECK(preview.Request({.pack_id = kPreviewPackId}).has_value() == false);
 }
 
 TEST_CASE("Dialogue preview installs prepared packs atomically and rejects incompatible replacements") {
-    const auto mount = preview_pack_mount();
+    const auto mount = PreviewPackMount();
     const std::array<DialoguePackLayer, 1> layers{{{.pack_id = kPreviewPackId, .files = mount.get()}}};
-    auto chosen = load_dialogue_pack(layers, selection(std::string(kPreviewPackId), "en"));
+    auto chosen = LoadDialoguePack(layers, Selection(std::string(kPreviewPackId), "en"));
     REQUIRE_MESSAGE(chosen.has_value(), chosen.error());
 
     ScenarioState scenario{.variables = {10, 20, 30}};
     FlagStore flags;
     DialoguePreview preview(scenario, flags, 64u, "en");
-    CHECK(preview.accepts(*chosen));
-    REQUIRE_MESSAGE(preview.choose_pack(std::move(*chosen)).has_value(), "prepared pack install failed");
-    CHECK(preview.loaded());
-    CHECK_FALSE(preview.started());
-    REQUIRE(preview.request({.pack_id = kPreviewPackId}).has_value());
-    REQUIRE(preview.tick(press(sim::HostInputConfirm)));
-    CHECK_EQ(preview.cursor().node, "ask");
-    const auto before = snapshot(scenario, flags);
+    CHECK(preview.Accepts(*chosen));
+    REQUIRE_MESSAGE(preview.ChoosePack(std::move(*chosen)).has_value(), "prepared pack install failed");
+    CHECK(preview.Loaded());
+    CHECK_FALSE(preview.Started());
+    REQUIRE(preview.Request({.pack_id = kPreviewPackId}).has_value());
+    REQUIRE(preview.Tick(Press(sim::HostInputConfirm)));
+    CHECK_EQ(preview.Cursor().node, "ask");
+    const auto before = Snapshot(scenario, flags);
 
-    auto same = load_dialogue_pack(layers, selection(std::string(kPreviewPackId), "ja"));
+    auto same = LoadDialoguePack(layers, Selection(std::string(kPreviewPackId), "ja"));
     REQUIRE_MESSAGE(same.has_value(), same.error());
-    CHECK(preview.accepts(*same));
-    REQUIRE_MESSAGE(preview.choose_pack(std::move(*same)).has_value(), "active story reload failed");
-    CHECK_EQ(preview.pack_id(), kPreviewPackId);
-    CHECK_EQ(preview.locale(), "ja");
-    CHECK_EQ(preview.cursor().node, "ask");
-    CHECK_EQ(preview.frame().text, kJaAsk);
-    CHECK(same_world(before, snapshot(scenario, flags)));
+    CHECK(preview.Accepts(*same));
+    REQUIRE_MESSAGE(preview.ChoosePack(std::move(*same)).has_value(), "active story reload failed");
+    CHECK_EQ(preview.PackId(), kPreviewPackId);
+    CHECK_EQ(preview.Locale(), "ja");
+    CHECK_EQ(preview.Cursor().node, "ask");
+    CHECK_EQ(preview.Frame().text, kJaAsk);
+    CHECK(SameWorld(before, Snapshot(scenario, flags)));
 
-    const auto other_pack = memory_mount({
+    const auto other_pack = MemoryMount({
         {"dialogue.toml", kOtherStory},
         {"locales/en.toml", kOtherLocale},
     });
     const std::array<DialoguePackLayer, 1> other_layers{{{.pack_id = "probe.other", .files = other_pack.get()}}};
-    auto other = load_dialogue_pack(other_layers, selection("probe.other"));
+    auto other = LoadDialoguePack(other_layers, Selection("probe.other"));
     REQUIRE_MESSAGE(other.has_value(), other.error());
-    CHECK_FALSE(preview.accepts(*other));
-    const auto rejected = preview.choose_pack(std::move(*other));
+    CHECK_FALSE(preview.Accepts(*other));
+    const auto rejected = preview.ChoosePack(std::move(*other));
     REQUIRE_FALSE(rejected.has_value());
     CHECK(rejected.error().find("cannot resume") != std::string::npos);
-    CHECK_EQ(preview.pack_id(), kPreviewPackId);
-    CHECK_EQ(preview.locale(), "ja");
-    CHECK_EQ(preview.frame().text, kJaAsk);
-    CHECK(same_world(before, snapshot(scenario, flags)));
+    CHECK_EQ(preview.PackId(), kPreviewPackId);
+    CHECK_EQ(preview.Locale(), "ja");
+    CHECK_EQ(preview.Frame().text, kJaAsk);
+    CHECK(SameWorld(before, Snapshot(scenario, flags)));
 
     REQUIRE_MESSAGE(preview.clear().has_value(), "preview clear failed");
-    CHECK_FALSE(preview.loaded());
-    CHECK_FALSE(preview.started());
-    CHECK_FALSE(preview.presenting());
-    CHECK(same_world(before, snapshot(scenario, flags)));
+    CHECK_FALSE(preview.Loaded());
+    CHECK_FALSE(preview.Started());
+    CHECK_FALSE(preview.Presenting());
+    CHECK(SameWorld(before, Snapshot(scenario, flags)));
 }
 
 TEST_CASE("Dialogue preview validates branch stories without writing until an explicit start request") {
-    const auto branch_pack = memory_mount({
+    const auto branch_pack = MemoryMount({
         {"dialogue.toml", kBranchStory},
         {"locales/en.toml", kBranchLocale},
     });
@@ -453,23 +453,23 @@ TEST_CASE("Dialogue preview validates branch stories without writing until an ex
 
     ScenarioState scenario{.variables = {1, 2}};
     FlagStore flags;
-    const auto initial_world = snapshot(scenario, flags);
+    const auto initial_world = Snapshot(scenario, flags);
     DialoguePreview preview(scenario, flags, 32u, "en");
 
-    const auto chosen = preview.choose_pack(layers, selection("probe.branch"));
+    const auto chosen = preview.ChoosePack(layers, Selection("probe.branch"));
     REQUIRE_MESSAGE(chosen.has_value(), chosen.error());
-    CHECK(preview.loaded());
-    CHECK_FALSE(preview.started());
-    CHECK_FALSE(preview.presenting());
-    CHECK(same_world(initial_world, snapshot(scenario, flags)));
+    CHECK(preview.Loaded());
+    CHECK_FALSE(preview.Started());
+    CHECK_FALSE(preview.Presenting());
+    CHECK(SameWorld(initial_world, Snapshot(scenario, flags)));
 
-    const auto started = preview.request({.pack_id = "probe.branch"});
+    const auto started = preview.Request({.pack_id = "probe.branch"});
     REQUIRE_MESSAGE(started.has_value(), started.error());
-    CHECK(preview.started());
-    CHECK(flags.test(7u));
+    CHECK(preview.Started());
+    CHECK(flags.Test(7u));
     CHECK_EQ(scenario.variables, std::vector<i32>{99, 2});
 
-    const auto second = preview.request({.pack_id = "probe.branch"});
+    const auto second = preview.Request({.pack_id = "probe.branch"});
     REQUIRE_FALSE(second.has_value());
     CHECK(second.error().find("already open") != std::string::npos);
 }

@@ -22,38 +22,38 @@ struct Rect {
     constexpr bool operator==(const Rect&) const noexcept = default;
 
     [[nodiscard]] constexpr bool empty() const noexcept { return !(w > 0.0f) || !(h > 0.0f); }
-    [[nodiscard]] constexpr f32 right() const noexcept { return x + w; }
-    [[nodiscard]] constexpr f32 bottom() const noexcept { return y + h; }
-    [[nodiscard]] constexpr Vec2 center() const noexcept { return Vec2{x + w * kBoundsHalf, y + h * kBoundsHalf}; }
+    [[nodiscard]] constexpr f32 Right() const noexcept { return x + w; }
+    [[nodiscard]] constexpr f32 Bottom() const noexcept { return y + h; }
+    [[nodiscard]] constexpr Vec2 Center() const noexcept { return Vec2{x + w * kBoundsHalf, y + h * kBoundsHalf}; }
 
     [[nodiscard]] constexpr bool contains(Vec2 p) const noexcept {
-        return !empty() && p.x >= x && p.x <= right() && p.y >= y && p.y <= bottom();
+        return !empty() && p.x >= x && p.x <= Right() && p.y >= y && p.y <= Bottom();
     }
 
-    [[nodiscard]] constexpr bool intersects(const Rect& o) const noexcept {
-        return !empty() && !o.empty() && x < o.right() && right() > o.x && y < o.bottom() && bottom() > o.y;
+    [[nodiscard]] constexpr bool Intersects(const Rect& o) const noexcept {
+        return !empty() && !o.empty() && x < o.Right() && Right() > o.x && y < o.Bottom() && Bottom() > o.y;
     }
 
-    [[nodiscard]] constexpr Rect intersection(const Rect& o) const noexcept {
-        if (!intersects(o)) return Rect{};
+    [[nodiscard]] constexpr Rect Intersection(const Rect& o) const noexcept {
+        if (!Intersects(o)) return Rect{};
         const f32 nx = std::max(x, o.x);
         const f32 ny = std::max(y, o.y);
-        const f32 nr = std::min(right(), o.right());
-        const f32 nb = std::min(bottom(), o.bottom());
+        const f32 nr = std::min(Right(), o.Right());
+        const f32 nb = std::min(Bottom(), o.Bottom());
         return Rect{nx, ny, nr - nx, nb - ny};
     }
 
-    [[nodiscard]] constexpr Rect union_with(const Rect& o) const noexcept {
+    [[nodiscard]] constexpr Rect UnionWith(const Rect& o) const noexcept {
         if (empty()) return o;
         if (o.empty()) return *this;
         const f32 nx = std::min(x, o.x);
         const f32 ny = std::min(y, o.y);
-        const f32 nr = std::max(right(), o.right());
-        const f32 nb = std::max(bottom(), o.bottom());
+        const f32 nr = std::max(Right(), o.Right());
+        const f32 nb = std::max(Bottom(), o.Bottom());
         return Rect{nx, ny, nr - nx, nb - ny};
     }
 
-    [[nodiscard]] constexpr Rect inset(f32 amount) const noexcept {
+    [[nodiscard]] constexpr Rect Inset(f32 amount) const noexcept {
         if (empty()) return Rect{x, y, 0.0f, 0.0f};
         const f32 nw = std::max(0.0f, w - kBoundsDouble * amount);
         const f32 nh = std::max(0.0f, h - kBoundsDouble * amount);
@@ -66,14 +66,14 @@ struct Segment2D {
     Vec2 b{};
 
     constexpr bool operator==(const Segment2D&) const noexcept = default;
-    [[nodiscard]] constexpr f32 length_sq() const noexcept { return math::distance_sq(a, b); }
-    [[nodiscard]] inline f32 length() const noexcept { return math::distance(a, b); }
-    [[nodiscard]] constexpr Vec2 at(f32 t) const noexcept { return math::lerp(a, b, t); }
-    [[nodiscard]] constexpr Vec2 closest_point(Vec2 p) const noexcept {
+    [[nodiscard]] constexpr f32 LengthSq() const noexcept { return math::DistanceSq(a, b); }
+    [[nodiscard]] inline f32 Length() const noexcept { return math::Distance(a, b); }
+    [[nodiscard]] constexpr Vec2 at(f32 t) const noexcept { return math::Lerp(a, b, t); }
+    [[nodiscard]] constexpr Vec2 ClosestPoint(Vec2 p) const noexcept {
         const Vec2 ab = b - a;
-        const f32 denom = math::dot(ab, ab);
+        const f32 denom = math::Dot(ab, ab);
         if (!(denom > 0.0f)) return a;
-        return a + ab * math::saturate(math::dot(p - a, ab) / denom);
+        return a + ab * math::Saturate(math::Dot(p - a, ab) / denom);
     }
 };
 
@@ -83,23 +83,22 @@ struct Triangle2D {
     Vec2 c{};
 
     constexpr bool operator==(const Triangle2D&) const noexcept = default;
-    [[nodiscard]] constexpr f32 signed_area() const noexcept {
+    [[nodiscard]] constexpr f32 SignedArea() const noexcept {
         return kBoundsHalf * ((b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y));
     }
-    [[nodiscard]] constexpr f32 area() const noexcept {
-        const f32 s = signed_area();
+    [[nodiscard]] constexpr f32 Area() const noexcept {
+        const f32 s = SignedArea();
         return s < 0.0f ? -s : s;
     }
-    [[nodiscard]] constexpr Vec2 centroid() const noexcept { return (a + b + c) * kTriangleCentroidScale; }
+    [[nodiscard]] constexpr Vec2 Centroid() const noexcept { return (a + b + c) * kTriangleCentroidScale; }
 };
 
 struct Quad2D {
     std::array<Vec2, kQuadVertexCount> vertices{};
 
     constexpr bool operator==(const Quad2D&) const noexcept = default;
-    [[nodiscard]] constexpr std::array<Triangle2D, 2>
-    to_triangles(QuadOrder order = QuadOrder::LoopCCW) const noexcept {
-        const auto idx = quad_triangle_indices(order);
+    [[nodiscard]] constexpr std::array<Triangle2D, 2> ToTriangles(QuadOrder order = QuadOrder::LoopCCW) const noexcept {
+        const auto idx = QuadTriangleIndices(order);
         return {{
             Triangle2D{vertices[idx[0]], vertices[idx[1]], vertices[idx[2]]},
             Triangle2D{vertices[idx[3]], vertices[idx[4]], vertices[idx[5]]},

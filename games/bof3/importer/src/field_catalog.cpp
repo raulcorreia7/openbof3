@@ -14,8 +14,8 @@
 #include <utility>
 
 namespace bof3::importer {
-std::vector<MapQuad> decode_map_geometry(const bof3::retail::MapLayout& map, ByteSpan executable,
-                                         std::vector<u32>& descriptors);
+std::vector<MapQuad> DecodeMapGeometry(const bof3::retail::MapLayout& map, ByteSpan executable,
+                                       std::vector<u32>& descriptors);
 } // namespace bof3::importer
 
 namespace {
@@ -25,11 +25,11 @@ using namespace bof3::importer::field_bake;
 using namespace bof3::retail;
 using bof3::FieldMap;
 
-FieldTexture decode_terrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
-    const auto map = parse_area(entry(archive, usa_addresses.map));
-    const auto& layout = map.layout();
-    FieldTexture texture{parse_texture(kFieldUpload, entry(archive, kFieldUpload, 3)).image,
-                         parse_palette(kFieldPalette, entry(archive, kFieldPalette)).colors};
+FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
+    const auto map = ParseArea(Entry(archive, kUsaAddresses.map));
+    const auto& layout = map.Layout();
+    FieldTexture texture{ParseTexture(kFieldUpload, Entry(archive, kFieldUpload, 3)).image,
+                         ParsePalette(kFieldPalette, Entry(archive, kFieldPalette)).colors};
     area.width = layout.width;
     area.height = layout.height;
     area.decoded_cell_count = static_cast<u32>(layout.cells.size());
@@ -39,9 +39,9 @@ FieldTexture decode_terrain(const EmiArchive& archive, ByteSpan executable, Fiel
     const f32 bg_b = static_cast<f32>((bg >> 10u) & 31u) / 31.0f;
     area.clear_color = Vec4{bg_r, bg_g, bg_b, 1.0f};
     auto descriptors = layout.descriptors;
-    area.geometry = decode_map_geometry(layout, executable, descriptors);
-    decode_cell_patches(layout, descriptors, area);
-    const auto slots = build_animated_slots(layout, texture, descriptors, area);
+    area.geometry = DecodeMapGeometry(layout, executable, descriptors);
+    DecodeCellPatches(layout, descriptors, area);
+    const auto slots = BuildAnimatedSlots(layout, texture, descriptors, area);
     area.atlas_width = kAtlasColumns * kTileSize;
     area.atlas_height = static_cast<u32>((slots.size() + kAtlasColumns - 1u) / kAtlasColumns) * kTileSize;
     area.atlas.resize(usize{area.atlas_width} * area.atlas_height * 4u);
@@ -52,7 +52,7 @@ FieldTexture decode_terrain(const EmiArchive& archive, ByteSpan executable, Fiel
         const u8 semi = static_cast<u8>((desc >> 15u) & 1u);
         const u8 abr = static_cast<u8>((desc >> 12u) & 3u);
         area.tile_blend[i] = static_cast<u8>(semi | (abr << 1u));
-        colors[i] = bake_tile(layout, texture, area, i, slots[i]);
+        colors[i] = BakeTile(layout, texture, area, i, slots[i]);
     }
 
     area.tiles.reserve(layout.tiles.size());
@@ -61,8 +61,8 @@ FieldTexture decode_terrain(const EmiArchive& archive, ByteSpan executable, Fiel
     area.grid.reserve(layout.tiles.size());
     area.colors.reserve(layout.tiles.size());
     for (const auto& tile : layout.tiles) {
-        const auto flags = bof3::decode_cell_code_flags(tile.code);
-        area.tiles.push_back(bof3::has_flag(flags, bof3::CellFlags::Blocked) ? 1u : 0u);
+        const auto flags = bof3::DecodeCellCodeFlags(tile.code);
+        area.tiles.push_back(bof3::HasFlag(flags, bof3::CellFlags::Blocked) ? 1u : 0u);
         area.cell_flags.push_back(flags);
         area.grid.push_back(tile.grid);
         area.corner_heights.push_back(
@@ -84,14 +84,14 @@ FieldTexture decode_terrain(const EmiArchive& archive, ByteSpan executable, Fiel
     return texture;
 }
 
-void decode_units(const EmiArchive& archive, ByteSpan battle, FieldMap& area) {
-    const auto block = parse_encounters(entry(archive, usa_addresses.encounters));
+void DecodeUnits(const EmiArchive& archive, ByteSpan battle, FieldMap& area) {
+    const auto block = ParseEncounters(Entry(archive, kUsaAddresses.encounters));
     std::array<Opt<u32>, std::tuple_size_v<decltype(block.enemies)>> indices{};
     for (usize i = 0u; i < block.enemies.size(); ++i) {
         const auto& enemy = block.enemies[i];
         if (enemy.hp == 0) continue;
         indices[i] = static_cast<u32>(area.units.size());
-        area.units.push_back(decode_enemy(enemy, battle));
+        area.units.push_back(DecodeEnemy(enemy, battle));
     }
     for (usize slot = 0u; slot < block.encounters.size(); ++slot) {
         const auto& encounter = block.encounters[slot];
@@ -111,38 +111,38 @@ void decode_units(const EmiArchive& archive, ByteSpan battle, FieldMap& area) {
     }
 }
 
-FieldMap decode_area(const CatalogSource& disc, const DiscFileEntry& file, ByteSpan executable, ByteSpan battle,
-                     usize index) {
-    const auto archive = read_archive(disc, file.path);
+FieldMap DecodeArea(const CatalogSource& disc, const DiscFileEntry& file, ByteSpan executable, ByteSpan battle,
+                    usize index) {
+    const auto archive = ReadArchive(disc, file.path);
     FieldMap area;
     area.area_id = std::filesystem::path(file.path).stem().string();
-    const auto texture = decode_terrain(archive, executable, area);
-    decode_units(archive, battle, area);
-    area.messages = decode_field_messages(archive, &area.message_choices);
-    decode_music_zones(executable, index, area);
-    decode_field_actors(archive, executable, index, texture.image, texture.palette, area);
+    const auto texture = DecodeTerrain(archive, executable, area);
+    DecodeUnits(archive, battle, area);
+    area.messages = DecodeFieldMessages(archive, &area.message_choices);
+    DecodeMusicZones(executable, index, area);
+    DecodeFieldActors(archive, executable, index, texture.image, texture.palette, area);
     return area;
 }
 
-std::vector<FieldMap> field_catalog(const CatalogSource& disc) {
-    auto files = disc.list_files(".emi");
+std::vector<FieldMap> FieldCatalog(const CatalogSource& disc) {
+    auto files = disc.ListFiles(".emi");
     std::erase_if(files, [](const DiscFileEntry& f) {
         return !std::filesystem::path(f.path).filename().string().starts_with("area");
     });
     if (files.empty()) throw std::runtime_error("no field archives found");
     std::ranges::sort(files, {}, &DiscFileEntry::path);
 
-    const auto battle_archive = read_archive(disc, "bin/battle/battle.emi");
-    const auto battle = entry(battle_archive, usa_addresses.modules[0]);
-    const auto executable = disc.read_file("slus_004.22");
+    const auto battle_archive = ReadArchive(disc, "bin/battle/battle.emi");
+    const auto battle = Entry(battle_archive, kUsaAddresses.modules[0]);
+    const auto executable = disc.ReadFile("slus_004.22");
     if (!executable) throw std::runtime_error(executable.error());
     std::vector<FieldMap> areas(files.size());
     std::vector<std::exception_ptr> errors(files.size());
     core::JobSystem jobs(3);
-    jobs.parallel_for(static_cast<u32>(files.size()), 2u, [&](u32 begin, u32 end, u32) {
+    jobs.ParallelFor(static_cast<u32>(files.size()), 2u, [&](u32 begin, u32 end, u32) {
         for (u32 i = begin; i < end; ++i) {
             try {
-                areas[i] = decode_area(disc, files[i], *executable, battle, i);
+                areas[i] = DecodeArea(disc, files[i], *executable, battle, i);
             } catch (...) {
                 errors[i] = std::current_exception();
             }
@@ -156,18 +156,18 @@ std::vector<FieldMap> field_catalog(const CatalogSource& disc) {
             throw std::runtime_error(files[i].path + ": " + e.what());
         }
     }
-    connect_field_entrances(areas);
+    ConnectFieldEntrances(areas);
     return areas;
 }
 
 } // namespace
 
 namespace bof3::importer {
-std::vector<bof3::FieldMap> load_areas(const CatalogSource& disc) {
-    return field_catalog(disc);
+std::vector<bof3::FieldMap> LoadAreas(const CatalogSource& disc) {
+    return FieldCatalog(disc);
 }
 } // namespace bof3::importer
 
 extern "C" bool engine_load_areas(const char* source, std::vector<bof3::FieldMap>* areas, core::Str* error) {
-    return bof3::importer::load_catalog(source, areas, error, field_catalog);
+    return bof3::importer::LoadCatalog(source, areas, error, FieldCatalog);
 }

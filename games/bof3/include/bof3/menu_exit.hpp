@@ -17,8 +17,8 @@ struct StartingRoster {
 
 // The rolled bonuses are discarded, but every draw advances the same stream used by encounters.
 // Rebuild each character immediately so stat hooks observe the correct stream and subsequent rows.
-[[nodiscard]] inline TitleChoice::Destination leave_start_menu(const TitleChoice& choice, bool window_idle,
-                                                               StartingRoster roster, auto draw, auto rebuild) {
+[[nodiscard]] inline TitleChoice::Destination LeaveStartMenu(const TitleChoice& choice, bool window_idle,
+                                                             StartingRoster roster, auto draw, auto rebuild) {
     if (!window_idle) return TitleChoice::Destination::Wait;
     u32 member = 0;
     for (const auto rolls : roster.rolls_per_bonus) {

@@ -84,34 +84,34 @@ struct RoundEnd {
     using TurnActiveFn = bool (*)(i64, i64) noexcept;
     using TurnFollowUpFn = FollowUp (*)(i64, i64) noexcept;
 
-    [[nodiscard]] static constexpr i64 party_drain(i64 max_hp) noexcept {
+    [[nodiscard]] static constexpr i64 PartyDrain(i64 max_hp) noexcept {
         if (max_hp <= 0) return 0;
         return max_hp / 20 + (max_hp % 20 >= 10);
     }
 
-    [[nodiscard]] static constexpr bool status_applies_default(bool unlocked, u16 status, u16 mask) noexcept {
+    [[nodiscard]] static constexpr bool StatusAppliesDefault(bool unlocked, u16 status, u16 mask) noexcept {
         return unlocked && (status & mask) != 0u;
     }
 
-    [[nodiscard]] static constexpr Recovery recover_status_default(u16 status, u8 counter, u16 mask,
-                                                                   bool recovered) noexcept {
+    [[nodiscard]] static constexpr Recovery RecoverStatusDefault(u16 status, u8 counter, u16 mask,
+                                                                 bool recovered) noexcept {
         if (recovered) {
             return {static_cast<u16>(status & static_cast<u16>(~mask)), 0u, true};
         }
         return {status, static_cast<u8>(counter + 1u), false};
     }
 
-    [[nodiscard]] static constexpr Message recovery_message_default(u32 count, u32 multi, u32 single) noexcept {
+    [[nodiscard]] static constexpr Message RecoveryMessageDefault(u32 count, u32 multi, u32 single) noexcept {
         if (count == 1u) return {single, true};
         return {multi, false};
     }
 
-    [[nodiscard]] static constexpr FollowUp poison_followup_default() noexcept {
+    [[nodiscard]] static constexpr FollowUp PoisonFollowupDefault() noexcept {
         return {kFollowUpMode, kFollowUpStep, 0u, 0u, static_cast<u8>(kHitHp | kHitHpLanded)};
     }
 
-    [[nodiscard]] static constexpr TurnDamage party_turn_default(const PartyTurnInput& in) noexcept {
-        const auto drain = party_drain(in.max_hp);
+    [[nodiscard]] static constexpr TurnDamage PartyTurnDefault(const PartyTurnInput& in) noexcept {
+        const auto drain = PartyDrain(in.max_hp);
         const bool dragon = (in.character_id == kCharacterRyuYoung || in.character_id == kCharacterRyuAdult) &&
                             in.dragon_form && in.battle_dragon_form == kBattleDragonFormDrain;
         const auto regenerates = [](u64 accessory) noexcept {
@@ -130,32 +130,32 @@ struct RoundEnd {
         return {change, 0};
     }
 
-    [[nodiscard]] static constexpr TurnDamage enemy_turn_default(const EnemyTurnInput& in) noexcept {
+    [[nodiscard]] static constexpr TurnDamage EnemyTurnDefault(const EnemyTurnInput& in) noexcept {
         if ((in.status & kStatusUnknown0) && in.max_hp > 0) return {-(in.max_hp / 2), 0};
         return {};
     }
 
-    [[nodiscard]] static constexpr bool turn_active_default(i64 hp_change, i64 ap_change) noexcept {
+    [[nodiscard]] static constexpr bool TurnActiveDefault(i64 hp_change, i64 ap_change) noexcept {
         return hp_change != 0 || ap_change != 0;
     }
 
-    [[nodiscard]] static constexpr FollowUp turn_followup_default(i64 hp_change, i64 ap_change) noexcept {
+    [[nodiscard]] static constexpr FollowUp TurnFollowupDefault(i64 hp_change, i64 ap_change) noexcept {
         u8 flags = 0;
         if (hp_change != 0) flags = static_cast<u8>(flags | (kHitHp | kHitHpLanded));
         if (ap_change != 0) flags = static_cast<u8>(flags | (kHitAp | kHitApLanded));
         return {kFollowUpMode, kFollowUpStep, 0u, 0u, flags};
     }
 
-    StatusAppliesFn status_applies{status_applies_default};
-    RecoverStatusFn recover_status{recover_status_default};
-    RecoveryMessageFn recovery_message{recovery_message_default};
-    PoisonFollowUpFn poison_followup{poison_followup_default};
-    PartyTurnFn party_turn{party_turn_default};
-    EnemyTurnFn enemy_turn{enemy_turn_default};
-    TurnActiveFn turn_active{turn_active_default};
-    TurnFollowUpFn turn_followup{turn_followup_default};
+    StatusAppliesFn status_applies{StatusAppliesDefault};
+    RecoverStatusFn recover_status{RecoverStatusDefault};
+    RecoveryMessageFn recovery_message{RecoveryMessageDefault};
+    PoisonFollowUpFn poison_followup{PoisonFollowupDefault};
+    PartyTurnFn party_turn{PartyTurnDefault};
+    EnemyTurnFn enemy_turn{EnemyTurnDefault};
+    TurnActiveFn turn_active{TurnActiveDefault};
+    TurnFollowUpFn turn_followup{TurnFollowupDefault};
 
-    [[nodiscard]] constexpr bool valid() const noexcept {
+    [[nodiscard]] constexpr bool Valid() const noexcept {
         return status_applies && recover_status && recovery_message && poison_followup && party_turn && enemy_turn &&
                turn_active && turn_followup;
     }

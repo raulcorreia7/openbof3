@@ -25,9 +25,9 @@ struct PartyRoster {
     core::SmallVector<entt::entity, kInlineRosterCapacity> reserve_members;
     entt::entity leader = entt::null;
 
-    [[nodiscard]] usize active_count() const noexcept { return active_members.size(); }
-    [[nodiscard]] usize reserve_count() const noexcept { return reserve_members.size(); }
-    [[nodiscard]] usize total_count() const noexcept { return active_members.size() + reserve_members.size(); }
+    [[nodiscard]] usize ActiveCount() const noexcept { return active_members.size(); }
+    [[nodiscard]] usize ReserveCount() const noexcept { return reserve_members.size(); }
+    [[nodiscard]] usize TotalCount() const noexcept { return active_members.size() + reserve_members.size(); }
     [[nodiscard]] bool contains(entt::entity member) const noexcept;
 };
 
@@ -66,20 +66,20 @@ struct MasterApprenticeship {
 };
 
 // Party roster helpers.
-bool add_party_member(PartyRoster& roster, entt::entity member, bool active = true);
-bool remove_party_member(PartyRoster& roster, entt::entity member);
-bool swap_active_reserve(PartyRoster& roster, entt::entity active_member, entt::entity reserve_member);
-bool set_party_leader(PartyRoster& roster, entt::entity member);
+bool AddPartyMember(PartyRoster& roster, entt::entity member, bool active = true);
+bool RemovePartyMember(PartyRoster& roster, entt::entity member);
+bool SwapActiveReserve(PartyRoster& roster, entt::entity active_member, entt::entity reserve_member);
+bool SetPartyLeader(PartyRoster& roster, entt::entity member);
 
 // Dragon gene splicing helpers (triggers reactive stat recomputation).
-bool unlock_gene(entt::registry& reg, entt::entity actor, core::StrID gene_id);
-bool splice_genes(entt::registry& reg, entt::entity actor, Span<const core::StrID> gene_ids,
-                  const StringMap<GeneEntry>& catalog, core::StrID form_id);
-void revert_dragon_form(entt::registry& reg, entt::entity actor);
+bool UnlockGene(entt::registry& reg, entt::entity actor, core::StrID gene_id);
+bool SpliceGenes(entt::registry& reg, entt::entity actor, Span<const core::StrID> gene_ids,
+                 const StringMap<GeneEntry>& catalog, core::StrID form_id);
+void RevertDragonForm(entt::registry& reg, entt::entity actor);
 
 // Master apprenticeship helpers (patches BaseAttributes and grants milestone skills).
-void enroll_master(entt::registry& reg, entt::entity actor, core::StrID master_id);
-core::SmallVector<core::StrID, kInlineLessonGrantCapacity> advance_master_level(entt::registry& reg, entt::entity actor,
-                                                                                const MasterSpec& master);
+void EnrollMaster(entt::registry& reg, entt::entity actor, core::StrID master_id);
+core::SmallVector<core::StrID, kInlineLessonGrantCapacity> AdvanceMasterLevel(entt::registry& reg, entt::entity actor,
+                                                                              const MasterSpec& master);
 
 } // namespace bof3::systems

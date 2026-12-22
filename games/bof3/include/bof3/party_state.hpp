@@ -23,29 +23,29 @@ using StableID = u64;
 
 namespace detail {
 
-[[nodiscard]] inline bool unique_ids(std::span<const StableID> ids) {
+[[nodiscard]] inline bool UniqueIds(std::span<const StableID> ids) {
     if (ids.size() < 2) return true;
     std::vector<StableID> sorted(ids.begin(), ids.end());
     std::ranges::sort(sorted);
     return std::ranges::adjacent_find(sorted) == sorted.end();
 }
 
-[[nodiscard]] inline bool has_id(std::span<const StableID> ids, StableID id) noexcept {
+[[nodiscard]] inline bool HasId(std::span<const StableID> ids, StableID id) noexcept {
     return std::ranges::find(ids, id) != ids.end();
 }
 
-[[nodiscard]] inline bool same_ids(std::span<const StableID> lhs, std::span<const StableID> rhs) noexcept {
+[[nodiscard]] inline bool SameIds(std::span<const StableID> lhs, std::span<const StableID> rhs) noexcept {
     if (lhs.size() != rhs.size()) return false;
-    return std::ranges::all_of(lhs, [rhs](StableID id) { return has_id(rhs, id); });
+    return std::ranges::all_of(lhs, [rhs](StableID id) { return HasId(rhs, id); });
 }
 
-[[nodiscard]] inline StableID vacant_id(std::span<const StableID> first, std::span<const StableID> second) noexcept {
+[[nodiscard]] inline StableID VacantId(std::span<const StableID> first, std::span<const StableID> second) noexcept {
     auto id = std::numeric_limits<StableID>::max();
-    while (has_id(first, id) || has_id(second, id)) --id;
+    while (HasId(first, id) || HasId(second, id)) --id;
     return id;
 }
 
-[[nodiscard]] inline bool same_stats(const CharacterStats& lhs, const CharacterStats& rhs) noexcept {
+[[nodiscard]] inline bool SameStats(const CharacterStats& lhs, const CharacterStats& rhs) noexcept {
     return lhs.hp == rhs.hp && lhs.ap == rhs.ap && lhs.strength == rhs.strength && lhs.defense == rhs.defense &&
            lhs.agility == rhs.agility && lhs.intelligence == rhs.intelligence && lhs.level == rhs.level &&
            lhs.experience == rhs.experience;
@@ -58,11 +58,11 @@ struct PartyEquipment {
     std::vector<StableID> armor;
     std::vector<StableID> accessories;
 
-    [[nodiscard]] InventoryRules::Gear<StableID> gear() const noexcept { return {weapon, armor, accessories}; }
+    [[nodiscard]] InventoryRules::Gear<StableID> Gear() const noexcept { return {weapon, armor, accessories}; }
 
-    [[nodiscard]] InventoryRules::Quantity count(InventoryRules::Group group, StableID item) const noexcept {
+    [[nodiscard]] InventoryRules::Quantity Count(InventoryRules::Group group, StableID item) const noexcept {
         if (!item) return 0;
-        return gear().count(group, item);
+        return Gear().Count(group, item);
     }
 
     bool operator==(const PartyEquipment&) const = default;
@@ -76,34 +76,34 @@ struct PartyInventory {
     std::vector<StableID> ids;
     std::vector<Quantity> quantities;
 
-    [[nodiscard]] InventoryRules::Row<StableID> row() noexcept { return {ids, quantities}; }
+    [[nodiscard]] InventoryRules::Row<StableID> Row() noexcept { return {ids, quantities}; }
 
-    [[nodiscard]] bool valid() const {
+    [[nodiscard]] bool Valid() const {
         if (ids.size() != quantities.size()) return false;
         for (usize i = 0; i < ids.size(); ++i) {
             if (!ids[i] || !quantities[i]) return false;
         }
-        return detail::unique_ids(ids);
+        return detail::UniqueIds(ids);
     }
 
-    [[nodiscard]] InventoryRules::Result add(const InventoryRules& rules, StableID item, Quantity amount,
+    [[nodiscard]] InventoryRules::Result Add(const InventoryRules& rules, StableID item, Quantity amount,
                                              Quantity limit = std::numeric_limits<Quantity>::max()) {
         if (!item || !amount) return InventoryRules::Result::Rejected;
         const auto match = std::ranges::find(ids, item);
-        if (match == ids.end()) return add_new(rules, item, amount, limit);
+        if (match == ids.end()) return AddNew(rules, item, amount, limit);
         const auto index = static_cast<usize>(match - ids.begin());
-        const auto result = rules.add(row(), item, amount, limit);
-        if (index < quantities.size() && !quantities[index]) compact();
+        const auto result = rules.Add(Row(), item, amount, limit);
+        if (index < quantities.size() && !quantities[index]) Compact();
         return result;
     }
 
-    [[nodiscard]] bool remove(const InventoryRules& rules, StableID item, Quantity amount) {
-        if (!rules.remove(row(), item, amount)) return false;
-        compact();
+    [[nodiscard]] bool Remove(const InventoryRules& rules, StableID item, Quantity amount) {
+        if (!rules.Remove(Row(), item, amount)) return false;
+        Compact();
         return true;
     }
 
-    [[nodiscard]] Quantity count(StableID item) const noexcept {
+    [[nodiscard]] Quantity Count(StableID item) const noexcept {
         if (!item) return 0;
         const auto match = std::ranges::find(ids, item);
         if (match == ids.end()) return 0;
@@ -114,11 +114,11 @@ struct PartyInventory {
     bool operator==(const PartyInventory&) const = default;
 
 private:
-    [[nodiscard]] InventoryRules::Result add_new(const InventoryRules& rules, StableID item, Quantity amount,
-                                                 Quantity limit) {
+    [[nodiscard]] InventoryRules::Result AddNew(const InventoryRules& rules, StableID item, Quantity amount,
+                                                Quantity limit) {
         ids.push_back(0);
         quantities.push_back(0);
-        const auto result = rules.add(row(), item, amount, limit);
+        const auto result = rules.Add(Row(), item, amount, limit);
         if (result != InventoryRules::Result::Inserted) {
             // A provider can decline the new stack; discard its empty placeholder.
             ids.pop_back();
@@ -127,7 +127,7 @@ private:
         return result;
     }
 
-    void compact() noexcept {
+    void Compact() noexcept {
         if (ids.size() != quantities.size()) return;
         usize write = 0;
         for (usize read = 0; read < ids.size(); ++read) {
@@ -149,7 +149,7 @@ struct PartyVitals {
     i64 health{};
     i64 ability{};
 
-    [[nodiscard]] bool valid() const noexcept { return health >= 0 && ability >= 0; }
+    [[nodiscard]] bool Valid() const noexcept { return health >= 0 && ability >= 0; }
     bool operator==(const PartyVitals&) const = default;
 };
 
@@ -159,12 +159,12 @@ struct PartyMember {
     CharacterStats stats{};
     PartyVitals vitals{};
 
-    [[nodiscard]] bool valid() const noexcept {
-        return stats.valid() && vitals.valid() && vitals.health <= stats.hp && vitals.ability <= stats.ap;
+    [[nodiscard]] bool Valid() const noexcept {
+        return stats.Valid() && vitals.Valid() && vitals.health <= stats.hp && vitals.ability <= stats.ap;
     }
 
-    [[nodiscard]] Vitals::Result adjust_vitals(Vitals::Gauge gauge, Vitals::Action action, i64 amount,
-                                               const Vitals& rules = {}) noexcept {
+    [[nodiscard]] Vitals::Result AdjustVitals(Vitals::Gauge gauge, Vitals::Action action, i64 amount,
+                                              const Vitals& rules = {}) noexcept {
         if (gauge == Vitals::Gauge::Willpower) return {0, false};
         const bool health = gauge == Vitals::Gauge::Health;
         auto& current = health ? vitals.health : vitals.ability;
@@ -175,7 +175,7 @@ struct PartyMember {
     }
 
     bool operator==(const PartyMember& other) const {
-        return id == other.id && equipment == other.equipment && detail::same_stats(stats, other.stats) &&
+        return id == other.id && equipment == other.equipment && detail::SameStats(stats, other.stats) &&
                vitals == other.vitals;
     }
 };
@@ -199,27 +199,27 @@ struct PartyState {
         return match == members.end() ? nullptr : &*match;
     }
 
-    [[nodiscard]] bool valid() const {
-        if (!inventory.valid()) return false;
-        return members_valid() && orders_valid();
+    [[nodiscard]] bool Valid() const {
+        if (!inventory.Valid()) return false;
+        return MembersValid() && OrdersValid();
     }
 
-    [[nodiscard]] InventoryRules::Result add_item(StableID item, Quantity amount, const InventoryRules& rules = {},
-                                                  Quantity limit = std::numeric_limits<Quantity>::max()) {
-        return inventory.add(rules, item, amount, limit);
+    [[nodiscard]] InventoryRules::Result AddItem(StableID item, Quantity amount, const InventoryRules& rules = {},
+                                                 Quantity limit = std::numeric_limits<Quantity>::max()) {
+        return inventory.Add(rules, item, amount, limit);
     }
 
-    [[nodiscard]] bool remove_item(StableID item, Quantity amount, const InventoryRules& rules = {}) {
-        return inventory.remove(rules, item, amount);
+    [[nodiscard]] bool RemoveItem(StableID item, Quantity amount, const InventoryRules& rules = {}) {
+        return inventory.Remove(rules, item, amount);
     }
 
-    [[nodiscard]] Quantity item_count(StableID item) const noexcept { return inventory.count(item); }
+    [[nodiscard]] Quantity ItemCount(StableID item) const noexcept { return inventory.Count(item); }
 
-    void receive_zenny(Quantity amount, bool earned, const InventoryRules& rules = {}) noexcept {
+    void ReceiveZenny(Quantity amount, bool earned, const InventoryRules& rules = {}) noexcept {
         wallet = rules.receive_zenny(wallet, amount, earned);
     }
 
-    [[nodiscard]] bool spend_zenny(Quantity amount, const InventoryRules& rules = {}) noexcept {
+    [[nodiscard]] bool SpendZenny(Quantity amount, const InventoryRules& rules = {}) noexcept {
         const auto change = rules.spend_zenny(wallet.held, amount);
         if (!change.accepted) return false;
         wallet.held = change.quantity;
@@ -228,20 +228,20 @@ struct PartyState {
 
     // Removes an active member through PartyRoster order compaction, then
     // trims the vacant tail and erases the member record.
-    template <class Select, class Move> [[nodiscard]] bool remove_member(StableID id, Select select, Move move) {
+    template <class Select, class Move> [[nodiscard]] bool RemoveMember(StableID id, Select select, Move move) {
         const auto active = field_order.size();
         if (!active || active != battle_order.size() || find(id) == nullptr) return false;
-        const auto empty = detail::vacant_id(field_order, battle_order);
+        const auto empty = detail::VacantId(field_order, battle_order);
         PartyRoster::Orders<StableID> orders{field_order, battle_order, active, empty};
-        if (!orders.remove(id, select, move)) return false;
+        if (!orders.Remove(id, select, move)) return false;
         field_order.pop_back();
         battle_order.pop_back();
         std::erase_if(members, [id](const PartyMember& member) { return member.id == id; });
         return true;
     }
 
-    [[nodiscard]] bool remove_member(StableID id) {
-        return remove_member(id, [](usize) {}, [](usize) {});
+    [[nodiscard]] bool RemoveMember(StableID id) {
+        return RemoveMember(id, [](usize) {}, [](usize) {});
     }
 
     bool operator==(const PartyState& other) const {
@@ -250,24 +250,24 @@ struct PartyState {
     }
 
 private:
-    [[nodiscard]] bool members_valid() const {
+    [[nodiscard]] bool MembersValid() const {
         std::vector<StableID> ids;
         ids.reserve(members.size());
         for (const auto& member : members) {
-            if (!member.valid()) return false;
+            if (!member.Valid()) return false;
             ids.push_back(member.id);
         }
-        return detail::unique_ids(ids);
+        return detail::UniqueIds(ids);
     }
 
-    [[nodiscard]] bool orders_valid() const {
+    [[nodiscard]] bool OrdersValid() const {
         if (field_order.size() != battle_order.size()) return false;
-        if (!detail::unique_ids(field_order) || !detail::unique_ids(battle_order)) return false;
-        if (!detail::same_ids(field_order, battle_order)) return false;
-        return all_owned(field_order) && all_owned(battle_order);
+        if (!detail::UniqueIds(field_order) || !detail::UniqueIds(battle_order)) return false;
+        if (!detail::SameIds(field_order, battle_order)) return false;
+        return AllOwned(field_order) && AllOwned(battle_order);
     }
 
-    [[nodiscard]] bool all_owned(std::span<const StableID> order) const noexcept {
+    [[nodiscard]] bool AllOwned(std::span<const StableID> order) const noexcept {
         return std::ranges::all_of(order, [this](StableID id) { return find(id) != nullptr; });
     }
 };

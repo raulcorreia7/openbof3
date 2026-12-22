@@ -17,13 +17,13 @@ struct RaidOps {
     u8 (*camera_moving)(void* user){};
 };
 
-inline void spawn_raid_pair(Host& h, const RaidOps& ops) noexcept {
+inline void SpawnRaidPair(Host& h, const RaidOps& ops) noexcept {
     h.bgm_play(h.user, 9, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
     ops.spawn_typed(h.user, 0x15u);
     ops.spawn_typed(h.user, 0x55u);
 }
 
-inline void step_raid_fade_in(Host& h) noexcept {
+inline void StepRaidFadeIn(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 10u:
         if (h.vars->bytes[0] == 2u) {
@@ -50,9 +50,9 @@ inline void step_raid_fade_in(Host& h) noexcept {
     }
 }
 
-inline void step_raid_early(Host& h, const RaidOps& ops) noexcept {
+inline void StepRaidEarly(Host& h, const RaidOps& ops) noexcept {
     if (h.cursor->sub_step >= 10u) {
-        step_raid_fade_in(h);
+        StepRaidFadeIn(h);
         return;
     }
     switch (h.cursor->sub_step) {
@@ -79,7 +79,7 @@ inline void step_raid_early(Host& h, const RaidOps& ops) noexcept {
         break;
     case 3u:
         if (h.vars->bytes[0] == 0x23u) {
-            return_to_start(h);
+            ReturnToStart(h);
             h.vars->bytes[1] = 3u;
             h.vars->bytes[2] = 3u;
             h.vars->bytes[0] = 0u;
@@ -91,7 +91,7 @@ inline void step_raid_early(Host& h, const RaidOps& ops) noexcept {
     }
 }
 
-inline void step_raid_action(Host& h, const RaidOps& ops) noexcept {
+inline void StepRaidAction(Host& h, const RaidOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 18u:
         if ((h.vars->bytes[3] & 0x80u) != 0u) {
@@ -99,7 +99,7 @@ inline void step_raid_action(Host& h, const RaidOps& ops) noexcept {
             ops.clear_member_flag(h.user, 0u, 0x40u);
         } else if (h.vars->bytes[1] != 2u && ops.pad_pressed(h.user) == kPadRUp) {
             ops.set_member_flag(h.user, 0u, 0x40u);
-            h.play_se(h.user, area_se(15u));
+            h.play_se(h.user, AreaSe(15u));
             ops.select_script(h.user, 0x44);
             h.vars->bytes[1] = 1u;
             h.cursor->sub_step = 19u;
@@ -123,9 +123,9 @@ inline void step_raid_action(Host& h, const RaidOps& ops) noexcept {
     case 21u:
         if (h.vars->bytes[0] == 0x1Eu) {
             h.vars->bytes[0] = 0x1Fu;
-            h.vars->clear_except_choice();
+            h.vars->ClearExceptChoice();
             h.cursor->timer = 0u;
-            spawn_raid_pair(h, ops);
+            SpawnRaidPair(h, ops);
             ops.set_member_flag(h.user, 0u, 0x40u);
             ops.set_member_flag(h.user, 1u, 0x40u);
             h.setup_party(h.user, 5);
@@ -137,7 +137,7 @@ inline void step_raid_action(Host& h, const RaidOps& ops) noexcept {
     }
 }
 
-inline void step_bunyan_raid(Host& h, const RaidOps& ops) noexcept {
+inline void StepBunyanRaid(Host& h, const RaidOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 15u:
         if (h.window_busy(h.user) == 0u) {
@@ -147,7 +147,7 @@ inline void step_bunyan_raid(Host& h, const RaidOps& ops) noexcept {
             ops.clear_rei_joined(h.user);
             h.scenario_dispatch(h.user, 0);
             h.set_flag(h.user, 5u);
-            h.area_change(h.user, static_cast<i32>(kAreaCedarWoodsBunyan), tile_coord(0x32), tile_coord(0x12),
+            h.area_change(h.user, static_cast<i32>(kAreaCedarWoodsBunyan), TileCoord(0x32), TileCoord(0x12),
                           kAreaEntryLoad | kFacingDownRight);
         }
         break;
@@ -159,7 +159,7 @@ inline void step_bunyan_raid(Host& h, const RaidOps& ops) noexcept {
         break;
     case 17u:
         if (h.vars->bytes[0] == 5u) {
-            spawn_raid_pair(h, ops);
+            SpawnRaidPair(h, ops);
             h.cursor->sub_step = 18u;
         }
         break;
@@ -173,16 +173,16 @@ inline void step_bunyan_raid(Host& h, const RaidOps& ops) noexcept {
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) ^ 0x10u));
             h.set_flag(h.user, 7u);
             h.clear_script(h.user);
-            h.vars->clear_except_choice();
+            h.vars->ClearExceptChoice();
             h.cursor->timer = 0u;
-            return_to_start(h);
+            ReturnToStart(h);
         }
         break;
     default:
         if (h.cursor->sub_step <= 12u) {
-            step_raid_early(h, ops);
+            StepRaidEarly(h, ops);
         } else {
-            step_raid_action(h, ops);
+            StepRaidAction(h, ops);
         }
         break;
     }
