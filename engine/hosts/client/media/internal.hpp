@@ -13,14 +13,13 @@
 
 namespace client {
 
-using audio::AudioClip;
-using audio::AudioEngine;
+using core::AudioClip;
 
 struct Media::Movie {
     static constexpr usize kMaxOpusPacketFrames = 5760u;
 
     SPSCRingBuffer<Vec2, 32768> samples;
-    std::unique_ptr<media::IMovieSource> decoder;
+    std::unique_ptr<core::IMovieSource> decoder;
     sim::RenderImage image{};
     u64 frames = 0;
     f64 frame_accum = 0.0;
@@ -38,7 +37,7 @@ struct Media::Movie {
     void pump_passthrough(u32 ch);
     void pump_resampled(u32 ch, f64 step);
     void pump_audio();
-    bool open(cstr path, AudioEngine& engine);
+    bool open(cstr path, SoundWorld& engine);
     bool step(f64 dt);
 };
 
@@ -89,11 +88,11 @@ struct Media::Playlist {
                            std::vector<Str>* catalog);
     bool open_disc_intro(const core::DynLib& adapter, u32& opening_skip_mask);
     bool open_configured_movie(const core::DynLib& adapter, cstr movie_path, std::unique_ptr<Movie>& movie_out,
-                               AudioEngine& audio, u32& opening_skip_mask);
+                               SoundWorld& audio, u32& opening_skip_mask);
     static Track decode(Select load, void* catalog, u32 id);
     void update(const sim::RenderFrameOutput& frame);
     static void mix(void* user, float* output, u32 count, u32 channels, u32);
-    bool attach(AudioEngine& audio);
+    bool attach(SoundWorld& audio);
 
     // Pause the game score during previews so cancelling resumes at the same sample.
     Stream score, preview;

@@ -7,9 +7,9 @@
   #include <SDL3/SDL_init.h>
 #endif
 
-namespace audio {
+namespace client {
 
-bool AudioEngine::open_sdl_stream() {
+bool SoundWorld::open_sdl_stream() {
 #if defined(ENGINE_HAS_SDL3)
     close_sdl_stream();
     sdl_audio_inited_ = SDL_InitSubSystem(SDL_INIT_AUDIO);
@@ -21,7 +21,7 @@ bool AudioEngine::open_sdl_stream() {
     spec.freq = static_cast<int>(sample_rate_);
 
     auto callback = [](void* userdata, SDL_AudioStream* stream, int additional_amount, int /*total_amount*/) {
-        auto* self = static_cast<AudioEngine*>(userdata);
+        auto* self = static_cast<SoundWorld*>(userdata);
         if (self == nullptr || stream == nullptr || additional_amount <= 0) return;
         const usize channels = std::max<usize>(self->channels_, 1u);
         const usize frame_bytes = channels * sizeof(f32);
@@ -54,7 +54,7 @@ bool AudioEngine::open_sdl_stream() {
 #endif
 }
 
-void AudioEngine::close_sdl_stream() noexcept {
+void SoundWorld::close_sdl_stream() noexcept {
 #if defined(ENGINE_HAS_SDL3)
     if (sdl_stream_ != nullptr) {
         SDL_DestroyAudioStream(static_cast<SDL_AudioStream*>(sdl_stream_));
@@ -67,4 +67,4 @@ void AudioEngine::close_sdl_stream() noexcept {
 #endif
 }
 
-} // namespace audio
+} // namespace client

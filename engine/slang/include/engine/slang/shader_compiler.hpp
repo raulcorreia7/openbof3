@@ -13,7 +13,7 @@
 #include <memory>
 #include <vector>
 
-namespace slang {
+namespace rhi {
 
 using namespace core;
 using core::Str;
@@ -83,4 +83,4 @@ private:
     u64 cache_hit_count_ = 0;
 };
 
-} // namespace slang
+} // namespace rhi

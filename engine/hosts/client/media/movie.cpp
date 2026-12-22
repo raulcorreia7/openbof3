@@ -85,7 +85,7 @@ void Media::Movie::pump_audio() {
     pump_resampled(ch, static_cast<f64>(rate) / static_cast<f64>(output_rate));
 }
 
-bool Media::Movie::open(cstr path, AudioEngine& engine) {
+bool Media::Movie::open(cstr path, SoundWorld& engine) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in) return false;
     const auto sz = in.tellg();
@@ -94,7 +94,7 @@ bool Media::Movie::open(cstr path, AudioEngine& engine) {
     in.seekg(0, std::ios::beg);
     if (!in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) return false;
 
-    auto opened = media::open_webm_av1_movie(std::move(raw));
+    auto opened = core::open_webm_av1_movie(std::move(raw));
     if (!opened) return false;
     decoder = std::move(*opened);
     output_rate = engine.sample_rate();

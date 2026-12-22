@@ -81,38 +81,38 @@ ModMenuRow make_option_row(const ModOptionRow& row, usize index, i32 draft, bool
 
 } // namespace
 
-ModMenuController::ModMenuController(usize page_size) noexcept : page_size_(page_size == 0u ? 1u : page_size) {}
+ModMenuSystem::ModMenuSystem(usize page_size) noexcept : page_size_(page_size == 0u ? 1u : page_size) {}
 
-void ModMenuController::set_page_size(usize rows) noexcept {
+void ModMenuSystem::set_page_size(usize rows) noexcept {
     const usize clamped = rows == 0u ? 1u : rows;
     if (clamped == page_size_) return;
     page_size_ = clamped;
     invalidate_page();
 }
 
-void ModMenuController::reset() noexcept {
+void ModMenuSystem::reset() noexcept {
     frames_.clear();
     root_selection_.clear();
     clear_edit_state();
     invalidate_page();
 }
 
-void ModMenuController::clear_edit_state() noexcept {
+void ModMenuSystem::clear_edit_state() noexcept {
     edit_ = {};
     edit_keys_.clear();
     editing_key_.clear();
 }
 
-void ModMenuController::invalidate_page() noexcept {
+void ModMenuSystem::invalidate_page() noexcept {
     page_valid_ = false;
 }
 
-const Str& ModMenuController::selection_for_depth(usize depth) const noexcept {
+const Str& ModMenuSystem::selection_for_depth(usize depth) const noexcept {
     if (depth > 0u && depth <= frames_.size()) return frames_[depth - 1u].selected_row_id;
     return root_selection_;
 }
 
-void ModMenuController::set_selection_for_depth(usize depth, Str key) {
+void ModMenuSystem::set_selection_for_depth(usize depth, Str key) {
     if (depth > 0u && depth <= frames_.size()) {
         frames_[depth - 1u].selected_row_id = std::move(key);
     } else {
@@ -120,7 +120,7 @@ void ModMenuController::set_selection_for_depth(usize depth, Str key) {
     }
 }
 
-void ModMenuController::descend_frames(const ModOptions& options, PageLocation& location, usize start) const {
+void ModMenuSystem::descend_frames(const ModOptions& options, PageLocation& location, usize start) const {
     for (usize index = start; index < frames_.size(); ++index) {
         const PageFrame& frame = frames_[index];
         if (frame.mod_id != location.mod_id || frame.page_id.empty()) break;
@@ -132,8 +132,8 @@ void ModMenuController::descend_frames(const ModOptions& options, PageLocation& 
     }
 }
 
-void ModMenuController::locate_multi_mod(const ModOptions& options, const std::vector<Str>& mods,
-                                         PageLocation& location) const {
+void ModMenuSystem::locate_multi_mod(const ModOptions& options, const std::vector<Str>& mods,
+                                     PageLocation& location) const {
     if (frames_.empty() || !frames_.front().page_id.empty() || !contains_mod(mods, frames_.front().mod_id)) {
         location.synthetic_mods = true;
         return;
@@ -146,8 +146,7 @@ void ModMenuController::locate_multi_mod(const ModOptions& options, const std::v
     descend_frames(options, location, 1u);
 }
 
-ModMenuController::PageLocation ModMenuController::locate_page(const ModOptions& options,
-                                                               const std::vector<Str>& mods) const {
+ModMenuSystem::PageLocation ModMenuSystem::locate_page(const ModOptions& options, const std::vector<Str>& mods) const {
     PageLocation location;
     location.title = "Mods";
     if (mods.size() == 1u) {
@@ -159,7 +158,7 @@ ModMenuController::PageLocation ModMenuController::locate_page(const ModOptions&
     return location;
 }
 
-void ModMenuController::append_root_rows(const std::vector<Str>& mods, PageModel& model) {
+void ModMenuSystem::append_root_rows(const std::vector<Str>& mods, PageModel& model) {
     for (const Str& id : mods) {
         ModMenuRow row;
         row.id = id;
@@ -172,7 +171,7 @@ void ModMenuController::append_root_rows(const std::vector<Str>& mods, PageModel
     }
 }
 
-bool ModMenuController::editing_draft(const ModOptionRow& row, i32& draft) const {
+bool ModMenuSystem::editing_draft(const ModOptionRow& row, i32& draft) const {
     if (!edit_.is_editing() || editing_key_.empty() || editing_key_ != option_key(row)) return false;
 
     for (usize slot = 0; slot < edit_keys_.size() && slot < edit_.rows.size(); ++slot) {
@@ -184,8 +183,8 @@ bool ModMenuController::editing_draft(const ModOptionRow& row, i32& draft) const
     return false;
 }
 
-void ModMenuController::append_option_rows(const ModOptions& options, const PageLocation& location,
-                                           PageModel& model) const {
+void ModMenuSystem::append_option_rows(const ModOptions& options, const PageLocation& location,
+                                       PageModel& model) const {
     const auto rows = options.rows();
     for (usize index = 0; index < rows.size(); ++index) {
         const ModOptionRow& row = rows[index];
@@ -198,7 +197,7 @@ void ModMenuController::append_option_rows(const ModOptions& options, const Page
     }
 }
 
-usize ModMenuController::resolve_cursor(const PageModel& model) const noexcept {
+usize ModMenuSystem::resolve_cursor(const PageModel& model) const noexcept {
     if (edit_.is_editing() && !editing_key_.empty()) {
         for (usize index = 0; index < model.rows.size(); ++index) {
             if (model.rows[index].id == editing_key_) return index;
@@ -212,7 +211,7 @@ usize ModMenuController::resolve_cursor(const PageModel& model) const noexcept {
     return kNoOption;
 }
 
-ModMenuController::PageModel ModMenuController::build_model(const ModOptions& options) const {
+ModMenuSystem::PageModel ModMenuSystem::build_model(const ModOptions& options) const {
     const std::vector<Str> mods = collect_mods(options);
     const PageLocation location = locate_page(options, mods);
 

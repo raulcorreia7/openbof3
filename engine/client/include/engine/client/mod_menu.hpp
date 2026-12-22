@@ -41,7 +41,7 @@ struct ModMenuPage {
     usize cursor = 0; // Index into the active page's full visible-row list.
     bool editing = false;
     bool can_back = false;
-    // Monotonic identity assigned by ModMenuController when the page is rebuilt.
+    // Monotonic identity assigned by ModMenuSystem when the page is rebuilt.
     // Cached views compare this instead of rescanning row text every draw.
     u64 revision = 0;
     std::vector<ModMenuRow> rows;
@@ -59,9 +59,9 @@ struct ModMenuResult {
     bool close_requested = false;
 };
 
-class ModMenuController {
+class ModMenuSystem {
 public:
-    explicit ModMenuController(usize page_size = 8) noexcept;
+    explicit ModMenuSystem(usize page_size = 8) noexcept;
 
     [[nodiscard]] usize page_size() const noexcept { return page_size_; }
     void set_page_size(usize rows) noexcept;
@@ -144,7 +144,7 @@ private:
     usize page_size_ = 8;
     std::vector<PageFrame> frames_;
     Str root_selection_;
-    core::SelectToEditController edit_;
+    core::MenuEditSystem edit_;
     std::vector<Str> edit_keys_;
     Str editing_key_;
     mutable ModMenuPage page_cache_;

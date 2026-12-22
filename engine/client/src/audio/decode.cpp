@@ -35,7 +35,7 @@
   #pragma GCC diagnostic pop
 #endif
 
-namespace audio {
+namespace client {
 
 namespace {
 
@@ -146,4 +146,4 @@ Expected<AudioClip, Str> decode_audio_memory(ByteSpan encoded_bytes, u32 target_
     return clip;
 }
 
-} // namespace audio
+} // namespace client

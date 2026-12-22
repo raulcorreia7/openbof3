@@ -17,7 +17,7 @@ namespace core {
 class JobSystem;
 }
 
-namespace slang {
+namespace rhi {
 class ShaderCache;
 }
 
@@ -81,7 +81,7 @@ struct CompiledSceneShaders {
     return BlendState::Alpha;
 }
 
-Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, slang::ShaderCache& cache,
+Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, rhi::ShaderCache& cache,
                                                 StrView shader_override_dir = {}, Str* error_out = nullptr,
                                                 core::JobSystem* jobs = nullptr);
 PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,

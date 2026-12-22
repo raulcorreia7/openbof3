@@ -30,6 +30,6 @@ struct MountedPack {
 [[nodiscard]] Opt<MountedPack> mount_pack_dirs(StrView pack_dir);
 [[nodiscard]] bool load_mod_scripts(const io::mount& mount, const Str& pack_id, usize max_script_bytes,
                                     sim::ModScriptSet& mod_scripts);
-[[nodiscard]] bool verify_standard_formats(core::FormatAdapterRegistry& registry);
+[[nodiscard]] bool verify_standard_formats(core::FormatRegistry& registry);
 
 } // namespace headless

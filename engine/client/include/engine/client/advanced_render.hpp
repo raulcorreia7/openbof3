@@ -7,7 +7,7 @@
 //   - Clustered Forward+ Light Culling (uncapped 128+ dynamic lights, flat contiguous buffers)
 //   - Tier 1 Compute Radiance Cascades GI Solver (<= 8.3 ms at 128+ lights)
 //   - Tier 2 Hardware RTX Ray Queries with Live Runtime Toggle (no device restart)
-//   - Mod-Injectable Slang Post Passes compiled/cached via slang::ShaderCache (< 100 ms hot reload)
+//   - Mod-Injectable Slang Post Passes compiled/cached via rhi::ShaderCache (< 100 ms hot reload)
 
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
@@ -167,6 +167,6 @@ struct AdvancedHd2dScene {
 [[nodiscard]] Expected<usize, Str> build_advanced_hd2d_pipeline(FrameGraph& fg, rhi::Device& device,
                                                                 const AdvancedHd2dScene& scene,
                                                                 const ModPostPassRegistry& mod_passes,
-                                                                slang::ShaderCache& shader_cache);
+                                                                rhi::ShaderCache& shader_cache);
 
 } // namespace client

@@ -16,7 +16,7 @@
 #include <memory>
 #include <vector>
 
-namespace audio {
+namespace client {
 
 using namespace core;
 using core::SPSCRingBuffer;
@@ -47,15 +47,15 @@ void mix_add_stereo_simd(f32* dst, const f32* src, usize frame_count, f32 gain_l
 // Name of the mixer implementation used in benchmark reports.
 [[nodiscard]] const char* audio_simd_target_name() noexcept;
 
-class AudioEngine {
+class SoundWorld {
 public:
-    explicit AudioEngine(u32 sample_rate = kDefaultAudioSampleRateHz, u32 channels = kDefaultAudioChannels,
-                         usize initial_voice_capacity = kDefaultInitialVoiceCapacity,
-                         u32 max_block_frames = kDefaultAudioBlockFrames);
-    ~AudioEngine();
+    explicit SoundWorld(u32 sample_rate = kDefaultAudioSampleRateHz, u32 channels = kDefaultAudioChannels,
+                        usize initial_voice_capacity = kDefaultInitialVoiceCapacity,
+                        u32 max_block_frames = kDefaultAudioBlockFrames);
+    ~SoundWorld();
 
-    AudioEngine(const AudioEngine&) = delete;
-    AudioEngine& operator=(const AudioEngine&) = delete;
+    SoundWorld(const SoundWorld&) = delete;
+    SoundWorld& operator=(const SoundWorld&) = delete;
 
     // Game-thread API (pushes lock-free commands over SPSC ring; never blocks RT audio thread).
     [[nodiscard]] bool play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain = 1.0f, bool looping = false,
@@ -168,4 +168,4 @@ private:
     bool has_synth_ = false;
 };
 
-} // namespace audio
+} // namespace client

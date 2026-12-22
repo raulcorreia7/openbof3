@@ -20,7 +20,7 @@ ModOptions build_or_fail(LuauHost& host, Span<const Str> packs, Span<const ModSe
     return std::move(*built);
 }
 
-void select_row(ModMenuController& menu, const ModOptions& options, StrView id) {
+void select_row(ModMenuSystem& menu, const ModOptions& options, StrView id) {
     const ModMenuPage current = menu.page(options);
     usize offset = current.rows.size();
     for (usize index = 0; index < current.rows.size(); ++index) {
@@ -59,7 +59,7 @@ TEST_CASE("mod_menu_test: visible labels, paging, wrapping, and Select-to-Edit t
     const std::vector<Str> packs{"m"};
     ModOptions options = build_or_fail(host, packs);
 
-    ModMenuController menu{4};
+    ModMenuSystem menu{4};
     CHECK(menu.page_size() == 4u);
     menu.set_page_size(0);
     CHECK(menu.page_size() == 1u);
@@ -198,7 +198,7 @@ TEST_CASE("mod_menu_test: drafts, drafts cancel, cycling, clamping, actions, and
                 .has_value());
     const std::vector<Str> packs{"g"};
     ModOptions options = build_or_fail(host, packs);
-    ModMenuController menu{10};
+    ModMenuSystem menu{10};
 
     select_row(menu, options, "g.flag");
     CHECK_FALSE(menu.adjust_horizontal(options, 1).changed);
@@ -327,7 +327,7 @@ TEST_CASE("mod_menu_test: submenu pages, scoped drafts, and back navigation") {
                 .has_value());
     const std::vector<Str> packs{"alpha"};
     ModOptions options = build_or_fail(host, packs);
-    ModMenuController menu{8};
+    ModMenuSystem menu{8};
 
     ModMenuPage page = menu.page(options);
     CHECK(page.title == "Mods");
@@ -401,7 +401,7 @@ TEST_CASE("mod_menu_test: multi-mod root pages and stable selection across rebui
 
     const std::vector<Str> forward{"alpha", "beta"};
     ModOptions options = build_or_fail(host, forward);
-    ModMenuController menu{8};
+    ModMenuSystem menu{8};
     ModMenuPage page = menu.page(options);
     CHECK(page.title == "Mods");
     REQUIRE(page.total_rows == 2u);
@@ -472,7 +472,7 @@ TEST_CASE("mod_menu_test: full-range integer controls clamp to aligned bounds") 
                 .has_value());
     const std::vector<Str> packs{"m"};
     ModOptions options = build_or_fail(host, packs);
-    ModMenuController menu{8};
+    ModMenuSystem menu{8};
 
     select_row(menu, options, "m.wide");
     REQUIRE(menu.confirm(options).entered_edit);

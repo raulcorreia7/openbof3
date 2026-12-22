@@ -67,7 +67,7 @@ private:
     [[nodiscard]] ModMenuInputResult handle_horizontal(sim::ModOptions& options, i32 delta);
     [[nodiscard]] ModMenuInputResult finish(ModMenuInputResult out) const noexcept;
 
-    ModMenuController controller_;
+    ModMenuSystem controller_;
     bool open_ = false;
 };
 

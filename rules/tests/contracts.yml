@@ -17,7 +17,7 @@ invalid:
   - 'client::Device *device;'
   - 'namespace host = platform;'
   - 'namespace rhi { struct Device; }'
-  - 'using slang::ShaderCache;'
+  - 'using rhi::ShaderCache;'
 ---
 id: no-direct-file-process-calls
 valid:
@@ -52,7 +52,7 @@ invalid:
 id: no-rt-audio-heap-blocking
 valid:
   - 'void render() noexcept { float scratch[64]; }'
-  - 'void AudioEngine::open_sdl_stream() { buffers.resize(256); }'
+  - 'void SoundWorld::open_sdl_stream() { buffers.resize(256); }'
 invalid:
   - 'void render() noexcept { auto* sample = new float; }'
   - 'void f() { mixer.mutex.lock(); }'

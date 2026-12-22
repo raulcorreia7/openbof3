@@ -47,7 +47,7 @@ template <auto Decode> bool try_decode(core::AssetPayload& asset, ByteSpan bytes
     }
 }
 
-template <auto... Decoders> void register_format(core::FormatAdapterRegistry& registry, StrID format) {
+template <auto... Decoders> void register_format(core::FormatRegistry& registry, StrID format) {
     using core::AssetError;
     using core::AssetPayload;
     registry.register_adapter(format, [format](ByteSpan bytes) -> Expected<AssetPayload, AssetError> {
@@ -63,7 +63,7 @@ template <auto... Decoders> void register_format(core::FormatAdapterRegistry& re
 
 } // namespace
 
-void register_retail_format_adapters(core::FormatAdapterRegistry& registry) {
+void register_retail_format_adapters(core::FormatRegistry& registry) {
     using namespace bof3::retail;
     constexpr auto abilities = [](ByteSpan bytes) { return parse_abilities(bytes); };
     constexpr auto shops = [](ByteSpan bytes) { return parse_shops(bytes); };

@@ -23,7 +23,6 @@ std::array<std::atomic<u8>, kLogChannelCount> g_channel_levels = {
 };
 
 std::atomic<u64> g_log_sequence{0};
-std::atomic<LogSink> g_legacy_sink{nullptr};
 std::mutex g_sink_mutex;
 StructuredLogSink g_structured_sink = nullptr;
 void* g_structured_sink_ud = nullptr;
@@ -66,10 +65,6 @@ void emit_line(LogChannel channel, LogLevel level, ZStrView category, StrView me
     const ZStrView lvl_name = log_level_name(level);
     const ZStrView cat = category.empty() ? ch_name : category;
     const u64 seq = g_log_sequence.fetch_add(1, std::memory_order_relaxed);
-
-    if (const LogSink legacy = g_legacy_sink.load(std::memory_order_acquire)) {
-        legacy(level, cat, ZStrView{buf.data(), len});
-    }
 
     std::lock_guard lock(g_sink_mutex);
     if (g_structured_sink != nullptr) {
@@ -153,10 +148,6 @@ Opt<LogLevel> parse_log_level(StrView name) noexcept {
     if (ascii_iequals(trimmed, "error")) return LogLevel::Error;
     if (ascii_iequals(trimmed, "off") || ascii_iequals(trimmed, "none")) return LogLevel::Off;
     return std::nullopt;
-}
-
-void set_log_sink(LogSink sink) noexcept {
-    g_legacy_sink.store(sink, std::memory_order_release);
 }
 
 void set_structured_log_sink(StructuredLogSink sink, void* user_data) noexcept {

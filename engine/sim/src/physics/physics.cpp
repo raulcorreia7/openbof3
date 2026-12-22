@@ -7,7 +7,7 @@
 #include <cmath>
 #include <vector>
 
-namespace physics {
+namespace sim {
 
 namespace {
 
@@ -170,4 +170,4 @@ u64 PhysicsWorld::state_hash() const noexcept {
     return h;
 }
 
-} // namespace physics
+} // namespace sim

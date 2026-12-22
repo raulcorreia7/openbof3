@@ -78,7 +78,7 @@ private:
     std::atomic<bool>& saw_main_thread_;
 };
 
-// Mutable memory mount for testing AssetStore::invalidate() hot-reload.
+// Mutable memory mount for testing AssetSystem::invalidate() hot-reload.
 class MutableMemoryMount final : public io::mount {
 public:
     void set(Str path, std::vector<byte> data) {
@@ -208,7 +208,7 @@ TEST_CASE("vfs_assets: test_asset_store_lifecycle_and_hot_reload") {
     mount->set("data/greeting.zst", *zstd_blob);
     vfs.add_mount(mount, 0);
 
-    AssetStore store{vfs};
+    AssetSystem store{vfs};
 
     // Custom FormatAdapter
     static constexpr StrID kFormatUpper = "upper"_id;
@@ -230,7 +230,7 @@ TEST_CASE("vfs_assets: test_asset_store_lifecycle_and_hot_reload") {
     REQUIRE_MESSAGE(h1 == h2, "concurrent requests for same asset_id did not deduplicate");
     REQUIRE_MESSAGE(store.dispatch_count() == 1u, "deduplicated requests dispatched more than once");
 
-    REQUIRE_MESSAGE(store.wait(h1), "AssetStore wait(h1) failed");
+    REQUIRE_MESSAGE(store.wait(h1), "AssetSystem wait(h1) failed");
     auto p1 = store.get(h1);
     REQUIRE_MESSAGE((p1 != nullptr && p1->text == "hello_open_asset_v1"), "UTF-8 asset payload mismatch");
 
@@ -395,7 +395,7 @@ TEST_CASE("vfs_assets: asset_store_invalidate_path_and_all") {
     mount->set("data/my_hero.png", to_bytes("other_v1"));
     vfs.add_mount(mount, 0);
 
-    AssetStore store{vfs};
+    AssetSystem store{vfs};
     const AssetHandle h_hero = store.request("hero"_id, "textures/hero.png", kFormatUtf8);
     const AssetHandle h_enemy = store.request("enemy"_id, "textures/enemy.png", kFormatUtf8);
     const AssetHandle h_other = store.request("other"_id, "data/my_hero.png", kFormatUtf8);

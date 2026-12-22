@@ -26,7 +26,6 @@ std::array<std::atomic<u8>, kLogChannelCount> g_channel_levels = {
 };
 
 std::atomic<u64> g_log_sequence{0};
-std::atomic<LogSink> g_legacy_sink{nullptr};
 std::mutex g_sink_mutex;
 StructuredLogSink g_structured_sink = nullptr;
 void* g_structured_sink_ud = nullptr;
@@ -122,13 +121,6 @@ void dispatch_record(LogChannel channel, LogLevel level, ZStrView category_overr
         }
     }
 
-    const LogSink legacy = g_legacy_sink.load(std::memory_order_acquire);
-    if (legacy != nullptr) {
-        const ZStrView cat = category_override.empty() ? rec.channel_name : category_override;
-        legacy(level, cat, zmsg);
-        return;
-    }
-
     write_to_file_and_stderr(rec, category_override);
 }
 
@@ -148,10 +140,6 @@ void emit_with_buffer(LogChannel channel, LogLevel level, ZStrView category_over
 }
 
 } // namespace
-
-void set_log_sink(LogSink sink) noexcept {
-    g_legacy_sink.store(sink, std::memory_order_release);
-}
 
 void set_structured_log_sink(StructuredLogSink sink, void* user_data) noexcept {
     std::lock_guard lock(g_sink_mutex);

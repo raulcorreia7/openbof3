@@ -59,7 +59,7 @@ struct TexturePack::Generation {
         std::vector<byte> bytes;
         TextureFormat format{};
     };
-    core::FormatAdapterRegistry codecs;
+    core::FormatRegistry codecs;
     ankerl::unordered_dense::map<TextureID, Source, Hash> files;
     ankerl::unordered_dense::set<u64> dimensions;
     usize bytes{};

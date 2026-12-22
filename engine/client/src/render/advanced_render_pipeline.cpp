@@ -35,7 +35,7 @@ std::vector<const ModPostPassDesc*> ModPostPassRegistry::ordered_enabled_passes(
 
 Expected<usize, Str> build_advanced_hd2d_pipeline(FrameGraph& fg, rhi::Device& device, const AdvancedHd2dScene& scene,
                                                   const ModPostPassRegistry& mod_passes,
-                                                  slang::ShaderCache& shader_cache) {
+                                                  rhi::ShaderCache& shader_cache) {
     const FGResourceHandle light_grid =
         fg.create_texture(rhi::TextureDesc{16u, 9u, 1u, rhi::TextureFormat::RGBA16Float, "clustered_light_grid"});
     const FGResourceHandle gi_field =
@@ -89,8 +89,8 @@ Expected<usize, Str> build_advanced_hd2d_pipeline(FrameGraph& fg, rhi::Device& d
     usize injected = 0u;
     for (usize i = 0u; i < enabled_mods.size(); ++i) {
         const ModPostPassDesc* mp = enabled_mods[i];
-        const slang::ShaderCompileRequest req{mp->id, mp->source_path, mp->source_code, "ps_main",
-                                              slang::ShaderTarget::NullIR};
+        const rhi::ShaderCompileRequest req{mp->id, mp->source_path, mp->source_code, "ps_main",
+                                            rhi::ShaderTarget::NullIR};
         const auto compiled = shader_cache.compile_or_load(req);
         if (!compiled.has_value()) {
             return std::unexpected(compiled.error());

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace nav {
+namespace sim {
 
 namespace {
 
@@ -216,4 +216,4 @@ bool NavMesh::build_from_triangles(Span<const Vec3> vertices, Span<const u32> in
 #endif
 }
 
-} // namespace nav
+} // namespace sim

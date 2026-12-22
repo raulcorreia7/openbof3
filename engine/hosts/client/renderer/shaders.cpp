@@ -38,12 +38,12 @@ bool resolve_stage_source(StrView override_dir, cstr filename, StrView fallback,
     }
 }
 
-bool compile_stage(slang::ShaderCache& cache, StrID id, cstr filename, StrView fallback, slang::ShaderStage stage,
+bool compile_stage(rhi::ShaderCache& cache, StrID id, cstr filename, StrView fallback, rhi::ShaderStage stage,
                    StrView override_dir, std::vector<byte>& out_blob, Str* error_out) {
     Str path;
     Str source;
     if (!resolve_stage_source(override_dir, filename, fallback, path, source, error_out)) return false;
-    const slang::ShaderCompileRequest req{id, path, source, "main", slang::ShaderTarget::SpirV, stage};
+    const rhi::ShaderCompileRequest req{id, path, source, "main", rhi::ShaderTarget::SpirV, stage};
     const auto compiled = cache.compile_or_load(req);
     if (!compiled) {
         if (error_out) *error_out = Str("shader ") + path + ": " + compiled.error();
@@ -57,7 +57,7 @@ struct ShaderStageSpec {
     StrID id{};
     cstr filename = nullptr;
     StrView fallback{};
-    slang::ShaderStage stage = slang::ShaderStage::Fragment;
+    rhi::ShaderStage stage = rhi::ShaderStage::Fragment;
 };
 
 struct ShaderStageResult {
@@ -66,7 +66,7 @@ struct ShaderStageResult {
     bool ok = false;
 };
 
-bool compile_stage_result(slang::ShaderCache& cache, const ShaderStageSpec& spec, StrView override_dir,
+bool compile_stage_result(rhi::ShaderCache& cache, const ShaderStageSpec& spec, StrView override_dir,
                           ShaderStageResult& out) {
     out.ok =
         compile_stage(cache, spec.id, spec.filename, spec.fallback, spec.stage, override_dir, out.blob, &out.error);
@@ -76,23 +76,23 @@ bool compile_stage_result(slang::ShaderCache& cache, const ShaderStageSpec& spec
 } // namespace
 
 // Compile the shared scene vertex shader and fragment variants, applying optional file overrides.
-Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, slang::ShaderCache& cache,
+Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, rhi::ShaderCache& cache,
                                                 StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
     ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
     const SceneShaderSources src = build_scene_shader_sources(filter);
     const std::array<ShaderStageSpec, 6> stages{{
-        {"scene.vs"_id, "scene.vert", src.vertex, slang::ShaderStage::Vertex},
-        {"scene.fs"_id, "scene.frag", src.frag_normal, slang::ShaderStage::Fragment},
-        {"scene_cutout.fs"_id, "scene_cutout.frag", src.frag_cutout, slang::ShaderStage::Fragment},
-        {"scene_flash.fs"_id, "scene_flash.frag", src.frag_flash, slang::ShaderStage::Fragment},
-        {"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", src.frag_flash_cutout, slang::ShaderStage::Fragment},
-        {src.present_id, src.present_path, src.frag_present, slang::ShaderStage::Fragment},
+        {"scene.vs"_id, "scene.vert", src.vertex, rhi::ShaderStage::Vertex},
+        {"scene.fs"_id, "scene.frag", src.frag_normal, rhi::ShaderStage::Fragment},
+        {"scene_cutout.fs"_id, "scene_cutout.frag", src.frag_cutout, rhi::ShaderStage::Fragment},
+        {"scene_flash.fs"_id, "scene_flash.frag", src.frag_flash, rhi::ShaderStage::Fragment},
+        {"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", src.frag_flash_cutout, rhi::ShaderStage::Fragment},
+        {src.present_id, src.present_path, src.frag_present, rhi::ShaderStage::Fragment},
     }};
     std::array<ShaderStageResult, stages.size()> results{};
     if (jobs != nullptr) {
         // Each worker chunk uses a private ShaderCache so shaderc::Compiler state is never shared across threads.
         jobs->parallel_for(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
-            slang::ShaderCache worker_cache;
+            rhi::ShaderCache worker_cache;
             for (u32 i = start; i < end; ++i) {
                 (void)compile_stage_result(worker_cache, stages[i], shader_override_dir, results[i]);
             }

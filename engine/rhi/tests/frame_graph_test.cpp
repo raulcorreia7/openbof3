@@ -13,7 +13,7 @@ namespace {
 
 using namespace client;
 using namespace rhi;
-using namespace slang;
+using namespace rhi;
 using namespace core::literals;
 
 TEST_CASE("frame_graph_test: test_shader_pso_disk_cache") {

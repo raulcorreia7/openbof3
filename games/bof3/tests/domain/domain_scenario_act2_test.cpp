@@ -86,7 +86,7 @@ struct Act2Fake {
     }
 };
 
-TEST_CASE("wave10c wyndia castle and fairy dolphin advance through transitions") {
+TEST_CASE("bof3_domain wyndia castle and fairy dolphin advance through transitions") {
     Act2Fake wc{};
     Host wh = wc.host();
     wyndia_castle::CastleOps cops{.camera_moving = [](void*) -> u8 { return 0u; }};
@@ -108,7 +108,7 @@ TEST_CASE("wave10c wyndia castle and fairy dolphin advance through transitions")
     CHECK(fd.cursor.sub_step == 5u);
 }
 
-TEST_CASE("wave10c arena entry, garr match, and emitai match route by character index") {
+TEST_CASE("bof3_domain arena entry, garr match, and emitai match route by character index") {
     Act2Fake ar{};
     Host ah = ar.host();
     arena_entry::step_prompt_arena_entry(ah);
@@ -138,7 +138,7 @@ TEST_CASE("wave10c arena entry, garr match, and emitai match route by character 
     CHECK(em.cursor.sub_step == 12u);
 }
 
-TEST_CASE("wave10c gisshan camp and shisu ingredients handle volcano and inventory checks") {
+TEST_CASE("bof3_domain gisshan camp and shisu ingredients handle volcano and inventory checks") {
     Act2Fake gs{};
     Host gh = gs.host();
     gisshan_camp::GisshanOps gops{

@@ -76,11 +76,11 @@ template <class Target> void register_standard_adapters_impl(Target& target) {
 }
 } // namespace
 
-void register_standard_format_adapters(FormatAdapterRegistry& registry) {
+void register_standard_format_adapters(FormatRegistry& registry) {
     register_standard_adapters_impl(registry);
 }
 
-void register_standard_format_adapters(AssetStore& store) {
+void register_standard_format_adapters(AssetSystem& store) {
     register_standard_adapters_impl(store);
 }
 
@@ -181,7 +181,7 @@ AsyncTextureCacheStats AsyncTextureDecoder::stats() const {
 
 } // namespace core
 
-namespace media {
+namespace core {
 
 cstr image_decoder_backend_name() noexcept {
     return "wuffs";
@@ -195,4 +195,4 @@ cstr ktx2_decoder_backend_name() noexcept {
     return "builtin";
 }
 
-} // namespace media
+} // namespace core
