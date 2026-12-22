@@ -91,6 +91,7 @@ target_link_libraries(engine_sim
 		Luau::VM
 		Luau::Ast
 		PkgConfig::ENGINE_LZ4
+		PkgConfig::SIMDJSON
 )
 if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)

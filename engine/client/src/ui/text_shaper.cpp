@@ -6,6 +6,9 @@
 #include FT_FREETYPE_H
 #include <hb-ft.h>
 #include <hb.h>
+#if defined(ENGINE_HAS_SDL3)
+#include <SDL3/SDL_stdinc.h>
+#endif
 
 namespace engine::client {
 
@@ -31,44 +34,54 @@ struct ScriptRun {
     bool rtl = false;
 };
 
+#if !defined(ENGINE_HAS_SDL3)
+[[nodiscard]] DecodedCodepoint decode_utf8_at(StrView text, usize i) noexcept {
+    const auto b0 = static_cast<u8>(text[i]);
+    const auto is_cont = [&](usize idx) noexcept {
+        return idx < text.size() && (static_cast<u8>(text[idx]) & 0xC0u) == 0x80u;
+    };
+    const auto cont_bits = [&](usize idx) noexcept { return static_cast<u32>(static_cast<u8>(text[idx]) & 0x3Fu); };
+    if (b0 < 0x80u) return DecodedCodepoint{b0, i, 1u};
+    if ((b0 & 0xE0u) == 0xC0u && is_cont(i + 1u)) {
+        return DecodedCodepoint{(static_cast<u32>(b0 & 0x1Fu) << 6u) | cont_bits(i + 1u), i, 2u};
+    }
+    if ((b0 & 0xF0u) == 0xE0u && is_cont(i + 1u) && is_cont(i + 2u)) {
+        const u32 cp = (static_cast<u32>(b0 & 0x0Fu) << 12u) | (cont_bits(i + 1u) << 6u) | cont_bits(i + 2u);
+        return DecodedCodepoint{cp, i, 3u};
+    }
+    if ((b0 & 0xF8u) == 0xF0u && is_cont(i + 1u) && is_cont(i + 2u) && is_cont(i + 3u)) {
+        const u32 cp = (static_cast<u32>(b0 & 0x07u) << 18u) | (cont_bits(i + 1u) << 12u) | (cont_bits(i + 2u) << 6u) |
+                       cont_bits(i + 3u);
+        return DecodedCodepoint{cp, i, 4u};
+    }
+    return DecodedCodepoint{0xFFFDu, i, 1u};
+}
+#endif
+
 [[nodiscard]] std::vector<DecodedCodepoint> decode_utf8(StrView text) {
     std::vector<DecodedCodepoint> out;
     out.reserve(text.size());
-    usize i = 0;
-    while (i < text.size()) {
-        const auto b0 = static_cast<u8>(text[i]);
-        u32 cp = 0xFFFDu;
-        usize len = 1;
-        if (b0 < 0x80u) {
-            cp = b0;
-            len = 1;
-        } else if ((b0 & 0xE0u) == 0xC0u && i + 1 < text.size()) {
-            const auto b1 = static_cast<u8>(text[i + 1]);
-            if ((b1 & 0xC0u) == 0x80u) {
-                cp = (static_cast<u32>(b0 & 0x1Fu) << 6u) | static_cast<u32>(b1 & 0x3Fu);
-                len = 2;
-            }
-        } else if ((b0 & 0xF0u) == 0xE0u && i + 2 < text.size()) {
-            const auto b1 = static_cast<u8>(text[i + 1]);
-            const auto b2 = static_cast<u8>(text[i + 2]);
-            if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u) {
-                cp = (static_cast<u32>(b0 & 0x0Fu) << 12u) | (static_cast<u32>(b1 & 0x3Fu) << 6u) |
-                     static_cast<u32>(b2 & 0x3Fu);
-                len = 3;
-            }
-        } else if ((b0 & 0xF8u) == 0xF0u && i + 3 < text.size()) {
-            const auto b1 = static_cast<u8>(text[i + 1]);
-            const auto b2 = static_cast<u8>(text[i + 2]);
-            const auto b3 = static_cast<u8>(text[i + 3]);
-            if ((b1 & 0xC0u) == 0x80u && (b2 & 0xC0u) == 0x80u && (b3 & 0xC0u) == 0x80u) {
-                cp = (static_cast<u32>(b0 & 0x07u) << 18u) | (static_cast<u32>(b1 & 0x3Fu) << 12u) |
-                     (static_cast<u32>(b2 & 0x3Fu) << 6u) | static_cast<u32>(b3 & 0x3Fu);
-                len = 4;
-            }
+#if defined(ENGINE_HAS_SDL3)
+    const char* cursor = text.data();
+    const char* const base = cursor;
+    size_t remaining = text.size();
+    while (remaining > 0u) {
+        const char* prev = cursor;
+        const u32 cp = static_cast<u32>(SDL_StepUTF8(&cursor, &remaining));
+        // SDL_StepUTF8 does not advance past an embedded NUL byte.
+        if (cp == 0u && cursor == prev) {
+            ++cursor;
+            --remaining;
         }
-        out.push_back(DecodedCodepoint{cp, i, len});
-        i += len;
+        out.push_back(DecodedCodepoint{cp, static_cast<usize>(prev - base), static_cast<usize>(cursor - prev)});
     }
+#else
+    for (usize i = 0; i < text.size();) {
+        const DecodedCodepoint decoded = decode_utf8_at(text, i);
+        out.push_back(decoded);
+        i += decoded.length;
+    }
+#endif
     return out;
 }
 
