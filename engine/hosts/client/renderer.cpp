@@ -15,6 +15,38 @@ namespace engine::client {
 
 using namespace detail;
 
+namespace {
+
+[[nodiscard]] Viewport compute_present_viewport(Vec4 rect, UVec2 extent) noexcept {
+    const f32 w = static_cast<f32>(extent.x);
+    const f32 h = static_cast<f32>(extent.y);
+    return {std::round(rect.x * w),
+            std::round(rect.y * h),
+            std::max(1.0f, std::round(rect.z * w)),
+            std::max(1.0f, std::round(rect.w * h)),
+            0.0f,
+            1.0f};
+}
+
+bool create_scene_pipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                            std::array<PipelineHandle, 24>& pipelines) {
+    constexpr std::array blends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
+    for (const BlendState blend : blends) {
+        for (const bool dt : {false, true}) {
+            for (const bool dw : {false, true}) {
+                for (const bool flash : {false, true}) {
+                    const PipelineHandle pso = create_pipeline(device, shaders, format, blend, dt, dw, flash);
+                    if (!device.valid(pso)) return false;
+                    pipelines[pipeline_index(blend, dt, dw, flash)] = pso;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 struct Renderer::Impl {
     Device device;
     void* window = nullptr;
@@ -46,80 +78,89 @@ struct Renderer::Impl {
         return device.valid(depth);
     }
 
-    bool prepare(const sim::RenderFrameOutput& frame, UVec2 size) {
-        device.begin_upload_batch();
-        while (images.size() > frame.images.size()) {
+    bool sync_images(Span<const sim::RenderImage> frame_images) {
+        while (images.size() > frame_images.size()) {
             device.destroy_texture(images.back().handle);
             images.pop_back();
         }
-        images.resize(frame.images.size());
+        images.resize(frame_images.size());
         for (usize i = 0; i < images.size(); ++i) {
-            if (!images[i].upload(device, frame.images[i])) {
-                (void)device.end_upload_batch();
-                return false;
-            }
+            if (!images[i].upload(device, frame_images[i])) return false;
         }
-        if (!scene.geometry(frame, images)) {
-            (void)device.end_upload_batch();
-            return false;
+        return true;
+    }
+
+    bool upload_vertex_buffer(BufferHandle& target_buffer, usize& target_capacity, Span<const Vertex> verts,
+                              cstr debug_name) {
+        const auto bytes = std::as_bytes(std::span{verts});
+        if (bytes.size() > std::numeric_limits<u32>::max()) return false;
+        if (bytes.size() > target_capacity) {
+            if (target_buffer) device.destroy_buffer(target_buffer);
+            target_capacity = std::min<usize>(std::bit_ceil(bytes.size()), std::numeric_limits<u32>::max());
+            target_buffer = device.create_buffer({target_capacity, sizeof(Vertex), debug_name});
         }
+        return device.upload_buffer(target_buffer, bytes);
+    }
+
+    bool prepare_uploads(const sim::RenderFrameOutput& frame, UVec2 size) {
+        if (!sync_images(frame.images) || !scene.geometry(frame, images)) return false;
         scene.captions.resize(frame.labels.size());
         for (usize i = 0; i < frame.labels.size(); ++i) {
-            if (!scene.label(atlas, frame.labels[i], size, scene.captions[i])) {
-                (void)device.end_upload_batch();
-                return false;
-            }
+            if (!scene.label(atlas, frame.labels[i], size, scene.captions[i])) return false;
         }
         // A movie decoder can begin with a clear-only frame before the first picture.
-        if (scene.vertices.empty() && scene.static_vertices.empty()) return device.end_upload_batch();
-        if (!atlas.upload(device)) {
-            (void)device.end_upload_batch();
-            return false;
-        }
+        if (scene.vertices.empty() && scene.static_vertices.empty()) return true;
+        if (!atlas.upload(device)) return false;
         std::ranges::sort(scene.batches, {}, [](const Batch& batch) {
             return std::tuple{batch.layer, !batch.depth_write, !batch.use_static_vb, batch.start};
         });
-
         if (!scene.static_vertices.empty() && scene.static_vb_dirty) {
-            const auto static_bytes = std::as_bytes(std::span{scene.static_vertices});
-            if (static_bytes.size() > std::numeric_limits<u32>::max()) {
-                (void)device.end_upload_batch();
-                return false;
-            }
-            if (static_bytes.size() > static_capacity) {
-                if (static_buffer) device.destroy_buffer(static_buffer);
-                static_capacity = std::min<usize>(std::bit_ceil(static_bytes.size()), std::numeric_limits<u32>::max());
-                static_buffer = device.create_buffer({static_capacity, sizeof(Vertex), "scene_static"});
-            }
-            if (!device.upload_buffer(static_buffer, static_bytes)) {
-                (void)device.end_upload_batch();
+            if (!upload_vertex_buffer(static_buffer, static_capacity, scene.static_vertices, "scene_static")) {
                 return false;
             }
             scene.static_vb_dirty = false;
         }
-
         if (!scene.vertices.empty()) {
-            const auto bytes = std::as_bytes(std::span{scene.vertices});
-            if (bytes.size() > std::numeric_limits<u32>::max()) {
-                (void)device.end_upload_batch();
-                return false;
-            }
-            if (bytes.size() > capacity) {
-                if (buffer) device.destroy_buffer(buffer);
-                capacity = std::min<usize>(std::bit_ceil(bytes.size()), std::numeric_limits<u32>::max());
-                buffer = device.create_buffer({capacity, sizeof(Vertex), "scene"});
-            }
-            if (!device.upload_buffer(buffer, bytes)) {
-                (void)device.end_upload_batch();
-                return false;
-            }
+            if (!upload_vertex_buffer(buffer, capacity, scene.vertices, "scene")) return false;
         }
-        return device.end_upload_batch();
+        return true;
+    }
+
+    bool prepare(const sim::RenderFrameOutput& frame, UVec2 size) {
+        device.begin_upload_batch();
+        const bool ok = prepare_uploads(frame, size);
+        const bool flushed = device.end_upload_batch();
+        return ok && flushed;
     }
 
     [[nodiscard]] PipelineHandle pipeline_for(sim::BlendMode blend, bool depth_test, bool depth_write,
                                               bool solid_flash) const noexcept {
         return pipelines[pipeline_index(to_rhi_blend(blend), depth_test, depth_write, solid_flash)];
+    }
+
+    bool draw_batch(CommandListHandle cmd, const Batch& batch, UVec2 extent, const Viewport& full_viewport,
+                    PipelineHandle& bound_pipeline, bool& custom_viewport) {
+        const PipelineHandle desired =
+            batch.present_image ? present_pipeline
+                                : pipeline_for(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash);
+        if (desired != bound_pipeline) {
+            device.cmd_bind_pipeline(cmd, desired);
+            bound_pipeline = desired;
+        }
+        if (batch.present_image) {
+            device.cmd_set_viewport(cmd, compute_present_viewport(batch.viewport_rect, extent));
+            custom_viewport = true;
+        } else if (custom_viewport) {
+            device.cmd_set_viewport(cmd, full_viewport);
+            custom_viewport = false;
+        }
+        const auto texture = batch.image ? batch.image : atlas.texture.handle;
+        const auto sampler = (batch.image && !batch.present_image) ? nearest : linear;
+        if (!device.cmd_bind_fragment_sampler(cmd, texture, sampler)) return false;
+        const BufferHandle vb = batch.use_static_vb ? static_buffer : buffer;
+        device.cmd_bind_vertex_buffer(cmd, vb, 0, static_cast<u32>(batch.start * sizeof(Vertex)));
+        device.cmd_draw(cmd, static_cast<u32>(batch.count));
+        return true;
     }
 
     bool render(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear) {
@@ -132,33 +173,8 @@ struct Renderer::Impl {
         bool bound = true;
         for (const auto& batch : scene.batches) {
             if (batch.count == 0) continue;
-            const PipelineHandle desired =
-                batch.present_image ? present_pipeline
-                                    : pipeline_for(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash);
-            if (desired != bound_pipeline) {
-                device.cmd_bind_pipeline(cmd, desired);
-                bound_pipeline = desired;
-            }
-            if (batch.present_image) {
-                const Viewport vp{std::round(batch.viewport_rect.x * static_cast<f32>(extent.x)),
-                                  std::round(batch.viewport_rect.y * static_cast<f32>(extent.y)),
-                                  std::max(1.0f, std::round(batch.viewport_rect.z * static_cast<f32>(extent.x))),
-                                  std::max(1.0f, std::round(batch.viewport_rect.w * static_cast<f32>(extent.y))),
-                                  0.0f,
-                                  1.0f};
-                device.cmd_set_viewport(cmd, vp);
-                custom_viewport = true;
-            } else if (custom_viewport) {
-                device.cmd_set_viewport(cmd, full_viewport);
-                custom_viewport = false;
-            }
-            const auto texture = batch.image ? batch.image : atlas.texture.handle;
-            const auto sampler = (batch.image && !batch.present_image) ? nearest : linear;
-            bound = device.cmd_bind_fragment_sampler(cmd, texture, sampler);
+            bound = draw_batch(cmd, batch, extent, full_viewport, bound_pipeline, custom_viewport);
             if (!bound) break;
-            const BufferHandle vb = batch.use_static_vb ? static_buffer : buffer;
-            device.cmd_bind_vertex_buffer(cmd, vb, 0, static_cast<u32>(batch.start * sizeof(Vertex)));
-            device.cmd_draw(cmd, static_cast<u32>(batch.count));
         }
         device.cmd_end_pass(cmd);
         const auto stats = device.submit(cmd);
@@ -177,8 +193,7 @@ usize Renderer::quad_capacity() noexcept {
 }
 
 bool Renderer::open(void* window, cstr font_path, PresentationFilter filter) {
-    const RhiBackendKind backend_kind = Device::backend();
-    if (impl_ || backend_kind != RhiBackendKind::SdlGpu) return false;
+    if (impl_ || Device::backend() != RhiBackendKind::SdlGpu) return false;
     auto state = std::make_unique<Impl>();
     auto& device = state->device;
     if (!device.is_ready() || !state->atlas.load(font_path)) return false;
@@ -187,25 +202,14 @@ bool Renderer::open(void* window, cstr font_path, PresentationFilter filter) {
     const auto shaders = compile_scene_shaders(filter);
     if (!shaders) return false;
     const TextureFormat format = device.swapchain_format(window);
-    constexpr std::array blends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
-    for (const BlendState blend : blends) {
-        for (const bool dt : {false, true}) {
-            for (const bool dw : {false, true}) {
-                for (const bool flash : {false, true}) {
-                    const PipelineHandle pso = create_pipeline(device, *shaders, format, blend, dt, dw, flash);
-                    if (!device.valid(pso)) return false;
-                    state->pipelines[pipeline_index(blend, dt, dw, flash)] = pso;
-                }
-            }
-        }
-    }
+    if (!create_scene_pipelines(device, *shaders, format, state->pipelines)) return false;
     state->present_pipeline = create_pipeline(device, *shaders, format, BlendState::Alpha, false, false, false, true);
-    if (!device.valid(state->present_pipeline)) return false;
     state->linear = device.create_sampler({});
     state->nearest = device.create_sampler({false, false});
-    if (!device.valid(state->linear) || !device.valid(state->nearest)) return false;
-    const cstr backend_label = "SDL_GPU driver=";
-    std::cout << backend_label << device.driver_name() << (window ? " swapchain" : " offscreen") << '\n';
+    if (!device.valid(state->present_pipeline) || !device.valid(state->linear) || !device.valid(state->nearest)) {
+        return false;
+    }
+    std::cout << "SDL_GPU driver=" << device.driver_name() << (window ? " swapchain" : " offscreen") << '\n';
     impl_ = std::move(state);
     return true;
 }
