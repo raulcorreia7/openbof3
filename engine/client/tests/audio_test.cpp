@@ -1,5 +1,6 @@
 #include <engine/client/audio.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -328,6 +329,201 @@ TEST_CASE("audio_test: constant_power_panning_and_mono_spatialization") {
         CHECK(std::abs(out[0]) < 1e-4f);
         CHECK(out[1] > 0.45f);
     }
+}
+
+struct RefReverb {
+    static constexpr usize kDelayFrames = 2048u;
+    static constexpr usize kMask = kDelayFrames - 1u;
+    static constexpr usize kDelayL = 557u;
+    static constexpr usize kDelayR = 677u;
+    static constexpr f32 kWetMax = 0.35f;
+    static constexpr f32 kFeedback = 0.55f;
+    static constexpr f32 kDamp = 0.30f;
+
+    std::vector<f32> delay_l = std::vector<f32>(kDelayFrames, 0.0f);
+    std::vector<f32> delay_r = std::vector<f32>(kDelayFrames, 0.0f);
+    usize cursor = 0u;
+    f32 lp_l = 0.0f;
+    f32 lp_r = 0.0f;
+    f32 wet = 0.0f;
+    bool active = false;
+
+    void reset() {
+        std::ranges::fill(delay_l, 0.0f);
+        std::ranges::fill(delay_r, 0.0f);
+        lp_l = 0.0f;
+        lp_r = 0.0f;
+        cursor = 0u;
+        wet = 0.0f;
+        active = false;
+    }
+
+    void step_frame(f32* out, u32 channels, bool enabled, f32 wet_target, f32 wet_step) {
+        if (wet < wet_target)
+            wet = std::min(wet_target, wet + wet_step);
+        else if (wet > wet_target)
+            wet = std::max(wet_target, wet - wet_step);
+
+        const f32 delayed_l = delay_l[(cursor + kDelayFrames - kDelayL) & kMask];
+        const f32 delayed_r = delay_r[(cursor + kDelayFrames - kDelayR) & kMask];
+        lp_l = delayed_l * (1.0f - kDamp) + lp_l * kDamp;
+        lp_r = delayed_r * (1.0f - kDamp) + lp_r * kDamp;
+        if (std::abs(lp_l) < 1e-15f) lp_l = 0.0f;
+        if (std::abs(lp_r) < 1e-15f) lp_r = 0.0f;
+
+        if (channels == 2u) {
+            const f32 dry_l = out[0];
+            const f32 dry_r = out[1];
+            delay_l[cursor] = (enabled ? dry_l : 0.0f) + lp_l * kFeedback;
+            delay_r[cursor] = (enabled ? dry_r : 0.0f) + lp_r * kFeedback;
+            out[0] = dry_l + delayed_l * wet;
+            out[1] = dry_r + delayed_r * wet;
+        } else {
+            const f32 dry = out[0];
+            delay_l[cursor] = (enabled ? dry : 0.0f) + lp_l * kFeedback;
+            delay_r[cursor] = (enabled ? dry : 0.0f) + lp_r * kFeedback;
+            const f32 wet_mono = 0.5f * (delayed_l + delayed_r) * wet;
+            for (u32 c = 0; c < channels; ++c) out[c] += wet_mono;
+        }
+        cursor = (cursor + 1u) & kMask;
+    }
+
+    void process(f32* buf, u32 frames, u32 channels, bool enabled, u32 sample_rate) {
+        if (!enabled && !active) return;
+        if (enabled) active = true;
+        const f32 ramp_frames = std::max(1.0f, static_cast<f32>(sample_rate) * 0.01f);
+        const f32 wet_step = kWetMax / ramp_frames;
+        const f32 wet_target = enabled ? kWetMax : 0.0f;
+        for (u32 f = 0; f < frames; ++f) {
+            step_frame(buf + static_cast<usize>(f) * channels, channels, enabled, wet_target, wet_step);
+        }
+        if (!enabled && wet <= 0.0f) reset();
+    }
+};
+
+struct PhaseSynthState {
+    u32 frame = 0u;
+    bool emit_signal = true;
+};
+
+extern "C" void phase_synth_render(void* userdata, float* out, u32 frames, u32 channels, u32) {
+    auto* st = static_cast<PhaseSynthState*>(userdata);
+    if (!st->emit_signal) {
+        st->frame += frames;
+        return;
+    }
+    for (u32 f = 0; f < frames; ++f) {
+        const f32 t = static_cast<f32>(st->frame + f);
+        for (u32 c = 0; c < channels; ++c) {
+            out[static_cast<usize>(f) * channels + c] = std::sin(t * (c == 0u ? 0.07f : 0.11f)) * 0.4f;
+        }
+    }
+    st->frame += frames;
+}
+
+TEST_CASE("audio_test: reverb_scalar_reference_parity_and_wrap_boundaries") {
+    constexpr u32 kSampleRate = 48000u;
+    // Block sizes intentionally straddle kDelayL (557), kDelayR (677), and kReverbDelayFrames (2048).
+    constexpr u32 kBlocks[] = {13u, 256u, 300u, 557u, 677u, 512u, 1024u, 777u, 600u, 512u, 512u, 512u};
+
+    for (const u32 channels : {1u, 2u}) {
+        AudioEngine eng{kSampleRate, channels, 16u, 1024u};
+        PhaseSynthState eng_state{};
+        PhaseSynthState ref_state{};
+        AudioSynthNode node{};
+        node.abi_version = ENGINE_AUDIO_SYNTH_ABI_VERSION;
+        node.struct_size = static_cast<u32>(sizeof(AudioSynthNode));
+        node.node_id = "reverb_parity_synth";
+        node.userdata = &eng_state;
+        node.render_fn = &phase_synth_render;
+        REQUIRE(eng.attach_synth_node(node));
+
+        RefReverb ref{};
+        std::vector<f32> eng_buf(1024u * channels, 0.0f);
+        std::vector<f32> ref_buf(1024u * channels, 0.0f);
+        f32 max_diff = 0.0f;
+        f32 post_disable_peak = 0.0f;
+        u32 total_frames = 0u;
+
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+        g_rt_allocs.store(0, std::memory_order_release);
+        g_in_rt_audio = true;
+#endif
+        for (usize i = 0; i < std::size(kBlocks); ++i) {
+            const u32 n = kBlocks[i];
+            // Ramp up (0..7), ramp down (8..9), silence after disable (10..11).
+            const bool rev_on = i < 8u;
+            eng_state.emit_signal = i < 10u;
+            ref_state.emit_signal = i < 10u;
+            eng.set_reverb_enabled(rev_on);
+
+            std::ranges::fill(eng_buf, 0.0f);
+            std::ranges::fill(ref_buf, 0.0f);
+            eng.render_audio_frames(eng_buf.data(), n, channels);
+            phase_synth_render(&ref_state, ref_buf.data(), n, channels, kSampleRate);
+            ref.process(ref_buf.data(), n, channels, rev_on, kSampleRate);
+
+            for (usize s = 0; s < static_cast<usize>(n) * channels; ++s) {
+                max_diff = std::max(max_diff, std::abs(eng_buf[s] - ref_buf[s]));
+                if (i >= 10u) post_disable_peak = std::max(post_disable_peak, std::abs(eng_buf[s]));
+            }
+            total_frames += n;
+        }
+#if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+        g_in_rt_audio = false;
+        REQUIRE_MESSAGE(g_rt_allocs.load(std::memory_order_acquire) == 0u,
+                        "Reverb parity test performed RT heap allocations!");
+#endif
+        REQUIRE(total_frames > 4096u);
+        CHECK(max_diff < 1e-6f);
+        CHECK(post_disable_peak < 1e-6f);
+    }
+}
+
+TEST_CASE("audio_test: gain_only_ramp_matches_per_sample_constant_power_pan") {
+    constexpr u32 kSampleRate = 48000u;
+    constexpr u32 kFrames = 1024u;
+    constexpr f32 kPan = 0.37f;
+    constexpr f32 kStartGain = 0.9f;
+    constexpr f32 kTargetGain = 0.15f;
+    constexpr f32 kRampSec = 0.015f; // 720 frames
+
+    AudioClip stereo_clip{};
+    stereo_clip.sample_rate = kSampleRate;
+    stereo_clip.channels = 2u;
+    stereo_clip.pcm_interleaved.resize(kFrames * 2u);
+    for (u32 f = 0; f < kFrames; ++f) {
+        stereo_clip.pcm_interleaved[static_cast<usize>(f) * 2u] = std::sin(static_cast<f32>(f) * 0.09f);
+        stereo_clip.pcm_interleaved[static_cast<usize>(f) * 2u + 1u] = std::cos(static_cast<f32>(f) * 0.05f);
+    }
+
+    AudioEngine eng{kSampleRate, 2u, 16u, kFrames};
+    const VoiceHandle vh = eng.play_voice(&stereo_clip, Vec3{0.0f}, kStartGain, false);
+    REQUIRE(vh.valid());
+    REQUIRE(eng.set_voice_auto_pan(vh, kPan, 0.0f));
+    REQUIRE(eng.set_voice_auto_vol(vh, kTargetGain, kRampSec));
+
+    std::vector<f32> out(kFrames * 2u, 0.0f);
+    eng.render_audio_frames(out.data(), kFrames, 2u);
+
+    const u32 ramp_frames = static_cast<u32>(std::round(static_cast<f64>(kRampSec) * kSampleRate));
+    const f32 step = (kTargetGain - kStartGain) / static_cast<f32>(ramp_frames);
+    const f32 angle = (kPan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
+    f32 gain = kStartGain;
+    u32 remaining = ramp_frames;
+    f32 max_diff = 0.0f;
+    for (u32 f = 0; f < kFrames; ++f) {
+        const f32 gl = gain * std::cos(angle);
+        const f32 gr = gain * std::sin(angle);
+        const usize off = static_cast<usize>(f) * 2u;
+        max_diff = std::max(max_diff, std::abs(out[off] - stereo_clip.pcm_interleaved[off] * gl));
+        max_diff = std::max(max_diff, std::abs(out[off + 1u] - stereo_clip.pcm_interleaved[off + 1u] * gr));
+        if (remaining > 0u) {
+            --remaining;
+            gain = (remaining == 0u) ? kTargetGain : (gain + step);
+        }
+    }
+    CHECK(max_diff < 1e-5f);
 }
 
 } // namespace
