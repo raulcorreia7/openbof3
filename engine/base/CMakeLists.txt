@@ -160,6 +160,8 @@ if(BASE_BUILD_RUNTIME)
 		src/format/ktx2.cpp
 		src/format/gltf.cpp
 		src/format/markdown.cpp
+		src/format/markdown_emit.cpp
+		src/format/markdown_text.cpp
 		src/dynlib/dynlib_common.cpp
 	)
 	if(EMSCRIPTEN)
