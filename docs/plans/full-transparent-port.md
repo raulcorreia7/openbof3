@@ -1,5 +1,7 @@
 # OpenBOF behavioral port and migration plan
 
+> Historical record: removed legacy paths (`games/sandbox/`, `games/bof3/transition/`, `games/bof3/compat/`, `games/bof3/video/`, and legacy PS1 offset headers) are archived at Git tag `archive/pre-cleanroom-cutoff`.
+
 Players should be able to finish the original campaign, save, reopen it and change one asset, rule or system at a time. Use the supplied game code to keep the campaign playable while moving each decision and its state into the game’s EnTT world. Finish by running from cooked content with no dependency on the temporary machine.
 
 **Current status.** The [ledger](../rewrite_leaves.json) records **974/974 Unit/Decoder and 5/974 Interactive Playable** across 50 families. Reused code carries the campaign beyond those five verified behaviors. The [migration log](migration-log.md) keeps the measurements, source links and known differences for each transfer. See the [launch guide](../../README.md#play-on-linux) to play.
@@ -44,9 +46,9 @@ The [normal-speed route](../../games/bof3/tests/replays/save-and-load.replay) re
 
 - Session ABI 39 supports [EMI data packs](../architecture/modding-and-assets.md#replace-emi-data-in-a-campaign) and [4× display profiles](../architecture/client.md#use-the-studio-display-profile), converts pending displays straight into host buffers on presentation and binds [29 typed resources](../../games/bof3/include/bof3/session_controls.hpp) to each world. The field owns turn ramps, encounter progress and the Whelp cursor. [Field and combat policies](../architecture/modding-and-assets.md#per-world-rules) make movement, contact, turn, reward and damage-display decisions. The private provider still holds actor records and executes its collision, battle and display callbacks. Run `make test-game` with `BOF3_DISC` set to rebuild the campaign and check the opening through the train.
 - [Personal actions](../../games/bof3/include/bof3/personal_actions.hpp) select turn, interaction and effect rules by character form. The disc adapter imports party combinations from the manifest and still executes actor, animation, collision and item callbacks. [Pinned comparisons](migration-log.md#personal-actions) cover each party slot. Later field scenes still need interactive checks.
-- The [opening and mine tests](../../games/bof3/transition/tests/boot_test.cpp) exercise the title, Start and Dauna Mine through tick 15,408. The mine recording ends before Area 002 loads. Later [train, Cedar Woods and world map checks](migration-log.md#scripted-battles-and-the-train) cover individual handlers. A previous wrapped run through these areas does not establish independent EnTT ownership.
+- The `opening and mine tests` exercise the title, Start and Dauna Mine through tick 15,408. The mine recording ends before Area 002 loads. Later [train, Cedar Woods and world map checks](migration-log.md#scripted-battles-and-the-train) cover individual handlers. A previous wrapped run through these areas does not establish independent EnTT ownership.
 - The [six current routes](migration-log.md#session-36-and-replay-evidence) matched source audio, card bytes and the ordered history of 212 image activations and evictions. The 85,000-tick run reached Camp Diary, defeat and Continue. Bunyan’s cottage uses a separate saved start. The [earlier five recordings](migration-log.md#recorded-route-results) used a different source revision.
-- The [independent surface](../../sdk/include/openbof/sdk/README.md#drawing-without-a-host) handles drawing and display conversion. In both trials of the [integrated comparison](migration-log.md#independent-drawing-surface), 51 of 53 captures matched stock Enhanced. McNeil at tick 51,000 and Bunyan at 59,350 each differ by one native pixel. Keep strict cross-runner comparisons enabled.
+- The legacy `independent surface` (`OpenBOF::Video`) handled drawing and display conversion during transition (archived at tag `archive/pre-cleanroom-cutoff`). In both trials of the [integrated comparison](migration-log.md#independent-drawing-surface), 51 of 53 captures matched stock Enhanced. McNeil at tick 51,000 and Bunyan at 59,350 each differ by one native pixel. Keep strict cross-runner comparisons enabled.
 - [Timing changes](../architecture/client.md#change-menu-and-reward-timing) and [label overrides](../architecture/client.md#change-menu-labels) exercise per-world campaign data. [Menu comparisons](migration-log.md#timing-and-label-mods) cover 37 keys across four overlays. The [data loader](../architecture/modding-and-assets.md#publishing-data) validates ordered changes before publishing. The three-pack Config check at tick 2,235 displayed **Exit** or **Done** according to request order. All 1,647,676 stereo frames matched across three directory and archive combinations. A windowed F6 test kept the previous frame on invalid text and accepted the corrected pack. F6 now replaces live controls and systems after the whole selection validates.
 
 ### Try the transitional client on Linux
@@ -70,13 +72,13 @@ Read `evidence.json` for separate repeatability and cross-runner verdicts. `--tr
 
 ### Opening playback
 
-The [shared decoder](../../games/bof3/legacy/src/mdec.hpp) matched all 231 source frames. The original opening plays 220, each for two ticks. Start skips it and Confirm leaves it running. The [client test](../../games/bof3/tests/retail_boot_and_dauna.py) checks native-size frames, sound activity and both paths into the title. Preserve page flips, XA timing and disc position. [Decoder evidence](migration-log.md#opening-playback) excludes scaled presentation and physical devices.
+The [shared decoder](../../games/bof3/importer/src/mdec.hpp) matched all 231 source frames. The original opening plays 220, each for two ticks. Start skips it and Confirm leaves it running. The [client test](../../games/bof3/tests/retail_boot_and_dauna.py) checks native-size frames, sound activity and both paths into the title. Preserve page flips, XA timing and disc position. [Decoder evidence](migration-log.md#opening-playback) excludes scaled presentation and physical devices.
 
 ### Audio and profile ownership
 
 The campaign produces signed 16-bit stereo at 44,100 Hz and 53,693,175 / 897,619 ticks per second. Compare every frame including silence before device conversion. The host consumes the borrowed block immediately and queues owned samples for SDL. Keep game code off the callback. Test paced playback, underruns, hotplug, seek, pause and separate music and effects controls on real devices.
 
-[Bind cards](../../games/bof3/transition/cards.hpp) before the first tick. A nonempty profile owns `saves/card1.mcr` and `saves/card2.mcr` at 128 KiB each. An empty profile stays in memory. Reject malformed headers before writing. Validate directory chains and slot checksums separately. Keep [disk cards and profile tests](migration-log.md#audio-and-profile-ownership) separate from process snapshots.
+`Bind cards` before the first tick. A nonempty profile owns `saves/card1.mcr` and `saves/card2.mcr` at 128 KiB each. An empty profile stays in memory. Reject malformed headers before writing. Validate directory chains and slot checksums separately. Keep [disk cards and profile tests](migration-log.md#audio-and-profile-ownership) separate from process snapshots.
 
 ## Where state and control belong
 
@@ -107,19 +109,19 @@ flowchart TD
 
 ### Ownership and failure boundaries
 
-| Owner                                                                                                              | Contract                                                                                                                                                                     | Check before switching                                                                                                                   |
-| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| [Client](../../engine/hosts/client/main.cpp) and [GameHost](../../engine/sim/src/module/game_host.cpp)             | Own SDL events, fixed ticks, profiles, devices and module lifetime. The simulation owns the registry.                                                                        | Render twice without advancing simulation. Run [sandbox](../../games/sandbox) with no disc. Reject incompatible API tables.              |
-| [Game module](../../games/bof3/src/game.cpp)                                                                       | Keep actor and battler state on entities. Store timers, script continuations and services in registry context. Pass typed values to stateless C++23 systems.                 | Run two worlds with different inputs, destroy one and confirm the survivor advances unchanged.                                           |
-| [Session adapter](../../games/bof3/legacy/src/session.cpp) and [provider](../../games/bof3/transition/session.cpp) | Validate [table size and version](../../games/bof3/include/bof3/session.hpp). Keep the reader, machine, console addresses and mutable symbols private to each Linux package. | Release borrows, jobs and callbacks before destroying the machine and unloading the library. Block unsafe reload across suspended calls. |
-| [Importers](../../games/bof3/legacy) and [SDK loader](../../sdk/modding/src/loader/mod_loader.cpp)                 | Convert source formats to typed records. Preserve source hashes, logical IDs, units, dependencies and schema versions. Keep game-specific readers in the game.               | Reject incomplete sources and broken references before publication. Retain the previous generation on failure.                           |
-| [Save rules](../../games/bof3/transition/save_record.inc)                                                          | Persist stable IDs, flags, random state, timers, pending events and mod data. Resolve references on load.                                                                    | Reopen in a fresh process. Test repeated migrations and mod removal. Refuse an unsupported conversion before overwriting a save.         |
+| Owner                                                                                                  | Contract                                                                                                                                                                     | Check before switching                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [Client](../../engine/hosts/client/main.cpp) and [GameHost](../../engine/sim/src/module/game_host.cpp) | Own SDL events, fixed ticks, profiles, devices and module lifetime. The simulation owns the registry.                                                                        | Render twice without advancing simulation. Run `sandbox` with no disc. Reject incompatible API tables.                                   |
+| [Game module](../../games/bof3/src/game.cpp)                                                           | Keep actor and battler state on entities. Store timers, script continuations and services in registry context. Pass typed values to stateless C++23 systems.                 | Run two worlds with different inputs, destroy one and confirm the survivor advances unchanged.                                           |
+| `Session adapter` and `provider`                                                                       | Validate [table size and version](../../games/bof3/include/bof3/session.hpp). Keep the reader, machine, console addresses and mutable symbols private to each Linux package. | Release borrows, jobs and callbacks before destroying the machine and unloading the library. Block unsafe reload across suspended calls. |
+| `Importers` and [SDK loader](../../sdk/modding/src/loader/mod_loader.cpp)                              | Convert source formats to typed records. Preserve source hashes, logical IDs, units, dependencies and schema versions. Keep game-specific readers in the game.               | Reject incomplete sources and broken references before publication. Retain the previous generation on failure.                           |
+| `Save rules`                                                                                           | Persist stable IDs, flags, random state, timers, pending events and mod data. Resolve references on load.                                                                    | Reopen in a fresh process. Test repeated migrations and mod removal. Refuse an unsupported conversion before overwriting a save.         |
 
 Keep `engine/` and the public SDK game-agnostic and free of console assumptions. The supplied PsyZ checkout at `00fb42e6f` includes MPL-2.0 files and headers marked unlicensed. Restrict it to the private transition build and remove it before release. See [ownership details](migration-log.md#ownership-and-failure-boundaries).
 
 ## Reproducible inventory
 
-The table below uses [the pinned definitions](../../games/bof3/compat/revision.txt) from decomp `b052e6127e`, Enhanced `445d615539` and its PsyZ submodule in the Linux campaign release build. Earlier counts used a different revision and configuration. Compare writable symbols only within the same build configuration. Set `BOF3_DISC` and point `DECOMP` to a local repository with that commit.
+The table below uses `the pinned definitions` from decomp `b052e6127e`, Enhanced `445d615539` and its PsyZ submodule in the Linux campaign release build. Earlier counts used a different revision and configuration. Compare writable symbols only within the same build configuration. Set `BOF3_DISC` and point `DECOMP` to a local repository with that commit.
 
 ```sh
 export PATH="$HOME/.local/share/mise/shims:$PATH"
@@ -133,7 +135,7 @@ cmake --build build/port/runtime -j4
 ctest --test-dir build/port/runtime -V
 ```
 
-[The inventory tool](../../games/bof3/transition/retirement.py) writes `build/port/runtime/retirement.tsv` from the exact object list and `native/sources.tsv`. Each unit gets a row, even with no writable storage. Additional rows identify symbols by image, wrapper, name, section and byte count. Compare the same compiler, configuration and source pins. [The source map](../architecture/source-map.md) supplies call sites, tables and dispatch edges. An unresolved indirect call requires a trace.
+`The inventory tool` writes `build/port/runtime/retirement.tsv` from the exact object list and `native/sources.tsv`. Each unit gets a row, even with no writable storage. Additional rows identify symbols by image, wrapper, name, section and byte count. Compare the same compiler, configuration and source pins. [The source map](../architecture/source-map.md) supplies call sites, tables and dispatch edges. An unresolved indirect call requires a trace.
 
 | Origin                                  | Compiled units | Writable symbols | Replacement owner                             |
 | --------------------------------------- | -------------: | ---------------: | --------------------------------------------- |
@@ -155,7 +157,7 @@ ctest --test-dir build/port/runtime -V
 | Session, controls, media and rasterizer |             59 |                0 | Session adapters, disc access and field rules |
 | **Total**                               |      **1,628** |        **8,625** | **566 retired, 484 build omissions**          |
 
-[The replacement list](../../games/bof3/transition/replaced-sources.txt) records 130 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
+`The replacement list` records 130 transfers. The selector also finds 143 replaced personal actions and 293 [single-word image identifiers](migration-log.md#overlay-identifiers). The game still uses these IDs to activate code from the disc.
 
 The build separately omits 419 include-only wrappers and 65 scenario padding files. These omissions remove no gameplay or writable state. The exported padding in Scenario 15 remains compiled. Verify that `slots.c` and `native_slots.h` stay byte-identical across this change. Rebuild the private provider after changing the projection. Native snapshot region numbers can change across builds. Card saves use a separate format.
 
@@ -174,7 +176,7 @@ Keep the existing host, disc reader and game code on the playable path. Use Enha
 
 ### Replace one owner at a time
 
-Trace every reader, writer and alias. Capture the old inputs, effects and ordering. Compare the candidate against [compiled C definitions](../../games/bof3/compat) in an independent world. Preserve yields, random draws and callbacks. Switch all writers together, remove the old storage and rerun the same checks. Track any remaining wrappers in the inventory.
+Trace every reader, writer and alias. Capture the old inputs, effects and ordering. Compare the candidate against `compiled C definitions` in an independent world. Preserve yields, random draws and callbacks. Switch all writers together, remove the old storage and rerun the same checks. Track any remaining wrappers in the inventory.
 
 ### Package validation and library selection
 
@@ -182,7 +184,7 @@ The [pack reader](../../sdk/pack/src/pack.cpp) uses simdjson DOM. Reject duplica
 
 ### Where missing behavior goes
 
-Report a missing original callback with its revision, image and first failing tick. Put temporary bindings in [transition](../../games/bof3/transition), disc formats in [legacy](../../games/bof3/legacy), and gameplay rules in [the game](../../games/bof3). Add a generic engine or SDK interface when another game can use it.
+Report a missing original callback with its revision, image and first failing tick. Put temporary bindings in `transition`, disc formats in `legacy`, and gameplay rules in [the game](../../games/bof3). Add a generic engine or SDK interface when another game can use it.
 
 ## Delivery order
 

@@ -101,26 +101,11 @@
     },
     {
       "name": "linux-game",
-      "displayName": "Linux campaign client",
+      "displayName": "Linux native game client",
       "inherits": "linux-sdl-gpu",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_TESTING": "OFF",
-        "BOF3_BUILD_CAMPAIGN": "ON"
-      }
-    },
-    {
-      "name": "linux-sandbox",
-      "displayName": "Linux standalone sandbox (Release, SDL_GPU)",
-      "inherits": "linux-sdl-gpu",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "BUILD_TESTING": "OFF",
-        "OPENBOF_BUILD_BOF3": "OFF",
-        "OPENBOF_BUILD_GAMEPLAY": "OFF",
-        "OPENBOF_BUILD_SANDBOX": "ON",
-        "OPENBOF_BUILD_CLIENT": "ON",
-        "ENGINE_RHI_BACKEND": "sdl_gpu"
+        "BUILD_TESTING": "OFF"
       }
     },
     {
@@ -141,7 +126,6 @@
         "ENGINE_CCACHE": "OFF",
         "ENGINE_RHI_BACKEND": "webgl2",
         "OPENBOF_BUILD_BOF3": "OFF",
-        "OPENBOF_BUILD_SANDBOX": "OFF",
         "OPENBOF_BUILD_CLIENT": "OFF",
         "OPENBOF_BUILD_WEB": "ON"
       }
@@ -204,13 +188,10 @@
       "name": "linux-game",
       "configurePreset": "linux-game",
       "targets": [
-        "bof3_campaign",
-        "bof3_comparison"
+        "openbof_client",
+        "bof3_game",
+        "bof3_importer"
       ]
-    },
-    {
-      "name": "linux-sandbox",
-      "configurePreset": "linux-sandbox"
     },
     {
       "name": "wasm-dev",

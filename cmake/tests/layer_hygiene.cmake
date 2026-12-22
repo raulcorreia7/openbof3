@@ -133,6 +133,6 @@ openbof_forbidden_fixture(character_name_in_engine "engine/base/tests/base/name.
 openbof_forbidden_fixture(bof3_in_sdk_content "sdk/content/include/content/data/x.hpp" "namespace bof3::data { struct X; }\n")
 openbof_forbidden_fixture(retail_in_sdk_content "sdk/content/src/data/x.cpp" "#include <bof3/content/retail/emi.hpp>\n")
 openbof_forbidden_fixture(retail_in_game_src "games/bof3/src/battle/x.cpp" "#include <bof3/content/retail/emi.hpp>\n")
-openbof_forbidden_fixture(legacy_retail_include "games/bof3/legacy/src/x.cpp" "#include <content/retail/emi.hpp>\n")
+openbof_forbidden_fixture(importer_retail_include "games/bof3/importer/src/x.cpp" "#include <content/retail/emi.hpp>\n")
 
 message(STATUS "layer-hygiene tests passed")

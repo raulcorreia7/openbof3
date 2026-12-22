@@ -3,11 +3,10 @@
 #include <bof3/character_stats.hpp>
 #include <bof3/combat_formulas.hpp>
 #include <bof3/dialogue.hpp>
-#include <bof3/dialogue_menu.hpp>
+#include <bof3/domain/ui/dialogue_menu_controller.hpp>
 #include <bof3/party_state.hpp>
 #include <bof3/roster.hpp>
 #include <bof3/types.hpp>
-#include <bof3/video/surface.hpp>
 #include <bof3/vitals.hpp>
 
 #include <array>
@@ -109,11 +108,6 @@ void test_expanded_rules(Checks& check) {
 
 int main() {
     Checks check;
-    bof3::video::Surface screen;
-    screen.clear({0, 0, 1, 1}, 255, 0, 0);
-    std::array<bof3::u8, 4> pixel{};
-    check.expect(screen.render({.area = {0, 0, 1, 1}}, pixel) && pixel == decltype(pixel){255, 0, 0, 255},
-                 "independent surface produces RGBA");
     bof3::CharacterStats hero{.level = 999};
     check.expect(bof3::level_up(hero, {.hp = 1000000, .strength = 200000}) && hero.level == 1000 &&
                      hero.hp == 1000000 && hero.strength == 200000,

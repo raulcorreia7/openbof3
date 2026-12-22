@@ -15,10 +15,8 @@ engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> 
 
 - Thin hosts live in `engine/hosts/client/` (`openbof_client`, output `openbof`) and
   `engine/hosts/headless/` (`openbof_headless`).
-- `games/sandbox/` proves the engine boots standalone Total Conversions with zero BOF3 code or
-  assets.
-- `games/bof3/legacy/` builds the optional retail adapter shared library (`bof3_legacy`, output
-  `game_legacy.{dll,so,dylib}`).
+- `games/bof3/importer/` builds the optional retail disc importer shared library (`bof3_importer`,
+  output `bof3_importer.{dll,so,dylib}`).
 - `engine/` and `sdk/include/` are 100% game-agnostic and PSX-free (enforced by
   `cmake/CheckLayerHygiene.cmake`).
 - Public C++23 SDK headers live under `sdk/include/openbof/sdk/` (`openbof::sdk`), modding headers
@@ -32,16 +30,9 @@ engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> 
 
 - `game.so` (plus its non-Apple Unix compatibility symlink `libbof3_game.so`) and
   `openbof_headless` must have zero linkage to and zero headers from `libSDL3`,
-  `game_legacy.{dll,so,dylib}`, FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared and
+  `bof3_importer.{dll,so,dylib}`, FFmpeg (`libav*`), or `STB_GNU_UNIQUE` symbols (compile shared and
   game targets with `-fno-gnu-unique` on non-Apple Unix).
-- Zero `bof3::compat` runtime dependency in `bof3_slice` or `bof3_game`; keep compiled oracle
-  definitions test-only.
-- The [migration plan](docs/plans/full-transparent-port.md) permits pinned decomp, Enhanced
-  machine, and supplied PsyZ sources only inside the isolated local transition build under
-  `games/bof3/transition/`. Keep provider headers and mutable state private, track compiled units
-  and writable symbols in the generated `retirement.tsv`, and remove transitional dependencies
-  before final delivery.
-- All retail disc decoding stays in `games/bof3/content/retail/`, `games/bof3/legacy/`,
+- All retail disc decoding stays in `games/bof3/content/retail/`, `games/bof3/importer/`,
   `sdk/ffi/src/`, and `tools/cook/openbof_cook.py`. `bof3/content/retail/` includes are gated by
   `cmake/CheckLayerHygiene.cmake`.
 - Never place `ffmpeg`/`libav*` tokens in `engine/`, `sdk/`, `games/`, `CMakeLists.txt`,
@@ -55,10 +46,6 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RH
 - Use `<engine/base/scalars.hpp>` for C++ widths, sizes, and pointer differences. Gameplay
   imports `<bof3/types.hpp>` and uses `i32`, `u32`, `f32`, `f64`, and related aliases. Preserve C
   types in C headers and the external SDK ABI.
-- **C90 ABI rule in `games/bof3/transition/`:** `bof3-decomp` defines `typedef signed int bool;`
-  (4 bytes). Any `extern "C"` function corresponding to C90 `bool` must return `bof3::i32`
-  (`? 1 : 0`), never C++ 1-byte `bool`.
-- **No mutable globals:** Zero mutable process-global state in `games/bof3/src/` or `engine/`.
 - **Comments and docstrings:** Explain what a system, symbol, or invariant does in domain terms
   (and why where non-obvious).
 - **ABI versioning:** Never use `V1`/`V2` suffixes on ABI structs; version with `abi_version` and
@@ -104,7 +91,7 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RH
 ## Build, test, format, and lint
 
 - **Presets (`CMakePresets.json`):** `linux-sdk`, `linux-dev`, `linux-dev-gpu`, `linux-debug`,
-  `linux-release`, `linux-asan`, `linux-tsan`, `linux-sdl-gpu`, `linux-game`, `linux-sandbox`.
+  `linux-release`, `linux-asan`, `linux-tsan`, `linux-sdl-gpu`, `linux-game`.
 - **Toolchain PATH:** Prepend `PATH="$HOME/.local/share/mise/shims:$PATH"` so `cmake/Format.cmake` and
   `cmake/Lint.cmake` resolve the pinned `clang-format` and `clang-tidy` versions.
 - **Explicit disc env vars (no auto-discovery):** set `BOF3_DISC` to the USA `.cue` sheet (for
@@ -132,11 +119,11 @@ Run with `PATH="$HOME/.local/share/mise/shims:$PATH"`:
 8. Shared-library isolation checks (each must exit 0 with zero matches):
    ```sh
    ! ldd build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/openbof_headless \
-     | grep -E 'libSDL3|game_legacy\.so|libav'
-   ! nm -D build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/openbof_headless build/linux-debug/lib/game_legacy.so \
+     | grep -E 'libSDL3|bof3_importer\.so|libav'
+   ! nm -D build/linux-debug/lib/libbof3_game.so build/linux-debug/bin/openbof_headless build/linux-debug/lib/bof3_importer.so \
      | grep -E '^[0-9a-fA-F]+ u '
    ```
-9. `make test-game` (with `BOF3_DISC`, `BOF3_DECOMP_DIR`, `BOF3_ENHANCED_DIR`) and `make ffi-sdk`.
+9. `make ffi-sdk` and `make test-game` (with `BOF3_DISC`).
 
 ## Workspace, branches, and engineering rules
 

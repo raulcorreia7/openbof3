@@ -1,13 +1,13 @@
 #include <bof3/battle_members.hpp>
 #include <bof3/camera_orbit.hpp>
 #include <bof3/campaign_entry.hpp>
-#include <bof3/cedar_scene.hpp>
 #include <bof3/chapter_flow.hpp>
-#include <bof3/compat/input.hpp>
 #include <bof3/config_menu.hpp>
 #include <bof3/content.hpp>
 #include <bof3/continue_menu.hpp>
 #include <bof3/diary_menu.hpp>
+#include <bof3/domain/scene/cedar_scene.hpp>
+#include <bof3/domain/scene/whelp_scene.hpp>
 #include <bof3/field_controls.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/scripted_battle.hpp>
@@ -15,7 +15,6 @@
 #include <bof3/session_controls.hpp>
 #include <bof3/session_media.hpp>
 #include <bof3/types.hpp>
-#include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world_map_controls.hpp>
 #include <engine/base/dynlib.hpp>
@@ -1116,44 +1115,48 @@ texture_policy = "all"
     }
 }
 
-TEST_CASE("InputRepeat matches retail compat::InputRepeatOracle with zero drift") {
+TEST_CASE("InputRepeat fires immediately, delays 12 frames, repeats every 3 frames, and resets on chord") {
+    constexpr u16 kPadDown = 0x4000u;
+    constexpr u16 kPadRight = 0x2000u;
+    constexpr u32 kInitialDelay = 12u;
+    constexpr u32 kRepeatInterval = 3u;
+
     SimWorld player;
     SimWorld independent;
     auto& native = player.registry().ctx().emplace<InputRepeat>();
     const auto controls = native.controls();
     const auto other = independent.registry().ctx().emplace<InputRepeat>().controls();
-    compat::InputRepeatOracle oracle{};
 
-    const auto check_step = [&](u16 held, u16 pressed) {
-        const u32 got = controls.repeat(controls.world, held, pressed);
-        const u16 want = oracle.step(held, pressed);
-        CHECK(got == want);
-        CHECK(native.repeat_delay == oracle.repeat_delay);
-        CHECK(native.repeat_buttons == oracle.repeat_buttons);
-    };
-
-    // Initial edge fires immediately, then waits 12 frames, then repeats every 3 frames.
-    check_step(compat::kPadLright, compat::kPadLright);
-    for (u32 f = 0u; f < 30u; ++f) {
-        check_step(compat::kPadLright, 0u);
+    // Initial edge fires immediately with a 12-frame delay.
+    CHECK(controls.repeat(controls.world, kPadRight, kPadRight) == kPadRight);
+    CHECK(native.repeat_delay == kInitialDelay);
+    CHECK(native.repeat_buttons == kPadRight);
+    for (u32 f = 1u; f <= 30u; ++f) {
+        const u32 got = controls.repeat(controls.world, kPadRight, 0u);
+        const bool fires = f >= kInitialDelay && ((f - kInitialDelay) % kRepeatInterval == 0u);
+        CHECK(got == (fires ? kPadRight : 0u));
     }
-    CHECK(other.repeat(other.world, compat::kPadLdown, 0) == 0);
-    CHECK(other.repeat(other.world, compat::kPadLdown, compat::kPadLdown) == compat::kPadLdown);
+    // Independent world stays isolated.
+    CHECK(other.repeat(other.world, kPadDown, 0u) == 0u);
+    CHECK(other.repeat(other.world, kPadDown, kPadDown) == kPadDown);
     other.reset(other.world, true);
-    check_step(compat::kPadLright, 0u);
-    // Chord addition triggers immediate repeat reset.
-    check_step(compat::kPadLright | compat::kPadLdown, compat::kPadLdown);
-    for (u32 f = 0u; f < 20u; ++f) {
-        check_step(compat::kPadLright | compat::kPadLdown, 0u);
+    CHECK(native.repeat_buttons == kPadRight);
+
+    // Chord addition triggers immediate repeat reset with a fresh initial delay.
+    constexpr u16 kChord = kPadRight | kPadDown;
+    CHECK(controls.repeat(controls.world, kChord, kPadDown) == kChord);
+    CHECK(native.repeat_delay == kInitialDelay);
+    CHECK(native.repeat_buttons == kChord);
+    for (u32 f = 1u; f <= 20u; ++f) {
+        const u32 got = controls.repeat(controls.world, kChord, 0u);
+        const bool fires = f >= kInitialDelay && ((f - kInitialDelay) % kRepeatInterval == 0u);
+        CHECK(got == (fires ? kChord : 0u));
     }
     controls.reset(controls.world, false);
-    oracle.repeat_buttons = 0;
-    check_step(compat::kPadLdown, 0u);
+    CHECK(controls.repeat(controls.world, kPadDown, 0u) == 0u);
     controls.reset(controls.world, true);
-    oracle = {};
-    // Release clears output cleanly.
-    check_step(0u, 0u);
-    check_step(0u, 0u);
+    CHECK(controls.repeat(controls.world, 0u, 0u) == 0u);
+    CHECK(controls.repeat(controls.world, 0u, 0u) == 0u);
 }
 
 TEST_CASE("Campaign worlds advance title time independently and respect the window gate") {

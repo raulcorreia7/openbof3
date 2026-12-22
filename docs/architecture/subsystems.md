@@ -241,7 +241,7 @@ The [archive benchmark](../../benchmarks/archive.cpp) mounts a new archive per t
 
 Extra workers helped the compressed case and cost time on the stored case beyond four readers. Keep worker counts configurable. Compare the same input, compiler settings and checksum before changing a default. See the [migration log](../plans/migration-log.md) for whole-route measurements.
 
-The [surface benchmark](../../games/bof3/video/benchmarks/surface.cpp) runs with `make gameplay`. It reports two checksums for each of 15 workloads. The field and battle workloads use synthetic draw packets and include display conversion. Use campaign replay for whole-game comparisons.
+The `surface benchmark` runs with `make gameplay`. It reports two checksums for each of 15 workloads. The field and battle workloads use synthetic draw packets and include display conversion. Use campaign replay for whole-game comparisons.
 
 | 320 × 240 workload      |  Previous | Packed scanout |
 | ----------------------- | --------: | -------------: |

@@ -161,7 +161,7 @@ The [vanilla_caps script](../games/bof3/packs/vanilla_caps/scripts/control.luau)
 
 ## Total Conversions & Standalone Headless Boot
 
-A pack with `type = "total_conversion"` boots directly on `openbof_headless` with zero BOF3 assets or legacy adapters (see [`games/sandbox/pack.toml`](../games/sandbox/pack.toml)):
+A pack with `type = "total_conversion"` boots directly on `openbof_headless` with zero BOF3 assets or legacy adapters (see `games/sandbox/pack.toml`):
 
 ```sh
 ./build/linux-debug/bin/openbof_headless \

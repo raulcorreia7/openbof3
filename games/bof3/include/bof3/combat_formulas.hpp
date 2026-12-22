@@ -6,7 +6,7 @@
 #include <bof3/battle_selection.hpp>
 #include <bof3/battle_turn_vitals.hpp>
 #include <bof3/bmagic_rules.hpp>
-#include <bof3/damage_numbers.hpp>
+#include <bof3/domain/battle/damage_numbers_policy.hpp>
 #include <bof3/progression.hpp>
 #include <bof3/round_end.hpp>
 #include <bof3/status_fade.hpp>

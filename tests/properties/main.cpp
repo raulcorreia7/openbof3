@@ -23,7 +23,7 @@ constexpr Domain domains[] = {
     {"emi", properties::check_emi},
 #endif
 #ifdef OPENBOF_TEST_GAMEPLAY
-    {"gameplay", properties::check_gameplay}, {"video", properties::check_video},
+    {"gameplay", properties::check_gameplay},
 #endif
 };
 

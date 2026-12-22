@@ -7,9 +7,9 @@ A C++23 game engine, public SDK and in-progress Breath of Fire III port built on
 
 ## Start without a disc
 
-Run `make sandbox` for the graphical example. Steer with the arrow keys or WASD, collect all six beacons and press Confirm to reset. Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/include/openbof/sdk/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the campaign or graphics dependencies, run `make test PRESET=linux-sdk`.
+Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/include/openbof/sdk/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the game or graphics dependencies, run `make test PRESET=linux-sdk`.
 
-Run `make gameplay` for two independent C++23 libraries. Link [OpenBOF::Gameplay](sdk/include/openbof/sdk/README.md#standalone-gameplay-rules) for stats, combat and field rules. Link [OpenBOF::Video](sdk/include/openbof/sdk/README.md#drawing-without-a-host) to draw legacy primitives into RGBA memory. This target uses CMake, Ninja, a C++23 compiler and cppcheck. It installs the libraries, builds an external consumer, tests the drawing surface and runs both benchmarks.
+Run `make gameplay` for the independent C++23 rules library. Link [OpenBOF::Gameplay](sdk/include/openbof/sdk/README.md#standalone-gameplay-rules) for stats, combat and field rules. This target uses CMake, Ninja, a C++23 compiler and cppcheck. It installs the library, builds an external consumer and runs the benchmark.
 
 The [portable plugin examples](sdk/include/openbof/sdk/README.md#input-drawing-and-state) run with the two installed C headers. The graphical package includes both compiled modules and their source. Try the paddle match with `bin/openbof --standalone --game ./lib/libexternal_game_cpp.so` from the extracted directory.
 
@@ -26,16 +26,16 @@ make run
 
 Run the [mod menu example](docs/MODDING.md#try-a-live-mod) to try live controls. F10 opens the menu. F6 reloads settings and scripts together. A failed reload keeps the previous selection. Restart after changing [campaign archives](docs/architecture/modding-and-assets.md#replace-emi-data-in-a-campaign).
 
-| Command           | Result                                                                                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `make build`      | Build `PRESET` (default `linux-debug`), or set `PRESET=linux-game` for `build/linux-game/`.                         |
-| `make game`       | Build the campaign client with `game.so` and `game_session.so`.                                                     |
-| `make test-game`  | Rebuild the campaign and check the opening, Dauna Mine, train and rasterizer with `DISC` or `BOF3_DISC`.            |
-| `make run`        | Start the campaign. Add `ARGS="--profile /path/to/profile"` for separate saves.                                     |
-| `make legacy`     | Build the comparison client with `game_legacy.so`.                                                                  |
-| `make run-legacy` | Run the native importer, menus and Dauna Mine camera for regression testing. This path stops before field gameplay. |
-| `make extract`    | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved.                     |
-| `make headless`   | Build `build/linux-debug/bin/openbof_headless` for standalone simulation and packs                                  |
+| Command             | Result                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `make build`        | Build `PRESET` (default `linux-debug`), or set `PRESET=linux-game` for `build/linux-game/`.     |
+| `make game`         | Build the native game client with `game.so` and `bof3_importer.so`.                             |
+| `make test-game`    | Rebuild the native game client and run the boot smoke with `DISC` or `BOF3_DISC`.               |
+| `make run`          | Start the native game. Add `ARGS="--profile /path/to/profile"` for separate saves.              |
+| `make importer`     | Build the native game client with `bof3_importer.so`.                                           |
+| `make run-importer` | Run the native game client explicitly passing `game.so` and `bof3_importer.so`.                 |
+| `make extract`      | Verify your image and extract it to `build/disc/usa`. Existing files are checked and preserved. |
+| `make headless`     | Build `build/linux-debug/bin/openbof_headless` for standalone simulation and packs              |
 
 Use P to pause, Period to step, Left Shift to fast-forward and F12 to save a screenshot. See [the campaign examples](docs/architecture/client.md#adjust-random-encounters) for opt-in rules and [Studio archives](docs/architecture/client.md#replace-textures) for replacement textures.
 
@@ -53,14 +53,7 @@ To try a [Studio field export](docs/architecture/modding-and-assets.md#import-st
 
 ### Package a local Linux build
 
-Run `make bundle` with `patchelf` on PATH. The output in `build/openbof-linux` includes the client, matching campaign libraries, sandbox, SDK, two external examples, seven example mods, the catalog launcher, checksums and a list of system libraries. Pass a new `BUNDLE_DIR` to preserve an earlier build. Copy the entire directory to a compatible Linux system and follow `README.txt`. The transitional provider is for private use. Supply the original disc separately.
-
-For a graphical bundle without campaign dependencies, run the following from the checkout root. The [package tool](tools/package_linux.py) builds the selected hosts and modules together, compiles both examples against the staged SDK and records system libraries and payload hashes. Keep each distribution in its own directory so the C++ engine libraries match their hosts.
-
-```sh
-cmake --preset linux-sandbox
-python3 tools/package_linux.py build/linux-sandbox build/openbof-standalone --standalone
-```
+For a local Linux bundle, run `make bundle` with `patchelf` on PATH. The output in `build/openbof-linux` includes the client, native game module, retail importer, SDK, two external examples, example mods, checksums and a list of system libraries. Pass a new `BUNDLE_DIR` to preserve an earlier build. Copy the entire directory to a compatible Linux system and follow `README.txt`. Supply the original disc separately.
 
 ### Rebuild the original PlayStation images
 
@@ -76,17 +69,13 @@ make setup
 make build JOBS=4
 ```
 
-For the headless SDK alone, use `make setup PRESET=linux-sdk` and `make build PRESET=linux-sdk`. For the standalone graphical example, select `PRESET=linux-sandbox`. Neither requires the campaign sources or a disc.
+For the headless SDK alone, use `make setup PRESET=linux-sdk` and `make build PRESET=linux-sdk`. It requires neither the game module nor a disc.
 
 The [vendored source libraries](third_party/vendor.toml) are pinned in Git. CMake and pkg-config [discover installed libraries](cmake/SystemPackages.cmake) without fetching packages during a normal build. Run `make vendors` to check the pinned files and license notices offline. For optional upstream archive verification, see [source provenance](docs/PROVENANCE.md). To use an existing local prefix, set `CMAKE_PREFIX_PATH` and `PKG_CONFIG_PATH`, then run `make doctor` and `make build` directly.
 
 Other Linux distributions need C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, spdlog, GLM, zlib, Zstd, LZ4, simdjson, opus and dav1d. The graphical client adds miniaudio, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. Install Recast Navigation for mesh pathfinding and vorbisfile and opusfile for the corresponding miniaudio decoders. The [setup script](tools/setup.sh) includes these optional libraries where applicable.
 
-The campaign needs `../enhanced` with its PsyZ submodule initialized and a local decomp repository containing the [pinned enhanced commit](games/bof3/compat/revision.txt). On first configuration CMake checks `.cache/port/decomp.git`, `build/port/decomp.git` and `../decomp` in that order. To use different locations, run the following once before `make run`.
-
-```sh
-make configure CMAKE_ARGS="-DBOF3_DECOMP_DIR=/path/to/decomp -DBOF3_ENHANCED_DIR=/path/to/enhanced"
-```
+The cleanroom tree no longer builds or links the legacy C89 transition bridge (archived at tag `archive/pre-cleanroom-cutoff`). Retail disc decoding lives solely in `games/bof3/content/retail/`, `games/bof3/importer/`, and `sdk/ffi/src/`.
 
 If startup reports incompatible campaign modules, run `make game` from the checkout root and check that `LD_LIBRARY_PATH` does not point at an older campaign build. If disc verification fails, check that the source is the USA PlayStation release (SLUS-00422).
 
@@ -151,7 +140,7 @@ make test PRESET=linux-sdl-gpu JOBS=4
 | Interactive host   | `engine/hosts/client/`                                                   | `openbof_client` loads the game and optional adapter, presents frames, hosts `--dev-mode` (`DevInspector`, `DevConsole`, hot-reload), and plays audio                                                                                                                                                                                                                                                                   |
 | Headless Host      | `engine/hosts/headless/`                                                 | 100% SDL-free `openbof_headless` runner for CI, servers, and Total Conversions                                                                                                                                                                                                                                                                                                                                          |
 | Public SDK         | [`sdk/include/openbof/sdk/README.md`](sdk/include/openbof/sdk/README.md) | C11 ABI (`EngineServices` / `GameModuleApi`), C++23 `HostServices` view, `openbof_editor_host` C11 ABI v1, `openbof_ffi` C11 ABI v2, `pack.toml` resolver, and optional game-agnostic `sdk/content/` contracts                                                                                                                                                                                                          |
-| Games              | `games/sandbox/`, `games/bof3/`, `games/bof3/legacy/`                    | Standalone non-BOF3 Total Conversion proof (`games/sandbox/`), campaign (`game.so` and `game_session.so`), and native comparison module (`game_legacy.so`)                                                                                                                                                                                                                                                              |
+| Games              | `games/bof3/`, `games/bof3/importer/`                                    | Native game module (`game.so`) and optional retail disc importer (`bof3_importer.so`)                                                                                                                                                                                                                                                                                                                                   |
 
 ## Documentation
 
