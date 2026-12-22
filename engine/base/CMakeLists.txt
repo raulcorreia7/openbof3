@@ -89,7 +89,7 @@ endif()
 
 if(BASE_BUILD_PLATFORM)
 	if(WIN32)
-		set(engine_platform_os_source src/platform/windows.cpp)
+		set(engine_platform_os_source src/platform/windows.cpp src/platform/windows_files.cpp)
 	else()
 		set(engine_platform_os_source src/platform/posix.cpp)
 	endif()
@@ -152,6 +152,7 @@ if(BASE_BUILD_RUNTIME)
 		src/memory/memory_context.cpp
 		src/memory/tlsf_pool.cpp
 		src/random/rng.cpp
+		src/random/rng_block.cpp
 		src/io/async_vfs.cpp
 		src/assets/asset_store.cpp
 		src/format/format_adapters.cpp
@@ -198,6 +199,10 @@ if(BASE_BUILD_RUNTIME)
 			include/engine/base/audio_synth.h
 			include/engine/base/log.hpp
 			include/engine/base/arena.hpp
+			include/engine/base/arena_concepts.hpp
+			include/engine/base/arena_storage.hpp
+			include/engine/base/arena_basic.hpp
+			include/engine/base/arena_pmr.hpp
 			include/engine/base/slot_pool.hpp
 			include/engine/base/spsc_ring.hpp
 			include/engine/base/lru_cache.hpp
