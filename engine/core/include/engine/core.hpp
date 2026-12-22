@@ -18,6 +18,7 @@
 #include <engine/core/perf_config.hpp>
 #include <engine/core/profile.hpp>
 #include <engine/core/rng.hpp>
+#include <engine/core/slot_pool.hpp>
 #include <engine/core/spsc_ring.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/tlsf_pool.hpp>

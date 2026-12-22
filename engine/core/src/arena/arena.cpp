@@ -13,7 +13,7 @@
 
 namespace engine::core {
 
-VirtualArena::VirtualArena(VirtualArenaConfig config) noexcept
+VirtualStorage::VirtualStorage(VirtualArenaConfig config) noexcept
     : debug_name_(config.debug_name ? config.debug_name : "arena"), tag_(config.tag) {
     const usize page = detail::vm_page_size();
     const usize gran = std::max(config.commit_granularity, page);
@@ -31,34 +31,33 @@ VirtualArena::VirtualArena(VirtualArenaConfig config) noexcept
     reserved_ = aligned_reserve;
 }
 
-VirtualArena::~VirtualArena() noexcept {
-    release();
-}
-
-void VirtualArena::release() noexcept {
+void VirtualStorage::release() noexcept {
     if (!base_) return;
     asan_unpoison_region(base_, committed_);
     detail::vm_release(base_, reserved_);
+    base_ = nullptr;
+    reserved_ = 0;
+    committed_ = 0;
 }
 
-VirtualArena::VirtualArena(VirtualArena&& other) noexcept {
-    *this = std::move(other);
-}
+VirtualStorage::VirtualStorage(VirtualStorage&& other) noexcept
+    : base_(std::exchange(other.base_, nullptr)), reserved_(std::exchange(other.reserved_, 0)),
+      committed_(std::exchange(other.committed_, 0)), commit_granularity_(other.commit_granularity_),
+      debug_name_(other.debug_name_), tag_(other.tag_) {}
 
-VirtualArena& VirtualArena::operator=(VirtualArena&& other) noexcept {
+VirtualStorage& VirtualStorage::operator=(VirtualStorage&& other) noexcept {
     if (this == &other) return *this;
     release();
     base_ = std::exchange(other.base_, nullptr);
     reserved_ = std::exchange(other.reserved_, 0);
     committed_ = std::exchange(other.committed_, 0);
     commit_granularity_ = other.commit_granularity_;
-    cursor_.take(other.cursor_);
     debug_name_ = other.debug_name_;
     tag_ = other.tag_;
     return *this;
 }
 
-bool VirtualArena::commit_to(usize end) noexcept {
+bool VirtualStorage::commit_to(usize end) noexcept {
     const usize next = foundation::base::checked_align_up(end, commit_granularity_).value_or(reserved_);
     const usize bytes = std::min(next, reserved_) - committed_;
     if (!detail::vm_commit(base_ + committed_, bytes)) return false;
@@ -67,8 +66,7 @@ bool VirtualArena::commit_to(usize end) noexcept {
     return true;
 }
 
-void VirtualArena::reset(bool decommit_excess) noexcept {
-    cursor_.reset(base_);
+void VirtualStorage::on_reset(bool decommit_excess) noexcept {
     if (decommit_excess && base_ != nullptr && committed_ > 0) {
         if (detail::vm_decommit(base_, committed_)) {
             asan_unpoison_region(base_, committed_);
