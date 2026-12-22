@@ -440,6 +440,66 @@ void PhysicsWorld::resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) c
     ch.position = target;
 }
 
+namespace {
+
+[[nodiscard]] CharacterInput find_character_input(u32 char_id,
+                                                  Span<const std::pair<u32, CharacterInput>> inputs) noexcept {
+    for (const auto& [cid, ci] : inputs) {
+        if (cid == char_id) return ci;
+    }
+    return CharacterInput{};
+}
+
+void resolve_character_ground_boxes(CharacterBody& ch, Span<const StaticCollider> static_boxes) noexcept {
+    for (const StaticCollider& col : static_boxes) {
+        const f32 cx = std::clamp(ch.position.x, col.bounds.min.x, col.bounds.max.x);
+        const f32 cz = std::clamp(ch.position.z, col.bounds.min.z, col.bounds.max.z);
+        const f32 dx = ch.position.x - cx;
+        const f32 dz = ch.position.z - cz;
+        if ((dx * dx + dz * dz) < (ch.radius * ch.radius)) {
+            const f32 feet_y = ch.position.y - ch.half_height;
+            if (feet_y <= col.bounds.max.y && feet_y >= col.bounds.max.y - ch.step_height - 0.5f &&
+                ch.velocity.y <= 0.0f) {
+                ch.position.y = col.bounds.max.y + ch.half_height;
+                ch.velocity.y = 0.0f;
+                ch.grounded = true;
+            }
+        }
+    }
+}
+
+void resolve_character_heightfield(CharacterBody& ch, const Heightfield& heightfield, f32 dt) noexcept {
+    if (!heightfield.valid()) return;
+    const f32 ground_y = heightfield.sample_height(ch.position.x, ch.position.z);
+    const f32 min_center_y = ground_y + ch.half_height;
+    if (ch.position.y > min_center_y) return;
+
+    const Vec3 normal = heightfield.sample_normal(ch.position.x, ch.position.z);
+    ch.position.y = min_center_y;
+    if (normal.y >= ch.max_slope_cos) {
+        ch.velocity.y = std::max(ch.velocity.y, 0.0f);
+        ch.grounded = true;
+    } else {
+        ch.position.x += normal.x * (std::abs(ch.gravity) * dt * dt * 2.0f);
+        ch.position.z += normal.z * (std::abs(ch.gravity) * dt * dt * 2.0f);
+        ch.velocity.y = 0.0f;
+        ch.grounded = false;
+    }
+}
+
+#if !defined(ENGINE_HAS_BOX3D)
+void step_fallback_bodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodies, f32 dt) noexcept {
+    for (auto& [id, body] : bodies) {
+        if (body.desc.kind == BodyKind::Dynamic) {
+            body.velocity.y += -20.0f * dt;
+            body.position += body.velocity * dt;
+        }
+    }
+}
+#endif
+
+} // namespace
+
 void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> inputs) {
     ENGINE_PROFILE_ZONE_NAMED("physics_step");
     if (dt <= 0.0f) return;
@@ -450,24 +510,12 @@ void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
     }
 #else
     if (impl_) {
-        for (auto& [id, body] : impl_->bodies) {
-            if (body.desc.kind == BodyKind::Dynamic) {
-                body.velocity.y += -20.0f * dt;
-                body.position += body.velocity * dt;
-            }
-        }
+        step_fallback_bodies(impl_->bodies, dt);
     }
 #endif
 
     for (CharacterBody& ch : characters_) {
-        CharacterInput in{};
-        for (const auto& [cid, ci] : inputs) {
-            if (cid == ch.id) {
-                in = ci;
-                break;
-            }
-        }
-
+        const CharacterInput in = find_character_input(ch.id, inputs);
         ch.velocity.x = in.wish_velocity.x;
         ch.velocity.z = in.wish_velocity.z;
 
@@ -483,39 +531,8 @@ void PhysicsWorld::step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
         ch.position.y += ch.velocity.y * dt;
         ch.grounded = false;
 
-        for (const StaticCollider& col : static_boxes_) {
-            const f32 cx = std::clamp(ch.position.x, col.bounds.min.x, col.bounds.max.x);
-            const f32 cz = std::clamp(ch.position.z, col.bounds.min.z, col.bounds.max.z);
-            const f32 dx = ch.position.x - cx;
-            const f32 dz = ch.position.z - cz;
-            if ((dx * dx + dz * dz) < (ch.radius * ch.radius)) {
-                const f32 feet_y = ch.position.y - ch.half_height;
-                if (feet_y <= col.bounds.max.y && feet_y >= col.bounds.max.y - ch.step_height - 0.5f &&
-                    ch.velocity.y <= 0.0f) {
-                    ch.position.y = col.bounds.max.y + ch.half_height;
-                    ch.velocity.y = 0.0f;
-                    ch.grounded = true;
-                }
-            }
-        }
-
-        if (heightfield_.valid()) {
-            const f32 ground_y = heightfield_.sample_height(ch.position.x, ch.position.z);
-            const f32 min_center_y = ground_y + ch.half_height;
-            if (ch.position.y <= min_center_y) {
-                const Vec3 normal = heightfield_.sample_normal(ch.position.x, ch.position.z);
-                ch.position.y = min_center_y;
-                if (normal.y >= ch.max_slope_cos) {
-                    ch.velocity.y = std::max(ch.velocity.y, 0.0f);
-                    ch.grounded = true;
-                } else {
-                    ch.position.x += normal.x * (std::abs(ch.gravity) * dt * dt * 2.0f);
-                    ch.position.z += normal.z * (std::abs(ch.gravity) * dt * dt * 2.0f);
-                    ch.velocity.y = 0.0f;
-                    ch.grounded = false;
-                }
-            }
-        }
+        resolve_character_ground_boxes(ch, static_boxes_);
+        resolve_character_heightfield(ch, heightfield_, dt);
     }
 
     ++tick_index_;

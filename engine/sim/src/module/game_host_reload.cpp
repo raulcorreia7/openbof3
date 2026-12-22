@@ -6,6 +6,75 @@
 
 namespace engine::sim {
 
+namespace {
+
+template <typename HandoverT>
+void capture_module_handover(const GameModuleApi* mod_api, const EngineServices& services, bool is_reload,
+                             HandoverT* out_handover) {
+    if (!is_reload || out_handover == nullptr || mod_api == nullptr || mod_api->serialize_state == nullptr) {
+        return;
+    }
+    auto write_cb = +[](void* ctx, u32 schema_version, const void* data, usize size) -> bool {
+        auto* dst = static_cast<HandoverT*>(ctx);
+        dst->schema_version = schema_version;
+        dst->bytes.resize(size);
+        if (size > 0 && data != nullptr) {
+            std::memcpy(dst->bytes.data(), data, size);
+        }
+        dst->present = true;
+        return true;
+    };
+    const EngineStateWriter writer{out_handover, write_cb};
+    if (!mod_api->serialize_state(&services, &writer)) {
+        ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "game module serialize_state returned false");
+        out_handover->present = false;
+        out_handover->bytes.clear();
+    }
+}
+
+void notify_module_unload(const GameModuleApi* mod_api, const EngineServices& services, const GameApi* legacy_api,
+                          const EngineApi& api, bool is_reload) {
+    if (mod_api != nullptr) {
+        if (mod_api->on_unload != nullptr) {
+            mod_api->on_unload(&services, is_reload);
+        }
+    } else if (legacy_api != nullptr && legacy_api->on_unload != nullptr) {
+        legacy_api->on_unload(&api, is_reload);
+    }
+}
+
+template <typename BufferT, typename RegisteredCompT>
+void snapshot_and_erase_components(SimWorld& world, bool is_reload,
+                                   const std::vector<RegisteredCompT>& registered_components,
+                                   std::vector<BufferT>& out_buffers) {
+    out_buffers.reserve(registered_components.size());
+    for (const RegisteredCompT& comp : registered_components) {
+        if (is_reload && comp.snapshot_fn != nullptr) {
+            BufferT sb{};
+            sb.type_id = comp.type_id;
+            sb.old_schema = comp.schema;
+
+            auto emit = +[](void* ctx, u64 entity_bits, const void* data, usize size) {
+                auto* out = static_cast<BufferT*>(ctx);
+                out->entities.push_back(static_cast<entt::entity>(entity_bits));
+                const usize old_size = out->raw_bytes.size();
+                out->raw_bytes.resize(old_size + size);
+                if (size > 0 && data != nullptr) {
+                    std::memcpy(out->raw_bytes.data() + old_size, data, size);
+                }
+            };
+
+            comp.snapshot_fn(&world.registry(), &sb, emit);
+            out_buffers.push_back(std::move(sb));
+        }
+
+        (void)world.registry().reset(comp.storage_id);
+        world.reflection().unregister_type(comp.type_id);
+    }
+}
+
+} // namespace
+
 std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reload, HandoverState* out_handover) {
     std::vector<SchemaBuffer> buffers;
     if (!is_loaded()) return buffers;
@@ -21,34 +90,10 @@ std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reloa
     }
 
     // 0. Capture versioned module state handover BEFORE on_unload when reloading a GameModuleApi module.
-    if (is_reload && out_handover != nullptr && game_module_api_ != nullptr &&
-        game_module_api_->serialize_state != nullptr) {
-        auto write_cb = +[](void* ctx, u32 schema_version, const void* data, usize size) -> bool {
-            auto* dst = static_cast<HandoverState*>(ctx);
-            dst->schema_version = schema_version;
-            dst->bytes.resize(size);
-            if (size > 0 && data != nullptr) {
-                std::memcpy(dst->bytes.data(), data, size);
-            }
-            dst->present = true;
-            return true;
-        };
-        const EngineStateWriter writer{out_handover, write_cb};
-        if (!game_module_api_->serialize_state(&services_, &writer)) {
-            ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "game module serialize_state returned false");
-            out_handover->present = false;
-            out_handover->bytes.clear();
-        }
-    }
+    capture_module_handover(game_module_api_, services_, is_reload, out_handover);
 
     // 1. Notify game module of unload.
-    if (game_module_api_ != nullptr) {
-        if (game_module_api_->on_unload != nullptr) {
-            game_module_api_->on_unload(&services_, is_reload);
-        }
-    } else if (game_api_ != nullptr && game_api_->on_unload != nullptr) {
-        game_api_->on_unload(&api_, is_reload);
-    }
+    notify_module_unload(game_module_api_, services_, game_api_, api_, is_reload);
 
     // 2. Clear all flat C POD event subscriptions BEFORE dlclose so zero module code pointers remain.
     pod_event_subs_.clear();
@@ -66,30 +111,7 @@ std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reloa
     game_connections_.disconnect_all();
 
     // 5. Legacy GameApi component snapshot & storage pool erasure BEFORE dlclose.
-    buffers.reserve(registered_components_.size());
-    for (const RegisteredComponent& comp : registered_components_) {
-        if (is_reload && comp.snapshot_fn != nullptr) {
-            SchemaBuffer sb{};
-            sb.type_id = comp.type_id;
-            sb.old_schema = comp.schema;
-
-            auto emit = +[](void* ctx, u64 entity_bits, const void* data, usize size) {
-                auto* out = static_cast<SchemaBuffer*>(ctx);
-                out->entities.push_back(static_cast<entt::entity>(entity_bits));
-                const usize old_size = out->raw_bytes.size();
-                out->raw_bytes.resize(old_size + size);
-                if (size > 0 && data != nullptr) {
-                    std::memcpy(out->raw_bytes.data() + old_size, data, size);
-                }
-            };
-
-            comp.snapshot_fn(&world_.registry(), &sb, emit);
-            buffers.push_back(std::move(sb));
-        }
-
-        (void)world_.registry().reset(comp.storage_id);
-        world_.reflection().unregister_type(comp.type_id);
-    }
+    snapshot_and_erase_components(world_, is_reload, registered_components_, buffers);
     registered_components_.clear();
 
     game_module_api_ = nullptr;

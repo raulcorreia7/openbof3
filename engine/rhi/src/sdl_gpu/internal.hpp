@@ -129,6 +129,9 @@ struct Device::Impl {
     bool ensure_readback_capacity(u32 needed);
     bool append_staging_bytes(ByteSpan data, u32& out_offset);
     void invalidate_pending_upload_content() noexcept;
+    void discard_pending_uploads() noexcept;
+    void encode_pending_upload(SDL_GPUCopyPass* copy_pass, const sdl_gpu_detail::PendingUpload& op);
+    void maybe_reclaim_staging() noexcept;
     bool flush_uploads();
 };
 

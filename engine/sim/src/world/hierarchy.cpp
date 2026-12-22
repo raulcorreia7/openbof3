@@ -49,6 +49,39 @@ void update_subtree_depths(entt::registry& registry, entt::entity root, u32 root
     return m;
 }
 
+void unlink_child_siblings(entt::registry& registry, entt::entity child, entt::entity parent, Children& child_links) {
+    const entt::entity prev = child_links.prev_sibling;
+    const entt::entity next = child_links.next_sibling;
+
+    if (prev != entt::null && registry.valid(prev)) {
+        if (auto* prev_links = registry.try_get<Children>(prev)) {
+            prev_links->next_sibling = next;
+        }
+    } else if (parent != entt::null && registry.valid(parent)) {
+        if (auto* parent_children = registry.try_get<Children>(parent);
+            parent_children && (parent_children->first_child == child)) {
+            parent_children->first_child = next;
+        }
+    }
+
+    if (next != entt::null && registry.valid(next)) {
+        if (auto* next_links = registry.try_get<Children>(next)) {
+            next_links->prev_sibling = prev;
+        }
+    }
+
+    child_links.prev_sibling = entt::null;
+    child_links.next_sibling = entt::null;
+}
+
+void decrement_parent_child_count(entt::registry& registry, entt::entity parent) {
+    if (parent == entt::null || !registry.valid(parent)) return;
+    if (auto* parent_children = registry.try_get<Children>(parent);
+        parent_children && (parent_children->count > 0)) {
+        --parent_children->count;
+    }
+}
+
 } // namespace
 
 bool attach_child(entt::registry& registry, entt::entity child, entt::entity parent) {
@@ -86,36 +119,10 @@ void detach_child(entt::registry& registry, entt::entity child) {
 
     const entt::entity parent = p->parent;
     if (auto* child_links = registry.try_get<Children>(child)) {
-        const entt::entity prev = child_links->prev_sibling;
-        const entt::entity next = child_links->next_sibling;
-
-        if (prev != entt::null && registry.valid(prev)) {
-            if (auto* prev_links = registry.try_get<Children>(prev)) {
-                prev_links->next_sibling = next;
-            }
-        } else if (parent != entt::null && registry.valid(parent)) {
-            if (auto* parent_children = registry.try_get<Children>(parent);
-                parent_children && (parent_children->first_child == child)) {
-                parent_children->first_child = next;
-            }
-        }
-
-        if (next != entt::null && registry.valid(next)) {
-            if (auto* next_links = registry.try_get<Children>(next)) {
-                next_links->prev_sibling = prev;
-            }
-        }
-
-        child_links->prev_sibling = entt::null;
-        child_links->next_sibling = entt::null;
+        unlink_child_siblings(registry, child, parent, *child_links);
     }
 
-    if (parent != entt::null && registry.valid(parent)) {
-        if (auto* parent_children = registry.try_get<Children>(parent);
-            parent_children && (parent_children->count > 0)) {
-            --parent_children->count;
-        }
-    }
+    decrement_parent_child_count(registry, parent);
 
     registry.remove<Parent>(child);
     update_subtree_depths(registry, child, 0u);
