@@ -42,6 +42,7 @@ if(BUILD_TESTING)
 	target_link_libraries(engine_hosts_client_tests PRIVATE engine::client engine::sim engine::base engine::platform engine::paths engine::test_main engine::warnings)
 	add_doctest_source(engine_hosts_client_tests engine_hosts_client_mod_overlay tests/mod_overlay_test.cpp)
 	add_doctest_source(engine_hosts_client_tests engine_hosts_client_dev_overlay tests/dev_overlay_test.cpp)
+	add_doctest_source(engine_hosts_client_tests engine_hosts_client_scene_quads tests/scene_quads_test.cpp)
 
 	add_test(NAME openbof_dev_mode_help COMMAND $<TARGET_FILE:${ENGINE_CLIENT_TARGET}> --help-all)
 	set_tests_properties(openbof_dev_mode_help PROPERTIES PASS_REGULAR_EXPRESSION "--dev-mode.*--shader-dir.*--asset-dir")
