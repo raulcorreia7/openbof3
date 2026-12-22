@@ -1,6 +1,10 @@
 find_package(Threads REQUIRED)
 
-add_library(engine_sim SHARED
+set(_engine_sim_lib_type SHARED)
+if(DEFINED OPENBOF_RUNTIME_LIB_TYPE)
+	set(_engine_sim_lib_type "${OPENBOF_RUNTIME_LIB_TYPE}")
+endif()
+add_library(engine_sim ${_engine_sim_lib_type}
 	src/world/world.cpp
 	src/world/hierarchy.cpp
 	src/world/relations.cpp
@@ -69,14 +73,21 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/rewind.hpp
 		include/engine/sim/replay.hpp
 )
-target_compile_definitions(engine_sim
-	PRIVATE
-		ENTT_API_EXPORT
-	INTERFACE
-		ENTT_API_IMPORT
-)
+if(NOT EMSCRIPTEN)
+	target_compile_definitions(engine_sim
+		PRIVATE
+			ENTT_API_EXPORT
+		INTERFACE
+			ENTT_API_IMPORT
+	)
+endif()
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 	target_compile_options(engine_sim PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+endif()
+if(EMSCRIPTEN)
+	target_sources(engine_sim PRIVATE src/snapshot/rewind_codec_emscripten.cpp)
+else()
+	target_sources(engine_sim PRIVATE src/snapshot/rewind_codec_lz4.cpp)
 endif()
 target_link_libraries(engine_sim
 	PUBLIC
@@ -92,9 +103,13 @@ target_link_libraries(engine_sim
 		Luau::Compiler
 		Luau::VM
 		Luau::Ast
-		PkgConfig::ENGINE_LZ4
 		PkgConfig::SIMDJSON
 )
+if(EMSCRIPTEN)
+	target_link_libraries(engine_sim PRIVATE ZLIB::ZLIB)
+else()
+	target_link_libraries(engine_sim PRIVATE PkgConfig::ENGINE_LZ4)
+endif()
 if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)
 	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_BOX3D=1)

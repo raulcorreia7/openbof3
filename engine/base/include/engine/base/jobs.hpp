@@ -7,8 +7,10 @@
 #include <engine/base/strings.hpp>
 
 #include <atomic>
+#include <concepts>
 #include <functional>
 #include <memory>
+#include <type_traits>
 #include <utility>
 
 namespace core {
@@ -56,6 +58,38 @@ private:
     std::atomic<bool> completed_{true};
 };
 
+#if defined(__cpp_lib_move_only_function) && __cpp_lib_move_only_function >= 202110L
+using AsyncTaskFn = std::move_only_function<void(u32 thread_num)>;
+#else
+// Minimal move-only callable wrapper for standard libraries lacking C++23 std::move_only_function.
+class AsyncTaskFn {
+public:
+    AsyncTaskFn() noexcept = default;
+    AsyncTaskFn(std::nullptr_t) noexcept {}
+    template <class Fn>
+        requires(!std::same_as<std::decay_t<Fn>, AsyncTaskFn> && std::invocable<std::decay_t<Fn>&, u32>)
+    AsyncTaskFn(Fn&& fn) : impl_(std::make_unique<Model<std::decay_t<Fn>>>(std::forward<Fn>(fn))) {}
+    AsyncTaskFn(AsyncTaskFn&&) noexcept = default;
+    AsyncTaskFn& operator=(AsyncTaskFn&&) noexcept = default;
+    AsyncTaskFn(const AsyncTaskFn&) = delete;
+    AsyncTaskFn& operator=(const AsyncTaskFn&) = delete;
+    explicit operator bool() const noexcept { return impl_ != nullptr; }
+    void operator()(u32 thread_num) { impl_->call(thread_num); }
+
+private:
+    struct Concept {
+        virtual ~Concept() = default;
+        virtual void call(u32 thread_num) = 0;
+    };
+    template <class Fn> struct Model final : Concept {
+        Fn fn;
+        explicit Model(Fn&& f) : fn(std::move(f)) {}
+        void call(u32 thread_num) override { fn(thread_num); }
+    };
+    std::unique_ptr<Concept> impl_;
+};
+#endif
+
 class JobSystem {
 public:
     // worker_count == 0 selects std::max(1u, hardware_concurrency - 1).
@@ -71,7 +105,7 @@ public:
 
     void add_task_set(TaskSet* task);
     void wait_for_task(const TaskSet* task);
-    void submit_async(std::move_only_function<void(u32 thread_num)> fn);
+    void submit_async(AsyncTaskFn fn);
 
     void add_pinned_task(PinnedTask* task);
     void run_pinned_tasks();

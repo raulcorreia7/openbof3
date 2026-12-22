@@ -70,7 +70,9 @@ target_sources(engine_io PUBLIC
 target_link_libraries(engine_io PUBLIC engine::primitives)
 
 if(BASE_ZIP)
-	find_package(ZLIB 1.2.9 REQUIRED)
+	if(NOT TARGET ZLIB::ZLIB)
+		find_package(ZLIB 1.2.9 REQUIRED)
+	endif()
 	add_library(engine_archive STATIC
 		src/archive/zip_directory.cpp
 		src/archive/zip_mount.cpp
@@ -136,17 +138,19 @@ endforeach()
 if(BASE_BUILD_RUNTIME)
 	find_package(Threads REQUIRED)
 
-	add_library(engine_base SHARED
+	set(_engine_base_lib_type SHARED)
+	if(DEFINED OPENBOF_RUNTIME_LIB_TYPE)
+		set(_engine_base_lib_type "${OPENBOF_RUNTIME_LIB_TYPE}")
+	endif()
+	set(_engine_base_sources
 		src/time/clock.cpp
 		src/text/strings.cpp
-		src/diagnostics/log.cpp
 		src/diagnostics/crash_report.cpp
 		src/achievements/achievements.cpp
 		src/arena/arena.cpp
 		src/memory/memory_context.cpp
 		src/memory/tlsf_pool.cpp
 		src/random/rng.cpp
-		src/jobs/jobs.cpp
 		src/io/async_vfs.cpp
 		src/assets/asset_store.cpp
 		src/format/format_adapters.cpp
@@ -154,10 +158,27 @@ if(BASE_BUILD_RUNTIME)
 		src/format/sha256.cpp
 		src/format/ktx2.cpp
 		src/format/gltf.cpp
-		src/format/webm.cpp
 		src/format/markdown.cpp
 		src/dynlib/dynlib_common.cpp
 	)
+	if(EMSCRIPTEN)
+		list(APPEND _engine_base_sources
+			src/diagnostics/log_emscripten.cpp
+			src/jobs/jobs_emscripten.cpp
+			src/format/webm_emscripten.cpp
+			src/io/zstd_codec_emscripten.cpp
+			src/arena/arena_vm_emscripten.cpp
+			src/dynlib/dynlib_emscripten.cpp
+		)
+	else()
+		list(APPEND _engine_base_sources
+			src/diagnostics/log.cpp
+			src/jobs/jobs.cpp
+			src/format/webm.cpp
+			src/io/zstd_codec.cpp
+		)
+	endif()
+	add_library(engine_base ${_engine_base_lib_type} ${_engine_base_sources})
 	add_library(engine::base ALIAS engine_base)
 	add_library(openbof::base ALIAS engine_base)
 	target_compile_features(engine_base PUBLIC cxx_std_23)
@@ -190,10 +211,12 @@ if(BASE_BUILD_RUNTIME)
 			include/engine/base/menu_edit.hpp
 			include/engine/base/dynlib.hpp
 	)
-	if(WIN32)
-		target_sources(engine_base PRIVATE src/arena/arena_vm_win32.cpp src/dynlib/dynlib_win32.cpp)
-	elseif(UNIX)
-		target_sources(engine_base PRIVATE src/arena/arena_vm_posix.cpp src/dynlib/dynlib_posix.cpp)
+	if(NOT EMSCRIPTEN)
+		if(WIN32)
+			target_sources(engine_base PRIVATE src/arena/arena_vm_win32.cpp src/dynlib/dynlib_win32.cpp)
+		elseif(UNIX)
+			target_sources(engine_base PRIVATE src/arena/arena_vm_posix.cpp src/dynlib/dynlib_posix.cpp)
+		endif()
 	endif()
 	if(GLM_INCLUDE_DIR)
 		target_include_directories(engine_base SYSTEM PUBLIC ${GLM_INCLUDE_DIR})
@@ -219,16 +242,22 @@ if(BASE_BUILD_RUNTIME)
 		PRIVATE
 			engine::warnings
 			engine::paths
-			PkgConfig::ENGINE_ZSTD
-			PkgConfig::ENGINE_DAV1D
-			PkgConfig::ENGINE_OPUS
 			cgltf::cgltf
 			md4c::md4c
 			wuffs::wuffs
 			stb::stb
-			spdlog::spdlog
 			${CMAKE_DL_LIBS}
 	)
+	if(EMSCRIPTEN)
+		target_link_libraries(engine_base PRIVATE ZLIB::ZLIB)
+	else()
+		target_link_libraries(engine_base PRIVATE
+			PkgConfig::ENGINE_ZSTD
+			PkgConfig::ENGINE_DAV1D
+			PkgConfig::ENGINE_OPUS
+			spdlog::spdlog
+		)
+	endif()
 	target_compile_definitions(engine_base PRIVATE ENGINE_HAS_WUFFS=1)
 
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
