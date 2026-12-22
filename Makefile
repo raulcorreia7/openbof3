@@ -51,6 +51,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 
 .PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
 .PHONY: asan-game fuzz bench studio-pack
+.PHONY: dev test-dev run-sandbox ffi new-mod new-game
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -124,6 +125,26 @@ gameplay: ## Check, install, consume and benchmark the standalone rules and vide
 sandbox: $(SANDBOX_BUILD_DIR)/build.ninja ## Play the example game without a disc.
 	cmake --build --preset $(SANDBOX_PRESET) --target openbof3_client sandbox_game -j $(JOBS)
 	./$(SANDBOX_BUILD_DIR)/bin/openbof --standalone --game "$(CURDIR)/$(SANDBOX_BUILD_DIR)/lib/libsandbox_game.so" $(ARGS)
+
+run-sandbox: sandbox ## Alias for sandbox: build and launch the example game without a disc.
+
+dev: build/linux-dev/build.ninja ## Configure and build the fast linux-dev preset.
+	cmake --build --preset linux-dev -j $(JOBS)
+
+test-dev: dev ## Build and run CTest for the fast linux-dev preset (headless isolated).
+	$(HEADLESS_ENV) ctest --preset linux-dev -j $(JOBS) --output-on-failure
+
+ffi: dev ## Build and test the coarse C11 openbof_ffi library.
+	cmake --build --preset linux-dev --target openbof_ffi sdk_ffi_c_test -j $(JOBS)
+	$(HEADLESS_ENV) ctest --preset linux-dev -R '^sdk_ffi_c_test$$' --output-on-failure
+
+new-mod: ## Scaffold a strict Luau mod pack (NAME=<slug>, optional OUT=<dir> AUTHOR=<name> FORCE=1).
+	@test -n "$(NAME)" || { echo 'Usage: make new-mod NAME=<slug> [OUT=<dir>] [AUTHOR=<name>] [FORCE=1]' >&2; exit 1; }
+	python3 tools/scaffold.py mod "$(NAME)" $(if $(OUT),--out "$(OUT)") $(if $(AUTHOR),--author "$(AUTHOR)") $(if $(filter 1 true yes,$(FORCE)),--force)
+
+new-game: ## Scaffold a standalone GameModuleApi game (NAME=<slug>, optional OUT=<dir> FORCE=1).
+	@test -n "$(NAME)" || { echo 'Usage: make new-game NAME=<slug> [OUT=<dir>] [FORCE=1]' >&2; exit 1; }
+	python3 tools/scaffold.py game "$(NAME)" $(if $(OUT),--out "$(OUT)") $(if $(filter 1 true yes,$(FORCE)),--force)
 
 bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build in a new BUNDLE_DIR.
 	python3 -B tools/package_linux.py "$(GAME_BUILD_DIR)" "$(BUNDLE_DIR)" --campaign --jobs $(JOBS)
