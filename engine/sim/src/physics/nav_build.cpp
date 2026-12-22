@@ -7,13 +7,25 @@ namespace sim {
 
 namespace {
 
+constexpr usize kVertsPerTriangle = 3u;
+
 [[nodiscard]] bool ValidNavBuildInput(Span<const Vec3> vertices, Span<const u32> indices,
                                       const NavMeshConfig& cfg) noexcept {
-    if (vertices.empty() || indices.size() < 3u || (indices.size() % 3u) != 0u) return false;
+    if (vertices.empty() || indices.size() < kVertsPerTriangle || (indices.size() % kVertsPerTriangle) != 0u)
+        return false;
     return cfg.cell_size > 0.0f && cfg.cell_height > 0.0f;
 }
 
 #if defined(ENGINE_HAS_RECAST)
+constexpr usize kFloatsPerVertex = 3u;
+constexpr f32 kMaxEdgeLengthMeters = 12.0f;
+constexpr f32 kMaxSimplificationError = 1.3f;
+constexpr int kMinRegionAreaCells = 8;
+constexpr int kMergeRegionAreaCells = 20;
+constexpr int kMaxVertsPerPoly = 6;
+constexpr f32 kDetailSampleDistCells = 6.0f;
+constexpr int kNavQueryMaxNodes = 2048;
+
 struct NavBuildGeometry {
     std::vector<f32> verts;
     std::vector<int> tris;
@@ -28,14 +40,14 @@ using PolyMeshPtr = std::unique_ptr<rcPolyMesh, decltype(&rcFreePolyMesh)>;
 using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePolyMeshDetail)>;
 
 [[nodiscard]] bool PrepareNavGeometry(Span<const Vec3> vertices, Span<const u32> indices, NavBuildGeometry& out) {
-    out.verts.resize(vertices.size() * 3u);
+    out.verts.resize(vertices.size() * kFloatsPerVertex);
     out.bmin = vertices[0];
     out.bmax = vertices[0];
     for (usize i = 0; i < vertices.size(); ++i) {
         const Vec3& v = vertices[i];
-        out.verts[i * 3u + 0u] = v.x;
-        out.verts[i * 3u + 1u] = v.y;
-        out.verts[i * 3u + 2u] = v.z;
+        out.verts[i * kFloatsPerVertex + 0u] = v.x;
+        out.verts[i * kFloatsPerVertex + 1u] = v.y;
+        out.verts[i * kFloatsPerVertex + 2u] = v.z;
         out.bmin.x = std::min(out.bmin.x, v.x);
         out.bmin.y = std::min(out.bmin.y, v.y);
         out.bmin.z = std::min(out.bmin.z, v.z);
@@ -60,12 +72,12 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
     rcfg.walkableHeight = static_cast<int>(std::ceil(cfg.agent_height / rcfg.ch));
     rcfg.walkableClimb = static_cast<int>(std::floor(cfg.agent_max_climb / rcfg.ch));
     rcfg.walkableRadius = static_cast<int>(std::ceil(cfg.agent_radius / rcfg.cs));
-    rcfg.maxEdgeLen = static_cast<int>(12.0f / rcfg.cs);
-    rcfg.maxSimplificationError = 1.3f;
-    rcfg.minRegionArea = 8;
-    rcfg.mergeRegionArea = 20;
-    rcfg.maxVertsPerPoly = 6;
-    rcfg.detailSampleDist = 6.0f * rcfg.cs;
+    rcfg.maxEdgeLen = static_cast<int>(kMaxEdgeLengthMeters / rcfg.cs);
+    rcfg.maxSimplificationError = kMaxSimplificationError;
+    rcfg.minRegionArea = kMinRegionAreaCells;
+    rcfg.mergeRegionArea = kMergeRegionAreaCells;
+    rcfg.maxVertsPerPoly = kMaxVertsPerPoly;
+    rcfg.detailSampleDist = kDetailSampleDistCells * rcfg.cs;
     rcfg.detailSampleMaxError = 1.0f * rcfg.ch;
     rcfg.bmin[0] = bmin.x;
     rcfg.bmin[1] = bmin.y;
@@ -166,7 +178,7 @@ using PolyMeshDetailPtr = std::unique_ptr<rcPolyMeshDetail, decltype(&rcFreePoly
         return false;
     }
     out_nav_query = dtAllocNavMeshQuery();
-    return out_nav_query != nullptr && !dtStatusFailed(out_nav_query->init(out_nav_mesh, 2048));
+    return out_nav_query != nullptr && !dtStatusFailed(out_nav_query->init(out_nav_mesh, kNavQueryMaxNodes));
 }
 #else
 void compute_vertex_bounds(Span<const Vec3> vertices, Vec3& out_min, Vec3& out_max) noexcept {

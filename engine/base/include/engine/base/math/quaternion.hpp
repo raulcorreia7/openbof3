@@ -19,7 +19,8 @@
 
 using Quat = glm::quat;
 
-static_assert(sizeof(Quat) == 16 && std::is_trivially_copyable_v<Quat>);
+inline constexpr usize kQuatExpectedBytes = 16u;
+static_assert(sizeof(Quat) == kQuatExpectedBytes && std::is_trivially_copyable_v<Quat>);
 
 namespace math {
 

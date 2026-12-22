@@ -20,9 +20,11 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
     if (const auto it = m_impl->pso_cache.find(key); it != m_impl->pso_cache.end()) {
         blob = it->second;
     } else {
+        constexpr usize kBitsPerByte = 8;
+        constexpr u64 kLowByteMask = 0xFFu;
         blob.resize(sizeof(u64));
         for (usize i = 0; i < sizeof(u64); ++i) {
-            blob[i] = static_cast<byte>((key >> (i * 8)) & 0xFFu);
+            blob[i] = static_cast<byte>((key >> (i * kBitsPerByte)) & kLowByteMask);
         }
         m_impl->pso_cache.emplace(key, blob);
     }

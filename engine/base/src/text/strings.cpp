@@ -17,7 +17,8 @@ struct IdentityHash {
 
 struct StringInterner::Impl {
     explicit Impl(usize reserve_bytes)
-        : arena(VirtualArenaConfig{reserve_bytes, usize{64} * 1024, "string_interner", MemTag::Strings}) {}
+        : arena(VirtualArenaConfig{reserve_bytes, kDefaultVirtualCommitGranularity, "string_interner",
+                                   MemTag::Strings}) {}
 
     mutable std::shared_mutex mutex;
     VirtualArena arena;

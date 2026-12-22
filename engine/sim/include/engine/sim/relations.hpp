@@ -45,11 +45,19 @@ private:
         bool operator==(const ExclusiveKey&) const noexcept = default;
     };
 
+    static constexpr u64 kHashCombineGolden = 0x9E3779B97F4A7C15ULL;
+    static constexpr u32 kHashCombineLeftShift = 6u;
+    static constexpr u32 kHashCombineRightShift = 2u;
+
+    static constexpr void HashCombine(u64& h, u64 v) noexcept {
+        h ^= v + kHashCombineGolden + (h << kHashCombineLeftShift) + (h >> kHashCombineRightShift);
+    }
+
     struct ExclusiveKeyHash {
         [[nodiscard]] usize operator()(const ExclusiveKey& k) const noexcept {
             u64 h = static_cast<u64>(entt::to_integral(k.source));
-            h ^= k.relation.hash + 0x9E3779B97F4A7C15ULL + (h << 6u) + (h >> 2u);
-            h ^= k.slot.hash + 0x9E3779B97F4A7C15ULL + (h << 6u) + (h >> 2u);
+            HashCombine(h, k.relation.hash);
+            HashCombine(h, k.slot.hash);
             return static_cast<usize>(h);
         }
     };
@@ -64,7 +72,7 @@ private:
     struct MultiKeyHash {
         [[nodiscard]] usize operator()(const MultiKey& k) const noexcept {
             u64 h = static_cast<u64>(entt::to_integral(k.source));
-            h ^= k.relation.hash + 0x9E3779B97F4A7C15ULL + (h << 6u) + (h >> 2u);
+            HashCombine(h, k.relation.hash);
             return static_cast<usize>(h);
         }
     };

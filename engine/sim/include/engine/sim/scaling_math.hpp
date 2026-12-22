@@ -23,12 +23,19 @@ struct StageCurveSpec {
     f64 late_exp = 1.0;
 };
 
+inline constexpr i32 kDefaultPityCeilingPct = 100;
+inline constexpr i32 kDefaultPityStepPct = 10;
+inline constexpr u32 kDefaultPityMaxMisses = 10u;
+inline constexpr i32 kDefaultPostCapEfficiencyPct = 50;
+inline constexpr i32 kFullPercent = 100;
+inline constexpr i32 kDefaultMaxAdvantageEdgePct = 10;
+
 struct PityAccumulator {
     u32 consecutive_misses = 0u;
     i32 base_chance = 0;
-    i32 ceiling = 100;
-    i32 step = 10;
-    u32 max_misses = 10u;
+    i32 ceiling = kDefaultPityCeilingPct;
+    i32 step = kDefaultPityStepPct;
+    u32 max_misses = kDefaultPityMaxMisses;
 
     [[nodiscard]] i32 Threshold() const noexcept;
     bool RecordRoll(i32 roll) noexcept;
@@ -44,10 +51,11 @@ struct PityAccumulator {
 //   (knee_late, inf): sub-quadratic soft landing keeping endgame bounded
 [[nodiscard]] f64 EvalStageCurve(f64 x, const StageCurveSpec& spec) noexcept;
 
-[[nodiscard]] i64 SoftCap(i64 raw, i64 cap, i32 post_cap_efficiency_pct = 50, i32 full_pct = 100) noexcept;
+[[nodiscard]] i64 SoftCap(i64 raw, i64 cap, i32 post_cap_efficiency_pct = kDefaultPostCapEfficiencyPct,
+                          i32 full_pct = kFullPercent) noexcept;
 [[nodiscard]] i64 EvalEffectiveStat(i64 raw, i64 cap, ScaleCurve curve) noexcept;
 
-[[nodiscard]] i32 EvalAdvantageEdgePct(i32 setting_pct, i32 max_edge_pct = 10) noexcept;
+[[nodiscard]] i32 EvalAdvantageEdgePct(i32 setting_pct, i32 max_edge_pct = kDefaultMaxAdvantageEdgePct) noexcept;
 [[nodiscard]] i64 ApplyAdvantageEdge(i64 sym_pct, bool favored, i32 setting_pct, i32 extra_edge_pct = 0) noexcept;
 [[nodiscard]] i32 EvalComebackBonusPct(i64 current_hp, i64 max_hp, bool favored, ScaleCurve curve) noexcept;
 

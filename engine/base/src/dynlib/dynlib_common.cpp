@@ -26,9 +26,12 @@ namespace {
 }
 
 [[nodiscard]] StrView StripKnownSharedExt(StrView name, ModulePlatform platform) noexcept {
-    if (HasExtension(name, ".dll", platform)) return name.substr(0, name.size() - 4u);
-    if (HasExtension(name, ".so", platform)) return name.substr(0, name.size() - 3u);
-    if (HasExtension(name, ".dylib", platform)) return name.substr(0, name.size() - 6u);
+    constexpr StrView kDllExt = ".dll";
+    constexpr StrView kSoExt = ".so";
+    constexpr StrView kDylibExt = ".dylib";
+    if (HasExtension(name, kDllExt, platform)) return name.substr(0, name.size() - kDllExt.size());
+    if (HasExtension(name, kSoExt, platform)) return name.substr(0, name.size() - kSoExt.size());
+    if (HasExtension(name, kDylibExt, platform)) return name.substr(0, name.size() - kDylibExt.size());
     return name;
 }
 

@@ -154,10 +154,11 @@ Str InputActionMap::ScancodeName(u32 scancode) {
 u32 InputActionMap::ScancodeFromName(StrView name) {
     if (name.empty()) return 0u;
     if (name.starts_with("Key#")) {
+        constexpr u32 kDecimalRadix = 10u;
         u32 value = 0u;
         for (char c : name.substr(4u)) {
             if (!std::isdigit(static_cast<unsigned char>(c))) return 0u;
-            value = value * 10u + static_cast<u32>(c - '0');
+            value = value * kDecimalRadix + static_cast<u32>(c - '0');
         }
         return value;
     }

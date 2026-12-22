@@ -200,14 +200,14 @@ private:
 };
 
 // --- Flat C ABI convenience helpers for GameModuleApi modules (zero EnTT/STL across DLL boundary) ---
-
+inline constexpr usize kServiceLogBufferBytes = 512;
 inline void ServiceLog(const EngineServices* services, core::LogChannel channel, core::LogLevel level, StrView message,
                        cstr file = nullptr, u32 line = 0) noexcept {
     if (services == nullptr || services->log_write == nullptr) return;
     const u8 ch = static_cast<u8>(channel);
     const u8 lvl = static_cast<u8>(level);
     if (services->log_should_emit != nullptr && !services->log_should_emit(ch, lvl)) return;
-    core::SmallStr<512> buf{};
+    core::SmallStr<kServiceLogBufferBytes> buf{};
     if (buf.Assign(message)) {
         services->log_write(ch, lvl, file, line, buf.CStr());
         return;

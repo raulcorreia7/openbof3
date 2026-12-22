@@ -139,9 +139,10 @@ private:
     const detail::ArenaRefOps* m_ops;
 };
 
-static_assert(IArena<LinearArena> && IArena<InlineArena<64>> && IArena<VirtualArena> && IArena<AreaArena> &&
-              IArena<ArenaRef>);
-static_assert(!std::is_polymorphic_v<LinearArena> && !std::is_polymorphic_v<InlineArena<64>> &&
+inline constexpr usize kArenaConceptInlineBytes = 64u;
+static_assert(IArena<LinearArena> && IArena<InlineArena<kArenaConceptInlineBytes>> && IArena<VirtualArena> &&
+              IArena<AreaArena> && IArena<ArenaRef>);
+static_assert(!std::is_polymorphic_v<LinearArena> && !std::is_polymorphic_v<InlineArena<kArenaConceptInlineBytes>> &&
               !std::is_polymorphic_v<VirtualArena> && !std::is_polymorphic_v<AreaArena> &&
               !std::is_polymorphic_v<ArenaRef>);
 

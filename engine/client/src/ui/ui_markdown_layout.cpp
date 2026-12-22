@@ -11,6 +11,9 @@ namespace {
 
 constexpr u64 kFnvOffset = 14695981039346656037ULL;
 constexpr u64 kFnvPrime = 1099511628211ULL;
+constexpr f32 kStrikeBaselineRatio = 0.52f;
+constexpr f32 kStrikeThicknessPx = 1.5f;
+constexpr f32 kWidthCacheEpsilon = 0.01f;
 
 [[nodiscard]] u64 Fnv1aBytes(u64 seed, const void* data, usize len) noexcept {
     const auto* bytes = static_cast<const u8*>(data);
@@ -62,8 +65,8 @@ struct WrapContext {
     const MarkdownMeasureFn& measure;
     f32 x_start = 0.0f;
     f32 max_width = 0.0f;
-    f32 font_size = 16.0f;
-    f32 line_h = 21.6f;
+    f32 font_size = kDefaultMarkdownFontSize;
+    f32 line_h = kDefaultMarkdownFontSize * kDefaultMarkdownLineHeightFactor;
     Vec4 base_color{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
@@ -83,7 +86,7 @@ void EmitWrappedSegment(WrapContext& ctx, f32& cursor_x, f32& cursor_y, const Ma
     const Vec4 color = ResolveRunColor(run, ctx.theme, ctx.base_color);
     if ((run.style_mask & kMdStyleStrike) != 0u) {
         ctx.out.quads.push_back(MarkdownLayoutQuad{
-            .rect = UIRect{cursor_x, cursor_y + ctx.font_size * 0.52f, w, 1.5f},
+            .rect = UIRect{cursor_x, cursor_y + ctx.font_size * kStrikeBaselineRatio, w, kStrikeThicknessPx},
             .rgba = ctx.theme.strike_color,
         });
     }
@@ -255,7 +258,7 @@ const MarkdownLayout& UIMarkdownLayoutCache::GetOrBuild(StrView utf8, f32 max_wi
     const f32 clamped_w = std::max(1.0f, max_width);
     if (m_valid && m_cached_source_hash == src_hash && m_cached_source_len == utf8.size() &&
         m_cached_theme_hash == t_hash && m_cached_gfm == enable_gfm &&
-        std::abs(m_cached_max_width - clamped_w) < 0.01f) {
+        std::abs(m_cached_max_width - clamped_w) < kWidthCacheEpsilon) {
         return m_cached_layout;
     }
 

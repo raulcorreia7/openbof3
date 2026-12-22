@@ -51,14 +51,17 @@ struct ReplaySettingEntry {
     [[nodiscard]] bool operator==(const ReplaySettingEntry&) const = default;
 };
 
+inline constexpr u32 kDefaultReplayTickRateNum = 60u;
+inline constexpr u64 kDefaultReplayCheckpointFrames = 60u;
+
 struct ReplaySessionHeader {
     u32 format_version = kReplayFormatVersion;
     Str game_id;
     Str content_hash;
     u64 rng_seed = 0u;
-    u32 tick_rate_num = 60u;
+    u32 tick_rate_num = kDefaultReplayTickRateNum;
     u32 tick_rate_den = 1u;
-    u64 checkpoint_interval_frames = 60u;
+    u64 checkpoint_interval_frames = kDefaultReplayCheckpointFrames;
     std::vector<ReplaySettingEntry> settings;
     std::vector<ReplayModEntry> mod_stack;
 

@@ -16,6 +16,15 @@ bool CloneWorld(const SimWorld& src, SimWorld& dst) {
                            &dst.ModSaves());
 }
 
+namespace {
+
+constexpr usize kSnapshotMagicBytes = 4u;
+constexpr usize kSnapshotSizeOffset = 4u;
+constexpr usize kSnapshotSizeBytes = 4u;
+constexpr usize kSnapshotHeaderBytes = kSnapshotMagicBytes + kSnapshotSizeBytes;
+
+} // namespace
+
 WorldSnapshotBinary CompressSnapshotBytes(ByteSpan raw_snapshot, i32 zstd_level) {
     ENGINE_PROFILE_ZONE_NAMED("snapshot_compress");
     WorldSnapshotBinary out{};
@@ -27,25 +36,25 @@ WorldSnapshotBinary CompressSnapshotBytes(ByteSpan raw_snapshot, i32 zstd_level)
     }
     const u32 magic = kCompressedSnapshotMagic;
     const u32 raw_size = static_cast<u32>(raw_snapshot.size());
-    out.bytes.resize(8u + compressed->size());
-    std::memcpy(out.bytes.data(), &magic, 4u);
-    std::memcpy(out.bytes.data() + 4u, &raw_size, 4u);
+    out.bytes.resize(kSnapshotHeaderBytes + compressed->size());
+    std::memcpy(out.bytes.data(), &magic, kSnapshotMagicBytes);
+    std::memcpy(out.bytes.data() + kSnapshotSizeOffset, &raw_size, kSnapshotSizeBytes);
     if (!compressed->empty()) {
-        std::memcpy(out.bytes.data() + 8u, compressed->data(), compressed->size());
+        std::memcpy(out.bytes.data() + kSnapshotHeaderBytes, compressed->data(), compressed->size());
     }
     return out;
 }
 
 Opt<std::vector<byte>> DecompressSnapshotBytes(ByteSpan data) {
-    if (data.size() < 8u) return std::nullopt;
+    if (data.size() < kSnapshotHeaderBytes) return std::nullopt;
     u32 magic = 0u;
-    std::memcpy(&magic, data.data(), 4u);
+    std::memcpy(&magic, data.data(), kSnapshotMagicBytes);
     if (magic != kCompressedSnapshotMagic) {
         return std::vector<byte>(data.begin(), data.end());
     }
     u32 expected_size = 0u;
-    std::memcpy(&expected_size, data.data() + 4u, 4u);
-    auto inflated = io::ZstdDecompress(data.subspan(8u), std::max<usize>(expected_size, 1u));
+    std::memcpy(&expected_size, data.data() + kSnapshotSizeOffset, kSnapshotSizeBytes);
+    auto inflated = io::ZstdDecompress(data.subspan(kSnapshotHeaderBytes), std::max<usize>(expected_size, 1u));
     if (!inflated || inflated->size() != expected_size) return std::nullopt;
     return std::move(*inflated);
 }

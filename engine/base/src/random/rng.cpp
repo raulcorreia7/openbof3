@@ -13,21 +13,28 @@ constexpr u64 kNonZeroFallbackLane = detail::kSplitMixIncrement;
 constexpr u64 kDomainMixSalt = 0xA0761D6478BD642FULL;
 constexpr f64 kF64UnitScale = 1.0 / 9007199254740992.0; // 2^-53
 constexpr f32 kF32UnitScale = 1.0f / 16777216.0f;       // 2^-24
+constexpr usize kStateLaneCount = Xoshiro256PlusPlus::kStateWords;
+constexpr usize kLaneLastIdx = kStateLaneCount - 1u;
+constexpr u32 kBitsPerU64 = 64u;
+constexpr u32 kUpper32ShiftBits = 32u;
+constexpr u32 kF64MantissaShiftBits = 11u;
+constexpr u32 kF32MantissaShiftBits = 40u;
+constexpr int kXoshiroRotLFinal = 45;
 
 [[nodiscard]] constexpr bool IsAllZero(const Xoshiro256PlusPlus::State& s) noexcept {
-    return (s[0] | s[1] | s[2] | s[3]) == 0;
+    return (s[0] | s[1] | s[2] | s[kLaneLastIdx]) == 0;
 }
 
-void AdvanceByJumpPoly(Xoshiro256PlusPlus& rng, const std::array<u64, 4>& poly) noexcept {
+void AdvanceByJumpPoly(Xoshiro256PlusPlus& rng, const Xoshiro256PlusPlus::State& poly) noexcept {
     Xoshiro256PlusPlus::State acc{};
     for (const u64 word : poly) {
-        for (u32 bit = 0; bit < 64u; ++bit) {
+        for (u32 bit = 0; bit < kBitsPerU64; ++bit) {
             if ((word & (u64{1} << bit)) != 0) {
                 const auto cur = rng.GetState();
                 acc[0] ^= cur[0];
                 acc[1] ^= cur[1];
                 acc[2] ^= cur[2];
-                acc[3] ^= cur[3];
+                acc[kLaneLastIdx] ^= cur[kLaneLastIdx];
             }
             (void)rng.NextU64();
         }
@@ -60,25 +67,25 @@ u64 Xoshiro256PlusPlus::NextU64() noexcept {
     const u64 t = m_s[1] << 17u;
 
     m_s[2] ^= m_s[0];
-    m_s[3] ^= m_s[1];
+    m_s[kLaneLastIdx] ^= m_s[1];
     m_s[1] ^= m_s[2];
-    m_s[0] ^= m_s[3];
+    m_s[0] ^= m_s[kLaneLastIdx];
 
     m_s[2] ^= t;
-    m_s[3] = std::rotl(m_s[3], 45);
+    m_s[kLaneLastIdx] = std::rotl(m_s[kLaneLastIdx], kXoshiroRotLFinal);
     return result;
 }
 
 u32 Xoshiro256PlusPlus::NextU32() noexcept {
-    return static_cast<u32>(NextU64() >> 32u);
+    return static_cast<u32>(NextU64() >> kUpper32ShiftBits);
 }
 
 f64 Xoshiro256PlusPlus::NextF64() noexcept {
-    return static_cast<f64>(NextU64() >> 11u) * kF64UnitScale;
+    return static_cast<f64>(NextU64() >> kF64MantissaShiftBits) * kF64UnitScale;
 }
 
 f32 Xoshiro256PlusPlus::NextF32() noexcept {
-    return static_cast<f32>(NextU64() >> 40u) * kF32UnitScale;
+    return static_cast<f32>(NextU64() >> kF32MantissaShiftBits) * kF32UnitScale;
 }
 
 u64 Xoshiro256PlusPlus::Range(u64 min_inclusive, u64 max_inclusive) noexcept {
@@ -121,8 +128,8 @@ Xoshiro256PlusPlus Xoshiro256PlusPlus::SplitStream(u64 domain_id) const noexcept
     State child{};
     child[0] = sm.NextU64() ^ SplitMix64 { m_s[1] ^ (domain_id + detail::kSplitMixIncrement) }.NextU64();
     child[1] = sm.NextU64() ^ SplitMix64 { m_s[2] ^ (domain_id + detail::kSplitMixMul1) }.NextU64();
-    child[2] = sm.NextU64() ^ SplitMix64 { m_s[3] ^ (domain_id + detail::kSplitMixMul2) }.NextU64();
-    child[3] = sm.NextU64() ^ SplitMix64 { (m_s[0] ^ m_s[2]) + domain_mix }.NextU64();
+    child[2] = sm.NextU64() ^ SplitMix64 { m_s[kLaneLastIdx] ^ (domain_id + detail::kSplitMixMul2) }.NextU64();
+    child[kLaneLastIdx] = sm.NextU64() ^ SplitMix64 { (m_s[0] ^ m_s[2]) + domain_mix }.NextU64();
     return Xoshiro256PlusPlus{child};
 }
 
@@ -139,7 +146,7 @@ void Xoshiro256PlusPlus::SetState(State state) noexcept {
 
 Xoshiro256PlusPlus::SerializedState Xoshiro256PlusPlus::SerializeState() const noexcept {
     SerializedState out{};
-    for (usize i = 0; i < 4; ++i) {
+    for (usize i = 0; i < kStateLaneCount; ++i) {
         core::StoreLe(out.data() + (i * sizeof(u64)), m_s[i]);
     }
     return out;
@@ -148,7 +155,7 @@ Xoshiro256PlusPlus::SerializedState Xoshiro256PlusPlus::SerializeState() const n
 bool Xoshiro256PlusPlus::DeserializeState(ByteSpan bytes) noexcept {
     if (bytes.size() != kStateBytes) return false;
     State next{};
-    for (usize i = 0; i < 4; ++i) {
+    for (usize i = 0; i < kStateLaneCount; ++i) {
         next[i] = core::LoadLe<u64>(bytes.data() + (i * sizeof(u64)));
     }
     if (IsAllZero(next)) return false;

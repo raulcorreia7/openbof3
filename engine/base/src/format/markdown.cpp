@@ -1,6 +1,7 @@
 #include "codecs.hpp"
 #include "markdown_internal.hpp"
 
+#include <array>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -233,11 +234,12 @@ Expected<MarkdownDocument, AssetError> ParseMarkdown(ByteSpan utf8, const Markdo
     }
     if (!detail::ValidMarkdownUtf8(utf8)) return std::unexpected(AssetError::DecodeFailed);
 
+    constexpr std::array<u8, 3> kUtf8Bom{0xEFu, 0xBBu, 0xBFu};
     const auto* data = reinterpret_cast<const u8*>(utf8.data());
     usize size = utf8.size();
-    if (size >= 3u && data[0] == 0xEFu && data[1] == 0xBBu && data[2] == 0xBFu) {
-        data += 3;
-        size -= 3u;
+    if (size >= kUtf8Bom.size() && data[0] == kUtf8Bom[0] && data[1] == kUtf8Bom[1] && data[2] == kUtf8Bom[2]) {
+        data += kUtf8Bom.size();
+        size -= kUtf8Bom.size();
     }
 
     MarkdownRenderState state{options};

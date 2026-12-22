@@ -25,57 +25,71 @@ constexpr bool IsAsciiAlnum(char ch) noexcept {
     return IsAsciiAlpha(ch) || IsAsciiDigit(ch);
 }
 
+constexpr u8 kUtf8AsciiLimit = 0x80u;
+constexpr u8 kUtf8ContMask = 0xC0u, kUtf8ContPrefix = 0x80u, kUtf8ContPayloadMask = 0x3Fu;
+constexpr u8 kUtf8Lead2Min = 0xC2u, kUtf8Lead2Max = 0xDFu, kUtf8Lead2Prefix = 0xC0u, kUtf8Lead2Mask = 0x1Fu;
+constexpr u8 kUtf8Lead3Min = 0xE0u, kUtf8Lead3Max = 0xEFu, kUtf8Lead3Prefix = 0xE0u, kUtf8Lead3Mask = 0x0Fu;
+constexpr u8 kUtf8Lead4Min = 0xF0u, kUtf8Lead4Max = 0xF4u, kUtf8Lead4Prefix = 0xF0u, kUtf8Lead4Mask = 0x07u;
+constexpr usize kUtf8FourByteExtra = 3u;
+constexpr u32 kUtf8Shift6 = 6u, kUtf8Shift12 = 12u, kUtf8Shift18 = 18u;
+constexpr u32 kUnicode1ByteMax = 0x7Fu, kUnicode2ByteMin = 0x800u, kUnicode2ByteMax = 0x7FFu;
+constexpr u32 kUnicode3ByteMax = 0xFFFFu, kUnicode4ByteMin = 0x10000u, kUnicodeMax = 0x10FFFFu;
+constexpr u32 kSurrogateMin = 0xD800u, kSurrogateMax = 0xDFFFu, kReplacementChar = 0xFFFDu;
+constexpr u8 kAsciiControlLimit = 0x20u, kAsciiDel = 0x7Fu;
+constexpr int kHexAlphaValueBase = 10;
+constexpr usize kMinNumericEntityLen = 4u;
+
 bool DecodeUtf8Lead(u8 lead, usize& extra, u32& codepoint) noexcept {
-    if (lead >= 0xC2u && lead <= 0xDFu) {
+    if (lead >= kUtf8Lead2Min && lead <= kUtf8Lead2Max) {
         extra = 1;
-        codepoint = static_cast<u32>(lead & 0x1Fu);
+        codepoint = static_cast<u32>(lead & kUtf8Lead2Mask);
         return true;
     }
-    if (lead >= 0xE0u && lead <= 0xEFu) {
+    if (lead >= kUtf8Lead3Min && lead <= kUtf8Lead3Max) {
         extra = 2;
-        codepoint = static_cast<u32>(lead & 0x0Fu);
+        codepoint = static_cast<u32>(lead & kUtf8Lead3Mask);
         return true;
     }
-    if (lead >= 0xF0u && lead <= 0xF4u) {
-        extra = 3;
-        codepoint = static_cast<u32>(lead & 0x07u);
+    if (lead >= kUtf8Lead4Min && lead <= kUtf8Lead4Max) {
+        extra = kUtf8FourByteExtra;
+        codepoint = static_cast<u32>(lead & kUtf8Lead4Mask);
         return true;
     }
     return false;
 }
 
 bool ValidUtf8Codepoint(usize extra, u32 codepoint) noexcept {
-    if (extra == 2u) return codepoint >= 0x800u && (codepoint < 0xD800u || codepoint > 0xDFFFu);
-    if (extra == 3u) return codepoint >= 0x10000u && codepoint <= 0x10FFFFu;
+    if (extra == 2u) return codepoint >= kUnicode2ByteMin && (codepoint < kSurrogateMin || codepoint > kSurrogateMax);
+    if (extra == kUtf8FourByteExtra) return codepoint >= kUnicode4ByteMin && codepoint <= kUnicodeMax;
     return true;
 }
 
 void AppendUtf8(Str& out, u32 codepoint) {
-    if (codepoint == 0u || codepoint > 0x10FFFFu || (codepoint >= 0xD800u && codepoint <= 0xDFFFu)) {
-        codepoint = 0xFFFDu;
+    if (codepoint == 0u || codepoint > kUnicodeMax || (codepoint >= kSurrogateMin && codepoint <= kSurrogateMax)) {
+        codepoint = kReplacementChar;
     }
-    if (codepoint <= 0x7Fu) {
+    if (codepoint <= kUnicode1ByteMax) {
         out.push_back(static_cast<char>(codepoint));
-    } else if (codepoint <= 0x7FFu) {
-        out.push_back(static_cast<char>(0xC0u | ((codepoint >> 6u) & 0x1Fu)));
-        out.push_back(static_cast<char>(0x80u | (codepoint & 0x3Fu)));
-    } else if (codepoint <= 0xFFFFu) {
-        out.push_back(static_cast<char>(0xE0u | ((codepoint >> 12u) & 0x0Fu)));
-        out.push_back(static_cast<char>(0x80u | ((codepoint >> 6u) & 0x3Fu)));
-        out.push_back(static_cast<char>(0x80u | (codepoint & 0x3Fu)));
+    } else if (codepoint <= kUnicode2ByteMax) {
+        out.push_back(static_cast<char>(kUtf8Lead2Prefix | ((codepoint >> kUtf8Shift6) & kUtf8Lead2Mask)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | (codepoint & kUtf8ContPayloadMask)));
+    } else if (codepoint <= kUnicode3ByteMax) {
+        out.push_back(static_cast<char>(kUtf8Lead3Prefix | ((codepoint >> kUtf8Shift12) & kUtf8Lead3Mask)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | ((codepoint >> kUtf8Shift6) & kUtf8ContPayloadMask)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | (codepoint & kUtf8ContPayloadMask)));
     } else {
-        out.push_back(static_cast<char>(0xF0u | ((codepoint >> 18u) & 0x07u)));
-        out.push_back(static_cast<char>(0x80u | ((codepoint >> 12u) & 0x3Fu)));
-        out.push_back(static_cast<char>(0x80u | ((codepoint >> 6u) & 0x3Fu)));
-        out.push_back(static_cast<char>(0x80u | (codepoint & 0x3Fu)));
+        out.push_back(static_cast<char>(kUtf8Lead4Prefix | ((codepoint >> kUtf8Shift18) & kUtf8Lead4Mask)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | ((codepoint >> kUtf8Shift12) & kUtf8ContPayloadMask)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | ((codepoint >> kUtf8Shift6) & kUtf8ContPayloadMask)));
+        out.push_back(static_cast<char>(kUtf8ContPrefix | (codepoint & kUtf8ContPayloadMask)));
     }
 }
 
 int EntityDigitValue(char ch, bool hex) noexcept {
     if (ch >= '0' && ch <= '9') return ch - '0';
     if (!hex) return -1;
-    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
-    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + kHexAlphaValueBase;
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + kHexAlphaValueBase;
     return -1;
 }
 
@@ -94,15 +108,15 @@ bool DecodeNumericEntity(StrView entity, Str& out) {
             break;
         }
         any = true;
-        if (codepoint > 0x10FFFFu / base) {
+        if (codepoint > kUnicodeMax / base) {
             overflow = true;
         } else {
             codepoint = codepoint * base + static_cast<u32>(digit);
-            if (codepoint > 0x10FFFFu) overflow = true;
+            if (codepoint > kUnicodeMax) overflow = true;
         }
     }
     if (i + 1u != entity.size() || entity[i] != ';' || !any) return false;
-    AppendUtf8(out, overflow ? 0xFFFDu : codepoint);
+    AppendUtf8(out, overflow ? kReplacementChar : codepoint);
     return true;
 }
 
@@ -115,7 +129,7 @@ StrView TrimAsciiView(StrView value) noexcept {
 bool HasAsciiControl(StrView value) noexcept {
     return std::ranges::any_of(value, [](char ch) noexcept {
         const auto b = static_cast<unsigned char>(ch);
-        return b < 0x20u || b == 0x7Fu;
+        return b < kAsciiControlLimit || b == kAsciiDel;
     });
 }
 
@@ -147,7 +161,7 @@ bool ValidMarkdownUtf8(ByteSpan raw) noexcept {
     usize i = 0;
     while (i < size) {
         const u8 lead = data[i];
-        if (lead < 0x80u) {
+        if (lead < kUtf8AsciiLimit) {
             ++i;
             continue;
         }
@@ -156,8 +170,8 @@ bool ValidMarkdownUtf8(ByteSpan raw) noexcept {
         if (!DecodeUtf8Lead(lead, extra, codepoint) || extra > size - i - 1u) return false;
         for (usize j = 1; j <= extra; ++j) {
             const u8 next = data[i + j];
-            if ((next & 0xC0u) != 0x80u) return false;
-            codepoint = (codepoint << 6u) | static_cast<u32>(next & 0x3Fu);
+            if ((next & kUtf8ContMask) != kUtf8ContPrefix) return false;
+            codepoint = (codepoint << kUtf8Shift6) | static_cast<u32>(next & kUtf8ContPayloadMask);
         }
         if (!ValidUtf8Codepoint(extra, codepoint)) return false;
         i += extra + 1u;
@@ -167,7 +181,7 @@ bool ValidMarkdownUtf8(ByteSpan raw) noexcept {
 
 Str DecodeMarkdownEntity(StrView entity) {
     Str out;
-    if (entity.size() >= 4u && entity[0] == '&' && entity[1] == '#') {
+    if (entity.size() >= kMinNumericEntityLen && entity[0] == '&' && entity[1] == '#') {
         if (DecodeNumericEntity(entity, out)) return out;
         out.assign(entity);
         return out;

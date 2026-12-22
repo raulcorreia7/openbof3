@@ -20,6 +20,8 @@ struct VabSampleRange {
 
 constexpr usize kAdpcmBlockBytes = 16U;
 constexpr usize kAdpcmBlockSamples = 28U;
+constexpr u32 kVabSampleUnitBytes = 8U;
+constexpr u32 kVabFormatVersion = 7U;
 constexpr std::array<i32, 5> kAdpcmFilterPos{0, 60, 115, 98, 122};
 constexpr std::array<i32, 5> kAdpcmFilterNeg{0, 0, -52, -55, -60};
 
@@ -31,9 +33,9 @@ openbof_status_t ResolveVabSample(const u8* vh_bytes, usize vh_len, usize vb_len
     }
     u64 offset = 0U;
     for (u32 i = 1U; i < sample_index; ++i) {
-        offset += static_cast<u64>(header.sample_sizes[i]) * 8U;
+        offset += static_cast<u64>(header.sample_sizes[i]) * kVabSampleUnitBytes;
     }
-    const u32 size = static_cast<u32>(header.sample_sizes[sample_index]) * 8U;
+    const u32 size = static_cast<u32>(header.sample_sizes[sample_index]) * kVabSampleUnitBytes;
     const u64 body_len = static_cast<u64>(vb_len);
     if (offset > body_len || static_cast<u64>(size) > body_len - offset) {
         return OPENBOF_STATUS_INVALID_FORMAT;
@@ -82,7 +84,7 @@ openbof_status_t openbof_vab_inspect(const u8* vh_bytes, usize vh_len, const u8*
         const auto body = bof3::retail::ParseVabBody(body_span);
         bof3::retail::ValidateBank(header, body);
         std::memset(out_info, 0, sizeof(*out_info));
-        out_info->version = 7U;
+        out_info->version = kVabFormatVersion;
         out_info->id = header.id;
         out_info->bank_bytes = header.bank_bytes;
         out_info->header_bytes = static_cast<u32>(vh_len);

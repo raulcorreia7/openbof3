@@ -9,14 +9,51 @@ namespace {
 inline constexpr f64 kDefaultSimHz = 60.0;
 inline constexpr f64 kDefaultPresentHz = 120.0;
 inline constexpr f64 kMaxElapsedClampSec = 0.5;
+inline constexpr f64 kPresentDeadlineEpsSec = 1e-9;
 inline constexpr f32 kDefaultFsr1Scale = 1.0f;
+
+inline constexpr PostFxPassDesc kCrtSubtlePass{
+    .pass_name = "crt_subtle",
+    .shader_key = "post_crt",
+    .scale_x = 1.0f,
+    .scale_y = 1.0f,
+    .param0 = 0.22f,
+    .param1 = 0.10f,
+    .param2 = 0.02f,
+    .param3 = 1.05f,
+    .requires_linear_input = true,
+};
+
+inline constexpr PostFxPassDesc kCrtHeavyPass{
+    .pass_name = "crt_heavy",
+    .shader_key = "post_crt_heavy",
+    .scale_x = 1.0f,
+    .scale_y = 1.0f,
+    .param0 = 0.50f,
+    .param1 = 0.28f,
+    .param2 = 0.06f,
+    .param3 = 1.12f,
+    .requires_linear_input = true,
+};
+
+inline constexpr PostFxPassDesc kLcdGridPass{
+    .pass_name = "lcd_grid",
+    .shader_key = "post_lcd",
+    .scale_x = 1.0f,
+    .scale_y = 1.0f,
+    .param0 = 0.35f,
+    .param1 = 0.15f,
+    .param2 = 1.0f,
+    .param3 = 0.0f,
+    .requires_linear_input = false,
+};
 
 [[nodiscard]] f64 SanitizeHz(f64 hz, f64 fallback) noexcept {
     return (std::isfinite(hz) && hz > 0.0) ? hz : fallback;
 }
 
 [[nodiscard]] f32 SanitizeSharpness(f32 value) noexcept {
-    return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : 0.25f;
+    return std::isfinite(value) ? std::clamp(value, 0.0f, 1.0f) : kDefaultPostfxSharpness;
 }
 
 } // namespace
@@ -49,43 +86,13 @@ PostFxChain BuildPostfxPreset(PostFxPresetId id, f32 sharpness) {
     case PostFxPresetId::None:
         break;
     case PostFxPresetId::CrtSubtle:
-        chain.passes.push_back(PostFxPassDesc{
-            .pass_name = "crt_subtle",
-            .shader_key = "post_crt",
-            .scale_x = 1.0f,
-            .scale_y = 1.0f,
-            .param0 = 0.22f,
-            .param1 = 0.10f,
-            .param2 = 0.02f,
-            .param3 = 1.05f,
-            .requires_linear_input = true,
-        });
+        chain.passes.push_back(kCrtSubtlePass);
         break;
     case PostFxPresetId::CrtHeavy:
-        chain.passes.push_back(PostFxPassDesc{
-            .pass_name = "crt_heavy",
-            .shader_key = "post_crt_heavy",
-            .scale_x = 1.0f,
-            .scale_y = 1.0f,
-            .param0 = 0.50f,
-            .param1 = 0.28f,
-            .param2 = 0.06f,
-            .param3 = 1.12f,
-            .requires_linear_input = true,
-        });
+        chain.passes.push_back(kCrtHeavyPass);
         break;
     case PostFxPresetId::LcdGrid:
-        chain.passes.push_back(PostFxPassDesc{
-            .pass_name = "lcd_grid",
-            .shader_key = "post_lcd",
-            .scale_x = 1.0f,
-            .scale_y = 1.0f,
-            .param0 = 0.35f,
-            .param1 = 0.15f,
-            .param2 = 1.0f,
-            .param3 = 0.0f,
-            .requires_linear_input = false,
-        });
+        chain.passes.push_back(kLcdGridPass);
         break;
     case PostFxPresetId::Fsr1Sharp:
     case PostFxPresetId::Fsr1Balanced: {
@@ -159,7 +166,7 @@ RenderPacingStep RenderRatePacer::Advance(f64 elapsed_seconds) noexcept {
 
     if (m_config.mode == PresentRateMode::FixedCap) {
         m_present_accum += clamped;
-        if (m_present_accum + 1e-9 >= m_present_dt_target) {
+        if (m_present_accum + kPresentDeadlineEpsSec >= m_present_dt_target) {
             step.should_present = true;
             step.present_dt = m_present_accum;
             m_present_accum = std::fmod(m_present_accum, m_present_dt_target);

@@ -20,6 +20,7 @@ using sim::ModSources;
 namespace {
 
 constexpr usize kInitialDrawReserve = 256u;
+constexpr u32 kFileWatchPollIntervalMs = 100u;
 
 [[nodiscard]] bool IsValidViewport(u32 width, u32 height) noexcept {
     return width > 0u && height > 0u && width <= kMaxViewportDim && height <= kMaxViewportDim;
@@ -114,7 +115,7 @@ openbof_editor_host::~openbof_editor_host() {
 }
 
 void openbof_editor_host::AddWatcher(StrView dir) {
-    auto watcher = MakePollingFileWatcher(100u);
+    auto watcher = MakePollingFileWatcher(kFileWatchPollIntervalMs);
     if (watcher && watcher->WatchDirectory(dir)) {
         watchers.push_back(std::move(watcher));
     }

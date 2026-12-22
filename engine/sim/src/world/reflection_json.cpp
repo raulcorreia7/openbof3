@@ -7,14 +7,17 @@ namespace sim {
 
 namespace {
 
+constexpr u32 kBitsPerHexNibble = 4u;
+constexpr u8 kLowNibbleMask = 0x0Fu;
+
 [[nodiscard]] Str BytesToHex(ByteSpan bytes) {
     static constexpr char kHex[] = "0123456789abcdef";
     Str out;
     out.reserve(bytes.size() * 2);
     for (const byte b : bytes) {
         const u8 v = static_cast<u8>(b);
-        out.push_back(kHex[v >> 4u]);
-        out.push_back(kHex[v & 0x0Fu]);
+        out.push_back(kHex[v >> kBitsPerHexNibble]);
+        out.push_back(kHex[v & kLowNibbleMask]);
     }
     return out;
 }

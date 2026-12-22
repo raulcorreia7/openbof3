@@ -10,13 +10,14 @@ namespace {
 
 constexpr f32 kMaxFiniteHdrChannel = 65504.0f; // Max finite IEEE 754 binary16 value (RGBA16Float).
 constexpr f32 kInvSrgbGamma = 1.0f / 2.2f;
-constexpr f32 kDefaultPaperWhiteNits = 203.0f;
-constexpr f32 kDefaultMaxLuminanceNits = 1000.0f;
 constexpr f32 kAcesA = 2.51f;
 constexpr f32 kAcesB = 0.03f;
 constexpr f32 kAcesC = 2.43f;
 constexpr f32 kAcesD = 0.59f;
 constexpr f32 kAcesE = 0.14f;
+constexpr Vec4 kTerrainClearColor{0.02f, 0.03f, 0.05f, 1.0f};
+constexpr u32 kBillboardQuadVertices = 6u;
+constexpr u32 kFullscreenTriangleVertices = 3u;
 
 [[nodiscard]] f32 SanitizeHdrChannel(f32 v) noexcept {
     if (std::isnan(v) || v <= 0.0f) return 0.0f;
@@ -112,8 +113,7 @@ void BuildHd2dPipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
         {{hdr_color, FGAccess::Write}, {scene_depth, FGAccess::Write}},
         false,
         [meshes = scene.terrain_meshes](rhi::Device& dev, rhi::CommandListHandle cmd) {
-            dev.CmdBeginPass(cmd,
-                             rhi::RenderPassDesc{"hd2d_terrain_3d", {}, {}, true, Vec4{0.02f, 0.03f, 0.05f, 1.0f}});
+            dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"hd2d_terrain_3d", {}, {}, true, kTerrainClearColor});
             for (const MeshInstance& m : meshes) {
                 if (m.pipeline.Valid()) dev.CmdBindPipeline(cmd, m.pipeline);
                 dev.CmdDraw(cmd, m.vertex_count, 1);
@@ -137,7 +137,7 @@ void BuildHd2dPipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
             dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"hd2d_billboard_sprites", {}, {}, false, Vec4{0.0f}});
             if (pso.Valid()) dev.CmdBindPipeline(cmd, pso);
             if (!sprites.empty()) {
-                dev.CmdDraw(cmd, 6u, static_cast<u32>(sprites.size()));
+                dev.CmdDraw(cmd, kBillboardQuadVertices, static_cast<u32>(sprites.size()));
             }
             dev.CmdEndPass(cmd);
         },
@@ -151,7 +151,7 @@ void BuildHd2dPipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
         [pso = scene.agx_pipeline](rhi::Device& dev, rhi::CommandListHandle cmd) {
             dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"agx_tonemap_capture", {}, {}, false, Vec4{0.0f}});
             if (pso.Valid()) dev.CmdBindPipeline(cmd, pso);
-            dev.CmdDraw(cmd, 3u, 1u); // full-screen triangle
+            dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u); // full-screen triangle
             dev.CmdEndPass(cmd);
         },
     });

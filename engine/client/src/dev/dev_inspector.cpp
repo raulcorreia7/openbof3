@@ -14,7 +14,8 @@ namespace client {
 namespace detail {
 
 Str FormatBytes(usize bytes) {
-    char buf[64]{};
+    constexpr usize kFormatBufferBytes = 64u;
+    char buf[kFormatBufferBytes]{};
     constexpr f64 kKiB = 1024.0;
     constexpr f64 kMiB = kKiB * 1024.0;
     const f64 val = static_cast<f64>(bytes);
@@ -120,7 +121,8 @@ DevFrameStats DevInspector::FrameStats() const noexcept {
     const usize latest_idx = (m_frame_head + kFrameHistoryCapacity - 1u) % kFrameHistoryCapacity;
     const FrameSample& latest = m_frames[latest_idx];
     stats.last_ms = latest.frame_ms;
-    stats.fps = latest.frame_ms > 0.0 ? (1000.0 / latest.frame_ms) : 0.0;
+    constexpr f64 kMsPerSec = 1000.0;
+    stats.fps = latest.frame_ms > 0.0 ? (kMsPerSec / latest.frame_ms) : 0.0;
     stats.sim_ticks = latest.sim_ticks;
     stats.quads = latest.quads;
     stats.tris = latest.tris;

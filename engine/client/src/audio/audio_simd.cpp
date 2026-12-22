@@ -59,9 +59,10 @@ __attribute__((target("sse2"))) void MixAddStereoSse2(f32* ENGINE_RESTRICT dst, 
 // Keep pure AVX2 without assuming FMA because SDL3 reports SDL_HasAVX2() but not FMA separately.
 __attribute__((target("avx2"))) void MixAddStereoAvx2(f32* ENGINE_RESTRICT dst, const f32* ENGINE_RESTRICT src,
                                                       usize frame_count, f32 gain_l, f32 gain_r) noexcept {
+    constexpr usize kAvx2StereoFramesPerIter = 4u;
     const __m256 gains = _mm256_set_ps(gain_r, gain_l, gain_r, gain_l, gain_r, gain_l, gain_r, gain_l);
     usize f = 0;
-    for (; f + 4u <= frame_count; f += 4u) {
+    for (; f + kAvx2StereoFramesPerIter <= frame_count; f += kAvx2StereoFramesPerIter) {
         const usize idx = f * 2u;
         const __m256 s = _mm256_loadu_ps(src + idx);
         const __m256 d = _mm256_loadu_ps(dst + idx);

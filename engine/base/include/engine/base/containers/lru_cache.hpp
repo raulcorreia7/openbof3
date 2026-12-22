@@ -25,10 +25,11 @@ public:
     using difference_type = isize;
     static constexpr u32 kInvalid = detail::kLRUInvalid;
 
-    explicit BoundedLRUCache(usize max_entries = 256u, usize max_bytes = usize{16} * 1024 * 1024)
+    explicit BoundedLRUCache(usize max_entries = detail::kLRUDefaultMaxEntries,
+                             usize max_bytes = detail::kLRUDefaultMaxBytes)
         : m_max_entries(std::max<usize>(1u, max_entries)), m_max_bytes(max_bytes),
-          m_table(std::max<usize>(16u, m_max_entries * 2u)) {
-        m_slots.reserve(std::min<usize>(m_max_entries, 1024u));
+          m_table(std::max<usize>(detail::kLRUMinTableCapacity, m_max_entries * 2u)) {
+        m_slots.reserve(std::min<usize>(m_max_entries, detail::kLRUInitialReserveCap));
     }
 
     BoundedLRUCache(const BoundedLRUCache&) = delete;
@@ -276,8 +277,8 @@ private:
         }
     }
 
-    usize m_max_entries = 256u;
-    usize m_max_bytes = usize{16} * 1024 * 1024;
+    usize m_max_entries = detail::kLRUDefaultMaxEntries;
+    usize m_max_bytes = detail::kLRUDefaultMaxBytes;
     usize m_count = 0u;
     usize m_bytes_used = 0u;
     u32 m_head = kInvalid;

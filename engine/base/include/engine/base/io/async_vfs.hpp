@@ -32,11 +32,15 @@ enum class ZstdError : u8 {
     InternalError,
 };
 
-[[nodiscard]] Expected<std::vector<byte>, ZstdError> ZstdCompress(ByteSpan input, i32 level = 3);
+inline constexpr i32 kDefaultZstdCompressionLevel = 3;
+inline constexpr usize kDefaultZstdMaxOutputBytes = usize{256} * kBytesPerMiB;
+
+[[nodiscard]] Expected<std::vector<byte>, ZstdError> ZstdCompress(ByteSpan input,
+                                                                  i32 level = kDefaultZstdCompressionLevel);
 
 // Decompresses a Zstd frame with a configurable maximum output size safety cap (prevents zip-bomb OOM).
-[[nodiscard]] Expected<std::vector<byte>, ZstdError> ZstdDecompress(ByteSpan input,
-                                                                    usize max_output_bytes = usize{256} * 1024 * 1024);
+[[nodiscard]] Expected<std::vector<byte>, ZstdError>
+ZstdDecompress(ByteSpan input, usize max_output_bytes = kDefaultZstdMaxOutputBytes);
 
 // OS-agnostic file watcher interface (implemented by host/client providers without leaking OS headers into
 // core).

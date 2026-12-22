@@ -18,6 +18,7 @@ constexpr f32 kLumaR = 0.2126f;
 constexpr f32 kLumaG = 0.7152f;
 constexpr f32 kLumaB = 0.0722f;
 constexpr f32 kInvByte = 1.0f / 255.0f;
+constexpr usize kRgbaBytesPerPixel = 4u;
 
 [[nodiscard]] const core::FormatRegistry& ImageRegistry() {
     static const auto registry = [] {
@@ -91,8 +92,8 @@ Opt<BrightmapImage> LoadCompanionBrightmap(const io::Vfs& vfs, StrView diffuse_p
     const auto decoded = std::static_pointer_cast<const core::DecodedImage>(payload->custom);
     if (decoded->width == 0u || decoded->height == 0u) return std::nullopt;
     const u64 pixels = static_cast<u64>(decoded->width) * decoded->height;
-    if (pixels > static_cast<u64>(std::numeric_limits<usize>::max() / 4u)) return std::nullopt;
-    const auto expected_bytes = static_cast<usize>(pixels * 4u);
+    if (pixels > static_cast<u64>(std::numeric_limits<usize>::max() / kRgbaBytesPerPixel)) return std::nullopt;
+    const auto expected_bytes = static_cast<usize>(pixels * kRgbaBytesPerPixel);
     if (decoded->rgba8.size() != expected_bytes) return std::nullopt;
 
     BrightmapImage out{};
@@ -107,15 +108,15 @@ Opt<BrightmapImage> LoadCompanionBrightmap(const io::Vfs& vfs, StrView diffuse_p
 Vec3 ExtractEmissiveTint(const BrightmapImage& img) noexcept {
     if (img.width == 0u || img.height == 0u) return Vec3{0.0f};
     const u64 pixels = static_cast<u64>(img.width) * img.height;
-    if (pixels > static_cast<u64>(std::numeric_limits<usize>::max() / 4u)) return Vec3{0.0f};
-    const auto expected_bytes = static_cast<usize>(pixels * 4u);
+    if (pixels > static_cast<u64>(std::numeric_limits<usize>::max() / kRgbaBytesPerPixel)) return Vec3{0.0f};
+    const auto expected_bytes = static_cast<usize>(pixels * kRgbaBytesPerPixel);
     if (img.rgba.size() < expected_bytes) return Vec3{0.0f};
 
     f64 sum_r = 0.0;
     f64 sum_g = 0.0;
     f64 sum_b = 0.0;
     f64 sum_w = 0.0;
-    for (usize i = 0u; i < expected_bytes; i += 4u) {
+    for (usize i = 0u; i < expected_bytes; i += kRgbaBytesPerPixel) {
         const f32 r = static_cast<f32>(img.rgba[i + 0u]) * kInvByte;
         const f32 g = static_cast<f32>(img.rgba[i + 1u]) * kInvByte;
         const f32 b = static_cast<f32>(img.rgba[i + 2u]) * kInvByte;

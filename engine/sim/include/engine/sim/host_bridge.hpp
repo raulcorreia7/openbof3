@@ -188,12 +188,15 @@ struct PlaybackStream {
     Span<const i16> stereo{};
 };
 
+inline constexpr u32 kDefaultViewportWidth = 1280;
+inline constexpr u32 kDefaultViewportHeight = 720;
+
 struct HostBridge {
     ContentPackage content;
     std::vector<Str> media_names;
     Str mod_path, profile_dir;
     InputSnapshot input;
-    u32 width = 1280, height = 720;
+    u32 width = kDefaultViewportWidth, height = kDefaultViewportHeight;
     RenderFrameOutput frame;
     std::vector<byte> reload_state;
     std::vector<std::pair<core::StrID, i32>> reload_options;

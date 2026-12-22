@@ -9,20 +9,24 @@ namespace {
 
 inline constexpr usize kMinSfntHeaderBytes = 12u;
 inline constexpr usize kMinTtcHeaderBytes = 12u;
+inline constexpr usize kTtcNumFontsOffset = 8u;
 inline constexpr usize kRgbaStride = 4u;
+inline constexpr u32 kBeByte3Shift = 24u;
+inline constexpr u32 kBeByte2Shift = 16u;
+inline constexpr u32 kBeByte1Shift = 8u;
 
 [[nodiscard]] u32 ReadBe32(ByteSpan bytes, usize offset) noexcept {
     const auto b0 = std::to_integer<u32>(bytes[offset]);
     const auto b1 = std::to_integer<u32>(bytes[offset + 1u]);
     const auto b2 = std::to_integer<u32>(bytes[offset + 2u]);
     const auto b3 = std::to_integer<u32>(bytes[offset + 3u]);
-    return (b0 << 24u) | (b1 << 16u) | (b2 << 8u) | b3;
+    return (b0 << kBeByte3Shift) | (b1 << kBeByte2Shift) | (b2 << kBeByte1Shift) | b3;
 }
 
 [[nodiscard]] u16 ReadBe16(ByteSpan bytes, usize offset) noexcept {
     const auto b0 = std::to_integer<u16>(bytes[offset]);
     const auto b1 = std::to_integer<u16>(bytes[offset + 1u]);
-    return static_cast<u16>((b0 << 8u) | b1);
+    return static_cast<u16>((b0 << kBeByte1Shift) | b1);
 }
 
 [[nodiscard]] bool Check2xDimensions(u32 width, u32 height, usize bpp, usize src_size, usize& out_size) noexcept {
@@ -140,7 +144,7 @@ FontValidation ValidateFontBytes(ByteSpan bytes) {
 
     const u32 tag = ReadBe32(bytes, 0u);
     if (tag == kMagicTtcfTag) {
-        if (bytes.size() < kMinTtcHeaderBytes || ReadBe32(bytes, 8u) == 0u) {
+        if (bytes.size() < kMinTtcHeaderBytes || ReadBe32(bytes, kTtcNumFontsOffset) == 0u) {
             return FontValidation{
                 .valid = false, .format = FontFormat::Invalid, .error = "invalid font collection header"};
         }

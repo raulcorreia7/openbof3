@@ -22,6 +22,9 @@ namespace detail {
 inline constexpr u64 kSplitMixIncrement = 0x9E3779B97F4A7C15ULL;
 inline constexpr u64 kSplitMixMul1 = 0xBF58476D1CE4E5B9ULL;
 inline constexpr u64 kSplitMixMul2 = 0x94D049BB133111EBULL;
+inline constexpr u32 kSplitMixShift1 = 30u;
+inline constexpr u32 kSplitMixShift2 = 27u;
+inline constexpr u32 kSplitMixShift3 = 31u;
 } // namespace detail
 
 class SplitMix64 {
@@ -30,9 +33,9 @@ public:
 
     [[nodiscard]] constexpr u64 NextU64() noexcept {
         u64 z = (m_state += detail::kSplitMixIncrement);
-        z = (z ^ (z >> 30u)) * detail::kSplitMixMul1;
-        z = (z ^ (z >> 27u)) * detail::kSplitMixMul2;
-        return z ^ (z >> 31u);
+        z = (z ^ (z >> detail::kSplitMixShift1)) * detail::kSplitMixMul1;
+        z = (z ^ (z >> detail::kSplitMixShift2)) * detail::kSplitMixMul2;
+        return z ^ (z >> detail::kSplitMixShift3);
     }
 
     [[nodiscard]] constexpr u64 State() const noexcept { return m_state; }
@@ -43,7 +46,8 @@ private:
 
 class Xoshiro256PlusPlus {
 public:
-    using State = std::array<u64, 4>;
+    static constexpr usize kStateWords = 4u;
+    using State = std::array<u64, kStateWords>;
     static constexpr usize kStateBytes = 32;
     using SerializedState = std::array<byte, kStateBytes>;
 
@@ -80,9 +84,10 @@ private:
 
 class Philox4x3210 {
 public:
-    using Counter = std::array<u32, 4>;
+    static constexpr usize kCounterWords = 4u;
+    using Counter = std::array<u32, kCounterWords>;
     using Key = std::array<u32, 2>;
-    using Block = std::array<u32, 4>;
+    using Block = std::array<u32, kCounterWords>;
 
     explicit Philox4x3210(u64 key = 0) noexcept;
     explicit Philox4x3210(Key key, Counter counter = {}) noexcept;
@@ -103,22 +108,25 @@ private:
     Key m_key{};
     Counter m_counter{};
     Block m_cached{};
-    u32 m_word_index = 4;
+    u32 m_word_index = static_cast<u32>(kCounterWords);
 };
 
 class ChaCha8 {
 public:
+    static constexpr usize kKeyWords = 8u;
+    static constexpr usize kBlockWords = 16u;
+
     struct State {
-        std::array<u32, 8> key{};
+        std::array<u32, kKeyWords> key{};
         std::array<u32, 2> nonce{};
         u64 counter = 0;
-        u32 word_index = 16;
+        u32 word_index = static_cast<u32>(kBlockWords);
 
         constexpr auto operator<=>(const State&) const noexcept = default;
     };
 
     explicit ChaCha8(u64 seed = 0) noexcept;
-    explicit ChaCha8(std::array<u32, 8> key, std::array<u32, 2> nonce = {}, u64 counter = 0) noexcept;
+    explicit ChaCha8(std::array<u32, kKeyWords> key, std::array<u32, 2> nonce = {}, u64 counter = 0) noexcept;
 
     [[nodiscard]] u32 NextU32() noexcept;
     [[nodiscard]] u64 NextU64() noexcept;
@@ -130,11 +138,11 @@ public:
 private:
     void GenerateBlock() noexcept;
 
-    std::array<u32, 8> m_key{};
+    std::array<u32, kKeyWords> m_key{};
     std::array<u32, 2> m_nonce{};
     u64 m_counter = 0;
-    std::array<u32, 16> m_block{};
-    u32 m_word_index = 16;
+    std::array<u32, kBlockWords> m_block{};
+    u32 m_word_index = static_cast<u32>(kBlockWords);
 };
 
 // Isolates deterministic named RNG streams derived from a single master seed via SplitMix64.

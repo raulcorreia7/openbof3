@@ -13,9 +13,11 @@ namespace sim {
 
 using namespace core;
 
+inline constexpr usize kDefaultRewindMaxBytes = 8u * 1024u * 1024u;
+
 class RewindBuffer {
 public:
-    explicit RewindBuffer(usize max_bytes = 8u * 1024u * 1024u) noexcept;
+    explicit RewindBuffer(usize max_bytes = kDefaultRewindMaxBytes) noexcept;
 
     // Compresses `raw_bytes` with LZ4 and appends to the ring, evicting oldest frames to stay <= max_bytes().
     // Returns false if `raw_bytes` is empty or its compressed representation alone exceeds max_bytes().

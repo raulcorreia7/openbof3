@@ -25,6 +25,15 @@ void ReplaceAllInplace(Str& text, StrView needle, StrView replacement) {
     }
 }
 
+constexpr StrView kHomePlaceholder = "<HOME>";
+constexpr usize kWindowsUsersPrefixLen = 9u; // "<drive>:\Users\"
+constexpr usize kWindowsUsersTrailingSepIdx = 8u;
+constexpr usize kMaxAttachmentFilenameLen = 128u;
+constexpr usize kPercentEncodeReserveNum = 3u;
+constexpr usize kPercentEncodeReserveDen = 2u;
+constexpr unsigned kNibbleShiftBits = 4u;
+constexpr unsigned kNibbleMask = 0x0Fu;
+
 void ScrubUnixHomePrefix(Str& text, StrView prefix) {
     usize pos = 0;
     while ((pos = text.find(prefix, pos)) != Str::npos) {
@@ -33,8 +42,8 @@ void ScrubUnixHomePrefix(Str& text, StrView prefix) {
             ++end;
         }
         if (end > pos + prefix.size()) {
-            text.replace(pos, end - pos, "<HOME>");
-            pos += 6u;
+            text.replace(pos, end - pos, kHomePlaceholder);
+            pos += kHomePlaceholder.size();
         } else {
             pos += prefix.size();
         }
@@ -46,8 +55,8 @@ void ScrubUnixHomePrefix(Str& text, StrView prefix) {
 }
 
 [[nodiscard]] bool MatchesWindowsUsersPrefix(StrView slice) noexcept {
-    if (slice.size() < 9u || !IsAsciiAlpha(slice[0]) || slice[1] != ':' || !IsPathSep(slice[2]) ||
-        !IsPathSep(slice[8])) {
+    if (slice.size() < kWindowsUsersPrefixLen || !IsAsciiAlpha(slice[0]) || slice[1] != ':' || !IsPathSep(slice[2]) ||
+        !IsPathSep(slice[kWindowsUsersTrailingSepIdx])) {
         return false;
     }
     static constexpr StrView kUsers = "users";
@@ -61,15 +70,15 @@ void ScrubUnixHomePrefix(Str& text, StrView prefix) {
 
 void ScrubWindowsUsersPaths(Str& text) {
     usize pos = 0;
-    while (pos + 9u < text.size()) {
+    while (pos + kWindowsUsersPrefixLen < text.size()) {
         if (MatchesWindowsUsersPrefix(StrView{text}.substr(pos))) {
-            usize end = pos + 9u;
+            usize end = pos + kWindowsUsersPrefixLen;
             while (end < text.size() && !IsUsernameTerminator(text[end])) {
                 ++end;
             }
-            if (end > pos + 9u) {
-                text.replace(pos, end - pos, "<HOME>");
-                pos += 6u;
+            if (end > pos + kWindowsUsersPrefixLen) {
+                text.replace(pos, end - pos, kHomePlaceholder);
+                pos += kHomePlaceholder.size();
                 continue;
             }
         }
@@ -105,7 +114,7 @@ Str SanitizeCrashText(StrView raw, Span<const Str> private_roots, Span<const Str
 }
 
 bool IsSafeCrashAttachment(StrView filename) {
-    if (filename.empty() || filename.size() > 128u) return false;
+    if (filename.empty() || filename.size() > kMaxAttachmentFilenameLen) return false;
     if (filename.contains("..") || filename.contains('/') || filename.contains('\\')) return false;
 
     const Str lower = ToLowerAscii(filename);
@@ -125,7 +134,7 @@ bool IsSafeCrashAttachment(StrView filename) {
 Str PercentEncodeUri(StrView raw) {
     static constexpr char kHex[] = "0123456789ABCDEF";
     Str out;
-    out.reserve(raw.size() * 3u / 2u);
+    out.reserve(raw.size() * kPercentEncodeReserveNum / kPercentEncodeReserveDen);
     for (const char ch : raw) {
         const auto c = static_cast<unsigned char>(ch);
         const bool unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
@@ -134,8 +143,8 @@ Str PercentEncodeUri(StrView raw) {
             out.push_back(ch);
         } else {
             out.push_back('%');
-            out.push_back(kHex[(c >> 4u) & 0x0Fu]);
-            out.push_back(kHex[c & 0x0Fu]);
+            out.push_back(kHex[(c >> kNibbleShiftBits) & kNibbleMask]);
+            out.push_back(kHex[c & kNibbleMask]);
         }
     }
     return out;

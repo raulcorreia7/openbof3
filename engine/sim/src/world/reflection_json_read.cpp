@@ -10,19 +10,24 @@ namespace sim {
 
 namespace {
 
+constexpr u32 kBitsPerHexNibble = 4u;
+constexpr i32 kHexAlphaOffset = 10;
+constexpr usize kVec3ComponentCount = 3;
+constexpr usize kQuatComponentCount = 4;
+
 [[nodiscard]] bool HexToBytes(StrView hex, MutByteSpan out) noexcept {
     if (hex.size() != out.size() * 2) return false;
     auto nibble = [](char c) -> i32 {
         if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
-        if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+        if (c >= 'a' && c <= 'f') return kHexAlphaOffset + (c - 'a');
+        if (c >= 'A' && c <= 'F') return kHexAlphaOffset + (c - 'A');
         return -1;
     };
     for (usize i = 0; i < out.size(); ++i) {
         const i32 hi = nibble(hex[i * 2]);
         const i32 lo = nibble(hex[i * 2 + 1]);
         if (hi < 0 || lo < 0) return false;
-        out[i] = static_cast<byte>((static_cast<u32>(hi) << 4u) | static_cast<u32>(lo));
+        out[i] = static_cast<byte>((static_cast<u32>(hi) << kBitsPerHexNibble) | static_cast<u32>(lo));
     }
     return true;
 }
@@ -123,14 +128,14 @@ template <usize N> [[nodiscard]] bool ReadFloatArray(simdjson::dom::element val,
 [[nodiscard]] bool DeserializeFieldValue(const FieldDesc& field, simdjson::dom::element val, byte* dst) noexcept {
     switch (field.kind) {
     case FieldKind::Vec3: {
-        f32 vals[3] = {};
+        f32 vals[kVec3ComponentCount] = {};
         if (!ReadFloatArray(val, vals)) return false;
         const Vec3 v{vals[0], vals[1], vals[2]};
         std::memcpy(dst, &v, sizeof(v));
         return true;
     }
     case FieldKind::Quat: {
-        f32 vals[4] = {};
+        f32 vals[kQuatComponentCount] = {};
         if (!ReadFloatArray(val, vals)) return false;
         const Quat q{vals[0], vals[1], vals[2], vals[3]};
         std::memcpy(dst, &q, sizeof(q));

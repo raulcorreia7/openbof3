@@ -14,7 +14,9 @@
 namespace platform {
 
 struct WritableLimits {
-    core::u64 max_file_size = 64 * 1024 * 1024;
+    static constexpr core::u64 kDefaultMaxFileSize = core::u64{64} * core::kBytesPerMiB;
+
+    core::u64 max_file_size = kDefaultMaxFileSize;
 };
 
 // A live, writable mount for user data such as saves. Files are stored under their canonical

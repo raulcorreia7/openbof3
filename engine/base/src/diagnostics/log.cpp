@@ -124,9 +124,11 @@ void DispatchRecord(LogChannel channel, LogLevel level, ZStrView category_overri
     WriteToFileAndStderr(rec, category_override);
 }
 
+constexpr usize kLogStackBufferBytes = 512u;
+
 void EmitWithBuffer(LogChannel channel, LogLevel level, ZStrView category_override, StrView message, cstr file,
                     u32 line) noexcept {
-    SmallStr<512> stack_buf{};
+    SmallStr<kLogStackBufferBytes> stack_buf{};
     if (stack_buf.Assign(message)) {
         DispatchRecord(channel, level, category_override, stack_buf.Zview(), file, line);
         return;

@@ -15,9 +15,11 @@ struct Chapter {
     i32 hp, power, price;
 };
 
+inline constexpr usize kCampaignPaletteSize = 4;
+
 struct Campaign {
     std::string id, title, tagline, hero, ability, item, ending_a, ending_b;
-    std::array<u32, 4> palette;
+    std::array<u32, kCampaignPaletteSize> palette;
     i32 max_hp, attack, heal;
     std::vector<Chapter> chapters;
 };

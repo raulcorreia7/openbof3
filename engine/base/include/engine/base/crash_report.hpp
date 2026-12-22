@@ -51,15 +51,18 @@ struct CrashBundleResult {
 // RFC-3986 percent-encoding for URL query parameters.
 [[nodiscard]] Str PercentEncodeUri(StrView raw);
 
+inline constexpr usize kDefaultMaxGithubIssueUrlLength = 6000u;
+inline constexpr usize kDefaultMaxCrashBundlesToKeep = 5u;
+
 // Builds a bounded, percent-encoded GitHub pre-filled issue URL (https://github.com/<repo>/issues/new?...).
 [[nodiscard]] Str BuildGithubIssueUrl(StrView repo_slug, StrView title, StrView body, Span<const Str> labels = {},
-                                      usize max_url_length = 6000u);
+                                      usize max_url_length = kDefaultMaxGithubIssueUrlLength);
 
 // Keeps only the `max_keep` newest managed crash bundles (*.share.zip + paired *.ISSUE.md); leaves unrelated files.
-[[nodiscard]] Expected<usize, Str> PruneCrashBundles(StrView crash_dir, usize max_keep = 5u);
+[[nodiscard]] Expected<usize, Str> PruneCrashBundles(StrView crash_dir, usize max_keep = kDefaultMaxCrashBundlesToKeep);
 
 // Builds sanitized <bundle_id>.share.zip + <bundle_id>.ISSUE.md, enforces last-N retention, returns summary + URL.
 [[nodiscard]] Expected<CrashBundleResult, Str> CreateCrashBundle(StrView crash_dir, const CrashReportInput& input,
-                                                                 usize max_keep = 5u);
+                                                                 usize max_keep = kDefaultMaxCrashBundlesToKeep);
 
 } // namespace core

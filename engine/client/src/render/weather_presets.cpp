@@ -8,8 +8,155 @@ namespace {
 
 inline constexpr f32 kMaxWeatherIntensity = 4.0f;
 
+struct WeatherPresetTableEntry {
+    f32 spawn_rate;
+    f32 life_min;
+    f32 life_max;
+    f32 speed_min;
+    f32 speed_max;
+    f32 size_start;
+    f32 size_end;
+    Vec3 gravity;
+    f32 drag;
+    LinearColor start_color;
+    LinearColor end_color;
+    f32 emissive_start;
+    f32 emissive_end;
+    Vec3 shape_extents;
+    f32 fog_density;
+    LinearColor fog_tint;
+    f32 wind_x;
+    f32 wind_z;
+};
+
+constexpr WeatherPresetTableEntry kRainSpec{
+    180.0f,
+    0.6f,
+    1.1f,
+    8.0f,
+    12.0f,
+    0.06f,
+    0.04f,
+    Vec3{0.0f, -18.0f, 0.0f},
+    0.05f,
+    LinearColor{0.62f, 0.74f, 0.90f, 0.55f},
+    LinearColor{0.62f, 0.74f, 0.90f, 0.10f},
+    0.0f,
+    0.0f,
+    Vec3{18.0f, 1.5f, 18.0f},
+    0.015f,
+    LinearColor{0.42f, 0.50f, 0.62f, 0.35f},
+    1.8f,
+    0.4f,
+};
+
+constexpr WeatherPresetTableEntry kSnowSpec{
+    90.0f,
+    3.0f,
+    5.5f,
+    0.4f,
+    1.1f,
+    0.12f,
+    0.08f,
+    Vec3{0.0f, -1.2f, 0.0f},
+    0.9f,
+    LinearColor{0.92f, 0.95f, 1.0f, 0.85f},
+    LinearColor{0.92f, 0.95f, 1.0f, 0.0f},
+    0.0f,
+    0.0f,
+    Vec3{16.0f, 2.0f, 16.0f},
+    0.020f,
+    LinearColor{0.78f, 0.84f, 0.94f, 0.40f},
+    0.9f,
+    -0.3f,
+};
+
+constexpr WeatherPresetTableEntry kEmbersSpec{
+    45.0f,
+    1.8f,
+    3.6f,
+    0.6f,
+    1.8f,
+    0.09f,
+    0.02f,
+    Vec3{0.0f, 0.85f, 0.0f},
+    0.4f,
+    LinearColor{1.0f, 0.56f, 0.18f, 0.95f},
+    LinearColor{0.85f, 0.18f, 0.05f, 0.0f},
+    2.4f,
+    0.4f,
+    Vec3{12.0f, 1.0f, 12.0f},
+    0.010f,
+    LinearColor{0.35f, 0.14f, 0.08f, 0.25f},
+    0.7f,
+    0.5f,
+};
+
+constexpr WeatherPresetTableEntry kDustSpec{
+    55.0f,
+    2.2f,
+    4.4f,
+    0.5f,
+    1.6f,
+    0.18f,
+    0.34f,
+    Vec3{0.0f, -0.25f, 0.0f},
+    0.6f,
+    LinearColor{0.78f, 0.68f, 0.50f, 0.40f},
+    LinearColor{0.78f, 0.68f, 0.50f, 0.0f},
+    0.0f,
+    0.0f,
+    Vec3{16.0f, 2.5f, 16.0f},
+    0.028f,
+    LinearColor{0.72f, 0.62f, 0.44f, 0.45f},
+    2.4f,
+    0.2f,
+};
+
+constexpr WeatherPresetTableEntry kFogSpec{
+    18.0f,
+    4.0f,
+    7.5f,
+    0.15f,
+    0.45f,
+    1.6f,
+    2.8f,
+    Vec3{0.0f, 0.0f, 0.0f},
+    0.5f,
+    LinearColor{0.76f, 0.80f, 0.84f, 0.18f},
+    LinearColor{0.76f, 0.80f, 0.84f, 0.0f},
+    0.0f,
+    0.0f,
+    Vec3{20.0f, 2.0f, 20.0f},
+    0.055f,
+    LinearColor{0.72f, 0.76f, 0.80f, 0.65f},
+    0.35f,
+    0.15f,
+};
+
 [[nodiscard]] f32 SanitizeIntensity(f32 value) noexcept {
     return std::isfinite(value) ? std::clamp(value, 0.0f, kMaxWeatherIntensity) : 0.0f;
+}
+
+void ApplyWeatherSpec(WeatherPreset& preset, const WeatherPresetTableEntry& spec, f32 scale) noexcept {
+    preset.emitter.spawn_rate = spec.spawn_rate * scale;
+    preset.emitter.life_min = spec.life_min;
+    preset.emitter.life_max = spec.life_max;
+    preset.emitter.speed_min = spec.speed_min;
+    preset.emitter.speed_max = spec.speed_max;
+    preset.emitter.size_start = spec.size_start;
+    preset.emitter.size_end = spec.size_end;
+    preset.emitter.gravity = spec.gravity;
+    preset.emitter.drag = spec.drag;
+    preset.emitter.start_color = spec.start_color;
+    preset.emitter.end_color = spec.end_color;
+    preset.emitter.emissive_start = spec.emissive_start;
+    preset.emitter.emissive_end = spec.emissive_end;
+    preset.emitter.shape_extents = spec.shape_extents;
+    preset.fog_density = spec.fog_density * scale;
+    preset.fog_tint = spec.fog_tint;
+    preset.wind_x = spec.wind_x * scale;
+    preset.wind_z = spec.wind_z * scale;
 }
 
 } // namespace
@@ -43,96 +190,19 @@ WeatherPreset MakeWeatherPreset(WeatherKind kind, f32 intensity) noexcept {
     case WeatherKind::Clear:
         break;
     case WeatherKind::Rain:
-        preset.emitter.spawn_rate = 180.0f * scale;
-        preset.emitter.life_min = 0.6f;
-        preset.emitter.life_max = 1.1f;
-        preset.emitter.speed_min = 8.0f;
-        preset.emitter.speed_max = 12.0f;
-        preset.emitter.size_start = 0.06f;
-        preset.emitter.size_end = 0.04f;
-        preset.emitter.gravity = Vec3{0.0f, -18.0f, 0.0f};
-        preset.emitter.drag = 0.05f;
-        preset.emitter.start_color = LinearColor{0.62f, 0.74f, 0.90f, 0.55f};
-        preset.emitter.end_color = LinearColor{0.62f, 0.74f, 0.90f, 0.10f};
-        preset.emitter.shape_extents = Vec3{18.0f, 1.5f, 18.0f};
-        preset.fog_density = 0.015f * scale;
-        preset.fog_tint = LinearColor{0.42f, 0.50f, 0.62f, 0.35f};
-        preset.wind_x = 1.8f * scale;
-        preset.wind_z = 0.4f * scale;
+        ApplyWeatherSpec(preset, kRainSpec, scale);
         break;
     case WeatherKind::Snow:
-        preset.emitter.spawn_rate = 90.0f * scale;
-        preset.emitter.life_min = 3.0f;
-        preset.emitter.life_max = 5.5f;
-        preset.emitter.speed_min = 0.4f;
-        preset.emitter.speed_max = 1.1f;
-        preset.emitter.size_start = 0.12f;
-        preset.emitter.size_end = 0.08f;
-        preset.emitter.gravity = Vec3{0.0f, -1.2f, 0.0f};
-        preset.emitter.drag = 0.9f;
-        preset.emitter.start_color = LinearColor{0.92f, 0.95f, 1.0f, 0.85f};
-        preset.emitter.end_color = LinearColor{0.92f, 0.95f, 1.0f, 0.0f};
-        preset.emitter.shape_extents = Vec3{16.0f, 2.0f, 16.0f};
-        preset.fog_density = 0.020f * scale;
-        preset.fog_tint = LinearColor{0.78f, 0.84f, 0.94f, 0.40f};
-        preset.wind_x = 0.9f * scale;
-        preset.wind_z = -0.3f * scale;
+        ApplyWeatherSpec(preset, kSnowSpec, scale);
         break;
     case WeatherKind::Embers:
-        preset.emitter.spawn_rate = 45.0f * scale;
-        preset.emitter.life_min = 1.8f;
-        preset.emitter.life_max = 3.6f;
-        preset.emitter.speed_min = 0.6f;
-        preset.emitter.speed_max = 1.8f;
-        preset.emitter.size_start = 0.09f;
-        preset.emitter.size_end = 0.02f;
-        preset.emitter.gravity = Vec3{0.0f, 0.85f, 0.0f};
-        preset.emitter.drag = 0.4f;
-        preset.emitter.start_color = LinearColor{1.0f, 0.56f, 0.18f, 0.95f};
-        preset.emitter.end_color = LinearColor{0.85f, 0.18f, 0.05f, 0.0f};
-        preset.emitter.emissive_start = 2.4f;
-        preset.emitter.emissive_end = 0.4f;
-        preset.emitter.shape_extents = Vec3{12.0f, 1.0f, 12.0f};
-        preset.fog_density = 0.010f * scale;
-        preset.fog_tint = LinearColor{0.35f, 0.14f, 0.08f, 0.25f};
-        preset.wind_x = 0.7f * scale;
-        preset.wind_z = 0.5f * scale;
+        ApplyWeatherSpec(preset, kEmbersSpec, scale);
         break;
     case WeatherKind::Dust:
-        preset.emitter.spawn_rate = 55.0f * scale;
-        preset.emitter.life_min = 2.2f;
-        preset.emitter.life_max = 4.4f;
-        preset.emitter.speed_min = 0.5f;
-        preset.emitter.speed_max = 1.6f;
-        preset.emitter.size_start = 0.18f;
-        preset.emitter.size_end = 0.34f;
-        preset.emitter.gravity = Vec3{0.0f, -0.25f, 0.0f};
-        preset.emitter.drag = 0.6f;
-        preset.emitter.start_color = LinearColor{0.78f, 0.68f, 0.50f, 0.40f};
-        preset.emitter.end_color = LinearColor{0.78f, 0.68f, 0.50f, 0.0f};
-        preset.emitter.shape_extents = Vec3{16.0f, 2.5f, 16.0f};
-        preset.fog_density = 0.028f * scale;
-        preset.fog_tint = LinearColor{0.72f, 0.62f, 0.44f, 0.45f};
-        preset.wind_x = 2.4f * scale;
-        preset.wind_z = 0.2f * scale;
+        ApplyWeatherSpec(preset, kDustSpec, scale);
         break;
     case WeatherKind::Fog:
-        preset.emitter.spawn_rate = 18.0f * scale;
-        preset.emitter.life_min = 4.0f;
-        preset.emitter.life_max = 7.5f;
-        preset.emitter.speed_min = 0.15f;
-        preset.emitter.speed_max = 0.45f;
-        preset.emitter.size_start = 1.6f;
-        preset.emitter.size_end = 2.8f;
-        preset.emitter.gravity = Vec3{0.0f, 0.0f, 0.0f};
-        preset.emitter.drag = 0.5f;
-        preset.emitter.start_color = LinearColor{0.76f, 0.80f, 0.84f, 0.18f};
-        preset.emitter.end_color = LinearColor{0.76f, 0.80f, 0.84f, 0.0f};
-        preset.emitter.shape_extents = Vec3{20.0f, 2.0f, 20.0f};
-        preset.fog_density = 0.055f * scale;
-        preset.fog_tint = LinearColor{0.72f, 0.76f, 0.80f, 0.65f};
-        preset.wind_x = 0.35f * scale;
-        preset.wind_z = 0.15f * scale;
+        ApplyWeatherSpec(preset, kFogSpec, scale);
         break;
     }
     return preset;

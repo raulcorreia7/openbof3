@@ -68,7 +68,8 @@ void ExtractAreaSpecs(const sim::PrototypeDb& db, std::vector<CustomAreaSpec>& a
                                        std::vector<ValidationIssue>& issues) {
     const auto code = GetU32(rec, "cell_code");
     if (!code) return true;
-    if (*code > 255u) {
+    constexpr u32 kMaxCellCode = 255u;
+    if (*code > kMaxCellCode) {
         issues.push_back(
             {ValidationSeverity::Error, "custom_area_region", id, "cell_code", "cell_code must be in [0, 255]"});
         return false;
@@ -85,8 +86,9 @@ void ParseRegionHeights(const sim::PrototypeRecord& rec, CustomAreaRegion& regio
     const auto h3 = GetNum(rec, "h3");
     if (h0 || h1 || h2 || h3) {
         const f32 base = region.height.value_or(0.0f);
-        region.corners = std::array<f32, 4>{static_cast<f32>(h0.value_or(base)), static_cast<f32>(h1.value_or(base)),
-                                            static_cast<f32>(h2.value_or(base)), static_cast<f32>(h3.value_or(base))};
+        region.corners = std::array<f32, kCustomAreaCornerCount>{
+            static_cast<f32>(h0.value_or(base)), static_cast<f32>(h1.value_or(base)),
+            static_cast<f32>(h2.value_or(base)), static_cast<f32>(h3.value_or(base))};
     }
 }
 

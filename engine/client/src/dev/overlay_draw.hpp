@@ -11,6 +11,10 @@
 
 namespace client::detail {
 
+inline constexpr core::f32 kMinOverlayLabelHeight = 0.005f;
+inline constexpr core::f32 kMaxOverlayLabelHeight = 0.1f;
+inline constexpr core::u32 kDefaultOverlayLayerSpan = 10u;
+
 inline void PushQuad(sim::RenderFrameOutput& frame, core::f32 x, core::f32 y, core::f32 w, core::f32 h, core::Vec4 rgba,
                      core::u32 layer) {
     sim::RenderQuad2D q{};
@@ -29,7 +33,7 @@ inline void PushLabel(sim::RenderFrameOutput& frame, core::f32 x, core::f32 y, c
     if (text.empty()) return;
     sim::RenderLabel lbl{};
     lbl.x = std::clamp(x, 0.0f, 1.0f);
-    lbl.height = std::clamp(height, 0.005f, 0.1f);
+    lbl.height = std::clamp(height, kMinOverlayLabelHeight, kMaxOverlayLabelHeight);
     lbl.y = std::clamp(y, 0.0f, 1.0f - lbl.height);
     lbl.text = std::move(text);
     lbl.rgba = rgba;
@@ -49,7 +53,8 @@ inline void ReclaimTailInLayerRange(std::vector<Item>& items, core::usize count,
 }
 
 inline void ReclaimOverlay(sim::RenderFrameOutput& frame, bool& lent, core::usize& lent_quad_count,
-                           core::usize& lent_label_count, core::u32 layer_base, core::u32 layer_span = 10u) noexcept {
+                           core::usize& lent_label_count, core::u32 layer_base,
+                           core::u32 layer_span = kDefaultOverlayLayerSpan) noexcept {
     if (!lent) return;
     const core::usize q_count = lent_quad_count;
     const core::usize l_count = lent_label_count;

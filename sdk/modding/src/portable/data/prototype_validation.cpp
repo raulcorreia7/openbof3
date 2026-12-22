@@ -14,7 +14,8 @@ namespace {
 }
 
 [[nodiscard]] bool IsValidIdentifier(StrView id) noexcept {
-    if (id.empty() || id.size() > 128u || id.contains("..")) return false;
+    constexpr usize kMaxIdentifierBytes = 128u;
+    if (id.empty() || id.size() > kMaxIdentifierBytes || id.contains("..")) return false;
     return std::ranges::all_of(id, IsIdentifierChar);
 }
 

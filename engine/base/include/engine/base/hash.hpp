@@ -37,7 +37,7 @@ template <std::integral T, core::usize E>
         const auto value = static_cast<core::u16>(word);
         hash ^= static_cast<core::u8>(value);
         hash *= kFnv1a64Prime;
-        hash ^= static_cast<core::u8>(value >> 8);
+        hash ^= static_cast<core::u8>(value >> kBitsPerByte);
         hash *= kFnv1a64Prime;
     }
     return hash;
@@ -53,8 +53,10 @@ template <std::integral T, core::usize E>
 }
 
 [[nodiscard]] constexpr core::u64 Fnv1a64MixU64(core::u64 hash, core::u64 value) noexcept {
-    for (unsigned i = 0; i < 8u; ++i) {
-        hash ^= static_cast<core::u8>((value >> (i * 8u)) & 0xFFu);
+    constexpr unsigned kByteCount = sizeof(core::u64);
+    constexpr core::u64 kByteMask = 0xFFu;
+    for (unsigned i = 0; i < kByteCount; ++i) {
+        hash ^= static_cast<core::u8>((value >> (i * static_cast<unsigned>(kBitsPerByte))) & kByteMask);
         hash *= kFnv1a64Prime;
     }
     return hash;
@@ -62,19 +64,23 @@ template <std::integral T, core::usize E>
 
 namespace detail {
 
-[[nodiscard]] consteval std::array<core::u32, 256> MakeCrc32Table() noexcept {
-    std::array<core::u32, 256> table{};
-    for (core::u32 i = 0; i < 256u; ++i) {
-        core::u32 c = i;
-        for (unsigned bit = 0; bit < 8u; ++bit) {
-            c = (c & 1u) != 0u ? ((c >> 1u) ^ 0xEDB88320u) : (c >> 1u);
+inline constexpr core::usize kCrc32TableSize = 256u;
+inline constexpr core::u32 kCrc32ReflectedPoly = 0xEDB88320u;
+inline constexpr core::u32 kCrc32ByteMask = 0xFFu;
+
+[[nodiscard]] consteval std::array<core::u32, kCrc32TableSize> MakeCrc32Table() noexcept {
+    std::array<core::u32, kCrc32TableSize> table{};
+    for (core::usize i = 0; i < kCrc32TableSize; ++i) {
+        auto c = static_cast<core::u32>(i);
+        for (unsigned bit = 0; bit < static_cast<unsigned>(kBitsPerByte); ++bit) {
+            c = (c & 1u) != 0u ? ((c >> 1u) ^ kCrc32ReflectedPoly) : (c >> 1u);
         }
         table[i] = c;
     }
     return table;
 }
 
-inline constexpr std::array<core::u32, 256> kCrc32Table = MakeCrc32Table();
+inline constexpr std::array<core::u32, kCrc32TableSize> kCrc32Table = MakeCrc32Table();
 
 } // namespace detail
 
@@ -83,7 +89,8 @@ template <byte_like B, core::usize E>
 [[nodiscard]] constexpr core::u32 Crc32Update(core::u32 previous_crc, std::span<B, E> bytes) noexcept {
     core::u32 crc = ~previous_crc;
     for (const auto b : bytes) {
-        crc = detail::kCrc32Table[(crc ^ detail::Octet(b)) & 0xFFu] ^ (crc >> 8u);
+        crc = detail::kCrc32Table[(crc ^ detail::Octet(b)) & detail::kCrc32ByteMask] ^
+              (crc >> static_cast<unsigned>(kBitsPerByte));
     }
     return ~crc;
 }

@@ -19,7 +19,10 @@ struct RecordContract {
 
 // Wire header is 20 bytes in little-endian order: tag (u32), version (u32),
 // payload length (u64), payload CRC-32 (u32). The CRC covers only the payload.
-inline constexpr core::usize kRecordHeaderSize = 4u + 4u + 8u + 4u;
+inline constexpr core::usize kRecordVersionOffset = sizeof(core::u32);
+inline constexpr core::usize kRecordSizeOffset = kRecordVersionOffset + sizeof(core::u32);
+inline constexpr core::usize kRecordChecksumOffset = kRecordSizeOffset + sizeof(core::u64);
+inline constexpr core::usize kRecordHeaderSize = kRecordChecksumOffset + sizeof(core::u32);
 
 enum class RecordError : core::u8 {
     Truncated,
@@ -45,11 +48,11 @@ inline void AppendRecord(std::vector<core::byte>& out, RecordContract contract, 
 ReadRecord(std::span<const core::byte> bytes, RecordContract contract) noexcept {
     if (bytes.size() < kRecordHeaderSize) return std::unexpected(RecordError::Truncated);
     if (LoadLe<core::u32>(bytes.data()) != contract.tag) return std::unexpected(RecordError::BadTag);
-    if (LoadLe<core::u32>(bytes.data() + 4u) != contract.version) {
+    if (LoadLe<core::u32>(bytes.data() + kRecordVersionOffset) != contract.version) {
         return std::unexpected(RecordError::UnsupportedVersion);
     }
-    const auto payload_size = LoadLe<core::u64>(bytes.data() + 8u);
-    const auto checksum = LoadLe<core::u32>(bytes.data() + 16u);
+    const auto payload_size = LoadLe<core::u64>(bytes.data() + kRecordSizeOffset);
+    const auto checksum = LoadLe<core::u32>(bytes.data() + kRecordChecksumOffset);
     const auto payload = bytes.subspan(kRecordHeaderSize);
     if (payload_size != static_cast<core::u64>(payload.size())) {
         return std::unexpected(RecordError::SizeMismatch);
