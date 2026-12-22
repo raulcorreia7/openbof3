@@ -128,3 +128,16 @@ emi+etc+game+00/engine+actor+motion+actor_reset_motion.c
 emi+etc+game+00/engine+actor+motion+actor_route_wait.c
 exe+slus_004_22/engine+state+progress+game_is_scenario_at_most.c
 exe+slus_004_22/engine+state+progress+game_script_vars.c
+exe+slus_004_22/engine+sys+flags+flags.c
+exe+slus_004_22/engine+sys+boot+sys_copy_bytes.c
+exe+slus_004_22/engine+sys+boot+sys_copy_string.c
+exe+slus_004_22/engine+sys+math+math_swap_vectors.c
+emi+etc+game+00/engine+sys+math+math_vector.c
+exe+slus_004_22/engine+emi+loader+emi_do_nothing.c
+exe+slus_004_22/engine+ui+message+ui_message_choice_idle.c
+emi+etc+game+00/engine+area+map+area_skip_setup_branch.c
+emi+etc+game+00/engine+area+map+area_setup_skip_chain.c
+emi+etc+game+00/engine+area+map+area_skip_setup_chain_body.c
+emi+etc+game+00/engine+area+map+area_run_setup_chain_body.c
+emi+etc+game+00/engine+area+map+area_skip_setup_if_chain.c
+emi+etc+game+00/engine+state+mode+game_read_command.c
