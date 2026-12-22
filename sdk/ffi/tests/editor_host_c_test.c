@@ -10,6 +10,7 @@
 #endif
 
 static int report_failure(const char* file, int line, const char* expr) {
+    /* NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling) */
     (void)fprintf(stderr, "FAIL %s:%d: %s\n", file, line, expr);
     return 1;
 }
@@ -21,9 +22,17 @@ static int report_failure(const char* file, int line, const char* expr) {
         }                                                                                                              \
     } while (0)
 
+#define CHECK_CLEANUP(expr)                                                                                            \
+    do {                                                                                                               \
+        if (!(expr)) {                                                                                                 \
+            rc = report_failure(__FILE__, __LINE__, #expr);                                                            \
+            goto cleanup;                                                                                              \
+        }                                                                                                              \
+    } while (0)
+
 static openbof_editor_config_t make_default_config(uint32_t w, uint32_t h, const char* module_path) {
     openbof_editor_config_t cfg;
-    memset(&cfg, 0, sizeof(cfg));
+    memset(&cfg, 0, sizeof(cfg)); /* NOLINT(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling) */
     cfg.abi_version = OPENBOF_EDITOR_ABI_VERSION;
     cfg.struct_size = (uint32_t)sizeof(cfg);
     cfg.width = w;
@@ -206,41 +215,49 @@ static int test_dynamic_module_render_input_and_reload(void) {
     const size_t rgba_size = (size_t)w * (size_t)h * 4U;
     uint8_t* frame_a = (uint8_t*)calloc(rgba_size, 1U);
     uint8_t* frame_b = (uint8_t*)calloc(rgba_size, 1U);
-    CHECK(frame_a != NULL && frame_b != NULL);
+    if (frame_a == NULL || frame_b == NULL) {
+        free(frame_a);
+        free(frame_b);
+        openbof_editor_destroy(host);
+        return report_failure(__FILE__, __LINE__, "frame_a != NULL && frame_b != NULL");
+    }
 
-    CHECK(openbof_editor_render_rgba(host, frame_a, rgba_size - 1U, &w, &h) == OPENBOF_EDITOR_STATUS_BUFFER_TOO_SMALL);
-    CHECK(openbof_editor_render_rgba(host, frame_a, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
+    int rc = 0;
+    CHECK_CLEANUP(openbof_editor_render_rgba(host, frame_a, rgba_size - 1U, &w, &h) ==
+                  OPENBOF_EDITOR_STATUS_BUFFER_TOO_SMALL);
+    CHECK_CLEANUP(openbof_editor_render_rgba(host, frame_a, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
 
     /* Quad at (0.25..0.5, 0.25..0.5) => pixel (20, 20) should be green-ish (51, 204, 102, 255). */
     const size_t p_inside = ((size_t)20U * 64U + 20U) * 4U;
     const size_t p_outside = ((size_t)2U * 64U + 2U) * 4U;
-    CHECK(frame_a[p_inside + 1U] > frame_a[p_outside + 1U]);
-    CHECK(frame_a[p_inside + 3U] == 255U);
+    CHECK_CLEANUP(frame_a[p_inside + 1U] > frame_a[p_outside + 1U]);
+    CHECK_CLEANUP(frame_a[p_inside + 3U] == 255U);
 
     /* Enter PLAYING, inject RIGHT input, tick, and confirm rendered pixels changed. */
-    CHECK(openbof_editor_set_mode(host, OPENBOF_EDITOR_MODE_PLAYING) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(openbof_editor_set_mode(host, OPENBOF_EDITOR_MODE_PLAYING) == OPENBOF_EDITOR_STATUS_OK);
     const openbof_editor_input_t move_right = {UINT32_C(1) << 3U, 0U, 0.0f, 0.0f};
-    CHECK(openbof_editor_set_input(host, &move_right) == OPENBOF_EDITOR_STATUS_OK);
-    CHECK(openbof_editor_tick(host, 1.0 / 60.0) == OPENBOF_EDITOR_STATUS_OK);
-    CHECK(openbof_editor_render_rgba(host, frame_b, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
-    CHECK(memcmp(frame_a, frame_b, rgba_size) != 0);
+    CHECK_CLEANUP(openbof_editor_set_input(host, &move_right) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(openbof_editor_tick(host, 1.0 / 60.0) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(openbof_editor_render_rgba(host, frame_b, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(memcmp(frame_a, frame_b, rgba_size) != 0);
 
     /* Verify NaN input is rejected. */
     const openbof_editor_input_t bad_input = {0U, 0U, (float)NAN, 0.0f};
-    CHECK(openbof_editor_set_input(host, &bad_input) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK_CLEANUP(openbof_editor_set_input(host, &bad_input) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
 
     /* Hot-reload all including dynamic game module. */
-    CHECK(openbof_editor_hot_reload(host, OPENBOF_EDITOR_RELOAD_ALL) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(openbof_editor_hot_reload(host, OPENBOF_EDITOR_RELOAD_ALL) == OPENBOF_EDITOR_STATUS_OK);
     openbof_editor_metrics_t metrics;
-    CHECK(openbof_editor_poll_metrics(host, &metrics) == OPENBOF_EDITOR_STATUS_OK);
-    CHECK(metrics.hot_reload_count == 4U);
-    CHECK(metrics.game_reload_generation >= 1U);
-    CHECK(metrics.memory_bytes > 0U);
+    CHECK_CLEANUP(openbof_editor_poll_metrics(host, &metrics) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(metrics.hot_reload_count == 4U);
+    CHECK_CLEANUP(metrics.game_reload_generation >= 1U);
+    CHECK_CLEANUP(metrics.memory_bytes > 0U);
 
+cleanup:
     free(frame_b);
     free(frame_a);
     openbof_editor_destroy(host);
-    return 0;
+    return rc;
 }
 
 int main(void) {

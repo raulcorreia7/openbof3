@@ -15,7 +15,7 @@ if(UNIX AND NOT APPLE)
 	add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
 set(BASE_BUILD_PLATFORM ON)
-add_subdirectory(../../../engine/base base EXCLUDE_FROM_ALL)
+add_subdirectory(../../../engine/base engine_base EXCLUDE_FROM_ALL)
 
 find_package(Git REQUIRED)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)

@@ -193,7 +193,7 @@ inline i32 count_fairy_jobs_for_room(const u8* jobs, i32 room_id) noexcept {
     i32 total = 0;
     for (usize i = 0; i < kFairyJobCount; ++i) {
         const u8* entry = jobs + i * kFairyJobStride;
-        if (entry[0] != 0u && static_cast<i32>(entry[1]) == room_id) {
+        if (entry[0] != 0u && std::cmp_equal(entry[1], room_id)) {
             ++total;
         }
     }

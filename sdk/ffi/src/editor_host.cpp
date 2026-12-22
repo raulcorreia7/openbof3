@@ -41,7 +41,6 @@ using client::make_polling_file_watcher;
 using client::parse_dev_inspector_tab;
 using core::AssetStore;
 using core::JobSystem;
-using core::LogLevel;
 using core::RNGHub;
 using core::Str;
 using core::StrID;
