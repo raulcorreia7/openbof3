@@ -15,6 +15,8 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/world/prefab.cpp
 	src/events/events.cpp
 	src/rules/scheduler.cpp
+	src/rules/scaling_math.cpp
+	src/rules/rng_modes.cpp
 	src/snapshot/snapshot.cpp
 	src/snapshot/snapshot_binary.cpp
 	src/snapshot/snapshot_json.cpp
@@ -70,6 +72,8 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/events.hpp
 		include/engine/sim/event_bus.hpp
 		include/engine/sim/scheduler.hpp
+		include/engine/sim/scaling_math.hpp
+		include/engine/sim/rng_modes.hpp
 		include/engine/sim/snapshot.hpp
 		include/engine/sim/mod_data.hpp
 		include/engine/sim/mod_options.hpp
@@ -174,6 +178,7 @@ if(BUILD_TESTING)
 	add_doctest_source(engine_sim_tests engine_sim_mod_profile tests/mod_profile_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_luau_fields tests/luau_fields_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_rule_pipeline tests/rule_pipeline_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_scaling_math tests/scaling_math_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_system_layers tests/system_layers_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_luau_system_override tests/luau_system_override_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
