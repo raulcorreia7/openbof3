@@ -47,6 +47,25 @@ std::string_view strip_version(std::string_view name) {
     return name;
 }
 
+bool is_invalid_component_char(char c) {
+    return is_forbidden(c) || c == ';';
+}
+
+std::expected<void, path_error> append_component(std::string_view component, bool strip, std::string& result) {
+    if (component == "..") return std::unexpected(path_error::traversal);
+    if (strip) {
+        component = strip_version(component);
+        if (component.empty() || component == "." || component == "..") return std::unexpected(path_error::empty);
+    }
+    if (std::ranges::any_of(component, is_invalid_component_char))
+        return std::unexpected(path_error::invalid_character);
+    if (component.size() > max_component_size) return std::unexpected(path_error::too_long);
+
+    if (!result.empty()) result += '/';
+    std::ranges::transform(component, std::back_inserter(result), fold_case);
+    return {};
+}
+
 std::expected<std::string, path_error> normalize(std::string_view path, bool directory) {
     if (path.size() > max_path_size) return std::unexpected(path_error::too_long);
     if ((!path.empty() && is_separator(path.front())) || is_drive(path)) return std::unexpected(path_error::absolute);
@@ -55,22 +74,11 @@ std::expected<std::string, path_error> normalize(std::string_view path, bool dir
     result.reserve(path.size());
     while (!path.empty()) {
         const auto end = std::ranges::find_if(path, is_separator) - path.begin();
-        auto component = path.substr(0, static_cast<usize>(end));
+        const auto component = path.substr(0, static_cast<usize>(end));
         path.remove_prefix(std::min(path.size(), static_cast<usize>(end) + 1));
-        const bool last = only_dots(path);
-
         if (component.empty() || component == ".") continue;
-        if (component == "..") return std::unexpected(path_error::traversal);
-        if (!directory && last) {
-            component = strip_version(component);
-            if (component.empty() || component == "." || component == "..") return std::unexpected(path_error::empty);
-        }
-        if (std::ranges::any_of(component, [](char c) { return is_forbidden(c) || c == ';'; }))
-            return std::unexpected(path_error::invalid_character);
-        if (component.size() > max_component_size) return std::unexpected(path_error::too_long);
-
-        if (!result.empty()) result += '/';
-        std::ranges::transform(component, std::back_inserter(result), fold_case);
+        if (const auto ok = append_component(component, !directory && only_dots(path), result); !ok)
+            return std::unexpected(ok.error());
     }
     if (!directory && result.empty()) return std::unexpected(path_error::empty);
     return result;

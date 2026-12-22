@@ -55,6 +55,34 @@ private:
     std::unique_ptr<byte_source> source_;
 };
 
+template <class Slot>
+std::expected<void, vfs_error> merge_level_entries(const std::vector<const Slot*>& directories,
+                                                   const std::string& canonical, std::vector<dir_entry>& merged) {
+    std::vector<dir_entry> level_entries;
+    for (const Slot* holder : directories) {
+        const auto entries = holder->provider->list(canonical);
+        if (!entries && entries.error() == vfs_error::not_found) continue;
+        if (!entries) return std::unexpected(entries.error());
+        level_entries.insert(level_entries.end(), entries->begin(), entries->end());
+    }
+    // Names a higher level already decided are hidden here, conflicts included.
+    std::erase_if(level_entries, [&](const dir_entry& entry) {
+        return std::ranges::binary_search(merged, entry.name, {}, &dir_entry::name);
+    });
+    std::ranges::sort(level_entries);
+    const auto [first, last] = std::ranges::unique(level_entries);
+    level_entries.erase(first, last);
+    const auto same_name = [](const dir_entry& a, const dir_entry& b) { return a.name == b.name; };
+    if (std::ranges::adjacent_find(level_entries, same_name) != level_entries.end())
+        return std::unexpected(vfs_error::ambiguous);
+
+    for (auto& entry : level_entries) {
+        const auto at = std::ranges::lower_bound(merged, entry.name, {}, &dir_entry::name);
+        if (at == merged.end() || at->name != entry.name) merged.insert(at, std::move(entry));
+    }
+    return {};
+}
+
 } // namespace
 
 vfs::mount_id vfs::insert(std::shared_ptr<const mount> provider, i64 priority) {
@@ -188,33 +216,10 @@ std::expected<std::vector<dir_entry>, vfs_error> vfs::list(std::string_view dire
             return false;
         }
         decided = true;
-
-        std::vector<dir_entry> level_entries;
-        for (const slot* holder : level.directories) {
-            const auto entries = holder->provider->list(*canonical);
-            if (!entries && entries.error() == vfs_error::not_found) continue;
-            if (!entries) {
-                failure = std::unexpected(entries.error());
-                return false;
-            }
-            level_entries.insert(level_entries.end(), entries->begin(), entries->end());
-        }
-        // Names a higher level already decided are hidden here, conflicts included.
-        std::erase_if(level_entries, [&](const dir_entry& entry) {
-            return std::ranges::binary_search(merged, entry.name, {}, &dir_entry::name);
-        });
-        std::ranges::sort(level_entries);
-        const auto [first, last] = std::ranges::unique(level_entries);
-        level_entries.erase(first, last);
-        const auto same_name = [](const dir_entry& a, const dir_entry& b) { return a.name == b.name; };
-        if (std::ranges::adjacent_find(level_entries, same_name) != level_entries.end()) {
-            failure = std::unexpected(vfs_error::ambiguous);
+        const auto merged_level = merge_level_entries(level.directories, *canonical, merged);
+        if (!merged_level) {
+            failure = std::unexpected(merged_level.error());
             return false;
-        }
-
-        for (auto& entry : level_entries) {
-            const auto at = std::ranges::lower_bound(merged, entry.name, {}, &dir_entry::name);
-            if (at == merged.end() || at->name != entry.name) merged.insert(at, std::move(entry));
         }
         return true;
     });

@@ -36,6 +36,31 @@ constexpr bool is_ascii_alnum(char ch) noexcept {
     return is_ascii_alpha(ch) || is_ascii_digit(ch);
 }
 
+bool decode_utf8_lead(u8 lead, usize& extra, u32& codepoint) noexcept {
+    if (lead >= 0xC2u && lead <= 0xDFu) {
+        extra = 1;
+        codepoint = static_cast<u32>(lead & 0x1Fu);
+        return true;
+    }
+    if (lead >= 0xE0u && lead <= 0xEFu) {
+        extra = 2;
+        codepoint = static_cast<u32>(lead & 0x0Fu);
+        return true;
+    }
+    if (lead >= 0xF0u && lead <= 0xF4u) {
+        extra = 3;
+        codepoint = static_cast<u32>(lead & 0x07u);
+        return true;
+    }
+    return false;
+}
+
+bool valid_utf8_codepoint(usize extra, u32 codepoint) noexcept {
+    if (extra == 2u) return codepoint >= 0x800u && (codepoint < 0xD800u || codepoint > 0xDFFFu);
+    if (extra == 3u) return codepoint >= 0x10000u && codepoint <= 0x10FFFFu;
+    return true;
+}
+
 bool valid_utf8(ByteSpan raw) noexcept {
     if (raw.empty()) return true;
     const auto* data = reinterpret_cast<const u8*>(raw.data());
@@ -47,33 +72,15 @@ bool valid_utf8(ByteSpan raw) noexcept {
             ++i;
             continue;
         }
-
         usize extra = 0;
         u32 codepoint = 0;
-        if (lead >= 0xC2u && lead <= 0xDFu) {
-            extra = 1;
-            codepoint = static_cast<u32>(lead & 0x1Fu);
-        } else if (lead >= 0xE0u && lead <= 0xEFu) {
-            extra = 2;
-            codepoint = static_cast<u32>(lead & 0x0Fu);
-        } else if (lead >= 0xF0u && lead <= 0xF4u) {
-            extra = 3;
-            codepoint = static_cast<u32>(lead & 0x07u);
-        } else {
-            return false;
-        }
-
-        if (extra > size - i - 1u) return false;
+        if (!decode_utf8_lead(lead, extra, codepoint) || extra > size - i - 1u) return false;
         for (usize j = 1; j <= extra; ++j) {
             const u8 next = data[i + j];
             if ((next & 0xC0u) != 0x80u) return false;
             codepoint = (codepoint << 6u) | static_cast<u32>(next & 0x3Fu);
         }
-
-        if (extra == 2u && (codepoint < 0x800u || (codepoint >= 0xD800u && codepoint <= 0xDFFFu))) {
-            return false;
-        }
-        if (extra == 3u && (codepoint < 0x10000u || codepoint > 0x10FFFFu)) return false;
+        if (!valid_utf8_codepoint(extra, codepoint)) return false;
         i += extra + 1u;
     }
     return true;
@@ -100,43 +107,45 @@ void append_utf8(Str& out, u32 codepoint) {
     }
 }
 
+int entity_digit_value(char ch, bool hex) noexcept {
+    if (ch >= '0' && ch <= '9') return ch - '0';
+    if (!hex) return -1;
+    if (ch >= 'a' && ch <= 'f') return ch - 'a' + 10;
+    if (ch >= 'A' && ch <= 'F') return ch - 'A' + 10;
+    return -1;
+}
+
+bool decode_numeric_entity(StrView entity, Str& out) {
+    const bool hex = entity[2] == 'x' || entity[2] == 'X';
+    const usize first = hex ? 3u : 2u;
+    const u32 base = hex ? 16u : 10u;
+    u32 codepoint = 0u;
+    bool any = false;
+    bool overflow = false;
+    usize i = first;
+    for (; i < entity.size() && entity[i] != ';'; ++i) {
+        const int digit = entity_digit_value(entity[i], hex);
+        if (digit < 0) {
+            overflow = true;
+            break;
+        }
+        any = true;
+        if (codepoint > 0x10FFFFu / base) {
+            overflow = true;
+        } else {
+            codepoint = codepoint * base + static_cast<u32>(digit);
+            if (codepoint > 0x10FFFFu) overflow = true;
+        }
+    }
+    if (i + 1u != entity.size() || entity[i] != ';' || !any) return false;
+    append_utf8(out, overflow ? 0xFFFDu : codepoint);
+    return true;
+}
+
 Str decode_entity(StrView entity) {
     Str out;
     if (entity.size() >= 4u && entity[0] == '&' && entity[1] == '#') {
-        const bool hex = entity[2] == 'x' || entity[2] == 'X';
-        const usize first = hex ? 3u : 2u;
-        u32 codepoint = 0u;
-        bool any = false;
-        bool overflow = false;
-        usize i = first;
-        for (; i < entity.size(); ++i) {
-            const char ch = entity[i];
-            if (ch == ';') break;
-            int digit = -1;
-            if (ch >= '0' && ch <= '9') {
-                digit = ch - '0';
-            } else if (hex && ch >= 'a' && ch <= 'f') {
-                digit = ch - 'a' + 10;
-            } else if (hex && ch >= 'A' && ch <= 'F') {
-                digit = ch - 'A' + 10;
-            }
-            if (digit < 0) {
-                overflow = true;
-                break;
-            }
-            any = true;
-            const u32 base = hex ? 16u : 10u;
-            if (codepoint > 0x10FFFFu / base) {
-                overflow = true;
-            } else {
-                codepoint = codepoint * base + static_cast<u32>(digit);
-                if (codepoint > 0x10FFFFu) overflow = true;
-            }
-        }
-        if (i + 1u == entity.size() && entity[i] == ';' && any) {
-            append_utf8(out, overflow ? 0xFFFDu : codepoint);
-            return out;
-        }
+        if (decode_numeric_entity(entity, out)) return out;
         out.assign(entity);
         return out;
     }
@@ -184,38 +193,49 @@ Str decode_attribute(const MD_ATTRIBUTE& attr) {
     return out;
 }
 
-bool is_safe_url(StrView url) noexcept {
-    while (!url.empty() && is_ascii_ws(url.front())) url.remove_prefix(1u);
-    while (!url.empty() && is_ascii_ws(url.back())) url.remove_suffix(1u);
-    if (url.empty()) return true;
+StrView trim_ascii_view(StrView value) noexcept {
+    while (!value.empty() && is_ascii_ws(value.front())) value.remove_prefix(1u);
+    while (!value.empty() && is_ascii_ws(value.back())) value.remove_suffix(1u);
+    return value;
+}
 
-    for (const char ch : url) {
-        const auto byte = static_cast<unsigned char>(ch);
-        if (byte < 0x20u || byte == 0x7Fu) return false;
+bool has_ascii_control(StrView value) noexcept {
+    return std::ranges::any_of(value, [](char ch) noexcept {
+        const auto b = static_cast<unsigned char>(ch);
+        return b < 0x20u || b == 0x7Fu;
+    });
+}
+
+bool equals_ascii_ci(StrView value, StrView lower_literal) noexcept {
+    if (value.size() != lower_literal.size()) return false;
+    for (usize i = 0; i < value.size(); ++i) {
+        char ch = value[i];
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+        if (ch != lower_literal[i]) return false;
     }
+    return true;
+}
+
+bool is_allowed_url_scheme(StrView scheme) noexcept {
+    if (scheme.empty() || !is_ascii_alpha(scheme.front())) return false;
+    for (const char ch : scheme) {
+        if (!is_ascii_alnum(ch) && ch != '+' && ch != '-' && ch != '.') return false;
+    }
+    return equals_ascii_ci(scheme, "http") || equals_ascii_ci(scheme, "https") || equals_ascii_ci(scheme, "mailto") ||
+           equals_ascii_ci(scheme, "tel");
+}
+
+bool is_safe_url(StrView url) noexcept {
+    url = trim_ascii_view(url);
+    if (url.empty()) return true;
+    if (has_ascii_control(url)) return false;
 
     const usize colon = url.find(':');
     if (colon == StrView::npos) return true;
     const usize delimiter = url.find_first_of("/?#");
     if (delimiter != StrView::npos && delimiter < colon) return true;
 
-    const StrView scheme = url.substr(0u, colon);
-    if (scheme.empty() || !is_ascii_alpha(scheme.front())) return false;
-    for (const char ch : scheme) {
-        if (!is_ascii_alnum(ch) && ch != '+' && ch != '-' && ch != '.') return false;
-    }
-
-    auto equals_ci = [](StrView value, StrView lower_literal) noexcept {
-        if (value.size() != lower_literal.size()) return false;
-        for (usize i = 0; i < value.size(); ++i) {
-            char ch = value[i];
-            if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-            if (ch != lower_literal[i]) return false;
-        }
-        return true;
-    };
-    return equals_ci(scheme, "http") || equals_ci(scheme, "https") || equals_ci(scheme, "mailto") ||
-           equals_ci(scheme, "tel");
+    return is_allowed_url_scheme(url.substr(0u, colon));
 }
 
 void trim_ascii_in_place(Str& value) {
@@ -551,71 +571,151 @@ unsigned parser_flags(MarkdownFlavor flavor) noexcept {
     return flags;
 }
 
+StrView static_block_open_tag(MD_BLOCKTYPE type) noexcept {
+    switch (type) {
+    case MD_BLOCK_QUOTE:
+        return "<blockquote>\n";
+    case MD_BLOCK_UL:
+        return "<ul>\n";
+    case MD_BLOCK_HR:
+        return "<hr>\n";
+    case MD_BLOCK_P:
+        return "<p>";
+    case MD_BLOCK_TABLE:
+        return "<table>\n";
+    case MD_BLOCK_THEAD:
+        return "<thead>\n";
+    case MD_BLOCK_TBODY:
+        return "<tbody>\n";
+    case MD_BLOCK_TR:
+        return "<tr>\n";
+    default:
+        return {};
+    }
+}
+
+struct BlockCloseSpec {
+    StrView tag;
+    u8 text_break = 0;
+};
+
+BlockCloseSpec static_block_close_spec(MD_BLOCKTYPE type) noexcept {
+    switch (type) {
+    case MD_BLOCK_QUOTE:
+        return {"</blockquote>\n", 2u};
+    case MD_BLOCK_UL:
+        return {"</ul>\n", 2u};
+    case MD_BLOCK_OL:
+        return {"</ol>\n", 2u};
+    case MD_BLOCK_LI:
+        return {"</li>\n", 1u};
+    case MD_BLOCK_HR:
+    case MD_BLOCK_HTML:
+        return {{}, 2u};
+    case MD_BLOCK_CODE:
+        return {"</code></pre>\n", 2u};
+    case MD_BLOCK_P:
+        return {"</p>\n", 2u};
+    case MD_BLOCK_TABLE:
+        return {"</table>\n", 2u};
+    case MD_BLOCK_THEAD:
+        return {"</thead>\n", 0u};
+    case MD_BLOCK_TBODY:
+        return {"</tbody>\n", 0u};
+    case MD_BLOCK_TR:
+        return {"</tr>\n", 1u};
+    case MD_BLOCK_TH:
+        return {"</th>\n", 1u};
+    case MD_BLOCK_TD:
+        return {"</td>\n", 1u};
+    default:
+        return {};
+    }
+}
+
+StrView static_span_open_tag(MD_SPANTYPE type) noexcept {
+    switch (type) {
+    case MD_SPAN_EM:
+        return "<em>";
+    case MD_SPAN_STRONG:
+        return "<strong>";
+    case MD_SPAN_CODE:
+    case MD_SPAN_LATEXMATH:
+    case MD_SPAN_LATEXMATH_DISPLAY:
+        return "<code>";
+    case MD_SPAN_DEL:
+        return "<del>";
+    case MD_SPAN_U:
+        return "<u>";
+    default:
+        return {};
+    }
+}
+
+StrView static_span_close_tag(MD_SPANTYPE type) noexcept {
+    switch (type) {
+    case MD_SPAN_EM:
+        return "</em>";
+    case MD_SPAN_STRONG:
+        return "</strong>";
+    case MD_SPAN_CODE:
+    case MD_SPAN_LATEXMATH:
+    case MD_SPAN_LATEXMATH_DISPLAY:
+        return "</code>";
+    case MD_SPAN_DEL:
+        return "</del>";
+    case MD_SPAN_U:
+        return "</u>";
+    default:
+        return {};
+    }
+}
+
+bool enter_ordered_list(RenderState& st, const MD_BLOCK_OL_DETAIL* ol) {
+    if (ol == nullptr || ol->start == 1u) return append_literal(st, st.doc.html, "<ol>\n");
+    return append_literal(st, st.doc.html, "<ol start=\"") && append_decimal(st, ol->start) &&
+           append_literal(st, st.doc.html, "\">\n");
+}
+
+bool enter_heading(RenderState& st, const MD_BLOCK_H_DETAIL* h) {
+    const u32 raw_level = h != nullptr ? h->level : 1u;
+    const u8 level = static_cast<u8>(std::clamp(raw_level, 1u, 6u));
+    st.in_heading = true;
+    st.heading_level = level;
+    st.heading_text.clear();
+    return append_level_tag(st, "<h", level, ">");
+}
+
+bool leave_heading(RenderState& st) {
+    if (!st.in_heading) return true;
+    if (!append_level_tag(st, "</h", st.heading_level, ">\n")) return false;
+    trim_ascii_in_place(st.heading_text);
+    st.doc.headings.push_back(MarkdownHeading{st.heading_level, std::move(st.heading_text)});
+    st.heading_text.clear();
+    st.in_heading = false;
+    st.heading_level = 0u;
+    request_text_break(st, 2u);
+    return true;
+}
+
 int on_enter_block(MD_BLOCKTYPE type, void* detail, void* userdata) {
     auto& st = *static_cast<RenderState*>(userdata);
     if (st.failed) return 1;
     if (type != MD_BLOCK_DOC && !enter_block_scope(st)) return 1;
 
     bool ok = true;
-    switch (type) {
-    case MD_BLOCK_DOC:
-        break;
-    case MD_BLOCK_QUOTE:
-        ok = append_literal(st, st.doc.html, "<blockquote>\n");
-        break;
-    case MD_BLOCK_UL:
-        ok = append_literal(st, st.doc.html, "<ul>\n");
-        break;
-    case MD_BLOCK_OL: {
-        const auto* ol = static_cast<const MD_BLOCK_OL_DETAIL*>(detail);
-        if (ol == nullptr || ol->start == 1u) {
-            ok = append_literal(st, st.doc.html, "<ol>\n");
-        } else {
-            ok = append_literal(st, st.doc.html, "<ol start=\"") && append_decimal(st, ol->start) &&
-                 append_literal(st, st.doc.html, "\">\n");
-        }
-        break;
-    }
-    case MD_BLOCK_LI:
+    if (const StrView tag = static_block_open_tag(type); !tag.empty()) {
+        ok = append_literal(st, st.doc.html, tag);
+    } else if (type == MD_BLOCK_OL) {
+        ok = enter_ordered_list(st, static_cast<const MD_BLOCK_OL_DETAIL*>(detail));
+    } else if (type == MD_BLOCK_LI) {
         ok = enter_list_item(st, static_cast<const MD_BLOCK_LI_DETAIL*>(detail));
-        break;
-    case MD_BLOCK_HR:
-        ok = append_literal(st, st.doc.html, "<hr>\n");
-        break;
-    case MD_BLOCK_H: {
-        const auto* h = static_cast<const MD_BLOCK_H_DETAIL*>(detail);
-        const u32 raw_level = h != nullptr ? h->level : 1u;
-        const u8 level = static_cast<u8>(std::clamp(raw_level, 1u, 6u));
-        st.in_heading = true;
-        st.heading_level = level;
-        st.heading_text.clear();
-        ok = append_level_tag(st, "<h", level, ">");
-        break;
-    }
-    case MD_BLOCK_CODE:
+    } else if (type == MD_BLOCK_H) {
+        ok = enter_heading(st, static_cast<const MD_BLOCK_H_DETAIL*>(detail));
+    } else if (type == MD_BLOCK_CODE) {
         ok = enter_code_block(st, static_cast<const MD_BLOCK_CODE_DETAIL*>(detail));
-        break;
-    case MD_BLOCK_HTML:
-        break;
-    case MD_BLOCK_P:
-        ok = append_literal(st, st.doc.html, "<p>");
-        break;
-    case MD_BLOCK_TABLE:
-        ok = append_literal(st, st.doc.html, "<table>\n");
-        break;
-    case MD_BLOCK_THEAD:
-        ok = append_literal(st, st.doc.html, "<thead>\n");
-        break;
-    case MD_BLOCK_TBODY:
-        ok = append_literal(st, st.doc.html, "<tbody>\n");
-        break;
-    case MD_BLOCK_TR:
-        ok = append_literal(st, st.doc.html, "<tr>\n");
-        break;
-    case MD_BLOCK_TH:
-    case MD_BLOCK_TD:
+    } else if (type == MD_BLOCK_TH || type == MD_BLOCK_TD) {
         ok = enter_table_cell(st, type, static_cast<const MD_BLOCK_TD_DETAIL*>(detail));
-        break;
     }
     return ok && !st.failed ? 0 : 1;
 }
@@ -625,74 +725,12 @@ int on_leave_block(MD_BLOCKTYPE type, void*, void* userdata) {
     if (st.failed) return 1;
 
     bool ok = true;
-    switch (type) {
-    case MD_BLOCK_DOC:
-        break;
-    case MD_BLOCK_QUOTE:
-        ok = append_literal(st, st.doc.html, "</blockquote>\n");
-        request_text_break(st, 2u);
-        break;
-    case MD_BLOCK_UL:
-        ok = append_literal(st, st.doc.html, "</ul>\n");
-        request_text_break(st, 2u);
-        break;
-    case MD_BLOCK_OL:
-        ok = append_literal(st, st.doc.html, "</ol>\n");
-        request_text_break(st, 2u);
-        break;
-    case MD_BLOCK_LI:
-        ok = append_literal(st, st.doc.html, "</li>\n");
-        request_text_break(st, 1u);
-        break;
-    case MD_BLOCK_HR:
-        request_text_break(st, 2u);
-        break;
-    case MD_BLOCK_H:
-        if (st.in_heading) {
-            ok = append_level_tag(st, "</h", st.heading_level, ">\n");
-            if (ok) {
-                trim_ascii_in_place(st.heading_text);
-                st.doc.headings.push_back(MarkdownHeading{st.heading_level, std::move(st.heading_text)});
-                st.heading_text.clear();
-                st.in_heading = false;
-                st.heading_level = 0u;
-                request_text_break(st, 2u);
-            }
-        }
-        break;
-    case MD_BLOCK_CODE:
-        ok = append_literal(st, st.doc.html, "</code></pre>\n");
-        request_text_break(st, 2u);
-        break;
-    case MD_BLOCK_HTML:
-        request_text_break(st, 2u);
-        break;
-    case MD_BLOCK_P:
-        ok = append_literal(st, st.doc.html, "</p>\n");
-        request_text_break(st, 2u);
-        break;
-    case MD_BLOCK_TABLE:
-        ok = append_literal(st, st.doc.html, "</table>\n");
-        request_text_break(st, 2u);
-        break;
-    case MD_BLOCK_THEAD:
-        ok = append_literal(st, st.doc.html, "</thead>\n");
-        break;
-    case MD_BLOCK_TBODY:
-        ok = append_literal(st, st.doc.html, "</tbody>\n");
-        break;
-    case MD_BLOCK_TR:
-        ok = append_literal(st, st.doc.html, "</tr>\n");
-        request_text_break(st, 1u);
-        break;
-    case MD_BLOCK_TH:
-        ok = append_literal(st, st.doc.html, "</th>\n");
-        request_text_break(st, 1u);
-        break;
-    case MD_BLOCK_TD:
-        ok = append_literal(st, st.doc.html, "</td>\n");
-        request_text_break(st, 1u);
-        break;
+    if (type == MD_BLOCK_H) {
+        ok = leave_heading(st);
+    } else {
+        const BlockCloseSpec spec = static_block_close_spec(type);
+        if (!spec.tag.empty()) ok = append_literal(st, st.doc.html, spec.tag);
+        if (spec.text_break > 0u) request_text_break(st, spec.text_break);
     }
 
     if (type != MD_BLOCK_DOC && st.depth > 0u) --st.depth;
@@ -705,34 +743,12 @@ int on_enter_span(MD_SPANTYPE type, void* detail, void* userdata) {
     if (!enter_span_scope(st)) return 1;
 
     bool ok = true;
-    switch (type) {
-    case MD_SPAN_EM:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "<em>");
-        break;
-    case MD_SPAN_STRONG:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "<strong>");
-        break;
-    case MD_SPAN_A:
+    if (type == MD_SPAN_A) {
         ok = enter_link(st, static_cast<const MD_SPAN_A_DETAIL*>(detail));
-        break;
-    case MD_SPAN_IMG:
+    } else if (type == MD_SPAN_IMG) {
         ok = enter_image(st, static_cast<const MD_SPAN_IMG_DETAIL*>(detail));
-        break;
-    case MD_SPAN_CODE:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "<code>");
-        break;
-    case MD_SPAN_DEL:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "<del>");
-        break;
-    case MD_SPAN_U:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "<u>");
-        break;
-    case MD_SPAN_LATEXMATH:
-    case MD_SPAN_LATEXMATH_DISPLAY:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "<code>");
-        break;
-    case MD_SPAN_WIKILINK:
-        break;
+    } else if (st.images.empty()) {
+        if (const StrView tag = static_span_open_tag(type); !tag.empty()) ok = append_literal(st, st.doc.html, tag);
     }
     return ok && !st.failed ? 0 : 1;
 }
@@ -742,34 +758,12 @@ int on_leave_span(MD_SPANTYPE type, void*, void* userdata) {
     if (st.failed) return 1;
 
     bool ok = true;
-    switch (type) {
-    case MD_SPAN_EM:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "</em>");
-        break;
-    case MD_SPAN_STRONG:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "</strong>");
-        break;
-    case MD_SPAN_A:
+    if (type == MD_SPAN_A) {
         ok = leave_link(st);
-        break;
-    case MD_SPAN_IMG:
+    } else if (type == MD_SPAN_IMG) {
         ok = leave_image(st);
-        break;
-    case MD_SPAN_CODE:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "</code>");
-        break;
-    case MD_SPAN_DEL:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "</del>");
-        break;
-    case MD_SPAN_U:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "</u>");
-        break;
-    case MD_SPAN_LATEXMATH:
-    case MD_SPAN_LATEXMATH_DISPLAY:
-        if (st.images.empty()) ok = append_literal(st, st.doc.html, "</code>");
-        break;
-    case MD_SPAN_WIKILINK:
-        break;
+    } else if (st.images.empty()) {
+        if (const StrView tag = static_span_close_tag(type); !tag.empty()) ok = append_literal(st, st.doc.html, tag);
     }
 
     if (st.depth > 0u) --st.depth;

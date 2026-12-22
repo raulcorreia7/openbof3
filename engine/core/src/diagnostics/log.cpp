@@ -174,6 +174,29 @@ void emit_with_buffer(LogChannel channel, LogLevel level, ZStrView category_over
     }
 }
 
+bool parse_filter_token(StrView token, Opt<LogLevel>& next_global,
+                        std::array<Opt<LogLevel>, kLogChannelCount>& next_channels) noexcept {
+    const usize eq = token.find('=');
+    if (eq == StrView::npos) {
+        const auto lvl = parse_log_level(token);
+        if (!lvl) return false;
+        next_global = lvl;
+        return true;
+    }
+    const StrView lhs = trim_ascii(token.substr(0, eq));
+    const StrView rhs = trim_ascii(token.substr(eq + 1));
+    const auto lvl = parse_log_level(rhs);
+    if (!lvl) return false;
+    if (lhs == "*" || ascii_iequals(lhs, "all") || ascii_iequals(lhs, "default")) {
+        next_global = lvl;
+        return true;
+    }
+    const auto ch = parse_log_channel(lhs);
+    if (!ch) return false;
+    next_channels[static_cast<usize>(*ch)] = lvl;
+    return true;
+}
+
 } // namespace
 
 ZStrView log_channel_name(LogChannel channel) noexcept {
@@ -320,24 +343,7 @@ bool apply_log_filter(StrView spec) noexcept {
         const StrView token = trim_ascii(trimmed.substr(pos, end - pos));
         if (!token.empty()) {
             parsed_any = true;
-            const usize eq = token.find('=');
-            if (eq == StrView::npos) {
-                const auto lvl = parse_log_level(token);
-                if (!lvl) return false;
-                next_global = lvl;
-            } else {
-                const StrView lhs = trim_ascii(token.substr(0, eq));
-                const StrView rhs = trim_ascii(token.substr(eq + 1));
-                const auto lvl = parse_log_level(rhs);
-                if (!lvl) return false;
-                if (lhs == "*" || ascii_iequals(lhs, "all") || ascii_iequals(lhs, "default")) {
-                    next_global = lvl;
-                } else {
-                    const auto ch = parse_log_channel(lhs);
-                    if (!ch) return false;
-                    next_channels[static_cast<usize>(*ch)] = lvl;
-                }
-            }
+            if (!parse_filter_token(token, next_global, next_channels)) return false;
         }
         if (end == trimmed.size()) break;
         pos = end + 1;

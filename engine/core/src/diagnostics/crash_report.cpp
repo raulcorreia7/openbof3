@@ -57,25 +57,36 @@ void scrub_unix_home_prefix(Str& text, StrView prefix) {
     }
 }
 
+[[nodiscard]] bool is_ascii_alpha(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+}
+
+[[nodiscard]] bool matches_windows_users_prefix(StrView slice) noexcept {
+    if (slice.size() < 9u || !is_ascii_alpha(slice[0]) || slice[1] != ':' || !is_path_sep(slice[2]) ||
+        !is_path_sep(slice[8])) {
+        return false;
+    }
+    static constexpr StrView kUsers = "users";
+    for (usize i = 0; i < kUsers.size(); ++i) {
+        const char ch = slice[3u + i];
+        const char lower = (ch >= 'A' && ch <= 'Z') ? static_cast<char>(ch - 'A' + 'a') : ch;
+        if (lower != kUsers[i]) return false;
+    }
+    return true;
+}
+
 void scrub_windows_users_paths(Str& text) {
     usize pos = 0;
     while (pos + 9u < text.size()) {
-        const char drive = text[pos];
-        const bool is_alpha = (drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z');
-        if (is_alpha && text[pos + 1u] == ':' && is_path_sep(text[pos + 2u])) {
-            const StrView rest = StrView{text}.substr(pos + 3u);
-            if (rest.size() >= 6u && (rest[0] == 'U' || rest[0] == 'u') && (rest[1] == 's' || rest[1] == 'S') &&
-                (rest[2] == 'e' || rest[2] == 'E') && (rest[3] == 'r' || rest[3] == 'R') &&
-                (rest[4] == 's' || rest[4] == 'S') && is_path_sep(rest[5])) {
-                usize end = pos + 9u;
-                while (end < text.size() && !is_username_terminator(text[end])) {
-                    ++end;
-                }
-                if (end > pos + 9u) {
-                    text.replace(pos, end - pos, "<HOME>");
-                    pos += 6u;
-                    continue;
-                }
+        if (matches_windows_users_prefix(StrView{text}.substr(pos))) {
+            usize end = pos + 9u;
+            while (end < text.size() && !is_username_terminator(text[end])) {
+                ++end;
+            }
+            if (end > pos + 9u) {
+                text.replace(pos, end - pos, "<HOME>");
+                pos += 6u;
+                continue;
             }
         }
         ++pos;
