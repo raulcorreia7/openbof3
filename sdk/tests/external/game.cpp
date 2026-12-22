@@ -55,12 +55,7 @@ bool load_game(const EngineServices* services, bool is_reload) {
     return true;
 }
 
-void update_play(PlayState& p, const EngineGameInput& in, float dt) {
-    if (p.player_score == kMatchPoints || p.opponent_score == kMatchPoints) return;
-    constexpr float sx = 1.0f / kAspect;
-    const float half_h = kPaddleH * 0.5f, radius = kBallH * 0.5f;
-    const float half_bw = kBallH * sx * 0.5f, pw = kPaddleW * sx;
-
+void update_paddles(PlayState& p, const EngineGameInput& in, float dt, float half_h) {
     float move = in.move_y >= -1.0f && in.move_y <= 1.0f ? in.move_y : 0.0f;
     if (move == 0.0f) {
         if (in.held_mask & ENGINE_INPUT_UP) move -= 1.0f;
@@ -71,10 +66,9 @@ void update_play(PlayState& p, const EngineGameInput& in, float dt) {
     const float target = p.vel_x > 0.0f ? p.ball_y : 0.5f;
     const float chase = std::clamp(target - p.opponent_y, -kOpponentSpeed * dt, kOpponentSpeed * dt);
     p.opponent_y = std::clamp(p.opponent_y + chase, half_h, 1.0f - half_h);
+}
 
-    const float old_x = p.ball_x;
-    p.ball_x += p.vel_x * dt;
-    p.ball_y += p.vel_y * dt;
+void bounce_ball_walls(PlayState& p, float radius) {
     if (p.ball_y < radius) {
         p.ball_y = radius;
         if (p.vel_y < 0.0f) p.vel_y = -p.vel_y;
@@ -83,11 +77,12 @@ void update_play(PlayState& p, const EngineGameInput& in, float dt) {
         p.ball_y = 1.0f - radius;
         if (p.vel_y > 0.0f) p.vel_y = -p.vel_y;
     }
+}
 
+void bounce_ball_paddles(PlayState& p, float old_x, float half_h, float radius, float inset) {
     // A crossing of either paddle face counts once even on a long tick.
     const bool left = p.vel_x < 0.0f;
     const float y = left ? p.player_y : p.opponent_y;
-    const float inset = pw * 0.5f + half_bw;
     const float face = left ? kPlayerX + inset : kOpponentX - inset;
     const bool crossed = left ? old_x > face && p.ball_x <= face : old_x < face && p.ball_x >= face;
     if (crossed && std::abs(p.ball_y - y) <= half_h + radius) {
@@ -95,7 +90,9 @@ void update_play(PlayState& p, const EngineGameInput& in, float dt) {
         p.vel_x = -p.vel_x;
         p.vel_y = std::clamp(p.vel_y + (p.ball_y - y) * 2.6f, -0.8f, 0.8f);
     }
+}
 
+void check_scoring(PlayState& p) {
     if (p.ball_x < 0.0f || p.ball_x > 1.0f) {
         if (p.ball_x < 0.0f)
             ++p.opponent_score;
@@ -103,6 +100,22 @@ void update_play(PlayState& p, const EngineGameInput& in, float dt) {
             ++p.player_score;
         serve(p);
     }
+}
+
+void update_play(PlayState& p, const EngineGameInput& in, float dt) {
+    if (p.player_score == kMatchPoints || p.opponent_score == kMatchPoints) return;
+    constexpr float sx = 1.0f / kAspect;
+    const float half_h = kPaddleH * 0.5f, radius = kBallH * 0.5f;
+    const float half_bw = kBallH * sx * 0.5f, pw = kPaddleW * sx;
+
+    update_paddles(p, in, dt, half_h);
+
+    const float old_x = p.ball_x;
+    p.ball_x += p.vel_x * dt;
+    p.ball_y += p.vel_y * dt;
+    bounce_ball_walls(p, radius);
+    bounce_ball_paddles(p, old_x, half_h, radius, pw * 0.5f + half_bw);
+    check_scoring(p);
 }
 
 void tick_game(const EngineServices* services, double dt) {
@@ -159,6 +172,18 @@ bool serialize_state(const EngineServices* services, const EngineStateWriter* wr
     return state && writer && writer->write && writer->write(writer->ctx, kSchema, state, sizeof(*state));
 }
 
+bool valid_play_state(const PlayState& p) {
+    const std::array<float, 4> pos{p.player_y, p.opponent_y, p.ball_x, p.ball_y};
+    for (float v : pos) {
+        if (!(v >= 0.0f && v <= 1.0f)) return false;
+    }
+    const std::array<float, 2> vel{p.vel_x, p.vel_y};
+    for (float v : vel) {
+        if (!(v >= -2.0f && v <= 2.0f)) return false;
+    }
+    return p.player_score <= kMatchPoints && p.opponent_score <= kMatchPoints;
+}
+
 bool deserialize_state(const EngineServices* services, const EngineStateView* view) {
     if (view == nullptr || view->data == nullptr || view->schema_version != kSchema || view->size != sizeof(PlayState))
         return false;
@@ -166,10 +191,7 @@ bool deserialize_state(const EngineServices* services, const EngineStateView* vi
     if (state == nullptr) return false;
     PlayState p{};
     std::memcpy(&p, view->data, sizeof(p));
-    const bool ok = p.player_y >= 0.0f && p.player_y <= 1.0f && p.opponent_y >= 0.0f && p.opponent_y <= 1.0f &&
-                    p.ball_x >= 0.0f && p.ball_x <= 1.0f && p.ball_y >= 0.0f && p.ball_y <= 1.0f && p.vel_x >= -2.0f &&
-                    p.vel_x <= 2.0f && p.vel_y >= -2.0f && p.vel_y <= 2.0f;
-    if (!ok || p.player_score > kMatchPoints || p.opponent_score > kMatchPoints) return false;
+    if (!valid_play_state(p)) return false;
     *state = p;
     return true;
 }

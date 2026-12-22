@@ -8,6 +8,56 @@
 
 namespace engine::client {
 
+bool Media::Playlist::load_audio_assets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
+                                          std::vector<Str>* catalog) {
+    if (!source || !*source || !adapter.is_loaded()) return true;
+    using LoadAudio = bool (*)(cstr, std::vector<AudioClip>*, Str*);
+    const auto load = reinterpret_cast<LoadAudio>(adapter.symbol("engine_load_audio"));
+    Str error;
+    if (load && !load(source, &clips, &error)) {
+        std::cerr << "Audio asset decoding failed: " << error << '\n';
+        return false;
+    }
+    std::vector<Str> names;
+    return open(adapter, source, catalog ? *catalog : names);
+}
+
+bool Media::Playlist::open_disc_intro(const core::DynLib& adapter, u32& opening_skip_mask) {
+    if (!movie_id) {
+        std::cerr << "The content adapter has no supported movie decoder or movie asset.\n";
+        return false;
+    }
+    auto intro = decode(select, library.get(), movie_id);
+    if (intro.images.empty()) {
+        std::cerr << "Intro movie failed: " << intro.error << '\n';
+        return false;
+    }
+    using Policy = void (*)(u32*, u32*);
+    const auto policy = reinterpret_cast<Policy>(adapter.symbol("engine_opening_policy"));
+    if (policy) {
+        u32 limit = 0;
+        policy(&limit, &opening_skip_mask);
+        if (limit && limit < intro.images.size()) intro.images.resize(limit);
+    }
+    preview.publish(std::move(intro));
+    video = true;
+    return true;
+}
+
+bool Media::Playlist::open_configured_movie(const core::DynLib& adapter, cstr movie_path,
+                                              std::unique_ptr<Movie>& movie_out, AudioEngine& audio,
+                                              u32& opening_skip_mask) {
+    const core::StrView movie = movie_path ? movie_path : "";
+    if (movie == "disc" || (movie.empty() && movie_id)) {
+        return open_disc_intro(adapter, opening_skip_mask);
+    }
+    if (!movie.empty() && movie != "none") {
+        movie_out = std::make_unique<Movie>();
+        return movie_out->open(movie_path, audio);
+    }
+    return true;
+}
+
 Media::Media() : playlist_(std::make_unique<Playlist>()) {}
 Media::~Media() = default;
 
@@ -16,46 +66,13 @@ bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
     if (audio_ && audio_->is_sdl_stream_open()) return false;
     playlist_->continuous = stream_rate != 0;
     audio_ = std::make_unique<AudioEngine>(stream_rate ? stream_rate : 48000u);
-    using LoadAudio = bool (*)(cstr, std::vector<AudioClip>*, Str*);
-    if (source && *source && adapter.is_loaded()) {
-        const auto load = reinterpret_cast<LoadAudio>(adapter.symbol("engine_load_audio"));
-        Str error;
-        if (load && !load(source, &clips_, &error)) {
-            std::cerr << "Audio asset decoding failed: " << error << '\n';
-            return false;
-        }
-        std::vector<Str> names;
-        if (!playlist_->open(adapter, source, catalog ? *catalog : names)) return false;
-    }
+    if (!playlist_->load_audio_assets(adapter, source, clips_, catalog)) return false;
     if (!clips_.empty()) {
         playlist_->startup = &clips_.front();
         playlist_->score.request(std::nullopt);
         playlist_->score.update(*playlist_);
     }
-    const core::StrView movie = movie_path ? movie_path : "";
-    if (movie == "disc" || (movie.empty() && playlist_->movie_id)) {
-        if (!playlist_->movie_id) {
-            std::cerr << "The content adapter has no supported movie decoder or movie asset.\n";
-            return false;
-        }
-        auto intro = Playlist::decode(playlist_->select, playlist_->library.get(), playlist_->movie_id);
-        if (intro.images.empty()) {
-            std::cerr << "Intro movie failed: " << intro.error << '\n';
-            return false;
-        }
-        using Policy = void (*)(u32*, u32*);
-        const auto policy = reinterpret_cast<Policy>(adapter.symbol("engine_opening_policy"));
-        if (policy) {
-            u32 limit = 0;
-            policy(&limit, &opening_skip_mask_);
-            if (limit && limit < intro.images.size()) intro.images.resize(limit);
-        }
-        playlist_->preview.publish(std::move(intro));
-        playlist_->video = true;
-    } else if (!movie.empty() && movie != "none") {
-        movie_ = std::make_unique<Movie>();
-        if (!movie_->open(movie_path, *audio_)) return false;
-    }
+    if (!playlist_->open_configured_movie(adapter, movie_path, movie_, *audio_, opening_skip_mask_)) return false;
     if (!movie_ && !playlist_->attach(*audio_)) return false;
     opening_ = playing_movie();
     return mute_audio ? true : audio_->open_sdl_stream();

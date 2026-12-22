@@ -128,47 +128,50 @@ bool mod_serialize_state(const EngineServices*, const EngineStateWriter* writer)
     return writer->write(writer->ctx, 2u, &snap, sizeof(snap));
 }
 
+void replace_units(u32 count, auto&& make_unit) {
+    g_mod->registry.clear();
+    g_mod->entities.clear();
+    g_mod->entities.reserve(count);
+    for (u32 i = 0; i < count; ++i) {
+        const entt::entity e = g_mod->registry.create();
+        g_mod->registry.emplace<UnitCounters>(e, make_unit(i));
+        g_mod->entities.push_back(e);
+    }
+}
+
+bool deserialize_rev1(const EngineStateView& state, const EngineServices* services) {
+    if (state.size != sizeof(SnapshotRev1)) return false;
+    SnapshotRev1 prev{};
+    std::memcpy(&prev, state.data, sizeof(prev));
+    if (prev.magic != kStateMagic || prev.entity_count > kUnitCount) return false;
+    g_mod->score = prev.score;
+    g_mod->ticks = prev.ticks;
+    g_mod->multiplier = 3; // Migrated rev1 -> rev2 with upgraded multiplier
+    replace_units(prev.entity_count, [&](u32 i) { return UnitCounters{prev.units[i].sp, 0, prev.units[i].hp}; });
+    if (services != nullptr && services->log_write != nullptr) {
+        services->log_write(ENGINE_LOG_CHANNEL_HOTRELOAD, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<u32>(__LINE__),
+                            "migrated module state rev1 -> rev2");
+    }
+    return true;
+}
+
+bool deserialize_rev2(const EngineStateView& state) {
+    if (state.size != sizeof(SnapshotRev2)) return false;
+    SnapshotRev2 cur{};
+    std::memcpy(&cur, state.data, sizeof(cur));
+    if (cur.magic != kStateMagic || cur.entity_count > kUnitCount) return false;
+    g_mod->score = cur.score;
+    g_mod->ticks = cur.ticks;
+    g_mod->multiplier = cur.multiplier;
+    replace_units(cur.entity_count,
+                  [&](u32 i) { return UnitCounters{cur.units[i].sp, cur.units[i].combo, cur.units[i].hp}; });
+    return true;
+}
+
 bool mod_deserialize_state(const EngineServices* services, const EngineStateView* state) {
     if (!g_mod || state == nullptr || state->data == nullptr) return false;
-    if (state->schema_version == 1u && state->size == sizeof(SnapshotRev1)) {
-        SnapshotRev1 prev{};
-        std::memcpy(&prev, state->data, sizeof(prev));
-        if (prev.magic != kStateMagic || prev.entity_count > kUnitCount) return false;
-        g_mod->score = prev.score;
-        g_mod->ticks = prev.ticks;
-        g_mod->multiplier = 3; // Migrated rev1 -> rev2 with upgraded multiplier
-        g_mod->registry.clear();
-        g_mod->entities.clear();
-        g_mod->entities.reserve(prev.entity_count);
-        for (u32 i = 0; i < prev.entity_count; ++i) {
-            const entt::entity e = g_mod->registry.create();
-            g_mod->registry.emplace<UnitCounters>(e, UnitCounters{prev.units[i].sp, 0, prev.units[i].hp});
-            g_mod->entities.push_back(e);
-        }
-        if (services != nullptr && services->log_write != nullptr) {
-            services->log_write(ENGINE_LOG_CHANNEL_HOTRELOAD, ENGINE_LOG_LEVEL_INFO, __FILE__,
-                                static_cast<u32>(__LINE__), "migrated module state rev1 -> rev2");
-        }
-        return true;
-    }
-    if (state->schema_version == 2u && state->size == sizeof(SnapshotRev2)) {
-        SnapshotRev2 cur{};
-        std::memcpy(&cur, state->data, sizeof(cur));
-        if (cur.magic != kStateMagic || cur.entity_count > kUnitCount) return false;
-        g_mod->score = cur.score;
-        g_mod->ticks = cur.ticks;
-        g_mod->multiplier = cur.multiplier;
-        g_mod->registry.clear();
-        g_mod->entities.clear();
-        g_mod->entities.reserve(cur.entity_count);
-        for (u32 i = 0; i < cur.entity_count; ++i) {
-            const entt::entity e = g_mod->registry.create();
-            g_mod->registry.emplace<UnitCounters>(e,
-                                                  UnitCounters{cur.units[i].sp, cur.units[i].combo, cur.units[i].hp});
-            g_mod->entities.push_back(e);
-        }
-        return true;
-    }
+    if (state->schema_version == 1u) return deserialize_rev1(*state, services);
+    if (state->schema_version == 2u) return deserialize_rev2(*state);
     return false;
 }
 
