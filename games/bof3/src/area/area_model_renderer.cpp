@@ -3,6 +3,12 @@
 namespace bof3::area_render_detail {
 namespace {
 
+constexpr Vec3 kModelLightDir{0.35f, 0.85f, 0.40f};
+constexpr f32 kModelAmbientShade = 0.55f;
+constexpr f32 kModelDiffuseShade = 0.45f;
+constexpr u32 kOpaqueModelLayer = 2u;
+constexpr u32 kSemiModelLayer = 3u;
+
 std::vector<u32> bind_model_textures(sim::RenderFrameOutput& frame, const FieldMap& area) {
     std::vector<u32> ids(area.model_textures.size(), 0u);
     for (usize i = 0; i < area.model_textures.size(); ++i) {
@@ -17,7 +23,7 @@ void emit_model_quad(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_
                      const PsxCanvas& canvas, const AreaModel& model, const AreaModelQuad& q, const ModelInstance& inst,
                      u32 texture, BlendMode blend) {
     std::array<Vec3, 4> world_verts{};
-    for (usize j = 0; j < 4; ++j) {
+    for (usize j = 0; j < kQuadVertexCount; ++j) {
         world_verts[j] = inst.position + rotate_y_facing(q.vertices[j], inst.direction);
     }
     ProjectedQuad pq{};
@@ -25,13 +31,12 @@ void emit_model_quad(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_
 
     f32 shade = 1.0f;
     if (model.lit) {
-        constexpr Vec3 light_dir{0.35f, 0.85f, 0.40f};
         const Vec3 rn = rotate_y_facing(q.normal, inst.direction);
-        const f32 ndotl = std::max(0.0f, rn.x * light_dir.x + rn.y * light_dir.y + rn.z * light_dir.z);
-        shade = 0.55f + 0.45f * ndotl;
+        const f32 ndotl = std::max(0.0f, rn.x * kModelLightDir.x + rn.y * kModelLightDir.y + rn.z * kModelLightDir.z);
+        shade = kModelAmbientShade + kModelDiffuseShade * ndotl;
     }
     const Vec4 color{inst.tint.x * shade, inst.tint.y * shade, inst.tint.z * shade, inst.tint.w};
-    const u32 layer = model.semi_transparent ? 3u : 2u;
+    const u32 layer = model.semi_transparent ? kSemiModelLayer : kOpaqueModelLayer;
     emit_quad_triangles(frame, semi_quads, pq, q.uv, color, layer, texture, blend, model.semi_transparent);
 }
 

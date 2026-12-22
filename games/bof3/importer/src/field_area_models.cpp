@@ -23,6 +23,22 @@ constexpr u8 kPanelLitFlag = 0x80u;
 constexpr f32 kPanelVertexScale = 128.0f;
 constexpr f32 kMinNormalLen = 1e-4f;
 constexpr u8 kPanelNeutralBrightness = 128u;
+constexpr usize kDefRowsHeaderOffset = 8u;
+constexpr usize kPanelVertexBaseOffset = 2u;
+constexpr usize kPanelVertexStrideBytes = 6u;
+constexpr usize kPanelNormalOffsetX = 26u;
+constexpr usize kPanelNormalOffsetY = 28u;
+constexpr usize kPanelNormalOffsetZ = 30u;
+constexpr usize kPanelUvBaseOffset = 32u;
+constexpr usize kPanelUvStrideBytes = 2u;
+constexpr u32 kPanelTexKeyClutShift = 4u;
+constexpr u32 kPanelTexKeySemiBit = 8u;
+constexpr u32 kPanelClutMask = 0x0Fu;
+constexpr u32 kPixelsPerWord4Bpp = 4u;
+constexpr u32 kBitsPerPixel4Bpp = 4u;
+constexpr usize kRgbaBytesPerPixel = 4u;
+constexpr f32 kUvTexelCenterOffset = 0.5f;
+constexpr usize kQuadCornerCount = 4u;
 
 struct RawQuad {
     u32 model_idx = 0u;
@@ -81,17 +97,21 @@ void append_panel_quad(const byte* panel, u32 model_idx, bool semi, u8 abr, Span
     if ((usize{clut} + 1u) * kPanelClutColors > stage_palette.size()) return;
 
     bof3::AreaModelQuad quad{};
-    for (usize j = 0; j < 4u; ++j) {
-        const f32 x = load_s16_field(panel, 2u + 6u * j) / kPanelVertexScale;
-        const f32 y = load_s16_field(panel, 4u + 6u * j) / kPanelVertexScale;
-        const f32 z = load_s16_field(panel, 6u + 6u * j) / kPanelVertexScale;
+    for (usize j = 0; j < kQuadCornerCount; ++j) {
+        const f32 x = load_s16_field(panel, kPanelVertexBaseOffset + kPanelVertexStrideBytes * j) / kPanelVertexScale;
+        const f32 y =
+            load_s16_field(panel, kPanelVertexBaseOffset + 2u + kPanelVertexStrideBytes * j) / kPanelVertexScale;
+        const f32 z =
+            load_s16_field(panel, kPanelVertexBaseOffset + 4u + kPanelVertexStrideBytes * j) / kPanelVertexScale;
         quad.vertices[j] = Vec3{x, -z, y};
     }
-    const Vec3 raw_n{load_s16_field(panel, 26u), -load_s16_field(panel, 30u), load_s16_field(panel, 28u)};
+    const Vec3 raw_n{load_s16_field(panel, kPanelNormalOffsetX), -load_s16_field(panel, kPanelNormalOffsetZ),
+                     load_s16_field(panel, kPanelNormalOffsetY)};
     const f32 nlen = std::sqrt(raw_n.x * raw_n.x + raw_n.y * raw_n.y + raw_n.z * raw_n.z);
     if (nlen > kMinNormalLen) quad.normal = raw_n / nlen;
 
-    const u32 tex_key = (clut << 4u) | (semi ? 8u : 0u) | (u32{abr} & 3u);
+    const u32 tex_key =
+        (clut << kPanelTexKeyClutShift) | (semi ? kPanelTexKeySemiBit : 0u) | (u32{abr} & kPanelAbrMask);
     auto& bounds = tex_map[tex_key];
     if (bounds.max_u < bounds.min_u) {
         bounds.clut = clut;
@@ -99,9 +119,9 @@ void append_panel_quad(const byte* panel, u32 model_idx, bool semi, u8 abr, Span
         bounds.abr = abr;
     }
     RawQuad rq{model_idx, static_cast<u32>(model.quads.size()), tex_key, {}, {}};
-    for (usize j = 0; j < 4u; ++j) {
-        const u8 u = std::to_integer<u8>(panel[32u + 2u * j]);
-        const u8 v = std::to_integer<u8>(panel[33u + 2u * j]);
+    for (usize j = 0; j < kQuadCornerCount; ++j) {
+        const u8 u = std::to_integer<u8>(panel[kPanelUvBaseOffset + kPanelUvStrideBytes * j]);
+        const u8 v = std::to_integer<u8>(panel[kPanelUvBaseOffset + 1u + kPanelUvStrideBytes * j]);
         rq.u[j] = u;
         rq.v[j] = v;
         bounds.min_u = std::min<u32>(bounds.min_u, u);
@@ -120,20 +140,20 @@ sim::RenderImage bake_panel_texture(const TexBounds& b, const bof3::retail::Word
     sim::RenderImage img{};
     img.width = w;
     img.height = h;
-    img.rgba.resize(usize{w} * h * 4u, byte{0});
+    img.rgba.resize(usize{w} * h * kRgbaBytesPerPixel, byte{0});
     for (u32 py = 0u; py < h; ++py) {
         const u32 v = b.min_v + py;
         if (v >= stage_texture.height) continue;
         for (u32 px = 0u; px < w; ++px) {
             const u32 u = b.min_u + px;
-            const u32 word_x = kPanelBankWordOffset + (u / 4u);
+            const u32 word_x = kPanelBankWordOffset + (u / kPixelsPerWord4Bpp);
             if (word_x >= stage_texture.width) continue;
             const u32 word = stage_texture.words[usize{v} * stage_texture.width + word_x];
-            const u32 idx = (word >> ((u % 4u) * 4u)) & 0x0Fu;
+            const u32 idx = (word >> ((u % kPixelsPerWord4Bpp) * kBitsPerPixel4Bpp)) & kPanelClutMask;
             const u16 color = stage_palette[usize{b.clut} * kPanelClutColors + idx];
             const auto dec = decode_tile_pixel(color, kPanelNeutralBrightness, b.semi, b.abr);
             if (dec.a == 0u) continue;
-            const usize dst = (usize{py} * w + px) * 4u;
+            const usize dst = (usize{py} * w + px) * kRgbaBytesPerPixel;
             img.rgba[dst + 0u] = static_cast<byte>(dec.r);
             img.rgba[dst + 1u] = static_cast<byte>(dec.g);
             img.rgba[dst + 2u] = static_cast<byte>(dec.b);
@@ -149,7 +169,7 @@ sim::RenderImage bake_panel_texture(const TexBounds& b, const bof3::retail::Word
 void decode_area_models(const bof3::retail::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
                         const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
                         bof3::FieldMap& area) {
-    const usize def_rows_off = offset_of(header, 8u);
+    const usize def_rows_off = offset_of(header, kDefRowsHeaderOffset);
     if (def_rows_off == 0u || def_rows_off + kDefRowBytes > module.size()) return;
     const usize min_end = find_def_rows_end(module, header, def_rows_off, hdr_off);
     const ByteSpan panel_block = find_entry(archive, kPanelBlockBase, 0u);
@@ -192,8 +212,9 @@ void decode_area_models(const bof3::retail::EmiArchive& archive, ByteSpan module
         const auto& b = tex_map.at(rq.tex_key);
         auto& quad = area.models[rq.model_idx].quads[rq.quad_idx];
         quad.texture = b.tex_index;
-        for (usize j = 0; j < 4u; ++j) {
-            quad.uv[j] = Vec2{static_cast<f32>(rq.u[j] - b.min_u) + 0.5f, static_cast<f32>(rq.v[j] - b.min_v) + 0.5f};
+        for (usize j = 0; j < kQuadCornerCount; ++j) {
+            quad.uv[j] = Vec2{static_cast<f32>(rq.u[j] - b.min_u) + kUvTexelCenterOffset,
+                              static_cast<f32>(rq.v[j] - b.min_v) + kUvTexelCenterOffset};
         }
     }
 }

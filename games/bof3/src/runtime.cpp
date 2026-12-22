@@ -6,11 +6,28 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 #include <vector>
 
 namespace bof3 {
 namespace {
+
+constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
+constexpr f32 kPsxFullCircleUnits = 4096.0f;
+constexpr f32 kPsxAngleToRad = kTwoPi / kPsxFullCircleUnits;
+constexpr f32 kCameraQuarterTurnPsxUnits = 1024.0f;
+constexpr f32 kFieldMoveTilesPerSec = 4.0f;
+constexpr f32 kDigitalAxisStep = 1.0f;
+constexpr f32 kMoveInputDeadzone = 1e-4f;
+constexpr f32 kAreaEdgeMarginTiles = 0.5f;
+constexpr f32 kDefaultAspectRatio = 4.0f / 3.0f;
+constexpr f32 kMinVisibleFadeAlpha = 0.001f;
+constexpr u32 kFadeOverlayLayer = 60u;
+constexpr u32 kOpeningMineIntroSceneId = 5u;
+constexpr f32 kOpeningCrystalTileX = 99.5f;
+constexpr f32 kOpeningCrystalTileZ = 13.0f;
+constexpr u32 kOpeningCrystalModelIndex = 0u;
 
 [[nodiscard]] const char* mode_name(GameMode mode) noexcept {
     switch (mode) {
@@ -29,28 +46,28 @@ namespace {
 }
 
 void tick_field_camera(FieldCamera& camera, const sim::InputSnapshot& input, const FieldMap* area, f64 dt) {
-    if ((input.pressed_mask & sim::HostInputPrevious) != 0u) camera.turn_yaw(-1024.0f);
-    if ((input.pressed_mask & sim::HostInputNext) != 0u) camera.turn_yaw(1024.0f);
+    if ((input.pressed_mask & sim::HostInputPrevious) != 0u) camera.turn_yaw(-kCameraQuarterTurnPsxUnits);
+    if ((input.pressed_mask & sim::HostInputNext) != 0u) camera.turn_yaw(kCameraQuarterTurnPsxUnits);
 
-    const f32 move_speed = 4.0f * static_cast<f32>(dt);
+    const f32 move_speed = kFieldMoveTilesPerSec * static_cast<f32>(dt);
     f32 dx = input.move_x;
     f32 dz = input.move_y;
-    if ((input.held_mask & sim::HostInputLeft) != 0u) dx -= 1.0f;
-    if ((input.held_mask & sim::HostInputRight) != 0u) dx += 1.0f;
-    if ((input.held_mask & sim::HostInputUp) != 0u) dz -= 1.0f;
-    if ((input.held_mask & sim::HostInputDown) != 0u) dz += 1.0f;
+    if ((input.held_mask & sim::HostInputLeft) != 0u) dx -= kDigitalAxisStep;
+    if ((input.held_mask & sim::HostInputRight) != 0u) dx += kDigitalAxisStep;
+    if ((input.held_mask & sim::HostInputUp) != 0u) dz -= kDigitalAxisStep;
+    if ((input.held_mask & sim::HostInputDown) != 0u) dz += kDigitalAxisStep;
 
-    if (std::abs(dx) <= 1e-4f && std::abs(dz) <= 1e-4f) return;
-    const f32 yaw_rad = camera.angle_psx.z * (6.28318530717958647692f / 4096.0f);
+    if (std::abs(dx) <= kMoveInputDeadzone && std::abs(dz) <= kMoveInputDeadzone) return;
+    const f32 yaw_rad = camera.angle_psx.z * kPsxAngleToRad;
     const f32 cy = std::cos(yaw_rad);
     const f32 sy = std::sin(yaw_rad);
     const f32 world_dx = (dx * cy + dz * sy) * move_speed;
     const f32 world_dz = (-dx * sy + dz * cy) * move_speed;
     if (area == nullptr) return;
-    camera.target.x =
-        std::clamp(camera.target.x + world_dx, 0.5f, std::max(0.5f, static_cast<f32>(area->width) - 0.5f));
-    camera.target.z =
-        std::clamp(camera.target.z + world_dz, 0.5f, std::max(0.5f, static_cast<f32>(area->height) - 0.5f));
+    const f32 max_x = std::max(kAreaEdgeMarginTiles, static_cast<f32>(area->width) - kAreaEdgeMarginTiles);
+    const f32 max_z = std::max(kAreaEdgeMarginTiles, static_cast<f32>(area->height) - kAreaEdgeMarginTiles);
+    camera.target.x = std::clamp(camera.target.x + world_dx, kAreaEdgeMarginTiles, max_x);
+    camera.target.z = std::clamp(camera.target.z + world_dz, kAreaEdgeMarginTiles, max_z);
     camera.target.y =
         sample_terrain_height(area->width, area->height, area->corner_heights, Vec2{camera.target.x, camera.target.z});
 }
@@ -143,7 +160,7 @@ void Runtime::render() const {
     const GameContent& content = game_content(host_);
     frame.sprites = content.sprites;
     const f32 ratio =
-        host_.height > 0u ? static_cast<f32>(host_.width) / static_cast<f32>(host_.height) : (4.0f / 3.0f);
+        host_.height > 0u ? static_cast<f32>(host_.width) / static_cast<f32>(host_.height) : kDefaultAspectRatio;
     const Span<const sim::RenderImage> art(content.art.data(), content.art.size());
 
     switch (mode_) {
@@ -172,10 +189,11 @@ void Runtime::render() const {
 
             // Render Dauna Mine opening Chrysm crystal during SCENA00 intro until Pass 2B ports scena00 actors.
             std::vector<ModelInstance> extra_models;
-            if (area->area_id == "area024" && scene_id_ == 5u && !area->models.empty()) {
-                const f32 cy =
-                    sample_terrain_height(area->width, area->height, area->corner_heights, Vec2{99.5f, 13.0f});
-                extra_models.push_back({0u, Vec3{99.5f, cy, 13.0f}, 0u});
+            if (area->area_id == "area024" && scene_id_ == kOpeningMineIntroSceneId && !area->models.empty()) {
+                const f32 cy = sample_terrain_height(area->width, area->height, area->corner_heights,
+                                                     Vec2{kOpeningCrystalTileX, kOpeningCrystalTileZ});
+                extra_models.push_back(
+                    {kOpeningCrystalModelIndex, Vec3{kOpeningCrystalTileX, cy, kOpeningCrystalTileZ}, 0u});
             }
             AreaRenderer::render(frame, *area, camera_, canvas, story_, sim_seconds_,
                                  Span<const ModelInstance>(extra_models.data(), extra_models.size()));
@@ -185,8 +203,8 @@ void Runtime::render() const {
     }
 
     const Vec4 fade_color = fade_.overlay_color();
-    if (fade_color.w > 0.001f) {
-        rect(frame, 0.0f, 0.0f, 1.0f, 1.0f, fade_color, 60u);
+    if (fade_color.w > kMinVisibleFadeAlpha) {
+        rect(frame, 0.0f, 0.0f, 1.0f, 1.0f, fade_color, kFadeOverlayLayer);
     }
 
     apply_menu_font(frame, art, host_.width, host_.height);
