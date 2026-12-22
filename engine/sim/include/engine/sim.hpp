@@ -21,7 +21,9 @@
 #include <engine/sim/reflection.hpp>
 #include <engine/sim/relations.hpp>
 #include <engine/sim/rewind.hpp>
+#include <engine/sim/rng_modes.hpp>
 #include <engine/sim/rule_pipeline.hpp>
+#include <engine/sim/scaling_math.hpp>
 #include <engine/sim/scheduler.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>

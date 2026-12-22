@@ -4,6 +4,8 @@ add_library(engine_client STATIC
 	src/render/brightmap.cpp
 	src/render/interpolation.cpp
 	src/render/particles.cpp
+	src/render/postfx_presets.cpp
+	src/render/weather_presets.cpp
 	src/platform/platform.cpp
 	src/platform/sdl_events.cpp
 	src/platform/file_watcher.cpp
@@ -25,6 +27,7 @@ add_library(engine_client STATIC
 	src/ui/ui_document_toml.cpp
 	src/ui/text_shaper.cpp
 	src/ui/text_bidi.cpp
+	src/ui/font_hq.cpp
 	src/diagnostics/crash_share.cpp
 	src/dev/dev_inspector.cpp
 	src/dev/dev_inspector_view.cpp
@@ -41,6 +44,7 @@ add_library(engine_client STATIC
 	src/mod/mod_menu_view/text.cpp
 	src/mod/mod_storage.cpp
 	src/mod/mod_preferences.cpp
+	src/mods/mod_store_state.cpp
 )
 add_library(engine::client ALIAS engine_client)
 target_compile_features(engine_client PUBLIC cxx_std_23)
@@ -52,6 +56,10 @@ target_sources(engine_client PUBLIC
 		include/engine/client/brightmap.hpp
 		include/engine/client/interpolation.hpp
 		include/engine/client/particles.hpp
+		include/engine/client/postfx_presets.hpp
+		include/engine/client/weather_presets.hpp
+		include/engine/client/font_hq.hpp
+		include/engine/client/mod_store_state.hpp
 		include/engine/client/platform.hpp
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
@@ -154,7 +162,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	set(client_test_names brightmap interpolation ui ui_markdown ui_texture_bank ui_document crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names brightmap interpolation presets font_hq mod_store_state ui ui_markdown ui_texture_bank ui_document crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)
