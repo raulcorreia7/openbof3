@@ -2,7 +2,7 @@
 #include <content/retail/memcard.hpp>
 #include <content/retail/texture.hpp>
 #include <content/retail/vab.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 #include <openbof/ffi.h>
 
 #include <algorithm>
@@ -14,7 +14,7 @@
 #include <stdexcept>
 #include <string_view>
 
-using namespace foundation::scalars;
+using namespace core;
 
 namespace {
 
@@ -40,15 +40,15 @@ template <typename Fn> openbof_status_t guard(Fn&& fn) noexcept {
     }
 }
 
-u32 tim_pixel_width(content::retail::TimMode mode, u16 width_words) noexcept {
+u32 tim_pixel_width(bof3::retail::TimMode mode, u16 width_words) noexcept {
     switch (mode) {
-    case content::retail::TimMode::indexed4:
+    case bof3::retail::TimMode::indexed4:
         return static_cast<u32>(width_words) * 4U;
-    case content::retail::TimMode::indexed8:
+    case bof3::retail::TimMode::indexed8:
         return static_cast<u32>(width_words) * 2U;
-    case content::retail::TimMode::direct15:
+    case bof3::retail::TimMode::direct15:
         return static_cast<u32>(width_words);
-    case content::retail::TimMode::direct24:
+    case bof3::retail::TimMode::direct24:
         return (static_cast<u32>(width_words) * 2U) / 3U;
     }
     return 0U;
@@ -76,12 +76,11 @@ u8 word_byte(const std::vector<u16>& words, usize byte_index) noexcept {
     return static_cast<u8>((byte_index % 2U == 0U) ? (word & 0xFFU) : (word >> 8U));
 }
 
-bool tim_is_indexed(content::retail::TimMode mode) noexcept {
-    return mode == content::retail::TimMode::indexed4 || mode == content::retail::TimMode::indexed8;
+bool tim_is_indexed(bof3::retail::TimMode mode) noexcept {
+    return mode == bof3::retail::TimMode::indexed4 || mode == bof3::retail::TimMode::indexed8;
 }
 
-openbof_status_t decode_tim_indexed(const content::retail::TimImage& tim, u32 clut_row, u32 bits,
-                                    u8* out_rgba) noexcept {
+openbof_status_t decode_tim_indexed(const bof3::retail::TimImage& tim, u32 clut_row, u32 bits, u8* out_rgba) noexcept {
     const auto& clut = *tim.clut;
     const usize row_base = static_cast<usize>(clut_row) * static_cast<usize>(clut.width);
     const u32 pixels_per_word = 16U / bits;
@@ -100,7 +99,7 @@ openbof_status_t decode_tim_indexed(const content::retail::TimImage& tim, u32 cl
     return OPENBOF_STATUS_OK;
 }
 
-void decode_tim_direct15(const content::retail::WordGrid& image, u8* out_rgba) noexcept {
+void decode_tim_direct15(const bof3::retail::WordGrid& image, u8* out_rgba) noexcept {
     usize dst_offset = 0U;
     for (const u16 word : image.words) {
         write_psx_word_rgba(word, out_rgba + dst_offset);
@@ -108,7 +107,7 @@ void decode_tim_direct15(const content::retail::WordGrid& image, u8* out_rgba) n
     }
 }
 
-void decode_tim_direct24(const content::retail::WordGrid& image, usize pixel_count, u8* out_rgba) noexcept {
+void decode_tim_direct24(const bof3::retail::WordGrid& image, usize pixel_count, u8* out_rgba) noexcept {
     for (usize i = 0U; i < pixel_count; ++i) {
         const usize src = i * 3U;
         u8* dst = out_rgba + i * 4U;
@@ -119,26 +118,26 @@ void decode_tim_direct24(const content::retail::WordGrid& image, usize pixel_cou
     }
 }
 
-openbof_status_t decode_tim_pixels(const content::retail::TimImage& tim, u32 clut_row, usize pixel_count,
+openbof_status_t decode_tim_pixels(const bof3::retail::TimImage& tim, u32 clut_row, usize pixel_count,
                                    u8* out_rgba) noexcept {
     switch (tim.mode) {
-    case content::retail::TimMode::indexed4:
+    case bof3::retail::TimMode::indexed4:
         return decode_tim_indexed(tim, clut_row, 4U, out_rgba);
-    case content::retail::TimMode::indexed8:
+    case bof3::retail::TimMode::indexed8:
         return decode_tim_indexed(tim, clut_row, 8U, out_rgba);
-    case content::retail::TimMode::direct15:
+    case bof3::retail::TimMode::direct15:
         decode_tim_direct15(tim.image, out_rgba);
         return OPENBOF_STATUS_OK;
-    case content::retail::TimMode::direct24:
+    case bof3::retail::TimMode::direct24:
         decode_tim_direct24(tim.image, pixel_count, out_rgba);
         return OPENBOF_STATUS_OK;
     }
     return OPENBOF_STATUS_INVALID_FORMAT;
 }
 
-bool tim_dimensions_valid(const content::retail::TimImage& tim, u32& out_width, u32& out_height,
+bool tim_dimensions_valid(const bof3::retail::TimImage& tim, u32& out_width, u32& out_height,
                           usize& out_pixels) noexcept {
-    if (tim.mode == content::retail::TimMode::direct24 && (static_cast<u32>(tim.image.width) * 2U) % 3U != 0U) {
+    if (tim.mode == bof3::retail::TimMode::direct24 && (static_cast<u32>(tim.image.width) * 2U) % 3U != 0U) {
         return false;
     }
     const u32 width = tim_pixel_width(tim.mode, tim.image.width);
@@ -162,7 +161,7 @@ struct VabSampleRange {
 
 openbof_status_t resolve_vab_sample(const u8* vh_bytes, usize vh_len, usize vb_len, u32 sample_index,
                                     VabSampleRange& out_range) {
-    const auto header = content::retail::parse_vab_header(as_const_bytes(vh_bytes, vh_len));
+    const auto header = bof3::retail::parse_vab_header(as_const_bytes(vh_bytes, vh_len));
     if (sample_index == 0U || sample_index > header.sample_count) {
         return OPENBOF_STATUS_OUT_OF_RANGE;
     }
@@ -215,13 +214,13 @@ u32 openbof_ffi_abi_version(void) {
 }
 
 openbof_status_t openbof_memcard_frame_checksum(const u8* frame, usize frame_len, u8* out_checksum) {
-    if (!frame || !out_checksum || frame_len != content::retail::memcard_frame_size) {
+    if (!frame || !out_checksum || frame_len != bof3::retail::memcard_frame_size) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto bytes = std::span<const std::byte, content::retail::memcard_frame_size>(
-            reinterpret_cast<const std::byte*>(frame), content::retail::memcard_frame_size);
-        *out_checksum = content::retail::memcard_frame_checksum(bytes);
+        const auto bytes = std::span<const std::byte, bof3::retail::memcard_frame_size>(
+            reinterpret_cast<const std::byte*>(frame), bof3::retail::memcard_frame_size);
+        *out_checksum = bof3::retail::memcard_frame_checksum(bytes);
         return OPENBOF_STATUS_OK;
     });
 }
@@ -231,19 +230,19 @@ openbof_status_t openbof_memcard_validate(const u8* card, usize card_len, u8* ou
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        *out_valid = (card != nullptr && content::retail::validate_memcard(as_const_bytes(card, card_len))) ? 1U : 0U;
+        *out_valid = (card != nullptr && bof3::retail::validate_memcard(as_const_bytes(card, card_len))) ? 1U : 0U;
         return OPENBOF_STATUS_OK;
     });
 }
 
 openbof_status_t openbof_memcard_format_blank(u8* out_card, usize card_len) {
-    if (!out_card || card_len != content::retail::memcard_size) {
+    if (!out_card || card_len != bof3::retail::memcard_size) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto bytes = std::span<std::byte, content::retail::memcard_size>(reinterpret_cast<std::byte*>(out_card),
-                                                                               content::retail::memcard_size);
-        content::retail::format_blank_memcard(bytes);
+        const auto bytes = std::span<std::byte, bof3::retail::memcard_size>(reinterpret_cast<std::byte*>(out_card),
+                                                                            bof3::retail::memcard_size);
+        bof3::retail::format_blank_memcard(bytes);
         return OPENBOF_STATUS_OK;
     });
 }
@@ -253,14 +252,14 @@ openbof_status_t openbof_memcard_read_slot(const u8* card, usize card_len, u32 s
     if (!card || !out_info) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    if (out_data != nullptr && data_len < content::retail::memcard_block_size) {
+    if (out_data != nullptr && data_len < bof3::retail::memcard_block_size) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     if (out_data == nullptr && data_len != 0U) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto slot_data = content::retail::read_memcard_slot(as_const_bytes(card, card_len), slot);
+        const auto slot_data = bof3::retail::read_memcard_slot(as_const_bytes(card, card_len), slot);
         std::memset(out_info, 0, sizeof(*out_info));
         out_info->state = slot_data.info.state;
         out_info->size = slot_data.info.size;
@@ -272,7 +271,7 @@ openbof_status_t openbof_memcard_read_slot(const u8* card, usize card_len, u32 s
         }
         out_info->filename[copy_len] = '\0';
         if (out_data != nullptr) {
-            std::memcpy(out_data, slot_data.data.data(), content::retail::memcard_block_size);
+            std::memcpy(out_data, slot_data.data.data(), bof3::retail::memcard_block_size);
         }
         return OPENBOF_STATUS_OK;
     });
@@ -286,12 +285,12 @@ openbof_status_t openbof_memcard_write_slot(u8* card, usize card_len, u32 slot, 
     if (data == nullptr && data_len != 0U) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
-    if (data != nullptr && data_len != content::retail::memcard_block_size) {
+    if (data != nullptr && data_len != bof3::retail::memcard_block_size) {
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
         const auto payload = data != nullptr ? as_const_bytes(data, data_len) : std::span<const std::byte>{};
-        content::retail::write_memcard_slot(as_mut_bytes(card, card_len), slot, std::string_view(filename), payload);
+        bof3::retail::write_memcard_slot(as_mut_bytes(card, card_len), slot, std::string_view(filename), payload);
         return OPENBOF_STATUS_OK;
     });
 }
@@ -301,11 +300,11 @@ openbof_status_t openbof_emi_inspect(const u8* bytes, usize len, openbof_emi_inf
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto archive = content::retail::parse_emi(as_const_bytes(bytes, len));
+        const auto archive = bof3::retail::parse_emi(as_const_bytes(bytes, len));
         std::memset(out_info, 0, sizeof(*out_info));
         out_info->version = archive.version;
         out_info->entry_count = static_cast<u32>(archive.entries.size());
-        out_info->sector_size = static_cast<u32>(content::retail::emi_sector_size);
+        out_info->sector_size = static_cast<u32>(bof3::retail::emi_sector_size);
         std::memcpy(out_info->magic, archive.magic.data(), archive.magic.size());
         out_info->magic[archive.magic.size()] = '\0';
         return OPENBOF_STATUS_OK;
@@ -317,7 +316,7 @@ openbof_status_t openbof_emi_entry_info(const u8* bytes, usize len, u32 index, o
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto archive = content::retail::parse_emi(as_const_bytes(bytes, len));
+        const auto archive = bof3::retail::parse_emi(as_const_bytes(bytes, len));
         if (static_cast<usize>(index) >= archive.entries.size()) {
             return OPENBOF_STATUS_OUT_OF_RANGE;
         }
@@ -338,7 +337,7 @@ openbof_status_t openbof_emi_extract_entry(const u8* bytes, usize len, u32 index
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto archive = content::retail::parse_emi(as_const_bytes(bytes, len));
+        const auto archive = bof3::retail::parse_emi(as_const_bytes(bytes, len));
         if (static_cast<usize>(index) >= archive.entries.size()) {
             return OPENBOF_STATUS_OUT_OF_RANGE;
         }
@@ -362,7 +361,7 @@ openbof_status_t openbof_tim_inspect(const u8* bytes, usize len, openbof_tim_inf
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto tim = content::retail::decode_tim(as_const_bytes(bytes, len));
+        const auto tim = bof3::retail::decode_tim(as_const_bytes(bytes, len));
         std::memset(out_info, 0, sizeof(*out_info));
         out_info->mode = static_cast<u32>(tim.mode);
         out_info->flags = tim.reserved_flags | (tim.clut ? 8U : 0U) | static_cast<u32>(tim.mode);
@@ -389,7 +388,7 @@ openbof_status_t openbof_tim_decode_rgba8(const u8* bytes, usize len, u32 clut_r
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto tim = content::retail::decode_tim(as_const_bytes(bytes, len));
+        const auto tim = bof3::retail::decode_tim(as_const_bytes(bytes, len));
         u32 width = 0U;
         u32 height = 0U;
         usize pixel_count = 0U;
@@ -420,10 +419,10 @@ openbof_status_t openbof_vab_inspect(const u8* vh_bytes, usize vh_len, const u8*
         return OPENBOF_STATUS_INVALID_ARGUMENT;
     }
     return guard([&] {
-        const auto header = content::retail::parse_vab_header(as_const_bytes(vh_bytes, vh_len));
+        const auto header = bof3::retail::parse_vab_header(as_const_bytes(vh_bytes, vh_len));
         const auto body_span = vb_bytes != nullptr ? as_const_bytes(vb_bytes, vb_len) : std::span<const std::byte>{};
-        const auto body = content::retail::parse_vab_body(body_span);
-        content::retail::validate_bank(header, body);
+        const auto body = bof3::retail::parse_vab_body(body_span);
+        bof3::retail::validate_bank(header, body);
         std::memset(out_info, 0, sizeof(*out_info));
         out_info->version = 7U;
         out_info->id = header.id;

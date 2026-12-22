@@ -3,7 +3,7 @@
 #include <cmath>
 #include <toml++/toml.hpp>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 namespace {
 
 [[nodiscard]] Expected<PrototypeValue, Str> toml_node_to_value(const toml::node& node) {
@@ -152,4 +152,4 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::load_toml(StrVi
     return apply(std::move(document.batch));
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

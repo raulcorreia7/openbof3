@@ -247,13 +247,13 @@ TEST_CASE("Field animation accepts all 200 USA area script tables unchanged") {
         CAPTURE(path);
         const auto raw = disc.read_file(path);
         REQUIRE_MESSAGE(raw.has_value(), (raw ? "" : raw.error().c_str()));
-        const auto archive = content::retail::parse_emi(*raw);
+        const auto archive = bof3::retail::parse_emi(*raw);
         usize found = 0;
         for (const auto& entry : archive.entries) {
-            if (entry.file_type != 0 || entry.ram_ptr != content::retail::usa_addresses.area_script) continue;
+            if (entry.file_type != 0 || entry.ram_ptr != bof3::retail::usa_addresses.area_script) continue;
             ++found;
             CHECK(valid_field_animation(entry.payload, entry.payload));
-            const auto script = content::retail::parse_script(entry.payload);
+            const auto script = bof3::retail::parse_script(entry.payload);
             for (const auto& part : script.sections()) {
                 for (const auto& record : part.records) {
                     ++records;

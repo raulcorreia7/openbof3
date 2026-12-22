@@ -3,18 +3,18 @@
 // Non-virtual link-seam Render Hardware Interface (RHI).
 // Backend is selected at link time (null | sdl_gpu).
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 
 #include <memory>
 #include <vector>
 
-namespace engine::rhi {
+namespace rhi {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrId;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrID;
+using core::StrView;
 
 struct BufferTag {};
 struct TextureTag {};
@@ -28,9 +28,9 @@ using PipelineHandle = Handle<PipelineTag>;
 using SamplerHandle = Handle<SamplerTag>;
 using CommandListHandle = Handle<CommandListTag>;
 
-enum class RhiBackendKind : u8 {
+enum class RHIBackendKind : u8 {
     Null = 0,
-    SdlGpu,
+    SDLGPU,
     Vulkan,
     Dx12,
 };
@@ -102,7 +102,7 @@ struct TextureDesc {
 };
 
 struct PipelineDesc {
-    StrId shader_id{};
+    StrID shader_id{};
     u64 shader_hash = 0;
     Str debug_name;
 };
@@ -199,8 +199,8 @@ struct PsoCacheEntry {
 };
 
 // Non-virtual link-seam GPU device (uncapped dynamic resource pools & bindless descriptor table).
-// - RhiBackendKind::SdlGpu executes real GPU work via SDL3 SDL_GPU (Vulkan/SPIR-V).
-// - RhiBackendKind::Null is a deterministic headless CI test seam ONLY.
+// - RHIBackendKind::SDLGPU executes real GPU work via SDL3 SDL_GPU (Vulkan/SPIR-V).
+// - RHIBackendKind::Null is a deterministic headless CI test seam ONLY.
 class Device {
 public:
     Device();
@@ -209,7 +209,7 @@ public:
     Device(const Device&) = delete;
     Device& operator=(const Device&) = delete;
 
-    [[nodiscard]] static RhiBackendKind backend() noexcept;
+    [[nodiscard]] static RHIBackendKind backend() noexcept;
     [[nodiscard]] static DeviceCapabilities capabilities() noexcept;
     [[nodiscard]] StrView driver_name() const noexcept;
     [[nodiscard]] bool is_ready() const noexcept;
@@ -282,7 +282,7 @@ public:
     [[nodiscard]] FrameStats submit(CommandListHandle cmd);
 
     // PSO disk cache key/blob interface
-    [[nodiscard]] static u64 compute_pso_key(const PipelineDesc& desc, RhiBackendKind backend) noexcept;
+    [[nodiscard]] static u64 compute_pso_key(const PipelineDesc& desc, RHIBackendKind backend) noexcept;
     bool load_pso_cache(const PsoCacheEntry& entry);
     [[nodiscard]] Opt<PsoCacheEntry> export_pso_cache(PipelineHandle pso) const;
 
@@ -292,4 +292,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace engine::rhi
+} // namespace rhi

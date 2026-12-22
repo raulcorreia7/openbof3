@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <fstream>
 
-namespace engine::client {
+namespace client {
 
 void Media::Movie::mix(void* user, float* output, u32 count, u32 channels, u32) {
     if (channels != 2) return;
@@ -94,7 +94,7 @@ bool Media::Movie::open(cstr path, AudioEngine& engine) {
     in.seekg(0, std::ios::beg);
     if (!in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) return false;
 
-    auto opened = core::open_webm_av1_movie(std::move(raw));
+    auto opened = media::open_webm_av1_movie(std::move(raw));
     if (!opened) return false;
     decoder = std::move(*opened);
     output_rate = engine.sample_rate();
@@ -122,4 +122,4 @@ bool Media::Movie::step(f64 dt) {
     return !decoder->has_ended();
 }
 
-} // namespace engine::client
+} // namespace client

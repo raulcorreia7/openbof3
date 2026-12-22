@@ -1,17 +1,16 @@
 #pragma once
 
-#include <foundation/base/strings.hpp>
+#include <engine/base/strings.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <functional>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
-struct StringHash : ankerl::unordered_dense::hash<foundation::types::StrView> {
+struct StringHash : ankerl::unordered_dense::hash<core::StrView> {
     using is_transparent = void;
 };
 
-template <class Value>
-using StringMap = ankerl::unordered_dense::map<foundation::types::Str, Value, StringHash, std::equal_to<>>;
+template <class Value> using StringMap = ankerl::unordered_dense::map<core::Str, Value, StringHash, std::equal_to<>>;
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

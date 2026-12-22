@@ -1,5 +1,5 @@
 #pragma once
 
-// Shallow umbrella header for engine::rhi public APIs.
+// Shallow umbrella header for rhi public APIs.
 
 #include <engine/rhi/rhi.hpp>

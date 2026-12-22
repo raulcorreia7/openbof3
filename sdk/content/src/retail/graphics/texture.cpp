@@ -1,5 +1,5 @@
 #include <content/retail/texture.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/wire.hpp"
 
@@ -8,7 +8,7 @@
 #include <limits>
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -159,4 +159,4 @@ wire::Buffer encode_palette(const PaletteData& palette) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

@@ -1,7 +1,7 @@
 #include <bof3/party_state.hpp>
 #include <bof3/types.hpp>
-#include <foundation/base/bytes.hpp>
-#include <foundation/base/hash.hpp>
+#include <engine/base/bytes.hpp>
+#include <engine/base/hash.hpp>
 
 #include "sys/save/party_save.hpp"
 
@@ -15,7 +15,7 @@ namespace {
 
 using namespace bof3;
 
-PartyMember wide_member(StableId id) {
+PartyMember wide_member(StableID id) {
     PartyMember member{};
     member.id = id;
     member.equipment.weapon = 0;                    // legacy empty weapon slot
@@ -44,12 +44,12 @@ PartyState wide_state() {
         } else if (i == 1) {
             member = wide_member(4); // legacy stock member
         } else if (i == 299) {
-            member = wide_member(std::numeric_limits<StableId>::max());
+            member = wide_member(std::numeric_limits<StableID>::max());
         } else {
-            member = wide_member(5'000'000'000ULL + static_cast<StableId>(i));
+            member = wide_member(5'000'000'000ULL + static_cast<StableID>(i));
         }
-        member.equipment.armor = {0, 6'000 + static_cast<StableId>(i)};
-        member.equipment.accessories = {7'000 + static_cast<StableId>(i), 7'000 + static_cast<StableId>(i)};
+        member.equipment.armor = {0, 6'000 + static_cast<StableID>(i)};
+        member.equipment.accessories = {7'000 + static_cast<StableID>(i), 7'000 + static_cast<StableID>(i)};
         member.stats.experience =
             i == 0 ? std::numeric_limits<i64>::max() : 1'000'000'000'000 + static_cast<i64>(i) * 1'000'000;
         state.members.push_back(member);
@@ -59,12 +59,12 @@ PartyState wide_state() {
     std::ranges::reverse(state.battle_order);
 
     for (usize i = 0; i < 300; ++i) {
-        const auto item = i == 0 ? StableId{300} : 5'000'000'000ULL + static_cast<StableId>(i);
+        const auto item = i == 0 ? StableID{300} : 5'000'000'000ULL + static_cast<StableID>(i);
         const auto quantity = i == 0 ? 123'456'789'012ULL : 1'000ULL + static_cast<u64>(i);
         state.inventory.ids.push_back(item);
         state.inventory.quantities.push_back(quantity);
     }
-    state.inventory.ids.push_back(std::numeric_limits<StableId>::max());
+    state.inventory.ids.push_back(std::numeric_limits<StableID>::max());
     state.inventory.quantities.push_back(std::numeric_limits<u64>::max());
     state.wallet = {9'000'000'000'000ULL, 8'000'000'000'000ULL};
     return state;
@@ -72,20 +72,20 @@ PartyState wide_state() {
 
 PartyArchive rebuild_archive(std::span<const byte> payload) {
     PartyArchive archive;
-    foundation::base::append_le<u32>(archive, party_save_magic);
-    foundation::base::append_le<u32>(archive, party_save_version);
-    foundation::base::append_le<u64>(archive, static_cast<u64>(payload.size()));
-    foundation::base::append_le<u32>(archive, foundation::base::crc32(payload));
+    core::append_le<u32>(archive, party_save_magic);
+    core::append_le<u32>(archive, party_save_version);
+    core::append_le<u64>(archive, static_cast<u64>(payload.size()));
+    core::append_le<u32>(archive, core::crc32(payload));
     archive.insert(archive.end(), payload.begin(), payload.end());
     return archive;
 }
 
 TEST_CASE("Party state drives existing rules with variable members and wide values") {
-    static_assert(sizeof(StableId) == 8);
+    static_assert(sizeof(StableID) == 8);
     PartyState state{};
     CHECK(state.valid());
 
-    const StableId modern_id = std::numeric_limits<StableId>::max();
+    const StableID modern_id = std::numeric_limits<StableID>::max();
     state.members = {wide_member(0), wide_member(4), wide_member(modern_id)};
     state.field_order = {0, 4, modern_id};
     state.battle_order = {modern_id, 0, 4}; // battle order may differ from field order
@@ -151,8 +151,8 @@ TEST_CASE("Party state drives existing rules with variable members and wide valu
     CHECK(moved == 2);
     CHECK(state.find(0) == nullptr);
     CHECK(state.find(4) != nullptr);
-    CHECK((state.field_order == std::vector<StableId>{4, modern_id}));
-    CHECK((state.battle_order == std::vector<StableId>{modern_id, 4}));
+    CHECK((state.field_order == std::vector<StableID>{4, modern_id}));
+    CHECK((state.battle_order == std::vector<StableID>{modern_id, 4}));
     CHECK(state.valid());
 }
 
@@ -178,14 +178,14 @@ TEST_CASE("Party save round-trips wide state deterministically") {
 
     CHECK(decoded->find(0) != nullptr);
     CHECK(decoded->find(4) != nullptr);
-    CHECK(decoded->find(std::numeric_limits<StableId>::max()) != nullptr);
+    CHECK(decoded->find(std::numeric_limits<StableID>::max()) != nullptr);
     CHECK(decoded->find(5'000'000'298ULL) != nullptr);
     CHECK(decoded->item_count(300) == 123'456'789'012ULL);
     CHECK(decoded->item_count(5'000'000'299ULL) == 1'299);
-    CHECK(decoded->item_count(std::numeric_limits<StableId>::max()) == std::numeric_limits<u64>::max());
+    CHECK(decoded->item_count(std::numeric_limits<StableID>::max()) == std::numeric_limits<u64>::max());
     CHECK(decoded->members[0].equipment.weapon == 0);
-    CHECK((decoded->members[0].equipment.armor == std::vector<StableId>{0, 6'000}));
-    CHECK((decoded->members[0].equipment.accessories == std::vector<StableId>{7'000, 7'000}));
+    CHECK((decoded->members[0].equipment.armor == std::vector<StableID>{0, 6'000}));
+    CHECK((decoded->members[0].equipment.accessories == std::vector<StableID>{7'000, 7'000}));
     CHECK(decoded->members[0].stats.level == 500);
     CHECK(decoded->members[0].stats.experience == std::numeric_limits<i64>::max());
     CHECK(decoded->members[0].vitals.health == 99'999);
@@ -250,11 +250,11 @@ TEST_CASE("Failed restore leaves the live party untouched") {
         std::span<const byte>{saved->data() + party_save_header_size, saved->size() - party_save_header_size};
 
     std::vector<byte> huge_count{payload.begin(), payload.end()};
-    foundation::base::store_le(huge_count.data(), std::numeric_limits<u64>::max());
+    core::store_le(huge_count.data(), std::numeric_limits<u64>::max());
     expect(rebuild_archive(huge_count), PartySaveError::Malformed);
 
     std::vector<byte> huge_armor{payload.begin(), payload.end()};
-    foundation::base::store_le(huge_armor.data() + 24u, std::numeric_limits<u64>::max());
+    core::store_le(huge_armor.data() + 24u, std::numeric_limits<u64>::max());
     expect(rebuild_archive(huge_armor), PartySaveError::Malformed);
 
     std::vector<byte> truncated{payload.begin(), payload.end() - 1};
@@ -272,11 +272,11 @@ TEST_CASE("Failed restore leaves the live party untouched") {
     const auto minimal_payload = std::span<const byte>{minimal_saved->data() + party_save_header_size,
                                                        minimal_saved->size() - party_save_header_size};
     std::vector<byte> invalid_state{minimal_payload.begin(), minimal_payload.end()};
-    foundation::base::store_le(invalid_state.data() + 88u, u64{0}); // member 0 stats.level
+    core::store_le(invalid_state.data() + 88u, u64{0}); // member 0 stats.level
     expect(rebuild_archive(invalid_state), PartySaveError::InvalidState);
 
     std::vector<byte> huge_stack{minimal_payload.begin(), minimal_payload.end()};
-    foundation::base::store_le(huge_stack.data() + 136u, std::numeric_limits<u64>::max());
+    core::store_le(huge_stack.data() + 136u, std::numeric_limits<u64>::max());
     expect(rebuild_archive(huge_stack), PartySaveError::Malformed);
 
     PartyState invalid = original;
@@ -333,19 +333,19 @@ TEST_CASE("Party inventory and roster keep invariants at edges") {
     CHECK_FALSE(malformed.valid());
 
     PartyState roster{};
-    roster.members = {wide_member(0), wide_member(std::numeric_limits<StableId>::max())};
-    roster.field_order = {0, std::numeric_limits<StableId>::max()};
-    roster.battle_order = {std::numeric_limits<StableId>::max(), 0};
+    roster.members = {wide_member(0), wide_member(std::numeric_limits<StableID>::max())};
+    roster.field_order = {0, std::numeric_limits<StableID>::max()};
+    roster.battle_order = {std::numeric_limits<StableID>::max(), 0};
     usize selected = 0;
     usize moved = 0;
     CHECK(roster.remove_member(
-        std::numeric_limits<StableId>::max(), [&](usize) { ++selected; }, [&](usize) { ++moved; }));
+        std::numeric_limits<StableID>::max(), [&](usize) { ++selected; }, [&](usize) { ++moved; }));
     CHECK(selected == 0);
     CHECK(moved == 0);
     CHECK(roster.valid());
-    CHECK((roster.field_order == std::vector<StableId>{0}));
-    CHECK((roster.battle_order == std::vector<StableId>{0}));
-    CHECK_FALSE(roster.remove_member(std::numeric_limits<StableId>::max()));
+    CHECK((roster.field_order == std::vector<StableID>{0}));
+    CHECK((roster.battle_order == std::vector<StableID>{0}));
+    CHECK_FALSE(roster.remove_member(std::numeric_limits<StableID>::max()));
     CHECK(roster.members.size() == 1);
     CHECK(roster.remove_member(0));
     CHECK(roster.valid());
@@ -377,8 +377,8 @@ TEST_CASE("Party state rejects mismatched orders and unowned removals without mu
     dangling.field_order = {7};
     dangling.battle_order = {7};
     CHECK_FALSE(dangling.remove_member(7));
-    CHECK((dangling.field_order == std::vector<StableId>{7}));
-    CHECK((dangling.battle_order == std::vector<StableId>{7}));
+    CHECK((dangling.field_order == std::vector<StableID>{7}));
+    CHECK((dangling.battle_order == std::vector<StableID>{7}));
     CHECK(dangling.members.empty());
 }
 

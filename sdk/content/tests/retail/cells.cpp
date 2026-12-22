@@ -1,18 +1,18 @@
 #include <content/retail/cells.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "entries.hpp"
 
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 
 namespace {
 
 void synthetic() {
     std::vector<std::byte> bytes(5000);
-    for (foundation::scalars::u32 i = 0; i < 256; ++i) bytes[i] = static_cast<std::byte>(i);
+    for (core::u32 i = 0; i < 256; ++i) bytes[i] = static_cast<std::byte>(i);
     bytes.back() = std::byte{0xf2};
     const auto grid = parse_cells(bytes);
     require(grid.values[9998] == 2 && grid.values.back() == 15, "nibble order");

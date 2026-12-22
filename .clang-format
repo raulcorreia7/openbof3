@@ -20,7 +20,7 @@ BreakBeforeBraces: Attach
 SortIncludes: CaseSensitive
 IncludeBlocks: Regroup
 IncludeCategories:
-  - Regex: '^<(engine|foundation|openbof|bof3|content)/'
+  - Regex: '^<(engine|openbof|bof3|content)/'
     Priority: 1
     SortPriority: 1
   - Regex: '^"'

@@ -232,7 +232,7 @@
       "configurePreset": "linux-tsan",
       "filter": {
         "include": {
-          "name": "^foundation_tests$|engine_core_types_strings|engine_core_jobs|engine_core_vfs_assets|engine_sim_events_scheduler|engine_client_audio"
+          "name": "^base_io_tests$|engine_base_types_strings|engine_base_jobs|engine_base_vfs_assets|engine_sim_events_scheduler|engine_client_audio"
         }
       }
     },

@@ -1,6 +1,6 @@
 #include "dialogue_bundle.hpp"
 
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include "dialogue_data.hpp"
 
@@ -28,11 +28,10 @@ std::expected<DialogueStory, std::string> parse_owned(std::string_view source) {
     }
 }
 
-std::expected<std::string, std::string> read_source(const foundation::io::vfs& library, std::string_view path,
-                                                    usize max_bytes) {
-    auto source = foundation::io::read_text(library, path, max_bytes);
+std::expected<std::string, std::string> read_source(const io::vfs& library, std::string_view path, usize max_bytes) {
+    auto source = io::read_text(library, path, max_bytes);
     if (!source) {
-        return std::unexpected(std::string(path) + ": " + std::string(foundation::io::vfs_error_name(source.error())));
+        return std::unexpected(std::string(path) + ": " + std::string(io::vfs_error_name(source.error())));
     }
     return *source;
 }
@@ -181,8 +180,7 @@ std::expected<void, std::string> DialogueBundle::load_source(std::string_view so
     return load_story(std::move(*story));
 }
 
-std::expected<void, std::string> DialogueBundle::load(const foundation::io::vfs& library, std::string_view path,
-                                                      usize max_bytes) {
+std::expected<void, std::string> DialogueBundle::load(const io::vfs& library, std::string_view path, usize max_bytes) {
     auto source = read_source(library, path, max_bytes);
     if (!source) return std::unexpected(std::move(source.error()));
     auto result = load_source(*source);
@@ -202,8 +200,8 @@ std::expected<void, std::string> DialogueBundle::reload_source(std::string_view 
     return reload_story(std::move(*story), resume_at);
 }
 
-std::expected<void, std::string> DialogueBundle::reload(const foundation::io::vfs& library, std::string_view path,
-                                                        usize max_bytes, const DialogueCursor* resume_at) {
+std::expected<void, std::string> DialogueBundle::reload(const io::vfs& library, std::string_view path, usize max_bytes,
+                                                        const DialogueCursor* resume_at) {
     auto source = read_source(library, path, max_bytes);
     if (!source) return std::unexpected(std::move(source.error()));
     auto result = reload_source(*source, resume_at);

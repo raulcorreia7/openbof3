@@ -1,17 +1,17 @@
+#include <engine/base/paths/utf8.hpp>
 #include <engine/client/platform.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <limits>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
-using foundation::paths::path_from_utf8;
-using foundation::paths::path_to_utf8;
+using core::path_from_utf8;
+using core::path_to_utf8;
 
 Str generic_path_to_utf8(const std::filesystem::path& path) {
     const auto text = path.generic_u8string();
@@ -31,7 +31,7 @@ bool within_debounce_window(u64 debounce_ns, u64 last_poll_ns, u64 now) noexcept
     return elapsed < debounce_ns;
 }
 
-bool file_change_less(const core::FileChangeEvent& a, const core::FileChangeEvent& b) noexcept {
+bool file_change_less(const io::FileChangeEvent& a, const io::FileChangeEvent& b) noexcept {
     if (a.path != b.path) return a.path < b.path;
     if (a.removed != b.removed) return a.removed < b.removed;
     return a.kind < b.kind;
@@ -44,20 +44,20 @@ Str format_event_path(StrView root, StrView relative, PollFileWatcher::PathMode 
 
 template <typename SnapshotMap>
 void collect_root_diff(StrView root_path, const SnapshotMap& previous, const SnapshotMap& current, u64 now,
-                       PollFileWatcher::PathMode mode, std::vector<core::FileChangeEvent>& events) {
+                       PollFileWatcher::PathMode mode, std::vector<io::FileChangeEvent>& events) {
     for (const auto& [relative, stamp] : current) {
         const auto it = previous.find(relative);
         const bool changed =
             it == previous.end() || it->second.mtime_ticks != stamp.mtime_ticks || it->second.size != stamp.size;
         if (changed) {
-            events.push_back(core::FileChangeEvent{format_event_path(root_path, relative, mode), now,
-                                                   core::classify_watched_path(relative), false});
+            events.push_back(io::FileChangeEvent{format_event_path(root_path, relative, mode), now,
+                                                 io::classify_watched_path(relative), false});
         }
     }
     for (const auto& [relative, _] : previous) {
         if (!current.contains(relative)) {
-            events.push_back(core::FileChangeEvent{format_event_path(root_path, relative, mode), now,
-                                                   core::classify_watched_path(relative), true});
+            events.push_back(io::FileChangeEvent{format_event_path(root_path, relative, mode), now,
+                                                 io::classify_watched_path(relative), true});
         }
     }
 }
@@ -127,8 +127,8 @@ bool PollFileWatcher::watch_directory(StrView directory) {
     return true;
 }
 
-std::vector<core::FileChangeEvent> PollFileWatcher::poll_changes() {
-    std::vector<core::FileChangeEvent> events;
+std::vector<io::FileChangeEvent> PollFileWatcher::poll_changes() {
+    std::vector<io::FileChangeEvent> events;
     if (roots_.empty()) return events;
 
     const u64 now = now_ns();
@@ -174,8 +174,8 @@ bool PollFileWatcher::scan_snapshot(StrView root, Snapshot& out) {
     return !ec;
 }
 
-std::unique_ptr<core::IFileWatcher> make_polling_file_watcher(u64 debounce_ms) {
+std::unique_ptr<io::IFileWatcher> make_polling_file_watcher(u64 debounce_ms) {
     return std::make_unique<PollFileWatcher>(debounce_ms, PollFileWatcher::PathMode::Relative);
 }
 
-} // namespace engine::client
+} // namespace client

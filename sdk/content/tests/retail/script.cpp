@@ -1,12 +1,12 @@
 #include <content/retail/script.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "entries.hpp"
 
 #include <algorithm>
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 using std::byte;
 
@@ -22,7 +22,7 @@ void synthetic() {
     require(first.records.size() == 2 && !first.records[1], "empty record");
     require(first.records[0]->steps.at(0).delay == 6, "show step");
     require(encode_script(scripts) == bytes, "aliased stream or padding changed");
-    for (foundation::scalars::i32 pos : {0, 4, 8, 10, 12, 14, 17, 18, 22}) {
+    for (core::i32 pos : {0, 4, 8, 10, 12, 14, 17, 18, 22}) {
         auto bad = bytes;
         bad[pos] = byte{255};
         reject([&] { parse_script(bad); });

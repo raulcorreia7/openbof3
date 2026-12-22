@@ -35,7 +35,7 @@ TEST_CASE("retail_tables_parity_test: test_ps1_memory_card_synthetic_import") {
     REQUIRE_MESSAGE(!import_ps1_memory_card_block(raw).has_value(), "corrupted PS1 memory-card block must be rejected");
 }
 
-void check_enemy_catalog(const engine::sim::PrototypeDb& db) {
+void check_enemy_catalog(const sim::PrototypeDb& db) {
     usize thefts = 0;
     usize drops = 0;
     usize scripted = 0;
@@ -119,7 +119,7 @@ TEST_CASE("The client ability table retains the original byte indices and combat
 TEST_CASE("Retail party, master, and dragon gene tables decode cleanly from disc") {
     const char* disc_env = std::getenv("BOF3_DISC");
     if (!disc_env || !*disc_env) return;
-    engine::sim::PrototypeDb party;
+    sim::PrototypeDb party;
     Str error;
     REQUIRE_MESSAGE(engine_load_party(disc_env, &party, &error), error.c_str());
     REQUIRE(party.count("character") == 7);
@@ -173,7 +173,7 @@ TEST_CASE("Retail party, master, and dragon gene tables decode cleanly from disc
     CHECK(lessons == 55);
 }
 
-void check_village_and_manillo(const engine::sim::PrototypeDb& db) {
+void check_village_and_manillo(const sim::PrototypeDb& db) {
     CHECK(db.count("fairy") == 60);
     CHECK(db.count("expedition") == 3);
     CHECK(db.count("numbers_prize") == 48);
@@ -245,7 +245,7 @@ TEST_CASE("retail_tables_parity_test: test_retail_tables_bulk_enumeration") {
     CHECK_FALSE(engine_load_stores(nullptr, &stores, &error));
     CHECK(stores.size() == 40);
 
-    engine::sim::PrototypeDb db;
+    sim::PrototypeDb db;
     const auto counts = lower_retail_tables_to_prototypes(disc, db);
     REQUIRE_MESSAGE(counts.has_value(), (counts ? "" : counts.error().c_str()));
 

@@ -8,8 +8,8 @@
 namespace bof3::legacy {
 namespace {
 
-using content::retail::ScriptSection;
-using content::retail::SpriteAnimation;
+using bof3::retail::ScriptSection;
+using bof3::retail::SpriteAnimation;
 
 bool valid_clip(const SpriteAnimation& before, const SpriteAnimation& after) noexcept {
     if (before.frames != after.frames || before.padding != after.padding || before.steps.size() != after.steps.size())
@@ -41,8 +41,8 @@ bool valid_field_animation(std::span<const byte> original, std::span<const byte>
     if (original.size() != candidate.size() || original.empty() || original.size() > 65536) return false;
     try {
         // The decoder enforces canonical offsets. Preserving aliases and every record size fixes the directories.
-        const auto before = content::retail::parse_script(original);
-        const auto after = content::retail::parse_script(candidate);
+        const auto before = bof3::retail::parse_script(original);
+        const auto after = bof3::retail::parse_script(candidate);
         return std::ranges::equal(before.sections(), after.sections(), valid_section);
     } catch (const std::exception&) {
         return false;

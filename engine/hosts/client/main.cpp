@@ -1,5 +1,5 @@
-#include <engine/core/log.hpp>
-#include <foundation/paths/utf8.hpp>
+#include <engine/base/log.hpp>
+#include <engine/base/paths/utf8.hpp>
 
 #include "app/client.hpp"
 #include "app/options.hpp"
@@ -7,9 +7,9 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace engine::client::app;
-using foundation::paths::path_from_utf8;
-using foundation::paths::path_to_utf8;
+using namespace client;
+using core::path_from_utf8;
+using core::path_to_utf8;
 
 int main(int argc, char** argv) try {
     const auto options = parse_options(argc, argv);
@@ -60,12 +60,12 @@ int main(int argc, char** argv) try {
         }
         return 0;
     }
-    if (!engine::core::apply_log_filter(options.log_level)) {
+    if (!core::apply_log_filter(options.log_level)) {
         throw std::invalid_argument("invalid --log-level filter specification: " + options.log_level);
     }
     if (!options.log_file.empty()) {
-        (void)engine::core::set_log_file(options.log_file);
-        ENGINE_LOG_CH_INFO(engine::core::LogChannel::Engine,
+        (void)core::set_log_file(options.log_file);
+        ENGINE_LOG_CH_INFO(core::LogChannel::Engine,
                            "starting " + prog +
                                (options.standalone ? " standalone game=" + options.game : " disc=" + options.disc) +
                                " level=" + options.log_level);
@@ -77,10 +77,10 @@ int main(int argc, char** argv) try {
         client.close();
     } catch (const std::runtime_error& error) {
         client.report(error.what());
-        engine::core::close_log_file();
+        core::close_log_file();
         throw;
     }
-    engine::core::close_log_file();
+    core::close_log_file();
     return 0;
 } catch (const std::exception& error) {
     std::cerr << "openbof: " << error.what() << '\n';

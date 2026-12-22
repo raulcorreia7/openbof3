@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
-namespace content::localization {
+namespace bof3::l10n {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct FontSheet {
     static constexpr u32 upload = 0x1e000200;
@@ -27,4 +27,4 @@ GlyphCell glyph_cell(Face face, u8 code);
 FontSheet parse_font(std::span<const std::byte> bytes);
 std::vector<std::byte> encode_font(const FontSheet& sheet);
 
-} // namespace content::localization
+} // namespace bof3::l10n

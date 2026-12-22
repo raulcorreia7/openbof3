@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/compat/fixed_helpers.hpp>
 #include <bof3/types.hpp>
 
 #include <cmath>
@@ -21,29 +22,10 @@ struct ManorTrigger {
     constexpr bool operator==(const ManorTrigger&) const = default;
 };
 
-namespace detail_mw {
-constexpr i32 to_coord(u32 n) noexcept {
-    return static_cast<i32>(n << 16u);
-}
-constexpr i32 coord_half = 0x8000;
-constexpr i32 to_coord_half(u32 n) noexcept {
-    return to_coord(n) + coord_half;
-}
-constexpr u32 fix_int_u(i32 v) noexcept {
-    return static_cast<u32>(v) >> 16u;
-}
-constexpr bool flag_set(u64 flags, u32 bit) noexcept {
-    return (flags & (u64{1} << bit)) != 0;
-}
-constexpr u32 udiff(i32 a, i32 b) noexcept {
-    return static_cast<u32>(a - b);
-}
-} // namespace detail_mw
-
 // Exact fixed-point port of SCENA02 Scene_CheckManorStep (0x801fd6f0).
 constexpr ManorTrigger portable_manor_step_fixed(u32 area, u32 cell_type, u32 party_size, u32 script_var1, i32 x, i32 y,
                                                  u64 flags) {
-    using namespace detail_mw;
+    using namespace detail;
     ManorTrigger out{};
 
     if (area == 3u && flag_set(flags, 0x1fu) && !flag_set(flags, 0x20u) &&
@@ -196,7 +178,7 @@ constexpr ManorTrigger portable_manor_step_fixed(u32 area, u32 cell_type, u32 pa
 
 // Exact fixed-point port of SCENA03 Scene_CheckWyndiaStep (0x801fccd8).
 constexpr ManorTrigger portable_wyndia_step_fixed(u32 area, u32 cell_type, i32 x, i32 y, u64 flags) {
-    using namespace detail_mw;
+    using namespace detail;
     switch (area) {
     case 37u:
         if (!flag_set(flags, 21u) && y == to_coord_half(65) && (fix_int_u(x) - 32u) < 4u) {
@@ -252,7 +234,7 @@ constexpr ManorTrigger portable_wyndia_step_fixed(u32 area, u32 cell_type, i32 x
 
 // Exact fixed-point port of SCENA03 Scene_CheckWyndiaArrive (0x801fcdc4).
 constexpr ManorTrigger portable_wyndia_arrive_fixed(u32 area, i32 x, i32 y, u64 flags) {
-    using namespace detail_mw;
+    using namespace detail;
     if (area == 71u && !flag_set(flags, 30u) && y == to_coord(73) && (fix_int_u(x) - 14u) < 4u) {
         return {8u, 2u, 0u, 0.f, 0.f, 0u, 0u, 0xffffu, true, true};
     }

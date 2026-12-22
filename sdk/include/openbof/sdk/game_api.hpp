@@ -19,7 +19,7 @@
 #include <openbof/sdk/ecs.hpp>
 #include <openbof/sdk/game_api.h>
 
-namespace openbof::sdk {
+namespace openbof {
 
 // Primary external C11 ABI contract (preferred for all new modules).
 using ::EngineGameModuleGetApiFn;
@@ -45,15 +45,15 @@ using ::EngineGameSystemFn;
 // @deprecated Legacy shared-registry game descriptor; implement `GameModuleApi` instead.
 using ::GameApi;
 
-using engine::sim::GameHost;
+using sim::GameHost;
 
 // @deprecated Legacy EngineApi helper; retained as a no-op for existing `GameApi` modules.
-using engine::sim::bind_game_meta_context;
+using sim::bind_game_meta_context;
 // @deprecated Legacy EngineApi helper for shared-registry `GameApi` modules.
-using engine::sim::register_game_component;
+using sim::register_game_component;
 // @deprecated Legacy EngineApi helper for shared-registry `GameApi` modules.
-using engine::sim::register_game_system;
+using sim::register_game_system;
 // @deprecated Legacy EngineApi helper for shared-registry `GameApi` modules.
-using engine::sim::track_game_connection;
+using sim::track_game_connection;
 
-} // namespace openbof::sdk
+} // namespace openbof

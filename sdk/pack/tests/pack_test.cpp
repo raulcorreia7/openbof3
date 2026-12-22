@@ -1,6 +1,6 @@
-#include <engine/core/jobs.hpp>
-#include <engine/core/vfs.hpp>
-#include <foundation/host/directory_mount.hpp>
+#include <engine/base/io/async_vfs.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/platform/directory_mount.hpp>
 #include <openbof/sdk/pack.hpp>
 
 #include <array>
@@ -15,7 +15,7 @@
 
 namespace {
 
-using namespace openbof::sdk;
+using namespace openbof;
 
 PackManifest must_parse(StrView toml_text) {
     auto res = parse_pack_manifest(toml_text);
@@ -70,7 +70,7 @@ base_game = "1.0.0"
 
     // Deliberately pass out-of-order to verify deterministic topological ordering.
     const std::vector<PackManifest> packs{mod, dlc_b, base, dlc_a};
-    auto plan = resolve_pack_load_order(packs, foundation::io::version{1, 2, 0});
+    auto plan = resolve_pack_load_order(packs, io::version{1, 2, 0});
     REQUIRE_MESSAGE(plan.has_value(), "expected valid PackPlan");
     REQUIRE_MESSAGE(plan->replaced_ids.empty(), "no packs should be replaced");
     REQUIRE_MESSAGE(plan->order.size() == 4u, "expected 4 planned packs");
@@ -86,8 +86,7 @@ base_game = "1.0.0"
 
     // Opt-in by_request preserves caller tie-break order while honoring dependencies and load_after.
     const std::vector<PackManifest> request_packs{base, dlc_b, dlc_a, mod};
-    auto request_plan = resolve_pack_load_order(request_packs, foundation::io::version{1, 2, 0},
-                                                foundation::io::package_order::by_request);
+    auto request_plan = resolve_pack_load_order(request_packs, io::version{1, 2, 0}, io::package_order::by_request);
     REQUIRE_MESSAGE(request_plan.has_value(), "expected valid by_request PackPlan");
     REQUIRE(request_plan->order.size() == 4u);
     CHECK(request_plan->order[0].id == "base_game");
@@ -115,7 +114,7 @@ replaces = ["base_game"]
 )toml");
 
     const std::vector<PackManifest> packs{base, tc};
-    auto plan = resolve_pack_load_order(packs, foundation::io::version{1, 0, 0});
+    auto plan = resolve_pack_load_order(packs, io::version{1, 0, 0});
     REQUIRE_MESSAGE(plan.has_value(), "total_conversion plan failed");
     REQUIRE_MESSAGE((plan->order.size() == 1u && plan->order[0].id == "new_world_tc"), "only TC should remain in plan");
     REQUIRE_MESSAGE(plan->order[0].kind == PackKind::TotalConversion, "TC kind mismatch");
@@ -141,12 +140,12 @@ kind = "mod"
 )toml");
 
     const std::vector<PackManifest> p1{future_major};
-    auto r1 = resolve_pack_load_order(p1, foundation::io::version{1, 2, 0});
+    auto r1 = resolve_pack_load_order(p1, io::version{1, 2, 0});
     REQUIRE_MESSAGE((!r1.has_value() && r1.error().kind == PackProblemKind::IncompatibleSdkApi),
                     "major sdk_api_version mismatch not rejected");
 
     const std::vector<PackManifest> p2{future_minor};
-    auto r2 = resolve_pack_load_order(p2, foundation::io::version{1, 2, 0});
+    auto r2 = resolve_pack_load_order(p2, io::version{1, 2, 0});
     REQUIRE_MESSAGE((!r2.has_value() && r2.error().kind == PackProblemKind::IncompatibleSdkApi),
                     "minor sdk_api_version > current not rejected");
 }
@@ -170,7 +169,7 @@ kind = "mod"
 )toml");
 
     const std::vector<PackManifest> conflict_packs{mod_a, mod_b};
-    auto conflict_res = resolve_pack_load_order(conflict_packs, foundation::io::version{1, 0, 0});
+    auto conflict_res = resolve_pack_load_order(conflict_packs, io::version{1, 0, 0});
     REQUIRE_MESSAGE((!conflict_res.has_value() && conflict_res.error().kind == PackProblemKind::Conflict),
                     "declared conflict not rejected");
 
@@ -197,7 +196,7 @@ cyc_a = "1.0.0"
 )toml");
 
     const std::vector<PackManifest> cycle_packs{cyc_a, cyc_b};
-    auto cycle_res = resolve_pack_load_order(cycle_packs, foundation::io::version{1, 0, 0});
+    auto cycle_res = resolve_pack_load_order(cycle_packs, io::version{1, 0, 0});
     REQUIRE_MESSAGE((!cycle_res.has_value() && cycle_res.error().kind == PackProblemKind::Cycle),
                     "dependency cycle not rejected");
 }
@@ -219,7 +218,7 @@ requires_sdk = "1.5.0"
 type = "mod"
 )toml");
 
-    const foundation::io::version host_sdk{1, 2, 0};
+    const io::version host_sdk{1, 2, 0};
 
     const std::vector<PackManifest> bad_major{future_major};
     const auto r1 = resolve_pack_load_order(bad_major, host_sdk);
@@ -278,7 +277,7 @@ replaces = ["game.base"]
 )toml");
 
     const std::vector<PackManifest> tc_packs{base, tc};
-    const auto tc_plan = resolve_pack_load_order(tc_packs, foundation::io::version{1, 0, 0});
+    const auto tc_plan = resolve_pack_load_order(tc_packs, io::version{1, 0, 0});
     REQUIRE_MESSAGE(tc_plan.has_value(), "total_conversion replacing base should resolve");
     REQUIRE_MESSAGE((tc_plan->order.size() == 1u && tc_plan->order[0].id == "sandbox.tc"),
                     "expected only TC in final load order");
@@ -318,10 +317,10 @@ title = "Modded Title"
         std::ofstream(mod_dir / "assets/textures/hero.png") << "MOD";
     }
 
-    engine::core::JobSystem jobs(1);
-    engine::core::AsyncVfs vfs(jobs);
-    auto m_base = foundation::host::make_directory_mount(base_dir.string());
-    auto m_mod = foundation::host::make_directory_mount(mod_dir.string());
+    core::JobSystem jobs(1);
+    io::AsyncVFS vfs(jobs);
+    auto m_base = platform::make_directory_mount(base_dir.string());
+    auto m_mod = platform::make_directory_mount(mod_dir.string());
     REQUIRE_MESSAGE((m_base.has_value() && m_mod.has_value()), "failed to mount test directories");
 
     vfs.add_mount(std::move(*m_base), 10, "base.pack");
@@ -486,7 +485,7 @@ TEST_CASE("pack_test: wrap_pack_mount_resolves_exact_before_aliases_preserves_is
 })json";
     }
 
-    auto read_vfs = [](const foundation::io::vfs& vfs, StrView path) -> Str {
+    auto read_vfs = [](const io::vfs& vfs, StrView path) -> Str {
         auto opened = vfs.open(path);
         if (!opened) return "<err>";
         Str out(static_cast<usize>((*opened)->size()), '\0');
@@ -494,14 +493,14 @@ TEST_CASE("pack_test: wrap_pack_mount_resolves_exact_before_aliases_preserves_is
         return got && *got == out.size() ? out : "<short>";
     };
 
-    auto m_pack = foundation::host::make_directory_mount(pack_dir);
-    auto m_loose_b = foundation::host::make_directory_mount(loose_b_dir);
-    auto m_loose_a = foundation::host::make_directory_mount(loose_a_dir);
-    auto m_bad = foundation::host::make_directory_mount(bad_pack_dir);
+    auto m_pack = platform::make_directory_mount(pack_dir);
+    auto m_loose_b = platform::make_directory_mount(loose_b_dir);
+    auto m_loose_a = platform::make_directory_mount(loose_a_dir);
+    auto m_bad = platform::make_directory_mount(bad_pack_dir);
     REQUIRE((m_pack.has_value() && m_loose_b.has_value() && m_loose_a.has_value() && m_bad.has_value()));
 
-    engine::core::JobSystem jobs(1);
-    engine::core::AsyncVfs async_vfs(jobs);
+    core::JobSystem jobs(1);
+    io::AsyncVFS async_vfs(jobs);
 
     auto wrapped_pack = wrap_pack_mount(*m_pack);
     REQUIRE_MESSAGE(wrapped_pack.has_value(), (wrapped_pack ? "" : wrapped_pack.error().message.c_str()));
@@ -544,28 +543,27 @@ TEST_CASE("pack_test: wrap_pack_mount_resolves_exact_before_aliases_preserves_is
     CHECK(read_vfs(async_vfs.snapshot(), "assets/textures/sprites/bank_a/s0.png") == "CANON_SPRITE");
 }
 
-class synthetic_manifest_mount final : public foundation::io::mount {
+class synthetic_manifest_mount final : public io::mount {
 public:
     enum class mode : u8 { valid, missing, disappear_on_open, size_changed, oversized };
     explicit synthetic_manifest_mount(mode behavior) : mode_(behavior) {}
 
-    std::expected<foundation::io::entry_info, foundation::io::vfs_error> stat(StrView path) const override {
-        if (path != "cook_manifest.json") return std::unexpected(foundation::io::vfs_error::not_found);
-        if (mode_ == mode::missing) return std::unexpected(foundation::io::vfs_error::not_found);
-        if (mode_ == mode::oversized) return foundation::io::entry_info{u64{64} * 1024u * 1024u + 1u, false};
-        return foundation::io::entry_info{kManifest.size(), false};
+    std::expected<io::entry_info, io::vfs_error> stat(StrView path) const override {
+        if (path != "cook_manifest.json") return std::unexpected(io::vfs_error::not_found);
+        if (mode_ == mode::missing) return std::unexpected(io::vfs_error::not_found);
+        if (mode_ == mode::oversized) return io::entry_info{u64{64} * 1024u * 1024u + 1u, false};
+        return io::entry_info{kManifest.size(), false};
     }
 
-    std::expected<std::unique_ptr<foundation::io::byte_source>, foundation::io::vfs_error>
-    open(StrView path) const override {
-        if (path != "cook_manifest.json") return std::unexpected(foundation::io::vfs_error::not_found);
-        if (mode_ == mode::disappear_on_open) return std::unexpected(foundation::io::vfs_error::not_found);
+    std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open(StrView path) const override {
+        if (path != "cook_manifest.json") return std::unexpected(io::vfs_error::not_found);
+        if (mode_ == mode::disappear_on_open) return std::unexpected(io::vfs_error::not_found);
         const StrView text = mode_ == mode::size_changed ? StrView("{\"format_version\":1}") : StrView(kManifest);
-        return std::make_unique<foundation::io::memory_source>(std::as_bytes(std::span(text.data(), text.size())));
+        return std::make_unique<io::memory_source>(std::as_bytes(std::span(text.data(), text.size())));
     }
 
-    std::expected<std::vector<foundation::io::dir_entry>, foundation::io::vfs_error> list(StrView) const override {
-        return std::unexpected(foundation::io::vfs_error::io);
+    std::expected<std::vector<io::dir_entry>, io::vfs_error> list(StrView) const override {
+        return std::unexpected(io::vfs_error::io);
     }
 
 private:

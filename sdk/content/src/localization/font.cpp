@@ -1,11 +1,11 @@
 #include <content/localization/font.hpp>
 #include <content/retail/texture.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <stdexcept>
 #include <utility>
 
-namespace content::localization {
+namespace bof3::l10n {
 
 namespace {
 
@@ -58,4 +58,4 @@ std::vector<std::byte> encode_font(const FontSheet& sheet) {
     return retail::encode_texture({FontSheet::upload, std::move(grid)});
 }
 
-} // namespace content::localization
+} // namespace bof3::l10n

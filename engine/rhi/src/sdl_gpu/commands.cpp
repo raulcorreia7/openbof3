@@ -1,6 +1,6 @@
 // SDL_GPU swapchain, command list recording, and submission.
+#include <engine/base/hash.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <foundation/base/hash.hpp>
 
 #include "internal.hpp"
 
@@ -8,9 +8,9 @@
 #include <bit>
 #include <utility>
 
-namespace engine::rhi {
+namespace rhi {
 
-using namespace sdl_gpu_detail;
+using namespace detail;
 using detail::fnv_mix_u64;
 
 namespace {
@@ -149,7 +149,7 @@ bool Device::acquire_swapchain_texture(CommandListHandle cmd, void* sdl_window, 
 
 CommandListHandle Device::begin_command_list() {
     CommandListRecord rec{};
-    rec.stats.frame_hash = foundation::base::fnv1a64_offset_basis;
+    rec.stats.frame_hash = core::fnv1a64_offset_basis;
     const auto raw = impl_->cmd_lists.create(std::move(rec));
     return CommandListHandle{raw.index, raw.generation};
 }
@@ -323,7 +323,7 @@ bool Device::cmd_push_vertex_uniform(CommandListHandle cmd, u32 slot, ByteSpan d
         if (cl->cmd_buf == nullptr) return false;
     }
     SDL_PushGPUVertexUniformData(cl->cmd_buf, slot, data.data(), static_cast<Uint32>(data.size()));
-    fnv_mix_u64(cl->stats.frame_hash, 0x7655u ^ (u64{slot} << 32u) ^ foundation::base::fnv1a64(data));
+    fnv_mix_u64(cl->stats.frame_hash, 0x7655u ^ (u64{slot} << 32u) ^ core::fnv1a64(data));
     return true;
 }
 
@@ -339,7 +339,7 @@ bool Device::cmd_push_fragment_uniform(CommandListHandle cmd, u32 slot, ByteSpan
         if (cl->cmd_buf == nullptr) return false;
     }
     SDL_PushGPUFragmentUniformData(cl->cmd_buf, slot, data.data(), static_cast<Uint32>(data.size()));
-    fnv_mix_u64(cl->stats.frame_hash, 0x6655u ^ (u64{slot} << 32u) ^ foundation::base::fnv1a64(data));
+    fnv_mix_u64(cl->stats.frame_hash, 0x6655u ^ (u64{slot} << 32u) ^ core::fnv1a64(data));
     return true;
 }
 
@@ -434,4 +434,4 @@ FrameStats Device::submit(CommandListHandle cmd) {
     return out;
 }
 
-} // namespace engine::rhi
+} // namespace rhi

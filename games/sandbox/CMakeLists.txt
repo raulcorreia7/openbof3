@@ -28,7 +28,7 @@ if(BUILD_TESTING)
 
 	add_executable(sandbox_module_tests tests/sandbox_module_test.cpp)
 	target_compile_features(sandbox_module_tests PRIVATE cxx_std_23)
-	target_link_libraries(sandbox_module_tests PRIVATE engine::sim engine::core doctest::doctest engine::warnings)
+	target_link_libraries(sandbox_module_tests PRIVATE engine::sim engine::base doctest::doctest engine::warnings)
 	target_compile_definitions(sandbox_module_tests PRIVATE
 		SANDBOX_GAME_PATH="$<TARGET_FILE:sandbox_game>"
 	)

@@ -6,8 +6,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::types;
+using namespace sim;
+using namespace core;
 
 auto& context(const EngineApi* api) {
     return static_cast<entt::registry*>(api->registry)->ctx();

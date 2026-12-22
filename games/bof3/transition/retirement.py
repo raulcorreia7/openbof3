@@ -140,7 +140,7 @@ def inventory(enhanced: Path) -> dict[Path, tuple[str, str]]:
             units[obj] = ("support", source.relative_to(game).as_posix())
             continue
         repo = game.parents[1]
-        if source.is_relative_to(repo / "engine/foundation/src"):
+        if source.is_relative_to(repo / "engine/base/src"):
             units[obj] = ("support", source.relative_to(repo).as_posix())
             continue
         if source == Path("retail_movie.cpp").resolve():

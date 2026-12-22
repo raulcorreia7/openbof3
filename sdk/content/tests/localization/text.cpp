@@ -1,5 +1,5 @@
 #include <content/localization/text.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
@@ -7,8 +7,8 @@
 #include <array>
 #include <doctest/doctest.h>
 
-using namespace content::localization;
-using namespace content::retail;
+using namespace bof3::l10n;
+using namespace bof3::retail;
 using namespace corpus;
 using enum TextEncoding;
 using std::byte;
@@ -28,11 +28,11 @@ void synthetic() {
     require(std::get<byte>(t[6]) == byte{0x91}, "unknown lost");
     require(encode_text(text) == bytes, "control or padding changed");
     require(std::get<byte>(decode_text(name, bytes).tokens[3]) == byte{1}, "name control");
-    for (foundation::scalars::i32 i = 0; i < 256; ++i) {
+    for (core::i32 i = 0; i < 256; ++i) {
         const std::vector<byte> pair{static_cast<byte>(i), byte{0}};
         for (auto mode : {message, name}) require(encode_text(decode_text(mode, pair)) == pair, "byte pair changed");
     }
-    for (foundation::scalars::i32 op : {4, 5, 7, 8, 10, 12, 18, 19, 20, 21, 22}) {
+    for (core::i32 op : {4, 5, 7, 8, 10, 12, 18, 19, 20, 21, 22}) {
         std::array tail{static_cast<byte>(op)};
         reject([&] { decode_text(message, tail); });
     }

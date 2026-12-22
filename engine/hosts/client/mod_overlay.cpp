@@ -1,18 +1,18 @@
 #include "mod_overlay.hpp"
 
+#include <engine/base/log.hpp>
 #include <engine/client/mod_storage.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/log.hpp>
 
 #include <utility>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::sim::ModOptions;
-using engine::sim::ModSetting;
-using engine::sim::ModStateSnapshot;
+using namespace core;
+using sim::ModOptions;
+using sim::ModSetting;
+using sim::ModStateSnapshot;
 
 void ModOverlay::load_profile(StrView profile_dir) {
     preferences_.reset();
@@ -20,7 +20,7 @@ void ModOverlay::load_profile(StrView profile_dir) {
     if (profile_dir.empty()) return;
     auto preferences = ModPreferences::open(profile_dir);
     if (!preferences) {
-        ENGINE_LOG_CH_WARN(engine::core::LogChannel::Mods, "Unreadable mod profile. Saving disabled.");
+        ENGINE_LOG_CH_WARN(core::LogChannel::Mods, "Unreadable mod profile. Saving disabled.");
         return;
     }
     preferences_.emplace(std::move(*preferences));
@@ -112,7 +112,7 @@ void ModOverlay::save_settings(const ModOptions& options) {
     options.merge_settings(settings);
     auto saved = preferences_->save(settings);
     if (!saved) {
-        ENGINE_LOG_CH_WARN(engine::core::LogChannel::Mods, "failed to save mod settings");
+        ENGINE_LOG_CH_WARN(core::LogChannel::Mods, "failed to save mod settings");
         status_ = "Mod settings save failed";
         return;
     }
@@ -146,4 +146,4 @@ void ModOverlay::sync(const ModOptions* options) noexcept {
     invalidate();
 }
 
-} // namespace engine::client
+} // namespace client

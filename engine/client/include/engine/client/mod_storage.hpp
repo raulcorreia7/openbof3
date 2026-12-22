@@ -1,25 +1,25 @@
 #pragma once
 
-// Trusted per-profile persistence for engine::sim::ModStateSnapshot on
-// foundation::host::writable_directory. Load is bounded and validated; save atomically replaces
+// Trusted per-profile persistence for sim::ModStateSnapshot on
+// platform::writable_directory. Load is bounded and validated; save atomically replaces
 // the profile file. No implicit writes and no retained world state.
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/mod_profile.hpp>
 
 #include <expected>
 #include <filesystem>
 #include <memory>
 
-namespace foundation::host {
+namespace platform {
 class writable_directory;
 }
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
+using namespace core;
+using core::Str;
 
 enum class ModProfileError : u8 {
     invalid_path,
@@ -53,12 +53,11 @@ public:
     [[nodiscard]] std::expected<void, ModProfileError> save(const sim::ModStateSnapshot& state);
 
 private:
-    ModProfileStore(std::shared_ptr<foundation::host::writable_directory> root, Str path,
-                    ModProfileLimits limits) noexcept;
+    ModProfileStore(std::shared_ptr<platform::writable_directory> root, Str path, ModProfileLimits limits) noexcept;
 
-    std::shared_ptr<foundation::host::writable_directory> root_;
+    std::shared_ptr<platform::writable_directory> root_;
     Str path_;
     ModProfileLimits limits_;
 };
 
-} // namespace engine::client
+} // namespace client

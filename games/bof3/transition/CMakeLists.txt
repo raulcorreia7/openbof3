@@ -14,8 +14,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if(UNIX AND NOT APPLE)
 	add_compile_options("$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 endif()
-set(FOUNDATION_BUILD_HOST ON)
-add_subdirectory(../../../engine/foundation foundation EXCLUDE_FROM_ALL)
+set(BASE_BUILD_PLATFORM ON)
+add_subdirectory(../../../engine/base base EXCLUDE_FROM_ALL)
 
 find_package(Git REQUIRED)
 find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
@@ -233,7 +233,7 @@ set(session_adapters
 	actor_script_ops.cpp area_scene_ops.cpp ui_palette_ops.cpp
 	gfx_ui_ops.cpp ui_panel_msg_ops.cpp world_data_ops.cpp actor_world_ops.cpp
 	ability.cpp collision.cpp combat.cpp controls.cpp diary.cpp encounter.cpp field.cpp formation.cpp inventory.cpp labels.cpp load_menu.cpp menu.cpp pace.cpp roster.cpp schedule.cpp shop.cpp walk.cpp)
-set(adapter_includes "${CMAKE_CURRENT_SOURCE_DIR}/../include;${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/foundation/include")
+set(adapter_includes "${CMAKE_CURRENT_SOURCE_DIR}/../include;${CMAKE_CURRENT_SOURCE_DIR}/../../../engine/base/include")
 target_sources(bof3_machine PRIVATE ${session_adapters})
 set_source_files_properties(${session_adapters} TARGET_DIRECTORY bof3_machine
 	PROPERTIES INCLUDE_DIRECTORIES "${adapter_includes}")
@@ -259,7 +259,7 @@ set_source_files_properties("${retail_movie}" TARGET_DIRECTORY bof3_psx
 
 add_library(session_media_source STATIC disc_access.cpp ../legacy/src/disc_location.cpp)
 target_include_directories(session_media_source PRIVATE ../legacy/src)
-target_link_libraries(session_media_source PRIVATE foundation::host foundation::paths bof3_psx)
+target_link_libraries(session_media_source PRIVATE engine::platform engine::paths bof3_psx)
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	add_subdirectory(../video video)
@@ -273,7 +273,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	if(TARGET bof3_code_classic)
 		set(_transition_code_target bof3_code_classic)
 	endif()
-	target_link_libraries(bof3_transition PRIVATE bof3::video session_media_source bof3_game ${_transition_code_target} bof3_machine foundation::scalars
+	target_link_libraries(bof3_transition PRIVATE bof3::video session_media_source bof3_game ${_transition_code_target} bof3_machine engine::scalars
 		"$<LINK_GROUP:RESCAN,bof3_psx,bof3_psx_backend>")
 	# Enhanced's Linux diagnostic stack walk needs the module's actual text bounds.
 	target_link_options(bof3_transition PRIVATE
@@ -284,7 +284,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 	# Count compiled inputs, even when the linker discards some archive members.
 	set(support "")
 	foreach(target bof3_core bof3_platform bof3_psx bof3_machine bof3_game bof3_native_bindings
-			bof3_native_runtime bof3_data_tables psyz bof3_transition bof3_video session_media_source foundation_host foundation_io)
+			bof3_native_runtime bof3_data_tables psyz bof3_transition bof3_video session_media_source engine_platform engine_io)
 		string(APPEND support "$<JOIN:$<TARGET_OBJECTS:${target}>,\n>\n")
 	endforeach()
 	file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/support.txt" CONTENT "${support}")

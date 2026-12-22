@@ -14,8 +14,8 @@
 namespace bof3::legacy {
 namespace {
 
-using namespace content::retail;
-using engine::audio::AudioClip;
+using namespace bof3::retail;
+using audio::AudioClip;
 
 struct Sample {
     std::vector<f32> pcm;
@@ -531,7 +531,7 @@ struct MediaCatalog {
         return names;
     }
 
-    AudioClip decode(const Track& track, std::vector<engine::sim::RenderImage>& frames, f32& fps) const {
+    AudioClip decode(const Track& track, std::vector<sim::RenderImage>& frames, f32& fps) const {
         if (track.kind == TrackKind::Music) return render_music(disc, track.path, track.index);
         if (track.kind == TrackKind::Sample) {
             const Bank bank(read_archive(disc, track.path), track.bank);
@@ -573,15 +573,15 @@ extern "C" void engine_close_media(void* catalog) {
     delete static_cast<MediaCatalog*>(catalog);
 }
 
-extern "C" bool engine_select_media(void* catalog, u32 id, AudioClip* clip,
-                                    std::vector<engine::sim::RenderImage>* frames, f32* fps, bool* loop, Str* error) {
+extern "C" bool engine_select_media(void* catalog, u32 id, AudioClip* clip, std::vector<sim::RenderImage>* frames,
+                                    f32* fps, bool* loop, Str* error) {
     if (!catalog || !clip || !frames || !fps || !loop || !error) return false;
     error->clear();
     try {
         const auto& library = *static_cast<const MediaCatalog*>(catalog);
         if (id == 0 || id > library.tracks.size()) throw std::runtime_error("invalid media selection");
         const auto& track = library.tracks[id - 1];
-        std::vector<engine::sim::RenderImage> decoded;
+        std::vector<sim::RenderImage> decoded;
         f32 rate = 0;
         *clip = library.decode(track, decoded, rate);
         *frames = std::move(decoded);

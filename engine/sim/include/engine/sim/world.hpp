@@ -3,7 +3,7 @@
 // SimWorld: single owner of the EnTT registry, meta context, relations,
 // reflection catalog, dynamic POD storage, prefabs, events, rules, scheduler, and mod saves.
 
-#include <engine/core/memory_context.hpp>
+#include <engine/base/memory_context.hpp>
 #include <engine/sim/components.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/events.hpp>
@@ -17,7 +17,7 @@
 #include <entt/entity/registry.hpp>
 #include <entt/meta/context.hpp>
 
-namespace engine::sim {
+namespace sim {
 
 class SimWorld {
 public:
@@ -41,7 +41,7 @@ public:
 
     [[nodiscard]] core::FrameArena& frame_arena() noexcept { return memory_.frame_arena(); }
     [[nodiscard]] core::AreaArena& scene_arena() noexcept { return memory_.scene_arena(); }
-    [[nodiscard]] core::TlsfPool& tlsf_pool() noexcept { return memory_.tlsf_pool(); }
+    [[nodiscard]] core::TLSFPool& tlsf_pool() noexcept { return memory_.tlsf_pool(); }
 
     void begin_frame(f64 dt = 0.0, bool decommit_excess = false);
     void end_frame();
@@ -93,4 +93,4 @@ private:
     ConnectionGroup internal_connections_{};
 };
 
-} // namespace engine::sim
+} // namespace sim

@@ -133,12 +133,11 @@ std::expected<void, std::string> DialoguePreview::request(const DialoguePreviewR
     return impl_->request(request);
 }
 
-bool DialoguePreview::tick(const engine::sim::InputSnapshot& input) {
+bool DialoguePreview::tick(const sim::InputSnapshot& input) {
     return impl_->session->tick(input);
 }
 
-void DialoguePreview::render(engine::sim::RenderFrameOutput& frame, std::span<const engine::sim::RenderImage> art,
-                             f32 ratio) const {
+void DialoguePreview::render(sim::RenderFrameOutput& frame, std::span<const sim::RenderImage> art, f32 ratio) const {
     impl_->session->render(frame, art, ratio);
 }
 

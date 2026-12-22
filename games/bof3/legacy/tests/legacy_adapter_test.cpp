@@ -5,8 +5,8 @@
 #include <content/retail/packed_sprite.hpp>
 #include <content/retail/registry.hpp>
 #include <content/retail/str.hpp>
+#include <engine/base/platform/files.hpp>
 #include <engine/client/audio.hpp>
-#include <foundation/host/files.hpp>
 
 #include "../src/streams.hpp"
 
@@ -26,22 +26,22 @@ namespace {
 using namespace bof3::legacy;
 
 TEST_CASE("legacy_adapter_test: test_adapter_registration_and_spu_hook") {
-    engine::core::FormatAdapterRegistry registry;
+    core::FormatAdapterRegistry registry;
     register_retail_format_adapters(registry);
 
-    const StrId expected[] = {
+    const StrID expected[] = {
         kFormatBof3Emi,  kFormatBof3AreaMap, kFormatBof3Cells, kFormatBof3Texture, kFormatBof3Sprite, kFormatBof3Table,
         kFormatBof3Text, kFormatBof3Script,  kFormatBof3Vab,   kFormatBof3Sep,     kFormatBof3Xa,
     };
-    for (StrId fmt : expected) {
+    for (StrID fmt : expected) {
         REQUIRE_MESSAGE(registry.has_adapter(fmt), "missing registered retail format adapter");
     }
 
     // Verify SPU AudioSynthNode hook integrates cleanly with AudioEngine
-    const engine::client::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.5f)};
+    const audio::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.5f)};
     SpuSynthState spu{&clip, 0.5f};
     const AudioSynthNode node = make_spu_synth_node(&spu);
-    engine::client::AudioEngine audio(48000, 2, 16, 512);
+    audio::AudioEngine audio(48000, 2, 16, 512);
     REQUIRE_MESSAGE(audio.attach_synth_node(node), "attach_synth_node failed");
 
     std::vector<f32> out(512u * 2u, 0.0f);
@@ -69,7 +69,7 @@ TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
     const auto emis = disc.list_files(".emi");
     REQUIRE_MESSAGE(emis.size() >= 800, "expected >= 800 .EMI archives on retail BOF3 disc");
 
-    engine::core::JobSystem jobs(2);
+    core::JobSystem jobs(2);
     const fixtures::TemporaryDirectory temporary;
     const auto cache_dir = temporary.path() / "cache";
 
@@ -99,7 +99,7 @@ TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
 using Counts = std::map<StrView, usize>;
 
 Counts audit_archive(const std::vector<byte>& bytes) {
-    using namespace content::retail;
+    using namespace bof3::retail;
     auto archive = parse_emi(bytes);
     Counts counts;
     for (auto& entry : archive.entries) {
@@ -115,7 +115,7 @@ Counts audit_archive(const std::vector<byte>& bytes) {
 }
 
 Counts audit_stream(const DiscCueReader& disc, const DiscFileEntry& file) {
-    using namespace content::retail;
+    using namespace bof3::retail;
     REQUIRE(file.size % 2048 == 0);
     Counts counts;
     std::vector<byte> movie;
@@ -200,7 +200,7 @@ TEST_CASE("legacy_adapter_test: disc asset inventory") {
     std::cout << "[disc inventory] files=" << files.size() << " iso_bytes=" << iso_bytes
               << " archive_entries=" << archive_entries << '\n';
     for (const auto& [id, count] : totals) std::cout << id << '=' << count << '\n';
-    if (output && *output) foundation::host::replace_file(output, manifest.view());
+    if (output && *output) platform::replace_file(output, manifest.view());
 }
 
 TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_validation") {
@@ -215,8 +215,8 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
         const auto tmp_dir = temporary.path();
         std::filesystem::create_directories(tmp_dir);
         const auto bad_cue = tmp_dir / "broken.cue";
-        foundation::host::replace_file(
-            bad_cue.string(), "FILE \"missing_track.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
+        platform::replace_file(bad_cue.string(),
+                               "FILE \"missing_track.bin\" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n");
         DiscCueReader broken_disc;
         CHECK_FALSE(broken_disc.open(bad_cue.string()).has_value());
 
@@ -228,13 +228,13 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
         CHECK_FALSE(error.empty());
         CHECK(media_names.empty());
 
-        std::vector<engine::sim::RenderImage> sprites;
+        std::vector<sim::RenderImage> sprites;
         error.clear();
         CHECK_FALSE(engine_load_sprites(bad_cue.string().c_str(), &sprites, &error));
         CHECK_FALSE(error.empty());
         CHECK(sprites.empty());
 
-        std::vector<engine::sim::RenderImage> enemies;
+        std::vector<sim::RenderImage> enemies;
         error.clear();
         CHECK_FALSE(engine_load_enemies(bad_cue.string().c_str(), &enemies, &error));
         CHECK_FALSE(error.empty());
@@ -247,13 +247,13 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
 
         const auto multi_cue_dir = tmp_dir / "multi_cue";
         std::filesystem::create_directories(multi_cue_dir);
-        foundation::host::replace_file((multi_cue_dir / "a.cue").string(), "FILE \"a.bin\" BINARY\n");
-        foundation::host::replace_file((multi_cue_dir / "b.cue").string(), "FILE \"b.bin\" BINARY\n");
+        platform::replace_file((multi_cue_dir / "a.cue").string(), "FILE \"a.bin\" BINARY\n");
+        platform::replace_file((multi_cue_dir / "b.cue").string(), "FILE \"b.bin\" BINARY\n");
         const auto multi_err = broken_disc.open(multi_cue_dir.string());
         CHECK_FALSE(multi_err.has_value());
 
         const auto fake_chd = tmp_dir / "disc.chd";
-        foundation::host::replace_file(fake_chd.string(), "MComprHD");
+        platform::replace_file(fake_chd.string(), "MComprHD");
         const auto chd_err = broken_disc.open(fake_chd.string());
         CHECK_FALSE(chd_err.has_value());
         if (!chd_err) CHECK_FALSE(chd_err.error().empty());
@@ -318,9 +318,9 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
         {
             const auto ext_dir = tmp_dir / "extracted_disc";
             std::filesystem::create_directories(ext_dir / "BIN" / "ETC");
-            foundation::host::replace_file((ext_dir / "SYSTEM.CNF").string(), "BOOT = cdrom:\\SLUS_004.22;1\r\n");
-            foundation::host::replace_file((ext_dir / "SLUS_004.22").string(), "PS-X EXE");
-            foundation::host::replace_file((ext_dir / "BIN" / "ETC" / "TEST.EMI").string(), "01234567MATH_TBL");
+            platform::replace_file((ext_dir / "SYSTEM.CNF").string(), "BOOT = cdrom:\\SLUS_004.22;1\r\n");
+            platform::replace_file((ext_dir / "SLUS_004.22").string(), "PS-X EXE");
+            platform::replace_file((ext_dir / "BIN" / "ETC" / "TEST.EMI").string(), "01234567MATH_TBL");
 
             DiscCueReader ext_disc;
             REQUIRE(ext_disc.open(ext_dir.string() + "/").has_value());
@@ -345,18 +345,18 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
     {
         // Truncated / malformed EMI archives and corrupt LZ77 payloads must throw without fabricating data.
         const std::vector<byte> empty_bytes{};
-        CHECK_THROWS(content::retail::parse_emi(empty_bytes));
+        CHECK_THROWS(bof3::retail::parse_emi(empty_bytes));
         const std::vector<byte> bad_magic(64, byte{0xAB});
-        CHECK_THROWS(content::retail::parse_emi(bad_magic));
+        CHECK_THROWS(bof3::retail::parse_emi(bad_magic));
         std::vector<byte> truncated_emi(2048, byte{0});
         // Valid-looking count=999 exceeding 2048-byte header capacity.
         truncated_emi[0] = byte{0xE7};
         truncated_emi[1] = byte{0x03};
-        CHECK_THROWS(content::retail::parse_emi(truncated_emi));
+        CHECK_THROWS(bof3::retail::parse_emi(truncated_emi));
         // Truncated packed sprite and malformed area payloads must throw without fabricating data.
         const std::vector<byte> bad_packed{byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0x80}};
-        CHECK_THROWS(content::retail::parse_packed_sprite(bad_packed));
-        CHECK_THROWS(content::retail::parse_area(bad_magic));
+        CHECK_THROWS(bof3::retail::parse_packed_sprite(bad_packed));
+        CHECK_THROWS(bof3::retail::parse_area(bad_magic));
     }
 
     // 2. Real-disc consumer accounting across all 887 files (including all 171 scan-only files) + missing-entry check.
@@ -366,7 +366,7 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
     REQUIRE(disc.open(source).has_value());
 
     // Requesting a non-existent archive inside a valid disc must return an error without fabricating an area.
-    engine::core::JobSystem jobs(2);
+    core::JobSystem jobs(2);
     const fixtures::TemporaryDirectory temporary;
     const auto cache_dir = temporary.path() / "cache";
     const auto missing_area = stream_and_cook_area_async(disc, "bin/world00/area999.emi", jobs, cache_dir.string());
@@ -446,7 +446,7 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
         CAPTURE(path);
         const auto bytes = disc.read_file(path);
         REQUIRE(bytes.has_value());
-        CHECK_FALSE(content::retail::parse_emi(*bytes).entries.empty());
+        CHECK_FALSE(bof3::retail::parse_emi(*bytes).entries.empty());
     }
 
     // Verify every row of EMI_PartyFindArchive's 19-row table maps to existing pl/plp/bpld/bplu archives on disc.
@@ -474,8 +474,8 @@ TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_val
     CHECK_FALSE(catalog_names.empty());
     CHECK(movie_id > 0u);
 
-    engine::client::AudioClip clip;
-    std::vector<engine::sim::RenderImage> frames;
+    audio::AudioClip clip;
+    std::vector<sim::RenderImage> frames;
     f32 fps = 0.0f;
     bool loop = false;
     media_err.clear();

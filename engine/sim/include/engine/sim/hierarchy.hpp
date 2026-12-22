@@ -6,7 +6,7 @@
 
 #include <entt/entity/registry.hpp>
 
-namespace engine::sim {
+namespace sim {
 
 // Attaches `child` under `parent`, rejecting invalid entities, self-parenting, and cycles.
 // Updates Parent::depth recursively across the attached subtree.
@@ -21,4 +21,4 @@ void destroy_subtree(entt::registry& registry, entt::entity root);
 // Computes cache-linear parent-before-child WorldTransform matrices using sorted Parent depth.
 void propagate_transforms(entt::registry& registry);
 
-} // namespace engine::sim
+} // namespace sim

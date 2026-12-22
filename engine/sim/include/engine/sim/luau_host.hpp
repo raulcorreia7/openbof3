@@ -3,8 +3,8 @@
 // Persistent sandboxed Luau 0.750 scripting host, zero-alloc ECS/reflection bridge,
 // Factorio two-stage mod loader (Stage 1 Data -> Stage 2 Control), and .d.luau emitter.
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/mod_data.hpp>
 #include <engine/sim/world.hpp>
 
@@ -13,16 +13,16 @@
 #include <memory>
 #include <vector>
 
-namespace foundation::io {
+namespace io {
 class vfs;
 }
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrId;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrID;
+using core::StrView;
 
 struct LuauQuotas {
     usize max_memory_bytes = usize{64} * 1024 * 1024;
@@ -81,7 +81,7 @@ struct LuauRuleContext {
 
 // Generic named event for EventQueue <-> Luau bridge.
 struct LuauNamedEvent {
-    StrId name{};
+    StrID name{};
     f64 payload = 0.0;
 };
 
@@ -121,8 +121,7 @@ public:
     [[nodiscard]] Expected<void, LuauError> reload_mod(StrView mod_id, StrView new_control_source);
 
     // Reload from an explicit mount table. No host paths or persistent I/O state.
-    [[nodiscard]] Expected<void, LuauError> reload_mod_from_file(StrView mod_id, const foundation::io::vfs& files,
-                                                                 StrView path);
+    [[nodiscard]] Expected<void, LuauError> reload_mod_from_file(StrView mod_id, const io::vfs& files, StrView path);
 
     [[nodiscard]] u64 reload_generation(StrView mod_id) const noexcept;
 
@@ -156,4 +155,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace engine::sim
+} // namespace sim

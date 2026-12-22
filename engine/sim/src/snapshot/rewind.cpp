@@ -5,7 +5,7 @@
 #include <lz4.h>
 #include <utility>
 
-namespace engine::sim {
+namespace sim {
 
 RewindBuffer::RewindBuffer(usize max_bytes) noexcept : max_bytes_(max_bytes) {}
 
@@ -103,4 +103,4 @@ void RewindBuffer::evict_to_fit(usize incoming_bytes) noexcept {
     }
 }
 
-} // namespace engine::sim
+} // namespace sim

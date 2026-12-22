@@ -5,7 +5,7 @@
 #include <entt/signal/sigh.hpp>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 class ConnectionGroup {
 public:
     ConnectionGroup() = default;
@@ -27,4 +27,4 @@ private:
     std::vector<entt::scoped_connection> connections_;
 };
 
-} // namespace engine::sim
+} // namespace sim

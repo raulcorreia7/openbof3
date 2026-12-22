@@ -8,19 +8,19 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core::literals;
+using namespace client;
+using namespace core::literals;
 
-void verify_no_overlap_or_clipping(const UiNode& parent, f32 vp_w, f32 vp_h) {
-    const UiRect& r = parent.computed;
+void verify_no_overlap_or_clipping(const UINode& parent, f32 vp_w, f32 vp_h) {
+    const UIRect& r = parent.computed;
     REQUIRE_MESSAGE((r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= vp_w + 0.01f && r.y + r.h <= vp_h + 0.01f),
                     "UI node clipped outside viewport");
 
     for (usize i = 0; i < parent.children.size(); ++i) {
         verify_no_overlap_or_clipping(parent.children[i], vp_w, vp_h);
         for (usize j = i + 1; j < parent.children.size(); ++j) {
-            const UiRect& a = parent.children[i].computed;
-            const UiRect& b = parent.children[j].computed;
+            const UIRect& a = parent.children[i].computed;
+            const UIRect& b = parent.children[j].computed;
             const bool sep = (a.x + a.w <= b.x + 0.01f) || (b.x + b.w <= a.x + 0.01f) || (a.y + a.h <= b.y + 0.01f) ||
                              (b.y + b.h <= a.y + 0.01f);
             REQUIRE_MESSAGE(sep, "sibling UI nodes overlapped");
@@ -37,37 +37,37 @@ TEST_CASE("ui_test: test_flexbox_responsive_aspect_ratios") {
     }};
 
     for (const auto& [vw, vh] : viewports) {
-        UiNode root{};
+        UINode root{};
         root.id = "hud_root"_id;
         root.style.direction = FlexDirection::Column;
         root.style.padding = 16.0f;
         root.style.gap = 12.0f;
 
-        UiNode top_bar{};
+        UINode top_bar{};
         top_bar.id = "top_bar"_id;
         top_bar.style.direction = FlexDirection::Row;
         top_bar.style.height = 64.0f;
         top_bar.style.justify = FlexJustify::SpaceBetween;
         top_bar.style.gap = 16.0f;
 
-        UiNode left_panel{};
+        UINode left_panel{};
         left_panel.id = "party_hud"_id;
         left_panel.style.width = 320.0f;
-        UiNode right_panel{};
+        UINode right_panel{};
         right_panel.id = "minimap"_id;
         right_panel.style.width = 200.0f;
         top_bar.children = {left_panel, right_panel};
 
-        UiNode main_row{};
+        UINode main_row{};
         main_row.id = "main_row"_id;
         main_row.style.direction = FlexDirection::Row;
         main_row.style.flex_grow = 1.0f;
         main_row.style.gap = 16.0f;
 
-        UiNode left_col{};
+        UINode left_col{};
         left_col.id = "menu_col"_id;
         left_col.style.flex_grow = 1.0f;
-        UiNode right_col{};
+        UINode right_col{};
         right_col.id = "detail_col"_id;
         right_col.style.flex_grow = 2.0f;
         main_row.children = {left_col, right_col};
@@ -168,24 +168,24 @@ TEST_CASE("ui_test: test_13_language_harfbuzz_freetype_shaping") {
 }
 
 TEST_CASE("ui_test: test_debug_hud_and_gamepads") {
-    DebugHudRegistry hud;
-    hud.register_panel("fps"_id, "Perf", [](DebugHudContext& ctx) { ctx.text("FPS: 120"); });
-    REQUIRE_MESSAGE(hud.panel_count() == 1u, "DebugHudRegistry register failed");
+    DebugHUDRegistry hud;
+    hud.register_panel("fps"_id, "Perf", [](DebugHUDContext& ctx) { ctx.text("FPS: 120"); });
+    REQUIRE_MESSAGE(hud.panel_count() == 1u, "DebugHUDRegistry register failed");
 
-    DebugHudContext ctx;
+    DebugHUDContext ctx;
     hud.render_all(ctx);
-    REQUIRE_MESSAGE((ctx.lines.size() == 1u && ctx.lines[0] == "FPS: 120"), "DebugHudRegistry render mismatch");
-    REQUIRE_MESSAGE((hud.unregister_panel("fps"_id) && hud.panel_count() == 0u), "DebugHudRegistry unregister failed");
+    REQUIRE_MESSAGE((ctx.lines.size() == 1u && ctx.lines[0] == "FPS: 120"), "DebugHUDRegistry render mismatch");
+    REQUIRE_MESSAGE((hud.unregister_panel("fps"_id) && hud.panel_count() == 0u), "DebugHUDRegistry unregister failed");
 
     const auto pads = poll_gamepads();
     (void)pads;
 }
 
-UiSelectToEditController make_sample_option_controller() {
-    UiSelectToEditController ctrl;
-    ctrl.rows.push_back(UiOptionRow{"opt.volume"_id, "Master Volume", 80, 0, 100, 10, 80, false, true, false});
-    ctrl.rows.push_back(UiOptionRow{"opt.mode"_id, "Display Mode", 0, 0, 3, 1, 0, true, true, false});
-    ctrl.rows.push_back(UiOptionRow{"opt.readonly"_id, "Build Version", 1, 0, 1, 1, 1, false, false, false});
+UISelectToEditController make_sample_option_controller() {
+    UISelectToEditController ctrl;
+    ctrl.rows.push_back(UIOptionRow{"opt.volume"_id, "Master Volume", 80, 0, 100, 10, 80, false, true, false});
+    ctrl.rows.push_back(UIOptionRow{"opt.mode"_id, "Display Mode", 0, 0, 3, 1, 0, true, true, false});
+    ctrl.rows.push_back(UIOptionRow{"opt.readonly"_id, "Build Version", 1, 0, 1, 1, 1, false, false, false});
     return ctrl;
 }
 

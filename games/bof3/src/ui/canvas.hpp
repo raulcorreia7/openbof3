@@ -5,13 +5,13 @@
 
 namespace bof3 {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
-using engine::sim::BlendMode;
-using engine::sim::HostBridge;
-using engine::sim::RenderFrameOutput;
-using engine::sim::RenderImage;
+using namespace core;
+using core::Str;
+using core::StrView;
+using sim::BlendMode;
+using sim::HostBridge;
+using sim::RenderFrameOutput;
+using sim::RenderImage;
 
 inline void rect(RenderFrameOutput& frame, f32 x, f32 y, f32 w, f32 h, Vec4 color, u32 layer = 10u,
                  BlendMode blend = BlendMode::Alpha) {
@@ -29,7 +29,7 @@ inline void label(RenderFrameOutput& frame, f32 x, f32 y, f32 height, StrView te
 void quad(RenderFrameOutput& frame, u32 texture, Vec2 a, Vec2 b, Vec2 start, Vec2 end, Vec4 color, u32 layer,
           BlendMode blend = BlendMode::Alpha);
 
-void draw_tinted_art(RenderFrameOutput& frame, Span<const RenderImage> art, UiArt id, f32 x, f32 y, f32 w, f32 h,
+void draw_tinted_art(RenderFrameOutput& frame, Span<const RenderImage> art, UIArt id, f32 x, f32 y, f32 w, f32 h,
                      Vec4 tint, u32 layer, BlendMode blend = BlendMode::Alpha);
 
 void draw_sprite(RenderFrameOutput& frame, const RenderImage& sprite, Vec2 feet, f32 height, f32 ratio,

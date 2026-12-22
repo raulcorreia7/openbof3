@@ -1,13 +1,13 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <string>
 #include <string_view>
 
-namespace content::data {
+namespace bof3::data {
 
-using namespace foundation::scalars;
+using namespace core;
 
 enum class Feature : u8 { Forecast, Lighting };
 
@@ -18,4 +18,4 @@ struct Addon {
 
 Addon parse_addon(std::string_view json);
 
-} // namespace content::data
+} // namespace bof3::data

@@ -2,9 +2,9 @@
 
 #include <content/retail/registry.hpp>
 
-namespace content::localization {
+namespace bof3::l10n {
 
 // Includes retail codecs and explicit field encodings, which have no magic.
 std::span<const retail::Format> formats();
 
-} // namespace content::localization
+} // namespace bof3::l10n

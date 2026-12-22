@@ -3,10 +3,9 @@
 #include <algorithm>
 #include <utility>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 namespace {
 
-namespace io = foundation::io;
 using Documents = std::vector<std::pair<Str, Str>>;
 
 ModLoadError package_error(StrView id, Str message) {
@@ -115,4 +114,4 @@ Expected<ModPackage, ModLoadError> load_package_from_mount(const io::mount& sour
     return std::move(mounted->package);
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

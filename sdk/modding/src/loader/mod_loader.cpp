@@ -3,7 +3,7 @@
 
 #include <utility>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 namespace {
 
 using LocaleLayers = ankerl::unordered_dense::map<Str, std::vector<StrView>>;
@@ -45,7 +45,7 @@ Expected<void, ModLoadError> merge_stage1_locales(const LocaleLayers& locale_lay
     return {};
 }
 
-Expected<void, ModLoadError> run_stage1_luau_phase(const std::vector<ModPackage>& packages, engine::sim::LuauHost& data,
+Expected<void, ModLoadError> run_stage1_luau_phase(const std::vector<ModPackage>& packages, sim::LuauHost& data,
                                                    const Str ModPackage::* field, StrView phase_name) {
     for (const ModPackage& pkg : packages) {
         const Str& source = pkg.*field;
@@ -59,16 +59,14 @@ Expected<void, ModLoadError> run_stage1_luau_phase(const std::vector<ModPackage>
     return {};
 }
 
-Expected<void, ModLoadError> run_stage1_luau_phases(const std::vector<ModPackage>& packages,
-                                                    engine::sim::LuauHost& data) {
+Expected<void, ModLoadError> run_stage1_luau_phases(const std::vector<ModPackage>& packages, sim::LuauHost& data) {
     if (auto r = run_stage1_luau_phase(packages, data, &ModPackage::data_luau, "data.luau"); !r) return r;
     if (auto r = run_stage1_luau_phase(packages, data, &ModPackage::data_updates_luau, "data-updates.luau"); !r)
         return r;
     return run_stage1_luau_phase(packages, data, &ModPackage::data_final_fixes_luau, "data-final-fixes.luau");
 }
 
-ModLoadError stage1_validation_error(const engine::sim::LuauHost& data, Str message,
-                                     std::vector<ValidationIssue> issues) {
+ModLoadError stage1_validation_error(const sim::LuauHost& data, Str message, std::vector<ValidationIssue> issues) {
     Str culprit;
     if (!issues.empty()) {
         const auto& first = issues.front();
@@ -80,12 +78,11 @@ ModLoadError stage1_validation_error(const engine::sim::LuauHost& data, Str mess
 
 } // namespace
 
-TwoStageModLoader::TwoStageModLoader(engine::sim::SimWorld& world, engine::sim::LuauQuotas quotas)
+TwoStageModLoader::TwoStageModLoader(sim::SimWorld& world, sim::LuauQuotas quotas)
     : quotas_(quotas), luau_(world, quotas) {}
 
-Expected<PackPlan, ModLoadError> TwoStageModLoader::plan_mods(std::vector<ModPackage> packages,
-                                                              foundation::io::version sdk_version,
-                                                              foundation::io::package_order order) {
+Expected<PackPlan, ModLoadError> TwoStageModLoader::plan_mods(std::vector<ModPackage> packages, io::version sdk_version,
+                                                              io::package_order order) {
     if (stage_ == ModLoaderStage::Stage2Active)
         return std::unexpected(ModLoadError{stage_, {}, "Reset active controls before selecting new packs", {}});
     std::vector<PackManifest> manifests;
@@ -123,8 +120,8 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
     // this data VM. Stage 2 receives the frozen records after all validation succeeds.
     auto staged = prototypes_;
     staged.clear();
-    engine::sim::SimWorld scratch;
-    engine::sim::LuauHost data(scratch, quotas_);
+    sim::SimWorld scratch;
+    sim::LuauHost data(scratch, quotas_);
     MergedLocales locales;
     Stage1Report report{};
     LocaleLayers locale_layers;
@@ -156,20 +153,19 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
     return report;
 }
 
-Expected<Stage2Report, ModLoadError>
-TwoStageModLoader::run_stage2_control(const engine::sim::ControlActivation& activation) {
+Expected<Stage2Report, ModLoadError> TwoStageModLoader::run_stage2_control(const sim::ControlActivation& activation) {
     if (stage_ != ModLoaderStage::Stage1Frozen) {
         return std::unexpected(
             ModLoadError{stage_, {}, "run_stage2_control requires Stage 1 prototypes to be frozen first", {}});
     }
 
-    std::vector<engine::sim::ModScriptSet> script_sets;
+    std::vector<sim::ModScriptSet> script_sets;
     script_sets.reserve(ordered_packages_.size());
     Stage2Report report{};
 
     for (const ModPackage& pkg : ordered_packages_) {
         if (!pkg.control_luau.empty()) ++report.control_scripts_executed;
-        script_sets.push_back(engine::sim::ModScriptSet{
+        script_sets.push_back(sim::ModScriptSet{
             pkg.manifest.id,
             {},
             {},
@@ -188,8 +184,7 @@ TwoStageModLoader::run_stage2_control(const engine::sim::ControlActivation& acti
 }
 
 Expected<ModLoadReport, ModLoadError> TwoStageModLoader::load_all(std::vector<ModPackage> packages,
-                                                                  foundation::io::version sdk_version,
-                                                                  foundation::io::package_order order) {
+                                                                  io::version sdk_version, io::package_order order) {
     auto planned = plan_mods(std::move(packages), sdk_version, order);
     if (!planned) return std::unexpected(std::move(planned.error()));
 
@@ -232,4 +227,4 @@ Opt<StrView> TwoStageModLoader::merged_locale(StrView locale_key) const noexcept
     return StrView{it->second};
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

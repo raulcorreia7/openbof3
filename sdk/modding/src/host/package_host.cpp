@@ -1,19 +1,18 @@
-#include <foundation/host/directory_mount.hpp>
-#include <foundation/host/zip_mount.hpp>
-#include <foundation/paths/utf8.hpp>
+#include <engine/base/paths/utf8.hpp>
+#include <engine/base/platform/directory_mount.hpp>
+#include <engine/base/platform/zip_mount.hpp>
 #include <openbof/modding/package_host.hpp>
 
 #include <utility>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 namespace {
 
-Expected<std::shared_ptr<const foundation::io::mount>, ModLoadError> open_source(const std::filesystem::path& path,
-                                                                                 bool directory) {
-    auto provider = directory ? foundation::host::make_directory_mount(path) : foundation::host::make_zip_mount(path);
+Expected<std::shared_ptr<const io::mount>, ModLoadError> open_source(const std::filesystem::path& path,
+                                                                     bool directory) {
+    auto provider = directory ? platform::make_directory_mount(path) : platform::make_zip_mount(path);
     if (!provider) {
-        Str message = "failed to mount " + foundation::paths::path_to_utf8(path) + ": " +
-                      Str(foundation::io::vfs_error_name(provider.error()));
+        Str message = "failed to mount " + core::path_to_utf8(path) + ": " + Str(io::vfs_error_name(provider.error()));
         return std::unexpected(ModLoadError{ModLoaderStage::Idle, {}, std::move(message), {}});
     }
     return std::move(*provider);
@@ -33,13 +32,13 @@ ModPackage take_package(MountedPackage&& mounted) {
 } // namespace
 
 Expected<PackageSource, ModLoadError> open_package_source(StrView utf8_path) {
-    const auto path = foundation::paths::path_from_utf8(utf8_path);
+    const auto path = core::path_from_utf8(utf8_path);
     if (path.empty()) return std::unexpected(ModLoadError{ModLoaderStage::Idle, {}, "Invalid package path", {}});
     std::error_code error;
     const bool directory = std::filesystem::is_directory(path, error);
     auto provider = open_source(path, directory);
     if (!provider) return std::unexpected(std::move(provider.error()));
-    return PackageSource{std::move(*provider), foundation::paths::path_to_utf8(path.filename()), directory};
+    return PackageSource{std::move(*provider), core::path_to_utf8(path.filename()), directory};
 }
 
 Expected<MountedPackage, ModLoadError> mount_package_from_path(const std::filesystem::path& path,
@@ -61,4 +60,4 @@ Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem:
     return mount_package_from_path(path, limits).transform(take_package);
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

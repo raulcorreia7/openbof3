@@ -3,8 +3,8 @@
 // Game-agnostic deterministic replay session envelope and binary serializer.
 // Commits ordered mod stack, canonical settings, RNG seed, tick rate, and frame-stamped events.
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <array>
@@ -12,11 +12,11 @@
 #include <variant>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 inline constexpr std::array<u8, 4> kReplayMagic = {'O', 'B', 'R', 'P'};
 inline constexpr u32 kReplayFormatVersion = 1u;
@@ -152,4 +152,4 @@ private:
 [[nodiscard]] std::expected<std::vector<byte>, ReplayError> encode_replay(const ReplayRecording& recording);
 [[nodiscard]] std::expected<ReplayRecording, ReplayError> decode_replay(ByteSpan bytes);
 
-} // namespace engine::sim
+} // namespace sim

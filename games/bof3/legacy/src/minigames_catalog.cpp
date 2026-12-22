@@ -1,6 +1,6 @@
 #include <content/retail/addresses.hpp>
+#include <engine/base/bytes.hpp>
 #include <engine/sim/luau_host.hpp>
-#include <foundation/base/bytes.hpp>
 
 #include "catalog.hpp"
 
@@ -8,9 +8,9 @@
 
 namespace bof3::legacy {
 namespace {
-using content::retail::usa_addresses;
-using engine::sim::PrototypeDb;
-using engine::sim::PrototypeRecord;
+using bof3::retail::usa_addresses;
+using sim::PrototypeDb;
+using sim::PrototypeRecord;
 
 void fairies(ByteSpan village, PrototypeDb& db) {
     // COMMU00 has 60 five-glyph names, each followed by four aptitude grades.
@@ -50,7 +50,7 @@ void prizes(ByteSpan village, ByteSpan casino, PrototypeDb& db) {
         PrototypeRecord gift;
         gift.category = "village_gift";
         gift.id = std::to_string(i);
-        gift.numbers["threshold"] = foundation::base::load_le<u16>(row.data());
+        gift.numbers["threshold"] = core::load_le<u16>(row.data());
         gift.numbers["item"] = std::to_integer<u32>(row[2]);
         gift.numbers["category"] = std::to_integer<u32>(row[3]);
         db.upsert(std::move(gift));
@@ -80,7 +80,7 @@ void village_menu(ByteSpan menu, PrototypeDb& db) {
 void text(const CatalogSource& disc, PrototypeDb& db, StrView path, StrView category,
           std::initializer_list<u32> slots) {
     const auto area = read_archive(disc, path);
-    const auto table = content::retail::parse_messages(entry(area, usa_addresses.messages));
+    const auto table = bof3::retail::parse_messages(entry(area, usa_addresses.messages));
     for (const auto i : slots) {
         PrototypeRecord rec;
         rec.category = category;

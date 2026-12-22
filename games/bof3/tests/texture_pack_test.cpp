@@ -1,6 +1,6 @@
 #include <bof3/types.hpp>
-#include <foundation/base/hash.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/hash.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include "sys/texture_pack.hpp"
 
@@ -116,19 +116,19 @@ std::array<bof3::u8, 64> solid_raw(bof3::u8 r, bof3::u8 g, bof3::u8 b, bof3::u8 
 
 std::string texture_path(bof3::u32 width, bof3::u32 height, std::string_view extension,
                          std::span<const bof3::u32> native) {
-    const auto digest = foundation::base::fnv1a64(std::as_bytes(native));
+    const auto digest = core::fnv1a64(std::as_bytes(native));
     char text[17];
     std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(digest));
     return "media/render/" + std::to_string(width) + "x" + std::to_string(height) + "-" + text + std::string(extension);
 }
 
-std::shared_ptr<const foundation::io::mount> make_mount(std::vector<foundation::io::named_bytes> files) {
-    auto made = foundation::io::make_memory_mount(std::move(files));
+std::shared_ptr<const io::mount> make_mount(std::vector<io::named_bytes> files) {
+    auto made = io::make_memory_mount(std::move(files));
     if (!made) throw std::runtime_error("make_memory_mount failed");
     return *made;
 }
 
-std::expected<TexturePack, std::string> load_single(const foundation::io::mount& assets, bool png_only = false,
+std::expected<TexturePack, std::string> load_single(const io::mount& assets, bool png_only = false,
                                                     std::string_view name = "test") {
     const std::array<TexturePack::Layer, 1> layers{{TexturePack::Layer{&assets, png_only, name}}};
     return TexturePack::load(layers);

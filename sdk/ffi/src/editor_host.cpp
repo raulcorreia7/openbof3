@@ -1,18 +1,18 @@
+#include <engine/base/asset_store.hpp>
+#include <engine/base/io/async_vfs.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/log.hpp>
+#include <engine/base/rng.hpp>
+#include <engine/base/scalars.hpp>
 #include <engine/client/dev_console.hpp>
 #include <engine/client/dev_inspector.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/asset_store.hpp>
-#include <engine/core/jobs.hpp>
-#include <engine/core/log.hpp>
-#include <engine/core/rng.hpp>
-#include <engine/core/vfs.hpp>
 #include <engine/sim/components.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/reflection.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
-#include <foundation/base/scalars.hpp>
 #include <openbof/editor_host.h>
 
 #include <algorithm>
@@ -29,45 +29,45 @@
 #include <utility>
 #include <vector>
 
-using namespace foundation::scalars;
+using namespace core;
 
 namespace {
 
-using engine::client::DevConsole;
-using engine::client::DevFrameStats;
-using engine::client::DevInspector;
-using engine::client::DevInspectorSnapshot;
-using engine::client::make_polling_file_watcher;
-using engine::client::parse_dev_inspector_tab;
-using engine::core::AssetStore;
-using engine::core::IFileWatcher;
-using engine::core::JobSystem;
-using engine::core::LogLevel;
-using engine::core::RngHub;
-using engine::core::Str;
-using engine::core::StrId;
-using engine::core::StrView;
-using engine::core::literals::operator""_id;
-using engine::sim::BlendMode;
-using engine::sim::FieldDesc;
-using engine::sim::FieldKind;
-using engine::sim::GameHost;
-using engine::sim::HostBridge;
-using engine::sim::InputSnapshot;
-using engine::sim::ModSources;
-using engine::sim::Parent;
-using engine::sim::ReflectionCatalog;
-using engine::sim::RenderFrameOutput;
-using engine::sim::RenderImage;
-using engine::sim::RenderQuad2D;
-using engine::sim::RenderTriangle;
-using engine::sim::SchemaDesc;
-using engine::sim::SimWorld;
-using engine::sim::Transform;
-using engine::sim::Vec3;
-using engine::sim::Vec4;
-using engine::sim::WorldSnapshotBinary;
-using engine::vfs::AsyncVfs;
+using client::DevConsole;
+using client::DevFrameStats;
+using client::DevInspector;
+using client::DevInspectorSnapshot;
+using client::make_polling_file_watcher;
+using client::parse_dev_inspector_tab;
+using core::AssetStore;
+using core::JobSystem;
+using core::LogLevel;
+using core::RNGHub;
+using core::Str;
+using core::StrID;
+using core::StrView;
+using io::IFileWatcher;
+using core::literals::operator""_id;
+using io::AsyncVFS;
+using sim::BlendMode;
+using sim::FieldDesc;
+using sim::FieldKind;
+using sim::GameHost;
+using sim::HostBridge;
+using sim::InputSnapshot;
+using sim::ModSources;
+using sim::Parent;
+using sim::ReflectionCatalog;
+using sim::RenderFrameOutput;
+using sim::RenderImage;
+using sim::RenderQuad2D;
+using sim::RenderTriangle;
+using sim::SchemaDesc;
+using sim::SimWorld;
+using sim::Transform;
+using sim::Vec3;
+using sim::Vec4;
+using sim::WorldSnapshotBinary;
 using Clock = std::chrono::steady_clock;
 
 constexpr u32 kMaxViewportDim = 16384u;
@@ -76,7 +76,7 @@ constexpr f64 kDefaultFixedDtSec = 1.0 / 60.0;
 constexpr f64 kMaxDtSec = 1.0;
 constexpr usize kInitialDrawReserve = 256u;
 constexpr StrView kTransformName = "Transform";
-constexpr StrId kTransformId = "Transform"_id;
+constexpr StrID kTransformId = "Transform"_id;
 
 template <typename Fn> openbof_editor_status_t guard(Fn&& fn) noexcept {
     try {
@@ -345,10 +345,10 @@ void raster_triangle(u8* out, u32 vp_w, u32 vp_h, const RenderTriangle& tri) noe
     schema.align = alignof(Transform);
     schema.fields = {
         FieldDesc{"position", "position"_id, offsetof(Transform, position), sizeof(Vec3), FieldKind::Vec3},
-        FieldDesc{"rotation", "rotation"_id, offsetof(Transform, rotation), sizeof(engine::sim::Quat), FieldKind::Quat},
+        FieldDesc{"rotation", "rotation"_id, offsetof(Transform, rotation), sizeof(sim::Quat), FieldKind::Quat},
         FieldDesc{"scale", "scale"_id, offsetof(Transform, scale), sizeof(Vec3), FieldKind::Vec3},
     };
-    schema.layout_hash = engine::sim::compute_schema_hash(schema);
+    schema.layout_hash = sim::compute_schema_hash(schema);
     return schema;
 }
 
@@ -423,7 +423,7 @@ void append_parent_fields(std::ostringstream& oss, const SimWorld& world, entt::
             oss << '"' << kTransformName << '"';
             ++comp_idx;
         }
-        for (const StrId id : dyn_ids) {
+        for (const StrID id : dyn_ids) {
             if (!world.dynamic_storage().has(id, e)) continue;
             const SchemaDesc* schema = world.dynamic_storage().schema(id);
             if (!schema) continue;
@@ -448,7 +448,7 @@ void append_parent_fields(std::ostringstream& oss, const SimWorld& world, entt::
         oss << '"' << kTransformName << "\":" << ReflectionCatalog::serialize_json(transform_schema, tx);
         ++comp_idx;
     }
-    for (const StrId id : dyn_ids) {
+    for (const StrID id : dyn_ids) {
         if (!world.dynamic_storage().has(id, e)) continue;
         const SchemaDesc* schema = world.dynamic_storage().schema(id);
         const void* ptr = world.dynamic_storage().get(id, e);
@@ -462,7 +462,7 @@ void append_parent_fields(std::ostringstream& oss, const SimWorld& world, entt::
 }
 
 struct StagedDynamicEdit {
-    StrId type_id{};
+    StrID type_id{};
     std::vector<std::byte> bytes;
 };
 
@@ -480,7 +480,7 @@ struct StagedDynamicEdit {
     }
 
     const auto dyn_ids = world.dynamic_storage().component_ids();
-    for (const StrId id : dyn_ids) {
+    for (const StrID id : dyn_ids) {
         const SchemaDesc* schema = world.dynamic_storage().schema(id);
         if (!schema || schema->name != name) continue;
         std::vector<std::byte> buf(schema->size);
@@ -562,9 +562,9 @@ struct DrawItem {
 
 struct openbof_editor_host {
     JobSystem jobs{2u};
-    AsyncVfs vfs{jobs};
+    AsyncVFS vfs{jobs};
     AssetStore assets{vfs};
-    RngHub rng{kDefaultRngSeed};
+    RNGHub rng{kDefaultRngSeed};
     SimWorld world;
     HostBridge& bridge;
     GameHost game_host;
@@ -671,12 +671,11 @@ struct openbof_editor_host {
         if (mode == next) return OPENBOF_EDITOR_STATUS_OK;
 
         if (mode == OPENBOF_EDITOR_MODE_EDIT && next == OPENBOF_EDITOR_MODE_PLAYING) {
-            edit_snapshot =
-                engine::sim::save_world_binary(world.registry(), &world.dynamic_storage(), &world.mod_saves());
+            edit_snapshot = sim::save_world_binary(world.registry(), &world.dynamic_storage(), &world.mod_saves());
             has_edit_snapshot = true;
         } else if (next == OPENBOF_EDITOR_MODE_EDIT && has_edit_snapshot) {
-            (void)engine::sim::load_world_binary(world.registry(), edit_snapshot.bytes, &world.dynamic_storage(),
-                                                 &world.mod_saves());
+            (void)sim::load_world_binary(world.registry(), edit_snapshot.bytes, &world.dynamic_storage(),
+                                         &world.mod_saves());
             edit_snapshot.bytes.clear();
             has_edit_snapshot = false;
         }
@@ -853,12 +852,12 @@ struct openbof_editor_host {
         console.register_command("inspect", "Set inspector tab", [this](StrView args) -> Str {
             if (args.empty()) {
                 inspector.cycle_tab();
-                return Str{"tab="} + Str{engine::client::dev_inspector_tab_name(inspector.tab())};
+                return Str{"tab="} + Str{client::dev_inspector_tab_name(inspector.tab())};
             }
             const auto tab = parse_dev_inspector_tab(args);
             if (!tab) return "usage: inspect [off|summary|frame|memory|entities|reload]";
             inspector.set_tab(*tab);
-            return Str{"tab="} + Str{engine::client::dev_inspector_tab_name(inspector.tab())};
+            return Str{"tab="} + Str{client::dev_inspector_tab_name(inspector.tab())};
         });
         console.register_command("reload", "Hot-reload [all|game|assets|shaders|mods]", [this](StrView args) -> Str {
             bool valid = false;

@@ -1,7 +1,7 @@
 #include <bof3/scenario_state.hpp>
 #include <bof3/types.hpp>
 #include <bof3/ui_art.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
 #include "sys/dialogue/dialogue_session.hpp"
@@ -22,8 +22,8 @@
 namespace {
 
 using namespace bof3;
-using namespace engine::sim;
-using namespace engine::types;
+using namespace sim;
+using namespace core;
 
 constexpr std::string_view kOrchardPath = "narratives/orchard.toml";
 constexpr std::string_view kV2Path = "narratives/v2.toml";
@@ -112,9 +112,9 @@ std::vector<byte> bytes_of(std::string_view text) {
     return bytes;
 }
 
-foundation::io::vfs make_library(std::vector<foundation::io::named_bytes> files) {
-    foundation::io::vfs library;
-    auto mount = foundation::io::make_memory_mount(std::move(files));
+io::vfs make_library(std::vector<io::named_bytes> files) {
+    io::vfs library;
+    auto mount = io::make_memory_mount(std::move(files));
     REQUIRE_MESSAGE(mount.has_value(), "memory mount failed");
     (void)library.add(std::move(*mount));
     return library;
@@ -180,8 +180,8 @@ bool has_label(const RenderFrameOutput& frame, std::string_view text) {
 }
 
 std::vector<RenderImage> cursor_art() {
-    std::vector<RenderImage> art(std::to_underlying(UiArt::Cursor) + 1u);
-    auto& cursor = art[std::to_underlying(UiArt::Cursor)];
+    std::vector<RenderImage> art(std::to_underlying(UIArt::Cursor) + 1u);
+    auto& cursor = art[std::to_underlying(UIArt::Cursor)];
     cursor.width = 4u;
     cursor.height = 4u;
     cursor.rgba.assign(4u * 4u * 4u, byte{0xFF});

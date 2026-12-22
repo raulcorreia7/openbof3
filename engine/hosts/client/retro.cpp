@@ -1,9 +1,9 @@
 #include "retro.hpp"
 
+#include <engine/base/dynlib.hpp>
+#include <engine/base/platform/files.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/dynlib.hpp>
-#include <foundation/host/files.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -15,13 +15,13 @@
 #include <map>
 #include <stdexcept>
 
-namespace engine::client {
+namespace client {
 namespace {
 namespace fs = std::filesystem;
 using namespace sim;
 using core::StrView;
-using foundation::host::read_file;
-using foundation::host::replace_file;
+using platform::read_file;
+using platform::replace_file;
 
 // Libretro v1 wire layouts and command numbers. No core is linked into the host.
 // https://github.com/libretro/libretro-common/blob/master/include/libretro.h
@@ -104,7 +104,7 @@ struct Sample {
 struct Retro::State {
     // The synchronous ABI has no userdata parameter. SDL uses explicit userdata.
     inline static thread_local State* current = nullptr;
-    SpscRingBuffer<Sample, 8192> samples;
+    SPSCRingBuffer<Sample, 8192> samples;
     core::DynLib library;
     Str core_path, content_path, directory, system, content, status;
     fs::path card, snapshot;
@@ -112,7 +112,7 @@ struct Retro::State {
     AVInfo av{};
     RenderImage image{};
     u64 frames = 0, saves = 0, loads = 0, submitted = 0, dropped = 0;
-    std::unique_ptr<AudioEngine> audio;
+    std::unique_ptr<audio::AudioEngine> audio;
 
     void (*deinit)() = nullptr;
     void (*unload)() = nullptr;
@@ -380,7 +380,7 @@ struct Retro::State {
             !std::isfinite(av.fps)) {
             throw std::runtime_error("Invalid core timing or video configuration");
         }
-        audio = std::make_unique<AudioEngine>(static_cast<u32>(std::lround(av.rate)));
+        audio = std::make_unique<audio::AudioEngine>(static_cast<u32>(std::lround(av.rate)));
         if (!audio->attach_synth_node({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "compat", this, mix}) ||
             !audio->open_sdl_stream()) {
             throw std::runtime_error("Cannot open compatibility audio");
@@ -484,4 +484,4 @@ u64 Retro::xrun_count() const {
     return state_->audio->xrun_count();
 }
 
-} // namespace engine::client
+} // namespace client

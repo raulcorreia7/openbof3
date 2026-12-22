@@ -6,13 +6,13 @@
 
 namespace corpus {
 
-using foundation::scalars::usize;
+using core::usize;
 
 // Count placements separately even when multiple archives hold the same bytes.
 template <class Definition, class Inspect>
 void entries(const Disc& bin, std::string_view id, usize expected, Inspect inspect,
-             std::span<const content::retail::Format> catalog = content::retail::formats()) {
-    using namespace content::retail;
+             std::span<const bof3::retail::Format> catalog = bof3::retail::formats()) {
+    using namespace bof3::retail;
     const auto& format = find_format(id, "usa", 1, catalog);
     usize count = 0;
     archives(bin, [&](EmiArchive& archive) {

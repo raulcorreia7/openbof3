@@ -1,6 +1,6 @@
-#include <engine/core/jobs.hpp>
-#include <foundation/base/hash.hpp>
-#include <foundation/host/zip_mount.hpp>
+#include <engine/base/hash.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/platform/zip_mount.hpp>
 
 #include <algorithm>
 #include <array>
@@ -20,11 +20,11 @@
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using foundation::base::fnv1a64_update;
-using foundation::io::mount;
-using foundation::types::u32;
-using foundation::types::u64;
-using foundation::types::usize;
+using core::fnv1a64_update;
+using core::u32;
+using core::u64;
+using core::usize;
+using io::mount;
 using Buffer = std::array<std::byte, 65536>;
 
 struct File {
@@ -70,18 +70,18 @@ void collect(const mount& source, const std::string& directory, std::vector<File
 std::optional<u64> read_entry(const mount& source, const File& file, Buffer& buffer) {
     const auto opened = source.open(file.path);
     if (!opened || (*opened)->size() != file.size) return {};
-    auto hash = foundation::base::fnv1a64(std::span(file.path));
+    auto hash = core::fnv1a64(std::span(file.path));
     for (u64 offset = 0; offset < file.size; offset += buffer.size()) {
         const auto count = static_cast<usize>(std::min<u64>(buffer.size(), file.size - offset));
         auto block = std::span(buffer).first(count);
-        if (!foundation::io::read_exact(**opened, offset, block)) return {};
+        if (!io::read_exact(**opened, offset, block)) return {};
         hash = fnv1a64_update(hash, block.first(std::min<usize>(block.size(), 64)));
     }
     return hash;
 }
 
 void measure(const std::filesystem::path& path, u32 runs, u32 readers) {
-    auto probe = foundation::host::make_zip_mount(path);
+    auto probe = platform::make_zip_mount(path);
     if (!probe) throw std::runtime_error("cannot mount " + path.string());
     std::vector<File> files;
     collect(**probe, {}, files);
@@ -89,7 +89,7 @@ void measure(const std::filesystem::path& path, u32 runs, u32 readers) {
     std::ranges::sort(files, {}, &File::path);
     const auto count = static_cast<u32>(files.size());
     const auto threads = std::min({count, readers, std::max(1u, std::thread::hardware_concurrency())});
-    std::optional<engine::core::JobSystem> jobs;
+    std::optional<core::JobSystem> jobs;
     if (threads > 1) jobs.emplace(threads - 1);
     std::vector<Buffer> buffers(threads);
     std::vector<std::optional<u64>> digests(count);
@@ -98,7 +98,7 @@ void measure(const std::filesystem::path& path, u32 runs, u32 readers) {
     u64 checksum{};
     for (u64 round = 0; round <= runs; ++round) {
         const auto start = Clock::now();
-        auto archive = foundation::host::make_zip_mount(path);
+        auto archive = platform::make_zip_mount(path);
         const auto mount_ms = elapsed_ms(start);
         if (!archive) throw std::runtime_error("mount failed on repeat");
         auto consume = [&](u32 first, u32 last, u32 worker) {
@@ -110,10 +110,10 @@ void measure(const std::filesystem::path& path, u32 runs, u32 readers) {
         else
             consume(0, count, 0);
         const auto read_ms = elapsed_ms(begin);
-        auto total = foundation::base::fnv1a64_offset_basis;
+        auto total = core::fnv1a64_offset_basis;
         for (u32 i = 0; i < count; ++i) {
             if (!digests[i]) throw std::runtime_error("read failed for " + files[i].path);
-            total = (total ^ *digests[i]) * foundation::base::fnv1a64_prime;
+            total = (total ^ *digests[i]) * core::fnv1a64_prime;
         }
         if (round == 0) {
             checksum = total;

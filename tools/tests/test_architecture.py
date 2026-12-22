@@ -20,7 +20,7 @@ class ArchitectureTests(unittest.TestCase):
         self.assertIsNotNone(scanner, "ast-grep is required for architecture tests")
         # A rule parse failure or an unrelated diagnostic must not satisfy a rejection.
         rejected = {
-            "engine/core/src/value.cpp": ("std::any x;", "no-std-any"),
+            "engine/base/src/value.cpp": ("std::any x;", "no-std-any"),
             "engine/sim/src/world.cpp": (
                 "std::unordered_map<int,int> m;",
                 "hot-path-dense-maps",
@@ -73,8 +73,8 @@ class ArchitectureTests(unittest.TestCase):
                 "auto t = std::chrono::steady_clock::now();",
                 "no-nondeterministic-time-random",
             ),
-            "engine/core/include/core/sound.hpp": (
-                "namespace sound = engine::client;",
+            "engine/base/include/base/sound.hpp": (
+                "namespace sound = client;",
                 "no-simulation-upward-references",
             ),
             "engine/client/src/audio/audio.cpp": (
@@ -92,7 +92,7 @@ class ArchitectureTests(unittest.TestCase):
             "benchmarks/measure.cc": ("std::int64_t ticks;", "no-raw-scalars"),
             "games/bof3/include/bof3/party.hpp": ("unsigned age;", "gameplay-scalars"),
             "games/bof3/src/sys/encounters.cpp": ("int hits;", "gameplay-scalars"),
-            "engine/core/include/engine/core/clock.hpp": (
+            "engine/base/include/engine/base/clock.hpp": (
                 "std::uint64_t ticks;",
                 "no-raw-scalars",
             ),
@@ -115,13 +115,13 @@ class ArchitectureTests(unittest.TestCase):
             ),
             "engine/client/src/platform/platform.cpp": "SDL_Window *window;",
             "engine/rhi/src/sdl_gpu/commands.cpp": "auto ticks = &SDL_GetTicks;",
-            "engine/core/src/dynlib_posix.cpp": "auto load = &dlopen;",
-            "engine/foundation/src/host/adapter.cpp": "std::ifstream input;",
+            "engine/base/src/dynlib_posix.cpp": "auto load = &dlopen;",
+            "engine/base/src/platform/adapter.cpp": "std::ifstream input;",
             "games/sample/include/simulation.hpp": 'const char *name = "SDL_GPU";',
-            "engine/foundation/include/foundation/base/scalars.hpp": (
+            "engine/base/include/engine/base/scalars.hpp": (
                 "using u32 = std::uint32_t;"
             ),
-            "engine/core/include/engine/core/audio_synth.h": "uint32_t frames;",
+            "engine/base/include/engine/base/audio_synth.h": "uint32_t frames;",
             "sdk/abi/include/openbof/sdk/game_api.h": "uint32_t abi_version;",
             "third_party/example/raw.cpp": "std::uint32_t value;",
             "engine/sample/src/note.cpp": (

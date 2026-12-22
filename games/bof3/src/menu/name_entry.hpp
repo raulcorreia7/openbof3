@@ -1,13 +1,13 @@
 #pragma once
 
 #include <bof3/ui_art.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
 namespace bof3 {
-using namespace engine::types;
-using engine::core::Str;
+using namespace core;
+using core::Str;
 
 enum class NameEntryResult : u8 {
     Active = 0,
@@ -23,7 +23,7 @@ public:
 
     void reset(Str initial_name = "Ryu");
     [[nodiscard]] NameEntryResult tick(u32 repeated, u32 pressed, Str& hero_name);
-    void render(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio) const;
+    void render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
 
     [[nodiscard]] const Str& draft() const noexcept { return draft_; }
     [[nodiscard]] u32 cursor_col() const noexcept { return col_; }

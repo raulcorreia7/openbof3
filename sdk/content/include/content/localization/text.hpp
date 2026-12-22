@@ -1,6 +1,6 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <cstddef>
 #include <optional>
@@ -8,9 +8,9 @@
 #include <variant>
 #include <vector>
 
-namespace content::localization {
+namespace bof3::l10n {
 
-using namespace foundation::scalars;
+using namespace core;
 
 enum class TextEncoding : u8 { message, name };
 
@@ -57,4 +57,4 @@ struct GameText {
 GameText decode_text(TextEncoding encoding, std::span<const std::byte> bytes);
 std::vector<std::byte> encode_text(const GameText& text);
 
-} // namespace content::localization
+} // namespace bof3::l10n

@@ -1,6 +1,6 @@
 // SDL_GPU buffer/texture resources, coalesced uploads, and offscreen readback.
+#include <engine/base/hash.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <foundation/base/hash.hpp>
 
 #include "internal.hpp"
 
@@ -10,10 +10,9 @@
 #include <limits>
 #include <vector>
 
-namespace engine::rhi {
+namespace rhi {
 
-using namespace sdl_gpu_detail;
-using detail::fnv_mix_u64;
+using namespace detail;
 
 namespace {
 
@@ -35,7 +34,7 @@ namespace {
 
 } // namespace
 
-SDL_GPUTextureFormat sdl_gpu_detail::to_sdl_texture_format(TextureFormat fmt) noexcept {
+SDL_GPUTextureFormat detail::to_sdl_texture_format(TextureFormat fmt) noexcept {
     switch (fmt) {
     case TextureFormat::RGBA8Unorm:
         return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -53,13 +52,13 @@ SDL_GPUTextureFormat sdl_gpu_detail::to_sdl_texture_format(TextureFormat fmt) no
     return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 }
 
-void sdl_gpu_detail::invalidate_buffer_content(BufferRecord& rec) noexcept {
+void detail::invalidate_buffer_content(BufferRecord& rec) noexcept {
     rec.has_content = false;
     rec.content_hash = 0u;
     rec.content_size = 0u;
 }
 
-void sdl_gpu_detail::invalidate_texture_content(TextureRecord& rec) noexcept {
+void detail::invalidate_texture_content(TextureRecord& rec) noexcept {
     rec.has_content = false;
     rec.content_hash = 0u;
     rec.content_size = 0u;
@@ -292,7 +291,7 @@ bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
     auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || rec->gpu_buf == nullptr || data.size() > rec->desc.size) return false;
 
-    const u64 hash = foundation::base::fnv1a64(data);
+    const u64 hash = core::fnv1a64(data);
     if (rec->has_content && rec->content_size == data.size() && rec->content_hash == hash) {
         ++impl_->upload_stats.uploads_skipped_dedup;
         return true;
@@ -399,7 +398,7 @@ bool Device::upload_pixels(TextureHandle h, TextureFormat format, ByteSpan bytes
     const auto expected = static_cast<usize>(pixels * bytes_per_pixel);
     if (bytes.size() != expected) return false;
 
-    const u64 hash = foundation::base::fnv1a64(bytes);
+    const u64 hash = core::fnv1a64(bytes);
     if (rec->has_content && rec->content_size == expected && rec->content_hash == hash) {
         ++impl_->upload_stats.uploads_skipped_dedup;
         return true;
@@ -468,4 +467,4 @@ bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba
     return true;
 }
 
-} // namespace engine::rhi
+} // namespace rhi

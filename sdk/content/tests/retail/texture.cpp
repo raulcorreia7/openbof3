@@ -1,12 +1,12 @@
 #include <content/retail/registry.hpp>
 #include <content/retail/texture.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 using std::byte;
 
@@ -57,9 +57,9 @@ void synthetic() {
 void retail(const Disc& bin) {
     const auto& upload = find_format("vram-upload");
     const auto& palette = find_format("clut");
-    foundation::scalars::u32 textures = 0;
-    foundation::scalars::u32 palettes = 0;
-    archives(bin, [&](content::retail::EmiArchive& archive) {
+    core::u32 textures = 0;
+    core::u32 palettes = 0;
+    archives(bin, [&](bof3::retail::EmiArchive& archive) {
         auto before = textures + palettes;
         for (auto& entry : archive.entries) {
             Input input{entry.payload, entry.file_type, entry.ram_ptr};

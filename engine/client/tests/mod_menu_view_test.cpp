@@ -8,10 +8,10 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core;
-using namespace engine::sim;
-using namespace engine::types;
+using namespace client;
+using namespace core;
+using namespace sim;
+using namespace core;
 
 ModMenuRow make_row(StrView id, StrView label, StrView value_label, LuauOptionKind kind, bool selected, bool editable,
                     bool page) {

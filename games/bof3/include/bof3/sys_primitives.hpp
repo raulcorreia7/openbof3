@@ -59,7 +59,7 @@ enum class SetupControl : u8 {
     ChainElse = 0xF7u,
     ChainBranchEnd = 0xF8u,
     SetScenarioIdByte = 0xF9u,
-    SetScenarioId = 0xFAu,
+    SetScenarioID = 0xFAu,
     BlockElse = 0xFDu,
     BlockEnd = 0xFEu,
     StreamEnd = 0xFFu,
@@ -189,7 +189,7 @@ inline u8* skip_setup_branch(u8* script, std::span<const u8, 16> opcode_lengths)
         return skip_setup_if_chain(script, opcode_lengths);
     case SetupControl::SetScenarioIdByte:
         return script + 2;
-    case SetupControl::SetScenarioId:
+    case SetupControl::SetScenarioID:
         return script + 1;
     default:
         return script;
@@ -236,7 +236,7 @@ inline u8* skip_setup_if_chain(u8* script, std::span<const u8, 16> opcode_length
             case SetupControl::IfNot:
             case SetupControl::IfChain:
             case SetupControl::SetScenarioIdByte:
-            case SetupControl::SetScenarioId:
+            case SetupControl::SetScenarioID:
                 cursor = skip_setup_branch(cursor, opcode_lengths);
                 break;
             default:
@@ -258,7 +258,7 @@ inline u8* skip_setup_chain_body(u8* cursor, std::span<const u8, 16> opcode_leng
             case SetupControl::IfNot:
             case SetupControl::IfChain:
             case SetupControl::SetScenarioIdByte:
-            case SetupControl::SetScenarioId:
+            case SetupControl::SetScenarioID:
                 cursor = skip_setup_branch(cursor, opcode_lengths);
                 break;
             case SetupControl::ChainElseIf:
@@ -287,7 +287,7 @@ inline u8* run_setup_chain_body(u8* cursor, SetupCallback run_branch, SetupCallb
             case SetupControl::IfNot:
             case SetupControl::IfChain:
             case SetupControl::SetScenarioIdByte:
-            case SetupControl::SetScenarioId:
+            case SetupControl::SetScenarioID:
                 cursor = run_branch(cursor);
                 break;
             case SetupControl::ChainElseIf:

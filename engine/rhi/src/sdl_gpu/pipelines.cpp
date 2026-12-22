@@ -1,15 +1,15 @@
 // SDL_GPU pipeline/sampler creation and PSO cache.
+#include <engine/base/hash.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <foundation/base/hash.hpp>
 
 #include "internal.hpp"
 
 #include <utility>
 #include <vector>
 
-namespace engine::rhi {
+namespace rhi {
 
-using namespace sdl_gpu_detail;
+using namespace detail;
 using detail::fnv_mix_u64;
 
 namespace {
@@ -74,8 +74,8 @@ void fill_blend_state(SDL_GPUColorTargetBlendState& bs, BlendState blend_state) 
 }
 
 [[nodiscard]] u64 compute_graphics_shader_hash(const GraphicsPipelineDesc& desc) noexcept {
-    u64 h = foundation::base::fnv1a64(desc.vertex_spirv);
-    fnv_mix_u64(h, foundation::base::fnv1a64(desc.fragment_spirv));
+    u64 h = core::fnv1a64(desc.vertex_spirv);
+    fnv_mix_u64(h, core::fnv1a64(desc.fragment_spirv));
     fnv_mix_u64(h, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
     fnv_mix_u64(h, (desc.has_depth_target ? 1u : 0u) | (desc.enable_depth_test ? 2u : 0u) |
                        (desc.enable_depth_write ? 4u : 0u) | (static_cast<u64>(desc.depth_format) << 3u));
@@ -84,8 +84,8 @@ void fill_blend_state(SDL_GPUColorTargetBlendState& bs, BlendState blend_state) 
 
 } // namespace
 
-u64 Device::compute_pso_key(const PipelineDesc& desc, RhiBackendKind backend_kind) noexcept {
-    u64 h = foundation::base::fnv1a64_offset_basis;
+u64 Device::compute_pso_key(const PipelineDesc& desc, RHIBackendKind backend_kind) noexcept {
+    u64 h = core::fnv1a64_offset_basis;
     fnv_mix_u64(h, desc.shader_id.hash);
     fnv_mix_u64(h, desc.shader_hash);
     fnv_mix_u64(h, static_cast<u64>(backend_kind));
@@ -177,7 +177,7 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
     if (gpu_pipe == nullptr) return PipelineHandle{};
 
     PipelineDesc pd{};
-    pd.shader_id = core::StrId{desc.debug_name.empty() ? "graphics" : desc.debug_name};
+    pd.shader_id = core::StrID{desc.debug_name.empty() ? "graphics" : desc.debug_name};
     pd.shader_hash = compute_graphics_shader_hash(desc);
     pd.debug_name = desc.debug_name;
     const u64 key = compute_pso_key(pd, backend());
@@ -292,4 +292,4 @@ Opt<PsoCacheEntry> Device::export_pso_cache(PipelineHandle pso) const {
     return PsoCacheEntry{rec->cache_key, rec->cache_blob};
 }
 
-} // namespace engine::rhi
+} // namespace rhi

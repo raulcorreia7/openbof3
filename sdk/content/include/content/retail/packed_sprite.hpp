@@ -1,11 +1,11 @@
 #pragma once
 
 #include <content/retail/sprite.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct SpriteRun {
     u8 control;
@@ -30,4 +30,4 @@ private:
 PackedSprite parse_packed_sprite(std::span<const std::byte> input);
 std::vector<std::byte> encode_packed_sprite(const PackedSprite& sprite);
 
-} // namespace content::retail
+} // namespace bof3::retail

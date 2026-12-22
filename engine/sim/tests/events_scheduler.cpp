@@ -1,4 +1,4 @@
-#include <engine/core/jobs.hpp>
+#include <engine/base/jobs.hpp>
 #include <engine/sim/world.hpp>
 
 #include <atomic>
@@ -9,11 +9,11 @@
 
 namespace events_scheduler_test {
 
-using engine::i32;
-using engine::u32;
-using engine::core::Str;
-using engine::sim::ConnectionGroup;
-using engine::sim::EventSubscription;
+using core::i32;
+using core::Str;
+using core::u32;
+using sim::ConnectionGroup;
+using sim::EventSubscription;
 
 struct SpawnRequestEvent {
     u32 count = 0;
@@ -100,8 +100,8 @@ void sys_combine_ab_into_c(entt::view<entt::get_t<const CompA, const CompB, Comp
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 using namespace events_scheduler_test;
 
 TEST_CASE("events_scheduler: test_deferred_events_and_no_reentrancy") {
@@ -226,7 +226,7 @@ TEST_CASE("events_scheduler: test_phase_scheduler_and_organizer_waves") {
                     "PhaseScheduler execution/replace/wrap order mismatch");
 
     // entt::organizer parallel wave execution on JobSystem (TSan-clean!)
-    engine::core::JobSystem jobs{4};
+    core::JobSystem jobs{4};
     auto& reg = world.registry();
     constexpr usize kEntities = 1000;
     for (usize i = 0; i < kEntities; ++i) {
@@ -384,7 +384,7 @@ TEST_CASE("events_scheduler: dormant_event_type_enqueue_defers_to_next_barrier")
 TEST_CASE("events_scheduler: callback_subscribe_and_trigger_new_event") {
     EventQueue queue;
     std::vector<i32> seen;
-    EventQueue::SubscriptionId added = EventQueue::kInvalidSubscription;
+    EventQueue::SubscriptionID added = EventQueue::kInvalidSubscription;
     queue.subscribe<RawCallbackEvent>([&](const RawCallbackEvent&) {
         added = queue.subscribe<NewTriggerEvent>([&](const NewTriggerEvent& ev) { seen.push_back(ev.value); });
         queue.trigger<NewTriggerEvent>(NewTriggerEvent{5});

@@ -59,7 +59,7 @@ Policy::Index read_reprisal_field(const void*, Policy::ReprisalField field) noex
         return turn_queue_reprisal_read(TURN_QUEUE_REPRISAL_BLOCKED);
     case ActionType:
         return turn_queue_reprisal_read(TURN_QUEUE_REPRISAL_ACTION_TYPE);
-    case ActionId:
+    case ActionID:
         return turn_queue_reprisal_read(TURN_QUEUE_REPRISAL_ACTION_ID);
     case ActionLocked:
         return turn_queue_reprisal_read(TURN_QUEUE_REPRISAL_ACTION_LOCK);

@@ -7,7 +7,7 @@
 #include <content/retail/emi.hpp>
 #include <content/retail/messages.hpp>
 #include <content/retail/resources.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include "../../src/field_placement.hpp"
 #include "../../src/session_media.hpp"
@@ -27,12 +27,12 @@
 namespace bof3::legacy::test_fixture {
 
 using namespace bof3;
-using namespace content::retail;
+using namespace bof3::retail;
 
-using foundation::io::make_memory_mount;
-using foundation::io::mount;
-using foundation::io::named_bytes;
-using foundation::io::vfs;
+using io::make_memory_mount;
+using io::mount;
+using io::named_bytes;
+using io::vfs;
 
 inline constexpr std::string_view kArchive = "bin/area001.emi";
 inline constexpr std::string_view kNestedArchive = "bin/world00/area002.emi";

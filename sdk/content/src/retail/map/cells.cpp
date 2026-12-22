@@ -2,7 +2,7 @@
 
 #include <stdexcept>
 
-namespace content::retail {
+namespace bof3::retail {
 
 CellGrid parse_cells(std::span<const std::byte> bytes) {
     CellGrid::Values values;
@@ -26,4 +26,4 @@ std::vector<std::byte> encode_cells(const CellGrid& grid) {
     return bytes;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

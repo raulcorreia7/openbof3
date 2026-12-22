@@ -3,8 +3,8 @@
 #include <bof3/field_story.hpp>
 #include <bof3/trigger_axis.hpp>
 #include <bof3/types.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/world.hpp>
 
 #include <cmath>
@@ -13,8 +13,8 @@
 
 namespace bof3 {
 
-using namespace engine::types;
-using engine::core::StrView;
+using namespace core;
+using core::StrView;
 
 inline constexpr u32 kNoMessage = 0xffffu;
 inline constexpr u32 kNoSetupParty = 0xffu;
@@ -121,7 +121,7 @@ struct TriggerHit {
 [[nodiscard]] std::span<const FieldTrigger> all_chapter_triggers() noexcept;
 
 // Populates EnTT FieldTrigger entities in world.registry() for (chapter, area_id).
-void spawn_area_triggers(engine::sim::SimWorld& world, u32 chapter, u32 area_id);
+void spawn_area_triggers(sim::SimWorld& world, u32 chapter, u32 area_id);
 
 // Evaluates triggers for (chapter, area_id, phase) directly at a single tile coordinate.
 [[nodiscard]] TriggerEffect evaluate_trigger_point(u32 chapter, u32 area_id, TriggerPhase phase, Vec2 pos,
@@ -129,11 +129,11 @@ void spawn_area_triggers(engine::sim::SimWorld& world, u32 chapter, u32 area_id)
 
 // Evaluates a continuous movement segment [from, to] against spawned EnTT FieldTrigger entities,
 // sampling exact half-cell lattice crossings (zero heap allocations).
-[[nodiscard]] Opt<TriggerHit> probe_field_triggers(const engine::sim::SimWorld& world, Vec2 from, Vec2 to,
+[[nodiscard]] Opt<TriggerHit> probe_field_triggers(const sim::SimWorld& world, Vec2 from, Vec2 to,
                                                    const TriggerContext& ctx) noexcept;
 
 // Evaluates spawned CellInteract EnTT FieldTrigger entities at integer cell (cx, cy).
-[[nodiscard]] Opt<TriggerEffect> probe_cell_triggers(const engine::sim::SimWorld& world, u32 cell_x, u32 cell_y,
+[[nodiscard]] Opt<TriggerEffect> probe_cell_triggers(const sim::SimWorld& world, u32 cell_x, u32 cell_y,
                                                      const TriggerContext& ctx) noexcept;
 
 } // namespace bof3

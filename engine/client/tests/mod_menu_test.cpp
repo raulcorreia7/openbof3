@@ -9,10 +9,10 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core;
-using namespace engine::sim;
-using namespace engine::types;
+using namespace client;
+using namespace core;
+using namespace sim;
+using namespace core;
 
 ModOptions build_or_fail(LuauHost& host, Span<const Str> packs, Span<const ModSetting> restored = {}) {
     auto built = ModOptions::build(host, packs, restored);

@@ -6,8 +6,8 @@
 
 namespace {
 
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
+using namespace openbof;
+using namespace openbof::modding;
 
 TEST_CASE("prototype_registry: unlimited registration across all core domains without fixed caps") {
     PrototypeRegistry reg;

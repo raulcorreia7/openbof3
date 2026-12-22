@@ -1,13 +1,13 @@
 #include <content/retail/registry.hpp>
 #include <content/retail/xa.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
 #include <algorithm>
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 using std::byte;
 
@@ -30,8 +30,8 @@ void synthetic() {
 
 void retail(const Disc& bin) {
     const auto& format = find_format("xa");
-    foundation::scalars::u32 sectors = 0;
-    foundation::scalars::u32 audio = 0;
+    core::u32 sectors = 0;
+    core::u32 audio = 0;
     for (const auto* path : {"bmag_xa/magic00.str", "sce_xa/s_xa00.str", "sce_xa/voice.str"}) {
         auto file = bin.files.open(bin.prefix + path).value();
         std::array<byte, 2336> bytes;

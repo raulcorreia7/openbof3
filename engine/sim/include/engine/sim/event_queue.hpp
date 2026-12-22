@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -13,9 +13,9 @@
 #include <utility>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
+using namespace core;
 
 class EventBus;
 class EventSubscription;
@@ -24,20 +24,20 @@ class EventSubscription;
 // FIFO within a channel. Events enqueued by a handler wait for the next barrier.
 class EventQueue {
 public:
-    using SubscriptionId = u64;
-    static constexpr SubscriptionId kInvalidSubscription = 0;
+    using SubscriptionID = u64;
+    static constexpr SubscriptionID kInvalidSubscription = 0;
 
     EventQueue() = default;
     ~EventQueue() noexcept { *lifetime_ = nullptr; }
     EventQueue(const EventQueue&) = delete;
     EventQueue& operator=(const EventQueue&) = delete;
 
-    template <class Event> SubscriptionId subscribe(std::function<void(const Event&)> fn) {
+    template <class Event> SubscriptionID subscribe(std::function<void(const Event&)> fn) {
         return attach<Event>(std::move(fn), {});
     }
 
-    bool unsubscribe(SubscriptionId id) noexcept;
-    [[nodiscard]] bool is_subscribed(SubscriptionId id) const noexcept {
+    bool unsubscribe(SubscriptionID id) noexcept;
+    [[nodiscard]] bool is_subscribed(SubscriptionID id) const noexcept {
         return std::ranges::binary_search(owners_, id, {}, &Owner::id);
     }
     [[nodiscard]] usize subscription_count() const noexcept { return owners_.size(); }
@@ -94,13 +94,13 @@ private:
         virtual void begin_dispatch() = 0;
         virtual void deliver() = 0;
         virtual void clear() = 0;
-        virtual void remove(SubscriptionId id) noexcept = 0;
+        virtual void remove(SubscriptionID id) noexcept = 0;
         virtual void compact() noexcept = 0;
     };
 
     template <class Event> struct Channel final : IChannel {
         struct Slot {
-            SubscriptionId id;
+            SubscriptionID id;
             Key key;
             std::function<void(const Event&)> fn;
         };
@@ -109,7 +109,7 @@ private:
         std::vector<Event> ready;
         std::vector<std::unique_ptr<Slot>> slots;
 
-        void remove(SubscriptionId id) noexcept override {
+        void remove(SubscriptionID id) noexcept override {
             const auto it = std::ranges::find(slots, id, &Slot::id);
             if (it == slots.end()) return;
             (*it)->id = kInvalidSubscription;
@@ -170,7 +170,7 @@ private:
     }
 
     struct Owner {
-        SubscriptionId id;
+        SubscriptionID id;
         IChannel* channel;
     };
     struct Lookup {
@@ -201,7 +201,7 @@ private:
         return data;
     }
 
-    template <class Event> SubscriptionId attach(std::function<void(const Event&)> fn, Key key) {
+    template <class Event> SubscriptionID attach(std::function<void(const Event&)> fn, Key key) {
         if (!fn || !next_id_) return kInvalidSubscription;
         auto& ch = channel<Event>();
         if (key.candidate) disconnect<Event>(key);
@@ -234,7 +234,7 @@ private:
     // Monotonic IDs keep the lookup table sorted without work during publication.
     std::vector<Owner> owners_;
     std::shared_ptr<EventQueue*> lifetime_ = std::make_shared<EventQueue*>(this);
-    SubscriptionId next_id_ = 1;
+    SubscriptionID next_id_ = 1;
     void compact() noexcept;
     u32 depth_{};
     bool retired_{};
@@ -273,10 +273,10 @@ public:
 
 private:
     friend class EventBus;
-    EventSubscription(EventQueue& queue, EventQueue::SubscriptionId id) noexcept : owner_(queue.lifetime_), id_(id) {}
+    EventSubscription(EventQueue& queue, EventQueue::SubscriptionID id) noexcept : owner_(queue.lifetime_), id_(id) {}
 
     std::weak_ptr<EventQueue*> owner_;
-    EventQueue::SubscriptionId id_{};
+    EventQueue::SubscriptionID id_{};
 };
 
-} // namespace engine::sim
+} // namespace sim

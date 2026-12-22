@@ -5,19 +5,19 @@
 // games/bof3/libbof3_game.so links ZERO sdk_content_retail and ZERO game_legacy.{dll,so,dylib}.
 
 #include <bof3/legacy/retail_adapter.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/luau_host.hpp>
 
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 struct Enemy;
 }
 
 namespace bof3::legacy {
 
-[[nodiscard]] Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle);
+[[nodiscard]] Enemy decode_enemy(const bof3::retail::Enemy& enemy, ByteSpan battle);
 
 struct RetailTableCounts {
     usize items = 0;
@@ -43,7 +43,7 @@ struct Ps1MemoryCardImport {
 
 // Lower GAME, AREA, STATUS, AFLDKWA, SISYOU and BATTLE records from the supplied disc.
 [[nodiscard]] Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscSource& disc,
-                                                                                 engine::sim::PrototypeDb& out_db);
+                                                                                 sim::PrototypeDb& out_db);
 
 // Encodes and parses synthetic PS1 8 KiB memory-card save blocks (header magic + XOR checksum).
 [[nodiscard]] std::vector<byte> encode_synthetic_ps1_mc_block(const Ps1MemoryCardImport& data);

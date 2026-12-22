@@ -1,5 +1,5 @@
-#include <foundation/io/source.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/source.hpp>
+#include <engine/base/io/vfs.hpp>
 #include <openbof/modding/package.hpp>
 
 #include <algorithm>
@@ -12,9 +12,8 @@
 
 namespace {
 
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
-namespace io = foundation::io;
+using namespace openbof;
+using namespace openbof::modding;
 
 constexpr StrView kManifest =
     "[pack]\nid = \"probe.pack\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"mod\"\n";

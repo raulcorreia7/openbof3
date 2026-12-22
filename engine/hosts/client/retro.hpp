@@ -2,7 +2,9 @@
 
 #include <engine/sim/host_bridge.hpp>
 
-namespace engine::client {
+namespace client {
+
+using namespace core;
 
 // One explicitly selected software core per frontend thread.
 class Retro {
@@ -24,4 +26,4 @@ private:
     std::unique_ptr<State> state_;
 };
 
-} // namespace engine::client
+} // namespace client

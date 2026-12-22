@@ -6,7 +6,7 @@
 
 namespace ecs_churn_test {
 
-using engine::Vec3;
+using core::Vec3;
 
 struct Velocity {
     Vec3 delta{0.0f};
@@ -19,7 +19,7 @@ struct HastedTag {};
 
 namespace {
 
-using namespace engine::sim;
+using namespace sim;
 using namespace ecs_churn_test;
 
 TEST_CASE("ecs_churn: owning groups and sparse tags on 100k entities") {

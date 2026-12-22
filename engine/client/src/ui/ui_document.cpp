@@ -8,7 +8,7 @@
 #include <toml++/toml.hpp>
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -40,7 +40,7 @@ namespace {
     return res.ec == std::errc{} && res.ptr == end && std::isfinite(out);
 }
 
-[[nodiscard]] bool value_is_truthy(const UiDataValue& v) noexcept {
+[[nodiscard]] bool value_is_truthy(const UIDataValue& v) noexcept {
     if (std::holds_alternative<std::monostate>(v)) return false;
     if (const auto* b = std::get_if<bool>(&v)) return *b;
     if (const auto* i = std::get_if<i64>(&v)) return *i != 0;
@@ -49,7 +49,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] UiDataValue parse_literal_or_lookup(const UiDataStore& store, StrView token) {
+[[nodiscard]] UIDataValue parse_literal_or_lookup(const UIDataStore& store, StrView token) {
     token = trim_ws(token);
     if (token.empty() || token == "null") return std::monostate{};
     if (token == "true") return true;
@@ -62,17 +62,17 @@ namespace {
     if (parse_i64(token, iv)) return iv;
     f64 fv = 0.0;
     if (parse_f64(token, fv)) return fv;
-    if (const UiDataValue* found = store.get(token)) return *found;
+    if (const UIDataValue* found = store.get(token)) return *found;
     return std::monostate{};
 }
 
-[[nodiscard]] Opt<f64> as_number(const UiDataValue& v) noexcept {
+[[nodiscard]] Opt<f64> as_number(const UIDataValue& v) noexcept {
     if (const auto* i = std::get_if<i64>(&v)) return static_cast<f64>(*i);
     if (const auto* f = std::get_if<f64>(&v)) return *f;
     return std::nullopt;
 }
 
-[[nodiscard]] bool compare_equal(const UiDataValue& a, const UiDataValue& b) noexcept {
+[[nodiscard]] bool compare_equal(const UIDataValue& a, const UIDataValue& b) noexcept {
     if (a.index() == b.index()) {
         if (std::holds_alternative<std::monostate>(a)) return true;
         if (const auto* ba = std::get_if<bool>(&a)) return *ba == *std::get_if<bool>(&b);
@@ -86,7 +86,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] bool apply_cmp_op(StrView op, const UiDataValue& lhs, const UiDataValue& rhs) noexcept {
+[[nodiscard]] bool apply_cmp_op(StrView op, const UIDataValue& lhs, const UIDataValue& rhs) noexcept {
     if (op == "==") return compare_equal(lhs, rhs);
     if (op == "!=") return !compare_equal(lhs, rhs);
     const auto nl = as_number(lhs);
@@ -99,7 +99,7 @@ namespace {
     return false;
 }
 
-[[nodiscard]] bool eval_atom(const UiDataStore& store, StrView atom) {
+[[nodiscard]] bool eval_atom(const UIDataStore& store, StrView atom) {
     atom = trim_ws(atom);
     if (atom.empty()) return false;
     bool negate = false;
@@ -112,17 +112,17 @@ namespace {
     for (const StrView op : kOps) {
         const usize pos = atom.find(op);
         if (pos == StrView::npos) continue;
-        const UiDataValue lhs = parse_literal_or_lookup(store, atom.substr(0u, pos));
-        const UiDataValue rhs = parse_literal_or_lookup(store, atom.substr(pos + op.size()));
+        const UIDataValue lhs = parse_literal_or_lookup(store, atom.substr(0u, pos));
+        const UIDataValue rhs = parse_literal_or_lookup(store, atom.substr(pos + op.size()));
         const bool res = apply_cmp_op(op, lhs, rhs);
         return negate ? !res : res;
     }
-    const UiDataValue val = parse_literal_or_lookup(store, atom);
+    const UIDataValue val = parse_literal_or_lookup(store, atom);
     const bool truthy = value_is_truthy(val);
     return negate ? !truthy : truthy;
 }
 
-[[nodiscard]] bool eval_and_clause(const UiDataStore& store, StrView clause) {
+[[nodiscard]] bool eval_and_clause(const UIDataStore& store, StrView clause) {
     usize pos = 0u;
     while (pos <= clause.size()) {
         const usize next = clause.find("&&", pos);
@@ -179,13 +179,13 @@ namespace {
     return std::unexpected(Str{"color must be a hex string or float array"});
 }
 
-[[nodiscard]] Expected<UiElementKind, Str> parse_kind(StrView s) {
-    if (s == "container") return UiElementKind::Container;
-    if (s == "panel") return UiElementKind::Panel;
-    if (s == "text") return UiElementKind::Text;
-    if (s == "markdown") return UiElementKind::Markdown;
-    if (s == "sprite") return UiElementKind::Sprite;
-    if (s == "spacer") return UiElementKind::Spacer;
+[[nodiscard]] Expected<UIElementKind, Str> parse_kind(StrView s) {
+    if (s == "container") return UIElementKind::Container;
+    if (s == "panel") return UIElementKind::Panel;
+    if (s == "text") return UIElementKind::Text;
+    if (s == "markdown") return UIElementKind::Markdown;
+    if (s == "sprite") return UIElementKind::Sprite;
+    if (s == "spacer") return UIElementKind::Spacer;
     return std::unexpected(Str{"unknown UI element kind: "} + Str{s});
 }
 
@@ -211,13 +211,13 @@ namespace {
     return std::unexpected(Str{"unknown align: "} + Str{s});
 }
 
-[[nodiscard]] Expected<UiViewState, Str> parse_view_state(StrView s) {
-    if (s == "hidden") return UiViewState::Hidden;
-    if (s == "entering") return UiViewState::Entering;
-    if (s == "visible") return UiViewState::Visible;
-    if (s == "focused") return UiViewState::Focused;
-    if (s == "disabled") return UiViewState::Disabled;
-    if (s == "exiting") return UiViewState::Exiting;
+[[nodiscard]] Expected<UIViewState, Str> parse_view_state(StrView s) {
+    if (s == "hidden") return UIViewState::Hidden;
+    if (s == "entering") return UIViewState::Entering;
+    if (s == "visible") return UIViewState::Visible;
+    if (s == "focused") return UIViewState::Focused;
+    if (s == "disabled") return UIViewState::Disabled;
+    if (s == "exiting") return UIViewState::Exiting;
     return std::unexpected(Str{"unknown initial_state: "} + Str{s});
 }
 
@@ -227,7 +227,7 @@ void read_opt_f32(const toml::table& tbl, StrView key, f32& dst) noexcept {
     }
 }
 
-[[nodiscard]] Expected<void, Str> parse_style_fields(const toml::table& tbl, UiStyle& style) {
+[[nodiscard]] Expected<void, Str> parse_style_fields(const toml::table& tbl, UIStyle& style) {
     if (const auto v = tbl["direction"].value<std::string_view>()) {
         auto parsed = parse_direction(*v);
         if (!parsed) return std::unexpected(parsed.error());
@@ -257,10 +257,10 @@ void read_opt_f32(const toml::table& tbl, StrView key, f32& dst) noexcept {
     return {};
 }
 
-[[nodiscard]] Expected<UiDocumentNode, Str> parse_doc_node(const toml::table& tbl, usize depth);
+[[nodiscard]] Expected<UIDocumentNode, Str> parse_doc_node(const toml::table& tbl, usize depth);
 
 [[nodiscard]] Expected<void, Str> parse_doc_children(const toml::table& tbl, usize depth,
-                                                     std::vector<UiDocumentNode>& out) {
+                                                     std::vector<UIDocumentNode>& out) {
     const auto* children = tbl["children"].as_array();
     if (children == nullptr) return {};
     out.reserve(children->size());
@@ -274,10 +274,10 @@ void read_opt_f32(const toml::table& tbl, StrView key, f32& dst) noexcept {
     return {};
 }
 
-[[nodiscard]] Expected<UiDocumentNode, Str> parse_doc_node(const toml::table& tbl, usize depth) {
-    if (depth > kMaxUiTreeDepth) return std::unexpected(Str{"UI document exceeds maximum nesting depth"});
+[[nodiscard]] Expected<UIDocumentNode, Str> parse_doc_node(const toml::table& tbl, usize depth) {
+    if (depth > kMaxUITreeDepth) return std::unexpected(Str{"UI document exceeds maximum nesting depth"});
 
-    UiDocumentNode node{};
+    UIDocumentNode node{};
     if (const auto v = tbl["id"].value<std::string_view>()) node.id = Str{*v};
     if (const auto v = tbl["kind"].value<std::string_view>()) {
         auto k = parse_kind(*v);
@@ -302,11 +302,11 @@ void read_opt_f32(const toml::table& tbl, StrView key, f32& dst) noexcept {
     return node;
 }
 
-void build_filtered_tree(const UiDocumentNode& src, const UiDataStore& store, UiNode& out_layout,
-                         std::vector<UiBoundElement>& out_elements, std::vector<usize>& out_elem_indices) {
-    out_layout.id = StrId{src.id};
+void build_filtered_tree(const UIDocumentNode& src, const UIDataStore& store, UINode& out_layout,
+                         std::vector<UIBoundElement>& out_elements, std::vector<usize>& out_elem_indices) {
+    out_layout.id = StrID{src.id};
     out_layout.style = src.style;
-    out_elements.push_back(UiBoundElement{
+    out_elements.push_back(UIBoundElement{
         .id = src.id,
         .kind = src.kind,
         .rect = {},
@@ -318,29 +318,29 @@ void build_filtered_tree(const UiDocumentNode& src, const UiDataStore& store, Ui
     const usize elem_idx = out_elements.size() - 1u;
     out_elem_indices.push_back(elem_idx);
     out_layout.children.reserve(src.children.size());
-    for (const UiDocumentNode& child : src.children) {
+    for (const UIDocumentNode& child : src.children) {
         if (!child.visible_if.empty() && !store.evaluate_condition(child.visible_if)) continue;
-        if (child.initial_state == UiViewState::Hidden) continue;
+        if (child.initial_state == UIViewState::Hidden) continue;
         out_layout.children.emplace_back();
         build_filtered_tree(child, store, out_layout.children.back(), out_elements, out_elem_indices);
     }
 }
 
-void sync_rects(const UiNode& node, std::vector<UiBoundElement>& elements, const std::vector<usize>& elem_indices,
+void sync_rects(const UINode& node, std::vector<UIBoundElement>& elements, const std::vector<usize>& elem_indices,
                 usize& cursor) {
     if (cursor < elem_indices.size()) {
         elements[elem_indices[cursor++]].rect = node.computed;
     }
-    for (const UiNode& child : node.children) {
+    for (const UINode& child : node.children) {
         sync_rects(child, elements, elem_indices, cursor);
     }
 }
 
 } // namespace
 
-// --- UiDataStore ---
+// --- UIDataStore ---
 
-bool UiDataStore::set(StrView key, UiDataValue value) {
+bool UIDataStore::set(StrView key, UIDataValue value) {
     if (key.empty()) return false;
     auto it = values_.find(key);
     if (it != values_.end() && it->second == value) return false;
@@ -357,58 +357,58 @@ bool UiDataStore::set(StrView key, UiDataValue value) {
     return true;
 }
 
-bool UiDataStore::erase(StrView key) {
+bool UIDataStore::erase(StrView key) {
     if (key.empty()) return false;
     const auto it = values_.find(key);
     if (it == values_.end()) return false;
     values_.erase(it);
     ++revision_;
-    const UiDataValue empty{};
+    const UIDataValue empty{};
     notify_observers(key, empty);
     return true;
 }
 
-const UiDataValue* UiDataStore::get(StrView key) const noexcept {
+const UIDataValue* UIDataStore::get(StrView key) const noexcept {
     const auto it = values_.find(key);
     return it == values_.end() ? nullptr : &it->second;
 }
 
-Opt<bool> UiDataStore::get_bool(StrView key) const noexcept {
-    const UiDataValue* v = get(key);
+Opt<bool> UIDataStore::get_bool(StrView key) const noexcept {
+    const UIDataValue* v = get(key);
     if (v == nullptr) return std::nullopt;
     if (const auto* b = std::get_if<bool>(v)) return *b;
     return std::nullopt;
 }
 
-Opt<i64> UiDataStore::get_int(StrView key) const noexcept {
-    const UiDataValue* v = get(key);
+Opt<i64> UIDataStore::get_int(StrView key) const noexcept {
+    const UIDataValue* v = get(key);
     if (v == nullptr) return std::nullopt;
     if (const auto* i = std::get_if<i64>(v)) return *i;
     return std::nullopt;
 }
 
-Opt<f64> UiDataStore::get_float(StrView key) const noexcept {
-    const UiDataValue* v = get(key);
+Opt<f64> UIDataStore::get_float(StrView key) const noexcept {
+    const UIDataValue* v = get(key);
     if (v == nullptr) return std::nullopt;
     if (const auto* f = std::get_if<f64>(v)) return *f;
     return std::nullopt;
 }
 
-Opt<StrView> UiDataStore::get_string(StrView key) const noexcept {
-    const UiDataValue* v = get(key);
+Opt<StrView> UIDataStore::get_string(StrView key) const noexcept {
+    const UIDataValue* v = get(key);
     if (v == nullptr) return std::nullopt;
     if (const auto* s = std::get_if<Str>(v)) return StrView{*s};
     return std::nullopt;
 }
 
-UiObserverHandle UiDataStore::subscribe(StrView key, UiDataObserver observer) {
+UIObserverHandle UIDataStore::subscribe(StrView key, UIDataObserver observer) {
     if (!observer) return {};
     const u64 id = next_observer_id_++;
     observers_.push_back(ObserverEntry{.id = id, .key = Str{key}, .fn = std::move(observer)});
-    return UiObserverHandle{.id = id};
+    return UIObserverHandle{.id = id};
 }
 
-bool UiDataStore::unsubscribe(UiObserverHandle handle) {
+bool UIDataStore::unsubscribe(UIObserverHandle handle) {
     if (!handle.is_valid()) return false;
     const auto it = std::ranges::find_if(observers_, [handle](const ObserverEntry& e) { return e.id == handle.id; });
     if (it == observers_.end()) return false;
@@ -416,7 +416,7 @@ bool UiDataStore::unsubscribe(UiObserverHandle handle) {
     return true;
 }
 
-void UiDataStore::notify_observers(StrView key, const UiDataValue& value) {
+void UIDataStore::notify_observers(StrView key, const UIDataValue& value) {
     if (observers_.empty()) return;
     const auto snapshot = observers_;
     for (const ObserverEntry& entry : snapshot) {
@@ -426,7 +426,7 @@ void UiDataStore::notify_observers(StrView key, const UiDataValue& value) {
     }
 }
 
-Str UiDataStore::format_value(const UiDataValue& value) {
+Str UIDataStore::format_value(const UIDataValue& value) {
     if (std::holds_alternative<std::monostate>(value)) return {};
     if (const auto* b = std::get_if<bool>(&value)) return *b ? Str{"true"} : Str{"false"};
     if (const auto* i = std::get_if<i64>(&value)) return std::to_string(*i);
@@ -435,7 +435,7 @@ Str UiDataStore::format_value(const UiDataValue& value) {
     return {};
 }
 
-Str UiDataStore::interpolate(StrView text) const {
+Str UIDataStore::interpolate(StrView text) const {
     Str out;
     out.reserve(text.size());
     usize pos = 0u;
@@ -455,7 +455,7 @@ Str UiDataStore::interpolate(StrView text) const {
             const usize bar = inner.find('|');
             const StrView key = bar == StrView::npos ? inner : inner.substr(0u, bar);
             const StrView fallback = bar == StrView::npos ? StrView{} : inner.substr(bar + 1u);
-            if (const UiDataValue* found = get(key);
+            if (const UIDataValue* found = get(key);
                 found != nullptr && !std::holds_alternative<std::monostate>(*found)) {
                 out.append(format_value(*found));
             } else {
@@ -469,7 +469,7 @@ Str UiDataStore::interpolate(StrView text) const {
     return out;
 }
 
-bool UiDataStore::evaluate_condition(StrView expr) const {
+bool UIDataStore::evaluate_condition(StrView expr) const {
     expr = trim_ws(expr);
     if (expr.empty()) return false;
     usize pos = 0u;
@@ -483,28 +483,28 @@ bool UiDataStore::evaluate_condition(StrView expr) const {
     return false;
 }
 
-// --- Explicit UiViewState FSM ---
+// --- Explicit UIViewState FSM ---
 
-bool can_transition_ui_state(UiViewState from, UiViewState to) noexcept {
-    constexpr auto bit = [](UiViewState s) constexpr noexcept -> u8 {
+bool can_transition_ui_state(UIViewState from, UIViewState to) noexcept {
+    constexpr auto bit = [](UIViewState s) constexpr noexcept -> u8 {
         return static_cast<u8>(1u << static_cast<u8>(s));
     };
     constexpr std::array<u8, 6> kAllowed{
-        static_cast<u8>(bit(UiViewState::Entering) | bit(UiViewState::Visible)),                           // Hidden
-        static_cast<u8>(bit(UiViewState::Visible) | bit(UiViewState::Exiting) | bit(UiViewState::Hidden)), // Entering
-        static_cast<u8>(bit(UiViewState::Focused) | bit(UiViewState::Disabled) | bit(UiViewState::Exiting) |
-                        bit(UiViewState::Hidden)), // Visible
-        static_cast<u8>(bit(UiViewState::Visible) | bit(UiViewState::Disabled) | bit(UiViewState::Exiting) |
-                        bit(UiViewState::Hidden)),                                                         // Focused
-        static_cast<u8>(bit(UiViewState::Visible) | bit(UiViewState::Exiting) | bit(UiViewState::Hidden)), // Disabled
-        bit(UiViewState::Hidden),                                                                          // Exiting
+        static_cast<u8>(bit(UIViewState::Entering) | bit(UIViewState::Visible)),                           // Hidden
+        static_cast<u8>(bit(UIViewState::Visible) | bit(UIViewState::Exiting) | bit(UIViewState::Hidden)), // Entering
+        static_cast<u8>(bit(UIViewState::Focused) | bit(UIViewState::Disabled) | bit(UIViewState::Exiting) |
+                        bit(UIViewState::Hidden)), // Visible
+        static_cast<u8>(bit(UIViewState::Visible) | bit(UIViewState::Disabled) | bit(UIViewState::Exiting) |
+                        bit(UIViewState::Hidden)),                                                         // Focused
+        static_cast<u8>(bit(UIViewState::Visible) | bit(UIViewState::Exiting) | bit(UIViewState::Hidden)), // Disabled
+        bit(UIViewState::Hidden),                                                                          // Exiting
     };
     const auto f = static_cast<usize>(from);
     if (f >= kAllowed.size()) return false;
     return (kAllowed[f] & bit(to)) != 0u;
 }
 
-bool UiViewFsm::transition_to(UiViewState next) noexcept {
+bool UIViewFSM::transition_to(UIViewState next) noexcept {
     if (!can_transition_ui_state(state_, next)) return false;
     state_ = next;
     ++transition_count_;
@@ -513,7 +513,7 @@ bool UiViewFsm::transition_to(UiViewState next) noexcept {
 
 // --- TOML Document Loader & Integration ---
 
-Expected<UiDocument, Str> parse_ui_document_toml(StrView toml_text) {
+Expected<UIDocument, Str> parse_ui_document_toml(StrView toml_text) {
     toml::table doc_tbl;
     try {
         doc_tbl = toml::parse(toml_text);
@@ -521,7 +521,7 @@ Expected<UiDocument, Str> parse_ui_document_toml(StrView toml_text) {
         return std::unexpected(Str{"TOML parse error: "} + Str{err.description()});
     }
     const auto schema = doc_tbl["schema"].value<i64>();
-    if (!schema.has_value() || *schema != kUiDocumentSchemaVersion) {
+    if (!schema.has_value() || *schema != kUIDocumentSchemaVersion) {
         return std::unexpected(Str{"UI document requires schema = 1"});
     }
     const auto* root_tbl = doc_tbl["root"].as_table();
@@ -529,13 +529,13 @@ Expected<UiDocument, Str> parse_ui_document_toml(StrView toml_text) {
 
     auto root = parse_doc_node(*root_tbl, 0u);
     if (!root) return std::unexpected(root.error());
-    return UiDocument{.schema = *schema, .root = std::move(*root)};
+    return UIDocument{.schema = *schema, .root = std::move(*root)};
 }
 
-UiResolvedTree build_ui_tree(const UiDocument& doc, const UiDataStore& store, f32 viewport_w, f32 viewport_h) {
-    UiResolvedTree tree{};
+UIResolvedTree build_ui_tree(const UIDocument& doc, const UIDataStore& store, f32 viewport_w, f32 viewport_h) {
+    UIResolvedTree tree{};
     if (!doc.root.visible_if.empty() && !store.evaluate_condition(doc.root.visible_if)) return tree;
-    if (doc.root.initial_state == UiViewState::Hidden) return tree;
+    if (doc.root.initial_state == UIViewState::Hidden) return tree;
 
     std::vector<usize> elem_indices;
     build_filtered_tree(doc.root, store, tree.layout_root, tree.elements, elem_indices);
@@ -545,18 +545,18 @@ UiResolvedTree build_ui_tree(const UiDocument& doc, const UiDataStore& store, f3
     return tree;
 }
 
-usize emit_ui_tree_quads(ArenaUiDrawList& draw_list, const UiResolvedTree& tree, const UiTextureBank& textures,
-                         UiMarkdownLayoutCache& md_cache, u32 base_layer) {
+usize emit_ui_tree_quads(ArenaUIDrawList& draw_list, const UIResolvedTree& tree, const UITextureBank& textures,
+                         UIMarkdownLayoutCache& md_cache, u32 base_layer) {
     usize emitted = 0u;
-    for (const UiBoundElement& el : tree.elements) {
-        if (el.state == UiViewState::Hidden || el.rect.w <= 0.0f || el.rect.h <= 0.0f) continue;
-        if (el.kind == UiElementKind::Panel) {
-            if (draw_list.push_quad(UiDrawQuad{.rect = el.rect, .rgba = el.color, .layer = base_layer})) ++emitted;
-        } else if (el.kind == UiElementKind::Sprite) {
-            if (const UiSpriteSpec* spec = textures.get_by_name(el.sprite)) {
+    for (const UIBoundElement& el : tree.elements) {
+        if (el.state == UIViewState::Hidden || el.rect.w <= 0.0f || el.rect.h <= 0.0f) continue;
+        if (el.kind == UIElementKind::Panel) {
+            if (draw_list.push_quad(UIDrawQuad{.rect = el.rect, .rgba = el.color, .layer = base_layer})) ++emitted;
+        } else if (el.kind == UIElementKind::Sprite) {
+            if (const UISpriteSpec* spec = textures.get_by_name(el.sprite)) {
                 emitted += emit_sprite_quads(draw_list, *spec, el.rect, el.color, base_layer + 1u);
             }
-        } else if (el.kind == UiElementKind::Markdown && !el.text.empty()) {
+        } else if (el.kind == UIElementKind::Markdown && !el.text.empty()) {
             const MarkdownLayout& md = md_cache.get_or_build(el.text, el.rect.w);
             emitted += render_markdown_to_draw_list(draw_list, md, el.rect, base_layer + 2u);
         }
@@ -564,4 +564,4 @@ usize emit_ui_tree_quads(ArenaUiDrawList& draw_list, const UiResolvedTree& tree,
     return emitted;
 }
 
-} // namespace engine::client
+} // namespace client

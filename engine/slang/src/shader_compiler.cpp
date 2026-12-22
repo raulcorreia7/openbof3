@@ -1,5 +1,5 @@
+#include <engine/base/hash.hpp>
 #include <engine/slang/shader_compiler.hpp>
-#include <foundation/base/hash.hpp>
 
 #include <array>
 #include <atomic>
@@ -8,7 +8,7 @@
 #include <fstream>
 #include <shaderc/shaderc.hpp>
 
-namespace engine::slang {
+namespace slang {
 
 namespace {
 
@@ -17,7 +17,7 @@ constexpr u32 kShaderCacheFormatVersion = 2u;
 std::atomic<u64> g_tmp_counter{1u};
 
 constexpr void fnv_mix_u64(u64& h, u64 v) noexcept {
-    h = foundation::base::fnv1a64_mix_u64(h, v);
+    h = core::fnv1a64_mix_u64(h, v);
 }
 
 [[nodiscard]] Str hash_to_hex(u64 h) {
@@ -172,7 +172,7 @@ u64 ShaderCache::compute_content_hash(const ShaderCompileRequest& req) noexcept 
     unsigned int spv_revision = 0;
     shaderc_get_spv_version(&spv_version, &spv_revision);
 
-    u64 h = foundation::base::fnv1a64_offset_basis;
+    u64 h = core::fnv1a64_offset_basis;
     fnv_mix_u64(h, kShaderCacheFormatVersion);
     fnv_mix_u64(h, req.shader_id.hash);
     fnv_mix_u64(h, core::hash_str64(req.entry_point));
@@ -241,7 +241,7 @@ Expected<CompiledShader, Str> ShaderCache::compile_or_load(const ShaderCompileRe
     return out;
 }
 
-void ShaderCache::attach_watcher(core::IFileWatcher* watcher) noexcept {
+void ShaderCache::attach_watcher(io::IFileWatcher* watcher) noexcept {
     watcher_ = watcher;
 }
 
@@ -273,4 +273,4 @@ void ShaderCache::clear_memory_cache() {
     memory_cache_.clear();
 }
 
-} // namespace engine::slang
+} // namespace slang

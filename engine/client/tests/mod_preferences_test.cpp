@@ -12,10 +12,10 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::types;
-using engine::sim::ModSetting;
-using engine::sim::ModStateSnapshot;
+using namespace client;
+using namespace core;
+using sim::ModSetting;
+using sim::ModStateSnapshot;
 
 namespace fs = std::filesystem;
 
@@ -38,7 +38,7 @@ void write_disk(const fs::path& path, std::string_view content) {
 }
 
 void write_state(const fs::path& path, const ModStateSnapshot& state) {
-    const std::vector<byte> bytes = engine::sim::encode_mod_state(state);
+    const std::vector<byte> bytes = sim::encode_mod_state(state);
     std::string text(bytes.size(), '\0');
     std::ranges::transform(bytes, text.begin(), [](byte value) { return static_cast<char>(value); });
     write_disk(path, text);
@@ -167,7 +167,7 @@ void test_failed_save_keeps_previous_baseline(const fs::path& root) {
     write_state(profile, seed);
     const std::string before = read_disk(profile);
 
-    const std::vector<byte> encoded = engine::sim::encode_mod_state(seed);
+    const std::vector<byte> encoded = sim::encode_mod_state(seed);
     auto prefs = ModPreferences::open(profile_dir.string(), {.max_file_bytes = encoded.size()});
     REQUIRE(prefs.has_value());
     CHECK(std::ranges::equal(prefs->settings(), seed.settings));
@@ -200,7 +200,7 @@ TEST_CASE("mod_preferences: save changes merge foreign blobs and detect a confli
     const auto path = temporary.path() / "mods.bin";
     auto prefs = ModPreferences::open(temporary.path().string());
     REQUIRE(prefs);
-    engine::sim::ModSaveStore mine;
+    sim::ModSaveStore mine;
     mine.blobs["worker"] = {byte{1}};
     ModStateSnapshot other;
     other.saves.blobs["foreign"] = {byte{2}};

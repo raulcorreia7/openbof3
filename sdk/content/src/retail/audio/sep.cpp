@@ -7,7 +7,7 @@
 #include <span>
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -64,4 +64,4 @@ Buffer encode_sep(const SequencePackage& package) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

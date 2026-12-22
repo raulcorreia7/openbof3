@@ -29,8 +29,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::types;
+using namespace sim;
+using namespace core;
 
 entt::registry::context& context(const EngineApi* api) {
     return static_cast<entt::registry*>(api->registry)->ctx();
@@ -79,9 +79,8 @@ std::expected<void, std::string> apply_campaign_data(const EngineApi* api, bof3:
     if (preview && data.dialogue && !preview->accepts(*data.dialogue))
         return std::unexpected("Dialogue: cannot replace the active story with pack '" + data.dialogue->pack_id + "'");
 
-    std::optional<engine::sim::ModStateSnapshot> preserved;
-    if (const auto* host_state = ctx.find<engine::sim::ModStateSnapshot>();
-        host_state && pack.mods.active() && !data.control)
+    std::optional<sim::ModStateSnapshot> preserved;
+    if (const auto* host_state = ctx.find<sim::ModStateSnapshot>(); host_state && pack.mods.active() && !data.control)
         preserved = pack.mods.candidate_state(host_state);
 
     const auto& session = *static_cast<const bof3::Session*>(ctx.get<HostBridge>().content.data.get());
@@ -103,7 +102,7 @@ std::expected<void, std::string> apply_campaign_data(const EngineApi* api, bof3:
     encounters.percent = data.encounter_percent;
     combat.escape_bonuses = data.escape_bonuses;
     combat.progression = data.progression;
-    if (auto* host_state = ctx.find<engine::sim::ModStateSnapshot>()) {
+    if (auto* host_state = ctx.find<sim::ModStateSnapshot>()) {
         if (pack.mods.active()) {
             pack.mods.publish_snapshot(*host_state);
         } else if (preserved) {
@@ -277,7 +276,7 @@ void on_unload(const EngineApi* api, bool) {
     ctx.erase<CampaignDisplay>();
     ctx.erase<bof3::DialoguePreview>();
     if (auto* pack = ctx.find<PackState>()) {
-        pack->mods.release(ctx, ctx.find<engine::sim::ModStateSnapshot>());
+        pack->mods.release(ctx, ctx.find<sim::ModStateSnapshot>());
     }
     if (auto* party = ctx.find<bof3::FieldParty>()) {
         party->clear(*static_cast<entt::registry*>(api->registry));
@@ -404,7 +403,7 @@ void on_tick(const EngineApi* api, f64) {
     } else {
         tick_session(host, ctx.get<PlaybackStream>(), controls, ctx.get<bof3::TexturePack>());
     }
-    if (auto* host_state = ctx.find<engine::sim::ModStateSnapshot>()) {
+    if (auto* host_state = ctx.find<sim::ModStateSnapshot>()) {
         if (auto* pack = ctx.find<PackState>(); pack && pack->mods.active()) pack->mods.publish_snapshot(*host_state);
     }
     if (host.request_quit) return;

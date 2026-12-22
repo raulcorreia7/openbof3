@@ -86,8 +86,8 @@ if(TARGET engine_client)
 	target_link_libraries(openbof_editor_host PRIVATE
 		engine::client
 		engine::sim
-		engine::core
-		foundation::base
+		engine::base
+		engine::primitives
 		PkgConfig::SIMDJSON
 	)
 
@@ -135,7 +135,7 @@ if(TARGET engine_client)
 	if(BUILD_TESTING)
 		add_library(test_editor_module SHARED tests/editor_test_module.cpp)
 		target_compile_features(test_editor_module PRIVATE cxx_std_23)
-		target_link_libraries(test_editor_module PRIVATE engine::game_abi foundation::scalars engine::warnings)
+		target_link_libraries(test_editor_module PRIVATE engine::game_abi engine::scalars engine::warnings)
 		target_compile_options(test_editor_module PRIVATE
 			"$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>"
 			-fvisibility=hidden -fvisibility-inlines-hidden

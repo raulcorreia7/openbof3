@@ -1,6 +1,6 @@
-#include <foundation/io/name_table.hpp>
-#include <foundation/io/path.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/name_table.hpp>
+#include <engine/base/io/path.hpp>
+#include <engine/base/io/vfs.hpp>
 #include <openbof/sdk/pack.hpp>
 
 #include <algorithm>
@@ -15,16 +15,16 @@
 #include <unordered_map>
 #include <utility>
 
-namespace openbof::sdk {
+namespace openbof {
 
 namespace {
 
-[[nodiscard]] Expected<foundation::io::version, PackError> parse_semver(StrView text, StrView field_name) {
+[[nodiscard]] Expected<io::version, PackError> parse_semver(StrView text, StrView field_name) {
     if (text.empty()) {
         return std::unexpected(PackError{"empty version string for " + Str(field_name)});
     }
 
-    foundation::io::version out{};
+    io::version out{};
     usize pos = 0;
     u32 parts[3] = {0, 0, 0};
     usize part_idx = 0;
@@ -89,9 +89,8 @@ namespace {
     return out;
 }
 
-[[nodiscard]] Expected<std::vector<foundation::io::dependency>, PackError>
-parse_dependencies_table(const toml::table& dep_tbl) {
-    std::vector<foundation::io::dependency> deps;
+[[nodiscard]] Expected<std::vector<io::dependency>, PackError> parse_dependencies_table(const toml::table& dep_tbl) {
+    std::vector<io::dependency> deps;
     for (const auto& [k, v] : dep_tbl) {
         const auto ver_str = v.value<StrView>();
         if (!ver_str) {
@@ -99,12 +98,12 @@ parse_dependencies_table(const toml::table& dep_tbl) {
         }
         auto ver = parse_semver(*ver_str, k.str());
         if (!ver) return std::unexpected(ver.error());
-        deps.push_back(foundation::io::dependency{Str(k.str()), *ver});
+        deps.push_back(io::dependency{Str(k.str()), *ver});
     }
     return deps;
 }
 
-[[nodiscard]] Expected<foundation::io::dependency, PackError> parse_dependency_entry(const toml::node& elem) {
+[[nodiscard]] Expected<io::dependency, PackError> parse_dependency_entry(const toml::node& elem) {
     const toml::table* entry = elem.as_table();
     if (entry == nullptr) {
         return std::unexpected(PackError{"dependency array entries must be tables"});
@@ -113,7 +112,7 @@ parse_dependencies_table(const toml::table& dep_tbl) {
     if (!dep_id || dep_id->empty()) {
         return std::unexpected(PackError{"dependency entry missing non-empty 'id'"});
     }
-    foundation::io::version min_ver{0, 0, 0};
+    io::version min_ver{0, 0, 0};
     if (const auto ver_str = (*entry)["min_version"].value<StrView>()) {
         auto parsed = parse_semver(*ver_str, "min_version");
         if (!parsed) return std::unexpected(parsed.error());
@@ -123,12 +122,11 @@ parse_dependencies_table(const toml::table& dep_tbl) {
         if (!parsed) return std::unexpected(parsed.error());
         min_ver = *parsed;
     }
-    return foundation::io::dependency{Str(*dep_id), min_ver};
+    return io::dependency{Str(*dep_id), min_ver};
 }
 
-[[nodiscard]] Expected<std::vector<foundation::io::dependency>, PackError>
-parse_dependencies_array(const toml::array& dep_arr) {
-    std::vector<foundation::io::dependency> deps;
+[[nodiscard]] Expected<std::vector<io::dependency>, PackError> parse_dependencies_array(const toml::array& dep_arr) {
+    std::vector<io::dependency> deps;
     for (const toml::node& elem : dep_arr) {
         auto dep = parse_dependency_entry(elem);
         if (!dep) return std::unexpected(dep.error());
@@ -137,13 +135,13 @@ parse_dependencies_array(const toml::array& dep_arr) {
     return deps;
 }
 
-[[nodiscard]] Expected<std::vector<foundation::io::dependency>, PackError>
-parse_dependencies(const toml::table& root, const toml::table& section) {
+[[nodiscard]] Expected<std::vector<io::dependency>, PackError> parse_dependencies(const toml::table& root,
+                                                                                  const toml::table& section) {
     const toml::node* node = section.get("dependencies");
     if (node == nullptr && &root != &section) {
         node = root.get("dependencies");
     }
-    if (node == nullptr) return std::vector<foundation::io::dependency>{};
+    if (node == nullptr) return std::vector<io::dependency>{};
 
     if (const toml::table* dep_tbl = node->as_table()) {
         return parse_dependencies_table(*dep_tbl);
@@ -161,7 +159,7 @@ parse_dependencies(const toml::table& root, const toml::table& section) {
     return std::unexpected(PackError{Str(error_msg)});
 }
 
-[[nodiscard]] Expected<foundation::io::version, PackError> parse_required_sdk_version(const toml::table& section) {
+[[nodiscard]] Expected<io::version, PackError> parse_required_sdk_version(const toml::table& section) {
     auto sdk_ver_str = read_string_with_fallback(section, "sdk_api_version", "requires_sdk",
                                                  "pack manifest missing required 'sdk_api_version' / 'requires_sdk'");
     if (!sdk_ver_str) return std::unexpected(sdk_ver_str.error());
@@ -176,7 +174,7 @@ parse_dependencies(const toml::table& root, const toml::table& section) {
 }
 
 [[nodiscard]] Opt<PackProblem> validate_sdk_compatibility(Span<const PackManifest> packs,
-                                                          foundation::io::version current_sdk_version) {
+                                                          io::version current_sdk_version) {
     for (const PackManifest& pack : packs) {
         const bool major_mismatch = pack.sdk_api_version.major != current_sdk_version.major;
         const bool minor_too_new = pack.sdk_api_version.minor > current_sdk_version.minor;
@@ -192,7 +190,7 @@ parse_dependencies(const toml::table& root, const toml::table& section) {
     return std::nullopt;
 }
 
-[[nodiscard]] Str describe_package_problem(PackProblemKind kind, const foundation::io::package_problem& prob) {
+[[nodiscard]] Str describe_package_problem(PackProblemKind kind, const io::package_problem& prob) {
     switch (kind) {
     case PackProblemKind::Conflict:
         return "pack '" + prob.package + "' conflicts with '" + prob.other + "'";
@@ -202,7 +200,7 @@ parse_dependencies(const toml::table& root, const toml::table& section) {
         return "pack '" + prob.package + "' requires newer version of '" + prob.other + "'";
     case PackProblemKind::Cycle:
         return "dependency cycle involving '" + prob.package + "'";
-    case PackProblemKind::DuplicateId:
+    case PackProblemKind::DuplicateID:
         return "duplicate pack id '" + prob.package + "'";
     case PackProblemKind::IncompatibleSdkApi:
         return "pack '" + prob.package + "' requires incompatible sdk_api_version";
@@ -210,17 +208,17 @@ parse_dependencies(const toml::table& root, const toml::table& section) {
     return "pack resolution error";
 }
 
-[[nodiscard]] PackProblemKind map_package_problem_kind(foundation::io::package_problem::kind k) noexcept {
+[[nodiscard]] PackProblemKind map_package_problem_kind(io::package_problem::kind k) noexcept {
     switch (k) {
-    case foundation::io::package_problem::kind::duplicate_id:
-        return PackProblemKind::DuplicateId;
-    case foundation::io::package_problem::kind::missing_dependency:
+    case io::package_problem::kind::duplicate_id:
+        return PackProblemKind::DuplicateID;
+    case io::package_problem::kind::missing_dependency:
         return PackProblemKind::MissingDependency;
-    case foundation::io::package_problem::kind::version_too_old:
+    case io::package_problem::kind::version_too_old:
         return PackProblemKind::VersionTooOld;
-    case foundation::io::package_problem::kind::conflict:
+    case io::package_problem::kind::conflict:
         return PackProblemKind::Conflict;
-    case foundation::io::package_problem::kind::cycle:
+    case io::package_problem::kind::cycle:
         return PackProblemKind::Cycle;
     }
     return PackProblemKind::Conflict;
@@ -371,9 +369,8 @@ Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text) {
     return manifest;
 }
 
-Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest> packs,
-                                                        foundation::io::version current_sdk_version,
-                                                        foundation::io::package_order order) {
+Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest> packs, io::version current_sdk_version,
+                                                        io::package_order order) {
     // 1. Validate SDK API compatibility for all packs before planning.
     if (auto incompat = validate_sdk_compatibility(packs, current_sdk_version)) {
         return std::unexpected(std::move(*incompat));
@@ -387,7 +384,7 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
         }
     }
 
-    std::vector<foundation::io::package> packages;
+    std::vector<io::package> packages;
     std::unordered_map<Str, PackKind> kind_by_id;
     std::set<Str> dropped_replaced;
 
@@ -397,7 +394,7 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
             dropped_replaced.insert(pack.id);
             continue;
         }
-        foundation::io::package pkg{};
+        io::package pkg{};
         pkg.id = pack.id;
         pkg.version = pack.version;
         pkg.depends = pack.dependencies;
@@ -407,8 +404,8 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
         kind_by_id.emplace(pack.id, pack.kind);
     }
 
-    // 3. Delegate topological ordering, missing/old dependencies, conflicts, and cycle detection to foundation::io.
-    auto planned = foundation::io::plan_packages(packages, order);
+    // 3. Delegate topological ordering, missing/old dependencies, conflicts, and cycle detection to io.
+    auto planned = io::plan_packages(packages, order);
     if (!planned) {
         const auto& prob = planned.error();
         const PackProblemKind kind = map_package_problem_kind(prob.what);
@@ -491,23 +488,23 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return true;
 }
 
-[[nodiscard]] Str describe_alias_vfs_error(foundation::io::vfs_error err) {
+[[nodiscard]] Str describe_alias_vfs_error(io::vfs_error err) {
     switch (err) {
-    case foundation::io::vfs_error::invalid_path:
+    case io::vfs_error::invalid_path:
         return "cook_manifest.json contains an invalid alias path";
-    case foundation::io::vfs_error::ambiguous:
+    case io::vfs_error::ambiguous:
         return "cook_manifest.json aliases conflict with existing mount paths";
-    case foundation::io::vfs_error::corrupt:
+    case io::vfs_error::corrupt:
         return "cook_manifest.json aliases contain a cycle or invalid canonical target";
-    case foundation::io::vfs_error::not_found:
+    case io::vfs_error::not_found:
         return "cook_manifest.json alias target was not found";
-    case foundation::io::vfs_error::too_large:
+    case io::vfs_error::too_large:
         return "cook_manifest.json exceeds mount size limits";
-    case foundation::io::vfs_error::denied:
+    case io::vfs_error::denied:
         return "access denied while reading cook_manifest.json";
-    case foundation::io::vfs_error::out_of_range:
-    case foundation::io::vfs_error::io:
-    case foundation::io::vfs_error::unsynced:
+    case io::vfs_error::out_of_range:
+    case io::vfs_error::io:
+    case io::vfs_error::unsynced:
         return "I/O error while applying cook_manifest.json aliases";
     }
     return "failed to apply cook_manifest.json aliases";
@@ -547,9 +544,8 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return std::unexpected(PackError{"cook_manifest.json entries must be an object or array"});
 }
 
-[[nodiscard]] Expected<std::vector<foundation::io::path_alias>, PackError>
-parse_cook_aliases(simdjson::dom::element root) {
-    std::vector<foundation::io::path_alias> out;
+[[nodiscard]] Expected<std::vector<io::path_alias>, PackError> parse_cook_aliases(simdjson::dom::element root) {
+    std::vector<io::path_alias> out;
     simdjson::dom::object aliases;
     const auto error = root["aliases"].get_object().get(aliases);
     if (error == simdjson::NO_SUCH_FIELD) return out;
@@ -608,38 +604,37 @@ Expected<CookManifest, PackError> read_manifest(StrView json_text) {
 Expected<CookManifest, PackError> parse_cook_manifest(StrView json_text) {
     auto parsed = read_manifest(json_text);
     if (!parsed) return parsed;
-    if (auto table = foundation::io::name_table::build_aliases(parsed->aliases); !table) {
+    if (auto table = io::name_table::build_aliases(parsed->aliases); !table) {
         return std::unexpected(PackError{describe_alias_vfs_error(table.error())});
     }
-    std::ranges::sort(parsed->aliases, {}, &foundation::io::path_alias::logical);
+    std::ranges::sort(parsed->aliases, {}, &io::path_alias::logical);
     return parsed;
 }
 
-Expected<std::shared_ptr<const foundation::io::mount>, PackError>
-wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text, usize limit) {
+Expected<std::shared_ptr<const io::mount>, PackError> wrap_pack_mount(std::shared_ptr<const io::mount> provider,
+                                                                      Opt<Str>* manifest_text, usize limit) {
     if (manifest_text) manifest_text->reset();
     if (!provider) {
         return std::unexpected(PackError{"pack mount provider is null"});
     }
 
     const usize read_limit = std::min(limit, kMaxCookManifestBytes);
-    auto raw = foundation::io::read_text(*provider, "cook_manifest.json", read_limit);
+    auto raw = io::read_text(*provider, "cook_manifest.json", read_limit);
     if (!raw) {
         const auto error = raw.error();
-        if (error == foundation::io::vfs_error::not_found) return provider;
-        if (error == foundation::io::vfs_error::invalid_path)
+        if (error == io::vfs_error::not_found) return provider;
+        if (error == io::vfs_error::invalid_path)
             return std::unexpected(PackError{"cook_manifest.json must be a regular file"});
-        if (error == foundation::io::vfs_error::too_large)
+        if (error == io::vfs_error::too_large)
             return std::unexpected(PackError{"cook_manifest.json exceeds maximum supported size"});
-        if (error == foundation::io::vfs_error::io)
-            return std::unexpected(PackError{"failed to read cook_manifest.json"});
+        if (error == io::vfs_error::io) return std::unexpected(PackError{"failed to read cook_manifest.json"});
         return std::unexpected(PackError{describe_alias_vfs_error(error)});
     }
     auto manifest = read_manifest(*raw);
     if (!manifest) {
         return std::unexpected(std::move(manifest.error()));
     }
-    auto aliased = foundation::io::make_aliased_mount(std::move(provider), std::move(manifest->aliases));
+    auto aliased = io::make_aliased_mount(std::move(provider), std::move(manifest->aliases));
     if (!aliased) {
         return std::unexpected(PackError{describe_alias_vfs_error(aliased.error())});
     }
@@ -647,4 +642,4 @@ wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>*
     return std::move(*aliased);
 }
 
-} // namespace openbof::sdk
+} // namespace openbof

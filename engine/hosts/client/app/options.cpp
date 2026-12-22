@@ -1,8 +1,8 @@
 #include "options.hpp"
 
+#include <engine/base/log.hpp>
+#include <engine/base/paths/utf8.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/log.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include <cstdlib>
 #include <filesystem>
@@ -10,12 +10,12 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace engine::client::app {
+namespace client {
 
 namespace {
 
-using foundation::paths::path_from_utf8;
-using foundation::paths::path_to_utf8;
+using core::path_from_utf8;
+using core::path_to_utf8;
 namespace fs = std::filesystem;
 
 PresentationFilter presentation_filter(StrView name) {
@@ -118,7 +118,7 @@ u32 parse_present_hz(const char* value, bool& fluid) {
 }
 
 Str validate_log_level(StrView lvl) {
-    if (!engine::core::parse_log_level(lvl) && !lvl.contains('=') && !lvl.contains(',') && !lvl.contains(';'))
+    if (!core::parse_log_level(lvl) && !lvl.contains('=') && !lvl.contains(',') && !lvl.contains(';'))
         throw std::invalid_argument("invalid --log-level (expected error|warn|info|debug|trace or channel=level)");
     return Str(lvl);
 }
@@ -281,4 +281,4 @@ Options parse_options(int argc, char** argv) {
     return opts;
 }
 
-} // namespace engine::client::app
+} // namespace client

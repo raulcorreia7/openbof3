@@ -10,7 +10,7 @@ if(OPENBOF3_CONTENT_DATA)
 			include/content/data/addon.hpp
 			include/content/data/campaign.hpp
 	)
-	target_link_libraries(content_data PUBLIC foundation::scalars PRIVATE PkgConfig::SIMDJSON)
+	target_link_libraries(content_data PUBLIC engine::scalars PRIVATE PkgConfig::SIMDJSON)
 endif()
 
 add_library(content_retail STATIC
@@ -40,7 +40,7 @@ add_library(content_retail STATIC
 )
 add_library(content::retail ALIAS content_retail)
 target_compile_features(content_retail PUBLIC cxx_std_23)
-target_link_libraries(content_retail PUBLIC foundation::scalars)
+target_link_libraries(content_retail PUBLIC engine::scalars)
 target_compile_options(content_retail PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(content_retail PUBLIC
 	FILE_SET HEADERS
@@ -90,7 +90,7 @@ target_sources(content_localization PUBLIC
 )
 target_link_libraries(content_localization PUBLIC content::retail)
 
-if(TARGET foundation::io)
+if(TARGET engine::io)
 	add_library(content_mounted STATIC
 		src/retail/mounted.cpp
 		src/retail/memcard_save_bridge.cpp
@@ -103,7 +103,7 @@ if(TARGET foundation::io)
 			include/content/retail/mounted.hpp
 			include/content/retail/memcard_save_bridge.hpp
 	)
-	target_link_libraries(content_mounted PUBLIC content::retail foundation::io)
+	target_link_libraries(content_mounted PUBLIC content::retail engine::io)
 	target_compile_options(content_mounted PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 endif()
 
@@ -137,7 +137,7 @@ if(BUILD_TESTING)
 		tests/localization/text.cpp
 	)
 	target_include_directories(sdk_content_tests PRIVATE tests)
-	target_link_libraries(sdk_content_tests PRIVATE content::retail content::mounted content::localization foundation::host engine::test_main)
+	target_link_libraries(sdk_content_tests PRIVATE content::retail content::mounted content::localization engine::platform engine::test_main)
 
 	if(TARGET content::data)
 		target_sources(sdk_content_tests PRIVATE tests/addon_test.cpp tests/campaign_test.cpp)

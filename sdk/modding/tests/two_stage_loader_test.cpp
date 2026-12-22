@@ -9,9 +9,9 @@
 
 namespace {
 
-using namespace openbof::sdk;
-using openbof::sdk::test::write_stored_zip;
-using namespace openbof::sdk::modding;
+using namespace openbof;
+using openbof::test::write_stored_zip;
+using namespace openbof::modding;
 
 PackManifest must_manifest(StrView toml_src) {
     auto res = parse_pack_manifest(toml_src);
@@ -20,7 +20,7 @@ PackManifest must_manifest(StrView toml_src) {
 }
 
 TEST_CASE("two_stage_loader: preserve scalar types through patches and reject invalid fields before freeze") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     for (const auto* value : {"0", "false", "'99'", "{}", "2^63", "1.5", "0/0"}) {
         CAPTURE(value);
         ModPackage mod;
@@ -51,7 +51,7 @@ type = "mod"
 }
 
 TEST_CASE("two_stage_loader: end-to-end Stage 0 -> Stage 1 (TOML+Luau+freeze) -> Stage 2 (control+hot-reload)") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader{world};
 
     ModPackage base{};
@@ -145,7 +145,7 @@ title = "Expanded Adventure"
     )luau";
 
     // Pass out-of-order to verify topological sorting places core.base before mod.expansion.
-    auto report = loader.load_all({expansion, base}, foundation::io::version{1, 0, 0});
+    auto report = loader.load_all({expansion, base}, io::version{1, 0, 0});
     REQUIRE_MESSAGE(report.has_value(), (report ? "" : report.error().message.c_str()));
 
     CHECK(loader.stage() == ModLoaderStage::Stage2Active);
@@ -263,7 +263,7 @@ TEST_CASE("two_stage_loader: loads loose mod directory from disk cleanly") {
     CHECK(pkg->data_toml_files.size() == 1u);
     CHECK_FALSE(pkg->control_luau.empty());
 
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader{world};
     auto res = loader.load_all({std::move(*pkg)});
     REQUIRE(res.has_value());
@@ -290,7 +290,7 @@ TEST_CASE("two_stage_loader: mounts and executes cooked .pk4 zip archive cleanly
     REQUIRE_MESSAGE(pkg.has_value(), (pkg ? "" : pkg.error().message.c_str()));
     CHECK(pkg->manifest.id == "pk4.sample");
 
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader{world};
     auto res = loader.load_all({std::move(*pkg)});
     REQUIRE_MESSAGE(res.has_value(), (res ? "" : res.error().message.c_str()));
@@ -327,7 +327,7 @@ TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and re
     CHECK(parsed_cook->aliases[0].canonical == "assets/shared_items.toml");
     CHECK(pkg->data_toml_files.size() == 1u);
 
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader{world};
     auto res = loader.load_all({std::move(*pkg)});
     REQUIRE_MESSAGE(res.has_value(), (res ? "" : res.error().message.c_str()));
@@ -371,7 +371,7 @@ TEST_CASE("two_stage_loader: loose and archived assets override one logical name
                      });
     const auto base = mount_package_from_path(archive);
     REQUIRE(base);
-    foundation::io::vfs assets;
+    io::vfs assets;
     assets.add(base->assets);
     const auto read = [&](StrView path) {
         Str bytes(4, '\0');
@@ -412,7 +412,7 @@ ModPackage data_pack(StrView id, StrView metadata = {}, StrView items = {}) {
 }
 
 TEST_CASE("two_stage_loader: request order, dependencies, load_after and invalid plans") {
-    using foundation::io::package_order;
+    using io::package_order;
     const auto base = data_pack("core.base", {}, "[[item]]\nid='herb'\nname='Base Herb'\nprice=10");
     constexpr StrView depends = "[dependencies]\n'core.base'='1.0.0'";
     const auto alpha = data_pack("mod.alpha", depends, "[override.item.herb]\nname='Alpha Herb'\nprice=15");
@@ -422,7 +422,7 @@ TEST_CASE("two_stage_loader: request order, dependencies, load_after and invalid
 
     const auto check_order = [](std::vector<ModPackage> packs, const ModPackage& first, const ModPackage& last,
                                 StrView name, int price, package_order order = package_order::by_request) {
-        engine::sim::SimWorld world;
+        sim::SimWorld world;
         TwoStageModLoader loader(world);
         auto result = loader.load_all(std::move(packs), {1, 0, 0}, order);
         REQUIRE_MESSAGE(result, (result ? "" : result.error().message.c_str()));
@@ -442,7 +442,7 @@ TEST_CASE("two_stage_loader: request order, dependencies, load_after and invalid
     check_order({base, zeta, alpha}, alpha, zeta, "Zeta Herb", 25, package_order::by_level);
     check_order({after, zeta, base}, zeta, after, "Final Herb", 99);
 
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader(world);
     const auto reject = [&](std::vector<ModPackage> packs, StrView reason) {
         auto result = loader.plan_mods(std::move(packs));
@@ -457,7 +457,7 @@ TEST_CASE("two_stage_loader: request order, dependencies, load_after and invalid
 }
 
 TEST_CASE("two_stage_loader: cross-pack Stage 1 Luau phases, data.remove sync, and exact provenance") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader{world};
 
     auto base = data_pack("core.base");
@@ -525,7 +525,7 @@ price = 20
     CHECK(herb->override_history == std::vector<Str>{"mod.a", "mod.b", "mod.c"});
 
     // Invalid Luau prototype write attributes mod_id to the offending mod.
-    engine::sim::SimWorld bad_world;
+    sim::SimWorld bad_world;
     TwoStageModLoader bad_loader{bad_world};
     ModPackage bad_b = mod_b;
     bad_b.data_updates_luau = R"luau(
@@ -539,7 +539,7 @@ price = 20
 }
 
 TEST_CASE("two_stage_loader: writes include custom rows, exact TOML fields and independent identities") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader(world);
     ModPackage base;
     base.manifest.id = "core";
@@ -592,7 +592,7 @@ wide = 9007199254740993
 }
 
 TEST_CASE("two_stage_loader: failure preserves published prototypes, locales and world saves") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader(world);
     ModPackage base;
     base.manifest.id = "core";

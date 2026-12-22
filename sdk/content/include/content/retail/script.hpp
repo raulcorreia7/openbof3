@@ -1,13 +1,13 @@
 #pragma once
 
 #include <content/retail/animation.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <optional>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct ScriptSection {
     std::vector<u16> slots;
@@ -27,4 +27,4 @@ private:
 ScriptTable parse_script(std::span<const std::byte> bytes);
 std::vector<std::byte> encode_script(const ScriptTable& scripts);
 
-} // namespace content::retail
+} // namespace bof3::retail

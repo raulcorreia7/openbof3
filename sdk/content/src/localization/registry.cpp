@@ -2,7 +2,7 @@
 #include <content/localization/registry.hpp>
 #include <content/localization/text.hpp>
 
-namespace content::localization {
+namespace bof3::l10n {
 namespace {
 
 template <TextEncoding mode> auto field(std::string_view id) {
@@ -28,4 +28,4 @@ std::span<const retail::Format> formats() {
     return catalog;
 }
 
-} // namespace content::localization
+} // namespace bof3::l10n

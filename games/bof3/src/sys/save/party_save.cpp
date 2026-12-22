@@ -1,7 +1,7 @@
 #include "party_save.hpp"
 
-#include <foundation/base/bytes.hpp>
-#include <foundation/base/record.hpp>
+#include <engine/base/bytes.hpp>
+#include <engine/base/record.hpp>
 
 #include <bit>
 #include <span>
@@ -10,14 +10,14 @@
 namespace bof3 {
 namespace {
 
-using foundation::base::append_le;
-using foundation::base::append_record;
-using foundation::base::byte_reader;
-using foundation::base::read_record;
-using foundation::base::record_contract;
-using foundation::base::record_error;
+using core::append_le;
+using core::append_record;
+using core::byte_reader;
+using core::read_record;
+using core::record_contract;
+using core::record_error;
 
-static_assert(party_save_header_size == foundation::base::record_header_size);
+static_assert(party_save_header_size == core::record_header_size);
 
 constexpr usize min_member_bytes = 14u * sizeof(u64);
 constexpr usize min_stack_bytes = 2u * sizeof(u64);
@@ -51,7 +51,7 @@ void append_stats(std::vector<byte>& out, const CharacterStats& stats) {
            read_i64(reader, stats.level) && read_i64(reader, stats.experience);
 }
 
-void append_ids(std::vector<byte>& out, std::span<const StableId> ids) {
+void append_ids(std::vector<byte>& out, std::span<const StableID> ids) {
     append_le<u64>(out, static_cast<u64>(ids.size()));
     for (const auto id : ids) append_le<u64>(out, id);
 }
@@ -64,7 +64,7 @@ void append_ids(std::vector<byte>& out, std::span<const StableId> ids) {
     return true;
 }
 
-[[nodiscard]] bool read_ids(byte_reader& reader, std::vector<StableId>& ids) {
+[[nodiscard]] bool read_ids(byte_reader& reader, std::vector<StableID>& ids) {
     usize count = 0;
     if (!read_count(reader, min_id_bytes, count)) return false;
     ids.clear();

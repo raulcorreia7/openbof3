@@ -46,7 +46,7 @@ set_target_properties(bof3_transition PROPERTIES IMPORTED_LOCATION "${session_pa
 add_library(bof3_session SHARED legacy/src/session.cpp legacy/src/session_media.cpp)
 set_target_properties(bof3_session PROPERTIES PREFIX "" OUTPUT_NAME game_session)
 target_include_directories(bof3_session PRIVATE include)
-target_link_libraries(bof3_session PRIVATE openbof::sdk_api engine::warnings engine::core bof3::emi ${CMAKE_DL_LIBS} bof3_transition)
+target_link_libraries(bof3_session PRIVATE openbof::sdk_api engine::warnings engine::base bof3::emi ${CMAKE_DL_LIBS} bof3_transition)
 if(TARGET campaign_runtime)
 	add_dependencies(bof3_session campaign_runtime)
 endif()

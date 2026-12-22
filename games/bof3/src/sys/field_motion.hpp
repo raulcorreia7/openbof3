@@ -22,8 +22,8 @@ struct FieldParty {
     u64 dispatches{}, projections{};
 
     static bool register_components(const EngineApi* api) {
-        using namespace engine::sim;
-        using engine::core::StrId;
+        using namespace sim;
+        using core::StrID;
         SchemaDesc actor{};
         actor.fields = {
             FieldDesc{"character", {}, offsetof(FieldActor, character), sizeof(FieldActor::character), FieldKind::U32},
@@ -35,7 +35,7 @@ struct FieldParty {
             FieldDesc{"height", {}, offsetof(FieldActor, height), sizeof(FieldActor::height), FieldKind::F64},
             FieldDesc{"facing", {}, offsetof(FieldActor, facing), sizeof(FieldActor::facing), FieldKind::U32},
         };
-        if (!register_game_component<FieldActor>(api, StrId{"bof3.field_actor"}, "FieldActor", std::move(actor)))
+        if (!register_game_component<FieldActor>(api, StrID{"bof3.field_actor"}, "FieldActor", std::move(actor)))
             return false;
         SchemaDesc schema{};
         schema.fields = {
@@ -46,7 +46,7 @@ struct FieldParty {
                 "remaining", {}, offsetof(FieldMotion, remaining), sizeof(FieldMotion::remaining), FieldKind::U32},
             FieldDesc{"active", {}, offsetof(FieldMotion, active), sizeof(FieldMotion::active), FieldKind::Bool},
         };
-        return register_game_component<FieldMotion>(api, StrId{"bof3.field_motion"}, "FieldMotion", std::move(schema));
+        return register_game_component<FieldMotion>(api, StrID{"bof3.field_motion"}, "FieldMotion", std::move(schema));
     }
 
     static Slot& position(entt::registry& reg, u32 index) {

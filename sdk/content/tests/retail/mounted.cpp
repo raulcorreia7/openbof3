@@ -5,8 +5,8 @@
 
 #include <doctest/doctest.h>
 
-using namespace content::retail;
-using namespace foundation::io;
+using namespace bof3::retail;
+using namespace io;
 using namespace corpus;
 
 TEST_CASE("sdk_content_retail_mounted") {

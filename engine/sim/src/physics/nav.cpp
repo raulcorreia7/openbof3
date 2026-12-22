@@ -20,7 +20,7 @@
   #endif
 #endif
 
-namespace engine::nav {
+namespace nav {
 
 struct NavMesh::Impl {
 #if defined(ENGINE_HAS_RECAST)
@@ -354,4 +354,4 @@ NavPath NavMesh::find_path(Vec3 start, Vec3 end, Vec3 half_extents) const {
 #endif
 }
 
-} // namespace engine::nav
+} // namespace nav

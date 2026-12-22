@@ -7,11 +7,11 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 
 struct TraceContext {
-    std::vector<StrId> trace;
+    std::vector<StrID> trace;
     i32 value = 0;
 };
 
@@ -21,9 +21,9 @@ struct OtherContext {
 
 TEST_CASE("rule_pipeline: scoped registration, replacement, and removal") {
     RulePipeline<TraceContext> pipe;
-    const StrId mod_a{"mod.a"};
-    const StrId mod_b{"mod.b"};
-    const StrId shared{"shared"};
+    const StrID mod_a{"mod.a"};
+    const StrID mod_b{"mod.b"};
+    const StrID shared{"shared"};
 
     pipe.add_rule(shared, RuleStage::Resolve, 0, [](TraceContext& ctx, bool&) { ctx.trace.push_back("native"_id); });
     pipe.add_rule(mod_a, shared, RuleStage::Resolve, 0, [](TraceContext& ctx, bool&) { ctx.trace.push_back("a"_id); });
@@ -58,7 +58,7 @@ TEST_CASE("rule_pipeline: scoped registration, replacement, and removal") {
 
 TEST_CASE("rule_pipeline: deterministic stage, priority, owner, and id order") {
     RulePipeline<TraceContext> pipe;
-    const StrId owner{"mod.owner"};
+    const StrID owner{"mod.owner"};
     const bool alpha_first = "alpha"_id < "beta"_id;
 
     pipe.add_rule(owner, "after"_id, RuleStage::After, 0,
@@ -76,7 +76,7 @@ TEST_CASE("rule_pipeline: deterministic stage, priority, owner, and id order") {
 
     TraceContext ctx{};
     REQUIRE(pipe.execute(ctx));
-    const std::vector<StrId> expected{
+    const std::vector<StrID> expected{
         alpha_first ? "alpha"_id : "beta"_id,
         alpha_first ? "beta"_id : "alpha"_id,
         "native_before"_id,
@@ -90,7 +90,7 @@ TEST_CASE("rule_pipeline: deterministic stage, priority, owner, and id order") {
 
 TEST_CASE("rule_pipeline: cancellation is sticky through After") {
     struct CancelContext {
-        std::vector<StrId> trace;
+        std::vector<StrID> trace;
         bool first_after_saw_cancel = false;
         bool second_after_saw_cancel = false;
     };
@@ -114,7 +114,7 @@ TEST_CASE("rule_pipeline: cancellation is sticky through After") {
 
     CancelContext ctx{};
     REQUIRE_FALSE(pipe.execute(ctx));
-    const std::vector<StrId> expected{"before"_id, "after_first"_id, "after_second"_id};
+    const std::vector<StrID> expected{"before"_id, "after_first"_id, "after_second"_id};
     CHECK(ctx.trace == expected);
     CHECK(ctx.first_after_saw_cancel);
     CHECK(ctx.second_after_saw_cancel);
@@ -143,7 +143,7 @@ TEST_CASE("rule_pipeline: reentrant mutation is rejected mid-dispatch") {
     CHECK(add_rejected);
     CHECK(remove_rejected);
     CHECK(pipe.size() == 1u);
-    const std::vector<StrId> expected{"guard"_id};
+    const std::vector<StrID> expected{"guard"_id};
     CHECK(ctx.trace == expected);
 
     pipe.add_rule("nested"_id, RuleStage::After, 0, [](TraceContext&, bool&) {});
@@ -161,7 +161,7 @@ TEST_CASE("rule_pipeline: invalid registrations are rejected without replacing r
     RulePipeline<TraceContext> pipe;
     const auto noop = [](TraceContext&, bool&) {};
 
-    CHECK_THROWS_AS(pipe.add_rule(StrId{}, RuleStage::Resolve, 0, noop), std::invalid_argument);
+    CHECK_THROWS_AS(pipe.add_rule(StrID{}, RuleStage::Resolve, 0, noop), std::invalid_argument);
     CHECK_THROWS_AS(pipe.add_rule("bad"_id, RuleStage::Resolve, 0, RulePipeline<TraceContext>::RuleFn{}),
                     std::invalid_argument);
     CHECK_THROWS_AS(pipe.add_rule("bad"_id, static_cast<RuleStage>(99), 0, noop), std::invalid_argument);
@@ -196,8 +196,8 @@ TEST_CASE("rule_pipeline_registry: wrong-type access is safe") {
     CHECK(registry.try_get_or_create<TraceContext>("other_pipe"_id) == nullptr);
     CHECK_THROWS_AS(registry.get_or_create<TraceContext>("other_pipe"_id), std::invalid_argument);
 
-    CHECK(registry.try_get_or_create<TraceContext>(StrId{}) == nullptr);
-    CHECK_THROWS_AS(registry.get_or_create<TraceContext>(StrId{}), std::invalid_argument);
+    CHECK(registry.try_get_or_create<TraceContext>(StrID{}) == nullptr);
+    CHECK_THROWS_AS(registry.get_or_create<TraceContext>(StrID{}), std::invalid_argument);
 
     registry.clear();
     auto* fresh = registry.try_get_or_create<TraceContext>("shared_pipe"_id);
@@ -229,7 +229,7 @@ TEST_CASE("rule_pipeline_registry: clear is rejected while dispatching") {
     CHECK_FALSE(registry.dispatching());
     CHECK(pipe.size() == 1u);
     CHECK(&registry.get_or_create<TraceContext>("guarded_pipe"_id) == &pipe);
-    CHECK(ctx.trace == std::vector<StrId>{"probe"_id});
+    CHECK(ctx.trace == std::vector<StrID>{"probe"_id});
 
     REQUIRE_NOTHROW(registry.clear());
     CHECK_FALSE(registry.dispatching());
@@ -268,7 +268,7 @@ TEST_CASE("event_queue: clear, flush, and reserve are rejected while dispatching
     bool clear_rejected = false;
     bool reserve_rejected = false;
     bool flush_rejected = false;
-    const EventQueue::SubscriptionId id = queue.subscribe<Ping>([&](const Ping& ev) {
+    const EventQueue::SubscriptionID id = queue.subscribe<Ping>([&](const Ping& ev) {
         if (ev.value != 1) {
             seen.push_back(ev.value);
             return;
@@ -323,8 +323,8 @@ TEST_CASE("event_queue: subscribe and unsubscribe remain safe during dispatch") 
 
     EventQueue queue;
     std::vector<i32> seen;
-    EventQueue::SubscriptionId first = EventQueue::kInvalidSubscription;
-    EventQueue::SubscriptionId added = EventQueue::kInvalidSubscription;
+    EventQueue::SubscriptionID first = EventQueue::kInvalidSubscription;
+    EventQueue::SubscriptionID added = EventQueue::kInvalidSubscription;
     first = queue.subscribe<Ping>([&](const Ping& ev) {
         seen.push_back(ev.value);
         CHECK(queue.unsubscribe(first));
@@ -353,7 +353,7 @@ TEST_CASE("event_queue: exception in handler restores dispatch state") {
     EventQueue queue;
     std::vector<i32> seen;
     bool saw_dispatching = false;
-    const EventQueue::SubscriptionId boom = queue.subscribe<Ping>([&](const Ping&) {
+    const EventQueue::SubscriptionID boom = queue.subscribe<Ping>([&](const Ping&) {
         saw_dispatching = queue.dispatching();
         throw std::runtime_error("boom");
     });
@@ -365,7 +365,7 @@ TEST_CASE("event_queue: exception in handler restores dispatch state") {
     CHECK_FALSE(queue.dispatching());
     CHECK(queue.unsubscribe(boom));
 
-    const EventQueue::SubscriptionId steady = queue.subscribe<Ping>([&](const Ping& ev) { seen.push_back(ev.value); });
+    const EventQueue::SubscriptionID steady = queue.subscribe<Ping>([&](const Ping& ev) { seen.push_back(ev.value); });
     REQUIRE(steady != EventQueue::kInvalidSubscription);
     queue.enqueue(Ping{2});
     REQUIRE_NOTHROW(queue.flush());

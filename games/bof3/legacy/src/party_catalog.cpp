@@ -1,8 +1,8 @@
 #include <bof3/types.hpp>
 #include <content/retail/addresses.hpp>
 #include <content/retail/resources.hpp>
+#include <engine/base/bytes.hpp>
 #include <engine/sim/luau_host.hpp>
-#include <foundation/base/bytes.hpp>
 
 #include "catalog.hpp"
 
@@ -12,10 +12,10 @@
 
 namespace bof3::legacy {
 namespace {
-using content::retail::MessageTable;
-using content::retail::usa_addresses;
-using engine::sim::PrototypeDb;
-using engine::sim::PrototypeRecord;
+using bof3::retail::MessageTable;
+using bof3::retail::usa_addresses;
+using sim::PrototypeDb;
+using sim::PrototypeRecord;
 
 Str message(const MessageTable& table, usize index) {
     const auto slot = table.slots.at(index);
@@ -59,7 +59,7 @@ void decode_growth(ByteSpan game, PrototypeRecord& rec, u32 index, PrototypeDb& 
     u32 experience = 0;
     for (usize i = 0; i < levels; ++i) {
         const auto row = game.subspan(first + i * stride, stride);
-        const auto step = foundation::base::load_le<u16>(row.data());
+        const auto step = core::load_le<u16>(row.data());
         // The last Peco row is all zeroes. Keep the row and its threshold.
         if (step) rec.numbers["growth_step"] = step;
         experience += step;
@@ -93,9 +93,9 @@ void decode_characters(ByteSpan status, ByteSpan game, PrototypeDb& db) {
         if (index != indices[i]) throw std::runtime_error("invalid character row");
         auto rec = named(index == 10 ? "dragon_form" : "character", catalog_name(row.first(5)), index);
         rec.numbers["level"] = std::to_integer<u32>(row[6]);
-        rec.numbers["exp"] = foundation::base::load_le<u32>(row.data() + 8);
+        rec.numbers["exp"] = core::load_le<u32>(row.data() + 8);
         for (usize j = 0; j < stats.size(); ++j) {
-            rec.numbers[stats[j]] = foundation::base::load_le<u16>(row.data() + 28 + 2 * j);
+            rec.numbers[stats[j]] = core::load_le<u16>(row.data() + 28 + 2 * j);
         }
         for (usize j = 0; j < equipment.size(); ++j) {
             rec.numbers[equipment[j]] = std::to_integer<u32>(row[14 + j]);
@@ -203,14 +203,14 @@ void decode_genes(ByteSpan battle, const MessageTable& text, const MessageTable&
 
 void lower_party_catalog(const CatalogSource& disc, PrototypeDb& db) {
     const auto resources = read_archive(disc, "bin/etc/afldkwa.emi");
-    const auto text = content::retail::parse_resources(entry(resources, usa_addresses.resources));
+    const auto text = bof3::retail::parse_resources(entry(resources, usa_addresses.resources));
     const auto menu = read_archive(disc, "bin/etc/sisyou.emi");
     const auto status = read_archive(disc, "bin/etc/status.emi");
     decode_masters(entry(menu, usa_addresses.modules[4]), text.first, db);
     const auto game = read_archive(disc, "bin/etc/game.emi");
     decode_characters(entry(status, usa_addresses.modules[4]), entry(game, usa_addresses.game), db);
     const auto battle = read_archive(disc, "bin/battle/battle.emi");
-    const auto labels = content::retail::parse_resources(entry(battle, usa_addresses.resources));
+    const auto labels = bof3::retail::parse_resources(entry(battle, usa_addresses.resources));
     decode_genes(entry(battle, usa_addresses.modules[0]), text.second, labels.first, db);
     lower_fishing_catalog(disc, db);
     lower_minigames_catalog(disc, db);

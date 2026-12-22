@@ -2,7 +2,7 @@
 
 #include "../wire/wire.hpp"
 
-namespace content::retail {
+namespace bof3::retail {
 
 ResourceTable parse_resources(wire::Bytes bytes) {
     auto split = wire::read32(bytes, 4);
@@ -23,4 +23,4 @@ wire::Buffer encode_resources(const ResourceTable& table) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

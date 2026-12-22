@@ -2,8 +2,8 @@
 
 #include <bof3/content.hpp>
 #include <bof3/field_story.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
@@ -18,8 +18,8 @@
 #include "title/title_screen.hpp"
 
 namespace bof3 {
-using namespace engine::types;
-using engine::core::Str;
+using namespace core;
+using core::Str;
 
 enum class GameMode : u8 {
     Title = 0,
@@ -32,16 +32,16 @@ enum class GameMode : u8 {
 // Root EnTT ctx() runtime owning all live BOF3 state across module reloads (zero mutable globals).
 class Runtime {
 public:
-    explicit Runtime(engine::sim::HostBridge& host) : host_(host) {}
+    explicit Runtime(sim::HostBridge& host) : host_(host) {}
 
-    void bind_render(engine::sim::EventBus& bus) {
-        render_subscription_ = bus.connect<engine::sim::RenderExtractEvent, &Runtime::on_render_extract>(*this);
+    void bind_render(sim::EventBus& bus) {
+        render_subscription_ = bus.connect<sim::RenderExtractEvent, &Runtime::on_render_extract>(*this);
     }
     void start(bool is_reload);
     void suspend();
     void tick(f64 dt);
     void render() const;
-    void on_render_extract(const engine::sim::RenderExtractEvent& event) const;
+    void on_render_extract(const sim::RenderExtractEvent& event) const;
 
     [[nodiscard]] GameMode mode() const noexcept { return mode_; }
     [[nodiscard]] u32 area_index() const noexcept { return area_index_; }
@@ -54,10 +54,10 @@ public:
 private:
     void enter_new_game(const GameContent& content);
     [[nodiscard]] const FieldMap* current_area(const GameContent& content) const noexcept;
-    [[nodiscard]] static u32 find_area_index(const GameContent& content, engine::core::StrView area_id) noexcept;
+    [[nodiscard]] static u32 find_area_index(const GameContent& content, core::StrView area_id) noexcept;
 
-    engine::sim::HostBridge& host_;
-    engine::sim::EventSubscription render_subscription_;
+    sim::HostBridge& host_;
+    sim::EventSubscription render_subscription_;
     GameMode mode_ = GameMode::Title;
     TitleScreen title_{};
     StartScreen start_screen_{};

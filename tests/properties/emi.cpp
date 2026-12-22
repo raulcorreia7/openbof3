@@ -1,5 +1,5 @@
 #include <content/retail/emi.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "trial.hpp"
 
@@ -9,10 +9,10 @@
 #include <vector>
 
 namespace {
-using foundation::scalars::u16;
-using foundation::scalars::u32;
-using foundation::scalars::usize;
-using namespace content::retail;
+using core::u16;
+using core::u32;
+using core::usize;
+using namespace bof3::retail;
 std::vector<std::byte> random_bytes(properties::Random& random, usize size) {
     std::vector<std::byte> bytes(size);
     for (auto& value : bytes) value = static_cast<std::byte>(random.next_u32() & 0xffu);

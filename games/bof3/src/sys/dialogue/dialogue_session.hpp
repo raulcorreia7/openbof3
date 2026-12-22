@@ -13,7 +13,7 @@
 #include <string>
 #include <string_view>
 
-namespace foundation::io {
+namespace io {
 class vfs;
 }
 
@@ -42,13 +42,13 @@ public:
     [[nodiscard]] std::string_view story_path() const noexcept { return path_; }
     [[nodiscard]] bool opted_in() const noexcept { return !path_.empty(); }
 
-    [[nodiscard]] std::expected<void, std::string> load(const foundation::io::vfs& library, std::string_view path,
+    [[nodiscard]] std::expected<void, std::string> load(const io::vfs& library, std::string_view path,
                                                         usize max_bytes = DialogueBundle::max_source_bytes);
-    [[nodiscard]] std::expected<void, std::string> load(const foundation::io::vfs& library);
-    [[nodiscard]] std::expected<void, std::string> reload(const foundation::io::vfs& library, std::string_view path,
+    [[nodiscard]] std::expected<void, std::string> load(const io::vfs& library);
+    [[nodiscard]] std::expected<void, std::string> reload(const io::vfs& library, std::string_view path,
                                                           usize max_bytes = DialogueBundle::max_source_bytes,
                                                           const DialogueCursor* resume_at = nullptr);
-    [[nodiscard]] std::expected<void, std::string> reload(const foundation::io::vfs& library);
+    [[nodiscard]] std::expected<void, std::string> reload(const io::vfs& library);
 
     [[nodiscard]] bool loaded() const noexcept { return bundle_.loaded(); }
     [[nodiscard]] bool presenting() const noexcept;
@@ -60,8 +60,8 @@ public:
     bool refresh();
 
     // Consumes edge-triggered dialogue input; idle ticks return false before touching story or heap.
-    bool tick(const engine::sim::InputSnapshot& input);
-    void render(engine::sim::RenderFrameOutput& frame, std::span<const engine::sim::RenderImage> art, f32 ratio) const;
+    bool tick(const sim::InputSnapshot& input);
+    void render(sim::RenderFrameOutput& frame, std::span<const sim::RenderImage> art, f32 ratio) const;
 
     [[nodiscard]] const DialogueFrame& frame() const noexcept { return bundle_.frame(); }
     [[nodiscard]] DialogueCursor cursor() const { return bundle_.cursor(); }

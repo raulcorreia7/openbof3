@@ -4,10 +4,10 @@
 
 namespace {
 
-using namespace engine::core::literals;
-using namespace engine::sim;
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
+using namespace core::literals;
+using namespace sim;
+using namespace openbof;
+using namespace openbof::modding;
 
 PackManifest make_manifest(StrView id, StrView kind = "mod", StrView dependency = {}) {
     Str toml = "[pack]\nid = \"" + Str(id) + "\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"" +

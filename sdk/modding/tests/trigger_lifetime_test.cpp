@@ -7,8 +7,8 @@
 
 namespace {
 
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
+using namespace openbof;
+using namespace openbof::modding;
 
 [[nodiscard]] TriggerSpec spec(Str id, Str mod_id, Str event_name = "test.event", i32 priority = 0, bool once = false,
                                u32 cooldown_ticks = 0) {

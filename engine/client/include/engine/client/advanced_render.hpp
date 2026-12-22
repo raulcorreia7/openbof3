@@ -7,21 +7,21 @@
 //   - Clustered Forward+ Light Culling (uncapped 128+ dynamic lights, flat contiguous buffers)
 //   - Tier 1 Compute Radiance Cascades GI Solver (<= 8.3 ms at 128+ lights)
 //   - Tier 2 Hardware RTX Ray Queries with Live Runtime Toggle (no device restart)
-//   - Mod-Injectable Slang Post Passes compiled/cached via engine::slang::ShaderCache (< 100 ms hot reload)
+//   - Mod-Injectable Slang Post Passes compiled/cached via slang::ShaderCache (< 100 ms hot reload)
 
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/client/frame_graph.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/slang/shader_compiler.hpp>
 
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrId;
+using namespace core;
+using core::Str;
+using core::StrID;
 
 // --- 1. HD-2D Sprite Material & Shading ---
 
@@ -132,7 +132,7 @@ struct RayQueryHit {
 // --- 5. Mod-Injectable Slang Post Passes ---
 
 struct ModPostPassDesc {
-    StrId id{};
+    StrID id{};
     i32 priority = 0;
     Str source_path;
     Str source_code;
@@ -144,7 +144,7 @@ struct ModPostPassRegistry {
     std::vector<ModPostPassDesc> passes;
 
     void register_pass(ModPostPassDesc desc);
-    bool unregister_pass(StrId id);
+    bool unregister_pass(StrID id);
     [[nodiscard]] std::vector<const ModPostPassDesc*> ordered_enabled_passes() const;
 };
 
@@ -165,4 +165,4 @@ struct AdvancedHd2dScene {
                                                                 const ModPostPassRegistry& mod_passes,
                                                                 slang::ShaderCache& shader_cache);
 
-} // namespace engine::client
+} // namespace client

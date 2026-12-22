@@ -1,17 +1,17 @@
 #pragma once
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 
 #include "../presentation.hpp"
 
 #include <vector>
 
-namespace engine::client::app {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 struct Options {
     PresentationFilter filter = PresentationFilter::Nearest;
@@ -43,4 +43,4 @@ struct Options {
 
 Options parse_options(int argc, char** argv);
 
-} // namespace engine::client::app
+} // namespace client

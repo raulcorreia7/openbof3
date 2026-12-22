@@ -1,5 +1,5 @@
+#include <engine/base/scalars.hpp>
 #include <engine/sim/game_api_abi.h>
-#include <foundation/base/scalars.hpp>
 
 #include "test_module_shared.hpp"
 
@@ -9,8 +9,7 @@
 #include <memory>
 #include <vector>
 
-static_assert(sizeof(entt::id_type) == sizeof(foundation::scalars::u64),
-              "flat C ABI modules must share 64-bit ENTT_ID_TYPE");
+static_assert(sizeof(entt::id_type) == sizeof(core::u64), "flat C ABI modules must share 64-bit ENTT_ID_TYPE");
 #if !defined(ENTT_USE_ATOMIC)
   #error "flat C ABI modules must share ENTT_USE_ATOMIC"
 #endif

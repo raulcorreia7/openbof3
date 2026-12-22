@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace engine::sim {
+namespace sim {
 
 void PhaseScheduler::resolve(SystemEntry& entry) noexcept {
     entry.replacement = nullptr;
@@ -26,12 +26,12 @@ void PhaseScheduler::resolve(SystemEntry& entry) noexcept {
     if (enabled) entry.enabled = *enabled->enabled;
 }
 
-bool PhaseScheduler::has_system(StrId id) const noexcept {
+bool PhaseScheduler::has_system(StrID id) const noexcept {
     return std::ranges::any_of(
         phases_, [id](const auto& list) { return std::ranges::find(list, id, &SystemEntry::id) != list.end(); });
 }
 
-PhaseScheduler::SystemEntry* PhaseScheduler::find_system(StrId id) noexcept {
+PhaseScheduler::SystemEntry* PhaseScheduler::find_system(StrID id) noexcept {
     if (id.empty()) return nullptr;
     for (auto& list : phases_) {
         const auto it = std::ranges::find(list, id, &SystemEntry::id);
@@ -40,15 +40,15 @@ PhaseScheduler::SystemEntry* PhaseScheduler::find_system(StrId id) noexcept {
     return nullptr;
 }
 
-void PhaseScheduler::register_system(SimPhase phase, StrId id, SystemFn fn, i32 priority) {
+void PhaseScheduler::register_system(SimPhase phase, StrID id, SystemFn fn, i32 priority) {
     (void)install(phase, id, std::move(fn), priority, true);
 }
 
-bool PhaseScheduler::try_register_system(SimPhase phase, StrId id, SystemFn fn, i32 priority) {
+bool PhaseScheduler::try_register_system(SimPhase phase, StrID id, SystemFn fn, i32 priority) {
     return install(phase, id, std::move(fn), priority, false);
 }
 
-bool PhaseScheduler::install(SimPhase phase, StrId id, SystemFn fn, i32 priority, bool update) {
+bool PhaseScheduler::install(SimPhase phase, StrID id, SystemFn fn, i32 priority, bool update) {
     const auto index = static_cast<usize>(phase);
     if (ticking_ || index >= kPhaseCount || id.empty() || !fn) return false;
     auto& list = phases_[index];
@@ -66,7 +66,7 @@ bool PhaseScheduler::install(SimPhase phase, StrId id, SystemFn fn, i32 priority
     return true;
 }
 
-bool PhaseScheduler::unregister_system(StrId id) {
+bool PhaseScheduler::unregister_system(StrID id) {
     if (ticking_ || id.empty()) return false;
     for (auto& list : phases_) {
         const auto it = std::ranges::find(list, id, &SystemEntry::id);
@@ -77,7 +77,7 @@ bool PhaseScheduler::unregister_system(StrId id) {
     return false;
 }
 
-bool PhaseScheduler::set_enabled(StrId id, bool enabled) {
+bool PhaseScheduler::set_enabled(StrID id, bool enabled) {
     auto* entry = find_system(id);
     if (ticking_ || !entry) return false;
     entry->base_enabled = enabled;
@@ -85,21 +85,21 @@ bool PhaseScheduler::set_enabled(StrId id, bool enabled) {
     return true;
 }
 
-bool PhaseScheduler::disable_system(StrId id) {
+bool PhaseScheduler::disable_system(StrID id) {
     return set_enabled(id, false);
 }
-bool PhaseScheduler::enable_system(StrId id) {
+bool PhaseScheduler::enable_system(StrID id) {
     return set_enabled(id, true);
 }
 
-bool PhaseScheduler::replace_system(StrId id, SystemFn replacement) {
+bool PhaseScheduler::replace_system(StrID id, SystemFn replacement) {
     auto* entry = find_system(id);
     if (ticking_ || !entry || !replacement) return false;
     entry->fn = std::move(replacement);
     return true;
 }
 
-bool PhaseScheduler::set_priority(StrId id, i32 priority) {
+bool PhaseScheduler::set_priority(StrID id, i32 priority) {
     if (ticking_ || id.empty()) return false;
     for (usize p = 0; p < kPhaseCount; ++p) {
         auto& list = phases_[p];
@@ -114,7 +114,7 @@ bool PhaseScheduler::set_priority(StrId id, i32 priority) {
     return false;
 }
 
-bool PhaseScheduler::wrap_system(StrId id, WrapSystemFn wrapper) {
+bool PhaseScheduler::wrap_system(StrID id, WrapSystemFn wrapper) {
     auto* entry = find_system(id);
     if (ticking_ || !entry || !wrapper) return false;
     entry->fn = [w = std::move(wrapper), next = std::move(entry->fn)](entt::registry& reg, f64 dt) {
@@ -123,15 +123,15 @@ bool PhaseScheduler::wrap_system(StrId id, WrapSystemFn wrapper) {
     return true;
 }
 
-bool PhaseScheduler::set_override(StrId id, StrId owner, u64 order, SystemFn replacement, Opt<bool> enabled) {
+bool PhaseScheduler::set_override(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled) {
     return apply_override(id, {owner, order, std::move(replacement), enabled}, false);
 }
 
-bool PhaseScheduler::restore_override(StrId id, StrId owner, u64 order, SystemFn replacement, Opt<bool> enabled) {
+bool PhaseScheduler::restore_override(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled) {
     return apply_override(id, {owner, order, std::move(replacement), enabled}, true);
 }
 
-bool PhaseScheduler::apply_override(StrId id, OverrideLayer layer, bool restore) {
+bool PhaseScheduler::apply_override(StrID id, OverrideLayer layer, bool restore) {
     if (ticking_ || id.empty() || layer.owner.empty()) return false;
     auto* entry = find_system(id);
     if (!entry && !restore) return false;
@@ -146,7 +146,7 @@ bool PhaseScheduler::apply_override(StrId id, OverrideLayer layer, bool restore)
     return true;
 }
 
-bool PhaseScheduler::remove_override(StrId id, StrId owner) {
+bool PhaseScheduler::remove_override(StrID id, StrID owner) {
     if (ticking_ || owner.empty()) return false;
     const auto it = std::ranges::find(overrides_, id, &OverrideSet::id);
     if (it == overrides_.end()) return false;
@@ -156,7 +156,7 @@ bool PhaseScheduler::remove_override(StrId id, StrId owner) {
     return true;
 }
 
-void PhaseScheduler::retire_system(StrId id) noexcept {
+void PhaseScheduler::retire_system(StrID id) noexcept {
     if (!ticking_) {
         (void)unregister_system(id);
     } else if (auto* entry = find_system(id)) {
@@ -166,7 +166,7 @@ void PhaseScheduler::retire_system(StrId id) noexcept {
     }
 }
 
-void PhaseScheduler::retire_override(StrId id, StrId owner) noexcept {
+void PhaseScheduler::retire_override(StrID id, StrID owner) noexcept {
     if (!ticking_) {
         (void)remove_override(id, owner);
         return;
@@ -286,4 +286,4 @@ void PhaseScheduler::clear() {
     dirty_.fill(false);
 }
 
-} // namespace engine::sim
+} // namespace sim

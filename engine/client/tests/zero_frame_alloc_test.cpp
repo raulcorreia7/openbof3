@@ -1,8 +1,8 @@
+#include <engine/base/arena.hpp>
 #include <engine/client/frame_graph.hpp>
 #include <engine/client/ui_document.hpp>
 #include <engine/client/ui_markdown.hpp>
 #include <engine/client/ui_texture_bank.hpp>
-#include <engine/core/arena.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/world.hpp>
 
@@ -12,11 +12,11 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core;
-using namespace engine::rhi;
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace client;
+using namespace core;
+using namespace rhi;
+using namespace sim;
+using namespace core::literals;
 
 TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
     SimWorld world;
@@ -82,12 +82,12 @@ TEST_CASE("zero_frame_alloc_test: run_zero_frame_allocations_test") {
 }
 
 TEST_CASE("zero_frame_alloc_test: steady_ui_markdown_texture_and_document_zero_allocs") {
-    UiTextureBank textures;
+    UITextureBank textures;
     const auto sprite_h =
-        textures.register_slot("panel_frame", 1u, 32u, 32u, UiUvRect{}, UiNineSliceBorders{4.0f, 4.0f, 4.0f, 4.0f});
+        textures.register_slot("panel_frame", 1u, 32u, 32u, UIUVRect{}, UINineSliceBorders{4.0f, 4.0f, 4.0f, 4.0f});
     REQUIRE(sprite_h.has_value());
 
-    UiDataStore store;
+    UIDataStore store;
     CHECK(store.set("player.hp", i64{80}));
     CHECK(store.set("player.name", Str{"Runner"}));
     CHECK(store.set("show_banner", true));
@@ -122,23 +122,23 @@ text = "# ${player.name}\n\n```txt\nsteady\n```"
 
     const auto doc = parse_ui_document_toml(kToml);
     REQUIRE(doc.has_value());
-    const UiResolvedTree tree = build_ui_tree(*doc, store, 640.0f, 360.0f);
+    const UIResolvedTree tree = build_ui_tree(*doc, store, 640.0f, 360.0f);
 
-    UiMarkdownLayoutCache md_cache_tree;
-    UiMarkdownLayoutCache md_cache;
+    UIMarkdownLayoutCache md_cache_tree;
+    UIMarkdownLayoutCache md_cache;
     FrameArena frame_arena{usize{1} * 1024u * 1024u, usize{64} * 1024u};
-    const UiSpriteSpec* spec = textures.get_by_name("panel_frame");
+    const UISpriteSpec* spec = textures.get_by_name("panel_frame");
     REQUIRE(spec != nullptr);
     constexpr StrView kCachedMd = "# Cached\n\n```txt\nbody\n```";
 
     // Warm up both FrameArena pages and populate both markdown layout caches.
     for (int w = 0; w < 2; ++w) {
         frame_arena.swap(false);
-        ArenaUiDrawList draw_list(frame_arena.current());
+        ArenaUIDrawList draw_list(frame_arena.current());
         (void)emit_ui_tree_quads(draw_list, tree, textures, md_cache_tree, 10u);
-        (void)emit_sprite_quads(draw_list, *spec, UiRect{0.0f, 0.0f, 64.0f, 48.0f}, Vec4{1.0f}, 20u);
+        (void)emit_sprite_quads(draw_list, *spec, UIRect{0.0f, 0.0f, 64.0f, 48.0f}, Vec4{1.0f}, 20u);
         const MarkdownLayout& md = md_cache.get_or_build(kCachedMd, 320.0f);
-        (void)render_markdown_to_draw_list(draw_list, md, UiRect{0.0f, 0.0f, 320.0f, 200.0f}, 30u);
+        (void)render_markdown_to_draw_list(draw_list, md, UIRect{0.0f, 0.0f, 320.0f, 200.0f}, 30u);
     }
     const u64 builds_after_warmup = md_cache.rebuild_count();
     CHECK(md_cache_tree.rebuild_count() == 1u);
@@ -149,14 +149,14 @@ text = "# ${player.name}\n\n```txt\nsteady\n```"
     i64 hp_sum = 0;
     for (int frame = 0; frame < 120; ++frame) {
         frame_arena.swap(false);
-        ArenaUiDrawList draw_list(frame_arena.current());
+        ArenaUIDrawList draw_list(frame_arena.current());
         hp_sum += store.get_int("player.hp").value_or(0);
         const auto name = store.get_string("player.name");
         REQUIRE(name.has_value());
         emitted_total += emit_ui_tree_quads(draw_list, tree, textures, md_cache_tree, 10u);
-        emitted_total += emit_sprite_quads(draw_list, *spec, UiRect{0.0f, 0.0f, 64.0f, 48.0f}, Vec4{1.0f}, 20u);
+        emitted_total += emit_sprite_quads(draw_list, *spec, UIRect{0.0f, 0.0f, 64.0f, 48.0f}, Vec4{1.0f}, 20u);
         const MarkdownLayout& md = md_cache.get_or_build(kCachedMd, 320.0f);
-        emitted_total += render_markdown_to_draw_list(draw_list, md, UiRect{0.0f, 0.0f, 320.0f, 200.0f}, 30u);
+        emitted_total += render_markdown_to_draw_list(draw_list, md, UIRect{0.0f, 0.0f, 320.0f, 200.0f}, 30u);
     }
     const u64 steady_allocs = steady_counter.finish();
 

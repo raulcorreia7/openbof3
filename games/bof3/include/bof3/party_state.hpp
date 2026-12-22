@@ -19,28 +19,28 @@
 
 namespace bof3 {
 
-using StableId = u64;
+using StableID = u64;
 
 namespace detail {
 
-[[nodiscard]] inline bool unique_ids(std::span<const StableId> ids) {
+[[nodiscard]] inline bool unique_ids(std::span<const StableID> ids) {
     if (ids.size() < 2) return true;
-    std::vector<StableId> sorted(ids.begin(), ids.end());
+    std::vector<StableID> sorted(ids.begin(), ids.end());
     std::ranges::sort(sorted);
     return std::ranges::adjacent_find(sorted) == sorted.end();
 }
 
-[[nodiscard]] inline bool has_id(std::span<const StableId> ids, StableId id) noexcept {
+[[nodiscard]] inline bool has_id(std::span<const StableID> ids, StableID id) noexcept {
     return std::ranges::find(ids, id) != ids.end();
 }
 
-[[nodiscard]] inline bool same_ids(std::span<const StableId> lhs, std::span<const StableId> rhs) noexcept {
+[[nodiscard]] inline bool same_ids(std::span<const StableID> lhs, std::span<const StableID> rhs) noexcept {
     if (lhs.size() != rhs.size()) return false;
-    return std::ranges::all_of(lhs, [rhs](StableId id) { return has_id(rhs, id); });
+    return std::ranges::all_of(lhs, [rhs](StableID id) { return has_id(rhs, id); });
 }
 
-[[nodiscard]] inline StableId vacant_id(std::span<const StableId> first, std::span<const StableId> second) noexcept {
-    auto id = std::numeric_limits<StableId>::max();
+[[nodiscard]] inline StableID vacant_id(std::span<const StableID> first, std::span<const StableID> second) noexcept {
+    auto id = std::numeric_limits<StableID>::max();
     while (has_id(first, id) || has_id(second, id)) --id;
     return id;
 }
@@ -54,13 +54,13 @@ namespace detail {
 } // namespace detail
 
 struct PartyEquipment {
-    StableId weapon{};
-    std::vector<StableId> armor;
-    std::vector<StableId> accessories;
+    StableID weapon{};
+    std::vector<StableID> armor;
+    std::vector<StableID> accessories;
 
-    [[nodiscard]] InventoryRules::Gear<StableId> gear() const noexcept { return {weapon, armor, accessories}; }
+    [[nodiscard]] InventoryRules::Gear<StableID> gear() const noexcept { return {weapon, armor, accessories}; }
 
-    [[nodiscard]] InventoryRules::Quantity count(InventoryRules::Group group, StableId item) const noexcept {
+    [[nodiscard]] InventoryRules::Quantity count(InventoryRules::Group group, StableID item) const noexcept {
         if (!item) return 0;
         return gear().count(group, item);
     }
@@ -73,10 +73,10 @@ struct PartyInventory {
 
     // Parallel rows stay directly usable as an InventoryRules::Row; empty slots
     // are compacted and never persisted.
-    std::vector<StableId> ids;
+    std::vector<StableID> ids;
     std::vector<Quantity> quantities;
 
-    [[nodiscard]] InventoryRules::Row<StableId> row() noexcept { return {ids, quantities}; }
+    [[nodiscard]] InventoryRules::Row<StableID> row() noexcept { return {ids, quantities}; }
 
     [[nodiscard]] bool valid() const {
         if (ids.size() != quantities.size()) return false;
@@ -86,7 +86,7 @@ struct PartyInventory {
         return detail::unique_ids(ids);
     }
 
-    [[nodiscard]] InventoryRules::Result add(const InventoryRules& rules, StableId item, Quantity amount,
+    [[nodiscard]] InventoryRules::Result add(const InventoryRules& rules, StableID item, Quantity amount,
                                              Quantity limit = std::numeric_limits<Quantity>::max()) {
         if (!item || !amount) return InventoryRules::Result::Rejected;
         const auto match = std::ranges::find(ids, item);
@@ -97,13 +97,13 @@ struct PartyInventory {
         return result;
     }
 
-    [[nodiscard]] bool remove(const InventoryRules& rules, StableId item, Quantity amount) {
+    [[nodiscard]] bool remove(const InventoryRules& rules, StableID item, Quantity amount) {
         if (!rules.remove(row(), item, amount)) return false;
         compact();
         return true;
     }
 
-    [[nodiscard]] Quantity count(StableId item) const noexcept {
+    [[nodiscard]] Quantity count(StableID item) const noexcept {
         if (!item) return 0;
         const auto match = std::ranges::find(ids, item);
         if (match == ids.end()) return 0;
@@ -114,7 +114,7 @@ struct PartyInventory {
     bool operator==(const PartyInventory&) const = default;
 
 private:
-    [[nodiscard]] InventoryRules::Result add_new(const InventoryRules& rules, StableId item, Quantity amount,
+    [[nodiscard]] InventoryRules::Result add_new(const InventoryRules& rules, StableID item, Quantity amount,
                                                  Quantity limit) {
         ids.push_back(0);
         quantities.push_back(0);
@@ -154,7 +154,7 @@ struct PartyVitals {
 };
 
 struct PartyMember {
-    StableId id{};
+    StableID id{};
     PartyEquipment equipment{};
     CharacterStats stats{};
     PartyVitals vitals{};
@@ -184,17 +184,17 @@ struct PartyState {
     using Quantity = InventoryRules::Quantity;
 
     std::vector<PartyMember> members;
-    std::vector<StableId> field_order;
-    std::vector<StableId> battle_order;
+    std::vector<StableID> field_order;
+    std::vector<StableID> battle_order;
     PartyInventory inventory;
     InventoryRules::Wallet wallet{};
 
-    [[nodiscard]] PartyMember* find(StableId id) noexcept {
+    [[nodiscard]] PartyMember* find(StableID id) noexcept {
         const auto match = std::ranges::find(members, id, &PartyMember::id);
         return match == members.end() ? nullptr : &*match;
     }
 
-    [[nodiscard]] const PartyMember* find(StableId id) const noexcept {
+    [[nodiscard]] const PartyMember* find(StableID id) const noexcept {
         const auto match = std::ranges::find(members, id, &PartyMember::id);
         return match == members.end() ? nullptr : &*match;
     }
@@ -204,16 +204,16 @@ struct PartyState {
         return members_valid() && orders_valid();
     }
 
-    [[nodiscard]] InventoryRules::Result add_item(StableId item, Quantity amount, const InventoryRules& rules = {},
+    [[nodiscard]] InventoryRules::Result add_item(StableID item, Quantity amount, const InventoryRules& rules = {},
                                                   Quantity limit = std::numeric_limits<Quantity>::max()) {
         return inventory.add(rules, item, amount, limit);
     }
 
-    [[nodiscard]] bool remove_item(StableId item, Quantity amount, const InventoryRules& rules = {}) {
+    [[nodiscard]] bool remove_item(StableID item, Quantity amount, const InventoryRules& rules = {}) {
         return inventory.remove(rules, item, amount);
     }
 
-    [[nodiscard]] Quantity item_count(StableId item) const noexcept { return inventory.count(item); }
+    [[nodiscard]] Quantity item_count(StableID item) const noexcept { return inventory.count(item); }
 
     void receive_zenny(Quantity amount, bool earned, const InventoryRules& rules = {}) noexcept {
         wallet = rules.receive_zenny(wallet, amount, earned);
@@ -228,11 +228,11 @@ struct PartyState {
 
     // Removes an active member through PartyRoster order compaction, then
     // trims the vacant tail and erases the member record.
-    template <class Select, class Move> [[nodiscard]] bool remove_member(StableId id, Select select, Move move) {
+    template <class Select, class Move> [[nodiscard]] bool remove_member(StableID id, Select select, Move move) {
         const auto active = field_order.size();
         if (!active || active != battle_order.size() || find(id) == nullptr) return false;
         const auto empty = detail::vacant_id(field_order, battle_order);
-        PartyRoster::Orders<StableId> orders{field_order, battle_order, active, empty};
+        PartyRoster::Orders<StableID> orders{field_order, battle_order, active, empty};
         if (!orders.remove(id, select, move)) return false;
         field_order.pop_back();
         battle_order.pop_back();
@@ -240,7 +240,7 @@ struct PartyState {
         return true;
     }
 
-    [[nodiscard]] bool remove_member(StableId id) {
+    [[nodiscard]] bool remove_member(StableID id) {
         return remove_member(id, [](usize) {}, [](usize) {});
     }
 
@@ -251,7 +251,7 @@ struct PartyState {
 
 private:
     [[nodiscard]] bool members_valid() const {
-        std::vector<StableId> ids;
+        std::vector<StableID> ids;
         ids.reserve(members.size());
         for (const auto& member : members) {
             if (!member.valid()) return false;
@@ -267,8 +267,8 @@ private:
         return all_owned(field_order) && all_owned(battle_order);
     }
 
-    [[nodiscard]] bool all_owned(std::span<const StableId> order) const noexcept {
-        return std::ranges::all_of(order, [this](StableId id) { return find(id) != nullptr; });
+    [[nodiscard]] bool all_owned(std::span<const StableID> order) const noexcept {
+        return std::ranges::all_of(order, [this](StableID id) { return find(id) != nullptr; });
     }
 };
 

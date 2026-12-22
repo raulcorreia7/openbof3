@@ -4,8 +4,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 
 const FieldDesc* field_named(const SchemaDesc* schema, StrView name) {
     if (schema == nullptr) return nullptr;

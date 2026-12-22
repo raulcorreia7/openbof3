@@ -81,7 +81,7 @@ struct TurnQueue {
         PartyCount,
         BlockedStatus,
         ActionType,
-        ActionId,
+        ActionID,
         ActionLocked,
         SuppressionExempt,
         ReprisalChance,
@@ -125,7 +125,7 @@ struct TurnQueue {
                 return static_cast<Index>(blocked_status);
             case ReprisalField::ActionType:
                 return action_type;
-            case ReprisalField::ActionId:
+            case ReprisalField::ActionID:
                 return action_id;
             case ReprisalField::ActionLocked:
                 return static_cast<Index>(action_locked);
@@ -199,7 +199,7 @@ struct TurnQueue {
         const Index party = field(ReprisalField::PartyCount);
         if (active < party) return false;
         if (field(ReprisalField::BlockedStatus) != 0u) return false;
-        if (field(ReprisalField::ActionType) == kActionAbility && field(ReprisalField::ActionId) == kTimedBlow)
+        if (field(ReprisalField::ActionType) == kActionAbility && field(ReprisalField::ActionID) == kTimedBlow)
             return false;
         if (field(ReprisalField::ActionLocked) != 0u && field(ReprisalField::SuppressionExempt) == 0u) return false;
 

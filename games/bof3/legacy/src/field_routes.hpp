@@ -2,7 +2,7 @@
 
 #include <bof3/content.hpp>
 #include <content/retail/addresses.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include <bit>
 #include <stdexcept>
@@ -12,12 +12,12 @@ namespace bof3::legacy {
 // GAME + 0xbc08 indexes the area movement program directory with actor byte 16.
 // Lowers self-contained patrol, pacing, and one-shot routes; scripts with branches or scene calls stay deferred.
 inline void decode_route(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan header, ByteSpan executable) {
-    using foundation::base::load_le;
+    using core::load_le;
     const auto family = std::to_integer<u32>(row[0]) >> 4u;
     if (family == 1 || family > 4 || row[11] == byte{}) return;
     const auto directory = load_le<u32>(header.data() + 16);
     if (!directory) return;
-    constexpr u32 base = content::retail::usa_addresses.modules[6];
+    constexpr u32 base = bof3::retail::usa_addresses.modules[6];
     const usize entry = static_cast<usize>(directory - base) + 4 * std::to_integer<usize>(row[16]);
     if (entry + 4 > module.size()) return;
     const usize program = load_le<u32>(module.data() + entry) - base;

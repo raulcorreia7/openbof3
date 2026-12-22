@@ -1,4 +1,4 @@
-#include <engine/core/log.hpp>
+#include <engine/base/log.hpp>
 
 #include "luau_values.hpp"
 
@@ -7,7 +7,7 @@
 #include <limits>
 #include <memory>
 
-namespace engine::sim {
+namespace sim {
 namespace {
 
 using Host = LuauHost::Impl;
@@ -54,7 +54,7 @@ void call_one(Host& host, StrView mod, int fn_ref, f64 value) {
 
 int events_subscribe(lua_State* state) {
     auto& host = registration_host(state, "events.subscribe");
-    const StrId id{checked_name(state, 1)};
+    const StrID id{checked_name(state, 1)};
     luaL_checktype(state, 2, LUA_TFUNCTION);
     const int ref = lua_ref(state, 2);
     auto& rt = host.mod_runtime(host.current_mod_id);
@@ -69,7 +69,7 @@ int events_subscribe(lua_State* state) {
 
 int events_emit(lua_State* state) {
     auto& host = *get_host(state);
-    const StrId id{checked_name(state, 1)};
+    const StrID id{checked_name(state, 1)};
     const f64 payload = luaL_optnumber(state, 2, 0.0);
     if (host.pending)
         host.pending->events.push_back({id, payload});
@@ -163,9 +163,9 @@ int rules_add(lua_State* state) {
     const auto stage = checked_stage(state);
     const auto priority = checked_priority(state, 4);
     luaL_checktype(state, 5, LUA_TFUNCTION);
-    const StrId pipe_id{pipeline};
-    const StrId id{name};
-    const StrId owner{host.current_mod_id};
+    const StrID pipe_id{pipeline};
+    const StrID id{name};
+    const StrID owner{host.current_mod_id};
     auto& registry = host.world.rules();
     if (!registry.accepts<LuauRuleContext>(pipe_id)) luaL_error(state, "rules.add pipeline context type mismatch");
     const int ref = lua_ref(state, 5);
@@ -195,7 +195,7 @@ SystemFn make_system(Host& host, int ref) {
     };
 }
 
-bool apply_override(Host& host, Runtime& rt, StrId id, bool enabled, int ref = LUA_NOREF) {
+bool apply_override(Host& host, Runtime& rt, StrID id, bool enabled, int ref = LUA_NOREF) {
     auto& layers = rt.system_overrides;
     const auto it = std::ranges::find(layers, id, &Host::SavedSystemOverride::id);
     Host::SavedSystemOverride update{id, {}, enabled, ref};
@@ -205,7 +205,7 @@ bool apply_override(Host& host, Runtime& rt, StrId id, bool enabled, int ref = L
         update.replacement = it->replacement;
         update.fn_ref = it->fn_ref;
     }
-    const StrId owner{host.current_mod_id};
+    const StrID owner{host.current_mod_id};
     const auto order = host.system_order_for(rt);
     if (host.pending) {
         if (!host.pending->has_system(id)) return false;
@@ -229,19 +229,19 @@ int registration_result(lua_State* state, bool ok, int ref = LUA_NOREF) {
 
 template <bool Enabled> int systems_enable(lua_State* state) {
     auto& host = registration_host(state, Enabled ? "systems.enable" : "systems.disable");
-    const StrId id{checked_name(state, 1)};
+    const StrID id{checked_name(state, 1)};
     return registration_result(state, apply_override(host, host.mod_runtime(host.current_mod_id), id, Enabled));
 }
 
 int systems_replace(lua_State* state) {
     auto& host = registration_host(state, "systems.replace");
-    const StrId id{checked_name(state, 1)};
+    const StrID id{checked_name(state, 1)};
     luaL_checktype(state, 2, LUA_TFUNCTION);
     const int ref = lua_ref(state, 2);
     return registration_result(state, apply_override(host, host.mod_runtime(host.current_mod_id), id, true, ref), ref);
 }
 
-bool register_system(Host& host, SimPhase phase, StrId id, i32 priority, int ref) {
+bool register_system(Host& host, SimPhase phase, StrID id, i32 priority, int ref) {
     auto& rt = host.mod_runtime(host.current_mod_id);
     auto& scheduler = host.world.scheduler();
     const auto own = std::ranges::find(rt.registered_systems, id, &Host::SavedSystem::id);
@@ -267,7 +267,7 @@ bool register_system(Host& host, SimPhase phase, StrId id, i32 priority, int ref
 int systems_register(lua_State* state) {
     auto& host = registration_host(state, "systems.register");
     const auto phase = checked_phase(state);
-    const StrId id{checked_name(state, 2)};
+    const StrID id{checked_name(state, 2)};
     luaL_checktype(state, 3, LUA_TFUNCTION);
     const i32 priority = lua_isnoneornil(state, 4) ? 0 : checked_priority(state, 4);
     const int ref = lua_ref(state, 3);
@@ -368,4 +368,4 @@ Expected<Str, LuauError> LuauHost::activate_option(StrView mod_id, StrView id, i
     return message;
 }
 
-} // namespace engine::sim
+} // namespace sim

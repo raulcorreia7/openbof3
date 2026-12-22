@@ -18,7 +18,7 @@ namespace {
 
 using namespace bof3;
 using namespace bof3::legacy;
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace bof3::legacy::test_fixture;
 
 using Bytes = std::vector<byte>;

@@ -1,11 +1,11 @@
 #pragma once
 
 #include <content/retail/xa.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct MovieFrame {
     u32 number, size;
@@ -30,4 +30,4 @@ private:
 Movie parse_str(std::span<const std::byte> bytes);
 std::vector<std::byte> encode_str(const Movie& movie);
 
-} // namespace content::retail
+} // namespace bof3::retail

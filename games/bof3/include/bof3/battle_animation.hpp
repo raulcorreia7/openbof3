@@ -8,7 +8,7 @@
 
 namespace bof3 {
 
-using namespace engine::types;
+using namespace core;
 
 struct BattleStep {
     u32 end_tick;
@@ -16,13 +16,13 @@ struct BattleStep {
 };
 
 struct BattleClip {
-    std::vector<engine::sim::RenderImage> frames;
+    std::vector<sim::RenderImage> frames;
     std::vector<BattleStep> steps;
     u32 loop_start = 0;
 
     [[nodiscard]] u32 duration() const { return steps.empty() ? 0u : steps.back().end_tick; }
 
-    [[nodiscard]] const engine::sim::RenderImage* sample(u32 tick) const {
+    [[nodiscard]] const sim::RenderImage* sample(u32 tick) const {
         const auto period = duration();
         if (!period || loop_start >= period) return nullptr;
         if (tick >= period) tick = loop_start + (tick - loop_start) % (period - loop_start);
@@ -30,7 +30,7 @@ struct BattleClip {
         return step != steps.end() && step->frame < frames.size() ? &frames[step->frame] : nullptr;
     }
 
-    [[nodiscard]] const engine::sim::RenderImage* sample_at(f32 seconds, f32 frame_rate_hz = 30.0f) const {
+    [[nodiscard]] const sim::RenderImage* sample_at(f32 seconds, f32 frame_rate_hz = 30.0f) const {
         if (!std::isfinite(seconds) || seconds < 0.0f) return sample(0u);
         return sample(static_cast<u32>(seconds * frame_rate_hz));
     }

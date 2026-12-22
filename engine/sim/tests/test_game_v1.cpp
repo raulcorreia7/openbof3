@@ -4,8 +4,8 @@
 
 namespace test_game {
 
-using engine::i64;
-using engine::u64;
+using core::i64;
+using core::u64;
 
 struct TestStats {
     i64 hp = 0;
@@ -21,8 +21,8 @@ struct Observer {
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 using test_game::Observer;
 using test_game::TestStats;
 

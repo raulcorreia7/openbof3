@@ -1,20 +1,20 @@
+#include <engine/base/io/path.hpp>
+#include <engine/base/io/source.hpp>
+#include <engine/base/paths/utf8.hpp>
+#include <engine/base/platform/writable_directory.hpp>
 #include <engine/client/mod_storage.hpp>
-#include <foundation/host/writable_directory.hpp>
-#include <foundation/io/path.hpp>
-#include <foundation/io/source.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include <limits>
 #include <span>
 #include <utility>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using foundation::host::writable_directory;
-using foundation::io::vfs_error;
-using foundation::paths::path_to_utf8;
+using namespace core;
+using core::path_to_utf8;
+using io::vfs_error;
+using platform::writable_directory;
 
 namespace {
 
@@ -43,7 +43,7 @@ ModProfileError map_error(vfs_error error) noexcept {
 
 std::expected<ModProfileStore, ModProfileError> ModProfileStore::open(const std::filesystem::path& profile_file,
                                                                       ModProfileLimits limits) {
-    const auto canonical = foundation::io::normalize_path(path_to_utf8(profile_file.filename()));
+    const auto canonical = io::normalize_path(path_to_utf8(profile_file.filename()));
     if (!canonical) return std::unexpected(ModProfileError::invalid_path);
 
     auto parent = profile_file.parent_path();
@@ -72,7 +72,7 @@ std::expected<sim::ModStateSnapshot, ModProfileError> ModProfileStore::load() co
 
     std::vector<byte> data(static_cast<usize>(size));
     if (!data.empty()) {
-        const auto read = foundation::io::read_exact(source, 0, std::span<byte>(data.data(), data.size()));
+        const auto read = io::read_exact(source, 0, std::span<byte>(data.data(), data.size()));
         if (!read) return std::unexpected(ModProfileError::io);
     }
 
@@ -92,4 +92,4 @@ std::expected<void, ModProfileError> ModProfileStore::save(const sim::ModStateSn
     return {};
 }
 
-} // namespace engine::client
+} // namespace client

@@ -2,7 +2,7 @@
 
 #include "../wire/wire.hpp"
 
-namespace content::retail {
+namespace bof3::retail {
 
 ModuleImage parse_module(wire::Bytes bytes) {
     auto id = wire::read32(bytes, 0);
@@ -17,4 +17,4 @@ wire::Buffer encode_module(const ModuleImage& image) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

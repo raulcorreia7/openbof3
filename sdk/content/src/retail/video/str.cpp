@@ -1,11 +1,11 @@
 #include <content/retail/str.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/wire.hpp"
 
 #include <algorithm>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -76,4 +76,4 @@ Buffer encode_str(const Movie& movie) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

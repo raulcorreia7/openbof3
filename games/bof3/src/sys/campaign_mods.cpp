@@ -1,14 +1,14 @@
 #include "campaign_mods.hpp"
 
-#include <engine/core/log.hpp>
+#include <engine/base/log.hpp>
 #include <engine/sim/mod_options.hpp>
 #include <openbof/modding/mod_runtime.hpp>
 
 #include <utility>
 
 namespace bof3 {
-using engine::sim::ModOptions;
-using engine::sim::ModStateSnapshot;
+using sim::ModOptions;
+using sim::ModStateSnapshot;
 
 CampaignMods::~CampaignMods() {
     unpublish();
@@ -20,7 +20,7 @@ void CampaignMods::unpublish() noexcept {
     if (ctx.find<ModOptions>() == options()) ctx.erase<ModOptions>();
 }
 
-engine::sim::ModOptions* CampaignMods::options() noexcept {
+sim::ModOptions* CampaignMods::options() noexcept {
     return runtime_ ? runtime_->options() : nullptr;
 }
 
@@ -29,16 +29,16 @@ ModStateSnapshot CampaignMods::candidate_state(const ModStateSnapshot* host) {
     return host ? *host : ModStateSnapshot{};
 }
 
-bool CampaignMods::preflight(openbof::sdk::modding::ModRuntime* candidate) noexcept {
+bool CampaignMods::preflight(openbof::modding::ModRuntime* candidate) noexcept {
     if (!candidate) return true;
     const auto& rules = candidate->world().rules();
-    using Context = engine::sim::LuauRuleContext;
-    using engine::core::StrId;
-    return rules.accepts<Context>(StrId{CampaignRulePipelines::damage}) &&
-           rules.accepts<Context>(StrId{CampaignRulePipelines::encounter_distance});
+    using Context = sim::LuauRuleContext;
+    using core::StrID;
+    return rules.accepts<Context>(StrID{CampaignRulePipelines::damage}) &&
+           rules.accepts<Context>(StrID{CampaignRulePipelines::encounter_distance});
 }
 
-std::expected<void, std::string> CampaignMods::commit(std::unique_ptr<openbof::sdk::modding::ModRuntime> candidate,
+std::expected<void, std::string> CampaignMods::commit(std::unique_ptr<openbof::modding::ModRuntime> candidate,
                                                       CombatFormulas& combat, EncounterPacing& encounters,
                                                       entt::registry::context& ctx, const Validate& validate) {
     if (ctx.find<ModOptions>() != options() || (candidate && &candidate->world().registry().ctx() != &ctx))
@@ -69,8 +69,7 @@ void CampaignMods::release(entt::registry::context& ctx, ModStateSnapshot* host)
         try {
             *host = runtime_->snapshot();
         } catch (...) {
-            engine::core::log_emit(engine::core::LogChannel::Mods, engine::core::LogLevel::Error,
-                                   "Failed to capture mod saves on unload");
+            core::log_emit(core::LogChannel::Mods, core::LogLevel::Error, "Failed to capture mod saves on unload");
         }
     }
     control_.unbind();

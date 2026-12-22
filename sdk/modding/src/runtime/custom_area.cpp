@@ -7,38 +7,38 @@
 #include <limits>
 #include <utility>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 namespace {
 
 constexpr u32 kMinAreaDim = 4u;
 constexpr u32 kMaxAreaDim = 256u;
 
-[[nodiscard]] Opt<f64> get_num(const engine::sim::PrototypeRecord& rec, StrView key) {
+[[nodiscard]] Opt<f64> get_num(const sim::PrototypeRecord& rec, StrView key) {
     const auto it = rec.numbers.find(Str(key));
     if (it == rec.numbers.end() || !std::isfinite(it->second)) return std::nullopt;
     return it->second;
 }
 
-[[nodiscard]] Opt<u32> get_u32(const engine::sim::PrototypeRecord& rec, StrView key) {
+[[nodiscard]] Opt<u32> get_u32(const sim::PrototypeRecord& rec, StrView key) {
     const auto v = get_num(rec, key);
     if (!v || *v < 0.0 || *v > static_cast<f64>(std::numeric_limits<u32>::max())) return std::nullopt;
     return static_cast<u32>(*v);
 }
 
-[[nodiscard]] Opt<StrView> get_str(const engine::sim::PrototypeRecord& rec, StrView key) {
+[[nodiscard]] Opt<StrView> get_str(const sim::PrototypeRecord& rec, StrView key) {
     const auto it = rec.strings.find(Str(key));
     if (it == rec.strings.end()) return std::nullopt;
     return StrView{it->second};
 }
 
-[[nodiscard]] Opt<bool> get_bool(const engine::sim::PrototypeRecord& rec, StrView key) {
+[[nodiscard]] Opt<bool> get_bool(const sim::PrototypeRecord& rec, StrView key) {
     const auto it = rec.flags.find(Str(key));
     if (it == rec.flags.end()) return std::nullopt;
     return it->second;
 }
 
-[[nodiscard]] CustomTileSource read_tile_source(const engine::sim::PrototypeRecord& rec, StrView prefix) {
+[[nodiscard]] CustomTileSource read_tile_source(const sim::PrototypeRecord& rec, StrView prefix) {
     CustomTileSource src{};
     const Str x_key = Str(prefix) + "_x";
     const Str y_key = Str(prefix) + "_y";
@@ -172,7 +172,7 @@ void validate_area_trigger(const CustomAreaSpec& spec, const CustomAreaTrigger& 
 
 using AreaIndexMap = ankerl::unordered_dense::map<Str, usize>;
 
-void extract_area_specs(const engine::sim::PrototypeDb& db, std::vector<CustomAreaSpec>& areas, AreaIndexMap& by_id) {
+void extract_area_specs(const sim::PrototypeDb& db, std::vector<CustomAreaSpec>& areas, AreaIndexMap& by_id) {
     for (const Str& id : db.ids("custom_area")) {
         const auto* rec = db.find("custom_area", id);
         if (!rec) continue;
@@ -201,8 +201,8 @@ void extract_area_specs(const engine::sim::PrototypeDb& db, std::vector<CustomAr
     }
 }
 
-[[nodiscard]] bool parse_region_cell_code(const engine::sim::PrototypeRecord& rec, const Str& id,
-                                          CustomAreaRegion& region, std::vector<ValidationIssue>& issues) {
+[[nodiscard]] bool parse_region_cell_code(const sim::PrototypeRecord& rec, const Str& id, CustomAreaRegion& region,
+                                          std::vector<ValidationIssue>& issues) {
     const auto code = get_u32(rec, "cell_code");
     if (!code) return true;
     if (*code > 255u) {
@@ -214,7 +214,7 @@ void extract_area_specs(const engine::sim::PrototypeDb& db, std::vector<CustomAr
     return true;
 }
 
-void parse_region_heights(const engine::sim::PrototypeRecord& rec, CustomAreaRegion& region) {
+void parse_region_heights(const sim::PrototypeRecord& rec, CustomAreaRegion& region) {
     if (const auto h = get_num(rec, "height")) region.height = static_cast<f32>(*h);
     const auto h0 = get_num(rec, "h0");
     const auto h1 = get_num(rec, "h1");
@@ -227,7 +227,7 @@ void parse_region_heights(const engine::sim::PrototypeRecord& rec, CustomAreaReg
     }
 }
 
-[[nodiscard]] bool parse_region_ramp(const engine::sim::PrototypeRecord& rec, const Str& id, CustomAreaRegion& region,
+[[nodiscard]] bool parse_region_ramp(const sim::PrototypeRecord& rec, const Str& id, CustomAreaRegion& region,
                                      std::vector<ValidationIssue>& issues) {
     const auto ramp_str = get_str(rec, "ramp_dir");
     if (!ramp_str) return true;
@@ -243,9 +243,8 @@ void parse_region_heights(const engine::sim::PrototypeRecord& rec, CustomAreaReg
     return true;
 }
 
-[[nodiscard]] Opt<Str> resolve_area_ref(const engine::sim::PrototypeRecord& rec, const AreaIndexMap& by_id,
-                                        StrView category, const Str& id, StrView message,
-                                        std::vector<ValidationIssue>& issues) {
+[[nodiscard]] Opt<Str> resolve_area_ref(const sim::PrototypeRecord& rec, const AreaIndexMap& by_id, StrView category,
+                                        const Str& id, StrView message, std::vector<ValidationIssue>& issues) {
     const auto area_id = get_str(rec, "area");
     if (!area_id || !by_id.contains(Str(*area_id))) {
         issues.push_back({ValidationSeverity::Error, Str(category), id, "area", Str(message)});
@@ -254,8 +253,8 @@ void parse_region_heights(const engine::sim::PrototypeRecord& rec, CustomAreaReg
     return Str(*area_id);
 }
 
-void extract_area_regions(const engine::sim::PrototypeDb& db, const AreaIndexMap& by_id,
-                          std::vector<CustomAreaSpec>& areas, std::vector<ValidationIssue>& issues) {
+void extract_area_regions(const sim::PrototypeDb& db, const AreaIndexMap& by_id, std::vector<CustomAreaSpec>& areas,
+                          std::vector<ValidationIssue>& issues) {
     struct OrderedRegion {
         i64 order = 0;
         Str id;
@@ -295,7 +294,7 @@ void extract_area_regions(const engine::sim::PrototypeDb& db, const AreaIndexMap
 }
 
 [[nodiscard]] CustomAreaEntity build_area_entity(const Str& id, CustomEntityKind kind,
-                                                 const engine::sim::PrototypeRecord& rec) {
+                                                 const sim::PrototypeRecord& rec) {
     CustomAreaEntity entity{};
     entity.id = id;
     entity.kind = kind;
@@ -328,8 +327,8 @@ void extract_area_regions(const engine::sim::PrototypeDb& db, const AreaIndexMap
     return entity;
 }
 
-void extract_area_entities(const engine::sim::PrototypeDb& db, const AreaIndexMap& by_id,
-                           std::vector<CustomAreaSpec>& areas, std::vector<ValidationIssue>& issues) {
+void extract_area_entities(const sim::PrototypeDb& db, const AreaIndexMap& by_id, std::vector<CustomAreaSpec>& areas,
+                           std::vector<ValidationIssue>& issues) {
     for (const Str& id : db.ids("custom_area_entity")) {
         const auto* rec = db.find("custom_area_entity", id);
         if (!rec) continue;
@@ -347,8 +346,8 @@ void extract_area_entities(const engine::sim::PrototypeDb& db, const AreaIndexMa
     }
 }
 
-void extract_area_triggers(const engine::sim::PrototypeDb& db, const AreaIndexMap& by_id,
-                           std::vector<CustomAreaSpec>& areas, std::vector<ValidationIssue>& issues) {
+void extract_area_triggers(const sim::PrototypeDb& db, const AreaIndexMap& by_id, std::vector<CustomAreaSpec>& areas,
+                           std::vector<ValidationIssue>& issues) {
     for (const Str& id : db.ids("custom_area_trigger")) {
         const auto* rec = db.find("custom_area_trigger", id);
         if (!rec) continue;
@@ -469,8 +468,7 @@ std::vector<ValidationIssue> validate_custom_area(const CustomAreaSpec& spec) {
     return issues;
 }
 
-Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
-extract_custom_areas(const engine::sim::PrototypeDb& db) {
+Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>> extract_custom_areas(const sim::PrototypeDb& db) {
     std::vector<CustomAreaSpec> areas;
     std::vector<ValidationIssue> issues;
     AreaIndexMap by_id;
@@ -492,9 +490,9 @@ extract_custom_areas(const engine::sim::PrototypeDb& db) {
 
 Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
 extract_custom_areas(const PrototypeRegistry& registry) {
-    engine::sim::PrototypeDb db;
+    sim::PrototypeDb db;
     export_to_luau_db(registry, db);
     return extract_custom_areas(db);
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

@@ -1,6 +1,6 @@
 #include "content/retail/emi.hpp"
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/wire.hpp"
 
@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 constexpr std::array<std::byte, 8> emi_magic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'}, std::byte{'H'},
@@ -205,4 +205,4 @@ std::vector<std::byte> rebuild_emi(std::span<const std::byte> original, std::spa
     return encode_emi(archive);
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

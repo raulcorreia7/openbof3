@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 HookGuard::HookGuard(HookRegistry* registry, Str hook_name, Str handler_id) noexcept
     : registry_(registry), registry_alive_(registry != nullptr ? registry->alive_ : std::weak_ptr<bool>{}),
@@ -88,36 +88,36 @@ DispatchReport HookRegistry::dispatch_dynamic(StrView hook_name, HookPayload& pa
     return std::move(*res);
 }
 
-Expected<void, Str> HookRegistry::bridge_luau_rule_pipeline(StrView hook_name, engine::sim::RulePipelineRegistry& rules,
+Expected<void, Str> HookRegistry::bridge_luau_rule_pipeline(StrView hook_name, sim::RulePipelineRegistry& rules,
                                                             StrView pipeline_name, HookDescriptor desc) {
     if (pipeline_name.empty()) {
         return std::unexpected(Str{"pipeline_name must not be empty"});
     }
-    const StrId pipe_id{pipeline_name};
-    return register_dynamic(
-        hook_name, std::move(desc), [&rules, pipe_id](HookPayload& payload) -> Expected<HookControl, Str> {
-            engine::sim::LuauRuleContext lctx{};
-            lctx.value = payload.value;
-            lctx.tag = payload.tag;
-            for (const auto& [k, v] : payload.fields) {
-                if (const auto* fv = std::get_if<f64>(&v)) {
-                    lctx.params.insert_or_assign(k, *fv);
-                } else if (const auto* iv = std::get_if<i64>(&v)) {
-                    lctx.params.insert_or_assign(k, static_cast<f64>(*iv));
-                }
-            }
-            const bool completed = rules.get_or_create<engine::sim::LuauRuleContext>(pipe_id).execute(lctx);
-            payload.value = lctx.value;
-            payload.tag = std::move(lctx.tag);
-            for (const auto& [k, v] : lctx.params) {
-                payload.fields.insert_or_assign(k, PrototypeValue{v});
-            }
-            if (!completed) {
-                payload.cancelled = true;
-                return HookControl::Cancel;
-            }
-            return HookControl::Continue;
-        });
+    const StrID pipe_id{pipeline_name};
+    return register_dynamic(hook_name, std::move(desc),
+                            [&rules, pipe_id](HookPayload& payload) -> Expected<HookControl, Str> {
+                                sim::LuauRuleContext lctx{};
+                                lctx.value = payload.value;
+                                lctx.tag = payload.tag;
+                                for (const auto& [k, v] : payload.fields) {
+                                    if (const auto* fv = std::get_if<f64>(&v)) {
+                                        lctx.params.insert_or_assign(k, *fv);
+                                    } else if (const auto* iv = std::get_if<i64>(&v)) {
+                                        lctx.params.insert_or_assign(k, static_cast<f64>(*iv));
+                                    }
+                                }
+                                const bool completed = rules.get_or_create<sim::LuauRuleContext>(pipe_id).execute(lctx);
+                                payload.value = lctx.value;
+                                payload.tag = std::move(lctx.tag);
+                                for (const auto& [k, v] : lctx.params) {
+                                    payload.fields.insert_or_assign(k, PrototypeValue{v});
+                                }
+                                if (!completed) {
+                                    payload.cancelled = true;
+                                    return HookControl::Cancel;
+                                }
+                                return HookControl::Continue;
+                            });
 }
 
 bool HookRegistry::unregister(StrView hook_name, StrView handler_id) {
@@ -184,4 +184,4 @@ void HookRegistry::clear() {
     purge_channels();
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

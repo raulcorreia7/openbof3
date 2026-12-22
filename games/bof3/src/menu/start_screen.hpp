@@ -1,11 +1,11 @@
 #pragma once
 
 #include <bof3/ui_art.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 enum class StartResult : u8 {
     Active = 0,
@@ -19,7 +19,7 @@ class StartScreen {
 public:
     void reset() noexcept { selection_ = 0u; }
     [[nodiscard]] StartResult tick(u32 repeated, u32 pressed) noexcept;
-    void render(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio) const;
+    void render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
 
     [[nodiscard]] u32 selection() const noexcept { return selection_; }
 

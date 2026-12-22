@@ -3,14 +3,13 @@ language: Cpp
 severity: error
 message: "Use the simulation clock and a per-domain RNG stream. Neither wall time nor process randomness can be replayed."
 files:
-  - "engine/{core,sim}/{include,src}/**"
-  - "engine/foundation/include/foundation/{base,io,archive}/**"
-  - "engine/foundation/src/{io,archive}/**"
+  - "engine/{base,sim}/{include,src}/**"
   - "sdk/{include,abi/include,pack/src,modding/src,modding/include}/**"
   - "games/*/{include,src,video/src}/**"
 ignores:
-  - "engine/core/src/diagnostics/crash_report.cpp"
-  - "engine/core/src/diagnostics/log.cpp"
+  - "engine/base/src/platform/**"
+  - "engine/base/src/diagnostics/crash_report.cpp"
+  - "engine/base/src/diagnostics/log.cpp"
 rule:
   any:
     - all:

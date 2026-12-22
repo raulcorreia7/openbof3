@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <bit>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 constexpr u32 kXaModeMask = 0x0Eu;
@@ -45,4 +45,4 @@ wire::Buffer encode_xa(const XaSector& sector) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

@@ -6,19 +6,19 @@
 #include <mutex>
 #include <utility>
 
-namespace engine::sim {
+namespace sim {
 
 struct AsyncSnapshotSaver::Impl {
-    engine::core::JobSystem& jobs;
+    core::JobSystem& jobs;
     mutable std::mutex mtx;
     mutable std::condition_variable cv;
     u64 in_flight = 0u;
     AsyncSaveStats stats{};
 
-    explicit Impl(engine::core::JobSystem& js) : jobs(js) {}
+    explicit Impl(core::JobSystem& js) : jobs(js) {}
 };
 
-AsyncSnapshotSaver::AsyncSnapshotSaver(engine::core::JobSystem& jobs) : impl_(std::make_unique<Impl>(jobs)) {}
+AsyncSnapshotSaver::AsyncSnapshotSaver(core::JobSystem& jobs) : impl_(std::make_unique<Impl>(jobs)) {}
 
 AsyncSnapshotSaver::~AsyncSnapshotSaver() {
     wait_all();
@@ -79,4 +79,4 @@ AsyncSaveStats AsyncSnapshotSaver::stats() const {
     return impl_->stats;
 }
 
-} // namespace engine::sim
+} // namespace sim

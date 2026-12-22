@@ -4,15 +4,15 @@
 
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::hash_str64;
-using engine::core::Str;
-using engine::core::StrView;
-using engine::sim::RenderFrameOutput;
-using engine::sim::RenderLabel;
-using engine::sim::RenderQuad2D;
+using namespace core;
+using core::hash_str64;
+using core::Str;
+using core::StrView;
+using sim::RenderFrameOutput;
+using sim::RenderLabel;
+using sim::RenderQuad2D;
 
 void ModMenuView::invalidate() noexcept {
     valid_ = false;
@@ -124,4 +124,4 @@ void ModMenuView::draw(RenderFrameOutput& frame, const ModMenuPage& page, StrVie
     append_to(frame);
 }
 
-} // namespace engine::client
+} // namespace client

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -86,7 +86,7 @@ void remove_incoming_multi(StoreMap& multi, IndexMap& by_source, IndexMap& by_ta
 
 } // namespace
 
-void RelationStore::set_exclusive(entt::entity source, StrId relation, entt::entity target, StrId slot) {
+void RelationStore::set_exclusive(entt::entity source, StrID relation, entt::entity target, StrID slot) {
     if (source == entt::null || target == entt::null) return;
 
     const ExclusiveKey key{source, relation, slot};
@@ -106,7 +106,7 @@ void RelationStore::set_exclusive(entt::entity source, StrId relation, entt::ent
     push_unique(exclusive_by_target_[target], key);
 }
 
-bool RelationStore::clear_exclusive(entt::entity source, StrId relation, StrId slot) {
+bool RelationStore::clear_exclusive(entt::entity source, StrID relation, StrID slot) {
     const ExclusiveKey key{source, relation, slot};
     const auto it = exclusive_.find(key);
     if (it == exclusive_.end()) return false;
@@ -125,13 +125,13 @@ bool RelationStore::clear_exclusive(entt::entity source, StrId relation, StrId s
     return true;
 }
 
-entt::entity RelationStore::get_exclusive(entt::entity source, StrId relation, StrId slot) const noexcept {
+entt::entity RelationStore::get_exclusive(entt::entity source, StrID relation, StrID slot) const noexcept {
     const ExclusiveKey key{source, relation, slot};
     const auto it = exclusive_.find(key);
     return it != exclusive_.end() ? it->second : entt::null;
 }
 
-std::vector<entt::entity> RelationStore::sources_for_exclusive(entt::entity target, StrId relation) const {
+std::vector<entt::entity> RelationStore::sources_for_exclusive(entt::entity target, StrID relation) const {
     std::vector<entt::entity> out;
     const auto it = exclusive_by_target_.find(target);
     if (it == exclusive_by_target_.end()) return out;
@@ -143,7 +143,7 @@ std::vector<entt::entity> RelationStore::sources_for_exclusive(entt::entity targ
     return out;
 }
 
-void RelationStore::add_multi(entt::entity source, StrId relation, entt::entity target) {
+void RelationStore::add_multi(entt::entity source, StrID relation, entt::entity target) {
     if (source == entt::null || target == entt::null) return;
     const MultiKey key{source, relation};
     auto& targets = multi_[key];
@@ -154,7 +154,7 @@ void RelationStore::add_multi(entt::entity source, StrId relation, entt::entity 
     push_unique(multi_by_target_[target], key);
 }
 
-bool RelationStore::remove_multi(entt::entity source, StrId relation, entt::entity target) {
+bool RelationStore::remove_multi(entt::entity source, StrID relation, entt::entity target) {
     const MultiKey key{source, relation};
     const auto it = multi_.find(key);
     if (it == multi_.end()) return false;
@@ -179,13 +179,13 @@ bool RelationStore::remove_multi(entt::entity source, StrId relation, entt::enti
     return true;
 }
 
-std::vector<entt::entity> RelationStore::get_multi(entt::entity source, StrId relation) const {
+std::vector<entt::entity> RelationStore::get_multi(entt::entity source, StrID relation) const {
     const MultiKey key{source, relation};
     const auto it = multi_.find(key);
     return it != multi_.end() ? it->second : std::vector<entt::entity>{};
 }
 
-std::vector<entt::entity> RelationStore::sources_for_multi(entt::entity target, StrId relation) const {
+std::vector<entt::entity> RelationStore::sources_for_multi(entt::entity target, StrID relation) const {
     std::vector<entt::entity> out;
     const auto it = multi_by_target_.find(target);
     if (it == multi_by_target_.end()) return out;
@@ -213,4 +213,4 @@ void RelationStore::clear() {
     multi_by_target_.clear();
 }
 
-} // namespace engine::sim
+} // namespace sim

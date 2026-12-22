@@ -7,6 +7,6 @@
 namespace bof3::legacy::disc {
 
 [[nodiscard]] Expected<std::vector<DiscFileEntry>, Str> image_files(const Image& image);
-[[nodiscard]] SectorLayout stream_layout(const foundation::io::byte_source& source);
+[[nodiscard]] SectorLayout stream_layout(const io::byte_source& source);
 
 } // namespace bof3::legacy::disc

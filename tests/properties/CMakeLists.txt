@@ -1,5 +1,5 @@
 add_executable(property_tests main.cpp vfs.cpp packs.cpp world.cpp)
-target_link_libraries(property_tests PRIVATE engine::sim openbof::sdk_pack foundation::io engine::warnings)
+target_link_libraries(property_tests PRIVATE engine::sim openbof::sdk_pack engine::io engine::warnings)
 if(TARGET content::retail)
 	target_sources(property_tests PRIVATE emi.cpp)
 	target_compile_definitions(property_tests PRIVATE OPENBOF_TEST_CONTENT=1)

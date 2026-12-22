@@ -1,8 +1,8 @@
-#include <engine/core/jobs.hpp>
-#include <engine/core/profile.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/paths/utf8.hpp>
+#include <engine/base/platform/files.hpp>
+#include <engine/base/profile.hpp>
 #include <engine/slang/shader_compiler.hpp>
-#include <foundation/host/files.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include "internal.hpp"
 
@@ -12,12 +12,12 @@
 #include <iostream>
 #include <stdexcept>
 
-namespace engine::client::detail {
+namespace client::detail {
 
 namespace {
 
 struct PresentVariant {
-    StrId id{};
+    StrID id{};
     cstr path = nullptr;
     cstr body = nullptr;
 };
@@ -141,12 +141,12 @@ bool resolve_stage_source(StrView override_dir, cstr filename, StrView fallback,
     out_path = filename;
     out_source.assign(fallback.data(), fallback.size());
     if (override_dir.empty()) return true;
-    const fs::path candidate = foundation::paths::path_from_utf8(override_dir) / filename;
+    const fs::path candidate = core::path_from_utf8(override_dir) / filename;
     std::error_code ec;
     if (!fs::exists(candidate, ec) || ec || !fs::is_regular_file(candidate, ec) || ec) return true;
     try {
-        out_source = foundation::host::read_file(candidate, kMaxShaderOverrideBytes);
-        out_path = foundation::paths::path_to_utf8(candidate);
+        out_source = platform::read_file(candidate, kMaxShaderOverrideBytes);
+        out_path = core::path_to_utf8(candidate);
         return true;
     } catch (const std::exception& e) {
         if (error_out) *error_out = Str("shader override read failed for ") + filename + ": " + e.what();
@@ -154,7 +154,7 @@ bool resolve_stage_source(StrView override_dir, cstr filename, StrView fallback,
     }
 }
 
-bool compile_stage(slang::ShaderCache& cache, StrId id, cstr filename, StrView fallback, slang::ShaderStage stage,
+bool compile_stage(slang::ShaderCache& cache, StrID id, cstr filename, StrView fallback, slang::ShaderStage stage,
                    StrView override_dir, std::vector<byte>& out_blob, Str* error_out) {
     Str path;
     Str source;
@@ -172,7 +172,7 @@ bool compile_stage(slang::ShaderCache& cache, StrId id, cstr filename, StrView f
 } // namespace
 
 struct ShaderStageSpec {
-    StrId id{};
+    StrID id{};
     cstr filename = nullptr;
     StrView fallback{};
     slang::ShaderStage stage = slang::ShaderStage::Fragment;
@@ -248,7 +248,7 @@ vec4 sample_present(vec2 norm_uv) {
     pixel = tint * sample_present(uv);
 }
 )";
-    StrId present_id = "scene_present.fs"_id;
+    StrID present_id = "scene_present.fs"_id;
     cstr present_path = "scene_present.frag";
     if (const PresentVariant variant = present_variant(filter); variant.body != nullptr) {
         constexpr cstr helpers = R"(
@@ -361,4 +361,4 @@ PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shade
     return device.create_graphics_pipeline(desc);
 }
 
-} // namespace engine::client::detail
+} // namespace client::detail

@@ -7,9 +7,9 @@
 //   Stage 2 (Control): Run control.luau per mod in isolated sandbox with mod saves, wiring HookRegistry &
 //                      TriggerRegistry, and supporting safe Stage 2 live control hot-reload.
 
+#include <engine/base/io/vfs.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/world.hpp>
-#include <foundation/io/vfs.hpp>
 #include <openbof/modding/hook_registry.hpp>
 #include <openbof/modding/package_host.hpp>
 #include <openbof/modding/prototype_registry.hpp>
@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 struct Stage1Report {
     usize toml_files_loaded = 0;
@@ -44,27 +44,27 @@ struct ModLoadReport {
 
 class TwoStageModLoader {
 public:
-    explicit TwoStageModLoader(engine::sim::SimWorld& world, engine::sim::LuauQuotas quotas = {});
+    explicit TwoStageModLoader(sim::SimWorld& world, sim::LuauQuotas quotas = {});
 
     TwoStageModLoader(const TwoStageModLoader&) = delete;
     TwoStageModLoader& operator=(const TwoStageModLoader&) = delete;
 
     // Stage 0: Resolve dependencies, SDK API compatibility, conflicts, and TotalConversion replacements.
-    [[nodiscard]] Expected<PackPlan, ModLoadError>
-    plan_mods(std::vector<ModPackage> packages, foundation::io::version sdk_version = {1, 0, 0},
-              foundation::io::package_order order = foundation::io::package_order::by_level);
+    [[nodiscard]] Expected<PackPlan, ModLoadError> plan_mods(std::vector<ModPackage> packages,
+                                                             io::version sdk_version = {1, 0, 0},
+                                                             io::package_order order = io::package_order::by_level);
 
     // Stage 1: Load data/*.toml + locales/*.toml, run data -> data-updates -> data-final-fixes, validate & freeze.
     [[nodiscard]] Expected<Stage1Report, ModLoadError> run_stage1_data();
 
     // Stage 2: Run control.luau per mod in topological order against frozen prototypes.
     [[nodiscard]] Expected<Stage2Report, ModLoadError>
-    run_stage2_control(const engine::sim::ControlActivation& activation = {});
+    run_stage2_control(const sim::ControlActivation& activation = {});
 
     // Full convenience pipeline: Stage 0 -> Stage 1 -> Stage 2.
-    [[nodiscard]] Expected<ModLoadReport, ModLoadError>
-    load_all(std::vector<ModPackage> packages, foundation::io::version sdk_version = {1, 0, 0},
-             foundation::io::package_order order = foundation::io::package_order::by_level);
+    [[nodiscard]] Expected<ModLoadReport, ModLoadError> load_all(std::vector<ModPackage> packages,
+                                                                 io::version sdk_version = {1, 0, 0},
+                                                                 io::package_order order = io::package_order::by_level);
 
     // Live Stage 2 hot-reload for a single mod: preserves frozen PrototypeRegistry and isolated mod saves.
     [[nodiscard]] Expected<void, ModLoadError> reload_control(StrView mod_id, StrView new_control_source);
@@ -79,13 +79,13 @@ public:
     [[nodiscard]] const HookRegistry& hooks() const noexcept { return hooks_; }
     [[nodiscard]] TriggerRegistry& triggers() noexcept { return triggers_; }
     [[nodiscard]] const TriggerRegistry& triggers() const noexcept { return triggers_; }
-    [[nodiscard]] engine::sim::LuauHost& luau() noexcept { return luau_; }
-    [[nodiscard]] const engine::sim::LuauHost& luau() const noexcept { return luau_; }
+    [[nodiscard]] sim::LuauHost& luau() noexcept { return luau_; }
+    [[nodiscard]] const sim::LuauHost& luau() const noexcept { return luau_; }
     [[nodiscard]] Opt<StrView> merged_locale(StrView locale_key) const noexcept;
 
 private:
-    engine::sim::LuauQuotas quotas_;
-    engine::sim::LuauHost luau_;
+    sim::LuauQuotas quotas_;
+    sim::LuauHost luau_;
     PrototypeRegistry prototypes_;
     HookRegistry hooks_;
     TriggerRegistry triggers_;
@@ -96,4 +96,4 @@ private:
     ankerl::unordered_dense::map<Str, Str> merged_locales_;
 };
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

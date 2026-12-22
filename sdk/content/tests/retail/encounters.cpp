@@ -1,12 +1,12 @@
 #include <content/retail/encounters.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "entries.hpp"
 
 #include <doctest/doctest.h>
 
 using namespace corpus;
-using namespace content::retail;
+using namespace bof3::retail;
 using std::byte;
 
 namespace {
@@ -15,7 +15,7 @@ void synthetic() {
     std::vector<byte> bytes(0x489);
     bytes[0] = byte{7};
     bytes[1] = byte{255};
-    constexpr foundation::scalars::u32 last = 72 + 7 * 136;
+    constexpr core::u32 last = 72 + 7 * 136;
     bytes[last + 33] = byte{1};
     bytes[last + 47] = byte{0xca};
     bytes[last + 115] = byte{0xab};

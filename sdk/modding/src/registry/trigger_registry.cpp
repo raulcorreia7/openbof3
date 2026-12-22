@@ -1,11 +1,11 @@
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 #include <openbof/modding/trigger_registry.hpp>
 
 #include <algorithm>
 #include <exception>
 #include <utility>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 namespace {
 
@@ -22,7 +22,7 @@ namespace {
     const auto na = extract_numeric(a);
     const auto nb = extract_numeric(b);
     if (na && nb) {
-        return engine::nearly_equal(*na, *nb);
+        return core::nearly_equal(*na, *nb);
     }
     return false;
 }
@@ -503,4 +503,4 @@ void TriggerRegistry::clear() {
     deferred_cleanup_ = false;
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

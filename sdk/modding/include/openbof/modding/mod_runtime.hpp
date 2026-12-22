@@ -7,11 +7,11 @@
 
 #include <functional>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 class ModRuntime {
 public:
-    explicit ModRuntime(engine::sim::SimWorld& world, engine::sim::ModStateSnapshot initial = {});
+    explicit ModRuntime(sim::SimWorld& world, sim::ModStateSnapshot initial = {});
 
     ModRuntime(const ModRuntime&) = delete;
     ModRuntime& operator=(const ModRuntime&) = delete;
@@ -23,26 +23,26 @@ public:
     using Validate = std::function<Expected<void, Str>()>;
     [[nodiscard]] Expected<void, Str> start_control(ModRuntime* previous = nullptr, const Validate& validate = {});
 
-    [[nodiscard]] engine::sim::ModStateSnapshot snapshot(const engine::sim::ModStateSnapshot* host = nullptr);
+    [[nodiscard]] sim::ModStateSnapshot snapshot(const sim::ModStateSnapshot* host = nullptr);
 
     // Live saves or option values changed since the last publish into a host snapshot.
     [[nodiscard]] bool dirty() const noexcept;
 
     // Writes the current snapshot only when dirty, then records the published revisions.
-    [[nodiscard]] bool publish_snapshot(engine::sim::ModStateSnapshot& host);
+    [[nodiscard]] bool publish_snapshot(sim::ModStateSnapshot& host);
 
-    [[nodiscard]] engine::sim::ModOptions* options() noexcept { return options_ ? &*options_ : nullptr; }
-    [[nodiscard]] engine::sim::SimWorld& world() noexcept { return world_; }
-    [[nodiscard]] Opt<engine::sim::LuauError> take_rule_error();
+    [[nodiscard]] sim::ModOptions* options() noexcept { return options_ ? &*options_ : nullptr; }
+    [[nodiscard]] sim::SimWorld& world() noexcept { return world_; }
+    [[nodiscard]] Opt<sim::LuauError> take_rule_error();
 
 private:
-    engine::sim::SimWorld& world_;
+    sim::SimWorld& world_;
     TwoStageModLoader loader_;
-    engine::sim::ModStateSnapshot initial_;
-    Opt<engine::sim::ModOptions> options_;
+    sim::ModStateSnapshot initial_;
+    Opt<sim::ModOptions> options_;
     u64 seen_save_revision = 0;
     u64 seen_option_revision = 0;
     bool publish_pending = true;
 };
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

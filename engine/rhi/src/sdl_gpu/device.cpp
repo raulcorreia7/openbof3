@@ -5,9 +5,9 @@
 
 #include <memory>
 
-namespace engine::rhi {
+namespace rhi {
 
-using namespace sdl_gpu_detail;
+using namespace detail;
 
 Device::Device() : impl_(std::make_unique<Impl>()) {
     impl_->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
@@ -50,8 +50,8 @@ Device::~Device() {
     }
 }
 
-RhiBackendKind Device::backend() noexcept {
-    return RhiBackendKind::SdlGpu;
+RHIBackendKind Device::backend() noexcept {
+    return RHIBackendKind::SDLGPU;
 }
 
 DeviceCapabilities Device::capabilities() noexcept {
@@ -75,4 +75,4 @@ void Device::set_ray_query_support(bool supported) noexcept {
     impl_->ray_queries_supported = supported;
 }
 
-} // namespace engine::rhi
+} // namespace rhi

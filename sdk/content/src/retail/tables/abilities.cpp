@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 void check_count(usize count) {
@@ -44,4 +44,4 @@ wire::Buffer encode_abilities(const AbilityTable& table) {
     return bytes;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

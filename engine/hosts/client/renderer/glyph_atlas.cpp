@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <span>
 
-namespace engine::client::detail {
+namespace client::detail {
 
 bool GlyphAtlas::load(cstr path) {
     Str primary_loaded;
@@ -86,4 +86,4 @@ bool GlyphAtlas::upload(Device& device) {
     return true;
 }
 
-} // namespace engine::client::detail
+} // namespace client::detail

@@ -15,7 +15,7 @@
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 namespace {
 thread_local bool g_in_rt_audio = false;
-std::atomic<engine::types::u64> g_rt_allocs{0};
+std::atomic<core::u64> g_rt_allocs{0};
 } // namespace
 
   #if defined(__GNUC__) || defined(__clang__)
@@ -24,7 +24,7 @@ std::atomic<engine::types::u64> g_rt_allocs{0};
     #define AUDIO_TEST_NOINLINE
   #endif
 
-AUDIO_TEST_NOINLINE void* operator new(engine::types::usize size) {
+AUDIO_TEST_NOINLINE void* operator new(core::usize size) {
     if (g_in_rt_audio) {
         g_rt_allocs.fetch_add(1, std::memory_order_relaxed);
     }
@@ -35,14 +35,14 @@ AUDIO_TEST_NOINLINE void* operator new(engine::types::usize size) {
 AUDIO_TEST_NOINLINE void operator delete(void* ptr) noexcept {
     std::free(ptr);
 }
-AUDIO_TEST_NOINLINE void operator delete(void* ptr, engine::types::usize) noexcept {
+AUDIO_TEST_NOINLINE void operator delete(void* ptr, core::usize) noexcept {
     std::free(ptr);
 }
 #endif
 
 namespace {
 
-using namespace engine::client;
+using namespace audio;
 
 struct SineSynthState {
     f64 phase = 0.0;

@@ -1,11 +1,11 @@
 #pragma once
 
 #include <bof3/ui_art.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 enum class TitleState : u8 {
     Begin = 0,
@@ -27,7 +27,7 @@ class TitleScreen {
 public:
     void reset() noexcept;
     [[nodiscard]] TitleResult tick(u32 pressed) noexcept;
-    void render(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio) const;
+    void render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
 
     [[nodiscard]] TitleState state() const noexcept { return state_; }
     [[nodiscard]] u32 frame_counter() const noexcept { return counter_; }

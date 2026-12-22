@@ -1,7 +1,7 @@
 #include <bof3/legacy/disc_source.hpp>
-#include <engine/core/log.hpp>
-#include <foundation/host/files.hpp>
-#include <foundation/paths/utf8.hpp>
+#include <engine/base/log.hpp>
+#include <engine/base/paths/utf8.hpp>
+#include <engine/base/platform/files.hpp>
 
 #include "disc_index.hpp"
 #include "disc_layout.hpp"
@@ -16,12 +16,12 @@
 namespace bof3::legacy {
 namespace {
 namespace fs = std::filesystem;
+using core::path_to_utf8;
 using disc::lowercase;
 using disc::sector_bytes;
-using foundation::io::byte_source;
-using foundation::io::read_error;
-using foundation::io::read_exact;
-using foundation::paths::path_to_utf8;
+using io::byte_source;
+using io::read_error;
+using io::read_exact;
 
 class SectorFile final : public byte_source {
 public:
@@ -70,7 +70,7 @@ bool is_disc_file(StrView key) {
 Expected<u32, Str> host_size(const fs::path& path, StrView key) {
     auto bytes = fs::file_size(path);
     if (is_stream(key)) {
-        auto source = foundation::host::open_file_source(path);
+        auto source = platform::open_file_source(path);
         if (!source) return std::unexpected("cannot open stream: " + path_to_utf8(path));
         const auto layout = disc::stream_layout(**source);
         if (layout.has_xa()) bytes = bytes / layout.stride * sector_bytes;
@@ -139,7 +139,7 @@ struct Index {
 Expected<void, Str> bind_executable(Index& index) {
     const auto exe = index.local.find("slus_004.22");
     if (exe == index.local.end()) return std::unexpected("missing SLUS_004.22");
-    auto source = foundation::host::open_file_source(exe->second);
+    auto source = platform::open_file_source(exe->second);
     if (!source) return std::unexpected("cannot open SLUS_004.22");
     const auto limit = disc_table_offset + (index.entries.size() + 1) * sizeof(u32);
     std::vector<byte> table(static_cast<usize>(std::min<u64>(limit, (*source)->size())));
@@ -181,8 +181,7 @@ struct DiscSource::State {
     disc::SectorLayout layout{};
     bool directory = false;
     mutable std::mutex mtx;
-    engine::core::BoundedLruCache<Str, std::shared_ptr<const std::vector<byte>>> file_lru{128u,
-                                                                                          usize{16} * 1024 * 1024};
+    core::BoundedLRUCache<Str, std::shared_ptr<const std::vector<byte>>> file_lru{128u, usize{16} * 1024 * 1024};
 };
 
 DiscSource::DiscSource() : state_(std::make_shared<State>()) {}
@@ -224,7 +223,7 @@ Expected<void, Str> DiscSource::open(StrView source_path) {
         if (!index) return std::unexpected(index.error());
         const auto& image = location->image;
         if (image && !image->layout.has_xa()) {
-            ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine,
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
                                "disc image lacks raw XA sector headers: " + path_to_utf8(image->path));
         }
         auto next = std::make_shared<State>();
@@ -275,7 +274,7 @@ Opt<fs::path> DiscSource::host_path(StrView normalized_path) const {
 
 Expected<void, Str> DiscSource::read_image(u64 offset, MutByteSpan out) const {
     if (!has_image()) return std::unexpected(Str("disc reader has no backing image"));
-    if (!foundation::io::read_exact(*state_->image, offset, out).has_value()) {
+    if (!io::read_exact(*state_->image, offset, out).has_value()) {
         return std::unexpected(Str("failed to read disc image"));
     }
     return {};
@@ -285,7 +284,7 @@ Expected<std::unique_ptr<byte_source>, Str> DiscSource::open_file(StrView path) 
     const auto entry = find_file(path);
     if (!entry) return std::unexpected("disc file not found: " + Str(path));
     if (const auto local = host_path(entry->path)) {
-        auto file = foundation::host::open_file_source(*local);
+        auto file = platform::open_file_source(*local);
         if (!file) return std::unexpected("cannot open extracted disc file: " + path_to_utf8(*local));
         if (is_stream(entry->path)) {
             const auto layout = disc::stream_layout(**file);
@@ -329,7 +328,7 @@ Expected<std::vector<byte>, Str> DiscSource::read_file(StrView normalized_path) 
     return read_file_prefix(normalized_path, std::numeric_limits<usize>::max());
 }
 
-void DiscSource::read_file_async(StrView normalized_path, engine::core::JobSystem& jobs,
+void DiscSource::read_file_async(StrView normalized_path, core::JobSystem& jobs,
                                  std::function<void(Expected<std::vector<byte>, Str>)> on_done) const {
     Str path_copy(normalized_path);
     jobs.submit_async([source = *this, path_copy = std::move(path_copy), cb = std::move(on_done)](u32) {
@@ -337,8 +336,7 @@ void DiscSource::read_file_async(StrView normalized_path, engine::core::JobSyste
     });
 }
 
-void DiscSource::prefetch_files(Span<const StrView> normalized_paths, engine::core::JobSystem& jobs,
-                                bool enabled) const {
+void DiscSource::prefetch_files(Span<const StrView> normalized_paths, core::JobSystem& jobs, bool enabled) const {
     if (!enabled || !is_open() || normalized_paths.empty()) return;
     for (const StrView p : normalized_paths) {
         if (p.empty()) continue;
@@ -349,7 +347,7 @@ void DiscSource::prefetch_files(Span<const StrView> normalized_paths, engine::co
         }
         jobs.submit_async([source = *this, key = std::move(key)](u32) {
             if (auto result = source.read_file(key); !result) {
-                ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine, result.error());
+                ENGINE_LOG_CH_WARN(core::LogChannel::Engine, result.error());
             }
         });
     }
@@ -361,7 +359,7 @@ void DiscSource::set_cache_budget(usize max_entries, usize max_bytes) const {
     state_->file_lru.set_budget(max_entries, max_bytes);
 }
 
-engine::core::LruCacheStats DiscSource::cache_stats() const {
+core::LRUCacheStats DiscSource::cache_stats() const {
     if (!state_) return {};
     std::scoped_lock lock(state_->mtx);
     return state_->file_lru.stats();
