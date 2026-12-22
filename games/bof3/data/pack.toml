@@ -1,0 +1,22 @@
+schema = 2
+
+[pack]
+id = "bof3.data"
+version = "0.1.0"
+sdk_api_version = "1.0.0"
+kind = "base"
+format_version = 2
+title = "Breath of Fire III Data Pack"
+capabilities = ["data.extend", "rules.register", "areas.register"]
+entry = "data.luau"
+
+[data]
+modules = [
+  "areas/area_catalog.luau",
+  "areas/area024.luau",
+  "chapters/scena00.luau",
+  "bosses/boss001.luau",
+  "magic/bmagic_core.luau",
+  "affixes/sample_affixes.luau",
+  "modes/roguelite_tower.luau",
+]
