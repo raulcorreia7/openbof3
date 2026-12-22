@@ -1,8 +1,8 @@
 #include <engine/sim/rewind.hpp>
 
+#include "rewind_codec.hpp"
+
 #include <cstring>
-#include <limits>
-#include <lz4.h>
 #include <utility>
 
 namespace sim {
@@ -11,21 +11,9 @@ RewindBuffer::RewindBuffer(usize max_bytes) noexcept : max_bytes_(max_bytes) {}
 
 bool RewindBuffer::push_frame(u64 tick, ByteSpan raw_bytes) {
     if (raw_bytes.empty() || max_bytes_ == 0u) return false;
-    if (raw_bytes.size() > static_cast<usize>(LZ4_MAX_INPUT_SIZE)) return false;
 
-    const auto src_size = static_cast<int>(raw_bytes.size());
-    const int bound = LZ4_compressBound(src_size);
-    if (bound <= 0) return false;
-
-    const auto bound_sz = static_cast<usize>(bound);
-    if (scratch_.size() < bound_sz) {
-        scratch_.resize(bound_sz);
-    }
-    const int written = LZ4_compress_default(reinterpret_cast<const char*>(raw_bytes.data()),
-                                             reinterpret_cast<char*>(scratch_.data()), src_size, bound);
-    if (written <= 0) return false;
-
-    const auto written_sz = static_cast<usize>(written);
+    usize written_sz = 0u;
+    if (!detail::rewind_compress(raw_bytes, scratch_, written_sz)) return false;
     if (written_sz > max_bytes_) return false;
 
     // Allocate an exact-sized buffer so heap capacity matches accounted compressed_bytes_ (no 5-20x cap bypass).
@@ -54,14 +42,7 @@ bool RewindBuffer::step_back(std::vector<byte>& out_bytes, u64* out_tick) {
 bool RewindBuffer::rewind_to(usize index, std::vector<byte>& out_bytes, u64* out_tick) const {
     if (index >= frames_.size()) return false;
     const FrameEntry& entry = frames_[index];
-    if (entry.raw_size > static_cast<u32>(std::numeric_limits<int>::max())) return false;
-
-    out_bytes.resize(entry.raw_size);
-    const int decoded = LZ4_decompress_safe(
-        reinterpret_cast<const char*>(entry.compressed.data()), reinterpret_cast<char*>(out_bytes.data()),
-        static_cast<int>(entry.compressed.size()), static_cast<int>(entry.raw_size));
-    if (decoded < 0 || std::cmp_not_equal(decoded, entry.raw_size)) {
-        out_bytes.clear();
+    if (!detail::rewind_decompress(ByteSpan{entry.compressed}, entry.raw_size, out_bytes)) {
         return false;
     }
     if (out_tick != nullptr) *out_tick = entry.tick;

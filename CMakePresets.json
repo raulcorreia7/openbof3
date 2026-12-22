@@ -122,6 +122,49 @@
         "OPENBOF_BUILD_CLIENT": "ON",
         "ENGINE_RHI_BACKEND": "sdl_gpu"
       }
+    },
+    {
+      "name": "wasm-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "toolchainFile": "/usr/lib/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "environment": {
+        "PATH": "/usr/lib/emscripten:$penv{PATH}",
+        "EM_CACHE": "${sourceDir}/build/.em_cache"
+      },
+      "cacheVariables": {
+        "BUILD_TESTING": "OFF",
+        "ENABLE_STRICT_WARNINGS": "ON",
+        "ENABLE_SLANG": "OFF",
+        "ENABLE_RECAST": "OFF",
+        "ENGINE_CCACHE": "OFF",
+        "ENGINE_RHI_BACKEND": "webgl2",
+        "OPENBOF_BUILD_BOF3": "OFF",
+        "OPENBOF_BUILD_SANDBOX": "OFF",
+        "OPENBOF_BUILD_CLIENT": "OFF",
+        "OPENBOF_BUILD_WEB": "ON"
+      }
+    },
+    {
+      "name": "wasm-dev",
+      "displayName": "WebAssembly Dev (Emscripten WebGL2, -O1 -g1)",
+      "inherits": "wasm-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-O1 -g1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-O1 -g1"
+      }
+    },
+    {
+      "name": "wasm-release",
+      "displayName": "WebAssembly Release (Emscripten WebGL2, -O3 + wasm-opt)",
+      "inherits": "wasm-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_FLAGS_RELEASE": "-O3 -DNDEBUG",
+        "CMAKE_CXX_FLAGS_RELEASE": "-O3 -DNDEBUG"
+      }
     }
   ],
   "buildPresets": [
@@ -168,6 +211,14 @@
     {
       "name": "linux-sandbox",
       "configurePreset": "linux-sandbox"
+    },
+    {
+      "name": "wasm-dev",
+      "configurePreset": "wasm-dev"
+    },
+    {
+      "name": "wasm-release",
+      "configurePreset": "wasm-release"
     }
   ],
   "testPresets": [
