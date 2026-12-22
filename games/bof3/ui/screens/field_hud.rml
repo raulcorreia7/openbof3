@@ -1,0 +1,45 @@
+<rml>
+<head>
+    <title>Field HUD</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/theme_classic.rcss" />
+    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+    <link type="text/template" href="../components/portrait_card.rml" />
+    <link type="text/template" href="../components/stat_bar.rml" />
+    <link type="text/template" href="../components/toast_stack.rml" />
+</head>
+<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+    <div id="field-header" class="ui-panel">
+        <div class="ui-panel-header">{{field.area_name}}</div>
+        <span class="ui-muted">Play Time: {{field.play_clock}}</span>
+        <span class="ui-badge">Currency: {{field.currency}}</span>
+        <button id="field-open-camp" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="auto" nav-right="field-open-settings">Camp Menu</button>
+        <button id="field-open-settings" class="ui-touch-target" nav-up="auto" nav-down="field-party-strip" nav-left="field-open-camp" nav-right="auto">Settings</button>
+    </div>
+    <div id="field-party-strip" class="ui-roster-grid">
+        <div data-for="member : party" class="ui-portrait-card">
+            <div class="ui-portrait-frame">
+                <span>{{member.portrait_tag}}</span>
+            </div>
+            <div class="ui-stat-bar">
+                <span>{{member.name}} (Lv.{{member.level}})</span>
+                <span class="ui-muted">HP {{member.hp}} / {{member.max_hp}}</span>
+                <div class="ui-stat-bar-track">
+                    <div class="ui-stat-bar-fill-hp" data-style-width="member.hp_percent + '%'"></div>
+                </div>
+                <span class="ui-muted">AP {{member.ap}} / {{member.max_ap}}</span>
+                <div class="ui-stat-bar-track">
+                    <div class="ui-stat-bar-fill-ap" data-style-width="member.ap_percent + '%'"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div id="field-toasts" class="ui-toast-stack">
+        <div data-for="toast : notifications" class="ui-toast">
+            <div class="ui-badge">{{toast.severity}}</div>
+            <div>{{toast.title}}</div>
+        </div>
+    </div>
+</body>
+</rml>

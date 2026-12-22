@@ -1,0 +1,17 @@
+<rml>
+<head>
+    <title>Confirm Modal Component</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+</head>
+<body data-model="bof3_ui">
+    <div id="component-confirm-modal" class="ui-confirm-modal">
+        <div class="ui-panel-header">{{modal.title}}</div>
+        <p class="ui-muted">{{modal.message}}</p>
+        <div class="ui-actions-row">
+            <button id="modal-confirm" class="ui-touch-target" nav-up="modal-cancel" nav-down="modal-cancel" nav-left="modal-cancel" nav-right="modal-cancel">Confirm</button>
+            <button id="modal-cancel" class="ui-touch-target" nav-up="modal-confirm" nav-down="modal-confirm" nav-left="modal-confirm" nav-right="modal-confirm">Cancel</button>
+        </div>
+    </div>
+</body>
+</rml>
