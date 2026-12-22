@@ -21,8 +21,8 @@
 #include <engine/core/dynlib.hpp>
 #include <engine/sim/mod_options.hpp>
 #include <foundation/io/vfs.hpp>
-#include <openbof3/sdk/game_api.hpp>
-#include <openbof3/test/stored_zip.hpp>
+#include <openbof/sdk/game_api.hpp>
+#include <openbof/test/stored_zip.hpp>
 
 #include "camera/camera.hpp"
 #include "menu/config_window.hpp"
@@ -602,7 +602,7 @@ texture_policy = "all"
             if (declared) manifest += "textures=true\n";
             std::vector<std::pair<Str, Str>> files{{"mod.toml", manifest}, {"profile.toml", settings}};
             if (art) files.emplace_back("media/render/2x1-230d92a9ad425289.png", Str(rgba, sizeof(rgba) - 1));
-            openbof3::sdk::test::write_stored_zip(path, files);
+            openbof::sdk::test::write_stored_zip(path, files);
             return path.string();
         };
         const auto faithful = archive("faithful-4x", profile, false, false);

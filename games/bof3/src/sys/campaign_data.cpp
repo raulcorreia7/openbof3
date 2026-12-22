@@ -1,8 +1,8 @@
 #include "campaign_data.hpp"
 
 #include <bof3/types.hpp>
-#include <openbof3/modding/mod_loader.hpp>
-#include <openbof3/modding/mod_runtime.hpp>
+#include <openbof/modding/mod_loader.hpp>
+#include <openbof/modding/mod_runtime.hpp>
 
 #include "campaign_pack.hpp"
 
@@ -17,8 +17,8 @@
 
 namespace bof3 {
 namespace {
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 
 std::string describe(const ModLoadError& error) {
     auto message = error.message;

@@ -1,11 +1,11 @@
-#include <openbof3/modding/trigger_registry.hpp>
+#include <openbof/modding/trigger_registry.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <exception>
 #include <utility>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 namespace {
 
@@ -508,4 +508,4 @@ void TriggerRegistry::clear() {
     deferred_cleanup_ = false;
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

@@ -1,9 +1,9 @@
-#include <openbof3/modding/mod_loader.hpp>
-#include <openbof3/modding/prototype_luau.hpp>
+#include <openbof/modding/mod_loader.hpp>
+#include <openbof/modding/prototype_luau.hpp>
 
 #include <utility>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 namespace {
 
 using LocaleLayers = ankerl::unordered_dense::map<Str, std::vector<StrView>>;
@@ -234,4 +234,4 @@ Opt<StrView> TwoStageModLoader::merged_locale(StrView locale_key) const noexcept
     return StrView{it->second};
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

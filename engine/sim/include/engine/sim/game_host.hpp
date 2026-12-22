@@ -35,7 +35,7 @@ public:
     GameHost(const GameHost&) = delete;
     GameHost& operator=(const GameHost&) = delete;
 
-    // Dynamic mode (ENGINE_STATIC_GAME=OFF): resolves cross-platform game.dll/.so/.dylib naming,
+    // Dynamic module loading: resolves cross-platform game.dll/.so/.dylib naming,
     // shadow-copies into a private 0700 temp directory, and loads with RTLD_NOW | RTLD_LOCAL.
     // When `entry_symbol` is null, auto-negotiates GameModuleApi first, then legacy GameApi.
     [[nodiscard]] bool load_dynamic(StrView path_or_stem, cstr entry_symbol = nullptr);
@@ -49,7 +49,7 @@ public:
     // Polls the loaded source shared library mtime and triggers reload_dynamic() if modified on disk.
     [[nodiscard]] bool poll_hot_reload();
 
-    // Static mode (ENGINE_STATIC_GAME=ON): binds a statically linked entry point with zero source changes in game code.
+    // In-process entry-point binding helper used by unit tests; production engine/game builds are always dynamic.
     [[nodiscard]] bool load_static(EngineGameModuleGetApiFn get_module_fn);
     [[nodiscard]] bool load_static(EngineGameGetApiFn get_api_fn);
 

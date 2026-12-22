@@ -1,6 +1,6 @@
 #pragma once
 
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 #include <algorithm>
 #include <cmath>

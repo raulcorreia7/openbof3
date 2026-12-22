@@ -245,28 +245,28 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
         return false;
     }
     switch (test) {
-        case kItemTestTargetBoth: {
-            if (category != kItemCategoryItem) {
-                return false;
-            }
-            const auto* items = static_cast<const u8*>(ops.hook_table("items", ops.default_items));
-            if ((items[(static_cast<std::size_t>(item_id) * kItemStride) + kItemFlagsOffset] & kItemTargetBoth) == 0u) {
-                return false;
-            }
-            if (item_id != kItemFaerieTiara) {
-                return true;
-            }
-            return ops.cell_code(read_i16(game + kMemberPosXIntOffset), read_i16(game + kMemberPosYIntOffset)) ==
-                   kFaerieTiaraCellCode;
+    case kItemTestTargetBoth: {
+        if (category != kItemCategoryItem) {
+            return false;
         }
-        case kItemTestSelectable:
-            return (ops.get_flags(category, item_id) & kItemTargetSelectable) != 0u;
-        case kItemTestSellable:
-            return (ops.get_flags(category, item_id) & kItemUnsellable) == 0u;
-        case kItemTestEquippable:
-            return ((static_cast<i32>(ops.get_equipability(category, item_id)) >> character_id) & 1) != 0;
-        default:
+        const auto* items = static_cast<const u8*>(ops.hook_table("items", ops.default_items));
+        if ((items[(static_cast<std::size_t>(item_id) * kItemStride) + kItemFlagsOffset] & kItemTargetBoth) == 0u) {
+            return false;
+        }
+        if (item_id != kItemFaerieTiara) {
             return true;
+        }
+        return ops.cell_code(read_i16(game + kMemberPosXIntOffset), read_i16(game + kMemberPosYIntOffset)) ==
+               kFaerieTiaraCellCode;
+    }
+    case kItemTestSelectable:
+        return (ops.get_flags(category, item_id) & kItemTargetSelectable) != 0u;
+    case kItemTestSellable:
+        return (ops.get_flags(category, item_id) & kItemUnsellable) == 0u;
+    case kItemTestEquippable:
+        return ((static_cast<i32>(ops.get_equipability(category, item_id)) >> character_id) & 1) != 0;
+    default:
+        return true;
     }
 }
 
@@ -278,20 +278,20 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
     const u8 target = static_cast<u8>(item_id);
     i32 count = 0;
     switch (static_cast<u8>(equip_group)) {
-        case kEquipGroupWeapon:
-            count = (record[kCharWeaponOffset] == target) ? 1 : 0;
-            break;
-        case kEquipGroupArmor:
-            count += (record[kCharShieldOffset] == target) ? 1 : 0;
-            count += (record[kCharHelmetOffset] == target) ? 1 : 0;
-            count += (record[kCharArmorOffset] == target) ? 1 : 0;
-            break;
-        case kEquipGroupAccessory:
-            count += (record[kCharAccessory0Offset] == target) ? 1 : 0;
-            count += (record[kCharAccessory1Offset] == target) ? 1 : 0;
-            break;
-        default:
-            break;
+    case kEquipGroupWeapon:
+        count = (record[kCharWeaponOffset] == target) ? 1 : 0;
+        break;
+    case kEquipGroupArmor:
+        count += (record[kCharShieldOffset] == target) ? 1 : 0;
+        count += (record[kCharHelmetOffset] == target) ? 1 : 0;
+        count += (record[kCharArmorOffset] == target) ? 1 : 0;
+        break;
+    case kEquipGroupAccessory:
+        count += (record[kCharAccessory0Offset] == target) ? 1 : 0;
+        count += (record[kCharAccessory1Offset] == target) ? 1 : 0;
+        break;
+    default:
+        break;
     }
     return count & 0xFF;
 }
@@ -319,6 +319,26 @@ inline void battlers_clear_active(u8* game) noexcept {
     }
 }
 
+[[nodiscard]] inline bool can_use_ability_battle(u8 char_idx, u8 ability_id, const u8* ability, const u8* save_data,
+                                                 const u8* game, const u8* battle, const CanUseAbilityOps& ops) {
+    const u8* record = game + (static_cast<std::size_t>(char_idx) * kPartyMemberStride) + kMemberCharOffset;
+    const u16 ap = read_u16(record + kCharApOffset);
+    if (ap < ops.get_cost(char_idx, ability_id, 1u) ||
+        (ability[kAbilityTargetFlagsOffset] & kAbilityUsableInBattle) == 0u) {
+        return false;
+    }
+    if ((record[kCharStatusOffset] & kStatusSilenced) != 0u &&
+        (ability[kAbilityElementHighOffset] & kAbilitySilenceableHighBit) != 0u) {
+        return false;
+    }
+    if (ability_id == kAbilityDisembowel && record[kCharFatigueOffset] >= 5u) return false;
+    if (ability_id == kAbilityBonebreak && read_u32(save_data + kSaveBonebreakTimerOffset) != 0u) return false;
+    if (ability_id == kAbilityCelerity && read_u32(save_data + kSaveCelerityTimerOffset) != 0u) return false;
+    if (ability_id == kAbilityTrump && ap != 0u) return false;
+    if (ability_id == kAbilityAccession && battle[kBattleEncounterOffset] == kBattleEncounterElder) return false;
+    return true;
+}
+
 // Reports whether character_index may use ability_type in the specified context (0=any, 1=field, 2=battle).
 [[nodiscard]] inline u8 can_use_ability(i32 context, i32 character_index, i32 ability_type, const u8* char_slots,
                                         const u8* save_data, const u8* game, const u8* battle,
@@ -328,52 +348,87 @@ inline void battlers_clear_active(u8* game) noexcept {
         return static_cast<u8>(override_result);
     }
     const u8 ability_id = static_cast<u8>(ability_type);
-    if (ability_id == 0u) {
-        return 0u;
-    }
+    if (ability_id == 0u) return 0u;
     const auto* abilities = static_cast<const u8*>(ops.hook_table("spells", ops.default_abilities));
     const u8* ability = abilities + (static_cast<std::size_t>(ability_id) * kAbilityStride);
     const u8 char_idx = static_cast<u8>(character_index);
     const u8 ctx = static_cast<u8>(context);
-
     if (ctx == kAbilityContextField) {
         const u8 slot = char_slots[save_data[kSaveFieldOrderOffset + char_idx]];
         const u8* record = save_data + kSaveCharactersOffset + (static_cast<std::size_t>(slot) * kCharacterStride);
-        if (read_u16(record + kCharApOffset) < ops.get_cost(slot, ability_id, 0u)) {
-            return 0u;
-        }
+        if (read_u16(record + kCharApOffset) < ops.get_cost(slot, ability_id, 0u)) return 0u;
         return (ability[kAbilityTargetFlagsOffset] & kAbilityUsableInField) != 0u ? 1u : 0u;
     }
     if (ctx == kAbilityContextBattle) {
-        const u8* record = game + (static_cast<std::size_t>(char_idx) * kPartyMemberStride) + kMemberCharOffset;
-        const u16 ap = read_u16(record + kCharApOffset);
-        if (ap < ops.get_cost(char_idx, ability_id, 1u)) {
-            return 0u;
-        }
-        if ((ability[kAbilityTargetFlagsOffset] & kAbilityUsableInBattle) == 0u) {
-            return 0u;
-        }
-        if ((record[kCharStatusOffset] & kStatusSilenced) != 0u &&
-            (ability[kAbilityElementHighOffset] & kAbilitySilenceableHighBit) != 0u) {
-            return 0u;
-        }
-        if (ability_id == kAbilityDisembowel && record[kCharFatigueOffset] >= 5u) {
-            return 0u;
-        }
-        if (ability_id == kAbilityBonebreak && read_u32(save_data + kSaveBonebreakTimerOffset) != 0u) {
-            return 0u;
-        }
-        if (ability_id == kAbilityCelerity && read_u32(save_data + kSaveCelerityTimerOffset) != 0u) {
-            return 0u;
-        }
-        if (ability_id == kAbilityTrump && ap != 0u) {
-            return 0u;
-        }
-        if (ability_id == kAbilityAccession && battle[kBattleEncounterOffset] == kBattleEncounterElder) {
-            return 0u;
-        }
+        return can_use_ability_battle(char_idx, ability_id, ability, save_data, game, battle, ops) ? 1u : 0u;
     }
     return 1u;
+}
+
+inline void add_status_resistances(u8* res, i32 delta, const StatModOps& ops) {
+    ops.add_resistance(res + kResDeath, delta);
+    ops.add_resistance(res + kResPsionic, delta);
+    ops.add_resistance(res + kResStatus, delta);
+}
+
+inline void apply_armor_elemental_bonus(u8* res, u8 armor_id, const StatModOps& ops) {
+    switch (armor_id) {
+    case kArmorAsbestosArmor:
+    case kArmorSunMask:
+    case kArmorFlameShield:
+        ops.add_resistance(res + kResFire, 2);
+        return;
+    case kArmorMagmaArmor:
+        ops.add_resistance(res + kResFire, 0);
+        ops.add_resistance(res + kResFrost, -1);
+        return;
+    case kArmorRobeOfWind:
+        ops.add_resistance(res + kResElectric, 2);
+        ops.add_resistance(res + kResEarth, 4);
+        ops.add_resistance(res + kResWind, 2);
+        return;
+    case kArmorBlizzardMail:
+    case kArmorIceShield:
+        ops.add_resistance(res + kResFrost, 2);
+        return;
+    case kArmorDragonArmor:
+    case kArmorDragonHelm:
+    case kArmorDragonShield:
+        ops.add_resistance(res + kResFire, 0);
+        return;
+    default:
+        return;
+    }
+}
+
+inline void apply_armor_resistance_bonus(u8* res, u8 armor_id, const StatModOps& ops) {
+    switch (armor_id) {
+    case kArmorPhantomDress:
+        ops.add_resistance(res + kResHoly, -3);
+        add_status_resistances(res, 0, ops);
+        return;
+    case kArmorHolyRobe:
+    case kArmorDianasDress:
+    case kArmorSilverTiara:
+        add_status_resistances(res, 2, ops);
+        return;
+    case kArmorMistArmor:
+        ops.add_resistance(res + kResHoly, 1);
+        add_status_resistances(res, 2, ops);
+        return;
+    case kArmorForceArmor:
+        ops.add_resistance(res + kResPsionic, 0);
+        return;
+    case kArmorDivineHelm:
+        ops.add_resistance(res + kResDeath, 0);
+        return;
+    case kArmorProtectors:
+        ops.add_resistance(res + kResStatus, 2);
+        return;
+    default:
+        apply_armor_elemental_bonus(res, armor_id, ops);
+        return;
+    }
 }
 
 inline void apply_armor_bonus(u8* character, u8 armor_id, const StatModOps& ops) {
@@ -382,81 +437,21 @@ inline void apply_armor_bonus(u8* character, u8 armor_id, const StatModOps& ops)
     auto* intelligence = reinterpret_cast<u16*>(character + kCharStatsIntelligenceOffset);
     auto* unk0c = reinterpret_cast<u16*>(character + kCharStatsUnk0COffset);
     u8* res = character + kCharStatsResistancesOffset;
-    switch (armor_id) {
-        case kArmorAsbestosArmor:
-        case kArmorSunMask:
-        case kArmorFlameShield:
-            ops.add_resistance(res + kResFire, 2);
-            break;
-        case kArmorMagmaArmor:
-            ops.add_resistance(res + kResFire, 0);
-            ops.add_resistance(res + kResFrost, -1);
-            break;
-        case kArmorRobeOfWind:
-            ops.add_resistance(res + kResElectric, 2);
-            ops.add_resistance(res + kResEarth, 4);
-            ops.add_resistance(res + kResWind, 2);
-            break;
-        case kArmorPhantomDress:
-            ops.add_resistance(res + kResHoly, -3);
-            ops.add_resistance(res + kResDeath, 0);
-            ops.add_resistance(res + kResStatus, 0);
-            ops.add_resistance(res + kResPsionic, 0);
-            break;
-        case kArmorBlizzardMail:
-        case kArmorIceShield:
-            ops.add_resistance(res + kResFrost, 2);
-            break;
-        case kArmorSagesFrock:
-            ops.add_stat(intelligence, 5);
-            break;
-        case kArmorHolyRobe:
-        case kArmorDianasDress:
-        case kArmorSilverTiara:
-            ops.add_resistance(res + kResDeath, 2);
-            ops.add_resistance(res + kResPsionic, 2);
-            ops.add_resistance(res + kResStatus, 2);
-            break;
-        case kArmorBurglarGarb:
-            ops.add_stat(agility, 5);
-            break;
-        case kArmorForceArmor:
-            ops.add_resistance(res + kResPsionic, 0);
-            break;
-        case kArmorMistArmor:
-            ops.add_resistance(res + kResHoly, 1);
-            ops.add_resistance(res + kResDeath, 2);
-            ops.add_resistance(res + kResPsionic, 2);
-            ops.add_resistance(res + kResStatus, 2);
-            break;
-        case kArmorLaurel:
-            ops.add_stat(unk0c, 1);
-            break;
-        case kArmorTigersCap:
-        case kArmorSpikedGauntlets:
-            ops.add_stat(power, 5);
-            break;
-        case kArmorDivineHelm:
-            ops.add_resistance(res + kResDeath, 0);
-            break;
-        case kArmorProtectors:
-            ops.add_resistance(res + kResStatus, 2);
-            break;
-        case kArmorMindShield:
-            ops.add_resistance(res + kResPsionic, 2);
-            ops.add_stat(intelligence, 5);
-            break;
-        case kArmorDragonArmor:
-        case kArmorDragonHelm:
-        case kArmorDragonShield:
-            ops.add_resistance(res + kResFire, 0);
-            break;
-        case kArmorGideonsGarb:
-        case kArmorAriesGloves:
-            ops.add_stat(power, 10);
-            break;
-        default:
-            break;
+    if (armor_id == kArmorSagesFrock) {
+        ops.add_stat(intelligence, 5);
+    } else if (armor_id == kArmorBurglarGarb) {
+        ops.add_stat(agility, 5);
+    } else if (armor_id == kArmorLaurel) {
+        ops.add_stat(unk0c, 1);
+    } else if (armor_id == kArmorTigersCap || armor_id == kArmorSpikedGauntlets) {
+        ops.add_stat(power, 5);
+    } else if (armor_id == kArmorGideonsGarb || armor_id == kArmorAriesGloves) {
+        ops.add_stat(power, 10);
+    } else if (armor_id == kArmorMindShield) {
+        ops.add_resistance(res + kResPsionic, 2);
+        ops.add_stat(intelligence, 5);
+    } else {
+        apply_armor_resistance_bonus(res, armor_id, ops);
     }
 }
 
@@ -479,61 +474,66 @@ inline void apply_armor(u8* character, const void* default_armors, TableBaseFn h
     }
 }
 
-inline void apply_accessory_bonus(u8* character, u8 acc_id, const StatModOps& ops) {
-    u8* res = character + kCharStatsResistancesOffset;
+inline void apply_accessory_resistance_bonus(u8* res, u8 acc_id, const StatModOps& ops) {
     switch (acc_id) {
-        case kAccTitanBelt:
-            ops.add_stat(reinterpret_cast<u16*>(character + kCharStatsPowerOffset), 10);
-            break;
-        case kAccHighBoots:
-            ops.add_stat(reinterpret_cast<u16*>(character + kCharStatsDefenseOffset), 5);
-            break;
-        case kAccSpeedBoots:
-            ops.add_stat(reinterpret_cast<u16*>(character + kCharStatsAgilityOffset), 10);
-            break;
-        case kAccWisdomRing:
-            ops.add_stat(reinterpret_cast<u16*>(character + kCharStatsIntelligenceOffset), 30);
-            break;
-        case kAccLionsBelt:
-            ops.add_willpower(character + kCharStatsWillpowerOffset, 10);
-            break;
-        case kAccRingOfIce:
-            ops.add_resistance(res + kResFrost, 0);
-            break;
-        case kAccRingOfFire:
-            ops.add_resistance(res + kResFire, 0);
-            break;
-        case kAccThunderRing:
-            ops.add_resistance(res + kResElectric, 0);
-            break;
-        case kAccTalisman:
-            ops.add_resistance(res + kResDeath, 1);
-            break;
-        case kAccDiamondRing:
-            ops.add_resistance(res + kResDeath, 3);
-            break;
-        case kAccLifeSandals:
-            ops.add_resistance(res + kResStatus, 1);
-            break;
-        case kAccLightBangle:
-            ops.add_resistance(res + kResStatus, 3);
-            break;
-        case kAccBarrierRing:
-            ops.add_resistance(res + kResPsionic, 3);
-            break;
-        case kAccHawksRing:
-            ops.add_percent(character + kCharStatsSurpriseOffset, 20);
-            break;
-        case kAccArtemisCap:
-            ops.add_percent(character + kCharStatsAccuracyOffset, 10);
-            break;
-        case kAccIvoryCharm:
-            for (std::size_t r = kResFire; r <= kResDeath; ++r) {
-                ops.add_resistance(res + r, 2);
-            }
-            break;
-        default:
-            break;
+    case kAccRingOfIce:
+        ops.add_resistance(res + kResFrost, 0);
+        return;
+    case kAccRingOfFire:
+        ops.add_resistance(res + kResFire, 0);
+        return;
+    case kAccThunderRing:
+        ops.add_resistance(res + kResElectric, 0);
+        return;
+    case kAccTalisman:
+        ops.add_resistance(res + kResDeath, 1);
+        return;
+    case kAccDiamondRing:
+        ops.add_resistance(res + kResDeath, 3);
+        return;
+    case kAccLifeSandals:
+        ops.add_resistance(res + kResStatus, 1);
+        return;
+    case kAccLightBangle:
+        ops.add_resistance(res + kResStatus, 3);
+        return;
+    case kAccBarrierRing:
+        ops.add_resistance(res + kResPsionic, 3);
+        return;
+    case kAccIvoryCharm:
+        for (std::size_t r = kResFire; r <= kResDeath; ++r) ops.add_resistance(res + r, 2);
+        return;
+    default:
+        return;
+    }
+}
+
+inline void apply_accessory_bonus(u8* character, u8 acc_id, const StatModOps& ops) {
+    switch (acc_id) {
+    case kAccTitanBelt:
+        ops.add_stat(reinterpret_cast<u16*>(character + kCharStatsPowerOffset), 10);
+        return;
+    case kAccHighBoots:
+        ops.add_stat(reinterpret_cast<u16*>(character + kCharStatsDefenseOffset), 5);
+        return;
+    case kAccSpeedBoots:
+        ops.add_stat(reinterpret_cast<u16*>(character + kCharStatsAgilityOffset), 10);
+        return;
+    case kAccWisdomRing:
+        ops.add_stat(reinterpret_cast<u16*>(character + kCharStatsIntelligenceOffset), 30);
+        return;
+    case kAccLionsBelt:
+        ops.add_willpower(character + kCharStatsWillpowerOffset, 10);
+        return;
+    case kAccHawksRing:
+        ops.add_percent(character + kCharStatsSurpriseOffset, 20);
+        return;
+    case kAccArtemisCap:
+        ops.add_percent(character + kCharStatsAccuracyOffset, 10);
+        return;
+    default:
+        apply_accessory_resistance_bonus(character + kCharStatsResistancesOffset, acc_id, ops);
+        return;
     }
 }
 
@@ -553,11 +553,52 @@ inline void apply_accessories(u8* character, const void* default_accessories, Ta
     }
 }
 
+[[nodiscard]] inline i32 level_growth_stat_value(const u8* row, i32 stat_idx) noexcept {
+    switch (stat_idx) {
+    case 0:
+        return row[2];
+    case 1:
+        return row[3];
+    case 2:
+        return row[4] >> 4;
+    case 3:
+        return row[4] & 0x0F;
+    case 4:
+        return row[5] >> 4;
+    default:
+        return row[5] & 0x0F;
+    }
+}
+
+inline void apply_single_level_up(u8* record, u8 cid, u8 level, std::size_t row_off, const LevelUpOps& ops) {
+    static constexpr std::array<const char*, 6> kCapNames = {"hp", "ap", "stat", "stat", "stat", "stat"};
+    static constexpr std::array<i32, 6> kCapHookIds = {kHookCapHp,   kHookCapAp,   kHookCapStat,
+                                                       kHookCapStat, kHookCapStat, kHookCapStat};
+    for (i32 stat_idx = 0; stat_idx < 6; ++stat_idx) {
+        const auto* table = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
+        const i32 growth = level_growth_stat_value(table + row_off, stat_idx);
+        const i32 mod = static_cast<i8>(record[kCharLevelUpModifiersOffset + static_cast<std::size_t>(stat_idx)]);
+        const i64 hooked = ops.hook_gain(kHookLevelStatGain, static_cast<i64>(growth + mod), static_cast<i32>(cid),
+                                         static_cast<i32>(level), stat_idx);
+        const i64 cap_raw = ops.hook_cap(kCapNames[static_cast<std::size_t>(stat_idx)], 999);
+        const i64 cap = ops.hook_cap_value(kCapHookIds[static_cast<std::size_t>(stat_idx)], cap_raw);
+        const i32 clamped = (hooked < 0) ? 0 : static_cast<i32>(hooked);
+        u8* stat_ptr = record + kCharBaseOffset + (static_cast<std::size_t>(stat_idx) * sizeof(u16));
+        const u16 current_val = read_u16(stat_ptr);
+        const u16 next_val = (stat_idx == 0)   ? ops.gain_hp(current_val, clamped, static_cast<u32>(cap))
+                             : (stat_idx == 1) ? ops.gain_ap(current_val, clamped, static_cast<u32>(cap))
+                                               : ops.gain_stat(current_val, clamped, static_cast<u32>(cap));
+        write_u16(stat_ptr, next_val);
+    }
+    const auto* table_a = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
+    ops.add_ability(table_a[row_off + 6u], cid, 0u, 0u);
+    const auto* table_b = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
+    ops.add_ability(table_b[row_off + 7u], cid, 0u, 0u);
+}
+
 // Applies all pending level-ups for char_id, preserving every hook call and order.
 inline void apply_level_ups(i32 char_id, u8* save_data, const LevelUpOps& ops) {
-    if (ops.hook_func(kHookFuncApplyLevelUps, char_id) != 0) {
-        return;
-    }
+    if (ops.hook_func(kHookFuncApplyLevelUps, char_id) != 0) return;
     const u8 cid = static_cast<u8>(char_id);
     u8* record = save_data + kSaveCharactersOffset + (static_cast<std::size_t>(cid) * kCharacterStride);
     const std::size_t growth_char_off = static_cast<std::size_t>(cid) * kLevelGrowthCharStride;
@@ -568,9 +609,7 @@ inline void apply_level_ups(i32 char_id, u8* save_data, const LevelUpOps& ops) {
     while (static_cast<i64>(new_level) < ops.hook_cap("level", static_cast<i64>(kLevelGrowthLevels))) {
         const auto* table = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
         exp_sum += read_u16(table + growth_char_off + (static_cast<std::size_t>(new_level) * kLevelGrowthStride));
-        if (exp < exp_sum) {
-            break;
-        }
+        if (exp < exp_sum) break;
         ++new_level;
     }
 
@@ -580,53 +619,10 @@ inline void apply_level_ups(i32 char_id, u8* save_data, const LevelUpOps& ops) {
         return;
     }
 
-    static constexpr std::array<const char*, 6> kCapNames = {"hp", "ap", "stat", "stat", "stat", "stat"};
-    static constexpr std::array<i32, 6> kCapHookIds = {kHookCapHp, kHookCapAp, kHookCapStat,
-                                                       kHookCapStat, kHookCapStat, kHookCapStat};
-
     for (u8 level = current_level; level < new_level; ++level) {
-        const std::size_t row_off = growth_char_off + (static_cast<std::size_t>(level) * kLevelGrowthStride);
-        for (i32 stat_idx = 0; stat_idx < 6; ++stat_idx) {
-            const auto* table = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
-            const u8* row = table + row_off;
-            i32 growth = 0;
-            if (stat_idx == 0) {
-                growth = row[2];
-            } else if (stat_idx == 1) {
-                growth = row[3];
-            } else if (stat_idx == 2) {
-                growth = row[4] >> 4;
-            } else if (stat_idx == 3) {
-                growth = row[4] & 0x0F;
-            } else if (stat_idx == 4) {
-                growth = row[5] >> 4;
-            } else {
-                growth = row[5] & 0x0F;
-            }
-            const i32 mod = static_cast<i8>(record[kCharLevelUpModifiersOffset + static_cast<std::size_t>(stat_idx)]);
-            const i64 hooked = ops.hook_gain(kHookLevelStatGain, static_cast<i64>(growth + mod),
-                                             static_cast<i32>(cid), static_cast<i32>(level), stat_idx);
-            const i64 cap_raw = ops.hook_cap(kCapNames[static_cast<std::size_t>(stat_idx)], 999);
-            const i64 cap = ops.hook_cap_value(kCapHookIds[static_cast<std::size_t>(stat_idx)], cap_raw);
-            const i32 clamped = (hooked < 0) ? 0 : static_cast<i32>(hooked);
-            u8* stat_ptr = record + kCharBaseOffset + (static_cast<std::size_t>(stat_idx) * sizeof(u16));
-            const u16 current_val = read_u16(stat_ptr);
-            u16 next_val = 0u;
-            if (stat_idx == 0) {
-                next_val = ops.gain_hp(current_val, clamped, static_cast<u32>(cap));
-            } else if (stat_idx == 1) {
-                next_val = ops.gain_ap(current_val, clamped, static_cast<u32>(cap));
-            } else {
-                next_val = ops.gain_stat(current_val, clamped, static_cast<u32>(cap));
-            }
-            write_u16(stat_ptr, next_val);
-        }
-        const auto* table_a = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
-        ops.add_ability(table_a[row_off + 6u], cid, 0u, 0u);
-        const auto* table_b = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
-        ops.add_ability(table_b[row_off + 7u], cid, 0u, 0u);
+        apply_single_level_up(record, cid, level,
+                              growth_char_off + (static_cast<std::size_t>(level) * kLevelGrowthStride), ops);
     }
-
     record[kCharLevelOffset] = new_level;
     ops.rebuild_stats(record);
 }

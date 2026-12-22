@@ -1,0 +1,46 @@
+# OpenBOF
+
+> Private C++23 game engine, public C11/C++23 SDK, coarse C11 FFI (`abi_version = 2`), Pack v2 format, and in-progress Breath of Fire III reimplementation built on EnTT `v4.0.0`, Luau `0.750`, SDL3, `SDL_GPU`, `simdjson`, and Google Highway. No retail disc data ships here.
+
+## Core navigation
+
+- [README.md](README.md): Build requirements, quick start without a disc, Linux campaign commands, packaging, and PSX rebuild overview.
+- [AGENTS.md](AGENTS.md): Authoritative layer DAG, shared-library isolation rules, C90 ABI rule, build presets, and mandatory verification gate.
+- [docs/README.md](docs/README.md): Full documentation index across architecture, modding, plans, benchmarks, and archive.
+- [docs/AGENTS.md](docs/AGENTS.md): Developer and modder branch, worktree, and folder rules.
+
+## Architecture and contracts
+
+- [docs/architecture/engine-game-contract.md](docs/architecture/engine-game-contract.md): Engine services, `GameModuleApi`, registry ownership, and hot reload.
+- [docs/architecture/subsystems.md](docs/architecture/subsystems.md): Subsystem dependencies across simulation, platform, RHI, and audio.
+- [docs/architecture/modding-and-assets.md](docs/architecture/modding-and-assets.md): Pack ordering, data/control scripts, overrides, and limits.
+- [docs/architecture/vertical-slice-and-moddability.md](docs/architecture/vertical-slice-and-moddability.md): Act 1 vertical slice acceptance criteria.
+- [docs/architecture/client.md](docs/architecture/client.md): Opening screens, field camera, controls, and campaign examples.
+- [docs/architecture/map.md](docs/architecture/map.md): Field geometry, collision cells, terrain faces, and animated texture pages.
+- [docs/architecture/media.md](docs/architecture/media.md): Audio/video indexing and movie playback.
+
+## SDK, FFI, and modding
+
+- [sdk/include/openbof/sdk/README.md](sdk/include/openbof/sdk/README.md): Standalone C11 `GameModuleApi` and C++23 SDK (`openbof::sdk`, `openbof::sdk::modding`).
+- [sdk/abi/include/openbof/sdk/game_api.h](sdk/abi/include/openbof/sdk/game_api.h): Flat pure-C game module contract.
+- [sdk/luau/openbof3.d.luau](sdk/luau/openbof3.d.luau): Strict Luau `0.750` type definitions.
+- [docs/MODDING.md](docs/MODDING.md): Two-stage mod walkthrough, `ui.*` menus, `pack.toml`, `vanilla_caps`, and Total Conversions.
+- `sdk/ffi/`: Installs `openbof/ffi.h` and `libopenbof_ffi.so` (`abi_version = 2`) with EMI, TIM, and VAB codecs (`make ffi-sdk`).
+
+## Migration and verification
+
+- [docs/plans/full-transparent-port.md](docs/plans/full-transparent-port.md): Transition runtime ownership map and retirement criteria.
+- [docs/REWRITE.md](docs/REWRITE.md): Dual-track parity ledger synced from `docs/rewrite_leaves.json`.
+- Key commands: `make format CHECK=1`, `make hygiene`, `python3 tools/check_docs.py`, `python3 tools/check_luau.py`, `python3 tools/check_vendor.py`, `make lint PRESET=linux-debug`, `make asan`, `make gameplay`, `make test-game`, `make ffi-sdk`.
+- Disc env vars: `BOF3_DISC` (USA `.cue`) and `BOF3_DISC_DIR` (extracted disc root containing `BIN/`).
+
+## Known limitations
+
+- Campaign gameplay runs inside the isolated `games/bof3/transition/` build while remaining C89 decomp units retire into pure C++23 headers under `games/bof3/include/bof3/`.
+- External retail tests and `sdk_content_disc` require user-supplied USA disc files; no game data is committed or redistributed.
+- `engine/` and `sdk/include/` forbid any game/PSX/FFmpeg references (enforced by `cmake/CheckLayerHygiene.cmake`).
+
+## Optional
+
+- [docs/PROVENANCE.md](docs/PROVENANCE.md): Third-party licenses and provenance.
+- [docs/benchmarks/perf-architecture.md](docs/benchmarks/perf-architecture.md): Frame-budget and performance architecture.

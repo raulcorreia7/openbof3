@@ -1,4 +1,4 @@
-#include <openbof3/modding/trigger_registry.hpp>
+#include <openbof/modding/trigger_registry.hpp>
 
 #include <doctest/doctest.h>
 #include <stdexcept>
@@ -7,8 +7,8 @@
 
 namespace {
 
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 
 [[nodiscard]] TriggerSpec spec(Str id, Str mod_id, Str event_name = "test.event", i32 priority = 0, bool once = false,
                                u32 cooldown_ticks = 0) {

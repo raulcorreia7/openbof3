@@ -2,8 +2,8 @@
 
 #include <bof3/field_motion.hpp>
 #include <bof3/types.hpp>
-#include <openbof3/sdk/ecs.hpp>
-#include <openbof3/sdk/game_api.hpp>
+#include <openbof/sdk/ecs.hpp>
+#include <openbof/sdk/game_api.hpp>
 
 #include <cstddef>
 #include <deque>

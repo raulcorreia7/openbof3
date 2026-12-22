@@ -1,9 +1,9 @@
-#include <openbof3/modding/mod_runtime.hpp>
+#include <openbof/modding/mod_runtime.hpp>
 
 #include <utility>
 #include <vector>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 ModRuntime::ModRuntime(engine::sim::SimWorld& world, engine::sim::ModStateSnapshot initial)
     : world_(world), loader_(world), initial_(std::move(initial)) {}
@@ -70,4 +70,4 @@ Opt<engine::sim::LuauError> ModRuntime::take_rule_error() {
     return loader_.luau().take_rule_error();
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

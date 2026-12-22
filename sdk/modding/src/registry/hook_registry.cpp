@@ -1,11 +1,11 @@
 #include <engine/sim/events.hpp>
 #include <engine/sim/luau_host.hpp>
-#include <openbof3/modding/hook_registry.hpp>
+#include <openbof/modding/hook_registry.hpp>
 
 #include <algorithm>
 #include <utility>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 HookGuard::HookGuard(HookRegistry* registry, Str hook_name, Str handler_id) noexcept
     : registry_(registry), registry_alive_(registry != nullptr ? registry->alive_ : std::weak_ptr<bool>{}),
@@ -184,4 +184,4 @@ void HookRegistry::clear() {
     purge_channels();
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

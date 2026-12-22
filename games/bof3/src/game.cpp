@@ -4,9 +4,9 @@
 #include <bof3/session_controls.hpp>
 #include <bof3/types.hpp>
 #include <engine/sim/mod_profile.hpp>
-#include <openbof3/modding/mod_runtime.hpp>
-#include <openbof3/sdk/game_api.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/modding/mod_runtime.hpp>
+#include <openbof/sdk/game_api.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 #include "battle/battle_members.hpp"
 #include "sys/campaign_catalog.hpp"

@@ -1,9 +1,9 @@
-#include <openbof3/modding/prototype_registry.hpp>
+#include <openbof/modding/prototype_registry.hpp>
 
 #include <cmath>
 #include <toml++/toml.hpp>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 namespace {
 
 [[nodiscard]] Expected<PrototypeValue, Str> toml_node_to_value(const toml::node& node) {
@@ -152,4 +152,4 @@ Expected<usize, std::vector<ValidationIssue>> PrototypeRegistry::load_toml(StrVi
     return apply(std::move(document.batch));
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

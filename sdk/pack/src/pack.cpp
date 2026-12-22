@@ -1,7 +1,7 @@
 #include <foundation/io/name_table.hpp>
 #include <foundation/io/path.hpp>
 #include <foundation/io/vfs.hpp>
-#include <openbof3/sdk/pack.hpp>
+#include <openbof/sdk/pack.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace openbof3::sdk {
+namespace openbof::sdk {
 
 namespace {
 
@@ -649,4 +649,4 @@ wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>*
     return std::move(*aliased);
 }
 
-} // namespace openbof3::sdk
+} // namespace openbof::sdk

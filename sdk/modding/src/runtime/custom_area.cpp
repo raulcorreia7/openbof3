@@ -1,13 +1,13 @@
 #include <engine/sim/luau_host.hpp>
-#include <openbof3/modding/custom_area.hpp>
-#include <openbof3/modding/prototype_luau.hpp>
+#include <openbof/modding/custom_area.hpp>
+#include <openbof/modding/prototype_luau.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 namespace {
 
@@ -497,4 +497,4 @@ extract_custom_areas(const PrototypeRegistry& registry) {
     return extract_custom_areas(db);
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

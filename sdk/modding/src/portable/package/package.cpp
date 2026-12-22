@@ -1,9 +1,9 @@
-#include <openbof3/modding/package.hpp>
+#include <openbof/modding/package.hpp>
 
 #include <algorithm>
 #include <utility>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 namespace {
 
 namespace io = foundation::io;
@@ -115,4 +115,4 @@ Expected<ModPackage, ModLoadError> load_package_from_mount(const io::mount& sour
     return std::move(mounted->package);
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

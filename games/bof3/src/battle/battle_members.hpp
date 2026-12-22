@@ -3,8 +3,8 @@
 #include <bof3/battle_members.hpp>
 #include <bof3/types.hpp>
 #include <engine/core/strings.hpp>
-#include <openbof3/sdk/ecs.hpp>
-#include <openbof3/sdk/game_api.hpp>
+#include <openbof/sdk/ecs.hpp>
+#include <openbof/sdk/game_api.hpp>
 
 #include <cstddef>
 #include <utility>

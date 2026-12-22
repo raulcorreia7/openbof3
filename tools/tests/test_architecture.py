@@ -108,7 +108,7 @@ class ArchitectureTests(unittest.TestCase):
             ),
         }
         accepted = {
-            "sdk/modding/include/openbof3/modding/package_host.hpp": (
+            "sdk/modding/include/openbof/modding/package_host.hpp": (
                 "void load(const std::filesystem::path& path);"
             ),
             "engine/client/src/platform/platform.cpp": "SDL_Window *window;",
@@ -120,7 +120,7 @@ class ArchitectureTests(unittest.TestCase):
                 "using u32 = std::uint32_t;"
             ),
             "engine/core/include/engine/core/audio_synth.h": "uint32_t frames;",
-            "sdk/abi/include/openbof3/sdk/game_api.h": "uint32_t abi_version;",
+            "sdk/abi/include/openbof/sdk/game_api.h": "uint32_t abi_version;",
             "third_party/example/raw.cpp": "std::uint32_t value;",
             "engine/sample/src/note.cpp": (
                 '// std::uint32_t unchanged\nconst char *note = "std::int64_t size_t";'

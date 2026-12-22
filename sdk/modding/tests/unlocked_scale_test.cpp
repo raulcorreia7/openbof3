@@ -1,12 +1,12 @@
-#include <openbof3/modding/modding.hpp>
+#include <openbof/modding/modding.hpp>
 
 #include <doctest/doctest.h>
 #include <vector>
 
 namespace {
 
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 
 PackManifest must_manifest(StrView toml_src) {
     auto parsed = parse_pack_manifest(toml_src);

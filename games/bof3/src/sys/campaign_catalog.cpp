@@ -1,6 +1,6 @@
 #include "campaign_catalog.hpp"
 
-#include <openbof3/modding/prototype_luau.hpp>
+#include <openbof/modding/prototype_luau.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -11,12 +11,12 @@ namespace bof3 {
 namespace {
 
 using engine::sim::PrototypeRecord;
-using openbof3::sdk::modding::Prototype;
-using openbof3::sdk::modding::PrototypeBatch;
-using openbof3::sdk::modding::PrototypeFieldType;
-using openbof3::sdk::modding::PrototypeRegistry;
-using openbof3::sdk::modding::ValidationIssue;
-using openbof3::sdk::modding::ValidationSeverity;
+using openbof::sdk::modding::Prototype;
+using openbof::sdk::modding::PrototypeBatch;
+using openbof::sdk::modding::PrototypeFieldType;
+using openbof::sdk::modding::PrototypeRegistry;
+using openbof::sdk::modding::ValidationIssue;
+using openbof::sdk::modding::ValidationSeverity;
 
 constexpr StrView kMasterCategory = "master";
 constexpr StrView kDragonGeneCategory = "dragon_gene";
@@ -387,7 +387,7 @@ std::expected<void, CampaignCatalogIssues> seed_campaign_catalog(const engine::s
 
 usize merge_campaign_catalog(const PrototypeRegistry& prototypes, engine::sim::PrototypeDb& catalog) {
     engine::sim::PrototypeDb staged;
-    openbof3::sdk::modding::export_to_luau_db(prototypes, staged);
+    openbof::sdk::modding::export_to_luau_db(prototypes, staged);
     usize merged{};
     for (const StrView category : kCampaignCategories) {
         for (const Str& id : staged.ids(category)) {
@@ -424,7 +424,7 @@ std::expected<CampaignCatalog, CampaignCatalogIssues> import_campaign_catalog(co
 
 std::expected<CampaignCatalog, CampaignCatalogIssues> import_campaign_catalog(const PrototypeRegistry& prototypes) {
     engine::sim::PrototypeDb staged;
-    openbof3::sdk::modding::export_to_luau_db(prototypes, staged);
+    openbof::sdk::modding::export_to_luau_db(prototypes, staged);
     return import_campaign_catalog(staged);
 }
 

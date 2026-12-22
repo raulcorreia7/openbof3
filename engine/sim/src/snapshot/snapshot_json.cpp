@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <iomanip>
+#include <simdjson.h>
 #include <sstream>
 
 namespace engine::sim {
@@ -78,17 +79,17 @@ Str save_world_json(const entt::registry& registry, const DynamicPodStorage* dyn
 }
 
 bool load_world_json(entt::registry& registry, StrView json, DynamicPodStorage* dyn, ModSaveStore* mod_saves) {
-    constexpr StrView kKey = R"("payload_hex":")";
-    const usize start = json.find(kKey);
-    if (start == StrView::npos) return false;
-    const usize hex_begin = start + kKey.size();
-    const usize hex_end = json.find('"', hex_begin);
-    if (hex_end == StrView::npos) return false;
+    if (json.empty()) return false;
+    const simdjson::padded_string padded{json};
+    simdjson::dom::parser parser;
+    simdjson::dom::element root;
+    if (parser.parse(padded).get(root) != simdjson::SUCCESS) return false;
+
+    StrView hex;
+    if (root["payload_hex"].get_string().get(hex) != simdjson::SUCCESS) return false;
 
     std::vector<byte> raw;
-    if (!hex_to_bytes(json.substr(hex_begin, hex_end - hex_begin), raw)) {
-        return false;
-    }
+    if (!hex_to_bytes(hex, raw)) return false;
     return load_world_binary(registry, ByteSpan{raw.data(), raw.size()}, dyn, mod_saves);
 }
 

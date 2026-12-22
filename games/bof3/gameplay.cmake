@@ -114,6 +114,9 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/game_ops.hpp
 		include/bof3/party_ops.hpp
 		include/bof3/sound_ops.hpp
+		include/bof3/ui_panel_ops.hpp
+		include/bof3/state_mode_ops.hpp
+		include/bof3/actor_task_ops.hpp
 )
 
 install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets

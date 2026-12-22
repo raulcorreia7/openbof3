@@ -1,5 +1,5 @@
 #include <engine/sim/world.hpp>
-#include <openbof3/modding/mod_loader.hpp>
+#include <openbof/modding/mod_loader.hpp>
 
 #include <doctest/doctest.h>
 #include <string>
@@ -8,8 +8,8 @@
 
 namespace {
 
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 using namespace engine::sim;
 
 PackManifest must_manifest(StrView toml_src) {

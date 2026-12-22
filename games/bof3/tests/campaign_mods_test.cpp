@@ -1,7 +1,7 @@
 #include <bof3/types.hpp>
 #include <engine/sim/mod_options.hpp>
 #include <engine/sim/mod_profile.hpp>
-#include <openbof3/modding/mod_runtime.hpp>
+#include <openbof/modding/mod_runtime.hpp>
 
 #include "fixtures/control_pack.hpp"
 #include "sys/campaign_data.hpp"
@@ -21,7 +21,7 @@ namespace {
 
 using namespace bof3;
 using namespace engine::sim;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk::modding;
 
 constexpr std::string_view kBaseDependency = "[dependencies]\n\"bof3.base\" = \"0.1.0\"\n";
 

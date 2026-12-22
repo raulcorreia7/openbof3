@@ -1,11 +1,11 @@
 #include <foundation/host/directory_mount.hpp>
 #include <foundation/host/zip_mount.hpp>
 #include <foundation/paths/utf8.hpp>
-#include <openbof3/modding/package_host.hpp>
+#include <openbof/modding/package_host.hpp>
 
 #include <utility>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 namespace {
 
 Expected<std::shared_ptr<const foundation::io::mount>, ModLoadError> open_source(const std::filesystem::path& path,
@@ -61,4 +61,4 @@ Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem:
     return mount_package_from_path(path, limits).transform(take_package);
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

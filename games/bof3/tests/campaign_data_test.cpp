@@ -1,7 +1,7 @@
 #include <bof3/types.hpp>
-#include <openbof3/modding/mod_loader.hpp>
-#include <openbof3/modding/mod_runtime.hpp>
-#include <openbof3/sdk/pack.hpp>
+#include <openbof/modding/mod_loader.hpp>
+#include <openbof/modding/mod_runtime.hpp>
+#include <openbof/sdk/pack.hpp>
 
 #include "fixtures/control_pack.hpp"
 #include "sys/campaign_control.hpp"
@@ -24,9 +24,9 @@ namespace {
 
 using namespace bof3;
 using namespace engine::sim;
-using namespace openbof3::sdk::modding;
-using openbof3::sdk::PackPlan;
-using openbof3::sdk::PlannedPack;
+using namespace openbof::sdk::modding;
+using openbof::sdk::PackPlan;
+using openbof::sdk::PlannedPack;
 
 using namespace fixtures::control;
 

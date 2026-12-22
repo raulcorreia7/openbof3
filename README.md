@@ -7,11 +7,11 @@ A C++23 game engine, public SDK and in-progress Breath of Fire III port built on
 
 ## Start without a disc
 
-Run `make sandbox` for the graphical example. Steer with the arrow keys or WASD, collect all six beacons and press Confirm to reset. Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/include/openbof3/sdk/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the campaign or graphics dependencies, run `make test PRESET=linux-sdk`.
+Run `make sandbox` for the graphical example. Steer with the arrow keys or WASD, collect all six beacons and press Confirm to reset. Run `make sdk` for a relocatable Linux headless host and Game SDK in `build/sdk`. The [SDK guide](sdk/include/openbof/sdk/README.md) shows how to build a standalone C or C++ module, embed the engine or reuse gameplay rules. For the engine, SDK and example without the campaign or graphics dependencies, run `make test PRESET=linux-sdk`.
 
-Run `make gameplay` for two independent C++23 libraries. Link [OpenBOF::Gameplay](sdk/include/openbof3/sdk/README.md#standalone-gameplay-rules) for stats, combat and field rules. Link [OpenBOF::Video](sdk/include/openbof3/sdk/README.md#drawing-without-a-host) to draw legacy primitives into RGBA memory. This target uses CMake, Ninja, a C++23 compiler and cppcheck. It installs the libraries, builds an external consumer, tests the drawing surface and runs both benchmarks.
+Run `make gameplay` for two independent C++23 libraries. Link [OpenBOF::Gameplay](sdk/include/openbof/sdk/README.md#standalone-gameplay-rules) for stats, combat and field rules. Link [OpenBOF::Video](sdk/include/openbof/sdk/README.md#drawing-without-a-host) to draw legacy primitives into RGBA memory. This target uses CMake, Ninja, a C++23 compiler and cppcheck. It installs the libraries, builds an external consumer, tests the drawing surface and runs both benchmarks.
 
-The [portable plugin examples](sdk/include/openbof3/sdk/README.md#input-drawing-and-state) run with the two installed C headers. The graphical package includes both compiled modules and their source. Try the paddle match with `bin/openbof --standalone --game ./lib/libexternal_game_cpp.so` from the extracted directory.
+The [portable plugin examples](sdk/include/openbof/sdk/README.md#input-drawing-and-state) run with the two installed C headers. The graphical package includes both compiled modules and their source. Try the paddle match with `bin/openbof --standalone --game ./lib/libexternal_game_cpp.so` from the extracted directory.
 
 ## Play on Linux
 
@@ -142,17 +142,17 @@ make test PRESET=linux-sdl-gpu JOBS=4
 
 ## Architecture
 
-| Layer              | Directory                                                                  | Responsibility                                                                                                                                                        |
-| ------------------ | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Foundation         | `engine/foundation/`                                                       | Portable types, virtual VFS mounts, zip/PK4 reader, host filesystem                                                                                                   |
-| Engine Core        | `engine/core/`                                                             | 5-tier virtual arenas, TLSF pool, 4-tier UTF-8 strings, RNG hub, job system, async VFS, format adapters (PNG/QOI/KTX2/glTF/WebM (AV1+Opus)/TOML/JSON/CSV/Markdown)    |
-| Engine Sim         | `engine/sim/`                                                              | EnTT `v4.0.0` ECS world, `RelationStore`, `PhaseScheduler`, `RulePipeline`, `GameHost` for C++ module reload, `LuauHost` for scripts, deterministic 3D `PhysicsWorld` |
-| Engine RHI & Slang | `engine/rhi/`, `engine/slang/`                                             | SDL GPU with shaderc SPIR-V, offscreen readback and swapchain output. The null backend serves headless tests.                                                         |
-| Engine Client      | `engine/client/`                                                           | `FrameGraph`, 120+ fps interpolation, lock-free SPSC 3D audio (`HWY_DYNAMIC_DISPATCH` SIMD + `SDL_AudioStream`), Flexbox UI + 13-language HarfBuzz/FreeType shaping   |
-| Interactive host   | `engine/hosts/client/`                                                     | `openbof3_client` loads the game and optional adapter, presents frames and plays audio                                                                                |
-| Headless Host      | `engine/hosts/headless/`                                                   | 100% SDL-free `openbof3_headless` runner for CI, servers, and Total Conversions                                                                                       |
-| Public SDK         | [`sdk/include/openbof3/sdk/README.md`](sdk/include/openbof3/sdk/README.md) | C ABI (`EngineServices` / `GameModuleApi`), C++23 SDK headers, `pack.toml` resolver, and optional `sdk/content/` codecs                                               |
-| Games              | `games/sandbox/`, `games/bof3/`, `games/bof3/legacy/`                      | Standalone non-BOF3 Total Conversion proof (`games/sandbox/`), campaign (`game.so` and `game_session.so`), and native comparison module (`game_legacy.so`)            |
+| Layer              | Directory                                                                | Responsibility                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Foundation         | `engine/foundation/`                                                     | Portable types, virtual VFS mounts, zip/PK4 reader, host filesystem                                                                                                   |
+| Engine Core        | `engine/core/`                                                           | 5-tier virtual arenas, TLSF pool, 4-tier UTF-8 strings, RNG hub, job system, async VFS, format adapters (PNG/QOI/KTX2/glTF/WebM (AV1+Opus)/TOML/JSON/CSV/Markdown)    |
+| Engine Sim         | `engine/sim/`                                                            | EnTT `v4.0.0` ECS world, `RelationStore`, `PhaseScheduler`, `RulePipeline`, `GameHost` for C++ module reload, `LuauHost` for scripts, deterministic 3D `PhysicsWorld` |
+| Engine RHI & Slang | `engine/rhi/`, `engine/slang/`                                           | SDL GPU with shaderc SPIR-V, offscreen readback and swapchain output. The null backend serves headless tests.                                                         |
+| Engine Client      | `engine/client/`                                                         | `FrameGraph`, 120+ fps interpolation, lock-free SPSC 3D audio (`HWY_DYNAMIC_DISPATCH` SIMD + `SDL_AudioStream`), Flexbox UI + 13-language HarfBuzz/FreeType shaping   |
+| Interactive host   | `engine/hosts/client/`                                                   | `openbof3_client` loads the game and optional adapter, presents frames and plays audio                                                                                |
+| Headless Host      | `engine/hosts/headless/`                                                 | 100% SDL-free `openbof3_headless` runner for CI, servers, and Total Conversions                                                                                       |
+| Public SDK         | [`sdk/include/openbof/sdk/README.md`](sdk/include/openbof/sdk/README.md) | C ABI (`EngineServices` / `GameModuleApi`), C++23 SDK headers, `pack.toml` resolver, and optional `sdk/content/` codecs                                               |
+| Games              | `games/sandbox/`, `games/bof3/`, `games/bof3/legacy/`                    | Standalone non-BOF3 Total Conversion proof (`games/sandbox/`), campaign (`game.so` and `game_session.so`), and native comparison module (`game_legacy.so`)            |
 
 ## Documentation
 
