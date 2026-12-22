@@ -1,0 +1,134 @@
+#pragma once
+
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
+
+namespace rhi {
+
+using namespace core;
+using core::Str;
+using core::StrID;
+using core::StrView;
+
+struct BufferTag {};
+struct TextureTag {};
+struct PipelineTag {};
+struct SamplerTag {};
+struct CommandListTag {};
+
+using BufferHandle = Handle<BufferTag>;
+using TextureHandle = Handle<TextureTag>;
+using PipelineHandle = Handle<PipelineTag>;
+using SamplerHandle = Handle<SamplerTag>;
+using CommandListHandle = Handle<CommandListTag>;
+
+enum class RHIBackendKind : u8 {
+    Null = 0,
+    SDLGPU,
+    Vulkan,
+    Dx12,
+    WebGL2,
+};
+
+enum class ResourceState : u8 {
+    Undefined = 0,
+    Common,
+    RenderTarget,
+    DepthWrite,
+    ShaderResource,
+    UnorderedAccess,
+    CopySrc,
+    CopyDst,
+    Present,
+};
+
+enum class TextureFormat : u8 {
+    RGBA8Unorm = 0,
+    RGBA16Float,
+    RGB10A2Unorm,
+    D32Float,
+    R32Uint,
+    BGRA8Unorm,
+    R8Unorm,
+};
+
+enum class SwapchainComposition : u8 {
+    SDR = 0,
+    SDRLinear,
+    HDRExtendedLinear,
+    HDR10ST2084,
+};
+
+enum class PresentMode : u8 {
+    VSync = 0,
+    Immediate,
+    Mailbox,
+};
+
+enum class IndexFormat : u8 {
+    Uint16 = 0,
+    Uint32 = 1,
+};
+
+enum class BufferUsage : u8 {
+    Vertex = 0,
+    Index,
+    Uniform,
+};
+
+enum class VertexFormat : u8 {
+    Float2 = 0,
+    Float3,
+    Float4,
+};
+
+enum class BlendState : u8 {
+    Alpha = 0,
+    Additive = 1,
+    Subtractive = 2,
+    QuarterAdditive = 3,
+};
+
+struct ScissorRect {
+    i32 x = 0;
+    i32 y = 0;
+    u32 width = 0;
+    u32 height = 0;
+};
+
+struct Viewport {
+    f32 x = 0.0f;
+    f32 y = 0.0f;
+    f32 width = 0.0f;
+    f32 height = 0.0f;
+    f32 min_depth = 0.0f;
+    f32 max_depth = 1.0f;
+};
+
+struct DeviceCapabilities {
+    u32 max_fragment_samplers = 0;
+    u32 max_vertex_uniform_slots = 0;
+    u32 max_fragment_uniform_slots = 0;
+    u32 max_uniform_slot_bytes = 0;
+    bool supports_instanced_draw = false;
+    bool supports_negative_vertex_offset = false;
+    bool supports_r8_textures = false;
+};
+
+struct FrameStats {
+    u32 pass_count = 0;
+    u32 draw_calls = 0;
+    u32 dispatch_calls = 0;
+    u32 barrier_count = 0;
+    u64 frame_hash = 0;
+};
+
+struct UploadStats {
+    u64 buffer_uploads = 0;
+    u64 texture_uploads = 0;
+    u64 uploads_skipped_dedup = 0;
+    u64 staging_submits = 0;
+    u64 bytes_uploaded = 0;
+};
+
+} // namespace rhi
