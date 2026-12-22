@@ -27,6 +27,8 @@ Command parse_command(const Str& line) {
                                                        {"reload", InputKeyReload},
                                                        {"module", InputKeyReloadGame},
                                                        {"mods", InputKeyMods},
+                                                       {"dev_overlay", InputKeyDevOverlay},
+                                                       {"dev_console", InputKeyDevConsole},
                                                        {"rewind", InputKeyRewind},
                                                        {"aux_north", InputKeyAuxNorth},
                                                        {"action", InputKeyAction},
@@ -42,7 +44,16 @@ Command parse_command(const Str& line) {
     Command cmd;
     Str key;
     std::istringstream input(line);
-    if (!(input >> key >> cmd.frames) || !cmd.frames || cmd.frames > 36000) {
+    if (!(input >> key)) {
+        throw std::invalid_argument("expected KEY FRAMES [PNG]");
+    }
+    if (key == "dev") {
+        std::getline(input >> std::ws, cmd.dev_command);
+        if (cmd.dev_command.empty()) cmd.dev_command = "help";
+        cmd.frames = 0u;
+        return cmd;
+    }
+    if (!(input >> cmd.frames) || !cmd.frames || cmd.frames > 36000) {
         throw std::invalid_argument("expected KEY FRAMES [PNG]");
     }
     std::getline(input >> std::ws, cmd.capture);

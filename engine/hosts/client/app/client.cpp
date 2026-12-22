@@ -77,11 +77,30 @@ void Client::configure_bridge_and_perf() {
     perf_cfg.deterministic_mode = options.offscreen;
     perf_cfg.vanilla_mode = options.vanilla;
     bridge.perf = perf_cfg.effective();
-    if (bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode) {
+    if ((bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode) || options.dev_mode) {
         for (const auto& path : options.mods) {
             auto watcher = engine::client::make_polling_file_watcher(100u);
             if (watcher->watch_directory(path)) mod_watchers.push_back(std::move(watcher));
         }
+    }
+    if (options.dev_mode) {
+        DevOverlayContext ctx{};
+        ctx.world = &world;
+        ctx.assets = &assets;
+        ctx.host = &host;
+        ctx.renderer = &renderer;
+        ctx.game_path = options.game;
+        ctx.shader_dir = options.shader_dir;
+        ctx.paused = &paused;
+        ctx.request_quit = &bridge.request_quit;
+        ctx.before_game_reload = [this] {
+            reclaim_overlays();
+            mod_overlay.invalidate();
+            late_input.clear();
+        };
+        ctx.trigger_mod_reload = [this] { dev_mod_reload_pending = true; };
+        ctx.request_step_frames = [this](u32 count) { pending_dev_steps = count; };
+        dev_overlay.initialize(std::move(ctx), options.asset_dirs, options.shader_dir);
     }
 }
 
@@ -118,7 +137,8 @@ void Client::open() {
         throw std::runtime_error("window creation failed");
     load_input_bindings();
     if (!renderer.open(options.offscreen ? nullptr : window.native_window(),
-                       options.font.empty() ? nullptr : options.font.c_str(), options.filter))
+                       options.font.empty() ? nullptr : options.font.c_str(), options.filter,
+                       options.shader_dir.empty() ? nullptr : options.shader_dir.c_str()))
         throw std::runtime_error("graphics initialization failed");
     if (!options.core.empty()) {
         retro.emplace().open(options.core, options.disc, options.profile);
@@ -187,10 +207,13 @@ void Client::handle_host_commands(Command& cmd) {
     const bool reloadable =
         module ? (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) != 0 : bridge.frame.reload_safe;
     if ((cmd.input.pressed_mask & InputKeyReloadGame) && reloadable) {
+        reclaim_overlays();
         mod_overlay.invalidate();
         late_input.clear();
         cmd.input = {};
-        if (!host.reload_dynamic(options.game)) {
+        const bool ok = host.reload_dynamic(options.game);
+        if (options.dev_mode) dev_overlay.note_game_reload(ok, ok ? "F5 reload" : "reload rejected");
+        if (!ok) {
             if (!host.is_loaded()) throw std::runtime_error("game module reload failed");
             std::cerr << "Reload rejected. Continuing with the previous game module.\n";
         }
@@ -206,19 +229,35 @@ void Client::handle_host_commands(Command& cmd) {
 void Client::present_frame_with_overlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg) {
     if (extract_game && !retro && !media.playing_movie()) host.render_extract(bridge.present_alpha);
     if (take_screenshot) screenshot();
-    draw_mod_overlay();
-    if (!renderer.draw(bridge.frame, bridge.width, bridge.height,
-                       cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
+    draw_overlays();
+    if (!renderer.draw(bridge.frame, bridge.width, bridge.height, cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
         throw std::runtime_error(error_msg);
+}
+
+void Client::present_single_frame(const Command& cmd, bool last, bool snapshot, Clock::time_point frame_start) {
+    if (snapshot && last) screenshot();
+    if (options.dev_mode) {
+        const f64 ms = std::chrono::duration<f64, std::milli>(Clock::now() - frame_start).count();
+        dev_overlay.record_frame(ms, 1u, bridge.frame);
+    }
+    draw_overlays();
+    const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;
+    if (!renderer.draw(bridge.frame, bridge.width, bridge.height, capture_path))
+        throw std::runtime_error("GPU draw or capture failed");
+    ENGINE_PROFILE_FRAME_MARK();
 }
 
 void Client::run_single_frame(Command& cmd, bool last, bool fast, bool snapshot) {
     ENGINE_PROFILE_ZONE_NAMED("client_frame");
-    const bool present = should_present_frame(options.capture_only, options.offscreen, retro.has_value(), last,
-                                              cmd.capture);
+    const auto frame_start = Clock::now();
+    const bool present =
+        should_present_frame(options.capture_only, options.offscreen, retro.has_value(), last, cmd.capture);
     const bool extract = present || (snapshot && last);
-    mod_overlay.reclaim(bridge.frame);
-    if (cmd.input.pressed_mask & InputKeyReload) mod_overlay.invalidate();
+    reclaim_overlays();
+    if (cmd.input.pressed_mask & InputKeyReload) {
+        mod_overlay.invalidate();
+        if (options.dev_mode) dev_overlay.note_mod_reload();
+    }
     if (media.should_skip(cmd.input)) {
         media.skip_movie();
         cmd.input = {};
@@ -229,13 +268,11 @@ void Client::run_single_frame(Command& cmd, bool last, bool fast, bool snapshot)
     cmd.input.pressed_mask = 0;
     // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
     if (bridge.request_quit || !extract) return;
-    if (snapshot && last) screenshot();
-    if (!present) return;
-    draw_mod_overlay();
-    const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;
-    if (!renderer.draw(bridge.frame, bridge.width, bridge.height, capture_path))
-        throw std::runtime_error("GPU draw or capture failed");
-    ENGINE_PROFILE_FRAME_MARK();
+    if (!present) {
+        if (snapshot && last) screenshot();
+        return;
+    }
+    present_single_frame(cmd, last, snapshot, frame_start);
 }
 
 void Client::run_command_frames(Command& cmd, bool fast, bool snapshot) {
@@ -245,8 +282,40 @@ void Client::run_command_frames(Command& cmd, bool fast, bool snapshot) {
     }
 }
 
+void Client::handle_dev_command(Command& cmd) {
+    if (!options.dev_mode) {
+        std::cerr << "DEV command ignored (start with --dev-mode)\n";
+        present_frame_with_overlay(cmd, true, false, "frame presentation failed");
+        return;
+    }
+    const Str result = dev_overlay.execute_command(cmd.dev_command);
+    if (!result.empty()) std::cerr << "DEV " << result << '\n';
+    if (dev_mod_reload_pending) {
+        dev_mod_reload_pending = false;
+        cmd = {};
+        cmd.input.pressed_mask = InputKeyReload;
+        cmd.frames = 1u;
+        run_command_frames(cmd, false, false);
+        return;
+    }
+    if (pending_dev_steps > 0u) {
+        const u32 count = pending_dev_steps;
+        pending_dev_steps = 0u;
+        cmd = {};
+        cmd.frames = count;
+        run_command_frames(cmd, false, false);
+        return;
+    }
+    present_frame_with_overlay(cmd, true, false, "dev command presentation failed");
+}
+
 void Client::step(Command cmd) {
-    mod_overlay.reclaim(bridge.frame);
+    reclaim_overlays();
+    if (!cmd.dev_command.empty()) {
+        handle_dev_command(cmd);
+        return;
+    }
+    if (options.dev_mode) dev_overlay.consume_input(cmd.input);
     handle_host_commands(cmd);
     if (mod_overlay.consume(cmd.input, world.registry().ctx().find<ModOptions>())) {
         present_frame_with_overlay(cmd, true, false, "mod overlay presentation failed");
@@ -326,12 +395,14 @@ void Client::print_frame() const {
               << " playing_movie=" << media.playing_movie() << " movie=" << media.movie_frames()
               << " active_media=" << media.active_selection() << " score=" << f.background_music.value_or(0)
               << " cues=" << f.audio_triggers.size() << " reloads=" << f.reload_count
-              << " generation=" << host.reload_generation() << " share=" << shares << " banner=" << banner << '\n'
-              << std::flush;
+              << " generation=" << host.reload_generation() << " share=" << shares;
+    if (options.dev_mode) std::cout << " dev_reloads=" << dev_overlay.total_reloads();
+    std::cout << " banner=" << banner << '\n' << std::flush;
 }
 
 void Client::close() {
-    mod_overlay.reclaim(bridge.frame);
+    reclaim_overlays();
+    dev_overlay.shutdown();
     host.unload();
     if (auto* saved = world.registry().ctx().find<ModStateSnapshot>(); saved && !mod_overlay.save_blobs(saved->saves))
         throw std::runtime_error("Could not save mod data. Check the profile and concurrent edits.");
@@ -366,15 +437,45 @@ void Client::handle_rebinding() {
     late_input.clear();
 }
 
+void Client::sync_dev_console_input() {
+    const bool open = dev_overlay.console_open();
+    if (open != dev_console_was_open) {
+        dev_console_was_open = open;
+        window.set_text_input_enabled(open);
+        (void)window.take_text_input();
+        (void)window.drain_pressed_scancodes();
+        return;
+    }
+    if (!open) return;
+    const Str text = window.take_text_input();
+    const auto scancodes = window.drain_pressed_scancodes();
+    dev_overlay.handle_text_and_keys(text, scancodes);
+}
+
 void Client::poll_live_input(bool mod_live_reload, u32& suppressed) {
     const bool rebinding = bridge.rebind_action_bit != 0u;
     if (rebinding || !window.has_focus()) late_input.clear();
     suppressed &= window.input_mask();
     if (rebinding) suppressed |= window.input_mask() | window.pressed_mask();
-    const Vec2 stick = rebinding ? Vec2{} : window.analog_move();
-    const u32 live_held = window.input_mask() & ~suppressed;
+    const bool console_capturing = options.dev_mode && dev_overlay.console_open();
+    const Vec2 stick = (rebinding || console_capturing) ? Vec2{} : window.analog_move();
+    u32 live_held = window.input_mask() & ~suppressed;
     u32 live_pressed = window.pressed_mask() & ~suppressed;
-    if (mod_live_reload) {
+    if (options.dev_mode) {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+        dev_overlay.poll_watchers(ms > 0 ? static_cast<u64>(ms) : 0u);
+        sync_dev_console_input();
+        if (dev_overlay.console_open()) {
+            constexpr u32 kDevKeys = InputKeyDevOverlay | InputKeyDevConsole;
+            live_held &= kDevKeys;
+            live_pressed &= kDevKeys;
+        }
+        if (dev_mod_reload_pending) {
+            dev_mod_reload_pending = false;
+            live_pressed |= InputKeyReload;
+        }
+    }
+    if (mod_live_reload || options.dev_mode) {
         for (auto& watcher : mod_watchers) {
             if (!watcher->poll_changes().empty()) live_pressed |= InputKeyReload;
         }
@@ -388,12 +489,12 @@ void Client::present_decoupled_frame(FixedTimestepClock& fixed_clock, f64 elapse
     bridge.present_alpha = res.alpha;
     if (res.sim_ticks > 0u) {
         const auto latched = late_input.latch(true, {});
-        step({latched, res.sim_ticks, {}});
+        step({latched, res.sim_ticks, {}, {}});
         return;
     }
-    mod_overlay.reclaim(bridge.frame);
+    reclaim_overlays();
     if (!media.playing_movie()) host.render_extract(bridge.present_alpha);
-    draw_mod_overlay();
+    draw_overlays();
     if (!renderer.draw(bridge.frame, bridge.width, bridge.height, nullptr)) {
         throw std::runtime_error("GPU draw failed");
     }
@@ -421,7 +522,7 @@ void Client::step_paced_frame(FrameSchedule& schedule, FrameSchedule& present_sc
     const auto ticks = schedule.advance(Clock::now());
     if (ticks) {
         const auto latched = late_input.latch(true, {});
-        step({latched, ticks, {}});
+        step({latched, ticks, {}, {}});
     }
     if (schedule.sleep_duration(Clock::now()).count() > 0) {
         std::this_thread::sleep_until(schedule.deadline());
@@ -472,14 +573,23 @@ void Client::run() {
     }
 }
 
-void Client::draw_mod_overlay() {
-    if (!mod_overlay.is_open()) return;
-    auto* mod_options = world.registry().ctx().find<ModOptions>();
-    if (!mod_options) {
-        mod_overlay.sync(nullptr);
-        return;
+void Client::reclaim_overlays() noexcept {
+    dev_overlay.reclaim(bridge.frame);
+    mod_overlay.reclaim(bridge.frame);
+}
+
+void Client::draw_overlays() {
+    if (mod_overlay.is_open()) {
+        auto* mod_options = world.registry().ctx().find<ModOptions>();
+        if (!mod_options) {
+            mod_overlay.sync(nullptr);
+        } else {
+            mod_overlay.draw(bridge.frame, *mod_options, bridge.width, bridge.height);
+        }
     }
-    mod_overlay.draw(bridge.frame, *mod_options, bridge.width, bridge.height);
+    if (options.dev_mode) {
+        dev_overlay.draw(bridge.frame, bridge.width, bridge.height);
+    }
 }
 
 void Client::reset_input_bindings() {

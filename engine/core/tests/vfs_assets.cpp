@@ -392,4 +392,61 @@ TEST_CASE("vfs_assets: async_vfs_aliases_provenance_and_override_isolation") {
     CHECK(read_sync("assets/sprites/a.png") == "CANON");
 }
 
+TEST_CASE("vfs_assets: asset_store_invalidate_path_and_all") {
+    JobSystem jobs{2};
+    AsyncVfs vfs{jobs};
+    auto mount = std::make_shared<MutableMemoryMount>();
+    mount->set("textures/hero.png", to_bytes("hero_v1"));
+    mount->set("textures/enemy.png", to_bytes("enemy_v1"));
+    mount->set("data/my_hero.png", to_bytes("other_v1"));
+    vfs.add_mount(mount, 0);
+
+    AssetStore store{vfs};
+    const AssetHandle h_hero = store.request("hero"_id, "textures/hero.png", kFormatUtf8);
+    const AssetHandle h_enemy = store.request("enemy"_id, "textures/enemy.png", kFormatUtf8);
+    const AssetHandle h_other = store.request("other"_id, "data/my_hero.png", kFormatUtf8);
+    REQUIRE(store.wait(h_hero));
+    REQUIRE(store.wait(h_enemy));
+    REQUIRE(store.wait(h_other));
+    CHECK(store.invalidation_count() == 0u);
+    CHECK(store.dispatch_count() == 3u);
+
+    mount->set("textures/hero.png", to_bytes("hero_v2"));
+    mount->set("data/my_hero.png", to_bytes("other_v2"));
+
+    // Path-boundary suffix match reloads textures/hero.png without touching data/my_hero.png or textures/enemy.png.
+    CHECK(store.invalidate_path("hero.png") == 1u);
+    CHECK(store.invalidation_count() == 1u);
+    CHECK(store.dispatch_count() == 4u);
+    REQUIRE(store.wait(h_hero));
+    CHECK(store.get(h_hero)->text == "hero_v2");
+    CHECK(store.get(h_other)->text == "other_v1");
+
+    // Full host watch path ending with the VFS path also matches.
+    mount->set("textures/hero.png", to_bytes("hero_v3"));
+    CHECK(store.invalidate_path("/watch/root/textures/hero.png") == 1u);
+    CHECK(store.invalidation_count() == 2u);
+    REQUIRE(store.wait(h_hero));
+    CHECK(store.get(h_hero)->text == "hero_v3");
+
+    // Non-matching path leaves invalidation count unchanged.
+    CHECK(store.invalidate_path("missing/file.png") == 0u);
+    CHECK(store.invalidation_count() == 2u);
+
+    // invalidate_all reloads every resident asset.
+    mount->set("textures/enemy.png", to_bytes("enemy_v2"));
+    CHECK(store.invalidate_all() == 3u);
+    CHECK(store.invalidation_count() == 5u);
+    REQUIRE(store.wait(h_hero));
+    REQUIRE(store.wait(h_enemy));
+    REQUIRE(store.wait(h_other));
+    CHECK(store.get(h_enemy)->text == "enemy_v2");
+    CHECK(store.get(h_other)->text == "other_v2");
+
+    store.release(h_hero);
+    store.release(h_enemy);
+    store.release(h_other);
+    CHECK(store.resident_count() == 0u);
+}
+
 } // namespace
