@@ -177,6 +177,8 @@ struct UiDrawQuad {
     Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
     u32 layer = 0u;
     u32 texture_slot = 0u;
+    Vec2 uv_min{0.0f, 0.0f};
+    Vec2 uv_max{1.0f, 1.0f};
 };
 
 class ArenaUiDrawList {

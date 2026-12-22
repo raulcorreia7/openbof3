@@ -9,6 +9,9 @@ add_library(engine_client STATIC
 	src/audio/sdl_stream.cpp
 	src/audio/audio_simd.cpp
 	src/ui/ui.cpp
+	src/ui/ui_markdown.cpp
+	src/ui/ui_texture_bank.cpp
+	src/ui/ui_document.cpp
 	src/ui/text_shaper.cpp
 	src/diagnostics/crash_share.cpp
 	src/dev/dev_inspector.cpp
@@ -34,6 +37,9 @@ target_sources(engine_client PUBLIC
 		include/engine/client/platform.hpp
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
+		include/engine/client/ui_markdown.hpp
+		include/engine/client/ui_texture_bank.hpp
+		include/engine/client/ui_document.hpp
 		include/engine/client/crash_share.hpp
 		include/engine/client/dev_inspector.hpp
 		include/engine/client/dev_console.hpp
@@ -53,6 +59,8 @@ target_link_libraries(engine_client
 		foundation::paths
 		foundation::host
 		tomlplusplus::tomlplusplus
+		md4c::client
+		ankerl::unordered_dense
 		PkgConfig::ENGINE_HARFBUZZ
 		PkgConfig::ENGINE_FREETYPE
 )
@@ -124,7 +132,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	set(client_test_names interpolation ui crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names interpolation ui ui_markdown ui_texture_bank ui_document crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)
