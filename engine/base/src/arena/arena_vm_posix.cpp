@@ -16,8 +16,9 @@ void AlignedFree(void* ptr) noexcept {
 }
 
 usize VmPageSize() noexcept {
+    constexpr usize kDefaultPosixPageBytes = usize{4} * kBytesPerKiB;
     const long page = ::sysconf(_SC_PAGESIZE);
-    return page > 0 ? static_cast<usize>(page) : usize{4096};
+    return page > 0 ? static_cast<usize>(page) : kDefaultPosixPageBytes;
 }
 
 void* VmReserve(usize size) noexcept {

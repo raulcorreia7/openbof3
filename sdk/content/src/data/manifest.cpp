@@ -64,8 +64,25 @@ std::string Text(object record, std::string_view key, usize max_bytes) {
     return std::string(raw);
 }
 
+constexpr usize kMaxIdBytes = 32;
+constexpr usize kHexColorDigits = 6;
+constexpr int kHexBase = 16;
+constexpr usize kMaxTitleBytes = 40;
+constexpr usize kMaxTaglineBytes = 90;
+constexpr usize kMaxShortNameBytes = 28;
+constexpr usize kMaxChoiceBytes = 52;
+constexpr usize kMaxParagraphBytes = 220;
+constexpr i32 kMinCampaignMaxHp = 10;
+constexpr i32 kMaxCampaignMaxHp = 500;
+constexpr i32 kMaxCampaignStat = 200;
+constexpr usize kMinChapters = 3;
+constexpr usize kMaxChapters = 12;
+constexpr i32 kMaxChapterHp = 2000;
+constexpr i32 kMaxChapterPower = 100;
+constexpr i32 kMaxChapterPrice = 100;
+
 std::string Identifier(object root) {
-    auto id = Text(root, "id", 32);
+    auto id = Text(root, "id", kMaxIdBytes);
     if (id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-") != std::string::npos) {
         Invalid("id", "must match [a-z0-9-]{1,32}");
     }
@@ -82,10 +99,10 @@ i32 Integer(object record, std::string_view key, i32 minimum, i32 maximum) {
 
 u32 Color(element value, std::string_view field) {
     std::string_view raw;
-    if (value.get_string().get(raw) || raw.size() != 6) Invalid(field, "expected six hexadecimal digits");
+    if (value.get_string().get(raw) || raw.size() != kHexColorDigits) Invalid(field, "expected six hexadecimal digits");
     u32 result;
     const auto* const end = raw.begin() + raw.size();
-    const auto parsed = std::from_chars(raw.begin(), end, result, 16);
+    const auto parsed = std::from_chars(raw.begin(), end, result, kHexBase);
     if (parsed.ec != std::errc{} || parsed.ptr != end) Invalid(field, "expected six hexadecimal digits");
     return result;
 }
@@ -107,16 +124,16 @@ Campaign ParseCampaign(std::string_view json) {
                                 "palette", "max_hp", "attack", "heal", "chapters"});
     Campaign campaign;
     campaign.id = Identifier(root);
-    campaign.title = Text(root, "title", 40);
-    campaign.tagline = Text(root, "tagline", 90);
-    campaign.hero = Text(root, "hero", 28);
-    campaign.ability = Text(root, "ability", 28);
-    campaign.item = Text(root, "item", 28);
-    campaign.ending_a = Text(root, "ending_a", 220);
-    campaign.ending_b = Text(root, "ending_b", 220);
-    campaign.max_hp = Integer(root, "max_hp", 10, 500);
-    campaign.attack = Integer(root, "attack", 1, 200);
-    campaign.heal = Integer(root, "heal", 1, 200);
+    campaign.title = Text(root, "title", kMaxTitleBytes);
+    campaign.tagline = Text(root, "tagline", kMaxTaglineBytes);
+    campaign.hero = Text(root, "hero", kMaxShortNameBytes);
+    campaign.ability = Text(root, "ability", kMaxShortNameBytes);
+    campaign.item = Text(root, "item", kMaxShortNameBytes);
+    campaign.ending_a = Text(root, "ending_a", kMaxParagraphBytes);
+    campaign.ending_b = Text(root, "ending_b", kMaxParagraphBytes);
+    campaign.max_hp = Integer(root, "max_hp", kMinCampaignMaxHp, kMaxCampaignMaxHp);
+    campaign.attack = Integer(root, "attack", 1, kMaxCampaignStat);
+    campaign.heal = Integer(root, "heal", 1, kMaxCampaignStat);
 
     array palette;
     if (root["palette"].get_array().get(palette) || palette.size() != campaign.palette.size())
@@ -130,21 +147,21 @@ Campaign ParseCampaign(std::string_view json) {
     }
 
     array chapters;
-    if (root["chapters"].get_array().get(chapters) || chapters.size() < 3 || chapters.size() > 12)
+    if (root["chapters"].get_array().get(chapters) || chapters.size() < kMinChapters || chapters.size() > kMaxChapters)
         Invalid("chapters", "expected an array of 3 to 12 chapters");
     campaign.chapters.reserve(chapters.size());
     for (const auto chapter : chapters) {
         const auto row = Fields(chapter, "chapters[" + std::to_string(campaign.chapters.size()) + "]",
                                 {"place", "intro", "foe", "choice_a", "choice_b", "outro", "hp", "power", "price"});
-        campaign.chapters.push_back(Chapter{.place = Text(row, "place", 28),
-                                            .intro = Text(row, "intro", 220),
-                                            .foe = Text(row, "foe", 28),
-                                            .choice_a = Text(row, "choice_a", 52),
-                                            .choice_b = Text(row, "choice_b", 52),
-                                            .outro = Text(row, "outro", 220),
-                                            .hp = Integer(row, "hp", 1, 2000),
-                                            .power = Integer(row, "power", 1, 100),
-                                            .price = Integer(row, "price", 1, 100)});
+        campaign.chapters.push_back(Chapter{.place = Text(row, "place", kMaxShortNameBytes),
+                                            .intro = Text(row, "intro", kMaxParagraphBytes),
+                                            .foe = Text(row, "foe", kMaxShortNameBytes),
+                                            .choice_a = Text(row, "choice_a", kMaxChoiceBytes),
+                                            .choice_b = Text(row, "choice_b", kMaxChoiceBytes),
+                                            .outro = Text(row, "outro", kMaxParagraphBytes),
+                                            .hp = Integer(row, "hp", 1, kMaxChapterHp),
+                                            .power = Integer(row, "power", 1, kMaxChapterPower),
+                                            .price = Integer(row, "price", 1, kMaxChapterPrice)});
     }
     return campaign;
 }

@@ -228,9 +228,10 @@ private:
         }
     }
 
+    static constexpr usize kRecentChannelCacheSize = 8;
     // Dense storage preserves insertion order because channels live until the queue is destroyed.
     ankerl::unordered_dense::map<std::type_index, std::unique_ptr<IChannel>> m_channels;
-    std::array<Lookup, 8> m_recent{};
+    std::array<Lookup, kRecentChannelCacheSize> m_recent{};
     // Monotonic IDs keep the lookup table sorted without work during publication.
     std::vector<Owner> m_owners;
     std::shared_ptr<EventQueue*> m_lifetime = std::make_shared<EventQueue*>(this);

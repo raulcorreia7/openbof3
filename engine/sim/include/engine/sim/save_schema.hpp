@@ -23,7 +23,8 @@ using core::u64;
 using core::u8;
 using core::usize;
 
-inline constexpr std::array<u8, 4> kSaveSchemaMagic = {'O', 'B', 'S', '2'};
+inline constexpr usize kSaveSchemaMagicSize = 4;
+inline constexpr std::array<u8, kSaveSchemaMagicSize> kSaveSchemaMagic = {'O', 'B', 'S', '2'};
 inline constexpr u32 kSaveSchemaVersion = 2U;
 inline constexpr u64 kDefaultMaxSaveBytes = 256ULL * 1024ULL * 1024ULL;
 
@@ -84,7 +85,7 @@ struct SaveRecord {
 };
 
 struct SaveEnvelope {
-    std::array<u8, 4> magic = kSaveSchemaMagic;
+    std::array<u8, kSaveSchemaMagicSize> magic = kSaveSchemaMagic;
     u32 schema = kSaveSchemaVersion;
     u64 created_at = 0U;
     u64 play_seconds = 0U;

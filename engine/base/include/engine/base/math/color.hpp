@@ -14,6 +14,9 @@ inline constexpr u32 kShiftByte1 = 8u;
 inline constexpr u32 kShiftByte2 = 16u;
 inline constexpr u32 kShiftByte3 = 24u;
 inline constexpr u8 kOpaqueAlpha = 255u;
+inline constexpr usize kColorBytes = 4u;
+inline constexpr usize kLinearColorBytes = 16u;
+inline constexpr usize kOklabBytes = 16u;
 
 inline constexpr f32 kByteScale = 255.0f;
 inline constexpr f32 kInvByteScale = 1.0f / 255.0f;
@@ -120,7 +123,7 @@ struct Color {
 
 using Color32 = Color;
 
-static_assert(sizeof(Color) == 4u);
+static_assert(sizeof(Color) == color_detail::kColorBytes);
 
 // IEC 61966-2-1 piecewise sRGB transfer functions clamped to [0, 1].
 [[nodiscard]] inline f32 SrgbToLinear(f32 c) noexcept {
@@ -176,7 +179,7 @@ struct LinearColor {
     }
 };
 
-static_assert(sizeof(LinearColor) == 16u);
+static_assert(sizeof(LinearColor) == color_detail::kLinearColorBytes);
 
 inline constexpr LinearColor kWhite{1.0f, 1.0f, 1.0f, 1.0f};
 inline constexpr LinearColor kBlack{0.0f, 0.0f, 0.0f, 1.0f};
@@ -210,7 +213,7 @@ struct Oklab {
     constexpr bool operator==(const Oklab&) const noexcept = default;
 };
 
-static_assert(sizeof(Oklab) == 16u);
+static_assert(sizeof(Oklab) == color_detail::kOklabBytes);
 
 [[nodiscard]] inline Oklab ToOklab(LinearColor c) noexcept {
     const f32 r = color_detail::ClampFiniteNonNegative(c.r);

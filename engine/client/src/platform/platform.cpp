@@ -19,12 +19,16 @@ using core::PathToUtf8;
 bool SavePngRgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
 #if defined(ENGINE_HAS_SDL3)
   #if SDL_VERSION_ATLEAST(3, 4, 0)
-    if (path == nullptr || width == 0 || height == 0 || width > std::numeric_limits<int>::max() / 4 ||
-        height > std::numeric_limits<int>::max() || static_cast<u64>(width) * height * 4 != pixels.size()) {
+    constexpr u32 kRgbaBytesPerPixel = 4u;
+    if (path == nullptr || width == 0 || height == 0 ||
+        width > static_cast<u32>(std::numeric_limits<int>::max()) / kRgbaBytesPerPixel ||
+        height > static_cast<u32>(std::numeric_limits<int>::max()) ||
+        static_cast<u64>(width) * height * kRgbaBytesPerPixel != pixels.size()) {
         return false;
     }
-    SDL_Surface* surface = SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height),
-                                                 SDL_PIXELFORMAT_RGBA32, pixels.data(), static_cast<int>(width * 4));
+    SDL_Surface* surface =
+        SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_RGBA32, pixels.data(),
+                              static_cast<int>(width * kRgbaBytesPerPixel));
     if (surface == nullptr) return false;
     const bool saved = SDL_SavePNG(surface, path);
     SDL_DestroySurface(surface);

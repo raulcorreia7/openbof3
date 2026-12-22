@@ -42,7 +42,7 @@ struct ModMenuInputResult {
 
 class ModMenuInput {
 public:
-    explicit ModMenuInput(usize page_size = 8) noexcept;
+    explicit ModMenuInput(usize page_size = kDefaultModMenuPageSize) noexcept;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_open; }
     [[nodiscard]] bool IsEditing() const noexcept { return m_controller.IsEditing(); }

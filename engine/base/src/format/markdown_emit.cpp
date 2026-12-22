@@ -92,7 +92,8 @@ bool CaptureText(MarkdownRenderState& st, StrView value) {
 }
 
 bool AppendDecimal(MarkdownRenderState& st, unsigned value) {
-    char buffer[16];
+    constexpr usize kDecimalBufferBytes = 16u;
+    char buffer[kDecimalBufferBytes];
     const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
     if (result.ec != std::errc{}) {
         st.failed = true;

@@ -75,26 +75,47 @@ struct UIMarkdownDocument {
     bool gfm_enabled = true;
 };
 
+inline constexpr usize kMarkdownHeadingLevelCount = 6u;
+inline constexpr f32 kDefaultMarkdownFontSize = 16.0f;
+inline constexpr std::array<f32, kMarkdownHeadingLevelCount> kDefaultMarkdownHeadingScales{1.75f, 1.5f,  1.3f,
+                                                                                           1.15f, 1.05f, 0.95f};
+inline constexpr f32 kDefaultMarkdownLineHeightFactor = 1.35f;
+inline constexpr f32 kDefaultMarkdownParagraphSpacing = 10.0f;
+inline constexpr f32 kDefaultMarkdownBlockPadding = 8.0f;
+inline constexpr f32 kDefaultMarkdownIndentStep = 20.0f;
+inline constexpr f32 kDefaultMarkdownTableCellPadding = 6.0f;
+inline constexpr Vec4 kDefaultMdTextColor{0.92f, 0.93f, 0.96f, 1.0f};
+inline constexpr Vec4 kDefaultMdHeadingColor{1.0f, 0.96f, 0.85f, 1.0f};
+inline constexpr Vec4 kDefaultMdLinkColor{0.45f, 0.72f, 1.0f, 1.0f};
+inline constexpr Vec4 kDefaultMdCodeBgColor{0.08f, 0.09f, 0.12f, 0.92f};
+inline constexpr Vec4 kDefaultMdCodeTextColor{0.82f, 0.91f, 0.75f, 1.0f};
+inline constexpr Vec4 kDefaultMdQuoteBarColor{0.55f, 0.62f, 0.78f, 0.95f};
+inline constexpr Vec4 kDefaultMdRuleColor{0.40f, 0.44f, 0.52f, 0.85f};
+inline constexpr Vec4 kDefaultMdTableHeaderBg{0.14f, 0.17f, 0.24f, 0.95f};
+inline constexpr Vec4 kDefaultMdTableBorderColor{0.32f, 0.36f, 0.44f, 0.90f};
+inline constexpr Vec4 kDefaultMdStrikeColor{0.62f, 0.64f, 0.70f, 0.90f};
+inline constexpr Vec4 kDefaultMdMarkerColor{0.72f, 0.78f, 0.90f, 1.0f};
+
 struct MarkdownTheme {
-    f32 base_font_size = 16.0f;
-    std::array<f32, 6> heading_scales{1.75f, 1.5f, 1.3f, 1.15f, 1.05f, 0.95f};
-    f32 line_height_factor = 1.35f;
-    f32 paragraph_spacing = 10.0f;
-    f32 block_padding = 8.0f;
-    f32 indent_step = 20.0f;
+    f32 base_font_size = kDefaultMarkdownFontSize;
+    std::array<f32, kMarkdownHeadingLevelCount> heading_scales = kDefaultMarkdownHeadingScales;
+    f32 line_height_factor = kDefaultMarkdownLineHeightFactor;
+    f32 paragraph_spacing = kDefaultMarkdownParagraphSpacing;
+    f32 block_padding = kDefaultMarkdownBlockPadding;
+    f32 indent_step = kDefaultMarkdownIndentStep;
     f32 rule_height = 2.0f;
-    f32 table_cell_padding = 6.0f;
-    Vec4 text_color{0.92f, 0.93f, 0.96f, 1.0f};
-    Vec4 heading_color{1.0f, 0.96f, 0.85f, 1.0f};
-    Vec4 link_color{0.45f, 0.72f, 1.0f, 1.0f};
-    Vec4 code_bg_color{0.08f, 0.09f, 0.12f, 0.92f};
-    Vec4 code_text_color{0.82f, 0.91f, 0.75f, 1.0f};
-    Vec4 quote_bar_color{0.55f, 0.62f, 0.78f, 0.95f};
-    Vec4 rule_color{0.40f, 0.44f, 0.52f, 0.85f};
-    Vec4 table_header_bg{0.14f, 0.17f, 0.24f, 0.95f};
-    Vec4 table_border_color{0.32f, 0.36f, 0.44f, 0.90f};
-    Vec4 strike_color{0.62f, 0.64f, 0.70f, 0.90f};
-    Vec4 marker_color{0.72f, 0.78f, 0.90f, 1.0f};
+    f32 table_cell_padding = kDefaultMarkdownTableCellPadding;
+    Vec4 text_color = kDefaultMdTextColor;
+    Vec4 heading_color = kDefaultMdHeadingColor;
+    Vec4 link_color = kDefaultMdLinkColor;
+    Vec4 code_bg_color = kDefaultMdCodeBgColor;
+    Vec4 code_text_color = kDefaultMdCodeTextColor;
+    Vec4 quote_bar_color = kDefaultMdQuoteBarColor;
+    Vec4 rule_color = kDefaultMdRuleColor;
+    Vec4 table_header_bg = kDefaultMdTableHeaderBg;
+    Vec4 table_border_color = kDefaultMdTableBorderColor;
+    Vec4 strike_color = kDefaultMdStrikeColor;
+    Vec4 marker_color = kDefaultMdMarkerColor;
 };
 
 // Optional glyph-width measurement callback (e.g. backed by TextShaper).
@@ -109,7 +130,7 @@ struct MarkdownLayoutQuad {
 struct MarkdownLayoutLabel {
     f32 x = 0.0f;
     f32 y = 0.0f;
-    f32 font_size = 16.0f;
+    f32 font_size = kDefaultMarkdownFontSize;
     Str text;
     Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
     u8 style_mask = kMdStyleNone;

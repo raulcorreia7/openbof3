@@ -150,8 +150,8 @@ Opt<CustomRampDir> ParseCustomRampDir(StrView name) noexcept {
     return std::nullopt;
 }
 
-std::array<f32, 4> ComputeRampCorners(CustomRampDir dir, u32 dx, u32 dy, u32 w, u32 h, f32 start_h,
-                                      f32 end_h) noexcept {
+std::array<f32, kCustomAreaCornerCount> ComputeRampCorners(CustomRampDir dir, u32 dx, u32 dy, u32 w, u32 h, f32 start_h,
+                                                           f32 end_h) noexcept {
     if (dir == CustomRampDir::None || w == 0u || h == 0u) {
         return {start_h, start_h, start_h, start_h};
     }

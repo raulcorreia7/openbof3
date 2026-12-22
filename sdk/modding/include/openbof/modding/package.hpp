@@ -48,10 +48,14 @@ struct MountedPackage {
     std::shared_ptr<const io::Mount> assets;
 };
 
+inline constexpr usize kDefaultMaxScriptBytes = 4u << 20;
+inline constexpr usize kDefaultMaxDocumentBytes = 16u << 20;
+inline constexpr usize kDefaultMaxTotalBytes = 128u << 20;
+
 struct PackageReadLimits {
-    usize max_script_bytes = 4u << 20;
-    usize max_document_bytes = 16u << 20;
-    usize max_total_bytes = 128u << 20;
+    usize max_script_bytes = kDefaultMaxScriptBytes;
+    usize max_document_bytes = kDefaultMaxDocumentBytes;
+    usize max_total_bytes = kDefaultMaxTotalBytes;
 };
 
 // Loads a ModPackage from any io::mount (directory, .pk4 zip archive, or memory mount).

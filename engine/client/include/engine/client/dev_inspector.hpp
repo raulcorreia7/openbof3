@@ -74,6 +74,7 @@ class DevInspector {
 public:
     static constexpr usize kFrameHistoryCapacity = 120u;
     static constexpr usize kReloadEventCapacity = 8u;
+    static constexpr usize kDefaultEntitySummaryLimit = 8u;
 
     DevInspector() = default;
 
@@ -91,7 +92,8 @@ public:
     [[nodiscard]] DevFrameStats FrameStats() const noexcept;
     [[nodiscard]] std::vector<DevReloadEvent> ReloadEvents() const;
     [[nodiscard]] static Str FormatMemorySummary(const DevInspectorSnapshot& snapshot);
-    [[nodiscard]] static Str FormatEntitiesSummary(const DevInspectorSnapshot& snapshot, usize limit = 8u);
+    [[nodiscard]] static Str FormatEntitiesSummary(const DevInspectorSnapshot& snapshot,
+                                                   usize limit = kDefaultEntitySummaryLimit);
     [[nodiscard]] static Str FormatEntityDetail(const DevInspectorSnapshot& snapshot, u32 entity_index);
     [[nodiscard]] static Str FormatReloadSummary(const DevInspectorSnapshot& snapshot);
 

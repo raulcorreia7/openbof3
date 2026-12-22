@@ -13,10 +13,15 @@
 namespace core {
 
 struct MemoryContextConfig {
-    usize frame_reserve_bytes = usize{8} * 1024 * 1024;
-    usize scene_reserve_bytes = usize{16} * 1024 * 1024;
-    usize commit_granularity = usize{64} * 1024;
-    usize tlsf_capacity_bytes = usize{2} * 1024 * 1024;
+    static constexpr usize kDefaultFrameReserveBytes = usize{8} * kBytesPerMiB;
+    static constexpr usize kDefaultSceneReserveBytes = usize{16} * kBytesPerMiB;
+    static constexpr usize kDefaultCommitGranularity = kDefaultVirtualCommitGranularity;
+    static constexpr usize kDefaultTlsfCapacityBytes = usize{2} * kBytesPerMiB;
+
+    usize frame_reserve_bytes = kDefaultFrameReserveBytes;
+    usize scene_reserve_bytes = kDefaultSceneReserveBytes;
+    usize commit_granularity = kDefaultCommitGranularity;
+    usize tlsf_capacity_bytes = kDefaultTlsfCapacityBytes;
 };
 
 struct MemoryTelemetry {

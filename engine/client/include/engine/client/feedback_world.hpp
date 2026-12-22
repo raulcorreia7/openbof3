@@ -17,6 +17,11 @@ using core::StrID;
 inline constexpr usize kMaxFeedbackCues = 32u;
 inline constexpr usize kMaxFeedbackDevices = 8u;
 inline constexpr usize kMaxActiveFeedbackInstances = 32u;
+inline constexpr f32 kDefaultFeedbackDurationSec = 0.1f;
+inline constexpr f32 kDefaultFeedbackCooldownSec = 0.05f;
+inline constexpr f32 kMaxFeedbackDurationSec = 10.0f;
+inline constexpr f32 kMaxFeedbackCooldownSec = 10.0f;
+inline constexpr f64 kFeedbackUnsetTriggerSec = -1000.0;
 
 enum class BuiltinFeedbackCue : u8 {
     HitLight = 0,
@@ -40,8 +45,8 @@ struct AdaptiveTriggerState {
 struct FeedbackCueDef {
     f32 low_freq = 0.0f;
     f32 high_freq = 0.0f;
-    f32 duration_sec = 0.1f;
-    f32 cooldown_sec = 0.05f;
+    f32 duration_sec = kDefaultFeedbackDurationSec;
+    f32 cooldown_sec = kDefaultFeedbackCooldownSec;
     u8 priority = 1u;
     AdaptiveTriggerState triggers{};
 };
@@ -91,7 +96,7 @@ private:
     struct CooldownSlot {
         u32 device_id = 0u;
         StrID cue_id{};
-        f64 last_trigger_sec = -1000.0;
+        f64 last_trigger_sec = kFeedbackUnsetTriggerSec;
         bool used = false;
     };
 

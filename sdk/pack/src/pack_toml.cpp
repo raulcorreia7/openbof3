@@ -75,12 +75,13 @@ Expected<io::Version, PackError> ParseSemver(StrView text, StrView field_name) {
         return std::unexpected(PackError{"empty version string for " + Str(field_name)});
     }
 
+    constexpr usize kSemverPartCount = 3;
     io::Version out{};
     usize pos = 0;
-    u32 parts[3] = {0, 0, 0};
+    u32 parts[kSemverPartCount] = {0, 0, 0};
     usize part_idx = 0;
 
-    while (pos < text.size() && part_idx < 3) {
+    while (pos < text.size() && part_idx < kSemverPartCount) {
         const usize dot = text.find('.', pos);
         const StrView token = dot == StrView::npos ? text.substr(pos) : text.substr(pos, dot - pos);
         if (token.empty()) {

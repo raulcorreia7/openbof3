@@ -59,9 +59,11 @@ struct ModMenuResult {
     bool close_requested = false;
 };
 
+inline constexpr usize kDefaultModMenuPageSize = 8u;
+
 class ModMenuSystem {
 public:
-    explicit ModMenuSystem(usize page_size = 8) noexcept;
+    explicit ModMenuSystem(usize page_size = kDefaultModMenuPageSize) noexcept;
 
     [[nodiscard]] usize PageSize() const noexcept { return m_page_size; }
     void SetPageSize(usize rows) noexcept;
@@ -141,7 +143,7 @@ private:
     const Str& SelectionForDepth(usize depth) const noexcept;
     void SetSelectionForDepth(usize depth, Str key);
 
-    usize m_page_size = 8;
+    usize m_page_size = kDefaultModMenuPageSize;
     std::vector<PageFrame> m_frames;
     Str m_root_selection;
     core::MenuEditSystem m_edit;

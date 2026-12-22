@@ -45,8 +45,11 @@ private:
 // Swapping frames retains the previous frame until the next swap.
 class FrameArena {
 public:
-    explicit FrameArena(usize reserve_per_buffer = usize{32} * 1024 * 1024,
-                        usize commit_granularity = usize{64} * 1024) noexcept;
+    static constexpr usize kDefaultReservePerBuffer = usize{32} * kBytesPerMiB;
+    static constexpr usize kDefaultCommitGranularity = kDefaultVirtualCommitGranularity;
+
+    explicit FrameArena(usize reserve_per_buffer = kDefaultReservePerBuffer,
+                        usize commit_granularity = kDefaultCommitGranularity) noexcept;
 
     FrameArena(const FrameArena&) = delete;
     FrameArena& operator=(const FrameArena&) = delete;

@@ -8,11 +8,17 @@ namespace io {
 // Budgets apply before allocating the directory or opening an entry. Callers
 // importing larger packs can set their own policy independently of the format.
 struct ZipLimits {
-    core::usize max_entries = 65536;
-    core::u64 max_file_size = 64 * 1024 * 1024;
-    core::u64 max_total_size = 1024 * 1024 * 1024;
-    core::u64 max_ratio = 1000;
-    core::usize max_directory_bytes = 64 * 1024 * 1024;
+    static constexpr core::usize kDefaultMaxEntries = 65536u;
+    static constexpr core::u64 kDefaultMaxFileSize = core::u64{64} * core::kBytesPerMiB;
+    static constexpr core::u64 kDefaultMaxTotalSize = core::kBytesPerGiB;
+    static constexpr core::u64 kDefaultMaxRatio = 1000u;
+    static constexpr core::usize kDefaultMaxDirectoryBytes = core::usize{64} * core::kBytesPerMiB;
+
+    core::usize max_entries = kDefaultMaxEntries;
+    core::u64 max_file_size = kDefaultMaxFileSize;
+    core::u64 max_total_size = kDefaultMaxTotalSize;
+    core::u64 max_ratio = kDefaultMaxRatio;
+    core::usize max_directory_bytes = kDefaultMaxDirectoryBytes;
 };
 
 // Single-volume ZIP or ZIP64, stored or deflated. Unix symlink entries are

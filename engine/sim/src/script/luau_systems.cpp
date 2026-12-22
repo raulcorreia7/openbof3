@@ -65,7 +65,8 @@ int SystemsRegister(lua_State* state) {
     auto& host = luau_callbacks_detail::RegistrationHost(state, "systems.register");
     const auto phase = CheckedPhase(state);
     const StrID id{CheckedName(state, 2)};
-    luaL_checktype(state, 3, LUA_TFUNCTION);
+    constexpr int kSystemCallbackArgIndex = 3;
+    luaL_checktype(state, kSystemCallbackArgIndex, LUA_TFUNCTION);
     const i32 priority = lua_isnoneornil(state, 4) ? 0 : luau_callbacks_detail::CheckedPriority(state, 4);
     const int ref = lua_ref(state, 3);
     return luau_callbacks_detail::RegistrationResult(state, RegisterSystem(host, phase, id, priority, ref), ref);

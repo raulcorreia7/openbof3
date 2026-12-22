@@ -24,16 +24,25 @@ constexpr Vec4 kAccent{0.35f, 0.78f, 1.0f, 1.0f};
 constexpr Vec4 kTextHeader{0.94f, 0.97f, 1.0f, 1.0f};
 constexpr Vec4 kTextBody{0.84f, 0.90f, 0.96f, 1.0f};
 constexpr Vec4 kTextError{1.0f, 0.50f, 0.45f, 1.0f};
+constexpr usize kLineFormatBufferBytes = 160u;
+constexpr usize kSummaryEntityLimit = 6u;
+constexpr usize kDetailEntityLimit = 8u;
+constexpr f32 kBorderThickness = 0.002f;
+constexpr f32 kAccentBarH = 0.003f;
+constexpr f32 kPanelPadX = 0.01f;
+constexpr f32 kHeaderTextOffsetY = 0.007f;
+constexpr f32 kHeaderTextH = 0.022f;
+constexpr f32 kBodyTopPadY = 0.008f;
 
 [[nodiscard]] Str FormatFrameTimingLine(const DevFrameStats& s) {
-    char buf[160]{};
+    char buf[kLineFormatBufferBytes]{};
     std::snprintf(buf, sizeof(buf), "fps=%.1f last=%.2fms avg=%.2f min=%.2f p95=%.2f max=%.2f", s.fps, s.last_ms,
                   s.avg_ms, s.min_ms, s.p95_ms, s.max_ms);
     return Str{buf};
 }
 
 [[nodiscard]] Str FormatPrimLine(const DevFrameStats& s, bool paused) {
-    char buf[160]{};
+    char buf[kLineFormatBufferBytes]{};
     std::snprintf(buf, sizeof(buf), "ticks=%u quads=%llu tris=%llu labels=%llu images=%llu %s", s.sim_ticks,
                   static_cast<unsigned long long>(s.quads), static_cast<unsigned long long>(s.tris),
                   static_cast<unsigned long long>(s.labels), static_cast<unsigned long long>(s.images),
@@ -48,7 +57,7 @@ void DevInspector::AppendSummaryLines(const DevInspectorSnapshot& snapshot, std:
     lines.push_back(FormatFrameTimingLine(fs));
     lines.push_back(FormatPrimLine(fs, snapshot.paused));
     lines.push_back(FormatMemorySummary(snapshot));
-    lines.push_back(FormatEntitiesSummary(snapshot, 6u));
+    lines.push_back(FormatEntitiesSummary(snapshot, kSummaryEntityLimit));
     lines.push_back(FormatReloadSummary(snapshot));
 }
 
@@ -82,7 +91,7 @@ void DevInspector::AppendEntityLines(const DevInspectorSnapshot& snapshot, std::
         return;
     }
     const auto& world = *snapshot.world;
-    lines.push_back(FormatEntitiesSummary(snapshot, 8u));
+    lines.push_back(FormatEntitiesSummary(snapshot, kDetailEntityLimit));
     const auto dyn_ids = world.DynamicStorage().ComponentIds();
     const usize max_pools = std::min<usize>(dyn_ids.size(), 4u);
     for (usize i = 0u; i < max_pools; ++i) {
@@ -147,20 +156,21 @@ void DevInspector::Draw(RenderFrameOutput& frame, const DevInspectorSnapshot& sn
     const f32 body_h = std::max(kLineStep, static_cast<f32>(lines.size()) * kLineStep + 0.016f);
     const f32 panel_h = std::min(0.46f, kHeaderH + body_h);
 
-    PushQuad(frame, kPanelX - 0.002f, kPanelY - 0.002f, kPanelW + 0.004f, panel_h + 0.004f, kPanelBorder,
-             kDevInspectorBackdropLayer);
+    PushQuad(frame, kPanelX - kBorderThickness, kPanelY - kBorderThickness, kPanelW + 2.0f * kBorderThickness,
+             panel_h + 2.0f * kBorderThickness, kPanelBorder, kDevInspectorBackdropLayer);
     PushQuad(frame, kPanelX, kPanelY, kPanelW, panel_h, kPanelBg, kDevInspectorShapeLayer);
     PushQuad(frame, kPanelX, kPanelY, kPanelW, kHeaderH, kHeaderBg, kDevInspectorShapeLayer);
-    PushQuad(frame, kPanelX, kPanelY, kPanelW, 0.003f, kAccent, kDevInspectorShapeLayer);
+    PushQuad(frame, kPanelX, kPanelY, kPanelW, kAccentBarH, kAccent, kDevInspectorShapeLayer);
 
     const Str title = "DEV INSPECTOR [" + Str(DevInspectorTabName(m_tab)) + "] (F11)";
-    PushLabel(frame, kPanelX + 0.01f, kPanelY + 0.007f, 0.022f, title, kTextHeader, kDevInspectorLabelLayer);
+    PushLabel(frame, kPanelX + kPanelPadX, kPanelY + kHeaderTextOffsetY, kHeaderTextH, title, kTextHeader,
+              kDevInspectorLabelLayer);
 
-    f32 y = kPanelY + kHeaderH + 0.008f;
+    f32 y = kPanelY + kHeaderH + kBodyTopPadY;
     for (Str& line : lines) {
         if (y + kLineH > kPanelY + panel_h) break;
         const bool is_err = line.contains("FAIL") || line.contains("shader_err=");
-        PushLabel(frame, kPanelX + 0.01f, y, kLineH, std::move(line), is_err ? kTextError : kTextBody,
+        PushLabel(frame, kPanelX + kPanelPadX, y, kLineH, std::move(line), is_err ? kTextError : kTextBody,
                   kDevInspectorLabelLayer);
         y += kLineStep;
     }

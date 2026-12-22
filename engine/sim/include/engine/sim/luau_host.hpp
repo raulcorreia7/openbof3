@@ -24,10 +24,14 @@ using core::Str;
 using core::StrID;
 using core::StrView;
 
+inline constexpr usize kDefaultLuauMaxMemoryBytes = usize{64} * 1024 * 1024;
+inline constexpr u64 kDefaultLuauMaxInterruptTicks = 200'000;
+inline constexpr usize kDefaultLuauMaxScriptBytes = usize{4} * 1024 * 1024;
+
 struct LuauQuotas {
-    usize max_memory_bytes = usize{64} * 1024 * 1024;
-    u64 max_interrupt_ticks = 200'000;
-    usize max_script_bytes = usize{4} * 1024 * 1024;
+    usize max_memory_bytes = kDefaultLuauMaxMemoryBytes;
+    u64 max_interrupt_ticks = kDefaultLuauMaxInterruptTicks;
+    usize max_script_bytes = kDefaultLuauMaxScriptBytes;
 };
 
 struct ModScriptSet {

@@ -42,11 +42,27 @@ using I16Vec2 = glm::i16vec2;
 using I16Vec3 = glm::i16vec3;
 using I64Vec2 = glm::i64vec2;
 
-static_assert(sizeof(Vec2) == 8 && sizeof(Vec3) == 12 && sizeof(Vec4) == 16);
-static_assert(sizeof(DVec2) == 16 && sizeof(DVec3) == 24 && sizeof(DVec4) == 32);
-static_assert(sizeof(IVec2) == 8 && sizeof(IVec3) == 12 && sizeof(IVec4) == 16);
-static_assert(sizeof(UVec2) == 8 && sizeof(UVec3) == 12 && sizeof(UVec4) == 16);
-static_assert(sizeof(I16Vec2) == 4 && sizeof(I16Vec3) == 6 && sizeof(I64Vec2) == 16);
+namespace vec_detail {
+inline constexpr glm::length_t kVec3Dim = 3;
+inline constexpr usize kI16Vec2Bytes = 4u;
+inline constexpr usize kI16Vec3Bytes = 6u;
+inline constexpr usize kVec2Bytes = 8u;
+inline constexpr usize kVec3Bytes = 12u;
+inline constexpr usize kVec4Bytes = 16u;
+inline constexpr usize kDVec3Bytes = 24u;
+inline constexpr usize kDVec4Bytes = 32u;
+} // namespace vec_detail
+
+static_assert(sizeof(Vec2) == vec_detail::kVec2Bytes && sizeof(Vec3) == vec_detail::kVec3Bytes &&
+              sizeof(Vec4) == vec_detail::kVec4Bytes);
+static_assert(sizeof(DVec2) == vec_detail::kVec4Bytes && sizeof(DVec3) == vec_detail::kDVec3Bytes &&
+              sizeof(DVec4) == vec_detail::kDVec4Bytes);
+static_assert(sizeof(IVec2) == vec_detail::kVec2Bytes && sizeof(IVec3) == vec_detail::kVec3Bytes &&
+              sizeof(IVec4) == vec_detail::kVec4Bytes);
+static_assert(sizeof(UVec2) == vec_detail::kVec2Bytes && sizeof(UVec3) == vec_detail::kVec3Bytes &&
+              sizeof(UVec4) == vec_detail::kVec4Bytes);
+static_assert(sizeof(I16Vec2) == vec_detail::kI16Vec2Bytes && sizeof(I16Vec3) == vec_detail::kI16Vec3Bytes &&
+              sizeof(I64Vec2) == vec_detail::kVec4Bytes);
 static_assert(std::is_trivially_copyable_v<Vec2> && std::is_trivially_copyable_v<Vec3> &&
               std::is_trivially_copyable_v<Vec4> && std::is_trivially_copyable_v<DVec2> &&
               std::is_trivially_copyable_v<DVec3> && std::is_trivially_copyable_v<DVec4> &&
@@ -64,7 +80,8 @@ template <glm::length_t L, typename T, glm::qualifier Q>
 }
 
 template <typename T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<3, T, Q> Cross(const glm::vec<3, T, Q>& a, const glm::vec<3, T, Q>& b) noexcept {
+[[nodiscard]] constexpr glm::vec<vec_detail::kVec3Dim, T, Q>
+Cross(const glm::vec<vec_detail::kVec3Dim, T, Q>& a, const glm::vec<vec_detail::kVec3Dim, T, Q>& b) noexcept {
     return glm::cross(a, b);
 }
 
@@ -89,10 +106,12 @@ template <glm::length_t L, std::floating_point T, glm::qualifier Q>
     return glm::distance(a, b);
 }
 
+template <std::floating_point T> inline constexpr T kDefaultMinLenSq = T(1e-12);
+
 template <glm::length_t L, std::floating_point T, glm::qualifier Q>
 [[nodiscard]] inline glm::vec<L, T, Q> SafeNormalize(const glm::vec<L, T, Q>& v,
                                                      const glm::vec<L, T, Q>& fallback = glm::vec<L, T, Q>{T(0)},
-                                                     T min_len_sq = T(1e-12)) noexcept {
+                                                     T min_len_sq = kDefaultMinLenSq<T>) noexcept {
     const T len_sq = glm::dot(v, v);
     if (!std::isfinite(len_sq) || !(len_sq > min_len_sq)) return fallback;
     return v * (T(1) / std::sqrt(len_sq));

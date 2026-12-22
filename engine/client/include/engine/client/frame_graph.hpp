@@ -94,13 +94,18 @@ struct SpriteInstance {
     u32 bindless_texture = 0;
 };
 
+inline constexpr u32 kDefaultHd2dTargetWidth = 1920u;
+inline constexpr u32 kDefaultHd2dTargetHeight = 1080u;
+inline constexpr f32 kDefaultPaperWhiteNits = 203.0f;
+inline constexpr f32 kDefaultMaxLuminanceNits = 1000.0f;
+
 struct Hd2dSceneSubmission {
     std::vector<MeshInstance> terrain_meshes;
     std::vector<SpriteInstance> billboard_sprites;
     rhi::PipelineHandle sprite_pipeline{};
     rhi::PipelineHandle agx_pipeline{};
-    u32 target_width = 1920;
-    u32 target_height = 1080;
+    u32 target_width = kDefaultHd2dTargetWidth;
+    u32 target_height = kDefaultHd2dTargetHeight;
 };
 
 enum class TonemapOperator : u8 {
@@ -112,8 +117,8 @@ enum class TonemapOperator : u8 {
 struct TonemapParams {
     TonemapOperator op = TonemapOperator::AgX;
     f32 exposure = 1.0f;
-    f32 paper_white_nits = 203.0f;
-    f32 max_luminance_nits = 1000.0f;
+    f32 paper_white_nits = kDefaultPaperWhiteNits;
+    f32 max_luminance_nits = kDefaultMaxLuminanceNits;
     bool hdr_output = false;
 };
 

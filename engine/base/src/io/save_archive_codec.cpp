@@ -13,6 +13,7 @@ namespace {
 constexpr usize kHeaderBytes = 16U;
 constexpr u32 kArchiveFlagsNone = 0U;
 constexpr u16 kSectionReservedNone = 0U;
+constexpr usize kInitialReserveCap = 64U;
 
 void AppendBytes(std::vector<byte>& out, ByteSpan data) {
     out.insert(out.end(), data.begin(), data.end());
@@ -80,7 +81,7 @@ Expected<std::vector<SaveSection>, SaveArchiveError> ReadSections(core::ByteRead
     const auto count = reader.Le<u32>();
     if (!count) return std::unexpected(SaveArchiveError::Truncated);
     std::vector<SaveSection> sections;
-    sections.reserve(std::min<usize>(static_cast<usize>(*count), 64U));
+    sections.reserve(std::min<usize>(static_cast<usize>(*count), kInitialReserveCap));
     for (u32 i = 0; i < *count; ++i) {
         const auto kind = reader.Le<u16>();
         const auto reserved = reader.Le<u16>();
@@ -204,7 +205,7 @@ Expected<SaveArchive, SaveArchiveError> DecodeSaveArchive(ByteSpan encoded, Save
         .slots = {},
         .archive_sections = std::move(*archive_sections),
     };
-    archive.slots.reserve(std::min<usize>(static_cast<usize>(*slot_count), 64U));
+    archive.slots.reserve(std::min<usize>(static_cast<usize>(*slot_count), kInitialReserveCap));
     for (u32 i = 0; i < *slot_count; ++i) {
         auto slot = ReadSlot(reader);
         if (!slot) return std::unexpected(slot.error());

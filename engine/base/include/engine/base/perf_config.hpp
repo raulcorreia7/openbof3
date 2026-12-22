@@ -11,6 +11,19 @@
 namespace core {
 
 struct RuntimePerfConfig {
+    static constexpr u32 kDefaultPresentHz = 60u;
+    static constexpr u32 kMinPresentHz = 30u;
+    static constexpr u32 kMaxPresentHz = 1000u;
+    static constexpr u32 kDefaultFluidHz = 120u;
+    static constexpr usize kDefaultCacheBudgetBytes = usize{16} * kBytesPerMiB;
+    static constexpr u64 kLowRamThresholdMb = 2048u;
+    static constexpr u64 kMidRamThresholdMb = 4096u;
+    static constexpr u64 kHighRamThresholdMb = 8192u;
+    static constexpr usize kLowRamBudgetBytes = usize{4} * kBytesPerMiB;
+    static constexpr usize kMidRamBudgetBytes = usize{16} * kBytesPerMiB;
+    static constexpr usize kHighRamBudgetBytes = usize{32} * kBytesPerMiB;
+    static constexpr usize kAbundantRamBudgetBytes = usize{64} * kBytesPerMiB;
+
     // Master safety gates: when either is true, effective() forces all non-vanilla toggles OFF.
     bool deterministic_mode = false;
     bool vanilla_mode = false;
@@ -23,11 +36,11 @@ struct RuntimePerfConfig {
     bool mod_live_reload = false;
 
     // Target presentation refresh rate when high_hz_interpolation is active.
-    u32 present_hz = 60u;
+    u32 present_hz = kDefaultPresentHz;
 
     // Bounded memory budgets (active in all modes to lower RAM/VRAM footprint).
-    usize lru_cache_budget_bytes = usize{16} * 1024 * 1024;
-    usize texture_cache_budget_bytes = usize{16} * 1024 * 1024;
+    usize lru_cache_budget_bytes = kDefaultCacheBudgetBytes;
+    usize texture_cache_budget_bytes = kDefaultCacheBudgetBytes;
 
     // Hardware-aware default cache byte budget based on detected system RAM (in MiB, e.g. SDL_GetSystemRAM()):
     //   - 0 MiB (unknown/headless): conservative 16 MiB
@@ -36,12 +49,11 @@ struct RuntimePerfConfig {
     //   - <= 8192 MiB (8 GB handheld/laptop): 32 MiB
     //   - >  8192 MiB (Steam Deck 16 GB / desktop): generous 64 MiB
     [[nodiscard]] static constexpr usize DefaultCacheBudgetForRamMb(u64 system_ram_mb) noexcept {
-        constexpr usize kMiB = usize{1024} * 1024u;
-        if (system_ram_mb == 0u) return 16u * kMiB;
-        if (system_ram_mb <= 2048u) return 4u * kMiB;
-        if (system_ram_mb <= 4096u) return 16u * kMiB;
-        if (system_ram_mb <= 8192u) return 32u * kMiB;
-        return 64u * kMiB;
+        if (system_ram_mb == 0u) return kDefaultCacheBudgetBytes;
+        if (system_ram_mb <= kLowRamThresholdMb) return kLowRamBudgetBytes;
+        if (system_ram_mb <= kMidRamThresholdMb) return kMidRamBudgetBytes;
+        if (system_ram_mb <= kHighRamThresholdMb) return kHighRamBudgetBytes;
+        return kAbundantRamBudgetBytes;
     }
 
     constexpr void ApplySystemRamBudget(u64 system_ram_mb) noexcept {
@@ -64,10 +76,10 @@ struct RuntimePerfConfig {
             out.async_save_compression = false;
             out.predictive_prefetch = false;
             out.mod_live_reload = false;
-            out.present_hz = 60u;
+            out.present_hz = kDefaultPresentHz;
         }
-        if (out.present_hz < 30u) out.present_hz = 60u;
-        out.present_hz = std::min(out.present_hz, 1000u);
+        if (out.present_hz < kMinPresentHz) out.present_hz = kDefaultPresentHz;
+        out.present_hz = std::min(out.present_hz, kMaxPresentHz);
         return out;
     }
 
@@ -77,7 +89,7 @@ struct RuntimePerfConfig {
         return cfg.Effective();
     }
 
-    [[nodiscard]] static constexpr RuntimePerfConfig Fluid(u32 hz = 120u) noexcept {
+    [[nodiscard]] static constexpr RuntimePerfConfig Fluid(u32 hz = kDefaultFluidHz) noexcept {
         RuntimePerfConfig cfg{};
         cfg.high_hz_interpolation = true;
         cfg.late_latch_input = true;

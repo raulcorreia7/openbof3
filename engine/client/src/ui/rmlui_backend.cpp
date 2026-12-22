@@ -16,6 +16,13 @@ inline constexpr u32 kRmlCancelButton = 1u;
 inline constexpr f32 kDefaultCardWidth = 240.0f;
 inline constexpr f32 kDefaultCardHeight = 64.0f;
 inline constexpr u32 kNotificationLayer = 200u;
+inline constexpr f32 kDocPaddingPx = 16.0f;
+inline constexpr f32 kDocGapPx = 8.0f;
+inline constexpr f32 kToastRightOffsetPx = 300.0f;
+inline constexpr f32 kToastTopPx = 12.0f;
+inline constexpr f32 kToastWidthPx = 288.0f;
+inline constexpr f32 kToastHeightPx = 40.0f;
+inline constexpr Vec4 kToastErrorRgba{0.75f, 0.18f, 0.18f, 0.92f};
 
 #if defined(ENGINE_HAS_RMLUI) && ENGINE_HAS_RMLUI
 // Thin RmlUi 6.x RenderInterface forwarding geometry calls into RmlRenderBridge.
@@ -143,7 +150,7 @@ bool RmlRenderBridge::ReleaseGeometry(RmlGeometryHandle handle) noexcept {
         return false;
     }
     slot.alive = false;
-    slot.generation = slot.generation == 0xFFFF'FFFFu ? 1u : slot.generation + 1u;
+    slot.generation = slot.generation == std::numeric_limits<u32>::max() ? 1u : slot.generation + 1u;
     return true;
 }
 
@@ -251,19 +258,19 @@ usize RmlUiBackend::Render(const UIRenderTarget& target) {
         return 0u;
     }
     usize emitted = 0u;
-    f32 y = 16.0f * m_theme.scale;
+    f32 y = kDocPaddingPx * m_theme.scale;
     for (DocumentSlot& slot : m_documents) {
         if (slot.dirty) {
             RebuildGeometry(slot);
         }
-        emitted += m_bridge.RenderGeometry(slot.geometry, Vec2{16.0f * m_theme.scale, y}, *target.draw_list, 0u);
-        y += (kDefaultCardHeight + 8.0f) * m_theme.scale;
+        emitted +=
+            m_bridge.RenderGeometry(slot.geometry, Vec2{kDocPaddingPx * m_theme.scale, y}, *target.draw_list, 0u);
+        y += (kDefaultCardHeight + kDocGapPx) * m_theme.scale;
     }
     for (const NotificationEntry& entry : m_notifications.ActiveEntries()) {
         UIDrawQuad toast{};
-        toast.rect = UIRect{target.viewport_w - 300.0f, 12.0f, 288.0f, 40.0f};
-        toast.rgba =
-            entry.severity == NotificationSeverity::Error ? Vec4{0.75f, 0.18f, 0.18f, 0.92f} : m_theme.accent_rgba;
+        toast.rect = UIRect{target.viewport_w - kToastRightOffsetPx, kToastTopPx, kToastWidthPx, kToastHeightPx};
+        toast.rgba = entry.severity == NotificationSeverity::Error ? kToastErrorRgba : m_theme.accent_rgba;
         toast.layer = kNotificationLayer;
         if (!target.draw_list->PushQuad(toast)) {
             break;

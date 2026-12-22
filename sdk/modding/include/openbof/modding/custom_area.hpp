@@ -37,6 +37,9 @@ enum class CustomRampDir : u8 {
     West,
 };
 
+inline constexpr usize kCustomAreaCornerCount = 4;
+inline constexpr f32 kDefaultCustomAreaSpawnCoord = 1.5f;
+
 struct CustomAreaRegion {
     Str id;
     u32 x = 0;
@@ -45,7 +48,7 @@ struct CustomAreaRegion {
     u32 h = 1;
     Opt<u8> cell_code;
     Opt<f32> height;
-    Opt<std::array<f32, 4>> corners;
+    Opt<std::array<f32, kCustomAreaCornerCount>> corners;
     CustomRampDir ramp_dir = CustomRampDir::None;
     f32 ramp_start = 0.0f;
     f32 ramp_end = 0.0f;
@@ -118,7 +121,7 @@ struct CustomAreaSpec {
     Str atlas_source;
     u32 width = 0;
     u32 height = 0;
-    Vec2 spawn{1.5f, 1.5f};
+    Vec2 spawn{kDefaultCustomAreaSpawnCoord, kDefaultCustomAreaSpawnCoord};
     bool wall_border = true;
     bool safe_zone = true;
     bool all_items_shop = false;
@@ -140,8 +143,8 @@ struct CustomAreaSpec {
 [[nodiscard]] Opt<CustomRampDir> ParseCustomRampDir(StrView name) noexcept;
 
 // Computes TL, TR, BL, BR corner heights for cell (dx, dy) inside a (w x h) ramp region.
-[[nodiscard]] std::array<f32, 4> ComputeRampCorners(CustomRampDir dir, u32 dx, u32 dy, u32 w, u32 h, f32 start_h,
-                                                    f32 end_h) noexcept;
+[[nodiscard]] std::array<f32, kCustomAreaCornerCount> ComputeRampCorners(CustomRampDir dir, u32 dx, u32 dy, u32 w,
+                                                                         u32 h, f32 start_h, f32 end_h) noexcept;
 
 // Validates bounds, dimensions, cell codes, spawn location, and entity/trigger geometry.
 [[nodiscard]] std::vector<ValidationIssue> ValidateCustomArea(const CustomAreaSpec& spec);

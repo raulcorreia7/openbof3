@@ -125,7 +125,8 @@ void WriteSchema(BinaryOutArchive& ar, const SchemaDesc& s) {
     s.type_id = StrID{type_hash};
     s.size = static_cast<usize>(size);
     s.align = static_cast<usize>(align);
-    if (field_count > ar.Remaining() / 25u) return false;
+    constexpr usize kMinSerializedFieldBytes = 25u;
+    if (field_count > ar.Remaining() / kMinSerializedFieldBytes) return false;
     s.fields.clear();
     s.fields.reserve(static_cast<usize>(field_count));
     for (u64 i = 0; i < field_count; ++i) {
@@ -168,7 +169,8 @@ void WriteSchema(BinaryOutArchive& ar, const SchemaDesc& s) {
 [[nodiscard]] bool LoadDynamicPools(BinaryInArchive& ar, DynamicPodStorage* dyn) {
     u64 pool_count = 0;
     ar(pool_count);
-    if (!ar.Ok() || pool_count > ar.Remaining() / 32u) return false;
+    constexpr usize kMinSerializedPoolBytes = 32u;
+    if (!ar.Ok() || pool_count > ar.Remaining() / kMinSerializedPoolBytes) return false;
 
     if (dyn != nullptr) dyn->clear();
     for (u64 p = 0; p < pool_count; ++p) {
@@ -185,7 +187,8 @@ void WriteSchema(BinaryOutArchive& ar, const SchemaDesc& s) {
 [[nodiscard]] bool LoadModSaves(BinaryInArchive& ar, ModSaveStore* mod_saves) {
     u64 mod_count = 0;
     ar(mod_count);
-    if (!ar.Ok() || mod_count > ar.Remaining() / 16u) return false;
+    constexpr usize kMinSerializedModSaveBytes = 16u;
+    if (!ar.Ok() || mod_count > ar.Remaining() / kMinSerializedModSaveBytes) return false;
 
     if (mod_saves != nullptr) mod_saves->clear();
     for (u64 m = 0; m < mod_count; ++m) {

@@ -24,11 +24,26 @@ using namespace core;
 using core::Str;
 using core::StrID;
 
+inline constexpr f32 kDefaultSpriteRoughness = 0.65f;
+inline constexpr f32 kDefaultPointLightRadius = 8.0f;
+inline constexpr u32 kDefaultClusterTilesX = 16u;
+inline constexpr u32 kDefaultClusterTilesY = 9u;
+inline constexpr u32 kDefaultClusterSlicesZ = 24u;
+inline constexpr Vec3 kDefaultClusterWorldMin{-64.0f, -16.0f, -64.0f};
+inline constexpr Vec3 kDefaultClusterWorldMax{64.0f, 32.0f, 64.0f};
+inline constexpr u32 kDefaultRadianceCascades = 3u;
+inline constexpr u32 kDefaultRadianceProbesX = 8u;
+inline constexpr u32 kDefaultRadianceProbesY = 8u;
+inline constexpr u32 kDefaultRadianceRaysPerProbe = 8u;
+inline constexpr Vec3 kDefaultRadianceWorldMin{-32.0f, 0.0f, -32.0f};
+inline constexpr Vec3 kDefaultRadianceWorldMax{32.0f, 16.0f, 32.0f};
+inline constexpr f32 kDefaultOccluderReflectivity = 0.25f;
+
 // --- 1. HD-2D Sprite Material & Shading ---
 
 struct Hd2dSpriteMaterial {
     Vec3 normal_world{0.0f, 0.0f, 1.0f};
-    f32 roughness = 0.65f;
+    f32 roughness = kDefaultSpriteRoughness;
     f32 metallic = 0.0f;
     Vec3 emissive_color{0.0f, 0.0f, 0.0f};
     f32 emissive_intensity = 0.0f;
@@ -39,7 +54,7 @@ struct Hd2dSpriteMaterial {
 
 struct PointLight {
     Vec3 position{0.0f};
-    f32 radius = 8.0f;
+    f32 radius = kDefaultPointLightRadius;
     Vec3 color{1.0f, 1.0f, 1.0f};
     f32 intensity = 1.0f;
     bool casts_shadow = false;
@@ -56,11 +71,11 @@ void ApplyBrightmapEmissive(Hd2dSpriteMaterial& mat, const BrightmapImage& img, 
 // --- 2. Clustered Forward+ Light Culling (Uncapped Dynamic Lights) ---
 
 struct ClusterGridConfig {
-    u32 tiles_x = 16;
-    u32 tiles_y = 9;
-    u32 slices_z = 24;
-    Vec3 world_min{-64.0f, -16.0f, -64.0f};
-    Vec3 world_max{64.0f, 32.0f, 64.0f};
+    u32 tiles_x = kDefaultClusterTilesX;
+    u32 tiles_y = kDefaultClusterTilesY;
+    u32 slices_z = kDefaultClusterSlicesZ;
+    Vec3 world_min = kDefaultClusterWorldMin;
+    Vec3 world_max = kDefaultClusterWorldMax;
 };
 
 struct ClusterCell {
@@ -82,12 +97,12 @@ struct ClusteredLightGrid {
 // --- 3. Tier 1 Compute Radiance Cascades GI ---
 
 struct RadianceCascadesConfig {
-    u32 num_cascades = 3;
-    u32 base_probes_x = 8;
-    u32 base_probes_y = 8;
-    u32 rays_per_probe = 8;
-    Vec3 world_min{-32.0f, 0.0f, -32.0f};
-    Vec3 world_max{32.0f, 16.0f, 32.0f};
+    u32 num_cascades = kDefaultRadianceCascades;
+    u32 base_probes_x = kDefaultRadianceProbesX;
+    u32 base_probes_y = kDefaultRadianceProbesY;
+    u32 rays_per_probe = kDefaultRadianceRaysPerProbe;
+    Vec3 world_min = kDefaultRadianceWorldMin;
+    Vec3 world_max = kDefaultRadianceWorldMax;
 };
 
 struct RadianceCascadesSolver {
@@ -115,7 +130,7 @@ struct SceneOccluder {
     Vec3 aabb_min{0.0f};
     Vec3 aabb_max{1.0f};
     Vec3 albedo{0.5f, 0.5f, 0.5f};
-    f32 reflectivity = 0.25f;
+    f32 reflectivity = kDefaultOccluderReflectivity;
 };
 
 struct RayQueryHit {

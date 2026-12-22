@@ -34,15 +34,43 @@ namespace {
 #endif
 
 // Covers Hebrew and Arabic Unicode blocks that mandate RTL shaping.
+constexpr u32 kHebrewStart = 0x0590u;
+constexpr u32 kHebrewEnd = 0x05FFu;
+constexpr u32 kArabicStart = 0x0600u;
+constexpr u32 kArabicEnd = 0x06FFu;
+constexpr u32 kArabicSupplementStart = 0x0750u;
+constexpr u32 kArabicSupplementEnd = 0x077Fu;
+constexpr u32 kArabicExtAStart = 0x08A0u;
+constexpr u32 kArabicExtAEnd = 0x08FFu;
+constexpr u32 kArabicPresAStart = 0xFB50u;
+constexpr u32 kArabicPresAEnd = 0xFDFFu;
+constexpr u32 kArabicPresBStart = 0xFE70u;
+constexpr u32 kArabicPresBEnd = 0xFEFFu;
+constexpr u32 kAsciiSlash = 0x2Fu;
+constexpr u32 kAsciiColon = 0x3Au;
+constexpr u32 kAsciiAt = 0x40u;
+constexpr u32 kAsciiOpenBracket = 0x5Bu;
+constexpr u32 kAsciiGrave = 0x60u;
+constexpr u32 kAsciiOpenBrace = 0x7Bu;
+constexpr u32 kAsciiDel = 0x7Fu;
+constexpr u32 kNoBreakSpace = 0x00A0u;
+constexpr u32 kCombiningStart = 0x0300u;
+constexpr u32 kCombiningEnd = 0x036Fu;
+constexpr u32 kGeneralPunctStart = 0x2000u;
+constexpr u32 kGeneralPunctEnd = 0x206Fu;
+
 [[nodiscard]] constexpr bool IsStrongRtlCodepoint(u32 cp) noexcept {
-    return (cp >= 0x0590u && cp <= 0x05FFu) || (cp >= 0x0600u && cp <= 0x06FFu) || (cp >= 0x0750u && cp <= 0x077Fu) ||
-           (cp >= 0x08A0u && cp <= 0x08FFu) || (cp >= 0xFB50u && cp <= 0xFDFFu) || (cp >= 0xFE70u && cp <= 0xFEFFu);
+    return (cp >= kHebrewStart && cp <= kHebrewEnd) || (cp >= kArabicStart && cp <= kArabicEnd) ||
+           (cp >= kArabicSupplementStart && cp <= kArabicSupplementEnd) ||
+           (cp >= kArabicExtAStart && cp <= kArabicExtAEnd) || (cp >= kArabicPresAStart && cp <= kArabicPresAEnd) ||
+           (cp >= kArabicPresBStart && cp <= kArabicPresBEnd);
 }
 
 [[nodiscard]] constexpr bool IsNeutralCodepoint(u32 cp) noexcept {
-    return cp <= 0x2Fu || (cp >= 0x3Au && cp <= 0x40u) || (cp >= 0x5Bu && cp <= 0x60u) ||
-           (cp >= 0x7Bu && cp <= 0x7Fu) || cp == 0x00A0u || (cp >= 0x0300u && cp <= 0x036Fu) ||
-           (cp >= 0x2000u && cp <= 0x206Fu);
+    return cp <= kAsciiSlash || (cp >= kAsciiColon && cp <= kAsciiAt) ||
+           (cp >= kAsciiOpenBracket && cp <= kAsciiGrave) || (cp >= kAsciiOpenBrace && cp <= kAsciiDel) ||
+           cp == kNoBreakSpace || (cp >= kCombiningStart && cp <= kCombiningEnd) ||
+           (cp >= kGeneralPunctStart && cp <= kGeneralPunctEnd);
 }
 
 } // namespace

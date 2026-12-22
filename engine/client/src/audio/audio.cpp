@@ -8,6 +8,9 @@ namespace client {
 
 namespace {
 
+constexpr usize kMinVoiceCapacity = 16u;
+constexpr f32 kMaxVoiceRampDurationSec = 3600.0f;
+
 u32 DurationToRampFrames(f32 duration_sec, u32 sample_rate) noexcept {
     if (duration_sec <= 0.0f || sample_rate == 0u) return 0u;
     const f64 frames = std::round(static_cast<f64>(duration_sec) * static_cast<f64>(sample_rate));
@@ -73,7 +76,7 @@ void AutoPanCmdRt(MutSpan<VoiceT> voices, const CmdT& cmd, Vec3 listener_pos, Ve
 
 SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capacity, u32 max_block_frames)
     : m_sample_rate(sample_rate), m_channels(channels) {
-    m_voices.resize(std::max<usize>(initial_voice_capacity, 16u));
+    m_voices.resize(std::max<usize>(initial_voice_capacity, kMinVoiceCapacity));
     const usize scratch_samples = static_cast<usize>(max_block_frames) * std::max<u32>(channels, 1u);
     m_synth_scratch.resize(scratch_samples, 0.0f);
     m_sdl_callback_scratch.resize(scratch_samples, 0.0f);
@@ -117,7 +120,7 @@ bool SoundWorld::SetVoiceAutoVol(VoiceHandle h, f32 target_gain, f32 duration_se
     cmd.kind = CmdKind::SetVoiceAutoVol;
     cmd.handle = h;
     cmd.target_value = std::max(0.0f, target_gain);
-    cmd.duration_sec = std::clamp(duration_sec, 0.0f, 3600.0f);
+    cmd.duration_sec = std::clamp(duration_sec, 0.0f, kMaxVoiceRampDurationSec);
     return m_cmd_ring.Push(cmd);
 }
 
@@ -127,7 +130,7 @@ bool SoundWorld::SetVoiceAutoPan(VoiceHandle h, f32 target_pan, f32 duration_sec
     cmd.kind = CmdKind::SetVoiceAutoPan;
     cmd.handle = h;
     cmd.target_value = std::clamp(target_pan, -1.0f, 1.0f);
-    cmd.duration_sec = std::clamp(duration_sec, 0.0f, 3600.0f);
+    cmd.duration_sec = std::clamp(duration_sec, 0.0f, kMaxVoiceRampDurationSec);
     return m_cmd_ring.Push(cmd);
 }
 

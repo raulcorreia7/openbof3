@@ -73,15 +73,21 @@ struct RayHit {
     Vec3 normal{0.0f, 1.0f, 0.0f};
 };
 
+inline constexpr f32 kDefaultCharacterRadius = 0.4f;
+inline constexpr f32 kDefaultCharacterHalfHeight = 0.9f;
+inline constexpr f32 kDefaultMaxSlopeCos = 0.70710678f;
+inline constexpr f32 kDefaultStepHeight = 0.45f;
+inline constexpr f32 kDefaultGravity = -20.0f;
+
 struct CharacterBody {
     u32 id = 0;
     Vec3 position{0.0f, 0.0f, 0.0f};
     Vec3 velocity{0.0f, 0.0f, 0.0f};
-    f32 radius = 0.4f;
-    f32 half_height = 0.9f;
-    f32 max_slope_cos = 0.70710678f;
-    f32 step_height = 0.45f;
-    f32 gravity = -20.0f;
+    f32 radius = kDefaultCharacterRadius;
+    f32 half_height = kDefaultCharacterHalfHeight;
+    f32 max_slope_cos = kDefaultMaxSlopeCos;
+    f32 step_height = kDefaultStepHeight;
+    f32 gravity = kDefaultGravity;
     bool grounded = false;
 };
 

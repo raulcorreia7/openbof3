@@ -10,8 +10,10 @@ namespace openbof::detail {
     return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
 }
 
+inline constexpr usize kSha256HexLength = 64u;
+
 [[nodiscard]] inline bool IsSha256Hex(StrView text) noexcept {
-    return text.size() == 64u && std::ranges::all_of(text, IsLowerHex);
+    return text.size() == kSha256HexLength && std::ranges::all_of(text, IsLowerHex);
 }
 
 } // namespace openbof::detail

@@ -47,11 +47,15 @@ usize ValidateFields(lua_State* state) {
     return count;
 }
 
+constexpr usize kSchemaAlignBytes = 8;
+constexpr usize kSchemaAlignMask = kSchemaAlignBytes - 1;
+constexpr int kPatchTableArgIndex = 3;
+
 SchemaDesc BuildSchema(lua_State* state, StrView name, usize count) {
     SchemaDesc schema{};
     schema.type_id = StrID{name};
     schema.name = name;
-    schema.align = 8;
+    schema.align = kSchemaAlignBytes;
     schema.fields.reserve(count);
     for (int i = 0; (i = lua_rawiter(state, 2, i)) >= 0;) {
         const auto key = Text(state, -2);
@@ -67,7 +71,7 @@ SchemaDesc BuildSchema(lua_State* state, StrView name, usize count) {
         field.offset = (offset + align - 1) & ~(align - 1);
         offset = field.offset + field.size;
     }
-    schema.size = offset ? (offset + 7) & ~usize{7} : schema.align;
+    schema.size = offset ? (offset + kSchemaAlignMask) & ~kSchemaAlignMask : schema.align;
     schema.layout_hash = ComputeSchemaHash(schema);
     return schema;
 }
@@ -159,7 +163,7 @@ void PushField(lua_State* state, FieldKind kind, ByteSpan bytes) {
 
 bool ApplyPatch(lua_State* state, const DynamicPodStorage::Layout& layout, MutByteSpan patch) {
     // Raw iteration excludes __index and reads only the keys supplied by the script.
-    for (int i = 0; (i = lua_rawiter(state, 3, i)) >= 0;) {
+    for (int i = 0; (i = lua_rawiter(state, kPatchTableArgIndex, i)) >= 0;) {
         if (lua_type(state, -2) != LUA_TSTRING) {
             lua_pop(state, 2);
             return false;
@@ -220,7 +224,7 @@ int EcsDefineComponent(lua_State* state) {
 int EcsSetComponent(lua_State* state) {
     const auto entity = CheckEntity(state, 1);
     const StrID id{CheckedName(state, 2)};
-    luaL_checktype(state, 3, LUA_TTABLE);
+    luaL_checktype(state, kPatchTableArgIndex, LUA_TTABLE);
     lua_pushboolean(state, SetComponent(state, *GetHost(state), entity, id));
     return 1;
 }

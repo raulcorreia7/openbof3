@@ -9,6 +9,14 @@ namespace {
 
 inline constexpr f32 kMinWorldSpan = 1e-3f;
 inline constexpr f32 kRayDirEps = 1e-7f;
+inline constexpr f32 kRayMinT = 0.001f;
+inline constexpr usize kAxisCount = 3u;
+inline constexpr Vec3 kAmbientSkyBounce{0.02f, 0.025f, 0.035f};
+inline constexpr f32 kEmissiveBounceG = 0.85f;
+inline constexpr f32 kEmissiveBounceB = 0.65f;
+inline constexpr f32 kNearCascadeWeight = 0.65f;
+inline constexpr f32 kFarCascadeWeight = 0.35f;
+inline constexpr f32 kAssistedGiBounceScale = 0.25f;
 inline constexpr Vec3 kUp{0.0f, 1.0f, 0.0f};
 
 } // namespace
@@ -45,7 +53,7 @@ void RadianceCascadesSolver::Solve(const RadianceCascadesConfig& cfg, Span<const
                     mid_y,
                     cfg.world_min.z + (static_cast<f32>(gz) + 0.5f) * cell_z,
                 };
-                Vec3 rad{0.02f, 0.025f, 0.035f}; // subtle ambient sky bounce
+                Vec3 rad = kAmbientSkyBounce; // subtle ambient sky bounce
 
                 for (const PointLight& pl : lights) {
                     const Vec3 d{pl.position.x - probe_pos.x, pl.position.y - probe_pos.y, pl.position.z - probe_pos.z};
@@ -66,8 +74,8 @@ void RadianceCascadesSolver::Solve(const RadianceCascadesConfig& cfg, Span<const
                     if (d2 < reach_sq) {
                         const f32 w = em.w / (1.0f + d2 * 0.1f);
                         rad.x += w;
-                        rad.y += w * 0.85f;
-                        rad.z += w * 0.65f;
+                        rad.y += w * kEmissiveBounceG;
+                        rad.z += w * kEmissiveBounceB;
                     }
                 }
 
@@ -78,9 +86,9 @@ void RadianceCascadesSolver::Solve(const RadianceCascadesConfig& cfg, Span<const
                     const u32 parent_x = std::min(gx / 2u, c_px - 1u);
                     const u32 parent_z = std::min(gz / 2u, c_pz - 1u);
                     const Vec3 far_rad = cascade_irradiance[c + 1u][static_cast<usize>(parent_z) * c_px + parent_x];
-                    rad.x = rad.x * 0.65f + far_rad.x * 0.35f;
-                    rad.y = rad.y * 0.65f + far_rad.y * 0.35f;
-                    rad.z = rad.z * 0.65f + far_rad.z * 0.35f;
+                    rad.x = rad.x * kNearCascadeWeight + far_rad.x * kFarCascadeWeight;
+                    rad.y = rad.y * kNearCascadeWeight + far_rad.y * kFarCascadeWeight;
+                    rad.z = rad.z * kNearCascadeWeight + far_rad.z * kFarCascadeWeight;
                 }
 
                 grid[static_cast<usize>(gz) * px + gx] = rad;
@@ -112,17 +120,17 @@ RayQueryHit TraceRayQuery(Vec3 origin, Vec3 dir, f32 max_t, Span<const SceneOccl
     best.t = max_t;
 
     for (const SceneOccluder& occ : occluders) {
-        f32 tmin = 0.001f;
+        f32 tmin = kRayMinT;
         f32 tmax = best.t;
         Vec3 hit_n{0.0f, 1.0f, 0.0f};
 
-        const std::array<f32, 3> o{origin.x, origin.y, origin.z};
-        const std::array<f32, 3> dv{d.x, d.y, d.z};
-        const std::array<f32, 3> bmin{occ.aabb_min.x, occ.aabb_min.y, occ.aabb_min.z};
-        const std::array<f32, 3> bmax{occ.aabb_max.x, occ.aabb_max.y, occ.aabb_max.z};
+        const std::array<f32, kAxisCount> o{origin.x, origin.y, origin.z};
+        const std::array<f32, kAxisCount> dv{d.x, d.y, d.z};
+        const std::array<f32, kAxisCount> bmin{occ.aabb_min.x, occ.aabb_min.y, occ.aabb_min.z};
+        const std::array<f32, kAxisCount> bmax{occ.aabb_max.x, occ.aabb_max.y, occ.aabb_max.z};
 
         bool intersects = true;
-        for (usize axis = 0u; axis < 3u; ++axis) {
+        for (usize axis = 0u; axis < kAxisCount; ++axis) {
             if (NearZero(dv[axis], kRayDirEps)) {
                 if (o[axis] < bmin[axis] || o[axis] > bmax[axis]) {
                     intersects = false;
@@ -192,9 +200,9 @@ Vec3 EvaluateRtxLighting(Vec3 world_pos, Vec3 normal, Vec3 view_dir, Vec3 sun_di
     if (rtx.rt_assisted_gi) {
         const RayQueryHit bounce = TraceRayQuery(world_pos, n, 32.0f, occluders);
         if (bounce.hit) {
-            out.x += bounce.albedo.x * 0.25f;
-            out.y += bounce.albedo.y * 0.25f;
-            out.z += bounce.albedo.z * 0.25f;
+            out.x += bounce.albedo.x * kAssistedGiBounceScale;
+            out.y += bounce.albedo.y * kAssistedGiBounceScale;
+            out.z += bounce.albedo.z * kAssistedGiBounceScale;
         }
     }
     return out;

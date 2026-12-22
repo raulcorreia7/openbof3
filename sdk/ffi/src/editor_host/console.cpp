@@ -43,12 +43,13 @@ namespace {
 
 [[nodiscard]] bool ParseU64Arg(StrView text, u64& out) noexcept {
     if (text.empty()) return false;
+    constexpr u64 kDecimalBase = 10u;
     u64 value = 0u;
     for (const char c : text) {
         if (c < '0' || c > '9') return false;
         const u64 digit = static_cast<u64>(c - '0');
-        if (value > (std::numeric_limits<u64>::max() - digit) / 10u) return false;
-        value = value * 10u + digit;
+        if (value > (std::numeric_limits<u64>::max() - digit) / kDecimalBase) return false;
+        value = value * kDecimalBase + digit;
     }
     out = value;
     return true;

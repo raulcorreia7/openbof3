@@ -56,17 +56,25 @@ using headless::MountedPack;
 
 constexpr u64 kDefaultRngSeed = 0xC0FFEE42ULL;
 constexpr u64 kDummyPipelineHash = 0x1234ULL;
+constexpr u32 kSmokeHeightfieldDim = 16;
+constexpr f32 kSmokeBodySpawnXZ = 4.0f;
+constexpr u32 kSmokeDrawVertexCount = 3;
+constexpr i32 kPackMountPriority = 100;
+constexpr int kExitFormatCheckFailed = 3;
+constexpr int kExitModLoadFailed = 4;
+constexpr int kExitGameLoadFailed = 5;
+constexpr int kExitZeroAllocFailed = 6;
 
 u32 ConfigureGameWorld(sim::SimWorld& world, bool enable_physics) {
     if (!enable_physics) return 0;
     auto& physics = world.Registry().ctx().emplace<sim::PhysicsWorld>();
     sim::Heightfield hf{};
-    hf.width = 16;
-    hf.depth = 16;
-    hf.heights.assign(16u * 16u, 0.0f);
+    hf.width = kSmokeHeightfieldDim;
+    hf.depth = kSmokeHeightfieldDim;
+    hf.heights.assign(static_cast<usize>(kSmokeHeightfieldDim) * kSmokeHeightfieldDim, 0.0f);
     physics.SetHeightfield(std::move(hf));
     sim::CharacterBody body{};
-    body.position = Vec3{4.0f, 1.0f, 4.0f};
+    body.position = Vec3{kSmokeBodySpawnXZ, 1.0f, kSmokeBodySpawnXZ};
     return physics.CreateCharacter(body);
 }
 
@@ -97,7 +105,7 @@ u64 RunTickLoop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi
         pass.debug_name = "headless_main";
         rhi_device.CmdBeginPass(cmd, pass);
         rhi_device.CmdBindPipeline(cmd, pso);
-        rhi_device.CmdDraw(cmd, 3, 1);
+        rhi_device.CmdDraw(cmd, kSmokeDrawVertexCount, 1);
         rhi_device.CmdEndPass(cmd);
         (void)rhi_device.Submit(cmd);
 
@@ -130,7 +138,7 @@ int RunHeadlessHost(const HostOptions& opts) {
 
     core::JobSystem jobs(2);
     io::AsyncVFS vfs(jobs);
-    vfs.AddMount(packed->mount, 100, packed->pack_id);
+    vfs.AddMount(packed->mount, kPackMountPriority, packed->pack_id);
 
     core::AssetSystem assets(vfs);
     core::FormatRegistry adapters;
@@ -139,7 +147,7 @@ int RunHeadlessHost(const HostOptions& opts) {
 
     if (opts.verify_formats && !headless::VerifyStandardFormats(adapters)) {
         std::cerr << "headless: standard format adapter verification failed\n";
-        return 3;
+        return kExitFormatCheckFailed;
     }
 
     core::RNGHub rng(kDefaultRngSeed);
@@ -150,10 +158,11 @@ int RunHeadlessHost(const HostOptions& opts) {
     sim::LuauHost luau(world, kQuotas);
     std::array<sim::ModScriptSet, 1> ordered_mods{};
     auto& mod_scripts = ordered_mods.front();
-    if (!headless::LoadModScripts(*packed->mount, packed->pack_id, kQuotas.max_script_bytes, mod_scripts)) return 4;
+    if (!headless::LoadModScripts(*packed->mount, packed->pack_id, kQuotas.max_script_bytes, mod_scripts))
+        return kExitModLoadFailed;
     if (auto s1 = luau.RunStage1Data(ordered_mods); !s1) {
         std::cerr << "headless: data stage failed: " << s1.error().message << '\n';
-        return 4;
+        return kExitModLoadFailed;
     }
     luau.Prototypes().Freeze();
 
@@ -164,14 +173,14 @@ int RunHeadlessHost(const HostOptions& opts) {
         bridge.width = bridge.height = 0;
         if (!game_host.LoadDynamic(opts.game_lib)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
-            return 5;
+            return kExitGameLoadFailed;
         }
     }
 
     if (!mod_scripts.control_luau.empty()) {
         if (auto s2 = luau.RunStage2Control(ordered_mods); !s2) {
             std::cerr << "headless: control.luau failed: " << s2.error().message << '\n';
-            return 4;
+            return kExitModLoadFailed;
         }
     }
 
@@ -189,7 +198,7 @@ int RunHeadlessHost(const HostOptions& opts) {
 
     if (opts.verify_zero_alloc && steady_allocs != 0) {
         std::cerr << "headless: ZeroFrameAllocations FAILED (steady_state_allocs=" << steady_allocs << ")\n";
-        return 6;
+        return kExitZeroAllocFailed;
     }
     return 0;
 }

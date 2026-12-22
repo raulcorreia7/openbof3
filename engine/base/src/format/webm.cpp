@@ -15,14 +15,18 @@ namespace core::detail {
 
 namespace {
 
+constexpr i32 kMaxColorByte = 255;
+constexpr usize kRgbaBytesPerPixel = 4u;
+constexpr usize kRgbaAlphaOffset = 3u;
+
 inline u8 ClampU8(i32 v) noexcept {
-    return static_cast<u8>(std::clamp(v, 0, 255));
+    return static_cast<u8>(std::clamp(v, 0, kMaxColorByte));
 }
 
 void Dav1dPictureToRgba(const Dav1dPicture& pic, std::vector<byte>& out_rgba) {
     const auto w = static_cast<usize>(pic.p.w);
     const auto h = static_cast<usize>(pic.p.h);
-    out_rgba.resize(w * h * 4u);
+    out_rgba.resize(w * h * kRgbaBytesPerPixel);
 
     const bool high_bit_depth = pic.p.bpc > 8;
     const int shift = high_bit_depth ? (pic.p.bpc - 8) : 0;
@@ -58,11 +62,11 @@ void Dav1dPictureToRgba(const Dav1dPicture& pic, std::vector<byte>& out_rgba) {
             const i32 g = (c - 55 * u - 136 * v + 128) >> 8;
             const i32 b = (c + 541 * u + 128) >> 8;
 
-            const usize dst = (row * w + x) * 4u;
+            const usize dst = (row * w + x) * kRgbaBytesPerPixel;
             out_rgba[dst + 0u] = static_cast<byte>(ClampU8(r));
             out_rgba[dst + 1u] = static_cast<byte>(ClampU8(g));
             out_rgba[dst + 2u] = static_cast<byte>(ClampU8(b));
-            out_rgba[dst + 3u] = byte{255};
+            out_rgba[dst + kRgbaAlphaOffset] = byte{static_cast<u8>(kMaxColorByte)};
         }
     }
 }
@@ -86,7 +90,7 @@ public:
     [[nodiscard]] u32 Width() const noexcept override { return m_parsed.width; }
     [[nodiscard]] u32 Height() const noexcept override { return m_parsed.height; }
     [[nodiscard]] f64 Framerate() const noexcept override { return m_parsed.framerate; }
-    [[nodiscard]] u32 AudioSampleRate() const noexcept override { return m_parsed.has_opus ? 48000u : 0u; }
+    [[nodiscard]] u32 AudioSampleRate() const noexcept override { return m_parsed.has_opus ? kOpusSampleRateHz : 0u; }
     [[nodiscard]] u32 AudioChannels() const noexcept override {
         return m_parsed.has_opus ? m_parsed.audio_channels : 0u;
     }
@@ -187,7 +191,8 @@ Expected<std::unique_ptr<core::IMovieSource>, AssetError> OpenWebmImpl(std::vect
     OpusDecoder* opus = nullptr;
     if (parsed.has_opus) {
         int err = OPUS_OK;
-        opus = opus_decoder_create(48000, static_cast<int>(parsed.audio_channels), &err);
+        opus = opus_decoder_create(static_cast<opus_int32>(kOpusSampleRateHz), static_cast<int>(parsed.audio_channels),
+                                   &err);
         if (err != OPUS_OK || opus == nullptr) {
             dav1d_close(&dav1d);
             return std::unexpected(AssetError::DecodeFailed);

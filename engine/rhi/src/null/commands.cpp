@@ -13,11 +13,13 @@ namespace {
 constexpr u64 kVertexUniformTag = 0x7655u;
 constexpr u64 kFragmentUniformTag = 0x6655u;
 constexpr u64 kScissorTag = 0x5C15u;
+constexpr u32 kDispatchGroupYShiftBits = 21u;
+constexpr u32 kDispatchGroupZShiftBits = 42u;
 
 bool PushUniform(detail::CommandListRecord* cl, u32 max_slots, u32 max_bytes, u64 tag, u32 slot,
                  ByteSpan data) noexcept {
     if (cl == nullptr || data.empty() || slot >= max_slots || data.size() > max_bytes) return false;
-    FnvMixU64(cl->stats.frame_hash, tag ^ (u64{slot} << 32u) ^ core::Fnv1a64(data));
+    FnvMixU64(cl->stats.frame_hash, tag ^ (u64{slot} << detail::kHighWordShiftBits) ^ core::Fnv1a64(data));
     return true;
 }
 
@@ -63,9 +65,10 @@ bool Device::CmdSetScissor(CommandListHandle cmd, const ScissorRect& scissor) {
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass || !detail::ValidScissorRect(scissor)) return false;
     FnvMixU64(cl->stats.frame_hash, kScissorTag);
+    FnvMixU64(cl->stats.frame_hash, (static_cast<u64>(static_cast<u32>(scissor.x)) << detail::kHighWordShiftBits) |
+                                        static_cast<u64>(static_cast<u32>(scissor.y)));
     FnvMixU64(cl->stats.frame_hash,
-              (static_cast<u64>(static_cast<u32>(scissor.x)) << 32u) | static_cast<u64>(static_cast<u32>(scissor.y)));
-    FnvMixU64(cl->stats.frame_hash, (static_cast<u64>(scissor.width) << 32u) | static_cast<u64>(scissor.height));
+              (static_cast<u64>(scissor.width) << detail::kHighWordShiftBits) | static_cast<u64>(scissor.height));
     return true;
 }
 
@@ -119,7 +122,7 @@ void Device::CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass || vertex_count == 0u || instance_count == 0u) return;
     ++cl->stats.draw_calls;
-    FnvMixU64(cl->stats.frame_hash, (u64{vertex_count} << 32u) | u64{instance_count});
+    FnvMixU64(cl->stats.frame_hash, (u64{vertex_count} << detail::kHighWordShiftBits) | u64{instance_count});
 }
 
 bool Device::CmdDrawIndexed(CommandListHandle cmd, u32 index_count, u32 instance_count, u32 first_index,
@@ -135,7 +138,8 @@ void Device::CmdDispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 gr
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     ++cl->stats.dispatch_calls;
-    FnvMixU64(cl->stats.frame_hash, u64{group_x} ^ (u64{group_y} << 21u) ^ (u64{group_z} << 42u));
+    FnvMixU64(cl->stats.frame_hash,
+              u64{group_x} ^ (u64{group_y} << kDispatchGroupYShiftBits) ^ (u64{group_z} << kDispatchGroupZShiftBits));
 }
 
 void Device::CmdEndPass(CommandListHandle cmd) {

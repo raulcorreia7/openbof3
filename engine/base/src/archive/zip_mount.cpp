@@ -26,7 +26,8 @@ std::expected<void, VfsError> InflateFile(const io::ByteSource& source, const zi
         ~Cleanup() { inflateEnd(&stream); }
     } guard{stream};
 
-    std::array<std::byte, 32768> buffer;
+    constexpr usize kInflateBufferBytes = usize{32} * kBytesPerKiB;
+    std::array<std::byte, kInflateBufferBytes> buffer;
     Bytef spill{};
     auto offset = entry.offset;
     auto remaining = entry.compressed_size;

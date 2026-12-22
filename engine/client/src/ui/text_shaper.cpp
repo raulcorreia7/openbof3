@@ -18,6 +18,9 @@ using detail::DecodedCodepoint;
 using detail::DirClass;
 using detail::ScriptRun;
 
+constexpr f32 kFreeTypeFixedUnit = 64.0f;
+constexpr u32 kDefaultFontPixelSize = 24u;
+
 void ShapeScriptRun(hb_buffer_t* buf, hb_font_t* hb_font, StrView utf8_text, const ScriptRun& run, ShapedRun& out) {
     hb_buffer_clear_contents(buf);
     hb_buffer_add_utf8(buf, utf8_text.data(), static_cast<int>(utf8_text.size()),
@@ -35,16 +38,16 @@ void ShapeScriptRun(hb_buffer_t* buf, hb_font_t* hb_font, StrView utf8_text, con
         ShapedGlyph g{};
         g.glyph_id = infos[i].codepoint;
         g.cluster = infos[i].cluster;
-        g.x_advance = static_cast<f32>(pos[i].x_advance) / 64.0f;
-        g.y_advance = static_cast<f32>(pos[i].y_advance) / 64.0f;
-        g.x_offset = static_cast<f32>(pos[i].x_offset) / 64.0f;
-        g.y_offset = static_cast<f32>(pos[i].y_offset) / 64.0f;
+        g.x_advance = static_cast<f32>(pos[i].x_advance) / kFreeTypeFixedUnit;
+        g.y_advance = static_cast<f32>(pos[i].y_advance) / kFreeTypeFixedUnit;
+        g.x_offset = static_cast<f32>(pos[i].x_offset) / kFreeTypeFixedUnit;
+        g.y_offset = static_cast<f32>(pos[i].y_offset) / kFreeTypeFixedUnit;
         g.font_index = run.font_index;
 
         hb_glyph_extents_t ext{};
         if (hb_font_get_glyph_extents(hb_font, g.glyph_id, &ext) != 0) {
-            g.sdf_width = std::abs(static_cast<f32>(ext.width) / 64.0f);
-            g.sdf_height = std::abs(static_cast<f32>(ext.height) / 64.0f);
+            g.sdf_width = std::abs(static_cast<f32>(ext.width) / kFreeTypeFixedUnit);
+            g.sdf_height = std::abs(static_cast<f32>(ext.height) / kFreeTypeFixedUnit);
         }
 
         out.total_advance_x += g.x_advance;
@@ -94,7 +97,7 @@ struct TextShaper::Impl {
 
     FT_Library ft_lib = nullptr;
     std::vector<FontEntry> fonts;
-    u32 pixel_size = 24;
+    u32 pixel_size = kDefaultFontPixelSize;
 
     Impl() { (void)FT_Init_FreeType(&ft_lib); }
 

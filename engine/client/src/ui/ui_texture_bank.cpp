@@ -144,14 +144,18 @@ const UISpriteSpec* UITextureBank::GetByName(StrView name) const noexcept {
     return get(find(name));
 }
 
-usize EmitNineSliceGrid(ArenaUIDrawList& draw_list, const UISpriteSpec& sprite, const std::array<f32, 4>& xs,
-                        const std::array<f32, 4>& ys, const std::array<f32, 4>& us, const std::array<f32, 4>& vs,
+constexpr usize kNineSliceEdgeCount = 4u;
+constexpr usize kNineSliceCellCount = 3u;
+
+usize EmitNineSliceGrid(ArenaUIDrawList& draw_list, const UISpriteSpec& sprite,
+                        const std::array<f32, kNineSliceEdgeCount>& xs, const std::array<f32, kNineSliceEdgeCount>& ys,
+                        const std::array<f32, kNineSliceEdgeCount>& us, const std::array<f32, kNineSliceEdgeCount>& vs,
                         Vec4 tint, u32 layer) noexcept {
     usize emitted = 0u;
-    for (usize r = 0u; r < 3u; ++r) {
+    for (usize r = 0u; r < kNineSliceCellCount; ++r) {
         const f32 qh = ys[r + 1u] - ys[r];
         if (qh <= 0.0f) continue;
-        for (usize c = 0u; c < 3u; ++c) {
+        for (usize c = 0u; c < kNineSliceCellCount; ++c) {
             const f32 qw = xs[c + 1u] - xs[c];
             if (qw <= 0.0f) continue;
             const UIDrawQuad quad{

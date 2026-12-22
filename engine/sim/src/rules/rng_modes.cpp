@@ -8,10 +8,12 @@ namespace {
 inline constexpr i32 kPercentMax = 100;
 inline constexpr i32 kLuckyFavorBonusPct = 5;
 inline constexpr f64 kClassicUnitScale = 1.0 / 32768.0;
+inline constexpr u32 kSeedFoldShiftBits = 32u;
+inline constexpr u32 kClassicHighWordShiftBits = 15u;
 
 [[nodiscard]] u32 FoldSeed32(u64 seed) noexcept {
     const u64 mixed = core::SplitMix64(seed).NextU64();
-    return static_cast<u32>(mixed ^ (mixed >> 32u));
+    return static_cast<u32>(mixed ^ (mixed >> kSeedFoldShiftBits));
 }
 
 } // namespace
@@ -33,7 +35,7 @@ u32 DeterministicRng::NextU32() noexcept {
     if (m_mode == RngMode::Original) {
         const u32 hi = NextClassic15();
         const u32 lo = NextClassic15();
-        return (hi << 15u) | lo;
+        return (hi << kClassicHighWordShiftBits) | lo;
     }
     return m_xoshiro.NextU32();
 }
