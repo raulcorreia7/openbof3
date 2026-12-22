@@ -145,4 +145,53 @@ void bench_arena(ankerl::nanobench::Bench& bench) {
         }
         nb::doNotOptimizeAway(checksum);
     });
+
+    // BasicArena modern allocator contract benchmarks vs C heap (malloc/realloc/free).
+    bench.title("BasicArena Contract vs C Heap").unit("op").warmup(1000).minEpochIterations(50000);
+
+    constexpr usize kAllocBytes = 256u;
+    constexpr usize kGrowBytes = 1024u;
+
+    bench.run("BasicArena alloc (zero-init 256B)", [&] {
+        const ArenaMark mark = linear.mark();
+        auto* p = linear.alloc<u64>(kAllocBytes / sizeof(u64));
+        nb::doNotOptimizeAway(p);
+        linear.rewind(mark);
+    });
+
+    bench.run("BasicArena alloc_no_zero (256B)", [&] {
+        const ArenaMark mark = linear.mark();
+        auto* p = linear.alloc_no_zero<u64>(kAllocBytes / sizeof(u64));
+        nb::doNotOptimizeAway(p);
+        linear.rewind(mark);
+    });
+
+    bench.run("BasicArena realloc_bytes O(1) grow 256B->1KiB", [&] {
+        const ArenaMark mark = linear.mark();
+        void* p = linear.alloc_bytes_no_zero(kAllocBytes, kDefaultAlign);
+        p = linear.realloc_bytes(p, kAllocBytes, kGrowBytes, kDefaultAlign);
+        nb::doNotOptimizeAway(p);
+        linear.rewind(mark);
+    });
+
+    bench.run("BasicArena free_last LIFO reuse (256B)", [&] {
+        void* p = linear.alloc_bytes_no_zero(kAllocBytes, kDefaultAlign);
+        nb::doNotOptimizeAway(p);
+        const bool ok = linear.free_last(p);
+        nb::doNotOptimizeAway(ok);
+    });
+
+    bench.run("std::malloc + std::realloc + std::free (256B->1KiB)", [&] {
+        void* p = std::malloc(kAllocBytes);
+        void* grown = std::realloc(p, kGrowBytes);
+        if (grown != nullptr) p = grown;
+        nb::doNotOptimizeAway(p);
+        std::free(p);
+    });
+
+    bench.run("std::malloc + std::free (256B)", [&] {
+        void* p = std::malloc(kAllocBytes);
+        nb::doNotOptimizeAway(p);
+        std::free(p);
+    });
 }
