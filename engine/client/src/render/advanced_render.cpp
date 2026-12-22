@@ -87,6 +87,10 @@ Vec4 shade_hd2d_sprite_pixel(const Hd2dSpriteMaterial& mat, Vec4 palette_rgba, V
     return Vec4{accum.x, accum.y, accum.z, palette_rgba.w};
 }
 
+void apply_brightmap_emissive(Hd2dSpriteMaterial& mat, const BrightmapImage& img, f32 intensity_scale) noexcept {
+    apply_brightmap_emissive(mat.emissive_color, mat.emissive_intensity, img, intensity_scale);
+}
+
 // --- 2. Clustered Forward+ Light Culling ---
 
 void ClusteredLightGrid::cull_lights(const ClusterGridConfig& cfg, Span<const PointLight> lights) {

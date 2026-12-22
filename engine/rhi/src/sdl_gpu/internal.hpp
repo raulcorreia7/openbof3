@@ -108,6 +108,7 @@ struct Device::Impl {
 
     std::vector<u64> bindless_table;
     ankerl::unordered_dense::map<u64, std::vector<byte>> pso_cache;
+    ankerl::unordered_dense::map<uptr, SwapchainComposition> window_compositions;
 
     // Persistent reusable staging buffer + coalesced batch upload queue (direct mapped, single CPU copy).
     static constexpr u32 kMinStagingBytes = 256u * 1024u;

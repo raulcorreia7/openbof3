@@ -51,10 +51,24 @@ enum class ResourceState : u8 {
 enum class TextureFormat : u8 {
     RGBA8Unorm = 0,
     RGBA16Float,
+    RGB10A2Unorm,
     D32Float,
     R32Uint,
     BGRA8Unorm,
     R8Unorm,
+};
+
+enum class SwapchainComposition : u8 {
+    SDR = 0,
+    SDRLinear,
+    HDRExtendedLinear,
+    HDR10ST2084,
+};
+
+enum class PresentMode : u8 {
+    VSync = 0,
+    Immediate,
+    Mailbox,
 };
 
 enum class IndexFormat : u8 {
@@ -257,6 +271,11 @@ public:
     // Window swapchain seam (opaque SDL_Window* passed as void* so rhi.hpp stays SDL-free)
     [[nodiscard]] bool claim_window(void* sdl_window);
     void release_window(void* sdl_window);
+    [[nodiscard]] bool supports_swapchain_composition(void* sdl_window,
+                                                      SwapchainComposition composition) const noexcept;
+    [[nodiscard]] bool configure_swapchain(void* sdl_window, SwapchainComposition preferred,
+                                           PresentMode present = PresentMode::VSync);
+    [[nodiscard]] SwapchainComposition swapchain_composition(void* sdl_window) const noexcept;
     [[nodiscard]] TextureFormat swapchain_format(void* sdl_window) const noexcept;
     [[nodiscard]] bool acquire_swapchain_texture(CommandListHandle cmd, void* sdl_window, TextureHandle& out_tex,
                                                  u32& out_w, u32& out_h);

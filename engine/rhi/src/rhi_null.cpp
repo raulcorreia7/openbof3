@@ -311,6 +311,21 @@ void Device::release_window(void* /*sdl_window*/) {
     (void)impl_;
 }
 
+bool Device::supports_swapchain_composition(void* /*sdl_window*/, SwapchainComposition composition) const noexcept {
+    return impl_ != nullptr && composition == SwapchainComposition::SDR;
+}
+
+bool Device::configure_swapchain(void* /*sdl_window*/, SwapchainComposition preferred, PresentMode present) {
+    (void)preferred;
+    (void)present;
+    return impl_ != nullptr;
+}
+
+SwapchainComposition Device::swapchain_composition(void* /*sdl_window*/) const noexcept {
+    (void)impl_;
+    return SwapchainComposition::SDR;
+}
+
 TextureFormat Device::swapchain_format(void* /*sdl_window*/) const noexcept {
     (void)impl_;
     return TextureFormat::RGBA8Unorm;
