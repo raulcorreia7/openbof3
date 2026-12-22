@@ -1,5 +1,10 @@
-# Both null-backend archives share one rhi_null.cpp compilation.
-add_library(engine_rhi_null_objects OBJECT src/rhi_null.cpp)
+# Both null-backend archives share one compilation of src/null/*.cpp.
+add_library(engine_rhi_null_objects OBJECT
+	src/null/device.cpp
+	src/null/resources.cpp
+	src/null/pipelines.cpp
+	src/null/commands.cpp
+)
 target_compile_features(engine_rhi_null_objects PUBLIC cxx_std_23)
 target_include_directories(engine_rhi_null_objects PRIVATE include)
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -41,7 +46,7 @@ add_library(engine::rhi ALIAS engine_rhi)
 engine_configure_rhi_archive(engine_rhi)
 
 if(ENGINE_RHI_BACKEND STREQUAL "null")
-	# Keep engine_rhi buildable with its own archive while compiling rhi_null.cpp once.
+	# Keep engine_rhi buildable with its own archive while compiling null objects once.
 	target_sources(engine_rhi PRIVATE $<TARGET_OBJECTS:engine_rhi_null_objects>)
 elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	target_link_libraries(engine_rhi PRIVATE PkgConfig::ENGINE_SDL3)

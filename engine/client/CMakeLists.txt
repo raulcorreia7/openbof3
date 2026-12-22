@@ -7,6 +7,8 @@ add_library(engine_client STATIC
 	src/platform/file_watcher.cpp
 	src/platform/input_map.cpp
 	src/audio/audio.cpp
+	src/audio/audio_mix.cpp
+	src/audio/audio_reverb.cpp
 	src/audio/decode.cpp
 	src/audio/sdl_stream.cpp
 	src/audio/audio_simd.cpp
@@ -17,6 +19,8 @@ add_library(engine_client STATIC
 	src/ui/ui_markdown_parse.cpp
 	src/ui/ui_texture_bank.cpp
 	src/ui/ui_document.cpp
+	src/ui/ui_data_store.cpp
+	src/ui/ui_document_toml.cpp
 	src/ui/text_shaper.cpp
 	src/diagnostics/crash_share.cpp
 	src/dev/dev_inspector.cpp
@@ -91,7 +95,11 @@ if(ENGINE_OPUSFILE_FOUND AND ENGINE_OPUS_ADAPTER)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_LIBOPUS=1)
 endif()
 if(TARGET engine::slang)
-	target_sources(engine_client PRIVATE src/render/advanced_render.cpp)
+	target_sources(engine_client PRIVATE
+		src/render/advanced_render.cpp
+		src/render/advanced_render_gi.cpp
+		src/render/advanced_render_pipeline.cpp
+	)
 	target_sources(engine_client PUBLIC
 		FILE_SET HEADERS
 		BASE_DIRS include
