@@ -58,6 +58,7 @@ add_library(openbof_sdk_modding STATIC
 	src/runtime/custom_area_extract.cpp
 	src/runtime/custom_area_entities.cpp
 	src/runtime/mod_runtime.cpp
+	src/runtime/subsystem_registry.cpp
 	src/registry/hook_channel.cpp
 	src/registry/hook_registry.cpp
 	src/registry/trigger_condition.cpp
@@ -80,6 +81,7 @@ target_sources(openbof_sdk_modding PUBLIC
 		include/openbof/modding/mod_loader.hpp
 		include/openbof/modding/mod_runtime.hpp
 		include/openbof/modding/custom_area.hpp
+		include/openbof/modding/subsystem_registry.hpp
 )
 target_link_libraries(openbof_sdk_modding
 	PUBLIC
@@ -135,6 +137,7 @@ if(BUILD_TESTING)
 	add_doctest_source(sdk_modding_tests sdk_modding_mod_runtime tests/mod_runtime_test.cpp)
 	add_doctest_source(sdk_modding_tests sdk_modding_custom_area tests/custom_area_test.cpp)
 	add_doctest_source(sdk_modding_tests sdk_modding_unlocked_scale tests/unlocked_scale_test.cpp)
+	add_doctest_source(sdk_modding_tests sdk_modding_subsystem_registry tests/subsystem_registry_test.cpp)
 
 	find_package(Python3 COMPONENTS Interpreter)
 	if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
