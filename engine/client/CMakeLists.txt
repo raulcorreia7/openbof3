@@ -4,6 +4,7 @@ add_library(engine_client STATIC
 	src/render/interpolation.cpp
 	src/render/particles.cpp
 	src/platform/platform.cpp
+	src/platform/sdl_events.cpp
 	src/platform/file_watcher.cpp
 	src/platform/input_map.cpp
 	src/audio/audio.cpp
