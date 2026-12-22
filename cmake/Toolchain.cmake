@@ -1,6 +1,9 @@
 # Host compiler cache and linker selection. Cross and non-Linux toolchains keep their defaults.
 option(OPENBOF3_CCACHE "Use ccache as the C/C++ compiler launcher when available" ON)
 option(OPENBOF3_FAST_LINKER "Select mold or lld for host Linux C/C++ links when available" ON)
+option(ENGINE_PCH "Enable precompiled headers for heavy EnTT/STL targets" OFF)
+option(ENGINE_SPLIT_DWARF "Enable -gsplit-dwarf (and zstd debug compression when supported) for fast Debug links" OFF)
+option(ENGINE_UNITY_BUILD "Enable CMake UNITY_BUILD for clean/Release builds" OFF)
 
 if(NOT OPENBOF3_CCACHE)
 	set(_openbof3_launcher_status "disabled (OPENBOF3_CCACHE=OFF)")
@@ -61,3 +64,29 @@ else()
 	set(_openbof3_linker_status "default (unsupported or cross toolchain)")
 endif()
 message(STATUS "openbof3: fast linker: ${_openbof3_linker_status}")
+
+set(_openbof3_split_dwarf_status "disabled")
+if(ENGINE_SPLIT_DWARF
+		AND CMAKE_SYSTEM_NAME STREQUAL "Linux"
+		AND NOT CMAKE_CROSSCOMPILING
+		AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+	include(CheckCXXCompilerFlag)
+	check_cxx_compiler_flag("-gsplit-dwarf" ENGINE_HAS_SPLIT_DWARF)
+	if(ENGINE_HAS_SPLIT_DWARF)
+		add_compile_options($<$<CONFIG:Debug,RelWithDebInfo>:-gsplit-dwarf>)
+		set(_openbof3_split_dwarf_status "-gsplit-dwarf")
+		check_cxx_compiler_flag("-gz=zstd" ENGINE_HAS_GZ_ZSTD)
+		if(ENGINE_HAS_GZ_ZSTD)
+			add_compile_options($<$<CONFIG:Debug,RelWithDebInfo>:-gz=zstd>)
+			set(_openbof3_split_dwarf_status "-gsplit-dwarf -gz=zstd")
+		endif()
+	else()
+		set(_openbof3_split_dwarf_status "unsupported")
+	endif()
+endif()
+message(STATUS "openbof3: split dwarf: ${_openbof3_split_dwarf_status}")
+
+if(ENGINE_UNITY_BUILD AND NOT CMAKE_CXX_CLANG_TIDY AND NOT CMAKE_C_CLANG_TIDY)
+	set(CMAKE_UNITY_BUILD ON)
+	message(STATUS "openbof3: unity build: ON")
+endif()

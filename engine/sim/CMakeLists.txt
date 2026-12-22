@@ -99,6 +99,22 @@ if(ENGINE_RECAST_FOUND AND TARGET RecastNavigation::Recast AND TARGET RecastNavi
 	target_link_libraries(engine_sim PRIVATE RecastNavigation::Recast RecastNavigation::Detour)
 	target_compile_definitions(engine_sim PRIVATE ENGINE_HAS_RECAST=1)
 endif()
+if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+	target_precompile_headers(engine_sim PRIVATE
+		<entt/entity/registry.hpp>
+		<entt/entity/entity.hpp>
+		<entt/meta/meta.hpp>
+		<entt/signal/dispatcher.hpp>
+		<algorithm>
+		<cstdint>
+		<memory>
+		<optional>
+		<span>
+		<string>
+		<string_view>
+		<vector>
+	)
+endif()
 
 if(BUILD_TESTING)
 	add_executable(engine_sim_tests)
