@@ -126,6 +126,16 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/area/action_dispatch.hpp
 		include/bof3/domain/area/action_layout.hpp
 		include/bof3/domain/area/action_steps.hpp
+		include/bof3/domain/area/actor_draw_queue.hpp
+		include/bof3/domain/area/actor_visibility.hpp
+		include/bof3/domain/area/cell_corners.hpp
+		include/bof3/domain/area/encounter_camera.hpp
+		include/bof3/domain/area/overlay_fans.hpp
+		include/bof3/domain/area/overlay_floor_quads.hpp
+		include/bof3/domain/area/overlay_layout.hpp
+		include/bof3/domain/area/overlay_triggers.hpp
+		include/bof3/domain/area/scene_extra_layout.hpp
+		include/bof3/domain/area/scene_party_setup.hpp
 		include/bof3/domain/area/screen_slide.hpp
 		include/bof3/domain/area/floor_quad.hpp
 		include/bof3/domain/battle/battler_slots.hpp
@@ -175,9 +185,11 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/bmagic/vitalize_pool.hpp
 		include/bof3/domain/bmagic/evil_eye_spark.hpp
 		include/bof3/domain/bmagic/buff_spike_mesh.hpp
+		include/bof3/domain/bmagic/effect_quad.hpp
 		include/bof3/domain/menu/ability_use.hpp
 		include/bof3/domain/menu/camp_cards.hpp
 		include/bof3/domain/menu/shop_list_cursor.hpp
+		include/bof3/domain/menu/start_overlay_ops.hpp
 		include/bof3/domain/commu/casino_bet.hpp
 		include/bof3/domain/cd/lz77_decoder.hpp
 		include/bof3/domain/emi/party_archive.hpp
