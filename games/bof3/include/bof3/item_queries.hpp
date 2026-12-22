@@ -8,10 +8,10 @@ namespace bof3::item {
 
 // Fixed PSX memory-card SaveData offsets verified against decomp include/menu/save_data.h
 // and include/game/character.h (zero pointers inside SaveData or Character).
-inline constexpr std::size_t kSaveCharactersOffset = 0x090u;
-inline constexpr std::size_t kCharacterStride = 0x0A4u;
-inline constexpr std::size_t kCharacterPartyFlagsOffset = 0x007u;
-inline constexpr std::size_t kSaveFoundGenesOffset = 0xC70u;
+inline constexpr usize kSaveCharactersOffset = 0x090u;
+inline constexpr usize kCharacterStride = 0x0A4u;
+inline constexpr usize kCharacterPartyFlagsOffset = 0x007u;
+inline constexpr usize kSaveFoundGenesOffset = 0xC70u;
 
 using VitalItemLookup = i32 (*)(u8 item_id);
 using FlagTestFn = i32 (*)(const void* bits, i32 bit_index);
@@ -53,8 +53,8 @@ using FlagTestFn = i32 (*)(const void* bits, i32 bit_index);
 
 // Reports bit 0 of Character.party_flags for the character indexed by **cursor.
 [[nodiscard]] inline u8 has_party_flag(const u8* save_data, u8 char_index) noexcept {
-    const std::size_t offset = kSaveCharactersOffset + (static_cast<std::size_t>(char_index) * kCharacterStride) +
-                               kCharacterPartyFlagsOffset;
+    const usize offset =
+        kSaveCharactersOffset + (static_cast<usize>(char_index) * kCharacterStride) + kCharacterPartyFlagsOffset;
     return static_cast<u8>(save_data[offset] & 0x01u);
 }
 

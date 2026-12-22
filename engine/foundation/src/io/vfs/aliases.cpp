@@ -87,9 +87,8 @@ std::expected<void, vfs_error> validate_alias_conflicts(const mount& provider, c
 }
 
 // Resolve each alias to its concrete file target within provider.
-std::expected<std::vector<std::string>, vfs_error> resolve_alias_targets(const mount& provider,
-                                                                         const name_table& alias_names,
-                                                                         const std::vector<path_alias>& aliases) {
+std::expected<std::vector<std::string>, vfs_error>
+resolve_alias_targets(const mount& provider, const name_table& alias_names, const std::vector<path_alias>& aliases) {
     std::vector<std::string> resolved_targets(aliases.size());
     for (usize i = 0; i < aliases.size(); ++i) {
         if (!resolved_targets[i].empty()) continue;

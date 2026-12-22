@@ -3,18 +3,20 @@
 import json
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import lint
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def _resolve_ast_grep() -> str | None:
+    return shutil.which("ast-grep") or shutil.which("sg")
 
 
 class ArchitectureTests(unittest.TestCase):
     def test_scoped_diagnostics(self):
-        scanner = lint.resolve_ast_grep()
+        scanner = _resolve_ast_grep()
         self.assertIsNotNone(scanner, "ast-grep is required for architecture tests")
         # A rule parse failure or an unrelated diagnostic must not satisfy a rejection.
         rejected = {
@@ -129,8 +131,8 @@ class ArchitectureTests(unittest.TestCase):
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            shutil.copyfile(lint.ROOT / "sgconfig.yml", root / "sgconfig.yml")
-            shutil.copytree(lint.ROOT / "rules", root / "rules")
+            shutil.copyfile(ROOT / "sgconfig.yml", root / "sgconfig.yml")
+            shutil.copytree(ROOT / "rules", root / "rules")
             samples = accepted | {p: text for p, (text, _) in rejected.items()}
             for path, snippet in samples.items():
                 fixture = root / path

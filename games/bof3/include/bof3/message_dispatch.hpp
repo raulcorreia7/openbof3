@@ -8,16 +8,16 @@
 namespace bof3::message {
 
 // Fixed offsets in MessageState verified against decomp include/menu/gameui.h and LP64 objdump -dr.
-inline constexpr std::size_t kMessageStateByteOffset = 0x00u;
-inline constexpr std::size_t kMessageRequestOffset = 0x08u;
-inline constexpr std::size_t kMessageEntryOffset = 0x10u;
-inline constexpr std::size_t kMessageCursorOffset = 0x18u;
+inline constexpr usize kMessageStateByteOffset = 0x00u;
+inline constexpr usize kMessageRequestOffset = 0x08u;
+inline constexpr usize kMessageEntryOffset = 0x10u;
+inline constexpr usize kMessageCursorOffset = 0x18u;
 
 // First MenuPanelTask slot byte offset for MenuPanelTask.state (no pointers precede it).
-inline constexpr std::size_t kPanelTaskStateOffset = 0x03u;
+inline constexpr usize kPanelTaskStateOffset = 0x03u;
 inline constexpr u8 kPanelTaskOpenState = 2u;
 inline constexpr u8 kMessageStateRunScript = 0u;
-inline constexpr std::size_t kMessageStepHandlerCount = 8u;
+inline constexpr usize kMessageStepHandlerCount = 8u;
 
 using CallbackFn = void (*)(void);
 using GetTextFn = u8* (*)(u32 resource_id);
@@ -42,16 +42,17 @@ inline void resume_script(const u8* panel_tasks, u8* message_state) noexcept {
 }
 
 // Snapshots the selected entry before invoking it (safe against handler-table mutation).
-inline void dispatch_state(const std::array<CallbackFn, kMessageStepHandlerCount>& handlers,
-                           const u8* message_state) {
+inline void dispatch_state(const std::array<CallbackFn, kMessageStepHandlerCount>& handlers, const u8* message_state) {
     const CallbackFn fn = handlers[message_state[kMessageStateByteOffset]];
     fn();
 }
 
 // Dispatches scenario_handlers[scenario_id][handler_index & 0xFF].
 inline void run_scenario(CallbackFn* const* scenario_handlers, i8 scenario_id, i32 handler_index) {
-    const auto idx = static_cast<std::size_t>(static_cast<u32>(handler_index) & 0xFFu);
-    scenario_handlers[static_cast<std::ptrdiff_t>(scenario_id)][idx]();
+    const auto idx = static_cast<usize>(static_cast<u32>(handler_index) & 0xFFu);
+    const auto raw_scen = static_cast<u8>(scenario_id);
+    const auto scen_idx = (raw_scen >= 0x80u) ? (static_cast<isize>(raw_scen) - 256) : static_cast<isize>(raw_scen);
+    scenario_handlers[scen_idx][idx]();
 }
 
 } // namespace bof3::message

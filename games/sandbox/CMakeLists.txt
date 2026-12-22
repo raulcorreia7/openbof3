@@ -1,9 +1,9 @@
 openbof_add_game(sandbox_game src/sandbox_game.cpp)
-target_link_libraries(sandbox_game PRIVATE openbof3::warnings)
+target_link_libraries(sandbox_game PRIVATE engine::warnings)
 
 if(BUILD_TESTING)
 	set(sandbox_command
-		$<TARGET_FILE:openbof3_headless>
+		$<TARGET_FILE:openbof_headless>
 		--pack ${CMAKE_CURRENT_SOURCE_DIR}
 		--game $<TARGET_FILE:sandbox_game>
 		--ticks 120
@@ -13,7 +13,7 @@ if(BUILD_TESTING)
 	add_test(NAME games_sandbox_tc COMMAND ${sandbox_command})
 	set_tests_properties(games_sandbox_tc PROPERTIES FAIL_REGULAR_EXPRESSION "physics_hash=[1-9]")
 	add_test(NAME games_sandbox_override
-		COMMAND $<TARGET_FILE:openbof3_headless>
+		COMMAND $<TARGET_FILE:openbof_headless>
 			--pack ${CMAKE_CURRENT_SOURCE_DIR}/tests/overrides
 			--game $<TARGET_FILE:sandbox_game> --ticks 120 --verify-zero-alloc
 	)
@@ -28,7 +28,7 @@ if(BUILD_TESTING)
 
 	add_executable(sandbox_module_tests tests/sandbox_module_test.cpp)
 	target_compile_features(sandbox_module_tests PRIVATE cxx_std_23)
-	target_link_libraries(sandbox_module_tests PRIVATE engine::sim engine::core doctest::doctest openbof3::warnings)
+	target_link_libraries(sandbox_module_tests PRIVATE engine::sim engine::core doctest::doctest engine::warnings)
 	target_compile_definitions(sandbox_module_tests PRIVATE
 		SANDBOX_GAME_PATH="$<TARGET_FILE:sandbox_game>"
 	)

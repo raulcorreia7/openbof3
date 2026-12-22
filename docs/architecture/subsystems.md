@@ -1,6 +1,6 @@
 # Subsystem architecture
 
-The engine builds without a game. The C module SDK and the gameplay and video libraries also build independently. Choose the [C ABI](../../sdk/include/openbof/sdk/README.md) for a module that owns its state. A module that directly uses the host's EnTT registry must link `openbof3::sdk_api` and share the host's C++ layout.
+The engine builds without a game. The C module SDK and the gameplay and video libraries also build independently. Choose the [C ABI](../../sdk/include/openbof/sdk/README.md) for a module that owns its state. A module that directly uses the host's EnTT registry must link `openbof::sdk_api` and share the host's C++ layout.
 
 ## Layer dependency graph
 
@@ -12,7 +12,7 @@ Use `make graph` to refresh these diagrams. To inspect just the dependencies of 
 
 ```sh
 cmake --preset linux-sdk
-python3 tools/dependencies.py build/linux-sdk --target openbof3_headless
+python3 tools/dependencies.py build/linux-sdk --target openbof_headless
 ```
 
 ### Module and folder boundaries
@@ -62,10 +62,10 @@ flowchart LR
     foundation_io --> foundation_base
     foundation_paths
     foundation_scalars
-    openbof3_client --> engine_client
-    openbof3_headless --> engine_rhi_null
-    openbof3_headless --> engine_sim
-    openbof3_headless --> foundation_host
+    openbof_client --> engine_client
+    openbof_headless --> engine_rhi_null
+    openbof_headless --> engine_sim
+    openbof_headless --> foundation_host
     openbof_game_sdk(["openbof_game_sdk"])
 ```
 
@@ -73,23 +73,23 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-    openbof3_sdk --> openbof3_sdk_modding
-    openbof3_sdk_api --> engine_core
-    openbof3_sdk_api --> engine_sim
-    openbof3_sdk_api --> foundation_base
-    openbof3_sdk_api --> openbof_game_sdk
-    openbof3_sdk_client --> engine_client
-    openbof3_sdk_client --> openbof3_sdk_api
-    openbof3_sdk_modding --> openbof3_sdk_api
-    openbof3_sdk_modding --> openbof3_sdk_modding_host
-    openbof3_sdk_modding_data --> foundation_base
-    openbof3_sdk_modding_host --> foundation_host
-    openbof3_sdk_modding_host --> foundation_paths
-    openbof3_sdk_modding_host --> openbof3_sdk_modding_package
-    openbof3_sdk_modding_package --> openbof3_sdk_modding_data
-    openbof3_sdk_modding_package --> openbof3_sdk_pack
-    openbof3_sdk_pack --> foundation_base
-    openbof3_sdk_pack --> foundation_io
+    openbof_sdk --> openbof_sdk_modding
+    openbof_sdk_api --> engine_core
+    openbof_sdk_api --> engine_sim
+    openbof_sdk_api --> foundation_base
+    openbof_sdk_api --> openbof_game_sdk
+    openbof_sdk_client --> engine_client
+    openbof_sdk_client --> openbof_sdk_api
+    openbof_sdk_modding --> openbof_sdk_api
+    openbof_sdk_modding --> openbof_sdk_modding_host
+    openbof_sdk_modding_data --> foundation_base
+    openbof_sdk_modding_host --> foundation_host
+    openbof_sdk_modding_host --> foundation_paths
+    openbof_sdk_modding_host --> openbof_sdk_modding_package
+    openbof_sdk_modding_package --> openbof_sdk_modding_data
+    openbof_sdk_modding_package --> openbof_sdk_pack
+    openbof_sdk_pack --> foundation_base
+    openbof_sdk_pack --> foundation_io
     openbof_game_sdk
     engine_client(["engine_client"])
     engine_core(["engine_core"])
@@ -105,7 +105,7 @@ flowchart LR
 ```mermaid
 flowchart LR
     bof3_campaign_data --> bof3_story
-    bof3_campaign_data --> openbof3_sdk_modding
+    bof3_campaign_data --> openbof_sdk_modding
     bof3_game --> bof3_campaign_data
     bof3_game --> foundation_host
     bof3_gameplay --> foundation_scalars
@@ -115,16 +115,16 @@ flowchart LR
     bof3_story --> bof3_gameplay
     bof3_story --> engine_core
     bof3_story --> foundation_io
-    bof3_story --> openbof3_sdk_api
+    bof3_story --> openbof_sdk_api
     bof3_video --> foundation_scalars
-    sandbox_game --> openbof3_sdk_api
+    sandbox_game --> openbof_sdk_api
     sandbox_game --> openbof_game_sdk
     engine_core(["engine_core"])
     foundation_host(["foundation_host"])
     foundation_io(["foundation_io"])
     foundation_scalars(["foundation_scalars"])
-    openbof3_sdk_api(["openbof3_sdk_api"])
-    openbof3_sdk_modding(["openbof3_sdk_modding"])
+    openbof_sdk_api(["openbof_sdk_api"])
+    openbof_sdk_modding(["openbof_sdk_modding"])
     openbof_game_sdk(["openbof_game_sdk"])
 ```
 
@@ -145,7 +145,7 @@ flowchart LR
     bof3_session --> bof3_emi
     bof3_session --> bof3_transition
     bof3_session --> engine_core
-    bof3_session --> openbof3_sdk_api
+    bof3_session --> openbof_sdk_api
     bof3_transition
     content_data --> foundation_scalars
     content_localization --> content_retail
@@ -158,7 +158,7 @@ flowchart LR
     foundation_io(["foundation_io"])
     foundation_paths(["foundation_paths"])
     foundation_scalars(["foundation_scalars"])
-    openbof3_sdk_api(["openbof3_sdk_api"])
+    openbof_sdk_api(["openbof_sdk_api"])
 ```
 
 <!-- /dependencies -->
@@ -383,12 +383,12 @@ Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 
 ## Build and review checks
 
-Run `make hygiene` for paths and includes. Run `python3 tools/lint.py --self-test` to exercise the [syntax rules](../../rules/ast-grep) and the [paths where they apply](../../tools/tests/test_architecture.py). Each negative fixture must report the expected rule ID at the expected file. The positive fixtures include legal platform adapters. The [CMake fixtures](../../cmake/tests/layer_hygiene.cmake) also check generated source templates and build target names.
+Run `make hygiene` for paths and includes. Run `cmake -DSELF_TEST=1 -P cmake/Lint.cmake` to exercise the [syntax rules](../../rules/ast-grep) and the [paths where they apply](../../tools/tests/test_architecture.py). Each negative fixture must report the expected rule ID at the expected file. The positive fixtures include legal platform adapters. The [CMake fixtures](../../cmake/tests/layer_hygiene.cmake) also check generated source templates and build target names.
 
 | Boundary           | Contract                                                                                                                                                                                                            |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Engine             | Keep `bof3` and `openbof3` out of engine paths, source, public symbols and CMake definitions. The root build owns product names, output filenames and compatibility aliases.                                        |
-| SDK                | Keep the public `openbof3` namespace and ABI spellings. Use game-neutral interfaces. The content corpus test reads the existing `BOF3_DISC_DIR` environment variable.                                               |
+| SDK                | Keep the public `openbof` namespace and ABI spellings (`openbof::sdk_*`, `openbof_ffi`). Use game-neutral interfaces. The content corpus test reads the existing `BOF3_DISC_DIR` environment variable.              |
 | Foundation         | Base has no dependencies on higher layers. I/O consumes base types. Archive parsing reads byte sources. Host implementations own OS access.                                                                         |
 | Simulation         | Inject inputs, elapsed time and RNG streams. Keep filesystem access, processes, render devices and client namespaces outside the simulation. The async saver measures compression separately from simulation state. |
 | Graphics and sound | Only client implementations, client tests and the `sdl_gpu` backend files may reference SDL symbols. Keep public headers independent. Prepare buffers before device callbacks.                                      |

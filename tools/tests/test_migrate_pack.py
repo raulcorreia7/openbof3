@@ -42,7 +42,7 @@ base_game = "1.0.0"
     )
     (pack_dir / "data").mkdir()
     (pack_dir / "data/items.toml").write_text(
-        "[[item]]\nid = \"herb\"\nprice = 10\n", encoding="utf-8"
+        '[[item]]\nid = "herb"\nprice = 10\n', encoding="utf-8"
     )
     (pack_dir / "scripts").mkdir()
     (pack_dir / "scripts/data.luau").write_text("return {}\n", encoding="utf-8")
@@ -83,7 +83,9 @@ class MigratePackTest(unittest.TestCase):
             self.assertEqual(dry.returncode, 0, dry.stderr)
             self.assertIn("pack.toml would_change=True", dry.stdout)
             self.assertIn("cook_manifest.json would_change=True", dry.stdout)
-            self.assertEqual((pack_dir / "pack.toml").read_text(encoding="utf-8"), orig_toml)
+            self.assertEqual(
+                (pack_dir / "pack.toml").read_text(encoding="utf-8"), orig_toml
+            )
             self.assertEqual(
                 (pack_dir / "cook_manifest.json").read_text(encoding="utf-8"), orig_cook
             )
@@ -103,18 +105,25 @@ class MigratePackTest(unittest.TestCase):
                 "audio.dsp,ui_theme-v2",
             )
             self.assertEqual(mig.returncode, 0, mig.stderr)
-            self.assertEqual((pack_dir / "pack.toml.bak").read_text(encoding="utf-8"), orig_toml)
             self.assertEqual(
-                (pack_dir / "cook_manifest.json.bak").read_text(encoding="utf-8"), orig_cook
+                (pack_dir / "pack.toml.bak").read_text(encoding="utf-8"), orig_toml
+            )
+            self.assertEqual(
+                (pack_dir / "cook_manifest.json.bak").read_text(encoding="utf-8"),
+                orig_cook,
             )
 
-            migrated_toml = tomllib.loads((pack_dir / "pack.toml").read_text(encoding="utf-8"))
+            migrated_toml = tomllib.loads(
+                (pack_dir / "pack.toml").read_text(encoding="utf-8")
+            )
             self.assertEqual(migrated_toml["pack"]["format_version"], 2)
             self.assertEqual(
                 migrated_toml["pack"]["capabilities"], ["audio.dsp", "ui_theme-v2"]
             )
             self.assertEqual(migrated_toml["dependencies"]["base_game"], "1.0.0")
-            self.assertTrue(migrated_toml["pack"]["content_digest"].startswith("sha256:"))
+            self.assertTrue(
+                migrated_toml["pack"]["content_digest"].startswith("sha256:")
+            )
             self.assertIn(migrated_toml["pack"]["content_digest"], dry.stdout)
 
             migrated_cook = json.loads(
@@ -129,10 +138,14 @@ class MigratePackTest(unittest.TestCase):
             # Modifying an excluded file (.bak or .git) does not break digest validation.
             (pack_dir / ".git/HEAD").write_text("changed\n", encoding="utf-8")
             (pack_dir / "extra.bak").write_text("changed\n", encoding="utf-8")
-            self.assertEqual(_run("--pack-dir", str(pack_dir), "--validate").returncode, 0)
+            self.assertEqual(
+                _run("--pack-dir", str(pack_dir), "--validate").returncode, 0
+            )
 
             # Modifying a real asset breaks digest validation.
-            (pack_dir / "scripts/data.luau").write_text("return {x=1}\n", encoding="utf-8")
+            (pack_dir / "scripts/data.luau").write_text(
+                "return {x=1}\n", encoding="utf-8"
+            )
             bad_val = _run("--pack-dir", str(pack_dir), "--validate")
             self.assertNotEqual(bad_val.returncode, 0)
             self.assertIn("content_digest mismatch", bad_val.stderr)
@@ -157,7 +170,9 @@ class MigratePackTest(unittest.TestCase):
 
             ok = _run("--pack-dir", str(pack_dir))
             self.assertEqual(ok.returncode, 0, ok.stderr)
-            self.assertEqual(_run("--pack-dir", str(pack_dir), "--validate").returncode, 0)
+            self.assertEqual(
+                _run("--pack-dir", str(pack_dir), "--validate").returncode, 0
+            )
 
     def test_rejects_invalid_v2_cook_manifest_entry_digest(self) -> None:
         with tempfile.TemporaryDirectory(prefix="openbof-migrate-badcook-") as temp:

@@ -92,9 +92,41 @@ target_link_libraries(engine_core
 )
 target_compile_definitions(engine_core PRIVATE ENGINE_HAS_WUFFS=1)
 
+if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+	target_precompile_headers(engine_core PRIVATE
+		<algorithm>
+		<array>
+		<cstdint>
+		<cstring>
+		<expected>
+		<memory>
+		<optional>
+		<span>
+		<string>
+		<string_view>
+		<vector>
+	)
+endif()
+
 if(BUILD_TESTING)
 	add_executable(engine_core_tests)
 	target_link_libraries(engine_core_tests PRIVATE engine::core foundation::host foundation::paths engine::test_main engine::warnings)
+	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+		# Shared library uses -fPIC while test executable uses -fPIE, so GCC cannot REUSE_FROM engine_core.
+		target_precompile_headers(engine_core_tests PRIVATE
+			<algorithm>
+			<array>
+			<cstdint>
+			<cstring>
+			<expected>
+			<memory>
+			<optional>
+			<span>
+			<string>
+			<string_view>
+			<vector>
+		)
+	endif()
 	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters markdown logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()

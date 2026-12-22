@@ -13,7 +13,7 @@ Both entry points validate `abi_version` and `struct_size`. The shared-registry 
 
 ```text
 +-------------------------------------------------------------------------+
-| Host Process (openbof3_client / openbof3_headless)                      |
+| Host Process (openbof_client / openbof_headless)                      |
 |  Owns: SimWorld (entt::registry + entt::meta_ctx + EventBus +           |
 |        MemoryContext), AsyncVfs, AssetStore, JobSystem, RngHub,         |
 |        RHI Device, AudioEngine, GameHost                                |
@@ -122,7 +122,7 @@ Platform loader calls stay isolated inside [`engine/core/include/engine/core/dyn
 
 ## Arena Memory Tiers & Cross-Boundary Ownership
 
-General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `openbof3_headless --verify-zero-alloc`). Memory is partitioned into five arena tiers ([`engine/core/include/engine/core/arena.hpp`](../../engine/core/include/engine/core/arena.hpp)) plus an O(1) segregated pool ([`engine/core/include/engine/core/tlsf_pool.hpp`](../../engine/core/include/engine/core/tlsf_pool.hpp)):
+General-purpose `malloc`/`new` is banned from steady-state simulation and render loops (verified by [`engine/client/tests/zero_frame_alloc_test.cpp`](../../engine/client/tests/zero_frame_alloc_test.cpp) and `openbof_headless --verify-zero-alloc`). Memory is partitioned into five arena tiers ([`engine/core/include/engine/core/arena.hpp`](../../engine/core/include/engine/core/arena.hpp)) plus an O(1) segregated pool ([`engine/core/include/engine/core/tlsf_pool.hpp`](../../engine/core/include/engine/core/tlsf_pool.hpp)):
 
 | Tier | Type                                   | Lifetime / Reset Scope                    | Backing Mechanism                                                                                              | Primary Users                                        |
 | ---- | -------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |

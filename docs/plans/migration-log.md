@@ -18,7 +18,7 @@ The longer replay matched the preceding OpenBOF run for all 18 captures, both me
 
 Rebuild the game, provider and content adapters together for session ABI 37. Menu, field, combat and startup choices use byte-sized discriminants. The walkmesh still reserves the high byte for ladder facings. Field triggers and placements group fields by alignment. The public C module interface and the disc and card formats retain their previous layouts. C++ consumers of the Foundation and content libraries need a rebuild.
 
-The [lint driver](../../tools/lint.py) loads the project configuration explicitly and verifies it before analysis. This catches a parser failure that implicit discovery reported without a failing exit status. C declarations retain C11 typedefs. Simultaneous test presets now use separate temporary roots for their filesystem, cache and module fixtures.
+The [lint driver](../../cmake/Lint.cmake) loads the project configuration explicitly and verifies it before analysis. This catches a parser failure that implicit discovery reported without a failing exit status. C declarations retain C11 typedefs. Simultaneous test presets now use separate temporary roots for their filesystem, cache and module fixtures.
 
 ## Independent drawing surface
 
@@ -613,7 +613,7 @@ Remove the provider, slots, C wrappers, raw pointers and special build inputs. K
 
 ## Verification and release
 
-For each replay save the disc identity, binary hashes, source pins, enabled packs, seed, timing flags, controller stream and frame numbers under an ignored build directory. Check state at the same tick before evaluating images. Compare like-sized 4:3 PNGs and listen to the corresponding audio. Use [verify_parity.py](../../tools/verify_parity.py) for paired captures and Enhanced's `tools/reference/lockstep.py` for reference traces. A runner exiting successfully is insufficient. Report the first divergent input, state field, pixel or audio block. Preserve missing screenshots and unsupported route directives as failures.
+For each replay save the disc identity, binary hashes, source pins, enabled packs, seed, timing flags, controller stream and frame numbers under an ignored build directory. Check state at the same tick before evaluating images. Compare like-sized 4:3 PNGs and listen to the corresponding audio. Use [`python3 -m tools.parity`](../../tools/parity/__main__.py) for paired captures and Enhanced's `tools/reference/lockstep.py` for reference traces. A runner exiting successfully is insufficient. Report the first divergent input, state field, pixel or audio block. Preserve missing screenshots and unsupported route directives as failures.
 
 Run the [mandatory gate](../../AGENTS.md) before each integration commit. Inspect generated evidence and the final diff, verify isolation of all shared libraries, and push only passing changes to `origin/main`. Update [the ledger](../REWRITE.md) only after real interactive execution, automated route and unit parity, direct visual inspection and retirement of the corresponding transitional state. Keep every failure visible until the same test passes.
 

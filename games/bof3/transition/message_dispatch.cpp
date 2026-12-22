@@ -27,7 +27,7 @@ void UI_MessageResumeScript(void) {
 
 void UI_MessageDispatchState(void) {
     std::array<bof3::message::CallbackFn, bof3::message::kMessageStepHandlerCount> handlers{};
-    for (std::size_t i = 0u; i < handlers.size(); ++i) {
+    for (bof3::usize i = 0u; i < handlers.size(); ++i) {
         handlers[i] = g_UIMessageStateStepHandlers[i];
     }
     bof3::message::dispatch_state(handlers, g_UIMessageState);

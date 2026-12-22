@@ -31,17 +31,17 @@ target_link_libraries(engine_core PUBLIC foundation::io)
 add_library(engine_sim STATIC dummy.c)
 add_library(engine::sim ALIAS engine_sim)
 target_link_libraries(engine_core PRIVATE "$<$<TARGET_EXISTS:engine::sim>:foundation_io>")
-add_library(openbof3_sdk_pack STATIC dummy.c)
-add_library(openbof3::sdk_pack ALIAS openbof3_sdk_pack)
-target_link_libraries(openbof3_sdk_pack PUBLIC foundation::io)
-add_library(openbof3_sdk_modding_data STATIC dummy.c)
-target_link_libraries(openbof3_sdk_modding_data PUBLIC foundation::base)
-add_library(openbof3_sdk_modding_package STATIC dummy.c)
-target_link_libraries(openbof3_sdk_modding_package PUBLIC foundation::io openbof3_sdk_pack openbof3_sdk_modding_data)
+add_library(openbof_sdk_pack STATIC dummy.c)
+add_library(openbof::sdk_pack ALIAS openbof_sdk_pack)
+target_link_libraries(openbof_sdk_pack PUBLIC foundation::io)
+add_library(openbof_sdk_modding_data STATIC dummy.c)
+target_link_libraries(openbof_sdk_modding_data PUBLIC foundation::base)
+add_library(openbof_sdk_modding_package STATIC dummy.c)
+target_link_libraries(openbof_sdk_modding_package PUBLIC foundation::io openbof_sdk_pack openbof_sdk_modding_data)
 add_library(bof3_legacy STATIC dummy.c)
-target_link_libraries(bof3_legacy PRIVATE openbof3::sdk_pack)
-add_library(openbof3_headless STATIC dummy.c)
-target_link_libraries(openbof3_headless PRIVATE openbof3_sdk_pack)
+target_link_libraries(bof3_legacy PRIVATE openbof::sdk_pack)
+add_library(openbof_headless STATIC dummy.c)
+target_link_libraries(openbof_headless PRIVATE openbof_sdk_pack)
 ]=])
 	elseif(name STREQUAL "reverse")
 		set(body [=[
@@ -52,18 +52,18 @@ target_link_libraries(foundation_base INTERFACE $<BUILD_INTERFACE:engine::core>)
 add_library(bof3_gameplay INTERFACE)
 target_link_libraries(bof3_gameplay INTERFACE $<LINK_ONLY:engine::core>)
 add_library(compat_native_mine STATIC dummy.c)
-add_library(openbof3_headless STATIC dummy.c)
-target_link_libraries(openbof3_headless PRIVATE $<TARGET_NAME_IF_EXISTS:compat_native_mine>)
+add_library(openbof_headless STATIC dummy.c)
+target_link_libraries(openbof_headless PRIVATE $<TARGET_NAME_IF_EXISTS:compat_native_mine>)
 add_library(foundation_io INTERFACE)
 add_library(foundation_host INTERFACE)
 add_library(foundation_archive INTERFACE)
 target_link_libraries(foundation_archive INTERFACE foundation_host)
-add_library(openbof3_sdk_modding_data INTERFACE)
-target_link_libraries(openbof3_sdk_modding_data INTERFACE foundation_io)
-add_library(openbof3_sdk_modding_host INTERFACE)
-target_link_libraries(openbof3_sdk_modding_host INTERFACE engine_core)
-add_library(openbof3_sdk_modding_package INTERFACE)
-target_link_libraries(openbof3_sdk_modding_package INTERFACE engine_core foundation_host)
+add_library(openbof_sdk_modding_data INTERFACE)
+target_link_libraries(openbof_sdk_modding_data INTERFACE foundation_io)
+add_library(openbof_sdk_modding_host INTERFACE)
+target_link_libraries(openbof_sdk_modding_host INTERFACE engine_core)
+add_library(openbof_sdk_modding_package INTERFACE)
+target_link_libraries(openbof_sdk_modding_package INTERFACE engine_core foundation_host)
 target_link_libraries(engine_core PRIVATE foundation_archive)
 target_link_libraries(foundation_io INTERFACE $<INSTALL_INTERFACE:foundation_host>)
 ]=])
@@ -90,8 +90,8 @@ add_library(engine_core STATIC dummy.c)
 set_property(TARGET engine_core PROPERTY INTERFACE_LINK_LIBRARIES_DIRECT "$<LINK_GROUP:RESCAN,engine_client>")
 add_library(openbof_game_sdk INTERFACE)
 target_link_libraries(openbof_game_sdk INTERFACE "$<IF:$<BOOL:0>,engine::sim,engine_core>")
-add_library(openbof3_sdk_pack STATIC dummy.c)
-target_link_libraries(openbof3_sdk_pack PRIVATE debug engine_core)
+add_library(openbof_sdk_pack STATIC dummy.c)
+target_link_libraries(openbof_sdk_pack PRIVATE debug engine_core)
 add_library(bof3_game STATIC dummy.c)
 add_library(bof3_transition SHARED IMPORTED)
 target_link_libraries(bof3_game PRIVATE bof3_transition)
@@ -99,11 +99,11 @@ add_library(extra_objects INTERFACE)
 target_sources(extra_objects INTERFACE $<TARGET_OBJECTS:engine_sim>)
 add_library(bof3_gameplay INTERFACE)
 target_link_libraries(bof3_gameplay INTERFACE extra_objects)
-add_library(openbof3_sdk_client INTERFACE)
-target_link_libraries(openbof3_sdk_client INTERFACE engine_client)
-target_link_libraries(bof3_game PRIVATE openbof3_sdk_client)
-add_library(openbof3_headless STATIC dummy.c)
-target_link_libraries(openbof3_headless PRIVATE openbof3_sdk_client)
+add_library(openbof_sdk_client INTERFACE)
+target_link_libraries(openbof_sdk_client INTERFACE engine_client)
+target_link_libraries(bof3_game PRIVATE openbof_sdk_client)
+add_library(openbof_headless STATIC dummy.c)
+target_link_libraries(openbof_headless PRIVATE openbof_sdk_client)
 ]=])
 	elseif(name STREQUAL "cycle")
 		set(body [=[
@@ -157,14 +157,14 @@ openbof_run_fixture(reverse FAIL
 		"foundation_base -> engine_core"
 		"gameplay -> core"
 		"bof3_gameplay -> engine_core"
-		"openbof3_headless -> compat_native_mine"
+		"openbof_headless -> compat_native_mine"
 		"foundation_io -> foundation_host"
 		"foundation_archive -> foundation_host"
 		"engine_core -> foundation_archive"
-		"openbof3_sdk_modding_data -> foundation_io"
-		"openbof3_sdk_modding_package -> engine_core"
-		"openbof3_sdk_modding_host -> engine_core"
-		"openbof3_sdk_modding_package -> foundation_host"
+		"openbof_sdk_modding_data -> foundation_io"
+		"openbof_sdk_modding_package -> engine_core"
+		"openbof_sdk_modding_host -> engine_core"
+		"openbof_sdk_modding_package -> foundation_host"
 )
 openbof_run_fixture(missing FAIL EXPECT "unclassified target accidental_bridge")
 openbof_run_fixture(indirect FAIL EXPECT
@@ -174,11 +174,11 @@ openbof_run_fixture(indirect FAIL EXPECT
 	"engine_core -> engine_client"
 	"openbof_game_sdk -> engine_sim"
 	"openbof_game_sdk -> engine_core"
-	"openbof3_sdk_pack -> engine_core"
+	"openbof_sdk_pack -> engine_core"
 	"bof3_game -> bof3_transition"
 	"bof3_gameplay -> engine_sim"
 	"bof3_game reaches engine_client"
-	"openbof3_headless reaches engine_client"
+	"openbof_headless reaches engine_client"
 )
 openbof_run_fixture(cycle FAIL
 	EXPECT

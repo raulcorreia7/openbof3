@@ -60,7 +60,7 @@ extern bof3::u8 g_ScriptScenarioId;
 namespace {
 
 constexpr bof3::u32 kScratchPadBase = 0x1F800000u;
-constexpr std::size_t kSelfActorOffset = 0x48u;
+constexpr bof3::usize kSelfActorOffset = 0x48u;
 
 bof3::u8* scratchpad() noexcept {
     return static_cast<bof3::u8*>(psx_host_ptr(kScratchPadBase));
@@ -212,8 +212,8 @@ bof3::u8 Game_IsScenarioEqual(bof3::u8** cursor) {
 }
 
 bof3::u8 Game_IsAreaEqual(bof3::u8** cursor) {
-    return static_cast<bof3::u8>(
-        session_scenario_area_equal(**cursor, bof3::game_ops::read_u16(g_GameArea + bof3::game_ops::kGameAreaIdOffset)));
+    return static_cast<bof3::u8>(session_scenario_area_equal(
+        **cursor, bof3::game_ops::read_u16(g_GameArea + bof3::game_ops::kGameAreaIdOffset)));
 }
 
 bof3::u8 Game_TestSceneFlag(bof3::u8** cursor) {

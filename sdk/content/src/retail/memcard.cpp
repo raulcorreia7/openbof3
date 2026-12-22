@@ -77,7 +77,7 @@ void check_card_and_slot(usize card_bytes, u32 slot) {
 
 MemCardSlotInfo parse_slot_frame(std::span<const std::byte> card, u32 slot) {
     check_card_and_slot(card.size(), slot);
-    const usize frame_index = static_cast<usize>(slot);
+    const auto frame_index = static_cast<usize>(slot);
     if (!frame_checksum_valid(card, frame_index)) {
         throw std::runtime_error("memory card directory frame checksum mismatch");
     }
@@ -115,8 +115,11 @@ bool validate_memcard(std::span<const std::byte> card) noexcept {
         }
     }
     for (usize slot = 1U; slot <= memcard_slot_count; ++slot) {
-        const auto frame = card.subspan(slot * memcard_frame_size, memcard_frame_size);
-        const u32 state = wire::read32(frame, 0U);
+        const std::byte* frame = card.data() + (slot * memcard_frame_size);
+        const u32 state = static_cast<u32>(std::to_integer<u8>(frame[0])) |
+                          (static_cast<u32>(std::to_integer<u8>(frame[1])) << 8U) |
+                          (static_cast<u32>(std::to_integer<u8>(frame[2])) << 16U) |
+                          (static_cast<u32>(std::to_integer<u8>(frame[3])) << 24U);
         if (!valid_directory_state(state)) {
             return false;
         }
@@ -169,7 +172,7 @@ void write_memcard_slot(std::span<std::byte> card, u32 slot, std::string_view fi
     if (!data.empty() && data.size() != memcard_block_size) {
         throw std::invalid_argument("memory card slot data must be empty or 8192 bytes");
     }
-    const usize frame_index = static_cast<usize>(slot);
+    const auto frame_index = static_cast<usize>(slot);
     std::byte* frame = card.data() + (frame_index * memcard_frame_size);
     const auto frame_span = std::span<const std::byte>(frame, memcard_frame_size);
     const u32 state = wire::read32(frame_span, 0U);

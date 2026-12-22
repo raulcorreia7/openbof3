@@ -182,7 +182,7 @@ Two-stage strict Luau mod pack scaffolded for F6 live hot-reload.
 ## Run & Hot-Reload
 
 ```sh
-build/linux-dev/bin/openbof3_headless --pack <path-to-this-dir> --ticks 120 --verify-zero-alloc
+build/linux-dev/bin/openbof_headless --pack <path-to-this-dir> --ticks 120 --verify-zero-alloc
 ```
 
 When loaded in the graphical client, edit any `.luau` file and press **F6** to reload the mod pack.

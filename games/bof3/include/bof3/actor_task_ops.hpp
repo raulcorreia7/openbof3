@@ -2,6 +2,7 @@
 
 #include <bof3/types.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 
@@ -90,12 +91,12 @@ using HeightSampleFn = i32 (*)(i32, i32);
 
 template <class T> [[nodiscard]] inline T read_at(const u8* base, usize offset) noexcept {
     T value{};
-    std::memcpy(&value, base + offset, sizeof(value));
+    std::memcpy(static_cast<void*>(&value), base + offset, sizeof(value));
     return value;
 }
 
 template <class T> inline void write_at(u8* base, usize offset, T value) noexcept {
-    std::memcpy(base + offset, &value, sizeof(value));
+    std::memcpy(base + offset, static_cast<const void*>(&value), sizeof(value));
 }
 
 [[nodiscard]] inline u8* spawned_ptr(u8* base, usize index) noexcept {
@@ -164,8 +165,8 @@ inline void apply_single_palette_fade(u8* fade, u16* palette_work) noexcept {
     const u8 scale = kPaletteFadeScales[table_index];
     const usize src_bank = saved / divisor;
     const usize dst_bank = cell / divisor;
-    const usize src_cell = static_cast<usize>(scale * static_cast<u8>(saved % divisor));
-    const usize dst_cell = static_cast<usize>(scale * static_cast<u8>(cell % divisor));
+    const auto src_cell = static_cast<usize>(scale * static_cast<u8>(saved % divisor));
+    const auto dst_cell = static_cast<usize>(scale * static_cast<u8>(cell % divisor));
     const u16 count = static_cast<u16>(kPaletteFadeCounts[table_index] << 4);
     const i8 off_r = read_at<i8>(fade, kPaletteFadeOffsetROffset);
     const i8 off_g = read_at<i8>(fade, kPaletteFadeOffsetGOffset);
@@ -271,10 +272,10 @@ inline void area_set_x_fixed(u8* self, u8* entity, const u8* sys_thread0, Height
                                                  kActorInteractionMoving);
                         write_at<u8>(entity, kActorInteractionFlagsOffset, iflags);
                     }
-                    const u8 ctx =
-                        (read_at<u8>(entity, kActorInteractionFlagsOffset) & kActorInteractionScriptRunning) == 0u
-                            ? (read_at<u16>(self, kActorScriptPcOffset) < 8u ? 6u : 0u)
-                            : 0xFFu;
+                    u8 ctx = 0xFFu;
+                    if ((read_at<u8>(entity, kActorInteractionFlagsOffset) & kActorInteractionScriptRunning) == 0u) {
+                        ctx = read_at<u16>(self, kActorScriptPcOffset) < 8u ? 6u : 0u;
+                    }
                     write_at<u8>(entity, kActorSelectorContextOffset, ctx);
                 }
             }
@@ -354,7 +355,7 @@ inline void camera_pan_zoom_step(u8* self, const CameraOrbitState& cam) noexcept
     const i32 pos = (static_cast<i32>(*cam.camera_offset_z) << 16) + step;
     i32 next = pos >> 16;
     if (step < 0) {
-        if (next < target) next = target;
+        next = std::max(next, target);
     } else if (next > target) {
         next = target;
     }

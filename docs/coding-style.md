@@ -1,0 +1,86 @@
+# Coding style and interface hygiene
+
+Normative style, naming, and boundary rules for `openbof3`. Code formatting and static checks are enforced by [`.clang-format`](../.clang-format), [`.clang-tidy`](../.clang-tidy), [`rules/ast-grep/`](../rules/ast-grep/), [`cmake/CheckLayerHygiene.cmake`](../cmake/CheckLayerHygiene.cmake), and [`cmake/CheckDependencyGraph.cmake`](../cmake/CheckDependencyGraph.cmake).
+
+## Interfaces and layer boundaries
+
+Dependencies flow strictly downward through the layer DAG owned by [`cmake/CheckDependencyGraph.cmake`](../cmake/CheckDependencyGraph.cmake):
+
+```text
+engine/foundation -> engine/core -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> games/
+```
+
+- Keep public interfaces shallow and implementations deep. Pass explicit inputs and outputs instead of reaching into ambient state or hidden globals.
+- Favor flat composition over deep inheritance hierarchies and use narrow, swappable interfaces at backend seams (`engine/rhi`, `engine/slang`, platform, audio).
+- Model lifecycle and mode transitions with explicit state (`enum class State` or `std::variant` with validated transition functions) instead of scattered booleans, flags, or stacked conditionals.
+- Use strict typed interfaces, ABIs, and arguments; prefer clear data structures over clever code unless profiling shows a measurable gain; and normalize edge cases at the seam so callers handle one normal path.
+- Keep hot-path data contiguous and data-oriented, and avoid heap allocation in steady-state simulation, render, and real-time audio callbacks.
+- Keep game modules dynamically loaded (`game.{so,dylib,dll}`) behind pure C11 or declared SDK contracts. Do not link `engine_client`, `libSDL3`, or `game_legacy` into `engine_sim`, `game.so`, or `openbof_headless`.
+- Keep every public header self-contained; verify with `cmake --build --preset linux-debug --target all_verify_interface_header_sets`.
+
+## Authoritative engine and Rust FFI boundary
+
+OpenBOF's C++23 engine (`engine/`, `sdk/`) and C11 `openbof_ffi` SDK (`sdk/ffi/`, `openbof_ffi.pc`, `OpenBOF::FFI`) are the authoritative native engine and format backend. Rust tooling (`bof3-tools`, `bof3-openbof-ffi`) is strictly an application-level FFI consumer over the C11 `openbof_ffi` boundary.
+
+- Do not re-own engine runtime logic in Rust.
+- Do not add Rust toolchains, crates, or build dependencies to `engine/` or `sdk/`.
+- Version C ABI structs with `abi_version` and `struct_size` instead of `V1` or `V2` struct suffixes (`rules/ast-grep/no-version-suffix-api.yml`).
+- Preserve C11 types and layouts in public C headers (`sdk/ffi/include/openbof/ffi.h`, `sdk/abi/include/openbof/sdk/game_api.h`) and keep `openbof_ffi`, `openbof_ffi.pc`, `OpenBOF::FFI`, `OpenBOF::Headless`, `openbof_game_sdk`, and `engine::game_abi` stable.
+
+## Naming and prefix policy
+
+Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `openbof3`, `C*`, legacy `id*`) on generic `engine/`, `foundation/`, `sdk/`, and `cmake/` code so those layers stay reusable across any game.
+
+- Reserve `bof3_` targets and `bof3::` namespaces strictly for `games/bof3/`.
+- Never place `bof3` or `openbof3` tokens inside `engine/` paths, sources, headers, or CMake files (`cmake/CheckLayerHygiene.cmake`).
+- Use `engine::warnings`, `engine::test_main`, `openbof_headless`, `openbof_client` (`OUTPUT_NAME openbof`), `openbof::sdk_*`, `openbof_benchmarks`, `openbof_layer_hygiene`, and `openbof_dependency_graph` for shared infrastructure.
+
+## Functions, types, files, and arguments
+
+- **Functions:** use `snake_case` starting with an action verb (`load_`, `parse_`, `validate_`, `build_`, `apply_`, `clear_`, `write_`, `render_`). Use `is_`, `has_`, or `can_` for boolean queries. Avoid vague names such as `handle_`, `process_`, `do_work`, `manager`, `helper`, or `util`.
+- **Types and enums:** use `CamelCase` (for example `AudioEngine`, `PrototypeRegistry`, `CmdKind`).
+- **Constants:** use `kCamelCase` (for example `kReverbDelayFrames`, `kItemStride`).
+- **Private fields:** use `snake_case_` with a trailing underscore (for example `sample_rate_`, `voices_`).
+- **Files:** use `snake_case` matching the single domain concept the file owns.
+- **Scalars and vocabulary:** include `<foundation/base/scalars.hpp>` (or `<bof3/types.hpp>` in `games/bof3/`) and use `u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `uptr`, `f32`, `f64`, `Str`, `StrView`, `Span`, and `MutSpan` instead of raw `uint32_t` or `size_t` in C++ code (`rules/ast-grep/no-raw-scalars.yml`). Keep standard C types in C11 headers.
+- **Hot-path containers:** use `ankerl::unordered_dense` on hot paths and `simdjson` for JSON parsing; never use `std::any` (`rules/ast-grep/no-std-any.yml`) or node-based `std::unordered_map` on hot paths (`rules/ast-grep/hot-path-dense-maps.yml`).
+- **Retail caps and numeric widths:** keep C++ gameplay uncapped; do not hardcode classic PS1 array sizes or `999`/`9999999` literals in `games/bof3/include/` or `games/bof3/src/` (`rules/ast-grep/no-retail-caps-in-game-cpp.yml`). Compute in modern wide native types (`f32`, `f64`, `i64`, dynamic containers) unless bit-exact retail parity is explicitly required (for example `--vanilla` or hardware SPU formats).
+
+## Formatting and static analysis
+
+- **C/C++ formatting (`.clang-format`):** LLVM base, 4-space indent, no tabs, 120-column limit, left-aligned pointers and references, `Attach` braces, regrouped sorted includes (`<engine|foundation|openbof|bof3|content/...>`, quoted local headers, system headers).
+- **C/C++ linting (`.clang-tidy`):** `WarningsAsErrors: "*"` across `engine/`, `sdk/`, `games/`, `benchmarks/`, and `tests/`, excluding `third_party/`. Fix warnings in source rather than weakening `.clang-tidy`. Add a narrow inline `NOLINT` with rationale only where an external C11 ABI prevents changing the code.
+- **Luau, Python, and docs:** strict Luau (`--!strict`, named type aliases, `stylua.toml`), `ruff` for Python, and `dprint` for Markdown, JSON, and TOML.
+- **Toolchains and dependencies:** target current C++23 compilers, linkers, and pinned libraries (Clang 22/23 or GCC 15/16, `mold` or `lld`) where compatible with SteamOS glibc 2.41 and without adding unnecessary bloat. Reuse libraries already in the repository before hand-rolling code or adding a new dependency; add a new library only when it is clearly better.
+- **Portable SIMD:** never pass `-march`, `-mtune`, or `-mavx*` build flags (`cmake/CheckLayerHygiene.cmake`). Use runtime dispatch via Google Highway, or `<SDL3/SDL_cpuinfo.h>` inside allowed SDL adapters (`engine/client/`, `engine/rhi/src/sdl_gpu/`), instead of hand-rolled CPUID on measurable audio or pixel hot paths.
+
+## Minimal `#ifdef` policy
+
+Isolate platform, compiler, and optional-backend switches inside dedicated adapter translation units or narrow wrappers (`dynlib_posix.cpp` / `dynlib_win32.cpp`, `arena_vm_posix.cpp` / `arena_vm_win32.cpp`, `sdl_gpu/`, `sdl_stream.cpp`). Avoid `#ifdef` branches inside core simulation logic, public domain headers, or hot loops.
+
+## File decomposition and complexity limits
+
+- Keep each file focused on one cohesive responsibility.
+- Target cyclomatic complexity `CCN <= 15` (checked with `lizard -w`). Split large functions along domain boundaries rather than introducing pass-through wrappers.
+- Place tests strictly under the owning module's `tests/` directory, shared game fixtures in `games/bof3/tests/fixtures/`, cross-module property tests in `tests/properties/`, and benchmarks in `benchmarks/`.
+
+## Comments and documentation
+
+- Explain durable contracts, invariants, rationale, and non-obvious ABI rules. Do not narrate visible code mechanics.
+- Keep one source of truth per fact; link to the owning config or document instead of copying rules.
+- Write headings in sentence case, describe current behavior, and avoid em dashes, en dashes, or `--`.
+
+## Verification commands
+
+Run from the repository root with your pinned toolchain on `PATH`:
+
+```sh
+cmake -DCHECK=1 -P cmake/Format.cmake
+cmake -DROOT=. -P cmake/CheckLayerHygiene.cmake
+cmake -DBUILD_DIR=build/linux-debug -P cmake/Lint.cmake
+cmake --build --preset linux-debug --target all_verify_interface_header_sets
+python3 tools/check_docs.py
+python3 tools/check_luau.py
+```
+
+Equivalent `Makefile` and `justfile` targets (`make format CHECK=1`, `make hygiene`, `make lint PRESET=linux-debug`, `just check`) wrap these cross-platform CMake scripts.

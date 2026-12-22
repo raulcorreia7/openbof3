@@ -2,6 +2,7 @@
 
 #include <bof3/types.hpp>
 
+#include <algorithm>
 #include <cstring>
 
 namespace bof3::area_scene_ops {
@@ -149,12 +150,12 @@ struct FacingOffset32 {
 
 template <class T> [[nodiscard]] inline T read_at(const u8* base, usize offset) noexcept {
     T value{};
-    std::memcpy(&value, base + offset, sizeof(value));
+    std::memcpy(static_cast<void*>(&value), base + offset, sizeof(value));
     return value;
 }
 
 template <class T> inline void write_at(u8* base, usize offset, T value) noexcept {
-    std::memcpy(base + offset, &value, sizeof(value));
+    std::memcpy(base + offset, static_cast<const void*>(&value), sizeof(value));
 }
 
 [[nodiscard]] inline i32 abs_i32(i32 value) noexcept {
@@ -303,9 +304,7 @@ inline void scene_camera_start_ease(u8* current, const SceneCameraContext& ctx) 
     *ctx.camera_speed = 0x20u;
     *ctx.scroll_target_x = read_at<i32>(current, kActorPosXOffset);
     *ctx.scroll_target_y = read_at<i32>(current, kActorPosYOffset);
-    if (dx < dy) {
-        dx = dy;
-    }
+    dx = std::max(dx, dy);
     const u8 steps = static_cast<u8>(static_cast<u32>(dx) >> 13);
     const i16 rise = static_cast<i16>(read_at<i16>(current, kActorPosZIntOffset) - *ctx.camera_height);
     *ctx.camera_height_delta = steps != 0u ? static_cast<i16>(rise / steps) : i16{0};
@@ -487,7 +486,9 @@ inline void apply_link_destination(const u8* link, const LinkRequestContext& ctx
 
 [[nodiscard]] inline i32 request_link_at_cell(i32 cell_x, i32 cell_y, const LinkRequestContext& ctx) {
     const auto* exits = read_at<const u8*>(ctx.area_load, kAreaLoadExitsOffset);
-    for (i32 n = read_at<i8>(ctx.area_load, kAreaLoadLastExitOffset); n >= 0; --n) {
+    const auto raw_last = read_at<u8>(ctx.area_load, kAreaLoadLastExitOffset);
+    const i32 last_exit = (raw_last >= 0x80u) ? (static_cast<i32>(raw_last) - 256) : static_cast<i32>(raw_last);
+    for (i32 n = last_exit; n >= 0; --n) {
         const u8* link = exits + static_cast<usize>(n) * kLocaleStride;
         if (link_matches_cell(link, cell_x, cell_y)) {
             apply_link_destination(link, ctx);

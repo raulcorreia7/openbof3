@@ -3,9 +3,8 @@
 import io
 import re
 import subprocess
-from collections import defaultdict
-
 import tomllib
+from collections import defaultdict
 
 from .model import EXE, GAME, REVISION
 

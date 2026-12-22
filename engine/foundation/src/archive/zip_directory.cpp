@@ -38,7 +38,7 @@ template <usize N> std::expected<std::array<byte, N>, vfs_error> read_record(con
 }
 
 std::expected<directory_location, vfs_error> read_zip64_directory(const byte_source& source, const byte* locator,
-                                                                   u64& boundary) {
+                                                                  u64& boundary) {
     if (load_le<u32>(locator + 4) != 0 || load_le<u32>(locator + 16) != 1) return corrupt;
     const auto offset = load_le<u64>(locator + 8);
     const auto extended = read_record<56>(source, offset);
@@ -107,8 +107,7 @@ bool expand_sizes(std::span<const byte> extras, entry& item, u16 disk) {
     return false;
 }
 
-bool local_header_matches(const byte* local, usize header_size, const entry& item, u16 flags,
-                          std::string_view name) {
+bool local_header_matches(const byte* local, usize header_size, const entry& item, u16 flags, std::string_view name) {
     return load_le<u32>(local) == 0x04034b50u && load_le<u16>(local + 6) == flags &&
            load_le<u16>(local + 8) == (item.deflated ? 8 : 0) && load_le<u16>(local + 26) == name.size() &&
            std::string_view(reinterpret_cast<const char*>(local + header_size), name.size()) == name;

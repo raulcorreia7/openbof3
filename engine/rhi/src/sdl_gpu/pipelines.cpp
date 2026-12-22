@@ -26,7 +26,8 @@ namespace {
     return SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2;
 }
 
-[[nodiscard]] bool supports_graphics_pipeline(const DeviceCapabilities& caps, const GraphicsPipelineDesc& desc) noexcept {
+[[nodiscard]] bool supports_graphics_pipeline(const DeviceCapabilities& caps,
+                                              const GraphicsPipelineDesc& desc) noexcept {
     return !desc.vertex_spirv.empty() && !desc.fragment_spirv.empty() &&
            desc.num_fragment_samplers <= caps.max_fragment_samplers &&
            desc.num_vertex_uniform_buffers <= caps.max_vertex_uniform_slots &&
@@ -120,9 +121,9 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
                                           0u, desc.num_vertex_uniform_buffers);
     if (vs == nullptr) return PipelineHandle{};
 
-    SDL_GPUShader* fs = create_sdl_shader(impl_->gpu, desc.fragment_spirv, desc.fragment_entry,
-                                          SDL_GPU_SHADERSTAGE_FRAGMENT, desc.num_fragment_samplers,
-                                          desc.num_fragment_uniform_buffers);
+    SDL_GPUShader* fs =
+        create_sdl_shader(impl_->gpu, desc.fragment_spirv, desc.fragment_entry, SDL_GPU_SHADERSTAGE_FRAGMENT,
+                          desc.num_fragment_samplers, desc.num_fragment_uniform_buffers);
     if (fs == nullptr) {
         SDL_ReleaseGPUShader(impl_->gpu, vs);
         return PipelineHandle{};

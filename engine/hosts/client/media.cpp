@@ -9,7 +9,7 @@
 namespace engine::client {
 
 bool Media::Playlist::load_audio_assets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
-                                          std::vector<Str>* catalog) {
+                                        std::vector<Str>* catalog) {
     if (!source || !*source || !adapter.is_loaded()) return true;
     using LoadAudio = bool (*)(cstr, std::vector<AudioClip>*, Str*);
     const auto load = reinterpret_cast<LoadAudio>(adapter.symbol("engine_load_audio"));
@@ -45,8 +45,8 @@ bool Media::Playlist::open_disc_intro(const core::DynLib& adapter, u32& opening_
 }
 
 bool Media::Playlist::open_configured_movie(const core::DynLib& adapter, cstr movie_path,
-                                              std::unique_ptr<Movie>& movie_out, AudioEngine& audio,
-                                              u32& opening_skip_mask) {
+                                            std::unique_ptr<Movie>& movie_out, AudioEngine& audio,
+                                            u32& opening_skip_mask) {
     const core::StrView movie = movie_path ? movie_path : "";
     if (movie == "disc" || (movie.empty() && movie_id)) {
         return open_disc_intro(adapter, opening_skip_mask);

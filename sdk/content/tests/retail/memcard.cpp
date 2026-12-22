@@ -1,8 +1,7 @@
 #include <content/retail/memcard.hpp>
 
-#include <doctest/doctest.h>
-
 #include <array>
+#include <doctest/doctest.h>
 #include <stdexcept>
 #include <vector>
 
@@ -67,17 +66,15 @@ TEST_CASE("sdk_content_retail_memcard") {
     {
         auto bad = card;
         bad[memcard_frame_size] = std::byte{0x77};
-        bad[memcard_frame_size + memcard_frame_size - 1U] = std::byte{
-            memcard_frame_checksum(std::span<const std::byte, memcard_frame_size>(
-                bad.data() + memcard_frame_size, memcard_frame_size))};
+        bad[memcard_frame_size + memcard_frame_size - 1U] = std::byte{memcard_frame_checksum(
+            std::span<const std::byte, memcard_frame_size>(bad.data() + memcard_frame_size, memcard_frame_size))};
         CHECK_FALSE(validate_memcard(bad));
     }
     {
         auto multi = make_blank_memcard();
         multi[memcard_frame_size] = std::byte{0x52};
-        multi[memcard_frame_size + memcard_frame_size - 1U] = std::byte{
-            memcard_frame_checksum(std::span<const std::byte, memcard_frame_size>(
-                multi.data() + memcard_frame_size, memcard_frame_size))};
+        multi[memcard_frame_size + memcard_frame_size - 1U] = std::byte{memcard_frame_checksum(
+            std::span<const std::byte, memcard_frame_size>(multi.data() + memcard_frame_size, memcard_frame_size))};
         CHECK_THROWS_AS(write_memcard_slot(multi, 1U, "BASLUS-00422TEST"), std::runtime_error);
     }
 

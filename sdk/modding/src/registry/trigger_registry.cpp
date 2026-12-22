@@ -66,8 +66,7 @@ template <class EntryT> [[nodiscard]] bool is_entry_eligible(const EntryT& entry
     return true;
 }
 
-[[nodiscard]] Opt<bool> try_evaluate_condition(const TriggerCondition& condition,
-                                               const TriggerContext& ctx,
+[[nodiscard]] Opt<bool> try_evaluate_condition(const TriggerCondition& condition, const TriggerContext& ctx,
                                                Str& error_out) {
     try {
         return condition.evaluate(ctx);
@@ -79,8 +78,7 @@ template <class EntryT> [[nodiscard]] bool is_entry_eligible(const EntryT& entry
     return std::nullopt;
 }
 
-template <class ActionT>
-[[nodiscard]] bool try_run_action(const ActionT& action, TriggerContext& ctx, Str& error_out) {
+template <class ActionT> [[nodiscard]] bool try_run_action(const ActionT& action, TriggerContext& ctx, Str& error_out) {
     try {
         auto res = action(ctx);
         if (res) return true;
@@ -94,11 +92,8 @@ template <class ActionT>
 }
 
 template <class EntryT>
-void record_trigger_failure(const TriggerRegistry::ErrorSink& error_sink,
-                            TriggerReport& report,
-                            const EntryT& entry,
-                            StrView event_name,
-                            StrView message) {
+void record_trigger_failure(const TriggerRegistry::ErrorSink& error_sink, TriggerReport& report, const EntryT& entry,
+                            StrView event_name, StrView message) {
     TriggerFailure fail{entry.spec.id, entry.spec.mod_id, Str(event_name), Str(message)};
     if (error_sink) error_sink(fail);
     report.failures.push_back(std::move(fail));

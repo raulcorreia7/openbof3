@@ -15,10 +15,9 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
 from pathlib import Path
 from typing import Any
-
-import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = "32ed89c023083eaf3237d56a41acf7e3eb113671"
