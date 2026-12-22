@@ -149,6 +149,17 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/state/scenario_dispatch.hpp
 		include/bof3/domain/state/scene_entries.hpp
 		include/bof3/domain/state/scene_events.hpp
+		include/bof3/domain/memory_io.hpp
+		include/bof3/domain/bmagic/vitalize_pool.hpp
+		include/bof3/domain/bmagic/evil_eye_spark.hpp
+		include/bof3/domain/bmagic/buff_spike_mesh.hpp
+		include/bof3/domain/menu/ability_use.hpp
+		include/bof3/domain/menu/camp_cards.hpp
+		include/bof3/domain/menu/shop_list_cursor.hpp
+		include/bof3/domain/commu/casino_bet.hpp
+		include/bof3/domain/cd/lz77_decoder.hpp
+		include/bof3/domain/emi/party_archive.hpp
+		include/bof3/domain/area/height_table.hpp
 )
 include("${CMAKE_CURRENT_LIST_DIR}/wave10c_domain.cmake")
 
