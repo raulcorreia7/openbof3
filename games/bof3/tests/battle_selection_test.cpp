@@ -348,7 +348,7 @@ TEST_CASE("BattleSelection command order matches pinned agility selection and pr
     for (u8 presence = 0; presence < (1u << kPartySlots); ++presence) {
         fixture = {};
         for (u8 slot = 0; slot < kPartySlots; ++slot) {
-            fixture.party[slot].present = ((presence >> slot) & 1u) != 0u;
+            fixture.party[slot].present = ((static_cast<u32>(presence) >> slot) & 1u) != 0u;
         }
         for (u8 surprise = 0; surprise < 4; ++surprise) {
             for (u8 action_lock = 0; action_lock < 2; ++action_lock) {
