@@ -25,6 +25,10 @@ add_library(engine_client STATIC
 	src/ui/ui_document.cpp
 	src/ui/ui_data_store.cpp
 	src/ui/ui_document_toml.cpp
+	src/ui/notification_center.cpp
+	src/ui/ui_backend.cpp
+	src/ui/rmlui_backend.cpp
+	src/feedback/feedback_world.cpp
 	src/ui/text_shaper.cpp
 	src/ui/text_bidi.cpp
 	src/ui/font_hq.cpp
@@ -66,6 +70,9 @@ target_sources(engine_client PUBLIC
 		include/engine/client/ui_markdown.hpp
 		include/engine/client/ui_texture_bank.hpp
 		include/engine/client/ui_document.hpp
+		include/engine/client/notification_center.hpp
+		include/engine/client/ui_backend.hpp
+		include/engine/client/feedback_world.hpp
 		include/engine/client/crash_share.hpp
 		include/engine/client/dev_inspector.hpp
 		include/engine/client/dev_console.hpp
@@ -128,6 +135,14 @@ if(ENGINE_SDL3_FOUND)
 	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_SDL3)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_SDL3=1)
 endif()
+option(OPENBOF_ENABLE_RMLUI "Enable optional RmlUi 6.x UI backend" OFF)
+if(OPENBOF_ENABLE_RMLUI)
+	include(${PROJECT_SOURCE_DIR}/cmake/rmlui.cmake)
+	if(TARGET RmlUi::Core)
+		target_link_libraries(engine_client PRIVATE RmlUi::Core)
+		target_compile_definitions(engine_client PUBLIC ENGINE_HAS_RMLUI=1)
+	endif()
+endif()
 
 if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 	target_precompile_headers(engine_client PRIVATE
@@ -162,7 +177,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	set(client_test_names brightmap interpolation presets font_hq mod_store_state ui ui_markdown ui_texture_bank ui_document crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names brightmap interpolation presets font_hq mod_store_state ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)
@@ -195,4 +210,12 @@ if(BUILD_TESTING)
 	add_executable(engine_client_particles_tests tests/particles_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
 	target_link_libraries(engine_client_particles_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
 	add_test(NAME engine_client_particles COMMAND engine_client_particles_tests)
+
+	add_executable(engine_client_feedback_world_tests tests/feedback_world_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
+	target_link_libraries(engine_client_feedback_world_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
+	add_test(NAME engine_client_feedback_world COMMAND engine_client_feedback_world_tests)
+
+	add_executable(engine_client_notification_center_tests tests/notification_center_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
+	target_link_libraries(engine_client_notification_center_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
+	add_test(NAME engine_client_notification_center COMMAND engine_client_notification_center_tests)
 endif()
