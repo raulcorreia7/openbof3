@@ -384,7 +384,7 @@ TEST_CASE("pack_test: cook_manifest_format_version_1_parse_and_validation") {
     CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 1, "cooker": "\uD800"})json").has_value());
     CHECK_FALSE(parse_cook_manifest(R"json(["not", "an", "object"])json").has_value());
     CHECK_FALSE(parse_cook_manifest(R"json({"entries": []})json").has_value());
-    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "aliases": {}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 3, "aliases": {}})json").has_value());
     CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 0, "aliases": {}})json").has_value());
     CHECK_FALSE(parse_cook_manifest(R"json({"format_version": -1, "aliases": {}})json").has_value());
     CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 18446744073709551615, "aliases": {}})json").has_value());
@@ -608,6 +608,120 @@ TEST_CASE("pack_test: wrap_pack_mount_bounds_manifest_read_by_limit") {
     auto too_small = wrap_pack_mount(valid, nullptr, manifest.size() - 1u);
     REQUIRE_FALSE(too_small.has_value());
     CHECK(too_small.error().message == "cook_manifest.json exceeds maximum supported size");
+}
+
+TEST_CASE("pack_test: pack_manifest_v2_fields_and_validation") {
+    CHECK(kPackFormatVersion == 2u);
+    CHECK(kCookManifestFormatVersion == 2u);
+
+    const PackManifest v1_default = must_parse(R"toml(
+[pack]
+id = "legacy.pack"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "mod"
+)toml");
+    CHECK(v1_default.format_version == 1u);
+    CHECK(v1_default.capabilities.empty());
+    CHECK(v1_default.content_digest.empty());
+
+    const Str digest_hex(64u, 'a');
+    const Str v2_toml = Str(R"toml(
+[pack]
+format_version = 2
+id = "modern.pack"
+version = "2.1.0"
+sdk_api_version = "1.0.0"
+kind = "mod"
+capabilities = ["audio.dsp", "ui_theme-v2", "save.slots"]
+content_digest = "sha256:)toml") +
+                        digest_hex + "\"\n";
+    const PackManifest v2 = must_parse(v2_toml);
+    CHECK(v2.format_version == 2u);
+    REQUIRE(v2.capabilities.size() == 3u);
+    CHECK(v2.capabilities[0] == "audio.dsp");
+    CHECK(v2.capabilities[1] == "ui_theme-v2");
+    CHECK(v2.capabilities[2] == "save.slots");
+    CHECK(v2.content_digest == "sha256:" + digest_hex);
+
+    // format_version at root above [pack] is also accepted.
+    const PackManifest root_ver = must_parse(R"toml(
+format_version = 2
+[pack]
+id = "root.ver"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "mod"
+)toml");
+    CHECK(root_ver.format_version == 2u);
+
+    // Reject invalid format_version values and types.
+    const auto base = StrView(R"toml(
+[pack]
+id = "bad.pack"
+version = "1.0.0"
+sdk_api_version = "1.0.0"
+kind = "mod"
+)toml");
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "format_version = 0\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "format_version = 3\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "format_version = -1\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "format_version = \"2\"\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "format_version = 2.0\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "format_version = true\n").has_value());
+    CHECK_FALSE(parse_pack_manifest("format_version = 3\n" + Str(base)).has_value());
+
+    // Reject invalid or duplicate capabilities.
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "capabilities = \"audio\"\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "capabilities = [\"\"]\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "capabilities = [\"Audio\"]\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "capabilities = [\"bad cap\"]\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "capabilities = [\"bad/cap\"]\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "capabilities = [\"dup\", \"dup\"]\n").has_value());
+
+    // Reject malformed content_digest.
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "content_digest = 42\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "content_digest = \"" + digest_hex + "\"\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "content_digest = \"md5:" + digest_hex + "\"\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "content_digest = \"sha256:abcd\"\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "content_digest = \"sha256:" + Str(64u, 'A') + "\"\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "content_digest = \"sha256:" + Str(64u, 'g') + "\"\n").has_value());
+    CHECK_FALSE(parse_pack_manifest(Str(base) + "content_digest = \"sha256:" + digest_hex + "0\"\n").has_value());
+}
+
+TEST_CASE("pack_test: cook_manifest_format_version_2_entries_validation") {
+    const Str h1(64u, '0');
+    const Str h2(64u, 'f');
+
+    const auto minimal_v2 = parse_cook_manifest(R"json({"format_version": 2})json");
+    REQUIRE(minimal_v2.has_value());
+    CHECK(minimal_v2->format_version == 2u);
+
+    const auto array_entries_v2 = parse_cook_manifest(
+        R"json({"format_version": 2, "aliases": {"b.png": "a.png"}, "entries": [{"path": "a.png", "sha256": ")json" +
+        h1 + R"json("}, {"path": "c.png"}]})json");
+    REQUIRE_MESSAGE(array_entries_v2.has_value(), (array_entries_v2 ? "" : array_entries_v2.error().message.c_str()));
+    CHECK(array_entries_v2->format_version == 2u);
+    REQUIRE(array_entries_v2->aliases.size() == 1u);
+
+    const auto obj_entries_v2 =
+        parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": ")json" + h1 +
+                            R"json(", "b.png": {"sha256": ")json" + h2 + R"json("}, "c.png": {}}})json");
+    REQUIRE_MESSAGE(obj_entries_v2.has_value(), (obj_entries_v2 ? "" : obj_entries_v2.error().message.c_str()));
+    CHECK(obj_entries_v2->format_version == 2u);
+
+    // Reject invalid v2 entries and digests.
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": "bad"})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": null})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": [123]})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": [{"sha256": "00"}]})json").has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 2, "entries": [{"sha256": ")json" + Str(64u, 'A') + R"json("}]})")
+            .has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": "short"}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": 42}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": {"sha256": 42}}})json")
+                    .has_value());
 }
 
 } // namespace

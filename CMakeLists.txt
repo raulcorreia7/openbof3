@@ -133,6 +133,8 @@ if(BUILD_TESTING)
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/layer_hygiene.cmake)
 	add_test(NAME test_scaffold COMMAND ${Python3_EXECUTABLE} -B
 		${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_scaffold.py)
+	add_test(NAME test_package_linux COMMAND ${Python3_EXECUTABLE} -B
+		${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_package_linux.py)
 endif()
 
 if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")

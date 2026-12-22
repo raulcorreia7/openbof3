@@ -227,6 +227,103 @@ parse_required_sdk_version(const toml::table& section) {
     return PackProblemKind::Conflict;
 }
 
+[[nodiscard]] bool is_lower_hex(char ch) noexcept {
+    return (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f');
+}
+
+[[nodiscard]] bool is_sha256_hex(StrView text) noexcept {
+    return text.size() == 64u && std::ranges::all_of(text, is_lower_hex);
+}
+
+[[nodiscard]] bool is_capability_char(char ch) noexcept {
+    return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '.' || ch == '-';
+}
+
+[[nodiscard]] Expected<u32, PackError> parse_format_version(const toml::table& root, const toml::table& section) {
+    const toml::node* node = section.get("format_version");
+    if (node == nullptr && &root != &section) {
+        node = root.get("format_version");
+    }
+    if (node == nullptr) return 1u;
+
+    const toml::value<i64>* integer = node->as_integer();
+    if (integer == nullptr) {
+        return std::unexpected(PackError{"'format_version' must be an integer (1 or 2)"});
+    }
+    const i64 value = integer->get();
+    if (value != 1 && value != 2) {
+        return std::unexpected(PackError{"unsupported pack 'format_version'; expected 1 or 2"});
+    }
+    return static_cast<u32>(value);
+}
+
+[[nodiscard]] Expected<std::vector<Str>, PackError> parse_capabilities(const toml::table& tbl) {
+    auto caps = parse_string_array(tbl, "capabilities");
+    if (!caps) return std::unexpected(caps.error());
+
+    ankerl::unordered_dense::set<StrView> seen;
+    seen.reserve(caps->size());
+    for (const Str& cap : *caps) {
+        if (!std::ranges::all_of(cap, is_capability_char)) {
+            return std::unexpected(PackError{"invalid capability identifier '" + cap + "'"});
+        }
+        if (!seen.insert(cap).second) {
+            return std::unexpected(PackError{"duplicate capability identifier '" + cap + "'"});
+        }
+    }
+    return caps;
+}
+
+[[nodiscard]] Expected<Str, PackError> parse_content_digest(const toml::table& tbl) {
+    const toml::node* node = tbl.get("content_digest");
+    if (node == nullptr) return Str{};
+
+    const auto digest = node->value<StrView>();
+    constexpr StrView kPrefix = "sha256:";
+    if (!digest || !digest->starts_with(kPrefix) || !is_sha256_hex(digest->substr(kPrefix.size()))) {
+        return std::unexpected(PackError{"'content_digest' must be 'sha256:' followed by 64 lowercase hex chars"});
+    }
+    return Str(*digest);
+}
+
+[[nodiscard]] Expected<void, PackError> parse_pack_relations(const toml::table& root, const toml::table& section,
+                                                             PackManifest& manifest) {
+    auto deps = parse_dependencies(root, section);
+    if (!deps) return std::unexpected(deps.error());
+
+    auto load_after = parse_string_array(section, "load_after");
+    if (!load_after) return std::unexpected(load_after.error());
+
+    auto conflicts = parse_string_array(section, "conflicts");
+    if (!conflicts) return std::unexpected(conflicts.error());
+
+    auto replaces = parse_string_array(section, "replaces");
+    if (!replaces) return std::unexpected(replaces.error());
+
+    manifest.dependencies = std::move(*deps);
+    manifest.load_after = std::move(*load_after);
+    manifest.conflicts = std::move(*conflicts);
+    manifest.replaces = std::move(*replaces);
+    return {};
+}
+
+[[nodiscard]] Expected<void, PackError> parse_pack_v2_fields(const toml::table& root, const toml::table& section,
+                                                             PackManifest& manifest) {
+    auto format_version = parse_format_version(root, section);
+    if (!format_version) return std::unexpected(format_version.error());
+
+    auto capabilities = parse_capabilities(section);
+    if (!capabilities) return std::unexpected(capabilities.error());
+
+    auto content_digest = parse_content_digest(section);
+    if (!content_digest) return std::unexpected(content_digest.error());
+
+    manifest.format_version = *format_version;
+    manifest.capabilities = std::move(*capabilities);
+    manifest.content_digest = std::move(*content_digest);
+    return {};
+}
+
 } // namespace
 
 Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text) {
@@ -260,27 +357,18 @@ Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text) {
     auto kind = parse_required_pack_kind(*section);
     if (!kind) return std::unexpected(kind.error());
 
-    auto deps = parse_dependencies(root, *section);
-    if (!deps) return std::unexpected(deps.error());
-
-    auto load_after = parse_string_array(*section, "load_after");
-    if (!load_after) return std::unexpected(load_after.error());
-
-    auto conflicts = parse_string_array(*section, "conflicts");
-    if (!conflicts) return std::unexpected(conflicts.error());
-
-    auto replaces = parse_string_array(*section, "replaces");
-    if (!replaces) return std::unexpected(replaces.error());
-
     PackManifest manifest{};
     manifest.id = Str(*id);
     manifest.version = *ver;
     manifest.sdk_api_version = *sdk_ver;
     manifest.kind = *kind;
-    manifest.dependencies = std::move(*deps);
-    manifest.load_after = std::move(*load_after);
-    manifest.conflicts = std::move(*conflicts);
-    manifest.replaces = std::move(*replaces);
+
+    if (auto rel = parse_pack_relations(root, *section, manifest); !rel) {
+        return std::unexpected(rel.error());
+    }
+    if (auto v2 = parse_pack_v2_fields(root, *section, manifest); !v2) {
+        return std::unexpected(v2.error());
+    }
     return manifest;
 }
 
@@ -426,6 +514,59 @@ constexpr usize kMaxCookJsonDepth = 64u;
     return "failed to apply cook_manifest.json aliases";
 }
 
+[[nodiscard]] bool valid_cook_entry_sha256(simdjson::dom::object entry) {
+    StrView digest;
+    const auto err = entry["sha256"].get_string().get(digest);
+    if (err == simdjson::NO_SUCH_FIELD) return true;
+    return err == simdjson::SUCCESS && is_sha256_hex(digest);
+}
+
+[[nodiscard]] Expected<void, PackError> validate_cook_entries_v2(simdjson::dom::element root) {
+    simdjson::dom::element entries;
+    const auto err = root["entries"].get(entries);
+    if (err == simdjson::NO_SUCH_FIELD) return {};
+    if (err) return std::unexpected(PackError{"failed to read cook_manifest.json entries"});
+
+    if (entries.is_array()) {
+        for (const auto item : entries.get_array().value()) {
+            if (!item.is_object() || !valid_cook_entry_sha256(item.get_object().value())) {
+                return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
+            }
+        }
+        return {};
+    }
+    if (entries.is_object()) {
+        for (const auto field : entries.get_object().value()) {
+            const bool ok =
+                (field.value.is_string() && is_sha256_hex(field.value.get_string().value())) ||
+                (field.value.is_object() && valid_cook_entry_sha256(field.value.get_object().value()));
+            if (!ok) {
+                return std::unexpected(PackError{"cook_manifest.json v2 entry has invalid sha256"});
+            }
+        }
+        return {};
+    }
+    return std::unexpected(PackError{"cook_manifest.json entries must be an object or array"});
+}
+
+[[nodiscard]] Expected<std::vector<foundation::io::path_alias>, PackError>
+parse_cook_aliases(simdjson::dom::element root) {
+    std::vector<foundation::io::path_alias> out;
+    simdjson::dom::object aliases;
+    const auto error = root["aliases"].get_object().get(aliases);
+    if (error == simdjson::NO_SUCH_FIELD) return out;
+    if (error) return std::unexpected(PackError{"cook_manifest.json aliases must be an object"});
+    out.reserve(aliases.size());
+    for (const auto field : aliases) {
+        StrView target;
+        if (field.value.get_string().get(target)) {
+            return std::unexpected(PackError{"cook_manifest.json alias target must be a string"});
+        }
+        out.push_back({Str(field.key), Str(target)});
+    }
+    return out;
+}
+
 Expected<CookManifest, PackError> read_manifest(StrView json_text) {
     if (json_text.empty()) {
         return std::unexpected(PackError{"cook_manifest.json is empty"});
@@ -452,23 +593,17 @@ Expected<CookManifest, PackError> read_manifest(StrView json_text) {
         return std::unexpected(PackError{"cook_manifest.json contains a duplicate key or embedded NUL"});
     }
     i64 version{};
-    if (root["format_version"].get_int64().get(version) || std::cmp_not_equal(version, kCookManifestFormatVersion)) {
-        return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1"});
+    if (root["format_version"].get_int64().get(version) || (version != 1 && version != 2)) {
+        return std::unexpected(PackError{"cook_manifest.json requires integer format_version 1 or 2"});
     }
-    CookManifest out{.format_version = kCookManifestFormatVersion, .aliases = {}};
-    simdjson::dom::object aliases;
-    const auto error = root["aliases"].get_object().get(aliases);
-    if (error == simdjson::NO_SUCH_FIELD) return out;
-    if (error) return std::unexpected(PackError{"cook_manifest.json aliases must be an object"});
-    out.aliases.reserve(aliases.size());
-    for (const auto field : aliases) {
-        StrView target;
-        if (field.value.get_string().get(target)) {
-            return std::unexpected(PackError{"cook_manifest.json alias target must be a string"});
+    if (version == 2) {
+        if (auto entries_ok = validate_cook_entries_v2(root); !entries_ok) {
+            return std::unexpected(entries_ok.error());
         }
-        out.aliases.push_back({Str(field.key), Str(target)});
     }
-    return out;
+    auto aliases = parse_cook_aliases(root);
+    if (!aliases) return std::unexpected(aliases.error());
+    return CookManifest{.format_version = static_cast<u32>(version), .aliases = std::move(*aliases)};
 }
 } // namespace
 
