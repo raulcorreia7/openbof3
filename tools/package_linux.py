@@ -154,6 +154,55 @@ def relocate(stage: Path) -> list[str]:
     return sorted(external)
 
 
+def is_elf(path: Path) -> bool:
+    with path.open("rb") as handle:
+        return handle.read(4) == b"\x7fELF"
+
+
+def split_symbols(stage: Path) -> None:
+    """Extract DWARF symbols from staged ELF binaries/libraries into stage/symbols/."""
+    objcopy = shutil.which("objcopy")
+    if not objcopy:
+        raise ValueError("objcopy is required for --split-symbols")
+    symbols_dir = stage / "symbols"
+    symbols_dir.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for folder in ("bin", "lib"):
+        folder_path = stage / folder
+        if not folder_path.is_dir():
+            continue
+        for path in sorted(folder_path.iterdir()):
+            if path.is_symlink() or not path.is_file() or not is_elf(path):
+                continue
+            rel_bin = path.relative_to(stage).as_posix()
+            debug_path = symbols_dir / f"{rel_bin}.debug"
+            debug_path.parent.mkdir(parents=True, exist_ok=True)
+            rel_debug = debug_path.relative_to(stage).as_posix()
+            subprocess.run(
+                [objcopy, "--only-keep-debug", str(path), str(debug_path)], check=True
+            )
+            subprocess.run([objcopy, "--strip-debug", str(path)], check=True)
+            subprocess.run(
+                [objcopy, f"--add-gnu-debuglink={debug_path.name}", str(path)],
+                cwd=debug_path.parent,
+                check=True,
+            )
+            with debug_path.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+            entries.append(
+                {
+                    "binary": rel_bin,
+                    "debug": rel_debug,
+                    "sha256": digest,
+                    "size": debug_path.stat().st_size,
+                }
+            )
+    manifest = {"format": 1, "symbols": entries}
+    (symbols_dir / "symbols-sha256.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+
+
 def write_metadata(
     stage: Path, campaign: bool, libraries: list[str], standalone: bool = False
 ) -> None:
@@ -247,6 +296,11 @@ def main() -> None:
         action="store_true",
         help="include the graphical sandbox client without campaign or disc assets",
     )
+    parser.add_argument(
+        "--split-symbols",
+        action="store_true",
+        help="extract ELF debug symbols into symbols/ with .gnu_debuglink and symbols-sha256.json",
+    )
     args = parser.parse_args()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
@@ -287,7 +341,10 @@ def main() -> None:
                 args.campaign,
                 args.standalone,
             )
-            write_metadata(stage, args.campaign, relocate(stage), args.standalone)
+            libraries = relocate(stage)
+            if args.split_symbols:
+                split_symbols(stage)
+            write_metadata(stage, args.campaign, libraries, args.standalone)
             stage.rename(output)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
