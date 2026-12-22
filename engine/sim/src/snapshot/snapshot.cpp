@@ -1,3 +1,4 @@
+#include <engine/core/profile.hpp>
 #include <engine/core/vfs.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
@@ -16,6 +17,7 @@ bool clone_world(const SimWorld& src, SimWorld& dst) {
 }
 
 WorldSnapshotBinary compress_snapshot_bytes(ByteSpan raw_snapshot, i32 zstd_level) {
+    ENGINE_PROFILE_ZONE_NAMED("snapshot_compress");
     WorldSnapshotBinary out{};
     if (raw_snapshot.empty()) return out;
     auto compressed = engine::vfs::zstd_compress(raw_snapshot, zstd_level);
