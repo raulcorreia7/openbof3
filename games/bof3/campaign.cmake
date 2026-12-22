@@ -19,6 +19,7 @@ if(BOF3_BUILD_CAMPAIGN)
 	set(BOF3_SESSION_LIBRARY "${runtime}/libbof3_transition.so")
 	find_program(BOF3_PYTHON NAMES python3 HINTS /usr/bin REQUIRED)
 	include(ExternalProject)
+	option(BOF3_TRANSITION_LIVE_PORT "Use live working trees for decomp/enhanced transition sources" OFF)
 	ExternalProject_Add(campaign_runtime
 		STEP_TARGETS configure
 		SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/transition"
@@ -26,6 +27,7 @@ if(BOF3_BUILD_CAMPAIGN)
 		CMAKE_ARGS
 			"-DCOMPAT_DECOMP_DIR=${BOF3_DECOMP_DIR}"
 			"-DBOF3_ENHANCED_DIR=${BOF3_ENHANCED_DIR}"
+			"-DBOF3_TRANSITION_LIVE_PORT=${BOF3_TRANSITION_LIVE_PORT}"
 			"-DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}"
 			"-DPython3_EXECUTABLE=${BOF3_PYTHON}"
 			"-DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>"

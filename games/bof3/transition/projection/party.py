@@ -392,7 +392,15 @@ def modes(out: Projection) -> None:
         raise ValueError("unexpected leader switch placement offsets")
 
     out.headers(PARTY, "session_party_modes.h")
-    out.files[f"{PARTY}/party_leader.c"] += "\n" + bridge("party_modes.inc")
+    leader_path = f"{PARTY}/party_leader.c"
+    if (
+        "Psx_PartyActorSlot" in out.files[leader_path]
+        and '#include "platform/seams.h"' not in out.files[leader_path]
+    ):
+        out.files[leader_path] = (
+            '#include "platform/seams.h"\n' + out.files[leader_path]
+        )
+    out.files[leader_path] += "\n" + bridge("party_modes.inc")
 
 
 def collision(out: Projection) -> None:
