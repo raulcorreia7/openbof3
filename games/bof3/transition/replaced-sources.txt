@@ -141,3 +141,12 @@ emi+etc+game+00/engine+area+map+area_skip_setup_chain_body.c
 emi+etc+game+00/engine+area+map+area_run_setup_chain_body.c
 emi+etc+game+00/engine+area+map+area_skip_setup_if_chain.c
 emi+etc+game+00/engine+state+mode+game_read_command.c
+exe+slus_004_22/engine+state+mode+game_has_vital_item.c
+exe+slus_004_22/engine+ui+message+ui_message_get_text.c
+exe+slus_004_22/engine+party+item+item_can_equip.c
+emi+etc+game+00/engine+ui+menu+ui_scroll_list.c
+emi+etc+game+00/engine+state+mode+game_frame.c
+emi+etc+game+00/engine+area+map+area_frame.c
+exe+slus_004_22/engine+ui+text+ui_text_clear_format_buffer.c
+exe+slus_004_22/engine+ui+message+ui_message_set_variable.c
+exe+slus_004_22/engine+state+mode+game_party_flag.c
