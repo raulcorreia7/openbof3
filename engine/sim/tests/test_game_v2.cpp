@@ -4,7 +4,7 @@
 
 namespace test_game {
 
-using engine::i64;
+using core::i64;
 
 // V2 reorders hp/mp AND adds a brand-new `shield` field!
 struct TestStats {
@@ -17,8 +17,8 @@ struct TestStats {
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 using test_game::TestStats;
 
 void stats_tick_v2(void* reg_ptr, f64, void*) {

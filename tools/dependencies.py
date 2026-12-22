@@ -5,7 +5,7 @@ from pathlib import Path
 
 DOC = Path(__file__).resolve().parents[1] / "docs/architecture/subsystems.md"
 SECTIONS = {
-    "Engine and hosts": {"foundation", "core", "sim", "devices", "client", "hosts"},
+    "Engine and hosts": {"base", "sim", "devices", "client", "hosts"},
     "SDK and packs": {"contract", "pack", "package", "sdk"},
     "Game modules and standalone libraries": {"gameplay", "game"},
     "Content and legacy adapters": {"content", "adapters", "provider"},

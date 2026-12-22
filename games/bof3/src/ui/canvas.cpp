@@ -28,7 +28,7 @@ Vec3 style_bevel_color(Span<const RenderImage> art, u32 style) {
         {41.0f / 255.0f, 32.0f / 255.0f, 24.0f / 255.0f},
         {32.0f / 255.0f, 32.0f / 255.0f, 49.0f / 255.0f},
     }};
-    const auto slot = std::to_underlying(UiArt::StyleColors);
+    const auto slot = std::to_underlying(UIArt::StyleColors);
     if (art.size() > slot && art[slot].width > style && art[slot].height >= 1u &&
         art[slot].rgba.size() >= (usize{style} + 1u) * 4u) {
         const usize off = usize{style} * 4u;
@@ -43,8 +43,8 @@ Vec3 style_bevel_color(Span<const RenderImage> art, u32 style) {
 // Retail Menu_DrawWindowFrame 9-slice gilded parchment outer surround.
 bool draw_ornate_frame(RenderFrameOutput& frame, Span<const RenderImage> art, f32 safe_ratio, f32 x, f32 y, f32 width,
                        f32 height, u32 layer) {
-    const auto corners = std::to_underlying(UiArt::FrameCorners);
-    const auto edges = std::to_underlying(UiArt::FrameEdges);
+    const auto corners = std::to_underlying(UIArt::FrameCorners);
+    const auto edges = std::to_underlying(UIArt::FrameEdges);
     if (width < 0.08f || height < 0.08f || art.size() < edges + 4u) return false;
     for (u32 i = 0; i < 4u; ++i) {
         if (art[corners + i].width < 16u || art[corners + i].height < 16u || art[edges + i].width < 8u ||
@@ -152,7 +152,7 @@ void quad(RenderFrameOutput& frame, u32 texture, Vec2 a, Vec2 b, Vec2 start, Vec
     frame.triangles.push_back({c, b, d, color, layer, texture, u, end, v, blend});
 }
 
-void draw_tinted_art(RenderFrameOutput& frame, Span<const RenderImage> art, UiArt id, f32 x, f32 y, f32 w, f32 h,
+void draw_tinted_art(RenderFrameOutput& frame, Span<const RenderImage> art, UIArt id, f32 x, f32 y, f32 w, f32 h,
                      Vec4 tint, u32 layer, BlendMode blend) {
     const usize index = std::to_underlying(id);
     if (index >= art.size() || w <= 0.0f || h <= 0.0f) return;
@@ -177,7 +177,7 @@ void draw_sprite(RenderFrameOutput& frame, const RenderImage& sprite, Vec2 feet,
 
 void draw_cursor_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, f32 x, f32 y, f32 height,
                      u32 layer) {
-    const auto index = std::to_underlying(UiArt::Cursor);
+    const auto index = std::to_underlying(UIArt::Cursor);
     if (index >= art.size()) return;
     const auto& cur = art[index];
     if (!cur.width || !cur.height) return;
@@ -188,7 +188,7 @@ void draw_cursor_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 
 void draw_portrait_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, u32 actor, f32 x, f32 y,
                        f32 height, u32 layer) {
     if (actor >= 7u || height <= 0.0f) return;
-    const usize index = std::to_underlying(UiArt::Portraits) + actor;
+    const usize index = std::to_underlying(UIArt::Portraits) + actor;
     if (index >= art.size()) return;
     const auto& face = art[index];
     if (!face.width || !face.height) return;
@@ -199,7 +199,7 @@ void draw_portrait_art(RenderFrameOutput& frame, Span<const RenderImage> art, f3
 void draw_icon8_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, u32 icon_id, f32 x, f32 y,
                     f32 height, u32 layer) {
     if (icon_id >= 16u || height <= 0.0f) return;
-    const usize index = std::to_underlying(UiArt::Icons8) + icon_id;
+    const usize index = std::to_underlying(UIArt::Icons8) + icon_id;
     if (index >= art.size()) return;
     const auto& icon = art[index];
     if (!icon.width || !icon.height) return;
@@ -230,7 +230,7 @@ void draw_gauge(RenderFrameOutput& frame, f32 x, f32 y, f32 width, f32 height, f
 
 void draw_menu_backdrop(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, u32 layer) {
     const u32 style = frame.window_style % 4u;
-    const usize slot = std::to_underlying(UiArt::MenuBackdrop) + style;
+    const usize slot = std::to_underlying(UIArt::MenuBackdrop) + style;
     if (slot >= art.size() || art[slot].width == 0u || art[slot].height == 0u) {
         rect(frame, 0.0f, 0.0f, 1.0f, 1.0f, {0.10f, 0.09f, 0.08f, 0.96f}, layer);
         return;
@@ -259,16 +259,16 @@ void draw_window_art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 
     const f32 safe_ratio = std::max(ratio, 0.25f);
     const u32 style = std::min<u32>(frame.window_style, 4u);
     const Vec3 base = style_base_wash(style);
-    const bool has_swatch = art.size() > std::to_underlying(UiArt::Window) &&
-                            art[std::to_underlying(UiArt::Window)].width >= 16u &&
-                            art[std::to_underlying(UiArt::Window)].height >= 16u;
+    const bool has_swatch = art.size() > std::to_underlying(UIArt::Window) &&
+                            art[std::to_underlying(UIArt::Window)].width >= 16u &&
+                            art[std::to_underlying(UIArt::Window)].height >= 16u;
 
     const f32 swatch_wash = ornate ? 0.48f : 0.38f;
     const f32 wash_alpha = has_swatch ? swatch_wash : 0.88f;
     quad(frame, 0u, {x, y}, {x + width, y + height}, {}, {}, {base.r, base.g, base.b, wash_alpha}, layer);
 
     if (has_swatch) {
-        const auto& win = art[std::to_underlying(UiArt::Window)];
+        const auto& win = art[std::to_underlying(UIArt::Window)];
         const u32 active_style = (style + 1u) * 16u <= win.width ? style : 0u;
         const f32 u0 = static_cast<f32>(active_style * 16u);
         const u32 texture = bind_art(frame, win);
@@ -357,12 +357,12 @@ void draw_panel_box(RenderFrameOutput& frame, Span<const RenderImage> art, f32 r
 }
 
 void apply_menu_font(RenderFrameOutput& frame, Span<const RenderImage> art, u32 viewport_w, u32 viewport_h) {
-    if (art.size() <= std::to_underlying(UiArt::Latin) || viewport_w == 0u || viewport_h == 0u) return;
-    const auto& latin = art[std::to_underlying(UiArt::Latin)];
+    if (art.size() <= std::to_underlying(UIArt::Latin) || viewport_w == 0u || viewport_h == 0u) return;
+    const auto& latin = art[std::to_underlying(UIArt::Latin)];
     if (!latin.width || !latin.height) return;
     u32 font = 0u;
     std::vector<u32> cells;
-    std::erase_if(frame.labels, [&](const engine::sim::RenderLabel& line) {
+    std::erase_if(frame.labels, [&](const sim::RenderLabel& line) {
         const Vec2 viewport{static_cast<f32>(viewport_w), static_cast<f32>(viewport_h)};
         const f32 requested = line.height * viewport.y;
         if (requested < 12.0f) return false;

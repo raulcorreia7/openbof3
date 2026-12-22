@@ -5,16 +5,16 @@
 namespace bof3 {
 struct WorldMapContent {
     struct Landmark {
-        engine::types::usize area;
-        engine::sim::RenderImage caption;
-        std::vector<engine::types::u32> guide;
-        engine::types::usize spot = 0;
-        engine::types::Vec2 position{};
+        core::usize area;
+        sim::RenderImage caption;
+        std::vector<core::u32> guide;
+        core::usize spot = 0;
+        core::Vec2 position{};
     };
     struct Region {
-        engine::types::usize area;
-        engine::types::usize title;
-        engine::sim::RenderImage marker;
+        core::usize area;
+        core::usize title;
+        sim::RenderImage marker;
         std::vector<Landmark> landmarks;
     };
     std::vector<Region> regions;

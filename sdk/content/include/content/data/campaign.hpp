@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 #include <string>
 #include <string_view>
 #include <vector>
 
-namespace content::data {
+namespace bof3::data {
 
-using namespace foundation::scalars;
+using namespace core;
 struct Chapter {
     std::string place, intro, foe, choice_a, choice_b, outro;
     i32 hp, power, price;
@@ -23,4 +23,4 @@ struct Campaign {
 };
 
 Campaign parse_campaign(std::string_view json);
-} // namespace content::data
+} // namespace bof3::data

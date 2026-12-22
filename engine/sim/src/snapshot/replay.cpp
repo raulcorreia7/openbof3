@@ -1,21 +1,21 @@
-#include <engine/core/sha256.hpp>
+#include <engine/base/bytes.hpp>
+#include <engine/base/hash.hpp>
+#include <engine/base/sha256.hpp>
 #include <engine/sim/replay.hpp>
-#include <foundation/base/bytes.hpp>
-#include <foundation/base/hash.hpp>
 
 #include <algorithm>
 #include <bit>
 #include <limits>
 #include <utility>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
-using engine::core::Sha256Hasher;
-using foundation::base::append_le;
-using foundation::base::byte_reader;
-using foundation::base::crc32;
+using core::append_le;
+using core::byte_reader;
+using core::crc32;
+using core::SHA256Hasher;
 
 inline constexpr StrView kModStackDomainTag = "OBRP-MODS-V1";
 inline constexpr StrView kEnvelopeDomainTag = "OBRP-ENV-V1";
@@ -46,18 +46,18 @@ inline constexpr usize kMinEncodedEventBytes = sizeof(u64) + sizeof(u8);
     return true;
 }
 
-void hash_u8(Sha256Hasher& hasher, u8 value) {
+void hash_u8(SHA256Hasher& hasher, u8 value) {
     const byte raw{value};
     hasher.update(ByteSpan{&raw, 1u});
 }
 
-template <class T> void hash_le(Sha256Hasher& hasher, T value) {
+template <class T> void hash_le(SHA256Hasher& hasher, T value) {
     std::array<byte, sizeof(T)> bytes{};
-    foundation::base::store_le(bytes.data(), value);
+    core::store_le(bytes.data(), value);
     hasher.update(ByteSpan{bytes.data(), bytes.size()});
 }
 
-void hash_str(Sha256Hasher& hasher, StrView text) {
+void hash_str(SHA256Hasher& hasher, StrView text) {
     hash_le<u64>(hasher, static_cast<u64>(text.size()));
     hasher.update(text);
 }
@@ -224,7 +224,7 @@ void hash_str(Sha256Hasher& hasher, StrView text) {
     if (*version != kReplayFormatVersion) return std::unexpected(ReplayError::UnsupportedVersion);
 
     const ByteSpan payload_bytes = bytes.subspan(0u, bytes.size() - kReplayChecksumBytes);
-    const auto stored_crc = foundation::base::read_le<u32>(bytes, bytes.size() - kReplayChecksumBytes);
+    const auto stored_crc = core::read_le<u32>(bytes, bytes.size() - kReplayChecksumBytes);
     if (!stored_crc || *stored_crc != crc32(payload_bytes)) {
         return std::unexpected(ReplayError::ChecksumMismatch);
     }
@@ -267,7 +267,7 @@ void hash_str(Sha256Hasher& hasher, StrView text) {
 } // namespace
 
 Str ReplaySessionHeader::compute_mod_stack_sha256() const {
-    Sha256Hasher hasher{};
+    SHA256Hasher hasher{};
     hash_str(hasher, kModStackDomainTag);
     hash_le<u64>(hasher, static_cast<u64>(mod_stack.size()));
     for (const auto& mod : mod_stack) {
@@ -280,7 +280,7 @@ Str ReplaySessionHeader::compute_mod_stack_sha256() const {
 }
 
 Str ReplaySessionHeader::compute_envelope_sha256() const {
-    Sha256Hasher hasher{};
+    SHA256Hasher hasher{};
     hash_str(hasher, kEnvelopeDomainTag);
     hash_le<u32>(hasher, format_version);
     hash_str(hasher, game_id);
@@ -449,4 +449,4 @@ std::expected<ReplayRecording, ReplayError> decode_replay(ByteSpan bytes) {
     return out;
 }
 
-} // namespace engine::sim
+} // namespace sim

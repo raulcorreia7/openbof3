@@ -2,8 +2,8 @@
 
 // Runtime reflection (entt::meta + SchemaDesc) and schema-migrating DynamicPodStorage.
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <entt/entity/entity.hpp>
@@ -13,13 +13,13 @@
 #include <entt/meta/resolve.hpp>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrId;
-using engine::core::StrView;
-using engine::core::TextId;
+using namespace core;
+using core::Str;
+using core::StrID;
+using core::StrView;
+using core::TextID;
 
 enum class FieldKind : u8 {
     Bool = 0,
@@ -29,8 +29,8 @@ enum class FieldKind : u8 {
     U64,
     F32,
     F64,
-    StrId,
-    TextId,
+    StrID,
+    TextID,
     Entity,
     Vec3,
     Quat,
@@ -39,14 +39,14 @@ enum class FieldKind : u8 {
 
 struct FieldDesc {
     Str name;
-    StrId id{};
+    StrID id{};
     usize offset = 0;
     usize size = 0;
     FieldKind kind = FieldKind::Bytes;
 };
 
 struct SchemaDesc {
-    StrId type_id{};
+    StrID type_id{};
     Str name;
     usize size = 0;
     usize align = 1;
@@ -61,13 +61,13 @@ class ReflectionCatalog {
 public:
     explicit ReflectionCatalog(entt::meta_ctx& ctx) noexcept : ctx_(ctx) {}
 
-    template <class T> entt::meta_factory<T> register_type(StrId type_id, cstr name, SchemaDesc schema) {
+    template <class T> entt::meta_factory<T> register_type(StrID type_id, cstr name, SchemaDesc schema) {
         schema.type_id = type_id;
         if (schema.name.empty() && name != nullptr) schema.name = name;
         if (schema.size == 0) schema.size = sizeof(T);
         if (schema.align == 0) schema.align = alignof(T);
         for (FieldDesc& f : schema.fields) {
-            if (f.id.empty()) f.id = StrId{f.name};
+            if (f.id.empty()) f.id = StrID{f.name};
         }
         schema.layout_hash = compute_schema_hash(schema);
         schemas_.insert_or_assign(type_id, std::move(schema));
@@ -75,16 +75,16 @@ public:
     }
 
     void register_schema(SchemaDesc schema);
-    void unregister_type(StrId type_id);
+    void unregister_type(StrID type_id);
 
-    [[nodiscard]] const SchemaDesc* find(StrId type_id) const noexcept;
+    [[nodiscard]] const SchemaDesc* find(StrID type_id) const noexcept;
     [[nodiscard]] std::vector<const SchemaDesc*> all_schemas() const;
     [[nodiscard]] entt::meta_ctx& context() noexcept { return ctx_; }
     [[nodiscard]] const entt::meta_ctx& context() const noexcept { return ctx_; }
 
-    [[nodiscard]] static bool read_field_bytes(const SchemaDesc& schema, StrId field_id, const void* instance,
+    [[nodiscard]] static bool read_field_bytes(const SchemaDesc& schema, StrID field_id, const void* instance,
                                                MutByteSpan out) noexcept;
-    [[nodiscard]] static bool write_field_bytes(const SchemaDesc& schema, StrId field_id, void* instance,
+    [[nodiscard]] static bool write_field_bytes(const SchemaDesc& schema, StrID field_id, void* instance,
                                                 ByteSpan in) noexcept;
 
     [[nodiscard]] static std::vector<byte> serialize_binary(const SchemaDesc& schema, const void* instance);
@@ -95,10 +95,10 @@ public:
 
 private:
     entt::meta_ctx& ctx_;
-    ankerl::unordered_dense::map<StrId, SchemaDesc> schemas_;
+    ankerl::unordered_dense::map<StrID, SchemaDesc> schemas_;
 };
 
-// Entity-indexed raw-byte sparse set keyed by StrId + SchemaDesc with live field-by-field schema migration.
+// Entity-indexed raw-byte sparse set keyed by StrID + SchemaDesc with live field-by-field schema migration.
 class DynamicPodStorage {
 public:
     DynamicPodStorage() = default;
@@ -107,7 +107,7 @@ public:
         SchemaDesc schema;
         [[nodiscard]] const FieldDesc* find(StrView name) const noexcept {
             if (!by_name.empty()) {
-                const auto it = by_name.find(StrId{name});
+                const auto it = by_name.find(StrID{name});
                 if (it == by_name.end()) return nullptr;
                 const auto& field = schema.fields[it->second];
                 if (field.name == name) return &field;
@@ -119,28 +119,28 @@ public:
 
     private:
         friend class DynamicPodStorage;
-        ankerl::unordered_dense::map<StrId, usize> by_name;
+        ankerl::unordered_dense::map<StrID, usize> by_name;
         bool prepare();
     };
 
     bool register_component(SchemaDesc schema);
-    [[nodiscard]] const Layout* layout(StrId type_id) const noexcept;
-    [[nodiscard]] const SchemaDesc* schema(StrId type_id) const noexcept;
-    [[nodiscard]] std::vector<StrId> component_ids() const;
+    [[nodiscard]] const Layout* layout(StrID type_id) const noexcept;
+    [[nodiscard]] const SchemaDesc* schema(StrID type_id) const noexcept;
+    [[nodiscard]] std::vector<StrID> component_ids() const;
 
-    void* emplace(StrId type_id, entt::entity entity, ByteSpan initial_bytes = {});
-    [[nodiscard]] void* get(StrId type_id, entt::entity entity) noexcept;
-    [[nodiscard]] const void* get(StrId type_id, entt::entity entity) const noexcept;
-    [[nodiscard]] bool has(StrId type_id, entt::entity entity) const noexcept;
-    bool remove(StrId type_id, entt::entity entity) noexcept;
+    void* emplace(StrID type_id, entt::entity entity, ByteSpan initial_bytes = {});
+    [[nodiscard]] void* get(StrID type_id, entt::entity entity) noexcept;
+    [[nodiscard]] const void* get(StrID type_id, entt::entity entity) const noexcept;
+    [[nodiscard]] bool has(StrID type_id, entt::entity entity) const noexcept;
+    bool remove(StrID type_id, entt::entity entity) noexcept;
 
     void on_entity_destroyed(entt::entity entity) noexcept;
 
     // Migrates all live entity records for `type_id` to `new_schema`, matching fields by name/kind/size.
-    bool migrate_schema(StrId type_id, SchemaDesc new_schema);
+    bool migrate_schema(StrID type_id, SchemaDesc new_schema);
 
-    [[nodiscard]] usize count(StrId type_id) const noexcept;
-    [[nodiscard]] std::vector<entt::entity> entities(StrId type_id) const;
+    [[nodiscard]] usize count(StrID type_id) const noexcept;
+    [[nodiscard]] std::vector<entt::entity> entities(StrID type_id) const;
 
     void clear();
 
@@ -154,7 +154,7 @@ private:
 
     static bool remove_from_pool(Pool& pool, entt::entity entity) noexcept;
 
-    ankerl::unordered_dense::segmented_map<StrId, Pool> pools_;
+    ankerl::unordered_dense::segmented_map<StrID, Pool> pools_;
 };
 
-} // namespace engine::sim
+} // namespace sim

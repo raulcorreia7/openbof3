@@ -1,21 +1,21 @@
 #pragma once
 
-// Caller-agnostic 3D physics interface (engine::physics):
+// Caller-agnostic 3D physics interface (physics):
 //   - Deterministic swept-capsule CharacterController + heightfield terrain collision
 //   - 3D rigid bodies (static/kinematic/dynamic spheres, capsules, boxes)
 //   - Raycast and AABB overlap queries
 //   - Bit-exact snapshot/restore
 // Backend implementation (Box3D or fallback) is strictly hidden inside physics.cpp.
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 #include <memory>
 #include <utility>
 #include <vector>
 
-namespace engine::physics {
+namespace physics {
 
-using namespace engine::types;
+using namespace core;
 
 struct Aabb {
     Vec3 min{0.0f, 0.0f, 0.0f};
@@ -142,8 +142,8 @@ private:
     u64 tick_index_ = 0;
 };
 
-} // namespace engine::physics
+} // namespace physics
 
-namespace engine::sim {
-using namespace engine::physics;
-} // namespace engine::sim
+namespace sim {
+using namespace physics;
+} // namespace sim

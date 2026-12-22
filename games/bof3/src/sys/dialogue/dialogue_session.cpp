@@ -1,6 +1,6 @@
 #include "dialogue_session.hpp"
 
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include "ui/canvas.hpp"
 
@@ -11,8 +11,7 @@
 namespace bof3 {
 namespace {
 
-constexpr u32 kDialogueInputMask = engine::sim::HostInputConfirm | engine::sim::HostInputCancel |
-                                   engine::sim::HostInputUp | engine::sim::HostInputDown;
+constexpr u32 kDialogueInputMask = sim::HostInputConfirm | sim::HostInputCancel | sim::HostInputUp | sim::HostInputDown;
 constexpr Vec4 kDialogueTextColor{1.0f, 0.96f, 0.82f, 1.0f};
 constexpr Vec4 kDialogueSpeakerColor{1.0f, 0.88f, 0.52f, 1.0f};
 constexpr Vec4 kDialogueChoiceColor{0.92f, 0.94f, 1.0f, 1.0f};
@@ -50,8 +49,7 @@ void DialogueSession::declare_story(std::string_view path) {
     path_.assign(path);
 }
 
-std::expected<void, std::string> DialogueSession::load(const foundation::io::vfs& library, std::string_view path,
-                                                       usize max_bytes) {
+std::expected<void, std::string> DialogueSession::load(const io::vfs& library, std::string_view path, usize max_bytes) {
     if (path.empty()) {
         path_.clear();
         max_bytes_ = max_bytes;
@@ -65,7 +63,7 @@ std::expected<void, std::string> DialogueSession::load(const foundation::io::vfs
     return {};
 }
 
-std::expected<void, std::string> DialogueSession::load(const foundation::io::vfs& library) {
+std::expected<void, std::string> DialogueSession::load(const io::vfs& library) {
     if (path_.empty()) return {};
     auto result = bundle_.load(library, path_, max_bytes_);
     if (!result) return result;
@@ -73,8 +71,8 @@ std::expected<void, std::string> DialogueSession::load(const foundation::io::vfs
     return {};
 }
 
-std::expected<void, std::string> DialogueSession::reload(const foundation::io::vfs& library, std::string_view path,
-                                                         usize max_bytes, const DialogueCursor* resume_at) {
+std::expected<void, std::string> DialogueSession::reload(const io::vfs& library, std::string_view path, usize max_bytes,
+                                                         const DialogueCursor* resume_at) {
     if (path.empty()) {
         path_.clear();
         max_bytes_ = max_bytes;
@@ -88,7 +86,7 @@ std::expected<void, std::string> DialogueSession::reload(const foundation::io::v
     return {};
 }
 
-std::expected<void, std::string> DialogueSession::reload(const foundation::io::vfs& library) {
+std::expected<void, std::string> DialogueSession::reload(const io::vfs& library) {
     if (path_.empty()) return {};
     auto result = bundle_.reload(library, path_, max_bytes_);
     if (!result) return result;
@@ -127,16 +125,16 @@ bool DialogueSession::refresh() {
     return bundle_.refresh();
 }
 
-bool DialogueSession::tick(const engine::sim::InputSnapshot& input) {
+bool DialogueSession::tick(const sim::InputSnapshot& input) {
     if (!presenting()) return false;
     const u32 pressed = input.pressed_mask & kDialogueInputMask;
     if (pressed == 0u) return false;
 
     DialogueMenu::Input menu_input{
-        .confirm = (pressed & engine::sim::HostInputConfirm) != 0u,
-        .cancel = (pressed & engine::sim::HostInputCancel) != 0u,
-        .up = (pressed & engine::sim::HostInputUp) != 0u,
-        .down = (pressed & engine::sim::HostInputDown) != 0u,
+        .confirm = (pressed & sim::HostInputConfirm) != 0u,
+        .cancel = (pressed & sim::HostInputCancel) != 0u,
+        .up = (pressed & sim::HostInputUp) != 0u,
+        .down = (pressed & sim::HostInputDown) != 0u,
     };
     if (menu_input.up && menu_input.down) menu_input.up = menu_input.down = false;
 

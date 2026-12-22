@@ -8,7 +8,7 @@
   #include <SDL3/SDL_init.h>
 #endif
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -18,7 +18,7 @@ namespace {
     return std::max(0.0f, val);
 }
 
-[[nodiscard]] Vec2 resolve_node_size(const UiStyle& style, f32 avail_w, f32 avail_h) noexcept {
+[[nodiscard]] Vec2 resolve_node_size(const UIStyle& style, f32 avail_w, f32 avail_h) noexcept {
     f32 w = style.width > 0.0f ? std::min(style.width, avail_w) : avail_w;
     f32 h = style.height > 0.0f ? std::min(style.height, avail_h) : avail_h;
 
@@ -35,14 +35,14 @@ namespace {
     return Vec2{clamp_dim(w, style.min_width, max_w), clamp_dim(h, style.min_height, max_h)};
 }
 
-[[nodiscard]] std::vector<f32> compute_child_main_sizes(const std::vector<UiNode>& children, bool is_row,
+[[nodiscard]] std::vector<f32> compute_child_main_sizes(const std::vector<UINode>& children, bool is_row,
                                                         f32 main_avail, f32 total_gap, f32& sum_main) {
     const usize count = children.size();
     std::vector<f32> base_main(count, 0.0f);
     f32 fixed_main = 0.0f;
     f32 total_grow = 0.0f;
     for (usize i = 0; i < count; ++i) {
-        const UiStyle& cs = children[i].style;
+        const UIStyle& cs = children[i].style;
         const f32 basis = is_row ? cs.width : cs.height;
         base_main[i] = basis > 0.0f ? basis : 0.0f;
         fixed_main += base_main[i];
@@ -53,7 +53,7 @@ namespace {
     std::vector<f32> child_main(count, 0.0f);
     sum_main = 0.0f;
     for (usize i = 0; i < count; ++i) {
-        const UiStyle& cs = children[i].style;
+        const UIStyle& cs = children[i].style;
         f32 sz = base_main[i];
         if (total_grow > 0.0f && cs.flex_grow > 0.0f) {
             sz += remaining * (cs.flex_grow / total_grow);
@@ -99,7 +99,7 @@ void resolve_justify(FlexJustify justify, f32 main_avail, f32 sum_main, f32 tota
     }
 }
 
-void resolve_cross_axis(FlexAlign align, const UiStyle& child, bool is_row, f32 cross_avail, f32& child_cross,
+void resolve_cross_axis(FlexAlign align, const UIStyle& child, bool is_row, f32 cross_avail, f32& child_cross,
                         f32& cross_offset) noexcept {
     const f32 pref_cross = is_row ? child.height : child.width;
     child_cross = (align == FlexAlign::Stretch && pref_cross <= 0.0f)
@@ -113,9 +113,9 @@ void resolve_cross_axis(FlexAlign align, const UiStyle& child, bool is_row, f32 
     }
 }
 
-void layout_node(UiNode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
+void layout_node(UINode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
     const Vec2 size = resolve_node_size(node.style, avail_w, avail_h);
-    node.computed = UiRect{x, y, size.x, size.y};
+    node.computed = UIRect{x, y, size.x, size.y};
     if (node.children.empty()) return;
 
     const f32 pad = node.style.padding;
@@ -151,25 +151,25 @@ void layout_node(UiNode& node, f32 x, f32 y, f32 avail_w, f32 avail_h) {
 
 } // namespace
 
-void compute_flexbox_layout(UiNode& root, f32 viewport_w, f32 viewport_h) {
+void compute_flexbox_layout(UINode& root, f32 viewport_w, f32 viewport_h) {
     layout_node(root, 0.0f, 0.0f, viewport_w, viewport_h);
 }
 
-// --- DebugHudRegistry ---
+// --- DebugHUDRegistry ---
 
-void DebugHudRegistry::register_panel(StrId id, Str title, PanelFn fn) {
+void DebugHUDRegistry::register_panel(StrID id, Str title, PanelFn fn) {
     (void)unregister_panel(id);
     panels_.push_back(Panel{id, std::move(title), std::move(fn)});
 }
 
-bool DebugHudRegistry::unregister_panel(StrId id) {
+bool DebugHUDRegistry::unregister_panel(StrID id) {
     const auto it = std::ranges::find_if(panels_, [id](const Panel& p) { return p.id == id; });
     if (it == panels_.end()) return false;
     panels_.erase(it);
     return true;
 }
 
-void DebugHudRegistry::render_all(DebugHudContext& ctx) const {
+void DebugHUDRegistry::render_all(DebugHUDContext& ctx) const {
     for (const Panel& p : panels_) {
         if (p.fn) p.fn(ctx);
     }
@@ -198,4 +198,4 @@ std::vector<GamepadState> poll_gamepads() {
     return out;
 }
 
-} // namespace engine::client
+} // namespace client

@@ -7,14 +7,14 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::types;
-using engine::core::StrId;
+using namespace sim;
+using namespace core;
+using core::StrID;
 
 struct Model {
     entt::entity entity = entt::null;
     Transform transform{};
-    StrId name{};
+    StrID name{};
     entt::entity parent = entt::null;
     u32 depth = 0u;
     u32 children = 0u;
@@ -42,7 +42,7 @@ void check_world(Random& random) {
                          static_cast<f32>(random.range(1u, 4u))};
         item.transform = Transform{Vec3{coord(), coord(), coord()}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, scale};
         registry.emplace<Transform>(item.entity, item.transform);
-        item.name = StrId{(static_cast<u64>(random.next_u32()) << 32u) | static_cast<u64>(i)};
+        item.name = StrID{(static_cast<u64>(random.next_u32()) << 32u) | static_cast<u64>(i)};
         registry.emplace<Name>(item.entity, Name{item.name});
         item.teleported = (random.next_u32() & 1u) != 0u;
         if (item.teleported) registry.emplace<Teleported>(item.entity);
@@ -87,7 +87,7 @@ void check_world(Random& random) {
     properties::check(save_world_binary(source.registry()).bytes == snapshot.bytes, "snapshot save is deterministic");
 
     SimWorld restored;
-    restored.registry().emplace<Name>(restored.registry().create(), Name{StrId{0xDEADBEEFULL}});
+    restored.registry().emplace<Name>(restored.registry().create(), Name{StrID{0xDEADBEEFULL}});
     properties::check(load_world_binary(restored.registry(), snapshot.bytes), "snapshot load succeeds");
     properties::check(restored.registry().view<Name>().size() == count, "snapshot load replaces existing state");
     verify(restored, "restored world matches reference state");

@@ -15,15 +15,15 @@ constexpr const char* kBackdropLabels[] = {"Tapestry 1", "Tapestry 2", "Tapestry
 } // namespace
 
 ConfigResult ConfigWindow::tick(u32 repeated, u32 pressed, GameOptions& options) noexcept {
-    if ((repeated & engine::sim::HostInputUp) != 0u) {
+    if ((repeated & sim::HostInputUp) != 0u) {
         row_ = (row_ + kRowCount - 1u) % kRowCount;
     }
-    if ((repeated & engine::sim::HostInputDown) != 0u) {
+    if ((repeated & sim::HostInputDown) != 0u) {
         row_ = (row_ + 1u) % kRowCount;
     }
 
-    const bool left = (repeated & engine::sim::HostInputLeft) != 0u;
-    const bool right = (repeated & engine::sim::HostInputRight) != 0u;
+    const bool left = (repeated & sim::HostInputLeft) != 0u;
+    const bool right = (repeated & sim::HostInputRight) != 0u;
     if (left || right) {
         const i32 dir = right ? 1 : -1;
         switch (row_) {
@@ -50,20 +50,20 @@ ConfigResult ConfigWindow::tick(u32 repeated, u32 pressed, GameOptions& options)
         }
     }
 
-    if ((pressed & engine::sim::HostInputCancel) != 0u) {
+    if ((pressed & sim::HostInputCancel) != 0u) {
         return ConfigResult::Cancelled;
     }
-    if ((pressed & engine::sim::HostInputMenu) != 0u) {
+    if ((pressed & sim::HostInputMenu) != 0u) {
         return ConfigResult::Confirmed;
     }
-    if ((pressed & engine::sim::HostInputConfirm) != 0u) {
+    if ((pressed & sim::HostInputConfirm) != 0u) {
         if (row_ == kRowCount - 1u) return ConfigResult::Confirmed;
         row_ = kRowCount - 1u;
     }
     return ConfigResult::Active;
 }
 
-void ConfigWindow::render(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio,
+void ConfigWindow::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio,
                           const GameOptions& options) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
     const PsxCanvas c = make_psx_canvas(ratio);

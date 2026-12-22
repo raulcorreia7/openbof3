@@ -12,7 +12,7 @@
 #include <string>
 #include <string_view>
 
-namespace foundation::io {
+namespace io {
 class vfs;
 }
 
@@ -38,7 +38,7 @@ public:
 
     // Explicit narrative path inside the VFS library, bounded by max_bytes. A failed load
     // leaves the previous story, runner and world untouched.
-    [[nodiscard]] std::expected<void, std::string> load(const foundation::io::vfs& library, std::string_view path,
+    [[nodiscard]] std::expected<void, std::string> load(const io::vfs& library, std::string_view path,
                                                         usize max_bytes = max_source_bytes);
     [[nodiscard]] std::expected<void, std::string> load_source(std::string_view source);
     // Installs an already parsed story; a non-empty locale replaces the bundle locale on success.
@@ -47,7 +47,7 @@ public:
     // Atomically replaces the narrative while keeping named world values. With resume_at,
     // the new story must resume there; otherwise an active bundle resumes at its current
     // cursor and an unstarted bundle stays unstarted.
-    [[nodiscard]] std::expected<void, std::string> reload(const foundation::io::vfs& library, std::string_view path,
+    [[nodiscard]] std::expected<void, std::string> reload(const io::vfs& library, std::string_view path,
                                                           usize max_bytes = max_source_bytes,
                                                           const DialogueCursor* resume_at = nullptr);
     [[nodiscard]] std::expected<void, std::string> reload_source(std::string_view source,

@@ -7,9 +7,9 @@ target_link_libraries(${ENGINE_HEADLESS_TARGET}
 	PRIVATE
 		engine::rhi_null
 		engine::sim
-		engine::core
-		foundation::host
-		foundation::paths
+		engine::base
+		engine::platform
+		engine::paths
 		tomlplusplus::tomlplusplus
 		engine::warnings
 )

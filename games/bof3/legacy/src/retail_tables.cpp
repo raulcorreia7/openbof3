@@ -16,8 +16,8 @@
 
 namespace bof3::legacy {
 
-using engine::sim::PrototypeDb;
-using engine::sim::PrototypeRecord;
+using sim::PrototypeDb;
+using sim::PrototypeRecord;
 
 namespace {
 
@@ -44,8 +44,8 @@ void write_u32_le(byte* p, u32 v) noexcept {
     return acc;
 }
 
-using content::retail::ShopCategory;
-using content::retail::usa_shops;
+using bof3::retail::ShopCategory;
+using bof3::retail::usa_shops;
 
 u32 word(ByteSpan bytes, usize offset) {
     return std::to_integer<u32>(bytes[offset]) | (std::to_integer<u32>(bytes[offset + 1]) << 8u);
@@ -295,7 +295,7 @@ std::vector<Item> parse_items(ByteSpan payload) {
 }
 
 void lower_shops(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
-    const auto shops = content::retail::parse_shops(payload);
+    const auto shops = bof3::retail::parse_shops(payload);
     for (const auto& shop : shops.rows()) {
         PrototypeRecord rec{};
         rec.category = "shop";
@@ -342,8 +342,8 @@ void lower_items(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
 
 std::vector<Ability> parse_spellbook(const CatalogSource& disc, ByteSpan payload) {
     const auto first = read_archive(disc, "bin/etc/first.emi");
-    const auto resources = content::retail::parse_resources(entry(first, content::retail::usa_addresses.resources));
-    const auto table = content::retail::parse_abilities(payload);
+    const auto resources = bof3::retail::parse_resources(entry(first, bof3::retail::usa_addresses.resources));
+    const auto table = bof3::retail::parse_abilities(payload);
     std::vector<Ability> abilities;
     abilities.reserve(table.rows.size());
     for (const auto& row : table.rows) {
@@ -378,7 +378,7 @@ void lower_abilities(const CatalogSource& disc, ByteSpan payload, PrototypeDb& d
     }
 }
 
-Loot enemy_loot(content::retail::EnemyItem item) {
+Loot enemy_loot(bof3::retail::EnemyItem item) {
     const auto& sizes = usa_shops.category_sizes;
     if (item.category >= sizes.size() || item.index >= sizes[item.category] || item.rate > 7)
         throw std::runtime_error("invalid enemy item");
@@ -423,11 +423,11 @@ void lower_enemy(const Enemy& unit, const Str& path, PrototypeDb& db, RetailTabl
 
 void lower_encounters(const CatalogSource& disc, PrototypeDb& db, RetailTableCounts& counts) {
     const auto battle_archive = read_archive(disc, "bin/battle/battle.emi");
-    const auto battle = entry(battle_archive, content::retail::usa_addresses.modules[0]);
+    const auto battle = entry(battle_archive, bof3::retail::usa_addresses.modules[0]);
     for (const auto& file : disc.list_files(".emi")) {
         if (!file.path.contains("/area")) continue;
         const auto archive = read_archive(disc, file.path);
-        const auto block = content::retail::parse_encounters(entry(archive, content::retail::usa_addresses.encounters));
+        const auto block = bof3::retail::parse_encounters(entry(archive, bof3::retail::usa_addresses.encounters));
         ++counts.emi_archives_scanned;
         for (const auto& encounter : block.encounters) {
             if (!encounter.rate) continue;
@@ -446,10 +446,10 @@ void lower_encounters(const CatalogSource& disc, PrototypeDb& db, RetailTableCou
 
 } // namespace
 
-Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle) {
+Enemy decode_enemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
     // The enemy decision routine selects a random two-bit pair from the pattern byte.
     const auto pattern = [&](u8 index) {
-        constexpr usize table = 0x800b51f8 - content::retail::usa_addresses.modules[0];
+        constexpr usize table = 0x800b51f8 - bof3::retail::usa_addresses.modules[0];
         if (index >= 35 || table + index >= battle.size()) throw std::runtime_error("invalid enemy decision pattern");
         return std::to_integer<u32>(battle[table + index]);
     };
@@ -503,12 +503,12 @@ Enemy decode_enemy(const content::retail::Enemy& enemy, ByteSpan battle) {
 
 std::vector<Ability> load_abilities(const CatalogSource& disc) {
     const auto game = read_archive(disc, "bin/etc/game.emi");
-    return parse_spellbook(disc, entry(game, content::retail::usa_addresses.game));
+    return parse_spellbook(disc, entry(game, bof3::retail::usa_addresses.game));
 }
 
 std::vector<Item> load_items(const CatalogSource& disc) {
     const auto game = read_archive(disc, "bin/etc/game.emi");
-    auto result = parse_items(entry(game, content::retail::usa_addresses.game));
+    auto result = parse_items(entry(game, bof3::retail::usa_addresses.game));
     describe_items(disc, result);
     return result;
 }
@@ -525,7 +525,7 @@ Expected<RetailTableCounts, Str> lower_retail_tables_to_prototypes(const DiscSou
     RetailTableCounts counts{};
     try {
         const auto game = read_archive(disc, "bin/etc/game.emi");
-        const auto payload = entry(game, content::retail::usa_addresses.game);
+        const auto payload = entry(game, bof3::retail::usa_addresses.game);
         lower_items(payload, out_db, counts);
         lower_shops(payload, out_db, counts);
         lower_abilities(disc, payload, out_db, counts);

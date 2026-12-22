@@ -10,10 +10,10 @@
 namespace {
 
 using namespace bof3::legacy;
-using namespace content::retail;
+using namespace bof3::retail;
 using bof3::BattleAnimation;
 using bof3::BattleClip;
-using engine::sim::RenderImage;
+using sim::RenderImage;
 
 struct FrameBounds {
     i32 left = std::numeric_limits<i32>::max();
@@ -484,8 +484,7 @@ void bof3::legacy::load_battle_party(const CatalogSource& disc, GameContent& con
     content.sprites = party_sprites(disc, &content.party_animations);
 }
 
-extern "C" bool engine_load_sprites(const char* source, std::vector<engine::sim::RenderImage>* sprites,
-                                    engine::core::Str* error) {
+extern "C" bool engine_load_sprites(const char* source, std::vector<sim::RenderImage>* sprites, core::Str* error) {
     return bof3::legacy::load_catalog(source, sprites, error,
                                       [](const CatalogSource& disc) { return party_sprites(disc, nullptr); });
 }

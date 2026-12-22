@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <entt/entity/snapshot.hpp>
 
-namespace engine::sim {
+namespace sim {
 
 entt::registry& LuauReload::entities() {
     if (entities_) return *entities_;
@@ -79,19 +79,19 @@ void LuauReload::commit() {
     for (const auto& event : events) world_.event_bus().emit<LuauNamedEvent>(event);
 }
 
-void LuauReload::exclude_system(StrId id) {
+void LuauReload::exclude_system(StrID id) {
     removed_.push_back(id);
 }
 
-bool LuauReload::has_system(StrId id) const {
+bool LuauReload::has_system(StrID id) const {
     return std::ranges::contains(added_, id) ||
            (!std::ranges::contains(removed_, id) && world_.scheduler().has_system(id));
 }
 
-bool LuauReload::register_system(StrId id) {
+bool LuauReload::register_system(StrID id) {
     if (id.empty() || has_system(id)) return false;
     added_.push_back(id);
     return true;
 }
 
-} // namespace engine::sim
+} // namespace sim

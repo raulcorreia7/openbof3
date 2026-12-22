@@ -3,9 +3,9 @@
 // World snapshot serialization (binary & JSON via entt::snapshot / entt::snapshot_loader + SchemaDesc),
 // full world cloning (for saves & PIE), and namespaced mod save blob storage (saves.mods[mod_id]).
 
-#include <engine/core/jobs.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/components.hpp>
 #include <engine/sim/mod_profile.hpp>
 #include <engine/sim/reflection.hpp>
@@ -15,11 +15,11 @@
 #include <memory>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 class SimWorld;
 
@@ -68,7 +68,7 @@ class AsyncSnapshotSaver {
 public:
     using CompletionCallback = std::function<void(WorldSnapshotBinary compressed)>;
 
-    explicit AsyncSnapshotSaver(engine::core::JobSystem& jobs);
+    explicit AsyncSnapshotSaver(core::JobSystem& jobs);
     ~AsyncSnapshotSaver();
 
     AsyncSnapshotSaver(const AsyncSnapshotSaver&) = delete;
@@ -85,4 +85,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace engine::sim
+} // namespace sim

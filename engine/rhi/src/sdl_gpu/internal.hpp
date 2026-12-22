@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/slot_pool.hpp>
+#include <engine/base/slot_pool.hpp>
 #include <engine/rhi/rhi.hpp>
 
 #include "../draw.hpp"
@@ -12,9 +12,9 @@
 #include <cstddef>
 #include <vector>
 
-namespace engine::rhi {
+namespace rhi {
 
-namespace sdl_gpu_detail {
+namespace detail {
 
 constexpr u32 kSdlMaxFragmentSamplers = 16u;
 constexpr u32 kSdlMaxUniformSlots = 4u;
@@ -87,7 +87,7 @@ struct CommandListRecord {
 void invalidate_buffer_content(BufferRecord& rec) noexcept;
 void invalidate_texture_content(TextureRecord& rec) noexcept;
 
-} // namespace sdl_gpu_detail
+} // namespace detail
 
 struct Device::Impl {
     SDL_GPUDevice* gpu = nullptr;
@@ -95,11 +95,11 @@ struct Device::Impl {
     bool video_inited = false;
     bool ray_queries_supported = false;
 
-    core::PoolArena<sdl_gpu_detail::BufferRecord> buffers;
-    core::PoolArena<sdl_gpu_detail::TextureRecord> textures;
-    core::PoolArena<sdl_gpu_detail::PipelineRecord> pipelines;
-    core::PoolArena<sdl_gpu_detail::SamplerRecord> samplers;
-    core::PoolArena<sdl_gpu_detail::CommandListRecord> cmd_lists;
+    core::PoolArena<detail::BufferRecord> buffers;
+    core::PoolArena<detail::TextureRecord> textures;
+    core::PoolArena<detail::PipelineRecord> pipelines;
+    core::PoolArena<detail::SamplerRecord> samplers;
+    core::PoolArena<detail::CommandListRecord> cmd_lists;
 
     std::vector<BufferHandle> live_buffers;
     std::vector<TextureHandle> live_textures;
@@ -118,7 +118,7 @@ struct Device::Impl {
     byte* staging_mapped = nullptr;
     u32 staging_cursor = 0;
     bool upload_batch_active = false;
-    std::vector<sdl_gpu_detail::PendingUpload> pending_uploads;
+    std::vector<detail::PendingUpload> pending_uploads;
     UploadStats upload_stats{};
 
     // Persistent reusable download transfer buffer for offscreen readback/captures.
@@ -130,9 +130,9 @@ struct Device::Impl {
     bool append_staging_bytes(ByteSpan data, u32& out_offset);
     void invalidate_pending_upload_content() noexcept;
     void discard_pending_uploads() noexcept;
-    void encode_pending_upload(SDL_GPUCopyPass* copy_pass, const sdl_gpu_detail::PendingUpload& op);
+    void encode_pending_upload(SDL_GPUCopyPass* copy_pass, const detail::PendingUpload& op);
     void maybe_reclaim_staging() noexcept;
     bool flush_uploads();
 };
 
-} // namespace engine::rhi
+} // namespace rhi

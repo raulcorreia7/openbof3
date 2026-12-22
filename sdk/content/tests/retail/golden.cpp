@@ -17,7 +17,7 @@
 
 namespace {
 
-using namespace content::retail;
+using namespace bof3::retail;
 
 const char* golden_dir() noexcept {
     if (const char* preferred = std::getenv("OPENBOF_GOLDEN_DIR"); preferred && *preferred) {

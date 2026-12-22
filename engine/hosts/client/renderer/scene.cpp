@@ -1,5 +1,5 @@
+#include <engine/base/hash.hpp>
 #include <engine/client/platform.hpp>
-#include <foundation/base/hash.hpp>
 
 #include "internal.hpp"
 
@@ -9,14 +9,14 @@
 #include <glm/common.hpp>
 #include <vector>
 
-namespace engine::client::detail {
+namespace client::detail {
 
 namespace {
 
 constexpr Vec2 white{0.5f, 0.5f};
 
 void hash_f32(u64& hash, f32 v) noexcept {
-    hash = foundation::base::fnv1a64_mix_u64(hash, std::bit_cast<u32>(v));
+    hash = core::fnv1a64_mix_u64(hash, std::bit_cast<u32>(v));
 }
 
 void hash_vec2(u64& hash, Vec2 v) noexcept {
@@ -44,7 +44,7 @@ void hash_triangle_fields(u64& hash, const sim::RenderTriangle& tri) noexcept {
     hash_f32(hash, tri.z_c);
     const u64 flags = (tri.has_vertex_colors ? 1u : 0u) | (tri.depth_test ? 2u : 0u) | (tri.depth_write ? 4u : 0u) |
                       (tri.solid_flash ? 8u : 0u) | (static_cast<u64>(tri.blend) << 4u);
-    hash = foundation::base::fnv1a64_mix_u64(hash, flags);
+    hash = core::fnv1a64_mix_u64(hash, flags);
     if (tri.has_vertex_colors) {
         hash_vec4(hash, tri.rgba_b);
         hash_vec4(hash, tri.rgba_c);
@@ -80,14 +80,14 @@ void push_triangle_vertices(std::vector<Vertex>& out, const sim::RenderTriangle&
 bool scan_static_triangles(Span<const sim::RenderTriangle> triangles, Span<const Texture> images, usize& out_count,
                            u64& out_hash) noexcept {
     out_count = 0u;
-    out_hash = foundation::base::fnv1a64_offset_basis;
+    out_hash = core::fnv1a64_offset_basis;
     for (const auto& tri : triangles) {
         if (tri.texture > images.size()) return false;
         if (!is_static_terrain(tri)) continue;
         ++out_count;
         const auto handle = images[tri.texture - 1].handle;
-        out_hash = foundation::base::fnv1a64_mix_u64(out_hash, static_cast<u64>(handle.index) |
-                                                                   (static_cast<u64>(handle.generation) << 32u));
+        out_hash = core::fnv1a64_mix_u64(out_hash,
+                                         static_cast<u64>(handle.index) | (static_cast<u64>(handle.generation) << 32u));
         hash_triangle_fields(out_hash, tri);
     }
     return true;
@@ -245,4 +245,4 @@ bool capture(Device& device, const Texture& target, cstr path) {
            save_png_rgba8(path, target.size.x, target.size.y, pixels);
 }
 
-} // namespace engine::client::detail
+} // namespace client::detail

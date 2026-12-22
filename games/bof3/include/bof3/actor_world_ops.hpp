@@ -3,6 +3,7 @@
 #include <bof3/types.hpp>
 
 #include <cstring>
+#include <utility>
 
 namespace bof3::actor_world_ops {
 
@@ -158,7 +159,7 @@ inline u16 read_actor_state(const u8* self) noexcept {
 
 inline i32 claim_slot(u8* spawned, i32 slot, i32 raw_id, i32 raw_vx, i32 raw_sel, i32 raw_x, i32 raw_y) noexcept {
     const i32 idx = slot & 0xFF;
-    if (idx != static_cast<i32>(kGameNone)) {
+    if (std::cmp_not_equal(idx, kGameNone)) {
         u8* const rec = spawned + static_cast<usize>(idx) * kSpawnedStride;
         rec[kSpawnedFlagsOffset] = kActorFlagInUse;
         rec[kSpawnedTypeOffset] = 6u;
@@ -173,7 +174,7 @@ inline i32 claim_slot(u8* spawned, i32 slot, i32 raw_id, i32 raw_vx, i32 raw_sel
 
 inline i32 spawn_at(u8* spawned, i32 slot, i32 raw_id, i32 vx, i32 sel, i32 x, i32 y, i32 z) noexcept {
     const i32 idx = slot & 0xFF;
-    if (idx != static_cast<i32>(kGameNone)) {
+    if (std::cmp_not_equal(idx, kGameNone)) {
         u8* const rec = spawned + static_cast<usize>(idx) * kSpawnedStride;
         rec[kSpawnedFlagsOffset] = kActorFlagInUse;
         rec[kSpawnedTypeOffset] = 0x19u;

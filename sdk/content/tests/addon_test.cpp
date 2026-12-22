@@ -7,20 +7,20 @@
 namespace {
 
 void rejects(std::string_view json) {
-    CHECK_THROWS_AS((void)content::data::parse_addon(json), std::runtime_error);
+    CHECK_THROWS_AS((void)bof3::data::parse_addon(json), std::runtime_error);
 }
 
 } // namespace
 
 TEST_CASE("sdk_content_addon") {
     const auto forecast =
-        content::data::parse_addon(R"json( { "feature" : "forecast", "id" : "second-sight", "version" : 1 } )json");
-    REQUIRE_MESSAGE((forecast.id == "second-sight" && forecast.feature == content::data::Feature::Forecast),
+        bof3::data::parse_addon(R"json( { "feature" : "forecast", "id" : "second-sight", "version" : 1 } )json");
+    REQUIRE_MESSAGE((forecast.id == "second-sight" && forecast.feature == bof3::data::Feature::Forecast),
                     "forecast addon was not parsed");
 
     const auto lighting =
-        content::data::parse_addon(R"json({"version":1,"id":"alternate-addon-2","feature":"lighting"})json");
-    REQUIRE_MESSAGE((lighting.id == "alternate-addon-2" && lighting.feature == content::data::Feature::Lighting),
+        bof3::data::parse_addon(R"json({"version":1,"id":"alternate-addon-2","feature":"lighting"})json");
+    REQUIRE_MESSAGE((lighting.id == "alternate-addon-2" && lighting.feature == bof3::data::Feature::Lighting),
                     "lighting addon or custom id was not parsed");
 
     rejects(R"json({"version":1,"id":"prism","feature":"lighting","extra":0})json");

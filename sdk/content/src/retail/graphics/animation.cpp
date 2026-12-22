@@ -1,11 +1,11 @@
 #include "../wire/animation.hpp"
 
 #include <content/retail/animation.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -85,4 +85,4 @@ wire::Buffer encode_animation(const AnimationStream& stream) {
     return wire::write_clip(stream.clip, wire::ClipSource::sprite);
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

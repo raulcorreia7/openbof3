@@ -17,7 +17,7 @@ static_assert(__cplusplus > 202002L, "Content requires C++23");
 
 namespace {
 
-using namespace content::retail;
+using namespace bof3::retail;
 
 void require(bool condition, std::string_view message) {
     if (!condition) {

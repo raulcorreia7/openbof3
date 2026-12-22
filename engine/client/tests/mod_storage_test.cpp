@@ -1,5 +1,5 @@
+#include <engine/base/paths/utf8.hpp>
 #include <engine/client/mod_storage.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -12,12 +12,12 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core;
-using namespace engine::types;
-using engine::sim::ModSetting;
-using engine::sim::ModStateSnapshot;
-using foundation::paths::path_from_utf8;
+using namespace client;
+using namespace core;
+using namespace core;
+using core::path_from_utf8;
+using sim::ModSetting;
+using sim::ModStateSnapshot;
 
 namespace fs = std::filesystem;
 
@@ -77,7 +77,7 @@ void test_first_run_and_roundtrip(const fs::path& root) {
     REQUIRE(loaded.has_value());
     CHECK(*loaded == state);
 
-    const std::vector<byte> encoded = engine::sim::encode_mod_state(state);
+    const std::vector<byte> encoded = sim::encode_mod_state(state);
     const Str on_disk = read_disk(root / "Profile Dir" / "mods.state");
     CHECK(on_disk.size() == encoded.size());
     CHECK(std::ranges::equal(on_disk, encoded, [](char lhs, byte rhs) { return static_cast<byte>(lhs) == rhs; }));
@@ -114,7 +114,7 @@ void test_corrupt_file_is_not_overwritten(const fs::path& root) {
     CHECK(read_disk(profile).empty());
 
     // Truncated valid encoding is corrupt too and remains untouched.
-    const std::vector<byte> valid = engine::sim::encode_mod_state(sample_state());
+    const std::vector<byte> valid = sim::encode_mod_state(sample_state());
     Str truncated(valid.size(), '\0');
     for (usize index = 0; index < valid.size(); ++index) truncated[index] = std::to_integer<char>(valid[index]);
     truncated.resize(truncated.size() - 1u);

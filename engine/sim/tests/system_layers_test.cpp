@@ -7,7 +7,7 @@
 
 namespace system_layers_test {
 
-using engine::i32;
+using core::i32;
 
 struct LayerProbe {
     i32 base_hits = 0;
@@ -20,9 +20,9 @@ struct LayerProbe {
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
-using namespace engine::types;
+using namespace sim;
+using namespace core::literals;
+using namespace core;
 using namespace system_layers_test;
 
 TEST_CASE("system_layers: duplicate registration rejected across phases") {
@@ -39,7 +39,7 @@ TEST_CASE("system_layers: duplicate registration rejected across phases") {
     CHECK_FALSE(scheduler.try_register_system(SimPhase::PostSim, "core"_id, emit("core_cross_phase")));
     CHECK_FALSE(scheduler.try_register_system(SimPhase::Count, "bad_phase"_id, emit("bad_phase")));
     CHECK_FALSE(scheduler.try_register_system(SimPhase::Sim, "no_fn"_id, SystemFn{}));
-    CHECK_FALSE(scheduler.try_register_system(SimPhase::Sim, StrId{}, emit("empty_id")));
+    CHECK_FALSE(scheduler.try_register_system(SimPhase::Sim, StrID{}, emit("empty_id")));
 
     // Legacy registration updates a system in its own phase but rejects another phase.
     scheduler.register_system(SimPhase::Sim, "legacy"_id, emit("legacy_v1"), 5);
@@ -67,10 +67,10 @@ TEST_CASE("system_layers: field-separated precedence and same-owner updates") {
     entt::registry registry;
     std::vector<std::string> trace;
 
-    const StrId sys = "layered"_id;
-    const StrId owner_a = "mod.a"_id;
-    const StrId owner_b = "mod.b"_id;
-    const StrId owner_c = "mod.c"_id;
+    const StrID sys = "layered"_id;
+    const StrID owner_a = "mod.a"_id;
+    const StrID owner_b = "mod.b"_id;
+    const StrID owner_c = "mod.c"_id;
 
     const auto push = [&trace](std::string label) {
         return [&trace, label = std::move(label)](entt::registry&, f64) { trace.push_back(label); };
@@ -78,9 +78,9 @@ TEST_CASE("system_layers: field-separated precedence and same-owner updates") {
 
     scheduler.register_system(SimPhase::Sim, sys, push("base"));
     CHECK_FALSE(scheduler.set_override("missing"_id, owner_a, 1, {}, true));
-    CHECK_FALSE(scheduler.set_override(sys, StrId{}, 1, {}, true));
+    CHECK_FALSE(scheduler.set_override(sys, StrID{}, 1, {}, true));
     CHECK_FALSE(scheduler.remove_override("missing"_id, owner_a));
-    CHECK_FALSE(scheduler.remove_override(sys, StrId{}));
+    CHECK_FALSE(scheduler.remove_override(sys, StrID{}));
     CHECK_FALSE(scheduler.remove_override(sys, owner_a));
 
     // Replacement from a (order 10) and disable from b (order 5) are resolved independently.
@@ -133,9 +133,9 @@ TEST_CASE("system_layers: order dominates owner and owner breaks field ties") {
     entt::registry registry;
     std::vector<std::string> trace;
 
-    const StrId sys = "tie"_id;
-    const StrId owner_a = "owner.a"_id;
-    const StrId owner_b = "owner.b"_id;
+    const StrID sys = "tie"_id;
+    const StrID owner_a = "owner.a"_id;
+    const StrID owner_b = "owner.b"_id;
     const bool a_wins = owner_b < owner_a;
 
     const auto push = [&trace](std::string label) {
@@ -182,9 +182,9 @@ TEST_CASE("system_layers: stateful callbacks survive disable and rollback") {
     const entt::entity entity = registry.create();
     registry.emplace<LayerProbe>(entity);
 
-    const StrId sys = "stateful"_id;
-    const StrId owner = "mod.state"_id;
-    const StrId blocker = "mod.block"_id;
+    const StrID sys = "stateful"_id;
+    const StrID owner = "mod.state"_id;
+    const StrID blocker = "mod.block"_id;
 
     scheduler.register_system(SimPhase::Sim, sys, [entity, seq = 0](entt::registry& r, f64) mutable {
         ++seq;
@@ -268,10 +268,10 @@ TEST_CASE("system_layers: structural changes rejected while dispatching") {
 
     u32 first_runs = 0;
     u32 second_runs = 0;
-    const StrId sys = "first"_id;
-    const StrId second = "second"_id;
-    const StrId existing = "mod.existing"_id;
-    const StrId intruder = "mod.intruder"_id;
+    const StrID sys = "first"_id;
+    const StrID second = "second"_id;
+    const StrID existing = "mod.existing"_id;
+    const StrID intruder = "mod.intruder"_id;
 
     scheduler.register_system(
         SimPhase::Sim, sys,
@@ -337,8 +337,8 @@ TEST_CASE("system_layers: provider detach keeps foreign layers dormant and react
     PhaseScheduler scheduler;
     entt::registry registry;
     std::vector<std::string> trace;
-    const StrId sys = "reactivate"_id;
-    const StrId owner = "mod.foreign"_id;
+    const StrID sys = "reactivate"_id;
+    const StrID owner = "mod.foreign"_id;
 
     const auto push = [&trace](std::string label) {
         return [&trace, label = std::move(label)](entt::registry&, f64) { trace.push_back(label); };
@@ -391,9 +391,9 @@ TEST_CASE("system_layers: owner drops layers while target is dormant without sta
     PhaseScheduler scheduler;
     entt::registry registry;
     std::vector<std::string> trace;
-    const StrId sys = "dormant"_id;
-    const StrId owner_a = "mod.a"_id;
-    const StrId owner_b = "mod.b"_id;
+    const StrID sys = "dormant"_id;
+    const StrID owner_a = "mod.a"_id;
+    const StrID owner_b = "mod.b"_id;
 
     const auto push = [&trace](std::string label) {
         return [&trace, label = std::move(label)](entt::registry&, f64) { trace.push_back(label); };
@@ -436,8 +436,8 @@ TEST_CASE("system_layers: set_priority reorders active systems") {
     PhaseScheduler scheduler;
     entt::registry registry;
     std::vector<std::string> order;
-    const StrId alpha = "alpha"_id;
-    const StrId beta = "beta"_id;
+    const StrID alpha = "alpha"_id;
+    const StrID beta = "beta"_id;
     const bool alpha_wins_tie = alpha < beta;
 
     const auto push = [&order](std::string label) {

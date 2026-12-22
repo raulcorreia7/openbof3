@@ -80,14 +80,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Cla
 endif()
 target_link_libraries(engine_sim
 	PUBLIC
-		engine::core
+		engine::base
 		EnTT::EnTT
 		ankerl::unordered_dense
 		engine::game_abi
 	PRIVATE
 		engine::warnings
-		foundation::base
-		foundation::io
+		engine::primitives
+		engine::io
 		Threads::Threads
 		Luau::Compiler
 		Luau::VM
@@ -169,11 +169,11 @@ if(BUILD_TESTING)
 
 	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
 	add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
-	target_link_libraries(test_module_v1 PRIVATE engine::game_abi foundation::scalars EnTT::EnTT engine::warnings)
+	target_link_libraries(test_module_v1 PRIVATE engine::game_abi engine::scalars EnTT::EnTT engine::warnings)
 	add_library(test_module_v2 SHARED tests/test_module_v2.cpp)
-	target_link_libraries(test_module_v2 PRIVATE engine::game_abi foundation::scalars EnTT::EnTT engine::warnings)
+	target_link_libraries(test_module_v2 PRIVATE engine::game_abi engine::scalars EnTT::EnTT engine::warnings)
 	add_library(test_module_bad_abi SHARED tests/test_module_bad_abi.cpp)
-	target_link_libraries(test_module_bad_abi PRIVATE engine::game_abi foundation::scalars engine::warnings)
+	target_link_libraries(test_module_bad_abi PRIVATE engine::game_abi engine::scalars engine::warnings)
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		target_compile_options(test_module_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
 		target_compile_options(test_module_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)

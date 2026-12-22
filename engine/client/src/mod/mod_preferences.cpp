@@ -1,11 +1,11 @@
+#include <engine/base/paths/utf8.hpp>
 #include <engine/client/mod_preferences.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include <algorithm>
 #include <utility>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 namespace {
 
 std::vector<sim::ModSetting> ordered_settings(Span<const sim::ModSetting> current) {
@@ -24,7 +24,7 @@ Expected<ModPreferences, ModProfileError> ModPreferences::open(StrView profile_d
     ModPreferences out;
     if (profile_dir.empty()) return out;
 
-    const auto directory = foundation::paths::path_from_utf8(profile_dir);
+    const auto directory = core::path_from_utf8(profile_dir);
     if (directory.empty()) return std::unexpected(ModProfileError::invalid_path);
 
     auto store = ModProfileStore::open(directory / "mods.bin", limits);
@@ -81,4 +81,4 @@ Expected<void, ModProfileError> ModPreferences::save_blobs(const sim::ModSaveSto
     return {};
 }
 
-} // namespace engine::client
+} // namespace client

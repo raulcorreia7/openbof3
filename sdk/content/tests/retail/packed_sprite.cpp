@@ -1,12 +1,12 @@
 #include <content/retail/packed_sprite.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "entries.hpp"
 #include "sprite_fixture.hpp"
 
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 using std::byte;
 
@@ -24,7 +24,7 @@ void synthetic() {
     require(sprite.runs().size() == 3 && sprite.runs()[1].distance == 1, "overlap");
     require(encode_sprite(sprite.sprite()) == raw, "expanded sprite");
     require(encode_packed_sprite(sprite) == packed, "original run controls or tail changed");
-    for (foundation::scalars::i32 pos : {0, 4, 6, 7, 45, 46, 47, 49}) {
+    for (core::i32 pos : {0, 4, 6, 7, 45, 46, 47, 49}) {
         auto bad = packed;
         bad[pos] = byte{};
         reject([&] { parse_packed_sprite(bad); });

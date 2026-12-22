@@ -18,9 +18,9 @@
 #include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world_map_controls.hpp>
-#include <engine/core/dynlib.hpp>
+#include <engine/base/dynlib.hpp>
+#include <engine/base/io/vfs.hpp>
 #include <engine/sim/mod_options.hpp>
-#include <foundation/io/vfs.hpp>
 #include <openbof/sdk/game_api.hpp>
 #include <openbof/test/stored_zip.hpp>
 
@@ -56,8 +56,8 @@
 namespace {
 
 using namespace bof3;
-using namespace engine::sim;
-using namespace engine::types;
+using namespace sim;
+using namespace core;
 
 TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->Field, and survives hot-reload") {
     SimWorld world;
@@ -146,7 +146,7 @@ TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->
 
 #ifdef CAMPAIGN_ADAPTER_PATH
 TEST_CASE("Campaign startup distinguishes incompatible modules from missing media and preserves loaded content") {
-    engine::core::DynLib adapter;
+    core::DynLib adapter;
     REQUIRE(adapter.open(CAMPAIGN_ADAPTER_PATH));
     const auto open = reinterpret_cast<decltype(&bof3_open_session)>(adapter.symbol("bof3_open_session"));
     REQUIRE(open != nullptr);
@@ -166,7 +166,7 @@ TEST_CASE("Campaign startup distinguishes incompatible modules from missing medi
     REQUIRE(load != nullptr);
     auto original = std::make_shared<Session>();
     ContentPackage content{Session::schema, original};
-    engine::core::Str error;
+    core::Str error;
     CHECK_FALSE(load(CAMPAIGN_ADAPTER_PATH "/missing.cue", &content, &error));
     CHECK(error.contains("Cannot open game media"));
     CHECK(content.schema == Session::schema);
@@ -177,7 +177,7 @@ TEST_CASE("Two campaigns take different inputs and one survives the other unload
     const char* disc = std::getenv("BOF3_DISC");
     if (!disc || !*disc) return;
 
-    engine::core::DynLib adapter;
+    core::DynLib adapter;
     REQUIRE(adapter.open(CAMPAIGN_ADAPTER_PATH));
     const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
     REQUIRE(load != nullptr);
@@ -189,7 +189,7 @@ TEST_CASE("Two campaigns take different inputs and one survives the other unload
         void start(LoadContent open, const char* source) {
             bridge.width = 320;
             bridge.height = 240;
-            engine::core::Str error;
+            core::Str error;
             REQUIRE_MESSAGE(open(source, &bridge.content, &error), error);
             REQUIRE(host.load_dynamic(CAMPAIGN_LIB_PATH));
         }
@@ -412,7 +412,7 @@ TEST_CASE("Campaign controls share the host registry and publish replacements on
     CHECK(damage() == 11);
     SessionDisc disc;
     campaign.session->disc = &disc;
-    campaign.session->load_media = [](const SessionDisc&, const foundation::io::vfs&, std::string& error) noexcept {
+    campaign.session->load_media = [](const SessionDisc&, const io::vfs&, std::string& error) noexcept {
         error = "rejected media";
         return false;
     };
@@ -482,7 +482,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         CHECK(legacy.bridge.frame.reload_count == 1);
     }
     {
-        const auto temp = engine::core::create_private_temp_dir();
+        const auto temp = core::create_private_temp_dir();
         REQUIRE(temp);
         const auto root = std::filesystem::path{*temp};
         const auto write_pack = [&](std::string_view id, std::string_view requires_id, char byte) {
@@ -501,8 +501,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         auto& selection = ctx.emplace<ModSources>(ModSources{{second, first, quick}});
         SessionDisc disc;
         modded.session->disc = &disc;
-        modded.session->load_media = [](const SessionDisc&, const foundation::io::vfs& files,
-                                        std::string& error) noexcept {
+        modded.session->load_media = [](const SessionDisc&, const io::vfs& files, std::string& error) noexcept {
             std::array<std::byte, 1> bytes{};
             if (files.read_range("emi/bin/demo.emi/3.bin", 0, bytes) == 1 && bytes[0] == std::byte{'b'}) return true;
             error = "restart to change archives";
@@ -524,7 +523,7 @@ TEST_CASE("Campaign resources follow their world across ticks, unload and restar
         std::filesystem::remove_all(root);
     }
     {
-        const auto temp = engine::core::create_private_temp_dir();
+        const auto temp = core::create_private_temp_dir();
         REQUIRE(temp);
         const auto dir = std::filesystem::path{*temp};
         const auto top = dir / "overlay";
@@ -602,7 +601,7 @@ texture_policy = "all"
             if (declared) manifest += "textures=true\n";
             std::vector<std::pair<Str, Str>> files{{"mod.toml", manifest}, {"profile.toml", settings}};
             if (art) files.emplace_back("media/render/2x1-230d92a9ad425289.png", Str(rgba, sizeof(rgba) - 1));
-            openbof::sdk::test::write_stored_zip(path, files);
+            openbof::test::write_stored_zip(path, files);
             return path.string();
         };
         const auto faithful = archive("faithful-4x", profile, false, false);
@@ -740,7 +739,7 @@ texture_policy = "all"
         rejected({quick, ""}, "Empty");
 
         // A bad final pack must not publish the valid prefix or leave a stale binding.
-        const auto temp = engine::core::create_private_temp_dir();
+        const auto temp = core::create_private_temp_dir();
         REQUIRE(temp);
         const auto dir = std::filesystem::path{*temp};
         std::filesystem::create_directories(dir / "scripts");
@@ -1079,7 +1078,7 @@ texture_policy = "all"
         CHECK_FALSE(defaults.escape_bonuses);
         CHECK(defaults.progression.gain_stat(998, 20, 999) == 999);
         CHECK(defaults.escape_points(20, 2, true) == 36);
-        const auto temp = engine::core::create_private_temp_dir();
+        const auto temp = core::create_private_temp_dir();
         REQUIRE(temp);
         const auto dir = std::filesystem::path{*temp};
         std::filesystem::create_directories(dir / "scripts");

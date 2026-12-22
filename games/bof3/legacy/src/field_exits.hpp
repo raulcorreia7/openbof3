@@ -1,14 +1,14 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <span>
 
 namespace bof3::legacy {
 
-using foundation::scalars::byte;
-using foundation::scalars::u8;
-using foundation::scalars::usize;
+using core::byte;
+using core::u8;
+using core::usize;
 
 // Copy only original destination operands into rows before setup_start. The load
 // record and all bytes outside the table and setup stream must be unchanged.

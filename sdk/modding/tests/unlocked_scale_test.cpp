@@ -5,8 +5,8 @@
 
 namespace {
 
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
+using namespace openbof;
+using namespace openbof::modding;
 
 PackManifest must_manifest(StrView toml_src) {
     auto parsed = parse_pack_manifest(toml_src);
@@ -24,7 +24,7 @@ ModPackage make_mod(StrView id, StrView type = "mod", StrView deps_toml = {}) {
 }
 
 TEST_CASE("unlocked_scale: 1024+ custom prototypes across full two-stage pipeline and topological overrides") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader{world};
 
     ModPackage base = make_mod("core.base", "base");
@@ -170,7 +170,7 @@ TEST_CASE("unlocked_scale: 1024+ custom prototypes across full two-stage pipelin
 }
 
 TEST_CASE("unlocked_scale: invalid prototype rolls back Stage 1 transaction with zero partial leaks") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader{world};
 
     // Baseline valid state published and frozen.
@@ -244,7 +244,7 @@ title = "Unpublished"
     CHECK_FALSE(world.mod_saves().get("mod.invalid").has_value());
 
     // Broken cross-reference on a fresh loader must leave zero prototypes committed.
-    engine::sim::SimWorld ref_world;
+    sim::SimWorld ref_world;
     TwoStageModLoader ref_loader{ref_world};
     ModPackage broken_ref = make_mod("mod.broken_ref", "base");
     broken_ref.data_toml_files.emplace_back("data/world.toml", R"toml(
@@ -262,8 +262,8 @@ enemies = ["missing_enemy"]
 }
 
 TEST_CASE("unlocked_scale: strict Luau sandbox isolation and .d.luau type definition emission") {
-    engine::sim::SimWorld world;
-    TwoStageModLoader loader{world, engine::sim::LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
+    sim::SimWorld world;
+    TwoStageModLoader loader{world, sim::LuauQuotas{usize{16} * 1024 * 1024, 50'000}};
 
     // 1. Verify sandboxed globals are stripped inside mod environments.
     auto r_globals = loader.luau().eval_mod_chunk("untrusted", "sandbox_globals", R"luau(
@@ -305,7 +305,7 @@ TEST_CASE("unlocked_scale: strict Luau sandbox isolation and .d.luau type defini
     auto loaded = loader.load_all({schema_mod});
     REQUIRE_MESSAGE(loaded.has_value(), (loaded ? "" : loaded.error().message.c_str()));
 
-    const Str dts = engine::sim::LuauHost::emit_dts(world, "Modding SDK");
+    const Str dts = sim::LuauHost::emit_dts(world, "Modding SDK");
     CHECK(dts.starts_with("--!strict\n"));
     CHECK(dts.contains("export type RelicAura = {"));
     CHECK(dts.contains("export type DataApi = {"));
@@ -313,7 +313,7 @@ TEST_CASE("unlocked_scale: strict Luau sandbox isolation and .d.luau type defini
     CHECK(dts.contains("export type RulesApi = {"));
     CHECK(dts.contains("export type UiApi = {"));
 
-    const auto parsed = engine::sim::LuauHost::validate_luau_syntax(dts);
+    const auto parsed = sim::LuauHost::validate_luau_syntax(dts);
     REQUIRE_MESSAGE(parsed.has_value(), (parsed ? "" : parsed.error().message.c_str()));
 }
 

@@ -4,7 +4,7 @@
 #include <content/retail/emi.hpp>
 #include <content/retail/messages.hpp>
 #include <content/retail/resources.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include "../src/session_media.hpp"
 #include "fixtures/media_fixture.hpp"
@@ -25,10 +25,10 @@ namespace {
 
 using namespace bof3;
 using namespace bof3::legacy;
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace bof3::legacy::test_fixture;
 
-using foundation::io::vfs;
+using io::vfs;
 
 TEST_CASE("session_media: absent emi directory publishes an empty set") {
     DiscFixture disc;

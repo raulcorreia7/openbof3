@@ -1,17 +1,17 @@
 #pragma once
 
-// Caller-agnostic skeletal animation seam (engine::anim).
+// Caller-agnostic skeletal animation seam (anim).
 // Backend implementation (ozz-animation when installed, or built-in deterministic TRS/SLERP) is hidden in anim.cpp.
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 
 #include <vector>
 
-namespace engine::anim {
+namespace anim {
 
-using namespace engine::types;
-using engine::core::Str;
+using namespace core;
+using core::Str;
 
 struct JointTransform {
     Vec3 translation{0.0f, 0.0f, 0.0f};
@@ -53,4 +53,4 @@ void blend_poses(const PoseBuffer& a, const PoseBuffer& b, f32 alpha, PoseBuffer
 void compute_model_matrices(const SkeletonDesc& skeleton, const PoseBuffer& local_pose,
                             std::vector<Mat4>& out_model_matrices);
 
-} // namespace engine::anim
+} // namespace anim

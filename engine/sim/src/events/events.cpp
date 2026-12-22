@@ -1,8 +1,8 @@
 #include <engine/sim/events.hpp>
 
-namespace engine::sim {
+namespace sim {
 
-bool EventQueue::unsubscribe(SubscriptionId id) noexcept {
+bool EventQueue::unsubscribe(SubscriptionID id) noexcept {
     const auto it = std::ranges::lower_bound(owners_, id, {}, &Owner::id);
     if (it == owners_.end() || it->id != id) return false;
     auto* channel = it->channel;
@@ -57,4 +57,4 @@ void ConnectionGroup::disconnect_all() noexcept {
     connections_.clear();
 }
 
-} // namespace engine::sim
+} // namespace sim

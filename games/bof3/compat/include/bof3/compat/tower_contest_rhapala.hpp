@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/compat/fixed_helpers.hpp>
 #include <bof3/types.hpp>
 
 #include <cmath>
@@ -18,28 +19,9 @@ struct MidgameTrigger {
     constexpr bool operator==(const MidgameTrigger&) const = default;
 };
 
-namespace detail_tcr {
-constexpr i32 to_coord(u32 n) noexcept {
-    return static_cast<i32>(n << 16u);
-}
-constexpr i32 coord_half = 0x8000;
-constexpr i32 to_coord_half(u32 n) noexcept {
-    return to_coord(n) + coord_half;
-}
-constexpr u32 fix_int_u(i32 v) noexcept {
-    return static_cast<u32>(v) >> 16u;
-}
-constexpr bool flag_set(u64 flags, u32 bit) noexcept {
-    return (flags & (u64{1} << bit)) != 0;
-}
-constexpr u32 udiff(i32 a, i32 b) noexcept {
-    return static_cast<u32>(a - b);
-}
-} // namespace detail_tcr
-
 // Exact fixed-point port of SCENA04 Scene_CheckTowerStep / Scene_CheckTowerFloor.
 constexpr MidgameTrigger portable_tower_step_fixed(u32 area, u32 facing, i32 x, i32 y, u64 flags) {
-    using namespace detail_tcr;
+    using namespace detail;
     if (area != 40u) return {};
     const auto f = static_cast<u8>(facing & 0xffu);
     const bool up_facing = static_cast<u8>(f - 5u) >= 2u && f != 4u;
@@ -76,7 +58,7 @@ constexpr MidgameTrigger portable_tower_cell(u32 area, u32 cell_x, u32 cell_y, u
 
 // Exact fixed-point port of SCENA05 Scene_CheckContestStep.
 constexpr MidgameTrigger portable_contest_step_fixed(u32 area, i32 x, i32 y, u64 flags) {
-    using namespace detail_tcr;
+    using namespace detail;
     if (area == 49u) {
         if (flag_set(flags, 9u) && !flag_set(flags, 11u) && (x == to_coord(77) || x == to_coord_half(77)) &&
             udiff(y, to_coord(33)) <= static_cast<u32>(to_coord_half(4))) {
@@ -125,7 +107,7 @@ constexpr MidgameTrigger portable_contest_step_fixed(u32 area, i32 x, i32 y, u64
 
 // Exact port of SCENA05 Scene_CheckContestCell + g_SceneDumpCellTriggers + Scene_PullDumpLever/OpenDumpGate.
 constexpr MidgameTrigger portable_contest_cell(u32 area, u32 cell_x, u32 cell_y, u32 facing, u64 flags) {
-    using namespace detail_tcr;
+    using namespace detail;
     if ((area & 0xffffu) != 52u || (facing & 0xffu) != 7u) return {};
     const u32 x = cell_x & 0xffu;
     const u32 y = cell_y & 0xffu;
@@ -138,7 +120,7 @@ constexpr MidgameTrigger portable_contest_cell(u32 area, u32 cell_x, u32 cell_y,
 
 // Exact fixed-point port of SCENA06 Scene_CheckRhapalaStep.
 constexpr MidgameTrigger portable_rhapala_step_fixed(u32 area, i32 x, i32 y, u64 flags) {
-    using namespace detail_tcr;
+    using namespace detail;
     MidgameTrigger out{};
     if (area == 39u) {
         if ((x == to_coord(49) || x == to_coord_half(49)) &&
@@ -193,7 +175,7 @@ constexpr MidgameTrigger portable_rhapala_step_fixed(u32 area, i32 x, i32 y, u64
 // Exact port of SCENA06 Scene_CheckRhapalaCell + g_SceneRhapalaCells + FlameChrysm/Generator/Beacon hooks.
 constexpr MidgameTrigger portable_rhapala_cell(u32 area, u32 cell_x, u32 cell_y, u32 facing, u64 flags, u64 event_flags,
                                                bool has_flame_chrysm) {
-    using namespace detail_tcr;
+    using namespace detail;
     if ((area & 0xffffu) != 77u || (facing & 0xffu) != 1u) return {};
     const u32 x = cell_x & 0xffu;
     const u32 y = cell_y & 0xffu;

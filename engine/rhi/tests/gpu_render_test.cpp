@@ -11,9 +11,9 @@
 
 namespace {
 
-using namespace engine::rhi;
-using namespace engine::slang;
-using namespace engine::core::literals;
+using namespace rhi;
+using namespace slang;
+using namespace core::literals;
 
 struct ColorVertex {
     f32 x;
@@ -43,7 +43,7 @@ struct ColorVertex {
 }
 
 TEST_CASE("GPU: real_spirv_offscreen_triangle_render_and_pixel_readback") {
-    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
+    REQUIRE(Device::backend() == RHIBackendKind::SDLGPU);
 
     Device device;
     REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
@@ -176,7 +176,7 @@ void main() {
 }
 
 TEST_CASE("GPU: direct_mapped_upload_batch_dedup_and_reused_readback") {
-    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
+    REQUIRE(Device::backend() == RHIBackendKind::SDLGPU);
     Device device;
     REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
 
@@ -222,7 +222,7 @@ TEST_CASE("GPU: direct_mapped_upload_batch_dedup_and_reused_readback") {
 }
 
 TEST_CASE("GPU: render targets keep distinct uploads and invalidate cached bytes after a clear") {
-    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
+    REQUIRE(Device::backend() == RHIBackendKind::SDLGPU);
     Device device;
     REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
 
@@ -356,7 +356,7 @@ TEST_CASE("GPU: render targets keep distinct uploads and invalidate cached bytes
 }
 
 TEST_CASE("GPU: textured_indexed_draw_vs_fs_uniforms_r8_scissor_and_capabilities") {
-    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
+    REQUIRE(Device::backend() == RHIBackendKind::SDLGPU);
     Device device;
     REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
 

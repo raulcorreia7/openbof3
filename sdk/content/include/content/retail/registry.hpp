@@ -1,7 +1,7 @@
 #pragma once
 
 #include <content/retail/addresses.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <any>
 #include <cstddef>
@@ -11,9 +11,9 @@
 #include <string_view>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 // Borrowed bytes and address profile must outlive probing and decoding.
 struct Input {
@@ -52,4 +52,4 @@ const Format* classify_entry(Input input);
 const Format& find_format(std::string_view id, std::string_view revision = "usa", u32 version = 1,
                           std::span<const Format> catalog = formats());
 
-} // namespace content::retail
+} // namespace bof3::retail

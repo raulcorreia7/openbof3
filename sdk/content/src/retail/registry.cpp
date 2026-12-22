@@ -20,7 +20,7 @@
 #include <content/retail/texture.hpp>
 #include <content/retail/vab.hpp>
 #include <content/retail/xa.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "wire/wire.hpp"
 
@@ -28,7 +28,7 @@
 #include <array>
 #include <string>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 constexpr usize kXaSectorBytes = 2336u;
@@ -167,4 +167,4 @@ const Format& find_format(std::string_view id, std::string_view revision, u32 ve
     throw std::invalid_argument("unsupported format or revision " + std::string(id));
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

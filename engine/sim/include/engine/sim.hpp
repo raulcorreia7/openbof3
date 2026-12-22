@@ -1,6 +1,6 @@
 #pragma once
 
-// Shallow umbrella header for engine::sim public APIs.
+// Shallow umbrella header for sim public APIs.
 
 #include <engine/sim/anim.hpp>
 #include <engine/sim/components.hpp>

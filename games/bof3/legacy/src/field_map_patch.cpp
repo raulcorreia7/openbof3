@@ -1,7 +1,7 @@
 #include "field_map_patch.hpp"
 
 #include <content/retail/area.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <algorithm>
 #include <array>
@@ -11,10 +11,10 @@
 namespace bof3::legacy {
 namespace {
 
-using content::retail::MapLayout;
-using foundation::scalars::u32;
-using foundation::scalars::u8;
-using foundation::scalars::usize;
+using bof3::retail::MapLayout;
+using core::u32;
+using core::u8;
+using core::usize;
 
 struct KnownCode {
     u8 first;
@@ -77,8 +77,8 @@ bool valid_parsed(const MapLayout& original, const MapLayout& candidate) noexcep
 
 bool valid_field_map(std::span<const byte> original, std::span<const byte> candidate) noexcept {
     try {
-        const auto before = content::retail::parse_area(original);
-        const auto after = content::retail::parse_area(candidate);
+        const auto before = bof3::retail::parse_area(original);
+        const auto after = bof3::retail::parse_area(candidate);
         return valid_parsed(before.layout(), after.layout());
     } catch (const std::exception&) {
         return false;

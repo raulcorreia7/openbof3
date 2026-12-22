@@ -1,12 +1,12 @@
 #include <content/retail/registry.hpp>
 #include <content/retail/str.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 using std::byte;
 
@@ -35,7 +35,7 @@ void synthetic() {
     auto frame = movie.frame_bytes(0);
     require(frame.size() == 2020 && frame.back() == byte{0xaa}, "interleaved frame");
     require(encode_str(movie) == bytes, "STR padding or audio");
-    for (foundation::scalars::i32 pos : {8, 21, 43, 2 * 2336 + 12, 2 * 2336 + 24}) {
+    for (core::i32 pos : {8, 21, 43, 2 * 2336 + 12, 2 * 2336 + 24}) {
         auto bad = bytes;
         bad[pos] ^= byte{1};
         reject([&] { parse_str(bad); });
@@ -50,7 +50,7 @@ void retail(const Disc& bin) {
     auto decoded = format.decode({bytes});
     const auto& movie = std::any_cast<const Movie&>(decoded);
     require(movie.frames().size() == 231 && movie.sectors().size() == 1155, "movie coverage");
-    foundation::scalars::u32 chunks = 0;
+    core::u32 chunks = 0;
     for (const auto& frame : movie.frames()) {
         chunks += frame.chunks;
         require(frame.width == 320 && frame.height == 240, "movie dimensions");

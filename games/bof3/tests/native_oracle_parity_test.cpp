@@ -537,7 +537,7 @@ TEST_CASE("native_oracle: SCENA00-SCENA19 FieldTrigger exact 0-drift equivalence
     }
 
     // EnTT spawned segment probe crossing exact half-cell line X == 105.5 in SCENA01 AREA010.
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     spawn_area_triggers(world, 1u, 10u);
     REQUIRE(world.registry().view<FieldTrigger>().size() == 1u);
     const auto hit = probe_field_triggers(world, {105.2f, 6.5f}, {105.8f, 6.5f}, TriggerContext{});
@@ -548,7 +548,7 @@ TEST_CASE("native_oracle: SCENA00-SCENA19 FieldTrigger exact 0-drift equivalence
 }
 
 TEST_CASE("FieldTrigger movement visits the first matching crossing, then the destination") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     auto& registry = world.registry();
     const auto add = [&](FieldTrigger trigger) { registry.emplace<FieldTrigger>(registry.create(), trigger); };
     const auto probe = [&](Vec2 from, Vec2 to) { return probe_field_triggers(world, from, to, {}); };

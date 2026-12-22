@@ -2,7 +2,7 @@
 
 #include <bof3/battle_members.hpp>
 #include <bof3/types.hpp>
-#include <engine/core/strings.hpp>
+#include <engine/base/strings.hpp>
 #include <openbof/sdk/ecs.hpp>
 #include <openbof/sdk/game_api.hpp>
 
@@ -18,13 +18,13 @@ struct BattleMemberStore {
     using Point = EncounterLayout::Point;
     using Rules = BattleMemberRules;
 
-    static constexpr engine::core::StrId kCharacterTypeId{"bof3.battle_character_link"};
-    static constexpr engine::core::StrId kMemberTypeId{"bof3.battle_member"};
-    static constexpr engine::core::StrId kFormationTypeId{"bof3.battle_formation"};
+    static constexpr core::StrID kCharacterTypeId{"bof3.battle_character_link"};
+    static constexpr core::StrID kMemberTypeId{"bof3.battle_member"};
+    static constexpr core::StrID kFormationTypeId{"bof3.battle_formation"};
 
     static bool register_components(const EngineApi* api) {
-        using namespace engine::sim;
-        using engine::core::StrId;
+        using namespace sim;
+        using core::StrID;
 
         SchemaDesc character{};
         character.fields = {

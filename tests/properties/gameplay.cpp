@@ -1,7 +1,7 @@
 #include <bof3/character_stats.hpp>
 #include <bof3/inventory_rules.hpp>
 #include <bof3/roster.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "trial.hpp"
 
@@ -13,12 +13,12 @@
 #include <utility>
 
 namespace {
-using foundation::scalars::i64;
-using foundation::scalars::u16;
-using foundation::scalars::u32;
-using foundation::scalars::u64;
-using foundation::scalars::u8;
-using foundation::scalars::usize;
+using core::i64;
+using core::u16;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
 
 using properties::check;
 using properties::Random;

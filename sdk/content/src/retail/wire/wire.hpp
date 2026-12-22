@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <cstddef>
 #include <span>
 #include <stdexcept>
 #include <vector>
 
-namespace content::retail::wire {
+namespace bof3::retail::wire {
 
-using namespace foundation::scalars;
+using namespace core;
 
 using Bytes = std::span<const std::byte>;
 using Buffer = std::vector<std::byte>;
@@ -43,4 +43,4 @@ inline void put32(Buffer& out, u32 word) {
     put16(out, static_cast<u16>(word >> 16));
 }
 
-} // namespace content::retail::wire
+} // namespace bof3::retail::wire

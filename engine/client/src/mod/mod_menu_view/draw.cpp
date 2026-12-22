@@ -8,16 +8,16 @@
 #include <utility>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
-using engine::sim::BlendMode;
-using engine::sim::LuauOptionKind;
-using engine::sim::RenderFrameOutput;
-using engine::sim::RenderLabel;
-using engine::sim::RenderQuad2D;
+using namespace core;
+using core::Str;
+using core::StrView;
+using sim::BlendMode;
+using sim::LuauOptionKind;
+using sim::RenderFrameOutput;
+using sim::RenderLabel;
+using sim::RenderQuad2D;
 
 namespace detail {
 
@@ -333,4 +333,4 @@ void draw_mod_menu(RenderFrameOutput& frame, const ModMenuPage& page, StrView st
     for (RenderLabel& label : labels) frame.labels.push_back(std::move(label));
 }
 
-} // namespace engine::client
+} // namespace client

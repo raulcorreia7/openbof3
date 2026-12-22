@@ -7,7 +7,7 @@
   #include <SDL3/SDL_init.h>
 #endif
 
-namespace engine::audio {
+namespace audio {
 
 bool AudioEngine::open_sdl_stream() {
 #if defined(ENGINE_HAS_SDL3)
@@ -67,4 +67,4 @@ void AudioEngine::close_sdl_stream() noexcept {
 #endif
 }
 
-} // namespace engine::audio
+} // namespace audio

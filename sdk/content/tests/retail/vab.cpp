@@ -1,6 +1,6 @@
 #include <content/retail/registry.hpp>
 #include <content/retail/vab.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
@@ -8,7 +8,7 @@
 #include <doctest/doctest.h>
 #include <set>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 using std::byte;
 
@@ -54,10 +54,10 @@ void synthetic() {
 void retail(const Disc& bin) {
     const auto& vh = find_format("vab-header");
     const auto& vb = find_format("vab-body");
-    foundation::scalars::u32 pairs = 0;
-    foundation::scalars::u32 bodies = 0;
-    foundation::scalars::u32 tones = 0;
-    foundation::scalars::u32 samples = 0;
+    core::u32 pairs = 0;
+    core::u32 bodies = 0;
+    core::u32 tones = 0;
+    core::u32 samples = 0;
     archives(bin, [&](EmiArchive& archive) {
         auto before = pairs;
         std::set<u32> paired;

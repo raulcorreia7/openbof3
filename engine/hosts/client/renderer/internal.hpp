@@ -10,19 +10,19 @@
 #include <array>
 #include <vector>
 
-namespace engine::core {
+namespace core {
 class JobSystem;
 }
 
-namespace engine::slang {
+namespace slang {
 class ShaderCache;
 }
 
-namespace engine::client::detail {
+namespace client::detail {
 
-using namespace engine::types;
-using namespace engine::rhi;
-using namespace engine::core::literals;
+using namespace core;
+using namespace rhi;
+using namespace core::literals;
 
 inline constexpr u32 font_size = 36;
 
@@ -157,4 +157,4 @@ struct Scene {
 
 bool capture(Device& device, const Texture& target, cstr path);
 
-} // namespace engine::client::detail
+} // namespace client::detail

@@ -205,16 +205,16 @@ TEST_CASE("Dialogue validation reports malformed identifiers and references") {
     story.nodes.push_back(end("", "ending.key"));
 
     const auto diagnostics = validate(story);
-    CHECK(has_issue(diagnostics, DialogueIssue::EmptyStoryId));
-    CHECK(has_issue(diagnostics, DialogueIssue::DuplicateNodeId, "dup"));
-    CHECK(has_issue(diagnostics, DialogueIssue::EmptyNodeId));
+    CHECK(has_issue(diagnostics, DialogueIssue::EmptyStoryID));
+    CHECK(has_issue(diagnostics, DialogueIssue::DuplicateNodeID, "dup"));
+    CHECK(has_issue(diagnostics, DialogueIssue::EmptyNodeID));
     CHECK(has_issue(diagnostics, DialogueIssue::MissingInitial, {}, {}, "missing"));
     CHECK(has_issue(diagnostics, DialogueIssue::MissingTarget, "line", {}, "nowhere"));
     CHECK(has_issue(diagnostics, DialogueIssue::EmptyTextKey, "line"));
     CHECK(has_issue(diagnostics, DialogueIssue::EmptyTextKey, "dup"));
     CHECK(has_issue(diagnostics, DialogueIssue::EmptyChoiceList, "dup"));
-    CHECK(has_issue(diagnostics, DialogueIssue::EmptyChoiceId, "pick"));
-    CHECK(has_issue(diagnostics, DialogueIssue::DuplicateChoiceId, "pick", "same"));
+    CHECK(has_issue(diagnostics, DialogueIssue::EmptyChoiceID, "pick"));
+    CHECK(has_issue(diagnostics, DialogueIssue::DuplicateChoiceID, "pick", "same"));
     CHECK(has_issue(diagnostics, DialogueIssue::MissingTarget, "pick", "", "absent"));
     CHECK(has_issue(diagnostics, DialogueIssue::EmptyKey, "pick", "same"));
     CHECK(has_issue(diagnostics, DialogueIssue::MissingTarget, "dup", {}, "gone"));

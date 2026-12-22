@@ -1,12 +1,12 @@
 #include <content/retail/sprite.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "entries.hpp"
 #include "sprite_fixture.hpp"
 
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 using std::byte;
 
@@ -97,7 +97,7 @@ void synthetic() {
     require(section.palettes.at(0)[31] == 0x8000, "palette mask");
     require(section.animations.at(0).frames.at(0).at(0).x == -2, "signed offset");
     require(encode_sprite(sprite) == bytes, "image padding or opaque tail changed");
-    for (foundation::scalars::i32 pos : {0, 4, 8, 12, 16, 20, 32, 100, 105, 106, 108}) {
+    for (core::i32 pos : {0, 4, 8, 12, 16, 20, 32, 100, 105, 106, 108}) {
         auto bad = bytes;
         bad[pos] = byte{255};
         reject([&] { parse_sprite(bad); });

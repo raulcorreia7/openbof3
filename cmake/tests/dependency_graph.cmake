@@ -20,24 +20,24 @@ function(openbof_run_fixture name)
 
 	if(name STREQUAL "valid")
 		set(body [=[
-add_library(foundation_base INTERFACE)
-add_library(foundation::base ALIAS foundation_base)
-add_library(foundation_io INTERFACE)
-target_link_libraries(foundation_io INTERFACE $<BUILD_INTERFACE:foundation::base>)
-add_library(foundation::io ALIAS foundation_io)
-add_library(engine_core STATIC dummy.c)
-add_library(engine::core ALIAS engine_core)
-target_link_libraries(engine_core PUBLIC foundation::io)
+add_library(engine_primitives INTERFACE)
+add_library(engine::primitives ALIAS engine_primitives)
+add_library(engine_io INTERFACE)
+target_link_libraries(engine_io INTERFACE $<BUILD_INTERFACE:engine::primitives>)
+add_library(engine::io ALIAS engine_io)
+add_library(engine_base STATIC dummy.c)
+add_library(engine::base ALIAS engine_base)
+target_link_libraries(engine_base PUBLIC engine::io)
 add_library(engine_sim STATIC dummy.c)
 add_library(engine::sim ALIAS engine_sim)
-target_link_libraries(engine_core PRIVATE "$<$<TARGET_EXISTS:engine::sim>:foundation_io>")
+target_link_libraries(engine_base PRIVATE "$<$<TARGET_EXISTS:engine::sim>:engine_io>")
 add_library(openbof_sdk_pack STATIC dummy.c)
 add_library(openbof::sdk_pack ALIAS openbof_sdk_pack)
-target_link_libraries(openbof_sdk_pack PUBLIC foundation::io)
+target_link_libraries(openbof_sdk_pack PUBLIC engine::io)
 add_library(openbof_sdk_modding_data STATIC dummy.c)
-target_link_libraries(openbof_sdk_modding_data PUBLIC foundation::base)
+target_link_libraries(openbof_sdk_modding_data PUBLIC engine::primitives)
 add_library(openbof_sdk_modding_package STATIC dummy.c)
-target_link_libraries(openbof_sdk_modding_package PUBLIC foundation::io openbof_sdk_pack openbof_sdk_modding_data)
+target_link_libraries(openbof_sdk_modding_package PUBLIC engine::io openbof_sdk_pack openbof_sdk_modding_data)
 add_library(bof3_legacy STATIC dummy.c)
 target_link_libraries(bof3_legacy PRIVATE openbof::sdk_pack)
 add_library(openbof_headless STATIC dummy.c)
@@ -45,36 +45,36 @@ target_link_libraries(openbof_headless PRIVATE openbof_sdk_pack)
 ]=])
 	elseif(name STREQUAL "reverse")
 		set(body [=[
-add_library(engine_core STATIC dummy.c)
-add_library(engine::core ALIAS engine_core)
-add_library(foundation_base INTERFACE)
-target_link_libraries(foundation_base INTERFACE $<BUILD_INTERFACE:engine::core>)
+add_library(engine_base STATIC dummy.c)
+add_library(engine::base ALIAS engine_base)
+add_library(engine_primitives INTERFACE)
+target_link_libraries(engine_primitives INTERFACE $<BUILD_INTERFACE:engine::base>)
 add_library(bof3_gameplay INTERFACE)
-target_link_libraries(bof3_gameplay INTERFACE $<LINK_ONLY:engine::core>)
+target_link_libraries(bof3_gameplay INTERFACE $<LINK_ONLY:engine::base>)
 add_library(compat_native_mine STATIC dummy.c)
 add_library(openbof_headless STATIC dummy.c)
 target_link_libraries(openbof_headless PRIVATE $<TARGET_NAME_IF_EXISTS:compat_native_mine>)
-add_library(foundation_io INTERFACE)
-add_library(foundation_host INTERFACE)
-add_library(foundation_archive INTERFACE)
-target_link_libraries(foundation_archive INTERFACE foundation_host)
+add_library(engine_io INTERFACE)
+add_library(engine_platform INTERFACE)
+add_library(engine_archive INTERFACE)
+target_link_libraries(engine_archive INTERFACE engine_platform)
 add_library(openbof_sdk_modding_data INTERFACE)
-target_link_libraries(openbof_sdk_modding_data INTERFACE foundation_io)
+target_link_libraries(openbof_sdk_modding_data INTERFACE engine_io)
 add_library(openbof_sdk_modding_host INTERFACE)
-target_link_libraries(openbof_sdk_modding_host INTERFACE engine_core)
+target_link_libraries(openbof_sdk_modding_host INTERFACE engine_base)
 add_library(openbof_sdk_modding_package INTERFACE)
-target_link_libraries(openbof_sdk_modding_package INTERFACE engine_core foundation_host)
-target_link_libraries(engine_core PRIVATE foundation_archive)
-target_link_libraries(foundation_io INTERFACE $<INSTALL_INTERFACE:foundation_host>)
+target_link_libraries(openbof_sdk_modding_package INTERFACE engine_base engine_platform)
+target_link_libraries(engine_base PRIVATE engine_archive)
+target_link_libraries(engine_io INTERFACE $<INSTALL_INTERFACE:engine_platform>)
 ]=])
 	elseif(name STREQUAL "missing")
-		file(MAKE_DIRECTORY "${source_dir}/engine/core")
-		file(WRITE "${source_dir}/engine/core/CMakeLists.txt"
+		file(MAKE_DIRECTORY "${source_dir}/engine/base")
+		file(WRITE "${source_dir}/engine/base/CMakeLists.txt"
 			"add_library(accidental_bridge INTERFACE)\n"
-			"target_link_libraries(accidental_bridge INTERFACE engine_core)\n")
+			"target_link_libraries(accidental_bridge INTERFACE engine_base)\n")
 		set(body [=[
-add_library(engine_core STATIC dummy.c)
-add_subdirectory(engine/core)
+add_library(engine_base STATIC dummy.c)
+add_subdirectory(engine/base)
 ]=])
 	elseif(name STREQUAL "indirect")
 		set(body [=[
@@ -82,16 +82,16 @@ add_library(engine_sim OBJECT dummy.c)
 add_library(engine::sim ALIAS engine_sim)
 add_library(engine_client STATIC dummy.c)
 add_library(bof3_video STATIC dummy.c $<TARGET_OBJECTS:engine_sim>)
-add_library(foundation_io STATIC dummy.c)
+add_library(engine_io STATIC dummy.c)
 add_library(wrapper INTERFACE IMPORTED)
 set_property(TARGET wrapper PROPERTY INTERFACE_LINK_LIBRARIES engine::sim)
-target_link_libraries(foundation_io PRIVATE "$<$<CONFIG:Release>:wrapper;engine_client>")
-add_library(engine_core STATIC dummy.c)
-set_property(TARGET engine_core PROPERTY INTERFACE_LINK_LIBRARIES_DIRECT "$<LINK_GROUP:RESCAN,engine_client>")
+target_link_libraries(engine_io PRIVATE "$<$<CONFIG:Release>:wrapper;engine_client>")
+add_library(engine_base STATIC dummy.c)
+set_property(TARGET engine_base PROPERTY INTERFACE_LINK_LIBRARIES_DIRECT "$<LINK_GROUP:RESCAN,engine_client>")
 add_library(openbof_game_sdk INTERFACE)
-target_link_libraries(openbof_game_sdk INTERFACE "$<IF:$<BOOL:0>,engine::sim,engine_core>")
+target_link_libraries(openbof_game_sdk INTERFACE "$<IF:$<BOOL:0>,engine::sim,engine_base>")
 add_library(openbof_sdk_pack STATIC dummy.c)
-target_link_libraries(openbof_sdk_pack PRIVATE debug engine_core)
+target_link_libraries(openbof_sdk_pack PRIVATE debug engine_base)
 add_library(bof3_game STATIC dummy.c)
 add_library(bof3_transition SHARED IMPORTED)
 target_link_libraries(bof3_game PRIVATE bof3_transition)
@@ -153,28 +153,26 @@ endfunction()
 openbof_run_fixture(valid)
 openbof_run_fixture(reverse FAIL
 	EXPECT
-		"foundation -> core"
-		"foundation_base -> engine_core"
-		"gameplay -> core"
-		"bof3_gameplay -> engine_core"
+		"engine_primitives -> engine_base"
+		"forbidden gameplay base dependency: bof3_gameplay -> engine_base"
 		"openbof_headless -> compat_native_mine"
-		"foundation_io -> foundation_host"
-		"foundation_archive -> foundation_host"
-		"engine_core -> foundation_archive"
-		"openbof_sdk_modding_data -> foundation_io"
-		"openbof_sdk_modding_package -> engine_core"
-		"openbof_sdk_modding_host -> engine_core"
-		"openbof_sdk_modding_package -> foundation_host"
+		"engine_io -> engine_platform"
+		"engine_archive -> engine_platform"
+		"engine_base -> engine_archive"
+		"openbof_sdk_modding_data -> engine_io"
+		"openbof_sdk_modding_package -> engine_base"
+		"openbof_sdk_modding_host -> engine_base"
+		"openbof_sdk_modding_package -> engine_platform"
 )
 openbof_run_fixture(missing FAIL EXPECT "unclassified target accidental_bridge")
 openbof_run_fixture(indirect FAIL EXPECT
 	"bof3_video -> engine_sim"
-	"foundation_io -> engine_sim"
-	"foundation_io -> engine_client"
-	"engine_core -> engine_client"
+	"engine_io -> engine_sim"
+	"engine_io -> engine_client"
+	"engine_base -> engine_client"
 	"openbof_game_sdk -> engine_sim"
-	"openbof_game_sdk -> engine_core"
-	"openbof_sdk_pack -> engine_core"
+	"openbof_game_sdk -> engine_base"
+	"openbof_sdk_pack -> engine_base"
 	"bof3_game -> bof3_transition"
 	"bof3_gameplay -> engine_sim"
 	"bof3_game reaches engine_client"

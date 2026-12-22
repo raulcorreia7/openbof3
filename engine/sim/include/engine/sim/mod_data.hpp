@@ -3,14 +3,14 @@
 // Lightweight data contracts shared by the Luau host and mod option UIs:
 // diagnostics and declared option rows, independent of the Luau VM and ECS headers.
 
-#include <foundation/base/strings.hpp>
-#include <foundation/base/types.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace foundation::types;
+using namespace core;
 
 struct LuauError {
     Str message;
@@ -38,4 +38,4 @@ struct LuauOption {
     [[nodiscard]] bool editable() const noexcept { return !page() && kind != LuauOptionKind::Action; }
 };
 
-} // namespace engine::sim
+} // namespace sim

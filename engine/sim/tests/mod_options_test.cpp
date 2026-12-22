@@ -7,8 +7,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core;
+using namespace sim;
+using namespace core;
 
 usize require_row(const ModOptions& options, StrView mod_id, StrView option_id) {
     const auto rows = options.rows();

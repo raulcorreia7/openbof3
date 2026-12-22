@@ -1,11 +1,11 @@
 #pragma once
 
 #include <bof3/ui_art.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 // Retail Menu_ConfigChooseOption settings persisted across reloads and saves.
 struct GameOptions {
@@ -30,7 +30,7 @@ public:
 
     void reset() noexcept { row_ = 0u; }
     [[nodiscard]] ConfigResult tick(u32 repeated, u32 pressed, GameOptions& options) noexcept;
-    void render(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art, f32 ratio,
+    void render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio,
                 const GameOptions& options) const;
 
     [[nodiscard]] u32 selected_row() const noexcept { return row_; }

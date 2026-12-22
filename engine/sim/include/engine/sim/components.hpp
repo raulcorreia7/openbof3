@@ -2,16 +2,16 @@
 
 // Core engine-owned POD ECS components instantiated and exported by libengine_sim.
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 
 #include <entt/entity/entity.hpp>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::StrId;
-using engine::core::TextId;
+using namespace core;
+using core::StrID;
+using core::TextID;
 
 struct Transform {
     Vec3 position{0.0f, 0.0f, 0.0f};
@@ -32,7 +32,7 @@ struct WorldTransform {
 struct Teleported {};
 
 struct Name {
-    StrId id{};
+    StrID id{};
 };
 
 struct Parent {
@@ -48,7 +48,7 @@ struct Children {
 };
 
 struct PrefabRef {
-    StrId prefab_id{};
+    StrID prefab_id{};
 };
 
 static_assert(std::is_trivially_copyable_v<Transform>);
@@ -59,4 +59,4 @@ static_assert(std::is_trivially_copyable_v<Parent>);
 static_assert(std::is_trivially_copyable_v<Children>);
 static_assert(std::is_trivially_copyable_v<PrefabRef>);
 
-} // namespace engine::sim
+} // namespace sim

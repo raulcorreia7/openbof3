@@ -99,16 +99,16 @@ struct DialogueStory {
 };
 
 enum class DialogueIssue : u8 {
-    EmptyStoryId,
-    EmptyNodeId,
-    DuplicateNodeId,
+    EmptyStoryID,
+    EmptyNodeID,
+    DuplicateNodeID,
     EmptyInitial,
     MissingInitial,
     EmptyTextKey,
     EmptyKey,
     EmptyChoiceList,
-    EmptyChoiceId,
-    DuplicateChoiceId,
+    EmptyChoiceID,
+    DuplicateChoiceID,
     EmptyBranch,
     MissingTarget,
     EmptyEndingKey,

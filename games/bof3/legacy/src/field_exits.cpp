@@ -1,7 +1,7 @@
 #include "field_exits.hpp"
 
 #include <content/retail/addresses.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "field_records.hpp"
 
@@ -13,16 +13,16 @@
 namespace bof3::legacy {
 namespace {
 
-using foundation::base::load_le;
-using foundation::base::store_le;
-using foundation::scalars::u16;
-using foundation::scalars::u32;
+using core::load_le;
+using core::store_le;
+using core::u16;
+using core::u32;
 using Bytes = std::span<const byte>;
 
 constexpr usize kExitRow = 12;
 constexpr usize kTablePointer = 0x20;
 constexpr usize kTableCount = 0x30;
-constexpr u32 kProgram = content::retail::usa_addresses.modules[6];
+constexpr u32 kProgram = bof3::retail::usa_addresses.modules[6];
 // The load record encodes the last row index in one byte.
 constexpr usize kMaxExitRows = std::numeric_limits<u8>::max() + 1u;
 

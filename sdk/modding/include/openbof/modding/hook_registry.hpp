@@ -16,11 +16,11 @@
 #include <utility>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 class RulePipelineRegistry;
 }
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 enum class HookPhase : u8 {
     Before = 0,
@@ -167,9 +167,9 @@ public:
     [[nodiscard]] Expected<void, Str> register_dynamic(StrView hook_name, HookDescriptor desc, DynamicHandler fn);
     [[nodiscard]] DispatchReport dispatch_dynamic(StrView hook_name, HookPayload& payload);
 
-    // Bridges an engine::sim::RulePipeline<LuauRuleContext> (e.g. rules added by control.luau) into HookRegistry.
+    // Bridges an sim::RulePipeline<LuauRuleContext> (e.g. rules added by control.luau) into HookRegistry.
     [[nodiscard]] Expected<void, Str>
-    bridge_luau_rule_pipeline(StrView hook_name, engine::sim::RulePipelineRegistry& rules, StrView pipeline_name,
+    bridge_luau_rule_pipeline(StrView hook_name, sim::RulePipelineRegistry& rules, StrView pipeline_name,
                               HookDescriptor desc = {"luau_rule_bridge", "luau", HookPhase::Main, 0});
 
     // Handler identity is (mod_id, handler_id); the id-only overloads fail when ambiguous.
@@ -504,4 +504,4 @@ private:
     friend class HookGuard;
 };
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

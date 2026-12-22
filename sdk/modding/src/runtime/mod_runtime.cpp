@@ -3,26 +3,26 @@
 #include <utility>
 #include <vector>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
-ModRuntime::ModRuntime(engine::sim::SimWorld& world, engine::sim::ModStateSnapshot initial)
+ModRuntime::ModRuntime(sim::SimWorld& world, sim::ModStateSnapshot initial)
     : world_(world), loader_(world), initial_(std::move(initial)) {}
 
 Expected<void, Str> ModRuntime::start_control(ModRuntime* previous, const Validate& validate) {
-    engine::sim::ControlActivation activation;
+    sim::ControlActivation activation;
     activation.previous = previous ? &previous->loader().luau() : nullptr;
     activation.restored = &initial_.saves;
     Opt<Str> veto;
-    activation.validate = [&]() -> Expected<void, engine::sim::LuauError> {
+    activation.validate = [&]() -> Expected<void, sim::LuauError> {
         std::vector<Str> pack_ids;
         pack_ids.reserve(loader_.plan().order.size());
         for (const auto& pack : loader_.plan().order) pack_ids.push_back(pack.id);
-        auto built = engine::sim::ModOptions::build(loader_.luau(), pack_ids, initial_.settings);
+        auto built = sim::ModOptions::build(loader_.luau(), pack_ids, initial_.settings);
         if (!built) return std::unexpected(std::move(built.error()));
         if (validate) {
             if (auto result = validate(); !result) {
                 veto = std::move(result.error());
-                return std::unexpected(engine::sim::LuauError{*veto});
+                return std::unexpected(sim::LuauError{*veto});
             }
         }
         options_.emplace(std::move(*built));
@@ -36,10 +36,10 @@ Expected<void, Str> ModRuntime::start_control(ModRuntime* previous, const Valida
     return {};
 }
 
-engine::sim::ModStateSnapshot ModRuntime::snapshot(const engine::sim::ModStateSnapshot* host) {
+sim::ModStateSnapshot ModRuntime::snapshot(const sim::ModStateSnapshot* host) {
     loader_.luau().persist_mod_saves();
 
-    engine::sim::ModStateSnapshot out;
+    sim::ModStateSnapshot out;
     if (host) {
         out = *host;
         for (const auto& [id, blob] : world_.mod_saves().blobs) out.saves.set(id, blob);
@@ -57,7 +57,7 @@ bool ModRuntime::dirty() const noexcept {
     return options_ && options_->revision() != seen_option_revision;
 }
 
-bool ModRuntime::publish_snapshot(engine::sim::ModStateSnapshot& host) {
+bool ModRuntime::publish_snapshot(sim::ModStateSnapshot& host) {
     if (!dirty()) return false;
     host = snapshot();
     seen_save_revision = loader_.luau().save_revision();
@@ -66,8 +66,8 @@ bool ModRuntime::publish_snapshot(engine::sim::ModStateSnapshot& host) {
     return true;
 }
 
-Opt<engine::sim::LuauError> ModRuntime::take_rule_error() {
+Opt<sim::LuauError> ModRuntime::take_rule_error() {
     return loader_.luau().take_rule_error();
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

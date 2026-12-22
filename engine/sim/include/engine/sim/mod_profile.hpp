@@ -3,17 +3,17 @@
 // Portable in-memory snapshot codec for per-mod save blobs and persistent option values.
 // Wire format: deterministic little-endian, versioned, tagged sections with explicit counts and lengths.
 
-#include <foundation/base/strings.hpp>
-#include <foundation/base/types.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <functional>
 #include <optional>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace foundation::types;
+using namespace core;
 
 inline constexpr u32 kModStateFormatMagic = 0x53444F4Du; // "MODS" little-endian bytes
 inline constexpr u32 kModStateFormatVersion = 1u;
@@ -62,4 +62,4 @@ struct ModStateSnapshot {
 [[nodiscard]] bool decode_mod_state(ByteSpan data, ModSaveStore& saves, std::vector<ModSetting>& settings);
 [[nodiscard]] bool decode_mod_state(ByteSpan data, ModStateSnapshot& state);
 
-} // namespace engine::sim
+} // namespace sim

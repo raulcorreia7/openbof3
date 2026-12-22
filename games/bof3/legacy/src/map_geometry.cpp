@@ -18,7 +18,7 @@ void apply_descriptor_blend(MapQuad& quad, u32 desc) noexcept {
 
 // SLUS +0xc1ce4 builds fences on the north or west edge, raising both
 // endpoints together if the adjacent edge stands higher at either end.
-void fence(const content::retail::MapLayout& map, const content::retail::MapCell& cell, u32 kind, ByteSpan executable,
+void fence(const bof3::retail::MapLayout& map, const bof3::retail::MapCell& cell, u32 kind, ByteSpan executable,
            std::vector<u32>& descriptors, std::vector<MapQuad>& faces) {
     const u32 part = kind % kFenceDescriptorCount;
     const bool west = (part & 1u) != 0;
@@ -52,7 +52,7 @@ void fence(const content::retail::MapLayout& map, const content::retail::MapCell
 // consumes descriptors in floor, south, east order, advancing only for faces
 // that exist. Adjacent grid slots can share descriptors, so their spacing
 // cannot be used to count walls.
-std::vector<MapQuad> decode_map_geometry(const content::retail::MapLayout& map, ByteSpan executable,
+std::vector<MapQuad> decode_map_geometry(const bof3::retail::MapLayout& map, ByteSpan executable,
                                          std::vector<u32>& descriptors) {
     std::vector<MapQuad> faces;
     for (u32 z = 0; z < map.height; ++z) {

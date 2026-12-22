@@ -2,9 +2,9 @@
 #include <bof3/scenario_state.hpp>
 #include <bof3/types.hpp>
 #include <bof3/ui_art.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/platform/directory_mount.hpp>
 #include <engine/sim/host_bridge.hpp>
-#include <foundation/host/directory_mount.hpp>
-#include <foundation/io/vfs.hpp>
 
 #include "sys/dialogue/dialogue_pack.hpp"
 #include "sys/dialogue/dialogue_preview.hpp"
@@ -24,7 +24,7 @@
 namespace {
 
 using namespace bof3;
-using namespace engine::types;
+using namespace core;
 
 constexpr std::string_view kProbeStory = R"toml(
 version = 1
@@ -137,12 +137,12 @@ std::vector<std::byte> bytes_of(std::string_view text) {
     return bytes;
 }
 
-std::shared_ptr<const foundation::io::mount>
+std::shared_ptr<const io::mount>
 memory_mount(std::initializer_list<std::pair<std::string_view, std::string_view>> files) {
-    std::vector<foundation::io::named_bytes> entries;
+    std::vector<io::named_bytes> entries;
     entries.reserve(files.size());
     for (const auto& [path, text] : files) entries.push_back({std::string(path), bytes_of(text)});
-    auto made = foundation::io::make_memory_mount(std::move(entries));
+    auto made = io::make_memory_mount(std::move(entries));
     REQUIRE_MESSAGE(made.has_value(), "memory mount failed");
     return *made;
 }
@@ -151,13 +151,13 @@ std::filesystem::path preview_pack_path() {
     return std::filesystem::path{PACKS_DIR} / "dialogue_preview";
 }
 
-std::shared_ptr<const foundation::io::mount> preview_pack_mount() {
-    auto mounted = foundation::host::make_directory_mount(preview_pack_path());
+std::shared_ptr<const io::mount> preview_pack_mount() {
+    auto mounted = platform::make_directory_mount(preview_pack_path());
     REQUIRE_MESSAGE(mounted.has_value(), "dialogue preview pack directory mount failed");
     return *mounted;
 }
 
-engine::sim::InputSnapshot press(u32 key) noexcept {
+sim::InputSnapshot press(u32 key) noexcept {
     return {.pressed_mask = key};
 }
 
@@ -174,9 +174,8 @@ bool same_world(const WorldSnapshot& lhs, const WorldSnapshot& rhs) {
     return lhs.scenario == rhs.scenario && lhs.words == rhs.words;
 }
 
-bool has_label(const engine::sim::RenderFrameOutput& frame, std::string_view text) {
-    return std::ranges::any_of(frame.labels,
-                               [text](const engine::sim::RenderLabel& label) { return label.text == text; });
+bool has_label(const sim::RenderFrameOutput& frame, std::string_view text) {
+    return std::ranges::any_of(frame.labels, [text](const sim::RenderLabel& label) { return label.text == text; });
 }
 
 DialoguePackSelection selection(std::string pack_id, std::string locale = "en") {
@@ -287,7 +286,7 @@ TEST_CASE("Dialogue preview starts only on request, writes on input and reloads 
     CHECK_EQ(preview.pack_id(), kPreviewPackId);
     CHECK_EQ(preview.locale(), "en");
     CHECK(same_world(initial_world, snapshot(scenario, flags)));
-    CHECK_FALSE(preview.tick(press(engine::sim::HostInputConfirm)));
+    CHECK_FALSE(preview.tick(press(sim::HostInputConfirm)));
     CHECK(same_world(initial_world, snapshot(scenario, flags)));
 
     const auto wrong_pack = preview.request({.pack_id = "other.pack"});
@@ -305,14 +304,14 @@ TEST_CASE("Dialogue preview starts only on request, writes on input and reloads 
     CHECK_EQ(preview.frame().text, kEnArrival);
     CHECK(same_world(initial_world, snapshot(scenario, flags)));
 
-    engine::sim::RenderFrameOutput rendered;
+    sim::RenderFrameOutput rendered;
     preview.render(rendered, {}, 4.0f / 3.0f);
     CHECK(has_label(rendered, "Mira"));
     CHECK(has_label(rendered, "The campfire holds against the dark."));
 
     CHECK_FALSE(preview.tick({}));
     CHECK(same_world(initial_world, snapshot(scenario, flags)));
-    REQUIRE(preview.tick(press(engine::sim::HostInputConfirm)));
+    REQUIRE(preview.tick(press(sim::HostInputConfirm)));
     CHECK_EQ(preview.frame().node_id, "ask");
     CHECK_EQ(preview.frame().text, kEnAsk);
     REQUIRE_EQ(preview.frame().choices.size(), 2u);
@@ -320,7 +319,7 @@ TEST_CASE("Dialogue preview starts only on request, writes on input and reloads 
     CHECK_EQ(preview.frame().choices[0].state, DialogueChoiceState::Available);
     CHECK(same_world(initial_world, snapshot(scenario, flags)));
 
-    REQUIRE(preview.tick(press(engine::sim::HostInputConfirm)));
+    REQUIRE(preview.tick(press(sim::HostInputConfirm)));
     CHECK_EQ(preview.frame().node_id, "blessing");
     CHECK_EQ(preview.frame().text, kEnBlessing);
     CHECK_EQ(scenario.variables, std::vector<i32>{10, 22, 30});
@@ -340,8 +339,8 @@ TEST_CASE("Dialogue preview starts only on request, writes on input and reloads 
     preview.render(ja_frame, {}, 4.0f / 3.0f);
     CHECK(has_label(ja_frame, "ミラ"));
     CHECK(has_label(ja_frame, kJaBlessing));
-    std::vector<RenderImage> latin_art(std::to_underlying(UiArt::Latin) + 1u);
-    auto& latin = latin_art[std::to_underlying(UiArt::Latin)];
+    std::vector<RenderImage> latin_art(std::to_underlying(UIArt::Latin) + 1u);
+    auto& latin = latin_art[std::to_underlying(UIArt::Latin)];
     latin.width = 31u * 8u;
     latin.height = 3u * 12u;
     latin.rgba.assign(static_cast<usize>(latin.width) * latin.height * 4u, std::byte{0xFF});
@@ -376,7 +375,7 @@ TEST_CASE("Dialogue preview starts only on request, writes on input and reloads 
     CHECK_EQ(preview.frame().text, kJaBlessing);
     CHECK(same_world(after_choice, snapshot(scenario, flags)));
 
-    REQUIRE(preview.tick(press(engine::sim::HostInputCancel)));
+    REQUIRE(preview.tick(press(sim::HostInputCancel)));
     CHECK_FALSE(preview.presenting());
     CHECK(preview.status() != DialogueStatus::Empty);
     const auto restarted = preview.request({.pack_id = kPreviewPackId});
@@ -408,7 +407,7 @@ TEST_CASE("Dialogue preview installs prepared packs atomically and rejects incom
     CHECK(preview.loaded());
     CHECK_FALSE(preview.started());
     REQUIRE(preview.request({.pack_id = kPreviewPackId}).has_value());
-    REQUIRE(preview.tick(press(engine::sim::HostInputConfirm)));
+    REQUIRE(preview.tick(press(sim::HostInputConfirm)));
     CHECK_EQ(preview.cursor().node, "ask");
     const auto before = snapshot(scenario, flags);
 

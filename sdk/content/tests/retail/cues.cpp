@@ -1,11 +1,11 @@
 #include <content/retail/cues.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "entries.hpp"
 
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 using std::byte;
 
@@ -22,7 +22,7 @@ void synthetic() {
     reject([&] { encode_cues({{cue}}); });
     reject([&] { parse_cues(std::vector<byte>(128)); });
     reject([&] { parse_cues(std::span(bytes).first(3)); });
-    for (foundation::scalars::i32 pos : {0, 3}) {
+    for (core::i32 pos : {0, 3}) {
         auto bad = bytes;
         bad[pos] |= byte{128};
         reject([&] { parse_cues(bad); });

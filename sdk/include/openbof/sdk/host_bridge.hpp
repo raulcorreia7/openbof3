@@ -4,18 +4,18 @@
 
 #include <engine/sim/host_bridge.hpp>
 
-namespace openbof::sdk {
+namespace openbof {
 
-using engine::sim::AudioTrigger;
-using engine::sim::ContentPackage;
-using engine::sim::HostBridge;
-using engine::sim::HostInputBits;
-using engine::sim::InputSnapshot;
-using engine::sim::LoadContent;
-using engine::sim::RenderFrameOutput;
-using engine::sim::RenderImage;
-using engine::sim::RenderLabel;
-using engine::sim::RenderQuad2D;
-using engine::sim::RenderTriangle;
+using sim::AudioTrigger;
+using sim::ContentPackage;
+using sim::HostBridge;
+using sim::HostInputBits;
+using sim::InputSnapshot;
+using sim::LoadContent;
+using sim::RenderFrameOutput;
+using sim::RenderImage;
+using sim::RenderLabel;
+using sim::RenderQuad2D;
+using sim::RenderTriangle;
 
-} // namespace openbof::sdk
+} // namespace openbof

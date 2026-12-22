@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
-namespace content::retail {
+namespace bof3::retail {
 
 bool is_reserve(std::span<const std::byte> bytes) {
     return std::ranges::all_of(bytes, [](std::byte b) { return b == std::byte{}; });
@@ -18,4 +18,4 @@ std::vector<std::byte> encode_reserve(Reserve reserve) {
     return std::vector<std::byte>(reserve.size);
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

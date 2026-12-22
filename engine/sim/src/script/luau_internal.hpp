@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
 struct LuauHost::Impl {
     SimWorld& world;
@@ -41,7 +41,7 @@ struct LuauHost::Impl {
 
     struct SavedSystem {
         SimPhase phase = SimPhase::Sim;
-        StrId id{};
+        StrID id{};
         i32 priority = 0;
         SystemFn fn;
         int fn_ref = LUA_NOREF;
@@ -49,16 +49,16 @@ struct LuauHost::Impl {
 
     // One scheduler override layer per owner/system. Empty replacement inherits lower layers.
     struct SavedSystemOverride {
-        StrId id{};
+        StrID id{};
         SystemFn replacement;
         Opt<bool> enabled;
         int fn_ref = LUA_NOREF;
     };
 
     struct SavedRule {
-        StrId owner{};
-        StrId pipe_id{};
-        StrId rule_id{};
+        StrID owner{};
+        StrID pipe_id{};
+        StrID rule_id{};
         RuleStage stage = RuleStage::Resolve;
         i32 priority = 0;
         RulePipeline<LuauRuleContext>::RuleFn fn;
@@ -84,7 +84,7 @@ struct LuauHost::Impl {
         std::vector<SavedSystem> registered_systems;
         std::vector<SavedSystemOverride> system_overrides;
         std::vector<SavedRule> registered_rules;
-        std::vector<std::pair<StrId, int>> registered_events;
+        std::vector<std::pair<StrID, int>> registered_events;
         // Validation may longjmp through a Luau C function. Keep owned strings off its stack.
         LuauOption pending_option;
         std::vector<LuauOption> options;
@@ -99,7 +99,7 @@ struct LuauHost::Impl {
     };
 
     ankerl::unordered_dense::segmented_map<Str, ModRuntime, ModKeyHash, std::equal_to<>> mods;
-    ankerl::unordered_dense::map<StrId, std::vector<EventHandlerRef>> event_handlers;
+    ankerl::unordered_dense::map<StrID, std::vector<EventHandlerRef>> event_handlers;
     EventSubscription event_bridge;
     const LuauRuleContext* active_rule{};
     u64 next_system_order = 1;
@@ -119,7 +119,7 @@ struct LuauHost::Impl {
     void load_mod_save_from_world(StrView mod_id, ModRuntime& rt);
     bool persist_single_mod_save(StrView mod_id, ModRuntime& rt);
     u64 system_order_for(ModRuntime& rt) noexcept;
-    void add_event_handler(StrId event_id, EventHandlerRef handler);
+    void add_event_handler(StrID event_id, EventHandlerRef handler);
     void detach_mod_hooks(StrView mod_id, const ModRuntime& rt);
     void attach_mod_hooks(StrView mod_id, ModRuntime& rt);
     void connect_events();
@@ -153,4 +153,4 @@ void register_luau_ecs_bridge(lua_State* L, LuauHost::Impl* host);
 void register_luau_mod_bridge(lua_State* L, LuauHost::Impl* host);
 void register_luau_callbacks(lua_State* state, LuauHost::Impl* host);
 
-} // namespace engine::sim
+} // namespace sim

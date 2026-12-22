@@ -1,5 +1,5 @@
+#include <engine/base/paths/utf8.hpp>
 #include <engine/client/platform.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -10,12 +10,12 @@
   #include <SDL3/SDL.h>
 #endif
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
-using foundation::paths::path_from_utf8;
-using foundation::paths::path_to_utf8;
+using core::path_from_utf8;
+using core::path_to_utf8;
 
 #if defined(ENGINE_HAS_SDL3)
 void open_gamepad(std::vector<void*>& pads, SDL_JoystickID id) {
@@ -256,11 +256,11 @@ void HeadlessPlatform::shutdown() {
     closed_ = true;
 }
 
-SdlWindowPlatform::~SdlWindowPlatform() {
+SDLWindowPlatform::~SDLWindowPlatform() {
     shutdown();
 }
 
-bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
+bool SDLWindowPlatform::initialize(const WindowDesc& desc) {
 #if defined(ENGINE_HAS_SDL3)
     shutdown();
     // Each owner holds a subsystem reference until its own shutdown.
@@ -302,7 +302,7 @@ bool SdlWindowPlatform::initialize(const WindowDesc& desc) {
 #endif
 }
 
-void SdlWindowPlatform::wait_event_timeout_ms(i32 timeout_ms) {
+void SDLWindowPlatform::wait_event_timeout_ms(i32 timeout_ms) {
 #if defined(ENGINE_HAS_SDL3)
     // A null destination waits without removing the oldest input event.
     (void)SDL_WaitEventTimeout(nullptr, std::max<i32>(0, timeout_ms));
@@ -312,7 +312,7 @@ void SdlWindowPlatform::wait_event_timeout_ms(i32 timeout_ms) {
 #endif
 }
 
-void SdlWindowPlatform::poll_events() {
+void SDLWindowPlatform::poll_events() {
 #if defined(ENGINE_HAS_SDL3)
     pressed_mask_ = InputKeyNone;
     last_pressed_scancode_ = 0u;
@@ -334,7 +334,7 @@ void SdlWindowPlatform::poll_events() {
 #endif
 }
 
-void SdlWindowPlatform::set_text_input_enabled(bool enabled) noexcept {
+void SDLWindowPlatform::set_text_input_enabled(bool enabled) noexcept {
     text_input_enabled_ = enabled;
     if (!enabled) text_input_buffer_.clear();
 #if defined(ENGINE_HAS_SDL3)
@@ -348,19 +348,19 @@ void SdlWindowPlatform::set_text_input_enabled(bool enabled) noexcept {
 #endif
 }
 
-Str SdlWindowPlatform::take_text_input() {
+Str SDLWindowPlatform::take_text_input() {
     Str out;
     out.swap(text_input_buffer_);
     return out;
 }
 
-std::vector<u32> SdlWindowPlatform::drain_pressed_scancodes() {
+std::vector<u32> SDLWindowPlatform::drain_pressed_scancodes() {
     std::vector<u32> out;
     out.swap(pressed_scancodes_);
     return out;
 }
 
-void SdlWindowPlatform::rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
+void SDLWindowPlatform::rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
 #if defined(ENGINE_HAS_SDL3)
     if (duration_ms == 0u || gamepads_.empty()) return;
     const auto low = static_cast<u16>(std::clamp(low_frequency, 0.0f, 1.0f) * 65535.0f);
@@ -375,7 +375,7 @@ void SdlWindowPlatform::rumble(f32 low_frequency, f32 high_frequency, u32 durati
 #endif
 }
 
-void SdlWindowPlatform::shutdown() {
+void SDLWindowPlatform::shutdown() {
 #if defined(ENGINE_HAS_SDL3)
     for (auto* pad : gamepads_) SDL_CloseGamepad(static_cast<SDL_Gamepad*>(pad));
     gamepads_.clear();
@@ -402,9 +402,9 @@ void SdlWindowPlatform::shutdown() {
     pressed_scancodes_.clear();
 }
 
-bool SdlWindowPlatform::is_key_down(u32 scancode) const noexcept {
+bool SDLWindowPlatform::is_key_down(u32 scancode) const noexcept {
     if (scancode >= key_down_.size()) return false;
     return key_down_[scancode] != 0u;
 }
 
-} // namespace engine::client
+} // namespace client

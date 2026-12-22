@@ -1,4 +1,4 @@
-#include <engine/core/profile.hpp>
+#include <engine/base/profile.hpp>
 #include <engine/slang/shader_compiler.hpp>
 
 #include "renderer/internal.hpp"
@@ -12,7 +12,7 @@
 #include <tuple>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
 using namespace detail;
 
@@ -224,7 +224,7 @@ usize Renderer::quad_capacity() noexcept {
 
 bool Renderer::open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir,
                     core::JobSystem* jobs) {
-    if (impl_ || Device::backend() != RhiBackendKind::SdlGpu) return false;
+    if (impl_ || Device::backend() != RHIBackendKind::SDLGPU) return false;
     auto state = std::make_unique<Impl>();
     auto& device = state->device;
     if (!device.is_ready() || !state->atlas.load(font_path)) return false;
@@ -307,4 +307,4 @@ bool Renderer::draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, 
     return state.render(cmd, target, {width, height}, frame.clear_color);
 }
 
-} // namespace engine::client
+} // namespace client

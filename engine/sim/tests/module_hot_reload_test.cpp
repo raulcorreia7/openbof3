@@ -11,8 +11,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core;
+using namespace sim;
+using namespace core;
 using namespace test_contract;
 
 struct LogCapture {
@@ -35,7 +35,7 @@ TEST_CASE("module_hot_reload: flat_c_abi_state_handover_pod_events_and_rollback"
     set_structured_log_sink(&capture_mod_logs, &logs);
 
     SimWorld world;
-    RngHub rng{0x12345678ULL};
+    RNGHub rng{0x12345678ULL};
     GameHost host{world, nullptr, nullptr, nullptr, &rng};
 
     std::vector<u64> generations;

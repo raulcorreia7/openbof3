@@ -8,7 +8,7 @@
 
 #include <filesystem>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -75,4 +75,4 @@ Expected<Str, Str> default_crash_dir(StrView org, StrView app) {
 #endif
 }
 
-} // namespace engine::client
+} // namespace client

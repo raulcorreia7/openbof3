@@ -1,8 +1,8 @@
 #pragma once
 
-#include <engine/core/jobs.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/event_queue.hpp>
 
 #include <array>
@@ -12,10 +12,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::StrId;
+using namespace core;
+using core::StrID;
 
 enum class SimPhase : u8 {
     PreSim = 0,
@@ -37,29 +37,29 @@ public:
     PhaseScheduler(const PhaseScheduler&) = delete;
     PhaseScheduler& operator=(const PhaseScheduler&) = delete;
 
-    void register_system(SimPhase phase, StrId id, SystemFn fn, i32 priority = 0);
-    [[nodiscard]] bool has_system(StrId id) const noexcept;
+    void register_system(SimPhase phase, StrID id, SystemFn fn, i32 priority = 0);
+    [[nodiscard]] bool has_system(StrID id) const noexcept;
     // Registers a new system and fails if the id already exists in any phase.
-    bool try_register_system(SimPhase phase, StrId id, SystemFn fn, i32 priority = 0);
+    bool try_register_system(SimPhase phase, StrID id, SystemFn fn, i32 priority = 0);
     // Detaches the active system; its override layers stay dormant keyed by id and
     // reattach when a system with that id is registered again.
-    bool unregister_system(StrId id);
-    bool disable_system(StrId id);
-    bool enable_system(StrId id);
-    bool replace_system(StrId id, SystemFn replacement);
-    bool wrap_system(StrId id, WrapSystemFn wrapper);
+    bool unregister_system(StrID id);
+    bool disable_system(StrID id);
+    bool enable_system(StrID id);
+    bool replace_system(StrID id, SystemFn replacement);
+    bool wrap_system(StrID id, WrapSystemFn wrapper);
     // Updates the priority of an active system and marks its phase for re-sorting.
-    bool set_priority(StrId id, i32 priority);
+    bool set_priority(StrID id, i32 priority);
 
     // Function and enabled state inherit independently. Highest (order, owner) wins.
-    bool set_override(StrId id, StrId owner, u64 order, SystemFn replacement, Opt<bool> enabled);
+    bool set_override(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled);
     // Rollback can restore an override before the owner of the base system is reloaded.
-    bool restore_override(StrId id, StrId owner, u64 order, SystemFn replacement, Opt<bool> enabled);
-    bool remove_override(StrId id, StrId owner);
+    bool restore_override(StrID id, StrID owner, u64 order, SystemFn replacement, Opt<bool> enabled);
+    bool remove_override(StrID id, StrID owner);
 
     // Teardown during a callback disables the target now and destroys its callable after the tick.
-    void retire_system(StrId id) noexcept;
-    void retire_override(StrId id, StrId owner) noexcept;
+    void retire_system(StrID id) noexcept;
+    void retire_override(StrID id, StrID owner) noexcept;
     [[nodiscard]] bool dispatching() const noexcept { return ticking_; }
 
     void tick(entt::registry& registry, f64 dt, EventQueue* events = nullptr);
@@ -73,14 +73,14 @@ public:
 
 private:
     struct OverrideLayer {
-        StrId owner;
+        StrID owner;
         u64 order;
         SystemFn replacement;
         Opt<bool> enabled;
     };
 
     struct SystemEntry {
-        StrId id;
+        StrID id;
         i32 priority;
         SystemFn fn;
         const SystemFn* replacement{};
@@ -89,13 +89,13 @@ private:
     };
 
     struct OverrideSet {
-        StrId id;
+        StrID id;
         std::vector<OverrideLayer> layers;
     };
-    [[nodiscard]] SystemEntry* find_system(StrId id) noexcept;
-    bool install(SimPhase phase, StrId id, SystemFn fn, i32 priority, bool update);
-    bool set_enabled(StrId id, bool enabled);
-    bool apply_override(StrId id, OverrideLayer layer, bool restore);
+    [[nodiscard]] SystemEntry* find_system(StrID id) noexcept;
+    bool install(SimPhase phase, StrID id, SystemFn fn, i32 priority, bool update);
+    bool set_enabled(StrID id, bool enabled);
+    bool apply_override(StrID id, OverrideLayer layer, bool restore);
     void resolve(SystemEntry& entry) noexcept;
     void finish_tick() noexcept;
 
@@ -108,4 +108,4 @@ private:
     bool retired_{};
 };
 
-} // namespace engine::sim
+} // namespace sim

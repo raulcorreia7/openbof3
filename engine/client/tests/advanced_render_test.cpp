@@ -1,5 +1,5 @@
+#include <engine/base/dynlib.hpp>
 #include <engine/client/advanced_render.hpp>
-#include <engine/core/dynlib.hpp>
 
 #include <array>
 #include <chrono>
@@ -13,8 +13,8 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core::literals;
+using namespace client;
+using namespace core::literals;
 
 TEST_CASE("advanced_render: hd2d_sprite_material_shading") {
     Hd2dSpriteMaterial mat{};
@@ -105,7 +105,7 @@ TEST_CASE("advanced_render: clustered_forward_plus_128_lights_and_radiance_casca
 }
 
 TEST_CASE("advanced_render: hardware_rtx_ray_queries_live_toggle_no_restart") {
-    engine::rhi::Device device;
+    rhi::Device device;
     device.set_ray_query_support(true);
     REQUIRE(device.supports_ray_queries());
 
@@ -125,13 +125,13 @@ TEST_CASE("advanced_render: hardware_rtx_ray_queries_live_toggle_no_restart") {
     // Live toggle on the SAME rhi::Device (zero restart!) updates FrameGraph pass structure & frame_hash
     AdvancedHd2dScene scene{};
     scene.light_count = 144u;
-    scene.light_cull_pso = device.create_pipeline(engine::rhi::PipelineDesc{"cull"_id, 1u, "cull"});
-    scene.radiance_cascades_pso = device.create_pipeline(engine::rhi::PipelineDesc{"rc"_id, 2u, "rc"});
-    scene.rtx_rayquery_pso = device.create_pipeline(engine::rhi::PipelineDesc{"rtx"_id, 3u, "rtx"});
-    scene.base_scene.agx_pipeline = device.create_pipeline(engine::rhi::PipelineDesc{"agx"_id, 4u, "agx"});
+    scene.light_cull_pso = device.create_pipeline(rhi::PipelineDesc{"cull"_id, 1u, "cull"});
+    scene.radiance_cascades_pso = device.create_pipeline(rhi::PipelineDesc{"rc"_id, 2u, "rc"});
+    scene.rtx_rayquery_pso = device.create_pipeline(rhi::PipelineDesc{"rtx"_id, 3u, "rtx"});
+    scene.base_scene.agx_pipeline = device.create_pipeline(rhi::PipelineDesc{"agx"_id, 4u, "agx"});
 
     ModPostPassRegistry mods;
-    engine::slang::ShaderCache cache;
+    slang::ShaderCache cache;
 
     FrameGraph fg_rc;
     scene.gi_tier = GiTier::RadianceCascades;
@@ -155,12 +155,12 @@ TEST_CASE("advanced_render: hardware_rtx_ray_queries_live_toggle_no_restart") {
 }
 
 TEST_CASE("advanced_render: mod_injectable_slang_post_passes_and_hot_reload_under_100ms") {
-    engine::rhi::Device device;
+    rhi::Device device;
     AdvancedHd2dScene scene{};
     scene.light_count = 128u;
-    scene.light_cull_pso = device.create_pipeline(engine::rhi::PipelineDesc{"cull"_id, 11u, "cull"});
-    scene.radiance_cascades_pso = device.create_pipeline(engine::rhi::PipelineDesc{"rc"_id, 12u, "rc"});
-    scene.base_scene.agx_pipeline = device.create_pipeline(engine::rhi::PipelineDesc{"agx"_id, 13u, "agx"});
+    scene.light_cull_pso = device.create_pipeline(rhi::PipelineDesc{"cull"_id, 11u, "cull"});
+    scene.radiance_cascades_pso = device.create_pipeline(rhi::PipelineDesc{"rc"_id, 12u, "rc"});
+    scene.base_scene.agx_pipeline = device.create_pipeline(rhi::PipelineDesc{"agx"_id, 13u, "agx"});
 
     ModPostPassRegistry mods;
     mods.register_pass(ModPostPassDesc{"mod.crt"_id, 20, "mods/crt.slang", "float4 ps_main() { return 1; }", true, {}});
@@ -172,7 +172,7 @@ TEST_CASE("advanced_render: mod_injectable_slang_post_passes_and_hot_reload_unde
     CHECK(ordered[0]->id == "mod.bloom"_id);
     CHECK(ordered[1]->id == "mod.crt"_id);
 
-    engine::slang::ShaderCache cache;
+    slang::ShaderCache cache;
     FrameGraph fg1;
     const auto injected1 = build_advanced_hd2d_pipeline(fg1, device, scene, mods, cache);
     REQUIRE(injected1.has_value());
@@ -201,7 +201,7 @@ TEST_CASE("advanced_render: mod_injectable_slang_post_passes_and_hot_reload_unde
 }
 
 TEST_CASE("advanced_render: shader_cache_compiles_real_glsl450_to_spirv_and_rejects_dxil") {
-    const auto cache_dir = engine::core::create_private_temp_dir("engine_spv_cache_");
+    const auto cache_dir = core::create_private_temp_dir("engine_spv_cache_");
     REQUIRE(cache_dir.has_value());
 
     const Str vs_glsl = R"(#version 450
@@ -221,22 +221,14 @@ void main() {
 }
 )";
 
-    const engine::slang::ShaderCompileRequest vs_req{"test.tri.vs"_id,
-                                                     "shaders/tri.vert",
-                                                     vs_glsl,
-                                                     "main",
-                                                     engine::slang::ShaderTarget::SpirV,
-                                                     engine::slang::ShaderStage::Vertex};
-    const engine::slang::ShaderCompileRequest fs_req{"test.tri.fs"_id,
-                                                     "shaders/tri.frag",
-                                                     fs_glsl,
-                                                     "main",
-                                                     engine::slang::ShaderTarget::SpirV,
-                                                     engine::slang::ShaderStage::Fragment};
+    const slang::ShaderCompileRequest vs_req{"test.tri.vs"_id, "shaders/tri.vert",         vs_glsl,
+                                             "main",           slang::ShaderTarget::SpirV, slang::ShaderStage::Vertex};
+    const slang::ShaderCompileRequest fs_req{"test.tri.fs"_id,           "shaders/tri.frag",          fs_glsl, "main",
+                                             slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment};
 
     // Cold compile via shaderc
     const auto t_cold0 = std::chrono::steady_clock::now();
-    engine::slang::ShaderCache cache(*cache_dir);
+    slang::ShaderCache cache(*cache_dir);
     const auto vs_res = cache.compile_or_load(vs_req);
     const auto fs_res = cache.compile_or_load(fs_req);
     const auto t_cold1 = std::chrono::steady_clock::now();
@@ -287,7 +279,7 @@ void main() {
     }
 
     // Disk .pso cache hit across fresh ShaderCache instance
-    engine::slang::ShaderCache cold_reopen(*cache_dir);
+    slang::ShaderCache cold_reopen(*cache_dir);
     const auto t_hit0 = std::chrono::steady_clock::now();
     const auto vs_hit = cold_reopen.compile_or_load(vs_req);
     const auto fs_hit = cold_reopen.compile_or_load(fs_req);
@@ -301,20 +293,16 @@ void main() {
     CHECK(fs_hit->ir_blob == fs_res->ir_blob);
 
     // Invalid GLSL returns diagnostics
-    const engine::slang::ShaderCompileRequest bad_req{"test.bad"_id,
-                                                      "shaders/bad.frag",
-                                                      "#version 450\nvoid main() { syntax_error_here }\n",
-                                                      "main",
-                                                      engine::slang::ShaderTarget::SpirV,
-                                                      engine::slang::ShaderStage::Fragment};
+    const slang::ShaderCompileRequest bad_req{
+        "test.bad"_id, "shaders/bad.frag",         "#version 450\nvoid main() { syntax_error_here }\n",
+        "main",        slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment};
     const auto bad_res = cache.compile_or_load(bad_req);
     CHECK(!bad_res.has_value());
     CHECK(!bad_res.error().empty());
 
     // Dxil remains honestly unimplemented
-    const engine::slang::ShaderCompileRequest dxil_req{"test.dxil"_id, "mods/test.slang",
-                                                       "float4 ps_main() { return 1; }", "ps_main",
-                                                       engine::slang::ShaderTarget::Dxil};
+    const slang::ShaderCompileRequest dxil_req{"test.dxil"_id, "mods/test.slang", "float4 ps_main() { return 1; }",
+                                               "ps_main", slang::ShaderTarget::Dxil};
     const auto dxil_res = cache.compile_or_load(dxil_req);
     CHECK(!dxil_res.has_value());
 

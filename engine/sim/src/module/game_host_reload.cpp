@@ -4,7 +4,7 @@
 
 #include <cstring>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -102,7 +102,7 @@ std::vector<GameHost::SchemaBuffer> GameHost::quiesce_and_snapshot(bool is_reloa
     instance_.reset();
 
     // 3. Unregister all legacy game-owned systems from PhaseScheduler.
-    for (const StrId sys_id : registered_systems_) {
+    for (const StrID sys_id : registered_systems_) {
         (void)world_.scheduler().unregister_system(sys_id);
     }
     registered_systems_.clear();
@@ -215,4 +215,4 @@ bool GameHost::poll_hot_reload() {
     return false;
 }
 
-} // namespace engine::sim
+} // namespace sim

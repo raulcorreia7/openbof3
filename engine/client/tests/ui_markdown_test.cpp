@@ -1,12 +1,12 @@
+#include <engine/base/arena.hpp>
 #include <engine/client/ui_markdown.hpp>
-#include <engine/core/arena.hpp>
 
 #include <algorithm>
 #include <doctest/doctest.h>
 
 namespace {
 
-using namespace engine::client;
+using namespace client;
 
 TEST_CASE("ui_markdown_test: parses_commonmark_and_gfm_blocks") {
     constexpr StrView kDoc = R"(# Title
@@ -105,7 +105,7 @@ TEST_CASE("ui_markdown_test: rejects_oversized_input") {
 
 TEST_CASE("ui_markdown_test: layout_cache_hit_and_invalidation") {
     constexpr StrView kMd = "# Heading\n\nWord wrap test across a narrow viewport width.\n";
-    UiMarkdownLayoutCache cache;
+    UIMarkdownLayoutCache cache;
     MarkdownTheme theme{};
 
     usize measure_calls = 0u;
@@ -141,13 +141,13 @@ TEST_CASE("ui_markdown_test: layout_cache_hit_and_invalidation") {
 
 TEST_CASE("ui_markdown_test: render_to_frame_and_draw_list_scroll_clipping") {
     constexpr StrView kMd = "# Top\n\n```txt\nline1\nline2\n```\n\n---\n\n~~crossed~~\n";
-    UiMarkdownLayoutCache cache;
+    UIMarkdownLayoutCache cache;
     const MarkdownLayout& layout = cache.get_or_build(kMd, 300.0f);
     CHECK(!layout.quads.empty());
     CHECK(!layout.labels.empty());
 
-    engine::sim::RenderFrameOutput frame{};
-    const UiRect viewport{10.0f, 20.0f, 320.0f, 200.0f};
+    sim::RenderFrameOutput frame{};
+    const UIRect viewport{10.0f, 20.0f, 320.0f, 200.0f};
     render_markdown_to_frame(frame, layout, viewport, 640u, 480u, 10u, 0.0f);
     CHECK(!frame.quads.empty());
     CHECK(!frame.labels.empty());
@@ -160,13 +160,13 @@ TEST_CASE("ui_markdown_test: render_to_frame_and_draw_list_scroll_clipping") {
     }
 
     // Scrolling far past the document clips all items away.
-    engine::sim::RenderFrameOutput scrolled{};
+    sim::RenderFrameOutput scrolled{};
     render_markdown_to_frame(scrolled, layout, viewport, 640u, 480u, 10u, 5000.0f);
     CHECK(scrolled.quads.empty());
     CHECK(scrolled.labels.empty());
 
-    engine::core::VirtualArena arena(engine::core::VirtualArenaConfig{.reserve_bytes = usize{64} * 1024u});
-    ArenaUiDrawList draw_list(arena);
+    core::VirtualArena arena(core::VirtualArenaConfig{.reserve_bytes = usize{64} * 1024u});
+    ArenaUIDrawList draw_list(arena);
     const usize pushed = render_markdown_to_draw_list(draw_list, layout, viewport, 20u, 0.0f);
     CHECK(pushed == layout.quads.size());
     CHECK(draw_list.count() == pushed);

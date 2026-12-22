@@ -3,7 +3,7 @@
 #include <content/retail/addresses.hpp>
 #include <content/retail/area.hpp>
 #include <content/retail/emi.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "../src/field_exits.hpp"
 #include "../src/field_placement.hpp"
@@ -24,11 +24,11 @@ namespace {
 
 using namespace bof3;
 using namespace bof3::legacy;
-using namespace content::retail;
+using namespace bof3::retail;
 
-using foundation::base::load_le;
-using foundation::base::read_le;
-using foundation::base::store_le;
+using core::load_le;
+using core::read_le;
+using core::store_le;
 
 using Bytes = std::vector<byte>;
 

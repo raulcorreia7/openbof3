@@ -2,23 +2,23 @@
 
 // Scriptable Flexbox UI layout engine (4:3 to 32:9 responsive),
 // 13-language HarfBuzz + FreeType2 complex shaping + MSDF/SDF glyph metrics + bitmap PNG font support,
-// SDL_Gamepad input seam, and DebugHudRegistry.
+// SDL_Gamepad input seam, and DebugHUDRegistry.
 
-#include <engine/core/arena.hpp>
-#include <engine/core/menu_edit.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/arena.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/menu_edit.hpp>
+#include <engine/base/strings.hpp>
 
 #include <functional>
 #include <memory>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrId;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrID;
+using core::StrView;
 
 enum class FlexDirection : u8 {
     Row = 0,
@@ -39,14 +39,14 @@ enum class FlexAlign : u8 {
     Stretch,
 };
 
-struct UiRect {
+struct UIRect {
     f32 x = 0.0f;
     f32 y = 0.0f;
     f32 w = 0.0f;
     f32 h = 0.0f;
 };
 
-struct UiStyle {
+struct UIStyle {
     FlexDirection direction = FlexDirection::Row;
     FlexJustify justify = FlexJustify::Start;
     FlexAlign align = FlexAlign::Stretch;
@@ -63,15 +63,15 @@ struct UiStyle {
     f32 aspect_ratio = 0.0f; // width / height when > 0
 };
 
-struct UiNode {
-    StrId id{};
-    UiStyle style{};
-    UiRect computed{};
-    std::vector<UiNode> children;
+struct UINode {
+    StrID id{};
+    UIStyle style{};
+    UIRect computed{};
+    std::vector<UINode> children;
 };
 
 // Computes Flexbox layout for the tree rooted at `root` within [0, viewport_w] x [0, viewport_h].
-void compute_flexbox_layout(UiNode& root, f32 viewport_w, f32 viewport_h);
+void compute_flexbox_layout(UINode& root, f32 viewport_w, f32 viewport_h);
 
 // --- Complex Text Shaping (HarfBuzz + FreeType2 + MSDF/SDF metrics + Bitmap PNG font descriptor) ---
 
@@ -94,7 +94,7 @@ struct ShapedRun {
 };
 
 struct BitmapFontDesc {
-    StrId font_id{};
+    StrID font_id{};
     Str png_asset_path;
     u32 cell_width = 8;
     u32 cell_height = 16;
@@ -129,23 +129,23 @@ private:
 
 // --- Debug HUD Panel Registry (Dear ImGui-compatible diagnostic seam) ---
 
-struct DebugHudContext {
+struct DebugHUDContext {
     std::vector<Str> lines;
     void text(StrView line) { lines.emplace_back(line); }
 };
 
-class DebugHudRegistry {
+class DebugHUDRegistry {
 public:
-    using PanelFn = std::function<void(DebugHudContext&)>;
+    using PanelFn = std::function<void(DebugHUDContext&)>;
 
-    void register_panel(StrId id, Str title, PanelFn fn);
-    bool unregister_panel(StrId id);
-    void render_all(DebugHudContext& ctx) const;
+    void register_panel(StrID id, Str title, PanelFn fn);
+    bool unregister_panel(StrID id);
+    void render_all(DebugHUDContext& ctx) const;
     [[nodiscard]] usize panel_count() const noexcept { return panels_.size(); }
 
 private:
     struct Panel {
-        StrId id{};
+        StrID id{};
         Str title;
         PanelFn fn;
     };
@@ -165,15 +165,15 @@ struct GamepadState {
 
 // --- Explicit Select-to-Edit UI Interaction Model ---
 
-using UiEditMode = engine::core::MenuEditMode;
-using UiOptionRow = engine::core::MenuOptionRow;
-using UiCommitEvent = engine::core::MenuCommitEvent;
-using UiSelectToEditController = engine::core::SelectToEditController;
+using UIEditMode = core::MenuEditMode;
+using UIOptionRow = core::MenuOptionRow;
+using UICommitEvent = core::MenuCommitEvent;
+using UISelectToEditController = core::SelectToEditController;
 
 // --- Zero-Heap Per-Frame Arena UI Draw List ---
 
-struct UiDrawQuad {
-    UiRect rect{};
+struct UIDrawQuad {
+    UIRect rect{};
     Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
     u32 layer = 0u;
     u32 texture_slot = 0u;
@@ -181,9 +181,9 @@ struct UiDrawQuad {
     Vec2 uv_max{1.0f, 1.0f};
 };
 
-class ArenaUiDrawList {
+class ArenaUIDrawList {
 public:
-    explicit ArenaUiDrawList(engine::core::VirtualArena& arena, usize max_quads = 4096u) noexcept
+    explicit ArenaUIDrawList(core::VirtualArena& arena, usize max_quads = 4096u) noexcept
         : arena_(&arena), max_quads_(max_quads) {}
 
     void reset() noexcept {
@@ -192,14 +192,14 @@ public:
         capacity_ = 0u;
     }
 
-    bool push_quad(const UiDrawQuad& quad) noexcept {
+    bool push_quad(const UIDrawQuad& quad) noexcept {
         if (count_ >= max_quads_) return false;
         if (count_ == capacity_) {
             const usize next_cap =
                 capacity_ == 0u ? std::min<usize>(256u, max_quads_) : std::min<usize>(capacity_ * 2u, max_quads_);
-            auto* next_buf = arena_->alloc<UiDrawQuad>(next_cap);
+            auto* next_buf = arena_->alloc<UIDrawQuad>(next_cap);
             if (next_buf == nullptr) return false;
-            if (count_ > 0u) std::memcpy(next_buf, data_, count_ * sizeof(UiDrawQuad));
+            if (count_ > 0u) std::memcpy(next_buf, data_, count_ * sizeof(UIDrawQuad));
             data_ = next_buf;
             capacity_ = next_cap;
         }
@@ -207,16 +207,16 @@ public:
         return true;
     }
 
-    [[nodiscard]] Span<const UiDrawQuad> quads() const noexcept { return Span<const UiDrawQuad>{data_, count_}; }
+    [[nodiscard]] Span<const UIDrawQuad> quads() const noexcept { return Span<const UIDrawQuad>{data_, count_}; }
     [[nodiscard]] usize count() const noexcept { return count_; }
     [[nodiscard]] bool empty() const noexcept { return count_ == 0u; }
 
 private:
-    engine::core::VirtualArena* arena_ = nullptr;
-    UiDrawQuad* data_ = nullptr;
+    core::VirtualArena* arena_ = nullptr;
+    UIDrawQuad* data_ = nullptr;
     usize count_ = 0u;
     usize capacity_ = 0u;
     usize max_quads_ = 4096u;
 };
 
-} // namespace engine::client
+} // namespace client

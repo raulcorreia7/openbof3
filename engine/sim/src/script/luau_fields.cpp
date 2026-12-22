@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace engine::sim {
+namespace sim {
 namespace {
 
 struct FieldType {
@@ -20,7 +20,7 @@ constexpr FieldType types[]{
     {"u64", FieldKind::U64, sizeof(u64)},
     {"f32", FieldKind::F32, sizeof(f32)},
     {"f64", FieldKind::F64, sizeof(f64)},
-    {"strid", FieldKind::StrId, sizeof(u64)},
+    {"strid", FieldKind::StrID, sizeof(u64)},
     {"entity", FieldKind::Entity, sizeof(EntityIntegral)},
     {"vec3", FieldKind::Vec3, sizeof(Vec3)},
 };
@@ -49,14 +49,14 @@ usize validate_fields(lua_State* state) {
 
 SchemaDesc build_schema(lua_State* state, StrView name, usize count) {
     SchemaDesc schema{};
-    schema.type_id = StrId{name};
+    schema.type_id = StrID{name};
     schema.name = name;
     schema.align = 8;
     schema.fields.reserve(count);
     for (int i = 0; (i = lua_rawiter(state, 2, i)) >= 0;) {
         const auto key = text(state, -2);
         const auto& type = *field_type(text(state, -1));
-        schema.fields.push_back({Str{key}, StrId{key}, 0, type.size, type.kind});
+        schema.fields.push_back({Str{key}, StrID{key}, 0, type.size, type.kind});
         lua_pop(state, 2);
     }
     // Table traversal order must not affect layout or snapshot hashes.
@@ -94,8 +94,8 @@ bool write_field(lua_State* state, FieldKind kind, MutByteSpan bytes) {
     case FieldKind::U32:
         return write_number<u32>(state, bytes);
     case FieldKind::U64:
-    case FieldKind::StrId:
-    case FieldKind::TextId:
+    case FieldKind::StrID:
+    case FieldKind::TextID:
         return write_number<u64>(state, bytes);
     case FieldKind::F32:
         return write_number<f32>(state, bytes);
@@ -133,8 +133,8 @@ void push_field(lua_State* state, FieldKind kind, ByteSpan bytes) {
         lua_pushnumber(state, read_value<u32>(bytes));
         break;
     case FieldKind::U64:
-    case FieldKind::StrId:
-    case FieldKind::TextId:
+    case FieldKind::StrID:
+    case FieldKind::TextID:
         lua_pushnumber(state, static_cast<f64>(read_value<u64>(bytes)));
         break;
     case FieldKind::F32:
@@ -173,7 +173,7 @@ bool apply_patch(lua_State* state, const DynamicPodStorage::Layout& layout, MutB
     return true;
 }
 
-bool set_component(lua_State* state, LuauHost::Impl& host, entt::entity entity, StrId id) {
+bool set_component(lua_State* state, LuauHost::Impl& host, entt::entity entity, StrID id) {
     if (!host.valid(entity)) return false;
     auto& storage = host.storage();
     const auto* layout = storage.layout(id);
@@ -199,7 +199,7 @@ int ecs_define_component(lua_State* state) {
     const auto name = checked_name(state, 1);
     luaL_checktype(state, 2, LUA_TTABLE);
     const auto count = validate_fields(state);
-    const StrId id{name};
+    const StrID id{name};
     if (host.storage().schema(id) || host.world.reflection().find(id)) {
         lua_pushboolean(state, 0);
         return 1;
@@ -219,7 +219,7 @@ int ecs_define_component(lua_State* state) {
 
 int ecs_set_component(lua_State* state) {
     const auto entity = check_entity(state, 1);
-    const StrId id{checked_name(state, 2)};
+    const StrID id{checked_name(state, 2)};
     luaL_checktype(state, 3, LUA_TTABLE);
     lua_pushboolean(state, set_component(state, *get_host(state), entity, id));
     return 1;
@@ -228,7 +228,7 @@ int ecs_set_component(lua_State* state) {
 int ecs_get_component(lua_State* state) {
     auto& host = *get_host(state);
     const auto entity = check_entity(state, 1);
-    const StrId id{checked_name(state, 2)};
+    const StrID id{checked_name(state, 2)};
     const auto* ptr = host.valid(entity) ? host.storage().get(id, entity) : nullptr;
     if (!ptr) {
         lua_pushnil(state);
@@ -244,4 +244,4 @@ int ecs_get_component(lua_State* state) {
     return 1;
 }
 
-} // namespace engine::sim
+} // namespace sim

@@ -1,5 +1,5 @@
 #pragma once
-#include <engine/core/rng.hpp>
+#include <engine/base/rng.hpp>
 
 #include <source_location>
 #include <stdexcept>
@@ -7,7 +7,7 @@
 #include <string_view>
 
 namespace properties {
-using Random = engine::core::Xoshiro256PlusPlus;
+using Random = core::Xoshiro256PlusPlus;
 
 inline void check(bool passed, std::string_view property,
                   std::source_location where = std::source_location::current()) {

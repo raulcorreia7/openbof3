@@ -1,4 +1,4 @@
-#include <engine/core/strings.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/anim.hpp>
 #include <engine/sim/nav.hpp>
 
@@ -8,14 +8,14 @@
 
 namespace {
 
-using namespace engine::types;
+using namespace core;
 
 TEST_CASE("nav_anim_test: configured navigation backend builds a mesh and finds a path") {
-    engine::nav::NavMesh nav;
+    nav::NavMesh nav;
 #ifdef ENGINE_HAS_RECAST
-    CHECK(engine::core::StrView(engine::nav::NavMesh::backend_name()) == "recast+detour");
+    CHECK(core::StrView(nav::NavMesh::backend_name()) == "recast+detour");
 #else
-    CHECK(engine::core::StrView(engine::nav::NavMesh::backend_name()) == "fallback");
+    CHECK(core::StrView(nav::NavMesh::backend_name()) == "fallback");
 #endif
     CHECK_FALSE(nav.valid());
     CHECK_FALSE(nav.find_path({}, {}).found);
@@ -44,7 +44,7 @@ TEST_CASE("nav_anim_test: configured navigation backend builds a mesh and finds 
 }
 
 TEST_CASE("nav_anim_test: skeletal_animation_sample_blend_and_hierarchy") {
-    engine::anim::SkeletonDesc skel;
+    anim::SkeletonDesc skel;
     skel.joint_names = {"root", "child"};
     skel.parent_indices = {-1, 0};
     skel.rest_pose = {
@@ -52,10 +52,10 @@ TEST_CASE("nav_anim_test: skeletal_animation_sample_blend_and_hierarchy") {
         {{0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
     };
 
-    engine::anim::AnimClip clip;
+    anim::AnimClip clip;
     clip.name = "walk";
     clip.duration = 1.0f;
-    engine::anim::KeyframeTrack root_track{};
+    anim::KeyframeTrack root_track{};
     root_track.joint_index = 0;
     root_track.times = {0.0f, 1.0f};
     root_track.values = {
@@ -64,19 +64,19 @@ TEST_CASE("nav_anim_test: skeletal_animation_sample_blend_and_hierarchy") {
     };
     clip.tracks.push_back(std::move(root_track));
 
-    engine::anim::PoseBuffer pose_mid{};
-    engine::anim::sample_clip(skel, clip, 0.5f, true, pose_mid);
+    anim::PoseBuffer pose_mid{};
+    anim::sample_clip(skel, clip, 0.5f, true, pose_mid);
     REQUIRE(pose_mid.local_transforms.size() == 2u);
     CHECK(std::abs(pose_mid.local_transforms[0].translation.x - 2.0f) < 1e-4f);
 
-    engine::anim::PoseBuffer pose_end{};
-    engine::anim::sample_clip(skel, clip, 1.0f, false, pose_end);
-    engine::anim::PoseBuffer blended{};
-    engine::anim::blend_poses(pose_mid, pose_end, 0.5f, blended);
+    anim::PoseBuffer pose_end{};
+    anim::sample_clip(skel, clip, 1.0f, false, pose_end);
+    anim::PoseBuffer blended{};
+    anim::blend_poses(pose_mid, pose_end, 0.5f, blended);
     CHECK(std::abs(blended.local_transforms[0].translation.x - 3.0f) < 1e-4f);
 
     std::vector<Mat4> mats;
-    engine::anim::compute_model_matrices(skel, blended, mats);
+    anim::compute_model_matrices(skel, blended, mats);
     REQUIRE(mats.size() == 2u);
     // Child inherits root X=3.0 plus its own Y=1.0
     CHECK(std::abs(mats[1][3][0] - 3.0f) < 1e-4f);

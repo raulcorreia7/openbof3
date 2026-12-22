@@ -34,8 +34,8 @@ target_link_libraries(bof3_story
 	PUBLIC
 		bof3::gameplay
 	PRIVATE
-		engine::core
-		foundation::io
+		engine::base
+		engine::io
 		openbof::sdk_api
 		engine::warnings
 		tomlplusplus::tomlplusplus
@@ -94,7 +94,7 @@ target_link_libraries(bof3_slice
 		openbof::sdk_api
 	PRIVATE
 		bof3::story
-		foundation::host
+		engine::platform
 		engine::warnings
 )
 
@@ -102,7 +102,7 @@ target_link_libraries(bof3_slice
 add_library(bof3_game SHARED)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
 target_include_directories(bof3_game PRIVATE include src)
-target_link_libraries(bof3_game PRIVATE openbof::sdk_api foundation::host engine::warnings)
+target_link_libraries(bof3_game PRIVATE openbof::sdk_api engine::platform engine::warnings)
 # The game can launch from any working directory. Embed the base dependency
 # manifest in the module so a mod resolves against the version being played.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml")
@@ -172,7 +172,7 @@ if(BUILD_TESTING)
 			bof3::slice
 			bof3::compat
 			openbof::sdk_client
-			foundation::host
+			engine::platform
 			engine::test_main
 			engine::warnings
 	)

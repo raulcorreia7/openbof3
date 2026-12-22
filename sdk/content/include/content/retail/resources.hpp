@@ -2,7 +2,7 @@
 
 #include <content/retail/messages.hpp>
 
-namespace content::retail {
+namespace bof3::retail {
 
 struct ResourceTable {
     const MessageTable first, second;
@@ -11,4 +11,4 @@ struct ResourceTable {
 ResourceTable parse_resources(std::span<const std::byte> bytes);
 std::vector<std::byte> encode_resources(const ResourceTable& table);
 
-} // namespace content::retail
+} // namespace bof3::retail

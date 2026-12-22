@@ -1,10 +1,10 @@
 #pragma once
 
-// Platform window seams (HeadlessPlatform + SdlWindowPlatform) and polling IFileWatcher for shader/asset hot reload.
+// Platform window seams (HeadlessPlatform + SDLWindowPlatform) and polling IFileWatcher for shader/asset hot reload.
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
-#include <engine/core/vfs.hpp>
+#include <engine/base/io/async_vfs.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <ankerl/unordered_dense.h>
@@ -13,11 +13,11 @@
 #include <utility>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 enum InputKeyBits : u32 {
     InputKeyNone = sim::HostInputNone,
@@ -128,13 +128,13 @@ private:
 };
 
 // Real SDL3 window + event + keyboard/gamepad platform driver (header remains 100% SDL-free).
-class SdlWindowPlatform final : public IWindowPlatform {
+class SDLWindowPlatform final : public IWindowPlatform {
 public:
-    SdlWindowPlatform() = default;
-    ~SdlWindowPlatform() override;
+    SDLWindowPlatform() = default;
+    ~SDLWindowPlatform() override;
 
-    SdlWindowPlatform(const SdlWindowPlatform&) = delete;
-    SdlWindowPlatform& operator=(const SdlWindowPlatform&) = delete;
+    SDLWindowPlatform(const SDLWindowPlatform&) = delete;
+    SDLWindowPlatform& operator=(const SDLWindowPlatform&) = delete;
 
     bool initialize(const WindowDesc& desc) override;
     void poll_events() override;
@@ -189,8 +189,8 @@ private:
     std::vector<u32> pressed_scancodes_;
 };
 
-// Portable recursive directory polling watcher implementing core::IFileWatcher for mod/asset hot reload.
-class PollFileWatcher final : public core::IFileWatcher {
+// Portable recursive directory polling watcher implementing io::IFileWatcher for mod/asset hot reload.
+class PollFileWatcher final : public io::IFileWatcher {
 public:
     enum class PathMode : u8 { Relative, Full };
 
@@ -199,7 +199,7 @@ public:
     explicit PollFileWatcher(u64 debounce_ms, PathMode path_mode = PathMode::Full) noexcept;
 
     bool watch_directory(StrView directory) override;
-    [[nodiscard]] std::vector<core::FileChangeEvent> poll_changes() override;
+    [[nodiscard]] std::vector<io::FileChangeEvent> poll_changes() override;
     void stop() override;
 
 private:
@@ -226,6 +226,6 @@ private:
 };
 
 // Portable recursive directory polling watcher for live hot-reload of scripts, textures, and locales.
-[[nodiscard]] std::unique_ptr<core::IFileWatcher> make_polling_file_watcher(u64 debounce_ms = 50u);
+[[nodiscard]] std::unique_ptr<io::IFileWatcher> make_polling_file_watcher(u64 debounce_ms = 50u);
 
-} // namespace engine::client
+} // namespace client

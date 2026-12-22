@@ -8,9 +8,9 @@
 
 namespace {
 
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
-using namespace engine::sim;
+using namespace openbof;
+using namespace openbof::modding;
+using namespace sim;
 
 PackManifest must_manifest(StrView toml_src) {
     auto res = parse_pack_manifest(toml_src);
@@ -32,7 +32,7 @@ usize live_entities(const SimWorld& world) {
     return storage != nullptr ? storage->free_list() : 0u;
 }
 
-f64 execute_rule(SimWorld& world, StrId pipe, f64 input) {
+f64 execute_rule(SimWorld& world, StrID pipe, f64 input) {
     auto* pipeline = world.rules().find<LuauRuleContext>(pipe);
     REQUIRE(pipeline != nullptr);
     LuauRuleContext ctx{input, "test", {}};

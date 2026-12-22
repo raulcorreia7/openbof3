@@ -1,19 +1,19 @@
+#include <engine/base/bytes.hpp>
 #include <engine/sim/mod_profile.hpp>
-#include <foundation/base/bytes.hpp>
 
 #include <algorithm>
 #include <bit>
 #include <cstring>
 #include <utility>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
-using namespace foundation::types;
-using foundation::base::append_le;
-using foundation::base::byte_reader;
-using foundation::base::store_le;
+using namespace core;
+using core::append_le;
+using core::byte_reader;
+using core::store_le;
 
 inline constexpr u32 kSectionSaves = 1u;
 inline constexpr u32 kSectionSettings = 2u;
@@ -233,4 +233,4 @@ bool decode_mod_state(ByteSpan data, ModStateSnapshot& state) {
     return true;
 }
 
-} // namespace engine::sim
+} // namespace sim

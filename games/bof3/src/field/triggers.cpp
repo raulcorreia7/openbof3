@@ -81,7 +81,7 @@ u64 chapter_flag_mask(const FieldStory& story, u32 chapter) noexcept {
     return mask;
 }
 
-void spawn_area_triggers(engine::sim::SimWorld& world, u32 chapter, u32 area_id) {
+void spawn_area_triggers(sim::SimWorld& world, u32 chapter, u32 area_id) {
     auto& reg = world.registry();
     auto existing = reg.view<FieldTrigger>();
     reg.destroy(existing.begin(), existing.end());
@@ -132,7 +132,7 @@ struct HalfCellCrossings {
     [[nodiscard]] f32 time() const noexcept { return (coordinate * 0.5f - origin) / delta; }
 };
 
-Opt<TriggerEffect> evaluate_spawned_phase(const engine::sim::SimWorld& world, TriggerPhase phase, Vec2 pos,
+Opt<TriggerEffect> evaluate_spawned_phase(const sim::SimWorld& world, TriggerPhase phase, Vec2 pos,
                                           const TriggerContext& ctx) noexcept {
     const FieldTrigger* best = nullptr;
     auto view = world.registry().view<const FieldTrigger>();
@@ -148,7 +148,7 @@ Opt<TriggerEffect> evaluate_spawned_phase(const engine::sim::SimWorld& world, Tr
 
 } // namespace
 
-Opt<TriggerHit> probe_field_triggers(const engine::sim::SimWorld& world, Vec2 from, Vec2 to,
+Opt<TriggerHit> probe_field_triggers(const sim::SimWorld& world, Vec2 from, Vec2 to,
                                      const TriggerContext& ctx) noexcept {
     if (world.registry().view<const FieldTrigger>().empty()) return {};
 
@@ -178,7 +178,7 @@ Opt<TriggerHit> probe_field_triggers(const engine::sim::SimWorld& world, Vec2 fr
     return hit_at(to);
 }
 
-Opt<TriggerEffect> probe_cell_triggers(const engine::sim::SimWorld& world, u32 cell_x, u32 cell_y,
+Opt<TriggerEffect> probe_cell_triggers(const sim::SimWorld& world, u32 cell_x, u32 cell_y,
                                        const TriggerContext& ctx) noexcept {
     const Vec2 pos{static_cast<f32>(cell_x), static_cast<f32>(cell_y)};
     return evaluate_spawned_phase(world, TriggerPhase::CellInteract, pos, ctx);

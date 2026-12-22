@@ -1,10 +1,12 @@
 #pragma once
 
+#include <engine/base/dynlib.hpp>
 #include <engine/client/audio.hpp>
-#include <engine/core/dynlib.hpp>
 #include <engine/sim/host_bridge.hpp>
 
-namespace engine::client {
+namespace client {
+
+using namespace core;
 
 class Media {
 public:
@@ -38,9 +40,9 @@ private:
     std::unique_ptr<Movie> movie_;
     u64 movie_frames_ = 0;
     u32 opening_skip_mask_ = 0;
-    std::vector<AudioClip> clips_;
+    std::vector<audio::AudioClip> clips_;
     // Close the callback stream before freeing the immutable clips and movie queue.
-    std::unique_ptr<AudioEngine> audio_;
+    std::unique_ptr<audio::AudioEngine> audio_;
 };
 
-} // namespace engine::client
+} // namespace client

@@ -7,7 +7,7 @@
 #include "camera/camera.hpp"
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 struct ModelInstance {
     u32 model_index = 0u;
@@ -20,7 +20,7 @@ struct ModelInstance {
 // 30 Hz animated tiles, and 3D AreaModel meshes with hardware depth buffering.
 class AreaRenderer {
 public:
-    static void render(engine::sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
+    static void render(sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
                        const PsxCanvas& canvas, const FieldStory& story, f64 sim_seconds,
                        Span<const ModelInstance> extra_models = {});
 };

@@ -1,5 +1,5 @@
 #include <content/retail/encounters.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "area_sprites.hpp"
 
@@ -10,8 +10,8 @@
 namespace {
 
 using namespace bof3::legacy;
-using namespace content::retail;
-using engine::sim::RenderImage;
+using namespace bof3::retail;
+using sim::RenderImage;
 
 using SpawnActors = std::array<Opt<u16>, 8>;
 
@@ -44,10 +44,10 @@ Opt<u16> actor_id(const EncounterBlock& block, usize local, const SpawnActors& s
 u16 dragon_lord(const EmiArchive& archive) {
     const auto module = entry(archive, usa_addresses.modules[6]);
     constexpr usize event = 0x28d4;
-    if (foundation::base::read_be<u32>(module, event) != 0xa10bda52u || module.size() < event + 7 ||
+    if (core::read_be<u32>(module, event) != 0xa10bda52u || module.size() < event + 7 ||
         module[event + 4] != byte{0xcb})
         throw std::runtime_error("invalid Dragon Lord transformation");
-    return foundation::base::load_be<u16>(module.data() + event + 5);
+    return core::load_be<u16>(module.data() + event + 5);
 }
 
 bof3::BattleClip myria_idle(const CatalogSource& disc, const AreaSprites& sprites) {
@@ -56,7 +56,7 @@ bof3::BattleClip myria_idle(const CatalogSource& disc, const AreaSprites& sprite
     // The setup routines load two actor IDs. The draw routine at BOSS055+0x1c64
     // indexes signed X/Y offsets by part at 0x800c34d4.
     if (module.size() < 0x1ce0) throw std::runtime_error("missing Myria layer table");
-    const auto word = [&](usize at) { return foundation::base::load_le<u16>(module.data() + at); };
+    const auto word = [&](usize at) { return core::load_le<u16>(module.data() + at); };
     const auto layer = [&](usize setup, usize slot, usize part) {
         const usize offset = 0x1cd4 + 4 * part;
         return SpriteLayer{word(setup), slot, static_cast<i16>(word(offset)), static_cast<i16>(word(offset + 2))};
@@ -133,8 +133,7 @@ void bof3::legacy::load_enemy_art(const CatalogSource& disc, GameContent& conten
     content.enemies = enemy_sprites(disc, &content);
 }
 
-extern "C" bool engine_load_enemies(const char* source, std::vector<engine::sim::RenderImage>* out,
-                                    engine::core::Str* error) {
+extern "C" bool engine_load_enemies(const char* source, std::vector<sim::RenderImage>* out, core::Str* error) {
     return bof3::legacy::load_catalog(source, out, error,
                                       [](const CatalogSource& disc) { return enemy_sprites(disc, nullptr); });
 }

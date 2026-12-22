@@ -9,10 +9,10 @@
 
 namespace {
 
-using namespace engine::core::literals;
-using namespace engine::sim;
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
+using namespace core::literals;
+using namespace sim;
+using namespace openbof;
+using namespace openbof::modding;
 using namespace bof3;
 
 PackManifest make_manifest(StrView id) {
@@ -85,11 +85,11 @@ TEST_CASE("campaign_control: typed damage and encounter pipelines expose documen
     Str damage_tag;
     Str encounter_tag;
     f64 encounter_running = -1.0;
-    auto& damage_pipe = runtime.world().rules().get_or_create<LuauRuleContext>(StrId{CampaignRulePipelines::damage});
+    auto& damage_pipe = runtime.world().rules().get_or_create<LuauRuleContext>(StrID{CampaignRulePipelines::damage});
     damage_pipe.add_rule("capture"_id, RuleStage::Resolve, 0,
                          [&](LuauRuleContext& ctx, bool&) { damage_tag = ctx.tag; });
     auto& encounter_pipe =
-        runtime.world().rules().get_or_create<LuauRuleContext>(StrId{CampaignRulePipelines::encounter_distance});
+        runtime.world().rules().get_or_create<LuauRuleContext>(StrID{CampaignRulePipelines::encounter_distance});
     encounter_pipe.add_rule("capture"_id, RuleStage::Resolve, 0, [&](LuauRuleContext& ctx, bool&) {
         encounter_tag = ctx.tag;
         const auto it = ctx.params.find(Str{"running"});

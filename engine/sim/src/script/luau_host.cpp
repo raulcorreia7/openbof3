@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cstdlib>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -125,7 +125,7 @@ u64 LuauHost::Impl::system_order_for(ModRuntime& rt) noexcept {
     return rt.system_order;
 }
 
-void LuauHost::Impl::add_event_handler(StrId event_id, EventHandlerRef handler) {
+void LuauHost::Impl::add_event_handler(StrID event_id, EventHandlerRef handler) {
     auto& list = event_handlers[event_id];
     const auto pos = std::ranges::find_if(list, [&](const EventHandlerRef& existing) {
         return existing.mod_order > handler.mod_order ||
@@ -135,7 +135,7 @@ void LuauHost::Impl::add_event_handler(StrId event_id, EventHandlerRef handler) 
 }
 
 void LuauHost::Impl::detach_mod_hooks(StrView mod_id, const ModRuntime& rt) {
-    const StrId owner{mod_id};
+    const StrID owner{mod_id};
     for (const SavedSystemOverride& override : rt.system_overrides) {
         world.scheduler().retire_override(override.id, owner);
     }
@@ -160,7 +160,7 @@ void LuauHost::Impl::detach_mod_hooks(StrView mod_id, const ModRuntime& rt) {
 }
 
 void LuauHost::Impl::attach_mod_hooks(StrView mod_id, ModRuntime& rt) {
-    std::vector<StrId> failed_base;
+    std::vector<StrID> failed_base;
     for (const SavedSystem& sys : rt.registered_systems) {
         if (!world.scheduler().try_register_system(sys.phase, sys.id, sys.fn, sys.priority)) {
             failed_base.push_back(sys.id);
@@ -168,7 +168,7 @@ void LuauHost::Impl::attach_mod_hooks(StrView mod_id, ModRuntime& rt) {
     }
 
     if (!rt.system_overrides.empty()) {
-        const StrId owner{mod_id};
+        const StrID owner{mod_id};
         const u64 order = system_order_for(rt);
         for (const SavedSystemOverride& override : rt.system_overrides) {
             const bool blocked = std::ranges::find(failed_base, override.id) != failed_base.end();
@@ -286,4 +286,4 @@ usize LuauHost::memory_used() const noexcept {
     return impl_->bytes_allocated;
 }
 
-} // namespace engine::sim
+} // namespace sim

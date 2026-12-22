@@ -2,7 +2,7 @@
 
 #include <cstring>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -32,7 +32,7 @@ bool GameHost::cb_register_component(void* host_ptr, u64 type_id_raw, u64 storag
     if (host_ptr == nullptr || schema_ptr == nullptr || snapshot_fn == nullptr || restore_fn == nullptr) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
     const auto& schema = *static_cast<const SchemaDesc*>(schema_ptr);
-    const StrId type_id{type_id_raw};
+    const StrID type_id{type_id_raw};
 
     self.world_.reflection().register_schema(schema);
 
@@ -60,7 +60,7 @@ bool GameHost::cb_register_system(void* host_ptr, u8 phase_raw, u64 system_id_ra
                                   void* user_data, i32 priority) {
     if (host_ptr == nullptr || fn == nullptr || phase_raw >= static_cast<u8>(SimPhase::Count)) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    const StrId sys_id{system_id_raw};
+    const StrID sys_id{system_id_raw};
     const auto phase = static_cast<SimPhase>(phase_raw);
 
     const bool registered = self.world_.scheduler().try_register_system(
@@ -78,7 +78,7 @@ bool GameHost::cb_register_module_system(void* host_ptr, u8 phase_raw, cstr syst
         return false;
     }
     auto& self = *static_cast<GameHost*>(host_ptr);
-    const StrId sys_id{StrView{system_id}};
+    const StrID sys_id{StrView{system_id}};
     const auto phase = static_cast<SimPhase>(phase_raw);
 
     const bool registered = self.world_.scheduler().try_register_system(
@@ -194,7 +194,7 @@ u64 GameHost::cb_rng_next_u64(void* host_ptr, u64 stream_id) {
     if (host_ptr == nullptr) return 0u;
     auto& self = *static_cast<GameHost*>(host_ptr);
     if (self.rng_ == nullptr) return 0u;
-    const StrId id = stream_id != 0u ? StrId{stream_id} : core::RngHub::kStreamBattle;
+    const StrID id = stream_id != 0u ? StrID{stream_id} : core::RNGHub::kStreamBattle;
     return self.rng_->stream(id).next_u64();
 }
 
@@ -210,4 +210,4 @@ void GameHost::on_pod_boundary_event(const PodBoundaryEvent& ev) {
     }
 }
 
-} // namespace engine::sim
+} // namespace sim

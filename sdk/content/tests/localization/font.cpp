@@ -5,7 +5,7 @@
 
 #include <doctest/doctest.h>
 
-using namespace content::localization;
+using namespace bof3::l10n;
 using namespace corpus;
 
 namespace {

@@ -1,16 +1,16 @@
 #pragma once
 
 #include <content/retail/animation.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct SpriteSheet {
     u16 width_words, height;
@@ -48,4 +48,4 @@ std::vector<std::byte> encode_sprite(const SpriteData& sprite);
 // Palette-index pixels in scanline order for storage variants 1 and 2.
 std::vector<u8> decode_sprite_sheet(const SpriteSheet& sheet);
 
-} // namespace content::retail
+} // namespace bof3::retail

@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-using namespace content::retail;
+using namespace bof3::retail;
 
 TEST_CASE("sdk_content_retail_memcard") {
     auto card = make_blank_memcard();
@@ -142,18 +142,18 @@ TEST_CASE("sdk_content_retail_memcard_multiblock_and_bridge") {
     // Full bridge round-trip: PS1 card -> SaveArchive (+ModData/+DlcData) -> encode/decode -> PS1 card.
     auto imported = import_memcard_to_archive(card, "retro-profile");
     REQUIRE(imported.has_value());
-    CHECK(imported->schema_version == foundation::io::kSaveArchiveSchemaVersion);
+    CHECK(imported->schema_version == io::kSaveArchiveSchemaVersion);
     REQUIRE(imported->slots.size() == 2U);
     imported->slots[0].upsert_section({
-        .kind = foundation::io::SectionKind::ModData,
+        .kind = io::SectionKind::ModData,
         .schema_version = 1U,
         .namespace_id = "mod.extra",
         .data = make_bytes(16U, 99U),
     });
 
-    const auto archive_bytes = foundation::io::encode_save_archive(*imported);
+    const auto archive_bytes = io::encode_save_archive(*imported);
     REQUIRE(archive_bytes.has_value());
-    const auto redecoded = foundation::io::decode_save_archive(*archive_bytes);
+    const auto redecoded = io::decode_save_archive(*archive_bytes);
     REQUIRE(redecoded.has_value());
 
     const auto exported_card = export_archive_to_memcard(*redecoded);
@@ -166,7 +166,7 @@ TEST_CASE("sdk_content_retail_memcard_multiblock_and_bridge") {
     CHECK(reimported->find_slot("BASLUS-00422C")->payload == loaded_c.data);
 
     // Over-capacity archive fails cleanly instead of silently truncating.
-    foundation::io::SaveArchive big;
+    io::SaveArchive big;
     for (u32 i = 0; i < 16U; ++i) {
         big.slots.push_back(
             {.id = "s" + std::to_string(i), .title = "S", .payload = make_bytes(64U, static_cast<u8>(i))});

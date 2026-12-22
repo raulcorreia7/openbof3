@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 inline constexpr usize emi_header_size = 0x10;
 inline constexpr usize emi_toc_entry_size = 0x10;
@@ -53,4 +53,4 @@ void relocate_emi_entry(EmiArchive& archive, usize index, u32 ram_ptr);
 std::vector<std::byte> rebuild_emi(std::span<const std::byte> original, std::span<const EmiReplacement> replacements,
                                    std::span<const EmiRelocation> relocations = {});
 
-} // namespace content::retail
+} // namespace bof3::retail

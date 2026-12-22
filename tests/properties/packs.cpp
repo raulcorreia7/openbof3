@@ -9,9 +9,9 @@
 #include <vector>
 
 void properties::check_packs(Random& random) {
-    using namespace openbof::sdk;
-    using foundation::io::package_order;
-    using foundation::io::version;
+    using namespace openbof;
+    using io::package_order;
+    using io::version;
     const version host_sdk{1, 2, 0};
 
     const auto pack_id = [](usize index) { return "pack_" + std::to_string(index); };

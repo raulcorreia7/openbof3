@@ -8,7 +8,7 @@
 #include <string>
 #include <string_view>
 
-namespace foundation::io {
+namespace io {
 class mount;
 }
 
@@ -17,7 +17,7 @@ namespace bof3 {
 class TexturePack {
 public:
     struct Layer {
-        const foundation::io::mount* assets;
+        const io::mount* assets;
         bool png_only{};
         std::string_view name{};
     };
@@ -31,7 +31,7 @@ public:
 
 private:
     friend struct CampaignData;
-    [[nodiscard]] std::expected<void, std::string> add(const foundation::io::mount& assets, bool png_only = false);
+    [[nodiscard]] std::expected<void, std::string> add(const io::mount& assets, bool png_only = false);
     struct Generation;
     std::shared_ptr<Generation> generation_;
     bool high_resolution_{};

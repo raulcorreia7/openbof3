@@ -1,5 +1,5 @@
-#include <engine/core/profile.hpp>
-#include <engine/core/vfs.hpp>
+#include <engine/base/io/async_vfs.hpp>
+#include <engine/base/profile.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
 
@@ -8,7 +8,7 @@
 #include <algorithm>
 #include <cstring>
 
-namespace engine::sim {
+namespace sim {
 
 bool clone_world(const SimWorld& src, SimWorld& dst) {
     const WorldSnapshotBinary snap = save_world_binary(src.registry(), &src.dynamic_storage(), &src.mod_saves());
@@ -20,7 +20,7 @@ WorldSnapshotBinary compress_snapshot_bytes(ByteSpan raw_snapshot, i32 zstd_leve
     ENGINE_PROFILE_ZONE_NAMED("snapshot_compress");
     WorldSnapshotBinary out{};
     if (raw_snapshot.empty()) return out;
-    auto compressed = engine::vfs::zstd_compress(raw_snapshot, zstd_level);
+    auto compressed = io::zstd_compress(raw_snapshot, zstd_level);
     if (!compressed) {
         out.bytes.assign(raw_snapshot.begin(), raw_snapshot.end());
         return out;
@@ -45,7 +45,7 @@ Opt<std::vector<byte>> decompress_snapshot_bytes(ByteSpan data) {
     }
     u32 expected_size = 0u;
     std::memcpy(&expected_size, data.data() + 4u, 4u);
-    auto inflated = engine::vfs::zstd_decompress(data.subspan(8u), std::max<usize>(expected_size, 1u));
+    auto inflated = io::zstd_decompress(data.subspan(8u), std::max<usize>(expected_size, 1u));
     if (!inflated || inflated->size() != expected_size) return std::nullopt;
     return std::move(*inflated);
 }
@@ -62,4 +62,4 @@ bool load_world_compressed(entt::registry& registry, ByteSpan data, DynamicPodSt
     return load_world_binary(registry, ByteSpan{raw->data(), raw->size()}, dyn, mod_saves);
 }
 
-} // namespace engine::sim
+} // namespace sim

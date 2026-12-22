@@ -5,31 +5,31 @@
 
 namespace {
 
-using engine::sim::byte;
-using engine::sim::ByteSpan;
-using engine::sim::decode_replay;
-using engine::sim::encode_replay;
-using engine::sim::HostInputConfirm;
-using engine::sim::HostInputLeft;
-using engine::sim::HostInputRight;
-using engine::sim::InputSnapshot;
-using engine::sim::kReplayFormatVersion;
-using engine::sim::kReplayMagic;
-using engine::sim::ReplayCommandEvent;
-using engine::sim::ReplayDesyncReport;
-using engine::sim::ReplayError;
-using engine::sim::ReplayEventKind;
-using engine::sim::ReplayInputEvent;
-using engine::sim::ReplayMode;
-using engine::sim::ReplayModEntry;
-using engine::sim::ReplayRecording;
-using engine::sim::ReplaySession;
-using engine::sim::ReplaySessionHeader;
-using engine::sim::ReplaySettingEntry;
-using engine::sim::ReplayStateHashEvent;
-using engine::sim::ReplayToggleEvent;
-using engine::sim::u8;
-using engine::sim::usize;
+using sim::byte;
+using sim::ByteSpan;
+using sim::decode_replay;
+using sim::encode_replay;
+using sim::HostInputConfirm;
+using sim::HostInputLeft;
+using sim::HostInputRight;
+using sim::InputSnapshot;
+using sim::kReplayFormatVersion;
+using sim::kReplayMagic;
+using sim::ReplayCommandEvent;
+using sim::ReplayDesyncReport;
+using sim::ReplayError;
+using sim::ReplayEventKind;
+using sim::ReplayInputEvent;
+using sim::ReplayMode;
+using sim::ReplayModEntry;
+using sim::ReplayRecording;
+using sim::ReplaySession;
+using sim::ReplaySessionHeader;
+using sim::ReplaySettingEntry;
+using sim::ReplayStateHashEvent;
+using sim::ReplayToggleEvent;
+using sim::u8;
+using sim::usize;
 
 ReplaySessionHeader make_base_header() {
     ReplaySessionHeader header{};

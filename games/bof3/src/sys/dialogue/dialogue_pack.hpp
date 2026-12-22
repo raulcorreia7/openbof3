@@ -7,7 +7,7 @@
 
 #include <bof3/dialogue.hpp>
 #include <bof3/types.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include <expected>
 #include <span>
@@ -29,7 +29,7 @@ struct DialoguePackLimits {
 // (directory, archive, or aliased mount). Later layers override locale keys.
 struct DialoguePackLayer {
     std::string_view pack_id;
-    const foundation::io::mount* files{};
+    const io::mount* files{};
 };
 
 // Explicit pack choice. An empty pack_id disables the dialogue preview.

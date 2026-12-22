@@ -1,5 +1,5 @@
 # Pure rules can run in a conversion's own world without the campaign or host.
-include("${CMAKE_CURRENT_LIST_DIR}/../../engine/foundation/scalars.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/../../engine/base/scalars.cmake")
 add_library(bof3_gameplay STATIC
 	src/battle/bmagic_rules.cpp
 	src/battle/boss_rules.cpp
@@ -10,7 +10,7 @@ add_library(bof3::gameplay ALIAS bof3_gameplay)
 target_compile_features(bof3_gameplay PUBLIC cxx_std_23)
 set_target_properties(bof3_gameplay PROPERTIES EXPORT_NAME Gameplay POSITION_INDEPENDENT_CODE ON)
 add_library(OpenBOF::Gameplay ALIAS bof3_gameplay)
-target_link_libraries(bof3_gameplay PUBLIC $<BUILD_INTERFACE:foundation::scalars>)
+target_link_libraries(bof3_gameplay PUBLIC $<BUILD_INTERFACE:engine::scalars>)
 if(TARGET engine::warnings)
 	target_link_libraries(bof3_gameplay PRIVATE $<BUILD_INTERFACE:engine::warnings>)
 endif()
@@ -130,8 +130,8 @@ install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets
 	ARCHIVE DESTINATION lib COMPONENT Gameplay
 	FILE_SET HEADERS DESTINATION include COMPONENT Gameplay
 )
-install(FILES ../../engine/foundation/include/foundation/base/scalars.hpp
-	DESTINATION include/foundation/base COMPONENT Gameplay)
+install(FILES ../../engine/base/include/engine/base/scalars.hpp
+	DESTINATION include/engine/base COMPONENT Gameplay)
 install(FILES ../../docs/notices/bof3-player.txt DESTINATION share/licenses/OpenBOFGameplay COMPONENT Gameplay)
 install(EXPORT OpenBOFGameplayTargets FILE OpenBOFGameplayConfig.cmake
 	NAMESPACE OpenBOF:: DESTINATION share/cmake/OpenBOFGameplay COMPONENT Gameplay
@@ -159,6 +159,6 @@ add_custom_target(gameplay_check
 		--check-level=exhaustive --quiet --error-exitcode=1
 		"--file-list=${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt"
 		"-I${CMAKE_CURRENT_SOURCE_DIR}/include"
-		"-I${CMAKE_CURRENT_SOURCE_DIR}/../../engine/foundation/include"
+		"-I${CMAKE_CURRENT_SOURCE_DIR}/../../engine/base/include"
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
 	VERBATIM)

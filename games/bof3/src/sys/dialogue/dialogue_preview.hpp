@@ -57,8 +57,8 @@ public:
 
     // Consumes edge-triggered pad input only after Start. Idle ticks do not
     // resolve text or write dialogue effects into the world.
-    bool tick(const engine::sim::InputSnapshot& input);
-    void render(engine::sim::RenderFrameOutput& frame, std::span<const engine::sim::RenderImage> art, f32 ratio) const;
+    bool tick(const sim::InputSnapshot& input);
+    void render(sim::RenderFrameOutput& frame, std::span<const sim::RenderImage> art, f32 ratio) const;
 
     [[nodiscard]] bool loaded() const noexcept;
     [[nodiscard]] bool started() const noexcept;

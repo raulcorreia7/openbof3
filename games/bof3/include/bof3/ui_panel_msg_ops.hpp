@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstring>
+#include <utility>
 
 namespace bof3::ui_panel_msg_ops {
 
@@ -606,7 +607,8 @@ inline void ui_window_draw(const PrimOps& ops, u16 x, u16 y, u16 width, u16 heig
     gfx_ui_ops::emit_draw_mode_with_rect(ops, 0, gfx_ui_ops::kUiTexwinY, 16, 16, font_tpage);
     u8* prim = *ops.cursor;
     ops.set_poly_ft4(prim);
-    const auto clut_x = static_cast<u16>((style == 2) ? ((palette << 5) | 0x10u) : (palette << 5));
+    const auto clut_x =
+        static_cast<u16>((style == 2) ? ((static_cast<u32>(palette) << 5) | 0x10u) : (static_cast<u32>(palette) << 5));
     const auto clut_y = static_cast<u16>(gfx_ui_ops::kStagePaletteY + 1u);
     if (style == 2) {
         set_semi_trans(prim, true);
@@ -861,10 +863,9 @@ inline void draw_item_list_panel(const ItemListContext& ctx) {
                 ? 1
                 : 0;
         const i32 slot = static_cast<i32>(task[kPanelItemFirstOffset]) + i;
-        const auto shade = static_cast<u8>((slot == static_cast<i32>(task[kPanelFlagsOffset])) ? 2 : ((-blocked) & 7));
+        const auto shade = static_cast<u8>(std::cmp_equal(slot, task[kPanelFlagsOffset]) ? 2 : ((-blocked) & 7));
         const i32 amount = (group != kItemCategoryVital) ? *qty : 1;
-        if (slot == static_cast<i32>(task[kPanelFlagsOffset]) ||
-            slot == static_cast<i32>(task[kPanelItemCursorOffset])) {
+        if (std::cmp_equal(slot, task[kPanelFlagsOffset]) || std::cmp_equal(slot, task[kPanelItemCursorOffset])) {
             if (shade != 7u) {
                 ctx.draw_item_row(static_cast<i16>(px + 7), y + 26, 7u, group, *src, amount, 1);
             }

@@ -7,7 +7,7 @@
 #include <simdjson.h>
 #include <sstream>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -93,4 +93,4 @@ bool load_world_json(entt::registry& registry, StrView json, DynamicPodStorage* 
     return load_world_binary(registry, ByteSpan{raw.data(), raw.size()}, dyn, mod_saves);
 }
 
-} // namespace engine::sim
+} // namespace sim

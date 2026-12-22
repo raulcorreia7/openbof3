@@ -66,7 +66,7 @@ target_sources(openbof_sdk_api INTERFACE
 		include/openbof/sdk/host_bridge.hpp
 		include/openbof/sdk/menu_edit.hpp
 )
-target_link_libraries(openbof_sdk_api INTERFACE OpenBOF::GameSDK engine::sim engine::core foundation::base)
+target_link_libraries(openbof_sdk_api INTERFACE OpenBOF::GameSDK engine::sim engine::base engine::primitives)
 
 if(TARGET engine_client)
 	add_library(openbof_sdk_client INTERFACE)

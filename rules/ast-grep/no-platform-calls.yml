@@ -3,21 +3,18 @@ language: Cpp
 severity: error
 message: "Move native window, memory, process and module calls behind a platform adapter."
 files:
-  - "engine/foundation/include/**"
-  - "engine/foundation/src/{io,archive}/**"
-  - "engine/{core,sim}/include/**"
-  - "engine/{core,sim}/src/**"
+  - "engine/{base,sim}/include/**"
+  - "engine/{base,sim}/src/**"
   - "engine/hosts/headless/**"
   - "sdk/**"
   - "games/*/include/**"
   - "games/*/src/**"
   - "games/*/video/src/**"
 ignores:
-  - "engine/core/src/dynlib_posix.cpp"
-  - "engine/core/src/dynlib_win32.cpp"
-  - "engine/core/src/arena_vm_*.cpp"
-  - "engine/core/src/dynlib/*.cpp"
-  - "engine/core/src/arena/arena_vm_*.cpp"
+  - "engine/base/src/platform/**"
+  - "engine/base/src/dynlib_*.cpp"
+  - "engine/base/src/dynlib/*.cpp"
+  - "engine/base/src/arena/arena_vm_*.cpp"
   - "sdk/**/tests/**"
 rule:
   kind: identifier

@@ -2,18 +2,18 @@
 
 // OpenBOF3 SDK pack.toml manifest parser, load-order resolver, and conflict checker.
 
-#include <foundation/base/strings.hpp>
-#include <foundation/base/types.hpp>
-#include <foundation/io/packages.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/packages.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 
 #include <limits>
 #include <memory>
 #include <vector>
 
-namespace openbof::sdk {
+namespace openbof {
 
-using namespace foundation::types;
+using namespace core;
 
 enum class PackKind : u8 {
     Base = 0,
@@ -27,10 +27,10 @@ inline constexpr u32 kPackFormatVersion = 2u;
 struct PackManifest {
     u32 format_version = 1u;
     Str id;
-    foundation::io::version version{};
-    foundation::io::version sdk_api_version{};
+    io::version version{};
+    io::version sdk_api_version{};
     PackKind kind = PackKind::Mod;
-    std::vector<foundation::io::dependency> dependencies;
+    std::vector<io::dependency> dependencies;
     std::vector<Str> load_after;
     std::vector<Str> conflicts;
     std::vector<Str> replaces;
@@ -44,7 +44,7 @@ struct PackError {
 
 enum class PackProblemKind : u8 {
     IncompatibleSdkApi = 0,
-    DuplicateId,
+    DuplicateID,
     MissingDependency,
     VersionTooOld,
     Conflict,
@@ -75,7 +75,7 @@ inline constexpr u32 kCookManifestFormatVersion = 2u;
 
 struct CookManifest {
     u32 format_version = 0u;
-    std::vector<foundation::io::path_alias> aliases; // normalized and sorted by logical path
+    std::vector<io::path_alias> aliases; // normalized and sorted by logical path
 };
 
 [[nodiscard]] Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text);
@@ -87,15 +87,15 @@ struct CookManifest {
 // Wraps a pack mount with validated aliases from its optional cook_manifest.json (format_version = 1 or 2).
 // Returns provider unchanged when cook_manifest.json is absent or defines no aliases.
 // Reads at most min(limit, 64 MiB) bytes.
-[[nodiscard]] Expected<std::shared_ptr<const foundation::io::mount>, PackError>
-wrap_pack_mount(std::shared_ptr<const foundation::io::mount> provider, Opt<Str>* manifest_text = nullptr,
+[[nodiscard]] Expected<std::shared_ptr<const io::mount>, PackError>
+wrap_pack_mount(std::shared_ptr<const io::mount> provider, Opt<Str>* manifest_text = nullptr,
                 usize limit = std::numeric_limits<usize>::max());
 
 [[nodiscard]] Expected<PackPlan, PackProblem>
-resolve_pack_load_order(Span<const PackManifest> packs, foundation::io::version current_sdk_version,
-                        foundation::io::package_order order = foundation::io::package_order::by_level);
+resolve_pack_load_order(Span<const PackManifest> packs, io::version current_sdk_version,
+                        io::package_order order = io::package_order::by_level);
 
 // Key-level deep merge for TOML data/ and locales/ layers (higher-index layers patch keys without clobbering siblings).
 [[nodiscard]] Expected<Str, PackError> deep_merge_toml_layers(Span<const StrView> toml_layers);
 
-} // namespace openbof::sdk
+} // namespace openbof

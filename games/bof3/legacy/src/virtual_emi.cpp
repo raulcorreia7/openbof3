@@ -4,8 +4,8 @@
 #include <content/retail/area.hpp>
 #include <content/retail/registry.hpp>
 #include <content/retail/resources.hpp>
-#include <foundation/io/path.hpp>
-#include <foundation/io/source.hpp>
+#include <engine/base/io/path.hpp>
+#include <engine/base/io/source.hpp>
 
 #include "field_animation.hpp"
 #include "field_grid.hpp"
@@ -27,8 +27,8 @@
 namespace bof3::legacy {
 namespace {
 
-using content::retail::EmiArchive;
-using foundation::io::vfs_error;
+using bof3::retail::EmiArchive;
+using io::vfs_error;
 
 [[nodiscard]] std::unexpected<VirtualEmiError> fail(VirtualEmiErrorCode code, std::string message) {
     return std::unexpected(VirtualEmiError{code, std::move(message)});
@@ -69,7 +69,7 @@ struct PendingOverlay {
 };
 
 // A same-size replacement can still remove a message addressed by the live script.
-void check_slots(const content::retail::MessageTable& before, const content::retail::MessageTable& after) {
+void check_slots(const bof3::retail::MessageTable& before, const bof3::retail::MessageTable& after) {
     for (usize i = 0; i < before.slots.size(); ++i) {
         if (before.slots[i] && (i >= after.slots.size() || !after.slots[i]))
             throw std::invalid_argument("missing original message slot " + std::to_string(i));
@@ -77,8 +77,8 @@ void check_slots(const content::retail::MessageTable& before, const content::ret
 }
 
 void check_scene_links(std::span<const std::byte> original, std::span<const std::byte> candidate) {
-    const auto before = content::retail::parse_actors(original);
-    const auto after = content::retail::parse_actors(candidate);
+    const auto before = bof3::retail::parse_actors(original);
+    const auto after = bof3::retail::parse_actors(candidate);
     if (before.actors.size() != after.actors.size()) throw std::invalid_argument("changed actor count");
     for (usize i = 0; i < before.actors.size(); ++i) {
         const auto& a = before.actors[i];
@@ -91,15 +91,15 @@ void check_scene_links(std::span<const std::byte> original, std::span<const std:
             continue;
         if (b.texture_page < 7 || b.texture_page > 13 || b.texture_page % 2 == 0 || b.texture_v % 8 != 0 ||
             b.texture_mode < 1 || b.texture_mode > 4 ||
-            !std::ranges::contains(before.actors, b.clut_select, &content::retail::ActorDefinition::clut_select)) {
+            !std::ranges::contains(before.actors, b.clut_select, &bof3::retail::ActorDefinition::clut_select)) {
             throw std::invalid_argument("invalid scene texture or palette");
         }
     }
 }
 
-void validate_payload(const content::retail::Format& format, const content::retail::EmiEntry& entry,
+void validate_payload(const bof3::retail::Format& format, const bof3::retail::EmiEntry& entry,
                       std::span<const std::byte> bytes, EmiLayout layout) {
-    using namespace content::retail;
+    using namespace bof3::retail;
     if (layout == EmiLayout::Fixed && format.id == "area-message") {
         check_slots(parse_messages(entry.payload), parse_messages(bytes));
     } else if (layout == EmiLayout::Fixed && format.id == "resources") {
@@ -126,11 +126,11 @@ struct FieldArchive {
     u8 width{};
     u8 height{};
     FieldArchiveEntries entries{};
-    const content::retail::EmiEntry* animation = nullptr;
+    const bof3::retail::EmiEntry* animation = nullptr;
 };
 
-bool area_animation(const content::retail::EmiEntry& entry) noexcept {
-    return entry.file_type == 0 && entry.ram_ptr == content::retail::usa_addresses.area_script;
+bool area_animation(const bof3::retail::EmiEntry& entry) noexcept {
+    return entry.file_type == 0 && entry.ram_ptr == bof3::retail::usa_addresses.area_script;
 }
 
 [[nodiscard]] FieldArchive inspect_field(const EmiArchive& archive, std::string_view path) {
@@ -143,7 +143,7 @@ bool area_animation(const content::retail::EmiEntry& entry) noexcept {
     FieldArchiveEntries entries{};
     if (!canonical_field_entries(archive, field.area, entries)) return field;
     try {
-        const auto map = content::retail::parse_area(entries.map->payload);
+        const auto map = bof3::retail::parse_area(entries.map->payload);
         field.width = map.layout().width;
         field.height = map.layout().height;
         if (field.width && field.height) field.entries = entries;
@@ -156,8 +156,7 @@ bool area_animation(const content::retail::EmiEntry& entry) noexcept {
 
 using Payload = std::vector<std::byte>;
 
-[[nodiscard]] std::expected<Payload, VirtualEmiError> read_overlay(const foundation::io::vfs& files,
-                                                                   const std::string& path,
+[[nodiscard]] std::expected<Payload, VirtualEmiError> read_overlay(const io::vfs& files, const std::string& path,
                                                                    const VirtualEmiOptions& options, u64 total_bytes,
                                                                    usize original_size, bool same_size) {
     const auto info = files.select_file(path);
@@ -189,7 +188,7 @@ using Payload = std::vector<std::byte>;
     }
 
     Payload bytes(static_cast<usize>(size));
-    if (!bytes.empty() && !foundation::io::read_exact(**source, 0, bytes)) {
+    if (!bytes.empty() && !io::read_exact(**source, 0, bytes)) {
         return fail(VirtualEmiErrorCode::io_failed, "cannot read EMI overlay '" + path + "'");
     }
     return bytes;
@@ -220,9 +219,8 @@ struct OverlayPolicy {
     const VirtualEmiOptions& options;
     const FieldArchive& field;
 
-    [[nodiscard]] std::expected<Payload, VirtualEmiError> resolve(const foundation::io::vfs& files,
-                                                                  const std::string& path, usize slot,
-                                                                  const content::retail::EmiEntry& original,
+    [[nodiscard]] std::expected<Payload, VirtualEmiError> resolve(const io::vfs& files, const std::string& path,
+                                                                  usize slot, const bof3::retail::EmiEntry& original,
                                                                   u64 total_bytes) const {
         const auto [kind, format] =
             custom ? EmiSlotClassification{(*custom)(slot, original)} : classify_emi_slot(original);
@@ -270,10 +268,11 @@ struct OverlayPolicy {
     }
 };
 
-[[nodiscard]] std::expected<VirtualEmiResolution, VirtualEmiError>
-compose(EmiArchive base, const foundation::io::vfs& files, std::string_view archive_path,
-        const EmiSlotClassifier* custom, const VirtualEmiOptions& options) {
-    const auto normalized = foundation::io::normalize_path(archive_path);
+[[nodiscard]] std::expected<VirtualEmiResolution, VirtualEmiError> compose(EmiArchive base, const io::vfs& files,
+                                                                           std::string_view archive_path,
+                                                                           const EmiSlotClassifier* custom,
+                                                                           const VirtualEmiOptions& options) {
+    const auto normalized = io::normalize_path(archive_path);
     if (!normalized) {
         return fail(VirtualEmiErrorCode::invalid_path, "invalid EMI archive path '" + std::string(archive_path) + "'");
     }
@@ -324,20 +323,20 @@ compose(EmiArchive base, const foundation::io::vfs& files, std::string_view arch
     }
 
     for (auto& overlay : pending) {
-        content::retail::replace_emi_payload(base, overlay.slot, overlay.payload);
+        bof3::retail::replace_emi_payload(base, overlay.slot, overlay.payload);
     }
     return VirtualEmiResolution{std::move(base), total_bytes};
 }
 
 } // namespace
 
-EmiSlotClassification classify_emi_slot(const content::retail::EmiEntry& entry) {
-    const auto* format = content::retail::classify_entry({entry.payload, entry.file_type, entry.ram_ptr});
+EmiSlotClassification classify_emi_slot(const bof3::retail::EmiEntry& entry) {
+    const auto* format = bof3::retail::classify_entry({entry.payload, entry.file_type, entry.ram_ptr});
     if (!format || format->id == "code" || format->id == "area-aux" || format->id == "reserve") return {};
     return {format->family.ends_with("table") ? EmiSlotKind::Table : EmiSlotKind::Data, format};
 }
 
-std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, const foundation::io::vfs& files,
+std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, const io::vfs& files,
                                                                std::string_view archive_path,
                                                                const EmiSlotClassifier& classify,
                                                                const VirtualEmiOptions& options) {
@@ -347,8 +346,7 @@ std::expected<EmiArchive, VirtualEmiError> resolve_virtual_emi(EmiArchive base, 
     return std::move(result->archive);
 }
 
-std::expected<VirtualEmiResolution, VirtualEmiError> resolve_policy_virtual_emi(EmiArchive base,
-                                                                                const foundation::io::vfs& files,
+std::expected<VirtualEmiResolution, VirtualEmiError> resolve_policy_virtual_emi(EmiArchive base, const io::vfs& files,
                                                                                 std::string_view archive_path,
                                                                                 const VirtualEmiOptions& options) {
     return compose(std::move(base), files, archive_path, nullptr, options);

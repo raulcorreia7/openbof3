@@ -11,7 +11,7 @@
   #include <SDL3/SDL.h>
 #endif
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -239,4 +239,4 @@ bool InputActionMap::load_toml(StrView content) {
     }
 }
 
-} // namespace engine::client
+} // namespace client

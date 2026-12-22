@@ -12,9 +12,9 @@
 #include <vector>
 
 namespace bof3 {
-using namespace engine::types;
-using engine::core::Str;
-using engine::sim::RenderImage;
+using namespace core;
+using core::Str;
+using sim::RenderImage;
 
 struct Item {
     Str name;
@@ -178,7 +178,7 @@ inline bool Placement::active(const FieldStory& story, const FieldMap& data) con
 struct GameContent {
     static constexpr u64 schema = 0x424f463300000007ULL;
     std::vector<Str> system_messages;
-    engine::sim::PrototypeDb catalog;
+    sim::PrototypeDb catalog;
     WorldMapContent world_map;
     std::vector<RenderImage> sprites, enemies, art;
     std::vector<BattleAnimation> party_animations, enemy_animations;
@@ -191,7 +191,7 @@ struct GameContent {
     std::vector<Str> battle_packages;
 };
 
-inline const GameContent& game_content(const engine::sim::HostBridge& host) {
+inline const GameContent& game_content(const sim::HostBridge& host) {
     if (host.content.schema == GameContent::schema && host.content.data)
         return *static_cast<const GameContent*>(host.content.data.get());
     static const GameContent empty{};

@@ -1,9 +1,9 @@
+#include <engine/base/scalars.hpp>
 #include <engine/sim/game_api_abi.h>
-#include <foundation/base/scalars.hpp>
 
 namespace {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct EditorTestState {
     u64 ticks = 0u;

@@ -6,9 +6,9 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace engine::client::app {
+namespace client {
 
-using engine::core::StrView;
+using core::StrView;
 
 Command parse_command(const Str& line) {
     static constexpr std::pair<StrView, u32> keys[] = {{"none", 0},
@@ -67,4 +67,4 @@ Command parse_command(const Str& line) {
     return cmd;
 }
 
-} // namespace engine::client::app
+} // namespace client

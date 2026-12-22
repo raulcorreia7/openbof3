@@ -1,6 +1,6 @@
-#include <foundation/base/scalars.hpp>
-#include <foundation/io/path.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/path.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "trial.hpp"
 
@@ -16,11 +16,11 @@
 #include <vector>
 
 namespace {
-using foundation::scalars::i32;
-using foundation::scalars::u32;
-using foundation::scalars::u64;
-using foundation::scalars::usize;
-using namespace foundation::io;
+using core::i32;
+using core::u32;
+using core::u64;
+using core::usize;
+using namespace io;
 using properties::Random;
 using u64 = u64;
 

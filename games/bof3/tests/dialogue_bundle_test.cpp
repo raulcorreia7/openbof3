@@ -1,8 +1,8 @@
 #include <bof3/scenario_state.hpp>
 #include <bof3/types.hpp>
-#include <foundation/base/bytes.hpp>
-#include <foundation/base/hash.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/bytes.hpp>
+#include <engine/base/hash.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include "sys/dialogue/dialogue_bundle.hpp"
 #include "sys/flags.hpp"
@@ -115,14 +115,14 @@ std::vector<byte> bytes_of(std::string_view text) {
     return bytes;
 }
 
-std::shared_ptr<const foundation::io::mount> memory_mount(std::vector<foundation::io::named_bytes> files) {
-    auto made = foundation::io::make_memory_mount(std::move(files));
+std::shared_ptr<const io::mount> memory_mount(std::vector<io::named_bytes> files) {
+    auto made = io::make_memory_mount(std::move(files));
     REQUIRE_MESSAGE(made.has_value(), "memory mount failed");
     return *made;
 }
 
-foundation::io::vfs make_library(std::vector<foundation::io::named_bytes> files) {
-    foundation::io::vfs library;
+io::vfs make_library(std::vector<io::named_bytes> files) {
+    io::vfs library;
     auto mount = memory_mount(std::move(files));
     (void)library.add(std::move(mount));
     return library;
@@ -194,10 +194,10 @@ void fill_flags(FlagStore& flags) {
 StoryArchive rebuild_archive(std::span<const byte> payload) {
     StoryArchive archive;
     archive.reserve(story_save_header_size + payload.size());
-    foundation::base::append_le<u32>(archive, story_save_magic);
-    foundation::base::append_le<u32>(archive, story_save_version);
-    foundation::base::append_le<u64>(archive, static_cast<u64>(payload.size()));
-    foundation::base::append_le<u32>(archive, foundation::base::crc32(payload));
+    core::append_le<u32>(archive, story_save_magic);
+    core::append_le<u32>(archive, story_save_version);
+    core::append_le<u64>(archive, static_cast<u64>(payload.size()));
+    core::append_le<u32>(archive, core::crc32(payload));
     archive.insert(archive.end(), payload.begin(), payload.end());
     return archive;
 }
@@ -224,7 +224,7 @@ bool replace_ascii(std::vector<byte>& bytes, std::string_view from, std::string_
 struct OrchardWorld {
     std::string fixture;
     Texts texts;
-    foundation::io::vfs library;
+    io::vfs library;
     ScenarioState scene;
     FlagStore flags;
     DialogueBundle bundle;
@@ -722,7 +722,7 @@ ending = "bare.ending"
 struct SavedFixture {
     std::string orchard;
     Texts texts;
-    foundation::io::vfs library;
+    io::vfs library;
     ScenarioState scenario_a;
     FlagStore flags_a;
     DialogueBundle bundle_a;
@@ -882,7 +882,7 @@ TEST_CASE("Dialogue bundle restore rejects corrupt saves without touching live s
     bad_magic[0] = byte{0};
     expect_restore_error(bad_magic, StorySaveError::BadMagic);
     auto future = fixture.archive;
-    foundation::base::store_le<u32>(future.data() + 4u, story_save_version + 1u);
+    core::store_le<u32>(future.data() + 4u, story_save_version + 1u);
     expect_restore_error(future, StorySaveError::UnsupportedVersion);
     auto shorter = fixture.archive;
     shorter.pop_back();
@@ -900,7 +900,7 @@ TEST_CASE("Dialogue bundle restore rejects corrupt saves without touching live s
     malformed_payload[malformed_payload.size() - 2u] = byte{200};
     expect_restore_error(rebuild_archive(malformed_payload), StorySaveError::Malformed);
     std::vector<byte> huge_count(valid_payload.begin(), valid_payload.end());
-    foundation::base::store_le<u64>(huge_count.data() + 32u, std::numeric_limits<u64>::max());
+    core::store_le<u64>(huge_count.data() + 32u, std::numeric_limits<u64>::max());
     expect_restore_error(rebuild_archive(huge_count), StorySaveError::Malformed);
     std::vector<byte> bad_names(valid_payload.begin(), valid_payload.end());
     REQUIRE(replace_ascii(bad_names, "legacy_gate", "12345678901"));

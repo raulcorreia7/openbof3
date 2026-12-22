@@ -1,9 +1,9 @@
 #pragma once
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 enum class FadeKind : u8 {
     None = 0,

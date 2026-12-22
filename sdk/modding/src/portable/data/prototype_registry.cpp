@@ -4,7 +4,7 @@
 #include <cmath>
 #include <utility>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 namespace {
 
@@ -668,4 +668,4 @@ void PrototypeRegistry::clear() {
     index_.clear();
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

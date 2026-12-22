@@ -1,9 +1,9 @@
 #include "texture_pack.hpp"
 
-#include <engine/core/format_adapters.hpp>
-#include <engine/core/lru_cache.hpp>
-#include <foundation/base/hash.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/format_adapters.hpp>
+#include <engine/base/hash.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/lru_cache.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <charconv>
@@ -19,8 +19,8 @@
 
 namespace bof3 {
 namespace {
-using namespace engine::types;
-using Image = std::shared_ptr<const engine::core::DecodedImage>;
+using namespace core;
+using Image = std::shared_ptr<const core::DecodedImage>;
 constexpr usize scale = 4;
 constexpr usize max_encoded = 16 * 1024 * 1024;
 constexpr usize max_snapshot = 1024 * 1024 * 1024;
@@ -30,15 +30,15 @@ constexpr u64 max_image_pixels = u64{64} * 1024 * 1024;
 
 enum class TextureFormat : u8 { png, jpeg, bmp, gif, tga, webp, qoi, ktx2, raw };
 
-struct TextureId {
+struct TextureID {
     u32 width;
     u32 height;
     u64 digest;
-    bool operator==(const TextureId&) const = default;
+    bool operator==(const TextureID&) const = default;
 };
 
 struct ParsedName {
-    TextureId id;
+    TextureID id;
     TextureFormat format{};
 };
 
@@ -49,7 +49,7 @@ struct RawLayout {
 };
 
 struct Hash {
-    usize operator()(const TextureId& id) const noexcept { return static_cast<usize>(id.digest); }
+    usize operator()(const TextureID& id) const noexcept { return static_cast<usize>(id.digest); }
 };
 
 std::optional<TextureFormat> extension_format(std::string_view extension) noexcept {
@@ -66,7 +66,7 @@ std::optional<TextureFormat> extension_format(std::string_view extension) noexce
 }
 
 std::optional<ParsedName> parse_name(std::string_view name) {
-    TextureId id{};
+    TextureID id{};
     auto dimension = [&](u32& value, char delimiter) {
         const auto end = name.find(delimiter);
         if (end == std::string_view::npos || end == 0 || name.front() == '0') return false;
@@ -86,7 +86,7 @@ std::optional<ParsedName> parse_name(std::string_view name) {
     return ParsedName{id, *format};
 }
 
-std::optional<RawLayout> layout_for(const TextureId& id, u64 max_bytes, u64 max_dimension) noexcept {
+std::optional<RawLayout> layout_for(const TextureID& id, u64 max_bytes, u64 max_dimension) noexcept {
     const u64 width = static_cast<u64>(id.width) * scale;
     const u64 height = static_cast<u64>(id.height) * scale;
     if (width == 0 || height == 0 || width > max_dimension || height > max_dimension ||
@@ -97,11 +97,11 @@ std::optional<RawLayout> layout_for(const TextureId& id, u64 max_bytes, u64 max_
     return RawLayout{static_cast<u32>(width), static_cast<u32>(height), row * height};
 }
 
-std::optional<RawLayout> raw_layout(const TextureId& id) noexcept {
+std::optional<RawLayout> raw_layout(const TextureID& id) noexcept {
     return layout_for(id, max_encoded, std::numeric_limits<u32>::max());
 }
 
-std::optional<RawLayout> image_layout(const TextureId& id) noexcept {
+std::optional<RawLayout> image_layout(const TextureID& id) noexcept {
     return layout_for(id, max_image_pixels * 4u, max_image_dimension);
 }
 
@@ -139,8 +139,8 @@ bool matches_format(TextureFormat format, std::span<const byte> bytes) noexcept 
     return false;
 }
 
-engine::core::StrId adapter_id(TextureFormat format) noexcept {
-    using namespace engine::core;
+core::StrID adapter_id(TextureFormat format) noexcept {
+    using namespace core;
     switch (format) {
     case TextureFormat::png:
         return kFormatPng;
@@ -167,27 +167,26 @@ bool same_dimensions(u32 width, u32 height, const RawLayout& layout) noexcept {
     return width == layout.width && height == layout.height;
 }
 
-Image decode_image(const engine::core::FormatAdapterRegistry& codecs, TextureFormat format, const RawLayout& layout,
+Image decode_image(const core::FormatAdapterRegistry& codecs, TextureFormat format, const RawLayout& layout,
                    std::span<const byte> bytes) {
     if (!matches_format(format, bytes)) return {};
     const auto payload = codecs.decode(adapter_id(format), bytes);
     if (!payload) return {};
-    auto image = std::static_pointer_cast<const engine::core::DecodedImage>(payload->custom);
+    auto image = std::static_pointer_cast<const core::DecodedImage>(payload->custom);
     if (!image || image->channels != 4u || !same_dimensions(image->width, image->height, layout) ||
         static_cast<u64>(image->rgba8.size()) != layout.bytes)
         return {};
     return image;
 }
 
-Image decode_ktx2(const engine::core::FormatAdapterRegistry& codecs, const RawLayout& layout,
-                  std::span<const byte> bytes) {
-    const auto payload = codecs.decode(engine::core::kFormatKtx2, bytes);
+Image decode_ktx2(const core::FormatAdapterRegistry& codecs, const RawLayout& layout, std::span<const byte> bytes) {
+    const auto payload = codecs.decode(core::kFormatKtx2, bytes);
     if (!payload) return {};
-    const auto header = std::static_pointer_cast<const engine::core::DecodedKtx2Header>(payload->custom);
+    const auto header = std::static_pointer_cast<const core::DecodedKTX2Header>(payload->custom);
     if (!header || !same_dimensions(header->pixel_width, header->pixel_height, layout) ||
         static_cast<u64>(header->rgba8_level0.size()) != layout.bytes)
         return {};
-    auto image = std::make_shared<engine::core::DecodedImage>();
+    auto image = std::make_shared<core::DecodedImage>();
     image->width = layout.width;
     image->height = layout.height;
     image->channels = 4;
@@ -195,11 +194,11 @@ Image decode_ktx2(const engine::core::FormatAdapterRegistry& codecs, const RawLa
     return image;
 }
 
-Image decode_source(const engine::core::FormatAdapterRegistry& codecs, TextureFormat format, const RawLayout& layout,
+Image decode_source(const core::FormatAdapterRegistry& codecs, TextureFormat format, const RawLayout& layout,
                     std::span<const byte> bytes) {
     if (format == TextureFormat::raw) {
         if (static_cast<u64>(bytes.size()) != layout.bytes) return {};
-        auto image = std::make_shared<engine::core::DecodedImage>();
+        auto image = std::make_shared<core::DecodedImage>();
         image->width = layout.width;
         image->height = layout.height;
         image->channels = 4;
@@ -240,16 +239,16 @@ struct TexturePack::Generation {
         std::vector<byte> bytes;
         TextureFormat format{};
     };
-    engine::core::FormatAdapterRegistry codecs;
-    ankerl::unordered_dense::map<TextureId, Source, Hash> files;
+    core::FormatAdapterRegistry codecs;
+    ankerl::unordered_dense::map<TextureID, Source, Hash> files;
     ankerl::unordered_dense::set<u64> dimensions;
     usize bytes{};
     std::mutex mutex;
-    engine::core::BoundedLruCache<TextureId, Image, Hash> cache{1024, 64 * 1024 * 1024};
+    core::BoundedLRUCache<TextureID, Image, Hash> cache{1024, 64 * 1024 * 1024};
 
-    Generation() { engine::core::register_standard_format_adapters(codecs); }
+    Generation() { core::register_standard_format_adapters(codecs); }
 
-    Image lookup(const TextureId& id) {
+    Image lookup(const TextureID& id) {
         const auto found = files.find(id);
         if (found == files.end()) return {};
         std::scoped_lock lock(mutex);
@@ -280,10 +279,10 @@ std::expected<TexturePack, std::string> TexturePack::load(std::span<const Layer>
     return result;
 }
 
-std::expected<void, std::string> TexturePack::add(const foundation::io::mount& assets, bool png_only) {
+std::expected<void, std::string> TexturePack::add(const io::mount& assets, bool png_only) {
     auto entries = assets.list("media/render");
     if (!entries) {
-        if (entries.error() == foundation::io::vfs_error::not_found) return {};
+        if (entries.error() == io::vfs_error::not_found) return {};
         return std::unexpected("cannot list media/render");
     }
 
@@ -294,7 +293,7 @@ std::expected<void, std::string> TexturePack::add(const foundation::io::mount& a
     // One chosen file per texture id and layer. Raw beats PNG; any other same-layer alternate is ambiguous.
     std::vector<ParsedName> parsed;
     parsed.reserve(entries->size());
-    ankerl::unordered_dense::map<TextureId, LayerFile, Hash> chosen;
+    ankerl::unordered_dense::map<TextureID, LayerFile, Hash> chosen;
     chosen.reserve(entries->size());
     for (usize i = 0; i < entries->size(); ++i) {
         const auto& entry = (*entries)[i];
@@ -333,7 +332,7 @@ std::expected<void, std::string> TexturePack::add(const foundation::io::mount& a
         if (!source || (*source)->size() != info->size) return std::unexpected("cannot open " + path);
         // Keep the validated bytes, so edits or archive replacements cannot change an active world.
         std::vector<byte> bytes(static_cast<usize>(info->size));
-        if (!foundation::io::read_exact(**source, 0, bytes)) return std::unexpected("cannot read " + path);
+        if (!io::read_exact(**source, 0, bytes)) return std::unexpected("cannot read " + path);
         auto image = decode_source(generation.codecs, format, *layout, bytes);
         if (!image) return std::unexpected(invalid_texture_message(format, path));
 
@@ -355,7 +354,7 @@ bool TexturePack::resolve(u32 width, u32 height, const u32* native, u32* output)
     if (!native || !output || !contains(width, height)) return false;
     const auto count = static_cast<usize>(width) * height;
     if (count > max_snapshot / sizeof(u32)) return false;
-    const auto digest = foundation::base::fnv1a64(std::as_bytes(std::span(native, count)));
+    const auto digest = core::fnv1a64(std::as_bytes(std::span(native, count)));
     const auto image = generation_->lookup({width, height, digest});
     if (!image) return false;
     std::memcpy(output, image->rgba8.data(), image->rgba8.size());

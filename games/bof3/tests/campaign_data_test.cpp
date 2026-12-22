@@ -23,10 +23,10 @@
 namespace {
 
 using namespace bof3;
-using namespace engine::sim;
-using namespace openbof::sdk::modding;
-using openbof::sdk::PackPlan;
-using openbof::sdk::PlannedPack;
+using namespace sim;
+using namespace openbof::modding;
+using openbof::PackPlan;
+using openbof::PlannedPack;
 
 using namespace fixtures::control;
 
@@ -51,7 +51,7 @@ constexpr std::string_view kRequiredTextures = "[dependencies]\n\"bof3.base\" = 
 } // namespace
 
 TEST_CASE("CampaignData loads control-only packs in dependency order and restores a profile") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     const fixtures::TemporaryDirectory temporary;
     const auto& root = temporary.path();
     const auto alpha = control_pack(root, "test.alpha", R"luau(
@@ -112,7 +112,7 @@ TEST_CASE("CampaignData loads control-only packs in dependency order and restore
     REQUIRE(restored_volume != nullptr);
     CHECK(restored_volume->value == 7);
 
-    engine::sim::SimWorld fresh_world;
+    sim::SimWorld fresh_world;
     auto fresh = activate(paths, fresh_world);
     REQUIRE_MESSAGE(fresh.has_value(), (fresh.has_value() ? std::string{} : fresh.error()));
     REQUIRE(fresh->control != nullptr);
@@ -124,7 +124,7 @@ TEST_CASE("CampaignData loads control-only packs in dependency order and restore
 }
 
 TEST_CASE("CampaignData rejects failed controls and validates before control activation") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     const fixtures::TemporaryDirectory temporary;
     const auto& root = temporary.path();
     const auto alpha = control_pack(root, "test.alpha", R"luau(
@@ -177,7 +177,7 @@ TEST_CASE("CampaignData rejects failed controls and validates before control act
 }
 
 TEST_CASE("CampaignData keeps data-only and texture loads without a live control world") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     const fixtures::TemporaryDirectory temporary;
     const auto& root = temporary.path();
 
@@ -221,7 +221,7 @@ TEST_CASE("CampaignData keeps data-only and texture loads without a live control
 }
 
 TEST_CASE("CampaignData loads opt-in dialogue story packs and locale layers") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     const fixtures::TemporaryDirectory temporary;
     const auto& root = temporary.path();
     const std::filesystem::path preview = std::filesystem::path{PACKS_DIR} / "dialogue_preview";
@@ -262,7 +262,7 @@ ending = "second.ending"
 }
 
 TEST_CASE("CampaignMods publishes dirty state only and preserves prior blobs across controls") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     const fixtures::TemporaryDirectory temporary;
     const auto& root = temporary.path();
     const auto pack = control_pack(root, "test.live", R"luau(
@@ -391,7 +391,7 @@ TEST_CASE("CampaignMods publishes dirty state only and preserves prior blobs acr
 }
 
 TEST_CASE("CampaignData loads the astral catalog, options and damage rule uncapped") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     const std::vector<std::string> paths{std::string{PACKS_DIR "/astral"}};
     auto loaded = activate(paths, world);
     REQUIRE_MESSAGE(loaded.has_value(), (loaded.has_value() ? std::string{} : loaded.error()));
@@ -471,7 +471,7 @@ TEST_CASE("CampaignData loads the astral catalog, options and damage rule uncapp
     CHECK(*reported == "Astral power x3");
     control.unbind();
 
-    engine::sim::SimWorld duplicate_world;
+    sim::SimWorld duplicate_world;
     const std::vector<std::string> duplicates{paths.front(), paths.front()};
     auto duplicate = CampaignData::prepare(duplicates, duplicate_world);
     REQUIRE_FALSE(duplicate.has_value());

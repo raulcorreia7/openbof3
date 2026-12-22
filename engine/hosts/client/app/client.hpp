@@ -1,12 +1,12 @@
 #pragma once
 
+#include <engine/base/asset_store.hpp>
+#include <engine/base/dynlib.hpp>
+#include <engine/base/io/async_vfs.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/rng.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/asset_store.hpp>
-#include <engine/core/dynlib.hpp>
-#include <engine/core/jobs.hpp>
-#include <engine/core/rng.hpp>
-#include <engine/core/vfs.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -23,16 +23,16 @@
 #include <memory>
 #include <vector>
 
-namespace engine::client::app {
+namespace client {
 
-using namespace engine::types;
-using engine::core::DynLib;
-using engine::core::Str;
-using engine::core::StrView;
-using engine::sim::GameHost;
-using engine::sim::HostBridge;
-using engine::sim::InputSnapshot;
-using engine::sim::SimWorld;
+using namespace core;
+using core::DynLib;
+using core::Str;
+using core::StrView;
+using sim::GameHost;
+using sim::HostBridge;
+using sim::InputSnapshot;
+using sim::SimWorld;
 
 class Client {
 public:
@@ -78,10 +78,10 @@ private:
     // The adapter outlives decoded content and media. The game host releases
     // its callbacks before the world and its registry are destroyed.
     DynLib adapter;
-    engine::core::JobSystem jobs{2u};
-    engine::vfs::AsyncVfs vfs{jobs};
-    engine::core::AssetStore assets{vfs};
-    engine::core::RngHub rng{kDefaultRngSeed};
+    core::JobSystem jobs{2u};
+    io::AsyncVFS vfs{jobs};
+    core::AssetStore assets{vfs};
+    core::RNGHub rng{kDefaultRngSeed};
     SimWorld world;
     Media media;
     ModOverlay mod_overlay;
@@ -89,11 +89,11 @@ private:
     const Options& options;
     HostBridge& bridge;
     GameHost host;
-    SdlWindowPlatform window;
+    SDLWindowPlatform window;
     Renderer renderer;
     Opt<Retro> retro;
     LateLatchInput late_input;
-    std::vector<std::unique_ptr<engine::vfs::IFileWatcher>> mod_watchers;
+    std::vector<std::unique_ptr<io::IFileWatcher>> mod_watchers;
     std::ofstream pcm;
     f64 tick_seconds = FrameSchedule::seconds;
     u64 shares = 0;
@@ -103,4 +103,4 @@ private:
     bool dev_mod_reload_pending = false;
 };
 
-} // namespace engine::client::app
+} // namespace client

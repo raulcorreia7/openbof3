@@ -1,4 +1,4 @@
-#include <engine/core/arena.hpp>
+#include <engine/base/arena.hpp>
 
 #include <array>
 #include <cstddef>
@@ -8,7 +8,7 @@
 
 namespace {
 
-using namespace engine::core;
+using namespace core;
 namespace nb = ankerl::nanobench;
 
 constexpr usize kBatchCount = 64;

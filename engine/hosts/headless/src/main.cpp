@@ -1,19 +1,19 @@
-#include <engine/core/asset_store.hpp>
-#include <engine/core/clock.hpp>
-#include <engine/core/format_adapters.hpp>
-#include <engine/core/jobs.hpp>
-#include <engine/core/rng.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/vfs.hpp>
+#include <engine/base/asset_store.hpp>
+#include <engine/base/clock.hpp>
+#include <engine/base/format_adapters.hpp>
+#include <engine/base/io/async_vfs.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/paths/utf8.hpp>
+#include <engine/base/platform/directory_mount.hpp>
+#include <engine/base/rng.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/physics.hpp>
 #include <engine/sim/world.hpp>
-#include <foundation/host/directory_mount.hpp>
-#include <foundation/io/vfs.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include <array>
 #include <atomic>
@@ -31,7 +31,7 @@
 #if !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
 namespace {
 thread_local bool g_count_steady_allocs = false;
-std::atomic<engine::types::u64> g_steady_alloc_count{0};
+std::atomic<core::u64> g_steady_alloc_count{0};
 } // namespace
 
   #if defined(__GNUC__) || defined(__clang__)
@@ -40,7 +40,7 @@ std::atomic<engine::types::u64> g_steady_alloc_count{0};
     #define HEADLESS_NOINLINE
   #endif
 
-HEADLESS_NOINLINE void* operator new(engine::types::usize size) {
+HEADLESS_NOINLINE void* operator new(core::usize size) {
     if (g_count_steady_allocs) {
         g_steady_alloc_count.fetch_add(1, std::memory_order_relaxed);
     }
@@ -51,16 +51,16 @@ HEADLESS_NOINLINE void* operator new(engine::types::usize size) {
 HEADLESS_NOINLINE void operator delete(void* ptr) noexcept {
     std::free(ptr);
 }
-HEADLESS_NOINLINE void operator delete(void* ptr, engine::types::usize) noexcept {
+HEADLESS_NOINLINE void operator delete(void* ptr, core::usize) noexcept {
     std::free(ptr);
 }
 #endif
 
 namespace {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 constexpr u64 kDefaultRngSeed = 0xC0FFEE42ULL;
 constexpr u64 kDummyPipelineHash = 0x1234ULL;
@@ -75,7 +75,7 @@ struct HostOptions {
 };
 
 struct MountedPack {
-    std::shared_ptr<const foundation::io::mount> mount;
+    std::shared_ptr<const io::mount> mount;
     Str pack_id;
     Str pack_kind;
 };
@@ -134,13 +134,12 @@ Opt<int> parse_host_options(int argc, char** argv, HostOptions& opts) {
     return std::nullopt;
 }
 
-bool parse_pack_manifest(const foundation::io::mount& mount, StrView pack_dir, Str& pack_id, Str& pack_kind) {
+bool parse_pack_manifest(const io::mount& mount, StrView pack_dir, Str& pack_id, Str& pack_kind) {
     try {
         constexpr usize kMaxManifestBytes = 16u << 20;
-        const auto manifest = foundation::io::read_text(mount, "pack.toml", kMaxManifestBytes);
-        if (!manifest && manifest.error() != foundation::io::vfs_error::not_found) {
-            std::cerr << "headless: failed to read pack.toml: " << foundation::io::vfs_error_name(manifest.error())
-                      << '\n';
+        const auto manifest = io::read_text(mount, "pack.toml", kMaxManifestBytes);
+        if (!manifest && manifest.error() != io::vfs_error::not_found) {
+            std::cerr << "headless: failed to read pack.toml: " << io::vfs_error_name(manifest.error()) << '\n';
             return false;
         }
         if (!manifest || manifest->empty()) {
@@ -164,10 +163,9 @@ bool parse_pack_manifest(const foundation::io::mount& mount, StrView pack_dir, S
 }
 
 Opt<MountedPack> mount_pack_dirs(StrView pack_dir) {
-    const auto mount = foundation::host::make_directory_mount(foundation::paths::path_from_utf8(pack_dir));
+    const auto mount = platform::make_directory_mount(core::path_from_utf8(pack_dir));
     if (!mount) {
-        std::cerr << "headless: failed to mount pack directory: " << foundation::io::vfs_error_name(mount.error())
-                  << '\n';
+        std::cerr << "headless: failed to mount pack directory: " << io::vfs_error_name(mount.error()) << '\n';
         return std::nullopt;
     }
 
@@ -179,31 +177,30 @@ Opt<MountedPack> mount_pack_dirs(StrView pack_dir) {
     return packed;
 }
 
-u32 configure_game_world(engine::sim::SimWorld& world, bool enable_physics) {
+u32 configure_game_world(sim::SimWorld& world, bool enable_physics) {
     if (!enable_physics) return 0;
-    auto& physics = world.registry().ctx().emplace<engine::sim::PhysicsWorld>();
-    engine::sim::Heightfield hf{};
+    auto& physics = world.registry().ctx().emplace<sim::PhysicsWorld>();
+    sim::Heightfield hf{};
     hf.width = 16;
     hf.depth = 16;
     hf.heights.assign(16u * 16u, 0.0f);
     physics.set_heightfield(std::move(hf));
-    engine::sim::CharacterBody body{};
+    sim::CharacterBody body{};
     body.position = Vec3{4.0f, 1.0f, 4.0f};
     return physics.create_character(body);
 }
 
-bool load_mod_scripts(const foundation::io::mount& mount, const Str& pack_id, usize max_script_bytes,
-                      engine::sim::ModScriptSet& mod_scripts) {
+bool load_mod_scripts(const io::mount& mount, const Str& pack_id, usize max_script_bytes,
+                      sim::ModScriptSet& mod_scripts) {
     mod_scripts.mod_id = pack_id;
     for (const auto& [path, destination] : {std::pair{"data.luau", &mod_scripts.data_luau},
                                             std::pair{"data-updates.luau", &mod_scripts.data_updates_luau},
                                             std::pair{"data-final-fixes.luau", &mod_scripts.data_final_fixes_luau},
                                             std::pair{"control.luau", &mod_scripts.control_luau}}) {
-        auto script = foundation::io::read_text(mount, path, max_script_bytes);
+        auto script = io::read_text(mount, path, max_script_bytes);
         if (!script) {
-            if (script.error() == foundation::io::vfs_error::not_found) continue;
-            std::cerr << "headless: failed to read " << path << ": " << foundation::io::vfs_error_name(script.error())
-                      << '\n';
+            if (script.error() == io::vfs_error::not_found) continue;
+            std::cerr << "headless: failed to read " << path << ": " << io::vfs_error_name(script.error()) << '\n';
             return false;
         }
         *destination = std::move(*script);
@@ -211,12 +208,12 @@ bool load_mod_scripts(const foundation::io::mount& mount, const Str& pack_id, us
     return true;
 }
 
-engine::sim::PhysicsWorld* find_physics(engine::sim::SimWorld& world, bool enable_physics) noexcept {
-    return enable_physics ? world.registry().ctx().find<engine::sim::PhysicsWorld>() : nullptr;
+sim::PhysicsWorld* find_physics(sim::SimWorld& world, bool enable_physics) noexcept {
+    return enable_physics ? world.registry().ctx().find<sim::PhysicsWorld>() : nullptr;
 }
 
-u64 run_tick_loop(engine::sim::SimWorld& world, engine::sim::GameHost& game_host, engine::rhi::Device& rhi_device,
-                  engine::rhi::PipelineHandle pso, const HostOptions& opts) {
+u64 run_tick_loop(sim::SimWorld& world, sim::GameHost& game_host, rhi::Device& rhi_device, rhi::PipelineHandle pso,
+                  const HostOptions& opts) {
     constexpr f64 kDt = 1.0 / 60.0;
     [[maybe_unused]] constexpr u32 kWarmupTicks = 10;
 
@@ -234,7 +231,7 @@ u64 run_tick_loop(engine::sim::SimWorld& world, engine::sim::GameHost& game_host
         }
 
         const auto cmd = rhi_device.begin_command_list();
-        engine::rhi::RenderPassDesc pass{};
+        rhi::RenderPassDesc pass{};
         pass.debug_name = "headless_main";
         rhi_device.cmd_begin_pass(cmd, pass);
         rhi_device.cmd_bind_pipeline(cmd, pso);
@@ -253,45 +250,45 @@ u64 run_tick_loop(engine::sim::SimWorld& world, engine::sim::GameHost& game_host
 #endif
 }
 
-void print_telemetry(const MountedPack& packed, const HostOptions& opts, const engine::sim::LuauHost& luau,
-                     const engine::sim::PhysicsWorld* physics, u32 body_id, u64 steady_allocs) {
+void print_telemetry(const MountedPack& packed, const HostOptions& opts, const sim::LuauHost& luau,
+                     const sim::PhysicsWorld* physics, u32 body_id, u64 steady_allocs) {
     const auto* final_body = physics ? physics->character(body_id) : nullptr;
     std::cout << "headless_telemetry"
               << " pack_id=" << packed.pack_id << " pack_type=" << packed.pack_kind << " ticks=" << opts.ticks
               << " prototypes=" << luau.prototypes().total_count()
               << " physics_hash=" << (physics ? physics->state_hash() : 0u)
               << " body_y=" << (final_body ? final_body->position.y : 0.0f)
-              << " rhi_backend=" << static_cast<u32>(engine::rhi::Device::backend())
-              << " steady_state_allocs=" << steady_allocs << '\n';
+              << " rhi_backend=" << static_cast<u32>(rhi::Device::backend()) << " steady_state_allocs=" << steady_allocs
+              << '\n';
 }
 
-bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry);
+bool verify_standard_formats(core::FormatAdapterRegistry& registry);
 
 int run_headless_host(const HostOptions& opts) {
     const auto packed = mount_pack_dirs(opts.pack_dir);
     if (!packed) return 2;
 
-    engine::core::JobSystem jobs(2);
-    engine::core::AsyncVfs vfs(jobs);
+    core::JobSystem jobs(2);
+    io::AsyncVFS vfs(jobs);
     vfs.add_mount(packed->mount, 100, packed->pack_id);
 
-    engine::core::AssetStore assets(vfs);
-    engine::core::FormatAdapterRegistry adapters;
-    engine::core::register_standard_format_adapters(adapters);
-    engine::core::register_standard_format_adapters(assets);
+    core::AssetStore assets(vfs);
+    core::FormatAdapterRegistry adapters;
+    core::register_standard_format_adapters(adapters);
+    core::register_standard_format_adapters(assets);
 
     if (opts.verify_formats && !verify_standard_formats(adapters)) {
         std::cerr << "headless: standard format adapter verification failed\n";
         return 3;
     }
 
-    engine::core::RngHub rng(kDefaultRngSeed);
-    engine::sim::SimWorld world;
+    core::RNGHub rng(kDefaultRngSeed);
+    sim::SimWorld world;
     const u32 body_id = configure_game_world(world, opts.physics);
 
-    constexpr engine::sim::LuauQuotas quotas{};
-    engine::sim::LuauHost luau(world, quotas);
-    std::array<engine::sim::ModScriptSet, 1> ordered_mods{};
+    constexpr sim::LuauQuotas quotas{};
+    sim::LuauHost luau(world, quotas);
+    std::array<sim::ModScriptSet, 1> ordered_mods{};
     auto& mod_scripts = ordered_mods.front();
     if (!load_mod_scripts(*packed->mount, packed->pack_id, quotas.max_script_bytes, mod_scripts)) return 4;
     if (auto s1 = luau.run_stage1_data(ordered_mods); !s1) {
@@ -301,9 +298,9 @@ int run_headless_host(const HostOptions& opts) {
     luau.prototypes().freeze();
 
     // Register the game's base systems before any control script installs overrides.
-    engine::sim::GameHost game_host(world, &jobs, &assets, &engine::core::global_interner(), &rng);
+    sim::GameHost game_host(world, &jobs, &assets, &core::global_interner(), &rng);
     if (!opts.game_lib.empty()) {
-        auto& bridge = world.registry().ctx().emplace<engine::sim::HostBridge>();
+        auto& bridge = world.registry().ctx().emplace<sim::HostBridge>();
         bridge.width = bridge.height = 0;
         if (!game_host.load_dynamic(opts.game_lib)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
@@ -318,9 +315,9 @@ int run_headless_host(const HostOptions& opts) {
         }
     }
 
-    engine::rhi::Device rhi_device;
-    const auto pso = rhi_device.create_pipeline(
-        engine::rhi::PipelineDesc{engine::core::StrId{"headless.pass"}, kDummyPipelineHash, "headless_pso"});
+    rhi::Device rhi_device;
+    const auto pso =
+        rhi_device.create_pipeline(rhi::PipelineDesc{core::StrID{"headless.pass"}, kDummyPipelineHash, "headless_pso"});
 
     const u64 steady_allocs = run_tick_loop(world, game_host, rhi_device, pso, opts);
 
@@ -337,10 +334,10 @@ int run_headless_host(const HostOptions& opts) {
     return 0;
 }
 
-bool verify_standard_formats(engine::core::FormatAdapterRegistry& registry) {
-    using namespace engine::core;
-    const StrId required[] = {kFormatPng, kFormatKtx2, kFormatGltf, kFormatWebm, kFormatToml, kFormatJson, kFormatCsv};
-    for (StrId fmt : required) {
+bool verify_standard_formats(core::FormatAdapterRegistry& registry) {
+    using namespace core;
+    const StrID required[] = {kFormatPng, kFormatKtx2, kFormatGltf, kFormatWebm, kFormatToml, kFormatJson, kFormatCsv};
+    for (StrID fmt : required) {
         if (!registry.has_adapter(fmt)) {
             std::cerr << "headless: missing registered standard format adapter\n";
             return false;

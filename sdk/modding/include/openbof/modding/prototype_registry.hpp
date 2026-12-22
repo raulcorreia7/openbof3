@@ -5,8 +5,8 @@
 // area, quest, recipe) plus arbitrary mod-defined custom categories with full load/override
 // and cross-reference validation.
 
-#include <foundation/base/strings.hpp>
-#include <foundation/base/types.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 #include <openbof/modding/string_map.hpp>
 #include <openbof/modding/validation.hpp>
 
@@ -15,9 +15,9 @@
 #include <variant>
 #include <vector>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
-using namespace foundation::types;
+using namespace core;
 
 enum class PrototypeCategory : u8 {
     Item = 0,
@@ -173,4 +173,4 @@ private:
     StringMap<std::vector<ValidatorFn>> validators_;
 };
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

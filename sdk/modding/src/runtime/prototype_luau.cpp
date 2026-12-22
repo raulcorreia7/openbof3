@@ -7,7 +7,7 @@
 #include <ranges>
 #include <utility>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 namespace {
 
@@ -34,8 +34,8 @@ PrototypeValue from_string(const Str& value, PrototypeFieldType type) {
     return fields;
 }
 
-Prototype project_record(const engine::sim::PrototypeRecord& record, const PrototypeSchema* schema,
-                         const Prototype* existing, StrView default_mod_id) {
+Prototype project_record(const sim::PrototypeRecord& record, const PrototypeSchema* schema, const Prototype* existing,
+                         StrView default_mod_id) {
     Prototype row;
     row.category = record.category;
     row.id = record.id;
@@ -57,9 +57,8 @@ Prototype project_record(const engine::sim::PrototypeRecord& record, const Proto
 
 } // namespace
 
-Expected<usize, std::vector<ValidationIssue>> import_from_luau_db(PrototypeRegistry& registry,
-                                                                  const engine::sim::PrototypeDb& db,
-                                                                  StrView default_mod_id, bool synchronize) {
+Expected<usize, std::vector<ValidationIssue>>
+import_from_luau_db(PrototypeRegistry& registry, const sim::PrototypeDb& db, StrView default_mod_id, bool synchronize) {
     PrototypeBatch batch;
     for (const auto& category : db.categories()) {
         const auto* schema = registry.find_schema(category);
@@ -83,9 +82,9 @@ Expected<usize, std::vector<ValidationIssue>> import_from_luau_db(PrototypeRegis
     return applied;
 }
 
-void export_to_luau_db(const PrototypeRegistry& registry, engine::sim::PrototypeDb& db) {
+void export_to_luau_db(const PrototypeRegistry& registry, sim::PrototypeDb& db) {
     registry.for_each([&](const Prototype& proto) {
-        engine::sim::PrototypeRecord rec{};
+        sim::PrototypeRecord rec{};
         rec.category = proto.category;
         rec.id = proto.id;
         for (const auto& [k, val] : proto.fields) {
@@ -110,4 +109,4 @@ void export_to_luau_db(const PrototypeRegistry& registry, engine::sim::Prototype
     });
 }
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

@@ -1,12 +1,12 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct PaletteArena {
     u32 begin, last_start, end;
@@ -40,4 +40,4 @@ inline constexpr EntryAddresses usa_addresses{
     .palettes = {0x80033800, 0x80036e00, 0x80037800},
 };
 
-} // namespace content::retail
+} // namespace bof3::retail

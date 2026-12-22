@@ -10,46 +10,46 @@
 #endif
 #include <openbof/sdk/ecs.hpp>
 
-namespace openbof::sdk {
+namespace openbof {
 
-using engine::client::agx_tonemap;
-using engine::client::build_hd2d_pipeline;
-using engine::client::capture_prev_transforms;
-using engine::client::FGAccess;
-using engine::client::FGCompileResult;
-using engine::client::FGPassDesc;
-using engine::client::FGResourceHandle;
-using engine::client::FrameGraph;
-using engine::client::Hd2dSceneSubmission;
-using engine::client::interpolate_transform;
-using engine::client::InterpolatedTransform;
-using engine::client::MeshInstance;
-using engine::client::present_interpolated;
-using engine::client::SpriteInstance;
+using client::agx_tonemap;
+using client::build_hd2d_pipeline;
+using client::capture_prev_transforms;
+using client::FGAccess;
+using client::FGCompileResult;
+using client::FGPassDesc;
+using client::FGResourceHandle;
+using client::FrameGraph;
+using client::Hd2dSceneSubmission;
+using client::interpolate_transform;
+using client::InterpolatedTransform;
+using client::MeshInstance;
+using client::present_interpolated;
+using client::SpriteInstance;
 
-using engine::rhi::Barrier;
-using engine::rhi::BufferDesc;
-using engine::rhi::BufferHandle;
-using engine::rhi::CommandListHandle;
-using engine::rhi::Device;
-using engine::rhi::FrameStats;
-using engine::rhi::PipelineDesc;
-using engine::rhi::PipelineHandle;
-using engine::rhi::PsoCacheEntry;
-using engine::rhi::RenderPassDesc;
-using engine::rhi::ResourceState;
-using engine::rhi::RhiBackendKind;
-using engine::rhi::SamplerDesc;
-using engine::rhi::SamplerHandle;
-using engine::rhi::TextureDesc;
-using engine::rhi::TextureFormat;
-using engine::rhi::TextureHandle;
+using rhi::Barrier;
+using rhi::BufferDesc;
+using rhi::BufferHandle;
+using rhi::CommandListHandle;
+using rhi::Device;
+using rhi::FrameStats;
+using rhi::PipelineDesc;
+using rhi::PipelineHandle;
+using rhi::PsoCacheEntry;
+using rhi::RenderPassDesc;
+using rhi::ResourceState;
+using rhi::RHIBackendKind;
+using rhi::SamplerDesc;
+using rhi::SamplerHandle;
+using rhi::TextureDesc;
+using rhi::TextureFormat;
+using rhi::TextureHandle;
 
 #if defined(ENGINE_HAS_SLANG)
-using engine::slang::CompiledShader;
-using engine::slang::ShaderCache;
-using engine::slang::ShaderCompileRequest;
-using engine::slang::ShaderTarget;
+using slang::CompiledShader;
+using slang::ShaderCache;
+using slang::ShaderCompileRequest;
+using slang::ShaderTarget;
 #endif
 
-} // namespace openbof::sdk
+} // namespace openbof

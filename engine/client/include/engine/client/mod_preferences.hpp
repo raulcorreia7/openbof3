@@ -1,14 +1,14 @@
 #pragma once
 
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/client/mod_storage.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
 #include <engine/sim/mod_profile.hpp>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::StrView;
+using namespace core;
+using core::StrView;
 
 class ModPreferences {
 public:
@@ -28,4 +28,4 @@ private:
     sim::ModStateSnapshot baseline_;
 };
 
-} // namespace engine::client
+} // namespace client

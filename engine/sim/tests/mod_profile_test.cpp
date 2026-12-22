@@ -1,6 +1,6 @@
+#include <engine/base/bytes.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/mod_profile.hpp>
-#include <foundation/base/bytes.hpp>
-#include <foundation/base/strings.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -14,8 +14,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace foundation::types;
+using namespace sim;
+using namespace core;
 
 constexpr u32 kRawSectionSaves = 1u;
 constexpr u32 kRawSectionSettings = 2u;
@@ -66,11 +66,11 @@ struct RawSection {
 };
 
 void append_u32(std::vector<byte>& out, u32 value) {
-    foundation::base::append_le(out, value);
+    core::append_le(out, value);
 }
 
 void append_u64(std::vector<byte>& out, u64 value) {
-    foundation::base::append_le(out, value);
+    core::append_le(out, value);
 }
 
 void append_len_bytes(std::vector<byte>& out, const byte* data, usize size) {

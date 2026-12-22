@@ -2,9 +2,9 @@
 
 // Portable VFS package loading shared by mod loader hosts and tests.
 
-#include <foundation/base/strings.hpp>
-#include <foundation/base/types.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 #include <openbof/modding/validation.hpp>
 #include <openbof/sdk/pack.hpp>
 
@@ -12,9 +12,9 @@
 #include <utility>
 #include <vector>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
-using namespace foundation::types;
+using namespace core;
 
 enum class ModLoaderStage : u8 {
     Idle = 0,
@@ -45,7 +45,7 @@ struct ModLoadError {
 // resolved pack order and decode loose files before publishing a reload.
 struct MountedPackage {
     ModPackage package;
-    std::shared_ptr<const foundation::io::mount> assets;
+    std::shared_ptr<const io::mount> assets;
 };
 
 struct PackageReadLimits {
@@ -54,13 +54,13 @@ struct PackageReadLimits {
     usize max_total_bytes = 128u << 20;
 };
 
-// Loads a ModPackage from any foundation::io::mount (directory, .pk4 zip archive, or memory mount).
+// Loads a ModPackage from any io::mount (directory, .pk4 zip archive, or memory mount).
 // All reads finish before returning. The caller retains ownership of source.
-[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_mount(const foundation::io::mount& source,
+[[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_mount(const io::mount& source,
                                                                          PackageReadLimits limits = {});
 
 // Wraps source with validated cook_manifest.json aliases, then loads the package and returns the mount.
-[[nodiscard]] Expected<MountedPackage, ModLoadError> mount_package(std::shared_ptr<const foundation::io::mount> source,
+[[nodiscard]] Expected<MountedPackage, ModLoadError> mount_package(std::shared_ptr<const io::mount> source,
                                                                    PackageReadLimits limits = {});
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

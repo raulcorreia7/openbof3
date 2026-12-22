@@ -1,22 +1,22 @@
 #pragma once
 
 // MIT md4c-backed CommonMark + GFM Markdown parser, layout cache, and renderer
-// targeting both RenderFrameOutput (normalized quads/labels) and ArenaUiDrawList.
+// targeting both RenderFrameOutput (normalized quads/labels) and ArenaUIDrawList.
 
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/client/ui.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <array>
 #include <functional>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 inline constexpr usize kMaxMarkdownBytes = usize{1} * 1024u * 1024u;
 inline constexpr usize kMaxMarkdownBlocks = 8192u;
@@ -68,7 +68,7 @@ struct MarkdownBlock {
     std::vector<MarkdownTableRow> table_rows;
 };
 
-struct UiMarkdownDocument {
+struct UIMarkdownDocument {
     std::vector<MarkdownBlock> blocks;
     u64 content_hash = 0u;
     usize source_bytes = 0u;
@@ -102,7 +102,7 @@ struct MarkdownTheme {
 using MarkdownMeasureFn = std::function<f32(StrView text, f32 font_size, u8 style_mask)>;
 
 struct MarkdownLayoutQuad {
-    UiRect rect{};
+    UIRect rect{};
     Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
 };
 
@@ -125,12 +125,12 @@ struct MarkdownLayout {
 
 // Parses UTF-8 CommonMark (and optional GFM tables, strikethrough, autolinks, task lists)
 // via MIT md4c. Dangerous link schemes (javascript:, vbscript:, data:) are stripped.
-[[nodiscard]] Expected<UiMarkdownDocument, Str> parse_ui_markdown(StrView utf8, bool enable_gfm = true);
+[[nodiscard]] Expected<UIMarkdownDocument, Str> parse_ui_markdown(StrView utf8, bool enable_gfm = true);
 
 // Caches word-wrapped MarkdownLayout results keyed by source hash, length, width, theme hash, and GFM flag.
-class UiMarkdownLayoutCache {
+class UIMarkdownLayoutCache {
 public:
-    UiMarkdownLayoutCache() = default;
+    UIMarkdownLayoutCache() = default;
 
     [[nodiscard]] const MarkdownLayout& get_or_build(StrView utf8, f32 max_width, const MarkdownTheme& theme = {},
                                                      const MarkdownMeasureFn& measure = {}, bool enable_gfm = true);
@@ -151,11 +151,11 @@ private:
 };
 
 // Emits clipped, scrolled markdown quads and labels into RenderFrameOutput (normalized [0, 1] coords).
-void render_markdown_to_frame(engine::sim::RenderFrameOutput& frame, const MarkdownLayout& layout, UiRect viewport,
+void render_markdown_to_frame(sim::RenderFrameOutput& frame, const MarkdownLayout& layout, UIRect viewport,
                               u32 physical_width, u32 physical_height, u32 base_layer, f32 scroll_y = 0.0f);
 
-// Emits clipped, scrolled markdown background/decoration quads into ArenaUiDrawList with zero heap allocations.
-usize render_markdown_to_draw_list(ArenaUiDrawList& draw_list, const MarkdownLayout& layout, UiRect viewport,
+// Emits clipped, scrolled markdown background/decoration quads into ArenaUIDrawList with zero heap allocations.
+usize render_markdown_to_draw_list(ArenaUIDrawList& draw_list, const MarkdownLayout& layout, UIRect viewport,
                                    u32 base_layer, f32 scroll_y = 0.0f) noexcept;
 
-} // namespace engine::client
+} // namespace client

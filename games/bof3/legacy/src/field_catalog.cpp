@@ -4,7 +4,7 @@
 #include <content/retail/area.hpp>
 #include <content/retail/encounters.hpp>
 #include <content/retail/texture.hpp>
-#include <foundation/base/hash.hpp>
+#include <engine/base/hash.hpp>
 
 #include "catalog.hpp"
 
@@ -18,14 +18,14 @@
 #include <utility>
 
 namespace bof3::legacy {
-std::vector<MapQuad> decode_map_geometry(const content::retail::MapLayout& map, ByteSpan executable,
+std::vector<MapQuad> decode_map_geometry(const bof3::retail::MapLayout& map, ByteSpan executable,
                                          std::vector<u32>& descriptors);
 } // namespace bof3::legacy
 
 namespace {
 
 using namespace bof3::legacy;
-using namespace content::retail;
+using namespace bof3::retail;
 using bof3::FieldMap;
 
 constexpr u32 field_upload = 0x0a081000;
@@ -280,7 +280,7 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
         auto clut_strip_hash = [&](u32 row, u32 sub) noexcept -> u64 {
             const usize base = usize{row} * 256u + usize{sub} * 16u;
             if (base + 16u > texture.palette.size()) return 0u;
-            return foundation::base::fnv1a64(
+            return core::fnv1a64(
                 ByteSpan{reinterpret_cast<const byte*>(texture.palette.data() + base), 16u * sizeof(u16)});
         };
         auto eval_rule = [](const PaletteCycleRule& rule, u32 phase) noexcept -> PaletteCopy {
@@ -300,12 +300,12 @@ std::vector<AtlasSlot> animated_slots(const MapLayout& map, const FieldTexture& 
             list.push_back(copy);
         };
         auto hash_slot_copies = [&](u32 desc, const TextureCopy& copy, Span<const PaletteCopy> copies) noexcept -> u64 {
-            u64 key = foundation::base::fnv1a64_mix_u64(foundation::base::fnv1a64_offset_basis, desc);
-            key = foundation::base::fnv1a64_mix_u64(key, u64{copy.source_y} * texture.image.width + copy.source_x);
-            key = foundation::base::fnv1a64_mix_u64(key, copies.size());
+            u64 key = core::fnv1a64_mix_u64(core::fnv1a64_offset_basis, desc);
+            key = core::fnv1a64_mix_u64(key, u64{copy.source_y} * texture.image.width + copy.source_x);
+            key = core::fnv1a64_mix_u64(key, copies.size());
             for (const auto& pc : copies) {
-                key = foundation::base::fnv1a64_mix_u64(key, (u64{pc.dst_row} << 4u) | pc.dst_sub);
-                key = foundation::base::fnv1a64_mix_u64(key, clut_strip_hash(pc.src_row, pc.src_sub));
+                key = core::fnv1a64_mix_u64(key, (u64{pc.dst_row} << 4u) | pc.dst_sub);
+                key = core::fnv1a64_mix_u64(key, clut_strip_hash(pc.src_row, pc.src_sub));
             }
             return key;
         };
@@ -645,7 +645,7 @@ std::vector<FieldMap> field_catalog(const CatalogSource& disc) {
     if (!executable) throw std::runtime_error(executable.error());
     std::vector<FieldMap> areas(files.size());
     std::vector<std::exception_ptr> errors(files.size());
-    engine::core::JobSystem jobs(3);
+    core::JobSystem jobs(3);
     jobs.parallel_for(static_cast<u32>(files.size()), 2u, [&](u32 begin, u32 end, u32) {
         for (u32 i = begin; i < end; ++i) {
             try {
@@ -675,6 +675,6 @@ std::vector<bof3::FieldMap> load_areas(const CatalogSource& disc) {
 }
 } // namespace bof3::legacy
 
-extern "C" bool engine_load_areas(const char* source, std::vector<bof3::FieldMap>* areas, engine::core::Str* error) {
+extern "C" bool engine_load_areas(const char* source, std::vector<bof3::FieldMap>* areas, core::Str* error) {
     return bof3::legacy::load_catalog(source, areas, error, field_catalog);
 }

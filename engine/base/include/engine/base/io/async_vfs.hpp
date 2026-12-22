@@ -1,0 +1,123 @@
+#pragma once
+
+// Caller-agnostic Virtual File System (io):
+//   - AsyncVFS: worker-thread async reads/streaming over io::vfs + core::JobSystem
+//   - Zstd compression/decompression helpers and IFileWatcher contract.
+// Backend implementation details are isolated strictly in vfs.cpp.
+
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
+
+#include <atomic>
+#include <condition_variable>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <shared_mutex>
+#include <vector>
+
+namespace io {
+
+using namespace core;
+using core::JobSystem;
+using core::Str;
+using core::StrView;
+
+enum class ZstdError : u8 {
+    InvalidInput = 0,
+    OutputTooLarge,
+    CorruptFrame,
+    InternalError,
+};
+
+[[nodiscard]] Expected<std::vector<byte>, ZstdError> zstd_compress(ByteSpan input, i32 level = 3);
+
+// Decompresses a Zstd frame with a configurable maximum output size safety cap (prevents zip-bomb OOM).
+[[nodiscard]] Expected<std::vector<byte>, ZstdError> zstd_decompress(ByteSpan input,
+                                                                     usize max_output_bytes = usize{256} * 1024 * 1024);
+
+// OS-agnostic file watcher interface (implemented by host/client providers without leaking OS headers into
+// core).
+enum class WatchAssetKind : u8 {
+    Other = 0,
+    Script,
+    Texture,
+    Locale,
+    Data,
+};
+
+struct FileChangeEvent {
+    Str path;
+    u64 timestamp_ns = 0;
+    WatchAssetKind kind = WatchAssetKind::Other;
+    bool removed = false;
+};
+
+[[nodiscard]] WatchAssetKind classify_watched_path(StrView path) noexcept;
+
+class IFileWatcher {
+public:
+    virtual ~IFileWatcher() = default;
+    virtual bool watch_directory(StrView directory) = 0;
+    [[nodiscard]] virtual std::vector<FileChangeEvent> poll_changes() = 0;
+    virtual void stop() = 0;
+};
+
+// Executes all io::vfs byte_source reads strictly on JobSystem worker threads.
+class AsyncVFS {
+public:
+    using ReadResult = Expected<std::vector<byte>, io::vfs_error>;
+    using ReadCallback = std::function<void(ReadResult)>;
+    using ChunkCallback = std::function<bool(u64 offset, ByteSpan chunk)>;
+    using DoneCallback = std::function<void(Expected<u64, io::vfs_error> total_bytes)>;
+
+    explicit AsyncVFS(JobSystem& jobs, io::vfs initial_vfs = {});
+    ~AsyncVFS();
+
+    AsyncVFS(const AsyncVFS&) = delete;
+    AsyncVFS& operator=(const AsyncVFS&) = delete;
+
+    io::vfs::mount_id add_mount(std::shared_ptr<const io::mount> provider, i32 priority, Str pack_id = {});
+    io::vfs::mount_id add_mount(std::shared_ptr<const io::mount> provider);
+    bool remove_mount(io::vfs::mount_id id);
+
+    // Deterministic VFS provenance: returns the winning pack_id for `virtual_path` (highest priority first).
+    [[nodiscard]] Opt<Str> resolve_provenance(StrView virtual_path) const;
+
+    [[nodiscard]] io::vfs snapshot() const;
+
+    // Reads an entire file asynchronously on a worker thread.
+    void read_async(StrView path, ReadCallback on_complete);
+
+    // Streams an arbitrarily large file (>100 MiB+) in bounded chunks strictly on a worker thread.
+    // Returning false from `on_chunk` cancels streaming early and delivers bytes read so far to `on_done`.
+    void stream_async(StrView path, usize chunk_bytes, ChunkCallback on_chunk, DoneCallback on_done);
+
+    // Blocks until all currently queued async reads and streams have completed.
+    void wait_all();
+
+private:
+    void finish_job() noexcept;
+
+    struct MountRecord {
+        io::vfs::mount_id id{};
+        i32 priority = 0;
+        u64 seq = 0;
+        Str pack_id;
+        std::shared_ptr<const io::mount> provider;
+    };
+
+    JobSystem& jobs_;
+    mutable std::shared_mutex vfs_mtx_;
+    io::vfs vfs_;
+    std::vector<MountRecord> mounts_;
+    u64 next_seq_ = 1;
+
+    mutable std::mutex flight_mtx_;
+    std::condition_variable flight_cv_;
+    u64 in_flight_ = 0;
+};
+
+} // namespace io

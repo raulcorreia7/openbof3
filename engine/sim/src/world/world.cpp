@@ -1,7 +1,7 @@
-#include <engine/core/profile.hpp>
+#include <engine/base/profile.hpp>
 #include <engine/sim/world.hpp>
 
-namespace engine::sim {
+namespace sim {
 
 SimWorld::SimWorld() : reflection_(meta_ctx_) {
     // Ensure core engine POD component pools are instantiated in libengine_sim.
@@ -46,4 +46,4 @@ void SimWorld::on_entity_destroyed(entt::registry&, entt::entity entity) {
     dynamic_storage_.on_entity_destroyed(entity);
 }
 
-} // namespace engine::sim
+} // namespace sim

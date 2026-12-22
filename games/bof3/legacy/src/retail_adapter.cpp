@@ -16,7 +16,7 @@
 #include <content/retail/texture.hpp>
 #include <content/retail/vab.hpp>
 #include <content/retail/xa.hpp>
-#include <foundation/paths/utf8.hpp>
+#include <engine/base/paths/utf8.hpp>
 
 #include <algorithm>
 #include <fstream>
@@ -38,7 +38,7 @@ void spu_synth_render(void* userdata, f32* out_interleaved, u32 frames, u32 chan
     st->rendered_frames += count;
 }
 
-template <auto Decode> bool try_decode(engine::core::AssetPayload& asset, ByteSpan bytes) {
+template <auto Decode> bool try_decode(core::AssetPayload& asset, ByteSpan bytes) {
     try {
         asset.custom = std::make_shared<decltype(Decode(bytes))>(Decode(bytes));
         return true;
@@ -47,9 +47,9 @@ template <auto Decode> bool try_decode(engine::core::AssetPayload& asset, ByteSp
     }
 }
 
-template <auto... Decoders> void register_format(engine::core::FormatAdapterRegistry& registry, StrId format) {
-    using engine::core::AssetError;
-    using engine::core::AssetPayload;
+template <auto... Decoders> void register_format(core::FormatAdapterRegistry& registry, StrID format) {
+    using core::AssetError;
+    using core::AssetPayload;
     registry.register_adapter(format, [format](ByteSpan bytes) -> Expected<AssetPayload, AssetError> {
         if constexpr (sizeof...(Decoders) > 1) {
             if (bytes.empty()) return std::unexpected(AssetError::DecodeFailed);
@@ -63,12 +63,12 @@ template <auto... Decoders> void register_format(engine::core::FormatAdapterRegi
 
 } // namespace
 
-void register_retail_format_adapters(engine::core::FormatAdapterRegistry& registry) {
-    using namespace content::retail;
+void register_retail_format_adapters(core::FormatAdapterRegistry& registry) {
+    using namespace bof3::retail;
     constexpr auto abilities = [](ByteSpan bytes) { return parse_abilities(bytes); };
     constexpr auto shops = [](ByteSpan bytes) { return parse_shops(bytes); };
     constexpr auto text = [](ByteSpan bytes) {
-        return content::localization::decode_text(content::localization::TextEncoding::message, bytes);
+        return bof3::l10n::decode_text(bof3::l10n::TextEncoding::message, bytes);
     };
 
     register_format<parse_emi>(registry, kFormatBof3Emi);
@@ -85,15 +85,14 @@ void register_retail_format_adapters(engine::core::FormatAdapterRegistry& regist
 }
 
 Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscSource& disc, StrView emi_path,
-                                                            engine::core::JobSystem& jobs, StrView cache_dir) {
+                                                            core::JobSystem& jobs, StrView cache_dir) {
     std::filesystem::path cache_file;
     if (!cache_dir.empty()) {
         Str safe_name(emi_path);
         for (char& ch : safe_name) {
             if (ch == '/' || ch == '\\') ch = '_';
         }
-        cache_file =
-            foundation::paths::path_from_utf8(cache_dir) / foundation::paths::path_from_utf8(safe_name + ".summary");
+        cache_file = core::path_from_utf8(cache_dir) / core::path_from_utf8(safe_name + ".summary");
         if (std::filesystem::exists(cache_file)) {
             std::ifstream in(cache_file);
             CookedAreaSummary cached{};
@@ -118,12 +117,12 @@ Expected<CookedAreaSummary, Str> stream_and_cook_area_async(const DiscSource& di
     CookedAreaSummary summary{};
     summary.emi_path = Str(emi_path);
     try {
-        const auto archive = content::retail::parse_emi(*raw_emi);
+        const auto archive = bof3::retail::parse_emi(*raw_emi);
         summary.emi_entry_count = archive.entries.size();
         for (const auto& entry : archive.entries) {
             if (entry.payload.size() < 64) continue;
             try {
-                const auto map = content::retail::parse_area(entry.payload);
+                const auto map = bof3::retail::parse_area(entry.payload);
                 const auto& layout = map.layout();
                 summary.map_width = layout.width;
                 summary.map_height = layout.height;

@@ -23,9 +23,9 @@ constexpr bof3::u64 kStatsSeed = 0x5354415453000001ULL;
 constexpr bof3::u64 kTurnSeed = 0x5455524E00000002ULL;
 constexpr bof3::u64 kDamageSeed = 0x44414D4100000003ULL;
 
-class DeterministicRng {
+class DeterministicRNG {
 public:
-    explicit constexpr DeterministicRng(bof3::u64 seed) noexcept : state_{seed} {}
+    explicit constexpr DeterministicRNG(bof3::u64 seed) noexcept : state_{seed} {}
 
     [[nodiscard]] bof3::u64 next() noexcept {
         state_ += 0x9E3779B97F4A7C15ULL;
@@ -69,7 +69,7 @@ struct Measurement {
 
     const bof3::u64 rounds = std::max<bof3::u64>(1U, kTargetMemberOperations / static_cast<bof3::u64>(party_size));
     std::vector<CharacterStats> party(party_size);
-    DeterministicRng rng{kStatsSeed};
+    DeterministicRNG rng{kStatsSeed};
     for (bof3::usize i = 0; i < party_size; ++i) {
         party[i] = CharacterStats{
             .hp = static_cast<bof3::i64>(100u + rng.next_bounded(500u)),
@@ -135,7 +135,7 @@ struct Measurement {
     std::vector<TurnOrder::Rank> ranks(party_size);
     std::vector<bof3::u16> agilities(party_size);
 
-    DeterministicRng rng{kTurnSeed};
+    DeterministicRNG rng{kTurnSeed};
     for (bof3::usize i = 0; i < party_size; ++i) {
         party_inputs[i] = TurnOrder::PartyInput{
             static_cast<bof3::u16>(rng.next_bounded(256u)),
@@ -195,7 +195,7 @@ struct Measurement {
     const bof3::u64 rounds = std::max<bof3::u64>(1U, kTargetMemberOperations / static_cast<bof3::u64>(party_size));
     constexpr std::array<bof3::u8, 12> divisors{10, 11, 12, 13, 14, 15, 16, 18, 20, 0, 0, 0};
     BattleDamage rules;
-    DeterministicRng rng{kDamageSeed};
+    DeterministicRNG rng{kDamageSeed};
 
     bof3::u64 checksum = 0;
     const auto start = std::chrono::steady_clock::now();

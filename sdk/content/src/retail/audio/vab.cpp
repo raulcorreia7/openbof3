@@ -1,5 +1,5 @@
 #include <content/retail/vab.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/wire.hpp"
 
@@ -7,7 +7,7 @@
 #include <cstring>
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -147,4 +147,4 @@ void validate_bank(const VabHeader& header, const VabBody& body) {
     validate(body);
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

@@ -8,7 +8,7 @@
 #include <cstring>
 #include <stdexcept>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 constexpr u32 block_state_mask = 0xF0U;
@@ -352,4 +352,4 @@ void delete_memcard_save(std::span<std::byte> card, u32 first_slot) {
     }
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

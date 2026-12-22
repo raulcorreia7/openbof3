@@ -3,9 +3,9 @@
 #include <bof3/legacy/virtual_emi.hpp>
 #include <bof3/types.hpp>
 #include <content/retail/emi.hpp>
-#include <foundation/io/path.hpp>
-#include <foundation/io/source.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/path.hpp>
+#include <engine/base/io/source.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -20,18 +20,17 @@
 namespace bof3::legacy {
 namespace {
 
-using foundation::io::vfs_error;
+using io::vfs_error;
 
 constexpr std::string_view kExecutablePath = "SLUS_004.22";
 
 [[nodiscard]] bool canonical_component(std::string_view name) {
     if (name.empty() || name.find('/') != std::string_view::npos) return false;
-    const auto normalized = foundation::io::normalize_path(name);
+    const auto normalized = io::normalize_path(name);
     return normalized && *normalized == name;
 }
 
-[[nodiscard]] bool collect_archive_paths(const foundation::io::vfs& files, std::vector<std::string>& archives,
-                                         std::string& error) {
+[[nodiscard]] bool collect_archive_paths(const io::vfs& files, std::vector<std::string>& archives, std::string& error) {
     const auto root = files.stat("emi");
     if (!root) {
         if (root.error() == vfs_error::not_found) return true;
@@ -105,8 +104,7 @@ struct DiscReader {
     }
 };
 
-[[nodiscard]] bool load_session_media_impl(const bof3::SessionDisc& disc, const foundation::io::vfs& files,
-                                           std::string& error) {
+[[nodiscard]] bool load_session_media_impl(const bof3::SessionDisc& disc, const io::vfs& files, std::string& error) {
     error.clear();
     if (!disc.replace) {
         error = "session media replacement is unavailable";
@@ -131,9 +129,9 @@ struct DiscReader {
             error = std::move(raw.error());
             return false;
         }
-        content::retail::EmiArchive base;
+        bof3::retail::EmiArchive base;
         try {
-            base = content::retail::parse_emi(*raw);
+            base = bof3::retail::parse_emi(*raw);
         } catch (const std::exception& failure) {
             error = "invalid EMI archive '" + archive_path + "': " + failure.what();
             return false;
@@ -150,7 +148,7 @@ struct DiscReader {
 
         std::vector<std::byte> encoded;
         try {
-            encoded = content::retail::encode_emi(resolved->archive);
+            encoded = bof3::retail::encode_emi(resolved->archive);
         } catch (const std::exception& failure) {
             error = "cannot encode EMI archive '" + archive_path + "': " + failure.what();
             return false;
@@ -175,7 +173,7 @@ struct DiscReader {
 
 } // namespace
 
-bool load_session_media(const bof3::SessionDisc& disc, const foundation::io::vfs& files, std::string& error) noexcept {
+bool load_session_media(const bof3::SessionDisc& disc, const io::vfs& files, std::string& error) noexcept {
     try {
         return load_session_media_impl(disc, files, error);
     } catch (...) {

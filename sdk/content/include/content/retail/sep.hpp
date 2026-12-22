@@ -1,14 +1,14 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <cstddef>
 #include <span>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct Sequence {
     u16 id, ticks_per_quarter;
@@ -24,4 +24,4 @@ struct SequencePackage {
 SequencePackage parse_sep(std::span<const std::byte> bytes);
 std::vector<std::byte> encode_sep(const SequencePackage& package);
 
-} // namespace content::retail
+} // namespace bof3::retail

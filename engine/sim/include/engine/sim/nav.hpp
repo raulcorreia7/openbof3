@@ -1,16 +1,16 @@
 #pragma once
 
-// Caller-agnostic 3D navigation mesh & pathfinding seam (engine::nav).
+// Caller-agnostic 3D navigation mesh & pathfinding seam (nav).
 // Backend implementation (Recast & Detour or fallback) is isolated strictly inside nav.cpp.
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 #include <memory>
 #include <vector>
 
-namespace engine::nav {
+namespace nav {
 
-using namespace engine::types;
+using namespace core;
 
 struct NavMeshConfig {
     f32 cell_size = 0.3f;
@@ -54,4 +54,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace engine::nav
+} // namespace nav

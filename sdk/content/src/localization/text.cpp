@@ -1,10 +1,10 @@
 #include <content/localization/text.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <stdexcept>
 #include <utility>
 
-namespace content::localization {
+namespace bof3::l10n {
 namespace {
 
 struct Mark {
@@ -89,4 +89,4 @@ std::vector<std::byte> encode_text(const GameText& text) {
     return bytes;
 }
 
-} // namespace content::localization
+} // namespace bof3::l10n

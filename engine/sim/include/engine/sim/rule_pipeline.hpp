@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/strings.hpp>
+#include <engine/base/strings.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-namespace engine::sim {
-using namespace engine::types;
-using engine::core::StrId;
+namespace sim {
+using namespace core;
+using core::StrID;
 
 enum class RuleStage : u8 {
     Before = 0,
@@ -26,11 +26,11 @@ public:
     using RuleFn = std::function<void(Ctx&, bool& cancelled)>;
 
     // Native rules use the empty owner; mod-scoped rules are keyed by (owner, id).
-    void add_rule(StrId id, RuleStage stage, i32 priority, RuleFn fn) {
-        add_rule(StrId{}, id, stage, priority, std::move(fn));
+    void add_rule(StrID id, RuleStage stage, i32 priority, RuleFn fn) {
+        add_rule(StrID{}, id, stage, priority, std::move(fn));
     }
 
-    void add_rule(StrId owner, StrId id, RuleStage stage, i32 priority, RuleFn fn) {
+    void add_rule(StrID owner, StrID id, RuleStage stage, i32 priority, RuleFn fn) {
         if (dispatch_depth_ != 0) {
             throw std::logic_error("RulePipeline: cannot add rules while dispatching");
         }
@@ -51,11 +51,11 @@ public:
         dirty_ = true;
     }
 
-    bool remove_rule(StrId id) { return remove_rule(StrId{}, id); }
+    bool remove_rule(StrID id) { return remove_rule(StrID{}, id); }
 
     [[nodiscard]] bool dispatching() const noexcept { return dispatch_depth_ != 0; }
 
-    bool remove_rule(StrId owner, StrId id) {
+    bool remove_rule(StrID owner, StrID id) {
         if (dispatch_depth_ != 0) {
             throw std::logic_error("RulePipeline: cannot remove rules while dispatching");
         }
@@ -63,7 +63,7 @@ public:
     }
 
     // Teardown can occur inside an earlier callback. Keep executing functions alive until return.
-    bool detach_rule(StrId owner, StrId id) noexcept {
+    bool detach_rule(StrID owner, StrID id) noexcept {
         if (id.empty()) return false;
         const auto it = find_rule(owner, id);
         if (it == rules_.end() || !it->active) return false;
@@ -117,15 +117,15 @@ public:
 
 private:
     struct Entry {
-        StrId owner{};
-        StrId id{};
+        StrID owner{};
+        StrID id{};
         RuleStage stage = RuleStage::Resolve;
         i32 priority = 0;
         RuleFn fn;
         bool active = true;
     };
 
-    [[nodiscard]] auto find_rule(StrId owner, StrId id) {
+    [[nodiscard]] auto find_rule(StrID owner, StrID id) {
         return std::find_if(rules_.begin(), rules_.end(),
                             [owner, id](const Entry& e) { return e.owner == owner && e.id == id; });
     }
@@ -140,30 +140,30 @@ class RulePipelineRegistry {
 public:
     RulePipelineRegistry() = default;
 
-    template <class Ctx> RulePipeline<Ctx>& get_or_create(StrId pipeline_id) {
+    template <class Ctx> RulePipeline<Ctx>& get_or_create(StrID pipeline_id) {
         auto* pipe = try_get_or_create<Ctx>(pipeline_id);
         if (!pipe) throw std::invalid_argument("Rule pipeline requires a nonempty ID and a consistent context type");
         return *pipe;
     }
 
-    template <class Ctx> [[nodiscard]] RulePipeline<Ctx>* find(StrId pipeline_id) noexcept {
+    template <class Ctx> [[nodiscard]] RulePipeline<Ctx>* find(StrID pipeline_id) noexcept {
         const auto it = pipelines_.find(pipeline_id);
         if (it == pipelines_.end() || it->second->type != typeid(Ctx)) return nullptr;
         return &static_cast<Holder<Ctx>*>(it->second.get())->pipeline;
     }
 
-    template <class Ctx> void erase_empty(StrId pipeline_id) {
+    template <class Ctx> void erase_empty(StrID pipeline_id) {
         const auto* pipeline = find<Ctx>(pipeline_id);
         if (pipeline && !pipeline->dispatching() && pipeline->size() == 0) pipelines_.erase(pipeline_id);
     }
 
-    template <class Ctx> [[nodiscard]] bool accepts(StrId id) const noexcept {
+    template <class Ctx> [[nodiscard]] bool accepts(StrID id) const noexcept {
         if (id.empty()) return false;
         const auto it = pipelines_.find(id);
         return it == pipelines_.end() || it->second->type == typeid(Ctx);
     }
 
-    template <class Ctx> [[nodiscard]] RulePipeline<Ctx>* try_get_or_create(StrId pipeline_id) {
+    template <class Ctx> [[nodiscard]] RulePipeline<Ctx>* try_get_or_create(StrID pipeline_id) {
         if (pipeline_id.empty()) return nullptr;
         if (pipelines_.contains(pipeline_id)) return find<Ctx>(pipeline_id);
         return create_pipeline<Ctx>(pipeline_id);
@@ -197,14 +197,14 @@ private:
         RulePipeline<Ctx> pipeline;
     };
 
-    template <class Ctx> RulePipeline<Ctx>* create_pipeline(StrId pipeline_id) {
+    template <class Ctx> RulePipeline<Ctx>* create_pipeline(StrID pipeline_id) {
         auto holder = std::make_unique<Holder<Ctx>>();
         auto* raw = &holder->pipeline;
         pipelines_.emplace(pipeline_id, std::move(holder));
         return raw;
     }
 
-    ankerl::unordered_dense::map<StrId, std::unique_ptr<IHolder>> pipelines_;
+    ankerl::unordered_dense::map<StrID, std::unique_ptr<IHolder>> pipelines_;
 };
 
-} // namespace engine::sim
+} // namespace sim

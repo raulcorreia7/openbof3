@@ -3,17 +3,17 @@
 // Pure adapter from logical host input actions to the mod menu controller.
 // Owns only overlay state and never retains a ModOptions reference across calls or reloads.
 
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/client/mod_menu.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
 #include <engine/sim/host_bridge.hpp>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::sim::InputSnapshot;
-using engine::sim::LuauError;
+using namespace core;
+using core::Str;
+using sim::InputSnapshot;
+using sim::LuauError;
 
 enum class ModMenuInputAction : u8 {
     None = 0,
@@ -50,25 +50,25 @@ public:
     void close() noexcept;
     void reset() noexcept;
 
-    [[nodiscard]] ModMenuPage page(const engine::sim::ModOptions& options) const;
+    [[nodiscard]] ModMenuPage page(const sim::ModOptions& options) const;
     // Prepared page reused by draw frames while open and unchanged.
-    [[nodiscard]] const ModMenuPage& cached_page(const engine::sim::ModOptions& options) const;
+    [[nodiscard]] const ModMenuPage& cached_page(const sim::ModOptions& options) const;
     // Drops cached preparation after open/close/reload; safe to call any time.
     void invalidate() noexcept;
 
     // While open, Up/Down navigate, Left/Right adjust only while editing, Confirm is
     // Enter/Apply/Run/Open page, and Cancel discards, pops a page, or closes at root.
-    [[nodiscard]] ModMenuInputResult handle(const InputSnapshot& input, engine::sim::ModOptions& options);
+    [[nodiscard]] ModMenuInputResult handle(const InputSnapshot& input, sim::ModOptions& options);
 
 private:
-    [[nodiscard]] ModMenuInputResult handle_cancel(engine::sim::ModOptions& options);
-    [[nodiscard]] ModMenuInputResult handle_confirm(engine::sim::ModOptions& options);
-    [[nodiscard]] ModMenuInputResult handle_vertical(engine::sim::ModOptions& options, i32 delta);
-    [[nodiscard]] ModMenuInputResult handle_horizontal(engine::sim::ModOptions& options, i32 delta);
+    [[nodiscard]] ModMenuInputResult handle_cancel(sim::ModOptions& options);
+    [[nodiscard]] ModMenuInputResult handle_confirm(sim::ModOptions& options);
+    [[nodiscard]] ModMenuInputResult handle_vertical(sim::ModOptions& options, i32 delta);
+    [[nodiscard]] ModMenuInputResult handle_horizontal(sim::ModOptions& options, i32 delta);
     [[nodiscard]] ModMenuInputResult finish(ModMenuInputResult out) const noexcept;
 
     ModMenuController controller_;
     bool open_ = false;
 };
 
-} // namespace engine::client
+} // namespace client

@@ -11,10 +11,10 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::rhi;
-using namespace engine::slang;
-using namespace engine::core::literals;
+using namespace client;
+using namespace rhi;
+using namespace slang;
+using namespace core::literals;
 
 TEST_CASE("frame_graph_test: test_shader_pso_disk_cache") {
     const fixtures::TemporaryDirectory temporary;
@@ -55,8 +55,8 @@ TEST_CASE("frame_graph_test: test_shader_pso_disk_cache") {
 
 TEST_CASE("frame_graph_test: test_frame_graph_culling_aliasing_and_hd2d") {
     Device device;
-    const RhiBackendKind kind = engine::rhi::Device::backend();
-    REQUIRE_MESSAGE((kind == RhiBackendKind::Null || kind == RhiBackendKind::SdlGpu),
+    const RHIBackendKind kind = rhi::Device::backend();
+    REQUIRE_MESSAGE((kind == RHIBackendKind::Null || kind == RHIBackendKind::SDLGPU),
                     "expected null or sdl_gpu link-seam RHI backend");
 
     // Verify bindless descriptor table + PSO cache

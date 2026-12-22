@@ -1,8 +1,8 @@
 #include <content/retail/addresses.hpp>
 #include <content/retail/records.hpp>
 #include <content/retail/resources.hpp>
+#include <engine/base/bytes.hpp>
 #include <engine/sim/luau_host.hpp>
-#include <foundation/base/bytes.hpp>
 
 #include "catalog.hpp"
 
@@ -13,11 +13,11 @@ namespace bof3::legacy {
 
 using bof3::Item;
 using bof3::Shop;
-using namespace content::retail;
+using namespace bof3::retail;
 
 // Menu descriptions include inline colour commands and line breaks. Shape only visible text.
 Str catalog_description(const MessageTable& table, usize slot) {
-    using namespace content::localization;
+    using namespace bof3::l10n;
     const auto index = table.slots.at(slot);
     if (!index) return {};
     const auto message = decode_text(TextEncoding::message, table.messages.at(*index));
@@ -102,13 +102,13 @@ void describe_items(const CatalogSource& disc, std::vector<Item>& items) {
 
 // The USA fishing overlay follows the rod and lure records with a 23rd species
 // (Manillo), the population matrix, barter recipes and ten recipe indices per spot.
-void lower_fishing_catalog(const CatalogSource& disc, engine::sim::PrototypeDb& db) {
+void lower_fishing_catalog(const CatalogSource& disc, sim::PrototypeDb& db) {
     const auto area = read_archive(disc, "bin/world00/area030.emi");
     const auto data = entry(area, usa_addresses.modules[4]);
     if (data.size() < 0x125de) throw std::runtime_error("truncated fishing catalog");
     const auto number = [&](usize p) { return std::to_integer<u32>(data[p]); };
     const auto record = [](Str category, u32 id) {
-        engine::sim::PrototypeRecord result;
+        sim::PrototypeRecord result;
         result.category = std::move(category);
         result.id = std::to_string(id);
         return result;
@@ -131,7 +131,7 @@ void lower_fishing_catalog(const CatalogSource& disc, engine::sim::PrototypeDb& 
         const usize row = 0x11eb8 + 36 * i;
         auto fish = record("fish", 56 + i);
         fish.numbers["max_cm"] = number(row + 31);
-        fish.numbers["points"] = foundation::base::load_le<u16>(data.data() + row + 34);
+        fish.numbers["points"] = core::load_le<u16>(data.data() + row + 34);
         for (u32 j = 0; j < 6; ++j) fish.numbers["lure_" + std::to_string(j)] = number(row + 20 + j);
         db.upsert(std::move(fish));
     }

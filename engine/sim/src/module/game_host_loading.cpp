@@ -6,7 +6,7 @@
   #define ENGINE_GAME_PRODUCT_LEGACY_SYMBOL ""
 #endif
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -294,4 +294,4 @@ void GameHost::unload() {
     is_static_ = false;
 }
 
-} // namespace engine::sim
+} // namespace sim

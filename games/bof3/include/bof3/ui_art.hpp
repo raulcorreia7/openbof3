@@ -1,13 +1,13 @@
 #pragma once
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 namespace bof3 {
 
-using namespace engine::types;
+using namespace core;
 
 // Ordering of decoded retail UI artwork shared between the legacy adapter and the game module.
-enum class UiArt : u16 {
+enum class UIArt : u16 {
     Mural = 0,
     Numeral = 1,
     Wordmark = 2,

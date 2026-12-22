@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -382,7 +382,7 @@ void ModPostPassRegistry::register_pass(ModPostPassDesc desc) {
     passes.push_back(std::move(desc));
 }
 
-bool ModPostPassRegistry::unregister_pass(StrId id) {
+bool ModPostPassRegistry::unregister_pass(StrID id) {
     return std::erase_if(passes, [id](const ModPostPassDesc& p) { return p.id == id; }) > 0u;
 }
 
@@ -484,4 +484,4 @@ Expected<usize, Str> build_advanced_hd2d_pipeline(FrameGraph& fg, rhi::Device& d
     return injected;
 }
 
-} // namespace engine::client
+} // namespace client

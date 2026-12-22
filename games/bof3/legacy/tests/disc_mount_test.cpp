@@ -1,7 +1,7 @@
 #include <bof3/legacy/disc_mount.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
 #include <bof3/types.hpp>
-#include <foundation/paths/utf8.hpp>
+#include <engine/base/paths/utf8.hpp>
 
 #include "../src/streams.hpp"
 
@@ -29,7 +29,7 @@ using bof3::legacy::DiscCueReader;
 using bof3::legacy::DiscSource;
 using bof3::legacy::make_disc_mount;
 using bof3::legacy::sectors;
-using foundation::io::vfs_error;
+using io::vfs_error;
 
 void write_file(const fs::path& path, std::string_view bytes) {
     fs::create_directories(path.parent_path());
@@ -37,7 +37,7 @@ void write_file(const fs::path& path, std::string_view bytes) {
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
 }
 
-std::string read_all(const foundation::io::mount& mount, std::string_view path) {
+std::string read_all(const io::mount& mount, std::string_view path) {
     auto source = mount.open(path);
     if (!source) return "<error>";
     std::string out(static_cast<usize>((*source)->size()), '\0');
@@ -202,7 +202,7 @@ TEST_CASE("disc mount adapts an extracted disc folder with indexed directories")
     REQUIRE(mounted.has_value());
     const auto& mount = **mounted;
 
-    foundation::io::vfs vfs;
+    io::vfs vfs;
     vfs.add(*mounted);
     const auto file = mount.stat("bin/area001.emi");
     const auto directory = mount.stat("bin");
@@ -220,10 +220,10 @@ TEST_CASE("disc mount adapts an extracted disc folder with indexed directories")
 
     const auto root_list = mount.list("");
     REQUIRE(root_list.has_value());
-    CHECK(std::ranges::find(*root_list, foundation::io::dir_entry{"bin", true}) != root_list->end());
+    CHECK(std::ranges::find(*root_list, io::dir_entry{"bin", true}) != root_list->end());
     const auto bin_list = mount.list("bin");
     REQUIRE(bin_list.has_value());
-    CHECK(std::ranges::find(*bin_list, foundation::io::dir_entry{"area001.emi", false}) != bin_list->end());
+    CHECK(std::ranges::find(*bin_list, io::dir_entry{"area001.emi", false}) != bin_list->end());
     CHECK(mount.list("missing") == std::unexpected(vfs_error::not_found));
 
     reader.reset();
@@ -490,7 +490,7 @@ TEST_CASE("disc views outlive the reader and read unaligned ranges over sector b
         write_bytes(folder / "DATA.BIN", wrap_iso(make_logical_iso({{"BIN/TEST.EMI", contents}}), layout));
         write_file(folder / "read.CUE", "FILE \"data.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
         auto source = std::make_shared<DiscSource>();
-        REQUIRE(source->open(foundation::paths::path_to_utf8(folder / "read.CUE")));
+        REQUIRE(source->open(core::path_to_utf8(folder / "read.CUE")));
         auto mount = make_disc_mount(source);
         REQUIRE(mount);
         auto view = (*mount)->open("bin/test.emi");
@@ -504,7 +504,7 @@ TEST_CASE("disc views outlive the reader and read unaligned ranges over sector b
         CHECK(std::memcmp(out.data(), "payload", 7) == 0);
         CHECK(out[7] == byte{0});
         CHECK((*view)->read_at(contents.size(), out) == 0);
-        CHECK((*view)->read_at(contents.size() + 1, out) == std::unexpected(foundation::io::read_error::out_of_range));
+        CHECK((*view)->read_at(contents.size() + 1, out) == std::unexpected(io::read_error::out_of_range));
     }
 }
 
@@ -548,7 +548,7 @@ TEST_CASE("disc mounts and queued reads retain the selected image across reopen"
     REQUIRE(reader->open((root / "first.iso").string()));
     const auto mounted = make_disc_mount(reader);
     REQUIRE(mounted);
-    engine::core::JobSystem jobs(1);
+    core::JobSystem jobs(1);
     std::promise<void> release;
     std::promise<std::string> result;
     auto ready = release.get_future().share();

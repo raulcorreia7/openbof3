@@ -1,5 +1,5 @@
+#include <engine/base/memory_context.hpp>
 #include <engine/client/dev_inspector.hpp>
-#include <engine/core/memory_context.hpp>
 #include <engine/sim/reflection.hpp>
 
 #include <algorithm>
@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -79,7 +79,7 @@ void push_label(RenderFrameOutput& frame, f32 x, f32 y, f32 height, Str text, Ve
     Str out;
     const auto& storage = world.dynamic_storage();
     const auto ids = storage.component_ids();
-    for (const core::StrId id : ids) {
+    for (const core::StrID id : ids) {
         if (!storage.has(id, entity)) continue;
         const auto* schema = storage.schema(id);
         const void* ptr = storage.get(id, entity);
@@ -421,4 +421,4 @@ void DevInspector::reclaim(RenderFrameOutput& frame) noexcept {
     }
 }
 
-} // namespace engine::client
+} // namespace client

@@ -4,7 +4,7 @@
 #include <charconv>
 #include <span>
 
-namespace engine::sim {
+namespace sim {
 namespace {
 
 using Entries = ankerl::unordered_dense::map<Str, Str, ModKeyHash, std::equal_to<>>;
@@ -122,4 +122,4 @@ void LuauHost::restore_mod_saves() {
 u64 LuauHost::save_revision() const noexcept {
     return impl_->save_revision;
 }
-} // namespace engine::sim
+} // namespace sim

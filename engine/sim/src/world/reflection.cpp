@@ -1,20 +1,20 @@
+#include <engine/base/hash.hpp>
 #include <engine/sim/reflection.hpp>
-#include <foundation/base/hash.hpp>
 
 #include <cstring>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
 constexpr void hash_mix_u64(u64& h, u64 v) noexcept {
-    h = foundation::base::fnv1a64_mix_u64(h, v);
+    h = core::fnv1a64_mix_u64(h, v);
 }
 
 } // namespace
 
 u64 compute_schema_hash(const SchemaDesc& schema) noexcept {
-    u64 h = foundation::base::fnv1a64_offset_basis;
+    u64 h = core::fnv1a64_offset_basis;
     hash_mix_u64(h, schema.type_id.hash);
     hash_mix_u64(h, static_cast<u64>(schema.size));
     hash_mix_u64(h, static_cast<u64>(schema.align));
@@ -28,21 +28,21 @@ u64 compute_schema_hash(const SchemaDesc& schema) noexcept {
 }
 
 void ReflectionCatalog::register_schema(SchemaDesc schema) {
-    if (schema.type_id.empty()) schema.type_id = StrId{schema.name};
+    if (schema.type_id.empty()) schema.type_id = StrID{schema.name};
     for (FieldDesc& f : schema.fields) {
-        if (f.id.empty()) f.id = StrId{f.name};
+        if (f.id.empty()) f.id = StrID{f.name};
         if (f.offset > schema.size || f.size > schema.size - f.offset) return;
     }
     schema.layout_hash = compute_schema_hash(schema);
     schemas_.insert_or_assign(schema.type_id, std::move(schema));
 }
 
-void ReflectionCatalog::unregister_type(StrId type_id) {
+void ReflectionCatalog::unregister_type(StrID type_id) {
     entt::meta_reset(ctx_, type_id.hash);
     schemas_.erase(type_id);
 }
 
-const SchemaDesc* ReflectionCatalog::find(StrId type_id) const noexcept {
+const SchemaDesc* ReflectionCatalog::find(StrID type_id) const noexcept {
     const auto it = schemas_.find(type_id);
     return it != schemas_.end() ? &it->second : nullptr;
 }
@@ -56,7 +56,7 @@ std::vector<const SchemaDesc*> ReflectionCatalog::all_schemas() const {
     return out;
 }
 
-bool ReflectionCatalog::read_field_bytes(const SchemaDesc& schema, StrId field_id, const void* instance,
+bool ReflectionCatalog::read_field_bytes(const SchemaDesc& schema, StrID field_id, const void* instance,
                                          MutByteSpan out) noexcept {
     if (instance == nullptr) return false;
     for (const FieldDesc& f : schema.fields) {
@@ -69,7 +69,7 @@ bool ReflectionCatalog::read_field_bytes(const SchemaDesc& schema, StrId field_i
     return false;
 }
 
-bool ReflectionCatalog::write_field_bytes(const SchemaDesc& schema, StrId field_id, void* instance,
+bool ReflectionCatalog::write_field_bytes(const SchemaDesc& schema, StrID field_id, void* instance,
                                           ByteSpan in) noexcept {
     if (instance == nullptr) return false;
     for (const FieldDesc& f : schema.fields) {
@@ -104,4 +104,4 @@ bool ReflectionCatalog::deserialize_binary(const SchemaDesc& schema, ByteSpan da
     return true;
 }
 
-} // namespace engine::sim
+} // namespace sim

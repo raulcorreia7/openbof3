@@ -9,7 +9,7 @@
 #include <entt/entity/snapshot.hpp>
 #include <exception>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -122,7 +122,7 @@ void write_schema(BinaryOutArchive& ar, const SchemaDesc& s) {
     ar(field_count);
     if (!ar.ok()) return false;
 
-    s.type_id = StrId{type_hash};
+    s.type_id = StrID{type_hash};
     s.size = static_cast<usize>(size);
     s.align = static_cast<usize>(align);
     if (field_count > ar.remaining() / 25u) return false;
@@ -140,7 +140,7 @@ void write_schema(BinaryOutArchive& ar, const SchemaDesc& s) {
         ar(fsize);
         ar(fkind);
         if (!ar.ok()) return false;
-        f.id = StrId{fid};
+        f.id = StrID{fid};
         f.offset = static_cast<usize>(foff);
         f.size = static_cast<usize>(fsize);
         f.kind = static_cast<FieldKind>(fkind);
@@ -149,7 +149,7 @@ void write_schema(BinaryOutArchive& ar, const SchemaDesc& s) {
     return true;
 }
 
-[[nodiscard]] bool load_pool_entities(BinaryInArchive& ar, DynamicPodStorage* dyn, StrId type_id) {
+[[nodiscard]] bool load_pool_entities(BinaryInArchive& ar, DynamicPodStorage* dyn, StrID type_id) {
     u64 ent_count = 0;
     ar(ent_count);
     if (!ar.ok() || ent_count > ar.remaining() / sizeof(entt::entity)) return false;
@@ -223,7 +223,7 @@ WorldSnapshotBinary save_world_binary(const entt::registry& registry, const Dyna
         auto comp_ids = dyn->component_ids();
         std::ranges::sort(comp_ids);
         ar(static_cast<u64>(comp_ids.size()));
-        for (const StrId cid : comp_ids) {
+        for (const StrID cid : comp_ids) {
             const SchemaDesc* s = dyn->schema(cid);
             write_schema(ar, *s);
             const auto ents = dyn->entities(cid);
@@ -290,4 +290,4 @@ bool load_world_binary(entt::registry& registry, ByteSpan data, DynamicPodStorag
     return ar.ok();
 }
 
-} // namespace engine::sim
+} // namespace sim

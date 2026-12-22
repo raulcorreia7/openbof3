@@ -53,11 +53,11 @@ target_link_libraries(engine_client
 	PUBLIC
 		engine::rhi
 		engine::sim
-		engine::core
+		engine::base
 	PRIVATE
 		engine::warnings
-		foundation::paths
-		foundation::host
+		engine::paths
+		engine::platform
 		tomlplusplus::tomlplusplus
 		md4c::client
 		ankerl::unordered_dense
@@ -151,11 +151,11 @@ if(BUILD_TESTING)
 
 	# Only the allocation tests replace global operator new.
 	add_executable(engine_client_zero_frame_alloc_tests tests/zero_frame_alloc_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_zero_frame_alloc_tests PRIVATE engine::client engine::sim engine::core engine::test_main engine::warnings)
+	target_link_libraries(engine_client_zero_frame_alloc_tests PRIVATE engine::client engine::sim engine::base engine::test_main engine::warnings)
 	add_test(NAME engine_client_zero_frame_alloc COMMAND engine_client_zero_frame_alloc_tests)
 
 	add_executable(engine_client_mod_menu_cache_tests tests/mod_menu_cache_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_mod_menu_cache_tests PRIVATE engine::client engine::sim engine::core engine::test_main engine::warnings)
+	target_link_libraries(engine_client_mod_menu_cache_tests PRIVATE engine::client engine::sim engine::base engine::test_main engine::warnings)
 	add_test(NAME engine_client_mod_menu_cache COMMAND engine_client_mod_menu_cache_tests)
 
 	add_executable(engine_client_audio_tests tests/audio_test.cpp)

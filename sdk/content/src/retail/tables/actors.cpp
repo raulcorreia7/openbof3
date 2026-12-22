@@ -4,7 +4,7 @@
 
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 
 void ActorTable::validate_sections(usize section_count) const {
     for (auto actor : actors)
@@ -35,4 +35,4 @@ wire::Buffer encode_actors(const ActorTable& table) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

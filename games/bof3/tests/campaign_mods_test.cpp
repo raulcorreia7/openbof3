@@ -20,8 +20,8 @@
 namespace {
 
 using namespace bof3;
-using namespace engine::sim;
-using namespace openbof::sdk::modding;
+using namespace sim;
+using namespace openbof::modding;
 
 constexpr std::string_view kBaseDependency = "[dependencies]\n\"bof3.base\" = \"0.1.0\"\n";
 
@@ -63,7 +63,7 @@ constexpr std::string_view kReplacementControl = R"luau(
 } // namespace
 
 TEST_CASE("CampaignMods merges restored state, replaces bindings, and cleans up on failure and release") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     const fixtures::TemporaryDirectory temporary;
     const auto& root = temporary.path();
     const auto pack = control_pack(root, "test.mods", kControl, kBaseDependency);

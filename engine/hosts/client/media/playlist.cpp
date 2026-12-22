@@ -3,7 +3,7 @@
 #include <chrono>
 #include <iostream>
 
-namespace engine::client {
+namespace client {
 
 bool Media::Playlist::open(const core::DynLib& adapter, cstr source, std::vector<Str>& names) {
     const auto create = reinterpret_cast<Open>(adapter.symbol("engine_open_media"));
@@ -140,4 +140,4 @@ usize Media::Playlist::Stream::render(const Track& track, float* output, usize c
     return count;
 }
 
-} // namespace engine::client
+} // namespace client

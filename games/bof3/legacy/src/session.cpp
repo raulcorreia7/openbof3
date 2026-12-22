@@ -1,5 +1,5 @@
 #include <bof3/session.hpp>
-#include <engine/core/dynlib.hpp>
+#include <engine/base/dynlib.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
 #include "session_media.hpp"
@@ -35,18 +35,18 @@ const char* startup_message(bof3::Session::OpenError failure) noexcept {
 // The provider holds one active machine per loaded image. Destroy the machine
 // and its suspended fibers before DynLib releases the session's private image.
 struct OwnedSession final : bof3::Session {
-    engine::core::DynLib provider;
+    core::DynLib provider;
     ~OwnedSession() {
         if (valid()) destroy(instance);
     }
 };
 
-engine::core::Expected<OpenSession, engine::core::Str> open_provider(engine::core::DynLib& provider) {
+core::Expected<OpenSession, core::Str> open_provider(core::DynLib& provider) {
 #if defined(__linux__)
     Dl_info source{};
     if (!dladdr(reinterpret_cast<const void*>(&bof3_open_session), &source) || !source.dli_fname)
         return std::unexpected("Cannot locate the campaign runtime.");
-    auto directory = engine::core::create_private_temp_dir("openbof_session_");
+    auto directory = core::create_private_temp_dir("openbof_session_");
     if (!directory) return std::unexpected(directory.error());
     // Linux keeps the image mapped after unlink. Remove the copy on every
     // return path, including a failed disc check or a missing entry point.
@@ -75,8 +75,7 @@ engine::core::Expected<OpenSession, engine::core::Str> open_provider(engine::cor
 }
 } // namespace
 
-extern "C" bool engine_load_content(const char* source, engine::sim::ContentPackage* package,
-                                    engine::core::Str* error) {
+extern "C" bool engine_load_content(const char* source, sim::ContentPackage* package, core::Str* error) {
     if (!source || !package) return false;
     auto session = std::make_shared<OwnedSession>();
     const auto open = open_provider(session->provider);

@@ -8,7 +8,7 @@
 
 namespace bof3::legacy {
 
-using namespace engine::types;
+using namespace core;
 
 // GAME + 0xe73c uses the same branch instructions for spawns and dialogue.
 // Lower both to conjunctive guards so the game can change state without the adapter.

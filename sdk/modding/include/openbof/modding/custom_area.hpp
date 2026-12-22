@@ -6,20 +6,20 @@
 // directional ladders (0xB0..0xB8), spatial triggers, NPCs, stations, spawners,
 // and portals while reusing retail/base tile and sprite atlases.
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 #include <openbof/modding/prototype_registry.hpp>
 #include <openbof/sdk/types.hpp>
 
 #include <array>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 class PrototypeDb;
 }
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
-using engine::types::Vec2;
+using core::Vec2;
 
 struct CustomTileSource {
     u32 x = 0;
@@ -148,10 +148,10 @@ struct CustomAreaSpec {
 
 // Extracts and validates all mod-defined custom areas from a Stage-1 PrototypeDb.
 [[nodiscard]] Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
-extract_custom_areas(const engine::sim::PrototypeDb& db);
+extract_custom_areas(const sim::PrototypeDb& db);
 
 // Extracts and validates all mod-defined custom areas from a PrototypeRegistry.
 [[nodiscard]] Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
 extract_custom_areas(const PrototypeRegistry& registry);
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

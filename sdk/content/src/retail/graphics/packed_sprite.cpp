@@ -1,11 +1,11 @@
 #include <content/retail/packed_sprite.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/wire.hpp"
 
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -89,4 +89,4 @@ wire::Buffer encode_packed_sprite(const PackedSprite& sprite) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

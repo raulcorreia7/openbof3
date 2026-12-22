@@ -1,11 +1,11 @@
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "streams.hpp"
 
 namespace bof3::legacy {
 namespace {
 
-using foundation::base::read_le;
+using core::read_le;
 
 std::vector<byte> read_boot_file(const DiscSource& disc, StrView name) {
     auto entry = disc.find_file(name);
@@ -69,7 +69,7 @@ extern "C" void engine_opening_policy(u32* frame_limit, u32* skip_mask) {
     // Logo_DrawFrame presents the previous decoded frame through 0xdc.
     // Logo_Main polls the level of PADstart before each draw.
     if (frame_limit) *frame_limit = 0xdc;
-    if (skip_mask) *skip_mask = engine::sim::HostInputMenu;
+    if (skip_mask) *skip_mask = sim::HostInputMenu;
 }
 
 } // namespace bof3::legacy
