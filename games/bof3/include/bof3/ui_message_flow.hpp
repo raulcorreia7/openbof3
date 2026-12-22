@@ -49,11 +49,11 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
     std::memcpy(ptr, &value, sizeof(value));
 }
 
-// Snapshots a fixed-size handler table to the stack before invoking the selected entry.
+// Snapshots the selected entry before invoking it (safe against handler-table mutation).
 template <std::size_t N>
 inline void dispatch_from_table(const std::array<CallbackFn, N>& handlers, std::ptrdiff_t index) {
-    const std::array<CallbackFn, N> local = handlers;
-    local[static_cast<std::size_t>(index)]();
+    const CallbackFn fn = handlers[static_cast<std::size_t>(index)];
+    fn();
 }
 
 inline void dispatch_choice_mode(const std::array<CallbackFn, kChoiceModeHandlerCount>& handlers,

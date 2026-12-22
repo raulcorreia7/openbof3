@@ -41,11 +41,11 @@ inline void resume_script(const u8* panel_tasks, u8* message_state) noexcept {
     }
 }
 
-// Snapshots the 8-entry step handler table to the stack before invoking the handler selected by state.
+// Snapshots the selected entry before invoking it (safe against handler-table mutation).
 inline void dispatch_state(const std::array<CallbackFn, kMessageStepHandlerCount>& handlers,
                            const u8* message_state) {
-    const std::array<CallbackFn, kMessageStepHandlerCount> local = handlers;
-    local[message_state[kMessageStateByteOffset]]();
+    const CallbackFn fn = handlers[message_state[kMessageStateByteOffset]];
+    fn();
 }
 
 // Dispatches scenario_handlers[scenario_id][handler_index & 0xFF].
