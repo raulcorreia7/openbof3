@@ -26,6 +26,7 @@ add_library(content_retail STATIC
 	src/retail/graphics/texture.cpp
 	src/retail/map/area.cpp
 	src/retail/map/cells.cpp
+	src/retail/memcard.cpp
 	src/retail/registry.cpp
 	src/retail/script/script.cpp
 	src/retail/tables/abilities.cpp
@@ -55,6 +56,7 @@ target_sources(content_retail PUBLIC
 		include/content/retail/cues.hpp
 		include/content/retail/emi.hpp
 		include/content/retail/encounters.hpp
+		include/content/retail/memcard.hpp
 		include/content/retail/messages.hpp
 		include/content/retail/module.hpp
 		include/content/retail/packed_sprite.hpp
@@ -113,6 +115,8 @@ if(BUILD_TESTING)
 		tests/retail/cues.cpp
 		tests/retail/emi.cpp
 		tests/retail/encounters.cpp
+		tests/retail/golden.cpp
+		tests/retail/memcard.cpp
 		tests/retail/messages.cpp
 		tests/retail/module.cpp
 		tests/retail/packed_sprite.cpp
