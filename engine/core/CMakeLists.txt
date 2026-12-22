@@ -34,6 +34,7 @@ target_sources(engine_core PUBLIC
 		include/engine/core/strings.hpp
 		include/engine/core/log.hpp
 		include/engine/core/arena.hpp
+		include/engine/core/slot_pool.hpp
 		include/engine/core/spsc_ring.hpp
 		include/engine/core/lru_cache.hpp
 		include/engine/core/memory_context.hpp

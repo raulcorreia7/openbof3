@@ -1,6 +1,6 @@
 // Deterministic headless CI test seam ONLY (null RHI backend).
 // Does NOT execute Vulkan/DX12/RTX hardware GPU work.
-#include <engine/core/arena.hpp>
+#include <engine/core/slot_pool.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <foundation/base/hash.hpp>
 
