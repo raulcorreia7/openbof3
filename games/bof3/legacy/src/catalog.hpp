@@ -1,10 +1,10 @@
 #pragma once
 #include <bof3/content.hpp>
+#include <bof3/content/retail/emi.hpp>
+#include <bof3/content/retail/messages.hpp>
+#include <bof3/content/retail/texture.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
 #include <content/localization/text.hpp>
-#include <content/retail/emi.hpp>
-#include <content/retail/messages.hpp>
-#include <content/retail/texture.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "catalog_source.hpp"
@@ -60,7 +60,7 @@ inline ByteSpan entry(const bof3::retail::EmiArchive& archive, u32 address, u16 
 }
 
 inline Str catalog_name(ByteSpan bytes) {
-    using namespace bof3::l10n;
+    using namespace openbof::l10n;
     const auto text = decode_text(TextEncoding::name, bytes);
     Str name;
     for (const auto& token : text.tokens) {

@@ -1,13 +1,13 @@
 #include <bof3/boss_rules.hpp>
+#include <bof3/content/retail/abilities.hpp>
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/emi.hpp>
+#include <bof3/content/retail/messages.hpp>
+#include <bof3/content/retail/packed_sprite.hpp>
+#include <bof3/content/retail/sprite.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
 #include <bof3/types.hpp>
 #include <content/localization/text.hpp>
-#include <content/retail/abilities.hpp>
-#include <content/retail/addresses.hpp>
-#include <content/retail/emi.hpp>
-#include <content/retail/messages.hpp>
-#include <content/retail/packed_sprite.hpp>
-#include <content/retail/sprite.hpp>
 #include <engine/base/bytes.hpp>
 #include <engine/base/hash.hpp>
 #include <engine/client/audio.hpp>
@@ -453,7 +453,7 @@ TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats,
     const std::vector<byte> sample_name{byte{'R'}, byte{'y'}, byte{'u'}, byte{0x00}};
     const auto text_res = registry.decode(kFormatBof3Text, sample_name);
     REQUIRE(text_res.has_value());
-    CHECK(std::static_pointer_cast<const bof3::l10n::GameText>(text_res->custom)->tokens.size() == 4u);
+    CHECK(std::static_pointer_cast<const openbof::l10n::GameText>(text_res->custom)->tokens.size() == 4u);
 }
 
 } // namespace

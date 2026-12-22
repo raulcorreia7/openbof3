@@ -38,8 +38,13 @@ add_library(openbof_sdk_modding_data STATIC dummy.c)
 target_link_libraries(openbof_sdk_modding_data PUBLIC engine::primitives)
 add_library(openbof_sdk_modding_package STATIC dummy.c)
 target_link_libraries(openbof_sdk_modding_package PUBLIC engine::io openbof_sdk_pack openbof_sdk_modding_data)
+add_library(content_localization STATIC dummy.c)
+add_library(content::localization ALIAS content_localization)
+add_library(bof3_retail STATIC dummy.c)
+add_library(bof3::retail ALIAS bof3_retail)
+target_link_libraries(bof3_retail PUBLIC content::localization)
 add_library(bof3_legacy STATIC dummy.c)
-target_link_libraries(bof3_legacy PRIVATE openbof::sdk_pack)
+target_link_libraries(bof3_legacy PRIVATE openbof::sdk_pack bof3::retail)
 add_library(openbof_headless STATIC dummy.c)
 target_link_libraries(openbof_headless PRIVATE openbof_sdk_pack)
 ]=])
@@ -66,6 +71,11 @@ add_library(openbof_sdk_modding_package INTERFACE)
 target_link_libraries(openbof_sdk_modding_package INTERFACE engine_base engine_platform)
 target_link_libraries(engine_base PRIVATE engine_archive)
 target_link_libraries(engine_io INTERFACE $<INSTALL_INTERFACE:engine_platform>)
+add_library(content_localization STATIC dummy.c)
+add_library(bof3_retail STATIC dummy.c)
+target_link_libraries(content_localization PRIVATE bof3_retail)
+add_library(openbof_sdk INTERFACE)
+target_link_libraries(openbof_sdk INTERFACE bof3_retail)
 ]=])
 	elseif(name STREQUAL "missing")
 		file(MAKE_DIRECTORY "${source_dir}/engine/base")
@@ -158,6 +168,8 @@ openbof_run_fixture(reverse FAIL
 		"openbof_headless -> compat_native_mine"
 		"engine_io -> engine_platform"
 		"engine_archive -> engine_platform"
+		"content_localization -> bof3_retail"
+		"openbof_sdk -> bof3_retail"
 		"engine_base -> engine_archive"
 		"openbof_sdk_modding_data -> engine_io"
 		"openbof_sdk_modding_package -> engine_base"

@@ -1,8 +1,8 @@
 #include "field_placement.hpp"
 
-#include <content/retail/actors.hpp>
-#include <content/retail/addresses.hpp>
-#include <content/retail/emi.hpp>
+#include <bof3/content/retail/actors.hpp>
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/emi.hpp>
 #include <engine/base/bytes.hpp>
 #include <engine/base/scalars.hpp>
 

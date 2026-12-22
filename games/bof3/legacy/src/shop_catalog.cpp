@@ -1,6 +1,6 @@
-#include <content/retail/addresses.hpp>
-#include <content/retail/records.hpp>
-#include <content/retail/resources.hpp>
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/records.hpp>
+#include <bof3/content/retail/resources.hpp>
 #include <engine/base/bytes.hpp>
 #include <engine/sim/luau_host.hpp>
 
@@ -17,7 +17,7 @@ using namespace bof3::retail;
 
 // Menu descriptions include inline colour commands and line breaks. Shape only visible text.
 Str catalog_description(const MessageTable& table, usize slot) {
-    using namespace bof3::l10n;
+    using namespace openbof::l10n;
     const auto index = table.slots.at(slot);
     if (!index) return {};
     const auto message = decode_text(TextEncoding::message, table.messages.at(*index));

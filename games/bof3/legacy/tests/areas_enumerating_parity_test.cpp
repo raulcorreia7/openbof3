@@ -1,9 +1,9 @@
 #include <bof3/compat/cell.hpp>
 #include <bof3/compat/height.hpp>
 #include <bof3/content.hpp>
+#include <bof3/content/retail/area.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
 #include <bof3/legacy/retail_tables.hpp>
-#include <content/retail/area.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "../src/area_sprites.hpp"

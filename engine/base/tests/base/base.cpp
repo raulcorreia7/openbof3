@@ -143,7 +143,7 @@ void test_hash() {
     const std::array<u8, 6> le_bytes{0x34, 0x12, 0xff, 0xff, 0x00, 0x00};
     CHECK(fnv1a64_le16(std::span<const i16>(words)) == fnv1a64(std::span(le_bytes)));
 
-    for (const std::string_view text : {std::string_view(), std::string_view("Ryu"), std::string_view("\0\xff", 2)}) {
+    for (const std::string_view text : {std::string_view(), std::string_view("Hero"), std::string_view("\0\xff", 2)}) {
         reborn_checksum reference;
         reference.add(7);
         reference.add(text);

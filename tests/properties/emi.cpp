@@ -1,4 +1,4 @@
-#include <content/retail/emi.hpp>
+#include <bof3/content/retail/emi.hpp>
 #include <engine/base/scalars.hpp>
 
 #include "trial.hpp"

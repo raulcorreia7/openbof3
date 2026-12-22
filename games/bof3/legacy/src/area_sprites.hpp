@@ -1,8 +1,8 @@
 #pragma once
 
-#include <content/retail/actors.hpp>
-#include <content/retail/script.hpp>
-#include <content/retail/texture.hpp>
+#include <bof3/content/retail/actors.hpp>
+#include <bof3/content/retail/script.hpp>
+#include <bof3/content/retail/texture.hpp>
 
 #include "catalog.hpp"
 

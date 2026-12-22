@@ -86,7 +86,6 @@ add_subdirectory(pack)
 add_subdirectory(modding)
 if(OPENBOF_BUILD_CONTENT)
 	add_subdirectory(content)
-	add_subdirectory(ffi)
 endif()
 
 add_library(openbof_sdk INTERFACE)

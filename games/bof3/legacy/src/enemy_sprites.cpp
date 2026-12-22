@@ -1,4 +1,4 @@
-#include <content/retail/encounters.hpp>
+#include <bof3/content/retail/encounters.hpp>
 #include <engine/base/bytes.hpp>
 
 #include "area_sprites.hpp"

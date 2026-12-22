@@ -1,6 +1,6 @@
-#include <content/retail/addresses.hpp>
-#include <content/retail/messages.hpp>
-#include <content/retail/resources.hpp>
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/messages.hpp>
+#include <bof3/content/retail/resources.hpp>
 
 #include "catalog.hpp"
 
@@ -15,8 +15,8 @@ struct DecodedFieldMessage {
     std::vector<Str> choices;
 };
 
-void append_field_control(Str& text, const bof3::l10n::TextControl& op) {
-    using bof3::l10n::TextCode;
+void append_field_control(Str& text, const openbof::l10n::TextControl& op) {
+    using openbof::l10n::TextCode;
     // Character indices in the seven USA STATUS records.
     static constexpr auto names =
         std::to_array<StrView>({"{hero_name}", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco"});
@@ -41,7 +41,7 @@ void append_field_control(Str& text, const bof3::l10n::TextControl& op) {
 }
 
 DecodedFieldMessage decode_field_message(ByteSpan bytes) {
-    using namespace bof3::l10n;
+    using namespace openbof::l10n;
     const auto decoded = decode_text(TextEncoding::message, bytes);
     DecodedFieldMessage result;
     bool selecting = false;
@@ -81,7 +81,7 @@ DecodedFieldMessage decode_field_message(ByteSpan bytes) {
 
 // Keep unsupported inserts and interactive prompts unavailable as plain dialogue.
 Str system_message(usize slot, ByteSpan bytes) {
-    using namespace bof3::l10n;
+    using namespace openbof::l10n;
     Str text;
     const auto decoded = decode_text(TextEncoding::message, bytes);
     for (const auto& token : decoded.tokens) {

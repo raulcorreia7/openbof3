@@ -1,8 +1,8 @@
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/area.hpp>
+#include <bof3/content/retail/emi.hpp>
 #include <bof3/legacy/disc_source.hpp>
 #include <bof3/types.hpp>
-#include <content/retail/addresses.hpp>
-#include <content/retail/area.hpp>
-#include <content/retail/emi.hpp>
 #include <engine/base/bytes.hpp>
 
 #include "../src/field_exits.hpp"

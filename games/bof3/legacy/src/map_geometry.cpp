@@ -1,5 +1,5 @@
+#include <bof3/content/retail/area.hpp>
 #include <bof3/map_geometry.hpp>
-#include <content/retail/area.hpp>
 
 #include <stdexcept>
 #include <vector>

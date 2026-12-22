@@ -1,9 +1,9 @@
+#include <bof3/content/retail/actors.hpp>
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/area.hpp>
+#include <bof3/content/retail/registry.hpp>
+#include <bof3/content/retail/resources.hpp>
 #include <bof3/legacy/virtual_emi.hpp>
-#include <content/retail/actors.hpp>
-#include <content/retail/addresses.hpp>
-#include <content/retail/area.hpp>
-#include <content/retail/registry.hpp>
-#include <content/retail/resources.hpp>
 #include <engine/base/io/path.hpp>
 #include <engine/base/io/source.hpp>
 

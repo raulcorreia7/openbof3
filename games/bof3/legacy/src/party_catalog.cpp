@@ -1,6 +1,6 @@
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/resources.hpp>
 #include <bof3/types.hpp>
-#include <content/retail/addresses.hpp>
-#include <content/retail/resources.hpp>
 #include <engine/base/bytes.hpp>
 #include <engine/sim/luau_host.hpp>
 

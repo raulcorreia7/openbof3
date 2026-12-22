@@ -3,7 +3,7 @@
 #   1. engine/ contains zero game, publisher, console, or retail format tokens.
 #   2. SDL includes appear only in the client and GPU backends.
 #   3. Portable modules cannot include OS headers or depend on higher layers.
-#   4. content/retail/ includes appear only under sdk/content/ or games/bof3/legacy/.
+#   4. bof3/content/retail/ includes appear only under games/bof3/content/retail/, games/bof3/legacy/, or sdk/ffi/src/.
 #
 #   cmake -DROOT=<checkout> -P cmake/CheckLayerHygiene.cmake
 
@@ -35,13 +35,14 @@ set(forbidden_engine_names
 	"psx"
 	"psyq"
 	"retail"
+	"(^|[^a-z0-9])(ryu|nina|garr|teepo|rei|momo|peco|zenny)([^a-z0-9]|$)"
 	"(^|[^a-z0-9])decomp([^a-z]|$)"
 	"(^|[^a-z0-9])v?emi([^a-z0-9]|$)"
 )
 set(sdl_include "#[ \t]*include[ \t]*[<\"]sdl")
 set(gpu_win_include "#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|wayland-)")
 set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]")
-set(retail_include "#[ \t]*include[ \t]*[<\"]content/retail/")
+set(retail_include "#[ \t]*include[ \t]*[<\"]?(bof3/)?content/retail/")
 set(include_prefix "#[ \t]*include[ \t]*[<\"]([.]+/)*")
 set(host_io "(filesystem|fstream|cstdio|stdio[.]h)[>\"]")
 set(no_host_io "^(engine/(base/(include/engine/base/(bytes|checked|hash|record|scalars|strings|types|io|archive)|src/(io|archive))|sim/(include|src))|sdk/(abi/include|include|pack/(src|include))|games/[^/]+/(include|video/src))/")
@@ -100,7 +101,7 @@ foreach(file IN LISTS files)
 
 	# The SDK owns the openbof namespace and legacy C entry points. Game
 	# names do not belong in game-agnostic SDK contracts or in standalone conversions.
-	if(path MATCHES "^(sdk/(abi|include|pack|modding|ffi/include)/|games/sandbox/)")
+	if(path MATCHES "^(sdk/(abi|include|pack|modding|content|ffi/include)/|games/sandbox/)")
 		set(contract "${lower_path}\n${text}")
 		if(contract MATCHES "(^|[^a-z0-9])bof3")
 			message(STATUS "layer-hygiene: game-specific prefix in ${path}")
@@ -108,8 +109,8 @@ foreach(file IN LISTS files)
 		endif()
 	endif()
 
-	# 1b. sdk/include/ must remain 100% game-agnostic (zero BOF3 lore/character tokens)
-	if(path MATCHES "^sdk/(abi/)?include/")
+	# 1b. sdk/include/ and sdk/content/ must remain 100% game-agnostic (zero BOF3 lore/character tokens)
+	if(path MATCHES "^sdk/((abi/)?include|content)/")
 		foreach(name IN LISTS sdk_forbidden_lore)
 			if(text MATCHES "${name}")
 				message(STATUS "layer-hygiene: forbidden lore token '${CMAKE_MATCH_0}' in ${path}")
@@ -219,10 +220,11 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
-	# 4. content/retail/ isolated strictly to sdk/content/, sdk/ffi/, and games/bof3/legacy/
+	# 4. bof3/content/retail/ isolated strictly to games/bof3/content/retail/, games/bof3/legacy/, and sdk/ffi/src/
 	if(text MATCHES "${retail_include}")
-		if(NOT path MATCHES "^(sdk/(content|ffi)/|games/bof3/legacy/)")
-			message(STATUS "layer-hygiene: content/retail include outside legacy/content in ${path}")
+		if(text MATCHES "#[ \t]*include[ \t]*[<\"]content/retail/" OR
+				NOT path MATCHES "^(games/bof3/(content/retail|legacy)/|sdk/ffi/src/)")
+			message(STATUS "layer-hygiene: retail content include outside games/bof3/content/retail, legacy, or sdk/ffi/src in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
 	endif()

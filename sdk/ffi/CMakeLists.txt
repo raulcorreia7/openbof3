@@ -11,7 +11,9 @@ target_sources(openbof_ffi PUBLIC
 	FILES
 		include/openbof/ffi.h
 )
-target_link_libraries(openbof_ffi PRIVATE content::retail)
+if(TARGET bof3::retail)
+	target_link_libraries(openbof_ffi PRIVATE bof3::retail)
+endif()
 
 set_target_properties(openbof_ffi PROPERTIES
 	EXPORT_NAME FFI
