@@ -211,7 +211,7 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_scene_frame transition/tests/scene_frame_test.cpp)
 	foreach(rule IN ITEMS
-		field_requests placement play_clock scenario_conditions scenario_variables
+		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
 		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
 		turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
