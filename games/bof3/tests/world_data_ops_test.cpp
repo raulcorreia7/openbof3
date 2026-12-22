@@ -1,12 +1,20 @@
-#include <bof3/world_data_ops.hpp>
+#include <bof3/domain/battle/post_battle_progress.hpp>
+#include <bof3/domain/field/camera_motion.hpp>
+#include <bof3/domain/party/character_stats_rebuild.hpp>
+#include <bof3/domain/party/layout.hpp>
+#include <bof3/domain/state/record_io.hpp>
+#include <bof3/domain/state/scenario_dispatch.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
 
-using namespace bof3::world_data_ops;
+using namespace bof3::domain::battle;
+using namespace bof3::domain::field;
+using namespace bof3::domain::party;
+using namespace bof3::domain::state;
 
 TEST_CASE("world_data_ops: master modifiers, rebuild stats, preview equip, fairy progress, and camera") {
-    std::array<bof3::u8, kCharStride * 2> chars{};
+    std::array<bof3::u8, kCharacterStride * 2> chars{};
     std::array<bof3::u8, 6> mod_stream{0u, 2u, 9u, 5u, kMasterModEnd, 0u};
     std::array<bof3::u8*, 2> master_mods{mod_stream.data(), nullptr};
     std::array<bof3::u8, kCharIndexCount * 5> bonuses{};
@@ -17,7 +25,7 @@ TEST_CASE("world_data_ops: master modifiers, rebuild stats, preview equip, fairy
     hero[kCharFatigueOffset] = 2u;
     hero[kCharInoculationsOffset] = 0x01u;
     write_at<bof3::u16>(hero + kCharBaseOffset, kStatsMaxHpOffset, 100u);
-    write_at<bof3::u16>(hero, kCharHpOffset, 95u);
+    write_at<bof3::u16>(hero, kCharRebuildHpFieldOffset, 95u);
     write_at<bof3::u16>(hero + kCharBaseOffset, kStatsPowerOffset, 20u);
 
     const RebuildStatsContext rctx{
@@ -26,7 +34,7 @@ TEST_CASE("world_data_ops: master modifiers, rebuild stats, preview equip, fairy
         .char_stat_bonuses = bonuses.data(),
         .apply_weapon =
             [](bof3::u8* c) {
-                if (c[kCharEquipWeaponOffset] == 7u) {
+                if (c[kCharWeaponOffset] == 7u) {
                     write_at<bof3::u16>(c + kCharStatsOffset, kStatsPowerOffset, 30u);
                 }
             },
@@ -38,7 +46,7 @@ TEST_CASE("world_data_ops: master modifiers, rebuild stats, preview equip, fairy
 
     char_rebuild_stats(rctx, hero);
     CHECK(read_at<bof3::u16>(hero + kCharStatsOffset, kStatsMaxHpOffset) == 80u);
-    CHECK(read_at<bof3::u16>(hero, kCharHpOffset) == 80u);
+    CHECK(read_at<bof3::u16>(hero, kCharRebuildHpFieldOffset) == 80u);
     CHECK(hero[kCharStatsOffset + kStatsResistancesOffset] == 4u);
     CHECK(hero[kCharStatsOffset + kStatsSurpriseOffset] == 8u);
 

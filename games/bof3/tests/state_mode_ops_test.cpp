@@ -1,11 +1,17 @@
-#include <bof3/state_mode_ops.hpp>
+#include <bof3/domain/field/area_triggers.hpp>
+#include <bof3/domain/state/palette_fade.hpp>
+#include <bof3/domain/state/record_io.hpp>
+#include <bof3/domain/state/scenario_dispatch.hpp>
+#include <bof3/domain/state/scene_entries.hpp>
+#include <bof3/domain/state/scene_events.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
 
 namespace {
 
-using namespace bof3::state_mode_ops;
+using namespace bof3::domain::field;
+using namespace bof3::domain::state;
 
 bof3::i32 g_freed_slot = -1;
 bof3::i32 g_area_id = -1;
@@ -28,7 +34,7 @@ void reset_stubs() {
 } // namespace
 
 TEST_CASE("state_mode_ops: literal LP64 offsets and fade transitions") {
-    CHECK(kActorFadeSlotOffset == 0xA3u);
+    CHECK(kFadeActorSlotOffset == 0xA3u);
     CHECK(kActorActionIndexOffset == 0xA4u);
     CHECK(kPaletteFadeStride == 0x10u);
     CHECK(kSaveSceneEventFlagsOffset == 0x650u);
@@ -40,24 +46,24 @@ TEST_CASE("state_mode_ops: literal LP64 offsets and fade transitions") {
     std::array<bof3::u8, 0xA8> current{};
     std::array<bof3::u8, 0x200> fades{};
 
-    write_at<bof3::u8>(self.data(), kActorVars0Offset, 9u);
-    write_at<bof3::u8>(self.data(), kActorVars1Offset, 5u);
-    write_at<bof3::u8>(current.data(), kActorFadeSlotOffset, 2u);
-    write_at<bof3::u8>(current.data(), kActorInteractionFlagsOffset, kActorInteractionFadeWhite | 0x10u);
+    write_at<bof3::u8>(self.data(), kFadeActorVars0Offset, 9u);
+    write_at<bof3::u8>(self.data(), kFadeActorVars1Offset, 5u);
+    write_at<bof3::u8>(current.data(), kFadeActorSlotOffset, 2u);
+    write_at<bof3::u8>(current.data(), kFadeActorInteractionFlagsOffset, kActorInteractionFadeWhite | 0x10u);
     write_at<const void*>(fade_slot_ptr(fades.data(), 2u), kPaletteFadeTargetOffset, self.data());
 
     const VoidFn handlers[2] = {nullptr, nullptr};
     guard_and_dispatch_fade(self.data(), current.data(), fades.data(), kActorInteractionFadeWhite, handlers,
                             [](bof3::u8 s) { g_freed_slot = s; });
     CHECK(g_freed_slot == 2);
-    CHECK(read_at<bof3::u8>(self.data(), kActorModeOffset) == 9u);
-    CHECK(read_at<bof3::u8>(self.data(), kActorVars1Offset) == kFadeStepStart);
-    CHECK(read_at<bof3::u8>(current.data(), kActorInteractionFlagsOffset) == 0x10u);
+    CHECK(read_at<bof3::u8>(self.data(), kFadeActorModeOffset) == 9u);
+    CHECK(read_at<bof3::u8>(self.data(), kFadeActorVars1Offset) == kFadeStepStart);
+    CHECK(read_at<bof3::u8>(current.data(), kFadeActorInteractionFlagsOffset) == 0x10u);
 
     std::array<bof3::u8, 0x400> game{};
-    write_at<bof3::u8>(game.data(), kGameMember0CharIdOffset, 4u);
-    write_at<bof3::u8>(self.data(), kActorFlagsOffset, kActorFlagHidden);
-    write_at<bof3::u8>(self.data(), kActorVars3Offset, 4u);
+    write_at<bof3::u8>(game.data(), kGameLeaderCharIdOffset, 4u);
+    write_at<bof3::u8>(self.data(), kFadeActorFlagsOffset, kActorFlagHidden);
+    write_at<bof3::u8>(self.data(), kActionActorVars3Offset, 4u);
     write_at<bof3::u8>(current.data(), kActorActionIndexOffset, 0x7Fu);
     run_area_action(self.data(), current.data(), current.data(), game.data(), [](bof3::u8 id) { g_action_char = id; });
     CHECK(g_action_char == 4);
@@ -74,7 +80,7 @@ TEST_CASE("state_mode_ops: mine entry and fairy village entry state machines") {
 
     write_at<bof3::i8>(save.data(), kSaveSceneEventStepOffset, 3);
     write_at<bof3::u8>(save.data(), kSaveSceneEventSelectionOffset, 1u);
-    write_at<bof3::u16>(save.data(), kSaveSceneEventTimerOffset, 1u);
+    write_at<bof3::u16>(save.data(), kMineEventTimerOffset, 1u);
 
     const MineEntryContext mctx{
         .save_data = save.data(),

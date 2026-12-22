@@ -129,6 +129,26 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/area_scene_extra_ops.hpp
 		include/bof3/domain/area/screen_slide.hpp
 		include/bof3/domain/area/floor_quad.hpp
+		include/bof3/domain/battle/battler_slots.hpp
+		include/bof3/domain/battle/post_battle_progress.hpp
+		include/bof3/domain/battle/return_to_field.hpp
+		include/bof3/domain/field/area_triggers.hpp
+		include/bof3/domain/field/camera_motion.hpp
+		include/bof3/domain/field/cell_grid.hpp
+		include/bof3/domain/field/layout.hpp
+		include/bof3/domain/field/scroll_routes.hpp
+		include/bof3/domain/party/ability_gate.hpp
+		include/bof3/domain/party/character_stats_rebuild.hpp
+		include/bof3/domain/party/equipment_bonuses.hpp
+		include/bof3/domain/party/item_filter.hpp
+		include/bof3/domain/party/layout.hpp
+		include/bof3/domain/party/level_growth.hpp
+		include/bof3/domain/state/boot_loader.hpp
+		include/bof3/domain/state/palette_fade.hpp
+		include/bof3/domain/state/record_io.hpp
+		include/bof3/domain/state/scenario_dispatch.hpp
+		include/bof3/domain/state/scene_entries.hpp
+		include/bof3/domain/state/scene_events.hpp
 )
 
 install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets

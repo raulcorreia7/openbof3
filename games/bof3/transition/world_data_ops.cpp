@@ -1,10 +1,20 @@
-#include <bof3/world_data_ops.hpp>
+#include <bof3/domain/battle/post_battle_progress.hpp>
+#include <bof3/domain/field/camera_motion.hpp>
+#include <bof3/domain/party/character_stats_rebuild.hpp>
+#include <bof3/domain/party/layout.hpp>
+#include <bof3/domain/state/boot_loader.hpp>
+#include <bof3/domain/state/record_io.hpp>
 
 #include "session_scene_frame.h"
 
 #include <cstring>
 
 namespace {
+
+namespace battle = bof3::domain::battle;
+namespace field = bof3::domain::field;
+namespace party = bof3::domain::party;
+namespace state = bof3::domain::state;
 
 constexpr bof3::u32 kScratchpadBaseAddr = 0x1F800000u;
 constexpr bof3::u32 kMapBundleBaseAddr = 0x80104000u;
@@ -39,8 +49,8 @@ struct FieldCameraPose {
     bof3::i16 offset_z;
 };
 
-static_assert(bof3::world_data_ops::kCharStride == 0xA4u);
-static_assert(bof3::world_data_ops::kSaveFairyJobsOffset == 0xCF0u);
+static_assert(party::kCharacterStride == 0xA4u);
+static_assert(battle::kSaveFairyJobsOffset == 0xCF0u);
 
 using ScenarioFn = void (*)();
 
@@ -95,13 +105,13 @@ extern bof3::u32 g_FrameCount;
 } // extern "C"
 
 bof3::u8* get_self() noexcept {
-    auto* sp = static_cast<const bof3::u8*>(psx_host_ptr(kScratchpadBaseAddr));
-    return bof3::world_data_ops::read_at<bof3::u8*>(sp, kScratchSelfOffset);
+    const auto* sp = static_cast<const bof3::u8*>(psx_host_ptr(kScratchpadBaseAddr));
+    return state::read_at<bof3::u8*>(sp, kScratchSelfOffset);
 }
 
-bof3::world_data_ops::RebuildStatsContext make_stats_ctx() noexcept {
-    return bof3::world_data_ops::RebuildStatsContext{
-        .save_characters = g_SaveData + bof3::world_data_ops::kSaveCharactersOffset,
+party::RebuildStatsContext make_stats_ctx() noexcept {
+    return party::RebuildStatsContext{
+        .save_characters = g_SaveData + party::kSaveCharactersOffset,
         .master_mods = g_CharMasterModifiers,
         .char_stat_bonuses = g_CharStatBonuses,
         .apply_weapon = &Char_ApplyWeapon,
@@ -138,11 +148,11 @@ void vsync_adapter() {
 }
 
 bof3::u32 exe_size_adapter(const bof3::u8* header) {
-    return bof3::world_data_ops::read_at<bof3::u32>(header, kXfHdrSizeOffset);
+    return state::read_at<bof3::u32>(header, kXfHdrSizeOffset);
 }
 
 void* exe_load_addr_adapter(const bof3::u8* header) {
-    return psx_host_ptr(bof3::world_data_ops::read_at<bof3::u32>(header, kXfHdrAddrOffset));
+    return psx_host_ptr(state::read_at<bof3::u32>(header, kXfHdrAddrOffset));
 }
 
 void apply_camera_matrix_adapter() {
@@ -153,20 +163,20 @@ void apply_camera_matrix_adapter() {
         *refresh = 3u;
         std::memcpy(prev, angle, 8u);
     }
-    const auto area_id = bof3::world_data_ops::read_at<bof3::u16>(g_GameArea, 0u);
-    const auto ox = bof3::world_data_ops::read_at<bof3::i16>(g_AreaCameraMotion, 0u);
-    const auto oy = bof3::world_data_ops::read_at<bof3::i16>(g_AreaCameraMotion, 2u);
-    const auto oz = bof3::world_data_ops::read_at<bof3::i16>(g_AreaCameraMotion, 4u);
+    const auto area_id = state::read_at<bof3::u16>(g_GameArea, 0u);
+    const auto ox = state::read_at<bof3::i16>(g_AreaCameraMotion, 0u);
+    const auto oy = state::read_at<bof3::i16>(g_AreaCameraMotion, 2u);
+    const auto oz = state::read_at<bof3::i16>(g_AreaCameraMotion, 4u);
     Port_OnFieldCamera(FieldCameraPose{
         .frame = g_FrameCount,
         .area = static_cast<bof3::i32>(area_id),
         .scene = static_cast<bof3::i32>(g_AreaSceneMode),
-        .x = bof3::world_data_ops::read_at<bof3::i32>(g_AreaCamera, 0x38u),
-        .y = bof3::world_data_ops::read_at<bof3::u32>(g_AreaCamera, 0x3Cu),
-        .height = bof3::world_data_ops::read_at<bof3::i32>(g_AreaCamera, 0x40u),
-        .pitch = bof3::world_data_ops::read_at<bof3::i16>(angle, 0u),
-        .roll = bof3::world_data_ops::read_at<bof3::i16>(angle, 2u),
-        .yaw = bof3::world_data_ops::read_at<bof3::i16>(angle, 4u),
+        .x = state::read_at<bof3::i32>(g_AreaCamera, 0x38u),
+        .y = state::read_at<bof3::u32>(g_AreaCamera, 0x3Cu),
+        .height = state::read_at<bof3::i32>(g_AreaCamera, 0x40u),
+        .pitch = state::read_at<bof3::i16>(angle, 0u),
+        .roll = state::read_at<bof3::i16>(angle, 2u),
+        .yaw = state::read_at<bof3::i16>(angle, 4u),
         .offset_x = ox,
         .offset_y = oy,
         .offset_z = oz,
@@ -174,16 +184,16 @@ void apply_camera_matrix_adapter() {
     auto* mtx = g_AreaCamera + 0x10u;
     RotMatrix(angle, mtx);
     bof3::i16 view[4]{
-        static_cast<bof3::i16>(bof3::world_data_ops::read_at<bof3::u32>(g_AreaCamera, 0x38u) >> 1),
-        static_cast<bof3::i16>(bof3::world_data_ops::read_at<bof3::i32>(g_AreaCamera, 0x3Cu) >> 1),
-        static_cast<bof3::i16>(bof3::world_data_ops::read_at<bof3::u32>(g_AreaCamera, 0x40u) >> 1),
+        static_cast<bof3::i16>(state::read_at<bof3::u32>(g_AreaCamera, 0x38u) >> 1),
+        static_cast<bof3::i16>(state::read_at<bof3::i32>(g_AreaCamera, 0x3Cu) >> 1),
+        static_cast<bof3::i16>(state::read_at<bof3::u32>(g_AreaCamera, 0x40u) >> 1),
         0,
     };
     bof3::i32 trans[3]{};
     ApplyMatrix(mtx, view, trans);
-    bof3::world_data_ops::write_at<bof3::i32>(mtx, 0x14u, trans[0] + ox);
-    bof3::world_data_ops::write_at<bof3::i32>(mtx, 0x18u, trans[1] + oy);
-    bof3::world_data_ops::write_at<bof3::i32>(mtx, 0x1Cu, trans[2] + oz + bof3::world_data_ops::kCameraBaseDepth);
+    state::write_at<bof3::i32>(mtx, 0x14u, trans[0] + ox);
+    state::write_at<bof3::i32>(mtx, 0x18u, trans[1] + oy);
+    state::write_at<bof3::i32>(mtx, 0x1Cu, trans[2] + oz + field::kCameraBaseDepth);
     SetRotMatrix(mtx);
     SetTransMatrix(mtx);
 }
@@ -193,15 +203,15 @@ void apply_camera_matrix_adapter() {
 extern "C" {
 
 void Char_ApplyMaster(bof3::u8* character) {
-    bof3::world_data_ops::char_apply_master(character, g_CharMasterModifiers, &Char_AddResistance, &Char_AddPercent);
+    party::char_apply_master(character, g_CharMasterModifiers, &Char_AddResistance, &Char_AddPercent);
 }
 
 void Char_RebuildStats(bof3::u8* character) {
-    bof3::world_data_ops::char_rebuild_stats(make_stats_ctx(), character);
+    party::char_rebuild_stats(make_stats_ctx(), character);
 }
 
 void Char_PreviewEquip(bof3::u8 char_id, bof3::u8 slot, bof3::u8 item_id, bof3::u8* flags, bof3::u16* values) {
-    bof3::world_data_ops::char_preview_equip(make_stats_ctx(), char_id, slot, item_id, flags, values);
+    party::char_preview_equip(make_stats_ctx(), char_id, slot, item_id, flags, values);
 }
 
 void Game_ScenarioDispatch(bof3::i32 handler_index) {
@@ -213,7 +223,7 @@ void Game_ScenarioDispatch(bof3::i32 handler_index) {
 }
 
 void Game_UpdatePostBattleProgress(void) {
-    const bof3::world_data_ops::FairyProgressContext ctx{
+    const battle::FairyProgressContext ctx{
         .save_data = g_SaveData,
         .scenario_id = static_cast<bof3::u8>(session_scene_frame()->cursor.scenario_id),
         .masters_met = g_SaveData + kSaveMastersMetOffset,
@@ -221,7 +231,7 @@ void Game_UpdatePostBattleProgress(void) {
         .test_flag = &SYS_TestFlag,
         .set_flag = &SYS_SetFlag,
     };
-    bof3::world_data_ops::update_post_battle_progress(ctx);
+    battle::update_post_battle_progress(ctx);
 }
 
 void Game_PartyFaceSceneCamera(void) {
@@ -230,17 +240,17 @@ void Game_PartyFaceSceneCamera(void) {
         self[kActorModeOffset] = 1u;
         return;
     }
-    const auto dx = bof3::world_data_ops::read_at<bof3::i32>(g_Game, kGameIndicatorPosXOffset) -
-                    bof3::world_data_ops::read_at<bof3::i32>(self, kActorPosXOffset);
-    const auto dy = bof3::world_data_ops::read_at<bof3::i32>(g_Game, kGameIndicatorPosYOffset) -
-                    bof3::world_data_ops::read_at<bof3::i32>(self, kActorPosYOffset);
-    self[kActorDirOffset] = bof3::world_data_ops::direction_from_delta(dx, dy, self[kActorDirOffset]);
+    const auto dx =
+        state::read_at<bof3::i32>(g_Game, kGameIndicatorPosXOffset) - state::read_at<bof3::i32>(self, kActorPosXOffset);
+    const auto dy =
+        state::read_at<bof3::i32>(g_Game, kGameIndicatorPosYOffset) - state::read_at<bof3::i32>(self, kActorPosYOffset);
+    self[kActorDirOffset] = field::direction_from_delta(dx, dy, self[kActorDirOffset]);
     Script_Request(self[kActorDirOffset]);
 }
 
 bof3::i32 SYS_LoadExe(const char* path) {
-    auto* sector_buf = bof3::world_data_ops::read_at<bof3::u8*>(g_AreaRuntime, kAreaRuntimeWorkOffset);
-    const bof3::world_data_ops::ExeLoadOps ops{
+    auto* sector_buf = state::read_at<bof3::u8*>(g_AreaRuntime, kAreaRuntimeWorkOffset);
+    const state::ExeLoadOps ops{
         .sector_buffer = sector_buf,
         .exe_header = g_LogoHeader,
         .exe_header_size = kXfHdrSize,
@@ -253,13 +263,13 @@ bof3::i32 SYS_LoadExe(const char* path) {
         .exe_size = &exe_size_adapter,
         .exe_load_addr = &exe_load_addr_adapter,
     };
-    return bof3::world_data_ops::load_exe(ops, path);
+    return state::load_exe(ops, path);
 }
 
 void Camera_Update(void) {
     const auto* bundle = static_cast<const bof3::u8*>(psx_host_ptr(kMapBundleBaseAddr));
-    const bof3::world_data_ops::CameraUpdateContext ctx{
-        .area_id = bof3::world_data_ops::read_at<bof3::u16>(g_GameArea, 0u),
+    const field::CameraUpdateContext ctx{
+        .area_id = state::read_at<bof3::u16>(g_GameArea, 0u),
         .cam_x = reinterpret_cast<bof3::i32*>(g_AreaCamera + 0x38u),
         .cam_y = reinterpret_cast<bof3::i32*>(g_AreaCamera + 0x3Cu),
         .cam_height = reinterpret_cast<bof3::i32*>(g_AreaCamera + 0x40u),
@@ -269,9 +279,9 @@ void Camera_Update(void) {
         .rem_x = reinterpret_cast<bof3::i16*>(&g_AreaTileRemainderX),
         .rem_y = reinterpret_cast<bof3::i16*>(&g_AreaTileRemainderY),
         .refresh_count = g_AreaCameraMotion + 0x0Bu,
-        .target_x = bof3::world_data_ops::read_at<bof3::i32>(g_AreaCamera, 0x30u),
-        .target_y = bof3::world_data_ops::read_at<bof3::i32>(g_AreaCamera, 0x34u),
-        .bundle_scroll = bof3::world_data_ops::read_at<bof3::i16>(bundle, kBundleScrollOffset),
+        .target_x = state::read_at<bof3::i32>(g_AreaCamera, 0x30u),
+        .target_y = state::read_at<bof3::i32>(g_AreaCamera, 0x34u),
+        .bundle_scroll = state::read_at<bof3::i16>(bundle, kBundleScrollOffset),
         .reset_hook = &Port_ResetFieldCamera,
         .update_desert = &Area_DesertMapUpdateCamera,
         .load_col_next = &Area_CellLoadColumnNext,
@@ -282,7 +292,7 @@ void Camera_Update(void) {
         .apply_camera_matrix = &apply_camera_matrix_adapter,
         .draw_ring = &Area_CellDrawRing,
     };
-    bof3::world_data_ops::update_camera(ctx);
+    field::update_camera(ctx);
 }
 
 } // extern "C"

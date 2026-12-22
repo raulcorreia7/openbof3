@@ -1,4 +1,10 @@
-#include <bof3/party_ops.hpp>
+#include <bof3/domain/battle/battler_slots.hpp>
+#include <bof3/domain/party/ability_gate.hpp>
+#include <bof3/domain/party/equipment_bonuses.hpp>
+#include <bof3/domain/party/item_filter.hpp>
+#include <bof3/domain/party/layout.hpp>
+#include <bof3/domain/party/level_growth.hpp>
+#include <bof3/domain/state/record_io.hpp>
 
 #include <array>
 #include <cstring>
@@ -12,7 +18,11 @@ using bof3::i64;
 using bof3::u16;
 using bof3::u32;
 using bof3::u8;
-using namespace bof3::party_ops;
+using namespace bof3::domain::party;
+using bof3::domain::battle::battlers_clear_active;
+using bof3::domain::battle::battlers_reset;
+using bof3::domain::state::read_at;
+using bof3::domain::state::write_at;
 
 struct HookTrace {
     std::vector<i32> ids;
@@ -148,7 +158,7 @@ TEST_CASE("party_ops::can_use_ability respects hooks, AP, silence, and special l
     const CanUseAbilityOps ops{abilities.data(), &fake_hook_can_use, &fake_table, &fake_cost};
 
     abilities[kAbilityAccession * kAbilityStride + kAbilityTargetFlagsOffset] = kAbilityUsableInBattle;
-    write_u16(game.data() + kMemberCharOffset + kCharApOffset, 20u);
+    write_at<u16>(game.data(), kMemberCharOffset + kCharApOffset, 20u);
     battle[kBattleEncounterOffset] = kBattleEncounterElder;
     CHECK(can_use_ability(kAbilityContextBattle, 0, kAbilityAccession, slots.data(), save.data(), game.data(),
                           battle.data(), ops) == 0u);
@@ -178,15 +188,15 @@ TEST_CASE("party_ops armor, accessories, level-ups, rebuild, and cursor clear") 
     armors[kArmorFlameShield * kArmorStride + kArmorPowerOffset] = 10u;
     armors[kArmorFlameShield * kArmorStride + kArmorWeightOffset] = 2u;
     apply_armor(chr.data(), armors.data(), &fake_table, sops);
-    CHECK(read_u16(chr.data() + kCharStatsDefenseOffset) == 10u);
-    CHECK(read_u16(chr.data() + kCharStatsPowerOffset) == 5u);
-    CHECK(read_u16(chr.data() + kCharStatsIntelligenceOffset) == 5u);
+    CHECK(read_at<u16>(chr.data(), kCharStatsDefenseOffset) == 10u);
+    CHECK(read_at<u16>(chr.data(), kCharStatsPowerOffset) == 5u);
+    CHECK(read_at<u16>(chr.data(), kCharStatsIntelligenceOffset) == 5u);
     CHECK(chr[kCharStatsResistancesOffset + kResFire] == 2u);
 
     chr[kCharAccessory0Offset] = kAccWisdomRing;
     chr[kCharAccessory1Offset] = kAccIvoryCharm;
     apply_accessories(chr.data(), accs.data(), &fake_table, sops);
-    CHECK(read_u16(chr.data() + kCharStatsIntelligenceOffset) == 35u);
+    CHECK(read_at<u16>(chr.data(), kCharStatsIntelligenceOffset) == 35u);
     CHECK(chr[kCharStatsResistancesOffset + kResDeath] == 2u);
 
     std::array<u8, 0xD00> save{};
@@ -195,26 +205,26 @@ TEST_CASE("party_ops armor, accessories, level-ups, rebuild, and cursor clear") 
     rec[kCharLevelOffset] = 1u;
     const u32 exp = 100u;
     std::memcpy(rec + kCharExpOffset, &exp, sizeof(exp));
-    write_u16(growth.data() + 1 * kLevelGrowthStride, 50u);
+    write_at<u16>(growth.data(), 1 * kLevelGrowthStride, 50u);
     growth[1 * kLevelGrowthStride + 2] = 10u;
     growth[1 * kLevelGrowthStride + 3] = 4u;
     growth[1 * kLevelGrowthStride + 4] = 0x23u;
     growth[1 * kLevelGrowthStride + 5] = 0x15u;
     growth[1 * kLevelGrowthStride + 6] = 11u;
     growth[1 * kLevelGrowthStride + 7] = 22u;
-    write_u16(growth.data() + 2 * kLevelGrowthStride, 100u);
+    write_at<u16>(growth.data(), 2 * kLevelGrowthStride, 100u);
 
     const LevelUpOps lops{growth.data(),        &fake_hook_level_up, &fake_table,   &fake_hook_cap,
                           &fake_hook_cap_value, &fake_hook_gain,     &fake_gain,    &fake_gain,
                           &fake_gain,           &fake_add_ability,   &fake_rebuild, 999};
     apply_level_ups(0, save.data(), lops);
     CHECK(rec[kCharLevelOffset] == 2u);
-    CHECK(read_u16(rec + kCharBaseOffset) == 10u);
-    CHECK(read_u16(rec + kCharBaseOffset + 2u) == 4u);
-    CHECK(read_u16(rec + kCharBaseOffset + 4u) == 2u);
-    CHECK(read_u16(rec + kCharBaseOffset + 6u) == 3u);
-    CHECK(read_u16(rec + kCharBaseOffset + 8u) == 1u);
-    CHECK(read_u16(rec + kCharBaseOffset + 10u) == 5u);
+    CHECK(read_at<u16>(rec, kCharBaseOffset) == 10u);
+    CHECK(read_at<u16>(rec, kCharBaseOffset + 2u) == 4u);
+    CHECK(read_at<u16>(rec, kCharBaseOffset + 4u) == 2u);
+    CHECK(read_at<u16>(rec, kCharBaseOffset + 6u) == 3u);
+    CHECK(read_at<u16>(rec, kCharBaseOffset + 8u) == 1u);
+    CHECK(read_at<u16>(rec, kCharBaseOffset + 10u) == 5u);
     CHECK(trace.learned_abilities == std::vector<u8>{11u, 22u});
     CHECK(trace.rebuild_calls == 1);
 
@@ -222,12 +232,12 @@ TEST_CASE("party_ops armor, accessories, level-ups, rebuild, and cursor clear") 
     std::array<u8, 0x410> game{};
     rec[kCharPartyFlagsOffset] = 1u;
     game[kGamePartySizeOffset] = 1u;
-    write_u16(rec + kCharStatsMaxHpOffset, 55u);
-    write_u16(rec + kCharStatsMaxApOffset, 22u);
+    write_at<u16>(rec, kCharStatsMaxHpOffset, 55u);
+    write_at<u16>(rec, kCharStatsMaxApOffset, 22u);
     rec[kCharStatsWillpowerOffset] = 7u;
     rebuild_party_stats(save.data(), game.data(), slots.data(), &fake_rebuild);
-    CHECK(read_u16(rec + kCharHpOffset) == 55u);
-    CHECK(read_u16(game.data() + kMemberCharOffset + kCharHpOffset) == 55u);
+    CHECK(read_at<u16>(rec, kCharCurrentHpOffset) == 55u);
+    CHECK(read_at<u16>(game.data(), kMemberCharOffset + kCharCurrentHpOffset) == 55u);
 
     std::memset(save.data() + kSaveAbilityCursorsOffset, 0xFF, 9u);
     clear_battle_ability_cursors(save.data());
