@@ -2,6 +2,8 @@
 #include <engine/client/dev_inspector.hpp>
 #include <engine/sim/reflection.hpp>
 
+#include "overlay_draw.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -11,10 +13,9 @@ namespace client {
 
 namespace {
 
-using sim::BlendMode;
+using detail::push_label;
+using detail::push_quad;
 using sim::RenderFrameOutput;
-using sim::RenderLabel;
-using sim::RenderQuad2D;
 
 constexpr Vec4 kPanelBg{0.03f, 0.045f, 0.07f, 0.88f};
 constexpr Vec4 kPanelBorder{0.28f, 0.62f, 0.90f, 0.78f};
@@ -49,30 +50,6 @@ constexpr Vec4 kTextError{1.0f, 0.50f, 0.45f, 1.0f};
         if (ca != cb) return false;
     }
     return true;
-}
-
-void push_quad(RenderFrameOutput& frame, f32 x, f32 y, f32 w, f32 h, Vec4 rgba, u32 layer) {
-    RenderQuad2D q{};
-    q.x = std::clamp(x, 0.0f, 1.0f);
-    q.y = std::clamp(y, 0.0f, 1.0f);
-    q.w = std::clamp(w, 0.0f, 1.0f - q.x);
-    q.h = std::clamp(h, 0.0f, 1.0f - q.y);
-    q.rgba = rgba;
-    q.layer = layer;
-    q.blend = BlendMode::Alpha;
-    frame.quads.push_back(q);
-}
-
-void push_label(RenderFrameOutput& frame, f32 x, f32 y, f32 height, Str text, Vec4 rgba, u32 layer) {
-    if (text.empty()) return;
-    RenderLabel lbl{};
-    lbl.x = std::clamp(x, 0.0f, 1.0f);
-    lbl.height = std::clamp(height, 0.005f, 0.1f);
-    lbl.y = std::clamp(y, 0.0f, 1.0f - lbl.height);
-    lbl.text = std::move(text);
-    lbl.rgba = rgba;
-    lbl.layer = layer;
-    frame.labels.push_back(std::move(lbl));
 }
 
 [[nodiscard]] Str format_entity_components(const sim::SimWorld& world, entt::entity entity) {
@@ -389,36 +366,7 @@ void DevInspector::draw(RenderFrameOutput& frame, const DevInspectorSnapshot& sn
 }
 
 void DevInspector::reclaim(RenderFrameOutput& frame) noexcept {
-    if (!lent_) return;
-    const usize q_count = lent_quad_count_;
-    const usize l_count = lent_label_count_;
-    lent_ = false;
-    lent_quad_count_ = 0u;
-    lent_label_count_ = 0u;
-
-    if (frame.quads.size() >= q_count) {
-        const usize q_start = frame.quads.size() - q_count;
-        bool ok = true;
-        for (usize i = q_start; i < frame.quads.size(); ++i) {
-            if (frame.quads[i].layer < kDevInspectorLayerBase || frame.quads[i].layer >= kDevInspectorLayerBase + 10u) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) frame.quads.resize(q_start);
-    }
-    if (frame.labels.size() >= l_count) {
-        const usize l_start = frame.labels.size() - l_count;
-        bool ok = true;
-        for (usize i = l_start; i < frame.labels.size(); ++i) {
-            if (frame.labels[i].layer < kDevInspectorLayerBase ||
-                frame.labels[i].layer >= kDevInspectorLayerBase + 10u) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) frame.labels.resize(l_start);
-    }
+    detail::reclaim_overlay(frame, lent_, lent_quad_count_, lent_label_count_, kDevInspectorLayerBase);
 }
 
 } // namespace client

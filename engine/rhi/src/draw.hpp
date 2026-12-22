@@ -59,4 +59,81 @@ inline void record_indexed_draw(FrameStats& stats, u32 count, u32 instances, u32
     fnv_mix_u64(stats.frame_hash, (u64{first} << 32u) | static_cast<u32>(base));
 }
 
+template <class CommandListT> inline void clear_index_binding(CommandListT& cl) noexcept {
+    cl.bound_ib = {};
+    cl.bound_ib_offset = 0u;
+}
+
+template <class CommandListT, class TexturePoolT>
+inline void validate_and_record_barrier(CommandListT* cl, TexturePoolT& textures, const Barrier& barrier) noexcept {
+    if (cl == nullptr) return;
+    using TexHandle = typename TexturePoolT::HandleType;
+    if (auto* tex = textures.get(TexHandle{barrier.texture.index, barrier.texture.generation})) {
+        tex->state = barrier.after;
+    }
+    ++cl->stats.barrier_count;
+    fnv_mix_u64(cl->stats.frame_hash, 0xB1u);
+    fnv_mix_u64(cl->stats.frame_hash, static_cast<u64>(barrier.before));
+    fnv_mix_u64(cl->stats.frame_hash, static_cast<u64>(barrier.after));
+}
+
+template <class CommandListT, class BufferPoolT>
+[[nodiscard]] inline auto validate_bind_vertex_buffer(CommandListT* cl, BufferPoolT& buffers, BufferHandle buf,
+                                                      u32 slot, u32 offset) noexcept
+    -> decltype(buffers.get(typename BufferPoolT::HandleType{})) {
+    if (cl == nullptr || !cl->in_pass) return nullptr;
+    using BufHandle = typename BufferPoolT::HandleType;
+    auto* rec = buffers.get(BufHandle{buf.index, buf.generation});
+    if (rec == nullptr || rec->desc.usage != BufferUsage::Vertex || offset >= rec->desc.size) {
+        if (slot == 0u) {
+            cl->bound_vb = {};
+            cl->bound_vb_offset = 0u;
+        }
+        return nullptr;
+    }
+    fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
+    if (slot == 0u) {
+        cl->bound_vb = buf;
+        cl->bound_vb_offset = offset;
+    }
+    return rec;
+}
+
+template <class CommandListT, class BufferPoolT, class ExtraCheck>
+[[nodiscard]] inline auto validate_bind_index_buffer(CommandListT* cl, BufferPoolT& buffers, BufferHandle buf,
+                                                     IndexFormat format, u32 offset, ExtraCheck&& extra_valid) noexcept
+    -> decltype(buffers.get(typename BufferPoolT::HandleType{})) {
+    if (cl == nullptr || !cl->in_pass) return nullptr;
+    using BufHandle = typename BufferPoolT::HandleType;
+    auto* rec = buffers.get(BufHandle{buf.index, buf.generation});
+    if (rec == nullptr || !extra_valid(*rec) || !valid_index_binding(rec->desc, format, offset)) {
+        clear_index_binding(*cl);
+        return nullptr;
+    }
+    cl->bound_ib = buf;
+    cl->bound_ib_format = format;
+    cl->bound_ib_offset = offset;
+    fnv_mix_u64(cl->stats.frame_hash, 0x1D3Cu ^ buf.packed() ^ (static_cast<u64>(format) << 40u) ^ u64{offset});
+    return rec;
+}
+
+template <class CommandListT, class PipelinePoolT, class BufferPoolT, class DrawFn>
+[[nodiscard]] inline bool validate_and_record_indexed_draw(CommandListT* cl, PipelinePoolT& pipelines,
+                                                           BufferPoolT& buffers, u32 index_count, u32 instance_count,
+                                                           u32 first_index, i32 vertex_offset, DrawFn&& draw_fn) {
+    if (cl == nullptr || !cl->in_pass || index_count == 0u || instance_count == 0u) return false;
+    using PipeHandle = typename PipelinePoolT::HandleType;
+    using BufHandle = typename BufferPoolT::HandleType;
+    const auto* pso = pipelines.get(PipeHandle{cl->bound_pipeline.index, cl->bound_pipeline.generation});
+    const auto* vb = buffers.get(BufHandle{cl->bound_vb.index, cl->bound_vb.generation});
+    const auto* ib = buffers.get(BufHandle{cl->bound_ib.index, cl->bound_ib.generation});
+    if (!pso || !vb || !ib) return false;
+    const auto range = indexed_range(vb->desc, pso->vertex_stride, cl->bound_vb_offset, vertex_offset, ib->desc,
+                                     cl->bound_ib_format, cl->bound_ib_offset, first_index, index_count);
+    if (!range) return false;
+    if (!draw_fn(*pso, *vb, *ib, *range)) return false;
+    record_indexed_draw(cl->stats, index_count, instance_count, first_index, vertex_offset);
+    return true;
+}
+
 } // namespace rhi::detail
