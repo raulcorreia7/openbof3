@@ -1,5 +1,6 @@
 add_library(engine_client STATIC
 	src/render/frame_graph.cpp
+	src/render/brightmap.cpp
 	src/render/interpolation.cpp
 	src/platform/platform.cpp
 	src/platform/file_watcher.cpp
@@ -33,6 +34,7 @@ target_sources(engine_client PUBLIC
 	BASE_DIRS include
 	FILES
 		include/engine/client/frame_graph.hpp
+		include/engine/client/brightmap.hpp
 		include/engine/client/interpolation.hpp
 		include/engine/client/platform.hpp
 		include/engine/client/audio.hpp
@@ -132,7 +134,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	set(client_test_names interpolation ui ui_markdown ui_texture_bank ui_document crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names brightmap interpolation ui ui_markdown ui_texture_bank ui_document crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)

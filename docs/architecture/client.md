@@ -181,14 +181,13 @@ The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, i
 
 Currently implemented in code:
 
-- `client::agx_tonemap` in [`frame_graph.hpp`](../../engine/client/include/engine/client/frame_graph.hpp) implements the AgX HDR tone-mapping curve for the baseline HD-2D frame-graph pipeline.
-- `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp) exposes `emissive_color` and `emissive_intensity` fields on the CPU-reference HD-2D sprite shading path.
-- `rhi::Device::swapchain_format` and `rhi::Device::acquire_swapchain_texture` in [`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp) expose the swapchain format and acquire seam without leaking SDL headers into public interfaces.
+- `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::supports_swapchain_composition`, `rhi::Device::configure_swapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::swapchain_composition` in [`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp), wired to SDL3 in [`commands.cpp`](../../engine/rhi/src/sdl_gpu/commands.cpp) and [`resources.cpp`](../../engine/rhi/src/sdl_gpu/resources.cpp), alongside `swapchain_format` and `acquire_swapchain_texture` without leaking SDL headers into public interfaces.
+- `client::TonemapOperator`, `client::TonemapParams`, `client::agx_tonemap`, `client::aces_tonemap`, and `client::apply_tonemap` in [`frame_graph.hpp`](../../engine/client/include/engine/client/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
+- Companion brightmap sidecar resolution (`_e.png`, `_brightmap.png`, `_emissive.png` priority order with case-insensitive `io::vfs` lookup), decoding via `engine/base` image decoders, and emissive tint extraction in [`brightmap.hpp`](../../engine/client/include/engine/client/brightmap.hpp), plus `client::apply_brightmap_emissive` for `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp).
 
 Planned / target (not yet wired in runtime presentation):
 
-- `SDL_GPU` HDR swapchain selection (`HDR_EXTENDED_LINEAR` / `HDR10_ST2084`) and an ACES tone-mapping option alongside AgX.
-- Automatic companion brightmap sidecar loading (`_e.png`, `_brightmap.png`, `_emissive.png`) for replacement texture packs.
+- Live GPU tone-mapping shader passes, runtime client swapchain/brightmap wiring for replacement texture packs, and physical HDR monitor calibration.
 
 ## Reproduce the evidence
 

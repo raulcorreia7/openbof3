@@ -238,4 +238,21 @@ TEST_CASE("frame_graph_test: rhi_capabilities_and_strict_contract_validation") {
     device.destroy_texture(rgba);
     device.destroy_texture(r8);
 }
+
+TEST_CASE("frame_graph_test: swapchain_composition_query_and_fallback") {
+    Device device;
+    if (Device::backend() == RHIBackendKind::Null) {
+        CHECK(device.supports_swapchain_composition(nullptr, SwapchainComposition::SDR));
+        CHECK_FALSE(device.supports_swapchain_composition(nullptr, SwapchainComposition::SDRLinear));
+        CHECK_FALSE(device.supports_swapchain_composition(nullptr, SwapchainComposition::HDRExtendedLinear));
+        CHECK_FALSE(device.supports_swapchain_composition(nullptr, SwapchainComposition::HDR10ST2084));
+        CHECK(device.configure_swapchain(nullptr, SwapchainComposition::HDR10ST2084, PresentMode::Mailbox));
+        CHECK(device.swapchain_composition(nullptr) == SwapchainComposition::SDR);
+    } else {
+        CHECK_FALSE(device.supports_swapchain_composition(nullptr, SwapchainComposition::SDR));
+        CHECK_FALSE(device.supports_swapchain_composition(nullptr, SwapchainComposition::HDR10ST2084));
+        CHECK_FALSE(device.configure_swapchain(nullptr, SwapchainComposition::HDR10ST2084, PresentMode::Mailbox));
+        CHECK(device.swapchain_composition(nullptr) == SwapchainComposition::SDR);
+    }
+}
 } // namespace
