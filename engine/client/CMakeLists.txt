@@ -7,6 +7,10 @@ add_library(engine_client STATIC
 	src/render/postfx_presets.cpp
 	src/render/weather_presets.cpp
 	src/render/visual_registry.cpp
+	src/error_assets.cpp
+	src/render/pixel_aa.cpp
+	src/render/hd2d_post.cpp
+	src/render/sprite_shadow.cpp
 	src/platform/platform.cpp
 	src/platform/sdl_events.cpp
 	src/platform/file_watcher.cpp
@@ -66,6 +70,10 @@ target_sources(engine_client PUBLIC
 		include/engine/client/font_hq.hpp
 		include/engine/client/mod_store_state.hpp
 		include/engine/client/visual_registry.hpp
+		include/engine/client/error_assets.hpp
+		include/engine/client/pixel_aa.hpp
+		include/engine/client/hd2d_post.hpp
+		include/engine/client/sprite_shadow.hpp
 		include/engine/client/platform.hpp
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
@@ -179,7 +187,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)

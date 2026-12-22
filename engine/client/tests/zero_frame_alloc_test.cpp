@@ -1,5 +1,9 @@
 #include <engine/base/arena.hpp>
+#include <engine/client/error_assets.hpp>
 #include <engine/client/frame_graph.hpp>
+#include <engine/client/hd2d_post.hpp>
+#include <engine/client/pixel_aa.hpp>
+#include <engine/client/sprite_shadow.hpp>
 #include <engine/client/ui_document.hpp>
 #include <engine/client/ui_markdown.hpp>
 #include <engine/client/ui_texture_bank.hpp>
@@ -165,6 +169,39 @@ text = "# ${player.name}\n\n```txt\nsteady\n```"
     CHECK(md_cache_tree.RebuildCount() == 1u);
     CHECK(md_cache.RebuildCount() == builds_after_warmup);
     REQUIRE_MESSAGE(steady_allocs == 0u, "steady-state UI/markdown/texture/data-store loop allocated on heap!");
+}
+
+TEST_CASE("zero_frame_alloc_test: error_assets and hd2d client modules incur zero steady-state allocs") {
+    ErrorAssets errors{120u};
+    u64 warnings_seen = 0u;
+    errors.SetWarningCallback([&warnings_seen](const MissingAssetWarning&) { ++warnings_seen; });
+    const PixelAaConfig aa_cfg{PixelAaMode::SubpixelSharp, 1.25f, 1.0f, 0.0f, true};
+    const Hd2dPostConfig post_cfg = MakeHd2dPostPreset(Hd2dPresetId::Hd2dBalanced);
+    const SpriteShadowCasterDesc caster{{1.0f, 0.0f, 2.0f}, 0.0f, 1.0f, 2.0f};
+    const SpriteShadowLightDesc light{{0.35f, 0.85f, 0.40f}, 4.0f, 0.20f, 0.65f};
+
+    // Warmup call registers the warning path entry in inline storage.
+    (void)errors.ReportMissingOrCorrupt("sprites/missing_unit.png", MissingAssetReason::Missing, 0u);
+    CHECK(warnings_seen == 1u);
+
+    fixtures::AllocationCounter counter;
+    f32 acc = 0.0f;
+    usize pass_total = 0u;
+    for (u64 frame = 1u; frame <= 120u; ++frame) {
+        (void)errors.ReportMissingOrCorrupt("sprites/missing_unit.png", MissingAssetReason::Missing, frame);
+        const PixelAaKernelParams aa = ComputePixelAaParams(aa_cfg, 320.0f, 800.0f);
+        acc += SamplePixelAaCoord(0.37f, 320.0f, aa);
+        const Hd2dPassPlan plan = PlanHd2dPasses(post_cfg, 1920u, 1080u);
+        pass_total += plan.passes.size();
+        const SpriteShadowResult shadows = ComputeSpriteShadows(SpriteShadowKind::Combined, caster, light);
+        acc += shadows.contact.opacity + shadows.directional.opacity;
+    }
+    const u64 steady_allocs = counter.Finish();
+
+    CHECK(acc > 0.0f);
+    CHECK(pass_total == 120u * 6u);
+    CHECK(errors.SuppressedCount() == 119u);
+    REQUIRE_MESSAGE(steady_allocs == 0u, "steady-state ErrorAssets/HD-2D helper loop allocated on heap!");
 }
 
 } // namespace

@@ -28,9 +28,15 @@ inline constexpr u32 kGateBankMask = 31u;
 inline constexpr u32 kGateLowByteMask = 255u;
 inline constexpr u32 kGateSubBankShift = 6u;
 inline constexpr u32 kGateFlagIndexMask = 63u;
-inline constexpr f32 kProjectionSentinelCoord = 1e9f;
+inline constexpr f32 kTileToWorldUnits = 128.0f;
+inline constexpr f32 kUltrawideGuardBand = 0.15f;
+inline constexpr f32 kClipEpsilon = 1e-6f;
+inline constexpr f32 kMinClipDepth = 0.0f;
+inline constexpr f32 kMaxClipDepth = 1.0f;
 inline constexpr usize kQuadVertexCount = 4u;
-inline constexpr f32 kQuadVertexAverageScale = 0.25f;
+inline constexpr usize kMaxClippedVertices = 5u;
+inline constexpr usize kMaxClippedTriangles = 3u;
+inline constexpr std::array<usize, kQuadVertexCount> kQuadPerimeterOrder = {0u, 1u, 3u, 2u};
 // Eight-way actor facing angles in radians (octant 0 = 3pi/4, stepping by pi/4).
 inline constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
 inline constexpr std::array<f32, 8> kActorFacingAnglesRad = {
@@ -39,14 +45,21 @@ inline constexpr std::array<f32, 8> kActorFacingAnglesRad = {
     kFacingOctantRad,        2.0f * kFacingOctantRad,
 };
 
+struct ClipVertex {
+    Vec3 cam{};
+    Vec2 uv{};
+};
+
 struct SemiQuad {
     f32 mean_cam_z = 0.0f;
-    sim::RenderTriangle t0{};
-    sim::RenderTriangle t1{};
+    usize tri_count = 0u;
+    std::array<sim::RenderTriangle, kMaxClippedTriangles> tris{};
 };
 
 struct ProjectedQuad {
-    std::array<ProjectedPoint, 4> pts{};
+    std::array<ProjectedPoint, kMaxClippedVertices> pts{};
+    std::array<Vec2, kMaxClippedVertices> uvs{};
+    usize vertex_count = 0u;
     f32 mean_cam_z = 0.0f;
 };
 
@@ -91,63 +104,128 @@ struct ProjectedQuad {
     return {v.x * c - v.z * s, v.y, v.x * s + v.z * c};
 }
 
-[[nodiscard]] inline bool ProjectQuad(const FieldCamera& camera, const ViewportCanvas& canvas,
-                                      const std::array<Vec3, 4>& verts, ProjectedQuad& out) noexcept {
-    f32 min_x = kProjectionSentinelCoord;
-    f32 max_x = -kProjectionSentinelCoord;
-    f32 min_y = kProjectionSentinelCoord;
-    f32 max_y = -kProjectionSentinelCoord;
-    f32 sum_z = 0.0f;
-    for (usize j = 0; j < kQuadVertexCount; ++j) {
-        out.pts[j] = camera.Project(verts[j], canvas);
-        if (!out.pts[j].visible) return false;
-        min_x = std::min(min_x, out.pts[j].screen.x);
-        max_x = std::max(max_x, out.pts[j].screen.x);
-        min_y = std::min(min_y, out.pts[j].screen.y);
-        max_y = std::max(max_y, out.pts[j].screen.y);
-        sum_z += out.pts[j].cam_z;
+[[nodiscard]] inline Vec3 WorldToCamera(const FieldCamera& camera, Vec3 world_tile) noexcept {
+    const Vec3 local{
+        (world_tile.x - camera.target.x) * kTileToWorldUnits,
+        (world_tile.z - camera.target.z) * kTileToWorldUnits,
+        -(world_tile.y - camera.target.y) * kTileToWorldUnits,
+    };
+    return {
+        camera.row0.x * local.x + camera.row0.y * local.y + camera.row0.z * local.z + camera.offset.x,
+        camera.row1.x * local.x + camera.row1.y * local.y + camera.row1.z * local.z + camera.offset.y,
+        camera.row2.x * local.x + camera.row2.y * local.y + camera.row2.z * local.z + camera.offset.z + camera.base_z,
+    };
+}
+
+[[nodiscard]] inline ClipVertex IntersectNearPlane(const ClipVertex& a, const ClipVertex& b, f32 near_z) noexcept {
+    const f32 dz = b.cam.z - a.cam.z;
+    const f32 t = std::abs(dz) > kClipEpsilon ? std::clamp((near_z - a.cam.z) / dz, 0.0f, 1.0f) : 0.0f;
+    return {
+        {a.cam.x + (b.cam.x - a.cam.x) * t, a.cam.y + (b.cam.y - a.cam.y) * t, near_z},
+        {a.uv.x + (b.uv.x - a.uv.x) * t, a.uv.y + (b.uv.y - a.uv.y) * t},
+    };
+}
+
+[[nodiscard]] inline usize ClipQuadAgainstNearPlane(const std::array<ClipVertex, kQuadVertexCount>& poly, f32 near_z,
+                                                    std::array<ClipVertex, kMaxClippedVertices>& out) noexcept {
+    usize count = 0u;
+    const auto emit = [&](const ClipVertex& v) noexcept {
+        if (count < kMaxClippedVertices) out[count++] = v;
+    };
+    for (usize i = 0u; i < kQuadVertexCount; ++i) {
+        const ClipVertex& curr = poly[i];
+        const ClipVertex& next = poly[(i + 1u) % kQuadVertexCount];
+        const bool curr_in = curr.cam.z >= near_z;
+        const bool next_in = next.cam.z >= near_z;
+        if (curr_in && next_in) {
+            emit(next);
+        } else if (curr_in) {
+            emit(IntersectNearPlane(curr, next, near_z));
+        } else if (next_in) {
+            emit(IntersectNearPlane(curr, next, near_z));
+            emit(next);
+        }
     }
-    if (max_x <= 0.0f || min_x >= 1.0f || max_y <= 0.0f || min_y >= 1.0f) return false;
-    out.mean_cam_z = sum_z * kQuadVertexAverageScale;
+    return count;
+}
+
+[[nodiscard]] inline bool ProjectQuad(const FieldCamera& camera, const ViewportCanvas& canvas,
+                                      const std::array<Vec3, 4>& verts, const std::array<Vec2, 4>& uvs,
+                                      ProjectedQuad& out) noexcept {
+    std::array<ClipVertex, kQuadVertexCount> poly{};
+    bool any_inside = false;
+    for (usize i = 0u; i < kQuadVertexCount; ++i) {
+        const usize src = kQuadPerimeterOrder[i];
+        poly[i] = {WorldToCamera(camera, verts[src]), uvs[src]};
+        any_inside = any_inside || (poly[i].cam.z >= camera.near_z);
+    }
+    if (!any_inside) return false;
+
+    std::array<ClipVertex, kMaxClippedVertices> clipped{};
+    const usize clipped_count = ClipQuadAgainstNearPlane(poly, camera.near_z, clipped);
+    if (clipped_count < 3u) return false;
+
+    const f32 depth_span = std::max(kClipEpsilon, camera.far_z - camera.near_z);
+    f32 min_x = 1.0f + kUltrawideGuardBand;
+    f32 max_x = -kUltrawideGuardBand;
+    f32 min_y = 1.0f + kUltrawideGuardBand;
+    f32 max_y = -kUltrawideGuardBand;
+    f32 sum_z = 0.0f;
+    for (usize i = 0u; i < clipped_count; ++i) {
+        const f32 cam_z = std::max(clipped[i].cam.z, camera.near_z);
+        const f32 inv_z = camera.geom_screen / cam_z;
+        const f32 px = canvas.CenterX() + clipped[i].cam.x * inv_z;
+        const f32 py = canvas.CenterY() + clipped[i].cam.y * inv_z;
+        const Vec2 screen{canvas.X(px), canvas.Y(py)};
+        const f32 depth = std::clamp((cam_z - camera.near_z) / depth_span, kMinClipDepth, kMaxClipDepth);
+        out.pts[i] = {screen, depth, cam_z, true};
+        out.uvs[i] = clipped[i].uv;
+        min_x = std::min(min_x, screen.x);
+        max_x = std::max(max_x, screen.x);
+        min_y = std::min(min_y, screen.y);
+        max_y = std::max(max_y, screen.y);
+        sum_z += cam_z;
+    }
+    if (max_x <= -kUltrawideGuardBand || min_x >= 1.0f + kUltrawideGuardBand || max_y <= -kUltrawideGuardBand ||
+        min_y >= 1.0f + kUltrawideGuardBand) {
+        return false;
+    }
+    out.vertex_count = clipped_count;
+    out.mean_cam_z = sum_z / static_cast<f32>(clipped_count);
     return true;
 }
 
 inline void EmitQuadTriangles(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const ProjectedQuad& pq,
-                              const std::array<Vec2, 4>& uvs, const Vec4& color, u32 layer, u32 texture,
-                              BlendMode blend, bool semi) {
-    sim::RenderTriangle t0{};
-    t0.a = pq.pts[0].screen;
-    t0.b = pq.pts[1].screen;
-    t0.c = pq.pts[2].screen;
-    t0.rgba = color;
-    t0.layer = layer;
-    t0.texture = texture;
-    t0.uv_a = uvs[0];
-    t0.uv_b = uvs[1];
-    t0.uv_c = uvs[2];
-    t0.blend = blend;
-    t0.z_a = pq.pts[0].depth;
-    t0.z_b = pq.pts[1].depth;
-    t0.z_c = pq.pts[2].depth;
-    t0.depth_test = true;
-    t0.depth_write = !semi;
-
-    sim::RenderTriangle t1 = t0;
-    t1.a = pq.pts[1].screen;
-    t1.b = pq.pts[3].screen;
-    t1.c = pq.pts[2].screen;
-    t1.uv_a = uvs[1];
-    t1.uv_b = uvs[3];
-    t1.uv_c = uvs[2];
-    t1.z_a = pq.pts[1].depth;
-    t1.z_b = pq.pts[3].depth;
-    t1.z_c = pq.pts[2].depth;
-
-    if (semi) {
-        semi_quads.push_back({pq.mean_cam_z, t0, t1});
-    } else {
-        frame.triangles.push_back(t0);
-        frame.triangles.push_back(t1);
+                              const Vec4& color, u32 layer, u32 texture, BlendMode blend, bool semi) {
+    if (pq.vertex_count < 3u) return;
+    SemiQuad sq{};
+    sq.mean_cam_z = pq.mean_cam_z;
+    const usize tri_count = std::min(pq.vertex_count - 2u, kMaxClippedTriangles);
+    for (usize i = 0u; i < tri_count; ++i) {
+        sim::RenderTriangle tri{};
+        tri.a = pq.pts[0].screen;
+        tri.b = pq.pts[i + 1u].screen;
+        tri.c = pq.pts[i + 2u].screen;
+        tri.rgba = color;
+        tri.layer = layer;
+        tri.texture = texture;
+        tri.uv_a = pq.uvs[0];
+        tri.uv_b = pq.uvs[i + 1u];
+        tri.uv_c = pq.uvs[i + 2u];
+        tri.blend = blend;
+        tri.z_a = pq.pts[0].depth;
+        tri.z_b = pq.pts[i + 1u].depth;
+        tri.z_c = pq.pts[i + 2u].depth;
+        tri.depth_test = true;
+        tri.depth_write = !semi;
+        if (semi) {
+            sq.tris[sq.tri_count++] = tri;
+        } else {
+            frame.triangles.push_back(tri);
+        }
+    }
+    if (semi && sq.tri_count > 0u) {
+        semi_quads.push_back(sq);
     }
 }
 

@@ -39,6 +39,15 @@ inline constexpr std::array<StrView, 9> kFixedSlots = {
     return result;
 }
 
+bool IsBuiltinParameterizedPrefix(StrView slot) noexcept {
+    return slot.starts_with(subsystem_slots::kAreaPrefix) || slot.starts_with(subsystem_slots::kChapterPrefix) ||
+           slot.starts_with(subsystem_slots::kBossPrefix) || slot.starts_with(subsystem_slots::kMagicPrefix);
+}
+
+bool IsValidSegmentChar(char ch) noexcept {
+    return (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-';
+}
+
 } // namespace
 
 StrView SubsystemErrorName(SubsystemError error) noexcept {
@@ -59,7 +68,7 @@ StrView SubsystemErrorName(SubsystemError error) noexcept {
     return "unknown";
 }
 
-bool IsValidSubsystemSlot(StrView slot) noexcept {
+bool IsValidBuiltinSubsystemSlot(StrView slot) noexcept {
     for (const StrView fixed : kFixedSlots) {
         if (slot == fixed) return true;
     }
@@ -76,6 +85,29 @@ bool IsValidSubsystemSlot(StrView slot) noexcept {
         return HasExactDigits(slot.substr(subsystem_slots::kMagicPrefix.size()), subsystem_slots::kMagicDigits);
     }
     return false;
+}
+
+bool IsValidCustomSubsystemSlot(StrView slot) noexcept {
+    if (slot.empty() || IsBuiltinParameterizedPrefix(slot)) return false;
+    if (IsValidBuiltinSubsystemSlot(slot)) return false;
+    usize dot_count = 0u;
+    usize segment_len = 0u;
+    for (const char ch : slot) {
+        if (ch == '.') {
+            if (segment_len == 0u) return false;
+            ++dot_count;
+            segment_len = 0u;
+            continue;
+        }
+        if (!IsValidSegmentChar(ch)) return false;
+        if (segment_len == 0u && (ch < 'a' || ch > 'z')) return false;
+        ++segment_len;
+    }
+    return dot_count >= 1u && segment_len > 0u;
+}
+
+bool IsValidSubsystemSlot(StrView slot) noexcept {
+    return IsValidBuiltinSubsystemSlot(slot) || IsValidCustomSubsystemSlot(slot);
 }
 
 Expected<Str, SubsystemError> FormatAreaSlot(u32 index) {
@@ -166,22 +198,32 @@ void SubsystemRegistry::ClearSelection(StrView slot) {
     if (auto* entry = FindSlot(slot)) entry->selected_impl_id.clear();
 }
 
-std::shared_ptr<ISubsystem> SubsystemRegistry::Resolve(StrView slot) const {
+std::vector<std::shared_ptr<ISubsystem>> SubsystemRegistry::ResolveChain(StrView slot) const {
     const auto* entry = FindSlot(slot);
-    if (!entry) return nullptr;
+    if (!entry) return {};
+
+    std::vector<std::shared_ptr<ISubsystem>> chain;
+    chain.reserve(entry->impls.size());
 
     if (!entry->selected_impl_id.empty()) {
         const auto selected = std::ranges::find_if(
             entry->impls, [&](const ImplEntry& e) { return e.impl_id == entry->selected_impl_id; });
         if (selected != entry->impls.end() && selected->impl && selected->impl->Available()) {
-            return selected->impl;
+            chain.push_back(selected->impl);
         }
     }
 
     for (const auto& candidate : entry->impls) {
-        if (candidate.impl && candidate.impl->Available()) return candidate.impl;
+        if (!candidate.impl || !candidate.impl->Available()) continue;
+        if (!entry->selected_impl_id.empty() && candidate.impl_id == entry->selected_impl_id) continue;
+        chain.push_back(candidate.impl);
     }
-    return nullptr;
+    return chain;
+}
+
+std::shared_ptr<ISubsystem> SubsystemRegistry::Resolve(StrView slot) const {
+    const auto chain = ResolveChain(slot);
+    return chain.empty() ? nullptr : chain.front();
 }
 
 std::vector<SubsystemInfo> SubsystemRegistry::List(StrView slot) const {

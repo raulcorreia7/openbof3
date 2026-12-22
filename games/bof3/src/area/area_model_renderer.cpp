@@ -27,7 +27,7 @@ void EmitModelQuad(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_qu
         world_verts[j] = inst.position + RotateYFacing(q.vertices[j], inst.direction);
     }
     ProjectedQuad pq{};
-    if (!ProjectQuad(camera, canvas, world_verts, pq)) return;
+    if (!ProjectQuad(camera, canvas, world_verts, q.uv, pq)) return;
 
     f32 shade = 1.0f;
     if (model.lit) {
@@ -37,7 +37,7 @@ void EmitModelQuad(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_qu
     }
     const Vec4 color{inst.tint.x * shade, inst.tint.y * shade, inst.tint.z * shade, inst.tint.w};
     const u32 layer = model.semi_transparent ? kSemiModelLayer : kOpaqueModelLayer;
-    EmitQuadTriangles(frame, semi_quads, pq, q.uv, color, layer, texture, blend, model.semi_transparent);
+    EmitQuadTriangles(frame, semi_quads, pq, color, layer, texture, blend, model.semi_transparent);
 }
 
 void EmitModelInstance(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const FieldMap& area,
