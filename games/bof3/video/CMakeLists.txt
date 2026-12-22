@@ -1,6 +1,6 @@
 # A format-specific drawing surface that works without a console, host or engine.
 include("${CMAKE_CURRENT_LIST_DIR}/../../../engine/base/scalars.cmake")
-add_library(bof3_video STATIC src/surface.cpp)
+add_library(bof3_video STATIC src/surface.cpp src/surface_draw.cpp src/surface_transfers.cpp)
 add_library(OpenBOF::Video ALIAS bof3_video)
 add_library(bof3::video ALIAS bof3_video)
 target_compile_features(bof3_video PUBLIC cxx_std_23)
