@@ -12,6 +12,9 @@ add_library(engine_client STATIC
 	src/audio/audio_simd.cpp
 	src/ui/ui.cpp
 	src/ui/ui_markdown.cpp
+	src/ui/ui_markdown_entities.cpp
+	src/ui/ui_markdown_layout.cpp
+	src/ui/ui_markdown_parse.cpp
 	src/ui/ui_texture_bank.cpp
 	src/ui/ui_document.cpp
 	src/ui/text_shaper.cpp

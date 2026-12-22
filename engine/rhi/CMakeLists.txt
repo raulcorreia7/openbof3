@@ -55,7 +55,12 @@ elseif(ENGINE_RHI_BACKEND STREQUAL "webgl2")
 	if(NOT EMSCRIPTEN)
 		message(FATAL_ERROR "engine_rhi: ENGINE_RHI_BACKEND='webgl2' requires Emscripten.")
 	endif()
-	target_sources(engine_rhi PRIVATE src/webgl2/device.cpp)
+	target_sources(engine_rhi PRIVATE
+		src/webgl2/device.cpp
+		src/webgl2/resources.cpp
+		src/webgl2/pipelines.cpp
+		src/webgl2/commands.cpp
+	)
 else()
 	message(FATAL_ERROR "engine_rhi: unsupported ENGINE_RHI_BACKEND='${ENGINE_RHI_BACKEND}'. Supported: null, sdl_gpu, webgl2.")
 endif()

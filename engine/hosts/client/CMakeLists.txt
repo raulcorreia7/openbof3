@@ -4,6 +4,8 @@ endif()
 add_executable(${ENGINE_CLIENT_TARGET}
 	main.cpp
 	app/client.cpp
+	app/client_frame.cpp
+	app/client_loop.cpp
 	app/command.cpp
 	app/options.cpp
 	renderer.cpp
