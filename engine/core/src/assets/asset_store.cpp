@@ -1,4 +1,5 @@
 #include <engine/core/asset_store.hpp>
+#include <engine/core/profile.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -107,6 +108,7 @@ void AssetStore::dispatch_load_locked(u32 slot_index, u32 generation, u64 epoch,
     dispatch_count_.fetch_add(1, std::memory_order_relaxed);
 
     vfs_.read_async(vfs_path, [this, slot_index, generation, epoch, format](AsyncVfs::ReadResult result) {
+        ENGINE_PROFILE_ZONE_NAMED("asset_store_load");
         AssetState final_state = AssetState::Failed;
         AssetError final_error = AssetError::None;
         std::shared_ptr<const AssetPayload> final_payload;

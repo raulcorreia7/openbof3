@@ -1,4 +1,5 @@
 #include <engine/core/jobs.hpp>
+#include <engine/core/profile.hpp>
 #include <engine/slang/shader_compiler.hpp>
 #include <foundation/host/files.hpp>
 #include <foundation/paths/utf8.hpp>
@@ -193,6 +194,7 @@ bool compile_stage_result(slang::ShaderCache& cache, const ShaderStageSpec& spec
 // Compile the shared scene vertex shader and fragment variants, applying optional file overrides.
 Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, slang::ShaderCache& cache,
                                                 StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
+    ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
     constexpr cstr vertex_source = R"(#version 450
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texel;

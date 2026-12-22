@@ -526,4 +526,57 @@ TEST_CASE("audio_test: gain_only_ramp_matches_per_sample_constant_power_pan") {
     CHECK(max_diff < 1e-5f);
 }
 
+TEST_CASE("audio_test: mix_add_stereo_simd_scalar_parity_and_safety") {
+    constexpr usize kFrameCounts[] = {0u, 1u, 2u, 3u, 4u, 7u, 8u, 15u, 16u, 17u, 31u, 32u, 33u, 256u, 1025u, 4096u};
+    struct GainPair {
+        f32 left;
+        f32 right;
+    };
+    constexpr GainPair kGains[] = {
+        {0.0f, 0.0f}, {1.0f, 1.0f}, {0.65f, 0.35f}, {-0.75f, 0.25f}, {0.125f, -1.25f}, {-0.5f, -0.875f},
+    };
+
+    const char* target = audio_simd_target_name();
+    REQUIRE(target != nullptr);
+    CHECK(std::strlen(target) > 0u);
+
+    // Null-pointer and zero-frame safety checks.
+    std::vector<f32> guard(8u, 3.25f);
+    mix_add_stereo_simd(nullptr, guard.data(), 4u, 0.5f, 0.5f);
+    mix_add_stereo_simd(guard.data(), nullptr, 4u, 0.5f, 0.5f);
+    mix_add_stereo_simd(nullptr, nullptr, 0u, 0.5f, 0.5f);
+    mix_add_stereo_simd(guard.data(), guard.data(), 0u, 0.5f, 0.5f);
+    for (const f32 sample : guard) CHECK(sample == 3.25f);
+
+    for (const usize frames : kFrameCounts) {
+        const usize samples = frames * 2u;
+        std::vector<f32> src(samples, 0.0f);
+        std::vector<f32> base_dst(samples, 0.0f);
+        for (usize i = 0; i < frames; ++i) {
+            const f32 t = static_cast<f32>(i);
+            src[i * 2u] = std::sin(t * 0.13f) * 0.9f;
+            src[i * 2u + 1u] = std::cos(t * 0.07f) * 0.85f;
+            base_dst[i * 2u] = std::cos(t * 0.03f) * 0.4f - 0.15f;
+            base_dst[i * 2u + 1u] = std::sin(t * 0.05f) * 0.3f + 0.2f;
+        }
+
+        for (const GainPair g : kGains) {
+            std::vector<f32> simd_dst = base_dst;
+            std::vector<f32> ref_dst = base_dst;
+
+            mix_add_stereo_simd(simd_dst.data(), src.data(), frames, g.left, g.right);
+            for (usize f = 0; f < frames; ++f) {
+                ref_dst[f * 2u] += src[f * 2u] * g.left;
+                ref_dst[f * 2u + 1u] += src[f * 2u + 1u] * g.right;
+            }
+
+            f32 max_diff = 0.0f;
+            for (usize s = 0; s < samples; ++s) {
+                max_diff = std::max(max_diff, std::abs(simd_dst[s] - ref_dst[s]));
+            }
+            CHECK_MESSAGE(max_diff < 1e-6f, "SIMD parity mismatch at frames=", frames, " target=", target);
+        }
+    }
+}
+
 } // namespace
