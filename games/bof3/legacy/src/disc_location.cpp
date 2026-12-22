@@ -31,11 +31,28 @@ namespace {
     return s;
 }
 
+[[nodiscard]] Opt<Str> parse_cue_file_line(StrView line) {
+    const StrView trimmed = trim_ascii(line);
+    if (trimmed.size() < 5u || lowercase(trimmed.substr(0u, 4u)) != "file" ||
+        !std::isspace(static_cast<u8>(trimmed[4]))) {
+        return std::nullopt;
+    }
+    const StrView rest = trim_ascii(trimmed.substr(4u));
+    if (rest.empty()) return std::nullopt;
+    if (rest.front() == '"') {
+        const usize q2 = rest.find('"', 1u);
+        return (q2 != StrView::npos && q2 > 1u) ? Opt<Str>{Str(rest.substr(1u, q2 - 1u))} : std::nullopt;
+    }
+    usize end = 0u;
+    while (end < rest.size() && !std::isspace(static_cast<u8>(rest[end]))) ++end;
+    return end > 0u ? Opt<Str>{Str(rest.substr(0u, end))} : std::nullopt;
+}
+
 [[nodiscard]] Opt<Str> parse_cue_first_track(const io::byte_source& source) {
     const u64 size = source.size();
     if (size == 0u || size > 64u * 1024u) return std::nullopt;
     Str text(static_cast<usize>(size), '\0');
-    if (!io::read_exact(source, 0, std::as_writable_bytes(std::span{text})).has_value()) {
+    if (!io::read_exact(source, 0u, std::as_writable_bytes(std::span{text})).has_value()) {
         return std::nullopt;
     }
     if (text.find('\0') != Str::npos) return std::nullopt;
@@ -43,21 +60,7 @@ namespace {
     std::istringstream lines(text);
     Str line;
     while (std::getline(lines, line)) {
-        const StrView trimmed = trim_ascii(line);
-        if (trimmed.size() < 5u || lowercase(trimmed.substr(0u, 4u)) != "file" ||
-            !std::isspace(static_cast<u8>(trimmed[4]))) {
-            continue;
-        }
-        const StrView rest = trim_ascii(trimmed.substr(4u));
-        if (rest.empty()) continue;
-        if (rest.front() == '"') {
-            const usize q2 = rest.find('"', 1u);
-            if (q2 != StrView::npos && q2 > 1u) return Str(rest.substr(1u, q2 - 1u));
-            continue;
-        }
-        usize end = 0u;
-        while (end < rest.size() && !std::isspace(static_cast<u8>(rest[end]))) ++end;
-        if (end > 0u) return Str(rest.substr(0u, end));
+        if (auto track = parse_cue_file_line(line)) return track;
     }
     return std::nullopt;
 }

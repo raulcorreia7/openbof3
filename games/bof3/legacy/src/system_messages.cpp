@@ -40,6 +40,41 @@ void append_field_control(Str& text, const openbof::l10n::TextControl& op) {
     }
 }
 
+void append_field_glyph(Str& current, char32_t ch) {
+    if (ch == U'：') {
+        current += ':';
+    } else if (ch == U'，') {
+        current += ',';
+    } else if (ch < 128) {
+        current += static_cast<char>(ch);
+    }
+}
+
+bool apply_field_message_control(DecodedFieldMessage& result, Str& current, bool& selecting, usize& remaining,
+                                 const openbof::l10n::TextControl& op) {
+    using openbof::l10n::TextCode;
+    if (op.code == TextCode::choice) {
+        result.text = std::move(current);
+        current.clear();
+        selecting = true;
+        return true;
+    }
+    if (selecting && op.code == TextCode::box) {
+        remaining = std::to_integer<usize>(op.operand.value()) & 0xfu;
+        return true;
+    }
+    if (op.code == TextCode::end || op.code == TextCode::box_end) {
+        if (!selecting) return false;
+        if (!current.empty()) result.choices.push_back(std::move(current));
+        current.clear();
+        if (remaining <= 1) return false;
+        --remaining;
+        return true;
+    }
+    append_field_control(current, op);
+    return true;
+}
+
 DecodedFieldMessage decode_field_message(ByteSpan bytes) {
     using namespace openbof::l10n;
     const auto decoded = decode_text(TextEncoding::message, bytes);
@@ -49,30 +84,9 @@ DecodedFieldMessage decode_field_message(ByteSpan bytes) {
     Str current;
     for (const auto& token : decoded.tokens) {
         if (const auto* ch = std::get_if<char32_t>(&token)) {
-            if (*ch == U'：')
-                current += ':';
-            else if (*ch == U'，')
-                current += ',';
-            else if (*ch < 128)
-                current += static_cast<char>(*ch);
-            continue;
-        }
-        const auto* op = std::get_if<TextControl>(&token);
-        if (!op) continue;
-        if (op->code == TextCode::choice) {
-            result.text = std::move(current);
-            current.clear();
-            selecting = true;
-        } else if (selecting && op->code == TextCode::box) {
-            remaining = std::to_integer<usize>(op->operand.value()) & 0xfu;
-        } else if (op->code == TextCode::end || op->code == TextCode::box_end) {
-            if (!selecting) break;
-            if (!current.empty()) result.choices.push_back(std::move(current));
-            current.clear();
-            if (remaining <= 1) break;
-            --remaining;
-        } else {
-            append_field_control(current, *op);
+            append_field_glyph(current, *ch);
+        } else if (const auto* op = std::get_if<TextControl>(&token)) {
+            if (!apply_field_message_control(result, current, selecting, remaining, *op)) break;
         }
     }
     if (!selecting) result.text = std::move(current);
