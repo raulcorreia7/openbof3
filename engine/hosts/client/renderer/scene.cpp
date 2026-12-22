@@ -110,16 +110,27 @@ void rebuild_static_cache(Scene& scene, Span<const sim::RenderTriangle> triangle
     }
     scene.static_batches.clear();
     scene.static_vertices.clear();
-    scene.static_vertices.reserve(static_tri_count * 3u);
+    scene.static_vertices.reserve(static_tri_count * kTriangleVertexCount);
     for (const auto& tri : triangles) {
         if (!is_static_terrain(tri)) continue;
         const TextureHandle tex = images[tri.texture - 1].handle;
         if (scene.static_batches.empty() || !same_static_batch(scene.static_batches.back(), tex, tri)) {
-            scene.static_batches.push_back({1u, tex, scene.static_vertices.size(), 0u, true, tri.blend, tri.depth_test,
-                                            tri.depth_write, tri.solid_flash});
+            scene.static_batches.push_back({1u,
+                                            tex,
+                                            scene.static_vertices.size(),
+                                            0u,
+                                            true,
+                                            false,
+                                            tri.blend,
+                                            tri.depth_test,
+                                            tri.depth_write,
+                                            tri.solid_flash,
+                                            false,
+                                            0u,
+                                            {}});
         }
         push_triangle_vertices(scene.static_vertices, tri, true);
-        scene.static_batches.back().count += 3u;
+        scene.static_batches.back().count += kTriangleVertexCount;
     }
     scene.cached_static_count = static_tri_count;
     scene.cached_static_hash = static_hash;
@@ -133,7 +144,7 @@ void append_dynamic_triangles(Scene& scene, Span<const sim::RenderTriangle> tria
         scene.begin(tri.layer, textured ? images[tri.texture - 1].handle : TextureHandle{}, tri.blend, tri.depth_test,
                     tri.depth_write, tri.solid_flash);
         push_triangle_vertices(scene.vertices, tri, textured);
-        scene.batches.back().count += 3;
+        scene.batches.back().count += kTriangleVertexCount;
     }
 }
 
@@ -149,14 +160,15 @@ void append_images(Scene& scene, Span<const sim::RenderImage> frame_images, Span
         // A screen image uses one triangle so sampling at texel boundaries is continuous
         // over the entire viewport. Preserve geometry for layered or clipped images.
         if (can_present_fullscreen(images.size(), image)) {
-            scene.batches.push_back({image.layer, images[i].handle, scene.vertices.size(), 3u, false,
-                                     sim::BlendMode::Alpha, false, false, false, true,
+            const auto fullscreen = core::fullscreen_triangle();
+            scene.batches.push_back({image.layer, images[i].handle, scene.vertices.size(), fullscreen.size(), false,
+                                     false, sim::BlendMode::Alpha, false, false, false, true, scene.next_batch_order++,
                                      Vec4{image.x, image.y, image.w, image.h}});
-            for (const auto& v : core::fullscreen_triangle()) {
+            for (const auto& v : fullscreen) {
                 scene.vertices.push_back({Vec3{v.x, v.y, 0.0f}, Vec2{v.u, v.v}, Vec4{1.0f}});
             }
         } else {
-            scene.begin(image.layer, images[i].handle);
+            scene.begin_quads(image.layer, images[i].handle);
             scene.rect({image.x, image.y}, {image.w, image.h}, Vec4{1.0f}, {}, {image.width, image.height});
         }
     }
@@ -165,24 +177,38 @@ void append_images(Scene& scene, Span<const sim::RenderImage> frame_images, Span
 } // namespace
 
 void Scene::begin(u32 layer, TextureHandle image, sim::BlendMode blend, bool depth_test, bool depth_write,
-                  bool solid_flash) {
+                  bool solid_flash, bool indexed_quads) {
     if (!batches.empty() && !batches.back().use_static_vb && !batches.back().present_image &&
-        batches.back().layer == layer && batches.back().image == image && batches.back().blend == blend &&
-        batches.back().depth_test == depth_test && batches.back().depth_write == depth_write &&
-        batches.back().solid_flash == solid_flash)
+        batches.back().indexed_quads == indexed_quads && batches.back().layer == layer &&
+        batches.back().image == image && batches.back().blend == blend && batches.back().depth_test == depth_test &&
+        batches.back().depth_write == depth_write && batches.back().solid_flash == solid_flash)
         return;
-    batches.push_back(
-        {layer, image, vertices.size(), 0, false, blend, depth_test, depth_write, solid_flash, false, {}});
+    const usize start = indexed_quads ? quad_vertices.size() : vertices.size();
+    batches.push_back({layer,
+                       image,
+                       start,
+                       0u,
+                       false,
+                       indexed_quads,
+                       blend,
+                       depth_test,
+                       depth_write,
+                       solid_flash,
+                       false,
+                       next_batch_order++,
+                       {}});
+}
+
+void Scene::begin_quads(u32 layer, TextureHandle image, sim::BlendMode blend) {
+    begin(layer, image, blend, false, false, false, true);
 }
 
 void Scene::rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel, Vec2 extent) {
-    const Vertex a{Vec3{pos, 0.0f}, texel, color};
-    const Vertex b{Vec3{pos + Vec2{size.x, 0}, 0.0f}, texel + Vec2{extent.x, 0}, color};
-    const Vertex c{Vec3{pos + size, 0.0f}, texel + extent, color};
-    const Vertex d{Vec3{pos + Vec2{0, size.y}, 0.0f}, texel + Vec2{0, extent.y}, color};
-    core::append_quad_triangles(vertices, std::array<Vertex, core::kQuadVertexCount>{a, b, c, d},
-                                core::QuadOrder::LoopCCW);
-    batches.back().count += core::kQuadTriangleIndexCount;
+    quad_vertices.push_back({Vec3{pos, 0.0f}, texel, color});
+    quad_vertices.push_back({Vec3{pos + Vec2{size.x, 0.0f}, 0.0f}, texel + Vec2{extent.x, 0.0f}, color});
+    quad_vertices.push_back({Vec3{pos + size, 0.0f}, texel + extent, color});
+    quad_vertices.push_back({Vec3{pos + Vec2{0.0f, size.y}, 0.0f}, texel + Vec2{0.0f, extent.y}, color});
+    batches.back().count += core::kQuadVertexCount;
 }
 
 bool Scene::label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached) {
@@ -196,7 +222,7 @@ bool Scene::label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
     const f32 available = std::max(0.0f, 0.99f - label.x) * viewport.x;
     const f32 scale = std::min(label.height * viewport.y / font_size, available / std::max(1.0f, run.total_advance_x));
     const Vec2 origin{label.x * viewport.x, label.y * viewport.y + 0.85f * font_size * scale};
-    begin(label.layer);
+    begin_quads(label.layer);
     const bool shadowed = std::max({label.rgba.r, label.rgba.g, label.rgba.b}) > 0.35f;
     const auto emit_run = [&](Vec2 shadow_shift, Vec4 color) {
         Vec2 pen = origin;
@@ -220,6 +246,8 @@ bool Scene::label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
 bool Scene::geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) {
     batches.clear();
     vertices.clear();
+    quad_vertices.clear();
+    next_batch_order = 0u;
 
     // Separate static terrain layer (layer == 1, textured) for cached static GPU VB reuse.
     usize static_tri_count = 0u;
@@ -227,13 +255,16 @@ bool Scene::geometry(const sim::RenderFrameOutput& frame, Span<Texture> images) 
     if (!scan_static_triangles(frame.triangles, images, static_tri_count, static_hash)) return false;
 
     rebuild_static_cache(*this, frame.triangles, images, static_tri_count, static_hash);
-    for (const auto& sb : static_batches) batches.push_back(sb);
+    for (Batch sb : static_batches) {
+        sb.order = next_batch_order++;
+        batches.push_back(sb);
+    }
 
-    vertices.reserve((frame.triangles.size() - static_tri_count) * 3 +
-                     frame.quads.size() * core::kQuadTriangleIndexCount);
+    vertices.reserve((frame.triangles.size() - static_tri_count) * kTriangleVertexCount);
+    quad_vertices.reserve(frame.quads.size() * core::kQuadVertexCount);
     append_dynamic_triangles(*this, frame.triangles, images);
     for (const auto& quad : frame.quads) {
-        begin(quad.layer, {}, quad.blend);
+        begin_quads(quad.layer, {}, quad.blend);
         rect({quad.x, quad.y}, {quad.w, quad.h}, apply_blend_color(quad.rgba, quad.blend));
     }
     append_images(*this, frame.images, images);

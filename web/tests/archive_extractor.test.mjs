@@ -14,7 +14,7 @@ import {
   resolveDiscMount,
   sanitizeArchivePath,
   stageEntriesToVFS,
-} from "./archive_extractor.mjs";
+} from "../archive_extractor.mjs";
 
 function makeMemoryFS() {
   const files = new Map();
