@@ -10,19 +10,19 @@
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/world.hpp>
 #include <foundation/io/vfs.hpp>
-#include <openbof3/modding/hook_registry.hpp>
-#include <openbof3/modding/package_host.hpp>
-#include <openbof3/modding/prototype_registry.hpp>
-#include <openbof3/modding/trigger_registry.hpp>
-#include <openbof3/sdk/pack.hpp>
-#include <openbof3/sdk/types.hpp>
+#include <openbof/modding/hook_registry.hpp>
+#include <openbof/modding/package_host.hpp>
+#include <openbof/modding/prototype_registry.hpp>
+#include <openbof/modding/trigger_registry.hpp>
+#include <openbof/sdk/pack.hpp>
+#include <openbof/sdk/types.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <memory>
 #include <utility>
 #include <vector>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 struct Stage1Report {
     usize toml_files_loaded = 0;
@@ -96,4 +96,4 @@ private:
     ankerl::unordered_dense::map<Str, Str> merged_locales_;
 };
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

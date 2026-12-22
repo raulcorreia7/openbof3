@@ -5,14 +5,14 @@
 #include <foundation/base/strings.hpp>
 #include <foundation/base/types.hpp>
 #include <foundation/io/vfs.hpp>
-#include <openbof3/modding/validation.hpp>
-#include <openbof3/sdk/pack.hpp>
+#include <openbof/modding/validation.hpp>
+#include <openbof/sdk/pack.hpp>
 
 #include <memory>
 #include <utility>
 #include <vector>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 using namespace foundation::types;
 
@@ -63,4 +63,4 @@ struct PackageReadLimits {
 [[nodiscard]] Expected<MountedPackage, ModLoadError> mount_package(std::shared_ptr<const foundation::io::mount> source,
                                                                    PackageReadLimits limits = {});
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

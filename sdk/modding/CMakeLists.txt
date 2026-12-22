@@ -7,9 +7,9 @@ target_sources(openbof3_sdk_modding_data PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
-		include/openbof3/modding/string_map.hpp
-		include/openbof3/modding/validation.hpp
-		include/openbof3/modding/prototype_registry.hpp
+		include/openbof/modding/string_map.hpp
+		include/openbof/modding/validation.hpp
+		include/openbof/modding/prototype_registry.hpp
 )
 target_link_libraries(openbof3_sdk_modding_data
 	PUBLIC
@@ -28,7 +28,7 @@ target_sources(openbof3_sdk_modding_package PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
-		include/openbof3/modding/package.hpp
+		include/openbof/modding/package.hpp
 )
 target_link_libraries(openbof3_sdk_modding_package
 	PUBLIC
@@ -42,7 +42,7 @@ target_link_libraries(openbof3_sdk_modding_package
 add_library(openbof3_sdk_modding_host STATIC src/host/package_host.cpp)
 add_library(openbof3::sdk_modding_host ALIAS openbof3_sdk_modding_host)
 target_sources(openbof3_sdk_modding_host PUBLIC
-	FILE_SET HEADERS BASE_DIRS include FILES include/openbof3/modding/package_host.hpp
+	FILE_SET HEADERS BASE_DIRS include FILES include/openbof/modding/package_host.hpp
 )
 target_link_libraries(openbof3_sdk_modding_host
 	PUBLIC openbof3::sdk_modding_package
@@ -63,13 +63,13 @@ target_sources(openbof3_sdk_modding PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
-		include/openbof3/modding/modding.hpp
-		include/openbof3/modding/prototype_luau.hpp
-		include/openbof3/modding/hook_registry.hpp
-		include/openbof3/modding/trigger_registry.hpp
-		include/openbof3/modding/mod_loader.hpp
-		include/openbof3/modding/mod_runtime.hpp
-		include/openbof3/modding/custom_area.hpp
+		include/openbof/modding/modding.hpp
+		include/openbof/modding/prototype_luau.hpp
+		include/openbof/modding/hook_registry.hpp
+		include/openbof/modding/trigger_registry.hpp
+		include/openbof/modding/mod_loader.hpp
+		include/openbof/modding/mod_runtime.hpp
+		include/openbof/modding/custom_area.hpp
 )
 target_link_libraries(openbof3_sdk_modding
 	PUBLIC

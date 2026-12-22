@@ -1,4 +1,4 @@
-#include <openbof3/sdk/pack.hpp>
+#include <openbof/sdk/pack.hpp>
 
 #include "trial.hpp"
 
@@ -9,7 +9,7 @@
 #include <vector>
 
 void properties::check_packs(Random& random) {
-    using namespace openbof3::sdk;
+    using namespace openbof::sdk;
     using foundation::io::package_order;
     using foundation::io::version;
     const version host_sdk{1, 2, 0};

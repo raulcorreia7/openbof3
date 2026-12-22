@@ -1,5 +1,5 @@
 #include <bof3/types.hpp>
-#include <openbof3/modding/mod_runtime.hpp>
+#include <openbof/modding/mod_runtime.hpp>
 
 #include "sys/campaign_control.hpp"
 
@@ -11,8 +11,8 @@ namespace {
 
 using namespace engine::core::literals;
 using namespace engine::sim;
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 using namespace bof3;
 
 PackManifest make_manifest(StrView id) {

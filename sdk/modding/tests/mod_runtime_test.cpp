@@ -1,4 +1,4 @@
-#include <openbof3/modding/mod_runtime.hpp>
+#include <openbof/modding/mod_runtime.hpp>
 
 #include <doctest/doctest.h>
 
@@ -6,8 +6,8 @@ namespace {
 
 using namespace engine::core::literals;
 using namespace engine::sim;
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 
 PackManifest make_manifest(StrView id, StrView kind = "mod", StrView dependency = {}) {
     Str toml = "[pack]\nid = \"" + Str(id) + "\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\ntype = \"" +

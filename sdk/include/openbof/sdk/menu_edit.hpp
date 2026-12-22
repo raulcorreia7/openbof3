@@ -5,11 +5,11 @@
 
 #include <engine/core/menu_edit.hpp>
 
-namespace openbof3::sdk {
+namespace openbof::sdk {
 
 using engine::core::MenuCommitEvent;
 using engine::core::MenuEditMode;
 using engine::core::MenuOptionRow;
 using engine::core::SelectToEditController;
 
-} // namespace openbof3::sdk
+} // namespace openbof::sdk

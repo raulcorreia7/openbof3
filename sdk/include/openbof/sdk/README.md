@@ -119,7 +119,7 @@ Use [CharacterStats](../../../../games/bof3/include/bof3/character_stats.hpp) fo
 
 ## Portable consumers
 
-The source SDK now owns both C headers under [abi/include](../../../abi/include). You can copy the entire `sdk/` folder to a separate project, configure it and install the GameSDK component without the engine checkout. The installed include names remain `openbof3/sdk/game_api.h` and `engine/sim/game_api_abi.h`.
+The source SDK now owns both C headers under [abi/include](../../../abi/include). You can copy the entire `sdk/` folder to a separate project, configure it and install the GameSDK component without the engine checkout. The installed include names remain `openbof/sdk/game_api.h` and `engine/sim/game_api_abi.h`.
 
 Use [foundation::io](../../../../engine/foundation/tests/consumer/) when the application only needs byte sources, virtual paths, mounts and package ordering. The following build does not require SDL, EnTT, Luau, a host filesystem or a compression library.
 

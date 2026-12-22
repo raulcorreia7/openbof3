@@ -5,7 +5,7 @@
 #include <bof3/map_geometry.hpp>
 #include <bof3/world_map_content.hpp>
 #include <engine/sim/luau_host.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 #include <array>
 #include <utility>

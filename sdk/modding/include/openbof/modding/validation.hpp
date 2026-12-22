@@ -5,7 +5,7 @@
 #include <foundation/base/strings.hpp>
 #include <foundation/base/types.hpp>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 using namespace foundation::types;
 
@@ -22,4 +22,4 @@ struct ValidationIssue {
     Str message;
 };
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

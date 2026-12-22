@@ -4,9 +4,9 @@
 
 #include <engine/client/audio.hpp>
 #include <engine/client/ui.hpp>
-#include <openbof3/sdk/types.hpp>
+#include <openbof/sdk/types.hpp>
 
-namespace openbof3::sdk {
+namespace openbof::sdk {
 
 using ::AudioSynthNode;
 using ::AudioSynthRenderFn;
@@ -29,4 +29,4 @@ using engine::client::UiNode;
 using engine::client::UiRect;
 using engine::client::UiStyle;
 
-} // namespace openbof3::sdk
+} // namespace openbof::sdk

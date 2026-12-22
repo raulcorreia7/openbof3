@@ -1,8 +1,8 @@
 #include <bof3/character_stats.hpp>
 #include <bof3/types.hpp>
-#include <openbof3/modding/mod_loader.hpp>
-#include <openbof3/modding/package_host.hpp>
-#include <openbof3/modding/prototype_luau.hpp>
+#include <openbof/modding/mod_loader.hpp>
+#include <openbof/modding/package_host.hpp>
+#include <openbof/modding/prototype_luau.hpp>
 
 #include "fixtures/control_pack.hpp"
 #include "sys/campaign_catalog.hpp"
@@ -21,8 +21,8 @@
 namespace {
 
 using namespace bof3;
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 
 std::filesystem::path astral_pack() {
 #ifdef PACKS_DIR

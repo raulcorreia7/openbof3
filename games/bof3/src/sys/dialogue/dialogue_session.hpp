@@ -3,7 +3,7 @@
 #include <bof3/dialogue.hpp>
 #include <bof3/scenario_state.hpp>
 #include <bof3/types.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 #include "../flags.hpp"
 #include "dialogue_bundle.hpp"

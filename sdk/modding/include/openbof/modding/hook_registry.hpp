@@ -3,9 +3,9 @@
 // Declarative, typed, priority-ordered HookRegistry with error isolation, RAII guards,
 // and seamless C++ <-> Luau RulePipeline interoperability.
 
-#include <openbof3/modding/prototype_registry.hpp>
-#include <openbof3/modding/string_map.hpp>
-#include <openbof3/sdk/types.hpp>
+#include <openbof/modding/prototype_registry.hpp>
+#include <openbof/modding/string_map.hpp>
+#include <openbof/sdk/types.hpp>
 
 #include <algorithm>
 #include <concepts>
@@ -20,7 +20,7 @@ namespace engine::sim {
 class RulePipelineRegistry;
 }
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 enum class HookPhase : u8 {
     Before = 0,
@@ -504,4 +504,4 @@ private:
     friend class HookGuard;
 };
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

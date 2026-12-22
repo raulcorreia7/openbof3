@@ -7,7 +7,7 @@ target_sources(openbof3_sdk_pack PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS ${PROJECT_SOURCE_DIR}/sdk/include
 	FILES
-		${PROJECT_SOURCE_DIR}/sdk/include/openbof3/sdk/pack.hpp
+		${PROJECT_SOURCE_DIR}/sdk/include/openbof/sdk/pack.hpp
 )
 target_link_libraries(openbof3_sdk_pack
 	PUBLIC

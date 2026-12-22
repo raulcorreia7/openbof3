@@ -1,6 +1,6 @@
 #include <bof3/session.hpp>
 #include <engine/core/dynlib.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 #include "session_media.hpp"
 

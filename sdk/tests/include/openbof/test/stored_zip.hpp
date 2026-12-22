@@ -1,13 +1,13 @@
 #pragma once
 
-#include <openbof3/sdk/types.hpp>
+#include <openbof/sdk/types.hpp>
 
 #include <filesystem>
 #include <fstream>
 #include <utility>
 #include <vector>
 
-namespace openbof3::sdk::test {
+namespace openbof::sdk::test {
 
 // Store small synthetic archives without a dependency on a ZIP writer.
 inline u32 crc32_bytes(StrView data) noexcept {
@@ -101,4 +101,4 @@ inline void write_stored_zip(const std::filesystem::path& path, const std::vecto
     f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
 }
 
-} // namespace openbof3::sdk::test
+} // namespace openbof::sdk::test

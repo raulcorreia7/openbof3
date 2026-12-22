@@ -56,7 +56,7 @@ For the same route, isolated builds of the two pinned runtimes recorded each ima
 
 ## Session 33 and standalone rules
 
-The [gameplay library](../../sdk/include/openbof3/sdk/README.md#standalone-gameplay-rules) installed into a fresh prefix with GCC and Clang. A separate application consumed each moved prefix. The [new policies](../architecture/modding-and-assets.md#per-world-rules) run with explicit state. The private campaign still supplies the data, callbacks and original save layouts. Eight adapter units entered the build. Three writable battle symbols left it. The original C wrappers remain, so the retirement count stays at 558.
+The [gameplay library](../../sdk/include/openbof/sdk/README.md#standalone-gameplay-rules) installed into a fresh prefix with GCC and Clang. A separate application consumed each moved prefix. The [new policies](../architecture/modding-and-assets.md#per-world-rules) run with explicit state. The private campaign still supplies the data, callbacks and original save layouts. Eight adapter units entered the build. Three writable battle symbols left it. The original C wrappers remain, so the retirement count stays at 558.
 
 The 85,000-tick save-and-load route reached Continue with zero reported stubs. All 18 PNGs, stereo PCM and both card files matched the preceding OpenBOF recording byte for byte. This regression check leaves the Enhanced pixel differences and the resident-image ambiguity at tick 14,503 open. The ledger remains at **974/974 Unit/Decoder and 3/974 Interactive Playable**.
 
@@ -74,7 +74,7 @@ The client uses the existing unordered_dense byte hash for transient GPU uploads
 
 ## Session 31 and the Game SDK
 
-**Delivery boundary.** The [engine and SDK](../../sdk/include/openbof3/sdk/README.md) build without the campaign. The game rules can also be linked independently. Five designs were compared on isolation, external use, game ownership, ABI continuity and verification. The chosen design keeps the existing module ABI, lets source consumers select targets and installs a relocatable C contract with an optional Linux host. This avoids imposing the host compiler and EnTT layout on independent modules. Source consumers can opt into the shared registry. The campaign session ABI is private and has moved to 31. Rebuild its modules together.
+**Delivery boundary.** The [engine and SDK](../../sdk/include/openbof/sdk/README.md) build without the campaign. The game rules can also be linked independently. Five designs were compared on isolation, external use, game ownership, ABI continuity and verification. The chosen design keeps the existing module ABI, lets source consumers select targets and installs a relocatable C contract with an optional Linux host. This avoids imposing the host compiler and EnTT layout on independent modules. Source consumers can opt into the shared registry. The campaign session ABI is private and has moved to 31. Rebuild its modules together.
 
 **World state.** The pinned C projection now borrows the current actor explicitly across face, spawn, wait and cue decisions. It refreshes the actor after callbacks that can redirect the script. Some area scripts still read the active script pointer. Title fades and marker brightness live together in the world. The native popup request aliases both fade bytes. Removing the mirrors exposed a stale marker read, caught by the check for distinct title captures. The window pass now reads the same state as the banner pass without advancing it twice. The original three title capture hashes were restored.
 

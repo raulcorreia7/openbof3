@@ -3,11 +3,11 @@
 #include <engine/sim/mod_options.hpp>
 #include <engine/sim/mod_profile.hpp>
 #include <engine/sim/world.hpp>
-#include <openbof3/modding/mod_loader.hpp>
+#include <openbof/modding/mod_loader.hpp>
 
 #include <functional>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 class ModRuntime {
 public:
@@ -45,4 +45,4 @@ private:
     bool publish_pending = true;
 };
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

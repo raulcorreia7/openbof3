@@ -1,10 +1,10 @@
 #pragma once
 
-#include <openbof3/modding/package.hpp>
+#include <openbof/modding/package.hpp>
 
 #include <filesystem>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 struct PackageSource {
     std::shared_ptr<const foundation::io::mount> files;
@@ -24,4 +24,4 @@ struct PackageSource {
 [[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem::path& path,
                                                                         PackageReadLimits limits = {});
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

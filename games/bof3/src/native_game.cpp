@@ -1,4 +1,4 @@
-#include <openbof3/sdk/game_api.hpp>
+#include <openbof/sdk/game_api.hpp>
 
 #include "runtime.hpp"
 

@@ -60,11 +60,11 @@ target_sources(openbof3_sdk_api INTERFACE
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
-		include/openbof3/sdk/types.hpp
-		include/openbof3/sdk/ecs.hpp
-		include/openbof3/sdk/game_api.hpp
-		include/openbof3/sdk/host_bridge.hpp
-		include/openbof3/sdk/menu_edit.hpp
+		include/openbof/sdk/types.hpp
+		include/openbof/sdk/ecs.hpp
+		include/openbof/sdk/game_api.hpp
+		include/openbof/sdk/host_bridge.hpp
+		include/openbof/sdk/menu_edit.hpp
 )
 target_link_libraries(openbof3_sdk_api INTERFACE OpenBOF::GameSDK engine::sim engine::core foundation::base)
 
@@ -75,8 +75,8 @@ if(TARGET engine_client)
 		FILE_SET HEADERS
 		BASE_DIRS include
 		FILES
-			include/openbof3/sdk/render.hpp
-			include/openbof3/sdk/ui.hpp
+			include/openbof/sdk/render.hpp
+			include/openbof/sdk/ui.hpp
 	)
 	target_link_libraries(openbof3_sdk_client INTERFACE openbof3::sdk_api engine::client)
 endif()

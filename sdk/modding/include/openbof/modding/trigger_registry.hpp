@@ -5,9 +5,9 @@
 // and per-mod trigger identity. Bare id APIs require an unambiguous owner; scoped APIs
 // address (mod_id, trigger_id) explicitly.
 
-#include <openbof3/modding/prototype_registry.hpp>
-#include <openbof3/modding/string_map.hpp>
-#include <openbof3/sdk/types.hpp>
+#include <openbof/modding/prototype_registry.hpp>
+#include <openbof/modding/string_map.hpp>
+#include <openbof/sdk/types.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <concepts>
@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 struct TriggerContext {
     Str event_name;
@@ -169,4 +169,4 @@ private:
     bool deferred_cleanup_ = false;
 };
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

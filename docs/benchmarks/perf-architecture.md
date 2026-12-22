@@ -28,7 +28,7 @@ All non-vanilla fluidity and background optimizations are gated behind `engine::
 
 - **Zero-alloc steady-state hot paths**:
   - `engine::client::ArenaUiDrawList` backed by `FrameArena` ([ui.hpp](../../engine/client/include/engine/client/ui.hpp)) — **0 heap allocs/frame**.
-  - Transparent `StrView` hashing in `openbof3::sdk::modding::HookRegistry` ([hook_registry.hpp](../../sdk/modding/include/openbof3/modding/hook_registry.hpp)) — **0 heap allocs per hook dispatch**.
+  - Transparent `StrView` hashing in `openbof::sdk::modding::HookRegistry` ([hook_registry.hpp](../../sdk/modding/include/openbof/modding/hook_registry.hpp)) — **0 heap allocs per hook dispatch**.
   - `EventQueue::reserve<Event>()` ([events.hpp](../../engine/sim/include/engine/sim/events.hpp)) preserves ping-pong capacity across flushes.
 - **Bounded O(1) LRU + Predictive Prefetch + Off-Thread Wuffs PNG Decode**:
   - `engine::core::BoundedLruCache<K, V>` ([lru_cache.hpp](../../engine/core/include/engine/core/lru_cache.hpp)) — flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.

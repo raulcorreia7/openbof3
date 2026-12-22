@@ -7,15 +7,15 @@
 
 #include <foundation/base/strings.hpp>
 #include <foundation/base/types.hpp>
-#include <openbof3/modding/string_map.hpp>
-#include <openbof3/modding/validation.hpp>
+#include <openbof/modding/string_map.hpp>
+#include <openbof/modding/validation.hpp>
 
 #include <compare>
 #include <functional>
 #include <variant>
 #include <vector>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 using namespace foundation::types;
 
@@ -173,4 +173,4 @@ private:
     StringMap<std::vector<ValidatorFn>> validators_;
 };
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

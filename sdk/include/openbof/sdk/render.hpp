@@ -8,9 +8,9 @@
 #if defined(ENGINE_HAS_SLANG)
   #include <engine/slang/shader_compiler.hpp>
 #endif
-#include <openbof3/sdk/ecs.hpp>
+#include <openbof/sdk/ecs.hpp>
 
-namespace openbof3::sdk {
+namespace openbof::sdk {
 
 using engine::client::agx_tonemap;
 using engine::client::build_hd2d_pipeline;
@@ -52,4 +52,4 @@ using engine::slang::ShaderCompileRequest;
 using engine::slang::ShaderTarget;
 #endif
 
-} // namespace openbof3::sdk
+} // namespace openbof::sdk

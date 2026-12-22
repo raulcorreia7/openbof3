@@ -7,8 +7,8 @@
 // and portals while reusing retail/base tile and sprite atlases.
 
 #include <engine/core/types.hpp>
-#include <openbof3/modding/prototype_registry.hpp>
-#include <openbof3/sdk/types.hpp>
+#include <openbof/modding/prototype_registry.hpp>
+#include <openbof/sdk/types.hpp>
 
 #include <array>
 #include <vector>
@@ -17,7 +17,7 @@ namespace engine::sim {
 class PrototypeDb;
 }
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 using engine::types::Vec2;
 
@@ -154,4 +154,4 @@ extract_custom_areas(const engine::sim::PrototypeDb& db);
 [[nodiscard]] Expected<std::vector<CustomAreaSpec>, std::vector<ValidationIssue>>
 extract_custom_areas(const PrototypeRegistry& registry);
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

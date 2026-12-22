@@ -6,8 +6,8 @@
 #include <bof3/types.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/sim/luau_host.hpp>
-#include <openbof3/modding/prototype_registry.hpp>
-#include <openbof3/modding/validation.hpp>
+#include <openbof/modding/prototype_registry.hpp>
+#include <openbof/modding/validation.hpp>
 
 #include <expected>
 #include <optional>
@@ -80,20 +80,20 @@ struct CampaignCatalog {
     [[nodiscard]] bool empty() const noexcept;
 };
 
-using CampaignCatalogIssues = std::vector<openbof3::sdk::modding::ValidationIssue>;
+using CampaignCatalogIssues = std::vector<openbof::sdk::modding::ValidationIssue>;
 
 // Registers base field types before Stage 1 runs. Suffix-indexed milestone,
 // skill and resistance fields stay open for unlimited rows.
-void register_campaign_catalog_schemas(openbof3::sdk::modding::PrototypeRegistry& prototypes);
+void register_campaign_catalog_schemas(openbof::sdk::modding::PrototypeRegistry& prototypes);
 
 // Copies existing master, dragon_gene and party_member rows (retail content
 // catalog) into a Stage 1 registry so data.patch can amend them.
 [[nodiscard]] std::expected<void, CampaignCatalogIssues>
-seed_campaign_catalog(const engine::sim::PrototypeDb& existing, openbof3::sdk::modding::PrototypeRegistry& prototypes);
+seed_campaign_catalog(const engine::sim::PrototypeDb& existing, openbof::sdk::modding::PrototypeRegistry& prototypes);
 
 // Publishes Stage 1 campaign rows into an existing content catalog, keeping
 // unrelated categories and unmodified retail rows intact. Returns rows merged.
-usize merge_campaign_catalog(const openbof3::sdk::modding::PrototypeRegistry& prototypes,
+usize merge_campaign_catalog(const openbof::sdk::modding::PrototypeRegistry& prototypes,
                              engine::sim::PrototypeDb& catalog);
 
 // Extracts typed BOF3 content from a prototype source. Any malformed record
@@ -102,6 +102,6 @@ usize merge_campaign_catalog(const openbof3::sdk::modding::PrototypeRegistry& pr
 import_campaign_catalog(const engine::sim::PrototypeDb& catalog);
 
 [[nodiscard]] std::expected<CampaignCatalog, CampaignCatalogIssues>
-import_campaign_catalog(const openbof3::sdk::modding::PrototypeRegistry& prototypes);
+import_campaign_catalog(const openbof::sdk::modding::PrototypeRegistry& prototypes);
 
 } // namespace bof3

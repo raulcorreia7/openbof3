@@ -17,7 +17,7 @@ namespace engine::sim {
 class ModOptions;
 }
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 class ModRuntime;
 }
 
@@ -35,17 +35,17 @@ public:
     CampaignMods& operator=(CampaignMods&&) = delete;
 
     [[nodiscard]] bool active() const noexcept { return runtime_ != nullptr; }
-    [[nodiscard]] openbof3::sdk::modding::ModRuntime* runtime() noexcept { return runtime_.get(); }
-    [[nodiscard]] const openbof3::sdk::modding::ModRuntime* runtime() const noexcept { return runtime_.get(); }
+    [[nodiscard]] openbof::sdk::modding::ModRuntime* runtime() noexcept { return runtime_.get(); }
+    [[nodiscard]] const openbof::sdk::modding::ModRuntime* runtime() const noexcept { return runtime_.get(); }
     [[nodiscard]] engine::sim::ModOptions* options() noexcept;
 
     // Host snapshot with the live active generation overlaid, used to seed a candidate load.
     [[nodiscard]] engine::sim::ModStateSnapshot candidate_state(const engine::sim::ModStateSnapshot* host);
 
-    [[nodiscard]] static bool preflight(openbof3::sdk::modding::ModRuntime* candidate) noexcept;
+    [[nodiscard]] static bool preflight(openbof::sdk::modding::ModRuntime* candidate) noexcept;
 
     using Validate = std::function<std::expected<void, std::string>()>;
-    [[nodiscard]] std::expected<void, std::string> commit(std::unique_ptr<openbof3::sdk::modding::ModRuntime> candidate,
+    [[nodiscard]] std::expected<void, std::string> commit(std::unique_ptr<openbof::sdk::modding::ModRuntime> candidate,
                                                           CombatFormulas& combat, EncounterPacing& encounters,
                                                           entt::registry::context& ctx, const Validate& validate = {});
 
@@ -57,7 +57,7 @@ public:
 
 private:
     void unpublish() noexcept;
-    std::unique_ptr<openbof3::sdk::modding::ModRuntime> runtime_;
+    std::unique_ptr<openbof::sdk::modding::ModRuntime> runtime_;
     // Declared after runtime_ so destruction unbinds callbacks before releasing their rules.
     CampaignControl control_;
 };

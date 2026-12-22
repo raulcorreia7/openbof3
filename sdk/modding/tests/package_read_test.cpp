@@ -1,6 +1,6 @@
 #include <foundation/io/source.hpp>
 #include <foundation/io/vfs.hpp>
-#include <openbof3/modding/package.hpp>
+#include <openbof/modding/package.hpp>
 
 #include <algorithm>
 #include <cstddef>
@@ -12,8 +12,8 @@
 
 namespace {
 
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 namespace io = foundation::io;
 
 constexpr StrView kManifest =

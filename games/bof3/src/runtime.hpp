@@ -5,7 +5,7 @@
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 #include "area/area_renderer.hpp"
 #include "camera/camera.hpp"

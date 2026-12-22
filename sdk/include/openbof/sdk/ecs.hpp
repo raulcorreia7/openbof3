@@ -3,9 +3,9 @@
 // Public OpenBOF3 SDK ECS, relationship, reflection, event, rule, scheduler, and snapshot vocabulary.
 
 #include <engine/sim/world.hpp>
-#include <openbof3/sdk/types.hpp>
+#include <openbof/sdk/types.hpp>
 
-namespace openbof3::sdk {
+namespace openbof::sdk {
 
 using engine::sim::attach_child;
 using engine::sim::Children;
@@ -48,4 +48,4 @@ using engine::sim::WorldSnapshotBinary;
 using engine::sim::WorldTransform;
 using engine::sim::WrapSystemFn;
 
-} // namespace openbof3::sdk
+} // namespace openbof::sdk

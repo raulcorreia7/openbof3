@@ -2,7 +2,7 @@
 
 #include <engine/core/log.hpp>
 #include <engine/sim/mod_options.hpp>
-#include <openbof3/modding/mod_runtime.hpp>
+#include <openbof/modding/mod_runtime.hpp>
 
 #include <utility>
 
@@ -29,7 +29,7 @@ ModStateSnapshot CampaignMods::candidate_state(const ModStateSnapshot* host) {
     return host ? *host : ModStateSnapshot{};
 }
 
-bool CampaignMods::preflight(openbof3::sdk::modding::ModRuntime* candidate) noexcept {
+bool CampaignMods::preflight(openbof::sdk::modding::ModRuntime* candidate) noexcept {
     if (!candidate) return true;
     const auto& rules = candidate->world().rules();
     using Context = engine::sim::LuauRuleContext;
@@ -38,7 +38,7 @@ bool CampaignMods::preflight(openbof3::sdk::modding::ModRuntime* candidate) noex
            rules.accepts<Context>(StrId{CampaignRulePipelines::encounter_distance});
 }
 
-std::expected<void, std::string> CampaignMods::commit(std::unique_ptr<openbof3::sdk::modding::ModRuntime> candidate,
+std::expected<void, std::string> CampaignMods::commit(std::unique_ptr<openbof::sdk::modding::ModRuntime> candidate,
                                                       CombatFormulas& combat, EncounterPacing& encounters,
                                                       entt::registry::context& ctx, const Validate& validate) {
     if (ctx.find<ModOptions>() != options() || (candidate && &candidate->world().registry().ctx() != &ctx))

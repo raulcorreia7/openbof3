@@ -1,6 +1,6 @@
 # Subsystem architecture
 
-The engine builds without a game. The C module SDK and the gameplay and video libraries also build independently. Choose the [C ABI](../../sdk/include/openbof3/sdk/README.md) for a module that owns its state. A module that directly uses the host's EnTT registry must link `openbof3::sdk_api` and share the host's C++ layout.
+The engine builds without a game. The C module SDK and the gameplay and video libraries also build independently. Choose the [C ABI](../../sdk/include/openbof/sdk/README.md) for a module that owns its state. A module that directly uses the host's EnTT registry must link `openbof3::sdk_api` and share the host's C++ layout.
 
 ## Layer dependency graph
 
@@ -269,7 +269,7 @@ and size spellings across first-party C++ and require explicit numeric widths in
 
 ## Public contracts
 
-The engine exposes subsystems under `engine` and the SDK exports C++ contracts under `openbof3::sdk`. Game policies live under `bof3`. Use the narrowest target that provides the required contract. For example, an importer that produces interleaved samples uses [AudioClip](../../engine/core/include/engine/core/audio_clip.hpp). Only a consumer that plays the samples needs [the mixer](../../engine/client/include/engine/client/audio.hpp).
+The engine exposes subsystems under `engine` and the SDK exports C++ contracts under `openbof::sdk`. Game policies live under `bof3`. Use the narrowest target that provides the required contract. For example, an importer that produces interleaved samples uses [AudioClip](../../engine/core/include/engine/core/audio_clip.hpp). Only a consumer that plays the samples needs [the mixer](../../engine/client/include/engine/client/audio.hpp).
 
 | Namespace         | Public Header Contract                                                                                                                               | Isolated Backend (`.cpp` only)                                                                                                                            | CMake Seam / Toggle                                                                  |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -283,7 +283,7 @@ The engine exposes subsystems under `engine` and the SDK exports C++ contracts u
 | `engine::anim`    | `engine/sim/anim.hpp` (`SkeletonDesc`, `AnimClip`, `PoseBuffer`, `sample_clip`, `blend_poses`, `compute_model_matrices`)                             | Built-in deterministic TRS/SLERP sampler and hierarchy solver in `anim.cpp`                                                                               | Built-in                                                                             |
 | `engine::sim`     | `engine/sim/{world,components,hierarchy,relations,reflection,prefab,scheduler,events,event_bus,game_host,host_bridge,luau_host,snapshot,rewind}.hpp` | EnTT `v4.0.0`, Luau `0.750`, LZ4                                                                                                                          | `cmake/entt.cmake`, `cmake/luau.cmake`                                               |
 | `engine::client`  | `engine/client/{frame_graph,interpolation,platform,ui,advanced_render,crash_share}.hpp`                                                              | SDL3, HarfBuzz, FreeType                                                                                                                                  | `pkg-config sdl3 harfbuzz freetype2`                                                 |
-| `sdk::*`          | `sdk/include/openbof3/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/`                                                                            | Pure-C `GameApi` / `EngineServices` ABI + TOML/mod loaders                                                                                                | `openbof3::sdk`                                                                      |
+| `sdk::*`          | `sdk/include/openbof/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/`                                                                            | Pure-C `GameApi` / `EngineServices` ABI + TOML/mod loaders                                                                                                | `openbof::sdk`                                                                      |
 | `bof3::*`         | Strictly inside `games/bof3/` (`game.so` + optional `game_legacy.{dll,so,dylib}`)                                                                    | Dynamic game module loaded via `dlopen` (zero SDL3 linkage)                                                                                               | `ENGINE_STATIC_GAME=OFF\|ON`                                                         |
 
 ## Engine Subsystems

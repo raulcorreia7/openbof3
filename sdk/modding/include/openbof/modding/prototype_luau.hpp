@@ -3,13 +3,13 @@
 // PrototypeDb interoperability for the validated PrototypeRegistry.
 // Kept in the engine-linked mod runtime so the data registry stays portable.
 
-#include <openbof3/modding/prototype_registry.hpp>
+#include <openbof/modding/prototype_registry.hpp>
 
 namespace engine::sim {
 class PrototypeDb;
 }
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 // Bridges Factorio Stage 1 Luau PrototypeDb records into this validated registry.
 // A synchronized import applies removals and preserves unchanged TOML values and provenance.
@@ -20,4 +20,4 @@ namespace openbof3::sdk::modding {
 
 void export_to_luau_db(const PrototypeRegistry& registry, engine::sim::PrototypeDb& db);
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

@@ -29,7 +29,7 @@ Developer and modder branch, worktree and folder rules: [`AGENTS.md`](AGENTS.md)
 ## Modding & Public SDK
 
 - [`MODDING.md`](MODDING.md) — Live mod walkthrough (`games/bof3/packs/astral`), `ui.*` menus, `pack.toml`, Stage 1/2 Luau examples, `vanilla_caps`, and headless Total Conversions.
-- [`sdk/include/openbof3/sdk/README.md`](../sdk/include/openbof3/sdk/README.md) — Public C/C++23 SDK headers shared by `games/bof3/`, `games/sandbox/`, and community modules.
+- [`sdk/include/openbof/sdk/README.md`](../sdk/include/openbof/sdk/README.md) — Public C/C++23 SDK headers shared by `games/bof3/`, `games/sandbox/`, and community modules.
 - [`sdk/luau/openbof3.d.luau`](../sdk/luau/openbof3.d.luau) — Strict Luau `0.750` type definitions for `ecs`, `data`, `events`, `rules`, `systems`, `saves`, and `ui`.
 
 ## Project Status, Provenance & Benchmarks

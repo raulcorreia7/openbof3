@@ -1,4 +1,4 @@
-#include <openbof3/modding/prototype_registry.hpp>
+#include <openbof/modding/prototype_registry.hpp>
 
 #include <doctest/doctest.h>
 #include <string>
@@ -6,8 +6,8 @@
 
 namespace {
 
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 
 TEST_CASE("prototype_registry: unlimited registration across all core domains without fixed caps") {
     PrototypeRegistry reg;

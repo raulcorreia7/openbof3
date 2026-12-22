@@ -3,7 +3,7 @@
 #include <bof3/ui_art.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 namespace bof3 {
 using namespace engine::types;

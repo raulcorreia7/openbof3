@@ -5,7 +5,7 @@
 // Primary external ABI (C11, ABI-isolated):
 //   New and external C/C++ game modules MUST implement the flat versioned C11
 //   contract (`GameModuleApi` <-> `EngineServices`) exported via
-//   `engine_game_module_get_api` in `<openbof3/sdk/game_api.h>`.
+//   `engine_game_module_get_api` in `<openbof/sdk/game_api.h>`.
 //   No EnTT, STL, or RTTI types cross the `GameModuleApi` boundary; hosts
 //   auto-negotiate `engine_game_module_get_api` ahead of any legacy symbol.
 //
@@ -16,10 +16,10 @@
 //   Do not use them for new external modules.
 
 #include <engine/sim/game_host.hpp>
-#include <openbof3/sdk/ecs.hpp>
-#include <openbof3/sdk/game_api.h>
+#include <openbof/sdk/ecs.hpp>
+#include <openbof/sdk/game_api.h>
 
-namespace openbof3::sdk {
+namespace openbof::sdk {
 
 // Primary external C11 ABI contract (preferred for all new modules).
 using ::EngineGameModuleGetApiFn;
@@ -56,4 +56,4 @@ using engine::sim::register_game_system;
 // @deprecated Legacy EngineApi helper for shared-registry `GameApi` modules.
 using engine::sim::track_game_connection;
 
-} // namespace openbof3::sdk
+} // namespace openbof::sdk
