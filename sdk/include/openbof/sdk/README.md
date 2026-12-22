@@ -73,7 +73,7 @@ Set `ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE` to opt in to F7. The example uses a
 
 ## Build in-tree or use the shared world
 
-The [embedded example](../../../tests/embedded) builds the [sandbox](../../../../games/sandbox) and the C/C++ external examples inside a parent CMake project. The [sandbox](../../../../games/sandbox/src/sandbox_game.cpp) now exports **only** the pure flat C11 `GameModuleApi` entry point (`engine_game_module_get_api`), including `register_system` and `submit_hud`, with zero EnTT coupling and no legacy `engine_game_get_api` or `openbof3_game_get_api` symbols.
+The [embedded example](../../../tests/embedded) builds the C and C++ external examples inside a parent CMake project, both exporting only the flat C11 `GameModuleApi` entry point (`engine_game_module_get_api`).
 
 ```cmake
 set(BUILD_TESTING OFF)
@@ -85,16 +85,15 @@ For modules that explicitly need direct EnTT registry access inside a matching C
 
 An embedded build leaves the campaign, example, presentation libraries and importers off by default. Enable `OPENBOF_BUILD_CLIENT` and select `ENGINE_RHI_BACKEND=sdl_gpu` for the graphical host. For stand-alone gameplay rules, set `OPENBOF_BUILD_GAMEPLAY` before adding the subdirectory and link `bof3::gameplay`. The [gameplay consumer](../../../../games/bof3/tests/gameplay_consumer) exercises extended parties, vitals and wide effect slots without loading a disc or the campaign.
 
-## Run the sandbox
+## Run the SDK tests
 
 ```sh
 cmake --preset linux-sdk
 cmake --build --preset linux-sdk
-build/linux-sdk/bin/openbof_headless --pack games/sandbox --game "$PWD/build/linux-sdk/lib/libsandbox_game.so" --ticks 120 --verify-zero-alloc
 ctest --preset linux-sdk
 ```
 
-Add `--physics` for the optional simulation demo. The [pack](../../../../games/sandbox/pack.toml) runs data, updates and final fixes before freezing the prototypes and starting control. See the [modding guide](../../../../docs/architecture/modding-and-assets.md) for ordering, validation and reload behavior.
+The external examples under `sdk/tests/external` run data, updates and final fixes before freezing prototypes and starting control. See the [modding guide](../../../../docs/architecture/modding-and-assets.md) for ordering, validation and reload behavior.
 
 ## Standalone gameplay rules
 
@@ -164,34 +163,4 @@ cmake -S sdk/tests/external -B build/android-modules -G Ninja \
 cmake --build build/android-modules
 ```
 
-## Drawing without a host
-
-The Gameplay installation also exports `OpenBOF::Video`. It has no engine, device, disc or game rules dependency. Link only this target to render a sprite sheet, inspect imported data or draw a preview in an editor.
-
-```cmake
-find_package(OpenBOFGameplay CONFIG REQUIRED)
-target_link_libraries(preview PRIVATE OpenBOF::Video)
-```
-
-Each [Surface](../../../../games/bof3/include/bof3/video/surface.hpp) owns an independent drawing state, native words and replacement cache. This example draws one red pixel and reads the RGBA result.
-
-```cpp
-#include <bof3/video/surface.hpp>
-#include <array>
-
-int main() {
-    bof3::video::Surface surface;
-    constexpr std::array<std::uint32_t, 2> dot{0x680000ff, 0};
-    if (surface.draw(dot) != dot.size()) return 1;
-    std::array<std::uint8_t, 4> pixel{};
-    if (!surface.render({.area = {0, 0, 1, 1}}, pixel)) return 2;
-    return pixel == decltype(pixel){255, 0, 0, 255} ? 0 : 3;
-}
-```
-
-- `configure` supplies the clip rectangle, draw offsets, page, mask, dither and texture window. `draw` consumes one polygon, rectangle or line packet. Zero means the input was invalid or incomplete.
-- `upload` and `read` transfer exactly two little-endian bytes per word. The original memory layout wraps coordinates over 1024 × 512 words. Overlapping moves process rows from top to bottom. A full snapshot occupies `bof3::video::native_bytes` bytes.
-- `render` takes a view and exactly `w * h * scale(format) * scale(format) * 4` bytes. Its output is tightly packed RGBA8. `DisplayFormat::Rgb24` starts at a word address and reads three bytes per pixel. It stays at native scale.
-- `bind` borrows a [TextureSource](../../../../games/bof3/include/bof3/video/texture_source.hpp). A resolver receives native pixels and writes 4× replacements. Advance its generation when the contents or resolver change. Set it to zero to disable reuse across calls. `unbind` releases the callbacks and retains the pending frame. `bind({})` restores native resolution.
-
-See the [independent consumer](../../../../games/bof3/tests/gameplay_consumer/main.cpp), [packet tests](../../../../games/bof3/video/tests/surface_test.cpp) and [benchmark](../../../../games/bof3/video/benchmarks/surface.cpp).
+See the [independent consumer](../../../../games/bof3/tests/gameplay_consumer/main.cpp) for standalone `OpenBOF::Gameplay` usage. The legacy `OpenBOF::Video` surface library is archived at tag `archive/pre-cleanroom-cutoff`.

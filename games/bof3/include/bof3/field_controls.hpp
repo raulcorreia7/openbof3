@@ -1,11 +1,13 @@
 #pragma once
 
-#include <bof3/actor_effects.hpp>
 #include <bof3/actor_motion.hpp>
 #include <bof3/actor_schedule.hpp>
 #include <bof3/actor_turn.hpp>
 #include <bof3/block_motion.hpp>
 #include <bof3/cell_walk.hpp>
+#include <bof3/domain/field/actor_effects_policy.hpp>
+#include <bof3/domain/party/ladder_policy.hpp>
+#include <bof3/domain/party/party_modes_policy.hpp>
 #include <bof3/encounter_pacing.hpp>
 #include <bof3/field_actor.hpp>
 #include <bof3/field_contact.hpp>
@@ -14,8 +16,6 @@
 #include <bof3/field_requests.hpp>
 #include <bof3/movement_step.hpp>
 #include <bof3/party_jump.hpp>
-#include <bof3/party_ladder.hpp>
-#include <bof3/party_modes.hpp>
 #include <bof3/party_walk.hpp>
 #include <bof3/placement.hpp>
 #include <bof3/rock_collision.hpp>

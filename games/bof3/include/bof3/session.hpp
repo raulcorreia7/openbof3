@@ -1,7 +1,6 @@
 #pragma once
 
 #include <bof3/types.hpp>
-#include <bof3/video/texture_source.hpp>
 
 #include <string>
 
@@ -23,7 +22,16 @@ struct SessionFrame {
     u32 stub_count{};
 };
 
-using SessionTextures = video::TextureSource;
+// Borrowed until the next bind or unbind. Resolve returns a fourfold RGBA image.
+// Change generation whenever a context's contents or resolver change, including
+// when reusing a context address. Zero disables reuse between binds.
+struct SessionTextures {
+    void* context{};
+    bool (*resolve)(void*, u32 width, u32 height, const u32* native, u32* output) noexcept {};
+    bool (*contains)(void*, u32 width, u32 height) noexcept {};
+    u64 generation{};
+    bool high_resolution{};
+};
 
 struct SessionPad {
     // The provider may borrow these bindings only during this call to tick.

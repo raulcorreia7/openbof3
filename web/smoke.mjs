@@ -16,9 +16,12 @@ const webJs = path.join(buildDir, "web", "openbof_web.js");
 assert.ok(fs.existsSync(headlessJs), `missing ${headlessJs}`);
 assert.ok(fs.existsSync(webJs), `missing ${webJs}`);
 
-const sandboxDir = path.resolve("games/sandbox");
-const packToml = fs.readFileSync(path.join(sandboxDir, "pack.toml"));
-const dataLuau = fs.readFileSync(path.join(sandboxDir, "data.luau"));
+const packToml = Buffer.from(
+  '[pack]\nid = "sandbox.tc"\nversion = "1.0.0"\nrequires_sdk = "1.0.0"\ntype = "total_conversion"\n',
+);
+const dataLuau = Buffer.from(
+  '--!strict\nlocal _ = 1\n',
+);
 const require = createRequire(import.meta.url);
 
 // 1. Run openbof_headless.js under Node with MEMFS /sandbox populated via preRun.

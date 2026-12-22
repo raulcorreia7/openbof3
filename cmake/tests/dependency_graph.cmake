@@ -43,8 +43,8 @@ add_library(content::localization ALIAS content_localization)
 add_library(bof3_retail STATIC dummy.c)
 add_library(bof3::retail ALIAS bof3_retail)
 target_link_libraries(bof3_retail PUBLIC content::localization)
-add_library(bof3_legacy STATIC dummy.c)
-target_link_libraries(bof3_legacy PRIVATE openbof::sdk_pack bof3::retail)
+add_library(bof3_importer STATIC dummy.c)
+target_link_libraries(bof3_importer PRIVATE openbof::sdk_pack bof3::retail)
 add_library(openbof_headless STATIC dummy.c)
 target_link_libraries(openbof_headless PRIVATE openbof_sdk_pack)
 ]=])
@@ -56,9 +56,9 @@ add_library(engine_primitives INTERFACE)
 target_link_libraries(engine_primitives INTERFACE $<BUILD_INTERFACE:engine::base>)
 add_library(bof3_gameplay INTERFACE)
 target_link_libraries(bof3_gameplay INTERFACE $<LINK_ONLY:engine::base>)
-add_library(compat_native_mine STATIC dummy.c)
+add_library(bof3_emi STATIC dummy.c)
 add_library(openbof_headless STATIC dummy.c)
-target_link_libraries(openbof_headless PRIVATE $<TARGET_NAME_IF_EXISTS:compat_native_mine>)
+target_link_libraries(openbof_headless PRIVATE $<TARGET_NAME_IF_EXISTS:bof3_emi>)
 add_library(engine_io INTERFACE)
 add_library(engine_platform INTERFACE)
 add_library(engine_archive INTERFACE)
@@ -91,7 +91,6 @@ add_subdirectory(engine/base)
 add_library(engine_sim OBJECT dummy.c)
 add_library(engine::sim ALIAS engine_sim)
 add_library(engine_client STATIC dummy.c)
-add_library(bof3_video STATIC dummy.c $<TARGET_OBJECTS:engine_sim>)
 add_library(engine_io STATIC dummy.c)
 add_library(wrapper INTERFACE IMPORTED)
 set_property(TARGET wrapper PROPERTY INTERFACE_LINK_LIBRARIES engine::sim)
@@ -103,8 +102,8 @@ target_link_libraries(openbof_game_sdk INTERFACE "$<IF:$<BOOL:0>,engine::sim,eng
 add_library(openbof_sdk_pack STATIC dummy.c)
 target_link_libraries(openbof_sdk_pack PRIVATE debug engine_base)
 add_library(bof3_game STATIC dummy.c)
-add_library(bof3_transition SHARED IMPORTED)
-target_link_libraries(bof3_game PRIVATE bof3_transition)
+add_library(bof3_importer SHARED IMPORTED)
+target_link_libraries(bof3_game PRIVATE bof3_importer)
 add_library(extra_objects INTERFACE)
 target_sources(extra_objects INTERFACE $<TARGET_OBJECTS:engine_sim>)
 add_library(bof3_gameplay INTERFACE)
@@ -118,9 +117,9 @@ target_link_libraries(openbof_headless PRIVATE openbof_sdk_client)
 	elseif(name STREQUAL "cycle")
 		set(body [=[
 add_library(bof3_game STATIC dummy.c)
-add_library(bof3_legacy STATIC dummy.c)
-target_link_libraries(bof3_game PRIVATE bof3_legacy)
-target_link_libraries(bof3_legacy PRIVATE bof3_game)
+add_library(bof3_importer STATIC dummy.c)
+target_link_libraries(bof3_game PRIVATE bof3_importer)
+target_link_libraries(bof3_importer PRIVATE bof3_game)
 ]=])
 	else()
 		message(FATAL_ERROR "dependency-graph test: unknown fixture '${name}'")
@@ -165,7 +164,7 @@ openbof_run_fixture(reverse FAIL
 	EXPECT
 		"engine_primitives -> engine_base"
 		"forbidden gameplay base dependency: bof3_gameplay -> engine_base"
-		"openbof_headless -> compat_native_mine"
+		"openbof_headless -> bof3_emi"
 		"engine_io -> engine_platform"
 		"engine_archive -> engine_platform"
 		"content_localization -> bof3_retail"
@@ -178,14 +177,13 @@ openbof_run_fixture(reverse FAIL
 )
 openbof_run_fixture(missing FAIL EXPECT "unclassified target accidental_bridge")
 openbof_run_fixture(indirect FAIL EXPECT
-	"bof3_video -> engine_sim"
 	"engine_io -> engine_sim"
 	"engine_io -> engine_client"
 	"engine_base -> engine_client"
 	"openbof_game_sdk -> engine_sim"
 	"openbof_game_sdk -> engine_base"
 	"openbof_sdk_pack -> engine_base"
-	"bof3_game -> bof3_transition"
+	"bof3_game -> bof3_importer"
 	"bof3_gameplay -> engine_sim"
 	"bof3_game reaches engine_client"
 	"openbof_headless reaches engine_client"
@@ -193,6 +191,6 @@ openbof_run_fixture(indirect FAIL EXPECT
 openbof_run_fixture(cycle FAIL
 	EXPECT
 		"dependency cycle"
-		"bof3_game -> bof3_legacy -> bof3_game"
+		"bof3_game -> bof3_importer -> bof3_game"
 )
 message(STATUS "dependency-graph tests: valid, reverse, missing, indirect, cycle passed")
