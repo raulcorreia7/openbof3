@@ -21,11 +21,13 @@ add_library(engine_core SHARED
 	src/dynlib/dynlib_common.cpp
 )
 add_library(engine::core ALIAS engine_core)
+add_library(openbof::core ALIAS engine_core)
 target_compile_features(engine_core PUBLIC cxx_std_23)
 target_sources(engine_core PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/engine/core.hpp
 		include/engine/core/types.hpp
 		include/engine/core/audio_clip.hpp
 		include/engine/core/audio_synth.h
