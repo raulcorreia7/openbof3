@@ -291,5 +291,5 @@ CONFIGURE_PRESETS = $(shell cmake --list-presets=configure | awk -F '"' '/^[[:sp
 clean: ## Remove the selected CMake preset directory.
 	@case " $(strip $(CONFIGURE_PRESETS)) " in *" $(PRESET) "*) cmake -E rm -rf -- "build/$(PRESET)";; *) echo "Unknown preset: $(PRESET)" >&2; exit 1;; esac
 
-distclean: ## Remove preset directories and keep extracted discs, routes and reference data.
-	@cmake -E rm -rf -- $(addprefix build/,$(CONFIGURE_PRESETS))
+distclean: ## Remove all generated build output under build/.
+	@cmake -E rm -rf -- build
