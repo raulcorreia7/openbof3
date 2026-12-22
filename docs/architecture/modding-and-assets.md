@@ -201,7 +201,7 @@ Enhanced v1 archives instead use a root `mod.toml` with `api_version = 1`, `text
 
 ### Offline Cooker Pipeline (`openbof_cook`)
 
-The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); `content/retail/` C++ includes remain isolated to `sdk/content/` and `games/bof3/legacy/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
+The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); `bof3/content/retail/` C++ includes remain isolated to `games/bof3/content/retail/`, `games/bof3/legacy/`, and `sdk/ffi/src/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
 
 ```text
 Modder Loose Source Tree                     Optional Retail Disc (BOF3)

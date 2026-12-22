@@ -1,10 +1,10 @@
 #include <bof3/compat/emi.hpp>
+#include <bof3/content/retail/area.hpp>
+#include <bof3/content/retail/emi.hpp>
+#include <bof3/content/retail/packed_sprite.hpp>
+#include <bof3/content/retail/registry.hpp>
+#include <bof3/content/retail/str.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
-#include <content/retail/area.hpp>
-#include <content/retail/emi.hpp>
-#include <content/retail/packed_sprite.hpp>
-#include <content/retail/registry.hpp>
-#include <content/retail/str.hpp>
 #include <engine/base/platform/files.hpp>
 #include <engine/client/audio.hpp>
 

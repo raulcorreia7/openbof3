@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bof3/content.hpp>
-#include <content/retail/addresses.hpp>
+#include <bof3/content/retail/addresses.hpp>
 #include <engine/base/bytes.hpp>
 
 #include <bit>

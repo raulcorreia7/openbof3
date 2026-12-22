@@ -1,6 +1,6 @@
 #include "streams.hpp"
 
-#include <content/retail/str.hpp>
+#include <bof3/content/retail/str.hpp>
 #include <engine/base/bytes.hpp>
 
 #include "disc_layout.hpp"

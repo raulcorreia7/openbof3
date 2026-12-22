@@ -41,8 +41,8 @@ engine/base -> engine/sim -> engine/rhi, engine/slang, engine/client -> sdk/ -> 
   `games/bof3/transition/`. Keep provider headers and mutable state private, track compiled units
   and writable symbols in the generated `retirement.tsv`, and remove transitional dependencies
   before final delivery.
-- All retail disc decoding stays in `games/bof3/legacy/`, `sdk/content/`, and
-  `tools/cook/openbof_cook.py`. `content/retail/` includes are gated by
+- All retail disc decoding stays in `games/bof3/content/retail/`, `games/bof3/legacy/`,
+  `sdk/ffi/src/`, and `tools/cook/openbof_cook.py`. `bof3/content/retail/` includes are gated by
   `cmake/CheckLayerHygiene.cmake`.
 - Never place `ffmpeg`/`libav*` tokens in `engine/`, `sdk/`, `games/`, `CMakeLists.txt`,
   `CMakePresets.json`, or `cmake/`.

@@ -1,9 +1,9 @@
+#include <bof3/content/retail/abilities.hpp>
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/encounters.hpp>
+#include <bof3/content/retail/records.hpp>
+#include <bof3/content/retail/resources.hpp>
 #include <bof3/legacy/retail_tables.hpp>
-#include <content/retail/abilities.hpp>
-#include <content/retail/addresses.hpp>
-#include <content/retail/encounters.hpp>
-#include <content/retail/records.hpp>
-#include <content/retail/resources.hpp>
 
 #include "catalog.hpp"
 

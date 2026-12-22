@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-namespace bof3::data {
+namespace openbof::content {
 namespace {
 using simdjson::dom::array;
 using simdjson::dom::element;
@@ -147,4 +147,4 @@ Campaign parse_campaign(std::string_view json) {
     }
     return campaign;
 }
-} // namespace bof3::data
+} // namespace openbof::content

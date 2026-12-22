@@ -1,7 +1,7 @@
+#include <bof3/content/retail/cues.hpp>
+#include <bof3/content/retail/sep.hpp>
+#include <bof3/content/retail/vab.hpp>
 #include <bof3/types.hpp>
-#include <content/retail/cues.hpp>
-#include <content/retail/sep.hpp>
-#include <content/retail/vab.hpp>
 
 #include "catalog.hpp"
 #include "streams.hpp"

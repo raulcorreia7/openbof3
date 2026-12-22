@@ -1,9 +1,9 @@
 #include <bof3/compat/render.hpp>
+#include <bof3/content/retail/area.hpp>
+#include <bof3/content/retail/encounters.hpp>
+#include <bof3/content/retail/texture.hpp>
 #include <bof3/legacy/retail_tables.hpp>
 #include <bof3/map_geometry.hpp>
-#include <content/retail/area.hpp>
-#include <content/retail/encounters.hpp>
-#include <content/retail/texture.hpp>
 #include <engine/base/hash.hpp>
 
 #include "catalog.hpp"

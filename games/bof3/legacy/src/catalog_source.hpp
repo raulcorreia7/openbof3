@@ -1,7 +1,7 @@
 #pragma once
 
+#include <bof3/content/retail/emi.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
-#include <content/retail/emi.hpp>
 #include <engine/base/io/vfs.hpp>
 
 namespace bof3::legacy {

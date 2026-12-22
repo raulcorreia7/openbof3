@@ -1,7 +1,7 @@
-#include <content/retail/emi.hpp>
-#include <content/retail/memcard.hpp>
-#include <content/retail/texture.hpp>
-#include <content/retail/vab.hpp>
+#include <bof3/content/retail/emi.hpp>
+#include <bof3/content/retail/memcard.hpp>
+#include <bof3/content/retail/texture.hpp>
+#include <bof3/content/retail/vab.hpp>
 #include <engine/base/scalars.hpp>
 #include <openbof/ffi.h>
 

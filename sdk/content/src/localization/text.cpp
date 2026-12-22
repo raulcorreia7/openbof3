@@ -4,7 +4,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace bof3::l10n {
+namespace openbof::l10n {
 namespace {
 
 struct Mark {
@@ -89,4 +89,4 @@ std::vector<std::byte> encode_text(const GameText& text) {
     return bytes;
 }
 
-} // namespace bof3::l10n
+} // namespace openbof::l10n

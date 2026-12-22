@@ -7,6 +7,6 @@ files:
   - "sdk/**"
   - "games/**"
 ignores:
-  - "sdk/content/**"
+  - "games/bof3/content/retail/**"
 rule:
   pattern: std::any

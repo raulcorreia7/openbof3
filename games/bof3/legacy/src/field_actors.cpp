@@ -1,5 +1,5 @@
 #include <bof3/compat/render.hpp>
-#include <content/retail/addresses.hpp>
+#include <bof3/content/retail/addresses.hpp>
 #include <engine/base/bytes.hpp>
 
 #include "area_sprites.hpp"

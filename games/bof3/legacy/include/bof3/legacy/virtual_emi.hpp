@@ -1,6 +1,6 @@
 #pragma once
 
-#include <content/retail/emi.hpp>
+#include <bof3/content/retail/emi.hpp>
 #include <engine/base/io/vfs.hpp>
 #include <engine/base/scalars.hpp>
 
