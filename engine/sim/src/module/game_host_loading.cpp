@@ -14,6 +14,88 @@ namespace {
     return sym == ENGINE_GAME_MODULE_SYMBOL;
 }
 
+[[nodiscard]] bool log_and_close(core::DynLib& lib, StrView message) {
+    lib.close();
+    ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
+    return false;
+}
+
+[[nodiscard]] bool resolve_explicit_symbol(core::DynLib& lib, cstr entry_symbol, const GameModuleApi*& mod_api,
+                                           const GameApi*& leg_api, Str& used_symbol) {
+    void* sym = lib.symbol(entry_symbol);
+    if (sym == nullptr) {
+        return log_and_close(lib, "requested game module entry symbol not found");
+    }
+    used_symbol = entry_symbol;
+    if (is_module_symbol(entry_symbol)) {
+        auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
+        mod_api = fn();
+        if (!engine_validate_game_module_abi(mod_api)) {
+            return log_and_close(lib, "GameModuleApi ABI validation failed");
+        }
+        return true;
+    }
+    auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
+    leg_api = fn();
+    if (!engine_validate_legacy_game_abi(leg_api)) {
+        return log_and_close(lib, "GameApi ABI validation failed");
+    }
+    return true;
+}
+
+[[nodiscard]] bool resolve_auto_symbol(core::DynLib& lib, const GameModuleApi*& mod_api, const GameApi*& leg_api,
+                                       Str& used_symbol) {
+    // Auto-negotiate: prefer flat C ABI GameModuleApi, fall back cleanly to legacy GameApi.
+    if (void* sym = lib.symbol(ENGINE_GAME_MODULE_SYMBOL)) {
+        auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
+        mod_api = fn();
+        if (!engine_validate_game_module_abi(mod_api)) {
+            return log_and_close(lib, "GameModuleApi ABI validation failed");
+        }
+        used_symbol = ENGINE_GAME_MODULE_SYMBOL;
+        return true;
+    }
+
+    const cstr legacy_candidates[] = {ENGINE_GAME_PRODUCT_LEGACY_SYMBOL, "engine_game_get_api"};
+    for (const cstr candidate : legacy_candidates) {
+        if (candidate[0] == '\0') continue;
+        void* sym = lib.symbol(candidate);
+        if (sym == nullptr) continue;
+        auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
+        leg_api = fn();
+        if (!engine_validate_legacy_game_abi(leg_api)) {
+            return log_and_close(lib, "GameApi ABI validation failed");
+        }
+        used_symbol = candidate;
+        return true;
+    }
+
+    return log_and_close(lib, "no valid game module entry point exported");
+}
+
+[[nodiscard]] bool invoke_module_on_load(const GameModuleApi* mod_api, const EngineServices& services,
+                                         const GameApi* legacy_api, const EngineApi& api, bool is_reload) {
+    if (mod_api != nullptr) {
+        return mod_api->on_load == nullptr || mod_api->on_load(&services, is_reload);
+    }
+    if (legacy_api != nullptr && legacy_api->on_load != nullptr) {
+        return legacy_api->on_load(&api, is_reload);
+    }
+    return true;
+}
+
+template <typename HandoverT>
+[[nodiscard]] bool restore_handover_state(const GameModuleApi* mod_api, const EngineServices& services, bool is_reload,
+                                          const HandoverT* handover) {
+    if (!is_reload || handover == nullptr || !handover->present || mod_api == nullptr ||
+        mod_api->deserialize_state == nullptr) {
+        return true;
+    }
+    const EngineStateView view{handover->schema_version, 0u,
+                               handover->bytes.empty() ? nullptr : handover->bytes.data(), handover->bytes.size()};
+    return mod_api->deserialize_state(&services, &view);
+}
+
 } // namespace
 
 void GameHost::cleanup_shadow_file() noexcept {
@@ -55,66 +137,13 @@ bool GameHost::open_shadow_library(StrView shadow_path, StrView resolved_source,
         return false;
     }
 
-    auto fail = [&](StrView message) {
-        lib.close();
-        ENGINE_LOG_CH_ERROR(core::LogChannel::HotReload, message);
-        return false;
-    };
-
     const GameModuleApi* mod_api = nullptr;
     const GameApi* leg_api = nullptr;
     Str used_symbol;
-
-    if (entry_symbol != nullptr && entry_symbol[0] != '\0') {
-        void* sym = lib.symbol(entry_symbol);
-        if (sym == nullptr) {
-            return fail("requested game module entry symbol not found");
-        }
-        used_symbol = entry_symbol;
-        if (is_module_symbol(entry_symbol)) {
-            auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
-            mod_api = fn();
-            if (!engine_validate_game_module_abi(mod_api)) {
-                return fail("GameModuleApi ABI validation failed");
-            }
-        } else {
-            auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
-            leg_api = fn();
-            if (!engine_validate_legacy_game_abi(leg_api)) {
-                return fail("GameApi ABI validation failed");
-            }
-        }
-    } else {
-        // Auto-negotiate: prefer flat C ABI GameModuleApi, fall back cleanly to legacy GameApi.
-        if (void* sym = lib.symbol(ENGINE_GAME_MODULE_SYMBOL)) {
-            auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
-            mod_api = fn();
-            if (!engine_validate_game_module_abi(mod_api)) {
-                return fail("GameModuleApi ABI validation failed");
-            }
-            used_symbol = ENGINE_GAME_MODULE_SYMBOL;
-        }
-
-        if (mod_api == nullptr) {
-            const cstr legacy_candidates[] = {ENGINE_GAME_PRODUCT_LEGACY_SYMBOL, "engine_game_get_api"};
-            for (const cstr candidate : legacy_candidates) {
-                if (candidate[0] == '\0') continue;
-                void* sym = lib.symbol(candidate);
-                if (sym == nullptr) continue;
-                auto* fn = reinterpret_cast<EngineGameGetApiFn>(sym);
-                leg_api = fn();
-                if (!engine_validate_legacy_game_abi(leg_api)) {
-                    return fail("GameApi ABI validation failed");
-                }
-                used_symbol = candidate;
-                break;
-            }
-        }
-
-        if (mod_api == nullptr && leg_api == nullptr) {
-            return fail("no valid game module entry point exported");
-        }
-    }
+    const bool has_explicit = entry_symbol != nullptr && entry_symbol[0] != '\0';
+    const bool resolved = has_explicit ? resolve_explicit_symbol(lib, entry_symbol, mod_api, leg_api, used_symbol)
+                                       : resolve_auto_symbol(lib, mod_api, leg_api, used_symbol);
+    if (!resolved) return false;
 
     out.lib = std::move(lib);
     out.shadow = Str(shadow_path);
@@ -146,16 +175,7 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, Activation activatio
         return false;
     };
 
-    bool load_ok = true;
-    if (game_module_api_ != nullptr) {
-        if (game_module_api_->on_load != nullptr) {
-            load_ok = game_module_api_->on_load(&services_, is_reload);
-        }
-    } else if (game_api_ != nullptr && game_api_->on_load != nullptr) {
-        load_ok = game_api_->on_load(&api_, is_reload);
-    }
-
-    if (!load_ok) {
+    if (!invoke_module_on_load(game_module_api_, services_, game_api_, api_, is_reload)) {
         return abort_activation("game module on_load returned false");
     }
 
@@ -163,13 +183,8 @@ bool GameHost::activate_loaded_module(ResolvedModule&& mod, Activation activatio
         restore_and_migrate(*buffers);
     }
 
-    if (is_reload && handover != nullptr && handover->present && game_module_api_ != nullptr &&
-        game_module_api_->deserialize_state != nullptr) {
-        const EngineStateView view{handover->schema_version, 0u,
-                                   handover->bytes.empty() ? nullptr : handover->bytes.data(), handover->bytes.size()};
-        if (!game_module_api_->deserialize_state(&services_, &view)) {
-            return abort_activation("game module deserialize_state returned false");
-        }
+    if (!restore_handover_state(game_module_api_, services_, is_reload, handover)) {
+        return abort_activation("game module deserialize_state returned false");
     }
 
     module_active_ = game_module_api_ != nullptr;

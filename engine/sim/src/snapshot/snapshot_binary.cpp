@@ -149,6 +149,56 @@ void write_schema(BinaryOutArchive& ar, const SchemaDesc& s) {
     return true;
 }
 
+[[nodiscard]] bool load_pool_entities(BinaryInArchive& ar, DynamicPodStorage* dyn, StrId type_id) {
+    u64 ent_count = 0;
+    ar(ent_count);
+    if (!ar.ok() || ent_count > ar.remaining() / sizeof(entt::entity)) return false;
+    for (u64 i = 0; i < ent_count; ++i) {
+        entt::entity e = entt::null;
+        std::vector<byte> raw;
+        ar(e);
+        if (!ar.read_bytes(raw)) return false;
+        if (dyn != nullptr) {
+            (void)dyn->emplace(type_id, e, ByteSpan{raw.data(), raw.size()});
+        }
+    }
+    return true;
+}
+
+[[nodiscard]] bool load_dynamic_pools(BinaryInArchive& ar, DynamicPodStorage* dyn) {
+    u64 pool_count = 0;
+    ar(pool_count);
+    if (!ar.ok() || pool_count > ar.remaining() / 32u) return false;
+
+    if (dyn != nullptr) dyn->clear();
+    for (u64 p = 0; p < pool_count; ++p) {
+        SchemaDesc s{};
+        if (!read_schema(ar, s)) return false;
+        if (dyn != nullptr) {
+            (void)dyn->register_component(s);
+        }
+        if (!load_pool_entities(ar, dyn, s.type_id)) return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool load_mod_saves(BinaryInArchive& ar, ModSaveStore* mod_saves) {
+    u64 mod_count = 0;
+    ar(mod_count);
+    if (!ar.ok() || mod_count > ar.remaining() / 16u) return false;
+
+    if (mod_saves != nullptr) mod_saves->clear();
+    for (u64 m = 0; m < mod_count; ++m) {
+        Str mod_id;
+        std::vector<byte> blob;
+        if (!ar.read_string(mod_id) || !ar.read_bytes(blob)) return false;
+        if (mod_saves != nullptr) {
+            mod_saves->set(mod_id, ByteSpan{blob.data(), blob.size()});
+        }
+    }
+    return true;
+}
+
 } // namespace
 
 WorldSnapshotBinary save_world_binary(const entt::registry& registry, const DynamicPodStorage* dyn,
@@ -235,46 +285,8 @@ bool load_world_binary(entt::registry& registry, ByteSpan data, DynamicPodStorag
     }
 
     if (!ar.ok()) return false;
-
-    u64 pool_count = 0;
-    ar(pool_count);
-    if (!ar.ok() || pool_count > ar.remaining() / 32u) return false;
-
-    if (dyn != nullptr) dyn->clear();
-    for (u64 p = 0; p < pool_count; ++p) {
-        SchemaDesc s{};
-        if (!read_schema(ar, s)) return false;
-        if (dyn != nullptr) {
-            (void)dyn->register_component(s);
-        }
-        u64 ent_count = 0;
-        ar(ent_count);
-        if (!ar.ok() || ent_count > ar.remaining() / sizeof(entt::entity)) return false;
-        for (u64 i = 0; i < ent_count; ++i) {
-            entt::entity e = entt::null;
-            std::vector<byte> raw;
-            ar(e);
-            if (!ar.read_bytes(raw)) return false;
-            if (dyn != nullptr) {
-                (void)dyn->emplace(s.type_id, e, ByteSpan{raw.data(), raw.size()});
-            }
-        }
-    }
-
-    u64 mod_count = 0;
-    ar(mod_count);
-    if (!ar.ok() || mod_count > ar.remaining() / 16u) return false;
-
-    if (mod_saves != nullptr) mod_saves->clear();
-    for (u64 m = 0; m < mod_count; ++m) {
-        Str mod_id;
-        std::vector<byte> blob;
-        if (!ar.read_string(mod_id) || !ar.read_bytes(blob)) return false;
-        if (mod_saves != nullptr) {
-            mod_saves->set(mod_id, ByteSpan{blob.data(), blob.size()});
-        }
-    }
-
+    if (!load_dynamic_pools(ar, dyn)) return false;
+    if (!load_mod_saves(ar, mod_saves)) return false;
     return ar.ok();
 }
 
