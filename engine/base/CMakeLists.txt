@@ -69,6 +69,7 @@ set(engine_io_sources
 	src/io/read_queue.cpp
 	src/io/save_archive.cpp
 	src/io/save_archive_codec.cpp
+	src/io/dev_overlay.cpp
 )
 add_library(engine_io STATIC ${engine_io_sources})
 add_library(engine::io ALIAS engine_io)
@@ -76,6 +77,7 @@ target_sources(engine_io PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/engine/base/io/dev_overlay.hpp
 		include/engine/base/io/name_table.hpp
 		include/engine/base/io/packages.hpp
 		include/engine/base/io/path.hpp
@@ -334,6 +336,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 		tests/io/packages.cpp
 		tests/io/read_queue.cpp
 		tests/io/save_archive.cpp
+		tests/io/dev_overlay_test.cpp
 		tests/platform/directory_mount.cpp
 		tests/platform/writable_directory.cpp
 	)
