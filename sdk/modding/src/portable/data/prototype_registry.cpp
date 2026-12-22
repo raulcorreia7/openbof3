@@ -1,10 +1,10 @@
-#include <openbof3/modding/prototype_registry.hpp>
+#include <openbof/modding/prototype_registry.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <utility>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 namespace {
 
@@ -668,4 +668,4 @@ void PrototypeRegistry::clear() {
     index_.clear();
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

@@ -1,6 +1,6 @@
 #include <engine/sim/luau_host.hpp>
-#include <openbof3/modding/hook_registry.hpp>
-#include <openbof3/modding/trigger_registry.hpp>
+#include <openbof/modding/hook_registry.hpp>
+#include <openbof/modding/trigger_registry.hpp>
 
 #include <doctest/doctest.h>
 #include <stdexcept>
@@ -10,8 +10,8 @@
 
 namespace {
 
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 
 struct DamageCtx {
     i32 damage = 0;

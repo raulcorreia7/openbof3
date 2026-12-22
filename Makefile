@@ -58,7 +58,7 @@ help: ## Show available targets and variables.
 	@echo "OpenBOF: C++23 EnTT engine and BOF3 reimplementation (CMake presets)"
 	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
-	@echo "Presets:   linux-sandbox | linux-game | linux-sdk | linux-dev | linux-debug | linux-release | linux-sdl-gpu | linux-asan | linux-tsan | linux-static-game"
+	@echo "Presets:   linux-sandbox | linux-game | linux-sdk | linux-dev | linux-debug | linux-release | linux-sdl-gpu | linux-asan | linux-tsan"
 	@echo "Layout:    build/<preset>/{bin,lib,tests,captures}"
 	@echo "Variables: PRESET=$(PRESET), RELEASE_PRESET=$(RELEASE_PRESET), GAME_PRESET=$(GAME_PRESET), SANDBOX_PRESET=$(SANDBOX_PRESET), JOBS=$(JOBS), CHECK=$(CHECK), CMAKE_ARGS=..., ARGS=..."
 	@echo "Disc:      DISC=\"<USA disc or folder>\" (or BOF3_DISC=...); required for 'run', optional for 'test'"

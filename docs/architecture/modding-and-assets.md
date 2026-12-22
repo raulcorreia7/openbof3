@@ -4,7 +4,7 @@ OpenBOF uses a Factorio-inspired two-stage modding model (`Data` → `Control`) 
 
 ## Factorio-Style Data + Control Modding
 
-Packs declare metadata in `pack.toml` (or loose `mod.toml`), resolved before simulation boot by [`resolve_pack_load_order()`](../../sdk/include/openbof3/sdk/pack.hpp). Incompatible `requires_sdk` semver versions, duplicate IDs, missing dependencies, dependency cycles, and declared `conflicts` fail fast with structured `PackProblem` diagnostics before any script executes.
+Packs declare metadata in `pack.toml` (or loose `mod.toml`), resolved before simulation boot by [`resolve_pack_load_order()`](../../sdk/include/openbof/sdk/pack.hpp). Incompatible `requires_sdk` semver versions, duplicate IDs, missing dependencies, dependency cycles, and declared `conflicts` fail fast with structured `PackProblem` diagnostics before any script executes.
 
 ```mermaid
 flowchart LR
@@ -37,7 +37,7 @@ The [cooker](../../tools/cook/openbof_cook.py) writes and flushes an adjacent te
 [TwoStageModLoader](../../sdk/modding/src/loader/mod_loader.cpp) builds an isolated world and Luau environment for the data phase. The loader reads prototypes from TOML, merges locale layers by key and runs each of the three data phases across all packs. The VM defaults to 64 MiB and 200,000 interrupt ticks. Scripts that run during this phase cannot publish save writes or systems to the live world.
 
 - [PrototypeDb](../../engine/sim/include/engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
-- [PrototypeRegistry](../../sdk/modding/include/openbof3/modding/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
+- [PrototypeRegistry](../../sdk/modding/include/openbof/modding/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
 - The loader publishes frozen records and merged locales together. A failed data phase leaves previously published records, locales and saves intact. The new plan remains available for correction. The campaign applies validated timing, labels, [escape bonuses](client.md#change-escape-bonuses), progression limits, texture changes and opt-in dialogue packs together to one world.
 
 ### Progression limits
@@ -62,7 +62,7 @@ The data phases run in a temporary world. A successful load publishes frozen pro
 
 All control scripts in the selection share a staged set of entity, component, schema, relation, event and save changes. Later scripts see earlier writes. Options and media must validate before the old controls are detached. Rejected scripts leave prior registrations, system order, rule quarantine and saved values in place. Successful replacements run on the next host tick. The SDK rejects reloads inside callbacks.
 
-Use [ModRuntime](../../sdk/modding/include/openbof3/modding/mod_runtime.hpp) to bind editable options to a live world. `publish_snapshot` skips unchanged generations. The [client](client.md#open-the-mod-menu) reads the active options through the world context. On unload the game removes that reference before destroying the runtime.
+Use [ModRuntime](../../sdk/modding/include/openbof/modding/mod_runtime.hpp) to bind editable options to a live world. `publish_snapshot` skips unchanged generations. The [client](client.md#open-the-mod-menu) reads the active options through the world context. On unload the game removes that reference before destroying the runtime.
 
 ### Script components
 
@@ -83,7 +83,7 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 
 ### SDK Hook & Trigger Registries (`sdk/modding`)
 
-Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof3/modding/hook_registry.hpp) and [`trigger_registry.hpp`](../../sdk/modding/include/openbof3/modding/trigger_registry.hpp) and owned by `TwoStageModLoader`:
+Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof/modding/hook_registry.hpp) and [`trigger_registry.hpp`](../../sdk/modding/include/openbof/modding/trigger_registry.hpp) and owned by `TwoStageModLoader`:
 
 | Registry          | Execution Model                                                                          | Payload Typing                                                                                          | Primary Use Cases                                                                        |
 | ----------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |

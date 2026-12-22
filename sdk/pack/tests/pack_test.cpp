@@ -1,7 +1,7 @@
 #include <engine/core/jobs.hpp>
 #include <engine/core/vfs.hpp>
 #include <foundation/host/directory_mount.hpp>
-#include <openbof3/sdk/pack.hpp>
+#include <openbof/sdk/pack.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -15,7 +15,7 @@
 
 namespace {
 
-using namespace openbof3::sdk;
+using namespace openbof::sdk;
 
 PackManifest must_parse(StrView toml_text) {
     auto res = parse_pack_manifest(toml_text);

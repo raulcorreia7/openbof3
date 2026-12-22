@@ -1,5 +1,5 @@
 #define OPENBOF3_IMPLEMENT_GAME_MODULE
-#include <openbof3/sdk/game_api.h>
+#include <openbof/sdk/game_api.h>
 
 #include <algorithm>
 #include <array>

@@ -257,7 +257,7 @@ class PackageLinuxTest(unittest.TestCase):
                 "example/game.c",
                 "example/game.cpp",
                 "example/pack.toml",
-                "include/openbof3/sdk/game_api.h",
+                "include/openbof/sdk/game_api.h",
                 "include/engine/sim/game_api_abi.h",
                 "share/cmake/OpenBOF/OpenBOFConfig.cmake",
             ):

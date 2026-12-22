@@ -1,11 +1,11 @@
 #include <engine/sim/world.hpp>
-#include <openbof3/modding/custom_area.hpp>
-#include <openbof3/modding/mod_loader.hpp>
+#include <openbof/modding/custom_area.hpp>
+#include <openbof/modding/mod_loader.hpp>
 
 #include <doctest/doctest.h>
 
-using namespace openbof3::sdk;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using namespace openbof::sdk::modding;
 
 TEST_CASE(
     "sdk::modding custom_area extracts regions, heights, ledges, ladders, entities, and triggers from data.luau") {
@@ -16,7 +16,7 @@ TEST_CASE(
     pkg.manifest.id = "mod.test_sandbox";
     pkg.manifest.version = {1, 0, 0};
     pkg.manifest.sdk_api_version = {1, 0, 0};
-    pkg.manifest.kind = openbof3::sdk::PackKind::Mod;
+    pkg.manifest.kind = openbof::sdk::PackKind::Mod;
     pkg.data_luau = R"luau(
 data.extend({
     {

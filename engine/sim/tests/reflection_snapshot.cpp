@@ -257,6 +257,22 @@ TEST_CASE("reflection_snapshot: security_bounds_overflow_and_json_key_escaping")
     const i32 v = 7;
     const Str json = ReflectionCatalog::serialize_json(key_schema, &v);
     CHECK(json == R"({"a\"b\\c\n":7})");
+    i32 roundtripped = 0;
+    CHECK(ReflectionCatalog::deserialize_json(key_schema, json, &roundtripped));
+    CHECK(roundtripped == 7);
+    CHECK(!ReflectionCatalog::deserialize_json(key_schema, R"({"a\"b\\c\n":7} trailing)", &roundtripped));
+    CHECK(!ReflectionCatalog::deserialize_json(key_schema, R"({"a\"b\\c\n":99999999999999999})", &roundtripped));
+    CHECK(!ReflectionCatalog::deserialize_json(key_schema, R"([])", &roundtripped));
+    SchemaDesc bool_schema{};
+    bool_schema.type_id = "BoolComp"_id;
+    bool_schema.name = "BoolComp";
+    bool_schema.size = 1u;
+    bool_schema.align = 1u;
+    bool_schema.fields.push_back(FieldDesc{"flag", "flag"_id, 0u, 1u, FieldKind::Bool});
+    u8 flag = 0u;
+    CHECK(!ReflectionCatalog::deserialize_json(bool_schema, R"({"flag":"yes"})", &flag));
+    CHECK(ReflectionCatalog::deserialize_json(bool_schema, R"({"flag":true})", &flag));
+    CHECK(flag == 1u);
 
     // 3. Crafted huge-count binary snapshot header fails cleanly without OOM
     std::vector<byte> crafted(64u, byte{0xFF});

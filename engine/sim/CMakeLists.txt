@@ -91,6 +91,7 @@ target_link_libraries(engine_sim
 		Luau::VM
 		Luau::Ast
 		PkgConfig::ENGINE_LZ4
+		PkgConfig::SIMDJSON
 )
 if(TARGET box3d::box3d)
 	target_link_libraries(engine_sim PRIVATE box3d::box3d)
@@ -137,42 +138,36 @@ if(BUILD_TESTING)
 	endif()
 	add_doctest_source(engine_sim_tests engine_sim_engine_contract tests/engine_contract_test.cpp)
 
-	if(ENGINE_STATIC_GAME)
-		add_doctest_source(engine_sim_tests engine_sim_hot_reload tests/hot_reload_test.cpp)
-		target_sources(engine_sim_tests PRIVATE tests/test_game_v1.cpp)
-		set_source_files_properties(tests/hot_reload_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_STATIC_GAME=1)
-	else()
-		add_library(test_game_v1 SHARED tests/test_game_v1.cpp)
-		target_link_libraries(test_game_v1 PRIVATE engine::sim engine::warnings)
-		add_library(test_game_v2 SHARED tests/test_game_v2.cpp)
-		target_link_libraries(test_game_v2 PRIVATE engine::sim engine::warnings)
-		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-			target_compile_options(test_game_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-			target_compile_options(test_game_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-		endif()
-
-		# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
-		add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
-		target_link_libraries(test_module_v1 PRIVATE engine::game_abi foundation::scalars EnTT::EnTT engine::warnings)
-		add_library(test_module_v2 SHARED tests/test_module_v2.cpp)
-		target_link_libraries(test_module_v2 PRIVATE engine::game_abi foundation::scalars EnTT::EnTT engine::warnings)
-		add_library(test_module_bad_abi SHARED tests/test_module_bad_abi.cpp)
-		target_link_libraries(test_module_bad_abi PRIVATE engine::game_abi foundation::scalars engine::warnings)
-		if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-			target_compile_options(test_module_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
-			target_compile_options(test_module_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
-			target_compile_options(test_module_bad_abi PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
-		endif()
-
-		add_doctest_source(engine_sim_tests engine_sim_hot_reload tests/hot_reload_test.cpp)
-		add_doctest_source(engine_sim_tests engine_sim_module_hot_reload tests/module_hot_reload_test.cpp)
-		target_compile_definitions(engine_sim_tests PRIVATE
-			TEST_GAME_V1_PATH="$<TARGET_FILE:test_game_v1>"
-			TEST_GAME_V2_PATH="$<TARGET_FILE:test_game_v2>"
-			TEST_MODULE_V1_PATH="$<TARGET_FILE:test_module_v1>"
-			TEST_MODULE_V2_PATH="$<TARGET_FILE:test_module_v2>"
-			TEST_MODULE_BAD_ABI_PATH="$<TARGET_FILE:test_module_bad_abi>"
-		)
-		add_dependencies(engine_sim_tests test_game_v1 test_game_v2 test_module_v1 test_module_v2 test_module_bad_abi)
+	add_library(test_game_v1 SHARED tests/test_game_v1.cpp)
+	target_link_libraries(test_game_v1 PRIVATE engine::sim engine::warnings)
+	add_library(test_game_v2 SHARED tests/test_game_v2.cpp)
+	target_link_libraries(test_game_v2 PRIVATE engine::sim engine::warnings)
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+		target_compile_options(test_game_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
+		target_compile_options(test_game_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	endif()
+
+	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
+	add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
+	target_link_libraries(test_module_v1 PRIVATE engine::game_abi foundation::scalars EnTT::EnTT engine::warnings)
+	add_library(test_module_v2 SHARED tests/test_module_v2.cpp)
+	target_link_libraries(test_module_v2 PRIVATE engine::game_abi foundation::scalars EnTT::EnTT engine::warnings)
+	add_library(test_module_bad_abi SHARED tests/test_module_bad_abi.cpp)
+	target_link_libraries(test_module_bad_abi PRIVATE engine::game_abi foundation::scalars engine::warnings)
+	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+		target_compile_options(test_module_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
+		target_compile_options(test_module_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
+		target_compile_options(test_module_bad_abi PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
+	endif()
+
+	add_doctest_source(engine_sim_tests engine_sim_hot_reload tests/hot_reload_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_module_hot_reload tests/module_hot_reload_test.cpp)
+	target_compile_definitions(engine_sim_tests PRIVATE
+		TEST_GAME_V1_PATH="$<TARGET_FILE:test_game_v1>"
+		TEST_GAME_V2_PATH="$<TARGET_FILE:test_game_v2>"
+		TEST_MODULE_V1_PATH="$<TARGET_FILE:test_module_v1>"
+		TEST_MODULE_V2_PATH="$<TARGET_FILE:test_module_v2>"
+		TEST_MODULE_BAD_ABI_PATH="$<TARGET_FILE:test_module_bad_abi>"
+	)
+	add_dependencies(engine_sim_tests test_game_v1 test_game_v2 test_module_v1 test_module_v2 test_module_bad_abi)
 endif()

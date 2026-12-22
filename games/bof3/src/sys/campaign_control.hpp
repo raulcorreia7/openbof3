@@ -4,7 +4,7 @@
 #include <bof3/encounter_pacing.hpp>
 #include <engine/core/strings.hpp>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 class ModRuntime;
 }
 
@@ -16,8 +16,8 @@ struct CampaignRulePipelines {
 };
 
 // The bound ModRuntime/world and modifier objects must outlive the installed callbacks.
-void bind_combat_modifier(openbof3::sdk::modding::ModRuntime& runtime, CombatFormulas& combat) noexcept;
-void bind_encounter_modifier(openbof3::sdk::modding::ModRuntime& runtime, EncounterPacing& encounters) noexcept;
+void bind_combat_modifier(openbof::sdk::modding::ModRuntime& runtime, CombatFormulas& combat) noexcept;
+void bind_encounter_modifier(openbof::sdk::modding::ModRuntime& runtime, EncounterPacing& encounters) noexcept;
 void unbind_combat_modifier(CombatFormulas& combat) noexcept;
 void unbind_encounter_modifier(EncounterPacing& encounters) noexcept;
 
@@ -29,7 +29,7 @@ public:
     CampaignControl(const CampaignControl&) = delete;
     CampaignControl& operator=(const CampaignControl&) = delete;
 
-    void bind(openbof3::sdk::modding::ModRuntime& runtime, CombatFormulas& combat,
+    void bind(openbof::sdk::modding::ModRuntime& runtime, CombatFormulas& combat,
               EncounterPacing& encounters) noexcept;
     void unbind_combat() noexcept;
     void unbind_encounter() noexcept;

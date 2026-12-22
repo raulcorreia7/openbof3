@@ -23,7 +23,6 @@ option(OPENBOF_BUILD_GAMEPLAY "Expose standalone gameplay rules to other games" 
 option(OPENBOF_BUILD_CONTENT "Build the optional content importers" OFF)
 option(OPENBOF_BUILD_SANDBOX "Build the example conversion" ${PROJECT_IS_TOP_LEVEL})
 option(OPENBOF_BUILD_CLIENT "Build presentation libraries" ${PROJECT_IS_TOP_LEVEL})
-option(ENGINE_STATIC_GAME "Statically link game module instead of dynamic game.so" OFF)
 option(ENABLE_STRICT_WARNINGS "Treat compiler warnings as errors" ON)
 set(ENGINE_RHI_BACKEND "null" CACHE STRING "RHI link-seam backend: null | sdl_gpu")
 option(ENABLE_SLANG "Enable engine::slang shader compilation and PSO cache seam" ON)

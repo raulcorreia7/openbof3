@@ -1,5 +1,5 @@
-#include <openbof3/modding/mod_loader.hpp>
-#include <openbof3/test/stored_zip.hpp>
+#include <openbof/modding/mod_loader.hpp>
+#include <openbof/test/stored_zip.hpp>
 
 #include <doctest/doctest.h>
 #include <filesystem>
@@ -9,9 +9,9 @@
 
 namespace {
 
-using namespace openbof3::sdk;
-using openbof3::sdk::test::write_stored_zip;
-using namespace openbof3::sdk::modding;
+using namespace openbof::sdk;
+using openbof::sdk::test::write_stored_zip;
+using namespace openbof::sdk::modding;
 
 PackManifest must_manifest(StrView toml_src) {
     auto res = parse_pack_manifest(toml_src);

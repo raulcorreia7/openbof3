@@ -2,7 +2,7 @@
 
 #include <bof3/content.hpp>
 #include <bof3/field_story.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 #include "camera/camera.hpp"
 

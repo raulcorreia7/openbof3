@@ -3,7 +3,7 @@
 #include <bof3/types.hpp>
 #include <engine/sim/events.hpp>
 #include <engine/sim/luau_host.hpp>
-#include <openbof3/modding/mod_runtime.hpp>
+#include <openbof/modding/mod_runtime.hpp>
 
 #include <cmath>
 #include <limits>
@@ -68,12 +68,12 @@ u32 encounter_trampoline(EncounterDistanceModifier::Context context, u32 distanc
 
 } // namespace
 
-void bind_combat_modifier(openbof3::sdk::modding::ModRuntime& runtime, CombatFormulas& combat) noexcept {
+void bind_combat_modifier(openbof::sdk::modding::ModRuntime& runtime, CombatFormulas& combat) noexcept {
     combat.normal_damage_modifier.context.owner = &runtime.world().rules();
     combat.normal_damage_modifier.callbacks.final_damage = &damage_trampoline;
 }
 
-void bind_encounter_modifier(openbof3::sdk::modding::ModRuntime& runtime, EncounterPacing& encounters) noexcept {
+void bind_encounter_modifier(openbof::sdk::modding::ModRuntime& runtime, EncounterPacing& encounters) noexcept {
     encounters.distance_modifier.context.owner = &runtime.world().rules();
     encounters.distance_modifier.callbacks.field_distance = &encounter_trampoline;
 }
@@ -96,7 +96,7 @@ CampaignControl::~CampaignControl() {
     unbind();
 }
 
-void CampaignControl::bind(openbof3::sdk::modding::ModRuntime& runtime, CombatFormulas& combat,
+void CampaignControl::bind(openbof::sdk::modding::ModRuntime& runtime, CombatFormulas& combat,
                            EncounterPacing& encounters) noexcept {
     unbind();
     bind_combat_modifier(runtime, combat);

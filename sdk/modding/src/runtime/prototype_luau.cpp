@@ -1,5 +1,5 @@
 #include <engine/sim/luau_host.hpp>
-#include <openbof3/modding/prototype_luau.hpp>
+#include <openbof/modding/prototype_luau.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -7,7 +7,7 @@
 #include <ranges>
 #include <utility>
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 
 namespace {
 
@@ -110,4 +110,4 @@ void export_to_luau_db(const PrototypeRegistry& registry, engine::sim::Prototype
     });
 }
 
-} // namespace openbof3::sdk::modding
+} // namespace openbof::sdk::modding

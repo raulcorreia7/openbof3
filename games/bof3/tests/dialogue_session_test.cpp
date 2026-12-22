@@ -2,7 +2,7 @@
 #include <bof3/types.hpp>
 #include <bof3/ui_art.hpp>
 #include <foundation/io/vfs.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#include <openbof/sdk/host_bridge.hpp>
 
 #include "sys/dialogue/dialogue_session.hpp"
 #include "sys/flags.hpp"

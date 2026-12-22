@@ -14,7 +14,7 @@ ignores:
   - "engine/core/src/dynlib_*.cpp"
   - "engine/core/src/dynlib/*.cpp"
   - "sdk/modding/src/host/package_host.cpp"
-  - "sdk/modding/include/openbof3/modding/package_host.hpp"
+  - "sdk/modding/include/openbof/modding/package_host.hpp"
   - "games/bof3/src/sys/campaign_data.cpp"
 rule:
   any:

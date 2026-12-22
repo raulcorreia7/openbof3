@@ -17,6 +17,7 @@
 
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -112,7 +113,9 @@ Opt<int> parse_host_options(int argc, char** argv, HostOptions& opts) {
         } else if (match_value_arg(argc, argv, i, "--game", value)) {
             opts.game_lib = Str(value);
         } else if (match_value_arg(argc, argv, i, "--ticks", value)) {
-            opts.ticks = static_cast<u32>(std::strtoul(value.data(), nullptr, 10));
+            u32 parsed_ticks = 0u;
+            const auto [ptr, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed_ticks);
+            if (ec == std::errc{} && ptr == value.data() + value.size()) opts.ticks = parsed_ticks;
         } else if (parse_single_flag(arg, opts)) {
             continue;
         } else if (arg == "--help" || arg == "-h") {

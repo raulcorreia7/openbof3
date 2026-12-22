@@ -23,7 +23,7 @@ namespace engine::sim {
 class SimWorld;
 }
 
-namespace openbof3::sdk::modding {
+namespace openbof::sdk::modding {
 class ModRuntime;
 }
 
@@ -43,7 +43,7 @@ struct CampaignData {
     // Optional opt-in story preview: a selected pack with dialogue.toml and its
     // localized text layers, validated during prepare and installed by the game.
     std::optional<DialoguePack> dialogue;
-    std::unique_ptr<openbof3::sdk::modding::ModRuntime> control;
+    std::unique_ptr<openbof::sdk::modding::ModRuntime> control;
 
     CampaignData();
     CampaignData(CampaignData&&) noexcept;

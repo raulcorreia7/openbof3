@@ -1,9 +1,11 @@
 #include <engine/sim/reflection.hpp>
 
-#include <charconv>
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <iomanip>
-#include <optional>
+#include <limits>
+#include <simdjson.h>
 #include <sstream>
 
 namespace engine::sim {
@@ -73,44 +75,6 @@ namespace {
         out[i] = static_cast<byte>((static_cast<u32>(hi) << 4u) | static_cast<u32>(lo));
     }
     return true;
-}
-
-void skip_ws(StrView s, usize& pos) noexcept {
-    while (pos < s.size() && (s[pos] == ' ' || s[pos] == '\t' || s[pos] == '\r' || s[pos] == '\n')) {
-        ++pos;
-    }
-}
-
-[[nodiscard]] Opt<Str> parse_json_string(StrView s, usize& pos) {
-    skip_ws(s, pos);
-    if (pos >= s.size() || s[pos] != '"') return std::nullopt;
-    ++pos;
-    Str out;
-    while (pos < s.size() && s[pos] != '"') {
-        if (s[pos] == '\\' && pos + 1 < s.size()) {
-            ++pos;
-        }
-        out.push_back(s[pos++]);
-    }
-    if (pos >= s.size() || s[pos] != '"') return std::nullopt;
-    ++pos;
-    return out;
-}
-
-[[nodiscard]] Opt<StrView> parse_json_token(StrView s, usize& pos) {
-    skip_ws(s, pos);
-    const usize start = pos;
-    while (pos < s.size() && s[pos] != ',' && s[pos] != '}' && s[pos] != ']' && s[pos] != ' ' && s[pos] != '\n' &&
-           s[pos] != '\r' && s[pos] != '\t') {
-        ++pos;
-    }
-    if (pos == start) return std::nullopt;
-    return s.substr(start, pos - start);
-}
-
-template <class T> [[nodiscard]] bool parse_number(StrView tok, T& out) noexcept {
-    const auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), out);
-    return ec == std::errc{} && ptr == tok.data() + tok.size();
 }
 
 template <class T> void write_json_scalar(std::ostringstream& oss, const byte* ptr) {
@@ -191,79 +155,84 @@ void serialize_field_value(std::ostringstream& oss, const FieldDesc& f, const by
     return nullptr;
 }
 
-[[nodiscard]] bool parse_object_key(StrView json, usize& pos, Str& out_key) {
-    auto key = parse_json_string(json, pos);
-    if (!key) return false;
-    skip_ws(json, pos);
-    if (pos >= json.size() || json[pos] != ':') return false;
-    ++pos;
-    out_key = std::move(*key);
-    return true;
-}
-
-template <class T> [[nodiscard]] bool read_json_number(StrView json, usize& pos, byte* dst) noexcept {
-    auto tok = parse_json_token(json, pos);
-    T v{};
-    if (!tok || !parse_number(*tok, v)) return false;
+template <class T> [[nodiscard]] bool read_signed(simdjson::dom::element val, byte* dst) noexcept {
+    i64 raw = 0;
+    if (val.get_int64().get(raw) != simdjson::SUCCESS) return false;
+    if (raw < static_cast<i64>(std::numeric_limits<T>::min()) ||
+        raw > static_cast<i64>(std::numeric_limits<T>::max())) {
+        return false;
+    }
+    const T v = static_cast<T>(raw);
     std::memcpy(dst, &v, sizeof(v));
     return true;
 }
 
-[[nodiscard]] bool read_json_bool(StrView json, usize& pos, byte* dst) noexcept {
-    auto tok = parse_json_token(json, pos);
-    if (!tok) return false;
-    const u8 v = (*tok == "true") ? 1u : 0u;
+template <class T> [[nodiscard]] bool read_unsigned(simdjson::dom::element val, byte* dst) noexcept {
+    u64 raw = 0;
+    if (val.get_uint64().get(raw) != simdjson::SUCCESS) return false;
+    if (raw > static_cast<u64>(std::numeric_limits<T>::max())) return false;
+    const T v = static_cast<T>(raw);
+    std::memcpy(dst, &v, sizeof(v));
+    return true;
+}
+
+template <class T> [[nodiscard]] bool read_float(simdjson::dom::element val, byte* dst) noexcept {
+    double raw = 0.0;
+    if (val.get_double().get(raw) != simdjson::SUCCESS || !std::isfinite(raw)) return false;
+    const T v = static_cast<T>(raw);
+    if (!std::isfinite(v)) return false;
+    std::memcpy(dst, &v, sizeof(v));
+    return true;
+}
+
+[[nodiscard]] bool read_bool(simdjson::dom::element val, byte* dst) noexcept {
+    bool raw = false;
+    if (val.get_bool().get(raw) != simdjson::SUCCESS) return false;
+    const u8 v = raw ? 1u : 0u;
     std::memcpy(dst, &v, 1);
     return true;
 }
 
-[[nodiscard]] bool read_json_entity(StrView json, usize& pos, byte* dst) noexcept {
-    auto tok = parse_json_token(json, pos);
-    u64 v = 0;
-    if (!tok || !parse_number(*tok, v)) return false;
-    const auto e = static_cast<entt::entity>(v);
+[[nodiscard]] bool read_entity(simdjson::dom::element val, byte* dst) noexcept {
+    u64 raw = 0;
+    if (val.get_uint64().get(raw) != simdjson::SUCCESS) return false;
+    const auto e = static_cast<entt::entity>(raw);
     std::memcpy(dst, &e, sizeof(e));
     return true;
 }
 
-template <usize N> [[nodiscard]] bool read_json_float_array(StrView json, usize& pos, f32 (&vals)[N]) noexcept {
-    skip_ws(json, pos);
-    if (pos >= json.size() || json[pos] != '[') return false;
-    ++pos;
-    for (usize c = 0; c < N; ++c) {
-        auto tok = parse_json_token(json, pos);
-        if (!tok || !parse_number(*tok, vals[c])) return false;
-        skip_ws(json, pos);
-        if (c + 1 < N) {
-            if (pos >= json.size() || json[pos] != ',') return false;
-            ++pos;
-        }
+template <usize N> [[nodiscard]] bool read_float_array(simdjson::dom::element val, f32 (&vals)[N]) noexcept {
+    simdjson::dom::array arr;
+    if (val.get_array().get(arr) != simdjson::SUCCESS || arr.size() != N) return false;
+    usize idx = 0;
+    for (simdjson::dom::element elem : arr) {
+        double raw = 0.0;
+        if (elem.get_double().get(raw) != simdjson::SUCCESS || !std::isfinite(raw)) return false;
+        vals[idx++] = static_cast<f32>(raw);
     }
-    if (pos >= json.size() || json[pos] != ']') return false;
-    ++pos;
-    return true;
+    return idx == N;
 }
 
-[[nodiscard]] bool deserialize_scalar_field(FieldKind kind, StrView json, usize& pos, byte* dst) noexcept {
+[[nodiscard]] bool deserialize_scalar_field(FieldKind kind, simdjson::dom::element val, byte* dst) noexcept {
     switch (kind) {
     case FieldKind::Bool:
-        return read_json_bool(json, pos, dst);
+        return read_bool(val, dst);
     case FieldKind::I32:
-        return read_json_number<i32>(json, pos, dst);
+        return read_signed<i32>(val, dst);
     case FieldKind::I64:
-        return read_json_number<i64>(json, pos, dst);
+        return read_signed<i64>(val, dst);
     case FieldKind::U32:
-        return read_json_number<u32>(json, pos, dst);
+        return read_unsigned<u32>(val, dst);
     case FieldKind::U64:
     case FieldKind::StrId:
     case FieldKind::TextId:
-        return read_json_number<u64>(json, pos, dst);
+        return read_unsigned<u64>(val, dst);
     case FieldKind::Entity:
-        return read_json_entity(json, pos, dst);
+        return read_entity(val, dst);
     case FieldKind::F32:
-        return read_json_number<f32>(json, pos, dst);
+        return read_float<f32>(val, dst);
     case FieldKind::F64:
-        return read_json_number<f64>(json, pos, dst);
+        return read_float<f64>(val, dst);
     case FieldKind::Vec3:
     case FieldKind::Quat:
     case FieldKind::Bytes:
@@ -272,28 +241,29 @@ template <usize N> [[nodiscard]] bool read_json_float_array(StrView json, usize&
     return false;
 }
 
-[[nodiscard]] bool deserialize_field_value(const FieldDesc& field, StrView json, usize& pos, byte* dst) {
+[[nodiscard]] bool deserialize_field_value(const FieldDesc& field, simdjson::dom::element val, byte* dst) noexcept {
     switch (field.kind) {
     case FieldKind::Vec3: {
         f32 vals[3] = {};
-        if (!read_json_float_array(json, pos, vals)) return false;
+        if (!read_float_array(val, vals)) return false;
         const Vec3 v{vals[0], vals[1], vals[2]};
         std::memcpy(dst, &v, sizeof(v));
         return true;
     }
     case FieldKind::Quat: {
         f32 vals[4] = {};
-        if (!read_json_float_array(json, pos, vals)) return false;
+        if (!read_float_array(val, vals)) return false;
         const Quat q{vals[0], vals[1], vals[2], vals[3]};
         std::memcpy(dst, &q, sizeof(q));
         return true;
     }
     case FieldKind::Bytes: {
-        auto hex = parse_json_string(json, pos);
-        return hex.has_value() && hex_to_bytes(*hex, MutByteSpan{dst, field.size});
+        StrView hex;
+        if (val.get_string().get(hex) != simdjson::SUCCESS) return false;
+        return hex_to_bytes(hex, MutByteSpan{dst, field.size});
     }
     default:
-        return deserialize_scalar_field(field.kind, json, pos, dst);
+        return deserialize_scalar_field(field.kind, val, dst);
     }
 }
 
@@ -318,29 +288,21 @@ Str ReflectionCatalog::serialize_json(const SchemaDesc& schema, const void* inst
 }
 
 bool ReflectionCatalog::deserialize_json(const SchemaDesc& schema, StrView json, void* instance) {
-    if (instance == nullptr) return false;
-    usize pos = 0;
-    skip_ws(json, pos);
-    if (pos >= json.size() || json[pos] != '{') return false;
-    ++pos;
+    if (instance == nullptr || json.empty()) return false;
+    const simdjson::padded_string padded{json};
+    simdjson::dom::parser parser;
+    simdjson::dom::element root;
+    if (parser.parse(padded).get(root) != simdjson::SUCCESS) return false;
+
+    simdjson::dom::object obj;
+    if (root.get_object().get(obj) != simdjson::SUCCESS) return false;
 
     auto* raw = static_cast<byte*>(instance);
-    Str key;
-    while (pos < json.size()) {
-        skip_ws(json, pos);
-        if (pos < json.size() && json[pos] == '}') return true;
-        if (!parse_object_key(json, pos, key)) return false;
-
-        const FieldDesc* field = find_schema_field(schema, key);
-        if (field == nullptr || field->offset + field->size > schema.size) return false;
-        if (!deserialize_field_value(*field, json, pos, raw + field->offset)) return false;
-
-        skip_ws(json, pos);
-        if (pos < json.size() && json[pos] == ',') {
-            ++pos;
-        }
-    }
-    return false;
+    return std::ranges::all_of(obj, [&](auto entry) {
+        const FieldDesc* field = find_schema_field(schema, entry.key);
+        if (field == nullptr || field->offset > schema.size || field->size > schema.size - field->offset) return false;
+        return deserialize_field_value(*field, entry.value, raw + field->offset);
+    });
 }
 
 } // namespace engine::sim
