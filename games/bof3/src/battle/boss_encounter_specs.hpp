@@ -18,8 +18,8 @@ constexpr BossEncounterSpec make_sample_enc() noexcept {
 }
 
 struct EncounterEntry {
-    u32 encounter_id;
-    BossEncounterSpec spec;
+    u32 encounter_id = 0u;
+    BossEncounterSpec spec{};
 };
 
 inline constexpr std::array<EncounterEntry, 20> kEncounterTable{{

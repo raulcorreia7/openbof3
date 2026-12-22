@@ -121,7 +121,7 @@ TEST_CASE("GameHost dynamically loads bof3_game, validates schema, steps Title->
     const auto yaw_before = bridge.frame.counter("camera_yaw").value_or(0u);
     step_keys(HostInputNext);
     const auto yaw_after = bridge.frame.counter("camera_yaw").value_or(0u);
-    CHECK(yaw_after == (yaw_before + 1024u) % 4096u);
+    CHECK(yaw_after == (yaw_before + 90u) % 360u);
 
     const auto ticks_before = bridge.frame.counter("ticks").value_or(0u);
 
@@ -1302,7 +1302,7 @@ TEST_CASE("FieldCamera projects target to canvas center and wraps 90-degree yaw 
     cam.target = {99.5f, 1.0f, 13.0f};
     cam.rebuild_basis();
 
-    const PsxCanvas canvas = make_psx_canvas(4.0f / 3.0f);
+    const ViewportCanvas canvas = MakeViewportCanvas(4.0f / 3.0f);
     const ProjectedPoint center = cam.project(cam.target, canvas);
     CHECK(center.visible);
     CHECK(center.screen.x == doctest::Approx(0.5f));
@@ -1310,10 +1310,10 @@ TEST_CASE("FieldCamera projects target to canvas center and wraps 90-degree yaw 
     CHECK(center.depth > 0.0f);
     CHECK(center.depth < 1.0f);
 
-    cam.turn_yaw(1024.0f);
-    CHECK(cam.angle_psx.z == doctest::Approx(1536.0f));
-    cam.turn_yaw(-2048.0f);
-    CHECK(cam.angle_psx.z == doctest::Approx(3584.0f));
+    cam.turn_yaw(math::kHalfPi);
+    CHECK(cam.angles_rad.z == doctest::Approx(kDefaultFieldCameraYawRad + math::kHalfPi));
+    cam.turn_yaw(-math::kPi);
+    CHECK(cam.angles_rad.z == doctest::Approx(kDefaultFieldCameraYawRad + math::kHalfPi + math::kPi));
 }
 
 TEST_CASE("Each field camera remembers the return side until the next dispatch after crossing home") {

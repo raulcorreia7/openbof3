@@ -35,7 +35,7 @@ StartResult StartScreen::tick(u32 repeated, u32 pressed) noexcept {
 
 void StartScreen::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
-    const PsxCanvas c = make_psx_canvas(ratio);
+    const ViewportCanvas c = MakeViewportCanvas(ratio);
 
     constexpr Vec4 dim{kDimAlpha, kDimAlpha, kDimAlpha, 1.0f};
     draw_tinted_art(frame, art, UIArt::Numeral, c.x(26.0f), c.y(24.0f), c.w(288.0f), c.h(160.0f), dim, kNumeralLayer);

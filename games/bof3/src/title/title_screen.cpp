@@ -137,7 +137,7 @@ TitleResult TitleScreen::tick(u32 pressed) noexcept {
 
 void TitleScreen::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
-    const PsxCanvas c = make_psx_canvas(ratio);
+    const ViewportCanvas c = MakeViewportCanvas(ratio);
 
     if (mural_alpha_ > kMinVisibleAlpha) {
         const Vec4 tint{mural_alpha_, mural_alpha_, mural_alpha_, 1.0f};
