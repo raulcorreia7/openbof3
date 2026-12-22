@@ -5,6 +5,7 @@ add_library(engine_core SHARED
 	src/text/strings.cpp
 	src/diagnostics/log.cpp
 	src/diagnostics/crash_report.cpp
+	src/achievements/achievements.cpp
 	src/arena/arena.cpp
 	src/memory/memory_context.cpp
 	src/memory/tlsf_pool.cpp
@@ -48,6 +49,7 @@ target_sources(engine_core PUBLIC
 		include/engine/core/asset_store.hpp
 		include/engine/core/format_adapters.hpp
 		include/engine/core/crash_report.hpp
+		include/engine/core/achievements.hpp
 		include/engine/core/menu_edit.hpp
 		include/engine/core/dynlib.hpp
 )
@@ -131,5 +133,6 @@ if(BUILD_TESTING)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_core_tests engine_core_crash_report tests/crash_report_test.cpp)
+	add_doctest_source(engine_core_tests engine_core_achievements tests/achievements_test.cpp)
 	add_doctest_source(engine_core_tests engine_core_perf_primitives tests/perf_primitives_test.cpp)
 endif()

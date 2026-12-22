@@ -44,6 +44,7 @@ set(foundation_io_sources
 	src/io/vfs/text.cpp
 	src/io/packages.cpp
 	src/io/read_queue.cpp
+	src/io/save_archive.cpp
 )
 add_library(foundation_io STATIC ${foundation_io_sources})
 add_library(foundation::io ALIAS foundation_io)
@@ -55,6 +56,7 @@ target_sources(foundation_io PUBLIC
 		include/foundation/io/packages.hpp
 		include/foundation/io/path.hpp
 		include/foundation/io/read_queue.hpp
+		include/foundation/io/save_archive.hpp
 		include/foundation/io/source.hpp
 		include/foundation/io/vfs.hpp
 		include/foundation/io/vfs/alias.hpp
@@ -139,6 +141,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET foundation::host)
 		tests/io/vfs.cpp
 		tests/io/packages.cpp
 		tests/io/read_queue.cpp
+		tests/io/save_archive.cpp
 		tests/host/directory_mount.cpp
 		tests/host/writable_directory.cpp
 	)

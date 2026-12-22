@@ -9,5 +9,6 @@
 #include <foundation/io/packages.hpp>
 #include <foundation/io/path.hpp>
 #include <foundation/io/read_queue.hpp>
+#include <foundation/io/save_archive.hpp>
 #include <foundation/io/source.hpp>
 #include <foundation/io/vfs.hpp>

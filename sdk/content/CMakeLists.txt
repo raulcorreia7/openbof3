@@ -91,13 +91,17 @@ target_sources(content_localization PUBLIC
 target_link_libraries(content_localization PUBLIC content::retail)
 
 if(TARGET foundation::io)
-	add_library(content_mounted STATIC src/retail/mounted.cpp)
+	add_library(content_mounted STATIC
+		src/retail/mounted.cpp
+		src/retail/memcard_save_bridge.cpp
+	)
 	add_library(content::mounted ALIAS content_mounted)
 	target_sources(content_mounted PUBLIC
 		FILE_SET HEADERS
 		BASE_DIRS include
 		FILES
 			include/content/retail/mounted.hpp
+			include/content/retail/memcard_save_bridge.hpp
 	)
 	target_link_libraries(content_mounted PUBLIC content::retail foundation::io)
 	target_compile_options(content_mounted PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)

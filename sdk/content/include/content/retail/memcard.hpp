@@ -17,9 +17,22 @@ inline constexpr usize memcard_frame_size = 128U;
 inline constexpr usize memcard_block_size = 8192U;
 inline constexpr usize memcard_slot_count = 15U;
 inline constexpr usize memcard_slot_name_bytes = 20U;
+inline constexpr usize memcard_max_save_bytes = memcard_slot_count * memcard_block_size;
 inline constexpr u16 memcard_next_block_end = 0xFFFFU;
 inline constexpr u32 memcard_state_in_use_first = 0x51U;
+inline constexpr u32 memcard_state_in_use_mid = 0x52U;
+inline constexpr u32 memcard_state_in_use_last = 0x53U;
 inline constexpr u32 memcard_state_free = 0xA0U;
+inline constexpr u32 memcard_state_deleted_first = 0xA1U;
+inline constexpr u32 memcard_state_deleted_mid = 0xA2U;
+inline constexpr u32 memcard_state_deleted_last = 0xA3U;
+
+enum class MemCardImageFormat : u8 {
+    Unknown,
+    Mcr,
+    Mcd,
+    Srm,
+};
 
 struct MemCardSlotInfo {
     u32 state = memcard_state_free;
@@ -33,6 +46,17 @@ struct MemCardSlot {
     MemCardSlotInfo info;
     std::array<std::byte, memcard_block_size> data{};
 };
+
+struct MemCardSaveEntry {
+    u32 first_slot = 0;
+    std::string filename;
+    u32 declared_size = 0;
+    std::vector<u32> blocks;
+    std::vector<std::byte> data;
+};
+
+// Detects emulator memory card image extension (.mcr, .mcd, .srm), case-insensitively.
+[[nodiscard]] MemCardImageFormat detect_memcard_image_format(std::string_view path_or_ext) noexcept;
 
 // Computes the PS1 XOR checksum over the first 127 bytes of a 128-byte frame.
 u8 memcard_frame_checksum(std::span<const std::byte, memcard_frame_size> frame) noexcept;
@@ -58,5 +82,21 @@ MemCardSlot read_memcard_slot(std::span<const std::byte> card, u32 slot);
 // Throws on invalid card size, slot, filename, data size, or non-single-block occupied slot.
 void write_memcard_slot(std::span<std::byte> card, u32 slot, std::string_view filename,
                         std::span<const std::byte> data = {});
+
+// Lists all occupied single-block and multi-block saves on a 128 KiB card.
+[[nodiscard]] std::vector<MemCardSaveEntry> list_memcard_saves(std::span<const std::byte> card);
+
+// Reads the full concatenated block chain starting at a 1-based head slot [1..15].
+// Throws on bad card size, bad slot, bad checksum, non-head slot, or corrupted/cyclic chain.
+[[nodiscard]] MemCardSaveEntry read_memcard_save(std::span<const std::byte> card, u32 first_slot);
+
+// Writes a 1..15-block save (0..122880 bytes, zero-padded to an 8 KiB boundary).
+// Reuses free/deleted blocks and honors preferred_first_slot when non-zero and available.
+// Returns the assigned 1-based head slot.
+u32 write_memcard_save(std::span<std::byte> card, std::string_view filename, std::span<const std::byte> data,
+                       u32 preferred_first_slot = 0U);
+
+// Frees every block in the save chain starting at a 1-based head slot [1..15].
+void delete_memcard_save(std::span<std::byte> card, u32 first_slot);
 
 } // namespace content::retail
