@@ -200,7 +200,6 @@ emi+etc+game+00/engine+area+collision+area_project_position.c
 emi+etc+game+00/engine+area+map+area_scroll_route.c
 emi+etc+game+00/engine+area+map+area_scroll_start.c
 exe+slus_004_22/engine+camera+camera_turn.c
-||||||| 18cf8e4
 exe+slus_004_22/engine+actor+task+actor_read_value.c
 emi+etc+game+00/engine+actor+task+actor_dispatch_all.c
 exe+slus_004_22/engine+actor+task+actor_build_transform_matrix.c
@@ -226,3 +225,23 @@ exe+slus_004_22/engine+ui+message+ui_message_reset.c
 exe+slus_004_22/engine+ui+text+ui_mode.c
 emi+etc+game+00/engine+ui+text+ui_sprite_draw.c
 exe+slus_004_22/engine+ui+text+ui_icon_draw_cell.c
+exe+slus_004_22/engine+sound+vab+snd_quit_spu.c
+exe+slus_004_22/engine+sys+boot+sys_show_file_not_found.c
+exe+slus_004_22/engine+state+mode+game_script_active.c
+emi+etc+game+00/engine+state+mode+game_scenario_update.c
+emi+etc+game+00/engine+state+mode+game_call_area.c
+emi+etc+game+00/engine+state+mode+game_scenario_call.c
+emi+etc+game+00/engine+state+scene+scene_object.c
+emi+etc+game+00/engine+state+scene+scene_toggle_lock.c
+emi+etc+game+00/engine+state+scene+scene_event.c
+emi+etc+game+00/engine+state+scene+scene_return_point.c
+emi+etc+game+00/engine+state+scene+scene_run_gene_found.c
+exe+slus_004_22/engine+state+progress+game_scenario_tests.c
+emi+etc+game+00/engine+party+item+item_passes_test.c
+emi+etc+game+00/engine+party+character+char_count_equipped.c
+exe+slus_004_22/engine+party+party+party_battlers_clear.c
+emi+etc+game+00/engine+party+character+char_can_use_ability.c
+exe+slus_004_22/engine+party+character+char_apply_armor.c
+exe+slus_004_22/engine+party+character+char_apply_accessories.c
+emi+etc+game+00/engine+party+character+char_apply_level_ups.c
+emi+etc+game+00/engine+party+character+char_rebuild_stats.c
