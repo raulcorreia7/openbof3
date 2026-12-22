@@ -90,53 +90,125 @@ namespace {
 }
 
 [[nodiscard]] Expected<std::vector<foundation::io::dependency>, PackError>
-parse_dependencies(const toml::table& root, const toml::table& section) {
+parse_dependencies_table(const toml::table& dep_tbl) {
     std::vector<foundation::io::dependency> deps;
+    for (const auto& [k, v] : dep_tbl) {
+        const auto ver_str = v.value<StrView>();
+        if (!ver_str) {
+            return std::unexpected(PackError{"dependency '" + Str(k.str()) + "' version must be a string"});
+        }
+        auto ver = parse_semver(*ver_str, k.str());
+        if (!ver) return std::unexpected(ver.error());
+        deps.push_back(foundation::io::dependency{Str(k.str()), *ver});
+    }
+    return deps;
+}
+
+[[nodiscard]] Expected<foundation::io::dependency, PackError> parse_dependency_entry(const toml::node& elem) {
+    const toml::table* entry = elem.as_table();
+    if (entry == nullptr) {
+        return std::unexpected(PackError{"dependency array entries must be tables"});
+    }
+    const auto dep_id = (*entry)["id"].value<StrView>();
+    if (!dep_id || dep_id->empty()) {
+        return std::unexpected(PackError{"dependency entry missing non-empty 'id'"});
+    }
+    foundation::io::version min_ver{0, 0, 0};
+    if (const auto ver_str = (*entry)["min_version"].value<StrView>()) {
+        auto parsed = parse_semver(*ver_str, "min_version");
+        if (!parsed) return std::unexpected(parsed.error());
+        min_ver = *parsed;
+    } else if (const auto ver_str2 = (*entry)["version"].value<StrView>()) {
+        auto parsed = parse_semver(*ver_str2, "version");
+        if (!parsed) return std::unexpected(parsed.error());
+        min_ver = *parsed;
+    }
+    return foundation::io::dependency{Str(*dep_id), min_ver};
+}
+
+[[nodiscard]] Expected<std::vector<foundation::io::dependency>, PackError>
+parse_dependencies_array(const toml::array& dep_arr) {
+    std::vector<foundation::io::dependency> deps;
+    for (const toml::node& elem : dep_arr) {
+        auto dep = parse_dependency_entry(elem);
+        if (!dep) return std::unexpected(dep.error());
+        deps.push_back(std::move(*dep));
+    }
+    return deps;
+}
+
+[[nodiscard]] Expected<std::vector<foundation::io::dependency>, PackError>
+parse_dependencies(const toml::table& root, const toml::table& section) {
     const toml::node* node = section.get("dependencies");
     if (node == nullptr && &root != &section) {
         node = root.get("dependencies");
     }
-    if (node == nullptr) return deps;
+    if (node == nullptr) return std::vector<foundation::io::dependency>{};
 
     if (const toml::table* dep_tbl = node->as_table()) {
-        for (const auto& [k, v] : *dep_tbl) {
-            const auto ver_str = v.value<StrView>();
-            if (!ver_str) {
-                return std::unexpected(PackError{"dependency '" + Str(k.str()) + "' version must be a string"});
-            }
-            auto ver = parse_semver(*ver_str, k.str());
-            if (!ver) return std::unexpected(ver.error());
-            deps.push_back(foundation::io::dependency{Str(k.str()), *ver});
-        }
-        return deps;
+        return parse_dependencies_table(*dep_tbl);
     }
-
     if (const toml::array* dep_arr = node->as_array()) {
-        for (const toml::node& elem : *dep_arr) {
-            const toml::table* entry = elem.as_table();
-            if (entry == nullptr) {
-                return std::unexpected(PackError{"dependency array entries must be tables"});
-            }
-            const auto dep_id = (*entry)["id"].value<StrView>();
-            if (!dep_id || dep_id->empty()) {
-                return std::unexpected(PackError{"dependency entry missing non-empty 'id'"});
-            }
-            foundation::io::version min_ver{0, 0, 0};
-            if (const auto ver_str = (*entry)["min_version"].value<StrView>()) {
-                auto parsed = parse_semver(*ver_str, "min_version");
-                if (!parsed) return std::unexpected(parsed.error());
-                min_ver = *parsed;
-            } else if (const auto ver_str2 = (*entry)["version"].value<StrView>()) {
-                auto parsed = parse_semver(*ver_str2, "version");
-                if (!parsed) return std::unexpected(parsed.error());
-                min_ver = *parsed;
-            }
-            deps.push_back(foundation::io::dependency{Str(*dep_id), min_ver});
-        }
-        return deps;
+        return parse_dependencies_array(*dep_arr);
     }
-
     return std::unexpected(PackError{"'dependencies' must be a table or array of tables"});
+}
+
+[[nodiscard]] Expected<StrView, PackError>
+read_string_with_fallback(const toml::table& section, StrView primary, StrView fallback, StrView error_msg) {
+    if (const auto value = section[primary].value<StrView>()) return *value;
+    if (const auto value = section[fallback].value<StrView>()) return *value;
+    return std::unexpected(PackError{Str(error_msg)});
+}
+
+[[nodiscard]] Expected<foundation::io::version, PackError>
+parse_required_sdk_version(const toml::table& section) {
+    auto sdk_ver_str = read_string_with_fallback(section, "sdk_api_version", "requires_sdk",
+                                                 "pack manifest missing required 'sdk_api_version' / 'requires_sdk'");
+    if (!sdk_ver_str) return std::unexpected(sdk_ver_str.error());
+    return parse_semver(*sdk_ver_str, "sdk_api_version");
+}
+
+[[nodiscard]] Expected<PackKind, PackError> parse_required_pack_kind(const toml::table& section) {
+    auto kind_str =
+        read_string_with_fallback(section, "kind", "type", "pack manifest missing required 'kind' / 'type'");
+    if (!kind_str) return std::unexpected(kind_str.error());
+    return parse_pack_kind(*kind_str);
+}
+
+[[nodiscard]] Opt<PackProblem> validate_sdk_compatibility(Span<const PackManifest> packs,
+                                                          foundation::io::version current_sdk_version) {
+    for (const PackManifest& pack : packs) {
+        const bool major_mismatch = pack.sdk_api_version.major != current_sdk_version.major;
+        const bool minor_too_new = pack.sdk_api_version.minor > current_sdk_version.minor;
+        if (major_mismatch || minor_too_new) {
+            return PackProblem{
+                PackProblemKind::IncompatibleSdkApi,
+                pack.id,
+                {},
+                "pack requires incompatible sdk_api_version",
+            };
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] Str describe_package_problem(PackProblemKind kind, const foundation::io::package_problem& prob) {
+    switch (kind) {
+    case PackProblemKind::Conflict:
+        return "pack '" + prob.package + "' conflicts with '" + prob.other + "'";
+    case PackProblemKind::MissingDependency:
+        return "pack '" + prob.package + "' missing dependency '" + prob.other + "'";
+    case PackProblemKind::VersionTooOld:
+        return "pack '" + prob.package + "' requires newer version of '" + prob.other + "'";
+    case PackProblemKind::Cycle:
+        return "dependency cycle involving '" + prob.package + "'";
+    case PackProblemKind::DuplicateId:
+        return "duplicate pack id '" + prob.package + "'";
+    case PackProblemKind::IncompatibleSdkApi:
+        return "pack '" + prob.package + "' requires incompatible sdk_api_version";
+    }
+    return "pack resolution error";
 }
 
 [[nodiscard]] PackProblemKind map_package_problem_kind(foundation::io::package_problem::kind k) noexcept {
@@ -182,24 +254,10 @@ Expected<PackManifest, PackError> parse_pack_manifest(StrView toml_text) {
     auto ver = parse_semver(*ver_str, "version");
     if (!ver) return std::unexpected(ver.error());
 
-    auto sdk_ver_str = (*section)["sdk_api_version"].value<StrView>();
-    if (!sdk_ver_str) {
-        sdk_ver_str = (*section)["requires_sdk"].value<StrView>();
-    }
-    if (!sdk_ver_str) {
-        return std::unexpected(PackError{"pack manifest missing required 'sdk_api_version' / 'requires_sdk'"});
-    }
-    auto sdk_ver = parse_semver(*sdk_ver_str, "sdk_api_version");
+    auto sdk_ver = parse_required_sdk_version(*section);
     if (!sdk_ver) return std::unexpected(sdk_ver.error());
 
-    auto kind_str = (*section)["kind"].value<StrView>();
-    if (!kind_str) {
-        kind_str = (*section)["type"].value<StrView>();
-    }
-    if (!kind_str) {
-        return std::unexpected(PackError{"pack manifest missing required 'kind' / 'type'"});
-    }
-    auto kind = parse_pack_kind(*kind_str);
+    auto kind = parse_required_pack_kind(*section);
     if (!kind) return std::unexpected(kind.error());
 
     auto deps = parse_dependencies(root, *section);
@@ -230,17 +288,8 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
                                                         foundation::io::version current_sdk_version,
                                                         foundation::io::package_order order) {
     // 1. Validate SDK API compatibility for all packs before planning.
-    for (const PackManifest& pack : packs) {
-        const bool major_mismatch = pack.sdk_api_version.major != current_sdk_version.major;
-        const bool minor_too_new = pack.sdk_api_version.minor > current_sdk_version.minor;
-        if (major_mismatch || minor_too_new) {
-            return std::unexpected(PackProblem{
-                PackProblemKind::IncompatibleSdkApi,
-                pack.id,
-                {},
-                "pack requires incompatible sdk_api_version",
-            });
-        }
+    if (auto incompat = validate_sdk_compatibility(packs, current_sdk_version)) {
+        return std::unexpected(std::move(*incompat));
     }
 
     // 2. Collect replaced pack IDs (e.g. TotalConversion replacing base game).
@@ -276,32 +325,11 @@ Expected<PackPlan, PackProblem> resolve_pack_load_order(Span<const PackManifest>
     if (!planned) {
         const auto& prob = planned.error();
         const PackProblemKind kind = map_package_problem_kind(prob.what);
-        Str detail = "pack resolution error";
-        switch (kind) {
-        case PackProblemKind::Conflict:
-            detail = "pack '" + prob.package + "' conflicts with '" + prob.other + "'";
-            break;
-        case PackProblemKind::MissingDependency:
-            detail = "pack '" + prob.package + "' missing dependency '" + prob.other + "'";
-            break;
-        case PackProblemKind::VersionTooOld:
-            detail = "pack '" + prob.package + "' requires newer version of '" + prob.other + "'";
-            break;
-        case PackProblemKind::Cycle:
-            detail = "dependency cycle involving '" + prob.package + "'";
-            break;
-        case PackProblemKind::DuplicateId:
-            detail = "duplicate pack id '" + prob.package + "'";
-            break;
-        case PackProblemKind::IncompatibleSdkApi:
-            detail = "pack '" + prob.package + "' requires incompatible sdk_api_version";
-            break;
-        }
         return std::unexpected(PackProblem{
             kind,
             prob.package,
             prob.other,
-            std::move(detail),
+            describe_package_problem(kind, prob),
         });
     }
 
