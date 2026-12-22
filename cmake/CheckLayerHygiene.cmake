@@ -46,6 +46,7 @@ set(gpu_win_include "#[ \t]*include[ \t]*[<\"]?(sdl3?/|vulkan/|d3d12|x11/|waylan
 set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h|sys/stat\\.h)[>\"]")
 set(retail_include "#[ \t]*include[ \t]*[<\"]?(bof3/)?content/retail/")
 set(include_prefix "#[ \t]*include[ \t]*[<\"]([.]+/)*")
+set(systems_forbidden_include "${include_prefix}(games/bof3/(data|importer)|bof3/importer)/")
 set(host_io "(filesystem|fstream|cstdio|stdio[.]h)[>\"]")
 set(no_host_io "^(engine/(base/(include/engine/base/(bytes|checked|hash|record|scalars|strings|types|io|archive)|src/(io|archive))|sim/(include|src))|sdk/(abi/include|include|pack/(src|include))|games/[^/]+/include)/")
 set(platform_header "(windows|winsock2?|dlfcn|unistd|fcntl|dirent|pthread|sys/(mman|socket|stat|resource|ioctl))[.]h[>\"]")
@@ -232,6 +233,12 @@ foreach(file IN LISTS files)
 			message(STATUS "layer-hygiene: retail content include outside games/bof3/content/retail, importer, or sdk/ffi/src in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
+	endif()
+
+	# 4b. Tier 4: games/bof3/systems/ must not include games/bof3/data/, games/bof3/importer/, or bof3/importer/.
+	if(path MATCHES "^games/bof3/systems/" AND text MATCHES "${systems_forbidden_include}")
+		message(STATUS "layer-hygiene: forbidden data/importer include '${CMAKE_MATCH_0}' in ${path}")
+		math(EXPR violations "${violations} + 1")
 	endif()
 
 	# 5. Zero FFmpeg/LGPL-GPL codec linkage anywhere in engine/, sdk/, games/
