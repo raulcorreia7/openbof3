@@ -33,8 +33,8 @@ inline constexpr std::size_t kSaveCharactersOffset = 0x90u;
 inline constexpr std::size_t kSaveFieldOrderOffset = 0x682u;
 inline constexpr std::size_t kSaveBattleOrderOffset = 0x685u;
 inline constexpr std::size_t kSaveAbilityCursorsOffset = 0xC1Cu;
-inline constexpr std::size_t kSaveBonebreakTimerOffset = 0xC7Cu;
-inline constexpr std::size_t kSaveCelerityTimerOffset = 0xC80u;
+inline constexpr std::size_t kSaveCelerityTimerOffset = 0xC7Cu;
+inline constexpr std::size_t kSaveBonebreakTimerOffset = 0xC80u;
 
 inline constexpr std::size_t kCharLevelOffset = 0x06u;
 inline constexpr std::size_t kCharPartyFlagsOffset = 0x07u;

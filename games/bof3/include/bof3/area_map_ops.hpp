@@ -70,7 +70,7 @@ inline constexpr std::size_t kCameraOrbitZOffset = 0x08u;       // i32 vz in VEC
 
 inline constexpr u8 kSetupControlIf = 0xF0u;
 inline constexpr u8 kSetupControlIfNot = 0xF1u;
-inline constexpr u8 kSetupControlIfChain = 0xF2u;
+inline constexpr u8 kSetupControlIfChain = 0xF4u;
 inline constexpr u8 kSetupControlSetScenarioIdByte = 0xF9u;
 inline constexpr u8 kSetupControlSetScenarioId = 0xFAu;
 

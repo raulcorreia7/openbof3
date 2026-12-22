@@ -16,6 +16,8 @@ set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Use a separately built campaign runt
 add_subdirectory(compat)
 
 add_library(bof3_story STATIC
+	src/sys/flags.cpp
+	src/ui/canvas.cpp
 	src/sys/save/party_save.cpp
 	src/sys/dialogue/story_save.cpp
 	src/sys/dialogue/dialogue_state.cpp
@@ -46,9 +48,7 @@ add_library(bof3_slice STATIC
 	src/field/triggers.cpp
 	src/field/chapter_triggers.cpp
 	src/sys/input.cpp
-	src/sys/flags.cpp
 	src/sys/fade.cpp
-	src/ui/canvas.cpp
 	src/title/title_screen.cpp
 	src/menu/start_screen.cpp
 	src/menu/name_entry.cpp

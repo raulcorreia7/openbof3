@@ -106,17 +106,17 @@ TEST_CASE("area_map_ops run_setup_branch dispatches all opcodes and sign-extends
     static i8 mock_scen = -5;
     auto read_scen = []() -> const i8* { return &mock_scen; };
 
-    buf[0] = kSetupControlIf;
+    buf[0] = 0xF0u;
     CHECK(run_setup_branch(buf.data(), &scenario_id, if_fn, if_not_fn, chain_fn, read_scen) == buf.data() + 11);
-    buf[0] = kSetupControlIfNot;
+    buf[0] = 0xF1u;
     CHECK(run_setup_branch(buf.data(), &scenario_id, if_fn, if_not_fn, chain_fn, read_scen) == buf.data() + 21);
-    buf[0] = kSetupControlIfChain;
+    buf[0] = 0xF4u;
     CHECK(run_setup_branch(buf.data(), &scenario_id, if_fn, if_not_fn, chain_fn, read_scen) == buf.data() + 31);
-    buf[0] = kSetupControlSetScenarioIdByte;
+    buf[0] = 0xF9u;
     buf[1] = 0xFEu;
     CHECK(run_setup_branch(buf.data(), &scenario_id, if_fn, if_not_fn, chain_fn, read_scen) == buf.data() + 2);
     CHECK(scenario_id == 0x00FEu);
-    buf[0] = kSetupControlSetScenarioId;
+    buf[0] = 0xFAu;
     CHECK(run_setup_branch(buf.data(), &scenario_id, if_fn, if_not_fn, chain_fn, read_scen) == buf.data() + 1);
     CHECK(scenario_id == 0xFFFBu);
 }

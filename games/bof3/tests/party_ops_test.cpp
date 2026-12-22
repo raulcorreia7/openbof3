@@ -138,6 +138,8 @@ TEST_CASE("party_ops::can_use_ability respects hooks, AP, silence, and special l
 
     trace.func_override = 1;
     trace.func_result = 1;
+    CHECK(kSaveCelerityTimerOffset == 0xC7Cu);
+    CHECK(kSaveBonebreakTimerOffset == 0xC80u);
     CHECK(can_use_ability(kAbilityContextBattle, 0, 0, slots.data(), save.data(), game.data(), battle.data(), ops) ==
           1u);
 }

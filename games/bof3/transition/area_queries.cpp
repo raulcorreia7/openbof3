@@ -42,8 +42,8 @@ bof3::u32 Area_GetWidth(bof3::i32 map_column, bof3::i32 map_row) {
     return bof3::area::area_get_width(map_column, map_row, width, height, arena);
 }
 
-bool Area_IsFootprintOnScreen(bof3::i32 x, bof3::i32 y, bof3::i32 reach, bof3::i32 height) {
-    return bof3::area::is_footprint_on_screen(x, y, reach, height, &Area_HeightSample, &Area_ProjectPosition);
+bof3::i32 Area_IsFootprintOnScreen(bof3::i32 x, bof3::i32 y, bof3::i32 reach, bof3::i32 height) {
+    return bof3::area::is_footprint_on_screen(x, y, reach, height, &Area_HeightSample, &Area_ProjectPosition) ? 1 : 0;
 }
 
 bof3::i16 Area_AbsDelta(bof3::i16 value) {
