@@ -1,0 +1,13 @@
+.git/
+build/
+.ccache/
+.em_cache/
+.athena/
+__pycache__/
+*.pyc
+*.log
+*.bin
+*.cue
+*.iso
+*.chd
+*.img
