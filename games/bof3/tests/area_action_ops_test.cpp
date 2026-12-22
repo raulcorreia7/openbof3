@@ -177,6 +177,7 @@ TEST_CASE("area_action_ops step_fade steps tint channels then finishes when r hi
     state.self[kActorTintBOffset] = 0xC0u;
     state.self[kActorDirectionOffset] = 6u;
     state.self[kActorStepVarOffset] = kStepFade;
+    CHECK(kActorStride == 0xA8u);
     state.actors[2 * kActorStride + kActorInteractionOffset] = kActorInteractionPending;
     write_u16(state.game.data() + kGameFlagsOffset, kGameFlagScriptActive | 0x0002u);
 

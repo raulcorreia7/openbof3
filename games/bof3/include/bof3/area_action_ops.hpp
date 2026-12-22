@@ -13,7 +13,7 @@ namespace bof3::area_action {
 inline constexpr u32 kScratchpadBaseAddr = 0x1F800000u;
 inline constexpr std::size_t kScratchpadSelfOffset = 0x48u;
 
-inline constexpr std::size_t kActorStride = 0x88u;
+inline constexpr std::size_t kActorStride = 0xA8u;
 inline constexpr std::size_t kActorStepVarOffset = 0x04u;       // vars[1]
 inline constexpr std::size_t kActorOptionFlagsOffset = 0x07u;   // option_flags
 inline constexpr std::size_t kActorDirectionOffset = 0x08u;     // direction

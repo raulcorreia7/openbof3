@@ -159,9 +159,11 @@ bof3::i32 Camera_TurnZ(bof3::i16 target_degrees, bof3::i8 step_degrees) {
     return static_cast<bof3::i32>(Camera_StepZ(target, step));
 }
 
-bool Camera_StepAngle(bof3::i16 degrees, bof3::i8 duration) {
+bof3::i32 Camera_StepAngle(bof3::i16 degrees, bof3::i8 duration) {
     return bof3::area_map::camera_step_angle(degrees, duration, &g_CameraAngleStepFrames, g_CameraOrbitOrigin,
-                                             g_CameraOrbitStep, g_AreaCamera, g_ScrollActor, g_RouteSpeedScale);
+                                             g_CameraOrbitStep, g_AreaCamera, g_ScrollActor, g_RouteSpeedScale)
+               ? 1
+               : 0;
 }
 
 } // extern "C"
