@@ -8,10 +8,16 @@
 namespace content::retail {
 namespace {
 
+constexpr u32 kXaModeMask = 0x0Eu;
+constexpr u8 kXaAudioFlag = 0x04u;
+constexpr u8 kXaRealtimeOrForm2Mask = 0x20u;
+constexpr u8 kXaReservedCodingMask = 0xAAu;
+
 void validate(const XaSector& sector) {
     // Video, audio and data are mutually exclusive. Padding can have none.
-    if (std::popcount(sector.submode & 0x0eu) > 1) throw std::runtime_error("conflicting XA sector flags");
-    if ((sector.submode & 4) && (!(sector.submode & 0x20) || (sector.coding & 0xaa)))
+    if (std::popcount(sector.submode & kXaModeMask) > 1) throw std::runtime_error("conflicting XA sector flags");
+    if ((sector.submode & kXaAudioFlag) &&
+        (!(sector.submode & kXaRealtimeOrForm2Mask) || (sector.coding & kXaReservedCodingMask)))
         throw std::runtime_error("invalid XA audio form or coding");
 }
 

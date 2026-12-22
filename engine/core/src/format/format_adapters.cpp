@@ -114,11 +114,10 @@ bool AsyncTextureDecoder::prefetch_png(StrId asset_id, std::vector<byte> encoded
         ++impl_->active_jobs;
     }
 
-    auto shared_bytes = std::make_shared<std::vector<byte>>(std::move(encoded_png));
     Impl* impl = impl_.get();
-    impl->jobs.submit_async([impl, asset_id, shared_bytes = std::move(shared_bytes)](u32) {
+    impl->jobs.submit_async([impl, asset_id, bytes = std::move(encoded_png)](u32) {
         std::shared_ptr<const DecodedImage> decoded_img;
-        auto decoded = detail::decode_png(ByteSpan{shared_bytes->data(), shared_bytes->size()});
+        auto decoded = detail::decode_png(ByteSpan{bytes.data(), bytes.size()});
         if (decoded && decoded->custom) {
             decoded_img = std::static_pointer_cast<const DecodedImage>(decoded->custom);
         }

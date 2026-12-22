@@ -263,12 +263,14 @@ StrView expected_gltf_image_mime(StrId format, ByteSpan bytes) noexcept {
 }
 
 bool valid_gltf_image_signature(StrId format, StrView mime, ByteSpan bytes) noexcept {
+    constexpr usize kWebpHeaderSize = 12u;
+    constexpr std::array<byte, 2> kJpegSoi{byte{0xFF}, byte{0xD8}};
     if (format == kFormatWebp) {
-        return bytes.size() >= 12u && std::memcmp(bytes.data(), "RIFF", 4u) == 0 &&
+        return bytes.size() >= kWebpHeaderSize && std::memcmp(bytes.data(), "RIFF", 4u) == 0 &&
                std::memcmp(bytes.data() + 8u, "WEBP", 4u) == 0;
     }
     if (mime == "image/jpeg") {
-        return bytes.size() >= 2u && bytes[0] == byte{0xff} && bytes[1] == byte{0xd8};
+        return bytes.size() >= kJpegSoi.size() && bytes[0] == kJpegSoi[0] && bytes[1] == kJpegSoi[1];
     }
     return true;
 }

@@ -10,6 +10,10 @@
 #include <array>
 #include <vector>
 
+namespace engine::core {
+class JobSystem;
+}
+
 namespace engine::slang {
 class ShaderCache;
 }
@@ -69,7 +73,8 @@ struct CompiledSceneShaders {
 }
 
 Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, slang::ShaderCache& cache,
-                                                StrView shader_override_dir = {}, Str* error_out = nullptr);
+                                                StrView shader_override_dir = {}, Str* error_out = nullptr,
+                                                core::JobSystem* jobs = nullptr);
 PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
                                BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
                                bool present_nearest = false);

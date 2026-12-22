@@ -13,8 +13,8 @@ namespace engine::client {
 namespace {
 
 [[nodiscard]] bool invoke_open_url(const Str& url, const CrashShareSink* sink) {
-    if (sink != nullptr && sink->open_url != nullptr) {
-        return sink->open_url(url.c_str(), sink->userdata);
+    if (sink != nullptr && sink->open_url) {
+        return sink->open_url(url);
     }
 #ifdef ENGINE_HAS_SDL3
     return SDL_OpenURL(url.c_str());
@@ -24,8 +24,8 @@ namespace {
 }
 
 [[nodiscard]] bool invoke_set_clipboard(const Str& text, const CrashShareSink* sink) {
-    if (sink != nullptr && sink->set_clipboard != nullptr) {
-        return sink->set_clipboard(text.c_str(), sink->userdata);
+    if (sink != nullptr && sink->set_clipboard) {
+        return sink->set_clipboard(text);
     }
 #ifdef ENGINE_HAS_SDL3
     return SDL_SetClipboardText(text.c_str());

@@ -10,6 +10,8 @@ namespace engine::anim {
 
 namespace {
 
+constexpr f32 kMinKeyframeSpan = 1e-6f;
+
 [[nodiscard]] JointTransform lerp_transform(const JointTransform& a, const JointTransform& b, f32 t) noexcept {
     JointTransform out{};
     out.translation = glm::mix(a.translation, b.translation, t);
@@ -65,7 +67,7 @@ void sample_clip(const SkeletonDesc& skeleton, const AnimClip& clip, f32 time_se
         const auto i1 = static_cast<usize>(std::distance(track.times.begin(), it));
         const usize i0 = i1 - 1u;
         const f32 span = track.times[i1] - track.times[i0];
-        const f32 alpha = span > 1e-6f ? std::clamp((t - track.times[i0]) / span, 0.0f, 1.0f) : 0.0f;
+        const f32 alpha = span > kMinKeyframeSpan ? std::clamp((t - track.times[i0]) / span, 0.0f, 1.0f) : 0.0f;
         out_pose.local_transforms[track.joint_index] = lerp_transform(track.values[i0], track.values[i1], alpha);
     }
 }

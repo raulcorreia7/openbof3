@@ -10,6 +10,11 @@ namespace {
 
 using namespace wire;
 
+constexpr u16 kSpriteHeaderMarker = 0xFFFFu;
+constexpr u32 kMaxSpriteRamBytes = 0x200000u;
+constexpr u8 kSpriteEndMarker = 0xFFu;
+constexpr u8 kBackrefDistanceHiMask = 0xE0u;
+
 u8 take(Bytes& input) {
     if (input.empty()) throw std::runtime_error("truncated sprite stream");
     auto value = std::to_integer<u8>(input.front());
@@ -23,7 +28,7 @@ SpriteRun read_run(Bytes& input) {
         run.size = 32 - (run.control & 31);
         if (run.size == 16) run.size += take(input);
     } else {
-        run.distance = 2048 - (((run.control & 0xe0) << 3) | take(input));
+        run.distance = 2048 - (((run.control & kBackrefDistanceHiMask) << 3) | take(input));
         run.size = 3 + (run.control & 15);
         if (run.size == 18) run.size += take(input);
     }
@@ -36,13 +41,13 @@ PackedSprite::PackedSprite(SpriteData sprite) : sprite_(std::move(sprite)) {}
 
 PackedSprite parse_packed_sprite(wire::Bytes input) {
     auto size = wire::read32(input, 0);
-    if (wire::read16(input, 4) != 0xffff || !size || size > 0x200000)
+    if (wire::read16(input, 4) != kSpriteHeaderMarker || !size || size > kMaxSpriteRamBytes)
         throw std::runtime_error("invalid sprite stream marker or RAM size");
     input = input.subspan(6);
     wire::Buffer raw;
     raw.reserve(size);
     std::vector<SpriteRun> runs;
-    while (!input.empty() && input.front() != std::byte{255}) {
+    while (!input.empty() && input.front() != std::byte{kSpriteEndMarker}) {
         auto run = read_run(input);
         if (run.size > size - raw.size() || run.distance > raw.size())
             throw std::runtime_error("invalid sprite run length or distance");
@@ -55,7 +60,7 @@ PackedSprite parse_packed_sprite(wire::Bytes input) {
         }
         runs.push_back(run);
     }
-    if (raw.size() != size || take(input) != 255) throw std::runtime_error("invalid sprite stream end");
+    if (raw.size() != size || take(input) != kSpriteEndMarker) throw std::runtime_error("invalid sprite stream end");
     PackedSprite packed(parse_sprite(raw));
     packed.runs_ = std::move(runs);
     packed.tail_.assign(input.begin(), input.end());
@@ -66,7 +71,7 @@ wire::Buffer encode_packed_sprite(const PackedSprite& sprite) {
     auto raw = encode_sprite(sprite.sprite_);
     wire::Buffer out;
     wire::put32(out, static_cast<u32>(raw.size()));
-    wire::put16(out, 0xffff);
+    wire::put16(out, kSpriteHeaderMarker);
     usize pos = 0;
     for (auto run : sprite.runs_) {
         out.push_back(std::byte{run.control});
@@ -79,7 +84,7 @@ wire::Buffer encode_packed_sprite(const PackedSprite& sprite) {
         }
         pos += run.size;
     }
-    out.push_back(std::byte{255});
+    out.push_back(std::byte{kSpriteEndMarker});
     wire::append(out, sprite.tail_);
     return out;
 }

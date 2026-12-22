@@ -4,6 +4,7 @@
 #include <atomic>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,6 +32,42 @@ TEST_CASE("types_strings: test_types_and_glm") {
     const Mat4 ident{1.0f};
     const Vec4 v = ident * Vec4{1.0f, 2.0f, 3.0f, 1.0f};
     REQUIRE_MESSAGE((v.x == 1.0f && v.y == 2.0f && v.z == 3.0f && v.w == 1.0f), "Mat4 identity failed");
+}
+
+TEST_CASE("types_strings: test_fp_epsilon_helpers") {
+    static_assert(kEpsilon<f32> == 1e-5f);
+    static_assert(kEpsilon<f64> == 1e-9);
+
+    static_assert(near_zero(0.0f));
+    static_assert(near_zero(1e-6f));
+    static_assert(near_zero(-1e-6f));
+    static_assert(near_zero(kEpsilon<f32>));
+    static_assert(near_zero(-kEpsilon<f32>));
+    static_assert(!near_zero(2e-5f));
+    static_assert(!near_zero(-2e-5f));
+    static_assert(near_zero(0.005f, 0.01f));
+    static_assert(!near_zero(0.02f, 0.01f));
+
+    static_assert(near_zero(0.0));
+    static_assert(near_zero(1e-10));
+    static_assert(!near_zero(1e-8));
+
+    static_assert(nearly_equal(1.0f, 1.0f));
+    static_assert(nearly_equal(1.0f, 1.0f + 5e-6f));
+    static_assert(!nearly_equal(1.0f, 1.0f + 5e-5f));
+    static_assert(nearly_equal(1.0, 1.0 + 5e-10));
+    static_assert(!nearly_equal(1.0, 1.0 + 5e-9));
+    static_assert(nearly_equal(10.0f, 10.5f, 0.5f));
+    static_assert(!nearly_equal(10.0f, 10.6f, 0.5f));
+
+    const f32 nan_f32 = std::numeric_limits<f32>::quiet_NaN();
+    const f64 nan_f64 = std::numeric_limits<f64>::quiet_NaN();
+    CHECK_FALSE(near_zero(nan_f32));
+    CHECK_FALSE(near_zero(nan_f64));
+    CHECK_FALSE(nearly_equal(nan_f32, nan_f32));
+    CHECK_FALSE(nearly_equal(nan_f32, 0.0f));
+    CHECK_FALSE(nearly_equal(nan_f64, nan_f64));
+    CHECK_FALSE(nearly_equal(0.0, nan_f64));
 }
 
 TEST_CASE("types_strings: test_strid_and_textid") {

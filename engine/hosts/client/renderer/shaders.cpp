@@ -1,3 +1,4 @@
+#include <engine/core/jobs.hpp>
 #include <engine/slang/shader_compiler.hpp>
 #include <foundation/host/files.hpp>
 #include <foundation/paths/utf8.hpp>
@@ -169,9 +170,29 @@ bool compile_stage(slang::ShaderCache& cache, StrId id, cstr filename, StrView f
 
 } // namespace
 
+struct ShaderStageSpec {
+    StrId id{};
+    cstr filename = nullptr;
+    StrView fallback{};
+    slang::ShaderStage stage = slang::ShaderStage::Fragment;
+};
+
+struct ShaderStageResult {
+    std::vector<byte> blob;
+    Str error;
+    bool ok = false;
+};
+
+bool compile_stage_result(slang::ShaderCache& cache, const ShaderStageSpec& spec, StrView override_dir,
+                          ShaderStageResult& out) {
+    out.ok =
+        compile_stage(cache, spec.id, spec.filename, spec.fallback, spec.stage, override_dir, out.blob, &out.error);
+    return out.ok;
+}
+
 // Compile the shared scene vertex shader and fragment variants, applying optional file overrides.
 Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, slang::ShaderCache& cache,
-                                                StrView shader_override_dir, Str* error_out) {
+                                                StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
     constexpr cstr vertex_source = R"(#version 450
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texel;
@@ -254,25 +275,44 @@ vec4 sample_bilinear_at(vec2 center_coord) {
         present_id = variant.id;
         present_path = variant.path;
     }
-    CompiledSceneShaders out{};
-    const bool ok =
-        compile_stage(cache, "scene.vs"_id, "scene.vert", vertex_source, slang::ShaderStage::Vertex,
-                      shader_override_dir, out.vertex, error_out) &&
-        compile_stage(cache, "scene.fs"_id, "scene.frag", frag_normal_src, slang::ShaderStage::Fragment,
-                      shader_override_dir, out.frag_normal, error_out) &&
-        compile_stage(cache, "scene_cutout.fs"_id, "scene_cutout.frag", frag_cutout_src, slang::ShaderStage::Fragment,
-                      shader_override_dir, out.frag_cutout, error_out) &&
-        compile_stage(cache, "scene_flash.fs"_id, "scene_flash.frag", frag_flash_src, slang::ShaderStage::Fragment,
-                      shader_override_dir, out.frag_flash, error_out) &&
-        compile_stage(cache, "scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", frag_flash_cutout_src,
-                      slang::ShaderStage::Fragment, shader_override_dir, out.frag_flash_cutout, error_out) &&
-        compile_stage(cache, present_id, present_path, frag_present_src, slang::ShaderStage::Fragment,
-                      shader_override_dir, out.frag_present, error_out);
-    if (!ok) {
-        if (error_out && error_out->empty()) *error_out = "Scene shader compilation failed";
-        std::cerr << (error_out ? *error_out : Str{"Scene shader compilation failed"}) << '\n';
-        return std::nullopt;
+    const std::array<ShaderStageSpec, 6> stages{{
+        {"scene.vs"_id, "scene.vert", vertex_source, slang::ShaderStage::Vertex},
+        {"scene.fs"_id, "scene.frag", frag_normal_src, slang::ShaderStage::Fragment},
+        {"scene_cutout.fs"_id, "scene_cutout.frag", frag_cutout_src, slang::ShaderStage::Fragment},
+        {"scene_flash.fs"_id, "scene_flash.frag", frag_flash_src, slang::ShaderStage::Fragment},
+        {"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", frag_flash_cutout_src, slang::ShaderStage::Fragment},
+        {present_id, present_path, frag_present_src, slang::ShaderStage::Fragment},
+    }};
+    std::array<ShaderStageResult, stages.size()> results{};
+    if (jobs != nullptr) {
+        // Each worker chunk uses a private ShaderCache so shaderc::Compiler state is never shared across threads.
+        jobs->parallel_for(static_cast<u32>(stages.size()), 1u, [&](u32 start, u32 end, u32) {
+            slang::ShaderCache worker_cache;
+            for (u32 i = start; i < end; ++i) {
+                (void)compile_stage_result(worker_cache, stages[i], shader_override_dir, results[i]);
+            }
+        });
+    } else {
+        for (usize i = 0; i < stages.size(); ++i) {
+            if (!compile_stage_result(cache, stages[i], shader_override_dir, results[i])) break;
+        }
     }
+    for (const ShaderStageResult& res : results) {
+        if (!res.ok) {
+            if (error_out) {
+                *error_out = res.error.empty() ? Str{"Scene shader compilation failed"} : res.error;
+            }
+            std::cerr << (error_out ? *error_out : Str{"Scene shader compilation failed"}) << '\n';
+            return std::nullopt;
+        }
+    }
+    CompiledSceneShaders out{};
+    out.vertex = std::move(results[0].blob);
+    out.frag_normal = std::move(results[1].blob);
+    out.frag_cutout = std::move(results[2].blob);
+    out.frag_flash = std::move(results[3].blob);
+    out.frag_flash_cutout = std::move(results[4].blob);
+    out.frag_present = std::move(results[5].blob);
     return out;
 }
 
