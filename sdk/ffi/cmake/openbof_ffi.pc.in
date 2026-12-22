@@ -1,0 +1,10 @@
+prefix=${pcfiledir}/@OPENBOF_FFI_PC_PREFIX_REL@
+exec_prefix=${prefix}
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: openbof_ffi
+Description: Coarse C11 ABI for retail content inspection and memory card codecs
+Version: @OPENBOF_FFI_VERSION@
+Libs: -L${libdir} -lopenbof_ffi
+Cflags: -I${includedir}

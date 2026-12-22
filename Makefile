@@ -51,7 +51,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 
 .PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
 .PHONY: asan-game fuzz bench studio-pack
-.PHONY: dev test-dev run-sandbox ffi new-mod new-game
+.PHONY: dev test-dev run-sandbox ffi ffi-sdk new-mod new-game
 
 ##@ Start
 help: ## Show available targets and variables.
@@ -137,6 +137,10 @@ test-dev: dev ## Build and run CTest for the fast linux-dev preset (headless iso
 ffi: dev ## Build and test the coarse C11 openbof_ffi library.
 	cmake --build --preset linux-dev --target openbof_ffi sdk_ffi_c_test -j $(JOBS)
 	$(HEADLESS_ENV) ctest --preset linux-dev -R '^sdk_ffi_c_test$$' --output-on-failure
+
+ffi-sdk: dev ## Install the coarse C11 openbof_ffi SDK package into build/ffi-sdk.
+	cmake --build --preset linux-dev --target openbof_ffi -j $(JOBS)
+	cmake --install build/linux-dev --component FFI --prefix "$(CURDIR)/build/ffi-sdk"
 
 new-mod: ## Scaffold a strict Luau mod pack (NAME=<slug>, optional OUT=<dir> AUTHOR=<name> FORCE=1).
 	@test -n "$(NAME)" || { echo 'Usage: make new-mod NAME=<slug> [OUT=<dir>] [AUTHOR=<name>] [FORCE=1]' >&2; exit 1; }
