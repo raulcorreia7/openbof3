@@ -58,7 +58,14 @@ def _walk(out: Projection) -> None:
         "    s32    index;\n    s8     old_a;\n    s8     old_b;",
         "    struct SessionTurnDelta turn;",
     )
-    start = text.index("        index = (s8)slot;")
+    pinned_anchor = "        index = (s8)slot;"
+    live_anchor = "        index = Psx_TurnRampSlot((s8)slot, ACTOR_TURN_RAMP_COUNT);"
+    if text.count(live_anchor) == 1:
+        start = text.index(live_anchor)
+    elif text.count(pinned_anchor) == 1:
+        start = text.index(pinned_anchor)
+    else:
+        raise ValueError("unexpected walking turn index anchor")
     end = text.index("\n    }", start)
     if text[start:end].count("g_ActorTurnRamps[index]") != 7:
         raise ValueError("unexpected walking turn")

@@ -20,7 +20,7 @@ SCENE_FILL = re.compile(
 )
 
 
-def select_units() -> None:
+def select_units(*, live: bool = False) -> None:
     """Keep every generated registration, including exports from alignment fills."""
     retired = Path(__file__).with_name("replaced-sources.txt").read_text().splitlines()
     native = Path("game/decomp/native")
@@ -64,7 +64,12 @@ def select_units() -> None:
                 group.append(unit)
 
     counts = len(actions), len(modules), len(fills)
-    if counts != (143, 293, 65):
+    if live:
+        if counts[0] < 143 or counts[1] < 293 or counts[2] < 65:
+            raise ValueError(
+                f"live personal action, EMI identifier and fill counts regressed {counts}"
+            )
+    elif counts != (143, 293, 65):
         raise ValueError(
             f"review changed personal action, EMI identifier and fill counts {counts}"
         )
@@ -214,5 +219,7 @@ def main(objdump: str, revision: str, enhanced_dir: str) -> None:
 if __name__ == "__main__":
     if sys.argv[1:] == ["--select"]:
         select_units()
+    elif sys.argv[1:] == ["--select", "--live"]:
+        select_units(live=True)
     else:
         main(*sys.argv[1:])
