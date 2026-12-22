@@ -157,13 +157,13 @@ CameraState interpolate_camera(const CameraState& prev, const CameraState& curr,
     };
 }
 
-UltrawideProjection compute_ultrawide_projection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
-                                                 f32 base_guard_band) noexcept {
+ViewportProjection compute_viewport_projection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
+                                               f32 guard_band) noexcept {
     f32 aspect = kBaseAspectRatio;
     if (viewport_w > 0u && viewport_h > 0u) {
         const f32 raw_aspect = static_cast<f32>(viewport_w) / static_cast<f32>(viewport_h);
-        if (std::isfinite(raw_aspect)) {
-            aspect = std::clamp(raw_aspect, kMinAspectRatio, kMaxAspectRatio);
+        if (std::isfinite(raw_aspect) && raw_aspect > 0.0f) {
+            aspect = raw_aspect;
         }
     }
 
@@ -172,15 +172,12 @@ UltrawideProjection compute_ultrawide_projection(u32 viewport_w, u32 viewport_h,
                          : kDefaultVerticalFovRad;
     const f32 hfov = 2.0f * std::atan(std::tan(0.5f * vfov) * aspect);
 
-    const f32 clamped_band = std::isfinite(base_guard_band) ? std::max(0.0f, base_guard_band) : 0.0f;
-    const f32 aspect_scale = std::max(1.0f, aspect / kBaseAspectRatio);
-    return UltrawideProjection{
-        aspect, vfov, hfov, clamped_band * aspect_scale, clamped_band,
-    };
+    const f32 margin = std::isfinite(guard_band) ? std::max(0.0f, guard_band) : 0.0f;
+    return ViewportProjection{aspect, vfov, hfov, margin, margin};
 }
 
-bool is_sphere_visible_ultrawide(const UltrawideProjection& proj, Vec3 view_space_pos, f32 radius, f32 near_z,
-                                 f32 far_z) noexcept {
+bool is_sphere_visible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius, f32 near_z,
+                       f32 far_z) noexcept {
     const bool valid_inputs = is_finite_vec3(view_space_pos) && std::isfinite(radius) && std::isfinite(near_z) &&
                               std::isfinite(far_z) && near_z <= far_z;
     if (!valid_inputs || !is_valid_fov_rad(proj.horizontal_fov_rad) || !is_valid_fov_rad(proj.vertical_fov_rad)) {

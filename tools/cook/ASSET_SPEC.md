@@ -90,7 +90,7 @@ hp = 120
 
 ## Deterministic Runtime `.pk4` Pack Contract
 
-1. Standard unencrypted ZIP readable directly by `foundation::host::make_zip_mount` (`ZIP_CHECKCONS`).
+1. Standard unencrypted ZIP readable directly by `platform::make_zip_mount` (`ZIP_CHECKCONS`).
 2. Lexicographically sorted forward-slash paths, zero case-insensitive collisions, fixed ZIP timestamp (`1980-01-01 00:00:00`), fixed UNIX permissions (`0644`), no directory-only entries.
 3. Embedded `cook_manifest.json` records `format_version`, pack metadata, per-file `sha256`, byte `size`, `compression`, extracted asset `meta`, `prototype_counts`, and aggregate `pack_sha256`.
 4. Cooking identical source trees always produces byte-identical `.pk4` archives.

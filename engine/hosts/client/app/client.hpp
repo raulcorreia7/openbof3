@@ -74,33 +74,56 @@ private:
     void load_input_bindings();
     void save_input_bindings();
 
+    struct CoreServices {
+        core::JobSystem jobs{2u};
+        io::AsyncVFS vfs{jobs};
+        core::AssetStore assets{vfs};
+        core::RNGHub rng{kDefaultRngSeed};
+    };
+
+    struct SimulationState {
+        SimWorld world{};
+        const Options& options;
+        HostBridge& bridge;
+        GameHost host;
+        LateLatchInput late_input{};
+
+        SimulationState(const Options& opts, CoreServices& core)
+            : options(opts), bridge(world.registry().ctx().emplace<HostBridge>()),
+              host(world, &core.jobs, &core.assets, nullptr, &core.rng) {}
+    };
+
+    struct PresentationState {
+        Media media{};
+        SDLWindowPlatform window{};
+        Renderer renderer{};
+        Opt<Retro> retro{};
+    };
+
+    struct OverlayState {
+        ModOverlay mod_overlay{};
+        DevOverlay dev_overlay{};
+        std::vector<std::unique_ptr<io::IFileWatcher>> mod_watchers{};
+    };
+
+    struct SessionState {
+        std::ofstream pcm{};
+        f64 tick_seconds = FrameSchedule::seconds;
+        u64 shares = 0;
+        u32 pending_dev_steps = 0;
+        bool paused = false;
+        bool dev_console_was_open = false;
+        bool dev_mod_reload_pending = false;
+    };
+
     static constexpr u64 kDefaultRngSeed = 0xB0F3'0001ULL;
-    // The adapter outlives decoded content and media. The game host releases
-    // its callbacks before the world and its registry are destroyed.
+    // The adapter outlives decoded content, media, and the game host.
     DynLib adapter;
-    core::JobSystem jobs{2u};
-    io::AsyncVFS vfs{jobs};
-    core::AssetStore assets{vfs};
-    core::RNGHub rng{kDefaultRngSeed};
-    SimWorld world;
-    Media media;
-    ModOverlay mod_overlay;
-    DevOverlay dev_overlay;
-    const Options& options;
-    HostBridge& bridge;
-    GameHost host;
-    SDLWindowPlatform window;
-    Renderer renderer;
-    Opt<Retro> retro;
-    LateLatchInput late_input;
-    std::vector<std::unique_ptr<io::IFileWatcher>> mod_watchers;
-    std::ofstream pcm;
-    f64 tick_seconds = FrameSchedule::seconds;
-    u64 shares = 0;
-    u32 pending_dev_steps = 0;
-    bool paused = false;
-    bool dev_console_was_open = false;
-    bool dev_mod_reload_pending = false;
+    CoreServices core_{};
+    SimulationState sim_;
+    PresentationState present_{};
+    OverlayState overlays_{};
+    SessionState session_{};
 };
 
 } // namespace client

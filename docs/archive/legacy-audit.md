@@ -1,5 +1,7 @@
 # OpenBOF Complete File-by-File Legacy Audit (`engine/` & `reborn/`)
 
+> NOTE: Historical pre-merge record describing retired repositories and pre-`engine/base/` paths; see [`docs/PROVENANCE.md`](../PROVENANCE.md) for current provenance.
+
 Normative audit per owner directive (*complete refactor and full rewrite*, `decision-006`).
 Every tracked file in the retired `engine/` and `reborn/` repositories is audited below into **Reuse**, **Port** (onto EnTT `v4.0.0`, arenas, `JobSystem`, `AsyncVfs`, and `sdk/` with all console/fixed limits removed), or **Drop** (superseded or compat shim). Nothing useful is left behind; nothing is carried over without being fitted to the OpenBOF architecture.
 

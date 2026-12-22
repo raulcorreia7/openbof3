@@ -1,6 +1,6 @@
 # OpenBOF
 
-> Private C++23 game engine, public C11/C++23 SDK, coarse C11 FFI (`abi_version = 2`), Pack v2 format, and in-progress Breath of Fire III reimplementation built on EnTT `v4.0.0`, Luau `0.750`, SDL3, `SDL_GPU`, `simdjson`, and Google Highway. No retail disc data ships here.
+> Private C++23 game engine (`engine/base`, `engine/sim`, `engine/rhi`, `engine/slang`, `engine/client`), public C11/C++23 SDK, `openbof_editor_host` C11 ABI v1, coarse C11 FFI (`abi_version = 2`), Pack v2 format, and in-progress Breath of Fire III reimplementation built on EnTT `v4.0.0`, Luau `0.750`, SDL3, `SDL_GPU`, `simdjson`, Wuffs, `md4c`, and Box3D. No retail disc data ships here.
 
 ## Core navigation
 
@@ -26,13 +26,13 @@
 - [sdk/abi/include/openbof/sdk/game_api.h](sdk/abi/include/openbof/sdk/game_api.h): Flat pure-C game module contract.
 - [sdk/luau/openbof3.d.luau](sdk/luau/openbof3.d.luau): Strict Luau `0.750` type definitions.
 - [docs/MODDING.md](docs/MODDING.md): Two-stage mod walkthrough, `ui.*` menus, `pack.toml`, `vanilla_caps`, and Total Conversions.
-- `sdk/ffi/`: Installs `openbof/ffi.h` and `libopenbof_ffi.so` (`abi_version = 2`) with EMI, TIM, and VAB codecs (`make ffi-sdk`). OpenBOF's C++23 engine and `openbof_ffi` are the authoritative backend; Rust (`bof3-tools` / `bof3-openbof-ffi`) is strictly an application-level FFI consumer.
+- `sdk/ffi/`: Installs `openbof/ffi.h` (`abi_version = 2`) and `openbof/editor_host.h` (`abi_version = 1`) with EMI, TIM, and VAB codecs (`make ffi-sdk`). Rust is allowed at the application/consumer layer (CLIs, Studio, tools); everything below the application layer is C++ exposing a C ABI or C++ ABI.
 
 ## Migration and verification
 
 - [docs/plans/full-transparent-port.md](docs/plans/full-transparent-port.md): Transition runtime ownership map and retirement criteria.
 - [docs/REWRITE.md](docs/REWRITE.md): Dual-track parity ledger synced from `docs/rewrite_leaves.json`.
-- Key commands: `make format CHECK=1`, `make hygiene`, `python3 tools/check_docs.py`, `python3 tools/check_luau.py`, `python3 tools/check_vendor.py`, `make lint PRESET=linux-debug`, `make asan`, `make gameplay`, `make test-game`, `make ffi-sdk`.
+- Key commands: `make help`, `make doctor`, `make setup`, `make sync`, `make dev`, `make build`, `make release`, `make run`, `make run-dev`, `make test`, `make test-asan`, `make test-rpi3`, `make test-steamdeck`, `make format CHECK=1`, `make lint PRESET=linux-debug`, `make check-fast`, `make check`, `make bench`, `make clean`, `make distclean`.
 - Disc env vars: `BOF3_DISC` (USA `.cue`) and `BOF3_DISC_DIR` (extracted disc root containing `BIN/`).
 
 ## Known limitations
