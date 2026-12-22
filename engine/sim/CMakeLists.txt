@@ -38,6 +38,7 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/script/luau_reload.cpp
 	src/script/luau_dts_emitter.cpp
 	src/physics/physics.cpp
+	src/physics/spatial_hash.cpp
 	src/physics/nav.cpp
 	src/anim/anim.cpp
 )
@@ -69,6 +70,7 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/host_bridge.hpp
 		include/engine/sim/luau_host.hpp
 		include/engine/sim/physics.hpp
+		include/engine/sim/spatial_hash.hpp
 		include/engine/sim/nav.hpp
 		include/engine/sim/anim.hpp
 		include/engine/sim/rewind.hpp
@@ -167,6 +169,7 @@ if(BUILD_TESTING)
 	add_doctest_source(engine_sim_tests engine_sim_system_layers tests/system_layers_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_luau_system_override tests/luau_system_override_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_spatial_hash tests/spatial_hash_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_nav_anim tests/nav_anim_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_replay tests/replay_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_entt_modern tests/entt_modern_test.cpp)
