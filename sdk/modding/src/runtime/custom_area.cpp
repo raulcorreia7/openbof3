@@ -2,13 +2,13 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace openbof::modding {
 
 namespace {
 
 constexpr u32 kMinAreaDim = 4u;
-constexpr u32 kMaxAreaDim = 256u;
 
 struct EntityKindNameEntry {
     CustomEntityKind kind;
@@ -86,8 +86,8 @@ void validate_area_region(const CustomAreaSpec& spec, const CustomAreaRegion& re
                           "region width and height must be positive"});
         return;
     }
-    if (region.x >= spec.width || region.y >= spec.height || region.x + region.w > spec.width ||
-        region.y + region.h > spec.height) {
+    if (region.x >= spec.width || region.y >= spec.height || region.w > spec.width - region.x ||
+        region.h > spec.height - region.y) {
         issues.push_back({ValidationSeverity::Error, "custom_area_region", region.id, "bounds",
                           "region exceeds custom area dimensions"});
     }
@@ -197,13 +197,19 @@ std::vector<ValidationIssue> validate_custom_area(const CustomAreaSpec& spec) {
     if (spec.id.empty()) {
         issues.push_back({ValidationSeverity::Error, "custom_area", spec.id, "id", "custom area id must not be empty"});
     }
-    if (spec.width < kMinAreaDim || spec.width > kMaxAreaDim) {
+    const bool valid_width = spec.width >= kMinAreaDim;
+    const bool valid_height = spec.height >= kMinAreaDim;
+    if (!valid_width) {
         issues.push_back(
-            {ValidationSeverity::Error, "custom_area", spec.id, "width", "custom area width must be in [4, 256]"});
+            {ValidationSeverity::Error, "custom_area", spec.id, "width", "custom area width must be >= 4"});
     }
-    if (spec.height < kMinAreaDim || spec.height > kMaxAreaDim) {
+    if (!valid_height) {
         issues.push_back(
-            {ValidationSeverity::Error, "custom_area", spec.id, "height", "custom area height must be in [4, 256]"});
+            {ValidationSeverity::Error, "custom_area", spec.id, "height", "custom area height must be >= 4"});
+    }
+    if (valid_width && valid_height && spec.width > std::numeric_limits<u32>::max() / spec.height) {
+        issues.push_back({ValidationSeverity::Error, "custom_area", spec.id, "dimensions",
+                          "custom area dimensions overflow u32 cell count"});
     }
     if (!is_in_area_bounds(spec.spawn, spec.width, spec.height)) {
         issues.push_back({ValidationSeverity::Error, "custom_area", spec.id, "spawn",

@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <doctest/doctest.h>
+#include <vector>
 
 namespace {
 
@@ -82,5 +83,64 @@ TEST_CASE("nav_anim_test: skeletal_animation_sample_blend_and_hierarchy") {
     CHECK(std::abs(mats[1][3][0] - 3.0f) < 1e-4f);
     CHECK(std::abs(mats[1][3][1] - 1.0f) < 1e-4f);
 }
+
+#ifdef ENGINE_HAS_RECAST
+TEST_CASE("nav_anim_test: find_path grows polygon and waypoint buffers beyond 256") {
+    constexpr u32 kRows = 150u;
+    constexpr f32 kBarLen = 6.0f;
+    constexpr f32 kBarWidth = 2.0f;
+    constexpr f32 kGap = 1.5f;
+    constexpr f32 kPitch = kBarWidth + kGap;
+    constexpr f32 kConnWidth = 2.0f;
+
+    std::vector<Vec3> verts;
+    std::vector<u32> indices;
+    auto add_quad = [&](f32 x0, f32 x1, f32 z0, f32 z1) {
+        const auto base = static_cast<u32>(verts.size());
+        verts.emplace_back(x0, 0.0f, z0);
+        verts.emplace_back(x0, 0.0f, z1);
+        verts.emplace_back(x1, 0.0f, z1);
+        verts.emplace_back(x1, 0.0f, z0);
+        indices.push_back(base + 0u);
+        indices.push_back(base + 1u);
+        indices.push_back(base + 2u);
+        indices.push_back(base + 0u);
+        indices.push_back(base + 2u);
+        indices.push_back(base + 3u);
+    };
+
+    for (u32 r = 0; r < kRows; ++r) {
+        const f32 z0 = static_cast<f32>(r) * kPitch;
+        const f32 z1 = z0 + kBarWidth;
+        add_quad(0.0f, kBarLen, z0, z1);
+        if (r + 1u < kRows) {
+            const f32 next_z0 = static_cast<f32>(r + 1u) * kPitch;
+            if ((r % 2u) == 0u) {
+                add_quad(kBarLen - kConnWidth, kBarLen, z1, next_z0);
+            } else {
+                add_quad(0.0f, kConnWidth, z1, next_z0);
+            }
+        }
+    }
+
+    nav::NavMeshConfig cfg{};
+    cfg.cell_size = 0.35f;
+    cfg.cell_height = 0.2f;
+    cfg.agent_radius = 0.25f;
+
+    nav::NavMesh nav;
+    REQUIRE(nav.build_from_triangles(verts, indices, cfg));
+    REQUIRE(nav.valid());
+
+    const Vec3 start{1.0f, 0.0f, 1.0f};
+    const Vec3 goal{1.0f, 0.0f, static_cast<f32>(kRows - 1u) * kPitch + 1.0f};
+    const auto path = nav.find_path(start, goal, {1.0f, 2.0f, 1.0f});
+    REQUIRE(path.found);
+    CHECK(path.waypoints.size() > 256u);
+    const Vec3& last = path.waypoints.back();
+    CHECK(std::abs(last.x - goal.x) < 1.5f);
+    CHECK(std::abs(last.z - goal.z) < 1.5f);
+}
+#endif
 
 } // namespace

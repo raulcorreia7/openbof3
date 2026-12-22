@@ -19,6 +19,9 @@ using namespace core;
 using core::Str;
 using core::StrView;
 
+inline constexpr usize kDefaultConsoleLogLines = 128u;
+inline constexpr usize kDefaultConsoleHistoryEntries = 32u;
+
 inline constexpr u32 kDevConsoleLayerBase = 9500u;
 inline constexpr u32 kDevConsoleBackdropLayer = kDevConsoleLayerBase;
 inline constexpr u32 kDevConsoleShapeLayer = kDevConsoleLayerBase + 1u;
@@ -35,8 +38,8 @@ using DevCommandHandler = std::function<Str(StrView args)>;
 
 class DevConsole {
 public:
-    static constexpr usize kMaxLogLines = 128u;
-    static constexpr usize kMaxHistory = 32u;
+    static constexpr usize kMaxLogLines = kDefaultConsoleLogLines;
+    static constexpr usize kMaxHistory = kDefaultConsoleHistoryEntries;
 
     DevConsole();
     ~DevConsole();
