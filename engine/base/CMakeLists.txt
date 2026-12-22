@@ -179,6 +179,10 @@ if(BASE_BUILD_RUNTIME)
 		src/random/rng.cpp
 		src/random/rng_block.cpp
 		src/io/async_vfs.cpp
+		src/io/json.cpp
+		src/io/json_parse.cpp
+		src/io/toml.cpp
+		src/io/toml_serialize.cpp
 		src/assets/asset_store.cpp
 		src/assets/format_registry.cpp
 		src/format/format_adapters.cpp
@@ -255,6 +259,8 @@ if(BASE_BUILD_RUNTIME)
 			include/engine/base/rng.hpp
 			include/engine/base/jobs.hpp
 			include/engine/base/io/async_vfs.hpp
+			include/engine/base/io/json.hpp
+			include/engine/base/io/toml.hpp
 			include/engine/base/asset_store.hpp
 			include/engine/base/format_adapters.hpp
 			include/engine/base/sha256.hpp
@@ -295,6 +301,8 @@ if(BASE_BUILD_RUNTIME)
 			md4c::md4c
 			wuffs::wuffs
 			stb::stb
+			PkgConfig::SIMDJSON
+			tomlplusplus::tomlplusplus
 			${CMAKE_DL_LIBS}
 	)
 	if(EMSCRIPTEN)
@@ -406,4 +414,5 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::base)
 	add_doctest_source(engine_base_tests engine_base_math tests/math_test.cpp)
 	add_doctest_source(engine_base_tests engine_base_primitives tests/primitives_test.cpp)
 	add_doctest_source(engine_base_tests engine_base_containers tests/containers_test.cpp)
+	add_doctest_source(engine_base_tests engine_base_json_toml tests/io/json_toml_test.cpp)
 endif()

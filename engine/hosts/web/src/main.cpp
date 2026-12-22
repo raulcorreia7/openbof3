@@ -1,3 +1,4 @@
+#include <engine/base/io/json.hpp>
 #include <engine/base/io/vfs.hpp>
 #include <engine/base/paths/utf8.hpp>
 #include <engine/base/platform/directory_mount.hpp>
@@ -11,7 +12,6 @@
 #include "web_platform.hpp"
 
 #include <cmath>
-#include <cstdio>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -77,28 +77,6 @@ void step_once(WebRuntime& rt) {
         }
     }
     render_one_frame(rt);
-}
-
-std::string json_escape(std::string_view input) {
-    std::string out;
-    out.reserve(input.size());
-    for (const char c : input) {
-        switch (c) {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        default:
-            out.push_back(c);
-            break;
-        }
-    }
-    return out;
 }
 
 } // namespace
@@ -188,21 +166,33 @@ const char* openbof_web_status_json() {
     const core::usize entity_count = g_runtime->world.registry().storage<entt::entity>().free_list();
     const core::StrView drv = g_runtime->device ? g_runtime->device->driver_name() : core::StrView{"none"};
     const bool gl_active = drv == "webgl2";
-    const std::string err = json_escape(g_runtime->last_error);
 
-    char buf[512];
-    const int n =
-        std::snprintf(buf, sizeof(buf),
-                      "{\"backend\":\"webgl2\",\"driver\":\"%.*s\",\"webgl_active\":%s,\"ticks\":%llu,"
-                      "\"entities\":%zu,\"packs_mounted\":%u,\"input_mask\":%u,\"snapshot_ok\":%s,"
-                      "\"rewind_frames\":%zu,\"idbfs_mounted\":%s,\"last_error\":\"%s\"}",
-                      static_cast<int>(drv.size()), drv.data(), gl_active ? "true" : "false",
-                      static_cast<unsigned long long>(g_runtime->ticks), entity_count, g_runtime->packs_mounted,
-                      g_runtime->input_mask, g_runtime->snapshot_ok ? "true" : "false", g_runtime->rewind.frame_count(),
-                      g_runtime->idbfs_mounted ? "true" : "false", err.c_str());
-    if (n > 0) {
-        g_runtime->status_json.assign(buf, static_cast<core::usize>(n));
-    }
+    core::json::Writer writer;
+    writer.begin_object()
+        .key("backend")
+        .value("webgl2")
+        .key("driver")
+        .value(drv)
+        .key("webgl_active")
+        .value(gl_active)
+        .key("ticks")
+        .value(g_runtime->ticks)
+        .key("entities")
+        .value(entity_count)
+        .key("packs_mounted")
+        .value(g_runtime->packs_mounted)
+        .key("input_mask")
+        .value(g_runtime->input_mask)
+        .key("snapshot_ok")
+        .value(g_runtime->snapshot_ok)
+        .key("rewind_frames")
+        .value(g_runtime->rewind.frame_count())
+        .key("idbfs_mounted")
+        .value(g_runtime->idbfs_mounted)
+        .key("last_error")
+        .value(core::StrView{g_runtime->last_error})
+        .end_object();
+    g_runtime->status_json = writer.take();
     return g_runtime->status_json.c_str();
 }
 
