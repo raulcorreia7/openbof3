@@ -7,6 +7,7 @@
 
 #include <ankerl/unordered_dense.h>
 #include <entt/entity/entity.hpp>
+#include <entt/entity/sparse_set.hpp>
 #include <entt/meta/context.hpp>
 #include <entt/meta/factory.hpp>
 #include <entt/meta/meta.hpp>
@@ -147,9 +148,22 @@ public:
 private:
     struct Pool {
         Layout layout;
-        std::vector<entt::entity> dense_entities;
+        entt::sparse_set entities{entt::deletion_policy::swap_and_pop};
         std::vector<byte> dense_bytes;
-        ankerl::unordered_dense::map<entt::entity, usize> sparse_index;
+
+        Pool() = default;
+        Pool(Pool&&) noexcept = default;
+        Pool& operator=(Pool&&) noexcept = default;
+        Pool(const Pool& other) : layout(other.layout), dense_bytes(other.dense_bytes) {
+            entities.reserve(other.entities.size());
+            entities.push(other.entities.data(), other.entities.data() + other.entities.size());
+        }
+        Pool& operator=(const Pool& other) {
+            if (this == &other) return *this;
+            Pool copy(other);
+            *this = std::move(copy);
+            return *this;
+        }
     };
 
     static bool remove_from_pool(Pool& pool, entt::entity entity) noexcept;

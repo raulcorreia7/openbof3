@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 namespace client {
 
@@ -101,10 +102,12 @@ constexpr std::array<f64, 5> kHarmonicRatios = {0.25, 1.0 / 3.0, 0.5, 1.0, 2.0};
 } // namespace
 
 void capture_prev_transforms(entt::registry& registry) {
-    auto view = registry.view<const sim::Transform>();
-    for (const entt::entity e : view) {
-        const auto& tr = view.get<const sim::Transform>(e);
-        registry.emplace_or_replace<sim::PrevTransform>(e, sim::PrevTransform{tr.position, tr.rotation, tr.scale});
+    registry.view<const sim::Transform, sim::PrevTransform>().each(
+        [](const auto& tr, auto& prev) noexcept { prev = sim::PrevTransform{tr.position, tr.rotation, tr.scale}; });
+
+    auto& prev_pool = registry.storage<sim::PrevTransform>();
+    for (const auto [e, tr] : registry.view<const sim::Transform>(entt::exclude<sim::PrevTransform>).each()) {
+        prev_pool.emplace(e, sim::PrevTransform{tr.position, tr.rotation, tr.scale});
     }
 }
 
@@ -127,22 +130,26 @@ void present_interpolated(entt::registry& registry, f64 alpha,
     out.clear();
     const f32 t = static_cast<f32>(sanitize_alpha(alpha));
 
-    auto view = registry.view<const sim::Transform>();
+    const auto& const_reg = std::as_const(registry);
+    const auto* teleported_pool = const_reg.storage<sim::Teleported>();
+    const auto* prev_pool = const_reg.storage<sim::PrevTransform>();
+    const bool has_teleported = teleported_pool != nullptr && !teleported_pool->empty();
+
+    auto view = const_reg.view<const sim::Transform>();
     out.reserve(view.size());
 
-    for (const entt::entity e : view) {
-        const auto& curr = view.get<const sim::Transform>(e);
-        const bool is_teleported = registry.all_of<sim::Teleported>(e);
-        const auto* prev = registry.try_get<sim::PrevTransform>(e);
+    for (const auto [e, curr] : view.each()) {
+        const bool is_teleported = has_teleported && teleported_pool->contains(e);
+        const bool has_prev = prev_pool != nullptr && prev_pool->contains(e);
 
-        if (is_teleported || prev == nullptr) {
+        if (is_teleported || !has_prev) {
             out.emplace_back(e, InterpolatedTransform{curr.position, curr.rotation, curr.scale});
         } else {
-            out.emplace_back(e, interpolate_transform(*prev, curr, false, t));
+            out.emplace_back(e, interpolate_transform(prev_pool->get(e), curr, false, t));
         }
     }
 
-    if (clear_teleported) {
+    if (clear_teleported && has_teleported) {
         registry.clear<sim::Teleported>();
     }
 }

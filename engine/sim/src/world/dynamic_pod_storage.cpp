@@ -3,8 +3,6 @@
 #include "schema_copy.hpp"
 
 #include <cstring>
-#include <exception>
-#include <stdexcept>
 
 namespace sim {
 
@@ -32,7 +30,8 @@ bool DynamicPodStorage::Layout::prepare() {
     if (schema.type_id.empty()) schema.type_id = StrID{schema.name};
     if (schema.type_id.empty() || !schema.size) return false;
     // Small components need only a contiguous scan. Larger schemas pay for one index at registration.
-    const bool index = schema.fields.size() > 8;
+    constexpr usize kLinearScanFieldThreshold = 8u;
+    const bool index = schema.fields.size() > kLinearScanFieldThreshold;
     if (index) by_name.reserve(schema.fields.size());
     for (usize i = 0; i < schema.fields.size(); ++i) {
         auto& field = schema.fields[i];
@@ -78,13 +77,12 @@ void* DynamicPodStorage::emplace(StrID type_id, entt::entity entity, ByteSpan in
     if (!initial_bytes.empty() && initial_bytes.size() != elem_size) return nullptr;
 
     usize dense_idx = 0;
-    if (const auto sp = pool.sparse_index.find(entity); sp != pool.sparse_index.end()) {
-        dense_idx = sp->second;
+    if (pool.entities.contains(entity)) {
+        dense_idx = pool.entities.index(entity);
     } else {
-        dense_idx = pool.dense_entities.size();
-        pool.dense_entities.push_back(entity);
+        dense_idx = pool.entities.size();
         pool.dense_bytes.resize((dense_idx + 1) * elem_size, byte{0});
-        pool.sparse_index.emplace(entity, dense_idx);
+        pool.entities.push(entity);
     }
 
     byte* dst = pool.dense_bytes.data() + dense_idx * elem_size;
@@ -100,50 +98,36 @@ void* DynamicPodStorage::get(StrID type_id, entt::entity entity) noexcept {
     const auto it = pools_.find(type_id);
     if (it == pools_.end()) return nullptr;
     Pool& pool = it->second;
-    const auto sp = pool.sparse_index.find(entity);
-    if (sp == pool.sparse_index.end()) return nullptr;
-    return pool.dense_bytes.data() + sp->second * pool.layout.schema.size;
+    if (!pool.entities.contains(entity)) return nullptr;
+    return pool.dense_bytes.data() + pool.entities.index(entity) * pool.layout.schema.size;
 }
 
 const void* DynamicPodStorage::get(StrID type_id, entt::entity entity) const noexcept {
     const auto it = pools_.find(type_id);
     if (it == pools_.end()) return nullptr;
     const Pool& pool = it->second;
-    const auto sp = pool.sparse_index.find(entity);
-    if (sp == pool.sparse_index.end()) return nullptr;
-    return pool.dense_bytes.data() + sp->second * pool.layout.schema.size;
+    if (!pool.entities.contains(entity)) return nullptr;
+    return pool.dense_bytes.data() + pool.entities.index(entity) * pool.layout.schema.size;
 }
 
 bool DynamicPodStorage::has(StrID type_id, entt::entity entity) const noexcept {
     const auto it = pools_.find(type_id);
-    return it != pools_.end() && it->second.sparse_index.contains(entity);
+    return it != pools_.end() && it->second.entities.contains(entity);
 }
 
 bool DynamicPodStorage::remove_from_pool(Pool& pool, entt::entity entity) noexcept {
-    const auto sp = pool.sparse_index.find(entity);
-    if (sp == pool.sparse_index.end()) return false;
+    if (!pool.entities.contains(entity)) return false;
 
-    const usize idx = sp->second;
-    const usize last = pool.dense_entities.size() - 1;
+    const usize idx = pool.entities.index(entity);
+    const usize last = pool.entities.size() - 1;
     const usize elem_size = pool.layout.schema.size;
 
     if (idx != last) {
-        const entt::entity moved_entity = pool.dense_entities[last];
-        const auto moved = pool.sparse_index.find(moved_entity);
-        if (moved == pool.sparse_index.end()) return false;
-        pool.dense_entities[idx] = moved_entity;
         std::memcpy(pool.dense_bytes.data() + idx * elem_size, pool.dense_bytes.data() + last * elem_size, elem_size);
-        moved->second = idx;
     }
 
-    pool.dense_entities.pop_back();
     pool.dense_bytes.resize(last * elem_size);
-    try {
-        pool.sparse_index.erase(sp);
-    } catch (const std::logic_error&) {
-        // unordered_dense can detect a changed key mid-erase. Its index is then unusable.
-        std::terminate();
-    }
+    pool.entities.erase(entity);
     return true;
 }
 
@@ -155,6 +139,7 @@ bool DynamicPodStorage::remove(StrID type_id, entt::entity entity) noexcept {
 
 void DynamicPodStorage::on_entity_destroyed(entt::entity entity) noexcept {
     for (auto& [_, pool] : pools_) {
+        if (!pool.entities.contains(entity)) continue;
         (void)remove_from_pool(pool, entity);
     }
 }
@@ -171,7 +156,7 @@ bool DynamicPodStorage::migrate_schema(StrID type_id, SchemaDesc new_schema) {
     next.schema = std::move(new_schema);
     if (!next.prepare()) return false;
 
-    const usize count = pool.dense_entities.size();
+    const usize count = pool.entities.size();
     if (count > pool.dense_bytes.max_size() / next.schema.size) return false;
     const SchemaCopy transfer{original, next.schema};
     std::vector<byte> migrated(count * next.schema.size, byte{});
@@ -185,12 +170,14 @@ bool DynamicPodStorage::migrate_schema(StrID type_id, SchemaDesc new_schema) {
 
 usize DynamicPodStorage::count(StrID type_id) const noexcept {
     const auto it = pools_.find(type_id);
-    return it != pools_.end() ? it->second.dense_entities.size() : 0;
+    return it != pools_.end() ? it->second.entities.size() : 0;
 }
 
 std::vector<entt::entity> DynamicPodStorage::entities(StrID type_id) const {
     const auto it = pools_.find(type_id);
-    return it != pools_.end() ? it->second.dense_entities : std::vector<entt::entity>{};
+    if (it == pools_.end()) return {};
+    const auto& set = it->second.entities;
+    return std::vector<entt::entity>{set.data(), set.data() + set.size()};
 }
 
 void DynamicPodStorage::clear() {
