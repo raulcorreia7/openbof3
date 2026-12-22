@@ -1,0 +1,16 @@
+<rml>
+<head>
+    <title>Dialogue Box Component</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+</head>
+<body data-model="bof3_ui">
+    <div id="component-dialogue-box" class="ui-dialogue-box">
+        <div class="ui-panel-header">{{dialogue.speaker}}</div>
+        <p>{{dialogue.body}}</p>
+        <div class="ui-actions-row">
+            <button id="dialogue-advance" class="ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">Continue</button>
+        </div>
+    </div>
+</body>
+</rml>

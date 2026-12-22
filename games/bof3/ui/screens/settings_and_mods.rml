@@ -1,0 +1,39 @@
+<rml>
+<head>
+    <title>Settings and Mods</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/theme_classic.rcss" />
+    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+    <link type="text/template" href="../components/panel.rml" />
+    <link type="text/template" href="../components/toast_stack.rml" />
+    <link type="text/template" href="../components/confirm_modal.rml" />
+</head>
+<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+    <div id="settings-menu" class="ui-panel">
+        <div class="ui-panel-header">Settings and Mods</div>
+        <div class="ui-actions-row">
+            <button id="settings-theme-classic" class="ui-touch-target" nav-up="auto" nav-down="settings-backend-switch" nav-left="settings-theme-modern" nav-right="settings-theme-modern">Classic Theme (bof3.classic)</button>
+            <button id="settings-theme-modern" class="ui-touch-target" nav-up="auto" nav-down="settings-backend-switch" nav-left="settings-theme-classic" nav-right="settings-theme-classic">Modern Theme (bof3.modern)</button>
+            <button id="settings-backend-switch" class="ui-touch-target" nav-up="settings-theme-classic" nav-down="settings-mods-list" nav-left="auto" nav-right="auto">Backend: {{settings.backend_name}}</button>
+        </div>
+        <div class="ui-actions-row">
+            <span class="ui-badge">Resolution: {{settings.resolution}}</span>
+            <span class="ui-badge">Volume: {{settings.master_volume}}</span>
+            <span class="ui-badge">Haptics: {{settings.haptics_enabled}}</span>
+        </div>
+        <div id="settings-mods-list">
+            <button data-for="mod : mods" class="ui-item-row ui-touch-target" nav-up="settings-backend-switch" nav-down="settings-save-diff" nav-left="auto" nav-right="auto">
+                <span>{{mod.name}} ({{mod.version}})</span>
+                <span class="ui-badge">{{mod.enabled}}</span>
+            </button>
+        </div>
+        <div id="settings-save-diff">
+            <button data-for="slot : save_slots" class="ui-item-row ui-touch-target" nav-up="settings-mods-list" nav-down="auto" nav-left="auto" nav-right="auto">
+                <span>Slot {{slot.index}}: {{slot.label}}</span>
+                <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
+            </button>
+        </div>
+    </div>
+</body>
+</rml>
