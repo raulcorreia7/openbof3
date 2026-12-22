@@ -19,12 +19,9 @@
 #include <string_view>
 #include <type_traits>
 
-namespace core {
-
-// UTF-8 bytes. Only Str / ArenaStr own the storage.
+// UTF-8 bytes. Only Str / core::ArenaStr own the storage.
 using Str = std::string;
 using StrView = std::string_view;
-using ArenaStr = std::pmr::string;
 
 // Guaranteed NUL-terminated non-owning UTF-8 view (zero-copy C interop)
 class ZStrView {
@@ -41,7 +38,7 @@ public:
           size_(nul_terminated ? std::char_traits<c8>::length(nul_terminated) : 0) {}
 
     ZStrView(const Str& s) noexcept : data_(s.c_str()), size_(s.size()) {}
-    ZStrView(const ArenaStr& s) noexcept : data_(s.c_str()), size_(s.size()) {}
+    ZStrView(const std::pmr::string& s) noexcept : data_(s.c_str()), size_(s.size()) {}
 
     [[nodiscard]] constexpr cstr c_str() const noexcept { return data_; }
     [[nodiscard]] constexpr const c8* data() const noexcept { return data_; }
@@ -56,6 +53,13 @@ private:
     cstr data_ = "";
     usize size_ = 0;
 };
+
+namespace core {
+
+using ::Str;
+using ::StrView;
+using ::ZStrView;
+using ArenaStr = std::pmr::string;
 
 // Compile-time 64-bit FNV-1a hash (delegates to canonical core::fnv1a64_str)
 [[nodiscard]] constexpr u64 hash_str64(StrView text) noexcept {
@@ -169,13 +173,9 @@ static_assert(!std::is_polymorphic_v<StringInterner>, "StringInterner must remai
 } // namespace core
 
 template <> struct std::hash<core::StrID> {
-    [[nodiscard]] constexpr core::usize operator()(core::StrID id) const noexcept {
-        return static_cast<core::usize>(id.hash);
-    }
+    [[nodiscard]] constexpr usize operator()(core::StrID id) const noexcept { return static_cast<usize>(id.hash); }
 };
 
 template <> struct std::hash<core::TextID> {
-    [[nodiscard]] constexpr core::usize operator()(core::TextID id) const noexcept {
-        return static_cast<core::usize>(id.value);
-    }
+    [[nodiscard]] constexpr usize operator()(core::TextID id) const noexcept { return static_cast<usize>(id.value); }
 };

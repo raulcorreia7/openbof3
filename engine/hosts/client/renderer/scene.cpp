@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <glm/common.hpp>
 #include <vector>
 
 namespace client::detail {
@@ -223,7 +222,7 @@ bool Scene::label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
     const f32 scale = std::min(label.height * viewport.y / font_size, available / std::max(1.0f, run.total_advance_x));
     const Vec2 origin{label.x * viewport.x, label.y * viewport.y + 0.85f * font_size * scale};
     begin_quads(label.layer);
-    const bool shadowed = std::max({label.rgba.r, label.rgba.g, label.rgba.b}) > 0.35f;
+    const bool shadowed = std::max({label.rgba.x, label.rgba.y, label.rgba.z}) > 0.35f;
     const auto emit_run = [&](Vec2 shadow_shift, Vec4 color) {
         Vec2 pen = origin;
         for (const auto& shaped : run.glyphs) {
@@ -232,14 +231,14 @@ bool Scene::label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewpor
             const Vec2 offset{shaped.x_offset, -shaped.y_offset};
             const Vec2 pos = pen + (offset + glyph->bearing) * scale;
             if (glyph->size.x > 0 && glyph->size.y > 0) {
-                rect((glm::round(pos) + shadow_shift) / viewport, glyph->size * scale / viewport, color, glyph->origin,
+                rect((math::round(pos) + shadow_shift) / viewport, glyph->size * scale / viewport, color, glyph->origin,
                      glyph->size);
             }
             pen += Vec2{shaped.x_advance, -shaped.y_advance} * scale;
         }
         return true;
     };
-    if (shadowed && !emit_run({1.5f, 1.5f}, {0.0f, 0.0f, 0.0f, label.rgba.a * 0.88f})) return false;
+    if (shadowed && !emit_run({1.5f, 1.5f}, {0.0f, 0.0f, 0.0f, label.rgba.w * 0.88f})) return false;
     return emit_run({0.0f, 0.0f}, label.rgba);
 }
 

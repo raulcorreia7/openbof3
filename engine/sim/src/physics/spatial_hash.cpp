@@ -9,7 +9,6 @@ namespace sim {
 namespace {
 
 using namespace core;
-using DVec3 = glm::dvec3;
 
 constexpr f64 kRayMinDirLenSq = 1e-16;
 constexpr f64 kRayClipPad = 1e-4;
@@ -146,8 +145,8 @@ u64 SpatialHashGrid::next_query_stamp() const noexcept {
 
 void SpatialHashGrid::link_slot(usize slot, const IVec3& min_c, const IVec3& max_c) {
     for_each_cell(min_c, max_c, [&](const IVec3& c) { cells_[c].push_back(slot); });
-    occupied_min_cell_ = has_occupied_bounds_ ? glm::min(occupied_min_cell_, min_c) : min_c;
-    occupied_max_cell_ = has_occupied_bounds_ ? glm::max(occupied_max_cell_, max_c) : max_c;
+    occupied_min_cell_ = has_occupied_bounds_ ? math::min(occupied_min_cell_, min_c) : min_c;
+    occupied_max_cell_ = has_occupied_bounds_ ? math::max(occupied_max_cell_, max_c) : max_c;
     has_occupied_bounds_ = true;
 }
 
@@ -226,8 +225,8 @@ void SpatialHashGrid::query_aabb(const AABB3D& box, std::vector<entt::entity>& o
     out.clear();
     if (!has_occupied_bounds_ || !is_finite_aabb(box)) return;
     query_range(
-        cells_, entries_, glm::max(world_to_cell(box.min), occupied_min_cell_),
-        glm::min(world_to_cell(box.max), occupied_max_cell_), next_query_stamp(),
+        cells_, entries_, math::max(world_to_cell(box.min), occupied_min_cell_),
+        math::min(world_to_cell(box.max), occupied_max_cell_), next_query_stamp(),
         [&](const AABB3D& b) { return b.intersects(box); }, out);
 }
 void SpatialHashGrid::query_sphere(const Sphere3D& sphere, std::vector<entt::entity>& out) const {
@@ -238,8 +237,8 @@ void SpatialHashGrid::query_sphere(const Sphere3D& sphere, std::vector<entt::ent
     const AABB3D box{sphere.center - Vec3{sphere.radius}, sphere.center + Vec3{sphere.radius}};
     if (!is_finite_aabb(box)) return;
     query_range(
-        cells_, entries_, glm::max(world_to_cell(box.min), occupied_min_cell_),
-        glm::min(world_to_cell(box.max), occupied_max_cell_), next_query_stamp(),
+        cells_, entries_, math::max(world_to_cell(box.min), occupied_min_cell_),
+        math::min(world_to_cell(box.max), occupied_max_cell_), next_query_stamp(),
         [&](const AABB3D& b) { return sphere.intersects(b); }, out);
 }
 
@@ -250,7 +249,7 @@ void SpatialHashGrid::raycast(const Ray3D& ray, f32 max_distance, std::vector<Sp
         return;
     }
     const DVec3 raw_dir{ray.dir};
-    const f64 len_sq = glm::dot(raw_dir, raw_dir);
+    const f64 len_sq = math::dot(raw_dir, raw_dir);
     if (!(len_sq > kRayMinDirLenSq) || !std::isfinite(len_sq)) return;
     const DVec3 orig{ray.origin};
     const DVec3 dir = raw_dir / std::sqrt(len_sq);

@@ -14,7 +14,7 @@ namespace {
 using namespace core;
 using namespace core::literals;
 
-TEST_CASE("types_strings: test_types_and_glm") {
+TEST_CASE("types_strings: test_types_and_math") {
     static_assert(sizeof(Vec2) == 8);
     static_assert(sizeof(Vec3) == 12);
     static_assert(sizeof(Vec4) == 16);

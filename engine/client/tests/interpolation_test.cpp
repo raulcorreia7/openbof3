@@ -252,12 +252,12 @@ TEST_CASE("interpolation_test: non_finite_alpha_and_antipodal_quat") {
     }
 
     // Antipodal quaternions q and -q represent the same orientation: mid-slerp must not flip 360 degrees.
-    const Quat q = glm::normalize(Quat{0.8f, 0.2f, 0.4f, -0.1f});
+    const Quat q = math::normalize(Quat{0.8f, 0.2f, 0.4f, -0.1f});
     const sim::PrevTransform p_anti{Vec3{0.0f}, q, Vec3{1.0f}};
     const sim::Transform c_anti{Vec3{0.0f}, -q, Vec3{1.0f}};
     const auto mid_anti = interpolate_transform(p_anti, c_anti, false, 0.5f);
     CHECK(std::isfinite(mid_anti.rotation.w));
-    CHECK(std::abs(glm::dot(q, mid_anti.rotation)) > 0.9999f);
+    CHECK(std::abs(math::dot(q, mid_anti.rotation)) > 0.9999f);
 }
 
 TEST_CASE("interpolation_test: camera_multiturn_yaw_and_pan_offset") {

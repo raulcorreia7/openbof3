@@ -5,8 +5,7 @@
 
 #include <array>
 #include <concepts>
-
-namespace core {
+#include <limits>
 
 enum class QuadOrder : u8 {
     LoopCCW = 0,
@@ -90,5 +89,17 @@ struct FullscreenTriangleVertex {
         {0.0f, 2.0f, 0.0f, 2.0f},
     }};
 }
+
+namespace core {
+
+using ::append_quad_triangles;
+using ::fill_quad_indices;
+using ::fullscreen_triangle;
+using ::FullscreenTriangleVertex;
+using ::kQuadTriangleIndexCount;
+using ::kQuadVertexCount;
+using ::quad_to_triangles;
+using ::quad_triangle_indices;
+using ::QuadOrder;
 
 } // namespace core

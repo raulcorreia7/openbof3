@@ -140,9 +140,13 @@ public:
     }
 
     [[nodiscard]] usize used() const noexcept { return cursor_.used; }
+    [[nodiscard]] usize size() const noexcept { return cursor_.used; }
+    [[nodiscard]] bool empty() const noexcept { return cursor_.used == 0u; }
     [[nodiscard]] usize capacity() const noexcept { return storage_.capacity(); }
+    [[nodiscard]] usize max_size() const noexcept { return storage_.capacity(); }
     [[nodiscard]] usize remaining() const noexcept { return storage_.capacity() - cursor_.used; }
     [[nodiscard]] usize high_water() const noexcept { return cursor_.peak; }
+    void clear() noexcept { reset(); }
     [[nodiscard]] Storage& storage() noexcept { return storage_; }
     [[nodiscard]] const Storage& storage() const noexcept { return storage_; }
 

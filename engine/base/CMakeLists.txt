@@ -18,6 +18,27 @@ target_sources(engine_paths INTERFACE
 	FILES include/engine/base/paths/utf8.hpp
 )
 
+if(GLM_INCLUDE_DIR)
+	add_library(engine_math INTERFACE)
+	add_library(engine::math ALIAS engine_math)
+	target_compile_features(engine_math INTERFACE cxx_std_23)
+	target_compile_definitions(engine_math INTERFACE GLM_FORCE_RADIANS GLM_FORCE_DEPTH_ZERO_TO_ONE)
+	target_include_directories(engine_math SYSTEM INTERFACE "${GLM_INCLUDE_DIR}")
+	target_link_libraries(engine_math INTERFACE engine::scalars)
+	target_sources(engine_math INTERFACE
+		FILE_SET HEADERS
+		BASE_DIRS include
+		FILES
+			include/engine/base/math.hpp
+			include/engine/base/math/scalar.hpp
+			include/engine/base/math/vector.hpp
+			include/engine/base/math/quaternion.hpp
+			include/engine/base/math/matrix.hpp
+			include/engine/base/math/primitives.hpp
+			include/engine/base/math/color.hpp
+	)
+endif()
+
 add_library(engine_primitives INTERFACE)
 add_library(engine::primitives ALIAS engine_primitives)
 target_compile_features(engine_primitives INTERFACE cxx_std_23)
@@ -198,7 +219,6 @@ if(BASE_BUILD_RUNTIME)
 		BASE_DIRS include
 		FILES
 			include/engine/base/base.hpp
-			include/engine/base/math.hpp
 			include/engine/base/color.hpp
 			include/engine/base/bounds.hpp
 			include/engine/base/audio_clip.hpp
@@ -213,6 +233,18 @@ if(BASE_BUILD_RUNTIME)
 			include/engine/base/spsc_ring.hpp
 			include/engine/base/lru_cache.hpp
 			include/engine/base/lru_cache_detail.hpp
+			include/engine/base/containers/arena.hpp
+			include/engine/base/containers/dynamic_bitset.hpp
+			include/engine/base/containers/fixed_vector.hpp
+			include/engine/base/containers/lru_cache.hpp
+			include/engine/base/containers/lru_cache_detail.hpp
+			include/engine/base/containers/ring_buffer.hpp
+			include/engine/base/containers/slot_pool.hpp
+			include/engine/base/containers/small_vector.hpp
+			include/engine/base/containers/spsc_ring.hpp
+			include/engine/base/containers/state_machine.hpp
+			include/engine/base/containers/string_map.hpp
+			include/engine/base/containers/tlsf_pool.hpp
 			include/engine/base/memory_context.hpp
 			include/engine/base/perf_config.hpp
 			include/engine/base/tlsf_pool.hpp
@@ -236,10 +268,6 @@ if(BASE_BUILD_RUNTIME)
 			target_sources(engine_base PRIVATE src/arena/arena_vm_posix.cpp src/dynlib/dynlib_posix.cpp)
 		endif()
 	endif()
-	if(GLM_INCLUDE_DIR)
-		target_include_directories(engine_base SYSTEM PUBLIC ${GLM_INCLUDE_DIR})
-	endif()
-
 	if(ENABLE_TRACY)
 		find_package(Tracy REQUIRED)
 		target_link_libraries(engine_base PUBLIC Tracy::TracyClient)
@@ -253,6 +281,7 @@ if(BASE_BUILD_RUNTIME)
 
 	target_link_libraries(engine_base
 		PUBLIC
+			engine::math
 			engine::primitives
 			engine::io
 			Threads::Threads
@@ -371,4 +400,7 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::base)
 	add_doctest_source(engine_base_tests engine_base_perf_primitives tests/perf_primitives_test.cpp)
 	add_doctest_source(engine_base_tests engine_base_quad_geometry tests/quad_geometry_test.cpp)
 	add_doctest_source(engine_base_tests engine_base_color_bounds tests/color_bounds_test.cpp)
+	add_doctest_source(engine_base_tests engine_base_math tests/math_test.cpp)
+	add_doctest_source(engine_base_tests engine_base_primitives tests/primitives_test.cpp)
+	add_doctest_source(engine_base_tests engine_base_containers tests/containers_test.cpp)
 endif()
