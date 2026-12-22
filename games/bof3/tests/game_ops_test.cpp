@@ -1,4 +1,9 @@
-#include <bof3/game_ops.hpp>
+#include <bof3/domain/field/area_triggers.hpp>
+#include <bof3/domain/state/boot_loader.hpp>
+#include <bof3/domain/state/record_io.hpp>
+#include <bof3/domain/state/scenario_dispatch.hpp>
+#include <bof3/domain/state/scene_entries.hpp>
+#include <bof3/domain/state/scene_events.hpp>
 
 #include <array>
 #include <cstring>
@@ -8,12 +13,14 @@
 
 namespace {
 
+using bof3::i16;
 using bof3::i32;
 using bof3::i8;
 using bof3::u16;
 using bof3::u32;
 using bof3::u8;
-using namespace bof3::game_ops;
+using namespace bof3::domain::field;
+using namespace bof3::domain::state;
 
 struct CallLog {
     std::vector<std::string> events;
@@ -186,11 +193,11 @@ TEST_CASE("game_ops script active flag toggling") {
     u8* ptr = set_script_active(frame.data(), game.data());
     CHECK(ptr == frame.data() + 1);
     CHECK((frame[1] & kScenarioStateScriptActive) != 0u);
-    CHECK((read_u16(game.data() + kGameFlagsOffset) & kGameFlagScriptActive) != 0u);
+    CHECK((read_at<u16>(game.data(), kGameFlagsOffset) & kGameFlagScriptActive) != 0u);
 
     clear_script_active(frame.data(), game.data());
     CHECK((frame[1] & kScenarioStateScriptActive) == 0u);
-    CHECK((read_u16(game.data() + kGameFlagsOffset) & kGameFlagScriptActive) == 0u);
+    CHECK((read_at<u16>(game.data(), kGameFlagsOffset) & kGameFlagScriptActive) == 0u);
 }
 
 TEST_CASE("game_ops scenario update, record dispatch, and call fallback") {
@@ -219,7 +226,7 @@ TEST_CASE("game_ops scenario update, record dispatch, and call fallback") {
     CHECK(actor[kActorCallbackIndexOffset] == kActorCallbackNone);
 
     log.events.clear();
-    write_u16(actor.data() + kActorMessageIdOffset, kActorMessageObjectBit);
+    write_at<u16>(actor.data(), kActorMessageIdOffset, kActorMessageObjectBit);
     scenario_dispatch_record(actor.data(), static_cast<const void*>(table), frame.data(), &passthrough_table,
                              &handler_dispatch_obj);
     CHECK(log.events == std::vector<std::string>{"obj"});
@@ -246,7 +253,7 @@ TEST_CASE("game_ops area hooks and triggers") {
     std::array<u8, 4> area{};
     std::array<u8, 0x10> game{};
     std::array<u8, kAreaHookCount * kAreaHookStride> hooks{};
-    write_u16(area.data(), 12u);
+    write_at<u16>(area.data(), 0u, 12u);
     hooks[5 * kAreaHookStride + kAreaHookMapOffset] = 12u;
     const AreaHookFn fn = &sample_area_hook;
     std::memcpy(hooks.data() + 5 * kAreaHookStride + kAreaHookHandlerOffset, static_cast<const void*>(&fn), sizeof(fn));
@@ -303,10 +310,10 @@ TEST_CASE("game_ops scene objects, toggle lock, event reset, return point, gene 
     CHECK(save[kSaveSceneStepOffset] == kSceneStepUpdateEvent);
     CHECK(save[kSaveSceneEventFlagsOffset] == 0x5Au);
 
-    write_u16(area.data() + kGameAreaIdOffset, 10u);
+    write_at<u16>(area.data(), kGameAreaIdOffset, 10u);
     area[kGameAreaRequestFlagsOffset] = kReturnPointRequestFlag;
     area[kGameAreaCellTypeOffset] = kReturnPointCellType;
-    write_u16(save.data() + kSaveReturnPointAreaIdOffset, 33u);
+    write_at<u16>(save.data(), kSaveReturnPointAreaIdOffset, 33u);
     save[kSaveReturnPointPendingOffset] = 1u;
     log.events.clear();
     CHECK(test_return_point(0x10000, 0x110000, area.data(), save.data(), &sample_cell_code, &sample_test_flag,
@@ -325,9 +332,9 @@ TEST_CASE("game_ops scene objects, toggle lock, event reset, return point, gene 
         .myria_plant_room = &hook_plant,
         .myria_after_samples = &hook_after,
     };
-    write_u16(area.data(), kAreaIdMyriaStationHeal);
+    write_at<u16>(area.data(), 0u, kAreaIdMyriaStationHeal);
     CHECK(run_return_point_hook(0, 0, area.data(), hooks) == 6);
-    write_u16(area.data(), 1u);
+    write_at<u16>(area.data(), 0u, 1u);
     CHECK(run_return_point_hook(0, 0, area.data(), hooks) == 0);
 
     const GeneFoundOps gops{
@@ -363,4 +370,25 @@ TEST_CASE("game_ops scene objects, toggle lock, event reset, return point, gene 
     CHECK(scene_flag_row(save.data(), 3u, 10u) == save.data() + kSaveSceneFlagRowsOffset + 24u);
     CHECK(scene_flag_row(save.data(), kSceneFlagRowCount, 0u) == nullptr);
     CHECK(scene_flag_row(save.data(), 0u, 64u) == nullptr);
+}
+
+TEST_CASE("state::record_io round-trips scalars, pointers, and sign extension") {
+    std::array<u8, 16> buffer{};
+    write_at<i16>(buffer.data(), 0u, -1234);
+    write_at<u16>(buffer.data(), 2u, 0xBEEFu);
+    write_at<i32>(buffer.data(), 4u, -987654);
+    write_at<u32>(buffer.data(), 8u, 0xCAFEBABEu);
+    CHECK(read_at<i16>(buffer.data(), 0u) == -1234);
+    CHECK(read_at<u16>(buffer.data(), 2u) == 0xBEEFu);
+    CHECK(read_at<i32>(buffer.data(), 4u) == -987654);
+    CHECK(read_at<u32>(buffer.data(), 8u) == 0xCAFEBABEu);
+
+    const VoidFn fn = &handler_update;
+    write_at<VoidFn>(buffer.data(), 0u, fn);
+    CHECK(read_fn<VoidFn>(buffer.data()) == fn);
+
+    CHECK(sign_extend_u8(0x7Fu) == 127);
+    CHECK(sign_extend_u8(0x80u) == -128);
+    CHECK(sign_extend_u8(0xFFu) == -1);
+    CHECK(sign_extend_index(0xFEu) == -2);
 }

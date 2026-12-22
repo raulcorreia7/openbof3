@@ -1,8 +1,16 @@
-#include <bof3/state_mode_ops.hpp>
+#include <bof3/domain/battle/return_to_field.hpp>
+#include <bof3/domain/field/area_triggers.hpp>
+#include <bof3/domain/field/camera_motion.hpp>
+#include <bof3/domain/state/palette_fade.hpp>
+#include <bof3/domain/state/scene_entries.hpp>
 
 #include "session_scene_frame.h"
 
 namespace {
+
+namespace battle = bof3::domain::battle;
+namespace field = bof3::domain::field;
+namespace state = bof3::domain::state;
 
 constexpr bof3::u32 kScratchpadBaseAddr = 0x1F800000u;
 constexpr bof3::usize kScratchSelfOffset = 0x48u;
@@ -42,8 +50,8 @@ void session_steps_set(bof3::u16 steps);
 
 extern bof3::u8* g_CurrentActor;
 extern bof3::u8 g_PaletteFades[];
-extern bof3::state_mode_ops::VoidFn g_GameFadeWhiteStepHandlers[];
-extern bof3::state_mode_ops::VoidFn g_GameFadeBlackStepHandlers[];
+extern state::VoidFn g_GameFadeWhiteStepHandlers[];
+extern state::VoidFn g_GameFadeBlackStepHandlers[];
 extern bof3::u8 g_Game[];
 extern bof3::u8 g_Battle[];
 extern bof3::u8 g_SaveData[];
@@ -62,20 +70,20 @@ extern const bof3::u8 s_ScenarioStateStepArgs[];
 bof3::u8* get_self() noexcept {
     const auto* slot = static_cast<const bof3::u8*>(psx_host_ptr(kScratchpadBaseAddr)) + kScratchSelfOffset;
     bof3::u8* ptr = nullptr;
-    std::memcpy(&ptr, slot, sizeof(ptr));
+    std::memcpy(static_cast<void*>(&ptr), slot, sizeof(ptr));
     return ptr;
 }
 
 bof3::u16* game_mode_ptr() noexcept {
-    return reinterpret_cast<bof3::u16*>(g_SysThreads + bof3::state_mode_ops::kSysThread0StateOffset);
+    return reinterpret_cast<bof3::u16*>(g_SysThreads + field::kSysThread0StateOffset);
 }
 
 bof3::u16* game_substate_ptr() noexcept {
-    return reinterpret_cast<bof3::u16*>(g_SysThreads + bof3::state_mode_ops::kSysThread0SubstateOffset);
+    return reinterpret_cast<bof3::u16*>(g_SysThreads + field::kSysThread0SubstateOffset);
 }
 
 bof3::u8* game_request_ptr() noexcept {
-    return g_SysThreads + bof3::state_mode_ops::kSysThread0RequestOffset;
+    return g_SysThreads + field::kSysThread0RequestOffset;
 }
 
 bof3::u16* walk_flags_ptr() noexcept {
@@ -91,36 +99,33 @@ void start_message(bof3::i32 message_id) {
 extern "C" {
 
 void Game_FadeDispatchWhite(void) {
-    bof3::state_mode_ops::guard_and_dispatch_fade(get_self(), g_CurrentActor, g_PaletteFades,
-                                                  bof3::state_mode_ops::kActorInteractionFadeWhite,
-                                                  g_GameFadeWhiteStepHandlers, &GFX_PaletteFreeFade);
+    state::guard_and_dispatch_fade(get_self(), g_CurrentActor, g_PaletteFades, state::kActorInteractionFadeWhite,
+                                   g_GameFadeWhiteStepHandlers, &GFX_PaletteFreeFade);
 }
 
 void Game_FadeStartWhite(void) {
-    bof3::state_mode_ops::fade_start_white(get_self(), g_CurrentActor, &GFX_PaletteAllocFade);
+    state::fade_start_white(get_self(), g_CurrentActor, &GFX_PaletteAllocFade);
 }
 
 void Game_FadeWhiteUpdate(void) {
-    bof3::state_mode_ops::fade_update_white(get_self(), g_CurrentActor, g_PaletteFades, &GFX_PaletteFreeFade);
+    state::fade_update_white(get_self(), g_CurrentActor, g_PaletteFades, &GFX_PaletteFreeFade);
 }
 
 void Game_FadeDispatchBlack(void) {
-    bof3::state_mode_ops::guard_and_dispatch_fade(get_self(), g_CurrentActor, g_PaletteFades,
-                                                  bof3::state_mode_ops::kActorInteractionFadeBlack,
-                                                  g_GameFadeBlackStepHandlers, &GFX_PaletteFreeFade);
+    state::guard_and_dispatch_fade(get_self(), g_CurrentActor, g_PaletteFades, state::kActorInteractionFadeBlack,
+                                   g_GameFadeBlackStepHandlers, &GFX_PaletteFreeFade);
 }
 
 void Game_FadeStartBlack(void) {
-    bof3::state_mode_ops::fade_start_black(get_self(), g_CurrentActor, &GFX_PaletteAllocFade);
+    state::fade_start_black(get_self(), g_CurrentActor, &GFX_PaletteAllocFade);
 }
 
 void Game_FadeBlackUpdate(void) {
-    bof3::state_mode_ops::fade_update_black(get_self(), g_CurrentActor, g_CurrentActor, g_PaletteFades,
-                                            &GFX_PaletteFreeFade);
+    state::fade_update_black(get_self(), g_CurrentActor, g_CurrentActor, g_PaletteFades, &GFX_PaletteFreeFade);
 }
 
 void Game_RunAreaAction(void) {
-    bof3::state_mode_ops::run_area_action(get_self(), g_CurrentActor, g_CurrentActor, g_Game, &AreaAction_Run);
+    field::run_area_action(get_self(), g_CurrentActor, g_CurrentActor, g_Game, &AreaAction_Run);
 }
 
 void Game_ScrollToParty(void) {
@@ -132,7 +137,7 @@ void Game_ScrollToParty(void) {
 }
 
 void Game_ReturnFromBattle(void) {
-    const bof3::state_mode_ops::ReturnFromBattleContext ctx{
+    const battle::ReturnFromBattleContext ctx{
         .battle = g_Battle,
         .save_data = g_SaveData,
         .area_camera = g_AreaCamera,
@@ -160,16 +165,16 @@ void Game_ReturnFromBattle(void) {
         .run_interactions = &Actor_RunInteractions,
         .run_loading_frame = &Area_RunLoadingFrame,
     };
-    bof3::state_mode_ops::return_from_battle(ctx);
+    battle::return_from_battle(ctx);
 }
 
 void Game_CameraLookUpdate(void) {
-    bof3::state_mode_ops::camera_look_update(*game_substate_ptr(), g_AreaCamera, g_SysThreads, &Game_CameraOrbitByPad,
-                                             &Game_EaseCameraToRest, &Area_RunLoadingFrame);
+    field::camera_look_update(*game_substate_ptr(), g_AreaCamera, g_SysThreads, &Game_CameraOrbitByPad,
+                              &Game_EaseCameraToRest, &Area_RunLoadingFrame);
 }
 
 void Scene_RunMineEntry(void) {
-    const bof3::state_mode_ops::MineEntryContext ctx{
+    const state::MineEntryContext ctx{
         .save_data = g_SaveData,
         .script_vars = session_scene_frame()->variables.bytes,
         .game_request = game_request_ptr(),
@@ -180,11 +185,11 @@ void Scene_RunMineEntry(void) {
         .request_area_change = &Game_RequestAreaChange,
         .clear_flag = &SYS_ClearFlag,
     };
-    bof3::state_mode_ops::scene_run_mine_entry(ctx);
+    state::scene_run_mine_entry(ctx);
 }
 
 void WorldMap_RunFairyEntry(void) {
-    const bof3::state_mode_ops::FairyEntryContext ctx{
+    const state::FairyEntryContext ctx{
         .save_data = g_SaveData,
         .game_state = g_Game,
         .game_area = g_GameArea,
@@ -197,7 +202,7 @@ void WorldMap_RunFairyEntry(void) {
         .test_flag = &SYS_TestFlag,
         .request_area_change = &Game_RequestAreaChange,
     };
-    bof3::state_mode_ops::world_map_run_fairy_entry(ctx);
+    state::world_map_run_fairy_entry(ctx);
 }
 
 } // extern "C"

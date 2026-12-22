@@ -1,4 +1,8 @@
-#include <bof3/game_ops.hpp>
+#include <bof3/domain/field/area_triggers.hpp>
+#include <bof3/domain/state/boot_loader.hpp>
+#include <bof3/domain/state/record_io.hpp>
+#include <bof3/domain/state/scenario_dispatch.hpp>
+#include <bof3/domain/state/scene_events.hpp>
 
 #include "session_scenario_conditions.h"
 #include "session_scenario_variables.h"
@@ -6,6 +10,9 @@
 
 #include <cstdio>
 #include <cstring>
+
+namespace field = bof3::domain::field;
+namespace state = bof3::domain::state;
 
 extern "C" {
 
@@ -50,9 +57,9 @@ extern bof3::u8 g_SpawnedActors[];
 extern bof3::u8 g_AreaHooks[];
 extern const bof3::u8 s_EventFlagsReset[];
 extern const void* g_ScenarioHandlers[];
-extern const bof3::game_ops::VoidFn g_SceneStepHandlers[];
-extern const bof3::game_ops::VoidFn g_SceneEvents[];
-extern const bof3::game_ops::SceneObjectFn g_SceneObjects[];
+extern const state::VoidFn g_SceneStepHandlers[];
+extern const state::VoidFn g_SceneEvents[];
+extern const state::SceneObjectFn g_SceneObjects[];
 extern bof3::u8 g_ScriptScenarioId;
 
 } // extern "C"
@@ -83,19 +90,19 @@ bof3::u8* scene_frame_bytes() noexcept {
 }
 
 void dispatch_scene_object_adapter(void* actor) {
-    bof3::game_ops::dispatch_scene_object(static_cast<bof3::u8*>(actor), g_SceneObjects, g_SaveData);
+    state::dispatch_scene_object(static_cast<bof3::u8*>(actor), g_SceneObjects, g_SaveData);
 }
 
 bof3::i8 call_area_adapter(bof3::i32 x, bof3::i32 y) {
-    return bof3::game_ops::call_area(x, y, g_GameArea, g_AreaHooks);
+    return field::call_area(x, y, g_GameArea, g_AreaHooks);
 }
 
 void update_scene_adapter() {
-    bof3::game_ops::update_scene(g_SceneStepHandlers, g_SaveData);
+    state::update_scene(g_SceneStepHandlers, g_SaveData);
 }
 
 void clear_script_active_adapter() {
-    bof3::game_ops::clear_script_active(scene_frame_bytes(), g_Game);
+    state::clear_script_active(scene_frame_bytes(), g_Game);
 }
 
 } // namespace
@@ -105,8 +112,8 @@ extern "C" {
 void SYS_ShowFileNotFound() {
     for (;;) {
         const bof3::u8* pad = scratchpad();
-        bof3::game_ops::show_file_not_found_step(g_SysMissingFileText, g_SysFileIdFormat, g_UITextFormatBuffer, pad,
-                                                 &UI_TextDrawGlyphString, &format_missing_id, &SYS_ThreadWait);
+        state::show_file_not_found_step(g_SysMissingFileText, g_SysFileIdFormat, g_UITextFormatBuffer, pad,
+                                        &UI_TextDrawGlyphString, &format_missing_id, &SYS_ThreadWait);
     }
 }
 
@@ -115,17 +122,17 @@ void Game_ClearScriptActive() {
 }
 
 bof3::u8* Game_SetScriptActive() {
-    return bof3::game_ops::set_script_active(scene_frame_bytes(), g_Game);
+    return state::set_script_active(scene_frame_bytes(), g_Game);
 }
 
 void Game_ScenarioUpdate() {
-    bof3::game_ops::scenario_update(g_ScenarioHandlers, scene_frame_bytes(), &Port_HookTableBase,
-                                    &update_scene_adapter);
+    state::scenario_update(static_cast<const void*>(g_ScenarioHandlers), scene_frame_bytes(), &Port_HookTableBase,
+                           &update_scene_adapter);
 }
 
 void Game_ScenarioDispatchRecord(void* record) {
-    bof3::game_ops::scenario_dispatch_record(static_cast<bof3::u8*>(record), g_ScenarioHandlers, scene_frame_bytes(),
-                                             &Port_HookTableBase, &dispatch_scene_object_adapter);
+    state::scenario_dispatch_record(static_cast<bof3::u8*>(record), static_cast<const void*>(g_ScenarioHandlers),
+                                    scene_frame_bytes(), &Port_HookTableBase, &dispatch_scene_object_adapter);
 }
 
 bof3::i8 Game_CallArea(bof3::i32 handler_x, bof3::i32 handler_y) {
@@ -133,12 +140,13 @@ bof3::i8 Game_CallArea(bof3::i32 handler_x, bof3::i32 handler_y) {
 }
 
 bof3::i32 Game_ScenarioCall(bof3::u16 handler_arg0, bof3::u16 handler_arg1) {
-    return bof3::game_ops::scenario_call(handler_arg0, handler_arg1, self_actor_slot(), g_ScenarioHandlers,
-                                         scene_frame_bytes(), &Port_HookTableBase, &call_area_adapter);
+    return state::scenario_call(handler_arg0, handler_arg1, self_actor_slot(),
+                                static_cast<const void*>(g_ScenarioHandlers), scene_frame_bytes(), &Port_HookTableBase,
+                                &call_area_adapter);
 }
 
 bof3::i8 Game_FindAreaTrigger(bof3::u8* entry, bof3::u8 count, bof3::u16 x, bof3::u16 y) {
-    return bof3::game_ops::find_area_trigger(entry, count, x, y, g_GameArea, g_Game);
+    return field::find_area_trigger(entry, count, x, y, g_GameArea, g_Game);
 }
 
 void Game_UpdateScene() {
@@ -150,37 +158,37 @@ void Scene_DispatchObject(void* record) {
 }
 
 bof3::i32 Scene_DefaultHandler() {
-    return bof3::game_ops::default_scene_handler(scene_frame_bytes());
+    return state::default_scene_handler(scene_frame_bytes());
 }
 
 void Scene_StepToggleLock() {
     auto* self = static_cast<bof3::u8*>(*self_actor_slot());
-    bof3::game_ops::step_toggle_lock(self, g_SaveData, &SYS_ClearFlag, &Actor_Clear);
+    state::step_toggle_lock(self, g_SaveData, &SYS_ClearFlag, &Actor_Clear);
 }
 
 void Scene_StartToggleLock(bof3::i32 frames) {
-    bof3::game_ops::start_toggle_lock(frames, g_SpawnedActors, g_SaveData, &Actor_FindFreeSpawned, &SYS_SetFlag);
+    state::start_toggle_lock(frames, g_SpawnedActors, g_SaveData, &Actor_FindFreeSpawned, &SYS_SetFlag);
 }
 
 void Scene_ResetEventState() {
-    bof3::game_ops::reset_event_state(g_SaveData, s_EventFlagsReset);
+    state::reset_event_state(g_SaveData, s_EventFlagsReset);
 }
 
 void Scene_UpdateEvent() {
-    bof3::game_ops::update_event(g_SceneEvents, g_SaveData);
+    state::update_event(g_SceneEvents, g_SaveData);
 }
 
 void Scene_StepIdle() {}
 
 bof3::i32 Scene_TestReturnPoint(bof3::i32 candidate_x, bof3::i32 candidate_y) {
-    return bof3::game_ops::test_return_point(candidate_x, candidate_y, g_GameArea, g_SaveData, &Area_CellGetCode,
-                                             &SYS_TestFlag, &SYS_ClearFlag, &Game_RequestAreaChange)
+    return field::test_return_point(candidate_x, candidate_y, g_GameArea, g_SaveData, &Area_CellGetCode, &SYS_TestFlag,
+                                    &SYS_ClearFlag, &Game_RequestAreaChange)
                ? 1
                : 0;
 }
 
 bof3::i8 Scene_RunReturnPointHook(bof3::i32 handler_x, bof3::i32 handler_y) {
-    const bof3::game_ops::ReturnPointHooks hooks{
+    const field::ReturnPointHooks hooks{
         .momo_first_floor = &func_801F3400__emi_etc_game_00,
         .momo_top = &func_801F4C28__emi_etc_game_00,
         .relay_platform = &func_801F4140__emi_etc_game_00,
@@ -190,11 +198,11 @@ bof3::i8 Scene_RunReturnPointHook(bof3::i32 handler_x, bof3::i32 handler_y) {
         .myria_plant_room = &func_801F3EBC__emi_etc_game_00,
         .myria_after_samples = &func_801F4DF8__emi_etc_game_00,
     };
-    return bof3::game_ops::run_return_point_hook(handler_x, handler_y, g_GameArea, hooks);
+    return field::run_return_point_hook(handler_x, handler_y, g_GameArea, hooks);
 }
 
 void Scene_RunGeneFound() {
-    const bof3::game_ops::GeneFoundOps ops{
+    const state::GeneFoundOps ops{
         .set_flag = &SYS_SetFlag,
         .get_message_text = &UI_MessageGetText,
         .request_message = &UI_MessageRequest,
@@ -204,7 +212,7 @@ void Scene_RunGeneFound() {
         .xa_is_idle = &SND_XAIsIdle,
         .clear_script_active = &clear_script_active_adapter,
     };
-    bof3::game_ops::run_gene_found(g_SaveData, g_SysThreads, g_ScriptActor, g_TextVariables, ops);
+    state::run_gene_found(g_SaveData, g_SysThreads, g_ScriptActor, g_TextVariables, ops);
 }
 
 bof3::u8 Game_IsScenarioEqual(bof3::u8** cursor) {
@@ -212,13 +220,13 @@ bof3::u8 Game_IsScenarioEqual(bof3::u8** cursor) {
 }
 
 bof3::u8 Game_IsAreaEqual(bof3::u8** cursor) {
-    return static_cast<bof3::u8>(session_scenario_area_equal(
-        **cursor, bof3::game_ops::read_u16(g_GameArea + bof3::game_ops::kGameAreaIdOffset)));
+    return static_cast<bof3::u8>(
+        session_scenario_area_equal(**cursor, state::read_at<bof3::u16>(g_GameArea, state::kGameAreaIdOffset)));
 }
 
 bof3::u8 Game_TestSceneFlag(bof3::u8** cursor) {
     const bof3::u8 bit = **cursor;
-    const bof3::u8* row = bof3::game_ops::scene_flag_row(g_SaveData, g_ScriptScenarioId, bit);
+    const bof3::u8* row = state::scene_flag_row(g_SaveData, g_ScriptScenarioId, bit);
     if (row == nullptr) {
         return 0u;
     }
@@ -231,7 +239,7 @@ bof3::u8 Game_IsScenarioStateEqual(bof3::u8** cursor) {
 
 bof3::u8 Game_IsCellTypeEqual(bof3::u8** cursor) {
     return static_cast<bof3::u8>(
-        session_scenario_cell_type_equal(**cursor, g_GameArea[bof3::game_ops::kGameAreaCellTypeOffset]));
+        session_scenario_cell_type_equal(**cursor, g_GameArea[state::kGameAreaCellTypeOffset]));
 }
 
 bof3::u8 Game_TestScenarioFlag(bof3::u8** cursor) {
@@ -239,13 +247,11 @@ bof3::u8 Game_TestScenarioFlag(bof3::u8** cursor) {
 }
 
 bof3::u8 Game_IsLeaderEqual(bof3::u8** cursor) {
-    return static_cast<bof3::u8>(
-        session_scenario_leader_equal(**cursor, g_Game[bof3::game_ops::kGameLeaderCharIdOffset]));
+    return static_cast<bof3::u8>(session_scenario_leader_equal(**cursor, g_Game[state::kGameLeaderCharIdOffset]));
 }
 
 bof3::u8 Game_TestEventFlag(bof3::u8** cursor) {
-    return static_cast<bof3::u8>(
-        session_scenario_event_flag(g_SaveData + bof3::game_ops::kSaveSceneEventFlagsOffset, **cursor));
+    return static_cast<bof3::u8>(session_scenario_event_flag(g_SaveData + state::kSaveSceneEventFlagsOffset, **cursor));
 }
 
 bof3::u8 Game_IsScenarioAtMost(bof3::u8** cursor) {
