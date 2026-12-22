@@ -29,6 +29,7 @@ target_sources(engine_primitives INTERFACE
 		include/engine/base/bytes.hpp
 		include/engine/base/checked.hpp
 		include/engine/base/hash.hpp
+		include/engine/base/quad_geometry.hpp
 		include/engine/base/record.hpp
 		include/engine/base/strings.hpp
 		include/engine/base/types.hpp
@@ -351,4 +352,5 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::base)
 	add_doctest_source(engine_base_tests engine_base_crash_report tests/crash_report_test.cpp)
 	add_doctest_source(engine_base_tests engine_base_achievements tests/achievements_test.cpp)
 	add_doctest_source(engine_base_tests engine_base_perf_primitives tests/perf_primitives_test.cpp)
+	add_doctest_source(engine_base_tests engine_base_quad_geometry tests/quad_geometry_test.cpp)
 endif()

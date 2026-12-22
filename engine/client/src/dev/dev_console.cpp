@@ -1,5 +1,7 @@
 #include <engine/client/dev_console.hpp>
 
+#include "overlay_draw.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <utility>
@@ -8,10 +10,9 @@ namespace client {
 
 namespace {
 
-using sim::BlendMode;
+using detail::push_label;
+using detail::push_quad;
 using sim::RenderFrameOutput;
-using sim::RenderLabel;
-using sim::RenderQuad2D;
 
 constexpr u32 kScancodeReturn = 40u;
 constexpr u32 kScancodeEscape = 41u;
@@ -66,30 +67,6 @@ constexpr Vec4 kTextInput{0.96f, 0.99f, 1.0f, 1.0f};
         return kTextInfo;
     }
     return kTextInfo;
-}
-
-void push_quad(RenderFrameOutput& frame, f32 x, f32 y, f32 w, f32 h, Vec4 rgba, u32 layer) {
-    RenderQuad2D q{};
-    q.x = std::clamp(x, 0.0f, 1.0f);
-    q.y = std::clamp(y, 0.0f, 1.0f);
-    q.w = std::clamp(w, 0.0f, 1.0f - q.x);
-    q.h = std::clamp(h, 0.0f, 1.0f - q.y);
-    q.rgba = rgba;
-    q.layer = layer;
-    q.blend = BlendMode::Alpha;
-    frame.quads.push_back(q);
-}
-
-void push_label(RenderFrameOutput& frame, f32 x, f32 y, f32 height, Str text, Vec4 rgba, u32 layer) {
-    if (text.empty()) return;
-    RenderLabel lbl{};
-    lbl.x = std::clamp(x, 0.0f, 1.0f);
-    lbl.height = std::clamp(height, 0.005f, 0.1f);
-    lbl.y = std::clamp(y, 0.0f, 1.0f - lbl.height);
-    lbl.text = std::move(text);
-    lbl.rgba = rgba;
-    lbl.layer = layer;
-    frame.labels.push_back(std::move(lbl));
 }
 
 } // namespace
@@ -350,35 +327,7 @@ void DevConsole::draw(RenderFrameOutput& frame, u32 width, u32 height) {
 }
 
 void DevConsole::reclaim(RenderFrameOutput& frame) noexcept {
-    if (!lent_) return;
-    const usize q_count = lent_quad_count_;
-    const usize l_count = lent_label_count_;
-    lent_ = false;
-    lent_quad_count_ = 0u;
-    lent_label_count_ = 0u;
-
-    if (frame.quads.size() >= q_count) {
-        const usize q_start = frame.quads.size() - q_count;
-        bool ok = true;
-        for (usize i = q_start; i < frame.quads.size(); ++i) {
-            if (frame.quads[i].layer < kDevConsoleLayerBase || frame.quads[i].layer >= kDevConsoleLayerBase + 10u) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) frame.quads.resize(q_start);
-    }
-    if (frame.labels.size() >= l_count) {
-        const usize l_start = frame.labels.size() - l_count;
-        bool ok = true;
-        for (usize i = l_start; i < frame.labels.size(); ++i) {
-            if (frame.labels[i].layer < kDevConsoleLayerBase || frame.labels[i].layer >= kDevConsoleLayerBase + 10u) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) frame.labels.resize(l_start);
-    }
+    detail::reclaim_overlay(frame, lent_, lent_quad_count_, lent_label_count_, kDevConsoleLayerBase);
 }
 
 } // namespace client

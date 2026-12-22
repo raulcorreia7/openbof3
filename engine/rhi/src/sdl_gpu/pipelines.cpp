@@ -190,26 +190,13 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
 }
 
 void Device::destroy_pipeline(PipelineHandle h) {
-    const auto raw = core::PoolArena<PipelineRecord>::HandleType{h.index, h.generation};
-    if (auto* rec = impl_->pipelines.get(raw)) {
-        if (impl_->gpu != nullptr && rec->gpu_pipeline != nullptr) {
-            SDL_ReleaseGPUGraphicsPipeline(impl_->gpu, rec->gpu_pipeline);
-            rec->gpu_pipeline = nullptr;
-        }
-        const usize idx = rec->live_idx;
-        if (idx < impl_->live_pipelines.size()) {
-            const PipelineHandle last = impl_->live_pipelines.back();
-            impl_->live_pipelines[idx] = last;
-            impl_->live_pipelines.pop_back();
-            if (idx < impl_->live_pipelines.size()) {
-                if (auto* moved = impl_->pipelines.get(
-                        core::PoolArena<PipelineRecord>::HandleType{last.index, last.generation})) {
-                    moved->live_idx = idx;
-                }
-            }
-        }
-    }
-    (void)impl_->pipelines.destroy(raw);
+    destroy_tracked_resource(impl_->gpu, impl_->pipelines, impl_->live_pipelines, h,
+                             [](SDL_GPUDevice* gpu, PipelineRecord& rec) {
+                                 if (gpu != nullptr && rec.gpu_pipeline != nullptr) {
+                                     SDL_ReleaseGPUGraphicsPipeline(gpu, rec.gpu_pipeline);
+                                     rec.gpu_pipeline = nullptr;
+                                 }
+                             });
 }
 
 bool Device::valid(PipelineHandle h) const noexcept {
@@ -238,26 +225,13 @@ SamplerHandle Device::create_sampler(const SamplerDesc& desc) {
 }
 
 void Device::destroy_sampler(SamplerHandle h) {
-    const auto raw = core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation};
-    if (auto* rec = impl_->samplers.get(raw)) {
-        if (impl_->gpu != nullptr && rec->gpu_sampler != nullptr) {
-            SDL_ReleaseGPUSampler(impl_->gpu, rec->gpu_sampler);
-            rec->gpu_sampler = nullptr;
-        }
-        const usize idx = rec->live_idx;
-        if (idx < impl_->live_samplers.size()) {
-            const SamplerHandle last = impl_->live_samplers.back();
-            impl_->live_samplers[idx] = last;
-            impl_->live_samplers.pop_back();
-            if (idx < impl_->live_samplers.size()) {
-                if (auto* moved =
-                        impl_->samplers.get(core::PoolArena<SamplerRecord>::HandleType{last.index, last.generation})) {
-                    moved->live_idx = idx;
-                }
-            }
-        }
-    }
-    (void)impl_->samplers.destroy(raw);
+    destroy_tracked_resource(impl_->gpu, impl_->samplers, impl_->live_samplers, h,
+                             [](SDL_GPUDevice* gpu, SamplerRecord& rec) {
+                                 if (gpu != nullptr && rec.gpu_sampler != nullptr) {
+                                     SDL_ReleaseGPUSampler(gpu, rec.gpu_sampler);
+                                     rec.gpu_sampler = nullptr;
+                                 }
+                             });
 }
 
 bool Device::valid(SamplerHandle h) const noexcept {

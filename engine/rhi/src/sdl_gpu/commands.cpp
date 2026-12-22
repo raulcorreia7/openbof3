@@ -126,6 +126,21 @@ void invalidate_pass_targets(core::PoolArena<TextureRecord>& textures, const Ren
            vb.gpu_buf != nullptr && ib.gpu_buf != nullptr;
 }
 
+template <class PushFn>
+bool push_uniform_data(SDL_GPUDevice* gpu, CommandListRecord* cl, u32 slot, u32 max_slots, u32 max_bytes, ByteSpan data,
+                       u64 hash_tag, PushFn&& push_fn) {
+    if (cl == nullptr || gpu == nullptr || data.empty() || slot >= max_slots || data.size() > max_bytes) {
+        return false;
+    }
+    if (cl->cmd_buf == nullptr) {
+        cl->cmd_buf = SDL_AcquireGPUCommandBuffer(gpu);
+        if (cl->cmd_buf == nullptr) return false;
+    }
+    push_fn(cl->cmd_buf, slot, data.data(), static_cast<Uint32>(data.size()));
+    fnv_mix_u64(cl->stats.frame_hash, hash_tag ^ (u64{slot} << 32u) ^ core::fnv1a64(data));
+    return true;
+}
+
 } // namespace
 
 bool Device::claim_window(void* sdl_window) {
@@ -230,15 +245,7 @@ CommandListHandle Device::begin_command_list() {
 
 void Device::cmd_barrier(CommandListHandle cmd, const Barrier& barrier) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr) return;
-    if (auto* tex = impl_->textures.get(
-            core::PoolArena<TextureRecord>::HandleType{barrier.texture.index, barrier.texture.generation})) {
-        tex->state = barrier.after;
-    }
-    ++cl->stats.barrier_count;
-    fnv_mix_u64(cl->stats.frame_hash, 0xB1u);
-    fnv_mix_u64(cl->stats.frame_hash, static_cast<u64>(barrier.before));
-    fnv_mix_u64(cl->stats.frame_hash, static_cast<u64>(barrier.after));
+    detail::validate_and_record_barrier(cl, impl_->textures, barrier);
 }
 
 void Device::cmd_begin_pass(CommandListHandle cmd, const RenderPassDesc& desc) {
@@ -332,21 +339,8 @@ void Device::cmd_bind_pipeline(CommandListHandle cmd, PipelineHandle pso) {
 
 void Device::cmd_bind_vertex_buffer(CommandListHandle cmd, BufferHandle buf, u32 slot, u32 offset) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
-    if (cl == nullptr || !cl->in_pass) return;
-    const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation});
-    if (rec == nullptr || rec->desc.usage != BufferUsage::Vertex || offset >= rec->desc.size) {
-        if (slot == 0u) {
-            cl->bound_vb = {};
-            cl->bound_vb_offset = 0u;
-        }
-        return;
-    }
-    fnv_mix_u64(cl->stats.frame_hash, buf.packed() ^ (u64{slot} << 32u) ^ u64{offset});
-    if (slot == 0u) {
-        cl->bound_vb = buf;
-        cl->bound_vb_offset = offset;
-    }
-    if (cl->render_pass == nullptr || rec->gpu_buf == nullptr) return;
+    const auto* rec = detail::validate_bind_vertex_buffer(cl, impl_->buffers, buf, slot, offset);
+    if (rec == nullptr || cl->render_pass == nullptr || rec->gpu_buf == nullptr) return;
     SDL_GPUBufferBinding binding{rec->gpu_buf, offset};
     SDL_BindGPUVertexBuffers(cl->render_pass, slot, &binding, 1u);
 }
@@ -355,27 +349,18 @@ bool Device::cmd_bind_index_buffer(CommandListHandle cmd, BufferHandle buf, Inde
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass) return false;
     if (cl->pass_requested_native && cl->render_pass == nullptr) {
-        cl->bound_ib = {};
-        cl->bound_ib_offset = 0u;
+        detail::clear_index_binding(*cl);
         return false;
     }
     if (const auto* pso = impl_->pipelines.get(
             core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
         pso != nullptr && !pso->is_logical && cl->render_pass == nullptr) {
-        cl->bound_ib = {};
-        cl->bound_ib_offset = 0u;
+        detail::clear_index_binding(*cl);
         return false;
     }
-    const auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{buf.index, buf.generation});
-    if (rec == nullptr || rec->gpu_buf == nullptr || !detail::valid_index_binding(rec->desc, format, offset)) {
-        cl->bound_ib = {};
-        cl->bound_ib_offset = 0u;
-        return false;
-    }
-    cl->bound_ib = buf;
-    cl->bound_ib_format = format;
-    cl->bound_ib_offset = offset;
-    fnv_mix_u64(cl->stats.frame_hash, 0x1D3Cu ^ buf.packed() ^ (static_cast<u64>(format) << 40u) ^ u64{offset});
+    const auto* rec = detail::validate_bind_index_buffer(
+        cl, impl_->buffers, buf, format, offset, [](const BufferRecord& r) noexcept { return r.gpu_buf != nullptr; });
+    if (rec == nullptr) return false;
     if (cl->render_pass != nullptr) {
         const SDL_GPUBufferBinding binding{rec->gpu_buf, offset};
         const SDL_GPUIndexElementSize elem_size =
@@ -388,33 +373,15 @@ bool Device::cmd_bind_index_buffer(CommandListHandle cmd, BufferHandle buf, Inde
 bool Device::cmd_push_vertex_uniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const DeviceCapabilities caps = capabilities();
-    if (cl == nullptr || impl_->gpu == nullptr || data.empty() || slot >= caps.max_vertex_uniform_slots ||
-        data.size() > caps.max_uniform_slot_bytes) {
-        return false;
-    }
-    if (cl->cmd_buf == nullptr) {
-        cl->cmd_buf = SDL_AcquireGPUCommandBuffer(impl_->gpu);
-        if (cl->cmd_buf == nullptr) return false;
-    }
-    SDL_PushGPUVertexUniformData(cl->cmd_buf, slot, data.data(), static_cast<Uint32>(data.size()));
-    fnv_mix_u64(cl->stats.frame_hash, 0x7655u ^ (u64{slot} << 32u) ^ core::fnv1a64(data));
-    return true;
+    return push_uniform_data(impl_->gpu, cl, slot, caps.max_vertex_uniform_slots, caps.max_uniform_slot_bytes, data,
+                             0x7655u, SDL_PushGPUVertexUniformData);
 }
 
 bool Device::cmd_push_fragment_uniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const DeviceCapabilities caps = capabilities();
-    if (cl == nullptr || impl_->gpu == nullptr || data.empty() || slot >= caps.max_fragment_uniform_slots ||
-        data.size() > caps.max_uniform_slot_bytes) {
-        return false;
-    }
-    if (cl->cmd_buf == nullptr) {
-        cl->cmd_buf = SDL_AcquireGPUCommandBuffer(impl_->gpu);
-        if (cl->cmd_buf == nullptr) return false;
-    }
-    SDL_PushGPUFragmentUniformData(cl->cmd_buf, slot, data.data(), static_cast<Uint32>(data.size()));
-    fnv_mix_u64(cl->stats.frame_hash, 0x6655u ^ (u64{slot} << 32u) ^ core::fnv1a64(data));
-    return true;
+    return push_uniform_data(impl_->gpu, cl, slot, caps.max_fragment_uniform_slots, caps.max_uniform_slot_bytes, data,
+                             0x6655u, SDL_PushGPUFragmentUniformData);
 }
 
 bool Device::cmd_bind_fragment_sampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
@@ -448,23 +415,17 @@ bool Device::cmd_draw_indexed(CommandListHandle cmd, u32 index_count, u32 instan
                               i32 vertex_offset) {
     auto* cl = impl_->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (!valid_draw_state(cl, index_count, instance_count)) return false;
-    const auto* pso = impl_->pipelines.get(
-        core::PoolArena<PipelineRecord>::HandleType{cl->bound_pipeline.index, cl->bound_pipeline.generation});
-    const auto* vb =
-        impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{cl->bound_vb.index, cl->bound_vb.generation});
-    const auto* ib =
-        impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{cl->bound_ib.index, cl->bound_ib.generation});
-    if (!pso || !vb || !ib) return false;
-    const auto range = detail::indexed_range(vb->desc, pso->vertex_stride, cl->bound_vb_offset, vertex_offset, ib->desc,
-                                             cl->bound_ib_format, cl->bound_ib_offset, first_index, index_count);
-    if (!range) return false;
-    if (!pso->is_logical) {
-        if (!can_draw_gpu_indexed(*cl, *pso, *vb, *ib)) return false;
-        SDL_DrawGPUIndexedPrimitives(cl->render_pass, index_count, instance_count, first_index, vertex_offset, 0u);
-    }
-
-    detail::record_indexed_draw(cl->stats, index_count, instance_count, first_index, vertex_offset);
-    return true;
+    return detail::validate_and_record_indexed_draw(
+        cl, impl_->pipelines, impl_->buffers, index_count, instance_count, first_index, vertex_offset,
+        [cl, index_count, instance_count, first_index, vertex_offset](
+            const PipelineRecord& pso, const BufferRecord& vb, const BufferRecord& ib, const detail::IndexedRange&) {
+            if (!pso.is_logical) {
+                if (!can_draw_gpu_indexed(*cl, pso, vb, ib)) return false;
+                SDL_DrawGPUIndexedPrimitives(cl->render_pass, index_count, instance_count, first_index, vertex_offset,
+                                             0u);
+            }
+            return true;
+        });
 }
 
 void Device::cmd_dispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z) {
