@@ -42,7 +42,7 @@ public:
     }
 
     void clear() noexcept {
-        std::fill(buckets_.begin(), buckets_.end(), LRUBucket{});
+        std::ranges::fill(buckets_, LRUBucket{});
         tombstones_ = 0u;
     }
 

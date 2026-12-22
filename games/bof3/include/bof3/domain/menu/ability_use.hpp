@@ -73,10 +73,12 @@ inline i32 ability_restore_hp_party(const u8* save_data, const u8* game_members,
 
 inline u8 classify_ability_handler(i32 ability_id) noexcept {
     const u8 ability = static_cast<u8>(ability_id);
-    if (static_cast<u32>((ability_id - static_cast<i32>(kAbilityHeal)) & 0xFF) < kAbilityHealRangeCount) {
+    const u32 heal_offset = static_cast<u32>(ability_id - static_cast<i32>(kAbilityHeal)) & 0xFFu;
+    if (heal_offset < kAbilityHealRangeCount) {
         return static_cast<u8>((ability_id - kAbilityHealHandlerBase) & 0xFF);
     }
-    if (static_cast<u32>((ability_id + kAbilityAltRangeBias) & 0xFF) < kAbilityHealRangeCount) {
+    const u32 alt_offset = static_cast<u32>(ability_id + kAbilityAltRangeBias) & 0xFFu;
+    if (alt_offset < kAbilityHealRangeCount) {
         return static_cast<u8>((ability_id + kAbilityAltHandlerBase) & 0xFF);
     }
     if (ability == kAbilityRemedy || ability == kAbilityRemedySkill) {

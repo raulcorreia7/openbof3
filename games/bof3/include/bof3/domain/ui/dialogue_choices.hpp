@@ -20,10 +20,8 @@ struct ChoiceSlice {
 };
 
 [[nodiscard]] inline bool has_available_choice(std::span<const DialogueChoiceView> choices) noexcept {
-    for (const auto& choice : choices) {
-        if (choice.state == DialogueChoiceState::Available) return true;
-    }
-    return false;
+    return std::ranges::any_of(
+        choices, [](const DialogueChoiceView& choice) { return choice.state == DialogueChoiceState::Available; });
 }
 
 [[nodiscard]] inline usize resolve_choice_index(const DialogueFrame& frame, std::string_view selected_id,
