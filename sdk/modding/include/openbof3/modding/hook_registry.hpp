@@ -397,6 +397,36 @@ private:
             dirty = false;
         }
 
+        static bool should_skip(const Entry* entry, const DispatchReport& report) noexcept {
+            if (entry == nullptr || !entry->alive || !entry->enabled) return true;
+            return report.cancelled && entry->desc.phase != HookPhase::After;
+        }
+
+        static bool invoke_entry(Entry& entry, Ctx& ctx, HookControl& control, Str& error) {
+            try {
+                auto res = entry.fn(ctx);
+                if (res) {
+                    control = *res;
+                    return true;
+                }
+                error = std::move(res.error());
+            } catch (const std::exception& ex) {
+                error = ex.what();
+            } catch (...) {
+                error = "unknown non-standard exception";
+            }
+            return false;
+        }
+
+        static void apply_control(HookControl control, DispatchReport& report) noexcept {
+            if (control == HookControl::Cancel) {
+                report.cancelled = true;
+            } else if (control == HookControl::AbortAll) {
+                report.cancelled = true;
+                report.aborted = true;
+            }
+        }
+
         DispatchReport dispatch(StrView hook_name, Ctx& ctx, u32 fault_limit, const ErrorSink& error_sink) {
             if (dispatch_depth == 0) {
                 if (needs_compaction) compact();
@@ -416,42 +446,19 @@ private:
 
             DispatchReport report{};
             const usize snapshot = entries.size();
-            for (usize i = 0; i < snapshot; ++i) {
-                if (report.aborted) break;
+            for (usize i = 0; i < snapshot && !report.aborted; ++i) {
                 Entry* const entry = entries[i].get();
-                if (entry == nullptr || !entry->alive || !entry->enabled) continue;
-                if (report.cancelled && entry->desc.phase != HookPhase::After) continue;
+                if (should_skip(entry, report)) continue;
 
                 ++report.executed_count;
-                bool succeeded = false;
                 HookControl control = HookControl::Continue;
                 Str error;
-                try {
-                    auto res = entry->fn(ctx);
-                    if (res) {
-                        succeeded = true;
-                        control = *res;
-                    } else {
-                        error = std::move(res.error());
-                    }
-                } catch (const std::exception& ex) {
-                    error = ex.what();
-                } catch (...) {
-                    error = "unknown non-standard exception";
-                }
-
-                if (!succeeded) {
+                if (!invoke_entry(*entry, ctx, control, error)) {
                     record_failure(hook_name, *entry, error, fault_limit, error_sink, report);
                     continue;
                 }
                 entry->consecutive_failures = 0;
-                if (control == HookControl::Cancel) {
-                    report.cancelled = true;
-                } else if (control == HookControl::AbortAll) {
-                    report.cancelled = true;
-                    report.aborted = true;
-                    break;
-                }
+                apply_control(control, report);
             }
             return report;
         }

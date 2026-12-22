@@ -4,6 +4,81 @@
 #include <utility>
 
 namespace openbof3::sdk::modding {
+namespace {
+
+using LocaleLayers = ankerl::unordered_dense::map<Str, std::vector<StrView>>;
+using MergedLocales = ankerl::unordered_dense::map<Str, Str>;
+
+Expected<void, ModLoadError> load_stage1_toml(const std::vector<ModPackage>& packages, PrototypeRegistry& staged,
+                                              Stage1Report& report, LocaleLayers& locale_layers) {
+    for (const ModPackage& pkg : packages) {
+        for (const auto& [path, toml_src] : pkg.data_toml_files) {
+            auto loaded = staged.load_toml(toml_src, pkg.manifest.id);
+            if (!loaded) {
+                return std::unexpected(ModLoadError{ModLoaderStage::Planned, pkg.manifest.id,
+                                                    "validation failed for '" + path + "'", std::move(loaded.error())});
+            }
+            ++report.toml_files_loaded;
+            report.toml_entries_applied += *loaded;
+        }
+        for (const auto& [lang, toml_src] : pkg.locale_toml_files) {
+            locale_layers[lang].push_back(toml_src);
+        }
+    }
+    return {};
+}
+
+Expected<void, ModLoadError> merge_stage1_locales(const LocaleLayers& locale_layers, MergedLocales& locales,
+                                                  Stage1Report& report) {
+    for (const auto& [lang, layers] : locale_layers) {
+        auto merged = deep_merge_toml_layers(layers);
+        if (!merged) {
+            return std::unexpected(
+                ModLoadError{ModLoaderStage::Planned,
+                             {},
+                             "locale deep-merge failed for '" + lang + "': " + merged.error().message,
+                             {}});
+        }
+        locales.insert_or_assign(lang, std::move(*merged));
+        ++report.merged_locale_count;
+    }
+    return {};
+}
+
+Expected<void, ModLoadError> run_stage1_luau_phase(const std::vector<ModPackage>& packages, engine::sim::LuauHost& data,
+                                                   const Str ModPackage::* field, StrView phase_name) {
+    for (const ModPackage& pkg : packages) {
+        const Str& source = pkg.*field;
+        if (source.empty()) continue;
+        const Str chunk = pkg.manifest.id + "/" + Str(phase_name);
+        if (auto r = data.eval_mod_chunk(pkg.manifest.id, chunk, source); !r) {
+            return std::unexpected(ModLoadError{
+                ModLoaderStage::Planned, pkg.manifest.id, "Stage 1 Luau error: " + r.error().message, {}});
+        }
+    }
+    return {};
+}
+
+Expected<void, ModLoadError> run_stage1_luau_phases(const std::vector<ModPackage>& packages,
+                                                    engine::sim::LuauHost& data) {
+    if (auto r = run_stage1_luau_phase(packages, data, &ModPackage::data_luau, "data.luau"); !r) return r;
+    if (auto r = run_stage1_luau_phase(packages, data, &ModPackage::data_updates_luau, "data-updates.luau"); !r)
+        return r;
+    return run_stage1_luau_phase(packages, data, &ModPackage::data_final_fixes_luau, "data-final-fixes.luau");
+}
+
+ModLoadError stage1_validation_error(const engine::sim::LuauHost& data, Str message,
+                                     std::vector<ValidationIssue> issues) {
+    Str culprit;
+    if (!issues.empty()) {
+        const auto& first = issues.front();
+        if (const auto* record = data.prototypes().find(first.category, first.id))
+            culprit = record->writer(first.field);
+    }
+    return ModLoadError{ModLoaderStage::Planned, std::move(culprit), std::move(message), std::move(issues)};
+}
+
+} // namespace
 
 TwoStageModLoader::TwoStageModLoader(engine::sim::SimWorld& world, engine::sim::LuauQuotas quotas)
     : quotas_(quotas), luau_(world, quotas) {}
@@ -50,78 +125,29 @@ Expected<Stage1Report, ModLoadError> TwoStageModLoader::run_stage1_data() {
     staged.clear();
     engine::sim::SimWorld scratch;
     engine::sim::LuauHost data(scratch, quotas_);
-    decltype(merged_locales_) locales;
-
+    MergedLocales locales;
     Stage1Report report{};
+    LocaleLayers locale_layers;
 
-    // 1. Load declarative TOML prototype definitions & overrides in topological mod order.
-    ankerl::unordered_dense::map<Str, std::vector<StrView>> locale_layers;
-    for (const ModPackage& pkg : ordered_packages_) {
-        for (const auto& [path, toml_src] : pkg.data_toml_files) {
-            auto loaded = staged.load_toml(toml_src, pkg.manifest.id);
-            if (!loaded) {
-                return std::unexpected(ModLoadError{ModLoaderStage::Planned, pkg.manifest.id,
-                                                    "validation failed for '" + path + "'", std::move(loaded.error())});
-            }
-            ++report.toml_files_loaded;
-            report.toml_entries_applied += *loaded;
-        }
-        for (const auto& [lang, toml_src] : pkg.locale_toml_files) {
-            locale_layers[lang].push_back(toml_src);
-        }
-    }
+    if (auto r = load_stage1_toml(ordered_packages_, staged, report, locale_layers); !r)
+        return std::unexpected(std::move(r.error()));
+    if (auto r = merge_stage1_locales(locale_layers, locales, report); !r)
+        return std::unexpected(std::move(r.error()));
 
-    // 2. Deep-merge locales/*.toml key-by-key in topological order.
-    for (const auto& [lang, layers] : locale_layers) {
-        auto merged = deep_merge_toml_layers(layers);
-        if (!merged) {
-            return std::unexpected(
-                ModLoadError{ModLoaderStage::Planned,
-                             {},
-                             "locale deep-merge failed for '" + lang + "': " + merged.error().message,
-                             {}});
-        }
-        locales.insert_or_assign(lang, std::move(*merged));
-        ++report.merged_locale_count;
-    }
-
-    // 3. Export TOML prototypes into Luau PrototypeDb so Stage 1 scripts can patch/extend them.
+    // Export TOML prototypes into Luau PrototypeDb so Stage 1 scripts can patch/extend them.
     export_to_luau_db(staged, data.prototypes());
 
-    // 4. Each phase sees the preceding phase's mutations across all packs.
-    auto run_phase = [&](const Str ModPackage::* field, StrView phase_name) -> Expected<void, ModLoadError> {
-        for (const ModPackage& pkg : ordered_packages_) {
-            const Str& source = pkg.*field;
-            if (source.empty()) continue;
-            const Str chunk = pkg.manifest.id + "/" + Str(phase_name);
-            if (auto r = data.eval_mod_chunk(pkg.manifest.id, chunk, source); !r) {
-                return std::unexpected(ModLoadError{
-                    ModLoaderStage::Planned, pkg.manifest.id, "Stage 1 Luau error: " + r.error().message, {}});
-            }
-        }
-        return {};
-    };
-    if (auto r = run_phase(&ModPackage::data_luau, "data.luau"); !r) return std::unexpected(std::move(r.error()));
-    if (auto r = run_phase(&ModPackage::data_updates_luau, "data-updates.luau"); !r)
-        return std::unexpected(std::move(r.error()));
-    if (auto r = run_phase(&ModPackage::data_final_fixes_luau, "data-final-fixes.luau"); !r)
+    if (auto r = run_stage1_luau_phases(ordered_packages_, data); !r)
         return std::unexpected(std::move(r.error()));
 
-    auto failure = [&](Str message, std::vector<ValidationIssue> issues) {
-        Str culprit;
-        if (!issues.empty()) {
-            const auto& first = issues.front();
-            if (const auto* record = data.prototypes().find(first.category, first.id))
-                culprit = record->writer(first.field);
-        }
-        return std::unexpected(
-            ModLoadError{ModLoaderStage::Planned, std::move(culprit), std::move(message), std::move(issues)});
-    };
     auto imported = import_from_luau_db(staged, data.prototypes(), "luau_stage1", true);
-    if (!imported) return failure("Stage 1 Luau prototype validation failed", std::move(imported.error()));
+    if (!imported)
+        return std::unexpected(
+            stage1_validation_error(data, "Stage 1 Luau prototype validation failed", std::move(imported.error())));
     report.luau_prototypes_imported = *imported;
     if (auto frozen = staged.freeze(); !frozen)
-        return failure("Stage 1 prototype reference validation failed", std::move(frozen.error()));
+        return std::unexpected(
+            stage1_validation_error(data, "Stage 1 prototype reference validation failed", std::move(frozen.error())));
     report.total_prototypes = staged.total_count();
 
     prototypes_ = std::move(staged);
