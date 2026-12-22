@@ -36,6 +36,23 @@ std::expected<std::string, std::string> read_source(const io::vfs& library, std:
     return *source;
 }
 
+std::expected<void, std::string> preserve_named_state(const DialogueState& previous, DialogueState& next,
+                                                      const DialogueStory& story) {
+    std::vector<DialogueWrite> carry;
+    carry.reserve(previous.named_flags().size() + previous.named_variables().size());
+    for (const auto& entry : previous.named_flags()) {
+        if (!next.register_flag(entry.key)) return std::unexpected("dialogue: cannot preserve named flag");
+        carry.push_back({.key = entry.key, .kind = DialogueValueKind::Flag, .flag = entry.value});
+    }
+    for (const auto& entry : previous.named_variables()) {
+        if (!next.register_variable(entry.key)) return std::unexpected("dialogue: cannot preserve named variable");
+        carry.push_back({.value = entry.value, .key = entry.key, .kind = DialogueValueKind::Variable});
+    }
+    next.register_story(story);
+    if (!carry.empty() && !next.commit(carry)) return std::unexpected("dialogue: cannot preserve named state");
+    return {};
+}
+
 } // namespace
 
 DialogueBundle::DialogueBundle(ScenarioState& scenario, FlagStore& flags, u32 stock_flags, std::string_view locale)
@@ -127,24 +144,7 @@ std::expected<void, std::string> DialogueBundle::install(DialogueStory candidate
         auto next_state = std::make_unique<DialogueState>(*scenario_, *flags_, stock_flags_);
         next_state->set_text_resolver(resolver_, resolver_user_);
         if (resume_current && state_) {
-            std::vector<DialogueWrite> carry;
-            carry.reserve(state_->named_flags().size() + state_->named_variables().size());
-            for (const auto& entry : state_->named_flags()) {
-                if (!next_state->register_flag(entry.key)) {
-                    return std::unexpected("dialogue: cannot preserve named flag");
-                }
-                carry.push_back({.key = entry.key, .kind = DialogueValueKind::Flag, .flag = entry.value});
-            }
-            for (const auto& entry : state_->named_variables()) {
-                if (!next_state->register_variable(entry.key)) {
-                    return std::unexpected("dialogue: cannot preserve named variable");
-                }
-                carry.push_back({.value = entry.value, .key = entry.key, .kind = DialogueValueKind::Variable});
-            }
-            next_state->register_story(*next_story);
-            if (!carry.empty() && !next_state->commit(carry)) {
-                return std::unexpected("dialogue: cannot preserve named state");
-            }
+            if (auto preserved = preserve_named_state(*state_, *next_state, *next_story); !preserved) return preserved;
         } else {
             next_state->register_story(*next_story);
         }
@@ -227,131 +227,6 @@ std::expected<void, std::string> DialogueBundle::reset_story() {
     } catch (const std::exception& error) {
         return std::unexpected(std::string("dialogue: ") + error.what());
     }
-}
-
-bool DialogueBundle::start() {
-    if (!runner_) return false;
-    const bool ok = runner_->start();
-    DialogueMenu next = menu_;
-    next.reset();
-    if (next.resume(runner_->frame())) menu_ = std::move(next);
-    return ok;
-}
-
-bool DialogueBundle::advance() {
-    if (!runner_) return false;
-    const DialogueCursor before = runner_->cursor();
-    const bool ok = runner_->advance();
-    if (ok || runner_->cursor() != before) {
-        DialogueMenu next = menu_;
-        if (next.resume(runner_->frame())) menu_ = std::move(next);
-    }
-    return ok;
-}
-
-bool DialogueBundle::choose(std::string_view choice_id) {
-    if (!runner_) return false;
-    const DialogueCursor before = runner_->cursor();
-    const bool ok = runner_->choose(choice_id);
-    if (ok || runner_->cursor() != before) {
-        DialogueMenu next = menu_;
-        if (next.resume(runner_->frame())) menu_ = std::move(next);
-    }
-    return ok;
-}
-
-bool DialogueBundle::resume(const DialogueCursor& cursor) {
-    if (!story_ || !state_ || !runner_) return false;
-    try {
-        auto next_runner = std::make_unique<DialogueRunner>(*story_, state_->context(locale_));
-        if (!next_runner->resume(cursor)) return false;
-        DialogueMenu next_menu = menu_;
-        if (!next_menu.resume(next_runner->frame())) return false;
-        runner_ = std::move(next_runner);
-        menu_ = std::move(next_menu);
-        return true;
-    } catch (const std::exception&) {
-        return false;
-    }
-}
-
-bool DialogueBundle::refresh() {
-    return runner_ ? runner_->refresh() : false;
-}
-
-const DialogueFrame& DialogueBundle::frame() const noexcept {
-    return runner_ ? runner_->frame() : idle_frame_;
-}
-
-DialogueCursor DialogueBundle::cursor() const {
-    return runner_ ? runner_->cursor() : DialogueCursor{};
-}
-
-DialogueStatus DialogueBundle::status() const noexcept {
-    return runner_ ? runner_->status() : DialogueStatus::Empty;
-}
-
-DialogueBlock DialogueBundle::blocked() const noexcept {
-    return runner_ ? runner_->blocked() : DialogueBlock::None;
-}
-
-bool DialogueBundle::valid() const noexcept {
-    return runner_ ? runner_->valid() : story_ != nullptr;
-}
-
-std::span<const DialogueDiagnostic> DialogueBundle::diagnostics() const noexcept {
-    return runner_ ? runner_->diagnostics() : std::span<const DialogueDiagnostic>{};
-}
-
-DialogueMenu::Step DialogueBundle::menu_step(DialogueMenu::Input input) {
-    return menu_.step(frame(), input);
-}
-
-DialogueMenu::PageView DialogueBundle::page() const noexcept {
-    return menu_.page(frame());
-}
-
-DialogueMenu::ChoiceView DialogueBundle::choices() const noexcept {
-    return menu_.choices(frame());
-}
-
-std::string_view DialogueBundle::selected_choice() const noexcept {
-    return menu_.selected_choice(frame());
-}
-
-std::expected<StoryArchive, StorySaveError> DialogueBundle::save() const {
-    if (!runner_ || !state_ || !scenario_ || !flags_) return std::unexpected(StorySaveError::InvalidState);
-    const DialogueCursor current = runner_->cursor();
-    if (current.status == DialogueStatus::Empty) return std::unexpected(StorySaveError::InvalidState);
-    return encode_story_state(capture_story_state(*scenario_, *flags_, *state_, current));
-}
-
-StorySaveError DialogueBundle::restore(std::span<const byte> archive) {
-    if (!story_ || !state_ || !runner_ || !scenario_ || !flags_) return StorySaveError::InvalidState;
-    auto decoded = decode_story_state(archive);
-    if (!decoded) return decoded.error();
-    const DialogueCursor cursor = decoded->cursor;
-
-    std::unique_ptr<DialogueRunner> next_runner;
-    DialogueMenu next_menu;
-    try {
-        next_runner = std::make_unique<DialogueRunner>(*story_, state_->context(locale_));
-        if (!next_runner->resume(cursor)) return StorySaveError::InvalidCursor;
-        next_menu = menu_;
-        if (!next_menu.resume(next_runner->frame())) return StorySaveError::InvalidCursor;
-    } catch (const std::exception&) {
-        return StorySaveError::InvalidState;
-    }
-
-    const StorySaveError error =
-        apply_story_state(std::move(*decoded), *scenario_, *flags_, *state_, *story_, state_->context(locale_));
-    if (error != StorySaveError::None) return error;
-
-    (void)next_runner->refresh();
-    (void)next_menu.resume(next_runner->frame());
-    runner_ = std::move(next_runner);
-    menu_ = std::move(next_menu);
-    return StorySaveError::None;
 }
 
 } // namespace bof3
