@@ -56,6 +56,12 @@ add_library(bof3_slice STATIC
 	src/area/area_model_renderer.cpp
 	src/runtime.cpp
 	src/runtime_reload.cpp
+	src/systems/stats.cpp
+	src/systems/party.cpp
+	src/systems/inventory.cpp
+	src/systems/battle.cpp
+	src/systems/ui_contracts.cpp
+	src/systems/area_registry.cpp
 )
 add_library(bof3::slice ALIAS bof3_slice)
 target_compile_features(bof3_slice PUBLIC cxx_std_23)
@@ -93,6 +99,12 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/domain/scene/whelp_types.hpp
 		include/bof3/ui_art.hpp
 		include/bof3/world_map_content.hpp
+		include/bof3/systems/stats.hpp
+		include/bof3/systems/party.hpp
+		include/bof3/systems/inventory.hpp
+		include/bof3/systems/battle.hpp
+		include/bof3/systems/ui_contracts.hpp
+		include/bof3/systems/area_registry.hpp
 )
 target_link_libraries(bof3_slice
 	PUBLIC
@@ -215,5 +227,6 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_runtime_tests bof3_dialogue_bundle tests/dialogue_bundle_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_dialogue_session tests/dialogue_session_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_dialogue_preview tests/dialogue_preview_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_systems_domain tests/systems_domain_test.cpp)
 	include(wave10c_tests.cmake)
 endif()
