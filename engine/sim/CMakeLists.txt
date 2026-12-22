@@ -20,6 +20,7 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/snapshot/snapshot_async.cpp
 	src/snapshot/rewind.cpp
 	src/snapshot/replay.cpp
+	src/snapshot/replay_codec.cpp
 	src/module/mod_options.cpp
 	src/module/mod_profile.cpp
 	src/module/game_host.cpp
@@ -33,11 +34,15 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/script/luau_fields.cpp
 	src/script/luau_mod_bridge.cpp
 	src/script/luau_callbacks.cpp
+	src/script/luau_rules.cpp
+	src/script/luau_systems.cpp
 	src/script/luau_activation.cpp
 	src/script/luau_saves.cpp
 	src/script/luau_reload.cpp
 	src/script/luau_dts_emitter.cpp
 	src/physics/physics.cpp
+	src/physics/physics_bodies.cpp
+	src/physics/physics_character.cpp
 	src/physics/spatial_hash.cpp
 	src/physics/nav.cpp
 	src/anim/anim.cpp
