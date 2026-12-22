@@ -1,6 +1,12 @@
 include(GNUInstallDirs)
 
-add_library(openbof_ffi SHARED src/ffi.cpp)
+add_library(openbof_ffi SHARED
+	src/ffi/abi.cpp
+	src/ffi/memcard.cpp
+	src/ffi/emi.cpp
+	src/ffi/tim.cpp
+	src/ffi/vab.cpp
+)
 add_library(openbof::ffi ALIAS openbof_ffi)
 
 target_compile_features(openbof_ffi PRIVATE cxx_std_23)
@@ -74,7 +80,13 @@ if(BUILD_TESTING)
 endif()
 
 if(TARGET engine_client)
-	add_library(openbof_editor_host SHARED src/editor_host.cpp)
+	add_library(openbof_editor_host SHARED
+		src/editor_host/lifecycle.cpp
+		src/editor_host/session.cpp
+		src/editor_host/raster.cpp
+		src/editor_host/entity_json.cpp
+		src/editor_host/console.cpp
+	)
 	add_library(openbof::editor_host ALIAS openbof_editor_host)
 
 	target_compile_features(openbof_editor_host PRIVATE cxx_std_23)

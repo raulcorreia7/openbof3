@@ -1,5 +1,8 @@
 add_library(openbof_sdk_pack STATIC
 	src/pack.cpp
+	src/pack_toml.cpp
+	src/pack_resolve.cpp
+	src/cook_manifest.cpp
 )
 add_library(openbof::sdk_pack ALIAS openbof_sdk_pack)
 target_compile_features(openbof_sdk_pack PUBLIC cxx_std_23)

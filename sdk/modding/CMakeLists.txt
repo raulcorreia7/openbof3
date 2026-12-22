@@ -1,4 +1,7 @@
 add_library(openbof_sdk_modding_data STATIC
+	src/portable/data/prototype.cpp
+	src/portable/data/prototype_schemas.cpp
+	src/portable/data/prototype_validation.cpp
 	src/portable/data/prototype_registry.cpp
 	src/portable/data/prototype_toml.cpp
 )
@@ -52,8 +55,13 @@ target_link_libraries(openbof_sdk_modding_host
 add_library(openbof_sdk_modding STATIC
 	src/runtime/prototype_luau.cpp
 	src/runtime/custom_area.cpp
+	src/runtime/custom_area_extract.cpp
+	src/runtime/custom_area_entities.cpp
 	src/runtime/mod_runtime.cpp
+	src/registry/hook_channel.cpp
 	src/registry/hook_registry.cpp
+	src/registry/trigger_condition.cpp
+	src/registry/trigger_dispatch.cpp
 	src/registry/trigger_registry.cpp
 	src/loader/mod_loader.cpp
 )
@@ -65,6 +73,8 @@ target_sources(openbof_sdk_modding PUBLIC
 	FILES
 		include/openbof/modding/modding.hpp
 		include/openbof/modding/prototype_luau.hpp
+		include/openbof/modding/hook_types.hpp
+		include/openbof/modding/hook_channel.hpp
 		include/openbof/modding/hook_registry.hpp
 		include/openbof/modding/trigger_registry.hpp
 		include/openbof/modding/mod_loader.hpp
