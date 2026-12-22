@@ -1,10 +1,14 @@
 #include <engine/slang/shader_compiler.hpp>
+#include <foundation/host/files.hpp>
+#include <foundation/paths/utf8.hpp>
 
 #include "internal.hpp"
 
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <iostream>
+#include <stdexcept>
 
 namespace engine::client::detail {
 
@@ -126,10 +130,48 @@ vec4 sample_filter(vec2 norm_uv) {
     return {};
 }
 
+namespace fs = std::filesystem;
+
+constexpr usize kMaxShaderOverrideBytes = usize{1024} * 1024u;
+
+bool resolve_stage_source(StrView override_dir, cstr filename, StrView fallback, Str& out_path, Str& out_source,
+                          Str* error_out) {
+    out_path = filename;
+    out_source.assign(fallback.data(), fallback.size());
+    if (override_dir.empty()) return true;
+    const fs::path candidate = foundation::paths::path_from_utf8(override_dir) / filename;
+    std::error_code ec;
+    if (!fs::exists(candidate, ec) || ec || !fs::is_regular_file(candidate, ec) || ec) return true;
+    try {
+        out_source = foundation::host::read_file(candidate, kMaxShaderOverrideBytes);
+        out_path = foundation::paths::path_to_utf8(candidate);
+        return true;
+    } catch (const std::exception& e) {
+        if (error_out) *error_out = Str("shader override read failed for ") + filename + ": " + e.what();
+        return false;
+    }
+}
+
+bool compile_stage(slang::ShaderCache& cache, StrId id, cstr filename, StrView fallback, slang::ShaderStage stage,
+                   StrView override_dir, std::vector<byte>& out_blob, Str* error_out) {
+    Str path;
+    Str source;
+    if (!resolve_stage_source(override_dir, filename, fallback, path, source, error_out)) return false;
+    const slang::ShaderCompileRequest req{id, path, source, "main", slang::ShaderTarget::SpirV, stage};
+    const auto compiled = cache.compile_or_load(req);
+    if (!compiled) {
+        if (error_out) *error_out = Str("shader ") + path + ": " + compiled.error();
+        return false;
+    }
+    out_blob = compiled->ir_blob;
+    return true;
+}
+
 } // namespace
 
-// Compile the shared scene vertex shader and fragment variants once per renderer open.
-Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter) {
+// Compile the shared scene vertex shader and fragment variants, applying optional file overrides.
+Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, slang::ShaderCache& cache,
+                                                StrView shader_override_dir, Str* error_out) {
     constexpr cstr vertex_source = R"(#version 450
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texel;
@@ -212,25 +254,26 @@ vec4 sample_bilinear_at(vec2 center_coord) {
         present_id = variant.id;
         present_path = variant.path;
     }
-    slang::ShaderCache cache;
-    const auto vs = cache.compile_or_load(
-        {"scene.vs"_id, "scene.vert", vertex_source, "main", slang::ShaderTarget::SpirV, slang::ShaderStage::Vertex});
-    const auto fn = cache.compile_or_load({"scene.fs"_id, "scene.frag", frag_normal_src, "main",
-                                           slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
-    const auto fc = cache.compile_or_load({"scene_cutout.fs"_id, "scene_cutout.frag", frag_cutout_src, "main",
-                                           slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
-    const auto ff = cache.compile_or_load({"scene_flash.fs"_id, "scene_flash.frag", frag_flash_src, "main",
-                                           slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
-    const auto ffc =
-        cache.compile_or_load({"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", frag_flash_cutout_src, "main",
-                               slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
-    const auto fp = cache.compile_or_load(
-        {present_id, present_path, frag_present_src, "main", slang::ShaderTarget::SpirV, slang::ShaderStage::Fragment});
-    if (!vs || !fn || !fc || !ff || !ffc || !fp) {
-        std::cerr << "Scene shader compilation failed\n";
+    CompiledSceneShaders out{};
+    const bool ok =
+        compile_stage(cache, "scene.vs"_id, "scene.vert", vertex_source, slang::ShaderStage::Vertex,
+                      shader_override_dir, out.vertex, error_out) &&
+        compile_stage(cache, "scene.fs"_id, "scene.frag", frag_normal_src, slang::ShaderStage::Fragment,
+                      shader_override_dir, out.frag_normal, error_out) &&
+        compile_stage(cache, "scene_cutout.fs"_id, "scene_cutout.frag", frag_cutout_src, slang::ShaderStage::Fragment,
+                      shader_override_dir, out.frag_cutout, error_out) &&
+        compile_stage(cache, "scene_flash.fs"_id, "scene_flash.frag", frag_flash_src, slang::ShaderStage::Fragment,
+                      shader_override_dir, out.frag_flash, error_out) &&
+        compile_stage(cache, "scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", frag_flash_cutout_src,
+                      slang::ShaderStage::Fragment, shader_override_dir, out.frag_flash_cutout, error_out) &&
+        compile_stage(cache, present_id, present_path, frag_present_src, slang::ShaderStage::Fragment,
+                      shader_override_dir, out.frag_present, error_out);
+    if (!ok) {
+        if (error_out && error_out->empty()) *error_out = "Scene shader compilation failed";
+        std::cerr << (error_out ? *error_out : Str{"Scene shader compilation failed"}) << '\n';
         return std::nullopt;
     }
-    return CompiledSceneShaders{vs->ir_blob, fn->ir_blob, fc->ir_blob, ff->ir_blob, ffc->ir_blob, fp->ir_blob};
+    return out;
 }
 
 // Use texel coordinates so extending the atlas leaves previously built vertices intact.

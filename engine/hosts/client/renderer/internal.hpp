@@ -10,6 +10,10 @@
 #include <array>
 #include <vector>
 
+namespace engine::slang {
+class ShaderCache;
+}
+
 namespace engine::client::detail {
 
 using namespace engine::types;
@@ -64,7 +68,8 @@ struct CompiledSceneShaders {
     return BlendState::Alpha;
 }
 
-Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter);
+Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter, slang::ShaderCache& cache,
+                                                StrView shader_override_dir = {}, Str* error_out = nullptr);
 PipelineHandle create_pipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
                                BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
                                bool present_nearest = false);
