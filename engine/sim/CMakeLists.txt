@@ -51,6 +51,7 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/components.hpp
 		include/engine/sim/world.hpp
 		include/engine/sim/hierarchy.hpp
+		include/engine/sim/reactive.hpp
 		include/engine/sim/relations.hpp
 		include/engine/sim/reflection.hpp
 		include/engine/sim/prefab.hpp
@@ -168,6 +169,7 @@ if(BUILD_TESTING)
 	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_nav_anim tests/nav_anim_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_replay tests/replay_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_entt_modern tests/entt_modern_test.cpp)
 	if(ENGINE_RECAST_FOUND)
 		set_source_files_properties(tests/nav_anim_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_HAS_RECAST=1)
 	endif()
