@@ -42,7 +42,7 @@ def _patchelf() -> str:
 class PackageLinuxTest(unittest.TestCase):
     def test_relocated_bundle_runs_offline(self) -> None:
         if (
-            not (CAMPAIGN_BUILD / "bin/openbof3_headless").is_file()
+            not (CAMPAIGN_BUILD / "bin/openbof_headless").is_file()
             or not (CAMPAIGN_BUILD / "lib/libsandbox_game.so").is_file()
         ):
             self.skipTest("build the campaign and sandbox with make bundle first")
@@ -92,7 +92,7 @@ class PackageLinuxTest(unittest.TestCase):
                     self.assertNotIn(str(ROOT), text, rel)
                     self.assertNotIn(str(temp_path), text, rel)
 
-            self.assertTrue((output / "bin/openbof3_headless").is_file())
+            self.assertTrue((output / "bin/openbof_headless").is_file())
             self.assertTrue((output / "lib/libsandbox_game.so").is_file())
             for name in ("game.so", "game_session.so", "libbof3_transition.so"):
                 self.assertTrue((output / "lib" / name).is_file(), name)
@@ -139,7 +139,7 @@ class PackageLinuxTest(unittest.TestCase):
             }
             run = subprocess.run(
                 [
-                    str(relocated / "bin/openbof3_headless"),
+                    str(relocated / "bin/openbof_headless"),
                     "--pack",
                     str(relocated / "sandbox"),
                     "--game",
@@ -191,7 +191,7 @@ class PackageLinuxTest(unittest.TestCase):
 
     def test_standalone_bundle_runs_offline(self) -> None:
         required = (
-            "bin/openbof3_headless",
+            "bin/openbof_headless",
             "bin/openbof",
             "lib/libsandbox_game.so",
             "lib/libengine_core.so",
@@ -248,7 +248,7 @@ class PackageLinuxTest(unittest.TestCase):
                     self.assertNotIn(str(temp_path), text, rel)
 
             for name in (
-                "bin/openbof3_headless",
+                "bin/openbof_headless",
                 "bin/openbof",
                 "lib/libsandbox_game.so",
                 "lib/libexternal_game.so",
@@ -328,7 +328,7 @@ class PackageLinuxTest(unittest.TestCase):
             }
             run = subprocess.run(
                 [
-                    str(relocated / "bin/openbof3_headless"),
+                    str(relocated / "bin/openbof_headless"),
                     "--pack",
                     str(relocated / "sandbox"),
                     "--game",

@@ -29,10 +29,9 @@ option(ENABLE_SLANG "Enable engine::slang shader compilation and PSO cache seam"
 option(ENABLE_TRACY "Enable Tracy profiler instrumentation macros" OFF)
 option(ENABLE_BENCHMARKS "Build microbenchmark suite (nanobench + mimalloc)" OFF)
 
-add_library(openbof3_warnings INTERFACE)
-add_library(openbof3::warnings ALIAS openbof3_warnings)
-add_library(engine::warnings ALIAS openbof3_warnings)
-target_compile_options(openbof3_warnings INTERFACE
+add_library(engine_warnings INTERFACE)
+add_library(engine::warnings ALIAS engine_warnings)
+target_compile_options(engine_warnings INTERFACE
 	$<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra -Wconversion -Wsign-conversion>
 	$<$<AND:$<BOOL:${ENABLE_STRICT_WARNINGS}>,$<CXX_COMPILER_ID:GNU,Clang,AppleClang>>:-Werror>
 	$<$<CXX_COMPILER_ID:MSVC>:/W4>
@@ -67,7 +66,6 @@ include(cmake/allocators.cmake)
 set(ENGINE_ALLOCATOR "${OPENBOF3_ALLOCATOR}")
 if(BUILD_TESTING)
 	include(cmake/doctest.cmake)
-	add_library(engine::test_main ALIAS openbof3_test_main)
 endif()
 
 # The full runtime loads directory and archive packs. Embedded users of
@@ -79,23 +77,22 @@ add_subdirectory(engine/core)
 add_subdirectory(sdk/abi)
 add_library(engine::game_abi ALIAS openbof_game_sdk)
 add_subdirectory(engine/sim)
+# Legacy shared-registry symbol retained for existing runtime_test and sandbox module checks.
 target_compile_definitions(engine_sim PRIVATE ENGINE_GAME_PRODUCT_LEGACY_SYMBOL="openbof3_game_get_api")
 if(OPENBOF_BUILD_CLIENT AND ENABLE_SLANG)
 	add_subdirectory(engine/slang)
-	add_library(openbof3::engine_slang ALIAS engine_slang)
 endif()
 add_subdirectory(engine/rhi)
-add_library(openbof3::engine_rhi ALIAS engine_rhi)
 if(OPENBOF_BUILD_CLIENT)
 	add_subdirectory(engine/client)
 endif()
-set(ENGINE_HEADLESS_TARGET openbof3_headless)
+set(ENGINE_HEADLESS_TARGET openbof_headless)
 add_subdirectory(engine/hosts/headless)
 if(PROJECT_IS_TOP_LEVEL AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
-	add_executable(OpenBOF::Headless ALIAS openbof3_headless)
-	set_target_properties(openbof3_headless PROPERTIES EXPORT_NAME Headless INSTALL_RPATH "$ORIGIN/../lib")
+	add_executable(OpenBOF::Headless ALIAS openbof_headless)
+	set_target_properties(openbof_headless PROPERTIES EXPORT_NAME Headless INSTALL_RPATH "$ORIGIN/../lib")
 	set_target_properties(engine_sim engine_core PROPERTIES INSTALL_RPATH "$ORIGIN")
-	install(TARGETS openbof3_headless EXPORT OpenBOF RUNTIME DESTINATION bin COMPONENT GameSDK)
+	install(TARGETS openbof_headless EXPORT OpenBOF RUNTIME DESTINATION bin COMPONENT GameSDK)
 	install(TARGETS engine_sim engine_core LIBRARY DESTINATION lib COMPONENT GameSDK)
 endif()
 if(OPENBOF_BUILD_BOF3)
@@ -124,10 +121,10 @@ if(BUILD_TESTING)
 	add_test(NAME openbof_system_packages COMMAND ${CMAKE_COMMAND}
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/system_packages.cmake)
 	add_test(
-		NAME openbof3_layer_hygiene
+		NAME openbof_layer_hygiene
 		COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckLayerHygiene.cmake
 	)
-	add_test(NAME openbof3_layer_hygiene_fixtures COMMAND ${CMAKE_COMMAND}
+	add_test(NAME openbof_layer_hygiene_fixtures COMMAND ${CMAKE_COMMAND}
 		-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/layer_hygiene_test
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/layer_hygiene.cmake)
 	add_test(NAME test_scaffold COMMAND ${Python3_EXECUTABLE} -B
@@ -137,23 +134,23 @@ if(BUILD_TESTING)
 endif()
 
 if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
-	set(ENGINE_CLIENT_TARGET openbof3_client)
+	set(ENGINE_CLIENT_TARGET openbof_client)
 	add_subdirectory(engine/hosts/client)
-	set_target_properties(openbof3_client PROPERTIES OUTPUT_NAME openbof)
-	target_compile_definitions(openbof3_client PRIVATE
+	set_target_properties(openbof_client PROPERTIES OUTPUT_NAME openbof)
+	target_compile_definitions(openbof_client PRIVATE
 		DEFAULT_WINDOW_TITLE="OpenBOF"
 		DEFAULT_APP_VERSION="${PROJECT_VERSION}"
 	)
 	if(OPENBOF_BUILD_BOF3)
 		if(TARGET bof3_session)
 			set(content_adapter bof3_session)
-			add_custom_target(openbof3_campaign DEPENDS openbof3_client bof3_game bof3_session)
-			add_custom_target(openbof3_comparison DEPENDS openbof3_client bof3_legacy)
+			add_custom_target(bof3_campaign DEPENDS openbof_client bof3_game bof3_session)
+			add_custom_target(bof3_comparison DEPENDS openbof_client bof3_legacy)
 		else()
 			set(content_adapter bof3_legacy)
-			add_dependencies(openbof3_client bof3_game bof3_legacy)
+			add_dependencies(openbof_client bof3_game bof3_legacy)
 		endif()
-		target_compile_definitions(openbof3_client PRIVATE
+		target_compile_definitions(openbof_client PRIVATE
 			DEFAULT_GAME_PATH="$<TARGET_FILE_NAME:bof3_game>"
 			DEFAULT_ADAPTER_PATH="$<TARGET_FILE_NAME:${content_adapter}>"
 			DEFAULT_PROFILE_NAME="libbof3_game"
@@ -165,25 +162,25 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 				add_test(NAME bof3_source_map COMMAND ${Python3_EXECUTABLE} -B
 					${PROJECT_SOURCE_DIR}/games/bof3/tools/tests/test_source_map.py)
 			endif()
-			add_test(NAME openbof_help COMMAND $<TARGET_FILE:openbof3_client> --help)
+			add_test(NAME openbof_help COMMAND $<TARGET_FILE:openbof_client> --help)
 			set_tests_properties(openbof_help PROPERTIES PASS_REGULAR_EXPRESSION "Usage:.*\\[options\\] \\[DISC\\].*--disc PATH")
-			add_test(NAME openbof_help_all COMMAND $<TARGET_FILE:openbof3_client> --help-all)
+			add_test(NAME openbof_help_all COMMAND $<TARGET_FILE:openbof_client> --help-all)
 			set_tests_properties(openbof_help_all PROPERTIES PASS_REGULAR_EXPRESSION "--offscreen")
-			add_test(NAME openbof_version COMMAND $<TARGET_FILE:openbof3_client> --version)
+			add_test(NAME openbof_version COMMAND $<TARGET_FILE:openbof_client> --version)
 			set_tests_properties(openbof_version PROPERTIES PASS_REGULAR_EXPRESSION "OpenBOF")
 			add_test(NAME openbof_requires_disc COMMAND ${Python3_EXECUTABLE} -c
 				"import subprocess, sys; r = subprocess.run([sys.argv[1]], capture_output=True, text=True); assert r.returncode != 0 and 'game disc is required' in r.stderr, (r.returncode, r.stderr)"
-				$<TARGET_FILE:openbof3_client>)
+				$<TARGET_FILE:openbof_client>)
 			if(TARGET bof3_session)
 				set(session_args --legacy $<TARGET_FILE:bof3_legacy>)
 			endif()
 			add_test(NAME bof3_client_retail_boot COMMAND ${Python3_EXECUTABLE} -B
 				${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
-				$<TARGET_FILE:openbof3_client> ${PROJECT_BINARY_DIR}/captures/retail_boot ${session_args})
+				$<TARGET_FILE:openbof_client> ${PROJECT_BINARY_DIR}/captures/retail_boot ${session_args})
 			set_tests_properties(bof3_client_retail_boot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
 		endif()
 	else()
-		target_compile_definitions(openbof3_client PRIVATE
+		target_compile_definitions(openbof_client PRIVATE
 			DEFAULT_GAME_PATH="" DEFAULT_ADAPTER_PATH="" DEFAULT_PROFILE_NAME="openbof"
 		)
 	endif()
@@ -191,7 +188,7 @@ endif()
 
 include(cmake/CheckDependencyGraph.cmake)
 if(BUILD_TESTING)
-	add_test(NAME openbof3_dependency_graph COMMAND ${CMAKE_COMMAND}
+	add_test(NAME openbof_dependency_graph COMMAND ${CMAKE_COMMAND}
 		-DCHECK=${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckDependencyGraph.cmake
 		-DWORKDIR=${CMAKE_CURRENT_BINARY_DIR}/dependency_graph_test
 		-P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/tests/dependency_graph.cmake)

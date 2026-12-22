@@ -9,7 +9,7 @@ add_library(bof3_emi STATIC
 add_library(bof3::emi ALIAS bof3_emi)
 target_sources(bof3_emi PUBLIC FILE_SET HEADERS BASE_DIRS include FILES include/bof3/legacy/virtual_emi.hpp)
 target_include_directories(bof3_emi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../include")
-target_link_libraries(bof3_emi PUBLIC foundation::io openbof3::sdk_content_retail PRIVATE openbof3::warnings)
+target_link_libraries(bof3_emi PUBLIC foundation::io content::retail PRIVATE engine::warnings)
 
 add_library(bof3_legacy SHARED
 	src/retail_adapter.cpp
@@ -61,9 +61,9 @@ target_link_libraries(bof3_legacy
 		bof3::emi
 		foundation::host
 		foundation::paths
-		openbof3::sdk_content_retail
-		openbof3::sdk_content_localization
-		openbof3::warnings
+		content::retail
+		content::localization
+		engine::warnings
 )
 
 if(BUILD_TESTING)
@@ -73,10 +73,10 @@ if(BUILD_TESTING)
 		bof3::emi
 		bof3::legacy
 		bof3::slice
-		openbof3::sdk_client
-		openbof3::sdk_content_retail
-		openbof3::test_main
-		openbof3::warnings
+		openbof::sdk_client
+		content::retail
+		engine::test_main
+		engine::warnings
 	)
 	add_doctest_source(bof3_legacy_tests games_bof3_disc_mount tests/disc_mount_test.cpp)
 	add_doctest_source(bof3_legacy_tests games_bof3_virtual_emi tests/virtual_emi_test.cpp)

@@ -161,8 +161,8 @@
       "name": "linux-game",
       "configurePreset": "linux-game",
       "targets": [
-        "openbof3_campaign",
-        "openbof3_comparison"
+        "bof3_campaign",
+        "bof3_comparison"
       ]
     },
     {

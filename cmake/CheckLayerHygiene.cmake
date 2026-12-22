@@ -28,6 +28,7 @@ endif()
 
 set(forbidden_engine_names
 	"bof3"
+	"openbof3"
 	"breath of fire"
 	"capcom"
 	"playstation"
@@ -259,7 +260,7 @@ foreach(bf IN LISTS build_files)
 	file(READ "${bf}" braw)
 	string(TOLOWER "${braw}" btext)
 	string(TOLOWER "${bpath}" lower_path)
-	if(lower_path MATCHES "^engine/" AND (lower_path MATCHES "bof3" OR btext MATCHES "bof3"))
+	if(lower_path MATCHES "^engine/" AND (lower_path MATCHES "(open)?bof3" OR btext MATCHES "(open)?bof3"))
 		message(STATUS "layer-hygiene: project prefix in engine build definition ${bpath}")
 		math(EXPR violations "${violations} + 1")
 	endif()

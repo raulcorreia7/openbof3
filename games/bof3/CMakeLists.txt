@@ -36,8 +36,8 @@ target_link_libraries(bof3_story
 	PRIVATE
 		engine::core
 		foundation::io
-		openbof3::sdk_api
-		openbof3::warnings
+		openbof::sdk_api
+		engine::warnings
 		tomlplusplus::tomlplusplus
 )
 if(UNIX AND NOT APPLE)
@@ -91,18 +91,18 @@ target_link_libraries(bof3_slice
 	PUBLIC
 		bof3::gameplay
 		bof3::video
-		openbof3::sdk_api
+		openbof::sdk_api
 	PRIVATE
 		bof3::story
 		foundation::host
-		openbof3::warnings
+		engine::warnings
 )
 
 # The campaign receives a session table through the host. Only its adapter links the machine.
 add_library(bof3_game SHARED)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
 target_include_directories(bof3_game PRIVATE include src)
-target_link_libraries(bof3_game PRIVATE openbof3::sdk_api foundation::host openbof3::warnings)
+target_link_libraries(bof3_game PRIVATE openbof::sdk_api foundation::host engine::warnings)
 # The game can launch from any working directory. Embed the base dependency
 # manifest in the module so a mod resolves against the version being played.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml")
@@ -119,10 +119,10 @@ if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY OR BUILD_TESTING)
 	target_include_directories(bof3_campaign_data PUBLIC include PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
 	target_link_libraries(bof3_campaign_data
 		PUBLIC
-			openbof3::sdk_modding
+			openbof::sdk_modding
 			bof3::story
 		PRIVATE
-			openbof3::warnings
+			engine::warnings
 			tomlplusplus::tomlplusplus
 	)
 	if(UNIX AND NOT APPLE)
@@ -171,10 +171,10 @@ if(BUILD_TESTING)
 		PRIVATE
 			bof3::slice
 			bof3::compat
-			openbof3::sdk_client
+			openbof::sdk_client
 			foundation::host
-			openbof3::test_main
-			openbof3::warnings
+			engine::test_main
+			engine::warnings
 	)
 	target_compile_definitions(bof3_runtime_tests PRIVATE
 		GAME_LIB_PATH="$<TARGET_FILE:${native_module}>"
@@ -187,10 +187,10 @@ if(BUILD_TESTING)
 			target_compile_definitions(bof3_runtime_tests PRIVATE CAMPAIGN_ADAPTER_PATH="$<TARGET_FILE:bof3_session>")
 		endif()
 		add_dependencies(bof3_runtime_tests bof3_game bof3_session)
-		if(TARGET openbof3_client)
+		if(TARGET openbof_client)
 			add_test(NAME bof3_campaign_mod_menu COMMAND ${Python3_EXECUTABLE} -B
 				"${CMAKE_CURRENT_SOURCE_DIR}/tests/campaign_mod_menu.py"
-				"$<TARGET_FILE:openbof3_client>" "${PROJECT_BINARY_DIR}/captures/campaign_mod_menu")
+				"$<TARGET_FILE:openbof_client>" "${PROJECT_BINARY_DIR}/captures/campaign_mod_menu")
 			set_tests_properties(bof3_campaign_mod_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
 		endif()
 	else()
@@ -201,7 +201,7 @@ if(BUILD_TESTING)
 	target_link_libraries(bof3_runtime_tests PRIVATE bof3_campaign_data)
 	add_executable(bof3_mod_tests "${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp")
 	target_include_directories(bof3_mod_tests PRIVATE src)
-	target_link_libraries(bof3_mod_tests PRIVATE bof3_campaign_data openbof3::test_main openbof3::warnings)
+	target_link_libraries(bof3_mod_tests PRIVATE bof3_campaign_data engine::test_main engine::warnings)
 	target_compile_definitions(bof3_mod_tests PRIVATE PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
 	add_doctest_source(bof3_runtime_tests bof3_texture_pack tests/texture_pack_test.cpp)
 	add_doctest_source(bof3_mod_tests bof3_campaign_catalog tests/campaign_catalog_test.cpp)

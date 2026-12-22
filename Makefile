@@ -102,13 +102,13 @@ graph: ## Refresh the first-party dependency diagrams from the campaign build.
 	python3 tools/dependencies.py build/linux-game --write
 
 game: $(GAME_BUILD_DIR)/build.ninja ## Build the campaign and host only.
-	cmake --build --preset $(GAME_PRESET) --target openbof3_campaign -j $(JOBS)
+	cmake --build --preset $(GAME_PRESET) --target bof3_campaign -j $(JOBS)
 
 headless: $(BUILD_DIR)/build.ninja ## Build the standalone simulation host.
-	cmake --build --preset $(PRESET) --target openbof3_headless -j $(JOBS)
+	cmake --build --preset $(PRESET) --target openbof_headless -j $(JOBS)
 
 sdk: build/linux-sdk/build.ninja ## Install the headless runtime and C module SDK into build/sdk.
-	cmake --build --preset linux-sdk --target openbof3_headless -j $(JOBS)
+	cmake --build --preset linux-sdk --target openbof_headless -j $(JOBS)
 	cmake --install build/linux-sdk --component GameSDK --prefix "$(CURDIR)/build/sdk"
 
 gameplay: ## Check, install, consume and benchmark the standalone rules and video libraries.
@@ -123,7 +123,7 @@ gameplay: ## Check, install, consume and benchmark the standalone rules and vide
 	build/gameplay/video/video_bench
 
 sandbox: $(SANDBOX_BUILD_DIR)/build.ninja ## Play the example game without a disc.
-	cmake --build --preset $(SANDBOX_PRESET) --target openbof3_client sandbox_game -j $(JOBS)
+	cmake --build --preset $(SANDBOX_PRESET) --target openbof_client sandbox_game -j $(JOBS)
 	./$(SANDBOX_BUILD_DIR)/bin/openbof --standalone --game "$(CURDIR)/$(SANDBOX_BUILD_DIR)/lib/libsandbox_game.so" $(ARGS)
 
 run-sandbox: sandbox ## Alias for sandbox: build and launch the example game without a disc.
@@ -157,7 +157,7 @@ bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build
 	python3 -B tools/package_linux.py "$(GAME_BUILD_DIR)" "$(BUNDLE_DIR)" --campaign --jobs $(JOBS)
 
 legacy: $(GAME_BUILD_DIR)/build.ninja ## Build the comparison module and host only.
-	cmake --build --preset $(GAME_PRESET) --target openbof3_comparison -j $(JOBS)
+	cmake --build --preset $(GAME_PRESET) --target bof3_comparison -j $(JOBS)
 
 extract: $(GAME_BUILD_DIR)/build.ninja ## Extract the verified USA CUE, CHD, or data track into build/disc/usa.
 	@test -n "$$OPENBOF_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
@@ -215,8 +215,8 @@ fuzz: build/linux-asan/build.ninja ## Run reproducible property tests with optio
 
 bench: ## Measure release hot paths and optionally read ARCHIVE with READERS threads.
 	cmake --preset linux-release -B build/bench -DENABLE_BENCHMARKS=ON
-	cmake --build build/bench --target openbof3_benchmarks archive_bench -j $(JOBS)
-	$(HEADLESS_ENV) build/bench/benchmarks/openbof3_benchmarks
+	cmake --build build/bench --target openbof_benchmarks archive_bench -j $(JOBS)
+	$(HEADLESS_ENV) build/bench/benchmarks/openbof_benchmarks
 	@if [[ -n "$$ARCHIVE" ]]; then build/bench/benchmarks/archive_bench "$$ARCHIVE" 9 "$$READERS"; fi
 
 tsan: build/linux-tsan/build.ninja ## Configure, build, and test concurrency suite with TSan (headless isolated).
@@ -235,11 +235,11 @@ vendors: ## Verify local source checksums and distribution notices.
 hygiene: ## Run static layer-hygiene verification (fast, no build).
 	cmake -DROOT=$(CURDIR) -P $(CURDIR)/cmake/CheckLayerHygiene.cmake
 
-format: ## Format C/C++, Markdown/TOML/JSON, and Python; CHECK=1 only verifies.
-	python3 $(CURDIR)/tools/format.py $(if $(filter 1 true yes,$(CHECK)),--check,)
+format: ## Format C/C++, Markdown/TOML/JSON, Python, and Luau; CHECK=1 only verifies.
+	cmake -DCHECK=$(if $(filter 1 true yes,$(CHECK)),1,0) -P $(CURDIR)/cmake/Format.cmake
 
 lint: hygiene $(BUILD_DIR)/build.ninja ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
-	python3 $(CURDIR)/tools/lint.py --build-dir $(BUILD_DIR) -j $(JOBS)
+	cmake -DBUILD_DIR=$(BUILD_DIR) -DJOBS=$(JOBS) -P $(CURDIR)/cmake/Lint.cmake
 
 check: ## Run format check, lint, and full test suite for PRESET.
 	$(MAKE) format CHECK=1
