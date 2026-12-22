@@ -223,9 +223,9 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
-	# 4. content/retail/ isolated strictly to sdk/content/ and games/bof3/legacy/
+	# 4. content/retail/ isolated strictly to sdk/content/, sdk/ffi/, and games/bof3/legacy/
 	if(text MATCHES "${retail_include}")
-		if(NOT path MATCHES "^(sdk/content/|games/bof3/legacy/)")
+		if(NOT path MATCHES "^(sdk/(content|ffi)/|games/bof3/legacy/)")
 			message(STATUS "layer-hygiene: content/retail include outside legacy/content in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
