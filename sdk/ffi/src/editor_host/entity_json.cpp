@@ -1,3 +1,4 @@
+#include <engine/base/io/json.hpp>
 #include <engine/sim/components.hpp>
 
 #include "internal.hpp"
@@ -7,7 +8,6 @@
 #include <cstring>
 #include <simdjson.h>
 #include <span>
-#include <sstream>
 #include <utility>
 #include <vector>
 
@@ -15,7 +15,6 @@ using namespace core;
 using core::literals::operator""_id;
 using openbof::editor_detail::format_single_entity_json;
 using openbof::editor_detail::guard;
-using openbof::editor_detail::json_escape;
 using openbof::editor_detail::live_entity_count;
 using openbof::editor_detail::write_string_out;
 using sim::FieldDesc;
@@ -45,43 +44,37 @@ constexpr StrID kTransformId = "Transform"_id;
     return out;
 }
 
-void append_parent_fields(std::ostringstream& oss, const SimWorld& world, entt::entity e) {
+void append_parent_fields(json::Writer& writer, const SimWorld& world, entt::entity e) {
     const auto* parent = world.registry().try_get<Parent>(e);
     if (!parent || parent->parent == entt::null) {
-        oss << R"("parent":null,"depth":0)";
+        writer.key("parent").null_value().key("depth").value(0u);
         return;
     }
-    oss << "\"parent\":" << static_cast<u64>(entt::to_integral(parent->parent)) << ",\"depth\":" << parent->depth;
+    writer.key("parent").value(static_cast<u64>(entt::to_integral(parent->parent))).key("depth").value(parent->depth);
 }
 
 [[nodiscard]] Str format_entity_list_json(const SimWorld& world) {
     const auto entities = sorted_live_entities(world);
     const auto dyn_ids = world.dynamic_storage().component_ids();
-    std::ostringstream oss;
-    oss << '[';
-    for (usize i = 0u; i < entities.size(); ++i) {
-        const entt::entity e = entities[i];
-        if (i > 0u) oss << ',';
-        oss << "{\"id\":" << static_cast<u64>(entt::to_integral(e)) << ',';
-        append_parent_fields(oss, world, e);
-        oss << ",\"components\":[";
-        usize comp_idx = 0u;
+    json::Writer writer;
+    writer.begin_array();
+    for (const entt::entity e : entities) {
+        writer.begin_object().key("id").value(static_cast<u64>(entt::to_integral(e)));
+        append_parent_fields(writer, world, e);
+        writer.key("components").begin_array();
         if (world.registry().all_of<Transform>(e)) {
-            oss << '"' << kTransformName << '"';
-            ++comp_idx;
+            writer.value(kTransformName);
         }
         for (const StrID id : dyn_ids) {
             if (!world.dynamic_storage().has(id, e)) continue;
             const SchemaDesc* schema = world.dynamic_storage().schema(id);
             if (!schema) continue;
-            if (comp_idx > 0u) oss << ',';
-            oss << '"' << json_escape(schema->name) << '"';
-            ++comp_idx;
+            writer.value(schema->name);
         }
-        oss << "]}";
+        writer.end_array().end_object();
     }
-    oss << ']';
-    return oss.str();
+    writer.end_array();
+    return writer.take();
 }
 
 struct StagedDynamicEdit {
@@ -154,34 +147,6 @@ struct StagedDynamicEdit {
 
 namespace openbof::editor_detail {
 
-Str json_escape(StrView text) {
-    Str out;
-    out.reserve(text.size());
-    for (const char c : text) {
-        switch (c) {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        default:
-            out.push_back(c);
-            break;
-        }
-    }
-    return out;
-}
-
 SchemaDesc make_transform_schema() {
     SchemaDesc schema{};
     schema.type_id = kTransformId;
@@ -204,26 +169,22 @@ usize live_entity_count(const SimWorld& world) noexcept {
 
 Str format_single_entity_json(const SimWorld& world, entt::entity e, const SchemaDesc& transform_schema) {
     const auto dyn_ids = world.dynamic_storage().component_ids();
-    std::ostringstream oss;
-    oss << "{\"id\":" << static_cast<u64>(entt::to_integral(e)) << ',';
-    append_parent_fields(oss, world, e);
-    oss << ",\"components\":{";
-    usize comp_idx = 0u;
+    json::Writer writer;
+    writer.begin_object().key("id").value(static_cast<u64>(entt::to_integral(e)));
+    append_parent_fields(writer, world, e);
+    writer.key("components").begin_object();
     if (const auto* tx = world.registry().try_get<Transform>(e)) {
-        oss << '"' << kTransformName << "\":" << ReflectionCatalog::serialize_json(transform_schema, tx);
-        ++comp_idx;
+        writer.key(kTransformName).raw_json(ReflectionCatalog::serialize_json(transform_schema, tx));
     }
     for (const StrID id : dyn_ids) {
         if (!world.dynamic_storage().has(id, e)) continue;
         const SchemaDesc* schema = world.dynamic_storage().schema(id);
         const void* ptr = world.dynamic_storage().get(id, e);
         if (!schema || !ptr) continue;
-        if (comp_idx > 0u) oss << ',';
-        oss << '"' << json_escape(schema->name) << "\":" << ReflectionCatalog::serialize_json(*schema, ptr);
-        ++comp_idx;
+        writer.key(schema->name).raw_json(ReflectionCatalog::serialize_json(*schema, ptr));
     }
-    oss << "}}";
-    return oss.str();
+    writer.end_object().end_object();
+    return writer.take();
 }
 
 openbof_editor_status_t apply_component_json(SimWorld& world, const SchemaDesc& transform_schema, u64 entity_id,

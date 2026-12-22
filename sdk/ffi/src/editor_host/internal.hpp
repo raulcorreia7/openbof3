@@ -57,7 +57,6 @@ template <typename Fn> openbof_editor_status_t guard(Fn&& fn) noexcept {
 
 [[nodiscard]] core::StrView mode_name(openbof_editor_mode_t mode) noexcept;
 
-[[nodiscard]] core::Str json_escape(core::StrView text);
 [[nodiscard]] sim::SchemaDesc make_transform_schema();
 [[nodiscard]] core::usize live_entity_count(const sim::SimWorld& world) noexcept;
 [[nodiscard]] core::Str format_single_entity_json(const sim::SimWorld& world, entt::entity e,
