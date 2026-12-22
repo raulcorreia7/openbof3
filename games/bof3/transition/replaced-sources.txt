@@ -150,3 +150,16 @@ emi+etc+game+00/engine+area+map+area_frame.c
 exe+slus_004_22/engine+ui+text+ui_text_clear_format_buffer.c
 exe+slus_004_22/engine+ui+message+ui_message_set_variable.c
 exe+slus_004_22/engine+state+mode+game_party_flag.c
+emi+etc+game+00/engine+area+map+area_width.c
+emi+etc+game+00/engine+area+map+area_setup_record.c
+emi+etc+game+00/engine+area+map+area_setup_skip_branch.c
+emi+etc+game+00/engine+area+map+area_run_setup_record.c
+exe+slus_004_22/engine+actor+script+script_find_slot.c
+exe+slus_004_22/engine+camera+camera_apply_matrix.c
+exe+slus_004_22/engine+ui+message+ui_message_request.c
+exe+slus_004_22/engine+ui+message+ui_message_resume_script.c
+exe+slus_004_22/engine+ui+message+ui_message_dispatch_state.c
+emi+etc+game+00/engine+state+scene+scene_run_scenario.c
+exe+slus_004_22/engine+party+party+party_battlers_show.c
+exe+slus_004_22/engine+party+character+char_preview_equip_stats.c
+exe+slus_004_22/engine+party+character+char_apply_weapon.c
