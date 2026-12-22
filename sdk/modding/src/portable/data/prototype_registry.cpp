@@ -36,87 +36,94 @@ namespace {
     return "any";
 }
 
+[[nodiscard]] bool check_numeric_bounds(const FieldRule& rule, f64 num, Str& reason) {
+    if (rule.min_value && num < *rule.min_value) {
+        reason = "field '" + rule.name + "' below minimum";
+        return false;
+    }
+    if (rule.max_value && num > *rule.max_value) {
+        reason = "field '" + rule.name + "' above maximum";
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool matches_int_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+    const auto* iv = std::get_if<i64>(&val);
+    if (iv == nullptr) {
+        reason = "expected integer for field '" + rule.name + "'";
+        return false;
+    }
+    return check_numeric_bounds(rule, static_cast<f64>(*iv), reason);
+}
+
+[[nodiscard]] bool matches_number_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+    f64 num = 0.0;
+    if (const auto* fv = std::get_if<f64>(&val)) {
+        num = *fv;
+    } else if (const auto* iv = std::get_if<i64>(&val)) {
+        num = static_cast<f64>(*iv);
+    } else {
+        reason = "expected number for field '" + rule.name + "'";
+        return false;
+    }
+    if (!std::isfinite(num)) {
+        reason = "field '" + rule.name + "' must be finite";
+        return false;
+    }
+    return check_numeric_bounds(rule, num, reason);
+}
+
+[[nodiscard]] bool matches_string_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+    const auto* sv = std::get_if<Str>(&val);
+    if (sv == nullptr) {
+        reason = "expected string for field '" + rule.name + "'";
+        return false;
+    }
+    if (rule.non_empty && sv->empty()) {
+        reason = "field '" + rule.name + "' must not be empty";
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool matches_string_list_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
+    const auto* lv = std::get_if<std::vector<Str>>(&val);
+    if (lv == nullptr) {
+        reason = "expected string list for field '" + rule.name + "'";
+        return false;
+    }
+    if (rule.non_empty && lv->empty()) {
+        reason = "field '" + rule.name + "' must contain at least one entry";
+        return false;
+    }
+    for (const Str& item : *lv) {
+        if (item.empty()) {
+            reason = "field '" + rule.name + "' contains empty string element";
+            return false;
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] bool matches_field_rule(const FieldRule& rule, const PrototypeValue& val, Str& reason) {
     switch (rule.type) {
     case PrototypeFieldType::Any:
         return true;
-    case PrototypeFieldType::Int: {
-        const auto* iv = std::get_if<i64>(&val);
-        if (iv == nullptr) {
-            reason = "expected integer for field '" + rule.name + "'";
-            return false;
-        }
-        const auto as_num = static_cast<f64>(*iv);
-        if (rule.min_value && as_num < *rule.min_value) {
-            reason = "field '" + rule.name + "' below minimum";
-            return false;
-        }
-        if (rule.max_value && as_num > *rule.max_value) {
-            reason = "field '" + rule.name + "' above maximum";
-            return false;
-        }
-        return true;
-    }
-    case PrototypeFieldType::Number: {
-        f64 num = 0.0;
-        if (const auto* fv = std::get_if<f64>(&val)) {
-            num = *fv;
-        } else if (const auto* iv = std::get_if<i64>(&val)) {
-            num = static_cast<f64>(*iv);
-        } else {
-            reason = "expected number for field '" + rule.name + "'";
-            return false;
-        }
-        if (!std::isfinite(num)) {
-            reason = "field '" + rule.name + "' must be finite";
-            return false;
-        }
-        if (rule.min_value && num < *rule.min_value) {
-            reason = "field '" + rule.name + "' below minimum";
-            return false;
-        }
-        if (rule.max_value && num > *rule.max_value) {
-            reason = "field '" + rule.name + "' above maximum";
-            return false;
-        }
-        return true;
-    }
+    case PrototypeFieldType::Int:
+        return matches_int_rule(rule, val, reason);
+    case PrototypeFieldType::Number:
+        return matches_number_rule(rule, val, reason);
     case PrototypeFieldType::Bool:
         if (!std::holds_alternative<bool>(val)) {
             reason = "expected bool for field '" + rule.name + "'";
             return false;
         }
         return true;
-    case PrototypeFieldType::String: {
-        const auto* sv = std::get_if<Str>(&val);
-        if (sv == nullptr) {
-            reason = "expected string for field '" + rule.name + "'";
-            return false;
-        }
-        if (rule.non_empty && sv->empty()) {
-            reason = "field '" + rule.name + "' must not be empty";
-            return false;
-        }
-        return true;
-    }
-    case PrototypeFieldType::StringList: {
-        const auto* lv = std::get_if<std::vector<Str>>(&val);
-        if (lv == nullptr) {
-            reason = "expected string list for field '" + rule.name + "'";
-            return false;
-        }
-        if (rule.non_empty && lv->empty()) {
-            reason = "field '" + rule.name + "' must contain at least one entry";
-            return false;
-        }
-        for (const Str& item : *lv) {
-            if (item.empty()) {
-                reason = "field '" + rule.name + "' contains empty string element";
-                return false;
-            }
-        }
-        return true;
-    }
+    case PrototypeFieldType::String:
+        return matches_string_rule(rule, val, reason);
+    case PrototypeFieldType::StringList:
+        return matches_string_list_rule(rule, val, reason);
     }
     reason = "unsupported schema type " + Str(field_type_name(rule.type));
     return false;

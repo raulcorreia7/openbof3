@@ -16,6 +16,74 @@ template <class Vec, class T> void push_unique(Vec& vec, const T& val) {
     }
 }
 
+template <class IndexMap, class Key> void detach_index_key(IndexMap& index, entt::entity entity, const Key& key) {
+    if (auto it = index.find(entity); it != index.end()) {
+        erase_value(it->second, key);
+        if (it->second.empty()) index.erase(it);
+    }
+}
+
+template <class StoreMap, class IndexMap>
+void remove_outgoing_exclusive(StoreMap& exclusive, IndexMap& by_source, IndexMap& by_target, entt::entity entity) {
+    auto src_it = by_source.find(entity);
+    if (src_it == by_source.end()) return;
+    const auto keys = std::move(src_it->second);
+    by_source.erase(src_it);
+    for (const auto& key : keys) {
+        const auto it = exclusive.find(key);
+        if (it == exclusive.end()) continue;
+        const entt::entity tgt = it->second;
+        exclusive.erase(it);
+        detach_index_key(by_target, tgt, key);
+    }
+}
+
+template <class StoreMap, class IndexMap>
+void remove_incoming_exclusive(StoreMap& exclusive, IndexMap& by_source, IndexMap& by_target, entt::entity entity) {
+    auto tgt_it = by_target.find(entity);
+    if (tgt_it == by_target.end()) return;
+    const auto keys = std::move(tgt_it->second);
+    by_target.erase(tgt_it);
+    for (const auto& key : keys) {
+        exclusive.erase(key);
+        detach_index_key(by_source, key.source, key);
+    }
+}
+
+template <class StoreMap, class IndexMap>
+void remove_outgoing_multi(StoreMap& multi, IndexMap& by_source, IndexMap& by_target, entt::entity entity) {
+    auto src_it = by_source.find(entity);
+    if (src_it == by_source.end()) return;
+    const auto keys = std::move(src_it->second);
+    by_source.erase(src_it);
+    for (const auto& key : keys) {
+        const auto it = multi.find(key);
+        if (it == multi.end()) continue;
+        const auto targets = std::move(it->second);
+        multi.erase(it);
+        for (const entt::entity tgt : targets) {
+            detach_index_key(by_target, tgt, key);
+        }
+    }
+}
+
+template <class StoreMap, class IndexMap>
+void remove_incoming_multi(StoreMap& multi, IndexMap& by_source, IndexMap& by_target, entt::entity entity) {
+    auto tgt_it = by_target.find(entity);
+    if (tgt_it == by_target.end()) return;
+    const auto keys = std::move(tgt_it->second);
+    by_target.erase(tgt_it);
+    for (const auto& key : keys) {
+        const auto it = multi.find(key);
+        if (it == multi.end()) continue;
+        erase_value(it->second, entity);
+        if (it->second.empty()) {
+            multi.erase(it);
+            detach_index_key(by_source, key.source, key);
+        }
+    }
+}
+
 } // namespace
 
 void RelationStore::set_exclusive(entt::entity source, StrId relation, entt::entity target, StrId slot) {
@@ -130,70 +198,10 @@ std::vector<entt::entity> RelationStore::sources_for_multi(entt::entity target, 
 }
 
 void RelationStore::on_entity_destroyed(entt::entity entity) {
-    // 1. Remove all outgoing exclusive links.
-    if (auto src_it = exclusive_by_source_.find(entity); src_it != exclusive_by_source_.end()) {
-        const auto keys = std::move(src_it->second);
-        exclusive_by_source_.erase(src_it);
-        for (const ExclusiveKey& key : keys) {
-            const auto it = exclusive_.find(key);
-            if (it == exclusive_.end()) continue;
-            const entt::entity tgt = it->second;
-            exclusive_.erase(it);
-            if (auto tgt_it = exclusive_by_target_.find(tgt); tgt_it != exclusive_by_target_.end()) {
-                erase_value(tgt_it->second, key);
-                if (tgt_it->second.empty()) exclusive_by_target_.erase(tgt_it);
-            }
-        }
-    }
-
-    // 2. Remove all incoming exclusive links targeting `entity`.
-    if (auto tgt_it = exclusive_by_target_.find(entity); tgt_it != exclusive_by_target_.end()) {
-        const auto keys = std::move(tgt_it->second);
-        exclusive_by_target_.erase(tgt_it);
-        for (const ExclusiveKey& key : keys) {
-            exclusive_.erase(key);
-            if (auto src_it = exclusive_by_source_.find(key.source); src_it != exclusive_by_source_.end()) {
-                erase_value(src_it->second, key);
-                if (src_it->second.empty()) exclusive_by_source_.erase(src_it);
-            }
-        }
-    }
-
-    // 3. Remove all outgoing multi-target links.
-    if (auto src_it = multi_by_source_.find(entity); src_it != multi_by_source_.end()) {
-        const auto keys = std::move(src_it->second);
-        multi_by_source_.erase(src_it);
-        for (const MultiKey& key : keys) {
-            const auto it = multi_.find(key);
-            if (it == multi_.end()) continue;
-            const auto targets = std::move(it->second);
-            multi_.erase(it);
-            for (const entt::entity tgt : targets) {
-                if (auto tgt_it = multi_by_target_.find(tgt); tgt_it != multi_by_target_.end()) {
-                    erase_value(tgt_it->second, key);
-                    if (tgt_it->second.empty()) multi_by_target_.erase(tgt_it);
-                }
-            }
-        }
-    }
-
-    // 4. Remove all incoming multi-target links targeting `entity`.
-    if (auto tgt_it = multi_by_target_.find(entity); tgt_it != multi_by_target_.end()) {
-        const auto keys = std::move(tgt_it->second);
-        multi_by_target_.erase(tgt_it);
-        for (const MultiKey& key : keys) {
-            const auto it = multi_.find(key);
-            if (it == multi_.end()) continue;
-            erase_value(it->second, entity);
-            if (it->second.empty()) {
-                multi_.erase(it);
-                if (auto src_it = multi_by_source_.find(key.source); src_it != multi_by_source_.end()) {
-                    erase_value(src_it->second, key);
-                    if (src_it->second.empty()) multi_by_source_.erase(src_it);
-                }
-            }
-        }
-    }
+    remove_outgoing_exclusive(exclusive_, exclusive_by_source_, exclusive_by_target_, entity);
+    remove_incoming_exclusive(exclusive_, exclusive_by_source_, exclusive_by_target_, entity);
+    remove_outgoing_multi(multi_, multi_by_source_, multi_by_target_, entity);
+    remove_incoming_multi(multi_, multi_by_source_, multi_by_target_, entity);
 }
 
 void RelationStore::clear() {
