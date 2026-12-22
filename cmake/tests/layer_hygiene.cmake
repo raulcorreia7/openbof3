@@ -87,7 +87,7 @@ openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/base/src/io/vfs/text.cpp"
 	"#include <engine/base/io/vfs/text.hpp>\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "engine/base/src/format/image.cpp"
 	"#include <engine/base/format_adapters.hpp>\n")
-openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "sdk/content/include/content/retail/item.hpp"
+openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/content/retail/include/bof3/content/retail/item.hpp"
 	"namespace bof3::retail { struct Item; }\n")
 openbof_write_fixture("${OPENBOF_LAYER_ROOT}" "games/bof3/src/sys/dialogue/dialogue_state.cpp"
 	"#include <bof3/dialogue.hpp>\n")
@@ -129,5 +129,10 @@ openbof_forbidden_fixture(vfs_nested_archive "engine/base/src/io/vfs/text.cpp" "
 openbof_forbidden_fixture(core_format_sim "engine/base/src/format/image.cpp" "#include <engine/sim/world.hpp>\n")
 openbof_forbidden_fixture(dialogue_provider "games/bof3/src/sys/dialogue/dialogue_state.cpp" "#include <console/cdrom/disc.h>\n")
 openbof_forbidden_fixture(battle_provider "games/bof3/src/battle/battle_members.hpp" "#include \"../transition/x.hpp\"\n")
+openbof_forbidden_fixture(character_name_in_engine "engine/base/tests/base/name.cpp" "const char* hero = \"Ryu\";\n")
+openbof_forbidden_fixture(bof3_in_sdk_content "sdk/content/include/content/data/x.hpp" "namespace bof3::data { struct X; }\n")
+openbof_forbidden_fixture(retail_in_sdk_content "sdk/content/src/data/x.cpp" "#include <bof3/content/retail/emi.hpp>\n")
+openbof_forbidden_fixture(retail_in_game_src "games/bof3/src/battle/x.cpp" "#include <bof3/content/retail/emi.hpp>\n")
+openbof_forbidden_fixture(legacy_retail_include "games/bof3/legacy/src/x.cpp" "#include <content/retail/emi.hpp>\n")
 
 message(STATUS "layer-hygiene tests passed")

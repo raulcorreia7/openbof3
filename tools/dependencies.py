@@ -8,7 +8,7 @@ SECTIONS = {
     "Engine and hosts": {"base", "sim", "devices", "client", "hosts"},
     "SDK and packs": {"contract", "pack", "package", "sdk"},
     "Game modules and standalone libraries": {"gameplay", "game"},
-    "Content and legacy adapters": {"content", "adapters", "provider"},
+    "Content and legacy adapters": {"content", "retail", "adapters", "provider"},
 }
 
 

@@ -1,5 +1,5 @@
-#include <content/retail/addresses.hpp>
-#include <content/retail/packed_sprite.hpp>
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/packed_sprite.hpp>
 
 #include "area_sprites.hpp"
 

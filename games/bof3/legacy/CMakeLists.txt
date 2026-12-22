@@ -9,7 +9,7 @@ add_library(bof3_emi STATIC
 add_library(bof3::emi ALIAS bof3_emi)
 target_sources(bof3_emi PUBLIC FILE_SET HEADERS BASE_DIRS include FILES include/bof3/legacy/virtual_emi.hpp)
 target_include_directories(bof3_emi PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../include")
-target_link_libraries(bof3_emi PUBLIC engine::io content::retail PRIVATE engine::warnings)
+target_link_libraries(bof3_emi PUBLIC engine::io bof3::retail PRIVATE engine::warnings)
 
 add_library(bof3_legacy SHARED
 	src/retail_adapter.cpp
@@ -61,7 +61,7 @@ target_link_libraries(bof3_legacy
 		bof3::emi
 		engine::platform
 		engine::paths
-		content::retail
+		bof3::retail
 		content::localization
 		engine::warnings
 )
@@ -74,7 +74,7 @@ if(BUILD_TESTING)
 		bof3::legacy
 		bof3::slice
 		openbof::sdk_client
-		content::retail
+		bof3::retail
 		engine::test_main
 		engine::warnings
 	)

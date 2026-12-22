@@ -1,6 +1,6 @@
+#include <bof3/content/retail/emi.hpp>
 #include <bof3/legacy/virtual_emi.hpp>
 #include <bof3/types.hpp>
-#include <content/retail/emi.hpp>
 #include <engine/base/io/vfs.hpp>
 
 #include <cstddef>

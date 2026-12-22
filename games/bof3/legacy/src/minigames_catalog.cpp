@@ -1,4 +1,4 @@
-#include <content/retail/addresses.hpp>
+#include <bof3/content/retail/addresses.hpp>
 #include <engine/base/bytes.hpp>
 #include <engine/sim/luau_host.hpp>
 

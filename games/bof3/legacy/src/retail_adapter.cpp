@@ -1,21 +1,21 @@
+#include <bof3/content/retail/abilities.hpp>
+#include <bof3/content/retail/actors.hpp>
+#include <bof3/content/retail/area.hpp>
+#include <bof3/content/retail/cells.hpp>
+#include <bof3/content/retail/emi.hpp>
+#include <bof3/content/retail/encounters.hpp>
+#include <bof3/content/retail/messages.hpp>
+#include <bof3/content/retail/packed_sprite.hpp>
+#include <bof3/content/retail/records.hpp>
+#include <bof3/content/retail/script.hpp>
+#include <bof3/content/retail/sep.hpp>
+#include <bof3/content/retail/sprite.hpp>
+#include <bof3/content/retail/texture.hpp>
+#include <bof3/content/retail/vab.hpp>
+#include <bof3/content/retail/xa.hpp>
 #include <bof3/legacy/retail_adapter.hpp>
 #include <bof3/types.hpp>
 #include <content/localization/text.hpp>
-#include <content/retail/abilities.hpp>
-#include <content/retail/actors.hpp>
-#include <content/retail/area.hpp>
-#include <content/retail/cells.hpp>
-#include <content/retail/emi.hpp>
-#include <content/retail/encounters.hpp>
-#include <content/retail/messages.hpp>
-#include <content/retail/packed_sprite.hpp>
-#include <content/retail/records.hpp>
-#include <content/retail/script.hpp>
-#include <content/retail/sep.hpp>
-#include <content/retail/sprite.hpp>
-#include <content/retail/texture.hpp>
-#include <content/retail/vab.hpp>
-#include <content/retail/xa.hpp>
 #include <engine/base/paths/utf8.hpp>
 
 #include <algorithm>
@@ -68,7 +68,7 @@ void register_retail_format_adapters(core::FormatAdapterRegistry& registry) {
     constexpr auto abilities = [](ByteSpan bytes) { return parse_abilities(bytes); };
     constexpr auto shops = [](ByteSpan bytes) { return parse_shops(bytes); };
     constexpr auto text = [](ByteSpan bytes) {
-        return bof3::l10n::decode_text(bof3::l10n::TextEncoding::message, bytes);
+        return openbof::l10n::decode_text(openbof::l10n::TextEncoding::message, bytes);
     };
 
     register_format<parse_emi>(registry, kFormatBof3Emi);

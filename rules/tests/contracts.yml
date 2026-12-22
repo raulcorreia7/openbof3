@@ -122,3 +122,13 @@ invalid:
   - 'float position;'
   - 'int level;'
   - 'unsigned char key;'
+---
+id: no-game-leaks-in-engine
+valid:
+  - 'const char *name = "Hero";'
+  - 'struct FrameHeader { int count; };'
+invalid:
+  - 'const char *name = "Ryu";'
+  - 'int bof3_state = 0;'
+  - 'struct PsxHeader { int id; };'
+  - 'void psyq_call();'

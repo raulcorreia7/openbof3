@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bof3::data {
+namespace openbof::content {
 
 using namespace core;
 struct Chapter {
@@ -23,4 +23,4 @@ struct Campaign {
 };
 
 Campaign parse_campaign(std::string_view json);
-} // namespace bof3::data
+} // namespace openbof::content

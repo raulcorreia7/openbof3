@@ -1,9 +1,9 @@
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/emi.hpp>
+#include <bof3/content/retail/messages.hpp>
+#include <bof3/content/retail/resources.hpp>
 #include <bof3/session_media.hpp>
 #include <bof3/types.hpp>
-#include <content/retail/addresses.hpp>
-#include <content/retail/emi.hpp>
-#include <content/retail/messages.hpp>
-#include <content/retail/resources.hpp>
 #include <engine/base/io/vfs.hpp>
 
 #include "../src/session_media.hpp"

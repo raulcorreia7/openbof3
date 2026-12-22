@@ -1,5 +1,5 @@
+#include <bof3/content/retail/texture.hpp>
 #include <bof3/ui_art.hpp>
-#include <content/retail/texture.hpp>
 #include <engine/base/bytes.hpp>
 
 #include "area_sprites.hpp"

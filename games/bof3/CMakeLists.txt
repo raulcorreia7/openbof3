@@ -141,6 +141,7 @@ else()
 	set(native_module bof3_game)
 endif()
 
+add_subdirectory(content/retail)
 add_subdirectory(legacy)
 if(TARGET bof3_session)
 	# The comparison module supplies both the importer and its native game entry point.

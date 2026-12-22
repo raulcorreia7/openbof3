@@ -1,6 +1,6 @@
 #include "field_animation.hpp"
 
-#include <content/retail/script.hpp>
+#include <bof3/content/retail/script.hpp>
 
 #include <algorithm>
 #include <exception>

@@ -1,6 +1,6 @@
+#include <bof3/content/retail/addresses.hpp>
+#include <bof3/content/retail/emi.hpp>
 #include <bof3/types.hpp>
-#include <content/retail/addresses.hpp>
-#include <content/retail/emi.hpp>
 
 #include "../src/field_placement.hpp"
 #include "fixtures/media_fixture.hpp"

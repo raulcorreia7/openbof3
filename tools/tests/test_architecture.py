@@ -96,9 +96,17 @@ class ArchitectureTests(unittest.TestCase):
                 "std::uint64_t ticks;",
                 "no-raw-scalars",
             ),
-            "sdk/content/include/content/retail/abilities.hpp": (
+            "games/bof3/content/retail/include/bof3/content/retail/abilities.hpp": (
                 "std::uint8_t value;",
                 "no-raw-scalars",
+            ),
+            "engine/base/src/leak.cpp": (
+                'const char *hero = "Ryu";',
+                "no-game-leaks-in-engine",
+            ),
+            "engine/sim/include/bof3_leak.hpp": (
+                "struct PsxHeader {};",
+                "no-game-leaks-in-engine",
             ),
             "games/bof3/compat/include/bof3/compat/battle.hpp": (
                 "uint16_t value;",
@@ -128,6 +136,7 @@ class ArchitectureTests(unittest.TestCase):
                 '// std::uint32_t unchanged\nconst char *note = "std::int64_t size_t";'
             ),
             "games/sample/src/alias.cpp": "u32 value = 0;",
+            "engine/base/src/hero.cpp": 'const char *hero = "Hero";',
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
