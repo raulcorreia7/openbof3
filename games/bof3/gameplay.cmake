@@ -130,6 +130,7 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/area/screen_slide.hpp
 		include/bof3/domain/area/floor_quad.hpp
 )
+include("${CMAKE_CURRENT_LIST_DIR}/wave10c_domain.cmake")
 
 install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets
 	ARCHIVE DESTINATION lib COMPONENT Gameplay
