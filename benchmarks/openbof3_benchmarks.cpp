@@ -15,6 +15,7 @@
 #include <iostream>
 
 void bench_arena(ankerl::nanobench::Bench& bench);
+void bench_math();
 void bench_ecs(ankerl::nanobench::Bench& bench);
 void bench_dispatch(ankerl::nanobench::Bench& bench);
 void bench_script_fields(ankerl::nanobench::Bench& bench);
@@ -32,6 +33,7 @@ void bench_async_snapshot_compression();
 int main() {
     try {
         bench_allocators();
+        bench_math();
         {
             ankerl::nanobench::Bench arena_bench;
             bench_arena(arena_bench);

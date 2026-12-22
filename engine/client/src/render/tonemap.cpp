@@ -37,7 +37,7 @@ constexpr f32 kAcesE = 0.14f;
 [[nodiscard]] Vec3 agx_inset_rolloff(Vec3 safe_rgb, f32 peak_scale) noexcept {
     const f32 luma = 0.2126f * safe_rgb.x + 0.7152f * safe_rgb.y + 0.0722f * safe_rgb.z;
     const f32 desat = std::clamp(luma / (luma + 2.5f * peak_scale), 0.0f, 0.35f);
-    const Vec3 inset = glm::mix(safe_rgb, Vec3{luma}, desat);
+    const Vec3 inset = math::lerp(safe_rgb, Vec3{luma}, desat);
     return Vec3{
         std::clamp((inset.x / (inset.x + peak_scale)) * peak_scale, 0.0f, peak_scale),
         std::clamp((inset.y / (inset.y + peak_scale)) * peak_scale, 0.0f, peak_scale),

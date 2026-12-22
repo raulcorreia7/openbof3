@@ -1,7 +1,7 @@
 #pragma once
 
-#include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 
 #include <algorithm>
 #include <bit>

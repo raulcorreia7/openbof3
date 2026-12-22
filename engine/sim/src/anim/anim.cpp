@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/quaternion.hpp>
 #include <utility>
 
 namespace anim {
@@ -14,17 +12,14 @@ constexpr f32 kMinKeyframeSpan = 1e-6f;
 
 [[nodiscard]] JointTransform lerp_transform(const JointTransform& a, const JointTransform& b, f32 t) noexcept {
     JointTransform out{};
-    out.translation = glm::mix(a.translation, b.translation, t);
-    out.rotation = glm::normalize(glm::slerp(a.rotation, b.rotation, t));
-    out.scale = glm::mix(a.scale, b.scale, t);
+    out.translation = math::lerp(a.translation, b.translation, t);
+    out.rotation = math::slerp(a.rotation, b.rotation, t);
+    out.scale = math::lerp(a.scale, b.scale, t);
     return out;
 }
 
 [[nodiscard]] Mat4 trs_matrix(const JointTransform& xform) noexcept {
-    const Mat4 t = glm::translate(Mat4(1.0f), xform.translation);
-    const Mat4 r = glm::mat4_cast(glm::normalize(xform.rotation));
-    const Mat4 s = glm::scale(Mat4(1.0f), xform.scale);
-    return t * r * s;
+    return math::compose_trs(xform.translation, xform.rotation, xform.scale);
 }
 
 } // namespace

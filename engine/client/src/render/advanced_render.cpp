@@ -1,4 +1,4 @@
-#include "advanced_render_math.hpp"
+#include <engine/client/advanced_render.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -6,6 +6,10 @@
 namespace client {
 
 namespace {
+
+inline constexpr f32 kMinWorldSpan = 1e-3f;
+inline constexpr f32 kMinRadiusSq = 1e-6f;
+inline constexpr Vec3 kUp{0.0f, 1.0f, 0.0f};
 
 [[nodiscard]] f32 distance_sq_to_tile(f32 center, f32 origin, f32 step, i32 tile) noexcept {
     const f32 low = origin + static_cast<f32>(tile) * step;
@@ -25,17 +29,17 @@ Vec4 shade_hd2d_sprite_pixel(const Hd2dSpriteMaterial& mat, Vec4 palette_rgba, V
     }
 
     const Vec3 albedo{palette_rgba.x, palette_rgba.y, palette_rgba.z};
-    const Vec3 n = detail::normalize_safe(mat.normal_world);
-    const Vec3 v = detail::normalize_safe(view_dir);
-    const Vec3 l_sun = detail::normalize_safe(sun_dir);
+    const Vec3 n = math::safe_normalize(mat.normal_world, kUp);
+    const Vec3 v = math::safe_normalize(view_dir, kUp);
+    const Vec3 l_sun = math::safe_normalize(sun_dir, kUp);
     const f32 rough = std::clamp(mat.roughness, 0.05f, 1.0f);
     const f32 spec_exp = 2.0f + (1.0f - rough) * 62.0f;
-    const f32 kd = 1.0f - detail::clamp01(mat.metallic) * 0.75f;
+    const f32 kd = 1.0f - math::saturate(mat.metallic) * 0.75f;
 
     // Directional sunlight + Blinn-Phong specular
-    const f32 ndl_sun = std::max(detail::dot3(n, l_sun), 0.0f);
-    const Vec3 h_sun = detail::normalize_safe(Vec3{l_sun.x + v.x, l_sun.y + v.y, l_sun.z + v.z});
-    const f32 spec_sun = std::pow(std::max(detail::dot3(n, h_sun), 0.0f), spec_exp) * (1.0f - rough * 0.8f);
+    const f32 ndl_sun = std::max(math::dot(n, l_sun), 0.0f);
+    const Vec3 h_sun = math::safe_normalize(l_sun + v, kUp);
+    const f32 spec_sun = std::pow(std::max(math::dot(n, h_sun), 0.0f), spec_exp) * (1.0f - rough * 0.8f);
 
     Vec3 accum{
         albedo.x * (gi_irradiance.x + sun_color.x * ndl_sun * kd) + sun_color.x * spec_sun,
@@ -46,14 +50,14 @@ Vec4 shade_hd2d_sprite_pixel(const Hd2dSpriteMaterial& mat, Vec4 palette_rgba, V
     // Clustered local point lights
     for (const PointLight& pl : local_lights) {
         const Vec3 delta{pl.position.x - world_pos.x, pl.position.y - world_pos.y, pl.position.z - world_pos.z};
-        const f32 dist_sq = detail::dot3(delta, delta);
+        const f32 dist_sq = math::dot(delta, delta);
         const f32 r_sq = pl.radius * pl.radius;
-        if (dist_sq >= r_sq || r_sq <= detail::kMinRadiusSq) continue;
+        if (dist_sq >= r_sq || r_sq <= kMinRadiusSq) continue;
         const f32 dist = std::sqrt(dist_sq);
-        const f32 atten = detail::clamp01(1.0f - dist / pl.radius);
+        const f32 atten = math::saturate(1.0f - dist / pl.radius);
         const f32 falloff = atten * atten * pl.intensity;
-        const Vec3 l_dir = detail::normalize_safe(delta);
-        const f32 ndl = std::max(detail::dot3(n, l_dir), 0.0f);
+        const Vec3 l_dir = math::safe_normalize(delta, kUp);
+        const f32 ndl = std::max(math::dot(n, l_dir), 0.0f);
         accum.x += albedo.x * pl.color.x * ndl * falloff * kd;
         accum.y += albedo.y * pl.color.y * ndl * falloff * kd;
         accum.z += albedo.z * pl.color.z * ndl * falloff * kd;
@@ -81,9 +85,9 @@ void ClusteredLightGrid::cull_lights(const ClusterGridConfig& cfg, Span<const Po
     if (total_cells == 0u || lights.empty()) return;
 
     const Vec3 extent{
-        std::max(cfg.world_max.x - cfg.world_min.x, detail::kMinWorldSpan),
-        std::max(cfg.world_max.y - cfg.world_min.y, detail::kMinWorldSpan),
-        std::max(cfg.world_max.z - cfg.world_min.z, detail::kMinWorldSpan),
+        std::max(cfg.world_max.x - cfg.world_min.x, kMinWorldSpan),
+        std::max(cfg.world_max.y - cfg.world_min.y, kMinWorldSpan),
+        std::max(cfg.world_max.z - cfg.world_min.z, kMinWorldSpan),
     };
     const f32 step_x = extent.x / static_cast<f32>(cfg.tiles_x);
     const f32 step_y = extent.y / static_cast<f32>(cfg.tiles_y);
@@ -148,12 +152,12 @@ void ClusteredLightGrid::cull_lights(const ClusterGridConfig& cfg, Span<const Po
 
 u32 ClusteredLightGrid::cluster_index_for_pos(Vec3 world_pos) const noexcept {
     if (cells.empty()) return 0u;
-    const f32 nx = detail::clamp01((world_pos.x - config.world_min.x) /
-                                   std::max(config.world_max.x - config.world_min.x, detail::kMinWorldSpan));
-    const f32 ny = detail::clamp01((world_pos.y - config.world_min.y) /
-                                   std::max(config.world_max.y - config.world_min.y, detail::kMinWorldSpan));
-    const f32 nz = detail::clamp01((world_pos.z - config.world_min.z) /
-                                   std::max(config.world_max.z - config.world_min.z, detail::kMinWorldSpan));
+    const f32 nx = math::saturate((world_pos.x - config.world_min.x) /
+                                  std::max(config.world_max.x - config.world_min.x, kMinWorldSpan));
+    const f32 ny = math::saturate((world_pos.y - config.world_min.y) /
+                                  std::max(config.world_max.y - config.world_min.y, kMinWorldSpan));
+    const f32 nz = math::saturate((world_pos.z - config.world_min.z) /
+                                  std::max(config.world_max.z - config.world_min.z, kMinWorldSpan));
     const u32 x = std::min(static_cast<u32>(nx * static_cast<f32>(config.tiles_x)), config.tiles_x - 1u);
     const u32 y = std::min(static_cast<u32>(ny * static_cast<f32>(config.tiles_y)), config.tiles_y - 1u);
     const u32 z = std::min(static_cast<u32>(nz * static_cast<f32>(config.slices_z)), config.slices_z - 1u);

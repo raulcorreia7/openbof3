@@ -6,6 +6,7 @@ endif()
 add_executable(openbof_benchmarks
 	openbof3_benchmarks.cpp
 	arena.cpp
+	math.cpp
 	ecs.cpp
 	memory_simd.cpp
 	audio_sim.cpp

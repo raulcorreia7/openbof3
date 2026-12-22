@@ -31,18 +31,18 @@ constexpr std::array<f64, 5> kHarmonicRatios = {0.25, 1.0 / 3.0, 0.5, 1.0, 2.0};
 }
 
 [[nodiscard]] Quat normalize_or_identity(const Quat& q) noexcept {
-    const f32 len_sq = glm::dot(q, q);
+    const f32 len_sq = math::dot(q, q);
     if (!std::isfinite(len_sq) || len_sq <= kQuatLenSqEps) {
         return Quat{1.0f, 0.0f, 0.0f, 0.0f};
     }
-    return glm::normalize(q);
+    return math::normalize(q);
 }
 
 [[nodiscard]] Quat slerp_shortest_arc(const Quat& from, const Quat& to, f32 t) noexcept {
     const Quat a = normalize_or_identity(from);
     Quat b = normalize_or_identity(to);
 
-    f32 cos_theta = glm::dot(a, b);
+    f32 cos_theta = math::dot(a, b);
     if (cos_theta < 0.0f) {
         b = -b;
         cos_theta = -cos_theta;
@@ -61,16 +61,11 @@ constexpr std::array<f64, 5> kHarmonicRatios = {0.25, 1.0 / 3.0, 0.5, 1.0, 2.0};
         return normalize_or_identity(blended);
     }
 
-    return glm::slerp(a, b, t);
+    return math::slerp(a, b, t);
 }
 
 [[nodiscard]] f32 lerp_angle_shortest(f32 a, f32 b, f32 t) noexcept {
-    constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
-    if (!std::isfinite(a) || !std::isfinite(b)) {
-        return std::isfinite(b) ? b : 0.0f;
-    }
-    const f32 diff = std::remainder(b - a, kTwoPi);
-    return a + diff * t;
+    return math::lerp_angle_shortest(a, b, t);
 }
 
 [[nodiscard]] f64 snap_elapsed_to_harmonic(f64 elapsed_seconds, f64 sim_dt) noexcept {
@@ -119,9 +114,9 @@ InterpolatedTransform interpolate_transform(const sim::PrevTransform& prev, cons
 
     const f32 t = sanitize_alpha(alpha);
     return InterpolatedTransform{
-        glm::mix(prev.position, curr.position, t),
+        math::lerp(prev.position, curr.position, t),
         slerp_shortest_arc(prev.rotation, curr.rotation, t),
-        glm::mix(prev.scale, curr.scale, t),
+        math::lerp(prev.scale, curr.scale, t),
     };
 }
 
@@ -158,9 +153,9 @@ CameraState interpolate_camera(const CameraState& prev, const CameraState& curr,
     if (teleported) return curr;
     const f32 t = sanitize_alpha(alpha);
     return CameraState{
-        glm::mix(prev.position, curr.position, t),     lerp_angle_shortest(prev.yaw_rad, curr.yaw_rad, t),
-        std::lerp(prev.pitch_rad, curr.pitch_rad, t),  std::lerp(prev.distance, curr.distance, t),
-        glm::mix(prev.pan_offset, curr.pan_offset, t),
+        math::lerp(prev.position, curr.position, t),     lerp_angle_shortest(prev.yaw_rad, curr.yaw_rad, t),
+        std::lerp(prev.pitch_rad, curr.pitch_rad, t),    std::lerp(prev.distance, curr.distance, t),
+        math::lerp(prev.pan_offset, curr.pan_offset, t),
     };
 }
 
