@@ -1,5 +1,4 @@
 #include <bof3/domain/sys/flag_bits.hpp>
-#include <bof3/domain/sys/gte_math.hpp>
 #include <bof3/domain/sys/setup_script.hpp>
 
 #include <array>
@@ -15,9 +14,6 @@ using bof3::i32;
 using bof3::u16;
 using bof3::u32;
 using bof3::u8;
-using bof3::sys::Matrix;
-using bof3::sys::PanelSortItem;
-using bof3::sys::Pos2;
 
 // Retail s_ScriptOpcodeLengths table from decomp src/engine/game/00/data.c.
 constexpr std::array<u8, 16> kOpcodeLengths = {
@@ -127,74 +123,6 @@ TEST_CASE("sys_primitives copy_string enforces limit byte wrap, stops at NUL and
     CHECK(std::memcmp(dst.data(), src.data(), 255) == 0);
     CHECK(dst[255] == 0u);
     CHECK(dst[256] == 0xCCu);
-}
-
-TEST_CASE("sys_primitives swap_panel_sort_items swaps full ABI structs") {
-    u8 p0 = 1;
-    u8 p1 = 2;
-    u8 w0 = 3;
-    u8 w1 = 4;
-    PanelSortItem a{&p0, 0x1234u, 0x9234u, &w0};
-    PanelSortItem b{&p1, 0x5678u, 0xD678u, &w1};
-
-    bof3::sys::swap_panel_sort_items(a, b);
-    CHECK(a.primitive == &p1);
-    CHECK(a.z == 0x5678u);
-    CHECK(a.tagged_z == 0xD678u);
-    CHECK(a.work == &w1);
-    CHECK(b.primitive == &p0);
-    CHECK(b.z == 0x1234u);
-    CHECK(b.tagged_z == 0x9234u);
-    CHECK(b.work == &w0);
-
-    // Self-swap is safe.
-    bof3::sys::swap_panel_sort_items(a, a);
-    CHECK(a.primitive == &p1);
-    CHECK(a.z == 0x5678u);
-    CHECK(a.tagged_z == 0xD678u);
-    CHECK(a.work == &w1);
-}
-
-TEST_CASE("sys_primitives set_identity sets 3x3 diagonal to 4096 and preserves translation") {
-    Matrix mat{};
-    for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-            mat.m[r][c] = static_cast<i16>(100 + r * 10 + c);
-        }
-    }
-    mat.t[0] = -123456;
-    mat.t[1] = 654321;
-    mat.t[2] = 42;
-
-    bof3::sys::set_identity(mat);
-    for (int r = 0; r < 3; ++r) {
-        for (int c = 0; c < 3; ++c) {
-            CHECK(mat.m[r][c] == (r == c ? 4096 : 0));
-        }
-    }
-    CHECK(mat.t[0] == -123456);
-    CHECK(mat.t[1] == 654321);
-    CHECK(mat.t[2] == 42);
-}
-
-TEST_CASE("sys_primitives triangle_winding truncates to signed 16-bit before sign-extending") {
-    // Simple positive/negative cross products.
-    CHECK(bof3::sys::triangle_winding(Pos2{0, 0}, Pos2{10, 0}, Pos2{10, 5}) == 50);
-    CHECK(bof3::sys::triangle_winding(Pos2{0, 0}, Pos2{0, 10}, Pos2{5, 10}) == -50);
-    CHECK(bof3::sys::triangle_winding(Pos2{1, 1}, Pos2{2, 2}, Pos2{3, 3}) == 0);
-
-    // 16-bit wrap truncation: 200 * 200 = 40000 -> int16(-25536).
-    CHECK(bof3::sys::triangle_winding(Pos2{0, 0}, Pos2{200, 0}, Pos2{200, 200}) == -25536);
-
-    // Full 16-bit boundary: 0x8000 -> -32768.
-    CHECK(bof3::sys::triangle_winding(Pos2{0, 0}, Pos2{256, 0}, Pos2{256, 128}) == -32768);
-
-    // Extreme negative/positive coords (no UB in C++23).
-    const i32 extreme = bof3::sys::triangle_winding(Pos2{-32768, -32768}, Pos2{32767, 0}, Pos2{0, 32767});
-    const auto expected = static_cast<i32>(
-        static_cast<i16>(static_cast<u16>((static_cast<u32>(32767 - (-32768)) * static_cast<u32>(32767 - 0)) -
-                                          (static_cast<u32>(0 - (-32768)) * static_cast<u32>(0 - 32767)))));
-    CHECK(extreme == expected);
 }
 
 TEST_CASE("sys_primitives count_command_glyphs matches Game_ReadCommand rules") {

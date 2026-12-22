@@ -162,7 +162,7 @@ void DialogueSession::render(RenderFrameOutput& frame, std::span<const RenderIma
 
     const DialogueFrame& current = bundle_.frame();
     const DialogueMenu::Mode mode = DialogueMenu::mode(current);
-    const PsxCanvas canvas = make_psx_canvas(ratio);
+    const ViewportCanvas canvas = MakeViewportCanvas(ratio);
     const f32 x = canvas.x(16.0f);
     const f32 y = canvas.y(120.0f);
     draw_window_art(frame, art, ratio, x, y, canvas.w(288.0f), canvas.h(108.0f), panel_layer, false);

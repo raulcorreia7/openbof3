@@ -6,17 +6,13 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <utility>
 #include <vector>
 
 namespace bof3 {
 namespace {
 
-constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
-constexpr f32 kPsxFullCircleUnits = 4096.0f;
-constexpr f32 kPsxAngleToRad = kTwoPi / kPsxFullCircleUnits;
-constexpr f32 kCameraQuarterTurnPsxUnits = 1024.0f;
+constexpr f32 kCameraQuarterTurnRad = math::kHalfPi;
 constexpr f32 kFieldMoveTilesPerSec = 4.0f;
 constexpr f32 kDigitalAxisStep = 1.0f;
 constexpr f32 kMoveInputDeadzone = 1e-4f;
@@ -46,8 +42,8 @@ constexpr u32 kOpeningCrystalModelIndex = 0u;
 }
 
 void tick_field_camera(FieldCamera& camera, const sim::InputSnapshot& input, const FieldMap* area, f64 dt) {
-    if ((input.pressed_mask & sim::HostInputPrevious) != 0u) camera.turn_yaw(-kCameraQuarterTurnPsxUnits);
-    if ((input.pressed_mask & sim::HostInputNext) != 0u) camera.turn_yaw(kCameraQuarterTurnPsxUnits);
+    if ((input.pressed_mask & sim::HostInputPrevious) != 0u) camera.turn_yaw(-kCameraQuarterTurnRad);
+    if ((input.pressed_mask & sim::HostInputNext) != 0u) camera.turn_yaw(kCameraQuarterTurnRad);
 
     const f32 move_speed = kFieldMoveTilesPerSec * static_cast<f32>(dt);
     f32 dx = input.move_x;
@@ -58,7 +54,7 @@ void tick_field_camera(FieldCamera& camera, const sim::InputSnapshot& input, con
     if ((input.held_mask & sim::HostInputDown) != 0u) dz += kDigitalAxisStep;
 
     if (std::abs(dx) <= kMoveInputDeadzone && std::abs(dz) <= kMoveInputDeadzone) return;
-    const f32 yaw_rad = camera.angle_psx.z * kPsxAngleToRad;
+    const f32 yaw_rad = camera.angles_rad.z;
     const f32 cy = std::cos(yaw_rad);
     const f32 sy = std::sin(yaw_rad);
     const f32 world_dx = (dx * cy + dz * sy) * move_speed;
@@ -185,7 +181,7 @@ void Runtime::render() const {
         if (area != nullptr) {
             frame.location = area->area_id;
             frame.position = camera_.target;
-            const PsxCanvas canvas = make_psx_canvas(ratio);
+            const ViewportCanvas canvas = MakeViewportCanvas(ratio);
 
             // Render Dauna Mine opening Chrysm crystal during SCENA00 intro until Pass 2B ports scena00 actors.
             std::vector<ModelInstance> extra_models;
@@ -215,7 +211,7 @@ void Runtime::render() const {
     frame.counters.emplace_back("area_index", static_cast<usize>(area_index_));
     frame.counters.emplace_back("scene", static_cast<usize>(scene_id_));
     frame.counters.emplace_back("step", static_cast<usize>(scene_step_));
-    frame.counters.emplace_back("camera_yaw", static_cast<usize>(std::lround(camera_.angle_psx.z)));
+    frame.counters.emplace_back("camera_yaw", static_cast<usize>(std::lround(math::rad_to_deg(camera_.angles_rad.z))));
     frame.counters.emplace_back("win_style", static_cast<usize>(options_.window_style));
     frame.counters.emplace_back("win_clut", static_cast<usize>(options_.window_clut));
     frame.counters.emplace_back("areas", content.areas.size());

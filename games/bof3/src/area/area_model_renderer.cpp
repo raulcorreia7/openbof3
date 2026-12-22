@@ -20,8 +20,8 @@ std::vector<u32> bind_model_textures(sim::RenderFrameOutput& frame, const FieldM
 }
 
 void emit_model_quad(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const FieldCamera& camera,
-                     const PsxCanvas& canvas, const AreaModel& model, const AreaModelQuad& q, const ModelInstance& inst,
-                     u32 texture, BlendMode blend) {
+                     const ViewportCanvas& canvas, const AreaModel& model, const AreaModelQuad& q,
+                     const ModelInstance& inst, u32 texture, BlendMode blend) {
     std::array<Vec3, 4> world_verts{};
     for (usize j = 0; j < kQuadVertexCount; ++j) {
         world_verts[j] = inst.position + rotate_y_facing(q.vertices[j], inst.direction);
@@ -41,7 +41,7 @@ void emit_model_quad(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_
 }
 
 void emit_model_instance(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const FieldMap& area,
-                         const FieldCamera& camera, const PsxCanvas& canvas, Span<const u32> tex_ids,
+                         const FieldCamera& camera, const ViewportCanvas& canvas, Span<const u32> tex_ids,
                          const ModelInstance& inst, usize& emitted_models) {
     if (inst.model_index >= area.models.size()) return;
     const auto& model = area.models[inst.model_index];
@@ -56,7 +56,7 @@ void emit_model_instance(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& s
 } // namespace
 
 usize render_area_models(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const FieldMap& area,
-                         const FieldCamera& camera, const PsxCanvas& canvas, const FieldStory& story,
+                         const FieldCamera& camera, const ViewportCanvas& canvas, const FieldStory& story,
                          Span<const ModelInstance> extra_models) {
     if (area.models.empty() || area.model_textures.empty()) return 0u;
     const std::vector<u32> model_tex_ids = bind_model_textures(frame, area);

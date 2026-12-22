@@ -37,7 +37,7 @@ struct ClimbEffects {
     FollowerGuide (*follower_guide)();
 };
 
-[[nodiscard]] inline ClimbInput follower_action_step(Rules rule, FollowerGuide guide) noexcept {
+[[nodiscard]] inline ClimbInput follower_action_step(const Rules& rule, FollowerGuide guide) noexcept {
     if (guide.target_climbing) {
         const auto diff = static_cast<i64>(guide.self_height) - guide.target_height;
         const auto gap = diff < 0 ? -diff : diff;
@@ -51,7 +51,7 @@ inline void grab_step(Rules rule, const ClimbEffects& fx) {
     fx.request_anim(fx.facing() == Facing::West ? rule.grab_left_anim : rule.grab_right_anim);
 }
 
-inline void mount_approach_begin_step(Rules rule, const ClimbEffects& fx) {
+inline void mount_approach_begin_step(const Rules& rule, const ClimbEffects& fx) {
     const u32 base = fx.prepare_walk(fx.span() + 2u);
     const u32 total = fx.set_timer((base * 2u) * (fx.span() + 1u));
     (void)fx.set_counter(total >> 1u);
@@ -135,7 +135,7 @@ inline bool dismount_rise_step(Rules rule, const ClimbEffects& fx) {
     return done;
 }
 
-inline bool dismount_exit_begin_step(Rules rule, const ClimbEffects& fx) {
+inline bool dismount_exit_begin_step(const Rules& rule, const ClimbEffects& fx) {
     if (!fx.anim_step_once()) return false;
     const u32 base = fx.prepare_walk(fx.span() + 2u);
     const u32 total = fx.set_timer((base * 2u) * (fx.span() + 1u));
@@ -168,7 +168,7 @@ inline void climb_up_step(Rules rule, const ClimbEffects& fx) {
     fx.anim_loop();
 }
 
-inline void climb_down_step(Rules rule, const ClimbEffects& fx) {
+inline void climb_down_step(const Rules& rule, const ClimbEffects& fx) {
     const i32 z = fx.shift_height(-rule.step);
     const i32 ground = fx.floor_height();
     if (z < ground) {

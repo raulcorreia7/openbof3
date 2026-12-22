@@ -35,6 +35,8 @@ if(GLM_INCLUDE_DIR)
 			include/engine/base/math/quaternion.hpp
 			include/engine/base/math/matrix.hpp
 			include/engine/base/math/primitives.hpp
+			include/engine/base/math/primitives_2d.hpp
+			include/engine/base/math/primitives_3d.hpp
 			include/engine/base/math/color.hpp
 	)
 endif()

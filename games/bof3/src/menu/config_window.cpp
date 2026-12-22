@@ -84,7 +84,7 @@ ConfigResult ConfigWindow::tick(u32 repeated, u32 pressed, GameOptions& options)
 void ConfigWindow::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio,
                           const GameOptions& options) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
-    const PsxCanvas c = make_psx_canvas(ratio);
+    const ViewportCanvas c = MakeViewportCanvas(ratio);
 
     // Retail Config previews tapestry backdrop (window_clut) and window swatch (window_style) independently.
     frame.window_style = options.window_clut % static_cast<u32>(kBackdropCount);

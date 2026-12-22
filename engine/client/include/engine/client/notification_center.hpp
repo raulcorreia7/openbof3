@@ -45,7 +45,7 @@ template <usize Capacity> struct FixedUTF8 {
             if (n > 0u) --n;
         }
         if (n > 0u) {
-            std::memcpy(bytes.data(), text.data(), n);
+            (void)text.copy(bytes.data(), n);
         }
         if constexpr (Capacity > 0u) {
             bytes[n] = '\0';

@@ -9,7 +9,7 @@ namespace bof3 {
 namespace {
 
 constexpr u32 kReloadMagic = 0x424f4652u; // "BOFR"
-constexpr u32 kReloadVersion = 2u;
+constexpr u32 kReloadVersion = 3u;
 
 struct ReloadHeader {
     u32 magic = kReloadMagic;
@@ -31,7 +31,7 @@ struct ReloadHeader {
     f32 cam_tx = 0.0f;
     f32 cam_ty = 0.0f;
     f32 cam_tz = 0.0f;
-    f32 cam_yaw = 512.0f;
+    f32 cam_yaw = kDefaultFieldCameraYawRad;
     u32 name_len = 0u;
 };
 
@@ -107,7 +107,7 @@ void Runtime::start(bool is_reload) {
     reload_count_ = hdr.reload_count + 1u;
     sim_seconds_ = hdr.sim_seconds;
     camera_.target = {hdr.cam_tx, hdr.cam_ty, hdr.cam_tz};
-    camera_.angle_psx.z = hdr.cam_yaw;
+    camera_.angles_rad.z = hdr.cam_yaw;
     camera_.rebuild_basis();
 
     if (hdr.name_len > 0u && sizeof(ReloadHeader) + hdr.name_len <= host_.reload_state.size()) {
@@ -135,7 +135,7 @@ void Runtime::suspend() {
     hdr.cam_tx = camera_.target.x;
     hdr.cam_ty = camera_.target.y;
     hdr.cam_tz = camera_.target.z;
-    hdr.cam_yaw = camera_.angle_psx.z;
+    hdr.cam_yaw = camera_.angles_rad.z;
     hdr.name_len = static_cast<u32>(hero_name_.size());
 
     host_.reload_state.resize(sizeof(ReloadHeader) + hero_name_.size());

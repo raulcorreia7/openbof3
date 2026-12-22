@@ -88,7 +88,7 @@ struct TerrainContext {
     std::vector<SemiQuad>& semi_quads;
     const FieldMap& area;
     const FieldCamera& camera;
-    const PsxCanvas& canvas;
+    const ViewportCanvas& canvas;
     std::span<const u32> slot_remap;
     u32 atlas_tex{};
     u32 atlas_cols{};
@@ -157,7 +157,7 @@ void flush_semi_quads(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi
 } // namespace
 
 void AreaRenderer::render(sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
-                          const PsxCanvas& canvas, const FieldStory& story, f64 sim_seconds,
+                          const ViewportCanvas& canvas, const FieldStory& story, f64 sim_seconds,
                           Span<const ModelInstance> extra_models) {
     frame.clear_color = area.clear_color;
     const u32 atlas_tex =

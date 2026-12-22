@@ -135,7 +135,7 @@ inline void descend_travel_step(Rules rule, Down step, const TransitEffects& fx)
     }
 }
 
-inline void descend_step(Rules rule, Down step, const TransitEffects& fx) {
+inline void descend_step(const Rules& rule, Down step, const TransitEffects& fx) {
     if (step <= Down::Lower) {
         descend_entry_step(step, fx);
         return;

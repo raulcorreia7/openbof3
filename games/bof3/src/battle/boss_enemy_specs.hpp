@@ -94,8 +94,8 @@ constexpr BossEnemySpec make_enemy(std::span<const u8> scripts, std::span<const 
 }
 
 struct EnemyEntry {
-    u32 ai_id;
-    BossEnemySpec spec;
+    u32 ai_id = 0u;
+    BossEnemySpec spec{};
 };
 
 inline constexpr std::array<EnemyEntry, 25> kEnemyTable{{

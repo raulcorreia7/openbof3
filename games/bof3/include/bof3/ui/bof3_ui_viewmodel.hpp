@@ -103,7 +103,7 @@ struct SettingsView {
     bool haptics_enabled = true;
 };
 
-enum class DirtyFlag : u32 {
+enum class DirtyFlag : u16 {
     None = 0u,
     Theme = 1u << 0u,
     Field = 1u << 1u,
