@@ -43,8 +43,7 @@ struct ColorVertex {
 }
 
 TEST_CASE("GPU: real_spirv_offscreen_triangle_render_and_pixel_readback") {
-    const RhiBackendKind backend_kind = Device::backend();
-    REQUIRE((backend_kind == RhiBackendKind::SdlGpu || backend_kind == RhiBackendKind::Bgfx));
+    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
 
     Device device;
     REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
@@ -58,16 +57,7 @@ void main() {
     out_color = in_color;
 }
 )";
-    const Str fs_glsl = backend_kind == RhiBackendKind::Bgfx ? Str{R"(#version 450
-layout(set = 0, binding = 2) uniform texture2D atlas_tex;
-layout(set = 0, binding = 18) uniform sampler atlas_smp;
-layout(location = 0) in vec4 in_color;
-layout(location = 0) out vec4 frag_color;
-void main() {
-    frag_color = in_color * texture(sampler2D(atlas_tex, atlas_smp), vec2(0.75, 0.5));
-}
-)"}
-                                                             : Str{R"(#version 450
+    const Str fs_glsl{R"(#version 450
 layout(set = 2, binding = 0) uniform sampler2D atlas;
 layout(location = 0) in vec4 in_color;
 layout(location = 0) out vec4 frag_color;
@@ -158,8 +148,7 @@ void main() {
     const usize corner_off = 0u;
     const usize center_off = (static_cast<usize>(kHeight / 2u) * kWidth + static_cast<usize>(kWidth / 2u)) * 4u;
 
-    const cstr tag =
-        backend_kind == RhiBackendKind::Bgfx ? "[engine_rhi_bgfx] driver=" : "[engine_rhi_sdl_gpu] driver=";
+    const cstr tag = "[engine_rhi_sdl_gpu] driver=";
     std::cout << tag << device.driver_name() << " shaderc_ms=" << spv_ms << " render_readback_ms=" << gpu_ms
               << " corner=(" << static_cast<int>(rgba[corner_off + 0u]) << ","
               << static_cast<int>(rgba[corner_off + 1u]) << "," << static_cast<int>(rgba[corner_off + 2u]) << ","
@@ -187,8 +176,7 @@ void main() {
 }
 
 TEST_CASE("GPU: direct_mapped_upload_batch_dedup_and_reused_readback") {
-    const RhiBackendKind backend_kind = Device::backend();
-    REQUIRE((backend_kind == RhiBackendKind::SdlGpu || backend_kind == RhiBackendKind::Bgfx));
+    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
     Device device;
     REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
 
@@ -234,8 +222,7 @@ TEST_CASE("GPU: direct_mapped_upload_batch_dedup_and_reused_readback") {
 }
 
 TEST_CASE("GPU: render targets keep distinct uploads and invalidate cached bytes after a clear") {
-    const RhiBackendKind backend_kind = Device::backend();
-    REQUIRE((backend_kind == RhiBackendKind::SdlGpu || backend_kind == RhiBackendKind::Bgfx));
+    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
     Device device;
     REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
 
@@ -369,8 +356,7 @@ TEST_CASE("GPU: render targets keep distinct uploads and invalidate cached bytes
 }
 
 TEST_CASE("GPU: textured_indexed_draw_vs_fs_uniforms_r8_scissor_and_capabilities") {
-    const RhiBackendKind backend_kind = Device::backend();
-    REQUIRE((backend_kind == RhiBackendKind::SdlGpu || backend_kind == RhiBackendKind::Bgfx));
+    REQUIRE(Device::backend() == RhiBackendKind::SdlGpu);
     Device device;
     REQUIRE_MESSAGE(device.is_ready(), "GPU device initialization failed on this host");
 
@@ -381,27 +367,11 @@ TEST_CASE("GPU: textured_indexed_draw_vs_fs_uniforms_r8_scissor_and_capabilities
     CHECK(caps.max_uniform_slot_bytes >= 64u);
     CHECK(caps.supports_instanced_draw);
     CHECK(caps.supports_r8_textures);
-    if (backend_kind == RhiBackendKind::Bgfx) {
-        CHECK_FALSE(caps.supports_negative_vertex_offset);
-        CHECK(caps.max_uniform_slot_bytes == 64u);
-    } else {
-        CHECK(caps.supports_negative_vertex_offset);
-    }
+    CHECK(caps.supports_negative_vertex_offset);
 
     // Vertex shader consumes u_vs0[0].xy offset + per-instance u_vs1[1].x step via gl_InstanceIndex;
     // fragment shader samples R8 mask (slot 0) + RGBA8 palette (slot 1) and modulates by u_fs0[0].rgb * u_fs1[0].rgb.
-    const Str vs_glsl = backend_kind == RhiBackendKind::Bgfx ? Str{R"(#version 450
-layout(set = 0, binding = 0) uniform VsParams { vec4 u_vs0[4]; vec4 u_vs1[4]; };
-layout(location = 0) in vec2 in_pos;
-layout(location = 1) in vec2 in_uv;
-layout(location = 0) out vec2 v_uv;
-void main() {
-    vec2 inst_shift = vec2(float(gl_InstanceIndex) * u_vs1[1].x, 0.0);
-    gl_Position = vec4(in_pos + u_vs0[0].xy + inst_shift, 0.0, 1.0);
-    v_uv = in_uv;
-}
-)"}
-                                                             : Str{R"(#version 450
+    const Str vs_glsl{R"(#version 450
 layout(set = 1, binding = 0) uniform VsParams { vec4 u_vs0[4]; };
 layout(set = 1, binding = 1) uniform VsStep { vec4 u_vs1[4]; };
 layout(location = 0) in vec2 in_pos;
@@ -414,21 +384,7 @@ void main() {
 }
 )"};
 
-    const Str fs_glsl = backend_kind == RhiBackendKind::Bgfx ? Str{R"(#version 450
-layout(set = 0, binding = 1) uniform FsParams { vec4 u_fs0[4]; vec4 u_fs1[4]; };
-layout(set = 0, binding = 2) uniform texture2D r8_tex;
-layout(set = 0, binding = 18) uniform sampler r8_smp;
-layout(set = 0, binding = 3) uniform texture2D rgba_tex;
-layout(set = 0, binding = 19) uniform sampler rgba_smp;
-layout(location = 0) in vec2 v_uv;
-layout(location = 0) out vec4 frag_color;
-void main() {
-    float mask = texture(sampler2D(r8_tex, r8_smp), v_uv).r;
-    vec4 base = texture(sampler2D(rgba_tex, rgba_smp), vec2(mask, 0.5));
-    frag_color = vec4(base.rgb * u_fs0[0].rgb * u_fs1[0].rgb, 1.0);
-}
-)"}
-                                                             : Str{R"(#version 450
+    const Str fs_glsl{R"(#version 450
 layout(set = 3, binding = 0) uniform FsParams { vec4 u_fs0[4]; };
 layout(set = 3, binding = 1) uniform FsTint { vec4 u_fs1[4]; };
 layout(set = 2, binding = 0) uniform sampler2D r8_tex;
@@ -669,7 +625,7 @@ void main() {
         // Binding an index buffer as VB must not pass invalid buffer to GPU and must reject draw.
         device.cmd_bind_vertex_buffer(cmd, ib16, 0u, 0u);
         CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 0));
-        // Positive base vertex >= total_verts (6) must be rejected on both SDL_GPU and bgfx.
+        // Positive base vertex >= total_verts (6) must be rejected.
         device.cmd_bind_vertex_buffer(cmd, vb, 0u, 0u);
         CHECK_FALSE(device.cmd_draw_indexed(cmd, 6u, 1u, 0u, 6));
         device.cmd_end_pass(cmd);

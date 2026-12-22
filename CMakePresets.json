@@ -123,15 +123,6 @@
         "OPENBOF_BUILD_CLIENT": "ON",
         "ENGINE_RHI_BACKEND": "sdl_gpu"
       }
-    },
-    {
-      "name": "linux-bgfx",
-      "displayName": "Linux Debug bgfx Vulkan Backend (Ninja)",
-      "inherits": "linux-base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "ENGINE_RHI_BACKEND": "bgfx"
-      }
     }
   ],
   "buildPresets": [
@@ -175,10 +166,6 @@
     {
       "name": "linux-sandbox",
       "configurePreset": "linux-sandbox"
-    },
-    {
-      "name": "linux-bgfx",
-      "configurePreset": "linux-bgfx"
     }
   ],
   "testPresets": [
@@ -251,14 +238,6 @@
       "environment": {
         "SDL_VIDEODRIVER": "offscreen"
       }
-    },
-    {
-      "name": "linux-bgfx",
-      "inherits": "linux-test-base",
-      "configurePreset": "linux-bgfx",
-      "environment": {
-        "SDL_VIDEODRIVER": "offscreen"
-      }
     }
   ],
   "workflowPresets": [
@@ -308,14 +287,6 @@
         { "type": "configure", "name": "linux-sdl-gpu" },
         { "type": "build", "name": "linux-sdl-gpu" },
         { "type": "test", "name": "linux-sdl-gpu" }
-      ]
-    },
-    {
-      "name": "linux-bgfx",
-      "steps": [
-        { "type": "configure", "name": "linux-bgfx" },
-        { "type": "build", "name": "linux-bgfx" },
-        { "type": "test", "name": "linux-bgfx" }
       ]
     }
   ]
