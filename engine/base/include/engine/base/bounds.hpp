@@ -25,7 +25,7 @@ struct Rect2D {
 
     constexpr bool operator==(const Rect2D&) const noexcept = default;
 
-    [[nodiscard]] constexpr bool empty() const noexcept { return !(w > 0.0f && h > 0.0f); }
+    [[nodiscard]] constexpr bool empty() const noexcept { return !(w > 0.0f) || !(h > 0.0f); }
 
     [[nodiscard]] constexpr f32 right() const noexcept { return x + w; }
 
@@ -82,12 +82,12 @@ struct AABB3D {
     [[nodiscard]] constexpr Vec3 extents() const noexcept { return (max - min) * kBoundsHalf; }
 
     constexpr void expand(Vec3 p) noexcept {
-        if (p.x < min.x) min.x = p.x;
-        if (p.y < min.y) min.y = p.y;
-        if (p.z < min.z) min.z = p.z;
-        if (p.x > max.x) max.x = p.x;
-        if (p.y > max.y) max.y = p.y;
-        if (p.z > max.z) max.z = p.z;
+        min.x = std::min(min.x, p.x);
+        min.y = std::min(min.y, p.y);
+        min.z = std::min(min.z, p.z);
+        max.x = std::max(max.x, p.x);
+        max.y = std::max(max.y, p.y);
+        max.z = std::max(max.z, p.z);
     }
 
     constexpr void expand(const AABB3D& o) noexcept {
@@ -119,7 +119,7 @@ struct Sphere3D {
     }
 
     [[nodiscard]] constexpr bool intersects(const Sphere3D& o) const noexcept {
-        if (!(radius >= 0.0f && o.radius >= 0.0f)) return false;
+        if (!(radius >= 0.0f) || !(o.radius >= 0.0f)) return false;
         const Vec3 d = o.center - center;
         const f32 r = radius + o.radius;
         return (d.x * d.x + d.y * d.y + d.z * d.z) <= (r * r);
@@ -162,31 +162,25 @@ struct Frustum {
     std::array<Plane3D, kFrustumPlaneCount> planes{};
 
     [[nodiscard]] constexpr bool contains(Vec3 p) const noexcept {
-        for (const Plane3D& plane : planes) {
-            if (!(plane.signed_distance(p) >= 0.0f)) return false;
-        }
-        return true;
+        return std::ranges::all_of(planes, [p](const Plane3D& plane) { return plane.signed_distance(p) >= 0.0f; });
     }
 
     [[nodiscard]] constexpr bool intersects(const Sphere3D& s) const noexcept {
         if (!(s.radius >= 0.0f)) return false;
-        for (const Plane3D& plane : planes) {
-            if (!(plane.signed_distance(s.center) >= -s.radius)) return false;
-        }
-        return true;
+        return std::ranges::all_of(planes,
+                                   [&s](const Plane3D& plane) { return plane.signed_distance(s.center) >= -s.radius; });
     }
 
     [[nodiscard]] constexpr bool intersects(const AABB3D& box) const noexcept {
         if (!box.valid()) return false;
-        for (const Plane3D& plane : planes) {
+        return std::ranges::all_of(planes, [&box](const Plane3D& plane) {
             const Vec3 p_vertex{
                 plane.normal.x >= 0.0f ? box.max.x : box.min.x,
                 plane.normal.y >= 0.0f ? box.max.y : box.min.y,
                 plane.normal.z >= 0.0f ? box.max.z : box.min.z,
             };
-            if (!(plane.signed_distance(p_vertex) >= 0.0f)) return false;
-        }
-        return true;
+            return plane.signed_distance(p_vertex) >= 0.0f;
+        });
     }
 };
 

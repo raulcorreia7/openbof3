@@ -2,6 +2,9 @@
 
 #include <bof3/domain/menu/shop_list_cursor.hpp>
 
+#include <algorithm>
+#include <utility>
+
 namespace bof3::domain::commu {
 
 inline constexpr usize kBetDigitCount = 3u;
@@ -45,7 +48,7 @@ inline void apply_bet_direction(i32 input, u8* selection, u8* digits) noexcept {
         *selection = static_cast<u8>(sel < 0 ? max_cell : sel);
         return;
     }
-    const usize cell = static_cast<usize>(static_cast<i8>(*selection));
+    const auto cell = static_cast<usize>(*selection);
     const i8 current = static_cast<i8>(digits[cell]);
     if ((input & menu::kPadDown) != 0) {
         const i8 digit = static_cast<i8>(current - 1);
@@ -59,11 +62,11 @@ inline void apply_bet_direction(i32 input, u8* selection, u8* digits) noexcept {
 inline void commit_bet_digits(i32* stake, const u32* zenny, const u8* digits) noexcept {
     const i32 price =
         static_cast<i8>(digits[2]) * kBetHundreds + static_cast<i8>(digits[1]) * kBetTens + static_cast<i8>(digits[0]);
-    const i32 clamped = price < 0 ? 0 : (price > kBetMaxStake ? kBetMaxStake : price);
-    *stake = (*zenny < static_cast<u32>(clamped)) ? static_cast<i16>(*zenny) : clamped;
+    const i32 clamped = std::clamp(price, 0, kBetMaxStake);
+    *stake = std::cmp_less(*zenny, clamped) ? static_cast<i16>(*zenny) : clamped;
 }
 
-inline void apply_bet_confirm_or_cancel(i32* stake, u8* tick, u8* sub_sub_step, u32* zenny, bool confirm,
+inline void apply_bet_confirm_or_cancel(const i32* stake, u8* tick, u8* sub_sub_step, u32* zenny, bool confirm,
                                         void (*play_se)(u32)) noexcept {
     play_se(menu::kSeCommonBase + kBetSeConfirmOffset);
     if (confirm && *stake != 0) {
