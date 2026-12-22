@@ -1,5 +1,6 @@
 add_executable(${ENGINE_HEADLESS_TARGET}
 	src/main.cpp
+	src/options.cpp
 )
 set_target_properties(${ENGINE_HEADLESS_TARGET} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin")
 target_compile_features(${ENGINE_HEADLESS_TARGET} PRIVATE cxx_std_23)

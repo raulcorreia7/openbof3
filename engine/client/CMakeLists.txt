@@ -1,5 +1,6 @@
 add_library(engine_client STATIC
 	src/render/frame_graph.cpp
+	src/render/tonemap.cpp
 	src/render/brightmap.cpp
 	src/render/interpolation.cpp
 	src/render/particles.cpp
@@ -23,11 +24,14 @@ add_library(engine_client STATIC
 	src/ui/ui_data_store.cpp
 	src/ui/ui_document_toml.cpp
 	src/ui/text_shaper.cpp
+	src/ui/text_bidi.cpp
 	src/diagnostics/crash_share.cpp
 	src/dev/dev_inspector.cpp
+	src/dev/dev_inspector_view.cpp
 	src/dev/dev_console.cpp
 	src/mod/mod_menu.cpp
 	src/mod/mod_menu/model.cpp
+	src/mod/mod_menu/edit.cpp
 	src/mod/mod_menu_input.cpp
 	src/mod/mod_menu_view.cpp
 	src/mod/mod_menu_view/draw.cpp
