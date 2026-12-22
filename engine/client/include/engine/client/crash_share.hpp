@@ -5,10 +5,12 @@
 //   - open_github_issue()   -> validated https:// URL via SDL_OpenURL
 //   - copy_crash_summary()  -> UTF-8 markdown via SDL_SetClipboardText
 //   - default_crash_dir()   -> SDL_GetPrefPath + "crashes" (freed via SDL_free)
-// Zero single-impl virtual interfaces; optional function-pointer sink for headless tests.
+// Zero single-impl virtual interfaces; optional callback sink for headless tests.
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
+
+#include <functional>
 
 namespace engine::client {
 
@@ -17,9 +19,8 @@ using engine::core::Str;
 using engine::core::StrView;
 
 struct CrashShareSink {
-    bool (*open_url)(const char* url, void* userdata) = nullptr;
-    bool (*set_clipboard)(const char* text, void* userdata) = nullptr;
-    void* userdata = nullptr;
+    std::function<bool(StrView)> open_url;
+    std::function<bool(StrView)> set_clipboard;
 };
 
 [[nodiscard]] bool open_crash_folder(StrView crash_dir, const CrashShareSink* sink = nullptr);

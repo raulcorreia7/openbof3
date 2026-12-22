@@ -138,7 +138,7 @@ void Client::open() {
     load_input_bindings();
     if (!renderer.open(options.offscreen ? nullptr : window.native_window(),
                        options.font.empty() ? nullptr : options.font.c_str(), options.filter,
-                       options.shader_dir.empty() ? nullptr : options.shader_dir.c_str()))
+                       options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &jobs))
         throw std::runtime_error("graphics initialization failed");
     if (!options.core.empty()) {
         retro.emplace().open(options.core, options.disc, options.profile);

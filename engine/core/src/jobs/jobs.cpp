@@ -19,7 +19,7 @@ struct WorkChunk {
     TaskSet* task = nullptr;
     u32 start = 0;
     u32 end = 0;
-    std::function<void(u32)> detached_fn{};
+    std::move_only_function<void(u32)> detached_fn{};
 };
 
 struct WorkerQueue {
@@ -240,7 +240,7 @@ void JobSystem::add_task_set(TaskSet* task) {
     }
 }
 
-void JobSystem::submit_async(std::function<void(u32 thread_num)> fn) {
+void JobSystem::submit_async(std::move_only_function<void(u32 thread_num)> fn) {
     if (!fn) return;
     const u32 target_q = impl_->next_push_queue.fetch_add(1, std::memory_order_relaxed) % impl_->num_workers;
     WorkerQueue& q = *impl_->queues[target_q];

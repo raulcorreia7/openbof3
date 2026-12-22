@@ -8,9 +8,14 @@ namespace engine::client {
 
 namespace {
 
+constexpr f32 kMinWorldSpan = 1e-3f;
+constexpr f32 kMinLengthSq = 1e-12f;
+constexpr f32 kMinRadiusSq = 1e-6f;
+constexpr f32 kRayDirEps = 1e-7f;
+
 [[nodiscard]] Vec3 normalize_safe(Vec3 v) noexcept {
     const f32 len_sq = v.x * v.x + v.y * v.y + v.z * v.z;
-    if (len_sq <= 1e-12f) return Vec3{0.0f, 1.0f, 0.0f};
+    if (len_sq <= kMinLengthSq) return Vec3{0.0f, 1.0f, 0.0f};
     const f32 inv = 1.0f / std::sqrt(len_sq);
     return Vec3{v.x * inv, v.y * inv, v.z * inv};
 }
@@ -64,7 +69,7 @@ Vec4 shade_hd2d_sprite_pixel(const Hd2dSpriteMaterial& mat, Vec4 palette_rgba, V
         const Vec3 delta{pl.position.x - world_pos.x, pl.position.y - world_pos.y, pl.position.z - world_pos.z};
         const f32 dist_sq = dot3(delta, delta);
         const f32 r_sq = pl.radius * pl.radius;
-        if (dist_sq >= r_sq || r_sq <= 1e-6f) continue;
+        if (dist_sq >= r_sq || r_sq <= kMinRadiusSq) continue;
         const f32 dist = std::sqrt(dist_sq);
         const f32 atten = clamp01(1.0f - dist / pl.radius);
         const f32 falloff = atten * atten * pl.intensity;
@@ -93,9 +98,9 @@ void ClusteredLightGrid::cull_lights(const ClusterGridConfig& cfg, Span<const Po
     if (total_cells == 0u || lights.empty()) return;
 
     const Vec3 extent{
-        std::max(cfg.world_max.x - cfg.world_min.x, 1e-3f),
-        std::max(cfg.world_max.y - cfg.world_min.y, 1e-3f),
-        std::max(cfg.world_max.z - cfg.world_min.z, 1e-3f),
+        std::max(cfg.world_max.x - cfg.world_min.x, kMinWorldSpan),
+        std::max(cfg.world_max.y - cfg.world_min.y, kMinWorldSpan),
+        std::max(cfg.world_max.z - cfg.world_min.z, kMinWorldSpan),
     };
     const f32 step_x = extent.x / static_cast<f32>(cfg.tiles_x);
     const f32 step_y = extent.y / static_cast<f32>(cfg.tiles_y);
@@ -161,11 +166,11 @@ void ClusteredLightGrid::cull_lights(const ClusterGridConfig& cfg, Span<const Po
 u32 ClusteredLightGrid::cluster_index_for_pos(Vec3 world_pos) const noexcept {
     if (cells.empty()) return 0u;
     const f32 nx =
-        clamp01((world_pos.x - config.world_min.x) / std::max(config.world_max.x - config.world_min.x, 1e-3f));
+        clamp01((world_pos.x - config.world_min.x) / std::max(config.world_max.x - config.world_min.x, kMinWorldSpan));
     const f32 ny =
-        clamp01((world_pos.y - config.world_min.y) / std::max(config.world_max.y - config.world_min.y, 1e-3f));
+        clamp01((world_pos.y - config.world_min.y) / std::max(config.world_max.y - config.world_min.y, kMinWorldSpan));
     const f32 nz =
-        clamp01((world_pos.z - config.world_min.z) / std::max(config.world_max.z - config.world_min.z, 1e-3f));
+        clamp01((world_pos.z - config.world_min.z) / std::max(config.world_max.z - config.world_min.z, kMinWorldSpan));
     const u32 x = std::min(static_cast<u32>(nx * static_cast<f32>(config.tiles_x)), config.tiles_x - 1u);
     const u32 y = std::min(static_cast<u32>(ny * static_cast<f32>(config.tiles_y)), config.tiles_y - 1u);
     const u32 z = std::min(static_cast<u32>(nz * static_cast<f32>(config.slices_z)), config.slices_z - 1u);
@@ -186,8 +191,8 @@ void RadianceCascadesSolver::solve(const RadianceCascadesConfig& cfg, Span<const
     const u32 num_c = std::max<u32>(cfg.num_cascades, 1u);
     cascade_irradiance.resize(num_c);
 
-    const f32 span_x = std::max(cfg.world_max.x - cfg.world_min.x, 1e-3f);
-    const f32 span_z = std::max(cfg.world_max.z - cfg.world_min.z, 1e-3f);
+    const f32 span_x = std::max(cfg.world_max.x - cfg.world_min.x, kMinWorldSpan);
+    const f32 span_z = std::max(cfg.world_max.z - cfg.world_min.z, kMinWorldSpan);
     const f32 mid_y = 0.5f * (cfg.world_min.y + cfg.world_max.y);
 
     // Build cascades from coarsest (far) down to finest (near), merging far irradiance into near probes.
@@ -261,9 +266,9 @@ Vec3 RadianceCascadesSolver::sample_irradiance(Vec3 world_pos) const noexcept {
     const u32 px = std::max<u32>(config.base_probes_x, 1u);
     const u32 pz = std::max<u32>(config.base_probes_y, 1u);
     const f32 u =
-        clamp01((world_pos.x - config.world_min.x) / std::max(config.world_max.x - config.world_min.x, 1e-3f));
+        clamp01((world_pos.x - config.world_min.x) / std::max(config.world_max.x - config.world_min.x, kMinWorldSpan));
     const f32 v =
-        clamp01((world_pos.z - config.world_min.z) / std::max(config.world_max.z - config.world_min.z, 1e-3f));
+        clamp01((world_pos.z - config.world_min.z) / std::max(config.world_max.z - config.world_min.z, kMinWorldSpan));
     const u32 gx = std::min(static_cast<u32>(u * static_cast<f32>(px)), px - 1u);
     const u32 gz = std::min(static_cast<u32>(v * static_cast<f32>(pz)), pz - 1u);
     return cascade_irradiance[0][static_cast<usize>(gz) * px + gx];
@@ -288,7 +293,7 @@ RayQueryHit trace_ray_query(Vec3 origin, Vec3 dir, f32 max_t, Span<const SceneOc
 
         bool intersects = true;
         for (usize axis = 0u; axis < 3u; ++axis) {
-            if (std::abs(dv[axis]) < 1e-7f) {
+            if (near_zero(dv[axis], kRayDirEps)) {
                 if (o[axis] < bmin[axis] || o[axis] > bmax[axis]) {
                     intersects = false;
                     break;

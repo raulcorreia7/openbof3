@@ -8,30 +8,25 @@ namespace {
 
 using namespace engine::client;
 
-struct MockSinkState {
+TEST_CASE("crash_share_test: test_one_click_share_sink_and_url_validation") {
     std::vector<Str> opened_urls;
     std::vector<Str> clipboard_texts;
-};
-
-bool mock_open_url(const char* url, void* userdata) {
-    auto* state = static_cast<MockSinkState*>(userdata);
-    state->opened_urls.emplace_back(url);
-    return true;
-}
-
-bool mock_set_clipboard(const char* text, void* userdata) {
-    auto* state = static_cast<MockSinkState*>(userdata);
-    state->clipboard_texts.emplace_back(text);
-    return true;
-}
-
-TEST_CASE("crash_share_test: test_one_click_share_sink_and_url_validation") {
-    MockSinkState state;
-    const CrashShareSink sink{&mock_open_url, &mock_set_clipboard, &state};
+    const CrashShareSink sink{
+        .open_url =
+            [&](StrView url) {
+                opened_urls.emplace_back(url);
+                return true;
+            },
+        .set_clipboard =
+            [&](StrView text) {
+                clipboard_texts.emplace_back(text);
+                return true;
+            },
+    };
 
     // Valid folder open -> file:// URL
     REQUIRE_MESSAGE(open_crash_folder("/tmp/engine_crash_share_dir", &sink), "open_crash_folder failed");
-    REQUIRE_MESSAGE((state.opened_urls.size() == 1u && state.opened_urls[0].starts_with("file:///")),
+    REQUIRE_MESSAGE((opened_urls.size() == 1u && opened_urls[0].starts_with("file:///")),
                     "open_crash_folder must emit file:/// URL");
 
     // Traversal rejected
@@ -44,12 +39,12 @@ TEST_CASE("crash_share_test: test_one_click_share_sink_and_url_validation") {
     REQUIRE_MESSAGE(!open_github_issue("http://github.com/example/engine/issues/new", &sink),
                     "http: URL must be rejected");
     REQUIRE_MESSAGE(!open_github_issue("file:///etc/passwd", &sink), "file: URL must be rejected for GitHub issue");
-    REQUIRE_MESSAGE(state.opened_urls.size() == 2u, "unexpected URL count");
+    REQUIRE_MESSAGE(opened_urls.size() == 2u, "unexpected URL count");
 
     // Clipboard copy
     REQUIRE_MESSAGE(copy_crash_summary("# Crash Report\nSummary", &sink), "copy_crash_summary failed");
     REQUIRE_MESSAGE(!copy_crash_summary("", &sink), "empty clipboard summary must be rejected");
-    REQUIRE_MESSAGE((state.clipboard_texts.size() == 1u && state.clipboard_texts[0].contains("Crash Report")),
+    REQUIRE_MESSAGE((clipboard_texts.size() == 1u && clipboard_texts[0].contains("Crash Report")),
                     "clipboard summary content mismatch");
 }
 

@@ -74,13 +74,14 @@ private:
     void load_input_bindings();
     void save_input_bindings();
 
+    static constexpr u64 kDefaultRngSeed = 0xB0F3'0001ULL;
     // The adapter outlives decoded content and media. The game host releases
     // its callbacks before the world and its registry are destroyed.
     DynLib adapter;
     engine::core::JobSystem jobs{2u};
     engine::vfs::AsyncVfs vfs{jobs};
     engine::core::AssetStore assets{vfs};
-    engine::core::RngHub rng{0xB0F3'0001ULL};
+    engine::core::RngHub rng{kDefaultRngSeed};
     SimWorld world;
     Media media;
     ModOverlay mod_overlay;

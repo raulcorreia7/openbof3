@@ -24,6 +24,11 @@ namespace engine::physics {
 
 namespace {
 
+[[maybe_unused]] constexpr f32 kRayDirEps = 1e-8f;
+constexpr f32 kMinNormalLen = 1e-6f;
+[[maybe_unused]] constexpr f32 kMinBoxHalfExtent = 1e-4f;
+constexpr f32 kMinPenetrationDistSq = 1e-8f;
+
 void fnv_mix_bytes(u64& h, const void* ptr, usize len) noexcept {
     h = foundation::base::fnv1a64_update(h, std::span<const u8>{static_cast<const u8*>(ptr), len});
 }
@@ -64,7 +69,7 @@ struct FallbackBody {
     const f32 bmax[3] = {box.max.x, box.max.y, box.max.z};
 
     for (int axis = 0; axis < 3; ++axis) {
-        if (std::abs(d[axis]) < 1e-8f) {
+        if (near_zero(d[axis], kRayDirEps)) {
             if (o[axis] < bmin[axis] || o[axis] > bmax[axis]) return false;
             continue;
         }
@@ -168,7 +173,7 @@ Vec3 Heightfield::sample_normal(f32 x, f32 z) const noexcept {
 
     const Vec3 n{h_l - h_r, 2.0f * eps, h_d - h_u};
     const f32 len = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
-    return len > 1e-6f ? (n / len) : Vec3{0.0f, 1.0f, 0.0f};
+    return len > kMinNormalLen ? (n / len) : Vec3{0.0f, 1.0f, 0.0f};
 }
 
 void PhysicsWorld::set_heightfield(Heightfield hf) {
@@ -221,7 +226,7 @@ u32 PhysicsWorld::add_static_box(const Aabb& bounds, u32 layer) {
     if (impl_ && b3World_IsValid(impl_->world)) {
         const Vec3 center = (bounds.min + bounds.max) * 0.5f;
         const Vec3 half = (bounds.max - bounds.min) * 0.5f;
-        if (half.x > 1e-4f && half.y > 1e-4f && half.z > 1e-4f) {
+        if (half.x > kMinBoxHalfExtent && half.y > kMinBoxHalfExtent && half.z > kMinBoxHalfExtent) {
             b3BodyDef bdef = b3DefaultBodyDef();
             bdef.type = b3_staticBody;
             bdef.position = {center.x, center.y, center.z};
@@ -296,7 +301,7 @@ RayHit PhysicsWorld::raycast(Vec3 origin, Vec3 direction, f32 max_distance) cons
     RayHit out{};
     if (max_distance <= 0.0f) return out;
     const f32 len = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
-    if (len < 1e-6f) return out;
+    if (len < kMinNormalLen) return out;
     const Vec3 unit = direction / len;
 
 #if defined(ENGINE_HAS_BOX3D)
@@ -403,7 +408,7 @@ void PhysicsWorld::resolve_character_boxes(CharacterBody& ch, Vec3 move_delta) c
         f32 dx = target.x - cx;
         f32 dz = target.z - cz;
         const f32 dist_sq = dx * dx + dz * dz;
-        if (dist_sq > 1e-8f) {
+        if (dist_sq > kMinPenetrationDistSq) {
             const f32 dist = std::sqrt(dist_sq);
             const f32 push = ch.radius - dist;
             const f32 nx = dx / dist;

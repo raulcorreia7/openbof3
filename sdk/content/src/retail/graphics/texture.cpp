@@ -13,6 +13,11 @@ namespace {
 
 using namespace wire;
 constexpr u32 side = 32;
+constexpr u32 kTimMagic = 0x10u;
+constexpr u32 kTimModeMask = 0x07u;
+constexpr u32 kTimClutFlag = 0x08u;
+constexpr u32 kTimHeaderFlagsMask = 0x0Fu;
+constexpr u32 kMaxGridHeight = 0xFFFFu;
 
 std::vector<u16> words(Bytes bytes) {
     std::vector<u16> result;
@@ -57,7 +62,7 @@ struct Placement {
 
 Placement placement(u32 arg, usize count) {
     u32 width = ((arg >> 8) & 63) * side;
-    if (!width || !count || count % (width * side) || count / width > 0xffff)
+    if (!width || !count || count % (width * side) || count / width > kMaxGridHeight)
         throw std::runtime_error("upload needs whole rows of 32 by 32 word rectangles");
     return {static_cast<u16>(((arg >> 24) & 63) * side), static_cast<u16>(((arg >> 16) & 31) * side),
             static_cast<u16>(width), static_cast<u16>(count / width)};
@@ -84,23 +89,23 @@ void check_palette(u32 address, usize count, PaletteArena arena) {
 } // namespace
 
 TimImage decode_tim(wire::Bytes bytes) {
-    if (wire::read32(bytes, 0) != 0x10) throw std::runtime_error("invalid TIM magic");
+    if (wire::read32(bytes, 0) != kTimMagic) throw std::runtime_error("invalid TIM magic");
     auto flags = wire::read32(bytes, 4);
-    auto mode = static_cast<TimMode>(flags & 7);
-    check_mode(mode, flags & 8);
+    auto mode = static_cast<TimMode>(flags & kTimModeMask);
+    check_mode(mode, flags & kTimClutFlag);
     bytes = bytes.subspan(8);
     std::optional<WordGrid> clut;
-    if (flags & 8) clut = read_block(bytes);
+    if (flags & kTimClutFlag) clut = read_block(bytes);
     auto image = read_block(bytes);
-    return {mode, std::move(clut), std::move(image), {bytes.begin(), bytes.end()}, flags & ~15u};
+    return {mode, std::move(clut), std::move(image), {bytes.begin(), bytes.end()}, flags & ~kTimHeaderFlagsMask};
 }
 
 wire::Buffer encode_tim(const TimImage& tim) {
     check_mode(tim.mode, tim.clut.has_value());
-    if (tim.reserved_flags & 15) throw std::runtime_error("reserved flags overlap TIM mode");
+    if (tim.reserved_flags & kTimHeaderFlagsMask) throw std::runtime_error("reserved flags overlap TIM mode");
     wire::Buffer out;
-    wire::put32(out, 0x10);
-    wire::put32(out, tim.reserved_flags | (tim.clut ? 8u : 0u) | static_cast<u32>(tim.mode));
+    wire::put32(out, kTimMagic);
+    wire::put32(out, tim.reserved_flags | (tim.clut ? kTimClutFlag : 0u) | static_cast<u32>(tim.mode));
     if (tim.clut) write_block(out, *tim.clut);
     write_block(out, tim.image);
     out.insert(out.end(), tim.trailing.begin(), tim.trailing.end());

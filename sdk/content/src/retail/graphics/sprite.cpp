@@ -13,6 +13,9 @@ namespace {
 
 using namespace wire;
 
+constexpr u32 kLzssFlagSentinel = 0x100u;
+constexpr u32 kLzssOffsetHiBit = 0x100u;
+
 void check(bool valid) {
     if (!valid) throw std::runtime_error("invalid sprite table or record");
 }
@@ -39,7 +42,7 @@ template <class Literal, class Copy> void scan_lzss(Bytes body, u64 count, Liter
     u64 written = 0;
     u32 flags = 0;
     while (written < count) {
-        if (flags <= 1) flags = 0x100 | octet(body, at++);
+        if (flags <= 1) flags = kLzssFlagSentinel | octet(body, at++);
         if (flags & 1) {
             check(at < body.size());
             literal(std::to_integer<u8>(body[at++]), written);
@@ -47,7 +50,7 @@ template <class Literal, class Copy> void scan_lzss(Bytes body, u64 count, Liter
         } else {
             auto ref = read16(body, at);
             at += 2;
-            const u32 start = (ref & 255) | ((ref >> 4) & 0x100);
+            const u32 start = (ref & 255) | ((ref >> 4) & kLzssOffsetHiBit);
             const u32 length = 3 + ((ref >> 8) & 15);
             // A wrapped ring index only lowers the position, so the first copied byte bounds every byte of the run.
             check(start < 494 + written && length <= count - written);
