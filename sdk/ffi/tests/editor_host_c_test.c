@@ -90,6 +90,11 @@ static int test_abi_and_invalid_args(void) {
     CHECK(openbof_editor_set_entity_json(NULL, 0U, "{}") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
     CHECK(openbof_editor_poll_metrics(NULL, &metrics) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
     CHECK(openbof_editor_drain_logs(NULL, NULL, 0U, &written) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_component_json(NULL, 0U, "Transform", "{}") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_reload_asset(NULL, "textures/hero.png") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_trigger_feedback_cue(NULL, "ui.confirm", 0.5f, 50U) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_list_subsystems(NULL, NULL, 0U, &written) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_select_subsystem(NULL, "renderer", "software") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
     return 0;
 }
 
@@ -260,11 +265,101 @@ cleanup:
     return rc;
 }
 
+static int test_live_edit_commands(void) {
+    openbof_editor_config_t cfg = make_default_config(32, 32, NULL);
+    openbof_editor_host_t* host = NULL;
+    CHECK(openbof_editor_create(&cfg, &host) == OPENBOF_EDITOR_STATUS_OK && host != NULL);
+
+    /* Spawn an entity and patch Transform component directly. */
+    char cmd_buf[128];
+    size_t written = 0U;
+    CHECK(openbof_editor_exec_command(host, "spawn", cmd_buf, sizeof(cmd_buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+    const uint64_t entity_id = (uint64_t)strtoull(cmd_buf, NULL, 10);
+
+    CHECK(openbof_editor_set_component_json(host, entity_id, "Transform", "{\"position\":[7,8,9]}") ==
+          OPENBOF_EDITOR_STATUS_OK);
+    char ent_buf[512];
+    CHECK(openbof_editor_get_entity_json(host, entity_id, ent_buf, sizeof(ent_buf), &written) ==
+          OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(ent_buf, "[7,8,9]") != NULL);
+    CHECK(openbof_editor_set_component_json(host, UINT64_C(999999), "Transform", "{\"position\":[1,2,3]}") ==
+          OPENBOF_EDITOR_STATUS_NOT_FOUND);
+    CHECK(openbof_editor_set_component_json(host, entity_id, "UnknownComp", "{}") ==
+          OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_component_json(host, entity_id, "Transform", "{bad json") ==
+          OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_component_json(host, entity_id, "", "{}") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_component_json(host, entity_id, "Transform", NULL) ==
+          OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+
+    /* Asset reload path validation and counter increment. */
+    openbof_editor_metrics_t before;
+    openbof_editor_metrics_t after;
+    CHECK(openbof_editor_poll_metrics(host, &before) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_reload_asset(host, "") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_reload_asset(host, "../secret.png") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_reload_asset(host, "/abs/path.png") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_reload_asset(host, "textures\\hero.png") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_reload_asset(host, "textures/hero.png") == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_reload_asset(host, "*") == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_poll_metrics(host, &after) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(after.hot_reload_count == before.hot_reload_count + 2U);
+
+    /* Feedback cue preview validation and console log emission. */
+    CHECK(openbof_editor_trigger_feedback_cue(host, "", 0.5f, 100U) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_trigger_feedback_cue(host, "battle.hit", -0.1f, 100U) ==
+          OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_trigger_feedback_cue(host, "battle.hit", 1.1f, 100U) ==
+          OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_trigger_feedback_cue(host, "battle.hit", (float)NAN, 100U) ==
+          OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_trigger_feedback_cue(host, "battle.hit", 0.75f, 120U) == OPENBOF_EDITOR_STATUS_OK);
+
+    /* Subsystem list query-size, BUFFER_TOO_SMALL, full read, and backend switching. */
+    size_t sub_needed = 0U;
+    CHECK(openbof_editor_list_subsystems(host, NULL, 1U, &written) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_list_subsystems(host, NULL, 0U, &sub_needed) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(sub_needed > 10U);
+    char tiny[2];
+    CHECK(openbof_editor_list_subsystems(host, tiny, sizeof(tiny), &written) == OPENBOF_EDITOR_STATUS_BUFFER_TOO_SMALL);
+    char* sub_buf = (char*)malloc(sub_needed);
+    CHECK(sub_buf != NULL);
+    CHECK(openbof_editor_list_subsystems(host, sub_buf, sub_needed, &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(sub_buf, "\"renderer\"") != NULL && strstr(sub_buf, "\"active\":\"software\"") != NULL);
+    free(sub_buf);
+
+    CHECK(openbof_editor_select_subsystem(host, "unknown_kind", "null") == OPENBOF_EDITOR_STATUS_NOT_FOUND);
+    CHECK(openbof_editor_select_subsystem(host, "renderer", "unsupported_backend") ==
+          OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_select_subsystem(host, "renderer", "") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_select_subsystem(host, "renderer", "sdl_gpu") == OPENBOF_EDITOR_STATUS_OK);
+
+    CHECK(openbof_editor_list_subsystems(host, NULL, 0U, &sub_needed) == OPENBOF_EDITOR_STATUS_OK);
+    sub_buf = (char*)malloc(sub_needed);
+    CHECK(sub_buf != NULL);
+    CHECK(openbof_editor_list_subsystems(host, sub_buf, sub_needed, &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(sub_buf, "\"active\":\"sdl_gpu\"") != NULL);
+    free(sub_buf);
+
+    size_t log_needed = 0U;
+    CHECK(openbof_editor_drain_logs(host, NULL, 0U, &log_needed) == OPENBOF_EDITOR_STATUS_OK);
+    char* log_buf = (char*)malloc(log_needed);
+    CHECK(log_buf != NULL);
+    CHECK(openbof_editor_drain_logs(host, log_buf, log_needed, &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(log_buf, "battle.hit") != NULL);
+    CHECK(strstr(log_buf, "sdl_gpu") != NULL);
+    free(log_buf);
+
+    openbof_editor_destroy(host);
+    return 0;
+}
+
 int main(void) {
     if (test_abi_and_invalid_args() != 0 || test_fsm_entities_and_logs_without_module() != 0 ||
-        test_dynamic_module_render_input_and_reload() != 0) {
+        test_dynamic_module_render_input_and_reload() != 0 || test_live_edit_commands() != 0) {
         return 1;
     }
-    (void)puts("sdk_editor_host_c_test: ABI, FSM, reflection JSON, RGBA render, input, logs, and hot-reload PASSED");
+    (void)puts("sdk_editor_host_c_test: ABI, FSM, reflection JSON, RGBA render, input, logs, hot-reload, and live-edit "
+               "PASSED");
     return 0;
 }

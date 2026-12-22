@@ -60,7 +60,8 @@ typedef enum openbof_editor_status { /* NOLINT(performance-enum-size) -- C11 ABI
                                      OPENBOF_EDITOR_STATUS_BUFFER_TOO_SMALL = 3,
                                      OPENBOF_EDITOR_STATUS_INVALID_TRANSITION = 4,
                                      OPENBOF_EDITOR_STATUS_LOAD_FAILED = 5,
-                                     OPENBOF_EDITOR_STATUS_INTERNAL_ERROR = 6
+                                     OPENBOF_EDITOR_STATUS_INTERNAL_ERROR = 6,
+                                     OPENBOF_EDITOR_STATUS_NOT_FOUND = 7
 } openbof_editor_status_t;
 
 typedef enum openbof_editor_mode { /* NOLINT(performance-enum-size) -- C11 ABI enum layout */
@@ -229,6 +230,38 @@ OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_poll_metrics(const ope
  */
 OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_drain_logs(openbof_editor_host_t* host, char* out_buf,
                                                                      size_t cap, size_t* out_written);
+
+/*
+ * Additive bidirectional live-edit commands (backward-compatible with ABI v1).
+ * External hosts may resolve these via optional dlsym so older libraries keep loading.
+ */
+
+/** Patch a single named component on a live entity using a JSON object payload. */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_set_component_json(openbof_editor_host_t* host,
+                                                                             uint64_t entity_id,
+                                                                             const char* component_name,
+                                                                             const char* component_json);
+
+/** Invalidate and schedule reload of a single logical asset path (or '*' for all). */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_reload_asset(openbof_editor_host_t* host,
+                                                                       const char* logical_path);
+
+/** Trigger a named haptic/audio/visual feedback cue preview (intensity in [0.0, 1.0]). */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_trigger_feedback_cue(openbof_editor_host_t* host,
+                                                                               const char* cue_name, float intensity,
+                                                                               uint32_t duration_ms);
+
+/**
+ * Write JSON array of available subsystems and active backends into out_buf.
+ * Supports query-size semantics with out_buf == NULL and cap == 0.
+ */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_list_subsystems(const openbof_editor_host_t* host,
+                                                                          char* out_buf, size_t cap,
+                                                                          size_t* out_written);
+
+/** Select an active backend by name for a registered subsystem kind. */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_select_subsystem(openbof_editor_host_t* host,
+                                                                           const char* kind, const char* backend_name);
 
 #ifdef __cplusplus
 }

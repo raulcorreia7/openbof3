@@ -15,6 +15,7 @@ using namespace core;
 using core::literals::operator""_id;
 using openbof::editor_detail::format_single_entity_json;
 using openbof::editor_detail::guard;
+using openbof::editor_detail::json_escape;
 using openbof::editor_detail::live_entity_count;
 using openbof::editor_detail::write_string_out;
 using sim::FieldDesc;
@@ -30,34 +31,6 @@ namespace {
 
 constexpr StrView kTransformName = "Transform";
 constexpr StrID kTransformId = "Transform"_id;
-
-[[nodiscard]] Str json_escape(StrView s) {
-    Str out;
-    out.reserve(s.size());
-    for (const char c : s) {
-        switch (c) {
-        case '"':
-            out += "\\\"";
-            break;
-        case '\\':
-            out += "\\\\";
-            break;
-        case '\n':
-            out += "\\n";
-            break;
-        case '\r':
-            out += "\\r";
-            break;
-        case '\t':
-            out += "\\t";
-            break;
-        default:
-            out.push_back(c);
-            break;
-        }
-    }
-    return out;
-}
 
 [[nodiscard]] std::vector<entt::entity> sorted_live_entities(const SimWorld& world) {
     std::vector<entt::entity> out;
@@ -181,6 +154,34 @@ struct StagedDynamicEdit {
 
 namespace openbof::editor_detail {
 
+Str json_escape(StrView text) {
+    Str out;
+    out.reserve(text.size());
+    for (const char c : text) {
+        switch (c) {
+        case '"':
+            out += "\\\"";
+            break;
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        default:
+            out.push_back(c);
+            break;
+        }
+    }
+    return out;
+}
+
 SchemaDesc make_transform_schema() {
     SchemaDesc schema{};
     schema.type_id = kTransformId;
@@ -223,6 +224,35 @@ Str format_single_entity_json(const SimWorld& world, entt::entity e, const Schem
     }
     oss << "}}";
     return oss.str();
+}
+
+openbof_editor_status_t apply_component_json(SimWorld& world, const SchemaDesc& transform_schema, u64 entity_id,
+                                             StrView component_name, StrView component_json) {
+    const auto e = static_cast<entt::entity>(entity_id);
+    if (!world.registry().valid(e)) return OPENBOF_EDITOR_STATUS_NOT_FOUND;
+    if (component_name.empty() || component_json.empty()) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+
+    const simdjson::padded_string padded{component_json};
+    simdjson::dom::parser parser;
+    simdjson::dom::element root;
+    if (parser.parse(padded).get(root) != simdjson::SUCCESS || !root.is_object()) {
+        return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+    }
+
+    bool has_tx = false;
+    Transform staged_tx{};
+    std::vector<StagedDynamicEdit> staged_dyn;
+    const Str minified = simdjson::minify(root);
+    if (!stage_component_edit(world, e, transform_schema, component_name, minified, has_tx, staged_tx, staged_dyn)) {
+        return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+    }
+    if (has_tx) {
+        world.registry().emplace_or_replace<Transform>(e, staged_tx);
+    }
+    for (const auto& edit : staged_dyn) {
+        (void)world.dynamic_storage().emplace(edit.type_id, e, std::span<const std::byte>{edit.bytes});
+    }
+    return OPENBOF_EDITOR_STATUS_OK;
 }
 
 } // namespace openbof::editor_detail

@@ -86,6 +86,7 @@ if(TARGET engine_client)
 		src/editor_host/raster.cpp
 		src/editor_host/entity_json.cpp
 		src/editor_host/console.cpp
+		src/editor_host/live_edit.cpp
 	)
 	add_library(openbof::editor_host ALIAS openbof_editor_host)
 
