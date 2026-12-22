@@ -22,9 +22,9 @@ inline constexpr i32 kHookTextShared = 1;
 
 // Decoded result of looking up a shared message entry inside the resource table.
 struct SharedMessageEntry {
-    u8* text;
-    u32 group;
-    u32 index;
+    u8* text = nullptr;
+    u32 group = 0;
+    u32 index = 0;
 };
 
 // Clears the first eight 32-bit words (32 bytes) of the shared UI text format buffer.

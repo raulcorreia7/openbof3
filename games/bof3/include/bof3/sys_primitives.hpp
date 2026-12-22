@@ -24,10 +24,10 @@ inline constexpr u32 kTextNameMaxLength = 12u;
 
 // Panel sort row matching PSX decomp layout (12 bytes on 32-bit, 24 bytes on LP64).
 struct PanelSortItem {
-    u8* primitive;
-    u16 z;
-    u16 tagged_z;
-    u8* work;
+    u8* primitive = nullptr;
+    u16 z = 0;
+    u16 tagged_z = 0;
+    u8* work = nullptr;
 };
 
 static_assert(sizeof(PanelSortItem) == (sizeof(void*) == 4 ? 12 : 24));
