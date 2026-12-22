@@ -60,6 +60,8 @@ add_library(bof3_slice STATIC
 	src/systems/party.cpp
 	src/systems/inventory.cpp
 	src/systems/battle.cpp
+	src/systems/battle_phases.cpp
+	src/systems/battle_rules.cpp
 	src/systems/ui_contracts.cpp
 	src/systems/area_registry.cpp
 )

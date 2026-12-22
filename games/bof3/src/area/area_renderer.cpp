@@ -10,6 +10,16 @@ namespace {
 
 using namespace area_render_detail;
 
+constexpr f64 kDefaultAnimFrameRateHz = 30.0;
+constexpr f64 kAnimStepEpsilon = 1e-6;
+constexpr u8 kTileBlendSemiMask = 1u;
+constexpr u8 kTileBlendAbrShift = 1u;
+constexpr u8 kTileBlendAbrMask = 3u;
+constexpr f32 kAtlasUvInsetPx = 0.01f;
+constexpr u32 kOpaqueTerrainLayer = 1u;
+constexpr u32 kSemiTerrainLayer = 3u;
+constexpr usize kTrianglesPerQuad = 2u;
+
 [[nodiscard]] bool animation_gate_open(const TileAnimation& anim, const FieldStory& story) noexcept {
     switch (anim.gate_kind) {
     case TileAnimGate::Always:
@@ -24,8 +34,8 @@ using namespace area_render_detail;
 
 [[nodiscard]] u32 resolve_anim_slot(const TileAnimation& anim, f64 sim_seconds) noexcept {
     if (anim.period == 0u || anim.frames.empty()) return anim.slot;
-    const f64 rate = anim.frame_rate_hz > 0.0f ? static_cast<f64>(anim.frame_rate_hz) : 30.0;
-    const auto step = static_cast<u64>(std::floor(std::max(0.0, sim_seconds) * rate + 1e-6)) % anim.period;
+    const f64 rate = anim.frame_rate_hz > 0.0f ? static_cast<f64>(anim.frame_rate_hz) : kDefaultAnimFrameRateHz;
+    const auto step = static_cast<u64>(std::floor(std::max(0.0, sim_seconds) * rate + kAnimStepEpsilon)) % anim.period;
     for (const auto& [last_step, target_slot] : anim.frames) {
         if (step <= last_step) return target_slot;
     }
@@ -99,19 +109,19 @@ void emit_terrain_quad(TerrainContext& ctx, const std::array<Vec3, 4>& verts, u3
     u8 abr = default_abr;
     if (slot < ctx.area.tile_blend.size()) {
         const u8 tb = ctx.area.tile_blend[slot];
-        semi = (tb & 1u) != 0u;
-        abr = static_cast<u8>((tb >> 1u) & 3u);
+        semi = (tb & kTileBlendSemiMask) != 0u;
+        abr = static_cast<u8>((tb >> kTileBlendAbrShift) & kTileBlendAbrMask);
     }
     const u32 col = slot % ctx.atlas_cols;
     const u32 row = slot / ctx.atlas_cols;
-    const f32 u0 = static_cast<f32>(col * kTilePixels) + 0.01f;
-    const f32 v0 = static_cast<f32>(row * kTilePixels) + 0.01f;
-    const f32 u1 = static_cast<f32>((col + 1u) * kTilePixels) - 0.01f;
-    const f32 v1 = static_cast<f32>((row + 1u) * kTilePixels) - 0.01f;
+    const f32 u0 = static_cast<f32>(col * kTilePixels) + kAtlasUvInsetPx;
+    const f32 v0 = static_cast<f32>(row * kTilePixels) + kAtlasUvInsetPx;
+    const f32 u1 = static_cast<f32>((col + 1u) * kTilePixels) - kAtlasUvInsetPx;
+    const f32 v1 = static_cast<f32>((row + 1u) * kTilePixels) - kAtlasUvInsetPx;
     const std::array<Vec2, 4> uvs{Vec2{u0, v0}, Vec2{u1, v0}, Vec2{u0, v1}, Vec2{u1, v1}};
     constexpr Vec4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
-    emit_quad_triangles(ctx.frame, ctx.semi_quads, pq, uvs, kWhite, semi ? 3u : 1u, ctx.atlas_tex,
-                        blend_from_abr(semi, abr), semi);
+    emit_quad_triangles(ctx.frame, ctx.semi_quads, pq, uvs, kWhite, semi ? kSemiTerrainLayer : kOpaqueTerrainLayer,
+                        ctx.atlas_tex, blend_from_abr(semi, abr), semi);
     ++ctx.emitted_quads;
 }
 
@@ -137,7 +147,7 @@ void flush_semi_quads(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi
     if (semi_quads.empty()) return;
     std::ranges::stable_sort(semi_quads,
                              [](const SemiQuad& a, const SemiQuad& b) { return a.mean_cam_z > b.mean_cam_z; });
-    frame.triangles.reserve(frame.triangles.size() + semi_quads.size() * 2u);
+    frame.triangles.reserve(frame.triangles.size() + semi_quads.size() * kTrianglesPerQuad);
     for (const auto& sq : semi_quads) {
         frame.triangles.push_back(sq.t0);
         frame.triangles.push_back(sq.t1);

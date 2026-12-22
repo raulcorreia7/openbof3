@@ -11,10 +11,26 @@ namespace bof3::retail {
 namespace {
 
 using namespace wire;
-constexpr u32 magic = 0x56414270; // pBAV
-constexpr usize tone_offset = 32 + 128 * 16;
+constexpr u32 kVabMagic = 0x56414270u; // pBAV
+constexpr u32 kVabVersion = 7u;
+constexpr usize kVabHeaderPrefixBytes = 32u;
+constexpr usize kVabProgramCount = 128u;
+constexpr usize kVabProgramBytes = 16u;
+constexpr usize kVabTonesPerProgram = 16u;
+constexpr usize kVabToneBytes = 32u;
+constexpr usize kVabSampleTableEntries = 256u;
+constexpr usize kVabSampleTableBytes = kVabSampleTableEntries * sizeof(u16);
+constexpr usize kVabToneTableOffset = kVabHeaderPrefixBytes + kVabProgramCount * kVabProgramBytes;
+constexpr usize kVabToneBlockBytes = kVabTonesPerProgram * kVabToneBytes;
+constexpr usize kVabSampleSizeScale = 8u;
+constexpr usize kVabAdpcmFrameBytes = 16u;
+constexpr u8 kVabMaxAdpcmFilter = 4u;
+constexpr u8 kVabMaxAdpcmShift = 12u;
+constexpr u8 kVabMaxAdpcmFlags = 7u;
+constexpr u8 kVabFilterShiftMask = 0x0Fu;
+constexpr u32 kVabFilterShiftBits = 4u;
 constexpr usize header_size(usize programs) {
-    return tone_offset + programs * 512 + 512;
+    return kVabToneTableOffset + programs * kVabToneBlockBytes + kVabSampleTableBytes;
 }
 
 void check(bool valid) {
@@ -27,7 +43,7 @@ usize validate(const VabHeader& header) {
     for (usize i = 0; i < header.programs.size(); ++i) {
         auto count = header.programs[i].tones;
         if (!count) continue;
-        check(block < header.blocks.size() && count <= 16);
+        check(block < header.blocks.size() && count <= kVabTonesPerProgram);
         for (u32 j = 0; j < count; ++j) check(header.blocks[block][j].program == i);
         tones += count;
         ++block;
@@ -37,7 +53,7 @@ usize validate(const VabHeader& header) {
     usize size = 0;
     for (u32 i = 1; i <= header.sample_count; ++i) {
         check(header.sample_sizes[i] % 2 == 0);
-        size += header.sample_sizes[i] * 8;
+        size += header.sample_sizes[i] * kVabSampleSizeScale;
     }
     check(header_size(block) + size == header.bank_bytes);
     return size;
@@ -45,7 +61,8 @@ usize validate(const VabHeader& header) {
 
 void validate(const VabBody& body) {
     for (const auto& frame : body.frames)
-        check((frame.filter_shift >> 4) <= 4 && (frame.filter_shift & 15) <= 12 && frame.flags <= 7);
+        check((frame.filter_shift >> kVabFilterShiftBits) <= kVabMaxAdpcmFilter &&
+              (frame.filter_shift & kVabFilterShiftMask) <= kVabMaxAdpcmShift && frame.flags <= kVabMaxAdpcmFlags);
 }
 
 template <usize N> std::array<std::byte, N> field(Bytes bytes, usize offset) {
@@ -57,27 +74,27 @@ template <usize N> std::array<std::byte, N> field(Bytes bytes, usize offset) {
 } // namespace
 
 VabHeader parse_vab_header(Bytes bytes) {
-    check(read32(bytes, 0) == magic && read32(bytes, 4) == 7);
+    check(read32(bytes, 0) == kVabMagic && read32(bytes, 4) == kVabVersion);
     auto count = read16(bytes, 18);
-    check(count <= 128 && bytes.size() == header_size(count));
-    std::array<VabProgram, 128> programs;
-    usize at = 32;
+    check(count <= kVabProgramCount && bytes.size() == header_size(count));
+    std::array<VabProgram, kVabProgramCount> programs;
+    usize at = kVabHeaderPrefixBytes;
     for (auto& program : programs) {
         program = {octet(bytes, at),     octet(bytes, at + 1), octet(bytes, at + 2),
                    octet(bytes, at + 3), octet(bytes, at + 4), field<11>(bytes, at + 5)};
-        at += 16;
+        at += kVabProgramBytes;
     }
-    std::vector<std::array<VabTone, 16>> blocks(count);
+    std::vector<std::array<VabTone, kVabTonesPerProgram>> blocks(count);
     for (auto& block : blocks) {
         for (auto& tone : block) {
-            auto b = bytes.subspan(at, 32);
+            auto b = bytes.subspan(at, kVabToneBytes);
             tone = {octet(b, 0),   octet(b, 1),   octet(b, 2),   octet(b, 3),    octet(b, 4),
                     octet(b, 5),   octet(b, 6),   octet(b, 7),   field<8>(b, 8), read16(b, 16),
                     read16(b, 18), read16(b, 20), read16(b, 22), field<8>(b, 24)};
-            at += 32;
+            at += kVabToneBytes;
         }
     }
-    std::array<u16, 256> sizes;
+    std::array<u16, kVabSampleTableEntries> sizes;
     for (auto& size : sizes) {
         size = read16(bytes, at);
         at += 2;
@@ -101,7 +118,7 @@ Buffer encode_vab_header(const VabHeader& header) {
     validate(header);
     Buffer out;
     out.reserve(header_size(header.blocks.size()));
-    for (auto word : {magic, 7u, header.id, header.bank_bytes}) put32(out, word);
+    for (auto word : {kVabMagic, kVabVersion, header.id, header.bank_bytes}) put32(out, word);
     put16(out, header.reserved);
     put16(out, static_cast<u16>(header.blocks.size()));
     put16(out, header.tone_count);
@@ -127,9 +144,9 @@ Buffer encode_vab_header(const VabHeader& header) {
 }
 
 VabBody parse_vab_body(Bytes bytes) {
-    static_assert(sizeof(AdpcmFrame) == 16);
-    check(bytes.size() % 16 == 0);
-    std::vector<AdpcmFrame> frames(bytes.size() / 16);
+    static_assert(sizeof(AdpcmFrame) == kVabAdpcmFrameBytes);
+    check(bytes.size() % kVabAdpcmFrameBytes == 0);
+    std::vector<AdpcmFrame> frames(bytes.size() / kVabAdpcmFrameBytes);
     if (!bytes.empty()) std::memcpy(frames.data(), bytes.data(), bytes.size());
     VabBody body{std::move(frames)};
     validate(body);

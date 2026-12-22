@@ -11,8 +11,10 @@
 #include <string_view>
 #include <vector>
 
-#ifndef OPENBOF_GOLDEN_DIR_ENV
-  #define OPENBOF_GOLDEN_DIR_ENV "OPENBOF_GOLDEN_DIR"
+#ifdef OPENBOF_GOLDEN_DIR_ENV
+constexpr const char* kConfiguredGoldenDirEnv = OPENBOF_GOLDEN_DIR_ENV;
+#else
+constexpr const char* kConfiguredGoldenDirEnv = "OPENBOF_GOLDEN_DIR";
 #endif
 
 namespace {
@@ -23,7 +25,7 @@ const char* golden_dir() noexcept {
     if (const char* preferred = std::getenv("OPENBOF_GOLDEN_DIR"); preferred && *preferred) {
         return preferred;
     }
-    if (const char* configured = std::getenv(OPENBOF_GOLDEN_DIR_ENV); configured && *configured) {
+    if (const char* configured = std::getenv(kConfiguredGoldenDirEnv); configured && *configured) {
         return configured;
     }
     return nullptr;
