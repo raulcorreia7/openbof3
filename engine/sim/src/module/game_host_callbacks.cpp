@@ -71,6 +71,24 @@ bool GameHost::cb_register_system(void* host_ptr, u8 phase_raw, u64 system_id_ra
     return true;
 }
 
+bool GameHost::cb_register_module_system(void* host_ptr, u8 phase_raw, cstr system_id, EngineSimSystemFn fn,
+                                         void* user_data, i32 priority) {
+    if (host_ptr == nullptr || system_id == nullptr || system_id[0] == '\0' || fn == nullptr ||
+        phase_raw >= static_cast<u8>(SimPhase::Count)) {
+        return false;
+    }
+    auto& self = *static_cast<GameHost*>(host_ptr);
+    const StrId sys_id{StrView{system_id}};
+    const auto phase = static_cast<SimPhase>(phase_raw);
+
+    const bool registered = self.world_.scheduler().try_register_system(
+        phase, sys_id, [fn, user_data](entt::registry&, f64 dt) { fn(dt, user_data); }, priority);
+    if (!registered) return false;
+
+    self.registered_systems_.push_back(sys_id);
+    return true;
+}
+
 void GameHost::cb_track_connection(void* host_ptr, void* scoped_conn_ptr) {
     if (host_ptr == nullptr || scoped_conn_ptr == nullptr) return;
     auto& self = *static_cast<GameHost*>(host_ptr);

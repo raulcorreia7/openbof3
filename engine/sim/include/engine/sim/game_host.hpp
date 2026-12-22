@@ -150,6 +150,9 @@ private:
     static void* cb_instance_storage(void* host, usize size, usize alignment) noexcept;
     static bool cb_read_input(void* host, EngineGameInput* out) noexcept;
     static bool cb_draw_2d(void* host, const EngineDrawList* frame) noexcept;
+    static bool cb_register_module_system(void* host_ptr, u8 phase_raw, cstr system_id, EngineSimSystemFn fn,
+                                          void* user_data, i32 priority);
+    static bool cb_submit_hud(void* host, const EngineFrameHud* hud) noexcept;
 
     void on_pod_boundary_event(const PodBoundaryEvent& ev);
 

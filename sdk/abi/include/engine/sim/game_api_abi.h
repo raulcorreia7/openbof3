@@ -54,6 +54,19 @@ extern "C" {
 #define ENGINE_SERVICE_CAP_INSTANCE_STORAGE (1u << 4u)
 #define ENGINE_SERVICE_CAP_INPUT (1u << 5u)
 #define ENGINE_SERVICE_CAP_DRAW_2D (1u << 6u)
+#define ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION (1u << 7u)
+#define ENGINE_SERVICE_CAP_FRAME_HUD (1u << 8u)
+
+/* Simulation phases for EngineServices::register_system (matching engine::sim::SimPhase). */
+#define ENGINE_SIM_PHASE_PRE_SIM 0u
+#define ENGINE_SIM_PHASE_INPUT 1u
+#define ENGINE_SIM_PHASE_SIM 2u
+#define ENGINE_SIM_PHASE_RULES 3u
+#define ENGINE_SIM_PHASE_PHYSICS 4u
+#define ENGINE_SIM_PHASE_POST_SIM 5u
+#define ENGINE_SIM_PHASE_RENDER_PREP 6u
+
+typedef void (*EngineSimSystemFn)(double dt, void* user_data);
 
 /* Logical controls after host remapping. */
 #define ENGINE_INPUT_NONE (0u)
@@ -101,6 +114,42 @@ typedef struct EngineDrawList {
     const EngineQuad* quads;
     size_t quad_count;
 } EngineDrawList;
+
+typedef struct EnginePoint2D {
+    float x, y;
+} EnginePoint2D;
+
+typedef struct EngineTriangle2D {
+    EnginePoint2D a, b, c;
+    EngineColor color;
+    uint32_t layer;
+} EngineTriangle2D;
+
+typedef struct EngineLabel2D {
+    float x, y, height;
+    const char* text;
+    EngineColor color;
+    uint32_t layer;
+} EngineLabel2D;
+
+typedef struct EngineCounter {
+    const char* name;
+    size_t value;
+} EngineCounter;
+
+/* Optional HUD overlay, triangles, and host telemetry submitted after draw_2d. */
+typedef struct EngineFrameHud {
+    const EngineTriangle2D* triangles;
+    size_t triangle_count;
+    const EngineLabel2D* labels;
+    size_t label_count;
+    const char* active_mode;
+    const char* status_banner;
+    const char* location;
+    float pos_x, pos_y, pos_z;
+    const EngineCounter* counters;
+    size_t counter_count;
+} EngineFrameHud;
 
 /* GameModuleApi capability flags. */
 #define ENGINE_GAME_MODULE_FLAG_NONE 0u
@@ -175,6 +224,13 @@ typedef struct EngineServices {
     /* Submit from on_tick or on_render_extract after activation. The host
      * copies the complete frame. Failure preserves the previous frame. */
     bool (*draw_2d)(void* host, const EngineDrawList* frame);
+    /* Optional tail: flat C system registration into the host PhaseScheduler.
+     * Systems registered here are automatically removed before module unload. */
+    bool (*register_system)(void* host, uint8_t phase, const char* system_id, EngineSimSystemFn fn, void* user_data,
+                            int32_t priority);
+    /* Optional tail: submit triangles, HUD labels, and telemetry counters after draw_2d.
+     * The host copies all arrays and strings; failure preserves previous HUD data. */
+    bool (*submit_hud)(void* host, const EngineFrameHud* hud);
 } EngineServices;
 
 /* Versioned game-to-engine module contract with explicit state schema versioning and handover. */
@@ -246,6 +302,18 @@ static inline bool engine_supports_play(const EngineServices* services) {
            services->struct_size >= offsetof(EngineServices, draw_2d) + sizeof(services->draw_2d) &&
            (services->capability_flags & required) == required && services->instance_storage && services->read_input &&
            services->draw_2d;
+}
+
+static inline bool engine_supports_system_registration(const EngineServices* services) {
+    return engine_validate_services_abi(services) &&
+           services->struct_size >= offsetof(EngineServices, register_system) + sizeof(services->register_system) &&
+           (services->capability_flags & ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION) != 0u && services->register_system;
+}
+
+static inline bool engine_supports_frame_hud(const EngineServices* services) {
+    return engine_validate_services_abi(services) &&
+           services->struct_size >= offsetof(EngineServices, submit_hud) + sizeof(services->submit_hud) &&
+           (services->capability_flags & ENGINE_SERVICE_CAP_FRAME_HUD) != 0u && services->submit_hud;
 }
 
 static inline bool engine_validate_game_module_abi(const GameModuleApi* module_api) {

@@ -659,6 +659,23 @@ TEST_CASE("engine_contract: play_services_prefix_compatibility_and_tail_probes")
     short_tail.struct_size = static_cast<u32>(offsetof(EngineServices, draw_2d));
     CHECK(engine_validate_services_abi(&short_tail));
     CHECK_FALSE(engine_supports_play(&short_tail));
+    CHECK(engine_supports_system_registration(&host_svc));
+    CHECK(engine_supports_frame_hud(&host_svc));
+    CHECK_FALSE(engine_supports_system_registration(&short_tail));
+    CHECK_FALSE(engine_supports_frame_hud(&short_tail));
+    CHECK_FALSE(engine_supports_system_registration(nullptr));
+    CHECK_FALSE(engine_supports_frame_hud(nullptr));
+
+    EngineServices no_sys = host_svc;
+    no_sys.struct_size = static_cast<u32>(offsetof(EngineServices, register_system));
+    CHECK(engine_supports_play(&no_sys));
+    CHECK_FALSE(engine_supports_system_registration(&no_sys));
+    CHECK_FALSE(engine_supports_frame_hud(&no_sys));
+
+    EngineServices no_hud = host_svc;
+    no_hud.struct_size = static_cast<u32>(offsetof(EngineServices, submit_hud));
+    CHECK(engine_supports_system_registration(&no_hud));
+    CHECK_FALSE(engine_supports_frame_hud(&no_hud));
 
     const u32 caps[] = {ENGINE_SERVICE_CAP_INSTANCE_STORAGE, ENGINE_SERVICE_CAP_INPUT, ENGINE_SERVICE_CAP_DRAW_2D};
     for (const u32 cap : caps) {

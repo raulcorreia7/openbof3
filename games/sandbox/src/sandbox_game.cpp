@@ -1,51 +1,28 @@
-#include <openbof3/sdk/ecs.hpp>
-#include <openbof3/sdk/game_api.hpp>
-#include <openbof3/sdk/host_bridge.hpp>
+#define OPENBOF3_IMPLEMENT_GAME_MODULE
+#include <openbof3/sdk/game_api.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <string>
-
-namespace sandbox_game {
-
-using engine::f32;
-using engine::u32;
-
-constexpr u32 kRolePlayer = 0u;
-
-struct RoverMotion {
-    f32 x = 0.0f;
-    f32 z = 0.0f;
-    f32 vx = 0.0f;
-    f32 vz = 0.0f;
-    u32 steps = 0;
-    u32 role = kRolePlayer;
-    u32 state = 0;
-    u32 resets = 0;
-};
-
-static_assert(std::is_trivially_copyable_v<RoverMotion>);
-
-} // namespace sandbox_game
+#include <cstdio>
+#include <cstring>
+#include <new>
+#include <type_traits>
 
 namespace {
 
-using namespace engine::types;
-using namespace engine::core::literals;
-using namespace engine::sim;
-using engine::core::Str;
-using engine::core::StrId;
-using engine::sim::FieldDesc;
-using engine::sim::FieldKind;
-using engine::sim::SchemaDesc;
-using engine::sim::SimPhase;
-using sandbox_game::kRolePlayer;
-using sandbox_game::RoverMotion;
+using f32 = float;
+using f64 = double;
+using u32 = decltype(GameModuleApi::struct_size);
+using usize = decltype(EngineDrawList::quad_count);
 
+constexpr u32 kStateSchemaVersion = 1u;
+constexpr u32 kStateMagic = 0x524F5631u; // "ROV1"
+constexpr u32 kRolePlayer = 0u;
 constexpr u32 kRoleBeacon = 1u;
 constexpr u32 kBeaconCount = 6u;
+constexpr usize kBodyCount = 1u + kBeaconCount;
+
 constexpr f32 kFieldWidth = 100.0f;
 constexpr f32 kFieldDepth = 70.0f;
 constexpr f32 kDriveSpeed = 26.0f;
@@ -53,27 +30,82 @@ constexpr f32 kSpawnX = 12.0f;
 constexpr f32 kSpawnZ = 35.0f;
 constexpr f32 kCollectRadius = 5.0f;
 
-constexpr f32 kBeaconX[kBeaconCount] = {38.0f, 80.0f, 88.0f, 60.0f, 22.0f, 48.0f};
-constexpr f32 kBeaconZ[kBeaconCount] = {14.0f, 18.0f, 50.0f, 58.0f, 56.0f, 34.0f};
+constexpr std::array<f32, kBeaconCount> kBeaconX{38.0f, 80.0f, 88.0f, 60.0f, 22.0f, 48.0f};
+constexpr std::array<f32, kBeaconCount> kBeaconZ{14.0f, 18.0f, 50.0f, 58.0f, 56.0f, 34.0f};
 
-RoverMotion* find_player(const auto& view) {
-    for (auto entity : view) {
-        auto& motion = view.template get<RoverMotion>(entity);
+struct RoverMotion {
+    f32 x = 0.0f;
+    f32 z = 0.0f;
+    f32 vx = 0.0f;
+    f32 vz = 0.0f;
+    u32 steps = 0u;
+    u32 role = kRolePlayer;
+    u32 state = 0u;
+    u32 resets = 0u;
+};
+
+struct SandboxSnapshot {
+    u32 magic = kStateMagic;
+    u32 body_count = static_cast<u32>(kBodyCount);
+    std::array<RoverMotion, kBodyCount> bodies{};
+};
+
+struct SandboxState {
+    const EngineServices* services = nullptr;
+    bool system_registered = false;
+    std::array<RoverMotion, kBodyCount> bodies{};
+};
+
+static_assert(std::is_trivially_copyable_v<RoverMotion>);
+static_assert(std::is_trivially_copyable_v<SandboxSnapshot>);
+
+SandboxState* get_state(const EngineServices* services) {
+    if (!engine_supports_play(services)) return nullptr;
+    return static_cast<SandboxState*>(
+        services->instance_storage(services->host, sizeof(SandboxState), alignof(SandboxState)));
+}
+
+RoverMotion* find_player(std::array<RoverMotion, kBodyCount>& bodies) {
+    for (auto& motion : bodies) {
         if (motion.role == kRolePlayer) return &motion;
     }
     return nullptr;
 }
 
-void rover_step(void* reg_ptr, f64 dt, void*) {
-    auto& reg = *static_cast<entt::registry*>(reg_ptr);
-    auto view = reg.view<RoverMotion>();
-    auto* player = find_player(view);
+const RoverMotion* find_player(const std::array<RoverMotion, kBodyCount>& bodies) {
+    for (const auto& motion : bodies) {
+        if (motion.role == kRolePlayer) return &motion;
+    }
+    return nullptr;
+}
+
+void init_bodies(std::array<RoverMotion, kBodyCount>& bodies) {
+    bodies = {};
+    RoverMotion player{};
+    player.x = kSpawnX;
+    player.z = kSpawnZ;
+    player.role = kRolePlayer;
+    bodies[0] = player;
+
+    for (u32 i = 0u; i < kBeaconCount; ++i) {
+        RoverMotion beacon{};
+        beacon.x = kBeaconX[i];
+        beacon.z = kBeaconZ[i];
+        beacon.role = kRoleBeacon;
+        beacon.state = 1u;
+        bodies[1u + i] = beacon;
+    }
+}
+
+void rover_step(SandboxState& state, f64 dt) {
+    auto* player = find_player(state.bodies);
     if (!player) return;
 
-    const HostBridge* bridge = reg.ctx().find<HostBridge>();
-    InputSnapshot input{};
-    if (bridge) input = bridge->input;
-    const bool reset = (input.pressed_mask & HostInputConfirm) != 0u;
+    EngineGameInput input{};
+    if (state.services && state.services->read_input) {
+        (void)state.services->read_input(state.services->host, &input);
+    }
+    const bool reset = (input.pressed_mask & ENGINE_INPUT_CONFIRM) != 0u;
 
     if (reset) {
         player->x = kSpawnX;
@@ -84,10 +116,10 @@ void rover_step(void* reg_ptr, f64 dt, void*) {
     } else {
         f32 dx = 0.0f;
         f32 dz = 0.0f;
-        if (input.held_mask & HostInputLeft) dx -= 1.0f;
-        if (input.held_mask & HostInputRight) dx += 1.0f;
-        if (input.held_mask & HostInputUp) dz -= 1.0f;
-        if (input.held_mask & HostInputDown) dz += 1.0f;
+        if (input.held_mask & ENGINE_INPUT_LEFT) dx -= 1.0f;
+        if (input.held_mask & ENGINE_INPUT_RIGHT) dx += 1.0f;
+        if (input.held_mask & ENGINE_INPUT_UP) dz -= 1.0f;
+        if (input.held_mask & ENGINE_INPUT_DOWN) dz += 1.0f;
         dx += input.move_x;
         dz += input.move_y;
         const f32 length = std::hypot(dx, dz);
@@ -104,8 +136,7 @@ void rover_step(void* reg_ptr, f64 dt, void*) {
 
     constexpr f32 kCollectSq = kCollectRadius * kCollectRadius;
     u32 collected = 0u;
-    for (auto entity : view) {
-        auto& beacon = view.get<RoverMotion>(entity);
+    for (auto& beacon : state.bodies) {
         if (beacon.role != kRoleBeacon) continue;
         if (reset) {
             beacon.state = 1u;
@@ -120,8 +151,15 @@ void rover_step(void* reg_ptr, f64 dt, void*) {
     ++player->steps;
 }
 
-void render_rover(HostBridge& bridge, entt::registry& reg) {
-    auto& frame = bridge.frame;
+void rover_step_cb(f64 dt, void* user_data) {
+    if (!user_data) return;
+    rover_step(*static_cast<SandboxState*>(user_data), dt);
+}
+
+void render_rover(const EngineServices* services, const SandboxState& state) {
+    EngineGameInput input{};
+    if (!services->read_input(services->host, &input) || !input.width || !input.height) return;
+
     constexpr f32 field_x = 0.05f;
     constexpr f32 field_y = 266.0f / 1800.0f;
     constexpr f32 field_w = 0.90f;
@@ -130,49 +168,44 @@ void render_rover(HostBridge& bridge, entt::registry& reg) {
     const auto to_x = [&](f32 x) { return field_x + (x / kFieldWidth) * field_w; };
     const auto to_y = [&](f32 z) { return field_y + (z / kFieldDepth) * field_h; };
 
-    frame.clear_color = Vec4{0.035f, 0.055f, 0.075f, 1.0f};
-    frame.quads.clear();
-    frame.triangles.clear();
-    frame.labels.clear();
-    frame.images.clear();
-    frame.audio_triggers.clear();
-    frame.counters.clear();
-    frame.quads.reserve(96u);
-    frame.triangles.reserve(2u);
-    frame.labels.reserve(5u);
-    frame.counters.reserve(4u);
-
-    const auto add_quad = [&](f32 x, f32 y, f32 w, f32 h, Vec4 color, u32 layer) {
-        frame.quads.push_back(RenderQuad2D{x, y, w, h, color, 0.0f, layer, BlendMode::Alpha});
+    std::array<EngineQuad, 96u> quads{};
+    usize quad_count = 0u;
+    const auto add_quad = [&](f32 x, f32 y, f32 w, f32 h, EngineColor color, u32 layer) {
+        if (quad_count >= quads.size()) return;
+        quads[quad_count++] = EngineQuad{x, y, w, h, color, layer};
     };
 
-    add_quad(field_x - 0.014f, field_y - 0.014f, field_w + 0.028f, field_h + 0.028f, Vec4{0.16f, 0.36f, 0.42f, 1.0f},
-             0u);
-    add_quad(field_x, field_y, field_w, field_h, Vec4{0.055f, 0.10f, 0.115f, 1.0f}, 1u);
+    add_quad(field_x - 0.014f, field_y - 0.014f, field_w + 0.028f, field_h + 0.028f,
+             EngineColor{0.16f, 0.36f, 0.42f, 1.0f}, 0u);
+    add_quad(field_x, field_y, field_w, field_h, EngineColor{0.055f, 0.10f, 0.115f, 1.0f}, 1u);
     for (u32 i = 1u; i < 8u; ++i) {
         const f32 t = static_cast<f32>(i) / 8.0f;
-        add_quad(field_x + t * field_w - 0.0008f, field_y, 0.0016f, field_h, Vec4{0.10f, 0.23f, 0.25f, 0.65f}, 2u);
+        add_quad(field_x + t * field_w - 0.0008f, field_y, 0.0016f, field_h, EngineColor{0.10f, 0.23f, 0.25f, 0.65f},
+                 2u);
     }
     for (u32 i = 1u; i < 6u; ++i) {
         const f32 t = static_cast<f32>(i) / 6.0f;
-        add_quad(field_x, field_y + t * field_h - 0.0008f, field_w, 0.0016f, Vec4{0.10f, 0.23f, 0.25f, 0.65f}, 2u);
+        add_quad(field_x, field_y + t * field_h - 0.0008f, field_w, 0.0016f, EngineColor{0.10f, 0.23f, 0.25f, 0.65f},
+                 2u);
     }
 
-    const auto view = reg.view<RoverMotion>();
-    const auto* player = find_player(view);
+    const auto* player = find_player(state.bodies);
     const f32 pulse = 1.0f + 0.12f * std::sin(static_cast<f32>(player ? player->steps : 0u) * 0.12f);
 
-    for (auto entity : view) {
-        const auto& beacon = view.get<RoverMotion>(entity);
+    for (const auto& beacon : state.bodies) {
         if (beacon.role != kRoleBeacon || beacon.state == 0u) continue;
         const f32 cx = to_x(beacon.x);
         const f32 cy = to_y(beacon.z);
         const f32 half = 0.016f * pulse;
-        add_quad(cx - half * 1.5f, cy - half * 1.5f, half * 3.0f, half * 3.0f, Vec4{1.0f, 0.72f, 0.15f, 0.22f}, 3u);
-        add_quad(cx - half, cy - half, half * 2.0f, half * 2.0f, Vec4{1.0f, 0.82f, 0.25f, 1.0f}, 4u);
-        add_quad(cx - half * 0.45f, cy - half * 0.45f, half * 0.9f, half * 0.9f, Vec4{1.0f, 0.98f, 0.82f, 1.0f}, 5u);
+        add_quad(cx - half * 1.5f, cy - half * 1.5f, half * 3.0f, half * 3.0f, EngineColor{1.0f, 0.72f, 0.15f, 0.22f},
+                 3u);
+        add_quad(cx - half, cy - half, half * 2.0f, half * 2.0f, EngineColor{1.0f, 0.82f, 0.25f, 1.0f}, 4u);
+        add_quad(cx - half * 0.45f, cy - half * 0.45f, half * 0.9f, half * 0.9f,
+                 EngineColor{1.0f, 0.98f, 0.82f, 1.0f}, 5u);
     }
 
+    std::array<EngineTriangle2D, 2u> triangles{};
+    usize tri_count = 0u;
     if (player) {
         const f32 cx = to_x(player->x);
         const f32 cy = to_y(player->z);
@@ -180,14 +213,14 @@ void render_rover(HostBridge& bridge, entt::registry& reg) {
         constexpr f32 body_h = 0.020f;
         constexpr f32 wheel_w = 9.0f / 1280.0f;
         constexpr f32 wheel_h = 5.0f / 720.0f;
-        const Vec4 dark{0.03f, 0.04f, 0.05f, 1.0f};
+        const EngineColor dark{0.03f, 0.04f, 0.05f, 1.0f};
         add_quad(cx - body_w * 0.5f - 0.004f, cy - body_h * 0.5f - 0.006f, wheel_w, wheel_h, dark, 6u);
         add_quad(cx + body_w * 0.5f - wheel_w + 0.004f, cy - body_h * 0.5f - 0.006f, wheel_w, wheel_h, dark, 6u);
         add_quad(cx - body_w * 0.5f - 0.004f, cy + body_h * 0.5f - 0.002f, wheel_w, wheel_h, dark, 6u);
         add_quad(cx + body_w * 0.5f - wheel_w + 0.004f, cy + body_h * 0.5f - 0.002f, wheel_w, wheel_h, dark, 6u);
-        add_quad(cx - body_w * 0.5f, cy - body_h * 0.5f, body_w, body_h, Vec4{0.18f, 0.76f, 0.88f, 1.0f}, 7u);
+        add_quad(cx - body_w * 0.5f, cy - body_h * 0.5f, body_w, body_h, EngineColor{0.18f, 0.76f, 0.88f, 1.0f}, 7u);
         add_quad(cx - body_w * 0.18f, cy - body_h * 0.28f, body_w * 0.36f, body_h * 0.38f,
-                 Vec4{0.72f, 0.96f, 1.0f, 1.0f}, 8u);
+                 EngineColor{0.72f, 0.96f, 1.0f, 1.0f}, 8u);
 
         f32 sdx = player->vx / kFieldWidth * field_w;
         f32 sdz = player->vz / kFieldDepth * field_h;
@@ -199,106 +232,158 @@ void render_rover(HostBridge& bridge, entt::registry& reg) {
             sdx /= slen;
             sdz /= slen;
         }
-        RenderTriangle arrow{};
-        arrow.a = Vec2{cx + sdx * 0.030f, cy + sdz * 0.042f};
-        arrow.b = Vec2{cx - sdx * 0.010f - sdz * 0.012f, cy - sdz * 0.014f + sdx * 0.016f};
-        arrow.c = Vec2{cx - sdx * 0.010f + sdz * 0.012f, cy - sdz * 0.014f - sdx * 0.016f};
-        arrow.rgba = Vec4{0.90f, 0.99f, 1.0f, 0.95f};
-        arrow.layer = 9u;
-        frame.triangles.push_back(arrow);
+        triangles[tri_count++] = EngineTriangle2D{
+            EnginePoint2D{cx + sdx * 0.030f, cy + sdz * 0.042f},
+            EnginePoint2D{cx - sdx * 0.010f - sdz * 0.012f, cy - sdz * 0.014f + sdx * 0.016f},
+            EnginePoint2D{cx - sdx * 0.010f + sdz * 0.012f, cy - sdz * 0.014f - sdx * 0.016f},
+            EngineColor{0.90f, 0.99f, 1.0f, 0.95f},
+            9u,
+        };
     }
+
+    const EngineDrawList frame{
+        EngineColor{0.035f, 0.055f, 0.075f, 1.0f},
+        quads.data(),
+        quad_count,
+    };
+    if (!services->draw_2d(services->host, &frame)) return;
+    if (!engine_supports_frame_hud(services)) return;
 
     const u32 collected = player ? player->state : 0u;
     const bool cleared = collected >= kBeaconCount;
-    frame.active_mode = "Sandbox Rover";
-    frame.status_banner = cleared ? "Field clear" : "Exploring";
-    frame.location = "Horizon Field";
-    frame.position = player ? Vec3{player->x, 0.0f, player->z} : Vec3{};
-    frame.media_selection = 0u;
-    frame.stop_media = false;
-    frame.counters.emplace_back("beacons", static_cast<usize>(collected));
-    frame.counters.emplace_back("total_beacons", static_cast<usize>(kBeaconCount));
-    frame.counters.emplace_back("steps", static_cast<usize>(player ? player->steps : 0u));
-    frame.counters.emplace_back("resets", static_cast<usize>(player ? player->resets : 0u));
+    char score_buf[32]{};
+    std::snprintf(score_buf, sizeof(score_buf), "BEACONS %u/%u", collected, kBeaconCount);
 
-    frame.labels.push_back(
-        RenderLabel{0.05f, 0.03f, 0.038f, Str{"HORIZON ROVER"}, Vec4{0.60f, 0.95f, 1.0f, 1.0f}, 10u});
-    const Str score = "BEACONS " + std::to_string(collected) + "/" + std::to_string(kBeaconCount);
-    frame.labels.push_back(RenderLabel{0.74f, 0.03f, 0.032f, score, Vec4{1.0f, 0.86f, 0.38f, 1.0f}, 10u});
-    frame.labels.push_back(RenderLabel{0.05f, 0.93f, 0.024f, Str{"ARROWS / WASD MOVE   CONFIRM RESET"},
-                                       Vec4{0.72f, 0.84f, 0.90f, 0.9f}, 10u});
+    std::array<EngineLabel2D, 4u> labels{};
+    usize label_count = 0u;
+    labels[label_count++] =
+        EngineLabel2D{0.05f, 0.03f, 0.038f, "HORIZON ROVER", EngineColor{0.60f, 0.95f, 1.0f, 1.0f}, 10u};
+    labels[label_count++] =
+        EngineLabel2D{0.74f, 0.03f, 0.032f, score_buf, EngineColor{1.0f, 0.86f, 0.38f, 1.0f}, 10u};
+    labels[label_count++] = EngineLabel2D{0.05f, 0.93f, 0.024f, "ARROWS / WASD MOVE   CONFIRM RESET",
+                                          EngineColor{0.72f, 0.84f, 0.90f, 0.9f}, 10u};
     if (cleared) {
-        frame.labels.push_back(RenderLabel{0.32f, 0.48f, 0.050f, Str{"FIELD CLEAR - CONFIRM TO RESET"},
-                                           Vec4{1.0f, 0.90f, 0.50f, 1.0f}, 11u});
+        labels[label_count++] = EngineLabel2D{0.32f, 0.48f, 0.050f, "FIELD CLEAR - CONFIRM TO RESET",
+                                              EngineColor{1.0f, 0.90f, 0.50f, 1.0f}, 11u};
+    }
+
+    const std::array<EngineCounter, 4u> counters{{
+        {"beacons", static_cast<usize>(collected)},
+        {"total_beacons", static_cast<usize>(kBeaconCount)},
+        {"steps", static_cast<usize>(player ? player->steps : 0u)},
+        {"resets", static_cast<usize>(player ? player->resets : 0u)},
+    }};
+
+    const EngineFrameHud hud{
+        triangles.data(),
+        tri_count,
+        labels.data(),
+        label_count,
+        "Sandbox Rover",
+        cleared ? "Field clear" : "Exploring",
+        "Horizon Field",
+        player ? player->x : 0.0f,
+        0.0f,
+        player ? player->z : 0.0f,
+        counters.data(),
+        counters.size(),
+    };
+    (void)services->submit_hud(services->host, &hud);
+}
+
+bool sandbox_on_load(const EngineServices* services, bool is_reload) {
+    if (!engine_supports_play(services) || services->frame_index == nullptr) return false;
+    SandboxState* storage = get_state(services);
+    if (!storage) return false;
+
+    auto* state = new (storage) SandboxState{};
+    state->services = services;
+    if (!is_reload) {
+        init_bodies(state->bodies);
+    }
+
+    if (engine_supports_system_registration(services)) {
+        if (!services->register_system(services->host, ENGINE_SIM_PHASE_SIM, "sandbox.rover_step", &rover_step_cb,
+                                       state, 0)) {
+            return false;
+        }
+        state->system_registered = true;
+    }
+    return true;
+}
+
+void sandbox_on_unload(const EngineServices*, bool) {}
+
+void sandbox_on_tick(const EngineServices* services, f64 dt) {
+    SandboxState* state = get_state(services);
+    if (!state) return;
+    if (!state->system_registered) {
+        rover_step(*state, dt);
     }
 }
 
-bool sandbox_on_load(const EngineApi* api, bool is_reload) {
-    engine::sim::bind_game_meta_context(api);
+void sandbox_on_render_extract(const EngineServices* services, f64) {
+    const SandboxState* state = get_state(services);
+    if (!state) return;
+    render_rover(services, *state);
+}
 
-    SchemaDesc schema{};
-    schema.fields = {
-        FieldDesc{"x", "x"_id, offsetof(RoverMotion, x), sizeof(f32), FieldKind::F32},
-        FieldDesc{"z", "z"_id, offsetof(RoverMotion, z), sizeof(f32), FieldKind::F32},
-        FieldDesc{"vx", "vx"_id, offsetof(RoverMotion, vx), sizeof(f32), FieldKind::F32},
-        FieldDesc{"vz", "vz"_id, offsetof(RoverMotion, vz), sizeof(f32), FieldKind::F32},
-        FieldDesc{"steps", "steps"_id, offsetof(RoverMotion, steps), sizeof(u32), FieldKind::U32},
-        FieldDesc{"role", "role"_id, offsetof(RoverMotion, role), sizeof(u32), FieldKind::U32},
-        FieldDesc{"state", "state"_id, offsetof(RoverMotion, state), sizeof(u32), FieldKind::U32},
-        FieldDesc{"resets", "resets"_id, offsetof(RoverMotion, resets), sizeof(u32), FieldKind::U32},
-    };
+bool sandbox_serialize_state(const EngineServices* services, const EngineStateWriter* writer) {
+    const SandboxState* state = get_state(services);
+    if (!state || !writer || !writer->write) return false;
+    SandboxSnapshot snap{};
+    snap.magic = kStateMagic;
+    snap.body_count = static_cast<u32>(state->bodies.size());
+    snap.bodies = state->bodies;
+    return writer->write(writer->ctx, kStateSchemaVersion, &snap, sizeof(snap));
+}
 
-    if (!engine::sim::register_game_component<RoverMotion>(api, StrId{"sandbox.rover_motion"}, "RoverMotion", schema)) {
+bool sandbox_deserialize_state(const EngineServices* services, const EngineStateView* view) {
+    if (!view || !view->data || view->schema_version != kStateSchemaVersion || view->size != sizeof(SandboxSnapshot)) {
         return false;
     }
+    SandboxState* state = get_state(services);
+    if (!state) return false;
 
-    if (!is_reload) {
-        auto& reg = *static_cast<entt::registry*>(api->registry);
-        const auto player = reg.create();
-        RoverMotion motion{};
-        motion.x = kSpawnX;
-        motion.z = kSpawnZ;
-        motion.role = kRolePlayer;
-        reg.emplace<RoverMotion>(player, motion);
-        for (u32 i = 0u; i < kBeaconCount; ++i) {
-            const auto beacon = reg.create();
-            RoverMotion beacon_motion{};
-            beacon_motion.x = kBeaconX[i];
-            beacon_motion.z = kBeaconZ[i];
-            beacon_motion.role = kRoleBeacon;
-            beacon_motion.state = 1u;
-            reg.emplace<RoverMotion>(beacon, beacon_motion);
+    SandboxSnapshot snap{};
+    std::memcpy(&snap, view->data, sizeof(snap));
+    if (snap.magic != kStateMagic || snap.body_count != kBodyCount) return false;
+
+    for (const auto& body : snap.bodies) {
+        if (!std::isfinite(body.x) || !std::isfinite(body.z) || !std::isfinite(body.vx) || !std::isfinite(body.vz)) {
+            return false;
         }
+        if (body.role != kRolePlayer && body.role != kRoleBeacon) return false;
     }
-
-    return engine::sim::register_game_system(api, SimPhase::Sim, StrId{"sandbox.rover_step"}, &rover_step);
+    state->bodies = snap.bodies;
+    return true;
 }
 
-void sandbox_on_unload(const EngineApi*, bool) {}
-
-void sandbox_on_tick(const EngineApi* api, f64) {
-    if (api == nullptr || api->registry == nullptr) return;
-    auto& reg = *static_cast<entt::registry*>(api->registry);
-    auto* bridge = reg.ctx().find<HostBridge>();
-    if (!bridge || !bridge->width || !bridge->height) return;
-    bridge->frame.reload_safe = true;
-    render_rover(*bridge, reg);
-}
-
-const GameApi kSandboxApi{
-    ENGINE_GAME_API_VERSION, static_cast<u32>(sizeof(GameApi)), "sandbox.tc", &sandbox_on_load, &sandbox_on_unload,
+constexpr GameModuleApi kSandboxModuleApi{
+    ENGINE_CONTRACT_ABI_VERSION,
+    static_cast<u32>(sizeof(GameModuleApi)),
+    kStateSchemaVersion,
+    ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER |
+        ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT,
+    "sandbox.tc",
+    "0.1.0",
+    &sandbox_on_load,
+    nullptr,
+    &sandbox_on_unload,
     &sandbox_on_tick,
+    &sandbox_on_render_extract,
+    &sandbox_serialize_state,
+    &sandbox_deserialize_state,
 };
 
 } // namespace
 
 extern "C" {
 
-const GameApi* engine_game_get_api(void) {
-    return &kSandboxApi;
-}
-
-const GameApi* openbof3_game_get_api(void) {
-    return &kSandboxApi;
+// Legacy shared-registry symbols (engine_game_get_api / openbof3_game_get_api) are intentionally
+// removed: no caller or test loads them explicitly from libsandbox_game.so, and GameHost always
+// negotiates the flat C11 GameModuleApi entry point below.
+OPENBOF3_GAME_MODULE_EXPORT const GameModuleApi* engine_game_module_get_api(void) {
+    return &kSandboxModuleApi;
 }
 }
