@@ -178,13 +178,13 @@ usize Renderer::quad_capacity() noexcept {
 
 bool Renderer::open(void* window, cstr font_path, PresentationFilter filter) {
     const RhiBackendKind backend_kind = Device::backend();
-    if (impl_ || (backend_kind != RhiBackendKind::SdlGpu && backend_kind != RhiBackendKind::Bgfx)) return false;
+    if (impl_ || backend_kind != RhiBackendKind::SdlGpu) return false;
     auto state = std::make_unique<Impl>();
     auto& device = state->device;
     if (!device.is_ready() || !state->atlas.load(font_path)) return false;
     if (window != nullptr && !device.claim_window(window)) return false;
     state->window = window;
-    const auto shaders = compile_scene_shaders(backend_kind, filter);
+    const auto shaders = compile_scene_shaders(filter);
     if (!shaders) return false;
     const TextureFormat format = device.swapchain_format(window);
     constexpr std::array blends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
@@ -204,7 +204,7 @@ bool Renderer::open(void* window, cstr font_path, PresentationFilter filter) {
     state->linear = device.create_sampler({});
     state->nearest = device.create_sampler({false, false});
     if (!device.valid(state->linear) || !device.valid(state->nearest)) return false;
-    const cstr backend_label = backend_kind == RhiBackendKind::Bgfx ? "bgfx driver=" : "SDL_GPU driver=";
+    const cstr backend_label = "SDL_GPU driver=";
     std::cout << backend_label << device.driver_name() << (window ? " swapchain" : " offscreen") << '\n';
     impl_ = std::move(state);
     return true;

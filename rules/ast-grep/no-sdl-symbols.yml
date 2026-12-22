@@ -10,7 +10,6 @@ ignores:
   - "engine/client/src/**"
   - "engine/client/tests/**"
   - "engine/rhi/src/sdl_gpu/**"
-  - "engine/rhi/src/bgfx/**"
 rule:
   any:
     - all:

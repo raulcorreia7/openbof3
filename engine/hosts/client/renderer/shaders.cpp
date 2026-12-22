@@ -129,7 +129,7 @@ vec4 sample_filter(vec2 norm_uv) {
 } // namespace
 
 // Compile the shared scene vertex shader and fragment variants once per renderer open.
-Opt<CompiledSceneShaders> compile_scene_shaders(RhiBackendKind backend_kind, PresentationFilter filter) {
+Opt<CompiledSceneShaders> compile_scene_shaders(PresentationFilter filter) {
     constexpr cstr vertex_source = R"(#version 450
 layout(location = 0) in vec3 position;
 layout(location = 1) in vec2 texel;
@@ -142,16 +142,9 @@ void main() {
     uv = texel;
 }
 )";
-    // bgfx splits the Vulkan image and sampler. Both hosts use the same sampling rules.
-    constexpr cstr split_sampler = R"(#version 450
-layout(set = 0, binding = 2) uniform texture2D image_tex;
-layout(set = 0, binding = 18) uniform sampler image_smp;
-#define image sampler2D(image_tex, image_smp)
-)";
-    constexpr cstr combined_sampler = R"(#version 450
+    Str frag_header = R"(#version 450
 layout(set = 2, binding = 0) uniform sampler2D image;
 )";
-    Str frag_header = backend_kind == RhiBackendKind::Bgfx ? split_sampler : combined_sampler;
     frag_header += R"(
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 tint;

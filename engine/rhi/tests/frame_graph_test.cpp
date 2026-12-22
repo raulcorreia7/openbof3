@@ -56,8 +56,8 @@ TEST_CASE("frame_graph_test: test_shader_pso_disk_cache") {
 TEST_CASE("frame_graph_test: test_frame_graph_culling_aliasing_and_hd2d") {
     Device device;
     const RhiBackendKind kind = engine::rhi::Device::backend();
-    REQUIRE_MESSAGE((kind == RhiBackendKind::Null || kind == RhiBackendKind::SdlGpu || kind == RhiBackendKind::Bgfx),
-                    "expected null, sdl_gpu, or bgfx link-seam RHI backend");
+    REQUIRE_MESSAGE((kind == RhiBackendKind::Null || kind == RhiBackendKind::SdlGpu),
+                    "expected null or sdl_gpu link-seam RHI backend");
 
     // Verify bindless descriptor table + PSO cache
     const TextureHandle atlas = device.create_texture(TextureDesc{2048, 2048, 1, TextureFormat::RGBA8Unorm, "atlas"});

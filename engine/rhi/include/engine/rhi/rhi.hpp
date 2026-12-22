@@ -1,7 +1,7 @@
 #pragma once
 
 // Non-virtual link-seam Render Hardware Interface (RHI).
-// Backend is selected at link time (null | sdl_gpu | bgfx).
+// Backend is selected at link time (null | sdl_gpu).
 
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
@@ -33,7 +33,6 @@ enum class RhiBackendKind : u8 {
     SdlGpu,
     Vulkan,
     Dx12,
-    Bgfx,
 };
 
 enum class ResourceState : u8 {
@@ -201,7 +200,6 @@ struct PsoCacheEntry {
 
 // Non-virtual link-seam GPU device (uncapped dynamic resource pools & bindless descriptor table).
 // - RhiBackendKind::SdlGpu executes real GPU work via SDL3 SDL_GPU (Vulkan/SPIR-V).
-// - RhiBackendKind::Bgfx executes real GPU work via bgfx (Vulkan/SPIR-V).
 // - RhiBackendKind::Null is a deterministic headless CI test seam ONLY.
 class Device {
 public:

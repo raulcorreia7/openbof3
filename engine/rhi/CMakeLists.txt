@@ -42,23 +42,19 @@ engine_configure_rhi_archive(engine_rhi)
 if(ENGINE_RHI_BACKEND STREQUAL "null")
 	# Keep engine_rhi buildable with its own archive while compiling rhi_null.cpp once.
 	target_sources(engine_rhi PRIVATE $<TARGET_OBJECTS:engine_rhi_null_objects>)
-elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx")
+elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	target_link_libraries(engine_rhi PRIVATE PkgConfig::ENGINE_SDL3)
 	target_sources(engine_rhi PRIVATE
-		src/${ENGINE_RHI_BACKEND}/device.cpp
-		src/${ENGINE_RHI_BACKEND}/resources.cpp
-		src/${ENGINE_RHI_BACKEND}/pipelines.cpp
-		src/${ENGINE_RHI_BACKEND}/commands.cpp
+		src/sdl_gpu/device.cpp
+		src/sdl_gpu/resources.cpp
+		src/sdl_gpu/pipelines.cpp
+		src/sdl_gpu/commands.cpp
 	)
-	if(ENGINE_RHI_BACKEND STREQUAL "bgfx")
-		include("${PROJECT_SOURCE_DIR}/cmake/bgfx.cmake")
-		target_link_libraries(engine_rhi PRIVATE bgfx bx)
-	endif()
 else()
-	message(FATAL_ERROR "engine_rhi: unsupported ENGINE_RHI_BACKEND='${ENGINE_RHI_BACKEND}'. Supported: null, sdl_gpu, bgfx.")
+	message(FATAL_ERROR "engine_rhi: unsupported ENGINE_RHI_BACKEND='${ENGINE_RHI_BACKEND}'. Supported: null, sdl_gpu.")
 endif()
 
-if(BUILD_TESTING AND TARGET engine::slang AND (ENGINE_RHI_BACKEND STREQUAL "sdl_gpu" OR ENGINE_RHI_BACKEND STREQUAL "bgfx"))
+if(BUILD_TESTING AND TARGET engine::slang AND ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 	add_executable(engine_rhi_gpu_tests tests/gpu_render_test.cpp)
 	target_link_libraries(engine_rhi_gpu_tests PRIVATE engine::rhi engine::slang engine::test_main engine::warnings)
 	add_test(NAME engine_rhi_${ENGINE_RHI_BACKEND}_render COMMAND engine_rhi_gpu_tests)
