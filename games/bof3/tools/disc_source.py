@@ -65,11 +65,7 @@ def unpack_chd(source: Path, folder: Path) -> Path:
 
 
 def extract(campaign: Path, source: Path, output: Path) -> None:
-    revision = (
-        (Path(__file__).resolve().parents[1] / "compat/revision.txt")
-        .read_text()
-        .strip()
-    )
+    revision = "b052e6127e818f5d84f0fb67c130ef404e1e3d2b"
     snapshot = campaign / f"decomp-{revision}"
     sys.path.insert(0, str(snapshot / "tools"))
     from bof3.core import disc, disc_image

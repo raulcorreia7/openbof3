@@ -3,17 +3,11 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(OpenBOFGameplay LANGUAGES CXX)
 	include(CTest)
 endif()
-option(OPENBOF_GAMEPLAY_BENCHMARK "Build the standalone rules and video benchmarks" OFF)
-add_subdirectory(video)
+option(OPENBOF_GAMEPLAY_BENCHMARK "Build the standalone rules benchmark" OFF)
 include(gameplay.cmake)
 if(NOT OPENBOF_BUILD_BOF3)
 	return()
 endif()
-
-option(BOF3_BUILD_CAMPAIGN "Build the private disc runtime from pinned local sources" OFF)
-set(BOF3_SESSION_LIBRARY "" CACHE FILEPATH "Use a separately built campaign runtime")
-
-add_subdirectory(compat)
 
 add_library(bof3_story STATIC
 	src/sys/flags.cpp
@@ -75,7 +69,6 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
 		include/bof3/woods_triggers.hpp
-		include/bof3/cedar_scene.hpp
 		include/bof3/domain/scene/cedar_ambush.hpp
 		include/bof3/domain/scene/cedar_arrival_wake.hpp
 		include/bof3/domain/scene/cedar_scene.hpp
@@ -89,11 +82,11 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/story_bindings.hpp
 		include/bof3/session_controls.hpp
 		include/bof3/session.hpp
+		include/bof3/session_media.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/campaign_entry.hpp
 		include/bof3/chapter_flow.hpp
 		include/bof3/cage_escape.hpp
-		include/bof3/whelp_scene.hpp
 		include/bof3/domain/scene/whelp_awakening.hpp
 		include/bof3/domain/scene/whelp_escape_train.hpp
 		include/bof3/domain/scene/whelp_scene.hpp
@@ -104,7 +97,6 @@ target_sources(bof3_slice PUBLIC
 target_link_libraries(bof3_slice
 	PUBLIC
 		bof3::gameplay
-		bof3::video
 		openbof::sdk_api
 	PRIVATE
 		bof3::story
@@ -112,17 +104,16 @@ target_link_libraries(bof3_slice
 		engine::warnings
 )
 
-# The campaign receives a session table through the host. Only its adapter links the machine.
-add_library(bof3_game SHARED)
+add_library(bof3_game SHARED src/native_game.cpp)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
 target_include_directories(bof3_game PRIVATE include src)
-target_link_libraries(bof3_game PRIVATE openbof::sdk_api engine::platform engine::warnings)
+target_link_libraries(bof3_game PRIVATE bof3::slice openbof::sdk_api engine::platform engine::warnings)
 # The game can launch from any working directory. Embed the base dependency
 # manifest in the module so a mod resolves against the version being played.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml" campaign_manifest)
 configure_file(src/sys/campaign_pack.hpp.in campaign_pack.hpp @ONLY)
-if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY OR BUILD_TESTING)
+if(BUILD_TESTING)
 	add_library(bof3_campaign_data STATIC
 		src/sys/campaign_catalog.cpp
 		src/sys/campaign_catalog_readers.cpp
@@ -152,27 +143,9 @@ set(bof3_game_entry_sources
 	src/campaign_display.cpp
 	src/campaign_packs.cpp
 )
-if(BOF3_BUILD_CAMPAIGN OR BOF3_SESSION_LIBRARY)
-	include(campaign.cmake)
-	target_link_libraries(bof3_game PRIVATE bof3_campaign_data)
-	target_sources(bof3_game PRIVATE ${bof3_game_entry_sources} src/sys/input.cpp)
-	set(native_module bof3_legacy)
-else()
-	target_sources(bof3_game PRIVATE src/native_game.cpp)
-	target_link_libraries(bof3_game PRIVATE bof3::slice)
-	set(native_module bof3_game)
-endif()
 
 add_subdirectory(content/retail)
-add_subdirectory(legacy)
-if(TARGET bof3_session)
-	# The comparison module supplies both the importer and its native game entry point.
-	target_sources(bof3_legacy PRIVATE src/native_game.cpp)
-	target_include_directories(bof3_legacy PRIVATE src)
-	if(NOT BUILD_TESTING)
-		set_target_properties(bof3_legacy bof3_slice bof3_gameplay PROPERTIES EXCLUDE_FROM_ALL TRUE)
-	endif()
-endif()
+add_subdirectory(importer)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_slice PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
@@ -193,34 +166,19 @@ if(BUILD_TESTING)
 	target_link_libraries(bof3_runtime_tests
 		PRIVATE
 			bof3::slice
-			bof3::compat
 			openbof::sdk_client
 			engine::platform
 			engine::test_main
 			engine::warnings
 	)
 	target_compile_definitions(bof3_runtime_tests PRIVATE
-		GAME_LIB_PATH="$<TARGET_FILE:${native_module}>"
+		GAME_LIB_PATH="$<TARGET_FILE:bof3_game>"
 		PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs"
 		TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
 	)
-	if(TARGET bof3_session)
-		target_compile_definitions(bof3_runtime_tests PRIVATE CAMPAIGN_LIB_PATH="$<TARGET_FILE:bof3_game>")
-		if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-			target_compile_definitions(bof3_runtime_tests PRIVATE CAMPAIGN_ADAPTER_PATH="$<TARGET_FILE:bof3_session>")
-		endif()
-		add_dependencies(bof3_runtime_tests bof3_game bof3_session)
-		if(TARGET openbof_client)
-			add_test(NAME bof3_campaign_mod_menu COMMAND ${Python3_EXECUTABLE} -B
-				"${CMAKE_CURRENT_SOURCE_DIR}/tests/campaign_mod_menu.py"
-				"$<TARGET_FILE:openbof_client>" "${PROJECT_BINARY_DIR}/captures/campaign_mod_menu")
-			set_tests_properties(bof3_campaign_mod_menu PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
-		endif()
-	else()
-		# Exercise the campaign entry under sanitizers without linking the disc provider.
-		target_sources(bof3_runtime_tests PRIVATE ${bof3_game_entry_sources})
-	endif()
-	add_dependencies(bof3_runtime_tests ${native_module})
+	# Exercise the campaign entry under sanitizers with an in-process session fixture.
+	target_sources(bof3_runtime_tests PRIVATE ${bof3_game_entry_sources})
+	add_dependencies(bof3_runtime_tests bof3_game)
 	target_link_libraries(bof3_runtime_tests PRIVATE bof3_campaign_data)
 	add_executable(bof3_mod_tests "${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp")
 	target_include_directories(bof3_mod_tests PRIVATE src)
@@ -229,23 +187,12 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_runtime_tests bof3_texture_pack tests/texture_pack_test.cpp)
 	add_doctest_source(bof3_mod_tests bof3_campaign_catalog tests/campaign_catalog_test.cpp)
 	add_doctest_source(bof3_mod_tests bof3_campaign_mods tests/campaign_mods_test.cpp)
-	target_sources(bof3_runtime_tests PRIVATE transition/battle_damage.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_damage_modifier transition/tests/battle_damage_modifier_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_scene_frame transition/tests/scene_frame_test.cpp)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
 		ui_utilities item_queries frame_dispatch
 		area_queries message_dispatch party_equip
 		item_catalog ui_message_flow
-		area_action_ops area_map_ops
-		actor_ops ui_message_ops ui_text_ops
-		game_ops party_ops sound_ops
-		ui_panel_ops state_mode_ops actor_task_ops
-		actor_script_ops area_scene_ops ui_palette_ops
-		gfx_ui_ops ui_panel_msg_ops world_data_ops actor_world_ops
-		area_overlay_ops menu_bmagic_overlay_ops area_scene_extra_ops
-		area_floor_screen bmagic_overlay_wave10_ops menu_commu_wave10 engine_misc_wave10_ops
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
 		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
 		turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
@@ -259,7 +206,6 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_mod_tests bof3_campaign_control tests/campaign_control_test.cpp)
 	add_doctest_source(bof3_mod_tests bof3_campaign_data tests/campaign_data_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_combat_modifiers tests/combat_modifiers_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_native_oracle_parity tests/native_oracle_parity_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_party_save tests/party_save_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_story_save tests/story_save_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_dialogue tests/dialogue_test.cpp)

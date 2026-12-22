@@ -108,7 +108,7 @@ class ArchitectureTests(unittest.TestCase):
                 "struct PsxHeader {};",
                 "no-game-leaks-in-engine",
             ),
-            "games/bof3/compat/include/bof3/compat/battle.hpp": (
+            "games/bof3/importer/include/bof3/importer/battle.hpp": (
                 "uint16_t value;",
                 "no-raw-scalars",
             ),

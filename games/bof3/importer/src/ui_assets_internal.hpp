@@ -1,0 +1,63 @@
+#pragma once
+
+#include <bof3/content/retail/texture.hpp>
+#include <bof3/ui_art.hpp>
+
+#include "area_sprites.hpp"
+
+#include <stdexcept>
+#include <vector>
+
+namespace bof3::importer::ui_assets {
+
+using bof3::retail::EmiArchive;
+using bof3::retail::WordGrid;
+using sim::RenderImage;
+
+inline WordGrid texture(const EmiArchive& archive, u32 upload) {
+    return bof3::retail::parse_texture(upload, entry(archive, upload, 3u)).image;
+}
+
+inline std::vector<u16> palette(const EmiArchive& archive, u32 address) {
+    return bof3::retail::parse_palette(address, entry(archive, address)).colors;
+}
+
+struct Sheet {
+    const WordGrid& grid;
+    Span<u16> colors;
+    u32 bits;
+
+    u16 sample(u32 x, u32 y, u32 clut) const {
+        const u32 pixels = 16u / bits;
+        if (x / pixels >= grid.width || y >= grid.height) throw std::runtime_error("invalid UI texture coordinates");
+        const auto word = u32{grid.words[usize{y} * grid.width + x / pixels]};
+        const auto count = 1u << bits;
+        const auto index = clut * count + ((word >> (x % pixels * bits)) & (count - 1u));
+        if (index >= colors.size()) throw std::runtime_error("missing UI palette");
+        return colors[index];
+    }
+};
+
+inline RenderImage decode(u32 width, u32 height, const auto& sample) {
+    RenderImage image{};
+    image.width = width;
+    image.height = height;
+    image.rgba.resize(usize{width} * height * 4u);
+    for (u32 y = 0; y < height; ++y) {
+        for (u32 x = 0; x < width; ++x) {
+            const u32 color = sample(x, y);
+            if (color == 0u) continue;
+            write_rgb555_rgba(image.rgba, (usize{y} * width + x) * 4u, color);
+        }
+    }
+    return image;
+}
+
+inline RenderImage region(Sheet sheet, u32 clut, u32 left, u32 top, u32 width, u32 height) {
+    return decode(width, height, [&](u32 x, u32 y) { return sheet.sample(left + x, top + y, clut); });
+}
+
+void decode_menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const WordGrid& font,
+                        Span<u16> text_colors, Span<u16> frame_colors, Span<u16> face_colors);
+
+} // namespace bof3::importer::ui_assets

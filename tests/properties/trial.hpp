@@ -16,7 +16,6 @@ inline void check(bool passed, std::string_view property,
                                  std::string(property));
 }
 
-void check_video(Random&);
 void check_gameplay(Random&);
 void check_vfs(Random&);
 void check_emi(Random&);

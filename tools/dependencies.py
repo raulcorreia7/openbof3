@@ -8,7 +8,7 @@ SECTIONS = {
     "Engine and hosts": {"base", "sim", "devices", "client", "hosts"},
     "SDK and packs": {"contract", "pack", "package", "sdk"},
     "Game modules and standalone libraries": {"gameplay", "game"},
-    "Content and legacy adapters": {"content", "retail", "adapters", "provider"},
+    "Content and retail adapters": {"content", "retail", "adapters"},
 }
 
 
@@ -77,7 +77,7 @@ def main() -> None:
         print(diagram(edges, reachable(edges, args.target)))
         return
 
-    if args.build.name != "linux-game" or "bof3_transition" not in edges:
+    if args.build.name != "linux-game" or "bof3_importer" not in edges:
         parser.error("use the linux-game preset for the published diagrams")
     unknown = set(layers.values()).difference(*SECTIONS.values())
     if unknown:

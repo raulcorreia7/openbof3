@@ -2,15 +2,15 @@
 
 #include <bof3/cage_escape.hpp>
 #include <bof3/campaign_entry.hpp>
-#include <bof3/cedar_scene.hpp>
 #include <bof3/chapter_flow.hpp>
+#include <bof3/domain/scene/cedar_scene.hpp>
+#include <bof3/domain/scene/whelp_scene.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/play_clock.hpp>
 #include <bof3/scenario_conditions.hpp>
 #include <bof3/scenario_state.hpp>
 #include <bof3/scenario_variables.hpp>
 #include <bof3/types.hpp>
-#include <bof3/whelp_scene.hpp>
 #include <bof3/woods_triggers.hpp>
 
 #include <span>

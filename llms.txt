@@ -30,14 +30,14 @@
 
 ## Migration and verification
 
-- [docs/plans/full-transparent-port.md](docs/plans/full-transparent-port.md): Transition runtime ownership map and retirement criteria.
+- [docs/plans/full-transparent-port.md](docs/plans/full-transparent-port.md): Historical migration plan (legacy transition bridge archived at tag `archive/pre-cleanroom-cutoff`).
 - [docs/REWRITE.md](docs/REWRITE.md): Dual-track parity ledger synced from `docs/rewrite_leaves.json`.
 - Key commands: `make help`, `make doctor`, `make setup`, `make sync`, `make dev`, `make build`, `make release`, `make run`, `make run-dev`, `make test`, `make test-asan`, `make test-rpi3`, `make test-steamdeck`, `make format CHECK=1`, `make lint PRESET=linux-debug`, `make check-fast`, `make check`, `make bench`, `make clean`, `make distclean`.
 - Disc env vars: `BOF3_DISC` (USA `.cue`) and `BOF3_DISC_DIR` (extracted disc root containing `BIN/`).
 
 ## Known limitations
 
-- Campaign gameplay runs inside the isolated `games/bof3/transition/` build while remaining C89 decomp units retire into pure C++23 headers under `games/bof3/include/bof3/`.
+- The cleanroom tree builds native C++23 `game.so` and optional retail importer `bof3_importer.so` with zero C89 decomp bridge (archived at tag `archive/pre-cleanroom-cutoff`).
 - External retail tests and `sdk_content_disc` require user-supplied USA disc files; no game data is committed or redistributed.
 - `engine/` and `sdk/include/` forbid any game/PSX/FFmpeg references (enforced by `cmake/CheckLayerHygiene.cmake`).
 

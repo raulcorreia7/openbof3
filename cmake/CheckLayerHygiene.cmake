@@ -3,7 +3,7 @@
 #   1. engine/ contains zero game, publisher, console, or retail format tokens.
 #   2. SDL includes appear only in the client and GPU backends.
 #   3. Portable modules cannot include OS headers or depend on higher layers.
-#   4. bof3/content/retail/ includes appear only under games/bof3/content/retail/, games/bof3/legacy/, or sdk/ffi/src/.
+#   4. bof3/content/retail/ includes appear only under games/bof3/content/retail/, games/bof3/importer/, or sdk/ffi/src/.
 #
 #   cmake -DROOT=<checkout> -P cmake/CheckLayerHygiene.cmake
 
@@ -45,9 +45,9 @@ set(posix_io_include "#[ \t]*include[ \t]*[<\"]?(unistd\\.h|fcntl\\.h|dirent\\.h
 set(retail_include "#[ \t]*include[ \t]*[<\"]?(bof3/)?content/retail/")
 set(include_prefix "#[ \t]*include[ \t]*[<\"]([.]+/)*")
 set(host_io "(filesystem|fstream|cstdio|stdio[.]h)[>\"]")
-set(no_host_io "^(engine/(base/(include/engine/base/(bytes|checked|hash|record|scalars|strings|types|io|archive)|src/(io|archive))|sim/(include|src))|sdk/(abi/include|include|pack/(src|include))|games/[^/]+/(include|video/src))/")
+set(no_host_io "^(engine/(base/(include/engine/base/(bytes|checked|hash|record|scalars|strings|types|io|archive)|src/(io|archive))|sim/(include|src))|sdk/(abi/include|include|pack/(src|include))|games/[^/]+/include)/")
 set(platform_header "(windows|winsock2?|dlfcn|unistd|fcntl|dirent|pthread|sys/(mman|socket|stat|resource|ioctl))[.]h[>\"]")
-set(portable "^(engine/(base/(include|src)|sim/(include|src)|hosts/headless)|sdk/(abi/include|include|pack/(include|src)|modding/(include|src))|games/[^/]+/(include|src|video/src))/")
+set(portable "^(engine/(base/(include|src)|sim/(include|src)|hosts/headless)|sdk/(abi/include|include|pack/(include|src)|modding/(include|src))|games/[^/]+/(include|src))/")
 set(ffmpeg_pattern "(^|[^a-z0-9])(ffmpeg|libavcodec|libavformat|libavutil|libswscale)([^a-z0-9]|$)")
 set(sdk_forbidden_lore
 	"breath of fire"
@@ -101,7 +101,7 @@ foreach(file IN LISTS files)
 
 	# The SDK owns the openbof namespace and legacy C entry points. Game
 	# names do not belong in game-agnostic SDK contracts or in standalone conversions.
-	if(path MATCHES "^(sdk/(abi|include|pack|modding|content|ffi/include)/|games/sandbox/)")
+	if(path MATCHES "^sdk/(abi|include|pack|modding|content|ffi/include)/")
 		set(contract "${lower_path}\n${text}")
 		if(contract MATCHES "(^|[^a-z0-9])bof3")
 			message(STATUS "layer-hygiene: game-specific prefix in ${path}")
@@ -184,12 +184,6 @@ foreach(file IN LISTS files)
 		message(STATUS "layer-hygiene: direct host file I/O in ${path}")
 		math(EXPR violations "${violations} + 1")
 	endif()
-	if(path MATCHES "^games/bof3/(include/bof3/video|video/src)/" AND
-			(text MATCHES "${include_prefix}(console|game|runtime|engine|openbof3?|platform|entt)/" OR
-			 text MATCHES "${gpu_win_include}"))
-		message(STATUS "layer-hygiene: video surface depends on runtime or platform in ${path}")
-		math(EXPR violations "${violations} + 1")
-	endif()
 	if(path STREQUAL "engine/base/include/engine/base/scalars.hpp" AND
 			text MATCHES "${include_prefix}(engine|openbof3?|bof3|sdk|games|content|entt)/")
 		message(STATUS "layer-hygiene: scalar header depends on '${CMAKE_MATCH_0}' in ${path}")
@@ -220,11 +214,11 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
-	# 4. bof3/content/retail/ isolated strictly to games/bof3/content/retail/, games/bof3/legacy/, and sdk/ffi/src/
+	# 4. bof3/content/retail/ isolated strictly to games/bof3/content/retail/, games/bof3/importer/, and sdk/ffi/src/
 	if(text MATCHES "${retail_include}")
 		if(text MATCHES "#[ \t]*include[ \t]*[<\"]content/retail/" OR
-				NOT path MATCHES "^(games/bof3/(content/retail|legacy)/|sdk/ffi/src/)")
-			message(STATUS "layer-hygiene: retail content include outside games/bof3/content/retail, legacy, or sdk/ffi/src in ${path}")
+				NOT path MATCHES "^(games/bof3/(content/retail|importer)/|sdk/ffi/src/)")
+			message(STATUS "layer-hygiene: retail content include outside games/bof3/content/retail, importer, or sdk/ffi/src in ${path}")
 			math(EXPR violations "${violations} + 1")
 		endif()
 	endif()

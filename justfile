@@ -7,7 +7,6 @@ jobs := `nproc 2>/dev/null || echo 4`
 preset := env_var_or_default("PRESET", "linux-debug")
 release_preset := env_var_or_default("RELEASE_PRESET", "linux-release")
 game_preset := env_var_or_default("GAME_PRESET", "linux-game")
-sandbox_preset := env_var_or_default("SANDBOX_PRESET", "linux-sandbox")
 headless_env := "env -u DISPLAY -u WAYLAND_DISPLAY SDL_AUDIO_DRIVER=dummy SDL_AUDIODRIVER=dummy SDL_VIDEODRIVER=dummy PULSE_SERVER=/dev/null PIPEWIRE_REMOTE=/dev/null"
 
 # List available recipes.
@@ -62,41 +61,32 @@ release:
     cmake --preset "{{release_preset}}"
     cmake --build --preset "{{release_preset}}" -j {{jobs}}
 
-# Build the campaign and host only.
+# Build the native game client, module, and retail importer.
 game:
     cmake --preset "{{game_preset}}"
-    cmake --build --preset "{{game_preset}}" --target bof3_campaign -j {{jobs}}
+    cmake --build --preset "{{game_preset}}" --target openbof_client bof3_game bof3_importer -j {{jobs}}
 
 # Build the standalone headless simulation host.
 headless:
     cmake --preset "{{preset}}"
     cmake --build --preset "{{preset}}" --target openbof_headless -j {{jobs}}
 
-# Build the comparison module and host only.
-legacy:
+# Build the retail importer adapter and native game.
+importer:
     cmake --preset "{{game_preset}}"
-    cmake --build --preset "{{game_preset}}" --target bof3_comparison -j {{jobs}}
+    cmake --build --preset "{{game_preset}}" --target openbof_client bof3_game bof3_importer -j {{jobs}}
 
-# Launch the campaign with DISC/BOF3_DISC set.
+# Launch the native game with DISC/BOF3_DISC set.
 run *args:
     make run GAME_PRESET="{{game_preset}}" JOBS="{{jobs}}" ARGS="{{args}}"
 
-# Launch the native comparison module through the Dauna camera.
-run-legacy *args:
-    make run-legacy GAME_PRESET="{{game_preset}}" JOBS="{{jobs}}" ARGS="{{args}}"
+# Launch the native game with the retail importer adapter.
+run-importer *args:
+    make run-importer GAME_PRESET="{{game_preset}}" JOBS="{{jobs}}" ARGS="{{args}}"
 
-# Build and launch the standalone graphical sandbox client (no disc required).
-sandbox:
-    cmake --preset "{{sandbox_preset}}"
-    cmake --build --preset "{{sandbox_preset}}" --target openbof_client sandbox_game -j {{jobs}}
-
-# Build and launch the standalone Horizon Rover sandbox (no disc required).
-run-sandbox *args: sandbox
-    ./build/{{sandbox_preset}}/bin/openbof --standalone --game "{{justfile_directory()}}/build/{{sandbox_preset}}/lib/libsandbox_game.so" {{args}}
-
-# Build and launch the standalone sandbox client in --dev-mode (no disc required).
-run-dev *args: sandbox
-    ./build/{{sandbox_preset}}/bin/openbof --standalone --dev-mode --game "{{justfile_directory()}}/build/{{sandbox_preset}}/lib/libsandbox_game.so" {{args}}
+# Launch the native client in --dev-mode (DISC/BOF3_DISC required).
+run-dev *args:
+    make run-dev JOBS="{{jobs}}" ARGS="{{args}}"
 
 # Build and run the full CTest suite for linux-dev (headless isolated).
 test: dev
@@ -112,15 +102,11 @@ asan:
 # Alias for asan.
 test-asan: asan
 
-# Run ASan, leak checks, and UBSan on the isolated campaign build.
-asan-game:
-    make asan-game JOBS="{{jobs}}"
-
 # Build and test concurrency suite with TSan (headless isolated).
 tsan:
     make tsan JOBS="{{jobs}}"
 
-# Verify 4-core RPI3 memory budget and base/client tests.
+# Verify 4-core RPI3 memory budget and base/client/headless tests.
 test-rpi3:
     make test-rpi3
 
@@ -128,11 +114,11 @@ test-rpi3:
 test-steamdeck:
     make test-steamdeck
 
-# Check the campaign through the train with DISC or BOF3_DISC.
+# Check the native game boot smoke with DISC or BOF3_DISC.
 test-game:
     make test-game GAME_PRESET="{{game_preset}}" JOBS="{{jobs}}"
 
-# Check, install, consume, and benchmark standalone gameplay and video libraries.
+# Check, install, consume, and benchmark the standalone gameplay library.
 gameplay:
     make gameplay JOBS="{{jobs}}"
 

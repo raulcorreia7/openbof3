@@ -13,13 +13,6 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SANDBOX_PACK_FILES = (
-    "pack.toml",
-    "data.luau",
-    "data-updates.luau",
-    "data-final-fixes.luau",
-    "control.luau",
-)
 CAMPAIGN_PACKS = (
     "fast_start",
     "reduced_encounters",
@@ -29,18 +22,6 @@ CAMPAIGN_PACKS = (
     "quick_menus",
     "quick_menus_plus",
 )
-TRANSITION_NOTICES = (
-    "bof3-decomp-LICENSE.txt",
-    "bof3-decomp-NOTICE.txt",
-    "bof3-enhanced-LICENSE.txt",
-    "bof3-enhanced-NOTICE.txt",
-    "psyz-LICENSE.txt",
-    "psyz-decomp-LICENSE.txt",
-    "psyz-runtime-LICENSE.txt",
-    "psyz-platform-LICENSE.txt",
-    "minicoro-LICENSE.txt",
-    "sha1-NOTICE.txt",
-)
 
 
 def copy_file(source: Path, destination: Path) -> None:
@@ -48,12 +29,6 @@ def copy_file(source: Path, destination: Path) -> None:
         raise ValueError(f"expected regular file at {source}")
     destination.parent.mkdir(exist_ok=True, parents=True)
     shutil.copy(source, destination)
-
-
-def stage_transition_notices(build: Path, stage: Path) -> None:
-    source = build / "campaign/notices"
-    for name in TRANSITION_NOTICES:
-        copy_file(source / name, stage / "notices" / name)
 
 
 def build_examples(stage: Path) -> None:
@@ -82,37 +57,26 @@ def build_examples(stage: Path) -> None:
         copy_file(module, stage / "lib" / output)
 
 
-def stage_files(
-    build: Path, stage: Path, sandbox: Path, campaign: bool, standalone: bool = False
-) -> None:
+def stage_files(build: Path, stage: Path, include_game: bool) -> None:
     # One build tree supplies the module, host and runtime.
     subprocess.run(
         ["cmake", "--install", build, "--component", "GameSDK", "--prefix", stage],
         check=True,
     )
-    copy_file(build / "lib/libsandbox_game.so", stage / "lib/libsandbox_game.so")
-    if standalone:
-        copy_file(build / "bin/openbof", stage / "bin/openbof")
-        for library in sorted((build / "lib").glob("libengine*.so*")):
-            destination = stage / "lib" / library.name
-            if not destination.exists():
-                copy_file(library, destination)
-    for name in SANDBOX_PACK_FILES:
-        copy_file(sandbox / name, stage / "sandbox" / name)
     for name in ("CMakeLists.txt", "game.c", "game.cpp", "pack.toml"):
         copy_file(ROOT / "sdk/tests/external" / name, stage / "example" / name)
-    if campaign or standalone:
+    if include_game:
         build_examples(stage)
     for notice in sorted((ROOT / "docs/notices").glob("*.txt")):
         copy_file(notice, stage / "notices" / notice.name)
-    if not campaign:
+    if not include_game:
         return
-    for target in ("bin/openbof", "lib/game.so", "lib/game_session.so"):
+    for target in ("bin/openbof", "lib/game.so", "lib/bof3_importer.so"):
         copy_file(build / target, stage / target)
-    copy_file(
-        build / "campaign/libbof3_transition.so", stage / "lib/libbof3_transition.so"
-    )
-    stage_transition_notices(build, stage)
+    for library in sorted((build / "lib").glob("libengine*.so*")):
+        destination = stage / "lib" / library.name
+        if not destination.exists():
+            copy_file(library, destination)
     copy_file(ROOT / "games/bof3/tools/edition.py", stage / "edition.py")
     for pack in CAMPAIGN_PACKS:
         source = ROOT / "games/bof3/packs" / pack
@@ -146,9 +110,7 @@ def relocate(stage: Path) -> list[str]:
                     )
                 if (stage / "lib" / name).is_file():
                     continue
-                if name.startswith(
-                    ("libengine_", "libbof3_", "libsandbox_", "game_session.")
-                ):
+                if name.startswith(("libengine_", "libbof3_", "bof3_importer.")):
                     raise ValueError(f"missing library {name} required by {path.name}")
                 external.add(name)
     return sorted(external)
@@ -203,13 +165,10 @@ def split_symbols(stage: Path) -> None:
     )
 
 
-def write_metadata(
-    stage: Path, campaign: bool, libraries: list[str], standalone: bool = False
-) -> None:
+def write_metadata(stage: Path, include_game: bool, libraries: list[str]) -> None:
     text = """OpenBOF Linux development build
 
 Run these commands from the unpacked directory.
-  bin/openbof_headless --pack sandbox --game ./lib/libsandbox_game.so --ticks 120 --verify-zero-alloc
   cmake -S example -B example-build -DCMAKE_PREFIX_PATH="$PWD"
   cmake --build example-build
   bin/openbof_headless --pack example --game "$(cat example-build/module.txt)"
@@ -217,7 +176,7 @@ Run these commands from the unpacked directory.
 Use OpenBOF::GameSDK for C and C++ modules and OpenBOF::Headless for the host.
 Third-party notices are in notices/. Payload hashes are in manifest.json.
 """
-    if standalone or campaign:
+    if include_game:
         text += """
 Play the included SDK examples without building anything.
   bin/openbof --standalone --game ./lib/libexternal_game.so
@@ -226,30 +185,10 @@ Play the included SDK examples without building anything.
 The C example moves a marker with the arrows. Confirm centers it.
 The C++ example is a paddle match. Move with Up and Down. First to seven
 wins. Confirm restarts the match. F7 reloads the C++ module and restores play.
-"""
-    if standalone:
-        text += """
-  bin/openbof --standalone --game ./lib/libsandbox_game.so
 
-The graphical sandbox runs without a disc, campaign provider, or campaign
-packs. Collect six beacons with the arrow keys or WASD; Confirm resets the
-rover. C and C++ module samples are in example/.
-"""
-    if campaign:
-        text += """
-  bin/openbof --standalone --game ./lib/libsandbox_game.so
   bin/openbof --disc "$BOF3_DISC" --profile "$HOME/.local/share/openbof-test"
   bin/openbof --disc "$BOF3_DISC" --mod packs/fast_start --mod packs/reduced_encounters
   python3 edition.py --profile /path/to/packs/catalog.json bin/openbof --disc "$BOF3_DISC"
-
-Omit --profile before the catalog to use the native-resolution texture filter.
-With --profile, supply an edition with its own Studio 4x display archive.
-
-Collect six beacons in the sandbox with the arrow keys. Confirm resets the rover.
-The campaign requires your own USA CUE and matching BIN files. Keep this
-development build private. It still uses the transitional campaign provider.
-Enter skips the opening, Z confirms and X cancels. F6 reloads selected packs.
-P pauses, Period steps, Left Shift accelerates and F12 saves a PNG in the profile.
 """
     text += "\nSystem library requirements\n" + "\n".join(libraries) + "\n"
     (stage / "README.txt").write_text(text)
@@ -270,7 +209,7 @@ P pauses, Period steps, Left Shift accelerates and F12 saves a PNG in the profil
         )
     manifest = {
         "format": 1,
-        "campaign_included": campaign,
+        "game_included": include_game,
         "files": files,
         "external_shared_libraries": libraries,
     }
@@ -284,17 +223,10 @@ def main() -> None:
     parser.add_argument(
         "output", type=Path, help="new directory outside the build tree"
     )
-    parser.add_argument("--sandbox-dir", type=Path, default=ROOT / "games/sandbox")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument(
-        "--campaign",
+    parser.add_argument(
+        "--game",
         action="store_true",
-        help="include the graphical client and local campaign",
-    )
-    mode.add_argument(
-        "--standalone",
-        action="store_true",
-        help="include the graphical sandbox client without campaign or disc assets",
+        help="include the graphical client, native game module, and retail importer",
     )
     parser.add_argument(
         "--split-symbols",
@@ -307,18 +239,12 @@ def main() -> None:
     output = args.output.resolve()
     if output.exists():
         parser.error(f"output already exists: {output}")
-    if output.is_relative_to(args.build.resolve()) or output.is_relative_to(
-        args.sandbox_dir.resolve()
-    ):
+    if output.is_relative_to(args.build.resolve()):
         parser.error("output must be outside the input directories")
     try:
-        # A partial client build can leave an older headless executable using
-        # a different C++ GameHost layout. Reconcile all targets before install.
-        targets = ["openbof_headless", "sandbox_game"]
-        if args.campaign:
-            targets.append("bof3_campaign")
-        elif args.standalone:
-            targets.append("openbof_client")
+        targets = ["openbof_headless"]
+        if args.game:
+            targets.extend(["openbof_client", "bof3_game", "bof3_importer"])
         subprocess.run(
             [
                 "cmake",
@@ -334,17 +260,11 @@ def main() -> None:
         output.parent.mkdir(exist_ok=True, parents=True)
         with tempfile.TemporaryDirectory(dir=output.parent) as temp:
             stage = Path(temp) / "openbof"
-            stage_files(
-                args.build.resolve(),
-                stage,
-                args.sandbox_dir,
-                args.campaign,
-                args.standalone,
-            )
+            stage_files(args.build.resolve(), stage, args.game)
             libraries = relocate(stage)
             if args.split_symbols:
                 split_symbols(stage)
-            write_metadata(stage, args.campaign, libraries, args.standalone)
+            write_metadata(stage, args.game, libraries)
             stage.rename(output)
     except (OSError, ValueError, subprocess.CalledProcessError) as exc:
         parser.error(str(exc))
