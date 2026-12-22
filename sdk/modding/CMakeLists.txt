@@ -58,10 +58,12 @@ add_library(openbof3_sdk_modding STATIC
 	src/loader/mod_loader.cpp
 )
 add_library(openbof3::sdk_modding ALIAS openbof3_sdk_modding)
+add_library(openbof::modding ALIAS openbof3_sdk_modding)
 target_sources(openbof3_sdk_modding PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/openbof3/modding/modding.hpp
 		include/openbof3/modding/prototype_luau.hpp
 		include/openbof3/modding/hook_registry.hpp
 		include/openbof3/modding/trigger_registry.hpp
@@ -122,6 +124,7 @@ if(BUILD_TESTING)
 	add_doctest_source(sdk_modding_tests sdk_modding_transaction tests/transaction_test.cpp)
 	add_doctest_source(sdk_modding_tests sdk_modding_mod_runtime tests/mod_runtime_test.cpp)
 	add_doctest_source(sdk_modding_tests sdk_modding_custom_area tests/custom_area_test.cpp)
+	add_doctest_source(sdk_modding_tests sdk_modding_unlocked_scale tests/unlocked_scale_test.cpp)
 
 	find_package(Python3 COMPONENTS Interpreter)
 	if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")
