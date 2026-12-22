@@ -1,14 +1,20 @@
 import {
+  collectEntriesFromDataTransfer,
+  collectEntriesFromFiles,
   detectArchiveFormat,
   extractAndMountDisc,
+  fetchDiscSourceFromUrl,
   resolveDiscMount,
   sanitizeArchivePath,
+  stageEntriesToVFS,
 } from "./archive_extractor.mjs";
 import {
+  assertSafeUrl,
   exportSaveFiles,
   fetchWithProgressAndCache,
   importSaveFile,
   parseAndValidateSourcesToml,
+  parseSourceQueryParams,
 } from "./sources_loader.mjs";
 
 const KEY_BITS = new Map([
@@ -121,66 +127,65 @@ function writeAndMountBytes(name, bytes) {
 }
 
 function mountResolvedDisc(mount) {
-  const target = mount.bfsPath || mount.cuePath;
+  const target = mount.bfsPath || mount.folderPath || mount.cuePath;
   const cacheNote = mount.fromExtractedCache ? ", extracted cache hit" : "";
-  if (target && mount.bfsPath) {
-    const ok = Module.ccall("openbof_web_mount_pack_file", "number", ["string"], [mount.bfsPath]);
-    logLine(
-      ok
-        ? `Mounted BFS ${mount.bfsPath} (${mount.totalBytes} bytes${cacheNote})`
-        : `Failed to mount BFS ${mount.bfsPath}`,
-    );
-  } else {
-    logLine(
-      `Staged disc ${target} [${mount.format}, ${mount.tracks.length} track(s), ${mount.totalBytes} bytes${cacheNote}]`,
-    );
-  }
+  const ok = target
+    ? Module.ccall("openbof_web_mount_pack_file", "number", ["string"], [target])
+    : 0;
+  const detail = mount.kind === "folder"
+    ? `${mount.fileCount} file(s)`
+    : `${mount.tracks.length} track(s)`;
+  logLine(
+    ok === 1
+      ? `Mounted ${mount.kind || mount.format} ${target} (${detail}, ${mount.totalBytes} bytes${cacheNote})`
+      : `Failed to mount ${mount.kind || mount.format} ${target}`,
+  );
   updateHud();
 }
 
-async function mountUserFiles(fileList) {
-  if (!Module || !fileList?.length) return;
-  const discFiles = [];
-  for (const file of fileList) {
-    const data = new Uint8Array(await file.arrayBuffer());
-    const lower = file.name.toLowerCase();
-    if (lower.endsWith(".pk4") || lower.endsWith(".toml")) {
-      writeAndMountBytes(file.name, data);
+async function mountUserEntries(entries) {
+  if (!Module || !entries?.length) return;
+  const discEntries = [];
+  for (const entry of entries) {
+    const lower = entry.path.toLowerCase();
+    if (lower.endsWith(".pk4")) {
+      writeAndMountBytes(entry.path, entry.data);
       continue;
     }
-    const fmt = detectArchiveFormat(file.name, data, "auto");
+    if (lower.endsWith("sources.toml")) {
+      try {
+        await applySourcesToml(new TextDecoder().decode(entry.data));
+      } catch (err) {
+        logLine(`Invalid ${entry.path}: ${err.message}`);
+      }
+      continue;
+    }
+    const fmt = detectArchiveFormat(entry.path, entry.data, "auto");
     if (fmt === "7z" || fmt === "zip") {
       try {
         const mount = await extractAndMountDisc({
-          bytes: data,
-          name: file.name,
+          bytes: entry.data,
+          name: entry.path,
           format: fmt,
           entryCue: activeConfig?.disc?.entry_cue ?? "",
           extractorWasmUrl: activeConfig?.disc?.extractor_wasm_url ?? "",
           cacheMode: activeConfig?.disc?.cache ?? "indexeddb",
           fs: Module.FS,
           mountRoot: "/disc",
-          onProgress: (loaded, total) => setProgress(`extract:${file.name}`, loaded, total),
+          onProgress: (loaded, total) => setProgress(`extract:${entry.path}`, loaded, total),
         });
         mountResolvedDisc(mount);
       } catch (err) {
-        logLine(`Archive mount failed (${file.name}): ${err.message}`);
+        logLine(`Archive mount failed (${entry.path}): ${err.message}`);
       }
       el("progress-wrap").hidden = true;
       continue;
     }
-    discFiles.push({ file, data });
+    discEntries.push(entry);
   }
-  if (discFiles.length > 0) {
-    const stagedFiles = [];
-    if (!Module.FS.analyzePath("/disc").exists) Module.FS.mkdir("/disc");
-    for (const item of discFiles) {
-      const rel = sanitizeArchivePath(item.file.name);
-      const target = `/disc/${rel}`;
-      Module.FS.writeFile(target, item.data);
-      stagedFiles.push({ rel, path: target, bytes: item.data.byteLength });
-    }
+  if (discEntries.length > 0) {
     try {
+      const { stagedFiles } = stageEntriesToVFS(Module.FS, discEntries, "/disc");
       const mount = resolveDiscMount(Module.FS, stagedFiles, {
         mountRoot: "/disc",
         entryCue: activeConfig?.disc?.entry_cue ?? "",
@@ -189,6 +194,15 @@ async function mountUserFiles(fileList) {
     } catch (err) {
       logLine(`Disc staging failed: ${err.message}`);
     }
+  }
+}
+
+async function mountUserFiles(fileList) {
+  try {
+    const entries = await collectEntriesFromFiles(fileList);
+    await mountUserEntries(entries);
+  } catch (err) {
+    logLine(`File load failed: ${err.message}`);
   }
 }
 
@@ -223,50 +237,25 @@ function downloadSaves() {
   logLine(`Exported ${names.length} save file(s).`);
 }
 
-async function loadSourcesToml() {
-  let response;
-  try {
-    response = await fetch("./sources.toml", { cache: "no-store" });
-  } catch {
-    return;
-  }
-  if (!response.ok) {
-    logLine("No ./sources.toml found. Use file picker or drag-and-drop.");
-    return;
-  }
-
-  let cfg;
-  try {
-    cfg = parseAndValidateSourcesToml(await response.text());
-  } catch (err) {
-    logLine(`Invalid sources.toml: ${err.message}`);
-    return;
-  }
+async function applySourcesToml(text) {
+  const cfg = parseAndValidateSourcesToml(text);
   activeConfig = cfg;
   updateHud();
   logLine(`Loaded sources.toml (schema ${cfg.schema}, renderer=${cfg.runtime.renderer}).`);
 
-  if (cfg.disc.url) {
-    const discName = cfg.disc.url.split("?")[0].split("#")[0].split("/").pop() || "disc.bin";
-    const res = await fetchWithProgressAndCache({
-      url: cfg.disc.url,
-      expectedSha256: cfg.disc.sha256,
-      cacheMode: cfg.disc.cache,
-      onProgress: (loaded, total) => setProgress("disc", loaded, total),
-    });
-    logLine(`Disc fetched (${res.bytes.byteLength} bytes, cache=${res.fromCache}).`);
+  const discTarget = cfg.disc.url || cfg.disc.manifest;
+  if (discTarget) {
     try {
-      const mount = await extractAndMountDisc({
-        bytes: res.bytes,
-        name: discName,
-        format: cfg.disc.format,
+      const mount = await fetchDiscSourceFromUrl({
+        url: discTarget,
+        format: cfg.disc.url ? cfg.disc.format : "manifest",
         sha256: cfg.disc.sha256 ?? "",
         entryCue: cfg.disc.entry_cue ?? "",
         extractorWasmUrl: cfg.disc.extractor_wasm_url ?? "",
         cacheMode: cfg.disc.cache,
         fs: Module.FS,
         mountRoot: "/disc",
-        onProgress: (loaded, total) => setProgress("extract:disc", loaded, total),
+        onProgress: (label, loaded, total) => setProgress(label, loaded, total),
       });
       mountResolvedDisc(mount);
     } catch (err) {
@@ -299,6 +288,73 @@ async function loadSourcesToml() {
   el("progress-wrap").hidden = true;
 }
 
+async function loadSourceFromUrl(rawUrl) {
+  if (!Module) return;
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return;
+  try {
+    assertSafeUrl(trimmed, "source URL");
+    const lower = trimmed.split("?")[0].split("#")[0].toLowerCase();
+    if (lower.endsWith(".toml")) {
+      const res = await fetchWithProgressAndCache({
+        url: trimmed,
+        cacheMode: "none",
+        onProgress: (loaded, total) => setProgress("sources.toml", loaded, total),
+      });
+      await applySourcesToml(new TextDecoder().decode(res.bytes));
+      return;
+    }
+    if (lower.endsWith(".pk4")) {
+      const res = await fetchWithProgressAndCache({
+        url: trimmed,
+        cacheMode: activeConfig?.disc?.cache ?? "indexeddb",
+        onProgress: (loaded, total) => setProgress("mod", loaded, total),
+      });
+      const name = lower.slice(lower.lastIndexOf("/") + 1) || "mod.pk4";
+      writeAndMountBytes(name, res.bytes);
+      return;
+    }
+    const mount = await fetchDiscSourceFromUrl({
+      url: trimmed,
+      format: activeConfig?.disc?.format ?? "auto",
+      entryCue: activeConfig?.disc?.entry_cue ?? "",
+      extractorWasmUrl: activeConfig?.disc?.extractor_wasm_url ?? "",
+      cacheMode: activeConfig?.disc?.cache ?? "indexeddb",
+      fs: Module.FS,
+      mountRoot: "/disc",
+      onProgress: (label, loaded, total) => setProgress(label, loaded, total),
+    });
+    mountResolvedDisc(mount);
+  } catch (err) {
+    logLine(`URL load failed (${trimmed}): ${err.message}`);
+  } finally {
+    el("progress-wrap").hidden = true;
+  }
+}
+
+async function loadSourcesToml(url = "./sources.toml") {
+  let response;
+  try {
+    response = await fetch(url, { cache: "no-store" });
+  } catch {
+    return;
+  }
+  if (!response.ok) {
+    if (url === "./sources.toml") {
+      logLine("No ./sources.toml found. Enter a URL, pick files/folder, or drag-and-drop.");
+    } else {
+      logLine(`Failed to fetch ${url} (HTTP ${response.status}).`);
+    }
+    return;
+  }
+
+  try {
+    await applySourcesToml(await response.text());
+  } catch (err) {
+    logLine(`Invalid ${url}: ${err.message}`);
+  }
+}
+
 async function boot() {
   Module = await createOpenBOF({ canvas: el("canvas") });
   Module._openbof_web_init(1280, 720);
@@ -308,7 +364,21 @@ async function boot() {
   }
   updateHud();
   logLine("OpenBOF WASM initialized.");
-  await loadSourcesToml();
+  try {
+    const query = parseSourceQueryParams(window.location.search);
+    if (query.sourcesUrl) {
+      el("source-url").value = query.sourcesUrl;
+      await loadSourcesToml(query.sourcesUrl);
+    } else if (query.sourceUrl) {
+      el("source-url").value = query.sourceUrl;
+      await loadSourceFromUrl(query.sourceUrl);
+    } else {
+      await loadSourcesToml();
+    }
+  } catch (err) {
+    logLine(`Invalid query parameter: ${err.message}`);
+    await loadSourcesToml();
+  }
 
   el("btn-run").addEventListener("click", () => {
     running = !running;
@@ -328,7 +398,12 @@ async function boot() {
     logLine("Synced /saves to persistent storage.");
   });
   el("btn-export").addEventListener("click", downloadSaves);
+  el("url-form").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    loadSourceFromUrl(el("source-url").value);
+  });
   el("file-input").addEventListener("change", (ev) => mountUserFiles(ev.target.files));
+  el("folder-input").addEventListener("change", (ev) => mountUserFiles(ev.target.files));
   el("save-input").addEventListener("change", (ev) => importUserSaves(ev.target.files));
 
   const dz = el("dropzone");
@@ -337,10 +412,15 @@ async function boot() {
     dz.classList.add("dragging");
   });
   dz.addEventListener("dragleave", () => dz.classList.remove("dragging"));
-  dz.addEventListener("drop", (ev) => {
+  dz.addEventListener("drop", async (ev) => {
     ev.preventDefault();
     dz.classList.remove("dragging");
-    mountUserFiles(ev.dataTransfer?.files);
+    try {
+      const entries = await collectEntriesFromDataTransfer(ev.dataTransfer);
+      await mountUserEntries(entries);
+    } catch (err) {
+      logLine(`Drop load failed: ${err.message}`);
+    }
   });
 
   window.addEventListener("keydown", (ev) => {

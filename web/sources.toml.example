@@ -3,10 +3,15 @@
 schema = 1
 
 [disc]
-# Optional self-hosted user disc archive or extracted manifest.
+# Optional self-hosted user disc source:
+# - .7z or .zip containing .bin/.cue (or extracted files)
+# - .cue URL (sibling .bin tracks are fetched automatically)
+# - manifest.json listing files from an extracted folder
 # url = "https://example.invalid/user-disc.7z"
-# manifest = "https://example.invalid/user-disc-manifest.json"
-format = "auto" # "auto" | "7z" | "zip" | "cue" | "iso" | "bfs" | "manifest"
+# url = "https://example.invalid/disc/game.cue"
+# manifest = "https://example.invalid/extracted-disc/manifest.json"
+# Query params are also supported: ?source=<url>, ?disc=<url>, ?sources=<sources.toml-url>
+format = "auto" # "auto" | "7z" | "zip" | "cue" | "iso" | "bfs" | "folder" | "manifest"
 entry_cue = ""
 extractor_wasm_url = ""
 # sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
