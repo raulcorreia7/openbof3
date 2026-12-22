@@ -5,4 +5,5 @@ list(APPEND session_adapters
 	wave10c_scenario_act2.cpp
 	wave10c_scenario_act3.cpp
 	wave10c_battle.cpp
+	wave10c_battle_commands.cpp
 )

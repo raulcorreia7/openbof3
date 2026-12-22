@@ -53,6 +53,6 @@ target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/party_walk
 configure_file(walk_arrival.c.in walk_arrival.c @ONLY)
 target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/walk_arrival.c")
 configure_file(field.c.in field.c @ONLY)
-target_sources(bof3_compat_tests PRIVATE ../../transition/field.cpp "${CMAKE_CURRENT_BINARY_DIR}/field.c")
+target_sources(bof3_compat_tests PRIVATE ../../transition/field.cpp ../../transition/field_walk_route.cpp ../../transition/field_party_modes.cpp "${CMAKE_CURRENT_BINARY_DIR}/field.c")
 target_compile_definitions(bof3_compat_tests PRIVATE COMPAT_NATIVE_INPUT=1)
 target_sources(bof3_compat_tests PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/input.c")
