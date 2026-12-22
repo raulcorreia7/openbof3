@@ -214,6 +214,7 @@ if(BUILD_TESTING)
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
 		ui_utilities item_queries frame_dispatch
 		area_queries message_dispatch party_equip
+		item_catalog ui_message_flow
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
 		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
 		turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)

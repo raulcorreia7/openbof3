@@ -91,6 +91,117 @@ struct ScriptRun {
     return DirClass::Ltr;
 }
 
+struct BidiSummary {
+    bool has_rtl = false;
+    bool first_strong_rtl = false;
+};
+
+[[nodiscard]] BidiSummary analyze_bidi(const std::vector<DecodedCodepoint>& cps) noexcept {
+    BidiSummary summary{};
+    bool has_first_strong = false;
+    for (const DecodedCodepoint& d : cps) {
+        const DirClass dc = classify_codepoint(d.cp);
+        if (dc == DirClass::Rtl) {
+            summary.has_rtl = true;
+            if (!has_first_strong) {
+                has_first_strong = true;
+                summary.first_strong_rtl = true;
+            }
+        } else if (dc == DirClass::Ltr && !has_first_strong) {
+            has_first_strong = true;
+            summary.first_strong_rtl = false;
+        }
+    }
+    return summary;
+}
+
+[[nodiscard]] Opt<usize> find_prev_resolved(const std::vector<u8>& resolved, usize idx) noexcept {
+    for (usize p = idx; p > 0u; --p) {
+        if (resolved[p - 1u] != 0u) return p - 1u;
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] Opt<usize> find_next_resolved(const std::vector<u8>& resolved, usize idx) noexcept {
+    for (usize j = idx + 1u; j < resolved.size(); ++j) {
+        if (resolved[j] != 0u) return j;
+    }
+    return std::nullopt;
+}
+
+void resolve_neutral_direction(const std::vector<u8>& cp_rtl, Opt<usize> prev_idx, Opt<usize> next_idx, u8 base_dir,
+                               u8& resolved_dir, Opt<usize>& preferred_neighbor) noexcept {
+    resolved_dir = base_dir;
+    preferred_neighbor.reset();
+    if (prev_idx && next_idx) {
+        if (cp_rtl[*prev_idx] == cp_rtl[*next_idx]) {
+            resolved_dir = cp_rtl[*prev_idx];
+            preferred_neighbor = prev_idx;
+        } else {
+            preferred_neighbor = (resolved_dir == cp_rtl[*next_idx]) ? next_idx : prev_idx;
+        }
+    } else if (prev_idx) {
+        resolved_dir = cp_rtl[*prev_idx];
+        preferred_neighbor = prev_idx;
+    } else if (next_idx) {
+        resolved_dir = cp_rtl[*next_idx];
+        preferred_neighbor = next_idx;
+    }
+}
+
+[[nodiscard]] std::vector<ScriptRun> build_script_runs(const std::vector<DecodedCodepoint>& cps,
+                                                       const std::vector<u32>& cp_font,
+                                                       const std::vector<u8>& cp_rtl, bool base_rtl) {
+    std::vector<ScriptRun> runs;
+    for (usize i = 0; i < cps.size(); ++i) {
+        const u32 font_idx = cp_font[i];
+        const bool run_rtl = cp_rtl[i] != 0u;
+        if (!runs.empty() && runs.back().font_index == font_idx && runs.back().rtl == run_rtl) {
+            runs.back().byte_len += cps[i].length;
+        } else {
+            runs.push_back(ScriptRun{cps[i].offset, cps[i].length, font_idx, run_rtl});
+        }
+    }
+    if (base_rtl && runs.size() > 1u) {
+        std::ranges::reverse(runs);
+    }
+    return runs;
+}
+
+void shape_script_run(hb_buffer_t* buf, hb_font_t* hb_font, StrView utf8_text, const ScriptRun& run, ShapedRun& out) {
+    hb_buffer_clear_contents(buf);
+    hb_buffer_add_utf8(buf, utf8_text.data(), static_cast<int>(utf8_text.size()),
+                       static_cast<unsigned int>(run.byte_start), static_cast<int>(run.byte_len));
+    hb_buffer_guess_segment_properties(buf);
+    hb_buffer_set_direction(buf, run.rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
+    hb_shape(hb_font, buf, nullptr, 0);
+
+    unsigned int glyph_count = 0;
+    const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buf, &glyph_count);
+    const hb_glyph_position_t* pos = hb_buffer_get_glyph_positions(buf, &glyph_count);
+
+    out.glyphs.reserve(out.glyphs.size() + glyph_count);
+    for (unsigned int i = 0; i < glyph_count; ++i) {
+        ShapedGlyph g{};
+        g.glyph_id = infos[i].codepoint;
+        g.cluster = infos[i].cluster;
+        g.x_advance = static_cast<f32>(pos[i].x_advance) / 64.0f;
+        g.y_advance = static_cast<f32>(pos[i].y_advance) / 64.0f;
+        g.x_offset = static_cast<f32>(pos[i].x_offset) / 64.0f;
+        g.y_offset = static_cast<f32>(pos[i].y_offset) / 64.0f;
+        g.font_index = run.font_index;
+
+        hb_glyph_extents_t ext{};
+        if (hb_font_get_glyph_extents(hb_font, g.glyph_id, &ext) != 0) {
+            g.sdf_width = std::abs(static_cast<f32>(ext.width) / 64.0f);
+            g.sdf_height = std::abs(static_cast<f32>(ext.height) / 64.0f);
+        }
+
+        out.total_advance_x += g.x_advance;
+        out.glyphs.push_back(g);
+    }
+}
+
 } // namespace
 
 // --- TextShaper (HarfBuzz + FreeType2) ---
@@ -196,6 +307,35 @@ Opt<GlyphBitmap> TextShaper::rasterize_glyph(u32 glyph_id, u32 font_index) const
     return out;
 }
 
+template <typename ImplT>
+void resolve_codepoint_runs(const ImplT& impl, const std::vector<DecodedCodepoint>& cps, bool rtl, bool has_rtl,
+                            u8 base_dir, std::vector<u32>& cp_font, std::vector<u8>& cp_rtl) {
+    const usize n = cps.size();
+    std::vector<u8> cp_resolved(n, 0u);
+    for (usize i = 0; i < n; ++i) {
+        const DirClass dc = classify_codepoint(cps[i].cp);
+        if (dc == DirClass::Neutral) continue;
+        cp_font[i] = impl.find_font_for(cps[i].cp);
+        cp_rtl[i] = (dc == DirClass::Rtl || (rtl && !has_rtl)) ? 1u : 0u;
+        cp_resolved[i] = 1u;
+    }
+
+    // Resolve neutral punctuation/spaces against adjacent strong runs so ligatures and bidi boundaries stay intact.
+    for (usize i = 0; i < n; ++i) {
+        if (cp_resolved[i] != 0u) continue;
+        Opt<usize> preferred_neighbor;
+        resolve_neutral_direction(cp_rtl, find_prev_resolved(cp_resolved, i), find_next_resolved(cp_resolved, i),
+                                  base_dir, cp_rtl[i], preferred_neighbor);
+
+        const u32 cp = cps[i].cp;
+        const bool is_joiner = (cp == 0x200Cu || cp == 0x200Du);
+        const bool reuse_neighbor =
+            preferred_neighbor && (is_joiner || impl.font_supports(cp_font[*preferred_neighbor], cp));
+        cp_font[i] = reuse_neighbor ? cp_font[*preferred_neighbor] : impl.find_font_for(cp);
+        cp_resolved[i] = 1u;
+    }
+}
+
 ShapedRun TextShaper::shape_utf8(StrView utf8_text, bool rtl) const {
     ShapedRun out{};
     out.rtl = rtl;
@@ -204,149 +344,21 @@ ShapedRun TextShaper::shape_utf8(StrView utf8_text, bool rtl) const {
     const auto cps = decode_utf8(utf8_text);
     if (cps.empty()) return out;
 
-    bool has_rtl = false;
-    bool has_first_strong = false;
-    bool first_strong_rtl = false;
-    for (const DecodedCodepoint& d : cps) {
-        const DirClass dc = classify_codepoint(d.cp);
-        if (dc == DirClass::Rtl) {
-            has_rtl = true;
-            if (!has_first_strong) {
-                has_first_strong = true;
-                first_strong_rtl = true;
-            }
-        } else if (dc == DirClass::Ltr) {
-            if (!has_first_strong) {
-                has_first_strong = true;
-                first_strong_rtl = false;
-            }
-        }
-    }
+    const BidiSummary bidi = analyze_bidi(cps);
+    const bool base_rtl = rtl || bidi.first_strong_rtl;
+    const u8 base_dir = static_cast<u8>(base_rtl ? 1u : 0u);
+    out.rtl = rtl || bidi.has_rtl;
 
-    const bool effective_rtl = rtl || has_rtl;
-    const bool base_rtl = rtl || first_strong_rtl;
-    out.rtl = effective_rtl;
+    std::vector<u32> cp_font(cps.size(), 0u);
+    std::vector<u8> cp_rtl(cps.size(), base_dir);
+    resolve_codepoint_runs(*impl_, cps, rtl, bidi.has_rtl, base_dir, cp_font, cp_rtl);
 
-    const usize n = cps.size();
-    std::vector<u32> cp_font(n, 0u);
-    std::vector<u8> cp_rtl(n, static_cast<u8>(base_rtl ? 1u : 0u));
-    std::vector<u8> cp_resolved(n, 0u);
-
-    for (usize i = 0; i < n; ++i) {
-        const DirClass dc = classify_codepoint(cps[i].cp);
-        if (dc == DirClass::Neutral) continue;
-        cp_font[i] = impl_->find_font_for(cps[i].cp);
-        if (dc == DirClass::Rtl) {
-            cp_rtl[i] = 1u;
-        } else {
-            cp_rtl[i] = (rtl && !has_rtl) ? 1u : 0u;
-        }
-        cp_resolved[i] = 1u;
-    }
-
-    // Resolve neutral punctuation/spaces against adjacent strong runs so ligatures and bidi boundaries stay intact.
-    for (usize i = 0; i < n; ++i) {
-        if (cp_resolved[i] != 0u) continue;
-        Opt<usize> prev_idx;
-        if (i > 0u) {
-            for (usize p = i; p > 0u; --p) {
-                if (cp_resolved[p - 1u] != 0u) {
-                    prev_idx = p - 1u;
-                    break;
-                }
-            }
-        }
-        Opt<usize> next_idx;
-        for (usize j = i + 1u; j < n; ++j) {
-            if (cp_resolved[j] != 0u) {
-                next_idx = j;
-                break;
-            }
-        }
-
-        u8 resolved_dir = static_cast<u8>(base_rtl ? 1u : 0u);
-        Opt<usize> preferred_neighbor;
-        if (prev_idx && next_idx) {
-            if (cp_rtl[*prev_idx] == cp_rtl[*next_idx]) {
-                resolved_dir = cp_rtl[*prev_idx];
-                preferred_neighbor = prev_idx;
-            } else {
-                resolved_dir = static_cast<u8>(base_rtl ? 1u : 0u);
-                preferred_neighbor = (resolved_dir == cp_rtl[*next_idx]) ? next_idx : prev_idx;
-            }
-        } else if (prev_idx) {
-            resolved_dir = cp_rtl[*prev_idx];
-            preferred_neighbor = prev_idx;
-        } else if (next_idx) {
-            resolved_dir = cp_rtl[*next_idx];
-            preferred_neighbor = next_idx;
-        }
-
-        cp_rtl[i] = resolved_dir;
-        const u32 cp = cps[i].cp;
-        const bool is_joiner = (cp == 0x200Cu || cp == 0x200Du);
-        if (preferred_neighbor && (is_joiner || impl_->font_supports(cp_font[*preferred_neighbor], cp))) {
-            cp_font[i] = cp_font[*preferred_neighbor];
-        } else {
-            cp_font[i] = impl_->find_font_for(cp);
-        }
-        cp_resolved[i] = 1u;
-    }
-
-    std::vector<ScriptRun> runs;
-    for (usize i = 0; i < n; ++i) {
-        const u32 font_idx = cp_font[i];
-        const bool run_rtl = cp_rtl[i] != 0u;
-        if (!runs.empty() && runs.back().font_index == font_idx && runs.back().rtl == run_rtl) {
-            runs.back().byte_len += cps[i].length;
-        } else {
-            runs.push_back(ScriptRun{cps[i].offset, cps[i].length, font_idx, run_rtl});
-        }
-    }
-
-    if (base_rtl && runs.size() > 1u) {
-        std::ranges::reverse(runs);
-    }
-
+    const auto runs = build_script_runs(cps, cp_font, cp_rtl, base_rtl);
     hb_buffer_t* buf = hb_buffer_create();
     for (const ScriptRun& run : runs) {
-        const auto& font = impl_->fonts[run.font_index];
-        if (font.hb_font == nullptr) continue;
-
-        hb_buffer_clear_contents(buf);
-        hb_buffer_add_utf8(buf, utf8_text.data(), static_cast<int>(utf8_text.size()),
-                           static_cast<unsigned int>(run.byte_start), static_cast<int>(run.byte_len));
-        hb_buffer_guess_segment_properties(buf);
-        hb_buffer_set_direction(buf, run.rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
-
-        hb_shape(font.hb_font, buf, nullptr, 0);
-
-        unsigned int glyph_count = 0;
-        const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buf, &glyph_count);
-        const hb_glyph_position_t* pos = hb_buffer_get_glyph_positions(buf, &glyph_count);
-
-        out.glyphs.reserve(out.glyphs.size() + glyph_count);
-        for (unsigned int i = 0; i < glyph_count; ++i) {
-            ShapedGlyph g{};
-            g.glyph_id = infos[i].codepoint;
-            g.cluster = infos[i].cluster;
-            g.x_advance = static_cast<f32>(pos[i].x_advance) / 64.0f;
-            g.y_advance = static_cast<f32>(pos[i].y_advance) / 64.0f;
-            g.x_offset = static_cast<f32>(pos[i].x_offset) / 64.0f;
-            g.y_offset = static_cast<f32>(pos[i].y_offset) / 64.0f;
-            g.font_index = run.font_index;
-
-            hb_glyph_extents_t ext{};
-            if (hb_font_get_glyph_extents(font.hb_font, g.glyph_id, &ext) != 0) {
-                g.sdf_width = std::abs(static_cast<f32>(ext.width) / 64.0f);
-                g.sdf_height = std::abs(static_cast<f32>(ext.height) / 64.0f);
-            }
-
-            out.total_advance_x += g.x_advance;
-            out.glyphs.push_back(g);
-        }
+        hb_font_t* hb_font = impl_->fonts[run.font_index].hb_font;
+        if (hb_font != nullptr) shape_script_run(buf, hb_font, utf8_text, run, out);
     }
-
     hb_buffer_destroy(buf);
     return out;
 }

@@ -29,29 +29,22 @@ bool Media::Movie::pull_input_frame(u32 ch, Vec2& out) {
     return true;
 }
 
-void Media::Movie::pump_audio() {
-    if (!decoder || decoder->audio_sample_rate() == 0u || output_rate == 0u) return;
-    const u32 rate = decoder->audio_sample_rate();
-    const u32 ch = std::max(1u, decoder->audio_channels());
-
-    // Fast exact 1:1 passthrough when decoded rate matches output device rate (e.g. 48 kHz Opus).
-    if (rate == output_rate) {
-        for (;;) {
-            while (audio_scratch_pos < audio_scratch_frames) {
-                const f32 l = audio_scratch[audio_scratch_pos * ch];
-                const f32 r = ch > 1u ? audio_scratch[audio_scratch_pos * ch + 1u] : l;
-                if (!samples.push({l, r})) return;
-                ++audio_scratch_pos;
-            }
-            if (samples.free_space() < kMaxOpusPacketFrames) return;
-            if (!decoder->decode_next_audio_pcm(audio_scratch)) return;
-            audio_scratch_pos = 0;
-            audio_scratch_frames = audio_scratch.size() / ch;
+void Media::Movie::pump_passthrough(u32 ch) {
+    for (;;) {
+        while (audio_scratch_pos < audio_scratch_frames) {
+            const f32 l = audio_scratch[audio_scratch_pos * ch];
+            const f32 r = ch > 1u ? audio_scratch[audio_scratch_pos * ch + 1u] : l;
+            if (!samples.push({l, r})) return;
+            ++audio_scratch_pos;
         }
+        if (samples.free_space() < kMaxOpusPacketFrames) return;
+        if (!decoder->decode_next_audio_pcm(audio_scratch)) return;
+        audio_scratch_pos = 0;
+        audio_scratch_frames = audio_scratch.size() / ch;
     }
+}
 
-    // Linear-interpolation resampling (eliminates ZOH aliasing and never drops packet remainders).
-    const f64 step = static_cast<f64>(rate) / static_cast<f64>(output_rate);
+void Media::Movie::pump_resampled(u32 ch, f64 step) {
     if (resample_seed_state == 0u) {
         if (!pull_input_frame(ch, prev_sample)) return;
         resample_seed_state = 1u;
@@ -75,6 +68,21 @@ void Media::Movie::pump_audio() {
         if (!samples.push(interp)) return;
         resample_pos += step;
     }
+}
+
+void Media::Movie::pump_audio() {
+    if (!decoder || decoder->audio_sample_rate() == 0u || output_rate == 0u) return;
+    const u32 rate = decoder->audio_sample_rate();
+    const u32 ch = std::max(1u, decoder->audio_channels());
+
+    // Fast exact 1:1 passthrough when decoded rate matches output device rate (e.g. 48 kHz Opus).
+    if (rate == output_rate) {
+        pump_passthrough(ch);
+        return;
+    }
+
+    // Linear-interpolation resampling (eliminates ZOH aliasing and never drops packet remainders).
+    pump_resampled(ch, static_cast<f64>(rate) / static_cast<f64>(output_rate));
 }
 
 bool Media::Movie::open(cstr path, AudioEngine& engine) {

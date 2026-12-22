@@ -25,6 +25,69 @@ constexpr u64 saturating_debounce_ns(u64 debounce_ms) noexcept {
     return debounce_ms > max_ms ? std::numeric_limits<u64>::max() : debounce_ms * kNsPerMs;
 }
 
+bool within_debounce_window(u64 debounce_ns, u64 last_poll_ns, u64 now) noexcept {
+    if (debounce_ns == 0u) return false;
+    const u64 elapsed = now >= last_poll_ns ? now - last_poll_ns : 0u;
+    return elapsed < debounce_ns;
+}
+
+bool file_change_less(const core::FileChangeEvent& a, const core::FileChangeEvent& b) noexcept {
+    if (a.path != b.path) return a.path < b.path;
+    if (a.removed != b.removed) return a.removed < b.removed;
+    return a.kind < b.kind;
+}
+
+Str format_event_path(StrView root, StrView relative, PollFileWatcher::PathMode mode) {
+    if (mode == PollFileWatcher::PathMode::Relative) return Str{relative};
+    return path_to_utf8(path_from_utf8(root) / path_from_utf8(relative));
+}
+
+template <typename SnapshotMap>
+void collect_root_diff(StrView root_path, const SnapshotMap& previous, const SnapshotMap& current, u64 now,
+                       PollFileWatcher::PathMode mode, std::vector<core::FileChangeEvent>& events) {
+    for (const auto& [relative, stamp] : current) {
+        const auto it = previous.find(relative);
+        const bool changed =
+            it == previous.end() || it->second.mtime_ticks != stamp.mtime_ticks || it->second.size != stamp.size;
+        if (changed) {
+            events.push_back(core::FileChangeEvent{format_event_path(root_path, relative, mode), now,
+                                                   core::classify_watched_path(relative), false});
+        }
+    }
+    for (const auto& [relative, _] : previous) {
+        if (!current.contains(relative)) {
+            events.push_back(core::FileChangeEvent{format_event_path(root_path, relative, mode), now,
+                                                   core::classify_watched_path(relative), true});
+        }
+    }
+}
+
+bool is_safe_relative_path(const std::filesystem::path& relative) {
+    if (relative.empty() || relative.is_absolute()) return false;
+    return std::ranges::none_of(relative, [](const auto& part) { return part == ".."; });
+}
+
+bool read_regular_entry_stamp(const std::filesystem::directory_entry& entry, const std::filesystem::path& root_path,
+                              Str& rel_out, i64& ticks_out, u64& size_out) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const auto status = entry.symlink_status(ec);
+    if (ec || fs::is_symlink(status) || !fs::is_regular_file(status)) return false;
+
+    const fs::path relative = entry.path().lexically_relative(root_path);
+    if (!is_safe_relative_path(relative)) return false;
+
+    const auto ftime = entry.last_write_time(ec);
+    if (ec) return false;
+    const auto fsize = entry.file_size(ec);
+    if (ec) return false;
+
+    rel_out = generic_path_to_utf8(relative);
+    ticks_out = static_cast<i64>(ftime.time_since_epoch().count());
+    size_out = static_cast<u64>(fsize);
+    return true;
+}
+
 } // namespace
 
 PollFileWatcher::PollFileWatcher() noexcept : PollFileWatcher(0u, PathMode::Full) {}
@@ -69,41 +132,16 @@ std::vector<core::FileChangeEvent> PollFileWatcher::poll_changes() {
     if (roots_.empty()) return events;
 
     const u64 now = now_ns();
-    if (debounce_ns_ > 0u) {
-        const u64 elapsed = now >= last_poll_ns_ ? now - last_poll_ns_ : 0u;
-        if (elapsed < debounce_ns_) return events;
-    }
+    if (within_debounce_window(debounce_ns_, last_poll_ns_, now)) return events;
     last_poll_ns_ = now;
 
     for (auto& root : roots_) {
         if (!scan_snapshot(root.root, root.scratch)) continue;
-
-        const auto emit = [&](StrView relative, bool removed) {
-            Str path = path_mode_ == PathMode::Relative
-                           ? Str{relative}
-                           : path_to_utf8(path_from_utf8(root.root) / path_from_utf8(relative));
-            events.push_back(
-                core::FileChangeEvent{std::move(path), now, core::classify_watched_path(relative), removed});
-        };
-
-        for (const auto& [relative, stamp] : root.scratch) {
-            const auto it = root.snapshot.find(relative);
-            if (it == root.snapshot.end() || it->second.mtime_ticks != stamp.mtime_ticks ||
-                it->second.size != stamp.size) {
-                emit(relative, false);
-            }
-        }
-        for (const auto& [relative, _] : root.snapshot) {
-            if (!root.scratch.contains(relative)) emit(relative, true);
-        }
+        collect_root_diff(root.root, root.snapshot, root.scratch, now, path_mode_, events);
         root.snapshot.swap(root.scratch);
     }
 
-    std::ranges::sort(events, [](const core::FileChangeEvent& a, const core::FileChangeEvent& b) {
-        if (a.path != b.path) return a.path < b.path;
-        if (a.removed != b.removed) return a.removed < b.removed;
-        return a.kind < b.kind;
-    });
+    std::ranges::sort(events, file_change_less);
     return events;
 }
 
@@ -123,32 +161,15 @@ bool PollFileWatcher::scan_snapshot(StrView root, Snapshot& out) {
     if (ec) return false;
     if (!is_dir) return true;
 
+    Str relative;
+    i64 ticks = 0;
+    u64 fsize = 0;
     for (fs::recursive_directory_iterator it(root_path, fs::directory_options::skip_permission_denied, ec), end;
          it != end; it.increment(ec)) {
         if (ec) return false;
-
-        std::error_code entry_ec;
-        const auto status = it->symlink_status(entry_ec);
-        if (entry_ec || fs::is_symlink(status) || !fs::is_regular_file(status)) continue;
-
-        const fs::path relative = it->path().lexically_relative(root_path);
-        if (relative.empty() || relative.is_absolute()) continue;
-        bool escapes_root = false;
-        for (const auto& part : relative) {
-            if (part == "..") {
-                escapes_root = true;
-                break;
-            }
+        if (read_regular_entry_stamp(*it, root_path, relative, ticks, fsize)) {
+            out.insert_or_assign(relative, FileStamp{ticks, fsize});
         }
-        if (escapes_root) continue;
-
-        const auto ftime = it->last_write_time(entry_ec);
-        if (entry_ec) continue;
-        const auto fsize = it->file_size(entry_ec);
-        if (entry_ec) continue;
-
-        const i64 ticks = static_cast<i64>(ftime.time_since_epoch().count());
-        out.insert_or_assign(generic_path_to_utf8(relative), FileStamp{ticks, static_cast<u64>(fsize)});
     }
     return !ec;
 }
