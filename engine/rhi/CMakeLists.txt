@@ -19,6 +19,7 @@ function(engine_configure_rhi_archive target)
 		FILE_SET HEADERS
 		BASE_DIRS include
 		FILES
+			include/engine/rhi.hpp
 			include/engine/rhi/rhi.hpp
 	)
 	target_link_libraries(${target}

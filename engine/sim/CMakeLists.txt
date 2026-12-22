@@ -42,6 +42,7 @@ target_sources(engine_sim PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/engine/sim.hpp
 		include/engine/sim/components.hpp
 		include/engine/sim/world.hpp
 		include/engine/sim/hierarchy.hpp
