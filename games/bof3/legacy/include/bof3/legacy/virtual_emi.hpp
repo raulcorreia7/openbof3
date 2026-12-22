@@ -1,8 +1,8 @@
 #pragma once
 
 #include <content/retail/emi.hpp>
-#include <foundation/base/scalars.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <expected>
 #include <functional>
@@ -11,16 +11,16 @@
 #include <string>
 #include <string_view>
 
-namespace content::retail {
+namespace bof3::retail {
 struct Format;
 }
 
 namespace bof3::legacy {
 
-using foundation::scalars::u32;
-using foundation::scalars::u64;
-using foundation::scalars::u8;
-using foundation::scalars::usize;
+using core::u32;
+using core::u64;
+using core::u8;
+using core::usize;
 
 // Host classification for one parsed EMI slot. Table and Data slots may be overlaid from data
 // mounts; OpaqueCode slots keep their original bytes and reject overlays.
@@ -30,7 +30,7 @@ enum class EmiSlotKind : u8 {
     OpaqueCode,
 };
 
-using EmiSlotClassifier = std::function<EmiSlotKind(usize slot, const content::retail::EmiEntry& entry)>;
+using EmiSlotClassifier = std::function<EmiSlotKind(usize slot, const bof3::retail::EmiEntry& entry)>;
 
 // Rebuild lets a replacement change payload length and reflows later slots. Fixed requires every
 // replacement to keep its original payload length so offsets and archive size stay unchanged.
@@ -68,10 +68,10 @@ struct VirtualEmiError {
 // decoder. A validated area archive can expose its grid and actor operands as typed data.
 struct EmiSlotClassification {
     EmiSlotKind kind = EmiSlotKind::OpaqueCode;
-    const content::retail::Format* format = nullptr;
+    const bof3::retail::Format* format = nullptr;
 };
 
-[[nodiscard]] EmiSlotClassification classify_emi_slot(const content::retail::EmiEntry& entry);
+[[nodiscard]] EmiSlotClassification classify_emi_slot(const bof3::retail::EmiEntry& entry);
 
 // Applies sparse data-mount overlays at emi/<normalized archive_path>/<decimal slot>.bin from
 // the read-only VFS to an already parsed EMI archive. Overlays may resize a payload and update
@@ -80,19 +80,19 @@ struct EmiSlotClassification {
 // and untouched slots stay unchanged. Overlays for OpaqueCode slots are refused, overlay bytes
 // are never executed, and failure returns no partial result. Passing an lvalue copies it before
 // any edit, while std::move avoids that copy.
-[[nodiscard]] std::expected<content::retail::EmiArchive, VirtualEmiError>
-resolve_virtual_emi(content::retail::EmiArchive base, const foundation::io::vfs& files, std::string_view archive_path,
+[[nodiscard]] std::expected<bof3::retail::EmiArchive, VirtualEmiError>
+resolve_virtual_emi(bof3::retail::EmiArchive base, const io::vfs& files, std::string_view archive_path,
                     const EmiSlotClassifier& classify, const VirtualEmiOptions& options = {});
 
 struct VirtualEmiResolution {
-    content::retail::EmiArchive archive;
+    bof3::retail::EmiArchive archive;
     u64 overlay_bytes = 0;
 };
 
 // Runs the shared slot policy over the archive, validates each replaced payload with the format
 // and original header shape selected before replacement, and reports the overlay bytes read.
 [[nodiscard]] std::expected<VirtualEmiResolution, VirtualEmiError>
-resolve_policy_virtual_emi(content::retail::EmiArchive base, const foundation::io::vfs& files,
-                           std::string_view archive_path, const VirtualEmiOptions& options = {});
+resolve_policy_virtual_emi(bof3::retail::EmiArchive base, const io::vfs& files, std::string_view archive_path,
+                           const VirtualEmiOptions& options = {});
 
 } // namespace bof3::legacy

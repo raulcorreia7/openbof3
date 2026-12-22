@@ -1,11 +1,11 @@
 #include "client.hpp"
 
-#include <engine/core/crash_report.hpp>
-#include <engine/core/log.hpp>
-#include <engine/core/perf_config.hpp>
-#include <engine/core/profile.hpp>
-#include <foundation/host/files.hpp>
-#include <foundation/paths/utf8.hpp>
+#include <engine/base/crash_report.hpp>
+#include <engine/base/log.hpp>
+#include <engine/base/paths/utf8.hpp>
+#include <engine/base/perf_config.hpp>
+#include <engine/base/platform/files.hpp>
+#include <engine/base/profile.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -17,15 +17,15 @@
 #include <stdexcept>
 #include <thread>
 
-namespace engine::client::app {
+namespace client {
 
-using namespace engine::types;
-using namespace engine::sim;
+using namespace core;
+using namespace sim;
 
 namespace {
 
-using foundation::paths::path_from_utf8;
-using foundation::paths::path_to_utf8;
+using core::path_from_utf8;
+using core::path_to_utf8;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
@@ -71,15 +71,15 @@ void Client::configure_bridge_and_perf() {
         mod_overlay.load_profile(options.profile);
         world.registry().ctx().emplace<ModStateSnapshot>(mod_overlay.initial_state());
     }
-    engine::core::RuntimePerfConfig perf_cfg =
-        options.fluid ? engine::core::RuntimePerfConfig::fluid(options.present_hz) : engine::core::RuntimePerfConfig{};
-    perf_cfg.apply_system_ram_budget(engine::client::query_system_ram_mb());
+    core::RuntimePerfConfig perf_cfg =
+        options.fluid ? core::RuntimePerfConfig::fluid(options.present_hz) : core::RuntimePerfConfig{};
+    perf_cfg.apply_system_ram_budget(client::query_system_ram_mb());
     perf_cfg.deterministic_mode = options.offscreen;
     perf_cfg.vanilla_mode = options.vanilla;
     bridge.perf = perf_cfg.effective();
     if ((bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode) || options.dev_mode) {
         for (const auto& path : options.mods) {
-            auto watcher = engine::client::make_polling_file_watcher(100u);
+            auto watcher = client::make_polling_file_watcher(100u);
             if (watcher->watch_directory(path)) mod_watchers.push_back(std::move(watcher));
         }
     }
@@ -149,7 +149,7 @@ void Client::open() {
 
 void Client::open_game() {
     if (options.disc.empty()) throw std::runtime_error("game disc is required");
-    Str resolved_adapter = engine::core::resolve_module_path(options.adapter);
+    Str resolved_adapter = core::resolve_module_path(options.adapter);
     if (resolved_adapter.empty()) resolved_adapter = options.adapter;
     if (!adapter.open(resolved_adapter)) throw std::runtime_error("cannot open content adapter " + options.adapter);
     const auto load = reinterpret_cast<LoadContent>(adapter.symbol("engine_load_content"));
@@ -164,14 +164,13 @@ void Client::open_game() {
 }
 
 void Client::report(StrView reason) const {
-    engine::core::CrashReportInput data;
+    core::CrashReportInput data;
     data.app_name = path_to_utf8(path_from_utf8(options.game).stem());
     data.reason = reason;
     data.summary_title = bridge.frame.active_mode;
     data.raw_log = bridge.frame.status_banner;
     data.private_roots = {options.profile};
-    const auto result =
-        engine::core::create_crash_bundle(path_to_utf8(path_from_utf8(options.profile) / "reports"), data);
+    const auto result = core::create_crash_bundle(path_to_utf8(path_from_utf8(options.profile) / "reports"), data);
     if (!result) throw std::runtime_error(result.error());
     std::cerr << "Diagnostic bundle " << result->share_zip_path << '\n';
 }
@@ -604,13 +603,13 @@ void Client::load_input_bindings() {
     const auto path = path_from_utf8(options.profile) / "input.toml";
     try {
         if (fs::exists(path)) {
-            const auto text = foundation::host::read_file(path, 64u * 1024u);
+            const auto text = platform::read_file(path, 64u * 1024u);
             if (!window.action_map().load_toml(text)) {
-                ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine, "invalid input.toml, using game defaults");
+                ENGINE_LOG_CH_WARN(core::LogChannel::Engine, "invalid input.toml, using game defaults");
             }
         }
     } catch (const std::exception& e) {
-        ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine, Str("failed reading input.toml: ") + e.what());
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str("failed reading input.toml: ") + e.what());
     }
     bridge.action_binding_labels = window.action_map().summary_labels();
 }
@@ -618,11 +617,11 @@ void Client::load_input_bindings() {
 void Client::save_input_bindings() {
     const auto path = path_from_utf8(options.profile) / "input.toml";
     try {
-        foundation::host::replace_file(path, window.action_map().serialize_toml());
+        platform::replace_file(path, window.action_map().serialize_toml());
     } catch (const std::exception& e) {
-        ENGINE_LOG_CH_WARN(engine::core::LogChannel::Engine, Str("failed writing input.toml: ") + e.what());
+        ENGINE_LOG_CH_WARN(core::LogChannel::Engine, Str("failed writing input.toml: ") + e.what());
     }
     bridge.action_binding_labels = window.action_map().summary_labels();
 }
 
-} // namespace engine::client::app
+} // namespace client

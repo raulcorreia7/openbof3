@@ -6,7 +6,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <utility>
 
-namespace engine::anim {
+namespace anim {
 
 namespace {
 
@@ -96,4 +96,4 @@ void compute_model_matrices(const SkeletonDesc& skeleton, const PoseBuffer& loca
     }
 }
 
-} // namespace engine::anim
+} // namespace anim

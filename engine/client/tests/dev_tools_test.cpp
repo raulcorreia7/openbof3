@@ -1,7 +1,7 @@
+#include <engine/base/log.hpp>
 #include <engine/client/dev_console.hpp>
 #include <engine/client/dev_inspector.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/log.hpp>
 #include <engine/sim/reflection.hpp>
 #include <engine/sim/world.hpp>
 
@@ -9,11 +9,11 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core;
-using namespace engine::sim;
-using namespace engine::types;
-using namespace engine::core::literals;
+using namespace client;
+using namespace core;
+using namespace sim;
+using namespace core;
+using namespace core::literals;
 
 TEST_CASE("dev_tools: inspector tab cycling, frame ring stats, memory, entities, reload events") {
     DevInspector inspector;

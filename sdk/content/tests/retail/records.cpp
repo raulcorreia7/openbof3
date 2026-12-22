@@ -1,12 +1,12 @@
 #include <content/retail/records.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../corpus.hpp"
 
 #include <algorithm>
 #include <doctest/doctest.h>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 
 namespace {
@@ -41,7 +41,7 @@ void synthetic() {
     for (usize i = start; i < end; i += 23) payload[i] = std::byte{0};
     payload[start + 1] = std::byte{0xff};
     payload[last] = std::byte{11};
-    for (foundation::scalars::i32 i = 0; i < 11; ++i) {
+    for (core::i32 i = 0; i < 11; ++i) {
         payload[last + 1 + 2 * i] = std::byte{4};
         payload[last + 2 + 2 * i] = std::byte{15};
     }
@@ -66,7 +66,7 @@ void synthetic() {
         reject([&] { parse_shops(out); });
     }
     auto rows = shops.rows();
-    constexpr std::array<foundation::scalars::u8, 5> limits{92, 83, 68, 52, 16};
+    constexpr std::array<core::u8, 5> limits{92, 83, 68, 52, 16};
     for (usize i = 0; i < limits.size(); ++i) {
         auto& slot = rows.back().slots.back();
         slot = {static_cast<ShopCategory>(i), limits[i]};

@@ -6,16 +6,16 @@
 #include <string>
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
+using namespace core;
+using core::MenuEditMode;
+using core::MenuOptionRow;
 using detail::kNoOption;
-using engine::core::MenuEditMode;
-using engine::core::MenuOptionRow;
-using engine::sim::LuauOption;
-using engine::sim::LuauOptionKind;
-using engine::sim::ModOptionRow;
-using engine::sim::ModOptions;
+using sim::LuauOption;
+using sim::LuauOptionKind;
+using sim::ModOptionRow;
+using sim::ModOptions;
 
 namespace {
 
@@ -118,7 +118,7 @@ ModMenuRow make_option_row(const ModOptionRow& row, usize index, i32 draft, bool
 }
 
 void fill_edit_row(const ModOptions& options, const ModMenuRow& row, MenuOptionRow& out) {
-    out.id = engine::core::StrId{StrView{row.id}};
+    out.id = core::StrID{StrView{row.id}};
     out.label = row.label;
     out.value = row.value;
     out.draft_value = row.draft_value;
@@ -295,7 +295,7 @@ usize ModMenuController::editing_index(const PageModel& model) const noexcept {
 }
 
 void ModMenuController::sync_edit(const ModOptions& options, const PageModel& model) {
-    engine::core::SelectToEditController next;
+    core::SelectToEditController next;
     std::vector<Str> keys;
     next.rows.reserve(model.rows.size());
     keys.reserve(model.rows.size());
@@ -372,4 +372,4 @@ Opt<ModMenuRow> ModMenuController::selected(const ModOptions& options) const {
     return model.rows[model.cursor];
 }
 
-} // namespace engine::client
+} // namespace client

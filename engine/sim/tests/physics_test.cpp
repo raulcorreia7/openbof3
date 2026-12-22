@@ -1,4 +1,4 @@
-#include <engine/core/strings.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/physics.hpp>
 
 #include <algorithm>
@@ -9,7 +9,7 @@
 
 namespace {
 
-using namespace engine::sim;
+using namespace sim;
 
 PhysicsWorld make_test_world(u32& out_char_id) {
     PhysicsWorld world;
@@ -107,17 +107,17 @@ TEST_CASE("physics_test: test_deterministic_replay_and_snapshot") {
 }
 
 TEST_CASE("physics_test: engine_physics_box3d_rigid_bodies_raycast_and_overlap") {
-    engine::physics::PhysicsWorld world;
-    CHECK(engine::core::StrView(engine::physics::PhysicsWorld::backend_name()) == "box3d");
+    physics::PhysicsWorld world;
+    CHECK(core::StrView(physics::PhysicsWorld::backend_name()) == "box3d");
 
     // Static floor slab at y in [-1, 0]
-    const u32 floor_id = world.add_static_box(engine::physics::Aabb{{-10.0f, -1.0f, -10.0f}, {10.0f, 0.0f, 10.0f}});
+    const u32 floor_id = world.add_static_box(physics::Aabb{{-10.0f, -1.0f, -10.0f}, {10.0f, 0.0f, 10.0f}});
     CHECK(floor_id > 0u);
 
     // Dynamic sphere dropped from y = 5.0 onto the floor
-    engine::physics::RigidBodyDesc ball_desc{};
-    ball_desc.kind = engine::physics::BodyKind::Dynamic;
-    ball_desc.shape = engine::physics::ShapeKind::Sphere;
+    physics::RigidBodyDesc ball_desc{};
+    ball_desc.kind = physics::BodyKind::Dynamic;
+    ball_desc.shape = physics::ShapeKind::Sphere;
     ball_desc.position = {0.0f, 5.0f, 0.0f};
     ball_desc.radius = 0.5f;
     const u32 ball_id = world.create_rigid_body(ball_desc);
@@ -130,7 +130,7 @@ TEST_CASE("physics_test: engine_physics_box3d_rigid_bodies_raycast_and_overlap")
     CHECK(hit.point.y > 5.0f);
 
     // Overlap AABB around the sphere should return ball_id
-    const auto overlaps = world.overlap_aabb(engine::physics::Aabb{{-1.0f, 4.0f, -1.0f}, {1.0f, 6.0f, 1.0f}});
+    const auto overlaps = world.overlap_aabb(physics::Aabb{{-1.0f, 4.0f, -1.0f}, {1.0f, 6.0f, 1.0f}});
     CHECK(std::ranges::find(overlaps, ball_id) != overlaps.end());
 
     // Step simulation: sphere falls under gravity and lands on the static floor (resting around y ~= 0.5)

@@ -1,13 +1,13 @@
 #pragma once
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/host_bridge.hpp>
 
-namespace engine::client::app {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
+using namespace core;
+using core::Str;
 
 struct Command {
     sim::InputSnapshot input;
@@ -18,4 +18,4 @@ struct Command {
 
 Command parse_command(const Str& line);
 
-} // namespace engine::client::app
+} // namespace client

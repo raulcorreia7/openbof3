@@ -1,8 +1,8 @@
 #include "disc_location.hpp"
 
-#include <foundation/base/bytes.hpp>
-#include <foundation/host/files.hpp>
-#include <foundation/paths/utf8.hpp>
+#include <engine/base/bytes.hpp>
+#include <engine/base/paths/utf8.hpp>
+#include <engine/base/platform/files.hpp>
 
 #include <algorithm>
 #include <array>
@@ -13,8 +13,8 @@
 
 namespace bof3::legacy::disc {
 namespace fs = std::filesystem;
-using foundation::paths::path_from_utf8;
-using foundation::paths::path_to_utf8;
+using core::path_from_utf8;
+using core::path_to_utf8;
 
 Str lowercase(StrView text) {
     Str result(text);
@@ -31,11 +31,11 @@ namespace {
     return s;
 }
 
-[[nodiscard]] Opt<Str> parse_cue_first_track(const foundation::io::byte_source& source) {
+[[nodiscard]] Opt<Str> parse_cue_first_track(const io::byte_source& source) {
     const u64 size = source.size();
     if (size == 0u || size > 64u * 1024u) return std::nullopt;
     Str text(static_cast<usize>(size), '\0');
-    if (!foundation::io::read_exact(source, 0, std::as_writable_bytes(std::span{text})).has_value()) {
+    if (!io::read_exact(source, 0, std::as_writable_bytes(std::span{text})).has_value()) {
         return std::nullopt;
     }
     if (text.find('\0') != Str::npos) return std::nullopt;
@@ -94,17 +94,17 @@ Opt<fs::path> resolve_track(const fs::path& cue, Str name) {
 }
 
 Expected<Image, Str> open_image(fs::path path) {
-    using foundation::base::read_le;
+    using core::read_le;
     const auto ext = lowercase(path_to_utf8(path.extension()));
     if (ext == ".chd")
         return std::unexpected("extract CHD first with make extract DISC=<image.chd> and open build/disc/usa");
-    auto file = foundation::host::open_file_source(path);
+    auto file = platform::open_file_source(path);
     if (!file) return std::unexpected("cannot open disc file: " + path_to_utf8(path));
     if (auto name = parse_cue_first_track(**file)) {
         auto track = resolve_track(path, std::move(*name));
         if (!track) return std::unexpected("cannot find Track 1 for " + path_to_utf8(path));
         path = std::move(*track);
-        file = foundation::host::open_file_source(path);
+        file = platform::open_file_source(path);
         if (!file) return std::unexpected("cannot open disc track: " + path_to_utf8(path));
     } else if (ext == ".cue")
         return std::unexpected("no Track 1 FILE entry in " + path_to_utf8(path));
@@ -114,7 +114,7 @@ Expected<Image, Str> open_image(fs::path path) {
     const auto size = (*file)->size();
     for (const auto layout : layouts) {
         if (size % layout.stride != 0 || size / layout.stride <= 16) continue;
-        if (!foundation::io::read_exact(**file, layout.offset(16), sector)) continue;
+        if (!io::read_exact(**file, layout.offset(16), sector)) continue;
         if (sector[0] != byte{1} || std::memcmp(sector.data() + 1, "CD001", 5) != 0 || sector[6] != byte{1}) continue;
         constexpr usize root = 156;
         return Image{std::move(path), std::move(*file), layout, *read_le<u32>(ByteSpan(sector), root + 2),

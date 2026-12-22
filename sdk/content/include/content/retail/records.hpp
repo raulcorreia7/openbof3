@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 enum class ShopCategory : u8 { item = 0, weapon = 1, armor = 2, accessory = 3, vital = 4, empty = 0xff };
 
@@ -54,4 +54,4 @@ struct ShopPayload {
 ShopTable parse_shops(std::span<const std::byte> game_payload, ShopProfile profile = usa_shops);
 void encode_shops(const ShopTable& shops, std::span<std::byte> game_payload);
 
-} // namespace content::retail
+} // namespace bof3::retail

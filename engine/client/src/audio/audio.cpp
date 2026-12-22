@@ -1,5 +1,5 @@
+#include <engine/base/profile.hpp>
 #include <engine/client/audio.hpp>
-#include <engine/core/profile.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -15,7 +15,7 @@
   #define ENGINE_RESTRICT
 #endif
 
-namespace engine::audio {
+namespace audio {
 
 namespace {
 
@@ -593,4 +593,4 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
     rendered_frames_.fetch_add(frames, std::memory_order_release);
 }
 
-} // namespace engine::audio
+} // namespace audio

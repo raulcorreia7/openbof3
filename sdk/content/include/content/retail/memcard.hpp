@@ -1,6 +1,6 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 #include <span>
@@ -8,9 +8,9 @@
 #include <string_view>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 inline constexpr usize memcard_size = 128U * 1024U;
 inline constexpr usize memcard_frame_size = 128U;
@@ -99,4 +99,4 @@ u32 write_memcard_save(std::span<std::byte> card, std::string_view filename, std
 // Frees every block in the save chain starting at a 1-based head slot [1..15].
 void delete_memcard_save(std::span<std::byte> card, u32 first_slot);
 
-} // namespace content::retail
+} // namespace bof3::retail

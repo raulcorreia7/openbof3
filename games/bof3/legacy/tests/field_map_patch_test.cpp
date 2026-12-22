@@ -1,6 +1,6 @@
 #include <bof3/types.hpp>
 #include <content/retail/area.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../src/field_map_patch.hpp"
 
@@ -187,11 +187,11 @@ bool accepts(const Bytes& original, const Bytes& candidate) {
 
 TEST_CASE("Field map fixture round-trips through the sdk/content decoder") {
     const auto fixture = make_fixture();
-    CHECK(content::retail::encode_area(content::retail::parse_area(fixture.bytes)) == fixture.bytes);
+    CHECK(bof3::retail::encode_area(bof3::retail::parse_area(fixture.bytes)) == fixture.bytes);
     MapFixtureInput input;
     input.heights = false;
     const auto without_heights = make_fixture(input);
-    CHECK(content::retail::encode_area(content::retail::parse_area(without_heights.bytes)) == without_heights.bytes);
+    CHECK(bof3::retail::encode_area(bof3::retail::parse_area(without_heights.bytes)) == without_heights.bytes);
 }
 
 TEST_CASE("Field map accepts Studio overlay edits") {

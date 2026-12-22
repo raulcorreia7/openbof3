@@ -4,9 +4,9 @@
 // Any game module (shared or static) consumes InputSnapshot / an optional content package
 // and emits RenderFrameOutput (2D quads + audio triggers + status HUD telemetry).
 
-#include <engine/core/perf_config.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/perf_config.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/game_api_abi.h>
 
 #include <limits>
@@ -14,10 +14,10 @@
 #include <utility>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::Str;
+using namespace core;
+using core::Str;
 
 enum HostInputBits : u32 {
     HostInputNone = ENGINE_INPUT_NONE,
@@ -151,7 +151,7 @@ struct RenderFrameOutput {
     std::vector<std::pair<Str, usize>> counters;
     bool reload_safe = false;
     bool menu_editing = false;
-    [[nodiscard]] Opt<usize> counter(engine::core::StrView name) const {
+    [[nodiscard]] Opt<usize> counter(core::StrView name) const {
         for (const auto& [key, value] : counters)
             if (name == key) return value;
         return {};
@@ -196,8 +196,8 @@ struct HostBridge {
     u32 width = 1280, height = 720;
     RenderFrameOutput frame;
     std::vector<byte> reload_state;
-    std::vector<std::pair<engine::core::StrId, i32>> reload_options;
-    engine::core::RuntimePerfConfig perf{};
+    std::vector<std::pair<core::StrID, i32>> reload_options;
+    core::RuntimePerfConfig perf{};
     f64 present_alpha = 0.0;
     bool request_quit = false;
     // Host-owned rebindable control reflection (zero platform headers across ABI).
@@ -209,4 +209,4 @@ struct HostBridge {
     usize quad_capacity = std::numeric_limits<usize>::max();
 };
 
-} // namespace engine::sim
+} // namespace sim

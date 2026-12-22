@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/strings.hpp>
-#include <foundation/base/types.hpp>
-#include <foundation/io/source.hpp>
+#include <engine/base/io/source.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 
 #include <filesystem>
 #include <memory>
 
 namespace bof3::legacy::disc {
 
-using namespace foundation::types;
+using namespace core;
 inline constexpr usize sector_bytes = 2048;
 
 struct SectorLayout {
@@ -24,7 +24,7 @@ struct SectorLayout {
 
 struct Image {
     std::filesystem::path path;
-    std::shared_ptr<const foundation::io::byte_source> source;
+    std::shared_ptr<const io::byte_source> source;
     SectorLayout layout;
     u32 root_lba;
     u32 root_size;

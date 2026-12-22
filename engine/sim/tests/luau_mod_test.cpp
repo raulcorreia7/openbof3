@@ -9,8 +9,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 using Clock = std::chrono::steady_clock;
 
 TEST_CASE("luau_mod_test: test_two_stage_mod_loader_bridge_and_hot_reload") {
@@ -616,8 +616,8 @@ TEST_CASE("luau_mod_test: event_queue_subscription_lifecycle") {
 
     EventQueue queue;
     std::vector<i32> seen;
-    EventQueue::SubscriptionId first = EventQueue::kInvalidSubscription;
-    EventQueue::SubscriptionId second = EventQueue::kInvalidSubscription;
+    EventQueue::SubscriptionID first = EventQueue::kInvalidSubscription;
+    EventQueue::SubscriptionID second = EventQueue::kInvalidSubscription;
 
     first = queue.subscribe<ProbeEvent>([&](const ProbeEvent& ev) {
         seen.push_back(ev.value);

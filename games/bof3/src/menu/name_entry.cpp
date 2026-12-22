@@ -42,7 +42,7 @@ void NameEntry::reset(Str initial_name) {
 }
 
 NameEntryResult NameEntry::tick(u32 repeated, u32 pressed, Str& hero_name) {
-    using namespace engine::sim;
+    using namespace sim;
 
     const auto commit_name = [&]() -> NameEntryResult {
         while (!draft_.empty() && draft_.back() == ' ') draft_.pop_back();
@@ -113,8 +113,7 @@ NameEntryResult NameEntry::tick(u32 repeated, u32 pressed, Str& hero_name) {
     return commit_name();
 }
 
-void NameEntry::render(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art,
-                       f32 ratio) const {
+void NameEntry::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
     frame.status_banner = draft_;
     draw_menu_backdrop(frame, art, ratio, 9u);

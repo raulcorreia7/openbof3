@@ -90,7 +90,7 @@ constexpr u16 make_tpage(u16 tp, u16 abr, u16 x, u16 y) noexcept {
 }
 
 constexpr u16 make_clut(u16 x, u16 y) noexcept {
-    return static_cast<u16>((y << 6) | ((x >> 4) & 0x3Fu));
+    return static_cast<u16>((static_cast<u32>(y) << 6) | ((static_cast<u32>(x) >> 4) & 0x3Fu));
 }
 
 inline void set_semi_trans(u8* prim, bool enable) noexcept {

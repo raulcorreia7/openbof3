@@ -59,7 +59,7 @@ struct ReloadHeader {
 
 } // namespace
 
-u32 Runtime::find_area_index(const GameContent& content, engine::core::StrView area_id) noexcept {
+u32 Runtime::find_area_index(const GameContent& content, core::StrView area_id) noexcept {
     for (u32 i = 0u; i < content.areas.size(); ++i) {
         if (content.areas[i].area_id == area_id) return i;
     }
@@ -172,8 +172,7 @@ void Runtime::tick(f64 dt) {
     sim_seconds_ += dt;
     fade_.step();
 
-    constexpr u32 kDirectional = engine::sim::HostInputUp | engine::sim::HostInputDown | engine::sim::HostInputLeft |
-                                 engine::sim::HostInputRight;
+    constexpr u32 kDirectional = sim::HostInputUp | sim::HostInputDown | sim::HostInputLeft | sim::HostInputRight;
     const u32 repeated =
         input_repeat_.step(host_.input.held_mask & kDirectional, host_.input.pressed_mask & kDirectional);
     const u32 pressed = host_.input.pressed_mask;
@@ -223,20 +222,20 @@ void Runtime::tick(f64 dt) {
         break;
     }
     case GameMode::Field: {
-        if ((pressed & engine::sim::HostInputPrevious) != 0u) {
+        if ((pressed & sim::HostInputPrevious) != 0u) {
             camera_.turn_yaw(-1024.0f);
         }
-        if ((pressed & engine::sim::HostInputNext) != 0u) {
+        if ((pressed & sim::HostInputNext) != 0u) {
             camera_.turn_yaw(1024.0f);
         }
 
         const f32 move_speed = 4.0f * static_cast<f32>(dt);
         f32 dx = host_.input.move_x;
         f32 dz = host_.input.move_y;
-        if ((host_.input.held_mask & engine::sim::HostInputLeft) != 0u) dx -= 1.0f;
-        if ((host_.input.held_mask & engine::sim::HostInputRight) != 0u) dx += 1.0f;
-        if ((host_.input.held_mask & engine::sim::HostInputUp) != 0u) dz -= 1.0f;
-        if ((host_.input.held_mask & engine::sim::HostInputDown) != 0u) dz += 1.0f;
+        if ((host_.input.held_mask & sim::HostInputLeft) != 0u) dx -= 1.0f;
+        if ((host_.input.held_mask & sim::HostInputRight) != 0u) dx += 1.0f;
+        if ((host_.input.held_mask & sim::HostInputUp) != 0u) dz -= 1.0f;
+        if ((host_.input.held_mask & sim::HostInputDown) != 0u) dz += 1.0f;
 
         if (std::abs(dx) > 1e-4f || std::abs(dz) > 1e-4f) {
             const f32 yaw_rad = camera_.angle_psx.z * (6.28318530717958647692f / 4096.0f);
@@ -260,7 +259,7 @@ void Runtime::tick(f64 dt) {
     render();
 }
 
-void Runtime::on_render_extract(const engine::sim::RenderExtractEvent& /*event*/) const {
+void Runtime::on_render_extract(const sim::RenderExtractEvent& /*event*/) const {
     render();
 }
 
@@ -285,7 +284,7 @@ void Runtime::render() const {
     frame.sprites = content.sprites;
     const f32 ratio =
         host_.height > 0u ? static_cast<f32>(host_.width) / static_cast<f32>(host_.height) : (4.0f / 3.0f);
-    const Span<const engine::sim::RenderImage> art(content.art.data(), content.art.size());
+    const Span<const sim::RenderImage> art(content.art.data(), content.art.size());
 
     switch (mode_) {
     case GameMode::Title:

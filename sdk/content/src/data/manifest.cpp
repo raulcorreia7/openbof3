@@ -1,4 +1,4 @@
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "content/data/addon.hpp"
 #include "content/data/campaign.hpp"
@@ -12,7 +12,7 @@
 #include <string_view>
 #include <utility>
 
-namespace content::data {
+namespace bof3::data {
 namespace {
 using simdjson::dom::array;
 using simdjson::dom::element;
@@ -147,4 +147,4 @@ Campaign parse_campaign(std::string_view json) {
     }
     return campaign;
 }
-} // namespace content::data
+} // namespace bof3::data

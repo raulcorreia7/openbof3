@@ -1,16 +1,16 @@
 #pragma once
 
 #include <content/retail/addresses.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 // Coordinates and width are in VRAM words. Pixels retain their original bit packing.
 struct WordGrid {
@@ -47,4 +47,4 @@ std::vector<std::byte> encode_texture(const TextureData& texture);
 PaletteData parse_palette(u32 address, std::span<const std::byte> payload, PaletteArena arena = usa_addresses.palettes);
 std::vector<std::byte> encode_palette(const PaletteData& palette);
 
-} // namespace content::retail
+} // namespace bof3::retail

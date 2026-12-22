@@ -1,9 +1,9 @@
+#include <engine/base/paths/utf8.hpp>
 #include <engine/client/mod_storage.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/mod_options.hpp>
 #include <engine/sim/world.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include "../mod_overlay.hpp"
 
@@ -19,11 +19,11 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core;
-using namespace engine::sim;
-using namespace engine::types;
-using foundation::paths::path_from_utf8;
+using namespace client;
+using namespace core;
+using namespace sim;
+using namespace core;
+using core::path_from_utf8;
 
 namespace fs = std::filesystem;
 

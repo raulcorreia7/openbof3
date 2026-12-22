@@ -1,7 +1,7 @@
 #include <bof3/battle_members.hpp>
 #include <bof3/battle_party.hpp>
 #include <bof3/types.hpp>
-#include <engine/core/rng.hpp>
+#include <engine/base/rng.hpp>
 
 #include "battle/battle_members.hpp"
 #include "fixtures/battle_members_fixture.hpp"
@@ -20,7 +20,7 @@ using namespace bof3;
 using Store = BattleMemberStore;
 using Fixture = transition::BattleMembersFixture;
 using Point = EncounterLayout::Point;
-using Rng = engine::core::Xoshiro256PlusPlus;
+using Rng = core::Xoshiro256PlusPlus;
 
 struct Marker {
     i32 value{};

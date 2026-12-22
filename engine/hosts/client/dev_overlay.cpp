@@ -1,12 +1,12 @@
 #include "dev_overlay.hpp"
 
-#include <foundation/paths/utf8.hpp>
+#include <engine/base/paths/utf8.hpp>
 
 #include <cstdlib>
 #include <filesystem>
 #include <utility>
 
-namespace engine::client::app {
+namespace client {
 
 namespace {
 
@@ -183,8 +183,7 @@ void DevOverlay::poll_game_watcher(u64 now_ms) {
     if (module && (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) == 0u) return;
 
     std::error_code ec;
-    const auto mtime =
-        std::filesystem::last_write_time(foundation::paths::path_from_utf8(ctx_.host->source_path()), ec);
+    const auto mtime = std::filesystem::last_write_time(core::path_from_utf8(ctx_.host->source_path()), ec);
     if (ec) return;
     const i64 ticks = static_cast<i64>(mtime.time_since_epoch().count());
     if (!has_game_mtime_) {
@@ -322,4 +321,4 @@ void DevOverlay::register_commands() {
     });
 }
 
-} // namespace engine::client::app
+} // namespace client

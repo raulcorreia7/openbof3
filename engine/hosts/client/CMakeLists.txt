@@ -18,7 +18,7 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	mod_overlay.cpp
 	dev_overlay.cpp
 )
-target_link_libraries(${ENGINE_CLIENT_TARGET} PRIVATE foundation::host foundation::paths engine::client engine::warnings)
+target_link_libraries(${ENGINE_CLIENT_TARGET} PRIVATE engine::platform engine::paths engine::client engine::warnings)
 set_target_properties(${ENGINE_CLIENT_TARGET} PROPERTIES
 	RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/bin"
 )
@@ -39,7 +39,7 @@ if(BUILD_TESTING)
 		DEFAULT_ADAPTER_PATH=""
 		DEFAULT_PROFILE_NAME="openbof"
 	)
-	target_link_libraries(engine_hosts_client_tests PRIVATE engine::client engine::sim engine::core foundation::host foundation::paths engine::test_main engine::warnings)
+	target_link_libraries(engine_hosts_client_tests PRIVATE engine::client engine::sim engine::base engine::platform engine::paths engine::test_main engine::warnings)
 	add_doctest_source(engine_hosts_client_tests engine_hosts_client_mod_overlay tests/mod_overlay_test.cpp)
 	add_doctest_source(engine_hosts_client_tests engine_hosts_client_dev_overlay tests/dev_overlay_test.cpp)
 

@@ -1,5 +1,5 @@
 #include <bof3/video/surface.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "trial.hpp"
 
@@ -8,11 +8,11 @@
 #include <span>
 
 namespace {
-using foundation::scalars::i32;
-using foundation::scalars::u16;
-using foundation::scalars::u32;
-using foundation::scalars::u8;
-using foundation::scalars::usize;
+using core::i32;
+using core::u16;
+using core::u32;
+using core::u8;
+using core::usize;
 
 using namespace bof3::video;
 

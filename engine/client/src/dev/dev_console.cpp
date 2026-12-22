@@ -4,7 +4,7 @@
 #include <cctype>
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -381,4 +381,4 @@ void DevConsole::reclaim(RenderFrameOutput& frame) noexcept {
     }
 }
 
-} // namespace engine::client
+} // namespace client

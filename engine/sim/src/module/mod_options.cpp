@@ -5,11 +5,11 @@
 #include <limits>
 #include <utility>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 namespace {
 
@@ -352,4 +352,4 @@ void ModOptions::merge_settings(std::vector<ModSetting>& settings) const {
     }
 }
 
-} // namespace engine::sim
+} // namespace sim

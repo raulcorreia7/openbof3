@@ -1,7 +1,7 @@
+#include <engine/base/asset_store.hpp>
+#include <engine/base/io/async_vfs.hpp>
+#include <engine/base/jobs.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/asset_store.hpp>
-#include <engine/core/jobs.hpp>
-#include <engine/core/vfs.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/world.hpp>
 
@@ -20,12 +20,12 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::client::app;
-using namespace engine::core;
-using namespace engine::sim;
-using namespace engine::types;
-using namespace engine::core::literals;
+using namespace client;
+using namespace client;
+using namespace core;
+using namespace sim;
+using namespace core;
+using namespace core::literals;
 
 namespace fs = std::filesystem;
 
@@ -42,26 +42,24 @@ void write_text_file(const fs::path& path, StrView text) {
     out.write(text.data(), static_cast<std::streamsize>(text.size()));
 }
 
-class SimpleMount final : public foundation::io::mount {
+class SimpleMount final : public io::mount {
 public:
     explicit SimpleMount(Str path, Str data) : path_(std::move(path)), data_(std::move(data)) {}
 
-    std::expected<foundation::io::entry_info, foundation::io::vfs_error> stat(std::string_view path) const override {
-        if (path == path_) return foundation::io::entry_info{data_.size(), false};
-        return std::unexpected(foundation::io::vfs_error::not_found);
+    std::expected<io::entry_info, io::vfs_error> stat(std::string_view path) const override {
+        if (path == path_) return io::entry_info{data_.size(), false};
+        return std::unexpected(io::vfs_error::not_found);
     }
 
-    std::expected<std::unique_ptr<foundation::io::byte_source>, foundation::io::vfs_error>
-    open(std::string_view path) const override {
-        if (path != path_) return std::unexpected(foundation::io::vfs_error::not_found);
+    std::expected<std::unique_ptr<io::byte_source>, io::vfs_error> open(std::string_view path) const override {
+        if (path != path_) return std::unexpected(io::vfs_error::not_found);
         std::vector<byte> bytes(data_.size());
         for (usize i = 0u; i < data_.size(); ++i) bytes[i] = static_cast<byte>(data_[i]);
-        return std::make_unique<foundation::io::memory_source>(std::move(bytes));
+        return std::make_unique<io::memory_source>(std::move(bytes));
     }
 
-    std::expected<std::vector<foundation::io::dir_entry>, foundation::io::vfs_error>
-    list(std::string_view) const override {
-        return std::vector<foundation::io::dir_entry>{};
+    std::expected<std::vector<io::dir_entry>, io::vfs_error> list(std::string_view) const override {
+        return std::vector<io::dir_entry>{};
     }
 
 private:
@@ -104,7 +102,7 @@ TEST_CASE("dev_overlay: CLI options parse dev-mode, shader-dir, asset-dir, and r
 
 TEST_CASE("dev_overlay: coordinator commands, input consumption, and overlay reclaim") {
     JobSystem jobs{2};
-    AsyncVfs vfs{jobs};
+    io::AsyncVFS vfs{jobs};
     vfs.add_mount(std::make_shared<SimpleMount>("data/test.txt", "payload"), 0);
     AssetStore assets{vfs};
     const AssetHandle handle = assets.request("test_asset"_id, "data/test.txt", kFormatUtf8);
@@ -170,7 +168,7 @@ TEST_CASE("dev_overlay: coordinator commands, input consumption, and overlay rec
 }
 
 TEST_CASE("dev_overlay: renderer shader override and atomic rollback on broken GLSL") {
-    if (engine::rhi::Device::backend() != engine::rhi::RhiBackendKind::SdlGpu) {
+    if (rhi::Device::backend() != rhi::RHIBackendKind::SDLGPU) {
         return;
     }
     fixtures::TemporaryDirectory temp;

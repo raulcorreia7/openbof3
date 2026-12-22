@@ -2,7 +2,7 @@
 
 #include <engine/sim/luau_host.hpp>
 
-namespace engine::sim {
+namespace sim {
 
 // Control scripts can observe their own changes. Only a successful load may notify the live registry.
 class LuauReload {
@@ -17,13 +17,13 @@ public:
     [[nodiscard]] DynamicPodStorage& storage();
     [[nodiscard]] RelationStore& relations();
     void commit();
-    void exclude_system(StrId id);
-    [[nodiscard]] bool has_system(StrId id) const;
-    [[nodiscard]] bool register_system(StrId id);
+    void exclude_system(StrID id);
+    [[nodiscard]] bool has_system(StrID id) const;
+    [[nodiscard]] bool register_system(StrID id);
     const ModSaveStore* restored{};
 
     std::vector<LuauNamedEvent> events;
-    std::vector<StrId> schemas;
+    std::vector<StrID> schemas;
 
 private:
     enum class Kind : u8 { Create, Destroy, Move };
@@ -40,8 +40,8 @@ private:
     Opt<DynamicPodStorage> storage_;
     Opt<RelationStore> relations_;
     std::vector<Edit> edits_;
-    std::vector<StrId> removed_;
-    std::vector<StrId> added_;
+    std::vector<StrID> removed_;
+    std::vector<StrID> added_;
 };
 
-} // namespace engine::sim
+} // namespace sim

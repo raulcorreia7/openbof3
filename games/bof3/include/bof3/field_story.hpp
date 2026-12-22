@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 #include <algorithm>
 #include <array>
@@ -9,7 +9,7 @@
 #include <vector>
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 struct FieldStory {
     Opt<u32> chapter;

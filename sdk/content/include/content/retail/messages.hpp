@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <cstddef>
 #include <optional>
 #include <span>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct MessageTable {
     const std::vector<std::optional<usize>> slots;
@@ -19,4 +19,4 @@ struct MessageTable {
 MessageTable parse_messages(std::span<const std::byte> bytes);
 std::vector<std::byte> encode_messages(const MessageTable& table);
 
-} // namespace content::retail
+} // namespace bof3::retail

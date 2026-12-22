@@ -3,7 +3,7 @@
 #include <bof3/terrain.hpp>
 #include <bof3/types.hpp>
 #include <bof3/walk_cells.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 #include <algorithm>
 #include <array>
@@ -12,7 +12,7 @@
 #include <vector>
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 // Typed walkmesh & terrain flags decoded at disc import.
 // Upper 8 bits store the 8-way cardinal/diagonal ladder entry facing mask.

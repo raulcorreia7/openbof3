@@ -8,8 +8,8 @@
 
 namespace reflection_test {
 
-using engine::f32;
-using engine::i32;
+using core::f32;
+using core::i32;
 
 struct SampleHealth {
     i32 current = 0;
@@ -28,8 +28,8 @@ struct SampleHealthV2 {
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 using namespace reflection_test;
 
 TEST_CASE("reflection_snapshot: test_reflection_and_schema_roundtrip") {
@@ -43,12 +43,12 @@ TEST_CASE("reflection_snapshot: test_reflection_and_schema_roundtrip") {
         FieldDesc{"regen", "regen"_id, offsetof(SampleHealth, regen), sizeof(f32), FieldKind::F32},
     };
 
-    constexpr StrId kTypeId = "SampleHealth"_id;
+    constexpr StrID kTypeId = "SampleHealth"_id;
     catalog.register_type<SampleHealth>(kTypeId, "SampleHealth", schema);
 
-    // Verify entt::meta resolve by 64-bit StrId hash
+    // Verify entt::meta resolve by 64-bit StrID hash
     const entt::meta_type mt = entt::resolve(world.meta_ctx(), kTypeId.hash);
-    REQUIRE_MESSAGE(static_cast<bool>(mt), "entt::resolve failed for registered StrId");
+    REQUIRE_MESSAGE(static_cast<bool>(mt), "entt::resolve failed for registered StrID");
 
     const SchemaDesc* desc = catalog.find(kTypeId);
     REQUIRE_MESSAGE((desc != nullptr && desc->layout_hash != 0), "SchemaDesc lookup failed");
@@ -78,7 +78,7 @@ TEST_CASE("reflection_snapshot: test_dynamic_pod_migration") {
     auto& reg = world.registry();
     auto& dyn = world.dynamic_storage();
 
-    constexpr StrId kDynId = "ModHealth"_id;
+    constexpr StrID kDynId = "ModHealth"_id;
     SchemaDesc v1{};
     v1.type_id = kDynId;
     v1.name = "ModHealth";
@@ -175,7 +175,7 @@ TEST_CASE("reflection_snapshot: test_snapshot_clone_and_mod_saves") {
     propagate_transforms(reg);
 
     // Dynamic component + saves.mods[mod_id]
-    constexpr StrId kTagComp = "ModCounter"_id;
+    constexpr StrID kTagComp = "ModCounter"_id;
     SchemaDesc sc{};
     sc.type_id = kTagComp;
     sc.name = "ModCounter";
@@ -289,7 +289,7 @@ TEST_CASE("reflection_snapshot: compressed_snpz_and_async_snapshot_saver") {
     for (u32 i = 0; i < 64u; ++i) {
         const auto e = src.registry().create();
         src.registry().emplace<Transform>(e, Transform{Vec3{static_cast<f32>(i), 2.0f, 3.0f}});
-        src.registry().emplace<Name>(e, Name{StrId{"entity_" + std::to_string(i)}});
+        src.registry().emplace<Name>(e, Name{StrID{"entity_" + std::to_string(i)}});
     }
 
     const WorldSnapshotBinary raw = save_world_binary(src.registry(), &src.dynamic_storage(), &src.mod_saves());
@@ -308,7 +308,7 @@ TEST_CASE("reflection_snapshot: compressed_snpz_and_async_snapshot_saver") {
     CHECK(dst2.registry().view<Transform>().size() == 64u);
 
     // AsyncSnapshotSaver works in both async and deterministic sync modes.
-    engine::core::JobSystem jobs{1u};
+    core::JobSystem jobs{1u};
     AsyncSnapshotSaver saver{jobs};
     WorldSnapshotBinary async_out;
     saver.submit(raw, [&](WorldSnapshotBinary out) { async_out = std::move(out); }, true, 3);

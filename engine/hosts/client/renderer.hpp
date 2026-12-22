@@ -1,21 +1,21 @@
 #pragma once
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 
 #include "presentation.hpp"
 
 #include <memory>
 
-namespace engine::core {
+namespace core {
 class JobSystem;
 }
 
-namespace engine::sim {
+namespace sim {
 struct RenderFrameOutput;
 }
 
-namespace engine::client {
+namespace client {
 
 // Keep the native window alive until the renderer has released the swapchain.
 class Renderer {
@@ -42,4 +42,4 @@ private:
     std::unique_ptr<Impl> impl_;
 };
 
-} // namespace engine::client
+} // namespace client

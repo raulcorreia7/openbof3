@@ -1,7 +1,7 @@
 #include "story_save.hpp"
 
-#include <foundation/base/bytes.hpp>
-#include <foundation/base/record.hpp>
+#include <engine/base/bytes.hpp>
+#include <engine/base/record.hpp>
 
 #include <algorithm>
 #include <bit>
@@ -13,14 +13,14 @@
 namespace bof3 {
 namespace {
 
-using foundation::base::append_le;
-using foundation::base::append_record;
-using foundation::base::byte_reader;
-using foundation::base::read_record;
-using foundation::base::record_contract;
-using foundation::base::record_error;
+using core::append_le;
+using core::append_record;
+using core::byte_reader;
+using core::read_record;
+using core::record_contract;
+using core::record_error;
 
-static_assert(story_save_header_size == foundation::base::record_header_size);
+static_assert(story_save_header_size == core::record_header_size);
 
 constexpr usize scenario_variable_bytes = sizeof(u32);
 constexpr usize flag_word_bytes = sizeof(u64);

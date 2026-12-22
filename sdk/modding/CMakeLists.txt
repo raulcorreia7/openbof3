@@ -13,7 +13,7 @@ target_sources(openbof_sdk_modding_data PUBLIC
 )
 target_link_libraries(openbof_sdk_modding_data
 	PUBLIC
-		foundation::base
+		engine::primitives
 		ankerl::unordered_dense
 	PRIVATE
 		tomlplusplus::tomlplusplus
@@ -34,7 +34,7 @@ target_link_libraries(openbof_sdk_modding_package
 	PUBLIC
 		openbof::sdk_modding_data
 		openbof::sdk_pack
-		foundation::io
+		engine::io
 	PRIVATE
 		engine::warnings
 )
@@ -46,7 +46,7 @@ target_sources(openbof_sdk_modding_host PUBLIC
 )
 target_link_libraries(openbof_sdk_modding_host
 	PUBLIC openbof::sdk_modding_package
-	PRIVATE foundation::host foundation::paths engine::warnings
+	PRIVATE engine::platform engine::paths engine::warnings
 )
 
 add_library(openbof_sdk_modding STATIC
@@ -78,7 +78,7 @@ target_link_libraries(openbof_sdk_modding
 		openbof::sdk_pack
 		openbof::sdk_api
 		engine::sim
-		foundation::io
+		engine::io
 	PRIVATE
 		engine::warnings
 )
@@ -114,7 +114,7 @@ if(BUILD_TESTING)
 	target_link_libraries(sdk_modding_tests
 		PRIVATE
 			openbof::sdk_modding
-			foundation::host
+			engine::platform
 			engine::test_main
 			engine::warnings
 	)

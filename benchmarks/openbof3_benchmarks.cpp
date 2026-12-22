@@ -1,15 +1,15 @@
+#include <engine/base/arena.hpp>
+#include <engine/base/hash.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/lru_cache.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/tlsf_pool.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/ui.hpp>
-#include <engine/core/arena.hpp>
-#include <engine/core/jobs.hpp>
-#include <engine/core/lru_cache.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/tlsf_pool.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
-#include <foundation/base/hash.hpp>
 
 #include <algorithm>
 
@@ -51,7 +51,7 @@ void bench_script_fields(ankerl::nanobench::Bench& bench);
 
 namespace {
 
-using namespace engine::core;
+using namespace core;
 namespace nb = ankerl::nanobench;
 
 usize current_rss_kib() {
@@ -99,9 +99,9 @@ void bench_allocators() {
         mi_free(p);
     });
 
-    TlsfPool tlsf{usize{4} * 1024 * 1024};
+    TLSFPool tlsf{usize{4} * 1024 * 1024};
     idx = 0;
-    b.run("TlsfPool O(1) alloc/free", [&] {
+    b.run("TLSFPool O(1) alloc/free", [&] {
         void* p = tlsf.alloc(64 + (idx++ & 7u) * 64);
         nb::doNotOptimizeAway(p);
         tlsf.free(p);
@@ -149,43 +149,43 @@ void bench_allocators() {
     const usize rss_after_mi = current_rss_kib();
 
     std::cout << "4-thread (400k ops): system=" << mt_sys << "ms, mimalloc=" << mt_mi << "ms\n";
-    std::cout << "p99 latency (ns): system=" << p99_sys << ", mimalloc=" << p99_mi << ", TlsfPool=" << p99_tlsf << "\n";
+    std::cout << "p99 latency (ns): system=" << p99_sys << ", mimalloc=" << p99_mi << ", TLSFPool=" << p99_tlsf << "\n";
     std::cout << "mimalloc 32MiB burst RSS (KiB): peak=" << rss_peak << ", after_mi_collect=" << rss_after_mi << "\n";
 }
 
 void bench_hash_maps() {
     std::cout << "\n=== 2. Hash Map Benchmarks (ankerl::unordered_dense vs std::unordered_map) ===\n";
     constexpr usize kKeys = 10'000;
-    std::vector<StrId> keys;
+    std::vector<StrID> keys;
     keys.reserve(kKeys);
-    std::unordered_map<StrId, u32> std_map;
-    ankerl::unordered_dense::map<StrId, u32> dense_map;
+    std::unordered_map<StrID, u32> std_map;
+    ankerl::unordered_dense::map<StrID, u32> dense_map;
     std_map.reserve(kKeys);
     dense_map.reserve(kKeys);
 
     for (usize i = 0; i < kKeys; ++i) {
         const Str s = "asset_key_benchmark_" + std::to_string(i);
-        const StrId id{s};
+        const StrID id{s};
         keys.push_back(id);
         std_map.emplace(id, static_cast<u32>(i));
         dense_map.emplace(id, static_cast<u32>(i));
     }
 
     nb::Bench b;
-    b.title("10k StrId Lookups").unit("batch").warmup(50).minEpochIterations(200);
+    b.title("10k StrID Lookups").unit("batch").warmup(50).minEpochIterations(200);
 
-    b.run("std::unordered_map<StrId, u32>", [&] {
+    b.run("std::unordered_map<StrID, u32>", [&] {
         u64 acc = 0;
-        for (const StrId k : keys) {
+        for (const StrID k : keys) {
             const auto it = std_map.find(k);
             if (it != std_map.end()) acc += it->second;
         }
         nb::doNotOptimizeAway(acc);
     });
 
-    b.run("ankerl::unordered_dense::map<StrId, u32>", [&] {
+    b.run("ankerl::unordered_dense::map<StrID, u32>", [&] {
         u64 acc = 0;
-        for (const StrId k : keys) {
+        for (const StrID k : keys) {
             const auto it = dense_map.find(k);
             if (it != dense_map.end()) acc += it->second;
         }
@@ -239,7 +239,7 @@ void bench_audio_simd() {
     std::vector<f32> src(kFrames * 2u, 0.25f);
     std::vector<f32> dst(kFrames * 2u, 0.10f);
 
-    std::cout << "\n[audio_simd] mixer = " << engine::client::audio_simd_target_name() << "\n";
+    std::cout << "\n[audio_simd] mixer = " << audio::audio_simd_target_name() << "\n";
 
     nb::Bench l1_bench;
     l1_bench.title("512 Stereo Frames Mix-Add (L1 Working Set)").unit("batch").warmup(100).minEpochIterations(2000);
@@ -253,7 +253,7 @@ void bench_audio_simd() {
     });
 
     l1_bench.run("client stereo mix-add (512 frames)", [&] {
-        engine::client::mix_add_stereo_simd(dst.data(), src.data(), kL1Frames, 0.65f, 0.35f);
+        audio::mix_add_stereo_simd(dst.data(), src.data(), kL1Frames, 0.65f, 0.35f);
         nb::doNotOptimizeAway(dst.data());
     });
 
@@ -269,7 +269,7 @@ void bench_audio_simd() {
     });
 
     bench.run("client stereo mix-add (16k frames)", [&] {
-        engine::client::mix_add_stereo_simd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);
+        audio::mix_add_stereo_simd(dst.data(), src.data(), kFrames, 0.65f, 0.35f);
         nb::doNotOptimizeAway(dst.data());
     });
 }
@@ -280,7 +280,7 @@ void bench_audio_engine_reverb() {
     constexpr u32 kVoiceCount = 8u;
     constexpr u32 kClipFrames = 4096u;
 
-    engine::audio::AudioClip clip{};
+    audio::AudioClip clip{};
     clip.sample_rate = kSampleRate;
     clip.channels = 2u;
     clip.pcm_interleaved.resize(static_cast<usize>(kClipFrames) * 2u);
@@ -291,7 +291,7 @@ void bench_audio_engine_reverb() {
     }
 
     auto make_engine = [&](bool reverb_on) {
-        auto eng = std::make_unique<engine::audio::AudioEngine>(kSampleRate, 2u, 64u, 1024u);
+        auto eng = std::make_unique<audio::AudioEngine>(kSampleRate, 2u, 64u, 1024u);
         eng->set_reverb_enabled(reverb_on);
         for (u32 i = 0; i < kVoiceCount; ++i) {
             const f32 pan_x = static_cast<f32>(i) - 3.5f;
@@ -331,26 +331,26 @@ void bench_audio_engine_reverb() {
 }
 
 void bench_sim_world_tick() {
-    using namespace engine::core::literals;
+    using namespace core::literals;
     std::cout << "\n=== 4c. SimWorld::tick Hot Path (256 entities, Transform + PrevTransform + WorldTransform) ===\n";
     constexpr u32 kEntities = 256u;
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     auto& reg = world.registry();
     for (u32 i = 0; i < kEntities; ++i) {
         const auto e = reg.create();
         const Vec3 pos{static_cast<f32>(i), 1.0f, 2.0f};
-        reg.emplace<engine::sim::Transform>(e, engine::sim::Transform{pos});
-        reg.emplace<engine::sim::PrevTransform>(e, engine::sim::PrevTransform{pos});
-        reg.emplace<engine::sim::WorldTransform>(e);
-        reg.emplace<engine::sim::Name>(e, engine::sim::Name{StrId{"ent_" + std::to_string(i)}});
+        reg.emplace<sim::Transform>(e, sim::Transform{pos});
+        reg.emplace<sim::PrevTransform>(e, sim::PrevTransform{pos});
+        reg.emplace<sim::WorldTransform>(e);
+        reg.emplace<sim::Name>(e, sim::Name{StrID{"ent_" + std::to_string(i)}});
     }
 
-    world.scheduler().register_system(engine::sim::SimPhase::Sim, "integrate_pos"_id, [](entt::registry& r, f64 dt) {
+    world.scheduler().register_system(sim::SimPhase::Sim, "integrate_pos"_id, [](entt::registry& r, f64 dt) {
         const f32 step = static_cast<f32>(dt);
-        auto view = r.view<engine::sim::Transform, engine::sim::PrevTransform>();
+        auto view = r.view<sim::Transform, sim::PrevTransform>();
         for (const entt::entity e : view) {
-            auto& tr = view.get<engine::sim::Transform>(e);
-            auto& prev = view.get<engine::sim::PrevTransform>(e);
+            auto& tr = view.get<sim::Transform>(e);
+            auto& prev = view.get<sim::PrevTransform>(e);
             prev.position = tr.position;
             tr.position.x += step;
         }
@@ -360,7 +360,7 @@ void bench_sim_world_tick() {
     b.title("SimWorld::tick (256 Active Entities)").unit("tick").warmup(100).minEpochIterations(2000);
     b.run("SimWorld::tick 256 entities (Transform+PrevTransform)", [&] {
         world.tick(1.0 / 60.0);
-        nb::doNotOptimizeAway(reg.storage<engine::sim::Transform>().size());
+        nb::doNotOptimizeAway(reg.storage<sim::Transform>().size());
     });
 }
 
@@ -372,21 +372,19 @@ void bench_frame_arena_ui_and_batching() {
     nb::Bench b;
     b.title("1024 UI Quads / Frame").unit("frame").warmup(50).minEpochIterations(500);
 
-    b.run("heap std::vector<UiDrawQuad> (new per frame)", [&] {
-        std::vector<engine::client::UiDrawQuad> list;
+    b.run("heap std::vector<UIDrawQuad> (new per frame)", [&] {
+        std::vector<client::UIDrawQuad> list;
         for (usize i = 0; i < kQuads; ++i) {
-            list.push_back(
-                engine::client::UiDrawQuad{{static_cast<f32>(i), 0.0f, 32.0f, 16.0f}, {1, 1, 1, 1}, 10u, 0u});
+            list.push_back(client::UIDrawQuad{{static_cast<f32>(i), 0.0f, 32.0f, 16.0f}, {1, 1, 1, 1}, 10u, 0u});
         }
         nb::doNotOptimizeAway(list.data());
     });
 
-    b.run("FrameArena ArenaUiDrawList (0 heap allocs/frame)", [&] {
+    b.run("FrameArena ArenaUIDrawList (0 heap allocs/frame)", [&] {
         frame_arena.swap(false);
-        engine::client::ArenaUiDrawList list{frame_arena.current(), kQuads};
+        client::ArenaUIDrawList list{frame_arena.current(), kQuads};
         for (usize i = 0; i < kQuads; ++i) {
-            (void)list.push_quad(
-                engine::client::UiDrawQuad{{static_cast<f32>(i), 0.0f, 32.0f, 16.0f}, {1, 1, 1, 1}, 10u, 0u});
+            (void)list.push_quad(client::UIDrawQuad{{static_cast<f32>(i), 0.0f, 32.0f, 16.0f}, {1, 1, 1, 1}, 10u, 0u});
         }
         nb::doNotOptimizeAway(list.quads().data());
     });
@@ -402,13 +400,13 @@ void bench_bounded_lru_vs_uncached() {
         std::vector<byte> out(in.size());
         u64 acc = 0u;
         for (usize i = 0; i < in.size(); ++i) {
-            acc = foundation::base::fnv1a64_mix_u64(acc, static_cast<u8>(in[i]));
+            acc = core::fnv1a64_mix_u64(acc, static_cast<u8>(in[i]));
             out[i] = static_cast<byte>(static_cast<u8>(in[i]) ^ static_cast<u8>(acc));
         }
         return out;
     };
 
-    BoundedLruCache<u32, std::shared_ptr<const std::vector<byte>>> cache{64u, usize{16} * 1024 * 1024};
+    BoundedLRUCache<u32, std::shared_ptr<const std::vector<byte>>> cache{64u, usize{16} * 1024 * 1024};
     for (u32 k = 0; k < 16u; ++k) {
         auto parsed = std::make_shared<const std::vector<byte>>(simulate_parse_decompress(raw));
         (void)cache.put(k, std::move(parsed), kPayloadBytes);
@@ -423,7 +421,7 @@ void bench_bounded_lru_vs_uncached() {
     });
 
     u32 idx = 0;
-    b.run("BoundedLruCache O(1) hit (16 MiB cap)", [&] {
+    b.run("BoundedLRUCache O(1) hit (16 MiB cap)", [&] {
         auto* hit = cache.find(idx++ & 15u);
         nb::doNotOptimizeAway(hit);
     });
@@ -431,9 +429,9 @@ void bench_bounded_lru_vs_uncached() {
 
 void bench_rhi_coalesced_and_dedup() {
     std::cout << "\n=== 7. RHI Coalesced Staging + Content-Hash Texture/VB Deduplication ===\n";
-    engine::rhi::Device dev;
-    const auto tex = dev.create_texture({256u, 256u, 1u, engine::rhi::TextureFormat::RGBA8Unorm, "atlas", false, true});
-    const auto vb = dev.create_buffer({65536u, 32u, "terrain_vb", engine::rhi::BufferUsage::Vertex});
+    rhi::Device dev;
+    const auto tex = dev.create_texture({256u, 256u, 1u, rhi::TextureFormat::RGBA8Unorm, "atlas", false, true});
+    const auto vb = dev.create_buffer({65536u, 32u, "terrain_vb", rhi::BufferUsage::Vertex});
     std::vector<byte> pixels(256u * 256u * 4u, byte{0x7F});
     std::vector<byte> verts(65536u, byte{0x33});
 
@@ -467,21 +465,21 @@ void bench_rhi_coalesced_and_dedup() {
 
 void bench_async_snapshot_compression() {
     std::cout << "\n=== 8. Sync vs Async Zstd Snapshot Compression (256 entities) ===\n";
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     auto& reg = world.registry();
     for (u32 i = 0; i < 256u; ++i) {
         const auto e = reg.create();
-        reg.emplace<engine::sim::Transform>(e, engine::sim::Transform{Vec3{static_cast<f32>(i), 1.0f, 2.0f}});
-        reg.emplace<engine::sim::PrevTransform>(e, engine::sim::PrevTransform{Vec3{static_cast<f32>(i), 1.0f, 2.0f}});
-        reg.emplace<engine::sim::Name>(e, engine::sim::Name{StrId{"actor_" + std::to_string(i)}});
+        reg.emplace<sim::Transform>(e, sim::Transform{Vec3{static_cast<f32>(i), 1.0f, 2.0f}});
+        reg.emplace<sim::PrevTransform>(e, sim::PrevTransform{Vec3{static_cast<f32>(i), 1.0f, 2.0f}});
+        reg.emplace<sim::Name>(e, sim::Name{StrID{"actor_" + std::to_string(i)}});
     }
-    const auto raw = engine::sim::save_world_binary(reg, &world.dynamic_storage(), &world.mod_saves());
-    const auto comp = engine::sim::compress_snapshot_bytes(ByteSpan{raw.bytes.data(), raw.bytes.size()}, 3);
+    const auto raw = sim::save_world_binary(reg, &world.dynamic_storage(), &world.mod_saves());
+    const auto comp = sim::compress_snapshot_bytes(ByteSpan{raw.bytes.data(), raw.bytes.size()}, 3);
     std::cout << "Snapshot size: raw=" << raw.bytes.size() << " B, compressed(SNPZ)=" << comp.bytes.size() << " B ("
               << (100.0 * static_cast<f64>(comp.bytes.size()) / static_cast<f64>(raw.bytes.size())) << "% of raw)\n";
 
     JobSystem jobs{1u};
-    engine::sim::AsyncSnapshotSaver saver{jobs};
+    sim::AsyncSnapshotSaver saver{jobs};
 
     nb::Bench b;
     b.title("Snapshot Compression Main-Thread Cost").unit("save").warmup(20).minEpochIterations(100);

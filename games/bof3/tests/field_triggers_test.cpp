@@ -300,7 +300,7 @@ TEST_CASE("Trigger table preserves door, switch and puzzle effects") {
 }
 
 TEST_CASE("Momo Tower movement and cell probes preserve live coordinates") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     spawn_area_triggers(world, 4u, 40u);
     TriggerContext ctx;
     ctx.facing = 3;

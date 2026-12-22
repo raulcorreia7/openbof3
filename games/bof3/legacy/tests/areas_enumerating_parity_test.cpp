@@ -346,7 +346,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(lift.position == Vec2(51.5f, 65.5f));
     CHECK(lift.talk_ref == 32u);
 
-    std::vector<engine::sim::RenderImage> monsters;
+    std::vector<sim::RenderImage> monsters;
     REQUIRE_MESSAGE(engine_load_enemies(source, &monsters, &error), error.c_str());
     // 105 direct references and 70 scripted opponents, including both Torch slots from AREA120.
     CHECK(std::ranges::count_if(monsters, [](const auto& image) { return !image.rgba.empty(); }) == 175);
@@ -377,7 +377,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(monsters.at(425).width == 228);
     CHECK(monsters.at(425).height == 186);
 
-    std::vector<engine::sim::RenderImage> sprites;
+    std::vector<sim::RenderImage> sprites;
     REQUIRE_MESSAGE(engine_load_sprites(source, &sprites, &error), error.c_str());
     REQUIRE(sprites.size() == 64);
     CHECK(sprites.at(47).rgba != sprites.at(0).rgba);
@@ -479,7 +479,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     std::vector<i8> raw_offsets;
     for (usize a = 0; a < area_files.size(); ++a) {
         const auto archive = read_archive(disc, area_files[a].path);
-        const auto parsed = content::retail::parse_area(entry(archive, content::retail::usa_addresses.map));
+        const auto parsed = bof3::retail::parse_area(entry(archive, bof3::retail::usa_addresses.map));
         const auto& layout = parsed.layout();
         const auto& area = content.areas[a];
         REQUIRE(area.width == layout.width);

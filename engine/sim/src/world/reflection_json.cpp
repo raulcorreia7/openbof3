@@ -8,7 +8,7 @@
 #include <simdjson.h>
 #include <sstream>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -101,8 +101,8 @@ void serialize_scalar_field(std::ostringstream& oss, FieldKind kind, const byte*
         write_json_scalar<u32>(oss, ptr);
         return;
     case FieldKind::U64:
-    case FieldKind::StrId:
-    case FieldKind::TextId:
+    case FieldKind::StrID:
+    case FieldKind::TextID:
         write_json_scalar<u64>(oss, ptr);
         return;
     case FieldKind::F32:
@@ -224,8 +224,8 @@ template <usize N> [[nodiscard]] bool read_float_array(simdjson::dom::element va
     case FieldKind::U32:
         return read_unsigned<u32>(val, dst);
     case FieldKind::U64:
-    case FieldKind::StrId:
-    case FieldKind::TextId:
+    case FieldKind::StrID:
+    case FieldKind::TextID:
         return read_unsigned<u64>(val, dst);
     case FieldKind::Entity:
         return read_entity(val, dst);
@@ -305,4 +305,4 @@ bool ReflectionCatalog::deserialize_json(const SchemaDesc& schema, StrView json,
     });
 }
 
-} // namespace engine::sim
+} // namespace sim

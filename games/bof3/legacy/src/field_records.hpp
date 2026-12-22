@@ -1,13 +1,13 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 
 namespace bof3::legacy::field {
 
-using foundation::scalars::u32;
-using foundation::scalars::u8;
+using core::u32;
+using core::u8;
 
 inline constexpr u32 first_area_module = 52;
 inline constexpr u32 area_count = 200;

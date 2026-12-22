@@ -1,6 +1,6 @@
 #include <bof3/compat/render.hpp>
 #include <content/retail/addresses.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "area_sprites.hpp"
 #include "field_conditions.hpp"
@@ -20,7 +20,7 @@ using bof3::FieldMap;
 using bof3::Placement;
 using bof3::PlacementKind;
 
-constexpr u32 overlay_base = content::retail::usa_addresses.modules[6];
+constexpr u32 overlay_base = bof3::retail::usa_addresses.modules[6];
 constexpr u32 panel_block_base = 0x80117000u; // PSX_ARENA_MAP_BUNDLE + 0x13000
 constexpr u32 panel_data_base = 0x80117004u;  // AREA_PANEL_BASE
 constexpr usize area_directory = 0xe9974;     // SLUS_004.22, including EXE header.
@@ -35,15 +35,15 @@ u32 octet(ByteSpan data, usize i) {
 }
 
 u16 little(ByteSpan data, usize i) {
-    return foundation::base::load_le<u16>(data.data() + i);
+    return core::load_le<u16>(data.data() + i);
 }
 
 u16 big(ByteSpan data, usize i) {
-    return foundation::base::load_be<u16>(data.data() + i);
+    return core::load_be<u16>(data.data() + i);
 }
 
 usize offset_of(ByteSpan data, usize i) {
-    const auto address = foundation::base::load_le<u32>(data.data() + i);
+    const auto address = core::load_le<u32>(data.data() + i);
     if (!address) return 0;
     if (address < overlay_base) throw std::runtime_error("invalid field pointer");
     return address - overlay_base;
@@ -262,7 +262,7 @@ ByteSpan field_header(ByteSpan module, ByteSpan executable, usize index) {
     return region(module, header_offset(executable, index), 68);
 }
 
-ByteSpan optional_entry(const content::retail::EmiArchive& archive, u32 address, u16 type = 0) {
+ByteSpan optional_entry(const bof3::retail::EmiArchive& archive, u32 address, u16 type = 0) {
     for (const auto& file : archive.entries) {
         if (file.file_type == type && file.ram_ptr == address) return file.payload;
     }
@@ -270,8 +270,8 @@ ByteSpan optional_entry(const content::retail::EmiArchive& archive, u32 address,
 }
 
 // Decodes all 3D AreaDefRow / PanelPiece models in the area overlay (or optional 0x80117000 panel block).
-void decode_area_models(const content::retail::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
-                        const content::retail::WordGrid& stage_texture, Span<const u16> stage_palette, FieldMap& area) {
+void decode_area_models(const bof3::retail::EmiArchive& archive, ByteSpan module, ByteSpan header, usize hdr_off,
+                        const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette, FieldMap& area) {
     const usize def_rows_off = offset_of(header, 8);
     if (def_rows_off == 0 || def_rows_off + 8 > module.size()) return;
 
@@ -279,7 +279,7 @@ void decode_area_models(const content::retail::EmiArchive& archive, ByteSpan mod
     if (hdr_off > def_rows_off) min_end = std::min(min_end, hdr_off);
     constexpr auto ptr_offsets = std::to_array<usize>({0, 4, 12, 16, 20, 24, 28, 32, 36, 40, 44, 52, 56, 60, 64});
     for (const usize po : ptr_offsets) {
-        const u32 addr = foundation::base::load_le<u32>(header.data() + po);
+        const u32 addr = core::load_le<u32>(header.data() + po);
         if (addr > overlay_base + def_rows_off && addr < overlay_base + module.size()) {
             min_end = std::min(min_end, static_cast<usize>(addr - overlay_base));
         }
@@ -312,7 +312,7 @@ void decode_area_models(const content::retail::EmiArchive& archive, ByteSpan mod
         const u8 count = static_cast<u8>(octet(module, off + 0));
         const u8 sort_bias = static_cast<u8>(octet(module, off + 1));
         const u8 flags = static_cast<u8>(octet(module, off + 3));
-        const u32 quads_addr = foundation::base::load_le<u32>(module.data() + off + 4);
+        const u32 quads_addr = core::load_le<u32>(module.data() + off + 4);
         if (count == 0u || quads_addr == 0u) break;
 
         const usize byte_len = usize{count} * 40u;
@@ -339,13 +339,13 @@ void decode_area_models(const content::retail::EmiArchive& archive, ByteSpan mod
 
         for (u32 qi = 0u; qi < count; ++qi) {
             const byte* panel = quad_bytes.data() + usize{qi} * 40u;
-            const auto clut_raw = static_cast<i16>(foundation::base::load_le<u16>(panel));
+            const auto clut_raw = static_cast<i16>(core::load_le<u16>(panel));
             if (clut_raw < 0) continue;
             const auto clut = static_cast<u32>(clut_raw);
             if ((usize{clut} + 1u) * 16u > stage_palette.size()) continue;
 
             const auto load_s16 = [&](usize at) -> f32 {
-                return static_cast<f32>(static_cast<i16>(foundation::base::load_le<u16>(panel + at)));
+                return static_cast<f32>(static_cast<i16>(core::load_le<u16>(panel + at)));
             };
             bof3::AreaModelQuad quad{};
             for (usize j = 0; j < 4; ++j) {
@@ -389,7 +389,7 @@ void decode_area_models(const content::retail::EmiArchive& archive, ByteSpan mod
         b.tex_index = static_cast<u32>(area.model_textures.size());
         const u32 w = b.max_u - b.min_u + 1u;
         const u32 h = b.max_v - b.min_v + 1u;
-        engine::sim::RenderImage img{};
+        sim::RenderImage img{};
         img.width = w;
         img.height = h;
         img.rgba.resize(usize{w} * h * 4u, byte{0});
@@ -428,16 +428,15 @@ void decode_area_models(const content::retail::EmiArchive& archive, ByteSpan mod
 
 } // namespace
 
-std::array<Opt<u16>, 8> scripted_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index) {
+std::array<Opt<u16>, 8> scripted_actors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index) {
     std::array<Opt<u16>, 8> result{};
     const auto module = entry(archive, overlay_base);
     Opt<u32> duel_position;
     walk_actors(module, field_header(module, executable, index), [&](usize, ByteSpan row, const FieldGuard&) {
         const auto family = octet(row, 0) >> 4u;
         // The Garr duel replaces the party sprite at the same coordinates with a local battle actor.
-        if (index == 85 && family == 6 && octet(row, 1) == 2)
-            duel_position = foundation::base::load_le<u32>(row.data() + 4);
-        if (family == 0 && duel_position && *duel_position == foundation::base::load_le<u32>(row.data() + 6))
+        if (index == 85 && family == 6 && octet(row, 1) == 2) duel_position = core::load_le<u32>(row.data() + 4);
+        if (family == 0 && duel_position && *duel_position == core::load_le<u32>(row.data() + 6))
             result[0] = big(row, 1);
         if (family != 7) return;
         const auto slot = octet(row, 16);
@@ -446,9 +445,8 @@ std::array<Opt<u16>, 8> scripted_actors(const content::retail::EmiArchive& archi
     return result;
 }
 
-void decode_field_actors(const content::retail::EmiArchive& archive, ByteSpan executable, usize index,
-                         const content::retail::WordGrid& stage_texture, Span<const u16> stage_palette,
-                         FieldMap& area) {
+void decode_field_actors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index,
+                         const bof3::retail::WordGrid& stage_texture, Span<const u16> stage_palette, FieldMap& area) {
     const auto module = entry(archive, overlay_base);
     const usize hdr_off = header_offset(executable, index);
     const auto header = region(module, hdr_off, 68);

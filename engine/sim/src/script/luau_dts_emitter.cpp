@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <sstream>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -19,8 +19,8 @@ namespace {
     case FieldKind::U64:
     case FieldKind::F32:
     case FieldKind::F64:
-    case FieldKind::StrId:
-    case FieldKind::TextId:
+    case FieldKind::StrID:
+    case FieldKind::TextID:
     case FieldKind::Entity:
         return "number";
     case FieldKind::Vec3:
@@ -40,7 +40,7 @@ Str LuauHost::emit_dts(const SimWorld& world, StrView module_title) {
     out << "--!strict\n";
     out << "-- Generated Luau type definitions for " << module_title << "\n\n";
     out << "export type Entity = number\n";
-    out << "export type StrId = number\n";
+    out << "export type StrID = number\n";
     out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
            "\"RenderPrep\"\n";
     out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n";
@@ -199,4 +199,4 @@ Expected<void, LuauError> LuauHost::validate_luau_syntax(StrView source) {
     return {};
 }
 
-} // namespace engine::sim
+} // namespace sim

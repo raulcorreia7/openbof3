@@ -1,7 +1,7 @@
 #include "streams.hpp"
 
 #include <content/retail/str.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "disc_layout.hpp"
 #include "mdec.hpp"
@@ -14,15 +14,15 @@
 namespace bof3::legacy {
 namespace {
 
-using content::retail::XaSector;
-using engine::audio::AudioClip;
-using engine::sim::RenderImage;
+using audio::AudioClip;
+using bof3::retail::XaSector;
+using sim::RenderImage;
 
 // GAME + 0x12c98 calls the XA player with scenario cue 9. SLUS + 0xcd744
 // advances a second word and changes channel at each high-bit boundary.
 // The player ends 150 physical sectors before the following cue boundary.
 u32 gene_duration(const DiscSource& disc, const DiscFileEntry& file) {
-    using foundation::base::read_le;
+    using core::read_le;
     const auto exe = disc.read_file("slus_004.22");
     if (!exe) throw std::runtime_error(exe.error());
     const ByteSpan data{*exe};
@@ -90,7 +90,7 @@ private:
 };
 
 void decode_frames(ByteSpan raw, std::vector<RenderImage>& frames, f32& fps) {
-    const auto movie = content::retail::parse_str(raw);
+    const auto movie = bof3::retail::parse_str(raw);
     const auto& first = movie.frames().front();
     const u64 pixels = static_cast<u64>(first.width) * first.height;
     if (pixels * movie.frames().size() > 256u * 1024u * 1024u / 4u)
@@ -118,7 +118,7 @@ void index_streams(const DiscSource& disc, std::vector<Track>& tracks) {
         std::array<bool, 256> channels{};
         bool video = false;
         sectors(disc, file, [&](ByteSpan raw) {
-            const auto sector = content::retail::parse_xa(raw);
+            const auto sector = bof3::retail::parse_xa(raw);
             if ((sector.submode & 2) != 0) video = true;
             if ((sector.submode & 4) != 0) channels[sector.channel] = true;
         });
@@ -143,7 +143,7 @@ AudioClip decode_stream(const DiscSource& disc, const Track& track, std::vector<
     XaDecoder decoder;
     std::vector<byte> video;
     sectors(disc, *file, [&](ByteSpan raw) {
-        const auto sector = content::retail::parse_xa(raw);
+        const auto sector = bof3::retail::parse_xa(raw);
         if (track.kind == TrackKind::Movie) video.insert(video.end(), raw.begin(), raw.end());
         if (sector.channel == track.index && (sector.submode & 4) != 0) decoder.append(sector);
     });

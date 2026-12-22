@@ -1,18 +1,18 @@
 #pragma once
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/connection_group.hpp>
 
 #include <functional>
 #include <utility>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 // Built-in cross-subsystem lifecycle events dispatched on EventBus.
 struct FrameBeginEvent {
@@ -116,4 +116,4 @@ private:
     EventQueue& queue_;
 };
 
-} // namespace engine::sim
+} // namespace sim

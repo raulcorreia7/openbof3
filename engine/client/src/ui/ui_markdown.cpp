@@ -9,7 +9,7 @@
 #include <string>
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -32,7 +32,7 @@ constexpr unsigned kPortableCommonMarkFlags = MD_FLAG_NOHTML;
 }
 
 [[nodiscard]] u64 hash_str(StrView s) noexcept {
-    return engine::core::hash_str64(s);
+    return core::hash_str64(s);
 }
 
 [[nodiscard]] u64 hash_theme(const MarkdownTheme& t) noexcept {
@@ -155,7 +155,7 @@ struct ListFrame {
 };
 
 struct ParseState {
-    UiMarkdownDocument doc;
+    UIMarkdownDocument doc;
     std::vector<ListFrame> lists;
     std::vector<u8> style_stack;
     std::vector<Str> link_stack;
@@ -440,7 +440,7 @@ void emit_wrapped_segment(WrapContext& ctx, f32& cursor_x, f32& cursor_y, const 
     const Vec4 color = resolve_run_color(run, ctx.theme, ctx.base_color);
     if ((run.style_mask & kMdStyleStrike) != 0u) {
         ctx.out.quads.push_back(MarkdownLayoutQuad{
-            .rect = UiRect{cursor_x, cursor_y + ctx.font_size * 0.52f, w, 1.5f},
+            .rect = UIRect{cursor_x, cursor_y + ctx.font_size * 0.52f, w, 1.5f},
             .rgba = ctx.theme.strike_color,
         });
     }
@@ -519,9 +519,9 @@ void layout_table_block(MarkdownLayout& out, const MarkdownBlock& blk, const Mar
             row_bottom = std::max(row_bottom, cell_y + pad);
         }
         const f32 row_h = row_bottom - row_top;
-        if (is_hdr) out.quads[quad_start].rect = UiRect{indent, row_top, table_w, row_h};
+        if (is_hdr) out.quads[quad_start].rect = UIRect{indent, row_top, table_w, row_h};
         out.quads.push_back(MarkdownLayoutQuad{
-            .rect = UiRect{indent, row_bottom - 1.0f, table_w, 1.0f},
+            .rect = UIRect{indent, row_bottom - 1.0f, table_w, 1.0f},
             .rgba = theme.table_border_color,
         });
         out.content_width = std::max(out.content_width, indent + table_w);
@@ -536,7 +536,7 @@ void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const Ma
     const f32 avail_w = std::max(1.0f, max_width - indent);
     if (blk.kind == MarkdownBlockKind::Rule) {
         out.quads.push_back(MarkdownLayoutQuad{
-            .rect = UiRect{indent, cursor_y + theme.paragraph_spacing * 0.5f, avail_w, theme.rule_height},
+            .rect = UIRect{indent, cursor_y + theme.paragraph_spacing * 0.5f, avail_w, theme.rule_height},
             .rgba = theme.rule_color,
         });
         cursor_y += theme.rule_height + theme.paragraph_spacing;
@@ -564,7 +564,7 @@ void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const Ma
         };
         layout_inline_runs(code_ctx, blk.runs, inner_y);
         const f32 box_h = (inner_y - top) + pad;
-        out.quads[bg_idx].rect = UiRect{indent, top, avail_w, box_h};
+        out.quads[bg_idx].rect = UIRect{indent, top, avail_w, box_h};
         cursor_y = top + box_h + theme.paragraph_spacing;
         return;
     }
@@ -609,7 +609,7 @@ void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const Ma
     cursor_y += theme.paragraph_spacing;
 }
 
-[[nodiscard]] bool clip_rect(UiRect local, UiRect viewport, f32 scroll_y, UiRect& clipped) noexcept {
+[[nodiscard]] bool clip_rect(UIRect local, UIRect viewport, f32 scroll_y, UIRect& clipped) noexcept {
     const f32 x0 = viewport.x + local.x;
     const f32 y0 = viewport.y + local.y - scroll_y;
     const f32 x1 = x0 + local.w;
@@ -619,13 +619,13 @@ void layout_single_block(MarkdownLayout& out, const MarkdownBlock& blk, const Ma
     const f32 cx1 = std::min(x1, viewport.x + viewport.w);
     const f32 cy1 = std::min(y1, viewport.y + viewport.h);
     if (cx1 <= cx0 || cy1 <= cy0) return false;
-    clipped = UiRect{cx0, cy0, cx1 - cx0, cy1 - cy0};
+    clipped = UIRect{cx0, cy0, cx1 - cx0, cy1 - cy0};
     return true;
 }
 
 } // namespace
 
-Expected<UiMarkdownDocument, Str> parse_ui_markdown(StrView utf8, bool enable_gfm) {
+Expected<UIMarkdownDocument, Str> parse_ui_markdown(StrView utf8, bool enable_gfm) {
     if (utf8.size() > kMaxMarkdownBytes) return std::unexpected(Str{"markdown input exceeds 1 MiB limit"});
     if (utf8.size() > static_cast<usize>(std::numeric_limits<MD_SIZE>::max())) {
         return std::unexpected(Str{"markdown input exceeds parser size limit"});
@@ -652,7 +652,7 @@ Expected<UiMarkdownDocument, Str> parse_ui_markdown(StrView utf8, bool enable_gf
     return std::move(st.doc);
 }
 
-const MarkdownLayout& UiMarkdownLayoutCache::get_or_build(StrView utf8, f32 max_width, const MarkdownTheme& theme,
+const MarkdownLayout& UIMarkdownLayoutCache::get_or_build(StrView utf8, f32 max_width, const MarkdownTheme& theme,
                                                           const MarkdownMeasureFn& measure, bool enable_gfm) {
     const u64 src_hash = hash_str(utf8);
     const u64 t_hash = hash_theme(theme);
@@ -681,21 +681,21 @@ const MarkdownLayout& UiMarkdownLayoutCache::get_or_build(StrView utf8, f32 max_
     return cached_layout_;
 }
 
-void UiMarkdownLayoutCache::invalidate() noexcept {
+void UIMarkdownLayoutCache::invalidate() noexcept {
     valid_ = false;
     cached_layout_ = MarkdownLayout{};
 }
 
-void render_markdown_to_frame(engine::sim::RenderFrameOutput& frame, const MarkdownLayout& layout, UiRect viewport,
+void render_markdown_to_frame(sim::RenderFrameOutput& frame, const MarkdownLayout& layout, UIRect viewport,
                               u32 physical_width, u32 physical_height, u32 base_layer, f32 scroll_y) {
     if (physical_width == 0u || physical_height == 0u || viewport.w <= 0.0f || viewport.h <= 0.0f) return;
     const f32 inv_w = 1.0f / static_cast<f32>(physical_width);
     const f32 inv_h = 1.0f / static_cast<f32>(physical_height);
 
     for (const MarkdownLayoutQuad& q : layout.quads) {
-        UiRect clipped{};
+        UIRect clipped{};
         if (!clip_rect(q.rect, viewport, scroll_y, clipped)) continue;
-        frame.quads.push_back(engine::sim::RenderQuad2D{
+        frame.quads.push_back(sim::RenderQuad2D{
             .x = clipped.x * inv_w,
             .y = clipped.y * inv_h,
             .w = clipped.w * inv_w,
@@ -711,7 +711,7 @@ void render_markdown_to_frame(engine::sim::RenderFrameOutput& frame, const Markd
         if (py + lbl.font_size < viewport.y || py > viewport.y + viewport.h) continue;
         const f32 px = viewport.x + lbl.x;
         if (px > viewport.x + viewport.w) continue;
-        frame.labels.push_back(engine::sim::RenderLabel{
+        frame.labels.push_back(sim::RenderLabel{
             .x = px * inv_w,
             .y = py * inv_h,
             .height = lbl.font_size * inv_h,
@@ -722,17 +722,17 @@ void render_markdown_to_frame(engine::sim::RenderFrameOutput& frame, const Markd
     }
 }
 
-usize render_markdown_to_draw_list(ArenaUiDrawList& draw_list, const MarkdownLayout& layout, UiRect viewport,
+usize render_markdown_to_draw_list(ArenaUIDrawList& draw_list, const MarkdownLayout& layout, UIRect viewport,
                                    u32 base_layer, f32 scroll_y) noexcept {
     if (viewport.w <= 0.0f || viewport.h <= 0.0f) return 0u;
     usize emitted = 0u;
     for (const MarkdownLayoutQuad& q : layout.quads) {
-        UiRect clipped{};
+        UIRect clipped{};
         if (!clip_rect(q.rect, viewport, scroll_y, clipped)) continue;
-        if (!draw_list.push_quad(UiDrawQuad{.rect = clipped, .rgba = q.rgba, .layer = base_layer})) break;
+        if (!draw_list.push_quad(UIDrawQuad{.rect = clipped, .rgba = q.rgba, .layer = base_layer})) break;
         ++emitted;
     }
     return emitted;
 }
 
-} // namespace engine::client
+} // namespace client

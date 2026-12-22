@@ -11,8 +11,8 @@ target_sources(openbof_sdk_pack PUBLIC
 )
 target_link_libraries(openbof_sdk_pack
 	PUBLIC
-		foundation::base
-		foundation::io
+		engine::primitives
+		engine::io
 	PRIVATE
 		ankerl::unordered_dense
 		tomlplusplus::tomlplusplus
@@ -26,7 +26,7 @@ endif()
 if(BUILD_TESTING)
 	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	add_executable(sdk_pack_tests tests/pack_test.cpp)
-	target_link_libraries(sdk_pack_tests PRIVATE openbof::sdk_pack engine::core foundation::host engine::test_main engine::warnings)
+	target_link_libraries(sdk_pack_tests PRIVATE openbof::sdk_pack engine::base engine::platform engine::test_main engine::warnings)
 	add_test(NAME sdk_pack_tests COMMAND sdk_pack_tests)
 	set_tests_properties(sdk_pack_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 	add_test(NAME test_migrate_pack COMMAND ${Python3_EXECUTABLE} -B

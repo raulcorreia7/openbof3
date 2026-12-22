@@ -3,20 +3,20 @@
 // UI-independent navigation controller for ModOptions rows: paged active pages,
 // Select-to-Edit drafts, submenu pages, and stable selection across rebuilds.
 
-#include <engine/core/menu_edit.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/menu_edit.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/mod_options.hpp>
 
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
-using engine::sim::LuauError;
-using engine::sim::LuauOptionKind;
+using namespace core;
+using core::Str;
+using core::StrView;
+using sim::LuauError;
+using sim::LuauOptionKind;
 
 struct ModMenuRow {
     Str id; // Stable "mod_id.option_id" identity across rebuilds.
@@ -68,24 +68,24 @@ public:
 
     // Snapshot of the active page containing the current selection. No pointers into
     // ModOptions are retained; a missing selection key falls back to the first row.
-    [[nodiscard]] ModMenuPage page(const engine::sim::ModOptions& options) const;
+    [[nodiscard]] ModMenuPage page(const sim::ModOptions& options) const;
     // Prepared page retained while controller, option rows, and page size are unchanged.
-    [[nodiscard]] const ModMenuPage& page_view(const engine::sim::ModOptions& options) const;
+    [[nodiscard]] const ModMenuPage& page_view(const sim::ModOptions& options) const;
     // Forces the next page_view() to rebuild (open/close/reload invalidation).
     void invalidate_page() noexcept;
-    [[nodiscard]] Opt<ModMenuRow> selected(const engine::sim::ModOptions& options) const;
+    [[nodiscard]] Opt<ModMenuRow> selected(const sim::ModOptions& options) const;
 
     // Vertical arrows: select the next/previous visible row in the active page. Locked while editing.
-    [[nodiscard]] ModMenuResult move_vertical(const engine::sim::ModOptions& options, i32 delta);
+    [[nodiscard]] ModMenuResult move_vertical(const sim::ModOptions& options, i32 delta);
 
     // Horizontal arrows: adjust the active draft only while editing; Browse is a no-op.
-    [[nodiscard]] ModMenuResult adjust_horizontal(engine::sim::ModOptions& options, i32 delta);
+    [[nodiscard]] ModMenuResult adjust_horizontal(sim::ModOptions& options, i32 delta);
 
     // Confirm: enter edit, commit, run action, or open a mod/submenu page.
-    [[nodiscard]] ModMenuResult confirm(engine::sim::ModOptions& options);
+    [[nodiscard]] ModMenuResult confirm(sim::ModOptions& options);
 
     // Back/Cancel: discard draft first, then pop page, then request close at root.
-    [[nodiscard]] ModMenuResult back(const engine::sim::ModOptions& options);
+    [[nodiscard]] ModMenuResult back(const sim::ModOptions& options);
 
     [[nodiscard]] bool is_editing() const noexcept { return edit_.is_editing(); }
     void reset() noexcept;
@@ -113,32 +113,29 @@ private:
     };
 
     struct OptionsWatch {
-        const engine::sim::ModOptions* owner{};
-        const engine::sim::ModOptionRow* rows{};
+        const sim::ModOptions* owner{};
+        const sim::ModOptionRow* rows{};
         usize count{};
         u64 revision{};
 
         bool operator==(const OptionsWatch&) const noexcept = default;
     };
 
-    [[nodiscard]] PageModel build_model(const engine::sim::ModOptions& options) const;
-    [[nodiscard]] PageLocation locate_page(const engine::sim::ModOptions& options, const std::vector<Str>& mods) const;
-    void descend_frames(const engine::sim::ModOptions& options, PageLocation& location, usize start) const;
-    void locate_multi_mod(const engine::sim::ModOptions& options, const std::vector<Str>& mods,
-                          PageLocation& location) const;
+    [[nodiscard]] PageModel build_model(const sim::ModOptions& options) const;
+    [[nodiscard]] PageLocation locate_page(const sim::ModOptions& options, const std::vector<Str>& mods) const;
+    void descend_frames(const sim::ModOptions& options, PageLocation& location, usize start) const;
+    void locate_multi_mod(const sim::ModOptions& options, const std::vector<Str>& mods, PageLocation& location) const;
     static void append_root_rows(const std::vector<Str>& mods, PageModel& model);
-    void append_option_rows(const engine::sim::ModOptions& options, const PageLocation& location,
-                            PageModel& model) const;
-    [[nodiscard]] bool editing_draft(const engine::sim::ModOptionRow& row, i32& draft) const;
+    void append_option_rows(const sim::ModOptions& options, const PageLocation& location, PageModel& model) const;
+    [[nodiscard]] bool editing_draft(const sim::ModOptionRow& row, i32& draft) const;
     [[nodiscard]] usize resolve_cursor(const PageModel& model) const noexcept;
-    [[nodiscard]] ModMenuPage build_page(const engine::sim::ModOptions& options) const;
+    [[nodiscard]] ModMenuPage build_page(const sim::ModOptions& options) const;
     [[nodiscard]] usize editing_index(const PageModel& model) const noexcept;
-    void sync_edit(const engine::sim::ModOptions& options, const PageModel& model);
-    [[nodiscard]] PageModel prepare(const engine::sim::ModOptions& options);
-    [[nodiscard]] ModMenuResult commit_edit(engine::sim::ModOptions& options, const PageModel& model);
-    [[nodiscard]] ModMenuResult activate_row(engine::sim::ModOptions& options, const PageModel& model,
-                                             const ModMenuRow& row);
-    [[nodiscard]] static ModMenuResult invoke_action(engine::sim::ModOptions& options, usize option_index);
+    void sync_edit(const sim::ModOptions& options, const PageModel& model);
+    [[nodiscard]] PageModel prepare(const sim::ModOptions& options);
+    [[nodiscard]] ModMenuResult commit_edit(sim::ModOptions& options, const PageModel& model);
+    [[nodiscard]] ModMenuResult activate_row(sim::ModOptions& options, const PageModel& model, const ModMenuRow& row);
+    [[nodiscard]] static ModMenuResult invoke_action(sim::ModOptions& options, usize option_index);
     void clear_edit_state() noexcept;
     [[nodiscard]] static usize find_option_index(const PageModel& model, StrView key) noexcept;
     const Str& selection_for_depth(usize depth) const noexcept;
@@ -147,7 +144,7 @@ private:
     usize page_size_ = 8;
     std::vector<PageFrame> frames_;
     Str root_selection_;
-    engine::core::SelectToEditController edit_;
+    core::SelectToEditController edit_;
     std::vector<Str> edit_keys_;
     Str editing_key_;
     mutable ModMenuPage page_cache_;
@@ -156,4 +153,4 @@ private:
     mutable bool page_valid_ = false;
 };
 
-} // namespace engine::client
+} // namespace client

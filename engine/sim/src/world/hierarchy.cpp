@@ -4,7 +4,7 @@
 #include <ranges>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -189,4 +189,4 @@ void propagate_transforms(entt::registry& registry) {
     }
 }
 
-} // namespace engine::sim
+} // namespace sim

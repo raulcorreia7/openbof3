@@ -13,11 +13,11 @@
 #include <memory>
 #include <string>
 
-namespace engine::sim {
+namespace sim {
 class ModOptions;
 }
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 class ModRuntime;
 }
 
@@ -35,29 +35,29 @@ public:
     CampaignMods& operator=(CampaignMods&&) = delete;
 
     [[nodiscard]] bool active() const noexcept { return runtime_ != nullptr; }
-    [[nodiscard]] openbof::sdk::modding::ModRuntime* runtime() noexcept { return runtime_.get(); }
-    [[nodiscard]] const openbof::sdk::modding::ModRuntime* runtime() const noexcept { return runtime_.get(); }
-    [[nodiscard]] engine::sim::ModOptions* options() noexcept;
+    [[nodiscard]] openbof::modding::ModRuntime* runtime() noexcept { return runtime_.get(); }
+    [[nodiscard]] const openbof::modding::ModRuntime* runtime() const noexcept { return runtime_.get(); }
+    [[nodiscard]] sim::ModOptions* options() noexcept;
 
     // Host snapshot with the live active generation overlaid, used to seed a candidate load.
-    [[nodiscard]] engine::sim::ModStateSnapshot candidate_state(const engine::sim::ModStateSnapshot* host);
+    [[nodiscard]] sim::ModStateSnapshot candidate_state(const sim::ModStateSnapshot* host);
 
-    [[nodiscard]] static bool preflight(openbof::sdk::modding::ModRuntime* candidate) noexcept;
+    [[nodiscard]] static bool preflight(openbof::modding::ModRuntime* candidate) noexcept;
 
     using Validate = std::function<std::expected<void, std::string>()>;
-    [[nodiscard]] std::expected<void, std::string> commit(std::unique_ptr<openbof::sdk::modding::ModRuntime> candidate,
+    [[nodiscard]] std::expected<void, std::string> commit(std::unique_ptr<openbof::modding::ModRuntime> candidate,
                                                           CombatFormulas& combat, EncounterPacing& encounters,
                                                           entt::registry::context& ctx, const Validate& validate = {});
 
     // Writes active saves and option values into the host-owned snapshot.
-    void publish_snapshot(engine::sim::ModStateSnapshot& host);
+    void publish_snapshot(sim::ModStateSnapshot& host);
 
     // Captures active state, unbinds callbacks, erases the options alias, then destroys the runtime.
-    void release(entt::registry::context& ctx, engine::sim::ModStateSnapshot* host) noexcept;
+    void release(entt::registry::context& ctx, sim::ModStateSnapshot* host) noexcept;
 
 private:
     void unpublish() noexcept;
-    std::unique_ptr<openbof::sdk::modding::ModRuntime> runtime_;
+    std::unique_ptr<openbof::modding::ModRuntime> runtime_;
     // Declared after runtime_ so destruction unbinds callbacks before releasing their rules.
     CampaignControl control_;
 };

@@ -10,8 +10,8 @@
 #include <vector>
 
 namespace fixtures::control {
-using engine::sim::ModSetting;
-using engine::sim::ModStateSnapshot;
+using sim::ModSetting;
+using sim::ModStateSnapshot;
 
 inline void write_text(const std::filesystem::path& path, std::string_view text) {
     std::filesystem::create_directories(path.parent_path());

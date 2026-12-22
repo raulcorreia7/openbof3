@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <thread>
 
-namespace engine::client {
+namespace client {
 
 bool Media::Playlist::load_audio_assets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
                                         std::vector<Str>* catalog) {
@@ -194,4 +194,4 @@ void Media::update(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height)
     }
 }
 
-} // namespace engine::client
+} // namespace client

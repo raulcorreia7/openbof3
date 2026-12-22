@@ -5,7 +5,7 @@
 #include <new>
 
 namespace {
-using namespace foundation::scalars;
+using namespace core;
 std::atomic<u64> allocations{};
 } // namespace
 

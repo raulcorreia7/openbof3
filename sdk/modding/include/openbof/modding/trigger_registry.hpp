@@ -15,7 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 struct TriggerContext {
     Str event_name;
@@ -169,4 +169,4 @@ private:
     bool deferred_cleanup_ = false;
 };
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

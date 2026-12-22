@@ -1,8 +1,8 @@
 // Deterministic headless CI test seam ONLY (null RHI backend).
 // Does NOT execute Vulkan/DX12/RTX hardware GPU work.
-#include <engine/core/slot_pool.hpp>
+#include <engine/base/hash.hpp>
+#include <engine/base/slot_pool.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <foundation/base/hash.hpp>
 
 #include "draw.hpp"
 
@@ -10,7 +10,7 @@
 #include <bit>
 #include <limits>
 
-namespace engine::rhi {
+namespace rhi {
 
 namespace {
 
@@ -78,8 +78,8 @@ Device::Device() : impl_(std::make_unique<Impl>()) {}
 
 Device::~Device() = default;
 
-RhiBackendKind Device::backend() noexcept {
-    return RhiBackendKind::Null;
+RHIBackendKind Device::backend() noexcept {
+    return RHIBackendKind::Null;
 }
 
 DeviceCapabilities Device::capabilities() noexcept {
@@ -125,7 +125,7 @@ bool Device::valid(BufferHandle h) const noexcept {
 bool Device::upload_buffer(BufferHandle h, ByteSpan data) {
     auto* rec = impl_->buffers.get(core::PoolArena<BufferRecord>::HandleType{h.index, h.generation});
     if (rec == nullptr || data.size() > rec->desc.size) return false;
-    const u64 hash = foundation::base::fnv1a64(data);
+    const u64 hash = core::fnv1a64(data);
     if (rec->has_content && rec->data.size() == data.size() && rec->content_hash == hash) {
         ++impl_->upload_stats.uploads_skipped_dedup;
         return true;
@@ -192,7 +192,7 @@ bool Device::upload_pixels(TextureHandle h, TextureFormat format, ByteSpan bytes
     const auto expected = static_cast<usize>(pixels * bytes_per_pixel);
     if (bytes.size() != expected) return false;
 
-    const u64 hash = foundation::base::fnv1a64(bytes);
+    const u64 hash = core::fnv1a64(bytes);
     if (rec->has_content && rec->pixels.size() == expected && rec->content_hash == hash) {
         ++impl_->upload_stats.uploads_skipped_dedup;
         return true;
@@ -222,8 +222,8 @@ bool Device::download_texture_rgba8(TextureHandle h, std::vector<byte>& out_rgba
     return true;
 }
 
-u64 Device::compute_pso_key(const PipelineDesc& desc, RhiBackendKind backend_kind) noexcept {
-    u64 h = foundation::base::fnv1a64_offset_basis;
+u64 Device::compute_pso_key(const PipelineDesc& desc, RHIBackendKind backend_kind) noexcept {
+    u64 h = core::fnv1a64_offset_basis;
     fnv_mix_u64(h, desc.shader_id.hash);
     fnv_mix_u64(h, desc.shader_hash);
     fnv_mix_u64(h, static_cast<u64>(backend_kind));
@@ -255,8 +255,8 @@ PipelineHandle Device::create_graphics_pipeline(const GraphicsPipelineDesc& desc
         return {};
     }
     PipelineDesc pd{};
-    pd.shader_id = core::StrId{desc.debug_name.empty() ? "graphics" : desc.debug_name};
-    pd.shader_hash = foundation::base::fnv1a64(desc.vertex_spirv);
+    pd.shader_id = core::StrID{desc.debug_name.empty() ? "graphics" : desc.debug_name};
+    pd.shader_hash = core::fnv1a64(desc.vertex_spirv);
     fnv_mix_u64(pd.shader_hash, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
     pd.debug_name = desc.debug_name;
     const PipelineHandle h = create_pipeline(pd);
@@ -327,7 +327,7 @@ bool Device::acquire_swapchain_texture(CommandListHandle /*cmd*/, void* /*sdl_wi
 
 CommandListHandle Device::begin_command_list() {
     CommandListRecord rec{};
-    rec.stats.frame_hash = foundation::base::fnv1a64_offset_basis;
+    rec.stats.frame_hash = core::fnv1a64_offset_basis;
     const auto raw = impl_->cmd_lists.create(rec);
     return CommandListHandle{raw.index, raw.generation};
 }
@@ -430,7 +430,7 @@ bool Device::cmd_push_vertex_uniform(CommandListHandle cmd, u32 slot, ByteSpan d
         data.size() > caps.max_uniform_slot_bytes) {
         return false;
     }
-    fnv_mix_u64(cl->stats.frame_hash, 0x7655u ^ (u64{slot} << 32u) ^ foundation::base::fnv1a64(data));
+    fnv_mix_u64(cl->stats.frame_hash, 0x7655u ^ (u64{slot} << 32u) ^ core::fnv1a64(data));
     return true;
 }
 
@@ -441,7 +441,7 @@ bool Device::cmd_push_fragment_uniform(CommandListHandle cmd, u32 slot, ByteSpan
         data.size() > caps.max_uniform_slot_bytes) {
         return false;
     }
-    fnv_mix_u64(cl->stats.frame_hash, 0x6655u ^ (u64{slot} << 32u) ^ foundation::base::fnv1a64(data));
+    fnv_mix_u64(cl->stats.frame_hash, 0x6655u ^ (u64{slot} << 32u) ^ core::fnv1a64(data));
     return true;
 }
 
@@ -516,4 +516,4 @@ Opt<PsoCacheEntry> Device::export_pso_cache(PipelineHandle pso) const {
     return PsoCacheEntry{rec->cache_key, rec->cache_blob};
 }
 
-} // namespace engine::rhi
+} // namespace rhi

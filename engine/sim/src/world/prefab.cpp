@@ -2,24 +2,24 @@
 
 #include <ranges>
 
-namespace engine::sim {
+namespace sim {
 
 void PrefabRegistry::register_prefab(PrefabBlueprint blueprint) {
     if (blueprint.id.empty()) return;
     prefabs_.insert_or_assign(blueprint.id, std::move(blueprint));
 }
 
-bool PrefabRegistry::has_prefab(StrId id) const noexcept {
+bool PrefabRegistry::has_prefab(StrID id) const noexcept {
     return prefabs_.contains(id);
 }
 
-Opt<PrefabBlueprint> PrefabRegistry::resolve(StrId id) const {
+Opt<PrefabBlueprint> PrefabRegistry::resolve(StrID id) const {
     if (!prefabs_.contains(id)) return std::nullopt;
 
     // Collect inheritance chain from root ancestor down to `id` (with cycle guard).
     std::vector<const PrefabBlueprint*> chain;
-    ankerl::unordered_dense::set<StrId> visited;
-    StrId cur = id;
+    ankerl::unordered_dense::set<StrID> visited;
+    StrID cur = id;
 
     while (!cur.empty()) {
         if (!visited.insert(cur).second) {
@@ -47,7 +47,7 @@ Opt<PrefabBlueprint> PrefabRegistry::resolve(StrId id) const {
     return merged;
 }
 
-entt::entity PrefabRegistry::instantiate(entt::registry& registry, StrId prefab_id, DynamicPodStorage* dynamic_storage,
+entt::entity PrefabRegistry::instantiate(entt::registry& registry, StrID prefab_id, DynamicPodStorage* dynamic_storage,
                                          const PrefabOverrides& overrides) const {
     auto resolved = resolve(prefab_id);
     if (!resolved) return entt::null;
@@ -87,4 +87,4 @@ void PrefabRegistry::clear() {
     prefabs_.clear();
 }
 
-} // namespace engine::sim
+} // namespace sim

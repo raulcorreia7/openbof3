@@ -1,6 +1,6 @@
+#include <engine/base/paths/utf8.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/platform.hpp>
-#include <foundation/paths/utf8.hpp>
 
 #include <chrono>
 #include <doctest/doctest.h>
@@ -13,7 +13,7 @@
 
 namespace {
 
-using namespace engine::client;
+using namespace client;
 
 TEST_CASE("platform: fixed simulation deadlines preserve phase and bound stalls") {
     const FrameSchedule::Clock::time_point start;
@@ -59,7 +59,7 @@ TEST_CASE("platform: package module defaults follow the executable and preserve 
 
 TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
 #if defined(ENGINE_HAS_SDL3)
-    SdlWindowPlatform platform;
+    SDLWindowPlatform platform;
     WindowDesc desc{};
     desc.title = "Engine Platform Test";
     desc.width = 640u;
@@ -154,8 +154,8 @@ TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
 
 #if defined(ENGINE_HAS_SDL3)
 TEST_CASE("platform: shutting down one window keeps another window usable") {
-    SdlWindowPlatform first;
-    SdlWindowPlatform second;
+    SDLWindowPlatform first;
+    SDLWindowPlatform second;
     REQUIRE(first.initialize({}));
     REQUIRE(second.initialize({}));
     first.shutdown();
@@ -164,7 +164,7 @@ TEST_CASE("platform: shutting down one window keeps another window usable") {
 }
 
 TEST_CASE("platform: gamepad hotplug, stick dead zone, button hold and disconnect") {
-    SdlWindowPlatform platform;
+    SDLWindowPlatform platform;
     REQUIRE(platform.initialize({}));
     SDL_VirtualJoystickDesc desc;
     SDL_INIT_INTERFACE(&desc);
@@ -313,12 +313,12 @@ TEST_CASE("platform: mods host key is free of quick save, reload, and module rel
 }
 
 TEST_CASE("platform: polling file watcher classifies and recursively detects mod scripts, textures, and locales") {
-    using namespace engine::core;
+    using namespace core;
 
-    CHECK(classify_watched_path("scripts/control.luau") == WatchAssetKind::Script);
-    CHECK(classify_watched_path("textures/hero.png") == WatchAssetKind::Texture);
-    CHECK(classify_watched_path("locales/en.toml") == WatchAssetKind::Locale);
-    CHECK(classify_watched_path("data/items.toml") == WatchAssetKind::Data);
+    CHECK(io::classify_watched_path("scripts/control.luau") == io::WatchAssetKind::Script);
+    CHECK(io::classify_watched_path("textures/hero.png") == io::WatchAssetKind::Texture);
+    CHECK(io::classify_watched_path("locales/en.toml") == io::WatchAssetKind::Locale);
+    CHECK(io::classify_watched_path("data/items.toml") == io::WatchAssetKind::Data);
 
     namespace fs = std::filesystem;
     const fs::path root =
@@ -345,8 +345,9 @@ TEST_CASE("platform: polling file watcher classifies and recursively detects mod
     bool saw_script = false;
     bool saw_tex = false;
     for (const auto& ev : changes) {
-        if (ev.path == "scripts/control.luau" && ev.kind == WatchAssetKind::Script && !ev.removed) saw_script = true;
-        if (ev.path == "hero.png" && ev.kind == WatchAssetKind::Texture && !ev.removed) saw_tex = true;
+        if (ev.path == "scripts/control.luau" && ev.kind == io::WatchAssetKind::Script && !ev.removed)
+            saw_script = true;
+        if (ev.path == "hero.png" && ev.kind == io::WatchAssetKind::Texture && !ev.removed) saw_tex = true;
     }
     CHECK(saw_script);
     CHECK(saw_tex);
@@ -356,7 +357,7 @@ TEST_CASE("platform: polling file watcher classifies and recursively detects mod
     const auto removed = watcher->poll_changes();
     REQUIRE(removed.size() == 1u);
     CHECK(removed[0].path == "locales/en.toml");
-    CHECK(removed[0].kind == WatchAssetKind::Locale);
+    CHECK(removed[0].kind == io::WatchAssetKind::Locale);
     CHECK(removed[0].removed);
 
     // Debounced watcher suppresses changes until the interval elapses.
@@ -400,7 +401,7 @@ TEST_CASE("platform: poll file watcher tracks multiple roots with full paths and
     const Str path_a = (root_a / "scripts/shared.luau").string();
     const Str path_b = (root_b / "scripts/shared.luau").string();
     CHECK(single[0].path == path_b);
-    CHECK(single[0].kind == engine::core::WatchAssetKind::Script);
+    CHECK(single[0].kind == io::WatchAssetKind::Script);
 
     {
         std::ofstream(root_a / "scripts/shared.luau") << "return 333\n";
@@ -444,8 +445,8 @@ TEST_CASE("platform: poll file watcher tracks multiple roots with full paths and
 
 TEST_CASE("platform: package module defaults preserve UTF-8 paths and reject NUL") {
     namespace fs = std::filesystem;
-    using foundation::paths::path_from_utf8;
-    using foundation::paths::path_to_utf8;
+    using core::path_from_utf8;
+    using core::path_to_utf8;
     constexpr StrView kName = "\xE6\xB8\xAC\xE8\xA9\xA6"; // 測試
 
     const fs::path program = fs::temp_directory_path() / "package" / "bin" / "player";
@@ -471,8 +472,8 @@ TEST_CASE("platform: package module defaults preserve UTF-8 paths and reject NUL
 
 TEST_CASE("platform: polling watcher preserves UTF-8 paths and rejects NUL roots") {
     namespace fs = std::filesystem;
-    using foundation::paths::path_from_utf8;
-    using foundation::paths::path_to_utf8;
+    using core::path_from_utf8;
+    using core::path_to_utf8;
     constexpr StrView kName = "\xE6\xB8\xAC\xE8\xA9\xA6"; // 測試
 
     const Str tag = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
@@ -502,12 +503,12 @@ TEST_CASE("platform: polling watcher preserves UTF-8 paths and rejects NUL roots
     bool saw_note = false;
     for (const auto& ev : changes) {
         if (ev.path == script_relative) {
-            CHECK(ev.kind == engine::core::WatchAssetKind::Script);
+            CHECK(ev.kind == io::WatchAssetKind::Script);
             CHECK_FALSE(ev.removed);
             saw_script = true;
         }
         if (ev.path == note_relative) {
-            CHECK(ev.kind == engine::core::WatchAssetKind::Data);
+            CHECK(ev.kind == io::WatchAssetKind::Data);
             CHECK_FALSE(ev.removed);
             saw_note = true;
         }

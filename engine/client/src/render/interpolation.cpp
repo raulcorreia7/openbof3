@@ -5,7 +5,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -250,4 +250,4 @@ void LateLatchInput::clear() noexcept {
     move_y_.store(0.0f, std::memory_order_release);
 }
 
-} // namespace engine::client
+} // namespace client

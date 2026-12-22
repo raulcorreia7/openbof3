@@ -1,17 +1,17 @@
 #pragma once
 
-// Game-agnostic bounded LZ4 rewind ring buffer (engine::sim).
+// Game-agnostic bounded LZ4 rewind ring buffer (sim).
 // Strictly enforces max_bytes by evicting oldest frames automatically (potato 512 MiB -> desktop).
 // Zero public third-party header leak (liblz4 linked PRIVATE in engine_sim).
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 #include <deque>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace engine::types;
+using namespace core;
 
 class RewindBuffer {
 public:
@@ -53,4 +53,4 @@ private:
     usize raw_bytes_total_ = 0;
 };
 
-} // namespace engine::sim
+} // namespace sim

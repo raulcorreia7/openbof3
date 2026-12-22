@@ -2,7 +2,7 @@
 
 #include <bof3/dialogue.hpp>
 #include <bof3/types.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include "dialogue_data.hpp"
 
@@ -181,15 +181,14 @@ std::expected<DialoguePack, std::string> load_dialogue_pack(std::span<const Dial
     if (chosen->files == nullptr) return std::unexpected("dialogue pack '" + selection.pack_id + "' has no files");
 
     const std::string story_label = selection.pack_id + "/" + std::string(dialogue_story_path);
-    auto story_source = foundation::io::read_text(*chosen->files, dialogue_story_path, limits.max_story_bytes);
+    auto story_source = io::read_text(*chosen->files, dialogue_story_path, limits.max_story_bytes);
     if (!story_source) {
         const auto error = story_source.error();
-        if (error == foundation::io::vfs_error::not_found) {
+        if (error == io::vfs_error::not_found) {
             return std::unexpected("dialogue pack '" + selection.pack_id + "' has no " +
                                    std::string(dialogue_story_path));
         }
-        return std::unexpected("cannot read '" + story_label +
-                               "': " + std::string(foundation::io::vfs_error_name(error)));
+        return std::unexpected("cannot read '" + story_label + "': " + std::string(io::vfs_error_name(error)));
     }
     auto story = parse_dialogue(*story_source);
     if (!story) return std::unexpected(story_label + ": " + story.error());
@@ -199,12 +198,12 @@ std::expected<DialoguePack, std::string> load_dialogue_pack(std::span<const Dial
     usize locale_layers = 0u;
     for (const DialoguePackLayer& layer : layers) {
         if (layer.files == nullptr) continue;
-        auto source = foundation::io::read_text(*layer.files, text_path, limits.max_locale_bytes);
+        auto source = io::read_text(*layer.files, text_path, limits.max_locale_bytes);
         if (!source) {
             const auto error = source.error();
-            if (error == foundation::io::vfs_error::not_found) continue;
+            if (error == io::vfs_error::not_found) continue;
             return std::unexpected("cannot read '" + std::string(layer.pack_id) + "/" + text_path +
-                                   "': " + std::string(foundation::io::vfs_error_name(error)));
+                                   "': " + std::string(io::vfs_error_name(error)));
         }
         auto entries = parse_locale_layer(*source);
         if (!entries) {

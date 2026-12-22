@@ -3,18 +3,18 @@
 // Declarative FrameGraph DAG (lifetime aliasing, barrier derivation, dead-pass culling)
 // and baseline HD-2D render pipeline (3D terrain + depth-sorted billboards + AgX HDR tone-mapping).
 
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/rhi/rhi.hpp>
 
 #include <functional>
 #include <utility>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
+using namespace core;
+using core::Str;
 
 struct FGResourceHandle {
     u32 index = ~0u;
@@ -109,4 +109,4 @@ struct Hd2dSceneSubmission {
 // Builds the baseline HD-2D FrameGraph (3D terrain -> depth-sorted billboards -> AgX HDR -> offscreen capture).
 void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene);
 
-} // namespace engine::client
+} // namespace client

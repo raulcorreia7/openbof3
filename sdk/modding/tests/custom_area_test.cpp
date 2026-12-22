@@ -4,19 +4,19 @@
 
 #include <doctest/doctest.h>
 
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
+using namespace openbof;
+using namespace openbof::modding;
 
 TEST_CASE(
     "sdk::modding custom_area extracts regions, heights, ledges, ladders, entities, and triggers from data.luau") {
-    engine::sim::SimWorld world;
+    sim::SimWorld world;
     TwoStageModLoader loader(world);
 
     ModPackage pkg{};
     pkg.manifest.id = "mod.test_sandbox";
     pkg.manifest.version = {1, 0, 0};
     pkg.manifest.sdk_api_version = {1, 0, 0};
-    pkg.manifest.kind = openbof::sdk::PackKind::Mod;
+    pkg.manifest.kind = openbof::PackKind::Mod;
     pkg.data_luau = R"luau(
 data.extend({
     {
@@ -156,8 +156,8 @@ data.extend({
 }
 
 TEST_CASE("sdk::modding custom_area validates bounds and rejects malformed specs") {
-    engine::sim::PrototypeDb db;
-    engine::sim::PrototypeRecord area{};
+    sim::PrototypeDb db;
+    sim::PrototypeRecord area{};
     area.category = "custom_area";
     area.id = "bad_area";
     area.numbers["width"] = 8;
@@ -166,7 +166,7 @@ TEST_CASE("sdk::modding custom_area validates bounds and rejects malformed specs
     area.numbers["spawn_y"] = 4;
     db.upsert(area);
 
-    engine::sim::PrototypeRecord portal{};
+    sim::PrototypeRecord portal{};
     portal.category = "custom_area_entity";
     portal.id = "bad_portal";
     portal.strings["area"] = "bad_area";

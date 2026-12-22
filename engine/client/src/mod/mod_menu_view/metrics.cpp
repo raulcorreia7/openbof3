@@ -4,7 +4,7 @@
 #include <cmath>
 #include <iterator>
 
-namespace engine::client::detail {
+namespace client::detail {
 
 namespace {
 
@@ -131,4 +131,4 @@ void fit_metrics(DrawerMetrics& m, bool has_status) noexcept {
     m.footer_h = hint_height(m.hints.line_count, m.hint_px);
 }
 
-} // namespace engine::client::detail
+} // namespace client::detail

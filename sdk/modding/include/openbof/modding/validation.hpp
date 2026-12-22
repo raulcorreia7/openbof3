@@ -2,12 +2,12 @@
 
 // Shared validation diagnostics for modding specifications and prototype schemas.
 
-#include <foundation/base/strings.hpp>
-#include <foundation/base/types.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
-using namespace foundation::types;
+using namespace core;
 
 enum class ValidationSeverity : u8 {
     Error = 0,
@@ -22,4 +22,4 @@ struct ValidationIssue {
     Str message;
 };
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

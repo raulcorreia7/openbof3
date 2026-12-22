@@ -1,8 +1,10 @@
 #pragma once
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
-namespace engine::client {
+namespace client {
+
+using namespace core;
 
 // Final screen presentation filter; sprite and UI batches keep their own sampling.
 enum class PresentationFilter : u8 {
@@ -14,4 +16,4 @@ enum class PresentationFilter : u8 {
     Scale2x,
 };
 
-} // namespace engine::client
+} // namespace client

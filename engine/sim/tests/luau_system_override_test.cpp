@@ -6,8 +6,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 
 struct LifecycleProbeEvent {};
 

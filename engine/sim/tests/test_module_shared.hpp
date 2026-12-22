@@ -4,11 +4,11 @@
  * Zero EnTT types, zero STL containers, zero C++ ABI coupling across the DLL seam.
  */
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 namespace test_contract {
 
-using namespace foundation::scalars;
+using namespace core;
 
 inline constexpr u32 kStateMagic = 0x4F424633u;
 inline constexpr u32 kUnitCount = 64u;

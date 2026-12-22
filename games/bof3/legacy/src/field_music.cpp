@@ -1,4 +1,4 @@
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "catalog.hpp"
 #include "disc_layout.hpp"
@@ -22,7 +22,7 @@ ByteSpan bytes(ByteSpan data, usize offset, usize size) {
 }
 
 u32 word(ByteSpan data, usize at) {
-    return foundation::base::load_le<u32>(bytes(data, at, 4).data());
+    return core::load_le<u32>(bytes(data, at, 4).data());
 }
 
 usize pointer(ByteSpan data, usize at) {
@@ -96,7 +96,7 @@ void load_scores(const CatalogSource& disc, GameContent& content) {
     content.scores.reserve(score_count);
     for (usize i = 0; i < score_count; ++i) {
         const auto row = bytes(*data, scores + i * 4, 4);
-        const auto file = foundation::base::load_le<u16>(row.data());
+        const auto file = core::load_le<u16>(row.data());
         if (octet(row, 2) != 0) throw std::runtime_error("invalid score bank");
         content.scores.push_back(score_name(package(file), octet(row, 3)));
     }
@@ -110,7 +110,7 @@ void load_scores(const CatalogSource& disc, GameContent& content) {
     for (usize i = encounters; i < packages; i += 4) {
         const auto row = bytes(game, i, 4);
         const auto slot = octet(row, 3);
-        const auto id = foundation::base::load_le<u16>(bytes(game, packages + slot * 2, 2).data());
+        const auto id = core::load_le<u16>(bytes(game, packages + slot * 2, 2).data());
         content.battle_packages.push_back((octet(row, 0) & 64u) ? Str{} : package(id));
     }
 }

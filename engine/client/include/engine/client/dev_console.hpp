@@ -3,9 +3,9 @@
 // Game-agnostic developer console with bounded mutex-guarded log ring, command registry,
 // command history, and translucent RenderFrameOutput drawer.
 
-#include <engine/core/log.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/log.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <array>
@@ -13,11 +13,11 @@
 #include <mutex>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 inline constexpr u32 kDevConsoleLayerBase = 9500u;
 inline constexpr u32 kDevConsoleBackdropLayer = kDevConsoleLayerBase;
@@ -108,4 +108,4 @@ private:
     bool lent_ = false;
 };
 
-} // namespace engine::client
+} // namespace client

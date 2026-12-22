@@ -1,18 +1,18 @@
+#include <engine/base/arena.hpp>
 #include <engine/client/ui_document.hpp>
-#include <engine/core/arena.hpp>
 
 #include <doctest/doctest.h>
 
 namespace {
 
-using namespace engine::client;
+using namespace client;
 
 TEST_CASE("ui_document_test: data_store_reactivity_interpolation_and_conditions") {
-    UiDataStore store;
+    UIDataStore store;
     usize key_hits = 0u;
     usize wildcard_hits = 0u;
-    const auto h_hp = store.subscribe("player.hp", [&key_hits](StrView, const UiDataValue&) { ++key_hits; });
-    const auto h_all = store.subscribe("", [&wildcard_hits](StrView, const UiDataValue&) { ++wildcard_hits; });
+    const auto h_hp = store.subscribe("player.hp", [&key_hits](StrView, const UIDataValue&) { ++key_hits; });
+    const auto h_all = store.subscribe("", [&wildcard_hits](StrView, const UIDataValue&) { ++wildcard_hits; });
     CHECK(h_hp.is_valid());
     CHECK(h_all.is_valid());
 
@@ -45,25 +45,25 @@ TEST_CASE("ui_document_test: data_store_reactivity_interpolation_and_conditions"
 }
 
 TEST_CASE("ui_document_test: view_state_fsm_enforces_valid_transitions") {
-    UiViewFsm fsm;
-    CHECK(fsm.state() == UiViewState::Hidden);
+    UIViewFSM fsm;
+    CHECK(fsm.state() == UIViewState::Hidden);
     CHECK(!fsm.is_rendered());
     CHECK(!fsm.is_interactive());
 
-    CHECK(!fsm.transition_to(UiViewState::Focused)); // Invalid directly from Hidden.
-    CHECK(fsm.transition_to(UiViewState::Entering));
+    CHECK(!fsm.transition_to(UIViewState::Focused)); // Invalid directly from Hidden.
+    CHECK(fsm.transition_to(UIViewState::Entering));
     CHECK(fsm.is_rendered());
     CHECK(!fsm.is_interactive());
 
-    CHECK(fsm.transition_to(UiViewState::Visible));
+    CHECK(fsm.transition_to(UIViewState::Visible));
     CHECK(fsm.is_interactive());
-    CHECK(fsm.transition_to(UiViewState::Focused));
-    CHECK(fsm.transition_to(UiViewState::Disabled));
+    CHECK(fsm.transition_to(UIViewState::Focused));
+    CHECK(fsm.transition_to(UIViewState::Disabled));
     CHECK(!fsm.is_interactive());
-    CHECK(!fsm.transition_to(UiViewState::Focused)); // Must return to Visible first.
-    CHECK(fsm.transition_to(UiViewState::Exiting));
-    CHECK(!fsm.transition_to(UiViewState::Visible)); // Cannot jump out of Exiting.
-    CHECK(fsm.transition_to(UiViewState::Hidden));
+    CHECK(!fsm.transition_to(UIViewState::Focused)); // Must return to Visible first.
+    CHECK(fsm.transition_to(UIViewState::Exiting));
+    CHECK(!fsm.transition_to(UIViewState::Visible)); // Cannot jump out of Exiting.
+    CHECK(fsm.transition_to(UIViewState::Hidden));
     CHECK(!fsm.is_rendered());
     CHECK(fsm.transition_count() == 6u);
 }
@@ -113,25 +113,25 @@ text = "# ${title}\n\n```txt\ncode\n```"
     REQUIRE(doc.has_value());
     CHECK(doc->schema == 1);
 
-    UiDataStore store;
+    UIDataStore store;
     store.set("show_banner", true);
     store.set("show_secret", false);
     store.set("title", Str{"Status"});
 
-    UiTextureBank bank;
+    UITextureBank bank;
     const auto sprite_h =
-        bank.register_slot("banner_frame", 9u, 32u, 32u, UiUvRect{}, UiNineSliceBorders{4.0f, 4.0f, 4.0f, 4.0f});
+        bank.register_slot("banner_frame", 9u, 32u, 32u, UIUVRect{}, UINineSliceBorders{4.0f, 4.0f, 4.0f, 4.0f});
     REQUIRE(sprite_h.has_value());
 
-    const UiResolvedTree tree = build_ui_tree(*doc, store, 640.0f, 360.0f);
+    const UIResolvedTree tree = build_ui_tree(*doc, store, 640.0f, 360.0f);
     CHECK(tree.elements.size() == 4u); // hud, bg, banner, notes (hidden_panel filtered out)
     CHECK(tree.elements[3].text.find("# Status") != Str::npos);
     CHECK(tree.layout_root.computed.w == doctest::Approx(640.0f));
     CHECK(tree.layout_root.computed.h == doctest::Approx(360.0f));
 
-    engine::core::VirtualArena arena(engine::core::VirtualArenaConfig{.reserve_bytes = usize{64} * 1024u});
-    ArenaUiDrawList draw_list(arena);
-    UiMarkdownLayoutCache md_cache;
+    core::VirtualArena arena(core::VirtualArenaConfig{.reserve_bytes = usize{64} * 1024u});
+    ArenaUIDrawList draw_list(arena);
+    UIMarkdownLayoutCache md_cache;
     const usize emitted = emit_ui_tree_quads(draw_list, tree, bank, md_cache, 5u);
     CHECK(emitted >= 11u); // 1 panel + 9-slice sprite + >=1 markdown code-block quad
     CHECK(draw_list.count() == emitted);

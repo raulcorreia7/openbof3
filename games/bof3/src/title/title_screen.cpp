@@ -32,7 +32,7 @@ TitleResult TitleScreen::tick(u32 pressed) noexcept {
     ++counter_;
     ++state_timer_;
 
-    const bool start_or_confirm = (pressed & (engine::sim::HostInputMenu | engine::sim::HostInputConfirm)) != 0u;
+    const bool start_or_confirm = (pressed & (sim::HostInputMenu | sim::HostInputConfirm)) != 0u;
 
     if (state_ < TitleState::WaitStart && start_or_confirm) {
         state_ = TitleState::WaitStart;
@@ -97,32 +97,31 @@ TitleResult TitleScreen::tick(u32 pressed) noexcept {
     return TitleResult::Active;
 }
 
-void TitleScreen::render(engine::sim::RenderFrameOutput& frame, Span<const engine::sim::RenderImage> art,
-                         f32 ratio) const {
+void TitleScreen::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
     const PsxCanvas c = make_psx_canvas(ratio);
 
     if (mural_alpha_ > 0.001f) {
         const Vec4 tint{mural_alpha_, mural_alpha_, mural_alpha_, 1.0f};
-        draw_tinted_art(frame, art, UiArt::Mural, c.x(320.0f - mural_scroll_), c.y(24.0f), c.w(1024.0f), c.h(192.0f),
+        draw_tinted_art(frame, art, UIArt::Mural, c.x(320.0f - mural_scroll_), c.y(24.0f), c.w(1024.0f), c.h(192.0f),
                         tint, 4u);
     }
 
     if (secondary_alpha_ > 0.001f) {
         const Vec4 sec{secondary_alpha_, secondary_alpha_, secondary_alpha_, 1.0f};
-        draw_tinted_art(frame, art, UiArt::Numeral, c.x(26.0f), c.y(24.0f), c.w(288.0f), c.h(160.0f), sec, 6u);
-        draw_tinted_art(frame, art, UiArt::Copyright, c.x(12.0f), c.y(200.0f), c.w(160.0f), c.h(16.0f), sec, 8u);
-        draw_tinted_art(frame, art, UiArt::CopyrightLine2, c.x(12.0f), c.y(212.0f), c.w(304.0f), c.h(16.0f), sec, 8u);
+        draw_tinted_art(frame, art, UIArt::Numeral, c.x(26.0f), c.y(24.0f), c.w(288.0f), c.h(160.0f), sec, 6u);
+        draw_tinted_art(frame, art, UIArt::Copyright, c.x(12.0f), c.y(200.0f), c.w(160.0f), c.h(16.0f), sec, 8u);
+        draw_tinted_art(frame, art, UIArt::CopyrightLine2, c.x(12.0f), c.y(212.0f), c.w(304.0f), c.h(16.0f), sec, 8u);
     }
 
     if (primary_alpha_ > 0.001f) {
         const Vec4 pri{primary_alpha_, primary_alpha_, primary_alpha_, 1.0f};
-        draw_tinted_art(frame, art, UiArt::Wordmark, c.x(-6.0f), c.y(28.0f), c.w(320.0f), c.h(128.0f), pri, 7u);
-        draw_tinted_art(frame, art, UiArt::Trademark, c.x(262.0f), c.y(130.0f), c.w(12.0f), c.h(10.0f), pri, 8u);
+        draw_tinted_art(frame, art, UIArt::Wordmark, c.x(-6.0f), c.y(28.0f), c.w(320.0f), c.h(128.0f), pri, 7u);
+        draw_tinted_art(frame, art, UIArt::Trademark, c.x(262.0f), c.y(130.0f), c.w(12.0f), c.h(10.0f), pri, 8u);
     }
 
     if (state_ == TitleState::WaitStart && (counter_ & 0x20u) == 0u) {
-        draw_tinted_art(frame, art, UiArt::PressStart, c.x(48.0f), c.y(184.0f), c.w(224.0f), c.h(16.0f),
+        draw_tinted_art(frame, art, UIArt::PressStart, c.x(48.0f), c.y(184.0f), c.w(224.0f), c.h(16.0f),
                         Vec4{1.0f, 1.0f, 1.0f, 1.0f}, 9u);
     }
 

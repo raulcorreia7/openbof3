@@ -3,7 +3,7 @@
 // 120/144/240+ fps presentation interpolation from fixed-step 30/60 Hz simulation ticks,
 // with zero warp-smear instant snap on Teleported camera/entity cuts.
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 #include <engine/sim/components.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -15,9 +15,9 @@
 #include <utility>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
+using namespace core;
 
 // Keep simulation time independent of presentation cost. Bound catch-up after a stall.
 class FrameSchedule {
@@ -153,4 +153,4 @@ private:
     std::atomic<f32> move_y_{0.0f};
 };
 
-} // namespace engine::client
+} // namespace client

@@ -6,7 +6,7 @@
 
 namespace {
 
-using namespace engine::client;
+using namespace client;
 
 TEST_CASE("crash_share_test: test_one_click_share_sink_and_url_validation") {
     std::vector<Str> opened_urls;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/compat/fixed_helpers.hpp>
 #include <bof3/types.hpp>
 
 #include <cmath>
@@ -17,28 +18,9 @@ struct TimeskipTrigger {
     constexpr bool operator==(const TimeskipTrigger&) const = default;
 };
 
-namespace detail_aaf {
-constexpr i32 to_coord(u32 n) noexcept {
-    return static_cast<i32>(n << 16u);
-}
-constexpr i32 coord_half = 0x8000;
-constexpr i32 to_coord_half(u32 n) noexcept {
-    return to_coord(n) + coord_half;
-}
-constexpr u32 fix_int_u(i32 v) noexcept {
-    return static_cast<u32>(v) >> 16u;
-}
-constexpr bool flag_set(u64 flags, u32 bit) noexcept {
-    return (flags & (u64{1} << bit)) != 0;
-}
-constexpr u32 udiff(i32 a, i32 b) noexcept {
-    return static_cast<u32>(a - b);
-}
-} // namespace detail_aaf
-
 // Exact fixed-point port of SCENA07 Scene_CheckAngelStep.
 constexpr TimeskipTrigger portable_angel_step_fixed(u32 area, u32 facing, bool has_garr, i32 x, i32 y, u64 flags) {
-    using namespace detail_aaf;
+    using namespace detail;
     const auto f = static_cast<u8>(facing & 0xffu);
     if (area == 74u && flag_set(flags, 4u) && !flag_set(flags, 7u) && x == to_coord_half(0x34u) &&
         (fix_int_u(y) - 0x13u) < 4u) {
@@ -66,7 +48,7 @@ constexpr TimeskipTrigger portable_angel_step_fixed(u32 area, u32 facing, bool h
 
 // Exact fixed-point port of SCENA07 Scene_BeginGisshanFight.
 constexpr TimeskipTrigger portable_gisshan_arrive_fixed(u32 area, i32 x, i32 y, u64 flags) {
-    using namespace detail_aaf;
+    using namespace detail;
     if (area == 103u && !flag_set(flags, 3u) && y <= to_coord(32u) && (fix_int_u(x) - 74u) < 2u) {
         return {4u, 0u, 0u, 0xffffu, true, true};
     }
@@ -75,7 +57,7 @@ constexpr TimeskipTrigger portable_gisshan_arrive_fixed(u32 area, i32 x, i32 y, 
 
 // Exact fixed-point port of SCENA08 Scene_CheckAdultStep.
 constexpr TimeskipTrigger portable_adult_step_fixed(u32 area, i32 x, i32 y, u64 flags) {
-    using namespace detail_aaf;
+    using namespace detail;
     if (area == 1u && x == to_coord_half(51u) && (fix_int_u(y) - 39u) < 2u) {
         if (!flag_set(flags, 6u)) return {4u, 5u, 0u, 0xffffu, true, true};
         if (!flag_set(flags, 7u)) return {5u, 0u, 0u, 0xffffu, true, true};
@@ -88,7 +70,7 @@ constexpr TimeskipTrigger portable_adult_step_fixed(u32 area, i32 x, i32 y, u64 
 
 // Exact fixed-point port of SCENA08 Scene_CheckAdultArrive.
 constexpr TimeskipTrigger portable_adult_arrive_fixed(u32 area, u32 facing, u32 current_step, i32 x, i32 y, u64 flags) {
-    using namespace detail_aaf;
+    using namespace detail;
     const auto f = static_cast<u8>(facing & 0xffu);
     if (area == 1u && !flag_set(flags, 5u) && (fix_int_u(x) - 0x1cu) < 2u && (fix_int_u(y) - 0x2bu) < 2u) {
         return {4u, 0u, 0u, 0xffffu, true, true};
@@ -124,7 +106,7 @@ constexpr TimeskipTrigger portable_adult_arrive_fixed(u32 area, u32 facing, u32 
 // Exact fixed-point port of SCENA09 Scene_Scenario9TestStepTrigger.
 constexpr TimeskipTrigger portable_factory_step_fixed(u32 area, u32 cell_type, u32 facing, u32 leader_id, i32 x, i32 y,
                                                       u64 flags) {
-    using namespace detail_aaf;
+    using namespace detail;
     const auto f = static_cast<u8>(facing & 0xffu);
     if (area == 37u && flag_set(flags, 0x2eu) && !flag_set(flags, 0x38u) &&
         udiff(x, to_coord(32u)) <= static_cast<u32>(to_coord_half(3u)) &&

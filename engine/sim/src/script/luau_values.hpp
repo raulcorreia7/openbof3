@@ -6,7 +6,7 @@
 #include <limits>
 #include <type_traits>
 
-namespace engine::sim {
+namespace sim {
 
 // Luau argument errors can skip destructors. Validate before taking ownership.
 [[nodiscard]] inline StrView checked_name(lua_State* state, int index) {
@@ -46,4 +46,4 @@ inline entt::entity check_entity(lua_State* state, int index) {
     return static_cast<entt::entity>(id);
 }
 
-} // namespace engine::sim
+} // namespace sim

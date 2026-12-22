@@ -11,11 +11,11 @@
 namespace bof3 {
 namespace {
 
-using engine::core::Str;
-using engine::core::StrId;
-using engine::core::StrView;
-using engine::sim::LuauRuleContext;
-using engine::sim::RulePipelineRegistry;
+using core::Str;
+using core::StrID;
+using core::StrView;
+using sim::LuauRuleContext;
+using sim::RulePipelineRegistry;
 
 constexpr StrView kDamagePipeline = CampaignRulePipelines::damage;
 constexpr StrView kEncounterPipeline = CampaignRulePipelines::encounter_distance;
@@ -40,7 +40,7 @@ constexpr StrView kEncounterPipeline = CampaignRulePipelines::encounter_distance
 i32 damage_trampoline(CombatDamageModifier::Context context, i32 damage) noexcept {
     if (context.owner == nullptr) return damage;
     auto& rules = *static_cast<RulePipelineRegistry*>(context.owner);
-    auto* const pipeline = rules.find<LuauRuleContext>(StrId{kDamagePipeline});
+    auto* const pipeline = rules.find<LuauRuleContext>(StrID{kDamagePipeline});
     if (!pipeline || pipeline->size() == 0u) return damage;
     try {
         LuauRuleContext rule_ctx{static_cast<f64>(damage), Str{"damage"}, {}};
@@ -54,7 +54,7 @@ i32 damage_trampoline(CombatDamageModifier::Context context, i32 damage) noexcep
 u32 encounter_trampoline(EncounterDistanceModifier::Context context, u32 distance, bool running) noexcept {
     if (context.owner == nullptr) return distance;
     auto& rules = *static_cast<RulePipelineRegistry*>(context.owner);
-    auto* const pipeline = rules.find<LuauRuleContext>(StrId{kEncounterPipeline});
+    auto* const pipeline = rules.find<LuauRuleContext>(StrID{kEncounterPipeline});
     if (!pipeline || pipeline->size() == 0u) return distance;
     try {
         LuauRuleContext rule_ctx{static_cast<f64>(distance), Str{"encounter"}, {}};
@@ -68,12 +68,12 @@ u32 encounter_trampoline(EncounterDistanceModifier::Context context, u32 distanc
 
 } // namespace
 
-void bind_combat_modifier(openbof::sdk::modding::ModRuntime& runtime, CombatFormulas& combat) noexcept {
+void bind_combat_modifier(openbof::modding::ModRuntime& runtime, CombatFormulas& combat) noexcept {
     combat.normal_damage_modifier.context.owner = &runtime.world().rules();
     combat.normal_damage_modifier.callbacks.final_damage = &damage_trampoline;
 }
 
-void bind_encounter_modifier(openbof::sdk::modding::ModRuntime& runtime, EncounterPacing& encounters) noexcept {
+void bind_encounter_modifier(openbof::modding::ModRuntime& runtime, EncounterPacing& encounters) noexcept {
     encounters.distance_modifier.context.owner = &runtime.world().rules();
     encounters.distance_modifier.callbacks.field_distance = &encounter_trampoline;
 }
@@ -96,7 +96,7 @@ CampaignControl::~CampaignControl() {
     unbind();
 }
 
-void CampaignControl::bind(openbof::sdk::modding::ModRuntime& runtime, CombatFormulas& combat,
+void CampaignControl::bind(openbof::modding::ModRuntime& runtime, CombatFormulas& combat,
                            EncounterPacing& encounters) noexcept {
     unbind();
     bind_combat_modifier(runtime, combat);

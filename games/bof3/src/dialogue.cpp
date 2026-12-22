@@ -65,14 +65,14 @@ void check_effect_keys(std::vector<DialogueDiagnostic>& out, std::span<const Dia
 
 std::vector<DialogueDiagnostic> validate(const DialogueStory& story) {
     std::vector<DialogueDiagnostic> out;
-    if (story.id.empty()) diagnose(out, DialogueIssue::EmptyStoryId);
+    if (story.id.empty()) diagnose(out, DialogueIssue::EmptyStoryID);
 
     std::vector<std::string_view> ids;
     ids.reserve(story.nodes.size());
     for (const auto& node : story.nodes) ids.push_back(node.id);
     std::ranges::sort(ids);
     for (usize i = 1; i < ids.size(); ++i) {
-        if (!ids[i].empty() && ids[i] == ids[i - 1]) diagnose(out, DialogueIssue::DuplicateNodeId, ids[i]);
+        if (!ids[i].empty() && ids[i] == ids[i - 1]) diagnose(out, DialogueIssue::DuplicateNodeID, ids[i]);
     }
 
     const auto exists = [&](const std::string& id) {
@@ -84,7 +84,7 @@ std::vector<DialogueDiagnostic> validate(const DialogueStory& story) {
         diagnose(out, DialogueIssue::MissingInitial, {}, {}, story.initial);
 
     for (const auto& node : story.nodes) {
-        if (node.id.empty()) diagnose(out, DialogueIssue::EmptyNodeId);
+        if (node.id.empty()) diagnose(out, DialogueIssue::EmptyNodeID);
         if (const auto* line = std::get_if<DialogueLine>(&node.body)) {
             if (line->text_key.empty()) diagnose(out, DialogueIssue::EmptyTextKey, node.id);
             if (!exists(line->target)) diagnose(out, DialogueIssue::MissingTarget, node.id, {}, line->target);
@@ -97,7 +97,7 @@ std::vector<DialogueDiagnostic> validate(const DialogueStory& story) {
             choice_ids.reserve(choices->choices.size());
             for (const auto& choice : choices->choices) {
                 if (choice.id.empty())
-                    diagnose(out, DialogueIssue::EmptyChoiceId, node.id);
+                    diagnose(out, DialogueIssue::EmptyChoiceID, node.id);
                 else
                     choice_ids.push_back(choice.id);
                 if (choice.text_key.empty()) diagnose(out, DialogueIssue::EmptyTextKey, node.id, choice.id);
@@ -110,7 +110,7 @@ std::vector<DialogueDiagnostic> validate(const DialogueStory& story) {
             std::ranges::sort(choice_ids);
             for (usize i = 1; i < choice_ids.size(); ++i) {
                 if (choice_ids[i] == choice_ids[i - 1]) {
-                    diagnose(out, DialogueIssue::DuplicateChoiceId, node.id, choice_ids[i]);
+                    diagnose(out, DialogueIssue::DuplicateChoiceID, node.id, choice_ids[i]);
                 }
             }
             continue;

@@ -4,8 +4,8 @@
 #include <bof3/combat_formulas.hpp>
 #include <bof3/shop_prices.hpp>
 #include <bof3/types.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 
 #include <algorithm>
 #include <array>
@@ -14,8 +14,8 @@
 
 namespace bof3 {
 
-using namespace engine::types;
-using engine::core::StrView;
+using namespace core;
+using core::StrView;
 
 // Accessory record indices that discount ability AP costs.
 inline constexpr u32 kAccessoryShamansRing = 25u;

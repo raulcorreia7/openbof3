@@ -2,20 +2,20 @@
 
 // Game-agnostic developer telemetry inspector rendered into RenderFrameOutput overlays.
 
-#include <engine/core/asset_store.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/asset_store.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/world.hpp>
 
 #include <array>
 #include <vector>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 inline constexpr u32 kDevInspectorLayerBase = 9000u;
 inline constexpr u32 kDevInspectorBackdropLayer = kDevInspectorLayerBase;
@@ -131,4 +131,4 @@ private:
     bool lent_ = false;
 };
 
-} // namespace engine::client
+} // namespace client

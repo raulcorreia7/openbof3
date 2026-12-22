@@ -10,7 +10,7 @@
   #include <SDL3/SDL_stdinc.h>
 #endif
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -376,4 +376,4 @@ ShapedRun TextShaper::shape_utf8(StrView utf8_text, bool rtl) const {
     return out;
 }
 
-} // namespace engine::client
+} // namespace client

@@ -1,4 +1,4 @@
-#include <engine/core/log.hpp>
+#include <engine/base/log.hpp>
 
 #include "luau_internal.hpp"
 
@@ -8,7 +8,7 @@
 #include <limits>
 #include <memory>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -291,4 +291,4 @@ void register_luau_mod_bridge(lua_State* L, LuauHost::Impl* host) {
                    });
 }
 
-} // namespace engine::sim
+} // namespace sim

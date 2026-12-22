@@ -1,10 +1,10 @@
 #include <content/retail/memcard_save_bridge.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include <algorithm>
 #include <stdexcept>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 struct LegacySlotMeta {
@@ -16,17 +16,17 @@ struct LegacySlotMeta {
 
 std::vector<std::byte> encode_legacy_meta(const MemCardSaveEntry& entry) {
     std::vector<std::byte> out;
-    foundation::base::append_le(out, entry.first_slot);
-    foundation::base::append_le(out, static_cast<u32>(entry.blocks.size()));
-    foundation::base::append_le(out, entry.declared_size);
-    foundation::base::append_le(out, static_cast<u32>(entry.filename.size()));
+    core::append_le(out, entry.first_slot);
+    core::append_le(out, static_cast<u32>(entry.blocks.size()));
+    core::append_le(out, entry.declared_size);
+    core::append_le(out, static_cast<u32>(entry.filename.size()));
     const auto raw = std::as_bytes(std::span{entry.filename.data(), entry.filename.size()});
     out.insert(out.end(), raw.begin(), raw.end());
     return out;
 }
 
 std::optional<LegacySlotMeta> decode_legacy_meta(std::span<const std::byte> data) {
-    foundation::base::byte_reader reader{data};
+    core::byte_reader reader{data};
     const auto first_slot = reader.le<u32>();
     const auto block_count = reader.le<u32>();
     const auto declared_size = reader.le<u32>();
@@ -42,8 +42,7 @@ std::optional<LegacySlotMeta> decode_legacy_meta(std::span<const std::byte> data
     };
 }
 
-std::string derive_card_filename(const foundation::io::SaveSlotRecord& slot,
-                                 const std::optional<LegacySlotMeta>& meta) {
+std::string derive_card_filename(const io::SaveSlotRecord& slot, const std::optional<LegacySlotMeta>& meta) {
     if (meta && !meta->filename.empty() && meta->filename.size() <= memcard_slot_name_bytes) {
         return meta->filename;
     }
@@ -53,8 +52,8 @@ std::string derive_card_filename(const foundation::io::SaveSlotRecord& slot,
 
 } // namespace
 
-std::expected<foundation::io::SaveArchive, std::string> import_memcard_to_archive(std::span<const std::byte> card,
-                                                                                  std::string_view profile_id) {
+std::expected<io::SaveArchive, std::string> import_memcard_to_archive(std::span<const std::byte> card,
+                                                                      std::string_view profile_id) {
     if (!validate_memcard(card)) {
         return std::unexpected("memory card image failed header, checksum, or directory validation");
     }
@@ -65,19 +64,19 @@ std::expected<foundation::io::SaveArchive, std::string> import_memcard_to_archiv
         return std::unexpected(std::string{"failed to read memory card saves: "} + ex.what());
     }
 
-    foundation::io::SaveArchive archive;
-    archive.schema_version = foundation::io::kSaveArchiveSchemaVersion;
+    io::SaveArchive archive;
+    archive.schema_version = io::kSaveArchiveSchemaVersion;
     archive.profile_id.assign(profile_id);
     archive.slots.reserve(saves.size());
 
     for (MemCardSaveEntry& entry : saves) {
-        foundation::io::SaveSlotRecord slot;
+        io::SaveSlotRecord slot;
         slot.id = entry.filename.empty() ? ("slot-" + std::to_string(entry.first_slot)) : entry.filename;
         slot.title = slot.id;
-        slot.format_version = foundation::io::kSaveArchiveSchemaVersion;
+        slot.format_version = io::kSaveArchiveSchemaVersion;
         slot.payload = std::move(entry.data);
         slot.upsert_section({
-            .kind = foundation::io::SectionKind::LegacyImport,
+            .kind = io::SectionKind::LegacyImport,
             .schema_version = kMemCardLegacySectionSchema,
             .namespace_id = std::string{kMemCardLegacySectionNamespace},
             .data = encode_legacy_meta(entry),
@@ -87,10 +86,9 @@ std::expected<foundation::io::SaveArchive, std::string> import_memcard_to_archiv
     return archive;
 }
 
-std::expected<std::vector<std::byte>, std::string>
-export_archive_to_memcard(const foundation::io::SaveArchive& archive) {
+std::expected<std::vector<std::byte>, std::string> export_archive_to_memcard(const io::SaveArchive& archive) {
     usize total_blocks = 0U;
-    for (const foundation::io::SaveSlotRecord& slot : archive.slots) {
+    for (const io::SaveSlotRecord& slot : archive.slots) {
         if (slot.payload.size() > memcard_max_save_bytes) {
             return std::unexpected("save slot '" + slot.id + "' exceeds PS1 15-block capacity (122880 bytes)");
         }
@@ -105,9 +103,9 @@ export_archive_to_memcard(const foundation::io::SaveArchive& archive) {
 
     std::vector<std::byte> card = make_blank_memcard();
     try {
-        for (const foundation::io::SaveSlotRecord& slot : archive.slots) {
-            const foundation::io::SaveSection* legacy =
-                slot.find_section(kMemCardLegacySectionNamespace, foundation::io::SectionKind::LegacyImport);
+        for (const io::SaveSlotRecord& slot : archive.slots) {
+            const io::SaveSection* legacy =
+                slot.find_section(kMemCardLegacySectionNamespace, io::SectionKind::LegacyImport);
             const auto meta = legacy != nullptr ? decode_legacy_meta(legacy->data) : std::nullopt;
             const std::string filename = derive_card_filename(slot, meta);
             const u32 preferred =
@@ -126,4 +124,4 @@ export_archive_to_memcard(const foundation::io::SaveArchive& archive) {
     return card;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

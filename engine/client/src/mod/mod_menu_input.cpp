@@ -2,18 +2,18 @@
 
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
-using engine::sim::HostInputCancel;
-using engine::sim::HostInputConfirm;
-using engine::sim::HostInputDown;
-using engine::sim::HostInputLeft;
-using engine::sim::HostInputMenu;
-using engine::sim::HostInputRight;
-using engine::sim::HostInputUp;
-using engine::sim::LuauOptionKind;
-using engine::sim::ModOptions;
+using namespace core;
+using sim::HostInputCancel;
+using sim::HostInputConfirm;
+using sim::HostInputDown;
+using sim::HostInputLeft;
+using sim::HostInputMenu;
+using sim::HostInputRight;
+using sim::HostInputUp;
+using sim::LuauOptionKind;
+using sim::ModOptions;
 
 namespace {
 
@@ -143,4 +143,4 @@ ModMenuInputResult ModMenuInput::handle(const InputSnapshot& input, ModOptions& 
     return out;
 }
 
-} // namespace engine::client
+} // namespace client

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/format_adapters.hpp>
+#include <engine/base/format_adapters.hpp>
 
 #include "../media.hpp"
 
@@ -11,13 +11,16 @@
 #include <utility>
 #include <vector>
 
-namespace engine::client {
+namespace client {
+
+using audio::AudioClip;
+using audio::AudioEngine;
 
 struct Media::Movie {
     static constexpr usize kMaxOpusPacketFrames = 5760u;
 
-    SpscRingBuffer<Vec2, 32768> samples;
-    std::unique_ptr<core::IMovieSource> decoder;
+    SPSCRingBuffer<Vec2, 32768> samples;
+    std::unique_ptr<media::IMovieSource> decoder;
     sim::RenderImage image{};
     u64 frames = 0;
     f64 frame_accum = 0.0;
@@ -95,7 +98,7 @@ struct Media::Playlist {
     // Pause the game score during previews so cancelling resumes at the same sample.
     Stream score, preview;
     // The device callback sees only owned samples. It never calls into a game module.
-    SpscRingBuffer<Vec2, 16384> pcm;
+    SPSCRingBuffer<Vec2, 16384> pcm;
     u64 submitted = 0;
     u64 dropped = 0;
     std::atomic<u64> underruns{0};
@@ -104,4 +107,4 @@ struct Media::Playlist {
     std::atomic<f32> music_gain{1.0f};
 };
 
-} // namespace engine::client
+} // namespace client

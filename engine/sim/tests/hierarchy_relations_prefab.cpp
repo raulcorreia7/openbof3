@@ -6,8 +6,8 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 
 TEST_CASE("hierarchy_relations_prefab: test_hierarchy_and_transforms") {
     SimWorld world;
@@ -57,9 +57,9 @@ TEST_CASE("hierarchy_relations_prefab: test_relations_and_auto_cleanup") {
     const entt::entity foe1 = reg.create();
     const entt::entity foe2 = reg.create();
 
-    constexpr StrId kEquippedIn = "EquippedIn"_id;
-    constexpr StrId kApprenticeOf = "ApprenticeOf"_id;
-    constexpr StrId kTargeting = "Targeting"_id;
+    constexpr StrID kEquippedIn = "EquippedIn"_id;
+    constexpr StrID kApprenticeOf = "ApprenticeOf"_id;
+    constexpr StrID kTargeting = "Targeting"_id;
 
     rel.set_exclusive(hero, kEquippedIn, sword, "right_hand"_id);
     rel.set_exclusive(hero, kEquippedIn, shield, "left_hand"_id);
@@ -92,7 +92,7 @@ TEST_CASE("hierarchy_relations_prefab: test_prefab_inheritance_and_override") {
     auto& dyn = world.dynamic_storage();
     auto& prefabs = world.prefabs();
 
-    constexpr StrId kStatsComp = "StatsComp"_id;
+    constexpr StrID kStatsComp = "StatsComp"_id;
     SchemaDesc stats_schema{};
     stats_schema.type_id = kStatsComp;
     stats_schema.name = "StatsComp";

@@ -8,9 +8,9 @@
 #include <content/retail/emi.hpp>
 #include <content/retail/messages.hpp>
 #include <content/retail/resources.hpp>
-#include <foundation/host/directory_mount.hpp>
-#include <foundation/io/path.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/path.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/platform/directory_mount.hpp>
 
 #include "../src/session_media.hpp"
 #include "fixtures/media_fixture.hpp"
@@ -34,13 +34,13 @@ namespace {
 
 using namespace bof3;
 using namespace bof3::legacy;
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace bof3::legacy::test_fixture;
 
 using bof3::legacy::DiscSource;
-using foundation::host::make_directory_mount;
-using foundation::io::make_memory_mount;
-using foundation::io::vfs;
+using io::make_memory_mount;
+using io::vfs;
+using platform::make_directory_mount;
 namespace fs = std::filesystem;
 
 struct SlotOverlay {
@@ -149,8 +149,8 @@ void check_applied_archive(std::string_view archive_path, std::span<const std::b
     const auto overlay = read_archive_overlay(overlay_files, archive_path);
     REQUIRE(!overlay.slots.empty());
 
-    const auto original = content::retail::parse_emi(original_bytes);
-    const auto applied = content::retail::parse_emi(published_bytes);
+    const auto original = bof3::retail::parse_emi(original_bytes);
+    const auto applied = bof3::retail::parse_emi(published_bytes);
     VirtualEmiOptions options;
     options.layout = EmiLayout::Fixed;
     options.read_executable = [&executable]() -> VirtualEmiOptions::Executable { return executable; };
@@ -158,7 +158,7 @@ void check_applied_archive(std::string_view archive_path, std::span<const std::b
     const std::string resolve_error = resolved ? std::string{} : resolved.error().message;
     REQUIRE_MESSAGE(resolved.has_value(), resolve_error);
     CHECK(resolved->overlay_bytes == overlay.total_bytes);
-    const auto expected_bytes = content::retail::encode_emi(resolved->archive);
+    const auto expected_bytes = bof3::retail::encode_emi(resolved->archive);
     CHECK(std::ranges::equal(published_bytes, expected_bytes));
 
     REQUIRE(applied.entries.size() == original.entries.size());
@@ -187,8 +187,7 @@ void check_applied_archive(std::string_view archive_path, std::span<const std::b
         } else {
             ++stats.overlays;
             const bool setup_slot = classify_emi_slot(before).kind == EmiSlotKind::OpaqueCode &&
-                                    before.file_type == 0 &&
-                                    before.ram_ptr == content::retail::usa_addresses.modules[6];
+                                    before.file_type == 0 && before.ram_ptr == bof3::retail::usa_addresses.modules[6];
             if (setup_slot)
                 ++stats.setup_overlays;
             else
@@ -264,7 +263,7 @@ private:
             next.reserve(archives.size());
             usize available = bof3::SessionDisc::default_budget;
             for (const auto& archive : archives) {
-                const auto normalized = foundation::io::normalize_path(archive.path);
+                const auto normalized = io::normalize_path(archive.path);
                 if (!normalized || !normalized->ends_with(".emi")) {
                     error = "invalid replacement archive path";
                     return false;
@@ -316,35 +315,35 @@ private:
     archive.version = 0x76543210u;
     archive.magic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'}, std::byte{'H'},
                      std::byte{'_'}, std::byte{'T'}, std::byte{'B'}, std::byte{'L'}};
-    const usize header = content::retail::emi_header_size + 4 * content::retail::emi_toc_entry_size;
-    archive.header_padding.assign(content::retail::emi_sector_size - header, std::byte{0xd7});
-    archive.trailing_padding.assign(content::retail::emi_sector_size, std::byte{0xa5});
+    const usize header = bof3::retail::emi_header_size + 4 * bof3::retail::emi_toc_entry_size;
+    archive.header_padding.assign(bof3::retail::emi_sector_size - header, std::byte{0xd7});
+    archive.trailing_padding.assign(bof3::retail::emi_sector_size, std::byte{0xa5});
     const auto append = [&](const std::vector<std::byte>& payload, u32 address, bof3::u16 unknown) {
         EmiEntry entry;
         entry.ram_ptr = address;
         entry.first_word = first_word(payload);
         entry.table_unknown = unknown;
         entry.payload = payload;
-        entry.padding.assign(content::retail::emi_sector_size - payload.size(), std::byte{0x40});
+        entry.padding.assign(bof3::retail::emi_sector_size - payload.size(), std::byte{0x40});
         archive.entries.push_back(std::move(entry));
     };
-    append(messages, content::retail::usa_addresses.messages, 0xa100);
-    append(resources, content::retail::usa_addresses.resources, 0xa101);
-    append(to_bytes("code-bytes"), content::retail::usa_addresses.game, 0xa102);
-    append(to_bytes("aux-bytes"), content::retail::usa_addresses.auxiliary, 0xa103);
+    append(messages, bof3::retail::usa_addresses.messages, 0xa100);
+    append(resources, bof3::retail::usa_addresses.resources, 0xa101);
+    append(to_bytes("code-bytes"), bof3::retail::usa_addresses.game, 0xa102);
+    append(to_bytes("aux-bytes"), bof3::retail::usa_addresses.auxiliary, 0xa103);
     return archive;
 }
 
 TEST_CASE("Studio typed overlays verify every slot from memory mounted archives") {
-    const auto original_messages = content::retail::encode_messages(text_table("hello", "world"));
+    const auto original_messages = bof3::retail::encode_messages(text_table("hello", "world"));
     const auto original_resources =
-        content::retail::encode_resources(ResourceTable{text_table("one", "two"), text_table("three", "four")});
+        bof3::retail::encode_resources(ResourceTable{text_table("one", "two"), text_table("three", "four")});
     const auto original_archive = make_synthetic_archive(original_messages, original_resources);
-    const auto original_bytes = content::retail::encode_emi(original_archive);
+    const auto original_bytes = bof3::retail::encode_emi(original_archive);
 
-    const auto overlay_messages = content::retail::encode_messages(text_table("HELLO", "WORLD"));
+    const auto overlay_messages = bof3::retail::encode_messages(text_table("HELLO", "WORLD"));
     const auto overlay_resources =
-        content::retail::encode_resources(ResourceTable{text_table("ONE", "TWO"), text_table("THREE", "FOUR")});
+        bof3::retail::encode_resources(ResourceTable{text_table("ONE", "TWO"), text_table("THREE", "FOUR")});
     REQUIRE(overlay_messages.size() == original_messages.size());
     REQUIRE(overlay_resources.size() == original_resources.size());
 
@@ -362,7 +361,7 @@ TEST_CASE("Studio typed overlays verify every slot from memory mounted archives"
     const auto resolved = resolve_policy_virtual_emi(original_archive, overlay_files, "bin/area001.emi", options);
     REQUIRE(resolved.has_value());
     REQUIRE(resolved->overlay_bytes == overlay.total_bytes);
-    const auto applied_bytes = content::retail::encode_emi(resolved->archive);
+    const auto applied_bytes = bof3::retail::encode_emi(resolved->archive);
 
     ArchiveStats stats;
     check_applied_archive("bin/area001.emi", original_bytes, applied_bytes, overlay_files, {}, stats);
@@ -412,7 +411,7 @@ TEST_CASE("Studio pack overlays apply to mounted retail archives through the rea
     options.read_executable = [&executable]() -> VirtualEmiOptions::Executable { return executable; };
     std::vector<std::string> rejected;
     for (const auto& archive : archives) {
-        const auto original = content::retail::parse_emi(read_vfs_file(disc_files, archive));
+        const auto original = bof3::retail::parse_emi(read_vfs_file(disc_files, archive));
         const auto resolved = resolve_policy_virtual_emi(original, overlay_files, archive, options);
         if (!resolved) rejected.push_back(archive + ": " + resolved.error().message);
     }

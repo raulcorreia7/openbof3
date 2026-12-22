@@ -386,11 +386,11 @@ std::expected<DialogueNode, Error> parse_node(const toml::node& node, std::strin
 
 std::string issue_text(DialogueIssue issue) {
     switch (issue) {
-    case DialogueIssue::EmptyStoryId:
+    case DialogueIssue::EmptyStoryID:
         return "empty story id";
-    case DialogueIssue::EmptyNodeId:
+    case DialogueIssue::EmptyNodeID:
         return "empty node id";
-    case DialogueIssue::DuplicateNodeId:
+    case DialogueIssue::DuplicateNodeID:
         return "duplicate node id";
     case DialogueIssue::EmptyInitial:
         return "empty initial node";
@@ -402,9 +402,9 @@ std::string issue_text(DialogueIssue issue) {
         return "empty condition or effect key";
     case DialogueIssue::EmptyChoiceList:
         return "empty choice list";
-    case DialogueIssue::EmptyChoiceId:
+    case DialogueIssue::EmptyChoiceID:
         return "empty choice id";
-    case DialogueIssue::DuplicateChoiceId:
+    case DialogueIssue::DuplicateChoiceID:
         return "duplicate choice id";
     case DialogueIssue::EmptyBranch:
         return "empty branch";

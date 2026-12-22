@@ -1,6 +1,6 @@
 #include <bof3/legacy/disc_mount.hpp>
-#include <foundation/host/directory_mount.hpp>
-#include <foundation/host/zip_mount.hpp>
+#include <engine/base/platform/directory_mount.hpp>
+#include <engine/base/platform/zip_mount.hpp>
 
 #include "area_sprites.hpp"
 #include "catalog.hpp"
@@ -12,11 +12,11 @@
 namespace bof3::legacy {
 namespace {
 
-foundation::io::vfs overlay_files(Span<const Str> paths) {
-    foundation::io::vfs files;
+io::vfs overlay_files(Span<const Str> paths) {
+    io::vfs files;
     for (const auto& path : paths) {
-        auto layer = std::filesystem::is_directory(path) ? foundation::host::make_directory_mount(path)
-                                                         : foundation::host::make_zip_mount(path);
+        auto layer =
+            std::filesystem::is_directory(path) ? platform::make_directory_mount(path) : platform::make_zip_mount(path);
         if (!layer) throw std::runtime_error("cannot mount " + path);
         const auto root = (*layer)->stat("emi");
         if (!root || !root->directory) throw std::runtime_error("expected emi/ in " + path);
@@ -27,8 +27,8 @@ foundation::io::vfs overlay_files(Span<const Str> paths) {
 
 } // namespace
 
-extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str> paths,
-                                              engine::sim::ContentPackage* package, engine::core::Str* error) {
+extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str> paths, sim::ContentPackage* package,
+                                              core::Str* error) {
     if (!source || !package) return false;
     if (error) error->clear();
     try {
@@ -37,7 +37,7 @@ extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str
         const auto index = reader->list_files();
         auto mounted = make_disc_mount(std::move(reader));
         if (!mounted) throw std::runtime_error("cannot index the source");
-        foundation::io::vfs files;
+        io::vfs files;
         files.add(std::move(*mounted));
         const auto overlays = overlay_files(paths);
         const CatalogSource disc(files, index, paths.empty() ? nullptr : &overlays);
@@ -61,7 +61,7 @@ extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str
     }
 }
 
-extern "C" bool engine_load_content(const char* source, engine::sim::ContentPackage* package, Str* error) {
+extern "C" bool engine_load_content(const char* source, sim::ContentPackage* package, Str* error) {
     return engine_load_content_with_mods(source, {}, package, error);
 }
 } // namespace bof3::legacy

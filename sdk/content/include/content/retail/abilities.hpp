@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct Ability {
     std::array<std::byte, 12> name;
@@ -25,4 +25,4 @@ struct AbilityTable {
 AbilityTable parse_abilities(std::span<const std::byte> payload, usize offset = 0x3570c - 0x800, usize count = 228);
 std::vector<std::byte> encode_abilities(const AbilityTable& table);
 
-} // namespace content::retail
+} // namespace bof3::retail

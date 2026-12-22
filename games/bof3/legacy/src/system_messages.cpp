@@ -15,8 +15,8 @@ struct DecodedFieldMessage {
     std::vector<Str> choices;
 };
 
-void append_field_control(Str& text, const content::localization::TextControl& op) {
-    using content::localization::TextCode;
+void append_field_control(Str& text, const bof3::l10n::TextControl& op) {
+    using bof3::l10n::TextCode;
     // Character indices in the seven USA STATUS records.
     static constexpr auto names =
         std::to_array<StrView>({"{hero_name}", "Nina", "Garr", "Teepo", "Rei", "Momo", "Peco"});
@@ -41,7 +41,7 @@ void append_field_control(Str& text, const content::localization::TextControl& o
 }
 
 DecodedFieldMessage decode_field_message(ByteSpan bytes) {
-    using namespace content::localization;
+    using namespace bof3::l10n;
     const auto decoded = decode_text(TextEncoding::message, bytes);
     DecodedFieldMessage result;
     bool selecting = false;
@@ -81,7 +81,7 @@ DecodedFieldMessage decode_field_message(ByteSpan bytes) {
 
 // Keep unsupported inserts and interactive prompts unavailable as plain dialogue.
 Str system_message(usize slot, ByteSpan bytes) {
-    using namespace content::localization;
+    using namespace bof3::l10n;
     Str text;
     const auto decoded = decode_text(TextEncoding::message, bytes);
     for (const auto& token : decoded.tokens) {
@@ -126,7 +126,7 @@ Str system_message(usize slot, ByteSpan bytes) {
 void load_system_messages(const CatalogSource& disc, GameContent& content) {
     // GAME + 0xc038 tests bit 13 and +0xc05c indexes the first bank with the low 12 bits.
     const auto first = read_archive(disc, "bin/etc/first.emi");
-    const auto resources = content::retail::parse_resources(entry(first, content::retail::usa_addresses.resources));
+    const auto resources = bof3::retail::parse_resources(entry(first, bof3::retail::usa_addresses.resources));
     const auto& table = resources.first;
     std::vector<Str> messages(table.slots.size());
     for (usize i = 0; i < table.slots.size(); ++i) {
@@ -135,9 +135,9 @@ void load_system_messages(const CatalogSource& disc, GameContent& content) {
     content.system_messages = std::move(messages);
 }
 
-std::vector<Str> decode_field_messages(const content::retail::EmiArchive& archive,
+std::vector<Str> decode_field_messages(const bof3::retail::EmiArchive& archive,
                                        std::vector<std::vector<Str>>* choices) {
-    const auto table = content::retail::parse_messages(entry(archive, content::retail::usa_addresses.messages));
+    const auto table = bof3::retail::parse_messages(entry(archive, bof3::retail::usa_addresses.messages));
     std::vector<DecodedFieldMessage> decoded;
     decoded.reserve(table.messages.size());
     for (const auto& bytes : table.messages) decoded.push_back(decode_field_message(bytes));

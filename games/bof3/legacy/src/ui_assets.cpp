@@ -1,6 +1,6 @@
 #include <bof3/ui_art.hpp>
 #include <content/retail/texture.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "area_sprites.hpp"
 
@@ -12,9 +12,9 @@
 namespace {
 
 using namespace bof3::legacy;
-using namespace content::retail;
-using bof3::UiArt;
-using engine::sim::RenderImage;
+using namespace bof3::retail;
+using bof3::UIArt;
+using sim::RenderImage;
 
 WordGrid texture(const EmiArchive& archive, u32 upload) {
     return parse_texture(upload, entry(archive, upload, 3)).image;
@@ -71,22 +71,22 @@ void title(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto background = texture(demo, 0x0a001000);
 
     // The mural spans four 8-bit pages, each with a separate CLUT.
-    art[std::to_underlying(UiArt::Mural)] =
+    art[std::to_underlying(UIArt::Mural)] =
         decode(1024, 192, [&](u32 x, u32 y) { return Sheet{background, colors, 8}.sample(x, y, 3 + x / 256); });
     // Both wide logo layers wrap their right ends into unused space below the first strip.
-    art[std::to_underlying(UiArt::Numeral)] = decode(288, 160, [&](u32 x, u32 y) -> u16 {
+    art[std::to_underlying(UIArt::Numeral)] = decode(288, 160, [&](u32 x, u32 y) -> u16 {
         const Sheet sheet{number, colors, 8};
         if (x < 240) return sheet.sample(x, y, 1);
         return y < 112 ? 0 : sheet.sample(x - 240, y + 48, 1);
     });
-    art[std::to_underlying(UiArt::Wordmark)] = decode(320, 128, [&](u32 x, u32 y) {
+    art[std::to_underlying(UIArt::Wordmark)] = decode(320, 128, [&](u32 x, u32 y) {
         const Sheet sheet{letters, colors, 8};
         return x < 224 ? sheet.sample(x, y, 0) : sheet.sample(x - 224, y + 128, 0);
     });
     // Title credits/prompt strips live on the 8-bit credits page with CLUT 2 (VRAM row 486).
-    art[std::to_underlying(UiArt::PressStart)] = region({credits, colors, 8}, 2, 0, 0, 224, 16);
-    art[std::to_underlying(UiArt::Copyright)] = region({credits, colors, 8}, 2, 0, 16, 160, 16);
-    art[std::to_underlying(UiArt::CopyrightLine2)] = decode(304, 16, [&](u32 x, u32 y) {
+    art[std::to_underlying(UIArt::PressStart)] = region({credits, colors, 8}, 2, 0, 0, 224, 16);
+    art[std::to_underlying(UIArt::Copyright)] = region({credits, colors, 8}, 2, 0, 16, 160, 16);
+    art[std::to_underlying(UIArt::CopyrightLine2)] = decode(304, 16, [&](u32 x, u32 y) {
         return Sheet{credits, colors, 8}.sample(x < 160 ? x : x - 160, x < 160 ? 32 + y : 48 + y, 2);
     });
 }
@@ -100,20 +100,20 @@ void fishing(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const AreaSprites actors(area);
     // Species and lures refer to area actor IDs in the USA fishing overlay.
     for (u32 i = 0; i < 23; ++i) {
-        art[std::to_underlying(UiArt::FishCards) + i] =
+        art[std::to_underlying(UIArt::FishCards) + i] =
             region({album, colors, 4}, 128 + i, 1792 + i % 4 * 64, i / 4 * 40, 64, 40);
-        const auto id = foundation::base::load_le<u16>(data.data() + 0x11eb8 + i * 36 + 18);
+        const auto id = core::load_le<u16>(data.data() + 0x11eb8 + i * 36 + 18);
         // Keep the airborne portion of the jump.
         for (u32 f = 0; f < 4; ++f)
-            art[std::to_underlying(UiArt::Fish) + i * 4 + f] = actors.render(id, 0, false, 5 + f);
+            art[std::to_underlying(UIArt::Fish) + i * 4 + f] = actors.render(id, 0, false, 5 + f);
     }
     for (u32 i = 0; i < 18; ++i) {
-        const auto id = foundation::base::load_le<u16>(data.data() + 0x11d50 + i * 20 + 12);
-        for (u32 f = 0; f < 4; ++f) art[std::to_underlying(UiArt::Lures) + i * 4 + f] = actors.render(id, 0, false, f);
+        const auto id = core::load_le<u16>(data.data() + 0x11d50 + i * 20 + 12);
+        for (u32 f = 0; f < 4; ++f) art[std::to_underlying(UIArt::Lures) + i * 4 + f] = actors.render(id, 0, false, f);
     }
     // Only the first six drawing frames belong to Ryu. Later cells are individual line tips.
-    for (u32 f = 0; f < 6; ++f) art[std::to_underlying(UiArt::Angler) + f] = actors.render(71, 2, false, f);
-    art[std::to_underlying(UiArt::Angler) + 6] = actors.render(71);
+    for (u32 f = 0; f < 6; ++f) art[std::to_underlying(UIArt::Angler) + f] = actors.render(71, 2, false, f);
+    art[std::to_underlying(UIArt::Angler) + 6] = actors.render(71);
 }
 
 void village_and_shisu(std::vector<RenderImage>& art, const CatalogSource& disc) {
@@ -121,10 +121,10 @@ void village_and_shisu(std::vector<RenderImage>& art, const CatalogSource& disc)
     constexpr std::array<u16, 7> fairies{390, 391, 392, 732, 733, 734, 735};
     for (usize i = 0; i < fairies.size(); ++i)
         for (usize f = 0; f < 6; ++f)
-            art[std::to_underlying(UiArt::Fairies) + i * 6 + f] = village.render(fairies[i], 1, false, f);
+            art[std::to_underlying(UIArt::Fairies) + i * 6 + f] = village.render(fairies[i], 1, false, f);
     const AreaSprites kitchen(read_archive(disc, "bin/world03/area130.emi"));
-    art[std::to_underlying(UiArt::Chef)] = kitchen.render(502);
-    for (u32 i = 0; i < 3; ++i) art[std::to_underlying(UiArt::Shisu) + i] = kitchen.render(677, i);
+    art[std::to_underlying(UIArt::Chef)] = kitchen.render(502);
+    for (u32 i = 0; i < 3; ++i) art[std::to_underlying(UIArt::Shisu) + i] = kitchen.render(677, i);
 }
 
 void village_menu(std::vector<RenderImage>& art, const CatalogSource& disc) {
@@ -132,7 +132,7 @@ void village_menu(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto cards = texture(casino, 0x1c080200);
     const auto card_colors = palette(casino, 0x80035700);
     for (u32 i = 0; i < 10; ++i)
-        art[std::to_underlying(UiArt::Cards) + i] = region({cards, card_colors, 4}, 0, i % 8 * 32, i / 8 * 40, 32, 40);
+        art[std::to_underlying(UIArt::Cards) + i] = region({cards, card_colors, 4}, 0, i % 8 * 32, i / 8 * 40, 32, 40);
 
     const auto village = read_archive(disc, "bin/etc/commu01.emi");
     const auto buttons = texture(village, 0x1c080200);
@@ -141,7 +141,7 @@ void village_menu(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto menu = entry(village, 0x801d0c00);
     // Hunt, Clear and Build are six-byte UV records preceding the menu labels.
     if (menu.size() < 0x4104) throw std::runtime_error("truncated village button directory");
-    const auto jobs = std::to_underlying(UiArt::Jobs);
+    const auto jobs = std::to_underlying(UIArt::Jobs);
     for (u32 i = 0; i < 3; ++i) {
         const auto row = menu.subspan(0x40f2 + i * 6, 6);
         art[jobs + i] = region(icons, 1, std::to_integer<u32>(row[0]), std::to_integer<u32>(row[1]), 40, 16);
@@ -160,18 +160,18 @@ void desert(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const auto colors = palette(area, 0x80033e00);
     // The second page holds the daytime sky, the night sky and the horizon silhouettes.
     const Sheet page{sky, colors, 8};
-    art[std::to_underlying(UiArt::Night)] = region(page, 4, 256, 96, 256, 88);
-    art[std::to_underlying(UiArt::Dunes)] = region(page, 4, 336, 192, 80, 20);
+    art[std::to_underlying(UIArt::Night)] = region(page, 4, 256, 96, 256, 88);
+    art[std::to_underlying(UIArt::Dunes)] = region(page, 4, 336, 192, 80, 20);
 
     auto walk = AreaSprites(area).animation(680, 1);
-    const auto start = std::to_underlying(UiArt::Traveler);
+    const auto start = std::to_underlying(UIArt::Traveler);
     if (walk.frames.size() != 6) throw std::runtime_error("invalid desert walk cycle");
     for (usize i = 0; i < walk.frames.size(); ++i) art[start + i] = std::move(walk.frames[i]);
 }
 
 void well(std::vector<RenderImage>& art, const CatalogSource& disc) {
     const AreaSprites actors(read_archive(disc, "bin/world01/area068.emi"));
-    const auto first = std::to_underlying(UiArt::Well);
+    const auto first = std::to_underlying(UIArt::Well);
     art[first] = actors.render(708, 8);
     for (u32 i = 0; i < 3; ++i) art[first + 1 + i] = actors.render(708, 9, false, i);
     art[first + 4] = actors.render(708, 12);
@@ -182,7 +182,7 @@ void menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const W
     // UI_WindowDraw tiles the 16x16 stone swatch at (0, 240) of FONT_TPAGE using opaque 4-bit CLUTs
     // (style * 2) in palette row 1 (0x80033a00) for retail styles 0..3; style 4 reuses CLUT 2 so it
     // never samples the unrelated icon palette at CLUT 8.
-    art[std::to_underlying(UiArt::Window)] = decode(80, 16, [&](u32 x, u32 y) {
+    art[std::to_underlying(UIArt::Window)] = decode(80, 16, [&](u32 x, u32 y) {
         const u32 style = x / 16u;
         const u32 clut = style < 4u ? style * 2u : 2u;
         return Sheet{font, frame_colors, 4}.sample(x % 16u, 240u + y, clut);
@@ -190,7 +190,7 @@ void menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const W
 
     // UI_WindowDrawFrame/UI_WindowDrawOutline read UI_WINDOW_COLOR((style << 6) | 0x20) from
     // g_AreaPaletteArena[1][4] (0x80033a00, entry 4 of CLUT style * 2 + 1) for the 3D bevel color.
-    art[std::to_underlying(UiArt::StyleColors)] = decode(5, 1, [&](u32 x, u32) -> u16 {
+    art[std::to_underlying(UIArt::StyleColors)] = decode(5, 1, [&](u32 x, u32) -> u16 {
         const u32 idx = x < 4u ? (x * 2u + 1u) * 16u + 4u : 2u * 16u + 4u;
         return idx < frame_colors.size() ? frame_colors[idx] : u16{0};
     });
@@ -200,7 +200,7 @@ void menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const W
     const Sheet font_sheet{font, text_colors, 4};
     for (u32 i = 0; i < 16u; ++i) {
         const u32 clut = (i == 1u || i == 3u || i == 15u) ? 14u : 12u;
-        art[std::to_underlying(UiArt::Icons8) + i] = region(font_sheet, clut, 56u + i * 8u, 248u, 8u, 8u);
+        art[std::to_underlying(UIArt::Icons8) + i] = region(font_sheet, clut, 56u + i * 8u, 248u, 8u, 8u);
     }
 
     // Menu_DrawWindowFrame and Menu_DrawClutStrip source from VRAM page (832, 256) uploaded by
@@ -208,13 +208,13 @@ void menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const W
     // of 0x80033c00 for the four full-height menu tapestry backdrops.
     const auto menu_page = texture(start, 0x1a080200);
     const Sheet frame_sheet{menu_page, frame_colors, 4};
-    const auto corners = std::to_underlying(UiArt::FrameCorners);
+    const auto corners = std::to_underlying(UIArt::FrameCorners);
     art[corners + 0u] = region(frame_sheet, 11u, 96u, 152u, 16u, 16u);
     art[corners + 1u] = region(frame_sheet, 11u, 120u, 152u, 16u, 16u);
     art[corners + 2u] = region(frame_sheet, 11u, 136u, 152u, 16u, 16u);
     art[corners + 3u] = region(frame_sheet, 11u, 160u, 152u, 16u, 16u);
 
-    const auto edges = std::to_underlying(UiArt::FrameEdges);
+    const auto edges = std::to_underlying(UIArt::FrameEdges);
     art[edges + 0u] = region(frame_sheet, 11u, 112u, 152u, 8u, 8u);
     art[edges + 1u] = region(frame_sheet, 11u, 152u, 160u, 8u, 8u);
     art[edges + 2u] = region(frame_sheet, 11u, 176u, 152u, 8u, 8u);
@@ -269,31 +269,31 @@ void menu_chrome(std::vector<RenderImage>& art, const EmiArchive& start, const W
                 y += cell.h;
             }
         }
-        art[std::to_underlying(UiArt::MenuBackdrop) + style] = std::move(strip);
+        art[std::to_underlying(UIArt::MenuBackdrop) + style] = std::move(strip);
     }
 }
 
 std::vector<RenderImage> load_art(const CatalogSource& disc) {
-    std::vector<RenderImage> art(std::to_underlying(UiArt::Count));
+    std::vector<RenderImage> art(std::to_underlying(UIArt::Count));
     title(art, disc);
     const auto start = read_archive(disc, "bin/etc/start.emi");
     const auto options = texture(start, 0x1c000200);
     const auto option_colors = palette(start, 0x80033e00);
     const Sheet labels{options, option_colors, 4};
-    art[std::to_underlying(UiArt::NewGame)] = region(labels, 2, 0, 0, 128, 16);
-    art[std::to_underlying(UiArt::LoadGame)] = region(labels, 2, 0, 16, 144, 16);
+    art[std::to_underlying(UIArt::NewGame)] = region(labels, 2, 0, 0, 128, 16);
+    art[std::to_underlying(UIArt::LoadGame)] = region(labels, 2, 0, 16, 144, 16);
 
     const auto first = read_archive(disc, "bin/etc/first.emi");
     const auto font = texture(first, 0x1e000200);
     const auto text_colors = palette(first, 0x80033800);
-    art[std::to_underlying(UiArt::Cursor)] = region({font, text_colors, 4}, 2, 204, 156, 24, 12);
-    art[std::to_underlying(UiArt::Trademark)] = region({font, text_colors, 4}, 0, 96, 60, 12, 10);
+    art[std::to_underlying(UIArt::Cursor)] = region({font, text_colors, 4}, 2, 204, 156, 24, 12);
+    art[std::to_underlying(UIArt::Trademark)] = region({font, text_colors, 4}, 0, 96, 60, 12, 10);
     // Palette 7 omits the drop shadow, preserving the counters of dark glyphs on selected rows.
-    art[std::to_underlying(UiArt::Latin)] = decode(
+    art[std::to_underlying(UIArt::Latin)] = decode(
         248, 72, [&](u32 x, u32 y) { return Sheet{font, text_colors, 4}.sample(x, 72 + y % 36, y < 36 ? 0 : 7); });
     const auto commands = texture(first, 0x080f0201);
     for (u32 i = 0; i < 14; ++i)
-        art[std::to_underlying(UiArt::Commands) + i] =
+        art[std::to_underlying(UIArt::Commands) + i] =
             region({commands, text_colors, 4}, 8 + i / 7, i % 7 * 24, 0, 24, 24);
 
     const auto frame_colors = palette(first, 0x80033a00);
@@ -306,7 +306,7 @@ std::vector<RenderImage> load_art(const CatalogSource& disc) {
         u32 clut;
     };
     constexpr std::array<Face, 7> party{{{3, 11}, {9, 15}, {5, 13}, {4, 12}, {1, 1}, {8, 14}, {2, 10}}};
-    usize face = std::to_underlying(UiArt::Portraits);
+    usize face = std::to_underlying(UIArt::Portraits);
     for (const auto [slot, clut] : party)
         art[face++] = region({faces, face_colors, 4}, clut, slot % 6 * 40, slot / 6 * 48, 40, 48);
     fishing(art, disc);
@@ -320,12 +320,11 @@ std::vector<RenderImage> load_art(const CatalogSource& disc) {
 } // namespace
 
 namespace bof3::legacy {
-std::vector<engine::sim::RenderImage> load_art_catalog(const CatalogSource& disc) {
+std::vector<sim::RenderImage> load_art_catalog(const CatalogSource& disc) {
     return load_art(disc);
 }
 } // namespace bof3::legacy
 
-extern "C" bool engine_load_art(const char* source, std::vector<engine::sim::RenderImage>* out,
-                                engine::core::Str* error) {
+extern "C" bool engine_load_art(const char* source, std::vector<sim::RenderImage>* out, core::Str* error) {
     return bof3::legacy::load_catalog(source, out, error, load_art);
 }

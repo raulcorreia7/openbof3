@@ -1,7 +1,7 @@
+#include <engine/base/arena.hpp>
+#include <engine/base/clock.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/ui.hpp>
-#include <engine/core/arena.hpp>
-#include <engine/core/clock.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/world.hpp>
 
@@ -17,9 +17,9 @@
 
 namespace {
 
-using namespace engine::client;
-using namespace engine::core;
-using namespace engine::sim;
+using namespace client;
+using namespace core;
+using namespace sim;
 
 void run_interpolation_profile(u32 sim_hz, u32 present_hz) {
     SimWorld world;
@@ -82,8 +82,8 @@ TEST_CASE("interpolation_test: 60Hz_to_240Hz") {
 }
 
 TEST_CASE("interpolation_test: camera_fixed_clock_late_latch_and_arena_ui") {
-    using namespace engine::client;
-    using namespace engine::sim;
+    using namespace client;
+    using namespace sim;
 
     // 1. Camera shortest-arc yaw interpolation & teleport snap
     const CameraState prev{Vec3{0.0f, 0.0f, 0.0f}, 3.0f, 0.5f, 10.0f};
@@ -113,18 +113,18 @@ TEST_CASE("interpolation_test: camera_fixed_clock_late_latch_and_arena_ui") {
     CHECK(fluid.held_mask == HostInputRight);
     CHECK(fluid.pressed_mask == HostInputConfirm);
 
-    // 4. ArenaUiDrawList backed by FrameArena
-    engine::core::FrameArena arena{usize{1024} * 1024, usize{64} * 1024};
-    ArenaUiDrawList ui{arena.current(), 512u};
+    // 4. ArenaUIDrawList backed by FrameArena
+    core::FrameArena arena{usize{1024} * 1024, usize{64} * 1024};
+    ArenaUIDrawList ui{arena.current(), 512u};
     for (u32 i = 0; i < 64u; ++i) {
-        CHECK(ui.push_quad(UiDrawQuad{{static_cast<f32>(i), 0.0f, 10.0f, 10.0f}, {1, 1, 1, 1}, 1u, 0u}));
+        CHECK(ui.push_quad(UIDrawQuad{{static_cast<f32>(i), 0.0f, 10.0f, 10.0f}, {1, 1, 1, 1}, 1u, 0u}));
     }
     CHECK(ui.count() == 64u);
 
     // 5. RHI coalesced upload batching + content-hash deduplication
-    engine::rhi::Device dev;
-    const auto tex = dev.create_texture({16u, 16u, 1u, engine::rhi::TextureFormat::RGBA8Unorm, "dedup", false, true});
-    const auto vb = dev.create_buffer({256u, 16u, "vb", engine::rhi::BufferUsage::Vertex});
+    rhi::Device dev;
+    const auto tex = dev.create_texture({16u, 16u, 1u, rhi::TextureFormat::RGBA8Unorm, "dedup", false, true});
+    const auto vb = dev.create_buffer({256u, 16u, "vb", rhi::BufferUsage::Vertex});
     std::vector<byte> pixels(16u * 16u * 4u, byte{0xAB});
     std::vector<byte> verts(256u, byte{0x12});
 
@@ -177,8 +177,8 @@ TEST_CASE("interpolation_test: hfr_monotonic_presentation_120_to_240Hz") {
         FixedTimestepClock clock{kSimDt, 6u};
         const f64 present_dt = 1.0 / static_cast<f64>(present_hz);
 
-        engine::sim::PrevTransform prev{Vec3{0.0f, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
-        engine::sim::Transform curr{Vec3{kStepX, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+        sim::PrevTransform prev{Vec3{0.0f, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+        sim::Transform curr{Vec3{kStepX, 0.0f, 0.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
 
         f64 last_alpha = -1.0;
         f32 last_x = -1.0f;
@@ -218,8 +218,8 @@ TEST_CASE("interpolation_test: hfr_monotonic_presentation_120_to_240Hz") {
 }
 
 TEST_CASE("interpolation_test: non_finite_alpha_and_antipodal_quat") {
-    const engine::sim::PrevTransform prev{Vec3{2.0f, 3.0f, 4.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
-    const engine::sim::Transform curr{Vec3{10.0f, 11.0f, 12.0f}, Quat{0.0f, 1.0f, 0.0f, 0.0f}, Vec3{2.0f, 2.0f, 2.0f}};
+    const sim::PrevTransform prev{Vec3{2.0f, 3.0f, 4.0f}, Quat{1.0f, 0.0f, 0.0f, 0.0f}, Vec3{1.0f, 1.0f, 1.0f}};
+    const sim::Transform curr{Vec3{10.0f, 11.0f, 12.0f}, Quat{0.0f, 1.0f, 0.0f, 0.0f}, Vec3{2.0f, 2.0f, 2.0f}};
     const CameraState cam_prev{Vec3{1.0f, 2.0f, 3.0f}, 0.5f, 0.2f, 5.0f, Vec3{0.5f, -0.5f, 0.25f}};
     const CameraState cam_curr{Vec3{9.0f, 6.0f, 7.0f}, 1.5f, 0.4f, 9.0f, Vec3{2.5f, 1.5f, -0.75f}};
 
@@ -253,8 +253,8 @@ TEST_CASE("interpolation_test: non_finite_alpha_and_antipodal_quat") {
 
     // Antipodal quaternions q and -q represent the same orientation: mid-slerp must not flip 360 degrees.
     const Quat q = glm::normalize(Quat{0.8f, 0.2f, 0.4f, -0.1f});
-    const engine::sim::PrevTransform p_anti{Vec3{0.0f}, q, Vec3{1.0f}};
-    const engine::sim::Transform c_anti{Vec3{0.0f}, -q, Vec3{1.0f}};
+    const sim::PrevTransform p_anti{Vec3{0.0f}, q, Vec3{1.0f}};
+    const sim::Transform c_anti{Vec3{0.0f}, -q, Vec3{1.0f}};
     const auto mid_anti = interpolate_transform(p_anti, c_anti, false, 0.5f);
     CHECK(std::isfinite(mid_anti.rotation.w));
     CHECK(std::abs(glm::dot(q, mid_anti.rotation)) > 0.9999f);

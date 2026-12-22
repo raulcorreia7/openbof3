@@ -3,13 +3,13 @@
 // SDK public re-export of the game-agnostic Select-to-Edit UI & overlay controller.
 // Zero SDL3 dependency, zero game-specific tokens.
 
-#include <engine/core/menu_edit.hpp>
+#include <engine/base/menu_edit.hpp>
 
-namespace openbof::sdk {
+namespace openbof {
 
-using engine::core::MenuCommitEvent;
-using engine::core::MenuEditMode;
-using engine::core::MenuOptionRow;
-using engine::core::SelectToEditController;
+using core::MenuCommitEvent;
+using core::MenuEditMode;
+using core::MenuOptionRow;
+using core::SelectToEditController;
 
-} // namespace openbof::sdk
+} // namespace openbof

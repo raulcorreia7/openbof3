@@ -1,4 +1,4 @@
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "trial.hpp"
 
@@ -9,8 +9,8 @@
 #include <string_view>
 
 namespace {
-using foundation::scalars::u64;
-using foundation::scalars::usize;
+using core::u64;
+using core::usize;
 
 struct Domain {
     const char* name;
@@ -76,7 +76,7 @@ int main(int argc, char** argv) {
         for (u64 trial = 0; trial < options->trials; ++trial) {
             const auto seed = options->seed + trial;
             try {
-                auto random = properties::Random(seed).split_stream(engine::core::StrId{domain.name});
+                auto random = properties::Random(seed).split_stream(core::StrID{domain.name});
                 domain.check(random);
             } catch (const std::exception& e) {
                 std::fprintf(stderr, "%s\nreplay: property_tests --domain %s --seed %llu --trials 1\n", e.what(),

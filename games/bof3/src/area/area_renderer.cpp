@@ -1,6 +1,6 @@
 #include "area/area_renderer.hpp"
 
-#include <engine/core/arena.hpp>
+#include <engine/base/arena.hpp>
 
 #include "ui/canvas.hpp"
 
@@ -68,9 +68,9 @@ constexpr std::array<u16, 8> kActorFacingAngles = {
     return anim.frames.back().second;
 }
 
-[[nodiscard]] u32 bind_static_image(engine::sim::RenderFrameOutput& frame, u32 width, u32 height, ByteSpan bytes) {
+[[nodiscard]] u32 bind_static_image(sim::RenderFrameOutput& frame, u32 width, u32 height, ByteSpan bytes) {
     if (width == 0u || height == 0u || bytes.empty()) return 0u;
-    engine::sim::RenderImage img{};
+    sim::RenderImage img{};
     img.width = width;
     img.height = height;
     img.view = bytes;
@@ -87,13 +87,13 @@ constexpr std::array<u16, 8> kActorFacingAngles = {
 
 struct SemiQuad {
     f32 mean_cam_z = 0.0f;
-    engine::sim::RenderTriangle t0{};
-    engine::sim::RenderTriangle t1{};
+    sim::RenderTriangle t0{};
+    sim::RenderTriangle t1{};
 };
 
 } // namespace
 
-void AreaRenderer::render(engine::sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
+void AreaRenderer::render(sim::RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera,
                           const PsxCanvas& canvas, const FieldStory& story, f64 sim_seconds,
                           Span<const ModelInstance> extra_models) {
     frame.clear_color = area.clear_color;
@@ -105,7 +105,7 @@ void AreaRenderer::render(engine::sim::RenderFrameOutput& frame, const FieldMap&
     const u32 total_slots = atlas_cols * atlas_rows;
     const u32 room = story.room.value_or(0u);
 
-    auto scratch = engine::core::acquire_scratch();
+    auto scratch = core::acquire_scratch();
     u32 active_anims = 0u;
     usize emitted_terrain_quads = 0u;
     usize emitted_models = 0u;
@@ -188,7 +188,7 @@ void AreaRenderer::render(engine::sim::RenderFrameOutput& frame, const FieldMap&
             const f32 v1 = static_cast<f32>((row + 1u) * kTilePixels) - 0.01f;
 
             constexpr Vec4 kWhite{1.0f, 1.0f, 1.0f, 1.0f};
-            engine::sim::RenderTriangle t0{};
+            sim::RenderTriangle t0{};
             t0.a = pts[0].screen;
             t0.b = pts[1].screen;
             t0.c = pts[2].screen;
@@ -205,7 +205,7 @@ void AreaRenderer::render(engine::sim::RenderFrameOutput& frame, const FieldMap&
             t0.depth_test = true;
             t0.depth_write = !semi;
 
-            engine::sim::RenderTriangle t1 = t0;
+            sim::RenderTriangle t1 = t0;
             t1.a = pts[1].screen;
             t1.b = pts[3].screen;
             t1.c = pts[2].screen;
@@ -303,7 +303,7 @@ void AreaRenderer::render(engine::sim::RenderFrameOutput& frame, const FieldMap&
                 }
                 const Vec4 color{inst.tint.x * shade, inst.tint.y * shade, inst.tint.z * shade, inst.tint.w};
 
-                engine::sim::RenderTriangle t0{};
+                sim::RenderTriangle t0{};
                 t0.a = pts[0].screen;
                 t0.b = pts[1].screen;
                 t0.c = pts[2].screen;
@@ -320,7 +320,7 @@ void AreaRenderer::render(engine::sim::RenderFrameOutput& frame, const FieldMap&
                 t0.depth_test = true;
                 t0.depth_write = !model.semi_transparent;
 
-                engine::sim::RenderTriangle t1 = t0;
+                sim::RenderTriangle t1 = t0;
                 t1.a = pts[1].screen;
                 t1.b = pts[3].screen;
                 t1.c = pts[2].screen;

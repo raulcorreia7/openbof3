@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace engine::sim {
+namespace sim {
 
 StrView PrototypeRecord::writer(StrView field) const {
     if (writers.empty()) return {};
@@ -98,4 +98,4 @@ void PrototypeDb::clear() {
     categories_.clear();
 }
 
-} // namespace engine::sim
+} // namespace sim

@@ -1,8 +1,8 @@
 #include <bof3/dialogue.hpp>
 #include <bof3/scenario_state.hpp>
 #include <bof3/types.hpp>
-#include <foundation/base/bytes.hpp>
-#include <foundation/base/hash.hpp>
+#include <engine/base/bytes.hpp>
+#include <engine/base/hash.hpp>
 
 #include "sys/dialogue/story_save.hpp"
 
@@ -354,10 +354,10 @@ TEST_CASE("Story save validates structural cursors while keeping resumable state
     const auto rebuild = [](std::span<const byte> payload) {
         StoryArchive out;
         out.reserve(story_save_header_size + payload.size());
-        foundation::base::append_le<u32>(out, story_save_magic);
-        foundation::base::append_le<u32>(out, story_save_version);
-        foundation::base::append_le<u64>(out, static_cast<u64>(payload.size()));
-        foundation::base::append_le<u32>(out, foundation::base::crc32(payload));
+        core::append_le<u32>(out, story_save_magic);
+        core::append_le<u32>(out, story_save_version);
+        core::append_le<u64>(out, static_cast<u64>(payload.size()));
+        core::append_le<u32>(out, core::crc32(payload));
         out.insert(out.end(), payload.begin(), payload.end());
         return out;
     };
@@ -441,7 +441,7 @@ TEST_CASE("Story save rejects bad names, cursors and bytes without touching live
     expect(bad_magic, StorySaveError::BadMagic);
 
     auto future = *valid_archive;
-    foundation::base::store_le<u32>(future.data() + 4u, story_save_version + 1u);
+    core::store_le<u32>(future.data() + 4u, story_save_version + 1u);
     expect(future, StorySaveError::UnsupportedVersion);
 
     auto shorter = *valid_archive;
@@ -461,10 +461,10 @@ TEST_CASE("Story save rejects bad names, cursors and bytes without touching live
     const auto rebuild = [&](std::span<const byte> body) {
         StoryArchive out;
         out.reserve(story_save_header_size + body.size());
-        foundation::base::append_le<u32>(out, story_save_magic);
-        foundation::base::append_le<u32>(out, story_save_version);
-        foundation::base::append_le<u64>(out, static_cast<u64>(body.size()));
-        foundation::base::append_le<u32>(out, foundation::base::crc32(body));
+        core::append_le<u32>(out, story_save_magic);
+        core::append_le<u32>(out, story_save_version);
+        core::append_le<u64>(out, static_cast<u64>(body.size()));
+        core::append_le<u32>(out, core::crc32(body));
         out.insert(out.end(), body.begin(), body.end());
         return out;
     };
@@ -474,7 +474,7 @@ TEST_CASE("Story save rejects bad names, cursors and bytes without touching live
     expect(rebuild(malformed), StorySaveError::Malformed);
 
     std::vector<byte> huge_count{payload.begin(), payload.end()};
-    foundation::base::store_le<u64>(huge_count.data() + 32u, std::numeric_limits<u64>::max());
+    core::store_le<u64>(huge_count.data() + 32u, std::numeric_limits<u64>::max());
     expect(rebuild(huge_count), StorySaveError::Malformed);
 
     std::vector<byte> bad_identifier{payload.begin(), payload.end()};

@@ -7,7 +7,7 @@
 
 namespace ecs_bench {
 
-using namespace engine::sim;
+using namespace sim;
 namespace nb = ankerl::nanobench;
 
 struct Velocity {
@@ -33,7 +33,7 @@ void populate(entt::registry& reg, std::vector<entt::entity>& entities) {
 
 void bench_ecs(ankerl::nanobench::Bench& bench) {
     using namespace ecs_bench;
-    using namespace engine::sim;
+    using namespace sim;
     bench.title("ECS 100k Entities").unit("batch").warmup(10).minEpochIterations(20);
 
     SimWorld world;
@@ -78,8 +78,8 @@ void bench_ecs(ankerl::nanobench::Bench& bench) {
 }
 
 void bench_dispatch(ankerl::nanobench::Bench& bench) {
-    using namespace engine::sim;
-    using namespace engine::core::literals;
+    using namespace sim;
+    using namespace core::literals;
     namespace nb = ankerl::nanobench;
     constexpr usize batch_size = 512;
     SimWorld world;
@@ -110,7 +110,7 @@ void bench_dispatch(ankerl::nanobench::Bench& bench) {
 }
 
 void bench_script_fields(ankerl::nanobench::Bench& bench) {
-    using namespace engine::sim;
+    using namespace sim;
     SimWorld world;
     LuauHost luau{world};
     const auto init = luau.eval_mod_chunk("stats", "setup", R"luau(

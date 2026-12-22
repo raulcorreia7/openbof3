@@ -11,7 +11,7 @@
 #include <iostream>
 #include <thread>
 
-static_assert(sizeof(entt::id_type) == sizeof(engine::u64), "EnTT targets must share 64-bit ENTT_ID_TYPE");
+static_assert(sizeof(entt::id_type) == sizeof(core::u64), "EnTT targets must share 64-bit ENTT_ID_TYPE");
 #if !defined(ENTT_USE_ATOMIC)
   #error "EnTT targets must define ENTT_USE_ATOMIC"
 #endif
@@ -29,8 +29,8 @@ struct ThreadOnlyTagB {
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core::literals;
 using hot_reload_test_types::ThreadOnlyTagA;
 using hot_reload_test_types::ThreadOnlyTagB;
 using Clock = std::chrono::steady_clock;
@@ -138,7 +138,7 @@ TEST_CASE("hot_reload_test: test_dynamic_hot_reload_and_migration") {
 }
 
 TEST_CASE("hot_reload_test: legacy_same_path_rollback_preserves_working_shadow") {
-    auto tmp_dir = engine::core::create_private_temp_dir("engine_hotreload_legacy_");
+    auto tmp_dir = core::create_private_temp_dir("engine_hotreload_legacy_");
     REQUIRE(tmp_dir.has_value());
     const std::filesystem::path dir{*tmp_dir};
     struct DirCleanup {

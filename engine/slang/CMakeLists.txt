@@ -11,7 +11,7 @@ target_sources(engine_slang PUBLIC
 )
 target_link_libraries(engine_slang
 	PUBLIC
-		engine::core
+		engine::base
 	PRIVATE
 		engine::warnings
 		PkgConfig::ENGINE_SHADERC

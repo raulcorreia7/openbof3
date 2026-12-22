@@ -2,12 +2,12 @@
 
 // Host coordinator connecting DevInspector, DevConsole, hot-reload watchers, and Renderer.
 
+#include <engine/base/asset_store.hpp>
+#include <engine/base/math.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/client/dev_console.hpp>
 #include <engine/client/dev_inspector.hpp>
 #include <engine/client/platform.hpp>
-#include <engine/core/asset_store.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/world.hpp>
@@ -18,11 +18,11 @@
 #include <memory>
 #include <vector>
 
-namespace engine::client::app {
+namespace client {
 
-using namespace engine::types;
-using engine::core::Str;
-using engine::core::StrView;
+using namespace core;
+using core::Str;
+using core::StrView;
 
 struct DevOverlayContext {
     sim::SimWorld* world = nullptr;
@@ -92,8 +92,8 @@ private:
     DevOverlayContext ctx_{};
     DevInspector inspector_{};
     DevConsole console_{};
-    std::vector<std::unique_ptr<core::IFileWatcher>> asset_watchers_;
-    std::unique_ptr<core::IFileWatcher> shader_watcher_;
+    std::vector<std::unique_ptr<io::IFileWatcher>> asset_watchers_;
+    std::unique_ptr<io::IFileWatcher> shader_watcher_;
     Str game_path_;
     Str shader_dir_;
     u64 last_game_poll_ms_ = 0u;
@@ -106,4 +106,4 @@ private:
     bool active_ = false;
 };
 
-} // namespace engine::client::app
+} // namespace client

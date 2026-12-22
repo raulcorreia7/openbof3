@@ -4,10 +4,10 @@
 
 #include <filesystem>
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 
 struct PackageSource {
-    std::shared_ptr<const foundation::io::mount> files;
+    std::shared_ptr<const io::mount> files;
     Str filename;
     bool directory{};
 };
@@ -24,4 +24,4 @@ struct PackageSource {
 [[nodiscard]] Expected<ModPackage, ModLoadError> load_package_from_path(const std::filesystem::path& path,
                                                                         PackageReadLimits limits = {});
 
-} // namespace openbof::sdk::modding
+} // namespace openbof::modding

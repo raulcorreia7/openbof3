@@ -5,7 +5,7 @@
 
 #include <string>
 
-namespace foundation::io {
+namespace io {
 class vfs;
 }
 
@@ -57,7 +57,7 @@ struct Session {
     u32 script_slots{};
     // The provider owns the source. Only the content adapter can interpret and publish a mod layer.
     const SessionDisc* disc{};
-    bool (*load_media)(const SessionDisc&, const foundation::io::vfs&, std::string&) noexcept {};
+    bool (*load_media)(const SessionDisc&, const io::vfs&, std::string&) noexcept {};
 
     [[nodiscard]] bool valid() const noexcept {
         return abi_version == version && struct_size >= sizeof(Session) && sample_rate && tick_rate > 0 && instance &&

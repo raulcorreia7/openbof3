@@ -1,5 +1,5 @@
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
-#include <engine/core/dynlib.hpp>
+#include <engine/base/dynlib.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/world.hpp>
@@ -8,9 +8,9 @@
 
 namespace {
 
-using namespace engine::core;
-using namespace engine::sim;
-using namespace engine::core::literals;
+using namespace core;
+using namespace sim;
+using namespace core::literals;
 
 void step_frames(SimWorld& world, GameHost& host, HostBridge& bridge, u32 count, u32 held = HostInputNone,
                  u32 pressed = HostInputNone) {

@@ -1,12 +1,12 @@
 #include <content/retail/script.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/animation.hpp"
 
 #include <algorithm>
 #include <limits>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -80,4 +80,4 @@ wire::Buffer encode_script(const ScriptTable& scripts) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

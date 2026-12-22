@@ -4,11 +4,11 @@
 // C-ABI AudioSynthNode custom DSP hook, WAV/FLAC/OGG decoding via miniaudio,
 // portable auto-vectorized stereo mixing, and optional SDL_AudioStream output seam.
 
-#include <engine/core/audio_clip.hpp>
-#include <engine/core/audio_synth.h>
-#include <engine/core/spsc_ring.hpp>
-#include <engine/core/strings.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/audio_clip.hpp>
+#include <engine/base/audio_synth.h>
+#include <engine/base/math.hpp>
+#include <engine/base/spsc_ring.hpp>
+#include <engine/base/strings.hpp>
 
 #include <array>
 #include <atomic>
@@ -16,11 +16,11 @@
 #include <memory>
 #include <vector>
 
-namespace engine::audio {
+namespace audio {
 
-using namespace engine::types;
-using engine::core::SpscRingBuffer;
-using engine::core::Str;
+using namespace core;
+using core::SPSCRingBuffer;
+using core::Str;
 
 struct VoiceHandle {
     u32 id = 0;
@@ -137,7 +137,7 @@ private:
     void drain_commands_rt() noexcept;
     void apply_reverb_rt(f32* out_interleaved, u32 frames, u32 channels) noexcept;
 
-    SpscRingBuffer<AudioCommand, 1024> cmd_ring_{};
+    SPSCRingBuffer<AudioCommand, 1024> cmd_ring_{};
     std::atomic<u32> next_voice_id_{1};
     std::atomic<u64> xrun_count_{0};
     std::atomic<u64> rendered_frames_{0};
@@ -160,8 +160,4 @@ private:
     bool has_synth_ = false;
 };
 
-} // namespace engine::audio
-
-namespace engine::client {
-using namespace engine::audio;
-} // namespace engine::client
+} // namespace audio

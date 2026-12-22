@@ -3,16 +3,16 @@
 // Per-world Luau mod option state: validated snapshots of mod-declared UI controls,
 // current values, dependency visibility, and edits routed through the borrowed host.
 
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 #include <engine/sim/mod_data.hpp>
 #include <engine/sim/mod_profile.hpp>
-#include <foundation/base/strings.hpp>
-#include <foundation/base/types.hpp>
 
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
-using namespace foundation::types;
+using namespace core;
 
 class LuauHost;
 
@@ -74,4 +74,4 @@ private:
     std::vector<usize> order_;
 };
 
-} // namespace engine::sim
+} // namespace sim

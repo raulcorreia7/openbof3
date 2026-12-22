@@ -1,16 +1,16 @@
 #pragma once
 
+#include <engine/base/hash.hpp>
 #include <engine/rhi/rhi.hpp>
-#include <foundation/base/hash.hpp>
 
 #include <limits>
 #include <optional>
 #include <utility>
 
-namespace engine::rhi::detail {
+namespace rhi::detail {
 
 constexpr void fnv_mix_u64(u64& h, u64 value) noexcept {
-    h = foundation::base::fnv1a64_mix_u64(h, value);
+    h = core::fnv1a64_mix_u64(h, value);
 }
 
 [[nodiscard]] constexpr bool valid_scissor_rect(const ScissorRect& rect) noexcept {
@@ -59,4 +59,4 @@ inline void record_indexed_draw(FrameStats& stats, u32 count, u32 instances, u32
     fnv_mix_u64(stats.frame_hash, (u64{first} << 32u) | static_cast<u32>(base));
 }
 
-} // namespace engine::rhi::detail
+} // namespace rhi::detail

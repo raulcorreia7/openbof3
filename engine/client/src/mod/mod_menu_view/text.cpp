@@ -1,6 +1,6 @@
 #include "internal.hpp"
 
-namespace engine::client::detail {
+namespace client::detail {
 
 namespace {
 
@@ -117,4 +117,4 @@ f32 centered_text_y(f32 center_y, f32 font_px) noexcept {
     return center_y - font_px * kTextCenterOffset;
 }
 
-} // namespace engine::client::detail
+} // namespace client::detail

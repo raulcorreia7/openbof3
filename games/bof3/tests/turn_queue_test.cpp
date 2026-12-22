@@ -481,7 +481,7 @@ TEST_CASE("TurnQueue lazy reprisal source is read in guard order and short-circu
                 return self->state->blocked ? 1u : 0u;
             case Field::ActionType:
                 return self->state->action_type;
-            case Field::ActionId:
+            case Field::ActionID:
                 return self->state->action_id;
             case Field::ActionLocked:
                 return self->state->locked ? 1u : 0u;

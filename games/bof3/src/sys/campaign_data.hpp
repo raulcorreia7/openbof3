@@ -5,8 +5,8 @@
 #include <bof3/menu_labels.hpp>
 #include <bof3/title_sequence.hpp>
 #include <bof3/types.hpp>
+#include <engine/base/io/vfs.hpp>
 #include <engine/sim/mod_profile.hpp>
-#include <foundation/io/vfs.hpp>
 
 #include "campaign_catalog.hpp"
 #include "dialogue/dialogue_pack.hpp"
@@ -19,11 +19,11 @@
 #include <span>
 #include <string>
 
-namespace engine::sim {
+namespace sim {
 class SimWorld;
 }
 
-namespace openbof::sdk::modding {
+namespace openbof::modding {
 class ModRuntime;
 }
 
@@ -39,11 +39,11 @@ struct CampaignData {
     Progression progression{};
     u32 encounter_percent{100};
     std::optional<EscapeBonuses> escape_bonuses;
-    foundation::io::vfs media;
+    io::vfs media;
     // Optional opt-in story preview: a selected pack with dialogue.toml and its
     // localized text layers, validated during prepare and installed by the game.
     std::optional<DialoguePack> dialogue;
-    std::unique_ptr<openbof::sdk::modding::ModRuntime> control;
+    std::unique_ptr<openbof::modding::ModRuntime> control;
 
     CampaignData();
     CampaignData(CampaignData&&) noexcept;
@@ -53,7 +53,7 @@ struct CampaignData {
     ~CampaignData();
 
     [[nodiscard]] static std::expected<CampaignData, std::string>
-    prepare(std::span<const std::string> paths, engine::sim::SimWorld& world, engine::sim::ModStateSnapshot state = {});
+    prepare(std::span<const std::string> paths, sim::SimWorld& world, sim::ModStateSnapshot state = {});
 };
 
 } // namespace bof3

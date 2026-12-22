@@ -1,10 +1,10 @@
 #pragma once
 
 #include <bof3/ui_art.hpp>
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 struct ProjectedPoint {
     Vec2 screen{};

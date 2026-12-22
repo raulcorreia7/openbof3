@@ -6,7 +6,7 @@
 #include <cstring>
 #include <new>
 
-namespace engine::sim {
+namespace sim {
 
 namespace {
 
@@ -204,4 +204,4 @@ bool GameHost::cb_submit_hud(void* host, const EngineFrameHud* hud) noexcept {
     return true;
 }
 
-} // namespace engine::sim
+} // namespace sim

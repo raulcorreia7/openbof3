@@ -1,11 +1,11 @@
 #pragma once
 
-#include <engine/core/types.hpp>
+#include <engine/base/math.hpp>
 
 #include <vector>
 
 namespace bof3 {
-using namespace engine::types;
+using namespace core;
 
 // Uncapped bit-addressed scenario flag store and script variables (SYS_TestFlag / Game_ScriptVar*).
 struct FlagStore {

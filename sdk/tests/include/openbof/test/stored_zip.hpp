@@ -7,7 +7,7 @@
 #include <utility>
 #include <vector>
 
-namespace openbof::sdk::test {
+namespace openbof::test {
 
 // Store small synthetic archives without a dependency on a ZIP writer.
 inline u32 crc32_bytes(StrView data) noexcept {
@@ -101,4 +101,4 @@ inline void write_stored_zip(const std::filesystem::path& path, const std::vecto
     f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
 }
 
-} // namespace openbof::sdk::test
+} // namespace openbof::test

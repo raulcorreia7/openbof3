@@ -2,7 +2,7 @@
 
 #include <engine/sim/reflection.hpp>
 
-namespace engine::sim {
+namespace sim {
 
 class SchemaCopy {
 public:
@@ -16,4 +16,4 @@ private:
     std::vector<Field> fields_;
 };
 
-} // namespace engine::sim
+} // namespace sim

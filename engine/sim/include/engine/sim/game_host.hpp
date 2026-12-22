@@ -6,14 +6,14 @@
 //      versioned serialized state handover, flat POD event bridge, 5-tier arena/TLSF, structured logging).
 //   2. Backward-compatible EngineApi <-> GameApi for existing modules.
 
-#include <engine/core/arena.hpp>
-#include <engine/core/asset_store.hpp>
-#include <engine/core/dynlib.hpp>
-#include <engine/core/jobs.hpp>
-#include <engine/core/log.hpp>
-#include <engine/core/memory_context.hpp>
-#include <engine/core/rng.hpp>
-#include <engine/core/strings.hpp>
+#include <engine/base/arena.hpp>
+#include <engine/base/asset_store.hpp>
+#include <engine/base/dynlib.hpp>
+#include <engine/base/jobs.hpp>
+#include <engine/base/log.hpp>
+#include <engine/base/memory_context.hpp>
+#include <engine/base/rng.hpp>
+#include <engine/base/strings.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/game_api_abi.h>
 #include <engine/sim/world.hpp>
@@ -24,12 +24,12 @@
 #include <type_traits>
 #include <vector>
 
-namespace engine::sim {
+namespace sim {
 
 class GameHost {
 public:
     explicit GameHost(SimWorld& world, core::JobSystem* jobs = nullptr, core::AssetStore* assets = nullptr,
-                      core::StringInterner* interner = nullptr, core::RngHub* rng = nullptr);
+                      core::StringInterner* interner = nullptr, core::RNGHub* rng = nullptr);
     ~GameHost();
 
     GameHost(const GameHost&) = delete;
@@ -90,7 +90,7 @@ public:
 
 private:
     struct RegisteredComponent {
-        StrId type_id{};
+        StrID type_id{};
         entt::id_type storage_id = 0;
         SchemaDesc schema;
         EngineGameSnapshotFn snapshot_fn = nullptr;
@@ -98,7 +98,7 @@ private:
     };
 
     struct SchemaBuffer {
-        StrId type_id{};
+        StrID type_id{};
         SchemaDesc old_schema;
         std::vector<entt::entity> entities;
         std::vector<byte> raw_bytes;
@@ -169,7 +169,7 @@ private:
     void cleanup_shadow_file() noexcept;
 
     SimWorld& world_;
-    core::RngHub* rng_ = nullptr;
+    core::RNGHub* rng_ = nullptr;
     EngineApi api_{};
     EngineServices services_{};
     std::unique_ptr<void, decltype(&core::engine_free)> instance_{nullptr, &core::engine_free};
@@ -194,7 +194,7 @@ private:
     std::vector<PodEventSub> pod_event_subs_;
     ConnectionGroup host_internal_connections_;
 
-    std::vector<StrId> registered_systems_;
+    std::vector<StrID> registered_systems_;
     ConnectionGroup game_connections_;
     std::vector<RegisteredComponent> registered_components_;
 };
@@ -242,7 +242,7 @@ template <class PodT>
 inline void bind_game_meta_context(const EngineApi*) noexcept {}
 
 template <class GameT>
-[[nodiscard]] inline bool register_game_component(const EngineApi* api, StrId type_id, cstr name, SchemaDesc schema) {
+[[nodiscard]] inline bool register_game_component(const EngineApi* api, StrID type_id, cstr name, SchemaDesc schema) {
     static_assert(std::is_trivially_copyable_v<GameT>,
                   "Game-owned hot-reloadable components must be trivially copyable PODs");
     if (api == nullptr || api->register_component == nullptr || api->meta_ctx == nullptr) return false;
@@ -252,7 +252,7 @@ template <class GameT>
     schema.size = sizeof(GameT);
     schema.align = alignof(GameT);
     for (FieldDesc& f : schema.fields) {
-        if (f.id.empty()) f.id = StrId{f.name};
+        if (f.id.empty()) f.id = StrID{f.name};
     }
     schema.layout_hash = compute_schema_hash(schema);
 
@@ -283,7 +283,7 @@ template <class GameT>
                                    restore_thunk);
 }
 
-[[nodiscard]] inline bool register_game_system(const EngineApi* api, SimPhase phase, StrId system_id,
+[[nodiscard]] inline bool register_game_system(const EngineApi* api, SimPhase phase, StrID system_id,
                                                EngineGameSystemFn fn, void* user_data = nullptr,
                                                i32 priority = 0) noexcept {
     if (api == nullptr || api->register_system == nullptr || fn == nullptr) return false;
@@ -296,4 +296,4 @@ inline void track_game_connection(const EngineApi* api, entt::scoped_connection 
     }
 }
 
-} // namespace engine::sim
+} // namespace sim

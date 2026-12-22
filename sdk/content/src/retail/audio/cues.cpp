@@ -1,11 +1,11 @@
 #include <content/retail/cues.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/wire.hpp"
 
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 constexpr u32 bank_capacity = 31;
@@ -43,4 +43,4 @@ wire::Buffer encode_cues(const CueTable& table) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

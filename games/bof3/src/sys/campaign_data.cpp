@@ -17,8 +17,8 @@
 
 namespace bof3 {
 namespace {
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
+using namespace openbof;
+using namespace openbof::modding;
 
 std::string describe(const ModLoadError& error) {
     auto message = error.message;
@@ -90,7 +90,7 @@ struct MountedCampaign {
 };
 
 struct CampaignAssets {
-    std::shared_ptr<const foundation::io::mount> source;
+    std::shared_ptr<const io::mount> source;
     bool enhanced;
     bool emi;
     bool dialogue;
@@ -150,7 +150,7 @@ std::expected<MountedCampaign, std::string> mount_campaign(std::string_view path
             entry.name != "profile.toml")
             return error;
     }
-    const auto text = foundation::io::read_text(*archive, "mod.toml", 65536);
+    const auto text = io::read_text(*archive, "mod.toml", 65536);
     if (!text) return error;
     const auto mod = toml::parse(*text);
     const auto id = mod["id"].value_exact<std::string>();
@@ -172,7 +172,7 @@ std::expected<MountedCampaign, std::string> mount_campaign(std::string_view path
         return std::unexpected(std::string(label) + error.error());
     }
     if (selects_profile) {
-        const auto profile_text = foundation::io::read_text(*archive, "profile.toml", 65536);
+        const auto profile_text = io::read_text(*archive, "profile.toml", 65536);
         if (!profile_text)
             return std::unexpected("invalid Enhanced v1 display profile: expected profile.toml up to 64 KiB");
         if (auto problem = validate_display_profile(*profile_text); !problem.empty())
@@ -262,9 +262,9 @@ struct CampaignPacks {
         auto emi = directory(mounted, "emi");
         if (!emi) return std::unexpected(emi.error());
         const auto story = mounted.assets->stat(dialogue_story_path);
-        if (!story && story.error() != foundation::io::vfs_error::not_found)
-            return std::unexpected(manifest.id + ": cannot inspect dialogue.toml: " +
-                                   std::string(foundation::io::vfs_error_name(story.error())));
+        if (!story && story.error() != io::vfs_error::not_found)
+            return std::unexpected(manifest.id +
+                                   ": cannot inspect dialogue.toml: " + std::string(io::vfs_error_name(story.error())));
         if (story && story->directory) return std::unexpected(manifest.id + ": dialogue.toml must be a file");
         const bool has_dialogue = story.has_value();
         if (package.data_toml_files.empty() && package.data_luau.empty() && package.data_updates_luau.empty() &&
@@ -284,7 +284,7 @@ struct CampaignPacks {
 
     static std::expected<bool, std::string> directory(const MountedPackage& mounted, const std::string& path) {
         const auto entry = mounted.assets->stat(path);
-        if (!entry && entry.error() == foundation::io::vfs_error::not_found) return false;
+        if (!entry && entry.error() == io::vfs_error::not_found) return false;
         const auto& id = mounted.package.manifest.id;
         if (!entry)
             return std::unexpected(id + ": cannot read " + path +
@@ -311,8 +311,7 @@ std::expected<CampaignPacks, std::string> mount_packs(std::span<const std::strin
 
 Check stage_campaign(CampaignData& settings, TwoStageModLoader& loader, CampaignPacks& packs) {
     register_campaign_schemas(loader.prototypes());
-    if (auto plan = loader.plan_mods(std::move(packs.packages), {1, 0, 0}, foundation::io::package_order::by_request);
-        !plan)
+    if (auto plan = loader.plan_mods(std::move(packs.packages), {1, 0, 0}, io::package_order::by_request); !plan)
         return std::unexpected(describe(plan.error()));
     if (auto data = loader.run_stage1_data(); !data) return std::unexpected(describe(data.error()));
     auto catalog = import_campaign_catalog(loader.prototypes());
@@ -358,9 +357,8 @@ Check stage_campaign(CampaignData& settings, TwoStageModLoader& loader, Campaign
 
 } // namespace
 
-std::expected<CampaignData, std::string> CampaignData::prepare(std::span<const std::string> paths,
-                                                               engine::sim::SimWorld& world,
-                                                               engine::sim::ModStateSnapshot state) try {
+std::expected<CampaignData, std::string> CampaignData::prepare(std::span<const std::string> paths, sim::SimWorld& world,
+                                                               sim::ModStateSnapshot state) try {
     if (world.dispatching()) return std::unexpected("Cannot load campaign packs during dispatch");
     CampaignData settings;
     if (paths.empty()) return settings;

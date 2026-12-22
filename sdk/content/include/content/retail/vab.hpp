@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
-namespace content::retail {
+namespace bof3::retail {
 
-using namespace foundation::scalars;
+using namespace core;
 
 struct VabProgram {
     u8 tones, volume, priority, mode, pan;
@@ -50,4 +50,4 @@ std::vector<std::byte> encode_vab_header(const VabHeader& header);
 std::vector<std::byte> encode_vab_body(const VabBody& body);
 void validate_bank(const VabHeader& header, const VabBody& body);
 
-} // namespace content::retail
+} // namespace bof3::retail

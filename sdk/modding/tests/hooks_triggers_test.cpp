@@ -10,8 +10,8 @@
 
 namespace {
 
-using namespace openbof::sdk;
-using namespace openbof::sdk::modding;
+using namespace openbof;
+using namespace openbof::modding;
 
 struct DamageCtx {
     i32 damage = 0;
@@ -219,8 +219,8 @@ TEST_CASE("hook_registry: error isolation, fault circuit breaker, and RAII guard
 }
 
 TEST_CASE("hook_registry: bridges native C++ and Luau control.luau RulePipeline") {
-    engine::sim::SimWorld world;
-    engine::sim::LuauHost luau{world};
+    sim::SimWorld world;
+    sim::LuauHost luau{world};
 
     REQUIRE(luau.eval_mod_chunk("astral_mod", "control.luau", R"luau(
         rules.add("battle.damage", "luau_double", "resolve", 10, function(val, cancelled)

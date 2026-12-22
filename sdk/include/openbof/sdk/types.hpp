@@ -1,27 +1,27 @@
 #pragma once
 
 // Public OpenBOF3 SDK vocabulary types.
-// Re-exports foundation::types and engine::core string/handle primitives into namespace openbof::sdk.
+// Re-exports core and core string/handle primitives into namespace openbof.
 
-#include <engine/core/strings.hpp>
-#include <foundation/base/types.hpp>
+#include <engine/base/strings.hpp>
+#include <engine/base/types.hpp>
 
-namespace openbof::sdk {
+namespace openbof {
 
-using namespace foundation::types;
+using namespace core;
 
-using engine::core::ArenaStr;
-using engine::core::hash_str64;
-using engine::core::SmallStr;
-using engine::core::Str;
-using engine::core::StrId;
-using engine::core::StringInterner;
-using engine::core::StrView;
-using engine::core::TextId;
-using engine::core::ZStrView;
+using core::ArenaStr;
+using core::hash_str64;
+using core::SmallStr;
+using core::Str;
+using core::StrID;
+using core::StringInterner;
+using core::StrView;
+using core::TextID;
+using core::ZStrView;
 
 inline namespace literals {
-using engine::core::literals::operator""_id;
+using core::literals::operator""_id;
 } // namespace literals
 
-} // namespace openbof::sdk
+} // namespace openbof

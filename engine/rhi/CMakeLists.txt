@@ -7,8 +7,8 @@ if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 target_link_libraries(engine_rhi_null_objects
 	PRIVATE
-		engine::core
-		foundation::base
+		engine::base
+		engine::primitives
 		ankerl::unordered_dense
 		engine::warnings
 )
@@ -24,10 +24,10 @@ function(engine_configure_rhi_archive target)
 	)
 	target_link_libraries(${target}
 		PUBLIC
-			engine::core
+			engine::base
 		PRIVATE
 			engine::warnings
-			foundation::base
+			engine::primitives
 			ankerl::unordered_dense
 	)
 endfunction()

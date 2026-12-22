@@ -1,8 +1,8 @@
+#include <engine/base/io/vfs.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/rewind.hpp>
-#include <foundation/io/vfs.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -12,9 +12,9 @@
 
 namespace {
 
-using namespace engine::sim;
-using namespace engine::core;
-using namespace engine::core::literals;
+using namespace sim;
+using namespace core;
+using namespace core::literals;
 
 struct TelemetryPod {
     u32 tag = 0;
@@ -417,13 +417,13 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
         end)
         ui.action { id = "status", label = "Status", on_press = function() return "v2_ok" end }
     )luau";
-    auto shadow_mount = foundation::io::make_memory_mount({
+    auto shadow_mount = io::make_memory_mount({
         {Str(script_path), to_bytes("error('lower priority source must not win')")},
     });
     REQUIRE(shadow_mount.has_value());
-    foundation::io::vfs files;
+    io::vfs files;
     files.add(*shadow_mount, 10);
-    auto memory_mount = foundation::io::make_memory_mount({
+    auto memory_mount = io::make_memory_mount({
         {Str(script_path), to_bytes(v2_source)},
     });
     REQUIRE(memory_mount.has_value());
@@ -452,7 +452,7 @@ TEST_CASE("engine_contract: luau_script_hot_reload_preserves_world_and_rolls_bac
     // 5. Bounded VFS read rejects scripts above LuauQuotas::max_script_bytes without reloading.
     SimWorld limited_world;
     LuauHost limited{limited_world, LuauQuotas{usize{16} * 1024 * 1024, 50'000, 32}};
-    auto oversized_mount = foundation::io::make_memory_mount({
+    auto oversized_mount = io::make_memory_mount({
         {"mods/oversized/control.luau", to_bytes(Str(33, 'x'))},
     });
     REQUIRE(oversized_mount.has_value());

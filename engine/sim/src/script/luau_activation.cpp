@@ -1,12 +1,12 @@
-#include <engine/core/log.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/log.hpp>
 
 #include "luau_internal.hpp"
 
 #include <algorithm>
 #include <utility>
 
-namespace engine::sim {
+namespace sim {
 
 class LuauHost::Impl::Batch {
 public:
@@ -191,15 +191,13 @@ Expected<void, LuauError> LuauHost::reload_mod(StrView mod_id, StrView new_contr
     return result;
 }
 
-Expected<void, LuauError> LuauHost::reload_mod_from_file(StrView mod_id, const foundation::io::vfs& files,
-                                                         StrView path) {
+Expected<void, LuauError> LuauHost::reload_mod_from_file(StrView mod_id, const io::vfs& files, StrView path) {
     if (impl_->callbacks_live() || impl_->pending) {
         return std::unexpected(
             LuauError{Str("cannot reload mod '") + Str(mod_id) + "' while callbacks are dispatching"});
     }
-    auto source = foundation::io::read_text(files, path, impl_->quotas.max_script_bytes);
-    if (!source)
-        return std::unexpected(LuauError{Str(path) + ": " + Str(foundation::io::vfs_error_name(source.error()))});
+    auto source = io::read_text(files, path, impl_->quotas.max_script_bytes);
+    if (!source) return std::unexpected(LuauError{Str(path) + ": " + Str(io::vfs_error_name(source.error()))});
     return reload_mod(mod_id, *source);
 }
 
@@ -209,4 +207,4 @@ u64 LuauHost::reload_generation(StrView mod_id) const noexcept {
     return it->second.reload_generation;
 }
 
-} // namespace engine::sim
+} // namespace sim

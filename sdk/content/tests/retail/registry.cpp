@@ -7,7 +7,7 @@
 #include <doctest/doctest.h>
 #include <set>
 
-using namespace content::retail;
+using namespace bof3::retail;
 using namespace corpus;
 
 namespace {
@@ -40,7 +40,7 @@ void relocated_entries() {
 
 void synthetic() {
     relocated_entries();
-    auto all = content::localization::formats();
+    auto all = bof3::l10n::formats();
     std::set<std::string_view> ids;
     for (const auto& format : all) {
         require(ids.insert(format.id).second && !format.family.empty(), "duplicate or unnamed format");

@@ -10,13 +10,13 @@
 namespace bof3 {
 namespace {
 
-using engine::sim::PrototypeRecord;
-using openbof::sdk::modding::Prototype;
-using openbof::sdk::modding::PrototypeBatch;
-using openbof::sdk::modding::PrototypeFieldType;
-using openbof::sdk::modding::PrototypeRegistry;
-using openbof::sdk::modding::ValidationIssue;
-using openbof::sdk::modding::ValidationSeverity;
+using openbof::modding::Prototype;
+using openbof::modding::PrototypeBatch;
+using openbof::modding::PrototypeFieldType;
+using openbof::modding::PrototypeRegistry;
+using openbof::modding::ValidationIssue;
+using openbof::modding::ValidationSeverity;
+using sim::PrototypeRecord;
 
 constexpr StrView kMasterCategory = "master";
 constexpr StrView kDragonGeneCategory = "dragon_gene";
@@ -370,7 +370,7 @@ void register_campaign_catalog_schemas(PrototypeRegistry& prototypes) {
                                 false});
 }
 
-std::expected<void, CampaignCatalogIssues> seed_campaign_catalog(const engine::sim::PrototypeDb& existing,
+std::expected<void, CampaignCatalogIssues> seed_campaign_catalog(const sim::PrototypeDb& existing,
                                                                  PrototypeRegistry& prototypes) {
     PrototypeBatch batch;
     for (const StrView category : kCampaignCategories) {
@@ -385,9 +385,9 @@ std::expected<void, CampaignCatalogIssues> seed_campaign_catalog(const engine::s
     return {};
 }
 
-usize merge_campaign_catalog(const PrototypeRegistry& prototypes, engine::sim::PrototypeDb& catalog) {
-    engine::sim::PrototypeDb staged;
-    openbof::sdk::modding::export_to_luau_db(prototypes, staged);
+usize merge_campaign_catalog(const PrototypeRegistry& prototypes, sim::PrototypeDb& catalog) {
+    sim::PrototypeDb staged;
+    openbof::modding::export_to_luau_db(prototypes, staged);
     usize merged{};
     for (const StrView category : kCampaignCategories) {
         for (const Str& id : staged.ids(category)) {
@@ -403,7 +403,7 @@ usize merge_campaign_catalog(const PrototypeRegistry& prototypes, engine::sim::P
     return merged;
 }
 
-std::expected<CampaignCatalog, CampaignCatalogIssues> import_campaign_catalog(const engine::sim::PrototypeDb& catalog) {
+std::expected<CampaignCatalog, CampaignCatalogIssues> import_campaign_catalog(const sim::PrototypeDb& catalog) {
     CampaignCatalog result;
     std::vector<ValidationIssue> issues;
     for (const Str& id : catalog.ids(kMasterCategory)) {
@@ -423,8 +423,8 @@ std::expected<CampaignCatalog, CampaignCatalogIssues> import_campaign_catalog(co
 }
 
 std::expected<CampaignCatalog, CampaignCatalogIssues> import_campaign_catalog(const PrototypeRegistry& prototypes) {
-    engine::sim::PrototypeDb staged;
-    openbof::sdk::modding::export_to_luau_db(prototypes, staged);
+    sim::PrototypeDb staged;
+    openbof::modding::export_to_luau_db(prototypes, staged);
     return import_campaign_catalog(staged);
 }
 

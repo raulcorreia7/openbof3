@@ -2,10 +2,10 @@
 
 #include <algorithm>
 
-namespace engine::sim {
+namespace sim {
 
 GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* assets, core::StringInterner* interner,
-                   core::RngHub* rng)
+                   core::RNGHub* rng)
     : world_(world), rng_(rng) {
     core::StringInterner* effective_interner = interner != nullptr ? interner : &core::global_interner();
 
@@ -102,4 +102,4 @@ void GameHost::render_extract(f64 alpha) {
     }
 }
 
-} // namespace engine::sim
+} // namespace sim

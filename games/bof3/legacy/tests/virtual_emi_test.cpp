@@ -1,7 +1,7 @@
 #include <bof3/legacy/virtual_emi.hpp>
 #include <bof3/types.hpp>
 #include <content/retail/emi.hpp>
-#include <foundation/io/vfs.hpp>
+#include <engine/base/io/vfs.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -20,16 +20,16 @@
 namespace {
 
 using namespace bof3::legacy;
-using content::retail::EmiArchive;
-using content::retail::EmiEntry;
-using foundation::io::byte_source;
-using foundation::io::dir_entry;
-using foundation::io::entry_info;
-using foundation::io::make_memory_mount;
-using foundation::io::mount;
-using foundation::io::named_bytes;
-using foundation::io::vfs;
-using foundation::io::vfs_error;
+using bof3::retail::EmiArchive;
+using bof3::retail::EmiEntry;
+using io::byte_source;
+using io::dir_entry;
+using io::entry_info;
+using io::make_memory_mount;
+using io::mount;
+using io::named_bytes;
+using io::vfs;
+using io::vfs_error;
 
 std::vector<std::byte> to_bytes(std::string_view text) {
     std::vector<std::byte> out(text.size());
@@ -50,10 +50,10 @@ EmiArchive make_archive() {
     archive.version = 0x76543210;
     archive.magic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'}, std::byte{'H'},
                      std::byte{'_'}, std::byte{'T'}, std::byte{'B'}, std::byte{'L'}};
-    archive.header_padding.assign(content::retail::emi_sector_size - content::retail::emi_header_size -
-                                      3 * content::retail::emi_toc_entry_size,
+    archive.header_padding.assign(bof3::retail::emi_sector_size - bof3::retail::emi_header_size -
+                                      3 * bof3::retail::emi_toc_entry_size,
                                   std::byte{0xd7});
-    archive.trailing_padding.assign(content::retail::emi_sector_size, std::byte{0xa5});
+    archive.trailing_padding.assign(bof3::retail::emi_sector_size, std::byte{0xa5});
 
     EmiEntry table;
     table.ram_ptr = 0x80100100;
@@ -61,7 +61,7 @@ EmiArchive make_archive() {
     table.file_type = 2;
     table.table_unknown = 0xa100;
     table.payload = to_bytes("table");
-    table.padding.assign(content::retail::emi_sector_size - table.payload.size(), std::byte{0x31});
+    table.padding.assign(bof3::retail::emi_sector_size - table.payload.size(), std::byte{0x31});
 
     EmiEntry code;
     code.ram_ptr = 0x80100200;
@@ -70,7 +70,7 @@ EmiArchive make_archive() {
     code.table_unknown = 0xa101;
     code.payload = {std::byte{0x27}, std::byte{0xbd}, std::byte{0xff}, std::byte{0xe8},
                     std::byte{0xaf}, std::byte{0xbf}, std::byte{0x00}, std::byte{0x1c}};
-    code.padding.assign(content::retail::emi_sector_size - code.payload.size(), std::byte{0x32});
+    code.padding.assign(bof3::retail::emi_sector_size - code.payload.size(), std::byte{0x32});
 
     EmiEntry data;
     data.ram_ptr = 0x80100300;
@@ -78,10 +78,10 @@ EmiArchive make_archive() {
     data.file_type = 0;
     data.table_unknown = 0xa102;
     data.payload = to_bytes("data");
-    data.padding.assign(content::retail::emi_sector_size - data.payload.size(), std::byte{0x33});
+    data.padding.assign(bof3::retail::emi_sector_size - data.payload.size(), std::byte{0x33});
 
     archive.entries = {std::move(table), std::move(code), std::move(data)};
-    return content::retail::parse_emi(content::retail::encode_emi(archive));
+    return bof3::retail::parse_emi(bof3::retail::encode_emi(archive));
 }
 
 std::shared_ptr<const mount> memory_mount(std::vector<named_bytes> files) {
@@ -160,8 +160,8 @@ class declared_size_source final : public byte_source {
 public:
     explicit declared_size_source(u64 size) : size_(size) {}
     u64 size() const noexcept override { return size_; }
-    std::expected<usize, foundation::io::read_error> read_at(u64, std::span<std::byte>) const override {
-        return std::unexpected(foundation::io::read_error::source_failed);
+    std::expected<usize, io::read_error> read_at(u64, std::span<std::byte>) const override {
+        return std::unexpected(io::read_error::source_failed);
     }
 
 private:
@@ -198,9 +198,9 @@ class tracked_size_source final : public byte_source {
 public:
     tracked_size_source(u64 size, std::shared_ptr<usize> reads) : size_(size), reads_(std::move(reads)) {}
     u64 size() const noexcept override { return size_; }
-    std::expected<usize, foundation::io::read_error> read_at(u64, std::span<std::byte>) const override {
+    std::expected<usize, io::read_error> read_at(u64, std::span<std::byte>) const override {
         ++*reads_;
-        return std::unexpected(foundation::io::read_error::source_failed);
+        return std::unexpected(io::read_error::source_failed);
     }
 
 private:
@@ -251,7 +251,7 @@ TEST_CASE("virtual_emi: missing overlay directory leaves archive unchanged") {
 TEST_CASE("virtual_emi: sparse same-size overlay updates only the targeted slot") {
     const auto original = make_archive();
     auto archive = make_archive();
-    const auto original_bytes = content::retail::encode_emi(original);
+    const auto original_bytes = bof3::retail::encode_emi(original);
 
     const auto files = make_vfs({{"EMI/BIN/AREA001.EMI/0.BIN", to_bytes("new!!")}});
     const auto result = resolve_virtual_emi(archive, files, "BIN\\Area001.emi", classify_by_type());
@@ -273,12 +273,12 @@ TEST_CASE("virtual_emi: sparse same-size overlay updates only the targeted slot"
     CHECK(result->version == original.version);
     CHECK(result->magic == original.magic);
 
-    const auto result_bytes = content::retail::encode_emi(*result);
+    const auto result_bytes = bof3::retail::encode_emi(*result);
     const auto payload_at = static_cast<usize>(original.entries[0].offset);
     for (usize i = 0; i < original_bytes.size(); ++i) {
         const bool is_target_payload = i >= payload_at && i < payload_at + expected_payload.size();
         const bool is_target_first_word =
-            i >= content::retail::emi_header_size + 8 && i < content::retail::emi_header_size + 12;
+            i >= bof3::retail::emi_header_size + 8 && i < bof3::retail::emi_header_size + 12;
         if (!is_target_payload && !is_target_first_word) {
             REQUIRE(result_bytes[i] == original_bytes[i]);
         }
@@ -291,7 +291,7 @@ TEST_CASE("virtual_emi: sparse same-size overlay updates only the targeted slot"
 TEST_CASE("virtual_emi: resized overlay leaves original code and unknown fields untouched") {
     const auto original = make_archive();
     auto archive = make_archive();
-    std::vector<std::byte> wide(content::retail::emi_sector_size + 2, std::byte{0x44});
+    std::vector<std::byte> wide(bof3::retail::emi_sector_size + 2, std::byte{0x44});
     const auto files =
         make_vfs({{"emi/bin/area001.emi/0.bin", wide}, {"emi/bin/area001.emi/2.bin", to_bytes("resized-data")}});
     const auto result = resolve_virtual_emi(archive, files, kArchivePath, classify_by_type());
@@ -316,9 +316,9 @@ TEST_CASE("virtual_emi: resized overlay leaves original code and unknown fields 
     CHECK(result->header_padding == original.header_padding);
     CHECK(result->trailing_padding == original.trailing_padding);
 
-    const auto reparsed = content::retail::parse_emi(content::retail::encode_emi(*result));
+    const auto reparsed = bof3::retail::parse_emi(bof3::retail::encode_emi(*result));
     CHECK(reparsed.entries[0].payload == wide);
-    CHECK(reparsed.entries[1].offset == 3 * content::retail::emi_sector_size);
+    CHECK(reparsed.entries[1].offset == 3 * bof3::retail::emi_sector_size);
     CHECK(reparsed.entries[1].payload == original.entries[1].payload);
     CHECK(reparsed.entries[1].first_word == original.entries[1].first_word);
     CHECK(reparsed.entries[1].file_type == original.entries[1].file_type);
@@ -334,7 +334,7 @@ TEST_CASE("virtual_emi: overlay for opaque code slot is refused atomically") {
         make_vfs({{"emi/bin/area001.emi/0.bin", to_bytes("valid")}, {"emi/bin/area001.emi/1.bin", to_bytes("code!")}});
     const auto result = resolve_virtual_emi(archive, files, kArchivePath, classify_by_type());
     check_error(result, VirtualEmiErrorCode::not_replaceable);
-    CHECK(content::retail::encode_emi(archive) == content::retail::encode_emi(original));
+    CHECK(bof3::retail::encode_emi(archive) == bof3::retail::encode_emi(original));
     check_archive_equal(archive, original);
 }
 

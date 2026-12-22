@@ -1,11 +1,11 @@
 #include <content/retail/encounters.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/wire.hpp"
 
 #include <algorithm>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -114,4 +114,4 @@ wire::Buffer encode_encounters(const EncounterBlock& block) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

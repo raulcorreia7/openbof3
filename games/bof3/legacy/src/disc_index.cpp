@@ -1,6 +1,6 @@
 #include "disc_index.hpp"
 
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -9,11 +9,11 @@
 
 namespace bof3::legacy::disc {
 
-SectorLayout stream_layout(const foundation::io::byte_source& source) {
+SectorLayout stream_layout(const io::byte_source& source) {
     constexpr std::array<byte, 12> sync = {byte{0},    byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF},
                                            byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0}};
     std::array<byte, 12> header{};
-    if (foundation::io::read_exact(source, 0, header)) {
+    if (io::read_exact(source, 0, header)) {
         if (source.size() % 2352 == 0 && header == sync) return {2352, 24};
         if (source.size() % 2336 == 0 && std::memcmp(header.data(), header.data() + 4, 4) == 0) return {2336, 8};
     }
@@ -40,7 +40,7 @@ struct Index {
     }
 
     [[nodiscard]] bool record(StrView parent, ByteSpan data) {
-        using foundation::base::read_le;
+        using core::read_le;
         if (data.size() < 34) return false;
         const auto size = std::to_integer<usize>(data[32]);
         if (size == 0 || size > data.size() - 33) return false;
@@ -61,7 +61,7 @@ struct Index {
         std::array<byte, sector_bytes> sector{};
         u64 remaining = folder.size;
         for (u64 lba = folder.lba; remaining; ++lba) {
-            if (!foundation::io::read_exact(*image.source, image.layout.offset(lba), sector)) return false;
+            if (!io::read_exact(*image.source, image.layout.offset(lba), sector)) return false;
             const auto used = static_cast<usize>(std::min<u64>(sector.size(), remaining));
             auto data = ByteSpan(sector).first(used);
             while (!data.empty() && data.front() != byte{0}) {

@@ -1,15 +1,15 @@
 #pragma once
 
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include <algorithm>
 #include <span>
 
 namespace bof3::legacy {
 
-using foundation::scalars::byte;
-using foundation::scalars::u8;
-using foundation::scalars::usize;
+using core::byte;
+using core::u8;
+using core::usize;
 
 inline constexpr usize kFieldGridBytes = 5000;
 

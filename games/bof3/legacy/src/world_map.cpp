@@ -1,5 +1,5 @@
 #include <content/retail/addresses.hpp>
-#include <foundation/base/bytes.hpp>
+#include <engine/base/bytes.hpp>
 
 #include "area_sprites.hpp"
 #include "world_map_layout.hpp"
@@ -9,10 +9,10 @@
 
 namespace bof3::legacy {
 namespace {
-using content::retail::usa_addresses;
+using bof3::retail::usa_addresses;
 
 template <class T> T read(ByteSpan bytes, usize at) {
-    auto value = foundation::base::read_le<T>(bytes, at);
+    auto value = core::read_le<T>(bytes, at);
     if (!value) throw std::runtime_error("truncated regional overlay");
     return *value;
 }

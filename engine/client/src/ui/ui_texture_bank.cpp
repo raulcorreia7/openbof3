@@ -4,17 +4,17 @@
 #include <array>
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
-[[nodiscard]] Expected<void, UiTextureError> validate_common(StrView name, u32 width, u32 height, UiUvRect uv,
-                                                             Opt<UiNineSliceBorders> nine_slice) noexcept {
-    if (name.empty()) return std::unexpected(UiTextureError::EmptyName);
-    if (width == 0u || height == 0u) return std::unexpected(UiTextureError::InvalidDimensions);
-    if (!uv.is_valid()) return std::unexpected(UiTextureError::InvalidUvRect);
+[[nodiscard]] Expected<void, UITextureError> validate_common(StrView name, u32 width, u32 height, UIUVRect uv,
+                                                             Opt<UINineSliceBorders> nine_slice) noexcept {
+    if (name.empty()) return std::unexpected(UITextureError::EmptyName);
+    if (width == 0u || height == 0u) return std::unexpected(UITextureError::InvalidDimensions);
+    if (!uv.is_valid()) return std::unexpected(UITextureError::InvalidUvRect);
     if (nine_slice.has_value() && !nine_slice->is_valid_for(width, height)) {
-        return std::unexpected(UiTextureError::InvalidNineSlice);
+        return std::unexpected(UITextureError::InvalidNineSlice);
     }
     return {};
 }
@@ -25,7 +25,7 @@ namespace {
 
 } // namespace
 
-u32 UiTextureBank::allocate_slot_index() {
+u32 UITextureBank::allocate_slot_index() {
     if (!free_list_.empty()) {
         const u32 idx = free_list_.back();
         free_list_.pop_back();
@@ -36,9 +36,9 @@ u32 UiTextureBank::allocate_slot_index() {
     return idx;
 }
 
-Expected<UiTextureHandle, UiTextureError> UiTextureBank::insert_spec(UiSpriteSpec spec) {
-    const StrId key{spec.name};
-    if (name_index_.contains(key)) return std::unexpected(UiTextureError::DuplicateName);
+Expected<UITextureHandle, UITextureError> UITextureBank::insert_spec(UISpriteSpec spec) {
+    const StrID key{spec.name};
+    if (name_index_.contains(key)) return std::unexpected(UITextureError::DuplicateName);
 
     const u32 idx = allocate_slot_index();
     Slot& slot = slots_[idx];
@@ -48,17 +48,17 @@ Expected<UiTextureHandle, UiTextureError> UiTextureBank::insert_spec(UiSpriteSpe
     slot.alive = true;
     name_index_.emplace(key, idx);
     ++live_count_;
-    return UiTextureHandle{.index = idx, .generation = slot.generation};
+    return UITextureHandle{.index = idx, .generation = slot.generation};
 }
 
-Expected<UiTextureHandle, UiTextureError> UiTextureBank::register_rgba(StrView name, u32 width, u32 height,
-                                                                       ByteSpan rgba8, UiUvRect uv,
-                                                                       Opt<UiNineSliceBorders> nine_slice) {
+Expected<UITextureHandle, UITextureError> UITextureBank::register_rgba(StrView name, u32 width, u32 height,
+                                                                       ByteSpan rgba8, UIUVRect uv,
+                                                                       Opt<UINineSliceBorders> nine_slice) {
     if (auto ok = validate_common(name, width, height, uv, nine_slice); !ok) return std::unexpected(ok.error());
     const usize expected_bytes = static_cast<usize>(width) * static_cast<usize>(height) * 4u;
-    if (rgba8.size() != expected_bytes) return std::unexpected(UiTextureError::InvalidPixelBuffer);
+    if (rgba8.size() != expected_bytes) return std::unexpected(UITextureError::InvalidPixelBuffer);
 
-    UiSpriteSpec spec{};
+    UISpriteSpec spec{};
     spec.name = Str{name};
     spec.texture_slot = next_texture_slot_++;
     spec.width = width;
@@ -70,13 +70,13 @@ Expected<UiTextureHandle, UiTextureError> UiTextureBank::register_rgba(StrView n
     return insert_spec(std::move(spec));
 }
 
-Expected<UiTextureHandle, UiTextureError> UiTextureBank::register_slot(StrView name, u32 texture_slot, u32 width,
-                                                                       u32 height, UiUvRect uv,
-                                                                       Opt<UiNineSliceBorders> nine_slice) {
+Expected<UITextureHandle, UITextureError> UITextureBank::register_slot(StrView name, u32 texture_slot, u32 width,
+                                                                       u32 height, UIUVRect uv,
+                                                                       Opt<UINineSliceBorders> nine_slice) {
     if (auto ok = validate_common(name, width, height, uv, nine_slice); !ok) return std::unexpected(ok.error());
     if (texture_slot >= next_texture_slot_) next_texture_slot_ = texture_slot + 1u;
 
-    UiSpriteSpec spec{};
+    UISpriteSpec spec{};
     spec.name = Str{name};
     spec.texture_slot = texture_slot;
     spec.width = width;
@@ -87,13 +87,13 @@ Expected<UiTextureHandle, UiTextureError> UiTextureBank::register_slot(StrView n
     return insert_spec(std::move(spec));
 }
 
-bool UiTextureBank::unregister(UiTextureHandle handle) {
+bool UITextureBank::unregister(UITextureHandle handle) {
     if (!is_alive(handle)) return false;
     Slot& slot = slots_[handle.index];
     name_index_.erase(slot.name_id);
     slot.alive = false;
-    slot.spec = UiSpriteSpec{};
-    slot.name_id = StrId{};
+    slot.spec = UISpriteSpec{};
+    slot.name_id = StrID{};
     ++slot.generation;
     if (slot.generation == 0u) slot.generation = 1u;
     free_list_.push_back(handle.index);
@@ -101,19 +101,19 @@ bool UiTextureBank::unregister(UiTextureHandle handle) {
     return true;
 }
 
-bool UiTextureBank::unregister_by_name(StrView name) {
-    const UiTextureHandle handle = find(name);
+bool UITextureBank::unregister_by_name(StrView name) {
+    const UITextureHandle handle = find(name);
     return handle.is_valid() && unregister(handle);
 }
 
-void UiTextureBank::clear() noexcept {
+void UITextureBank::clear() noexcept {
     name_index_.clear();
     free_list_.clear();
     for (u32 i = 0u; i < static_cast<u32>(slots_.size()); ++i) {
         Slot& slot = slots_[i];
         slot.alive = false;
-        slot.spec = UiSpriteSpec{};
-        slot.name_id = StrId{};
+        slot.spec = UISpriteSpec{};
+        slot.name_id = StrID{};
         ++slot.generation;
         if (slot.generation == 0u) slot.generation = 1u;
         free_list_.push_back(i);
@@ -121,30 +121,30 @@ void UiTextureBank::clear() noexcept {
     live_count_ = 0u;
 }
 
-bool UiTextureBank::is_alive(UiTextureHandle handle) const noexcept {
+bool UITextureBank::is_alive(UITextureHandle handle) const noexcept {
     if (!handle.is_valid() || handle.index >= slots_.size()) return false;
     const Slot& slot = slots_[handle.index];
     return slot.alive && slot.generation == handle.generation;
 }
 
-UiTextureHandle UiTextureBank::find(StrView name) const noexcept {
+UITextureHandle UITextureBank::find(StrView name) const noexcept {
     if (name.empty()) return {};
-    const auto it = name_index_.find(StrId{name});
+    const auto it = name_index_.find(StrID{name});
     if (it == name_index_.end()) return {};
     const u32 idx = it->second;
     if (idx >= slots_.size() || !slots_[idx].alive) return {};
-    return UiTextureHandle{.index = idx, .generation = slots_[idx].generation};
+    return UITextureHandle{.index = idx, .generation = slots_[idx].generation};
 }
 
-const UiSpriteSpec* UiTextureBank::get(UiTextureHandle handle) const noexcept {
+const UISpriteSpec* UITextureBank::get(UITextureHandle handle) const noexcept {
     return is_alive(handle) ? &slots_[handle.index].spec : nullptr;
 }
 
-const UiSpriteSpec* UiTextureBank::get_by_name(StrView name) const noexcept {
+const UISpriteSpec* UITextureBank::get_by_name(StrView name) const noexcept {
     return get(find(name));
 }
 
-usize emit_nine_slice_grid(ArenaUiDrawList& draw_list, const UiSpriteSpec& sprite, const std::array<f32, 4>& xs,
+usize emit_nine_slice_grid(ArenaUIDrawList& draw_list, const UISpriteSpec& sprite, const std::array<f32, 4>& xs,
                            const std::array<f32, 4>& ys, const std::array<f32, 4>& us, const std::array<f32, 4>& vs,
                            Vec4 tint, u32 layer) noexcept {
     usize emitted = 0u;
@@ -154,8 +154,8 @@ usize emit_nine_slice_grid(ArenaUiDrawList& draw_list, const UiSpriteSpec& sprit
         for (usize c = 0u; c < 3u; ++c) {
             const f32 qw = xs[c + 1u] - xs[c];
             if (qw <= 0.0f) continue;
-            const UiDrawQuad quad{
-                .rect = UiRect{xs[c], ys[r], qw, qh},
+            const UIDrawQuad quad{
+                .rect = UIRect{xs[c], ys[r], qw, qh},
                 .rgba = tint,
                 .layer = layer,
                 .texture_slot = sprite.texture_slot,
@@ -169,11 +169,11 @@ usize emit_nine_slice_grid(ArenaUiDrawList& draw_list, const UiSpriteSpec& sprit
     return emitted;
 }
 
-usize emit_sprite_quads(ArenaUiDrawList& draw_list, const UiSpriteSpec& sprite, UiRect dest, Vec4 tint,
+usize emit_sprite_quads(ArenaUIDrawList& draw_list, const UISpriteSpec& sprite, UIRect dest, Vec4 tint,
                         u32 layer) noexcept {
     if (dest.w <= 0.0f || dest.h <= 0.0f || sprite.width == 0u || sprite.height == 0u) return 0u;
     if (!sprite.has_nine_slice) {
-        const UiDrawQuad quad{
+        const UIDrawQuad quad{
             .rect = dest,
             .rgba = tint,
             .layer = layer,
@@ -218,4 +218,4 @@ usize emit_sprite_quads(ArenaUiDrawList& draw_list, const UiSpriteSpec& sprite, 
     return emit_nine_slice_grid(draw_list, sprite, xs, ys, us, vs, tint, layer);
 }
 
-} // namespace engine::client
+} // namespace client

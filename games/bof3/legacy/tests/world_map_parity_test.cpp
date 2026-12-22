@@ -7,7 +7,7 @@
 
 namespace bof3 {
 namespace {
-using namespace engine::sim;
+using namespace sim;
 
 TEST_CASE("Regional overlays connect world map captions, guides and destinations") {
     const char* source = std::getenv("BOF3_DISC");

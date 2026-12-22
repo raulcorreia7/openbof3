@@ -1,9 +1,9 @@
 #pragma once
 
 #include <bof3/legacy/retail_adapter.hpp>
+#include <engine/base/io/source.hpp>
+#include <engine/base/platform/files.hpp>
 #include <engine/sim/host_bridge.hpp>
-#include <foundation/host/files.hpp>
-#include <foundation/io/source.hpp>
 
 #include "disc_index.hpp"
 
@@ -28,14 +28,13 @@ template <class Read, class Visit> void read_sectors(u64 lba, u64 stride, u64 co
 template <class Visit> void sectors(const DiscSource& source, const DiscFileEntry& file, Visit visit) {
     const auto count = file.size / disc::sector_bytes;
     if (const auto path = source.host_path(file.path)) {
-        const auto input = foundation::host::open_file_source(*path);
+        const auto input = platform::open_file_source(*path);
         if (input) {
             const auto layout = disc::stream_layout(**input);
             if (layout.has_xa()) {
                 read_sectors(
                     0, layout.stride, std::min<u64>(count, (*input)->size() / layout.stride),
-                    [&](u64 offset, MutByteSpan out) { return foundation::io::read_exact(**input, offset, out); },
-                    visit);
+                    [&](u64 offset, MutByteSpan out) { return io::read_exact(**input, offset, out); }, visit);
                 return;
             }
         }
@@ -77,7 +76,7 @@ struct Track {
 
 Str opening_movie(const DiscSource& disc);
 void index_streams(const DiscSource& disc, std::vector<Track>& tracks);
-engine::audio::AudioClip decode_stream(const DiscSource& disc, const Track& track,
-                                       std::vector<engine::sim::RenderImage>& frames, f32& fps);
+audio::AudioClip decode_stream(const DiscSource& disc, const Track& track, std::vector<sim::RenderImage>& frames,
+                               f32& fps);
 
 } // namespace bof3::legacy

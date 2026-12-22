@@ -1,11 +1,11 @@
+#include <engine/base/profile.hpp>
 #include <engine/client/frame_graph.hpp>
-#include <engine/core/profile.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <queue>
 
-namespace engine::client {
+namespace client {
 
 namespace {
 
@@ -312,4 +312,4 @@ void build_hd2d_pipeline(FrameGraph& fg, const Hd2dSceneSubmission& scene) {
     });
 }
 
-} // namespace engine::client
+} // namespace client

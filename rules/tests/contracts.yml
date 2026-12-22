@@ -11,13 +11,13 @@ invalid:
 ---
 id: no-simulation-upward-references
 valid:
-  - 'engine::core::Str name;'
-  - 'namespace files = foundation::io;'
+  - 'core::Str name;'
+  - 'namespace files = io;'
 invalid:
-  - 'engine::client::Device *device;'
-  - 'namespace platform = foundation::host;'
-  - 'namespace engine::rhi { struct Device; }'
-  - 'using engine::slang::ShaderCache;'
+  - 'client::Device *device;'
+  - 'namespace host = platform;'
+  - 'namespace rhi { struct Device; }'
+  - 'using slang::ShaderCache;'
 ---
 id: no-direct-file-process-calls
 valid:

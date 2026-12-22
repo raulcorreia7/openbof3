@@ -4,7 +4,7 @@
 #include <limits>
 #include <string_view>
 
-namespace engine::client::detail {
+namespace client::detail {
 
 bool Texture::resize(Device& device, UVec2 extent, bool target) {
     if (handle && size == extent) return true;
@@ -41,4 +41,4 @@ bool Texture::upload(Device& device, const sim::RenderImage& image) {
     return true;
 }
 
-} // namespace engine::client::detail
+} // namespace client::detail

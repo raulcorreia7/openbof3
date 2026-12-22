@@ -1,5 +1,5 @@
 #include <content/retail/sprite.hpp>
-#include <foundation/base/scalars.hpp>
+#include <engine/base/scalars.hpp>
 
 #include "../wire/wire.hpp"
 
@@ -8,7 +8,7 @@
 #include <limits>
 #include <utility>
 
-namespace content::retail {
+namespace bof3::retail {
 namespace {
 
 using namespace wire;
@@ -223,4 +223,4 @@ wire::Buffer encode_sprite(const SpriteData& sprite) {
     return out;
 }
 
-} // namespace content::retail
+} // namespace bof3::retail

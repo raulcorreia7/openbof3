@@ -2,7 +2,7 @@
 
 #include <content/retail/emi.hpp>
 #include <content/retail/mounted.hpp>
-#include <foundation/host/directory_mount.hpp>
+#include <engine/base/platform/directory_mount.hpp>
 
 #include <cstdlib>
 #include <stdexcept>
@@ -10,7 +10,7 @@
 
 namespace corpus {
 
-using foundation::scalars::usize;
+using core::usize;
 
 inline void require(bool condition, const char* message) {
     if (!condition) throw std::runtime_error(message);
@@ -26,18 +26,18 @@ template <class Operation> void reject(Operation operation) {
 }
 
 struct Disc {
-    foundation::io::vfs files;
+    io::vfs files;
     std::string prefix;
 
     explicit Disc(const char* root) {
-        auto mount = foundation::host::make_directory_mount(root);
+        auto mount = platform::make_directory_mount(root);
         require(mount.has_value(), "cannot mount BOF3_DISC_DIR");
         files.add(*mount);
         if (files.list("bin")) prefix = "bin/";
     }
 
     std::vector<std::byte> read(const std::string& path) const {
-        auto bytes = content::retail::read_asset(files, prefix + path, 64 * 1024 * 1024);
+        auto bytes = bof3::retail::read_asset(files, prefix + path, 64 * 1024 * 1024);
         if (!bytes) throw std::runtime_error("cannot read " + path);
         return std::move(*bytes);
     }
@@ -63,7 +63,7 @@ template <class Visit> void visit_archives(const Disc& bin, Visit visit) {
     for (const auto& path : paths) {
         auto bytes = bin.read(path);
         try {
-            auto archive = content::retail::parse_emi(bytes);
+            auto archive = bof3::retail::parse_emi(bytes);
             count += archive.entries.size();
             visit(bytes, archive);
         } catch (const std::exception& e) {
@@ -74,8 +74,8 @@ template <class Visit> void visit_archives(const Disc& bin, Visit visit) {
 }
 
 template <class Check> void archives(const Disc& bin, Check check) {
-    visit_archives(bin, [&](const auto& bytes, content::retail::EmiArchive& archive) {
-        if (check(archive)) require(content::retail::encode_emi(archive) == bytes, "archive bytes changed");
+    visit_archives(bin, [&](const auto& bytes, bof3::retail::EmiArchive& archive) {
+        if (check(archive)) require(bof3::retail::encode_emi(archive) == bytes, "archive bytes changed");
     });
 }
 

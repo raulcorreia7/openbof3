@@ -1,6 +1,6 @@
-#include <engine/core/profile.hpp>
+#include <engine/base/hash.hpp>
+#include <engine/base/profile.hpp>
 #include <engine/sim/physics.hpp>
-#include <foundation/base/hash.hpp>
 
 #include <algorithm>
 #include <ankerl/unordered_dense.h>
@@ -20,7 +20,7 @@
   #endif
 #endif
 
-namespace engine::physics {
+namespace physics {
 
 namespace {
 
@@ -30,7 +30,7 @@ constexpr f32 kMinNormalLen = 1e-6f;
 constexpr f32 kMinPenetrationDistSq = 1e-8f;
 
 void fnv_mix_bytes(u64& h, const void* ptr, usize len) noexcept {
-    h = foundation::base::fnv1a64_update(h, std::span<const u8>{static_cast<const u8*>(ptr), len});
+    h = core::fnv1a64_update(h, std::span<const u8>{static_cast<const u8*>(ptr), len});
 }
 
 [[nodiscard]] bool capsule_overlaps_aabb(const CharacterBody& ch, const Vec3& pos, const Aabb& box) noexcept {
@@ -555,7 +555,7 @@ void PhysicsWorld::restore(const PhysicsSnapshot& snap) {
 }
 
 u64 PhysicsWorld::state_hash() const noexcept {
-    u64 h = foundation::base::fnv1a64_offset_basis;
+    u64 h = core::fnv1a64_offset_basis;
     fnv_mix_bytes(h, &tick_index_, sizeof(tick_index_));
     for (const CharacterBody& ch : characters_) {
         fnv_mix_bytes(h, &ch.id, sizeof(ch.id));
@@ -567,4 +567,4 @@ u64 PhysicsWorld::state_hash() const noexcept {
     return h;
 }
 
-} // namespace engine::physics
+} // namespace physics

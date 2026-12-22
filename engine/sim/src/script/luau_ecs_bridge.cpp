@@ -1,14 +1,14 @@
 #include "luau_values.hpp"
 
-namespace engine::sim {
+namespace sim {
 namespace {
 
 void push_entity(lua_State* state, entt::entity entity) {
     lua_pushnumber(state, static_cast<f64>(entt::to_integral(entity)));
 }
 
-StrId optional_slot(lua_State* state, int index) {
-    return lua_isnoneornil(state, index) ? StrId{} : StrId{checked_name(state, index)};
+StrID optional_slot(lua_State* state, int index) {
+    return lua_isnoneornil(state, index) ? StrID{} : StrID{checked_name(state, index)};
 }
 
 int ecs_create(lua_State* L) {
@@ -71,7 +71,7 @@ int ecs_set_relation(lua_State* L) {
     const entt::entity tgt = check_entity(L, 3);
     const auto slot = optional_slot(L, 4);
     if (!host->valid(src) || !host->valid(tgt)) luaL_error(L, "Invalid relation endpoint");
-    host->relations().set_exclusive(src, StrId{rel}, tgt, slot);
+    host->relations().set_exclusive(src, StrID{rel}, tgt, slot);
     return 0;
 }
 
@@ -80,7 +80,7 @@ int ecs_get_relation(lua_State* L) {
     const entt::entity src = check_entity(L, 1);
     const StrView rel = checked_name(L, 2);
     const auto slot = optional_slot(L, 3);
-    const entt::entity tgt = host->relations().get_exclusive(src, StrId{rel}, slot);
+    const entt::entity tgt = host->relations().get_exclusive(src, StrID{rel}, slot);
     if (tgt == entt::null) {
         lua_pushnil(L);
     } else {
@@ -95,7 +95,7 @@ int ecs_add_multi_relation(lua_State* L) {
     const StrView rel = checked_name(L, 2);
     const entt::entity tgt = check_entity(L, 3);
     if (!host->valid(src) || !host->valid(tgt)) luaL_error(L, "Invalid relation endpoint");
-    host->relations().add_multi(src, StrId{rel}, tgt);
+    host->relations().add_multi(src, StrID{rel}, tgt);
     return 0;
 }
 
@@ -103,7 +103,7 @@ int ecs_query_relations(lua_State* L) {
     auto* host = get_host(L);
     const entt::entity src = check_entity(L, 1);
     const StrView rel = checked_name(L, 2);
-    const auto targets = host->relations().get_multi(src, StrId{rel});
+    const auto targets = host->relations().get_multi(src, StrID{rel});
     lua_createtable(L, static_cast<int>(targets.size()), 0);
     for (usize i = 0; i < targets.size(); ++i) {
         push_entity(L, targets[i]);
@@ -132,4 +132,4 @@ void register_luau_ecs_bridge(lua_State* L, LuauHost::Impl* host) {
                    });
 }
 
-} // namespace engine::sim
+} // namespace sim

@@ -4,14 +4,14 @@
 
 #include <utility>
 
-namespace engine::client {
+namespace client {
 
-using namespace engine::types;
+using namespace core;
+using core::MenuCommitEvent;
 using detail::kNoOption;
-using engine::core::MenuCommitEvent;
-using engine::sim::LuauOptionKind;
-using engine::sim::ModOptionRow;
-using engine::sim::ModOptions;
+using sim::LuauOptionKind;
+using sim::ModOptionRow;
+using sim::ModOptions;
 
 ModMenuResult ModMenuController::move_vertical(const ModOptions& options, i32 delta) {
     ModMenuResult out;
@@ -181,4 +181,4 @@ ModMenuResult ModMenuController::back(const ModOptions& options) {
     return out;
 }
 
-} // namespace engine::client
+} // namespace client
