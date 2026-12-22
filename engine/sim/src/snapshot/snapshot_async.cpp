@@ -54,10 +54,9 @@ void AsyncSnapshotSaver::submit(WorldSnapshotBinary raw_snapshot, CompletionCall
         ++impl_->in_flight;
     }
 
-    auto task_ptr = std::make_shared<decltype(run_work)>(std::move(run_work));
     Impl* impl = impl_.get();
-    impl->jobs.submit_async([impl, task_ptr = std::move(task_ptr)](u32) {
-        (*task_ptr)();
+    impl->jobs.submit_async([impl, work = std::move(run_work)](u32) mutable {
+        work();
         std::scoped_lock lock(impl->mtx);
         --impl->in_flight;
         impl->cv.notify_all();

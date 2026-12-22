@@ -191,8 +191,9 @@ void main() { THIS_IS_NOT_VALID_GLSL
 )";
 
     write_text_file(frag_path, kValidFrag);
+    JobSystem jobs{2u};
     Renderer renderer;
-    REQUIRE(renderer.open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str()));
+    REQUIRE(renderer.open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str(), &jobs));
 
     RenderFrameOutput frame;
     RenderQuad2D q{};

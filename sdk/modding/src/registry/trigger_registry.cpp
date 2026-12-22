@@ -1,7 +1,7 @@
+#include <engine/core/types.hpp>
 #include <openbof/modding/trigger_registry.hpp>
 
 #include <algorithm>
-#include <cmath>
 #include <exception>
 #include <utility>
 
@@ -22,7 +22,7 @@ namespace {
     const auto na = extract_numeric(a);
     const auto nb = extract_numeric(b);
     if (na && nb) {
-        return std::abs(*na - *nb) <= 1e-9;
+        return engine::nearly_equal(*na, *nb);
     }
     return false;
 }

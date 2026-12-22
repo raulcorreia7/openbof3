@@ -9,7 +9,11 @@ namespace engine::core {
 
 namespace {
 
-constexpr u64 kNonZeroFallbackLane = 0x9E3779B97F4A7C15ULL;
+constexpr u64 kNonZeroFallbackLane = detail::kSplitMixIncrement;
+constexpr u64 kDomainMixSalt = 0xA0761D6478BD642FULL;
+constexpr u64 kLow32Mask = 0xFFFF'FFFFULL;
+constexpr f64 kF64UnitScale = 1.0 / 9007199254740992.0; // 2^-53
+constexpr f32 kF32UnitScale = 1.0f / 16777216.0f;       // 2^-24
 
 [[nodiscard]] constexpr bool is_all_zero(const Xoshiro256PlusPlus::State& s) noexcept {
     return (s[0] | s[1] | s[2] | s[3]) == 0;
@@ -65,11 +69,11 @@ u32 Xoshiro256PlusPlus::next_u32() noexcept {
 }
 
 f64 Xoshiro256PlusPlus::next_f64() noexcept {
-    return static_cast<f64>(next_u64() >> 11u) * (1.0 / 9007199254740992.0);
+    return static_cast<f64>(next_u64() >> 11u) * kF64UnitScale;
 }
 
 f32 Xoshiro256PlusPlus::next_f32() noexcept {
-    return static_cast<f32>(next_u64() >> 40u) * (1.0f / 16777216.0f);
+    return static_cast<f32>(next_u64() >> 40u) * kF32UnitScale;
 }
 
 u64 Xoshiro256PlusPlus::range(u64 min_inclusive, u64 max_inclusive) noexcept {
@@ -133,12 +137,12 @@ void Xoshiro256PlusPlus::long_jump() noexcept {
 }
 
 Xoshiro256PlusPlus Xoshiro256PlusPlus::split_stream(u64 domain_id) const noexcept {
-    const u64 domain_mix = SplitMix64{domain_id ^ 0xA0761D6478BD642FULL}.next_u64();
+    const u64 domain_mix = SplitMix64{domain_id ^ kDomainMixSalt}.next_u64();
     SplitMix64 sm{s_[0] ^ domain_mix};
     State child{};
-    child[0] = sm.next_u64() ^ SplitMix64 { s_[1] ^ (domain_id + 0x9E3779B97F4A7C15ULL) }.next_u64();
-    child[1] = sm.next_u64() ^ SplitMix64 { s_[2] ^ (domain_id + 0xBF58476D1CE4E5B9ULL) }.next_u64();
-    child[2] = sm.next_u64() ^ SplitMix64 { s_[3] ^ (domain_id + 0x94D049BB133111EBULL) }.next_u64();
+    child[0] = sm.next_u64() ^ SplitMix64 { s_[1] ^ (domain_id + detail::kSplitMixIncrement) }.next_u64();
+    child[1] = sm.next_u64() ^ SplitMix64 { s_[2] ^ (domain_id + detail::kSplitMixMul1) }.next_u64();
+    child[2] = sm.next_u64() ^ SplitMix64 { s_[3] ^ (domain_id + detail::kSplitMixMul2) }.next_u64();
     child[3] = sm.next_u64() ^ SplitMix64 { (s_[0] ^ s_[2]) + domain_mix }.next_u64();
     return Xoshiro256PlusPlus{child};
 }
@@ -182,7 +186,7 @@ Opt<Xoshiro256PlusPlus> Xoshiro256PlusPlus::from_bytes(ByteSpan bytes) noexcept 
 // --- Philox4x32_10 ---
 
 Philox4x32_10::Philox4x32_10(u64 key) noexcept
-    : key_{static_cast<u32>(key & 0xFFFF'FFFFULL), static_cast<u32>(key >> 32u)} {}
+    : key_{static_cast<u32>(key & kLow32Mask), static_cast<u32>(key >> 32u)} {}
 
 Philox4x32_10::Philox4x32_10(Key key, Counter counter) noexcept : key_(key), counter_(counter) {}
 
@@ -209,9 +213,9 @@ Philox4x32_10::Block Philox4x32_10::eval(Counter ctr, Key key) noexcept {
 }
 
 void Philox4x32_10::seek(u64 counter_lo, u64 counter_hi) noexcept {
-    counter_[0] = static_cast<u32>(counter_lo & 0xFFFF'FFFFULL);
+    counter_[0] = static_cast<u32>(counter_lo & kLow32Mask);
     counter_[1] = static_cast<u32>(counter_lo >> 32u);
-    counter_[2] = static_cast<u32>(counter_hi & 0xFFFF'FFFFULL);
+    counter_[2] = static_cast<u32>(counter_hi & kLow32Mask);
     counter_[3] = static_cast<u32>(counter_hi >> 32u);
     word_index_ = 4;
 }
@@ -251,11 +255,11 @@ ChaCha8::ChaCha8(u64 seed) noexcept {
     SplitMix64 sm{seed};
     for (usize i = 0; i < 4; ++i) {
         const u64 w = sm.next_u64();
-        key_[i * 2] = static_cast<u32>(w & 0xFFFF'FFFFULL);
+        key_[i * 2] = static_cast<u32>(w & kLow32Mask);
         key_[i * 2 + 1] = static_cast<u32>(w >> 32u);
     }
     const u64 n = sm.next_u64();
-    nonce_[0] = static_cast<u32>(n & 0xFFFF'FFFFULL);
+    nonce_[0] = static_cast<u32>(n & kLow32Mask);
     nonce_[1] = static_cast<u32>(n >> 32u);
     counter_ = 0;
     word_index_ = 16;
@@ -285,7 +289,7 @@ void ChaCha8::generate_block() noexcept {
         key_[5],
         key_[6],
         key_[7],
-        static_cast<u32>(counter_ & 0xFFFF'FFFFULL),
+        static_cast<u32>(counter_ & kLow32Mask),
         static_cast<u32>(counter_ >> 32u),
         nonce_[0],
         nonce_[1],
@@ -326,7 +330,7 @@ u64 ChaCha8::next_u64() noexcept {
 }
 
 f64 ChaCha8::next_f64() noexcept {
-    return static_cast<f64>(next_u64() >> 11u) * (1.0 / 9007199254740992.0);
+    return static_cast<f64>(next_u64() >> 11u) * kF64UnitScale;
 }
 
 ChaCha8::State ChaCha8::save_state() const noexcept {
@@ -354,7 +358,7 @@ RngHub::RngHub(u64 master_seed) : master_seed_(master_seed) {
 }
 
 u64 RngHub::derive_stream_seed(u64 master_seed, StrId id) noexcept {
-    SplitMix64 sm{master_seed ^ (id.hash * 0x9E3779B97F4A7C15ULL)};
+    SplitMix64 sm{master_seed ^ (id.hash * detail::kSplitMixIncrement)};
     const u64 mixed = sm.next_u64() ^ id.hash;
     SplitMix64 sm2{mixed};
     return sm2.next_u64();

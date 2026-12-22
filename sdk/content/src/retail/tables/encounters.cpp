@@ -9,7 +9,10 @@ namespace content::retail {
 namespace {
 
 using namespace wire;
-constexpr usize block_size = 8 * 9 + 8 * 0x88;
+constexpr usize kEnemyRecordSize = 0x88u;
+constexpr usize kEnemyActionsOffset = 0x34u;
+constexpr usize kEnemyActionStride = 16u;
+constexpr usize block_size = 8 * 9 + 8 * kEnemyRecordSize;
 
 void validate(const EncounterBlock& block) {
     for (const auto& encounter : block.encounters)
@@ -31,7 +34,7 @@ Enemy enemy(Bytes bytes) {
     auto item = [&](u32 i) { return EnemyItem{at(i), at(i + 1), at(i + 2), at(i + 3)}; };
     std::array<EnemyAction, 4> actions;
     for (u32 i = 0; i < actions.size(); ++i) {
-        auto start = 0x34 + 16 * i;
+        auto start = kEnemyActionsOffset + kEnemyActionStride * i;
         actions[i] = {at(start), field<7>(bytes, start + 1), field<8>(bytes, start + 8)};
     }
     return {field<8>(bytes, 0),
@@ -92,7 +95,7 @@ EncounterBlock parse_encounters(wire::Bytes bytes) {
     std::array<Enemy, 8> enemies;
     for (u32 i = 0; i < 8; ++i) {
         encounters[i] = {field<8>(bytes, i * 9), std::to_integer<u8>(bytes[i * 9 + 8])};
-        enemies[i] = enemy(bytes.subspan(72 + i * 0x88, 0x88));
+        enemies[i] = enemy(bytes.subspan(72 + i * kEnemyRecordSize, kEnemyRecordSize));
     }
     EncounterBlock block{encounters, enemies, {bytes.begin() + block_size, bytes.end()}};
     validate(block);

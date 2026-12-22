@@ -7,6 +7,10 @@
 
 #include <memory>
 
+namespace engine::core {
+class JobSystem;
+}
+
 namespace engine::sim {
 struct RenderFrameOutput;
 }
@@ -24,8 +28,8 @@ public:
 
     // A null window selects offscreen rendering and enables PNG readback.
     [[nodiscard]] bool open(void* window, cstr font_path = nullptr,
-                            PresentationFilter filter = PresentationFilter::Nearest,
-                            cstr shader_override_dir = nullptr);
+                            PresentationFilter filter = PresentationFilter::Nearest, cstr shader_override_dir = nullptr,
+                            core::JobSystem* jobs = nullptr);
     [[nodiscard]] bool draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path = nullptr);
     // Atomically recompiles all scene and present shaders and rebuilds GPU pipelines.
     // On any compile or pipeline failure, existing working pipelines remain active.

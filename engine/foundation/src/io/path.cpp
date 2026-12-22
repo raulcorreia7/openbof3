@@ -8,18 +8,22 @@ using namespace foundation::scalars;
 namespace foundation::io {
 namespace {
 
+constexpr unsigned char kAsciiLowercaseBit = 0x20u;
+constexpr unsigned char kAsciiFirstPrintable = 0x20u;
+constexpr unsigned char kAsciiDel = 0x7Fu;
+
 bool is_separator(char c) {
     return c == '/' || c == '\\';
 }
 
 bool is_drive(std::string_view path) {
-    const auto letter = static_cast<unsigned char>(path.size() >= 2 ? path[0] : 0) | 0x20;
+    const auto letter = static_cast<unsigned char>(path.size() >= 2 ? path[0] : 0) | kAsciiLowercaseBit;
     return letter >= 'a' && letter <= 'z' && path[1] == ':';
 }
 
 bool is_forbidden(char c) {
     const auto byte = static_cast<unsigned char>(c);
-    return byte < 0x20 || byte == 0x7f || c == ':';
+    return byte < kAsciiFirstPrintable || byte == kAsciiDel || c == ':';
 }
 
 // Whether rest holds no component but empty and "." ones, so the component before it is the last.

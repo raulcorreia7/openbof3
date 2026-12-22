@@ -55,8 +55,11 @@ std::string text(object record, std::string_view key, usize max_bytes) {
     if (record[key].get_string().get(raw)) invalid(key, "expected a string");
     if (raw.empty() || raw.size() > max_bytes)
         invalid(key, "string length must be 1.." + std::to_string(max_bytes) + " bytes");
+    constexpr char kPrintableAsciiMin = 0x20;
+    constexpr char kPrintableAsciiMax = 0x7E;
     for (const auto ch : raw) {
-        if (ch < 0x20 || ch > 0x7e) invalid(key, "must contain printable ASCII only, without line breaks");
+        if (ch < kPrintableAsciiMin || ch > kPrintableAsciiMax)
+            invalid(key, "must contain printable ASCII only, without line breaks");
     }
     return std::string(raw);
 }

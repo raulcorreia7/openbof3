@@ -90,6 +90,7 @@ struct Renderer::Impl {
     TextureFormat swapchain_format = TextureFormat::RGBA8Unorm;
     Str shader_dir;
     slang::ShaderCache shader_cache;
+    core::JobSystem* jobs = nullptr;
     u64 shader_reload_count = 0;
     Str last_shader_error;
 
@@ -221,7 +222,8 @@ usize Renderer::quad_capacity() noexcept {
     return std::numeric_limits<u32>::max() / (6 * sizeof(Vertex));
 }
 
-bool Renderer::open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir) {
+bool Renderer::open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir,
+                    core::JobSystem* jobs) {
     if (impl_ || Device::backend() != RhiBackendKind::SdlGpu) return false;
     auto state = std::make_unique<Impl>();
     auto& device = state->device;
@@ -230,8 +232,9 @@ bool Renderer::open(void* window, cstr font_path, PresentationFilter filter, cst
     state->window = window;
     state->filter = filter;
     state->shader_dir = shader_override_dir != nullptr ? Str{shader_override_dir} : Str{};
+    state->jobs = jobs;
     const auto shaders =
-        compile_scene_shaders(filter, state->shader_cache, state->shader_dir, &state->last_shader_error);
+        compile_scene_shaders(filter, state->shader_cache, state->shader_dir, &state->last_shader_error, state->jobs);
     if (!shaders) return false;
     state->swapchain_format = device.swapchain_format(window);
     if (!create_scene_pipelines(device, *shaders, state->swapchain_format, state->pipelines, state->present_pipeline)) {
@@ -254,7 +257,7 @@ bool Renderer::reload_shaders(cstr shader_override_dir) {
     const Str next_dir = shader_override_dir != nullptr ? Str{shader_override_dir} : state.shader_dir;
     state.shader_cache.clear_memory_cache();
     Str error;
-    const auto shaders = compile_scene_shaders(state.filter, state.shader_cache, next_dir, &error);
+    const auto shaders = compile_scene_shaders(state.filter, state.shader_cache, next_dir, &error, state.jobs);
     if (!shaders) {
         state.last_shader_error = error.empty() ? Str{"shader compilation failed"} : std::move(error);
         return false;

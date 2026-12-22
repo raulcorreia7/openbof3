@@ -5,6 +5,7 @@
 
 #include <foundation/base/types.hpp>
 
+#include <concepts>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
@@ -37,6 +38,19 @@ static_assert(sizeof(Vec2) == 8 && sizeof(Vec3) == 12 && sizeof(Vec4) == 16);
 static_assert(sizeof(IVec2) == 8 && sizeof(IVec3) == 12 && sizeof(IVec4) == 16);
 static_assert(sizeof(UVec2) == 8 && sizeof(UVec3) == 12 && sizeof(UVec4) == 16);
 static_assert(sizeof(Mat3) == 36 && sizeof(Mat4) == 64 && sizeof(Quat) == 16);
+
+template <std::floating_point T> inline constexpr T kEpsilon = T(1e-9);
+template <> inline constexpr f32 kEpsilon<f32> = 1e-5f;
+template <> inline constexpr f64 kEpsilon<f64> = 1e-9;
+
+// Pure constexpr comparison; returns false for NaN without depending on <cmath>.
+template <std::floating_point T> [[nodiscard]] constexpr bool near_zero(T value, T eps = kEpsilon<T>) noexcept {
+    return value >= -eps && value <= eps;
+}
+
+template <std::floating_point T> [[nodiscard]] constexpr bool nearly_equal(T a, T b, T eps = kEpsilon<T>) noexcept {
+    return near_zero(a - b, eps);
+}
 
 } // namespace types
 

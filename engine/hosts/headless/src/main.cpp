@@ -62,6 +62,9 @@ using namespace engine::types;
 using engine::core::Str;
 using engine::core::StrView;
 
+constexpr u64 kDefaultRngSeed = 0xC0FFEE42ULL;
+constexpr u64 kDummyPipelineHash = 0x1234ULL;
+
 struct HostOptions {
     Str pack_dir;
     Str game_lib;
@@ -282,7 +285,7 @@ int run_headless_host(const HostOptions& opts) {
         return 3;
     }
 
-    engine::core::RngHub rng(0xC0FFEE42ULL);
+    engine::core::RngHub rng(kDefaultRngSeed);
     engine::sim::SimWorld world;
     const u32 body_id = configure_game_world(world, opts.physics);
 
@@ -317,7 +320,7 @@ int run_headless_host(const HostOptions& opts) {
 
     engine::rhi::Device rhi_device;
     const auto pso = rhi_device.create_pipeline(
-        engine::rhi::PipelineDesc{engine::core::StrId{"headless.pass"}, 0x1234ULL, "headless_pso"});
+        engine::rhi::PipelineDesc{engine::core::StrId{"headless.pass"}, kDummyPipelineHash, "headless_pso"});
 
     const u64 steady_allocs = run_tick_loop(world, game_host, rhi_device, pso, opts);
 

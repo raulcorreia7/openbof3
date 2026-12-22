@@ -20,14 +20,20 @@ namespace engine::core {
 
 using namespace engine::types;
 
+namespace detail {
+inline constexpr u64 kSplitMixIncrement = 0x9E3779B97F4A7C15ULL;
+inline constexpr u64 kSplitMixMul1 = 0xBF58476D1CE4E5B9ULL;
+inline constexpr u64 kSplitMixMul2 = 0x94D049BB133111EBULL;
+} // namespace detail
+
 class SplitMix64 {
 public:
     constexpr explicit SplitMix64(u64 seed = 0) noexcept : state_(seed) {}
 
     [[nodiscard]] constexpr u64 next_u64() noexcept {
-        u64 z = (state_ += 0x9E3779B97F4A7C15ULL);
-        z = (z ^ (z >> 30u)) * 0xBF58476D1CE4E5B9ULL;
-        z = (z ^ (z >> 27u)) * 0x94D049BB133111EBULL;
+        u64 z = (state_ += detail::kSplitMixIncrement);
+        z = (z ^ (z >> 30u)) * detail::kSplitMixMul1;
+        z = (z ^ (z >> 27u)) * detail::kSplitMixMul2;
         return z ^ (z >> 31u);
     }
 

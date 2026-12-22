@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <numbers>
 
 #if defined(__GNUC__) || defined(__clang__)
@@ -23,6 +24,7 @@ constexpr f32 kReverbFeedback = 0.55f;
 constexpr f32 kReverbDamp = 0.30f;
 constexpr f32 kReverbOneMinusDamp = 1.0f - kReverbDamp;
 constexpr f32 kReverbDenormEps = 1e-15f;
+constexpr f32 kMinPanDistance = 1e-4f;
 constexpr usize kReverbDelayL = 557u;
 constexpr usize kReverbDelayR = 677u;
 // Flushing LP state every 32 frames keeps decaying normal signals > 1e-32f (well above FLT_MIN ~1.17e-38f)
@@ -33,7 +35,7 @@ constexpr usize kReverbDenormSubChunk = 32u;
 f32 compute_spatial_pan(Vec3 pos, Vec3 listener_pos, Vec3 listener_right) noexcept {
     const Vec3 rel = pos - listener_pos;
     const f32 dist = std::sqrt(rel.x * rel.x + rel.y * rel.y + rel.z * rel.z);
-    return dist > 1e-4f
+    return dist > kMinPanDistance
                ? std::clamp((rel.x * listener_right.x + rel.y * listener_right.y + rel.z * listener_right.z) / dist,
                             -1.0f, 1.0f)
                : 0.0f;
@@ -42,7 +44,7 @@ f32 compute_spatial_pan(Vec3 pos, Vec3 listener_pos, Vec3 listener_right) noexce
 u32 duration_to_ramp_frames(f32 duration_sec, u32 sample_rate) noexcept {
     if (duration_sec <= 0.0f || sample_rate == 0u) return 0u;
     const f64 frames = std::round(static_cast<f64>(duration_sec) * static_cast<f64>(sample_rate));
-    return static_cast<u32>(std::clamp(frames, 0.0, static_cast<f64>(u32{0x7FFFFFFFu})));
+    return static_cast<u32>(std::clamp(frames, 0.0, static_cast<f64>(std::numeric_limits<i32>::max())));
 }
 
 void configure_ramp_rt(f32& value, f32& target, f32& step, u32& ramp_frames, f32 new_target, f32 duration_sec,
@@ -113,7 +115,7 @@ f32 step_wet_rt(f32 wet, f32 wet_target, f32 wet_step) noexcept {
 }
 
 f32 flush_reverb_denorm_rt(f32 lp) noexcept {
-    return (std::abs(lp) < kReverbDenormEps) ? 0.0f : lp;
+    return near_zero(lp, kReverbDenormEps) ? 0.0f : lp;
 }
 
 template <bool Ramping>
@@ -358,7 +360,7 @@ u32 count_audible_frames_rt(const f32* out_interleaved, usize total_samples, u32
     u32 audible = 0;
     for (usize i = 0; i < total_samples; i += channels) {
         for (u32 c = 0; c < channels; ++c) {
-            if (std::abs(out_interleaved[i + c]) <= 1e-5f) continue;
+            if (near_zero(out_interleaved[i + c])) continue;
             ++audible;
             break;
         }

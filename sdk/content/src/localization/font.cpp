@@ -7,8 +7,15 @@
 
 namespace content::localization {
 
+namespace {
+
+constexpr u8 kAsciiPrintableStart = 0x20u;
+constexpr u8 kGlyphIndexBase = 0x30u;
+
+} // namespace
+
 GlyphCell glyph_cell(Face face, u8 code) {
-    auto index = code - 0x30;
+    auto index = code - kGlyphIndexBase;
     switch (face) {
     case Face::message:
     case Face::small: {
@@ -17,7 +24,7 @@ GlyphCell glyph_cell(Face face, u8 code) {
         return {u8(index % 31 * 8), u8(top + index / 31 * height), u8(height)};
     }
     case Face::ascii:
-        if (code < 0x20) break;
+        if (code < kAsciiPrintableStart) break;
         return {u8(code % 32 * 8), u8((code / 32 - 1) * 8), 8};
     case Face::digits:
         if (index < 0 || index > 9) break;

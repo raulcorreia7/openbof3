@@ -31,6 +31,12 @@
 namespace content::retail {
 namespace {
 
+constexpr usize kXaSectorBytes = 2336u;
+constexpr u32 kStrHeaderMagic = 0x80010160u;
+constexpr u32 kEmiMagicWord0 = 0x4854414Du; // "MATH"
+constexpr u32 kEmiMagicWord1 = 0x4C42545Fu; // "_TBL"
+constexpr u32 kTimMagic = 0x10u;
+
 ShopPayload read_shops(Input input) {
     return {parse_shops(input.bytes), {input.bytes.begin(), input.bytes.end()}};
 }
@@ -111,24 +117,28 @@ constexpr Format entries[]{
 
 constexpr Format explicit_formats[]{
     codec<[](Input i) { return parse_str(i.bytes); }, encode_str>(
-        "str", "movie", [](Input i) { return i.bytes.size() >= 2336 && wire::read32(i.bytes, 8) == 0x80010160; }),
-    codec<[](Input i) { return parse_xa(i.bytes); }, encode_xa>(
-        "xa", "audio-stream",
-        [](Input i) { return i.bytes.size() == 2336 && wire::read32(i.bytes, 0) == wire::read32(i.bytes, 4); }),
+        "str", "movie",
+        [](Input i) { return i.bytes.size() >= kXaSectorBytes && wire::read32(i.bytes, 8) == kStrHeaderMagic; }),
+    codec<[](Input i) { return parse_xa(i.bytes); }, encode_xa>("xa", "audio-stream",
+                                                                [](Input i) {
+                                                                    return i.bytes.size() == kXaSectorBytes &&
+                                                                           wire::read32(i.bytes, 0) ==
+                                                                               wire::read32(i.bytes, 4);
+                                                                }),
     codec<[](Input i) { return parse_abilities(i.bytes); }, encode_abilities>(
         "abilities", "data-table", [](Input i) { return i.type == 0 && i.address == i.layout.get().game; }),
     codec<[](Input i) { return parse_animation(i.bytes); }, encode_animation>("animation", "animation",
                                                                               [](Input) { return false; }),
-    codec<[](Input i) { return parse_emi(i.bytes); }, encode_emi>("emi", "archive",
-                                                                  [](Input i) {
-                                                                      return i.bytes.size() >= 16 &&
-                                                                             wire::read32(i.bytes, 8) == 0x4854414d &&
-                                                                             wire::read32(i.bytes, 12) == 0x4c42545f;
-                                                                  }),
+    codec<[](Input i) { return parse_emi(i.bytes); }, encode_emi>(
+        "emi", "archive",
+        [](Input i) {
+            return i.bytes.size() >= 16 && wire::read32(i.bytes, 8) == kEmiMagicWord0 &&
+                   wire::read32(i.bytes, 12) == kEmiMagicWord1;
+        }),
     codec<read_shops, write_shops>("shops", "data-table",
                                    [](Input i) { return i.type == 0 && i.address == i.layout.get().game; }),
     codec<[](Input i) { return decode_tim(i.bytes); }, encode_tim>(
-        "tim", "texture", [](Input i) { return i.bytes.size() >= 8 && wire::read32(i.bytes, 0) == 16; }),
+        "tim", "texture", [](Input i) { return i.bytes.size() >= 8 && wire::read32(i.bytes, 0) == kTimMagic; }),
 };
 
 constexpr auto registry = [] {
