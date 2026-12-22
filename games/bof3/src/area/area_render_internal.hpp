@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -13,7 +14,26 @@ namespace bof3::area_render_detail {
 using sim::BlendMode;
 
 inline constexpr u32 kTilePixels = 16u;
-inline constexpr f32 kTwoPi = 6.28318530717958647692f;
+inline constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
+inline constexpr f32 kPsxFullCircleUnits = 4096.0f;
+inline constexpr u8 kFacingDirectionMask = 0x07u;
+inline constexpr u8 kAbrModeMask = 0x03u;
+inline constexpr u8 kAbrAdditive = 1u;
+inline constexpr u8 kAbrSubtractive = 2u;
+inline constexpr u8 kAbrQuarterAdditive = 3u;
+inline constexpr u16 kGateAlwaysOnA = 0x4001u;
+inline constexpr u16 kGateAlwaysOnB = 0xFC01u;
+inline constexpr u16 kGateAlwaysOff = 0x4000u;
+inline constexpr u16 kGateLocalNegatedMin = 0x2000u;
+inline constexpr u16 kGateLocalNegatedMax = 0x4000u;
+inline constexpr u32 kGateBankShift = 8u;
+inline constexpr u32 kGateBankMask = 31u;
+inline constexpr u32 kGateLowByteMask = 255u;
+inline constexpr u32 kGateSubBankShift = 6u;
+inline constexpr u32 kGateFlagIndexMask = 63u;
+inline constexpr f32 kProjectionSentinelCoord = 1e9f;
+inline constexpr usize kQuadVertexCount = 4u;
+inline constexpr f32 kQuadVertexAverageScale = 0.25f;
 // Retail g_ActorFacingAngles[8] (src/engine/game/00/data.c) in 4096-unit PS1 angles.
 inline constexpr std::array<u16, 8> kActorFacingAngles = {
     0x0600u, 0x0800u, 0x0A00u, 0x0C00u, 0x0E00u, 0x0000u, 0x0200u, 0x0400u,
@@ -32,12 +52,12 @@ struct ProjectedQuad {
 
 [[nodiscard]] inline BlendMode blend_from_abr(bool semi, u8 abr) noexcept {
     if (!semi) return BlendMode::Alpha;
-    switch (abr & 3u) {
-    case 1u:
+    switch (abr & kAbrModeMask) {
+    case kAbrAdditive:
         return BlendMode::Additive;
-    case 2u:
+    case kAbrSubtractive:
         return BlendMode::Subtractive;
-    case 3u:
+    case kAbrQuarterAdditive:
         return BlendMode::QuarterAdditive;
     default:
         return BlendMode::Alpha;
@@ -45,11 +65,11 @@ struct ProjectedQuad {
 }
 
 [[nodiscard]] inline bool gate_active(const FieldStory& story, u16 gate, u32 initial_chapter, u32 room) {
-    if (gate == 0x4001u || gate == 0xfc01u) return true;
-    if (gate == 0x4000u) return false;
-    if (gate >= 0x2000u && gate < 0x4000u) {
-        const u32 bank = ((gate >> 8u) & 31u) + ((gate & 255u) >> 6u);
-        return !story.test(FieldStory::local_flag(bank, gate & 63u), initial_chapter, room);
+    if (gate == kGateAlwaysOnA || gate == kGateAlwaysOnB) return true;
+    if (gate == kGateAlwaysOff) return false;
+    if (gate >= kGateLocalNegatedMin && gate < kGateLocalNegatedMax) {
+        const u32 bank = ((gate >> kGateBankShift) & kGateBankMask) + ((gate & kGateLowByteMask) >> kGateSubBankShift);
+        return !story.test(FieldStory::local_flag(bank, gate & kGateFlagIndexMask), initial_chapter, room);
     }
     return story.test(gate, initial_chapter, room);
 }
@@ -65,7 +85,8 @@ struct ProjectedQuad {
 }
 
 [[nodiscard]] inline Vec3 rotate_y_facing(Vec3 v, u8 direction) noexcept {
-    const f32 rad = static_cast<f32>(kActorFacingAngles[direction & 7u]) * (kTwoPi / 4096.0f);
+    const f32 rad =
+        static_cast<f32>(kActorFacingAngles[direction & kFacingDirectionMask]) * (kTwoPi / kPsxFullCircleUnits);
     const f32 c = std::cos(rad);
     const f32 s = std::sin(rad);
     return {v.x * c - v.z * s, v.y, v.x * s + v.z * c};
@@ -73,12 +94,12 @@ struct ProjectedQuad {
 
 [[nodiscard]] inline bool project_quad(const FieldCamera& camera, const PsxCanvas& canvas,
                                        const std::array<Vec3, 4>& verts, ProjectedQuad& out) noexcept {
-    f32 min_x = 1e9f;
-    f32 max_x = -1e9f;
-    f32 min_y = 1e9f;
-    f32 max_y = -1e9f;
+    f32 min_x = kProjectionSentinelCoord;
+    f32 max_x = -kProjectionSentinelCoord;
+    f32 min_y = kProjectionSentinelCoord;
+    f32 max_y = -kProjectionSentinelCoord;
     f32 sum_z = 0.0f;
-    for (usize j = 0; j < 4; ++j) {
+    for (usize j = 0; j < kQuadVertexCount; ++j) {
         out.pts[j] = camera.project(verts[j], canvas);
         if (!out.pts[j].visible) return false;
         min_x = std::min(min_x, out.pts[j].screen.x);
@@ -88,7 +109,7 @@ struct ProjectedQuad {
         sum_z += out.pts[j].cam_z;
     }
     if (max_x <= 0.0f || min_x >= 1.0f || max_y <= 0.0f || min_y >= 1.0f) return false;
-    out.mean_cam_z = sum_z * 0.25f;
+    out.mean_cam_z = sum_z * kQuadVertexAverageScale;
     return true;
 }
 
