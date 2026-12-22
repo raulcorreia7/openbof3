@@ -98,6 +98,9 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/name_editor.hpp
 		include/bof3/world_map_controls.hpp
 		include/bof3/sys_primitives.hpp
+		include/bof3/ui_utilities.hpp
+		include/bof3/item_queries.hpp
+		include/bof3/frame_dispatch.hpp
 )
 
 install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets
