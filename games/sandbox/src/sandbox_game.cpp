@@ -200,8 +200,8 @@ void render_rover(const EngineServices* services, const SandboxState& state) {
         add_quad(cx - half * 1.5f, cy - half * 1.5f, half * 3.0f, half * 3.0f, EngineColor{1.0f, 0.72f, 0.15f, 0.22f},
                  3u);
         add_quad(cx - half, cy - half, half * 2.0f, half * 2.0f, EngineColor{1.0f, 0.82f, 0.25f, 1.0f}, 4u);
-        add_quad(cx - half * 0.45f, cy - half * 0.45f, half * 0.9f, half * 0.9f,
-                 EngineColor{1.0f, 0.98f, 0.82f, 1.0f}, 5u);
+        add_quad(cx - half * 0.45f, cy - half * 0.45f, half * 0.9f, half * 0.9f, EngineColor{1.0f, 0.98f, 0.82f, 1.0f},
+                 5u);
     }
 
     std::array<EngineTriangle2D, 2u> triangles{};
@@ -258,13 +258,12 @@ void render_rover(const EngineServices* services, const SandboxState& state) {
     usize label_count = 0u;
     labels[label_count++] =
         EngineLabel2D{0.05f, 0.03f, 0.038f, "HORIZON ROVER", EngineColor{0.60f, 0.95f, 1.0f, 1.0f}, 10u};
-    labels[label_count++] =
-        EngineLabel2D{0.74f, 0.03f, 0.032f, score_buf, EngineColor{1.0f, 0.86f, 0.38f, 1.0f}, 10u};
-    labels[label_count++] = EngineLabel2D{0.05f, 0.93f, 0.024f, "ARROWS / WASD MOVE   CONFIRM RESET",
-                                          EngineColor{0.72f, 0.84f, 0.90f, 0.9f}, 10u};
+    labels[label_count++] = EngineLabel2D{0.74f, 0.03f, 0.032f, score_buf, EngineColor{1.0f, 0.86f, 0.38f, 1.0f}, 10u};
+    labels[label_count++] = EngineLabel2D{
+        0.05f, 0.93f, 0.024f, "ARROWS / WASD MOVE   CONFIRM RESET", EngineColor{0.72f, 0.84f, 0.90f, 0.9f}, 10u};
     if (cleared) {
-        labels[label_count++] = EngineLabel2D{0.32f, 0.48f, 0.050f, "FIELD CLEAR - CONFIRM TO RESET",
-                                              EngineColor{1.0f, 0.90f, 0.50f, 1.0f}, 11u};
+        labels[label_count++] = EngineLabel2D{
+            0.32f, 0.48f, 0.050f, "FIELD CLEAR - CONFIRM TO RESET", EngineColor{1.0f, 0.90f, 0.50f, 1.0f}, 11u};
     }
 
     const std::array<EngineCounter, 4u> counters{{

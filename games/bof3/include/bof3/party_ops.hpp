@@ -9,68 +9,68 @@
 namespace bof3::party_ops {
 
 // Retail table strides and byte offsets verified against LP64 objdump -dr.
-inline constexpr std::size_t kItemStride = 0x12u;
-inline constexpr std::size_t kItemFlagsOffset = 0x0Cu;
-inline constexpr std::size_t kArmorStride = 0x16u;
-inline constexpr std::size_t kArmorWeightOffset = 0x0Fu;
-inline constexpr std::size_t kArmorPowerOffset = 0x10u;
-inline constexpr std::size_t kAccessoryStride = 0x14u;
-inline constexpr std::size_t kAccessoryWeightOffset = 0x0Fu;
-inline constexpr std::size_t kAbilityStride = 0x14u;
-inline constexpr std::size_t kAbilityTargetFlagsOffset = 0x0Cu;
-inline constexpr std::size_t kAbilityElementHighOffset = 0x11u;
-inline constexpr std::size_t kLevelGrowthStride = 0x08u;
-inline constexpr std::size_t kLevelGrowthLevels = 99u;
-inline constexpr std::size_t kLevelGrowthCharStride = kLevelGrowthStride * kLevelGrowthLevels;
+inline constexpr usize kItemStride = 0x12u;
+inline constexpr usize kItemFlagsOffset = 0x0Cu;
+inline constexpr usize kArmorStride = 0x16u;
+inline constexpr usize kArmorWeightOffset = 0x0Fu;
+inline constexpr usize kArmorPowerOffset = 0x10u;
+inline constexpr usize kAccessoryStride = 0x14u;
+inline constexpr usize kAccessoryWeightOffset = 0x0Fu;
+inline constexpr usize kAbilityStride = 0x14u;
+inline constexpr usize kAbilityTargetFlagsOffset = 0x0Cu;
+inline constexpr usize kAbilityElementHighOffset = 0x11u;
+inline constexpr usize kLevelGrowthStride = 0x08u;
+inline constexpr usize kLevelGrowthLevels = 99u;
+inline constexpr usize kLevelGrowthCharStride = kLevelGrowthStride * kLevelGrowthLevels;
 
-inline constexpr std::size_t kCharacterStride = 0xA4u;
-inline constexpr std::size_t kPartyMemberStride = 0x150u;
-inline constexpr std::size_t kPartyMemberSlotCount = 3u;
-inline constexpr std::size_t kCharSlotCount = 12u;
-inline constexpr std::size_t kFieldOrderSize = 3u;
+inline constexpr usize kCharacterStride = 0xA4u;
+inline constexpr usize kPartyMemberStride = 0x150u;
+inline constexpr usize kPartyMemberSlotCount = 3u;
+inline constexpr usize kCharSlotCount = 12u;
+inline constexpr usize kFieldOrderSize = 3u;
 
-inline constexpr std::size_t kSaveCharactersOffset = 0x90u;
-inline constexpr std::size_t kSaveFieldOrderOffset = 0x682u;
-inline constexpr std::size_t kSaveBattleOrderOffset = 0x685u;
-inline constexpr std::size_t kSaveAbilityCursorsOffset = 0xC1Cu;
-inline constexpr std::size_t kSaveCelerityTimerOffset = 0xC7Cu;
-inline constexpr std::size_t kSaveBonebreakTimerOffset = 0xC80u;
+inline constexpr usize kSaveCharactersOffset = 0x90u;
+inline constexpr usize kSaveFieldOrderOffset = 0x682u;
+inline constexpr usize kSaveBattleOrderOffset = 0x685u;
+inline constexpr usize kSaveAbilityCursorsOffset = 0xC1Cu;
+inline constexpr usize kSaveCelerityTimerOffset = 0xC7Cu;
+inline constexpr usize kSaveBonebreakTimerOffset = 0xC80u;
 
-inline constexpr std::size_t kCharLevelOffset = 0x06u;
-inline constexpr std::size_t kCharPartyFlagsOffset = 0x07u;
-inline constexpr std::size_t kCharExpOffset = 0x08u;
-inline constexpr std::size_t kCharHpOffset = 0x0Cu;
-inline constexpr std::size_t kCharWeaponOffset = 0x0Eu;
-inline constexpr std::size_t kCharShieldOffset = 0x0Fu;
-inline constexpr std::size_t kCharHelmetOffset = 0x10u;
-inline constexpr std::size_t kCharArmorOffset = 0x11u;
-inline constexpr std::size_t kCharAccessory0Offset = 0x12u;
-inline constexpr std::size_t kCharAccessory1Offset = 0x13u;
-inline constexpr std::size_t kCharStatusOffset = 0x14u;
-inline constexpr std::size_t kCharApOffset = 0x16u;
-inline constexpr std::size_t kCharWillpowerOffset = 0x18u;
-inline constexpr std::size_t kCharFatigueOffset = 0x1Au;
-inline constexpr std::size_t kCharStatsMaxHpOffset = 0x1Cu;
-inline constexpr std::size_t kCharStatsMaxApOffset = 0x1Eu;
-inline constexpr std::size_t kCharStatsPowerOffset = 0x20u;
-inline constexpr std::size_t kCharStatsDefenseOffset = 0x22u;
-inline constexpr std::size_t kCharStatsAgilityOffset = 0x24u;
-inline constexpr std::size_t kCharStatsIntelligenceOffset = 0x26u;
-inline constexpr std::size_t kCharStatsUnk0COffset = 0x28u;
-inline constexpr std::size_t kCharStatsWillpowerOffset = 0x2Au;
-inline constexpr std::size_t kCharStatsResistancesOffset = 0x2Bu;
-inline constexpr std::size_t kCharStatsSurpriseOffset = 0x34u;
-inline constexpr std::size_t kCharStatsAccuracyOffset = 0x38u;
-inline constexpr std::size_t kCharBaseOffset = 0x3Cu;
-inline constexpr std::size_t kCharLevelUpModifiersOffset = 0x85u;
+inline constexpr usize kCharLevelOffset = 0x06u;
+inline constexpr usize kCharPartyFlagsOffset = 0x07u;
+inline constexpr usize kCharExpOffset = 0x08u;
+inline constexpr usize kCharHpOffset = 0x0Cu;
+inline constexpr usize kCharWeaponOffset = 0x0Eu;
+inline constexpr usize kCharShieldOffset = 0x0Fu;
+inline constexpr usize kCharHelmetOffset = 0x10u;
+inline constexpr usize kCharArmorOffset = 0x11u;
+inline constexpr usize kCharAccessory0Offset = 0x12u;
+inline constexpr usize kCharAccessory1Offset = 0x13u;
+inline constexpr usize kCharStatusOffset = 0x14u;
+inline constexpr usize kCharApOffset = 0x16u;
+inline constexpr usize kCharWillpowerOffset = 0x18u;
+inline constexpr usize kCharFatigueOffset = 0x1Au;
+inline constexpr usize kCharStatsMaxHpOffset = 0x1Cu;
+inline constexpr usize kCharStatsMaxApOffset = 0x1Eu;
+inline constexpr usize kCharStatsPowerOffset = 0x20u;
+inline constexpr usize kCharStatsDefenseOffset = 0x22u;
+inline constexpr usize kCharStatsAgilityOffset = 0x24u;
+inline constexpr usize kCharStatsIntelligenceOffset = 0x26u;
+inline constexpr usize kCharStatsUnk0COffset = 0x28u;
+inline constexpr usize kCharStatsWillpowerOffset = 0x2Au;
+inline constexpr usize kCharStatsResistancesOffset = 0x2Bu;
+inline constexpr usize kCharStatsSurpriseOffset = 0x34u;
+inline constexpr usize kCharStatsAccuracyOffset = 0x38u;
+inline constexpr usize kCharBaseOffset = 0x3Cu;
+inline constexpr usize kCharLevelUpModifiersOffset = 0x85u;
 
-inline constexpr std::size_t kMemberFlagsOffset = 0x00u;
-inline constexpr std::size_t kMemberModeOffset = 0x01u;
-inline constexpr std::size_t kMemberPosXIntOffset = 0x36u;
-inline constexpr std::size_t kMemberPosYIntOffset = 0x3Au;
-inline constexpr std::size_t kMemberCharOffset = 0x84u;
-inline constexpr std::size_t kGamePartySizeOffset = 0x3F8u;
-inline constexpr std::size_t kBattleEncounterOffset = 0x0Au;
+inline constexpr usize kMemberFlagsOffset = 0x00u;
+inline constexpr usize kMemberModeOffset = 0x01u;
+inline constexpr usize kMemberPosXIntOffset = 0x36u;
+inline constexpr usize kMemberPosYIntOffset = 0x3Au;
+inline constexpr usize kMemberCharOffset = 0x84u;
+inline constexpr usize kGamePartySizeOffset = 0x3F8u;
+inline constexpr usize kBattleEncounterOffset = 0x0Au;
 
 // Retail enum values from decomp include/game/*.h and include/battle/records.h.
 inline constexpr u8 kItemCategoryItem = 0u;
@@ -103,15 +103,15 @@ inline constexpr u8 kAbilityTrump = 140u;
 inline constexpr u8 kAbilityAccession = 151u;
 inline constexpr u8 kBattleEncounterElder = 37u;
 
-inline constexpr std::size_t kResFire = 0u;
-inline constexpr std::size_t kResFrost = 1u;
-inline constexpr std::size_t kResElectric = 2u;
-inline constexpr std::size_t kResEarth = 3u;
-inline constexpr std::size_t kResWind = 4u;
-inline constexpr std::size_t kResHoly = 5u;
-inline constexpr std::size_t kResPsionic = 6u;
-inline constexpr std::size_t kResStatus = 7u;
-inline constexpr std::size_t kResDeath = 8u;
+inline constexpr usize kResFire = 0u;
+inline constexpr usize kResFrost = 1u;
+inline constexpr usize kResElectric = 2u;
+inline constexpr usize kResEarth = 3u;
+inline constexpr usize kResWind = 4u;
+inline constexpr usize kResHoly = 5u;
+inline constexpr usize kResPsionic = 6u;
+inline constexpr usize kResStatus = 7u;
+inline constexpr usize kResDeath = 8u;
 
 inline constexpr u8 kArmorAsbestosArmor = 12u;
 inline constexpr u8 kArmorMagmaArmor = 15u;
@@ -207,6 +207,7 @@ struct LevelUpOps {
     GainStatFn gain_stat = nullptr;
     AddAbilityFn add_ability = nullptr;
     RebuildStatsFn rebuild_stats = nullptr;
+    i64 default_stat_cap = 0;
 };
 
 struct StatModOps {
@@ -250,7 +251,7 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
             return false;
         }
         const auto* items = static_cast<const u8*>(ops.hook_table("items", ops.default_items));
-        if ((items[(static_cast<std::size_t>(item_id) * kItemStride) + kItemFlagsOffset] & kItemTargetBoth) == 0u) {
+        if ((items[(static_cast<usize>(item_id) * kItemStride) + kItemFlagsOffset] & kItemTargetBoth) == 0u) {
             return false;
         }
         if (item_id != kItemFaerieTiara) {
@@ -274,7 +275,7 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
 [[nodiscard]] inline i32 count_equipped(i32 character_index, i32 equip_group, i32 item_id, const u8* char_slots,
                                         const u8* save_data) noexcept {
     const u8 slot = char_slots[static_cast<u8>(character_index)];
-    const u8* record = save_data + kSaveCharactersOffset + (static_cast<std::size_t>(slot) * kCharacterStride);
+    const u8* record = save_data + kSaveCharactersOffset + (static_cast<usize>(slot) * kCharacterStride);
     const u8 target = static_cast<u8>(item_id);
     i32 count = 0;
     switch (static_cast<u8>(equip_group)) {
@@ -298,13 +299,13 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
 
 // Clears the four header state bytes (offsets +1..+4) of one battle party slot.
 inline void battlers_clear_state(i32 character_index, u8* game) noexcept {
-    u8* member = game + (static_cast<std::size_t>(static_cast<u8>(character_index)) * kPartyMemberStride);
+    u8* member = game + (static_cast<usize>(static_cast<u8>(character_index)) * kPartyMemberStride);
     std::memset(member + kMemberModeOffset, 0, 4u);
 }
 
 // Clears header flags and state bytes for all three battle party slots.
 inline void battlers_reset(u8* game) noexcept {
-    for (std::size_t i = 0; i < kPartyMemberSlotCount; ++i) {
+    for (usize i = 0; i < kPartyMemberSlotCount; ++i) {
         game[i * kPartyMemberStride + kMemberFlagsOffset] = 0u;
         battlers_clear_state(static_cast<i32>(i), game);
     }
@@ -312,7 +313,7 @@ inline void battlers_reset(u8* game) noexcept {
 
 // Clears state bytes for each battle party slot whose active flag byte is non-zero.
 inline void battlers_clear_active(u8* game) noexcept {
-    for (std::size_t i = 0; i < kPartyMemberSlotCount; ++i) {
+    for (usize i = 0; i < kPartyMemberSlotCount; ++i) {
         if (game[i * kPartyMemberStride + kMemberFlagsOffset] != 0u) {
             battlers_clear_state(static_cast<i32>(i), game);
         }
@@ -321,7 +322,7 @@ inline void battlers_clear_active(u8* game) noexcept {
 
 [[nodiscard]] inline bool can_use_ability_battle(u8 char_idx, u8 ability_id, const u8* ability, const u8* save_data,
                                                  const u8* game, const u8* battle, const CanUseAbilityOps& ops) {
-    const u8* record = game + (static_cast<std::size_t>(char_idx) * kPartyMemberStride) + kMemberCharOffset;
+    const u8* record = game + (static_cast<usize>(char_idx) * kPartyMemberStride) + kMemberCharOffset;
     const u16 ap = read_u16(record + kCharApOffset);
     if (ap < ops.get_cost(char_idx, ability_id, 1u) ||
         (ability[kAbilityTargetFlagsOffset] & kAbilityUsableInBattle) == 0u) {
@@ -350,12 +351,12 @@ inline void battlers_clear_active(u8* game) noexcept {
     const u8 ability_id = static_cast<u8>(ability_type);
     if (ability_id == 0u) return 0u;
     const auto* abilities = static_cast<const u8*>(ops.hook_table("spells", ops.default_abilities));
-    const u8* ability = abilities + (static_cast<std::size_t>(ability_id) * kAbilityStride);
+    const u8* ability = abilities + (static_cast<usize>(ability_id) * kAbilityStride);
     const u8 char_idx = static_cast<u8>(character_index);
     const u8 ctx = static_cast<u8>(context);
     if (ctx == kAbilityContextField) {
         const u8 slot = char_slots[save_data[kSaveFieldOrderOffset + char_idx]];
-        const u8* record = save_data + kSaveCharactersOffset + (static_cast<std::size_t>(slot) * kCharacterStride);
+        const u8* record = save_data + kSaveCharactersOffset + (static_cast<usize>(slot) * kCharacterStride);
         if (read_u16(record + kCharApOffset) < ops.get_cost(slot, ability_id, 0u)) return 0u;
         return (ability[kAbilityTargetFlagsOffset] & kAbilityUsableInField) != 0u ? 1u : 0u;
     }
@@ -457,7 +458,7 @@ inline void apply_armor_bonus(u8* character, u8 armor_id, const StatModOps& ops)
 
 // Applies defense, weight, and special stat/resistance bonuses for shield, helmet, and armor.
 inline void apply_armor(u8* character, const void* default_armors, TableBaseFn hook_table, const StatModOps& ops) {
-    const std::array<u8, 3> equipped = {
+    const u8 equipped[] = {
         character[kCharShieldOffset],
         character[kCharHelmetOffset],
         character[kCharArmorOffset],
@@ -466,7 +467,7 @@ inline void apply_armor(u8* character, const void* default_armors, TableBaseFn h
     auto* agility = reinterpret_cast<u16*>(character + kCharStatsAgilityOffset);
     for (u8 armor_id : equipped) {
         const auto* armors = static_cast<const u8*>(hook_table("armors", default_armors));
-        const std::size_t off = static_cast<std::size_t>(armor_id) * kArmorStride;
+        const usize off = static_cast<usize>(armor_id) * kArmorStride;
         ops.add_stat(defense, static_cast<i32>(armors[off + kArmorPowerOffset]));
         const auto* armors_w = static_cast<const u8*>(hook_table("armors", default_armors));
         ops.add_stat(agility, -static_cast<i32>(armors_w[off + kArmorWeightOffset]));
@@ -501,7 +502,7 @@ inline void apply_accessory_resistance_bonus(u8* res, u8 acc_id, const StatModOp
         ops.add_resistance(res + kResPsionic, 3);
         return;
     case kAccIvoryCharm:
-        for (std::size_t r = kResFire; r <= kResDeath; ++r) ops.add_resistance(res + r, 2);
+        for (usize r = kResFire; r <= kResDeath; ++r) ops.add_resistance(res + r, 2);
         return;
     default:
         return;
@@ -547,7 +548,7 @@ inline void apply_accessories(u8* character, const void* default_accessories, Ta
     auto* agility = reinterpret_cast<u16*>(character + kCharStatsAgilityOffset);
     for (u8 acc_id : equipped) {
         const auto* accs = static_cast<const u8*>(hook_table("accessories", default_accessories));
-        const std::size_t off = static_cast<std::size_t>(acc_id) * kAccessoryStride;
+        const usize off = static_cast<usize>(acc_id) * kAccessoryStride;
         ops.add_stat(agility, -static_cast<i32>(accs[off + kAccessoryWeightOffset]));
         apply_accessory_bonus(character, acc_id, ops);
     }
@@ -570,24 +571,36 @@ inline void apply_accessories(u8* character, const void* default_accessories, Ta
     }
 }
 
-inline void apply_single_level_up(u8* record, u8 cid, u8 level, std::size_t row_off, const LevelUpOps& ops) {
-    static constexpr std::array<const char*, 6> kCapNames = {"hp", "ap", "stat", "stat", "stat", "stat"};
-    static constexpr std::array<i32, 6> kCapHookIds = {kHookCapHp,   kHookCapAp,   kHookCapStat,
-                                                       kHookCapStat, kHookCapStat, kHookCapStat};
+inline void apply_single_level_up(u8* record, u8 cid, u8 level, usize row_off, const LevelUpOps& ops) {
+    struct LevelStatSpec {
+        const char* name = nullptr;
+        i32 hook_id = 0;
+    };
+    static constexpr LevelStatSpec kLevelStats[] = {
+        {"hp", kHookCapHp},     {"ap", kHookCapAp},     {"stat", kHookCapStat},
+        {"stat", kHookCapStat}, {"stat", kHookCapStat}, {"stat", kHookCapStat},
+    };
     for (i32 stat_idx = 0; stat_idx < 6; ++stat_idx) {
         const auto* table = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
         const i32 growth = level_growth_stat_value(table + row_off, stat_idx);
-        const i32 mod = static_cast<i8>(record[kCharLevelUpModifiersOffset + static_cast<std::size_t>(stat_idx)]);
-        const i64 hooked = ops.hook_gain(kHookLevelStatGain, static_cast<i64>(growth + mod), static_cast<i32>(cid),
-                                         static_cast<i32>(level), stat_idx);
-        const i64 cap_raw = ops.hook_cap(kCapNames[static_cast<std::size_t>(stat_idx)], 999);
-        const i64 cap = ops.hook_cap_value(kCapHookIds[static_cast<std::size_t>(stat_idx)], cap_raw);
+        const u8 mod_raw = record[kCharLevelUpModifiersOffset + static_cast<usize>(stat_idx)];
+        const i32 mod = (mod_raw >= 0x80u) ? (static_cast<i32>(mod_raw) - 256) : static_cast<i32>(mod_raw);
+        const i64 hooked = ops.hook_gain(kHookLevelStatGain, static_cast<i64>(growth) + static_cast<i64>(mod),
+                                         static_cast<i32>(cid), static_cast<i32>(level), stat_idx);
+        const auto& spec = kLevelStats[static_cast<usize>(stat_idx)];
+        const i64 cap_raw = ops.hook_cap(spec.name, ops.default_stat_cap);
+        const i64 cap = ops.hook_cap_value(spec.hook_id, cap_raw);
         const i32 clamped = (hooked < 0) ? 0 : static_cast<i32>(hooked);
-        u8* stat_ptr = record + kCharBaseOffset + (static_cast<std::size_t>(stat_idx) * sizeof(u16));
+        u8* stat_ptr = record + kCharBaseOffset + (static_cast<usize>(stat_idx) * sizeof(u16));
         const u16 current_val = read_u16(stat_ptr);
-        const u16 next_val = (stat_idx == 0)   ? ops.gain_hp(current_val, clamped, static_cast<u32>(cap))
-                             : (stat_idx == 1) ? ops.gain_ap(current_val, clamped, static_cast<u32>(cap))
-                                               : ops.gain_stat(current_val, clamped, static_cast<u32>(cap));
+        u16 next_val = 0u;
+        if (stat_idx == 0) {
+            next_val = ops.gain_hp(current_val, clamped, static_cast<u32>(cap));
+        } else if (stat_idx == 1) {
+            next_val = ops.gain_ap(current_val, clamped, static_cast<u32>(cap));
+        } else {
+            next_val = ops.gain_stat(current_val, clamped, static_cast<u32>(cap));
+        }
         write_u16(stat_ptr, next_val);
     }
     const auto* table_a = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
@@ -600,15 +613,15 @@ inline void apply_single_level_up(u8* record, u8 cid, u8 level, std::size_t row_
 inline void apply_level_ups(i32 char_id, u8* save_data, const LevelUpOps& ops) {
     if (ops.hook_func(kHookFuncApplyLevelUps, char_id) != 0) return;
     const u8 cid = static_cast<u8>(char_id);
-    u8* record = save_data + kSaveCharactersOffset + (static_cast<std::size_t>(cid) * kCharacterStride);
-    const std::size_t growth_char_off = static_cast<std::size_t>(cid) * kLevelGrowthCharStride;
+    u8* record = save_data + kSaveCharactersOffset + (static_cast<usize>(cid) * kCharacterStride);
+    const usize growth_char_off = static_cast<usize>(cid) * kLevelGrowthCharStride;
     const i32 exp = static_cast<i32>(read_u32(record + kCharExpOffset));
 
     i32 exp_sum = 0;
     u8 new_level = 1u;
     while (static_cast<i64>(new_level) < ops.hook_cap("level", static_cast<i64>(kLevelGrowthLevels))) {
         const auto* table = static_cast<const u8*>(ops.hook_table("level_growth", ops.default_growth));
-        exp_sum += read_u16(table + growth_char_off + (static_cast<std::size_t>(new_level) * kLevelGrowthStride));
+        exp_sum += read_u16(table + growth_char_off + (static_cast<usize>(new_level) * kLevelGrowthStride));
         if (exp < exp_sum) break;
         ++new_level;
     }
@@ -620,8 +633,8 @@ inline void apply_level_ups(i32 char_id, u8* save_data, const LevelUpOps& ops) {
     }
 
     for (u8 level = current_level; level < new_level; ++level) {
-        apply_single_level_up(record, cid, level,
-                              growth_char_off + (static_cast<std::size_t>(level) * kLevelGrowthStride), ops);
+        apply_single_level_up(record, cid, level, growth_char_off + (static_cast<usize>(level) * kLevelGrowthStride),
+                              ops);
     }
     record[kCharLevelOffset] = new_level;
     ops.rebuild_stats(record);
@@ -629,7 +642,7 @@ inline void apply_level_ups(i32 char_id, u8* save_data, const LevelUpOps& ops) {
 
 // Rebuilds stats and restores HP/AP/willpower for all recruited characters, then copies active party rows.
 inline void rebuild_party_stats(u8* save_data, u8* game, const u8* char_slots, RebuildStatsFn rebuild_stats) {
-    for (std::size_t i = 0; i < kCharSlotCount; ++i) {
+    for (usize i = 0; i < kCharSlotCount; ++i) {
         u8* record = save_data + kSaveCharactersOffset + (i * kCharacterStride);
         if ((record[kCharPartyFlagsOffset] & 0x01u) != 0u) {
             record[kCharFatigueOffset] = 0u;
@@ -640,14 +653,12 @@ inline void rebuild_party_stats(u8* save_data, u8* game, const u8* char_slots, R
             write_u16(record + kCharApOffset, read_u16(record + kCharStatsMaxApOffset));
         }
     }
-    const i16 party_size = static_cast<i16>(game[kGamePartySizeOffset]);
-    if (party_size > 0) {
-        for (i32 i = 0; i < static_cast<i32>(game[kGamePartySizeOffset]); ++i) {
-            const u8 slot = char_slots[save_data[kSaveFieldOrderOffset + static_cast<std::size_t>(i)]];
-            const u8* src = save_data + kSaveCharactersOffset + (static_cast<std::size_t>(slot) * kCharacterStride);
-            u8* dst = game + kMemberCharOffset + (static_cast<std::size_t>(i) * kPartyMemberStride);
-            std::memcpy(dst, src, kCharacterStride);
-        }
+    const auto party_count = static_cast<usize>(game[kGamePartySizeOffset]);
+    for (usize i = 0; i < party_count; ++i) {
+        const u8 slot = char_slots[save_data[kSaveFieldOrderOffset + i]];
+        const u8* src = save_data + kSaveCharactersOffset + (static_cast<usize>(slot) * kCharacterStride);
+        u8* dst = game + kMemberCharOffset + (i * kPartyMemberStride);
+        std::memcpy(dst, src, kCharacterStride);
     }
 }
 

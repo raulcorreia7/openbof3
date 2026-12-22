@@ -39,7 +39,6 @@ add_library(content_retail STATIC
 	src/retail/video/str.cpp
 )
 add_library(content::retail ALIAS content_retail)
-add_library(openbof3::sdk_content_retail ALIAS content_retail)
 target_compile_features(content_retail PUBLIC cxx_std_23)
 target_link_libraries(content_retail PUBLIC foundation::scalars)
 target_compile_options(content_retail PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
@@ -79,7 +78,6 @@ add_library(content_localization STATIC
 	src/localization/registry.cpp
 )
 add_library(content::localization ALIAS content_localization)
-add_library(openbof3::sdk_content_localization ALIAS content_localization)
 target_compile_features(content_localization PUBLIC cxx_std_23)
 target_compile_options(content_localization PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(content_localization PUBLIC
@@ -135,7 +133,7 @@ if(BUILD_TESTING)
 		tests/localization/text.cpp
 	)
 	target_include_directories(sdk_content_tests PRIVATE tests)
-	target_link_libraries(sdk_content_tests PRIVATE content::retail content::mounted content::localization foundation::host openbof3::test_main)
+	target_link_libraries(sdk_content_tests PRIVATE content::retail content::mounted content::localization foundation::host engine::test_main)
 
 	if(TARGET content::data)
 		target_sources(sdk_content_tests PRIVATE tests/addon_test.cpp tests/campaign_test.cpp)

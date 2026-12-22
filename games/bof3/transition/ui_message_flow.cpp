@@ -5,10 +5,10 @@
 
 namespace {
 
-template <std::size_t N>
+template <bof3::usize N>
 std::array<bof3::message_flow::CallbackFn, N> copy_handlers(const bof3::message_flow::CallbackFn (&src)[N]) noexcept {
     std::array<bof3::message_flow::CallbackFn, N> out{};
-    for (std::size_t i = 0u; i < N; ++i) {
+    for (bof3::usize i = 0u; i < N; ++i) {
         out[i] = src[i];
     }
     return out;
@@ -24,8 +24,7 @@ void UI_MessageConfirmWhenClosed(void);
 
 extern bof3::u8 g_UIMessageState[];
 extern bof3::u8 g_UIPanelTasks[];
-extern bof3::message_flow::CallbackFn
-    g_UIMessageChoiceModeHandlers[bof3::message_flow::kChoiceModeHandlerCount];
+extern bof3::message_flow::CallbackFn g_UIMessageChoiceModeHandlers[bof3::message_flow::kChoiceModeHandlerCount];
 extern bof3::message_flow::CallbackFn g_UIMessageStepHandlers[bof3::message_flow::kStepHandlerCount];
 extern bof3::message_flow::CallbackFn
     g_UIMessageChoiceStateStepHandlers[bof3::message_flow::kChoiceStateStepHandlerCount];

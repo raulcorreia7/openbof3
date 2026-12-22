@@ -1,5 +1,5 @@
 # Build a shared game module against the portable OpenBOF::GameSDK contract.
-# Shared-world games must link openbof3::sdk_api explicitly.
+# Shared-world games must link openbof::sdk_api explicitly.
 # With PACK <dir>, also creates <target>_run to tick the game in the headless host.
 include(CheckCompilerFlag)
 
@@ -74,9 +74,9 @@ function(openbof_add_game)
 		message(FATAL_ERROR "openbof_add_game(${target}): PACK directory does not exist: ${pack_dir}")
 	endif()
 
-	if(TARGET openbof3_headless)
-		set(headless_target openbof3_headless)
-		set(run_depends ${target} openbof3_headless)
+	if(TARGET openbof_headless)
+		set(headless_target openbof_headless)
+		set(run_depends ${target} openbof_headless)
 	elseif(TARGET OpenBOF::Headless)
 		set(headless_target OpenBOF::Headless)
 		set(run_depends ${target})

@@ -14,15 +14,15 @@
 #include <stdint.h>
 
 #if defined(_WIN32) || defined(__CYGWIN__)
-#if defined(OPENBOF_FFI_BUILD)
-#define OPENBOF_FFI_API __declspec(dllexport)
-#else
-#define OPENBOF_FFI_API __declspec(dllimport)
-#endif
+  #if defined(OPENBOF_FFI_BUILD)
+    #define OPENBOF_FFI_API __declspec(dllexport)
+  #else
+    #define OPENBOF_FFI_API __declspec(dllimport)
+  #endif
 #elif defined(__GNUC__) || defined(__clang__)
-#define OPENBOF_FFI_API __attribute__((visibility("default")))
+  #define OPENBOF_FFI_API __attribute__((visibility("default")))
 #else
-#define OPENBOF_FFI_API
+  #define OPENBOF_FFI_API
 #endif
 
 #ifdef __cplusplus
@@ -37,13 +37,13 @@ extern "C" {
 #define OPENBOF_MEMCARD_SLOT_COUNT ((uint32_t)15)
 #define OPENBOF_MEMCARD_NAME_CAPACITY ((size_t)21)
 
-typedef enum openbof_status {
-    OPENBOF_STATUS_OK = 0,
-    OPENBOF_STATUS_INVALID_ARGUMENT = 1,
-    OPENBOF_STATUS_INVALID_FORMAT = 2,
-    OPENBOF_STATUS_OUT_OF_RANGE = 3,
-    OPENBOF_STATUS_INTERNAL_ERROR = 4,
-    OPENBOF_STATUS_BUFFER_TOO_SMALL = 5
+typedef enum openbof_status { /* NOLINT(performance-enum-size) -- C11 ABI enum layout */
+                              OPENBOF_STATUS_OK = 0,
+                              OPENBOF_STATUS_INVALID_ARGUMENT = 1,
+                              OPENBOF_STATUS_INVALID_FORMAT = 2,
+                              OPENBOF_STATUS_OUT_OF_RANGE = 3,
+                              OPENBOF_STATUS_INTERNAL_ERROR = 4,
+                              OPENBOF_STATUS_BUFFER_TOO_SMALL = 5
 } openbof_status_t;
 
 typedef struct openbof_memcard_slot_info {
@@ -71,11 +71,11 @@ typedef struct openbof_emi_entry_info {
     uint16_t table_unknown;
 } openbof_emi_entry_info_t;
 
-typedef enum openbof_tim_mode {
-    OPENBOF_TIM_MODE_INDEXED4 = 0,
-    OPENBOF_TIM_MODE_INDEXED8 = 1,
-    OPENBOF_TIM_MODE_DIRECT15 = 2,
-    OPENBOF_TIM_MODE_DIRECT24 = 3
+typedef enum openbof_tim_mode { /* NOLINT(performance-enum-size) -- C11 ABI enum layout */
+                                OPENBOF_TIM_MODE_INDEXED4 = 0,
+                                OPENBOF_TIM_MODE_INDEXED8 = 1,
+                                OPENBOF_TIM_MODE_DIRECT15 = 2,
+                                OPENBOF_TIM_MODE_DIRECT24 = 3
 } openbof_tim_mode_t;
 
 typedef struct openbof_tim_info {

@@ -5,9 +5,8 @@ import re
 import subprocess
 import sys
 import tarfile
-from pathlib import PurePosixPath
-
 import tomllib
+from pathlib import PurePosixPath
 
 folder = "src/overlays/plchar"
 git = ["git", "--no-replace-objects", "-C", sys.argv[1]]

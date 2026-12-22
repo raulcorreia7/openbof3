@@ -100,12 +100,12 @@ The planner checks SDK versions, dependencies and conflicts. The campaign honors
 
 Link the smallest target that supplies the operations your tool needs.
 
-| CMake target                    | Entry point                                                                        | Use                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| `openbof3::sdk_modding_data`    | [PrototypeRegistry](../sdk/modding/include/openbof/modding/prototype_registry.hpp) | Validate and apply TOML prototype edits in memory.                    |
-| `openbof3::sdk_modding_package` | [mount_package](../sdk/modding/include/openbof/modding/package.hpp)                | Read a VFS mount and retain the same asset aliases for later lookups. |
-| `openbof3::sdk_modding_host`    | [mount_package_from_path](../sdk/modding/include/openbof/modding/package_host.hpp) | Open a host folder or ZIP archive and run the same package reader.    |
-| `openbof3::sdk_modding`         | [Two-stage loader](../sdk/modding/include/openbof/modding/mod_loader.hpp)          | Run scripts against the simulation.                                   |
+| CMake target                   | Entry point                                                                        | Use                                                                   |
+| ------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `openbof::sdk_modding_data`    | [PrototypeRegistry](../sdk/modding/include/openbof/modding/prototype_registry.hpp) | Validate and apply TOML prototype edits in memory.                    |
+| `openbof::sdk_modding_package` | [mount_package](../sdk/modding/include/openbof/modding/package.hpp)                | Read a VFS mount and retain the same asset aliases for later lookups. |
+| `openbof::sdk_modding_host`    | [mount_package_from_path](../sdk/modding/include/openbof/modding/package_host.hpp) | Open a host folder or ZIP archive and run the same package reader.    |
+| `openbof::sdk_modding`         | [Two-stage loader](../sdk/modding/include/openbof/modding/mod_loader.hpp)          | Run scripts against the simulation.                                   |
 
 Use `load_package_from_mount` if you only need the owned documents and script text. The reader prefers `pack.toml` and falls back to `mod.toml` only when the first file is absent. A malformed manifest fails the load. Scripts are optional.
 
@@ -161,10 +161,10 @@ The [vanilla_caps script](../games/bof3/packs/vanilla_caps/scripts/control.luau)
 
 ## Total Conversions & Standalone Headless Boot
 
-A pack with `type = "total_conversion"` boots directly on `openbof3_headless` with zero BOF3 assets or legacy adapters (see [`games/sandbox/pack.toml`](../games/sandbox/pack.toml)):
+A pack with `type = "total_conversion"` boots directly on `openbof_headless` with zero BOF3 assets or legacy adapters (see [`games/sandbox/pack.toml`](../games/sandbox/pack.toml)):
 
 ```sh
-./build/linux-debug/bin/openbof3_headless \
+./build/linux-debug/bin/openbof_headless \
   --pack games/sandbox \
   --game ./build/linux-debug/lib/libsandbox_game.so \
   --ticks 120 --verify-zero-alloc --verify-formats

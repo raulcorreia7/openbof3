@@ -121,6 +121,23 @@ endif()
 if(BUILD_TESTING)
 	add_executable(engine_sim_tests)
 	target_link_libraries(engine_sim_tests PRIVATE engine::sim engine::test_main engine::warnings)
+	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+		# Shared library uses -fPIC + ENTT_API_EXPORT; executable uses -fPIE + ENTT_API_IMPORT.
+		target_precompile_headers(engine_sim_tests PRIVATE
+			<entt/entity/registry.hpp>
+			<entt/entity/entity.hpp>
+			<entt/meta/meta.hpp>
+			<entt/signal/dispatcher.hpp>
+			<algorithm>
+			<cstdint>
+			<memory>
+			<optional>
+			<span>
+			<string>
+			<string_view>
+			<vector>
+		)
+	endif()
 	foreach(name IN ITEMS ecs_churn hierarchy_relations_prefab reflection_snapshot events_scheduler)
 		add_doctest_source(engine_sim_tests engine_sim_${name} tests/${name}.cpp)
 	endforeach()

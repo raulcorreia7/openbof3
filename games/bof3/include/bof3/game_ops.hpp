@@ -12,21 +12,21 @@ inline constexpr u8 kScenarioStateScriptActive = 0x40u;
 inline constexpr u16 kGameFlagScriptActive = 0x0100u;
 
 // Scenario/area/scene table strides and byte offsets (LP64 verified).
-inline constexpr std::size_t kScenarioHandlerUpdateOffset = 0x00u;
-inline constexpr std::size_t kScenarioHandlerRecordOffset = 0x08u;
-inline constexpr std::size_t kScenarioHandlerCallOffset = 0x20u;
-inline constexpr std::size_t kAreaHookCount = 28u;
-inline constexpr std::size_t kAreaHookStride = 0x10u;
-inline constexpr std::size_t kAreaHookMapOffset = 0x00u;
-inline constexpr std::size_t kAreaHookHandlerOffset = 0x08u;
+inline constexpr usize kScenarioHandlerUpdateOffset = 0x00u;
+inline constexpr usize kScenarioHandlerRecordOffset = 0x08u;
+inline constexpr usize kScenarioHandlerCallOffset = 0x20u;
+inline constexpr usize kAreaHookCount = 28u;
+inline constexpr usize kAreaHookStride = 0x10u;
+inline constexpr usize kAreaHookMapOffset = 0x00u;
+inline constexpr usize kAreaHookHandlerOffset = 0x08u;
 
-inline constexpr std::size_t kActorCallbackIndexOffset = 0x8Au;
-inline constexpr std::size_t kActorMessageIdOffset = 0x8Cu;
-inline constexpr std::size_t kActorTimerOffset = 0x09u;
-inline constexpr std::size_t kActorFlagsOffset = 0x00u;
-inline constexpr std::size_t kActorTypeOffset = 0x05u;
-inline constexpr std::size_t kActorLayerOffset = 0x09u;
-inline constexpr std::size_t kSpawnedActorStride = 0x88u;
+inline constexpr usize kActorCallbackIndexOffset = 0x8Au;
+inline constexpr usize kActorMessageIdOffset = 0x8Cu;
+inline constexpr usize kActorTimerOffset = 0x09u;
+inline constexpr usize kActorFlagsOffset = 0x00u;
+inline constexpr usize kActorTypeOffset = 0x05u;
+inline constexpr usize kActorLayerOffset = 0x09u;
+inline constexpr usize kSpawnedActorStride = 0x88u;
 
 inline constexpr u16 kActorMessageObjectBit = 0x4000u;
 inline constexpr u8 kActorCallbackNone = 0xFFu;
@@ -35,34 +35,34 @@ inline constexpr u8 kActorTypeToggleLock = 4u;
 inline constexpr u32 kSceneFlagToggleLock = 28u;
 inline constexpr u32 kSceneFlagReturnPoint = 119u;
 
-inline constexpr std::size_t kSaveUnk10Offset = 0x10u;
-inline constexpr std::size_t kSaveSceneStepOffset = 0x12u;
-inline constexpr std::size_t kSaveSceneEventModeOffset = 0x13u;
-inline constexpr std::size_t kSaveSceneEventStepOffset = 0x14u;
-inline constexpr std::size_t kSaveSceneEventSelectionOffset = 0x15u;
-inline constexpr std::size_t kSaveSceneEventTimerOffset = 0x18u;
-inline constexpr std::size_t kSaveSceneFlagRowsOffset = 0x5B0u;
-inline constexpr std::size_t kSaveSceneEventFlagsOffset = 0x650u;
-inline constexpr std::size_t kSaveEventFlagsSize = 16u;
-inline constexpr std::size_t kSaveBgmIdOffset = 0x751u;
-inline constexpr std::size_t kSaveReturnPointXOffset = 0x768u;
-inline constexpr std::size_t kSaveReturnPointYOffset = 0x76Cu;
-inline constexpr std::size_t kSaveReturnPointAreaIdOffset = 0x770u;
-inline constexpr std::size_t kSaveReturnPointPendingOffset = 0x772u;
-inline constexpr std::size_t kSaveFoundGenesOffset = 0xC70u;
-inline constexpr std::size_t kSceneFlagRowCount = 20u;
-inline constexpr std::size_t kSceneFlagRowBytes = 8u;
+inline constexpr usize kSaveUnk10Offset = 0x10u;
+inline constexpr usize kSaveSceneStepOffset = 0x12u;
+inline constexpr usize kSaveSceneEventModeOffset = 0x13u;
+inline constexpr usize kSaveSceneEventStepOffset = 0x14u;
+inline constexpr usize kSaveSceneEventSelectionOffset = 0x15u;
+inline constexpr usize kSaveSceneEventTimerOffset = 0x18u;
+inline constexpr usize kSaveSceneFlagRowsOffset = 0x5B0u;
+inline constexpr usize kSaveSceneEventFlagsOffset = 0x650u;
+inline constexpr usize kSaveEventFlagsSize = 16u;
+inline constexpr usize kSaveBgmIdOffset = 0x751u;
+inline constexpr usize kSaveReturnPointXOffset = 0x768u;
+inline constexpr usize kSaveReturnPointYOffset = 0x76Cu;
+inline constexpr usize kSaveReturnPointAreaIdOffset = 0x770u;
+inline constexpr usize kSaveReturnPointPendingOffset = 0x772u;
+inline constexpr usize kSaveFoundGenesOffset = 0xC70u;
+inline constexpr usize kSceneFlagRowCount = 20u;
+inline constexpr usize kSceneFlagRowBytes = 8u;
 inline constexpr u8 kSceneStepUpdateEvent = 1u;
 inline constexpr u8 kSceneEventNone = 0u;
 inline constexpr u8 kSceneDefaultScriptVar = 0xF0u;
 
-inline constexpr std::size_t kGameAreaIdOffset = 0x00u;
-inline constexpr std::size_t kGameAreaRequestFlagsOffset = 0x02u;
-inline constexpr std::size_t kGameAreaCellTypeOffset = 0x03u;
-inline constexpr std::size_t kGameLeaderFacingOffset = 0x08u;
-inline constexpr std::size_t kGameLeaderCharIdOffset = 0x89u;
-inline constexpr std::size_t kGameFlagsOffset = 0x3FCu;
-inline constexpr std::size_t kSysThreadRequestOffset = 0x80u;
+inline constexpr usize kGameAreaIdOffset = 0x00u;
+inline constexpr usize kGameAreaRequestFlagsOffset = 0x02u;
+inline constexpr usize kGameAreaCellTypeOffset = 0x03u;
+inline constexpr usize kGameLeaderFacingOffset = 0x08u;
+inline constexpr usize kGameLeaderCharIdOffset = 0x89u;
+inline constexpr usize kGameFlagsOffset = 0x3FCu;
+inline constexpr usize kSysThreadRequestOffset = 0x80u;
 
 inline constexpr u8 kGameRequestMessage = 2u;
 inline constexpr u8 kGameNone = 0xFFu;
@@ -70,7 +70,7 @@ inline constexpr u8 kFacingDownRight = 4u;
 inline constexpr u8 kTriggerAnyFacing = 8u;
 inline constexpr u8 kTriggerVerticalBit = 0x80u;
 inline constexpr u8 kTriggerFacingMask = 0x0Fu;
-inline constexpr std::size_t kAreaTriggerStride = 5u;
+inline constexpr usize kAreaTriggerStride = 5u;
 
 inline constexpr u16 kAreaIdMomoTowerFirstFloor = 40u;
 inline constexpr u16 kAreaIdMomoTowerTop = 48u;
@@ -159,10 +159,9 @@ inline void write_u16(u8* ptr, u16 value) noexcept {
     return value;
 }
 
-template <typename Fn>
-[[nodiscard]] inline Fn read_fn(const u8* ptr) noexcept {
+template <typename Fn> [[nodiscard]] inline Fn read_fn(const u8* ptr) noexcept {
     Fn fn = nullptr;
-    std::memcpy(&fn, ptr, sizeof(fn));
+    std::memcpy(static_cast<void*>(&fn), ptr, sizeof(fn));
     return fn;
 }
 
@@ -195,10 +194,10 @@ inline u8* set_script_active(u8* scene_frame, u8* game) noexcept {
 // Dispatches the active scenario's update callback (through Port_HookTableBase) and updates the scene.
 inline void scenario_update(const void* default_handlers, const u8* scene_frame, TableBaseFn hook_table,
                             VoidFn update_scene) {
-    const auto* const* handlers =
-        static_cast<const u8* const*>(hook_table("scenario_handlers", default_handlers));
-    const auto idx = static_cast<std::ptrdiff_t>(static_cast<i8>(scene_frame[0]));
-    const VoidFn fn = read_fn<VoidFn>(handlers[idx] + kScenarioHandlerUpdateOffset);
+    const auto* const* handlers = static_cast<const u8* const*>(hook_table("scenario_handlers", default_handlers));
+    const u8 raw_idx = scene_frame[0];
+    const auto idx = (raw_idx >= 0x80u) ? (static_cast<isize>(raw_idx) - 256) : static_cast<isize>(raw_idx);
+    const auto fn = read_fn<VoidFn>(handlers[idx] + kScenarioHandlerUpdateOffset);
     fn();
     update_scene();
 }
@@ -210,10 +209,10 @@ inline void scenario_dispatch_record(u8* actor, const void* default_handlers, co
     if ((message_id & kActorMessageObjectBit) != 0u) {
         dispatch_object(actor);
     } else {
-        const auto* const* handlers =
-            static_cast<const u8* const*>(hook_table("scenario_handlers", default_handlers));
-        const auto idx = static_cast<std::ptrdiff_t>(static_cast<i8>(scene_frame[0]));
-        const RecordFn fn = read_fn<RecordFn>(handlers[idx] + kScenarioHandlerRecordOffset);
+        const auto* const* handlers = static_cast<const u8* const*>(hook_table("scenario_handlers", default_handlers));
+        const u8 raw_idx = scene_frame[0];
+        const auto idx = (raw_idx >= 0x80u) ? (static_cast<isize>(raw_idx) - 256) : static_cast<isize>(raw_idx);
+        const auto fn = read_fn<RecordFn>(handlers[idx] + kScenarioHandlerRecordOffset);
         fn(actor);
     }
     actor[kActorCallbackIndexOffset] = kActorCallbackNone;
@@ -222,11 +221,11 @@ inline void scenario_dispatch_record(u8* actor, const void* default_handlers, co
 // Scans the 28-entry area hook table for the current area ID and dispatches its handler.
 [[nodiscard]] inline i8 call_area(i32 handler_x, i32 handler_y, const u8* game_area, const u8* area_hooks) {
     const u16 current = read_u16(game_area + kGameAreaIdOffset);
-    for (std::size_t count = 0; count < kAreaHookCount; ++count) {
-        const std::size_t offset = count * kAreaHookStride;
+    for (usize count = 0; count < kAreaHookCount; ++count) {
+        const usize offset = count * kAreaHookStride;
         const u8* row = area_hooks + offset;
         if (row[kAreaHookMapOffset] == current) {
-            const AreaHookFn fn = read_fn<AreaHookFn>(row + kAreaHookHandlerOffset);
+            const auto fn = read_fn<AreaHookFn>(row + kAreaHookHandlerOffset);
             return fn(handler_x & 0xFFFF, handler_y & 0xFFFF, static_cast<i32>(offset), static_cast<i32>(current));
         }
     }
@@ -235,19 +234,22 @@ inline void scenario_dispatch_record(u8* actor, const void* default_handlers, co
 
 // Runs the active scenario's optional call handler, falling back to call_area when negative or null.
 [[nodiscard]] inline i32 scenario_call(u16 arg0, u16 arg1, void** self_actor_slot, const void* default_handlers,
-                                       const u8* scene_frame, TableBaseFn hook_table,
-                                       i8 (*call_area_fn)(i32, i32)) {
+                                       const u8* scene_frame, TableBaseFn hook_table, i8 (*call_area_fn)(i32, i32)) {
     void* saved = *self_actor_slot;
-    const auto* const* handlers =
-        static_cast<const u8* const*>(hook_table("scenario_handlers", default_handlers));
-    const auto idx = static_cast<std::ptrdiff_t>(static_cast<i8>(scene_frame[0]));
-    const CallFn handler = read_fn<CallFn>(handlers[idx] + kScenarioHandlerCallOffset);
+    const auto* const* handlers = static_cast<const u8* const*>(hook_table("scenario_handlers", default_handlers));
+    const u8 raw_idx = scene_frame[0];
+    const auto idx = (raw_idx >= 0x80u) ? (static_cast<isize>(raw_idx) - 256) : static_cast<isize>(raw_idx);
+    const auto handler = read_fn<CallFn>(handlers[idx] + kScenarioHandlerCallOffset);
     i32 result = -1;
+    auto widen_i8 = [](i8 value) noexcept -> i32 {
+        const auto raw = static_cast<u8>(value);
+        return (raw >= 0x80u) ? (static_cast<i32>(raw) - 256) : static_cast<i32>(raw);
+    };
     if (handler != nullptr) {
-        result = handler(static_cast<i32>(arg0), static_cast<i32>(arg1));
+        result = widen_i8(handler(static_cast<i32>(arg0), static_cast<i32>(arg1)));
     }
     if (result < 0) {
-        result = call_area_fn(static_cast<i32>(arg0), static_cast<i32>(arg1));
+        result = widen_i8(call_area_fn(static_cast<i32>(arg0), static_cast<i32>(arg1)));
     } else {
         result = 1;
     }
@@ -266,7 +268,7 @@ inline void scenario_dispatch_record(u8* actor, const void* default_handlers, co
     const u8 cell_x = static_cast<u8>(x);
     const u8 cell_y = static_cast<u8>(y);
 
-    for (std::size_t i = 0; i < count; ++i, entry += kAreaTriggerStride) {
+    for (usize i = 0; i < count; ++i, entry += kAreaTriggerStride) {
         const u8 length = entry[4];
         if (length == 0u || entry[0] != area_id) {
             continue;
@@ -298,7 +300,9 @@ inline void scenario_dispatch_record(u8* actor, const void* default_handlers, co
 
 // Dispatches a signed-byte indexed handler table entry when non-null.
 inline void dispatch_signed_byte(const VoidFn* table, i8 index) {
-    const VoidFn fn = table[static_cast<std::ptrdiff_t>(index)];
+    const auto raw_idx = static_cast<u8>(index);
+    const auto idx = (raw_idx >= 0x80u) ? (static_cast<isize>(raw_idx) - 256) : static_cast<isize>(raw_idx);
+    const VoidFn fn = table[idx];
     if (fn != nullptr) {
         fn();
     }
@@ -311,7 +315,7 @@ inline void update_scene(const VoidFn* scene_step_handlers, const u8* save_data)
 
 // Dispatches a scene object callback with (actor, save_data.scene_event_flags).
 inline void dispatch_scene_object(u8* actor, const SceneObjectFn* scene_objects, u8* save_data) {
-    const auto idx = static_cast<std::size_t>(actor[kActorCallbackIndexOffset]);
+    const auto idx = static_cast<usize>(actor[kActorCallbackIndexOffset]);
     scene_objects[idx](actor, save_data + kSaveSceneEventFlagsOffset);
 }
 
@@ -339,7 +343,7 @@ inline void start_toggle_lock(i32 frames, u8* spawned_actors, u8* save_data, Fin
     if (index == kGameNone) {
         return;
     }
-    u8* slot = spawned_actors + (static_cast<std::size_t>(index) * kSpawnedActorStride);
+    u8* slot = spawned_actors + (static_cast<usize>(index) * kSpawnedActorStride);
     slot[kActorFlagsOffset] = kActorFlagInUse;
     slot[kActorTypeOffset] = kActorTypeToggleLock;
     slot[kActorLayerOffset] = static_cast<u8>(frames);
@@ -387,8 +391,8 @@ inline void update_event(const VoidFn* scene_events, const u8* save_data) {
     save_data[kSaveReturnPointPendingOffset] = 0u;
     clear_flag(event_flags, kSceneFlagReturnPoint);
     request_area_change(read_u16(save_data + kSaveReturnPointAreaIdOffset),
-                        read_i32(save_data + kSaveReturnPointXOffset),
-                        read_i32(save_data + kSaveReturnPointYOffset), kFacingDownRight);
+                        read_i32(save_data + kSaveReturnPointXOffset), read_i32(save_data + kSaveReturnPointYOffset),
+                        kFacingDownRight);
     return true;
 }
 
@@ -396,30 +400,29 @@ inline void update_event(const VoidFn* scene_events, const u8* save_data) {
 [[nodiscard]] inline i8 run_return_point_hook(i32 handler_x, i32 handler_y, const u8* game_area,
                                               const ReturnPointHooks& hooks) {
     switch (read_u16(game_area + kGameAreaIdOffset)) {
-        case kAreaIdMomoTowerFirstFloor:
-            return hooks.momo_first_floor(handler_x, handler_y);
-        case kAreaIdMomoTowerTop:
-            return hooks.momo_top(handler_x, handler_y);
-        case kAreaIdRelayPointAPlatform:
-            return hooks.relay_platform(handler_x, handler_y);
-        case kAreaIdCaerXhanLiftArea:
-            return hooks.caer_xhan_lift(handler_x, handler_y);
-        case kAreaIdMyriaStationWorkers:
-            return hooks.myria_workers(handler_x, handler_y);
-        case kAreaIdMyriaStationHeal:
-            return hooks.myria_heal();
-        case kAreaIdMyriaStationPlantRoom:
-            return hooks.myria_plant_room();
-        case kAreaIdMyriaStationAfterSamples:
-            return hooks.myria_after_samples(handler_x, handler_y);
-        default:
-            return 0;
+    case kAreaIdMomoTowerFirstFloor:
+        return hooks.momo_first_floor(handler_x, handler_y);
+    case kAreaIdMomoTowerTop:
+        return hooks.momo_top(handler_x, handler_y);
+    case kAreaIdRelayPointAPlatform:
+        return hooks.relay_platform(handler_x, handler_y);
+    case kAreaIdCaerXhanLiftArea:
+        return hooks.caer_xhan_lift(handler_x, handler_y);
+    case kAreaIdMyriaStationWorkers:
+        return hooks.myria_workers(handler_x, handler_y);
+    case kAreaIdMyriaStationHeal:
+        return hooks.myria_heal();
+    case kAreaIdMyriaStationPlantRoom:
+        return hooks.myria_plant_room();
+    case kAreaIdMyriaStationAfterSamples:
+        return hooks.myria_after_samples(handler_x, handler_y);
+    default:
+        return 0;
     }
 }
 
 // Runs the two-step found-gene scene event (flag, message, XA stream, BGM pause/resume).
-inline void run_gene_found(u8* save_data, u8* sys_threads, u8* script_actor, char* text_var0,
-                           const GeneFoundOps& ops) {
+inline void run_gene_found(u8* save_data, u8* sys_threads, u8* script_actor, char* text_var0, const GeneFoundOps& ops) {
     const u8 step = save_data[kSaveSceneEventStepOffset];
     u8* request = sys_threads + kSysThreadRequestOffset;
     if (step == kGeneFoundShow) {
@@ -460,7 +463,7 @@ inline void run_gene_found(u8* save_data, u8* sys_threads, u8* script_actor, cha
     if (scene >= kSceneFlagRowCount || bit >= kSceneFlagRowBytes * 8u) {
         return nullptr;
     }
-    return save_data + kSaveSceneFlagRowsOffset + (static_cast<std::size_t>(scene) * kSceneFlagRowBytes);
+    return save_data + kSaveSceneFlagRowsOffset + (static_cast<usize>(scene) * kSceneFlagRowBytes);
 }
 
 } // namespace bof3::game_ops

@@ -5,7 +5,7 @@
 namespace {
 
 extern "C" {
-std::int64_t Port_HookValue(int id, std::int64_t value, ...);
+bof3::i64 Port_HookValue(int id, bof3::i64 value, ...);
 void* Port_HookTableBase(const char* name, const volatile void* default_base);
 
 void UI_PanelOpenTask(bof3::u32 panel_index, bof3::u32 mode);
@@ -22,9 +22,9 @@ extern bof3::u8* g_AreaLoads[];
 } // extern "C"
 
 bof3::i8 hook_choice_selection(bof3::i8 selection, bof3::u8 step_id, bof3::i8 last_row) {
-    return static_cast<bof3::i8>(
-        Port_HookValue(bof3::ui_message_ops::kHookChoiceSelection, static_cast<std::int64_t>(selection),
-                       static_cast<unsigned>(step_id), static_cast<int>(last_row)));
+    return static_cast<bof3::i8>(Port_HookValue(bof3::ui_message_ops::kHookChoiceSelection,
+                                                static_cast<bof3::i64>(selection), static_cast<unsigned>(step_id),
+                                                static_cast<int>(last_row)));
 }
 
 bof3::u8* const* hooked_area_loads() {

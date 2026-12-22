@@ -76,8 +76,7 @@ void unlink_child_siblings(entt::registry& registry, entt::entity child, entt::e
 
 void decrement_parent_child_count(entt::registry& registry, entt::entity parent) {
     if (parent == entt::null || !registry.valid(parent)) return;
-    if (auto* parent_children = registry.try_get<Children>(parent);
-        parent_children && (parent_children->count > 0)) {
+    if (auto* parent_children = registry.try_get<Children>(parent); parent_children && (parent_children->count > 0)) {
         --parent_children->count;
     }
 }

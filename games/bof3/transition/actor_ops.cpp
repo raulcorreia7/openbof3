@@ -9,7 +9,7 @@ bof3::u8* scratch_self_slot() noexcept;
 extern "C" {
 void* psx_host_ptr(bof3::u32 address);
 bof3::u32 psx_guest_addr(const void* ptr);
-int Port_HookFuncCall(int id, std::int32_t* out_ret, ...);
+int Port_HookFuncCall(int id, bof3::i32* out_ret, ...);
 const bof3::u8* session_scene_frame(void);
 
 bof3::i8 Script_FindSlot(bof3::i32 code);
@@ -87,7 +87,7 @@ void Actor_SelectSprite(bof3::u32 record_index) {
 }
 
 bof3::i32 Script_ReadValue(bof3::u32 type) {
-    std::int32_t hooked = 0;
+    bof3::i32 hooked = 0;
     if (Port_HookFuncCall(bof3::actor_ops::kHookScriptReadValue, &hooked, type) != 0) {
         return static_cast<bof3::i32>(hooked);
     }

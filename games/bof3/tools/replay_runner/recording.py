@@ -3,10 +3,10 @@
 import hashlib
 import itertools
 import re
+import tomllib
 from pathlib import Path
 
 import image_trace
-import tomllib
 
 from .model import BUTTONS, VANILLA
 

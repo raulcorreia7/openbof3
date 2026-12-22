@@ -14,13 +14,13 @@ TEST_CASE("ui_utilities clear_format_buffer zeroes only the first 32 bytes") {
     std::array<u8, 48> buffer{};
     buffer.fill(0xA5u);
 
-    bof3::ui::clear_format_buffer(std::span<u8, bof3::ui::kTextFormatBufferBytes>{
-        buffer.data(), bof3::ui::kTextFormatBufferBytes});
+    bof3::ui::clear_format_buffer(
+        std::span<u8, bof3::ui::kTextFormatBufferBytes>{buffer.data(), bof3::ui::kTextFormatBufferBytes});
 
-    for (std::size_t i = 0; i < 32u; ++i) {
+    for (bof3::usize i = 0; i < 32u; ++i) {
         CHECK(buffer[i] == 0u);
     }
-    for (std::size_t i = 32u; i < buffer.size(); ++i) {
+    for (bof3::usize i = 32u; i < buffer.size(); ++i) {
         CHECK(buffer[i] == 0xA5u);
     }
 }
@@ -30,7 +30,7 @@ TEST_CASE("ui_utilities set_message_variable clamps at 31 bytes and always NUL-t
     vars.fill(0xCCu);
 
     std::array<u8, 40> src{};
-    for (std::size_t i = 0; i < src.size(); ++i) {
+    for (bof3::usize i = 0; i < src.size(); ++i) {
         src[i] = static_cast<u8>('A' + (i % 26));
     }
 

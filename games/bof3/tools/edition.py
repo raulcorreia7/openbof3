@@ -6,10 +6,9 @@ import hashlib
 import json
 import os
 import re
+import tomllib
 import zipfile
 from pathlib import Path
-
-import tomllib
 
 TEXTURE_KEY = re.compile(r"[1-9][0-9]*x[1-9][0-9]*-[0-9a-f]{16}")
 MANIFEST_LIMIT = 65536

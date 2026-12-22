@@ -82,7 +82,7 @@ TEST_CASE("sys_primitives copy_bytes_forward handles zero, non-overlapping and o
 
 TEST_CASE("sys_primitives copy_string enforces limit byte wrap, stops at NUL and always terminates") {
     std::array<u8, 260> src{};
-    for (std::size_t i = 0; i < 258; ++i) {
+    for (bof3::usize i = 0; i < 258; ++i) {
         src[i] = static_cast<u8>('A' + (i % 26));
     }
     src[258] = 0u;
@@ -189,9 +189,9 @@ TEST_CASE("sys_primitives triangle_winding truncates to signed 16-bit before sig
 
     // Extreme negative/positive coords (no UB in C++23).
     const i32 extreme = bof3::sys::triangle_winding(Pos2{-32768, -32768}, Pos2{32767, 0}, Pos2{0, 32767});
-    const auto expected = static_cast<i32>(static_cast<i16>(
-        static_cast<u16>((static_cast<u32>(32767 - (-32768)) * static_cast<u32>(32767 - 0)) -
-                         (static_cast<u32>(0 - (-32768)) * static_cast<u32>(0 - 32767)))));
+    const auto expected = static_cast<i32>(
+        static_cast<i16>(static_cast<u16>((static_cast<u32>(32767 - (-32768)) * static_cast<u32>(32767 - 0)) -
+                                          (static_cast<u32>(0 - (-32768)) * static_cast<u32>(0 - 32767)))));
     CHECK(extreme == expected);
 }
 
@@ -239,21 +239,8 @@ TEST_CASE("sys_primitives setup script skip helpers traverse nested if blocks an
     //   0xFE                    (block end)
     //   0xAA                    (sentinel after block)
     std::vector<u8> stream = {
-        0xF0, 0x01, 0x02,
-        0xC0, 0x11,
-        0xF9, 0x05,
-        0xFA,
-        0xFD,
-        0xF4, 0x03,
-        0xC1, 0x22,
-        0xF8,
-        0xF6, 0x04,
-        0xC2, 0x33,
-        0xF7,
-        0xC3, 0x44,
-        0xF5,
-        0xFE,
-        0xAA,
+        0xF0, 0x01, 0x02, 0xC0, 0x11, 0xF9, 0x05, 0xFA, 0xFD, 0xF4, 0x03, 0xC1,
+        0x22, 0xF8, 0xF6, 0x04, 0xC2, 0x33, 0xF7, 0xC3, 0x44, 0xF5, 0xFE, 0xAA,
     };
 
     u8* after_if = bof3::sys::skip_setup_branch(stream.data(), kOpcodeLengths);

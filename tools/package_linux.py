@@ -209,10 +209,10 @@ def write_metadata(
     text = """OpenBOF Linux development build
 
 Run these commands from the unpacked directory.
-  bin/openbof3_headless --pack sandbox --game ./lib/libsandbox_game.so --ticks 120 --verify-zero-alloc
+  bin/openbof_headless --pack sandbox --game ./lib/libsandbox_game.so --ticks 120 --verify-zero-alloc
   cmake -S example -B example-build -DCMAKE_PREFIX_PATH="$PWD"
   cmake --build example-build
-  bin/openbof3_headless --pack example --game "$(cat example-build/module.txt)"
+  bin/openbof_headless --pack example --game "$(cat example-build/module.txt)"
 
 Use OpenBOF::GameSDK for C and C++ modules and OpenBOF::Headless for the host.
 Third-party notices are in notices/. Payload hashes are in manifest.json.
@@ -314,11 +314,11 @@ def main() -> None:
     try:
         # A partial client build can leave an older headless executable using
         # a different C++ GameHost layout. Reconcile all targets before install.
-        targets = ["openbof3_headless", "sandbox_game"]
+        targets = ["openbof_headless", "sandbox_game"]
         if args.campaign:
-            targets.append("openbof3_campaign")
+            targets.append("bof3_campaign")
         elif args.standalone:
-            targets.append("openbof3_client")
+            targets.append("openbof_client")
         subprocess.run(
             [
                 "cmake",

@@ -217,7 +217,7 @@ struct ArenaCursor {
         const uptr begin = reinterpret_cast<uptr>(base);
         const uptr addr = reinterpret_cast<uptr>(ptr);
         if (addr < begin) return false;
-        const usize ptr_off = static_cast<usize>(addr - begin);
+        const auto ptr_off = static_cast<usize>(addr - begin);
         if (ptr_off > used) return false;
         asan_poison_region(base + ptr_off, used - ptr_off);
         used = ptr_off;
@@ -232,7 +232,7 @@ struct ArenaCursor {
     const uptr begin = reinterpret_cast<uptr>(base);
     const uptr addr = reinterpret_cast<uptr>(ptr);
     if ((addr & (alignment - 1u)) != 0u || addr < begin) return false;
-    const usize ptr_off = static_cast<usize>(addr - begin);
+    const auto ptr_off = static_cast<usize>(addr - begin);
     if (ptr_off > cursor.used || old_size > cursor.used - ptr_off) return false;
     if (ptr_off + old_size != cursor.used) return false;
     out_offset = ptr_off;

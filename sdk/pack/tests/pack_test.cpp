@@ -718,10 +718,11 @@ TEST_CASE("pack_test: cook_manifest_format_version_2_entries_validation") {
     CHECK_FALSE(
         parse_cook_manifest(R"json({"format_version": 2, "entries": [{"sha256": ")json" + Str(64u, 'A') + R"json("}]})")
             .has_value());
-    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": "short"}})json").has_value());
+    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": "short"}})json")
+            .has_value());
     CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": 42}})json").has_value());
-    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": {"sha256": 42}}})json")
-                    .has_value());
+    CHECK_FALSE(
+        parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": {"sha256": 42}}})json").has_value());
 }
 
 } // namespace

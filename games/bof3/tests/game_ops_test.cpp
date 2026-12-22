@@ -52,22 +52,30 @@ void* passthrough_table(const char* name, const volatile void* default_base) {
     return const_cast<void*>(default_base);
 }
 
-void handler_update() { g_log->events.push_back("update"); }
-void handler_scene_update() { g_log->events.push_back("scene_update"); }
-void handler_record(void*) { g_log->events.push_back("record"); }
-void handler_dispatch_obj(void*) { g_log->events.push_back("obj"); }
+void handler_update() {
+    g_log->events.emplace_back("update");
+}
+void handler_scene_update() {
+    g_log->events.emplace_back("scene_update");
+}
+void handler_record(void*) {
+    g_log->events.emplace_back("record");
+}
+void handler_dispatch_obj(void*) {
+    g_log->events.emplace_back("obj");
+}
 i8 handler_call_ok(i32, i32) {
-    g_log->events.push_back("call_ok");
+    g_log->events.emplace_back("call_ok");
     return 0;
 }
 i8 handler_call_neg(i32, i32) {
-    g_log->events.push_back("call_neg");
+    g_log->events.emplace_back("call_neg");
     return -1;
 }
 i8 handler_call_area_fallback(i32 x, i32 y) {
     g_log->last_area_x = x;
     g_log->last_area_y = y;
-    g_log->events.push_back("call_area");
+    g_log->events.emplace_back("call_area");
     return 7;
 }
 i8 sample_area_hook(i32 x, i32 y, i32 off, i32 area) {
@@ -76,40 +84,84 @@ i8 sample_area_hook(i32 x, i32 y, i32 off, i32 area) {
     g_log->events.push_back("hook:" + std::to_string(off) + ":" + std::to_string(area));
     return 42;
 }
-void sample_scene_object(void*, u8*) { g_log->events.push_back("scene_obj"); }
-void sample_clear_flag(u8*, u32 bit) { g_log->events.push_back("clear:" + std::to_string(bit)); }
-void sample_set_flag(u8*, u32 bit) { g_log->events.push_back("set:" + std::to_string(bit)); }
-void sample_actor_clear() { g_log->events.push_back("actor_clear"); }
-u8 sample_find_free() { return 2u; }
-u8 sample_find_none() { return kGameNone; }
-u8 sample_cell_code(i32, i32) { return kReturnPointCellCode; }
-i32 sample_test_flag(const u8*, u32) { return g_log->flag_set_result; }
+void sample_scene_object(void*, u8*) {
+    g_log->events.emplace_back("scene_obj");
+}
+void sample_clear_flag(u8*, u32 bit) {
+    g_log->events.push_back("clear:" + std::to_string(bit));
+}
+void sample_set_flag(u8*, u32 bit) {
+    g_log->events.push_back("set:" + std::to_string(bit));
+}
+void sample_actor_clear() {
+    g_log->events.emplace_back("actor_clear");
+}
+u8 sample_find_free() {
+    return 2u;
+}
+u8 sample_find_none() {
+    return kGameNone;
+}
+u8 sample_cell_code(i32, i32) {
+    return kReturnPointCellCode;
+}
+i32 sample_test_flag(const u8*, u32) {
+    return g_log->flag_set_result;
+}
 void sample_area_change(u16 id, i32 x, i32 y, i32 facing) {
     g_log->last_change_area = id;
     g_log->last_change_x = x;
     g_log->last_change_y = y;
     g_log->last_change_facing = facing;
-    g_log->events.push_back("area_change");
+    g_log->events.emplace_back("area_change");
 }
 const char* sample_msg_text(i32 id) {
     g_log->events.push_back("msg:" + std::to_string(id));
     return "FIREGENE!";
 }
-void sample_req_msg(i32 id) { g_log->events.push_back("req:" + std::to_string(id)); }
-void sample_bgm_pause(i32 id) { g_log->events.push_back("pause:" + std::to_string(id)); }
-void sample_bgm_resume(i32 id) { g_log->events.push_back("resume:" + std::to_string(id)); }
-void sample_xa_start(i32 s, i32 c) { g_log->events.push_back("xa:" + std::to_string(s) + "," + std::to_string(c)); }
-u8 sample_xa_idle() { return g_log->xa_idle; }
-void sample_clear_active() { g_log->events.push_back("clear_active"); }
+void sample_req_msg(i32 id) {
+    g_log->events.push_back("req:" + std::to_string(id));
+}
+void sample_bgm_pause(i32 id) {
+    g_log->events.push_back("pause:" + std::to_string(id));
+}
+void sample_bgm_resume(i32 id) {
+    g_log->events.push_back("resume:" + std::to_string(id));
+}
+void sample_xa_start(i32 s, i32 c) {
+    g_log->events.push_back("xa:" + std::to_string(s) + "," + std::to_string(c));
+}
+u8 sample_xa_idle() {
+    return g_log->xa_idle;
+}
+void sample_clear_active() {
+    g_log->events.emplace_back("clear_active");
+}
 
-i8 hook_momo_first(i32, i32) { return 1; }
-i8 hook_momo_top(i32, i32) { return 2; }
-i8 hook_relay(i32, i32) { return 3; }
-i8 hook_lift(i32, i32) { return 4; }
-i8 hook_workers(i32, i32) { return 5; }
-i8 hook_heal() { return 6; }
-i8 hook_plant() { return 7; }
-i8 hook_after(i32, i32) { return 8; }
+i8 hook_momo_first(i32, i32) {
+    return 1;
+}
+i8 hook_momo_top(i32, i32) {
+    return 2;
+}
+i8 hook_relay(i32, i32) {
+    return 3;
+}
+i8 hook_lift(i32, i32) {
+    return 4;
+}
+i8 hook_workers(i32, i32) {
+    return 5;
+}
+i8 hook_heal() {
+    return 6;
+}
+i8 hook_plant() {
+    return 7;
+}
+i8 hook_after(i32, i32) {
+    return 8;
+}
 
 } // namespace
 
@@ -149,37 +201,41 @@ TEST_CASE("game_ops scenario update, record dispatch, and call fallback") {
     const RecordFn rec = &handler_record;
     const CallFn cal_ok = &handler_call_ok;
     const CallFn cal_neg = &handler_call_neg;
-    std::memcpy(handler_row.data() + kScenarioHandlerUpdateOffset, &upd, sizeof(upd));
-    std::memcpy(handler_row.data() + kScenarioHandlerRecordOffset, &rec, sizeof(rec));
-    std::memcpy(handler_row.data() + kScenarioHandlerCallOffset, &cal_ok, sizeof(cal_ok));
+    std::memcpy(handler_row.data() + kScenarioHandlerUpdateOffset, static_cast<const void*>(&upd), sizeof(upd));
+    std::memcpy(handler_row.data() + kScenarioHandlerRecordOffset, static_cast<const void*>(&rec), sizeof(rec));
+    std::memcpy(handler_row.data() + kScenarioHandlerCallOffset, static_cast<const void*>(&cal_ok), sizeof(cal_ok));
     const u8* table[1] = {handler_row.data()};
     std::array<u8, 32> frame{};
 
-    scenario_update(table, frame.data(), &passthrough_table, &handler_scene_update);
+    scenario_update(static_cast<const void*>(table), frame.data(), &passthrough_table, &handler_scene_update);
     CHECK(log.events == std::vector<std::string>{"table:scenario_handlers", "update", "scene_update"});
 
     log.events.clear();
     std::array<u8, 0x90> actor{};
     actor[kActorCallbackIndexOffset] = 3u;
-    scenario_dispatch_record(actor.data(), table, frame.data(), &passthrough_table, &handler_dispatch_obj);
+    scenario_dispatch_record(actor.data(), static_cast<const void*>(table), frame.data(), &passthrough_table,
+                             &handler_dispatch_obj);
     CHECK(log.events == std::vector<std::string>{"table:scenario_handlers", "record"});
     CHECK(actor[kActorCallbackIndexOffset] == kActorCallbackNone);
 
     log.events.clear();
     write_u16(actor.data() + kActorMessageIdOffset, kActorMessageObjectBit);
-    scenario_dispatch_record(actor.data(), table, frame.data(), &passthrough_table, &handler_dispatch_obj);
+    scenario_dispatch_record(actor.data(), static_cast<const void*>(table), frame.data(), &passthrough_table,
+                             &handler_dispatch_obj);
     CHECK(log.events == std::vector<std::string>{"obj"});
     CHECK(actor[kActorCallbackIndexOffset] == kActorCallbackNone);
 
     log.events.clear();
     int dummy_actor = 0;
     void* self_slot = &dummy_actor;
-    CHECK(scenario_call(1u, 2u, &self_slot, table, frame.data(), &passthrough_table, &handler_call_area_fallback) == 1);
+    CHECK(scenario_call(1u, 2u, &self_slot, static_cast<const void*>(table), frame.data(), &passthrough_table,
+                        &handler_call_area_fallback) == 1);
     CHECK(self_slot == &dummy_actor);
 
     log.events.clear();
-    std::memcpy(handler_row.data() + kScenarioHandlerCallOffset, &cal_neg, sizeof(cal_neg));
-    CHECK(scenario_call(3u, 4u, &self_slot, table, frame.data(), &passthrough_table, &handler_call_area_fallback) == 7);
+    std::memcpy(handler_row.data() + kScenarioHandlerCallOffset, static_cast<const void*>(&cal_neg), sizeof(cal_neg));
+    CHECK(scenario_call(3u, 4u, &self_slot, static_cast<const void*>(table), frame.data(), &passthrough_table,
+                        &handler_call_area_fallback) == 7);
     CHECK(log.last_area_x == 3);
     CHECK(log.last_area_y == 4);
 }
@@ -193,15 +249,14 @@ TEST_CASE("game_ops area hooks and triggers") {
     write_u16(area.data(), 12u);
     hooks[5 * kAreaHookStride + kAreaHookMapOffset] = 12u;
     const AreaHookFn fn = &sample_area_hook;
-    std::memcpy(hooks.data() + 5 * kAreaHookStride + kAreaHookHandlerOffset, &fn, sizeof(fn));
+    std::memcpy(hooks.data() + 5 * kAreaHookStride + kAreaHookHandlerOffset, static_cast<const void*>(&fn), sizeof(fn));
     CHECK(call_area(0x10002, 0x20003, area.data(), hooks.data()) == 42);
     CHECK(log.last_area_x == 2);
     CHECK(log.last_area_y == 3);
 
     game[kGameLeaderFacingOffset] = 2u;
     const std::array<u8, 10> triggers = {
-        12u, 4u, 5u, static_cast<u8>(kTriggerVerticalBit | 2u), 3u,
-        12u, 8u, 9u, kTriggerAnyFacing, 2u,
+        12u, 4u, 5u, static_cast<u8>(kTriggerVerticalBit | 2u), 3u, 12u, 8u, 9u, kTriggerAnyFacing, 2u,
     };
     CHECK(find_area_trigger(triggers.data(), 2u, 4u, 7u, area.data(), game.data()) == 0);
     CHECK(find_area_trigger(triggers.data(), 2u, 9u, 9u, area.data(), game.data()) == 1);

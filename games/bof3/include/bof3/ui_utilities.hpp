@@ -11,8 +11,8 @@ namespace bof3::ui {
 inline constexpr u32 kTextVariableSlots = 16u;
 inline constexpr u32 kTextVariableLength = 32u;
 inline constexpr u32 kTextVariableMaxLength = kTextVariableLength - 1u;
-inline constexpr std::size_t kTextFormatBufferWords = 8u;
-inline constexpr std::size_t kTextFormatBufferBytes = kTextFormatBufferWords * sizeof(u32);
+inline constexpr usize kTextFormatBufferWords = 8u;
+inline constexpr usize kTextFormatBufferBytes = kTextFormatBufferWords * sizeof(u32);
 inline constexpr u8 kStringEnd = 0x00u;
 
 // Shared message resource table address and Port_HookEvent metadata for UI_MessageGetText.
@@ -29,7 +29,7 @@ struct SharedMessageEntry {
 
 // Clears the first eight 32-bit words (32 bytes) of the shared UI text format buffer.
 inline void clear_format_buffer(std::span<u8, kTextFormatBufferBytes> buffer) noexcept {
-    for (std::size_t i = 0; i < kTextFormatBufferBytes; ++i) {
+    for (usize i = 0; i < kTextFormatBufferBytes; ++i) {
         buffer[i] = 0u;
     }
 }
@@ -38,7 +38,7 @@ inline void clear_format_buffer(std::span<u8, kTextFormatBufferBytes> buffer) no
 // Uses a forward byte loop to preserve retail behavior for overlapping buffers.
 inline void set_message_variable(u8* variables_base, u8 slot, u8 length, const u8* text) noexcept {
     const u8 clamped = length >= kTextVariableLength ? static_cast<u8>(kTextVariableMaxLength) : length;
-    u8* dest = variables_base + (static_cast<std::size_t>(slot) * kTextVariableLength);
+    u8* dest = variables_base + (static_cast<usize>(slot) * kTextVariableLength);
     u8 i = 0u;
     for (; i < clamped; ++i) {
         dest[i] = text[i];
@@ -58,9 +58,9 @@ inline void set_message_variable(u8* variables_base, u8 slot, u8 length, const u
                              (static_cast<u32>(entry_ptr[2]) << 16u) | (static_cast<u32>(entry_ptr[3]) << 24u);
     u8* group_ptr = base + group_offset;
 
-    const u8* offset_ptr = group_ptr + (static_cast<std::size_t>(index) * 2u);
-    const u16 string_offset = static_cast<u16>(static_cast<u16>(offset_ptr[0]) |
-                                               static_cast<u16>(static_cast<u16>(offset_ptr[1]) << 8u));
+    const u8* offset_ptr = group_ptr + (static_cast<usize>(index) * 2u);
+    const u16 string_offset =
+        static_cast<u16>(static_cast<u16>(offset_ptr[0]) | static_cast<u16>(static_cast<u16>(offset_ptr[1]) << 8u));
     return SharedMessageEntry{
         .text = group_ptr + string_offset,
         .group = group,

@@ -82,15 +82,15 @@ function(openbof_check_dependency_graph)
 	set(layer_devices engine_rhi_null_objects engine_rhi_null engine_rhi engine_slang)
 	set(layer_client engine_client)
 	set(layer_contract openbof_game_sdk)
-	set(layer_pack openbof3_sdk_pack openbof3_sdk_modding_data)
-	set(layer_package openbof3_sdk_modding_package)
+	set(layer_pack openbof_sdk_pack openbof_sdk_modding_data)
+	set(layer_package openbof_sdk_modding_package)
 	set(layer_content content_data content_retail content_localization content_mounted openbof_ffi)
-	set(layer_sdk openbof3_sdk_modding_host openbof3_sdk_api openbof3_sdk_client openbof3_sdk_modding openbof3_sdk)
+	set(layer_sdk openbof_sdk_modding_host openbof_sdk_api openbof_sdk_client openbof_sdk_modding openbof_sdk)
 	set(layer_gameplay bof3_gameplay bof3_video)
 	set(layer_provider bof3_transition)
 	set(layer_game bof3_slice bof3_story bof3_campaign_data bof3_game sandbox_game)
 	set(layer_adapters bof3_compat compat_native_mine bof3_emi bof3_legacy bof3_session)
-	set(layer_hosts openbof3_headless openbof3_client)
+	set(layer_hosts openbof_headless openbof_client)
 
 	# Siblings cannot rely on each other merely because one is listed first.
 	set(allowed_foundation foundation)
@@ -157,11 +157,11 @@ function(openbof_check_dependency_graph)
 			elseif(source_layer STREQUAL "gameplay" AND dep_layer STREQUAL "foundation"
 					AND NOT dep STREQUAL "foundation_scalars")
 				list(APPEND violations "forbidden gameplay foundation dependency: ${target} -> ${dep}")
-			elseif(target STREQUAL "openbof3_sdk_modding_data" AND NOT dep MATCHES "^foundation_(scalars|base)$")
+			elseif(target STREQUAL "openbof_sdk_modding_data" AND NOT dep MATCHES "^foundation_(scalars|base)$")
 				list(APPEND violations "forbidden prototype dependency: ${target} -> ${dep}")
-			elseif(target STREQUAL "openbof3_sdk_modding_host" AND NOT dep MATCHES "^(openbof3_sdk_modding_package|foundation_(paths|host))$")
+			elseif(target STREQUAL "openbof_sdk_modding_host" AND NOT dep MATCHES "^(openbof_sdk_modding_package|foundation_(paths|host))$")
 				list(APPEND violations "forbidden package adapter dependency: ${target} -> ${dep}")
-			elseif(dep STREQUAL "foundation_paths" AND NOT target MATCHES "^(foundation_host|openbof3_sdk_modding_host)$"
+			elseif(dep STREQUAL "foundation_paths" AND NOT target MATCHES "^(foundation_host|openbof_sdk_modding_host)$"
 					AND NOT source_layer MATCHES "^(hosts|core|client|adapters)$")
 				list(APPEND violations "forbidden path conversion dependency: ${target} -> ${dep}")
 			elseif(target MATCHES "^foundation_(scalars|paths)$")
@@ -216,7 +216,7 @@ function(openbof_check_dependency_graph)
 
 	# The shared world and headless host must stay usable without a window or
 	# GPU driver, including when a dependency arrives through an SDK facade.
-	foreach(node IN LISTS layer_game layer_adapters layer_sim layer_core layer_content layer_pack layer_package ITEMS openbof3_headless)
+	foreach(node IN LISTS layer_game layer_adapters layer_sim layer_core layer_content layer_pack layer_package ITEMS openbof_headless)
 		foreach(dep IN ITEMS engine_client engine_slang engine_rhi)
 			if(dep IN_LIST reachable_${node})
 				list(APPEND violations "presentation dependency: ${node} reaches ${dep}")

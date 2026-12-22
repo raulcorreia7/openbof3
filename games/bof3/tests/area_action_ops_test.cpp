@@ -23,7 +23,7 @@ struct MockState {
     std::array<u8, 8> find_zenny{0, 0, 2, 5, 0, 0, 0, 0};
     i32 rand_val = 0;
     i32 hooked_zenny_id = -1;
-    std::int64_t hooked_zenny_in = -1;
+    bof3::i64 hooked_zenny_in = -1;
     i32 hooked_zenny_src = -1;
     std::vector<i32> dispatches;
     std::vector<i32> spawned_slots;
@@ -36,9 +36,13 @@ struct MockState {
 
 MockState* g_mock = nullptr;
 
-u8* mock_get_self() { return g_mock->self.data(); }
-i32 mock_rand() { return g_mock->rand_val; }
-std::int64_t mock_hook_value(i32 id, std::int64_t value, i32 source) {
+u8* mock_get_self() {
+    return g_mock->self.data();
+}
+i32 mock_rand() {
+    return g_mock->rand_val;
+}
+bof3::i64 mock_hook_value(i32 id, bof3::i64 value, i32 source) {
     g_mock->hooked_zenny_id = id;
     g_mock->hooked_zenny_in = value;
     g_mock->hooked_zenny_src = source;
@@ -61,10 +65,14 @@ void mock_spawn_toss(i32 idx) {
     g_mock->toss_indices.push_back(idx);
     g_mock->events.emplace_back("toss");
 }
-void mock_format(u8 msg) { g_mock->formats.push_back(msg); }
-void mock_msg_req(i32 id) { g_mock->msg_requests.push_back(id); }
+void mock_format(u8 msg) {
+    g_mock->formats.push_back(msg);
+}
+void mock_msg_req(i32 id) {
+    g_mock->msg_requests.push_back(id);
+}
 
-ActionEnv make_env(MockState& state, std::size_t current_actor_index = 2u) {
+ActionEnv make_env(MockState& state, bof3::usize current_actor_index = 2u) {
     g_mock = &state;
     return ActionEnv{
         .get_self = &mock_get_self,
@@ -98,7 +106,7 @@ TEST_CASE("area_action_ops run_action hooks area_loads for custom index and uses
     scripts[3] = [](i32 s, i32 idx) { last_call = {s, idx}; };
     builtins[2] = [](i32 s, i32 idx) { last_call = {s + 100, idx}; };
     AreaActionFn* script_ptr = scripts.data();
-    std::memcpy(area_record.data() + kAreaLoadScriptsOffset, &script_ptr, sizeof(script_ptr));
+    std::memcpy(area_record.data() + kAreaLoadScriptsOffset, static_cast<const void*>(&script_ptr), sizeof(script_ptr));
 
     std::array<u8, 0xB0> actor{};
     std::array<u8, 4> game_area{};
@@ -133,7 +141,7 @@ TEST_CASE("area_action_ops get_scene_actor_def_id reads u16 at stride 8") {
     write_u16(defs.data() + 2 * kSceneActorDefStride, 0x1234u);
     std::array<u8, 0x10> runtime{};
     u8* ptr = defs.data();
-    std::memcpy(runtime.data() + kAreaRuntimeDefsOffset, &ptr, sizeof(ptr));
+    std::memcpy(runtime.data() + kAreaRuntimeDefsOffset, static_cast<const void*>(&ptr), sizeof(ptr));
     CHECK(get_scene_actor_def_id(2, runtime.data()) == 0x1234);
 }
 

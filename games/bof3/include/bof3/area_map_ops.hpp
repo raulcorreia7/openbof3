@@ -11,62 +11,62 @@ namespace bof3::area_map {
 // Fixed LP64 offsets verified against decomp headers and objdump -dr on slus_004_22 and emi+etc+game+00.
 inline constexpr u32 kScratchpadBaseAddr = 0x1F800000u;
 inline constexpr u32 kAreaMapBundleAddr = 0x80104000u;
-inline constexpr std::size_t kScratchpadSwapWordOffset = 0x0Cu; // g_ScratchPad.cells.words[3]
+inline constexpr usize kScratchpadSwapWordOffset = 0x0Cu; // g_ScratchPad.cells.words[3]
 
-inline constexpr std::size_t kMapBundleWidthOffset = 0x00u;     // u8 width
-inline constexpr std::size_t kMapBundleScrollOffset = 0x1Eu;    // u16 scroll
+inline constexpr usize kMapBundleWidthOffset = 0x00u;  // u8 width
+inline constexpr usize kMapBundleScrollOffset = 0x1Eu; // u16 scroll
 
-inline constexpr std::size_t kAreaMapCellCodesOffset = 0x00u;   // u8* cell_codes
-inline constexpr std::size_t kAreaMapTileOriginXOffset = 0x08u; // i16 tile_origin_x
-inline constexpr std::size_t kAreaMapTileOriginYOffset = 0x0Au; // i16 tile_origin_y
-inline constexpr std::size_t kAreaMapGridColumnOffset = 0x0Cu;  // i16 grid_column
-inline constexpr std::size_t kAreaMapGridRowOffset = 0x0Eu;     // i16 grid_row
+inline constexpr usize kAreaMapCellCodesOffset = 0x00u;   // u8* cell_codes
+inline constexpr usize kAreaMapTileOriginXOffset = 0x08u; // i16 tile_origin_x
+inline constexpr usize kAreaMapTileOriginYOffset = 0x0Au; // i16 tile_origin_y
+inline constexpr usize kAreaMapGridColumnOffset = 0x0Cu;  // i16 grid_column
+inline constexpr usize kAreaMapGridRowOffset = 0x0Eu;     // i16 grid_row
 
-inline constexpr std::size_t kAreaCellStride = 0x04u;
+inline constexpr usize kAreaCellStride = 0x04u;
 inline constexpr i32 kAreaCellGridRows = 56;
 inline constexpr i32 kAreaCellGridCols = 28;
 
-inline constexpr std::size_t kPacketListStride = 0x10u;         // LP64 AreaCellPacketList (head + tail ptrs)
-inline constexpr std::size_t kPacketListTailOffset = 0x08u;
-inline constexpr std::size_t kPacketListBankCount = 6u;
-inline constexpr std::size_t kPacketListRowStride = kPacketListStride * kPacketListBankCount; // 0x60
+inline constexpr usize kPacketListStride = 0x10u; // LP64 AreaCellPacketList (head + tail ptrs)
+inline constexpr usize kPacketListTailOffset = 0x08u;
+inline constexpr usize kPacketListBankCount = 6u;
+inline constexpr usize kPacketListRowStride = kPacketListStride * kPacketListBankCount; // 0x60
 
-inline constexpr std::size_t kCameraAngleXOffset = 0x00u;       // u16/i16
-inline constexpr std::size_t kCameraAngleYOffset = 0x02u;       // u16/i16
-inline constexpr std::size_t kCameraAngleZOffset = 0x04u;       // u16/i16
-inline constexpr std::size_t kCameraScrollXOffset = 0x30u;      // i32
-inline constexpr std::size_t kCameraScrollYOffset = 0x34u;      // i32
-inline constexpr std::size_t kCameraHeightOffset = 0x40u;       // i32
+inline constexpr usize kCameraAngleXOffset = 0x00u;  // u16/i16
+inline constexpr usize kCameraAngleYOffset = 0x02u;  // u16/i16
+inline constexpr usize kCameraAngleZOffset = 0x04u;  // u16/i16
+inline constexpr usize kCameraScrollXOffset = 0x30u; // i32
+inline constexpr usize kCameraScrollYOffset = 0x34u; // i32
+inline constexpr usize kCameraHeightOffset = 0x40u;  // i32
 
-inline constexpr std::size_t kCameraMotionSpeedOffset = 0x06u;        // i16
-inline constexpr std::size_t kCameraMotionHeightDeltaOffset = 0x08u;  // i16
-inline constexpr std::size_t kCameraMotionMovingOffset = 0x0Au;       // u8
-inline constexpr std::size_t kCameraMotionRefreshCountOffset = 0x0Bu; // u8
+inline constexpr usize kCameraMotionSpeedOffset = 0x06u;        // i16
+inline constexpr usize kCameraMotionHeightDeltaOffset = 0x08u;  // i16
+inline constexpr usize kCameraMotionMovingOffset = 0x0Au;       // u8
+inline constexpr usize kCameraMotionRefreshCountOffset = 0x0Bu; // u8
 
-inline constexpr std::size_t kGameCurrentActorOffset = 0x3F0u;  // PartyMember* g_Game.current
-inline constexpr std::size_t kActorPosZIntOffset = 0x3Eu;       // i16 pos.z.part.integer
-inline constexpr std::size_t kSysThreadRequestOffset = 0x80u;   // u8 request
-inline constexpr std::size_t kSysThreadWindowEffectOffset = 0x120u; // u16 active window effect
+inline constexpr usize kGameCurrentActorOffset = 0x3F0u;      // PartyMember* g_Game.current
+inline constexpr usize kActorPosZIntOffset = 0x3Eu;           // i16 pos.z.part.integer
+inline constexpr usize kSysThreadRequestOffset = 0x80u;       // u8 request
+inline constexpr usize kSysThreadWindowEffectOffset = 0x120u; // u16 active window effect
 
-inline constexpr std::size_t kScrollModeOffset = 0x01u;         // u8 vars[0] / g_AreaScrollMode
-inline constexpr std::size_t kScrollStepOffset = 0x02u;         // u8 vars[1] / g_AreaScrollStep
-inline constexpr std::size_t kScrollVar0Offset = 0x03u;         // u8 vars[0] (base.vars[0] at +0x03)
-inline constexpr std::size_t kScrollVar3Offset = 0x06u;         // u8 base.vars[3]
-inline constexpr std::size_t kScrollDirectionOffset = 0x08u;    // u8 base.direction
-inline constexpr std::size_t kScrollVelZOffset = 0x14u;         // i32 base.vel.z
-inline constexpr std::size_t kScrollPosXOffset = 0x34u;         // i32 base.pos.x.fixed
-inline constexpr std::size_t kScrollPosYOffset = 0x38u;         // i32 base.pos.y.fixed
-inline constexpr std::size_t kScrollPosZIntOffset = 0x3Eu;      // i16 base.pos.z.part.integer
-inline constexpr std::size_t kScrollScriptFlagsOffset = 0x88u;  // GameReset*
-inline constexpr std::size_t kScrollScriptIndexOffset = 0x8Bu;  // u8 script_index
-inline constexpr std::size_t kScrollMoveModeOffset = 0x8Cu;     // u8 move_mode
-inline constexpr std::size_t kScrollScriptDirOffset = 0x8Du;    // u8 direction
-inline constexpr std::size_t kScrollStepsOffset = 0x8Fu;        // u8 steps
+inline constexpr usize kScrollModeOffset = 0x01u;        // u8 vars[0] / g_AreaScrollMode
+inline constexpr usize kScrollStepOffset = 0x02u;        // u8 vars[1] / g_AreaScrollStep
+inline constexpr usize kScrollVar0Offset = 0x03u;        // u8 vars[0] (base.vars[0] at +0x03)
+inline constexpr usize kScrollVar3Offset = 0x06u;        // u8 base.vars[3]
+inline constexpr usize kScrollDirectionOffset = 0x08u;   // u8 base.direction
+inline constexpr usize kScrollVelZOffset = 0x14u;        // i32 base.vel.z
+inline constexpr usize kScrollPosXOffset = 0x34u;        // i32 base.pos.x.fixed
+inline constexpr usize kScrollPosYOffset = 0x38u;        // i32 base.pos.y.fixed
+inline constexpr usize kScrollPosZIntOffset = 0x3Eu;     // i16 base.pos.z.part.integer
+inline constexpr usize kScrollScriptFlagsOffset = 0x88u; // GameReset*
+inline constexpr usize kScrollScriptIndexOffset = 0x8Bu; // u8 script_index
+inline constexpr usize kScrollMoveModeOffset = 0x8Cu;    // u8 move_mode
+inline constexpr usize kScrollScriptDirOffset = 0x8Du;   // u8 direction
+inline constexpr usize kScrollStepsOffset = 0x8Fu;       // u8 steps
 
-inline constexpr std::size_t kActorCallbackIndexOffset = 0x8Au; // u8
-inline constexpr std::size_t kActorMessageIdOffset = 0x8Cu;     // u16
+inline constexpr usize kActorCallbackIndexOffset = 0x8Au; // u8
+inline constexpr usize kActorMessageIdOffset = 0x8Cu;     // u16
 
-inline constexpr std::size_t kCameraOrbitZOffset = 0x08u;       // i32 vz in VECTOR
+inline constexpr usize kCameraOrbitZOffset = 0x08u; // i32 vz in VECTOR
 
 inline constexpr u8 kSetupControlIf = 0xF0u;
 inline constexpr u8 kSetupControlIfNot = 0xF1u;
@@ -144,12 +144,12 @@ inline void write_u32(u8* ptr, u32 value) noexcept {
 }
 
 inline void write_ptr(u8* ptr, void* value) noexcept {
-    std::memcpy(ptr, &value, sizeof(value));
+    std::memcpy(ptr, static_cast<const void*>(&value), sizeof(value));
 }
 
 [[nodiscard]] inline u8* read_u8_ptr(const u8* ptr) noexcept {
     u8* value = nullptr;
-    std::memcpy(&value, ptr, sizeof(value));
+    std::memcpy(static_cast<void*>(&value), ptr, sizeof(value));
     return value;
 }
 
@@ -160,8 +160,8 @@ inline void write_ptr(u8* ptr, void* value) noexcept {
     return static_cast<i32>(cell_codes[index]);
 }
 
-inline void scroll_advance(const u8* map_bundle, u8* area_camera, i16* tile_remainder_y,
-                           u8* camera_motion, i16 height) noexcept {
+inline void scroll_advance(const u8* map_bundle, u8* area_camera, i16* tile_remainder_y, u8* camera_motion,
+                           i16 height) noexcept {
     const u16 scroll_mode = read_u16(map_bundle + kMapBundleScrollOffset);
     const i32 prev_height = read_i32(area_camera + kCameraHeightOffset);
     if (scroll_mode == 0u) {
@@ -173,11 +173,11 @@ inline void scroll_advance(const u8* map_bundle, u8* area_camera, i16* tile_rema
 }
 
 inline void cell_reset_packet_lists(u8* packet_lists, u8 gfx_buffer_index) noexcept {
-    const std::size_t level = static_cast<std::size_t>(gfx_buffer_index);
+    const auto level = static_cast<usize>(gfx_buffer_index);
     for (i32 row = 0; row < kAreaCellGridRows; ++row) {
-        const std::size_t row_offset = static_cast<std::size_t>(row) * kPacketListRowStride;
+        const usize row_offset = static_cast<usize>(row) * kPacketListRowStride;
         for (i32 column = 0; column < 2; ++column) {
-            const std::size_t column_offset = level + static_cast<std::size_t>(column) * 2u;
+            const usize column_offset = level + static_cast<usize>(column) * 2u;
             u8* entry = packet_lists + row_offset + column_offset * kPacketListStride;
             write_ptr(entry + kPacketListTailOffset, entry);
             write_ptr(entry, nullptr);
@@ -218,28 +218,27 @@ inline void wait_window_effect(u32 wait_steps, const u8* sys_threads, ThreadWait
                                           SetupBranchFn run_if_not, SetupBranchFn run_if_chain,
                                           ReadScenarioIdFn read_scenario_id) {
     switch (script[0]) {
-        case kSetupControlIf:
-            return run_if(script + 1);
-        case kSetupControlIfNot:
-            return run_if_not(script + 1);
-        case kSetupControlIfChain:
-            return run_if_chain(script + 1);
-        case kSetupControlSetScenarioIdByte:
-            *script_scenario_id = static_cast<u16>(script[1]);
-            return script + 2;
-        case kSetupControlSetScenarioId: {
-            const i8 scenario_id = *read_scenario_id();
-            *script_scenario_id = static_cast<u16>(static_cast<i16>(scenario_id));
-            return script + 1;
-        }
-        default:
-            return script;
+    case kSetupControlIf:
+        return run_if(script + 1);
+    case kSetupControlIfNot:
+        return run_if_not(script + 1);
+    case kSetupControlIfChain:
+        return run_if_chain(script + 1);
+    case kSetupControlSetScenarioIdByte:
+        *script_scenario_id = static_cast<u16>(script[1]);
+        return script + 2;
+    case kSetupControlSetScenarioId: {
+        const i8 scenario_id = *read_scenario_id();
+        *script_scenario_id = static_cast<u16>(static_cast<i16>(scenario_id));
+        return script + 1;
+    }
+    default:
+        return script;
     }
 }
 
 [[nodiscard]] inline u8* area_cell_ptr(u8* cells, i32 row, i32 col) noexcept {
-    const std::size_t index = static_cast<std::size_t>(row) * static_cast<std::size_t>(kAreaCellGridCols) +
-                              static_cast<std::size_t>(col);
+    const usize index = static_cast<usize>(row) * static_cast<usize>(kAreaCellGridCols) + static_cast<usize>(col);
     return cells + index * kAreaCellStride;
 }
 
@@ -254,8 +253,10 @@ inline void cell_load_column_next(u8* area_map, u8* cells, ReleaseCellPrimsFn re
         get_cell(row, kAreaCellGridCols, cell);
     }
     write_i16(area_map + kAreaMapGridColumnOffset, static_cast<i16>(rotated_column));
-    write_i16(area_map + kAreaMapTileOriginXOffset, static_cast<i16>(read_i16(area_map + kAreaMapTileOriginXOffset) + 1));
-    write_i16(area_map + kAreaMapTileOriginYOffset, static_cast<i16>(read_i16(area_map + kAreaMapTileOriginYOffset) - 1));
+    write_i16(area_map + kAreaMapTileOriginXOffset,
+              static_cast<i16>(read_i16(area_map + kAreaMapTileOriginXOffset) + 1));
+    write_i16(area_map + kAreaMapTileOriginYOffset,
+              static_cast<i16>(read_i16(area_map + kAreaMapTileOriginYOffset) - 1));
 }
 
 inline void cell_load_column_prev(u8* area_map, u8* cells, ReleaseCellPrimsFn release_prims, GetCellFn get_cell) {
@@ -269,8 +270,10 @@ inline void cell_load_column_prev(u8* area_map, u8* cells, ReleaseCellPrimsFn re
     }
     const i16 next_col = (col != 0) ? static_cast<i16>(col - 1) : static_cast<i16>(kAreaCellGridCols - 1);
     write_i16(area_map + kAreaMapGridColumnOffset, next_col);
-    write_i16(area_map + kAreaMapTileOriginXOffset, static_cast<i16>(read_i16(area_map + kAreaMapTileOriginXOffset) - 1));
-    write_i16(area_map + kAreaMapTileOriginYOffset, static_cast<i16>(read_i16(area_map + kAreaMapTileOriginYOffset) + 1));
+    write_i16(area_map + kAreaMapTileOriginXOffset,
+              static_cast<i16>(read_i16(area_map + kAreaMapTileOriginXOffset) - 1));
+    write_i16(area_map + kAreaMapTileOriginYOffset,
+              static_cast<i16>(read_i16(area_map + kAreaMapTileOriginYOffset) + 1));
 }
 
 inline void cell_load_rows_next(u8* area_map, u8* cells, ReleaseCellPrimsFn release_prims, GetCellFn get_cell) {
@@ -286,8 +289,10 @@ inline void cell_load_rows_next(u8* area_map, u8* cells, ReleaseCellPrimsFn rele
         }
         write_i16(area_map + kAreaMapGridRowOffset, static_cast<i16>(grid_row));
     }
-    write_i16(area_map + kAreaMapTileOriginXOffset, static_cast<i16>(read_i16(area_map + kAreaMapTileOriginXOffset) + 1));
-    write_i16(area_map + kAreaMapTileOriginYOffset, static_cast<i16>(read_i16(area_map + kAreaMapTileOriginYOffset) + 1));
+    write_i16(area_map + kAreaMapTileOriginXOffset,
+              static_cast<i16>(read_i16(area_map + kAreaMapTileOriginXOffset) + 1));
+    write_i16(area_map + kAreaMapTileOriginYOffset,
+              static_cast<i16>(read_i16(area_map + kAreaMapTileOriginYOffset) + 1));
 }
 
 inline void cell_load_rows_prev(u8* area_map, u8* cells, ReleaseCellPrimsFn release_prims, GetCellFn get_cell) {
@@ -303,8 +308,10 @@ inline void cell_load_rows_prev(u8* area_map, u8* cells, ReleaseCellPrimsFn rele
         const i16 next_row = (grid_row != 0) ? static_cast<i16>(grid_row - 1) : static_cast<i16>(kAreaCellGridRows - 1);
         write_i16(area_map + kAreaMapGridRowOffset, next_row);
     }
-    write_i16(area_map + kAreaMapTileOriginXOffset, static_cast<i16>(read_i16(area_map + kAreaMapTileOriginXOffset) - 1));
-    write_i16(area_map + kAreaMapTileOriginYOffset, static_cast<i16>(read_i16(area_map + kAreaMapTileOriginYOffset) - 1));
+    write_i16(area_map + kAreaMapTileOriginXOffset,
+              static_cast<i16>(read_i16(area_map + kAreaMapTileOriginXOffset) - 1));
+    write_i16(area_map + kAreaMapTileOriginYOffset,
+              static_cast<i16>(read_i16(area_map + kAreaMapTileOriginYOffset) - 1));
 }
 
 inline void height_sync_scroll(const u8* camera_motion, const u8* game, u8* sys_threads,
@@ -357,18 +364,18 @@ inline void set_facing_offset_x(u8 route_index, u8* scroll_actor, u8* area_camer
     write_i16(camera_motion + kCameraMotionSpeedOffset, step);
 
     const i32 steps = static_cast<i32>(scroll_actor[kScrollStepsOffset]);
-    const i32 x = read_i32(scroll_actor + kScrollPosXOffset) +
-                  facing_offsets[route_index].x * speed_mul * scale * steps;
+    const i32 x =
+        read_i32(scroll_actor + kScrollPosXOffset) + facing_offsets[route_index].x * speed_mul * scale * steps;
     write_i32(scroll_actor + kScrollPosXOffset, x);
 
-    const i32 y = read_i32(scroll_actor + kScrollPosYOffset) +
-                  facing_offsets[route_index].y * speed_mul * scale * steps;
+    const i32 y =
+        read_i32(scroll_actor + kScrollPosYOffset) + facing_offsets[route_index].y * speed_mul * scale * steps;
     write_i32(area_camera + kCameraScrollXOffset, x);
     write_i32(scroll_actor + kScrollPosYOffset, y);
     write_i32(area_camera + kCameraScrollYOffset, y);
 
-    const i32 height_delta = static_cast<i32>(height_sample(x, y)) -
-                             static_cast<i32>(read_i16(scroll_actor + kScrollPosZIntOffset));
+    const i32 height_delta =
+        static_cast<i32>(height_sample(x, y)) - static_cast<i32>(read_i16(scroll_actor + kScrollPosZIntOffset));
     const i32 divisor = (0x80 / static_cast<i32>(read_i16(camera_motion + kCameraMotionSpeedOffset))) * steps;
     write_i32(scroll_actor + kScrollVelZOffset, (height_delta << 16) / divisor);
     write_i16(camera_motion + kCameraMotionHeightDeltaOffset, 0);
@@ -400,8 +407,8 @@ inline void scroll_start_route(u8 route_index, u8* scroll_actor, const u8* area_
     return (degrees * 4096) / 360;
 }
 
-[[nodiscard]] inline u8 camera_step_axis(u8* area_camera, const u8* camera_bias, u8* orbit_angle,
-                                         std::size_t axis_offset, i16 bias_extra, i16 target, i8 step) noexcept {
+[[nodiscard]] inline u8 camera_step_axis(u8* area_camera, const u8* camera_bias, u8* orbit_angle, usize axis_offset,
+                                         i16 bias_extra, i16 target, i8 step) noexcept {
     if (step != 0) {
         const i32 next_angle = static_cast<i32>(read_u16(area_camera + axis_offset)) + static_cast<i32>(step);
         write_u16(area_camera + axis_offset, static_cast<u16>(next_angle));
@@ -433,8 +440,8 @@ inline bool camera_step_angle(i16 degrees, i8 duration, i32* remaining, u8* orbi
             const u16 angle_z = read_u16(area_camera + kCameraAngleZOffset);
             write_i32(orbit_origin + kCameraOrbitZOffset, static_cast<i32>(static_cast<u32>(angle_z) << 16));
             *remaining = frames;
-            const i32 delta = ((deg_to_angle(static_cast<i32>(degrees)) - static_cast<i32>(angle_z & 0x7FFu)) * 65536) /
-                              frames;
+            const i32 delta =
+                ((deg_to_angle(static_cast<i32>(degrees)) - static_cast<i32>(angle_z & 0x7FFu)) * 65536) / frames;
             write_i32(orbit_step + kCameraOrbitZOffset, delta);
         } else {
             write_u16(area_camera + kCameraAngleZOffset, static_cast<u16>(deg_to_angle(static_cast<i32>(degrees))));

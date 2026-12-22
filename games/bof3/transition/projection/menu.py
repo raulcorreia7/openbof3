@@ -266,9 +266,12 @@ def repeat(out: Projection) -> None:
         pattern = re.compile(r"g_InputRepeat(Delay|Buttons)")
         matched_paths = []
         for candidate in sorted((root / "src").rglob("*")):
-            if candidate.is_file() and candidate.suffix in (".c", ".h"):
-                if pattern.search(candidate.read_text(errors="replace")):
-                    matched_paths.append(candidate.relative_to(root).as_posix())
+            if (
+                candidate.is_file()
+                and candidate.suffix in (".c", ".h")
+                and pattern.search(candidate.read_text(errors="replace"))
+            ):
+                matched_paths.append(candidate.relative_to(root).as_posix())
     else:
         files = out.git(
             "grep",

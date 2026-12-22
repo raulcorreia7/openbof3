@@ -27,10 +27,11 @@ GfxCallbacks test_gfx() noexcept {
         .set_semi_trans = [](void*, i32 abe) { CHECK(abe == 0); },
         .set_draw_mode = [](void*, i32, i32, i32 tpage, void*) { g_last_tpage = tpage; },
         .get_tpage = [](i32, i32, i32 x, i32 y) -> u16 { return static_cast<u16>((x >> 6) | (y >> 4)); },
-        .add_prim = [](i32 layer, i32 size) {
-            g_last_layer = layer;
-            g_last_size = size;
-        },
+        .add_prim =
+            [](i32 layer, i32 size) {
+                g_last_layer = layer;
+                g_last_size = size;
+            },
     };
 }
 
@@ -54,9 +55,7 @@ TEST_CASE("ui_text_ops mode_set, mode_set_wait and mode_dispatch_local") {
     CHECK(read_u16(threads.data() + kSysThread2ModeOffset) == 5u);
 
     mode_set_wait(
-        threads.data(), 3u,
-        [](u32, CallbackFn) { write_u16(threads.data() + kSysThread2StateOffset, 2u); },
-        []() {},
+        threads.data(), 3u, [](u32, CallbackFn) { write_u16(threads.data() + kSysThread2StateOffset, 2u); }, []() {},
         [](u32 frames) {
             CHECK(frames == 1u);
             ++waits;
@@ -80,16 +79,18 @@ TEST_CASE("ui_text_ops sprite_get_rect, sprite_draw and sprite_draw_run") {
     CHECK(sprite_get_rect(rects_832.data(), rects_896.data(), 1u, 1u) == &rects_832[1]);
     CHECK(sprite_get_rect(rects_832.data(), rects_896.data(), 1u, 0u) == &rects_896[1]);
 
-    sprite_draw(12, 34, 1u, 0x01u, [](u8 id, u8 f) { return sprite_get_rect(rects_832.data(), rects_896.data(), id, f); },
-                test_gfx());
+    sprite_draw(
+        12, 34, 1u, 0x01u, [](u8 id, u8 f) { return sprite_get_rect(rects_832.data(), rects_896.data(), id, f); },
+        test_gfx());
     CHECK(g_last_layer == kGfxLayerUi);
     CHECK(g_last_size == kSizeSprt);
     CHECK(g_prim_buf[kPrimU0Offset] == 10u);
     CHECK(g_prim_buf[kPrimV0Offset] == 20u);
     CHECK(read_u16(g_prim_buf.data() + kPrimClutOffset) == kSpriteClutDefault);
 
-    sprite_draw(5, 6, 0u, 0x02u, [](u8 id, u8 f) { return sprite_get_rect(rects_832.data(), rects_896.data(), id, f); },
-                test_gfx());
+    sprite_draw(
+        5, 6, 0u, 0x02u, [](u8 id, u8 f) { return sprite_get_rect(rects_832.data(), rects_896.data(), id, f); },
+        test_gfx());
     CHECK(read_u16(g_prim_buf.data() + kPrimClutOffset) == kSpriteClutAlt);
 
     static int draw_calls = 0;

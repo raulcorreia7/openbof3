@@ -86,8 +86,8 @@ bool scan_static_triangles(Span<const sim::RenderTriangle> triangles, Span<const
         if (!is_static_terrain(tri)) continue;
         ++out_count;
         const auto handle = images[tri.texture - 1].handle;
-        out_hash = foundation::base::fnv1a64_mix_u64(
-            out_hash, static_cast<u64>(handle.index) | (static_cast<u64>(handle.generation) << 32u));
+        out_hash = foundation::base::fnv1a64_mix_u64(out_hash, static_cast<u64>(handle.index) |
+                                                                   (static_cast<u64>(handle.generation) << 32u));
         hash_triangle_fields(out_hash, tri);
     }
     return true;

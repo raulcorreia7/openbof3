@@ -28,11 +28,21 @@ struct HookTrace {
 
 HookTrace* g_trace = nullptr;
 
-void* fake_table(const char*, const volatile void* def) { return const_cast<void*>(def); }
-u32 fake_flags(u32, u32) { return g_trace->item_flags; }
-u8 fake_equip(u8, u8) { return g_trace->equip_mask; }
-u8 fake_cell(i32, i32) { return g_trace->cell_code_value; }
-u8 fake_cost(u8, u8, u8) { return g_trace->ability_cost; }
+void* fake_table(const char*, const volatile void* def) {
+    return const_cast<void*>(def);
+}
+u32 fake_flags(u32, u32) {
+    return g_trace->item_flags;
+}
+u8 fake_equip(u8, u8) {
+    return g_trace->equip_mask;
+}
+u8 fake_cell(i32, i32) {
+    return g_trace->cell_code_value;
+}
+u8 fake_cost(u8, u8, u8) {
+    return g_trace->ability_cost;
+}
 i32 fake_hook_can_use(i32 id, i32* out, i32, i32, i32) {
     g_trace->ids.push_back(id);
     if (g_trace->func_override != 0) {
@@ -45,7 +55,9 @@ i32 fake_hook_level_up(i32 id, i32) {
     g_trace->ids.push_back(id);
     return g_trace->func_override;
 }
-i64 fake_hook_cap(const char*, i64 def) { return def; }
+i64 fake_hook_cap(const char*, i64 def) {
+    return def;
+}
 i64 fake_hook_cap_value(i32 id, i64 val) {
     g_trace->ids.push_back(id);
     return val;
@@ -58,10 +70,18 @@ u16 fake_gain(u16 cur, i32 gain, u32 cap) {
     const u32 sum = static_cast<u32>(cur) + static_cast<u32>(gain);
     return static_cast<u16>(sum > cap ? cap : sum);
 }
-void fake_add_ability(u8 id, u8, u8, u8) { g_trace->learned_abilities.push_back(id); }
-void fake_rebuild(u8*) { ++g_trace->rebuild_calls; }
-void fake_add_stat(u16* v, i32 d) { *v = static_cast<u16>(static_cast<i32>(*v) + d); }
-void fake_add_byte(u8* v, i32 d) { *v = static_cast<u8>(static_cast<i32>(*v) + d); }
+void fake_add_ability(u8 id, u8, u8, u8) {
+    g_trace->learned_abilities.push_back(id);
+}
+void fake_rebuild(u8*) {
+    ++g_trace->rebuild_calls;
+}
+void fake_add_stat(u16* v, i32 d) {
+    *v = static_cast<u16>(static_cast<i32>(*v) + d);
+}
+void fake_add_byte(u8* v, i32 d) {
+    *v = static_cast<u8>(static_cast<i32>(*v) + d);
+}
 
 } // namespace
 
@@ -184,9 +204,9 @@ TEST_CASE("party_ops armor, accessories, level-ups, rebuild, and cursor clear") 
     growth[1 * kLevelGrowthStride + 7] = 22u;
     write_u16(growth.data() + 2 * kLevelGrowthStride, 100u);
 
-    const LevelUpOps lops{growth.data(),  &fake_hook_level_up, &fake_table, &fake_hook_cap,
-                          &fake_hook_cap_value, &fake_hook_gain, &fake_gain, &fake_gain,
-                          &fake_gain, &fake_add_ability, &fake_rebuild};
+    const LevelUpOps lops{growth.data(),        &fake_hook_level_up, &fake_table,   &fake_hook_cap,
+                          &fake_hook_cap_value, &fake_hook_gain,     &fake_gain,    &fake_gain,
+                          &fake_gain,           &fake_add_ability,   &fake_rebuild, 999};
     apply_level_ups(0, save.data(), lops);
     CHECK(rec[kCharLevelOffset] == 2u);
     CHECK(read_u16(rec + kCharBaseOffset) == 10u);

@@ -3,8 +3,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	project(OpenBOFGameSDK LANGUAGES NONE)
 	include(CTest)
 	set(OPENBOF_HEADLESS "" CACHE FILEPATH "Optional headless host for the installed SDK test")
-elseif(TARGET openbof3_headless AND NOT TARGET OpenBOF::Headless)
-	set(OPENBOF_HEADLESS "$<TARGET_FILE:openbof3_headless>")
+elseif(TARGET openbof_headless AND NOT TARGET OpenBOF::Headless)
+	set(OPENBOF_HEADLESS "$<TARGET_FILE:openbof_headless>")
 endif()
 
 if(NOT TARGET OpenBOF::GameSDK)
@@ -39,7 +39,7 @@ if(BUILD_TESTING)
 			"-DGENERATOR_TOOLSET=${CMAKE_GENERATOR_TOOLSET}"
 			"-DCROSS=${CMAKE_CROSSCOMPILING}"
 			"-DHOST=${OPENBOF_HEADLESS}"
-			"-DCLIENT=$<$<TARGET_EXISTS:openbof3_client>:$<TARGET_FILE:openbof3_client>>"
+			"-DCLIENT=$<$<TARGET_EXISTS:openbof_client>:$<TARGET_FILE:openbof_client>>"
 			"-DROOT=${PROJECT_BINARY_DIR}"
 			"-DREQUIRE_HOST=$<TARGET_EXISTS:OpenBOF::Headless>"
 			"-DCONFIG=$<CONFIG>"
@@ -53,10 +53,10 @@ endif()
 
 include(cmake/game.cmake)
 
-add_library(openbof3_sdk_api INTERFACE)
-add_library(openbof3::sdk_api ALIAS openbof3_sdk_api)
-target_compile_features(openbof3_sdk_api INTERFACE cxx_std_23)
-target_sources(openbof3_sdk_api INTERFACE
+add_library(openbof_sdk_api INTERFACE)
+add_library(openbof::sdk_api ALIAS openbof_sdk_api)
+target_compile_features(openbof_sdk_api INTERFACE cxx_std_23)
+target_sources(openbof_sdk_api INTERFACE
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
@@ -66,19 +66,19 @@ target_sources(openbof3_sdk_api INTERFACE
 		include/openbof/sdk/host_bridge.hpp
 		include/openbof/sdk/menu_edit.hpp
 )
-target_link_libraries(openbof3_sdk_api INTERFACE OpenBOF::GameSDK engine::sim engine::core foundation::base)
+target_link_libraries(openbof_sdk_api INTERFACE OpenBOF::GameSDK engine::sim engine::core foundation::base)
 
 if(TARGET engine_client)
-	add_library(openbof3_sdk_client INTERFACE)
-	add_library(openbof3::sdk_client ALIAS openbof3_sdk_client)
-	target_sources(openbof3_sdk_client INTERFACE
+	add_library(openbof_sdk_client INTERFACE)
+	add_library(openbof::sdk_client ALIAS openbof_sdk_client)
+	target_sources(openbof_sdk_client INTERFACE
 		FILE_SET HEADERS
 		BASE_DIRS include
 		FILES
 			include/openbof/sdk/render.hpp
 			include/openbof/sdk/ui.hpp
 	)
-	target_link_libraries(openbof3_sdk_client INTERFACE openbof3::sdk_api engine::client)
+	target_link_libraries(openbof_sdk_client INTERFACE openbof::sdk_api engine::client)
 endif()
 
 
@@ -89,6 +89,6 @@ if(OPENBOF_BUILD_CONTENT)
 	add_subdirectory(ffi)
 endif()
 
-add_library(openbof3_sdk INTERFACE)
-add_library(openbof3::sdk ALIAS openbof3_sdk)
-target_link_libraries(openbof3_sdk INTERFACE openbof3::sdk_api openbof3::sdk_pack openbof3::sdk_modding)
+add_library(openbof_sdk INTERFACE)
+add_library(openbof::sdk ALIAS openbof_sdk)
+target_link_libraries(openbof_sdk INTERFACE openbof::sdk_api openbof::sdk_pack openbof::sdk_modding)

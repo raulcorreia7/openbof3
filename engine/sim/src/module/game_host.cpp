@@ -27,11 +27,10 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* ass
 
     services_.abi_version = ENGINE_CONTRACT_ABI_VERSION;
     services_.struct_size = static_cast<u32>(sizeof(EngineServices));
-    services_.capability_flags = ENGINE_SERVICE_CAP_LOGGING | ENGINE_SERVICE_CAP_ARENA_TLSF |
-                                 ENGINE_SERVICE_CAP_POD_EVENTS | ENGINE_SERVICE_CAP_STATE_HANDOVER |
-                                 ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT |
-                                 ENGINE_SERVICE_CAP_DRAW_2D | ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION |
-                                 ENGINE_SERVICE_CAP_FRAME_HUD;
+    services_.capability_flags =
+        ENGINE_SERVICE_CAP_LOGGING | ENGINE_SERVICE_CAP_ARENA_TLSF | ENGINE_SERVICE_CAP_POD_EVENTS |
+        ENGINE_SERVICE_CAP_STATE_HANDOVER | ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT |
+        ENGINE_SERVICE_CAP_DRAW_2D | ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION | ENGINE_SERVICE_CAP_FRAME_HUD;
     services_.reserved = 0u;
     services_.host = this;
     services_.heap_alloc = &core::engine_alloc;

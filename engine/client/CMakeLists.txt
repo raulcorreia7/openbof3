@@ -91,9 +91,39 @@ if(ENGINE_SDL3_FOUND)
 	target_compile_definitions(engine_client PRIVATE ENGINE_HAS_SDL3=1)
 endif()
 
+if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+	target_precompile_headers(engine_client PRIVATE
+		<entt/entity/registry.hpp>
+		<algorithm>
+		<array>
+		<cstdint>
+		<memory>
+		<optional>
+		<span>
+		<string>
+		<string_view>
+		<vector>
+	)
+endif()
+
 if(BUILD_TESTING)
 	add_executable(engine_client_tests)
 	target_link_libraries(engine_client_tests PRIVATE engine::client engine::test_main engine::warnings)
+	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
+		# Static library uses -fPIC while test executable uses -fPIE, so GCC cannot REUSE_FROM engine_client.
+		target_precompile_headers(engine_client_tests PRIVATE
+			<entt/entity/registry.hpp>
+			<algorithm>
+			<array>
+			<cstdint>
+			<memory>
+			<optional>
+			<span>
+			<string>
+			<string_view>
+			<vector>
+		)
+	endif()
 	set(client_test_names interpolation ui crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)

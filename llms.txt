@@ -6,6 +6,7 @@
 
 - [README.md](README.md): Build requirements, quick start without a disc, Linux campaign commands, packaging, and PSX rebuild overview.
 - [AGENTS.md](AGENTS.md): Authoritative layer DAG, shared-library isolation rules, C90 ABI rule, build presets, and mandatory verification gate.
+- [docs/coding-style.md](docs/coding-style.md): Interfaces, naming and prefix policy, scalar aliases, `#ifdef` policy, complexity limits, and authoritative C++23 / `openbof_ffi` vs Rust FFI consumer boundary.
 - [docs/README.md](docs/README.md): Full documentation index across architecture, modding, plans, benchmarks, and archive.
 - [docs/AGENTS.md](docs/AGENTS.md): Developer and modder branch, worktree, and folder rules.
 
@@ -25,7 +26,7 @@
 - [sdk/abi/include/openbof/sdk/game_api.h](sdk/abi/include/openbof/sdk/game_api.h): Flat pure-C game module contract.
 - [sdk/luau/openbof3.d.luau](sdk/luau/openbof3.d.luau): Strict Luau `0.750` type definitions.
 - [docs/MODDING.md](docs/MODDING.md): Two-stage mod walkthrough, `ui.*` menus, `pack.toml`, `vanilla_caps`, and Total Conversions.
-- `sdk/ffi/`: Installs `openbof/ffi.h` and `libopenbof_ffi.so` (`abi_version = 2`) with EMI, TIM, and VAB codecs (`make ffi-sdk`).
+- `sdk/ffi/`: Installs `openbof/ffi.h` and `libopenbof_ffi.so` (`abi_version = 2`) with EMI, TIM, and VAB codecs (`make ffi-sdk`). OpenBOF's C++23 engine and `openbof_ffi` are the authoritative backend; Rust (`bof3-tools` / `bof3-openbof-ffi`) is strictly an application-level FFI consumer.
 
 ## Migration and verification
 

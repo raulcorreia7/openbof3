@@ -18,12 +18,12 @@ if(NOT TARGET doctest::doctest)
 	target_include_directories(doctest SYSTEM INTERFACE "${_openbof3_doctest_dir}")
 endif()
 
-if(NOT TARGET openbof3::test_main)
-	add_library(openbof3_test_main STATIC "${CMAKE_CURRENT_LIST_DIR}/../third_party/doctest/doctest_main.cpp")
-	add_library(openbof3::test_main ALIAS openbof3_test_main)
-	target_compile_features(openbof3_test_main PUBLIC cxx_std_23)
-	target_include_directories(openbof3_test_main INTERFACE "${CMAKE_CURRENT_LIST_DIR}/../tests")
-	target_link_libraries(openbof3_test_main PUBLIC doctest::doctest)
+if(NOT TARGET engine::test_main)
+	add_library(engine_test_main STATIC "${CMAKE_CURRENT_LIST_DIR}/../third_party/doctest/doctest_main.cpp")
+	add_library(engine::test_main ALIAS engine_test_main)
+	target_compile_features(engine_test_main PUBLIC cxx_std_23)
+	target_include_directories(engine_test_main INTERFACE "${CMAKE_CURRENT_LIST_DIR}/../tests")
+	target_link_libraries(engine_test_main PUBLIC doctest::doctest)
 endif()
 
 # Keep CTest names, per-file isolation and sanitizer filters while sharing a domain executable.

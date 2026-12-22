@@ -61,12 +61,12 @@ using HostPtrFn = void* (*)(u32);
 
 template <class T> [[nodiscard]] inline T read_at(const u8* base, usize offset) noexcept {
     T value{};
-    std::memcpy(&value, base + offset, sizeof(value));
+    std::memcpy(static_cast<void*>(&value), base + offset, sizeof(value));
     return value;
 }
 
 template <class T> inline void write_at(u8* base, usize offset, T value) noexcept {
-    std::memcpy(base + offset, &value, sizeof(value));
+    std::memcpy(base + offset, static_cast<const void*>(&value), sizeof(value));
 }
 
 [[nodiscard]] inline bool window_effect_busy(const u8* sys_threads) noexcept {

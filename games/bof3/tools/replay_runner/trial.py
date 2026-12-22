@@ -51,7 +51,8 @@ def play(
     cmd = [
         sys.executable,
         "-B",
-        ROOT / "tools/verify_parity.py",
+        "-m",
+        "tools.parity",
         "--strict",
         "--capture-audio",
         "--out",

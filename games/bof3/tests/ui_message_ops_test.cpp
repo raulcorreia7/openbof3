@@ -119,9 +119,7 @@ TEST_CASE("ui_message_ops update_choice and update_layout") {
     write_i16(panels.data() + kPanelPosYOffset, -16);
     write_u16(msg.data() + kMessageFlagsOffset, 0u);
     const bof3::i32 keep_running = update_layout(
-        msg.data(), panels.data(),
-        []() { CHECK(order++ == 0); },
-        []() { CHECK(order++ == 1); },
+        msg.data(), panels.data(), []() { CHECK(order++ == 0); }, []() { CHECK(order++ == 1); },
         []() { draw_called = 1; });
     CHECK(read_i16(msg.data() + kMessageOriginXOffset) == 12);
     CHECK(read_i16(msg.data() + kMessageOriginYOffset) == 5);
@@ -166,8 +164,7 @@ TEST_CASE("ui_message_ops dispatch_answer_step and update_step_close_choice pres
             CHECK(last == 3);
             return 2;
         },
-        []() -> u8* const* { return loads; },
-        []() { fallback_hit = 1; });
+        []() -> u8* const* { return loads; }, []() { fallback_hit = 1; });
     CHECK(msg[kMessageSelectionIndexOffset] == 2u);
     CHECK(step_hit == 2);
     CHECK(fallback_hit == -1);
@@ -179,20 +176,16 @@ TEST_CASE("ui_message_ops dispatch_answer_step and update_step_close_choice pres
     msg[kMessageStepIdOffset] = 0x85u;
     write_u16(msg.data() + kMessageRequestOffset, kMessageNone);
     dispatch_answer_step(
-        msg.data(), panels.data(), game_area.data(),
-        [](i8 sel, u8, i8) -> i8 { return sel; },
-        []() -> u8* const* { return loads; },
-        []() { fallback_hit = 9; });
+        msg.data(), panels.data(), game_area.data(), [](i8 sel, u8, i8) -> i8 { return sel; },
+        []() -> u8* const* { return loads; }, []() { fallback_hit = 9; });
     CHECK(fallback_hit == 9);
     CHECK(msg[kMessageStepOffset] == 7u);
 
     msg[kMessageStepIdOffset] = 1u;
     msg[kMessagePhaseOffset] = 3u;
     update_step_close_choice(
-        msg.data(), panels.data(), game_area.data(),
-        [](i8 sel, u8, i8) -> i8 { return sel; },
-        []() -> u8* const* { return loads; },
-        []() {});
+        msg.data(), panels.data(), game_area.data(), [](i8 sel, u8, i8) -> i8 { return sel; },
+        []() -> u8* const* { return loads; }, []() {});
     CHECK(step_hit == 1);
     CHECK(msg[kMessageStepOffset] == 8u);
     CHECK(msg[kMessagePhaseOffset] == 0u);
