@@ -15,6 +15,7 @@ add_library(engine_sim SHARED
 	src/snapshot/snapshot_json.cpp
 	src/snapshot/snapshot_async.cpp
 	src/snapshot/rewind.cpp
+	src/snapshot/replay.cpp
 	src/module/mod_options.cpp
 	src/module/mod_profile.cpp
 	src/module/game_host.cpp
@@ -66,6 +67,7 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/nav.hpp
 		include/engine/sim/anim.hpp
 		include/engine/sim/rewind.hpp
+		include/engine/sim/replay.hpp
 )
 target_compile_definitions(engine_sim
 	PRIVATE
@@ -150,6 +152,7 @@ if(BUILD_TESTING)
 	add_doctest_source(engine_sim_tests engine_sim_luau_system_override tests/luau_system_override_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_nav_anim tests/nav_anim_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_replay tests/replay_test.cpp)
 	if(ENGINE_RECAST_FOUND)
 		set_source_files_properties(tests/nav_anim_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_HAS_RECAST=1)
 	endif()

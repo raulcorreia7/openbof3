@@ -15,6 +15,7 @@ add_library(engine_core SHARED
 	src/assets/asset_store.cpp
 	src/format/format_adapters.cpp
 	src/format/image.cpp
+	src/format/sha256.cpp
 	src/format/ktx2.cpp
 	src/format/gltf.cpp
 	src/format/webm.cpp
@@ -48,6 +49,7 @@ target_sources(engine_core PUBLIC
 		include/engine/core/vfs.hpp
 		include/engine/core/asset_store.hpp
 		include/engine/core/format_adapters.hpp
+		include/engine/core/sha256.hpp
 		include/engine/core/crash_report.hpp
 		include/engine/core/achievements.hpp
 		include/engine/core/menu_edit.hpp
@@ -129,7 +131,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters markdown logging_memory)
+	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters sha256 markdown logging_memory)
 		add_doctest_source(engine_core_tests engine_core_${name} tests/${name}.cpp)
 	endforeach()
 	add_doctest_source(engine_core_tests engine_core_crash_report tests/crash_report_test.cpp)
