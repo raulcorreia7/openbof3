@@ -4,7 +4,7 @@
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const ALLOWED_CACHE_MODES = new Set(["indexeddb", "opfs", "cache-api", "none"]);
-const ALLOWED_DISC_FORMATS = new Set(["auto", "7z", "zip", "cue", "iso", "bfs", "manifest"]);
+const ALLOWED_DISC_FORMATS = new Set(["auto", "7z", "zip", "cue", "iso", "bfs", "folder", "manifest"]);
 const ALLOWED_SAVE_BACKENDS = new Set(["idbfs", "memfs"]);
 const ALLOWED_SAVE_FORMATS = new Set(["mcr", "mcd", "srm", "modern"]);
 const ALLOWED_RENDERERS = new Set(["webgl2", "webgpu", "null"]);
@@ -94,7 +94,7 @@ export function parseSimpleToml(text) {
   return root;
 }
 
-function assertSafeUrl(url, field) {
+export function assertSafeUrl(url, field = "url") {
   if (typeof url !== "string" || !url.trim()) {
     throw new Error(`${field} must be a non-empty URL string`);
   }
@@ -108,6 +108,22 @@ function assertSafeUrl(url, field) {
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
     throw new Error(`${field} uses disallowed scheme '${parsed.protocol}'`);
   }
+}
+
+export function parseSourceQueryParams(search = "") {
+  const params = new URLSearchParams(search);
+  const sourcesUrl = params.get("sources");
+  const sourceUrl = params.get("source") ?? params.get("disc");
+  if (sourcesUrl !== null && sourcesUrl.trim() !== "") {
+    assertSafeUrl(sourcesUrl.trim(), "sources");
+  }
+  if (sourceUrl !== null && sourceUrl.trim() !== "") {
+    assertSafeUrl(sourceUrl.trim(), "source");
+  }
+  return {
+    sourcesUrl: sourcesUrl && sourcesUrl.trim() !== "" ? sourcesUrl.trim() : null,
+    sourceUrl: sourceUrl && sourceUrl.trim() !== "" ? sourceUrl.trim() : null,
+  };
 }
 
 function assertOptionalSha256(value, field) {
@@ -136,7 +152,7 @@ export function parseAndValidateSourcesToml(text) {
   const discFormat = discRaw.format ?? "auto";
   if (!ALLOWED_DISC_FORMATS.has(discFormat)) {
     throw new Error(
-      `disc.format must be one of auto, 7z, zip, cue, iso, bfs, manifest (got ${discFormat})`,
+      `disc.format must be one of auto, 7z, zip, cue, iso, bfs, folder, manifest (got ${discFormat})`,
     );
   }
   const entryCue = discRaw.entry_cue ?? "";

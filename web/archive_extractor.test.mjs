@@ -5,10 +5,15 @@ import zlib from "node:zlib";
 
 import {
   SEVEN_ZIP_MAGIC,
+  collectEntriesFromFiles,
   extract7zEntries,
   extractAndMountDisc,
   extractZipEntries,
+  fetchDiscSourceFromUrl,
+  parseCueReferences,
+  resolveDiscMount,
   sanitizeArchivePath,
+  stageEntriesToVFS,
 } from "./archive_extractor.mjs";
 
 function makeMemoryFS() {
@@ -233,7 +238,130 @@ test("passes .bfs images through without synthesizing a .cue", async () => {
     cacheMode: "none",
     fs: makeMemoryFS(),
   });
+  assert.equal(bfsMount.kind, "bfs");
   assert.equal(bfsMount.format, "bfs");
   assert.equal(bfsMount.bfsPath, "/disc/disc.bfs");
   assert.equal(bfsMount.cuePath, null);
+});
+
+test("resolves .7z with nested .bin/.cue and extracted disc or pack folders", async () => {
+  const fake7z = new Uint8Array([...SEVEN_ZIP_MAGIC, 0x00, 0x04, 0x00, 0x00]);
+  const cueText = 'FILE "BOF3.BIN" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n';
+  const nested7z = await extractAndMountDisc({
+    bytes: fake7z,
+    name: "bof3.7z",
+    cacheMode: "none",
+    adapter: {
+      async extract() {
+        return [
+          { path: "USA/bof3.cue", data: new TextEncoder().encode(cueText) },
+          { path: "USA/bof3.bin", data: new Uint8Array(64).fill(9) },
+        ];
+      },
+    },
+    fs: makeMemoryFS(),
+  });
+  assert.equal(nested7z.kind, "cue");
+  assert.equal(nested7z.cuePath, "/disc/USA/bof3.cue");
+  assert.equal(nested7z.folderPath, "/disc/USA");
+  assert.equal(nested7z.tracks[0].path, "/disc/USA/bof3.bin");
+
+  // Extracted disc folder with single common wrapper dir.
+  const wrappedFs = makeMemoryFS();
+  const { stagedFiles: wrappedFiles } = stageEntriesToVFS(
+    wrappedFs,
+    [
+      { path: "BOF3_USA/SLUS_004.22", data: new Uint8Array([1, 2]) },
+      { path: "BOF3_USA/BIN/ETC/START.EMI", data: new Uint8Array([3, 4, 5]) },
+    ],
+    "/disc",
+  );
+  const wrappedMount = resolveDiscMount(wrappedFs, wrappedFiles, { mountRoot: "/disc" });
+  assert.equal(wrappedMount.kind, "folder");
+  assert.equal(wrappedMount.folderPath, "/disc/BOF3_USA");
+  assert.equal(wrappedMount.fileCount, 2);
+  assert.equal(wrappedMount.cuePath, null);
+
+  // Extracted flat pack folder.
+  const packFs = makeMemoryFS();
+  const { stagedFiles: packFiles } = stageEntriesToVFS(
+    packFs,
+    [
+      { path: "pack.toml", data: new TextEncoder().encode("schema = 1\n") },
+      { path: "data.luau", data: new TextEncoder().encode("return {}\n") },
+    ],
+    "/disc",
+  );
+  const packMount = resolveDiscMount(packFs, packFiles, { mountRoot: "/disc" });
+  assert.equal(packMount.kind, "folder");
+  assert.equal(packMount.folderPath, "/disc");
+  assert.equal(packMount.fileCount, 2);
+
+  // Empty/unrecognized folder still rejects cleanly.
+  const badFs = makeMemoryFS();
+  const { stagedFiles: badFiles } = stageEntriesToVFS(
+    badFs,
+    [{ path: "notes/readme.txt", data: new Uint8Array([65]) }],
+    "/disc",
+  );
+  assert.throws(() => resolveDiscMount(badFs, badFiles, { mountRoot: "/disc" }), /extracted disc\/pack folder/);
+});
+
+test("fetchDiscSourceFromUrl loads remote .cue with sibling .bin and folder manifest.json", async () => {
+  const cueText = 'FILE "game.bin" BINARY\n  TRACK 01 MODE2/2352\n    INDEX 01 00:00:00\n';
+  assert.deepEqual(parseCueReferences(cueText), [{ name: "game.bin", type: "BINARY" }]);
+
+  const routes = new Map([
+    ["https://example.invalid/disc/game.cue", new TextEncoder().encode(cueText)],
+    ["https://example.invalid/disc/game.bin", new Uint8Array(48).fill(0x55)],
+    [
+      "https://example.invalid/extracted/manifest.json",
+      new TextEncoder().encode(
+        JSON.stringify({
+          base: "https://example.invalid/extracted/",
+          files: ["SLUS_004.22", { path: "BIN/ETC/START.EMI" }],
+        }),
+      ),
+    ],
+    ["https://example.invalid/extracted/SLUS_004.22", new Uint8Array([1, 2, 3])],
+    ["https://example.invalid/extracted/BIN/ETC/START.EMI", new Uint8Array([4, 5, 6, 7])],
+  ]);
+  const fetchMock = async (u) => {
+    const body = routes.get(u);
+    return body ? new Response(body, { status: 200 }) : new Response("missing", { status: 404 });
+  };
+
+  const cueMount = await fetchDiscSourceFromUrl({
+    url: "https://example.invalid/disc/game.cue",
+    cacheMode: "none",
+    fetchImpl: fetchMock,
+    fs: makeMemoryFS(),
+  });
+  assert.equal(cueMount.kind, "cue");
+  assert.equal(cueMount.format, "cue");
+  assert.equal(cueMount.cuePath, "/disc/game.cue");
+  assert.equal(cueMount.tracks[0].path, "/disc/game.bin");
+
+  const folderMount = await fetchDiscSourceFromUrl({
+    url: "https://example.invalid/extracted/manifest.json",
+    format: "manifest",
+    cacheMode: "none",
+    fetchImpl: fetchMock,
+    fs: makeMemoryFS(),
+  });
+  assert.equal(folderMount.kind, "folder");
+  assert.equal(folderMount.format, "manifest");
+  assert.equal(folderMount.folderPath, "/disc");
+  assert.equal(folderMount.fileCount, 2);
+
+  const picked = await collectEntriesFromFiles([
+    {
+      name: "START.EMI",
+      webkitRelativePath: "MyDisc/BIN/ETC/START.EMI",
+      async arrayBuffer() {
+        return new Uint8Array([9, 8]).buffer;
+      },
+    },
+  ]);
+  assert.deepEqual(picked.map((e) => e.path), ["MyDisc/BIN/ETC/START.EMI"]);
 });

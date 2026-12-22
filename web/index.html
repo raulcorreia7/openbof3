@@ -18,12 +18,25 @@
 
       <section class="viewport-card">
         <canvas id="canvas" width="1280" height="720"></canvas>
+        <form id="url-form" class="source-url-row">
+          <input
+            id="source-url"
+            type="url"
+            placeholder="https://example.invalid/disc.7z, .cue, manifest.json, .pk4, or sources.toml"
+            aria-label="Source URL"
+          />
+          <button id="btn-load-url" type="submit">Load URL</button>
+        </form>
         <div id="dropzone" class="dropzone">
           <label class="file-btn">
-            Load Pack / Disc File
-            <input id="file-input" type="file" multiple accept=".7z,.pk4,.zip,.toml,.cue,.bin,.iso,.img,.bfs" />
+            Select Files
+            <input id="file-input" type="file" multiple accept=".7z,.pk4,.zip,.toml,.cue,.bin,.iso,.img,.bfs,.json" />
           </label>
-          <span id="drop-hint">or drop files here (stored locally in browser MEMFS)</span>
+          <label class="file-btn">
+            Select Folder
+            <input id="folder-input" type="file" webkitdirectory directory multiple />
+          </label>
+          <span id="drop-hint">or drop .7z / .zip / .bin+.cue / extracted folder here (local browser MEMFS)</span>
         </div>
         <div id="progress-wrap" class="progress-wrap" hidden>
           <progress id="progress-bar" max="100" value="0"></progress>
