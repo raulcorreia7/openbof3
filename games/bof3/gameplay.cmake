@@ -106,6 +106,8 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/party_equip.hpp
 		include/bof3/item_catalog.hpp
 		include/bof3/ui_message_flow.hpp
+		include/bof3/area_action_ops.hpp
+		include/bof3/area_map_ops.hpp
 )
 
 install(TARGETS bof3_gameplay bof3_video EXPORT OpenBOFGameplayTargets
