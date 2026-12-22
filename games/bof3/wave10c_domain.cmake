@@ -7,6 +7,7 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/scenario/chapter_stub.hpp
 		include/bof3/domain/scenario/manor_fights.hpp
 		include/bof3/domain/scenario/manor_infiltration.hpp
+		include/bof3/domain/scenario/manor_roof.hpp
 		include/bof3/domain/scenario/manor_courtyard.hpp
 		include/bof3/domain/scenario/cedar_woods_house.hpp
 		include/bof3/domain/scenario/rooftop_confrontation.hpp
@@ -26,6 +27,7 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/scenario/momo_tower.hpp
 		include/bof3/domain/scenario/dragnier_surface.hpp
 		include/bof3/domain/scenario/desert_lift.hpp
+		include/bof3/domain/scenario/desert_oasis.hpp
 		include/bof3/domain/battle/levelup_formats.hpp
 		include/bof3/domain/battle/command_grid_icon.hpp
 		include/bof3/domain/battle/enemy_initializer.hpp
