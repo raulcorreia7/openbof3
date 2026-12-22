@@ -119,8 +119,8 @@ struct InventoryRules {
     enum class Group : u8 { Weapon, Armor, Accessory };
 
     template <std::unsigned_integral T> struct Gear {
-        T weapon;
-        std::span<const T> armor, accessories;
+        T weapon{};
+        std::span<const T> armor{}, accessories{};
 
         [[nodiscard]] constexpr Quantity count(Group group, T id) const noexcept {
             if (group == Group::Weapon) return weapon == id;

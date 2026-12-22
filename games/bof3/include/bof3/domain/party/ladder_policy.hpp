@@ -27,20 +27,20 @@ struct PartyLadder {
     Rules rules{};
 
     void (*ascend)(Rules, Up, const Effects&) = &party_ladder::ascend_step;
-    void (*descend)(Rules, Down, const Effects&) = &party_ladder::descend_step;
-    ClimbInput (*follower_action)(Rules, FollowerGuide) noexcept = &party_ladder::follower_action_step;
+    void (*descend)(const Rules&, Down, const Effects&) = &party_ladder::descend_step;
+    ClimbInput (*follower_action)(const Rules&, FollowerGuide) noexcept = &party_ladder::follower_action_step;
     void (*grab)(Rules, const ClimbEffects&) = &party_ladder::grab_step;
-    void (*mount_approach_begin)(Rules, const ClimbEffects&) = &party_ladder::mount_approach_begin_step;
+    void (*mount_approach_begin)(const Rules&, const ClimbEffects&) = &party_ladder::mount_approach_begin_step;
     bool (*mount_approach)(Rules, const ClimbEffects&) = &party_ladder::mount_approach_step;
     bool (*mount_turn)(Rules, const ClimbEffects&) = &party_ladder::mount_turn_step;
     bool (*mount_turn_wait)(Rules, const ClimbEffects&) = &party_ladder::mount_turn_wait_step;
     bool (*mount_lower)(Rules, const ClimbEffects&) = &party_ladder::mount_lower_step;
     void (*dismount_begin)(Rules, const ClimbEffects&) = &party_ladder::dismount_begin_step;
     bool (*dismount_rise)(Rules, const ClimbEffects&) = &party_ladder::dismount_rise_step;
-    bool (*dismount_exit_begin)(Rules, const ClimbEffects&) = &party_ladder::dismount_exit_begin_step;
+    bool (*dismount_exit_begin)(const Rules&, const ClimbEffects&) = &party_ladder::dismount_exit_begin_step;
     bool (*dismount_exit)(Rules, const ClimbEffects&) = &party_ladder::dismount_exit_step;
     void (*climb_up)(Rules, const ClimbEffects&) = &party_ladder::climb_up_step;
-    void (*climb_down)(Rules, const ClimbEffects&) = &party_ladder::climb_down_step;
+    void (*climb_down)(const Rules&, const ClimbEffects&) = &party_ladder::climb_down_step;
     void (*jump_off)(Rules, const ClimbEffects&) = &party_ladder::jump_off_step;
 
     void (*mount)(const PartyLadder&, MountPhase, const ClimbEffects&) = [](const PartyLadder& self, MountPhase phase,

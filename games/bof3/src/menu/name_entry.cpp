@@ -135,7 +135,7 @@ void NameEntry::render(sim::RenderFrameOutput& frame, Span<const sim::RenderImag
     frame.status_banner = draft_;
     draw_menu_backdrop(frame, art, ratio, kBackdropLayer);
 
-    const PsxCanvas c = make_psx_canvas(ratio);
+    const ViewportCanvas c = MakeViewportCanvas(ratio);
 
     // Top default-name banner.
     draw_panel_box(frame, art, ratio, c.x(34.0f), c.y(18.0f), c.w(252.0f), c.h(16.0f), kWindowLayer, false);

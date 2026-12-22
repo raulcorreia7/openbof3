@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <numbers>
 #include <utility>
 #include <vector>
 
@@ -14,8 +13,6 @@ namespace bof3::area_render_detail {
 using sim::BlendMode;
 
 inline constexpr u32 kTilePixels = 16u;
-inline constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
-inline constexpr f32 kPsxFullCircleUnits = 4096.0f;
 inline constexpr u8 kFacingDirectionMask = 0x07u;
 inline constexpr u8 kAbrModeMask = 0x03u;
 inline constexpr u8 kAbrAdditive = 1u;
@@ -34,9 +31,12 @@ inline constexpr u32 kGateFlagIndexMask = 63u;
 inline constexpr f32 kProjectionSentinelCoord = 1e9f;
 inline constexpr usize kQuadVertexCount = 4u;
 inline constexpr f32 kQuadVertexAverageScale = 0.25f;
-// Retail g_ActorFacingAngles[8] (src/engine/game/00/data.c) in 4096-unit PS1 angles.
-inline constexpr std::array<u16, 8> kActorFacingAngles = {
-    0x0600u, 0x0800u, 0x0A00u, 0x0C00u, 0x0E00u, 0x0000u, 0x0200u, 0x0400u,
+// Eight-way actor facing angles in radians (octant 0 = 3pi/4, stepping by pi/4).
+inline constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
+inline constexpr std::array<f32, 8> kActorFacingAnglesRad = {
+    3.0f * kFacingOctantRad, 4.0f * kFacingOctantRad, 5.0f * kFacingOctantRad,
+    6.0f * kFacingOctantRad, 7.0f * kFacingOctantRad, 0.0f,
+    kFacingOctantRad,        2.0f * kFacingOctantRad,
 };
 
 struct SemiQuad {
@@ -85,14 +85,13 @@ struct ProjectedQuad {
 }
 
 [[nodiscard]] inline Vec3 rotate_y_facing(Vec3 v, u8 direction) noexcept {
-    const f32 rad =
-        static_cast<f32>(kActorFacingAngles[direction & kFacingDirectionMask]) * (kTwoPi / kPsxFullCircleUnits);
+    const f32 rad = kActorFacingAnglesRad[direction & kFacingDirectionMask];
     const f32 c = std::cos(rad);
     const f32 s = std::sin(rad);
     return {v.x * c - v.z * s, v.y, v.x * s + v.z * c};
 }
 
-[[nodiscard]] inline bool project_quad(const FieldCamera& camera, const PsxCanvas& canvas,
+[[nodiscard]] inline bool project_quad(const FieldCamera& camera, const ViewportCanvas& canvas,
                                        const std::array<Vec3, 4>& verts, ProjectedQuad& out) noexcept {
     f32 min_x = kProjectionSentinelCoord;
     f32 max_x = -kProjectionSentinelCoord;
@@ -153,7 +152,7 @@ inline void emit_quad_triangles(sim::RenderFrameOutput& frame, std::vector<SemiQ
 }
 
 usize render_area_models(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const FieldMap& area,
-                         const FieldCamera& camera, const PsxCanvas& canvas, const FieldStory& story,
+                         const FieldCamera& camera, const ViewportCanvas& canvas, const FieldStory& story,
                          Span<const ModelInstance> extra_models);
 
 } // namespace bof3::area_render_detail

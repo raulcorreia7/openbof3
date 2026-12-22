@@ -455,7 +455,7 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
 
         yaw_before = int(s1[9]["camera_yaw"])
         yaw_after = int(s1[10]["camera_yaw"])
-        assert yaw_after == (yaw_before + 1024) % 4096, (yaw_before, yaw_after)
+        assert yaw_after == (yaw_before + 90) % 360, (yaw_before, yaw_after)
 
         x_before, z_before = float(s1[10]["x"]), float(s1[10]["z"])
         x_after, z_after = float(s1[11]["x"]), float(s1[11]["z"])

@@ -94,10 +94,7 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/config_menu.hpp
 		include/bof3/name_editor.hpp
 		include/bof3/world_map_controls.hpp
-		include/bof3/ui_utilities.hpp
-		include/bof3/item_queries.hpp
 		include/bof3/frame_dispatch.hpp
-		include/bof3/area_queries.hpp
 		include/bof3/message_dispatch.hpp
 		include/bof3/party_equip.hpp
 		include/bof3/item_catalog.hpp
@@ -117,7 +114,6 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/state/boot_loader.hpp
 		include/bof3/domain/state/record_io.hpp
 		include/bof3/domain/sys/flag_bits.hpp
-		include/bof3/domain/sys/gte_math.hpp
 		include/bof3/domain/sys/setup_script.hpp
 		include/bof3/domain/ui/dialogue_choices.hpp
 		include/bof3/domain/ui/dialogue_menu_controller.hpp

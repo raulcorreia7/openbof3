@@ -204,8 +204,8 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
-		ui_utilities item_queries frame_dispatch
-		area_queries message_dispatch party_equip
+		frame_dispatch
+		message_dispatch party_equip
 		item_catalog ui_message_flow
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
 		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
