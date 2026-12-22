@@ -338,7 +338,7 @@ TEST_CASE("two_stage_loader: pk4 validates cook_manifest format_version=1 and re
     // Invalid cook_manifest.json (unsupported format_version or alias cycle) must be rejected cleanly.
     write_stored_zip(bad_pk4,
                      {
-                         {"cook_manifest.json", R"json({"format_version":2,"aliases":{}})json"},
+                         {"cook_manifest.json", R"json({"format_version":3,"aliases":{}})json"},
                          {"pack.toml", "[pack]\nid = \"pk4.bad\"\nversion = \"1.0.0\"\nrequires_sdk = \"1.0.0\"\n"
                                        "type = \"mod\"\n"},
                      });

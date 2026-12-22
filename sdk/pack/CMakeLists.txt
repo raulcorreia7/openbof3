@@ -24,8 +24,11 @@ if(UNIX AND NOT APPLE)
 endif()
 
 if(BUILD_TESTING)
+	find_package(Python3 REQUIRED COMPONENTS Interpreter)
 	add_executable(sdk_pack_tests tests/pack_test.cpp)
 	target_link_libraries(sdk_pack_tests PRIVATE openbof3::sdk_pack engine::core foundation::host openbof3::test_main openbof3::warnings)
 	add_test(NAME sdk_pack_tests COMMAND sdk_pack_tests)
 	set_tests_properties(sdk_pack_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+	add_test(NAME test_migrate_pack COMMAND ${Python3_EXECUTABLE} -B
+		${PROJECT_SOURCE_DIR}/tools/tests/test_migrate_pack.py)
 endif()

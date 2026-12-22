@@ -432,6 +432,68 @@ class PackageLinuxTest(unittest.TestCase):
             self.assertIn("not allowed with argument", proc.stderr)
             self.assertFalse(output.exists())
 
+    def test_split_symbols_extracts_debug_links_and_sha256(self) -> None:
+        objcopy = shutil.which("objcopy")
+        readelf = shutil.which("readelf")
+        compiler = shutil.which("cc") or shutil.which("gcc") or shutil.which("clang")
+        if not objcopy or not readelf or not compiler:
+            self.skipTest("objcopy, readelf, or C compiler is missing")
+        with tempfile.TemporaryDirectory(prefix="openbof-split-symbols-") as temp:
+            stage = Path(temp) / "stage"
+            (stage / "bin").mkdir(parents=True)
+            (stage / "lib").mkdir(parents=True)
+
+            src_exe = Path(temp) / "sample.c"
+            src_exe.write_text(
+                "int helper(int x) { return x + 1; }\nint main(void) { return helper(-1); }\n",
+                encoding="utf-8",
+            )
+            src_lib = Path(temp) / "sample_lib.c"
+            src_lib.write_text("int add_two(int x) { return x + 2; }\n", encoding="utf-8")
+
+            exe = stage / "bin/sample_app"
+            lib = stage / "lib/libsample.so"
+            subprocess.run([compiler, "-g", str(src_exe), "-o", str(exe)], check=True)
+            subprocess.run(
+                [compiler, "-g", "-shared", "-fPIC", str(src_lib), "-o", str(lib)],
+                check=True,
+            )
+            # Non-ELF file must be ignored cleanly.
+            (stage / "bin/README.txt").write_text("not an elf\n", encoding="utf-8")
+
+            packager.split_symbols(stage)
+
+            manifest_path = stage / "symbols/symbols-sha256.json"
+            self.assertTrue(manifest_path.is_file())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            self.assertEqual(manifest["format"], 1)
+            by_bin = {entry["binary"]: entry for entry in manifest["symbols"]}
+            self.assertEqual(set(by_bin), {"bin/sample_app", "lib/libsample.so"})
+
+            for rel_bin, entry in by_bin.items():
+                binary = stage / rel_bin
+                debug_file = stage / entry["debug"]
+                self.assertTrue(debug_file.is_file(), entry["debug"])
+                self.assertEqual(_sha256(debug_file), entry["sha256"], rel_bin)
+                self.assertEqual(debug_file.stat().st_size, entry["size"], rel_bin)
+
+                link = subprocess.run(
+                    [readelf, "--debug-dump=links", str(binary)],
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                ).stdout
+                self.assertIn(debug_file.name, link, rel_bin)
+                self.assertIn("CRC value:", link, rel_bin)
+
+                sections = subprocess.run(
+                    [readelf, "-S", str(binary)],
+                    text=True,
+                    capture_output=True,
+                    check=True,
+                ).stdout
+                self.assertNotIn(".debug_info", sections, rel_bin)
+
 
 if __name__ == "__main__":
     unittest.main()
