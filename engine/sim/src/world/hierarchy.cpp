@@ -1,12 +1,31 @@
 #include <engine/sim/hierarchy.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
-#include <ranges>
 #include <vector>
 
 namespace sim {
 
 namespace {
+
+struct HierarchySignalsBound {};
+
+[[nodiscard]] bool is_parent_pool_sorted(const entt::registry::storage_for_type<Parent>& parent_pool) noexcept {
+    u32 prev_depth = 0u;
+    for (const auto [_, p] : parent_pool.each()) {
+        if (p.depth < prev_depth) return false;
+        prev_depth = p.depth;
+    }
+    return true;
+}
+
+void write_world_transform(entt::registry::storage_for_type<WorldTransform>& worlds, entt::entity entity,
+                           const Mat4& matrix) {
+    if (worlds.contains(entity)) {
+        worlds.get(entity).matrix = matrix;
+    } else {
+        worlds.emplace(entity, WorldTransform{matrix});
+    }
+}
 
 [[nodiscard]] bool is_ancestor_of(const entt::registry& registry, entt::entity candidate_ancestor, entt::entity node) {
     entt::entity cur = node;
@@ -83,6 +102,33 @@ void decrement_parent_child_count(entt::registry& registry, entt::entity parent)
 
 } // namespace
 
+void mark_hierarchy_dirty(entt::registry& registry, entt::entity) {
+    if (auto* state = registry.ctx().find<HierarchyState>()) {
+        state->sort_dirty = true;
+    } else {
+        registry.ctx().emplace<HierarchyState>(HierarchyState{true});
+    }
+}
+
+void enable_hierarchy_signal_tracking(entt::registry& registry) {
+    if (registry.ctx().find<HierarchyState>() == nullptr) {
+        registry.ctx().emplace<HierarchyState>(HierarchyState{true});
+    }
+    if (registry.ctx().find<HierarchySignalsBound>() == nullptr) {
+        registry.ctx().emplace<HierarchySignalsBound>();
+    }
+}
+
+void unlink_hierarchy_child(entt::registry& registry, entt::entity entity) {
+    const auto* p = registry.try_get<Parent>(entity);
+    if (p == nullptr) return;
+    if (auto* child_links = registry.try_get<Children>(entity)) {
+        unlink_child_siblings(registry, entity, p->parent, *child_links);
+    }
+    decrement_parent_child_count(registry, p->parent);
+    mark_hierarchy_dirty(registry);
+}
+
 bool attach_child(entt::registry& registry, entt::entity child, entt::entity parent) {
     if (!registry.valid(child) || !registry.valid(parent)) return false;
     if (child == parent) return false;
@@ -90,7 +136,8 @@ bool attach_child(entt::registry& registry, entt::entity child, entt::entity par
 
     detach_child(registry, child);
 
-    const u32 parent_depth = registry.all_of<Parent>(parent) ? registry.get<Parent>(parent).depth : 0u;
+    const auto* parent_comp = registry.try_get<Parent>(parent);
+    const u32 parent_depth = parent_comp != nullptr ? parent_comp->depth : 0u;
     const u32 child_depth = parent_depth + 1u;
 
     registry.emplace_or_replace<Parent>(child, Parent{parent, child_depth});
@@ -108,6 +155,7 @@ bool attach_child(entt::registry& registry, entt::entity child, entt::entity par
     ++parent_children.count;
 
     update_subtree_depths(registry, child, child_depth);
+    mark_hierarchy_dirty(registry);
     return true;
 }
 
@@ -125,6 +173,7 @@ void detach_child(entt::registry& registry, entt::entity child) {
 
     registry.remove<Parent>(child);
     update_subtree_depths(registry, child, 0u);
+    mark_hierarchy_dirty(registry);
 }
 
 void destroy_subtree(entt::registry& registry, entt::entity root) {
@@ -152,40 +201,49 @@ void destroy_subtree(entt::registry& registry, entt::entity root) {
         }
     }
 
-    // Destroy leaves before parents.
-    for (auto& it : std::views::reverse(to_destroy)) {
-        if (registry.valid(it)) {
-            registry.destroy(it);
-        }
+    // Destroy leaves before parents via EnTT 4.0 range destroy.
+    if (!to_destroy.empty()) {
+        registry.destroy(to_destroy.rbegin(), to_destroy.rend());
     }
 }
 
 void propagate_transforms(entt::registry& registry) {
+    auto& worlds = registry.storage<WorldTransform>();
+
     // 1. Update all root transforms (entities with Transform and no Parent).
     auto roots = registry.view<const Transform>(entt::exclude<Parent>);
-    for (const entt::entity entity : roots) {
-        const auto& local = roots.get<const Transform>(entity);
-        registry.emplace_or_replace<WorldTransform>(entity, WorldTransform{compose_trs(local)});
+    for (const auto [entity, local] : roots.each()) {
+        write_world_transform(worlds, entity, compose_trs(local));
     }
 
-    // 2. Sort Parent pool by ascending depth so every parent precedes its children.
-    registry.sort<Parent>([](const Parent& a, const Parent& b) noexcept { return a.depth < b.depth; });
+    auto& parent_pool = registry.storage<Parent>();
+    auto* state = registry.ctx().find<HierarchyState>();
+    if (parent_pool.empty()) {
+        if (state != nullptr) state->sort_dirty = false;
+        return;
+    }
 
-    // 3. Walk Parent pool in sorted depth order.
-    auto parent_view = registry.view<const Parent>();
-    for (const entt::entity entity : parent_view) {
-        const auto* local = registry.try_get<Transform>(entity);
-        if (local == nullptr) continue;
+    // 2. Sort Parent pool by ascending depth only when dirty (or verify order on standalone registries).
+    const bool signals_bound = registry.ctx().find<HierarchySignalsBound>() != nullptr;
+    const bool needs_sort = state == nullptr
+                                ? !is_parent_pool_sorted(parent_pool)
+                                : (state->sort_dirty || (!signals_bound && !is_parent_pool_sorted(parent_pool)));
+    if (needs_sort) {
+        registry.sort<Parent>([](const Parent& a, const Parent& b) noexcept { return a.depth < b.depth; });
+    }
+    if (state != nullptr) {
+        state->sort_dirty = false;
+    }
 
-        const Parent& p = parent_view.get<const Parent>(entity);
+    // 3. Walk Parent+Transform in Parent's sorted depth order.
+    auto parent_view = registry.view<const Parent, const Transform>();
+    parent_view.use<const Parent>();
+    for (const auto [entity, p, local] : parent_view.each()) {
         Mat4 parent_world{1.0f};
-        if (p.parent != entt::null && registry.valid(p.parent)) {
-            if (const auto* pw = registry.try_get<WorldTransform>(p.parent)) {
-                parent_world = pw->matrix;
-            }
+        if (p.parent != entt::null && worlds.contains(p.parent)) {
+            parent_world = worlds.get(p.parent).matrix;
         }
-
-        registry.emplace_or_replace<WorldTransform>(entity, WorldTransform{parent_world * compose_trs(*local)});
+        write_world_transform(worlds, entity, parent_world * compose_trs(local));
     }
 }
 

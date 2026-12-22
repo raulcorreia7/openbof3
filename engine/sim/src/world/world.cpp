@@ -14,6 +14,11 @@ SimWorld::SimWorld() {
     (void)ecs_.registry.storage<Children>();
     (void)ecs_.registry.storage<PrefabRef>();
 
+    enable_hierarchy_signal_tracking(ecs_.registry);
+    internal_connections_.add(ecs_.registry.on_construct<Parent>().connect<&mark_hierarchy_dirty>());
+    internal_connections_.add(ecs_.registry.on_update<Parent>().connect<&mark_hierarchy_dirty>());
+    internal_connections_.add(ecs_.registry.on_destroy<Parent>().connect<&mark_hierarchy_dirty>());
+    internal_connections_.add(ecs_.registry.on_destroy<Children>().connect<&unlink_hierarchy_child>());
     internal_connections_.add(ecs_.registry.on_destroy<entt::entity>().connect<&SimWorld::on_entity_destroyed>(*this));
 }
 

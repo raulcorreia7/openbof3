@@ -49,7 +49,7 @@ Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `openbof3`, `C*`
 - **Functions:** use `snake_case` starting with an action verb (`load_`, `parse_`, `validate_`, `build_`, `apply_`, `clear_`, `write_`, `render_`). Use `is_`, `has_`, or `can_` for boolean queries. Avoid vague names such as `handle_`, `process_`, `do_work`, `manager`, `helper`, or `util`.
 - **Types and enums:** use `PascalCase` (for example `AudioEngine`, `PrototypeRegistry`, `CmdKind`).
 - **Acronyms:** write acronyms in UPPERCASE inside `PascalCase` types and functions (`UI`, `IO`, `API`, `ABI`, `GPU`, `CPU`, `SPU`, `HUD`, `JSON`, `TOML`, `URL`, `HTTP`, `PNG`, `VRAM`, `VFS`, `SHA256`, `UTF8`, `ID`). Suffixes matching `prefixId` (such as `StrId` or `ActionId`) remain acceptable. Keep acronyms lowercase in namespaces and `snake_case` identifiers.
-- **Constants:** use `kCamelCase` (for example `kReverbDelayFrames`, `kItemStride`).
+- **Constants and no magic numbers:** use `kCamelCase` (for example `kReverbDelayFrames`, `kItemStride`). Replace every non-trivial numeric, hex, bitmask, offset, threshold, or capacity literal with a clear, named, typed `constexpr` constant, `enum class`, or `offsetof` instead of inline literals.
 - **Private fields:** use `snake_case_` with a trailing underscore (for example `sample_rate_`, `voices_`).
 - **Files:** use `snake_case` matching the single domain concept the file owns.
 - **Scalars and vocabulary:** include `<engine/base/scalars.hpp>` (or `<bof3/types.hpp>` in `games/bof3/`) and use `u8`..`u64`, `i8`..`i64`, `usize`, `isize`, `uptr`, `f32`, `f64`, `Str`, `StrView`, `Span`, and `MutSpan` instead of raw `uint32_t` or `size_t` in C++ code (`rules/ast-grep/no-raw-scalars.yml`). Keep standard C types in C11 headers. Keep `engine/base/math.hpp` as the clean GLM vocabulary seam.
@@ -79,6 +79,20 @@ Isolate platform, vendor, and optional-backend switches inside dedicated adapter
 - Keep each file focused on one cohesive responsibility.
 - Target cyclomatic complexity `CCN <= 15` (checked with `lizard -w`). Split large functions along domain boundaries rather than introducing pass-through wrappers.
 - Place tests strictly under the owning module's `tests/` directory, shared game fixtures in `games/bof3/tests/fixtures/`, cross-module property tests in `tests/properties/`, and benchmarks in `benchmarks/`.
+
+## EnTT 4.0 modeling and usage
+
+The repository vendors EnTT 4.0.0 under `third_party/entt/` with `ENTT_ID_TYPE=std::uint64_t` (`cmake/entt.cmake`). Follow these rules when writing ECS code:
+
+- **Views vs groups:** default to `registry.view<...>()` for normal queries. Reserve owning `registry.group<...>()` for measured, dense hot loops that own their component layout without conflicting with other groups (for example the 100k `Transform` + `Velocity` benchmark in `benchmarks/ecs.cpp`).
+- **Explicit driving storage:** when iteration order matters or a specific pool is smaller/sorted, call `view.use<T>()` instead of relying on pool-size heuristics (for example `propagate_transforms` in `engine/sim/src/world/hierarchy.cpp` sorts `Parent` by ascending depth and drives `view<const Parent, const Transform>()` with `use<const Parent>()`).
+- **Direct storage hoisting:** outside per-entity loops, hoist `registry.storage<T>()` once (`std::as_const(registry).storage<T>()` when you want a nullable pointer without creating missing pools), then use `contains(e)` and `get(e)` instead of repeated `try_get` / `emplace_or_replace` calls.
+- **`patch` vs raw reference:** use `registry.patch<T>(e, fn)` or `registry.replace<T>(e, ...)` whenever `on_update<T>` listeners or reactive storages must observe a change. Mutating a raw reference skips update signals (for example `SimWorld` wires `on_update<Parent>` to `mark_hierarchy_dirty` in `engine/sim/src/world/world.cpp`).
+- **`entt::reactive` over deprecated `entt::observer`:** use `entt::reactive` storages through `engine/sim/include/engine/sim/reactive.hpp` (`reactive_storage`, `observe_construct<T>`, `observe_update<T>`, `observe_destroy<T>`), iterate read-only batches via `std::as_const(reactive).view<const T>()` (EnTT 4.0's non-const `view<const T>()` in `mixin.hpp` selects a const registry pointer overload), and call `.clear()` after draining each batch.
+- **`entt::sparse_set` paging:** back entity-keyed auxiliary byte pools with paged `entt::sparse_set` (`entt::deletion_policy::swap_and_pop`) instead of hash maps to avoid hashing overhead and preserve entity-version safety (see `DynamicPodStorage` in `engine/sim/src/world/dynamic_pod_storage.cpp`).
+- **`registry.ctx()` for world state:** store per-registry metadata such as `sim::HierarchyState` in `registry.ctx()` instead of globals or side maps, and guard standalone `entt::registry` callers that do not bind `SimWorld` signals.
+- **`in_place_delete` trade-offs:** leave pools on default `swap_and_pop` for dense contiguous iteration and sorting. Opt into `in_place_delete` only when pointer stability across erasures is required, because tombstones prevent `registry.sort<T>()` until compacted.
+- **Do not store views:** construct views on the stack inside the system or function that iterates them; do not persist `entt::basic_view` instances across frames or structural mutations.
 
 ## Comments and documentation
 
