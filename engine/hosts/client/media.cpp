@@ -45,7 +45,7 @@ bool Media::Playlist::open_disc_intro(const core::DynLib& adapter, u32& opening_
 }
 
 bool Media::Playlist::open_configured_movie(const core::DynLib& adapter, cstr movie_path,
-                                            std::unique_ptr<Movie>& movie_out, AudioEngine& audio,
+                                            std::unique_ptr<Movie>& movie_out, SoundWorld& audio,
                                             u32& opening_skip_mask) {
     const core::StrView movie = movie_path ? movie_path : "";
     if (movie == "disc" || (movie.empty() && movie_id)) {
@@ -65,7 +65,7 @@ bool Media::open(const core::DynLib& adapter, cstr source, cstr movie_path, std:
                  u32 stream_rate) {
     if (audio_ && audio_->is_sdl_stream_open()) return false;
     playlist_->continuous = stream_rate != 0;
-    audio_ = std::make_unique<AudioEngine>(stream_rate ? stream_rate : 48000u);
+    audio_ = std::make_unique<SoundWorld>(stream_rate ? stream_rate : 48000u);
     if (!playlist_->load_audio_assets(adapter, source, clips_, catalog)) return false;
     if (!clips_.empty()) {
         playlist_->startup = &clips_.front();

@@ -49,13 +49,13 @@ struct CookedAreaSummary {
 
 struct SpuSynthState {
     // The producer retains the decoded SPU clip until the callback has stopped.
-    const audio::AudioClip* clip = nullptr;
+    const core::AudioClip* clip = nullptr;
     f32 gain = 1.0f;
     u64 rendered_frames = 0;
 };
 
-// Registers all 11 optional retail FormatAdapters into core::FormatAdapterRegistry.
-void register_retail_format_adapters(core::FormatAdapterRegistry& registry);
+// Registers all 11 optional retail FormatAdapters into core::FormatRegistry.
+void register_retail_format_adapters(core::FormatRegistry& registry);
 
 // Streams a retail area .EMI asynchronously from a read-only DiscSource on JobSystem worker threads,
 // decodes its EMI entries + AreaMap, and caches neutral metadata to `cache_dir` when non-empty.
@@ -66,7 +66,7 @@ stream_and_cook_area_async(const DiscSource& disc, StrView emi_path, core::JobSy
 [[nodiscard]] AudioSynthNode make_spu_synth_node(SpuSynthState* state) noexcept;
 
 // Decode the score and effect bank to immutable 48 kHz stereo clips. Slot zero is the looping score.
-extern "C" bool engine_load_audio(const char* source, std::vector<audio::AudioClip>* clips, Str* error);
+extern "C" bool engine_load_audio(const char* source, std::vector<core::AudioClip>* clips, Str* error);
 
 } // namespace bof3::importer
 
@@ -82,7 +82,7 @@ extern "C" void* engine_open_media(const char* source, std::vector<core::Str>* n
                                    core::u32* movie_id = nullptr);
 extern "C" void engine_opening_policy(core::u32* frame_limit, core::u32* skip_mask);
 extern "C" void engine_close_media(void* catalog);
-extern "C" bool engine_select_media(void* catalog, core::u32 id, audio::AudioClip* clip,
+extern "C" bool engine_select_media(void* catalog, core::u32 id, core::AudioClip* clip,
                                     std::vector<sim::RenderImage>* frames, core::f32* fps, bool* loop,
                                     core::Str* error);
 extern "C" bool engine_load_art(const char* source, std::vector<sim::RenderImage>* out, core::Str* error);

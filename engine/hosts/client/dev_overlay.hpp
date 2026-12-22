@@ -26,7 +26,7 @@ using core::StrView;
 
 struct DevOverlayContext {
     sim::SimWorld* world = nullptr;
-    core::AssetStore* assets = nullptr;
+    core::AssetSystem* assets = nullptr;
     sim::GameHost* host = nullptr;
     Renderer* renderer = nullptr;
     StrView game_path{};

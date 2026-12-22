@@ -4,7 +4,7 @@
 
 #include <vector>
 
-namespace audio {
+namespace core {
 
 struct AudioClip {
     core::u32 sample_rate = 48000;
@@ -12,4 +12,4 @@ struct AudioClip {
     std::vector<core::f32> pcm_interleaved;
 };
 
-} // namespace audio
+} // namespace core

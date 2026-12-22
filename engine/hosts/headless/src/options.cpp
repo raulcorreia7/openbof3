@@ -129,7 +129,7 @@ bool load_mod_scripts(const io::mount& mount, const Str& pack_id, usize max_scri
     return true;
 }
 
-bool verify_standard_formats(core::FormatAdapterRegistry& registry) {
+bool verify_standard_formats(core::FormatRegistry& registry) {
     const StrID required[] = {kFormatPng, kFormatKtx2, kFormatGltf, kFormatWebm, kFormatToml, kFormatJson, kFormatCsv};
     for (StrID fmt : required) {
         if (!registry.has_adapter(fmt)) {
@@ -138,7 +138,7 @@ bool verify_standard_formats(core::FormatAdapterRegistry& registry) {
         }
     }
 
-    // Exercise TOML, JSON, CSV, PNG, and glTF 2.0 decoders through FormatAdapterRegistry
+    // Exercise TOML, JSON, CSV, PNG, and glTF 2.0 decoders through FormatRegistry
     const Str sample_toml = "title = \"sandbox\"\nversion = 1\n";
     auto toml_res =
         registry.decode(kFormatToml, ByteSpan{reinterpret_cast<const byte*>(sample_toml.data()), sample_toml.size()});

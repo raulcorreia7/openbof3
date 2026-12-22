@@ -12,11 +12,11 @@ namespace {
 using namespace core;
 
 TEST_CASE("nav_anim_test: configured navigation backend builds a mesh and finds a path") {
-    nav::NavMesh nav;
+    sim::NavMesh nav;
 #ifdef ENGINE_HAS_RECAST
-    CHECK(core::StrView(nav::NavMesh::backend_name()) == "recast+detour");
+    CHECK(core::StrView(sim::NavMesh::backend_name()) == "recast+detour");
 #else
-    CHECK(core::StrView(nav::NavMesh::backend_name()) == "fallback");
+    CHECK(core::StrView(sim::NavMesh::backend_name()) == "fallback");
 #endif
     CHECK_FALSE(nav.valid());
     CHECK_FALSE(nav.find_path({}, {}).found);
@@ -123,12 +123,12 @@ TEST_CASE("nav_anim_test: find_path grows polygon and waypoint buffers beyond 25
         }
     }
 
-    nav::NavMeshConfig cfg{};
+    sim::NavMeshConfig cfg{};
     cfg.cell_size = 0.35f;
     cfg.cell_height = 0.2f;
     cfg.agent_radius = 0.25f;
 
-    nav::NavMesh nav;
+    sim::NavMesh nav;
     REQUIRE(nav.build_from_triangles(verts, indices, cfg));
     REQUIRE(nav.valid());
 

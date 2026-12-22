@@ -65,8 +65,6 @@ struct Rect {
     }
 };
 
-using Rect2D = Rect;
-
 struct Segment2D {
     Vec2 a{};
     Vec2 b{};
@@ -186,8 +184,6 @@ struct Bounds {
     }
 };
 
-using AABB3D = Bounds;
-
 struct Sphere {
     Vec3 center{0.0f};
     f32 radius = 0.0f;
@@ -212,8 +208,6 @@ struct Sphere {
     }
 };
 
-using Sphere3D = Sphere;
-
 struct Ray {
     Vec3 origin{0.0f};
     Vec3 dir{0.0f, 0.0f, -1.0f};
@@ -222,8 +216,6 @@ struct Ray {
 
     [[nodiscard]] constexpr Vec3 at(f32 t) const noexcept { return origin + dir * t; }
 };
-
-using Ray3D = Ray;
 
 // Plane equation: dot(normal, p) + distance >= 0 denotes the inside/front half-space.
 struct Plane {
@@ -234,8 +226,6 @@ struct Plane {
 
     [[nodiscard]] constexpr f32 signed_distance(Vec3 p) const noexcept { return math::dot(normal, p) + distance; }
 };
-
-using Plane3D = Plane;
 
 struct Frustum {
     std::array<Plane, kFrustumPlaneCount> planes{};
@@ -382,7 +372,6 @@ namespace math_detail {
 
 namespace core {
 
-using ::AABB3D;
 using ::Bounds;
 using ::Frustum;
 using ::intersect_ray_aabb;
@@ -394,17 +383,13 @@ using ::kBoundsDouble;
 using ::kBoundsHalf;
 using ::kFrustumPlaneCount;
 using ::Plane;
-using ::Plane3D;
 using ::Quad2D;
 using ::Quad3D;
 using ::Ray;
-using ::Ray3D;
 using ::Rect;
-using ::Rect2D;
 using ::Segment2D;
 using ::Segment3D;
 using ::Sphere;
-using ::Sphere3D;
 using ::Triangle2D;
 using ::Triangle3D;
 

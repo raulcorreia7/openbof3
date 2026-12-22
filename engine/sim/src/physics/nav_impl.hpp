@@ -18,7 +18,7 @@
   #endif
 #endif
 
-namespace nav {
+namespace sim {
 
 struct NavMesh::Impl {
 #if defined(ENGINE_HAS_RECAST)
@@ -44,4 +44,4 @@ struct NavMesh::Impl {
 #endif
 };
 
-} // namespace nav
+} // namespace sim

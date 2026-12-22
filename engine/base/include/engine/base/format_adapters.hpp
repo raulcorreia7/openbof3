@@ -162,7 +162,7 @@ struct MarkdownDocument {
 
 } // namespace core
 
-namespace media {
+namespace core {
 
 using namespace core;
 using core::AssetError;
@@ -207,14 +207,14 @@ open_webm_av1_movie(std::vector<byte> owned_bytes) {
 [[nodiscard]] cstr mesh_decoder_backend_name() noexcept;
 [[nodiscard]] cstr ktx2_decoder_backend_name() noexcept;
 
-} // namespace media
+} // namespace core
 
 namespace core {
 
 // Registers all standard modder-first FormatAdapters (PNG/JPEG/BMP/GIF/TGA/WebP/QOI/image, KTX2, glTF, WebM/AV1+Opus,
 // TOML, JSON, CSV, Markdown).
-void register_standard_format_adapters(FormatAdapterRegistry& registry);
-void register_standard_format_adapters(AssetStore& store);
+void register_standard_format_adapters(FormatRegistry& registry);
+void register_standard_format_adapters(AssetSystem& store);
 
 // Off-thread Wuffs image texture decoder with a bounded O(1) LRU cache
 // and in-flight request deduplication.

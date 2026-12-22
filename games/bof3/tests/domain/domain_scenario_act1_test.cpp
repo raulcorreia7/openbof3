@@ -94,7 +94,7 @@ struct FakeScenario {
     }
 };
 
-TEST_CASE("wave10c chapter stub helpers advance modes and gate debug spawn") {
+TEST_CASE("bof3_domain chapter stub helpers advance modes and gate debug spawn") {
     Cursor cursor{};
     i32 spawned_count = 0;
     chapter_stub::StubHost sh{.cursor = &cursor};
@@ -115,7 +115,7 @@ TEST_CASE("wave10c chapter stub helpers advance modes and gate debug spawn") {
     CHECK(spawned_count == 1);
 }
 
-TEST_CASE("wave10c manor fights advance through Kassen, Gallery, and Upper encounters") {
+TEST_CASE("bof3_domain manor fights advance through Kassen, Gallery, and Upper encounters") {
     FakeScenario fs{};
     Host h = fs.host();
     manor_fights::step_manor_fight(h);
@@ -145,7 +145,7 @@ TEST_CASE("wave10c manor fights advance through Kassen, Gallery, and Upper encou
     CHECK(gallery.last_battle == static_cast<i32>(kBattleGaltel));
 }
 
-TEST_CASE("wave10c manor infiltration, courtyard, and cedar woods house honor branches") {
+TEST_CASE("bof3_domain manor infiltration, courtyard, and cedar woods house honor branches") {
     FakeScenario fs{};
     Host h = fs.host();
     fs.vars.bytes[0] = 5u;
@@ -173,7 +173,7 @@ TEST_CASE("wave10c manor infiltration, courtyard, and cedar woods house honor br
     CHECK(court.cursor.sub_step == 1u);
 }
 
-TEST_CASE("wave10c rooftop, bunyan raid, mcneil, and wyndia lower advance cleanly") {
+TEST_CASE("bof3_domain rooftop, bunyan raid, mcneil, and wyndia lower advance cleanly") {
     FakeScenario roof{};
     Host rh = roof.host();
     rooftop_confrontation::RooftopOps rops{

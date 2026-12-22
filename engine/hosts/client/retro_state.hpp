@@ -79,7 +79,7 @@ struct Retro::State {
     RetroAVInfo av{};
     RenderImage image{};
     u64 frames = 0, saves = 0, loads = 0, submitted = 0, dropped = 0;
-    std::unique_ptr<audio::AudioEngine> audio;
+    std::unique_ptr<client::SoundWorld> audio;
 
     void (*deinit)() = nullptr;
     void (*unload)() = nullptr;

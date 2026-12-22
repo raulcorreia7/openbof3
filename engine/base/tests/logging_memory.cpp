@@ -48,7 +48,6 @@ void capture_sink(const LogRecord& rec, void* ud) {
 struct ScopedLogReset {
     ~ScopedLogReset() {
         set_structured_log_sink(nullptr, nullptr);
-        set_log_sink(nullptr);
         reset_log_levels();
     }
 };

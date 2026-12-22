@@ -28,7 +28,7 @@ struct DDAState {
 [[nodiscard]] bool is_finite_vec3(Vec3 v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
-[[nodiscard]] bool is_finite_aabb(const AABB3D& b) noexcept {
+[[nodiscard]] bool is_finite_aabb(const Bounds& b) noexcept {
     return b.valid() && is_finite_vec3(b.min) && is_finite_vec3(b.max);
 }
 [[nodiscard]] i32 floor_cell(f64 v, f64 cs) noexcept {
@@ -163,12 +163,12 @@ void SpatialHashGrid::unlink_slot(usize slot, const IVec3& min_c, const IVec3& m
     });
 }
 
-void SpatialHashGrid::insert(entt::entity entity, const AABB3D& bounds) {
+void SpatialHashGrid::insert(entt::entity entity, const Bounds& bounds) {
     if (entity == entt::null || !is_finite_aabb(bounds)) return;
     update(entity, bounds);
 }
 
-void SpatialHashGrid::update(entt::entity entity, const AABB3D& bounds) {
+void SpatialHashGrid::update(entt::entity entity, const Bounds& bounds) {
     if (entity == entt::null) return;
     const auto it = entity_to_slot_.find(entity);
     if (!is_finite_aabb(bounds)) {
@@ -221,28 +221,28 @@ void SpatialHashGrid::clear() noexcept {
     has_occupied_bounds_ = false;
     query_stamp_ = 0u;
 }
-void SpatialHashGrid::query_aabb(const AABB3D& box, std::vector<entt::entity>& out) const {
+void SpatialHashGrid::query_aabb(const Bounds& box, std::vector<entt::entity>& out) const {
     out.clear();
     if (!has_occupied_bounds_ || !is_finite_aabb(box)) return;
     query_range(
         cells_, entries_, math::max(world_to_cell(box.min), occupied_min_cell_),
         math::min(world_to_cell(box.max), occupied_max_cell_), next_query_stamp(),
-        [&](const AABB3D& b) { return b.intersects(box); }, out);
+        [&](const Bounds& b) { return b.intersects(box); }, out);
 }
-void SpatialHashGrid::query_sphere(const Sphere3D& sphere, std::vector<entt::entity>& out) const {
+void SpatialHashGrid::query_sphere(const Sphere& sphere, std::vector<entt::entity>& out) const {
     out.clear();
     if (!has_occupied_bounds_ || !(sphere.radius >= 0.0f) || !std::isfinite(sphere.radius) ||
         !is_finite_vec3(sphere.center))
         return;
-    const AABB3D box{sphere.center - Vec3{sphere.radius}, sphere.center + Vec3{sphere.radius}};
+    const Bounds box{sphere.center - Vec3{sphere.radius}, sphere.center + Vec3{sphere.radius}};
     if (!is_finite_aabb(box)) return;
     query_range(
         cells_, entries_, math::max(world_to_cell(box.min), occupied_min_cell_),
         math::min(world_to_cell(box.max), occupied_max_cell_), next_query_stamp(),
-        [&](const AABB3D& b) { return sphere.intersects(b); }, out);
+        [&](const Bounds& b) { return sphere.intersects(b); }, out);
 }
 
-void SpatialHashGrid::raycast(const Ray3D& ray, f32 max_distance, std::vector<SpatialRayHit>& out) const {
+void SpatialHashGrid::raycast(const Ray& ray, f32 max_distance, std::vector<SpatialRayHit>& out) const {
     out.clear();
     if (!has_occupied_bounds_ || !(max_distance >= 0.0f) || !std::isfinite(max_distance) ||
         !is_finite_vec3(ray.origin) || !is_finite_vec3(ray.dir)) {
@@ -257,7 +257,7 @@ void SpatialHashGrid::raycast(const Ray3D& ray, f32 max_distance, std::vector<Sp
     f64 t0 = 0.0;
     f64 t1 = 0.0;
     if (!clip_ray(orig, dir, occupied_min_cell_, occupied_max_cell_, cs, max_distance, t0, t1)) return;
-    const Ray3D unit{ray.origin, Vec3{dir}};
+    const Ray unit{ray.origin, Vec3{dir}};
     const f64 t_limit = t1 + kRayDistEps * std::max(1.0, cs);
     DDAState dda = init_dda(orig, dir, cs, std::max(0.0, t0 - kRayClipPad * cs));
     const u64 stamp = next_query_stamp();

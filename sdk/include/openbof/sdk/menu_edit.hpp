@@ -9,7 +9,7 @@ namespace openbof {
 
 using core::MenuCommitEvent;
 using core::MenuEditMode;
+using core::MenuEditSystem;
 using core::MenuOptionRow;
-using core::SelectToEditController;
 
 } // namespace openbof

@@ -48,7 +48,7 @@ struct Hash {
 std::optional<ParsedName> parse_name(std::string_view name);
 std::optional<RawLayout> raw_layout(const TextureID& id) noexcept;
 std::optional<RawLayout> image_layout(const TextureID& id) noexcept;
-Image decode_source(const core::FormatAdapterRegistry& codecs, TextureFormat format, const RawLayout& layout,
+Image decode_source(const core::FormatRegistry& codecs, TextureFormat format, const RawLayout& layout,
                     std::span<const byte> bytes);
 std::string invalid_texture_message(TextureFormat format, const std::string& path);
 

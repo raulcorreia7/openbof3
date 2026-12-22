@@ -1,6 +1,6 @@
 #pragma once
 
-// FormatAdapter registry and uncapped async AssetStore residency cache.
+// FormatAdapter registry and uncapped async AssetSystem residency cache.
 
 #include <engine/base/io/async_vfs.hpp>
 #include <engine/base/math.hpp>
@@ -50,9 +50,9 @@ inline constexpr StrID kFormatZstd = "zstd"_id;
 inline constexpr StrID kFormatUtf8 = "utf8"_id;
 
 // Thread-safe format adapter registry with built-in raw, zstd, and utf8 decoders.
-class FormatAdapterRegistry {
+class FormatRegistry {
 public:
-    FormatAdapterRegistry();
+    FormatRegistry();
 
     void register_adapter(StrID format, FormatDecodeFn fn);
     [[nodiscard]] bool has_adapter(StrID format) const;
@@ -65,13 +65,13 @@ private:
 
 // Uncapped async residency cache: deduplicates concurrent requests, tracks ref-counts,
 // and supports live hot-reload via invalidate(asset_id).
-class AssetStore {
+class AssetSystem {
 public:
-    explicit AssetStore(io::AsyncVFS& vfs);
-    ~AssetStore();
+    explicit AssetSystem(io::AsyncVFS& vfs);
+    ~AssetSystem();
 
-    AssetStore(const AssetStore&) = delete;
-    AssetStore& operator=(const AssetStore&) = delete;
+    AssetSystem(const AssetSystem&) = delete;
+    AssetSystem& operator=(const AssetSystem&) = delete;
 
     void register_adapter(StrID format, FormatDecodeFn fn);
 
@@ -127,7 +127,7 @@ private:
     }
 
     io::AsyncVFS& vfs_;
-    FormatAdapterRegistry adapters_;
+    FormatRegistry adapters_;
 
     mutable std::mutex mtx_;
     mutable std::condition_variable cv_;

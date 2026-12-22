@@ -45,7 +45,7 @@ struct MenuCommitEvent {
     i32 new_value = 0;
 };
 
-struct SelectToEditController {
+struct MenuEditSystem {
     std::vector<MenuOptionRow> rows;
     usize cursor = 0;
     MenuEditMode mode = MenuEditMode::Browse;

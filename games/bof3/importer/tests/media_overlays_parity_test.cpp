@@ -33,10 +33,10 @@ namespace {
 using namespace bof3::importer;
 
 TEST_CASE("media_overlays_parity_test: test_spu_synth_node_zero_xrun") {
-    const audio::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.25f)};
+    const core::AudioClip clip{48000, 2, std::vector<f32>(512 * 2, 0.25f)};
     SpuSynthState spu{&clip};
     const AudioSynthNode node = make_spu_synth_node(&spu);
-    audio::AudioEngine audio(48000u, 2u, 32u, 512u);
+    client::SoundWorld audio(48000u, 2u, 32u, 512u);
     REQUIRE_MESSAGE(audio.attach_synth_node(node), "failed to attach SPU AudioSynthNode");
     std::vector<f32> out(512u * 2u, 0.0f);
     audio.render_audio_frames(out.data(), 512u, 2u);
@@ -115,13 +115,13 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
     }
     CHECK(zones == 666);
 
-    audio::AudioClip clip;
+    core::AudioClip clip;
     std::vector<sim::RenderImage> frames;
     f32 fps = 0;
     bool loop = false;
     const auto play = [&](u32 id) {
         REQUIRE_MESSAGE(engine_select_media(catalog.get(), id, &clip, &frames, &fps, &loop, &error), error);
-        audio::AudioEngine audio;
+        client::SoundWorld audio;
         REQUIRE(audio.play_clip(&clip, Vec3{0}, 1.0f, loop));
         std::vector<f32> mixed(4096 * 2);
         for (usize i = 0; i < clip.pcm_interleaved.size() && !audio.audible_frames(); i += mixed.size())
@@ -185,7 +185,7 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
     const auto opened = disc.open(disc_env);
     REQUIRE_MESSAGE(opened.has_value(), (opened ? "" : opened.error().c_str()));
 
-    std::vector<audio::AudioClip> clips;
+    std::vector<core::AudioClip> clips;
     Str error;
     REQUIRE_MESSAGE(engine_load_audio(disc_env, &clips, &error), error);
     REQUIRE(clips.size() == 19);
@@ -203,7 +203,7 @@ TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlay
         }
     }
     SpuSynthState spu{&clips.front()};
-    audio::AudioEngine audio;
+    client::SoundWorld audio;
     REQUIRE(audio.attach_synth_node(make_spu_synth_node(&spu)));
     std::vector<f32> mixed(4096 * 2);
     audio.render_audio_frames(mixed.data(), 4096, 2);
@@ -414,7 +414,7 @@ TEST_CASE("media_overlays_parity_test: extended battle sprites, equipment stats,
     CHECK(find_item(3u, 26u).flags != 0u);        // Spirit Ring
 
     // 3. Refactored format adapters (kFormatBof3Sprite, kFormatBof3Table, kFormatBof3Text) validate & decode.
-    core::FormatAdapterRegistry registry;
+    core::FormatRegistry registry;
     register_retail_format_adapters(registry);
 
     const std::vector<byte> bad_bytes{byte{0xFF}, byte{0xFF}, byte{0x00}, byte{0x01}};

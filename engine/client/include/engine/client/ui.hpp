@@ -176,7 +176,7 @@ struct GamepadState {
 using UIEditMode = core::MenuEditMode;
 using UIOptionRow = core::MenuOptionRow;
 using UICommitEvent = core::MenuCommitEvent;
-using UISelectToEditController = core::SelectToEditController;
+using UISelectToEditController = core::MenuEditSystem;
 
 // --- Zero-Heap Per-Frame Arena UI Draw List ---
 

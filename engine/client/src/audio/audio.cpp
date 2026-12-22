@@ -4,7 +4,7 @@
 #include <cmath>
 #include <limits>
 
-namespace audio {
+namespace client {
 
 namespace {
 
@@ -60,7 +60,7 @@ void auto_pan_cmd_rt(MutSpan<VoiceT> voices, const CmdT& cmd, Vec3 listener_pos,
     for (VoiceT& v : voices) {
         if (!v.active || v.handle != cmd.handle) continue;
         if (!v.use_manual_pan) {
-            v.pan = detail::compute_spatial_pan(v.pos, listener_pos, listener_right);
+            v.pan = audio_detail::compute_spatial_pan(v.pos, listener_pos, listener_right);
             v.use_manual_pan = true;
         }
         configure_ramp_rt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames, cmd.target_value, cmd.duration_sec,
@@ -71,7 +71,7 @@ void auto_pan_cmd_rt(MutSpan<VoiceT> voices, const CmdT& cmd, Vec3 listener_pos,
 
 } // namespace
 
-AudioEngine::AudioEngine(u32 sample_rate, u32 channels, usize initial_voice_capacity, u32 max_block_frames)
+SoundWorld::SoundWorld(u32 sample_rate, u32 channels, usize initial_voice_capacity, u32 max_block_frames)
     : sample_rate_(sample_rate), channels_(channels) {
     voices_.resize(std::max<usize>(initial_voice_capacity, 16u));
     const usize scratch_samples = static_cast<usize>(max_block_frames) * std::max<u32>(channels, 1u);
@@ -79,18 +79,18 @@ AudioEngine::AudioEngine(u32 sample_rate, u32 channels, usize initial_voice_capa
     sdl_callback_scratch_.resize(scratch_samples, 0.0f);
 }
 
-AudioEngine::~AudioEngine() {
+SoundWorld::~SoundWorld() {
     close_sdl_stream();
 }
 
-VoiceHandle AudioEngine::allocate_voice_handle() noexcept {
+VoiceHandle SoundWorld::allocate_voice_handle() noexcept {
     u32 id = next_voice_id_.fetch_add(1u, std::memory_order_relaxed);
     if (id == 0u) id = next_voice_id_.fetch_add(1u, std::memory_order_relaxed);
     return VoiceHandle{id};
 }
 
-bool AudioEngine::play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain, bool looping,
-                            VoiceHandle* out_handle) noexcept {
+bool SoundWorld::play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain, bool looping,
+                           VoiceHandle* out_handle) noexcept {
     if (clip == nullptr || clip->pcm_interleaved.empty()) return false;
     const VoiceHandle handle = allocate_voice_handle();
     AudioCommand cmd{};
@@ -105,13 +105,13 @@ bool AudioEngine::play_clip(const AudioClip* clip, Vec3 world_pos, f32 gain, boo
     return true;
 }
 
-VoiceHandle AudioEngine::play_voice(const AudioClip* clip, Vec3 world_pos, f32 gain, bool looping) noexcept {
+VoiceHandle SoundWorld::play_voice(const AudioClip* clip, Vec3 world_pos, f32 gain, bool looping) noexcept {
     VoiceHandle handle{};
     if (!play_clip(clip, world_pos, gain, looping, &handle)) return VoiceHandle{};
     return handle;
 }
 
-bool AudioEngine::set_voice_auto_vol(VoiceHandle h, f32 target_gain, f32 duration_sec) noexcept {
+bool SoundWorld::set_voice_auto_vol(VoiceHandle h, f32 target_gain, f32 duration_sec) noexcept {
     if (!h.valid() || !std::isfinite(target_gain) || !std::isfinite(duration_sec)) return false;
     AudioCommand cmd{};
     cmd.kind = CmdKind::SetVoiceAutoVol;
@@ -121,7 +121,7 @@ bool AudioEngine::set_voice_auto_vol(VoiceHandle h, f32 target_gain, f32 duratio
     return cmd_ring_.push(cmd);
 }
 
-bool AudioEngine::set_voice_auto_pan(VoiceHandle h, f32 target_pan, f32 duration_sec) noexcept {
+bool SoundWorld::set_voice_auto_pan(VoiceHandle h, f32 target_pan, f32 duration_sec) noexcept {
     if (!h.valid() || !std::isfinite(target_pan) || !std::isfinite(duration_sec)) return false;
     AudioCommand cmd{};
     cmd.kind = CmdKind::SetVoiceAutoPan;
@@ -131,11 +131,11 @@ bool AudioEngine::set_voice_auto_pan(VoiceHandle h, f32 target_pan, f32 duration
     return cmd_ring_.push(cmd);
 }
 
-void AudioEngine::set_reverb_enabled(bool enabled) noexcept {
+void SoundWorld::set_reverb_enabled(bool enabled) noexcept {
     reverb_enabled_.store(enabled, std::memory_order_release);
 }
 
-bool AudioEngine::set_listener(Vec3 position, Vec3 right_axis) noexcept {
+bool SoundWorld::set_listener(Vec3 position, Vec3 right_axis) noexcept {
     AudioCommand cmd{};
     cmd.kind = CmdKind::SetListener;
     cmd.pos = position;
@@ -143,7 +143,7 @@ bool AudioEngine::set_listener(Vec3 position, Vec3 right_axis) noexcept {
     return cmd_ring_.push(cmd);
 }
 
-bool AudioEngine::attach_synth_node(const AudioSynthNode& node) noexcept {
+bool SoundWorld::attach_synth_node(const AudioSynthNode& node) noexcept {
     if (node.abi_version != ENGINE_AUDIO_SYNTH_ABI_VERSION || node.struct_size < sizeof(AudioSynthNode) ||
         node.render_fn == nullptr) {
         return false;
@@ -154,19 +154,19 @@ bool AudioEngine::attach_synth_node(const AudioSynthNode& node) noexcept {
     return cmd_ring_.push(cmd);
 }
 
-bool AudioEngine::detach_synth_node() noexcept {
+bool SoundWorld::detach_synth_node() noexcept {
     AudioCommand cmd{};
     cmd.kind = CmdKind::DetachSynth;
     return cmd_ring_.push(cmd);
 }
 
-void AudioEngine::set_bus_mix(f32 master_gain, f32 sfx_gain, bool mono) noexcept {
+void SoundWorld::set_bus_mix(f32 master_gain, f32 sfx_gain, bool mono) noexcept {
     master_gain_.store(std::clamp(master_gain, 0.0f, 2.0f), std::memory_order_relaxed);
     sfx_gain_.store(std::clamp(sfx_gain, 0.0f, 2.0f), std::memory_order_relaxed);
     mono_.store(mono, std::memory_order_relaxed);
 }
 
-void AudioEngine::drain_commands_rt() noexcept {
+void SoundWorld::drain_commands_rt() noexcept {
     AudioCommand cmd{};
     while (cmd_ring_.pop(cmd)) {
         switch (cmd.kind) {
@@ -195,4 +195,4 @@ void AudioEngine::drain_commands_rt() noexcept {
     }
 }
 
-} // namespace audio
+} // namespace client

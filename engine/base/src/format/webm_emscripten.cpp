@@ -11,7 +11,7 @@ Expected<AssetPayload, AssetError> decode_webm_container(ByteSpan /*raw*/) {
 
 } // namespace core::detail
 
-namespace media {
+namespace core {
 
 Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(ByteSpan /*bytes*/) {
     return std::unexpected(AssetError::DecodeFailed);
@@ -21,4 +21,4 @@ Expected<std::unique_ptr<IMovieSource>, AssetError> open_movie(std::vector<byte>
     return std::unexpected(AssetError::DecodeFailed);
 }
 
-} // namespace media
+} // namespace core

@@ -23,6 +23,9 @@ using core::path_from_utf8;
 using core::path_to_utf8;
 namespace fs = std::filesystem;
 
+constexpr f32 kVisualWarningTtlSec = 4.0f;
+constexpr u8 kVisualWarningPriority = 2u;
+
 f64 resolve_tick_seconds(const PlaybackStream* stream, f64 fallback) {
     if (!stream) return fallback;
     if (!std::isfinite(stream->tick_rate) || stream->tick_rate < 1 || stream->tick_rate > 1000)
@@ -40,6 +43,17 @@ void open_pcm_capture(const Str& pcm_out, bool has_stream, std::ofstream& pcm) {
 } // namespace
 
 Client::Client(const Options& opts) : sim_(opts, core_) {}
+
+void Client::configure_cleanroom_services() {
+    using core::operator""_id;
+    services_.visuals.set_warning_callback([this](StrView msg) {
+        (void)services_.notifications.push({NotificationSeverity::Warning, "visual.fallback"_id, "Visual Fallback", msg,
+                                            kVisualWarningTtlSec, kVisualWarningPriority, true});
+    });
+    services_.overlay_ui = std::make_shared<NativeOverlayBackend>();
+    services_.rml_ui = std::make_shared<RmlUiBackend>();
+    services_.ui_backend = services_.overlay_ui;
+}
 
 void Client::configure_bridge_and_perf() {
     auto& bridge = sim_.bridge;
@@ -117,6 +131,7 @@ void Client::open() {
     if (options.capture_only && !options.offscreen)
         throw std::invalid_argument("capture-only mode requires offscreen commands");
     fs::create_directories(path_from_utf8(options.profile));
+    configure_cleanroom_services();
     configure_bridge_and_perf();
     if (!options.pcm_out.empty() && (!options.offscreen || !options.core.empty()))
         throw std::invalid_argument("stream capture requires an offscreen game module");
@@ -218,7 +233,11 @@ void Client::print_frame() const {
 
 void Client::close() {
     reclaim_overlays();
+    if (core_.vfs_dev_overlay.active()) (void)core_.vfs_dev_overlay.detach(core_.dev_vfs);
     overlays_.dev_overlay.shutdown();
+    services_.ui_backend.reset();
+    services_.rml_ui.reset();
+    services_.overlay_ui.reset();
     sim_.host.unload();
     if (auto* saved = sim_.world.registry().ctx().find<ModStateSnapshot>();
         saved && !overlays_.mod_overlay.save_blobs(saved->saves))

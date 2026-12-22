@@ -113,7 +113,7 @@ void Retro::State::init_audio() {
     if (failed || !std::isfinite(av.rate) || av.rate < 1 || av.rate > 768000 || av.fps <= 0 || !std::isfinite(av.fps)) {
         throw std::runtime_error("Invalid core timing or video configuration");
     }
-    audio = std::make_unique<audio::AudioEngine>(static_cast<u32>(std::lround(av.rate)));
+    audio = std::make_unique<client::SoundWorld>(static_cast<u32>(std::lround(av.rate)));
     if (!audio->attach_synth_node({ENGINE_AUDIO_SYNTH_ABI_VERSION, sizeof(AudioSynthNode), "compat", this, mix}) ||
         !audio->open_sdl_stream()) {
         throw std::runtime_error("Cannot open compatibility audio");

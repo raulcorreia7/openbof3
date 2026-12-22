@@ -23,7 +23,7 @@
   #define ENGINE_RESTRICT
 #endif
 
-namespace audio {
+namespace client {
 
 namespace {
 
@@ -124,4 +124,4 @@ const char* audio_simd_target_name() noexcept {
     return active_mixer().name;
 }
 
-} // namespace audio
+} // namespace client

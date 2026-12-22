@@ -76,7 +76,7 @@ struct Track {
 
 Str opening_movie(const DiscSource& disc);
 void index_streams(const DiscSource& disc, std::vector<Track>& tracks);
-audio::AudioClip decode_stream(const DiscSource& disc, const Track& track, std::vector<sim::RenderImage>& frames,
-                               f32& fps);
+core::AudioClip decode_stream(const DiscSource& disc, const Track& track, std::vector<sim::RenderImage>& frames,
+                              f32& fps);
 
 } // namespace bof3::importer

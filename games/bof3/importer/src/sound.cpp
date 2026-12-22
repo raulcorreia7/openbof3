@@ -10,8 +10,8 @@
 namespace bof3::importer {
 namespace {
 
-using audio::AudioClip;
 using bof3::retail::parse_cues;
+using core::AudioClip;
 using sound::Bank;
 using sound::index_archive;
 using sound::render_cue;

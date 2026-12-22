@@ -4,7 +4,7 @@
 
 namespace sim {
 
-GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetStore* assets, core::StringInterner* interner,
+GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* assets, core::StringInterner* interner,
                    core::RNGHub* rng)
     : world_(world), rng_(rng) {
     core::StringInterner* effective_interner = interner != nullptr ? interner : &core::global_interner();

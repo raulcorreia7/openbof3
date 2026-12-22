@@ -104,7 +104,7 @@ TEST_CASE("dev_overlay: coordinator commands, input consumption, and overlay rec
     JobSystem jobs{2};
     io::AsyncVFS vfs{jobs};
     vfs.add_mount(std::make_shared<SimpleMount>("data/test.txt", "payload"), 0);
-    AssetStore assets{vfs};
+    AssetSystem assets{vfs};
     const AssetHandle handle = assets.request("test_asset"_id, "data/test.txt", kFormatUtf8);
     REQUIRE(assets.wait(handle));
 

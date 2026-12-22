@@ -69,7 +69,7 @@ void fill_edit_row(const ModOptions& options, const ModMenuRow& row, MenuOptionR
 
 } // namespace
 
-usize ModMenuController::editing_index(const PageModel& model) const noexcept {
+usize ModMenuSystem::editing_index(const PageModel& model) const noexcept {
     if (!edit_.is_editing() || editing_key_.empty()) return kNoOption;
     for (usize index = 0; index < model.rows.size(); ++index) {
         if (model.rows[index].id == editing_key_ && model.rows[index].editable) return index;
@@ -77,8 +77,8 @@ usize ModMenuController::editing_index(const PageModel& model) const noexcept {
     return kNoOption;
 }
 
-void ModMenuController::sync_edit(const ModOptions& options, const PageModel& model) {
-    core::SelectToEditController next;
+void ModMenuSystem::sync_edit(const ModOptions& options, const PageModel& model) {
+    core::MenuEditSystem next;
     std::vector<Str> keys;
     next.rows.reserve(model.rows.size());
     keys.reserve(model.rows.size());
@@ -106,20 +106,20 @@ void ModMenuController::sync_edit(const ModOptions& options, const PageModel& mo
     if (!edit_keys_.empty()) set_selection_for_depth(model.depth, edit_keys_[edit_.cursor]);
 }
 
-ModMenuController::PageModel ModMenuController::prepare(const ModOptions& options) {
+ModMenuSystem::PageModel ModMenuSystem::prepare(const ModOptions& options) {
     PageModel model = build_model(options);
     if (frames_.size() > model.depth) frames_.resize(model.depth);
     sync_edit(options, model);
     return build_model(options);
 }
 
-ModMenuPage ModMenuController::page(const ModOptions& options) const {
+ModMenuPage ModMenuSystem::page(const ModOptions& options) const {
     auto copy = page_view(options);
     copy.revision = 0;
     return copy;
 }
 
-ModMenuPage ModMenuController::build_page(const ModOptions& options) const {
+ModMenuPage ModMenuSystem::build_page(const ModOptions& options) const {
     const PageModel model = build_model(options);
     ModMenuPage out;
     out.title = model.title;
@@ -138,7 +138,7 @@ ModMenuPage ModMenuController::build_page(const ModOptions& options) const {
     return out;
 }
 
-const ModMenuPage& ModMenuController::page_view(const ModOptions& options) const {
+const ModMenuPage& ModMenuSystem::page_view(const ModOptions& options) const {
     const auto rows = options.rows();
     const OptionsWatch current{&options, rows.data(), rows.size(), options.revision()};
     if (page_valid_ && watch_ == current) return page_cache_;
@@ -149,7 +149,7 @@ const ModMenuPage& ModMenuController::page_view(const ModOptions& options) const
     return page_cache_;
 }
 
-Opt<ModMenuRow> ModMenuController::selected(const ModOptions& options) const {
+Opt<ModMenuRow> ModMenuSystem::selected(const ModOptions& options) const {
     const PageModel model = build_model(options);
     if (model.rows.empty()) return std::nullopt;
     return model.rows[model.cursor];

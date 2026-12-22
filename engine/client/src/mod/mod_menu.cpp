@@ -13,7 +13,7 @@ using sim::LuauOptionKind;
 using sim::ModOptionRow;
 using sim::ModOptions;
 
-ModMenuResult ModMenuController::move_vertical(const ModOptions& options, i32 delta) {
+ModMenuResult ModMenuSystem::move_vertical(const ModOptions& options, i32 delta) {
     ModMenuResult out;
     out.editing = edit_.is_editing();
     if (delta == 0) return out;
@@ -38,7 +38,7 @@ ModMenuResult ModMenuController::move_vertical(const ModOptions& options, i32 de
     return out;
 }
 
-ModMenuResult ModMenuController::adjust_horizontal(ModOptions& options, i32 delta) {
+ModMenuResult ModMenuSystem::adjust_horizontal(ModOptions& options, i32 delta) {
     ModMenuResult out;
     out.editing = edit_.is_editing();
     if (delta == 0) return out;
@@ -68,14 +68,14 @@ ModMenuResult ModMenuController::adjust_horizontal(ModOptions& options, i32 delt
     return out;
 }
 
-usize ModMenuController::find_option_index(const PageModel& model, StrView key) noexcept {
+usize ModMenuSystem::find_option_index(const PageModel& model, StrView key) noexcept {
     for (const ModMenuRow& row : model.rows) {
         if (row.id == key) return row.option_index;
     }
     return kNoOption;
 }
 
-ModMenuResult ModMenuController::commit_edit(ModOptions& options, const PageModel& model) {
+ModMenuResult ModMenuSystem::commit_edit(ModOptions& options, const PageModel& model) {
     ModMenuResult out;
     const Str key = editing_key_;
     const Opt<MenuCommitEvent> event = edit_.confirm();
@@ -99,7 +99,7 @@ ModMenuResult ModMenuController::commit_edit(ModOptions& options, const PageMode
     return out;
 }
 
-ModMenuResult ModMenuController::invoke_action(ModOptions& options, usize option_index) {
+ModMenuResult ModMenuSystem::invoke_action(ModOptions& options, usize option_index) {
     ModMenuResult out;
     auto result = options.change(option_index, 0);
     if (!result) {
@@ -112,7 +112,7 @@ ModMenuResult ModMenuController::invoke_action(ModOptions& options, usize option
     return out;
 }
 
-ModMenuResult ModMenuController::activate_row(ModOptions& options, const PageModel& model, const ModMenuRow& row) {
+ModMenuResult ModMenuSystem::activate_row(ModOptions& options, const PageModel& model, const ModMenuRow& row) {
     ModMenuResult out;
     if (row.option_index == kNoOption) {
         frames_.push_back(PageFrame{row.mod_id, {}, {}});
@@ -145,7 +145,7 @@ ModMenuResult ModMenuController::activate_row(ModOptions& options, const PageMod
     return out;
 }
 
-ModMenuResult ModMenuController::confirm(ModOptions& options) {
+ModMenuResult ModMenuSystem::confirm(ModOptions& options) {
     const PageModel model = prepare(options);
     ModMenuResult out;
     out.editing = edit_.is_editing();
@@ -154,7 +154,7 @@ ModMenuResult ModMenuController::confirm(ModOptions& options) {
     return activate_row(options, model, model.rows[edit_.cursor]);
 }
 
-ModMenuResult ModMenuController::back(const ModOptions& options) {
+ModMenuResult ModMenuSystem::back(const ModOptions& options) {
     ModMenuResult out;
     if (edit_.is_editing()) {
         (void)edit_.cancel();

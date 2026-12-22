@@ -7,7 +7,6 @@
 
 namespace {
 
-using core::AABB3D;
 using core::Color32;
 using core::f32;
 using core::from_oklab;
@@ -22,10 +21,6 @@ using core::LinearColor;
 using core::mix_linear;
 using core::mix_oklab;
 using core::Oklab;
-using core::Plane3D;
-using core::Ray3D;
-using core::Rect2D;
-using core::Sphere3D;
 using core::srgb_to_linear;
 using core::to_oklab;
 using core::u32;
@@ -138,14 +133,14 @@ TEST_CASE("color: Oklab round-trip, clamping, and perceptual mixing") {
     CHECK(std::fabs(mid_ok.r - mid_lin.r) + std::fabs(mid_ok.g - mid_lin.g) + std::fabs(mid_ok.b - mid_lin.b) > 0.05f);
 }
 
-TEST_CASE("bounds: Rect2D geometry operations") {
-    constexpr Rect2D empty{};
+TEST_CASE("bounds: Rect geometry operations") {
+    constexpr Rect empty{};
     static_assert(empty.empty());
     static_assert(!empty.contains(Vec2{0.0f, 0.0f}));
 
-    constexpr Rect2D a{10.0f, 20.0f, 30.0f, 40.0f};
-    constexpr Rect2D b{25.0f, 40.0f, 30.0f, 40.0f};
-    constexpr Rect2D c{100.0f, 100.0f, 10.0f, 10.0f};
+    constexpr Rect a{10.0f, 20.0f, 30.0f, 40.0f};
+    constexpr Rect b{25.0f, 40.0f, 30.0f, 40.0f};
+    constexpr Rect c{100.0f, 100.0f, 10.0f, 10.0f};
 
     static_assert(!a.empty());
     static_assert(a.right() == 40.0f);
@@ -157,18 +152,18 @@ TEST_CASE("bounds: Rect2D geometry operations") {
 
     static_assert(a.intersects(b));
     static_assert(!a.intersects(c));
-    static_assert(a.intersection(b) == Rect2D{25.0f, 40.0f, 15.0f, 20.0f});
+    static_assert(a.intersection(b) == Rect{25.0f, 40.0f, 15.0f, 20.0f});
     static_assert(a.intersection(c).empty());
-    static_assert(a.union_with(b) == Rect2D{10.0f, 20.0f, 45.0f, 60.0f});
+    static_assert(a.union_with(b) == Rect{10.0f, 20.0f, 45.0f, 60.0f});
     static_assert(empty.union_with(a) == a);
-    static_assert(a.inset(5.0f) == Rect2D{15.0f, 25.0f, 20.0f, 30.0f});
-    static_assert(a.inset(100.0f) == Rect2D{25.0f, 40.0f, 0.0f, 0.0f});
+    static_assert(a.inset(5.0f) == Rect{15.0f, 25.0f, 20.0f, 30.0f});
+    static_assert(a.inset(100.0f) == Rect{25.0f, 40.0f, 0.0f, 0.0f});
 
-    CHECK(a.intersection(b) == Rect2D{25.0f, 40.0f, 15.0f, 20.0f});
+    CHECK(a.intersection(b) == Rect{25.0f, 40.0f, 15.0f, 20.0f});
 }
 
-TEST_CASE("bounds: AABB3D and Sphere3D operations") {
-    AABB3D box;
+TEST_CASE("bounds: Bounds and Sphere operations") {
+    Bounds box;
     CHECK(!box.valid());
     CHECK(!box.contains(Vec3{0.0f}));
 
@@ -184,73 +179,73 @@ TEST_CASE("bounds: AABB3D and Sphere3D operations") {
     CHECK(box.contains(Vec3{1.0f, 0.0f, -1.0f}));
     CHECK(!box.contains(Vec3{3.1f, 0.0f, -1.0f}));
 
-    AABB3D other{Vec3{2.0f, 1.0f, 0.0f}, Vec3{5.0f, 4.0f, 3.0f}};
+    Bounds other{Vec3{2.0f, 1.0f, 0.0f}, Vec3{5.0f, 4.0f, 3.0f}};
     CHECK(box.intersects(other));
     box.expand(other);
     CHECK(box.max == Vec3{5.0f, 4.0f, 3.0f});
 
-    const AABB3D far_box{Vec3{10.0f, 10.0f, 10.0f}, Vec3{12.0f, 12.0f, 12.0f}};
+    const Bounds far_box{Vec3{10.0f, 10.0f, 10.0f}, Vec3{12.0f, 12.0f, 12.0f}};
     CHECK(!box.intersects(far_box));
 
-    constexpr Sphere3D s1{Vec3{0.0f, 0.0f, 0.0f}, 2.0f};
-    constexpr Sphere3D s2{Vec3{3.5f, 0.0f, 0.0f}, 2.0f};
-    constexpr Sphere3D s3{Vec3{10.0f, 0.0f, 0.0f}, 1.0f};
+    constexpr Sphere s1{Vec3{0.0f, 0.0f, 0.0f}, 2.0f};
+    constexpr Sphere s2{Vec3{3.5f, 0.0f, 0.0f}, 2.0f};
+    constexpr Sphere s3{Vec3{10.0f, 0.0f, 0.0f}, 1.0f};
     static_assert(s1.contains(Vec3{1.0f, 1.0f, 1.0f}));
     static_assert(!s1.contains(Vec3{2.1f, 0.0f, 0.0f}));
     static_assert(s1.intersects(s2));
     static_assert(!s1.intersects(s3));
 
-    CHECK(s1.intersects(AABB3D{Vec3{2.0f, -1.0f, -1.0f}, Vec3{4.0f, 1.0f, 1.0f}}));
-    CHECK(!s1.intersects(AABB3D{Vec3{2.1f, -1.0f, -1.0f}, Vec3{4.0f, 1.0f, 1.0f}}));
-    CHECK(!Sphere3D{Vec3{0.0f}, -1.0f}.contains(Vec3{0.0f}));
+    CHECK(s1.intersects(Bounds{Vec3{2.0f, -1.0f, -1.0f}, Vec3{4.0f, 1.0f, 1.0f}}));
+    CHECK(!s1.intersects(Bounds{Vec3{2.1f, -1.0f, -1.0f}, Vec3{4.0f, 1.0f, 1.0f}}));
+    CHECK(!Sphere{Vec3{0.0f}, -1.0f}.contains(Vec3{0.0f}));
 }
 
-TEST_CASE("bounds: Ray3D, Plane3D, Frustum, and ray intersections") {
-    constexpr Ray3D ray{Vec3{0.0f, 0.0f, 5.0f}, Vec3{0.0f, 0.0f, -1.0f}};
+TEST_CASE("bounds: Ray, Plane, Frustum, and ray intersections") {
+    constexpr Ray ray{Vec3{0.0f, 0.0f, 5.0f}, Vec3{0.0f, 0.0f, -1.0f}};
     static_assert(ray.at(3.0f) == Vec3{0.0f, 0.0f, 2.0f});
 
-    constexpr Plane3D plane{Vec3{0.0f, 1.0f, 0.0f}, -2.0f};
+    constexpr Plane plane{Vec3{0.0f, 1.0f, 0.0f}, -2.0f};
     static_assert(plane.signed_distance(Vec3{0.0f, 5.0f, 0.0f}) == 3.0f);
     static_assert(plane.signed_distance(Vec3{0.0f, 1.0f, 0.0f}) == -1.0f);
 
     // Axis-aligned unit cube frustum [-1, 1]^3 with inward normals.
     constexpr Frustum frustum{{
-        Plane3D{Vec3{1.0f, 0.0f, 0.0f}, 1.0f},
-        Plane3D{Vec3{-1.0f, 0.0f, 0.0f}, 1.0f},
-        Plane3D{Vec3{0.0f, 1.0f, 0.0f}, 1.0f},
-        Plane3D{Vec3{0.0f, -1.0f, 0.0f}, 1.0f},
-        Plane3D{Vec3{0.0f, 0.0f, 1.0f}, 1.0f},
-        Plane3D{Vec3{0.0f, 0.0f, -1.0f}, 1.0f},
+        Plane{Vec3{1.0f, 0.0f, 0.0f}, 1.0f},
+        Plane{Vec3{-1.0f, 0.0f, 0.0f}, 1.0f},
+        Plane{Vec3{0.0f, 1.0f, 0.0f}, 1.0f},
+        Plane{Vec3{0.0f, -1.0f, 0.0f}, 1.0f},
+        Plane{Vec3{0.0f, 0.0f, 1.0f}, 1.0f},
+        Plane{Vec3{0.0f, 0.0f, -1.0f}, 1.0f},
     }};
     static_assert(frustum.contains(Vec3{0.0f, 0.0f, 0.0f}));
     static_assert(!frustum.contains(Vec3{1.5f, 0.0f, 0.0f}));
-    static_assert(frustum.intersects(Sphere3D{Vec3{1.5f, 0.0f, 0.0f}, 0.6f}));
-    static_assert(!frustum.intersects(Sphere3D{Vec3{1.5f, 0.0f, 0.0f}, 0.4f}));
-    static_assert(frustum.intersects(AABB3D{Vec3{0.5f, 0.5f, 0.5f}, Vec3{3.0f, 3.0f, 3.0f}}));
-    static_assert(!frustum.intersects(AABB3D{Vec3{1.1f, 0.0f, 0.0f}, Vec3{2.0f, 1.0f, 1.0f}}));
+    static_assert(frustum.intersects(Sphere{Vec3{1.5f, 0.0f, 0.0f}, 0.6f}));
+    static_assert(!frustum.intersects(Sphere{Vec3{1.5f, 0.0f, 0.0f}, 0.4f}));
+    static_assert(frustum.intersects(Bounds{Vec3{0.5f, 0.5f, 0.5f}, Vec3{3.0f, 3.0f, 3.0f}}));
+    static_assert(!frustum.intersects(Bounds{Vec3{1.1f, 0.0f, 0.0f}, Vec3{2.0f, 1.0f, 1.0f}}));
 
-    const AABB3D unit_box{Vec3{-1.0f}, Vec3{1.0f}};
+    const Bounds unit_box{Vec3{-1.0f}, Vec3{1.0f}};
     const auto hit_box = intersect_ray_aabb(ray, unit_box);
     REQUIRE(hit_box.has_value());
     CHECK(*hit_box == doctest::Approx(4.0f));
-    CHECK(intersect_ray_aabb(Ray3D{Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, unit_box).value_or(-1.0f) ==
+    CHECK(intersect_ray_aabb(Ray{Vec3{0.0f}, Vec3{1.0f, 0.0f, 0.0f}}, unit_box).value_or(-1.0f) ==
           doctest::Approx(0.0f));
-    CHECK(!intersect_ray_aabb(Ray3D{Vec3{0.0f, 2.0f, 5.0f}, Vec3{0.0f, 0.0f, -1.0f}}, unit_box).has_value());
-    CHECK(!intersect_ray_aabb(Ray3D{Vec3{0.0f}, Vec3{0.0f}}, unit_box).has_value());
+    CHECK(!intersect_ray_aabb(Ray{Vec3{0.0f, 2.0f, 5.0f}, Vec3{0.0f, 0.0f, -1.0f}}, unit_box).has_value());
+    CHECK(!intersect_ray_aabb(Ray{Vec3{0.0f}, Vec3{0.0f}}, unit_box).has_value());
 
     const f32 nan = std::numeric_limits<f32>::quiet_NaN();
-    CHECK(!intersect_ray_aabb(Ray3D{Vec3{0.0f}, Vec3{nan, 0.0f, 0.0f}}, unit_box).has_value());
+    CHECK(!intersect_ray_aabb(Ray{Vec3{0.0f}, Vec3{nan, 0.0f, 0.0f}}, unit_box).has_value());
 
-    const Sphere3D unit_sphere{Vec3{0.0f}, 1.0f};
+    const Sphere unit_sphere{Vec3{0.0f}, 1.0f};
     const auto hit_sphere = intersect_ray_sphere(ray, unit_sphere);
     REQUIRE(hit_sphere.has_value());
     CHECK(*hit_sphere == doctest::Approx(4.0f));
-    const auto from_inside = intersect_ray_sphere(Ray3D{Vec3{0.0f}, Vec3{0.0f, 0.0f, -1.0f}}, unit_sphere);
+    const auto from_inside = intersect_ray_sphere(Ray{Vec3{0.0f}, Vec3{0.0f, 0.0f, -1.0f}}, unit_sphere);
     REQUIRE(from_inside.has_value());
     CHECK(*from_inside == doctest::Approx(1.0f));
-    CHECK(!intersect_ray_sphere(Ray3D{Vec3{0.0f, 2.0f, 5.0f}, Vec3{0.0f, 0.0f, -1.0f}}, unit_sphere).has_value());
-    CHECK(!intersect_ray_sphere(Ray3D{Vec3{0.0f}, Vec3{0.0f}}, unit_sphere).has_value());
-    CHECK(!intersect_ray_sphere(Ray3D{Vec3{0.0f}, Vec3{nan, 0.0f, 0.0f}}, unit_sphere).has_value());
+    CHECK(!intersect_ray_sphere(Ray{Vec3{0.0f, 2.0f, 5.0f}, Vec3{0.0f, 0.0f, -1.0f}}, unit_sphere).has_value());
+    CHECK(!intersect_ray_sphere(Ray{Vec3{0.0f}, Vec3{0.0f}}, unit_sphere).has_value());
+    CHECK(!intersect_ray_sphere(Ray{Vec3{0.0f}, Vec3{nan, 0.0f, 0.0f}}, unit_sphere).has_value());
 }
 
 } // namespace

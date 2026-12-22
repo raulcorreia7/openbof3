@@ -7,7 +7,7 @@
 #include <cstring>
 #include <numbers>
 
-namespace audio {
+namespace client {
 
 namespace {
 
@@ -71,7 +71,7 @@ void mix_ramping_chunk_rt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, 
             const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
             mix_sample_frame_rt(out_interleaved, clip_pcm, src_off, dst_off, channels, clip_ch, gain * pan_l,
                                 gain * pan_r, gain * base_scale);
-            detail::advance_ramp_rt(gain, target_gain, gain_step, gain_ramp);
+            audio_detail::advance_ramp_rt(gain, target_gain, gain_step, gain_ramp);
         }
         v.gain = gain;
         v.gain_ramp_frames = gain_ramp;
@@ -86,8 +86,8 @@ void mix_ramping_chunk_rt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, 
         const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
         mix_sample_frame_rt(out_interleaved, clip_pcm, src_off, dst_off, channels, clip_ch, gl, gr,
                             v.gain * base_scale);
-        detail::advance_ramp_rt(v.gain, v.target_gain, v.gain_step, v.gain_ramp_frames);
-        detail::advance_ramp_rt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames);
+        audio_detail::advance_ramp_rt(v.gain, v.target_gain, v.gain_step, v.gain_ramp_frames);
+        audio_detail::advance_ramp_rt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames);
     }
 }
 
@@ -109,7 +109,8 @@ void mix_voice_rt(VoiceT& v, f32* out_interleaved, u32 frames, u32 channels, f32
     const bool ramping = v.gain_ramp_frames > 0u || v.pan_ramp_frames > 0u;
 
     // Constant-power stereo pan law (cos/sin, zero -3 dB center dip).
-    const f32 steady_pan = v.use_manual_pan ? v.pan : detail::compute_spatial_pan(v.pos, listener_pos, listener_right);
+    const f32 steady_pan =
+        v.use_manual_pan ? v.pan : audio_detail::compute_spatial_pan(v.pos, listener_pos, listener_right);
     const f32 steady_angle = (steady_pan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
     const f32 steady_gain_l = v.gain * base_scale * std::cos(steady_angle);
     const f32 steady_gain_r = v.gain * base_scale * std::sin(steady_angle);
@@ -187,7 +188,7 @@ u32 count_audible_frames_rt(const f32* out_interleaved, usize total_samples, u32
 
 } // namespace
 
-void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 channels) noexcept {
+void SoundWorld::render_audio_frames(f32* out_interleaved, u32 frames, u32 channels) noexcept {
     ENGINE_PROFILE_ZONE_NAMED("audio_render_frames");
     if (out_interleaved == nullptr || frames == 0 || channels == 0) return;
 
@@ -217,4 +218,4 @@ void AudioEngine::render_audio_frames(f32* out_interleaved, u32 frames, u32 chan
     rendered_frames_.fetch_add(frames, std::memory_order_release);
 }
 
-} // namespace audio
+} // namespace client
