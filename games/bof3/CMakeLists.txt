@@ -223,7 +223,7 @@ if(BUILD_TESTING)
 		actor_script_ops area_scene_ops ui_palette_ops
 		gfx_ui_ops ui_panel_msg_ops world_data_ops actor_world_ops
 		area_overlay_ops menu_bmagic_overlay_ops area_scene_extra_ops
-		area_floor_screen
+		area_floor_screen bmagic_overlay_wave10_ops menu_commu_wave10 engine_misc_wave10_ops
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
 		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
 		turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
