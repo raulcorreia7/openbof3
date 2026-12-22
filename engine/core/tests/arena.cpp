@@ -1,4 +1,5 @@
 #include <engine/core/arena.hpp>
+#include <engine/core/slot_pool.hpp>
 #include <engine/core/tlsf_pool.hpp>
 
 #include <array>
@@ -499,6 +500,114 @@ TEST_CASE("arena: tlsf_over_alignment_and_overflow_rejection") {
     CHECK(pool.alloc(std::numeric_limits<usize>::max(), 16u) == nullptr);
     CHECK(pool.alloc(64u, 3u) == nullptr);
     CHECK(pool.alloc(64u, 0u) == nullptr);
+}
+
+TEST_CASE("arena: basic_arena_compositions_and_storage_policies") {
+    static_assert(!std::is_copy_constructible_v<LinearArena>);
+    static_assert(!std::is_move_constructible_v<LinearArena>);
+    static_assert(!std::is_copy_constructible_v<InlineArena<64>>);
+    static_assert(!std::is_move_constructible_v<InlineArena<64>>);
+    static_assert(!std::is_copy_constructible_v<VirtualArena>);
+    static_assert(std::is_nothrow_move_constructible_v<VirtualArena>);
+    static_assert(std::is_nothrow_move_assignable_v<VirtualArena>);
+    static_assert(!std::is_copy_constructible_v<AreaArena>);
+    static_assert(std::is_nothrow_move_constructible_v<AreaArena>);
+    static_assert(std::same_as<PoolArena<u32>, SlotPool<u32>>);
+
+    // BorrowedStorage / LinearArena
+    alignas(64) std::array<byte, 256> raw{};
+    BasicArena<BorrowedStorage> borrowed{raw.data(), raw.size()};
+    CHECK(borrowed.storage().capacity() == raw.size());
+#if defined(ENGINE_CORE_HAS_ASAN)
+    CHECK(asan_address_is_poisoned(raw.data()));
+#endif
+    u32* bval = borrowed.alloc<u32>(4);
+    REQUIRE(bval != nullptr);
+    bval[0] = 99u;
+    CHECK(borrowed.owns(bval));
+    borrowed.reset();
+    CHECK(borrowed.used() == 0u);
+    CHECK(borrowed.remaining() == raw.size());
+
+    // InlineStorage<N, Align> / InlineArena<N, Align>
+    InlineArena<256, 64> inline_arena{};
+    CHECK(inline_arena.capacity() == 256u);
+    CHECK((reinterpret_cast<uptr>(inline_arena.storage().data()) % 64u) == 0u);
+#if defined(ENGINE_CORE_HAS_ASAN)
+    CHECK(asan_address_is_poisoned(inline_arena.storage().data()));
+#endif
+    const auto mark = inline_arena.mark();
+    u64* ival = inline_arena.alloc<u64>(4);
+    REQUIRE(ival != nullptr);
+    ival[3] = 0x55AAULL;
+    CHECK(inline_arena.owns(ival));
+    CHECK(inline_arena.alloc_bytes(512, 16) == nullptr);
+    inline_arena.rewind(mark);
+#if defined(ENGINE_CORE_HAS_ASAN)
+    CHECK(asan_address_is_poisoned(ival));
+#endif
+    inline_arena.reset();
+    CHECK(inline_arena.used() == 0u);
+
+    // VirtualStorage directly via BasicArena<VirtualStorage>
+    BasicArena<VirtualStorage> vm{
+        VirtualArenaConfig{usize{1024} * 1024, usize{64} * 1024, "direct_vm", MemTag::General}};
+    CHECK(StrView{vm.debug_name()} == "direct_vm");
+    CHECK(vm.tag() == MemTag::General);
+    CHECK(vm.alloc<u32>(4) != nullptr);
+    CHECK(vm.committed() >= usize{64} * 1024);
+    vm.reset(); // VirtualStorage::kDefaultDecommit == false
+    CHECK(vm.used() == 0u);
+    CHECK(vm.committed() >= usize{64} * 1024);
+    vm.reset(true);
+    CHECK(vm.committed() == 0u);
+
+    // AreaArena defaults to decommitting on reset()
+    AreaArena area{VirtualArenaConfig{usize{1024} * 1024, usize{64} * 1024, "default_area", MemTag::Area}};
+    CHECK(StrView{area.debug_name()} == "default_area");
+    CHECK(area.tag() == MemTag::Area);
+    CHECK(area.alloc<u32>(16) != nullptr);
+    const usize peak = area.high_water();
+    CHECK(peak > 0u);
+    CHECK(area.committed() >= usize{64} * 1024);
+    area.reset(false);
+    CHECK(area.used() == 0u);
+    CHECK(area.committed() >= usize{64} * 1024);
+    CHECK(area.alloc<u32>(16) != nullptr);
+    area.reset(); // AreaStorage::kDefaultDecommit == true
+    CHECK(area.used() == 0u);
+    CHECK(area.committed() == 0u);
+    CHECK(area.high_water() == peak);
+
+    // ArenaRef typed helpers without ArenaOperations inheritance
+    ArenaRef ref{inline_arena};
+    {
+        ArenaScope scope{ref};
+        u32* rv = ref.alloc<u32>(2);
+        const MutSpan<u16> rs = ref.alloc_span<u16>(4);
+        const ZStrView rt = ref.dup_string("ref_ok");
+        REQUIRE((rv != nullptr && rs.size() == 4u && rt == "ref_ok"));
+        CHECK(rt.c_str()[rt.size()] == '\0');
+        CHECK(ref.owns(rv));
+        CHECK(inline_arena.used() > 0u);
+    }
+    CHECK(inline_arena.used() == 0u);
+}
+
+TEST_CASE("arena: slot_pool_direct_and_const_access") {
+    SlotPool<u32> pool{4};
+    const auto h1 = pool.create(42u);
+    const auto h2 = pool.create(77u);
+    const SlotPool<u32>& cpool = pool;
+    REQUIRE((cpool.alive(h1) && cpool.alive(h2) && cpool.alive_count() == 2u));
+    CHECK(cpool.capacity() >= 2u);
+    REQUIRE(cpool.get(h1) != nullptr);
+    CHECK(*cpool.get(h1) == 42u);
+    CHECK(*cpool.get(h2) == 77u);
+    CHECK(pool.destroy(h1));
+    CHECK(cpool.get(h1) == nullptr);
+    CHECK_FALSE(cpool.alive(h1));
+    CHECK(cpool.alive_count() == 1u);
 }
 
 } // namespace

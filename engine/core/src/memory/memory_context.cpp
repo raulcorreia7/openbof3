@@ -28,7 +28,7 @@ MemoryTelemetry MemoryContext::telemetry() const noexcept {
         scene_generation_,
         scene_arena_.used(),
         scene_arena_.committed(),
-        scene_arena_.arena().high_water(),
+        scene_arena_.high_water(),
         tlsf_pool_.used_bytes(),
         tlsf_pool_.capacity_bytes(),
         tlsf_pool_.live_blocks(),

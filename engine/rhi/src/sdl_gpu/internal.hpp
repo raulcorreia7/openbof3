@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/core/arena.hpp>
+#include <engine/core/slot_pool.hpp>
 #include <engine/rhi/rhi.hpp>
 
 #include "../draw.hpp"
