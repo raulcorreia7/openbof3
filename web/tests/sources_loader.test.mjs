@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import path from "node:path";
 import test from "node:test";
 import {
   exportSaveFiles,
@@ -9,9 +8,9 @@ import {
   parseAndValidateSourcesToml,
   parseSourceQueryParams,
   sha256Hex,
-} from "./sources_loader.mjs";
+} from "../sources_loader.mjs";
 
-const examplePath = path.resolve("web/sources.toml.example");
+const examplePath = new URL("../sources.toml.example", import.meta.url);
 
 test("sources.toml.example passes strict schema == 1 validation", () => {
   const text = fs.readFileSync(examplePath, "utf8");

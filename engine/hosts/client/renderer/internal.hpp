@@ -1,13 +1,16 @@
 #pragma once
 
+#include <engine/base/quad_geometry.hpp>
 #include <engine/client/ui.hpp>
 #include <engine/rhi/rhi.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "../renderer.hpp"
 
+#include <algorithm>
 #include <ankerl/unordered_dense.h>
 #include <array>
+#include <limits>
 #include <vector>
 
 namespace core {
@@ -25,12 +28,18 @@ using namespace rhi;
 using namespace core::literals;
 
 inline constexpr u32 font_size = 36;
+inline constexpr usize kTriangleVertexCount = 3u;
 
 struct Vertex {
     Vec3 position;
     Vec2 texel;
     Vec4 color;
 };
+
+inline constexpr usize kMaxBufferBytes = std::numeric_limits<u32>::max();
+inline constexpr usize kMaxQuadVertexCapacity = kMaxBufferBytes / (core::kQuadVertexCount * sizeof(Vertex));
+inline constexpr usize kMaxQuadIndexCapacity = kMaxBufferBytes / (core::kQuadTriangleIndexCount * sizeof(u32));
+inline constexpr usize kMaxIndexedQuadCapacity = std::min(kMaxQuadVertexCapacity, kMaxQuadIndexCapacity);
 
 struct CompiledSceneShaders {
     std::vector<byte> vertex;
@@ -124,11 +133,13 @@ struct Batch {
     usize start;
     usize count;
     bool use_static_vb = false;
+    bool indexed_quads = false;
     sim::BlendMode blend = sim::BlendMode::Alpha;
     bool depth_test = false;
     bool depth_write = false;
     bool solid_flash = false;
     bool present_image = false;
+    u32 order = 0u;
     Vec4 viewport_rect{};
 };
 
@@ -136,10 +147,12 @@ struct Scene {
     // Per-frame scratch-backed views (allocated from FrameArena in prepare(), 0 heap allocs steady-state).
     std::vector<Batch> batches;
     std::vector<Vertex> vertices;
+    std::vector<Vertex> quad_vertices;
     std::vector<Vertex> static_vertices;
     std::vector<Batch> static_batches;
     u64 cached_static_hash = 0u;
     usize cached_static_count = 0u;
+    u32 next_batch_order = 0u;
     bool static_vb_dirty = true;
 
     struct Caption {
@@ -148,8 +161,12 @@ struct Scene {
     };
     std::vector<Caption> captions;
 
+    [[nodiscard]] bool empty() const noexcept {
+        return vertices.empty() && static_vertices.empty() && quad_vertices.empty();
+    }
     void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
-               bool depth_test = false, bool depth_write = false, bool solid_flash = false);
+               bool depth_test = false, bool depth_write = false, bool solid_flash = false, bool indexed_quads = false);
+    void begin_quads(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha);
     void rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {});
     bool label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);
     bool geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
