@@ -121,15 +121,15 @@ Use [CharacterStats](../../../../games/bof3/include/bof3/character_stats.hpp) fo
 
 The source SDK now owns both C headers under [abi/include](../../../abi/include). You can copy the entire `sdk/` folder to a separate project, configure it and install the GameSDK component without the engine checkout. The installed include names remain `openbof/sdk/game_api.h` and `engine/sim/game_api_abi.h`.
 
-Use [foundation::io](../../../../engine/foundation/tests/consumer/) when the application only needs byte sources, virtual paths, mounts and package ordering. The following build does not require SDL, EnTT, Luau, a host filesystem or a compression library.
+Use [engine_io](../../../../engine/base/tests/consumer/) when the application only needs byte sources, virtual paths, mounts and package ordering. The following build does not require SDL, EnTT, Luau, a host filesystem or a compression library.
 
 ```sh
-cmake -S engine/foundation/tests/consumer -B build/io-consumer -G Ninja
+cmake -S engine/base/tests/consumer -B build/io-consumer -G Ninja
 cmake --build build/io-consumer
 ctest --test-dir build/io-consumer --output-on-failure
 ```
 
-With `add_subdirectory(engine/foundation)`, opt into `FOUNDATION_ZIP` for the zlib archive reader and `FOUNDATION_BUILD_HOST` for native file adapters. The full engine enables both.
+With `add_subdirectory(engine/base)`, opt into `BASE_ZIP` for the zlib archive reader and `BASE_BUILD_PLATFORM` for native file adapters. The full engine enables both.
 
 ### Cross-build checks
 

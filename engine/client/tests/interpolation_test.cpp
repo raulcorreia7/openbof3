@@ -286,46 +286,58 @@ TEST_CASE("interpolation_test: camera_multiturn_yaw_and_pan_offset") {
     CHECK(snap.pan_offset.x == doctest::Approx(curr_mt.pan_offset.x));
 }
 
-TEST_CASE("interpolation_test: ultrawide_hor_plus_projection_and_visibility") {
+TEST_CASE("interpolation_test: hor_plus_viewport_projection_and_visibility") {
     constexpr f32 kBaseVfov = std::numbers::pi_v<f32> / 3.0f; // 60 deg
+    constexpr std::array<std::pair<u32, u32>, 8> kAspects = {{
+        {1080u, 1920u}, // 9:16 portrait
+        {1080u, 1080u}, // 1:1 square
+        {1280u, 960u},  // 4:3
+        {1280u, 800u},  // 16:10
+        {1920u, 1080u}, // 16:9
+        {2520u, 1080u}, // 21:9
+        {3840u, 1080u}, // 32:9
+        {5760u, 1080u}, // 48:9
+    }};
 
-    const auto p_4_3 = compute_ultrawide_projection(1280u, 960u, kBaseVfov);
-    const auto p_16_9 = compute_ultrawide_projection(1920u, 1080u, kBaseVfov);
-    const auto p_21_9 = compute_ultrawide_projection(2520u, 1080u, kBaseVfov);
-    const auto p_32_9 = compute_ultrawide_projection(3840u, 1080u, kBaseVfov);
+    f32 prev_hfov = 0.0f;
+    f32 prev_world_margin_x = 0.0f;
+    constexpr f32 kDepth = 10.0f;
 
-    CHECK(p_4_3.vertical_fov_rad == doctest::Approx(kBaseVfov));
-    CHECK(p_16_9.vertical_fov_rad == doctest::Approx(kBaseVfov));
-    CHECK(p_21_9.vertical_fov_rad == doctest::Approx(kBaseVfov));
-    CHECK(p_32_9.vertical_fov_rad == doctest::Approx(kBaseVfov));
+    for (const auto& [w, h] : kAspects) {
+        CAPTURE(w);
+        CAPTURE(h);
+        const auto proj = compute_viewport_projection(w, h, kBaseVfov);
+        const f32 expected_aspect = static_cast<f32>(w) / static_cast<f32>(h);
+        CHECK(proj.aspect_ratio == doctest::Approx(expected_aspect));
+        CHECK(proj.vertical_fov_rad == doctest::Approx(kBaseVfov));
+        CHECK(proj.horizontal_fov_rad > prev_hfov);
+        CHECK(proj.guard_band_margin_x == doctest::Approx(0.1f));
+        CHECK(proj.guard_band_margin_y == doctest::Approx(0.1f));
 
-    CHECK(p_4_3.horizontal_fov_rad < p_16_9.horizontal_fov_rad);
-    CHECK(p_16_9.horizontal_fov_rad < p_21_9.horizontal_fov_rad);
-    CHECK(p_21_9.horizontal_fov_rad < p_32_9.horizontal_fov_rad);
+        const f32 bare_half_width = kDepth * std::tan(0.5f * proj.horizontal_fov_rad);
+        const f32 world_margin_x = bare_half_width * proj.guard_band_margin_x;
+        CHECK(world_margin_x > prev_world_margin_x);
 
-    CHECK(p_4_3.guard_band_margin_x >= 0.1f);
-    CHECK(p_16_9.guard_band_margin_x == doctest::Approx(0.1f));
-    CHECK(p_21_9.guard_band_margin_x > p_16_9.guard_band_margin_x);
-    CHECK(p_32_9.guard_band_margin_x > p_21_9.guard_band_margin_x);
+        // Sphere just inside the fractional guard band stays visible across every aspect.
+        const Vec3 edge_pos{bare_half_width * 1.05f, 0.0f, -kDepth};
+        ViewportProjection no_guard = proj;
+        no_guard.guard_band_margin_x = 0.0f;
+        no_guard.guard_band_margin_y = 0.0f;
+        CHECK(!is_sphere_visible(no_guard, edge_pos, 0.01f));
+        CHECK(is_sphere_visible(proj, edge_pos, 0.01f));
 
-    // Zero viewport dimensions fall back safely without NaN or division by zero.
-    const auto p_zero = compute_ultrawide_projection(0u, 0u, kBaseVfov);
+        // Far off-screen sphere, sphere behind camera, and sphere beyond far plane are culled.
+        CHECK(!is_sphere_visible(proj, Vec3{bare_half_width * 2.0f, 0.0f, -kDepth}, 0.2f));
+        CHECK(!is_sphere_visible(proj, Vec3{0.0f, 0.0f, 5.0f}, 0.5f));
+        CHECK(!is_sphere_visible(proj, Vec3{0.0f, 0.0f, -2000.0f}, 1.0f));
+
+        prev_hfov = proj.horizontal_fov_rad;
+        prev_world_margin_x = world_margin_x;
+    }
+
+    // Zero viewport dimensions fall back safely to kBaseAspectRatio without NaN or division by zero.
+    const auto p_zero = compute_viewport_projection(0u, 0u, kBaseVfov);
     CHECK(std::isfinite(p_zero.aspect_ratio));
     CHECK(p_zero.aspect_ratio == doctest::Approx(kBaseAspectRatio));
     CHECK(std::isfinite(p_zero.horizontal_fov_rad));
-
-    // Edge sphere just outside the bare 32:9 frustum stays visible inside the ultrawide guard band.
-    const f32 depth = 10.0f;
-    const f32 bare_half_width = depth * std::tan(0.5f * p_32_9.horizontal_fov_rad);
-    const Vec3 edge_pos{bare_half_width * 1.1f, 0.0f, -depth};
-    UltrawideProjection no_guard = p_32_9;
-    no_guard.guard_band_margin_x = 0.0f;
-    no_guard.guard_band_margin_y = 0.0f;
-    CHECK(!is_sphere_visible_ultrawide(no_guard, edge_pos, 0.2f));
-    CHECK(is_sphere_visible_ultrawide(p_32_9, edge_pos, 0.2f));
-
-    // Far off-screen sphere and sphere behind camera are culled cleanly.
-    CHECK(!is_sphere_visible_ultrawide(p_32_9, Vec3{bare_half_width * 2.0f, 0.0f, -depth}, 0.2f));
-    CHECK(!is_sphere_visible_ultrawide(p_32_9, Vec3{0.0f, 0.0f, 5.0f}, 0.5f));
-    CHECK(!is_sphere_visible_ultrawide(p_32_9, Vec3{0.0f, 0.0f, -2000.0f}, 1.0f));
 }

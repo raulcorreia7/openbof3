@@ -20,13 +20,13 @@ flowchart LR
 
 ### Pack order
 
-The [planner](../../engine/foundation/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. The [campaign](../../games/bof3/src/sys/campaign_data.cpp) selects `by_request` for [explicit player selections](client.md#change-menu-and-reward-timing). Each request visits its prerequisites in request order before applying the pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
+The [planner](../../engine/base/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. The [campaign](../../games/bof3/src/sys/campaign_data.cpp) selects `by_request` for [explicit player selections](client.md#change-menu-and-reward-timing). Each request visits its prerequisites in request order before applying the pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
 
-`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVfs](../../engine/core/include/engine/core/vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
+`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVFS](../../engine/base/include/engine/base/io/async_vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
 
 ### Package snapshots
 
-The [portable ZIP reader](../../engine/foundation/include/foundation/archive/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/foundation/include/foundation/host/zip_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
+The [portable ZIP reader](../../engine/base/include/engine/base/archive/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/base/include/engine/base/platform/zip_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
 
 Each mount owns its index. Each open checks the decoded length and CRC and returns independently owned bytes. The reader accepts single-volume stored and deflated archives, including streaming writers and ZIP64 records as described in the [ZIP specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT). It skips Unix symbolic links and rejects encrypted entries. The caller can set limits for file count, directory bytes, per-file bytes, total decoded bytes and expansion ratio.
 
@@ -155,7 +155,7 @@ Modders edit open file formats directly instead of proprietary binary containers
 
 ### Modding-Friendly Source Formats (Baseline)
 
-Registered in [`engine/core/include/engine/core/format_adapters.hpp`](../../engine/core/include/engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVfs`:
+Registered in [`engine/base/include/engine/base/format_adapters.hpp`](../../engine/base/include/engine/base/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVFS`:
 
 | Asset Class     | Authoring Formats                                                                                        | Engine Decoder (`engine/core` or `engine/client`)                                                                                                          |
 | --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -182,7 +182,7 @@ PNG must be 4× RGB or RGBA. `.rgba` is raw, tightly packed 4× RGBA8 of exactly
 Within one layer, `.rgba` wins over `.png` for the same key. Any other duplicate format is ambiguous. Later selected layers win for the same key, missing keys retain native pixels, and all selected files are validated atomically. Limits are 16 MiB per encoded file, 1 GiB of encoded data per world, a 64 MiB decoded cache (1024 entries), and decoded images no larger than 16384 pixels per 4× axis or 256 MiB. F6 reloads the selection and keeps the previous generation on error.
 
 ```toml
-# textures.pk4/pack.toml — SDK layer, non-PNG formats allowed
+# textures.pk4/pack.toml: SDK layer, non-PNG formats allowed
 [pack]
 id = "mod.my_textures"
 version = "1.0.0"
@@ -229,6 +229,6 @@ Modder Loose Source Tree                     Optional Retail Disc (BOF3)
 
 **Core cooking invariants:**
 
-1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`–`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game` runs identically without loading `game_legacy.{dll,so,dylib}` at runtime.
+1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game` runs identically without loading `game_legacy.{dll,so,dylib}` at runtime.
 2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.pk4` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `openbof_cook`.
-3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/core/include/engine/core/vfs.hpp`](../../engine/core/include/engine/core/vfs.hpp)) and full pack provenance.
+3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/base/include/engine/base/io/async_vfs.hpp`](../../engine/base/include/engine/base/io/async_vfs.hpp)) and full pack provenance.

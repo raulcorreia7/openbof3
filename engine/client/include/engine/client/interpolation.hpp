@@ -84,13 +84,12 @@ struct CameraState {
 [[nodiscard]] CameraState interpolate_camera(const CameraState& prev, const CameraState& curr, bool teleported,
                                              f32 alpha) noexcept;
 
-inline constexpr f32 kMinAspectRatio = 4.0f / 3.0f;
 inline constexpr f32 kBaseAspectRatio = 16.0f / 9.0f;
-inline constexpr f32 kMaxAspectRatio = 32.0f / 9.0f;
 
-// Hor+ projection parameters across 4:3..32:9 viewports with aspect-scaled guard-band margins.
-// Margins are fractional extensions applied to the horizontal and vertical frustum half-slopes.
-struct UltrawideProjection {
+// Hor+ projection parameters for any positive finite viewport aspect ratio.
+// Guard-band margins are fractional extensions applied to frustum half-slopes,
+// so horizontal world-space margin scales naturally with aspect ratio.
+struct ViewportProjection {
     f32 aspect_ratio = kBaseAspectRatio;
     f32 vertical_fov_rad = 1.0f;
     f32 horizontal_fov_rad = 1.0f;
@@ -98,16 +97,16 @@ struct UltrawideProjection {
     f32 guard_band_margin_y = 0.1f;
 };
 
-// Computes a Hor+ projection keeping vertical FOV constant while widening horizontal FOV and
-// scaling guard_band_margin_x upward for aspects wider than kBaseAspectRatio to avoid edge popping.
-[[nodiscard]] UltrawideProjection compute_ultrawide_projection(u32 viewport_w, u32 viewport_h,
-                                                               f32 base_vertical_fov_rad,
-                                                               f32 base_guard_band = 0.1f) noexcept;
+// Computes a Hor+ projection keeping vertical FOV constant across all positive finite
+// aspects (portrait, square, standard, wide, ultrawide, and arbitrary resize).
+// Zero or non-finite dimensions fall back to kBaseAspectRatio.
+[[nodiscard]] ViewportProjection compute_viewport_projection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
+                                                             f32 guard_band = 0.1f) noexcept;
 
-// Tests a sphere in right-handed view space (-Z forward) against the frustum expanded by the
-// projection's guard_band_margin_x and guard_band_margin_y.
-[[nodiscard]] bool is_sphere_visible_ultrawide(const UltrawideProjection& proj, Vec3 view_space_pos, f32 radius,
-                                               f32 near_z = 0.05f, f32 far_z = 1000.0f) noexcept;
+// Tests a sphere in right-handed view space (-Z forward) against the frustum expanded
+// by guard_band_margin_x and guard_band_margin_y.
+[[nodiscard]] bool is_sphere_visible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius,
+                                     f32 near_z = 0.05f, f32 far_z = 1000.0f) noexcept;
 
 // Decoupled fixed-timestep simulation accumulator with normalized presentation alpha in [0, 1].
 struct StepResult {

@@ -49,14 +49,14 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-legacy test test-game asan tsan hygiene format lint check clean distclean
+.PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay sandbox bundle legacy extract run run-dev run-legacy test test-asan test-game asan tsan hygiene format lint check-fast check clean distclean
 .PHONY: asan-game fuzz bench studio-pack
-.PHONY: dev dev-gpu test-dev test-rpi3 test-steamdeck run-sandbox ffi ffi-sdk new-mod new-game
+.PHONY: dev dev-gpu test-dev test-rpi3 test-steamdeck run-sandbox ffi ffi-sdk new-mod new-game sync
 
 ##@ Start
 help: ## Show available targets and variables.
 	@echo "OpenBOF: C++23 EnTT engine and BOF3 reimplementation (CMake presets)"
-	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk 'BEGIN{FS=":.*## "} /^##@/{printf "\n%s\n", substr($$0,5)} /^[a-z0-9-]+:.*## /{printf "  %-14s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 	@echo
 	@echo "Presets:   linux-sandbox | linux-game | linux-sdk | linux-dev | linux-dev-gpu | linux-debug | linux-release | linux-sdl-gpu | linux-asan | linux-tsan"
 	@echo "Layout:    build/<preset>/{bin,lib,tests,captures}"
@@ -69,11 +69,15 @@ presets: ## List all CMake presets.
 	@echo "Build and test with $(PRESET). Run the campaign with $(GAME_PRESET)."
 
 .PHONY: doctor setup vendors version versions
-doctor: ## Check the selected build in a temporary directory, without installing packages.
+doctor: ## Check the selected build and optional WASM toolchain without installing packages.
 	@bash tools/setup.sh doctor "$(BUILD_PRESET)" $(CMAKE_ARGS)
 
-setup: ## Install build dependencies on Arch or Debian and configure the selected preset.
+setup: ## Install build dependencies (Arch, Debian, Fedora, macOS) or print Windows guidance.
 	@bash tools/setup.sh setup "$(BUILD_PRESET)" $(CMAKE_ARGS)
+
+sync: ## Update submodules and verify vendored source checksums and license notices.
+	git submodule update --init --recursive
+	python3 -B tools/check_vendor.py --root . $(if $(VENDOR_ARCHIVES),--archives "$(VENDOR_ARCHIVES)")
 
 ##@ Build
 build/%/build.ninja: CMakePresets.json $(if $(strip $(CMAKE_ARGS)),FORCE)
@@ -127,6 +131,10 @@ sandbox: $(SANDBOX_BUILD_DIR)/build.ninja ## Play the example game without a dis
 	./$(SANDBOX_BUILD_DIR)/bin/openbof --standalone --game "$(CURDIR)/$(SANDBOX_BUILD_DIR)/lib/libsandbox_game.so" $(ARGS)
 
 run-sandbox: sandbox ## Alias for sandbox: build and launch the example game without a disc.
+
+run-dev: $(SANDBOX_BUILD_DIR)/build.ninja ## Launch the standalone sandbox client in --dev-mode (no disc required).
+	cmake --build --preset $(SANDBOX_PRESET) --target openbof_client sandbox_game -j $(JOBS)
+	./$(SANDBOX_BUILD_DIR)/bin/openbof --standalone --dev-mode --game "$(CURDIR)/$(SANDBOX_BUILD_DIR)/lib/libsandbox_game.so" $(ARGS)
 
 dev: build/linux-dev/build.ninja ## Configure and build the fast linux-dev preset.
 	cmake --build --preset linux-dev -j $(JOBS)
@@ -219,6 +227,8 @@ test-game: game ## Check the campaign through the train with DISC or BOF3_DISC.
 		--legacy "$(GAME_BUILD_DIR)/lib/game_legacy.so"
 	$(HEADLESS_ENV) SDL_VIDEODRIVER=offscreen python3 -B games/bof3/tests/campaign_mod_menu.py 		"$(GAME_BUILD_DIR)/bin/openbof" "$(GAME_BUILD_DIR)/captures/campaign_mod_menu"
 
+test-asan: asan ## Alias for asan: run ASan, leak checks, and UBSan on the test suite.
+
 asan: build/linux-asan/build.ninja ## Run ASan, leak checks and UBSan on the C and C++ test suite.
 	cmake --build --preset linux-asan -j $(JOBS)
 	$(HEADLESS_ENV) ctest --preset linux-asan -j $(JOBS)
@@ -262,6 +272,13 @@ format: ## Format C/C++, Markdown/TOML/JSON, Python, and Luau; CHECK=1 only veri
 lint: hygiene $(BUILD_DIR)/build.ninja ## Run layer hygiene, ast-grep, docs links, ruff, and clang-tidy.
 	cmake -DBUILD_DIR=$(BUILD_DIR) -DJOBS=$(JOBS) -P $(CURDIR)/cmake/Lint.cmake
 
+check-fast: hygiene ## Run fast static checks without a full build (format, ast-grep, docs, luau, scaffolder).
+	$(MAKE) format CHECK=1
+	cmake -DSELF_TEST=1 -P $(CURDIR)/cmake/Lint.cmake
+	python3 -B tools/check_docs.py
+	python3 -B tools/check_luau.py
+	python3 -B -m unittest tools/tests/test_scaffold.py tools/tests/test_check_vendor.py
+
 check: ## Run format check, lint, and full test suite for PRESET.
 	$(MAKE) format CHECK=1
 	$(MAKE) lint PRESET=$(PRESET) JOBS=$(JOBS)
@@ -271,11 +288,8 @@ check: ## Run format check, lint, and full test suite for PRESET.
 ##@ Housekeeping
 CONFIGURE_PRESETS = $(shell cmake --list-presets=configure | awk -F '"' '/^[[:space:]]+"/ {print $$2}')
 
-clean: export CLEAN_PRESET = $(PRESET)
 clean: ## Remove the selected CMake preset directory.
-	@for preset in $(CONFIGURE_PRESETS); do \
-		if [[ "$$preset" == "$$CLEAN_PRESET" ]]; then rm -rf -- "build/$$preset"; exit 0; fi; \
-	done; echo "Unknown preset" >&2; exit 1
+	@case " $(strip $(CONFIGURE_PRESETS)) " in *" $(PRESET) "*) cmake -E rm -rf -- "build/$(PRESET)";; *) echo "Unknown preset: $(PRESET)" >&2; exit 1;; esac
 
 distclean: ## Remove preset directories and keep extracted discs, routes and reference data.
-	@for preset in $(CONFIGURE_PRESETS); do rm -rf -- "build/$$preset"; done
+	@cmake -E rm -rf -- $(addprefix build/,$(CONFIGURE_PRESETS))

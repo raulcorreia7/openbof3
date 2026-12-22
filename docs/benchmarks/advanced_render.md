@@ -1,6 +1,11 @@
 # Advanced HD-2D & GI Rendering CPU-Reference Benchmarks (`BOF-249` / `O15`)
 
-> **Scope notice**: These are **CPU-reference / `null` RHI / `NullIR` headless CI test-seam measurements ONLY** — NOT Vulkan, Hardware RTX, or Slang/SPIR-V GPU benchmarks. Hardware GPU benchmarks will be recorded separately once the real GPU backend lands (`BOF-262+`).
+> **Scope notice**: These are **CPU-reference / `null` RHI / `NullIR` headless CI test-seam measurements ONLY** (not Vulkan, Hardware RTX, or Slang/SPIR-V GPU benchmarks). Hardware GPU benchmarks will be recorded separately once the GPU backend paths land.
+
+## HDR and brightmap status
+
+- **Implemented:** `client::agx_tonemap` ([`frame_graph.hpp`](../../engine/client/include/engine/client/frame_graph.hpp)), `client::Hd2dSpriteMaterial` emissive fields (`emissive_color`, `emissive_intensity` in [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp)), and `rhi::Device::swapchain_format` / `acquire_swapchain_texture` ([`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp)).
+- **Planned / target (not yet implemented):** `SDL_GPU` HDR swapchain format selection (`HDR_EXTENDED_LINEAR` / `HDR10_ST2084`), ACES tone mapping, and companion brightmap sidecar loading (`_e.png`, `_brightmap.png`, `_emissive.png`).
 
 Empirical headless CPU-reference measurements captured from `engine_client_advanced_render_test` (`doctest v2.5.3`, `linux-debug`, dummy audio/display isolation) and `engine_core_zero_frame_alloc_test`:
 
