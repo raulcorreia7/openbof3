@@ -1,177 +1,29 @@
-#include <bof3/legacy/disc_source.hpp>
 #include <engine/base/log.hpp>
 #include <engine/base/paths/utf8.hpp>
 #include <engine/base/platform/files.hpp>
 
 #include "disc_index.hpp"
-#include "disc_layout.hpp"
+#include "disc_source_internal.hpp"
 
 #include <algorithm>
-#include <ankerl/unordered_dense.h>
-#include <cctype>
 #include <limits>
 #include <mutex>
 #include <utility>
 
 namespace bof3::legacy {
 namespace {
+
 namespace fs = std::filesystem;
 using core::path_to_utf8;
 using disc::lowercase;
-using disc::sector_bytes;
+using disc_src::Index;
+using disc_src::SectorFile;
 using io::byte_source;
-using io::read_error;
 using io::read_exact;
 
-class SectorFile final : public byte_source {
-public:
-    SectorFile(std::shared_ptr<const byte_source> image, u64 lba, u64 size, disc::SectorLayout layout)
-        : source_(std::move(image)), lba_(lba), size_(size), layout_(layout) {}
+constexpr usize kDefaultCacheEntries = 128u;
+constexpr usize kDefaultCacheBytes = usize{16} * 1024u * 1024u;
 
-    [[nodiscard]] u64 size() const noexcept override { return size_; }
-
-    [[nodiscard]] Expected<usize, read_error> read_at(u64 offset, MutByteSpan out) const override {
-        if (offset > size_) return std::unexpected(read_error::out_of_range);
-        const auto count = static_cast<usize>(std::min<u64>(size_ - offset, out.size()));
-        out = out.first(count);
-        while (!out.empty()) {
-            const auto inner = static_cast<usize>(offset % sector_bytes);
-            const auto chunk = layout_.stride == sector_bytes ? out.size() : std::min(out.size(), sector_bytes - inner);
-            const auto start = layout_.offset(lba_ + offset / sector_bytes) + inner;
-            if (!read_exact(*source_, start, out.first(chunk))) return std::unexpected(read_error::source_failed);
-            out = out.subspan(chunk);
-            offset += chunk;
-        }
-        return count;
-    }
-
-private:
-    std::shared_ptr<const byte_source> source_;
-    u64 lba_;
-    u64 size_;
-    disc::SectorLayout layout_;
-};
-
-bool is_stream(StrView name) {
-    return name.ends_with(".str") || name.ends_with(".xa");
-}
-
-Str key_of(const fs::path& path) {
-    auto key = lowercase(path_to_utf8(path));
-    std::ranges::replace(key, '\\', '/');
-    if (const auto semi = key.find(';'); semi != Str::npos) key.resize(semi);
-    return key;
-}
-
-bool is_disc_file(StrView key) {
-    return key == "system.cnf" || key == "slus_004.22" || key.starts_with("bin/") || key.starts_with("logo/");
-}
-
-Expected<u32, Str> host_size(const fs::path& path, StrView key) {
-    auto bytes = fs::file_size(path);
-    if (is_stream(key)) {
-        auto source = platform::open_file_source(path);
-        if (!source) return std::unexpected("cannot open stream: " + path_to_utf8(path));
-        const auto layout = disc::stream_layout(**source);
-        if (layout.has_xa()) bytes = bytes / layout.stride * sector_bytes;
-    }
-    if (bytes > std::numeric_limits<u32>::max())
-        return std::unexpected("disc file exceeds ISO size range: " + path_to_utf8(path));
-    return static_cast<u32>(bytes);
-}
-
-void bind_extracted_sectors(std::vector<DiscFileEntry>& entries, ByteSpan executable) {
-    std::vector<DiscFileEntry*> slots;
-    for (auto& entry : entries) {
-        const StrView path = entry.path;
-        if ((path.starts_with("bin/") && (path.ends_with(".emi") || path.ends_with(".str"))) ||
-            (path.starts_with("logo/") && (path.ends_with(".str") || path.ends_with(".exe")))) {
-            slots.push_back(&entry);
-        }
-    }
-    // ISO names sort in uppercase. Lowercasing would place BMAG_XA before BMAGIC.
-    std::ranges::sort(slots, [](const auto* a, const auto* b) {
-        const auto upper = [](u8 ch) { return std::toupper(ch); };
-        return std::ranges::lexicographical_compare(a->path, b->path, {}, upper, upper);
-    });
-    for (const StrView root : {"system.cnf", "slus_004.22"}) {
-        const auto it = std::ranges::find(entries, root, &DiscFileEntry::path);
-        if (it == entries.end()) return;
-        slots.push_back(&*it);
-    }
-    auto start = disc_sector(executable, 0);
-    if (!start || !*start) return;
-    for (usize i = 0; i < slots.size(); ++i) {
-        const auto end = disc_sector(executable, i + 1);
-        if (!end || *end <= *start || slots[i]->size > (*end - *start) * sector_bytes) return;
-        start = end;
-    }
-    for (usize i = 0; i < slots.size(); ++i) slots[i]->lba = *disc_sector(executable, i);
-}
-
-using Paths = ankerl::unordered_dense::map<Str, fs::path>;
-using Names = ankerl::unordered_dense::map<Str, usize>;
-struct Index {
-    std::vector<DiscFileEntry> entries;
-    Paths local;
-    Names by_path;
-
-    [[nodiscard]] Expected<void, Str> overlay(const disc::Location& location) {
-        for (const auto& item : fs::recursive_directory_iterator(location.folder)) {
-            if (!item.is_regular_file()) continue;
-            const auto relative = item.path().lexically_relative(location.folder);
-            const auto key = key_of(relative);
-            if (key.empty() || !is_disc_file(key)) continue;
-            if (!local.emplace(key, item.path()).second)
-                return std::unexpected("duplicate extracted disc path: " + key);
-            auto size = host_size(item.path(), key);
-            if (!size) return std::unexpected(size.error());
-            const auto [it, inserted] = by_path.emplace(key, entries.size());
-            if (inserted)
-                entries.push_back({key, 0, *size});
-            else
-                entries[it->second].size = *size;
-        }
-        return {};
-    }
-};
-
-Expected<void, Str> bind_executable(Index& index) {
-    const auto exe = index.local.find("slus_004.22");
-    if (exe == index.local.end()) return std::unexpected("missing SLUS_004.22");
-    auto source = platform::open_file_source(exe->second);
-    if (!source) return std::unexpected("cannot open SLUS_004.22");
-    const auto limit = disc_table_offset + (index.entries.size() + 1) * sizeof(u32);
-    std::vector<byte> table(static_cast<usize>(std::min<u64>(limit, (*source)->size())));
-    if (!read_exact(**source, 0, table)) return std::unexpected("cannot read disc sector table");
-    bind_extracted_sectors(index.entries, table);
-    return {};
-}
-
-Expected<Index, Str> index_files(const disc::Location& location) {
-    Index index;
-    if (location.image) {
-        auto files = disc::image_files(*location.image);
-        if (!files) {
-            if (location.tree != disc::Tree::Complete) return std::unexpected(files.error());
-        } else
-            index.entries = std::move(*files);
-    }
-    index.by_path.reserve(index.entries.size());
-    for (usize i = 0; i < index.entries.size(); ++i) {
-        if (!index.by_path.emplace(index.entries[i].path, i).second)
-            return std::unexpected("duplicate image path: " + index.entries[i].path);
-    }
-    if (location.tree != disc::Tree::None) {
-        auto overlay = index.overlay(location);
-        if (!overlay) return std::unexpected(overlay.error());
-        if (location.tree == disc::Tree::Complete) {
-            auto bound = bind_executable(index);
-            if (!bound) return std::unexpected(bound.error());
-        }
-    }
-    return index;
-}
 } // namespace
 
 struct DiscSource::State {
@@ -181,7 +33,8 @@ struct DiscSource::State {
     disc::SectorLayout layout{};
     bool directory = false;
     mutable std::mutex mtx;
-    core::BoundedLRUCache<Str, std::shared_ptr<const std::vector<byte>>> file_lru{128u, usize{16} * 1024 * 1024};
+    core::BoundedLRUCache<Str, std::shared_ptr<const std::vector<byte>>> file_lru{kDefaultCacheEntries,
+                                                                                  kDefaultCacheBytes};
 };
 
 DiscSource::DiscSource() : state_(std::make_shared<State>()) {}
@@ -204,10 +57,10 @@ bool DiscSource::has_host_files() const noexcept {
     return state_ && !state_->index.local.empty();
 }
 u32 DiscSource::sector_size() const noexcept {
-    return state_ ? state_->layout.stride : 0;
+    return state_ ? state_->layout.stride : 0u;
 }
 u32 DiscSource::sector_data_offset() const noexcept {
-    return state_ ? state_->layout.data_offset : 0;
+    return state_ ? state_->layout.data_offset : 0u;
 }
 bool DiscSource::has_raw_xa_sectors() const noexcept {
     return state_ && state_->layout.has_xa();
@@ -216,10 +69,11 @@ bool DiscSource::has_raw_xa_sectors() const noexcept {
 Expected<void, Str> DiscSource::open(StrView source_path) {
     auto location = disc::locate(source_path, "SLUS_004.22");
     if (!location) return std::unexpected(location.error());
-    if (!location->image && location->tree != disc::Tree::Complete)
+    if (!location->image && location->tree != disc::Tree::Complete) {
         return std::unexpected("extracted disc folder requires SYSTEM.CNF and SLUS_004.22");
+    }
     try {
-        auto index = index_files(*location);
+        auto index = disc_src::index_files(*location);
         if (!index) return std::unexpected(index.error());
         const auto& image = location->image;
         if (image && !image->layout.has_xa()) {
@@ -249,9 +103,7 @@ std::vector<DiscFileEntry> DiscSource::list_files(StrView suffix_filter) const {
     const Str lower_suffix = lowercase(suffix_filter);
     std::vector<DiscFileEntry> out;
     for (const auto& e : state_->index.entries) {
-        if (e.path.ends_with(lower_suffix)) {
-            out.push_back(e);
-        }
+        if (e.path.ends_with(lower_suffix)) out.push_back(e);
     }
     return out;
 }
@@ -286,9 +138,9 @@ Expected<std::unique_ptr<byte_source>, Str> DiscSource::open_file(StrView path) 
     if (const auto local = host_path(entry->path)) {
         auto file = platform::open_file_source(*local);
         if (!file) return std::unexpected("cannot open extracted disc file: " + path_to_utf8(*local));
-        if (is_stream(entry->path)) {
+        if (disc_src::is_stream(entry->path)) {
             const auto layout = disc::stream_layout(**file);
-            if (layout.has_xa()) return std::make_unique<SectorFile>(std::move(*file), 0, entry->size, layout);
+            if (layout.has_xa()) return std::make_unique<SectorFile>(std::move(*file), 0u, entry->size, layout);
         }
         return std::move(*file);
     }
@@ -312,10 +164,10 @@ Expected<std::vector<byte>, Str> DiscSource::read_file_prefix(StrView normalized
     if (!file) return std::unexpected(file.error());
     const auto count = static_cast<usize>(std::min<u64>((*file)->size(), max_bytes));
     std::vector<byte> data(count);
-    if (!read_exact(**file, 0, data)) return std::unexpected("short disc file read: " + key);
+    if (!read_exact(**file, 0u, data)) return std::unexpected("short disc file read: " + key);
     if (count == (*file)->size()) {
         const auto limit = cache_stats().max_bytes;
-        if (limit == 0 || count <= limit) {
+        if (limit == 0u || count <= limit) {
             auto shared = std::make_shared<const std::vector<byte>>(data);
             std::scoped_lock lock(state_->mtx);
             (void)state_->file_lru.put(key, std::move(shared), count);
