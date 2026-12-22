@@ -537,7 +537,7 @@ Add an interface at an observed point of substitution. For each boundary, run th
 | Audio and movies     | Timestamped blocks and images, transport events and completion            | Replace one cue and then one decoder. Check skip, resume, loop points, first and last samples and shutdown.                                 |
 | Saves and extensions | Schema-tagged records, dependency IDs and version migrations              | Remove an optional pack, upgrade another, reopen twice and verify stable references or an actionable refusal.                               |
 
-[bgfx](https://github.com/bkaradzic/bgfx) uses Vulkan and shader containers tied to the [tested revisions](../../cmake/bgfx.cmake). Provide sibling bx, bimg, bgfx and bgfx.cmake trees with `cmake --preset linux-bgfx -DBGFX_SOURCE_ROOT=/path/to/trees`. Add the same provider option as for SDL_GPU to exercise both modules. Run `make test PRESET=linux-bgfx`. Offscreen Vulkan readback and X11 window resize passed. Other graphics APIs, physical controllers and display hardware still need verification.
+[bgfx](https://github.com/bkaradzic/bgfx) uses Vulkan and shader containers tied to the tested revisions (`cmake/bgfx.cmake`). Provide sibling bx, bimg, bgfx and bgfx.cmake trees with `cmake --preset linux-bgfx -DBGFX_SOURCE_ROOT=/path/to/trees`. Add the same provider option as for SDL_GPU to exercise both modules. Run `make test PRESET=linux-bgfx`. Offscreen Vulkan readback and X11 window resize passed. Other graphics APIs, physical controllers and display hardware still need verification.
 
 ### Package validation and library selection
 

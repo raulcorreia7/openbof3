@@ -116,17 +116,21 @@ static int test_abi_and_memcard_roundtrip(void) {
     return 0;
 }
 
-static int test_golden_fixtures(const char* dir) {
+static int test_golden_memcard(const char* dir) {
     size_t len = 0;
     uint8_t* blank = read_all(dir, "memcard_blank.mcr", &len);
-    CHECK(blank != NULL && len == OPENBOF_MEMCARD_SIZE);
+    CHECK(blank != NULL);
+    CHECK(len == OPENBOF_MEMCARD_SIZE);
     uint8_t valid = 0;
-    CHECK(openbof_memcard_validate(blank, len, &valid) == OPENBOF_STATUS_OK && valid == 1);
+    CHECK(openbof_memcard_validate(blank, len, &valid) == OPENBOF_STATUS_OK);
+    CHECK(valid == 1);
     free(blank);
 
     uint8_t* one_slot = read_all(dir, "memcard_one_slot.mcr", &len);
-    CHECK(one_slot != NULL && len == OPENBOF_MEMCARD_SIZE);
-    CHECK(openbof_memcard_validate(one_slot, len, &valid) == OPENBOF_STATUS_OK && valid == 1);
+    CHECK(one_slot != NULL);
+    CHECK(len == OPENBOF_MEMCARD_SIZE);
+    CHECK(openbof_memcard_validate(one_slot, len, &valid) == OPENBOF_STATUS_OK);
+    CHECK(valid == 1);
     uint8_t frame1_csum = 0;
     CHECK(openbof_memcard_frame_checksum(one_slot + OPENBOF_MEMCARD_FRAME_SIZE, OPENBOF_MEMCARD_FRAME_SIZE,
                                          &frame1_csum) == OPENBOF_STATUS_OK);
@@ -136,9 +140,14 @@ static int test_golden_fixtures(const char* dir) {
     CHECK(slot_info.occupied == 1);
     CHECK(strcmp(slot_info.filename, "BASLUS-00422TEST") == 0);
     free(one_slot);
+    return 0;
+}
 
+static int test_golden_emi(const char* dir) {
+    size_t len = 0;
     uint8_t* emi = read_all(dir, "synthetic.emi", &len);
-    CHECK(emi != NULL && len == 6144);
+    CHECK(emi != NULL);
+    CHECK(len == 6144);
     openbof_emi_info_t emi_info;
     CHECK(openbof_emi_inspect(emi, len, &emi_info) == OPENBOF_STATUS_OK);
     CHECK(emi_info.version == 0);
@@ -153,9 +162,14 @@ static int test_golden_fixtures(const char* dir) {
     CHECK(e1.size == 256 && e1.ram_ptr == UINT32_C(0x80020000) && e1.file_type == 0);
     CHECK(openbof_emi_entry_info(emi, len, 2, &e0) == OPENBOF_STATUS_OUT_OF_RANGE);
     free(emi);
+    return 0;
+}
 
+static int test_golden_tim(const char* dir) {
+    size_t len = 0;
     uint8_t* tim = read_all(dir, "synthetic.tim", &len);
-    CHECK(tim != NULL && len == 192);
+    CHECK(tim != NULL);
+    CHECK(len == 192);
     openbof_tim_info_t tim_info;
     CHECK(openbof_tim_inspect(tim, len, &tim_info) == OPENBOF_STATUS_OK);
     CHECK(tim_info.mode == OPENBOF_TIM_MODE_INDEXED4);
@@ -165,7 +179,10 @@ static int test_golden_fixtures(const char* dir) {
     CHECK(tim_info.image_width_words == 4 && tim_info.image_height == 16);
     CHECK(tim_info.pixel_width == 16 && tim_info.pixel_height == 16);
     free(tim);
+    return 0;
+}
 
+static int test_golden_vab(const char* dir) {
     size_t vh_len = 0;
     size_t vb_len = 0;
     uint8_t* vh = read_all(dir, "synthetic.vh", &vh_len);
@@ -185,6 +202,19 @@ static int test_golden_fixtures(const char* dir) {
     free(vh);
     free(vb);
     return 0;
+}
+
+static int test_golden_fixtures(const char* dir) {
+    if (test_golden_memcard(dir) != 0) {
+        return 1;
+    }
+    if (test_golden_emi(dir) != 0) {
+        return 1;
+    }
+    if (test_golden_tim(dir) != 0) {
+        return 1;
+    }
+    return test_golden_vab(dir);
 }
 
 int main(void) {

@@ -1,3 +1,5 @@
+include(GNUInstallDirs)
+
 add_library(openbof_ffi SHARED src/ffi.cpp)
 add_library(openbof::ffi ALIAS openbof_ffi)
 
@@ -12,6 +14,7 @@ target_sources(openbof_ffi PUBLIC
 target_link_libraries(openbof_ffi PRIVATE content::retail)
 
 set_target_properties(openbof_ffi PROPERTIES
+	EXPORT_NAME FFI
 	C_VISIBILITY_PRESET hidden
 	CXX_VISIBILITY_PRESET hidden
 	VISIBILITY_INLINES_HIDDEN ON
@@ -26,6 +29,31 @@ target_compile_options(openbof_ffi PRIVATE
 )
 target_link_options(openbof_ffi PRIVATE
 	$<$<AND:$<PLATFORM_ID:Linux>,$<CXX_COMPILER_ID:GNU,Clang>>:-Wl,--exclude-libs,ALL>
+)
+
+set(OPENBOF_FFI_VERSION "1.0.0")
+file(RELATIVE_PATH OPENBOF_FFI_PC_PREFIX_REL "/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "/")
+string(REGEX REPLACE "/+$" "" OPENBOF_FFI_PC_PREFIX_REL "${OPENBOF_FFI_PC_PREFIX_REL}")
+configure_file(
+	"${CMAKE_CURRENT_SOURCE_DIR}/cmake/openbof_ffi.pc.in"
+	"${CMAKE_CURRENT_BINARY_DIR}/openbof_ffi.pc"
+	@ONLY
+)
+
+install(TARGETS openbof_ffi EXPORT OpenBOFFFI
+	FILE_SET HEADERS DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}" COMPONENT FFI
+	LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT FFI
+	ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT FFI
+	RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}" COMPONENT FFI
+)
+install(EXPORT OpenBOFFFI NAMESPACE OpenBOF:: FILE OpenBOFFFITargets.cmake
+	DESTINATION share/cmake/OpenBOFFFI COMPONENT FFI
+)
+install(FILES cmake/OpenBOFFFIConfig.cmake
+	DESTINATION share/cmake/OpenBOFFFI COMPONENT FFI
+)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/openbof_ffi.pc"
+	DESTINATION "${CMAKE_INSTALL_LIBDIR}/pkgconfig" COMPONENT FFI
 )
 
 if(BUILD_TESTING)
