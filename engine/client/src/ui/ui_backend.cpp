@@ -9,6 +9,9 @@ namespace {
 
 inline constexpr u32 kGamepadCancelButton = 1u;
 inline constexpr u32 kNotificationBaseLayer = 200u;
+inline constexpr u32 kDocumentLayerStride = 16u;
+inline constexpr f32 kToastGapPx = 6.0f;
+inline constexpr Vec4 kErrorToastRgba{0.75f, 0.18f, 0.18f, 0.92f};
 
 void EmitNotificationQuads(ArenaUIDrawList& draw_list, const NotificationCenter& center, const UIThemeSpec& theme,
                            f32 viewport_w) noexcept {
@@ -19,13 +22,12 @@ void EmitNotificationQuads(ArenaUIDrawList& draw_list, const NotificationCenter&
     for (const NotificationEntry& entry : center.ActiveEntries()) {
         UIDrawQuad quad{};
         quad.rect = UIRect{viewport_w - toast_w - pad, y, toast_w, toast_h};
-        quad.rgba =
-            entry.severity == NotificationSeverity::Error ? Vec4{0.75f, 0.18f, 0.18f, 0.92f} : theme.surface_rgba;
+        quad.rgba = entry.severity == NotificationSeverity::Error ? kErrorToastRgba : theme.surface_rgba;
         quad.layer = kNotificationBaseLayer;
         if (!draw_list.PushQuad(quad)) {
             break;
         }
-        y += toast_h + (6.0f * theme.scale);
+        y += toast_h + (kToastGapPx * theme.scale);
     }
 }
 
@@ -139,7 +141,7 @@ usize NativeOverlayBackend::Render(const UIRenderTarget& target) {
             entry.dirty = false;
         }
         (void)EmitUiTreeQuads(*target.draw_list, entry.cached_tree, m_textures, m_md_cache, layer);
-        layer += 16u;
+        layer += kDocumentLayerStride;
     }
     EmitNotificationQuads(*target.draw_list, m_notifications, m_theme, target.viewport_w);
     return target.draw_list->Count() - before;

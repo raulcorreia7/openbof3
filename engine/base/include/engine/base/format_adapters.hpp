@@ -127,12 +127,18 @@ enum class MarkdownFlavor : u8 {
 };
 
 struct MarkdownOptions {
+    static constexpr usize kDefaultMaxInputBytes = usize{4} * kBytesPerMiB;
+    static constexpr usize kDefaultMaxOutputBytes = usize{16} * kBytesPerMiB;
+    static constexpr usize kDefaultMaxBlocks = 65536u;
+    static constexpr usize kDefaultMaxSpans = 65536u;
+    static constexpr usize kDefaultMaxNesting = 64u;
+
     MarkdownFlavor flavor = MarkdownFlavor::CommonMark;
-    usize max_input_bytes = usize{4} * 1024 * 1024;
-    usize max_output_bytes = usize{16} * 1024 * 1024;
-    usize max_blocks = 65536;
-    usize max_spans = 65536;
-    usize max_nesting = 64;
+    usize max_input_bytes = kDefaultMaxInputBytes;
+    usize max_output_bytes = kDefaultMaxOutputBytes;
+    usize max_blocks = kDefaultMaxBlocks;
+    usize max_spans = kDefaultMaxSpans;
+    usize max_nesting = kDefaultMaxNesting;
 };
 
 struct MarkdownHeading {
@@ -230,7 +236,11 @@ struct AsyncTextureCacheStats {
 
 class AsyncTextureDecoder {
 public:
-    explicit AsyncTextureDecoder(JobSystem& jobs, usize max_entries = 256u, usize max_bytes = usize{16} * 1024 * 1024);
+    static constexpr usize kDefaultMaxEntries = 256u;
+    static constexpr usize kDefaultMaxBytes = usize{16} * kBytesPerMiB;
+
+    explicit AsyncTextureDecoder(JobSystem& jobs, usize max_entries = kDefaultMaxEntries,
+                                 usize max_bytes = kDefaultMaxBytes);
     ~AsyncTextureDecoder();
 
     AsyncTextureDecoder(const AsyncTextureDecoder&) = delete;

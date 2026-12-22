@@ -95,16 +95,19 @@ template <std::floating_point T> [[nodiscard]] constexpr T Remap(T v, T in_lo, T
 }
 
 template <std::floating_point T> [[nodiscard]] constexpr T Smoothstep(T edge0, T edge1, T x) noexcept {
+    constexpr T kHermiteCubicCoeff = T(3);
     const T t = Saturate(InverseLerp(edge0, edge1, x));
-    return t * t * (T(3) - T(2) * t);
+    return t * t * (kHermiteCubicCoeff - T(2) * t);
 }
 
 template <std::floating_point T> [[nodiscard]] constexpr T DegToRad(T deg) noexcept {
-    return deg * (std::numbers::pi_v<T> / T(180));
+    constexpr T kDegreesPerHalfTurn = T(180);
+    return deg * (std::numbers::pi_v<T> / kDegreesPerHalfTurn);
 }
 
 template <std::floating_point T> [[nodiscard]] constexpr T RadToDeg(T rad) noexcept {
-    return rad * (T(180) / std::numbers::pi_v<T>);
+    constexpr T kDegreesPerHalfTurn = T(180);
+    return rad * (kDegreesPerHalfTurn / std::numbers::pi_v<T>);
 }
 
 // Wraps an angle in radians into [-pi, pi].

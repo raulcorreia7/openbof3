@@ -78,9 +78,10 @@ public:
 
 private:
     static constexpr usize kMask = Capacity - 1u;
+    static constexpr usize kCacheLineBytes = 64u;
 
-    alignas(64) std::atomic<usize> m_write{0};
-    alignas(64) std::atomic<usize> m_read{0};
+    alignas(kCacheLineBytes) std::atomic<usize> m_write{0};
+    alignas(kCacheLineBytes) std::atomic<usize> m_read{0};
     std::array<T, Capacity> m_buf{};
 };
 

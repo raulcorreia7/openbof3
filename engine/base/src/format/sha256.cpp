@@ -43,13 +43,16 @@ struct WuffsFreeDeleter {
 using WuffsSHA256Ptr = std::unique_ptr<wuffs_sha256__hasher, WuffsFreeDeleter>;
 
 [[nodiscard]] SHA256Digest Bitvec256ToDigest(const wuffs_base__bitvec256& bits) noexcept {
+    constexpr usize kWordCount = 4u;
+    constexpr usize kBytesPerWord = sizeof(u64);
+    constexpr u32 kByteMask = 0xFFu;
     SHA256Digest digest{};
     // Wuffs stores the MSB word in elements_u64[3] and the LSB word in elements_u64[0].
-    for (usize word_index = 0u; word_index < 4u; ++word_index) {
-        const u64 word = bits.elements_u64[3u - word_index];
-        for (usize byte_index = 0u; byte_index < 8u; ++byte_index) {
-            const u32 shift = static_cast<u32>((7u - byte_index) * 8u);
-            digest[(word_index * 8u) + byte_index] = static_cast<u8>((word >> shift) & 0xFFu);
+    for (usize word_index = 0u; word_index < kWordCount; ++word_index) {
+        const u64 word = bits.elements_u64[(kWordCount - 1u) - word_index];
+        for (usize byte_index = 0u; byte_index < kBytesPerWord; ++byte_index) {
+            const u32 shift = static_cast<u32>((kBytesPerWord - 1u - byte_index) * kBitsPerByte);
+            digest[(word_index * kBytesPerWord) + byte_index] = static_cast<u8>((word >> shift) & kByteMask);
         }
     }
     return digest;
@@ -136,10 +139,12 @@ Str FormatSha256Hex(const SHA256Digest& digest) {
     };
     Str out;
     out.resize(kSha256DigestSize * 2u);
+    constexpr u32 kNibbleShiftBits = 4u;
+    constexpr u32 kNibbleMask = 0x0Fu;
     for (usize i = 0u; i < kSha256DigestSize; ++i) {
         const u8 b = digest[i];
-        out[i * 2u] = kHexDigits[(b >> 4u) & 0x0Fu];
-        out[(i * 2u) + 1u] = kHexDigits[b & 0x0Fu];
+        out[i * 2u] = kHexDigits[(b >> kNibbleShiftBits) & kNibbleMask];
+        out[(i * 2u) + 1u] = kHexDigits[b & kNibbleMask];
     }
     return out;
 }

@@ -140,10 +140,12 @@ StrView ExpectedGltfImageMime(StrID format, ByteSpan bytes) noexcept {
 
 bool ValidGltfImageSignature(StrID format, StrView mime, ByteSpan bytes) noexcept {
     constexpr usize kWebpHeaderSize = 12u;
+    constexpr usize kWebpTagLen = 4u;
+    constexpr usize kWebpFormatTagOffset = 8u;
     constexpr std::array<byte, 2> kJpegSoi{byte{0xFF}, byte{0xD8}};
     if (format == kFormatWebp) {
-        return bytes.size() >= kWebpHeaderSize && std::memcmp(bytes.data(), "RIFF", 4u) == 0 &&
-               std::memcmp(bytes.data() + 8u, "WEBP", 4u) == 0;
+        return bytes.size() >= kWebpHeaderSize && std::memcmp(bytes.data(), "RIFF", kWebpTagLen) == 0 &&
+               std::memcmp(bytes.data() + kWebpFormatTagOffset, "WEBP", kWebpTagLen) == 0;
     }
     if (mime == "image/jpeg") {
         return bytes.size() >= kJpegSoi.size() && bytes[0] == kJpegSoi[0] && bytes[1] == kJpegSoi[1];

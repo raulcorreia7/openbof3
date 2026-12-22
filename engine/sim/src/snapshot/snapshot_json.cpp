@@ -9,14 +9,18 @@ namespace sim {
 
 namespace {
 
+constexpr u32 kBitsPerHexNibble = 4u;
+constexpr u8 kLowNibbleMask = 0x0Fu;
+constexpr i32 kHexAlphaOffset = 10;
+
 [[nodiscard]] Str BytesToHex(ByteSpan bytes) {
     static constexpr char kHex[] = "0123456789abcdef";
     Str out;
     out.reserve(bytes.size() * 2);
     for (const byte b : bytes) {
         const u8 v = static_cast<u8>(b);
-        out.push_back(kHex[v >> 4u]);
-        out.push_back(kHex[v & 0x0Fu]);
+        out.push_back(kHex[v >> kBitsPerHexNibble]);
+        out.push_back(kHex[v & kLowNibbleMask]);
     }
     return out;
 }
@@ -26,15 +30,15 @@ namespace {
     out.resize(hex.size() / 2);
     auto nibble = [](char c) -> i32 {
         if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
-        if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
+        if (c >= 'a' && c <= 'f') return kHexAlphaOffset + (c - 'a');
+        if (c >= 'A' && c <= 'F') return kHexAlphaOffset + (c - 'A');
         return -1;
     };
     for (usize i = 0; i < out.size(); ++i) {
         const i32 hi = nibble(hex[i * 2]);
         const i32 lo = nibble(hex[i * 2 + 1]);
         if (hi < 0 || lo < 0) return false;
-        out[i] = static_cast<byte>((static_cast<u32>(hi) << 4u) | static_cast<u32>(lo));
+        out[i] = static_cast<byte>((static_cast<u32>(hi) << kBitsPerHexNibble) | static_cast<u32>(lo));
     }
     return true;
 }

@@ -85,6 +85,9 @@ struct CameraState {
                                             f32 alpha) noexcept;
 
 inline constexpr f32 kBaseAspectRatio = 16.0f / 9.0f;
+inline constexpr f32 kDefaultGuardBandMargin = 0.1f;
+inline constexpr f32 kDefaultCullNearZ = 0.05f;
+inline constexpr f32 kDefaultCullFarZ = 1000.0f;
 
 // Hor+ projection parameters for any positive finite viewport aspect ratio.
 // Guard-band margins are fractional extensions applied to frustum half-slopes,
@@ -93,20 +96,20 @@ struct ViewportProjection {
     f32 aspect_ratio = kBaseAspectRatio;
     f32 vertical_fov_rad = 1.0f;
     f32 horizontal_fov_rad = 1.0f;
-    f32 guard_band_margin_x = 0.1f;
-    f32 guard_band_margin_y = 0.1f;
+    f32 guard_band_margin_x = kDefaultGuardBandMargin;
+    f32 guard_band_margin_y = kDefaultGuardBandMargin;
 };
 
 // Computes a Hor+ projection keeping vertical FOV constant across all positive finite
 // aspects (portrait, square, standard, wide, ultrawide, and arbitrary resize).
 // Zero or non-finite dimensions fall back to kBaseAspectRatio.
 [[nodiscard]] ViewportProjection ComputeViewportProjection(u32 viewport_w, u32 viewport_h, f32 base_vertical_fov_rad,
-                                                           f32 guard_band = 0.1f) noexcept;
+                                                           f32 guard_band = kDefaultGuardBandMargin) noexcept;
 
 // Tests a sphere in right-handed view space (-Z forward) against the frustum expanded
 // by guard_band_margin_x and guard_band_margin_y.
-[[nodiscard]] bool IsSphereVisible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius, f32 near_z = 0.05f,
-                                   f32 far_z = 1000.0f) noexcept;
+[[nodiscard]] bool IsSphereVisible(const ViewportProjection& proj, Vec3 view_space_pos, f32 radius,
+                                   f32 near_z = kDefaultCullNearZ, f32 far_z = kDefaultCullFarZ) noexcept;
 
 // Decoupled fixed-timestep simulation accumulator with normalized presentation alpha in [0, 1].
 struct StepResult {

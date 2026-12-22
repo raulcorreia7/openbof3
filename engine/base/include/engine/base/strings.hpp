@@ -80,7 +80,7 @@ struct StrID {
     constexpr auto operator<=>(const StrID&) const noexcept = default;
 };
 
-static_assert(sizeof(StrID) == 8 && std::is_trivially_copyable_v<StrID>);
+static_assert(sizeof(StrID) == kExpected64BitBytes && std::is_trivially_copyable_v<StrID>);
 
 inline namespace literals {
 [[nodiscard]] constexpr StrID operator""_id(cstr text, usize len) noexcept {
@@ -144,12 +144,14 @@ struct TextID {
     constexpr auto operator<=>(const TextID&) const noexcept = default;
 };
 
-static_assert(sizeof(TextID) == 8 && std::is_trivially_copyable_v<TextID>);
+static_assert(sizeof(TextID) == kExpected64BitBytes && std::is_trivially_copyable_v<TextID>);
 
 // Concrete thread-safe string interner backed by a contiguous VirtualArena (zero-vtable concrete type).
 class StringInterner {
 public:
-    explicit StringInterner(usize reserve_bytes = usize{64} * 1024 * 1024);
+    static constexpr usize kDefaultReserveBytes = usize{64} * kBytesPerMiB;
+
+    explicit StringInterner(usize reserve_bytes = kDefaultReserveBytes);
     ~StringInterner();
 
     StringInterner(const StringInterner&) = delete;

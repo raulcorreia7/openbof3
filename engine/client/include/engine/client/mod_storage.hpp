@@ -31,8 +31,10 @@ enum class ModProfileError : u8 {
     Unsynced,
 };
 
+inline constexpr u64 kDefaultMaxModProfileBytes = 64u * 1024u * 1024u;
+
 struct ModProfileLimits {
-    u64 max_file_bytes = 64u * 1024u * 1024u;
+    u64 max_file_bytes = kDefaultMaxModProfileBytes;
 };
 
 // Owns the writable directory containing one profile file. The profile path is trusted: its parent

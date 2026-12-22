@@ -13,8 +13,19 @@ namespace core {
 
 namespace {
 
+constexpr usize kMaxBundleIdLength = 128u;
+constexpr usize kMaxZipNameLength = 0xFFFFu;
+constexpr usize kMaxZipEntryBytes = 0xFFFFFFFFu;
+constexpr u32 kZipLocalHeaderSig = 0x04034B50u;
+constexpr u32 kZipCentralHeaderSig = 0x02014B50u;
+constexpr u32 kZipEocdSig = 0x06054B50u;
+constexpr u16 kZipVersionPkware20 = 20u;
+constexpr u16 kZipFlagUtf8Filename = 0x0800u;
+constexpr u16 kZipDosEpochDate = 0x0021u; // 1980-01-01
+constexpr usize kFixedZipEntryCount = 3u;
+
 [[nodiscard]] bool IsValidBundleId(StrView id) noexcept {
-    if (id.empty() || id.size() > 128u || id == "." || id == ".." || id.contains("..")) return false;
+    if (id.empty() || id.size() > kMaxBundleIdLength || id == "." || id == ".." || id.contains("..")) return false;
     return std::ranges::all_of(id, [](char c) noexcept {
         return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' ||
                c == '-';
@@ -43,19 +54,19 @@ struct ZipEntrySpec {
     std::vector<u8> out;
     std::vector<u8> central;
     for (const auto& entry : entries) {
-        if (entry.name.size() > 0xFFFFu || entry.content.size() > 0xFFFFFFFFu) return false;
+        if (entry.name.size() > kMaxZipNameLength || entry.content.size() > kMaxZipEntryBytes) return false;
         const u32 local_offset = static_cast<u32>(out.size());
         const u32 crc = core::Crc32Str(entry.content);
         const u32 sz = static_cast<u32>(entry.content.size());
         const u16 name_len = static_cast<u16>(entry.name.size());
 
         // Local file header (PK\x03\x04)
-        core::AppendLe<u32>(out, 0x04034B50u);
-        core::AppendLe<u16>(out, 20u);     // version needed
-        core::AppendLe<u16>(out, 0x0800u); // UTF-8 filename flag
-        core::AppendLe<u16>(out, 0u);      // compression: store
-        core::AppendLe<u16>(out, 0u);      // mod time
-        core::AppendLe<u16>(out, 0x0021u); // mod date (1980-01-01)
+        core::AppendLe<u32>(out, kZipLocalHeaderSig);
+        core::AppendLe<u16>(out, kZipVersionPkware20);
+        core::AppendLe<u16>(out, kZipFlagUtf8Filename);
+        core::AppendLe<u16>(out, 0u); // compression: store
+        core::AppendLe<u16>(out, 0u); // mod time
+        core::AppendLe<u16>(out, kZipDosEpochDate);
         core::AppendLe<u32>(out, crc);
         core::AppendLe<u32>(out, sz);
         core::AppendLe<u32>(out, sz);
@@ -65,13 +76,13 @@ struct ZipEntrySpec {
         out.insert(out.end(), entry.content.begin(), entry.content.end());
 
         // Central directory header (PK\x01\x02)
-        core::AppendLe<u32>(central, 0x02014B50u);
-        core::AppendLe<u16>(central, 20u); // version made by
-        core::AppendLe<u16>(central, 20u); // version needed
-        core::AppendLe<u16>(central, 0x0800u);
+        core::AppendLe<u32>(central, kZipCentralHeaderSig);
+        core::AppendLe<u16>(central, kZipVersionPkware20);
+        core::AppendLe<u16>(central, kZipVersionPkware20);
+        core::AppendLe<u16>(central, kZipFlagUtf8Filename);
         core::AppendLe<u16>(central, 0u);
         core::AppendLe<u16>(central, 0u);
-        core::AppendLe<u16>(central, 0x0021u);
+        core::AppendLe<u16>(central, kZipDosEpochDate);
         core::AppendLe<u32>(central, crc);
         core::AppendLe<u32>(central, sz);
         core::AppendLe<u32>(central, sz);
@@ -90,7 +101,7 @@ struct ZipEntrySpec {
     out.insert(out.end(), central.begin(), central.end());
 
     // End of central directory record (PK\x05\x06)
-    core::AppendLe<u32>(out, 0x06054B50u);
+    core::AppendLe<u32>(out, kZipEocdSig);
     core::AppendLe<u16>(out, 0u);
     core::AppendLe<u16>(out, 0u);
     core::AppendLe<u16>(out, static_cast<u16>(entries.size()));
@@ -197,7 +208,7 @@ Expected<CrashBundleResult, Str> CreateCrashBundle(StrView crash_dir, const Cras
     const fs::path md_path = dir / (bundle_id + ".ISSUE.md");
 
     std::vector<ZipEntrySpec> zip_entries;
-    zip_entries.reserve(3u + safe_attachments.size());
+    zip_entries.reserve(kFixedZipEntryCount + safe_attachments.size());
     zip_entries.push_back({"ISSUE.md", issue_md});
     zip_entries.push_back({"crash_meta.toml", meta_toml});
     zip_entries.push_back({"sanitized.log", clean_log});

@@ -103,7 +103,8 @@ int RulesAdd(lua_State* state) {
     const auto name = CheckedName(state, 2);
     const auto stage = CheckedStage(state);
     const auto priority = luau_callbacks_detail::CheckedPriority(state, 4);
-    luaL_checktype(state, 5, LUA_TFUNCTION);
+    constexpr int kRuleCallbackArgIndex = 5;
+    luaL_checktype(state, kRuleCallbackArgIndex, LUA_TFUNCTION);
     const StrID pipe_id{pipeline};
     const StrID id{name};
     const StrID owner{host.current_mod_id};

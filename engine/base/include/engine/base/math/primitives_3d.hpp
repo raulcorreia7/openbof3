@@ -50,7 +50,8 @@ struct Quad3D {
         const auto idx = QuadTriangleIndices(order);
         return {{
             Triangle3D{vertices[idx[0]], vertices[idx[1]], vertices[idx[2]]},
-            Triangle3D{vertices[idx[3]], vertices[idx[4]], vertices[idx[5]]},
+            Triangle3D{vertices[idx[kQuadSecondTriOffset + 0u]], vertices[idx[kQuadSecondTriOffset + 1u]],
+                       vertices[idx[kQuadSecondTriOffset + 2u]]},
         }};
     }
 };

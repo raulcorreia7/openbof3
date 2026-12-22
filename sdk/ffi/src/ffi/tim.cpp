@@ -12,40 +12,58 @@ using openbof::ffi_detail::Guard;
 
 namespace {
 
+constexpr u32 kTimClutFlag = 8U;
+constexpr u32 kIndexed4Bits = 4U;
+constexpr u32 kIndexed8Bits = 8U;
+constexpr u32 kIndexed4PixelsPerWord = 4U;
+constexpr u32 kDirect24BytesPerPixel = 3U;
+constexpr usize kRgbaBytesPerPixel = 4U;
+constexpr usize kAlphaChannelIndex = 3U;
+constexpr u16 kRgb5Mask = 0x1FU;
+constexpr u32 kRgb5GreenShift = 5U;
+constexpr u32 kRgb5BlueShift = 10U;
+constexpr u32 kRgb5ExpandLeftShift = 3U;
+constexpr u16 kPsxSemiTransparentBit = 0x8000U;
+constexpr u8 kAlphaTransparent = 0x00U;
+constexpr u8 kAlphaSemiTransparent = 0x80U;
+constexpr u8 kAlphaOpaque = 0xFFU;
+constexpr u16 kLowByteMask = 0xFFU;
+constexpr u32 kHighByteShift = 8U;
+
 u32 TimPixelWidth(bof3::retail::TimMode mode, u16 width_words) noexcept {
     switch (mode) {
     case bof3::retail::TimMode::Indexed4:
-        return static_cast<u32>(width_words) * 4U;
+        return static_cast<u32>(width_words) * kIndexed4PixelsPerWord;
     case bof3::retail::TimMode::Indexed8:
         return static_cast<u32>(width_words) * 2U;
     case bof3::retail::TimMode::Direct15:
         return static_cast<u32>(width_words);
     case bof3::retail::TimMode::Direct24:
-        return (static_cast<u32>(width_words) * 2U) / 3U;
+        return (static_cast<u32>(width_words) * 2U) / kDirect24BytesPerPixel;
     }
     return 0U;
 }
 
 u8 Expand5To8(u16 ch5) noexcept {
-    return static_cast<u8>((ch5 << 3U) | (ch5 >> 2U));
+    return static_cast<u8>((ch5 << kRgb5ExpandLeftShift) | (ch5 >> 2U));
 }
 
 void WritePsxWordRgba(u16 word, u8* dst) noexcept {
-    dst[0] = Expand5To8(word & 0x1FU);
-    dst[1] = Expand5To8((word >> 5U) & 0x1FU);
-    dst[2] = Expand5To8((word >> 10U) & 0x1FU);
+    dst[0] = Expand5To8(word & kRgb5Mask);
+    dst[1] = Expand5To8((word >> kRgb5GreenShift) & kRgb5Mask);
+    dst[2] = Expand5To8((word >> kRgb5BlueShift) & kRgb5Mask);
     if (word == 0U) {
-        dst[3] = u8{0x00};
-    } else if ((word & 0x8000U) != 0U) {
-        dst[3] = u8{0x80};
+        dst[kAlphaChannelIndex] = kAlphaTransparent;
+    } else if ((word & kPsxSemiTransparentBit) != 0U) {
+        dst[kAlphaChannelIndex] = kAlphaSemiTransparent;
     } else {
-        dst[3] = u8{0xFF};
+        dst[kAlphaChannelIndex] = kAlphaOpaque;
     }
 }
 
 u8 WordByte(const std::vector<u16>& words, usize byte_index) noexcept {
     const u16 word = words[byte_index / 2U];
-    return static_cast<u8>((byte_index % 2U == 0U) ? (word & 0xFFU) : (word >> 8U));
+    return static_cast<u8>((byte_index % 2U == 0U) ? (word & kLowByteMask) : (word >> kHighByteShift));
 }
 
 bool TimIsIndexed(bof3::retail::TimMode mode) noexcept {
@@ -65,7 +83,7 @@ openbof_status_t DecodeTimIndexed(const bof3::retail::TimImage& tim, u32 clut_ro
                 return OPENBOF_STATUS_INVALID_FORMAT;
             }
             WritePsxWordRgba(clut.words[row_base + idx], out_rgba + dst_offset);
-            dst_offset += 4U;
+            dst_offset += kRgbaBytesPerPixel;
         }
     }
     return OPENBOF_STATUS_OK;
@@ -75,18 +93,18 @@ void DecodeTimDirect15(const bof3::retail::WordGrid& image, u8* out_rgba) noexce
     usize dst_offset = 0U;
     for (const u16 word : image.words) {
         WritePsxWordRgba(word, out_rgba + dst_offset);
-        dst_offset += 4U;
+        dst_offset += kRgbaBytesPerPixel;
     }
 }
 
 void DecodeTimDirect24(const bof3::retail::WordGrid& image, usize pixel_count, u8* out_rgba) noexcept {
     for (usize i = 0U; i < pixel_count; ++i) {
-        const usize src = i * 3U;
-        u8* dst = out_rgba + i * 4U;
+        const usize src = i * kDirect24BytesPerPixel;
+        u8* dst = out_rgba + i * kRgbaBytesPerPixel;
         dst[0] = WordByte(image.words, src);
         dst[1] = WordByte(image.words, src + 1U);
         dst[2] = WordByte(image.words, src + 2U);
-        dst[3] = 0xFFU;
+        dst[kAlphaChannelIndex] = kAlphaOpaque;
     }
 }
 
@@ -94,9 +112,9 @@ openbof_status_t DecodeTimPixels(const bof3::retail::TimImage& tim, u32 clut_row
                                  u8* out_rgba) noexcept {
     switch (tim.mode) {
     case bof3::retail::TimMode::Indexed4:
-        return DecodeTimIndexed(tim, clut_row, 4U, out_rgba);
+        return DecodeTimIndexed(tim, clut_row, kIndexed4Bits, out_rgba);
     case bof3::retail::TimMode::Indexed8:
-        return DecodeTimIndexed(tim, clut_row, 8U, out_rgba);
+        return DecodeTimIndexed(tim, clut_row, kIndexed8Bits, out_rgba);
     case bof3::retail::TimMode::Direct15:
         DecodeTimDirect15(tim.image, out_rgba);
         return OPENBOF_STATUS_OK;
@@ -109,7 +127,8 @@ openbof_status_t DecodeTimPixels(const bof3::retail::TimImage& tim, u32 clut_row
 
 bool TimDimensionsValid(const bof3::retail::TimImage& tim, u32& out_width, u32& out_height,
                         usize& out_pixels) noexcept {
-    if (tim.mode == bof3::retail::TimMode::Direct24 && (static_cast<u32>(tim.image.width) * 2U) % 3U != 0U) {
+    if (tim.mode == bof3::retail::TimMode::Direct24 &&
+        (static_cast<u32>(tim.image.width) * 2U) % kDirect24BytesPerPixel != 0U) {
         return false;
     }
     const u32 width = TimPixelWidth(tim.mode, tim.image.width);
@@ -117,7 +136,8 @@ bool TimDimensionsValid(const bof3::retail::TimImage& tim, u32& out_width, u32& 
     if (width == 0U || height == 0U) {
         return false;
     }
-    if (static_cast<usize>(width) > (std::numeric_limits<usize>::max() / 4U) / static_cast<usize>(height)) {
+    if (static_cast<usize>(width) >
+        (std::numeric_limits<usize>::max() / kRgbaBytesPerPixel) / static_cast<usize>(height)) {
         return false;
     }
     out_width = width;
@@ -138,7 +158,7 @@ openbof_status_t openbof_tim_inspect(const u8* bytes, usize len, openbof_tim_inf
         const auto tim = bof3::retail::DecodeTim(AsConstBytes(bytes, len));
         std::memset(out_info, 0, sizeof(*out_info));
         out_info->mode = static_cast<u32>(tim.mode);
-        out_info->flags = tim.reserved_flags | (tim.clut ? 8U : 0U) | static_cast<u32>(tim.mode);
+        out_info->flags = tim.reserved_flags | (tim.clut ? kTimClutFlag : 0U) | static_cast<u32>(tim.mode);
         if (tim.clut) {
             out_info->has_clut = 1U;
             out_info->clut_x = tim.clut->x;
@@ -177,7 +197,7 @@ openbof_status_t openbof_tim_decode_rgba8(const u8* bytes, usize len, u32 clut_r
         if (out_rgba == nullptr) {
             return OPENBOF_STATUS_OK;
         }
-        if (rgba_cap < pixel_count * 4U) {
+        if (rgba_cap < pixel_count * kRgbaBytesPerPixel) {
             return OPENBOF_STATUS_BUFFER_TOO_SMALL;
         }
         return DecodeTimPixels(tim, clut_row, pixel_count, out_rgba);

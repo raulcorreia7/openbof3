@@ -127,7 +127,7 @@ bool EnterContentBlock(ParseState& st, MD_BLOCKTYPE type, void* detail_ptr) {
     case MD_BLOCK_H: {
         const auto* h = static_cast<const MD_BLOCK_H_DETAIL*>(detail_ptr);
         blk.kind = MarkdownBlockKind::Heading;
-        blk.heading_level = h != nullptr ? static_cast<u8>(std::clamp(h->level, 1u, 6u)) : 1u;
+        blk.heading_level = h ? static_cast<u8>(std::clamp(h->level, 1u, unsigned{kMarkdownHeadingLevelCount})) : 1u;
         return st.PushBlock(std::move(blk));
     }
     case MD_BLOCK_P: {

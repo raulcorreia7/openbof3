@@ -42,17 +42,21 @@ struct WorldSnapshotBinary {
 
 [[nodiscard]] bool CloneWorld(const SimWorld& src, SimWorld& dst);
 
+inline constexpr i32 kDefaultSnapshotZstdLevel = 3;
+
 // Zstd-compressed binary snapshot ("SNPZ" envelope; load_world_compressed transparently
 // accepts both compressed "SNPZ" and legacy uncompressed "SNAP" payloads).
 [[nodiscard]] WorldSnapshotBinary SaveWorldCompressed(const entt::registry& registry,
                                                       const DynamicPodStorage* dyn = nullptr,
-                                                      const ModSaveStore* mod_saves = nullptr, i32 zstd_level = 3);
+                                                      const ModSaveStore* mod_saves = nullptr,
+                                                      i32 zstd_level = kDefaultSnapshotZstdLevel);
 
 [[nodiscard]] bool LoadWorldCompressed(entt::registry& registry, ByteSpan data, DynamicPodStorage* dyn = nullptr,
                                        ModSaveStore* mod_saves = nullptr);
 
 // Compresses a raw binary snapshot payload into a "SNPZ" envelope (or decompresses it).
-[[nodiscard]] WorldSnapshotBinary CompressSnapshotBytes(ByteSpan raw_snapshot, i32 zstd_level = 3);
+[[nodiscard]] WorldSnapshotBinary CompressSnapshotBytes(ByteSpan raw_snapshot,
+                                                        i32 zstd_level = kDefaultSnapshotZstdLevel);
 [[nodiscard]] Opt<std::vector<byte>> DecompressSnapshotBytes(ByteSpan data);
 
 struct AsyncSaveStats {
@@ -75,7 +79,7 @@ public:
     AsyncSnapshotSaver& operator=(const AsyncSnapshotSaver&) = delete;
 
     void Submit(WorldSnapshotBinary raw_snapshot, CompletionCallback on_done, bool async_enabled = true,
-                i32 zstd_level = 3);
+                i32 zstd_level = kDefaultSnapshotZstdLevel);
     void WaitAll();
     [[nodiscard]] u64 PendingCount() const;
     [[nodiscard]] AsyncSaveStats Stats() const;

@@ -38,8 +38,13 @@ struct PostFxChain {
     std::vector<PostFxPassDesc> passes;
 };
 
+inline constexpr f32 kDefaultPostfxSharpness = 0.25f;
+inline constexpr f64 kDefaultPacingSimHz = 60.0;
+inline constexpr f64 kDefaultPacingPresentHz = 120.0;
+inline constexpr u32 kDefaultMaxSimCatchup = 6u;
+
 [[nodiscard]] StrView PostfxPresetName(PostFxPresetId id) noexcept;
-[[nodiscard]] PostFxChain BuildPostfxPreset(PostFxPresetId id, f32 sharpness = 0.25f);
+[[nodiscard]] PostFxChain BuildPostfxPreset(PostFxPresetId id, f32 sharpness = kDefaultPostfxSharpness);
 
 enum class PresentRateMode : u8 {
     MatchDisplay = 0,
@@ -48,10 +53,10 @@ enum class PresentRateMode : u8 {
 };
 
 struct RenderPacingConfig {
-    f64 sim_hz = 60.0;
-    f64 present_hz = 120.0;
+    f64 sim_hz = kDefaultPacingSimHz;
+    f64 present_hz = kDefaultPacingPresentHz;
     PresentRateMode mode = PresentRateMode::FixedCap;
-    u32 max_sim_catchup = 6u;
+    u32 max_sim_catchup = kDefaultMaxSimCatchup;
 };
 
 struct RenderPacingStep {
@@ -77,8 +82,8 @@ public:
 
 private:
     RenderPacingConfig m_config{};
-    f64 m_sim_dt = 1.0 / 60.0;
-    f64 m_present_dt_target = 1.0 / 120.0;
+    f64 m_sim_dt = 1.0 / kDefaultPacingSimHz;
+    f64 m_present_dt_target = 1.0 / kDefaultPacingPresentHz;
     f64 m_sim_accum = 0.0;
     f64 m_present_accum = 0.0;
 };

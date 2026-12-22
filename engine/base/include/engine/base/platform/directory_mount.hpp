@@ -11,8 +11,11 @@
 namespace platform {
 
 struct DirectoryLimits {
-    core::usize max_files = 65536;
-    core::usize max_depth = 32;
+    static constexpr core::usize kDefaultMaxFiles = 65536u;
+    static constexpr core::usize kDefaultMaxDepth = 32u;
+
+    core::usize max_files = kDefaultMaxFiles;
+    core::usize max_depth = kDefaultMaxDepth;
 };
 
 // Read-only mount of a host directory tree. The caller trusts root itself. The tree's names are

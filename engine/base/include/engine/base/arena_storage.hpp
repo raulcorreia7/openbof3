@@ -62,11 +62,14 @@ private:
     alignas(Align) std::array<byte, N> m_buffer;
 };
 
+inline constexpr usize kDefaultVirtualCommitGranularity = usize{64} * kBytesPerKiB;
+inline constexpr usize kDefaultAreaReserveBytes = usize{64} * kBytesPerMiB;
+
 // Platform-backed growable virtual-memory arena configuration.
 // Reserves a large contiguous VA range and commits pages on demand with zero pointer relocation.
 struct VirtualArenaConfig {
     usize reserve_bytes = kDefaultVirtualReserve;
-    usize commit_granularity = usize{64} * 1024;
+    usize commit_granularity = kDefaultVirtualCommitGranularity;
     cstr debug_name = "arena";
     MemTag tag = MemTag::General;
 };
@@ -103,7 +106,7 @@ private:
     byte* m_base = nullptr;
     usize m_reserved = 0;
     usize m_committed = 0;
-    usize m_commit_granularity = usize{64} * 1024;
+    usize m_commit_granularity = kDefaultVirtualCommitGranularity;
     cstr m_debug_name = "arena";
     MemTag m_tag = MemTag::General;
 };
@@ -113,12 +116,14 @@ class AreaStorage : public VirtualStorage {
 public:
     static constexpr bool kDefaultDecommit = true;
 
-    explicit AreaStorage(VirtualArenaConfig config = VirtualArenaConfig{usize{64} * 1024 * 1024, usize{64} * 1024,
-                                                                        "area", MemTag::Area}) noexcept
+    explicit AreaStorage(VirtualArenaConfig config = VirtualArenaConfig{kDefaultAreaReserveBytes,
+                                                                        kDefaultVirtualCommitGranularity, "area",
+                                                                        MemTag::Area}) noexcept
         : VirtualStorage(config) {}
 };
 
-static_assert(IArenaStorage<BorrowedStorage> && IArenaStorage<InlineStorage<64>> && IArenaStorage<VirtualStorage> &&
-              IArenaStorage<AreaStorage> && !std::is_polymorphic_v<AreaStorage>);
+inline constexpr usize kStorageConceptInlineBytes = 64u;
+static_assert(IArenaStorage<BorrowedStorage> && IArenaStorage<InlineStorage<kStorageConceptInlineBytes>> &&
+              IArenaStorage<VirtualStorage> && IArenaStorage<AreaStorage> && !std::is_polymorphic_v<AreaStorage>);
 
 } // namespace core

@@ -14,6 +14,12 @@ namespace {
 
 constexpr u32 kSpirvMagic = 0x07230203u;
 constexpr u32 kShaderCacheFormatVersion = 2u;
+constexpr usize kU64HexDigits = 16u;
+constexpr u64 kNibbleMask = 0xFu;
+constexpr u32 kBitsPerHexDigit = 4u;
+constexpr usize kSpirvHeaderWordCount = 5u;
+constexpr usize kIrBlobHeaderU32Count = 4;
+constexpr u32 kSpvVersionShiftBits = 32u;
 std::atomic<u64> g_tmp_counter{1u};
 
 constexpr void FnvMixU64(u64& h, u64 v) noexcept {
@@ -22,10 +28,10 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
 
 [[nodiscard]] Str HashToHex(u64 h) {
     static constexpr char kHex[] = "0123456789abcdef";
-    std::array<char, 16> buf{};
-    for (usize i = 0; i < 16u; ++i) {
-        buf[15u - i] = kHex[h & 0xFu];
-        h >>= 4u;
+    std::array<char, kU64HexDigits> buf{};
+    for (usize i = 0; i < kU64HexDigits; ++i) {
+        buf[(kU64HexDigits - 1u) - i] = kHex[h & kNibbleMask];
+        h >>= kBitsPerHexDigit;
     }
     return {buf.data(), buf.size()};
 }
@@ -66,7 +72,7 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
     const auto* begin = result.cbegin();
     const auto* end = result.cend();
     const auto word_count = static_cast<usize>(end - begin);
-    if (word_count < 5u) {
+    if (word_count < kSpirvHeaderWordCount) {
         return std::unexpected(Str("shaderc produced truncated SPIR-V module"));
     }
     if (begin[0] != kSpirvMagic) {
@@ -85,7 +91,7 @@ constexpr void FnvMixU64(u64& h, u64 v) noexcept {
     const u32 entry_len = static_cast<u32>(req.entry_point.size());
     const u32 src_len = static_cast<u32>(req.source_code.size());
 
-    std::vector<byte> blob(sizeof(u32) * 4 + sizeof(u64) + entry_len + src_len);
+    std::vector<byte> blob(sizeof(u32) * kIrBlobHeaderU32Count + sizeof(u64) + entry_len + src_len);
     usize pos = 0;
     auto write_pod = [&](const auto& v) {
         std::memcpy(blob.data() + pos, &v, sizeof(v));
@@ -182,7 +188,7 @@ u64 ShaderCache::ComputeContentHash(const ShaderCompileRequest& req) noexcept {
     FnvMixU64(h, static_cast<u64>(shaderc_target_env_vulkan));
     FnvMixU64(h, static_cast<u64>(shaderc_env_version_vulkan_1_2));
     FnvMixU64(h, static_cast<u64>(shaderc_optimization_level_performance));
-    FnvMixU64(h, (static_cast<u64>(spv_version) << 32u) | static_cast<u64>(spv_revision));
+    FnvMixU64(h, (static_cast<u64>(spv_version) << kSpvVersionShiftBits) | static_cast<u64>(spv_revision));
     return h;
 }
 

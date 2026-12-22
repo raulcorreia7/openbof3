@@ -16,6 +16,9 @@ using namespace core;
 namespace platform::backend {
 namespace {
 constexpr int kOpenFlags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW;
+constexpr mode_t kDirModeOwnerOnly = 0700;
+constexpr mode_t kFileModeOwnerOnly = 0600;
+constexpr core::u32 kMaxTempFileAttempts = 64u;
 
 struct OpenedFile {
     Descriptor fd;
@@ -104,7 +107,7 @@ std::expected<directory_handle, io::VfsError> OpenDirectory(const directory_hand
 
         Descriptor next(::openat(current.get(), name.c_str(), kOpenFlags | O_DIRECTORY));
         if (next.get() < 0 && errno == ENOENT && create) {
-            if (::mkdirat(current.get(), name.c_str(), 0700) != 0 && errno != EEXIST)
+            if (::mkdirat(current.get(), name.c_str(), kDirModeOwnerOnly) != 0 && errno != EEXIST)
                 return std::unexpected(ErrorOf(errno));
             next = Descriptor(::openat(current.get(), name.c_str(), kOpenFlags | O_DIRECTORY));
         }
@@ -163,7 +166,8 @@ std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenFile(const dire
 
 namespace {
 std::expected<Descriptor, i32> CreateEntry(int directory, const std::string& name) {
-    Descriptor fd(::openat(directory, name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600));
+    Descriptor fd(
+        ::openat(directory, name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, kFileModeOwnerOnly));
     if (fd.get() < 0) return std::unexpected(static_cast<i32>(errno));
     return fd;
 }
@@ -273,7 +277,7 @@ void ReplaceFile(const fs::path& path, std::string_view bytes) {
     const std::string name = path.filename().string();
     const auto instance = static_cast<core::u64>(reinterpret_cast<core::uptr>(&path));
     const auto payload = std::as_bytes(std::span(bytes));
-    for (core::u32 attempt = 0; attempt < 64; ++attempt) {
+    for (core::u32 attempt = 0; attempt < backend::kMaxTempFileAttempts; ++attempt) {
         const auto temporary = backend::TemporaryName(name, instance, attempt);
         auto replaced = backend::ReplaceAt(directory.get(), name, temporary, payload);
         if (replaced) {

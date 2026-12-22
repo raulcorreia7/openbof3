@@ -63,10 +63,14 @@ enum InputKeyBits : u32 {
 // Relative module defaults live in lib/ beside the executable's bin/ directory.
 [[nodiscard]] Str ResolveDefaultModulePath(StrView compiled, StrView argv0);
 
+inline constexpr u32 kDefaultWindowWidth = 1280u;
+inline constexpr u32 kDefaultWindowHeight = 720u;
+inline constexpr u64 kDefaultFileWatcherDebounceMs = 50u;
+
 struct WindowDesc {
     Str title = "Engine";
-    u32 width = 1280;
-    u32 height = 720;
+    u32 width = kDefaultWindowWidth;
+    u32 height = kDefaultWindowHeight;
     bool headless = true;
     bool fullscreen = false;
 };
@@ -91,7 +95,7 @@ public:
     void Shutdown() override;
 
 private:
-    UVec2 m_size{1280, 720};
+    UVec2 m_size{kDefaultWindowWidth, kDefaultWindowHeight};
     bool m_closed = false;
 };
 
@@ -171,7 +175,7 @@ private:
     static constexpr usize kMaxScancodes = 512u;
 
     void* m_window = nullptr;
-    UVec2 m_size{1280, 720};
+    UVec2 m_size{kDefaultWindowWidth, kDefaultWindowHeight};
     bool m_should_close = false;
     bool m_has_focus = true;
     bool m_video_inited = false;
@@ -226,6 +230,6 @@ private:
 };
 
 // Portable recursive directory polling watcher for live hot-reload of scripts, textures, and locales.
-[[nodiscard]] std::unique_ptr<io::IFileWatcher> MakePollingFileWatcher(u64 debounce_ms = 50u);
+[[nodiscard]] std::unique_ptr<io::IFileWatcher> MakePollingFileWatcher(u64 debounce_ms = kDefaultFileWatcherDebounceMs);
 
 } // namespace client

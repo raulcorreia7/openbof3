@@ -19,6 +19,9 @@ using core::StrView;
 inline constexpr usize kMaxNotifications = 16u;
 inline constexpr usize kNotificationTitleCap = 64u;
 inline constexpr usize kNotificationBodyCap = 160u;
+inline constexpr u8 kNotificationUtf8ContMask = 0xC0u;
+inline constexpr u8 kNotificationUtf8ContTag = 0x80u;
+inline constexpr f32 kDefaultNotificationTtlSec = 4.0f;
 
 enum class NotificationSeverity : u8 {
     Info = 0,
@@ -38,8 +41,9 @@ template <usize Capacity> struct FixedUTF8 {
         const usize max_len = Capacity > 0u ? Capacity - 1u : 0u;
         usize n = std::min(text.size(), max_len);
         // Back up past any trailing UTF-8 continuation bytes (0b10xxxxxx) if we truncated mid-sequence.
-        if (n < text.size() && n > 0u && (static_cast<u8>(text[n]) & 0xC0u) == 0x80u) {
-            while (n > 0u && (static_cast<u8>(text[n - 1u]) & 0xC0u) == 0x80u) {
+        if (n < text.size() && n > 0u &&
+            (static_cast<u8>(text[n]) & kNotificationUtf8ContMask) == kNotificationUtf8ContTag) {
+            while (n > 0u && (static_cast<u8>(text[n - 1u]) & kNotificationUtf8ContMask) == kNotificationUtf8ContTag) {
                 --n;
             }
             if (n > 0u) --n;
@@ -61,7 +65,7 @@ struct NotificationRequest {
     StrID group_key{};
     StrView title{};
     StrView body{};
-    f32 ttl_sec = 4.0f;
+    f32 ttl_sec = kDefaultNotificationTtlSec;
     u8 priority = 1u;
     bool dismissible = true;
 };

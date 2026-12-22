@@ -11,11 +11,17 @@ namespace client {
 
 namespace {
 
+constexpr int kHexRadix = 16;
+constexpr usize kRgbHexLen = 6u;
+constexpr usize kRgbaHexLen = 8u;
+constexpr usize kRgbChannelCount = 3u;
+constexpr usize kRgbaChannelCount = 4u;
+
 [[nodiscard]] Opt<u8> HexByte(StrView s) noexcept {
     u8 val = 0u;
     const char* end = s.data() + 2u;
-    auto res =
-        std::from_chars(s.data(), end, val, 16); // NOLINT(bugprone-suspicious-stringview-data-usage) -- bounded by end
+    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage) bounded by end
+    auto res = std::from_chars(s.data(), end, val, kHexRadix);
     if (res.ec != std::errc{} || res.ptr != end) return std::nullopt;
     return val;
 }
@@ -23,11 +29,11 @@ namespace {
 [[nodiscard]] Opt<Vec4> ParseHexColor(StrView hex) noexcept {
     if (hex.empty() || hex.front() != '#') return std::nullopt;
     hex.remove_prefix(1u);
-    if (hex.size() != 6u && hex.size() != 8u) return std::nullopt;
+    if (hex.size() != kRgbHexLen && hex.size() != kRgbaHexLen) return std::nullopt;
     const auto r = HexByte(hex.substr(0u, 2u));
     const auto g = HexByte(hex.substr(2u, 2u));
     const auto b = HexByte(hex.substr(4u, 2u));
-    const Opt<u8> a = hex.size() == 8u ? HexByte(hex.substr(6u, 2u)) : Opt<u8>{255u};
+    const Opt<u8> a = hex.size() == kRgbaHexLen ? HexByte(hex.substr(6u, 2u)) : Opt<u8>{255u};
     if (!r || !g || !b || !a) return std::nullopt;
     constexpr f32 kInv = 1.0f / 255.0f;
     return Vec4{static_cast<f32>(*r) * kInv, static_cast<f32>(*g) * kInv, static_cast<f32>(*b) * kInv,
@@ -40,10 +46,10 @@ namespace {
         return std::unexpected(Str{"invalid hex color (expected #RRGGBB or #RRGGBBAA)"});
     }
     if (const auto* arr = node.as_array()) {
-        if (arr->size() != 3u && arr->size() != 4u) {
+        if (arr->size() != kRgbChannelCount && arr->size() != kRgbaChannelCount) {
             return std::unexpected(Str{"color array must have 3 or 4 floats"});
         }
-        std::array<f32, 4> rgba{1.0f, 1.0f, 1.0f, 1.0f};
+        std::array<f32, kRgbaChannelCount> rgba{1.0f, 1.0f, 1.0f, 1.0f};
         for (usize i = 0u; i < arr->size(); ++i) {
             const auto v = (*arr)[i].value<f64>();
             if (!v.has_value() || !std::isfinite(*v)) {
@@ -51,7 +57,7 @@ namespace {
             }
             rgba[i] = std::clamp(static_cast<f32>(*v), 0.0f, 1.0f);
         }
-        return Vec4{rgba[0], rgba[1], rgba[2], rgba[3]};
+        return Vec4{rgba[0], rgba[1], rgba[2], rgba[kRgbChannelCount]};
     }
     return std::unexpected(Str{"color must be a hex string or float array"});
 }

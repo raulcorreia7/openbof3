@@ -19,57 +19,62 @@ using sim::Vec4;
 
 namespace {
 
+constexpr usize kRgbaBytesPerPixel = 4u;
+constexpr usize kAlphaChannelIndex = 3u;
+constexpr f32 kByteMaxF = 255.0f;
+constexpr f32 kMinTriangleArea = 1e-6f;
+
 [[nodiscard]] bool RgbaByteSize(u32 width, u32 height, usize& out_bytes) noexcept {
     if (width == 0u || height == 0u || width > kMaxViewportDim || height > kMaxViewportDim) {
         return false;
     }
     const u64 pixels = static_cast<u64>(width) * static_cast<u64>(height);
-    if (pixels > static_cast<u64>(std::numeric_limits<usize>::max() / 4u)) {
+    if (pixels > static_cast<u64>(std::numeric_limits<usize>::max() / kRgbaBytesPerPixel)) {
         return false;
     }
-    out_bytes = static_cast<usize>(pixels * 4u);
+    out_bytes = static_cast<usize>(pixels * kRgbaBytesPerPixel);
     return true;
 }
 
 [[nodiscard]] u8 ClampByte(f32 v) noexcept {
     const f32 clamped = std::clamp(v, 0.0f, 1.0f);
-    return static_cast<u8>(std::lround(clamped * 255.0f));
+    return static_cast<u8>(std::lround(clamped * kByteMaxF));
 }
 
 void BlendPixelRgba(u8* dst, f32 sr, f32 sg, f32 sb, f32 sa, BlendMode mode) noexcept {
     const f32 a = std::clamp(sa, 0.0f, 1.0f);
     if (a <= 0.0f && mode != BlendMode::Alpha) return;
-    const f32 dr = static_cast<f32>(dst[0]) / 255.0f;
-    const f32 dg = static_cast<f32>(dst[1]) / 255.0f;
-    const f32 db = static_cast<f32>(dst[2]) / 255.0f;
-    const f32 da = static_cast<f32>(dst[3]) / 255.0f;
+    const f32 dr = static_cast<f32>(dst[0]) / kByteMaxF;
+    const f32 dg = static_cast<f32>(dst[1]) / kByteMaxF;
+    const f32 db = static_cast<f32>(dst[2]) / kByteMaxF;
+    const f32 da = static_cast<f32>(dst[kAlphaChannelIndex]) / kByteMaxF;
 
     switch (mode) {
     case BlendMode::Alpha:
         dst[0] = ClampByte(sr * a + dr * (1.0f - a));
         dst[1] = ClampByte(sg * a + dg * (1.0f - a));
         dst[2] = ClampByte(sb * a + db * (1.0f - a));
-        dst[3] = ClampByte(a + da * (1.0f - a));
+        dst[kAlphaChannelIndex] = ClampByte(a + da * (1.0f - a));
         return;
     case BlendMode::Additive:
         dst[0] = ClampByte(dr + sr * a);
         dst[1] = ClampByte(dg + sg * a);
         dst[2] = ClampByte(db + sb * a);
-        dst[3] = ClampByte(std::max(da, a));
+        dst[kAlphaChannelIndex] = ClampByte(std::max(da, a));
         return;
     case BlendMode::QuarterAdditive: {
         const f32 q = a * 0.25f;
         dst[0] = ClampByte(dr + sr * q);
         dst[1] = ClampByte(dg + sg * q);
         dst[2] = ClampByte(db + sb * q);
-        dst[3] = ClampByte(std::max(da, q));
+        dst[kAlphaChannelIndex] = ClampByte(std::max(da, q));
         return;
     }
     case BlendMode::Subtractive:
         dst[0] = ClampByte(dr - sr * a);
         dst[1] = ClampByte(dg - sg * a);
         dst[2] = ClampByte(db - sb * a);
-        dst[3] = ClampByte(std::max(da, a));
+        dst[kAlphaChannelIndex] = ClampByte(std::max(da, a));
         return;
     }
 }
@@ -80,11 +85,11 @@ void RasterClear(u8* out, usize pixel_count, const Vec4& color) noexcept {
     const u8 b = ClampByte(color.z);
     const u8 a = ClampByte(color.w);
     for (usize i = 0u; i < pixel_count; ++i) {
-        u8* dst = out + i * 4u;
+        u8* dst = out + i * kRgbaBytesPerPixel;
         dst[0] = r;
         dst[1] = g;
         dst[2] = b;
-        dst[3] = a;
+        dst[kAlphaChannelIndex] = a;
     }
 }
 
@@ -115,16 +120,17 @@ void RasterQuad(u8* out, u32 vp_w, u32 vp_h, const RenderQuad2D& q) noexcept {
     const PixelBounds b = RectBounds(q.x, q.y, q.w, q.h, vp_w, vp_h);
     if (b.empty) return;
     for (u32 y = b.y0; y < b.y1; ++y) {
-        u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * 4u;
+        u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * kRgbaBytesPerPixel;
         for (u32 x = b.x0; x < b.x1; ++x) {
-            BlendPixelRgba(row + static_cast<usize>(x) * 4u, q.rgba.x, q.rgba.y, q.rgba.z, q.rgba.w, q.blend);
+            BlendPixelRgba(row + static_cast<usize>(x) * kRgbaBytesPerPixel, q.rgba.x, q.rgba.y, q.rgba.z, q.rgba.w,
+                           q.blend);
         }
     }
 }
 
 void RasterImage(u8* out, u32 vp_w, u32 vp_h, const RenderImage& img) noexcept {
     if (img.width == 0u || img.height == 0u) return;
-    const usize expected = static_cast<usize>(img.width) * static_cast<usize>(img.height) * 4u;
+    const usize expected = static_cast<usize>(img.width) * static_cast<usize>(img.height) * kRgbaBytesPerPixel;
     const auto src_bytes = img.view.empty() ? std::span<const std::byte>{img.rgba} : img.view;
     if (src_bytes.size() < expected) return;
     const PixelBounds b = RectBounds(img.x, img.y, img.w, img.h, vp_w, vp_h);
@@ -138,16 +144,17 @@ void RasterImage(u8* out, u32 vp_w, u32 vp_h, const RenderImage& img) noexcept {
     for (u32 y = b.y0; y < b.y1; ++y) {
         const f32 v = std::clamp((static_cast<f32>(y) + 0.5f - origin_y) * inv_dst_h, 0.0f, 0.99999f);
         const auto sy = static_cast<u32>(v * static_cast<f32>(img.height));
-        u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * 4u;
+        u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * kRgbaBytesPerPixel;
         for (u32 x = b.x0; x < b.x1; ++x) {
             const f32 u = std::clamp((static_cast<f32>(x) + 0.5f - origin_x) * inv_dst_w, 0.0f, 0.99999f);
             const auto sx = static_cast<u32>(u * static_cast<f32>(img.width));
-            const usize si = (static_cast<usize>(sy) * static_cast<usize>(img.width) + static_cast<usize>(sx)) * 4u;
-            const auto sr = static_cast<f32>(static_cast<u8>(src_bytes[si])) / 255.0f;
-            const auto sg = static_cast<f32>(static_cast<u8>(src_bytes[si + 1u])) / 255.0f;
-            const auto sb = static_cast<f32>(static_cast<u8>(src_bytes[si + 2u])) / 255.0f;
-            const auto sa = static_cast<f32>(static_cast<u8>(src_bytes[si + 3u])) / 255.0f;
-            BlendPixelRgba(row + static_cast<usize>(x) * 4u, sr, sg, sb, sa, BlendMode::Alpha);
+            const usize si =
+                (static_cast<usize>(sy) * static_cast<usize>(img.width) + static_cast<usize>(sx)) * kRgbaBytesPerPixel;
+            const auto sr = static_cast<f32>(static_cast<u8>(src_bytes[si])) / kByteMaxF;
+            const auto sg = static_cast<f32>(static_cast<u8>(src_bytes[si + 1u])) / kByteMaxF;
+            const auto sb = static_cast<f32>(static_cast<u8>(src_bytes[si + 2u])) / kByteMaxF;
+            const auto sa = static_cast<f32>(static_cast<u8>(src_bytes[si + kAlphaChannelIndex])) / kByteMaxF;
+            BlendPixelRgba(row + static_cast<usize>(x) * kRgbaBytesPerPixel, sr, sg, sb, sa, BlendMode::Alpha);
         }
     }
 }
@@ -164,7 +171,7 @@ void RasterTriangle(u8* out, u32 vp_w, u32 vp_h, const RenderTriangle& tri) noex
     const f32 cx = tri.c.x * static_cast<f32>(vp_w);
     const f32 cy = tri.c.y * static_cast<f32>(vp_h);
     const f32 area = EdgeFn(ax, ay, bx, by, cx, cy);
-    if (std::abs(area) <= 1e-6f || !std::isfinite(area)) return;
+    if (std::abs(area) <= kMinTriangleArea || !std::isfinite(area)) return;
 
     const f32 min_x = std::clamp(std::min({ax, bx, cx}), 0.0f, static_cast<f32>(vp_w));
     const f32 max_x = std::clamp(std::max({ax, bx, cx}) + 1.0f, 0.0f, static_cast<f32>(vp_w));
@@ -176,7 +183,7 @@ void RasterTriangle(u8* out, u32 vp_w, u32 vp_h, const RenderTriangle& tri) noex
 
     for (u32 y = static_cast<u32>(min_y); y < static_cast<u32>(max_y); ++y) {
         const f32 py = static_cast<f32>(y) + 0.5f;
-        u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * 4u;
+        u8* row = out + static_cast<usize>(y) * static_cast<usize>(vp_w) * kRgbaBytesPerPixel;
         for (u32 x = static_cast<u32>(min_x); x < static_cast<u32>(max_x); ++x) {
             const f32 px = static_cast<f32>(x) + 0.5f;
             const f32 w0 = EdgeFn(bx, by, cx, cy, px, py) * inv_area;
@@ -187,7 +194,7 @@ void RasterTriangle(u8* out, u32 vp_w, u32 vp_h, const RenderTriangle& tri) noex
             const f32 g = tri.rgba.y * w0 + cb.y * w1 + cc.y * w2;
             const f32 b = tri.rgba.z * w0 + cb.z * w1 + cc.z * w2;
             const f32 a = tri.rgba.w * w0 + cb.w * w1 + cc.w * w2;
-            BlendPixelRgba(row + static_cast<usize>(x) * 4u, r, g, b, a, tri.blend);
+            BlendPixelRgba(row + static_cast<usize>(x) * kRgbaBytesPerPixel, r, g, b, a, tri.blend);
         }
     }
 }

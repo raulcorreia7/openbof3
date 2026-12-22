@@ -9,6 +9,12 @@
 
 namespace rhi::detail {
 
+inline constexpr u64 kIndexedDrawHashTag = 0xD1Du;
+inline constexpr u64 kBarrierHashTag = 0xB1u;
+inline constexpr u64 kIndexBindHashTag = 0x1D3Cu;
+inline constexpr u32 kHighWordShiftBits = 32u;
+inline constexpr u32 kIndexFormatShiftBits = 40u;
+
 constexpr void FnvMixU64(u64& h, u64 value) noexcept {
     h = core::Fnv1a64MixU64(h, value);
 }
@@ -56,8 +62,8 @@ struct IndexedRange {
 
 inline void RecordIndexedDraw(FrameStats& stats, u32 count, u32 instances, u32 first, i32 base) noexcept {
     ++stats.draw_calls;
-    FnvMixU64(stats.frame_hash, 0xD1Du ^ ((u64{count} << 32u) | instances));
-    FnvMixU64(stats.frame_hash, (u64{first} << 32u) | static_cast<u32>(base));
+    FnvMixU64(stats.frame_hash, kIndexedDrawHashTag ^ ((u64{count} << kHighWordShiftBits) | instances));
+    FnvMixU64(stats.frame_hash, (u64{first} << kHighWordShiftBits) | static_cast<u32>(base));
 }
 
 template <class CommandListT> inline void ClearIndexBinding(CommandListT& cl) noexcept {
@@ -73,7 +79,7 @@ inline void ValidateAndRecordBarrier(CommandListT* cl, TexturePoolT& textures, c
         tex->state = barrier.after;
     }
     ++cl->stats.barrier_count;
-    FnvMixU64(cl->stats.frame_hash, 0xB1u);
+    FnvMixU64(cl->stats.frame_hash, kBarrierHashTag);
     FnvMixU64(cl->stats.frame_hash, static_cast<u64>(barrier.before));
     FnvMixU64(cl->stats.frame_hash, static_cast<u64>(barrier.after));
 }
@@ -92,7 +98,7 @@ template <class CommandListT, class BufferPoolT>
         }
         return nullptr;
     }
-    FnvMixU64(cl->stats.frame_hash, buf.Packed() ^ (u64{slot} << 32u) ^ u64{offset});
+    FnvMixU64(cl->stats.frame_hash, buf.Packed() ^ (u64{slot} << kHighWordShiftBits) ^ u64{offset});
     if (slot == 0u) {
         cl->bound_vb = buf;
         cl->bound_vb_offset = offset;
@@ -114,7 +120,8 @@ template <class CommandListT, class BufferPoolT, class ExtraCheck>
     cl->bound_ib = buf;
     cl->bound_ib_format = format;
     cl->bound_ib_offset = offset;
-    FnvMixU64(cl->stats.frame_hash, 0x1D3Cu ^ buf.Packed() ^ (static_cast<u64>(format) << 40u) ^ u64{offset});
+    FnvMixU64(cl->stats.frame_hash,
+              kIndexBindHashTag ^ buf.Packed() ^ (static_cast<u64>(format) << kIndexFormatShiftBits) ^ u64{offset});
     return rec;
 }
 

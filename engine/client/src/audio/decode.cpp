@@ -121,9 +121,11 @@ Expected<AudioClip, Str> DecodeAudioMemory(ByteSpan encoded_bytes, u32 target_sa
     clip.sample_rate = target_sample_rate;
     clip.channels = target_channels;
 
+    constexpr ma_uint64 kMaxPreallocSampleRateHz = 48000u;
+    constexpr ma_uint64 kMaxPreallocDurationSec = 600u;
     ma_uint64 total_frames = 0;
     if (ma_decoder_get_length_in_pcm_frames(&decoder, &total_frames) == MA_SUCCESS && total_frames > 0 &&
-        total_frames <= ma_uint64{48000} * 600u) {
+        total_frames <= kMaxPreallocSampleRateHz * kMaxPreallocDurationSec) {
         clip.pcm_interleaved.reserve(static_cast<usize>(total_frames) * target_channels);
     }
 

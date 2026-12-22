@@ -8,8 +8,9 @@ namespace rhi {
 
 BufferHandle Device::CreateBuffer(const BufferDesc& desc) {
     if (desc.size == 0u) return {};
+    constexpr u32 kIndexStride32Bytes = 4u;
     if (desc.usage == BufferUsage::Index &&
-        ((desc.stride != 2u && desc.stride != 4u) || (desc.size % desc.stride) != 0u)) {
+        ((desc.stride != 2u && desc.stride != kIndexStride32Bytes) || (desc.size % desc.stride) != 0u)) {
         return {};
     }
     const auto raw = m_impl->buffers.Create(detail::BufferRecord{desc, {}});

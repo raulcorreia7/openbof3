@@ -232,8 +232,9 @@ Str UIDataStore::Interpolate(StrView text) const {
     usize pos = 0u;
     while (pos < text.size()) {
         if (pos + 2u < text.size() && text[pos] == '$' && text[pos + 1u] == '$' && text[pos + 2u] == '{') {
+            constexpr usize kEscapedPlaceholderLen = 3u;
             out.append("${");
-            pos += 3u;
+            pos += kEscapedPlaceholderLen;
             continue;
         }
         if (pos + 1u < text.size() && text[pos] == '$' && text[pos + 1u] == '{') {

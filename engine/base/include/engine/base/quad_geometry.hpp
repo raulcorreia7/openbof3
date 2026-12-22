@@ -14,6 +14,8 @@ enum class QuadOrder : u8 {
 
 inline constexpr usize kQuadVertexCount = 4u;
 inline constexpr usize kQuadTriangleIndexCount = 6u;
+inline constexpr usize kQuadSecondTriOffset = 3u;
+inline constexpr usize kFullscreenTriangleVertexCount = 3u;
 
 [[nodiscard]] constexpr std::array<u16, kQuadTriangleIndexCount>
 QuadTriangleIndices(QuadOrder order = QuadOrder::LoopCCW) noexcept {
@@ -30,9 +32,9 @@ QuadToTriangles(const std::array<Vertex, kQuadVertexCount>& quad, QuadOrder orde
         quad[indices[0]],
         quad[indices[1]],
         quad[indices[2]],
-        quad[indices[3]],
-        quad[indices[4]],
-        quad[indices[5]],
+        quad[indices[kQuadSecondTriOffset + 0u]],
+        quad[indices[kQuadSecondTriOffset + 1u]],
+        quad[indices[kQuadSecondTriOffset + 2u]],
     }};
 }
 
@@ -82,7 +84,8 @@ struct FullscreenTriangleVertex {
     f32 v;
 };
 
-[[nodiscard]] constexpr std::array<FullscreenTriangleVertex, 3u> FullscreenTriangle() noexcept {
+[[nodiscard]] constexpr std::array<FullscreenTriangleVertex, kFullscreenTriangleVertexCount>
+FullscreenTriangle() noexcept {
     return {{
         {0.0f, 0.0f, 0.0f, 0.0f},
         {2.0f, 0.0f, 2.0f, 0.0f},
@@ -96,6 +99,8 @@ using ::AppendQuadTriangles;
 using ::FillQuadIndices;
 using ::FullscreenTriangle;
 using ::FullscreenTriangleVertex;
+using ::kFullscreenTriangleVertexCount;
+using ::kQuadSecondTriOffset;
 using ::kQuadTriangleIndexCount;
 using ::kQuadVertexCount;
 using ::QuadOrder;

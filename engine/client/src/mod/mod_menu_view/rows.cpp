@@ -54,8 +54,10 @@ Vec4 RowValueColor(const ModMenuRow& row) noexcept {
 void DrawRowChrome(const DrawSurface& surface, const ModMenuRow& row, const RowLayout& layout, f32 content_left,
                    f32 inner_w, f32 text_y) {
     if (row.selected) {
+        constexpr f32 kSelectionBarBaseW = 3.0f;
         surface.Quad(layout.x, layout.y, layout.w, layout.h, kSelectionFill, kShapeLayer);
-        surface.Quad(layout.x, layout.y, std::max(2.0f, 3.0f * layout.scale), layout.h, kAccent, kShapeLayer);
+        surface.Quad(layout.x, layout.y, std::max(2.0f, kSelectionBarBaseW * layout.scale), layout.h, kAccent,
+                     kShapeLayer);
     }
     if (layout.separator) {
         const f32 sep_h = std::max(1.0f, std::round(layout.scale));
@@ -72,7 +74,8 @@ void DrawRowText(const DrawSurface& surface, const ModMenuRow& row, const RowLay
     Str value_text;
     f32 value_w = 0.0f;
     if (!raw_value.empty() && inner_w > 0.0f) {
-        value_text = FitText(raw_value, inner_w * 0.42f, layout.font_px);
+        constexpr f32 kMaxValueWidthRatio = 0.42f;
+        value_text = FitText(raw_value, inner_w * kMaxValueWidthRatio, layout.font_px);
         value_w = MeasureText(value_text, layout.font_px);
     }
     const f32 value_gap = value_w > 0.0f ? std::max(2.0f, layout.font_px * 0.45f) : 0.0f;
@@ -96,7 +99,8 @@ void DrawRow(const DrawSurface& surface, const ModMenuRow& row, const RowLayout&
 
 void DrawEmptyState(const DrawSurface& surface, const DrawerMetrics& m, f32 rows_top, f32 rows_avail) {
     const f32 empty_px = std::clamp(std::round(19.0f * m.scale), 9.0f, 26.0f);
-    if (rows_avail < empty_px * 1.2f) return;
+    constexpr f32 kEmptyMinHeightRatio = 1.2f;
+    if (rows_avail < empty_px * kEmptyMinHeightRatio) return;
 
     const Str empty_text = FitText("No options available", m.cw, empty_px);
     const f32 empty_w = MeasureText(empty_text, empty_px);

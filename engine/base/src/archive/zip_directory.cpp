@@ -20,6 +20,33 @@ using io::VfsError;
 constexpr auto kCorrupt = std::unexpected(VfsError::Corrupt);
 constexpr auto kTooLarge = std::unexpected(VfsError::TooLarge);
 
+constexpr u32 kSigCentralHeader = 0x02014B50u;
+constexpr u32 kSigLocalHeader = 0x04034B50u;
+constexpr u32 kSigEocd = 0x06054B50u;
+constexpr u32 kSigZip64Eocd = 0x06064B50u;
+constexpr u32 kSigZip64Locator = 0x07064B50u;
+constexpr u16 kMethodStored = 0u;
+constexpr u16 kMethodDeflate = 8u;
+constexpr u16 kFlagEncrypted = 1u;
+constexpr u16 kFlagDataDescriptor = 8u;
+constexpr u16 kMultiDiskSentinel = 0xFFFFu;
+constexpr usize kCentralHeaderBytes = 46u;
+constexpr u64 kZip64SizeBias = 12u;
+constexpr u16 kUnixFileTypeMask = 0170000u;
+constexpr u16 kUnixSymlinkType = 0120000u;
+constexpr usize kExternalAttrCreatorByte = 5u;
+
+// PKWARE APPNOTE field offsets (bytes from record start).
+constexpr usize kLocDiskOff = 4u, kLocZip64Off = 8u, kLocTotalDisksOff = 16u;
+constexpr usize kZ64SizeOff = 4u, kZ64DiskOff = 16u, kZ64DiskEntriesOff = 24u;
+constexpr usize kZ64EntriesOff = 32u, kZ64CdSizeOff = 40u, kZ64CdOff = 48u;
+constexpr usize kEocdDiskOff = 4u, kEocdDiskEntriesOff = 8u, kEocdEntriesOff = 10u;
+constexpr usize kEocdCdSizeOff = 12u, kEocdCdOff = 16u, kEocdCommentLenOff = 20u;
+constexpr usize kLocalFlagsOff = 6u, kLocalMethodOff = 8u, kLocalCrcOff = 14u;
+constexpr usize kLocalCompSizeOff = 18u, kLocalSizeOff = 22u, kLocalNameLenOff = 26u;
+constexpr usize kCdCrcOff = 16u, kCdCompSizeOff = 20u, kCdSizeOff = 24u;
+constexpr usize kCdCommentLenOff = 32u, kCdDiskStartOff = 34u, kCdLocalOff = 42u;
+
 struct DirectoryLocation {
     u64 offset;
     u64 size;
@@ -39,17 +66,18 @@ template <usize N> std::expected<std::array<byte, N>, VfsError> ReadRecord(const
 
 std::expected<DirectoryLocation, VfsError> ReadZip64Directory(const ByteSource& source, const byte* locator,
                                                               u64& boundary) {
-    if (LoadLe<u32>(locator + 4) != 0 || LoadLe<u32>(locator + 16) != 1) return kCorrupt;
-    const auto offset = LoadLe<u64>(locator + 8);
+    if (LoadLe<u32>(locator + kLocDiskOff) != 0 || LoadLe<u32>(locator + kLocTotalDisksOff) != 1) return kCorrupt;
+    const auto offset = LoadLe<u64>(locator + kLocZip64Off);
     const auto extended = ReadRecord<56>(source, offset);
     if (!extended) return std::unexpected(extended.error());
     const auto* data = extended->data();
-    if (LoadLe<u32>(data) != 0x06064b50u || !Fits(boundary, offset, extended->size()) ||
-        LoadLe<u64>(data + 4) != boundary - offset - 12 || LoadLe<u64>(data + 16) != 0 ||
-        LoadLe<u64>(data + 24) != LoadLe<u64>(data + 32))
+    if (LoadLe<u32>(data) != kSigZip64Eocd || !Fits(boundary, offset, extended->size()) ||
+        LoadLe<u64>(data + kZ64SizeOff) != boundary - offset - kZip64SizeBias || LoadLe<u64>(data + kZ64DiskOff) != 0 ||
+        LoadLe<u64>(data + kZ64DiskEntriesOff) != LoadLe<u64>(data + kZ64EntriesOff))
         return kCorrupt;
     boundary = offset;
-    return DirectoryLocation{LoadLe<u64>(data + 48), LoadLe<u64>(data + 40), LoadLe<u64>(data + 32)};
+    return DirectoryLocation{LoadLe<u64>(data + kZ64CdOff), LoadLe<u64>(data + kZ64CdSizeOff),
+                             LoadLe<u64>(data + kZ64EntriesOff)};
 }
 
 // PKWARE APPNOTE 4.3.14-16. The locator immediately precedes the ordinary
@@ -66,17 +94,22 @@ std::expected<DirectoryLocation, VfsError> LocateDirectory(const ByteSource& sou
 
     for (usize pos = tail.size() - kTrailerSize + 1; pos-- > 0;) {
         const auto* end = tail.data() + pos;
-        if (LoadLe<u32>(end) != 0x06054b50u || pos + kTrailerSize + LoadLe<u16>(end + 20) != tail.size()) continue;
-        if (LoadLe<u32>(end + 4) != 0 || LoadLe<u16>(end + 8) != LoadLe<u16>(end + 10)) return kCorrupt;
+        if (LoadLe<u32>(end) != kSigEocd || pos + kTrailerSize + LoadLe<u16>(end + kEocdCommentLenOff) != tail.size())
+            continue;
+        if (LoadLe<u32>(end + kEocdDiskOff) != 0 ||
+            LoadLe<u16>(end + kEocdDiskEntriesOff) != LoadLe<u16>(end + kEocdEntriesOff))
+            return kCorrupt;
         auto boundary = first + pos;
-        DirectoryLocation result{LoadLe<u32>(end + 16), LoadLe<u32>(end + 12), LoadLe<u16>(end + 10)};
-        if (pos >= kLocatorSize && LoadLe<u32>(end - kLocatorSize) == 0x07064b50u) {
+        DirectoryLocation result{LoadLe<u32>(end + kEocdCdOff), LoadLe<u32>(end + kEocdCdSizeOff),
+                                 LoadLe<u16>(end + kEocdEntriesOff)};
+        if (pos >= kLocatorSize && LoadLe<u32>(end - kLocatorSize) == kSigZip64Locator) {
             boundary -= kLocatorSize;
             const auto zip64 = ReadZip64Directory(source, end - kLocatorSize, boundary);
             if (!zip64) return std::unexpected(zip64.error());
             result = *zip64;
         }
-        if (!Fits(boundary, result.offset, result.size) || result.count > result.size / 46u) return kCorrupt;
+        if (!Fits(boundary, result.offset, result.size) || result.count > result.size / kCentralHeaderBytes)
+            return kCorrupt;
         return result;
     }
     return kCorrupt;
@@ -102,27 +135,29 @@ bool ExpandSizes(std::span<const byte> extras, Entry& item, u16 disk) {
             if (!wide) return false;
             *value = *wide;
         }
-        return disk == 0 || (disk == 0xffffu && sizes.Le<u32>() == 0u);
+        return disk == 0 || (disk == kMultiDiskSentinel && sizes.Le<u32>() == 0u);
     }
     return false;
 }
 
 bool LocalHeaderMatches(const byte* local, usize header_size, const Entry& item, u16 flags, std::string_view name) {
-    return LoadLe<u32>(local) == 0x04034b50u && LoadLe<u16>(local + 6) == flags &&
-           LoadLe<u16>(local + 8) == (item.deflated ? 8 : 0) && LoadLe<u16>(local + 26) == name.size() &&
+    return LoadLe<u32>(local) == kSigLocalHeader && LoadLe<u16>(local + kLocalFlagsOff) == flags &&
+           LoadLe<u16>(local + kLocalMethodOff) == (item.deflated ? kMethodDeflate : kMethodStored) &&
+           LoadLe<u16>(local + kLocalNameLenOff) == name.size() &&
            std::string_view(reinterpret_cast<const char*>(local + header_size), name.size()) == name;
 }
 
 std::expected<void, VfsError> VerifyLocalSizes(const ByteSource& source, const byte* local, u64 extra_offset,
                                                u16 extra_length, const Entry& item, u16 flags,
                                                std::vector<byte>& scratch) {
-    Entry recorded{0, LoadLe<u32>(local + 18), LoadLe<u32>(local + 22), LoadLe<u32>(local + 14)};
+    Entry recorded{0, LoadLe<u32>(local + kLocalCompSizeOff), LoadLe<u32>(local + kLocalSizeOff),
+                   LoadLe<u32>(local + kLocalCrcOff)};
     if (!ExpandSizes({}, recorded, 0)) {
         scratch.resize(extra_length);
         if (!io::ReadExact(source, extra_offset, scratch)) return std::unexpected(VfsError::Io);
         if (!ExpandSizes(scratch, recorded, 0)) return kCorrupt;
     }
-    const auto agrees = [streamed = (flags & 8u) != 0](u64 actual, u64 expected) {
+    const auto agrees = [streamed = (flags & kFlagDataDescriptor) != 0](u64 actual, u64 expected) {
         return actual == expected || (streamed && actual == 0);
     };
     if (!agrees(recorded.size, item.size) || !agrees(recorded.compressed_size, item.compressed_size) ||
@@ -158,7 +193,8 @@ bool IsUnixSymlink(const byte* file) noexcept {
     constexpr auto kUnixCreator = byte{3};
     constexpr auto kMacosCreator = byte{19};
     const auto mode = LoadLe<u16>(file + 40);
-    return (file[5] == kUnixCreator || file[5] == kMacosCreator) && (mode & 0170000u) == 0120000u;
+    return (file[kExternalAttrCreatorByte] == kUnixCreator || file[kExternalAttrCreatorByte] == kMacosCreator) &&
+           (mode & kUnixFileTypeMask) == kUnixSymlinkType;
 }
 
 bool ExceedsSizeLimits(const Entry& item, u64 remaining, const ZipLimits& limits) noexcept {
@@ -179,14 +215,14 @@ std::expected<CentralHeader, VfsError> ReadCentralHeader(core::ByteReader& recor
     const auto header = records.Take(46);
     if (!header) return kCorrupt;
     const auto* file = header->data();
-    if (LoadLe<u32>(file) != 0x02014b50u) return kCorrupt;
+    if (LoadLe<u32>(file) != kSigCentralHeader) return kCorrupt;
     const auto flags = LoadLe<u16>(file + 8);
     const auto method = LoadLe<u16>(file + 10);
-    if ((flags & 1u) != 0) return std::unexpected(VfsError::Denied);
-    if (method != 0 && method != 8) return kCorrupt;
+    if ((flags & kFlagEncrypted) != 0) return std::unexpected(VfsError::Denied);
+    if (method != kMethodStored && method != kMethodDeflate) return kCorrupt;
     const auto filename = records.Take(LoadLe<u16>(file + 28));
     const auto extras = records.Take(LoadLe<u16>(file + 30));
-    if (!filename || !extras || !records.Take(LoadLe<u16>(file + 32))) return kCorrupt;
+    if (!filename || !extras || !records.Take(LoadLe<u16>(file + kCdCommentLenOff))) return kCorrupt;
     if (IsUnixSymlink(file)) return CentralHeader{{}, {}, nullptr, 0, 0, true};
     const std::string_view name{reinterpret_cast<const char*>(filename->data()), filename->size()};
     return CentralHeader{name, *extras, file, flags, method, false};
@@ -205,9 +241,9 @@ std::expected<ParsedEntry, VfsError> ReadCentralEntry(const ByteSource& source, 
     if (!hdr) return std::unexpected(hdr.error());
     if (hdr->skip) return ParsedEntry{{}, {}, true};
 
-    Entry item{LoadLe<u32>(hdr->file + 42), LoadLe<u32>(hdr->file + 20), LoadLe<u32>(hdr->file + 24),
-               LoadLe<u32>(hdr->file + 16), hdr->method == 8};
-    if (!ExpandSizes(hdr->extras, item, LoadLe<u16>(hdr->file + 34))) return kCorrupt;
+    Entry item{LoadLe<u32>(hdr->file + kCdLocalOff), LoadLe<u32>(hdr->file + kCdCompSizeOff),
+               LoadLe<u32>(hdr->file + kCdSizeOff), LoadLe<u32>(hdr->file + kCdCrcOff), hdr->method == kMethodDeflate};
+    if (!ExpandSizes(hdr->extras, item, LoadLe<u16>(hdr->file + kCdDiskStartOff))) return kCorrupt;
     if (hdr->name.ends_with('/')) {
         if (!io::NormalizeDirectory(hdr->name)) return std::unexpected(VfsError::InvalidPath);
         return item.size == 0 ? std::expected<ParsedEntry, VfsError>(ParsedEntry{{}, {}, true}) : kCorrupt;

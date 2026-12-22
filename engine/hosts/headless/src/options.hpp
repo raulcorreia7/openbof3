@@ -11,10 +11,12 @@ namespace headless {
 
 using namespace core;
 
+inline constexpr u32 kDefaultHeadlessTicks = 120;
+
 struct HostOptions {
     Str pack_dir;
     Str game_lib;
-    u32 ticks = 120;
+    u32 ticks = kDefaultHeadlessTicks;
     bool verify_zero_alloc = false;
     bool verify_formats = false;
     bool physics = false;

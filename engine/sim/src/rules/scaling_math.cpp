@@ -9,7 +9,31 @@ namespace {
 
 inline constexpr i64 kPercent = 100;
 inline constexpr i64 kHalfPercent = kPercent / 2;
+inline constexpr i64 kQuarterPercent = kPercent / 4;
+inline constexpr i64 kOverflowQuarterDivisor = 4;
 inline constexpr f64 kDefaultStatCap = 200.0;
+inline constexpr f64 kStatSurgeEarlyFrac = 0.25;
+inline constexpr f64 kStatSurgeLateFrac = 1.15;
+inline constexpr f64 kStatSurgeMidExp = 2.25;
+inline constexpr f64 kStatSurgeLateExp = 0.78;
+inline constexpr f64 kStatRevampedEarlyFrac = 0.30;
+inline constexpr f64 kStatRevampedLateFrac = 1.10;
+inline constexpr f64 kStatRevampedMidBoost = 0.65;
+inline constexpr f64 kStatRevampedLateExp = 0.70;
+inline constexpr StageCurveSpec kLevelCurveSurge{
+    .knee_early = 18.0,
+    .knee_late = 60.0,
+    .mid_boost = 0.85,
+    .mid_exp = 2.10,
+    .late_exp = 0.78,
+};
+inline constexpr StageCurveSpec kLevelCurveRevamped{
+    .knee_early = 20.0,
+    .knee_late = 65.0,
+    .mid_boost = 0.55,
+    .mid_exp = 1.85,
+    .late_exp = 0.72,
+};
 
 [[nodiscard]] i64 ApplyPercentFactor(i64 value, i64 factor) noexcept {
     if (value <= 0 || factor == kPercent) return value;
@@ -31,7 +55,7 @@ inline constexpr f64 kDefaultStatCap = 200.0;
     if (eff_stat <= 0) return 0;
     const i64 half_div = divisor / 2;
     constexpr i64 kMax = std::numeric_limits<i64>::max();
-    if (eff_stat > (kMax - half_div) / mag) return kMax / 4;
+    if (eff_stat > (kMax - half_div) / mag) return kMax / kOverflowQuarterDivisor;
     return (eff_stat * mag + half_div) / divisor;
 }
 
@@ -56,39 +80,27 @@ StageCurveSpec StatCurveSpec(f64 soft_cap_val, ScaleCurve curve) noexcept {
     const f64 base = (std::isfinite(soft_cap_val) && soft_cap_val > 0.0) ? soft_cap_val : kDefaultStatCap;
     if (curve == ScaleCurve::Surge) {
         return StageCurveSpec{
-            .knee_early = base * 0.25,
-            .knee_late = base * 1.15,
+            .knee_early = base * kStatSurgeEarlyFrac,
+            .knee_late = base * kStatSurgeLateFrac,
             .mid_boost = 1.00,
-            .mid_exp = 2.25,
-            .late_exp = 0.78,
+            .mid_exp = kStatSurgeMidExp,
+            .late_exp = kStatSurgeLateExp,
         };
     }
     return StageCurveSpec{
-        .knee_early = base * 0.30,
-        .knee_late = base * 1.10,
-        .mid_boost = 0.65,
+        .knee_early = base * kStatRevampedEarlyFrac,
+        .knee_late = base * kStatRevampedLateFrac,
+        .mid_boost = kStatRevampedMidBoost,
         .mid_exp = 2.00,
-        .late_exp = 0.70,
+        .late_exp = kStatRevampedLateExp,
     };
 }
 
 StageCurveSpec LevelCurveSpec(ScaleCurve curve) noexcept {
     if (curve == ScaleCurve::Surge) {
-        return StageCurveSpec{
-            .knee_early = 18.0,
-            .knee_late = 60.0,
-            .mid_boost = 0.85,
-            .mid_exp = 2.10,
-            .late_exp = 0.78,
-        };
+        return kLevelCurveSurge;
     }
-    return StageCurveSpec{
-        .knee_early = 20.0,
-        .knee_late = 65.0,
-        .mid_boost = 0.55,
-        .mid_exp = 1.85,
-        .late_exp = 0.72,
-    };
+    return kLevelCurveRevamped;
 }
 
 f64 EvalStageCurve(f64 x, const StageCurveSpec& spec) noexcept {
@@ -146,7 +158,7 @@ i64 ApplyAdvantageEdge(i64 sym_pct, bool favored, i32 setting_pct, i32 extra_edg
 
 i32 EvalComebackBonusPct(i64 current_hp, i64 max_hp, bool favored, ScaleCurve curve) noexcept {
     if (curve == ScaleCurve::Classic || !favored || max_hp <= 0 || current_hp <= 0) return 0;
-    if (current_hp > max_hp / 4) return 0;
+    if (current_hp > max_hp / kOverflowQuarterDivisor) return 0;
     const f64 deficit = 1.0 - ((4.0 * static_cast<f64>(current_hp)) / static_cast<f64>(max_hp));
     const f64 peak = curve == ScaleCurve::Surge ? 20.0 : 12.0;
     return static_cast<i32>(std::llround(peak * deficit * deficit));
@@ -179,9 +191,9 @@ i64 ScaleRelativeLevel(i64 value, i64 target_level, i64 base_level, f64 exponent
 
 i64 EvalTrueHit2rn(i64 pct) noexcept {
     const i64 p = std::clamp<i64>(pct, 0, kPercent);
-    if (p <= 50) return ((p * p) + 25) / 50;
+    if (p <= kHalfPercent) return ((p * p) + kQuarterPercent) / kHalfPercent;
     const i64 inv = kPercent - p;
-    return kPercent - (((inv * inv) + 25) / 50);
+    return kPercent - (((inv * inv) + kQuarterPercent) / kHalfPercent);
 }
 
 f64 EvalRationalMitigation(f64 stat, f64 k_scale) noexcept {

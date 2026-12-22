@@ -5,6 +5,17 @@
 
 namespace client {
 
+namespace {
+
+constexpr u32 kLightCullGroupSize = 64u;
+constexpr u32 kRtxGiDispatchX = 16u;
+constexpr u32 kRtxGiDispatchY = 9u;
+constexpr u32 kRadianceGiDispatchXY = 8u;
+constexpr u32 kFullscreenTriangleVertices = 3u;
+constexpr Vec4 kForwardPlusClearColor{0.02f, 0.02f, 0.04f, 1.0f};
+
+} // namespace
+
 // --- 5. Mod-Injectable Slang Post Passes ---
 
 void ModPostPassRegistry::RegisterPass(ModPostPassDesc desc) {
@@ -50,7 +61,7 @@ Expected<usize, Str> BuildAdvancedHd2dPipeline(FrameGraph& fg, rhi::Device& devi
         [pso = scene.light_cull_pso, count = std::max<u32>(scene.light_count, 1u)](rhi::Device& dev,
                                                                                    rhi::CommandListHandle cmd) {
             dev.CmdBindPipeline(cmd, pso);
-            dev.CmdDispatch(cmd, (count + 63u) / 64u, 1u, 1u);
+            dev.CmdDispatch(cmd, (count + kLightCullGroupSize - 1u) / kLightCullGroupSize, 1u, 1u);
         },
     });
 
@@ -63,7 +74,8 @@ Expected<usize, Str> BuildAdvancedHd2dPipeline(FrameGraph& fg, rhi::Device& devi
         [use_rtx, rc_pso = scene.radiance_cascades_pso, rtx_pso = scene.rtx_rayquery_pso](rhi::Device& dev,
                                                                                           rhi::CommandListHandle cmd) {
             dev.CmdBindPipeline(cmd, use_rtx ? rtx_pso : rc_pso);
-            dev.CmdDispatch(cmd, use_rtx ? 16u : 8u, use_rtx ? 9u : 8u, 1u);
+            dev.CmdDispatch(cmd, use_rtx ? kRtxGiDispatchX : kRadianceGiDispatchXY,
+                            use_rtx ? kRtxGiDispatchY : kRadianceGiDispatchXY, 1u);
         },
     });
 
@@ -75,10 +87,9 @@ Expected<usize, Str> BuildAdvancedHd2dPipeline(FrameGraph& fg, rhi::Device& devi
         enabled_mods.empty(),
         [&fg, hdr_target, pso = scene.base_scene.agx_pipeline](rhi::Device& dev, rhi::CommandListHandle cmd) {
             const std::array<rhi::TextureHandle, 1> targets{fg.PhysicalTexture(hdr_target)};
-            dev.CmdBeginPass(
-                cmd, rhi::RenderPassDesc{"Hd2dForwardPlusAgx", targets, {}, true, Vec4{0.02f, 0.02f, 0.04f, 1.0f}});
+            dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"Hd2dForwardPlusAgx", targets, {}, true, kForwardPlusClearColor});
             dev.CmdBindPipeline(cmd, pso);
-            dev.CmdDraw(cmd, 3u, 1u);
+            dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u);
             dev.CmdEndPass(cmd);
         },
     });
@@ -107,7 +118,7 @@ Expected<usize, Str> BuildAdvancedHd2dPipeline(FrameGraph& fg, rhi::Device& devi
                 const std::array<rhi::TextureHandle, 1> targets{fg.PhysicalTexture(out_target)};
                 dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"ModPostPass", targets, {}, false, Vec4{0.0f}});
                 dev.CmdBindPipeline(cmd, mod_pso);
-                dev.CmdDraw(cmd, 3u, 1u);
+                dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u);
                 dev.CmdEndPass(cmd);
             },
         });

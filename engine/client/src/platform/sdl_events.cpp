@@ -19,26 +19,32 @@ void OpenGamepad(std::vector<void*>& pads, SDL_JoystickID id) {
 }
 
 u32 GamepadMask(SDL_Gamepad* pad, const InputActionMap& map, Vec2& analog_out) {
+    constexpr f32 kAxisNegativeFullScale = 32768.0f;
+    constexpr f32 kAxisPositiveFullScale = 32767.0f;
+    constexpr f32 kTriggerPressThreshold = 0.25f;
+    constexpr f32 kLeftStickDeadzone = 0.25f;
+    constexpr f32 kLeftStickDirectionRatio = 0.35f;
+    constexpr f32 kRightStickThreshold = 0.35f;
     u32 mask = InputKeyNone;
     for (const auto& [button, bit] : map.GamepadBindings()) {
         if (SDL_GetGamepadButton(pad, static_cast<SDL_GamepadButton>(button))) mask |= bit;
     }
     const auto axis = [pad](SDL_GamepadAxis id) {
         const auto raw = SDL_GetGamepadAxis(pad, id);
-        return static_cast<f32>(raw) / (raw < 0 ? 32768.0f : 32767.0f);
+        return static_cast<f32>(raw) / (raw < 0 ? kAxisNegativeFullScale : kAxisPositiveFullScale);
     };
-    if (axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) >= 0.25f) mask |= InputKeyLeftTrigger;
-    if (axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) >= 0.25f) mask |= InputKeyRightTrigger;
+    if (axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) >= kTriggerPressThreshold) mask |= InputKeyLeftTrigger;
+    if (axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) >= kTriggerPressThreshold) mask |= InputKeyRightTrigger;
     const Vec2 stick{axis(SDL_GAMEPAD_AXIS_LEFTX), axis(SDL_GAMEPAD_AXIS_LEFTY)};
     const f32 length = std::hypot(stick.x, stick.y);
-    if (length >= 0.25f) {
+    if (length >= kLeftStickDeadzone) {
         if (length > std::hypot(analog_out.x, analog_out.y)) analog_out = stick;
         // A radial dead zone preserves diagonals even near the edge of the dead zone.
-        if (std::abs(stick.x) >= 0.35f * length) mask |= stick.x < 0 ? InputKeyLeft : InputKeyRight;
-        if (std::abs(stick.y) >= 0.35f * length) mask |= stick.y < 0 ? InputKeyUp : InputKeyDown;
+        if (std::abs(stick.x) >= kLeftStickDirectionRatio * length) mask |= stick.x < 0 ? InputKeyLeft : InputKeyRight;
+        if (std::abs(stick.y) >= kLeftStickDirectionRatio * length) mask |= stick.y < 0 ? InputKeyUp : InputKeyDown;
     }
     const Vec2 camera{axis(SDL_GAMEPAD_AXIS_RIGHTX), axis(SDL_GAMEPAD_AXIS_RIGHTY)};
-    if (std::hypot(camera.x, camera.y) >= 0.35f && std::abs(camera.x) >= std::abs(camera.y))
+    if (std::hypot(camera.x, camera.y) >= kRightStickThreshold && std::abs(camera.x) >= std::abs(camera.y))
         mask |= camera.x < 0 ? InputKeyPrevious : InputKeyNext;
     return mask;
 }

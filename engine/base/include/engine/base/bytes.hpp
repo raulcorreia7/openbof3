@@ -25,7 +25,7 @@ template <byte_like B> [[nodiscard]] constexpr core::u8 Octet(B byte) noexcept {
 
 template <std::unsigned_integral T, bool big_endian>
 [[nodiscard]] constexpr unsigned ShiftOf(core::usize index) noexcept {
-    return static_cast<unsigned>((big_endian ? sizeof(T) - 1 - index : index) * 8);
+    return static_cast<unsigned>((big_endian ? sizeof(T) - 1 - index : index) * kBitsPerByte);
 }
 
 template <std::unsigned_integral T, bool big_endian, byte_like B>

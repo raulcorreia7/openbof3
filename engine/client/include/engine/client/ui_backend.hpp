@@ -70,17 +70,23 @@ struct UIInputEvent {
     }
 };
 
+inline constexpr Vec4 kDefaultUiSurfaceRgba{0.08f, 0.09f, 0.12f, 0.90f};
+inline constexpr Vec4 kDefaultUiAccentRgba{0.85f, 0.65f, 0.25f, 1.00f};
+inline constexpr Vec4 kDefaultUiTextRgba{0.95f, 0.95f, 0.97f, 1.00f};
+inline constexpr f32 kDefaultUiViewportWidth = 1280.0f;
+inline constexpr f32 kDefaultUiViewportHeight = 720.0f;
+
 struct UIThemeSpec {
     StrID id{};
-    Vec4 surface_rgba{0.08f, 0.09f, 0.12f, 0.90f};
-    Vec4 accent_rgba{0.85f, 0.65f, 0.25f, 1.00f};
-    Vec4 text_rgba{0.95f, 0.95f, 0.97f, 1.00f};
+    Vec4 surface_rgba = kDefaultUiSurfaceRgba;
+    Vec4 accent_rgba = kDefaultUiAccentRgba;
+    Vec4 text_rgba = kDefaultUiTextRgba;
     f32 scale = 1.0f;
 };
 
 struct UIRenderTarget {
-    f32 viewport_w = 1280.0f;
-    f32 viewport_h = 720.0f;
+    f32 viewport_w = kDefaultUiViewportWidth;
+    f32 viewport_h = kDefaultUiViewportHeight;
     f32 dpi_scale = 1.0f;
     ArenaUIDrawList* draw_list = nullptr;
 };

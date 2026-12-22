@@ -22,8 +22,10 @@
 using Mat3 = glm::mat3;
 using Mat4 = glm::mat4;
 
-static_assert(sizeof(Mat3) == 36 && std::is_trivially_copyable_v<Mat3>);
-static_assert(sizeof(Mat4) == 64 && std::is_trivially_copyable_v<Mat4>);
+inline constexpr usize kMat3ExpectedBytes = 36u;
+inline constexpr usize kMat4ExpectedBytes = 64u;
+static_assert(sizeof(Mat3) == kMat3ExpectedBytes && std::is_trivially_copyable_v<Mat3>);
+static_assert(sizeof(Mat4) == kMat4ExpectedBytes && std::is_trivially_copyable_v<Mat4>);
 
 namespace math {
 

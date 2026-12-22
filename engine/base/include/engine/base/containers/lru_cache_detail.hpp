@@ -22,6 +22,12 @@ struct LRUCacheStats {
 namespace detail {
 
 inline constexpr u32 kLRUInvalid = std::numeric_limits<u32>::max();
+inline constexpr usize kLRUMinTableCapacity = 16u;
+inline constexpr usize kLRUDefaultMaxEntries = 256u;
+inline constexpr usize kLRUDefaultMaxBytes = usize{16} * kBytesPerMiB;
+inline constexpr usize kLRUInitialReserveCap = 1024u;
+inline constexpr usize kLRURehashLoadNumerator = 7u;
+inline constexpr usize kLRURehashLoadDenominator = 10u;
 
 enum class LRUBucketState : u8 { Empty = 0, Occupied = 1, Tombstone = 2 };
 
@@ -33,10 +39,10 @@ struct LRUBucket {
 
 class LRUHashTable {
 public:
-    explicit LRUHashTable(usize min_cap = 16u) { Reset(min_cap); }
+    explicit LRUHashTable(usize min_cap = kLRUMinTableCapacity) { Reset(min_cap); }
 
     void Reset(usize new_cap) {
-        const usize cap = std::bit_ceil(std::max<usize>(16u, new_cap));
+        const usize cap = std::bit_ceil(std::max<usize>(kLRUMinTableCapacity, new_cap));
         m_buckets.assign(cap, LRUBucket{});
         m_tombstones = 0u;
     }
@@ -48,7 +54,8 @@ public:
 
     [[nodiscard]] usize capacity() const noexcept { return m_buckets.size(); }
     [[nodiscard]] bool NeedsRehash(usize live_count) const noexcept {
-        return (live_count + m_tombstones + 1u) * 10u >= m_buckets.size() * 7u;
+        return (live_count + m_tombstones + 1u) * kLRURehashLoadDenominator >=
+               m_buckets.size() * kLRURehashLoadNumerator;
     }
 
     template <class KeyMatch> [[nodiscard]] usize FindBucket(u64 h, usize live_count, KeyMatch&& match) const {

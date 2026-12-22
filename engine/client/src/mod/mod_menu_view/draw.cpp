@@ -49,7 +49,8 @@ void DrawHeaderText(const DrawSurface& surface, const DrawerMetrics& m, const Mo
     Str badge_text;
     f32 badge_w = 0.0f;
     if (const Str badge = MakeBadge(page); !badge.empty()) {
-        Str fitted = FitText(badge, m.cw * 0.55f, m.badge_px);
+        constexpr f32 kMaxBadgeWidthRatio = 0.55f;
+        Str fitted = FitText(badge, m.cw * kMaxBadgeWidthRatio, m.badge_px);
         badge_w = MeasureText(fitted, m.badge_px);
         const f32 title_w = MeasureText(title, m.title_px);
         if (title_w + m.gap + badge_w > m.cw) {

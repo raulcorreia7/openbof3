@@ -44,15 +44,17 @@ private:
     void Initialize();
 
     struct BlockHeader {
+        static constexpr usize kSizeFlagsMask = usize{3};
+
         BlockHeader* prev_phys = nullptr;
         usize size_flags = 0; // bit 0 = is_free, bit 1 = prev_is_free
         BlockHeader* next_free = nullptr;
         BlockHeader* prev_free = nullptr;
 
-        [[nodiscard]] usize size() const noexcept { return size_flags & ~usize{3}; }
+        [[nodiscard]] usize size() const noexcept { return size_flags & ~kSizeFlagsMask; }
         [[nodiscard]] bool IsFree() const noexcept { return (size_flags & usize{1}) != 0; }
         [[nodiscard]] bool PrevIsFree() const noexcept { return (size_flags & usize{2}) != 0; }
-        void SetSize(usize s) noexcept { size_flags = (s & ~usize{3}) | (size_flags & usize{3}); }
+        void SetSize(usize s) noexcept { size_flags = (s & ~kSizeFlagsMask) | (size_flags & kSizeFlagsMask); }
         void SetFree(bool f) noexcept {
             if (f)
                 size_flags |= usize{1};

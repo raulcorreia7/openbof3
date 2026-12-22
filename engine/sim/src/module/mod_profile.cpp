@@ -18,6 +18,7 @@ using core::StoreLe;
 inline constexpr u32 kSectionSaves = 1u;
 inline constexpr u32 kSectionSettings = 2u;
 inline constexpr u32 kSectionCount = 2u;
+inline constexpr u32 kAllSectionsMask = (1u << kSectionCount) - 1u;
 
 // Minimum encoded bytes per record: two u64 length prefixes (saves) or two u64 prefixes plus a u32 value.
 inline constexpr u64 kMinSaveRecordSize = 16u;
@@ -186,7 +187,7 @@ bool DecodeState(ByteSpan data, ModStateSnapshot& parsed) {
     for (u32 i = 0; i < *section_count; ++i) {
         if (!DecodeSection(ar, parsed, seen)) return false;
     }
-    return seen == 3u && ar.Remaining() == 0u;
+    return seen == kAllSectionsMask && ar.Remaining() == 0u;
 }
 
 } // namespace
