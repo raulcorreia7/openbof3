@@ -100,66 +100,47 @@ struct WorkbufCapGuard {
     }
 };
 
+template <class Decoder, class AllocFn, class InitFn, class UpcastFn>
+wuffs_base__image_decoder* ensure_wuffs_decoder(WuffsUniquePtr<Decoder>& slot, usize decoder_size, AllocFn alloc_fn,
+                                                InitFn init_fn, UpcastFn upcast_fn, bool& recognized_by_wuffs) {
+    recognized_by_wuffs = true;
+    if (!slot) slot.reset(alloc_fn());
+    if (!slot) return nullptr;
+    const wuffs_base__status status = init_fn(slot.get(), decoder_size, WUFFS_VERSION, 0);
+    return wuffs_base__status__is_ok(&status) ? upcast_fn(slot.get()) : nullptr;
+}
+
 wuffs_base__image_decoder* init_wuffs_decoder_for_fourcc(ThreadWuffsScratch& tls, i32 fourcc,
                                                          bool& recognized_by_wuffs) {
-    wuffs_base__status status = wuffs_base__make_status(nullptr);
     switch (fourcc) {
     case WUFFS_BASE__FOURCC__PNG:
-        recognized_by_wuffs = true;
-        if (!tls.png) tls.png.reset(wuffs_png__decoder__alloc());
-        if (!tls.png) return nullptr;
-        status = wuffs_png__decoder__initialize(tls.png.get(), sizeof__wuffs_png__decoder(), WUFFS_VERSION, 0);
-        return wuffs_base__status__is_ok(&status)
-                   ? wuffs_png__decoder__upcast_as__wuffs_base__image_decoder(tls.png.get())
-                   : nullptr;
+        return ensure_wuffs_decoder(tls.png, sizeof__wuffs_png__decoder(), wuffs_png__decoder__alloc,
+                                    wuffs_png__decoder__initialize,
+                                    wuffs_png__decoder__upcast_as__wuffs_base__image_decoder, recognized_by_wuffs);
     case WUFFS_BASE__FOURCC__JPEG:
-        recognized_by_wuffs = true;
-        if (!tls.jpeg) tls.jpeg.reset(wuffs_jpeg__decoder__alloc());
-        if (!tls.jpeg) return nullptr;
-        status = wuffs_jpeg__decoder__initialize(tls.jpeg.get(), sizeof__wuffs_jpeg__decoder(), WUFFS_VERSION, 0);
-        return wuffs_base__status__is_ok(&status)
-                   ? wuffs_jpeg__decoder__upcast_as__wuffs_base__image_decoder(tls.jpeg.get())
-                   : nullptr;
+        return ensure_wuffs_decoder(tls.jpeg, sizeof__wuffs_jpeg__decoder(), wuffs_jpeg__decoder__alloc,
+                                    wuffs_jpeg__decoder__initialize,
+                                    wuffs_jpeg__decoder__upcast_as__wuffs_base__image_decoder, recognized_by_wuffs);
     case WUFFS_BASE__FOURCC__BMP:
-        recognized_by_wuffs = true;
-        if (!tls.bmp) tls.bmp.reset(wuffs_bmp__decoder__alloc());
-        if (!tls.bmp) return nullptr;
-        status = wuffs_bmp__decoder__initialize(tls.bmp.get(), sizeof__wuffs_bmp__decoder(), WUFFS_VERSION, 0);
-        return wuffs_base__status__is_ok(&status)
-                   ? wuffs_bmp__decoder__upcast_as__wuffs_base__image_decoder(tls.bmp.get())
-                   : nullptr;
+        return ensure_wuffs_decoder(tls.bmp, sizeof__wuffs_bmp__decoder(), wuffs_bmp__decoder__alloc,
+                                    wuffs_bmp__decoder__initialize,
+                                    wuffs_bmp__decoder__upcast_as__wuffs_base__image_decoder, recognized_by_wuffs);
     case WUFFS_BASE__FOURCC__GIF:
-        recognized_by_wuffs = true;
-        if (!tls.gif) tls.gif.reset(wuffs_gif__decoder__alloc());
-        if (!tls.gif) return nullptr;
-        status = wuffs_gif__decoder__initialize(tls.gif.get(), sizeof__wuffs_gif__decoder(), WUFFS_VERSION, 0);
-        return wuffs_base__status__is_ok(&status)
-                   ? wuffs_gif__decoder__upcast_as__wuffs_base__image_decoder(tls.gif.get())
-                   : nullptr;
+        return ensure_wuffs_decoder(tls.gif, sizeof__wuffs_gif__decoder(), wuffs_gif__decoder__alloc,
+                                    wuffs_gif__decoder__initialize,
+                                    wuffs_gif__decoder__upcast_as__wuffs_base__image_decoder, recognized_by_wuffs);
     case WUFFS_BASE__FOURCC__TGA:
-        recognized_by_wuffs = true;
-        if (!tls.tga) tls.tga.reset(wuffs_targa__decoder__alloc());
-        if (!tls.tga) return nullptr;
-        status = wuffs_targa__decoder__initialize(tls.tga.get(), sizeof__wuffs_targa__decoder(), WUFFS_VERSION, 0);
-        return wuffs_base__status__is_ok(&status)
-                   ? wuffs_targa__decoder__upcast_as__wuffs_base__image_decoder(tls.tga.get())
-                   : nullptr;
+        return ensure_wuffs_decoder(tls.tga, sizeof__wuffs_targa__decoder(), wuffs_targa__decoder__alloc,
+                                    wuffs_targa__decoder__initialize,
+                                    wuffs_targa__decoder__upcast_as__wuffs_base__image_decoder, recognized_by_wuffs);
     case WUFFS_BASE__FOURCC__WEBP:
-        recognized_by_wuffs = true;
-        if (!tls.webp) tls.webp.reset(wuffs_webp__decoder__alloc());
-        if (!tls.webp) return nullptr;
-        status = wuffs_webp__decoder__initialize(tls.webp.get(), sizeof__wuffs_webp__decoder(), WUFFS_VERSION, 0);
-        return wuffs_base__status__is_ok(&status)
-                   ? wuffs_webp__decoder__upcast_as__wuffs_base__image_decoder(tls.webp.get())
-                   : nullptr;
+        return ensure_wuffs_decoder(tls.webp, sizeof__wuffs_webp__decoder(), wuffs_webp__decoder__alloc,
+                                    wuffs_webp__decoder__initialize,
+                                    wuffs_webp__decoder__upcast_as__wuffs_base__image_decoder, recognized_by_wuffs);
     case WUFFS_BASE__FOURCC__QOI:
-        recognized_by_wuffs = true;
-        if (!tls.qoi) tls.qoi.reset(wuffs_qoi__decoder__alloc());
-        if (!tls.qoi) return nullptr;
-        status = wuffs_qoi__decoder__initialize(tls.qoi.get(), sizeof__wuffs_qoi__decoder(), WUFFS_VERSION, 0);
-        return wuffs_base__status__is_ok(&status)
-                   ? wuffs_qoi__decoder__upcast_as__wuffs_base__image_decoder(tls.qoi.get())
-                   : nullptr;
+        return ensure_wuffs_decoder(tls.qoi, sizeof__wuffs_qoi__decoder(), wuffs_qoi__decoder__alloc,
+                                    wuffs_qoi__decoder__initialize,
+                                    wuffs_qoi__decoder__upcast_as__wuffs_base__image_decoder, recognized_by_wuffs);
     default:
         recognized_by_wuffs = false;
         return nullptr;

@@ -87,6 +87,66 @@ void expand_ktx2_rgba8(ByteSpan source, u64 pixel_count, Ktx2UncompressedLayout 
         dst[3] = static_cast<byte>(a);
     }
 }
+[[nodiscard]] bool validate_ktx2_header(const DecodedKtx2Header& hdr) noexcept {
+    const u32 max_dimension = std::max({hdr.pixel_width, hdr.pixel_height, hdr.pixel_depth});
+    return image_dimensions_allowed(hdr.pixel_width, hdr.pixel_height) &&
+           (hdr.face_count <= 1u || hdr.face_count == 6u) && hdr.supercompression_scheme <= 3u &&
+           !std::cmp_greater(hdr.level_count, std::bit_width(max_dimension));
+}
+
+[[nodiscard]] bool parse_ktx2_levels(ByteSpan raw, DecodedKtx2Header& hdr, Ktx2UncompressedLayout layout) {
+    const bool validate_level_sizes =
+        layout.channels != 0u && (hdr.supercompression_scheme == 0u || hdr.supercompression_scheme == 2u);
+    const u32 level_entries = std::max(1u, hdr.level_count);
+    if (level_entries > (raw.size() - 80u) / 24u) return false;
+    const usize level_table_end = 80u + static_cast<usize>(level_entries) * 24u;
+
+    hdr.levels.reserve(level_entries);
+    for (u32 i = 0; i < level_entries; ++i) {
+        const usize off = 80u + static_cast<usize>(i) * 24u;
+        const DecodedKtx2Level lvl{
+            foundation::base::load_le<u64>(raw.data() + off),
+            foundation::base::load_le<u64>(raw.data() + off + 8u),
+            foundation::base::load_le<u64>(raw.data() + off + 16u),
+        };
+        if (lvl.byte_offset < level_table_end || lvl.byte_offset > raw.size() || lvl.byte_length == 0 ||
+            lvl.byte_length > raw.size() - lvl.byte_offset) {
+            return false;
+        }
+        if (validate_level_sizes) {
+            u64 expected_bytes = 0;
+            if (!ktx2_expected_level_bytes(hdr, i, layout.channels, expected_bytes) ||
+                lvl.uncompressed_byte_length != expected_bytes ||
+                (hdr.supercompression_scheme == 0u && lvl.byte_length != expected_bytes)) {
+                return false;
+            }
+        }
+        hdr.levels.push_back(lvl);
+    }
+    return true;
+}
+
+[[nodiscard]] bool decode_ktx2_level0_rgba8(ByteSpan raw, DecodedKtx2Header& hdr, Ktx2UncompressedLayout layout) {
+    // Decode uncompressed or Zstd-supercompressed 8-bit color formats to tightly packed RGBA8 level 0.
+    if (layout.channels == 0u || hdr.pixel_depth != 0u || hdr.layer_count != 0u || hdr.face_count > 1u) {
+        return true;
+    }
+    const auto& l0 = hdr.levels[0];
+    const ByteSpan slice = raw.subspan(static_cast<usize>(l0.byte_offset), static_cast<usize>(l0.byte_length));
+    const u64 pixel_count = static_cast<u64>(hdr.pixel_width) * hdr.pixel_height;
+    const auto expected_source = static_cast<usize>(pixel_count * layout.channels);
+
+    if (hdr.supercompression_scheme == 0u) {
+        expand_ktx2_rgba8(slice, pixel_count, layout, hdr.rgba8_level0);
+    } else if (hdr.supercompression_scheme == 2u) {
+        auto inflated = zstd_decompress(slice, expected_source);
+        if (!inflated || inflated->size() != expected_source) {
+            return false;
+        }
+        expand_ktx2_rgba8(ByteSpan{inflated->data(), inflated->size()}, pixel_count, layout, hdr.rgba8_level0);
+    }
+    return true;
+}
 } // namespace
 
 Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw) {
@@ -96,7 +156,6 @@ Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw) {
     }
 
     auto read_u32 = [&](usize off) noexcept -> u32 { return foundation::base::load_le<u32>(raw.data() + off); };
-    auto read_u64 = [&](usize off) noexcept -> u64 { return foundation::base::load_le<u64>(raw.data() + off); };
 
     auto hdr = std::make_shared<DecodedKtx2Header>();
     hdr->vk_format = read_u32(12);
@@ -109,60 +168,12 @@ Expected<AssetPayload, AssetError> decode_ktx2(ByteSpan raw) {
     hdr->level_count = read_u32(40);
     hdr->supercompression_scheme = read_u32(44);
 
-    const u32 max_dimension = std::max({hdr->pixel_width, hdr->pixel_height, hdr->pixel_depth});
-    if (!image_dimensions_allowed(hdr->pixel_width, hdr->pixel_height) ||
-        (hdr->face_count > 1 && hdr->face_count != 6) || hdr->supercompression_scheme > 3 ||
-        std::cmp_greater(hdr->level_count, std::bit_width(max_dimension))) {
+    if (!validate_ktx2_header(*hdr)) {
         return std::unexpected(AssetError::DecodeFailed);
     }
-
     const Ktx2UncompressedLayout layout = ktx2_uncompressed_layout(hdr->vk_format);
-    const bool validate_level_sizes =
-        layout.channels != 0u && (hdr->supercompression_scheme == 0u || hdr->supercompression_scheme == 2u);
-
-    const u32 level_entries = std::max(1u, hdr->level_count);
-    if (level_entries > (raw.size() - 80u) / 24u) return std::unexpected(AssetError::DecodeFailed);
-    const usize level_table_end = 80u + static_cast<usize>(level_entries) * 24u;
-
-    hdr->levels.reserve(level_entries);
-    for (u32 i = 0; i < level_entries; ++i) {
-        const usize off = 80u + static_cast<usize>(i) * 24u;
-        const DecodedKtx2Level lvl{read_u64(off), read_u64(off + 8u), read_u64(off + 16u)};
-        if (lvl.byte_offset < level_table_end || lvl.byte_offset > raw.size() || lvl.byte_length == 0 ||
-            lvl.byte_length > raw.size() - lvl.byte_offset) {
-            return std::unexpected(AssetError::DecodeFailed);
-        }
-        if (validate_level_sizes) {
-            u64 expected_bytes = 0;
-            if (!ktx2_expected_level_bytes(*hdr, i, layout.channels, expected_bytes)) {
-                return std::unexpected(AssetError::DecodeFailed);
-            }
-            if (lvl.uncompressed_byte_length != expected_bytes) {
-                return std::unexpected(AssetError::DecodeFailed);
-            }
-            if (hdr->supercompression_scheme == 0u && lvl.byte_length != expected_bytes) {
-                return std::unexpected(AssetError::DecodeFailed);
-            }
-        }
-        hdr->levels.push_back(lvl);
-    }
-
-    // Decode uncompressed or Zstd-supercompressed 8-bit color formats to tightly packed RGBA8 level 0.
-    if (layout.channels != 0u && hdr->pixel_depth == 0u && hdr->layer_count == 0u && hdr->face_count <= 1u) {
-        const auto& l0 = hdr->levels[0];
-        const ByteSpan slice = raw.subspan(static_cast<usize>(l0.byte_offset), static_cast<usize>(l0.byte_length));
-        const u64 pixel_count = static_cast<u64>(hdr->pixel_width) * hdr->pixel_height;
-        const auto expected_source = static_cast<usize>(pixel_count * layout.channels);
-
-        if (hdr->supercompression_scheme == 0u) {
-            expand_ktx2_rgba8(slice, pixel_count, layout, hdr->rgba8_level0);
-        } else if (hdr->supercompression_scheme == 2u) {
-            auto inflated = zstd_decompress(slice, expected_source);
-            if (!inflated || inflated->size() != expected_source) {
-                return std::unexpected(AssetError::DecodeFailed);
-            }
-            expand_ktx2_rgba8(ByteSpan{inflated->data(), inflated->size()}, pixel_count, layout, hdr->rgba8_level0);
-        }
+    if (!parse_ktx2_levels(raw, *hdr, layout) || !decode_ktx2_level0_rgba8(raw, *hdr, layout)) {
+        return std::unexpected(AssetError::DecodeFailed);
     }
 
     AssetPayload out{};
