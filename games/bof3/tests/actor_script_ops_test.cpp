@@ -1,11 +1,15 @@
-#include <bof3/actor_script_ops.hpp>
+#include <bof3/domain/actor/actor_navigation.hpp>
+#include <bof3/domain/actor/actor_spawn.hpp>
+#include <bof3/domain/actor/actor_tint_fade.hpp>
+#include <bof3/domain/actor/script_sound_ops.hpp>
+#include <bof3/domain/actor/script_stage_ops.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
 
 namespace {
 
-using namespace bof3::actor_script_ops;
+using namespace bof3::domain::actor;
 
 bof3::i32 g_last_se = -1;
 bof3::i32 g_last_bgm = -1;
@@ -37,11 +41,11 @@ void reset_state() {
 
 } // namespace
 
-TEST_CASE("actor_script_ops: sound opcodes and cursor advancement") {
+TEST_CASE("domain::actor: sound opcodes and cursor advancement") {
     reset_state();
     std::array<bof3::u8, 16> state{};
     const std::array<bof3::u8, 16> stream{
-        kSoundOpPlaySePage2, 0x24u, kSoundOpPlayBgm, 0x11u, kSoundOpPlaySeq, 0x01u, 0x02u, 0x40u,
+        kSoundOpPlaySEPage2, 0x24u, kSoundOpPlayBGM, 0x11u, kSoundOpPlaySeq, 0x01u, 0x02u, 0x40u,
         kSoundOpPlayCue,     0x01u, 0x02u,           0x09u,
     };
     const SoundOpsContext ctx{
@@ -77,7 +81,7 @@ TEST_CASE("actor_script_ops: sound opcodes and cursor advancement") {
     CHECK(read_at<bof3::u16>(state.data(), kScriptCursorOffset) == 11u);
 }
 
-TEST_CASE("actor_script_ops: turn, route, examine probe, tint, scroll, and LP64 offsets") {
+TEST_CASE("domain::actor: turn, route, examine probe, tint, scroll, and LP64 offsets") {
     reset_state();
     CHECK(kActorStride == 0xA8u);
     CHECK(kScratchSelfOffset == 0x48u);
@@ -98,7 +102,7 @@ TEST_CASE("actor_script_ops: turn, route, examine probe, tint, scroll, and LP64 
     write_at<bof3::u8>(self.data(), kActorVarsOffset, 5u);
     write_at<bof3::u8>(self.data(), kActorTimerOffset, 10u);
     write_at<bof3::u8>(entity.data(), kActorTargetDirOffset, 0u);
-    run_actor_turn(
+    step_actor_turn(
         self.data(), entity.data(), [](bof3::u8*) { return 0; },
         [](bof3::u8*, bof3::u8 dir) {
             ++g_route_calls;
@@ -116,14 +120,14 @@ TEST_CASE("actor_script_ops: turn, route, examine probe, tint, scroll, and LP64 
 
     std::array<bof3::u8, kActorStride> current{};
     write_at<bof3::u16>(current.data(), kActorScriptCursorOffset, 5u);
-    tint_lighten_start(self.data(), current.data(),
+    start_tint_lighten(self.data(), current.data(),
                        [](bof3::u8*, bof3::i32, bof3::i32, bof3::i32, bof3::i32) { return bof3::u8{4u}; });
     CHECK(read_at<bof3::u8>(current.data(), kActorFadeSlotOffset) == 4u);
     CHECK(read_at<bof3::i8>(self.data(), kActorTintROffset) == -0x40);
     write_at<bof3::i8>(self.data(), kActorTintROffset, -0x7C);
     write_at<bof3::i8>(self.data(), kActorTintGOffset, -0x7C);
     write_at<bof3::i8>(self.data(), kActorTintBOffset, -0x7C);
-    tint_lighten_step(self.data(), current.data(), [](bof3::u8 slot) { g_free_fade_slot = slot; });
+    step_tint_lighten(self.data(), current.data(), [](bof3::u8 slot) { g_free_fade_slot = slot; });
     CHECK(g_free_fade_slot == 4);
     CHECK((read_at<bof3::u8>(self.data(), kActorFlagsOffset) & kActorFlagHidden) != 0u);
 
@@ -132,17 +136,17 @@ TEST_CASE("actor_script_ops: turn, route, examine probe, tint, scroll, and LP64 
     write_at<bof3::i16>(self.data(), kActorPosZIntOffset, 10);
     const std::array<bof3::u8, 8> route_entry{};
     const std::array<bof3::u8, 4> speed_scale{1u, 2u, 4u, 8u};
-    CHECK(actor_step_scroll(
+    CHECK(step_actor_scroll(
               self.data(), route_entry.data(), 0, 0u, 12, 0x20000, 0x30000, speed_scale.data(),
               [](bof3::i32, bof3::i32) { return 20; }, [](bof3::i32 h) { g_scroll_adv = h; }) == 0);
     CHECK(g_scroll_adv == 20);
     CHECK(read_at<bof3::i32>(self.data(), kActorPosXOffset) == 0x20000);
 }
 
-TEST_CASE("actor_script_ops: search spot and attached spawn record parsing") {
+TEST_CASE("domain::actor: search spot and attached spawn record parsing") {
     reset_state();
     std::array<bof3::u8, 0x80> scratch{};
-    std::array<bof3::u8, kEntityMax * kActorStride> actors{};
+    std::array<bof3::u8, kActorFieldCount * kActorStride> actors{};
     std::array<bof3::u8, 4 * kActorStride> party{};
     std::array<bof3::u8, 0x80> area_load{};
     std::array<bof3::u8, 32> search_flags{};
@@ -161,7 +165,7 @@ TEST_CASE("actor_script_ops: search spot and attached spawn record parsing") {
         .init_scratchpad = [](bof3::u8*) {},
         .ramp_clear = [](bof3::i32) {},
         .height_sample = [](bof3::i32, bof3::i32) { return 42; },
-        .set_option_flags = [](bof3::u8*) {},
+        .set_option_flags = [](const bof3::u8*) {},
         .set_cell_code = [](bof3::i32, bof3::i32, bof3::i32) { ++g_cell_writes; },
         .scene_select = [](bof3::i32) { return 0; },
         .script_select = [](bof3::i32 s) { g_script_sel = s; },

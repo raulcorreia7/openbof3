@@ -1,16 +1,20 @@
-#include <bof3/ui_palette_ops.hpp>
+#include <bof3/domain/ui/choice_panel.hpp>
+#include <bof3/domain/ui/message_lifecycle.hpp>
+#include <bof3/domain/ui/palette.hpp>
 
 #include "session_scene_frame.h"
 
 namespace {
 
+namespace ui = bof3::domain::ui;
+
 constexpr bof3::u32 kScratchpadBaseAddr = 0x1F800000u;
 constexpr bof3::usize kScratchSelfOffset = 0x48u;
 
 static_assert(kScratchSelfOffset == 0x48u);
-static_assert(bof3::ui_palette_ops::kMenuPanelStride == 0x28u);
-static_assert(bof3::ui_palette_ops::kPaletteFadeStride == 0x10u);
-static_assert(bof3::ui_palette_ops::kPaletteAnimStride == 0x20u);
+static_assert(ui::kPanelTaskStride == 0x28u);
+static_assert(ui::kPaletteFadeStride == 0x10u);
+static_assert(ui::kPaletteAnimStride == 0x20u);
 
 extern "C" {
 void* psx_host_ptr(bof3::u32 address);
@@ -52,17 +56,17 @@ void load_image_adapter(void* rect, bof3::u32* data) {
 }
 
 bof3::u8 mark_cells_adapter(bof3::u8 mode, bof3::u8 value, bof3::u8 search) {
-    return bof3::ui_palette_ops::palette_mark_cells(g_PaletteCells, scratchpad(), mode, value, search,
-                                                    &GFX_PaletteFindFreeCell, &GFX_PaletteFindCell);
+    return ui::mark_palette_cells(g_PaletteCells, scratchpad(), mode, value, search, &GFX_PaletteFindFreeCell,
+                                  &GFX_PaletteFindCell);
 }
 
 void answer_delay(bof3::u8 row, bof3::u8 delay0, bof3::u8 delay1) noexcept {
-    bof3::ui_palette_ops::message_answer_set_delay(g_UIMessageState, g_AnswerMessages,
-                                                   session_scene_frame()->variables.bytes, row, delay0, delay1);
+    ui::set_delayed_answer(g_UIMessageState, g_AnswerMessages, session_scene_frame()->variables.bytes, row, delay0,
+                           delay1);
 }
 
 void answer_plain(bof3::u8 row) noexcept {
-    bof3::ui_palette_ops::message_answer_set(g_UIMessageState, g_AnswerMessages, row);
+    ui::set_choice_answer(g_UIMessageState, g_AnswerMessages, row);
 }
 
 } // namespace
@@ -70,31 +74,29 @@ void answer_plain(bof3::u8 row) noexcept {
 extern "C" {
 
 void UI_MessageScrollChoice(void) {
-    const auto pressed = bof3::ui_palette_ops::read_at<bof3::u16>(g_PadStates, bof3::ui_palette_ops::kPadPressedOffset);
-    bof3::ui_palette_ops::message_scroll_choice(
-        g_UIMessageState, pressed, g_InputMasks[bof3::ui_palette_ops::kMenuInputConfirm], &INPUT_GetRepeatedButtons);
+    const auto pressed = ui::read_at<bof3::u16>(g_PadStates, ui::kPadPressedOffset);
+    ui::scroll_message_choice(g_UIMessageState, pressed, g_InputMasks[ui::kMenuInputConfirm],
+                              &INPUT_GetRepeatedButtons);
 }
 
 void UI_MessageUpdateChoiceInput(void) {
-    const auto pressed = bof3::ui_palette_ops::read_at<bof3::u16>(g_PadStates, bof3::ui_palette_ops::kPadPressedOffset);
-    bof3::ui_palette_ops::message_update_choice_input(
-        g_UIMessageState, g_UIPanelTasks, pressed, g_InputMasks[bof3::ui_palette_ops::kMenuInputCancel],
-        g_InputMasks[bof3::ui_palette_ops::kMenuInputConfirm], &INPUT_GetRepeatedButtons);
+    const auto pressed = ui::read_at<bof3::u16>(g_PadStates, ui::kPadPressedOffset);
+    ui::update_choice_input(g_UIMessageState, g_UIPanelTasks, pressed, g_InputMasks[ui::kMenuInputCancel],
+                            g_InputMasks[ui::kMenuInputConfirm], &INPUT_GetRepeatedButtons);
 }
 
 void UI_MessageWaitInput(void) {
-    const auto pressed = bof3::ui_palette_ops::read_at<bof3::u16>(g_PadStates, bof3::ui_palette_ops::kPadPressedOffset);
-    bof3::ui_palette_ops::message_wait_input(g_UIMessageState, pressed,
-                                             g_UIPanelTasks + bof3::ui_palette_ops::kBattleOwnerOffset,
-                                             &UI_MessageDrawWaitMarker);
+    const auto pressed = ui::read_at<bof3::u16>(g_PadStates, ui::kPadPressedOffset);
+    ui::wait_message_input(g_UIMessageState, pressed, g_UIPanelTasks + ui::kBattleOwnerOffset,
+                           &UI_MessageDrawWaitMarker);
 }
 
 void UI_MessagePhaseEnd(void) {
-    bof3::ui_palette_ops::message_phase_end(g_UIMessageState, &UI_MessageStartRequest);
+    ui::advance_message_phase_end(g_UIMessageState, &UI_MessageStartRequest);
 }
 
 void UI_MessageUpdatePage(void) {
-    if (bof3::ui_palette_ops::read_at<bof3::u8>(g_UIMessageState, bof3::ui_palette_ops::kMsgStepOffset) == 0u) {
+    if (ui::read_at<bof3::u8>(g_UIMessageState, ui::kMsgStepOffset) == 0u) {
         UI_MessageWaitInput();
     } else {
         UI_MessagePhaseEnd();
@@ -102,29 +104,27 @@ void UI_MessageUpdatePage(void) {
 }
 
 void UI_MessageLayoutChoicePanel(void) {
-    bof3::ui_palette_ops::message_layout_choice_panel(g_UIMessageState, g_UIPanelCurrent);
+    ui::layout_choice_panel(g_UIMessageState, g_UIPanelCurrent);
 }
 
 void UI_MessageDrawPresetRows(void) {
-    bof3::ui_palette_ops::message_draw_preset_rows(g_UIMessageState, g_UIPanelCurrent, g_UIPresetRowLayouts,
-                                                   &UI_TextDrawAt);
+    ui::draw_preset_choice_rows(g_UIMessageState, g_UIPanelCurrent, g_UIPresetRowLayouts, &UI_TextDrawAt);
 }
 
 void UI_MessageDrawTextRows(void) {
-    bof3::ui_palette_ops::message_draw_text_rows(g_UIMessageState, &UI_TextDrawAt);
+    ui::draw_choice_text_rows(g_UIMessageState, &UI_TextDrawAt);
 }
 
 void UI_MessageDrawPresetCursor(void) {
-    bof3::ui_palette_ops::message_draw_preset_cursor(g_UIMessageState, g_UIPanelCurrent, g_UIPresetRowLayouts + 2u,
-                                                     &UI_CursorDraw);
+    ui::draw_preset_choice_cursor(g_UIMessageState, g_UIPanelCurrent, g_UIPresetRowLayouts + 2u, &UI_CursorDraw);
 }
 
 void UI_MessageDrawChoiceCursor(void) {
-    bof3::ui_palette_ops::message_draw_choice_cursor(g_UIMessageState, g_UIPanelCurrent, &UI_CursorDraw);
+    ui::draw_choice_cursor(g_UIMessageState, g_UIPanelCurrent, &UI_CursorDraw);
 }
 
 void UI_MessageAnswerSet0(void) {
-    bof3::ui_palette_ops::message_answer_set_yes_no(g_UIMessageState, g_AnswerMessages, &g_InoculationState[5]);
+    ui::set_yes_no_answer(g_UIMessageState, g_AnswerMessages, &g_InoculationState[5]);
 }
 
 void UI_MessageAnswerSet1(void) {
@@ -174,48 +174,48 @@ void UI_MessageAnswerSet15(void) {
 }
 
 void GFX_PaletteLoad(bof3::u8* dest, bof3::i32 field) {
-    bof3::ui_palette_ops::palette_load_actor(get_self(), dest, field, g_GfxPalettePending);
+    ui::load_actor_palette(get_self(), dest, field, g_GfxPalettePending);
 }
 
 void GFX_PaletteUpload(void) {
-    bof3::ui_palette_ops::palette_upload(g_GfxPalettePending, &psx_host_ptr, &load_image_adapter);
+    ui::upload_palette(g_GfxPalettePending, &psx_host_ptr, &load_image_adapter);
 }
 
 void GFX_PaletteReset(void) {
-    bof3::ui_palette_ops::palette_reset(&psx_host_ptr);
+    ui::reset_palette_arena(&psx_host_ptr);
 }
 
 void GFX_PaletteCopy(bof3::i32 slot) {
-    bof3::ui_palette_ops::palette_copy(slot, g_GfxPalettePending, &psx_host_ptr);
+    ui::copy_palette_row(slot, g_GfxPalettePending, &psx_host_ptr);
 }
 
 void GFX_PaletteResetFades(void) {
-    bof3::ui_palette_ops::palette_reset_fades(g_PaletteFades, g_PaletteCells);
+    ui::reset_palette_fades(g_PaletteFades, g_PaletteCells);
 }
 
 void GFX_PaletteFreeSlot(bof3::i32 slot) {
-    bof3::ui_palette_ops::palette_free_slot(g_PaletteAnimations, slot);
+    ui::free_palette_slot(g_PaletteAnimations, slot);
 }
 
 void GFX_PaletteFreeSlotOwner(void* owner) {
-    bof3::ui_palette_ops::palette_free_slot_owner(g_PaletteAnimations, owner);
+    ui::free_palette_slot_by_owner(g_PaletteAnimations, owner);
 }
 
 void GFX_PaletteFreeAllSlots(void) {
-    bof3::ui_palette_ops::palette_free_all_slots(g_PaletteAnimations);
+    ui::free_all_palette_slots(g_PaletteAnimations);
 }
 
 bof3::i32 GFX_PaletteAllocFade(void* owner, bof3::i32 red, bof3::i32 green, bof3::i32 blue, bof3::i32 fade_flags) {
-    return bof3::ui_palette_ops::palette_alloc_fade(g_PaletteFades, static_cast<bof3::u8*>(owner), red, green, blue,
-                                                    fade_flags, &mark_cells_adapter);
+    return ui::allocate_palette_fade(g_PaletteFades, static_cast<bof3::u8*>(owner), red, green, blue, fade_flags,
+                                     &mark_cells_adapter);
 }
 
 void GFX_PaletteFreeFade(bof3::u8 index) {
-    bof3::ui_palette_ops::palette_free_fade(g_PaletteFades, index, &mark_cells_adapter);
+    ui::free_palette_fade(g_PaletteFades, index, &mark_cells_adapter);
 }
 
 void GFX_PaletteFreeFadeTarget(void* owner) {
-    bof3::ui_palette_ops::palette_free_fade_target(g_PaletteFades, owner, &mark_cells_adapter);
+    ui::free_palette_fade_by_target(g_PaletteFades, owner, &mark_cells_adapter);
 }
 
 bof3::u8 GFX_PaletteMarkCells(bof3::u8 mode, bof3::u8 value, bof3::u8 search) {

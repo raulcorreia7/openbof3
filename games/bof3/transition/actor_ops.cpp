@@ -1,10 +1,14 @@
-#include <bof3/actor_ops.hpp>
-
-#include <cstdint>
+#include <bof3/domain/actor/actor_pool.hpp>
+#include <bof3/domain/actor/actor_render.hpp>
+#include <bof3/domain/actor/actor_script_selector.hpp>
+#include <bof3/domain/actor/actor_spawn.hpp>
 
 namespace {
 
-bof3::u8* scratch_self_slot() noexcept;
+namespace actor = bof3::domain::actor;
+
+constexpr bof3::u32 kScratchpadBaseAddr = 0x1F800000u;
+constexpr bof3::u32 kPaletteMirrorAddr = 0x80039600u;
 
 extern "C" {
 void* psx_host_ptr(bof3::u32 address);
@@ -23,7 +27,7 @@ void Script_Begin(bof3::i32 script_id, bof3::i32 context);
 
 extern bof3::u8 g_Actors[];
 extern bof3::u8 g_SpawnedActors[];
-extern bof3::actor_ops::CallbackFn g_ActorTypes[];
+extern actor::VoidFn g_ActorTypes[];
 extern bof3::u8 g_AreaDrawMode;
 extern bof3::u8 g_GfxPalettePending;
 extern bof3::u8 g_GfxTransferCount;
@@ -39,16 +43,15 @@ extern bof3::u8 g_RouteSpeedScale[];
 } // extern "C"
 
 bof3::u8* scratch_self_slot() noexcept {
-    return static_cast<bof3::u8*>(psx_host_ptr(bof3::actor_ops::kScratchpadBaseAddr)) +
-           bof3::actor_ops::kScratchSelfOffset;
+    return static_cast<bof3::u8*>(psx_host_ptr(kScratchpadBaseAddr)) + actor::kScratchSelfOffset;
 }
 
 bof3::u8* get_self() noexcept {
-    return bof3::actor_ops::read_ptr(scratch_self_slot());
+    return actor::read_at<bof3::u8*>(scratch_self_slot(), 0u);
 }
 
-void set_self(bof3::u8* actor) noexcept {
-    bof3::actor_ops::write_ptr(scratch_self_slot(), actor);
+void set_self(bof3::u8* target) noexcept {
+    actor::write_at<bof3::u8*>(scratch_self_slot(), 0u, target);
 }
 
 } // namespace
@@ -56,42 +59,42 @@ void set_self(bof3::u8* actor) noexcept {
 extern "C" {
 
 void Actor_ReadValue(void) {
-    bof3::actor_ops::read_actor_value(&get_self, g_Actors, &Script_FindSlot, &Area_FindOverlappingActor);
+    actor::read_actor_value(&get_self, g_Actors, &Script_FindSlot, &Area_FindOverlappingActor);
 }
 
 void Actor_DispatchAll(void) {
-    bof3::actor_ops::dispatch_all_spawned(g_SpawnedActors, g_ActorTypes, &set_self);
+    actor::dispatch_all_spawned(g_SpawnedActors, g_ActorTypes, &set_self);
 }
 
 void Actor_BuildTransformMatrix(void* matrix) {
-    bof3::actor_ops::build_transform_matrix(get_self(), static_cast<bof3::u8*>(matrix), &RotTrans, &RotMatrix);
+    actor::build_transform_matrix(get_self(), static_cast<bof3::u8*>(matrix), &RotTrans, &RotMatrix);
 }
 
 void Actor_ProjectForDraw(void) {
-    bof3::actor_ops::project_for_draw(get_self(), g_AreaDrawMode, &Actor_ProjectVisible);
+    actor::project_for_draw(get_self(), g_AreaDrawMode, &Actor_ProjectVisible);
 }
 
 void Actor_SetSemiTransparent(void) {
-    auto* palette = static_cast<bof3::u16*>(psx_host_ptr(bof3::actor_ops::kPaletteMirrorAddr));
-    bof3::actor_ops::set_semi_transparent(palette, &get_self, &g_GfxPalettePending);
+    auto* palette = static_cast<bof3::u16*>(psx_host_ptr(kPaletteMirrorAddr));
+    actor::set_semi_transparent(palette, &get_self, &g_GfxPalettePending);
 }
 
 void Actor_SelectSprite(bof3::u32 record_index) {
-    const bof3::actor_ops::TransferState transfer{
+    const actor::TransferState transfer{
         .count = &g_GfxTransferCount,
         .dest_params = g_GfxTransferDestParams,
         .sources = g_GfxTransferSources,
         .guest_addr = &psx_guest_addr,
     };
-    bof3::actor_ops::select_sprite(&get_self, record_index, transfer);
+    actor::select_sprite(&get_self, record_index, transfer);
 }
 
 bof3::i32 Script_ReadValue(bof3::u32 type) {
     bof3::i32 hooked = 0;
-    if (Port_HookFuncCall(bof3::actor_ops::kHookScriptReadValue, &hooked, type) != 0) {
-        return static_cast<bof3::i32>(hooked);
+    if (Port_HookFuncCall(actor::kHookScriptReadValue, &hooked, type) != 0) {
+        return hooked;
     }
-    const bof3::actor_ops::ScriptReadEnv env{
+    const actor::ScriptReadEnv env{
         .scene_frame = session_scene_frame(),
         .game_area = g_GameArea,
         .scene_flags = &g_SceneFlags,
@@ -99,24 +102,24 @@ bof3::i32 Script_ReadValue(bof3::u32 type) {
         .save_data = g_SaveData,
         .get_self = &get_self,
     };
-    return bof3::actor_ops::read_script_value(type, env);
+    return actor::read_script_value(type, env);
 }
 
 void Script_DispatchSelector(bof3::u8 selector) {
-    const bof3::actor_ops::SelectorDispatchCallbacks cb{
+    const actor::SelectorDispatchCallbacks cb{
         .request = &Script_Request,
         .select = &Script_Select,
         .begin = &Script_Begin,
     };
-    bof3::actor_ops::dispatch_selector(&get_self, g_CurrentActor, g_ScriptSelectorSpecs, selector, cb);
+    actor::dispatch_selector(&get_self, g_CurrentActor, g_ScriptSelectorSpecs, selector, cb);
 }
 
 void Actor_StartFacingScript(void) {
-    bof3::actor_ops::start_facing_script(&get_self, &Script_Select, &Script_DispatchSelector);
+    actor::start_facing_script(&get_self, &Script_Select, &Script_DispatchSelector);
 }
 
 void Actor_SetOptionFlags(const bof3::u8* script) {
-    bof3::actor_ops::set_option_flags(&get_self, g_CurrentActor, g_RouteSpeedScale, script);
+    actor::set_option_flags(&get_self, g_CurrentActor, g_RouteSpeedScale, script);
 }
 
 } // extern "C"

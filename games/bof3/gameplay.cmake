@@ -116,14 +116,8 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/sound_ops.hpp
 		include/bof3/ui_panel_ops.hpp
 		include/bof3/state_mode_ops.hpp
-		include/bof3/actor_task_ops.hpp
-		include/bof3/actor_script_ops.hpp
-		include/bof3/area_scene_ops.hpp
-		include/bof3/ui_palette_ops.hpp
 		include/bof3/gfx_ui_ops.hpp
-		include/bof3/ui_panel_msg_ops.hpp
 		include/bof3/world_data_ops.hpp
-		include/bof3/actor_world_ops.hpp
 		include/bof3/area_overlay_ops.hpp
 		include/bof3/menu_bmagic_overlay_ops.hpp
 		include/bof3/area_scene_extra_ops.hpp
@@ -160,6 +154,37 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/cd/lz77_decoder.hpp
 		include/bof3/domain/emi/party_archive.hpp
 		include/bof3/domain/area/height_table.hpp
+		include/bof3/domain/actor/actor_layout.hpp
+		include/bof3/domain/actor/actor_navigation.hpp
+		include/bof3/domain/actor/actor_pool.hpp
+		include/bof3/domain/actor/actor_render.hpp
+		include/bof3/domain/actor/actor_script_selector.hpp
+		include/bof3/domain/actor/actor_spawn.hpp
+		include/bof3/domain/actor/actor_tint_fade.hpp
+		include/bof3/domain/actor/camera_pan.hpp
+		include/bof3/domain/actor/script_appearance_ops.hpp
+		include/bof3/domain/actor/script_control_ops.hpp
+		include/bof3/domain/actor/script_motion_ops.hpp
+		include/bof3/domain/actor/script_sound_ops.hpp
+		include/bof3/domain/actor/script_stage_ops.hpp
+		include/bof3/domain/ui/choice_motion.hpp
+		include/bof3/domain/ui/choice_panel.hpp
+		include/bof3/domain/ui/item_list_panel.hpp
+		include/bof3/domain/ui/memory_layout.hpp
+		include/bof3/domain/ui/message_lifecycle.hpp
+		include/bof3/domain/ui/message_script_draw.hpp
+		include/bof3/domain/ui/message_script_run.hpp
+		include/bof3/domain/ui/palette.hpp
+		include/bof3/domain/ui/panel_motion.hpp
+		include/bof3/domain/ui/window_primitives.hpp
+		include/bof3/domain/world/area_exits.hpp
+		include/bof3/domain/world/field_layout.hpp
+		include/bof3/domain/world/inn_scene.hpp
+		include/bof3/domain/world/party_sprites.hpp
+		include/bof3/domain/world/party_walk_step.hpp
+		include/bof3/domain/world/scene_actors.hpp
+		include/bof3/domain/world/scene_camera.hpp
+		include/bof3/domain/world/world_projection.hpp
 )
 include("${CMAKE_CURRENT_LIST_DIR}/wave10c_domain.cmake")
 
