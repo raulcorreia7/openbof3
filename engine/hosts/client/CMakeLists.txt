@@ -9,9 +9,11 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	app/command.cpp
 	app/options.cpp
 	renderer.cpp
+	renderer/draw.cpp
 	renderer/glyph_atlas.cpp
 	renderer/scene.cpp
 	renderer/shaders.cpp
+	renderer/shader_sources.cpp
 	renderer/texture.cpp
 	media.cpp
 	media/movie.cpp
@@ -32,9 +34,11 @@ if(BUILD_TESTING)
 		app/options.cpp
 		app/command.cpp
 		renderer.cpp
+		renderer/draw.cpp
 		renderer/glyph_atlas.cpp
 		renderer/scene.cpp
 		renderer/shaders.cpp
+		renderer/shader_sources.cpp
 		renderer/texture.cpp
 	)
 	target_compile_definitions(engine_hosts_client_tests PRIVATE

@@ -47,6 +47,7 @@ set(engine_io_sources
 	src/io/packages.cpp
 	src/io/read_queue.cpp
 	src/io/save_archive.cpp
+	src/io/save_archive_codec.cpp
 )
 add_library(engine_io STATIC ${engine_io_sources})
 add_library(engine::io ALIAS engine_io)
@@ -147,6 +148,7 @@ if(BASE_BUILD_RUNTIME)
 		src/time/clock.cpp
 		src/text/strings.cpp
 		src/diagnostics/crash_report.cpp
+		src/diagnostics/crash_sanitize.cpp
 		src/achievements/achievements.cpp
 		src/arena/arena.cpp
 		src/memory/memory_context.cpp
@@ -177,6 +179,7 @@ if(BASE_BUILD_RUNTIME)
 	else()
 		list(APPEND _engine_base_sources
 			src/diagnostics/log.cpp
+			src/diagnostics/log_filter.cpp
 			src/jobs/jobs.cpp
 			src/format/webm.cpp
 			src/format/webm_demux.cpp
