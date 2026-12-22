@@ -1,6 +1,7 @@
 """Title, trade, camp, card and repeated button controls."""
 
 import re
+from pathlib import Path
 
 from . import (
     MENU,
@@ -260,18 +261,27 @@ def configuration(out: Projection) -> None:
 
 def repeat(out: Projection) -> None:
     """Include header macros that reset the repeat mask on entering target selection."""
-    files = out.git(
-        "grep",
-        "-l",
-        "-E",
-        "g_InputRepeat(Delay|Buttons)",
-        out.revision,
-        "--",
-        "src/*.[ch]",
-    )
+    if out.live:
+        root = Path(out.repo)
+        pattern = re.compile(r"g_InputRepeat(Delay|Buttons)")
+        matched_paths = []
+        for candidate in sorted((root / "src").rglob("*")):
+            if candidate.is_file() and candidate.suffix in (".c", ".h"):
+                if pattern.search(candidate.read_text(errors="replace")):
+                    matched_paths.append(candidate.relative_to(root).as_posix())
+    else:
+        files = out.git(
+            "grep",
+            "-l",
+            "-E",
+            "g_InputRepeat(Delay|Buttons)",
+            out.revision,
+            "--",
+            "src/*.[ch]",
+        )
+        matched_paths = [entry.split(":", 1)[1] for entry in files.splitlines()]
     query = "src/engine/input/pad/input_repeated_buttons.c"
-    for entry in files.splitlines():
-        path = entry.split(":", 1)[1]
+    for path in matched_paths:
         text = out.source(path)
         if path == "src/engine/input/pad/pad.h":
             text, declarations = re.subn(

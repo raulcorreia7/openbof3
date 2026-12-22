@@ -19,11 +19,12 @@ def bridge(*names: str) -> str:
 
 @dataclass
 class Projection:
-    """Always read the pin. Compose changes only in this run's output files."""
+    """Always read the pin (or live working tree). Compose changes only in this run's output files."""
 
     repo: str
     revision: str
     files: dict[str, str] = field(default_factory=dict)
+    live: bool = False
 
     def git(self, *args: str) -> str:
         return subprocess.check_output(
@@ -31,6 +32,8 @@ class Projection:
         )
 
     def source(self, path: str) -> str:
+        if self.live:
+            return (Path(self.repo) / path).read_text()
         return self.git("show", f"{self.revision}:{path}")
 
     def current(self, path: str) -> str:
