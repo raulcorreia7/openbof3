@@ -1,5 +1,6 @@
 #pragma once
 
+#include <bof3/audio_cues.hpp>
 #include <bof3/content.hpp>
 #include <bof3/field_story.hpp>
 #include <bof3/scenario_state.hpp>
@@ -7,9 +8,11 @@
 #include <engine/sim/world.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
+#include "dialogue_controller.hpp"
 #include "runtime_state.hpp"
 #include "sys/fade.hpp"
 #include "sys/flags.hpp"
+#include "ui_bridge_controller.hpp"
 
 #include <memory>
 
@@ -87,8 +90,18 @@ class MenusAndWorldController {
 public:
     void Reset() noexcept;
 
+    void AttachEventBus(sim::EventBus* bus) noexcept { m_event_bus = bus; }
+    [[nodiscard]] AudioCueRing& CueRing() noexcept { return m_cue_ring; }
+    [[nodiscard]] const AudioCueRing& CueRing() const noexcept { return m_cue_ring; }
+
+    [[nodiscard]] DialogueController& Dialogue() noexcept { return m_dialogue_ctrl; }
+    [[nodiscard]] const DialogueController& Dialogue() const noexcept { return m_dialogue_ctrl; }
+    [[nodiscard]] UiBridgeController& UiBridge() noexcept { return m_ui_bridge; }
+    [[nodiscard]] const UiBridgeController& UiBridge() const noexcept { return m_ui_bridge; }
+
     void OpenContinueLoad(u32 slot_count);
     void OpenDialogue(const DialogueRequest& req);
+    [[nodiscard]] bool OpenDialogueStory(DialogueStory story, StrView locale = {});
     void OpenFieldMenu(const entt::registry& reg, const RuntimeSessionState& session);
     void OpenWorldMap();
     void OpenCamp();
@@ -97,7 +110,7 @@ public:
     void OpenGameOver();
 
     [[nodiscard]] OverlayResult TickContinueLoad(u32 repeated, u32 pressed, const RuntimeSessionState& session);
-    [[nodiscard]] OverlayResult TickDialogue(u32 repeated, u32 pressed);
+    [[nodiscard]] OverlayResult TickDialogue(u32 repeated, u32 pressed, f32 dt_sec = kDialogueDefaultTickSec);
     [[nodiscard]] OverlayResult TickFieldMenu(u32 repeated, u32 pressed, const entt::registry& reg,
                                               const RuntimeSessionState& session);
     [[nodiscard]] OverlayResult TickWorldMap(u32 repeated, u32 pressed, const GameContent& content);
@@ -119,6 +132,9 @@ public:
     void RenderInn(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
     void RenderGameOver(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
 
+    [[nodiscard]] bool SaveSlot(u32 slot_index, OverlayTickArgs& args, StrView hero_name);
+    [[nodiscard]] bool LoadSlot(u32 slot_index, OverlayTickArgs& args, Str& hero_name_out, AreaLoadRequest& warp_out);
+
     [[nodiscard]] static bool SaveSlotV2(u32 slot_index, OverlayTickArgs& args, StrView hero_name);
     [[nodiscard]] static bool LoadSlotV2(u32 slot_index, OverlayTickArgs& args, Str& hero_name_out,
                                          AreaLoadRequest& warp_out);
@@ -133,8 +149,16 @@ public:
     [[nodiscard]] const DialogueRequest& ActiveDialogue() const noexcept { return m_dialogue; }
 
 private:
+    void EmitCue(AudioCueKind kind, u32 tag = 0u, sim::EventBus* fallback_bus = nullptr);
+    void SyncDialogueBridge();
+    bool TickSaveHelper(bool ok, u32 slot_index, AudioCueKind ok_cue, OverlayTickArgs& args);
+
     std::unique_ptr<systems::ClassicMenuUI> m_menu_ui;
     systems::MenuViewModel m_menu_vm{};
+    DialogueController m_dialogue_ctrl{};
+    UiBridgeController m_ui_bridge{};
+    AudioCueRing m_cue_ring{};
+    sim::EventBus* m_event_bus = nullptr;
     DialogueRequest m_dialogue{};
     ShopRequest m_shop{};
     InnRequest m_inn{};
@@ -146,7 +170,6 @@ private:
     GameOverOption m_gameover_option = GameOverOption::Continue;
     u32 m_save_slot_cursor = 0u;
     u32 m_save_slot_count = static_cast<u32>(kDefaultSaveSlotCount);
-    u32 m_dialogue_choice = 0u;
     u32 m_world_map_cursor = 0u;
     u32 m_inn_rest_ticks = 0u;
 };
