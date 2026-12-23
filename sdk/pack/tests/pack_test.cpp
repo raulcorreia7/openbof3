@@ -269,7 +269,7 @@ type = "base"
 
     const PackManifest tc = MustParse(R"toml(
 [pack]
-id = "sandbox.tc"
+id = "test.total_conversion"
 version = "0.1.0"
 requires_sdk = "1.0.0"
 type = "total_conversion"
@@ -279,7 +279,7 @@ replaces = ["game.base"]
     const std::vector<PackManifest> tc_packs{base, tc};
     const auto tc_plan = ResolvePackLoadOrder(tc_packs, io::Version{1, 0, 0});
     REQUIRE_MESSAGE(tc_plan.has_value(), "total_conversion replacing base should resolve");
-    REQUIRE_MESSAGE((tc_plan->order.size() == 1u && tc_plan->order[0].id == "sandbox.tc"),
+    REQUIRE_MESSAGE((tc_plan->order.size() == 1u && tc_plan->order[0].id == "test.total_conversion"),
                     "expected only TC in final load order");
     REQUIRE_MESSAGE((tc_plan->replaced_ids.size() == 1u && tc_plan->replaced_ids[0] == "game.base"),
                     "expected base in replaced_ids");

@@ -1,8 +1,0 @@
-[pack]
-id = "bof3.dev_gym"
-version = "1.0.0"
-requires_sdk = "1.0.0"
-type = "mod"
-
-[dependencies]
-"bof3.base" = "0.1.0"

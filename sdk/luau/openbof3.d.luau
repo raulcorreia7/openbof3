@@ -45,7 +45,6 @@ export type CustomAreaPrototype = {
     safe_zone: boolean?,
     all_items_shop: boolean?,
     guaranteed_escape: boolean?,
-    unlock_sandbox_kit: boolean?,
     bgm_area: string?,
     bgm_track: number?,
     floor_tile_x: number?,
