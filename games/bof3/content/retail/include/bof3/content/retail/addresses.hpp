@@ -12,11 +12,14 @@ struct PaletteArena {
     u32 begin, last_start, end;
 };
 
+inline constexpr usize kRetailModuleCount = 8;
+inline constexpr usize kRetailSpriteEntryCount = 5;
+
 struct EntryAddresses {
     u32 game;
-    std::array<u32, 8> modules;
+    std::array<u32, kRetailModuleCount> modules;
     u32 sprite_magic; // Shared by raw sprites and magic scripts.
-    std::array<u32, 5> sprites;
+    std::array<u32, kRetailSpriteEntryCount> sprites;
     u32 auxiliary, resources, messages, encounters;
     u32 battle_script, magic_script, area_script, actors, cells, map;
     PaletteArena palettes;

@@ -13,6 +13,19 @@ struct RockCollision {
     static constexpr u8 kFacingRight = 3;
     static constexpr u8 kFacingDown = 5;
     static constexpr u8 kFacingLeft = 7;
+    static constexpr i32 kFixedShift = 16;
+    static constexpr i32 kFixedOne = 0x10000;
+    static constexpr u32 kHalfFixed = 0x8000u;
+    static constexpr u32 kFractionMask = 0xFFFFu;
+    static constexpr i32 kByteMask = 0xFF;
+    static constexpr i32 kCellTypeMask = 0xF0;
+    static constexpr i32 kCellCodeWall = 0xF0;
+    static constexpr i32 kCellCodeBlockedExact = 0x10;
+    static constexpr i32 kCellCodeProjectileWall = 0x11;
+    static constexpr i32 kCellCodeSplitLayer = 0x20;
+    static constexpr i32 kCellCodeAltBlocked = 0xA0;
+    static constexpr i64 kWallCeilingClearance = 257;
+    static constexpr i64 kProjectileHeightMargin = 64;
 
     using GridHook = i32 (*)(void* context, i32 cell_x, i32 cell_y);
     using HeightSampleHook = i32 (*)(void* context, i32 x, i32 y);
@@ -79,11 +92,11 @@ struct RockCollision {
     }
 
     [[nodiscard]] static constexpr i32 WholeCoord(i16 cell) noexcept {
-        return static_cast<i32>(static_cast<u32>(static_cast<u16>(cell)) << 16);
+        return static_cast<i32>(static_cast<u32>(static_cast<u16>(cell)) << kFixedShift);
     }
 
     [[nodiscard]] static constexpr i32 HalfCoord(i32 whole) noexcept {
-        return static_cast<i32>((static_cast<u32>(whole) << 16) | 0x8000u);
+        return static_cast<i32>((static_cast<u32>(whole) << kFixedShift) | kHalfFixed);
     }
 
     // A solid map cell, a cliff height above the rock or a drop below it.
@@ -100,11 +113,12 @@ struct RockCollision {
         const auto dist = query.height_sample(query.context, origin, tile_y);
         const i32 tile = query.cell_code(query.context, x, y);
         const auto elevation = query.actor_z;
-        if (static_cast<i64>(elevation) - dist < 257 && (tile & 0xF0) == 0xF0) {
+        if (static_cast<i64>(elevation) - dist < kWallCeilingClearance && (tile & kCellTypeMask) == kCellCodeWall) {
             return true;
         }
         if (elevation == dist) {
-            return (tile & 0xFF) == 0x10 || (tile & 0xF0) == 0x20 || (tile & 0xF0) == 0xA0;
+            return (tile & kByteMask) == kCellCodeBlockedExact || (tile & kCellTypeMask) == kCellCodeSplitLayer ||
+                   (tile & kCellTypeMask) == kCellCodeAltBlocked;
         }
         return elevation < dist;
     }
@@ -115,8 +129,8 @@ struct RockCollision {
         if (!rules.cell_blocked) return false;
         const i32 x = query.x;
         const i32 y = query.y;
-        const i32 xh = x >> 16;
-        const i32 yh = y >> 16;
+        const i32 xh = x >> kFixedShift;
+        const i32 yh = y >> kFixedShift;
 
         const auto cell = [&](i32 cell_x, i32 cell_y) noexcept {
             return CellQuery{cell_x,         cell_y, query.actor_z, query.context, query.grid, query.height_sample,
@@ -127,7 +141,7 @@ struct RockCollision {
         i32 next_x;
         i32 next_y;
         if (query.velocity_x != 0) {
-            if ((static_cast<u32>(x) & 0xFFFFu) == 0u) return false;
+            if ((static_cast<u32>(x) & kFractionMask) == 0u) return false;
             if (!query.height_probe || !query.height_sample) return false;
             const i32 probe = HalfCoord(xh);
             if (query.height_probe(query.context, probe, y, query.direction) != 0) {
@@ -137,7 +151,7 @@ struct RockCollision {
             next_x = Narrow16(xh + 1);
             next_y = yh;
         } else {
-            if ((static_cast<u32>(y) & 0xFFFFu) == 0u) return false;
+            if ((static_cast<u32>(y) & kFractionMask) == 0u) return false;
             if (!query.height_probe || !query.height_sample) return false;
             const i32 probe = HalfCoord(yh);
             if (query.height_probe(query.context, x, probe, query.direction) != 0) {
@@ -168,16 +182,16 @@ struct RockCollision {
         PointQuery moved = query;
         switch (query.direction) {
         case kFacingUp:
-            if ((static_cast<u32>(moved.y) & 0x8000u) == 0u) moved.y = WrapAdd(moved.y, -0x10000);
+            if ((static_cast<u32>(moved.y) & kHalfFixed) == 0u) moved.y = WrapAdd(moved.y, -kFixedOne);
             break;
         case kFacingRight:
-            if ((static_cast<u32>(moved.x) & 0x8000u) != 0u) moved.x = WrapAdd(moved.x, 0x10000);
+            if ((static_cast<u32>(moved.x) & kHalfFixed) != 0u) moved.x = WrapAdd(moved.x, kFixedOne);
             break;
         case kFacingDown:
-            if ((static_cast<u32>(moved.y) & 0x8000u) != 0u) moved.y = WrapAdd(moved.y, 0x10000);
+            if ((static_cast<u32>(moved.y) & kHalfFixed) != 0u) moved.y = WrapAdd(moved.y, kFixedOne);
             break;
         case kFacingLeft:
-            if ((static_cast<u32>(moved.x) & 0x8000u) == 0u) moved.x = WrapAdd(moved.x, -0x10000);
+            if ((static_cast<u32>(moved.x) & kHalfFixed) == 0u) moved.x = WrapAdd(moved.x, -kFixedOne);
             break;
         default:
             break;
@@ -215,12 +229,13 @@ struct RockCollision {
             query.signal_actor(query.context, id);
             return true;
         }
-        if (static_cast<i64>(query.leader_z) + 64 < query.height_sample(query.context, query.x, query.y)) {
+        if (static_cast<i64>(query.leader_z) + kProjectileHeightMargin <
+            query.height_sample(query.context, query.x, query.y)) {
             return true;
         }
-        const i16 cell_x = Narrow16(query.x >> 16);
-        const i16 cell_y = Narrow16(query.y >> 16);
-        return (query.cell_code(query.context, cell_x, cell_y) & 0xFF) == 0x11;
+        const i16 cell_x = Narrow16(query.x >> kFixedShift);
+        const i16 cell_y = Narrow16(query.y >> kFixedShift);
+        return (query.cell_code(query.context, cell_x, cell_y) & kByteMask) == kCellCodeProjectileWall;
     }
 
     // Explicit non-owning context for replaceable policy rules.

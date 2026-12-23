@@ -10,12 +10,19 @@ namespace {
 
 using namespace wire;
 
+constexpr u8 kStepJumpDelayFlag = 128;
+constexpr usize kMaxByteCount = 255;
+constexpr usize kFrameCellBytes = 5;
+constexpr usize kCellYOffset = 2;
+constexpr usize kCellUOffset = 3;
+constexpr usize kCellVOffset = 4;
+
 void Check(bool valid) {
     if (!valid) throw std::runtime_error("invalid animation stream");
 }
 
 void CheckStep(SpriteStep step, usize steps, usize frames, ClipSource source) {
-    if (step.delay >= 128) {
+    if (step.delay >= kStepJumpDelayFlag) {
         Check(step.target < steps);
         return;
     }
@@ -42,10 +49,11 @@ SpriteAnimation wire::ReadClip(Bytes bytes, ClipSource source) {
         Check(table + Read16(bytes, table + i * 2) == pos);
         auto count = Octet(bytes, pos++);
         auto& frame = result.frames.emplace_back();
-        for (u32 j = 0; j < count; ++j, pos += 5) {
-            Check(bytes.size() - pos >= 5);
-            frame.push_back({Octet(bytes, pos), static_cast<i8>(bytes[pos + 1]), static_cast<i8>(bytes[pos + 2]),
-                             Octet(bytes, pos + 3), Octet(bytes, pos + 4)});
+        for (u32 j = 0; j < count; ++j, pos += kFrameCellBytes) {
+            Check(bytes.size() - pos >= kFrameCellBytes);
+            frame.push_back({Octet(bytes, pos), static_cast<i8>(bytes[pos + 1]),
+                             static_cast<i8>(bytes[pos + kCellYOffset]), Octet(bytes, pos + kCellUOffset),
+                             Octet(bytes, pos + kCellVOffset)});
         }
     }
     result.padding.assign(bytes.begin() + pos, bytes.end());
@@ -53,7 +61,7 @@ SpriteAnimation wire::ReadClip(Bytes bytes, ClipSource source) {
 }
 
 wire::Buffer wire::WriteClip(const SpriteAnimation& clip, ClipSource source) {
-    Check(clip.frames.size() <= 255 && clip.steps.size() <= 255);
+    Check(clip.frames.size() <= kMaxByteCount && clip.steps.size() <= kMaxByteCount);
     wire::Buffer out;
     out.push_back(static_cast<std::byte>(clip.frames.size()));
     out.push_back(static_cast<std::byte>(clip.steps.size()));
@@ -63,9 +71,9 @@ wire::Buffer wire::WriteClip(const SpriteAnimation& clip, ClipSource source) {
     }
     auto offset = clip.frames.size() * 2;
     for (const auto& frame : clip.frames) {
-        Check(frame.size() <= 255 && std::in_range<u16>(offset));
+        Check(frame.size() <= kMaxByteCount && std::in_range<u16>(offset));
         wire::Put16(out, static_cast<u16>(offset));
-        offset += 1 + frame.size() * 5;
+        offset += 1 + frame.size() * kFrameCellBytes;
     }
     for (const auto& frame : clip.frames) {
         out.push_back(static_cast<std::byte>(frame.size()));

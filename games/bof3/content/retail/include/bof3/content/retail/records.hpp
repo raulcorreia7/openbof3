@@ -18,24 +18,28 @@ struct ShopSlot {
     u8 index;
 };
 
+inline constexpr usize kShopSlotCount = 11;
+inline constexpr usize kShopCategoryCount = 5;
+inline constexpr usize kUsaShopCount = 40;
+
 struct ShopDefinition {
     u8 count;
-    std::array<ShopSlot, 11> slots;
+    std::array<ShopSlot, kShopSlotCount> slots;
 };
 
 // Category sizes follow ShopCategory order. Offsets are relative to the payload.
 struct ShopProfile {
     usize offset;
     usize count;
-    std::array<usize, 5> category_sizes;
+    std::array<usize, kShopCategoryCount> category_sizes;
 };
 
-inline constexpr ShopProfile kUsaShops{0x3528c - 0x800, 40, {92, 83, 68, 52, 16}};
+inline constexpr ShopProfile kUsaShops{0x3528c - 0x800, kUsaShopCount, {92, 83, 68, 52, 16}};
 
 // Row position is the retail shop ID. Only the profile's rows are serialized.
 class ShopTable {
 public:
-    using Rows = std::array<ShopDefinition, 40>;
+    using Rows = std::array<ShopDefinition, kUsaShopCount>;
     explicit ShopTable(const Rows& rows, ShopProfile profile = kUsaShops);
     const ShopProfile& Profile() const& { return m_profile; }
     const Rows& GetRows() const& { return m_rows; }

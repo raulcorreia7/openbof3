@@ -7,11 +7,12 @@ namespace bof3::retail {
 namespace {
 
 constexpr usize kShopSize = 23;
+constexpr usize kMaxCategoryEntries = 256;
 
 void CheckProfile(const ShopProfile& profile) {
     if (!profile.count || profile.count > ShopTable::Rows{}.size()) throw std::runtime_error("invalid shop table size");
     for (auto size : profile.category_sizes)
-        if (size > 256) throw std::runtime_error("item table exceeds byte index range");
+        if (size > kMaxCategoryEntries) throw std::runtime_error("item table exceeds byte index range");
 }
 
 void CheckExtent(usize size, const ShopProfile& profile) {

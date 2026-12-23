@@ -11,8 +11,13 @@ namespace bof3::retail {
 
 using namespace core;
 
+inline constexpr usize kMapTileCornerCount = 4;
+inline constexpr usize kMapQuadCornerCount = 4;
+inline constexpr usize kMapReservedWordCount = 5;
+inline constexpr usize kMapBankCount = 4;
+
 struct MapTile {
-    std::array<i8, 4> corners;
+    std::array<i8, kMapTileCornerCount> corners;
     u8 code;
     u16 grid;
 };
@@ -30,7 +35,7 @@ struct MapRect {
 
 struct MapBank {
     std::vector<MapRect> rectangles;
-    std::vector<std::array<MapUv, 4>> quads;
+    std::vector<std::array<MapUv, kMapQuadCornerCount>> quads;
 
     bool operator==(const MapBank&) const = default;
 };
@@ -61,11 +66,11 @@ struct MapLayout {
     u8 width, height;
     std::array<u16, 2> colors;
     u16 scroll_seat;
-    std::array<u16, 5> reserved;
+    std::array<u16, kMapReservedWordCount> reserved;
     std::vector<MapTile> tiles;
     std::vector<std::byte> code_padding, grid_padding;
     std::vector<u32> descriptors;
-    std::array<MapBank, 4> banks;
+    std::array<MapBank, kMapBankCount> banks;
     std::array<std::vector<MapCommand>, 2> lists;
     std::vector<MapObject> objects;
     std::vector<MapCell> cells;

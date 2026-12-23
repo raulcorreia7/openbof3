@@ -53,8 +53,9 @@ struct PartyWalk {
         return facing == WalkStep::Facing::North || facing == WalkStep::Facing::West;
     };
 
+    static constexpr u32 kDefaultMarkerSteps = 4u;
     // Expiring the marker skips the cell read for the projected destination.
-    u32 marker_steps{4};
+    u32 marker_steps{kDefaultMarkerSteps};
     bool (*clear_marker)(i64 remaining, Probe occupied) = [](i64 remaining, Probe occupied) {
         return !remaining || occupied();
     };

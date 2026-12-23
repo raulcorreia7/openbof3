@@ -30,6 +30,8 @@ class ModRuntime;
 namespace bof3 {
 
 struct CampaignData {
+    static constexpr u32 kDefaultEncounterPercent = 100u;
+
     MenuLabels labels;
     TitleSequence::Timing title;
     InputRepeat::Cadence repeat;
@@ -37,7 +39,7 @@ struct CampaignData {
     TexturePack textures;
     CampaignCatalog catalog;
     Progression progression{};
-    u32 encounter_percent{100};
+    u32 encounter_percent{kDefaultEncounterPercent};
     std::optional<EscapeBonuses> escape_bonuses;
     io::Vfs media;
     // Optional opt-in story preview: a selected pack with dialogue.toml and its

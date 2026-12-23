@@ -13,8 +13,29 @@ inline constexpr u32 kFieldUpload = 0x0a081000u;
 inline constexpr u32 kFieldPalette = 0x80033e00u;
 inline constexpr u32 kTileSize = 16u;
 inline constexpr u32 kAtlasColumns = 32u;
+inline constexpr usize kQuadCornerCount = 4u;
 
-using TextureQuad = std::array<bof3::retail::MapUv, 4>;
+namespace anim_const {
+inline constexpr u16 kGateAlwaysPrimary = 0x4001u;
+inline constexpr u16 kGateAlwaysAlt = 0xfc01u;
+inline constexpr u16 kGateDisabledMin = 0x4000u;
+inline constexpr u16 kGateNegatedBit = 0x2000u;
+inline constexpr u32 kGateBankShift = 8u;
+inline constexpr u32 kGateBankMask = 31u;
+inline constexpr u32 kGateLowBankShift = 6u;
+inline constexpr u32 kGateFlagMask = 63u;
+inline constexpr u32 kOpcodeVramCopy = 0x82u;
+inline constexpr u32 kOpcodePaletteCycle = 0x80u;
+inline constexpr usize kMinVramCopyWords = 3u;
+inline constexpr u32 kCutoffShiftBits = 24u;
+inline constexpr u32 kVramPaletteRowBase = 3u;
+inline constexpr u32 kPaletteStripColors = 16u;
+inline constexpr u32 kPaletteRowColors = 256u;
+inline constexpr u64 kMaxCombinedPeriod = 1024u;
+inline constexpr u64 kRowHashShiftBits = 4u;
+} // namespace anim_const
+
+using TextureQuad = std::array<bof3::retail::MapUv, kQuadCornerCount>;
 
 // Texture pages span 128 words. SLUS +0xc2830 uses horizontal positions
 // measured in eight-bit texels and vertical positions measured in rows.

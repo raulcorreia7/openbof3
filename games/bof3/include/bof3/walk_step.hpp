@@ -15,8 +15,12 @@ struct WalkStep {
     enum class Hit : u8 { Clear, Blocked, Interrupted };
 
     struct Rules {
-        u32 ticks{16};
-        i32 max_step{64}, max_drop{128};
+        static constexpr u32 kDefaultTicks = 16u;
+        static constexpr i32 kDefaultMaxStep = 64;
+        static constexpr i32 kDefaultMaxDrop = 128;
+
+        u32 ticks{kDefaultTicks};
+        i32 max_step{kDefaultMaxStep}, max_drop{kDefaultMaxDrop};
 
         [[nodiscard]] constexpr u32 Duration(Facing facing, u32 rate, bool wide = false) const noexcept {
             if (!rate || facing >= Facing::None) return 0;

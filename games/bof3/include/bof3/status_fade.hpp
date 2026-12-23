@@ -41,35 +41,53 @@ struct StatusFade {
         bool finished{};
     };
 
-    u32 poison_mask{0x80u};
-    Palette poison_palette{-6, -10, 0, 0};
+    static constexpr u32 kDefaultPoisonMask = 0x80u;
+    static constexpr Palette kDefaultPoisonPalette{-6, -10, 0, 0};
+    static constexpr usize kRecoveryChanceSlots = 4u;
+    static constexpr usize kRecoveryPenaltySlots = 8u;
+    static constexpr std::array<u8, kRecoveryChanceSlots> kDefaultRecoveryChances{{0x19u, 0x32u, 0x4bu, 0x00u}};
+    static constexpr std::array<u8, kRecoveryPenaltySlots> kDefaultRecoveryPenalties{
+        {0xc8u, 0x96u, 0x64u, 0x4bu, 0x32u, 0x19u, 0x00u, 0x00u}};
+    static constexpr u32 kDefaultRecoveryChanceCount = 3u;
+    static constexpr i32 kDefaultRecoveryFallbackRoll = 76;
+    static constexpr i32 kDefaultRecoveryLimitBase = 10000;
+    static constexpr i32 kDefaultRecoveryPenaltyScale = 50;
+    static constexpr u32 kDefaultUsedEffectType = 6u;
+    static constexpr i32 kDefaultFlashOffset = 0x100;
+    static constexpr i32 kDefaultFlashShadeStep = 8;
+    static constexpr u8 kDefaultFadeTerminalCount = 0xFFu;
+    static constexpr u32 kDefaultEffectScriptMatchMask = 0x200u;
+    static constexpr u8 kDefaultEffectWaitFrames = 0x10u;
+
+    u32 poison_mask{kDefaultPoisonMask};
+    Palette poison_palette{kDefaultPoisonPalette};
 
     // The retail chance table has four entries, but counters 0 and above 2
     // use the fixed fallback roll. Penalties index the status resistance.
-    std::array<u8, 4> recovery_chances{{0x19u, 0x32u, 0x4bu, 0x00u}};
-    std::array<u8, 8> recovery_penalties{{0xc8u, 0x96u, 0x64u, 0x4bu, 0x32u, 0x19u, 0x00u, 0x00u}};
-    u32 recovery_chance_count{3};
-    i32 recovery_fallback_roll{76};
-    i32 recovery_limit_base{10000};
-    i32 recovery_penalty_scale{50};
+    std::array<u8, kRecoveryChanceSlots> recovery_chances{kDefaultRecoveryChances};
+    std::array<u8, kRecoveryPenaltySlots> recovery_penalties{kDefaultRecoveryPenalties};
+    u32 recovery_chance_count{kDefaultRecoveryChanceCount};
+    i32 recovery_fallback_roll{kDefaultRecoveryFallbackRoll};
+    i32 recovery_limit_base{kDefaultRecoveryLimitBase};
+    i32 recovery_penalty_scale{kDefaultRecoveryPenaltyScale};
 
-    u32 used_effect_type{6};
+    u32 used_effect_type{kDefaultUsedEffectType};
     u32 empty_effect_type{0};
     u32 spawn_initial_count{0};
 
     u32 flash_initial_count{2};
-    i32 flash_initial_offset{0x100};
+    i32 flash_initial_offset{kDefaultFlashOffset};
     i32 flash_initial_shade{0};
-    i32 flash_shade_step{8};
+    i32 flash_shade_step{kDefaultFlashShadeStep};
     u32 flash_reload_count{2};
 
     u8 fade_initial_count{0};
-    u8 fade_terminal_count{0xFFu};
+    u8 fade_terminal_count{kDefaultFadeTerminalCount};
 
-    u32 effect_script_match_mask{0x200u};
+    u32 effect_script_match_mask{kDefaultEffectScriptMatchMask};
     u32 effect_script_matched{0};
     u32 effect_script_fallback{2};
-    u8 effect_wait_frames{0x10u};
+    u8 effect_wait_frames{kDefaultEffectWaitFrames};
 
     using BeginFn = Startup (*)(u32, const StatusFade&) noexcept;
     using RecoveryChanceFn = bool (*)(u32, i32, const StatusFade&) noexcept;

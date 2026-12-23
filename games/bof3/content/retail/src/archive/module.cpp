@@ -3,15 +3,20 @@
 #include "../wire/wire.hpp"
 
 namespace bof3::retail {
+namespace {
+
+constexpr usize kModuleHeaderBytes = 4;
+
+} // namespace
 
 ModuleImage ParseModule(wire::Bytes bytes) {
     auto id = wire::Read32(bytes, 0);
-    return {id, {bytes.begin() + 4, bytes.end()}};
+    return {id, {bytes.begin() + kModuleHeaderBytes, bytes.end()}};
 }
 
 wire::Buffer EncodeModule(const ModuleImage& image) {
     wire::Buffer out;
-    out.reserve(4 + image.body.size());
+    out.reserve(kModuleHeaderBytes + image.body.size());
     wire::Put32(out, image.id);
     wire::Append(out, image.body);
     return out;

@@ -30,7 +30,9 @@ struct BattleClip {
         return step != steps.end() && step->frame < frames.size() ? &frames[step->frame] : nullptr;
     }
 
-    [[nodiscard]] const sim::RenderImage* SampleAt(f32 seconds, f32 frame_rate_hz = 30.0f) const {
+    static constexpr f32 kDefaultFrameRateHz = 30.0f;
+
+    [[nodiscard]] const sim::RenderImage* SampleAt(f32 seconds, f32 frame_rate_hz = kDefaultFrameRateHz) const {
         if (!std::isfinite(seconds) || seconds < 0.0f) return Sample(0u);
         return Sample(static_cast<u32>(seconds * frame_rate_hz));
     }

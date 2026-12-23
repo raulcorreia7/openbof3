@@ -56,7 +56,8 @@ struct TriggerEffect {
 struct TriggerContext {
     u32 room = 0;
     u32 facing = 0;
-    u32 party_size = 3;
+    static constexpr u32 kDefaultPartySize = 3u;
+    u32 party_size = kDefaultPartySize;
     u32 leader_id = 0;
     u32 script_var1 = 0;
     u32 current_step = 0;

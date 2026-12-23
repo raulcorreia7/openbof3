@@ -22,7 +22,7 @@ Checks: >
   -modernize-redundant-void-arg,
   readability-*,
   -readability-identifier-length,
-  -readability-magic-numbers,
+  readability-magic-numbers,
   -readability-braces-around-statements,
   -readability-implicit-bool-conversion,
   -readability-uppercase-literal-suffix,
@@ -60,5 +60,8 @@ CheckOptions:
   readability-identifier-naming.GlobalConstantCase: CamelCase
   readability-identifier-naming.GlobalConstantPrefix: k
   readability-identifier-naming.MacroDefinitionCase: UPPER_CASE
+  readability-magic-numbers.IgnoredIntegerValues: "0;1;2;-1"
+  readability-magic-numbers.IgnoredFloatingPointValues: "0.0;1.0;0.5;2.0;-1.0"
+  readability-magic-numbers.IgnoreBitFieldsWidths: true
 HeaderFilterRegex: "(engine|sdk|games|benchmarks|tests)/.*"
 ExcludeHeaderFilterRegex: "(.*third_party/.*|.*sdk/(abi|ffi)/include/.*\\.h$)"

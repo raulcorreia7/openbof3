@@ -80,20 +80,26 @@ bool is_ascii_letter(wchar_t value) {
     return (value >= L'A' && value <= L'Z') || (value >= L'a' && value <= L'z');
 }
 
+constexpr usize kDrivePathMinLen = 7u, kDriveLetterIndex = 4u, kDriveColonIndex = 5u, kDriveSlashIndex = 6u;
+constexpr usize kInitialFinalPathChars = 512u;
+constexpr i32 kMaxPathAttempts = 4;
+constexpr u32 kDwordBitWidth = 32u;
+
 // Device and native object namespaces bypass normal path resolution and are never regular files.
 bool is_device_namespace(std::wstring_view path) {
     if (path.starts_with(L"\\\\.\\") || path.starts_with(L"\\??\\")) return true;
     if (!path.starts_with(L"\\\\?\\")) return false;
     if (starts_with_ascii_case_insensitive(path, L"\\\\?\\UNC\\")) return false;
-    const bool drive_path =
-        path.size() >= 7 && is_ascii_letter(path[4]) && path[5] == L':' && (path[6] == L'\\' || path[6] == L'/');
+    const bool drive_path = path.size() >= kDrivePathMinLen && is_ascii_letter(path[kDriveLetterIndex]) &&
+                            path[kDriveColonIndex] == L':' &&
+                            (path[kDriveSlashIndex] == L'\\' || path[kDriveSlashIndex] == L'/');
     return !drive_path;
 }
 
 std::expected<std::wstring, VfsError> final_path_of(HANDLE file) {
     const DWORD flags = FILE_NAME_NORMALIZED;
-    std::wstring out(512, L'\0');
-    for (i32 attempt = 0; attempt < 4; ++attempt) {
+    std::wstring out(kInitialFinalPathChars, L'\0');
+    for (i32 attempt = 0; attempt < kMaxPathAttempts; ++attempt) {
         const DWORD length = ::GetFinalPathNameByHandleW(file, out.data(), static_cast<DWORD>(out.size()), flags);
         if (length == 0) return std::unexpected(error_of(::GetLastError()));
         if (static_cast<usize>(length) < out.size()) {
@@ -108,7 +114,7 @@ std::expected<std::wstring, VfsError> final_path_of(HANDLE file) {
 std::expected<directory_handle, VfsError> open_child(const directory_handle& parent, std::wstring_view name,
                                                      bool create) {
     const std::wstring child_path = detail::join_path(parent->path_, name);
-    for (i32 attempt = 0; attempt < 4; ++attempt) {
+    for (i32 attempt = 0; attempt < kMaxPathAttempts; ++attempt) {
         handle opened(::CreateFileW(child_path.c_str(), directory_access, directory_share, nullptr, OPEN_EXISTING,
                                     directory_flags, nullptr));
         if (opened) {
@@ -189,7 +195,7 @@ std::expected<entry_status, io::VfsError> status_of_handle(HANDLE file) {
     const bool device = (info.dwFileAttributes & FILE_ATTRIBUTE_DEVICE) != 0;
     status.regular = !status.reparse && !status.directory && !device;
     if (status.regular)
-        status.size = (static_cast<u64>(info.nFileSizeHigh) << 32) | static_cast<u64>(info.nFileSizeLow);
+        status.size = (static_cast<u64>(info.nFileSizeHigh) << kDwordBitWidth) | static_cast<u64>(info.nFileSizeLow);
     return status;
 }
 

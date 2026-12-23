@@ -8,6 +8,9 @@ namespace bof3::ui {
 namespace {
 
 inline constexpr u32 kMinTouchTargetDp = 48u;
+inline constexpr StrView kXmlCommentOpen = "<!--";
+inline constexpr StrView kXmlCommentClose = "-->";
+inline constexpr StrView kTouchTokenKey = "--touch-min-size:";
 
 [[nodiscard]] bool IsVoidTag(StrView name) noexcept {
     return name == "link" || name == "br" || name == "hr" || name == "img" || name == "input";
@@ -69,13 +72,13 @@ void CheckXmlTags(StrView rml_text, std::vector<Str>& errors) {
     while (pos < rml_text.size()) {
         const usize lt = rml_text.find('<', pos);
         if (lt == StrView::npos) break;
-        if (rml_text.substr(lt, 4u) == "<!--") {
-            const usize end = rml_text.find("-->", lt + 4u);
+        if (rml_text.substr(lt, kXmlCommentOpen.size()) == kXmlCommentOpen) {
+            const usize end = rml_text.find(kXmlCommentClose, lt + kXmlCommentOpen.size());
             if (end == StrView::npos) {
                 errors.emplace_back("unclosed XML comment");
                 return;
             }
-            pos = end + 3u;
+            pos = end + kXmlCommentClose.size();
             continue;
         }
         const usize gt = rml_text.find('>', lt + 1u);
@@ -120,12 +123,12 @@ void CheckLinks(StrView doc_path, StrView rml_text, Span<const Str> known_assets
 }
 
 void CheckTouchToken(StrView rcss_text, std::vector<Str>& errors) {
-    const usize key = rcss_text.find("--touch-min-size:");
+    const usize key = rcss_text.find(kTouchTokenKey);
     if (key == StrView::npos) {
         errors.emplace_back("tokens.rcss missing --touch-min-size");
         return;
     }
-    usize start = key + 17u;
+    usize start = key + kTouchTokenKey.size();
     while (start < rcss_text.size() && (rcss_text[start] == ' ' || rcss_text[start] == '\t')) {
         ++start;
     }

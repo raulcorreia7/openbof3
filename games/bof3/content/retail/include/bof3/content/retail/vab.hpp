@@ -11,16 +11,21 @@ namespace bof3::retail {
 
 using namespace core;
 
+inline constexpr usize kVabProgramAttributeBytes = 11;
+inline constexpr usize kVabToneModulationBytes = 8;
+inline constexpr usize kVabToneReservedBytes = 8;
+inline constexpr usize kVabAdpcmNibbleBytes = 14;
+
 struct VabProgram {
     u8 tones, volume, priority, mode, pan;
-    std::array<std::byte, 11> attributes;
+    std::array<std::byte, kVabProgramAttributeBytes> attributes;
 };
 
 struct VabTone {
     u8 priority, mode, volume, pan, center, shift, low, high;
-    std::array<std::byte, 8> modulation;
+    std::array<std::byte, kVabToneModulationBytes> modulation;
     u16 adsr1, adsr2, program, sample;
-    std::array<std::byte, 8> reserved;
+    std::array<std::byte, kVabToneReservedBytes> reserved;
 };
 
 struct VabHeader {
@@ -37,7 +42,7 @@ struct VabHeader {
 
 struct AdpcmFrame {
     u8 filter_shift, flags;
-    std::array<std::byte, 14> nibbles;
+    std::array<std::byte, kVabAdpcmNibbleBytes> nibbles;
 };
 
 struct VabBody {

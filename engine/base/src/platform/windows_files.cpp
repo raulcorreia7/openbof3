@@ -10,6 +10,10 @@ namespace platform::backend {
 
 namespace {
 
+constexpr u64 kLowDwordMask = 0xffffffffull;
+constexpr u32 kDwordBitWidth = 32u;
+constexpr u64 kMaxReplaceAttempts = 16u;
+
 class file_source final : public io::ByteSource {
 public:
     explicit file_source(opened_file file) : file_(std::move(file)) {}
@@ -25,8 +29,8 @@ public:
             const DWORD chunk = remaining > dword_max ? static_cast<DWORD>(dword_max) : static_cast<DWORD>(remaining);
             const u64 position = offset + count;
             OVERLAPPED overlapped{};
-            overlapped.Offset = static_cast<DWORD>(position & 0xffffffffull);
-            overlapped.OffsetHigh = static_cast<DWORD>((position >> 32) & 0xffffffffull);
+            overlapped.Offset = static_cast<DWORD>(position & kLowDwordMask);
+            overlapped.OffsetHigh = static_cast<DWORD>((position >> kDwordBitWidth) & kLowDwordMask);
             DWORD received = 0;
             // Explicit offsets keep parallel reads on one handle independent and leave its file position alone.
             if (!::ReadFile(file_.file.get(), out.data() + count, chunk, &received, &overlapped))
@@ -185,7 +189,7 @@ void replace_file(const std::filesystem::path& path, std::string_view bytes) {
     if (!native) throw_os_error(path, ERROR_ACCESS_DENIED);
     const auto instance = static_cast<u64>(::GetCurrentThreadId());
     const auto tick = static_cast<u64>(::GetTickCount64());
-    for (u64 attempt = 0; attempt < 16; ++attempt) {
+    for (u64 attempt = 0; attempt < kMaxReplaceAttempts; ++attempt) {
         const auto temporary = backend::temporary_path(*native, instance, tick + attempt);
         const auto result = backend::detail::replace_file_native(*native, temporary, std::as_bytes(std::span(bytes)));
         if (result) return;

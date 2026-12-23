@@ -42,8 +42,9 @@ struct RouteWait {
 
     Facing (*rotate)(Facing) noexcept = [](Facing facing) noexcept {
         constexpr auto kCount = static_cast<u32>(Facing::None);
+        constexpr u32 kQuarterTurnDivisor = 4u;
         if (facing >= Facing::None) return Facing::None;
-        return static_cast<Facing>((static_cast<u32>(facing) + kCount / 4) % kCount);
+        return static_cast<Facing>((static_cast<u32>(facing) + kCount / kQuarterTurnDivisor) % kCount);
     };
 
     Step (*respond)(Contact) noexcept = [](Contact contact) noexcept {

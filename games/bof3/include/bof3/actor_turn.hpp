@@ -33,8 +33,10 @@ struct ActorTurn {
         bool changed{};
     };
 
+    static constexpr u32 kTurnRampMode = 0x0Au;
+
     // Only party actors in turn mode advance their ramp.
-    bool (*ramp_active)(u32 mode) noexcept = [](u32 mode) noexcept { return mode == 0x0Au; };
+    bool (*ramp_active)(u32 mode) noexcept = [](u32 mode) noexcept { return mode == kTurnRampMode; };
 
     // Clearing leaves the per-axis step deltas intact.
     Ramp (*clear)(Ramp) noexcept = [](Ramp ramp) noexcept {

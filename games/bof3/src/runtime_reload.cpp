@@ -10,6 +10,12 @@ namespace {
 
 constexpr u32 kReloadMagic = 0x424f4652u; // "BOFR"
 constexpr u32 kReloadVersion = 3u;
+constexpr u32 kNewGameSceneId = 5u;
+constexpr Vec2 kNewGameStartPos{99.5f, 13.0f};
+constexpr u32 kNewGameFadeInFrames = 16u;
+constexpr u8 kMessageSpeedCount = 3u;
+constexpr u8 kWindowStyleCount = 4u;
+constexpr u8 kWindowClutCount = 4u;
 
 struct ReloadHeader {
     u32 magic = kReloadMagic;
@@ -52,7 +58,7 @@ const FieldMap* Runtime::CurrentArea(const GameContent& content) const noexcept 
 void Runtime::EnterNewGame(const GameContent& content) {
     m_mode = GameMode::Field;
     m_area_index = FindAreaIndex(content, "area024");
-    m_scene_id = 5u;
+    m_scene_id = kNewGameSceneId;
     m_scene_step = 0u;
     m_story = {};
     m_story.chapter = 0u;
@@ -62,12 +68,11 @@ void Runtime::EnterNewGame(const GameContent& content) {
 
     m_camera = FieldCamera{};
     const FieldMap* area = CurrentArea(content);
-    const f32 ground_y = area != nullptr
-                             ? SampleTerrainHeight(area->width, area->height, area->corner_heights, Vec2{99.5f, 13.0f})
-                             : 0.0f;
-    m_camera.target = {99.5f, ground_y, 13.0f};
+    const f32 ground_y =
+        area != nullptr ? SampleTerrainHeight(area->width, area->height, area->corner_heights, kNewGameStartPos) : 0.0f;
+    m_camera.target = {kNewGameStartPos.x, ground_y, kNewGameStartPos.y};
     m_camera.RebuildBasis();
-    m_fade.Start(FadeKind::BlackIn, 16u);
+    m_fade.Start(FadeKind::BlackIn, kNewGameFadeInFrames);
 }
 
 void Runtime::Start(bool is_reload) {
@@ -92,9 +97,9 @@ void Runtime::Start(bool is_reload) {
     }
 
     m_mode = static_cast<GameMode>(std::min<u8>(hdr.mode, static_cast<u8>(GameMode::Field)));
-    m_options.message_speed = hdr.message_speed % 3u;
-    m_options.window_style = hdr.window_style % 4u;
-    m_options.window_clut = hdr.window_clut % 4u;
+    m_options.message_speed = hdr.message_speed % kMessageSpeedCount;
+    m_options.window_style = hdr.window_style % kWindowStyleCount;
+    m_options.window_clut = hdr.window_clut % kWindowClutCount;
     m_options.mono_sound = hdr.mono_sound != 0u;
     m_options.autorun = hdr.autorun != 0u;
     m_options.controller_preset = hdr.controller_preset & 1u;

@@ -150,8 +150,9 @@ struct DialogueContext {
     CommitBatch commit_batch{};
     ResolveText resolve_text{};
     std::string_view locale{};
+    static constexpr u32 kDefaultMaxBranchSteps = 1024u;
     // 0 selects the default 1024 automatic branch transitions per action.
-    u32 max_branch_steps{1024};
+    u32 max_branch_steps{kDefaultMaxBranchSteps};
 };
 
 enum class DialogueStatus : u8 { Empty, Active, Ended, Blocked };

@@ -44,6 +44,9 @@ struct TurnOrder {
     // also includes the egg bit.
     static constexpr u16 kPartyAbleBlocked = kParalyzed | kSleeping | kPetrified | kEgg | kKo;
     static constexpr u16 kEnemyAbleBlocked = kParalyzed | kSleeping | kPetrified | kKo;
+    static constexpr u32 kTableMask = 0xFFu;
+    static constexpr i16 kAbilityPriorityHigh = 4;
+    static constexpr u8 kAbilityTypeSecondary = 3u;
     static constexpr u32 kPreemptiveAction = 1u << 15;
 
     bool (*able)(Side, bool, u16) noexcept = [](Side side, bool present, u16 status) noexcept {
@@ -54,7 +57,7 @@ struct TurnOrder {
     // The native PORT(-1u) fallback keeps the last tier when no threshold matches.
     u8 (*threshold)(u8, u32, std::span<const u8>) noexcept = [](u8 level, u32 table,
                                                                 std::span<const u8> values) noexcept {
-        const usize base = static_cast<usize>(table & 0xFFu) * kThresholdCount;
+        const usize base = static_cast<usize>(table & kTableMask) * kThresholdCount;
         if (base + kThresholdCount <= values.size()) {
             for (u32 i = 0; i < kThresholdCount; ++i) {
                 if (level < values[base + i]) return static_cast<u8>(i);
@@ -67,8 +70,8 @@ struct TurnOrder {
         i16 priority = 0;
         if (input.command_type == kCommandAbility) {
             if (input.ability_type == 0)
-                priority = 4;
-            else if (input.ability_type == 1 || input.ability_type == 3)
+                priority = kAbilityPriorityHigh;
+            else if (input.ability_type == 1 || input.ability_type == kAbilityTypeSecondary)
                 priority = 2;
         } else if (input.command_type == kCommandItem) {
             priority = 1;

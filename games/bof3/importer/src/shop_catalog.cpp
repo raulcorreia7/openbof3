@@ -17,24 +17,61 @@ using namespace bof3::retail;
 
 namespace {
 
+constexpr byte kRawPercentByte{0x93};
+constexpr byte kRawCommaByte{0x91};
+constexpr byte kRawMultiplyByte{0x81};
+constexpr byte kRawEqualsByte{0x40};
+
 void AppendRawDescriptionByte(Str& text, byte raw) {
     switch (raw) {
-    case byte{0x93}:
+    case kRawPercentByte:
         text.push_back('%');
         break;
-    case byte{0x91}:
+    case kRawCommaByte:
         text.push_back(',');
         break;
-    case byte{0x81}:
+    case kRawMultiplyByte:
         text.push_back('x');
         break;
-    case byte{0x40}:
+    case kRawEqualsByte:
         text.push_back('=');
         break;
     default:
         break;
     }
 }
+
+constexpr char32_t kAsciiLimit = 128;
+constexpr u32 kFirstFishItemId = 56u;
+constexpr u32 kLastFishItemId = 77u;
+constexpr u32 kLureEquipSlot = 10u;
+constexpr u32 kRodEquipSlot = 11u;
+constexpr u32 kFishingGearTextBase = 32u;
+constexpr u32 kFirstLureItemId = 28u;
+constexpr u32 kFirstRodItemId = 46u;
+constexpr u32 kRodCount = 6u;
+constexpr usize kRodTableOffset = 0x11d14u;
+constexpr usize kRodTableStride = 10u;
+constexpr u32 kLureCount = 18u;
+constexpr usize kLureTableOffset = 0x11d50u;
+constexpr usize kLureTableStride = 20u;
+constexpr u32 kLureFamilyMask = 127u;
+constexpr u32 kFishCount = 22u;
+constexpr u32 kFishSpeciesCols = 23u;
+constexpr usize kFishTableOffset = 0x11eb8u;
+constexpr usize kFishTableStride = 36u;
+constexpr u32 kFishLureSlots = 6u;
+constexpr u32 kManilloCount = 55u;
+constexpr usize kManilloTableOffset = 0x1237cu;
+constexpr usize kManilloTableStride = 8u;
+constexpr u32 kManilloIngredientCount = 3u;
+constexpr u32 kEmptyMarker = 255u;
+constexpr u32 kSpotCount = 17u;
+constexpr usize kSpotPopulationOffset = 0x121f4u;
+constexpr usize kSpotTradeOffset = 0x12534u;
+constexpr u32 kSpotTradeSlots = 10u;
+constexpr usize kFishingCatalogMinSize = 0x125deu;
+constexpr usize kFishingModuleIndex = 4u;
 
 bool AppendDescriptionToken(Str& text, const openbof::l10n::TextToken& token) {
     using namespace openbof::l10n;
@@ -51,7 +88,7 @@ bool AppendDescriptionToken(Str& text, const openbof::l10n::TextToken& token) {
             text += ',';
         } else if (*glyph == U'\uff1a') {
             text += ':';
-        } else if (*glyph < 128) {
+        } else if (*glyph < kAsciiLimit) {
             text.push_back(static_cast<char>(*glyph));
         }
         return true;
@@ -110,10 +147,11 @@ void DescribeItems(const CatalogSource& disc, std::vector<Item>& items) {
     // USA Bate uses slots 0..21 for fish and 32..55 for lures followed by rods.
     for (auto& item : items) {
         item.description = CatalogDescription(resources.second, item.effect);
-        if (item.category == std::to_underlying(ShopCategory::Item) && item.id >= 56 && item.id <= 77) {
-            item.magnitude = AverageLength(CatalogDescription(fishing, item.id - 56));
-        } else if (item.slot == 10 || item.slot == 11) {
-            item.description = CatalogDescription(fishing, 32 + item.id - 28);
+        if (item.category == std::to_underlying(ShopCategory::Item) && item.id >= kFirstFishItemId &&
+            item.id <= kLastFishItemId) {
+            item.magnitude = AverageLength(CatalogDescription(fishing, item.id - kFirstFishItemId));
+        } else if (item.slot == kLureEquipSlot || item.slot == kRodEquipSlot) {
+            item.description = CatalogDescription(fishing, kFishingGearTextBase + item.id - kFirstLureItemId);
         }
     }
 }
@@ -127,57 +165,66 @@ sim::PrototypeRecord MakeFishingRecord(Str category, u32 id) {
     return result;
 }
 
+constexpr usize kRodStrengthOffset = 3u;
+constexpr usize kLureFamilyOffset = 14u;
+constexpr usize kLureLevelOffset = 15u;
+constexpr usize kFishLureOffset = 20u;
+constexpr usize kFishMaxCmOffset = 31u;
+constexpr usize kFishPointsOffset = 34u;
+constexpr usize kManilloQtyOffset = 5u;
+
 void LowerFishingGear(ByteSpan data, sim::PrototypeDb& db) {
     const auto number = [&](usize p) { return std::to_integer<u32>(data[p]); };
-    for (u32 i = 0; i < 6u; ++i) {
-        const usize row = 0x11d14u + 10u * i;
-        auto rod = MakeFishingRecord("rod", 46u + i);
+    for (u32 i = 0; i < kRodCount; ++i) {
+        const usize row = kRodTableOffset + kRodTableStride * i;
+        auto rod = MakeFishingRecord("rod", kFirstRodItemId + i);
         rod.numbers["range"] = number(row + 2u);
-        rod.numbers["strength"] = number(row + 3u);
+        rod.numbers["strength"] = number(row + kRodStrengthOffset);
         db.Upsert(std::move(rod));
     }
-    for (u32 i = 0; i < 18u; ++i) {
-        const usize row = 0x11d50u + 20u * i;
-        auto lure = MakeFishingRecord("lure", 28u + i);
-        lure.numbers["family"] = number(row + 14u) & 127u;
-        lure.numbers["level"] = number(row + 15u);
+    for (u32 i = 0; i < kLureCount; ++i) {
+        const usize row = kLureTableOffset + kLureTableStride * i;
+        auto lure = MakeFishingRecord("lure", kFirstLureItemId + i);
+        lure.numbers["family"] = number(row + kLureFamilyOffset) & kLureFamilyMask;
+        lure.numbers["level"] = number(row + kLureLevelOffset);
         db.Upsert(std::move(lure));
     }
-    for (u32 i = 0; i < 22u; ++i) {
-        const usize row = 0x11eb8u + 36u * i;
-        auto fish = MakeFishingRecord("fish", 56u + i);
-        fish.numbers["max_cm"] = number(row + 31u);
-        fish.numbers["points"] = core::LoadLe<u16>(data.data() + row + 34u);
-        for (u32 j = 0; j < 6u; ++j) fish.numbers["lure_" + std::to_string(j)] = number(row + 20u + j);
+    for (u32 i = 0; i < kFishCount; ++i) {
+        const usize row = kFishTableOffset + kFishTableStride * i;
+        auto fish = MakeFishingRecord("fish", kFirstFishItemId + i);
+        fish.numbers["max_cm"] = number(row + kFishMaxCmOffset);
+        fish.numbers["points"] = core::LoadLe<u16>(data.data() + row + kFishPointsOffset);
+        for (u32 j = 0; j < kFishLureSlots; ++j)
+            fish.numbers["lure_" + std::to_string(j)] = number(row + kFishLureOffset + j);
         db.Upsert(std::move(fish));
     }
 }
 
 void LowerFishingSpots(ByteSpan data, sim::PrototypeDb& db) {
     const auto number = [&](usize p) { return std::to_integer<u32>(data[p]); };
-    for (u32 i = 0; i < 55u; ++i) {
-        const usize row = 0x1237cu + 8u * i;
+    for (u32 i = 0; i < kManilloCount; ++i) {
+        const usize row = kManilloTableOffset + kManilloTableStride * i;
         auto trade = MakeFishingRecord("manillo", i);
         trade.numbers["item"] = number(row);
         trade.numbers["category"] = number(row + 1u);
-        for (u32 j = 0; j < 3u; ++j) {
+        for (u32 j = 0; j < kManilloIngredientCount; ++j) {
             const auto fish = number(row + 2u + j);
-            if (fish == 255u) continue;
-            if (fish >= 22u) throw std::runtime_error("invalid Manillo fish index");
-            trade.numbers["fish_" + std::to_string(56u + fish)] = number(row + 5u + j);
+            if (fish == kEmptyMarker) continue;
+            if (fish >= kFishCount) throw std::runtime_error("invalid Manillo fish index");
+            trade.numbers["fish_" + std::to_string(kFirstFishItemId + fish)] = number(row + kManilloQtyOffset + j);
         }
         db.Upsert(std::move(trade));
     }
-    for (u32 i = 0; i < 17u; ++i) {
+    for (u32 i = 0; i < kSpotCount; ++i) {
         auto spot = MakeFishingRecord("fishing_spot", i);
-        for (u32 j = 0; j < 22u; ++j) {
-            const auto count = number(0x121f4u + i * 23u + j);
-            if (count) spot.numbers["fish_" + std::to_string(56u + j)] = count;
+        for (u32 j = 0; j < kFishCount; ++j) {
+            const auto count = number(kSpotPopulationOffset + i * kFishSpeciesCols + j);
+            if (count) spot.numbers["fish_" + std::to_string(kFirstFishItemId + j)] = count;
         }
-        for (u32 j = 0; j < 10u; ++j) {
-            const auto trade = number(0x12534u + i * 10u + j);
-            if (trade == 255u) break;
-            if (trade >= 55u) throw std::runtime_error("invalid Manillo recipe");
+        for (u32 j = 0; j < kSpotTradeSlots; ++j) {
+            const auto trade = number(kSpotTradeOffset + i * kSpotTradeSlots + j);
+            if (trade == kEmptyMarker) break;
+            if (trade >= kManilloCount) throw std::runtime_error("invalid Manillo recipe");
             spot.numbers["trade_" + std::to_string(j)] = trade;
         }
         db.Upsert(std::move(spot));
@@ -190,8 +237,8 @@ void LowerFishingSpots(ByteSpan data, sim::PrototypeDb& db) {
 // (Manillo), the population matrix, barter recipes and ten recipe indices per spot.
 void LowerFishingCatalog(const CatalogSource& disc, sim::PrototypeDb& db) {
     const auto area = ReadArchive(disc, "bin/world00/area030.emi");
-    const auto data = Entry(area, kUsaAddresses.modules[4]);
-    if (data.size() < 0x125deu) throw std::runtime_error("truncated fishing catalog");
+    const auto data = Entry(area, kUsaAddresses.modules[kFishingModuleIndex]);
+    if (data.size() < kFishingCatalogMinSize) throw std::runtime_error("truncated fishing catalog");
     LowerFishingGear(data, db);
     LowerFishingSpots(data, db);
 }

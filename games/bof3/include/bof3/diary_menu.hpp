@@ -39,13 +39,14 @@ struct DiaryMenu {
         u32 notice_ticks{};
     };
 
+    static constexpr u32 kDefaultNoticeTicks = 60u;
     // A created file owns its block before data transfer, even if the transfer fails.
     Plan (*write)(Write) noexcept = [](Write event) noexcept -> Plan {
         if (event.stage == Stage::Checked) return {event.success ? Task::Prepare : Task::Stop};
         if (!event.success) return {.next = Task::Failed, .write_error = event.create && event.error};
         if (event.stage == Stage::Prepared) return {Task::Build};
         if (event.stage == Stage::Built) return {Task::Store, event.create && event.space};
-        return {.next = Task::Done, .notice_ticks = 60};
+        return {.next = Task::Done, .notice_ticks = kDefaultNoticeTicks};
     };
 
     enum class Status : u8 {

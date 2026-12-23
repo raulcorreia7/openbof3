@@ -13,13 +13,32 @@ using namespace bof3::importer;
 using namespace bof3::retail;
 using sim::RenderImage;
 
-using SpawnActors = std::array<Opt<u16>, 8>;
+using SpawnActors = std::array<Opt<u16>, kMaxScriptedActors>;
+
+constexpr u32 kByteBits = 8u;
+constexpr u16 kNoActorId = 0xffffu;
+constexpr u8 kEmptySlot = 255u;
+constexpr usize kScriptFlagOffset = 3u;
+constexpr u32 kDragonLordEventOffset = 0x28d4u;
+constexpr u32 kDragonLordSignature = 0xa10bda52u;
+constexpr byte kDragonLordOpcode{0xcb};
+constexpr usize kDragonLordMinExtra = 7u;
+constexpr usize kDragonLordOpcodeOffset = 4u;
+constexpr usize kDragonLordActorOffset = 5u;
+constexpr usize kMyriaMinModuleSize = 0x1ce0u;
+constexpr usize kMyriaLayerTableOffset = 0x1cd4u;
+constexpr usize kMyriaLayerStride = 4u;
+constexpr usize kMyriaSetup0 = 0xf8cu;
+constexpr usize kMyriaSetup1 = 0x10ecu;
+constexpr u16 kVariantReadyEnemyId = 1125u;
+constexpr u16 kMyriaEnemyId = 181u;
+constexpr u16 kDragonLordEnemyId = 425u;
 
 Opt<u16> ActorId(const EncounterBlock& block, usize local, const SpawnActors& spawns) {
     // At 0x16 ordinary opponents reference an actor in this area's script.
     const auto& enemy = block.enemies.at(local);
-    const auto id = static_cast<u16>(enemy.unknown_15[1] | (u32{enemy.unknown_15[2]} << 8u));
-    if (id != 0xffffu) return id;
+    const auto id = static_cast<u16>(enemy.unknown_15[1] | (u32{enemy.unknown_15[2]} << kByteBits));
+    if (id != kNoActorId) return id;
 
     // Scripted fights store formation positions on the spawn rows. Read the
     // uncompressed encounter slots because leading 0xff gaps are significant.
@@ -33,7 +52,8 @@ Opt<u16> ActorId(const EncounterBlock& block, usize local, const SpawnActors& sp
         if (group.rate) continue;
         for (usize i = 0; i < group.enemies.size(); ++i) {
             const auto other = group.enemies[i];
-            if (other != 255 && spawns[i] && block.enemies.at(other).unknown_81[3] == enemy.unknown_81[3])
+            if (other != kEmptySlot && spawns[i] &&
+                block.enemies.at(other).unknown_81[kScriptFlagOffset] == enemy.unknown_81[kScriptFlagOffset])
                 return spawns[i];
         }
     }
@@ -43,11 +63,11 @@ Opt<u16> ActorId(const EncounterBlock& block, usize local, const SpawnActors& sp
 // AREA172 selects Teepo (actor 0x0b) and changes his sprite before the fight.
 u16 DragonLord(const EmiArchive& archive) {
     const auto module = Entry(archive, kUsaAddresses.modules[6]);
-    constexpr usize kEvent = 0x28d4;
-    if (core::ReadBe<u32>(module, kEvent) != 0xa10bda52u || module.size() < kEvent + 7 ||
-        module[kEvent + 4] != byte{0xcb})
+    if (core::ReadBe<u32>(module, kDragonLordEventOffset) != kDragonLordSignature ||
+        module.size() < kDragonLordEventOffset + kDragonLordMinExtra ||
+        module[kDragonLordEventOffset + kDragonLordOpcodeOffset] != kDragonLordOpcode)
         throw std::runtime_error("invalid Dragon Lord transformation");
-    return core::LoadBe<u16>(module.data() + kEvent + 5);
+    return core::LoadBe<u16>(module.data() + kDragonLordEventOffset + kDragonLordActorOffset);
 }
 
 bof3::BattleClip MyriaIdle(const CatalogSource& disc, const AreaSprites& sprites) {
@@ -55,13 +75,13 @@ bof3::BattleClip MyriaIdle(const CatalogSource& disc, const AreaSprites& sprites
     const auto module = Entry(boss, kUsaAddresses.modules[1]);
     // The setup routines load two actor IDs. The draw routine at BOSS055+0x1c64
     // indexes signed X/Y offsets by part at 0x800c34d4.
-    if (module.size() < 0x1ce0) throw std::runtime_error("missing Myria layer table");
+    if (module.size() < kMyriaMinModuleSize) throw std::runtime_error("missing Myria layer table");
     const auto word = [&](usize at) { return core::LoadLe<u16>(module.data() + at); };
     const auto layer = [&](usize setup, usize slot, usize part) {
-        const usize offset = 0x1cd4 + 4 * part;
+        const usize offset = kMyriaLayerTableOffset + kMyriaLayerStride * part;
         return SpriteLayer{word(setup), slot, static_cast<i16>(word(offset)), static_cast<i16>(word(offset + 2))};
     };
-    const std::array layers{layer(0xf8c, 0, 0), layer(0x10ec, 0, 2), layer(0x10ec, 1, 1)};
+    const std::array layers{layer(kMyriaSetup0, 0, 0), layer(kMyriaSetup1, 0, 2), layer(kMyriaSetup1, 1, 1)};
     return sprites.LayeredAnimation(layers);
 }
 
@@ -69,9 +89,9 @@ void RegisterEnemyEntry(const CatalogSource& disc, const AreaSprites& sprites, c
                         usize area, bool variant, std::vector<RenderImage>& result, bof3::GameContent* content) {
     const u32 index = variant ? static_cast<u32>(result.size()) : enemy.id;
     if (index >= result.size()) result.resize(usize{index} + 1u);
-    const usize ready = enemy.id == 1125u ? 1u : 0u;
+    const usize ready = enemy.id == kVariantReadyEnemyId ? 1u : 0u;
     bof3::BattleClip idle;
-    if (enemy.id == 181u) {
+    if (enemy.id == kMyriaEnemyId) {
         idle = MyriaIdle(disc, sprites);
         result[index] = idle.frames.front();
     } else {
@@ -87,7 +107,7 @@ void RegisterEnemyEntry(const CatalogSource& disc, const AreaSprites& sprites, c
     if (index >= animations.size()) animations.resize(usize{index} + 1u);
     auto& action = animations[index];
     action.idle = idle.frames.empty() ? sprites.Animation(actor, ready) : std::move(idle);
-    if ((enemy.unknown_15[1] != 255u || enemy.id == 1125u) && sprites.Available(actor, 2u)) {
+    if ((enemy.unknown_15[1] != kEmptySlot || enemy.id == kVariantReadyEnemyId) && sprites.Available(actor, 2u)) {
         action.attack = sprites.Animation(actor, 2u);
     }
 }
@@ -102,7 +122,7 @@ void LoadAreaEnemySprites(const CatalogSource& disc, const DiscFileEntry& file, 
     for (usize local = 0; local < block.enemies.size(); ++local) {
         const auto& enemy = block.enemies[local];
         if (!enemy.hp) continue;
-        auto actor = enemy.id == 425u ? Opt<u16>{DragonLord(archive)} : ActorId(block, local, spawns);
+        auto actor = enemy.id == kDragonLordEnemyId ? Opt<u16>{DragonLord(archive)} : ActorId(block, local, spawns);
         if (!actor) continue;
         const auto [it, first] = identities.emplace(enemy.id, *actor);
         // Balio and Sunder share standing pixels but have different event scripts.

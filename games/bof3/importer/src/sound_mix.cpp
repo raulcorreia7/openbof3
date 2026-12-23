@@ -85,7 +85,8 @@ void PlayNote(std::vector<Voice>& voices, const Bank& bank, Channel controls, u8
         v.right = gain * pan;
         v.reverb_send = reverb_send;
         v.release_step = SpuReleaseStep(tone.adsr2);
-        v.release_exp = ((tone.adsr2 >> 5u) & 1u) != 0u;
+        constexpr u16 kReleaseExpBitShift = 5u;
+        v.release_exp = ((tone.adsr2 >> kReleaseExpBitShift) & 1u) != 0u;
         v.dynamic_cc = true;
         voices.push_back(v);
     }

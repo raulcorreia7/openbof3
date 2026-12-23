@@ -16,9 +16,13 @@ struct WhelpBreath {
         u8 segments, ticks, step, task_signal;
     };
 
-    u8 aim_delay{4};
-    u8 growth_ticks{8};
-    u8 segments_per_tick{3};
+    static constexpr u8 kDefaultAimDelayTicks = 4u;
+    static constexpr u8 kDefaultGrowthTicks = 8u;
+    static constexpr u8 kDefaultSegmentsPerTick = 3u;
+
+    u8 aim_delay{kDefaultAimDelayTicks};
+    u8 growth_ticks{kDefaultGrowthTicks};
+    u8 segments_per_tick{kDefaultSegmentsPerTick};
 
     template <class Spawn> void Start(u8 facing, Spawn spawn) const {
         spawn(Actor::Play, Owner::Caster);
@@ -129,6 +133,7 @@ public:
     static constexpr usize kNoSlotWide = static_cast<usize>(-1);
     static constexpr u8 kPaletteFadeFrames = 8u;
     static constexpr u8 kSparkleWaitThreshold = 5u;
+    static constexpr u8 kBoltStaggerFrames = 10u;
 
     // Claims the first free slot in an arbitrarily sized record pool whose
     // flags byte sits at `flags_base + index * stride`. Returns kNoSlot without
@@ -169,7 +174,7 @@ public:
     [[nodiscard]] static u8 SpawnBolts(BMagicBoltSpell spell, u8 first, u8 count, Blocked blocked, Spawn spawn) {
         const auto effect = BoltChildEffectId(spell);
         u8 last_slot = 0;
-        spawn_at_targets(first, count, 10u, blocked,
+        spawn_at_targets(first, count, kBoltStaggerFrames, blocked,
                          [&](u8 index, u8 battler, u8 delay) { last_slot = spawn(effect, index, battler, delay); });
         return last_slot;
     }

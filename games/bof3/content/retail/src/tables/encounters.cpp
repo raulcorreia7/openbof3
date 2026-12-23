@@ -9,17 +9,46 @@ namespace bof3::retail {
 namespace {
 
 using namespace wire;
+constexpr usize kEncounterRecordBytes = 9u;
+constexpr usize kEncounterRateOffset = 8u;
+constexpr usize kEnemyTableOffset = kEncounterEnemySlots * kEncounterRecordBytes;
 constexpr usize kEnemyRecordSize = 0x88u;
 constexpr usize kEnemyActionsOffset = 0x34u;
 constexpr usize kEnemyActionStride = 16u;
-constexpr usize kBlockSize = 8 * 9 + 8 * kEnemyRecordSize;
+constexpr usize kEnemyActionSkillsOffset = 8u;
+constexpr usize kBlockSize = kEnemyTableOffset + kEncounterEnemySlots * kEnemyRecordSize;
+constexpr u8 kInvalidEnemySlot = 255u;
+constexpr u8 kMaxResistance = 7u;
+constexpr usize kEnemyIdOffset = 8u;
+constexpr usize kEnemyChoiceAiOffset = 10u;
+constexpr usize kEnemyUnknown0bOffset = 11u;
+constexpr usize kEnemyTargetOffset = 14u;
+constexpr usize kEnemyUnknown0fOffset = 15u;
+constexpr usize kEnemyZennyOffset = 16u;
+constexpr usize kEnemyExpOffset = 18u;
+constexpr usize kEnemyLevelOffset = 20u;
+constexpr usize kEnemyUnknown15Offset = 21u;
+constexpr usize kEnemyInitSkillsOffset = 24u;
+constexpr usize kEnemyHpOffset = 32u;
+constexpr usize kEnemyApOffset = 34u;
+constexpr usize kEnemyPowerOffset = 36u;
+constexpr usize kEnemyDefenseOffset = 38u;
+constexpr usize kEnemyAgilityOffset = 40u;
+constexpr usize kEnemyIntellectOffset = 42u;
+constexpr usize kEnemyStealOffset = 44u;
+constexpr usize kEnemyDropOffset = 48u;
+constexpr usize kEnemyUnknown74Offset = 116u;
+constexpr usize kEnemyResistancesOffset = 120u;
+constexpr usize kEnemyUnknown81Offset = 129u;
+constexpr u32 kEnemyItemFlagsOffset = 3u;
 
 void Validate(const EncounterBlock& block) {
     for (const auto& encounter : block.encounters)
         for (auto slot : encounter.enemies)
-            if (slot != 255 && slot >= block.enemies.size()) throw std::runtime_error("invalid local enemy index");
+            if (slot != kInvalidEnemySlot && slot >= block.enemies.size())
+                throw std::runtime_error("invalid local enemy index");
     for (const auto& enemy : block.enemies)
-        if (std::ranges::any_of(enemy.resistances, [](auto v) { return v > 7; }))
+        if (std::ranges::any_of(enemy.resistances, [](auto v) { return v > kMaxResistance; }))
             throw std::runtime_error("invalid enemy resistance");
 }
 
@@ -30,36 +59,37 @@ template <usize N> std::array<u8, N> Field(Bytes bytes, usize offset) {
 }
 
 Enemy ReadEnemy(Bytes bytes) {
-    auto at = [&](u32 i) { return std::to_integer<u8>(bytes[i]); };
-    auto item = [&](u32 i) { return EnemyItem{at(i), at(i + 1), at(i + 2), at(i + 3)}; };
-    std::array<EnemyAction, 4> actions;
-    for (u32 i = 0; i < actions.size(); ++i) {
+    auto at = [&](usize i) { return std::to_integer<u8>(bytes[i]); };
+    auto item = [&](usize i) { return EnemyItem{at(i), at(i + 1), at(i + 2), at(i + kEnemyItemFlagsOffset)}; };
+    std::array<EnemyAction, kEnemyActionCount> actions;
+    for (usize i = 0; i < actions.size(); ++i) {
         auto start = kEnemyActionsOffset + kEnemyActionStride * i;
-        actions[i] = {at(start), Field<7>(bytes, start + 1), Field<8>(bytes, start + 8)};
+        actions[i] = {at(start), Field<kEnemyActionParamBytes>(bytes, start + 1),
+                      Field<kEnemyActionSkillSlots>(bytes, start + kEnemyActionSkillsOffset)};
     }
-    return {Field<8>(bytes, 0),
-            Read16(bytes, 8),
-            at(10),
-            Field<3>(bytes, 11),
-            at(14),
-            at(15),
-            Read16(bytes, 16),
-            Read16(bytes, 18),
-            at(20),
-            Field<3>(bytes, 21),
-            Field<8>(bytes, 24),
-            Read16(bytes, 32),
-            Read16(bytes, 34),
-            Read16(bytes, 36),
-            Read16(bytes, 38),
-            Read16(bytes, 40),
-            Read16(bytes, 42),
-            item(44),
-            item(48),
+    return {Field<kEnemyNameBytes>(bytes, 0),
+            Read16(bytes, kEnemyIdOffset),
+            at(kEnemyChoiceAiOffset),
+            Field<kEnemyUnknown0bBytes>(bytes, kEnemyUnknown0bOffset),
+            at(kEnemyTargetOffset),
+            at(kEnemyUnknown0fOffset),
+            Read16(bytes, kEnemyZennyOffset),
+            Read16(bytes, kEnemyExpOffset),
+            at(kEnemyLevelOffset),
+            Field<kEnemyUnknown15Bytes>(bytes, kEnemyUnknown15Offset),
+            Field<kEnemyInitialSkillSlots>(bytes, kEnemyInitSkillsOffset),
+            Read16(bytes, kEnemyHpOffset),
+            Read16(bytes, kEnemyApOffset),
+            Read16(bytes, kEnemyPowerOffset),
+            Read16(bytes, kEnemyDefenseOffset),
+            Read16(bytes, kEnemyAgilityOffset),
+            Read16(bytes, kEnemyIntellectOffset),
+            item(kEnemyStealOffset),
+            item(kEnemyDropOffset),
             actions,
-            Field<4>(bytes, 116),
-            Field<9>(bytes, 120),
-            Field<7>(bytes, 129)};
+            Field<kEnemyUnknown74Bytes>(bytes, kEnemyUnknown74Offset),
+            Field<kEnemyResistanceCount>(bytes, kEnemyResistancesOffset),
+            Field<kEnemyUnknown81Bytes>(bytes, kEnemyUnknown81Offset)};
 }
 
 void WriteEnemy(Buffer& out, const Enemy& enemy) {
@@ -91,11 +121,12 @@ void WriteEnemy(Buffer& out, const Enemy& enemy) {
 
 EncounterBlock ParseEncounters(wire::Bytes bytes) {
     if (bytes.size() < kBlockSize) throw std::runtime_error("short encounter block");
-    std::array<Encounter, 8> encounters;
-    std::array<Enemy, 8> enemies;
-    for (u32 i = 0; i < 8; ++i) {
-        encounters[i] = {Field<8>(bytes, i * 9), std::to_integer<u8>(bytes[i * 9 + 8])};
-        enemies[i] = ReadEnemy(bytes.subspan(72 + i * kEnemyRecordSize, kEnemyRecordSize));
+    std::array<Encounter, kEncounterEnemySlots> encounters;
+    std::array<Enemy, kEncounterEnemySlots> enemies;
+    for (usize i = 0; i < kEncounterEnemySlots; ++i) {
+        encounters[i] = {Field<kEncounterEnemySlots>(bytes, i * kEncounterRecordBytes),
+                         std::to_integer<u8>(bytes[i * kEncounterRecordBytes + kEncounterRateOffset])};
+        enemies[i] = ReadEnemy(bytes.subspan(kEnemyTableOffset + i * kEnemyRecordSize, kEnemyRecordSize));
     }
     EncounterBlock block{encounters, enemies, {bytes.begin() + kBlockSize, bytes.end()}};
     Validate(block);

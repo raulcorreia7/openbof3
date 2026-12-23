@@ -37,15 +37,20 @@ struct WalkArrival {
         bool change{}, arrived{};
     };
 
+    static constexpr u32 kDefaultEntryTicks = 4u;
+    static constexpr u32 kDefaultLargeEntryTicks = 6u;
+    static constexpr u32 kDefaultExitTicks = 3u;
+    static constexpr u32 kDefaultRunThreshold = 17u;
+
     // Request the next area before its last outgoing stride. On arrival the
     // extra count returns control to the player without moving another cell.
-    u32 entry{4}, large_entry{6}, exit{3};
+    u32 entry{kDefaultEntryTicks}, large_entry{kDefaultLargeEntryTicks}, exit{kDefaultExitTicks};
     Boundary (*boundary)(bool, u32, u32) noexcept = [](bool leaving, u32 counter, u32 last) noexcept {
         if (leaving) return Boundary{counter + 1, counter + 1 == last, false};
         return Boundary{counter - 1, false, counter == 1};
     };
 
-    u32 run_threshold{17};
+    u32 run_threshold{kDefaultRunThreshold};
     Landing (*land)(Approach, u32) noexcept = [](Approach step, u32 threshold) noexcept {
         const bool follower = step.member == Member::Follower;
         if (!follower) step.streak = step.running ? step.streak + (step.streak < threshold) : 0;

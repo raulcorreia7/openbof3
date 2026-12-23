@@ -21,6 +21,8 @@ inline constexpr f32 kDefaultGroundBiasY = 0.005f;
 inline constexpr f32 kDefaultMaxShadowCastDistance = 4.0f;
 inline constexpr f32 kDefaultMinLightElevationSin = 0.20f;
 inline constexpr f32 kDefaultDirectionalOpacityScale = 0.65f;
+inline constexpr Vec3 kDefaultLightDirection{0.35f, 0.85f, 0.40f};
+inline constexpr core::usize kShadowQuadCornerCount = 4u;
 
 enum class SpriteShadowKind : u8 {
     None = 0,
@@ -39,7 +41,7 @@ struct SpriteShadowCasterDesc {
 };
 
 struct SpriteShadowLightDesc {
-    Vec3 dir_to_light{0.35f, 0.85f, 0.40f};
+    Vec3 dir_to_light = kDefaultLightDirection;
     f32 max_cast_distance = kDefaultMaxShadowCastDistance;
     f32 min_elevation_sin = kDefaultMinLightElevationSin;
     f32 directional_opacity_scale = kDefaultDirectionalOpacityScale;
@@ -55,7 +57,7 @@ struct ContactBlobShadowDesc {
 
 struct DirectionalShadowQuadDesc {
     // Corners ordered: foot-left, foot-right, tip-right, tip-left on the ground plane.
-    std::array<Vec3, 4> corners{};
+    std::array<Vec3, kShadowQuadCornerCount> corners{};
     f32 shear_x = 0.0f;
     f32 shear_z = 0.0f;
     f32 cast_length = 0.0f;

@@ -10,12 +10,17 @@
 namespace bof3::importer::disc {
 
 SectorLayout StreamLayout(const io::ByteSource& source) {
-    constexpr std::array<byte, 12> kSync = {byte{0},    byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF},
-                                            byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0}};
-    std::array<byte, 12> header{};
+    constexpr usize kSyncBytes = 12;
+    constexpr usize kXaSubheaderBytes = 4;
+    constexpr std::array<byte, kSyncBytes> kSync = {byte{0},    byte{0xFF}, byte{0xFF}, byte{0xFF},
+                                                    byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0xFF},
+                                                    byte{0xFF}, byte{0xFF}, byte{0xFF}, byte{0}};
+    std::array<byte, kSyncBytes> header{};
     if (io::ReadExact(source, 0, header)) {
-        if (source.size() % 2352 == 0 && header == kSync) return {2352, 24};
-        if (source.size() % 2336 == 0 && std::memcmp(header.data(), header.data() + 4, 4) == 0) return {2336, 8};
+        if (source.size() % kRawSectorStride == 0 && header == kSync) return {kRawSectorStride, kRawXaDataOffset};
+        if (source.size() % kMode2SectorStride == 0 &&
+            std::memcmp(header.data(), header.data() + kXaSubheaderBytes, kXaSubheaderBytes) == 0)
+            return {kMode2SectorStride, kMode2XaDataOffset};
     }
     return {kSectorBytes, 0};
 }
@@ -41,11 +46,18 @@ struct Index {
 
     [[nodiscard]] bool Record(StrView parent, ByteSpan data) {
         using core::ReadLe;
-        if (data.size() < 34) return false;
-        const auto size = std::to_integer<usize>(data[32]);
-        if (size == 0 || size > data.size() - 33) return false;
-        if (size == 1 && std::to_integer<u8>(data[33]) < 2) return true;
-        StrView name(reinterpret_cast<const char*>(data.data() + 33), size);
+        constexpr usize kMinDirRecordBytes = 34;
+        constexpr usize kExtentLbaOffset = 2;
+        constexpr usize kDataLengthOffset = 10;
+        constexpr usize kFileFlagsOffset = 25;
+        constexpr u8 kDirectoryFlag = 2u;
+        constexpr usize kNameLenOffset = 32;
+        constexpr usize kNameOffset = 33;
+        if (data.size() < kMinDirRecordBytes) return false;
+        const auto size = std::to_integer<usize>(data[kNameLenOffset]);
+        if (size == 0 || size > data.size() - kNameOffset) return false;
+        if (size == 1 && std::to_integer<u8>(data[kNameOffset]) < 2) return true;
+        StrView name(reinterpret_cast<const char*>(data.data() + kNameOffset), size);
         name = name.substr(0, name.find(';'));
         if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != StrView::npos ||
             name.contains('\0'))
@@ -53,8 +65,8 @@ struct Index {
         Str path(parent);
         if (!path.empty()) path += '/';
         path += Lowercase(name);
-        return Add({std::move(path), *ReadLe<u32>(data, 2), *ReadLe<u32>(data, 10)},
-                   (std::to_integer<u8>(data[25]) & 2u) != 0);
+        return Add({std::move(path), *ReadLe<u32>(data, kExtentLbaOffset), *ReadLe<u32>(data, kDataLengthOffset)},
+                   (std::to_integer<u8>(data[kFileFlagsOffset]) & kDirectoryFlag) != 0);
     }
 
     [[nodiscard]] bool Directory(const Image& image, const DiscFileEntry& folder) {

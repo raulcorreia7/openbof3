@@ -230,7 +230,8 @@ struct WalkDispatch {
         else
             fx.display(0, false, true);
     }
-    u32 blink_ticks{8};
+    static constexpr u32 kDefaultBlinkTicks = 8u;
+    u32 blink_ticks{kDefaultBlinkTicks};
     decltype(&React) damage{React};
 };
 

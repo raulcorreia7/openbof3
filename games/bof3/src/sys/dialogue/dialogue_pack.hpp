@@ -20,9 +20,12 @@ namespace bof3 {
 inline constexpr std::string_view kDialogueStoryPath = "dialogue.toml";
 inline constexpr std::string_view kDialogueLocaleDirectory = "locales";
 
+inline constexpr usize kDefaultMaxDialogueStoryBytes = 64u * 1024u;
+inline constexpr usize kDefaultMaxDialogueLocaleBytes = 256u * 1024u;
+
 struct DialoguePackLimits {
-    usize max_story_bytes = 64u * 1024u;
-    usize max_locale_bytes = 256u * 1024u;
+    usize max_story_bytes = kDefaultMaxDialogueStoryBytes;
+    usize max_locale_bytes = kDefaultMaxDialogueLocaleBytes;
 };
 
 // One selected pack layer in dependency order. files is the pack root provider

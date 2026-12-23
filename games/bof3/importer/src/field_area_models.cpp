@@ -44,8 +44,8 @@ struct RawQuad {
     u32 model_idx = 0u;
     u32 quad_idx = 0u;
     u32 tex_key = 0u;
-    std::array<u8, 4> u{};
-    std::array<u8, 4> v{};
+    std::array<u8, kQuadCornerCount> u{};
+    std::array<u8, kQuadCornerCount> v{};
 };
 
 struct TexBounds {
@@ -157,7 +157,8 @@ sim::RenderImage BakePanelTexture(const TexBounds& b, const bof3::retail::WordGr
             img.rgba[dst + 0u] = static_cast<byte>(dec.r);
             img.rgba[dst + 1u] = static_cast<byte>(dec.g);
             img.rgba[dst + 2u] = static_cast<byte>(dec.b);
-            img.rgba[dst + 3u] = static_cast<byte>(dec.a);
+            constexpr usize kAlphaChannelIndex = 3u;
+            img.rgba[dst + kAlphaChannelIndex] = static_cast<byte>(dec.a);
         }
     }
     return img;

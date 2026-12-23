@@ -11,6 +11,9 @@ namespace {
 using bof3::retail::ScriptSection;
 using bof3::retail::SpriteAnimation;
 
+constexpr u16 kMaxStepDelay = 128u;
+constexpr usize kMaxAnimationBytes = 65536u;
+
 bool ValidClip(const SpriteAnimation& before, const SpriteAnimation& after) noexcept {
     if (before.frames != after.frames || before.padding != after.padding || before.steps.size() != after.steps.size())
         return false;
@@ -19,7 +22,8 @@ bool ValidClip(const SpriteAnimation& before, const SpriteAnimation& after) noex
         const auto b = after.steps[i];
         if (a.delay == b.delay && a.target == b.target) continue;
         // A zero delay holds for 256 ticks. Jumps and one-past frame references must stay intact.
-        if (a.delay >= 128 || b.delay >= 128 || a.target >= before.frames.size() || b.target >= before.frames.size())
+        if (a.delay >= kMaxStepDelay || b.delay >= kMaxStepDelay || a.target >= before.frames.size() ||
+            b.target >= before.frames.size())
             return false;
     }
     return true;
@@ -38,7 +42,7 @@ bool ValidSection(const ScriptSection& before, const ScriptSection& after) noexc
 } // namespace
 
 bool ValidFieldAnimation(std::span<const byte> original, std::span<const byte> candidate) noexcept {
-    if (original.size() != candidate.size() || original.empty() || original.size() > 65536) return false;
+    if (original.size() != candidate.size() || original.empty() || original.size() > kMaxAnimationBytes) return false;
     try {
         // The decoder enforces canonical offsets. Preserving aliases and every record size fixes the directories.
         const auto before = bof3::retail::ParseScript(original);

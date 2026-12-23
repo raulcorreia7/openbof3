@@ -40,12 +40,17 @@ struct Glyph {
     u16 value{};
 };
 
+inline constexpr u8 kRollingModeLimit = 3u;
+inline constexpr u8 kLabelIdMiss = 3u;
+inline constexpr i32 kGlyphAdvancePx = 8;
+inline constexpr i32 kGlyphStartOffsetPx = 12;
+
 [[nodiscard]] constexpr DrawPlan ViewDefault(const ViewInput& in) noexcept {
     DrawPlan plan{};
     switch (in.label) {
     case 0:
         plan.palette = in.palette;
-        if (in.mode < 3u) {
+        if (in.mode < kRollingModeLimit) {
             plan.kind = DrawKind::RollingDigits;
         } else {
             plan.kind = DrawKind::Number;
@@ -68,7 +73,7 @@ struct Glyph {
         plan.palette = in.palette;
         plan.label = 1;
         break;
-    case 3:
+    case kLabelIdMiss:
         plan.kind = DrawKind::Label;
         plan.x = in.x;
         plan.y = in.y;
@@ -83,15 +88,15 @@ struct Glyph {
 
 [[nodiscard]] constexpr i16 RollingAdvanceDefault(i16 digit) noexcept {
     const i16 counter = Wrap16(static_cast<i32>(digit) + 1);
-    return Wrap16(static_cast<i32>(counter) % 10);
+    return Wrap16(static_cast<i32>(counter) % kDecimalRadix);
 }
 
 [[nodiscard]] constexpr Glyph RollingGlyphDefault(const GlyphInput& in) noexcept {
     return {
-        .x = Wrap16(static_cast<i32>(in.x) - static_cast<i32>(in.index) * 8 - 12),
+        .x = Wrap16(static_cast<i32>(in.x) - static_cast<i32>(in.index) * kGlyphAdvancePx - kGlyphStartOffsetPx),
         .y = in.y,
         .palette = in.palette,
-        .value = static_cast<u16>((static_cast<i32>(in.digit) + static_cast<i32>(in.index)) % 10),
+        .value = static_cast<u16>((static_cast<i32>(in.digit) + static_cast<i32>(in.index)) % kDecimalRadix),
     };
 }
 

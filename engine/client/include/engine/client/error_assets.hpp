@@ -116,12 +116,12 @@ public:
     // Returns true if the warning callback was emitted on this call, false if throttled.
     bool ReportMissingOrCorrupt(StrView asset_path, MissingAssetReason reason, u64 frame_index);
 
-    [[nodiscard]] std::span<const u8, kErrorTextureByteCount> TexturePixels() const noexcept {
+    [[nodiscard]] static std::span<const u8, kErrorTextureByteCount> TexturePixels() noexcept {
         return DefaultErrorTexture().rgba8;
     }
-    [[nodiscard]] const ErrorTextureData& Texture() const noexcept { return DefaultErrorTexture(); }
-    [[nodiscard]] const ErrorSpriteMeta& SpriteMeta() const noexcept { return DefaultErrorSpriteMeta(); }
-    [[nodiscard]] const ErrorMeshMeta& MeshMeta() const noexcept { return DefaultErrorMeshMeta(); }
+    [[nodiscard]] static const ErrorTextureData& Texture() noexcept { return DefaultErrorTexture(); }
+    [[nodiscard]] static const ErrorSpriteMeta& SpriteMeta() noexcept { return DefaultErrorSpriteMeta(); }
+    [[nodiscard]] static const ErrorMeshMeta& MeshMeta() noexcept { return DefaultErrorMeshMeta(); }
 
     [[nodiscard]] u64 EmittedCount() const noexcept { return m_emitted_count; }
     [[nodiscard]] u64 SuppressedCount() const noexcept { return m_suppressed_count; }

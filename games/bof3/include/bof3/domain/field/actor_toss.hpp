@@ -6,6 +6,20 @@
 
 namespace bof3::actor_effects {
 
+namespace detail::toss {
+inline constexpr i32 kArcHighRise = 0x300000;
+inline constexpr i32 kArcMidRise = 0x200000;
+inline constexpr i32 kArcLowRise = 0x100000;
+inline constexpr i32 kArcGravity = 0x80000;
+inline constexpr i32 kDefaultFallClearance = 0x80;
+inline constexpr u32 kFixedShift = 16u;
+inline constexpr u32 kFacingMask = 7u;
+inline constexpr u32 kTossSceneId = 0x18u;
+inline constexpr u32 kTossScriptId = 8u;
+inline constexpr u32 kTossRouteKind = 3u;
+inline constexpr u8 kStageClearSelf = 3u;
+} // namespace detail::toss
+
 struct Arc {
     i32 rise;    // 16.16 vertical speed
     i32 gravity; // 16.16 gravity subtracted each step
@@ -13,15 +27,15 @@ struct Arc {
 
 struct Rules {
     std::vector<Arc> arcs{
-        {0x300000, 0x80000},
-        {0x200000, 0x80000},
-        {0x100000, 0x80000},
+        {detail::toss::kArcHighRise, detail::toss::kArcGravity},
+        {detail::toss::kArcMidRise, detail::toss::kArcGravity},
+        {detail::toss::kArcLowRise, detail::toss::kArcGravity},
     };
-    i32 fall_clearance{0x80};
+    i32 fall_clearance{detail::toss::kDefaultFallClearance};
 };
 
 [[nodiscard]] constexpr i16 WholeCell(i32 fixed) noexcept {
-    return static_cast<i16>(static_cast<u32>(fixed) >> 16);
+    return static_cast<i16>(static_cast<u32>(fixed) >> detail::toss::kFixedShift);
 }
 
 [[nodiscard]] constexpr i32 WrapAdd(i32 left, i32 right) noexcept {
@@ -46,7 +60,7 @@ enum class TossStage : u8 { None, Start, Launch, Fall, ClearSelf };
         return TossStage::Launch;
     case 2:
         return TossStage::Fall;
-    case 3:
+    case detail::toss::kStageClearSelf:
         return TossStage::ClearSelf;
     default:
         return TossStage::None;
@@ -147,20 +161,21 @@ struct TossFallEffects {
 };
 
 template <class Callbacks> inline void ApplyTossStart(TossStartState state, const Callbacks& effects) {
-    const u32 direction = state.leader_facing & 7u;
+    namespace k = detail::toss;
+    const u32 direction = state.leader_facing & k::kFacingMask;
     effects.SetDirection(direction);
-    effects.SelectScene(0x18);
+    effects.SelectScene(k::kTossSceneId);
     effects.SetScaleFlag(0);
     effects.SetActiveFlags(0);
     effects.SetMirror(0);
-    effects.SelectScript(8);
+    effects.SelectScript(k::kTossScriptId);
     const Position source = effects.SourcePosition();
     effects.SetPositionX(source.x);
     effects.SetPositionY(source.y);
     effects.SetTintFlags(0);
     effects.SetPositionZ(source.z);
     effects.SetTintRgb(0, 0, 0);
-    effects.MoveRoute(3, 0, direction);
+    effects.MoveRoute(k::kTossRouteKind, 0, direction);
     effects.Launch();
 }
 

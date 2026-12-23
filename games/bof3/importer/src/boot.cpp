@@ -7,9 +7,14 @@ namespace {
 
 using core::ReadLe;
 
+constexpr u64 kMaxBootFileBytes = 2u * 1024u * 1024u;
+constexpr usize kIsoVersionSuffixBytes = 2;
+constexpr usize kIsoPathTrimBytes = 1 + kIsoVersionSuffixBytes;
+constexpr u32 kOpeningFrameLimit = 0xdc;
+
 std::vector<byte> ReadBootFile(const DiscSource& disc, StrView name) {
     auto entry = disc.FindFile(name);
-    if (!entry || entry->size > 2 * 1024 * 1024) throw std::runtime_error("invalid boot file " + Str(name));
+    if (!entry || entry->size > kMaxBootFileBytes) throw std::runtime_error("invalid boot file " + Str(name));
     auto data = disc.ReadFile(entry->path);
     if (!data) throw std::runtime_error(data.error());
     return std::move(*data);
@@ -21,7 +26,7 @@ StrView Text(ByteSpan bytes) {
 
 Str IsoPath(StrView name) {
     if (!name.starts_with('\\') || !name.ends_with(";1")) throw std::runtime_error("invalid boot path");
-    Str path(name.substr(1, name.size() - 3));
+    Str path(name.substr(1, name.size() - kIsoPathTrimBytes));
     std::ranges::replace(path, '\\', '/');
     return path;
 }
@@ -68,7 +73,7 @@ Str OpeningMovie(const DiscSource& disc) {
 extern "C" void engine_opening_policy(u32* frame_limit, u32* skip_mask) {
     // Logo_DrawFrame presents the previous decoded frame through 0xdc.
     // Logo_Main polls the level of PADstart before each draw.
-    if (frame_limit) *frame_limit = 0xdc;
+    if (frame_limit) *frame_limit = kOpeningFrameLimit;
     if (skip_mask) *skip_mask = sim::HostInputMenu;
 }
 

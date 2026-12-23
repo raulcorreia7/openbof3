@@ -32,6 +32,12 @@ struct EncounterDistanceModifier {
 // An encounter can be armed before the party changes zones. Keeping a roll
 // only lowers the outstanding threshold and consumes no random value.
 struct EncounterPacing {
+    static constexpr u64 kWalkDistanceNumerator = 7u;
+    static constexpr u64 kWalkDistanceDenominator = 10u;
+    static constexpr u32 kDefaultPercent = 100u;
+    static constexpr u32 kMaxPercent = 400u;
+    static constexpr i32 kDefaultLastDrawTime = 240;
+
     EncounterLayout layout{};
 
     enum class Cadence : u8 { Free, Single, Double, Alternate };
@@ -104,10 +110,10 @@ struct EncounterPacing {
         return {steps, worn(false)};
     };
     u32 (*distance)(u32, bool) noexcept = [](u32 steps, bool running) noexcept {
-        return running ? steps : static_cast<u32>(u64{steps} * 7 / 10);
+        return running ? steps : static_cast<u32>(u64{steps} * kWalkDistanceNumerator / kWalkDistanceDenominator);
     };
-    u32 percent{100};
-    i32 last_draw_time{240};
+    u32 percent{kDefaultPercent};
+    i32 last_draw_time{kDefaultLastDrawTime};
     EncounterDistanceModifier distance_modifier{};
     Route (*route)(Approach, i32) noexcept = [](Approach a, i32 last_draw) noexcept {
         if (a.distance < a.threshold || a.blocked || a.hidden || (!a.on_map && a.draw_time > last_draw))
@@ -116,9 +122,9 @@ struct EncounterPacing {
     };
 
     [[nodiscard]] u32 ScaledDistance(u32 value) const noexcept {
-        if (percent == 100u) return value;
+        if (percent == kDefaultPercent) return value;
         if (percent == 0u) return 0u;
-        const auto scaled = static_cast<u64>(value) * percent / 100u;
+        const auto scaled = static_cast<u64>(value) * percent / kDefaultPercent;
         return static_cast<u32>(std::min<u64>(scaled, std::numeric_limits<u32>::max()));
     }
 
@@ -133,7 +139,8 @@ struct EncounterPacing {
     }
 
     [[nodiscard]] bool Valid() const noexcept {
-        return percent <= 400u && contains && arm && distance && route && layout.roll_sides && layout.probes_per_axis;
+        return percent <= kMaxPercent && contains && arm && distance && route && layout.roll_sides &&
+               layout.probes_per_axis;
     }
 };
 

@@ -13,9 +13,14 @@ struct EncounterLayout {
         f64 x, y;
         constexpr Point operator+(Point other) const noexcept { return {x + other.x, y + other.y}; }
     };
-    u32 roll_sides{16};
-    u32 probes_per_axis{8};
-    f64 enemy_advance{5};
+    static constexpr u32 kDefaultRollSides = 16u;
+    static constexpr u32 kDefaultProbesPerAxis = 8u;
+    static constexpr f64 kDefaultEnemyAdvance = 5.0;
+    static constexpr u32 kQuarterTurnCount = 4u;
+
+    u32 roll_sides{kDefaultRollSides};
+    u32 probes_per_axis{kDefaultProbesPerAxis};
+    f64 enemy_advance{kDefaultEnemyAdvance};
     f64 spacing{0.5};
 
     [[nodiscard]] u32 Pick(u32 draw, auto weight, auto row_count, auto project) const {
@@ -48,7 +53,7 @@ struct EncounterLayout {
     }
 
     [[nodiscard]] static constexpr Point Rotate(Point offset, u32 from, u32 to) noexcept {
-        for (u32 turns = (to - from) % 4; turns; --turns) offset = {offset.y, -offset.x};
+        for (u32 turns = (to - from) % kQuarterTurnCount; turns; --turns) offset = {offset.y, -offset.x};
         return offset;
     }
 

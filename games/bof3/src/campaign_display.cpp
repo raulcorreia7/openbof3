@@ -20,8 +20,9 @@ u8* CampaignDisplay::Acquire(void* context, u32 width, u32 height, f32 ratio) no
     try {
         images.resize(1);
         auto& image = images.front();
-        if (image.rgba.max_size() / 4u / width < height) return nullptr;
-        image.rgba.resize(static_cast<usize>(width) * height * 4u);
+        constexpr usize kRgbaBytesPerPixel = 4u;
+        if (image.rgba.max_size() / kRgbaBytesPerPixel / width < height) return nullptr;
+        image.rgba.resize(static_cast<usize>(width) * height * kRgbaBytesPerPixel);
         image.view = {};
         image.width = width;
         image.height = height;

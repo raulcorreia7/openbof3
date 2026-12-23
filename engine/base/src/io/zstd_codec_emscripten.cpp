@@ -11,17 +11,23 @@ namespace io {
 namespace {
 constexpr u8 kHeaderMagic[4] = {'O', 'B', 'Z', '1'};
 constexpr usize kHeaderSize = 12;
+constexpr usize kSizeFieldOffset = 4u;
+constexpr usize kU64ByteCount = 8u;
+constexpr usize kByteShiftBits = 8u;
+constexpr u64 kByteMask = 0xFFu;
+constexpr i32 kZlibMinLevel = 1;
+constexpr i32 kZlibMaxLevel = 9;
 
 void write_u64_le(u8* dst, u64 value) noexcept {
-    for (usize i = 0; i < 8; ++i) {
-        dst[i] = static_cast<u8>((value >> (i * 8u)) & 0xFFu);
+    for (usize i = 0; i < kU64ByteCount; ++i) {
+        dst[i] = static_cast<u8>((value >> (i * kByteShiftBits)) & kByteMask);
     }
 }
 
 u64 read_u64_le(const u8* src) noexcept {
     u64 value = 0;
-    for (usize i = 0; i < 8; ++i) {
-        value |= static_cast<u64>(src[i]) << (i * 8u);
+    for (usize i = 0; i < kU64ByteCount; ++i) {
+        value |= static_cast<u64>(src[i]) << (i * kByteShiftBits);
     }
     return value;
 }
@@ -33,11 +39,11 @@ Expected<std::vector<byte>, ZstdError> ZstdCompress(ByteSpan input, i32 level) {
     if (input.size() > static_cast<usize>(std::numeric_limits<uLong>::max())) {
         return std::unexpected(ZstdError::InternalError);
     }
-    const int zlib_level = std::clamp(level, 1, 9);
+    const int zlib_level = std::clamp(level, kZlibMinLevel, kZlibMaxLevel);
     uLongf dest_len = ::compressBound(static_cast<uLong>(input.size()));
     std::vector<byte> out(kHeaderSize + static_cast<usize>(dest_len));
     std::memcpy(out.data(), kHeaderMagic, sizeof(kHeaderMagic));
-    write_u64_le(reinterpret_cast<u8*>(out.data() + 4), static_cast<u64>(input.size()));
+    write_u64_le(reinterpret_cast<u8*>(out.data() + kSizeFieldOffset), static_cast<u64>(input.size()));
 
     const int rc =
         ::compress2(reinterpret_cast<Bytef*>(out.data() + kHeaderSize), &dest_len,
@@ -56,7 +62,7 @@ Expected<std::vector<byte>, ZstdError> ZstdDecompress(ByteSpan input, usize max_
     if (std::memcmp(input.data(), kHeaderMagic, sizeof(kHeaderMagic)) != 0) {
         return std::unexpected(ZstdError::CorruptFrame);
     }
-    const u64 expected_size = read_u64_le(reinterpret_cast<const u8*>(input.data() + 4));
+    const u64 expected_size = read_u64_le(reinterpret_cast<const u8*>(input.data() + kSizeFieldOffset));
     if (expected_size > static_cast<u64>(max_output_bytes)) {
         return std::unexpected(ZstdError::OutputTooLarge);
     }

@@ -39,14 +39,22 @@ bool SamePreservedLayout(const MapLayout& a, const MapLayout& b) noexcept {
            a.grid_padding == b.grid_padding;
 }
 
+constexpr u32 kPageShift = 28u;
+constexpr u32 kPageMask = 3u;
+constexpr u32 kTileMask = 0xfffu;
+constexpr u32 kTileKindShift = 8u;
+constexpr u32 kMaxRectKind = 7u;
+constexpr u32 kRectIndexMask = 0xffu;
+constexpr u32 kQuadIndexMask = 0x7ffu;
+
 // Matches TileField::Page/Tile and the rectangle/quad selector ranges.
 bool ValidReference(const MapLayout& map, u32 word) noexcept {
-    const usize page = (word >> 28u) & 3u;
-    const u32 tile = word & 0xfffu;
-    const u32 kind = tile >> 8u;
+    const usize page = (word >> kPageShift) & kPageMask;
+    const u32 tile = word & kTileMask;
+    const u32 kind = tile >> kTileKindShift;
     if (kind == 0u) return true;
-    if (kind <= 7u) return static_cast<usize>(tile & 0xffu) < map.banks[page].rectangles.size();
-    return static_cast<usize>(tile & 0x7ffu) < map.banks[page].quads.size();
+    if (kind <= kMaxRectKind) return static_cast<usize>(tile & kRectIndexMask) < map.banks[page].rectangles.size();
+    return static_cast<usize>(tile & kQuadIndexMask) < map.banks[page].quads.size();
 }
 
 bool ValidParsed(const MapLayout& original, const MapLayout& candidate) noexcept {

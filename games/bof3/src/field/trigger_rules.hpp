@@ -8,8 +8,10 @@ constexpr u64 FlagBit(u32 bit) noexcept {
     return u64{1} << bit;
 }
 
+inline constexpr u32 kFacingDirectionMask = 7u;
+
 constexpr u8 FacingBit(u32 facing) noexcept {
-    return static_cast<u8>(1u << (facing & 7u));
+    return static_cast<u8>(1u << (facing & kFacingDirectionMask));
 }
 
 // Direction masks use the eight facing indices shared with area scripts.

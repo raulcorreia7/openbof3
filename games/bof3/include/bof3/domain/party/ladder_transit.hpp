@@ -11,14 +11,32 @@ enum class Up : u8 { Grab, Leave, Enter, Fade, Climb, Rise, ExitBegin, Exit };
 enum class Down : u8 { Begin, Approach, Turn, Wait, Lower, Leave, Enter, Fade, Descend, Dismount };
 
 struct Rules {
-    i32 step{16}, span{512}, fade{8};
-    u32 reach{32}, frame_ticks{2}, frames{4};
-    i32 follow_gap{128}, jump_gravity{-8};
-    u32 turn_frames{4}, walk_anim_offset{8};
-    u32 grab_left_anim{0x3Cu}, grab_right_anim{0x3Du};
-    u32 dismount_left_anim{0x37u}, dismount_right_anim{0x34u};
-    u32 turn_left_anim{0x3Eu}, turn_right_anim{0x3Fu};
-    u32 jump_right_anim{0x3Au}, jump_left_anim{0x3Bu};
+    static constexpr i32 kDefaultStep = 16;
+    static constexpr i32 kDefaultSpan = 512;
+    static constexpr i32 kDefaultFade = 8;
+    static constexpr u32 kDefaultReach = 32u;
+    static constexpr u32 kDefaultFrames = 4u;
+    static constexpr i32 kDefaultFollowGap = 128;
+    static constexpr i32 kDefaultJumpGravity = -8;
+    static constexpr u32 kDefaultTurnFrames = 4u;
+    static constexpr u32 kDefaultWalkAnimOffset = 8u;
+    static constexpr u32 kDefaultGrabLeftAnim = 0x3Cu;
+    static constexpr u32 kDefaultGrabRightAnim = 0x3Du;
+    static constexpr u32 kDefaultDismountLeftAnim = 0x37u;
+    static constexpr u32 kDefaultDismountRightAnim = 0x34u;
+    static constexpr u32 kDefaultTurnLeftAnim = 0x3Eu;
+    static constexpr u32 kDefaultTurnRightAnim = 0x3Fu;
+    static constexpr u32 kDefaultJumpRightAnim = 0x3Au;
+    static constexpr u32 kDefaultJumpLeftAnim = 0x3Bu;
+
+    i32 step{kDefaultStep}, span{kDefaultSpan}, fade{kDefaultFade};
+    u32 reach{kDefaultReach}, frame_ticks{2}, frames{kDefaultFrames};
+    i32 follow_gap{kDefaultFollowGap}, jump_gravity{kDefaultJumpGravity};
+    u32 turn_frames{kDefaultTurnFrames}, walk_anim_offset{kDefaultWalkAnimOffset};
+    u32 grab_left_anim{kDefaultGrabLeftAnim}, grab_right_anim{kDefaultGrabRightAnim};
+    u32 dismount_left_anim{kDefaultDismountLeftAnim}, dismount_right_anim{kDefaultDismountRightAnim};
+    u32 turn_left_anim{kDefaultTurnLeftAnim}, turn_right_anim{kDefaultTurnRightAnim};
+    u32 jump_right_anim{kDefaultJumpRightAnim}, jump_left_anim{kDefaultJumpLeftAnim};
 };
 
 struct TransitEffects {

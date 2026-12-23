@@ -38,6 +38,16 @@ constexpr std::array<ItemTableLayout, 5> kItemTables{{
     {0x33fdcu - kGameHeaderBytes, 16u},
 }};
 
+constexpr usize kItemFlagsOffset = 12u;
+constexpr usize kEquipFlagsOffset = 13u;
+constexpr usize kEquipSlotOffset = 14u;
+constexpr usize kEquipElementOffset = 15u;
+constexpr usize kEquipAglOffset = 16u;
+constexpr usize kWeaponPwrOffset = 18u;
+constexpr usize kArmorDefOffset = 16u;
+constexpr usize kHelpRefTailOffset = 4u;
+constexpr u32 kEquipmentCategoryMax = 3u;
+
 std::vector<Item> ParseItems(ByteSpan payload) {
     if (payload.size() < kUsaShops.offset) throw std::runtime_error("truncated USA item tables");
     std::vector<Item> items;
@@ -57,26 +67,26 @@ std::vector<Item> ParseItems(ByteSpan payload) {
             item.category = category;
             item.price = static_cast<i32>(core::LoadLe<u16>(row.data() + stride - 2u));
             // The final two words in every GAME record are the FIRST.EMI help reference and price.
-            const auto reference = core::LoadLe<u16>(row.data() + stride - 4u);
+            const auto reference = core::LoadLe<u16>(row.data() + stride - kHelpRefTailOffset);
             if (reference < kHelpRefBase) throw std::runtime_error("invalid item help reference");
             item.effect = reference - kHelpRefBase;
             if (category == std::to_underlying(ShopCategory::Item)) {
-                item.flags = std::to_integer<u32>(row[12]);
+                item.flags = std::to_integer<u32>(row[kItemFlagsOffset]);
             } else if (category >= std::to_underlying(ShopCategory::Weapon) &&
                        category <= std::to_underlying(ShopCategory::Accessory)) {
-                item.eligible = std::to_integer<u32>(row[12]);
-                item.flags = std::to_integer<u32>(row[13]);
-                item.slot = std::to_integer<u32>(row[14]);
+                item.eligible = std::to_integer<u32>(row[kItemFlagsOffset]);
+                item.flags = std::to_integer<u32>(row[kEquipFlagsOffset]);
+                item.slot = std::to_integer<u32>(row[kEquipSlotOffset]);
             }
             if (category == std::to_underlying(ShopCategory::Weapon)) {
-                item.elements = std::to_integer<u32>(row[15]);
-                item.agl = -std::to_integer<i32>(row[16]);
-                item.pwr = static_cast<i32>(core::LoadLe<u16>(row.data() + 18u));
+                item.elements = std::to_integer<u32>(row[kEquipElementOffset]);
+                item.agl = -std::to_integer<i32>(row[kEquipAglOffset]);
+                item.pwr = static_cast<i32>(core::LoadLe<u16>(row.data() + kWeaponPwrOffset));
             } else if (category == std::to_underlying(ShopCategory::Armor)) {
-                item.agl = -std::to_integer<i32>(row[15]);
-                item.def = static_cast<i32>(core::LoadLe<u16>(row.data() + 16u));
+                item.agl = -std::to_integer<i32>(row[kEquipElementOffset]);
+                item.def = static_cast<i32>(core::LoadLe<u16>(row.data() + kArmorDefOffset));
             } else if (category == std::to_underlying(ShopCategory::Accessory)) {
-                item.agl = -std::to_integer<i32>(row[15]);
+                item.agl = -std::to_integer<i32>(row[kEquipElementOffset]);
             }
             ApplyRetailEquipmentModifiers(item);
             items.push_back(std::move(item));
@@ -103,7 +113,7 @@ void LowerShops(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
 
 void LowerItems(ByteSpan payload, PrototypeDb& db, RetailTableCounts& counts) {
     for (const auto& item : ParseItems(payload)) {
-        const bool equipment = item.category >= 1 && item.category <= 3;
+        const bool equipment = item.category >= 1 && item.category <= kEquipmentCategoryMax;
         PrototypeRecord rec{};
         rec.category = equipment ? "equipment" : "item";
         rec.id = equipment ? "equip_" + std::to_string(counts.equipment++) : "item_" + std::to_string(counts.items++);

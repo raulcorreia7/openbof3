@@ -48,6 +48,26 @@ void ReadResistances(PrototypeRecord& rec, ByteSpan bytes) {
         rec.numbers["resistance_" + std::to_string(i)] = std::to_integer<u32>(bytes[i]);
 }
 
+constexpr u32 kNibbleBits = 4u;
+constexpr u32 kNibbleMask = 15u;
+constexpr u32 kDragonFormCharIndex = 10u;
+constexpr usize kCharNameBytes = 5u;
+constexpr usize kCharLevelOffset = 6u;
+constexpr usize kCharExpOffset = 8u;
+constexpr usize kCharEquipOffset = 14u;
+constexpr usize kCharStatsOffset = 28u;
+constexpr usize kCharResistOffset = 43u;
+constexpr usize kCharResistCount = 9u;
+constexpr usize kCharSkillOffset = 92u;
+constexpr usize kCharSkillCount = 30u;
+constexpr usize kMasterNameSlotBase = 273u;
+constexpr usize kMasterDescSlotBase = 290u;
+constexpr usize kStatusMenuModule = 4u;
+constexpr byte kMasterSkillEnd{0xff};
+constexpr usize kGrowthApByteOffset = 3u;
+constexpr usize kGrowthPwrDefOffset = 4u;
+constexpr usize kGrowthAglIntOffset = 5u;
+
 void DecodeGrowth(ByteSpan game, PrototypeRecord& rec, u32 index, PrototypeDb& db) {
     // Seven contiguous growth tables immediately follow the last USA ability (MeteorStrike).
     constexpr usize kStart = 0x368dc - 0x800;
@@ -69,11 +89,11 @@ void DecodeGrowth(ByteSpan game, PrototypeRecord& rec, u32 index, PrototypeDb& d
         gain.numbers["exp"] = experience;
         gain.numbers["step"] = step;
         gain.numbers["hp"] = std::to_integer<u32>(row[2]);
-        gain.numbers["ap"] = std::to_integer<u32>(row[3]);
-        gain.numbers["pwr"] = std::to_integer<u32>(row[4]) >> 4;
-        gain.numbers["def"] = std::to_integer<u32>(row[4]) & 15u;
-        gain.numbers["agl"] = std::to_integer<u32>(row[5]) >> 4;
-        gain.numbers["intel"] = std::to_integer<u32>(row[5]) & 15u;
+        gain.numbers["ap"] = std::to_integer<u32>(row[kGrowthApByteOffset]);
+        gain.numbers["pwr"] = std::to_integer<u32>(row[kGrowthPwrDefOffset]) >> kNibbleBits;
+        gain.numbers["def"] = std::to_integer<u32>(row[kGrowthPwrDefOffset]) & kNibbleMask;
+        gain.numbers["agl"] = std::to_integer<u32>(row[kGrowthAglIntOffset]) >> kNibbleBits;
+        gain.numbers["intel"] = std::to_integer<u32>(row[kGrowthAglIntOffset]) & kNibbleMask;
         ReadSkills(gain, row.last(2));
         db.Upsert(std::move(gain));
     }
@@ -89,20 +109,21 @@ void DecodeCharacters(ByteSpan status, ByteSpan game, PrototypeDb& db) {
     if (status.size() < kStart + kStride * kIndices.size()) throw std::runtime_error("truncated character records");
     for (usize i = 0; i < kIndices.size(); ++i) {
         const auto row = status.subspan(kStart + i * kStride, kStride);
-        const auto index = std::to_integer<u32>(row[5]);
+        const auto index = std::to_integer<u32>(row[kCharNameBytes]);
         if (index != kIndices[i]) throw std::runtime_error("invalid character row");
-        auto rec = Named(index == 10 ? "dragon_form" : "character", CatalogName(row.first(5)), index);
-        rec.numbers["level"] = std::to_integer<u32>(row[6]);
-        rec.numbers["exp"] = core::LoadLe<u32>(row.data() + 8);
+        auto rec = Named(index == kDragonFormCharIndex ? "dragon_form" : "character",
+                         CatalogName(row.first(kCharNameBytes)), index);
+        rec.numbers["level"] = std::to_integer<u32>(row[kCharLevelOffset]);
+        rec.numbers["exp"] = core::LoadLe<u32>(row.data() + kCharExpOffset);
         for (usize j = 0; j < kStats.size(); ++j) {
-            rec.numbers[kStats[j]] = core::LoadLe<u16>(row.data() + 28 + 2 * j);
+            rec.numbers[kStats[j]] = core::LoadLe<u16>(row.data() + kCharStatsOffset + 2 * j);
         }
         for (usize j = 0; j < kEquipment.size(); ++j) {
-            rec.numbers[kEquipment[j]] = std::to_integer<u32>(row[14 + j]);
+            rec.numbers[kEquipment[j]] = std::to_integer<u32>(row[kCharEquipOffset + j]);
         }
-        ReadResistances(rec, row.subspan(43, 9));
-        ReadSkills(rec, row.subspan(92, 30));
-        if (index != 10) DecodeGrowth(game, rec, index, db);
+        ReadResistances(rec, row.subspan(kCharResistOffset, kCharResistCount));
+        ReadSkills(rec, row.subspan(kCharSkillOffset, kCharSkillCount));
+        if (index != kDragonFormCharIndex) DecodeGrowth(game, rec, index, db);
         db.Upsert(std::move(rec));
     }
 }
@@ -116,14 +137,14 @@ void DecodeMasters(ByteSpan menu, const MessageTable& text, PrototypeDb& db) {
     constexpr auto kFields = std::to_array<cstr>({"hp_mod", "ap_mod", "pwr_mod", "def_mod", "agl_mod", "intel_mod"});
     if (menu.size() < kModifiers + kFields.size() * kCount) throw std::runtime_error("truncated Master records");
     for (u32 i = 0; i < kCount; ++i) {
-        auto rec = Named("master", Message(text, 273 + i), i);
-        rec.strings["description"] = CatalogDescription(text, 290 + i);
+        auto rec = Named("master", Message(text, kMasterNameSlotBase + i), i);
+        rec.strings["description"] = CatalogDescription(text, kMasterDescSlotBase + i);
         for (usize j = 0; j < kFields.size(); ++j) {
             rec.numbers[kFields[j]] = std::bit_cast<i8>(menu[kModifiers + kFields.size() * i + j]);
         }
         const auto lessons = menu.subspan(kSkills + i * kStride, kStride);
         for (usize j = 0; j < kStride; j += 2) {
-            if (lessons[j + 1] == byte{0xff}) break;
+            if (lessons[j + 1] == kMasterSkillEnd) break;
             const auto suffix = j == 0 ? Str{} : "_" + std::to_string(j / 2);
             rec.numbers["milestone_level" + suffix] = std::to_integer<u32>(lessons[j]);
             rec.numbers["milestone_skill" + suffix] = std::to_integer<u32>(lessons[j + 1]);
@@ -144,11 +165,27 @@ constexpr usize kGeneSpecialSkills = 0xa8808 - 0x8a000;
 constexpr u32 kGeneBasicForms = 4u;
 constexpr u32 kGeneSpecialForms = 21u;
 constexpr u32 kGeneCount = 18u;
+constexpr usize kGeneBasicSkillCount = 3u;
+constexpr usize kGeneSpecialSkillCount = 8u;
+constexpr usize kGeneAffinityCount = 5u;
+constexpr usize kGeneSpecialRowStride = 14u;
+constexpr usize kGeneWhelpRefRow = 3u;
+constexpr usize kGeneRecipeRowCount = 11u;
+constexpr u32 kGeneEmptyRecipe = 0xFFu;
+constexpr usize kGeneNameSlotBase = 370u;
+constexpr usize kGeneDescSlotBase = 388u;
+constexpr f64 kGeneStatScale = 10.0;
+constexpr u32 kSpliceKaiserControlled = 4u;
+constexpr u32 kSpliceFailA = 7u;
+constexpr u32 kSpliceBerserk = 8u;
+constexpr u32 kSpliceFailB = 9u;
+constexpr u32 kSpliceHybridBase = 15u;
 
 void ApplyBaseGeneAffinities(ByteSpan battle, u32 index, PrototypeRecord& gene) {
-    ReadSkills(gene, battle.subspan(kGeneBasicSkills + 3u * (kGeneBasicForms + index), 3u));
-    for (usize j = 0; j < 5u; ++j) {
-        const auto affinity = std::bit_cast<i8>(battle[kGeneAffinities + 14u * index + j]);
+    ReadSkills(gene, battle.subspan(kGeneBasicSkills + kGeneBasicSkillCount * (kGeneBasicForms + index),
+                                    kGeneBasicSkillCount));
+    for (usize j = 0; j < kGeneAffinityCount; ++j) {
+        const auto affinity = std::bit_cast<i8>(battle[kGeneAffinities + kGeneSpecialRowStride * index + j]);
         if (!affinity) continue;
         if (affinity < -2 || affinity > 2) throw std::runtime_error("invalid Dragon Gene affinity");
         const auto rank = battle[kGeneRanks + static_cast<usize>(2 + affinity)];
@@ -158,10 +195,10 @@ void ApplyBaseGeneAffinities(ByteSpan battle, u32 index, PrototypeRecord& gene) 
 
 void ApplySpliceIdentity(u32 index, Str& id) {
     // Three Kaiser rows, two Whelps and the ally-specific Hybrids share their menu labels.
-    if (index == 4u) id += "_controlled";
-    if (index == 7u || index == 9u) id += "_failure";
-    if (index == 8u) id += "_berserk";
-    if (index >= 15u) id += "_" + std::to_string(index - 15u);
+    if (index == kSpliceKaiserControlled) id += "_controlled";
+    if (index == kSpliceFailA || index == kSpliceFailB) id += "_failure";
+    if (index == kSpliceBerserk) id += "_berserk";
+    if (index >= kSpliceHybridBase) id += "_" + std::to_string(index - kSpliceHybridBase);
 }
 
 void DecodeDragonSplices(ByteSpan battle, const MessageTable& forms, Span<const Str> ids, PrototypeDb& db) {
@@ -171,20 +208,22 @@ void DecodeDragonSplices(ByteSpan battle, const MessageTable& forms, Span<const 
         auto form = Named("dragon_splice", Message(forms, label), i);
         const bool basic = i < kGeneBasicForms;
         const usize row = basic ? i : i - kGeneBasicForms;
-        const auto offset = basic ? kGeneBasicStats + row * kStats.size() : kGeneSpecialStats + row * 14u;
+        const auto offset =
+            basic ? kGeneBasicStats + row * kStats.size() : kGeneSpecialStats + row * kGeneSpecialRowStride;
         for (usize j = 0; j < kStats.size(); ++j) {
-            form.numbers[kStats[j]] = std::to_integer<u32>(battle[offset + j]) / 10.0;
+            form.numbers[kStats[j]] = std::to_integer<u32>(battle[offset + j]) / kGeneStatScale;
         }
         // The unmodified Whelp row supplies the neutral ranks for the four basic forms.
-        const auto resistances = basic ? kGeneSpecialStats + 3u * 14u : offset;
-        ReadResistances(form, battle.subspan(resistances + kStats.size(), 9u));
-        ReadSkills(form, basic ? battle.subspan(kGeneBasicSkills + 3u * row, 3u)
-                               : battle.subspan(kGeneSpecialSkills + 8u * row, 8u));
+        const auto resistances = basic ? kGeneSpecialStats + kGeneWhelpRefRow * kGeneSpecialRowStride : offset;
+        ReadResistances(form, battle.subspan(resistances + kStats.size(), kCharResistCount));
+        ReadSkills(form,
+                   basic ? battle.subspan(kGeneBasicSkills + kGeneBasicSkillCount * row, kGeneBasicSkillCount)
+                         : battle.subspan(kGeneSpecialSkills + kGeneSpecialSkillCount * row, kGeneSpecialSkillCount));
         ApplySpliceIdentity(i, form.id);
-        if (!basic && row < 11u) {
-            for (usize j = 0; j < 3u; ++j) {
-                const auto gene = std::to_integer<u32>(battle[kGeneRecipes + row * 3u + j]);
-                if (gene == 0xFFu) break;
+        if (!basic && row < kGeneRecipeRowCount) {
+            for (usize j = 0; j < kGeneBasicSkillCount; ++j) {
+                const auto gene = std::to_integer<u32>(battle[kGeneRecipes + row * kGeneBasicSkillCount + j]);
+                if (gene == kGeneEmptyRecipe) break;
                 form.strings["gene_" + std::to_string(j)] = ids[gene];
             }
         }
@@ -194,16 +233,16 @@ void DecodeDragonSplices(ByteSpan battle, const MessageTable& forms, Span<const 
 
 void DecodeGenes(ByteSpan battle, const MessageTable& text, const MessageTable& forms, PrototypeDb& db) {
     // USA battle module 0. Costs, menu slots and recipe rows all use the same zero-based gene indices.
-    if (battle.size() < kGeneSpecialSkills + 8u * kGeneSpecialForms) {
+    if (battle.size() < kGeneSpecialSkills + kGeneSpecialSkillCount * kGeneSpecialForms) {
         throw std::runtime_error("truncated Dragon Gene table");
     }
     std::array<Str, kGeneCount> ids;
     for (u32 i = 0; i < kGeneCount; ++i) {
-        auto gene = Named("dragon_gene", Message(text, 370u + i), i);
+        auto gene = Named("dragon_gene", Message(text, kGeneNameSlotBase + i), i);
         gene.flags["base"] = true;
-        gene.strings["description"] = CatalogDescription(text, 388u + i);
+        gene.strings["description"] = CatalogDescription(text, kGeneDescSlotBase + i);
         gene.numbers["ap_cost"] = std::to_integer<u32>(battle[kGeneCosts + i]);
-        if (i < 5u) ApplyBaseGeneAffinities(battle, i, gene);
+        if (i < kGeneAffinityCount) ApplyBaseGeneAffinities(battle, i, gene);
         ids[i] = gene.id;
         db.Upsert(std::move(gene));
     }
@@ -217,9 +256,9 @@ void LowerPartyCatalog(const CatalogSource& disc, PrototypeDb& db) {
     const auto text = bof3::retail::ParseResources(Entry(resources, kUsaAddresses.resources));
     const auto menu = ReadArchive(disc, "bin/etc/sisyou.emi");
     const auto status = ReadArchive(disc, "bin/etc/status.emi");
-    DecodeMasters(Entry(menu, kUsaAddresses.modules[4]), text.first, db);
+    DecodeMasters(Entry(menu, kUsaAddresses.modules[kStatusMenuModule]), text.first, db);
     const auto game = ReadArchive(disc, "bin/etc/game.emi");
-    DecodeCharacters(Entry(status, kUsaAddresses.modules[4]), Entry(game, kUsaAddresses.game), db);
+    DecodeCharacters(Entry(status, kUsaAddresses.modules[kStatusMenuModule]), Entry(game, kUsaAddresses.game), db);
     const auto battle = ReadArchive(disc, "bin/battle/battle.emi");
     const auto labels = bof3::retail::ParseResources(Entry(battle, kUsaAddresses.resources));
     DecodeGenes(Entry(battle, kUsaAddresses.modules[0]), text.second, labels.first, db);

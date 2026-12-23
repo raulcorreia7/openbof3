@@ -29,6 +29,31 @@ constexpr u8 kVabMaxAdpcmShift = 12u;
 constexpr u8 kVabMaxAdpcmFlags = 7u;
 constexpr u8 kVabFilterShiftMask = 0x0Fu;
 constexpr u32 kVabFilterShiftBits = 4u;
+constexpr usize kVabVersionOffset = 4u;
+constexpr usize kVabIdOffset = 8u;
+constexpr usize kVabBankBytesOffset = 12u;
+constexpr usize kVabReservedOffset = 16u;
+constexpr usize kVabProgramCountOffset = 18u;
+constexpr usize kVabToneCountOffset = 20u;
+constexpr usize kVabSampleCountOffset = 22u;
+constexpr usize kVabVolumeOffset = 24u;
+constexpr usize kVabPanOffset = 25u;
+constexpr usize kVabAttrsOffset = 26u;
+constexpr usize kVabHeaderAttrBytes = 6u;
+constexpr usize kProgramModeOffset = 3u;
+constexpr usize kProgramPanOffset = 4u;
+constexpr usize kProgramAttrsOffset = 5u;
+constexpr usize kTonePanOffset = 3u;
+constexpr usize kToneCenterOffset = 4u;
+constexpr usize kToneShiftOffset = 5u;
+constexpr usize kToneLowOffset = 6u;
+constexpr usize kToneHighOffset = 7u;
+constexpr usize kToneModulationOffset = 8u;
+constexpr usize kToneAdsr1Offset = 16u;
+constexpr usize kToneAdsr2Offset = 18u;
+constexpr usize kToneProgramOffset = 20u;
+constexpr usize kToneSampleOffset = 22u;
+constexpr usize kToneReservedOffset = 24u;
 constexpr usize HeaderSize(usize programs) {
     return kVabToneTableOffset + programs * kVabToneBlockBytes + kVabSampleTableBytes;
 }
@@ -74,23 +99,38 @@ template <usize N> std::array<std::byte, N> Field(Bytes bytes, usize offset) {
 } // namespace
 
 VabHeader ParseVabHeader(Bytes bytes) {
-    Check(Read32(bytes, 0) == kVabMagic && Read32(bytes, 4) == kVabVersion);
-    auto count = Read16(bytes, 18);
+    Check(Read32(bytes, 0) == kVabMagic && Read32(bytes, kVabVersionOffset) == kVabVersion);
+    auto count = Read16(bytes, kVabProgramCountOffset);
     Check(count <= kVabProgramCount && bytes.size() == HeaderSize(count));
     std::array<VabProgram, kVabProgramCount> programs;
     usize at = kVabHeaderPrefixBytes;
     for (auto& program : programs) {
-        program = {Octet(bytes, at),     Octet(bytes, at + 1), Octet(bytes, at + 2),
-                   Octet(bytes, at + 3), Octet(bytes, at + 4), Field<11>(bytes, at + 5)};
+        program = {Octet(bytes, at),
+                   Octet(bytes, at + 1),
+                   Octet(bytes, at + 2),
+                   Octet(bytes, at + kProgramModeOffset),
+                   Octet(bytes, at + kProgramPanOffset),
+                   Field<kVabProgramAttributeBytes>(bytes, at + kProgramAttrsOffset)};
         at += kVabProgramBytes;
     }
     std::vector<std::array<VabTone, kVabTonesPerProgram>> blocks(count);
     for (auto& block : blocks) {
         for (auto& tone : block) {
             auto b = bytes.subspan(at, kVabToneBytes);
-            tone = {Octet(b, 0),   Octet(b, 1),   Octet(b, 2),   Octet(b, 3),    Octet(b, 4),
-                    Octet(b, 5),   Octet(b, 6),   Octet(b, 7),   Field<8>(b, 8), Read16(b, 16),
-                    Read16(b, 18), Read16(b, 20), Read16(b, 22), Field<8>(b, 24)};
+            tone = {Octet(b, 0),
+                    Octet(b, 1),
+                    Octet(b, 2),
+                    Octet(b, kTonePanOffset),
+                    Octet(b, kToneCenterOffset),
+                    Octet(b, kToneShiftOffset),
+                    Octet(b, kToneLowOffset),
+                    Octet(b, kToneHighOffset),
+                    Field<kVabToneModulationBytes>(b, kToneModulationOffset),
+                    Read16(b, kToneAdsr1Offset),
+                    Read16(b, kToneAdsr2Offset),
+                    Read16(b, kToneProgramOffset),
+                    Read16(b, kToneSampleOffset),
+                    Field<kVabToneReservedBytes>(b, kToneReservedOffset)};
             at += kVabToneBytes;
         }
     }
@@ -99,14 +139,14 @@ VabHeader ParseVabHeader(Bytes bytes) {
         size = Read16(bytes, at);
         at += 2;
     }
-    VabHeader header{Read32(bytes, 8),
-                     Read32(bytes, 12),
-                     Read16(bytes, 16),
-                     Read16(bytes, 20),
-                     Read16(bytes, 22),
-                     Octet(bytes, 24),
-                     Octet(bytes, 25),
-                     Field<6>(bytes, 26),
+    VabHeader header{Read32(bytes, kVabIdOffset),
+                     Read32(bytes, kVabBankBytesOffset),
+                     Read16(bytes, kVabReservedOffset),
+                     Read16(bytes, kVabToneCountOffset),
+                     Read16(bytes, kVabSampleCountOffset),
+                     Octet(bytes, kVabVolumeOffset),
+                     Octet(bytes, kVabPanOffset),
+                     Field<kVabHeaderAttrBytes>(bytes, kVabAttrsOffset),
                      programs,
                      std::move(blocks),
                      sizes};

@@ -93,12 +93,14 @@ inline std::optional<bool> BoolField(const PrototypeRecord& record, StrView key,
 }
 
 inline bool ParseIndexSuffix(StrView key, StrView prefix, usize& index) noexcept {
+    constexpr usize kDecimalBase = 10u;
+    constexpr usize kMaxDecimalDigit = 9u;
     if (!key.starts_with(prefix) || key.size() <= prefix.size() + 1u || key[prefix.size()] != '_') return false;
     usize value{};
     for (const char ch : key.substr(prefix.size() + 1u)) {
         if (ch < '0' || ch > '9') return false;
-        if (value > (std::numeric_limits<usize>::max() - 9u) / 10u) return false;
-        value = value * 10u + static_cast<usize>(ch - '0');
+        if (value > (std::numeric_limits<usize>::max() - kMaxDecimalDigit) / kDecimalBase) return false;
+        value = value * kDecimalBase + static_cast<usize>(ch - '0');
     }
     index = value;
     return true;

@@ -17,6 +17,19 @@ constexpr f32 kLoadGameY = 112.0f;
 constexpr f32 kCursorX = 66.0f;
 constexpr f32 kCursorYOffset = 2.0f;
 constexpr f32 kCursorHeight = 12.0f;
+constexpr f32 kNumeralX = 26.0f;
+constexpr f32 kNumeralY = 24.0f;
+constexpr f32 kNumeralWidth = 288.0f;
+constexpr f32 kNumeralHeight = 160.0f;
+constexpr f32 kWordmarkX = -6.0f;
+constexpr f32 kWordmarkY = 28.0f;
+constexpr f32 kWordmarkWidth = 320.0f;
+constexpr f32 kWordmarkHeight = 128.0f;
+constexpr f32 kNewGameX = 96.0f;
+constexpr f32 kNewGameWidth = 128.0f;
+constexpr f32 kLoadGameX = 92.0f;
+constexpr f32 kLoadGameWidth = 144.0f;
+constexpr f32 kOptionHeight = 16.0f;
 
 } // namespace
 
@@ -38,15 +51,17 @@ void StartScreen::Render(sim::RenderFrameOutput& frame, Span<const sim::RenderIm
     const ViewportCanvas c = MakeViewportCanvas(ratio);
 
     constexpr Vec4 kDim{kDimAlpha, kDimAlpha, kDimAlpha, 1.0f};
-    DrawTintedArt(frame, art, UIArt::Numeral, c.X(26.0f), c.Y(24.0f), c.W(288.0f), c.H(160.0f), kDim, kNumeralLayer);
-    DrawTintedArt(frame, art, UIArt::Wordmark, c.X(-6.0f), c.Y(28.0f), c.W(320.0f), c.H(128.0f), kDim, kWordmarkLayer);
+    DrawTintedArt(frame, art, UIArt::Numeral, c.X(kNumeralX), c.Y(kNumeralY), c.W(kNumeralWidth), c.H(kNumeralHeight),
+                  kDim, kNumeralLayer);
+    DrawTintedArt(frame, art, UIArt::Wordmark, c.X(kWordmarkX), c.Y(kWordmarkY), c.W(kWordmarkWidth),
+                  c.H(kWordmarkHeight), kDim, kWordmarkLayer);
 
     const Vec4 active_tint{1.0f, 1.0f, 1.0f, 1.0f};
     const Vec4 idle_tint{kIdleAlpha, kIdleAlpha, kIdleAlpha, 1.0f};
-    DrawTintedArt(frame, art, UIArt::NewGame, c.X(96.0f), c.Y(kNewGameY), c.W(128.0f), c.H(16.0f),
+    DrawTintedArt(frame, art, UIArt::NewGame, c.X(kNewGameX), c.Y(kNewGameY), c.W(kNewGameWidth), c.H(kOptionHeight),
                   m_selection == 0u ? active_tint : idle_tint, kOptionLayer);
-    DrawTintedArt(frame, art, UIArt::LoadGame, c.X(92.0f), c.Y(kLoadGameY), c.W(144.0f), c.H(16.0f),
-                  m_selection == 1u ? active_tint : idle_tint, kOptionLayer);
+    DrawTintedArt(frame, art, UIArt::LoadGame, c.X(kLoadGameX), c.Y(kLoadGameY), c.W(kLoadGameWidth),
+                  c.H(kOptionHeight), m_selection == 1u ? active_tint : idle_tint, kOptionLayer);
 
     const f32 cursor_y = m_selection == 0u ? kNewGameY : kLoadGameY;
     DrawCursorArt(frame, art, ratio, c.X(kCursorX), c.Y(cursor_y + kCursorYOffset), c.H(kCursorHeight), kCursorLayer);

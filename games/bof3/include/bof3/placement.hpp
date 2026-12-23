@@ -12,13 +12,28 @@ namespace bof3 {
 // and observes the scratchpad step flag.
 struct PlacementRules {
     static constexpr i32 kByteMask = 0xFF;
+    static constexpr i32 kCellTypeMask = 0xF0;
     static constexpr i32 kHalfMask = 0xFFFF;
+    static constexpr u32 kWholeFixedMask = 0xFFFF0000u;
+    static constexpr u32 kFixedOne = 0x10000u;
+    static constexpr i32 kFixedShift = 16;
     static constexpr i32 kHalfFraction = 0x8000;
     static constexpr i32 kStepLimit = 0x41;
     static constexpr i32 kProbeLimit = 193;
+    static constexpr usize kCornerCount = 4u;
+    static constexpr usize kCornerBr = 3u;
+    static constexpr u32 kFacingUp = 1;
     static constexpr u32 kFacingRight = 3;
     static constexpr u32 kFacingDownRight = 4;
     static constexpr u32 kFacingDown = 5;
+    static constexpr u32 kFacingLeft = 7;
+    static constexpr i32 kCodeBlocked = 0x10;
+    static constexpr i32 kCodeBlockedAlt = 0x11;
+    static constexpr i32 kCodeSplit = 0x20;
+    static constexpr i32 kCodeSplitAlt = 0x21;
+    static constexpr i32 kCodeAltBlocked = 0xA0;
+    static constexpr i32 kCodeAltBlockedVariant = 0xA2;
+    static constexpr i32 kCodeThreshold = 0xC0;
 
     static constexpr u8 kProbeCodes[] = {0x30, 0x40, 0x50, 0x80, 0x90, 0xE0, 0xF0};
 
@@ -59,7 +74,7 @@ struct PlacementRules {
         FieldFlagHook field_flags{};
     };
 
-    [[nodiscard]] static constexpr i32 FixedInt(i32 value) noexcept { return value >> 16; }
+    [[nodiscard]] static constexpr i32 FixedInt(i32 value) noexcept { return value >> kFixedShift; }
 
     [[nodiscard]] static constexpr i16 Narrow16(i32 value) noexcept {
         return static_cast<i16>(static_cast<u16>(static_cast<u32>(value)));
@@ -67,11 +82,11 @@ struct PlacementRules {
 
     // Whole-cell 16.16 word after the Coord integer assignment truncates to s16.
     [[nodiscard]] static constexpr i32 WholeFixed(i32 value) noexcept {
-        return static_cast<i32>(static_cast<u32>(value) & 0xFFFF0000u);
+        return static_cast<i32>(static_cast<u32>(value) & kWholeFixedMask);
     }
 
     [[nodiscard]] static constexpr i32 OffsetFixed(i32 whole, i32 cells) noexcept {
-        return static_cast<i32>(static_cast<u32>(whole) + static_cast<u32>(cells) * 0x10000u);
+        return static_cast<i32>(static_cast<u32>(whole) + static_cast<u32>(cells) * kFixedOne);
     }
 
     [[nodiscard]] static constexpr i32 Fraction(i32 whole, u32 value) noexcept {
@@ -90,10 +105,10 @@ struct PlacementRules {
     // both the order and the full set of reads, even when the first code fails.
     static bool CellMatches(const MapCellsQuery& query, i32 x, i32 y) noexcept {
         const auto code = query.cell_code(query.context, x, y);
-        return (code & (query.mask_cells ? 0xF0 : kByteMask)) == (query.wanted_code & kByteMask);
+        return (code & (query.mask_cells ? kCellTypeMask : kByteMask)) == (query.wanted_code & kByteMask);
     }
 
-    static std::array<bool, 4> Corners(const MapCellsQuery& query, i32 x, i32 y) noexcept {
+    static std::array<bool, kCornerCount> Corners(const MapCellsQuery& query, i32 x, i32 y) noexcept {
         return {CellMatches(query, x, y), CellMatches(query, x + 1, y), CellMatches(query, x, y + 1),
                 CellMatches(query, x + 1, y + 1)};
     }
@@ -103,7 +118,7 @@ struct PlacementRules {
         const auto cells = Corners(query, FixedInt(query.pos_x), FixedInt(query.pos_y));
         const bool right = (query.pos_x & kHalfMask) != 0;
         const bool below = (query.pos_y & kHalfMask) != 0;
-        return cells[0] && (!right || cells[1]) && (!below || cells[2]) && (!right || !below || cells[3]);
+        return cells[0] && (!right || cells[1]) && (!below || cells[2]) && (!right || !below || cells[kCornerBr]);
     }
 
     [[nodiscard]] static i32 MapCellsWideDefault(const MapCellsQuery& query, const PlacementRules&) noexcept {
@@ -145,17 +160,17 @@ struct PlacementRules {
         for (const u8 code : kProbeCodes) {
             if (!clear(code, 1)) return true;
         }
-        if (!clear(0x10, 0)) return true;
+        if (!clear(kCodeBlocked, 0)) return true;
         if ((query.field_flags(query.context) & 1) == 0) {
-            if (!clear(0x11, 0)) return true;
+            if (!clear(kCodeBlockedAlt, 0)) return true;
         }
-        if (!clear(0x20, 0)) {
-            if (!clear(0x21, 0)) return true;
+        if (!clear(kCodeSplit, 0)) {
+            if (!clear(kCodeSplitAlt, 0)) return true;
         }
-        if (!clear(0xC0, 0)) {
-            if (!clear(0xA0, 1)) return true;
+        if (!clear(kCodeThreshold, 0)) {
+            if (!clear(kCodeAltBlocked, 1)) return true;
         }
-        return !clear(0xA2, 0);
+        return !clear(kCodeAltBlockedVariant, 0);
     }
 
     [[nodiscard]] static bool HeightStepBlocked(const PlacementQuery& query, i32 pos_x, i32 pos_y,
@@ -207,28 +222,28 @@ struct PlacementRules {
         const bool y_aligned = (query.pos_y & kHalfMask) == 0;
         const auto half_x = Fraction(x, kHalfFraction);
         const auto half_y = Fraction(y, kHalfFraction);
-        if (HeightStepBlocked(query, half_x, half_y, 4)) return 1;
-        if (HeightStepBlocked(query, half_x, y, 3)) return 1;
-        if (HeightStepBlocked(query, x, half_y, 5)) return 1;
+        if (HeightStepBlocked(query, half_x, half_y, kFacingDownRight)) return 1;
+        if (HeightStepBlocked(query, half_x, y, kFacingRight)) return 1;
+        if (HeightStepBlocked(query, x, half_y, kFacingDown)) return 1;
         if (x_aligned) {
             const auto x_left = OffsetFixed(x, -1);
             const auto x_right = OffsetFixed(x, 1);
             const auto y_down = OffsetFixed(y, 1);
-            if (HeightStepBlocked(query, Fraction(x_left, kHalfFraction), y, 7)) return 1;
-            if (HeightStepBlocked(query, Fraction(x_left, kHalfFraction), y_down, 7)) return 1;
-            if (HeightStepBlocked(query, half_x, y_down, 7)) return 1;
-            if (HeightStepBlocked(query, x_left, half_y, 1)) return 1;
-            if (HeightStepBlocked(query, x_right, half_y, 1)) return 1;
+            if (HeightStepBlocked(query, Fraction(x_left, kHalfFraction), y, kFacingLeft)) return 1;
+            if (HeightStepBlocked(query, Fraction(x_left, kHalfFraction), y_down, kFacingLeft)) return 1;
+            if (HeightStepBlocked(query, half_x, y_down, kFacingLeft)) return 1;
+            if (HeightStepBlocked(query, x_left, half_y, kFacingUp)) return 1;
+            if (HeightStepBlocked(query, x_right, half_y, kFacingUp)) return 1;
         }
         if (y_aligned) {
             const auto y_up = OffsetFixed(y, -1);
             const auto y_down = OffsetFixed(y, 1);
             const auto x_right = OffsetFixed(x, 1);
-            if (HeightStepBlocked(query, x, Fraction(y_up, kHalfFraction), 1)) return 1;
-            if (HeightStepBlocked(query, x_right, Fraction(y_up, kHalfFraction), 1)) return 1;
-            if (HeightStepBlocked(query, x_right, half_y, 1)) return 1;
-            if (HeightStepBlocked(query, half_x, y_up, 3)) return 1;
-            if (HeightStepBlocked(query, half_x, y_down, 3)) return 1;
+            if (HeightStepBlocked(query, x, Fraction(y_up, kHalfFraction), kFacingUp)) return 1;
+            if (HeightStepBlocked(query, x_right, Fraction(y_up, kHalfFraction), kFacingUp)) return 1;
+            if (HeightStepBlocked(query, x_right, half_y, kFacingUp)) return 1;
+            if (HeightStepBlocked(query, half_x, y_up, kFacingRight)) return 1;
+            if (HeightStepBlocked(query, half_x, y_down, kFacingRight)) return 1;
         }
         if (x_aligned && y_aligned) {
             const auto corner_x = Fraction(OffsetFixed(x, -1), kHalfFraction);

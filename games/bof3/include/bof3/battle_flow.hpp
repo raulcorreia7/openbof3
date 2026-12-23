@@ -25,6 +25,13 @@ struct BattleFlow {
     static constexpr u8 kNoBgmTrack = 0xFF;
     static constexpr u8 kResultStepEnd = 1;
     static constexpr u8 kResultStepOverlay = 2;
+    static constexpr u8 kFormEffectRei = 11u;
+    static constexpr u8 kFormEffectDefault = 12u;
+    static constexpr u8 kBgmStreamFlagMusic = 0x60u;
+    static constexpr u8 kBgmStreamFlagDefault = 0x20u;
+    static constexpr u32 kSequenceVolume = 0x64u;
+    static constexpr u32 kAreaReloadStep = 4u;
+    static constexpr u32 kDefaultKoFatigueLimit = 5u;
 
     enum class Archive : u8 { None, BattleEnd, BattleOverlay };
 
@@ -36,8 +43,8 @@ struct BattleFlow {
     };
 
     FormEffect (*form_effect)(u64 character_id) noexcept = [](u64 character_id) noexcept -> FormEffect {
-        if (character_id == kCharacterRei) return {11u, false};
-        return {12u, true};
+        if (character_id == kCharacterRei) return {kFormEffectRei, false};
+        return {kFormEffectDefault, true};
     };
 
     u8 (*result_step)(u8 result, u8 current_step) noexcept = [](u8 result, u8 current_step) noexcept -> u8 {
@@ -54,12 +61,12 @@ struct BattleFlow {
     };
 
     u8 (*bgm_stream_flags)(u8 result) noexcept = [](u8 result) noexcept -> u8 {
-        return (result & kResultMusicFlag) != 0u ? 0x60u : 0x20u;
+        return (result & kResultMusicFlag) != 0u ? kBgmStreamFlagMusic : kBgmStreamFlagDefault;
     };
 
     u32 ko_hp{1};
     u32 ko_willpower{1};
-    u32 ko_fatigue_limit{5};
+    u32 ko_fatigue_limit{kDefaultKoFatigueLimit};
 
     [[nodiscard]] constexpr bool Valid() const noexcept {
         return form_effect && result_step && result_archive && bgm_stream_flags;
@@ -135,7 +142,7 @@ struct BattleFlow {
         }
         if ((b.Options() & kOptionKeepBgm) == 0u) {
             b.StopAllSequences();
-            b.PlaySequence(0u, 1u, 0x64u, 0x64u);
+            b.PlaySequence(0u, 1u, kSequenceVolume, kSequenceVolume);
         }
         b.OpenPanel();
         b.PlayVictorySe();
@@ -149,7 +156,7 @@ struct BattleFlow {
     template <class Boundary> void ResultDefeatStart(Boundary& b) const noexcept {
         if ((b.Options() & kOptionKeepBgm) == 0u) {
             b.StopAllSequences();
-            b.PlaySequence(0u, 2u, 0x64u, 0x64u);
+            b.PlaySequence(0u, 2u, kSequenceVolume, kSequenceVolume);
         }
         b.OpenPanel();
         b.SetDefeatMessage();
@@ -189,7 +196,7 @@ struct BattleFlow {
 
     template <class Boundary> void WaitAreaReload(Boundary& b) const noexcept {
         if (!b.EmiReady()) return;
-        b.SetStep(4u);
+        b.SetStep(kAreaReloadStep);
         b.SetSubstep(0u);
     }
 

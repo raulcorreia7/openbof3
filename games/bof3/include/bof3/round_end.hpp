@@ -29,6 +29,8 @@ struct RoundEnd {
     static constexpr u8 kArmorLifeArmor = 31u;
     static constexpr u8 kAccessoryCupidsLyre = 22u;
     static constexpr u8 kAccessoryIvoryCharm = 23u;
+    static constexpr i64 kDrainDivisor = 20;
+    static constexpr i64 kDrainRoundThreshold = 10;
 
     struct Recovery {
         u16 status{};
@@ -86,7 +88,7 @@ struct RoundEnd {
 
     [[nodiscard]] static constexpr i64 PartyDrain(i64 max_hp) noexcept {
         if (max_hp <= 0) return 0;
-        return max_hp / 20 + (max_hp % 20 >= 10);
+        return max_hp / kDrainDivisor + (max_hp % kDrainDivisor >= kDrainRoundThreshold);
     }
 
     [[nodiscard]] static constexpr bool StatusAppliesDefault(bool unlocked, u16 status, u16 mask) noexcept {
