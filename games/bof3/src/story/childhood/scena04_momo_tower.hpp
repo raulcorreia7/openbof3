@@ -4,7 +4,7 @@
 
 namespace bof3::story::childhood {
 
-enum class TowerTrigger : u32 {
+enum class TowerTrigger : u8 {
     None = 0u,
     IntroCutscene,
     FlipTrapSwitch,

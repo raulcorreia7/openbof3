@@ -65,7 +65,7 @@ ChapterBeat ChildhoodChapters::DispatchTrigger(ChapterState& state, u32 chapter,
 }
 
 ChapterBeat ChildhoodChapters::EvaluateFieldStep(ChapterState& state, u32 area_id, TriggerPhase phase, Vec2 position,
-                                                 const TriggerContext& ctx) const {
+                                                 const TriggerContext& ctx) {
     const u32 ch = static_cast<u32>(state.chapter);
     ChapterBeat beat{.chapter = state.chapter, .scene = state.scene, .sub_step = state.sub_step};
     if (!IsChildhoodChapter(ch)) return beat;

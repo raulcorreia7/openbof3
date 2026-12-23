@@ -62,7 +62,7 @@ struct RecordingHost {
         cb.seq_fade_out = [](void* u, i32, i32, i32, i32) { ++Self(u)->seq_fades; };
         cb.seq_stop = [](void* u, i32, i32) { ++Self(u)->seq_stops; };
         cb.rebuild_party = [](void* u) { ++Self(u)->party_rebuilds; };
-        cb.grant_item = [](void* u, u32, u32 id, u32 count) { Self(u)->items.push_back({id, count}); };
+        cb.grant_item = [](void* u, u32, u32 id, u32 count) { Self(u)->items.emplace_back(id, count); };
         cb.grant_vital_item = [](void* u, u32 id) { Self(u)->vital_items.push_back(id); };
         cb.grant_gene = [](void* u, u32 id) { Self(u)->genes.push_back(id); };
         cb.unlock_dragon_form = [](void* u, u32 id) { Self(u)->dragon_forms.push_back(id); };
@@ -94,10 +94,7 @@ struct RecordingHost {
         cb.xa_idle = [](void* u) -> u8 { return Self(u)->xa_idle ? 1u : 0u; };
         cb.lead_char_id = [](void* u) -> u8 { return Self(u)->leader_id; };
         cb.has_party_member = [](void* u, u8 id) -> bool {
-            for (const u8 m : Self(u)->party_members) {
-                if (m == id) return true;
-            }
-            return false;
+            return std::ranges::any_of(Self(u)->party_members, [id](u8 m) { return m == id; });
         };
         cb.wrap_lift_scroll = [](void* u) { ++Self(u)->lift_wraps; };
         return cb;

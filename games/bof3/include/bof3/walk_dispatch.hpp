@@ -49,6 +49,38 @@ struct WalkDispatch {
     }
     static constexpr bool Blocked(Cell cell) noexcept { return cell.kind == Kind::Blocked || cell.kind == Kind::Layer; }
 
+    static bool CornerExit(const Effects& fx, Actor start, Facing current_facing, Terrain& out) {
+        const bool vertical_exit = fx.cell(Slot::First).kind == Kind::Exit;
+        const bool horizontal_exit = fx.cell(Slot::Second).kind == Kind::Exit;
+        if (vertical_exit && (current_facing == Facing::North || current_facing == Facing::South)) {
+            out = fx.exit(Slot::First);
+            return true;
+        }
+        if (horizontal_exit && IsHorizontal(current_facing)) {
+            out = fx.exit(Slot::Second);
+            return true;
+        }
+        if (vertical_exit || horizontal_exit) {
+            fx.face(start.facing);
+            fx.snap(vertical_exit ? Axis::Vertical : Axis::Horizontal);
+            out = fx.exit(vertical_exit ? Slot::First : Slot::Second);
+            return true;
+        }
+        return false;
+    }
+
+    static bool CornerDiagonalBlocked(const Effects& fx, Target target) {
+        using enum Axis;
+        for (const auto axis : {Horizontal, Vertical}) {
+            if (!WalkSteering::Diagonal(fx.read().facing)) break;
+            if (fx.high(target, axis, Height::Crossing)) {
+                fx.snap(Across(axis));
+                return true;
+            }
+        }
+        return false;
+    }
+
     static Terrain Corner(const Effects& fx, Actor start, Target target) {
         using enum Axis;
         fx.stage(start.wide, Row::Corner, Horizontal);
@@ -62,28 +94,13 @@ struct WalkDispatch {
         }
         if (fx.resolve(start.wide)) return Terrain::Wall;
         const auto actor = fx.read();
-        if (start.wide || !actor.world_map) {
-            const bool vertical_exit = fx.cell(Slot::First).kind == Kind::Exit;
-            const bool horizontal_exit = fx.cell(Slot::Second).kind == Kind::Exit;
-            if (vertical_exit && (actor.facing == Facing::North || actor.facing == Facing::South))
-                return fx.exit(Slot::First);
-            if (horizontal_exit && IsHorizontal(actor.facing)) return fx.exit(Slot::Second);
-            if (vertical_exit || horizontal_exit) {
-                fx.face(start.facing);
-                fx.snap(vertical_exit ? Vertical : Horizontal);
-                return fx.exit(vertical_exit ? Slot::First : Slot::Second);
-            }
-        }
-        if (start.wide)
+        if (Terrain exited{}; (start.wide || !actor.world_map) && CornerExit(fx, start, actor.facing, exited))
+            return exited;
+        if (start.wide) {
             fx.redirect(target);
-        else
-            for (const auto axis : {Horizontal, Vertical}) {
-                if (!WalkSteering::Diagonal(fx.read().facing)) break;
-                if (fx.high(target, axis, Height::Crossing)) {
-                    fx.snap(Across(axis));
-                    return Terrain::Open;
-                }
-            }
+        } else if (CornerDiagonalBlocked(fx, target)) {
+            return Terrain::Open;
+        }
         return Terrain::Step;
     }
 

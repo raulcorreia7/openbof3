@@ -41,12 +41,14 @@ struct GrowthStep {
     u8 skill_count = 0u;
 };
 
+inline constexpr usize kUnlockedSkillsInlineCap = 8u;
+
 struct LevelUpSummary {
     entt::entity member = entt::null;
     i64 previous_level = 1;
     i64 new_level = 1;
     i64 levels_gained = 0;
-    core::SmallVector<u32, 8u> unlocked_skills{};
+    core::SmallVector<u32, kUnlockedSkillsInlineCap> unlocked_skills{};
 };
 
 struct GrowthConfig {

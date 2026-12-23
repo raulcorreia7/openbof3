@@ -6,6 +6,16 @@ namespace bof3::story::late_adult {
 namespace {
 
 constexpr u16 kBadEndingFadeFrames = 32u;
+constexpr i32 kBadEndingSeqFadeTicks = 8;
+constexpr u32 kFlagChimeraDefeated = 0x0Fu;
+constexpr u32 kFlagEdenEntered = 0x12u;
+constexpr u32 kFlagRematchDefeated = 0x1Fu;
+constexpr u32 kFlagCardKeyA = 0x31u;
+constexpr i32 kChimeraArenaTileX = 22;
+constexpr i32 kChimeraArenaTileY = 18;
+constexpr i32 kEdenAcceptHalfX = 47;
+constexpr i32 kEdenAcceptTileY = 33;
+constexpr i32 kEdenAcceptEntry = 0x8C;
 constexpr std::array<u8, 4> kEdenIntroOrder{8u, 2u, 5u, 4u};
 constexpr std::array<u8, 4> kEdenReplyOrder{4u, 5u, 2u, 8u};
 
@@ -18,7 +28,7 @@ ChapterStatus StepBadEnding(MyriaStationState& state, LateAdultContext& ctx, con
         }
         if (cb.apply_grayscale != nullptr) cb.apply_grayscale(cb.user, true);
         if (cb.seq_fade_out != nullptr) {
-            cb.seq_fade_out(cb.user, 0, 0, static_cast<i32>(domain::scenario::kBgmCueLevel), 8);
+            cb.seq_fade_out(cb.user, 0, 0, static_cast<i32>(domain::scenario::kBgmCueLevel), kBadEndingSeqFadeTicks);
         }
         state.bad_ending_grayscale_done = true;
         return ChapterStatus::Running;
@@ -70,7 +80,7 @@ void MyriaStationChapter::CollectCardKeyA(MyriaStationState& state, LateAdultCon
     if (cb.xa_start != nullptr) cb.xa_start(cb.user, 2, 1);
     if (cb.grant_vital_item != nullptr) cb.grant_vital_item(cb.user, kVitalItemCardKeyA);
     ctx.EmitMessage(cb, kMsgCardKeyA);
-    ctx.SetFlagBoth(cb, 0x31u);
+    ctx.SetFlagBoth(cb, kFlagCardKeyA);
     if (cb.bgm_resume != nullptr) cb.bgm_resume(cb.user, ctx.bgm_id);
 }
 
@@ -78,15 +88,15 @@ void MyriaStationChapter::TriggerChimera(MyriaStationState& state, LateAdultCont
                                          const ChapterCallbacks& cb) noexcept {
     state.sector = MyriaSector::ChimeraLab;
     state.chimera_started = true;
-    ctx.EmitAreaChange(cb, kAreaMyriaStationChimera, domain::scenario::TileCoord(22), domain::scenario::TileCoord(18),
-                       domain::scenario::kAreaEntryLoad);
+    ctx.EmitAreaChange(cb, kAreaMyriaStationChimera, domain::scenario::TileCoord(kChimeraArenaTileX),
+                       domain::scenario::TileCoord(kChimeraArenaTileY), domain::scenario::kAreaEntryLoad);
     ctx.EmitBattle(cb, kBattleChimera);
 }
 
 void MyriaStationChapter::ReportChimeraVictory(MyriaStationState& state, LateAdultContext& ctx,
                                                const ChapterCallbacks& cb) noexcept {
     state.chimera_defeated = true;
-    ctx.SetFlagBoth(cb, 0x0Fu);
+    ctx.SetFlagBoth(cb, kFlagChimeraDefeated);
     ctx.script_active = false;
 }
 
@@ -98,7 +108,7 @@ void MyriaStationChapter::RunEdenFlashback(MyriaStationState& state, LateAdultCo
     (void)PickEdenSpeaker(kEdenIntroOrder, cb);
     state.eden_reply_speaker = PickEdenSpeaker(kEdenReplyOrder, cb);
     state.eden_flashback_done = true;
-    ctx.SetFlagBoth(cb, 0x12u);
+    ctx.SetFlagBoth(cb, kFlagEdenEntered);
 }
 
 void MyriaStationChapter::TriggerArwan(MyriaStationState& state, LateAdultContext& ctx,
@@ -128,7 +138,7 @@ void MyriaStationChapter::ReportDragonLordRematchVictory(MyriaStationState& stat
                                                          const ChapterCallbacks& cb) noexcept {
     state.dragon_lord_rematch_defeated = true;
     state.sector = MyriaSector::MyriaChamber;
-    ctx.SetFlagBoth(cb, 0x1Fu);
+    ctx.SetFlagBoth(cb, kFlagRematchDefeated);
     ctx.EmitBgmRequest(cb, kBgmMyriaConfrontation);
     ctx.EmitMessage(cb, kMsgMyriaChoicePrompt);
 }
@@ -137,15 +147,15 @@ void MyriaStationChapter::ChooseMyriaOffer(MyriaStationState& state, LateAdultCo
                                            MyriaChoice choice) noexcept {
     state.choice = choice;
     if (choice == MyriaChoice::Accept) {
-        ctx.SetFlagBoth(cb, 0x12u);
-        ctx.EmitAreaChange(cb, kAreaEdenTeepoFight, domain::scenario::TileHalfCoord(47),
-                           domain::scenario::TileCoord(33), 0x8C);
+        ctx.SetFlagBoth(cb, kFlagEdenEntered);
+        ctx.EmitAreaChange(cb, kAreaEdenTeepoFight, domain::scenario::TileHalfCoord(kEdenAcceptHalfX),
+                           domain::scenario::TileCoord(kEdenAcceptTileY), kEdenAcceptEntry);
         ctx.EmitMessage(cb, kMsgTeepoFade);
         state.grayscale_step = 0u;
     } else if (choice == MyriaChoice::Resist) {
         ctx.EmitBgmRequest(cb, kBgmMyriaFinal);
-        ctx.EmitAreaChange(cb, kAreaMyriaStationMyriaFight, domain::scenario::TileCoord(22),
-                           domain::scenario::TileCoord(18), domain::scenario::kAreaEntryLoad);
+        ctx.EmitAreaChange(cb, kAreaMyriaStationMyriaFight, domain::scenario::TileCoord(kChimeraArenaTileX),
+                           domain::scenario::TileCoord(kChimeraArenaTileY), domain::scenario::kAreaEntryLoad);
     }
 }
 

@@ -13,16 +13,24 @@
 namespace bof3 {
 namespace {
 
+constexpr u32 kOriginalAgiNoiseSpan = 15u;
+constexpr i32 kOriginalAgiNoiseBias = 7;
+constexpr u32 kModernAgiNoiseSpan = 8u;
+constexpr i32 kModernAgiNoiseBias = 4;
+constexpr i64 kMaxRetailLevel = 99;
+constexpr i64 kMaxRetailAgility = 65535;
+constexpr i64 kLuckyExTurnNum = 9;
+constexpr i64 kLuckyExTurnDen = 10;
+
 // Retail turn priority multipliers by level bracket (matching battle_turn_order.c).
-constexpr usize kTurnBracketCount = 6u;
-constexpr std::array<u8, kTurnBracketCount> kPartyLevelThresholds{10u, 20u, 30u, 45u, 65u, 99u};
-constexpr std::array<u16, kTurnBracketCount> kPartyPriorityMultipliers{100u, 150u, 200u, 250u, 300u, 350u};
+constexpr auto kPartyLevelThresholds = std::to_array<u8>({10u, 20u, 30u, 45u, 65u, 99u});
+constexpr auto kPartyPriorityMultipliers = std::to_array<u16>({100u, 150u, 200u, 250u, 300u, 350u});
 
 [[nodiscard]] i8 RollEnemyAgilityNoise(sim::DeterministicRng& rng, sim::RngMode mode) noexcept {
     if (mode == sim::RngMode::Original) {
-        return static_cast<i8>(static_cast<i32>(rng.Range(0u, 15u)) - 7);
+        return static_cast<i8>(static_cast<i32>(rng.Range(0u, kOriginalAgiNoiseSpan)) - kOriginalAgiNoiseBias);
     }
-    return static_cast<i8>(static_cast<i32>(rng.Range(0u, 8u)) - 4);
+    return static_cast<i8>(static_cast<i32>(rng.Range(0u, kModernAgiNoiseSpan)) - kModernAgiNoiseBias);
 }
 
 } // namespace
@@ -43,7 +51,7 @@ u8 TurnScheduler::CommandToRetailType(ActionKind kind) noexcept {
 }
 
 u16 TurnScheduler::PriorityMultiplier(i64 level) noexcept {
-    const u8 clamped = static_cast<u8>(std::clamp<i64>(level, 1, 99));
+    const auto clamped = static_cast<u8>(std::clamp<i64>(level, 1, kMaxRetailLevel));
     for (usize i = 0u; i < kPartyLevelThresholds.size(); ++i) {
         if (clamped < kPartyLevelThresholds[i]) return kPartyPriorityMultipliers[i];
     }
@@ -68,15 +76,71 @@ void TurnScheduler::ComputeOpponentAgiBounds(Span<const RoundCombatantInput> com
 bool TurnScheduler::QualifiesForExTurn(i64 actor_agility, i64 avg_opponent_agility, i64 max_opponent_agility,
                                        sim::RngMode rng_mode) noexcept {
     if (avg_opponent_agility <= 0) return false;
-    // Authentic retail rule: actor_agility >= 2 * avg_opponent_agility && actor_agility >= max_opponent_agility.
-    const i32 clamped_actor = static_cast<i32>(std::min<i64>(actor_agility, std::numeric_limits<i32>::max()));
-    const i32 clamped_avg = static_cast<i32>(std::min<i64>(avg_opponent_agility, std::numeric_limits<i32>::max()));
-    const i32 clamped_max = static_cast<i32>(std::min<i64>(max_opponent_agility, std::numeric_limits<i32>::max()));
+    const auto clamped_actor = static_cast<i32>(std::min<i64>(actor_agility, std::numeric_limits<i32>::max()));
+    const auto clamped_avg = static_cast<i32>(std::min<i64>(avg_opponent_agility, std::numeric_limits<i32>::max()));
+    const auto clamped_max = static_cast<i32>(std::min<i64>(max_opponent_agility, std::numeric_limits<i32>::max()));
     if (rng_mode == sim::RngMode::Lucky) {
-        const i64 softened_avg = (avg_opponent_agility * 9) / 10;
+        const i64 softened_avg = (avg_opponent_agility * kLuckyExTurnNum) / kLuckyExTurnDen;
         return actor_agility >= 2 * softened_avg && actor_agility >= max_opponent_agility;
     }
     return IsAgilityHighForExTurn(clamped_actor, clamped_avg, clamped_max);
+}
+
+bool TurnScheduler::ShouldIncludeCombatant(const RoundCombatantInput& c, bool preemptive_only,
+                                           bool ambush_only) const noexcept {
+    const TurnOrder::Side side = c.is_ally ? TurnOrder::Side::Party : TurnOrder::Side::Enemy;
+    if (!m_rules.able(side, c.alive && !c.escaped, c.status_mask)) return false;
+    if (preemptive_only && !c.is_ally) return false;
+    if (ambush_only && c.is_ally) return false;
+    return true;
+}
+
+i64 TurnScheduler::ComputeBaseInitiative(const RoundCombatantInput& c, const TurnOrderOptions& opts,
+                                         sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules) const {
+    i64 initiative = 0;
+    if (c.is_ally) {
+        const TurnOrder::PartyInput pi{
+            .agility = static_cast<u16>(std::clamp<i64>(c.agility, 0, kMaxRetailAgility)),
+            .multiplier = PriorityMultiplier(c.level),
+            .command_type = CommandToRetailType(c.command_kind),
+            .ability_type = c.ability_type,
+        };
+        initiative = static_cast<i64>(m_rules.party_speed(pi)) + std::max<i64>(0, c.agility - kMaxRetailAgility);
+    } else {
+        initiative = c.agility + static_cast<i64>(RollEnemyAgilityNoise(rng, opts.rng_mode));
+    }
+    const auto speed_params = std::to_array<std::pair<StrView, f64>>({
+        {"agility", static_cast<f64>(c.agility)},
+        {"level", static_cast<f64>(c.level)},
+        {"is_ally", c.is_ally ? 1.0 : 0.0},
+        {"command_kind", static_cast<f64>(std::to_underlying(c.command_kind))},
+    });
+    return static_cast<i64>(
+        std::llround(scripting::EvaluateBattleTurnSpeed(rules, static_cast<f64>(initiative), c.entity, speed_params)));
+}
+
+void TurnScheduler::TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_avg_agi, i64 enemy_max_agi,
+                                    const TurnOrderOptions& opts, const sim::RulePipelineRegistry* rules,
+                                    std::vector<ScheduledTurn>& candidates, std::vector<TurnOrder::Rank>& ranks) {
+    if (!opts.ex_turn_enabled || !c.is_ally) return;
+    const bool base_ex = QualifiesForExTurn(c.agility, enemy_avg_agi, enemy_max_agi, opts.rng_mode);
+    const auto ex_params = std::to_array<std::pair<StrView, f64>>({
+        {"agility", static_cast<f64>(c.agility)},
+        {"avg_opponent_agility", static_cast<f64>(enemy_avg_agi)},
+        {"max_opponent_agility", static_cast<f64>(enemy_max_agi)},
+        {"level", static_cast<f64>(c.level)},
+    });
+    const f64 ex_score = scripting::EvaluateBattleExTurn(rules, base_ex ? 1.0 : 0.0, c.entity, ex_params);
+    if (ex_score < scripting::kExTurnThreshold) return;
+
+    const usize ex_idx = candidates.size();
+    candidates.push_back(ScheduledTurn{
+        .actor = c.entity,
+        .is_ally = true,
+        .extra_turn = true,
+        .initiative = initiative - 1,
+    });
+    ranks.push_back(TurnOrder::Rank{.value = initiative - 1, .index = ex_idx});
 }
 
 void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, const TurnOrderOptions& opts,
@@ -92,10 +156,7 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
 
     i64 enemy_avg_agi = 0;
     i64 enemy_max_agi = 0;
-    i64 party_avg_agi = 0;
-    i64 party_max_agi = 0;
     ComputeOpponentAgiBounds(combatants, false, enemy_avg_agi, enemy_max_agi);
-    ComputeOpponentAgiBounds(combatants, true, party_avg_agi, party_max_agi);
 
     std::vector<TurnOrder::Rank> ranks{};
     std::vector<ScheduledTurn> candidates{};
@@ -103,33 +164,8 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
     candidates.reserve(combatants.size() * 2u);
 
     for (const auto& c : combatants) {
-        const TurnOrder::Side side = c.is_ally ? TurnOrder::Side::Party : TurnOrder::Side::Enemy;
-        if (!m_rules.able(side, c.alive && !c.escaped, c.status_mask)) continue;
-        if (preemptive_only && !c.is_ally) continue;
-        if (ambush_only && c.is_ally) continue;
-
-        i64 initiative = 0;
-        if (c.is_ally) {
-            const TurnOrder::PartyInput pi{
-                .agility = static_cast<u16>(std::clamp<i64>(c.agility, 0, 65535)),
-                .multiplier = PriorityMultiplier(c.level),
-                .command_type = CommandToRetailType(c.command_kind),
-                .ability_type = c.ability_type,
-            };
-            initiative = static_cast<i64>(m_rules.party_speed(pi)) + std::max<i64>(0, c.agility - 65535);
-        } else {
-            const i8 noise = RollEnemyAgilityNoise(rng, opts.rng_mode);
-            initiative = c.agility + static_cast<i64>(noise);
-        }
-        const std::array<std::pair<StrView, f64>, 4u> speed_params{{
-            {"agility", static_cast<f64>(c.agility)},
-            {"level", static_cast<f64>(c.level)},
-            {"is_ally", c.is_ally ? 1.0 : 0.0},
-            {"command_kind", static_cast<f64>(std::to_underlying(c.command_kind))},
-        }};
-        initiative = static_cast<i64>(std::llround(
-            scripting::EvaluateBattleTurnSpeed(rules, static_cast<f64>(initiative), c.entity, speed_params)));
-
+        if (!ShouldIncludeCombatant(c, preemptive_only, ambush_only)) continue;
+        const i64 initiative = ComputeBaseInitiative(c, opts, rng, rules);
         const usize idx = candidates.size();
         candidates.push_back(ScheduledTurn{
             .actor = c.entity,
@@ -138,27 +174,8 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
             .initiative = initiative,
         });
         ranks.push_back(TurnOrder::Rank{.value = initiative, .index = idx});
-
-        // Authentic EX-Turn: awards a bonus turn when speed dominates opponents.
-        if (opts.ex_turn_enabled && !preemptive_only && !ambush_only && c.is_ally) {
-            const bool base_ex = QualifiesForExTurn(c.agility, enemy_avg_agi, enemy_max_agi, opts.rng_mode);
-            const std::array<std::pair<StrView, f64>, 4u> ex_params{{
-                {"agility", static_cast<f64>(c.agility)},
-                {"avg_opponent_agility", static_cast<f64>(enemy_avg_agi)},
-                {"max_opponent_agility", static_cast<f64>(enemy_max_agi)},
-                {"level", static_cast<f64>(c.level)},
-            }};
-            const f64 ex_score = scripting::EvaluateBattleExTurn(rules, base_ex ? 1.0 : 0.0, c.entity, ex_params);
-            if (ex_score >= scripting::kExTurnThreshold) {
-                const usize ex_idx = candidates.size();
-                candidates.push_back(ScheduledTurn{
-                    .actor = c.entity,
-                    .is_ally = true,
-                    .extra_turn = true,
-                    .initiative = initiative - 1,
-                });
-                ranks.push_back(TurnOrder::Rank{.value = initiative - 1, .index = ex_idx});
-            }
+        if (!preemptive_only && !ambush_only) {
+            TryAppendExTurn(c, initiative, enemy_avg_agi, enemy_max_agi, opts, rules, candidates, ranks);
         }
     }
 
@@ -169,9 +186,7 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
     }
 
     m_queue.reserve(ranks.size());
-    for (const TurnOrder::Rank& r : ranks) {
-        m_queue.push_back(candidates[r.index]);
-    }
+    for (const TurnOrder::Rank& r : ranks) m_queue.push_back(candidates[r.index]);
     m_phase = m_queue.empty() ? RoundPhase::RoundEnd : RoundPhase::ExecuteTurn;
 }
 

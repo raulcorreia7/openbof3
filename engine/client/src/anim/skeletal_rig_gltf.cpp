@@ -1,9 +1,11 @@
 #include <engine/client/skeletal_rig.hpp>
 
 #include <algorithm>
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <cstring>
 #include <utility>
+#include <vector>
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
@@ -22,6 +24,23 @@ constexpr usize kY = 1u;
 constexpr usize kZ = 2u;
 constexpr usize kW = 3u;
 constexpr usize kColT = 3u;
+
+struct CgltfArena {
+    ankerl::unordered_dense::map<void*, std::unique_ptr<byte[]>> blocks;
+
+    static void* Alloc(void* user, cgltf_size size) {
+        auto* self = static_cast<CgltfArena*>(user);
+        auto block = std::make_unique<byte[]>(size == 0u ? 1u : size);
+        void* raw = block.get();
+        self->blocks.emplace(raw, std::move(block));
+        return raw;
+    }
+
+    static void Free(void* user, void* ptr) {
+        if (!ptr) return;
+        static_cast<CgltfArena*>(user)->blocks.erase(ptr);
+    }
+};
 
 struct CgltfDeleter {
     void operator()(cgltf_data* ptr) const noexcept {
@@ -193,7 +212,11 @@ void PopulateGltfMorphsAndClips(const cgltf_data& raw, const std::vector<const c
 
 Expected<SkeletalAsset, Str> LoadSkeletalGltfFromMemory(ByteSpan bytes, StrView debug_name) {
     if (bytes.empty()) return std::unexpected(Str{"empty glTF buffer"});
+    CgltfArena arena{};
     cgltf_options opts{};
+    opts.memory.alloc_func = &CgltfArena::Alloc;
+    opts.memory.free_func = &CgltfArena::Free;
+    opts.memory.user_data = &arena;
     cgltf_data* raw_ptr = nullptr;
     if (cgltf_parse(&opts, bytes.data(), bytes.size(), &raw_ptr) != cgltf_result_success || !raw_ptr)
         return std::unexpected(Str{"failed to parse glTF: "} + Str{debug_name});

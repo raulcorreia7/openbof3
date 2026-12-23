@@ -189,6 +189,14 @@ struct UIDrawQuad {
     Vec2 uv_max{1.0f, 1.0f};
 };
 
+struct UIDrawLabel {
+    UIRect rect{};
+    Vec4 rgba{1.0f, 1.0f, 1.0f, 1.0f};
+    u32 layer = 0u;
+    f32 font_scale = 1.0f;
+    StrView text{};
+};
+
 class ArenaUIDrawList {
 public:
     explicit ArenaUIDrawList(core::VirtualArena& arena, usize max_quads = kDefaultArenaQuadCapacity) noexcept
@@ -198,6 +206,9 @@ public:
         m_data = nullptr;
         m_count = 0u;
         m_capacity = 0u;
+        m_labels = nullptr;
+        m_label_count = 0u;
+        m_label_capacity = 0u;
     }
 
     bool PushQuad(const UIDrawQuad& quad) noexcept {
@@ -215,15 +226,46 @@ public:
         return true;
     }
 
+    [[nodiscard]] StrView CopyText(StrView text) noexcept {
+        if (text.empty() || m_arena == nullptr) return {};
+        auto* dst = m_arena->Alloc<char>(text.size());
+        if (dst == nullptr) return {};
+        std::memcpy(dst, text.data(), text.size());
+        return StrView{dst, text.size()};
+    }
+
+    bool PushLabel(const UIDrawLabel& label) noexcept {
+        if (m_label_count >= m_max_quads) return false;
+        if (m_label_count == m_label_capacity) {
+            const usize next_cap = m_label_capacity == 0u
+                                       ? std::min<usize>(kInitialArenaQuadChunk, m_max_quads)
+                                       : std::min<usize>(m_label_capacity * kArenaQuadGrowthFactor, m_max_quads);
+            auto* next_buf = m_arena->Alloc<UIDrawLabel>(next_cap);
+            if (next_buf == nullptr) return false;
+            if (m_label_count > 0u) std::memcpy(next_buf, m_labels, m_label_count * sizeof(UIDrawLabel));
+            m_labels = next_buf;
+            m_label_capacity = next_cap;
+        }
+        m_labels[m_label_count++] = label;
+        return true;
+    }
+
     [[nodiscard]] Span<const UIDrawQuad> Quads() const noexcept { return Span<const UIDrawQuad>{m_data, m_count}; }
+    [[nodiscard]] Span<const UIDrawLabel> Labels() const noexcept {
+        return Span<const UIDrawLabel>{m_labels, m_label_count};
+    }
     [[nodiscard]] usize Count() const noexcept { return m_count; }
-    [[nodiscard]] bool empty() const noexcept { return m_count == 0u; }
+    [[nodiscard]] usize LabelCount() const noexcept { return m_label_count; }
+    [[nodiscard]] bool empty() const noexcept { return m_count == 0u && m_label_count == 0u; }
 
 private:
     core::VirtualArena* m_arena = nullptr;
     UIDrawQuad* m_data = nullptr;
+    UIDrawLabel* m_labels = nullptr;
     usize m_count = 0u;
     usize m_capacity = 0u;
+    usize m_label_count = 0u;
+    usize m_label_capacity = 0u;
     usize m_max_quads = kDefaultArenaQuadCapacity;
 };
 

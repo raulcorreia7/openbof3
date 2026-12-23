@@ -357,10 +357,10 @@ TEST_CASE("All 18 Dragon Genes, 25 splices, Kaiser controlled vs berserk, 19 plc
     (void)systems::ResolveDirtyStats(reg);
     (void)dragons.EnterDragonForm(reg, ryu, kaiser_genes, {}, nullptr, false, &bus);
     CHECK(reg.get<systems::BaseAttributes>(ryu).max_hp == 300);
-    const auto up1 = dragons.StepUpkeep(reg, ryu, &bus);
+    const auto up1 = DragonSystem::StepUpkeep(reg, ryu, &bus);
     CHECK(up1.drained);
     CHECK(up1.remaining_ap == 7);
-    const auto up2 = dragons.StepUpkeep(reg, ryu, &bus);
+    const auto up2 = DragonSystem::StepUpkeep(reg, ryu, &bus);
     CHECK(up2.reverted);
     CHECK(reg.get<systems::BaseAttributes>(ryu).max_hp == 100);
 
@@ -406,12 +406,12 @@ TEST_CASE("SpellTimeline covers all 124 bmagic IDs and BossAi covers all 35 boss
     sim::DeterministicRng rng{7u, sim::RngMode::Original};
     const std::array<u32, 2> skills{91u, 92u};
     const auto dec =
-        boss_ai.ChooseAction(EnemyTacticsContext{.pattern_id = 34u, .formation_id = 1u, .skill_pool = skills}, rng);
+        BossAi::ChooseAction(EnemyTacticsContext{.pattern_id = 34u, .formation_id = 1u, .skill_pool = skills}, rng);
     CHECK(dec.target_party_slot >= 0);
 
     const std::array<Tactics, 1> reactions{
         Tactics{.pattern = 1u, .skills = {102u}, .condition = static_cast<u32>(EnemyReactionTrigger::HpBelow50)}};
-    const auto rx = boss_ai.EvaluateReactions(reactions, 0.4, 3u, false, true, false, rng);
+    const auto rx = BossAi::EvaluateReactions(reactions, 0.4, 3u, false, true, false, rng);
     CHECK(rx.triggered);
     CHECK(rx.skill_id == 102u);
 
@@ -422,8 +422,8 @@ TEST_CASE("SpellTimeline covers all 124 bmagic IDs and BossAi covers all 35 boss
         CHECK(ev.current == 2u);
         ++phase_events;
     });
-    const entt::entity boss = static_cast<entt::entity>(10);
-    const auto up = boss_ai.UpdateBossPhase(boss, 32u, 1u, 0.5, &bus);
+    const auto boss = static_cast<entt::entity>(10);
+    const auto up = BossAi::UpdateBossPhase(boss, 32u, 1u, 0.5, &bus);
     bus.Flush();
     CHECK(up.changed);
     CHECK(phase_events == 1);

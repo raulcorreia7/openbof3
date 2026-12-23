@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/client/hd2d_post.hpp>
 #include <engine/slang/shader_compiler.hpp>
 
 #include "internal.hpp"
@@ -13,12 +14,22 @@ struct Renderer::Impl {
     detail::Device device;
     void* window = nullptr;
     std::array<detail::PipelineHandle, 24> pipelines{};
+    std::array<detail::PipelineHandle, 24> hd_pipelines{};
     detail::PipelineHandle present_pipeline{};
+    detail::PipelineHandle bloom_extract_pso{};
+    detail::PipelineHandle bloom_blur_pso{};
+    detail::PipelineHandle composite_pso{};
     detail::SamplerHandle linear{};
     detail::SamplerHandle nearest{};
     detail::Texture offscreen;
     detail::TextureHandle depth{};
+    detail::TextureHandle hdr_color{};
+    detail::TextureHandle bloom_a{};
+    detail::TextureHandle bloom_b{};
+    detail::TextureHandle black_tex{};
     detail::UVec2 depth_size{};
+    detail::UVec2 hdr_size{};
+    detail::UVec2 bloom_size{};
     detail::GlyphAtlas atlas;
     detail::Scene scene;
     std::vector<detail::Texture> images;
@@ -31,6 +42,9 @@ struct Renderer::Impl {
     detail::usize quad_index_capacity_quads = 0;
     detail::BufferHandle static_buffer{};
     detail::usize static_capacity = 0;
+    Hd2dPostConfig post_config{};
+    sim::SceneEnvironment active_env{};
+    bool hd_post_active = false;
     PresentationFilter filter = PresentationFilter::Nearest;
     detail::TextureFormat swapchain_format = detail::TextureFormat::RGBA8Unorm;
     detail::Str shader_dir;
@@ -44,6 +58,8 @@ struct Renderer::Impl {
     ~Impl();
 
     bool EnsureDepth(detail::UVec2 extent);
+    bool EnsureHdrTargets(detail::UVec2 extent, bool need_bloom);
+    bool EnsureBlackTexture();
     bool SyncImages(detail::Span<const sim::RenderImage> frame_images);
     bool UploadVertexBuffer(detail::BufferHandle& target_buffer, detail::usize& target_capacity,
                             detail::Span<const detail::Vertex> verts, detail::cstr debug_name);
@@ -51,11 +67,16 @@ struct Renderer::Impl {
     bool PrepareUploads(const sim::RenderFrameOutput& frame, detail::UVec2 size);
     bool Prepare(const sim::RenderFrameOutput& frame, detail::UVec2 size);
     [[nodiscard]] detail::PipelineHandle PipelineFor(sim::BlendMode blend, bool depth_test, bool depth_write,
-                                                     bool solid_flash) const noexcept;
+                                                     bool solid_flash, bool hdr = false) const noexcept;
     bool IssueBatchDraw(detail::CommandListHandle cmd, const detail::Batch& batch, bool& index_buffer_bound);
     bool DrawBatch(detail::CommandListHandle cmd, const detail::Batch& batch, detail::UVec2 extent,
                    const detail::Viewport& full_viewport, detail::PipelineHandle& bound_pipeline, bool& custom_viewport,
-                   bool& index_buffer_bound);
+                   bool& index_buffer_bound, bool hdr = false);
+    bool RenderBatchRange(detail::CommandListHandle cmd, detail::UVec2 extent, bool hdr, bool only_world, bool only_ui);
+    bool RenderBloomPasses(detail::CommandListHandle cmd);
+    bool RenderCompositePass(detail::CommandListHandle cmd, detail::TextureHandle target, bool use_bloom);
+    bool RenderHdPost(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent,
+                      detail::Vec4 clear);
     bool Render(detail::CommandListHandle cmd, detail::TextureHandle target, detail::UVec2 extent, detail::Vec4 clear);
 };
 

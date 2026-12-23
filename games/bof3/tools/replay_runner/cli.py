@@ -15,7 +15,7 @@ from .recording import digest, recording
 from .trial import play, preflight
 
 
-def main() -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "replay", type=Path, nargs="?", help="Enhanced-compatible .replay file"
@@ -51,25 +51,12 @@ def main() -> int:
         metavar="SHOT",
         help="Stop at the named shot marker; partial runs have no full PCM or card baseline",
     )
-    args = parser.parse_args()
-    if args.replay and args.replay.parent == Path(".") and not args.replay.suffix:
-        args.replay = REPLAYS / (args.replay.name + ".replay")
-    if args.audit:
-        if args.through:
-            parser.error(
-                "--through is recorded in evidence and is not used with --audit"
-            )
-        return audit(args.audit, args.replay)
-    if not args.replay:
-        if args.through:
-            parser.error("--through requires a recording")
-        if not args.preflight:
-            parser.error("choose a recording, --preflight or --audit")
-        return preflight(sorted(REPLAYS.glob("*.replay")))
-    route = args.replay.resolve()
-    if args.preflight:
-        return preflight([route], args.through)
-    case, commands = recording(route, args.through)
+    return parser
+
+
+def _prepare_replay_run(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, case: dict
+) -> tuple[list[str], Path]:
     if not args.disc or args.trials < 1 or bool(case.get("cards")) != bool(args.cards):
         parser.error(
             "provide the USA CUE, positive trial count, and --cards only for a saved start"
@@ -92,6 +79,17 @@ def main() -> int:
     ):
         if not required.is_file():
             parser.error("run make game before replaying")
+    return tracks, lib
+
+
+def _execute_trials(
+    args: argparse.Namespace,
+    route: Path,
+    case: dict,
+    commands: list[str],
+    tracks: list[str],
+    lib: Path,
+) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix=route.stem + "-", dir=args.out.resolve()))
     inputs = root / "commands.txt"
@@ -133,3 +131,28 @@ def main() -> int:
     partial = f" partial-through={args.through}" if args.through else ""
     print(f"{root} repeatable={evidence['repeatable']} exact={exact}{partial}")
     return int(not repeatable or not exact)
+
+
+def main() -> int:
+    parser = _build_parser()
+    args = parser.parse_args()
+    if args.replay and args.replay.parent == Path(".") and not args.replay.suffix:
+        args.replay = REPLAYS / (args.replay.name + ".replay")
+    if args.audit:
+        if args.through:
+            parser.error(
+                "--through is recorded in evidence and is not used with --audit"
+            )
+        return audit(args.audit, args.replay)
+    if not args.replay:
+        if args.through:
+            parser.error("--through requires a recording")
+        if not args.preflight:
+            parser.error("choose a recording, --preflight or --audit")
+        return preflight(sorted(REPLAYS.glob("*.replay")))
+    route = args.replay.resolve()
+    if args.preflight:
+        return preflight([route], args.through)
+    case, commands = recording(route, args.through)
+    tracks, lib = _prepare_replay_run(parser, args, case)
+    return _execute_trials(args, route, case, commands, tracks, lib)

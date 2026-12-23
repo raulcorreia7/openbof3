@@ -52,19 +52,16 @@ struct AxisRange {
         return {AxisTest::CellRange, static_cast<f32>(a), static_cast<f32>(b), false, 0.0f};
     }
 
-    [[nodiscard]] constexpr bool Matches(f64 value) const noexcept {
-        if (!std::isfinite(value) || value < 0.0f || value >= kFieldCoordinateLimit) return false;
-        const f64 v = value;
+    [[nodiscard]] constexpr bool MatchesExact(f64 v) const noexcept {
+        const auto eq = [v](f32 target) noexcept {
+            const auto t = static_cast<f64>(target);
+            return v >= t && v < t + kSubTileQuantum;
+        };
+        return eq(lo) || (has_alt && eq(alt));
+    }
+
+    [[nodiscard]] constexpr bool MatchesBound(f64 v) const noexcept {
         switch (kind) {
-        case AxisTest::Any:
-            return true;
-        case AxisTest::Exact: {
-            const auto eq = [v](f32 target) noexcept {
-                const auto t = static_cast<f64>(target);
-                return v >= t && v < t + kSubTileQuantum;
-            };
-            return eq(lo) || (has_alt && eq(alt));
-        }
         case AxisTest::Closed:
             return v >= static_cast<f64>(lo) && v < static_cast<f64>(hi) + kSubTileQuantum;
         case AxisTest::HalfOpen:
@@ -77,12 +74,26 @@ struct AxisRange {
             return v < static_cast<f64>(hi) + kSubTileQuantum;
         case AxisTest::LessThan:
             return v < static_cast<f64>(hi);
+        default:
+            return false;
+        }
+    }
+
+    [[nodiscard]] constexpr bool Matches(f64 value) const noexcept {
+        if (!std::isfinite(value) || value < 0.0f || value >= kFieldCoordinateLimit) return false;
+        const f64 v = value;
+        switch (kind) {
+        case AxisTest::Any:
+            return true;
+        case AxisTest::Exact:
+            return MatchesExact(v);
         case AxisTest::CellRange: {
             const f64 c = std::floor(v);
             return c >= static_cast<f64>(lo) && c <= static_cast<f64>(hi);
         }
+        default:
+            return MatchesBound(v);
         }
-        return false;
     }
 };
 

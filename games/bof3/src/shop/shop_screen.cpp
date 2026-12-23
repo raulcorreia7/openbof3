@@ -22,6 +22,76 @@ constexpr f32 kWinW = 296.0f;
 constexpr f32 kWinH = 216.0f;
 constexpr f32 kFontPx = 9.0f;
 constexpr f32 kRowStepPx = 14.0f;
+constexpr u32 kAccessorySlot = 3u;
+constexpr usize kRootOptionCount = 3u;
+constexpr usize kMaxVisibleListings = 10u;
+constexpr u32 kShopWindowLayer = 14u;
+constexpr u32 kShopTabsLayer = 15u;
+constexpr u32 kShopTextLayer = 20u;
+constexpr u32 kShopQtyLayer = 21u;
+constexpr u32 kShopCursorLayer = 22u;
+constexpr f32 kTabsPad = 4.0f;
+constexpr f32 kTabsWidthPad = 8.0f;
+constexpr f32 kTabsHeight = 16.0f;
+constexpr f32 kZennyX = 20.0f;
+constexpr f32 kZennyY = 36.0f;
+constexpr f32 kRootStartY = 60.0f;
+constexpr f32 kRootStepY = 18.0f;
+constexpr f32 kRootCursorX = 22.0f;
+constexpr f32 kRootTextX = 34.0f;
+constexpr f32 kListStartY = 56.0f;
+constexpr f32 kListCursorX = 18.0f;
+constexpr f32 kListTextX = 30.0f;
+constexpr f32 kPreviewX = 200.0f;
+constexpr f32 kPreviewRow1Y = 60.0f;
+constexpr f32 kPreviewRow2Y = 74.0f;
+constexpr f32 kQtyY = 150.0f;
+constexpr f32 kStatusY = 208.0f;
+
+void RenderEquipDeltaPreview(ChromeDrawBuffer& out, const ViewportCanvas& canvas, const SkinPalette& pal,
+                             const GameContent& content, const Item& item, const entt::registry* reg,
+                             entt::entity preview_member) {
+    if (item.slot == 0u || reg == nullptr || preview_member == entt::null) return;
+    const auto d = FieldMenu::PreviewEquipDelta(*reg, preview_member, item, item.slot, &content);
+    DrawChromeText(out, canvas, kPreviewX, kPreviewRow1Y, kFontPx, std::format("PWR {:+} DEF {:+}", d.power, d.defense),
+                   pal.text, kShopTextLayer);
+    DrawChromeText(out, canvas, kPreviewX, kPreviewRow2Y, kFontPx,
+                   std::format("AGL {:+} INT {:+}", d.agility, d.intelligence), pal.text, kShopTextLayer);
+}
+
+void RenderRootOptions(ChromeDrawBuffer& out, const ViewportCanvas& canvas, const SkinPalette& pal, usize root_row) {
+    constexpr std::array<cstr, kRootOptionCount> kOpts = {"Buy", "Sell", "Exit"};
+    for (usize i = 0u; i < kOpts.size(); ++i) {
+        const f32 y = kRootStartY + static_cast<f32>(i) * kRootStepY;
+        if (i == root_row) DrawChromeCursor(out, canvas, kRootCursorX, y, kFontPx, pal.accent, kShopCursorLayer);
+        DrawChromeText(out, canvas, kRootTextX, y, kFontPx, kOpts[i], i == root_row ? pal.accent : pal.text,
+                       kShopTextLayer);
+    }
+}
+
+void RenderShopListings(ChromeDrawBuffer& out, const ViewportCanvas& canvas, const SkinPalette& pal,
+                        const GameContent& content, Span<const ShopListing> listings, usize selected_row,
+                        const entt::registry* reg, entt::entity preview_member) {
+    const usize limit = std::min(listings.size(), kMaxVisibleListings);
+    for (usize i = 0u; i < limit; ++i) {
+        const auto& row = listings[i];
+        const Item* item = nullptr;
+        for (const auto& candidate : content.items) {
+            if (candidate.id == row.item_id) {
+                item = &candidate;
+                break;
+            }
+        }
+        const f32 y = kListStartY + static_cast<f32>(i) * kRowStepPx;
+        const bool selected = (i == selected_row);
+        if (selected) DrawChromeCursor(out, canvas, kListCursorX, y, kFontPx, pal.accent, kShopCursorLayer);
+        const Str line = std::format("{}  {}z", item != nullptr ? item->name : "?", row.unit_price);
+        DrawChromeText(out, canvas, kListTextX, y, kFontPx, line, selected ? pal.accent : pal.text, kShopTextLayer);
+        if (selected && item != nullptr) {
+            RenderEquipDeltaPreview(out, canvas, pal, content, *item, reg, preview_member);
+        }
+    }
+}
 
 [[nodiscard]] const Item* LookupItem(const GameContent& content, u32 item_id) noexcept {
     for (const auto& item : content.items) {
@@ -39,7 +109,7 @@ constexpr f32 kRowStepPx = 14.0f;
     case ShopTab::Armor:
         return item.slot == 2u;
     case ShopTab::Accessories:
-        return item.slot == 3u;
+        return item.slot == kAccessorySlot;
     case ShopTab::Items:
         return item.slot == 0u;
     case ShopTab::Count:
@@ -187,7 +257,7 @@ bool ShopScreen::SellItem(u32 item_id, u32 quantity, const GameContent& content,
 
 void ShopScreen::TickRoot(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory,
                           const sim::RulePipelineRegistry* rules) {
-    m_root_row = StepList(m_root_row, 3u, repeated);
+    m_root_row = StepList(m_root_row, kRootOptionCount, repeated);
     if ((pressed & openbof::kInputCancel) != 0u) {
         Close();
         return;
@@ -295,41 +365,24 @@ void ShopScreen::Render(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCa
                         entt::entity preview_member) const {
     if (m_mode == ShopMode::Closed) return;
     const SkinPalette pal = LookupSkinPalette(skin);
-    DrawChromeWindow(out, skin, canvas, {kWinX, kWinY, kWinW, kWinH}, 14u);
-    DrawChromeTabs(out, skin, canvas, {kWinX + 4.0f, kWinY + 4.0f, kWinW - 8.0f, 16.0f}, kShopTabs,
-                   std::to_underlying(m_tab), 15u);
-    DrawChromeText(out, canvas, 20.0f, 36.0f, kFontPx, std::format("Zenny: {}", inventory.currency), pal.accent, 20u);
+    DrawChromeWindow(out, skin, canvas, {kWinX, kWinY, kWinW, kWinH}, kShopWindowLayer);
+    DrawChromeTabs(out, skin, canvas, {kWinX + kTabsPad, kWinY + kTabsPad, kWinW - kTabsWidthPad, kTabsHeight},
+                   kShopTabs, std::to_underlying(m_tab), kShopTabsLayer);
+    DrawChromeText(out, canvas, kZennyX, kZennyY, kFontPx, std::format("Zenny: {}", inventory.currency), pal.accent,
+                   kShopTextLayer);
 
     if (m_mode == ShopMode::Root) {
-        constexpr std::array<cstr, 3u> kOpts = {"Buy", "Sell", "Exit"};
-        for (usize i = 0u; i < kOpts.size(); ++i) {
-            const f32 y = 60.0f + static_cast<f32>(i) * 18.0f;
-            if (i == m_root_row) DrawChromeCursor(out, canvas, 22.0f, y, kFontPx, pal.accent, 22u);
-            DrawChromeText(out, canvas, 34.0f, y, kFontPx, kOpts[i], i == m_root_row ? pal.accent : pal.text, 20u);
-        }
+        RenderRootOptions(out, canvas, pal, m_root_row);
     } else {
-        for (usize i = 0u; i < m_listings.size() && i < 10u; ++i) {
-            const auto& row = m_listings[i];
-            const Item* item = LookupItem(content, row.item_id);
-            const f32 y = 56.0f + static_cast<f32>(i) * kRowStepPx;
-            if (i == m_row) DrawChromeCursor(out, canvas, 18.0f, y, kFontPx, pal.accent, 22u);
-            const Str line = std::format("{}  {}z", item != nullptr ? item->name : "?", row.unit_price);
-            DrawChromeText(out, canvas, 30.0f, y, kFontPx, line, i == m_row ? pal.accent : pal.text, 20u);
-            if (i == m_row && item != nullptr && item->slot != 0u && reg != nullptr && preview_member != entt::null) {
-                const auto d = FieldMenu::PreviewEquipDelta(*reg, preview_member, *item, item->slot, &content);
-                DrawChromeText(out, canvas, 200.0f, 60.0f, kFontPx,
-                               std::format("PWR {:+} DEF {:+}", d.power, d.defense), pal.text, 20u);
-                DrawChromeText(out, canvas, 200.0f, 74.0f, kFontPx,
-                               std::format("AGL {:+} INT {:+}", d.agility, d.intelligence), pal.text, 20u);
-            }
-        }
+        RenderShopListings(out, canvas, pal, content, m_listings, m_row, reg, preview_member);
     }
 
     if (m_mode == ShopMode::Quantity || m_mode == ShopMode::Confirm) {
-        DrawChromeText(out, canvas, 200.0f, 150.0f, kFontPx, std::format("Qty: {}", m_quantity), pal.accent, 21u);
+        DrawChromeText(out, canvas, kPreviewX, kQtyY, kFontPx, std::format("Qty: {}", m_quantity), pal.accent,
+                       kShopQtyLayer);
     }
     if (!m_status.empty()) {
-        DrawChromeText(out, canvas, 20.0f, 208.0f, kFontPx, m_status, pal.accent, 20u);
+        DrawChromeText(out, canvas, kZennyX, kStatusY, kFontPx, m_status, pal.accent, kShopTextLayer);
     }
 }
 

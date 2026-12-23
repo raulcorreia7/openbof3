@@ -18,6 +18,60 @@ def _paeth_predictor(a: int, b: int, c: int) -> int:
     return c
 
 
+def _unfilter_scanline(
+    flt: int, cur: bytearray, prev: bytearray, bpp: int, path: Path
+) -> None:
+    stride = len(cur)
+    if flt == 0:
+        return
+    if flt == 1:
+        for i in range(bpp, stride):
+            cur[i] = (cur[i] + cur[i - bpp]) & 0xFF
+        return
+    if flt == 2:
+        for i in range(stride):
+            cur[i] = (cur[i] + prev[i]) & 0xFF
+        return
+    if flt == 3:
+        for i in range(stride):
+            left = cur[i - bpp] if i >= bpp else 0
+            cur[i] = (cur[i] + ((left + prev[i]) >> 1)) & 0xFF
+        return
+    if flt == 4:
+        for i in range(stride):
+            left = cur[i - bpp] if i >= bpp else 0
+            up_left = prev[i - bpp] if i >= bpp else 0
+            cur[i] = (cur[i] + _paeth_predictor(left, prev[i], up_left)) & 0xFF
+        return
+    raise ValueError(f"unsupported PNG filter {flt}: {path}")
+
+
+def _write_rgba_row(
+    out: bytearray, dst: int, cur: bytearray, width: int, bpp: int
+) -> None:
+    if bpp == 4:
+        out[dst : dst + width * 4] = cur
+        return
+    for x in range(width):
+        s = x * 3
+        d = dst + x * 4
+        out[d] = cur[s]
+        out[d + 1] = cur[s + 1]
+        out[d + 2] = cur[s + 2]
+        out[d + 3] = 255
+
+
+def _extract_idat_bytes(data: bytes) -> bytes:
+    compressed = bytearray()
+    pos = 8
+    while pos < len(data):
+        size, chunk = struct.unpack_from(">I4s", data, pos)
+        if chunk == b"IDAT":
+            compressed.extend(data[pos + 8 : pos + 8 + size])
+        pos += size + 12
+    return bytes(compressed)
+
+
 def decode_png_rgba(path: Path) -> tuple[int, int, bytes]:
     """Decode an 8-bit RGB or RGBA PNG into packed RGBA8 bytes."""
     data = path.read_bytes()
@@ -29,14 +83,7 @@ def decode_png_rgba(path: Path) -> tuple[int, int, bytes]:
             f"unsupported PNG format ({depth}-bit type {color_type}): {path}"
         )
     bpp = 4 if color_type == 6 else 3
-    compressed = bytearray()
-    pos = 8
-    while pos < len(data):
-        size, chunk = struct.unpack_from(">I4s", data, pos)
-        if chunk == b"IDAT":
-            compressed.extend(data[pos + 8 : pos + 8 + size])
-        pos += size + 12
-    raw = zlib.decompress(compressed)
+    raw = zlib.decompress(_extract_idat_bytes(data))
     stride = width * bpp
     if len(raw) != height * (1 + stride):
         raise ValueError(f"corrupt PNG scanlines: {path}")
@@ -45,38 +92,10 @@ def decode_png_rgba(path: Path) -> tuple[int, int, bytes]:
     prev = bytearray(stride)
     for y in range(height):
         row_start = y * (1 + stride)
-        flt = raw[row_start]
         cur = bytearray(raw[row_start + 1 : row_start + 1 + stride])
-        if flt == 1:
-            for i in range(bpp, stride):
-                cur[i] = (cur[i] + cur[i - bpp]) & 0xFF
-        elif flt == 2:
-            for i in range(stride):
-                cur[i] = (cur[i] + prev[i]) & 0xFF
-        elif flt == 3:
-            for i in range(stride):
-                left = cur[i - bpp] if i >= bpp else 0
-                cur[i] = (cur[i] + ((left + prev[i]) >> 1)) & 0xFF
-        elif flt == 4:
-            for i in range(stride):
-                left = cur[i - bpp] if i >= bpp else 0
-                up = prev[i]
-                up_left = prev[i - bpp] if i >= bpp else 0
-                cur[i] = (cur[i] + _paeth_predictor(left, up, up_left)) & 0xFF
-        elif flt != 0:
-            raise ValueError(f"unsupported PNG filter {flt}: {path}")
+        _unfilter_scanline(raw[row_start], cur, prev, bpp, path)
         prev = cur
-        dst = y * width * 4
-        if bpp == 4:
-            out[dst : dst + width * 4] = cur
-        else:
-            for x in range(width):
-                s = x * 3
-                d = dst + x * 4
-                out[d] = cur[s]
-                out[d + 1] = cur[s + 1]
-                out[d + 2] = cur[s + 2]
-                out[d + 3] = 255
+        _write_rgba_row(out, y * width * 4, cur, width, bpp)
     return width, height, bytes(out)
 
 

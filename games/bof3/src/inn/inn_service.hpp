@@ -21,8 +21,10 @@ enum class InnOutcome : u8 {
     NoParty,
 };
 
+inline constexpr u32 kDefaultInnBaseCost = 40u;
+
 struct InnOffer {
-    u32 base_cost = 40u;
+    u32 base_cost = kDefaultInnBaseCost;
     u32 per_member_cost = 0u;
     bool charge_per_member = false;
 };
@@ -36,8 +38,8 @@ public:
                                          entt::dispatcher* bus = nullptr, u32* out_cost = nullptr);
     static void RestoreAllMembers(entt::registry& reg, const systems::PartyRoster& roster);
 
-    void RenderPrompt(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, u32 cost,
-                      i64 held_zenny) const;
+    static void RenderPrompt(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, u32 cost,
+                             i64 held_zenny);
 };
 
 } // namespace bof3

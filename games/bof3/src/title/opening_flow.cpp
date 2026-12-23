@@ -18,6 +18,40 @@ constexpr f32 kSlotRowStepY = 18.0f;
 constexpr usize kVisibleSlots = 8u;
 constexpr f32 kSlotFontPx = 10.0f;
 constexpr f32 kTitleTextPx = 12.0f;
+constexpr u32 kInitialOpeningScene = 5u;
+constexpr u32 kSlotWindowLayer = 14u;
+constexpr u32 kSlotTextLayer = 20u;
+constexpr u32 kSlotCursorLayer = 22u;
+constexpr f32 kSlotTitlePadX = 14.0f;
+constexpr f32 kSlotTitlePadY = 8.0f;
+constexpr f32 kSlotCursorPadX = 6.0f;
+constexpr f32 kSlotTextPadX = 18.0f;
+constexpr openbof::ColorRGBA kCorruptSlotColor{0.96f, 0.36f, 0.36f, 1.0f};
+constexpr openbof::ColorRGBA kLogoClearColor{0.01f, 0.01f, 0.02f, 1.0f};
+constexpr openbof::ColorRGBA kMovieClearColor{0.02f, 0.03f, 0.06f, 1.0f};
+constexpr f32 kLogoTextX = 108.0f;
+constexpr f32 kLogoTextY = 110.0f;
+constexpr f32 kLogoFontPx = 16.0f;
+constexpr f32 kLogoRed = 0.96f;
+constexpr f32 kLogoGreen = 0.86f;
+constexpr f32 kLogoBlue = 0.25f;
+constexpr f32 kMovieTitleX = 72.0f;
+constexpr f32 kMovieTitleY = 112.0f;
+constexpr f32 kMovieTitleRed = 0.92f;
+constexpr f32 kMovieTitleGreen = 0.94f;
+constexpr f32 kMoviePromptX = 94.0f;
+constexpr f32 kMoviePromptY = 198.0f;
+constexpr f32 kMoviePromptFontPx = 9.0f;
+constexpr f32 kMoviePromptRed = 0.72f;
+constexpr f32 kMoviePromptGreen = 0.76f;
+constexpr f32 kMoviePromptBlue = 0.86f;
+constexpr u32 kOverlayTextLayer = 10u;
+
+[[nodiscard]] openbof::ColorRGBA SlotTextColor(const SaveSlotPreview& slot, bool active,
+                                               const SkinPalette& pal) noexcept {
+    if (slot.corrupt) return kCorruptSlotColor;
+    return active ? pal.accent : pal.text;
+}
 
 [[nodiscard]] GameOptions ExtractOptions(const SessionConfig& cfg) noexcept {
     return {cfg.message_speed, cfg.window_style, cfg.window_clut, cfg.mono_sound, cfg.autorun, cfg.controller_preset};
@@ -193,7 +227,7 @@ OpeningOutcome OpeningFlow::TickConfig(u32 repeated, u32 pressed, SessionState& 
     if (res == ConfigResult::Confirmed) {
         session.current_area_index = kDaunaMineAreaIndex;
         session.current_area_id = "area024";
-        session.scene = 5u;
+        session.scene = kInitialOpeningScene;
         session.step = 0u;
         auto out = EnterMode(GameMode::Field, session);
         out.result = OpeningResult::EnterField;
@@ -228,11 +262,12 @@ OpeningOutcome OpeningFlow::Tick(u32 repeated, u32 pressed, SessionState& sessio
 
 void OpeningFlow::RenderSlotBrowser(ChromeDrawBuffer& chrome, const ViewportCanvas& canvas, WindowSkin skin) const {
     const SkinPalette pal = LookupSkinPalette(skin);
-    DrawChromeWindow(chrome, skin, canvas, {kSlotBoxX, kSlotBoxY, kSlotBoxW, kSlotBoxH}, 14u);
-    DrawChromeText(chrome, canvas, kSlotBoxX + 14.0f, kSlotBoxY + 8.0f, kTitleTextPx, "Load Game", pal.accent, 20u);
+    DrawChromeWindow(chrome, skin, canvas, {kSlotBoxX, kSlotBoxY, kSlotBoxW, kSlotBoxH}, kSlotWindowLayer);
+    DrawChromeText(chrome, canvas, kSlotBoxX + kSlotTitlePadX, kSlotBoxY + kSlotTitlePadY, kTitleTextPx, "Load Game",
+                   pal.accent, kSlotTextLayer);
 
     const usize count = m_slots.size();
-    const usize sel = static_cast<usize>(m_selected_slot);
+    const auto sel = static_cast<usize>(m_selected_slot);
     const usize scroll = sel >= kVisibleSlots ? (sel - kVisibleSlots + 1u) : 0u;
     const usize end = std::min(count, scroll + kVisibleSlots);
     for (usize i = scroll; i < end; ++i) {
@@ -240,7 +275,7 @@ void OpeningFlow::RenderSlotBrowser(ChromeDrawBuffer& chrome, const ViewportCanv
         const f32 y = kSlotRowStartY + static_cast<f32>(i - scroll) * kSlotRowStepY;
         const bool active = (i == sel);
         if (active) {
-            DrawChromeCursor(chrome, canvas, kSlotBoxX + 6.0f, y, kSlotFontPx, pal.accent, 22u);
+            DrawChromeCursor(chrome, canvas, kSlotBoxX + kSlotCursorPadX, y, kSlotFontPx, pal.accent, kSlotCursorLayer);
         }
         Str line;
         if (slot.corrupt) {
@@ -251,10 +286,8 @@ void OpeningFlow::RenderSlotBrowser(ChromeDrawBuffer& chrome, const ViewportCanv
             line = std::format("{:02d}  {} Lv{} {} {}", slot.slot + 1u, slot.hero_name, slot.level, slot.area_id,
                                FormatClock(slot.play_seconds));
         }
-        const openbof::ColorRGBA color = slot.corrupt ? openbof::ColorRGBA{0.96f, 0.36f, 0.36f, 1.0f}
-                                         : active     ? pal.accent
-                                                      : pal.text;
-        DrawChromeText(chrome, canvas, kSlotBoxX + 18.0f, y, kSlotFontPx, line, color, 20u);
+        DrawChromeText(chrome, canvas, kSlotBoxX + kSlotTextPadX, y, kSlotFontPx, line,
+                       SlotTextColor(slot, active, pal), kSlotTextLayer);
     }
 }
 
@@ -265,17 +298,20 @@ void OpeningFlow::Render(sim::RenderFrameOutput& frame, ChromeDrawBuffer& chrome
     switch (session.mode) {
     case GameMode::Logo: {
         const f32 alpha = FadeCurve(m_stage_ticks, m_logo_ticks, kLogoFadeTicks);
-        chrome.clear_color = {0.01f, 0.01f, 0.02f, 1.0f};
-        chrome.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, {0.01f, 0.01f, 0.02f, 1.0f}, 0u);
-        DrawChromeText(chrome, c, 108.0f, 110.0f, 16.0f, "CAPCOM", {0.96f, 0.86f, 0.25f, alpha}, 10u);
+        chrome.clear_color = kLogoClearColor;
+        chrome.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, kLogoClearColor, 0u);
+        DrawChromeText(chrome, c, kLogoTextX, kLogoTextY, kLogoFontPx, "CAPCOM",
+                       {kLogoRed, kLogoGreen, kLogoBlue, alpha}, kOverlayTextLayer);
         break;
     }
     case GameMode::OpeningMovie: {
         const f32 alpha = FadeCurve(m_stage_ticks, m_movie_ticks, kLogoFadeTicks);
-        chrome.clear_color = {0.02f, 0.03f, 0.06f, 1.0f};
-        chrome.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, {0.02f, 0.03f, 0.06f, 1.0f}, 0u);
-        DrawChromeText(chrome, c, 72.0f, 112.0f, 12.0f, "Breath of Fire III", {0.92f, 0.94f, 1.0f, alpha}, 10u);
-        DrawChromeText(chrome, c, 94.0f, 198.0f, 9.0f, "Press Start to Skip", {0.72f, 0.76f, 0.86f, alpha}, 10u);
+        chrome.clear_color = kMovieClearColor;
+        chrome.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, kMovieClearColor, 0u);
+        DrawChromeText(chrome, c, kMovieTitleX, kMovieTitleY, kTitleTextPx, "Breath of Fire III",
+                       {kMovieTitleRed, kMovieTitleGreen, 1.0f, alpha}, kOverlayTextLayer);
+        DrawChromeText(chrome, c, kMoviePromptX, kMoviePromptY, kMoviePromptFontPx, "Press Start to Skip",
+                       {kMoviePromptRed, kMoviePromptGreen, kMoviePromptBlue, alpha}, kOverlayTextLayer);
         break;
     }
     case GameMode::Title:

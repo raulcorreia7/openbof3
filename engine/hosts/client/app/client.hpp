@@ -1,5 +1,6 @@
 #pragma once
 
+#include <engine/base/arena.hpp>
 #include <engine/base/asset_store.hpp>
 #include <engine/base/dynlib.hpp>
 #include <engine/base/io/async_vfs.hpp>
@@ -100,6 +101,10 @@ private:
         std::shared_ptr<NativeOverlayBackend> overlay_ui{};
         std::shared_ptr<RmlUiBackend> rml_ui{};
         std::shared_ptr<IUIBackend> ui_backend{};
+        std::vector<Str> mounted_screens{};
+        core::VirtualArena ui_arena{};
+        usize lent_ui_quads = 0u;
+        usize lent_ui_labels = 0u;
     };
 
     struct SimulationState {

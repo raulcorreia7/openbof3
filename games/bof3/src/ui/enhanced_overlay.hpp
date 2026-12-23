@@ -117,10 +117,14 @@ struct OverlayDisplayState {
     u8 ui_theme = 1u; // 0=Classic, 1=Modern
 };
 
+inline constexpr i32 kDefaultMasterVolume = 100;
+inline constexpr i32 kDefaultMusicVolume = 85;
+inline constexpr i32 kDefaultSfxVolume = 90;
+
 struct OverlayAudioState {
-    i32 master_volume = 100;
-    i32 music_volume = 85;
-    i32 sfx_volume = 90;
+    i32 master_volume = kDefaultMasterVolume;
+    i32 music_volume = kDefaultMusicVolume;
+    i32 sfx_volume = kDefaultSfxVolume;
     bool mono_sound = false;
     bool muted = false;
     audio::AudioProfile profile = audio::AudioProfile::StudioHd;

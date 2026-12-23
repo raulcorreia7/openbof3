@@ -27,14 +27,29 @@ constexpr u64 kSplitMixMul1 = 0xBF58476D1CE4E5B9ULL;
 constexpr u64 kSplitMixMul2 = 0x94D049BB133111EBULL;
 constexpr u32 kKickRollMod = 16u;
 constexpr f32 kInvSqrt2 = 0.70710678f;
+constexpr u32 kSplitMixShift1 = 30u;
+constexpr u32 kSplitMixShift2 = 27u;
+constexpr u32 kSplitMixShift3 = 31u;
+constexpr i32 kDefaultConditionMax = 10;
+constexpr f64 kMaxResistanceVal = 255.0;
+constexpr f32 kDefaultColliderRadius = 0.35f;
+constexpr f32 kDefaultColliderHeight = 1.2f;
+constexpr f32 kDefaultSpriteHeight = 1.6f;
+constexpr f32 kFacingLeftThreshold = 0.05f;
+constexpr u32 kCharIdGarr = 2u;
+constexpr u32 kCharIdTeepo = 3u;
+constexpr u32 kCharIdRei = 4u;
+constexpr u32 kCharIdMomo = 5u;
+constexpr u32 kCharIdPeco = 6u;
+constexpr u32 kActionAnimClip = 3u;
 constexpr u8 kFacingOctantMask = 7u;
 
 [[nodiscard]] u64 NextRngU64(u64& state) noexcept {
     state += kSplitMixIncrement;
     u64 z = state;
-    z = (z ^ (z >> 30u)) * kSplitMixMul1;
-    z = (z ^ (z >> 27u)) * kSplitMixMul2;
-    return z ^ (z >> 31u);
+    z = (z ^ (z >> kSplitMixShift1)) * kSplitMixMul1;
+    z = (z ^ (z >> kSplitMixShift2)) * kSplitMixMul2;
+    return z ^ (z >> kSplitMixShift3);
 }
 
 [[nodiscard]] f64 LookupNumber(const sim::PrototypeRecord* rec, StrView key, f64 fallback) noexcept {
@@ -56,10 +71,7 @@ void CopyFixedName(std::array<c8, CharacterIdentity::kNameCapacity>& dst, StrVie
 }
 
 [[nodiscard]] bool SlugInList(Span<const StrView> slugs, StrView target) noexcept {
-    for (const StrView item : slugs) {
-        if (item == target) return true;
-    }
-    return false;
+    return std::ranges::any_of(slugs, [target](StrView item) { return item == target; });
 }
 
 void PopulateMemberComponents(entt::registry& reg, entt::entity entity, const PartyMemberSpec& spec,
@@ -85,25 +97,26 @@ void PopulateMemberComponents(entt::registry& reg, entt::entity entity, const Pa
     base.intelligence = static_cast<i64>(LookupNumber(rec, "intel", 0.0));
     reg.emplace<systems::BaseAttributes>(entity, base);
     reg.emplace<systems::Vitals>(entity, systems::Vitals{.hp = base.max_hp, .ap = base.max_ap});
-    reg.emplace<systems::PartyCondition>(entity, systems::PartyCondition{0u, 0, 10, 10, id.joined});
+    reg.emplace<systems::PartyCondition>(
+        entity, systems::PartyCondition{0u, 0, kDefaultConditionMax, kDefaultConditionMax, id.joined});
 
     ElementalAffinity aff{};
     for (usize r = 0u; r < aff.resistance.size(); ++r) {
         const Str key = "resistance_" + std::to_string(r);
-        aff.resistance[r] = static_cast<u8>(std::clamp(LookupNumber(rec, key, 2.0), 0.0, 255.0));
+        aff.resistance[r] = static_cast<u8>(std::clamp(LookupNumber(rec, key, 2.0), 0.0, kMaxResistanceVal));
     }
     reg.emplace<ElementalAffinity>(entity, aff);
 
     reg.emplace<Transform3D>(entity, Transform3D{origin, Vec3{1.0f}, 0.0f});
     reg.emplace<Facing>(entity, Facing{PersonalActionRules::kFacingDown, true});
-    reg.emplace<Collider>(entity, Collider{0.35f, 1.2f, true});
+    reg.emplace<Collider>(entity, Collider{kDefaultColliderRadius, kDefaultColliderHeight, true});
     reg.emplace<FieldMotion>(entity);
     reg.emplace<SpriteAnimator>(entity);
 
     const u64 tex_id = sprite_count > 0u ? (kSpriteTextureBaseId + (spec.sprite_index % sprite_count)) : 0u;
     BillboardSprite sprite{};
     sprite.texture_id = tex_id;
-    sprite.size = {1.0f, 1.6f};
+    sprite.size = {1.0f, kDefaultSpriteHeight};
     sprite.pivot = {0.5f, 1.0f};
     sprite.layer = 2u;
     sprite.depth_test = true;
@@ -144,7 +157,7 @@ void ClearExistingParty(entt::registry& reg, systems::PartyRoster& roster) {
         const Vec2 delta{tr.position.x - origin.x, tr.position.z - origin.z};
         const f32 dist_sq = delta.x * delta.x + delta.y * delta.y;
         if (dist_sq > best_dist_sq) return;
-        if (dist_sq > 0.0001f) {
+        if (dist_sq > kFollowerMoveEpsilonSq) {
             const f32 inv = 1.0f / std::sqrt(dist_sq);
             const f32 dot = (delta.x * inv) * fwd.x + (delta.y * inv) * fwd.y;
             if (dot < kInteractConeDot) return;
@@ -257,8 +270,13 @@ Facing FacingFromDirection(Vec2 dir_xz, Facing fallback) noexcept {
     const f32 shifted = angle + kPi * 0.25f;
     f32 normalized = std::fmod(shifted, math::kTwoPi);
     if (normalized < 0.0f) normalized += math::kTwoPi;
-    const u8 octant = static_cast<u8>(static_cast<u32>(std::lround(normalized / kOctantAngle)) & 7u);
-    const bool facing_left = dir_xz.x < -0.05f ? true : (dir_xz.x > 0.05f ? false : fallback.left);
+    const u8 octant = static_cast<u8>(static_cast<u32>(std::lround(normalized / kOctantAngle)) & kFacingOctantMask);
+    bool facing_left = fallback.left;
+    if (dir_xz.x < -kFacingLeftThreshold) {
+        facing_left = true;
+    } else if (dir_xz.x > kFacingLeftThreshold) {
+        facing_left = false;
+    }
     return {octant, facing_left};
 }
 
@@ -268,15 +286,15 @@ CharacterForm ResolveCharacterForm(const CharacterIdentity& identity) noexcept {
         return identity.age_stage > 0u ? CharacterForm::RyuAdult : CharacterForm::RyuChild;
     case 1u:
         return identity.age_stage > 0u ? CharacterForm::NinaAdult : CharacterForm::NinaChild;
-    case 2u:
+    case kCharIdGarr:
         return CharacterForm::Garr;
-    case 3u:
+    case kCharIdTeepo:
         return CharacterForm::Teepo;
-    case 4u:
+    case kCharIdRei:
         return CharacterForm::Rei;
-    case 5u:
+    case kCharIdMomo:
         return CharacterForm::Momo;
-    case 6u:
+    case kCharIdPeco:
         return CharacterForm::Peco;
     case kWhelpCharacterId:
         return CharacterForm::Whelp;
@@ -322,54 +340,77 @@ usize SpawnPartyFromCatalog(sim::SimWorld& world, GameContext& ctx, Vec3 origin,
     return spawned;
 }
 
+namespace {
+
+void AdvanceFollowerAnimator(entt::registry& reg, entt::entity member, bool moving, bool leader_running, f64 dt) {
+    auto* anim = reg.try_get<SpriteAnimator>(member);
+    if (anim == nullptr) return;
+    if (!moving) {
+        anim->clip_index = 0u;
+        anim->frame_index = 0u;
+        anim->elapsed = 0.0f;
+        return;
+    }
+    anim->clip_index = leader_running ? 2u : 1u;
+    if (anim->playing && dt > 0.0) {
+        anim->elapsed += static_cast<f32>(dt) * (leader_running ? kRunAnimRate : kWalkAnimRate);
+        anim->frame_index = static_cast<u32>(anim->elapsed) % kWalkFrameCount;
+    }
+}
+
+void StepFollowerMember(entt::registry& reg, entt::entity member, const PartyTrail& trail, const FieldMap* area,
+                        u32 slot, f32 alpha, bool leader_running, f64 dt) {
+    Vec3 goal = trail.SampleBehind(slot * kDefaultFollowerTrailSteps);
+    if (area != nullptr) {
+        goal.y = SampleTerrainHeight(area->width, area->height, area->corner_heights, {goal.x, goal.z});
+    }
+    auto* tr = reg.try_get<Transform3D>(member);
+    if (tr == nullptr) return;
+    const Vec2 delta{goal.x - tr->position.x, goal.z - tr->position.z};
+    const bool moving = (delta.x * delta.x + delta.y * delta.y) > kFollowerMoveEpsilonSq;
+
+    tr->position.x += delta.x * alpha;
+    tr->position.z += delta.y * alpha;
+    tr->position.y += (goal.y - tr->position.y) * alpha;
+
+    if (auto* facing = reg.try_get<Facing>(member)) {
+        *facing = FacingFromDirection(delta, *facing);
+        if (auto* sprite = reg.try_get<BillboardSprite>(member)) sprite->mirror = !facing->left;
+    }
+    if (auto* motion = reg.try_get<FieldMotion>(member)) {
+        motion->velocity = moving ? Vec3{delta.x, 0.0f, delta.y} : Vec3{0.0f};
+        motion->running = moving && leader_running;
+    }
+    AdvanceFollowerAnimator(reg, member, moving, leader_running, dt);
+}
+
+[[nodiscard]] u32 SampleFrontCellCode(const FieldMap* area, Vec3 pos, u8 dir, u32 explicit_code) noexcept {
+    if (explicit_code != 0u || area == nullptr || area->width == 0u || area->height == 0u) return explicit_code;
+    const Vec2 fwd = OctantUnitVector(dir);
+    const f32 fx = pos.x + fwd.x;
+    const f32 fz = pos.z + fwd.y;
+    if (fx < 0.0f || fz < 0.0f || fx >= static_cast<f32>(area->width) || fz >= static_cast<f32>(area->height)) {
+        return 0u;
+    }
+    const usize fidx = usize{static_cast<u32>(std::floor(fz))} * area->width + static_cast<u32>(std::floor(fx));
+    if (fidx < area->cell_codes.size()) return area->cell_codes[fidx];
+    return fidx < area->tiles.size() ? area->tiles[fidx] : 0u;
+}
+
+} // namespace
+
 void UpdatePartyFollowers(sim::SimWorld& world, const GameContext& ctx, const FieldMap* area, f64 dt) {
     auto& reg = world.Registry();
     if (ctx.leader == entt::null || !reg.valid(ctx.leader)) return;
     const auto* trail = reg.try_get<PartyTrail>(ctx.leader);
     const auto* leader_motion = reg.try_get<FieldMotion>(ctx.leader);
     if (trail == nullptr) return;
-
     const bool leader_running = leader_motion != nullptr && leader_motion->running;
     const f32 alpha = dt > 0.0 ? (1.0f - std::exp(-kFollowerCatchupRate * static_cast<f32>(dt))) : 1.0f;
-
     u32 slot = 1u;
     for (const entt::entity member : ctx.party.active_members) {
         if (member == ctx.leader || !reg.valid(member)) continue;
-        Vec3 goal = trail->SampleBehind(slot * kDefaultFollowerTrailSteps);
-        if (area != nullptr) {
-            goal.y = SampleTerrainHeight(area->width, area->height, area->corner_heights, {goal.x, goal.z});
-        }
-        auto* tr = reg.try_get<Transform3D>(member);
-        if (tr == nullptr) continue;
-        const Vec2 delta{goal.x - tr->position.x, goal.z - tr->position.z};
-        const f32 dist_sq = delta.x * delta.x + delta.y * delta.y;
-        const bool moving = dist_sq > kFollowerMoveEpsilonSq;
-
-        tr->position.x += delta.x * alpha;
-        tr->position.z += delta.y * alpha;
-        tr->position.y += (goal.y - tr->position.y) * alpha;
-
-        if (auto* facing = reg.try_get<Facing>(member)) {
-            *facing = FacingFromDirection(delta, *facing);
-            if (auto* sprite = reg.try_get<BillboardSprite>(member)) {
-                sprite->mirror = !facing->left;
-            }
-        }
-        if (auto* motion = reg.try_get<FieldMotion>(member)) {
-            motion->velocity = moving ? Vec3{delta.x, 0.0f, delta.y} : Vec3{0.0f};
-            motion->running = moving && leader_running;
-        }
-        if (auto* anim = reg.try_get<SpriteAnimator>(member)) {
-            anim->clip_index = moving ? (leader_running ? 2u : 1u) : 0u;
-            if (moving && anim->playing && dt > 0.0) {
-                anim->elapsed += static_cast<f32>(dt) * (leader_running ? kRunAnimRate : kWalkAnimRate);
-                anim->frame_index = static_cast<u32>(anim->elapsed) % kWalkFrameCount;
-            } else if (!moving) {
-                anim->frame_index = 0u;
-                anim->elapsed = 0.0f;
-            }
-        }
-        ++slot;
+        StepFollowerMember(reg, member, *trail, area, slot++, alpha, leader_running, dt);
     }
 }
 
@@ -387,7 +428,7 @@ entt::entity CyclePartyLeader(sim::SimWorld& world, GameContext& ctx, i32 step) 
     }
     const i64 n = static_cast<i64>(count);
     const i64 next_raw = (static_cast<i64>(current_idx) + static_cast<i64>(step)) % n;
-    const usize next_idx = static_cast<usize>(next_raw < 0 ? next_raw + n : next_raw);
+    const auto next_idx = static_cast<usize>(next_raw < 0 ? next_raw + n : next_raw);
     const entt::entity next_leader = ctx.party.active_members[next_idx];
     if (next_leader == ctx.leader || !reg.valid(next_leader)) return ctx.leader;
 
@@ -432,21 +473,12 @@ PersonalActionOutcome PerformPersonalAction(sim::SimWorld& world, GameContext& c
 
     out.form = ResolveCharacterForm(*id);
     const u8 dir = facing != nullptr ? facing->direction : PersonalActionRules::kFacingDown;
-    u32 cell_code = front_cell_code;
-    if (cell_code == 0u && area != nullptr && area->width > 0u && area->height > 0u) {
-        const Vec2 fwd = OctantUnitVector(dir);
-        const f32 fx = tr->position.x + fwd.x;
-        const f32 fz = tr->position.z + fwd.y;
-        if (fx >= 0.0f && fz >= 0.0f && fx < static_cast<f32>(area->width) && fz < static_cast<f32>(area->height)) {
-            const usize fidx = usize{static_cast<u32>(std::floor(fz))} * area->width + static_cast<u32>(std::floor(fx));
-            if (fidx < area->tiles.size()) cell_code = area->tiles[fidx];
-        }
-    }
+    const u32 cell_code = SampleFrontCellCode(area, tr->position, dir, front_cell_code);
     out.target = FindActionTarget(reg, tr->position, dir, out.placement_id);
     ApplyFormActionEffects(out, reg, cell_code, ctx.rng_state);
 
     if (auto* anim = reg.try_get<SpriteAnimator>(ctx.leader)) {
-        anim->clip_index = 3u;
+        anim->clip_index = kActionAnimClip;
         anim->frame_index = 0u;
         anim->elapsed = 0.0f;
         anim->loop = false;

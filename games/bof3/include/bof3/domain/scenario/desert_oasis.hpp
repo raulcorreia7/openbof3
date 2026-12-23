@@ -6,6 +6,41 @@ namespace bof3::domain::scenario::desert_lift {
 
 inline constexpr u32 kMsgOasis = 21u;
 
+inline constexpr u8 kSubOasisWaitTimer = 3u;
+inline constexpr u8 kSubOasisWalkNorth = 4u;
+inline constexpr u8 kSubOasisSecondBeat = 5u;
+inline constexpr u8 kSubOasisReturnCamp = 6u;
+inline constexpr u8 kSubOasisFadeOut = 7u;
+inline constexpr u8 kSubOasisShowMsg = 8u;
+inline constexpr u8 kSubOasisClearFatigue = 9u;
+inline constexpr u8 kSubOasisWarpRest = 10u;
+inline constexpr u8 kSubOasisFadeIn = 11u;
+inline constexpr u8 kSubOasisFinish = 12u;
+
+inline constexpr u8 kVarOasisIntroDone = 8u;
+inline constexpr u8 kVarOasisNorthCue = 0x0Au;
+inline constexpr u8 kVarOasisSecondCue = 0x18u;
+inline constexpr u8 kVarOasisCampCue = 0x1Bu;
+inline constexpr u8 kVarOasisFadeCue = 0x24u;
+inline constexpr u8 kRequestOasisRest = 6u;
+
+inline constexpr u32 kFlagOasisIntro = 0x0Au;
+inline constexpr u32 kFlagOasisSecond = 0x0Bu;
+inline constexpr u32 kFlagOasisRestDone = 0x0Cu;
+
+inline constexpr i32 kOasisEntryHalfX = 60;
+inline constexpr i32 kOasisEntryHalfY = 55;
+inline constexpr i32 kOasisIntroHalfX = 21;
+inline constexpr i32 kOasisIntroTileY = 35;
+inline constexpr i32 kOasisNorthHalfX = 60;
+inline constexpr i32 kOasisNorthTileY = 13;
+inline constexpr i32 kOasisSecondTileX = 26;
+inline constexpr i32 kOasisSecondTileY = 25;
+inline constexpr i32 kOasisCampTileX = 59;
+inline constexpr i32 kOasisCampHalfY = 54;
+inline constexpr i32 kOasisRestTileX = 60;
+inline constexpr i32 kOasisRestTileY = 57;
+
 struct OasisOps {
     void (*clear_nina_fatigue)(void* user){};
     void (*thread_wait_one)(void* user){};
@@ -13,46 +48,47 @@ struct OasisOps {
 
 inline void StepOasisLate(Host& h, const OasisOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 7u:
-        if (h.vars->bytes[0] == 0x24u) {
+    case kSubOasisFadeOut:
+        if (h.vars->bytes[0] == kVarOasisFadeCue) {
             h.set_ui_mode(h.user, kUiFadeOut);
-            h.cursor->sub_step = 8u;
+            h.cursor->sub_step = kSubOasisShowMsg;
         }
         break;
-    case 8u:
+    case kSubOasisShowMsg:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
-            WaitMessage(h, kMsgOasis, 9u);
+            WaitMessage(h, kMsgOasis, kSubOasisClearFatigue);
         }
         break;
-    case 9u:
+    case kSubOasisClearFatigue:
         if (h.game_request(h.user) != kRequestMessage) {
             ops.clear_nina_fatigue(h.user);
             h.rebuild_party(h.user);
             ops.thread_wait_one(h.user);
-            h.set_game_request(h.user, 6u);
-            h.cursor->sub_step = 10u;
+            h.set_game_request(h.user, kRequestOasisRest);
+            h.cursor->sub_step = kSubOasisWarpRest;
         }
         break;
-    case 10u:
+    case kSubOasisWarpRest:
         if (h.game_request(h.user) == kRequestIdle) {
             h.set_script(h.user);
             h.vars->bytes[0] = 0u;
-            h.set_flag(h.user, 0x0Cu);
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(60), TileCoord(57), kFacingUp);
+            h.set_flag(h.user, kFlagOasisRestDone);
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(kOasisRestTileX), TileCoord(kOasisRestTileY),
+                          kFacingUp);
             h.set_request_type(h.user, kSlotNone);
             h.set_entry_mode(h.user, kSlotNone);
-            h.cursor->sub_step = 11u;
+            h.cursor->sub_step = kSubOasisFadeIn;
         }
         break;
-    case 11u:
+    case kSubOasisFadeIn:
         if (h.game_request(h.user) == kRequestIdle) {
             h.set_area_draw_flags(h.user, kAreaDrawAll);
             h.set_ui_mode(h.user, kUiFadeIn);
-            h.cursor->sub_step = 12u;
+            h.cursor->sub_step = kSubOasisFinish;
         }
         break;
-    case 12u:
+    case kSubOasisFinish:
         if (h.window_busy(h.user) == 0u) {
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~kFlagScrollLock)));
             h.clear_script(h.user);
@@ -68,15 +104,16 @@ inline void StepOasis(Host& h, const OasisOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
         if (h.vars->bytes[0] == 2u) {
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(60), TileHalfCoord(55),
-                          kAreaEntryLoad | kFacingUp);
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(kOasisEntryHalfX),
+                          TileHalfCoord(kOasisEntryHalfY), kAreaEntryLoad | kFacingUp);
             h.cursor->sub_step = 1u;
         }
         break;
     case 1u:
-        if (h.vars->bytes[0] == 8u) {
-            h.set_flag(h.user, 0x0Au);
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(21), TileCoord(35), kFacingRight);
+        if (h.vars->bytes[0] == kVarOasisIntroDone) {
+            h.set_flag(h.user, kFlagOasisIntro);
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(kOasisIntroHalfX),
+                          TileCoord(kOasisIntroTileY), kFacingRight);
             h.set_request_type(h.user, kSlotNone);
             h.set_entry_mode(h.user, kUiSlowFadeOut);
             h.cursor->sub_step = 2u;
@@ -84,38 +121,38 @@ inline void StepOasis(Host& h, const OasisOps& ops) noexcept {
         break;
     case 2u:
         if (h.window_busy(h.user) == 0u) {
-            h.cursor->sub_step = 3u;
+            h.cursor->sub_step = kSubOasisWaitTimer;
         }
         break;
-    case 3u:
+    case kSubOasisWaitTimer:
         h.cursor->timer = static_cast<u16>(h.cursor->timer - 1u);
         if (h.cursor->timer == 0u) {
             h.set_ui_mode(h.user, kUiFadeIn);
             h.set_area_draw_flags(h.user, kAreaDrawAll);
-            h.cursor->sub_step = 4u;
+            h.cursor->sub_step = kSubOasisWalkNorth;
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
         }
         break;
-    case 4u:
-        if (h.vars->bytes[0] == 0x0Au) {
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(60), TileCoord(13),
-                          kAreaEntryLoad | kFacingRight);
-            h.cursor->sub_step = 5u;
+    case kSubOasisWalkNorth:
+        if (h.vars->bytes[0] == kVarOasisNorthCue) {
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileHalfCoord(kOasisNorthHalfX),
+                          TileCoord(kOasisNorthTileY), kAreaEntryLoad | kFacingRight);
+            h.cursor->sub_step = kSubOasisSecondBeat;
         }
         break;
-    case 5u:
-        if (h.vars->bytes[0] == 0x18u) {
-            h.set_flag(h.user, 0x0Bu);
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(26), TileCoord(25),
-                          kAreaEntryLoad | kFacingDownRight);
-            h.cursor->sub_step = 6u;
+    case kSubOasisSecondBeat:
+        if (h.vars->bytes[0] == kVarOasisSecondCue) {
+            h.set_flag(h.user, kFlagOasisSecond);
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(kOasisSecondTileX),
+                          TileCoord(kOasisSecondTileY), kAreaEntryLoad | kFacingDownRight);
+            h.cursor->sub_step = kSubOasisReturnCamp;
         }
         break;
-    case 6u:
-        if (h.vars->bytes[0] == 0x1Bu) {
-            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(59), TileHalfCoord(54),
-                          kAreaEntryLoad | kFacingDown);
-            h.cursor->sub_step = 7u;
+    case kSubOasisReturnCamp:
+        if (h.vars->bytes[0] == kVarOasisCampCue) {
+            h.area_change(h.user, static_cast<i32>(kAreaOasis), TileCoord(kOasisCampTileX),
+                          TileHalfCoord(kOasisCampHalfY), kAreaEntryLoad | kFacingDown);
+            h.cursor->sub_step = kSubOasisFadeOut;
         }
         break;
     default:

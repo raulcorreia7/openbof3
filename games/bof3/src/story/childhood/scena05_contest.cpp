@@ -7,6 +7,17 @@
 namespace bof3::story::childhood {
 namespace {
 
+constexpr u32 kScenePromptArenaEntry = 19u;
+constexpr u32 kSceneSwapArenaPartner = 20u;
+constexpr u32 kSceneEmitaiFight = 21u;
+constexpr u32 kSceneGarrMatch = 22u;
+constexpr f32 kMaekyssEntryX = 29.0f;
+constexpr f32 kMaekyssEntryY = 52.0f;
+constexpr f32 kRhapalaEntryX = 44.0f;
+constexpr f32 kRhapalaEntryY = 82.0f;
+constexpr f32 kContestFirstFightX = 72.0f;
+constexpr f32 kContestFirstFightY = 7.0f;
+
 void NoopVoid(void*) {}
 i8 ZeroVoiceTarget(void*) {
     return 0;
@@ -23,16 +34,16 @@ u32 RunActiveContestScript(ChapterState& state, DomainBridge& bridge, ChapterBea
     const domain::scenario::emitai_match::EmitaiOps emitai_ops{NoopVoid, NoopVoid, ZeroVoiceTarget};
     const domain::scenario::garr_match::GarrOps garr_ops{LeadPosX, LeadPosY};
     switch (state.scene) {
-    case 19u:
+    case kScenePromptArenaEntry:
         domain::scenario::arena_entry::StepPromptArenaEntry(host);
         break;
-    case 20u:
+    case kSceneSwapArenaPartner:
         domain::scenario::arena_entry::StepSwapArenaPartner(host);
         break;
-    case 21u:
+    case kSceneEmitaiFight:
         domain::scenario::emitai_match::StepEmitaiFight(host, emitai_ops);
         break;
-    case 22u:
+    case kSceneGarrMatch:
         domain::scenario::garr_match::StepGarrMatch(host, garr_ops);
         break;
     default:
@@ -46,16 +57,16 @@ void HandlePreliminary(ChapterState& state, ContestTrigger trigger, ChapterBeat&
     switch (trigger) {
     case ContestTrigger::PreliminaryClaw:
         state.SetFlag(kContestFlagClawCleared, &beat);
-        state.StartBattle(EncounterId::ContestClaw, "contest_claw", &beat);
+        ChapterState::StartBattle(EncounterId::ContestClaw, "contest_claw", &beat);
         break;
     case ContestTrigger::PreliminaryCawer:
         state.SetFlag(kContestFlagCawerCleared, &beat);
-        state.StartBattle(EncounterId::ContestCawer, "contest_cawer", &beat);
+        ChapterState::StartBattle(EncounterId::ContestCawer, "contest_cawer", &beat);
         break;
     case ContestTrigger::PreliminaryPatrio:
         state.SetFlag(kContestFlagPatrioCleared, &beat);
         state.SetFlag(kContestFlagPrelimsDone, &beat);
-        state.StartBattle(EncounterId::ContestPatrio, "contest_patrio", &beat);
+        ChapterState::StartBattle(EncounterId::ContestPatrio, "contest_patrio", &beat);
         break;
     default:
         break;
@@ -66,12 +77,12 @@ void HandleMainArenaAndGorge(ChapterState& state, ContestTrigger trigger, Chapte
     switch (trigger) {
     case ContestTrigger::EmitaiMatch:
         state.SetFlag(kContestFlagEmitaiIntro, &beat);
-        state.StartBattle(EncounterId::ContestEmitai, "contest_emitai", &beat);
+        ChapterState::StartBattle(EncounterId::ContestEmitai, "contest_emitai", &beat);
         state.SetFlag(kContestFlagEmitaiCleared, &beat);
         break;
     case ContestTrigger::GarrMatch:
         state.SetFlag(kContestFlagGarrIntro, &beat);
-        state.StartBattle(EncounterId::ContestGarr, "contest_garr", &beat);
+        ChapterState::StartBattle(EncounterId::ContestGarr, "contest_garr", &beat);
         state.SetFlag(kContestFlagGarrDefeated, &beat);
         state.SetFlag(kContestFlagGarrCleared, &beat);
         break;
@@ -83,19 +94,20 @@ void HandleMainArenaAndGorge(ChapterState& state, ContestTrigger trigger, Chapte
         state.JoinMember(PartyMember::Peco, &beat);
         state.JoinMember(PartyMember::Garr, &beat);
         state.SetFlag(kContestFlagEndingComplete, &beat);
-        state.ChangeArea(AreaId::MaekyssGorge, 29.0f, 52.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::MaekyssGorge, kMaekyssEntryX, kMaekyssEntryY, domain::scenario::kAreaEntryLoad, &beat);
         break;
     case ContestTrigger::GarrJoins:
         state.JoinMember(PartyMember::Garr, &beat);
         break;
     case ContestTrigger::MaekyssBully:
-        state.StartBattle(EncounterId::Bully, "maekyss_bully", &beat);
+        ChapterState::StartBattle(EncounterId::Bully, "maekyss_bully", &beat);
         break;
     case ContestTrigger::MaekyssStallionBoss:
-        state.StartBattle(EncounterId::Stallion, "balio_sunder_stallion", &beat);
+        ChapterState::StartBattle(EncounterId::Stallion, "balio_sunder_stallion", &beat);
         state.SetFlag(kMaekyssFlagStallionCleared, &beat);
         state.SetFlag(kMaekyssFlagBridgeCrossed, &beat);
-        state.ChangeArea(AreaId::RhapalaEntrance, 44.0f, 82.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::RhapalaEntrance, kRhapalaEntryX, kRhapalaEntryY, domain::scenario::kAreaEntryLoad,
+                         &beat);
         beat.chapter_complete = true;
         break;
     default:
@@ -126,7 +138,8 @@ ChapterBeat TriggerContest(ChapterState& state, ContestTrigger trigger) {
     switch (trigger) {
     case ContestTrigger::RegisterContest:
         state.SetFlag(kContestFlagRegistered, &beat);
-        state.ChangeArea(AreaId::ContestFirstFight, 72.0f, 7.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::ContestFirstFight, kContestFirstFightX, kContestFirstFightY,
+                         domain::scenario::kAreaEntryLoad, &beat);
         break;
     case ContestTrigger::SwapPartnerMomo:
         state.SetFlag(kContestFlagSwapMomo, &beat);

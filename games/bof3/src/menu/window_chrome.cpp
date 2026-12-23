@@ -17,6 +17,11 @@ constexpr f32 kStripeAlpha = 0.08f;
 constexpr f32 kTabPaddingPx = 4.0f;
 constexpr f32 kTabFontPx = 8.0f;
 constexpr usize kBackdropStripeCount = 6u;
+constexpr f32 kBackdropTexAlpha = 0.94f;
+constexpr openbof::ColorRGBA kGaugeFrameColor{0.78f, 0.78f, 0.72f, 0.92f};
+constexpr openbof::ColorRGBA kGaugeBgColor{0.04f, 0.05f, 0.08f, 0.95f};
+constexpr f32 kActiveTabTintScale = 0.45f;
+constexpr f32 kActiveTabAlpha = 0.96f;
 
 constexpr std::array<cstr, kWindowPaletteCount> kPaletteNames = {"Stone", "Blue", "Green", "Amber"};
 constexpr std::array<cstr, kWindowBackdropCount> kBackdropNames = {"Tapestry 1", "Tapestry 2", "Tapestry 3",
@@ -228,7 +233,7 @@ void DrawChromeBackdrop(ChromeDrawBuffer& out, WindowSkin skin, f32 ratio, u32 l
     out.clear_color = base;
     out.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, base, layer);
     if (backdrop_tex != 0u) {
-        EmitUiSprite(out, backdrop_tex, {0.0f, 0.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 0.94f}, layer);
+        EmitUiSprite(out, backdrop_tex, {0.0f, 0.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, kBackdropTexAlpha}, layer);
         return;
     }
     const f32 stripe_w = 1.0f / static_cast<f32>(kBackdropStripeCount);
@@ -258,8 +263,8 @@ void DrawChromeGauge(ChromeDrawBuffer& out, const ViewportCanvas& canvas, Chrome
     const f32 clamped = std::clamp(fill_ratio, 0.0f, 1.0f);
     out.PushQuad(
         ToNorm(canvas, {logical_rect.x - 0.5f, logical_rect.y - 0.5f, logical_rect.w + 1.0f, logical_rect.h + 1.0f}),
-        {0.78f, 0.78f, 0.72f, 0.92f}, layer);
-    out.PushQuad(ToNorm(canvas, logical_rect), {0.04f, 0.05f, 0.08f, 0.95f}, layer);
+        kGaugeFrameColor, layer);
+    out.PushQuad(ToNorm(canvas, logical_rect), kGaugeBgColor, layer);
     if (clamped > 0.0f) {
         out.PushQuad(ToNorm(canvas, {logical_rect.x, logical_rect.y, logical_rect.w * clamped, logical_rect.h}),
                      fill_color, layer + 1u);
@@ -285,9 +290,10 @@ void DrawChromeTabs(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas
         const bool active = (i == active_index);
         const ChromeRect cell{logical_rect.x + static_cast<f32>(i) * tab_w, logical_rect.y, tab_w - 1.0f,
                               logical_rect.h};
-        const openbof::ColorRGBA bg = active ? openbof::ColorRGBA{pal.inner_edge.r * 0.45f, pal.inner_edge.g * 0.45f,
-                                                                  pal.inner_edge.b * 0.45f, 0.96f}
-                                             : pal.shadow;
+        const openbof::ColorRGBA bg =
+            active ? openbof::ColorRGBA{pal.inner_edge.r * kActiveTabTintScale, pal.inner_edge.g * kActiveTabTintScale,
+                                        pal.inner_edge.b * kActiveTabTintScale, kActiveTabAlpha}
+                   : pal.shadow;
         out.PushQuad(ToNorm(canvas, cell), bg, layer);
         DrawChromeText(out, canvas, cell.x + kTabPaddingPx, cell.y + (cell.h - kTabFontPx) * 0.5f, kTabFontPx,
                        titles[i], active ? pal.accent : pal.text, layer + 1u);

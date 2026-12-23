@@ -204,6 +204,11 @@ struct ChapterCallbacks {
     void (*snap_member2)(void* user){};
 };
 
+inline constexpr u32 kRngDefaultSeed = 0x5EED19A7u;
+inline constexpr u32 kXorshiftA = 13u;
+inline constexpr u32 kXorshiftB = 17u;
+inline constexpr u32 kXorshiftC = 5u;
+
 // Lightweight host state shared by chapter modules and domain::scenario helpers.
 struct LateAdultContext {
     domain::scenario::Cursor cursor{};
@@ -227,15 +232,15 @@ struct LateAdultContext {
     u32 last_battle_id = 0u;
     bool confirm_pressed = false;
     bool start_pressed = false;
-    u32 rng_state = 0x5EED19A7u;
+    u32 rng_state = kRngDefaultSeed;
 
     [[nodiscard]] u32 NextRandomMod(u32 bound) noexcept {
         if (bound == 0u) return 0u;
         u32 x = rng_state;
-        x ^= x << 13u;
-        x ^= x >> 17u;
-        x ^= x << 5u;
-        rng_state = x == 0u ? 0x5EED19A7u : x;
+        x ^= x << kXorshiftA;
+        x ^= x >> kXorshiftB;
+        x ^= x << kXorshiftC;
+        rng_state = x == 0u ? kRngDefaultSeed : x;
         return rng_state % bound;
     }
 
@@ -297,15 +302,15 @@ struct LateAdultContext {
         }
     }
 
-    [[nodiscard]] bool WindowBusy(const ChapterCallbacks& cb) const noexcept {
+    [[nodiscard]] static bool WindowBusy(const ChapterCallbacks& cb) noexcept {
         return cb.window_busy != nullptr && cb.window_busy(cb.user) != 0u;
     }
 
-    [[nodiscard]] bool EmiReady(const ChapterCallbacks& cb) const noexcept {
+    [[nodiscard]] static bool EmiReady(const ChapterCallbacks& cb) noexcept {
         return cb.emi_ready == nullptr || cb.emi_ready(cb.user) != 0u;
     }
 
-    [[nodiscard]] bool XaIdle(const ChapterCallbacks& cb) const noexcept {
+    [[nodiscard]] static bool XaIdle(const ChapterCallbacks& cb) noexcept {
         return cb.xa_idle == nullptr || cb.xa_idle(cb.user) != 0u;
     }
 
@@ -322,9 +327,9 @@ struct ScenarioBridge {
     u8 spawned_flags_value = 0u;
 
     [[nodiscard]] domain::scenario::Host MakeHost() noexcept;
-    [[nodiscard]] domain::scenario::dragnier_surface::DragnierOps MakeDragnierOps() noexcept;
-    [[nodiscard]] domain::scenario::desert_lift::LiftOps MakeLiftOps() noexcept;
-    [[nodiscard]] domain::scenario::desert_lift::OasisOps MakeOasisOps() noexcept;
+    [[nodiscard]] static domain::scenario::dragnier_surface::DragnierOps MakeDragnierOps() noexcept;
+    [[nodiscard]] static domain::scenario::desert_lift::LiftOps MakeLiftOps() noexcept;
+    [[nodiscard]] static domain::scenario::desert_lift::OasisOps MakeOasisOps() noexcept;
 };
 
 } // namespace bof3::story::late_adult

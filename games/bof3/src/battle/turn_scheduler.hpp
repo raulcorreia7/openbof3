@@ -20,6 +20,8 @@ class RulePipelineRegistry;
 
 namespace bof3 {
 
+inline constexpr i64 kDefaultCombatantAgility = 10;
+
 enum class RoundPhase : u8 {
     Intro = 0,
     CommandCommit,
@@ -36,7 +38,7 @@ struct RoundCombatantInput {
     bool escaped = false;
     u16 status_mask = 0u;
     i64 level = 1;
-    i64 agility = 10;
+    i64 agility = kDefaultCombatantAgility;
     ActionKind command_kind = ActionKind::Attack;
     u8 ability_type = 0u;
 };
@@ -86,8 +88,15 @@ public:
 private:
     static u8 CommandToRetailType(ActionKind kind) noexcept;
     static u16 PriorityMultiplier(i64 level) noexcept;
-    void ComputeOpponentAgiBounds(Span<const RoundCombatantInput> combatants, bool target_allies, i64& out_avg,
-                                  i64& out_max) noexcept;
+    static void ComputeOpponentAgiBounds(Span<const RoundCombatantInput> combatants, bool target_allies, i64& out_avg,
+                                         i64& out_max) noexcept;
+    [[nodiscard]] i64 ComputeBaseInitiative(const RoundCombatantInput& c, const TurnOrderOptions& opts,
+                                            sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules) const;
+    static void TryAppendExTurn(const RoundCombatantInput& c, i64 initiative, i64 enemy_avg_agi, i64 enemy_max_agi,
+                                const TurnOrderOptions& opts, const sim::RulePipelineRegistry* rules,
+                                std::vector<ScheduledTurn>& candidates, std::vector<TurnOrder::Rank>& ranks);
+    [[nodiscard]] bool ShouldIncludeCombatant(const RoundCombatantInput& c, bool preemptive_only,
+                                              bool ambush_only) const noexcept;
 
     TurnOrder m_rules{};
     std::vector<ScheduledTurn> m_queue{};

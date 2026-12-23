@@ -442,64 +442,54 @@ TEST_CASE("TurnQueue reprisal chance and roll comparisons match the pinned rule"
     }
 }
 
+struct LazyReprisalState {
+    using Field = TurnQueue::ReprisalField;
+    std::vector<Field> reads;
+    Index active{3};
+    Index party{3};
+    bool pending{};
+    bool examining{};
+    bool reprisal{};
+    bool blocked{};
+    Index action_type{};
+    Index action_id{};
+    bool locked{};
+    bool exempt{};
+    Index chance{40};
+    Index slot{2};
+};
+
+Index ReadLazyReprisalField(const void* context, TurnQueue::ReprisalField field) noexcept {
+    using Field = TurnQueue::ReprisalField;
+    auto* state = static_cast<LazyReprisalState*>(const_cast<void*>(context));
+    state->reads.push_back(field);
+    const std::array<std::pair<Field, Index>, 12> values{{
+        {Field::Pending, static_cast<Index>(state->pending)},
+        {Field::Examining, static_cast<Index>(state->examining)},
+        {Field::Reprisal, static_cast<Index>(state->reprisal)},
+        {Field::ActiveBattler, state->active},
+        {Field::PartyCount, state->party},
+        {Field::BlockedStatus, static_cast<Index>(state->blocked)},
+        {Field::ActionType, state->action_type},
+        {Field::ActionID, state->action_id},
+        {Field::ActionLocked, static_cast<Index>(state->locked)},
+        {Field::SuppressionExempt, static_cast<Index>(state->exempt)},
+        {Field::ReprisalChance, state->chance},
+        {Field::Slot, state->slot},
+    }};
+    for (const auto& [key, value] : values) {
+        if (key == field) return value;
+    }
+    return 0u;
+}
+
 TEST_CASE("TurnQueue lazy reprisal source is read in guard order and short-circuits") {
-    TurnQueue policy;
     using Input = TurnQueue::ReprisalInput;
     using Field = TurnQueue::ReprisalField;
-    struct LazyState {
-        std::vector<Field> reads;
-        Index active{3};
-        Index party{3};
-        bool pending{};
-        bool examining{};
-        bool reprisal{};
-        bool blocked{};
-        Index action_type{};
-        Index action_id{};
-        bool locked{};
-        bool exempt{};
-        Index chance{40};
-        Index slot{2};
-    };
-    struct Driver {
-        LazyState* state{};
-        static Index Read(const void* context, Field field) noexcept {
-            const auto* self = static_cast<const Driver*>(context);
-            self->state->reads.push_back(field);
-            switch (field) {
-            case Field::Pending:
-                return self->state->pending ? 1u : 0u;
-            case Field::Examining:
-                return self->state->examining ? 1u : 0u;
-            case Field::Reprisal:
-                return self->state->reprisal ? 1u : 0u;
-            case Field::ActiveBattler:
-                return self->state->active;
-            case Field::PartyCount:
-                return self->state->party;
-            case Field::BlockedStatus:
-                return self->state->blocked ? 1u : 0u;
-            case Field::ActionType:
-                return self->state->action_type;
-            case Field::ActionID:
-                return self->state->action_id;
-            case Field::ActionLocked:
-                return self->state->locked ? 1u : 0u;
-            case Field::SuppressionExempt:
-                return self->state->exempt ? 1u : 0u;
-            case Field::ReprisalChance:
-                return self->state->chance;
-            case Field::Slot:
-                return self->state->slot;
-            }
-            return 0u;
-        }
-    };
 
-    LazyState state;
+    LazyReprisalState state;
     state.pending = true;
-    Driver driver{&state};
-    const Input::Source source{&driver, &Driver::Read};
+    const Input::Source source{&state, &ReadLazyReprisalField};
     Input input{};
     input.source = &source;
     ReprisalContext context;

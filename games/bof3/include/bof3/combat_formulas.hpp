@@ -196,11 +196,22 @@ struct CombatFormulas {
     std::optional<EscapeBonuses> escape_bonuses{};
     CombatDamageModifier normal_damage_modifier{};
 
+    [[nodiscard]] bool CoreHooksValid() const noexcept {
+        return extra_turn && escape_base && escape_points && party_defense && poison_damage;
+    }
+
+    [[nodiscard]] bool CombatRulesValid() const noexcept {
+        return vitals.Valid() && turn_vitals.Valid() && selection.Valid() && flow.Valid() && entry.Valid() &&
+               damage.Valid() && turns.Valid();
+    }
+
+    [[nodiscard]] bool ProgressionRulesValid() const noexcept {
+        return fade.Valid() && progression.Valid() && round.Valid() && queue.Valid() && rewards.Valid() &&
+               numbers.Valid() && (!escape_bonuses || escape_bonuses->Valid());
+    }
+
     [[nodiscard]] bool Valid() const noexcept {
-        return extra_turn && escape_base && escape_points && party_defense && poison_damage && vitals.Valid() &&
-               turn_vitals.Valid() && selection.Valid() && flow.Valid() && entry.Valid() && damage.Valid() &&
-               turns.Valid() && fade.Valid() && progression.Valid() && round.Valid() && queue.Valid() &&
-               rewards.Valid() && numbers.Valid() && (!escape_bonuses || escape_bonuses->Valid());
+        return CoreHooksValid() && CombatRulesValid() && ProgressionRulesValid();
     }
 };
 

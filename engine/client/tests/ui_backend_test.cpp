@@ -84,9 +84,44 @@ TEST_CASE("ui_backend: NativeOverlayBackend conforms to IUIBackend") {
 TEST_CASE("ui_backend: RmlUiBackend conforms to IUIBackend and rejects bad hot reload") {
     RmlUiBackend rml;
     CHECK(rml.BackendName() == "rmlui");
-    ExerciseBackend(rml, "<rml><body>Hello</body></rml>", "<rml><body>Updated</body></rml>");
+    ExerciseBackend(rml, "<rml><body><panel style=\"width:200px;height:60px\">Hello</panel></body></rml>",
+                    "<rml><body><panel style=\"width:240px;height:80px\">Updated</panel></body></rml>");
+    CHECK(!rml.MountDocument("bad"_id, "<rml><body>unclosed"));
     CHECK(rml.MountedCount() == 0u);
     CHECK(rml.RenderBridge().LiveCount() == 0u);
+}
+
+TEST_CASE("ui_backend: RmlUiBackend parses Flexbox CSS, interpolates model keys, emits text, and stacks toasts") {
+    core::VirtualArena arena;
+    ArenaUIDrawList draw_list(arena, 128u);
+    RmlUiBackend rml;
+    constexpr StrView kRml = R"(
+<rml>
+<head>
+<style>
+.bar { width: 300px; height: 48px; background-color: #203040; flex-direction: row; padding: 4px; }
+</style>
+</head>
+<body>
+<panel class="bar"><span>{{hud.title}}</span></panel>
+</body>
+</rml>
+)";
+    REQUIRE(rml.MountDocument("hud.rml"_id, kRml));
+    rml.BindModel("hud.title", Str{"Party HP 120"});
+    (void)rml.PushNotification(
+        NotificationRequest{.severity = NotificationSeverity::Info, .title = "A", .ttl_sec = 3.0f});
+    (void)rml.PushNotification(
+        NotificationRequest{.severity = NotificationSeverity::Error, .title = "B", .ttl_sec = 3.0f});
+    draw_list.Reset();
+    const usize emitted = rml.Render(UIRenderTarget{1280.0f, 720.0f, 1.0f, &draw_list});
+    CHECK(emitted >= 3u);
+    REQUIRE(draw_list.LabelCount() == 1u);
+    CHECK(draw_list.Labels()[0].text == "Party HP 120");
+    REQUIRE(draw_list.Count() >= 3u);
+    const f32 toast0_y = draw_list.Quads()[draw_list.Count() - 2u].rect.y;
+    const f32 toast1_y = draw_list.Quads()[draw_list.Count() - 1u].rect.y;
+    CHECK(toast1_y > toast0_y);
 }
 
 TEST_CASE("ui_backend: RmlRenderBridge compiles, renders, and releases geometry") {

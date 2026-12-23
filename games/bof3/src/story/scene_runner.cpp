@@ -1,22 +1,26 @@
 #include "story/scene_runner.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace bof3 {
 namespace {
 
 constexpr u32 kMaxInstantTransitionsPerTick = 32u;
+constexpr u32 kFlagWordShift = 6u;
+constexpr u32 kFlagWordMask = 63u;
+constexpr f32 kMinFadeDurationSec = 0.001f;
 
 void MarkContextBit(std::vector<u64>& flags, u32 bit) {
-    const usize word = bit >> 6u;
+    const usize word = bit >> kFlagWordShift;
     if (word >= flags.size()) flags.resize(word + 1u, 0u);
-    flags[word] |= (u64{1} << (bit & 63u));
+    flags[word] |= (u64{1} << (bit & kFlagWordMask));
 }
 
 [[nodiscard]] bool TestContextBit(const std::vector<u64>& flags, u32 bit) noexcept {
-    const usize word = bit >> 6u;
+    const usize word = bit >> kFlagWordShift;
     if (word >= flags.size()) return false;
-    return (flags[word] & (u64{1} << (bit & 63u))) != 0u;
+    return (flags[word] & (u64{1} << (bit & kFlagWordMask))) != 0u;
 }
 
 [[nodiscard]] entt::entity FindActorBySlug(entt::registry& reg, const GameContext& ctx, core::StrID slug) noexcept {
@@ -25,6 +29,35 @@ void MarkContextBit(std::vector<u64>& flags, u32 bit) {
         if (id.slug == slug) return e;
     }
     return ctx.leader;
+}
+
+void ApplyMoveActor(const SceneNode& node, sim::SimWorld& world, GameContext& ctx) {
+    const entt::entity actor = FindActorBySlug(world.Registry(), ctx, node.actor_slug);
+    if (actor == entt::null || !world.Registry().valid(actor)) return;
+    if (auto* tr = world.Registry().try_get<Transform3D>(actor)) {
+        tr->position.x = node.position.x;
+        tr->position.z = node.position.y;
+        if (actor == ctx.leader) ctx.session.player_position = tr->position;
+    }
+    if (auto* facing = world.Registry().try_get<Facing>(actor)) {
+        facing->direction = node.facing;
+    }
+    if (auto* trail = world.Registry().try_get<PartyTrail>(actor)) {
+        trail->Reset({node.position.x, ctx.session.player_position.y, node.position.y});
+    }
+}
+
+void ApplyCameraCut(const SceneNode& node, GameContext& ctx, OrbitCamera* camera) {
+    if (camera != nullptr) {
+        camera->SetPreset(node.camera_preset, true);
+        camera->SetYawDegrees(node.camera_yaw_deg, true);
+        camera->SnapCut(ctx.session.player_position);
+        ctx.session.camera_yaw_deg = camera->CurrentYawDegrees();
+        ctx.session.camera_cut_epoch = camera->CutEpoch();
+    } else {
+        ctx.session.camera_yaw_deg = static_cast<f32>(node.camera_yaw_deg);
+        ++ctx.session.camera_cut_epoch;
+    }
 }
 
 } // namespace
@@ -38,12 +71,12 @@ const SceneNode* SceneGraph::FindNode(u32 id_value) const noexcept {
 
 bool SceneGraph::Validate() const noexcept {
     if (nodes.empty() || FindNode(entry_node) == nullptr) return false;
-    for (const auto& node : nodes) {
-        if (node.next != kNoSceneNode && FindNode(node.next) == nullptr) return false;
-        if (node.branch_true != kNoSceneNode && FindNode(node.branch_true) == nullptr) return false;
-        if (node.branch_false != kNoSceneNode && FindNode(node.branch_false) == nullptr) return false;
-    }
-    return true;
+    return std::ranges::all_of(nodes, [this](const SceneNode& node) {
+        const bool next_ok = node.next == kNoSceneNode || FindNode(node.next) != nullptr;
+        const bool true_ok = node.branch_true == kNoSceneNode || FindNode(node.branch_true) != nullptr;
+        const bool false_ok = node.branch_false == kNoSceneNode || FindNode(node.branch_false) != nullptr;
+        return next_ok && true_ok && false_ok;
+    });
 }
 
 bool SceneRunner::Start(const SceneGraph* graph, sim::SimWorld& world, GameContext& ctx, OrbitCamera* camera) {
@@ -78,8 +111,8 @@ void SceneRunner::Stop() noexcept {
     m_active_label = {};
 }
 
-void SceneRunner::SetStoryFlag(GameContext& ctx, u32 bank, u32 bit) const {
-    const u16 key = FieldStory::LocalFlag(bank, bit & 63u);
+void SceneRunner::SetStoryFlag(GameContext& ctx, u32 bank, u32 bit) {
+    const u16 key = FieldStory::LocalFlag(bank, bit & kFlagWordMask);
     if (!std::ranges::contains(ctx.session.story.conditions, key)) {
         ctx.session.story.conditions.push_back(key);
     }
@@ -89,15 +122,15 @@ void SceneRunner::SetStoryFlag(GameContext& ctx, u32 bank, u32 bit) const {
 bool SceneRunner::TestBranch(const SceneNode& node, const GameContext& ctx) const noexcept {
     if (node.required_leader_id >= 0) {
         if (!ctx.session.story.leader.has_value()) return false;
-        return static_cast<i32>(*ctx.session.story.leader) == node.required_leader_id;
+        return std::cmp_equal(*ctx.session.story.leader, node.required_leader_id);
     }
-    const u16 key = FieldStory::LocalFlag(node.flag_bank, node.flag_bit & 63u);
+    const u16 key = FieldStory::LocalFlag(node.flag_bank, node.flag_bit & kFlagWordMask);
     return ctx.session.story.Test(key, m_graph != nullptr ? m_graph->chapter : 0u,
                                   ctx.session.story.room.value_or(0u)) ||
            TestContextBit(ctx.flags, node.flag_bit);
 }
 
-StrView SceneRunner::ResolveMessage(const GameContext& ctx, u32 area_index, usize message_index) const noexcept {
+StrView SceneRunner::ResolveMessage(const GameContext& ctx, u32 area_index, usize message_index) noexcept {
     if (const FieldMap* cached = ctx.areas.Find(area_index);
         cached != nullptr && message_index < cached->messages.size()) {
         return cached->messages[message_index];
@@ -113,15 +146,7 @@ StrView SceneRunner::ResolveMessage(const GameContext& ctx, u32 area_index, usiz
     return {};
 }
 
-void SceneRunner::EnterNode(const SceneNode& node, sim::SimWorld& world, GameContext& ctx, OrbitCamera* camera) {
-    m_current_id = node.id;
-    m_active_label = node.label;
-    m_visited.push_back(node.id);
-    m_wait_kind = SceneWaitKind::None;
-    m_wait_timer = 0.0f;
-    ctx.session.step = node.id;
-    ctx.session.story.step = node.id;
-
+void SceneRunner::EnterActionNode(const SceneNode& node, sim::SimWorld& world, GameContext& ctx, OrbitCamera* camera) {
     switch (node.kind) {
     case SceneNodeKind::Dialogue: {
         const u32 area_idx = node.area_index > 0u ? node.area_index : ctx.session.current_area_index;
@@ -135,48 +160,32 @@ void SceneRunner::EnterNode(const SceneNode& node, sim::SimWorld& world, GameCon
     case SceneNodeKind::Fade:
         m_wait_kind = SceneWaitKind::Timer;
         m_fade_out = node.fade_out;
-        m_fade_duration = std::max(0.001f, node.duration_sec);
+        m_fade_duration = std::max(kMinFadeDurationSec, node.duration_sec);
         m_wait_timer = m_fade_duration;
         m_fade_alpha = node.fade_out ? 0.0f : 1.0f;
         break;
-    case SceneNodeKind::MoveActor: {
-        const entt::entity actor = FindActorBySlug(world.Registry(), ctx, node.actor_slug);
-        if (actor != entt::null && world.Registry().valid(actor)) {
-            if (auto* tr = world.Registry().try_get<Transform3D>(actor)) {
-                tr->position.x = node.position.x;
-                tr->position.z = node.position.y;
-                if (actor == ctx.leader) ctx.session.player_position = tr->position;
-            }
-            if (auto* facing = world.Registry().try_get<Facing>(actor)) {
-                facing->direction = node.facing;
-            }
-            if (auto* trail = world.Registry().try_get<PartyTrail>(actor)) {
-                trail->Reset({node.position.x, ctx.session.player_position.y, node.position.y});
-            }
-        }
+    case SceneNodeKind::MoveActor:
+        ApplyMoveActor(node, world, ctx);
         break;
-    }
     case SceneNodeKind::Wait:
         m_wait_kind = SceneWaitKind::Timer;
         m_wait_timer = std::max(0.0f, node.duration_sec);
         break;
     case SceneNodeKind::CameraCut:
-        if (camera != nullptr) {
-            camera->SetPreset(node.camera_preset, true);
-            camera->SetYawDegrees(node.camera_yaw_deg, true);
-            camera->SnapCut(ctx.session.player_position);
-            ctx.session.camera_yaw_deg = camera->CurrentYawDegrees();
-            ctx.session.camera_cut_epoch = camera->CutEpoch();
-        } else {
-            ctx.session.camera_yaw_deg = static_cast<f32>(node.camera_yaw_deg);
-            ++ctx.session.camera_cut_epoch;
-        }
+        ApplyCameraCut(node, ctx, camera);
         break;
     case SceneNodeKind::ScriptedBattle:
         m_wait_kind = SceneWaitKind::Battle;
         world.EventsBus().Emit<BattleStarted>(node.area_index > 0u ? node.area_index : ctx.session.current_area_index,
                                               node.encounter_slot, true, false, false);
         break;
+    default:
+        break;
+    }
+}
+
+void SceneRunner::EnterWorldNode(const SceneNode& node, sim::SimWorld& world, GameContext& ctx, OrbitCamera*) {
+    switch (node.kind) {
     case SceneNodeKind::SetFlag:
         SetStoryFlag(ctx, node.flag_bank, node.flag_bit);
         break;
@@ -212,6 +221,24 @@ void SceneRunner::EnterNode(const SceneNode& node, sim::SimWorld& world, GameCon
         m_active = false;
         m_finished = true;
         break;
+    default:
+        break;
+    }
+}
+
+void SceneRunner::EnterNode(const SceneNode& node, sim::SimWorld& world, GameContext& ctx, OrbitCamera* camera) {
+    m_current_id = node.id;
+    m_active_label = node.label;
+    m_visited.push_back(node.id);
+    m_wait_kind = SceneWaitKind::None;
+    m_wait_timer = 0.0f;
+    ctx.session.step = node.id;
+    ctx.session.story.step = node.id;
+
+    if (node.kind <= SceneNodeKind::ScriptedBattle) {
+        EnterActionNode(node, world, ctx, camera);
+    } else {
+        EnterWorldNode(node, world, ctx, camera);
     }
 }
 

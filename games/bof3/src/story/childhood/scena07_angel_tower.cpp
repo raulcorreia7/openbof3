@@ -5,6 +5,19 @@
 namespace bof3::story::childhood {
 namespace {
 
+constexpr u32 kMsgTowerRequiresGarr = 16u;
+constexpr f32 kTidalEntryX = 24.0f;
+constexpr f32 kTidalHighY = 30.0f;
+constexpr f32 kTidalInnerY = 18.0f;
+constexpr f32 kAngelGarrFightX = 37.0f;
+constexpr f32 kAngelGarrFightY = 28.5f;
+constexpr f32 kDaunaMineTimeskipX = 144.0f;
+constexpr f32 kDaunaMineTimeskipY = 85.0f;
+constexpr f32 kUrkanTapaEntryX = 52.5f;
+constexpr f32 kUrkanTapaEntryY = 20.0f;
+constexpr f32 kUrkanMapEntryX = 53.0f;
+constexpr f32 kUrkanMapEntryY = 35.0f;
+
 u32 RunActiveAngelScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {
     auto host = bridge.Bind(state, beat);
     if (state.scene == 2u) {
@@ -20,8 +33,8 @@ void HandleTidalAndDolphin(ChapterState& state, TidalCavesState& tidal, AngelTow
     case AngelTowerTrigger::TidalCavesToggleTide:
         tidal.ToggleTide();
         state.SetEventFlag(kAngelEventTidalCaves, &beat);
-        state.ChangeArea(tidal.high_tide ? AreaId::TidalCavesInnerTidal : AreaId::TidalCavesInner, 24.0f, 30.0f,
-                         domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(tidal.high_tide ? AreaId::TidalCavesInnerTidal : AreaId::TidalCavesInner, kTidalEntryX,
+                         kTidalHighY, domain::scenario::kAreaEntryLoad, &beat);
         break;
     case AngelTowerTrigger::TidalCavesEnterInner:
         if (!tidal.InnerGatePassable()) {
@@ -30,11 +43,11 @@ void HandleTidalAndDolphin(ChapterState& state, TidalCavesState& tidal, AngelTow
             return;
         }
         state.SetEventFlag(kAngelEventTidalCaves, &beat);
-        state.ChangeArea(AreaId::TidalCavesInner, 24.0f, 18.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::TidalCavesInner, kTidalEntryX, kTidalInnerY, domain::scenario::kAreaEntryLoad, &beat);
         break;
     case AngelTowerTrigger::FairyDolphinBoss:
         state.SetFlag(kAngelFlagDolphinIntro, &beat);
-        state.StartBattle(EncounterId::Dolphin, "fairy_dolphin", &beat);
+        ChapterState::StartBattle(EncounterId::Dolphin, "fairy_dolphin", &beat);
         state.SetFlag(kAngelFlagDolphinDefeated, &beat);
         state.SetFlag(kAngelFlagDolphinCleared, &beat);
         break;
@@ -48,7 +61,7 @@ void HandleTowerClimax(ChapterState& state, AngelTowerTrialState& trials, AngelT
     switch (trigger) {
     case AngelTowerTrigger::AngelTowerTrialOne:
         if (!state.HasMember(PartyMember::Garr)) {
-            state.StartDialogue(16u, "tower_requires_garr", &beat);
+            state.StartDialogue(kMsgTowerRequiresGarr, "tower_requires_garr", &beat);
             beat.blocks_step = true;
             return;
         }
@@ -56,7 +69,7 @@ void HandleTowerClimax(ChapterState& state, AngelTowerTrialState& trials, AngelT
         break;
     case AngelTowerTrigger::AngelTowerTrialTwo:
         if (!state.HasMember(PartyMember::Garr)) {
-            state.StartDialogue(16u, "tower_requires_garr", &beat);
+            state.StartDialogue(kMsgTowerRequiresGarr, "tower_requires_garr", &beat);
             beat.blocks_step = true;
             return;
         }
@@ -64,13 +77,14 @@ void HandleTowerClimax(ChapterState& state, AngelTowerTrialState& trials, AngelT
         break;
     case AngelTowerTrigger::AngelTowerDoorOpen:
         if (!trials.DoorReady() || !state.HasMember(PartyMember::Garr)) {
-            state.StartDialogue(16u, "tower_door_sealed", &beat);
+            state.StartDialogue(kMsgTowerRequiresGarr, "tower_door_sealed", &beat);
             beat.blocks_step = true;
             return;
         }
         trials.door_opened = true;
         state.SetFlag(kAngelFlagTowerDoorOpen, &beat);
-        state.ChangeArea(AreaId::AngelTowerGarrFight, 37.0f, 28.5f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::AngelTowerGarrFight, kAngelGarrFightX, kAngelGarrFightY,
+                         domain::scenario::kAreaEntryLoad, &beat);
         break;
     case AngelTowerTrigger::GarrConfrontation:
         if (!trials.door_opened) {
@@ -79,7 +93,7 @@ void HandleTowerClimax(ChapterState& state, AngelTowerTrialState& trials, AngelT
             return;
         }
         state.SetFlag(kAngelFlagGarrBattleStarted, &beat);
-        state.StartBattle(EncounterId::GarrAngelTower, "garr_angel_tower", &beat);
+        ChapterState::StartBattle(EncounterId::GarrAngelTower, "garr_angel_tower", &beat);
         state.SetFlag(kAngelFlagGarrDefeated, &beat);
         break;
     case AngelTowerTrigger::ChildhoodClimaxTimeskip:
@@ -98,7 +112,8 @@ void HandleTowerClimax(ChapterState& state, AngelTowerTrialState& trials, AngelT
                    .id = kTimeskipChapter,
                    .aux = static_cast<u32>(AreaId::DaunaMineGarr),
                    .label = "timeskip"});
-        state.ChangeArea(AreaId::DaunaMineGarr, 144.0f, 85.0f, domain::scenario::kFacingRight, &beat);
+        state.ChangeArea(AreaId::DaunaMineGarr, kDaunaMineTimeskipX, kDaunaMineTimeskipY,
+                         domain::scenario::kFacingRight, &beat);
         break;
     default:
         break;
@@ -140,7 +155,8 @@ ChapterBeat TriggerAngelTower(ChapterState& state, AngelTowerProgress& progress,
     switch (trigger) {
     case AngelTowerTrigger::UrkanTapaArrive:
         state.SetFlag(kAngelFlagUrkanEntered, &beat);
-        state.ChangeArea(AreaId::UrkanTapa, 52.5f, 20.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::UrkanTapa, kUrkanTapaEntryX, kUrkanTapaEntryY, domain::scenario::kAreaEntryLoad,
+                         &beat);
         break;
     case AngelTowerTrigger::UrkanTalkElder:
         state.SetFlag(kAngelFlagUrkanTalked, &beat);
@@ -151,7 +167,8 @@ ChapterBeat TriggerAngelTower(ChapterState& state, AngelTowerProgress& progress,
         break;
     case AngelTowerTrigger::UrkanCamp:
         state.SetFlag(kAngelFlagUrkanCampDone, &beat);
-        state.ChangeArea(AreaId::UrkanTapaWorldMap, 53.0f, 35.0f, domain::scenario::kFacingRight, &beat);
+        state.ChangeArea(AreaId::UrkanTapaWorldMap, kUrkanMapEntryX, kUrkanMapEntryY, domain::scenario::kFacingRight,
+                         &beat);
         break;
     case AngelTowerTrigger::TidalCavesToggleTide:
     case AngelTowerTrigger::TidalCavesEnterInner:

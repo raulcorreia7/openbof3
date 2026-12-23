@@ -23,15 +23,17 @@ struct PartyMemberSpec {
     bool default_active = false;
 };
 
+inline constexpr u32 kWhelpSpriteSlot = 43u;
+
 inline constexpr std::array<PartyMemberSpec, kCanonicalPartyCount> kCanonicalPartySpecs{{
     {0u, "ryu", "character", 0u, 0u, true},
     {1u, "nina", "character", 0u, 1u, false},
-    {2u, "garr", "character", 0u, 2u, false},
+    {2u, "garr", "character", 0u, 6u, false},
     {3u, "teepo", "character", 0u, 3u, true},
-    {4u, "rei", "character", 0u, 4u, true},
-    {5u, "momo", "character", 0u, 5u, false},
-    {6u, "peco", "character", 0u, 6u, false},
-    {kWhelpCharacterId, "whelp", "dragon_form", 0u, 7u, false},
+    {4u, "rei", "character", 0u, 2u, true},
+    {5u, "momo", "character", 0u, 4u, false},
+    {6u, "peco", "character", 0u, 5u, false},
+    {kWhelpCharacterId, "whelp", "dragon_form", 0u, kWhelpSpriteSlot, false},
 }};
 
 struct PersonalActionOutcome {

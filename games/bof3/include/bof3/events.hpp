@@ -5,6 +5,7 @@
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
 
+#include <array>
 #include <entt/entity/entity.hpp>
 
 namespace bof3 {
@@ -33,45 +34,12 @@ enum class GameMode : u8 {
 };
 
 [[nodiscard]] constexpr cstr ModeName(GameMode mode) noexcept {
-    switch (mode) {
-    case GameMode::Logo:
-        return "Logo";
-    case GameMode::OpeningMovie:
-        return "OpeningMovie";
-    case GameMode::Title:
-        return "Title";
-    case GameMode::StartMenu:
-        return "StartMenu";
-    case GameMode::NameEntry:
-        return "NameEntry";
-    case GameMode::Config:
-        return "Config";
-    case GameMode::Field:
-        return "Field";
-    case GameMode::Battle:
-        return "Battle";
-    case GameMode::Dialogue:
-        return "Dialogue";
-    case GameMode::Menu:
-        return "Menu";
-    case GameMode::Shop:
-        return "Shop";
-    case GameMode::Inn:
-        return "Inn";
-    case GameMode::Camp:
-        return "Camp";
-    case GameMode::WorldMap:
-        return "WorldMap";
-    case GameMode::Fishing:
-        return "Fishing";
-    case GameMode::FairyVillage:
-        return "FairyVillage";
-    case GameMode::Cutscene:
-        return "Cutscene";
-    case GameMode::Ending:
-        return "Ending";
-    }
-    return "Title";
+    constexpr std::array<cstr, static_cast<usize>(GameMode::Ending) + 1u> kNames = {
+        "Logo", "OpeningMovie", "Title", "StartMenu", "NameEntry", "Config",  "Field",        "Battle",   "Dialogue",
+        "Menu", "Shop",         "Inn",   "Camp",      "WorldMap",  "Fishing", "FairyVillage", "Cutscene", "Ending",
+    };
+    const auto index = static_cast<usize>(mode);
+    return index < kNames.size() ? kNames[index] : "Title";
 }
 
 struct ModeChanged {

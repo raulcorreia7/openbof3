@@ -16,7 +16,44 @@ constexpr usize kExpeditionSlots = 16u;
 constexpr u32 kCultureStepDivisor = 25u;
 constexpr u32 kDefaultBuildThreshold = 30u;
 constexpr u32 kDefaultInnBaseFee = 20u;
+constexpr u32 kInnFeePerLevel = 10u;
 constexpr u32 kNumbersMaxTarget = 99u;
+constexpr u32 kQuadLastVertexOffset = 3u;
+constexpr u64 kFairyStatMaxBonus = 4u;
+constexpr f32 kRecruitDefaultMood = 0.8f;
+constexpr f32 kRecruitDefaultHunger = 0.2f;
+constexpr f32 kMinFairyEnergy = 0.1f;
+constexpr f32 kHuntEnergyDrain = 0.02f;
+constexpr f32 kWorkEnergyDrain = 0.03f;
+constexpr f32 kIdleEnergyRecover = 0.04f;
+constexpr u32 kExpeditionStatWeight = 4u;
+constexpr u32 kExpeditionMaxSuccessPct = 95u;
+constexpr u32 kShopMaxCultureBonus = 6u;
+constexpr u32 kAntiqueMaxCultureBonus = 5u;
+constexpr u32 kWeaponItemBaseId = 100u;
+constexpr u32 kAntiqueItemBaseId = 200u;
+constexpr u32 kAntiqueCategory = 3u;
+constexpr u32 kCopyDoublePriceThreshold = 500u;
+constexpr u32 kRoomGridCols = 4u;
+constexpr f32 kRoomCellStep = 3.0f;
+constexpr f32 kRoomQuadSize = 2.4f;
+constexpr usize kMaxFairySprites = 64u;
+constexpr f32 kFairySpriteSpread = 0.4f;
+constexpr f32 kFairySpriteOffsetZ = 1.2f;
+constexpr openbof::Float2 kFairySpriteSize{0.6f, 0.8f};
+constexpr openbof::ColorRGBA kFairySpriteTint{0.95f, 0.90f, 0.65f, 1.0f};
+constexpr openbof::ColorRGBA kRoomColorEmpty{0.18f, 0.24f, 0.16f, 0.85f};
+constexpr openbof::ColorRGBA kRoomColorInn{0.25f, 0.55f, 0.82f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorWeapon{0.72f, 0.30f, 0.25f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorItem{0.32f, 0.72f, 0.45f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorAntique{0.65f, 0.48f, 0.80f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorCopy{0.82f, 0.72f, 0.28f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorCasino{0.88f, 0.36f, 0.65f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorJukebox{0.30f, 0.78f, 0.82f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorExpeditions{0.80f, 0.56f, 0.24f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorScholar{0.55f, 0.60f, 0.85f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorGift{0.92f, 0.82f, 0.55f, 0.95f};
+constexpr openbof::ColorRGBA kRoomColorFallback{0.2f, 0.2f, 0.2f, 1.0f};
 
 [[nodiscard]] u32 ParseId(StrView text, u32 fallback) noexcept {
     u32 value = fallback;
@@ -47,35 +84,35 @@ void PushQuad(FairyRenderBatch& out, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, openbof
     out.indices.push_back(base + 2u);
     out.indices.push_back(base + 0u);
     out.indices.push_back(base + 2u);
-    out.indices.push_back(base + 3u);
+    out.indices.push_back(base + kQuadLastVertexOffset);
 }
 
 [[nodiscard]] openbof::ColorRGBA RoomColor(RoomKind kind) noexcept {
     switch (kind) {
     case RoomKind::Empty:
-        return {0.18f, 0.24f, 0.16f, 0.85f};
+        return kRoomColorEmpty;
     case RoomKind::Inn:
-        return {0.25f, 0.55f, 0.82f, 0.95f};
+        return kRoomColorInn;
     case RoomKind::WeaponShop:
-        return {0.72f, 0.30f, 0.25f, 0.95f};
+        return kRoomColorWeapon;
     case RoomKind::ItemShop:
-        return {0.32f, 0.72f, 0.45f, 0.95f};
+        return kRoomColorItem;
     case RoomKind::AntiqueShop:
-        return {0.65f, 0.48f, 0.80f, 0.95f};
+        return kRoomColorAntique;
     case RoomKind::CopyShop:
-        return {0.82f, 0.72f, 0.28f, 0.95f};
+        return kRoomColorCopy;
     case RoomKind::Casino:
-        return {0.88f, 0.36f, 0.65f, 0.95f};
+        return kRoomColorCasino;
     case RoomKind::Jukebox:
-        return {0.30f, 0.78f, 0.82f, 0.95f};
+        return kRoomColorJukebox;
     case RoomKind::Expeditions:
-        return {0.80f, 0.56f, 0.24f, 0.95f};
+        return kRoomColorExpeditions;
     case RoomKind::Scholar:
-        return {0.55f, 0.60f, 0.85f, 0.95f};
+        return kRoomColorScholar;
     case RoomKind::FortuneGift:
-        return {0.92f, 0.82f, 0.55f, 0.95f};
+        return kRoomColorGift;
     }
-    return {0.2f, 0.2f, 0.2f, 1.0f};
+    return kRoomColorFallback;
 }
 
 } // namespace
@@ -101,8 +138,8 @@ void FairyVillage::InitZones() {
 
 void FairyVillage::Reset(u64 seed) {
     m_rng.Reseed(seed);
-    m_food_stock = 10u;
-    m_uncleared_lots = 20u;
+    m_food_stock = kInitialFoodStock;
+    m_uncleared_lots = kInitialUnclearedLots;
     m_build_progress = 0u;
     m_culture = 1u;
     m_total_battles = 0u;
@@ -113,8 +150,8 @@ void FairyVillage::Reset(u64 seed) {
     for (auto& f : m_roster) {
         f.job = FairyJob::Idle;
         f.assigned_room = 0u;
-        f.mood = 0.75f;
-        f.hunger = 0.25f;
+        f.mood = kDefaultFairyMood;
+        f.hunger = kDefaultFairyHunger;
         f.energy = 1.0f;
     }
     InitZones();
@@ -154,8 +191,8 @@ void FairyVillage::LoadFairies(const sim::PrototypeDb& catalog) {
             .strength = static_cast<u8>(NumberOr(*rec, "strength", 1u)),
             .business = static_cast<u8>(NumberOr(*rec, "business", 1u)),
             .intelligence = static_cast<u8>(NumberOr(*rec, "intelligence", 1u)),
-            .mood = 0.75f,
-            .hunger = 0.25f,
+            .mood = kDefaultFairyMood,
+            .hunger = kDefaultFairyHunger,
             .energy = 1.0f,
             .job = FairyJob::Idle,
             .assigned_room = 0u,
@@ -163,7 +200,7 @@ void FairyVillage::LoadFairies(const sim::PrototypeDb& catalog) {
         });
         m_next_fairy_id = std::max(m_next_fairy_id, fid + 1u);
     }
-    std::sort(m_roster.begin(), m_roster.end(), [](const FairyMember& a, const FairyMember& b) { return a.id < b.id; });
+    std::ranges::sort(m_roster, [](const FairyMember& a, const FairyMember& b) { return a.id < b.id; });
 }
 
 void FairyVillage::LoadExpeditions(const sim::PrototypeDb& catalog) {
@@ -184,8 +221,8 @@ void FairyVillage::LoadExpeditions(const sim::PrototypeDb& catalog) {
         }
         m_expedition_tables.push_back(std::move(tbl));
     }
-    std::sort(m_expedition_tables.begin(), m_expedition_tables.end(),
-              [](const ExpeditionTable& a, const ExpeditionTable& b) { return a.tier < b.tier; });
+    std::ranges::sort(m_expedition_tables,
+                      [](const ExpeditionTable& a, const ExpeditionTable& b) { return a.tier < b.tier; });
 }
 
 void FairyVillage::LoadGifts(const sim::PrototypeDb& catalog) {
@@ -204,7 +241,7 @@ void FairyVillage::LoadGifts(const sim::PrototypeDb& catalog) {
             .claimed = false,
         });
     }
-    std::sort(m_gifts.begin(), m_gifts.end(), [](const VillageGift& a, const VillageGift& b) { return a.id < b.id; });
+    std::ranges::sort(m_gifts, [](const VillageGift& a, const VillageGift& b) { return a.id < b.id; });
 }
 
 void FairyVillage::LoadNumbersPrizes(const sim::PrototypeDb& catalog) {
@@ -242,12 +279,12 @@ u32 FairyVillage::GrowPopulation(u32 count, StrView name_prefix) {
         FairyMember member{
             .id = id,
             .name = std::move(name),
-            .hunting = static_cast<u8>(1u + m_rng.Range(0u, 4u)),
-            .strength = static_cast<u8>(1u + m_rng.Range(0u, 4u)),
-            .business = static_cast<u8>(1u + m_rng.Range(0u, 4u)),
-            .intelligence = static_cast<u8>(1u + m_rng.Range(0u, 4u)),
-            .mood = 0.8f,
-            .hunger = 0.2f,
+            .hunting = static_cast<u8>(1u + m_rng.Range(0u, kFairyStatMaxBonus)),
+            .strength = static_cast<u8>(1u + m_rng.Range(0u, kFairyStatMaxBonus)),
+            .business = static_cast<u8>(1u + m_rng.Range(0u, kFairyStatMaxBonus)),
+            .intelligence = static_cast<u8>(1u + m_rng.Range(0u, kFairyStatMaxBonus)),
+            .mood = kRecruitDefaultMood,
+            .hunger = kRecruitDefaultHunger,
             .energy = 1.0f,
             .job = FairyJob::Idle,
             .assigned_room = 0u,
@@ -304,15 +341,15 @@ void FairyVillage::StepWorkPower(u32 ticks, const sim::RulePipelineRegistry* rul
     for (auto& f : m_roster) {
         if (f.job == FairyJob::Hunt) {
             hunt_power += f.hunting;
-            f.energy = std::max(0.1f, f.energy - 0.02f * static_cast<f32>(ticks));
+            f.energy = std::max(kMinFairyEnergy, f.energy - kHuntEnergyDrain * static_cast<f32>(ticks));
         } else if (f.job == FairyJob::Clear) {
             clear_power += f.strength;
-            f.energy = std::max(0.1f, f.energy - 0.03f * static_cast<f32>(ticks));
+            f.energy = std::max(kMinFairyEnergy, f.energy - kWorkEnergyDrain * static_cast<f32>(ticks));
         } else if (f.job == FairyJob::Build) {
             build_power += f.strength + f.intelligence / 2u;
-            f.energy = std::max(0.1f, f.energy - 0.03f * static_cast<f32>(ticks));
+            f.energy = std::max(kMinFairyEnergy, f.energy - kWorkEnergyDrain * static_cast<f32>(ticks));
         } else {
-            f.energy = std::min(1.0f, f.energy + 0.04f * static_cast<f32>(ticks));
+            f.energy = std::min(1.0f, f.energy + kIdleEnergyRecover * static_cast<f32>(ticks));
         }
     }
     const u32 food_gain = static_cast<u32>(
@@ -345,13 +382,13 @@ void FairyVillage::StepExpeditions(u32 ticks, AudioCueRing* cues) {
         if (exp.ticks_remaining > 0u) continue;
         exp.completed = true;
         const FairyMember* fairy = FindFairy(exp.fairy_id);
-        const u32 bonus = fairy != nullptr ? (fairy->hunting + fairy->intelligence) * 4u : 0u;
+        const u32 bonus = fairy != nullptr ? (fairy->hunting + fairy->intelligence) * kExpeditionStatWeight : 0u;
         const u32 threshold = ExpeditionThreshold(exp.tier);
-        const i32 pct = static_cast<i32>(std::min<u32>(95u, threshold + bonus));
+        const i32 pct = static_cast<i32>(std::min<u32>(kExpeditionMaxSuccessPct, threshold + bonus));
         exp.succeeded = m_rng.RollPercent(pct, true);
         if (exp.succeeded) {
             if (const ExpeditionTable* tbl = FindExpeditionTable(exp.tier); tbl != nullptr && !tbl->loot.empty()) {
-                const usize pick = static_cast<usize>(m_rng.Range(0u, tbl->loot.size() - 1u));
+                const auto pick = static_cast<usize>(m_rng.Range(0u, tbl->loot.size() - 1u));
                 exp.reward = tbl->loot[pick];
             }
             EmitAudioCue(nullptr, cues, AudioCueKind::BattleVictory, exp.reward.item_id);
@@ -376,24 +413,29 @@ bool FairyVillage::RestAtInn(u32 room_index, i64* out_fee) {
         f.mood = 1.0f;
         f.hunger = 0.0f;
     }
-    if (out_fee != nullptr) *out_fee = static_cast<i64>(kDefaultInnBaseFee + room->level * 10u);
+    if (out_fee != nullptr) {
+        *out_fee =
+            static_cast<i64>(kDefaultInnBaseFee) + static_cast<i64>(room->level) * static_cast<i64>(kInnFeePerLevel);
+    }
     return true;
 }
 
 std::vector<RewardItem> FairyVillage::WeaponShopStock(u32 room_index) const {
     const VillageRoom* room = FindRoom(room_index);
     if (room == nullptr || room->kind != RoomKind::WeaponShop || !room->built) return {};
-    const u32 count = 2u + std::min<u32>(m_culture, 6u);
+    const u32 count = 2u + std::min<u32>(m_culture, kShopMaxCultureBonus);
     std::vector<RewardItem> stock;
-    for (u32 i = 0u; i < count; ++i) stock.push_back(RewardItem{.item_id = 100u + i, .category = 1u});
+    stock.reserve(count);
+    for (u32 i = 0u; i < count; ++i) stock.push_back(RewardItem{.item_id = kWeaponItemBaseId + i, .category = 1u});
     return stock;
 }
 
 std::vector<RewardItem> FairyVillage::ItemShopStock(u32 room_index) const {
     const VillageRoom* room = FindRoom(room_index);
     if (room == nullptr || room->kind != RoomKind::ItemShop || !room->built) return {};
-    const u32 count = 2u + std::min<u32>(m_culture, 6u);
+    const u32 count = 2u + std::min<u32>(m_culture, kShopMaxCultureBonus);
     std::vector<RewardItem> stock;
+    stock.reserve(count);
     for (u32 i = 0u; i < count; ++i) stock.push_back(RewardItem{.item_id = 1u + i, .category = 0u});
     return stock;
 }
@@ -401,16 +443,19 @@ std::vector<RewardItem> FairyVillage::ItemShopStock(u32 room_index) const {
 std::vector<RewardItem> FairyVillage::AntiqueShopStock(u32 room_index) const {
     const VillageRoom* room = FindRoom(room_index);
     if (room == nullptr || room->kind != RoomKind::AntiqueShop || !room->built) return {};
-    const u32 count = 1u + std::min<u32>(m_culture / 2u, 5u);
+    const u32 count = 1u + std::min<u32>(m_culture / 2u, kAntiqueMaxCultureBonus);
     std::vector<RewardItem> stock;
-    for (u32 i = 0u; i < count; ++i) stock.push_back(RewardItem{.item_id = 200u + i, .category = 3u});
+    stock.reserve(count);
+    for (u32 i = 0u; i < count; ++i) {
+        stock.push_back(RewardItem{.item_id = kAntiqueItemBaseId + i, .category = kAntiqueCategory});
+    }
     return stock;
 }
 
 bool FairyVillage::SubmitCopyOrder(u32 room_index, u32 item_id, u32 item_price, u32 duration_ticks) {
     const VillageRoom* room = FindRoom(room_index);
     if (room == nullptr || room->kind != RoomKind::CopyShop || !room->built) return false;
-    const u32 copies = item_price < 500u ? 2u : 1u;
+    const u32 copies = item_price < kCopyDoublePriceThreshold ? 2u : 1u;
     m_copy_orders.push_back(CopyOrder{
         .room_index = room_index,
         .item_id = item_id,
@@ -509,10 +554,13 @@ void FairyVillage::BuildRender(FairyRenderBatch& out) const {
     out.Clear();
     for (const auto& room : m_rooms) {
         const u32 index_start = static_cast<u32>(out.indices.size());
-        const f32 col_x = static_cast<f32>(room.index % 4u) * 3.0f;
-        const f32 row_z = static_cast<f32>(room.index / 4u) * 3.0f;
-        PushQuad(out, {col_x, 0.0f, row_z}, {col_x + 2.4f, 0.0f, row_z}, {col_x + 2.4f, 0.0f, row_z + 2.4f},
-                 {col_x, 0.0f, row_z + 2.4f}, RoomColor(room.kind));
+        const u32 grid_col = room.index % kRoomGridCols;
+        const u32 grid_row = room.index / kRoomGridCols;
+        const f32 col_x = static_cast<f32>(grid_col) * kRoomCellStep;
+        const f32 row_z = static_cast<f32>(grid_row) * kRoomCellStep;
+        PushQuad(out, {col_x, 0.0f, row_z}, {col_x + kRoomQuadSize, 0.0f, row_z},
+                 {col_x + kRoomQuadSize, 0.0f, row_z + kRoomQuadSize}, {col_x, 0.0f, row_z + kRoomQuadSize},
+                 RoomColor(room.kind));
         out.meshes.push_back(openbof::MeshDraw{
             out.vertices.data(),
             out.vertices.size(),
@@ -528,18 +576,21 @@ void FairyVillage::BuildRender(FairyRenderBatch& out) const {
             false,
         });
     }
-    const usize sprite_cap = std::min<usize>(m_roster.size(), 64u);
+    const usize sprite_cap = std::min<usize>(m_roster.size(), kMaxFairySprites);
     for (usize i = 0u; i < sprite_cap; ++i) {
         const auto& f = m_roster[i];
-        const f32 rx = static_cast<f32>(f.assigned_room % 4u) * 3.0f + 0.5f + static_cast<f32>(i % 4u) * 0.4f;
-        const f32 rz = static_cast<f32>(f.assigned_room / 4u) * 3.0f + 1.2f;
+        const u32 room_col = f.assigned_room % kRoomGridCols;
+        const u32 room_row = f.assigned_room / kRoomGridCols;
+        const f32 rx = static_cast<f32>(room_col) * kRoomCellStep + 0.5f +
+                       static_cast<f32>(i % kRoomGridCols) * kFairySpriteSpread;
+        const f32 rz = static_cast<f32>(room_row) * kRoomCellStep + kFairySpriteOffsetZ;
         out.sprites.push_back(openbof::SpriteDraw{
             {rx, 0.5f, rz},
-            {0.6f, 0.8f},
+            kFairySpriteSize,
             {0.5f, 1.0f},
             {0.0f, 0.0f},
             {1.0f, 1.0f},
-            {0.95f, 0.90f, 0.65f, 1.0f},
+            kFairySpriteTint,
             kFairyTextureId,
             0u,
             2u,
@@ -599,7 +650,7 @@ const ExpeditionTable* FairyVillage::FindExpeditionTable(ExpeditionTier tier) co
     return nullptr;
 }
 
-u32 FairyVillage::ExpeditionThreshold(ExpeditionTier tier) const noexcept {
+u32 FairyVillage::ExpeditionThreshold(ExpeditionTier tier) noexcept {
     switch (tier) {
     case ExpeditionTier::Daytrip:
         return kDaytripSuccessThreshold;

@@ -6,16 +6,35 @@ namespace {
 constexpr i32 kDefaultNightPowerGain = 6;
 constexpr i32 kDefaultNightDefenseGain = 5;
 constexpr i32 kDefaultNightHpGain = 10;
+constexpr i32 kEquippedTrainingBonus = 3;
+constexpr u32 kMsgNeedFlameChrysm = 8u;
+constexpr u32 kMsgLighthouseUnpowered = 26u;
+constexpr u32 kMsgBeaconNotLit = 27u;
+constexpr f32 kBeydTrainingEntryX = 14.0f;
+constexpr f32 kBeydTrainingEntryY = 60.0f;
+constexpr f32 kRhapalaMapAfterBeydX = 49.0f;
+constexpr f32 kRhapalaMapAfterBeydY = 45.0f;
+constexpr f32 kZubloEntryX = 16.0f;
+constexpr f32 kZubloEntryY = 32.0f;
+constexpr f32 kUrkanMapEntryX = 53.0f;
+constexpr f32 kUrkanMapEntryY = 35.0f;
+constexpr f32 kCheckpointEntryX = 15.5f;
+constexpr f32 kCheckpointEntryY = 43.0f;
+constexpr f32 kCheckpointBridgeX = 47.0f;
+constexpr f32 kCheckpointBridgeY = 83.0f;
+constexpr f32 kRhapalaDockX = 51.0f;
+constexpr f32 kRhapalaDockY = 33.0f;
 
-void HandleBeydTrigger(ChapterState& state, BeydTrainingState& beyd, RhapalaTrigger trigger, ChapterBeat& beat) {
+bool TryHandleBeydTrigger(ChapterState& state, BeydTrainingState& beyd, RhapalaTrigger trigger, ChapterBeat& beat) {
     switch (trigger) {
     case RhapalaTrigger::BeydStartTraining:
         state.SetFlag(kRhapalaFlagBeydActive, &beat);
-        state.ChangeArea(AreaId::BeydTraining, 14.0f, 60.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::BeydTraining, kBeydTrainingEntryX, kBeydTrainingEntryY,
+                         domain::scenario::kAreaEntryLoad, &beat);
         if (beyd.IsProperlyEquipped()) {
             state.SetFlag(kRhapalaFlagBeydGearReady, &beat);
         }
-        break;
+        return true;
     case RhapalaTrigger::BeydTrainNight:
         beyd.TrainNight(kDefaultNightPowerGain, kDefaultNightDefenseGain, kDefaultNightHpGain);
         state.SetFlag(kRhapalaFlagBeydTrained, &beat);
@@ -24,40 +43,41 @@ void HandleBeydTrigger(ChapterState& state, BeydTrainingState& beyd, RhapalaTrig
                    .aux = static_cast<u32>(beyd.defense),
                    .x = static_cast<f32>(beyd.max_hp),
                    .label = "beyd_training_stats"});
-        break;
+        return true;
     case RhapalaTrigger::BeydSparringFirst:
-        state.StartBattle(EncounterId::BeydTraining1, "beyd_sparring_1", &beat);
-        break;
+        ChapterState::StartBattle(EncounterId::BeydTraining1, "beyd_sparring_1", &beat);
+        return true;
     case RhapalaTrigger::BeydSparringSecond:
-        state.StartBattle(EncounterId::BeydTraining2, "beyd_sparring_2", &beat);
+        ChapterState::StartBattle(EncounterId::BeydTraining2, "beyd_sparring_2", &beat);
         state.SetFlag(kRhapalaFlagBeydCleared, &beat);
         state.GrantZenny(kBeydTrainingRewardZenny, &beat);
-        state.ChangeArea(AreaId::RhapalaWorldMap, 49.0f, 45.0f, domain::scenario::kFacingDownRight, &beat);
-        break;
+        state.ChangeArea(AreaId::RhapalaWorldMap, kRhapalaMapAfterBeydX, kRhapalaMapAfterBeydY,
+                         domain::scenario::kFacingDownRight, &beat);
+        return true;
     case RhapalaTrigger::BeydZigDuel:
         state.SetFlag(kRhapalaFlagZigActive, &beat);
-        state.StartBattle(EncounterId::BeydZigDuel, "beyd_zig_duel", &beat);
+        ChapterState::StartBattle(EncounterId::BeydZigDuel, "beyd_zig_duel", &beat);
         state.SetFlag(kRhapalaFlagZigWon, &beat);
         state.SetFlag(kRhapalaFlagZigDone, &beat);
-        break;
+        return true;
     default:
-        break;
+        return false;
     }
 }
 
-void HandleLighthouseTrigger(ChapterState& state, LighthousePuzzle& lighthouse, RhapalaTrigger trigger,
-                             ChapterBeat& beat) {
+bool TryHandleLighthouseTrigger(ChapterState& state, LighthousePuzzle& lighthouse, RhapalaTrigger trigger,
+                                ChapterBeat& beat) {
     switch (trigger) {
     case RhapalaTrigger::LighthousePickupChrysm:
         lighthouse.has_flame_chrysm = true;
         state.GrantItem(VitalItemId::FlameChrysm, &beat);
         state.SetFlag(kRhapalaFlagFlamePicked, &beat);
-        break;
+        return true;
     case RhapalaTrigger::LighthouseInsertChrysm:
         if (!lighthouse.has_flame_chrysm) {
-            state.StartDialogue(8u, "need_flame_chrysm", &beat);
+            state.StartDialogue(kMsgNeedFlameChrysm, "need_flame_chrysm", &beat);
             beat.blocks_step = true;
-            return;
+            return true;
         }
         lighthouse.has_flame_chrysm = false;
         lighthouse.generator_powered = true;
@@ -66,64 +86,66 @@ void HandleLighthouseTrigger(ChapterState& state, LighthousePuzzle& lighthouse, 
         state.SetFlag(kRhapalaFlagGeneratorPowered, &beat);
         state.SetFlag(kRhapalaFlagBeaconReady, &beat);
         state.SetEventFlag(kRhapalaEventGeneratorFuel, &beat);
-        break;
+        return true;
     case RhapalaTrigger::LighthouseLightBeacon:
         if (!lighthouse.generator_powered) {
-            state.StartDialogue(26u, "lighthouse_unpowered", &beat);
+            state.StartDialogue(kMsgLighthouseUnpowered, "lighthouse_unpowered", &beat);
             beat.blocks_step = true;
-            return;
+            return true;
         }
         lighthouse.beacon_left_lit = true;
         lighthouse.beacon_right_lit = true;
         state.SetEventFlag(kRhapalaEventBeaconLeft, &beat);
         state.SetEventFlag(kRhapalaEventBeaconRight, &beat);
         state.SetEventFlag(kRhapalaEventBeaconLit, &beat);
-        break;
+        return true;
     case RhapalaTrigger::LighthouseGazerBoss:
         if (!lighthouse.BeaconReady()) {
-            state.StartDialogue(27u, "beacon_not_lit", &beat);
+            state.StartDialogue(kMsgBeaconNotLit, "beacon_not_lit", &beat);
             beat.blocks_step = true;
-            return;
+            return true;
         }
         state.SetFlag(kRhapalaFlagLighthouseFloor1, &beat);
         state.SetFlag(kRhapalaFlagLighthouseFloor2, &beat);
-        state.StartBattle(EncounterId::Gazer, "lighthouse_gazer", &beat);
+        ChapterState::StartBattle(EncounterId::Gazer, "lighthouse_gazer", &beat);
         state.SetFlag(kRhapalaFlagGazerCleared, &beat);
         state.UnlockGene(GeneId::Radiance, &beat);
-        break;
+        return true;
     default:
-        break;
+        return false;
     }
 }
 
-void HandleZubloTrigger(ChapterState& state, ZubloLavaState& zublo, RhapalaTrigger trigger, ChapterBeat& beat) {
+bool TryHandleZubloTrigger(ChapterState& state, ZubloLavaState& zublo, RhapalaTrigger trigger, ChapterBeat& beat) {
     switch (trigger) {
     case RhapalaTrigger::ZubloEnter:
-        state.ChangeArea(AreaId::MountZubloEntrance, 16.0f, 32.0f, domain::scenario::kAreaEntryLoad, &beat);
-        break;
+        state.ChangeArea(AreaId::MountZubloEntrance, kZubloEntryX, kZubloEntryY, domain::scenario::kAreaEntryLoad,
+                         &beat);
+        return true;
     case RhapalaTrigger::ZubloStepLava: {
         const i32 damage = zublo.StepTile(true);
         beat.Emit({.kind = ChapterActionKind::ApplyStats,
                    .id = static_cast<u32>(damage),
                    .aux = zublo.lava_steps,
                    .label = "zublo_lava_damage"});
-        break;
+        return true;
     }
     case RhapalaTrigger::ZubloVulcanBoss:
-        state.StartBattle(EncounterId::Gisshan, "vulcan_gisshan", &beat);
+        ChapterState::StartBattle(EncounterId::Gisshan, "vulcan_gisshan", &beat);
         state.SetFlag(kZubloFlagVulcanCleared, &beat);
-        state.ChangeArea(AreaId::UrkanTapaWorldMap, 53.0f, 35.0f, domain::scenario::kFacingRight, &beat);
+        state.ChangeArea(AreaId::UrkanTapaWorldMap, kUrkanMapEntryX, kUrkanMapEntryY, domain::scenario::kFacingRight,
+                         &beat);
         beat.chapter_complete = true;
-        break;
+        return true;
     default:
-        break;
+        return false;
     }
 }
 
 } // namespace
 
 void BeydTrainingState::TrainNight(i32 power_gain, i32 defense_gain, i32 hp_gain) noexcept {
-    const i32 gear_bonus = IsProperlyEquipped() ? 3 : 0;
+    const i32 gear_bonus = IsProperlyEquipped() ? kEquippedTrainingBonus : 0;
     power += power_gain + gear_bonus;
     defense += defense_gain + gear_bonus;
     max_hp += hp_gain;
@@ -165,37 +187,28 @@ ChapterBeat TriggerRhapala(ChapterState& state, RhapalaProgress& progress, Rhapa
     state.chapter = ChapterId::Rhapala;
     ChapterBeat beat{.chapter = ChapterId::Rhapala, .scene = state.scene, .sub_step = state.sub_step};
 
+    if (TryHandleBeydTrigger(state, progress.beyd, trigger, beat) ||
+        TryHandleLighthouseTrigger(state, progress.lighthouse, trigger, beat) ||
+        TryHandleZubloTrigger(state, progress.zublo, trigger, beat)) {
+        beat.handled = true;
+        return beat;
+    }
+
     switch (trigger) {
     case RhapalaTrigger::SinkarGuildCheckpoint:
-        state.ChangeArea(AreaId::RhapalaCheckpoint, 15.5f, 43.0f, domain::scenario::kAreaEntryLoad, &beat);
-        state.ChangeArea(AreaId::CheckpointBridge, 47.0f, 83.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::RhapalaCheckpoint, kCheckpointEntryX, kCheckpointEntryY,
+                         domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::CheckpointBridge, kCheckpointBridgeX, kCheckpointBridgeY,
+                         domain::scenario::kAreaEntryLoad, &beat);
         state.SetFlag(kRhapalaFlagCheckpointCleared, &beat);
         break;
     case RhapalaTrigger::DockArrival:
         state.SetFlag(kRhapalaFlagDockReached, &beat);
         state.SetFlag(kRhapalaFlagDockResolved, &beat);
         state.SetFlag(kRhapalaFlagShisuUnlocked, &beat);
-        state.ChangeArea(AreaId::RhapalaDock, 51.0f, 33.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::RhapalaDock, kRhapalaDockX, kRhapalaDockY, domain::scenario::kAreaEntryLoad, &beat);
         break;
-    case RhapalaTrigger::BeydStartTraining:
-    case RhapalaTrigger::BeydTrainNight:
-    case RhapalaTrigger::BeydSparringFirst:
-    case RhapalaTrigger::BeydSparringSecond:
-    case RhapalaTrigger::BeydZigDuel:
-        HandleBeydTrigger(state, progress.beyd, trigger, beat);
-        break;
-    case RhapalaTrigger::LighthousePickupChrysm:
-    case RhapalaTrigger::LighthouseInsertChrysm:
-    case RhapalaTrigger::LighthouseLightBeacon:
-    case RhapalaTrigger::LighthouseGazerBoss:
-        HandleLighthouseTrigger(state, progress.lighthouse, trigger, beat);
-        break;
-    case RhapalaTrigger::ZubloEnter:
-    case RhapalaTrigger::ZubloStepLava:
-    case RhapalaTrigger::ZubloVulcanBoss:
-        HandleZubloTrigger(state, progress.zublo, trigger, beat);
-        break;
-    case RhapalaTrigger::None:
+    default:
         return beat;
     }
 

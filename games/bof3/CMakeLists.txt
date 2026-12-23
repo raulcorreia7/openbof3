@@ -107,7 +107,12 @@ add_library(bof3_slice STATIC
 	src/ui/enhanced_overlay.cpp
 	src/scripting/formula_bridge.cpp
 	src/scripting/luau_runtime.cpp
+	src/scripting/luau_events.cpp
+	src/scripting/luau_prototypes.cpp
+	src/scripting/luau_custom_areas.cpp
+	src/scripting/luau_game_api.cpp
 	src/world/area_cache.cpp
+	src/world/cooked_content.cpp
 	src/world/world_lifecycle.cpp
 	src/world/world_step.cpp
 	src/world/world_render.cpp
@@ -137,6 +142,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/battle/battle_contracts.hpp
 		include/bof3/components.hpp
 		include/bof3/content.hpp
+		include/bof3/cooked_content.hpp
 		include/bof3/events.hpp
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
@@ -248,6 +254,7 @@ if(BUILD_TESTING)
 		tests/story_early_adult_test.cpp
 		tests/story_late_adult_test.cpp
 		tests/scripting_extensibility_test.cpp
+		tests/cooked_content_test.cpp
 	)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables scenario_primitives

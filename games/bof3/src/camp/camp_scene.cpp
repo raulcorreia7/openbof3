@@ -7,16 +7,100 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <numbers>
 
 namespace bof3 {
 namespace {
 
-constexpr f32 kPi = 3.1415926535f;
+constexpr f32 kPi = std::numbers::pi_v<f32>;
 constexpr f32 kCampfireRadius = 2.0f;
 constexpr f32 kTentWallHeight = 3.4f;
 constexpr f32 kTentRoofPeakY = 4.6f;
 constexpr usize kRingSegments = 8u;
 constexpr f32 kFireRingRadius = 0.55f;
+constexpr u32 kQuadLastVertexOffset = 3u;
+constexpr f32 kLeaderWallMarginX = 0.6f;
+constexpr f32 kLeaderWallMarginBackZ = 0.8f;
+constexpr f32 kLeaderWallMarginFrontZ = 0.3f;
+constexpr f32 kUtilityStationRadius = 1.25f;
+constexpr f32 kCompanionStationRadius = 1.15f;
+constexpr Vec3 kBedPos{-2.9f, 0.0f, -1.6f};
+constexpr Vec3 kSkillDeskPos{2.8f, 0.0f, -1.5f};
+constexpr Vec3 kDiaryPedestalPos{0.0f, 0.0f, -2.8f};
+constexpr Vec3 kExitDoorPos{0.0f, 0.0f, 3.35f};
+constexpr u32 kExitDoorSlotIndex = 3u;
+constexpr f32 kCompanionArcStart = -kPi * 0.85f;
+constexpr f32 kCompanionArcSpan = kPi * 1.7f;
+constexpr f32 kCompanionDepthScale = 0.7f;
+constexpr f32 kCompanionOffsetZ = -0.3f;
+constexpr i32 kFatigueExhaustedThreshold = 8;
+constexpr i32 kFatigueTiredThreshold = 5;
+constexpr u32 kEarlyCampDayLimit = 7u;
+constexpr f32 kNoNearestDistance = 1.0e9f;
+constexpr f32 kFirePhaseSpeed = 4.5f;
+constexpr f32 kMoveEpsilonSq = 0.0001f;
+
+constexpr openbof::ColorRGBA kRugColor{0.34f, 0.23f, 0.14f, 1.0f};
+constexpr openbof::ColorRGBA kBackWallColor{0.58f, 0.48f, 0.34f, 1.0f};
+constexpr openbof::ColorRGBA kSideWallColor{0.48f, 0.39f, 0.27f, 1.0f};
+constexpr openbof::ColorRGBA kRoofColor{0.66f, 0.56f, 0.40f, 1.0f};
+constexpr f32 kFirePulseBase = 0.85f;
+constexpr f32 kFirePulseAmp = 0.15f;
+constexpr f32 kFireEmberPeakY = 0.12f;
+constexpr f32 kFireEmberEdgeY = 0.02f;
+constexpr f32 kFireEmberGreenScale = 0.52f;
+constexpr f32 kFireEmberBlue = 0.14f;
+
+constexpr openbof::Float3 kTentSpritePos{0.0f, 1.4f, -3.5f};
+constexpr openbof::Float2 kTentSpriteSize{2.6f, 2.2f};
+constexpr f32 kFlickerBase = 0.90f;
+constexpr f32 kFlickerAmp = 0.10f;
+constexpr f32 kFlickerFreqScale = 1.3f;
+constexpr openbof::ColorRGBA kEnvAmbient{0.08f, 0.05f, 0.03f, 1.0f};
+constexpr openbof::Float3 kEnvSunDir{0.0f, -0.8f, 0.6f};
+constexpr f32 kEnvKeyRed = 0.62f;
+constexpr f32 kEnvKeyGreen = 0.48f;
+constexpr f32 kEnvKeyBlue = 0.34f;
+constexpr f32 kEnvFillGreen = 0.72f;
+constexpr f32 kEnvFillBlue = 0.42f;
+constexpr f32 kEnvExposure = 0.92f;
+constexpr openbof::Float3 kCameraTarget{0.0f, 0.8f, 0.0f};
+constexpr openbof::Float3 kCameraEuler{-0.48f, 0.0f, 0.0f};
+constexpr f32 kCameraDistance = 9.2f;
+constexpr f32 kCameraFovOrOrtho = 1.6f;
+constexpr f32 kCameraNear = 0.1f;
+constexpr f32 kCameraFar = 120.0f;
+constexpr openbof::Float2 kLeaderSpriteSize{0.95f, 1.55f};
+constexpr openbof::Float2 kCompanionSpriteSize{0.9f, 1.5f};
+constexpr openbof::ColorRGBA kCompanionTint{0.95f, 0.94f, 0.92f, 1.0f};
+constexpr u32 kCharacterLayer = 3u;
+constexpr ChromeRect kHintWindowRect{88.0f, 12.0f, 144.0f, 20.0f};
+constexpr u32 kHintWindowLayer = 24u;
+constexpr f32 kHintTextX = 98.0f;
+constexpr f32 kHintTextY = 17.0f;
+constexpr f32 kHudFontSize = 9.0f;
+constexpr u32 kHintTextLayer = 26u;
+constexpr ChromeRect kDialogueWindowRect{18.0f, 182.0f, 284.0f, 44.0f};
+constexpr u32 kDialogueWindowLayer = 28u;
+constexpr f32 kDialogueTextX = 28.0f;
+constexpr f32 kDialogueTextY = 196.0f;
+constexpr u32 kDialogueTextLayer = 30u;
+
+[[nodiscard]] cstr StationHintLabel(CampStationKind kind) noexcept {
+    switch (kind) {
+    case CampStationKind::Bed:
+        return "[Confirm] Rest";
+    case CampStationKind::SkillDesk:
+        return "[Confirm] Skill Ink";
+    case CampStationKind::DiaryPedestal:
+        return "[Confirm] Diary Save/Load";
+    case CampStationKind::ExitDoor:
+        return "[Confirm] Leave Camp";
+    case CampStationKind::Companion:
+        return "[Confirm] Talk";
+    }
+    return "Camp";
+}
 
 void AddQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices, openbof::Float3 p0, openbof::Float3 p1,
              openbof::Float3 p2, openbof::Float3 p3, openbof::ColorRGBA col, openbof::Float3 normal) {
@@ -30,7 +114,7 @@ void AddQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices,
     indices.push_back(base + 2u);
     indices.push_back(base + 0u);
     indices.push_back(base + 2u);
-    indices.push_back(base + 3u);
+    indices.push_back(base + kQuadLastVertexOffset);
 }
 
 void AddTri(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices, openbof::Float3 p0, openbof::Float3 p1,
@@ -47,7 +131,7 @@ void AddTri(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices, 
 [[nodiscard]] Str CompanionName(const entt::registry& reg, entt::entity e) {
     if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
         const usize len = std::min<usize>(CharacterIdentity::kNameCapacity, strnlen(id->name.data(), id->name.size()));
-        if (len > 0u) return Str(id->name.data(), len);
+        if (len > 0u) return {id->name.data(), len};
     }
     return "Ally";
 }
@@ -65,7 +149,7 @@ void CampScene::Enter(u32 area_index, const entt::registry& reg, const systems::
     (void)reg;
     m_active = true;
     m_source_area = area_index;
-    m_leader_pos = {0.0f, 0.0f, 2.2f};
+    m_leader_pos = kDefaultCampLeaderPos;
     m_dialogue.clear();
     ++m_camera_epoch;
     RebuildStations(roster);
@@ -75,18 +159,20 @@ void CampScene::Enter(u32 area_index, const entt::registry& reg, const systems::
 }
 
 void CampScene::SetLeaderPosition(Vec3 pos) noexcept {
-    m_leader_pos.x = std::clamp(pos.x, -kTentHalfWidth + 0.6f, kTentHalfWidth - 0.6f);
+    m_leader_pos.x = std::clamp(pos.x, -kTentHalfWidth + kLeaderWallMarginX, kTentHalfWidth - kLeaderWallMarginX);
     m_leader_pos.y = 0.0f;
-    m_leader_pos.z = std::clamp(pos.z, -kTentHalfDepth + 0.8f, kTentHalfDepth - 0.3f);
+    m_leader_pos.z =
+        std::clamp(pos.z, -kTentHalfDepth + kLeaderWallMarginBackZ, kTentHalfDepth - kLeaderWallMarginFrontZ);
 }
 
 void CampScene::RebuildStations(const systems::PartyRoster& roster) {
     m_stations.clear();
     // Interactive utility stations inside the tent.
-    m_stations.push_back({CampStationKind::Bed, {-2.9f, 0.0f, -1.6f}, 1.25f, entt::null, 0u});
-    m_stations.push_back({CampStationKind::SkillDesk, {2.8f, 0.0f, -1.5f}, 1.25f, entt::null, 1u});
-    m_stations.push_back({CampStationKind::DiaryPedestal, {0.0f, 0.0f, -2.8f}, 1.25f, entt::null, 2u});
-    m_stations.push_back({CampStationKind::ExitDoor, {0.0f, 0.0f, 3.35f}, 1.25f, entt::null, 3u});
+    m_stations.push_back({CampStationKind::Bed, kBedPos, kUtilityStationRadius, entt::null, 0u});
+    m_stations.push_back({CampStationKind::SkillDesk, kSkillDeskPos, kUtilityStationRadius, entt::null, 1u});
+    m_stations.push_back({CampStationKind::DiaryPedestal, kDiaryPedestalPos, kUtilityStationRadius, entt::null, 2u});
+    m_stations.push_back(
+        {CampStationKind::ExitDoor, kExitDoorPos, kUtilityStationRadius, entt::null, kExitDoorSlotIndex});
 
     // Place companions standing around the campfire circle.
     std::vector<entt::entity> companions;
@@ -98,9 +184,12 @@ void CampScene::RebuildStations(const systems::PartyRoster& roster) {
     }
     const usize count = companions.size();
     for (usize i = 0u; i < count; ++i) {
-        const f32 angle = -kPi * 0.85f + (static_cast<f32>(i) + 0.5f) * (kPi * 1.7f / static_cast<f32>(count));
-        const Vec3 pos{std::sin(angle) * kCampfireRadius, 0.0f, std::cos(angle) * kCampfireRadius * 0.7f - 0.3f};
-        m_stations.push_back({CampStationKind::Companion, pos, 1.15f, companions[i], static_cast<u32>(i)});
+        const f32 angle =
+            kCompanionArcStart + (static_cast<f32>(i) + 0.5f) * (kCompanionArcSpan / static_cast<f32>(count));
+        const Vec3 pos{std::sin(angle) * kCampfireRadius, 0.0f,
+                       std::cos(angle) * kCampfireRadius * kCompanionDepthScale + kCompanionOffsetZ};
+        m_stations.push_back(
+            {CampStationKind::Companion, pos, kCompanionStationRadius, companions[i], static_cast<u32>(i)});
     }
 }
 
@@ -110,10 +199,10 @@ Str CampScene::CompanionLine(const entt::registry& reg, entt::entity companion, 
     if (const auto* cond = reg.try_get<systems::PartyCondition>(companion)) {
         fatigue = cond->fatigue;
     }
-    if (fatigue >= 8) {
+    if (fatigue >= kFatigueExhaustedThreshold) {
         return std::format("{}: I can barely keep my eyes open. Let's rest.", name);
     }
-    if (fatigue >= 5 && camp_day < 7u) {
+    if (fatigue >= kFatigueTiredThreshold && camp_day < kEarlyCampDayLimit) {
         return std::format("{}: Tough march today. Warm fire helps.", name);
     }
     if (chapter >= 2u) {
@@ -124,7 +213,7 @@ Str CampScene::CompanionLine(const entt::registry& reg, entt::entity companion, 
 
 const CampStation* CampScene::NearestStation() const noexcept {
     const CampStation* best = nullptr;
-    f32 best_dist = 1.0e9f;
+    f32 best_dist = kNoNearestDistance;
     for (const auto& s : m_stations) {
         const f32 d = DistanceXZ(m_leader_pos, s.position);
         if (d <= s.radius && d < best_dist) {
@@ -138,10 +227,10 @@ const CampStation* CampScene::NearestStation() const noexcept {
 CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::registry& reg,
                             const systems::PartyRoster& roster, u32 chapter) {
     if (!m_active) return {};
-    m_fire_phase += static_cast<f32>(dt) * 4.5f;
+    m_fire_phase += static_cast<f32>(dt) * kFirePhaseSpeed;
 
     const f32 len_sq = move_x * move_x + move_z * move_z;
-    if (len_sq > 0.0001f) {
+    if (len_sq > kMoveEpsilonSq) {
         const f32 inv = 1.0f / std::sqrt(len_sq);
         const f32 step = kWalkSpeed * static_cast<f32>(dt);
         SetLeaderPosition({m_leader_pos.x + move_x * inv * step, 0.0f, m_leader_pos.z + move_z * inv * step});
@@ -183,27 +272,27 @@ void CampScene::BuildTentGeometry(CampMeshBatch& batch) const {
     const f32 w = kTentHalfWidth;
     const f32 d = kTentHalfDepth;
     // Woven tent floor rug
-    AddQuad(batch.vertices, batch.indices, {-w, 0.0f, -d}, {w, 0.0f, -d}, {w, 0.0f, d}, {-w, 0.0f, d},
-            {0.34f, 0.23f, 0.14f, 1.0f}, {0.0f, 1.0f, 0.0f});
+    AddQuad(batch.vertices, batch.indices, {-w, 0.0f, -d}, {w, 0.0f, -d}, {w, 0.0f, d}, {-w, 0.0f, d}, kRugColor,
+            {0.0f, 1.0f, 0.0f});
     // Back and side pitched canvas walls
     AddQuad(batch.vertices, batch.indices, {-w, 0.0f, -d}, {w, 0.0f, -d}, {w, kTentWallHeight, -d},
-            {-w, kTentWallHeight, -d}, {0.58f, 0.48f, 0.34f, 1.0f}, {0.0f, 0.0f, 1.0f});
+            {-w, kTentWallHeight, -d}, kBackWallColor, {0.0f, 0.0f, 1.0f});
     AddQuad(batch.vertices, batch.indices, {-w, 0.0f, d}, {-w, 0.0f, -d}, {-w, kTentWallHeight, -d},
-            {-w, kTentWallHeight, d}, {0.48f, 0.39f, 0.27f, 1.0f}, {1.0f, 0.0f, 0.0f});
+            {-w, kTentWallHeight, d}, kSideWallColor, {1.0f, 0.0f, 0.0f});
     AddQuad(batch.vertices, batch.indices, {w, 0.0f, -d}, {w, 0.0f, d}, {w, kTentWallHeight, d},
-            {w, kTentWallHeight, -d}, {0.48f, 0.39f, 0.27f, 1.0f}, {-1.0f, 0.0f, 0.0f});
+            {w, kTentWallHeight, -d}, kSideWallColor, {-1.0f, 0.0f, 0.0f});
     // Pitched tent roof ridge
     AddTri(batch.vertices, batch.indices, {-w, kTentWallHeight, -d}, {w, kTentWallHeight, -d},
-           {0.0f, kTentRoofPeakY, 0.0f}, {0.66f, 0.56f, 0.40f, 1.0f}, {0.0f, -1.0f, 0.0f});
+           {0.0f, kTentRoofPeakY, 0.0f}, kRoofColor, {0.0f, -1.0f, 0.0f});
     // Campfire stone ring & glowing embers
-    const f32 pulse = 0.85f + 0.15f * std::sin(m_fire_phase);
+    const f32 pulse = kFirePulseBase + kFirePulseAmp * std::sin(m_fire_phase);
     for (usize i = 0u; i < kRingSegments; ++i) {
         const f32 a0 = (static_cast<f32>(i) / static_cast<f32>(kRingSegments)) * 2.0f * kPi;
         const f32 a1 = (static_cast<f32>(i + 1u) / static_cast<f32>(kRingSegments)) * 2.0f * kPi;
-        AddTri(batch.vertices, batch.indices, {0.0f, 0.12f, 0.0f},
-               {std::cos(a0) * kFireRingRadius, 0.02f, std::sin(a0) * kFireRingRadius},
-               {std::cos(a1) * kFireRingRadius, 0.02f, std::sin(a1) * kFireRingRadius},
-               {1.0f, 0.52f * pulse, 0.14f, 1.0f}, {0.0f, 1.0f, 0.0f});
+        AddTri(batch.vertices, batch.indices, {0.0f, kFireEmberPeakY, 0.0f},
+               {std::cos(a0) * kFireRingRadius, kFireEmberEdgeY, std::sin(a0) * kFireRingRadius},
+               {std::cos(a1) * kFireRingRadius, kFireEmberEdgeY, std::sin(a1) * kFireRingRadius},
+               {1.0f, kFireEmberGreenScale * pulse, kFireEmberBlue, 1.0f}, {0.0f, 1.0f, 0.0f});
     }
 }
 
@@ -213,8 +302,8 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
     BuildTentGeometry(batch);
     batch.sprites.clear();
     if (tent_tex != 0u) {
-        batch.sprites.push_back({{0.0f, 1.4f, -3.5f},
-                                 {2.6f, 2.2f},
+        batch.sprites.push_back({kTentSpritePos,
+                                 kTentSpriteSize,
                                  {0.5f, 0.5f},
                                  {0.0f, 0.0f},
                                  {1.0f, 1.0f},
@@ -231,15 +320,15 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
     }
 
     // Strictly gate off all outdoor weather and atmosphere inside the camp tent.
-    const f32 flicker = 0.90f + 0.10f * std::sin(m_fire_phase * 1.3f);
+    const f32 flicker = kFlickerBase + kFlickerAmp * std::sin(m_fire_phase * kFlickerFreqScale);
     batch.environment = {
-        {0.08f, 0.05f, 0.03f, 1.0f},
-        {0.62f * flicker, 0.48f * flicker, 0.34f, 1.0f},
-        {0.0f, -0.8f, 0.6f},
-        {1.0f, 0.72f * flicker, 0.42f, 1.0f},
-        0u,    // weather_kind = none
-        0.0f,  // weather_intensity = 0
-        0.92f, // cozy dusk-lit interior
+        kEnvAmbient,
+        {kEnvKeyRed * flicker, kEnvKeyGreen * flicker, kEnvKeyBlue, 1.0f},
+        kEnvSunDir,
+        {1.0f, kEnvFillGreen * flicker, kEnvFillBlue, 1.0f},
+        0u,           // weather_kind = none
+        0.0f,         // weather_intensity = 0
+        kEnvExposure, // cozy dusk-lit interior
         openbof::kTonemapOriginal,
         true, // interior = true strictly gates outdoor weather
         0u,
@@ -247,27 +336,21 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
     };
 
     batch.camera = {
-        {0.0f, 0.8f, 0.0f},
-        {-0.48f, 0.0f, 0.0f},
-        {0.0f, 0.0f, 0.0f, 1.0f},
-        9.2f,
-        1.6f,
-        0.1f,
-        120.0f,
-        m_camera_epoch,
-        true,
+        kCameraTarget,   kCameraEuler,      {0.0f, 0.0f, 0.0f, 1.0f},
+        kCameraDistance, kCameraFovOrOrtho, kCameraNear,
+        kCameraFar,      m_camera_epoch,    true,
     };
 
     // Leader 3D billboard
     batch.sprites.push_back({{m_leader_pos.x, m_leader_pos.y, m_leader_pos.z},
-                             {0.95f, 1.55f},
+                             kLeaderSpriteSize,
                              {0.5f, 1.0f},
                              {0.0f, 0.0f},
                              {1.0f, 1.0f},
                              {1.0f, 1.0f, 1.0f, 1.0f},
                              leader_tex,
                              0u,
-                             3u,
+                             kCharacterLayer,
                              openbof::kBlendAlpha,
                              true,
                              false,
@@ -279,14 +362,14 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
     for (const auto& st : m_stations) {
         if (st.kind != CampStationKind::Companion) continue;
         batch.sprites.push_back({{st.position.x, st.position.y, st.position.z},
-                                 {0.9f, 1.5f},
+                                 kCompanionSpriteSize,
                                  {0.5f, 1.0f},
                                  {0.0f, 0.0f},
                                  {1.0f, 1.0f},
-                                 {0.95f, 0.94f, 0.92f, 1.0f},
+                                 kCompanionTint,
                                  leader_tex,
                                  0u,
-                                 3u,
+                                 kCharacterLayer,
                                  openbof::kBlendAlpha,
                                  true,
                                  false,
@@ -298,35 +381,19 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
     const SkinPalette pal = LookupSkinPalette(skin);
     if (const CampStation* near_station = NearestStation()) {
         Str hint_buf;
-        cstr hint = "Camp";
-        switch (near_station->kind) {
-        case CampStationKind::Bed:
-            hint = "[Confirm] Rest";
-            break;
-        case CampStationKind::SkillDesk:
-            hint = "[Confirm] Skill Ink";
-            break;
-        case CampStationKind::DiaryPedestal:
-            hint = "[Confirm] Diary Save/Load";
-            break;
-        case CampStationKind::ExitDoor:
-            hint = "[Confirm] Leave Camp";
-            break;
-        case CampStationKind::Companion:
-            hint = "[Confirm] Talk";
-            break;
-        }
+        cstr hint = StationHintLabel(near_station->kind);
         if (near_station->kind == CampStationKind::Companion) {
             hint_buf = std::format("[Confirm] Talk: {}", CompanionName(reg, near_station->companion));
             hint = hint_buf.c_str();
         }
-        DrawChromeWindow(hud, skin, canvas, {88.0f, 12.0f, 144.0f, 20.0f}, 24u);
-        DrawChromeText(hud, canvas, 98.0f, 17.0f, 9.0f, hint, pal.accent, 26u);
+        DrawChromeWindow(hud, skin, canvas, kHintWindowRect, kHintWindowLayer);
+        DrawChromeText(hud, canvas, kHintTextX, kHintTextY, kHudFontSize, hint, pal.accent, kHintTextLayer);
     }
 
     if (!m_dialogue.empty()) {
-        DrawChromeWindow(hud, skin, canvas, {18.0f, 182.0f, 284.0f, 44.0f}, 28u);
-        DrawChromeText(hud, canvas, 28.0f, 196.0f, 9.0f, m_dialogue, pal.text, 30u);
+        DrawChromeWindow(hud, skin, canvas, kDialogueWindowRect, kDialogueWindowLayer);
+        DrawChromeText(hud, canvas, kDialogueTextX, kDialogueTextY, kHudFontSize, m_dialogue, pal.text,
+                       kDialogueTextLayer);
     }
     (void)roster;
 }

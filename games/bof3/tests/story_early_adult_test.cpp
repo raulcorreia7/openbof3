@@ -127,7 +127,7 @@ struct TestHost {
         };
     }
 
-    [[nodiscard]] EarlyAdultOps MakeOps() noexcept {
+    [[nodiscard]] static EarlyAdultOps MakeOps() noexcept {
         EarlyAdultOps ops{};
         ops.scena08.dragon = {
             .prepare_camera_scroll = [](void*) {},
@@ -256,7 +256,7 @@ TEST_CASE("early_adult dispatcher supports SCENA08 through SCENA13 only") {
 
     TestHost th{};
     Host h = th.AsHost();
-    EarlyAdultOps ops = th.MakeOps();
+    EarlyAdultOps ops = TestHost::MakeOps();
     CHECK_FALSE(EarlyAdultChapters::Step(7, h, ops));
     th.cursor.scenario_id = 14;
     CHECK_FALSE(EarlyAdultChapters::StepCurrent(h, ops));
@@ -265,7 +265,7 @@ TEST_CASE("early_adult dispatcher supports SCENA08 through SCENA13 only") {
 TEST_CASE("scena08 awakening, mine wages, Dragon Zombie, Ogre Road, Rei reunion, and Mikba boss") {
     TestHost th{};
     Host h = th.AsHost();
-    EarlyAdultOps ops = th.MakeOps();
+    EarlyAdultOps ops = TestHost::MakeOps();
 
     th.cursor = {.scenario_id = 8, .step = static_cast<i8>(AdultMineStep::Awakening), .sub_step = 6u, .timer = 0u};
     CHECK(EarlyAdultChapters::StepCurrent(h, ops));
@@ -340,7 +340,7 @@ TEST_CASE("scena09 Hidden Factory console/terminal puzzles, Huge Slug, Shroom, a
 
     TestHost th{};
     Host h = th.AsHost();
-    EarlyAdultOps ops = th.MakeOps();
+    EarlyAdultOps ops = TestHost::MakeOps();
     th.cursor = {.scenario_id = 9, .step = static_cast<i8>(OgreRoadChapterStep::FactorySlug), .sub_step = 32u};
     CHECK(EarlyAdultChapters::StepCurrent(h, ops));
     CHECK(th.last_battle == static_cast<i32>(kBattleHugeSlug));
@@ -371,7 +371,7 @@ TEST_CASE("scena10 Ship Parts stock, Angler dive, Tidal Caves, and Gaist duel") 
 
     TestHost th{};
     Host h = th.AsHost();
-    EarlyAdultOps ops = th.MakeOps();
+    EarlyAdultOps ops = TestHost::MakeOps();
     th.parts = {2u, 0u, 3u, 2u, 0u, 1u, 0u, 2u};
     th.cursor = {.scenario_id = 10, .step = static_cast<i8>(ThievesTombChapterStep::ShipParts), .sub_step = 4u};
     CHECK(EarlyAdultChapters::StepCurrent(h, ops));
@@ -404,7 +404,7 @@ TEST_CASE("scena11 Shisu ingredients, tree drop hunt, boat voyage, Parch deliver
 
     TestHost th{};
     Host h = th.AsHost();
-    EarlyAdultOps ops = th.MakeOps();
+    EarlyAdultOps ops = TestHost::MakeOps();
     th.cursor = {.scenario_id = 11, .step = static_cast<i8>(ShisuStep::ShisuIngredients), .sub_step = 10u};
     th.shisu_item_count = 1u;
     CHECK(EarlyAdultChapters::StepCurrent(h, ops));
@@ -463,7 +463,7 @@ TEST_CASE("scena12 Black Ship boarding, boost counter, switches, and Ammonite pa
 
     TestHost th{};
     Host h = th.AsHost();
-    EarlyAdultOps ops = th.MakeOps();
+    EarlyAdultOps ops = TestHost::MakeOps();
     th.emi_idx = 14u;
     th.cursor = {.scenario_id = 12, .step = static_cast<i8>(BlackShipStep::ShipBoarding), .sub_step = 28u};
     th.request = kRequestIdle;
@@ -503,7 +503,7 @@ TEST_CASE("scena13 Colony Portal, Radio Tuning, Dragnier Surface, Elder Dragon, 
 
     TestHost th{};
     Host h = th.AsHost();
-    EarlyAdultOps ops = th.MakeOps();
+    EarlyAdultOps ops = TestHost::MakeOps();
     th.cursor = {.scenario_id = 13, .step = static_cast<i8>(OuterSeaStep::ColonyPortal), .sub_step = 10u};
     CHECK(EarlyAdultChapters::StepCurrent(h, ops));
     CHECK(th.vitals_removed.size() == 1u);

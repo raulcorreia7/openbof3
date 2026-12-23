@@ -95,9 +95,15 @@ public:
 
 private:
     void SyncFromContent(const WorldMapContent& content);
-    void BuildTerrainMesh(WorldMapRenderBatch& batch) const;
+    static void BuildTerrainMesh(WorldMapRenderBatch& batch);
     void BuildWaterMesh(WorldMapRenderBatch& batch) const;
     [[nodiscard]] const WorldMapNode* NearestNode() const noexcept;
+    [[nodiscard]] Opt<WorldMapStepResult> StepMovement(f32 dt_f, f32 move_x, f32 move_z, f32 encounter_rate_scale,
+                                                       entt::dispatcher* bus);
+    [[nodiscard]] WorldMapStepResult HandleAction(WorldMapControls::Action act, const WorldMapNode* near_node,
+                                                  entt::dispatcher* bus);
+
+    static constexpr Vec3 kDefaultWorldMapPos{16.0f, 0.25f, 16.0f};
 
     bool m_active = false;
     bool m_guide_open = false;
@@ -107,7 +113,7 @@ private:
     u32 m_banner_index = 0u;
     f32 m_pulse_phase = 0.0f;
     f32 m_step_accum = 0.0f;
-    Vec3 m_pos{16.0f, 0.25f, 16.0f};
+    Vec3 m_pos = kDefaultWorldMapPos;
     TravelVehicle m_vehicle = TravelVehicle::Walk;
     WorldMapControls m_controls{};
     std::vector<u32> m_region_areas{};

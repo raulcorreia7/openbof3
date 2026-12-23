@@ -36,6 +36,7 @@ struct SessionConfig {
     u8 ui_theme = 1u;
     u8 rng_mode = 0u;
     bool dragon_trials = false;
+    bool hd_lighting = false;
     f32 enemy_hp_scale = 1.0f;
     f32 xp_scale = 1.0f;
     f32 encounter_rate_scale = 1.0f;
@@ -83,6 +84,11 @@ struct SessionState {
     u32 scene = 5u;
     u32 step = 0u;
     u32 title_state = 0u;
+    u8 scene_mode = 0u;
+    u8 cell_type = 0u;
+    i8 scene_record = 0;
+    bool scene_script_active = false;
+    bool camera_look_or_shop = false;
     f32 camera_yaw_deg = kDefaultCameraYawDeg;
     u64 camera_cut_epoch = 0u;
     u32 geometry_count = 0u;
@@ -99,6 +105,7 @@ struct SessionState {
 
 struct GameContext {
     const GameContent* content = nullptr;
+    std::shared_ptr<GameContent> cooked_content{};
     const openbof::HostServiceTable* services = nullptr;
     SessionState session{};
     AreaCache areas{};

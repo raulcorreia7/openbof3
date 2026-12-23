@@ -116,6 +116,7 @@ void RebuildStaticCache(Scene& scene, Span<const sim::RenderTriangle> triangles,
         if (scene.static_batches.empty() || !SameStaticBatch(scene.static_batches.back(), tex, tri)) {
             scene.static_batches.push_back({1u,
                                             tex,
+                                            {},
                                             scene.static_vertices.size(),
                                             0u,
                                             true,
@@ -160,8 +161,19 @@ void AppendImages(Scene& scene, Span<const sim::RenderImage> frame_images, Span<
         // over the entire viewport. Preserve geometry for layered or clipped images.
         if (CanPresentFullscreen(images.size(), image)) {
             const auto fullscreen = core::FullscreenTriangle();
-            scene.batches.push_back({image.layer, images[i].handle, scene.vertices.size(), fullscreen.size(), false,
-                                     false, sim::BlendMode::Alpha, false, false, false, true, scene.next_batch_order++,
+            scene.batches.push_back({image.layer,
+                                     images[i].handle,
+                                     {},
+                                     scene.vertices.size(),
+                                     fullscreen.size(),
+                                     false,
+                                     false,
+                                     sim::BlendMode::Alpha,
+                                     false,
+                                     false,
+                                     false,
+                                     true,
+                                     scene.next_batch_order++,
                                      Vec4{image.x, image.y, image.w, image.h}});
             for (const auto& v : fullscreen) {
                 scene.vertices.push_back({Vec3{v.x, v.y, 0.0f}, Vec2{v.u, v.v}, Vec4{1.0f}});
@@ -176,15 +188,17 @@ void AppendImages(Scene& scene, Span<const sim::RenderImage> frame_images, Span<
 } // namespace
 
 void Scene::begin(u32 layer, TextureHandle image, sim::BlendMode blend, bool depth_test, bool depth_write,
-                  bool solid_flash, bool indexed_quads) {
+                  bool solid_flash, bool indexed_quads, TextureHandle brightmap) {
     if (!batches.empty() && !batches.back().use_static_vb && !batches.back().present_image &&
         batches.back().indexed_quads == indexed_quads && batches.back().layer == layer &&
-        batches.back().image == image && batches.back().blend == blend && batches.back().depth_test == depth_test &&
-        batches.back().depth_write == depth_write && batches.back().solid_flash == solid_flash)
+        batches.back().image == image && batches.back().brightmap == brightmap && batches.back().blend == blend &&
+        batches.back().depth_test == depth_test && batches.back().depth_write == depth_write &&
+        batches.back().solid_flash == solid_flash)
         return;
     const usize start = indexed_quads ? quad_vertices.size() : vertices.size();
     batches.push_back({layer,
                        image,
+                       brightmap,
                        start,
                        0u,
                        false,

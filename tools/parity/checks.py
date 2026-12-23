@@ -86,20 +86,72 @@ def compare_audio(directory: Path, rate: int) -> dict[str, Any]:
         }
 
 
+def _validate_audio_args(args: argparse.Namespace) -> None:
+    if sys.byteorder != "little" or not args.openbof_script or not args.enhanced_frames:
+        raise ValueError(
+            "audio comparison requires a little-endian host, timed script and reference frame count"
+        )
+    if any((args.out / name).exists() for name in ("enhanced.wav", "openbof.pcm")):
+        raise ValueError("use a new output directory for audio comparison")
+
+
+def _collect_runner_outputs(
+    summary: dict[str, Any], failures: list[dict[str, Any]]
+) -> dict[str, set[Path]]:
+    produced: dict[str, set[Path]] = {}
+    for name in ("enhanced", "openbof"):
+        if name not in summary:
+            continue
+        run = summary[name]
+        if run["returncode"]:
+            failures.append({"runner": name, "returncode": run["returncode"]})
+        for shot in run["missing_shots"]:
+            failures.append(
+                {"runner": name, "shot": shot, "error": "missing or stale PNG"}
+            )
+        produced[name] = {Path(p).resolve() for p in run["shots"]}
+    return produced
+
+
+def _check_openbof_frames(
+    run: dict[str, Any], differential: bool, failures: list[dict[str, Any]]
+) -> None:
+    for err in run.get("frame_errors", []):
+        failures.append({"error": "FRAME parse error", "detail": err})
+    if (
+        run["frame_count"] != run["command_count"]
+        or len(run["timeline"]) != run["frame_count"]
+        or (differential and not run["frame_count"])
+    ):
+        failures.append(
+            {
+                "error": "FRAME count mismatch",
+                "expected": run["command_count"],
+                "actual": run["frame_count"],
+            }
+        )
+
+
+def _check_audio_output(
+    args: argparse.Namespace, summary: dict[str, Any], failures: list[dict[str, Any]]
+) -> None:
+    rates = {
+        int(cp["sample_rate"]) for cp in summary["openbof"]["checkpoints"].values()
+    }
+    if len(rates) != 1:
+        raise ValueError("expected one sample rate across audio checkpoints")
+    audio = summary["audio"] = compare_audio(args.out, rates.pop())
+    if audio["first_different_frame"] is not None:
+        failures.append(
+            {"error": "source PCM differs", "frame": audio["first_different_frame"]}
+        )
+
+
 def run_checks(
     args: argparse.Namespace, summary: dict[str, Any], failures: list[dict[str, Any]]
 ) -> None:
     if args.capture_audio:
-        if (
-            sys.byteorder != "little"
-            or not args.openbof_script
-            or not args.enhanced_frames
-        ):
-            raise ValueError(
-                "audio comparison requires a little-endian host, timed script and reference frame count"
-            )
-        if any((args.out / name).exists() for name in ("enhanced.wav", "openbof.pcm")):
-            raise ValueError("use a new output directory for audio comparison")
+        _validate_audio_args(args)
     if (
         args.enhanced_route is not None
         or args.enhanced_shots is not None
@@ -125,55 +177,70 @@ def run_checks(
             args.capture_only,
         )
 
-    produced = {}
-    for name in ("enhanced", "openbof"):
-        if name not in summary:
-            continue
-        run = summary[name]
-        if run["returncode"]:
-            failures.append({"runner": name, "returncode": run["returncode"]})
-        for shot in run["missing_shots"]:
-            failures.append(
-                {"runner": name, "shot": shot, "error": "missing or stale PNG"}
-            )
-        produced[name] = {Path(p).resolve() for p in run["shots"]}
-
+    produced = _collect_runner_outputs(summary, failures)
     differential = len(produced) == 2
     if "openbof" in produced:
-        run = summary["openbof"]
-        for err in run.get("frame_errors", []):
-            failures.append({"error": "FRAME parse error", "detail": err})
-        if (
-            run["frame_count"] != run["command_count"]
-            or len(run["timeline"]) != run["frame_count"]
-            or (differential and not run["frame_count"])
-        ):
-            failures.append(
-                {
-                    "error": "FRAME count mismatch",
-                    "expected": run["command_count"],
-                    "actual": run["frame_count"],
-                }
-            )
+        _check_openbof_frames(summary["openbof"], differential, failures)
 
     compare_captures(args, summary, failures, produced)
     if args.capture_audio:
-        rates = {
-            int(cp["sample_rate"]) for cp in summary["openbof"]["checkpoints"].values()
-        }
-        if len(rates) != 1:
-            raise ValueError("expected one sample rate across audio checkpoints")
-        audio = summary["audio"] = compare_audio(args.out, rates.pop())
-        if audio["first_different_frame"] is not None:
-            failures.append(
-                {"error": "source PCM differs", "frame": audio["first_different_frame"]}
-            )
+        _check_audio_output(args, summary, failures)
     if args.checkpoints is not None:
         expected = json.loads(args.checkpoints.read_text(encoding="utf-8"))
         actual = summary.get("openbof", {}).get("checkpoints", {})
         cp_failures = check_checkpoints(actual, expected)
         summary["checkpoint_failures"] = cp_failures
         failures.extend(cp_failures)
+
+
+def _resolve_capture_pairs(
+    args: argparse.Namespace,
+    summary: dict[str, Any],
+    produced: dict[str, set[Path]],
+    differential: bool,
+) -> list[tuple[str, Path, Path]]:
+    pairs: list[tuple[str, Path, Path]] = []
+    if args.pairs:
+        for spec in args.pairs:
+            name, paths = spec.split("=", 1)
+            enh_str, ob_str = paths.split(":", 1)
+            pairs.append((name, Path(enh_str), Path(ob_str)))
+        return pairs
+    if differential:
+        labels = summary["enhanced"]["shot_labels"]
+        enhanced = {p.stem: p for p in produced["enhanced"]}
+        for ob in sorted(produced["openbof"]):
+            stem = labels.get(ob.stem, ob.stem)
+            if stem in enhanced:
+                pairs.append((ob.stem, enhanced[stem], ob))
+    return pairs
+
+
+def _compare_single_pair(
+    name: str,
+    left: Path,
+    right: Path,
+    args: argparse.Namespace,
+    summary: dict[str, Any],
+    failures: list[dict[str, Any]],
+    differential: bool,
+) -> None:
+    try:
+        result = compare_pngs(left, right, args.out / "compare" / f"{name}.png")
+    except (OSError, ValueError, struct.error, zlib.error) as error:
+        failures.append({"shot": name, "error": str(error)})
+        return
+    if differential:
+        expected = summary["enhanced"]["ticks"].get(left.stem)
+        actual = summary["openbof"]["checkpoints"].get(right.stem, {}).get("ticks")
+        result.update(enhanced_tick=expected, openbof_tick=actual)
+        if expected is None or actual != str(expected):
+            failures.append(
+                {"shot": name, "error": "capture tick missing or different"}
+            )
+    summary["comparisons"].append(result)
+    if not result["identical"]:
+        failures.append({"shot": name, "error": "PNG pixels or dimensions differ"})
 
 
 def compare_captures(
@@ -184,20 +251,7 @@ def compare_captures(
 ) -> None:
     """Only explicit standalone pairs can supply files from outside this run."""
     differential = len(produced) == 2
-    pairs: list[tuple[str, Path, Path]] = []
-    if args.pairs:
-        for spec in args.pairs:
-            name, paths = spec.split("=", 1)
-            enh_str, ob_str = paths.split(":", 1)
-            pairs.append((name, Path(enh_str), Path(ob_str)))
-    elif differential:
-        labels = summary["enhanced"]["shot_labels"]
-        enhanced = {p.stem: p for p in produced["enhanced"]}
-        for ob in sorted(produced["openbof"]):
-            stem = labels.get(ob.stem, ob.stem)
-            if stem in enhanced:
-                pairs.append((ob.stem, enhanced[stem], ob))
-
+    pairs = _resolve_capture_pairs(args, summary, produced, differential)
     if not pairs and (differential or not produced):
         failures.append({"error": "no PNG pairs"})
     unmatched = {key: paths.copy() for key, paths in produced.items()}
@@ -210,22 +264,7 @@ def compare_captures(
             continue
         for key, paths in unmatched.items():
             paths.discard(files[key])
-        try:
-            result = compare_pngs(left, right, args.out / "compare" / f"{name}.png")
-        except (OSError, ValueError, struct.error, zlib.error) as error:
-            failures.append({"shot": name, "error": str(error)})
-            continue
-        if differential:
-            expected = summary["enhanced"]["ticks"].get(left.stem)
-            actual = summary["openbof"]["checkpoints"].get(right.stem, {}).get("ticks")
-            result.update(enhanced_tick=expected, openbof_tick=actual)
-            if expected is None or actual != str(expected):
-                failures.append(
-                    {"shot": name, "error": "capture tick missing or different"}
-                )
-        summary["comparisons"].append(result)
-        if not result["identical"]:
-            failures.append({"shot": name, "error": "PNG pixels or dimensions differ"})
+        _compare_single_pair(name, left, right, args, summary, failures, differential)
     if differential:
         for runner, paths in unmatched.items():
             for path in sorted(paths):

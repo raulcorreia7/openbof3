@@ -76,9 +76,12 @@ enum class DialogueBoxState : u8 {
     Choosing,
 };
 
+inline constexpr usize kDefaultMaxCharsPerLine = 38u;
+inline constexpr usize kDefaultMaxLinesPerPage = 3u;
+
 struct DialogueBoxConfig {
-    usize max_chars_per_line = 38u;
-    usize max_lines_per_page = 3u;
+    usize max_chars_per_line = kDefaultMaxCharsPerLine;
+    usize max_lines_per_page = kDefaultMaxLinesPerPage;
     u32 speed_level = 1u; // 0: Slow, 1: Normal, 2: Fast
 };
 
@@ -118,6 +121,7 @@ public:
     [[nodiscard]] const Str& Speaker() const noexcept { return m_speaker; }
     [[nodiscard]] usize SelectedChoice() const noexcept { return m_choice_cursor; }
     [[nodiscard]] i32 LastChoice() const noexcept { return m_last_choice; }
+    [[nodiscard]] usize MessageIndex() const noexcept { return m_message_index; }
     [[nodiscard]] Str VisiblePageText() const;
     [[nodiscard]] Span<const Str> Choices() const noexcept { return m_choices; }
 
@@ -133,6 +137,16 @@ private:
     [[nodiscard]] ParsedMeta ParseTags(StrView expanded) const;
     void BuildPages(const ParsedMeta& meta);
     void AdvanceTypewriter(f64 dt, u8 message_speed);
+    void TickTypingOrPaused(f64 dt, u8 message_speed, bool confirm);
+    void TickWaitPage(bool confirm, entt::dispatcher* bus);
+    void TickChoosing(u32 repeated, bool confirm, bool cancel, entt::dispatcher* bus);
+    f32 RenderPortrait(ChromeDrawBuffer& out, const ViewportCanvas& canvas, const SkinPalette& pal,
+                       Span<const u64> portrait_textures) const;
+    void RenderSpeaker(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas,
+                       const SkinPalette& pal) const;
+    void RenderPageLines(ChromeDrawBuffer& out, const ViewportCanvas& canvas, const SkinPalette& pal, f32 text_x) const;
+    void RenderChoices(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas,
+                       const SkinPalette& pal) const;
     void FinishDialogue(i32 choice, entt::dispatcher* bus);
     void EnterPage(usize index) noexcept;
 

@@ -26,6 +26,13 @@ using namespace core;
 inline constexpr u32 kFirstLureId = 28u;
 inline constexpr u32 kFirstRodId = 46u;
 inline constexpr u32 kFirstFishId = 56u;
+inline constexpr u32 kDefaultFishAvgCm = 20u;
+inline constexpr u32 kDefaultFishMaxCm = 40u;
+inline constexpr u32 kDefaultFishPoints = 10u;
+inline constexpr u32 kDefaultRodRange = 10u;
+inline constexpr u32 kDefaultRodStrength = 10u;
+inline constexpr f32 kDefaultLureDepth = 0.25f;
+inline constexpr f32 kDefaultViewportAspect = 16.0f / 9.0f;
 
 enum class FishingState : u8 {
     SpotSelect = 0,
@@ -47,16 +54,16 @@ enum class FishMood : u8 {
 
 struct FishSpecies {
     u32 id = kFirstFishId;
-    u32 avg_cm = 20u;
-    u32 max_cm = 40u;
-    u32 points = 10u;
+    u32 avg_cm = kDefaultFishAvgCm;
+    u32 max_cm = kDefaultFishMaxCm;
+    u32 points = kDefaultFishPoints;
     std::vector<u32> preferred_lures{};
 };
 
 struct RodSpec {
     u32 id = kFirstRodId;
-    u32 range = 10u;
-    u32 strength = 10u;
+    u32 range = kDefaultRodRange;
+    u32 strength = kDefaultRodStrength;
 };
 
 struct LureSpec {
@@ -96,7 +103,7 @@ struct ActiveFish {
     f32 interest = 0.0f;
     f32 stamina = 1.0f;
     f32 max_stamina = 1.0f;
-    u32 size_cm = 20u;
+    u32 size_cm = kDefaultFishAvgCm;
     FishMood mood = FishMood::Cruise;
 };
 
@@ -163,9 +170,9 @@ public:
     void Step(const FishingInput& input, f32 dt, sim::EventBus* events = nullptr, AudioCueRing* cues = nullptr,
               const sim::RulePipelineRegistry* rules = nullptr);
 
-    void BuildRender(FishingRenderBatch& out, f32 viewport_aspect = 16.0f / 9.0f) const;
+    void BuildRender(FishingRenderBatch& out, f32 viewport_aspect = kDefaultViewportAspect) const;
     void SubmitRender(const openbof::HostServiceTable* services, FishingRenderBatch& scratch,
-                      f32 viewport_aspect = 16.0f / 9.0f) const;
+                      f32 viewport_aspect = kDefaultViewportAspect) const;
 
     [[nodiscard]] FishingState State() const noexcept { return m_state; }
     [[nodiscard]] u32 ActiveSpot() const noexcept { return m_active_spot; }
@@ -221,7 +228,7 @@ private:
     [[nodiscard]] const FishSpecies* FindSpecies(u32 fish_id) const noexcept;
     [[nodiscard]] const RodSpec* FindRod(u32 rod_id) const noexcept;
     [[nodiscard]] const LureSpec* FindLure(u32 lure_id) const noexcept;
-    void AppendWaterMesh(FishingRenderBatch& out) const;
+    static void AppendWaterMesh(FishingRenderBatch& out);
     void AppendCastArcMesh(FishingRenderBatch& out) const;
     void AppendSprites(FishingRenderBatch& out, f32 aspect) const;
 
@@ -246,7 +253,7 @@ private:
     f32 m_cast_aim_deg = 0.0f;
     f32 m_cast_distance = 0.0f;
     f32 m_lure_x = 0.0f;
-    f32 m_lure_depth = 0.25f;
+    f32 m_lure_depth = kDefaultLureDepth;
     f32 m_tech_timer = 0.0f;
     f32 m_tech_rhythm_bonus = 0.0f;
     u8 m_last_tech = 0u;

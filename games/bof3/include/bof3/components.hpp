@@ -11,6 +11,13 @@ namespace bof3 {
 
 using namespace core;
 
+inline constexpr f32 kDefaultBillboardHeight = 1.5f;
+inline constexpr f32 kDefaultColliderRadius = 0.35f;
+inline constexpr f32 kDefaultColliderHeight = 1.2f;
+inline constexpr f32 kDefaultFieldWalkSpeed = 3.6f;
+inline constexpr f32 kDefaultFieldRunSpeed = 6.2f;
+inline constexpr f32 kDefaultTrailSampleSpacing = 0.2f;
+
 struct Transform3D {
     Vec3 position{0.0f};
     Vec3 scale{1.0f};
@@ -24,7 +31,7 @@ struct Facing {
 
 struct BillboardSprite {
     u64 texture_id = 0u;
-    Vec2 size{1.0f, 1.5f};
+    Vec2 size{1.0f, kDefaultBillboardHeight};
     Vec2 pivot{0.5f, 1.0f};
     Vec2 uv_min{0.0f};
     Vec2 uv_max{1.0f};
@@ -48,15 +55,15 @@ struct SpriteAnimator {
 };
 
 struct Collider {
-    f32 radius = 0.35f;
-    f32 height = 1.2f;
+    f32 radius = kDefaultColliderRadius;
+    f32 height = kDefaultColliderHeight;
     bool solid = true;
 };
 
 struct FieldMotion {
     Vec3 velocity{0.0f};
-    f32 walk_speed = 3.6f;
-    f32 run_speed = 6.2f;
+    f32 walk_speed = kDefaultFieldWalkSpeed;
+    f32 run_speed = kDefaultFieldRunSpeed;
     bool running = false;
     bool grounded = true;
     bool climbing = false;
@@ -67,7 +74,7 @@ struct PartyTrail {
     std::array<Vec3, kCapacity> samples{};
     u32 head = 0u;
     u32 count = 0u;
-    f32 sample_spacing = 0.2f;
+    f32 sample_spacing = kDefaultTrailSampleSpacing;
 
     void Reset(Vec3 origin) noexcept {
         samples.fill(origin);

@@ -52,6 +52,12 @@ struct SavedGearRecord {
     i64 item_level = 1;
 };
 
+inline constexpr i64 kDefaultSavedHp = 100;
+inline constexpr i64 kDefaultSavedAp = 20;
+inline constexpr i64 kDefaultSavedExpToNext = 100;
+inline constexpr i32 kDefaultSaveZstdLevel = 3;
+inline constexpr u32 kDefaultArchiveSlotCount = static_cast<u32>(kPs1MemCardSlotCount);
+
 struct SavedMemberRecord {
     u32 character_id = 0u;
     core::StrID slug{};
@@ -61,10 +67,10 @@ struct SavedMemberRecord {
     bool active = true;
     bool is_leader = false;
     systems::BaseAttributes base{};
-    i64 hp = 100;
-    i64 ap = 20;
+    i64 hp = kDefaultSavedHp;
+    i64 ap = kDefaultSavedAp;
     i64 exp = 0;
-    i64 exp_to_next = 100;
+    i64 exp_to_next = kDefaultSavedExpToNext;
     u32 class_bit = 0u;
     u32 status_mask = 0u;
     i32 fatigue = 0;
@@ -120,7 +126,8 @@ struct MemoryCardSlotSummary {
 void RestoreSnapshot(const SaveSnapshot& snap, GameContext& ctx, entt::registry& reg);
 
 // Zstd + CRC32C Save v2 binary payload codec.
-[[nodiscard]] Expected<std::vector<byte>, SaveError> EncodeSavePayload(const SaveSnapshot& snap, i32 zstd_level = 3);
+[[nodiscard]] Expected<std::vector<byte>, SaveError> EncodeSavePayload(const SaveSnapshot& snap,
+                                                                       i32 zstd_level = kDefaultSaveZstdLevel);
 [[nodiscard]] Expected<SaveSnapshot, SaveError> DecodeSavePayload(ByteSpan encoded);
 
 // Saves / loads through engine/base/io/save_archive.hpp (emits GameSaved / GameLoaded).
@@ -128,7 +135,8 @@ void RestoreSnapshot(const SaveSnapshot& snap, GameContext& ctx, entt::registry&
                                                       entt::dispatcher* bus = nullptr);
 [[nodiscard]] Expected<SaveSnapshot, SaveError> LoadFromArchive(const io::SaveArchive& archive, u32 slot,
                                                                 entt::dispatcher* bus = nullptr);
-[[nodiscard]] std::vector<SaveSlotPreview> ListArchivePreviews(const io::SaveArchive& archive, u32 slot_count = 15u);
+[[nodiscard]] std::vector<SaveSlotPreview> ListArchivePreviews(const io::SaveArchive& archive,
+                                                               u32 slot_count = kDefaultArchiveSlotCount);
 
 // Lossless 128 KiB PS1 .mcr memory card codec. Rejects corrupt/truncated cards without overwriting them.
 [[nodiscard]] std::vector<byte> MakeBlankMemoryCard();

@@ -85,6 +85,74 @@ def sync_json_totals(
     return rendered, dict(by_family), unit_done, interactive_done
 
 
+def _rewrite_family_row(
+    line: str,
+    line_no: int,
+    by_family: dict[str, list[dict[str, Any]]],
+    seen_families: set[str],
+    areas: dict[str, list[str]],
+    family_order: list[FamilyMeta],
+) -> str | None:
+    if not (line.startswith("|") and line.endswith("|")):
+        return None
+    parts = line.split("|")
+    if len(parts) != 10:
+        return None
+    fam_match = FAMILY_ID_RE.match(parts[1].strip())
+    if not fam_match:
+        return None
+    family_id = fam_match.group(1)
+    if family_id in seen_families:
+        raise ValueError(
+            f"{DASHBOARD_PATH}:{line_no}: duplicate family row {family_id}"
+        )
+    if family_id not in by_family:
+        raise ValueError(
+            f"{DASHBOARD_PATH}:{line_no}: family {family_id} missing from {JSON_PATH.name}"
+        )
+    if not COUNT_CELL_RE.match(parts[3].strip()) or not COUNT_CELL_RE.match(
+        parts[4].strip()
+    ):
+        raise ValueError(
+            f"{DASHBOARD_PATH}:{line_no}: unexpected count cell format for {family_id}"
+        )
+
+    leaves = by_family[family_id]
+    total = len(leaves)
+    unit = sum(1 for leaf in leaves if leaf.get("status") == UNIT_DONE_STATUS)
+    interactive = sum(
+        1
+        for leaf in leaves
+        if leaf.get("interactive_status") == INTERACTIVE_DONE_STATUS
+    )
+    parts[3] = center_cell(f"**{unit} / {total}**", len(parts[3]))
+    parts[4] = center_cell(f"**{interactive} / {total}**", len(parts[4]))
+
+    seen_families.add(family_id)
+    if not areas:
+        raise ValueError(f"{family_id} has no numbered area heading")
+    areas[next(reversed(areas))].append(family_id)
+    family_order.append(
+        FamilyMeta(
+            family_id=family_id,
+            title=parts[2].strip(),
+            closure=parts[5].strip(),
+            parity_test=parts[8].strip(),
+        )
+    )
+    return "|".join(parts)
+
+
+def _count_complete_families(
+    by_family: dict[str, list[dict[str, Any]]], field: str, done_status: str
+) -> int:
+    return sum(
+        1
+        for leaves in by_family.values()
+        if leaves and all(leaf.get(field) == done_status for leaf in leaves)
+    )
+
+
 def sync_dashboard(
     raw_md: str,
     by_family: dict[str, list[dict[str, Any]]],
@@ -93,20 +161,10 @@ def sync_dashboard(
     interactive_done_leaves: int,
 ) -> tuple[str, list[FamilyMeta]]:
     family_count = len(by_family)
-    unit_done_families = sum(
-        1
-        for leaves in by_family.values()
-        if leaves and all(leaf.get("status") == UNIT_DONE_STATUS for leaf in leaves)
+    unit_done_families = _count_complete_families(by_family, "status", UNIT_DONE_STATUS)
+    interactive_done_families = _count_complete_families(
+        by_family, "interactive_status", INTERACTIVE_DONE_STATUS
     )
-    interactive_done_families = sum(
-        1
-        for leaves in by_family.values()
-        if leaves
-        and all(
-            leaf.get("interactive_status") == INTERACTIVE_DONE_STATUS for leaf in leaves
-        )
-    )
-
     unit_line = (
         f"**Unit / Retail-Decoder Parity: {unit_done_leaves} / {total_leaves} leaves "
         f"({unit_done_families} / {family_count} families)**"
@@ -135,60 +193,10 @@ def sync_dashboard(
             out_lines.append(interactive_line)
             interactive_hits += 1
             continue
-
-        if line.startswith("|") and line.endswith("|"):
-            parts = line.split("|")
-            if len(parts) == 10:
-                fam_match = FAMILY_ID_RE.match(parts[1].strip())
-                if fam_match:
-                    family_id = fam_match.group(1)
-                    if family_id in seen_families:
-                        raise ValueError(
-                            f"{DASHBOARD_PATH}:{line_no}: duplicate family row {family_id}"
-                        )
-                    if family_id not in by_family:
-                        raise ValueError(
-                            f"{DASHBOARD_PATH}:{line_no}: family {family_id} missing from {JSON_PATH.name}"
-                        )
-                    if not COUNT_CELL_RE.match(
-                        parts[3].strip()
-                    ) or not COUNT_CELL_RE.match(parts[4].strip()):
-                        raise ValueError(
-                            f"{DASHBOARD_PATH}:{line_no}: unexpected count cell format for {family_id}"
-                        )
-
-                    leaves = by_family[family_id]
-                    total = len(leaves)
-                    unit = sum(
-                        1 for leaf in leaves if leaf.get("status") == UNIT_DONE_STATUS
-                    )
-                    interactive = sum(
-                        1
-                        for leaf in leaves
-                        if leaf.get("interactive_status") == INTERACTIVE_DONE_STATUS
-                    )
-
-                    parts[3] = center_cell(f"**{unit} / {total}**", len(parts[3]))
-                    parts[4] = center_cell(
-                        f"**{interactive} / {total}**", len(parts[4])
-                    )
-                    out_lines.append("|".join(parts))
-
-                    seen_families.add(family_id)
-                    if not areas:
-                        raise ValueError(f"{family_id} has no numbered area heading")
-                    areas[next(reversed(areas))].append(family_id)
-                    family_order.append(
-                        FamilyMeta(
-                            family_id=family_id,
-                            title=parts[2].strip(),
-                            closure=parts[5].strip(),
-                            parity_test=parts[8].strip(),
-                        )
-                    )
-                    continue
-
-        out_lines.append(line)
+        rewritten = _rewrite_family_row(
+            line, line_no, by_family, seen_families, areas, family_order
+        )
+        out_lines.append(line if rewritten is None else rewritten)
 
     if unit_hits != 1 or interactive_hits != 1:
         raise ValueError(

@@ -157,9 +157,7 @@ void TestHash() {
     CHECK(Crc32Update(crc_part, std::span(vec.substr(4))) == 0xCBF43926u);
 }
 
-void TestTypes() {
-    using namespace core;
-
+void TestScalarTypeSizes() {
     static_assert(sizeof(u8) == 1 && sizeof(i8) == 1);
     static_assert(sizeof(u16) == 2 && sizeof(i16) == 2);
     static_assert(sizeof(u32) == 4 && sizeof(i32) == 4);
@@ -169,7 +167,9 @@ void TestTypes() {
     static_assert(sizeof(uptr) == sizeof(void*) && sizeof(iptr) == sizeof(void*));
     static_assert(sizeof(b8) == 1 && sizeof(b32) == 4);
     static_assert(sizeof(byte) == 1 && sizeof(c8) == 1 && sizeof(c32) == 4);
+}
 
+void TestHandleTypes() {
     struct EntityTag {};
     using EntityHandle = Handle<EntityTag>;
     static_assert(sizeof(EntityHandle) == 8);
@@ -201,7 +201,9 @@ void TestTypes() {
     CHECK(kUnpacked == kH1);
     CHECK(kH1 < kH2);
     CHECK(kH1 < kH3);
+}
 
+void TestSpanAndExpectedAliases() {
     std::array<byte, 4> buf{byte{1}, byte{2}, byte{3}, byte{4}};
     MutByteSpan mut_bytes{buf};
     ByteSpan const_bytes{mut_bytes};
@@ -213,6 +215,12 @@ void TestTypes() {
     Expected<u32, i32> exp_err{std::unexpected{-5}};
     CHECK((exp_ok.has_value() && *exp_ok == 123u));
     CHECK((!exp_err.has_value() && exp_err.error() == -5));
+}
+
+void TestTypes() {
+    TestScalarTypeSizes();
+    TestHandleTypes();
+    TestSpanAndExpectedAliases();
 }
 } // namespace
 

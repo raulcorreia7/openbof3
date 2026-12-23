@@ -30,6 +30,22 @@ inline constexpr u32 kRoomTypeCount = 10u;
 inline constexpr u32 kDaytripSuccessThreshold = 65u;
 inline constexpr u32 kNearbySuccessThreshold = 55u;
 inline constexpr u32 kDistantSuccessThreshold = 15u;
+inline constexpr f32 kDefaultFairyMood = 0.75f;
+inline constexpr f32 kDefaultFairyHunger = 0.25f;
+inline constexpr u32 kDefaultCopyDurationTicks = 4u;
+inline constexpr u32 kDefaultExpeditionDurationTicks = 3u;
+inline constexpr u32 kInitialFoodStock = 10u;
+inline constexpr u32 kInitialUnclearedLots = 20u;
+
+inline constexpr u8 kRetailRoomScholar = 4u;
+inline constexpr u8 kRetailRoomShop = 5u;
+inline constexpr u8 kRetailRoomInn = 6u;
+inline constexpr u8 kRetailRoomFortuneGift = 7u;
+inline constexpr u8 kRetailRoomExpeditions = 9u;
+inline constexpr u8 kRetailRoomAntiqueShop = 10u;
+inline constexpr u8 kRetailRoomJukebox = 11u;
+inline constexpr u8 kRetailRoomCasino = 12u;
+inline constexpr u8 kRetailRoomCopyShop = 13u;
 
 // Matches decomp FairyJobType enum in include/game/fairy.h.
 enum class FairyJob : u8 {
@@ -65,24 +81,24 @@ enum class ExpeditionTier : u8 {
     case RoomKind::Empty:
         return 0u;
     case RoomKind::Scholar:
-        return 4u;
+        return kRetailRoomScholar;
     case RoomKind::WeaponShop:
     case RoomKind::ItemShop:
-        return 5u;
+        return kRetailRoomShop;
     case RoomKind::Inn:
-        return 6u;
+        return kRetailRoomInn;
     case RoomKind::FortuneGift:
-        return 7u;
+        return kRetailRoomFortuneGift;
     case RoomKind::Expeditions:
-        return 9u;
+        return kRetailRoomExpeditions;
     case RoomKind::AntiqueShop:
-        return 10u;
+        return kRetailRoomAntiqueShop;
     case RoomKind::Jukebox:
-        return 11u;
+        return kRetailRoomJukebox;
     case RoomKind::Casino:
-        return 12u;
+        return kRetailRoomCasino;
     case RoomKind::CopyShop:
-        return 13u;
+        return kRetailRoomCopyShop;
     }
     return 0u;
 }
@@ -94,8 +110,8 @@ struct FairyMember {
     u8 strength = 1u;
     u8 business = 1u;
     u8 intelligence = 1u;
-    f32 mood = 0.75f;
-    f32 hunger = 0.25f;
+    f32 mood = kDefaultFairyMood;
+    f32 hunger = kDefaultFairyHunger;
     f32 energy = 1.0f;
     FairyJob job = FairyJob::Idle;
     u32 assigned_room = 0u;
@@ -197,12 +213,12 @@ public:
     [[nodiscard]] std::vector<RewardItem> WeaponShopStock(u32 room_index) const;
     [[nodiscard]] std::vector<RewardItem> ItemShopStock(u32 room_index) const;
     [[nodiscard]] std::vector<RewardItem> AntiqueShopStock(u32 room_index) const;
-    bool SubmitCopyOrder(u32 room_index, u32 item_id, u32 item_price, u32 duration_ticks = 4u);
+    bool SubmitCopyOrder(u32 room_index, u32 item_id, u32 item_price, u32 duration_ticks = kDefaultCopyDurationTicks);
     Opt<CopyOrder> CollectCopyOrder(u32 room_index, systems::Inventory* inventory = nullptr);
     NumbersResult PlayNumbersGame(u32 room_index, u32 guess, u32 difficulty = 0u, bool use_override = false,
                                   u32 target_override = 0u);
     bool SelectJukeboxTrack(u32 room_index, u32 track_id);
-    bool LaunchExpedition(u32 fairy_id, ExpeditionTier tier, u32 duration_ticks = 3u);
+    bool LaunchExpedition(u32 fairy_id, ExpeditionTier tier, u32 duration_ticks = kDefaultExpeditionDurationTicks);
     [[nodiscard]] Str ConsultScholar(u32 room_index) const;
     Opt<RewardItem> ClaimFortuneGift(u32 room_index, systems::Inventory* inventory = nullptr);
 
@@ -241,7 +257,7 @@ private:
     [[nodiscard]] FairyMember* FindFairyMut(u32 fairy_id) noexcept;
     [[nodiscard]] VillageRoom* FindRoomMut(u32 room_index) noexcept;
     [[nodiscard]] const ExpeditionTable* FindExpeditionTable(ExpeditionTier tier) const noexcept;
-    [[nodiscard]] u32 ExpeditionThreshold(ExpeditionTier tier) const noexcept;
+    [[nodiscard]] static u32 ExpeditionThreshold(ExpeditionTier tier) noexcept;
 
     std::vector<FairyMember> m_roster{};
     std::vector<VillageRoom> m_rooms{};
@@ -254,8 +270,8 @@ private:
 
     sim::DeterministicRng m_rng{kDefaultSeed, sim::RngMode::Modern};
     bool m_vanilla_caps = false;
-    u32 m_food_stock = 10u;
-    u32 m_uncleared_lots = 20u;
+    u32 m_food_stock = kInitialFoodStock;
+    u32 m_uncleared_lots = kInitialUnclearedLots;
     u32 m_build_progress = 0u;
     u32 m_culture = 1u;
     u32 m_total_battles = 0u;

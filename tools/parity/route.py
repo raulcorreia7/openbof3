@@ -11,6 +11,44 @@ class Route(NamedTuple):
     shots: dict[str, str]
 
 
+def _record_route_statement(
+    where: str,
+    raw: str,
+    words: list[str],
+    anchor: str,
+    offset: int | None,
+    lines: list[str],
+    flags: list[str],
+    shots: dict[str, str],
+) -> tuple[str, int | None]:
+    statement = words
+    if words[0] == "at" and len(words) >= 3 and words[1].isdigit():
+        anchor, offset = "", int(words[1])
+        statement = words[2:]
+    verb, *args = statement
+    if verb == "require":
+        if not args or set(args) - {"fast-cd-load", "fast-story"}:
+            raise ValueError(f"{where}: invalid requirement {args}")
+        flags.extend(f"--{arg}" for arg in args)
+        return anchor, offset
+    if verb == "shot":
+        name = " ".join(args)
+        if not re.fullmatch("[a-z0-9_]+", name) or name in shots:
+            raise ValueError(f"{where}: invalid or duplicate shot {name!r}")
+        if offset is None:
+            raise ValueError(f"{where}: shot {name} has no known VBlank")
+        shots[name] = f"{anchor}+{offset}" if anchor else str(offset)
+        return anchor, offset
+    if verb not in ("expect", "compare", "digest"):
+        # The binary validates input verbs, including new ones.
+        lines[-1] = " ".join(words)
+        try:
+            return advance_position(verb, args, anchor, offset)
+        except (ValueError, IndexError) as error:
+            raise ValueError(f"{where}: invalid input {raw}") from error
+    return anchor, offset
+
+
 def expand_enhanced_route(route_path: Path) -> Route:
     """Track the VBlank positions used by Enhanced's tools/route.py without importing it."""
     raw = route_path.read_text(encoding="utf-8")
@@ -50,33 +88,11 @@ def expand_enhanced_route(route_path: Path) -> Route:
                 target = words[1].removesuffix(".txt") + ".txt"
                 walk(path.parent / target, (*trail, path))
                 continue
-
             lines.append("")
-            if not words:
-                continue
-            statement = words
-            if words[0] == "at" and len(words) >= 3 and words[1].isdigit():
-                anchor, offset = "", int(words[1])
-                statement = words[2:]
-            verb, *args = statement
-            if verb == "require":
-                if not args or set(args) - {"fast-cd-load", "fast-story"}:
-                    raise ValueError(f"{where}: invalid requirement {args}")
-                flags.extend(f"--{arg}" for arg in args)
-            elif verb == "shot":
-                name = " ".join(args)
-                if not re.fullmatch("[a-z0-9_]+", name) or name in shots:
-                    raise ValueError(f"{where}: invalid or duplicate shot {name!r}")
-                if offset is None:
-                    raise ValueError(f"{where}: shot {name} has no known VBlank")
-                shots[name] = f"{anchor}+{offset}" if anchor else str(offset)
-            elif verb not in ("expect", "compare", "digest"):
-                # The binary validates input verbs, including new ones.
-                lines[-1] = " ".join(words)
-                try:
-                    anchor, offset = advance_position(verb, args, anchor, offset)
-                except (ValueError, IndexError) as error:
-                    raise ValueError(f"{where}: invalid input {raw}") from error
+            if words:
+                anchor, offset = _record_route_statement(
+                    where, raw, words, anchor, offset, lines, flags, shots
+                )
 
     walk(route_path, ())
     return Route("\n".join(lines) + "\n", list(dict.fromkeys(flags)), shots)

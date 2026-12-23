@@ -1,5 +1,7 @@
 #include "audio/sound_engine.hpp"
 
+#include <bof3/content.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -9,16 +11,63 @@ namespace {
 
 constexpr f32 kTwoPi = 2.0f * math::kPi;
 constexpr f32 kPcmPeak = 32767.0f;
-constexpr u64 kCueSoundBaseId = 0x5E00'0000ULL;
+constexpr f32 kHalfCycle = 0.5f;
+constexpr f32 kTriangleRiseSlope = 4.0f;
+constexpr f32 kTriangleFallOffset = 3.0f;
+constexpr f32 kMsToSec = 0.001f;
+constexpr f32 kMinPitch = 0.25f;
+constexpr f32 kMaxPitch = 4.0f;
+
+// 0-based retail battle.emi bank 1 (SND_BANK_COMMON) cue indices verified against bof3-decomp:
+//   0 cursor, 1 tab/dir, 2 open/close, 3 soft click, 4 confirm, 5 chime/rest, 6 cancel, 7 error/deny.
+// client::Media::Update indexes m_clips[trigger.sound_id + 1] (slot 0 holds demo.emi startup music).
+constexpr u64 kCommonCueCursor = 0u;
+constexpr u64 kCommonCueTab = 1u;
+constexpr u64 kCommonCueTransition = 2u;
+constexpr u64 kCommonCueClick = 3u;
+constexpr u64 kCommonCueConfirm = 4u;
+constexpr u64 kCommonCueChime = 5u;
+constexpr u64 kCommonCueCancel = 6u;
+constexpr u64 kCommonCueError = 7u;
+
+constexpr std::array<u64, kAudioCueKindCount> kCueSoundIds{{
+    kCommonCueCursor,     // None (skipped by ConsumeCueRing)
+    kCommonCueTransition, // DialogueOpen
+    kCommonCueTab,        // DialogueAdvance
+    kCommonCueCursor,     // DialogueChoice
+    kCommonCueTransition, // DialogueClose
+    kCommonCueCursor,     // MenuCursor
+    kCommonCueConfirm,    // MenuConfirm
+    kCommonCueCancel,     // MenuCancel
+    kCommonCueTab,        // MenuTab
+    kCommonCueConfirm,    // ShopBuy
+    kCommonCueClick,      // ShopSell
+    kCommonCueError,      // ShopInsufficient
+    kCommonCueChime,      // InnRest
+    kCommonCueChime,      // InnFanfare
+    kCommonCueTransition, // CampOpen
+    kCommonCueChime,      // CampRest
+    kCommonCueConfirm,    // SaveSucceeded
+    kCommonCueConfirm,    // LoadSucceeded
+    kCommonCueError,      // SaveLoadFailed
+    kCommonCueError,      // GameOver
+    kCommonCueTransition, // BattleStart
+    kCommonCueConfirm,    // BattleVictory
+    kCommonCueClick,      // DoorWarp
+    kCommonCueCancel,     // AreaLoaded
+    kCommonCueChime,      // MovieSkip
+    kCommonCueClick,      // CritHit
+}};
 
 [[nodiscard]] f32 SampleWave(SynthWave wave, f32 phase) noexcept {
     switch (wave) {
     case SynthWave::Sine:
         return std::sin(phase * kTwoPi);
     case SynthWave::Square:
-        return phase < 0.5f ? 1.0f : -1.0f;
+        return phase < kHalfCycle ? 1.0f : -1.0f;
     case SynthWave::Triangle:
-        return phase < 0.5f ? (phase * 4.0f - 1.0f) : (3.0f - phase * 4.0f);
+        return phase < kHalfCycle ? (phase * kTriangleRiseSlope - 1.0f)
+                                  : (kTriangleFallOffset - phase * kTriangleRiseSlope);
     }
     return 0.0f;
 }
@@ -40,11 +89,16 @@ constexpr u64 kCueSoundBaseId = 0x5E00'0000ULL;
     return Clamp01(1.0f - dist / SoundEngine::kSpatialMaxDistance);
 }
 
+[[nodiscard]] u32 DefaultReverbPreset(AudioProfile profile) noexcept {
+    if (profile == AudioProfile::Hardware) return SoundEngine::kHardwareReverbPreset;
+    return SoundEngine::kStudioHdReverbPreset;
+}
+
 } // namespace
 
 bool ToneSynth::Trigger(f32 freq_hz, f32 duration_sec, f32 gain, SynthWave wave, u32 sample_rate) noexcept {
     if (freq_hz <= 0.0f || duration_sec <= 0.0f || sample_rate == 0u) return false;
-    const u32 frames = static_cast<u32>(std::max(1.0f, std::round(duration_sec * static_cast<f32>(sample_rate))));
+    const auto frames = static_cast<u32>(std::max(1.0f, std::round(duration_sec * static_cast<f32>(sample_rate))));
     const usize start = static_cast<usize>(m_next_slot.fetch_add(1u, std::memory_order_relaxed)) % kMaxVoices;
     for (usize offset = 0u; offset < kMaxVoices; ++offset) {
         SynthVoice& v = m_voices[(start + offset) % kMaxVoices];
@@ -98,9 +152,9 @@ void ToneSynth::MixStereo(i16* stereo_out, usize frame_count, u32 sample_rate) n
             v.frames_remaining.store(rem - 1u, std::memory_order_relaxed);
             if (rem == 1u) v.active.store(false, std::memory_order_release);
         }
-        const i16 sample = static_cast<i16>(std::lround(std::clamp(accum, -1.0f, 1.0f) * kPcmPeak));
-        stereo_out[frame * 2u] = sample;
-        stereo_out[frame * 2u + 1u] = sample;
+        const auto sample = static_cast<i16>(std::lround(std::clamp(accum, -1.0f, 1.0f) * kPcmPeak));
+        stereo_out[frame * SoundEngine::kStereoChannels] = sample;
+        stereo_out[frame * SoundEngine::kStereoChannels + 1u] = sample;
     }
 }
 
@@ -109,8 +163,9 @@ SoundEngine::ResolveServices(const openbof::HostServiceTable* override_services)
     return override_services != nullptr ? override_services : m_services;
 }
 
-u64 SoundEngine::CueToSoundId(AudioCueKind kind) noexcept {
-    return kCueSoundBaseId + static_cast<u64>(kind);
+u64 SoundEngine::CueSoundId(AudioCueKind kind) noexcept {
+    const auto idx = static_cast<usize>(kind);
+    return idx < kCueSoundIds.size() ? kCueSoundIds[idx] : kCommonCueCursor;
 }
 
 bool SoundEngine::LoadBank(u64 bank_id, ByteSpan data, const openbof::HostServiceTable* services) {
@@ -122,9 +177,7 @@ bool SoundEngine::LoadBank(u64 bank_id, ByteSpan data, const openbof::HostServic
 bool SoundEngine::ApplyProfile(AudioProfile profile, u32 preset_override, bool use_override,
                                const openbof::HostServiceTable* services) {
     m_profile = profile;
-    m_reverb_preset = use_override
-                          ? preset_override
-                          : (profile == AudioProfile::Hardware ? kHardwareReverbPreset : kStudioHdReverbPreset);
+    m_reverb_preset = use_override ? preset_override : DefaultReverbPreset(profile);
     const openbof::HostServiceTable* svc = ResolveServices(services);
     if (!openbof::SupportsAudio(svc) || svc->audio->set_reverb == nullptr) return false;
     const u8 mode = profile == AudioProfile::Hardware ? static_cast<u8>(openbof::kReverbHardware)
@@ -164,7 +217,7 @@ bool SoundEngine::PlayBgm(u64 track_id, f32 gain, bool loop, u32 fade_ms, const 
         m_pending_track = track_id;
         m_pending_gain = clamped_gain;
         m_pending_loop = loop;
-        m_fade_remaining_sec = static_cast<f32>(fade_ms) * 0.001f;
+        m_fade_remaining_sec = static_cast<f32>(fade_ms) * kMsToSec;
         m_crossfading = true;
         if (openbof::SupportsAudio(svc) && svc->audio->stop_music != nullptr) {
             return svc->audio->stop_music(svc->host, fade_ms);
@@ -178,6 +231,23 @@ bool SoundEngine::PlayBgm(u64 track_id, f32 gain, bool loop, u32 fade_ms, const 
     if (!openbof::SupportsAudio(svc) || svc->audio->play_music == nullptr) return false;
     const f32 mix_gain = m_mix.muted ? 0.0f : (clamped_gain * m_mix.music * m_mix.master);
     return svc->audio->play_music(svc->host, track_id, mix_gain, loop);
+}
+
+bool SoundEngine::PlayBgmScore(const GameContent& content, u32 score_index, f32 gain, bool loop, u32 fade_ms,
+                               const openbof::HostServiceTable* services) {
+    if (score_index >= content.score_media_ids.size()) return false;
+    const u32 media_id = content.score_media_ids[score_index];
+    if (media_id == 0u) return false;
+    return PlayBgm(static_cast<u64>(media_id), gain, loop, fade_ms, services);
+}
+
+bool SoundEngine::PlayBattleBgm(const GameContent& content, u32 slot, f32 gain, bool loop, u32 fade_ms,
+                                const openbof::HostServiceTable* services) {
+    if (slot >= content.battle_media_ids.size()) return false;
+    const u32 media_id = content.battle_media_ids[slot];
+    // Empty entries keep the current field score playing through the encounter.
+    if (media_id == 0u) return false;
+    return PlayBgm(static_cast<u64>(media_id), gain, loop, fade_ms, services);
 }
 
 bool SoundEngine::StopBgm(u32 fade_ms, const openbof::HostServiceTable* services) {
@@ -198,7 +268,8 @@ bool SoundEngine::PlaySfx(u64 sound_id, f32 gain, f32 pitch, Vec3 world_pos, boo
     const f32 pan = (spatial && !m_mix.mono) ? ComputeSpatialPan(world_pos, listener_pos) : 0.0f;
     const f32 mix_gain = m_mix.muted ? 0.0f : (Clamp01(gain) * atten * m_mix.sfx * m_mix.master);
     const openbof::SoundCue sound{
-        sound_id, mix_gain, std::clamp(pitch, 0.25f, 4.0f), pan, {world_pos.x, world_pos.y, world_pos.z}, spatial,
+        sound_id, mix_gain, std::clamp(pitch, kMinPitch, kMaxPitch), pan, {world_pos.x, world_pos.y, world_pos.z},
+        spatial,
     };
     return svc->audio->play_sound(svc->host, &sound);
 }
@@ -215,6 +286,7 @@ void SoundEngine::QueueChime(f32 freq_hz, f32 duration_sec, f32 gain, SynthWave 
 }
 
 bool SoundEngine::SubmitSynth(usize frame_count, u32 sample_rate, const openbof::HostServiceTable* services) {
+    if (!m_synth_enabled || m_synth.ActiveVoiceCount() == 0u) return false;
     const openbof::HostServiceTable* svc = ResolveServices(services);
     if (!openbof::SupportsAudio(svc) || svc->audio->submit_pcm == nullptr) return false;
     const usize clamped = std::min<usize>(frame_count, ToneSynth::kDefaultBlockFrames);
@@ -228,7 +300,7 @@ usize SoundEngine::ConsumeCueRing(AudioCueRing& cues, const openbof::HostService
     AudioCueEvent ev{};
     while (cues.Pop(ev)) {
         if (ev.kind == AudioCueKind::None) continue;
-        (void)PlaySfx(CueToSoundId(ev.kind), 1.0f, 1.0f, {}, false, {}, services);
+        (void)PlaySfx(CueSoundId(ev.kind), 1.0f, 1.0f, {}, false, {}, services);
         ++dispatched;
     }
     return dispatched;

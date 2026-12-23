@@ -60,9 +60,12 @@ struct StarField {
     StarBearing oasis_glow{};
 };
 
+inline constexpr i32 kDesertInitialCellX = 0x18;
+inline constexpr i32 kDesertInitialCellY = 0x17;
+
 struct DesertState {
-    i32 cell_x = 0x18;
-    i32 cell_y = 0x17;
+    i32 cell_x = kDesertInitialCellX;
+    i32 cell_y = kDesertInitialCellY;
     i32 camera_angle_z = 0;
     u16 clock = 0u;
     u16 water_reserve = kDesertInitialWater;

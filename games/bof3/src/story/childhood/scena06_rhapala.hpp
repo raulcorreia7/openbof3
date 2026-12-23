@@ -4,7 +4,7 @@
 
 namespace bof3::story::childhood {
 
-enum class RhapalaTrigger : u32 {
+enum class RhapalaTrigger : u8 {
     None = 0u,
     SinkarGuildCheckpoint,
     DockArrival,
@@ -53,6 +53,7 @@ inline constexpr i32 kBeydBaseDefense = 24;
 inline constexpr i32 kBeydBaseAgility = 0;
 inline constexpr i32 kBeydBaseIntelligence = 12;
 inline constexpr i32 kZubloLavaStepDamage = 8;
+inline constexpr i32 kBeydDefaultNightHpGain = 10;
 
 struct LighthousePuzzle {
     bool has_flame_chrysm = false;
@@ -76,7 +77,7 @@ struct BeydTrainingState {
     u32 nights_trained = 0u;
 
     [[nodiscard]] bool IsProperlyEquipped() const noexcept { return weapon_equipped && armor_equipped; }
-    void TrainNight(i32 power_gain, i32 defense_gain, i32 hp_gain = 10) noexcept;
+    void TrainNight(i32 power_gain, i32 defense_gain, i32 hp_gain = kBeydDefaultNightHpGain) noexcept;
 };
 
 struct ZubloLavaState {

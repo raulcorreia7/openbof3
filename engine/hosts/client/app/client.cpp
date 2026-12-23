@@ -4,6 +4,8 @@
 #include <engine/base/log.hpp>
 #include <engine/base/paths/utf8.hpp>
 #include <engine/base/perf_config.hpp>
+#include <engine/base/platform/directory_mount.hpp>
+#include <engine/base/platform/zip_mount.hpp>
 
 #include <chrono>
 #include <cmath>
@@ -44,6 +46,74 @@ void OpenPcmCapture(const Str& pcm_out, bool has_stream, std::ofstream& pcm) {
     if (!pcm) throw std::runtime_error("cannot create new PCM capture");
 }
 
+bool VfsStatFile(void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
+    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
+    if (!vfs || !path) return false;
+    const auto snap = vfs->Snapshot();
+    const auto st = snap.Stat(path);
+    if (!st) {
+        if (out_exists) *out_exists = false;
+        return true;
+    }
+    if (out_size) *out_size = st->size;
+    if (out_dir) *out_dir = st->directory;
+    if (out_exists) *out_exists = true;
+    return true;
+}
+
+bool VfsReadFile(void* ctx, cstr path, u8* out, usize capacity, usize* out_size) {
+    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
+    if (!vfs || !path || !out_size) return false;
+    const auto snap = vfs->Snapshot();
+    const auto st = snap.Stat(path);
+    if (!st || st->directory) return false;
+    *out_size = static_cast<usize>(st->size);
+    if (st->size > capacity || (st->size > 0 && !out)) return false;
+    if (st->size == 0) return true;
+    const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{reinterpret_cast<std::byte*>(out), *out_size});
+    if (!read) return false;
+    *out_size = *read;
+    return true;
+}
+
+bool VfsPrefetchFile(void* ctx, cstr path) {
+    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
+    if (!vfs || !path) return false;
+    vfs->ReadAsync(path, [](io::AsyncVFS::ReadResult) {});
+    return true;
+}
+
+void BindBridgeVfs(HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
+    bridge.vfs_provider.context = &vfs;
+    bridge.vfs_provider.stat_file = VfsStatFile;
+    bridge.vfs_provider.read_file = VfsReadFile;
+    bridge.vfs_provider.prefetch_file = VfsPrefetchFile;
+}
+
+void AttachModWatchers(const Options& options, const HostBridge& bridge,
+                       std::vector<std::unique_ptr<io::IFileWatcher>>& watchers) {
+    if ((!bridge.perf.mod_live_reload || bridge.perf.vanilla_mode) && !options.dev_mode) return;
+    for (const auto& path : options.mods) {
+        auto watcher = client::MakePollingFileWatcher(kModWatcherDebounceMs);
+        if (watcher->WatchDirectory(path)) watchers.push_back(std::move(watcher));
+    }
+}
+
+void MountVfsEntries(io::AsyncVFS& vfs, Span<const Str> paths, i32 base_priority) {
+    for (usize i = 0u; i < paths.size(); ++i) {
+        const fs::path fs_path = PathFromUtf8(paths[i]);
+        std::error_code ec;
+        const bool is_dir = fs::is_directory(fs_path, ec);
+        const auto raw = is_dir ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
+        if (!raw) {
+            ENGINE_LOG_CH_WARN(core::LogChannel::Engine,
+                               "failed to mount " + paths[i] + ": " + Str{io::VfsErrorName(raw.error())});
+            continue;
+        }
+        vfs.AddMount(*raw, base_priority + static_cast<i32>(i), paths[i]);
+    }
+}
+
 } // namespace
 
 Client::Client(const Options& opts) : m_sim(opts, m_core) {}
@@ -60,7 +130,9 @@ void Client::ConfigureCleanroomServices() {
     });
     m_services.overlay_ui = std::make_shared<NativeOverlayBackend>();
     m_services.rml_ui = std::make_shared<RmlUiBackend>();
-    m_services.ui_backend = m_services.overlay_ui;
+    m_services.ui_backend = m_sim.options.ui_backend == "rml"
+                                ? std::static_pointer_cast<IUIBackend>(m_services.rml_ui)
+                                : std::static_pointer_cast<IUIBackend>(m_services.overlay_ui);
 }
 
 void Client::ConfigureBridgeAndPerf() {
@@ -73,41 +145,13 @@ void Client::ConfigureBridgeAndPerf() {
     bridge.quad_capacity = Renderer::QuadCapacity();
     if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
     if (options.mods.size() > 1) world.Registry().ctx().emplace<ModSources>(ModSources{options.mods});
-    bridge.vfs_provider.context = &m_core.vfs;
-    bridge.vfs_provider.stat_file = [](void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
-        auto* vfs = static_cast<io::AsyncVFS*>(ctx);
-        if (!vfs || !path) return false;
-        const auto snap = vfs->Snapshot();
-        const auto st = snap.Stat(path);
-        if (!st) {
-            if (out_exists) *out_exists = false;
-            return true;
-        }
-        if (out_size) *out_size = st->size;
-        if (out_dir) *out_dir = st->directory;
-        if (out_exists) *out_exists = true;
-        return true;
-    };
-    bridge.vfs_provider.read_file = [](void* ctx, cstr path, u8* out, usize capacity, usize* out_size) {
-        auto* vfs = static_cast<io::AsyncVFS*>(ctx);
-        if (!vfs || !path || !out_size) return false;
-        const auto snap = vfs->Snapshot();
-        const auto st = snap.Stat(path);
-        if (!st || st->directory) return false;
-        *out_size = static_cast<usize>(st->size);
-        if (st->size > capacity || (st->size > 0 && !out)) return false;
-        if (st->size == 0) return true;
-        const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{reinterpret_cast<std::byte*>(out), *out_size});
-        if (!read) return false;
-        *out_size = *read;
-        return true;
-    };
-    bridge.vfs_provider.prefetch_file = [](void* ctx, cstr path) {
-        auto* vfs = static_cast<io::AsyncVFS*>(ctx);
-        if (!vfs || !path) return false;
-        vfs->ReadAsync(path, [](io::AsyncVFS::ReadResult) {});
-        return true;
-    };
+    constexpr i32 kPackBasePriority = 100;
+    constexpr i32 kModBasePriority = 200;
+    constexpr i32 kAssetDirBasePriority = 300;
+    MountVfsEntries(m_core.vfs, options.packs, kPackBasePriority);
+    MountVfsEntries(m_core.vfs, options.mods, kModBasePriority);
+    MountVfsEntries(m_core.vfs, options.asset_dirs, kAssetDirBasePriority);
+    BindBridgeVfs(bridge, m_core.vfs);
     if (!options.mods.empty()) {
         m_overlays.mod_overlay.LoadProfile(options.profile);
         world.Registry().ctx().emplace<ModStateSnapshot>(m_overlays.mod_overlay.InitialState());
@@ -118,12 +162,7 @@ void Client::ConfigureBridgeAndPerf() {
     perf_cfg.deterministic_mode = options.offscreen;
     perf_cfg.vanilla_mode = options.vanilla;
     bridge.perf = perf_cfg.Effective();
-    if ((bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode) || options.dev_mode) {
-        for (const auto& path : options.mods) {
-            auto watcher = client::MakePollingFileWatcher(kModWatcherDebounceMs);
-            if (watcher->WatchDirectory(path)) m_overlays.mod_watchers.push_back(std::move(watcher));
-        }
-    }
+    AttachModWatchers(options, bridge, m_overlays.mod_watchers);
     if (options.dev_mode) {
         DevOverlayContext ctx{};
         ctx.world = &world;
@@ -149,7 +188,7 @@ void Client::ConfigureBridgeAndPerf() {
 }
 
 void Client::OpenRuntimeModule() {
-    if (m_sim.options.standalone) {
+    if (m_sim.options.standalone || (!m_sim.options.packs.empty() && m_sim.options.disc.empty())) {
         if (!m_sim.host.LoadDynamic(m_sim.options.game))
             throw std::runtime_error("cannot start game module " + m_sim.options.game + ": " +
                                      m_sim.bridge.frame.status_banner);
@@ -162,12 +201,13 @@ void Client::OpenStreamAndMedia() {
     const auto& options = m_sim.options;
     const auto* movie = options.offscreen && options.movie.empty() ? "none" : options.movie.c_str();
     const auto* stream = m_sim.world.Registry().ctx().find<PlaybackStream>();
-    if (options.standalone && !stream && options.pcm_out.empty()) return;
+    const bool pack_mode = !options.packs.empty() && options.disc.empty();
+    if (options.standalone && !pack_mode && !stream && options.pcm_out.empty()) return;
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
     OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract(), m_session.pcm);
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
     if (!m_present.media.Open(m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
-                              options.mute_audio, stream_rate))
+                              options.mute_audio, stream_rate, &m_core.vfs))
         throw std::runtime_error("media initialization failed");
 }
 

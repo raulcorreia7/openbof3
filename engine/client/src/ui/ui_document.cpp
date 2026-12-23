@@ -94,6 +94,12 @@ usize EmitUiTreeQuads(ArenaUIDrawList& draw_list, const UIResolvedTree& tree, co
             if (const UISpriteSpec* spec = textures.GetByName(el.sprite)) {
                 emitted += EmitSpriteQuads(draw_list, *spec, el.rect, el.color, base_layer + 1u);
             }
+        } else if (el.kind == UIElementKind::Text && !el.text.empty()) {
+            const StrView copied = draw_list.CopyText(el.text);
+            if (!copied.empty() && draw_list.PushLabel(UIDrawLabel{
+                                       .rect = el.rect, .rgba = el.color, .layer = base_layer + 2u, .text = copied})) {
+                ++emitted;
+            }
         } else if (el.kind == UIElementKind::Markdown && !el.text.empty()) {
             const MarkdownLayout& md = md_cache.GetOrBuild(el.text, el.rect.w);
             emitted += RenderMarkdownToDrawList(draw_list, md, el.rect, base_layer + 2u);

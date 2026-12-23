@@ -50,12 +50,20 @@ struct ChromeRect {
     f32 h = 0.0f;
 };
 
+inline constexpr openbof::ColorRGBA kDefaultClearColor{0.03f, 0.04f, 0.08f, 1.0f};
+inline constexpr u32 kDefaultBackdropLayer = 4u;
+inline constexpr u32 kDefaultWindowLayer = 10u;
+inline constexpr u32 kDefaultGaugeLayer = 14u;
+inline constexpr u32 kDefaultCursorLayer = 22u;
+inline constexpr u32 kDefaultTextLayer = 20u;
+inline constexpr u32 kDefaultTabsLayer = 12u;
+
 struct ChromeDrawBuffer {
     std::vector<openbof::Quad2D> quads;
     std::vector<openbof::Label2D> labels;
     std::vector<openbof::SpriteDraw> sprites;
     std::vector<Str> label_storage;
-    openbof::ColorRGBA clear_color{0.03f, 0.04f, 0.08f, 1.0f};
+    openbof::ColorRGBA clear_color = kDefaultClearColor;
 
     void Clear() noexcept;
     void PushQuad(ChromeRect rect, openbof::ColorRGBA color, u32 layer);
@@ -86,21 +94,22 @@ struct NineSliceTextures {
 [[nodiscard]] cstr WindowFrameModeName(WindowFrameMode mode) noexcept;
 [[nodiscard]] cstr WindowBackdropName(u8 backdrop) noexcept;
 
-void DrawChromeBackdrop(ChromeDrawBuffer& out, WindowSkin skin, f32 ratio, u32 layer = 4u, u64 backdrop_tex = 0u);
+void DrawChromeBackdrop(ChromeDrawBuffer& out, WindowSkin skin, f32 ratio, u32 layer = kDefaultBackdropLayer,
+                        u64 backdrop_tex = 0u);
 
 void DrawChromeWindow(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, ChromeRect logical_rect,
-                      u32 layer = 10u, const NineSliceTextures* textures = nullptr);
+                      u32 layer = kDefaultWindowLayer, const NineSliceTextures* textures = nullptr);
 
 void DrawChromeGauge(ChromeDrawBuffer& out, const ViewportCanvas& canvas, ChromeRect logical_rect, f32 fill_ratio,
-                     openbof::ColorRGBA fill_color, u32 layer = 14u);
+                     openbof::ColorRGBA fill_color, u32 layer = kDefaultGaugeLayer);
 
 void DrawChromeCursor(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 size_px,
-                      openbof::ColorRGBA color, u32 layer = 22u);
+                      openbof::ColorRGBA color, u32 layer = kDefaultCursorLayer);
 
 void DrawChromeText(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px, StrView text,
-                    openbof::ColorRGBA color, u32 layer = 20u);
+                    openbof::ColorRGBA color, u32 layer = kDefaultTextLayer);
 
 void DrawChromeTabs(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, ChromeRect logical_rect,
-                    Span<const StrView> titles, usize active_index, u32 layer = 12u);
+                    Span<const StrView> titles, usize active_index, u32 layer = kDefaultTabsLayer);
 
 } // namespace bof3

@@ -3,9 +3,20 @@
 #include <bof3/systems/post_battle_recovery.hpp>
 
 #include <format>
+#include <utility>
 
 namespace bof3 {
 namespace {
+
+constexpr ChromeRect kPromptRect{56.0f, 82.0f, 208.0f, 64.0f};
+constexpr u32 kPromptWindowLayer = 24u;
+constexpr f32 kPromptTextX = 68.0f;
+constexpr f32 kPromptTitleY = 92.0f;
+constexpr f32 kPromptTitleFontPx = 10.0f;
+constexpr f32 kPromptCostY = 110.0f;
+constexpr f32 kPromptCostFontPx = 9.0f;
+constexpr u32 kPromptTextLayer = 26u;
+constexpr openbof::ColorRGBA kInsufficientColor{0.96f, 0.36f, 0.36f, 1.0f};
 
 void RestoreMember(entt::registry& reg, entt::entity entity) {
     if (entity == entt::null || !reg.valid(entity)) return;
@@ -42,7 +53,7 @@ InnOutcome InnService::Rest(entt::registry& reg, const systems::PartyRoster& ros
     if (roster.TotalCount() == 0u) return InnOutcome::NoParty;
     const u32 cost = CalculateCost(offer, roster);
     if (out_cost != nullptr) *out_cost = cost;
-    if (inventory.currency < static_cast<i64>(cost)) return InnOutcome::InsufficientZenny;
+    if (std::cmp_less(inventory.currency, cost)) return InnOutcome::InsufficientZenny;
     inventory.currency -= static_cast<i64>(cost);
     RestoreAllMembers(reg, roster);
     if (bus != nullptr) {
@@ -52,13 +63,14 @@ InnOutcome InnService::Rest(entt::registry& reg, const systems::PartyRoster& ros
 }
 
 void InnService::RenderPrompt(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, u32 cost,
-                              i64 held_zenny) const {
+                              i64 held_zenny) {
     const SkinPalette pal = LookupSkinPalette(skin);
-    DrawChromeWindow(out, skin, canvas, {56.0f, 82.0f, 208.0f, 64.0f}, 24u);
-    DrawChromeText(out, canvas, 68.0f, 92.0f, 10.0f, "Stay at the inn?", pal.accent, 26u);
-    DrawChromeText(out, canvas, 68.0f, 110.0f, 9.0f, std::format("Cost: {}z  (Held: {}z)", cost, held_zenny),
-                   held_zenny >= static_cast<i64>(cost) ? pal.text : openbof::ColorRGBA{0.96f, 0.36f, 0.36f, 1.0f},
-                   26u);
+    DrawChromeWindow(out, skin, canvas, kPromptRect, kPromptWindowLayer);
+    DrawChromeText(out, canvas, kPromptTextX, kPromptTitleY, kPromptTitleFontPx, "Stay at the inn?", pal.accent,
+                   kPromptTextLayer);
+    DrawChromeText(out, canvas, kPromptTextX, kPromptCostY, kPromptCostFontPx,
+                   std::format("Cost: {}z  (Held: {}z)", cost, held_zenny),
+                   std::cmp_greater_equal(held_zenny, cost) ? pal.text : kInsufficientColor, kPromptTextLayer);
 }
 
 } // namespace bof3

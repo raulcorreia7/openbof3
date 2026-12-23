@@ -46,7 +46,7 @@ enum class PartyMember : u8 {
     return u32{1} << static_cast<u32>(member);
 }
 
-enum class EncounterId : u32 {
+enum class EncounterId : u8 {
     None = 0u,
     Torast = 8u,
     Kassen = 9u,
@@ -75,7 +75,7 @@ enum class EncounterId : u32 {
     Shroom = 54u,
 };
 
-enum class GeneId : u32 {
+enum class GeneId : u8 {
     Flame = 0u,
     Frost = 1u,
     Thunder = 2u,
@@ -85,7 +85,7 @@ enum class GeneId : u32 {
     Mutant = 12u,
 };
 
-enum class AreaId : u16 {
+enum class AreaId : u8 {
     Mcneil = 0u,
     CedarWoodsHouse = 5u,
     CedarWoodsBunyan = 8u,
@@ -151,7 +151,7 @@ enum class AreaId : u16 {
     FairyVillageDolphin = 175u,
 };
 
-enum class VitalItemId : u32 {
+enum class VitalItemId : u8 {
     None = 0u,
     Flier = 1u,
     GuildLetter = 2u,
@@ -277,7 +277,7 @@ struct ChapterState {
     void GrantZenny(i64 amount, ChapterBeat* beat = nullptr) noexcept;
     void GrantItem(VitalItemId item, ChapterBeat* beat = nullptr) noexcept;
     void ChangeArea(AreaId area, f32 x, f32 y, u32 entry_flags, ChapterBeat* beat = nullptr) noexcept;
-    void StartBattle(EncounterId encounter, StrView label, ChapterBeat* beat = nullptr) noexcept;
+    static void StartBattle(EncounterId encounter, StrView label, ChapterBeat* beat = nullptr) noexcept;
     void StartDialogue(u32 message_id, StrView label, ChapterBeat* beat = nullptr) noexcept;
 
     [[nodiscard]] TriggerContext ToTriggerContext(const StepInput& input) const noexcept;
@@ -296,7 +296,7 @@ struct DomainBridge {
     u16 pad_pressed = 0u;
 
     [[nodiscard]] domain::scenario::Host Bind(ChapterState& target_state, ChapterBeat& target_beat) noexcept;
-    void Commit() noexcept;
+    void Commit() const noexcept;
 };
 
 void ApplyTriggerEffect(ChapterState& state, const TriggerEffect& effect, ChapterBeat& beat);

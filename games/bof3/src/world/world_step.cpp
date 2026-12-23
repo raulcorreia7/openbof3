@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 
 namespace bof3 {
 namespace detail {
@@ -12,6 +13,9 @@ constexpr u32 kFlagWordShift = 6u;
 constexpr u32 kFlagBitMask = 63u;
 constexpr u32 kEventFlagBitOffset = 256u;
 constexpr u32 kOpeningDaunaScene = 5u;
+constexpr u32 kChildhoodFirstChapter = 2u;
+constexpr u32 kCedarChapter = 1u;
+constexpr u32 kNoMusicScore = std::numeric_limits<u32>::max();
 constexpr f32 kFixedCoordScale = static_cast<f32>(1 << domain::scenario::kCoordShift);
 constexpr f32 kBgmLevelScale = static_cast<f32>(domain::scenario::kBgmCueLevel);
 constexpr u8 kNoCamSlot = domain::scenario::kSlotNone;
@@ -130,7 +134,32 @@ void HandleScenarioPlaySe(void* user, u32 se_id) {
 void HandleScenarioBgmPlay(void* user, i32 id, i32 level, i32) {
     auto* hc = static_cast<ScenarioHostContext*>(user);
     const f32 gain = kBgmLevelScale > 0.0f ? std::clamp(static_cast<f32>(level) / kBgmLevelScale, 0.0f, 1.0f) : 1.0f;
+    if (hc->ctx->content != nullptr && id >= 0 && !hc->ctx->content->score_media_ids.empty()) {
+        (void)hc->scr->sound.PlayBgmScore(*hc->ctx->content, static_cast<u32>(id), gain, true, 0u, hc->ctx->services);
+        return;
+    }
     (void)hc->scr->sound.PlayBgm(static_cast<u64>(std::max<i32>(0, id)), gain, true, 0u, hc->ctx->services);
+}
+
+void HandleScenarioBgmPause(void* user, i32) {
+    auto* hc = static_cast<ScenarioHostContext*>(user);
+    (void)hc->scr->sound.StopBgm(0u, hc->ctx->services);
+}
+
+void HandleScenarioXaStart(void* user, i32 xa_index, i32) {
+    auto* hc = static_cast<ScenarioHostContext*>(user);
+    if (hc->ctx->content == nullptr || xa_index < 0) return;
+    const auto idx = static_cast<usize>(xa_index);
+    if (idx < hc->ctx->content->xa_media_ids.size()) {
+        (void)hc->scr->sound.PlayVoice(hc->ctx->content->xa_media_ids[idx], 1.0f, hc->ctx->services);
+    }
+}
+
+void HandleScenarioRebuildParty(void* user) {
+    auto* hc = static_cast<ScenarioHostContext*>(user);
+    if (hc->ctx->party.ActiveCount() == 0u && hc->ctx->content != nullptr) {
+        (void)SpawnPartyFromCatalog(*hc->world, *hc->ctx, hc->ctx->session.player_position);
+    }
 }
 
 void HandleLateBgmRequest(void* user, i32 id) {
@@ -251,7 +280,6 @@ void HandleScenarioNoopI32(void*, i32) {}
 void HandleScenarioNoopI32x3(void*, i32, i32, i32) {}
 void HandleScenarioNoopI32x4(void*, i32, i32, i32, i32) {}
 void HandleScenarioNoopI32x2(void*, i32, i32) {}
-void HandleScenarioNoopVoid(void*) {}
 void HandleScenarioNoopCam(void*, u8, const domain::scenario::SpawnCameraSpec&) {}
 
 [[nodiscard]] domain::scenario::Host BuildEarlyAdultHost(ScenarioHostContext& host_ctx, Game::ScreenState& scr) {
@@ -276,15 +304,15 @@ void HandleScenarioNoopCam(void*, u8, const domain::scenario::SpawnCameraSpec&) 
     host.start_message = &HandleScenarioMessage;
     host.play_se = &HandleScenarioPlaySe;
     host.bgm_play = &HandleScenarioBgmPlay;
-    host.bgm_pause = &HandleScenarioNoopI32;
+    host.bgm_pause = &HandleScenarioBgmPause;
     host.bgm_resume = &HandleScenarioNoopI32;
     host.bgm_fade_out = &HandleScenarioNoopI32x3;
     host.seq_fade_out = &HandleScenarioNoopI32x4;
     host.seq_stop = &HandleScenarioNoopI32x2;
     host.seq_play = &HandleScenarioNoopI32x4;
-    host.xa_start = &HandleScenarioNoopI32x2;
+    host.xa_start = &HandleScenarioXaStart;
     host.xa_idle = &HandleScenarioReady;
-    host.rebuild_party = &HandleScenarioNoopVoid;
+    host.rebuild_party = &HandleScenarioRebuildParty;
     host.find_free_spawned = &HandleScenarioNoSlot;
     host.spawn_camera_actor = &HandleScenarioNoopCam;
     host.set_area_draw_flags = &HandleScenarioDrawFlags;
@@ -468,6 +496,11 @@ void HandleFieldHotkeys(sim::SimWorld& world, GameContext& ctx, Game::ScreenStat
 [[nodiscard]] Opt<GameMode> HandleFieldStepResult(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr,
                                                   const FieldStepResult& res) {
     auto& s = ctx.session;
+    if (res.music_changed && ctx.content != nullptr) {
+        scr.last_field_music_score = scr.field.active_music_track;
+        (void)scr.sound.PlayBgmScore(*ctx.content, scr.field.active_music_track, 1.0f, true,
+                                     audio::SoundEngine::kDefaultFadeMs, ctx.services);
+    }
     if (res.battle_started && StartBattleFromField(world, ctx, scr, 0u, false, false, false)) {
         return GameMode::Battle;
     }
@@ -480,6 +513,47 @@ void HandleFieldHotkeys(sim::SimWorld& world, GameContext& ctx, Game::ScreenStat
         (void)scr.scene_runner.Start(&DaunaMineWhelpScene(), world, ctx, &scr.orbit_camera);
     }
     return {};
+}
+
+void AdvanceFinishedAct1Scene(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, core::StrID finished_id) {
+    if (finished_id == DaunaMineWhelpScene().id) {
+        ctx.session.chapter = kCedarChapter;
+        (void)scr.scene_runner.Start(&CedarWoodsCabinScene(), world, ctx, &scr.orbit_camera);
+    } else if (finished_id == CedarWoodsCabinScene().id) {
+        ctx.session.chapter = kCedarChapter;
+        (void)scr.scene_runner.Start(&CedarMcNeilArcScene(), world, ctx, &scr.orbit_camera);
+    } else if (finished_id == CedarMcNeilArcScene().id) {
+        ctx.session.chapter = kChildhoodFirstChapter;
+        ctx.session.chapter_step = 0u;
+    }
+}
+
+void StepActiveSceneRunner(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt, u32 pressed) {
+    if (scr.scene_runner.WaitingFor() == SceneWaitKind::CageEscape) {
+        CageEscape::Input cage_in{};
+        cage_in.frame = static_cast<u32>(ctx.session.tick_count);
+        cage_in.window_idle = !scr.dialogue.Active();
+        cage_in.up = ((pressed | ctx.input.held_mask) & openbof::kInputUp) != 0u;
+        cage_in.right = ((pressed | ctx.input.held_mask) & openbof::kInputRight) != 0u;
+        cage_in.down = ((pressed | ctx.input.held_mask) & openbof::kInputDown) != 0u;
+        cage_in.left = ((pressed | ctx.input.held_mask) & openbof::kInputLeft) != 0u;
+        if ((pressed & openbof::kInputConfirm) != 0u) cage_in.direction = 0;
+        scr.scene_runner.FeedCageInput(cage_in);
+    }
+    const core::StrID active_id = scr.scene_runner.ActiveSceneId();
+    const SceneStepReport rep = scr.scene_runner.Tick(dt, world, ctx, &scr.orbit_camera);
+    scr.active_fade_alpha = rep.fade_active ? rep.fade_alpha : 0.0f;
+    if (rep.finished) {
+        scr.active_fade_alpha = 0.0f;
+        AdvanceFinishedAct1Scene(world, ctx, scr, active_id);
+    }
+}
+
+void DrainSpellSfxCues(const GameContext& ctx, Game::ScreenState& scr) {
+    const Vec3 pos = ctx.session.player_position;
+    for (const u16 cue : scr.battle.DrainSpellSoundCues()) {
+        (void)scr.sound.PlaySfx(cue, 1.0f, 1.0f, pos, false, pos, ctx.services);
+    }
 }
 
 [[nodiscard]] Opt<GameMode> StepEndingMode(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr) {
@@ -549,9 +623,9 @@ constexpr std::array<StepGroup, static_cast<usize>(GameMode::Ending) + 1u> kStep
     case StepGroup::Field:
         return StepFieldMode(world, ctx, scr, dt, pressed);
     case StepGroup::Battle:
-        return StepBattleMode(world, scr, dt, repeated, pressed);
+        return StepBattleMode(world, ctx, scr, dt, repeated, pressed);
     case StepGroup::Dialogue:
-        return StepDialogueMode(ctx, scr, dt, repeated, pressed);
+        return StepDialogueMode(world, ctx, scr, dt, repeated, pressed);
     case StepGroup::Service:
         return StepMenuAndServiceModes(world, ctx, scr, dt, repeated, pressed);
     case StepGroup::WorldMap:
@@ -599,28 +673,57 @@ Opt<GameMode> StepFieldMode(sim::SimWorld& world, GameContext& ctx, Game::Screen
         if (const auto next = HandleFieldStepResult(world, ctx, scr, res)) return next;
     }
     if (scr.luau) (void)scr.luau->StepCustomTriggers(s.current_area_index, {s.player_position.x, s.player_position.z});
+    s.scene_script_active = scr.story_script_active || scr.scene_runner.Active();
+    s.camera_look_or_shop = (s.mode == GameMode::Shop);
     if (scr.scene_runner.Active()) {
-        (void)scr.scene_runner.Tick(dt, world, ctx, &scr.orbit_camera);
+        StepActiveSceneRunner(world, ctx, scr, dt, pressed);
         return {};
     }
+    scr.active_fade_alpha = 0.0f;
     return StepCampaignChapter(world, ctx, scr, pressed);
 }
 
-Opt<GameMode> StepDialogueMode(GameContext& ctx, Game::ScreenState& scr, f64 dt, u32 repeated, u32 pressed) {
+Opt<GameMode> StepDialogueMode(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt, u32 repeated,
+                               u32 pressed) {
+    const usize msg_idx = scr.dialogue.MessageIndex();
     scr.dialogue.Tick(dt, repeated, pressed, ctx.session.config.message_speed, &scr.menu_bus);
     if (scr.dialogue.Active()) return {};
+    const i32 choice = scr.dialogue.LastChoice();
+    if (choice >= 0) {
+        scr.scenario_vars.bytes[0] = static_cast<u8>(choice);
+        world.EventsBus().Emit<ChoicePicked>(msg_idx, choice);
+    }
+    world.EventsBus().Emit<DialogueFinished>(msg_idx, choice);
+    scr.scene_runner.AdvanceDialogue();
     scr.story_game_request = domain::scenario::kRequestIdle;
     return ctx.session.return_mode;
 }
 
-Opt<GameMode> StepBattleMode(sim::SimWorld& world, Game::ScreenState& scr, f64 dt, u32 repeated, u32 pressed) {
+Opt<GameMode> StepBattleMode(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt, u32 repeated,
+                             u32 pressed) {
     if (!scr.battle.Active()) return GameMode::Field;
     (void)scr.battle.HandleRingInput(world.Registry(), BuildRingInput(pressed, repeated), &world.EventsBus());
     scr.battle.Step(world.Registry(), dt, &world.EventsBus(), &world.Rules());
+    DrainSpellSfxCues(ctx, scr);
     if (!scr.battle.Status().finished) return {};
-    const bool wiped = scr.battle.Status().party_wiped;
+    const auto status = scr.battle.Status();
+    const auto boss_ending = scr.battle.BossEnding();
+    const auto boss_end = scr.battle.BossEndBattle();
+    if (status.victory) scr.scene_runner.NotifyBattleWon();
+    if (boss_ending.set_script_var0) scr.scenario_vars.bytes[0] = boss_ending.script_var0;
+    if (boss_ending.set_sub_step) ctx.session.chapter_step = boss_ending.sub_step;
+    if (boss_end.set_scene_record) ctx.session.scene_record = static_cast<i8>(boss_end.scene_record);
     scr.battle.Exit(world.Registry());
-    return wiped ? GameMode::Title : GameMode::Field;
+    if (!status.party_wiped && ctx.content != nullptr) {
+        if (boss_ending.set_bgm) {
+            (void)scr.sound.PlayBgmScore(*ctx.content, boss_ending.bgm_id, 1.0f, true,
+                                         audio::SoundEngine::kDefaultFadeMs, ctx.services);
+        } else if (scr.last_field_music_score != detail::kNoMusicScore) {
+            (void)scr.sound.PlayBgmScore(*ctx.content, scr.last_field_music_score, 1.0f, true,
+                                         audio::SoundEngine::kDefaultFadeMs, ctx.services);
+        }
+    }
+    return status.party_wiped ? GameMode::Title : GameMode::Field;
 }
 
 Opt<GameMode> StepMenuAndServiceModes(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt,
@@ -761,6 +864,7 @@ void Game::StepAudio(f64 dt) {
 
 void Game::Tick(const openbof::HostServiceTable* services, f64 dt) {
     Context().services = services;
+    detail::RefreshCookedVfsServices(Context(), services);
     m_screens->sound.AttachServices(services);
     m_world.BeginFrame(dt);
     m_world.Tick(dt);

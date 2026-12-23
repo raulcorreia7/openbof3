@@ -20,6 +20,7 @@ constexpr f64 kPost99StepGrowthRate = 0.04;
 constexpr i32 kFallbackHp = 8;
 constexpr i32 kFallbackAp = 2;
 constexpr i32 kFallbackCore = 1;
+constexpr i32 kMinPost99HpGain = 4;
 
 [[nodiscard]] i64 ReadI64(const sim::PrototypeRecord& rec, StrView key, i64 fallback = 0) noexcept {
     const auto it = rec.numbers.find(Str{key});
@@ -88,7 +89,7 @@ GrowthStep CharacterGrowth::ExtrapolatePost99(const GrowthStep& row99, i64 level
     const f64 avg_step =
         static_cast<f64>(base_step) * (1.0 + (0.5 * kPost99StepGrowthRate * static_cast<f64>(over + 1)));
     out.exp_threshold = row99.exp_threshold + static_cast<i64>(std::llround(avg_step * static_cast<f64>(over)));
-    out.hp = ScalePost99Stat(row99.hp, over, 4);
+    out.hp = ScalePost99Stat(row99.hp, over, kMinPost99HpGain);
     out.ap = ScalePost99Stat(row99.ap, over, 1);
     out.power = ScalePost99Stat(row99.power, over, 1);
     out.defense = ScalePost99Stat(row99.defense, over, 1);

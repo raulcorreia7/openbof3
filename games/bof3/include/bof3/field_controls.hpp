@@ -119,14 +119,28 @@ struct FieldControls {
     Stride (*stride)(u32, bool) noexcept = [](u32 ticks, bool running) noexcept {
         return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
     };
-    [[nodiscard]] bool Valid() const noexcept {
+    [[nodiscard]] bool NavigationValid() const noexcept {
         return requests.Valid() && placement.Valid() && routine.Valid() && walk.test && walk.advance &&
-               velocity.Valid() && steering.Valid() && path.Valid() && directions && face && pace && stride &&
-               map.choose && map.camp && map.region && map.landmark && contact.Valid() && forage.Valid() &&
-               motion.Valid() && turning.Valid() && blocks.Valid() && effects.Valid() && step_motion.Valid() &&
-               route_wait.Valid() && rocks.Valid() && cells.Valid() && movement.dispatch && movement.damage &&
-               arrival.Valid() && encounters.Valid() && jump.update && ladder.Valid() && party_modes.Valid() &&
-               cell_walk.Valid() && party_walk.Valid() && script_walk.Valid() && schedule.Valid();
+               velocity.Valid() && steering.Valid() && path.Valid() && arrival.Valid();
+    }
+
+    [[nodiscard]] bool WorldAndInteractionValid() const noexcept {
+        return map.choose && map.camp && map.region && map.landmark && contact.Valid() && forage.Valid() &&
+               encounters.Valid() && rocks.Valid() && cells.Valid();
+    }
+
+    [[nodiscard]] bool ActorRulesValid() const noexcept {
+        return motion.Valid() && turning.Valid() && blocks.Valid() && effects.Valid() && step_motion.Valid() &&
+               route_wait.Valid() && movement.dispatch && movement.damage && schedule.Valid();
+    }
+
+    [[nodiscard]] bool PartyAndHooksValid() const noexcept {
+        return directions && face && pace && stride && jump.update && ladder.Valid() && party_modes.Valid() &&
+               cell_walk.Valid() && party_walk.Valid() && script_walk.Valid();
+    }
+
+    [[nodiscard]] bool Valid() const noexcept {
+        return NavigationValid() && WorldAndInteractionValid() && ActorRulesValid() && PartyAndHooksValid();
     }
 };
 

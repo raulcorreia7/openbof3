@@ -51,12 +51,15 @@ struct EditorGizmoFlags {
     bool show_camera_reticle = true;
 };
 
+inline constexpr f32 kDefaultEditorFreeCamPitch = 0.45f;
+inline constexpr f32 kDefaultEditorFreeCamDistance = 12.0f;
+
 struct EditorFreeCam {
     bool enabled = false;
     Vec3 target{0.0f, 0.0f, 0.0f};
     f32 yaw = 0.0f;
-    f32 pitch = 0.45f;
-    f32 distance = 12.0f;
+    f32 pitch = kDefaultEditorFreeCamPitch;
+    f32 distance = kDefaultEditorFreeCamDistance;
 };
 
 struct EditorEnvironmentOverride {
@@ -234,42 +237,41 @@ private:
     bool DispatchEnvAction(EditorActionId action, const sim::RenderFrameOutput& frame) noexcept;
     bool HandleViewportMouse(const MouseState& mouse, const sim::RenderFrameOutput& frame) noexcept;
 
-    bool m_open = false;
-    EditorPlayMode m_play_mode = EditorPlayMode::Edit;
-    EditorBottomTab m_bottom_tab = EditorBottomTab::Console;
-    f32 m_time_scale = 1.0f;
-    u32 m_selected_entity = 0u;
     usize m_entity_scroll = 0u;
-    bool m_step_pending = false;
-
-    EditorGizmoFlags m_gizmos{};
-    EditorFreeCam m_free_cam{};
-    EditorEnvironmentOverride m_env{};
-
-    sim::WorldSnapshotBinary m_edit_world_snapshot{};
-    bool m_has_world_snapshot = false;
-    u32 m_edit_module_schema = 0u;
-    std::vector<byte> m_edit_module_bytes;
-    bool m_has_module_snapshot = false;
-
-    sim::SceneCamera m_saved_camera{};
-    bool m_camera_overridden = false;
-    sim::SceneEnvironment m_saved_environment{};
-    bool m_saved_allow_widescreen = true;
-    bool m_env_overridden = false;
-
-    bool m_orbiting = false;
-    Vec2 m_prev_mouse_pos{0.5f, 0.5f};
-
-    std::array<FrameSample, kFrameHistoryCapacity> m_frames{};
     usize m_frame_head = 0u;
     usize m_frame_count = 0u;
-
-    std::vector<EditorHitRect> m_hit_rects;
     usize m_lent_quad_count = 0u;
     usize m_lent_label_count = 0u;
     usize m_lent_tri_count = 0u;
+
+    sim::WorldSnapshotBinary m_edit_world_snapshot{};
+    std::vector<byte> m_edit_module_bytes;
+    std::vector<EditorHitRect> m_hit_rects;
+
+    sim::SceneCamera m_saved_camera{};
+    std::array<FrameSample, kFrameHistoryCapacity> m_frames{};
+
+    f32 m_time_scale = 1.0f;
+    u32 m_selected_entity = 0u;
+    u32 m_edit_module_schema = 0u;
+    Vec2 m_prev_mouse_pos{0.5f, 0.5f};
+
+    EditorEnvironmentOverride m_env{};
+    EditorFreeCam m_free_cam{};
+    sim::SceneEnvironment m_saved_environment{};
+
+    bool m_open = false;
+    EditorPlayMode m_play_mode = EditorPlayMode::Edit;
+    EditorBottomTab m_bottom_tab = EditorBottomTab::Console;
+    bool m_step_pending = false;
+    bool m_has_world_snapshot = false;
+    bool m_has_module_snapshot = false;
+    bool m_camera_overridden = false;
+    bool m_saved_allow_widescreen = true;
+    bool m_env_overridden = false;
+    bool m_orbiting = false;
     bool m_lent = false;
+    EditorGizmoFlags m_gizmos{};
 };
 
 } // namespace client

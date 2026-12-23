@@ -4,7 +4,7 @@
 
 namespace bof3::story::childhood {
 
-enum class ContestTrigger : u32 {
+enum class ContestTrigger : u8 {
     None = 0u,
     RegisterContest,
     SwapPartnerMomo,

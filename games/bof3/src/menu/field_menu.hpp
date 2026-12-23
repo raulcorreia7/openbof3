@@ -38,9 +38,13 @@ struct EquipStatDelta {
     bool eligible = true;
 };
 
+inline constexpr i64 kDefaultExpToNext = 100;
+inline constexpr u32 kDefaultFormationDefense = 6u;
+inline constexpr usize kFormationPartySize = 3u;
+
 struct MemberProgression {
     i64 exp = 0;
-    i64 exp_to_next = 100;
+    i64 exp_to_next = kDefaultExpToNext;
     u32 class_bit = 0u;
     std::vector<u32> learned_abilities{};
     std::vector<u32> learned_enemy_skills{};
@@ -53,8 +57,8 @@ struct FormationSlotOffset {
 
 struct FormationSpec {
     cstr name = "";
-    u32 defense_weight = 6u;
-    std::array<FormationSlotOffset, 3u> offsets{};
+    u32 defense_weight = kDefaultFormationDefense;
+    std::array<FormationSlotOffset, kFormationPartySize> offsets{};
 };
 
 inline constexpr usize kFormationCount = 6u;
@@ -150,8 +154,8 @@ private:
                       const MenuBindings& bindings) const;
     void RenderSkillNotes(ChromeDrawBuffer& out, const ViewportCanvas& canvas, WindowSkin skin,
                           const MenuBindings& bindings) const;
-    void RenderConfig(ChromeDrawBuffer& out, const ViewportCanvas& canvas, WindowSkin skin,
-                      const MenuBindings& bindings) const;
+    static void RenderConfig(ChromeDrawBuffer& out, const ViewportCanvas& canvas, WindowSkin skin,
+                             const MenuBindings& bindings);
 
     MenuTab m_tab = MenuTab::Items;
     usize m_member_index = 0u;

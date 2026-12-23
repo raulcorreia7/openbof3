@@ -1,3 +1,5 @@
+#include <bof3/cooked_content.hpp>
+
 #include "world/world_internal.hpp"
 
 #include <algorithm>
@@ -17,12 +19,106 @@ constexpr f32 kDegToRad = math::kPi / 180.0f;
 constexpr f32 kModNoticeTtlSec = 3.0f;
 constexpr usize kMaxModScriptBytes = 1024u * 1024u;
 constexpr usize kMaxManifestBytes = 64u * 1024u;
+constexpr usize kMaxCookedChunkBytes = 64u * 1024u * 1024u;
+constexpr usize kMaxCookedAreaBytes = 32u * 1024u * 1024u;
 constexpr usize kStateHeaderWords = 3u;
 constexpr StrView kModManifestPath{"packs/manifest.txt"};
 constexpr StrView kScriptDataPath{"scripts/data.luau"};
 constexpr StrView kScriptDataUpdatesPath{"scripts/data-updates.luau"};
 constexpr StrView kScriptDataFinalPath{"scripts/data-final-fixes.luau"};
 constexpr StrView kScriptControlPath{"scripts/control.luau"};
+
+struct VfsCookedAreaSource {
+    const openbof::HostServiceTable* services = nullptr;
+};
+
+[[nodiscard]] bool ReadVfsBytes(const openbof::HostServiceTable* services, StrView path, usize max_bytes,
+                                std::vector<byte>& out) {
+    out.clear();
+    if (!openbof::SupportsVFS(services) || services->vfs->stat_file == nullptr || services->vfs->read_file == nullptr) {
+        return false;
+    }
+    const Str path_str{path};
+    openbof::FileStat info{};
+    if (!services->vfs->stat_file(services->host, path_str.c_str(), &info)) return false;
+    if (!info.exists || info.is_directory || info.size == 0u || info.size > max_bytes) return false;
+    out.resize(static_cast<usize>(info.size));
+    usize read_size = 0u;
+    if (!services->vfs->read_file(services->host, path_str.c_str(), reinterpret_cast<u8*>(out.data()), out.size(),
+                                  &read_size)) {
+        out.clear();
+        return false;
+    }
+    out.resize(read_size);
+    return !out.empty();
+}
+
+bool LoadCookedAreaFromVfsThunk(void* ctx, u32 index, FieldMap* out, Str* error) {
+    auto* src = static_cast<VfsCookedAreaSource*>(ctx);
+    if (src == nullptr || out == nullptr) {
+        if (error != nullptr) *error = "cooked area loader missing context";
+        return false;
+    }
+    std::vector<byte> bytes;
+    const Str path = CookedAreaPath(index);
+    if (!ReadVfsBytes(src->services, path, kMaxCookedAreaBytes, bytes)) {
+        if (error != nullptr) *error = "missing cooked area: " + path;
+        return false;
+    }
+    auto decoded = DecodeFieldMap(bytes);
+    if (!decoded) {
+        if (error != nullptr) *error = decoded.error();
+        return false;
+    }
+    *out = std::move(*decoded);
+    return true;
+}
+
+[[nodiscard]] bool LoadCookedImages(const openbof::HostServiceTable* services, StrView path,
+                                    std::vector<sim::RenderImage>& target, std::vector<byte>& buf) {
+    if (!ReadVfsBytes(services, path, kMaxCookedChunkBytes, buf)) return true;
+    auto decoded = DecodeRenderImageTable(buf);
+    if (!decoded) return false;
+    target = std::move(*decoded);
+    return true;
+}
+
+[[nodiscard]] bool LoadCookedEnemyAnims(const openbof::HostServiceTable* services, u32 shard_count,
+                                        std::vector<BattleAnimation>& target, std::vector<byte>& buf) {
+    for (u32 i = 0u; i < shard_count; ++i) {
+        if (!ReadVfsBytes(services, CookedEnemyAnimShardPath(i), kMaxCookedChunkBytes, buf)) return false;
+        if (!DecodeBattleAnimationShard(buf, target)) return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool AttachCookedContentFromVfs(const openbof::HostServiceTable* services, GameContext& ctx) {
+    std::vector<byte> buf;
+    if (!ReadVfsBytes(services, kCookedHeaderPath, kMaxCookedChunkBytes, buf)) return false;
+    const auto hdr = DecodeCookedHeader(buf);
+    if (!hdr) return false;
+    auto cooked = std::make_shared<GameContent>();
+    if (!ReadVfsBytes(services, kCookedCatalogPath, kMaxCookedChunkBytes, buf) || !DecodeCookedCatalog(buf, *cooked)) {
+        return false;
+    }
+    if (!LoadCookedImages(services, kCookedSpritesPath, cooked->sprites, buf) ||
+        !LoadCookedImages(services, kCookedArtPath, cooked->art, buf) ||
+        !LoadCookedImages(services, kCookedEnemiesPath, cooked->enemies, buf)) {
+        return false;
+    }
+    if (ReadVfsBytes(services, kCookedPartyAnimPath, kMaxCookedChunkBytes, buf) &&
+        !DecodeBattleAnimationShard(buf, cooked->party_animations)) {
+        return false;
+    }
+    if (!LoadCookedEnemyAnims(services, hdr->enemy_anim_shard_count, cooked->enemy_animations, buf)) return false;
+    auto source = std::make_shared<VfsCookedAreaSource>(VfsCookedAreaSource{services});
+    cooked->area_source_ctx = source.get();
+    cooked->load_area_fn = &LoadCookedAreaFromVfsThunk;
+    cooked->area_source = std::move(source);
+    ctx.cooked_content = std::move(cooked);
+    ctx.content = ctx.cooked_content.get();
+    return true;
+}
 
 [[nodiscard]] bool ReadVfsText(const openbof::HostServiceTable* services, StrView path, usize max_bytes, Str& out) {
     out.clear();
@@ -115,7 +211,12 @@ void InitLuauRuntime(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& 
         transition_mode(GameMode::Shop);
     };
     hooks.on_play_music = [&ctx, &scr](StrView, i32 track) {
-        (void)scr.sound.PlayBgm(static_cast<u64>(std::max<i32>(0, track)), 1.0f, true, 0u, ctx.services);
+        const u32 score_idx = static_cast<u32>(std::max<i32>(0, track));
+        if (ctx.content != nullptr && track >= 0) {
+            (void)scr.sound.PlayBgmScore(*ctx.content, score_idx, 1.0f, true, 0u, ctx.services);
+            return;
+        }
+        (void)scr.sound.PlayBgm(score_idx, 1.0f, true, 0u, ctx.services);
     };
     hooks.on_notify = [&ctx, &scr](StrView message) {
         scr.hud.QueueNotice(0u, "Mod", message, kModNoticeTtlSec);
@@ -127,6 +228,7 @@ void InitLuauRuntime(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& 
 void InitializeSessionState(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr,
                             const std::function<void(GameMode)>& transition_mode) {
     systems::RegisterStatReactors(world.Registry());
+    scr.battle.AttachInventory(&ctx.inventory);
     if (ctx.content != nullptr) {
         scr.fishing.LoadFromContent(*ctx.content);
         scr.fairy_village.LoadFromContent(*ctx.content);
@@ -143,12 +245,49 @@ void InitializeSessionState(sim::SimWorld& world, GameContext& ctx, Game::Screen
 }
 
 void AttachContentFromVfs(const openbof::HostServiceTable* services, GameContext& ctx) {
-    if (!openbof::SupportsVFS(services) || services->vfs->get_content == nullptr) return;
-    u64 schema = 0u;
-    const void* raw = nullptr;
-    if (services->vfs->get_content(services->host, &schema, &raw) && schema == GameContent::kSchema) {
-        ctx.content = static_cast<const GameContent*>(raw);
+    if (!openbof::SupportsVFS(services)) return;
+    if (services->vfs->get_content != nullptr) {
+        u64 schema = 0u;
+        const void* raw = nullptr;
+        if (services->vfs->get_content(services->host, &schema, &raw) && schema == GameContent::kSchema) {
+            ctx.content = static_cast<const GameContent*>(raw);
+            return;
+        }
     }
+    if (ctx.cooked_content) {
+        ctx.content = ctx.cooked_content.get();
+        RefreshCookedVfsServices(ctx, services);
+        return;
+    }
+    (void)AttachCookedContentFromVfs(services, ctx);
+}
+
+void OpenDialogueForEvent(const DialogueStarted& ev, GameContext& ctx, Game::ScreenState& scr,
+                          const std::function<void(GameMode)>& transition_mode) {
+    if (scr.dialogue.Active()) return;
+    auto& s = ctx.session;
+    DialogueScriptRequest req{};
+    req.area_index = ev.area_index;
+    req.message_index = ev.message_index;
+    req.text_key = "field.msg." + std::to_string(ev.message_index);
+    req.fallback_text = "Message " + std::to_string(ev.message_index);
+    if (ev.area_index == kSystemMessageAreaSentinel) {
+        if (ctx.content != nullptr && ev.message_index < ctx.content->system_messages.size() &&
+            !ctx.content->system_messages[ev.message_index].empty()) {
+            req.fallback_text = ctx.content->system_messages[ev.message_index];
+        }
+    } else if (const FieldMap* area = ctx.areas.Find(ev.area_index); area != nullptr) {
+        if (ev.message_index < area->messages.size() && !area->messages[ev.message_index].empty()) {
+            req.fallback_text = area->messages[ev.message_index];
+        }
+        if (ev.message_index < area->message_choices.size()) req.choices = area->message_choices[ev.message_index];
+    }
+    DialogueTokens tokens{};
+    tokens.hero_name = s.hero_name;
+    scr.dialogue.Open(req, tokens, nullptr, &scr.menu_bus);
+    scr.story_game_request = domain::scenario::kRequestMessage;
+    s.return_mode = s.mode;
+    transition_mode(GameMode::Dialogue);
 }
 
 } // namespace
@@ -216,7 +355,12 @@ bool StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenSt
     setup.party_entities = ctx.party.active_members;
     setup.party_slugs = slugs;
     setup.enemies = enemies;
+    scr.battle.AttachInventory(&ctx.inventory);
     scr.battle.Enter(world.Registry(), ctx.content, area, setup, &world.EventsBus());
+    if (ctx.content != nullptr) {
+        (void)scr.sound.PlayBattleBgm(*ctx.content, encounter_slot, 1.0f, true, audio::SoundEngine::kDefaultFadeMs,
+                                      ctx.services);
+    }
     return true;
 }
 
@@ -247,6 +391,14 @@ void LoadVfsModPacks(const openbof::HostServiceTable* services, GameContext& ctx
     }
 }
 
+void RefreshCookedVfsServices(GameContext& ctx, const openbof::HostServiceTable* services) noexcept {
+    if (!ctx.cooked_content || ctx.cooked_content->load_area_fn != &LoadCookedAreaFromVfsThunk ||
+        ctx.cooked_content->area_source_ctx == nullptr) {
+        return;
+    }
+    static_cast<VfsCookedAreaSource*>(ctx.cooked_content->area_source_ctx)->services = services;
+}
+
 } // namespace detail
 
 Game::Game() : m_screens(std::make_unique<ScreenState>()) {
@@ -269,6 +421,7 @@ bool Game::Load(const openbof::HostServiceTable* services, bool reload) {
     auto& scr = *m_screens;
     scr.sound.AttachServices(services);
     detail::AttachContentFromVfs(services, ctx);
+    detail::RefreshCookedVfsServices(ctx, services);
     if (reload) ++ctx.session.reload_count;
     if (!m_initialized) {
         detail::InitializeSessionState(m_world, ctx, scr, [this](GameMode next) { TransitionMode(next); });
@@ -328,6 +481,11 @@ void Game::RegisterSystems() {
         Context().session.return_mode = Context().session.mode;
         TransitionMode(GameMode::Camp);
     }));
+    scr.subscriptions.Add(bus.Subscribe<DialogueStarted>([this](const DialogueStarted& ev) {
+        detail::OpenDialogueForEvent(ev, Context(), *m_screens, [this](GameMode next) { TransitionMode(next); });
+    }));
+    scr.subscriptions.Add(bus.Subscribe<DragonTransformed>(
+        [this](const DragonTransformed& ev) { m_screens->battle.HandleDragonTransformed(m_world.Registry(), ev); }));
     scr.subscriptions.Add(bus.Subscribe<WorldMapEntered>([this](const WorldMapEntered& ev) {
         if (Context().content == nullptr) return;
         m_screens->world_map.Enter(ev.from_area, Context().content->world_map, &m_screens->menu_bus);

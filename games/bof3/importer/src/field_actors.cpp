@@ -56,6 +56,132 @@ constexpr usize kAreaDirEntryBytes = 4u;
 constexpr usize kDuelPosOffset = 4u;
 constexpr usize kDuelActorPosOffset = 6u;
 constexpr usize kGarrDuelAreaIndex = 85u;
+constexpr usize kSetupListsHeaderOffset = 4u;
+constexpr usize kScriptDirHeaderOffset = 16u;
+constexpr usize kScriptIndexRowOffset = 16u;
+constexpr usize kPtrSizeBytes = 4u;
+constexpr u32 kMaxRouteFamily = 4u;
+constexpr usize kMaxScriptProgramBytes = 1024u;
+constexpr usize kMaxSetupListEntries = 0x1000u;
+constexpr usize kMaxSetupChainBytes = 4096u;
+constexpr u32 kRouteOpLoop = 0x0bu;
+constexpr u32 kRouteOpLabel = 0x0au;
+constexpr u32 kRouteOpTurn = 0xc8u;
+constexpr u32 kRouteOpHold = 0xe5u;
+constexpr usize kRouteTurnBytes = 3u;
+constexpr auto kHeaderPointerOffsets =
+    std::to_array<usize>({0u, 4u, 8u, 12u, 16u, 20u, 24u, 28u, 32u, 36u, 40u, 44u, 52u, 56u, 60u, 64u});
+
+usize FindTableEnd(ByteSpan module, ByteSpan header, usize start_off, usize hdr_off) noexcept {
+    usize limit = module.size();
+    if (hdr_off > start_off) limit = std::min(limit, hdr_off);
+    for (const usize po : kHeaderPointerOffsets) {
+        const u32 addr = core::LoadLe<u32>(header.data() + po);
+        if (addr > kOverlayBase + start_off && addr < kOverlayBase + module.size()) {
+            limit = std::min(limit, static_cast<usize>(addr - kOverlayBase));
+        }
+    }
+    return limit;
+}
+
+std::vector<u8> ExtractSetupChain(ByteSpan module, usize start_off) {
+    std::vector<u8> bytes;
+    usize at = start_off;
+    while (at < module.size() && bytes.size() < kMaxSetupChainBytes) {
+        const u32 op = Octet(module, at);
+        if (op == kActorStopOpcode) {
+            bytes.push_back(static_cast<u8>(op));
+            return bytes;
+        }
+        const usize step = op < kActorControlBase ? field::kActorRecords[op >> kFamilyShiftBits].size
+                                                  : field::kControlSizes[op - kActorControlBase];
+        if (step == 0u || at + step > module.size() || bytes.size() + step > kMaxSetupChainBytes) return {};
+        for (usize i = 0u; i < step; ++i) bytes.push_back(static_cast<u8>(Octet(module, at + i)));
+        at += step;
+    }
+    return {};
+}
+
+void DecodeSetupLists(FieldMap& area, ByteSpan module, ByteSpan header, usize hdr_off) {
+    const usize list_off = OffsetOf(header, kSetupListsHeaderOffset);
+    if (list_off == 0u || list_off + kPtrSizeBytes > module.size()) return;
+    usize table_end = FindTableEnd(module, header, list_off, hdr_off);
+    usize last_non_empty = 0u;
+    bool any_non_empty = false;
+    for (usize slot = 0u; slot < kMaxSetupListEntries && list_off + (slot + 1u) * kPtrSizeBytes <= table_end; ++slot) {
+        const u32 raw_ptr = core::LoadLe<u32>(module.data() + list_off + slot * kPtrSizeBytes);
+        if (raw_ptr == 0u) {
+            area.setup_lists.emplace_back();
+            continue;
+        }
+        if (raw_ptr < kOverlayBase || raw_ptr - kOverlayBase >= module.size()) break;
+        const auto chain_off = static_cast<usize>(raw_ptr - kOverlayBase);
+        if (chain_off > list_off) table_end = std::min(table_end, chain_off);
+        auto chain = ExtractSetupChain(module, chain_off);
+        if (chain.empty()) break;
+        last_non_empty = slot;
+        any_non_empty = true;
+        area.setup_lists.push_back(std::move(chain));
+    }
+    if (!any_non_empty) {
+        area.setup_lists.clear();
+    } else if (last_non_empty + 1u < area.setup_lists.size()) {
+        area.setup_lists.resize(last_non_empty + 1u);
+    }
+}
+
+Opt<usize> NextScriptBoundary(ByteSpan module, ByteSpan header, usize hdr_off, usize dir_off, usize prog_off) noexcept {
+    usize limit = FindTableEnd(module, header, prog_off, hdr_off);
+    const usize dir_end = FindTableEnd(module, header, dir_off, hdr_off);
+    for (usize off = dir_off; off + kPtrSizeBytes <= dir_end; off += kPtrSizeBytes) {
+        const u32 raw_ptr = core::LoadLe<u32>(module.data() + off);
+        if (raw_ptr <= kOverlayBase) continue;
+        const auto target = static_cast<usize>(raw_ptr - kOverlayBase);
+        if (target > prog_off && target < module.size()) limit = std::min(limit, target);
+    }
+    return limit > prog_off ? Opt<usize>{limit} : std::nullopt;
+}
+
+void CopyScriptSlice(ByteSpan module, usize prog_off, usize max_end, bool unbounded_tail, std::vector<u8>& bytes) {
+    bytes.reserve(max_end - prog_off);
+    if (!unbounded_tail) {
+        for (usize at = prog_off; at < max_end; ++at) bytes.push_back(static_cast<u8>(Octet(module, at)));
+        return;
+    }
+    for (usize at = prog_off; at < max_end;) {
+        const u32 op = Octet(module, at);
+        bytes.push_back(static_cast<u8>(op));
+        if (op == kRouteOpLoop || op == kRouteOpHold || op == kActorStopOpcode) return;
+        usize extra = 0u;
+        if (op == kRouteOpLabel) {
+            extra = 1u;
+        } else if (op == kRouteOpTurn) {
+            extra = kRouteTurnBytes - 1u;
+        }
+        for (usize k = 1u; k <= extra && at + k < max_end; ++k) {
+            bytes.push_back(static_cast<u8>(Octet(module, at + k)));
+        }
+        at += 1u + extra;
+    }
+}
+
+std::vector<u8> ExtractActorScriptBytes(u32 family, ByteSpan row, ByteSpan module, ByteSpan header, usize hdr_off) {
+    if (family == 1u || family > kMaxRouteFamily || row.size() <= kScriptIndexRowOffset) return {};
+    const usize dir_off = OffsetOf(header, kScriptDirHeaderOffset);
+    if (dir_off == 0u) return {};
+    const usize entry_off = dir_off + kPtrSizeBytes * Octet(row, kScriptIndexRowOffset);
+    if (entry_off + kPtrSizeBytes > module.size()) return {};
+    const u32 prog_addr = core::LoadLe<u32>(module.data() + entry_off);
+    if (prog_addr < kOverlayBase || prog_addr - kOverlayBase >= module.size()) return {};
+    const auto prog_off = static_cast<usize>(prog_addr - kOverlayBase);
+    const auto end_opt = NextScriptBoundary(module, header, hdr_off, dir_off, prog_off);
+    if (!end_opt) return {};
+    const usize max_end = std::min(*end_opt, prog_off + kMaxScriptProgramBytes);
+    std::vector<u8> bytes;
+    // Copy the bounded directory slice; when there is no subsequent pointer boundary, stop at terminal opcodes.
+    CopyScriptSlice(module, prog_off, max_end, *end_opt == module.size(), bytes);
+    return bytes;
+}
 
 Vec2 ActorCoordinate(ByteSpan row, usize at) noexcept {
     return Vec2{static_cast<f32>(Octet(row, at)) + (Octet(row, at - 1u) ? 0.5f : 0.0f),
@@ -167,7 +293,8 @@ void ApplyActorSprites(u32 family, u16 id, ByteSpan row, const AreaSprites& spri
 }
 
 void DecodeStandardActor(FieldMap& area, u32 family, ByteSpan module, usize offset, ByteSpan row,
-                         const FieldGuard& guard, ByteSpan header, ByteSpan executable, const AreaSprites& sprites) {
+                         const FieldGuard& guard, ByteSpan header, usize hdr_off, ByteSpan executable,
+                         const AreaSprites& sprites) {
     const usize x = field::kActorRecords[family].position + 1u;
     Placement npc{};
     npc.position = ActorCoordinate(row, x);
@@ -184,12 +311,13 @@ void DecodeStandardActor(FieldMap& area, u32 family, ByteSpan module, usize offs
     ApplyActorRole(area, family, row, npc);
     ApplyActorSprites(family, id, row, sprites, npc);
     DecodeRoute(npc, row, module, header, executable);
+    npc.script_program = ExtractActorScriptBytes(family, row, module, header, hdr_off);
     if (!npc.waypoints.empty() && sprites.Available(id, 1u)) npc.motion = sprites.Animation(id, 1u);
     area.placements.push_back(std::move(npc));
 }
 
 void Actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const FieldGuard& guard, ByteSpan header,
-           ByteSpan executable, const AreaSprites& sprites) {
+           usize hdr_off, ByteSpan executable, const AreaSprites& sprites) {
     const auto family = Octet(module, offset) >> kFamilyShiftBits;
     if (family == kFamilyUnusedMin || family == kFamilyUnusedMax || family > kFamilyProp) return;
     if (family == kFamilyPanelMin || family == kFamilyPanelMax) {
@@ -199,7 +327,7 @@ void Actor(FieldMap& area, ByteSpan module, usize offset, ByteSpan row, const Fi
     } else if (family == kFamilyDirectSprite) {
         DecodeDirectSpriteActor(area, offset, row, guard);
     } else {
-        DecodeStandardActor(area, family, module, offset, row, guard, header, executable, sprites);
+        DecodeStandardActor(area, family, module, offset, row, guard, header, hdr_off, executable, sprites);
     }
 }
 
@@ -244,8 +372,9 @@ void DecodeFieldActors(const bof3::retail::EmiArchive& archive, ByteSpan executa
     actors::DecodeInteractions(area, module, header);
     const AreaSprites sprites(archive);
     const auto state = WalkActors(module, header, [&](usize at, ByteSpan row, const FieldGuard& guard) {
-        Actor(area, module, at, row, guard, header, executable, sprites);
+        Actor(area, module, at, row, guard, header, hdr_off, executable, sprites);
     });
+    DecodeSetupLists(area, module, header, hdr_off);
     area.initial_chapter = state.chapter.value_or(1u);
     area.last_room = state.last_room;
 }

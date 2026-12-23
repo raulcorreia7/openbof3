@@ -33,8 +33,13 @@ bool SendFloat(const openbof::UIServiceTable& ui, void* host, cstr key, f64 valu
     return ui.set_value(host, key, &v);
 }
 
+constexpr u32 kTwoDigitThreshold = 10u;
+constexpr f32 kFishingTensionEpsilon = 0.0001f;
+constexpr u64 kSecondsPerHour = 3600ULL;
+constexpr u64 kSecondsPerMinute = 60ULL;
+
 [[nodiscard]] Str TwoDigit(u32 value) {
-    if (value < 10u) return "0" + std::to_string(value);
+    if (value < kTwoDigitThreshold) return "0" + std::to_string(value);
     return std::to_string(value);
 }
 
@@ -42,9 +47,9 @@ bool SendFloat(const openbof::UIServiceTable& ui, void* host, cstr key, f64 valu
 
 Str HudBridge::FormatClock(f64 play_seconds) {
     const u64 total = static_cast<u64>(std::max(0.0, std::floor(play_seconds)));
-    const u32 hours = static_cast<u32>(total / 3600ULL);
-    const u32 minutes = static_cast<u32>((total % 3600ULL) / 60ULL);
-    const u32 seconds = static_cast<u32>(total % 60ULL);
+    const u32 hours = static_cast<u32>(total / kSecondsPerHour);
+    const u32 minutes = static_cast<u32>((total % kSecondsPerHour) / kSecondsPerMinute);
+    const u32 seconds = static_cast<u32>(total % kSecondsPerMinute);
     return TwoDigit(hours) + ":" + TwoDigit(minutes) + ":" + TwoDigit(seconds);
 }
 
@@ -102,7 +107,7 @@ void HudBridge::CaptureContext(const GameContext& ctx, const HudExtras& extras) 
 }
 
 void HudBridge::SetFishing(bool active, f32 tension, StrView state_name, u32 spot_index) {
-    if (m_current.fishing_active == active && std::abs(m_current.fishing_tension - tension) < 0.0001f &&
+    if (m_current.fishing_active == active && std::abs(m_current.fishing_tension - tension) < kFishingTensionEpsilon &&
         m_current.fishing_state == state_name && m_current.fishing_spot == spot_index) {
         return;
     }
@@ -210,13 +215,14 @@ usize HudBridge::SyncFromContext(const GameContext& ctx, const openbof::HostServ
 
 usize HudBridge::PushScreen(const openbof::UIServiceTable& ui, void* host) {
     usize calls = 0u;
-    const StrView next = ScreenForMode(m_current.mode);
+    const cstr next_cstr = ScreenForMode(m_current.mode);
+    const StrView next{next_cstr};
     if (next == m_active_screen) return 0u;
     if (!m_active_screen.empty() && ui.hide_screen != nullptr) {
         if (ui.hide_screen(host, m_active_screen.c_str())) ++calls;
     }
     if (ui.show_screen != nullptr) {
-        if (ui.show_screen(host, next.data())) ++calls;
+        if (ui.show_screen(host, next_cstr)) ++calls;
     }
     m_active_screen.assign(next);
     return calls;

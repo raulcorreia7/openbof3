@@ -93,6 +93,7 @@ void EnterFieldArea(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& s
     scr.orbit_camera.SnapCut(s.player_position);
     s.camera_cut_epoch = scr.orbit_camera.CutEpoch();
     s.camera_yaw_deg = static_cast<f32>(scr.orbit_camera.TargetYawDegrees());
+    scr.scene_runner.NotifyAreaLoaded(area_index);
     world.EventsBus().Emit<AreaLoaded>(area_index, s.current_area_id);
     ctx.areas.PrefetchNeighbors(*ctx.content, area_index);
 }

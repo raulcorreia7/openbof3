@@ -24,6 +24,147 @@ bool ShouldPresentFrame(bool capture_only, bool offscreen, bool last, const Str&
     return last || offscreen;
 }
 
+struct EditorStepDecision {
+    bool frozen = false;
+    f64 step_dt = 0.0;
+};
+
+void PrepareFrameInput(Command& cmd, bool dev_mode, ModOverlay& mod_overlay, DevOverlay& dev_overlay, Media& media) {
+    if (cmd.input.pressed_mask & InputKeyReload) {
+        mod_overlay.Invalidate();
+        if (dev_mode) dev_overlay.NoteModReload();
+    }
+    if (media.ShouldSkip(cmd.input)) {
+        media.SkipMovie();
+        cmd.input = {};
+    }
+}
+
+[[nodiscard]] EditorStepDecision ResolveEditorStep(EditorWorkspace& ws, f64 base_tick_seconds) noexcept {
+    if (!ws.IsOpen()) return {false, base_tick_seconds};
+    const EditorPlayMode edit_mode = ws.PlayMode();
+    if (edit_mode == EditorPlayMode::Edit || edit_mode == EditorPlayMode::Paused) return {true, 0.0};
+    const f64 step_dt = base_tick_seconds * static_cast<f64>(ws.TimeScale());
+    if (edit_mode == EditorPlayMode::Stepping) (void)ws.ConsumeStepTick();
+    return {false, step_dt};
+}
+
+void FlushFramePcm(sim::RenderFrameOutput& frame, std::ofstream& pcm, Media& media, bool offscreen, bool fast) {
+    if (frame.pcm_buffer.empty() || frame.pcm_sample_rate == 0u) return;
+    if (pcm.is_open()) {
+        const Span<const i16> samples{frame.pcm_buffer};
+        pcm.write(reinterpret_cast<const char*>(samples.data()), static_cast<std::streamsize>(samples.size_bytes()));
+        if (!pcm) throw std::runtime_error("PCM capture write failed");
+    }
+    if (!fast) {
+        const auto mode = offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
+        media.Submit(frame.pcm_buffer, frame, mode);
+    }
+    frame.pcm_buffer.clear();
+}
+
+void ApplyFrameAudioCommands(sim::RenderFrameOutput& frame) {
+    if (frame.audio_commands.empty()) return;
+    for (const auto& cmd : frame.audio_commands) {
+        switch (cmd.kind) {
+        case AudioCommand::Kind::PlayMusic:
+            frame.background_music = static_cast<u32>(cmd.id);
+            frame.stop_media = false;
+            break;
+        case AudioCommand::Kind::StopMusic:
+            frame.background_music = 0u;
+            frame.stop_media = true;
+            break;
+        case AudioCommand::Kind::PlaySound:
+            frame.audio_triggers.push_back({static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
+            break;
+        case AudioCommand::Kind::PlayVoice:
+        case AudioCommand::Kind::SetReverb:
+            break;
+        }
+    }
+    frame.audio_commands.clear();
+}
+
+void BindUiModelUpdate(IUIBackend& ui_backend, const UIBindingUpdate& upd) {
+    switch (upd.kind) {
+    case UIBindingUpdate::Kind::Bool:
+        ui_backend.BindModel(upd.key, upd.flag);
+        break;
+    case UIBindingUpdate::Kind::Int:
+        ui_backend.BindModel(upd.key, upd.integer);
+        break;
+    case UIBindingUpdate::Kind::Float:
+        ui_backend.BindModel(upd.key, upd.number);
+        break;
+    case UIBindingUpdate::Kind::Text:
+        ui_backend.BindModel(upd.key, upd.text);
+        break;
+    }
+}
+
+[[nodiscard]] Str ScreenShortName(StrView screen_id) {
+    const usize dot = screen_id.rfind('.');
+    return Str{dot == StrView::npos ? screen_id : screen_id.substr(dot + 1u)};
+}
+
+Opt<std::vector<byte>> ReadVfsBytes(const io::AsyncVFS& vfs, StrView path) {
+    const auto snap = vfs.Snapshot();
+    const auto st = snap.Stat(path);
+    if (!st || st->directory) return std::nullopt;
+    std::vector<byte> buf(static_cast<usize>(st->size));
+    if (st->size > 0u) {
+        const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{buf});
+        if (!read || *read != buf.size()) return std::nullopt;
+    }
+    return buf;
+}
+
+void MountScreenFromVfs(IUIBackend& ui_backend, const io::AsyncVFS& vfs, const Str& screen_id,
+                        std::vector<Str>& mounted) {
+    const Str short_name = ScreenShortName(screen_id);
+    const Str ext = ui_backend.BackendName() == "rmlui" ? ".rml" : ".toml";
+    const Str path = "ui/screens/" + short_name + ext;
+    const auto data = ReadVfsBytes(vfs, path);
+    if (!data) return;
+    const StrView markup{reinterpret_cast<const char*>(data->data()), data->size()};
+    if (!ui_backend.MountDocument(core::StrID{screen_id}, markup)) return;
+    if (std::ranges::find(mounted, screen_id) == mounted.end()) mounted.push_back(screen_id);
+}
+
+void UnmountScreenDoc(IUIBackend& ui_backend, const Str& screen_id, std::vector<Str>& mounted) {
+    (void)ui_backend.UnmountDocument(core::StrID{screen_id});
+    std::erase(mounted, screen_id);
+}
+
+void ApplyFrameUiCommands(sim::RenderFrameOutput& frame, IUIBackend* ui_backend, const io::AsyncVFS& vfs,
+                          std::vector<Str>& mounted_screens, NotificationCenter& notifications) {
+    constexpr u8 kMaxNotificationSeverity = static_cast<u8>(NotificationSeverity::Fallback);
+    constexpr u8 kGameNotifyPriority = 1u;
+    using core::operator""_id;
+    if (ui_backend) {
+        for (const auto& screen : frame.ui_commands.show_screens) {
+            ui_backend->BindModel("screen." + screen + ".visible", true);
+            MountScreenFromVfs(*ui_backend, vfs, screen, mounted_screens);
+        }
+        for (const auto& screen : frame.ui_commands.hide_screens) {
+            ui_backend->BindModel("screen." + screen + ".visible", false);
+            UnmountScreenDoc(*ui_backend, screen, mounted_screens);
+        }
+        for (const auto& upd : frame.ui_commands.bindings) {
+            BindUiModelUpdate(*ui_backend, upd);
+        }
+    }
+    for (const auto& note : frame.ui_commands.notifications) {
+        const auto sev = static_cast<NotificationSeverity>(std::min<u8>(note.severity, kMaxNotificationSeverity));
+        const NotificationRequest req{sev,          "game.notify"_id,    note.title, note.body,
+                                      note.ttl_sec, kGameNotifyPriority, true};
+        (void)notifications.Push(req);
+        if (ui_backend && !mounted_screens.empty()) (void)ui_backend->PushNotification(req);
+    }
+    frame.ui_commands = {};
+}
+
 } // namespace
 
 void Client::HandleHostCommands(Command& cmd) {
@@ -63,6 +204,7 @@ void Client::PresentFrameWithOverlay(const Command& cmd, bool extract_game, bool
     if (extract_game && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
     if (take_screenshot) Screenshot();
     DrawOverlays();
+    m_present.renderer.SetPostConfig(m_services.nextgen.EffectivePostConfig());
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_sim.bridge.width, m_sim.bridge.height,
                                  cmd.capture.empty() ? nullptr : cmd.capture.c_str()))
         throw std::runtime_error(error_msg);
@@ -79,6 +221,7 @@ void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Cl
         m_overlays.editor_workspace.RecordFrame(ms, 1u, m_sim.bridge.frame);
     }
     DrawOverlays();
+    m_present.renderer.SetPostConfig(m_services.nextgen.EffectivePostConfig());
     const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_sim.bridge.width, m_sim.bridge.height, capture_path))
         throw std::runtime_error("GPU draw or capture failed");
@@ -90,41 +233,28 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     const auto frame_start = Clock::now();
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
+    const bool take_snapshot = snapshot && last;
     const bool present = ShouldPresentFrame(options.capture_only, options.offscreen, last, cmd.capture);
-    const bool extract = present || (snapshot && last);
+    const bool extract = present || take_snapshot;
     ReclaimOverlays();
-    if (cmd.input.pressed_mask & InputKeyReload) {
-        m_overlays.mod_overlay.Invalidate();
-        if (options.dev_mode) m_overlays.dev_overlay.NoteModReload();
-    }
-    if (m_present.media.ShouldSkip(cmd.input)) {
-        m_present.media.SkipMovie();
-        cmd.input = {};
-    }
+    PrepareFrameInput(cmd, options.dev_mode, m_overlays.mod_overlay, m_overlays.dev_overlay, m_present.media);
     if (!m_present.media.PresentOpening(bridge.frame, m_session.tick_seconds, bridge.width, bridge.height)) {
-        const bool editor_open = m_overlays.editor_workspace.IsOpen();
-        const EditorPlayMode edit_mode = m_overlays.editor_workspace.PlayMode();
-        if (editor_open && (edit_mode == EditorPlayMode::Edit || edit_mode == EditorPlayMode::Paused)) {
+        const auto decision = ResolveEditorStep(m_overlays.editor_workspace, m_session.tick_seconds);
+        if (decision.frozen) {
             if (present) {
-                PresentFrameWithOverlay(cmd, extract, snapshot && last, "editor frame presentation failed");
+                PresentFrameWithOverlay(cmd, extract, take_snapshot, "editor frame presentation failed");
                 const f64 ms = std::chrono::duration<f64, std::milli>(Clock::now() - frame_start).count();
                 m_overlays.editor_workspace.RecordFrame(ms, 0u, bridge.frame);
             }
             return;
         }
-        const f64 step_dt = editor_open
-                                ? (m_session.tick_seconds * static_cast<f64>(m_overlays.editor_workspace.TimeScale()))
-                                : m_session.tick_seconds;
-        if (editor_open && edit_mode == EditorPlayMode::Stepping) {
-            (void)m_overlays.editor_workspace.ConsumeStepTick();
-        }
-        TickGame(cmd.input, step_dt, fast, extract);
+        TickGame(cmd.input, decision.step_dt, fast, extract);
     }
     cmd.input.pressed_mask = 0;
     // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
     if (bridge.request_quit || !extract) return;
     if (!present) {
-        if (snapshot && last) Screenshot();
+        if (take_snapshot) Screenshot();
         return;
     }
     PresentSingleFrame(cmd, last, snapshot, frame_start);
@@ -216,37 +346,45 @@ Str ApplyEditorFreecamSubcmd(EditorWorkspace& ws, const sim::RenderFrameOutput& 
     return "freecam " + sub + "=" + val_str;
 }
 
+Str ApplyEditorTabSubcmd(EditorWorkspace& ws, std::istringstream& in) {
+    Str tab_name;
+    if (!(in >> tab_name)) return "usage: editor tab <console|project|profiler>";
+    const auto parsed = ParseEditorBottomTab(tab_name);
+    if (!parsed) return "usage: editor tab <console|project|profiler>";
+    ws.SetBottomTab(*parsed);
+    return "editor tab=" + Str{EditorBottomTabName(*parsed)};
+}
+
+Str ApplyEditorSelectSubcmd(EditorWorkspace& ws, std::istringstream& in) {
+    Str idx_str;
+    u32 idx = 0u;
+    if (!(in >> idx_str) || !ParseEditorU32(idx_str, idx)) return "usage: editor select <idx>";
+    ws.SetSelectedEntity(idx);
+    return "editor select=" + std::to_string(idx);
+}
+
+Str ApplyEditorGizmosSubcmd(EditorWorkspace& ws, std::istringstream& in) {
+    Str mode;
+    if (!(in >> mode) || (mode != "on" && mode != "off")) return "usage: editor gizmos <on|off>";
+    ws.SetAllGizmos(mode == "on");
+    return "editor gizmos=" + mode;
+}
+
+Str ApplyEditorTimescaleSubcmd(EditorWorkspace& ws, std::istringstream& in) {
+    Str val_str;
+    f32 val = 1.0f;
+    if (!(in >> val_str) || !ParseEditorFloat(val_str, val)) return "usage: editor timescale <val>";
+    ws.SetTimeScale(val);
+    return "editor timescale=" + val_str;
+}
+
 Str ApplyEditorOptionSubcmd(EditorWorkspace& ws, const sim::RenderFrameOutput& frame, StrView verb,
                             std::istringstream& in, const std::function<Str(StrView)>& exec_dev) {
-    if (verb == "tab") {
-        Str tab_name;
-        if (!(in >> tab_name)) return "usage: editor tab <console|project|profiler>";
-        const auto parsed = ParseEditorBottomTab(tab_name);
-        if (!parsed) return "usage: editor tab <console|project|profiler>";
-        ws.SetBottomTab(*parsed);
-        return "editor tab=" + Str{EditorBottomTabName(*parsed)};
-    }
-    if (verb == "select") {
-        Str idx_str;
-        u32 idx = 0u;
-        if (!(in >> idx_str) || !ParseEditorU32(idx_str, idx)) return "usage: editor select <idx>";
-        ws.SetSelectedEntity(idx);
-        return "editor select=" + std::to_string(idx);
-    }
-    if (verb == "gizmos") {
-        Str mode;
-        if (!(in >> mode) || (mode != "on" && mode != "off")) return "usage: editor gizmos <on|off>";
-        ws.SetAllGizmos(mode == "on");
-        return "editor gizmos=" + mode;
-    }
+    if (verb == "tab") return ApplyEditorTabSubcmd(ws, in);
+    if (verb == "select") return ApplyEditorSelectSubcmd(ws, in);
+    if (verb == "gizmos") return ApplyEditorGizmosSubcmd(ws, in);
     if (verb == "freecam") return ApplyEditorFreecamSubcmd(ws, frame, in);
-    if (verb == "timescale") {
-        Str val_str;
-        f32 val = 1.0f;
-        if (!(in >> val_str) || !ParseEditorFloat(val_str, val)) return "usage: editor timescale <val>";
-        ws.SetTimeScale(val);
-        return "editor timescale=" + val_str;
-    }
+    if (verb == "timescale") return ApplyEditorTimescaleSubcmd(ws, in);
     if (verb == "exec") {
         Str rest;
         std::getline(in >> std::ws, rest);
@@ -443,44 +581,13 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     bridge.input = !options.standalone && m_present.media.PlayingMovie() ? InputSnapshot{} : input;
     m_sim.world.BeginFrame(dt);
     m_sim.host.Tick(dt);
-    const bool update_media = !options.standalone || m_sim.world.Registry().ctx().find<PlaybackStream>() != nullptr;
+    const bool update_media =
+        !options.standalone || !options.packs.empty() || m_sim.world.Registry().ctx().find<PlaybackStream>() != nullptr;
     ProcessPlaybackStream(fast);
     // End the audio borrow before another game callback. Movies own the display while playing.
     if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);
-    if (!bridge.frame.pcm_buffer.empty() && bridge.frame.pcm_sample_rate != 0u) {
-        if (m_session.pcm.is_open()) {
-            const Span<const i16> samples{bridge.frame.pcm_buffer};
-            m_session.pcm.write(reinterpret_cast<const char*>(samples.data()),
-                                static_cast<std::streamsize>(samples.size_bytes()));
-            if (!m_session.pcm) throw std::runtime_error("PCM capture write failed");
-        }
-        if (!fast) {
-            const auto mode = m_sim.options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
-            m_present.media.Submit(bridge.frame.pcm_buffer, bridge.frame, mode);
-        }
-        bridge.frame.pcm_buffer.clear();
-    }
-    if (!bridge.frame.audio_commands.empty()) {
-        for (const auto& cmd : bridge.frame.audio_commands) {
-            switch (cmd.kind) {
-            case AudioCommand::Kind::PlayMusic:
-                bridge.frame.background_music = static_cast<u32>(cmd.id);
-                bridge.frame.stop_media = false;
-                break;
-            case AudioCommand::Kind::StopMusic:
-                bridge.frame.background_music = 0u;
-                bridge.frame.stop_media = true;
-                break;
-            case AudioCommand::Kind::PlaySound:
-                bridge.frame.audio_triggers.push_back({static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
-                break;
-            case AudioCommand::Kind::PlayVoice:
-            case AudioCommand::Kind::SetReverb:
-                break;
-            }
-        }
-        bridge.frame.audio_commands.clear();
-    }
+    FlushFramePcm(bridge.frame, m_session.pcm, m_present.media, options.offscreen, fast);
+    ApplyFrameAudioCommands(bridge.frame);
     bridge.frame.audio_banks.clear();
     if (update_media) m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
     if (bridge.frame.rumble.duration_ms > 0u) {
@@ -488,36 +595,8 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
                                 bridge.frame.rumble.duration_ms);
         bridge.frame.rumble = {};
     }
-    if (m_services.ui_backend) {
-        for (const auto& screen : bridge.frame.ui_commands.show_screens) {
-            m_services.ui_backend->BindModel("screen." + screen + ".visible", true);
-        }
-        for (const auto& screen : bridge.frame.ui_commands.hide_screens) {
-            m_services.ui_backend->BindModel("screen." + screen + ".visible", false);
-        }
-        for (const auto& upd : bridge.frame.ui_commands.bindings) {
-            switch (upd.kind) {
-            case UIBindingUpdate::Kind::Bool:
-                m_services.ui_backend->BindModel(upd.key, upd.flag);
-                break;
-            case UIBindingUpdate::Kind::Int:
-                m_services.ui_backend->BindModel(upd.key, upd.integer);
-                break;
-            case UIBindingUpdate::Kind::Float:
-                m_services.ui_backend->BindModel(upd.key, upd.number);
-                break;
-            case UIBindingUpdate::Kind::Text:
-                m_services.ui_backend->BindModel(upd.key, upd.text);
-                break;
-            }
-        }
-    }
-    using core::operator""_id;
-    for (const auto& note : bridge.frame.ui_commands.notifications) {
-        const auto sev = static_cast<NotificationSeverity>(std::min<u8>(note.severity, 5u));
-        (void)m_services.notifications.Push({sev, "game.notify"_id, note.title, note.body, note.ttl_sec, 1u, true});
-    }
-    bridge.frame.ui_commands = {};
+    ApplyFrameUiCommands(bridge.frame, m_services.ui_backend.get(), m_core.vfs, m_services.mounted_screens,
+                         m_services.notifications);
     const f32 dt_f = static_cast<f32>(dt);
     NextGenFrameInputs ng_inputs{};
     ng_inputs.dt_sec = dt_f;
@@ -530,6 +609,14 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
 }
 
 void Client::ReclaimOverlays() noexcept {
+    if (m_services.lent_ui_quads > 0u && m_sim.bridge.frame.quads.size() >= m_services.lent_ui_quads) {
+        m_sim.bridge.frame.quads.resize(m_sim.bridge.frame.quads.size() - m_services.lent_ui_quads);
+    }
+    if (m_services.lent_ui_labels > 0u && m_sim.bridge.frame.labels.size() >= m_services.lent_ui_labels) {
+        m_sim.bridge.frame.labels.resize(m_sim.bridge.frame.labels.size() - m_services.lent_ui_labels);
+    }
+    m_services.lent_ui_quads = 0u;
+    m_services.lent_ui_labels = 0u;
     m_overlays.dev_overlay.Reclaim(m_sim.bridge.frame);
     m_overlays.editor_workspace.Reclaim(m_sim.bridge.frame);
     m_overlays.mod_overlay.Reclaim(m_sim.bridge.frame);
@@ -537,6 +624,29 @@ void Client::ReclaimOverlays() noexcept {
 
 void Client::DrawOverlays() {
     auto& bridge = m_sim.bridge;
+    if (m_services.ui_backend && !m_services.mounted_screens.empty() && bridge.width > 0u && bridge.height > 0u) {
+        constexpr u32 kUiOverlayBaseLayer = 180u;
+        m_services.ui_arena.Reset();
+        ArenaUIDrawList list(m_services.ui_arena);
+        const f32 inv_w = 1.0f / static_cast<f32>(bridge.width);
+        const f32 inv_h = 1.0f / static_cast<f32>(bridge.height);
+        (void)m_services.ui_backend->Render(
+            UIRenderTarget{static_cast<f32>(bridge.width), static_cast<f32>(bridge.height), 1.0f, &list});
+        for (const UIDrawQuad& q : list.Quads()) {
+            if (q.rgba.w <= 0.0f) continue;
+            bridge.frame.quads.push_back(sim::RenderQuad2D{q.rect.x * inv_w, q.rect.y * inv_h, q.rect.w * inv_w,
+                                                           q.rect.h * inv_h, q.rgba, 0.0f,
+                                                           kUiOverlayBaseLayer + q.layer});
+            ++m_services.lent_ui_quads;
+        }
+        for (const UIDrawLabel& lbl : list.Labels()) {
+            if (lbl.text.empty()) continue;
+            bridge.frame.labels.push_back(sim::RenderLabel{lbl.rect.x * inv_w, lbl.rect.y * inv_h,
+                                                           lbl.rect.h * inv_h * lbl.font_scale, Str{lbl.text}, lbl.rgba,
+                                                           kUiOverlayBaseLayer + lbl.layer});
+            ++m_services.lent_ui_labels;
+        }
+    }
     if (m_overlays.mod_overlay.IsOpen()) {
         auto* mod_options = m_sim.world.Registry().ctx().find<ModOptions>();
         if (!mod_options) {

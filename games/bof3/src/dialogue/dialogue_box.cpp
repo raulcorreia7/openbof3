@@ -16,6 +16,30 @@ constexpr f32 kChoiceBoxW = 112.0f;
 constexpr f32 kLineStepPx = 13.0f;
 constexpr f32 kFontPx = 10.0f;
 constexpr u32 kBlinkMask = 0x10u;
+constexpr usize kEnSuffixBytes = 3u;
+constexpr u32 kDefaultPauseTicks = 12u;
+constexpr usize kPortraitPrefixLen = 9u;
+constexpr usize kExprPrefixLen = 5u;
+constexpr usize kMoodPrefixLen = 6u;
+constexpr u32 kBoxWindowLayer = 30u;
+constexpr u32 kPortraitAndChoiceLayer = 31u;
+constexpr u32 kTextLayer = 32u;
+constexpr u32 kIndicatorAndCursorLayer = 33u;
+constexpr f32 kBoxTextPadX = 10.0f;
+constexpr f32 kBoxTextPadY = 10.0f;
+constexpr f32 kPortraitPadX = 8.0f;
+constexpr f32 kPortraitPadY = 9.0f;
+constexpr f32 kPortraitTextGap = 8.0f;
+constexpr f32 kSpeakerOffsetX = 6.0f;
+constexpr f32 kSpeakerWidth = 92.0f;
+constexpr f32 kSpeakerTextPadX = 12.0f;
+constexpr f32 kIndicatorMarginX = 16.0f;
+constexpr f32 kIndicatorMarginY = 14.0f;
+constexpr f32 kChoicePadH = 12.0f;
+constexpr f32 kChoiceGapY = 4.0f;
+constexpr f32 kChoiceRowPadY = 6.0f;
+constexpr f32 kChoiceCursorPadX = 6.0f;
+constexpr f32 kChoiceTextPadX = 16.0f;
 
 [[nodiscard]] PortraitMood ParseMoodWord(StrView word) noexcept {
     if (word == "happy") return PortraitMood::Happy;
@@ -123,7 +147,7 @@ StrView DialogueBox::ResolveLocaleText(const systems::LocalizationCatalog* catal
     if (!direct.empty()) return direct;
     if (locale != "en") {
         Str en_key;
-        en_key.reserve(key.size() + 3u);
+        en_key.reserve(key.size() + kEnSuffixBytes);
         en_key.append(key);
         en_key.append(".en");
         const StrView en_hit = catalog->Resolve(en_key);
@@ -171,7 +195,7 @@ DialogueBox::ParsedMeta DialogueBox::ParseTags(StrView expanded) const {
                 const StrView tag = expanded.substr(i + 1u, end - i - 1u);
                 if (tag.starts_with("pause:") || tag.starts_with("wait:")) {
                     const usize colon = tag.find(':');
-                    u32 ticks = 12u;
+                    u32 ticks = kDefaultPauseTicks;
                     if (ParseU32(tag.substr(colon + 1u), ticks)) {
                         meta.pause_pos.push_back(static_cast<u32>(meta.clean_text.size()));
                         meta.pause_dur.push_back(ticks);
@@ -185,21 +209,21 @@ DialogueBox::ParsedMeta DialogueBox::ParseTags(StrView expanded) const {
                     continue;
                 }
                 if (tag.starts_with("portrait:")) {
-                    meta.portrait_slot = ParseI32(tag.substr(9u), meta.portrait_slot);
+                    meta.portrait_slot = ParseI32(tag.substr(kPortraitPrefixLen), meta.portrait_slot);
                     i = end + 1u;
                     continue;
                 }
                 if (tag.starts_with("expr:")) {
-                    meta.mood = ParseMoodWord(tag.substr(5u));
+                    meta.mood = ParseMoodWord(tag.substr(kExprPrefixLen));
                     i = end + 1u;
                     continue;
                 }
             }
         }
         if (expanded[i] == '[' && expanded.substr(i).starts_with("[mood:")) {
-            const usize end = expanded.find(']', i + 6u);
+            const usize end = expanded.find(']', i + kMoodPrefixLen);
             if (end != StrView::npos) {
-                meta.mood = ParseMoodWord(expanded.substr(i + 6u, end - (i + 6u)));
+                meta.mood = ParseMoodWord(expanded.substr(i + kMoodPrefixLen, end - (i + kMoodPrefixLen)));
                 i = end + 1u;
                 continue;
             }
@@ -347,46 +371,57 @@ void DialogueBox::AdvanceTypewriter(f64 dt, u8 message_speed) {
     }
 }
 
+void DialogueBox::TickTypingOrPaused(f64 dt, u8 message_speed, bool confirm) {
+    if (!confirm) {
+        AdvanceTypewriter(dt, message_speed);
+        return;
+    }
+    m_revealed = m_page_chars;
+    m_pause_remaining = 0u;
+    const bool last_page = (m_page_index + 1u >= m_pages.size());
+    m_state = (last_page && !m_choices.empty()) ? DialogueBoxState::Choosing : DialogueBoxState::WaitPage;
+}
+
+void DialogueBox::TickWaitPage(bool confirm, entt::dispatcher* bus) {
+    if (!confirm) return;
+    if (m_page_index + 1u < m_pages.size()) {
+        EnterPage(m_page_index + 1u);
+    } else {
+        FinishDialogue(-1, bus);
+    }
+}
+
+void DialogueBox::TickChoosing(u32 repeated, bool confirm, bool cancel, entt::dispatcher* bus) {
+    const usize count = m_choices.size();
+    if (count > 0u) {
+        if ((repeated & openbof::kInputUp) != 0u) m_choice_cursor = (m_choice_cursor + count - 1u) % count;
+        if ((repeated & openbof::kInputDown) != 0u) m_choice_cursor = (m_choice_cursor + 1u) % count;
+    }
+    if (confirm) {
+        FinishDialogue(static_cast<i32>(m_choice_cursor), bus);
+    } else if (cancel && m_allow_cancel && count > 0u) {
+        FinishDialogue(static_cast<i32>(count - 1u), bus);
+    }
+}
+
 void DialogueBox::Tick(f64 dt, u32 repeated, u32 pressed, u8 message_speed, entt::dispatcher* bus) {
     if (m_state == DialogueBoxState::Closed) return;
     ++m_blink_ticks;
     const bool confirm = (pressed & openbof::kInputConfirm) != 0u;
     const bool cancel = (pressed & openbof::kInputCancel) != 0u;
-
-    if (m_state == DialogueBoxState::Typing || m_state == DialogueBoxState::Paused) {
-        if (confirm) {
-            m_revealed = m_page_chars;
-            m_pause_remaining = 0u;
-            const bool last_page = (m_page_index + 1u >= m_pages.size());
-            m_state = (last_page && !m_choices.empty()) ? DialogueBoxState::Choosing : DialogueBoxState::WaitPage;
-            return;
-        }
-        AdvanceTypewriter(dt, message_speed);
-        return;
-    }
-
-    if (m_state == DialogueBoxState::WaitPage) {
-        if (confirm) {
-            if (m_page_index + 1u < m_pages.size()) {
-                EnterPage(m_page_index + 1u);
-            } else {
-                FinishDialogue(-1, bus);
-            }
-        }
-        return;
-    }
-
-    if (m_state == DialogueBoxState::Choosing) {
-        const usize count = m_choices.size();
-        if (count > 0u) {
-            if ((repeated & openbof::kInputUp) != 0u) m_choice_cursor = (m_choice_cursor + count - 1u) % count;
-            if ((repeated & openbof::kInputDown) != 0u) m_choice_cursor = (m_choice_cursor + 1u) % count;
-        }
-        if (confirm) {
-            FinishDialogue(static_cast<i32>(m_choice_cursor), bus);
-        } else if (cancel && m_allow_cancel && count > 0u) {
-            FinishDialogue(static_cast<i32>(count - 1u), bus);
-        }
+    switch (m_state) {
+    case DialogueBoxState::Typing:
+    case DialogueBoxState::Paused:
+        TickTypingOrPaused(dt, message_speed, confirm);
+        break;
+    case DialogueBoxState::WaitPage:
+        TickWaitPage(confirm, bus);
+        break;
+    case DialogueBoxState::Choosing:
+        TickChoosing(repeated, confirm, cancel, bus);
+        break;
+    case DialogueBoxState::Closed:
+        break;
     }
 }
 
@@ -407,71 +442,89 @@ Str DialogueBox::VisiblePageText() const {
     return out;
 }
 
-void DialogueBox::Render(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas,
-                         Span<const u64> portrait_textures) const {
-    if (m_state == DialogueBoxState::Closed || m_page_index >= m_pages.size()) return;
-    const SkinPalette pal = LookupSkinPalette(skin);
-    DrawChromeWindow(out, skin, canvas, {kBoxX, kBoxY, kBoxW, kBoxH}, 30u);
-
-    f32 text_x = kBoxX + 10.0f;
-    if (m_portrait_slot >= 0) {
-        const f32 px = kBoxX + 8.0f;
-        const f32 py = kBoxY + 9.0f;
-        const usize idx = static_cast<usize>(m_portrait_slot);
-        if (idx < portrait_textures.size() && portrait_textures[idx] != 0u) {
-            out.PushSprite({{canvas.X(px), canvas.Y(py), 0.0f},
-                            {canvas.W(kPortraitSizePx), canvas.H(kPortraitSizePx)},
-                            {0.0f, 0.0f},
-                            {0.0f, 0.0f},
-                            {1.0f, 1.0f},
-                            {1.0f, 1.0f, 1.0f, 1.0f},
-                            portrait_textures[idx],
-                            0u,
-                            31u,
-                            openbof::kBlendAlpha,
-                            false,
-                            false,
-                            false,
-                            false,
-                            false});
-        } else {
-            out.PushQuad({canvas.X(px), canvas.Y(py), canvas.W(kPortraitSizePx), canvas.H(kPortraitSizePx)}, pal.shadow,
-                         31u);
-        }
-        text_x = px + kPortraitSizePx + 8.0f;
+f32 DialogueBox::RenderPortrait(ChromeDrawBuffer& out, const ViewportCanvas& canvas, const SkinPalette& pal,
+                                Span<const u64> portrait_textures) const {
+    if (m_portrait_slot < 0) return kBoxX + kBoxTextPadX;
+    const f32 px = kBoxX + kPortraitPadX;
+    const f32 py = kBoxY + kPortraitPadY;
+    const auto idx = static_cast<usize>(m_portrait_slot);
+    if (idx < portrait_textures.size() && portrait_textures[idx] != 0u) {
+        out.PushSprite({{canvas.X(px), canvas.Y(py), 0.0f},
+                        {canvas.W(kPortraitSizePx), canvas.H(kPortraitSizePx)},
+                        {0.0f, 0.0f},
+                        {0.0f, 0.0f},
+                        {1.0f, 1.0f},
+                        {1.0f, 1.0f, 1.0f, 1.0f},
+                        portrait_textures[idx],
+                        0u,
+                        kPortraitAndChoiceLayer,
+                        openbof::kBlendAlpha,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false});
+    } else {
+        out.PushQuad({canvas.X(px), canvas.Y(py), canvas.W(kPortraitSizePx), canvas.H(kPortraitSizePx)}, pal.shadow,
+                     kPortraitAndChoiceLayer);
     }
+    return px + kPortraitSizePx + kPortraitTextGap;
+}
 
-    if (!m_speaker.empty()) {
-        DrawChromeWindow(out, skin, canvas, {kBoxX + 6.0f, kBoxY - kSpeakerBoxH - 2.0f, 92.0f, kSpeakerBoxH}, 30u);
-        DrawChromeText(out, canvas, kBoxX + 12.0f, kBoxY - kSpeakerBoxH, kFontPx, m_speaker, pal.accent, 32u);
-    }
+void DialogueBox::RenderSpeaker(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas,
+                                const SkinPalette& pal) const {
+    if (m_speaker.empty()) return;
+    DrawChromeWindow(out, skin, canvas,
+                     {kBoxX + kSpeakerOffsetX, kBoxY - kSpeakerBoxH - 2.0f, kSpeakerWidth, kSpeakerBoxH},
+                     kBoxWindowLayer);
+    DrawChromeText(out, canvas, kBoxX + kSpeakerTextPadX, kBoxY - kSpeakerBoxH, kFontPx, m_speaker, pal.accent,
+                   kTextLayer);
+}
 
+void DialogueBox::RenderPageLines(ChromeDrawBuffer& out, const ViewportCanvas& canvas, const SkinPalette& pal,
+                                  f32 text_x) const {
     const auto& page = m_pages[m_page_index];
     usize rem = m_revealed;
     for (usize i = 0u; i < page.lines.size() && rem > 0u; ++i) {
         const usize take = std::min(rem, page.lines[i].size());
-        DrawChromeText(out, canvas, text_x, kBoxY + 10.0f + static_cast<f32>(i) * kLineStepPx, kFontPx,
-                       StrView{page.lines[i]}.substr(0u, take), pal.text, 32u);
+        DrawChromeText(out, canvas, text_x, kBoxY + kBoxTextPadY + static_cast<f32>(i) * kLineStepPx, kFontPx,
+                       StrView{page.lines[i]}.substr(0u, take), pal.text, kTextLayer);
         rem -= take;
         if (rem > 0u) --rem;
     }
+}
 
-    if (m_state == DialogueBoxState::WaitPage && (m_blink_ticks & kBlinkMask) == 0u) {
-        DrawChromeText(out, canvas, kBoxX + kBoxW - 16.0f, kBoxY + kBoxH - 14.0f, kFontPx, "v", pal.accent, 33u);
-    }
-
-    if (m_state == DialogueBoxState::Choosing && !m_choices.empty()) {
-        const f32 ch = 12.0f + static_cast<f32>(m_choices.size()) * kLineStepPx;
-        const f32 cy = kBoxY - ch - 4.0f;
-        const f32 cx = kBoxX + kBoxW - kChoiceBoxW;
-        DrawChromeWindow(out, skin, canvas, {cx, cy, kChoiceBoxW, ch}, 31u);
-        for (usize i = 0u; i < m_choices.size(); ++i) {
-            const f32 row_y = cy + 6.0f + static_cast<f32>(i) * kLineStepPx;
-            const bool active = (i == m_choice_cursor);
-            if (active) DrawChromeCursor(out, canvas, cx + 6.0f, row_y, kFontPx, pal.accent, 33u);
-            DrawChromeText(out, canvas, cx + 16.0f, row_y, kFontPx, m_choices[i], active ? pal.accent : pal.text, 32u);
+void DialogueBox::RenderChoices(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas,
+                                const SkinPalette& pal) const {
+    if (m_state != DialogueBoxState::Choosing || m_choices.empty()) return;
+    const f32 ch = kChoicePadH + static_cast<f32>(m_choices.size()) * kLineStepPx;
+    const f32 cy = kBoxY - ch - kChoiceGapY;
+    const f32 cx = kBoxX + kBoxW - kChoiceBoxW;
+    DrawChromeWindow(out, skin, canvas, {cx, cy, kChoiceBoxW, ch}, kPortraitAndChoiceLayer);
+    for (usize i = 0u; i < m_choices.size(); ++i) {
+        const f32 row_y = cy + kChoiceRowPadY + static_cast<f32>(i) * kLineStepPx;
+        const bool active = (i == m_choice_cursor);
+        if (active) {
+            DrawChromeCursor(out, canvas, cx + kChoiceCursorPadX, row_y, kFontPx, pal.accent, kIndicatorAndCursorLayer);
         }
+        DrawChromeText(out, canvas, cx + kChoiceTextPadX, row_y, kFontPx, m_choices[i], active ? pal.accent : pal.text,
+                       kTextLayer);
     }
+}
+
+void DialogueBox::Render(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas,
+                         Span<const u64> portrait_textures) const {
+    if (m_state == DialogueBoxState::Closed || m_page_index >= m_pages.size()) return;
+    const SkinPalette pal = LookupSkinPalette(skin);
+    DrawChromeWindow(out, skin, canvas, {kBoxX, kBoxY, kBoxW, kBoxH}, kBoxWindowLayer);
+    const f32 text_x = RenderPortrait(out, canvas, pal, portrait_textures);
+    RenderSpeaker(out, skin, canvas, pal);
+    RenderPageLines(out, canvas, pal, text_x);
+    if (m_state == DialogueBoxState::WaitPage && (m_blink_ticks & kBlinkMask) == 0u) {
+        DrawChromeText(out, canvas, kBoxX + kBoxW - kIndicatorMarginX, kBoxY + kBoxH - kIndicatorMarginY, kFontPx, "v",
+                       pal.accent, kIndicatorAndCursorLayer);
+    }
+    RenderChoices(out, skin, canvas, pal);
 }
 
 } // namespace bof3

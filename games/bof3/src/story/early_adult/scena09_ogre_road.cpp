@@ -5,8 +5,132 @@ namespace {
 
 using namespace domain::scenario;
 
+constexpr u32 kFlagBitMask = 63u;
+constexpr u8 kWalkFlagsMask = 7u;
+constexpr u8 kSubPlantWaitCam = 3u;
+constexpr u8 kSubPlantXa = 5u;
+constexpr u8 kSubPlantWaitXa = 6u;
+constexpr u8 kSubPlantDone = 7u;
+constexpr u8 kSubPlantTalk = 10u;
+constexpr u8 kSubPlantTalkDone = 11u;
+constexpr u8 kSubConsole1 = 20u;
+constexpr u8 kSubConsole1Done = 21u;
+constexpr u8 kSubConsole2 = 30u;
+constexpr u8 kSubConsole2Done = 31u;
+constexpr u8 kSubConsole4 = 40u;
+constexpr u8 kSubConsole4Done = 41u;
+constexpr u8 kSubConsole6 = 50u;
+constexpr u8 kSubConsole6Done = 51u;
+constexpr u8 kSubSlugIntro = 15u;
+constexpr u8 kSubSlugIntroDone = 16u;
+constexpr u8 kSubSlugPower = 20u;
+constexpr u8 kSubSlugPowerDone = 21u;
+constexpr u8 kSubSlugWarp = 30u;
+constexpr u8 kSubSlugSetup = 31u;
+constexpr u8 kSubSlugBattle = 32u;
+constexpr u8 kSubSlugAfter = 33u;
+constexpr u8 kSubSlugMsg = 34u;
+constexpr u8 kSubSlugWaitCam = 39u;
+constexpr u8 kSubSlugDone = 40u;
+constexpr u8 kSubTowerDelay = 3u;
+constexpr u8 kSubTowerCam2 = 4u;
+constexpr u8 kSubTowerWait = 5u;
+constexpr u8 kSubTowerCam3 = 6u;
+constexpr u8 kSubTowerFinish = 7u;
+constexpr u8 kSubWyndiaLowerDone = 12u;
+constexpr u8 kSubWyndiaCastlePrompt = 20u;
+constexpr u8 kSubWyndiaCastleWarp = 21u;
+constexpr u8 kSubWyndiaCastleDone = 22u;
+constexpr u8 kSubWyndiaTeleporter = 100u;
+constexpr u8 kSubWyndiaDurandal = 130u;
+constexpr u8 kSubWyndiaWorld = 140u;
+
+constexpr u8 kVarPlantCue11 = 0x11u;
+constexpr u8 kVarPlantCue12 = 0x12u;
+constexpr u8 kVarPlantTalkCue = 0x0Bu;
+constexpr u8 kVarSlugAfterCue = 6u;
+constexpr u8 kVarTowerInit = 0x20u;
+constexpr u8 kVarTowerCue25 = 0x25u;
+constexpr u8 kVarTowerCue26 = 0x26u;
+constexpr u8 kVarTowerCue28 = 0x28u;
+constexpr u8 kVarTowerCue29 = 0x29u;
+constexpr u8 kVarWyndiaCue19 = 0x19u;
+constexpr u8 kVarWyndiaCue4 = 4u;
+constexpr u8 kVarWyndiaCue0F = 0x0Fu;
+
+constexpr i32 kBgmPlant = 0x10;
+constexpr i32 kSeqFadeLevel = 4;
+constexpr i32 kSeqFadeTicks = 0x1E;
+constexpr i32 kXaPlant = 3;
+constexpr i32 kPresetPlant = 5;
+constexpr i32 kPresetConsole1 = 3;
+constexpr i32 kPresetConsole2 = 8;
+constexpr i32 kPresetConsole4 = 0x0A;
+constexpr i32 kPresetConsole6 = 0x0C;
+constexpr i32 kPresetSlugDone = 4;
+constexpr i32 kScenarioWyndiaLower = 9;
+constexpr i32 kPlantTalkX = 0x3F8000;
+constexpr i32 kPlantTalkY = 0x140000;
+constexpr i32 kPlantArrivedX = 0x540000;
+constexpr i32 kPlantArrivedY = 0x640000;
+constexpr i32 kConsole1X = 0x560000;
+constexpr i32 kConsole1Y = 0x2E0000;
+constexpr i32 kConsole2X = 0x70000;
+constexpr i32 kConsole2Y = 0x118000;
+constexpr i32 kConsole4X = 0x88000;
+constexpr i32 kConsole4Y = 0x78000;
+constexpr i32 kConsole6X = 0x78000;
+constexpr i32 kConsole6Y = 0x38000;
+constexpr i32 kSlugEncounterHalfX = 35;
+constexpr i32 kSlugHalfY = 105;
+constexpr i32 kSlugWarpHalfX = 19;
+constexpr i32 kEncounterHugeSlug = 0x35;
+constexpr u32 kSeSlugPower = 6u;
+constexpr u32 kSeSlugSetup = 7u;
+constexpr u8 kSceneModeSlug = 3u;
+
+constexpr i32 kTowerCam1X = -0x3C8;
+constexpr i32 kTowerCam1Z = 0xF8;
+constexpr u8 kTowerCam1Layer = 0x30u;
+constexpr u8 kActorTower = 0x2Bu;
+constexpr u16 kTowerTimer95 = 95u;
+constexpr u16 kTowerTimer120 = 120u;
+constexpr i32 kTowerCam2Z = -0x144;
+constexpr u8 kTowerCam2Layer = 0x28u;
+constexpr u8 kTowerCam3Layer = 0x20u;
+constexpr i32 kTowerCam4X = -0x2AA;
+
+constexpr u32 kFlagScenario2Basement = 0x3Eu;
+constexpr u32 kEventDurandal = 0x40u;
+constexpr u32 kEventWyndiaWorld = 0x33u;
+constexpr u32 kFlagWyndiaWorldA = 0x22u;
+constexpr u32 kFlagWyndiaWorldB = 0x23u;
+constexpr i32 kTeleporterTileX = 76;
+constexpr i32 kTeleporterHalfY = 51;
+constexpr i32 kDurandalTileX = 72;
+constexpr i32 kDurandalTileY = 42;
+constexpr i32 kWyndiaMapTileX = 35;
+constexpr i32 kWyndiaMapTileY = 36;
+constexpr i32 kWyndiaLowerTileX = 32;
+constexpr i32 kWyndiaLowerTileY = 52;
+constexpr i32 kWyndiaCastleTileX = 21;
+constexpr i32 kWyndiaCastleTileY = 40;
+constexpr i32 kWyndiaCastleEntry = 0x88;
+
+constexpr u8 kConsoleSubWarn1 = 2u;
+constexpr u8 kConsoleSubWarn2 = 3u;
+constexpr u8 kConsoleSubDone = 5u;
+constexpr u8 kConsoleSubLocked = 6u;
+constexpr u8 kConsoleSubReady = 7u;
+constexpr u8 kConsoleIndexMax = 3u;
+constexpr u8 kTerminalCount = 5u;
+constexpr u8 kDoorModeUpper = 2u;
+constexpr u8 kDoorModeLower = 3u;
+constexpr u8 kReiLockNoReiSub = 0x34u;
+constexpr u8 kReiLockSub = 0x32u;
+
 [[nodiscard]] bool HasFlag(u64 flags, u32 bit) noexcept {
-    return ((flags >> (bit & 63u)) & 1u) != 0u;
+    return ((flags >> (bit & kFlagBitMask)) & 1u) != 0u;
 }
 
 [[nodiscard]] bool TimerExpired(Cursor& cursor) noexcept {
@@ -24,15 +148,15 @@ void SpawnCam(Host& h, const OgreRoadChapterOps& ops, const SpawnCameraSpec& spe
 
 void StepPlantArrivalLate(Host& h) noexcept {
     switch (h.cursor->sub_step) {
-    case 6u:
+    case kSubPlantWaitXa:
         if (h.xa_idle(h.user) != 0u) {
-            h.vars->bytes[0] = 0x12u;
-            h.bgm_play(h.user, 0x10, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
-            h.cursor->sub_step = 7u;
+            h.vars->bytes[0] = kVarPlantCue12;
+            h.bgm_play(h.user, kBgmPlant, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
+            h.cursor->sub_step = kSubPlantDone;
         }
         break;
-    case 7u:
-        if (h.vars->bytes[0] == 0x12u) {
+    case kSubPlantDone:
+        if (h.vars->bytes[0] == kVarPlantCue12) {
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) ^ kFlagScrollLock));
             h.set_flag(h.user, kFlagPlantDone);
             h.clear_flag(h.user, kFlagPlantClear);
@@ -40,13 +164,13 @@ void StepPlantArrivalLate(Host& h) noexcept {
             ReturnToStart(h);
         }
         break;
-    case 10u:
+    case kSubPlantTalk:
         h.set_flag(h.user, kFlagPlantTalkDone);
-        h.area_change(h.user, static_cast<i32>(kAreaPlant), 0x3F8000, 0x140000, kAreaEntryLoad | kFacingLeft);
-        h.cursor->sub_step = 11u;
+        h.area_change(h.user, static_cast<i32>(kAreaPlant), kPlantTalkX, kPlantTalkY, kAreaEntryLoad | kFacingLeft);
+        h.cursor->sub_step = kSubPlantTalkDone;
         break;
-    case 11u:
-        if (h.vars->bytes[0] == 0x0Bu) {
+    case kSubPlantTalkDone:
+        if (h.vars->bytes[0] == kVarPlantTalkCue) {
             h.set_flag(h.user, kFlagPlantTalkDone);
             h.clear_script(h.user);
             ReturnToStart(h);
@@ -58,38 +182,39 @@ void StepPlantArrivalLate(Host& h) noexcept {
 }
 
 void StepPlantArrival(Host& h, const OgreRoadChapterOps& ops) noexcept {
-    if (h.cursor->sub_step >= 6u) {
+    if (h.cursor->sub_step >= kSubPlantWaitXa) {
         StepPlantArrivalLate(h);
         return;
     }
     switch (h.cursor->sub_step) {
     case 0u:
-        if (ops.area_walk_flags && (ops.area_walk_flags(h.user) & 7u) != 0u) break;
+        if (ops.area_walk_flags && (ops.area_walk_flags(h.user) & kWalkFlagsMask) != 0u) break;
         h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) | kFlagScrollLock));
         h.start_scroll(h.user, 1);
-        h.setup_party(h.user, 5);
+        h.setup_party(h.user, kPresetPlant);
         h.cursor->sub_step = 2u;
         break;
     case 2u:
-        if (h.vars->bytes[0] == 0x12u) {
+        if (h.vars->bytes[0] == kVarPlantCue12) {
             h.vars->bytes[0] = 0u;
             h.vars->bytes[2] = 0u;
             h.set_flag(h.user, kFlagPlantArrived);
-            h.area_change(h.user, static_cast<i32>(kAreaPlant), 0x540000, 0x640000, kAreaEntryLoad | kFacingDownLeft);
-            h.cursor->sub_step = 3u;
+            h.area_change(h.user, static_cast<i32>(kAreaPlant), kPlantArrivedX, kPlantArrivedY,
+                          kAreaEntryLoad | kFacingDownLeft);
+            h.cursor->sub_step = kSubPlantWaitCam;
         }
         break;
-    case 3u:
+    case kSubPlantWaitCam:
         if (!ops.camera_moving || ops.camera_moving(h.user) == 0u) {
             h.vars->bytes[0] = 1u;
-            h.cursor->sub_step = 5u;
+            h.cursor->sub_step = kSubPlantXa;
         }
         break;
-    case 5u:
-        if (h.vars->bytes[0] == 0x11u) {
-            h.seq_fade_out(h.user, 0, 0, 4, 0x1E);
-            h.xa_start(h.user, 3, 1);
-            h.cursor->sub_step = 6u;
+    case kSubPlantXa:
+        if (h.vars->bytes[0] == kVarPlantCue11) {
+            h.seq_fade_out(h.user, 0, 0, kSeqFadeLevel, kSeqFadeTicks);
+            h.xa_start(h.user, kXaPlant, 1);
+            h.cursor->sub_step = kSubPlantWaitXa;
         }
         break;
     default:
@@ -99,39 +224,39 @@ void StepPlantArrival(Host& h, const OgreRoadChapterOps& ops) noexcept {
 
 void StepFactoryConsoles(Host& h) noexcept {
     switch (h.cursor->sub_step) {
-    case 20u:
-        h.setup_party(h.user, 3);
+    case kSubConsole1:
+        h.setup_party(h.user, kPresetConsole1);
         h.set_flag(h.user, kFlagConsole1);
-        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryEntrance), 0x560000, 0x2E0000,
+        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryEntrance), kConsole1X, kConsole1Y,
                       kAreaEntryLoad | kFacingDown);
-        h.cursor->sub_step = 21u;
+        h.cursor->sub_step = kSubConsole1Done;
         break;
-    case 30u:
-        h.setup_party(h.user, 8);
-        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryRooms), 0x70000, 0x118000,
+    case kSubConsole2:
+        h.setup_party(h.user, kPresetConsole2);
+        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryRooms), kConsole2X, kConsole2Y,
                       kAreaEntryLoad | kFacingRight);
         h.set_flag(h.user, kFlagConsole2);
-        h.cursor->sub_step = 31u;
+        h.cursor->sub_step = kSubConsole2Done;
         break;
-    case 40u:
-        h.setup_party(h.user, 0x0A);
-        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryRooms), 0x88000, 0x78000,
+    case kSubConsole4:
+        h.setup_party(h.user, kPresetConsole4);
+        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryRooms), kConsole4X, kConsole4Y,
                       kAreaEntryLoad | kFacingRight);
         h.set_flag(h.user, kFlagConsole4);
-        h.cursor->sub_step = 41u;
+        h.cursor->sub_step = kSubConsole4Done;
         break;
-    case 50u:
-        h.setup_party(h.user, 0x0C);
-        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryRooms), 0x78000, 0x38000,
+    case kSubConsole6:
+        h.setup_party(h.user, kPresetConsole6);
+        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryRooms), kConsole6X, kConsole6Y,
                       kAreaEntryLoad | kFacingRight);
         h.set_flag(h.user, kFlagConsole6);
         h.set_flag(h.user, kFlagConsole4Ready);
-        h.cursor->sub_step = 51u;
+        h.cursor->sub_step = kSubConsole6Done;
         break;
-    case 21u:
-    case 31u:
-    case 41u:
-    case 51u:
+    case kSubConsole1Done:
+    case kSubConsole2Done:
+    case kSubConsole4Done:
+    case kSubConsole6Done:
         h.clear_script(h.user);
         ReturnToStart(h);
         break;
@@ -142,31 +267,32 @@ void StepFactoryConsoles(Host& h) noexcept {
 
 void StepFactorySlugOutro(Host& h, const OgreRoadChapterOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 32u:
+    case kSubSlugBattle:
         if (h.window_busy(h.user) == 0u) {
-            h.battle_encounter(h.user, TileHalfCoord(35), TileHalfCoord(105), 0x35);
+            h.battle_encounter(h.user, TileHalfCoord(kSlugEncounterHalfX), TileHalfCoord(kSlugHalfY),
+                               kEncounterHugeSlug);
             h.battle_scripted(h.user, static_cast<i32>(kBattleHugeSlug));
             h.vars->bytes[0] = 2u;
-            h.cursor->sub_step = 33u;
+            h.cursor->sub_step = kSubSlugAfter;
         }
         break;
-    case 34u:
-        if (h.vars->bytes[0] == 6u) {
+    case kSubSlugMsg:
+        if (h.vars->bytes[0] == kVarSlugAfterCue) {
             if (ops.has_party_member && ops.has_party_member(h.user, kCharGarr) != 0u) {
                 h.start_message(h.user, kMsgFactorySlugGarr);
             } else if (ops.has_party_member && ops.has_party_member(h.user, kCharRei) != 0u) {
                 h.start_message(h.user, kMsgFactorySlugRei);
             }
-            h.cursor->sub_step = 39u;
+            h.cursor->sub_step = kSubSlugWaitCam;
         }
         break;
-    case 39u:
+    case kSubSlugWaitCam:
         if (!ops.camera_moving || ops.camera_moving(h.user) == 0u) {
-            h.setup_party(h.user, 4);
-            h.cursor->sub_step = 40u;
+            h.setup_party(h.user, kPresetSlugDone);
+            h.cursor->sub_step = kSubSlugDone;
         }
         break;
-    case 40u:
+    case kSubSlugDone:
         if (h.vars->bytes[0] == 1u) {
             h.set_flag(h.user, kFlagFactoryBossDone);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) ^ kFlagScrollLock));
@@ -180,45 +306,45 @@ void StepFactorySlugOutro(Host& h, const OgreRoadChapterOps& ops) noexcept {
 }
 
 void StepFactorySlugBattle(Host& h, const OgreRoadChapterOps& ops) noexcept {
-    if (h.cursor->sub_step >= 32u) {
+    if (h.cursor->sub_step >= kSubSlugBattle) {
         StepFactorySlugOutro(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
-    case 15u:
+    case kSubSlugIntro:
         h.setup_party(h.user, 0);
-        h.cursor->sub_step = 16u;
+        h.cursor->sub_step = kSubSlugIntroDone;
         break;
-    case 16u:
+    case kSubSlugIntroDone:
         if (h.vars->bytes[0] == 1u) {
             h.set_flag(h.user, kFlagFactorySlugIntro);
             FinishScriptAndReset(h, false);
         }
         break;
-    case 20u:
-        h.play_se(h.user, AreaSe(6u));
-        if (ops.set_area_scene_mode) ops.set_area_scene_mode(h.user, 3u);
+    case kSubSlugPower:
+        h.play_se(h.user, AreaSe(kSeSlugPower));
+        if (ops.set_area_scene_mode) ops.set_area_scene_mode(h.user, kSceneModeSlug);
         h.setup_party(h.user, 2);
-        h.cursor->sub_step = 21u;
+        h.cursor->sub_step = kSubSlugPowerDone;
         break;
-    case 21u:
+    case kSubSlugPowerDone:
         if (h.vars->bytes[0] == 1u) {
             h.clear_script(h.user);
             ReturnToStart(h);
         }
         break;
-    case 30u:
-        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryHugeSlug), TileHalfCoord(19), TileHalfCoord(105),
-                      kAreaEntryLoad | kFacingRight);
-        h.cursor->sub_step = 31u;
+    case kSubSlugWarp:
+        h.area_change(h.user, static_cast<i32>(kAreaHiddenFactoryHugeSlug), TileHalfCoord(kSlugWarpHalfX),
+                      TileHalfCoord(kSlugHalfY), kAreaEntryLoad | kFacingRight);
+        h.cursor->sub_step = kSubSlugSetup;
         break;
-    case 31u:
+    case kSubSlugSetup:
         h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) | kFlagScrollLock));
         h.set_ui_mode(h.user, kUiFadeIn);
         h.set_area_draw_flags(h.user, kAreaDrawAll);
-        h.play_se(h.user, AreaSe(7u));
-        if (ops.set_area_scene_mode) ops.set_area_scene_mode(h.user, 3u);
-        h.cursor->sub_step = 32u;
+        h.play_se(h.user, AreaSe(kSeSlugSetup));
+        if (ops.set_area_scene_mode) ops.set_area_scene_mode(h.user, kSceneModeSlug);
+        h.cursor->sub_step = kSubSlugBattle;
         break;
     default:
         break;
@@ -227,29 +353,29 @@ void StepFactorySlugBattle(Host& h, const OgreRoadChapterOps& ops) noexcept {
 
 void StepAngelTowerLate(Host& h, const OgreRoadChapterOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 4u:
-        if (h.vars->bytes[0] == 0x28u) {
-            SpawnCam(h, ops, {0, 0, -0x144, 0x28u});
-            h.cursor->sub_step = 5u;
+    case kSubTowerCam2:
+        if (h.vars->bytes[0] == kVarTowerCue28) {
+            SpawnCam(h, ops, {0, 0, kTowerCam2Z, kTowerCam2Layer});
+            h.cursor->sub_step = kSubTowerWait;
         }
         break;
-    case 5u:
-        if (h.vars->bytes[0] == 0x29u) {
-            h.cursor->timer = 120u;
-            h.cursor->sub_step = 6u;
+    case kSubTowerWait:
+        if (h.vars->bytes[0] == kVarTowerCue29) {
+            h.cursor->timer = kTowerTimer120;
+            h.cursor->sub_step = kSubTowerCam3;
         }
         break;
-    case 6u:
+    case kSubTowerCam3:
         if (TimerExpired(*h.cursor)) {
-            SpawnCam(h, ops, {0, 0, kAngle45, 0x20u});
-            h.cursor->sub_step = 7u;
+            SpawnCam(h, ops, {0, 0, kAngle45, kTowerCam3Layer});
+            h.cursor->sub_step = kSubTowerFinish;
         }
         break;
-    case 7u: {
+    case kSubTowerFinish: {
         const u8 slot = ops.active_cam_slot ? ops.active_cam_slot(h.user) : kSlotNone;
         const u8 flags = (ops.spawned_flags && slot != kSlotNone) ? ops.spawned_flags(h.user, slot) : 0u;
         if ((flags & kActorInUse) == 0u) {
-            SpawnCam(h, ops, {-0x2AA, 0, 0, 0x20u});
+            SpawnCam(h, ops, {kTowerCam4X, 0, 0, kTowerCam3Layer});
             h.clear_script(h.user);
             ReturnToStart(h);
         }
@@ -261,35 +387,35 @@ void StepAngelTowerLate(Host& h, const OgreRoadChapterOps& ops) noexcept {
 }
 
 void StepAngelTower(Host& h, const OgreRoadChapterOps& ops) noexcept {
-    if (h.cursor->sub_step >= 4u) {
+    if (h.cursor->sub_step >= kSubTowerCam2) {
         StepAngelTowerLate(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
     case 0u:
         h.setup_party(h.user, 2);
-        h.vars->bytes[0] = 0x20u;
+        h.vars->bytes[0] = kVarTowerInit;
         h.cursor->sub_step = 1u;
         break;
     case 1u:
-        if (h.vars->bytes[0] == 0x25u) {
-            SpawnCam(h, ops, {-0x3C8, 0, 0xF8, 0x30u});
+        if (h.vars->bytes[0] == kVarTowerCue25) {
+            SpawnCam(h, ops, {kTowerCam1X, 0, kTowerCam1Z, kTowerCam1Layer});
             h.cursor->sub_step = 2u;
         }
         break;
     case 2u:
-        if (h.vars->bytes[0] == 0x26u) {
+        if (h.vars->bytes[0] == kVarTowerCue26) {
             if (ops.spawn_typed_actor) {
                 const u8 slot = h.find_free_spawned(h.user);
-                if (slot != kSlotNone) ops.spawn_typed_actor(h.user, slot, 0x2Bu);
+                if (slot != kSlotNone) ops.spawn_typed_actor(h.user, slot, kActorTower);
             }
-            h.cursor->timer = 95u;
-            h.cursor->sub_step = 3u;
+            h.cursor->timer = kTowerTimer95;
+            h.cursor->sub_step = kSubTowerDelay;
         }
         break;
-    case 3u:
+    case kSubTowerDelay:
         if (TimerExpired(*h.cursor)) {
-            h.cursor->sub_step = 4u;
+            h.cursor->sub_step = kSubTowerCam2;
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
         }
         break;
@@ -300,25 +426,26 @@ void StepAngelTower(Host& h, const OgreRoadChapterOps& ops) noexcept {
 
 void StepWyndiaEscapeLate(Host& h, const OgreRoadChapterOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 100u:
-        if (ops.set_scenario2_flag) ops.set_scenario2_flag(h.user, 0x3Eu);
+    case kSubWyndiaTeleporter:
+        if (ops.set_scenario2_flag) ops.set_scenario2_flag(h.user, kFlagScenario2Basement);
         h.set_flag(h.user, kFlagCastleBasementOpen);
-        h.area_change(h.user, static_cast<i32>(kAreaWyndiaBasementTeleporter), TileCoord(76), TileHalfCoord(51),
-                      kAreaEntryLoad | kFacingDown);
-        h.cursor->sub_step = 130u;
+        h.area_change(h.user, static_cast<i32>(kAreaWyndiaBasementTeleporter), TileCoord(kTeleporterTileX),
+                      TileHalfCoord(kTeleporterHalfY), kAreaEntryLoad | kFacingDown);
+        h.cursor->sub_step = kSubWyndiaDurandal;
         break;
-    case 130u:
-        if (ops.set_event_flag) ops.set_event_flag(h.user, 0x40u);
+    case kSubWyndiaDurandal:
+        if (ops.set_event_flag) ops.set_event_flag(h.user, kEventDurandal);
         h.set_flag(h.user, kFlagDurandalDone);
-        h.area_change(h.user, static_cast<i32>(kAreaDurandal), TileCoord(72), TileCoord(42),
+        h.area_change(h.user, static_cast<i32>(kAreaDurandal), TileCoord(kDurandalTileX), TileCoord(kDurandalTileY),
                       kAreaEntryLoad | kFacingDown);
-        h.cursor->sub_step = 140u;
+        h.cursor->sub_step = kSubWyndiaWorld;
         break;
-    case 140u:
-        h.set_flag(h.user, 0x22u);
-        h.set_flag(h.user, 0x23u);
-        if (ops.set_event_flag) ops.set_event_flag(h.user, 0x33u);
-        h.area_change(h.user, static_cast<i32>(kAreaWyndiaWorldMap), TileCoord(35), TileCoord(36), kFacingDownRight);
+    case kSubWyndiaWorld:
+        h.set_flag(h.user, kFlagWyndiaWorldA);
+        h.set_flag(h.user, kFlagWyndiaWorldB);
+        if (ops.set_event_flag) ops.set_event_flag(h.user, kEventWyndiaWorld);
+        h.area_change(h.user, static_cast<i32>(kAreaWyndiaWorldMap), TileCoord(kWyndiaMapTileX),
+                      TileCoord(kWyndiaMapTileY), kFacingDownRight);
         FinishScriptAndReset(h, false);
         break;
     default:
@@ -327,7 +454,7 @@ void StepWyndiaEscapeLate(Host& h, const OgreRoadChapterOps& ops) noexcept {
 }
 
 void StepWyndiaEscape(Host& h, const OgreRoadChapterOps& ops) noexcept {
-    if (h.cursor->sub_step >= 100u) {
+    if (h.cursor->sub_step >= kSubWyndiaTeleporter) {
         StepWyndiaEscapeLate(h, ops);
         return;
     }
@@ -335,35 +462,36 @@ void StepWyndiaEscape(Host& h, const OgreRoadChapterOps& ops) noexcept {
     case 0u:
         h.setup_party(h.user, 1);
         h.set_flag(h.user, kFlagWyndiaEscapeDone);
-        h.area_change(h.user, static_cast<i32>(kAreaWyndiaLower), TileCoord(32), TileCoord(52),
-                      kAreaEntryLoad | kFacingDown);
-        h.cursor->sub_step = 12u;
+        h.area_change(h.user, static_cast<i32>(kAreaWyndiaLower), TileCoord(kWyndiaLowerTileX),
+                      TileCoord(kWyndiaLowerTileY), kAreaEntryLoad | kFacingDown);
+        h.cursor->sub_step = kSubWyndiaLowerDone;
         break;
-    case 12u:
-        if (h.vars->bytes[0] == 0x19u) {
-            h.scenario_dispatch(h.user, 9);
+    case kSubWyndiaLowerDone:
+        if (h.vars->bytes[0] == kVarWyndiaCue19) {
+            h.scenario_dispatch(h.user, kScenarioWyndiaLower);
             h.set_flag(h.user, kFlagWyndiaLowerDone);
             h.clear_script(h.user);
             ReturnToStart(h);
         }
         break;
-    case 20u:
+    case kSubWyndiaCastlePrompt:
         if (h.game_request(h.user) != kRequestMessage) {
-            if (ops.clear_scenario2_flag) ops.clear_scenario2_flag(h.user, 0x3Eu);
+            if (ops.clear_scenario2_flag) ops.clear_scenario2_flag(h.user, kFlagScenario2Basement);
             h.vars->bytes[0] = 1u;
             h.setup_party(h.user, 2);
-            h.cursor->sub_step = 21u;
+            h.cursor->sub_step = kSubWyndiaCastleWarp;
         }
         break;
-    case 21u:
-        if (h.vars->bytes[0] == 4u) {
+    case kSubWyndiaCastleWarp:
+        if (h.vars->bytes[0] == kVarWyndiaCue4) {
             h.vars->bytes[0] = 0u;
-            h.area_change(h.user, static_cast<i32>(kAreaWyndiaCastle), TileCoord(21), TileCoord(40), 0x88);
-            h.cursor->sub_step = 22u;
+            h.area_change(h.user, static_cast<i32>(kAreaWyndiaCastle), TileCoord(kWyndiaCastleTileX),
+                          TileCoord(kWyndiaCastleTileY), kWyndiaCastleEntry);
+            h.cursor->sub_step = kSubWyndiaCastleDone;
         }
         break;
-    case 22u:
-        if (h.vars->bytes[0] == 0x0Fu) {
+    case kSubWyndiaCastleDone:
+        if (h.vars->bytes[0] == kVarWyndiaCue0F) {
             h.set_flag(h.user, kFlagWyndiaCastleDone);
             h.clear_script(h.user);
             ReturnToStart(h);
@@ -381,9 +509,9 @@ void StepSimpleClear(Host& h, u32 flag_bit, bool set_flag) noexcept {
 }
 
 [[nodiscard]] FactoryPuzzleAction EvalConsoleSub(u64 flags, u32 req1, u32 req2, u32 done_flag, u8 open_sub) noexcept {
-    if (!HasFlag(flags, req1)) return {true, OgreRoadChapterStep::FactoryConsoles, 2u};
-    if (!HasFlag(flags, req2)) return {true, OgreRoadChapterStep::FactoryConsoles, 3u};
-    return {true, OgreRoadChapterStep::FactoryConsoles, static_cast<u8>(HasFlag(flags, done_flag) ? 5u : open_sub)};
+    if (!HasFlag(flags, req1)) return {true, OgreRoadChapterStep::FactoryConsoles, kConsoleSubWarn1};
+    if (!HasFlag(flags, req2)) return {true, OgreRoadChapterStep::FactoryConsoles, kConsoleSubWarn2};
+    return {true, OgreRoadChapterStep::FactoryConsoles, HasFlag(flags, done_flag) ? kConsoleSubDone : open_sub};
 }
 
 } // namespace
@@ -391,17 +519,19 @@ void StepSimpleClear(Host& h, u32 flag_bit, bool set_flag) noexcept {
 FactoryPuzzleAction EvaluateFactoryConsole(u8 lead_char_id, u8 console_index, u64 flags) noexcept {
     if (lead_char_id != kCharMomo) return {true, OgreRoadChapterStep::FactoryConsoles, 0u};
     if (console_index == 0u) {
-        return {true, OgreRoadChapterStep::FactoryConsoles, static_cast<u8>(HasFlag(flags, kFlagConsole1) ? 5u : 20u)};
+        return {true, OgreRoadChapterStep::FactoryConsoles,
+                HasFlag(flags, kFlagConsole1) ? kConsoleSubDone : kSubConsole1};
     }
-    if (console_index == 1u) return EvalConsoleSub(flags, kFlagConsole1, kFlagConsole3, kFlagConsole2, 30u);
-    if (console_index == 2u) return EvalConsoleSub(flags, kFlagConsole3, kFlagConsole5, kFlagConsole4, 40u);
-    if (console_index != 3u) return {};
-    if (!HasFlag(flags, kFlagConsole5)) return {true, OgreRoadChapterStep::FactoryConsoles, 2u};
-    if (!HasFlag(flags, kFlagFactorySlugIntro)) return {true, OgreRoadChapterStep::FactoryConsoles, 3u};
+    if (console_index == 1u) return EvalConsoleSub(flags, kFlagConsole1, kFlagConsole3, kFlagConsole2, kSubConsole2);
+    if (console_index == 2u) return EvalConsoleSub(flags, kFlagConsole3, kFlagConsole5, kFlagConsole4, kSubConsole4);
+    if (console_index != kConsoleIndexMax) return {};
+    if (!HasFlag(flags, kFlagConsole5)) return {true, OgreRoadChapterStep::FactoryConsoles, kConsoleSubWarn1};
+    if (!HasFlag(flags, kFlagFactorySlugIntro)) return {true, OgreRoadChapterStep::FactoryConsoles, kConsoleSubWarn2};
     if (!HasFlag(flags, kFlagConsole4Ready)) {
-        return {true, OgreRoadChapterStep::FactoryConsoles, 50u, false, 0u, 0u, false, false, true};
+        return {true, OgreRoadChapterStep::FactoryConsoles, kSubConsole6, false, 0u, 0u, false, false, true};
     }
-    return {true, OgreRoadChapterStep::FactoryConsoles, static_cast<u8>(HasFlag(flags, kFlagConsole6) ? 5u : 7u)};
+    return {true, OgreRoadChapterStep::FactoryConsoles,
+            HasFlag(flags, kFlagConsole6) ? kConsoleSubDone : kConsoleSubReady};
 }
 
 FactoryPuzzleAction EvaluateFactoryDoor(u8 lead_char_id, bool upper_door, u64 flags) noexcept {
@@ -409,10 +539,11 @@ FactoryPuzzleAction EvaluateFactoryDoor(u8 lead_char_id, bool upper_door, u64 fl
     const u32 req1 = upper_door ? kFlagConsole1 : kFlagConsole2;
     const u32 req2 = upper_door ? kFlagConsole3 : kFlagConsole5;
     const u32 req3 = upper_door ? kFlagConsole2 : kFlagConsole4;
-    if (!HasFlag(flags, req1)) return {true, OgreRoadChapterStep::FactoryConsoles, 2u};
-    if (!HasFlag(flags, req2)) return {true, OgreRoadChapterStep::FactoryConsoles, 3u};
-    if (!HasFlag(flags, req3)) return {true, OgreRoadChapterStep::FactoryConsoles, 6u};
-    return {true, OgreRoadChapterStep::Idle, 0u, false, 0u, static_cast<u8>(upper_door ? 2u : 3u), true, false, false};
+    if (!HasFlag(flags, req1)) return {true, OgreRoadChapterStep::FactoryConsoles, kConsoleSubWarn1};
+    if (!HasFlag(flags, req2)) return {true, OgreRoadChapterStep::FactoryConsoles, kConsoleSubWarn2};
+    if (!HasFlag(flags, req3)) return {true, OgreRoadChapterStep::FactoryConsoles, kConsoleSubLocked};
+    return {true, OgreRoadChapterStep::Idle, 0u, false, 0u, upper_door ? kDoorModeUpper : kDoorModeLower, true, false,
+            false};
 }
 
 FactoryPuzzleAction ToggleFactoryPowerSwitch(u64& flags) noexcept {
@@ -420,26 +551,26 @@ FactoryPuzzleAction ToggleFactoryPowerSwitch(u64& flags) noexcept {
         flags |= (1ULL << kFlagPowerSwitch);
         return {true, OgreRoadChapterStep::Idle, 0u, true, kFlagPowerSwitch, 0u, false, true, false};
     }
-    return {true, OgreRoadChapterStep::FactorySlug, 6u};
+    return {true, OgreRoadChapterStep::FactorySlug, kConsoleSubLocked};
 }
 
 FactoryPuzzleAction ReadFactoryTerminal(u8 terminal_index, u64& flags) noexcept {
-    if (terminal_index >= 5u) return {};
-    if (!HasFlag(flags, kFlagPowerSwitch)) return {true, OgreRoadChapterStep::FactorySlug, 5u};
+    if (terminal_index >= kTerminalCount) return {};
+    if (!HasFlag(flags, kFlagPowerSwitch)) return {true, OgreRoadChapterStep::FactorySlug, kConsoleSubDone};
     const u32 flag_bit = kFlagTerm1 + static_cast<u32>(terminal_index);
     flags |= (1ULL << flag_bit);
     return {true, OgreRoadChapterStep::FactorySlug, terminal_index, true, flag_bit};
 }
 
 FactoryPuzzleAction CheckFactoryExit(u64 flags) noexcept {
-    if (!HasFlag(flags, kFlagFactoryExitDone)) return {true, OgreRoadChapterStep::FactoryBoss, 20u};
+    if (!HasFlag(flags, kFlagFactoryExitDone)) return {true, OgreRoadChapterStep::FactoryBoss, kSubSlugPower};
     return {};
 }
 
 FactoryPuzzleAction CheckReiLock(u8 lead_char_id, u64 flags) noexcept {
     if (HasFlag(flags, kFlagReiLockDone)) return {};
-    if (lead_char_id != kCharRei) return {true, OgreRoadChapterStep::WyndiaEscape, 0x34u};
-    return {true, OgreRoadChapterStep::WyndiaEscape, 0x32u, false, 0u, 0u, false, false, true};
+    if (lead_char_id != kCharRei) return {true, OgreRoadChapterStep::WyndiaEscape, kReiLockNoReiSub};
+    return {true, OgreRoadChapterStep::WyndiaEscape, kReiLockSub, false, 0u, 0u, false, false, true};
 }
 
 void StepWeretigerAmbush(Host& host, const ogre_road::OgreOps& ops) noexcept {

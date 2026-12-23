@@ -65,6 +65,7 @@ FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, Field
     }
 
     area.tiles.reserve(layout.tiles.size());
+    area.cell_codes.reserve(layout.tiles.size());
     area.corner_heights.reserve(layout.tiles.size());
     area.cell_flags.reserve(layout.tiles.size());
     area.grid.reserve(layout.tiles.size());
@@ -72,6 +73,7 @@ FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, Field
     for (const auto& tile : layout.tiles) {
         const auto flags = bof3::DecodeCellCodeFlags(tile.code);
         area.tiles.push_back(bof3::HasFlag(flags, bof3::CellFlags::Blocked) ? 1u : 0u);
+        area.cell_codes.push_back(tile.code);
         area.cell_flags.push_back(flags);
         area.grid.push_back(tile.grid);
         area.corner_heights.push_back({static_cast<f32>(tile.corners[0]) / kCornerHeightScale,

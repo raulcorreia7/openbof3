@@ -1,3 +1,4 @@
+#include <engine/base/dynlib.hpp>
 #include <engine/base/log.hpp>
 #include <engine/base/paths/utf8.hpp>
 
@@ -10,6 +11,30 @@
 using namespace client;
 using core::PathFromUtf8;
 using core::PathToUtf8;
+
+namespace {
+
+int RunCookPack(const Options& options) {
+    Str resolved = core::ResolveModulePath(options.adapter);
+    if (resolved.empty()) resolved = options.adapter;
+    core::DynLib adapter;
+    if (!adapter.Open(resolved)) {
+        throw std::runtime_error("cannot open content adapter " + options.adapter);
+    }
+    using CookPackFn = bool (*)(cstr, core::Span<const core::Str>, cstr, core::Str*);
+    const auto cook = reinterpret_cast<CookPackFn>(adapter.Symbol("engine_cook_pack"));
+    if (!cook) {
+        throw std::runtime_error("content adapter does not export engine_cook_pack");
+    }
+    Str error;
+    if (!cook(options.disc.c_str(), options.mods, options.cook_pack.c_str(), &error)) {
+        throw std::runtime_error("pack cooking failed: " + error);
+    }
+    std::cout << "Cooked pack: " << options.cook_pack << '\n';
+    return 0;
+}
+
+} // namespace
 
 int main(int argc, char** argv) try {
     const auto options = ParseOptions(argc, argv);
@@ -28,7 +53,10 @@ int main(int argc, char** argv) try {
                   << "  --fullscreen          Start in fullscreen mode\n"
                   << "  --windowed            Start in windowed mode (default)\n"
                   << "  --profile DIR         Keep saves and settings in this directory\n"
+                  << "  --pack PATH           Mount a cooked base pack directory or .pk4 (repeatable)\n"
+                  << "  --cook-pack FILE      Cook --disc content into a standalone .pk4 pack and exit\n"
                   << "  --mod PATH            Load a pack directory or .pk4 (repeat for multiple packs)\n"
+                  << "  --ui-backend MODE     UI presentation backend: overlay (default) or rml\n"
                   << "  --fast-forward N      Speed while holding Left Shift (2, 3 or 4, default 3)\n"
                   << "  --mute-audio          Mute all audio output\n"
                   << "  --standalone          Run --game FILE without a disc, adapter, or movie\n";
@@ -59,6 +87,9 @@ int main(int argc, char** argv) try {
                 << "  --offscreen           Read frame commands from standard input\n";
         }
         return 0;
+    }
+    if (!options.cook_pack.empty()) {
+        return RunCookPack(options);
     }
     if (!core::ApplyLogFilter(options.log_level)) {
         throw std::invalid_argument("invalid --log-level filter specification: " + options.log_level);

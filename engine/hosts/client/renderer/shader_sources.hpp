@@ -11,6 +11,14 @@ struct SceneShaderSources {
     Str frag_flash;
     Str frag_flash_cutout;
     Str frag_present;
+    Str frag_hd_normal;
+    Str frag_hd_cutout;
+    Str frag_hd_flash;
+    Str frag_hd_flash_cutout;
+    Str fullscreen_vert;
+    Str frag_bloom_extract;
+    Str frag_bloom_blur;
+    Str frag_hd2d_composite;
     StrID present_id{};
     cstr present_path = nullptr;
 };

@@ -196,7 +196,7 @@ TEST_CASE("nextgen_pipeline: combat hit feel, animation socket cloth pin, facial
     AnimState walk_state{};
     walk_state.id = "walk"_id;
     walk_state.kind = AnimNodeKind::Clip;
-    walk_state.clip = &graph_clip_owner.clips[0];
+    walk_state.clip = graph_clip_owner.clips.data();
     walk_state.looping = true;
     pipeline.Animation().AddState(std::move(walk_state));
     REQUIRE(pipeline.Animation().SetInitialState("walk"_id));

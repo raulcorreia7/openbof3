@@ -5,6 +5,23 @@
 namespace bof3::story::childhood {
 namespace {
 
+constexpr u32 kScenePlantCamp = 10u;
+constexpr u32 kSceneFactoryBoss = 11u;
+constexpr u32 kMsgDumpValvesSealed = 11u;
+constexpr u32 kMsgRocketLocked = 38u;
+constexpr f32 kPlantEntryX = 68.0f;
+constexpr f32 kPlantEntryY = 33.0f;
+constexpr f32 kEygnockEntryX = 30.0f;
+constexpr f32 kEygnockEntryY = 25.0f;
+constexpr f32 kTowerMapCampX = 41.0f;
+constexpr f32 kTowerMapCampY = 50.0f;
+constexpr f32 kTowerFloorEntryX = 172.0f;
+constexpr f32 kTowerFloorEntryY = 33.0f;
+constexpr f32 kTowerMapLaunchX = 46.0f;
+constexpr f32 kTowerMapLaunchY = 33.0f;
+constexpr f32 kRocketLandingX = 14.0f;
+constexpr f32 kRocketLandingY = 16.0f;
+
 u8 ZeroFieldMode(void*) {
     return 0u;
 }
@@ -14,10 +31,10 @@ u32 RunActiveTowerDomainScript(ChapterState& state, DomainBridge& bridge, Chapte
     auto host = bridge.Bind(state, beat);
     const domain::scenario::momo_tower::FactoryOps factory_ops{ZeroFieldMode, NoopSpawnSlug};
     switch (state.scene) {
-    case 10u:
+    case kScenePlantCamp:
         domain::scenario::momo_tower::StepPlantCamp(host);
         break;
-    case 11u:
+    case kSceneFactoryBoss:
         domain::scenario::momo_tower::StepFactoryBoss(host, factory_ops);
         break;
     default:
@@ -39,28 +56,29 @@ void HandleDumpAndPlant(ChapterState& state, TowerTrapState& traps, TowerTrigger
         break;
     case TowerTrigger::DumpMutantBoss:
         if (!traps.DumpValvesOpen()) {
-            state.StartDialogue(11u, "dump_valves_sealed", &beat);
+            state.StartDialogue(kMsgDumpValvesSealed, "dump_valves_sealed", &beat);
             beat.blocks_step = true;
             return;
         }
-        state.StartBattle(EncounterId::Mutant, "dump_mutant", &beat);
+        ChapterState::StartBattle(EncounterId::Mutant, "dump_mutant", &beat);
         state.SetFlag(kDumpFlagMutantCleared, &beat);
         state.SetFlag(kDumpFlagGateCleared, &beat);
-        state.ChangeArea(AreaId::Plant, 68.0f, 33.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::Plant, kPlantEntryX, kPlantEntryY, domain::scenario::kAreaEntryLoad, &beat);
         break;
     case TowerTrigger::PlantPeachBirth:
         state.JoinMember(PartyMember::Peco, &beat);
         state.SetFlag(kPlantFlagPecoBorn, &beat);
         state.SetFlag(kPlantFlagComplete, &beat);
-        state.ChangeArea(AreaId::EygnockRoad, 30.0f, 25.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::EygnockRoad, kEygnockEntryX, kEygnockEntryY, domain::scenario::kAreaEntryLoad, &beat);
         beat.chapter_complete = true;
         break;
     case TowerTrigger::PlantCampDeparture:
         state.SetFlag(kPlantFlagCampDone, &beat);
-        state.ChangeArea(AreaId::MomoTowerWorldMap, 41.0f, 50.0f, domain::scenario::kFacingDownRight, &beat);
+        state.ChangeArea(AreaId::MomoTowerWorldMap, kTowerMapCampX, kTowerMapCampY, domain::scenario::kFacingDownRight,
+                         &beat);
         break;
     case TowerTrigger::FactoryBossRevisit:
-        state.StartBattle(EncounterId::Shroom, "factory_shroom", &beat);
+        ChapterState::StartBattle(EncounterId::Shroom, "factory_shroom", &beat);
         break;
     default:
         break;
@@ -93,7 +111,8 @@ ChapterBeat TriggerTower(ChapterState& state, TowerTrapState& traps, TowerTrigge
     case TowerTrigger::IntroCutscene:
         state.SetFlag(kTowerFlagIntro, &beat);
         state.SetFlag(kTowerFlagOutsideSeen, &beat);
-        state.ChangeArea(AreaId::MomoTowerFirstFloor, 172.0f, 33.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::MomoTowerFirstFloor, kTowerFloorEntryX, kTowerFloorEntryY,
+                         domain::scenario::kAreaEntryLoad, &beat);
         break;
     case TowerTrigger::FlipTrapSwitch:
         traps.entry_plate_triggered = true;
@@ -108,14 +127,16 @@ ChapterBeat TriggerTower(ChapterState& state, TowerTrapState& traps, TowerTrigge
         break;
     case TowerTrigger::LaunchRocket:
         if (!traps.RocketReady()) {
-            state.StartDialogue(38u, "rocket_locked", &beat);
+            state.StartDialogue(kMsgRocketLocked, "rocket_locked", &beat);
             beat.blocks_step = true;
             break;
         }
         state.SetFlag(kTowerFlagRocketLaunched, &beat);
-        state.ChangeArea(AreaId::MomoTowerWorldMap, 46.0f, 33.0f, domain::scenario::kFacingUp, &beat);
+        state.ChangeArea(AreaId::MomoTowerWorldMap, kTowerMapLaunchX, kTowerMapLaunchY, domain::scenario::kFacingUp,
+                         &beat);
         state.SetFlag(kTowerFlagRocketLanded, &beat);
-        state.ChangeArea(AreaId::RocketLanding, 14.0f, 16.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::RocketLanding, kRocketLandingX, kRocketLandingY, domain::scenario::kAreaEntryLoad,
+                         &beat);
         break;
     case TowerTrigger::MomoJoins:
         state.JoinMember(PartyMember::Momo, &beat);

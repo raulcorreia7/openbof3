@@ -44,45 +44,36 @@ def classify_entry(rel_path: str) -> str:
     return "asset"
 
 
-def validate_source_dir(
-    source_dir: Path, *, strict_refs: bool = False
-) -> ValidationResult:
-    root = source_dir.resolve()
-    if not root.is_dir():
-        raise CookError(f"source path is not a directory: {source_dir}")
-
-    errors: list[str] = []
-    warnings: list[str] = []
-
-    manifest_path: Path | None = None
+def _find_manifest_path(root: Path, source_dir: Path) -> Path:
     if (root / "pack.toml").is_file():
-        manifest_path = root / "pack.toml"
-    elif (root / "mod.toml").is_file():
-        manifest_path = root / "mod.toml"
-    else:
-        raise CookError(f"{source_dir}: missing required pack.toml (or mod.toml)")
+        return root / "pack.toml"
+    if (root / "mod.toml").is_file():
+        return root / "mod.toml"
+    raise CookError(f"{source_dir}: missing required pack.toml (or mod.toml)")
 
-    # Collect all source files deterministically, rejecting symlinks escaping root and case collisions.
+
+def _check_source_path(path: Path, root: Path, errors: list[str]) -> bool:
+    if any(part in IGNORED_NAMES for part in path.relative_to(root).parts):
+        return False
+    if path.is_symlink():
+        try:
+            path.resolve().relative_to(root)
+        except ValueError:
+            errors.append(
+                f"{path.relative_to(root).as_posix()}: symlink escapes mod root"
+            )
+            return False
+    return path.is_file() and not path.is_dir()
+
+
+def _collect_source_files(
+    root: Path, manifest_path: Path, errors: list[str], warnings: list[str]
+) -> list[tuple[str, Path]]:
     collected: list[tuple[str, Path]] = []
     canonical_seen: dict[str, str] = {}
-
     for path in sorted(root.rglob("*")):
-        if any(part in IGNORED_NAMES for part in path.relative_to(root).parts):
+        if not _check_source_path(path, root, errors):
             continue
-        if path.is_symlink():
-            target = path.resolve()
-            try:
-                target.relative_to(root)
-            except ValueError:
-                errors.append(
-                    f"{path.relative_to(root).as_posix()}: symlink escapes mod root"
-                )
-                continue
-        if path.is_dir():
-            continue
-        if not path.is_file():
-            continue
-
         rel = path.relative_to(root).as_posix()
         if rel == "mod.toml" and manifest_path == path:
             rel = "pack.toml"
@@ -92,7 +83,6 @@ def validate_source_dir(
         if ".." in rel.split("/"):
             errors.append(f"{rel}: path traversal segment disallowed")
             continue
-
         low = rel.lower()
         if low in canonical_seen:
             errors.append(
@@ -101,8 +91,95 @@ def validate_source_dir(
             continue
         canonical_seen[low] = rel
         collected.append((rel, path))
-
     collected.sort(key=lambda pair: pair[0])
+    return collected
+
+
+def _parse_locale_toml(text: str, rel: str) -> dict[str, Any]:
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise CookError(f"{rel}: locale TOML error: {exc}") from exc
+    return {}
+
+
+def _parse_json_text(text: str, rel: str) -> dict[str, Any]:
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise CookError(f"{rel}: invalid JSON: {exc}") from exc
+    return {}
+
+
+_BINARY_VALIDATORS = {
+    ".png": validate_png,
+    ".ktx2": validate_ktx2,
+    ".wav": validate_wav,
+    ".ogg": validate_ogg,
+}
+
+_TEXT_VALIDATORS = {
+    ".luau": validate_luau,
+    ".json": _parse_json_text,
+}
+
+
+def _validate_entry_payload(
+    rel: str,
+    raw: bytes,
+    text: str,
+    ext: str,
+    kind: str,
+    seen_prototypes: dict[str, dict[str, dict[str, Any]]],
+    errors: list[str],
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    if rel == "pack.toml":
+        return {}, parse_and_validate_manifest(text, rel)
+    if kind == "data":
+        return validate_data_toml(text, rel, seen_prototypes, errors), None
+    if kind == "locale":
+        return _parse_locale_toml(text, rel), None
+    bin_validator = _BINARY_VALIDATORS.get(ext)
+    if bin_validator is not None:
+        return bin_validator(raw, rel), None
+    text_validator = _TEXT_VALIDATORS.get(ext)
+    if text_validator is not None:
+        return text_validator(text, rel), None
+    return {}, None
+
+
+def _validate_cross_refs(
+    seen_prototypes: dict[str, dict[str, dict[str, Any]]], errors: list[str]
+) -> None:
+    for cat, items in seen_prototypes.items():
+        schema = BUILTIN_SCHEMAS.get(cat, {})
+        for pid, fields in items.items():
+            for fname, spec in schema.items():
+                ref_cat = spec[4]
+                if not ref_cat or fname not in fields:
+                    continue
+                val = fields[fname]
+                targets = val if isinstance(val, list) else [val]
+                known = seen_prototypes.get(ref_cat, {})
+                for target in targets:
+                    if isinstance(target, str) and target not in known:
+                        errors.append(
+                            f"[{cat}:{pid}.{fname}]: unresolved reference '{ref_cat}:{target}'"
+                        )
+
+
+def validate_source_dir(
+    source_dir: Path, *, strict_refs: bool = False
+) -> ValidationResult:
+    root = source_dir.resolve()
+    if not root.is_dir():
+        raise CookError(f"source path is not a directory: {source_dir}")
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    manifest_path = _find_manifest_path(root, source_dir)
+    # Collect all source files deterministically, rejecting symlinks escaping root and case collisions.
+    collected = _collect_source_files(root, manifest_path, errors, warnings)
 
     pack_meta: dict[str, Any] = {}
     entries: list[CookedEntry] = []
@@ -114,38 +191,16 @@ def validate_source_dir(
         kind = classify_entry(rel)
         compression = "store" if ext in ALREADY_COMPRESSED_EXTS else "deflate"
         payload = raw
-        meta: dict[str, Any] = {}
-
         try:
             if ext in TEXT_NORMALIZE_EXTS:
                 payload, text = normalize_text_bytes(raw, rel)
             else:
                 text = ""
-
-            if rel == "pack.toml":
-                pack_meta = parse_and_validate_manifest(text, rel)
-            elif kind == "data":
-                meta = validate_data_toml(text, rel, seen_prototypes, errors)
-            elif kind == "locale":
-                try:
-                    tomllib.loads(text)
-                except tomllib.TOMLDecodeError as exc:
-                    raise CookError(f"{rel}: locale TOML error: {exc}") from exc
-            elif ext == ".png":
-                meta = validate_png(raw, rel)
-            elif ext == ".ktx2":
-                meta = validate_ktx2(raw, rel)
-            elif ext == ".wav":
-                meta = validate_wav(raw, rel)
-            elif ext == ".ogg":
-                meta = validate_ogg(raw, rel)
-            elif ext == ".luau":
-                meta = validate_luau(text, rel)
-            elif ext == ".json":
-                try:
-                    json.loads(text)
-                except json.JSONDecodeError as exc:
-                    raise CookError(f"{rel}: invalid JSON: {exc}") from exc
+            meta, parsed_pack = _validate_entry_payload(
+                rel, raw, text, ext, kind, seen_prototypes, errors
+            )
+            if parsed_pack is not None:
+                pack_meta = parsed_pack
         except CookError as exc:
             errors.append(str(exc))
             continue
@@ -168,21 +223,7 @@ def validate_source_dir(
         and pack_meta.get("type") == "base"
     )
     if check_refs:
-        for cat, items in seen_prototypes.items():
-            schema = BUILTIN_SCHEMAS.get(cat, {})
-            for pid, fields in items.items():
-                for fname, spec in schema.items():
-                    ref_cat = spec[4]
-                    if not ref_cat or fname not in fields:
-                        continue
-                    val = fields[fname]
-                    targets = val if isinstance(val, list) else [val]
-                    known = seen_prototypes.get(ref_cat, {})
-                    for target in targets:
-                        if isinstance(target, str) and target not in known:
-                            errors.append(
-                                f"[{cat}:{pid}.{fname}]: unresolved reference '{ref_cat}:{target}'"
-                            )
+        _validate_cross_refs(seen_prototypes, errors)
 
     prototype_counts = {
         cat: len(items) for cat, items in sorted(seen_prototypes.items())

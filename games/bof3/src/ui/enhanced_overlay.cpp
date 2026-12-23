@@ -14,6 +14,38 @@ constexpr usize kAudioRows = 6u;
 constexpr usize kGameplayRows = 5u;
 constexpr usize kBalanceRows = 10u;
 constexpr usize kDevRows = 4u;
+constexpr u32 kResolutionCount = static_cast<u32>(kResolutions.size());
+constexpr u32 kAspectPresetCount = 6u;
+constexpr u32 kTextureFilterCount = 4u;
+constexpr u32 kMessageSpeedCount = 4u;
+constexpr u32 kPartyChangeModeCount = 3u;
+constexpr u32 kRngModeCount = 4u;
+constexpr u32 kMaxRngModeIndex = kRngModeCount - 1u;
+constexpr u32 kEncounterSlotCount = 64u;
+constexpr u32 kFlagIndexCount = 4096u;
+constexpr u32 kSoundTestTrackCount = 256u;
+constexpr u32 kBitsPerFlagWord = 64u;
+constexpr i32 kVolumeStep = 5;
+constexpr i32 kMinVolume = 0;
+constexpr i32 kMaxVolume = 100;
+constexpr f32 kPercentScale = 100.0f;
+constexpr f32 kPercentToUnit = 0.01f;
+constexpr f32 kScaleStep = 0.25f;
+constexpr f32 kMinEncounterRateScale = 0.0f;
+constexpr f32 kMaxEncounterRateScale = 4.0f;
+constexpr f32 kMinBalanceScale = 0.25f;
+constexpr f32 kMaxBalanceScale = 5.0f;
+
+constexpr usize kRow0 = 0u;
+constexpr usize kRow1 = 1u;
+constexpr usize kRow2 = 2u;
+constexpr usize kRow3 = 3u;
+constexpr usize kRow4 = 4u;
+constexpr usize kRow5 = 5u;
+constexpr usize kRow6 = 6u;
+constexpr usize kRow7 = 7u;
+constexpr usize kRow8 = 8u;
+constexpr usize kRow9 = 9u;
 
 [[nodiscard]] cstr AspectLabel(AspectPreset aspect) noexcept {
     switch (aspect) {
@@ -86,11 +118,11 @@ constexpr usize kDevRows = 4u;
 
 [[nodiscard]] f32 StepScale(f32 current, i32 delta, f32 step, f32 min_v, f32 max_v) noexcept {
     const f32 next = current + static_cast<f32>(delta) * step;
-    return std::clamp(std::round(next * 100.0f) * 0.01f, min_v, max_v);
+    return std::clamp(std::round(next * kPercentScale) * kPercentToUnit, min_v, max_v);
 }
 
 [[nodiscard]] Str FormatScale(f32 value) {
-    const i32 pct = static_cast<i32>(std::lround(value * 100.0f));
+    const i32 pct = static_cast<i32>(std::lround(value * kPercentScale));
     return std::to_string(pct) + "%";
 }
 
@@ -163,9 +195,9 @@ void EnhancedOverlay::Confirm(SessionConfig* cfg, audio::SoundEngine* sound) {
         return;
     }
     if (m_tab == OverlayTab::DevRoom) {
-        if (m_cursor == 0u) (void)RequestWarp(m_dev.warp_area_index);
-        if (m_cursor == 1u) RequestEncounter(m_dev.encounter_slot);
-        if (m_cursor == 3u) RequestSoundTest(m_dev.sound_test_track_id);
+        if (m_cursor == kRow0) (void)RequestWarp(m_dev.warp_area_index);
+        if (m_cursor == kRow1) RequestEncounter(m_dev.encounter_slot);
+        if (m_cursor == kRow3) RequestSoundTest(m_dev.sound_test_track_id);
         return;
     }
     Adjust(1, cfg, sound);
@@ -193,7 +225,7 @@ void EnhancedOverlay::SyncFromConfig(const SessionConfig& cfg) noexcept {
     m_gameplay.encounter_rate_scale = cfg.encounter_rate_scale;
     m_gameplay.party_change = cfg.party_change;
     m_balance.vanilla_caps = cfg.vanilla_caps;
-    m_balance.rng_mode = static_cast<sim::RngMode>(std::min<u8>(cfg.rng_mode, 3u));
+    m_balance.rng_mode = static_cast<sim::RngMode>(std::min<u8>(cfg.rng_mode, static_cast<u8>(kMaxRngModeIndex)));
     m_balance.dragon_trials = cfg.dragon_trials;
     m_balance.enemy_hp_scale = cfg.enemy_hp_scale;
     m_balance.xp_scale = cfg.xp_scale;
@@ -218,9 +250,9 @@ void EnhancedOverlay::ApplyToConfig(SessionConfig& cfg) const noexcept {
 
 void EnhancedOverlay::ApplyAudioTo(audio::SoundEngine& sound, const openbof::HostServiceTable* services) const {
     const audio::VolumeMix mix{
-        .master = static_cast<f32>(m_audio.master_volume) * 0.01f,
-        .music = static_cast<f32>(m_audio.music_volume) * 0.01f,
-        .sfx = static_cast<f32>(m_audio.sfx_volume) * 0.01f,
+        .master = static_cast<f32>(m_audio.master_volume) * kPercentToUnit,
+        .music = static_cast<f32>(m_audio.music_volume) * kPercentToUnit,
+        .sfx = static_cast<f32>(m_audio.sfx_volume) * kPercentToUnit,
         .voice = 1.0f,
         .mono = m_audio.mono_sound,
         .muted = m_audio.muted,
@@ -307,15 +339,15 @@ void EnhancedOverlay::RequestSoundTest(u64 track_id) {
 }
 
 bool EnhancedOverlay::InspectFlag(Span<const u64> flags, u32 bit_index) noexcept {
-    const usize word = static_cast<usize>(bit_index / 64u);
+    const auto word = static_cast<usize>(bit_index / kBitsPerFlagWord);
     if (word >= flags.size()) return false;
-    return (flags[word] & (u64{1} << (bit_index % 64u))) != 0u;
+    return (flags[word] & (u64{1} << (bit_index % kBitsPerFlagWord))) != 0u;
 }
 
 void EnhancedOverlay::SetFlag(std::vector<u64>& flags, u32 bit_index, bool value) {
-    const usize word = static_cast<usize>(bit_index / 64u);
+    const auto word = static_cast<usize>(bit_index / kBitsPerFlagWord);
     if (word >= flags.size()) flags.resize(word + 1u, 0u);
-    const u64 mask = u64{1} << (bit_index % 64u);
+    const u64 mask = u64{1} << (bit_index % kBitsPerFlagWord);
     if (value) {
         flags[word] |= mask;
     } else {
@@ -372,22 +404,24 @@ OverlayRowView EnhancedOverlay::DescribeRow(OverlayTab tab, usize row) const {
 
 void EnhancedOverlay::AdjustDisplay(usize row, i32 delta) {
     switch (row) {
-    case 0u:
-        m_display.resolution_index = static_cast<u8>(WrapIndex(m_display.resolution_index, delta, 5u));
+    case kRow0:
+        m_display.resolution_index = static_cast<u8>(WrapIndex(m_display.resolution_index, delta, kResolutionCount));
         break;
-    case 1u:
-        m_display.aspect = static_cast<AspectPreset>(WrapIndex(static_cast<u32>(m_display.aspect), delta, 6u));
+    case kRow1:
+        m_display.aspect =
+            static_cast<AspectPreset>(WrapIndex(static_cast<u32>(m_display.aspect), delta, kAspectPresetCount));
         break;
-    case 2u:
+    case kRow2:
         m_display.widescreen = !m_display.widescreen;
         break;
-    case 3u:
-        m_display.filter = static_cast<TextureFilter>(WrapIndex(static_cast<u32>(m_display.filter), delta, 4u));
+    case kRow3:
+        m_display.filter =
+            static_cast<TextureFilter>(WrapIndex(static_cast<u32>(m_display.filter), delta, kTextureFilterCount));
         break;
-    case 4u:
+    case kRow4:
         m_display.hd_lighting = !m_display.hd_lighting;
         break;
-    case 5u:
+    case kRow5:
         m_display.ui_theme = static_cast<u8>(m_display.ui_theme == 0u ? 1u : 0u);
         break;
     default:
@@ -397,22 +431,22 @@ void EnhancedOverlay::AdjustDisplay(usize row, i32 delta) {
 
 void EnhancedOverlay::AdjustAudio(usize row, i32 delta, audio::SoundEngine* sound) {
     switch (row) {
-    case 0u:
-        m_audio.master_volume = std::clamp(m_audio.master_volume + delta * 5, 0, 100);
+    case kRow0:
+        m_audio.master_volume = std::clamp(m_audio.master_volume + delta * kVolumeStep, kMinVolume, kMaxVolume);
         break;
-    case 1u:
-        m_audio.music_volume = std::clamp(m_audio.music_volume + delta * 5, 0, 100);
+    case kRow1:
+        m_audio.music_volume = std::clamp(m_audio.music_volume + delta * kVolumeStep, kMinVolume, kMaxVolume);
         break;
-    case 2u:
-        m_audio.sfx_volume = std::clamp(m_audio.sfx_volume + delta * 5, 0, 100);
+    case kRow2:
+        m_audio.sfx_volume = std::clamp(m_audio.sfx_volume + delta * kVolumeStep, kMinVolume, kMaxVolume);
         break;
-    case 3u:
+    case kRow3:
         m_audio.mono_sound = !m_audio.mono_sound;
         break;
-    case 4u:
+    case kRow4:
         m_audio.muted = !m_audio.muted;
         break;
-    case 5u:
+    case kRow5:
         m_audio.profile = m_audio.profile == audio::AudioProfile::Hardware ? audio::AudioProfile::StudioHd
                                                                            : audio::AudioProfile::Hardware;
         break;
@@ -424,20 +458,21 @@ void EnhancedOverlay::AdjustAudio(usize row, i32 delta, audio::SoundEngine* soun
 
 void EnhancedOverlay::AdjustGameplay(usize row, i32 delta) {
     switch (row) {
-    case 0u:
+    case kRow0:
         m_gameplay.autorun = !m_gameplay.autorun;
         break;
-    case 1u:
-        m_gameplay.message_speed = static_cast<u8>(WrapIndex(m_gameplay.message_speed, delta, 4u));
+    case kRow1:
+        m_gameplay.message_speed = static_cast<u8>(WrapIndex(m_gameplay.message_speed, delta, kMessageSpeedCount));
         break;
-    case 2u:
-        m_gameplay.encounter_rate_scale = StepScale(m_gameplay.encounter_rate_scale, delta, 0.25f, 0.0f, 4.0f);
+    case kRow2:
+        m_gameplay.encounter_rate_scale = StepScale(m_gameplay.encounter_rate_scale, delta, kScaleStep,
+                                                    kMinEncounterRateScale, kMaxEncounterRateScale);
         break;
-    case 3u:
-        m_gameplay.party_change =
-            static_cast<systems::PartyChangeMode>(WrapIndex(static_cast<u32>(m_gameplay.party_change), delta, 3u));
+    case kRow3:
+        m_gameplay.party_change = static_cast<systems::PartyChangeMode>(
+            WrapIndex(static_cast<u32>(m_gameplay.party_change), delta, kPartyChangeModeCount));
         break;
-    case 4u:
+    case kRow4:
         m_gameplay.fast_battle = !m_gameplay.fast_battle;
         break;
     default:
@@ -447,34 +482,36 @@ void EnhancedOverlay::AdjustGameplay(usize row, i32 delta) {
 
 void EnhancedOverlay::AdjustBalance(usize row, i32 delta) {
     switch (row) {
-    case 0u:
+    case kRow0:
         SetVanillaCaps(!m_balance.vanilla_caps);
         break;
-    case 1u:
-        m_balance.rng_mode = static_cast<sim::RngMode>(WrapIndex(static_cast<u32>(m_balance.rng_mode), delta, 4u));
+    case kRow1:
+        m_balance.rng_mode =
+            static_cast<sim::RngMode>(WrapIndex(static_cast<u32>(m_balance.rng_mode), delta, kRngModeCount));
         break;
-    case 2u:
+    case kRow2:
         m_balance.dragon_trials = !m_balance.dragon_trials;
         break;
-    case 3u:
-        m_balance.enemy_hp_scale = StepScale(m_balance.enemy_hp_scale, delta, 0.25f, 0.25f, 5.0f);
+    case kRow3:
+        m_balance.enemy_hp_scale =
+            StepScale(m_balance.enemy_hp_scale, delta, kScaleStep, kMinBalanceScale, kMaxBalanceScale);
         break;
-    case 4u:
-        m_balance.xp_scale = StepScale(m_balance.xp_scale, delta, 0.25f, 0.25f, 5.0f);
+    case kRow4:
+        m_balance.xp_scale = StepScale(m_balance.xp_scale, delta, kScaleStep, kMinBalanceScale, kMaxBalanceScale);
         break;
-    case 5u:
+    case kRow5:
         (void)SetCheat("no_encounters", !m_balance.cheats.no_encounters);
         break;
-    case 6u:
+    case kRow6:
         (void)SetCheat("infinite_hp", !m_balance.cheats.infinite_hp);
         break;
-    case 7u:
+    case kRow7:
         (void)SetCheat("infinite_ap", !m_balance.cheats.infinite_ap);
         break;
-    case 8u:
+    case kRow8:
         (void)SetCheat("instant_win", !m_balance.cheats.instant_win);
         break;
-    case 9u:
+    case kRow9:
         (void)SetCheat("max_zenny", !m_balance.cheats.max_zenny);
         break;
     default:
@@ -483,10 +520,10 @@ void EnhancedOverlay::AdjustBalance(usize row, i32 delta) {
 }
 
 void EnhancedOverlay::AdjustMods(usize row, i32 delta) {
-    if (row == 0u) {
+    if (row == kRow0) {
         const u32 next = WrapIndex(static_cast<u32>(m_mods.locale_index), delta, static_cast<u32>(kLocaleCount));
         (void)SelectLocale(next);
-    } else if (row == 1u) {
+    } else if (row == kRow1) {
         TriggerLiveReload();
     } else {
         (void)TogglePack(row - 2u);
@@ -495,17 +532,17 @@ void EnhancedOverlay::AdjustMods(usize row, i32 delta) {
 
 void EnhancedOverlay::AdjustDev(usize row, i32 delta) {
     switch (row) {
-    case 0u:
+    case kRow0:
         m_dev.warp_area_index = WrapIndex(m_dev.warp_area_index, delta, kDevAreaCount);
         break;
-    case 1u:
-        m_dev.encounter_slot = WrapIndex(m_dev.encounter_slot, delta, 64u);
+    case kRow1:
+        m_dev.encounter_slot = WrapIndex(m_dev.encounter_slot, delta, kEncounterSlotCount);
         break;
-    case 2u:
-        m_dev.flag_index = WrapIndex(m_dev.flag_index, delta, 4096u);
+    case kRow2:
+        m_dev.flag_index = WrapIndex(m_dev.flag_index, delta, kFlagIndexCount);
         break;
-    case 3u:
-        m_dev.sound_test_track_id = WrapIndex(static_cast<u32>(m_dev.sound_test_track_id), delta, 256u);
+    case kRow3:
+        m_dev.sound_test_track_id = WrapIndex(static_cast<u32>(m_dev.sound_test_track_id), delta, kSoundTestTrackCount);
         break;
     default:
         break;
@@ -514,18 +551,18 @@ void EnhancedOverlay::AdjustDev(usize row, i32 delta) {
 
 OverlayRowView EnhancedOverlay::DescribeDisplay(usize row) const {
     switch (row) {
-    case 0u:
+    case kRow0:
         return {"Resolution", kResolutions[std::min<usize>(m_display.resolution_index, kResolutions.size() - 1u)],
                 true};
-    case 1u:
+    case kRow1:
         return {"Aspect Ratio", AspectLabel(m_display.aspect), true};
-    case 2u:
+    case kRow2:
         return {"Widescreen", BoolText(m_display.widescreen), true};
-    case 3u:
+    case kRow3:
         return {"Filter", FilterLabel(m_display.filter), true};
-    case 4u:
+    case kRow4:
         return {"HD Lighting", BoolText(m_display.hd_lighting), true};
-    case 5u:
+    case kRow5:
         return {"UI Theme", m_display.ui_theme == 0u ? "Classic" : "Modern", true};
     default:
         return {};
@@ -534,17 +571,17 @@ OverlayRowView EnhancedOverlay::DescribeDisplay(usize row) const {
 
 OverlayRowView EnhancedOverlay::DescribeAudio(usize row) const {
     switch (row) {
-    case 0u:
+    case kRow0:
         return {"Master Volume", std::to_string(m_audio.master_volume) + "%", true};
-    case 1u:
+    case kRow1:
         return {"Music Volume", std::to_string(m_audio.music_volume) + "%", true};
-    case 2u:
+    case kRow2:
         return {"SFX Volume", std::to_string(m_audio.sfx_volume) + "%", true};
-    case 3u:
+    case kRow3:
         return {"Mono Sound", BoolText(m_audio.mono_sound), true};
-    case 4u:
+    case kRow4:
         return {"Mute", BoolText(m_audio.muted), true};
-    case 5u:
+    case kRow5:
         return {"Reverb Profile", m_audio.profile == audio::AudioProfile::Hardware ? "Hardware" : "StudioHd", true};
     default:
         return {};
@@ -553,15 +590,15 @@ OverlayRowView EnhancedOverlay::DescribeAudio(usize row) const {
 
 OverlayRowView EnhancedOverlay::DescribeGameplay(usize row) const {
     switch (row) {
-    case 0u:
+    case kRow0:
         return {"Autorun", BoolText(m_gameplay.autorun), true};
-    case 1u:
+    case kRow1:
         return {"Message Speed", std::to_string(m_gameplay.message_speed), true};
-    case 2u:
+    case kRow2:
         return {"Encounter Rate", FormatScale(m_gameplay.encounter_rate_scale), true};
-    case 3u:
+    case kRow3:
         return {"Party Change Anywhere", PartyChangeLabel(m_gameplay.party_change), true};
-    case 4u:
+    case kRow4:
         return {"Fast Battle", BoolText(m_gameplay.fast_battle), true};
     default:
         return {};
@@ -571,25 +608,25 @@ OverlayRowView EnhancedOverlay::DescribeGameplay(usize row) const {
 OverlayRowView EnhancedOverlay::DescribeBalance(usize row) const {
     const bool cheats_ok = !m_balance.vanilla_caps;
     switch (row) {
-    case 0u:
+    case kRow0:
         return {"Vanilla Caps", BoolText(m_balance.vanilla_caps), true};
-    case 1u:
+    case kRow1:
         return {"RNG Mode", RngModeLabel(m_balance.rng_mode), true};
-    case 2u:
+    case kRow2:
         return {"Dragon Trials", BoolText(m_balance.dragon_trials), true};
-    case 3u:
+    case kRow3:
         return {"Enemy HP Scale", FormatScale(m_balance.enemy_hp_scale), true};
-    case 4u:
+    case kRow4:
         return {"XP Scale", FormatScale(m_balance.xp_scale), true};
-    case 5u:
+    case kRow5:
         return {"No Encounters", BoolText(m_balance.cheats.no_encounters), cheats_ok};
-    case 6u:
+    case kRow6:
         return {"Infinite HP", BoolText(m_balance.cheats.infinite_hp), cheats_ok};
-    case 7u:
+    case kRow7:
         return {"Infinite AP", BoolText(m_balance.cheats.infinite_ap), cheats_ok};
-    case 8u:
+    case kRow8:
         return {"Instant Win", BoolText(m_balance.cheats.instant_win), cheats_ok};
-    case 9u:
+    case kRow9:
         return {"Max Zenny", BoolText(m_balance.cheats.max_zenny), cheats_ok};
     default:
         return {};
@@ -597,8 +634,8 @@ OverlayRowView EnhancedOverlay::DescribeBalance(usize row) const {
 }
 
 OverlayRowView EnhancedOverlay::DescribeMods(usize row) const {
-    if (row == 0u) return {"Language", Str{ActiveLocaleCode()}, true};
-    if (row == 1u) return {"Live Reload", "Gen " + std::to_string(m_mods.reload_generation), true};
+    if (row == kRow0) return {"Language", Str{ActiveLocaleCode()}, true};
+    if (row == kRow1) return {"Live Reload", "Gen " + std::to_string(m_mods.reload_generation), true};
     const usize idx = row - 2u;
     if (idx < m_mods.packs.size()) {
         return {m_mods.packs[idx].id, BoolText(m_mods.packs[idx].enabled), true};
@@ -608,13 +645,13 @@ OverlayRowView EnhancedOverlay::DescribeMods(usize row) const {
 
 OverlayRowView EnhancedOverlay::DescribeDev(usize row) const {
     switch (row) {
-    case 0u:
+    case kRow0:
         return {"Area Warp (0..199)", std::to_string(m_dev.warp_area_index), true};
-    case 1u:
+    case kRow1:
         return {"Encounter Tester", std::to_string(m_dev.encounter_slot), true};
-    case 2u:
+    case kRow2:
         return {"Flag Inspector", std::to_string(m_dev.flag_index), true};
-    case 3u:
+    case kRow3:
         return {"Sound Test", std::to_string(m_dev.sound_test_track_id), true};
     default:
         return {};

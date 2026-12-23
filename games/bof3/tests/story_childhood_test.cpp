@@ -20,9 +20,9 @@ TEST_CASE("SCENA02 manor infiltration, guards, Amalgam, zenny, separation, and d
     state.JoinMember(PartyMember::Teepo);
 
     // Verify spatial trigger lookup reuses triggers_scena02_manor.hpp.
-    const auto step_hit =
-        chapters.EvaluateFieldStep(state, static_cast<u32>(AreaId::McneilManorArea), TriggerPhase::Step, {54.5f, 82.0f},
-                                   state.ToTriggerContext({.area_id = static_cast<u32>(AreaId::McneilManorArea)}));
+    const auto step_hit = ChildhoodChapters::EvaluateFieldStep(
+        state, static_cast<u32>(AreaId::McneilManorArea), TriggerPhase::Step, {54.5f, 82.0f},
+        state.ToTriggerContext({.area_id = static_cast<u32>(AreaId::McneilManorArea)}));
     CHECK(step_hit.handled);
     CHECK(step_hit.blocks_step);
     CHECK(state.scene == 5u);
@@ -158,7 +158,7 @@ TEST_CASE("SCENA04 Momo's Tower traps, rocket launch, Momo join, Dump Mutant, an
     state.JoinMember(PartyMember::NinaYoung);
 
     // Spatial trigger check for Momo's Tower first floor plate.
-    const auto floor_hit = chapters.EvaluateFieldStep(
+    const auto floor_hit = ChildhoodChapters::EvaluateFieldStep(
         state, static_cast<u32>(AreaId::MomoTowerFirstFloor), TriggerPhase::Step, {88.0f, 20.0f},
         state.ToTriggerContext({.area_id = static_cast<u32>(AreaId::MomoTowerFirstFloor), .facing = 1u}));
     CHECK(floor_hit.handled);

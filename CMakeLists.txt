@@ -175,6 +175,15 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 				${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
 				$<TARGET_FILE:openbof_client> ${PROJECT_BINARY_DIR}/captures/retail_boot)
 			set_tests_properties(bof3_client_retail_boot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+			if(TARGET openbof_headless AND TARGET bof3_game)
+				add_test(NAME bof3_cooked_pack_e2e COMMAND ${Python3_EXECUTABLE} -B
+					${PROJECT_SOURCE_DIR}/games/bof3/tests/cooked_pack_and_gameplay_e2e.py
+					$<TARGET_FILE:openbof_client>
+					$<TARGET_FILE:openbof_headless>
+					$<TARGET_FILE:bof3_game>
+					${PROJECT_BINARY_DIR}/captures/cooked_pack_e2e)
+				set_tests_properties(bof3_cooked_pack_e2e PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+			endif()
 		endif()
 	else()
 		target_compile_definitions(openbof_client PRIVATE

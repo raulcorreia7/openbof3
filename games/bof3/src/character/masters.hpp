@@ -109,7 +109,7 @@ public:
     [[nodiscard]] systems::MasterSpec ToSystemSpec(MasterId id) const;
 
     void Enroll(entt::registry& reg, entt::entity actor, MasterId id) const;
-    void Quit(entt::registry& reg, entt::entity actor) const;
+    static void Quit(entt::registry& reg, entt::entity actor);
     [[nodiscard]] Opt<MasterId> CurrentMaster(const entt::registry& reg, entt::entity actor) const noexcept;
 
     // Applies per-level stat deltas (including negative deltas) and returns unlocked milestone skill IDs.

@@ -53,7 +53,7 @@ TEST_CASE("bof3_ui_screens: validates all RCSS stylesheets, components, and scre
     const UIAssetBundle bundle = LoadUiBundle();
     CHECK(bundle.styles.size() == 4u);
     CHECK(bundle.components.size() == 8u);
-    CHECK(bundle.screens.size() == 7u);
+    CHECK(bundle.screens.size() == 9u);
 
     for (const auto& [path, text] : bundle.styles) {
         const bool token_only = path.ends_with("components.rcss");

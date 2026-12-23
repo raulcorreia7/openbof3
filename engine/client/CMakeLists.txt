@@ -31,6 +31,7 @@ add_library(engine_client STATIC
 	src/ui/ui_document.cpp
 	src/ui/ui_data_store.cpp
 	src/ui/ui_document_toml.cpp
+	src/ui/ui_document_rml.cpp
 	src/ui/notification_center.cpp
 	src/ui/ui_backend.cpp
 	src/ui/rmlui_backend.cpp

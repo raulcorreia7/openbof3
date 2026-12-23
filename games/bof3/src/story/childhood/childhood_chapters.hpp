@@ -25,8 +25,8 @@ struct ChildhoodChapters {
 
     [[nodiscard]] ChapterBeat Step(ChapterState& state, const StepInput& input);
     [[nodiscard]] ChapterBeat DispatchTrigger(ChapterState& state, u32 chapter, u32 area_id, u32 trigger_id);
-    [[nodiscard]] ChapterBeat EvaluateFieldStep(ChapterState& state, u32 area_id, TriggerPhase phase, Vec2 position,
-                                                const TriggerContext& ctx) const;
+    [[nodiscard]] static ChapterBeat EvaluateFieldStep(ChapterState& state, u32 area_id, TriggerPhase phase,
+                                                       Vec2 position, const TriggerContext& ctx);
 };
 
 } // namespace bof3::story::childhood

@@ -14,7 +14,7 @@ namespace bof3::ui {
 
 using namespace core;
 
-enum class HudSection : u16 {
+enum class HudSection : u8 {
     None = 0u,
     Session = 1u << 0u,
     Party = 1u << 1u,
@@ -24,8 +24,10 @@ enum class HudSection : u16 {
     Fishing = 1u << 5u,
     FairyVillage = 1u << 6u,
     Notifications = 1u << 7u,
-    All = 0x00FFu,
+    All = 0xFFu,
 };
+
+inline constexpr f32 kDefaultNoticeTtlSec = 3.0f;
 
 [[nodiscard]] constexpr u32 HudBit(HudSection section) noexcept {
     return static_cast<u32>(section);
@@ -46,7 +48,7 @@ struct HudNotice {
     u8 severity = 0u;
     Str title{};
     Str body{};
-    f32 ttl_sec = 3.0f;
+    f32 ttl_sec = kDefaultNoticeTtlSec;
 };
 
 struct HudRumble {
@@ -79,31 +81,31 @@ struct HudExtras {
 };
 
 struct HudSnapshot {
-    GameMode mode = GameMode::Title;
+    i64 currency = 0;
+    std::vector<HudPartyRow> party{};
     Str area_name{};
     Str hero_name{"Ryu"};
     Str clock_text{"00:00:00"};
-    i64 currency = 0;
-    std::vector<HudPartyRow> party{};
-    u32 enemy_count = 0u;
-    bool boss_active = false;
-    u32 boss_phase = 0u;
-    u32 boss_phase_total = 0u;
     Str active_genes{};
-    bool dialogue_open = false;
     Str dialogue_speaker{};
     Str dialogue_body{};
-    bool shop_open = false;
     Str shop_title{};
-    u32 shop_item_count = 0u;
-    bool fishing_active = false;
-    f32 fishing_tension = 0.0f;
     Str fishing_state{};
+    u32 enemy_count = 0u;
+    u32 boss_phase = 0u;
+    u32 boss_phase_total = 0u;
+    u32 shop_item_count = 0u;
+    f32 fishing_tension = 0.0f;
     u32 fishing_spot = 0u;
     u32 fairy_count = 0u;
     u32 fairy_food = 0u;
     u32 fairy_expeditions = 0u;
     u32 notification_count = 0u;
+    GameMode mode = GameMode::Title;
+    bool boss_active = false;
+    bool dialogue_open = false;
+    bool shop_open = false;
+    bool fishing_active = false;
 };
 
 class HudBridge {
@@ -120,7 +122,7 @@ public:
     void SetShop(bool open, StrView title, u32 item_count);
     void SetBattle(u32 enemy_count, bool boss_active, u32 boss_phase, u32 phase_total, StrView genes);
     void SetNotificationCount(u32 count) noexcept;
-    void QueueNotice(u8 severity, StrView title, StrView body, f32 ttl_sec = 3.0f);
+    void QueueNotice(u8 severity, StrView title, StrView body, f32 ttl_sec = kDefaultNoticeTtlSec);
     void QueueRumble(f32 low_freq, f32 high_freq, u32 duration_ms);
 
     // Pushes only dirty sections and queued notices/rumble across flat C11 openbof::UIServiceTable.

@@ -378,7 +378,7 @@ bool MemoryVfsRead(void* host, cstr path, u8* out, usize capacity, usize* out_si
     if (it == fs->files.end()) return false;
     const usize count = std::min(capacity, it->second.size());
     if (count > 0u && out != nullptr) {
-        std::memcpy(out, it->second.data(), count);
+        std::copy_n(it->second.data(), count, out);
     }
     *out_size = count;
     return true;
@@ -686,7 +686,7 @@ TEST_CASE("scripting: live Luau formula pipelines transform all native gameplay 
     const entt::entity ryu = SpawnCombatant(world.Registry(), true, 0u, kInitialHp, kInitialAp, 20, 20, 20);
     const GeneId flame_gene[]{GeneId::Flame};
     (void)dragons.EnterDragonForm(world.Registry(), ryu, flame_gene);
-    const DragonUpkeepOutcome upkeep = dragons.StepUpkeep(world.Registry(), ryu, nullptr, &world.Rules());
+    const DragonUpkeepOutcome upkeep = DragonSystem::StepUpkeep(world.Registry(), ryu, nullptr, &world.Rules());
     CHECK(upkeep.drained);
     CHECK(upkeep.ap_spent == 7);
     CHECK(upkeep.remaining_ap == kInitialAp - 7);

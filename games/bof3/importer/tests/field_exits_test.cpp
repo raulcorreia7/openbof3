@@ -462,10 +462,9 @@ struct AreaLayout {
     usize load;
 };
 
-std::optional<AreaLayout> FindAreaLayout(std::span<const byte> module, std::span<const byte> executable,
-                                         u32 area) noexcept {
+std::optional<u32> ReadAreaLoadAddress(std::span<const byte> executable, u32 area) noexcept {
     constexpr std::array<u8, 8> kMagic = {'P', 'S', '-', 'X', ' ', 'E', 'X', 'E'};
-    if (executable.size() < kSectorSize || module.size() < sizeof(u32)) return std::nullopt;
+    if (executable.size() < kSectorSize) return std::nullopt;
     for (usize i = 0; i < kMagic.size(); ++i) {
         if (Octet(executable, i) != kMagic[i]) return std::nullopt;
     }
@@ -477,9 +476,15 @@ std::optional<AreaLayout> FindAreaLayout(std::span<const byte> module, std::span
         executable.size() - static_cast<usize>(offset) < sizeof(u32)) {
         return std::nullopt;
     }
-    const auto load_address = LoadLe<u32>(executable.data() + static_cast<usize>(offset));
-    if (load_address < kProgram) return std::nullopt;
-    const auto load64 = static_cast<u64>(load_address - kProgram);
+    return LoadLe<u32>(executable.data() + static_cast<usize>(offset));
+}
+
+std::optional<AreaLayout> FindAreaLayout(std::span<const byte> module, std::span<const byte> executable,
+                                         u32 area) noexcept {
+    if (module.size() < sizeof(u32)) return std::nullopt;
+    const auto load_address = ReadAreaLoadAddress(executable, area);
+    if (!load_address || *load_address < kProgram) return std::nullopt;
+    const auto load64 = static_cast<u64>(*load_address - kProgram);
     if (load64 >= module.size() || module.size() - static_cast<usize>(load64) < sizeof(u32)) return std::nullopt;
     const auto load = static_cast<usize>(load64);
     if (load % sizeof(u32) != 0 || LoadLe<u32>(module.data()) != kFirstAreaModule + area) return std::nullopt;

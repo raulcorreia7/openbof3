@@ -15,6 +15,19 @@ struct DecodedFieldMessage {
     std::vector<Str> choices;
 };
 
+constexpr char32_t kAsciiLimit = 128;
+constexpr usize kChoiceCountMask = 0xfu;
+constexpr usize kGeneMessageSlot = 0xfau;
+constexpr u8 kVariableNumberId = 1u;
+constexpr u8 kVariableZennyId = 2u;
+
+StrView VariablePlaceholder(usize slot, u8 id, bool allow_gene) noexcept {
+    if (allow_gene && slot == kGeneMessageSlot && id == 0u) return "{gene}";
+    if (id == kVariableNumberId) return "{number}";
+    if (id == kVariableZennyId) return "{zenny}";
+    return "{item}";
+}
+
 void AppendFieldControl(Str& text, const openbof::l10n::TextControl& op) {
     using openbof::l10n::TextCode;
     // Character indices in the seven USA STATUS records.
@@ -28,21 +41,22 @@ void AppendFieldControl(Str& text, const openbof::l10n::TextControl& op) {
         text += '\f';
         break;
     case TextCode::Insert: {
-        const auto id = std::to_integer<usize>(op.operand.value());
-        if (id < kNames.size()) text += kNames[id];
+        const auto id = std::to_integer<usize>(op.operand.value_or(byte{0}));
+        text += id < kNames.size() ? kNames[id] : StrView{"{target}"};
         break;
     }
-    case TextCode::Variable:
-        text += "…";
+    case TextCode::Variable: {
+        const u8 id = std::to_integer<u8>(op.operand.value_or(byte{0}));
+        text += VariablePlaceholder(0u, id, false);
+        break;
+    }
+    case TextCode::Number:
+        text += "{number}";
         break;
     default:
         break;
     }
 }
-
-constexpr char32_t kAsciiLimit = 128;
-constexpr usize kChoiceCountMask = 0xfu;
-constexpr usize kGeneMessageSlot = 0xfau;
 
 void AppendFieldGlyph(Str& current, char32_t ch) {
     if (ch == U'：') {
@@ -123,14 +137,18 @@ Str SystemMessage(usize slot, ByteSpan bytes) {
         case TextCode::Color:
         case TextCode::NoColor:
             break;
-        case TextCode::Insert:
-            if (op->operand != byte{0}) return {};
-            text += "{hero_name}";
+        case TextCode::Insert: {
+            const u8 id = std::to_integer<u8>(op->operand.value_or(byte{0}));
+            text += id == 0u ? "{hero_name}" : "{target}";
             break;
-        case TextCode::Variable:
-            // GAME + 0x12c44 copies the gene name from bank two, slot 370 + gene ID.
-            if (slot != kGeneMessageSlot || op->operand != byte{0}) return {};
-            text += "{gene}";
+        }
+        case TextCode::Variable: {
+            const u8 id = std::to_integer<u8>(op->operand.value_or(byte{0}));
+            text += VariablePlaceholder(slot, id, true);
+            break;
+        }
+        case TextCode::Number:
+            text += "{number}";
             break;
         default:
             return {};

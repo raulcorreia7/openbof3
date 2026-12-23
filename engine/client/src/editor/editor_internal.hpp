@@ -26,6 +26,7 @@ inline constexpr core::f32 kTabBarH = 0.038f;
 inline constexpr core::f32 kPanelHeaderH = 0.032f;
 
 inline constexpr core::f32 kTextPadX = 0.007f;
+inline constexpr core::f32 kButtonTextPadScale = 0.7f;
 inline constexpr core::f32 kTextRowH = 0.020f;
 inline constexpr core::f32 kTextRowStep = 0.026f;
 inline constexpr core::f32 kHeaderTextH = 0.019f;
@@ -68,7 +69,7 @@ inline void PushEditorButton(sim::RenderFrameOutput& frame, std::vector<EditorHi
                              core::u32 payload = 0u) {
     PushQuad(frame, x, y, w, h, bg, kEditorPanelLayer);
     PushQuad(frame, x, y + h - kDockBorderT, w, kDockBorderT, kEditorBorder, kEditorBorderLayer);
-    PushLabel(frame, x + kTextPadX * 0.7f, y + (h - kHeaderTextH) * 0.5f, kHeaderTextH, std::move(label),
+    PushLabel(frame, x + kTextPadX * kButtonTextPadScale, y + (h - kHeaderTextH) * 0.5f, kHeaderTextH, std::move(label),
               kEditorTextPrimary, kEditorLabelLayer);
     hits.push_back(EditorHitRect{x, y, w, h, action, payload});
 }

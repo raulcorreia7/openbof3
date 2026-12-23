@@ -179,12 +179,24 @@ struct CellPatch {
     CellFlags flags = CellFlags::None;
     std::array<f32, kQuadCornerCount> corners{};
     bool has_corners = false;
+    bool has_false_branch = false;
+    u16 false_grid = 0u;
+    u8 false_code = 0u;
+    CellFlags false_flags = CellFlags::None;
+    std::array<f32, kQuadCornerCount> false_corners{};
+    bool false_has_corners = false;
 };
 
 enum class TileAnimGate : u8 {
     Always = 0,
     Disabled,
     LocalFlag,
+    SceneScript,
+    SceneMode,
+    CellType,
+    LookOrShop,
+    CameraYaw,
+    SceneRecord,
 };
 
 struct TileAnimation {

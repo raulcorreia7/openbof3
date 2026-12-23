@@ -29,6 +29,7 @@
 #include "world_map/world_map.hpp"
 
 #include <entt/signal/dispatcher.hpp>
+#include <limits>
 #include <vector>
 
 namespace bof3 {
@@ -85,6 +86,8 @@ struct Game::ScreenState {
     u8 story_request_type = domain::scenario::kSlotNone;
     u16 story_game_flags = 0u;
     i32 story_party_preset = 0;
+    f32 active_fade_alpha = 0.0f;
+    u32 last_field_music_score = std::numeric_limits<u32>::max();
 };
 
 } // namespace bof3

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 namespace bof3 {
 namespace {
@@ -55,80 +56,159 @@ constexpr u32 kAbilitySiroccoSkill = 206u;
 constexpr u32 kAbilityKyrieSkill = 207u;
 constexpr u32 kAbilitySteal = 216u;
 
-[[nodiscard]] MasterRecord MakeMaster(MasterId id, StrView slug, MasterStatDeltas deltas,
-                                      std::initializer_list<MasterMilestone> lessons,
-                                      std::initializer_list<MasterStatMod> mods = {}) {
-    MasterRecord rec{};
-    rec.id = id;
-    rec.slug = slug;
-    rec.deltas = deltas;
-    u8 count = 0u;
-    for (const auto& lesson : lessons) {
-        if (count >= kMaxMasterMilestones) break;
-        rec.milestones[count++] = lesson;
-    }
-    rec.milestone_count = count;
-    u8 mod_count = 0u;
-    for (const auto& mod : mods) {
-        if (mod_count >= kMaxMasterMods) break;
-        rec.secondary_mods[mod_count++] = mod;
-    }
-    rec.secondary_mod_count = mod_count;
-    return rec;
-}
+struct MasterSeed {
+    MasterId id = MasterId::Bunyan;
+    StrView slug{};
+    MasterStatDeltas deltas{};
+    std::array<MasterMilestone, kMaxMasterMilestones> milestones{};
+    u8 milestone_count = 0u;
+    std::array<MasterStatMod, kMaxMasterMods> secondary_mods{};
+    u8 secondary_mod_count = 0u;
+};
 
 // Verified byte-for-byte against bof3-decomp origin/enhanced:
 //   src/overlays/menu/sisyou/00/master.c (s_MenuMasterStats, s_MenuMasterSkills)
 //   src/engine/slus/vab_program_offsets.c (s_CharMasterModScripts, g_CharMasterModifiers)
 // Display names are hydrated from GameContent::catalog ("master" records).
+constexpr std::array<MasterSeed, kMasterCount> kRetailMasters{{
+    {MasterId::Bunyan,
+     "bunyan",
+     {2, -2, 2, 1, 0, -3},
+     {{{2u, kAbilityRiskyBlow}, {5u, kAbilityFocus}, {8u, kAbilitySuperCombo}, {10u, kAbilityDisembowel}}},
+     4u,
+     {},
+     0u},
+    {MasterId::Mygas,
+     "mygas",
+     {0, 1, -1, -1, 0, 2},
+     {{{1u, kAbilityFrostSkill}, {4u, kAbilityMeditation}, {6u, kAbilityMagicBall}, {8u, kAbilityTyphoonSkill}}},
+     4u,
+     {{{MasterModKind::SurpriseChance, 5}, {MasterModKind::Evasion, -2}}},
+     2u},
+    {MasterId::Yggdrasil,
+     "yggdrasil",
+     {-1, 1, -2, 1, 0, 2},
+     {{{2u, kAbilitySanctuary}, {5u, kAbilityRecall}, {8u, kAbilityShieldSkill}}},
+     3u,
+     {{{MasterModKind::FireResist, -1}}},
+     1u},
+    {MasterId::Dlonzo,
+     "dlonzo",
+     {-1, -2, 1, 0, 1, 0},
+     {{{2u, kAbilityMonopolize}, {3u, kAbilityIntimidate}, {4u, kAbilitySteal}}},
+     3u,
+     {{{MasterModKind::SurpriseChance, 10}, {MasterModKind::Evasion, 5}, {MasterModKind::Accuracy, 5}}},
+     3u},
+    {MasterId::Fahl,
+     "fahl",
+     {4, 0, 1, 3, -3, -3},
+     {{{2u, kAbilityCharge}, {4u, kAbilityCounter}, {6u, kAbilityResist}}},
+     3u,
+     {{{MasterModKind::Evasion, -5}}},
+     1u},
+    {MasterId::Durandal,
+     "durandal",
+     {0, 0, 0, 0, 0, 0},
+     {{{1u, kAbilityUnmotivate}, {2u, kAbilityFeignSwing}, {3u, kAbilityBackhand}}},
+     3u,
+     {},
+     0u},
+    {MasterId::Giotto,
+     "giotto",
+     {4, 3, -1, -1, -1, -1},
+     {{{2u, kAbilityTrump}, {5u, kAbilityBerserk}, {8u, kAbilitySuddenDeath}}},
+     3u,
+     {},
+     0u},
+    {MasterId::Hondara,
+     "hondara",
+     {0, 1, -2, 0, 0, 1},
+     {{{2u, kAbilityPurifySkill}, {5u, kAbilityKyrieSkill}, {8u, kAbilityBenediction}}},
+     3u,
+     {{{MasterModKind::HolyResist, 1}, {MasterModKind::DeathResist, 2}}},
+     2u},
+    {MasterId::Emitai,
+     "emitai",
+     {0, 4, -2, -2, 0, 4},
+     {{{2u, kAbilityBarrierSkill}, {4u, kAbilityMindSword}, {6u, kAbilityEnlighten}}},
+     3u,
+     {},
+     0u},
+    {MasterId::Deis,
+     "deis",
+     {-3, 3, 1, -3, 1, 3},
+     {{{2u, kAbilityInfernoSkill},
+       {5u, kAbilityBlizzardSkill},
+       {8u, kAbilityMyollnirSkill},
+       {11u, kAbilitySiroccoSkill},
+       {15u, kAbilityCelerity}}},
+     5u,
+     {},
+     0u},
+    {MasterId::Hachio,
+     "hachio",
+     {2, -2, 2, 1, -1, -1},
+     {{{2u, kAbilityMightyChop}, {4u, kAbilityDemonbane}}},
+     2u,
+     {{{MasterModKind::CriticalChance, 3}}},
+     1u},
+    {MasterId::Bais,
+     "bais",
+     {0, 0, 1, 0, 0, 0},
+     {{{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}},
+     3u,
+     {},
+     0u},
+    {MasterId::Lang,
+     "lang",
+     {0, 0, 0, 1, 0, 0},
+     {{{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}},
+     3u,
+     {},
+     0u},
+    {MasterId::Lee,
+     "lee",
+     {0, 0, 0, 0, 0, 1},
+     {{{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}},
+     3u,
+     {},
+     0u},
+    {MasterId::Wynn,
+     "wynn",
+     {1, 0, 0, 0, 0, 0},
+     {{{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}},
+     3u,
+     {},
+     0u},
+    {MasterId::Ladon,
+     "ladon",
+     {-6, -6, 2, 2, 1, 2},
+     {{{3u, kAbilityMindsEye}, {5u, kAbilityHolyStrike}, {7u, kAbilityWardOfLight}, {9u, kAbilityAura}}},
+     4u,
+     {{{MasterModKind::FireResist, 3}, {MasterModKind::StatusResist, 1}, {MasterModKind::DeathResist, 1}}},
+     3u},
+    {MasterId::Meryleep,
+     "meryleep",
+     {-1, 0, -1, -1, 2, 0},
+     {{{2u, kAbilityCharm}, {5u, kAbilityShadowwalk}, {8u, kAbilityWarShout}}},
+     3u,
+     {{{MasterModKind::Evasion, 10}}},
+     1u},
+}};
+
 std::array<MasterRecord, kMasterCount> BuildRetailMasters() {
-    return {{
-        MakeMaster(MasterId::Bunyan, "bunyan", {2, -2, 2, 1, 0, -3},
-                   {{2u, kAbilityRiskyBlow}, {5u, kAbilityFocus}, {8u, kAbilitySuperCombo}, {10u, kAbilityDisembowel}}),
-        MakeMaster(
-            MasterId::Mygas, "mygas", {0, 1, -1, -1, 0, 2},
-            {{1u, kAbilityFrostSkill}, {4u, kAbilityMeditation}, {6u, kAbilityMagicBall}, {8u, kAbilityTyphoonSkill}},
-            {{MasterModKind::SurpriseChance, 5}, {MasterModKind::Evasion, -2}}),
-        MakeMaster(MasterId::Yggdrasil, "yggdrasil", {-1, 1, -2, 1, 0, 2},
-                   {{2u, kAbilitySanctuary}, {5u, kAbilityRecall}, {8u, kAbilityShieldSkill}},
-                   {{MasterModKind::FireResist, -1}}),
-        MakeMaster(MasterId::Dlonzo, "dlonzo", {-1, -2, 1, 0, 1, 0},
-                   {{2u, kAbilityMonopolize}, {3u, kAbilityIntimidate}, {4u, kAbilitySteal}},
-                   {{MasterModKind::SurpriseChance, 10}, {MasterModKind::Evasion, 5}, {MasterModKind::Accuracy, 5}}),
-        MakeMaster(MasterId::Fahl, "fahl", {4, 0, 1, 3, -3, -3},
-                   {{2u, kAbilityCharge}, {4u, kAbilityCounter}, {6u, kAbilityResist}}, {{MasterModKind::Evasion, -5}}),
-        MakeMaster(MasterId::Durandal, "durandal", {0, 0, 0, 0, 0, 0},
-                   {{1u, kAbilityUnmotivate}, {2u, kAbilityFeignSwing}, {3u, kAbilityBackhand}}),
-        MakeMaster(MasterId::Giotto, "giotto", {4, 3, -1, -1, -1, -1},
-                   {{2u, kAbilityTrump}, {5u, kAbilityBerserk}, {8u, kAbilitySuddenDeath}}),
-        MakeMaster(MasterId::Hondara, "hondara", {0, 1, -2, 0, 0, 1},
-                   {{2u, kAbilityPurifySkill}, {5u, kAbilityKyrieSkill}, {8u, kAbilityBenediction}},
-                   {{MasterModKind::HolyResist, 1}, {MasterModKind::DeathResist, 2}}),
-        MakeMaster(MasterId::Emitai, "emitai", {0, 4, -2, -2, 0, 4},
-                   {{2u, kAbilityBarrierSkill}, {4u, kAbilityMindSword}, {6u, kAbilityEnlighten}}),
-        MakeMaster(MasterId::Deis, "deis", {-3, 3, 1, -3, 1, 3},
-                   {{2u, kAbilityInfernoSkill},
-                    {5u, kAbilityBlizzardSkill},
-                    {8u, kAbilityMyollnirSkill},
-                    {11u, kAbilitySiroccoSkill},
-                    {15u, kAbilityCelerity}}),
-        MakeMaster(MasterId::Hachio, "hachio", {2, -2, 2, 1, -1, -1},
-                   {{2u, kAbilityMightyChop}, {4u, kAbilityDemonbane}}, {{MasterModKind::CriticalChance, 3}}),
-        MakeMaster(MasterId::Bais, "bais", {0, 0, 1, 0, 0, 0},
-                   {{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}),
-        MakeMaster(MasterId::Lang, "lang", {0, 0, 0, 1, 0, 0},
-                   {{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}),
-        MakeMaster(MasterId::Lee, "lee", {0, 0, 0, 0, 0, 1},
-                   {{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}),
-        MakeMaster(MasterId::Wynn, "wynn", {1, 0, 0, 0, 0, 0},
-                   {{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}),
-        MakeMaster(MasterId::Ladon, "ladon", {-6, -6, 2, 2, 1, 2},
-                   {{3u, kAbilityMindsEye}, {5u, kAbilityHolyStrike}, {7u, kAbilityWardOfLight}, {9u, kAbilityAura}},
-                   {{MasterModKind::FireResist, 3}, {MasterModKind::StatusResist, 1}, {MasterModKind::DeathResist, 1}}),
-        MakeMaster(MasterId::Meryleep, "meryleep", {-1, 0, -1, -1, 2, 0},
-                   {{2u, kAbilityCharm}, {5u, kAbilityShadowwalk}, {8u, kAbilityWarShout}},
-                   {{MasterModKind::Evasion, 10}}),
-    }};
+    std::array<MasterRecord, kMasterCount> records{};
+    for (usize i = 0u; i < kMasterCount; ++i) {
+        const MasterSeed& seed = kRetailMasters[i];
+        records[i].id = seed.id;
+        records[i].slug = seed.slug;
+        records[i].deltas = seed.deltas;
+        records[i].milestones = seed.milestones;
+        records[i].milestone_count = seed.milestone_count;
+        records[i].secondary_mods = seed.secondary_mods;
+        records[i].secondary_mod_count = seed.secondary_mod_count;
+    }
+    return records;
 }
 
 [[nodiscard]] i32 ReadNumberOr(const sim::PrototypeRecord& rec, StrView key, i32 fallback) noexcept {
@@ -202,8 +282,8 @@ const MasterRecord& MasterRoster::Get(MasterId id) const noexcept {
 }
 
 const MasterRecord* MasterRoster::FindBySlug(StrView slug) const noexcept {
-    const auto it = std::ranges::find_if(m_records, [slug](const MasterRecord& m) { return m.slug == slug; });
-    return it != m_records.end() ? &(*it) : nullptr;
+    const auto* const it = std::ranges::find_if(m_records, [slug](const MasterRecord& m) { return m.slug == slug; });
+    return it != m_records.end() ? it : nullptr;
 }
 
 core::StrID MasterRoster::MakeSkillStrID(u32 skill_id) {
@@ -245,7 +325,7 @@ void MasterRoster::Enroll(entt::registry& reg, entt::entity actor, MasterId id) 
     systems::EnrollMaster(reg, actor, core::StrID{Get(id).slug});
 }
 
-void MasterRoster::Quit(entt::registry& reg, entt::entity actor) const {
+void MasterRoster::Quit(entt::registry& reg, entt::entity actor) {
     if (actor == entt::null || !reg.valid(actor)) return;
     if (auto* app = reg.try_get<systems::MasterApprenticeship>(actor)) {
         app->current_master = {};
@@ -257,7 +337,7 @@ Opt<MasterId> MasterRoster::CurrentMaster(const entt::registry& reg, entt::entit
     if (actor == entt::null || !reg.valid(actor)) return std::nullopt;
     const auto* app = reg.try_get<systems::MasterApprenticeship>(actor);
     if (app == nullptr || app->current_master.empty()) return std::nullopt;
-    const auto it = std::ranges::find_if(
+    const auto* const it = std::ranges::find_if(
         m_records, [&app](const MasterRecord& m) { return core::StrID{m.slug} == app->current_master; });
     if (it == m_records.end()) return std::nullopt;
     return it->id;
@@ -290,7 +370,7 @@ core::SmallVector<u32, kMaxMasterMilestones> MasterRoster::ApplyLevelUp(entt::re
     auto& book = reg.get_or_emplace<SkillBook>(actor);
     for (u8 i = 0u; i < rec.milestone_count; ++i) {
         const auto& milestone = rec.milestones[i];
-        if (app.levels_under_master < static_cast<i64>(milestone.levels_required)) continue;
+        if (std::cmp_less(app.levels_under_master, milestone.levels_required)) continue;
         const core::StrID sid = MakeSkillStrID(milestone.skill_id);
         const bool already_learned = std::ranges::find(app.learned_skills, sid) != app.learned_skills.end();
         if (already_learned) continue;

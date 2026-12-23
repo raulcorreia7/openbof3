@@ -8,6 +8,7 @@ namespace {
 
 constexpr u32 kFlagWordBits = 64u;
 constexpr u32 kEventFlagBitCount = static_cast<u32>(kEventFlagWords) * kFlagWordBits;
+constexpr i32 kScriptVarByteMask = 0xff;
 
 DomainBridge* AsBridge(void* user) noexcept {
     return static_cast<DomainBridge*>(user);
@@ -417,7 +418,7 @@ void ChapterState::SyncFromFieldStory(const FieldStory& story) noexcept {
         leader_id = static_cast<u8>(*story.leader);
     }
     for (usize i = 0u; i < kScriptVarSlots; ++i) {
-        script_vars[i] = static_cast<u8>(story.script_vars[i] & 0xff);
+        script_vars[i] = static_cast<u8>(story.script_vars[i] & kScriptVarByteMask);
     }
 }
 
@@ -508,7 +509,7 @@ domain::scenario::Host DomainBridge::Bind(ChapterState& target_state, ChapterBea
     return host;
 }
 
-void DomainBridge::Commit() noexcept {
+void DomainBridge::Commit() const noexcept {
     if (state == nullptr || beat == nullptr) return;
     state->scene = cursor.step < 0 ? 0u : static_cast<u32>(cursor.step);
     state->sub_step = cursor.sub_step;

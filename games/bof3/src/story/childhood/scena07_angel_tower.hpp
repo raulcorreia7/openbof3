@@ -4,7 +4,7 @@
 
 namespace bof3::story::childhood {
 
-enum class AngelTowerTrigger : u32 {
+enum class AngelTowerTrigger : u8 {
     None = 0u,
     UrkanTapaArrive,
     UrkanTalkElder,

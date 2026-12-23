@@ -74,7 +74,7 @@ void BridgeSetAreaDrawFlags(void* user, u8 flags) noexcept {
 
 u8 BridgeWindowBusy(void* user) noexcept {
     auto* b = AsBridge(user);
-    return b->ctx->WindowBusy(*b->cb) ? 1u : 0u;
+    return LateAdultContext::WindowBusy(*b->cb) ? 1u : 0u;
 }
 
 u8 BridgeGameRequest(void* user) noexcept {
@@ -181,7 +181,7 @@ void BridgeBgmRequest(void* user, i32 id) noexcept {
 
 u8 BridgeEmiReady(void* user) noexcept {
     auto* b = AsBridge(user);
-    return b->ctx->EmiReady(*b->cb) ? 1u : 0u;
+    return LateAdultContext::EmiReady(*b->cb) ? 1u : 0u;
 }
 
 void BridgeWrapLiftScroll(void* user) noexcept {

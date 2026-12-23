@@ -2,6 +2,7 @@
 
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
+#include <engine/client/hd2d_post.hpp>
 #include <engine/rhi/types.hpp>
 
 #include "presentation.hpp"
@@ -32,6 +33,7 @@ public:
                             PresentationFilter filter = PresentationFilter::Nearest, cstr shader_override_dir = nullptr,
                             core::JobSystem* jobs = nullptr);
     [[nodiscard]] bool Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path = nullptr);
+    void SetPostConfig(const Hd2dPostConfig& config) noexcept;
     // Atomically recompiles all scene and present shaders and rebuilds GPU pipelines.
     // On any compile or pipeline failure, existing working pipelines remain active.
     [[nodiscard]] bool ReloadShaders(cstr shader_override_dir = nullptr);

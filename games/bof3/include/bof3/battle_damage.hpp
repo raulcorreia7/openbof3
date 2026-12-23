@@ -242,11 +242,17 @@ struct BattleDamage {
     decltype(&BattleImmuneDamage) immune_damage{BattleImmuneDamage};
     decltype(&BattleCriticalMinimumDamage) critical_minimum_damage{BattleCriticalMinimumDamage};
 
-    [[nodiscard]] bool Valid() const noexcept {
+    [[nodiscard]] bool CoreHooksValid() const noexcept {
         return scale_damage && base_damage && party_base_damage && party_hit_lands && enemy_hit_lands && evade_roll &&
-               family_damage && status_blocks_hit && status_blocked_damage && status_minimum_damage && spread_damage &&
-               critical_damage && formation_damage && poison_reduction && immune_damage && critical_minimum_damage;
+               family_damage && status_blocks_hit;
     }
+
+    [[nodiscard]] bool ModifierHooksValid() const noexcept {
+        return status_blocked_damage && status_minimum_damage && spread_damage && critical_damage && formation_damage &&
+               poison_reduction && immune_damage && critical_minimum_damage;
+    }
+
+    [[nodiscard]] bool Valid() const noexcept { return CoreHooksValid() && ModifierHooksValid(); }
 };
 
 } // namespace bof3

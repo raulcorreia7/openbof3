@@ -156,7 +156,8 @@ public:
         return s;
     }
     [[nodiscard]] f32 MaxAbsDivergence() const noexcept {
-        if (m_width < 3u || m_height < 3u) return 0.0f;
+        constexpr u32 kMinDivergenceGridDim = 3u;
+        if (m_width < kMinDivergenceGridDim || m_height < kMinDivergenceGridDim) return 0.0f;
         f32 max_div = 0.0f;
         for (u32 y = 1u; y + 1u < m_height; ++y)
             for (u32 x = 1u; x + 1u < m_width; ++x) {

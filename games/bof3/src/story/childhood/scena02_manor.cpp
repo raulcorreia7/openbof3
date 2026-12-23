@@ -12,6 +12,30 @@ namespace {
 
 constexpr u32 kMsgAmalgamAfter = 41u;
 constexpr u32 kMsgMcneilAfter = 56u;
+constexpr u32 kMsgPoulWallet = 0x65u;
+constexpr u32 kMsgGhostHall = 0x0Du;
+constexpr u32 kMsgGhostVault = 0x0Eu;
+constexpr u32 kSceneManorApproach = 2u;
+constexpr u32 kSceneWallInfiltration = 4u;
+constexpr u32 kSceneBoundaryWarning = 5u;
+constexpr u32 kSceneCourtyardRetreat = 6u;
+constexpr u32 kSceneGuardCapture = 7u;
+constexpr u32 kSceneManorFight = 12u;
+constexpr u32 kSceneGalleryFight = 13u;
+constexpr u32 kSceneUpperFight = 14u;
+constexpr u32 kSceneManorCutscene = 15u;
+constexpr u32 kSceneManorRoof = 16u;
+constexpr u32 kSceneBunyanRaid = 19u;
+constexpr u32 kSceneMcneil = 20u;
+constexpr u32 kSceneRooftopConfrontation = 21u;
+constexpr f32 kMcneilAfterX = 32.0f;
+constexpr f32 kMcneilAfterY = 22.0f;
+constexpr f32 kCedarHouseAfterX = 83.0f;
+constexpr f32 kCedarHouseAfterY = 35.0f;
+constexpr f32 kBunyanAfterX = 79.0f;
+constexpr f32 kBunyanAfterY = 26.0f;
+constexpr f32 kCourtyardEntryX = 49.0f;
+constexpr f32 kCourtyardEntryY = 75.0f;
 
 void NoopCameraOffset(void*, i16, i16, bool) {}
 void NoopSeedActor(void*, i32) {}
@@ -56,43 +80,43 @@ u32 SceneStepForActiveScript(ChapterState& state, DomainBridge& bridge, ChapterB
         BridgePadPressed, NoopSeedActor, ZeroScriptPc,   ZeroByte,       ZeroByte};
 
     switch (state.scene) {
-    case 2u:
+    case kSceneManorApproach:
         domain::scenario::manor_courtyard::StepManorApproach(host);
         break;
-    case 4u:
+    case kSceneWallInfiltration:
         domain::scenario::manor_courtyard::StepWallInfiltration(host);
         break;
-    case 5u:
+    case kSceneBoundaryWarning:
         domain::scenario::manor_courtyard::ShowBoundaryWarning(host);
         break;
-    case 6u:
+    case kSceneCourtyardRetreat:
         domain::scenario::manor_infiltration::StepCourtyardRetreat(host);
         break;
-    case 7u:
+    case kSceneGuardCapture:
         domain::scenario::manor_infiltration::StepGuardCapture(host);
         break;
-    case 12u:
+    case kSceneManorFight:
         domain::scenario::manor_fights::StepManorFight(host);
         break;
-    case 13u:
+    case kSceneGalleryFight:
         domain::scenario::manor_fights::StepGalleryFight(host, gallery_ops);
         break;
-    case 14u:
+    case kSceneUpperFight:
         domain::scenario::manor_fights::StepUpperFight(host);
         break;
-    case 15u:
+    case kSceneManorCutscene:
         domain::scenario::manor_infiltration::StepManorCutscene(host);
         break;
-    case 16u:
+    case kSceneManorRoof:
         domain::scenario::manor_infiltration::StepManorRoof(host, roof_ops);
         break;
-    case 19u:
+    case kSceneBunyanRaid:
         domain::scenario::bunyan_raid::StepBunyanRaid(host, raid_ops);
         break;
-    case 20u:
+    case kSceneMcneil:
         domain::scenario::mcneil_approach::StepMcneil(host, mcneil_ops);
         break;
-    case 21u:
+    case kSceneRooftopConfrontation:
         domain::scenario::rooftop_confrontation::StepRooftopConfrontation(host, rooftop_ops);
         break;
     default:
@@ -106,42 +130,44 @@ ChapterBeat TriggerGuardOrBoss(ChapterState& state, ManorTrigger trigger, Chapte
     switch (trigger) {
     case ManorTrigger::GuardRocky:
         state.SetFlag(kManorFlagRockyCleared, &beat);
-        state.StartBattle(EncounterId::Rocky, "guard_rocky", &beat);
+        ChapterState::StartBattle(EncounterId::Rocky, "guard_rocky", &beat);
         break;
     case ManorTrigger::GuardTorast:
         state.SetFlag(kManorFlagTorastCleared, &beat);
-        state.StartBattle(EncounterId::Torast, "guard_torast", &beat);
+        ChapterState::StartBattle(EncounterId::Torast, "guard_torast", &beat);
         break;
     case ManorTrigger::GuardKassen:
         state.SetFlag(kManorFlagKassenCleared, &beat);
-        state.StartBattle(EncounterId::Kassen, "guard_kassen", &beat);
+        ChapterState::StartBattle(EncounterId::Kassen, "guard_kassen", &beat);
         break;
     case ManorTrigger::GuardGigo:
         state.SetFlag(kManorFlagGigoCleared, &beat);
         state.SetFlag(kManorFlagGalleryCleared, &beat);
-        state.StartBattle(EncounterId::Galtel, "guard_gigo_galtel", &beat);
+        ChapterState::StartBattle(EncounterId::Galtel, "guard_gigo_galtel", &beat);
         break;
     case ManorTrigger::GuardMegaera:
         state.SetFlag(kManorFlagMegaeraCleared, &beat);
-        state.StartBattle(EncounterId::Doksen, "guard_megaera_doksen", &beat);
+        ChapterState::StartBattle(EncounterId::Doksen, "guard_megaera_doksen", &beat);
         break;
     case ManorTrigger::GuardAlarmPooch:
         state.SetFlag(kManorFlagAlarmCleared, &beat);
-        state.StartBattle(EncounterId::Pooch, "guard_alarm_pooch", &beat);
+        ChapterState::StartBattle(EncounterId::Pooch, "guard_alarm_pooch", &beat);
         break;
     case ManorTrigger::AmalgamBoss:
-        state.StartBattle(EncounterId::Amalgam, "amalgam", &beat);
+        ChapterState::StartBattle(EncounterId::Amalgam, "amalgam", &beat);
         state.StartDialogue(kMsgAmalgamAfter, "amalgam_aftermath", &beat);
         state.SetFlag(kManorFlagAmalgamCleared, &beat);
-        state.ChangeArea(AreaId::Mcneil, 32.0f, 22.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::Mcneil, kMcneilAfterX, kMcneilAfterY, domain::scenario::kAreaEntryLoad, &beat);
         state.StartDialogue(kMsgMcneilAfter, "mcneil_zenny_aftermath", &beat);
-        state.ChangeArea(AreaId::CedarWoodsHouse, 83.0f, 35.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::CedarWoodsHouse, kCedarHouseAfterX, kCedarHouseAfterY,
+                         domain::scenario::kAreaEntryLoad, &beat);
         break;
     case ManorTrigger::BalioSunderCapture:
         state.SetFlag(kManorFlagBalioCapture, &beat);
-        state.StartBattle(EncounterId::BalioSunderCapture, "balio_sunder_capture", &beat);
+        ChapterState::StartBattle(EncounterId::BalioSunderCapture, "balio_sunder_capture", &beat);
         state.SetFlag(kManorFlagBunyanStart, &beat);
-        state.ChangeArea(AreaId::CedarWoodsBunyan, 79.0f, 26.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::CedarWoodsBunyan, kBunyanAfterX, kBunyanAfterY, domain::scenario::kAreaEntryLoad,
+                         &beat);
         break;
     default:
         return beat;
@@ -156,23 +182,25 @@ ChapterBeat TriggerManorStoryBeat(ChapterState& state, ManorTrigger trigger, Cha
         state.SetFlag(kManorFlagApproach, &beat);
         state.SetFlag(kManorFlagCourtyardOpen, &beat);
         state.SetFlag(kManorFlagGateCleared, &beat);
-        state.ChangeArea(AreaId::McneilManorCourtyard, 49.0f, 75.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::McneilManorCourtyard, kCourtyardEntryX, kCourtyardEntryY,
+                         domain::scenario::kAreaEntryLoad, &beat);
         break;
     case ManorTrigger::WallClimb:
         state.SetFlag(kManorFlagApproach, &beat);
-        state.ChangeArea(AreaId::McneilManorCourtyard, 49.0f, 75.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::McneilManorCourtyard, kCourtyardEntryX, kCourtyardEntryY,
+                         domain::scenario::kAreaEntryLoad, &beat);
         break;
     case ManorTrigger::PoulWallet:
         state.SetFlag(kManorFlagWalletReturned, &beat);
-        state.StartDialogue(0x65u, "poul_wallet", &beat);
+        state.StartDialogue(kMsgPoulWallet, "poul_wallet", &beat);
         break;
     case ManorTrigger::GhostHall:
         state.SetFlag(kManorFlagHallVisited, &beat);
-        state.StartDialogue(0x0Du, "ghost_hall", &beat);
+        state.StartDialogue(kMsgGhostHall, "ghost_hall", &beat);
         break;
     case ManorTrigger::GhostVault:
         state.SetFlag(kManorFlagVaultVisited, &beat);
-        state.StartDialogue(0x0Eu, "ghost_vault", &beat);
+        state.StartDialogue(kMsgGhostVault, "ghost_vault", &beat);
         break;
     case ManorTrigger::RobinHoodZenny:
         if (!state.TestFlag(kManorFlagRobinHoodZenny)) {

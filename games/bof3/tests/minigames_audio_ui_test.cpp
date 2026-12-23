@@ -251,7 +251,8 @@ sim::PrototypeDb BuildFishingCatalog() {
         lure.category = "lure";
         lure.id = std::to_string(fishing::kFirstLureId + i);
         lure.numbers["family"] = static_cast<f64>(i % 5u);
-        lure.numbers["level"] = static_cast<f64>(1u + i / 5u);
+        const u32 tier = 1u + i / 5u;
+        lure.numbers["level"] = static_cast<f64>(tier);
         db.Upsert(std::move(lure));
     }
     for (u32 i = 0u; i < 22u; ++i) {

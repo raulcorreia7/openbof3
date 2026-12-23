@@ -106,11 +106,13 @@ struct DragonSpliceDef {
     bool requires_party_fusion = false;
 };
 
+inline constexpr usize kPlCharPartySize = 3u;
+
 // Verified against bof3-decomp origin/enhanced:src/overlays/plchar/plp*.
 // In retail BOF3, the 19 plp* overlays select the active field trio by CHAR_ID_*.
 struct PlCharProgram {
     StrView overlay_id{};
-    std::array<u8, 3> party_char_ids{};
+    std::array<u8, kPlCharPartySize> party_char_ids{};
     bool has_adult_ryu = false;
     bool has_adult_nina = false;
     bool uses_garr_field_task = false;
@@ -196,26 +198,27 @@ public:
                                        bool vanilla_caps = false, sim::EventBus* bus = nullptr) const;
 
     // Deducts AP per turn while transformed; automatically reverts when AP is insufficient.
-    DragonUpkeepOutcome StepUpkeep(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr,
-                                   const sim::RulePipelineRegistry* rules = nullptr) const;
+    static DragonUpkeepOutcome StepUpkeep(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr,
+                                          const sim::RulePipelineRegistry* rules = nullptr);
 
     // Restores original base stats and elemental resistances and emits DragonTransformed(active=false).
-    bool RevertDragonForm(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr) const;
+    static bool RevertDragonForm(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr);
 
     // Rei Weretiger transform: boosts physical power/agility/defense and enables berserk targeting.
-    bool EnterWeretiger(entt::registry& reg, entt::entity actor, bool vanilla_caps = false,
-                        sim::EventBus* bus = nullptr) const;
-    bool RevertWeretiger(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr) const;
+    static bool EnterWeretiger(entt::registry& reg, entt::entity actor, bool vanilla_caps = false,
+                               sim::EventBus* bus = nullptr);
+    static bool RevertWeretiger(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr);
 
     // Authentic BOF3 berserk target pick across all living combatants (allies and enemies).
     [[nodiscard]] static entt::entity SelectBerserkTarget(Span<const BerserkTargetCandidate> candidates,
                                                           sim::DeterministicRng& rng) noexcept;
 
 private:
-    [[nodiscard]] Opt<DragonSpliceId> MatchRecipeRow(Span<const GeneId> genes, Span<const u8> living_other_char_ids,
-                                                     u8& out_palette, bool& out_fusion) const noexcept;
-    [[nodiscard]] Opt<DragonSpliceId> MatchPartyFusion(Span<const GeneId> genes, Span<const u8> living_other_char_ids,
-                                                       u8& out_palette) const noexcept;
+    [[nodiscard]] static Opt<DragonSpliceId> MatchRecipeRow(Span<const GeneId> genes,
+                                                            Span<const u8> living_other_char_ids, u8& out_palette,
+                                                            bool& out_fusion) noexcept;
+    [[nodiscard]] static Opt<DragonSpliceId>
+    MatchPartyFusion(Span<const GeneId> genes, Span<const u8> living_other_char_ids, u8& out_palette) noexcept;
     void PopulateFromSpecialRow(DragonSpliceResult& out, DragonSpliceId id) const noexcept;
     void PopulateFromAffinity(DragonSpliceResult& out, Span<const GeneId> genes,
                               sim::DeterministicRng* rng) const noexcept;

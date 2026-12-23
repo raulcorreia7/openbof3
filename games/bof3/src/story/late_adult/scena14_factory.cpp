@@ -1,9 +1,25 @@
 #include "scena14_factory.hpp"
 
 #include <array>
+#include <utility>
 
 namespace bof3::story::late_adult {
 namespace {
+
+constexpr u8 kMirrorDirMask = 3u;
+constexpr i32 kMirror1StartFrame = 5;
+constexpr i32 kMirror2StartFrame = 10;
+constexpr u16 kLaserOriginDelayFrame = 5u;
+constexpr u32 kSeLaserFire = 0u;
+constexpr u32 kSeLaserEnd = 5u;
+constexpr u32 kSeLaserEmit = 6u;
+constexpr u32 kSeLaserSolved = 7u;
+constexpr i32 kColonySolvedHalfX = 119;
+constexpr i32 kColonySolvedTileY = 93;
+constexpr u32 kFlagOasisIntroDone = 0x0Au;
+constexpr u32 kFlagOasisSecondDone = 0x0Bu;
+constexpr u32 kFlagOasisRestDone = 0x0Cu;
+constexpr u16 kOasisSecondTimerTicks = 60u;
 
 // Exact mirror step tables from area145_14.c (g_AreaColonyMirror*Steps).
 constexpr std::array<MirrorStep, 4> kMirror0Steps{{
@@ -42,18 +58,18 @@ constexpr std::array<MirrorStep, 4> kMirror2OtherSteps{{
 }};
 
 LaserResult TraceMirror2(i32 t, u8 stage, u8 mirror2_dir) noexcept {
-    const u8 dir = static_cast<u8>(mirror2_dir & 3u);
+    const u8 dir = static_cast<u8>(mirror2_dir & kMirrorDirMask);
     const MirrorStep& step = stage == 1u ? kMirror2Stage1Steps[dir] : kMirror2OtherSteps[dir];
-    const i32 elapsed = t - 10;
-    if (elapsed < static_cast<i32>(step.duration)) return LaserResult::Tracing;
+    const i32 elapsed = t - kMirror2StartFrame;
+    if (std::cmp_less(elapsed, step.duration)) return LaserResult::Tracing;
     return static_cast<LaserResult>(step.next_stage);
 }
 
 LaserResult TraceMirror1(i32 t, u8 stage, u8 mirror1_dir, u8 mirror2_dir) noexcept {
-    const u8 dir = static_cast<u8>(mirror1_dir & 3u);
+    const u8 dir = static_cast<u8>(mirror1_dir & kMirrorDirMask);
     const MirrorStep& step = stage == 1u ? kMirror1Stage1Steps[dir] : kMirror1OtherSteps[dir];
-    const i32 elapsed = t - 5;
-    if (elapsed < static_cast<i32>(step.duration) || step.next_stage == 0u) return LaserResult::Tracing;
+    const i32 elapsed = t - kMirror1StartFrame;
+    if (std::cmp_less(elapsed, step.duration) || step.next_stage == 0u) return LaserResult::Tracing;
     return TraceMirror2(elapsed, step.next_stage, mirror2_dir);
 }
 
@@ -80,7 +96,7 @@ bool FactoryChapter::CheckContainerYardTrigger(FactoryState& state, LateAdultCon
 }
 
 void FactoryChapter::RotateColonyMirror(FactoryState& state, u8 mirror_index, u8 dir) noexcept {
-    const u8 masked = static_cast<u8>(dir & 3u);
+    const u8 masked = static_cast<u8>(dir & kMirrorDirMask);
     switch (mirror_index) {
     case 0u:
         state.laser.mirror0_dir = masked;
@@ -98,11 +114,11 @@ void FactoryChapter::RotateColonyMirror(FactoryState& state, u8 mirror_index, u8
 
 // 1:1 translation of Area_LaserTraceOrigin / Mirror0..2 (area145_14.c).
 LaserResult FactoryChapter::TraceColonyLaser(u16 frame, u8 mirror0_dir, u8 mirror1_dir, u8 mirror2_dir) noexcept {
-    if (frame < 5u) return LaserResult::Tracing;
+    if (frame < kLaserOriginDelayFrame) return LaserResult::Tracing;
     if (frame >= ColonyLaserState::kMaxTraceFrame) return LaserResult::TimedOut;
-    const i32 elapsed = static_cast<i32>(frame) - 5;
-    const MirrorStep& step = kMirror0Steps[mirror0_dir & 3u];
-    if (elapsed < static_cast<i32>(step.duration) || step.next_stage == 0u) return LaserResult::Tracing;
+    const i32 elapsed = static_cast<i32>(frame) - kMirror1StartFrame;
+    const MirrorStep& step = kMirror0Steps[mirror0_dir & kMirrorDirMask];
+    if (std::cmp_less(elapsed, step.duration) || step.next_stage == 0u) return LaserResult::Tracing;
     return TraceMirror1(elapsed, step.next_stage, mirror1_dir, mirror2_dir);
 }
 
@@ -110,15 +126,15 @@ void FactoryChapter::StartColonyLaser(FactoryState& state, LateAdultContext& ctx
     state.laser.firing = true;
     state.laser.trace_frame = 0u;
     ctx.SetEventBoth(cb, kEventColonyCraneActive);
-    if (cb.play_se != nullptr) cb.play_se(cb.user, domain::scenario::AreaSe(0u));
+    if (cb.play_se != nullptr) cb.play_se(cb.user, domain::scenario::AreaSe(kSeLaserFire));
 }
 
 LaserResult FactoryChapter::StepColonyLaser(FactoryState& state, LateAdultContext& ctx,
                                             const ChapterCallbacks& cb) noexcept {
     if (!state.laser.firing) return LaserResult::Tracing;
     ++state.laser.trace_frame;
-    if (state.laser.trace_frame == 5u && cb.play_se != nullptr) {
-        cb.play_se(cb.user, domain::scenario::AreaSe(6u));
+    if (state.laser.trace_frame == kLaserOriginDelayFrame && cb.play_se != nullptr) {
+        cb.play_se(cb.user, domain::scenario::AreaSe(kSeLaserEmit));
     }
     const LaserResult res = TraceColonyLaser(state.laser.trace_frame, state.laser.mirror0_dir, state.laser.mirror1_dir,
                                              state.laser.mirror2_dir);
@@ -131,14 +147,14 @@ LaserResult FactoryChapter::StepColonyLaser(FactoryState& state, LateAdultContex
         ctx.SetEventBoth(cb, kEventColonyCalibrated);
         ctx.SetEventBoth(cb, kEventColonyOverride);
         if (cb.play_se != nullptr) {
-            cb.play_se(cb.user, domain::scenario::AreaSe(5u));
-            cb.play_se(cb.user, domain::scenario::AreaSe(7u));
+            cb.play_se(cb.user, domain::scenario::AreaSe(kSeLaserEnd));
+            cb.play_se(cb.user, domain::scenario::AreaSe(kSeLaserSolved));
         }
-        ctx.EmitAreaChange(cb, kAreaColonyOutside, domain::scenario::TileHalfCoord(119),
-                           domain::scenario::TileCoord(93),
+        ctx.EmitAreaChange(cb, kAreaColonyOutside, domain::scenario::TileHalfCoord(kColonySolvedHalfX),
+                           domain::scenario::TileCoord(kColonySolvedTileY),
                            domain::scenario::kAreaEntryLoad | domain::scenario::kFacingUpRight);
     } else if (cb.play_se != nullptr) {
-        cb.play_se(cb.user, domain::scenario::AreaSe(5u));
+        cb.play_se(cb.user, domain::scenario::AreaSe(kSeLaserEnd));
     }
     return res;
 }
@@ -152,17 +168,17 @@ bool FactoryChapter::HandleAreaEntry(FactoryState& state, LateAdultContext& ctx,
     }
     if (area_id != domain::scenario::kAreaOasis) return false;
     state.entered_oasis = true;
-    if (!ctx.flags.Test(0x0Au) && cell_type == 0u) {
+    if (!ctx.flags.Test(kFlagOasisIntroDone) && cell_type == 0u) {
         ctx.cursor.step = 1;
         ctx.cursor.sub_step = 0u;
         ctx.cursor.timer = 1u;
         ctx.script_active = true;
         if (cb.run_scenario != nullptr) cb.run_scenario(cb.user, 1);
         if (cb.setup_party != nullptr) cb.setup_party(cb.user, 0);
-    } else if (!ctx.flags.Test(0x0Bu) && cell_type == 0u) {
+    } else if (!ctx.flags.Test(kFlagOasisSecondDone) && cell_type == 0u) {
         ctx.cursor.step = 2;
         ctx.cursor.sub_step = 0u;
-        ctx.cursor.timer = 60u;
+        ctx.cursor.timer = kOasisSecondTimerTicks;
         ctx.area_draw_flags = 0u;
         if (cb.run_scenario != nullptr) cb.run_scenario(cb.user, 2);
         if (cb.setup_party != nullptr) cb.setup_party(cb.user, 2);
@@ -174,9 +190,9 @@ ChapterStatus FactoryChapter::StepOasisArrival(FactoryState& state, LateAdultCon
                                                const ChapterCallbacks& cb) noexcept {
     ScenarioBridge bridge{.ctx = &ctx, .cb = &cb};
     domain::scenario::Host host = bridge.MakeHost();
-    const domain::scenario::desert_lift::OasisOps ops = bridge.MakeOasisOps();
+    const domain::scenario::desert_lift::OasisOps ops = ScenarioBridge::MakeOasisOps();
     domain::scenario::desert_lift::StepOasis(host, ops);
-    if (ctx.flags.Test(0x0Cu) && !ctx.script_active) {
+    if (ctx.flags.Test(kFlagOasisRestDone) && !ctx.script_active) {
         state.oasis_rest_done = true;
         state.ready_for_dragnier = state.laser.receiver_hit;
         return state.ready_for_dragnier ? ChapterStatus::Advance : ChapterStatus::Running;

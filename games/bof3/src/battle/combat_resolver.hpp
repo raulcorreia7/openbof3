@@ -1,9 +1,11 @@
 #pragma once
 
-// Retail BOF3 combat math, all 6 formations, Enhanced balance options, Observe/Examine/Charge/Escape/Steal,
-// EventBus emission, and BattleDamageFxQueue floating popups.
+// Retail BOF3 combat math, all 6 formations, BattleDamage & BattleRewards rules, full SpellDispatchKind,
+// passive Observe learning, Enhanced balance options, EventBus emission, and BattleDamageFxQueue popups.
 
 #include <bof3/battle/battle_contracts.hpp>
+#include <bof3/battle_damage.hpp>
+#include <bof3/battle_rewards.hpp>
 #include <bof3/components.hpp>
 #include <bof3/content.hpp>
 #include <bof3/events.hpp>
@@ -29,11 +31,13 @@ namespace bof3 {
 using battle::FormationId;
 using battle::FormationLayout3D;
 
+inline constexpr i32 kDefaultSpellCritBasePct = 12;
+
 struct CombatOptions {
     sim::RngMode rng_mode = sim::RngMode::Original;
     i32 dragon_trial = 0;
     bool spell_crit = false;
-    i32 spell_crit_base_pct = 12;
+    i32 spell_crit_base_pct = kDefaultSpellCritBasePct;
     bool heal_on_undead = true;
     bool vanilla_caps = false;
     f64 xp_scale = 1.0;
@@ -52,6 +56,12 @@ struct CombatFlags {
     u32 enemy_id = 0u;
     u32 character_id = 0u;
     u32 last_observed_skill = 0u;
+    bool demon_weapon = false;
+    bool dragon_weapon = false;
+    bool demon_target = false;
+    bool dragon_target = false;
+    bool damage_immune = false;
+    bool skip_def_reduction = false;
 };
 
 struct ExamineReport {
@@ -63,7 +73,7 @@ struct ExamineReport {
     i64 ap = 0;
     i64 max_ap = 0;
     i64 level = 1;
-    std::array<u8, 9> resistances{};
+    std::array<u8, ElementalAffinity::kElementCount> resistances{};
     Loot drop{};
     Loot steal{};
 };
@@ -96,7 +106,11 @@ struct ActionOutcome {
     bool undead_reversed = false;
     bool fainted = false;
     bool countered = false;
+    bool transformed = false;
+    bool status_applied = false;
+    bool buff_applied = false;
     i64 total_amount = 0;
+    i64 ap_drained = 0;
     u8 hits_landed = 0u;
     ExamineReport examine{};
     StealOutcome steal{};
@@ -122,13 +136,20 @@ public:
                    const CharacterGrowth* growth = nullptr) noexcept
         : m_spells(spells), m_dragons(dragons), m_growth(growth) {}
 
+    void SetActiveField(const FieldMap* field) noexcept { m_active_field = field; }
+    [[nodiscard]] const FieldMap* ActiveField() const noexcept { return m_active_field; }
+    void SetPendingGenes(Span<const GeneId> genes) { m_pending_genes.assign(genes.begin(), genes.end()); }
+    void ClearPendingGenes() noexcept { m_pending_genes.clear(); }
+
     [[nodiscard]] static const FormationLayout3D& FormationSpec(FormationId id) noexcept;
     [[nodiscard]] static StrView FormationName(FormationId id) noexcept;
+    [[nodiscard]] static const Enemy* FindEnemyDef(const GameContent* content, const FieldMap* active_field,
+                                                   u32 id) noexcept;
 
     // Applies authentic retail BOF3 formation modifiers to resolved party attributes.
     static void ApplyFormationBonuses(entt::registry& reg, Span<const entt::entity> party_slots, FormationId id);
 
-    // Resolves a single committed action (Attack, Ability, Item, Defend, Observe, Charge, Examine, Escape).
+    // Resolves a single committed action (Attack, Ability, Dragon, Item, Defend, Observe, Charge, Examine, Escape).
     ActionOutcome ResolveAction(entt::registry& reg, const GameContent* content, entt::entity actor,
                                 const CommandChoice& choice, Span<const entt::entity> allies,
                                 Span<const entt::entity> enemies, FormationId formation, u8 escape_attempts,
@@ -154,7 +175,7 @@ public:
     static ExamineReport BuildExamineReport(const entt::registry& reg, const Enemy* enemy_def,
                                             entt::entity target) noexcept;
 
-    // Computes rewards (XP, zenny, drops) and routes party level-ups through CharacterGrowth.
+    // Computes rewards (XP, zenny, drops) via BattleRewards and routes party level-ups through CharacterGrowth.
     RewardSummary AwardVictory(entt::registry& reg, const sim::PrototypeDb& catalog, Span<const Enemy> defeated_enemies,
                                Span<const entt::entity> party_entities, Span<const StrView> party_slugs,
                                const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus = nullptr,
@@ -165,26 +186,84 @@ public:
                                BattleDamageFxQueue* fx = nullptr, const sim::RulePipelineRegistry* rules = nullptr);
 
 private:
-    ActionOutcome ResolveAttack(entt::registry& reg, entt::entity actor, entt::entity target, FormationId formation,
-                                const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
-                                BattleDamageFxQueue* fx, const sim::RulePipelineRegistry* rules);
+    struct PhysicalRollContext {
+        const systems::ResolvedAttributes& atk;
+        const systems::ResolvedAttributes& def;
+        entt::entity attacker = entt::null;
+        entt::entity defender = entt::null;
+        u32 party_defense = 0u;
+        u16 target_status = 0u;
+        bool charging = false;
+        bool guarding = false;
+        FormationId formation = FormationId::Normal;
+        bool target_is_ally = false;
+        CombatFlags atk_flags{};
+        CombatFlags def_flags{};
+    };
+
+    ActionOutcome ResolveAttack(entt::registry& reg, entt::entity actor, entt::entity target,
+                                Span<const entt::entity> allies, FormationId formation, const CombatOptions& opts,
+                                sim::DeterministicRng& rng, sim::EventBus* bus, BattleDamageFxQueue* fx,
+                                const sim::RulePipelineRegistry* rules);
+    bool ResolveSingleAttackHit(entt::registry& reg, entt::entity actor, entt::entity target,
+                                const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
+                                u32 party_defense, bool charging, bool guarding, FormationId formation,
+                                bool target_is_ally, const CombatOptions& opts, sim::DeterministicRng& rng,
+                                sim::EventBus* bus, BattleDamageFxQueue* fx, const sim::RulePipelineRegistry* rules,
+                                ActionOutcome& out) const;
+    void TryResolveCounter(entt::registry& reg, entt::entity actor, entt::entity target,
+                           const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
+                           u32 party_defense, FormationId formation, bool target_is_ally, const CombatOptions& opts,
+                           sim::DeterministicRng& rng, sim::EventBus* bus, BattleDamageFxQueue* fx,
+                           const sim::RulePipelineRegistry* rules, ActionOutcome& out) const;
     ActionOutcome ResolveAbility(entt::registry& reg, const GameContent* content, entt::entity actor,
                                  const CommandChoice& choice, Span<const entt::entity> allies,
                                  Span<const entt::entity> enemies, FormationId formation, const CombatOptions& opts,
                                  sim::DeterministicRng& rng, sim::EventBus* bus, BattleDamageFxQueue* fx,
                                  const sim::RulePipelineRegistry* rules);
-    ActionOutcome ResolveItem(entt::registry& reg, const GameContent* content, entt::entity actor,
-                              const CommandChoice& choice, const CombatOptions& opts, sim::EventBus* bus,
-                              BattleDamageFxQueue* fx);
-    void ApplyDamageAndEvents(entt::registry& reg, entt::entity attacker, entt::entity defender, i64 signed_delta,
-                              bool critical, bool missed, sim::EventBus* bus, BattleDamageFxQueue* fx,
-                              bool& out_fainted);
+    static void ResolveHealOrReviveTarget(entt::registry& reg, entt::entity actor, entt::entity target,
+                                          const Ability& ability, SpellDispatchKind dispatch,
+                                          const systems::ResolvedAttributes& atk,
+                                          const systems::ResolvedAttributes& def, const CombatOptions& opts,
+                                          sim::EventBus* bus, BattleDamageFxQueue* fx, ActionOutcome& out);
+    static void ResolveDamageOrDrainTarget(entt::registry& reg, entt::entity actor, entt::entity target,
+                                           const Ability& ability, SpellDispatchKind dispatch,
+                                           const systems::ResolvedAttributes& atk,
+                                           const systems::ResolvedAttributes& def, const CombatOptions& opts,
+                                           sim::DeterministicRng& rng, sim::EventBus* bus, BattleDamageFxQueue* fx,
+                                           const sim::RulePipelineRegistry* rules, ActionOutcome& out);
+    bool ResolveSpecialSpellTarget(entt::registry& reg, const GameContent* content, entt::entity target,
+                                   const SpellTimelineDef* timeline, SpellDispatchKind dispatch,
+                                   Span<const entt::entity> allies, Span<const entt::entity> enemies, bool is_scripted,
+                                   const CombatOptions& opts, sim::DeterministicRng& rng,
+                                   const sim::RulePipelineRegistry* rules, ActionOutcome& out) const;
+    void ResolveAbilityTarget(entt::registry& reg, const GameContent* content, entt::entity actor, entt::entity target,
+                              const Ability& ability, const SpellTimelineDef* timeline, SpellDispatchKind dispatch,
+                              const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
+                              Span<const entt::entity> allies, Span<const entt::entity> enemies, bool is_scripted,
+                              const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
+                              BattleDamageFxQueue* fx, const sim::RulePipelineRegistry* rules, ActionOutcome& out);
+    void TryObserveOpposingCasters(entt::registry& reg, Span<const entt::entity> observers, const Ability& ability,
+                                   const CombatOptions& opts, sim::DeterministicRng& rng, ActionOutcome& out);
+    ActionOutcome ResolveTransformAction(entt::registry& reg, entt::entity actor, Span<const entt::entity> allies,
+                                         const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus);
+    ActionOutcome ResolveObserveAction(entt::registry& reg, const GameContent* content, entt::entity actor,
+                                       const CombatOptions& opts, sim::DeterministicRng& rng);
+    ActionOutcome ResolveExamineAction(const entt::registry& reg, const GameContent* content,
+                                       entt::entity target) const noexcept;
+    static ActionOutcome ResolveItem(entt::registry& reg, const GameContent* content, entt::entity actor,
+                                     const CommandChoice& choice, const CombatOptions& opts, sim::EventBus* bus,
+                                     BattleDamageFxQueue* fx);
+    static void ApplyDamageAndEvents(entt::registry& reg, entt::entity attacker, entt::entity defender,
+                                     i64 signed_delta, bool critical, bool missed, sim::EventBus* bus,
+                                     BattleDamageFxQueue* fx, bool& out_fainted);
     static void SpawnPopup(BattleDamageFxQueue* fx, const entt::registry& reg, entt::entity target, i64 amount,
                            DamagePopupKind kind);
-    static i64 RollPhysicalDamage(const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
-                                  entt::entity attacker, entt::entity defender, bool charging, bool guarding,
-                                  FormationId formation, bool target_is_ally, const CombatOptions& opts,
-                                  sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules, bool& out_crit);
+    [[nodiscard]] i32 ComputePhysicalBaseDamage(const PhysicalRollContext& ctx, i32 raw_power, i32 raw_def,
+                                                i32 low_roll, sim::DeterministicRng& rng) const noexcept;
+    [[nodiscard]] i64 RollPhysicalDamage(const PhysicalRollContext& ctx, const CombatOptions& opts,
+                                         sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules,
+                                         bool& out_crit) const;
     static i64 RollMagicDamage(const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
                                entt::entity attacker, entt::entity defender, const Ability& ability,
                                const ElementalAffinity* affinity, const CombatOptions& opts, sim::DeterministicRng& rng,
@@ -194,7 +273,11 @@ private:
     const SpellTimelineTable* m_spells = nullptr;
     const DragonSystem* m_dragons = nullptr;
     const CharacterGrowth* m_growth = nullptr;
+    const FieldMap* m_active_field = nullptr;
+    BattleDamage m_damage_rules{};
+    BattleRewards m_reward_rules{};
     sim::PityAccumulator m_observe_pity{};
+    std::vector<GeneId> m_pending_genes{};
 };
 
 } // namespace bof3

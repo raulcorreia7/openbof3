@@ -13,13 +13,10 @@ namespace client {
 namespace {
 
 inline constexpr u32 kRmlCancelButton = 1u;
-inline constexpr f32 kDefaultCardWidth = 240.0f;
-inline constexpr f32 kDefaultCardHeight = 64.0f;
 inline constexpr u32 kNotificationLayer = 200u;
-inline constexpr f32 kDocPaddingPx = 16.0f;
-inline constexpr f32 kDocGapPx = 8.0f;
 inline constexpr f32 kToastRightOffsetPx = 300.0f;
 inline constexpr f32 kToastTopPx = 12.0f;
+inline constexpr f32 kToastGapPx = 8.0f;
 inline constexpr f32 kToastWidthPx = 288.0f;
 inline constexpr f32 kToastHeightPx = 40.0f;
 inline constexpr Vec4 kToastErrorRgba{0.75f, 0.18f, 0.18f, 0.92f};
@@ -28,10 +25,13 @@ inline constexpr Vec4 kToastErrorRgba{0.75f, 0.18f, 0.18f, 0.92f};
 // Thin RmlUi 6.x RenderInterface forwarding geometry calls into RmlRenderBridge.
 class RmlSystemRenderAdapter final : public Rml::RenderInterface {
 public:
-    explicit RmlSystemRenderAdapter(RmlRenderBridge& bridge) noexcept : bridge_(&bridge) {}
+    explicit RmlSystemRenderAdapter(RmlRenderBridge& bridge) noexcept : m_bridge(&bridge) {}
+
+    void SetActiveDrawList(ArenaUIDrawList* draw_list) noexcept { m_active_draw_list = draw_list; }
 
     Rml::CompiledGeometryHandle CompileGeometry(Rml::Span<const Rml::Vertex> vertices,
                                                 Rml::Span<const int> indices) override {
+        constexpr f32 kByteMax = 255.0f;
         std::vector<RmlGeometryVertex> converted;
         converted.reserve(vertices.size());
         for (const Rml::Vertex& v : vertices) {
@@ -39,10 +39,10 @@ public:
                 .position = Vec2{v.position.x, v.position.y},
                 .color =
                     Vec4{
-                        static_cast<f32>(v.colour.red) / 255.0f,
-                        static_cast<f32>(v.colour.green) / 255.0f,
-                        static_cast<f32>(v.colour.blue) / 255.0f,
-                        static_cast<f32>(v.colour.alpha) / 255.0f,
+                        static_cast<f32>(v.colour.red) / kByteMax,
+                        static_cast<f32>(v.colour.green) / kByteMax,
+                        static_cast<f32>(v.colour.blue) / kByteMax,
+                        static_cast<f32>(v.colour.alpha) / kByteMax,
                     },
                 .uv = Vec2{v.tex_coord.x, v.tex_coord.y},
             });
@@ -52,26 +52,26 @@ public:
         for (const int i : indices) {
             idx.push_back(static_cast<i32>(i));
         }
-        const RmlGeometryHandle handle = bridge_->compile_geometry(converted, idx, 0u);
-        return static_cast<Rml::CompiledGeometryHandle>(handle.packed());
+        const RmlGeometryHandle handle = m_bridge->CompileGeometry(converted, idx, 0u);
+        return static_cast<Rml::CompiledGeometryHandle>(handle.Packed());
     }
 
     void RenderGeometry(Rml::CompiledGeometryHandle geometry, Rml::Vector2f translation, Rml::TextureHandle) override {
-        if (active_draw_list_ == nullptr) {
+        if (m_active_draw_list == nullptr) {
             return;
         }
         const RmlGeometryHandle handle = RmlGeometryHandle::Unpack(static_cast<u64>(geometry));
-        (void)bridge_->render_geometry(handle, Vec2{translation.x, translation.y}, *active_draw_list_, 0u);
+        (void)m_bridge->RenderGeometry(handle, Vec2{translation.x, translation.y}, *m_active_draw_list, 0u);
     }
 
     void ReleaseGeometry(Rml::CompiledGeometryHandle geometry) override {
         const RmlGeometryHandle handle = RmlGeometryHandle::Unpack(static_cast<u64>(geometry));
-        (void)bridge_->release_geometry(handle);
+        (void)m_bridge->ReleaseGeometry(handle);
     }
 
 private:
-    RmlRenderBridge* bridge_ = nullptr;
-    ArenaUIDrawList* active_draw_list_ = nullptr;
+    RmlRenderBridge* m_bridge = nullptr;
+    ArenaUIDrawList* m_active_draw_list = nullptr;
 };
 #endif
 
@@ -117,6 +117,8 @@ RmlGeometryHandle RmlRenderBridge::CompileGeometry(Span<const RmlGeometryVertex>
     slot.color = vertices[0].color;
     slot.uv_min = Vec2{min_u, min_v};
     slot.uv_max = Vec2{max_u, max_v};
+    slot.vertices.assign(vertices.begin(), vertices.end());
+    slot.indices.assign(indices.begin(), indices.end());
     slot.texture_slot = texture_slot;
     slot.alive = true;
     return RmlGeometryHandle{static_cast<u32>(slot_index), slot.generation};
@@ -149,6 +151,8 @@ bool RmlRenderBridge::ReleaseGeometry(RmlGeometryHandle handle) noexcept {
     if (!slot.alive || slot.generation != handle.generation) {
         return false;
     }
+    slot.vertices.clear();
+    slot.indices.clear();
     slot.alive = false;
     slot.generation = slot.generation == std::numeric_limits<u32>::max() ? 1u : slot.generation + 1u;
     return true;
@@ -173,20 +177,16 @@ RmlUiBackend::DocumentSlot* RmlUiBackend::FindDocument(StrID id) noexcept {
     return nullptr;
 }
 
-void RmlUiBackend::RebuildGeometry(DocumentSlot& slot) {
-    if (slot.geometry.Valid()) {
-        (void)m_bridge.ReleaseGeometry(slot.geometry);
+void RmlUiBackend::RebuildDocument(DocumentSlot& slot, f32 viewport_w, f32 viewport_h) {
+    slot.cached_tree = BuildUiTree(slot.doc, m_store, viewport_w / m_theme.scale, viewport_h / m_theme.scale);
+    if (m_theme.scale != 1.0f) {
+        for (UIBoundElement& el : slot.cached_tree.elements) {
+            el.rect.x *= m_theme.scale;
+            el.rect.y *= m_theme.scale;
+            el.rect.w *= m_theme.scale;
+            el.rect.h *= m_theme.scale;
+        }
     }
-    const f32 w = kDefaultCardWidth * m_theme.scale;
-    const f32 h = kDefaultCardHeight * m_theme.scale;
-    const std::array<RmlGeometryVertex, 4> verts = {
-        RmlGeometryVertex{.position = Vec2{0.0f, 0.0f}, .color = m_theme.surface_rgba, .uv = Vec2{0.0f, 0.0f}},
-        RmlGeometryVertex{.position = Vec2{w, 0.0f}, .color = m_theme.surface_rgba, .uv = Vec2{1.0f, 0.0f}},
-        RmlGeometryVertex{.position = Vec2{w, h}, .color = m_theme.surface_rgba, .uv = Vec2{1.0f, 1.0f}},
-        RmlGeometryVertex{.position = Vec2{0.0f, h}, .color = m_theme.surface_rgba, .uv = Vec2{0.0f, 1.0f}},
-    };
-    const std::array<i32, 6> indices = {0, 1, 2, 0, 2, 3};
-    slot.geometry = m_bridge.CompileGeometry(verts, indices, 0u);
     slot.dirty = false;
 }
 
@@ -194,12 +194,24 @@ bool RmlUiBackend::MountDocument(StrID id, StrView source_markup) {
     if (!id || source_markup.empty()) {
         return false;
     }
+    auto parsed = ParseUiDocumentRml(source_markup);
+    if (!parsed) {
+        return false;
+    }
     if (DocumentSlot* existing = FindDocument(id)) {
         existing->markup.assign(source_markup);
+        existing->doc = std::move(*parsed);
         existing->dirty = true;
         return true;
     }
-    m_documents.push_back(DocumentSlot{.id = id, .markup = Str{source_markup}, .geometry = {}, .dirty = true});
+    m_documents.push_back(DocumentSlot{
+        .id = id,
+        .markup = Str{source_markup},
+        .doc = std::move(*parsed),
+        .cached_tree = {},
+        .geometry = {},
+        .dirty = true,
+    });
     return true;
 }
 
@@ -257,19 +269,21 @@ usize RmlUiBackend::Render(const UIRenderTarget& target) {
     if (target.draw_list == nullptr || target.viewport_w <= 0.0f || target.viewport_h <= 0.0f) {
         return 0u;
     }
+    const bool size_changed = target.viewport_w != m_last_viewport_w || target.viewport_h != m_last_viewport_h;
+    m_last_viewport_w = target.viewport_w;
+    m_last_viewport_h = target.viewport_h;
     usize emitted = 0u;
-    f32 y = kDocPaddingPx * m_theme.scale;
     for (DocumentSlot& slot : m_documents) {
-        if (slot.dirty) {
-            RebuildGeometry(slot);
+        if (slot.dirty || size_changed) {
+            RebuildDocument(slot, target.viewport_w, target.viewport_h);
         }
-        emitted +=
-            m_bridge.RenderGeometry(slot.geometry, Vec2{kDocPaddingPx * m_theme.scale, y}, *target.draw_list, 0u);
-        y += (kDefaultCardHeight + kDocGapPx) * m_theme.scale;
+        emitted += EmitUiTreeQuads(*target.draw_list, slot.cached_tree, m_textures, m_md_cache, 0u);
     }
+    usize toast_idx = 0u;
     for (const NotificationEntry& entry : m_notifications.ActiveEntries()) {
         UIDrawQuad toast{};
-        toast.rect = UIRect{target.viewport_w - kToastRightOffsetPx, kToastTopPx, kToastWidthPx, kToastHeightPx};
+        const f32 y = kToastTopPx + static_cast<f32>(toast_idx++) * (kToastHeightPx + kToastGapPx);
+        toast.rect = UIRect{target.viewport_w - kToastRightOffsetPx, y, kToastWidthPx, kToastHeightPx};
         toast.rgba = entry.severity == NotificationSeverity::Error ? kToastErrorRgba : m_theme.accent_rgba;
         toast.layer = kNotificationLayer;
         if (!target.draw_list->PushQuad(toast)) {

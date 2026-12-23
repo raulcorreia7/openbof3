@@ -1,0 +1,25 @@
+<rml>
+<head>
+    <title>Fishing HUD</title>
+    <link type="text/rcss" href="../styles/tokens.rcss" />
+    <link type="text/rcss" href="../styles/components.rcss" />
+    <link type="text/rcss" href="../styles/theme_classic.rcss" />
+    <link type="text/rcss" href="../styles/theme_modern.rcss" />
+</head>
+<body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
+    <div id="fishing-header" class="ui-panel">
+        <div class="ui-panel-header">{{fishing.spot_name}}</div>
+        <span class="ui-muted">State: {{fishing.state}}</span>
+        <span class="ui-badge">Depth: {{fishing.depth}}</span>
+        <span class="ui-badge">Points: {{fishing.points}}</span>
+    </div>
+    <div id="fishing-gear" class="ui-panel">
+        <span class="ui-muted">Rod: {{fishing.rod_name}}</span>
+        <span class="ui-muted">Lure: {{fishing.lure_name}}</span>
+        <span class="ui-muted">Tension: {{fishing.tension}}</span>
+        <button id="fishing-cast" class="ui-touch-target ui-cta-focal" nav-up="fishing-exit" nav-down="fishing-lure" nav-left="auto" nav-right="auto">Cast</button>
+        <button id="fishing-lure" class="ui-touch-target" nav-up="fishing-cast" nav-down="fishing-exit" nav-left="auto" nav-right="auto">Change Lure</button>
+        <button id="fishing-exit" class="ui-touch-target" nav-up="fishing-lure" nav-down="fishing-cast" nav-left="auto" nav-right="auto">Exit</button>
+    </div>
+</body>
+</rml>

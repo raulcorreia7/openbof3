@@ -1,22 +1,22 @@
 # OpenBOF Complete Mechanically Generated Rewrite Leaves (`REWRITE_LEAVES.md`)
 
-**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 5 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
+**Unit / Retail-Decoder Parity: 974 / 974 leaves** · **Interactive Playable Runtime: 24 / 974 leaves** (back to 50-family dashboard: [`REWRITE.md`](REWRITE.md))
 
 ## RW-01
 
-**Boot sequence & frontend state machine**: Unit/Decoder: `14 / 14` · Interactive Playable: `0 / 14` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
+**Boot sequence & frontend state machine**: Unit/Decoder: `14 / 14` · Interactive Playable: `5 / 14` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
 | `RW-01.001` | `engine_module` | `decomp/src/engine/state/mode/game_action_requests.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_client_boot_title_controls + bof3_client_field_traversal` |
-| `RW-01.002` | `engine_module` | `decomp/src/engine/state/mode/game_area_change.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-01.003` | `engine_module` | `decomp/src/engine/state/mode/game_frame.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.002` | `engine_module` | `decomp/src/engine/state/mode/game_area_change.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-01.003` | `engine_module` | `decomp/src/engine/state/mode/game_frame.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
 | `RW-01.004` | `engine_module` | `decomp/src/engine/state/mode/game_requests.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_client_boot_title_controls + bof3_client_field_traversal` |
-| `RW-01.005` | `engine_module` | `decomp/src/engine/state/mode/game_update.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-01.006` | `engine_module` | `decomp/src/engine/sys/boot/boot.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.005` | `engine_module` | `decomp/src/engine/state/mode/game_update.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-01.006` | `engine_module` | `decomp/src/engine/sys/boot/boot.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
 | `RW-01.007` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_bytes.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
 | `RW-01.008` | `engine_module` | `decomp/src/engine/sys/boot/sys_copy_string.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-01.009` | `engine_module` | `decomp/src/engine/sys/boot/sys_frontend.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
+| `RW-01.009` | `engine_module` | `decomp/src/engine/sys/boot/sys_frontend.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
 | `RW-01.010` | `engine_module` | `decomp/src/engine/sys/boot/sys_load_exe.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
 | `RW-01.011` | `engine_module` | `decomp/src/engine/sys/boot/sys_scratchpad.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_client_boot_title_controls + bof3_client_field_traversal` |
 | `RW-01.012` | `engine_module` | `decomp/src/engine/sys/boot/sys_show_file_not_found.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
@@ -25,29 +25,29 @@
 
 ## RW-02
 
-**Title screen, New Game & Name Entry**: Unit/Decoder: `10 / 10` · Interactive Playable: `2 / 10` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
+**Title screen, New Game & Name Entry**: Unit/Decoder: `10 / 10` · Interactive Playable: `10 / 10` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-02.001` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.002` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry_screen.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.003` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_new_game.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.004` | `menu_module` | `decomp/src/overlays/menu/start/08/new_game_characters.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.005` | `title_module` | `decomp/src/overlays/title/game/01/frontend.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.006` | `title_module` | `decomp/src/overlays/title/game/01/title_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.007` | `title_module` | `decomp/src/overlays/title/game/01/title_draw.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.008` | `title_module` | `decomp/src/overlays/title/game/01/title_selection.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot` |
-| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot` |
+| `RW-02.001` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.002` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_name_entry_screen.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.003` | `menu_module` | `decomp/src/overlays/menu/start/08/menu_new_game.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.004` | `menu_module` | `decomp/src/overlays/menu/start/08/new_game_characters.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.005` | `title_module` | `decomp/src/overlays/title/game/01/frontend.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.006` | `title_module` | `decomp/src/overlays/title/game/01/title_data.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.007` | `title_module` | `decomp/src/overlays/title/game/01/title_draw.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.008` | `title_module` | `decomp/src/overlays/title/game/01/title_selection.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
 
 ## RW-03
 
-**Input mapping, button repeat & action bindings**: Unit/Decoder: `2 / 2` · Interactive Playable: `1 / 2` · Closure: `Individual` · Parity test: `bof3_input_repeat_parity_test`
+**Input mapping, button repeat & action bindings**: Unit/Decoder: `2 / 2` · Interactive Playable: `2 / 2` · Closure: `Individual` · Parity test: `bof3_input_repeat_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-03.001` | `engine_module` | `decomp/src/engine/input/pad/input_repeated_buttons.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot` |
-| `RW-03.002` | `engine_module` | `decomp/src/engine/state/mode/game_read_command.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + engine_client_platform + bof3_client_boot_title_controls` |
+| `RW-03.001` | `engine_module` | `decomp/src/engine/input/pad/input_repeated_buttons.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-03.002` | `engine_module` | `decomp/src/engine/state/mode/game_read_command.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
 
 ## RW-04
 
@@ -63,16 +63,16 @@
 
 ## RW-05
 
-**Game clock, play timer & fade/lock transitions**: Unit/Decoder: `2 / 2` · Interactive Playable: `0 / 2` · Closure: `Individual` · Parity test: `bof3_clock_fade_parity_test`
+**Game clock, play timer & fade/lock transitions**: Unit/Decoder: `2 / 2` · Interactive Playable: `2 / 2` · Closure: `Individual` · Parity test: `bof3_clock_fade_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-05.001` | `engine_module` | `decomp/src/engine/state/mode/game_clock.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls` |
-| `RW-05.002` | `engine_module` | `decomp/src/engine/state/mode/game_fade.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls` |
+| `RW-05.001` | `engine_module` | `decomp/src/engine/state/mode/game_clock.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-05.002` | `engine_module` | `decomp/src/engine/state/mode/game_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
 
 ## RW-06
 
-**Scene dispatch (inn, gene-found, chapter advance, return points)**: Unit/Decoder: `11 / 11` · Interactive Playable: `0 / 11` · Closure: `Individual` · Parity test: `bof3_scene_dispatch_parity_test`
+**Scene dispatch (inn, gene-found, chapter advance, return points)**: Unit/Decoder: `11 / 11` · Interactive Playable: `3 / 11` · Closure: `Individual` · Parity test: `bof3_scene_dispatch_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -82,10 +82,10 @@
 | `RW-06.004` | `engine_module` | `decomp/src/engine/state/scene/scene_return_point.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
 | `RW-06.005` | `engine_module` | `decomp/src/engine/state/scene/scene_run_gene_found.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
 | `RW-06.006` | `engine_module` | `decomp/src/engine/state/scene/scene_run_inn.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
-| `RW-06.007` | `engine_module` | `decomp/src/engine/state/scene/scene_run_mine_entry.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.007` | `engine_module` | `decomp/src/engine/state/scene/scene_run_mine_entry.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
 | `RW-06.008` | `engine_module` | `decomp/src/engine/state/scene/scene_run_scenario.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
-| `RW-06.009` | `engine_module` | `decomp/src/engine/state/scene/scene_setup_party.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
-| `RW-06.010` | `engine_module` | `decomp/src/engine/state/scene/scene_start.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
+| `RW-06.009` | `engine_module` | `decomp/src/engine/state/scene/scene_setup_party.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
+| `RW-06.010` | `engine_module` | `decomp/src/engine/state/scene/scene_start.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot + bof3_cooked_pack_e2e` |
 | `RW-06.011` | `engine_module` | `decomp/src/engine/state/scene/scene_toggle_lock.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_gene` |
 
 ## RW-07

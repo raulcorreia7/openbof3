@@ -22,6 +22,49 @@ using core::PathFromUtf8;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
+template <typename MakeActionsFn>
+void UpdateEditorInput(EditorWorkspace& ws, SDLWindowPlatform& window, bool vanilla,
+                       const sim::RenderFrameOutput& frame, SimWorld& world, GameHost& host,
+                       MakeActionsFn&& make_actions, u32& suppressed, u32& live_held, u32& live_pressed) {
+    if (!vanilla && window.ConsumeEditorTogglePressed()) {
+        ws.Toggle();
+        suppressed |= InputKeyScreenshot;
+        live_pressed &= ~InputKeyScreenshot;
+    }
+    if (!ws.IsOpen()) return;
+    const MouseState mouse = window.CurrentMouseState();
+    if (ws.HandleMouse(mouse, frame, &world, &host, make_actions())) {
+        live_pressed &= ~(InputKeyConfirm | InputKeyCancel);
+        live_held &= ~(InputKeyConfirm | InputKeyCancel);
+    }
+}
+
+void PollDevWatchers(DevOverlay& dev_overlay) {
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+    dev_overlay.PollWatchers(ms > 0 ? static_cast<u64>(ms) : 0u);
+}
+
+void FilterDevOverlayKeys(const DevOverlay& dev_overlay, bool& dev_mod_reload_pending, u32& live_held,
+                          u32& live_pressed) noexcept {
+    if (dev_overlay.ConsoleOpen()) {
+        constexpr u32 kDevKeys = InputKeyDevOverlay | InputKeyDevConsole;
+        live_held &= kDevKeys;
+        live_pressed &= kDevKeys;
+    }
+    if (dev_mod_reload_pending) {
+        dev_mod_reload_pending = false;
+        live_pressed |= InputKeyReload;
+    }
+}
+
+[[nodiscard]] bool PollModWatchers(Span<const std::unique_ptr<io::IFileWatcher>> watchers) {
+    bool changed = false;
+    for (const auto& watcher : watchers) {
+        if (!watcher->PollChanges().empty()) changed = true;
+    }
+    return changed;
+}
+
 } // namespace
 
 void Client::ApplyResetBindings() {
@@ -81,37 +124,22 @@ void Client::PollLiveInput(bool mod_live_reload, u32& suppressed) {
     const Vec2 stick = (rebinding || console_capturing) ? Vec2{} : window.AnalogMove();
     u32 live_held = window.InputMask() & ~suppressed;
     u32 live_pressed = window.PressedMask() & ~suppressed;
-    if (!options.vanilla && window.ConsumeEditorTogglePressed()) {
-        m_overlays.editor_workspace.Toggle();
-        suppressed |= InputKeyScreenshot;
-        live_pressed &= ~InputKeyScreenshot;
-    }
-    if (m_overlays.editor_workspace.IsOpen()) {
-        const MouseState mouse = window.CurrentMouseState();
-        if (m_overlays.editor_workspace.HandleMouse(mouse, m_sim.bridge.frame, &m_sim.world, &m_sim.host,
-                                                    BuildEditorActions())) {
-            live_pressed &= ~(InputKeyConfirm | InputKeyCancel);
-            live_held &= ~(InputKeyConfirm | InputKeyCancel);
-        }
+    UpdateEditorInput(
+        m_overlays.editor_workspace, window, options.vanilla, m_sim.bridge.frame, m_sim.world, m_sim.host,
+        [this] { return BuildEditorActions(); }, suppressed, live_held, live_pressed);
+    if (m_services.ui_backend && !m_services.mounted_screens.empty()) {
+        const auto mouse = window.CurrentMouseState();
+        (void)m_services.ui_backend->HandleInput(
+            UIInputEvent::PointerMove(mouse.normalized_pos.x * static_cast<f32>(m_sim.bridge.width),
+                                      mouse.normalized_pos.y * static_cast<f32>(m_sim.bridge.height)));
     }
     if (options.dev_mode) {
-        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
-        m_overlays.dev_overlay.PollWatchers(ms > 0 ? static_cast<u64>(ms) : 0u);
+        PollDevWatchers(m_overlays.dev_overlay);
         SyncDevConsoleInput();
-        if (m_overlays.dev_overlay.ConsoleOpen()) {
-            constexpr u32 kDevKeys = InputKeyDevOverlay | InputKeyDevConsole;
-            live_held &= kDevKeys;
-            live_pressed &= kDevKeys;
-        }
-        if (m_session.dev_mod_reload_pending) {
-            m_session.dev_mod_reload_pending = false;
-            live_pressed |= InputKeyReload;
-        }
+        FilterDevOverlayKeys(m_overlays.dev_overlay, m_session.dev_mod_reload_pending, live_held, live_pressed);
     }
     if (mod_live_reload || options.dev_mode) {
-        for (auto& watcher : m_overlays.mod_watchers) {
-            if (!watcher->PollChanges().empty()) live_pressed |= InputKeyReload;
-        }
+        if (PollModWatchers(m_overlays.mod_watchers)) live_pressed |= InputKeyReload;
     }
     // Keep short taps until a simulation tick consumes them, including high refresh frames.
     m_sim.late_input.Publish(live_held, live_pressed, stick.x, stick.y);

@@ -15,16 +15,33 @@ constexpr usize kStampSampleCount = 32u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr usize kMaxOverlayRows = 10u;
 constexpr usize kMaxBattlePartyCards = 3u;
+constexpr usize kMaxSubmenuRows = 5u;
 constexpr usize kTacticalColCount = 3u;
 constexpr i32 kFullCircleDeg = 360;
 constexpr u32 kDefaultInnCost = 40u;
+constexpr f32 kVirtualScreenW = 320.0f;
+constexpr f32 kVirtualScreenH = 240.0f;
 constexpr openbof::ColorRGBA kOpeningClearColor{0.03f, 0.04f, 0.08f, 1.0f};
 constexpr openbof::ColorRGBA kBattleClearColor{0.04f, 0.05f, 0.10f, 1.0f};
 constexpr openbof::ColorRGBA kHpGaugeColor{0.25f, 0.85f, 0.45f, 1.0f};
+constexpr openbof::ColorRGBA kPopupDamageColor{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr openbof::ColorRGBA kPopupHealColor{0.45f, 1.0f, 0.55f, 1.0f};
+constexpr openbof::ColorRGBA kPopupCritColor{1.0f, 0.86f, 0.25f, 1.0f};
+constexpr openbof::ColorRGBA kPopupMissColor{0.75f, 0.78f, 0.88f, 1.0f};
 constexpr ChromeRect kOverlayWindowRect{18.0f, 16.0f, 284.0f, 208.0f};
 constexpr ChromeRect kOverlayTabsRect{24.0f, 22.0f, 272.0f, 20.0f};
 constexpr ChromeRect kRingWindowRect{10.0f, 150.0f, 128.0f, 82.0f};
 constexpr ChromeRect kPartyCardWindowRect{146.0f, 158.0f, 166.0f, 74.0f};
+constexpr ChromeRect kBattleSubmenuRect{14.0f, 52.0f, 152.0f, 92.0f};
+constexpr f32 kSubmenuHeaderX = 24.0f;
+constexpr f32 kSubmenuHeaderY = 60.0f;
+constexpr f32 kSubmenuRowStartY = 76.0f;
+constexpr f32 kSubmenuRowStepY = 13.0f;
+constexpr f32 kSubmenuCursorX = 20.0f;
+constexpr f32 kSubmenuLabelX = 30.0f;
+constexpr f32 kSubmenuCostX = 132.0f;
+constexpr f32 kSubmenuTextSize = 8.5f;
+constexpr f32 kPopupTextSize = 10.0f;
 
 constexpr f32 kOverlayHeaderX = 28.0f;
 constexpr f32 kOverlayHeaderY = 46.0f;
@@ -65,9 +82,95 @@ constexpr u32 kOverlayLayerBase = 30u;
 constexpr u32 kOverlayLayerTabs = 32u;
 constexpr u32 kOverlayLayerText = 34u;
 constexpr u32 kOverlayLayerCursor = 35u;
+constexpr u32 kBattleLayerFlash = 23u;
 constexpr u32 kBattleLayerWindow = 24u;
 constexpr u32 kBattleLayerGauge = 25u;
 constexpr u32 kBattleLayerText = 26u;
+constexpr u32 kFieldFadeLayer = 40u;
+
+[[nodiscard]] PresentOptions BuildAreaPresentOptions(const SessionState& s, bool hide_actors) noexcept {
+    PresentOptions opts{};
+    opts.sim_seconds = s.play_seconds;
+    opts.allow_widescreen = s.config.widescreen;
+    opts.hide_field_actors = hide_actors;
+    opts.hd_lighting = s.config.hd_lighting;
+    opts.scene_script_active = s.scene_script_active;
+    opts.camera_look_or_shop = s.camera_look_or_shop;
+    opts.scene_mode = s.scene_mode;
+    opts.cell_type = s.cell_type;
+    opts.scene_record = s.scene_record;
+    opts.camera_yaw_deg = s.camera_yaw_deg;
+    return opts;
+}
+
+[[nodiscard]] StrView SubmenuTitle(BattleSubmenuKind kind) noexcept {
+    switch (kind) {
+    case BattleSubmenuKind::Ability:
+        return "Abilities";
+    case BattleSubmenuKind::DragonGene:
+        return "Dragon Genes";
+    case BattleSubmenuKind::Item:
+        return "Items";
+    case BattleSubmenuKind::Formation:
+        return "Formation";
+    case BattleSubmenuKind::Equip:
+        return "Equip";
+    case BattleSubmenuKind::None:
+        return "";
+    }
+    return "";
+}
+
+[[nodiscard]] openbof::ColorRGBA PopupColor(DamagePopupKind kind) noexcept {
+    switch (kind) {
+    case DamagePopupKind::Heal:
+        return kPopupHealColor;
+    case DamagePopupKind::Crit:
+        return kPopupCritColor;
+    case DamagePopupKind::Miss:
+        return kPopupMissColor;
+    case DamagePopupKind::Damage:
+        return kPopupDamageColor;
+    }
+    return kPopupDamageColor;
+}
+
+void RenderBattleSubmenu(const BattleSubmenuState& menu, const SkinPalette& pal, ChromeDrawBuffer& chrome,
+                         WindowSkin skin, const ViewportCanvas& canvas) {
+    DrawChromeWindow(chrome, skin, canvas, kBattleSubmenuRect, kBattleLayerWindow);
+    DrawChromeText(chrome, canvas, kSubmenuHeaderX, kSubmenuHeaderY, kSubmenuTextSize, SubmenuTitle(menu.kind),
+                   pal.accent, kBattleLayerText);
+    const usize count = menu.entries.size();
+    const usize scroll = menu.cursor >= kMaxSubmenuRows ? (menu.cursor - kMaxSubmenuRows + 1u) : 0u;
+    for (usize i = scroll; i < count && i < scroll + kMaxSubmenuRows; ++i) {
+        const auto& entry = menu.entries[i];
+        const f32 y = kSubmenuRowStartY + static_cast<f32>(i - scroll) * kSubmenuRowStepY;
+        const bool selected = (i == menu.cursor);
+        if (selected) {
+            DrawChromeCursor(chrome, canvas, kSubmenuCursorX, y, kSubmenuTextSize, pal.accent, kBattleLayerText);
+        }
+        openbof::ColorRGBA color = pal.shadow;
+        if (selected) {
+            color = pal.accent;
+        } else if (entry.enabled) {
+            color = pal.text;
+        }
+        DrawChromeText(chrome, canvas, kSubmenuLabelX, y, kSubmenuTextSize, entry.label, color, kBattleLayerText);
+        if (entry.cost > 0u) {
+            DrawChromeText(chrome, canvas, kSubmenuCostX, y, kSubmenuTextSize, std::to_string(entry.cost), color,
+                           kBattleLayerText);
+        }
+    }
+}
+
+void RenderBattlePopups(const BattleDamageFxQueue& fx, ChromeDrawBuffer& chrome, const ViewportCanvas& canvas) {
+    for (const auto& entry : fx.Entries()) {
+        if (!entry.Active()) continue;
+        const Str label = entry.kind == DamagePopupKind::Miss ? Str{"MISS"} : std::to_string(entry.amount);
+        DrawChromeText(chrome, canvas, static_cast<f32>(entry.ScreenX()), static_cast<f32>(entry.ScreenY()),
+                       kPopupTextSize, label, PopupColor(entry.kind), kBattleLayerText);
+    }
+}
 
 [[nodiscard]] u64 StampImage(const sim::RenderImage& img) noexcept {
     const auto bytes = img.view.empty() ? ByteSpan{img.rgba} : img.view;
@@ -257,10 +360,16 @@ void RenderBattlePartyCards(const entt::registry& reg, const GameContext& ctx, c
 void RenderBattleChrome(const BattleScene& battle, const entt::registry& reg, const GameContext& ctx,
                         ChromeDrawBuffer& chrome, WindowSkin skin, const ViewportCanvas& canvas) {
     const SkinPalette pal = LookupSkinPalette(skin);
+    if (battle.SpellFlashActive() && battle.SpellFlashColor().w > 0.0f) {
+        chrome.PushQuad({canvas.X(0.0f), canvas.Y(0.0f), canvas.W(kVirtualScreenW), canvas.H(kVirtualScreenH)},
+                        ToEngineColor(battle.SpellFlashColor()), kBattleLayerFlash);
+    }
     DrawChromeWindow(chrome, skin, canvas, kRingWindowRect, kBattleLayerWindow);
     RenderBattleCommandRing(battle.Ring(), pal, chrome, canvas);
+    if (battle.SubmenuOpen()) RenderBattleSubmenu(battle.Submenu(), pal, chrome, skin, canvas);
     DrawChromeWindow(chrome, skin, canvas, kPartyCardWindowRect, kBattleLayerWindow);
     RenderBattlePartyCards(reg, ctx, pal, chrome, canvas);
+    RenderBattlePopups(battle.DamageFx(), chrome, canvas);
 }
 
 void RenderOverlayIfOpen(const openbof::HostServiceTable* services, Game::ScreenState& scr, WindowSkin skin,
@@ -386,14 +495,22 @@ void ExtractFieldScene(const openbof::HostServiceTable* services, const sim::Sim
                        Game::ScreenState& scr) {
     const auto& s = ctx.session;
     if (const FieldMap* area = ctx.areas.Find(s.current_area_index); area != nullptr) {
-        PresentOptions opts{};
-        opts.sim_seconds = s.play_seconds;
-        opts.allow_widescreen = s.config.widescreen;
+        const PresentOptions opts = BuildAreaPresentOptions(s, false);
         const PresentStats stats = scr.area_presenter.Present(services, world, ctx.content, *area, s.current_area_index,
                                                               scr.orbit_camera, s.story, opts);
         scr.present_geometry_count = stats.terrain_quads + stats.model_quads;
         scr.present_model_count = stats.model_quads;
         scr.chrome.clear_color = ToEngineColor(area->clear_color);
+    }
+    if (scr.active_fade_alpha > 0.0f) {
+        const u32 vw = ctx.input.width > 0u ? ctx.input.width : kDefaultViewportWidth;
+        const u32 vh = ctx.input.height > 0u ? ctx.input.height : kDefaultViewportHeight;
+        scr.quads.push_back({0.0f,
+                             0.0f,
+                             static_cast<f32>(vw),
+                             static_cast<f32>(vh),
+                             {0.0f, 0.0f, 0.0f, std::clamp(scr.active_fade_alpha, 0.0f, 1.0f)},
+                             kFieldFadeLayer});
     }
     const openbof::DrawList2D draw{scr.chrome.clear_color, scr.quads.data(), scr.quads.size()};
     (void)services->draw_2d(services->host, &draw);
@@ -403,9 +520,7 @@ void ExtractBattleScene(const openbof::HostServiceTable* services, sim::SimWorld
                         Game::ScreenState& scr, WindowSkin skin, const ViewportCanvas& canvas) {
     const auto& s = ctx.session;
     if (const FieldMap* area = ctx.areas.Find(s.current_area_index); area != nullptr) {
-        PresentOptions opts{};
-        opts.sim_seconds = s.play_seconds;
-        opts.allow_widescreen = s.config.widescreen;
+        const PresentOptions opts = BuildAreaPresentOptions(s, true);
         (void)scr.area_presenter.Present(services, world, ctx.content, *area, s.current_area_index, scr.orbit_camera,
                                          s.story, opts);
     }
@@ -434,7 +549,7 @@ void ExtractServiceScene(const openbof::HostServiceTable* services, sim::SimWorl
     } else if (mode == GameMode::Shop && ctx.content != nullptr) {
         scr.shop.Render(scr.chrome, skin, canvas, *ctx.content, ctx.inventory, &world.Registry(), ctx.leader);
     } else if (mode == GameMode::Inn) {
-        scr.inn.RenderPrompt(scr.chrome, skin, canvas, kDefaultInnCost, ctx.inventory.currency);
+        InnService::RenderPrompt(scr.chrome, skin, canvas, kDefaultInnCost, ctx.inventory.currency);
     } else if (mode == GameMode::Camp) {
         scr.camp.BuildRenderBatch(scr.camp_batch, scr.chrome, skin, canvas, world.Registry(), ctx.party);
         if (openbof::SupportsRender(services)) {

@@ -44,39 +44,27 @@ def diagram(edges: dict[str, list[str]], targets: set[str], *, reduce=False) -> 
     return "\n".join(lines)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("build", type=Path, help="configured CMake build directory")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--target", help="show the given target and all its dependencies")
-    mode.add_argument(
-        "--write", action="store_true", help="update the campaign diagrams"
-    )
-    mode.add_argument(
-        "--check", action="store_true", help="check the campaign diagrams"
-    )
-    args = parser.parse_args()
-    inventory = args.build / "openbof-dependencies.tsv"
+def _load_inventory(
+    build_dir: Path, parser: argparse.ArgumentParser
+) -> tuple[dict[str, str], dict[str, list[str]]]:
+    inventory = build_dir / "openbof-dependencies.tsv"
     if not inventory.is_file():
-        parser.error(f"configure {args.build} first")
-    layers = {}
-    edges = {}
+        parser.error(f"configure {build_dir} first")
+    layers: dict[str, str] = {}
+    edges: dict[str, list[str]] = {}
     for row in inventory.read_text().splitlines():
         target, layer, dependencies = row.split("\t")
         layers[target] = layer
         edges[target] = dependencies.split(";") if dependencies else []
+    return layers, edges
 
-    if not (args.check or args.write):
-        if not args.target:
-            print(diagram(edges, set(edges)))
-            return
-        if args.target not in edges:
-            parser.error(
-                f"unknown target {args.target}. Choose from {', '.join(sorted(edges))}"
-            )
-        print(diagram(edges, reachable(edges, args.target)))
-        return
 
+def _update_diagrams(
+    args: argparse.Namespace,
+    parser: argparse.ArgumentParser,
+    layers: dict[str, str],
+    edges: dict[str, list[str]],
+) -> None:
     if args.build.name != "linux-game" or "bof3_importer" not in edges:
         parser.error("use the linux-game preset for the published diagrams")
     unknown = set(layers.values()).difference(*SECTIONS.values())
@@ -97,6 +85,33 @@ def main() -> None:
         DOC.write_text(updated)
     elif original != updated:
         parser.error("dependency diagrams are stale. Run make graph")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("build", type=Path, help="configured CMake build directory")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--target", help="show the given target and all its dependencies")
+    mode.add_argument(
+        "--write", action="store_true", help="update the campaign diagrams"
+    )
+    mode.add_argument(
+        "--check", action="store_true", help="check the campaign diagrams"
+    )
+    args = parser.parse_args()
+    layers, edges = _load_inventory(args.build, parser)
+
+    if args.check or args.write:
+        _update_diagrams(args, parser, layers, edges)
+        return
+    if not args.target:
+        print(diagram(edges, set(edges)))
+        return
+    if args.target not in edges:
+        parser.error(
+            f"unknown target {args.target}. Choose from {', '.join(sorted(edges))}"
+        )
+    print(diagram(edges, reachable(edges, args.target)))
 
 
 if __name__ == "__main__":

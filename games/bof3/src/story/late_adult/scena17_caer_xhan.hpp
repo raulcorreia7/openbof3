@@ -4,6 +4,9 @@
 
 namespace bof3::story::late_adult {
 
+inline constexpr i32 kLiftScrollWrapStartX = 0x77FF;
+inline constexpr i32 kLiftScrollWrapResetX = 0x63FF;
+
 struct CaerXhanState {
     bool entered_city = false;
     bool honey_room_visited = false;
@@ -13,7 +16,7 @@ struct CaerXhanState {
     bool lift_ride_wrapped = false;
     bool arrived_myria_station = false;
     u32 wrap_count = 0u;
-    i32 camera_x = 0x77FF;
+    i32 camera_x = kLiftScrollWrapStartX;
 };
 
 // SCENA17 logical chapter: Caer Xhan ruined city, lift/power restoration,

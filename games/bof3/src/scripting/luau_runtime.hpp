@@ -9,6 +9,7 @@
 #include <bof3/events.hpp>
 #include <bof3/systems/area_registry.hpp>
 #include <bof3/systems/party.hpp>
+#include <bof3/types.hpp>
 #include <bof3/world.hpp>
 #include <engine/sim/luau_host.hpp>
 
@@ -34,18 +35,23 @@ struct RuntimeHooks {
 };
 
 struct CustomCharacterProto {
+    static constexpr i64 kDefaultMaxHp = 100;
+    static constexpr i64 kDefaultMaxAp = 20;
+    static constexpr i64 kDefaultStat = 10;
+    static constexpr i64 kDefaultLuck = 5;
+
     Str id;
     Str name;
     u32 character_id = 0u;
     u8 age_stage = 0u;
     i64 level = 1;
-    i64 max_hp = 100;
-    i64 max_ap = 20;
-    i64 power = 10;
-    i64 defense = 10;
-    i64 agility = 10;
-    i64 intelligence = 10;
-    i64 luck = 5;
+    i64 max_hp = kDefaultMaxHp;
+    i64 max_ap = kDefaultMaxAp;
+    i64 power = kDefaultStat;
+    i64 defense = kDefaultStat;
+    i64 agility = kDefaultStat;
+    i64 intelligence = kDefaultStat;
+    i64 luck = kDefaultLuck;
 };
 
 struct CustomAreaTrigger {
@@ -64,7 +70,8 @@ struct CustomAreaTrigger {
 
 class LuauRuntime {
 public:
-    static constexpr std::array<StrView, 16> kFormulaPipelines{{
+    static constexpr usize kFormulaPipelineCount = 16u;
+    static constexpr std::array<StrView, kFormulaPipelineCount> kFormulaPipelines{{
         "battle.damage",
         "battle.hit",
         "battle.crit",
@@ -187,7 +194,9 @@ private:
     i32 m_last_music_track = 0;
     Str m_weather_kind{"clear"};
     f32 m_weather_intensity = 0.0f;
-    u32 m_next_character_id = 100u;
+    static constexpr u32 kFirstCustomCharacterId = 100u;
+
+    u32 m_next_character_id = kFirstCustomCharacterId;
     bool m_forwarding_from_script = false;
     bool m_seeded = false;
 };

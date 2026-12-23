@@ -22,20 +22,61 @@ struct PaletteCycleRule {
     std::vector<std::pair<u32, PaletteCopy>> frames;
 };
 
+constexpr u16 kGateClassMask = 0xff00u;
+constexpr u16 kGateClassConst = 0x4000u;
+constexpr u16 kGateClassSceneRecord = 0xfa00u;
+constexpr u16 kGateClassCameraYaw = 0xfb00u;
+constexpr u16 kGateClassLookOrShop = 0xfc00u;
+constexpr u16 kGateClassCellType = 0xfd00u;
+constexpr u16 kGateClassSceneMode = 0xfe00u;
+constexpr u16 kGateClassSceneScript = 0xff00u;
+
+// Preserves all 8 Area_TestCondition gate classes while keeping full raw 16-bit gates for special checks.
 void ApplyAnimGate(bof3::TileAnimation& animation, u16 gate) noexcept {
-    if (gate == detail::kGateAlwaysPrimary || gate == detail::kGateAlwaysAlt) {
-        animation.gate_kind = bof3::TileAnimGate::Always;
+    const u16 cls = gate & kGateClassMask;
+    if (cls == kGateClassConst) {
+        animation.gate_kind = (gate & 1u) != 0u ? bof3::TileAnimGate::Always : bof3::TileAnimGate::Disabled;
         return;
     }
-    if (gate >= detail::kGateDisabledMin) {
-        animation.gate_kind = bof3::TileAnimGate::Disabled;
+    if (cls < detail::kGateDisabledMin) {
+        animation.gate_kind = bof3::TileAnimGate::LocalFlag;
+        animation.gate_bank = ((gate >> detail::kGateBankShift) & detail::kGateBankMask) +
+                              ((gate & (detail::kPaletteRowColors - 1u)) >> detail::kGateLowBankShift);
+        animation.gate_flag = bof3::FieldStory::LocalFlag(animation.gate_bank, gate & detail::kGateFlagMask);
+        animation.gate_negated = (gate & detail::kGateNegatedBit) != 0u;
         return;
     }
-    animation.gate_kind = bof3::TileAnimGate::LocalFlag;
-    animation.gate_bank = ((gate >> detail::kGateBankShift) & detail::kGateBankMask) +
-                          ((gate & (detail::kPaletteRowColors - 1u)) >> detail::kGateLowBankShift);
-    animation.gate_flag = bof3::FieldStory::LocalFlag(animation.gate_bank, gate & detail::kGateFlagMask);
-    animation.gate_negated = (gate & detail::kGateNegatedBit) != 0u;
+    animation.gate_bank = 0u;
+    animation.gate_flag = gate;
+    switch (cls) {
+    case kGateClassSceneScript:
+        animation.gate_kind = bof3::TileAnimGate::SceneScript;
+        animation.gate_negated = (gate & 1u) != 0u;
+        return;
+    case kGateClassSceneMode:
+        animation.gate_kind = bof3::TileAnimGate::SceneMode;
+        animation.gate_negated = false;
+        return;
+    case kGateClassCellType:
+        animation.gate_kind = bof3::TileAnimGate::CellType;
+        animation.gate_negated = true;
+        return;
+    case kGateClassLookOrShop:
+        animation.gate_kind = bof3::TileAnimGate::LookOrShop;
+        animation.gate_negated = (gate & 1u) != 0u;
+        return;
+    case kGateClassCameraYaw:
+        animation.gate_kind = bof3::TileAnimGate::CameraYaw;
+        animation.gate_negated = (gate & 1u) != 0u;
+        return;
+    case kGateClassSceneRecord:
+        animation.gate_kind = bof3::TileAnimGate::SceneRecord;
+        animation.gate_negated = false;
+        return;
+    default:
+        animation.gate_kind = (gate & 1u) != 0u ? bof3::TileAnimGate::Always : bof3::TileAnimGate::Disabled;
+        return;
+    }
 }
 
 bool IsUnconditionalGate(u16 gate) noexcept {

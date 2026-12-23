@@ -22,7 +22,49 @@ constexpr f32 kContentH = 178.0f;
 constexpr f32 kFooterY = 212.0f;
 constexpr f32 kRowStepPx = 14.0f;
 constexpr f32 kFontPx = 9.0f;
+constexpr f32 kTitleFontPx = 10.0f;
 constexpr usize kMaxVisibleRows = 10u;
+constexpr u32 kAccessorySlotCode = 3u;
+constexpr u32 kCureAilmentEffect = 3u;
+constexpr i64 kFallbackHealMagnitude = 50;
+constexpr i64 kFallbackSpellHeal = 40;
+constexpr u32 kCursorLayer = 22u;
+constexpr u32 kTextLayer = 20u;
+constexpr u32 kBackdropLayer = 4u;
+constexpr u32 kOuterWindowLayer = 10u;
+constexpr u32 kInnerWindowLayer = 11u;
+constexpr u32 kTabsLayer = 12u;
+constexpr f32 kListPadY = 8.0f;
+constexpr f32 kCursorX = 14.0f;
+constexpr f32 kTextX = 26.0f;
+constexpr f32 kDetailX = 180.0f;
+constexpr f32 kStatusX = 18.0f;
+constexpr f32 kConfigX = 20.0f;
+constexpr f32 kHintOffsetY = 24.0f;
+constexpr f32 kEquipPwrY = 12.0f;
+constexpr f32 kEquipDefY = 26.0f;
+constexpr f32 kEquipAglY = 40.0f;
+constexpr f32 kEquipIntY = 54.0f;
+constexpr f32 kEquipEligibleY = 72.0f;
+constexpr f32 kStatusHpY = 24.0f;
+constexpr f32 kStatusCoreY = 38.0f;
+constexpr f32 kStatusExpY = 54.0f;
+constexpr f32 kStatusMasterY = 68.0f;
+constexpr f32 kStatusElemStartY = 90.0f;
+constexpr f32 kStatusElemColStep = 86.0f;
+constexpr f32 kStatusElemRowStep = 14.0f;
+constexpr usize kStatusElemColumns = 3u;
+constexpr f32 kFormationStartY = 10.0f;
+constexpr f32 kFormationStepY = 18.0f;
+constexpr f32 kSubListStartY = 26.0f;
+constexpr f32 kConfigLine1Y = 12.0f;
+constexpr f32 kConfigLine2Y = 28.0f;
+constexpr f32 kConfigLine3Y = 44.0f;
+constexpr f32 kConfigLine4Y = 60.0f;
+constexpr f32 kMinAspectRatio = 0.25f;
+constexpr f32 kInnerPad = 4.0f;
+constexpr f32 kInnerWidthTrim = 8.0f;
+constexpr f32 kTabsWidthTrim = 4.0f;
 
 constexpr std::array<StrView, kTabCount> kTabLabels = {{
     "Item",
@@ -71,7 +113,7 @@ constexpr std::array<cstr, ElementalAffinity::kElementCount> kElementNames = {{
         return "slot.weapon"_id;
     case 2u:
         return "slot.armor"_id;
-    case 3u:
+    case kAccessorySlotCode:
         return "slot.accessory1"_id;
     default:
         return "slot.gear"_id;
@@ -89,7 +131,7 @@ constexpr std::array<cstr, ElementalAffinity::kElementCount> kElementNames = {{
 [[nodiscard]] Str MemberName(const entt::registry& reg, entt::entity e) {
     if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
         const usize len = std::min<usize>(CharacterIdentity::kNameCapacity, strnlen(id->name.data(), id->name.size()));
-        if (len > 0u) return Str(id->name.data(), len);
+        if (len > 0u) return {id->name.data(), len};
     }
     return "Ally";
 }
@@ -106,15 +148,22 @@ constexpr std::array<cstr, ElementalAffinity::kElementCount> kElementNames = {{
     if (target == entt::null || !reg.valid(target)) return false;
     auto* vit = reg.try_get<systems::Vitals>(target);
     const auto* res = reg.try_get<systems::ResolvedAttributes>(target);
-    const i64 max_hp = res != nullptr ? res->max_hp : (vit != nullptr ? vit->hp : 1);
-    const i64 max_ap = res != nullptr ? res->max_ap : (vit != nullptr ? vit->ap : 0);
+    i64 max_hp = 1;
+    i64 max_ap = 0;
+    if (res != nullptr) {
+        max_hp = res->max_hp;
+        max_ap = res->max_ap;
+    } else if (vit != nullptr) {
+        max_hp = vit->hp;
+        max_ap = vit->ap;
+    }
     if (vit == nullptr) return false;
     if (item.category == 0u) {
-        const i64 gain = item.magnitude > 0u ? static_cast<i64>(item.magnitude) : 50;
+        const i64 gain = item.magnitude > 0u ? static_cast<i64>(item.magnitude) : kFallbackHealMagnitude;
         vit->hp = std::min(max_hp, vit->hp + gain);
         if (item.effect == 2u) {
             vit->ap = std::min(max_ap, vit->ap + gain);
-        } else if (item.effect == 3u) {
+        } else if (item.effect == kCureAilmentEffect) {
             if (auto* cond = reg.try_get<systems::PartyCondition>(target)) {
                 cond->status_mask &= ~systems::kAllNegativeStatusMask;
             }
@@ -299,10 +348,10 @@ void FieldMenu::TickMagic(u32 repeated, u32 pressed, MenuBindings& bindings) {
         const Ability* ab = FindAbility(bindings.content, prog->learned_abilities[m_row]);
         auto* vit = bindings.registry->try_get<systems::Vitals>(member);
         const auto* res = bindings.registry->try_get<systems::ResolvedAttributes>(member);
-        if (ab != nullptr && vit != nullptr && vit->ap >= static_cast<i64>(ab->cost)) {
+        if (ab != nullptr && vit != nullptr && std::cmp_greater_equal(vit->ap, ab->cost)) {
             vit->ap -= static_cast<i64>(ab->cost);
             const i64 max_hp = res != nullptr ? res->max_hp : vit->hp;
-            const i64 heal = ab->power > 0u ? static_cast<i64>(ab->power) : 40;
+            const i64 heal = ab->power > 0u ? static_cast<i64>(ab->power) : kFallbackSpellHeal;
             vit->hp = std::min(max_hp, vit->hp + heal);
             m_status = std::format("Cast {}", ab->name);
         } else {
@@ -466,15 +515,15 @@ void FieldMenu::RenderItems(ChromeDrawBuffer& out, const ViewportCanvas& canvas,
     for (usize i = 0u; i < count; ++i) {
         const auto& stack = bindings.inventory->stacks[i];
         const Item* it = FindItemForStack(bindings.content, stack.item_id);
-        const f32 y = kContentY + 8.0f + static_cast<f32>(i) * kRowStepPx;
-        if (i == m_row) DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
+        const f32 y = kContentY + kListPadY + static_cast<f32>(i) * kRowStepPx;
+        if (i == m_row) DrawChromeCursor(out, canvas, kCursorX, y, kFontPx, pal.accent, kCursorLayer);
         const Str label = std::format(
             "{}  x{}", it != nullptr ? it->name : std::format("Item {:X}", stack.item_id.hash), stack.quantity);
-        DrawChromeText(out, canvas, 26.0f, y, kFontPx, label, i == m_row ? pal.accent : pal.text, 20u);
+        DrawChromeText(out, canvas, kTextX, y, kFontPx, label, i == m_row ? pal.accent : pal.text, kTextLayer);
     }
-    DrawChromeText(out, canvas, 180.0f, kContentY + 8.0f, kFontPx,
-                   std::format("Zenny: {}", bindings.inventory->currency), pal.accent, 20u);
-    DrawChromeText(out, canvas, 180.0f, kContentY + 24.0f, kFontPx, "[Y] Auto-Sort", pal.text, 20u);
+    DrawChromeText(out, canvas, kDetailX, kContentY + kListPadY, kFontPx,
+                   std::format("Zenny: {}", bindings.inventory->currency), pal.accent, kTextLayer);
+    DrawChromeText(out, canvas, kDetailX, kContentY + kHintOffsetY, kFontPx, "[Y] Auto-Sort", pal.text, kTextLayer);
 }
 
 void FieldMenu::RenderMagic(ChromeDrawBuffer& out, const ViewportCanvas& canvas, WindowSkin skin,
@@ -487,11 +536,11 @@ void FieldMenu::RenderMagic(ChromeDrawBuffer& out, const ViewportCanvas& canvas,
     const usize count = std::min(kMaxVisibleRows, prog->learned_abilities.size());
     for (usize i = 0u; i < count; ++i) {
         const Ability* ab = FindAbility(bindings.content, prog->learned_abilities[i]);
-        const f32 y = kContentY + 8.0f + static_cast<f32>(i) * kRowStepPx;
-        if (i == m_row) DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
+        const f32 y = kContentY + kListPadY + static_cast<f32>(i) * kRowStepPx;
+        if (i == m_row) DrawChromeCursor(out, canvas, kCursorX, y, kFontPx, pal.accent, kCursorLayer);
         const Str line = ab != nullptr ? std::format("{}  {} AP", ab->name, ab->cost)
                                        : std::format("Spell #{}", prog->learned_abilities[i]);
-        DrawChromeText(out, canvas, 26.0f, y, kFontPx, line, i == m_row ? pal.accent : pal.text, 20u);
+        DrawChromeText(out, canvas, kTextX, y, kFontPx, line, i == m_row ? pal.accent : pal.text, kTextLayer);
     }
 }
 
@@ -505,22 +554,22 @@ void FieldMenu::RenderEquip(ChromeDrawBuffer& out, const ViewportCanvas& canvas,
     for (const auto& stack : bindings.inventory->stacks) {
         const Item* it = FindItemForStack(bindings.content, stack.item_id);
         if (it == nullptr || it->slot == 0u || drawn >= kMaxVisibleRows) continue;
-        const f32 y = kContentY + 8.0f + static_cast<f32>(drawn) * kRowStepPx;
+        const f32 y = kContentY + kListPadY + static_cast<f32>(drawn) * kRowStepPx;
         if (drawn == m_row) {
-            DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
+            DrawChromeCursor(out, canvas, kCursorX, y, kFontPx, pal.accent, kCursorLayer);
             const auto d = PreviewEquipDelta(*bindings.registry, member, *it, it->slot, bindings.content);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 12.0f, kFontPx, std::format("PWR {:+}", d.power), pal.text,
-                           20u);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 26.0f, kFontPx, std::format("DEF {:+}", d.defense),
-                           pal.text, 20u);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 40.0f, kFontPx, std::format("AGL {:+}", d.agility),
-                           pal.text, 20u);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 54.0f, kFontPx, std::format("INT {:+}", d.intelligence),
-                           pal.text, 20u);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 72.0f, kFontPx, d.eligible ? "Eligible" : "Locked",
-                           pal.accent, 20u);
+            DrawChromeText(out, canvas, kDetailX, kContentY + kEquipPwrY, kFontPx, std::format("PWR {:+}", d.power),
+                           pal.text, kTextLayer);
+            DrawChromeText(out, canvas, kDetailX, kContentY + kEquipDefY, kFontPx, std::format("DEF {:+}", d.defense),
+                           pal.text, kTextLayer);
+            DrawChromeText(out, canvas, kDetailX, kContentY + kEquipAglY, kFontPx, std::format("AGL {:+}", d.agility),
+                           pal.text, kTextLayer);
+            DrawChromeText(out, canvas, kDetailX, kContentY + kEquipIntY, kFontPx,
+                           std::format("INT {:+}", d.intelligence), pal.text, kTextLayer);
+            DrawChromeText(out, canvas, kDetailX, kContentY + kEquipEligibleY, kFontPx,
+                           d.eligible ? "Eligible" : "Locked", pal.accent, kTextLayer);
         }
-        DrawChromeText(out, canvas, 26.0f, y, kFontPx, it->name, drawn == m_row ? pal.accent : pal.text, 20u);
+        DrawChromeText(out, canvas, kTextX, y, kFontPx, it->name, drawn == m_row ? pal.accent : pal.text, kTextLayer);
         ++drawn;
     }
 }
@@ -536,31 +585,35 @@ void FieldMenu::RenderStatus(ChromeDrawBuffer& out, const ViewportCanvas& canvas
     const auto* prog = bindings.registry->try_get<MemberProgression>(m);
     const auto* master = bindings.registry->try_get<systems::MasterApprenticeship>(m);
     const auto* aff = bindings.registry->try_get<ElementalAffinity>(m);
-    DrawChromeText(out, canvas, 18.0f, kContentY + 8.0f, 10.0f,
+    DrawChromeText(out, canvas, kStatusX, kContentY + kListPadY, kTitleFontPx,
                    std::format("{}  Lv {}", MemberName(*bindings.registry, m), res != nullptr ? res->level : 1),
-                   pal.accent, 20u);
+                   pal.accent, kTextLayer);
     if (vit != nullptr && res != nullptr) {
-        DrawChromeText(out, canvas, 18.0f, kContentY + 24.0f, kFontPx,
-                       std::format("HP {}/{}  AP {}/{}", vit->hp, res->max_hp, vit->ap, res->max_ap), pal.text, 20u);
+        DrawChromeText(out, canvas, kStatusX, kContentY + kStatusHpY, kFontPx,
+                       std::format("HP {}/{}  AP {}/{}", vit->hp, res->max_hp, vit->ap, res->max_ap), pal.text,
+                       kTextLayer);
         DrawChromeText(
-            out, canvas, 18.0f, kContentY + 38.0f, kFontPx,
+            out, canvas, kStatusX, kContentY + kStatusCoreY, kFontPx,
             std::format("PWR {}  DEF {}  AGL {}  INT {}", res->power, res->defense, res->agility, res->intelligence),
-            pal.text, 20u);
+            pal.text, kTextLayer);
     }
     if (prog != nullptr) {
-        DrawChromeText(out, canvas, 18.0f, kContentY + 54.0f, kFontPx,
-                       std::format("EXP {}  Next {}", prog->exp, prog->exp_to_next), pal.text, 20u);
+        DrawChromeText(out, canvas, kStatusX, kContentY + kStatusExpY, kFontPx,
+                       std::format("EXP {}  Next {}", prog->exp, prog->exp_to_next), pal.text, kTextLayer);
     }
     if (master != nullptr) {
-        DrawChromeText(out, canvas, 18.0f, kContentY + 68.0f, kFontPx,
-                       std::format("Master: {}", ResolveMasterName(bindings, master->current_master)), pal.accent, 20u);
+        DrawChromeText(out, canvas, kStatusX, kContentY + kStatusMasterY, kFontPx,
+                       std::format("Master: {}", ResolveMasterName(bindings, master->current_master)), pal.accent,
+                       kTextLayer);
     }
     if (aff != nullptr) {
         for (usize i = 0u; i < ElementalAffinity::kElementCount; ++i) {
-            const f32 ex = 18.0f + static_cast<f32>(i % 3u) * 86.0f;
-            const f32 ey = kContentY + 90.0f + static_cast<f32>(i / 3u) * 14.0f;
+            const usize col = i % kStatusElemColumns;
+            const usize row = i / kStatusElemColumns;
+            const f32 ex = kStatusX + static_cast<f32>(col) * kStatusElemColStep;
+            const f32 ey = kContentY + kStatusElemStartY + static_cast<f32>(row) * kStatusElemRowStep;
             DrawChromeText(out, canvas, ex, ey, kFontPx, std::format("{} {}", kElementNames[i], aff->resistance[i]),
-                           pal.text, 20u);
+                           pal.text, kTextLayer);
         }
     }
 }
@@ -570,10 +623,10 @@ void FieldMenu::RenderFormation(ChromeDrawBuffer& out, const ViewportCanvas& can
     const SkinPalette pal = LookupSkinPalette(skin);
     for (usize i = 0u; i < kFormationCount; ++i) {
         const auto& spec = FormationPresetTable::kPresets[i];
-        const f32 y = kContentY + 10.0f + static_cast<f32>(i) * 18.0f;
-        if (i == m_formation_index) DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
-        DrawChromeText(out, canvas, 26.0f, y, kFontPx, std::format("{}  (Def {})", spec.name, spec.defense_weight),
-                       i == m_formation_index ? pal.accent : pal.text, 20u);
+        const f32 y = kContentY + kFormationStartY + static_cast<f32>(i) * kFormationStepY;
+        if (i == m_formation_index) DrawChromeCursor(out, canvas, kCursorX, y, kFontPx, pal.accent, kCursorLayer);
+        DrawChromeText(out, canvas, kTextX, y, kFontPx, std::format("{}  (Def {})", spec.name, spec.defense_weight),
+                       i == m_formation_index ? pal.accent : pal.text, kTextLayer);
     }
 }
 
@@ -581,13 +634,13 @@ void FieldMenu::RenderSwitch(ChromeDrawBuffer& out, const ViewportCanvas& canvas
                              const MenuBindings& bindings) const {
     const SkinPalette pal = LookupSkinPalette(skin);
     if (bindings.registry == nullptr || bindings.roster == nullptr) return;
-    DrawChromeText(out, canvas, 18.0f, kContentY + 8.0f, kFontPx, "Reserve Party", pal.accent, 20u);
+    DrawChromeText(out, canvas, kStatusX, kContentY + kListPadY, kFontPx, "Reserve Party", pal.accent, kTextLayer);
     for (usize i = 0u; i < bindings.roster->reserve_members.size() && i < kMaxVisibleRows; ++i) {
-        const f32 y = kContentY + 26.0f + static_cast<f32>(i) * kRowStepPx;
-        if (i == m_row) DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
-        DrawChromeText(out, canvas, 26.0f, y, kFontPx,
+        const f32 y = kContentY + kSubListStartY + static_cast<f32>(i) * kRowStepPx;
+        if (i == m_row) DrawChromeCursor(out, canvas, kCursorX, y, kFontPx, pal.accent, kCursorLayer);
+        DrawChromeText(out, canvas, kTextX, y, kFontPx,
                        MemberName(*bindings.registry, bindings.roster->reserve_members[i]),
-                       i == m_row ? pal.accent : pal.text, 20u);
+                       i == m_row ? pal.accent : pal.text, kTextLayer);
     }
 }
 
@@ -596,35 +649,36 @@ void FieldMenu::RenderSkillNotes(ChromeDrawBuffer& out, const ViewportCanvas& ca
     const SkinPalette pal = LookupSkinPalette(skin);
     if (bindings.registry == nullptr || bindings.inventory == nullptr) return;
     const i64 ink = SkillInkCount(*bindings.inventory, bindings.content);
-    DrawChromeText(out, canvas, 18.0f, kContentY + 8.0f, kFontPx, std::format("Skill Ink: {}", ink), pal.accent, 20u);
+    DrawChromeText(out, canvas, kStatusX, kContentY + kListPadY, kFontPx, std::format("Skill Ink: {}", ink), pal.accent,
+                   kTextLayer);
     const entt::entity m = ActiveMember(bindings);
     const auto* prog = m != entt::null ? bindings.registry->try_get<MemberProgression>(m) : nullptr;
     if (prog == nullptr) return;
     for (usize i = 0u; i < prog->learned_enemy_skills.size() && i < kMaxVisibleRows; ++i) {
         const u32 sid = prog->learned_enemy_skills[i];
         const Ability* ab = FindAbility(bindings.content, sid);
-        const f32 y = kContentY + 26.0f + static_cast<f32>(i) * kRowStepPx;
-        if (i == m_row) DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
-        DrawChromeText(out, canvas, 26.0f, y, kFontPx,
+        const f32 y = kContentY + kSubListStartY + static_cast<f32>(i) * kRowStepPx;
+        if (i == m_row) DrawChromeCursor(out, canvas, kCursorX, y, kFontPx, pal.accent, kCursorLayer);
+        DrawChromeText(out, canvas, kTextX, y, kFontPx,
                        ab != nullptr ? Str(ab->name) : std::format("Enemy Skill #{}", sid),
-                       i == m_row ? pal.accent : pal.text, 20u);
+                       i == m_row ? pal.accent : pal.text, kTextLayer);
     }
 }
 
 void FieldMenu::RenderConfig(ChromeDrawBuffer& out, const ViewportCanvas& canvas, WindowSkin skin,
-                             const MenuBindings& bindings) const {
+                             const MenuBindings& bindings) {
     const SkinPalette pal = LookupSkinPalette(skin);
     if (bindings.config == nullptr) return;
-    DrawChromeText(out, canvas, 20.0f, kContentY + 12.0f, kFontPx,
+    DrawChromeText(out, canvas, kConfigX, kContentY + kConfigLine1Y, kFontPx,
                    std::format("Window Skin: {} {}", WindowPaletteName(bindings.config->window_style),
                                WindowFrameModeName(skin.mode)),
-                   pal.text, 20u);
-    DrawChromeText(out, canvas, 20.0f, kContentY + 28.0f, kFontPx,
-                   std::format("Backdrop: {}", WindowBackdropName(bindings.config->window_clut)), pal.text, 20u);
-    DrawChromeText(out, canvas, 20.0f, kContentY + 44.0f, kFontPx,
-                   std::format("Sound: {}", bindings.config->mono_sound ? "Mono" : "Stereo"), pal.text, 20u);
-    DrawChromeText(out, canvas, 20.0f, kContentY + 60.0f, kFontPx,
-                   std::format("Autorun: {}", bindings.config->autorun ? "On" : "Off"), pal.text, 20u);
+                   pal.text, kTextLayer);
+    DrawChromeText(out, canvas, kConfigX, kContentY + kConfigLine2Y, kFontPx,
+                   std::format("Backdrop: {}", WindowBackdropName(bindings.config->window_clut)), pal.text, kTextLayer);
+    DrawChromeText(out, canvas, kConfigX, kContentY + kConfigLine3Y, kFontPx,
+                   std::format("Sound: {}", bindings.config->mono_sound ? "Mono" : "Stereo"), pal.text, kTextLayer);
+    DrawChromeText(out, canvas, kConfigX, kContentY + kConfigLine4Y, kFontPx,
+                   std::format("Autorun: {}", bindings.config->autorun ? "On" : "Off"), pal.text, kTextLayer);
 }
 
 void FieldMenu::Render(ChromeDrawBuffer& out, const ViewportCanvas& canvas, const MenuBindings& bindings) const {
@@ -633,11 +687,12 @@ void FieldMenu::Render(ChromeDrawBuffer& out, const ViewportCanvas& canvas, cons
                                 ? SkinFromIndex(bindings.config->window_style, bindings.config->window_clut)
                                 : WindowSkin{};
     const SkinPalette pal = LookupSkinPalette(skin);
-    DrawChromeBackdrop(out, skin, canvas.width / std::max(0.25f, canvas.height), 4u);
-    DrawChromeWindow(out, skin, canvas, {kOuterX, kOuterY, kOuterW, kOuterH}, 10u);
-    DrawChromeTabs(out, skin, canvas, {kOuterX + 2.0f, kOuterY + 2.0f, kOuterW - 4.0f, kTabH}, kTabLabels,
-                   std::to_underlying(m_tab), 12u);
-    DrawChromeWindow(out, skin, canvas, {kOuterX + 4.0f, kContentY, kOuterW - 8.0f, kContentH}, 11u);
+    DrawChromeBackdrop(out, skin, canvas.width / std::max(kMinAspectRatio, canvas.height), kBackdropLayer);
+    DrawChromeWindow(out, skin, canvas, {kOuterX, kOuterY, kOuterW, kOuterH}, kOuterWindowLayer);
+    DrawChromeTabs(out, skin, canvas, {kOuterX + 2.0f, kOuterY + 2.0f, kOuterW - kTabsWidthTrim, kTabH}, kTabLabels,
+                   std::to_underlying(m_tab), kTabsLayer);
+    DrawChromeWindow(out, skin, canvas, {kOuterX + kInnerPad, kContentY, kOuterW - kInnerWidthTrim, kContentH},
+                     kInnerWindowLayer);
     switch (m_tab) {
     case MenuTab::Items:
         RenderItems(out, canvas, skin, bindings);
@@ -667,7 +722,7 @@ void FieldMenu::Render(ChromeDrawBuffer& out, const ViewportCanvas& canvas, cons
         break;
     }
     if (!m_status.empty()) {
-        DrawChromeText(out, canvas, 18.0f, kFooterY, kFontPx, m_status, pal.accent, 20u);
+        DrawChromeText(out, canvas, kStatusX, kFooterY, kFontPx, m_status, pal.accent, kTextLayer);
     }
 }
 

@@ -187,6 +187,8 @@ private:
         Vec4 color{1.0f, 1.0f, 1.0f, 1.0f};
         Vec2 uv_min{0.0f, 0.0f};
         Vec2 uv_max{1.0f, 1.0f};
+        std::vector<RmlGeometryVertex> vertices;
+        std::vector<i32> indices;
         u32 texture_slot = 0u;
         u32 generation = 1u;
         bool alive = false;
@@ -196,7 +198,7 @@ private:
 };
 
 // RmlUi 6.x backend adapter. Links native RmlUi::Core when OPENBOF_ENABLE_RMLUI=ON;
-// otherwise operates cleanly offline through RmlRenderBridge and NotificationCenter.
+// otherwise parses RML/RCSS into UIDocument and renders Flexbox layout via RmlRenderBridge.
 class RmlUiBackend final : public IUIBackend {
 public:
     RmlUiBackend() = default;
@@ -223,6 +225,8 @@ public:
 
     [[nodiscard]] usize MountedCount() const noexcept { return m_documents.size(); }
     [[nodiscard]] const NotificationCenter& Notifications() const noexcept { return m_notifications; }
+    [[nodiscard]] const UIDataStore& DataStore() const noexcept { return m_store; }
+    [[nodiscard]] UITextureBank& Textures() noexcept { return m_textures; }
     [[nodiscard]] RmlRenderBridge& RenderBridge() noexcept { return m_bridge; }
     [[nodiscard]] const RmlRenderBridge& RenderBridge() const noexcept { return m_bridge; }
 
@@ -230,18 +234,24 @@ private:
     struct DocumentSlot {
         StrID id{};
         Str markup;
+        UIDocument doc{};
+        UIResolvedTree cached_tree{};
         RmlGeometryHandle geometry{};
         bool dirty = true;
     };
 
     DocumentSlot* FindDocument(StrID id) noexcept;
-    void RebuildGeometry(DocumentSlot& slot);
+    void RebuildDocument(DocumentSlot& slot, f32 viewport_w, f32 viewport_h);
 
     RmlRenderBridge m_bridge;
     UIDataStore m_store;
+    UITextureBank m_textures;
+    UIMarkdownLayoutCache m_md_cache;
     NotificationCenter m_notifications;
     UIThemeSpec m_theme{};
     std::vector<DocumentSlot> m_documents;
+    f32 m_last_viewport_w = 0.0f;
+    f32 m_last_viewport_h = 0.0f;
 };
 
 } // namespace client

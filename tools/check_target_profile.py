@@ -192,48 +192,53 @@ def _dedupe_mounts(mounts: list[tuple[Path, str]] | None) -> list[tuple[Path, st
     return result
 
 
-def wrap_command(
+def _wrap_container_command(
     cmd: list[str],
-    *,
-    taskset: str | None = None,
-    cpu_quota: str | None = None,
-    memory_max: str | None = None,
-    cores: int = 0,
-    use_systemd: bool = True,
-    use_affinity: bool = True,
-    container_image: str | None = None,
-    use_stdin: bool = False,
-    env_overrides: dict[str, str] | None = None,
-    mounts: list[tuple[Path, str]] | None = None,
-    workdir: Path | None = None,
+    container_image: str,
+    cpu_quota: str | None,
+    memory_max: str | None,
+    cores: int,
+    use_stdin: bool,
+    env_overrides: dict[str, str] | None,
+    mounts: list[tuple[Path, str]] | None,
+    workdir: Path | None,
 ) -> tuple[list[str], list[str]]:
-    if container_image:
-        runtime = detect_container_runtime()
-        if not runtime:
-            raise RuntimeError(
-                "Container runtime not found (need podman or docker for --container)"
-            )
-        wrapped = [runtime, "run", "--rm", "--network=none"]
-        if use_stdin:
-            wrapped.append("-i")
-        notes = [f"image={container_image}"]
-        cpus = _quota_to_cpus(cpu_quota, cores)
-        if cpus:
-            wrapped.extend(["--cpus", cpus])
-            notes.append(f"cpus={cpus}")
-        if memory_max:
-            wrapped.extend(["--memory", memory_max, "--memory-swap", memory_max])
-            notes.append(f"memory={memory_max}")
-        for mount_path, mode in _dedupe_mounts(mounts):
-            wrapped.extend(["-v", f"{mount_path}:{mount_path}:{mode}"])
-        if workdir is not None:
-            wrapped.extend(["-w", str(workdir.resolve())])
-        for key, value in (env_overrides or {}).items():
-            wrapped.extend(["-e", f"{key}={value}"])
-        wrapped.append(container_image)
-        wrapped.extend(cmd)
-        return wrapped, [f"{Path(runtime).name}(" + ",".join(notes) + ")"]
+    runtime = detect_container_runtime()
+    if not runtime:
+        raise RuntimeError(
+            "Container runtime not found (need podman or docker for --container)"
+        )
+    wrapped = [runtime, "run", "--rm", "--network=none"]
+    if use_stdin:
+        wrapped.append("-i")
+    notes = [f"image={container_image}"]
+    cpus = _quota_to_cpus(cpu_quota, cores)
+    if cpus:
+        wrapped.extend(["--cpus", cpus])
+        notes.append(f"cpus={cpus}")
+    if memory_max:
+        wrapped.extend(["--memory", memory_max, "--memory-swap", memory_max])
+        notes.append(f"memory={memory_max}")
+    for mount_path, mode in _dedupe_mounts(mounts):
+        wrapped.extend(["-v", f"{mount_path}:{mount_path}:{mode}"])
+    if workdir is not None:
+        wrapped.extend(["-w", str(workdir.resolve())])
+    for key, value in (env_overrides or {}).items():
+        wrapped.extend(["-e", f"{key}={value}"])
+    wrapped.append(container_image)
+    wrapped.extend(cmd)
+    return wrapped, [f"{Path(runtime).name}(" + ",".join(notes) + ")"]
 
+
+def _wrap_host_command(
+    cmd: list[str],
+    taskset: str | None,
+    cpu_quota: str | None,
+    memory_max: str | None,
+    cores: int,
+    use_systemd: bool,
+    use_affinity: bool,
+) -> tuple[list[str], list[str]]:
     wrapped = list(cmd)
     wrappers: list[str] = []
     if use_affinity and sys.platform.startswith("linux") and shutil.which("taskset"):
@@ -253,6 +258,38 @@ def wrap_command(
         wrapped = [*scope, "--", *wrapped]
         wrappers.append("systemd-run(" + ",".join(notes) + ")")
     return wrapped, wrappers
+
+
+def wrap_command(
+    cmd: list[str],
+    *,
+    taskset: str | None = None,
+    cpu_quota: str | None = None,
+    memory_max: str | None = None,
+    cores: int = 0,
+    use_systemd: bool = True,
+    use_affinity: bool = True,
+    container_image: str | None = None,
+    use_stdin: bool = False,
+    env_overrides: dict[str, str] | None = None,
+    mounts: list[tuple[Path, str]] | None = None,
+    workdir: Path | None = None,
+) -> tuple[list[str], list[str]]:
+    if container_image:
+        return _wrap_container_command(
+            cmd,
+            container_image,
+            cpu_quota,
+            memory_max,
+            cores,
+            use_stdin,
+            env_overrides,
+            mounts,
+            workdir,
+        )
+    return _wrap_host_command(
+        cmd, taskset, cpu_quota, memory_max, cores, use_systemd, use_affinity
+    )
 
 
 def run_with_peak_rss(
@@ -418,67 +455,73 @@ def _collect_container_mounts(
     return mounts
 
 
+def _run_profiled_command(
+    args: argparse.Namespace, cmd: list[str], settings: dict[str, object]
+) -> int | bool:
+    max_rss_mib = float(settings["max_rss_mib"])
+    cpu_quota = settings["cpu_quota"]
+    memory_max = settings["memory_max"]
+    cores = int(settings["cores"])
+    try:
+        icd_path = resolve_single_icd(args.single_icd) if args.single_icd else None
+        env_overrides: dict[str, str] = {}
+        if icd_path is not None:
+            env_overrides["VK_DRIVER_FILES"] = str(icd_path)
+            env_overrides["VK_ICD_FILENAMES"] = str(icd_path)
+        cwd = Path.cwd().resolve()
+        wrapped_cmd, wrappers = wrap_command(
+            cmd,
+            taskset=args.taskset or None,
+            cpu_quota=str(cpu_quota) if cpu_quota else None,
+            memory_max=str(memory_max) if memory_max else None,
+            cores=cores,
+            use_systemd=not args.no_systemd,
+            use_affinity=not args.no_affinity,
+            container_image=args.container,
+            use_stdin=args.stdin is not None,
+            env_overrides=env_overrides if args.container else None,
+            mounts=_collect_container_mounts(cmd, cwd, icd_path)
+            if args.container
+            else None,
+            workdir=cwd if args.container else None,
+        )
+    except (ValueError, RuntimeError) as exc:
+        print(f"[{args.profile}] FAIL: {exc}", file=sys.stderr)
+        return 2
+
+    env = os.environ.copy()
+    env.update(env_overrides)
+    if wrappers:
+        print(f"[{args.profile}] wrappers: {', '.join(wrappers)}")
+    if icd_path is not None:
+        print(f"[{args.profile}] single ICD: {icd_path}")
+    rc, kib = run_with_peak_rss(
+        wrapped_cmd,
+        args.stdin,
+        None,
+        env=env,
+        already_wrapped=True,
+    )
+    print(f"[{args.profile}] peak RSS: {kib} KiB ({kib / 1024.0:.2f} MiB) | exit={rc}")
+    limit_kib = int(max_rss_mib * 1024)
+    if max_rss_mib > 0 and kib > limit_kib:
+        print(f"[{args.profile}] FAIL: {kib} KiB > {limit_kib} KiB", file=sys.stderr)
+        return True
+    return rc != 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     cmd = args.command[1:] if args.command[:1] == ["--"] else args.command
     settings = resolve_settings(args)
-    max_rss_mib = float(settings["max_rss_mib"])
     max_glibc = str(settings["max_glibc"])
-    cpu_quota = settings["cpu_quota"]
-    memory_max = settings["memory_max"]
-    cores = int(settings["cores"])
     failed = False
 
     if cmd:
-        try:
-            icd_path = resolve_single_icd(args.single_icd) if args.single_icd else None
-            env_overrides: dict[str, str] = {}
-            if icd_path is not None:
-                env_overrides["VK_DRIVER_FILES"] = str(icd_path)
-                env_overrides["VK_ICD_FILENAMES"] = str(icd_path)
-            cwd = Path.cwd().resolve()
-            wrapped_cmd, wrappers = wrap_command(
-                cmd,
-                taskset=args.taskset or None,
-                cpu_quota=str(cpu_quota) if cpu_quota else None,
-                memory_max=str(memory_max) if memory_max else None,
-                cores=cores,
-                use_systemd=not args.no_systemd,
-                use_affinity=not args.no_affinity,
-                container_image=args.container,
-                use_stdin=args.stdin is not None,
-                env_overrides=env_overrides if args.container else None,
-                mounts=_collect_container_mounts(cmd, cwd, icd_path)
-                if args.container
-                else None,
-                workdir=cwd if args.container else None,
-            )
-        except (ValueError, RuntimeError) as exc:
-            print(f"[{args.profile}] FAIL: {exc}", file=sys.stderr)
-            return 2
-
-        env = os.environ.copy()
-        env.update(env_overrides)
-        if wrappers:
-            print(f"[{args.profile}] wrappers: {', '.join(wrappers)}")
-        if icd_path is not None:
-            print(f"[{args.profile}] single ICD: {icd_path}")
-        rc, kib = run_with_peak_rss(
-            wrapped_cmd,
-            args.stdin,
-            None,
-            env=env,
-            already_wrapped=True,
-        )
-        print(
-            f"[{args.profile}] peak RSS: {kib} KiB ({kib / 1024.0:.2f} MiB) | exit={rc}"
-        )
-        limit_kib = int(max_rss_mib * 1024)
-        failed = rc != 0 or (max_rss_mib > 0 and kib > limit_kib)
-        if max_rss_mib > 0 and kib > limit_kib:
-            print(
-                f"[{args.profile}] FAIL: {kib} KiB > {limit_kib} KiB", file=sys.stderr
-            )
+        outcome = _run_profiled_command(args, cmd, settings)
+        if isinstance(outcome, int) and not isinstance(outcome, bool):
+            return outcome
+        failed = bool(outcome)
     if max_glibc and args.elf_dir:
         hi, bad = audit_glibc([Path(d) for d in args.elf_dir], max_glibc)
         print(f"[{args.profile}] max GLIBC: {hi or 'none'} (limit {max_glibc})")

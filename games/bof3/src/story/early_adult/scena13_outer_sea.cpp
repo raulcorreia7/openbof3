@@ -5,8 +5,126 @@ namespace {
 
 using namespace domain::scenario;
 
+constexpr u32 kFlagBitMask = 63u;
+constexpr u8 kSubPortalWait = 3u;
+constexpr u8 kSubPortalFinish = 4u;
+constexpr u8 kSubPortalReset = 5u;
+constexpr u8 kSubPortalRemove = 10u;
+constexpr u8 kSubPortalMsgA = 11u;
+constexpr u8 kSubPortalMsgB = 12u;
+constexpr u8 kSubPortalDone = 13u;
+
+constexpr u8 kSubFreighterCue10 = 10u;
+constexpr u8 kSubFreighterWaitActor = 11u;
+constexpr u8 kSubFreighterWarp = 20u;
+constexpr u8 kSubFreighterPalette = 21u;
+constexpr u8 kSubFreighterRemY = 22u;
+constexpr u8 kSubFreighterMap = 23u;
+constexpr u8 kSubFreighterMsg = 24u;
+constexpr u8 kSubFreighterReturn = 25u;
+constexpr u8 kSubFreighterFade = 26u;
+constexpr u8 kSubFreighterMsgEnd = 27u;
+constexpr u8 kSubFreighterEnd = 28u;
+
+constexpr u8 kSubRadioConfirm = 3u;
+constexpr u8 kSubRadioFail = 5u;
+constexpr u8 kSubRadioFailDone = 6u;
+constexpr u8 kSubRadioOk = 10u;
+constexpr u8 kSubRadioOkPal = 11u;
+constexpr u8 kSubRadioOkSpawn = 12u;
+
+constexpr u8 kSubElderCap1 = 6u;
+constexpr u8 kSubElderWait0E = 7u;
+constexpr u8 kSubElderFadeOut = 8u;
+constexpr u8 kSubElderCap2 = 9u;
+constexpr u8 kSubElderIntroDone = 10u;
+constexpr u8 kSubElderLateStart = 20u;
+constexpr u8 kSubElderLatePush = 21u;
+constexpr u8 kSubElderLateWait = 22u;
+constexpr u8 kSubElderLateCue0B = 23u;
+constexpr u8 kSubElderLatePull = 24u;
+constexpr u8 kSubElderBattlePrep = 25u;
+constexpr u8 kSubElderBattle = 26u;
+constexpr u8 kSubElderAfterBattle = 27u;
+constexpr u8 kSubElderSpawnEnd = 28u;
+constexpr u8 kSubElderFinish = 29u;
+
+constexpr i32 kPortalCam1X = -0x370;
+constexpr i32 kPortalCam1Z = 0x299;
+constexpr u8 kPortalCam1Layer = 0xFFu;
+constexpr i32 kPortalRemY = 0x800;
+constexpr u16 kPortalTimer128 = 128u;
+constexpr i32 kPortalCam2X = -0x2AA;
+constexpr u8 kPortalCam2Layer = 0x40u;
+constexpr u16 kPortalTimer32 = 32u;
+constexpr i32 kPortalPresetReset = 7;
+constexpr u8 kVarPortalCue3 = 3u;
+constexpr u8 kVarPortalCue12 = 0x12u;
+
+constexpr i32 kFreighterRemY = -0x400;
+constexpr i32 kFreighterMapTileX = 36;
+constexpr i32 kFreighterMapTileY = 32;
+constexpr i32 kFreighterReturnX = 16;
+constexpr i32 kFreighterHalfY = 19;
+constexpr i32 kFreighterStartX = 12;
+constexpr u8 kPrevFreighter = 0x5Cu;
+constexpr i32 kFreighterFadeTicks = 0x20;
+constexpr i32 kFreighterPaletteA = 0x0C;
+constexpr i32 kFreighterPaletteB = 9;
+constexpr u8 kVarFreighterCue7 = 7u;
+constexpr u8 kVarFreighterCue8 = 8u;
+constexpr u8 kVarFreighterCue10 = 0x10u;
+constexpr u8 kVarFreighterCue18 = 0x18u;
+
+constexpr u32 kSeRadioTuneA = 7u;
+constexpr u32 kSeRadioTuneB = 8u;
+constexpr u32 kSeRadioLockA = 9u;
+constexpr u32 kSeRadioLockB = 10u;
+constexpr i32 kRadioBgmShape = 0x20;
+constexpr u16 kRadioFailTicks = 48u;
+constexpr u16 kRadioOkTicks = 30u;
+constexpr i32 kRadioPaletteA = 0x0A;
+constexpr i32 kRadioPaletteB = 8;
+constexpr u8 kActorRadio = 0x7Fu;
+
+constexpr u32 kCaptionElder1 = 8u;
+constexpr u32 kCaptionElder1Len = 10u;
+constexpr u32 kCaptionElder2 = 9u;
+constexpr u32 kCaptionElder2Len = 5u;
+constexpr u16 kElderTicks30 = 30u;
+constexpr u16 kElderTicks150 = 150u;
+constexpr i32 kElderCamAngleX = -0x2AA;
+constexpr i32 kElderEncounterHalfX = 81;
+constexpr i32 kElderEncounterHalfY = 59;
+constexpr i32 kEncounterElder = 0x25;
+constexpr i32 kElderPresetEnd = 7;
+constexpr u8 kActorElderEnd = 0x86u;
+constexpr u8 kActorElderMid = 0x87u;
+constexpr i32 kElderSeqFadeTicks = 0x10;
+constexpr i32 kElderCamPushZ = 0x50;
+constexpr u8 kVarElderCue9 = 9u;
+constexpr u8 kVarElderCue0B = 0x0Bu;
+constexpr u8 kVarElderCue0E = 0x0Eu;
+constexpr u8 kVarElderCue32 = 0x32u;
+constexpr u8 kVarElderCue34 = 0x34u;
+constexpr u8 kVarElderCue37 = 0x37u;
+
+constexpr i32 kDragnierExitPreset = 0x0A;
+constexpr i32 kKombinatMapX = 0x360000;
+constexpr i32 kKombinatMapY = 0x1D0000;
+
+constexpr u32 kDoorFlagStage1 = 0x18u;
+constexpr u32 kDoorFlagStage2 = 0x19u;
+constexpr u32 kDoorFlagStage3 = 0x1Au;
+constexpr u32 kDoorFlagComplete = 0x1Bu;
+constexpr u8 kDoorLeadMomo = 5u;
+constexpr i32 kDoorPresetGarr = 4;
+constexpr i32 kDoorPresetMomo = 3;
+constexpr i32 kDoorPresetOther = 5;
+constexpr i32 kDoorPresetRyu = 8;
+
 [[nodiscard]] bool HasFlag(u64 flags, u32 bit) noexcept {
-    return ((flags >> (bit & 63u)) & 1u) != 0u;
+    return ((flags >> (bit & kFlagBitMask)) & 1u) != 0u;
 }
 
 [[nodiscard]] bool TimerExpired(Cursor& cursor) noexcept {
@@ -24,29 +142,29 @@ void SpawnCam(Host& h, const OuterSeaOps& ops, const SpawnCameraSpec& spec) noex
 
 void StepColonyPortalLate(Host& h, const OuterSeaOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 5u:
+    case kSubPortalReset:
         h.clear_script(h.user);
-        h.setup_party(h.user, 7);
+        h.setup_party(h.user, kPortalPresetReset);
         ReturnToStart(h);
         break;
-    case 10u:
+    case kSubPortalRemove:
         if (ops.remove_vital_item) ops.remove_vital_item(h.user, kVitalColonyKey);
         h.start_scroll(h.user, 2);
-        h.cursor->sub_step = 11u;
+        h.cursor->sub_step = kSubPortalMsgA;
         break;
-    case 11u:
-        if (h.vars->bytes[0] == 0x12u) {
+    case kSubPortalMsgA:
+        if (h.vars->bytes[0] == kVarPortalCue12) {
             h.set_area_draw_flags(h.user, 0u);
-            WaitMessage(h, kMsgColonyPortalA, 12u);
+            WaitMessage(h, kMsgColonyPortalA, kSubPortalMsgB);
         }
         break;
-    case 12u:
+    case kSubPortalMsgB:
         if (h.game_request(h.user) != kRequestMessage) {
             if (ops.init_map_renderer) ops.init_map_renderer(h.user);
-            WaitMessage(h, kMsgColonyPortalB, 13u);
+            WaitMessage(h, kMsgColonyPortalB, kSubPortalDone);
         }
         break;
-    case 13u:
+    case kSubPortalDone:
         if (h.game_request(h.user) != kRequestMessage) {
             h.set_area_draw_flags(h.user, kAreaDrawAll);
             h.clear_script(h.user);
@@ -67,43 +185,43 @@ void SetSceneMode(Host& h, const OuterSeaOps& ops, u8 mode) noexcept {
 }
 
 void StepColonyPortal(Host& h, const OuterSeaOps& ops) noexcept {
-    if (h.cursor->sub_step >= 5u) {
+    if (h.cursor->sub_step >= kSubPortalReset) {
         StepColonyPortalLate(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
     case 0u:
         if (h.vars->bytes[0] == 2u) {
-            SpawnCam(h, ops, {-0x370, 0, 0x299, 0xFFu});
-            AddTileRemY(h, ops, -0x800);
-            h.cursor->timer = 128u;
+            SpawnCam(h, ops, {kPortalCam1X, 0, kPortalCam1Z, kPortalCam1Layer});
+            AddTileRemY(h, ops, -kPortalRemY);
+            h.cursor->timer = kPortalTimer128;
             h.cursor->sub_step = 1u;
         }
         break;
     case 1u:
         if (TimerExpired(*h.cursor)) {
             SetSceneMode(h, ops, 1u);
-            AddTileRemY(h, ops, -0x800);
+            AddTileRemY(h, ops, -kPortalRemY);
             h.cursor->sub_step = 2u;
         }
         break;
     case 2u:
-        if (h.vars->bytes[0] == 3u) {
-            SpawnCam(h, ops, {-0x2AA, 0, kAngle45, 0x40u});
-            h.cursor->timer = 32u;
-            h.cursor->sub_step = 3u;
+        if (h.vars->bytes[0] == kVarPortalCue3) {
+            SpawnCam(h, ops, {kPortalCam2X, 0, kAngle45, kPortalCam2Layer});
+            h.cursor->timer = kPortalTimer32;
+            h.cursor->sub_step = kSubPortalWait;
         }
         break;
-    case 3u:
+    case kSubPortalWait:
         if (TimerExpired(*h.cursor)) {
             SetSceneMode(h, ops, 0u);
-            AddTileRemY(h, ops, 0x800);
-            h.cursor->sub_step = 4u;
+            AddTileRemY(h, ops, kPortalRemY);
+            h.cursor->sub_step = kSubPortalFinish;
         }
         break;
-    case 4u:
+    case kSubPortalFinish:
         if (h.vars->bytes[0] == 0u) {
-            AddTileRemY(h, ops, 0x800);
+            AddTileRemY(h, ops, kPortalRemY);
             h.set_flag(h.user, kFlagColonyPortalDone);
             ReturnToStart(h);
         }
@@ -115,46 +233,46 @@ void StepColonyPortal(Host& h, const OuterSeaOps& ops) noexcept {
 
 void StepFreighterLate(Host& h, const OuterSeaOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 22u:
-        if (h.vars->bytes[0] == 7u) {
-            if (ops.add_tile_remainder_y) ops.add_tile_remainder_y(h.user, -0x400);
-            h.cursor->sub_step = 23u;
+    case kSubFreighterRemY:
+        if (h.vars->bytes[0] == kVarFreighterCue7) {
+            if (ops.add_tile_remainder_y) ops.add_tile_remainder_y(h.user, kFreighterRemY);
+            h.cursor->sub_step = kSubFreighterMap;
         }
         break;
-    case 23u:
-        if (h.vars->bytes[0] == 8u) {
+    case kSubFreighterMap:
+        if (h.vars->bytes[0] == kVarFreighterCue8) {
             h.set_flag(h.user, kFlagFreighterMoved);
-            h.area_change(h.user, static_cast<i32>(kAreaUrkanTapaWorldMap), TileCoord(36), TileCoord(32),
-                          kAreaEntryLoad | kFacingUp);
+            h.area_change(h.user, static_cast<i32>(kAreaUrkanTapaWorldMap), TileCoord(kFreighterMapTileX),
+                          TileCoord(kFreighterMapTileY), kAreaEntryLoad | kFacingUp);
             h.set_prev_selection(h.user, kSlotNone);
             h.set_request_type(h.user, kUiFadeIn);
-            h.cursor->sub_step = 24u;
+            h.cursor->sub_step = kSubFreighterMsg;
         }
         break;
-    case 24u:
-        if (h.window_busy(h.user) == 0u) WaitMessage(h, kMsgUrkanDeparture, 25u);
+    case kSubFreighterMsg:
+        if (h.window_busy(h.user) == 0u) WaitMessage(h, kMsgUrkanDeparture, kSubFreighterReturn);
         break;
-    case 25u:
+    case kSubFreighterReturn:
         if (h.vars->bytes[0] == 1u) {
             h.vars->bytes[0] = 0u;
-            h.area_change(h.user, static_cast<i32>(kAreaSteelBeachFreighter), TileCoord(16), TileHalfCoord(19),
-                          kAreaEntryLoad | kFacingUp);
-            h.set_prev_selection(h.user, 0x5Cu);
+            h.area_change(h.user, static_cast<i32>(kAreaSteelBeachFreighter), TileCoord(kFreighterReturnX),
+                          TileHalfCoord(kFreighterHalfY), kAreaEntryLoad | kFacingUp);
+            h.set_prev_selection(h.user, kPrevFreighter);
             h.set_entry_mode(h.user, kUiFadeOut);
-            h.cursor->sub_step = 26u;
+            h.cursor->sub_step = kSubFreighterFade;
         }
         break;
-    case 26u:
-        if (h.vars->bytes[0] == 0x18u) {
+    case kSubFreighterFade:
+        if (h.vars->bytes[0] == kVarFreighterCue18) {
             h.set_ui_mode(h.user, kUiFadeOut);
-            h.seq_fade_out(h.user, 0, 1, static_cast<i32>(kBgmCueLevel), 0x20);
-            h.cursor->sub_step = 27u;
+            h.seq_fade_out(h.user, 0, 1, static_cast<i32>(kBgmCueLevel), kFreighterFadeTicks);
+            h.cursor->sub_step = kSubFreighterMsgEnd;
         }
         break;
-    case 27u:
+    case kSubFreighterMsgEnd:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
-            WaitMessage(h, kMsgFreighterFade, 28u);
+            WaitMessage(h, kMsgFreighterFade, kSubFreighterEnd);
         }
         break;
     default:
@@ -173,7 +291,7 @@ void StepFreighterWaitActor(Host& h, const OuterSeaOps& ops) noexcept {
 }
 
 void StepFreighterArrival(Host& h, const OuterSeaOps& ops) noexcept {
-    if (h.cursor->sub_step >= 22u) {
+    if (h.cursor->sub_step >= kSubFreighterRemY) {
         StepFreighterLate(h, ops);
         return;
     }
@@ -187,27 +305,27 @@ void StepFreighterArrival(Host& h, const OuterSeaOps& ops) noexcept {
             ReturnToStart(h);
         }
         break;
-    case 10u:
-        if (h.vars->bytes[0] == 0x10u) {
+    case kSubFreighterCue10:
+        if (h.vars->bytes[0] == kVarFreighterCue10) {
             const u8 slot = h.find_free_spawned(h.user);
             if (ops.set_actor_slot) ops.set_actor_slot(h.user, slot);
-            h.cursor->sub_step = 11u;
+            h.cursor->sub_step = kSubFreighterWaitActor;
         }
         break;
-    case 11u:
+    case kSubFreighterWaitActor:
         StepFreighterWaitActor(h, ops);
         break;
-    case 20u:
+    case kSubFreighterWarp:
         h.vars->bytes[0] = 0u;
-        h.area_change(h.user, static_cast<i32>(kAreaSteelBeachFreighter), TileCoord(12), TileHalfCoord(19),
-                      kFacingRight);
+        h.area_change(h.user, static_cast<i32>(kAreaSteelBeachFreighter), TileCoord(kFreighterStartX),
+                      TileHalfCoord(kFreighterHalfY), kFacingRight);
         h.set_prev_selection(h.user, kSlotNone);
-        h.cursor->sub_step = 21u;
+        h.cursor->sub_step = kSubFreighterPalette;
         break;
-    case 21u:
+    case kSubFreighterPalette:
         if (h.window_busy(h.user) == 0u) {
-            if (ops.set_cell_palette) ops.set_cell_palette(h.user, 0x0C, 9);
-            WaitMessage(h, kMsgFreighterArrival, 22u);
+            if (ops.set_cell_palette) ops.set_cell_palette(h.user, kFreighterPaletteA, kFreighterPaletteB);
+            WaitMessage(h, kMsgFreighterArrival, kSubFreighterRemY);
         }
         break;
     default:
@@ -217,37 +335,37 @@ void StepFreighterArrival(Host& h, const OuterSeaOps& ops) noexcept {
 
 void StepRadioTuningOutcome(Host& h, const OuterSeaOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 5u:
-        h.play_se(h.user, AreaSe(10u));
-        h.play_se(h.user, AreaSe(9u));
-        h.bgm_play(h.user, h.bgm_id(h.user), static_cast<i32>(kBgmCueLevel), 0x20);
-        h.cursor->timer = 48u;
-        h.cursor->sub_step = 6u;
+    case kSubRadioFail:
+        h.play_se(h.user, AreaSe(kSeRadioLockB));
+        h.play_se(h.user, AreaSe(kSeRadioLockA));
+        h.bgm_play(h.user, h.bgm_id(h.user), static_cast<i32>(kBgmCueLevel), kRadioBgmShape);
+        h.cursor->timer = kRadioFailTicks;
+        h.cursor->sub_step = kSubRadioFailDone;
         break;
-    case 6u:
+    case kSubRadioFailDone:
         if (TimerExpired(*h.cursor)) {
             h.setup_party(h.user, 1);
             h.clear_script(h.user);
             ReturnToStart(h);
         }
         break;
-    case 10u:
-        h.play_se(h.user, AreaSe(10u));
-        h.play_se(h.user, AreaSe(9u));
-        h.cursor->timer = 30u;
-        h.cursor->sub_step = 11u;
+    case kSubRadioOk:
+        h.play_se(h.user, AreaSe(kSeRadioLockB));
+        h.play_se(h.user, AreaSe(kSeRadioLockA));
+        h.cursor->timer = kRadioOkTicks;
+        h.cursor->sub_step = kSubRadioOkPal;
         break;
-    case 11u:
+    case kSubRadioOkPal:
         if (TimerExpired(*h.cursor)) {
             h.setup_party(h.user, 2);
-            if (ops.set_cell_palette) ops.set_cell_palette(h.user, 0x0A, 8);
-            h.cursor->sub_step = 12u;
+            if (ops.set_cell_palette) ops.set_cell_palette(h.user, kRadioPaletteA, kRadioPaletteB);
+            h.cursor->sub_step = kSubRadioOkSpawn;
         }
         break;
-    case 12u:
+    case kSubRadioOkSpawn:
         if (h.vars->bytes[0] == 1u) {
             const u8 slot = h.find_free_spawned(h.user);
-            if (slot != kSlotNone && ops.spawn_typed_actor) ops.spawn_typed_actor(h.user, slot, 0x7Fu);
+            if (slot != kSlotNone && ops.spawn_typed_actor) ops.spawn_typed_actor(h.user, slot, kActorRadio);
             h.clear_script(h.user);
             ReturnToStart(h);
         }
@@ -266,19 +384,19 @@ void StepRadioInput(Host& h, const OuterSeaOps& ops) noexcept {
         dial.Step(-1);
     if (ops.set_radio_angle) ops.set_radio_angle(h.user, dial.angle);
     if (ops.pulse_voice_volume) ops.pulse_voice_volume(h.user, dial.angle);
-    if (ops.pad_pressed && (ops.pad_pressed(h.user) & kPadConfirm) != 0u) h.cursor->sub_step = 3u;
+    if (ops.pad_pressed && (ops.pad_pressed(h.user) & kPadConfirm) != 0u) h.cursor->sub_step = kSubRadioConfirm;
 }
 
 void StepRadioTuning(Host& h, const OuterSeaOps& ops) noexcept {
-    if (h.cursor->sub_step >= 5u) {
+    if (h.cursor->sub_step >= kSubRadioFail) {
         StepRadioTuningOutcome(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
     case 0u:
         h.bgm_fade_out(h.user, h.bgm_id(h.user), static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
-        h.play_se(h.user, AreaSe(8u));
-        h.play_se(h.user, AreaSe(7u));
+        h.play_se(h.user, AreaSe(kSeRadioTuneB));
+        h.play_se(h.user, AreaSe(kSeRadioTuneA));
         h.cursor->sub_step = 1u;
         break;
     case 1u:
@@ -288,7 +406,7 @@ void StepRadioTuning(Host& h, const OuterSeaOps& ops) noexcept {
     case 2u:
         StepRadioInput(h, ops);
         break;
-    case 3u: {
+    case kSubRadioConfirm: {
         const RadioTuningDial dial{ops.radio_angle ? ops.radio_angle(h.user) : 0u};
         h.cursor->sub_step = dial.ConfirmSubStep();
         break;
@@ -300,36 +418,36 @@ void StepRadioTuning(Host& h, const OuterSeaOps& ops) noexcept {
 
 void StepElderEarly(Host& h, const OuterSeaOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 6u:
-        if (ops.show_caption) ops.show_caption(h.user, 8u, 10u);
-        if (TimerExpired(*h.cursor)) h.cursor->sub_step = 7u;
+    case kSubElderCap1:
+        if (ops.show_caption) ops.show_caption(h.user, kCaptionElder1, kCaptionElder1Len);
+        if (TimerExpired(*h.cursor)) h.cursor->sub_step = kSubElderWait0E;
         break;
-    case 7u:
-        if (h.vars->bytes[0] == 0x0Eu) {
-            h.cursor->timer = 30u;
-            h.cursor->sub_step = 8u;
+    case kSubElderWait0E:
+        if (h.vars->bytes[0] == kVarElderCue0E) {
+            h.cursor->timer = kElderTicks30;
+            h.cursor->sub_step = kSubElderFadeOut;
         }
         break;
-    case 8u:
+    case kSubElderFadeOut:
         if (TimerExpired(*h.cursor)) {
-            h.cursor->timer = 150u;
+            h.cursor->timer = kElderTicks150;
             h.set_ui_mode(h.user, kUiFadeOut);
-            h.cursor->sub_step = 9u;
+            h.cursor->sub_step = kSubElderCap2;
         }
         break;
-    case 9u:
-        if (ops.show_caption) ops.show_caption(h.user, 9u, 5u);
+    case kSubElderCap2:
+        if (ops.show_caption) ops.show_caption(h.user, kCaptionElder2, kCaptionElder2Len);
         if (TimerExpired(*h.cursor)) {
-            if (ops.set_camera_angle) ops.set_camera_angle(h.user, -0x2AA, kAngle45);
+            if (ops.set_camera_angle) ops.set_camera_angle(h.user, kElderCamAngleX, kAngle45);
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
             h.set_ui_mode(h.user, kUiFadeIn);
             h.set_area_draw_flags(h.user, kAreaDrawAll);
-            h.cursor->sub_step = 10u;
+            h.cursor->sub_step = kSubElderIntroDone;
         } else if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
         }
         break;
-    case 10u:
+    case kSubElderIntroDone:
         if (h.vars->bytes[0] == 0u) {
             h.set_flag(h.user, kFlagElderIntro);
             ReturnToStart(h);
@@ -342,30 +460,31 @@ void StepElderEarly(Host& h, const OuterSeaOps& ops) noexcept {
 
 void StepElderOutro(Host& h, const OuterSeaOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 25u:
-        if (h.vars->bytes[0] == 0x34u) {
+    case kSubElderBattlePrep:
+        if (h.vars->bytes[0] == kVarElderCue34) {
             if (ops.init_map_renderer) ops.init_map_renderer(h.user);
-            h.battle_encounter(h.user, TileHalfCoord(81), TileHalfCoord(59), 0x25);
+            h.battle_encounter(h.user, TileHalfCoord(kElderEncounterHalfX), TileHalfCoord(kElderEncounterHalfY),
+                               kEncounterElder);
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
-            h.cursor->sub_step = 26u;
+            h.cursor->sub_step = kSubElderBattle;
         }
         break;
-    case 26u:
-        if (h.vars->bytes[0] == 0x37u) {
+    case kSubElderBattle:
+        if (h.vars->bytes[0] == kVarElderCue37) {
             h.battle_scripted(h.user, static_cast<i32>(kBattleElder));
-            h.cursor->sub_step = 27u;
+            h.cursor->sub_step = kSubElderAfterBattle;
         }
         break;
-    case 28u: {
+    case kSubElderSpawnEnd: {
         h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
-        h.setup_party(h.user, 7);
+        h.setup_party(h.user, kElderPresetEnd);
         const u8 slot = h.find_free_spawned(h.user);
         if (ops.set_actor_slot) ops.set_actor_slot(h.user, slot);
-        if (slot != kSlotNone && ops.spawn_typed_actor) ops.spawn_typed_actor(h.user, slot, 0x86u);
-        h.cursor->sub_step = 29u;
+        if (slot != kSlotNone && ops.spawn_typed_actor) ops.spawn_typed_actor(h.user, slot, kActorElderEnd);
+        h.cursor->sub_step = kSubElderFinish;
         break;
     }
-    case 29u:
+    case kSubElderFinish:
         if (h.vars->bytes[0] == 0u) {
             h.set_flag(h.user, kFlagElderWon);
             h.clear_script(h.user);
@@ -382,45 +501,45 @@ void AddCamOffsetZ(Host& h, const OuterSeaOps& ops, i32 delta) noexcept {
 }
 
 void StepElderLate(Host& h, const OuterSeaOps& ops) noexcept {
-    if (h.cursor->sub_step >= 25u) {
+    if (h.cursor->sub_step >= kSubElderBattlePrep) {
         StepElderOutro(h, ops);
         return;
     }
     switch (h.cursor->sub_step) {
-    case 20u:
-        if (h.vars->bytes[0] == 9u) {
-            h.seq_fade_out(h.user, 0, 0, static_cast<i32>(kBgmCueLevel), 0x10);
-            h.cursor->timer = 30u;
-            h.cursor->sub_step = 21u;
+    case kSubElderLateStart:
+        if (h.vars->bytes[0] == kVarElderCue9) {
+            h.seq_fade_out(h.user, 0, 0, static_cast<i32>(kBgmCueLevel), kElderSeqFadeTicks);
+            h.cursor->timer = kElderTicks30;
+            h.cursor->sub_step = kSubElderLatePush;
         }
         break;
-    case 21u:
-        AddCamOffsetZ(h, ops, 0x50);
+    case kSubElderLatePush:
+        AddCamOffsetZ(h, ops, kElderCamPushZ);
         if (TimerExpired(*h.cursor)) {
             h.seq_stop(h.user, 0, 0);
             const u8 slot = h.find_free_spawned(h.user);
-            if (slot != kSlotNone && ops.spawn_typed_actor) ops.spawn_typed_actor(h.user, slot, 0x87u);
-            h.cursor->timer = 30u;
-            h.cursor->sub_step = 22u;
+            if (slot != kSlotNone && ops.spawn_typed_actor) ops.spawn_typed_actor(h.user, slot, kActorElderMid);
+            h.cursor->timer = kElderTicks30;
+            h.cursor->sub_step = kSubElderLateWait;
         }
         break;
-    case 22u:
+    case kSubElderLateWait:
         if (h.cursor->timer == 0u) {
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
-            h.cursor->sub_step = 23u;
+            h.cursor->sub_step = kSubElderLateCue0B;
         }
         break;
-    case 23u:
-        if (h.vars->bytes[0] == 0x0Bu) {
-            h.cursor->timer = 30u;
-            h.cursor->sub_step = 24u;
+    case kSubElderLateCue0B:
+        if (h.vars->bytes[0] == kVarElderCue0B) {
+            h.cursor->timer = kElderTicks30;
+            h.cursor->sub_step = kSubElderLatePull;
         }
         break;
-    case 24u:
-        AddCamOffsetZ(h, ops, -0x50);
+    case kSubElderLatePull:
+        AddCamOffsetZ(h, ops, -kElderCamPushZ);
         if (TimerExpired(*h.cursor)) {
-            h.vars->bytes[0] = 0x32u;
-            h.cursor->sub_step = 25u;
+            h.vars->bytes[0] = kVarElderCue32;
+            h.cursor->sub_step = kSubElderBattlePrep;
         }
         break;
     default:
@@ -431,12 +550,12 @@ void StepElderLate(Host& h, const OuterSeaOps& ops) noexcept {
 void StepDragnierExit(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
-        h.setup_party(h.user, 0x0A);
+        h.setup_party(h.user, kDragnierExitPreset);
         h.set_flag(h.user, kFlagDragnierExitStart);
         h.cursor->sub_step = 1u;
         break;
     case 1u:
-        h.area_change(h.user, static_cast<i32>(kAreaKombinatWorldMap), 0x360000, 0x1D0000, kFacingRight);
+        h.area_change(h.user, static_cast<i32>(kAreaKombinatWorldMap), kKombinatMapX, kKombinatMapY, kFacingRight);
         h.set_flag(h.user, kFlagDragnierExitDone);
         FinishScriptAndReset(h, true);
         break;
@@ -460,19 +579,19 @@ bool RadioTuningDial::InTargetWindow() const noexcept {
 }
 
 u8 RadioTuningDial::ConfirmSubStep() const noexcept {
-    return InTargetWindow() ? 10u : 5u;
+    return InTargetWindow() ? kSubRadioOk : kSubRadioFail;
 }
 
 i32 SelectDragnierDoorParty(u64 flags, u8 leader_char_id) noexcept {
-    if (HasFlag(flags, 0x1Bu)) return -1;
-    if (!HasFlag(flags, 0x18u)) return leader_char_id == 2u ? 1 : -1;
-    if (!HasFlag(flags, 0x19u)) {
-        if (leader_char_id == kCharNinaAdult) return 4;
-        if (leader_char_id == 5u) return 3;
+    if (HasFlag(flags, kDoorFlagComplete)) return -1;
+    if (!HasFlag(flags, kDoorFlagStage1)) return leader_char_id == 2u ? 1 : -1;
+    if (!HasFlag(flags, kDoorFlagStage2)) {
+        if (leader_char_id == kCharNinaAdult) return kDoorPresetGarr;
+        if (leader_char_id == kDoorLeadMomo) return kDoorPresetMomo;
         return 2;
     }
-    if (!HasFlag(flags, 0x1Au)) return leader_char_id != kCharRyuAdult ? 5 : -1;
-    return leader_char_id == kCharRyuAdult ? 8 : -1;
+    if (!HasFlag(flags, kDoorFlagStage3)) return leader_char_id != kCharRyuAdult ? kDoorPresetOther : -1;
+    return leader_char_id == kCharRyuAdult ? kDoorPresetRyu : -1;
 }
 
 void StepOuterSeaChapter(Host& host, const OuterSeaOps& ops) noexcept {
@@ -496,7 +615,7 @@ void StepOuterSeaChapter(Host& host, const OuterSeaOps& ops) noexcept {
         dragnier_surface::StepDragnierSurface(host, ops.dragnier);
         break;
     case OuterSeaStep::ElderFight:
-        if (host.cursor->sub_step < 20u)
+        if (host.cursor->sub_step < kSubElderLateStart)
             StepElderEarly(host, ops);
         else
             StepElderLate(host, ops);

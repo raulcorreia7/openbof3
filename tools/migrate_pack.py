@@ -104,6 +104,64 @@ def _find_section_bounds(lines: list[str]) -> tuple[int, int, bool]:
     return 0, end, False
 
 
+def _strip_root_format_version(
+    lines: list[str], start: int, end: int
+) -> tuple[list[str], int, int]:
+    first_header = next(
+        (i for i, line in enumerate(lines) if TABLE_HEADER_RE.match(line)),
+        len(lines),
+    )
+    new_lines: list[str] = []
+    removed = 0
+    for i, line in enumerate(lines):
+        if i < first_header and re.match(r"^\s*format_version\s*=", line):
+            removed += 1
+            continue
+        new_lines.append(line)
+    return new_lines, start - removed, end - removed
+
+
+def _apply_section_updates(
+    lines: list[str],
+    start: int,
+    end: int,
+    updates: dict[str, int | str | list[str]],
+    newline: str,
+) -> None:
+    key_pattern = {key: re.compile(rf"^\s*{re.escape(key)}\s*=") for key in updates}
+    seen_keys: set[str] = set()
+    for i in range(start, end):
+        for key, pattern in key_pattern.items():
+            if pattern.match(lines[i]):
+                lines[i] = f"{key} = {_format_toml_value(updates[key])}{newline}"
+                seen_keys.add(key)
+                break
+    insert_lines = [
+        f"{key} = {_format_toml_value(val)}{newline}"
+        for key, val in updates.items()
+        if key not in seen_keys
+    ]
+    if insert_lines:
+        insert_at = end
+        # Keep trailing blank lines after the section intact.
+        while insert_at > start and lines[insert_at - 1].strip() == "":
+            insert_at -= 1
+        lines[insert_at:insert_at] = insert_lines
+
+
+def _verify_pack_toml_roundtrip(
+    result: str, content_digest: str, capabilities: list[str] | None
+) -> None:
+    roundtrip = tomllib.loads(result)
+    section = roundtrip.get("pack", roundtrip)
+    if section.get("format_version") != PACK_FORMAT_VERSION:
+        raise ValueError("failed to update format_version in pack.toml")
+    if section.get("content_digest") != content_digest:
+        raise ValueError("failed to update content_digest in pack.toml")
+    if capabilities is not None and section.get("capabilities") != capabilities:
+        raise ValueError("failed to update capabilities in pack.toml")
+
+
 def update_pack_toml(
     text: str,
     *,
@@ -130,51 +188,11 @@ def update_pack_toml(
 
     # Remove any conflicting root-level format_version when [pack] holds it.
     if has_pack_table:
-        first_header = next(
-            (i for i, line in enumerate(lines) if TABLE_HEADER_RE.match(line)),
-            len(lines),
-        )
-        new_lines: list[str] = []
-        removed = 0
-        for i, line in enumerate(lines):
-            if i < first_header and re.match(r"^\s*format_version\s*=", line):
-                removed += 1
-                continue
-            new_lines.append(line)
-        lines = new_lines
-        start -= removed
-        end -= removed
+        lines, start, end = _strip_root_format_version(lines, start, end)
 
-    key_pattern = {key: re.compile(rf"^\s*{re.escape(key)}\s*=") for key in updates}
-    seen_keys: set[str] = set()
-    for i in range(start, end):
-        for key, pattern in key_pattern.items():
-            if pattern.match(lines[i]):
-                lines[i] = f"{key} = {_format_toml_value(updates[key])}{newline}"
-                seen_keys.add(key)
-                break
-
-    insert_lines = [
-        f"{key} = {_format_toml_value(val)}{newline}"
-        for key, val in updates.items()
-        if key not in seen_keys
-    ]
-    if insert_lines:
-        insert_at = end
-        # Keep trailing blank lines after the section intact.
-        while insert_at > start and lines[insert_at - 1].strip() == "":
-            insert_at -= 1
-        lines[insert_at:insert_at] = insert_lines
-
+    _apply_section_updates(lines, start, end, updates, newline)
     result = "".join(lines)
-    roundtrip = tomllib.loads(result)
-    section = roundtrip.get("pack", roundtrip)
-    if section.get("format_version") != PACK_FORMAT_VERSION:
-        raise ValueError("failed to update format_version in pack.toml")
-    if section.get("content_digest") != content_digest:
-        raise ValueError("failed to update content_digest in pack.toml")
-    if capabilities is not None and section.get("capabilities") != capabilities:
-        raise ValueError("failed to update capabilities in pack.toml")
+    _verify_pack_toml_roundtrip(result, content_digest, capabilities)
     return result
 
 
@@ -263,22 +281,11 @@ def _backup_and_replace(path: Path, new_data: bytes) -> None:
     _atomic_write(path, new_data)
 
 
-def validate_pack(pack_dir: Path) -> list[str]:
-    """Validate a Pack v2 directory and return a list of errors (empty if valid)."""
+def _validate_manifest_fields(section: dict[str, Any]) -> list[str]:
     errors: list[str] = []
-    manifest_path = pack_dir / "pack.toml"
-    if not manifest_path.is_file():
-        return [f"missing pack.toml in {pack_dir}"]
-    try:
-        root = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        return [f"invalid pack.toml: {exc}"]
-
-    section = root["pack"] if isinstance(root.get("pack"), dict) else root
     version = section.get("format_version")
     if not _is_exact_int(version) or version != PACK_FORMAT_VERSION:
         errors.append(f"pack.toml format_version must be integer {PACK_FORMAT_VERSION}")
-
     for required in ("id", "version"):
         val = section.get(required)
         if not isinstance(val, str) or not val:
@@ -289,7 +296,6 @@ def validate_pack(pack_dir: Path) -> list[str]:
         errors.append("pack.toml missing 'sdk_api_version' or 'requires_sdk'")
     if not isinstance(section.get("kind") or section.get("type"), str):
         errors.append("pack.toml missing 'kind' or 'type'")
-
     if "capabilities" in section:
         caps = section["capabilities"]
         if not isinstance(caps, list) or not all(isinstance(c, str) for c in caps):
@@ -299,41 +305,62 @@ def validate_pack(pack_dir: Path) -> list[str]:
                 _validate_capabilities(caps)
             except ValueError as exc:
                 errors.append(str(exc))
+    return errors
 
+
+def _validate_content_digest(pack_dir: Path, section: dict[str, Any]) -> list[str]:
     digest = section.get("content_digest")
     if (
         not isinstance(digest, str)
         or not digest.startswith(DIGEST_PREFIX)
         or not SHA256_HEX_RE.match(digest[len(DIGEST_PREFIX) :])
     ):
-        errors.append(
+        return [
             "pack.toml 'content_digest' must be 'sha256:' followed by 64 lowercase hex chars"
-        )
-    else:
-        expected = compute_content_digest(pack_dir)
-        if digest != expected:
-            errors.append(
-                f"content_digest mismatch: manifest has {digest}, computed {expected}"
-            )
+        ]
+    expected = compute_content_digest(pack_dir)
+    if digest != expected:
+        return [f"content_digest mismatch: manifest has {digest}, computed {expected}"]
+    return []
 
+
+def _validate_cook_manifest_file(pack_dir: Path) -> list[str]:
     cook_path = pack_dir / "cook_manifest.json"
-    if cook_path.is_file():
-        try:
-            cook = json.loads(cook_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
-            errors.append(f"invalid cook_manifest.json: {exc}")
-        else:
-            if not isinstance(cook, dict):
-                errors.append("cook_manifest.json root must be a JSON object")
-            else:
-                cook_ver = cook.get("format_version")
-                if not _is_exact_int(cook_ver) or cook_ver != PACK_FORMAT_VERSION:
-                    errors.append(
-                        f"cook_manifest.json format_version must be integer {PACK_FORMAT_VERSION}"
-                    )
-                if "entries" in cook:
-                    errors.extend(_validate_cook_entries(cook["entries"]))
+    if not cook_path.is_file():
+        return []
+    try:
+        cook = json.loads(cook_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        return [f"invalid cook_manifest.json: {exc}"]
+    if not isinstance(cook, dict):
+        return ["cook_manifest.json root must be a JSON object"]
+    errors: list[str] = []
+    cook_ver = cook.get("format_version")
+    if not _is_exact_int(cook_ver) or cook_ver != PACK_FORMAT_VERSION:
+        errors.append(
+            f"cook_manifest.json format_version must be integer {PACK_FORMAT_VERSION}"
+        )
+    if "entries" in cook:
+        errors.extend(_validate_cook_entries(cook["entries"]))
     return errors
+
+
+def validate_pack(pack_dir: Path) -> list[str]:
+    """Validate a Pack v2 directory and return a list of errors (empty if valid)."""
+    manifest_path = pack_dir / "pack.toml"
+    if not manifest_path.is_file():
+        return [f"missing pack.toml in {pack_dir}"]
+    try:
+        root = tomllib.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        return [f"invalid pack.toml: {exc}"]
+
+    section = root["pack"] if isinstance(root.get("pack"), dict) else root
+    return (
+        _validate_manifest_fields(section)
+        + _validate_content_digest(pack_dir, section)
+        + _validate_cook_manifest_file(pack_dir)
+    )
 
 
 def _parse_args(argv: list[str] | None) -> argparse.Namespace:
@@ -363,6 +390,57 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _compute_migration_outputs(
+    pack_dir: Path, manifest_path: Path, raw_capabilities: str | None
+) -> tuple[str, str, str, Path, tuple[bytes, bool] | None]:
+    capabilities: list[str] | None = None
+    if raw_capabilities is not None:
+        raw_caps = [item for item in raw_capabilities.split(",") if item != ""]
+        capabilities = _validate_capabilities(raw_caps)
+
+    cook_path = pack_dir / "cook_manifest.json"
+    cook_result = _prepare_cook_manifest(cook_path)
+    overrides: dict[str, bytes] = {}
+    if cook_result is not None and cook_result[1]:
+        overrides["cook_manifest.json"] = cook_result[0]
+
+    content_digest = compute_content_digest(pack_dir, overrides=overrides)
+    orig_toml = manifest_path.read_text(encoding="utf-8")
+    new_toml = update_pack_toml(
+        orig_toml,
+        content_digest=content_digest,
+        capabilities=capabilities,
+    )
+    return content_digest, orig_toml, new_toml, cook_path, cook_result
+
+
+def _apply_migration(
+    args: argparse.Namespace,
+    pack_dir: Path,
+    manifest_path: Path,
+    content_digest: str,
+    orig_toml: str,
+    new_toml: str,
+    cook_path: Path,
+    cook_result: tuple[bytes, bool] | None,
+) -> int:
+    toml_changed = new_toml != orig_toml
+    cook_changed = cook_result is not None and cook_result[1]
+    if args.dry_run:
+        print(f"dry-run: pack_dir={pack_dir}")
+        print(f"dry-run: content_digest={content_digest}")
+        print(f"dry-run: pack.toml would_change={toml_changed}")
+        if cook_result is not None:
+            print(f"dry-run: cook_manifest.json would_change={cook_changed}")
+        return 0
+    if cook_changed and cook_result is not None:
+        _backup_and_replace(cook_path, cook_result[0])
+    if toml_changed:
+        _backup_and_replace(manifest_path, new_toml.encode("utf-8"))
+    print(f"migrated: pack_dir={pack_dir} content_digest={content_digest}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
     pack_dir = args.pack_dir.resolve()
@@ -385,23 +463,8 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     try:
-        capabilities: list[str] | None = None
-        if args.capabilities is not None:
-            raw_caps = [item for item in args.capabilities.split(",") if item != ""]
-            capabilities = _validate_capabilities(raw_caps)
-
-        cook_path = pack_dir / "cook_manifest.json"
-        cook_result = _prepare_cook_manifest(cook_path)
-        overrides: dict[str, bytes] = {}
-        if cook_result is not None and cook_result[1]:
-            overrides["cook_manifest.json"] = cook_result[0]
-
-        content_digest = compute_content_digest(pack_dir, overrides=overrides)
-        orig_toml = manifest_path.read_text(encoding="utf-8")
-        new_toml = update_pack_toml(
-            orig_toml,
-            content_digest=content_digest,
-            capabilities=capabilities,
+        content_digest, orig_toml, new_toml, cook_path, cook_result = (
+            _compute_migration_outputs(pack_dir, manifest_path, args.capabilities)
         )
     except (
         OSError,
@@ -414,24 +477,16 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    toml_changed = new_toml != orig_toml
-    cook_changed = cook_result is not None and cook_result[1]
-
-    if args.dry_run:
-        print(f"dry-run: pack_dir={pack_dir}")
-        print(f"dry-run: content_digest={content_digest}")
-        print(f"dry-run: pack.toml would_change={toml_changed}")
-        if cook_result is not None:
-            print(f"dry-run: cook_manifest.json would_change={cook_changed}")
-        return 0
-
-    if cook_changed and cook_result is not None:
-        _backup_and_replace(cook_path, cook_result[0])
-    if toml_changed:
-        _backup_and_replace(manifest_path, new_toml.encode("utf-8"))
-
-    print(f"migrated: pack_dir={pack_dir} content_digest={content_digest}")
-    return 0
+    return _apply_migration(
+        args,
+        pack_dir,
+        manifest_path,
+        content_digest,
+        orig_toml,
+        new_toml,
+        cook_path,
+        cook_result,
+    )
 
 
 if __name__ == "__main__":

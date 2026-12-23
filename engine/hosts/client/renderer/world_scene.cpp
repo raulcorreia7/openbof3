@@ -164,7 +164,8 @@ struct ClipVertex {
 }
 
 void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, const ClipVertex& vc,
-                      const CameraBasis& cam, Vec2 uv_scale, TextureHandle tex, const sim::SceneMesh& mesh) {
+                      const CameraBasis& cam, Vec2 uv_scale, TextureHandle tex, TextureHandle brightmap,
+                      const sim::SceneMesh& mesh) {
     Vec3 pa{};
     Vec3 pb{};
     Vec3 pc{};
@@ -172,7 +173,7 @@ void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, 
         !ProjectCameraSpacePoint(cam, vc.cam_pos, pc)) {
         return;
     }
-    scene.begin(mesh.layer, tex, mesh.blend, mesh.depth_test, mesh.depth_write, mesh.flash);
+    scene.begin(mesh.layer, tex, mesh.blend, mesh.depth_test, mesh.depth_write, mesh.flash, false, brightmap);
     scene.vertices.push_back({pa, va.uv * uv_scale, va.color});
     scene.vertices.push_back({pb, vb.uv * uv_scale, vb.color});
     scene.vertices.push_back({pc, vc.uv * uv_scale, vc.color});
@@ -180,7 +181,8 @@ void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, 
 }
 
 void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVertex& b, const sim::SceneVertex& c,
-                  const CameraBasis& cam, Vec2 tex_size, TextureHandle tex, const sim::SceneMesh& mesh) {
+                  const CameraBasis& cam, Vec2 tex_size, TextureHandle tex, TextureHandle brightmap,
+                  const sim::SceneMesh& mesh) {
     const std::array<ClipVertex, kTriVertCount> tri{{
         {WorldToCameraSpace(cam, a.position), a.uv, TintBlend(a.color, mesh.blend)},
         {WorldToCameraSpace(cam, b.position), b.uv, TintBlend(b.color, mesh.blend)},
@@ -196,13 +198,13 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
     const bool all_in_front =
         tri[0].cam_pos.z >= cam.near_plane && tri[1].cam_pos.z >= cam.near_plane && tri[2].cam_pos.z >= cam.near_plane;
     if (all_in_front) {
-        EmitProjectedTri(scene, tri[0], tri[1], tri[2], cam, uv_scale, tex, mesh);
+        EmitProjectedTri(scene, tri[0], tri[1], tri[2], cam, uv_scale, tex, brightmap, mesh);
         return;
     }
     std::array<ClipVertex, kMaxNearClipVerts> clipped{};
     const usize count = ClipTriangleNearPlane(tri, cam.near_plane, clipped);
     for (usize i = 1u; i + 1u < count; ++i) {
-        EmitProjectedTri(scene, clipped[0], clipped[i], clipped[i + 1u], cam, uv_scale, tex, mesh);
+        EmitProjectedTri(scene, clipped[0], clipped[i], clipped[i + 1u], cam, uv_scale, tex, brightmap, mesh);
     }
 }
 
@@ -215,6 +217,7 @@ struct ProjectedSprite {
     Vec2 uv_max{};
     Vec4 color{};
     TextureHandle tex{};
+    TextureHandle brightmap{};
     f32 sort_depth = 0.0f;
     u32 layer = 2u;
     sim::BlendMode blend = sim::BlendMode::Alpha;
@@ -235,6 +238,7 @@ struct ProjectedSprite {
     out.uv_max = {u1, sprite.uv_max.y * uv_scale.y};
     out.color = TintBlend(sprite.color, sprite.blend);
     out.tex = tex;
+    out.brightmap = LookupWorldTexture(textures, sprite.brightmap_id, nullptr);
     out.layer = sprite.layer;
     out.blend = sprite.blend;
     out.depth_test = sprite.depth_test;
@@ -272,6 +276,58 @@ struct ProjectedSprite {
     return true;
 }
 
+void AppendWorldMeshes(Scene& scene, Span<const sim::SceneMesh> meshes, const CameraBasis& cam,
+                       const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
+    for (const auto& mesh : meshes) {
+        UVec2 tex_size{1u, 1u};
+        const TextureHandle tex = LookupWorldTexture(world_textures, mesh.texture_id, &tex_size);
+        const TextureHandle brightmap = LookupWorldTexture(world_textures, mesh.brightmap_id, nullptr);
+        const Vec2 ts{static_cast<f32>(tex_size.x), static_cast<f32>(tex_size.y)};
+        if (!mesh.indices.empty()) {
+            for (usize i = 0; i + 2 < mesh.indices.size(); i += kTriVertCount) {
+                const u32 i0 = mesh.indices[i];
+                const u32 i1 = mesh.indices[i + 1];
+                const u32 i2 = mesh.indices[i + 2];
+                if (i0 < mesh.vertices.size() && i1 < mesh.vertices.size() && i2 < mesh.vertices.size()) {
+                    EmitTriangle(scene, mesh.vertices[i0], mesh.vertices[i1], mesh.vertices[i2], cam, ts, tex,
+                                 brightmap, mesh);
+                }
+            }
+        } else {
+            for (usize i = 0; i + 2 < mesh.vertices.size(); i += kTriVertCount) {
+                EmitTriangle(scene, mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2], cam, ts, tex,
+                             brightmap, mesh);
+            }
+        }
+    }
+}
+
+void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, const CameraBasis& cam, bool has_cam,
+                        const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
+    std::vector<ProjectedSprite> projected;
+    projected.reserve(sprites.size());
+    for (const auto& sprite : sprites) {
+        ProjectedSprite item{};
+        if (ProjectSprite(sprite, cam, has_cam, world_textures, item)) {
+            projected.push_back(item);
+        }
+    }
+    std::ranges::stable_sort(projected, [](const ProjectedSprite& a, const ProjectedSprite& b) {
+        if (a.layer != b.layer) return a.layer < b.layer;
+        return a.sort_depth > b.sort_depth;
+    });
+    for (const auto& sp : projected) {
+        scene.begin(sp.layer, sp.tex, sp.blend, sp.depth_test, sp.depth_write, sp.flash, false, sp.brightmap);
+        scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
+        scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color});
+        scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
+        scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
+        scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
+        scene.vertices.push_back({sp.bl, {sp.uv_min.x, sp.uv_max.y}, sp.color});
+        scene.batches.back().count += kQuadIndexCount;
+    }
+}
+
 } // namespace
 
 bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,
@@ -299,51 +355,10 @@ void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec
     const CameraBasis cam = has_cam ? BuildCameraBasis(frame.camera, viewport) : CameraBasis{};
 
     if (has_cam && !frame.world_meshes.empty()) {
-        for (const auto& mesh : frame.world_meshes) {
-            UVec2 tex_size{1u, 1u};
-            const TextureHandle tex = LookupWorldTexture(world_textures, mesh.texture_id, &tex_size);
-            const Vec2 ts{static_cast<f32>(tex_size.x), static_cast<f32>(tex_size.y)};
-            if (!mesh.indices.empty()) {
-                for (usize i = 0; i + 2 < mesh.indices.size(); i += kTriVertCount) {
-                    const u32 i0 = mesh.indices[i];
-                    const u32 i1 = mesh.indices[i + 1];
-                    const u32 i2 = mesh.indices[i + 2];
-                    if (i0 < mesh.vertices.size() && i1 < mesh.vertices.size() && i2 < mesh.vertices.size()) {
-                        EmitTriangle(scene, mesh.vertices[i0], mesh.vertices[i1], mesh.vertices[i2], cam, ts, tex,
-                                     mesh);
-                    }
-                }
-            } else {
-                for (usize i = 0; i + 2 < mesh.vertices.size(); i += kTriVertCount) {
-                    EmitTriangle(scene, mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2], cam, ts, tex,
-                                 mesh);
-                }
-            }
-        }
+        AppendWorldMeshes(scene, frame.world_meshes, cam, world_textures);
     }
-
-    if (frame.world_sprites.empty()) return;
-    std::vector<ProjectedSprite> projected;
-    projected.reserve(frame.world_sprites.size());
-    for (const auto& sprite : frame.world_sprites) {
-        ProjectedSprite item{};
-        if (ProjectSprite(sprite, cam, has_cam, world_textures, item)) {
-            projected.push_back(item);
-        }
-    }
-    std::ranges::stable_sort(projected, [](const ProjectedSprite& a, const ProjectedSprite& b) {
-        if (a.layer != b.layer) return a.layer < b.layer;
-        return a.sort_depth > b.sort_depth;
-    });
-    for (const auto& sp : projected) {
-        scene.begin(sp.layer, sp.tex, sp.blend, sp.depth_test, sp.depth_write, sp.flash);
-        scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
-        scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color});
-        scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
-        scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
-        scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
-        scene.vertices.push_back({sp.bl, {sp.uv_min.x, sp.uv_max.y}, sp.color});
-        scene.batches.back().count += kQuadIndexCount;
+    if (!frame.world_sprites.empty()) {
+        AppendWorldSprites(scene, frame.world_sprites, cam, has_cam, world_textures);
     }
 }
 

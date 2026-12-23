@@ -29,16 +29,17 @@ void EnterFieldArea(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& s
 bool SaveCurrentSlot(GameContext& ctx, Game::ScreenState& scr, const entt::registry& reg, u32 slot = kDefaultSaveSlot);
 bool LoadCurrentSlot(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, u32 slot = kDefaultSaveSlot);
 
-void LoadVfsModPacks(const openbof::HostServiceTable* services, Game::ScreenState& scr);
+void LoadVfsModPacks(const openbof::HostServiceTable* services, GameContext& ctx, Game::ScreenState& scr);
+void RefreshCookedVfsServices(GameContext& ctx, const openbof::HostServiceTable* services) noexcept;
 
 [[nodiscard]] Opt<GameMode> StepOpeningModes(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr,
                                              u32 repeated, u32 pressed);
 [[nodiscard]] Opt<GameMode> StepFieldMode(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt,
                                           u32 pressed);
-[[nodiscard]] Opt<GameMode> StepDialogueMode(GameContext& ctx, Game::ScreenState& scr, f64 dt, u32 repeated,
-                                             u32 pressed);
-[[nodiscard]] Opt<GameMode> StepBattleMode(sim::SimWorld& world, Game::ScreenState& scr, f64 dt, u32 repeated,
-                                           u32 pressed);
+[[nodiscard]] Opt<GameMode> StepDialogueMode(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt,
+                                             u32 repeated, u32 pressed);
+[[nodiscard]] Opt<GameMode> StepBattleMode(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt,
+                                           u32 repeated, u32 pressed);
 [[nodiscard]] Opt<GameMode> StepMenuAndServiceModes(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr,
                                                     f64 dt, u32 repeated, u32 pressed);
 [[nodiscard]] Opt<GameMode> StepMinigameModes(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt,

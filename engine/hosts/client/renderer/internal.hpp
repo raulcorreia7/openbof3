@@ -41,6 +41,8 @@ inline constexpr usize kMaxQuadVertexCapacity = kMaxBufferBytes / (core::kQuadVe
 inline constexpr usize kMaxQuadIndexCapacity = kMaxBufferBytes / (core::kQuadTriangleIndexCount * sizeof(u32));
 inline constexpr usize kMaxIndexedQuadCapacity = std::min(kMaxQuadVertexCapacity, kMaxQuadIndexCapacity);
 
+inline constexpr u32 kUiOverlayMinLayer = 10u;
+
 struct CompiledSceneShaders {
     std::vector<byte> vertex;
     std::vector<byte> frag_normal;
@@ -48,6 +50,14 @@ struct CompiledSceneShaders {
     std::vector<byte> frag_flash;
     std::vector<byte> frag_flash_cutout;
     std::vector<byte> frag_present;
+    std::vector<byte> frag_hd_normal;
+    std::vector<byte> frag_hd_cutout;
+    std::vector<byte> frag_hd_flash;
+    std::vector<byte> frag_hd_flash_cutout;
+    std::vector<byte> fullscreen_vert;
+    std::vector<byte> frag_bloom_extract;
+    std::vector<byte> frag_bloom_blur;
+    std::vector<byte> frag_hd2d_composite;
 };
 
 [[nodiscard]] constexpr usize PipelineIndex(BlendState blend, bool depth_test, bool depth_write,
@@ -87,6 +97,11 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
 PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
                               BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash,
                               bool present_nearest = false);
+PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                                BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash);
+PipelineHandle CreateFullscreenPostPipeline(Device& device, Span<const byte> vertex_spirv,
+                                            Span<const byte> fragment_spirv, TextureFormat format, u32 num_samplers,
+                                            u32 num_fragment_uniforms, cstr debug_name);
 
 struct Texture {
     TextureHandle handle{};
@@ -134,6 +149,7 @@ private:
 struct Batch {
     u32 layer;
     TextureHandle image;
+    TextureHandle brightmap{};
     usize start;
     usize count;
     bool use_static_vb = false;
@@ -169,7 +185,8 @@ struct Scene {
         return vertices.empty() && static_vertices.empty() && quad_vertices.empty();
     }
     void begin(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha,
-               bool depth_test = false, bool depth_write = false, bool solid_flash = false, bool indexed_quads = false);
+               bool depth_test = false, bool depth_write = false, bool solid_flash = false, bool indexed_quads = false,
+               TextureHandle brightmap = {});
     void BeginQuads(u32 layer, TextureHandle image = {}, sim::BlendMode blend = sim::BlendMode::Alpha);
     void Rect(Vec2 pos, Vec2 size, Vec4 color, Vec2 texel = {0.5f, 0.5f}, Vec2 extent = {});
     bool Label(GlyphAtlas& atlas, const sim::RenderLabel& label, Vec2 viewport, Caption& cached);

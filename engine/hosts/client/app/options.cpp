@@ -163,6 +163,16 @@ void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool
 bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
     if (arg == "--profile") {
         opts.profile = value;
+    } else if (arg == "--pack") {
+        opts.packs.push_back(RequireNonEmpty(value, arg));
+    } else if (arg == "--cook-pack") {
+        opts.cook_pack = RequireNonEmpty(value, arg);
+    } else if (arg == "--ui-backend") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "overlay" && val != "rml") {
+            throw std::invalid_argument("expected --ui-backend overlay or rml");
+        }
+        opts.ui_backend = val;
     } else if (arg == "--mod") {
         opts.mods.push_back(RequireNonEmpty(value, arg));
     } else if (arg == "--shader-dir") {
@@ -248,11 +258,25 @@ bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opt
     return false;
 }
 
+void ValidatePackOptions(const Options& opts) {
+    if (opts.game.empty()) {
+        throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
+    }
+    if (!opts.movie.empty() && opts.movie == "disc") {
+        throw std::invalid_argument("--pack without --disc cannot use --movie disc");
+    }
+}
+
 void FinalizeOptions(Options& opts, StrView argv0) {
     if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
-    if (opts.standalone) {
+    if (!opts.cook_pack.empty()) {
+        if (opts.disc.empty()) throw std::invalid_argument("--cook-pack requires --disc PATH");
+        if (opts.adapter.empty()) throw std::invalid_argument("--cook-pack requires --adapter FILE");
+    } else if (opts.standalone) {
         ValidateStandaloneOptions(opts);
+    } else if (!opts.packs.empty() && opts.disc.empty()) {
+        ValidatePackOptions(opts);
     } else {
         ValidateDiscOptions(opts);
     }

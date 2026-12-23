@@ -127,9 +127,11 @@ public:
     [[nodiscard]] CageEscape& CageState() noexcept { return m_cage; }
 
 private:
-    void SetStoryFlag(GameContext& ctx, u32 bank, u32 bit) const;
+    static void SetStoryFlag(GameContext& ctx, u32 bank, u32 bit);
     [[nodiscard]] bool TestBranch(const SceneNode& node, const GameContext& ctx) const noexcept;
-    [[nodiscard]] StrView ResolveMessage(const GameContext& ctx, u32 area_index, usize message_index) const noexcept;
+    [[nodiscard]] static StrView ResolveMessage(const GameContext& ctx, u32 area_index, usize message_index) noexcept;
+    void EnterActionNode(const SceneNode& node, sim::SimWorld& world, GameContext& ctx, OrbitCamera* camera);
+    void EnterWorldNode(const SceneNode& node, sim::SimWorld& world, GameContext& ctx, OrbitCamera* camera);
     void EnterNode(const SceneNode& node, sim::SimWorld& world, GameContext& ctx, OrbitCamera* camera);
     void AdvanceTo(u32 next_id, sim::SimWorld& world, GameContext& ctx, OrbitCamera* camera);
     void FillReport(SceneStepReport& report, bool entered) const noexcept;

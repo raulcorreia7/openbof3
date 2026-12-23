@@ -10,6 +10,22 @@ constexpr u8 kPedestalOrientations = 4u;
 constexpr u32 kMsgHideSeekComplete = 47u;
 constexpr u32 kMsgHoneyMeet = 18u;
 constexpr u32 kMsgBoumoreGate = 17u;
+constexpr u32 kSceneWyndiaLower = 4u;
+constexpr u32 kSceneWyndiaCastle = 6u;
+constexpr u32 kBattleCatacombsZombie = 0x1Fu;
+constexpr u32 kBattleCatacombsPain = 0x68u;
+constexpr f32 kCatacombsEntryX = 16.0f;
+constexpr f32 kCatacombsEntryY = 24.0f;
+constexpr f32 kTeleporterEntryX = 8.0f;
+constexpr f32 kTeleporterEntryY = 8.0f;
+constexpr f32 kWyndiaMapX = 40.0f;
+constexpr f32 kWyndiaMapY = 53.0f;
+constexpr f32 kCastleBasementX = 35.0f;
+constexpr f32 kCastleBasementY = 45.0f;
+constexpr f32 kCastleEntryX = 41.0f;
+constexpr f32 kCastleEntryY = 39.0f;
+constexpr f32 kMomoTowerOutsideX = 30.0f;
+constexpr f32 kMomoTowerOutsideY = 36.0f;
 
 u8 ZeroCameraMoving(void*) {
     return 0u;
@@ -19,10 +35,10 @@ u32 RunActiveWyndiaScript(ChapterState& state, DomainBridge& bridge, ChapterBeat
     auto host = bridge.Bind(state, beat);
     const domain::scenario::wyndia_castle::CastleOps castle_ops{ZeroCameraMoving};
     switch (state.scene) {
-    case 4u:
+    case kSceneWyndiaLower:
         domain::scenario::wyndia_lower::StepWyndiaLower(host);
         break;
-    case 6u:
+    case kSceneWyndiaCastle:
         domain::scenario::wyndia_castle::StepWyndiaCastle(host, castle_ops);
         break;
     default:
@@ -41,26 +57,51 @@ void RecordKidFound(ChapterState& state, u32 flag_bit, ChapterBeat& beat) {
     }
 }
 
-void TriggerCatacombsBeat(ChapterState& state, CatacombsPuzzle& puzzle, WyndiaTrigger trigger, ChapterBeat& beat) {
+bool TryTriggerCatacombsBeat(ChapterState& state, CatacombsPuzzle& puzzle, WyndiaTrigger trigger, ChapterBeat& beat) {
     switch (trigger) {
     case WyndiaTrigger::CatacombsEnter:
-        state.ChangeArea(AreaId::WyndianCatacombs, 16.0f, 24.0f, domain::scenario::kAreaEntryLoad, &beat);
-        break;
+        state.ChangeArea(AreaId::WyndianCatacombs, kCatacombsEntryX, kCatacombsEntryY, domain::scenario::kAreaEntryLoad,
+                         &beat);
+        return true;
     case WyndiaTrigger::CatacombsPedestalAlign:
         if (puzzle.SolveIfAligned()) {
             state.SetFlag(kWyndiaFlagCatacombsCleared, &beat);
-            state.ChangeArea(AreaId::WyndiaBasementTeleporter, 8.0f, 8.0f, domain::scenario::kAreaEntryLoad, &beat);
+            state.ChangeArea(AreaId::WyndiaBasementTeleporter, kTeleporterEntryX, kTeleporterEntryY,
+                             domain::scenario::kAreaEntryLoad, &beat);
         }
-        break;
+        return true;
     case WyndiaTrigger::CatacombsZombieFight:
         // Retail catacombs encounters Zombie / Pain guardians on pedestal missteps.
-        beat.Emit({.kind = ChapterActionKind::StartBattle, .id = 0x1Fu, .aux = 0u, .label = "catacombs_zombie"});
-        break;
+        beat.Emit({.kind = ChapterActionKind::StartBattle,
+                   .id = kBattleCatacombsZombie,
+                   .aux = 0u,
+                   .label = "catacombs_zombie"});
+        return true;
     case WyndiaTrigger::CatacombsPainFight:
-        beat.Emit({.kind = ChapterActionKind::StartBattle, .id = 0x68u, .aux = 0u, .label = "catacombs_pain"});
-        break;
+        beat.Emit(
+            {.kind = ChapterActionKind::StartBattle, .id = kBattleCatacombsPain, .aux = 0u, .label = "catacombs_pain"});
+        return true;
     default:
-        break;
+        return false;
+    }
+}
+
+bool TryTriggerHideAndSeek(ChapterState& state, WyndiaTrigger trigger, ChapterBeat& beat) {
+    switch (trigger) {
+    case WyndiaTrigger::FindKidFirst:
+        RecordKidFound(state, kWyndiaFlagKidFirst, beat);
+        return true;
+    case WyndiaTrigger::FindKidSecond:
+        RecordKidFound(state, kWyndiaFlagKidSecond, beat);
+        return true;
+    case WyndiaTrigger::FindKidThird:
+        RecordKidFound(state, kWyndiaFlagKidThird, beat);
+        return true;
+    case WyndiaTrigger::FindKidFourth:
+        RecordKidFound(state, kWyndiaFlagKidFourth, beat);
+        return true;
+    default:
+        return false;
     }
 }
 
@@ -108,57 +149,46 @@ ChapterBeat TriggerWyndia(ChapterState& state, CatacombsPuzzle& puzzle, WyndiaTr
     state.chapter = ChapterId::Wyndia;
     ChapterBeat beat{.chapter = ChapterId::Wyndia, .scene = state.scene, .sub_step = state.sub_step};
 
+    if (TryTriggerHideAndSeek(state, trigger, beat) || TryTriggerCatacombsBeat(state, puzzle, trigger, beat)) {
+        beat.handled = true;
+        return beat;
+    }
+
     switch (trigger) {
     case WyndiaTrigger::MyrnegAwakening:
         state.UnlockGene(GeneId::Flame, &beat);
         state.SetFlag(kWyndiaFlagEscapeWorld, &beat);
-        state.ChangeArea(AreaId::WyndiaWorldMap, 40.0f, 53.0f, domain::scenario::kAreaEntryLoad, &beat);
+        state.ChangeArea(AreaId::WyndiaWorldMap, kWyndiaMapX, kWyndiaMapY, domain::scenario::kAreaEntryLoad, &beat);
         break;
     case WyndiaTrigger::CastleDungeonEscape:
         state.SetFlag(kWyndiaFlagPrisonDoor, &beat);
         state.SetFlag(kWyndiaFlagDungeonEscape, &beat);
         state.SetFlag(kWyndiaFlagEscapeCastle, &beat);
         state.SetFlag(kWyndiaFlagCastleCleared, &beat);
-        state.ChangeArea(AreaId::WyndiaCastleBasement, 35.0f, 45.0f, domain::scenario::kFacingDown, &beat);
-        state.ChangeArea(AreaId::WyndiaCastle, 41.0f, 39.0f, domain::scenario::kFacingDown, &beat);
+        state.ChangeArea(AreaId::WyndiaCastleBasement, kCastleBasementX, kCastleBasementY,
+                         domain::scenario::kFacingDown, &beat);
+        state.ChangeArea(AreaId::WyndiaCastle, kCastleEntryX, kCastleEntryY, domain::scenario::kFacingDown, &beat);
         break;
     case WyndiaTrigger::NinaJoins:
         state.JoinMember(PartyMember::NinaYoung, &beat);
-        break;
-    case WyndiaTrigger::FindKidFirst:
-        RecordKidFound(state, kWyndiaFlagKidFirst, beat);
-        break;
-    case WyndiaTrigger::FindKidSecond:
-        RecordKidFound(state, kWyndiaFlagKidSecond, beat);
-        break;
-    case WyndiaTrigger::FindKidThird:
-        RecordKidFound(state, kWyndiaFlagKidThird, beat);
-        break;
-    case WyndiaTrigger::FindKidFourth:
-        RecordKidFound(state, kWyndiaFlagKidFourth, beat);
-        break;
-    case WyndiaTrigger::CatacombsEnter:
-    case WyndiaTrigger::CatacombsPedestalAlign:
-    case WyndiaTrigger::CatacombsZombieFight:
-    case WyndiaTrigger::CatacombsPainFight:
-        TriggerCatacombsBeat(state, puzzle, trigger, beat);
         break;
     case WyndiaTrigger::MeetHoneyMomo:
         state.SetFlag(kWyndiaFlagEygnockEntered, &beat);
         state.StartDialogue(kMsgHoneyMeet, "honey_momo_meet", &beat);
         break;
     case WyndiaTrigger::BalioSunderRescue:
-        state.StartBattle(EncounterId::BalioSunderRescue, "balio_sunder_rescue", &beat);
+        ChapterState::StartBattle(EncounterId::BalioSunderRescue, "balio_sunder_rescue", &beat);
         state.SetFlag(kWyndiaFlagBoumoreFirst, &beat);
         break;
     case WyndiaTrigger::BoumoreCross:
         state.SetFlag(kWyndiaFlagBoumoreGate, &beat);
         state.SetFlag(kWyndiaFlagBoumoreSecond, &beat);
         state.StartDialogue(kMsgBoumoreGate, "boumore_cross", &beat);
-        state.ChangeArea(AreaId::MomoTowerOutside, 30.0f, 36.0f, domain::scenario::kFacingRight, &beat);
+        state.ChangeArea(AreaId::MomoTowerOutside, kMomoTowerOutsideX, kMomoTowerOutsideY,
+                         domain::scenario::kFacingRight, &beat);
         beat.chapter_complete = true;
         break;
-    case WyndiaTrigger::None:
+    default:
         return beat;
     }
 

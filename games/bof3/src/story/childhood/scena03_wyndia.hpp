@@ -6,7 +6,7 @@
 
 namespace bof3::story::childhood {
 
-enum class WyndiaTrigger : u32 {
+enum class WyndiaTrigger : u8 {
     None = 0u,
     MyrnegAwakening,
     CastleDungeonEscape,
@@ -41,10 +41,11 @@ inline constexpr u32 kWyndiaFlagBoumoreGate = 0x1Cu;
 inline constexpr u32 kWyndiaFlagBoumoreSecond = 0x1Eu;
 inline constexpr u32 kWyndiaHideSeekMask = 0x0Fu << 0x10u;
 inline constexpr usize kCatacombsPedestalCount = 4u;
+inline constexpr std::array<u8, kCatacombsPedestalCount> kCatacombsTargetOrientations{1u, 2u, 3u, 0u};
 
 struct CatacombsPuzzle {
     std::array<u8, kCatacombsPedestalCount> orientations{};
-    std::array<u8, kCatacombsPedestalCount> target{1u, 2u, 3u, 0u};
+    std::array<u8, kCatacombsPedestalCount> target = kCatacombsTargetOrientations;
     bool solved = false;
 
     void Rotate(usize index) noexcept;

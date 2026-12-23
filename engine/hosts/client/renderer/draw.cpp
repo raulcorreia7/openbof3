@@ -34,6 +34,52 @@ namespace {
     return max_quads;
 }
 
+[[nodiscard]] bool BuildSceneCaptions(Scene& scene, GlyphAtlas& atlas, Span<const sim::RenderLabel> labels,
+                                      UVec2 size) {
+    scene.captions.resize(labels.size());
+    for (usize i = 0; i < labels.size(); ++i) {
+        if (!scene.Label(atlas, labels[i], size, scene.captions[i])) return false;
+    }
+    return true;
+}
+
+void SortSceneBatches(Scene& scene) {
+    std::ranges::sort(scene.batches, {}, [](const Batch& batch) {
+        return std::tuple{batch.layer, !batch.depth_write, !batch.use_static_vb, batch.order};
+    });
+}
+
+[[nodiscard]] bool NeedsStaticUpload(const Scene& scene) noexcept {
+    return !scene.static_vertices.empty() && scene.static_vb_dirty;
+}
+
+struct SceneHdUniforms {
+    Vec4 ambient_hd;
+    Vec4 sun_emissive;
+    Vec4 weather_fog;
+};
+
+struct BloomExtractUniforms {
+    Vec4 threshold_texel;
+};
+
+struct BloomBlurUniforms {
+    Vec4 step_scatter;
+};
+
+struct Hd2dCompositeUniforms {
+    Vec4 tonemap;
+    Vec4 bloom_vignette;
+    Vec4 fade_flash;
+};
+
+[[nodiscard]] f32 ResolveTonemapOp(u8 env_tonemap, Hd2dTonemapMode post_mode) noexcept {
+    if (env_tonemap != 0u) return static_cast<f32>(env_tonemap);
+    if (post_mode == Hd2dTonemapMode::Agx) return 2.0f;
+    if (post_mode == Hd2dTonemapMode::Aces) return 3.0f;
+    return 1.0f;
+}
+
 } // namespace
 
 bool Renderer::Impl::EnsureDepth(UVec2 extent) {
@@ -42,6 +88,35 @@ bool Renderer::Impl::EnsureDepth(UVec2 extent) {
     depth_size = extent;
     depth = device.CreateTexture({extent.x, extent.y, 1u, TextureFormat::D32Float, "scene_depth", false, false});
     return device.Valid(depth);
+}
+
+bool Renderer::Impl::EnsureBlackTexture() {
+    if (black_tex) return true;
+    black_tex = device.CreateTexture({1u, 1u, 1u, TextureFormat::RGBA8Unorm, "black_tex", false, true});
+    if (!device.Valid(black_tex)) return false;
+    const std::array<byte, 4> zeros{};
+    return device.UploadTextureRgba8(black_tex, ByteSpan{zeros});
+}
+
+bool Renderer::Impl::EnsureHdrTargets(UVec2 extent, bool need_bloom) {
+    if (!EnsureBlackTexture()) return false;
+    if (!hdr_color || hdr_size != extent) {
+        if (hdr_color) device.DestroyTexture(hdr_color);
+        hdr_size = extent;
+        hdr_color = device.CreateTexture({extent.x, extent.y, 1u, TextureFormat::RGBA16Float, "hdr_color", true, true});
+        if (!device.Valid(hdr_color)) return false;
+    }
+    if (!need_bloom) return true;
+    const UVec2 half{std::max(1u, extent.x / 2u), std::max(1u, extent.y / 2u)};
+    if (!bloom_a || !bloom_b || bloom_size != half) {
+        if (bloom_a) device.DestroyTexture(bloom_a);
+        if (bloom_b) device.DestroyTexture(bloom_b);
+        bloom_size = half;
+        bloom_a = device.CreateTexture({half.x, half.y, 1u, TextureFormat::RGBA16Float, "bloom_a", true, true});
+        bloom_b = device.CreateTexture({half.x, half.y, 1u, TextureFormat::RGBA16Float, "bloom_b", true, true});
+        if (!device.Valid(bloom_a) || !device.Valid(bloom_b)) return false;
+    }
+    return true;
 }
 
 bool Renderer::Impl::SyncImages(Span<const sim::RenderImage> frame_images) {
@@ -103,17 +178,12 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
         !scene.Geometry(frame, images))
         return false;
     AppendWorldGeometry(scene, frame, size, world_textures);
-    scene.captions.resize(frame.labels.size());
-    for (usize i = 0; i < frame.labels.size(); ++i) {
-        if (!scene.Label(atlas, frame.labels[i], size, scene.captions[i])) return false;
-    }
+    if (!BuildSceneCaptions(scene, atlas, frame.labels, size)) return false;
     // A movie decoder can begin with a clear-only frame before the first picture.
     if (scene.empty()) return true;
     if (!atlas.Upload(device)) return false;
-    std::ranges::sort(scene.batches, {}, [](const Batch& batch) {
-        return std::tuple{batch.layer, !batch.depth_write, !batch.use_static_vb, batch.order};
-    });
-    if (!scene.static_vertices.empty() && scene.static_vb_dirty) {
+    SortSceneBatches(scene);
+    if (NeedsStaticUpload(scene)) {
         if (!UploadVertexBuffer(static_buffer, static_capacity, scene.static_vertices, "scene_static")) {
             return false;
         }
@@ -138,9 +208,10 @@ bool Renderer::Impl::Prepare(const sim::RenderFrameOutput& frame, UVec2 size) {
     return ok && flushed;
 }
 
-PipelineHandle Renderer::Impl::PipelineFor(sim::BlendMode blend, bool depth_test, bool depth_write,
-                                           bool solid_flash) const noexcept {
-    return pipelines[PipelineIndex(ToRhiBlend(blend), depth_test, depth_write, solid_flash)];
+PipelineHandle Renderer::Impl::PipelineFor(sim::BlendMode blend, bool depth_test, bool depth_write, bool solid_flash,
+                                           bool hdr) const noexcept {
+    const auto idx = PipelineIndex(ToRhiBlend(blend), depth_test, depth_write, solid_flash);
+    return hdr ? hd_pipelines[idx] : pipelines[idx];
 }
 
 bool Renderer::Impl::IssueBatchDraw(CommandListHandle cmd, const Batch& batch, bool& index_buffer_bound) {
@@ -162,10 +233,11 @@ bool Renderer::Impl::IssueBatchDraw(CommandListHandle cmd, const Batch& batch, b
 }
 
 bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, UVec2 extent, const Viewport& full_viewport,
-                               PipelineHandle& bound_pipeline, bool& custom_viewport, bool& index_buffer_bound) {
+                               PipelineHandle& bound_pipeline, bool& custom_viewport, bool& index_buffer_bound,
+                               bool hdr) {
     const PipelineHandle desired =
         batch.present_image ? present_pipeline
-                            : PipelineFor(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash);
+                            : PipelineFor(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash, hdr);
     if (desired != bound_pipeline) {
         device.CmdBindPipeline(cmd, desired);
         bound_pipeline = desired;
@@ -179,24 +251,123 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, UVec2 
     }
     const auto texture = batch.image ? batch.image : atlas.texture.handle;
     const auto sampler = (batch.image && !batch.present_image) ? nearest : linear;
-    if (!device.CmdBindFragmentSampler(cmd, texture, sampler)) return false;
+    if (!device.CmdBindFragmentSampler(cmd, texture, sampler, 0u)) return false;
+    if (hdr) {
+        const auto bm = batch.brightmap ? batch.brightmap : black_tex;
+        if (!device.CmdBindFragmentSampler(cmd, bm, nearest, 1u)) return false;
+    }
     return IssueBatchDraw(cmd, batch, index_buffer_bound);
 }
 
-bool Renderer::Impl::Render(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear) {
-    if (!EnsureDepth(extent)) return false;
-    const std::array targets{target};
-    device.CmdBeginPass(cmd, {"scene", targets, depth, true, clear, true, 1.0f});
+bool Renderer::Impl::RenderBatchRange(CommandListHandle cmd, UVec2 extent, bool hdr, bool only_world, bool only_ui) {
     PipelineHandle bound_pipeline{};
     bool custom_viewport = false;
     bool index_buffer_bound = false;
     const Viewport full_viewport{0.0f, 0.0f, static_cast<f32>(extent.x), static_cast<f32>(extent.y), 0.0f, 1.0f};
-    bool bound = true;
     for (const auto& batch : scene.batches) {
         if (batch.count == 0u) continue;
-        bound = DrawBatch(cmd, batch, extent, full_viewport, bound_pipeline, custom_viewport, index_buffer_bound);
-        if (!bound) break;
+        if (only_world && batch.layer >= kUiOverlayMinLayer) continue;
+        if (only_ui && batch.layer < kUiOverlayMinLayer) continue;
+        if (!DrawBatch(cmd, batch, extent, full_viewport, bound_pipeline, custom_viewport, index_buffer_bound, hdr)) {
+            return false;
+        }
     }
+    return true;
+}
+
+bool Renderer::Impl::RenderBloomPasses(CommandListHandle cmd) {
+    constexpr f32 kBloomKnee = 0.5f;
+    constexpr u32 kFullScreenVerts = 3u;
+    const BloomExtractUniforms ext_u{Vec4{std::exp2(post_config.bloom.threshold_ev), kBloomKnee,
+                                          1.0f / static_cast<f32>(bloom_size.x),
+                                          1.0f / static_cast<f32>(bloom_size.y)}};
+    const std::array ext_targets{bloom_a};
+    device.CmdBeginPass(cmd, {"hd2d_bloom_extract", ext_targets, {}, false, {}, false, 1.0f});
+    device.CmdBindPipeline(cmd, bloom_extract_pso);
+    bool ok = device.CmdBindFragmentSampler(cmd, hdr_color, linear, 0u) &&
+              device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&ext_u, 1u}));
+    if (ok) device.CmdDraw(cmd, kFullScreenVerts);
+    device.CmdEndPass(cmd);
+    if (!ok) return false;
+
+    const BloomBlurUniforms blur_h{Vec4{1.0f / static_cast<f32>(bloom_size.x), 0.0f, post_config.bloom.scatter, 0.0f}};
+    const std::array bh_targets{bloom_b};
+    device.CmdBeginPass(cmd, {"hd2d_bloom_blur_h", bh_targets, {}, false, {}, false, 1.0f});
+    device.CmdBindPipeline(cmd, bloom_blur_pso);
+    ok = device.CmdBindFragmentSampler(cmd, bloom_a, linear, 0u) &&
+         device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&blur_h, 1u}));
+    if (ok) device.CmdDraw(cmd, kFullScreenVerts);
+    device.CmdEndPass(cmd);
+    if (!ok) return false;
+
+    const BloomBlurUniforms blur_v{Vec4{0.0f, 1.0f / static_cast<f32>(bloom_size.y), post_config.bloom.scatter, 0.0f}};
+    const std::array bv_targets{bloom_a};
+    device.CmdBeginPass(cmd, {"hd2d_bloom_blur_v", bv_targets, {}, false, {}, false, 1.0f});
+    device.CmdBindPipeline(cmd, bloom_blur_pso);
+    ok = device.CmdBindFragmentSampler(cmd, bloom_b, linear, 0u) &&
+         device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&blur_v, 1u}));
+    if (ok) device.CmdDraw(cmd, kFullScreenVerts);
+    device.CmdEndPass(cmd);
+    return ok;
+}
+
+bool Renderer::Impl::RenderCompositePass(CommandListHandle cmd, TextureHandle target, bool use_bloom) {
+    constexpr u32 kFullScreenVerts = 3u;
+    const Hd2dCompositeUniforms comp_u{
+        Vec4{std::exp2(post_config.tonemap.exposure_ev), post_config.tonemap.contrast, post_config.tonemap.saturation,
+             ResolveTonemapOp(active_env.tonemap, post_config.tonemap.mode)},
+        Vec4{use_bloom ? post_config.bloom.intensity : 0.0f,
+             post_config.vignette.enabled ? post_config.vignette.intensity : 0.0f, post_config.vignette.roundness,
+             post_config.vignette.smoothness},
+        Vec4{0.0f, 0.0f, 0.0f, 0.0f},
+    };
+    const std::array out_targets{target};
+    device.CmdBeginPass(cmd, {"hd2d_composite", out_targets, {}, false, {}, false, 1.0f});
+    device.CmdBindPipeline(cmd, composite_pso);
+    const bool ok = device.CmdBindFragmentSampler(cmd, hdr_color, linear, 0u) &&
+                    device.CmdBindFragmentSampler(cmd, use_bloom ? bloom_a : black_tex, linear, 1u) &&
+                    device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&comp_u, 1u}));
+    if (ok) device.CmdDraw(cmd, kFullScreenVerts);
+    device.CmdEndPass(cmd);
+    return ok;
+}
+
+bool Renderer::Impl::RenderHdPost(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear) {
+    constexpr f32 kDefaultEmissiveGain = 2.5f;
+    const bool use_bloom = post_config.bloom.enabled && device.Valid(bloom_extract_pso) && device.Valid(bloom_blur_pso);
+    if (!EnsureHdrTargets(extent, use_bloom)) return false;
+
+    const SceneHdUniforms scene_u{
+        Vec4{active_env.ambient_color.x, active_env.ambient_color.y, active_env.ambient_color.z,
+             active_env.hd_lighting ? 1.0f : 0.0f},
+        Vec4{active_env.sun_color.x * active_env.sun_color.w, active_env.sun_color.y * active_env.sun_color.w,
+             active_env.sun_color.z * active_env.sun_color.w, kDefaultEmissiveGain},
+        Vec4{0.0f, 0.0f, 0.0f, 0.0f},
+    };
+    const std::array hdr_targets{hdr_color};
+    device.CmdBeginPass(cmd, {"scene_hdr", hdr_targets, depth, true, clear, true, 1.0f});
+    bool ok = device.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&scene_u, 1u})) &&
+              RenderBatchRange(cmd, extent, true, true, false);
+    device.CmdEndPass(cmd);
+    if (!ok || (use_bloom && !RenderBloomPasses(cmd))) return false;
+    if (!RenderCompositePass(cmd, target, use_bloom)) return false;
+
+    const std::array out_targets{target};
+    device.CmdBeginPass(cmd, {"ui_overlay", out_targets, depth, false, clear, false, 1.0f});
+    ok = RenderBatchRange(cmd, extent, false, false, true);
+    device.CmdEndPass(cmd);
+    const auto stats = device.Submit(cmd);
+    return ok && stats.pass_count > 0u;
+}
+
+bool Renderer::Impl::Render(CommandListHandle cmd, TextureHandle target, UVec2 extent, Vec4 clear) {
+    if (!EnsureDepth(extent)) return false;
+    if (hd_post_active && !scene.empty()) {
+        return RenderHdPost(cmd, target, extent, clear);
+    }
+    const std::array targets{target};
+    device.CmdBeginPass(cmd, {"scene", targets, depth, true, clear, true, 1.0f});
+    const bool bound = RenderBatchRange(cmd, extent, false, false, false);
     device.CmdEndPass(cmd);
     const auto stats = device.Submit(cmd);
     return bound && stats.pass_count > 0u && (scene.empty() || stats.draw_calls > 0u);

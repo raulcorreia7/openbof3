@@ -34,10 +34,13 @@ enum class CampStationKind : u8 {
     ExitDoor,
 };
 
+inline constexpr f32 kDefaultStationRadius = 1.1f;
+inline constexpr Vec3 kDefaultCampLeaderPos{0.0f, 0.0f, 2.2f};
+
 struct CampStation {
     CampStationKind kind = CampStationKind::Companion;
     Vec3 position{0.0f};
-    f32 radius = 1.1f;
+    f32 radius = kDefaultStationRadius;
     entt::entity companion = entt::null;
     u32 slot_index = 0u;
 };
@@ -94,7 +97,7 @@ private:
     u32 m_source_area = 0u;
     u32 m_camp_day = 0u;
     f32 m_fire_phase = 0.0f;
-    Vec3 m_leader_pos{0.0f, 0.0f, 2.2f};
+    Vec3 m_leader_pos = kDefaultCampLeaderPos;
     std::vector<CampStation> m_stations{};
     Str m_dialogue{};
     u64 m_camera_epoch = 1u;

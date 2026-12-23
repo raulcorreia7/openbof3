@@ -4,7 +4,7 @@
 
 namespace bof3::story::childhood {
 
-enum class ManorTrigger : u32 {
+enum class ManorTrigger : u8 {
     None = 0u,
     ApproachGate,
     WallClimb,

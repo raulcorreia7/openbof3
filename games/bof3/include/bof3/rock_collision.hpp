@@ -122,45 +122,39 @@ struct RockCollision {
         return elevation < dist;
     }
 
+    [[nodiscard]] static bool HalfCellBlocked(const PointQuery& query, i32 probe_x, i32 probe_y) noexcept {
+        return query.height_probe(query.context, probe_x, probe_y, query.direction) != 0 &&
+               query.actor_z < query.height_sample(query.context, probe_x, probe_y);
+    }
+
+    [[nodiscard]] static bool AxisStepBlocked(void* context, const PointQuery& query, const RockCollision& rules,
+                                              bool horizontal) noexcept {
+        const i32 xh = query.x >> kFixedShift;
+        const i32 yh = query.y >> kFixedShift;
+        const i32 coord = horizontal ? query.x : query.y;
+        const i32 velocity = horizontal ? query.velocity_x : query.velocity_y;
+        if ((static_cast<u32>(coord) & kFractionMask) == 0u || !query.height_probe || !query.height_sample) {
+            return false;
+        }
+        const i32 probe_x = horizontal ? HalfCoord(xh) : query.x;
+        const i32 probe_y = horizontal ? query.y : HalfCoord(yh);
+        if (HalfCellBlocked(query, probe_x, probe_y)) return true;
+        if (velocity <= 0) return false;
+        const i32 next_x = horizontal ? Narrow16(xh + 1) : xh;
+        const i32 next_y = horizontal ? yh : Narrow16(yh + 1);
+        const CellQuery next{next_x,         next_y, query.actor_z, query.context, query.grid, query.height_sample,
+                             query.cell_code};
+        return rules.cell_blocked(context, next);
+    }
+
     // Own cell, leading half cell and the next cell along the rock velocity.
     [[nodiscard]] static bool PointBlockedDefault(void* context, const PointQuery& query,
                                                   const RockCollision& rules) noexcept {
         if (!rules.cell_blocked) return false;
-        const i32 x = query.x;
-        const i32 y = query.y;
-        const i32 xh = x >> kFixedShift;
-        const i32 yh = y >> kFixedShift;
-
-        const auto cell = [&](i32 cell_x, i32 cell_y) noexcept {
-            return CellQuery{cell_x,         cell_y, query.actor_z, query.context, query.grid, query.height_sample,
-                             query.cell_code};
-        };
-        if (rules.cell_blocked(context, cell(xh, yh))) return true;
-
-        i32 next_x;
-        i32 next_y;
-        if (query.velocity_x != 0) {
-            if ((static_cast<u32>(x) & kFractionMask) == 0u) return false;
-            if (!query.height_probe || !query.height_sample) return false;
-            const i32 probe = HalfCoord(xh);
-            if (query.height_probe(query.context, probe, y, query.direction) != 0) {
-                if (query.actor_z < query.height_sample(query.context, probe, y)) return true;
-            }
-            if (query.velocity_x <= 0) return false;
-            next_x = Narrow16(xh + 1);
-            next_y = yh;
-        } else {
-            if ((static_cast<u32>(y) & kFractionMask) == 0u) return false;
-            if (!query.height_probe || !query.height_sample) return false;
-            const i32 probe = HalfCoord(yh);
-            if (query.height_probe(query.context, x, probe, query.direction) != 0) {
-                if (query.actor_z < query.height_sample(query.context, x, probe)) return true;
-            }
-            if (query.velocity_y <= 0) return false;
-            next_x = xh;
-            next_y = Narrow16(yh + 1);
-        }
-        return rules.cell_blocked(context, cell(next_x, next_y));
+        const CellQuery own{query.x >> kFixedShift, query.y >> kFixedShift, query.actor_z, query.context, query.grid,
+                            query.height_sample,    query.cell_code};
+        if (rules.cell_blocked(context, own)) return true;
+        return AxisStepBlocked(context, query, rules, query.velocity_x != 0);
     }
 
     // Two facing steps ahead, with the step offsets supplied by the world.

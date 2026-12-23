@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace bof3::story::late_adult {
 namespace {
@@ -15,11 +16,50 @@ constexpr i32 kOasisAngleBias = 0x633;
 constexpr u32 kDesertHpDrainAmount = 12u;
 constexpr u8 kDesertNinaFatigue = 9u;
 constexpr u32 kDesertNinaHp = 1u;
-constexpr f64 kPi = 3.14159265358979323846;
+constexpr u32 kMsgDesertDaybreak = 5u;
+constexpr u32 kMsgDesertNightfall = 6u;
+constexpr u8 kThirstNightBonus = 20u;
+constexpr u32 kThirstRandSpan = 8u;
+constexpr u8 kThirstBaseSteps = 7u;
+constexpr u8 kDrainsPerFatigue = 4u;
+constexpr i32 kStarScreenNum = 5;
+constexpr i32 kStarScreenDen = 16;
+constexpr i32 kEveningStarDiv = 85;
+constexpr i32 kFakeStarRefY = 0x1400;
+constexpr i32 kFakeStarQuadDiv = 98304;
+constexpr i32 kFakeStarBaseY = 8;
+constexpr i32 kFakeStarEastCell = 0x0F;
+constexpr i32 kFakeStarEastRefX = 0xF00;
+constexpr i32 kFakeStarEastDiv = 25;
+constexpr i32 kFakeStarScreenDiv = 17;
+constexpr i32 kGlowMaxDistX = 0x900;
+constexpr i32 kGlowMaxDistY = 0x400;
+constexpr i32 kGlowDistBase = 0xD00;
+constexpr i32 kGlowDiv = 43;
+constexpr i32 kGlowBiasY = 0x14;
+constexpr i32 kGlowMinY = 0x28;
+constexpr i32 kGlowMinX = 0xB00;
+constexpr i32 kGlowMaxX = 0x1E00;
+constexpr i32 kGlowMinRefY = 0xF00;
+constexpr i32 kGlowMaxRefY = 0x1800;
+constexpr i32 kOasisStartCoordX = 0x1800;
+constexpr i32 kOasisStartCoordY = 0xC00;
+constexpr i32 kManmoSpawnTileX = 41;
+constexpr i32 kManmoSpawnTileY = 22;
+constexpr i32 kOasisReturnHalfX = 28;
+constexpr i32 kOasisReturnHalfY = 20;
+constexpr i32 kCampReturnHalfX = 26;
+constexpr i32 kCampReturnTileY = 28;
+constexpr i32 kCampClearTileX = 73;
+constexpr i32 kCampClearTileY = 13;
+constexpr u32 kFlagManmoCleared = 4u;
+constexpr u32 kFlagManmoPostA = 5u;
+constexpr u32 kFlagManmoPostB = 6u;
+constexpr u32 kFlagHorisMet = 8u;
 
 i32 ToCircleAngle(i32 dy, i32 dx) noexcept {
     const f64 radians = std::atan2(static_cast<f64>(dy), static_cast<f64>(dx));
-    return static_cast<i32>(radians * (static_cast<f64>(kDesertCircleUnits) * 0.5 / kPi));
+    return static_cast<i32>(radians * (static_cast<f64>(kDesertCircleUnits) * 0.5 / std::numbers::pi));
 }
 
 void AdvanceDesertClock(DesertState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
@@ -29,7 +69,7 @@ void AdvanceDesertClock(DesertState& state, LateAdultContext& ctx, const Chapter
             state.water_reserve = static_cast<u16>(state.water_reserve + kDesertPhaseWaterBonus);
         }
         state.is_night = false;
-        ctx.EmitMessage(cb, 5u);
+        ctx.EmitMessage(cb, kMsgDesertDaybreak);
     } else if (state.clock >= kDesertDayLength) {
         if (state.water_reserve > 0u) {
             state.water_reserve = static_cast<u16>(state.water_reserve + kDesertPhaseWaterBonus);
@@ -37,7 +77,7 @@ void AdvanceDesertClock(DesertState& state, LateAdultContext& ctx, const Chapter
         state.clock = 0u;
         state.is_night = true;
         ++state.days_elapsed;
-        ctx.EmitMessage(cb, 6u);
+        ctx.EmitMessage(cb, kMsgDesertNightfall);
     }
 }
 
@@ -52,14 +92,14 @@ void ApplyWaterOrThirst(DesertState& state, LateAdultContext& ctx, const Chapter
         }
         return;
     }
-    const u8 night_bonus = state.is_night ? 20u : 0u;
-    const u8 threshold = static_cast<u8>(ctx.NextRandomMod(8u) + night_bonus + 7u);
+    const u8 night_bonus = state.is_night ? kThirstNightBonus : 0u;
+    const u8 threshold = static_cast<u8>(ctx.NextRandomMod(kThirstRandSpan) + night_bonus + kThirstBaseSteps);
     if (state.thirst_steps < threshold) {
         ++state.thirst_steps;
         return;
     }
     state.thirst_steps = 0u;
-    if (state.drain_counter >= 4u) {
+    if (state.drain_counter >= kDrainsPerFatigue) {
         state.drain_counter = 0u;
         ++state.fatigue_events;
         if (cb.add_party_fatigue != nullptr) cb.add_party_fatigue(cb.user, 1u);
@@ -91,41 +131,42 @@ StarField DesertChapter::ComputeStarBearings(i32 cell_x, i32 cell_y, i32 camera_
     StarField stars{};
     stars.north = {
         .kind = StarKind::NorthStar,
-        .screen_x = ((camera_angle_z + kNorthStarOffset) & kDesertCircleMask) * 5 / 16,
+        .screen_x = ((camera_angle_z + kNorthStarOffset) & kDesertCircleMask) * kStarScreenNum / kStarScreenDen,
         .screen_y = kNorthStarY,
         .visible = true,
     };
 
-    const i32 evening_y = fy / 85 - 1;
+    const i32 evening_y = fy / kEveningStarDiv - 1;
     stars.evening = {
         .kind = StarKind::EveningStar,
-        .screen_x = ((camera_angle_z + kEveningStarOffset) & kDesertCircleMask) * 5 / 16,
+        .screen_x = ((camera_angle_z + kEveningStarOffset) & kDesertCircleMask) * kStarScreenNum / kStarScreenDen,
         .screen_y = evening_y,
         .visible = evening_y >= 0 && evening_y < kSkyHorizonY,
     };
 
-    const i32 fake_dy = std::abs(0x1400 - fy);
-    i32 fake_y = (fake_dy * fake_dy) / 98304 + 8;
-    if (cell_x >= 0x0F) {
-        fake_y += (fx - 0xF00) / 25;
+    const i32 fake_dy = std::abs(kFakeStarRefY - fy);
+    i32 fake_y = (fake_dy * fake_dy) / kFakeStarQuadDiv + kFakeStarBaseY;
+    if (cell_x >= kFakeStarEastCell) {
+        fake_y += (fx - kFakeStarEastRefX) / kFakeStarEastDiv;
     }
     stars.fake = {
         .kind = StarKind::FakeStar,
-        .screen_x = ((camera_angle_z + kFakeStarOffset) * 5 / 16) + (fy - kOasisBeaconX) / 17,
+        .screen_x = ((camera_angle_z + kFakeStarOffset) * kStarScreenNum / kStarScreenDen) +
+                    (fy - kOasisBeaconX) / kFakeStarScreenDiv,
         .screen_y = fake_y,
         .visible = fake_y >= 0 && fake_y < kSkyHorizonY,
     };
 
-    const i32 dist_x = std::min(std::abs(fx - kOasisBeaconX), 0x900);
-    const i32 dist_y = std::min(std::abs(fy - kOasisBeaconY), 0x400);
-    const i32 glow_y = std::max((0xD00 - (dist_x + dist_y)) / 43 + 0x14, 0x28);
-    const i32 clamped_x = std::clamp(fx, 0xB00, 0x1E00);
-    const i32 clamped_y = std::clamp(fy, 0xF00, 0x1800);
+    const i32 dist_x = std::min(std::abs(fx - kOasisBeaconX), kGlowMaxDistX);
+    const i32 dist_y = std::min(std::abs(fy - kOasisBeaconY), kGlowMaxDistY);
+    const i32 glow_y = std::max((kGlowDistBase - (dist_x + dist_y)) / kGlowDiv + kGlowBiasY, kGlowMinY);
+    const i32 clamped_x = std::clamp(fx, kGlowMinX, kGlowMaxX);
+    const i32 clamped_y = std::clamp(fy, kGlowMinRefY, kGlowMaxRefY);
     const i32 bearing =
         camera_angle_z + ToCircleAngle(clamped_y - kOasisBeaconY, clamped_x - kOasisBeaconX) + kOasisAngleBias;
     stars.oasis_glow = {
         .kind = StarKind::OasisGlow,
-        .screen_x = (bearing & kDesertCircleMask) * 5 / 16,
+        .screen_x = (bearing & kDesertCircleMask) * kStarScreenNum / kStarScreenDen,
         .screen_y = glow_y,
         .visible = glow_y < kSkyHorizonY,
     };
@@ -138,12 +179,12 @@ void DesertChapter::BeginCrossingFromOasis(DesertState& state, LateAdultContext&
     state.clock = wait_for_night ? 0u : kDesertDayTick;
     state.days_elapsed = 0u;
     state.is_night = wait_for_night;
-    state.cell_x = 0x18;
-    state.cell_y = 0x17;
+    state.cell_x = kDesertInitialCellX;
+    state.cell_y = kDesertInitialCellY;
     state.thirst_steps = 0u;
     state.drain_counter = 0u;
-    ctx.EmitAreaChange(cb, kAreaDesertOfDeathMap, domain::scenario::TileCoord(0x1800),
-                       domain::scenario::TileCoord(0xC00), domain::scenario::kFacingUpRight);
+    ctx.EmitAreaChange(cb, kAreaDesertOfDeathMap, domain::scenario::TileCoord(kOasisStartCoordX),
+                       domain::scenario::TileCoord(kOasisStartCoordY), domain::scenario::kFacingUpRight);
 }
 
 void DesertChapter::StepTravel(DesertState& state, LateAdultContext& ctx, const ChapterCallbacks& cb, i32 dx,
@@ -155,12 +196,13 @@ void DesertChapter::StepTravel(DesertState& state, LateAdultContext& ctx, const 
     AdvanceDesertClock(state, ctx, cb);
     ApplyWaterOrThirst(state, ctx, cb);
 
-    if (!ctx.flags.Test(4u) && state.cell_x >= kDesertManmoMinX && state.cell_x <= kDesertManmoMaxX &&
+    if (!ctx.flags.Test(kFlagManmoCleared) && state.cell_x >= kDesertManmoMinX && state.cell_x <= kDesertManmoMaxX &&
         state.cell_y <= kDesertManmoMaxY) {
         state.manmo_triggered = true;
         ctx.script_active = true;
-        ctx.EmitAreaChange(cb, kAreaDesertManmo, domain::scenario::TileCoord(41) + domain::scenario::kCoordHalf,
-                           domain::scenario::TileCoord(22) + domain::scenario::kCoordHalf,
+        ctx.EmitAreaChange(cb, kAreaDesertManmo,
+                           domain::scenario::TileCoord(kManmoSpawnTileX) + domain::scenario::kCoordHalf,
+                           domain::scenario::TileCoord(kManmoSpawnTileY) + domain::scenario::kCoordHalf,
                            domain::scenario::kAreaEntryLoad);
         ctx.EmitBattle(cb, kBattleManmo);
     }
@@ -173,8 +215,8 @@ void DesertChapter::AnswerOasisReturnPrompt(DesertState& state, LateAdultContext
     state.water_reserve = kDesertInitialWater;
     state.thirst_steps = 0u;
     state.drain_counter = 0u;
-    ctx.EmitAreaChange(cb, domain::scenario::kAreaOasis, domain::scenario::TileHalfCoord(28),
-                       domain::scenario::TileHalfCoord(20), domain::scenario::kFacingDown);
+    ctx.EmitAreaChange(cb, domain::scenario::kAreaOasis, domain::scenario::TileHalfCoord(kOasisReturnHalfX),
+                       domain::scenario::TileHalfCoord(kOasisReturnHalfY), domain::scenario::kFacingDown);
 }
 
 void DesertChapter::AnswerCampPrompt(DesertState& state, LateAdultContext& ctx, const ChapterCallbacks& cb,
@@ -185,15 +227,15 @@ void DesertChapter::AnswerCampPrompt(DesertState& state, LateAdultContext& ctx, 
     state.is_night = false;
     state.water_reserve = kDesertInitialWater;
     ctx.SetEventBoth(cb, kEventDesertCampCleared);
-    ctx.EmitAreaChange(cb, kAreaDesertEntranceCamp, domain::scenario::TileHalfCoord(26),
-                       domain::scenario::TileCoord(28),
+    ctx.EmitAreaChange(cb, kAreaDesertEntranceCamp, domain::scenario::TileHalfCoord(kCampReturnHalfX),
+                       domain::scenario::TileCoord(kCampReturnTileY),
                        domain::scenario::kAreaEntryLoad | domain::scenario::kFacingRight);
 }
 
 void DesertChapter::EncounterHoris(DesertState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     state.horis_encountered = true;
     ctx.SetEventBoth(cb, kEventDesertHorisSeen);
-    ctx.SetFlagBoth(cb, 8u);
+    ctx.SetFlagBoth(cb, kFlagHorisMet);
     ctx.EmitMessage(cb, kMsgHorisGuide);
     if (!state.rakda_meat_awarded) {
         state.rakda_meat_awarded = true;
@@ -206,14 +248,15 @@ void DesertChapter::EncounterHoris(DesertState& state, LateAdultContext& ctx, co
 void DesertChapter::ReportManmoVictory(DesertState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     state.manmo_defeated = true;
     state.crossed_desert = true;
-    ctx.SetFlagBoth(cb, 4u);
-    ctx.SetFlagBoth(cb, 5u);
-    ctx.SetFlagBoth(cb, 6u);
+    ctx.SetFlagBoth(cb, kFlagManmoCleared);
+    ctx.SetFlagBoth(cb, kFlagManmoPostA);
+    ctx.SetFlagBoth(cb, kFlagManmoPostB);
     ctx.script_active = false;
     if (cb.set_character_vital != nullptr) {
         cb.set_character_vital(cb.user, domain::scenario::kCharNinaAdult, kDesertNinaHp, kDesertNinaFatigue);
     }
-    ctx.EmitAreaChange(cb, kAreaDesertCampFirst, domain::scenario::TileCoord(73), domain::scenario::TileCoord(13),
+    ctx.EmitAreaChange(cb, kAreaDesertCampFirst, domain::scenario::TileCoord(kCampClearTileX),
+                       domain::scenario::TileCoord(kCampClearTileY),
                        domain::scenario::kAreaEntryLoad | domain::scenario::kFacingUp);
 }
 
