@@ -80,7 +80,7 @@ enum class GameMode : u8 {
 // Per-subsystem toggles ensuring pay-only-for-what-you-use orchestration.
 struct RuntimeFeatureFlags {
     bool enable_ai_director = true;
-    bool enable_enemy_scaling = true;
+    bool enable_enemy_scaling = false;
     bool enable_triggers = true;
     bool enable_personal_actions = true;
     bool enable_dialogue = true;
