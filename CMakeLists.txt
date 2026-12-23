@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-project(OpenBOF VERSION 0.1.0 LANGUAGES C CXX)
+project(OpenBOF VERSION 0.2.0 LANGUAGES C CXX)
 include(cmake/Toolchain.cmake)
 
 set(CMAKE_CXX_STANDARD 23)

@@ -109,7 +109,7 @@ void InitializeDefaultSession(entt::registry& reg, RuntimeSessionState& session,
     (void)systems::AddPartyMember(session.roster, hero, true);
     (void)systems::ResolveDirtyStats(reg);
 
-    session.scaling_config.enabled = true;
+    session.scaling_config.enabled = false;
     session.encounters_won = 0u;
     session.total_exp_earned = 0;
     session.total_zenny_earned = 0;
