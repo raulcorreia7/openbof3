@@ -1,9 +1,13 @@
 #include "shop/shop_screen.hpp"
 
+#include "scripting/formula_bridge.hpp"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cmath>
 #include <format>
+#include <limits>
 #include <utility>
 
 namespace bof3 {
@@ -63,7 +67,8 @@ constexpr f32 kRowStepPx = 14.0f;
 
 } // namespace
 
-void ShopScreen::Open(u32 store_index, const GameContent& content, const ShopConfig& config, entt::dispatcher* bus) {
+void ShopScreen::Open(u32 store_index, const GameContent& content, const ShopConfig& config, entt::dispatcher* bus,
+                      const sim::RulePipelineRegistry* rules) {
     m_store_index = store_index;
     m_config = config;
     m_tab = ShopTab::All;
@@ -74,7 +79,7 @@ void ShopScreen::Open(u32 store_index, const GameContent& content, const ShopCon
     m_confirm_yes = true;
     m_status.clear();
     m_mode = ShopMode::Root;
-    RebuildListings(content);
+    RebuildListings(content, rules);
     if (bus != nullptr) {
         bus->trigger(ShopOpened{store_index});
     }
@@ -85,21 +90,23 @@ void ShopScreen::Close() noexcept {
     m_listings.clear();
 }
 
-void ShopScreen::SetTab(ShopTab tab, const GameContent& content) {
+void ShopScreen::SetTab(ShopTab tab, const GameContent& content, const sim::RulePipelineRegistry* rules) {
     m_tab = tab;
     m_row = 0u;
-    RebuildListings(content);
+    RebuildListings(content, rules);
 }
 
-void ShopScreen::RebuildListings(const GameContent& content) {
+void ShopScreen::RebuildListings(const GameContent& content, const sim::RulePipelineRegistry* rules) {
     m_listings.clear();
     if (m_store_index >= content.stores.size()) return;
     const u32 pct = ShopPricePercent(m_config.discounts);
     for (const auto& [slot_cat, item_id] : content.stores[m_store_index].slots) {
         const Item* item = LookupItem(content, item_id);
         if (item == nullptr || !MatchesTab(*item, m_tab)) continue;
-        const i64 price = ShopBuyPrice(item->price, pct);
-        if (price <= 0) continue;
+        const i64 base_price = ShopBuyPrice(item->price, pct);
+        if (base_price <= 0) continue;
+        const i64 price = std::max<i64>(0, static_cast<i64>(std::llround(scripting::EvaluateShopBuyPrice(
+                                               rules, static_cast<f64>(base_price), item->id, m_store_index))));
         const bool is_gear = (item->slot != 0u);
         const bool fishing_gear = (slot_cat == 4u);
         m_listings.push_back({item->id, item->category, item->slot, price,
@@ -107,18 +114,23 @@ void ShopScreen::RebuildListings(const GameContent& content) {
     }
 }
 
-void ShopScreen::RebuildSellListings(const GameContent& content, const systems::Inventory& inventory) {
+void ShopScreen::RebuildSellListings(const GameContent& content, const systems::Inventory& inventory,
+                                     const sim::RulePipelineRegistry* rules) {
     m_listings.clear();
     for (const auto& stack : inventory.stacks) {
         const Item* item = FindItemByStackID(content, stack.item_id);
         if (item == nullptr || !MatchesTab(*item, m_tab)) continue;
-        const i64 resale = ShopSellPrice(item->price, item->category, item->id, m_config.antique_buyer);
-        if (resale < 0) continue;
+        const i64 base_resale = ShopSellPrice(item->price, item->category, item->id, m_config.antique_buyer);
+        if (base_resale < 0) continue;
+        const i64 resale = std::max<i64>(
+            0, static_cast<i64>(std::llround(scripting::EvaluateShopSellPrice(
+                   rules, static_cast<f64>(base_resale), item->id, m_store_index, m_config.antique_buyer))));
         m_listings.push_back({item->id, item->category, item->slot, resale, false});
     }
 }
 
-bool ShopScreen::BuyItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory) {
+bool ShopScreen::BuyItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory,
+                         const sim::RulePipelineRegistry* rules) {
     if (quantity == 0u || m_store_index >= content.stores.size()) return false;
     bool in_store = false;
     for (const auto& [cat, sid] : content.stores[m_store_index].slots) {
@@ -134,9 +146,13 @@ bool ShopScreen::BuyItem(u32 item_id, u32 quantity, const GameContent& content, 
     }
     const Item* item = LookupItem(content, item_id);
     if (item == nullptr) return false;
-    const i64 unit = ShopBuyPrice(item->price, ShopPricePercent(m_config.discounts));
-    if (unit <= 0) return false;
-    const i64 total = -ShopTradeDelta(ShopSide::Buy, static_cast<i32>(unit), quantity);
+    const i64 base_unit = ShopBuyPrice(item->price, ShopPricePercent(m_config.discounts));
+    if (base_unit <= 0) return false;
+    const i64 unit = std::max<i64>(0, static_cast<i64>(std::llround(scripting::EvaluateShopBuyPrice(
+                                          rules, static_cast<f64>(base_unit), item->id, m_store_index))));
+    const i64 total = unit <= std::numeric_limits<i32>::max()
+                          ? -ShopTradeDelta(ShopSide::Buy, static_cast<i32>(unit), quantity)
+                          : unit * static_cast<i64>(quantity);
     if (inventory.currency < total) {
         m_status = "Not enough zenny";
         return false;
@@ -147,7 +163,8 @@ bool ShopScreen::BuyItem(u32 item_id, u32 quantity, const GameContent& content, 
     return true;
 }
 
-bool ShopScreen::SellItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory) {
+bool ShopScreen::SellItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory,
+                          const sim::RulePipelineRegistry* rules) {
     if (quantity == 0u) return false;
     const Item* item = LookupItem(content, item_id);
     if (item == nullptr) return false;
@@ -156,14 +173,20 @@ bool ShopScreen::SellItem(u32 item_id, u32 quantity, const GameContent& content,
         m_status = "Not owned";
         return false;
     }
-    const i64 unit = ShopSellPrice(item->price, item->category, item->id, m_config.antique_buyer);
-    const i64 payout = ShopTradeDelta(ShopSide::Sell, static_cast<i32>(unit), quantity);
+    const i64 base_unit = ShopSellPrice(item->price, item->category, item->id, m_config.antique_buyer);
+    const i64 unit =
+        std::max<i64>(0, static_cast<i64>(std::llround(scripting::EvaluateShopSellPrice(
+                             rules, static_cast<f64>(base_unit), item->id, m_store_index, m_config.antique_buyer))));
+    const i64 payout = unit <= std::numeric_limits<i32>::max()
+                           ? ShopTradeDelta(ShopSide::Sell, static_cast<i32>(unit), quantity)
+                           : unit * static_cast<i64>(quantity);
     inventory.currency += payout;
     m_status = std::format("Sold {} x{}", item->name, quantity);
     return true;
 }
 
-void ShopScreen::TickRoot(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory) {
+void ShopScreen::TickRoot(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory,
+                          const sim::RulePipelineRegistry* rules) {
     m_root_row = StepList(m_root_row, 3u, repeated);
     if ((pressed & openbof::kInputCancel) != 0u) {
         Close();
@@ -173,19 +196,20 @@ void ShopScreen::TickRoot(u32 repeated, u32 pressed, const GameContent& content,
     if (m_root_row == 0u) {
         m_side = ShopSide::Buy;
         m_row = 0u;
-        RebuildListings(content);
+        RebuildListings(content, rules);
         m_mode = ShopMode::Buy;
     } else if (m_root_row == 1u) {
         m_side = ShopSide::Sell;
         m_row = 0u;
-        RebuildSellListings(content, inventory);
+        RebuildSellListings(content, inventory, rules);
         m_mode = ShopMode::Sell;
     } else {
         Close();
     }
 }
 
-void ShopScreen::TickList(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory) {
+void ShopScreen::TickList(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory,
+                          const sim::RulePipelineRegistry* rules) {
     if ((pressed & openbof::kInputCancel) != 0u) {
         m_mode = ShopMode::Root;
         return;
@@ -195,9 +219,9 @@ void ShopScreen::TickList(u32 repeated, u32 pressed, const GameContent& content,
         m_tab = static_cast<ShopTab>((std::to_underlying(m_tab) + kTabCount + static_cast<usize>(dir)) % kTabCount);
         m_row = 0u;
         if (m_side == ShopSide::Buy) {
-            RebuildListings(content);
+            RebuildListings(content, rules);
         } else {
-            RebuildSellListings(content, inventory);
+            RebuildSellListings(content, inventory, rules);
         }
         return;
     }
@@ -221,7 +245,8 @@ void ShopScreen::TickQuantity(u32 repeated, u32 pressed) {
     }
 }
 
-void ShopScreen::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory) {
+void ShopScreen::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory,
+                             const sim::RulePipelineRegistry* rules) {
     const bool horiz = (repeated & (openbof::kInputLeft | openbof::kInputRight)) != 0u;
     if (horiz) m_confirm_yes = !m_confirm_yes;
     const enum ShopReply reply = bof3::ShopReply(m_confirm_yes, (pressed & openbof::kInputConfirm) != 0u,
@@ -233,11 +258,11 @@ void ShopScreen::TickConfirm(u32 repeated, u32 pressed, const GameContent& conte
     if (reply == ShopReply::Accept && m_row < m_listings.size()) {
         const auto& listing = m_listings[m_row];
         if (m_side == ShopSide::Buy) {
-            (void)BuyItem(listing.item_id, m_quantity, content, inventory);
+            (void)BuyItem(listing.item_id, m_quantity, content, inventory, rules);
             m_mode = ShopMode::Buy;
         } else {
-            (void)SellItem(listing.item_id, m_quantity, content, inventory);
-            RebuildSellListings(content, inventory);
+            (void)SellItem(listing.item_id, m_quantity, content, inventory, rules);
+            RebuildSellListings(content, inventory, rules);
             m_row = std::min(m_row, m_listings.empty() ? 0u : m_listings.size() - 1u);
             m_mode = ShopMode::Sell;
         }
@@ -245,22 +270,22 @@ void ShopScreen::TickConfirm(u32 repeated, u32 pressed, const GameContent& conte
 }
 
 void ShopScreen::Tick(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory,
-                      entt::registry*, entt::entity) {
+                      entt::registry*, entt::entity, const sim::RulePipelineRegistry* rules) {
     switch (m_mode) {
     case ShopMode::Closed:
         break;
     case ShopMode::Root:
-        TickRoot(repeated, pressed, content, inventory);
+        TickRoot(repeated, pressed, content, inventory, rules);
         break;
     case ShopMode::Buy:
     case ShopMode::Sell:
-        TickList(repeated, pressed, content, inventory);
+        TickList(repeated, pressed, content, inventory, rules);
         break;
     case ShopMode::Quantity:
         TickQuantity(repeated, pressed);
         break;
     case ShopMode::Confirm:
-        TickConfirm(repeated, pressed, content, inventory);
+        TickConfirm(repeated, pressed, content, inventory, rules);
         break;
     }
 }

@@ -2,7 +2,11 @@
 
 #include <bof3/systems/enemy_scaling.hpp>
 
+#include "scripting/formula_bridge.hpp"
+
 #include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace bof3 {
 namespace {
@@ -506,14 +510,21 @@ DragonSpliceResult DragonSystem::EnterDragonForm(entt::registry& reg, entt::enti
     return result;
 }
 
-DragonUpkeepOutcome DragonSystem::StepUpkeep(entt::registry& reg, entt::entity actor, sim::EventBus* bus) const {
+DragonUpkeepOutcome DragonSystem::StepUpkeep(entt::registry& reg, entt::entity actor, sim::EventBus* bus,
+                                             const sim::RulePipelineRegistry* rules) const {
     DragonUpkeepOutcome out{};
     if (actor == entt::null || !reg.valid(actor)) return out;
     const auto* saved = reg.try_get<DragonSavedState>(actor);
     auto* vitals = reg.try_get<systems::Vitals>(actor);
     if (saved == nullptr || !saved->active || vitals == nullptr) return out;
 
-    const i64 cost = static_cast<i64>(saved->ap_per_turn);
+    const std::array<std::pair<StrView, f64>, 3u> params{{
+        {"form_id", static_cast<f64>(saved->active_splice_id)},
+        {"remaining_ap", static_cast<f64>(vitals->ap)},
+        {"berserk", saved->berserk ? 1.0 : 0.0},
+    }};
+    const f64 modded = scripting::EvaluateDragonApDrain(rules, static_cast<f64>(saved->ap_per_turn), actor, params);
+    const i64 cost = std::max<i64>(0, static_cast<i64>(std::llround(modded)));
     if (vitals->ap < cost) {
         out.reverted = RevertDragonForm(reg, actor, bus);
         out.remaining_ap = vitals->ap;
@@ -523,7 +534,7 @@ DragonUpkeepOutcome DragonSystem::StepUpkeep(entt::registry& reg, entt::entity a
     out.drained = true;
     out.ap_spent = cost;
     out.remaining_ap = vitals->ap;
-    if (vitals->ap == 0) {
+    if (cost > 0 && vitals->ap == 0) {
         out.reverted = RevertDragonForm(reg, actor, bus);
     }
     return out;

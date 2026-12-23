@@ -20,10 +20,74 @@ namespace {
 constexpr u32 kFirstCustomAreaIndex = 250u;
 constexpr u32 kDefaultAreaTilePixels = 16u;
 constexpr u32 kDefaultAtlasTilesPerAxis = 4u;
+constexpr u32 kDefaultCustomAreaSize = 16u;
 constexpr u32 kMaxCustomAreaSize = 256u;
 constexpr u8 kWallCellCode = 0xf0u;
 constexpr usize kBitsPerWord = 64u;
+constexpr usize kDefaultHealPartyArgCount = 1u;
+constexpr usize kMinRegisterAreaArgs = 1u;
+constexpr usize kAreaWidthArg = 1u;
+constexpr usize kAreaHeightArg = 2u;
+constexpr usize kAreaSpawnXArg = 3u;
+constexpr usize kAreaSpawnYArg = 4u;
+constexpr usize kAreaNameArg = 5u;
+constexpr usize kAreaWallArg = 6u;
+constexpr usize kWeatherArgCount = 2u;
+constexpr usize kBattleSlotArg = 0u;
+constexpr usize kBattleAreaArg = 1u;
+constexpr usize kBattleScriptedArg = 2u;
+constexpr usize kVfsScriptCount = 4u;
+constexpr std::array<StrView, 6u> kWeatherNames{{"clear", "rain", "snow", "fog", "sandstorm", "storm"}};
 constexpr StrView kBaseSeedWriter = "base";
+
+[[nodiscard]] Str JoinVfsPath(StrView prefix, StrView file) {
+    while (!prefix.empty() && prefix.back() == '/') {
+        prefix.remove_suffix(1u);
+    }
+    if (prefix.empty()) return Str{file};
+    Str out;
+    out.reserve(prefix.size() + 1u + file.size());
+    out.append(prefix);
+    out.push_back('/');
+    out.append(file);
+    return out;
+}
+
+[[nodiscard]] Expected<void, sim::LuauError> ReadOptionalVfsScript(struct openbof::HostServices::VFS vfs, StrView path,
+                                                                   Str& out) {
+    out.clear();
+    const Str zpath{path};
+    openbof::FileStat info{};
+    if (!vfs.StatFile(zpath.c_str(), &info) || !info.exists || info.is_directory) {
+        return {};
+    }
+    if (info.size > sim::kDefaultLuauMaxScriptBytes) {
+        return std::unexpected(sim::LuauError{zpath + ": script exceeds VFS size limit"});
+    }
+    if (info.size == 0u) return {};
+    Str buffer(static_cast<usize>(info.size), '\0');
+    usize bytes_read = 0u;
+    if (!vfs.ReadFile(zpath.c_str(), reinterpret_cast<u8*>(buffer.data()), buffer.size(), &bytes_read)) {
+        return std::unexpected(sim::LuauError{zpath + ": failed to read script from VFS"});
+    }
+    buffer.resize(std::min(bytes_read, buffer.size()));
+    out = std::move(buffer);
+    return {};
+}
+
+[[nodiscard]] Opt<StrView> ParseWeatherName(const sim::LuauScalar& value) noexcept {
+    if (const auto* text = std::get_if<Str>(&value)) {
+        for (const StrView name : kWeatherNames) {
+            if (name == *text) return name;
+        }
+        return {};
+    }
+    if (const auto* num = std::get_if<f64>(&value); num && std::isfinite(*num) && *num >= 0.0) {
+        const auto idx = static_cast<usize>(std::llround(*num));
+        if (idx < kWeatherNames.size()) return kWeatherNames[idx];
+    }
+    return {};
+}
 
 [[nodiscard]] f64 NumOr(const sim::PrototypeRecord& rec, StrView key, f64 fallback) noexcept {
     const auto it = rec.numbers.find(Str(key));
@@ -1197,19 +1261,52 @@ Expected<void, sim::LuauError> LuauRuntime::LoadMods(Span<const sim::ModScriptSe
     return m_host.RunStage2Control(ordered_mods, activation);
 }
 
+Expected<void, sim::LuauError> LuauRuntime::LoadPackFromVFS(struct openbof::HostServices::VFS vfs, StrView pack_id,
+                                                            StrView pack_prefix,
+                                                            const sim::ControlActivation& activation) {
+    if (!vfs.Available()) {
+        return std::unexpected(sim::LuauError{"VFS service unavailable"});
+    }
+    if (pack_id.empty()) {
+        return std::unexpected(sim::LuauError{"pack_id must be non-empty"});
+    }
+    sim::ModScriptSet pack{};
+    pack.mod_id = Str{pack_id};
+    const std::array<std::pair<StrView, Str*>, kVfsScriptCount> stages{{
+        {"data.luau", &pack.data_luau},
+        {"data-updates.luau", &pack.data_updates_luau},
+        {"data-final-fixes.luau", &pack.data_final_fixes_luau},
+        {"control.luau", &pack.control_luau},
+    }};
+    for (const auto& [filename, dst] : stages) {
+        if (auto res = ReadOptionalVfsScript(vfs, JoinVfsPath(pack_prefix, filename), *dst); !res) {
+            return res;
+        }
+    }
+    if (pack.data_luau.empty() && pack.data_updates_luau.empty() && pack.data_final_fixes_luau.empty() &&
+        pack.control_luau.empty()) {
+        return {};
+    }
+    return LoadMods(Span<const sim::ModScriptSet>{&pack, 1u}, activation);
+}
+
 Expected<void, sim::LuauError> LuauRuntime::ReloadMod(StrView mod_id, StrView new_control_source) {
     return m_host.ReloadMod(mod_id, new_control_source);
 }
 
 std::pair<f64, bool> LuauRuntime::EvaluateRule(core::StrID pipeline, f64 value, StrView tag,
                                                Span<const std::pair<StrView, f64>> params) {
-    auto& pipe = m_world.Rules().GetOrCreate<sim::LuauRuleContext>(pipeline);
+    auto* pipe = m_world.Rules().find<sim::LuauRuleContext>(pipeline);
+    if (pipe == nullptr || pipe->size() == 0u || pipe->Dispatching()) {
+        return {value, false};
+    }
     sim::LuauRuleContext ctx{value, Str(tag), {}};
+    if (!params.empty()) ctx.params.reserve(params.size());
     for (const auto& [k, v] : params) {
         ctx.params.insert_or_assign(Str(k), v);
     }
-    const bool completed = pipe.Execute(ctx);
-    return {ctx.value, !completed};
+    const bool completed = pipe->Execute(ctx);
+    return {std::isfinite(ctx.value) ? ctx.value : value, !completed};
 }
 
 usize LuauRuntime::StepCustomTriggers(u32 area_index, Vec2 position) {
@@ -1255,6 +1352,95 @@ void LuauRuntime::RestoreModSaves() {
 Opt<Vec2> LuauRuntime::CustomAreaSpawn(u32 area_index) const noexcept {
     const auto it = m_custom_area_spawns.find(area_index);
     return it != m_custom_area_spawns.end() ? Opt<Vec2>{it->second} : Opt<Vec2>{};
+}
+
+std::vector<u32> LuauRuntime::CustomAreaIndices() const {
+    std::vector<u32> indices;
+    indices.reserve(m_custom_area_spawns.size());
+    for (const auto& [area_index, _] : m_custom_area_spawns) {
+        indices.push_back(area_index);
+    }
+    std::ranges::sort(indices);
+    return indices;
+}
+
+u32 LuauRuntime::RegisterCustomArea(StrView id, u32 width, u32 height, Vec2 spawn, StrView display_name,
+                                    bool wall_border, bool safe_zone, Opt<u32> explicit_index) {
+    u32 area_index = kFirstCustomAreaIndex;
+    if (explicit_index) {
+        area_index = *explicit_index;
+    } else if (const auto existing = m_overlay_content.FindAreaIndex(id)) {
+        area_index = *existing;
+    } else {
+        for (const auto& entry : m_overlay_content.area_manifest) {
+            area_index = std::max(area_index, entry.index + 1u);
+        }
+        for (const auto& [registered_idx, _] : m_custom_area_spawns) {
+            area_index = std::max(area_index, registered_idx + 1u);
+        }
+    }
+
+    const u32 clamped_w = std::clamp(width, 1u, kMaxCustomAreaSize);
+    const u32 clamped_h = std::clamp(height, 1u, kMaxCustomAreaSize);
+    const usize cells = usize{clamped_w} * usize{clamped_h};
+
+    FieldMap map{};
+    map.area_id = Str{id};
+    map.display_name = display_name.empty() ? Str{id} : Str{display_name};
+    map.width = clamped_w;
+    map.height = clamped_h;
+    map.decoded_cell_count = static_cast<u32>(cells);
+    map.tiles.assign(cells, 0u);
+    map.corner_heights.assign(cells, {0.0f, 0.0f, 0.0f, 0.0f});
+    map.lifted_corner_heights.assign(cells, {0.0f, 0.0f, 0.0f, 0.0f});
+    map.cell_flags.assign(cells, CellFlags::None);
+    map.grid.assign(cells, 0u);
+    map.colors.assign(cells, 0xffffffffu);
+    BuildDefaultAtlas(map);
+    if (wall_border) {
+        for (u32 y = 0u; y < clamped_h; ++y) {
+            for (u32 x = 0u; x < clamped_w; ++x) {
+                if (x == 0u || y == 0u || x + 1u == clamped_w || y + 1u == clamped_h) {
+                    const usize idx = usize{y} * clamped_w + x;
+                    map.tiles[idx] = kWallCellCode;
+                    map.cell_flags[idx] = DecodeCellCodeFlags(kWallCellCode);
+                }
+            }
+        }
+    }
+
+    m_custom_area_spawns.insert_or_assign(area_index, spawn);
+    if (area_index >= m_overlay_content.areas.size()) {
+        m_overlay_content.areas.resize(usize{area_index} + 1u);
+    }
+    m_overlay_content.areas[area_index] = std::move(map);
+
+    auto manifest_it = std::ranges::find_if(
+        m_overlay_content.area_manifest, [&](const AreaEntry& e) { return e.index == area_index || e.area_id == id; });
+    if (manifest_it != m_overlay_content.area_manifest.end()) {
+        manifest_it->area_id = Str{id};
+        manifest_it->index = area_index;
+    } else {
+        m_overlay_content.area_manifest.push_back(AreaEntry{Str{id}, "", area_index});
+    }
+
+    m_domains.RegisterArea(systems::AreaEntry{
+        .id = systems::AreaId{Str{id}},
+        .world = {},
+        .key = Str{id},
+        .display_name = display_name.empty() ? Str{id} : Str{display_name},
+        .data_script = {},
+        .bgm_id = {},
+        .safe_zone = safe_zone,
+    });
+    m_ctx.areas.Clear();
+    m_ctx.content = &m_overlay_content;
+    return area_index;
+}
+
+void LuauRuntime::TriggerBattle(u32 slot, u32 area, bool scripted) {
+    if (m_hooks.on_start_battle) m_hooks.on_start_battle(area, slot, scripted);
+    m_world.EventsBus().Emit<BattleStarted>(BattleStarted{area, slot, scripted, false, false});
 }
 
 std::vector<CustomAreaTrigger> LuauRuntime::TriggersForArea(u32 area_index) const {
@@ -1521,13 +1707,106 @@ void LuauRuntime::RegisterGameApi() {
     });
 
     reg("start_battle", [this](StrView, Span<const sim::LuauScalar> args) -> Result {
-        const u32 slot = args.size() >= 1 ? static_cast<u32>(std::max(0.0, ScalarNum(args[0]))) : 0u;
-        const u32 area =
-            args.size() >= 2 ? static_cast<u32>(std::max(0.0, ScalarNum(args[1]))) : m_ctx.session.current_area_index;
-        const bool scripted = args.size() >= 3 ? ScalarBool(args[2]) : false;
-        if (m_hooks.on_start_battle) m_hooks.on_start_battle(area, slot, scripted);
-        m_world.EventsBus().Emit<BattleStarted>(BattleStarted{area, slot, scripted, false, false});
+        const u32 slot =
+            args.size() > kBattleSlotArg ? static_cast<u32>(std::max(0.0, ScalarNum(args[kBattleSlotArg]))) : 0u;
+        const u32 area = args.size() > kBattleAreaArg ? static_cast<u32>(std::max(0.0, ScalarNum(args[kBattleAreaArg])))
+                                                      : m_ctx.session.current_area_index;
+        const bool scripted = args.size() > kBattleScriptedArg ? ScalarBool(args[kBattleScriptedArg]) : false;
+        TriggerBattle(slot, area, scripted);
         return std::vector<sim::LuauScalar>{true};
+    });
+
+    reg("trigger_battle", [this](StrView, Span<const sim::LuauScalar> args) -> Result {
+        const u32 slot =
+            args.size() > kBattleSlotArg ? static_cast<u32>(std::max(0.0, ScalarNum(args[kBattleSlotArg]))) : 0u;
+        const u32 area = args.size() > kBattleAreaArg ? static_cast<u32>(std::max(0.0, ScalarNum(args[kBattleAreaArg])))
+                                                      : m_ctx.session.current_area_index;
+        const bool scripted = args.size() > kBattleScriptedArg ? ScalarBool(args[kBattleScriptedArg]) : false;
+        TriggerBattle(slot, area, scripted);
+        return std::vector<sim::LuauScalar>{true};
+    });
+
+    reg("heal_party", [this](StrView, Span<const sim::LuauScalar> args) -> Result {
+        const bool include_reserve = args.size() >= kDefaultHealPartyArgCount ? ScalarBool(args[0], true) : true;
+        auto& registry = m_world.Registry();
+        u32 healed = 0u;
+        const auto restore_member = [&](entt::entity member) {
+            if (member == entt::null || !registry.valid(member)) return;
+            auto* vitals = registry.try_get<systems::Vitals>(member);
+            if (vitals == nullptr) return;
+            i64 max_hp = vitals->hp;
+            i64 max_ap = vitals->ap;
+            if (const auto* resolved = registry.try_get<systems::ResolvedAttributes>(member)) {
+                max_hp = resolved->max_hp;
+                max_ap = resolved->max_ap;
+            } else if (const auto* base = registry.try_get<systems::BaseAttributes>(member)) {
+                max_hp = base->max_hp;
+                max_ap = base->max_ap;
+            }
+            vitals->hp = max_hp;
+            vitals->ap = max_ap;
+            ++healed;
+        };
+        for (const entt::entity member : m_ctx.party.active_members) {
+            restore_member(member);
+        }
+        if (include_reserve) {
+            for (const entt::entity member : m_ctx.party.reserve_members) {
+                restore_member(member);
+            }
+        }
+        return std::vector<sim::LuauScalar>{static_cast<f64>(healed)};
+    });
+
+    reg("set_weather", [this](StrView, Span<const sim::LuauScalar> args) -> Result {
+        if (args.empty()) return std::vector<sim::LuauScalar>{false};
+        const auto weather = ParseWeatherName(args[0]);
+        if (!weather) return std::vector<sim::LuauScalar>{false};
+        const f64 default_intensity = (*weather == "clear") ? 0.0 : 1.0;
+        const f64 raw_intensity =
+            args.size() >= kWeatherArgCount ? ScalarNum(args[1], default_intensity) : default_intensity;
+        m_weather_kind = Str{*weather};
+        m_weather_intensity = static_cast<f32>(std::clamp(raw_intensity, 0.0, 1.0));
+        if (m_hooks.on_set_weather) m_hooks.on_set_weather(m_weather_kind, m_weather_intensity);
+        return std::vector<sim::LuauScalar>{true};
+    });
+
+    reg("register_custom_area", [this](StrView, Span<const sim::LuauScalar> args) -> Result {
+        if (args.size() < kMinRegisterAreaArgs) return std::vector<sim::LuauScalar>{std::monostate{}};
+        const Str area_id = ScalarStr(args[0]);
+        if (area_id.empty()) return std::vector<sim::LuauScalar>{std::monostate{}};
+        const u32 width = args.size() > kAreaWidthArg
+                              ? static_cast<u32>(std::clamp(ScalarNum(args[kAreaWidthArg], kDefaultCustomAreaSize), 1.0,
+                                                            static_cast<f64>(kMaxCustomAreaSize)))
+                              : kDefaultCustomAreaSize;
+        const u32 height = args.size() > kAreaHeightArg
+                               ? static_cast<u32>(std::clamp(ScalarNum(args[kAreaHeightArg], kDefaultCustomAreaSize),
+                                                             1.0, static_cast<f64>(kMaxCustomAreaSize)))
+                               : kDefaultCustomAreaSize;
+        const f32 spawn_x = static_cast<f32>(args.size() > kAreaSpawnXArg
+                                                 ? ScalarNum(args[kAreaSpawnXArg], static_cast<f64>(width) * 0.5)
+                                                 : static_cast<f64>(width) * 0.5);
+        const f32 spawn_y = static_cast<f32>(args.size() > kAreaSpawnYArg
+                                                 ? ScalarNum(args[kAreaSpawnYArg], static_cast<f64>(height) * 0.5)
+                                                 : static_cast<f64>(height) * 0.5);
+        const Str name = args.size() > kAreaNameArg ? ScalarStr(args[kAreaNameArg]) : area_id;
+        const bool wall_border = args.size() > kAreaWallArg ? ScalarBool(args[kAreaWallArg], true) : true;
+        const u32 index = RegisterCustomArea(area_id, width, height, {spawn_x, spawn_y}, name, wall_border);
+        return std::vector<sim::LuauScalar>{static_cast<f64>(index)};
+    });
+
+    reg("custom_areas", [this](StrView, Span<const sim::LuauScalar>) -> Result {
+        const auto indices = CustomAreaIndices();
+        std::vector<sim::LuauScalar> out;
+        out.reserve(indices.size());
+        for (const u32 idx : indices) {
+            if (idx < m_overlay_content.areas.size() && !m_overlay_content.areas[idx].area_id.empty()) {
+                out.emplace_back(m_overlay_content.areas[idx].area_id);
+            } else {
+                out.emplace_back("area_" + std::to_string(idx));
+            }
+        }
+        return out;
     });
 
     reg("start_dialogue", [this](StrView, Span<const sim::LuauScalar> args) -> Result {

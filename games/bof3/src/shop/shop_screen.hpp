@@ -13,6 +13,10 @@
 #include <entt/signal/dispatcher.hpp>
 #include <vector>
 
+namespace sim {
+class RulePipelineRegistry;
+}
+
 namespace bof3 {
 
 using namespace core;
@@ -53,7 +57,7 @@ struct ShopConfig {
 class ShopScreen {
 public:
     void Open(u32 store_index, const GameContent& content, const ShopConfig& config = {},
-              entt::dispatcher* bus = nullptr);
+              entt::dispatcher* bus = nullptr, const sim::RulePipelineRegistry* rules = nullptr);
     void Close() noexcept;
 
     [[nodiscard]] bool IsOpen() const noexcept { return m_mode != ShopMode::Closed; }
@@ -65,23 +69,30 @@ public:
     [[nodiscard]] const Str& StatusText() const noexcept { return m_status; }
     [[nodiscard]] Span<const ShopListing> Listings() const noexcept { return m_listings; }
 
-    void SetTab(ShopTab tab, const GameContent& content);
+    void SetTab(ShopTab tab, const GameContent& content, const sim::RulePipelineRegistry* rules = nullptr);
     void Tick(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory,
-              entt::registry* reg = nullptr, entt::entity preview_member = entt::null);
+              entt::registry* reg = nullptr, entt::entity preview_member = entt::null,
+              const sim::RulePipelineRegistry* rules = nullptr);
     void Render(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, const GameContent& content,
                 const systems::Inventory& inventory, const entt::registry* reg = nullptr,
                 entt::entity preview_member = entt::null) const;
 
-    [[nodiscard]] bool BuyItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory);
-    [[nodiscard]] bool SellItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory);
+    [[nodiscard]] bool BuyItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory,
+                               const sim::RulePipelineRegistry* rules = nullptr);
+    [[nodiscard]] bool SellItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory,
+                                const sim::RulePipelineRegistry* rules = nullptr);
 
 private:
-    void RebuildListings(const GameContent& content);
-    void RebuildSellListings(const GameContent& content, const systems::Inventory& inventory);
-    void TickRoot(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory);
-    void TickList(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory);
+    void RebuildListings(const GameContent& content, const sim::RulePipelineRegistry* rules);
+    void RebuildSellListings(const GameContent& content, const systems::Inventory& inventory,
+                             const sim::RulePipelineRegistry* rules);
+    void TickRoot(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory,
+                  const sim::RulePipelineRegistry* rules);
+    void TickList(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory,
+                  const sim::RulePipelineRegistry* rules);
     void TickQuantity(u32 repeated, u32 pressed);
-    void TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory);
+    void TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory,
+                     const sim::RulePipelineRegistry* rules);
 
     ShopMode m_mode = ShopMode::Closed;
     ShopTab m_tab = ShopTab::All;

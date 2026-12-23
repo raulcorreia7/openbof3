@@ -1,5 +1,7 @@
 #include "fishing/fishing_game.hpp"
 
+#include "scripting/formula_bridge.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -14,6 +16,7 @@ constexpr f32 kMaxCastPower = 1.0f;
 constexpr f32 kCastOscSpeed = 1.15f;
 constexpr f32 kMaxRodRangeMeters = 40.0f;
 constexpr f32 kSnapTension = 1.0f;
+constexpr f32 kTensionOvershoot = 0.05f;
 constexpr f32 kSlackEscapeSeconds = 3.5f;
 constexpr f32 kStrikeDistance = 0.14f;
 constexpr f32 kStrikeInterest = 0.85f;
@@ -281,7 +284,8 @@ void FishingGame::TriggerTech(u8 tech) {
     m_lure_depth = std::clamp(m_lure_depth + (tech % 2u == 0u ? 0.06f : -0.05f), 0.1f, 0.95f);
 }
 
-bool FishingGame::ReelStep(f32 dt, bool fast_reel, bool slack_release, sim::EventBus* events, AudioCueRing* cues) {
+bool FishingGame::ReelStep(f32 dt, bool fast_reel, bool slack_release, sim::EventBus* events, AudioCueRing* cues,
+                           const sim::RulePipelineRegistry* rules) {
     if (m_state != FishingState::HookedReel) return false;
     const f32 step = std::max(dt, 0.0f);
     const RodSpec* rod = FindRod(m_selected_rod_id);
@@ -294,8 +298,10 @@ bool FishingGame::ReelStep(f32 dt, bool fast_reel, bool slack_release, sim::Even
         m_slack_timer += step;
     } else {
         const f32 reel_rate = fast_reel ? 1.05f : 0.45f;
-        const f32 load = (reel_rate * stamina_factor) * (18.0f / std::max(rod_strength, 6.0f));
-        m_tension = std::min(kSnapTension + 0.05f, m_tension + load * step);
+        const f32 base_load = (reel_rate * stamina_factor) * (18.0f / std::max(rod_strength, 6.0f));
+        const f32 load = static_cast<f32>(scripting::EvaluateFishingTension(
+            rules, static_cast<f64>(base_load), m_hooked_fish_id, static_cast<f64>(m_tension), fast_reel));
+        m_tension = std::clamp(m_tension + load * step, 0.0f, kSnapTension + kTensionOvershoot);
         m_hooked_stamina = std::max(0.0f, m_hooked_stamina - (fast_reel ? 0.28f : 0.14f) * step);
         const f32 pull_meters = (fast_reel ? 6.8f : 3.2f) * (1.25f - 0.55f * m_hooked_stamina);
         m_hooked_distance = std::max(0.0f, m_hooked_distance - pull_meters * step);
@@ -351,7 +357,8 @@ bool FishingGame::ExchangeTrade(u32 trade_id, systems::Inventory* inventory, Aud
     return true;
 }
 
-void FishingGame::Step(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues) {
+void FishingGame::Step(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues,
+                       const sim::RulePipelineRegistry* rules) {
     if (input.open_shop && m_state != FishingState::HookedReel) {
         OpenManilloShop();
         return;
@@ -370,7 +377,7 @@ void FishingGame::Step(const FishingInput& input, f32 dt, sim::EventBus* events,
         StepUnderwater(input, dt, events, cues);
         break;
     case FishingState::HookedReel:
-        StepHooked(input, dt, events, cues);
+        StepHooked(input, dt, events, cues, rules);
         break;
     case FishingState::CatchCard:
         StepCatchCard(input);
@@ -453,10 +460,11 @@ void FishingGame::StepUnderwater(const FishingInput& input, f32 dt, sim::EventBu
     if (m_lure_x <= 0.05f) m_state = FishingState::CastRadar;
 }
 
-void FishingGame::StepHooked(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues) {
+void FishingGame::StepHooked(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues,
+                             const sim::RulePipelineRegistry* rules) {
     const bool fast = (input.held_mask & openbof::kInputConfirm) != 0u;
     const bool slack = (input.held_mask & openbof::kInputCancel) != 0u;
-    (void)ReelStep(dt, fast, slack, events, cues);
+    (void)ReelStep(dt, fast, slack, events, cues, rules);
 }
 
 void FishingGame::StepCatchCard(const FishingInput& input) {

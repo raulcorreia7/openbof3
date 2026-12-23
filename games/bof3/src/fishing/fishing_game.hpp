@@ -15,6 +15,10 @@
 #include <ankerl/unordered_dense.h>
 #include <vector>
 
+namespace sim {
+class RulePipelineRegistry;
+}
+
 namespace bof3::fishing {
 
 using namespace core;
@@ -150,13 +154,14 @@ public:
     bool BeginCast(f32 power_norm, f32 aim_deg = 0.0f);
     void TriggerTech(u8 tech);
     bool ReelStep(f32 dt, bool fast_reel, bool slack_release, sim::EventBus* events = nullptr,
-                  AudioCueRing* cues = nullptr);
+                  AudioCueRing* cues = nullptr, const sim::RulePipelineRegistry* rules = nullptr);
     void OpenManilloShop() noexcept;
     void CloseManilloShop() noexcept;
     void DismissCatchCard() noexcept;
     bool ExchangeTrade(u32 trade_id, systems::Inventory* inventory = nullptr, AudioCueRing* cues = nullptr);
 
-    void Step(const FishingInput& input, f32 dt, sim::EventBus* events = nullptr, AudioCueRing* cues = nullptr);
+    void Step(const FishingInput& input, f32 dt, sim::EventBus* events = nullptr, AudioCueRing* cues = nullptr,
+              const sim::RulePipelineRegistry* rules = nullptr);
 
     void BuildRender(FishingRenderBatch& out, f32 viewport_aspect = 16.0f / 9.0f) const;
     void SubmitRender(const openbof::HostServiceTable* services, FishingRenderBatch& scratch,
@@ -205,7 +210,8 @@ private:
     void StepTackleSelect(const FishingInput& input);
     void StepCastRadar(const FishingInput& input, f32 dt);
     void StepUnderwater(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues);
-    void StepHooked(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues);
+    void StepHooked(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues,
+                    const sim::RulePipelineRegistry* rules);
     void StepCatchCard(const FishingInput& input);
     void StepManilloShop(const FishingInput& input, AudioCueRing* cues);
     void AdvanceFishAI(ActiveFish& fish, f32 dt, f32 lure_match, f32 tech_bonus);

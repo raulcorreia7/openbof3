@@ -15,6 +15,10 @@
 
 #include <vector>
 
+namespace sim {
+class RulePipelineRegistry;
+}
+
 namespace bof3::fairy_village {
 
 using namespace core;
@@ -184,7 +188,8 @@ public:
                    AudioCueRing* cues = nullptr);
     bool BuildRoom(u32 room_index, RoomKind kind, u32 style = 0u);
 
-    void StepTicks(u32 ticks, sim::EventBus* events = nullptr, AudioCueRing* cues = nullptr);
+    void StepTicks(u32 ticks, sim::EventBus* events = nullptr, AudioCueRing* cues = nullptr,
+                   const sim::RulePipelineRegistry* rules = nullptr);
     void AdvanceBattles(u32 count);
 
     // All 10 room services.
@@ -230,7 +235,7 @@ private:
     void LoadGifts(const sim::PrototypeDb& catalog);
     void LoadNumbersPrizes(const sim::PrototypeDb& catalog);
     void InitZones();
-    void StepWorkPower(u32 ticks);
+    void StepWorkPower(u32 ticks, const sim::RulePipelineRegistry* rules);
     void StepExpeditions(u32 ticks, AudioCueRing* cues);
     void StepCopyOrders(u32 ticks);
     [[nodiscard]] FairyMember* FindFairyMut(u32 fairy_id) noexcept;

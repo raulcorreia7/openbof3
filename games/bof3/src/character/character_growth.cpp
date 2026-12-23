@@ -2,9 +2,13 @@
 
 #include <bof3/systems/enemy_scaling.hpp>
 
+#include "scripting/formula_bridge.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
+#include <utility>
 
 namespace bof3 {
 namespace {
@@ -137,7 +141,7 @@ void CharacterGrowth::ApplyStepStats(systems::BaseAttributes& base, const Growth
 
 bool CharacterGrowth::AdvanceOneLevel(entt::registry& reg, const sim::PrototypeDb& catalog, entt::entity member,
                                       StrView char_slug, const GrowthConfig& config, LevelUpSummary& summary,
-                                      sim::EventBus* bus) const {
+                                      sim::EventBus* bus, const sim::RulePipelineRegistry* rules) const {
     if (member == entt::null || !reg.valid(member)) return false;
     auto& base = reg.get_or_emplace<systems::BaseAttributes>(member);
     if (config.vanilla_caps && base.level >= kVanillaMaxLevel) return false;
@@ -158,6 +162,23 @@ bool CharacterGrowth::AdvanceOneLevel(entt::registry& reg, const sim::PrototypeD
         step.intelligence = static_cast<i32>(systems::ScalePlayerLevelUpGain(
             step.intelligence, systems::ScalingFormula::Balanced, false, config.dragon_trial));
     }
+    const std::array<std::pair<StrView, f64>, 3u> stat_params{{
+        {"level", static_cast<f64>(next_level)},
+        {"vanilla_caps", config.vanilla_caps ? 1.0 : 0.0},
+        {"dragon_trial", static_cast<f64>(config.dragon_trial)},
+    }};
+    step.hp = static_cast<i32>(
+        std::llround(scripting::EvaluateCharacterStat(rules, static_cast<f64>(step.hp), member, "hp", stat_params)));
+    step.ap = static_cast<i32>(
+        std::llround(scripting::EvaluateCharacterStat(rules, static_cast<f64>(step.ap), member, "ap", stat_params)));
+    step.power = static_cast<i32>(std::llround(
+        scripting::EvaluateCharacterStat(rules, static_cast<f64>(step.power), member, "power", stat_params)));
+    step.defense = static_cast<i32>(std::llround(
+        scripting::EvaluateCharacterStat(rules, static_cast<f64>(step.defense), member, "defense", stat_params)));
+    step.agility = static_cast<i32>(std::llround(
+        scripting::EvaluateCharacterStat(rules, static_cast<f64>(step.agility), member, "agility", stat_params)));
+    step.intelligence = static_cast<i32>(std::llround(scripting::EvaluateCharacterStat(
+        rules, static_cast<f64>(step.intelligence), member, "intelligence", stat_params)));
 
     base.level = next_level;
     ApplyStepStats(base, step, config.vanilla_caps);
@@ -184,7 +205,7 @@ bool CharacterGrowth::AdvanceOneLevel(entt::registry& reg, const sim::PrototypeD
 
 LevelUpSummary CharacterGrowth::GrantExp(entt::registry& reg, const sim::PrototypeDb& catalog, entt::entity member,
                                          StrView char_slug, i64 exp_gain, const GrowthConfig& config,
-                                         sim::EventBus* bus) const {
+                                         sim::EventBus* bus, const sim::RulePipelineRegistry* rules) const {
     LevelUpSummary summary{.member = member};
     if (member == entt::null || !reg.valid(member)) return summary;
     auto& base = reg.get_or_emplace<systems::BaseAttributes>(member);
@@ -198,7 +219,7 @@ LevelUpSummary CharacterGrowth::GrantExp(entt::registry& reg, const sim::Prototy
     while (!config.vanilla_caps || base.level < kVanillaMaxLevel) {
         const i64 needed = ExpRequiredForLevel(catalog, char_slug, base.level + 1, config.vanilla_caps);
         if (xp.total_exp < needed) break;
-        if (!AdvanceOneLevel(reg, catalog, member, char_slug, config, summary, bus)) break;
+        if (!AdvanceOneLevel(reg, catalog, member, char_slug, config, summary, bus, rules)) break;
     }
 
     if (summary.levels_gained > 0) {

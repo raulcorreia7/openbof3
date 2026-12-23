@@ -2,9 +2,13 @@
 
 #include <bof3/combat_formulas.hpp>
 
+#include "scripting/formula_bridge.hpp"
+
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <limits>
+#include <utility>
 
 namespace bof3 {
 namespace {
@@ -76,7 +80,7 @@ bool TurnScheduler::QualifiesForExTurn(i64 actor_agility, i64 avg_opponent_agili
 }
 
 void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, const TurnOrderOptions& opts,
-                                    sim::DeterministicRng& rng) {
+                                    sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules) {
     m_queue.clear();
     m_cursor = 0u;
     ++m_round_number;
@@ -117,6 +121,14 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
             const i8 noise = RollEnemyAgilityNoise(rng, opts.rng_mode);
             initiative = c.agility + static_cast<i64>(noise);
         }
+        const std::array<std::pair<StrView, f64>, 4u> speed_params{{
+            {"agility", static_cast<f64>(c.agility)},
+            {"level", static_cast<f64>(c.level)},
+            {"is_ally", c.is_ally ? 1.0 : 0.0},
+            {"command_kind", static_cast<f64>(std::to_underlying(c.command_kind))},
+        }};
+        initiative = static_cast<i64>(std::llround(
+            scripting::EvaluateBattleTurnSpeed(rules, static_cast<f64>(initiative), c.entity, speed_params)));
 
         const usize idx = candidates.size();
         candidates.push_back(ScheduledTurn{
@@ -129,7 +141,15 @@ void TurnScheduler::BuildRoundOrder(Span<const RoundCombatantInput> combatants, 
 
         // Authentic EX-Turn: awards a bonus turn when speed dominates opponents.
         if (opts.ex_turn_enabled && !preemptive_only && !ambush_only && c.is_ally) {
-            if (QualifiesForExTurn(c.agility, enemy_avg_agi, enemy_max_agi, opts.rng_mode)) {
+            const bool base_ex = QualifiesForExTurn(c.agility, enemy_avg_agi, enemy_max_agi, opts.rng_mode);
+            const std::array<std::pair<StrView, f64>, 4u> ex_params{{
+                {"agility", static_cast<f64>(c.agility)},
+                {"avg_opponent_agility", static_cast<f64>(enemy_avg_agi)},
+                {"max_opponent_agility", static_cast<f64>(enemy_max_agi)},
+                {"level", static_cast<f64>(c.level)},
+            }};
+            const f64 ex_score = scripting::EvaluateBattleExTurn(rules, base_ex ? 1.0 : 0.0, c.entity, ex_params);
+            if (ex_score >= scripting::kExTurnThreshold) {
                 const usize ex_idx = candidates.size();
                 candidates.push_back(ScheduledTurn{
                     .actor = c.entity,
