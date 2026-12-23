@@ -1,13 +1,105 @@
 #include "runtime.hpp"
 
+#include <array>
 #include <utility>
 
 namespace bof3 {
+namespace {
+
+[[nodiscard]] constexpr UiScreenKind ScreenForMode(GameMode mode) noexcept {
+    constexpr std::array<UiScreenKind, static_cast<usize>(GameMode::GameOver) + 1u> kScreens{
+        UiScreenKind::Title,           // Title
+        UiScreenKind::Title,           // StartMenu
+        UiScreenKind::Title,           // ContinueLoad
+        UiScreenKind::Title,           // NameEntry
+        UiScreenKind::SettingsAndMods, // Config
+        UiScreenKind::FieldHud,        // AreaLoading
+        UiScreenKind::FieldHud,        // Field
+        UiScreenKind::DialogueOverlay, // Dialogue
+        UiScreenKind::FieldHud,        // FieldMenu
+        UiScreenKind::BattleHud,       // BattleTransition
+        UiScreenKind::BattleHud,       // Battle
+        UiScreenKind::BattleHud,       // BattleVictory
+        UiScreenKind::FieldHud,        // WorldMap
+        UiScreenKind::CampMenu,        // Camp
+        UiScreenKind::ShopMenu,        // Shop
+        UiScreenKind::CampMenu,        // Inn
+        UiScreenKind::Title,           // GameOver
+    };
+    const auto idx = static_cast<usize>(mode);
+    return idx < kScreens.size() ? kScreens[idx] : UiScreenKind::FieldHud;
+}
+
+} // namespace
+
+void Runtime::ApplyFeatureFlags() {
+    m_menus.AttachEventBus(m_features.enable_audio_cues ? &m_world.EventsBus() : nullptr);
+    m_menus.UiBridge().SetEnabled(m_features.enable_ui_bridge);
+    if (!m_features.enable_movies && m_movie.State() == MovieState::Playing) {
+        m_movie.Stop();
+        m_mode = m_movie_return_mode;
+    }
+}
+
+void Runtime::EmitCue(AudioCueKind kind, u32 tag) {
+    if (!m_features.enable_audio_cues) return;
+    EmitAudioCue(&m_world.EventsBus(), &m_menus.CueRing(), kind, tag);
+}
+
+void Runtime::SyncUiBridgeForMode(const GameContent& content, bool force_party_sync) {
+    m_last_synced_mode = m_mode;
+    if (!m_features.enable_ui_bridge) return;
+    UiBridgeController& ui = m_menus.UiBridge();
+    if (!ui.IsEnabled()) return;
+    ui.SetActiveScreen(ScreenForMode(m_mode));
+    const FieldMap* area = CurrentArea(content);
+    StrView area_name{};
+    if (area != nullptr) {
+        area_name = area->display_name.empty() ? StrView{area->area_id} : StrView{area->display_name};
+    }
+    if (m_mode == GameMode::ContinueLoad) {
+        ui.SyncSaveSlots(m_session);
+        return;
+    }
+    if (force_party_sync && (m_mode == GameMode::Field || m_mode == GameMode::FieldMenu)) {
+        ui.SyncFieldMenu(m_world.Registry(), m_session, area_name, m_sim_seconds);
+        return;
+    }
+    if (force_party_sync && m_mode == GameMode::Camp) {
+        ui.SyncCamp(m_world.Registry(), m_session, area_name, m_sim_seconds);
+        return;
+    }
+    (void)ui.FlushIfDirty();
+}
+
+void Runtime::SetFeatureFlags(const RuntimeFeatureFlags& flags) {
+    m_features = flags;
+    ApplyFeatureFlags();
+}
+
+void Runtime::SetUiTheme(UiThemeMode theme) {
+    m_menus.UiBridge().SetTheme(theme);
+}
+
+void Runtime::AttachUiBridgeSink(IUiBridgeSink* sink) {
+    m_menus.UiBridge().AttachSink(sink);
+}
+
+void Runtime::RequestMovie(const MovieRequest& request, GameMode return_mode) {
+    m_movie_return_mode = return_mode;
+    if (!m_features.enable_movies) {
+        m_movie.Reset();
+        m_mode = return_mode;
+        return;
+    }
+    (void)m_movie.Begin(request);
+}
 
 void Runtime::RequestAreaLoad(const AreaLoadRequest& request) {
     const GameContent& content = GetGameContent(m_host);
     m_area_loader.BeginLoad(content, request);
     m_mode = GameMode::AreaLoading;
+    EmitCue(AudioCueKind::DoorWarp, request.scene_id);
 }
 
 void Runtime::RequestDialogue(const DialogueRequest& request) {
@@ -19,6 +111,7 @@ void Runtime::RequestDialogue(const DialogueRequest& request) {
 void Runtime::RequestBattle(const BattleRequest& request) {
     m_battle.BeginTransition(request, m_fade);
     m_mode = GameMode::BattleTransition;
+    EmitCue(AudioCueKind::BattleStart, request.encounter_id);
 }
 
 void Runtime::RequestShop(const ShopRequest& request) {
@@ -49,7 +142,7 @@ void Runtime::RequestGameOver() {
 bool Runtime::SaveToSlot(u32 slot_index) {
     const GameContent& content = GetGameContent(m_host);
     OverlayTickArgs args = MakeOverlayArgs(content);
-    return MenusAndWorldController::SaveSlotV2(slot_index, args, m_hero_name);
+    return m_menus.SaveSlot(slot_index, args, m_hero_name);
 }
 
 bool Runtime::LoadFromSlot(u32 slot_index) {
@@ -57,7 +150,7 @@ bool Runtime::LoadFromSlot(u32 slot_index) {
     OverlayTickArgs args = MakeOverlayArgs(content);
     AreaLoadRequest warp{};
     Str loaded_name = m_hero_name;
-    if (!MenusAndWorldController::LoadSlotV2(slot_index, args, loaded_name, warp)) return false;
+    if (!m_menus.LoadSlot(slot_index, args, loaded_name, warp)) return false;
     m_hero_name = std::move(loaded_name);
     RequestAreaLoad(warp);
     return true;

@@ -24,6 +24,8 @@ inline constexpr u32 kNewGameSceneId = 5u;
 inline constexpr u32 kNewGameFadeInFrames = 16u;
 inline constexpr Vec2 kNewGameStartPos{99.5f, 13.0f};
 inline constexpr StrView kDefaultStartAreaId = "area024";
+inline constexpr StrView kIntroMovieId = "intro_fmv";
+inline constexpr StrView kNewGameMovieId = "opening_fmv";
 inline constexpr usize kDefaultSaveSlotCount = 3u;
 inline constexpr i64 kInitialHeroHp = 48;
 inline constexpr i64 kInitialHeroAp = 16;
@@ -84,6 +86,9 @@ struct RuntimeFeatureFlags {
     bool enable_dialogue = true;
     bool enable_post_battle_recovery = true;
     bool use_modern_battle_rules = true;
+    bool enable_ui_bridge = true;
+    bool enable_movies = true;
+    bool enable_audio_cues = true;
     systems::RecoveryMode recovery_mode = systems::RecoveryMode::Cleanse;
 };
 

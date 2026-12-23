@@ -7,7 +7,7 @@ namespace bof3 {
 namespace {
 
 constexpr u32 kReloadMagic = 0x424f4652u; // "BOFR"
-constexpr u32 kReloadVersion = 4u;
+constexpr u32 kReloadVersion = 5u;
 constexpr u8 kMessageSpeedCount = 3u;
 constexpr u8 kWindowStyleCount = 4u;
 constexpr u8 kWindowClutCount = 4u;
@@ -19,6 +19,10 @@ constexpr u8 kFlagDialogue = 1u << 4u;
 constexpr u8 kFlagPostBattleRecovery = 1u << 5u;
 constexpr u8 kFlagModernBattleRules = 1u << 6u;
 constexpr u8 kFlagConfigReturnCamp = 1u << 7u;
+constexpr u8 kExtraFlagUiBridge = 1u << 0u;
+constexpr u8 kExtraFlagMovies = 1u << 1u;
+constexpr u8 kExtraFlagAudioCues = 1u << 2u;
+constexpr u8 kExtraFlagUiThemeModern = 1u << 3u;
 
 struct ReloadHeader {
     u32 magic = kReloadMagic;
@@ -33,7 +37,8 @@ struct ReloadHeader {
     u8 feature_bits = 0u;
     u8 recovery_mode = 0u;
     u8 leader_form = 0u;
-    u16 reserved = 0u;
+    u8 extra_feature_bits = 0u;
+    u8 reserved = 0u;
     u32 area_index = 0u;
     u32 scene_id = 0u;
     u32 scene_step = 0u;
@@ -72,6 +77,22 @@ void UnpackFeatureBits(u8 bits, RuntimeFeatureFlags& flags, bool& return_camp) n
     flags.enable_post_battle_recovery = (bits & kFlagPostBattleRecovery) != 0u;
     flags.use_modern_battle_rules = (bits & kFlagModernBattleRules) != 0u;
     return_camp = (bits & kFlagConfigReturnCamp) != 0u;
+}
+
+[[nodiscard]] u8 PackExtraFeatureBits(const RuntimeFeatureFlags& flags, UiThemeMode theme) noexcept {
+    u8 bits = 0u;
+    if (flags.enable_ui_bridge) bits |= kExtraFlagUiBridge;
+    if (flags.enable_movies) bits |= kExtraFlagMovies;
+    if (flags.enable_audio_cues) bits |= kExtraFlagAudioCues;
+    if (theme == UiThemeMode::Modern) bits |= kExtraFlagUiThemeModern;
+    return bits;
+}
+
+void UnpackExtraFeatureBits(u8 bits, RuntimeFeatureFlags& flags, UiThemeMode& theme) noexcept {
+    flags.enable_ui_bridge = (bits & kExtraFlagUiBridge) != 0u;
+    flags.enable_movies = (bits & kExtraFlagMovies) != 0u;
+    flags.enable_audio_cues = (bits & kExtraFlagAudioCues) != 0u;
+    theme = (bits & kExtraFlagUiThemeModern) != 0u ? UiThemeMode::Modern : UiThemeMode::Classic;
 }
 
 void AppendBytes(std::vector<byte>& out, const void* data, usize size) {
@@ -113,6 +134,8 @@ void Runtime::EnterNewGame(const GameContent& content) {
     m_field.Reset();
     m_battle.Reset();
     m_menus.Reset();
+    ApplyFeatureFlags();
+    m_movie.Reset();
 
     const AreaLoadRequest req{
         .area_id = Str(kDefaultStartAreaId),
@@ -127,6 +150,10 @@ void Runtime::EnterNewGame(const GameContent& content) {
                          m_camera, m_fade,  m_area_index, m_scene_id, m_scene_step};
     m_area_loader.ExecuteLoadNow(req, lctx);
     m_mode = GameMode::Field;
+    if (m_features.enable_movies) {
+        RequestMovie(MovieRequest::Unmounted(kNewGameMovieId), GameMode::Field);
+    }
+    SyncUiBridgeForMode(content, true);
 }
 
 void Runtime::Start(bool is_reload) {
@@ -139,6 +166,12 @@ void Runtime::Start(bool is_reload) {
         m_start_screen.Reset();
         m_name_entry.Reset(m_hero_name);
         m_config_window.Reset();
+        m_movie.Reset();
+        ApplyFeatureFlags();
+        if (m_features.enable_movies) {
+            RequestMovie(MovieRequest::Unmounted(kIntroMovieId), GameMode::Title);
+        }
+        SyncUiBridgeForMode(content, false);
         Render();
         return;
     }
@@ -148,6 +181,9 @@ void Runtime::Start(bool is_reload) {
     if (hdr.magic != kReloadMagic || hdr.version != kReloadVersion) {
         m_mode = GameMode::Title;
         m_title.Reset();
+        m_movie.Reset();
+        ApplyFeatureFlags();
+        SyncUiBridgeForMode(content, false);
         Render();
         return;
     }
@@ -160,6 +196,11 @@ void Runtime::Start(bool is_reload) {
     m_options.autorun = hdr.autorun != 0u;
     m_options.controller_preset = hdr.controller_preset & 1u;
     UnpackFeatureBits(hdr.feature_bits, m_features, m_session.pending_config_return_camp);
+    UiThemeMode ui_theme = UiThemeMode::Classic;
+    UnpackExtraFeatureBits(hdr.extra_feature_bits, m_features, ui_theme);
+    m_movie.Reset();
+    ApplyFeatureFlags();
+    m_menus.UiBridge().SetTheme(ui_theme);
     m_features.recovery_mode = static_cast<systems::RecoveryMode>(
         std::min<u8>(hdr.recovery_mode, static_cast<u8>(systems::RecoveryMode::Full)));
     m_session.leader_form =
@@ -198,6 +239,7 @@ void Runtime::Start(bool is_reload) {
         slot.envelope_bytes.resize(env_len);
         (void)ReadBytes(src, offset, slot.envelope_bytes.data(), env_len);
     }
+    SyncUiBridgeForMode(content, true);
     Render();
 }
 
@@ -211,6 +253,7 @@ void Runtime::Suspend() {
     hdr.autorun = m_options.autorun ? 1u : 0u;
     hdr.controller_preset = m_options.controller_preset;
     hdr.feature_bits = PackFeatureBits(m_features, m_session.pending_config_return_camp);
+    hdr.extra_feature_bits = PackExtraFeatureBits(m_features, m_menus.UiBridge().Theme());
     hdr.recovery_mode = static_cast<u8>(m_features.recovery_mode);
     hdr.leader_form = static_cast<u8>(m_session.leader_form);
     hdr.area_index = m_area_index;

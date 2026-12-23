@@ -55,6 +55,7 @@ void Runtime::TickBattleMode(const GameContent& content, u32 repeated, u32 press
         break;
     case BattleTickResult::EnterVictory:
         m_mode = GameMode::BattleVictory;
+        EmitCue(AudioCueKind::BattleVictory, m_battle.EncounterId());
         break;
     case BattleTickResult::EnterGameOver:
         RequestGameOver();
@@ -175,7 +176,22 @@ enum class TickGroup : u8 {
 
 } // namespace
 
+bool Runtime::TickMovie(u32 pressed, f64 dt) {
+    const MovieState state = m_movie.State();
+    if (state == MovieState::Unavailable) {
+        (void)m_movie.Tick(dt, false);
+        return false;
+    }
+    if (state != MovieState::Playing) return false;
+    const bool skip_pressed = (pressed & (sim::HostInputConfirm | sim::HostInputCancel | sim::HostInputMenu)) != 0u;
+    if (m_movie.Tick(dt, skip_pressed) != MovieAdvanceResult::Finished) return true;
+    if (m_movie.State() == MovieState::Skipped) EmitCue(AudioCueKind::MovieSkip);
+    m_mode = m_movie_return_mode;
+    return true;
+}
+
 void Runtime::TickMode(const GameContent& content, u32 repeated, u32 pressed, f64 dt) {
+    if (TickMovie(pressed, dt)) return;
     switch (ClassifyTickMode(m_mode)) {
     case TickGroup::Frontend:
         TickFrontendMode(content, repeated, pressed);
@@ -183,7 +199,10 @@ void Runtime::TickMode(const GameContent& content, u32 repeated, u32 pressed, f6
     case TickGroup::AreaLoading: {
         AreaLoadContext lctx{m_world,  content, m_session,    m_features, m_story,
                              m_camera, m_fade,  m_area_index, m_scene_id, m_scene_step};
-        if (m_area_loader.Tick(lctx) == AreaLoadResult::Complete) m_mode = GameMode::Field;
+        if (m_area_loader.Tick(lctx) == AreaLoadResult::Complete) {
+            m_mode = GameMode::Field;
+            EmitCue(AudioCueKind::AreaLoaded, m_area_index);
+        }
         break;
     }
     case TickGroup::Field: {
@@ -209,6 +228,7 @@ void Runtime::Tick(f64 dt) {
         m_input_repeat.Step(m_host.input.held_mask & kDirectionalMask, m_host.input.pressed_mask & kDirectionalMask);
     const GameContent& content = GetGameContent(m_host);
     TickMode(content, repeated, m_host.input.pressed_mask, dt);
+    if (m_mode != m_last_synced_mode) SyncUiBridgeForMode(content, true);
     Render();
 }
 

@@ -33,9 +33,14 @@ enum class AudioCueKind : u8 {
     LoadSucceeded,
     SaveLoadFailed,
     GameOver,
+    BattleStart,
+    BattleVictory,
+    DoorWarp,
+    AreaLoaded,
+    MovieSkip,
 };
 
-inline constexpr usize kAudioCueKindCount = static_cast<usize>(AudioCueKind::GameOver) + 1u;
+inline constexpr usize kAudioCueKindCount = static_cast<usize>(AudioCueKind::MovieSkip) + 1u;
 
 enum class AudioCueChannel : u8 {
     Ui = 0,
@@ -79,6 +84,11 @@ inline constexpr std::array<AudioCueMeta, kAudioCueKindCount> kAudioCueTable{{
     {"load_succeeded", AudioCueChannel::System},
     {"save_load_failed", AudioCueChannel::System},
     {"game_over", AudioCueChannel::System},
+    {"battle_start", AudioCueChannel::Fanfare},
+    {"battle_victory", AudioCueChannel::Fanfare},
+    {"door_warp", AudioCueChannel::System},
+    {"area_loaded", AudioCueChannel::System},
+    {"movie_skip", AudioCueChannel::System},
 }};
 
 [[nodiscard]] constexpr core::StrView AudioCueName(AudioCueKind kind) noexcept {
