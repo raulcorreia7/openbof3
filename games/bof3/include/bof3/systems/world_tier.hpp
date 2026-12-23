@@ -23,9 +23,9 @@ inline constexpr i32 kDragonTrialBroodMax = 12;
 inline constexpr i32 kDragonTrialMaxPreset = 16;
 
 inline constexpr f64 kMagicWardHalfK = 250.0;
-inline constexpr f64 kBossTrialHpBonusPerTier = 0.015;
-inline constexpr f64 kBossTrialCoreBonusPerTier = 0.008;
-inline constexpr f64 kOverdrivePressureMul = 1.04;
+inline constexpr f64 kBossTrialHpBonusPerTier = 0.012;
+inline constexpr f64 kBossTrialCoreBonusPerTier = 0.006;
+inline constexpr f64 kOverdrivePressureMul = 1.03;
 inline constexpr f64 kBossRewardBonusFactor = 1.25;
 inline constexpr f64 kBroodHpBase = 1.10;
 inline constexpr f64 kBroodApBase = 1.06;

@@ -1,10 +1,12 @@
 # Changelog
 
-All notable changes to OpenBOF are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Legacy session releases
-(`session-33`, `session-35`, `sdk-play-1`) predate this changelog; future releases use SemVer
-prerelease tags and sections here.
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Legacy session releases (`session-33`, `session-35`, `sdk-play-1`) predate this changelog; future
+releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
@@ -21,8 +23,8 @@ prerelease tags and sections here.
     `Demon`).
   - Added `HitChanceMode`, `EvalReviveHitChancePct` (`100%` in Modern/Lucky/scaling, `75%` retail
     default), `EvalStatusAbilityHitChancePct` (smooth opposed-INT `[35%, 95%]`, `100%` helpful
-    allies, `0%` immune), and `EvalStatChangeDelta` (buffs capped at `+50`, debuffs capped at `-25`
-    normal / `-18` boss).
+    allies, `0%` immune), and `EvalStatChangeDelta` (buffs capped at `+50`, debuffs capped at `-30`
+    normal / `-22` boss).
   - Synced full-spectrum `ScalingFormulaProfile` fields across all five curves (`player_growth_pct`,
     `enemy_stat_mult` with damped Defense, `enemy_reward_mult`, `item_effect_mult`,
     `weapon_effect_mult`, `buff_max_bonus_pct`, `debuff_ratio_scale`, `hit_evade_bias_pct`,
@@ -31,6 +33,13 @@ prerelease tags and sections here.
   - Synced restrained Modern/Lucky RNG bonuses (`Hit +2/+4`, `Evade +2/+4`, `Status +4/+7`,
     `SpellCrit +2/+4`, `LuckyExtraEdge +2`) and `EvalDynamicDifficultyCoupling` (`growth +4%`,
     `heal/item +24%`, `buff +12%`, `regen +20%` caps at positive Dragon Trials).
+  - Added `PartyChangeMode` (`Off`, `AnywhereJoined`, `AnywhereAll`), `CanSwapPartyMember`, and
+    `SwapPartyMemberAnywhere` with optional VFS sprite and palette reload probing.
+  - Finalized orthogonal `#358` scaling balance: non-stacking `HeroicBoostActive`, `boss_pressure_mul`
+    (`1.00/1.00/1.00/1.04/1.06`), `enemy_stat_mult` (`1.00/1.00/1.00/1.03/1.05`), Tiered-only boss
+    trial bonuses (`+0.012` HP / `+0.006` core), `Adaptive` pack scaling as the sole pack-size knob,
+    pack-only `EvalEncounterDifficultyPct` (`+6%` per extra pack, `124%` cap), and boss/normal
+    debuff caps (`-22`/`-30` with `0.70` boss factor).
 - **Visuals & Audio**
   - Added unified physical and spell critical hit feedback (flash, banner, camera punch, and audio
     cue `AudioCueKind::CritHit`, deduplicated per cast) and Defend damage halving in

@@ -40,10 +40,10 @@ TEST_CASE("enemy_scaling covers anchored ScaleEnemyStat, ScaleReward, and unboun
 
     CHECK(ScaleReward({100, RewardKind::Exp, kBaseLevel, kDoubleLevel, 4, 0, 0u, sim::ScaleCurve::Classic}) > 300);
     CHECK(ScaleReward({100, RewardKind::Zenny, kBaseLevel, kDoubleLevel, 4, 0, 0u, sim::ScaleCurve::Classic}) > 250);
-    CHECK(ScaleReward({kBasePackCount, RewardKind::PackCount, kBaseLevel, kHighTargetLevel, 4, 0}) == 36);
-    CHECK(ScaleReward({0, RewardKind::Reinforcements, kBaseLevel, kHighTargetLevel, 4, 0}) == 30);
+    CHECK(ScaleReward({kBasePackCount, RewardKind::PackCount, kBaseLevel, kHighTargetLevel, 4, 0}) == kBasePackCount);
+    CHECK(ScaleReward({0, RewardKind::Reinforcements, kBaseLevel, kHighTargetLevel, 4, 0}) == 0);
     CHECK(EvalEncounterDifficultyPct(0, 0u) == 100);
-    CHECK(EvalEncounterDifficultyPct(20, 4u) == 160);
+    CHECK(EvalEncounterDifficultyPct(20, 4u) == 124);
 
     EnemyScalingConfig cfg{};
     cfg.enabled = true;
@@ -171,11 +171,11 @@ TEST_CASE("enemy_scaling covers 5 formulas, overdrive_boost, DEF < PWR tiers, an
     CHECK(balanced.party_edge_pct == 5);
     CHECK(balanced.boss_pressure_mul == doctest::Approx(1.00));
     CHECK(dynamic.mid_curve_boost == doctest::Approx(0.12));
-    CHECK(dynamic.boss_pressure_mul == doctest::Approx(1.02));
+    CHECK(dynamic.boss_pressure_mul == doctest::Approx(1.00));
     CHECK(tactical.party_edge_pct == 2);
-    CHECK(tactical.boss_pressure_mul == doctest::Approx(1.05));
+    CHECK(tactical.boss_pressure_mul == doctest::Approx(1.04));
     CHECK(overdrive.mid_curve_boost == doctest::Approx(0.16));
-    CHECK(overdrive.boss_pressure_mul == doctest::Approx(1.08));
+    CHECK(overdrive.boss_pressure_mul == doctest::Approx(1.06));
     CHECK(overdrive.skill_cap_pct == 65);
     CHECK(overdrive.magic_cap_pct == 75);
     CHECK(overdrive.heal_cap_pct == 70);
@@ -339,7 +339,7 @@ TEST_CASE("enemy_scaling DragonTrial and SpellCrit remain accurate and bounded")
     CHECK(whelp3.exp_mul == doctest::Approx(std::pow(0.94, 3.0)));
     CHECK(EvalDragonTrialProfile(-10).exp_mul == doctest::Approx(0.70));
 
-    // Boss Dragon Trial bonus (+0.015 HP, +0.008 PWR/INT/Ability) and overdrive_boost (1.04) never affect DEF/AP/AGI.
+    // Boss Dragon Trial bonus (+0.012 HP, +0.006 PWR/INT/Ability) and heroic boost (1.03) never affect DEF/AP/AGI.
     const i64 boss_def_base =
         ScaleEnemyStat({1000, EnemyStatKind::Defense, 10, 10, sim::ScaleCurve::Classic, 10, true, true,
                         EnemyEncounterTier::MajorBoss, BossScalingMode::TieredBosses, ScalingFormula::Classic, false});
@@ -354,8 +354,12 @@ TEST_CASE("enemy_scaling DragonTrial and SpellCrit remain accurate and bounded")
     const i64 boss_hp_od =
         ScaleEnemyStat({1000, EnemyStatKind::Hp, 10, 10, sim::ScaleCurve::Classic, 10, true, true,
                         EnemyEncounterTier::MajorBoss, BossScalingMode::TieredBosses, ScalingFormula::Classic, true});
-    CHECK(boss_hp_base == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.15)));
-    CHECK(boss_hp_od == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.15 * 1.04)));
+    CHECK(boss_hp_base == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.12)));
+    CHECK(boss_hp_od == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.12 * 1.03)));
+    CHECK_FALSE(HeroicBoostActive(ScalingFormula::Overdrive, true));
+    CHECK(HeroicBoostActive(ScalingFormula::Balanced, true));
+    CHECK(ComputeEnemyPackDelta(EnemyPackScaling::Adaptive, encounter_ids::kRandom, EnemyEncounterTier::Normal, 10, 50,
+                                4, 16) == 4u);
 
     CHECK(EvalSpellCritChancePct({.base_pct = 0}) == 0);
     CHECK(EvalSpellCritChancePct({.base_pct = 100}) == 100);
@@ -419,8 +423,10 @@ TEST_CASE("enemy_scaling covers items, regen, hazards, economy, agile crits, and
     CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Classic, false) == 20);
     CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, false) >
           ScalePlayerLevelUpGain(20, ScalingFormula::Dynamic, false));
-    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, true) >
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, true) ==
           ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, false));
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Dynamic, true) >
+          ScalePlayerLevelUpGain(20, ScalingFormula::Dynamic, false));
     CHECK(ScaleEnemyStat({1000, EnemyStatKind::Power, 10, 50, sim::ScaleCurve::Revamped, 0, false, true,
                           EnemyEncounterTier::Normal, BossScalingMode::TieredBosses, ScalingFormula::Overdrive}) >
           ScaleEnemyStat({1000, EnemyStatKind::Power, 10, 50, sim::ScaleCurve::Revamped, 0, false, true,
@@ -461,7 +467,7 @@ TEST_CASE("enemy_scaling covers items, regen, hazards, economy, agile crits, and
                               .kind = EnemyAbilityKind::PercentHp,
                               .favored_party = true,
                               .formula = ScalingFormula::Overdrive,
-                              .overdrive_boost = true}) == 118);
+                              .overdrive_boost = true}) == 112);
 
     // DynamicDifficultyCoupling across growth, heals, items, buffs, and regen.
     const DynamicDifficultyCoupling dt16 = EvalDynamicDifficultyCoupling(16, false);

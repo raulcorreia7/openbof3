@@ -47,7 +47,11 @@ enum class EnemyPackScaling : u8 {
     Subtle = 1,
     Balanced = 2,
     Swarm = 3,
+    Adaptive = 4,
 };
+
+inline constexpr i32 kEnemyPackAdaptive = 4;
+inline constexpr i32 kMaxEnemyPackScaling = 4;
 
 struct TierExponentSpec {
     f64 hp = 1.0;
@@ -75,6 +79,7 @@ inline constexpr f64 kDefaultDebuffRatioScale = 0.35;
 inline constexpr i32 kPackSubtleMaxExtra = 1;
 inline constexpr i32 kPackBalancedMaxExtra = 2;
 inline constexpr i32 kPackSwarmMaxExtra = 3;
+inline constexpr i32 kPackAdaptiveMaxExtra = 4;
 
 struct ScalingFormulaProfile {
     ScalingFormula formula = ScalingFormula::Balanced;
@@ -251,7 +256,7 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
     {ScalingFormula::Dynamic,
      0.12,
      0.90,
-     1.02,
+     1.00,
      48,
      55,
      50,
@@ -263,7 +268,7 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
      134,
      0.34,
      105,
-     1.02,
+     1.00,
      1.04,
      1.10,
      1.15,
@@ -278,7 +283,7 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
     {ScalingFormula::Tactical,
      0.14,
      0.95,
-     1.05,
+     1.04,
      38,
      42,
      40,
@@ -290,7 +295,7 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
      128,
      0.36,
      100,
-     1.06,
+     1.03,
      1.08,
      1.08,
      1.12,
@@ -305,7 +310,7 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
     {ScalingFormula::Overdrive,
      0.16,
      0.88,
-     1.08,
+     1.06,
      65,
      75,
      70,
@@ -317,7 +322,7 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
      138,
      0.35,
      112,
-     1.08,
+     1.05,
      1.12,
      1.20,
      1.25,
@@ -333,6 +338,10 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
 [[nodiscard]] constexpr bool IsBossEncounterTier(EnemyEncounterTier tier) noexcept {
     return tier == EnemyEncounterTier::MiniBoss || tier == EnemyEncounterTier::MajorBoss ||
            tier == EnemyEncounterTier::SuperBoss;
+}
+
+[[nodiscard]] constexpr bool HeroicBoostActive(ScalingFormula formula, bool overdrive_boost) noexcept {
+    return overdrive_boost && formula != ScalingFormula::Overdrive;
 }
 
 namespace detail {
@@ -562,6 +571,8 @@ inline constexpr std::array<u8, kEnemyTypeTableSize> kEnemyTypeOverrideTable = M
         return kPackBalancedMaxExtra;
     case EnemyPackScaling::Swarm:
         return kPackSwarmMaxExtra;
+    case EnemyPackScaling::Adaptive:
+        return kPackAdaptiveMaxExtra;
     }
     return 0;
 }

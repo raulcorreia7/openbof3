@@ -2,8 +2,11 @@
 #include <bof3/systems/battle.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
+#include <bof3/systems/post_battle_recovery.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/systems/ui_contracts.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/platform/directory_mount.hpp>
 
 #include <doctest/doctest.h>
 #include <memory>
@@ -381,8 +384,10 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
     CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 180}) == 12);
     CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 10000, .is_party_caster = true, .overdrive_boost = true}) == 15);
     CHECK(EvalStatChangeDelta({.delta = 45, .atk_int = 10000, .is_party_caster = true, .overdrive_boost = true}) == 50);
-    CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = false}) == -25);
+    CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = false}) == -26);
     CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = true}) == -18);
+    CHECK(EvalStatChangeDelta({.delta = -30, .atk_int = 500, .def_int = 1, .target_is_boss = false}) == -30);
+    CHECK(EvalStatChangeDelta({.delta = -30, .atk_int = 500, .def_int = 1, .target_is_boss = true}) == -22);
     CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 200, .formula = ScalingFormula::Overdrive}) >
           EvalStatChangeDelta({.delta = 10, .atk_int = 200, .formula = ScalingFormula::Classic}));
     CHECK(EvalPhysicalHitChancePct({.raw_accuracy = 80,
@@ -534,6 +539,63 @@ TEST_CASE("bof3 systems: classic vs modern UI swap and typed domain catalog") {
     CHECK(catalog.DispatchBossSpawn(reg, boss001, roster.active_members[0]) == 1u);
     CHECK(catalog.DispatchMagicCast(reg, flare, roster.active_members[0]) == 1u);
     CHECK(hooks_fired == 4u);
+}
+
+TEST_CASE("bof3 systems: party change anywhere modes and VFS sprite/palette reload") {
+    entt::registry reg;
+    PartyRoster roster;
+
+    const entt::entity ryu = SpawnCombatant(reg, BaseAttributes{}, true);
+    const entt::entity nina = SpawnCombatant(reg, BaseAttributes{}, true);
+    const entt::entity peco = SpawnCombatant(reg, BaseAttributes{}, true);
+    reg.emplace<PartyCondition>(ryu, PartyCondition{kStatusNone, 0, 10, 100, true});
+    reg.emplace<PartyCondition>(nina, PartyCondition{kStatusNone, 0, 10, 100, true});
+    reg.emplace<PartyCondition>(peco, PartyCondition{kStatusNone, 0, 10, 100, false});
+
+    REQUIRE(AddPartyMember(roster, ryu, true));
+    REQUIRE(AddPartyMember(roster, nina, false));
+    REQUIRE(AddPartyMember(roster, peco, false));
+
+    // Off rejects all swaps.
+    CHECK_FALSE(CanSwapPartyMember(reg, roster, nina, PartyChangeMode::Off));
+    CHECK_FALSE(CanSwapPartyMember(reg, roster, peco, PartyChangeMode::Off));
+    CHECK_FALSE(SwapPartyMemberAnywhere(reg, roster, ryu, nina, PartyChangeMode::Off));
+
+    // AnywhereJoined accepts joined reserve members and rejects unjoined ones.
+    CHECK(CanSwapPartyMember(reg, roster, nina, PartyChangeMode::AnywhereJoined));
+    CHECK_FALSE(CanSwapPartyMember(reg, roster, peco, PartyChangeMode::AnywhereJoined));
+    CHECK_FALSE(SwapPartyMemberAnywhere(reg, roster, ryu, peco, PartyChangeMode::AnywhereJoined));
+
+    // Build an in-memory VFS with Nina's sprite and palette only (no peco palette).
+    auto mount = io::MakeMemoryMount({
+        {"sprites/nina.bin", {std::byte{0x01}}},
+        {"palettes/nina.pal", {std::byte{0x02}}},
+        {"sprites/peco.bin", {std::byte{0x03}}},
+    });
+    REQUIRE(mount.has_value());
+    io::Vfs vfs;
+    vfs.Add(*mount);
+
+    PartySwapSpriteReload nina_reload{};
+    nina_reload.sprite_vfs_path = "sprites/nina.bin";
+    nina_reload.palette_vfs_path = "palettes/nina.pal";
+    REQUIRE(SwapPartyMemberAnywhere(reg, roster, ryu, nina, PartyChangeMode::AnywhereJoined, &nina_reload, &vfs));
+    CHECK(roster.leader == nina);
+    CHECK(nina_reload.member == nina);
+    CHECK(nina_reload.sprite_loaded);
+    CHECK(nina_reload.palette_loaded);
+
+    // AnywhereAll allows unjoined reserve members, marks joined=true, and reports VFS reload status.
+    CHECK(CanSwapPartyMember(reg, roster, peco, PartyChangeMode::AnywhereAll));
+    PartySwapSpriteReload peco_reload{};
+    peco_reload.sprite_vfs_path = "sprites/peco.bin";
+    peco_reload.palette_vfs_path = "palettes/missing.pal";
+    REQUIRE(SwapPartyMemberAnywhere(reg, roster, nina, peco, PartyChangeMode::AnywhereAll, &peco_reload, &vfs));
+    CHECK(roster.leader == peco);
+    CHECK(reg.get<PartyCondition>(peco).joined);
+    CHECK(peco_reload.member == peco);
+    CHECK(peco_reload.sprite_loaded);
+    CHECK_FALSE(peco_reload.palette_loaded);
 }
 
 } // namespace

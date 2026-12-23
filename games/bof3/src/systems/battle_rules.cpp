@@ -122,7 +122,8 @@ i64 EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept {
         }
         rng_bonus += profile.hit_evade_bias_pct;
     }
-    const i64 od_bonus = (req.is_party_defender && req.overdrive_scaling) ? kEvadeOverdriveBonus : 0;
+    const i64 od_bonus =
+        (req.is_party_defender && HeroicBoostActive(req.formula, req.overdrive_scaling)) ? kEvadeOverdriveBonus : 0;
     const i64 floor_eva = base > 0 ? std::max<i64>(1, base / 2) : 0;
     return std::clamp<i64>(base + agi_delta + acc_gap + rng_bonus + od_bonus, floor_eva, kEvadeMaxPct);
 }
@@ -171,8 +172,11 @@ i64 EvalStatChangeDelta(const StatChangeScaleRequest& req) noexcept {
         const f64 eff_int = static_cast<f64>(std::max<i64>(0, req.atk_int));
         const f64 dt_bonus =
             EvalDynamicDifficultyCoupling(req.dragon_trial, req.formula == ScalingFormula::Classic).buff_dt_bonus_pct;
-        const f64 max_bonus = profile.buff_max_bonus_pct +
-                              ((req.is_party_caster && req.overdrive_boost) ? kBuffOverdriveBonusPct : 0.0) + dt_bonus;
+        const f64 max_bonus =
+            profile.buff_max_bonus_pct +
+            ((req.is_party_caster && HeroicBoostActive(req.formula, req.overdrive_boost)) ? kBuffOverdriveBonusPct
+                                                                                          : 0.0) +
+            dt_bonus;
         const f64 bonus_pct = EvalHyperbolicCap(eff_int, max_bonus, kBuffIntHalfK);
         const i64 scaled = static_cast<i64>(
             std::llround(static_cast<f64>(req.delta) * (1.0 + (bonus_pct / static_cast<f64>(kMaxPercent)))));
@@ -182,8 +186,9 @@ i64 EvalStatChangeDelta(const StatChangeScaleRequest& req) noexcept {
     const f64 atk = static_cast<f64>(std::max<i64>(0, req.atk_int));
     const f64 def = static_cast<f64>(std::max<i64>(0, req.def_int));
     const f64 denom = atk + def + kDebuffIntAnchor;
-    const f64 factor =
+    f64 factor =
         denom > 0.0 ? std::max(kDebuffMinFactor, 1.0 + (profile.debuff_ratio_scale * (atk - def) / denom)) : 1.0;
+    if (req.target_is_boss) factor *= kBossDebuffBaseFactor;
     const i64 max_mag = req.target_is_boss ? kStatDebuffBossMaxMag : kStatDebuffNormalMaxMag;
     const i64 mag = std::clamp<i64>(static_cast<i64>(std::llround(static_cast<f64>(-req.delta) * factor)), 1, max_mag);
     return -mag;

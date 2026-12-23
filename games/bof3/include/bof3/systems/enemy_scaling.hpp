@@ -114,7 +114,7 @@ struct EnemyScalingConfig {
     bool enabled = false;
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
     ScalingFormula formula = ScalingFormula::Balanced;
-    BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
+    BossScalingMode boss_scaling_mode = BossScalingMode::Native;
     EnemyPackScaling enemy_pack_scaling = EnemyPackScaling::Off;
     bool overdrive_boost = false;
     f64 hp_exponent = kEnemyHpExponent;
@@ -148,6 +148,8 @@ struct EnemyStatScaleRequest {
     BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
+    i32 party_avg_level = 0;
+    i32 max_level = kTrialLegacyCapLevel;
 };
 struct AbilityScaleRequest {
     i64 value = 0;
@@ -171,6 +173,8 @@ struct AbilityScaleRequest {
     BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
+    i32 party_avg_level = 0;
+    i32 max_level = kTrialLegacyCapLevel;
 };
 struct HealScaleRequest {
     i64 value = 0;
@@ -192,6 +196,8 @@ struct HealScaleRequest {
     BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
+    i32 party_avg_level = 0;
+    i32 max_level = kTrialLegacyCapLevel;
 };
 struct ItemScaleRequest {
     i64 amount = 0;
@@ -246,6 +252,9 @@ struct RewardScaleRequest {
     EnemyPackScaling enemy_pack_scaling = EnemyPackScaling::Off;
     i32 encounter_id = encounter_ids::kRandom;
     Opt<ScalingFormula> formula = std::nullopt;
+    BossScalingMode boss_scaling_mode = BossScalingMode::Native;
+    i32 party_avg_level = 0;
+    i32 max_level = kTrialLegacyCapLevel;
 };
 struct EconomyScaleRequest {
     i64 value = 0;
@@ -293,6 +302,10 @@ struct AdventureScaleRequest {
 }
 [[nodiscard]] constexpr bool IsSentinelVital(i64 value) noexcept {
     return value == kSentinelVitalValue;
+}
+[[nodiscard]] constexpr i32 ResolvePartyAvgLevelForWorldTier(i64 effective_level, i32 party_avg_level) noexcept {
+    if (party_avg_level > 0) return party_avg_level;
+    return static_cast<i32>(effective_level > 0 ? effective_level : 1);
 }
 [[nodiscard]] bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept;
 [[nodiscard]] i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boost = false,

@@ -221,8 +221,9 @@ inline constexpr i64 kStatusMaxPct = 95;
 inline constexpr i64 kStatusModernBonusPct = 4;
 inline constexpr i64 kStatusLuckyBonusPct = 7;
 inline constexpr i64 kStatBuffMaxDelta = 50;
-inline constexpr i64 kStatDebuffNormalMaxMag = 25;
-inline constexpr i64 kStatDebuffBossMaxMag = 18;
+inline constexpr i64 kStatDebuffNormalMaxMag = 30;
+inline constexpr i64 kStatDebuffBossMaxMag = 22;
+inline constexpr f64 kBossDebuffBaseFactor = 0.70;
 
 struct ReviveHitRequest {
     i64 raw_hit_pct = kReviveClassicHitPct;
