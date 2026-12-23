@@ -225,6 +225,20 @@ void HashVfsFile(u64& hash, const io::Vfs& vfs, std::string_view path) {
     return it == map.end() ? std::string_view{} : std::string_view{it->second};
 }
 
+[[nodiscard]] bool NormalizeLanguageCode(std::string_view code, std::string& out) {
+    if (code.empty() || code.size() > kMaxLanguageCodeBytes) return false;
+    out.clear();
+    out.reserve(code.size());
+    for (const char raw : code) {
+        char ch = raw;
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+        const bool valid = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
+        if (!valid) return false;
+        out.push_back(ch);
+    }
+    return true;
+}
+
 [[nodiscard]] bool MapHasPrefix(const LocalizationCatalog::StringMap& map, std::string_view prefix) noexcept {
     const auto it = map.lower_bound(prefix);
     return it != map.end() && it->first.starts_with(prefix);
@@ -317,6 +331,39 @@ bool LocalizationCatalog::LoadFromVfs(const io::Vfs& vfs, std::string_view prefi
     m_outline_meta = std::move(candidate.m_outline_meta);
     ++m_revision;
     return loaded_any;
+}
+
+bool LocalizationCatalog::LoadLanguagePackFromVfs(const io::Vfs& vfs, std::string_view code) {
+    std::string norm;
+    if (!NormalizeLanguageCode(code, norm)) return false;
+    const std::string base_dir = JoinVfsPath("assets/localizations", norm);
+    const std::string root_toml = base_dir + ".toml";
+    const std::string hex_path = base_dir + ".hex";
+
+    LocalizationCatalog candidate;
+    bool loaded_any = false;
+    bool loaded_hex = false;
+    if (const auto base = io::ReadText(vfs, root_toml, kMaxLocalizationCatalogBytes)) {
+        if (!candidate.LoadToml(*base)) return false;
+        loaded_any = true;
+    }
+    usize remaining = kMaxLocalizationTotalBytes;
+    for (const auto& file : SortedVfsTomlFiles(vfs, base_dir)) {
+        const auto chunk = io::ReadText(vfs, file, std::min(remaining, kMaxLocalizationCatalogBytes));
+        if (!chunk || !candidate.MergeToml(*chunk, true)) return false;
+        remaining -= chunk->size();
+        loaded_any = true;
+    }
+    if (const auto hex = io::ReadText(vfs, hex_path, kMaxLocalizationFontBytes)) {
+        if (!candidate.m_bitmap_font.LoadHex(*hex)) return false;
+        loaded_any = true;
+        loaded_hex = true;
+    }
+    if (!loaded_any) return false;
+    m_language_strings = std::move(candidate.m_local_strings);
+    if (loaded_hex) m_bitmap_font = std::move(candidate.m_bitmap_font);
+    ++m_revision;
+    return true;
 }
 
 bool LocalizationCatalog::PollVfsReload(const io::Vfs& vfs) {

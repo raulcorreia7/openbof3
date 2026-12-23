@@ -2,6 +2,7 @@
 #include <bof3/field_controls.hpp>
 #include <bof3/session.hpp>
 #include <bof3/session_controls.hpp>
+#include <bof3/systems/localization.hpp>
 #include <bof3/types.hpp>
 #include <engine/sim/mod_profile.hpp>
 #include <openbof/modding/mod_runtime.hpp>
@@ -70,9 +71,11 @@ std::expected<void, std::string> InstallSession(const EngineApi* api, const bof3
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     ctx.get<bof3::ScenarioState>().variables.resize(session.script_slots);
     ctx.emplace<bof3::CampaignCatalog>();
+    auto& localization = ctx.emplace<bof3::systems::LocalizationCatalog>();
     constexpr u32 kDialogueStockFlags = 256u;
-    ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(), kDialogueStockFlags,
-                                       "en");
+    auto& preview = ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(),
+                                                       kDialogueStockFlags, "en");
+    preview.SetLocalizationCatalog(&localization);
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     auto& events = static_cast<SimWorld*>(api->world)->EventsBus();
     ctx.emplace<bof3::CampaignDisplay>(ctx.get<HostBridge>(), events, ctx.find<bof3::DialoguePreview>());
@@ -118,7 +121,9 @@ void OnUnload(const EngineApi* api, bool) {
     if (!api || !api->registry) return;
     auto& ctx = Context(api);
     ctx.erase<bof3::CampaignDisplay>();
+    if (auto* preview = ctx.find<bof3::DialoguePreview>()) preview->SetLocalizationCatalog(nullptr);
     ctx.erase<bof3::DialoguePreview>();
+    ctx.erase<bof3::systems::LocalizationCatalog>();
     if (auto* pack = ctx.find<bof3::PackState>()) {
         pack->mods.Release(ctx, ctx.find<sim::ModStateSnapshot>());
     }

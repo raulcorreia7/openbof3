@@ -25,6 +25,10 @@ prerelease tags and sections here.
   - Added VFS-backed `version = 1` TOML localization loading (`[strings]`, `[game.*]`, `[master]`,
     and `[area]` with layer precedence), Unifont `.hex` bitmap font loading, TTF/OTF fallback
     metadata, and atomic VFS hot-reload.
+  - Added `LocalizationCatalog::LoadLanguagePackFromVfs` (mirroring the `languages.pk4` layout
+    under `assets/localizations/<code>.toml`, `assets/localizations/<code>/*.toml`, and optional
+    `.hex` bitmap fonts), ten typed semantic lookup helpers (`ResolveItem` through `ResolveArea`),
+    and session-scoped `LocalizationCatalog` fallback wiring in `DialoguePreview`.
 - **For Modders**
   - Added seven additive C11 functions to the editor host ABI (`sdk/ffi/include/openbof/editor_host.h`)
     while leaving all 21 ABI v1 functions and struct layouts unchanged: `openbof_editor_exec_script`,

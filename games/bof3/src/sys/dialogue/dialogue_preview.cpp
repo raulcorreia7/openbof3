@@ -2,6 +2,7 @@
 
 #include <bof3/dialogue.hpp>
 #include <bof3/scenario_state.hpp>
+#include <bof3/systems/localization.hpp>
 #include <bof3/types.hpp>
 
 #include "../flags.hpp"
@@ -22,6 +23,7 @@ struct DialoguePreview::Impl {
     std::string locale;
     std::string pack_id;
     std::shared_ptr<const DialogueTextTable> texts;
+    const systems::LocalizationCatalog* localization = nullptr;
     std::unique_ptr<DialogueSession> session;
 
     Impl(ScenarioState& scenario_ref, FlagStore& flags_ref, u32 stock, std::string_view locale_text)
@@ -32,8 +34,11 @@ struct DialoguePreview::Impl {
 
     static std::string_view ResolveText(void* user, std::string_view key, std::string_view) noexcept {
         const auto& self = *static_cast<const Impl*>(user);
-        if (!self.texts) return {};
-        return self.texts->find(key);
+        if (self.texts) {
+            if (const std::string_view found = self.texts->find(key); !found.empty()) return found;
+        }
+        if (self.localization != nullptr) return self.localization->Resolve(key);
+        return {};
     }
 
     void Disable() {
@@ -174,6 +179,10 @@ DialogueStatus DialoguePreview::Status() const noexcept {
 }
 const DialogueSession& DialoguePreview::Session() const noexcept {
     return *m_impl->session;
+}
+
+void DialoguePreview::SetLocalizationCatalog(const systems::LocalizationCatalog* catalog) noexcept {
+    m_impl->localization = catalog;
 }
 
 } // namespace bof3

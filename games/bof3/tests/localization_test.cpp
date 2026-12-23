@@ -142,3 +142,98 @@ TEST_CASE("localization loads Unifont .hex bitmap glyphs, TTF fallback metadata,
     CHECK_FALSE(cat.PollVfsReload(v_bad));
     CHECK(cat.Resolve("greeting") == "Updated Greeting!");
 }
+
+TEST_CASE("localization loads language packs from VFS with all 10 semantic domains and layer precedence") {
+    constexpr std::string_view kPtBrRoot = R"(
+version = 1
+
+[strings]
+"menu.confirm" = "Confirmar"
+"title.settings" = "Configurações"
+"game.dialogue.intro" = "Olá, Ryu!"
+)";
+    constexpr std::string_view kPtBrGameData = R"(
+version = 1
+
+[game.item]
+"1" = "Maçã Verde"
+
+[game.vital_item]
+"2" = "Folha Vital"
+
+[game.weapon]
+"3" = "Espada Real"
+
+[game.armor]
+"4" = "Cota de Malha"
+
+[game.accessory]
+"5" = "Anel de Rubi"
+
+[game.ability]
+"10" = "Sopro de Fogo"
+
+[game.character]
+"0" = "Ryu"
+
+[game.enemy]
+"12" = "Goblin"
+
+[master]
+"0" = "Bunyan"
+
+[area]
+"1" = "McNeil"
+)";
+    constexpr std::string_view kJaHex = "0041:00000018242442427E42424242000000\n"
+                                        "3042:000010107C10187C525252522C00000000000000000000000000000000000000\n";
+
+    const io::Vfs vfs = MakeTestVfs({
+        {"assets/localizations/pt-br.toml", kPtBrRoot},
+        {"assets/localizations/pt-br/game_data.toml", kPtBrGameData},
+        {"assets/localizations/ja-jp.hex", kJaHex},
+        {"assets/localizations/bad.toml", "version = 2\n[strings]\n\"x\" = \"y\"\n"},
+    });
+
+    LocalizationCatalog cat;
+    REQUIRE(cat.LoadLanguagePackFromVfs(vfs, "PT-BR"));
+    const u64 rev_after_pt = cat.Revision();
+    CHECK(rev_after_pt > 0u);
+    CHECK(cat.Resolve("menu.confirm") == "Confirmar");
+    CHECK(cat.Resolve("title.settings") == "Configurações");
+    CHECK(cat.Resolve("game.dialogue.intro") == "Olá, Ryu!");
+    CHECK(cat.ResolveItem("1") == "Maçã Verde");
+    CHECK(cat.ResolveVitalItem("2") == "Folha Vital");
+    CHECK(cat.ResolveWeapon("3") == "Espada Real");
+    CHECK(cat.ResolveArmor("4") == "Cota de Malha");
+    CHECK(cat.ResolveAccessory("5") == "Anel de Rubi");
+    CHECK(cat.ResolveAbility("10") == "Sopro de Fogo");
+    CHECK(cat.ResolveCharacter("0") == "Ryu");
+    CHECK(cat.ResolveEnemy("12") == "Goblin");
+    CHECK(cat.ResolveMaster("0") == "Bunyan");
+    CHECK(cat.ResolveArea("1") == "McNeil");
+
+    // Layer precedence: script > mod > local > language > fallback.
+    REQUIRE(cat.LoadToml("version = 1\n[strings]\n\"menu.confirm\" = \"LocalConfirm\"\n"));
+    CHECK(cat.Resolve("menu.confirm") == "LocalConfirm");
+    CHECK(cat.ResolveItem("1") == "Maçã Verde");
+    cat.SetModLayer({{"menu.confirm", "ModConfirm"}});
+    CHECK(cat.Resolve("menu.confirm") == "ModConfirm");
+    cat.SetScriptLayer({{"menu.confirm", "ScriptConfirm"}});
+    CHECK(cat.Resolve("menu.confirm") == "ScriptConfirm");
+    CHECK(cat.Resolve("unknown.key", "Fallback") == "Fallback");
+
+    // Invalid path, missing pack, or bad schema preserve previous state and revision.
+    const u64 rev_before_bad = cat.Revision();
+    CHECK_FALSE(cat.LoadLanguagePackFromVfs(vfs, "../escape"));
+    CHECK_FALSE(cat.LoadLanguagePackFromVfs(vfs, "missing-lang"));
+    CHECK_FALSE(cat.LoadLanguagePackFromVfs(vfs, "bad"));
+    CHECK(cat.Revision() == rev_before_bad);
+    CHECK(cat.ResolveItem("1") == "Maçã Verde");
+
+    // Optional .hex font pack loads into the bitmap font catalog.
+    CHECK(cat.LoadLanguagePackFromVfs(vfs, "ja-jp"));
+    CHECK(cat.BitmapFont().Size() == 2u);
+    CHECK(cat.BitmapFont().Find(0x3042u) != nullptr);
+    CHECK(cat.ResolveItem("1", "Missing") == "Missing");
+}
