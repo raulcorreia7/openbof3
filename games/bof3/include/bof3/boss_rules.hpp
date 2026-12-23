@@ -122,6 +122,13 @@ struct MineCollapse {
     u8 script_id{};
     std::span<const u8> scripts{};
 };
+struct BossPhaseHint {
+    u8 phase_tier{1};
+    u8 ticket_priority_tier{2};
+    bool allow_signature{false};
+    bool escalate_aoe{false};
+};
+
 struct BossRules {
     static constexpr u8 kBattleResultVictory = 0x02;
 
@@ -132,6 +139,7 @@ struct BossRules {
     [[nodiscard]] static BossEndingDecision EvaluateEnding(u32 encounter_id, u8 result_flags,
                                                            u8 current_script_var0) noexcept;
     [[nodiscard]] static BossEndBattleDecision EvaluateEndBattle(u32 encounter_id) noexcept;
+    [[nodiscard]] static BossPhaseHint EvaluatePhaseHint(u32 ai_id, f64 hp_ratio) noexcept;
 };
 
 } // namespace bof3
