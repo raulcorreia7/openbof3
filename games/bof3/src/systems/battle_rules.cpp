@@ -92,7 +92,7 @@ bool VanillaRules::CheckExamineLearn(i32 base_denom, u32 attempts, sim::Determin
 i64 ModernRules::ComputeDamage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
                                const SpellPrototype* spell, bool is_ally_attacker, const Vitals& attacker_vitals,
                                sim::DeterministicRng& rng) const {
-    (void)rng;
+    m_last_crit = false;
     const auto raw_offense = static_cast<i64>(std::llround(OffensiveStat(attacker, spell)));
     const i64 eff_offense = sim::EvalEffectiveStat(raw_offense, kUnboundStatCap, m_curve);
     const f64 scaled_raw = spell != nullptr ? (spell->base_power + (static_cast<f64>(eff_offense) * spell->power_scale))
@@ -126,6 +126,7 @@ i64 ModernRules::ComputeDamage(const ResolvedAttributes& attacker, const Resolve
                                     .rng_bonus_pct = bonus});
         if (chance >= kNeutralRatePct || rng.RollPercent(chance, is_ally_attacker)) {
             dmg = ApplySpellCritDamage(dmg);
+            m_last_crit = true;
         }
     }
     return dmg;

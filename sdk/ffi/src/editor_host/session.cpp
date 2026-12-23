@@ -84,9 +84,9 @@ openbof_editor_status_t openbof_editor_host::Tick(f64 dt_sec) {
         return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
     }
     if (mode == OPENBOF_EDITOR_MODE_PLAYING) {
-        RunSimTick(dt_sec);
+        RunSimTick(dt_sec * time_scale);
     } else if (mode == OPENBOF_EDITOR_MODE_STEPPING) {
-        RunSimTick(dt_sec);
+        RunSimTick(dt_sec * time_scale);
         mode = OPENBOF_EDITOR_MODE_PAUSED;
     } else if (mode == OPENBOF_EDITOR_MODE_EDIT) {
         game_host.RenderExtract(0.0);
@@ -99,7 +99,7 @@ openbof_editor_status_t openbof_editor_host::StepFrame() {
         return OPENBOF_EDITOR_STATUS_INVALID_TRANSITION;
     }
     mode = OPENBOF_EDITOR_MODE_STEPPING;
-    RunSimTick(fixed_dt_sec);
+    RunSimTick(fixed_dt_sec * time_scale);
     mode = OPENBOF_EDITOR_MODE_PAUSED;
     return OPENBOF_EDITOR_STATUS_OK;
 }

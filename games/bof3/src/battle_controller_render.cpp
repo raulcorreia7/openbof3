@@ -35,7 +35,14 @@ constexpr Vec4 kBattleHighlightColor{1.0f, 0.9f, 0.45f, 1.0f};
 constexpr Vec4 kPopupHealColor{0.42f, 0.96f, 0.56f, 1.0f};
 constexpr Vec4 kPopupCritColor{1.0f, 0.84f, 0.25f, 1.0f};
 constexpr Vec4 kPopupMissColor{0.72f, 0.78f, 0.90f, 1.0f};
+constexpr Vec4 kCritFlashColor{1.0f, 0.96f, 0.80f, 1.0f};
 constexpr f32 kPopupCritHeight = 11.0f;
+constexpr f32 kCritCueDurationSec = 0.28f;
+constexpr f32 kCritFlashPeakAlpha = 0.35f;
+constexpr f32 kCritCameraPunchPx = 4.0f;
+constexpr f32 kCritBannerX = 116.0f;
+constexpr f32 kCritBannerY = 52.0f;
+constexpr u32 kCritFlashLayer = 40u;
 
 [[nodiscard]] Vec4 PopupColor(DamagePopupKind kind) noexcept {
     switch (kind) {
@@ -63,6 +70,31 @@ constexpr std::array<const char*, kBattleCommandCount> kCommandNames{
 };
 
 } // namespace
+
+void BattleController::EmitCritFeedback(sim::EventBus* bus, bool is_spell_crit, bool& cast_emitted) {
+    if (cast_emitted) return;
+    cast_emitted = true;
+    ++m_crit_cue_count;
+    m_crit_visual = CritVisualState{
+        .remaining_sec = kCritCueDurationSec,
+        .duration_sec = kCritCueDurationSec,
+        .flash_alpha = kCritFlashPeakAlpha,
+        .camera_punch_px = kCritCameraPunchPx,
+        .banner_visible = true,
+        .is_spell_crit = is_spell_crit,
+    };
+    EmitAudioCue(bus, nullptr, AudioCueKind::CritHit, m_request.encounter_id);
+}
+
+void BattleController::AdvanceCritVisual(f64 dt) noexcept {
+    if (m_crit_visual.remaining_sec <= 0.0f || dt <= 0.0) return;
+    m_crit_visual.remaining_sec = std::max(0.0f, m_crit_visual.remaining_sec - static_cast<f32>(dt));
+    const f32 ratio =
+        m_crit_visual.duration_sec > 0.0f ? (m_crit_visual.remaining_sec / m_crit_visual.duration_sec) : 0.0f;
+    m_crit_visual.flash_alpha = kCritFlashPeakAlpha * ratio;
+    m_crit_visual.camera_punch_px = kCritCameraPunchPx * ratio;
+    m_crit_visual.banner_visible = m_crit_visual.remaining_sec > 0.0f;
+}
 
 void BattleController::RenderTransition(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art,
                                         f32 ratio) const {
@@ -101,6 +133,13 @@ void BattleController::RenderBattle(sim::RenderFrameOutput& frame, Span<const si
         const f32 text_h = entry.kind == DamagePopupKind::Crit ? kPopupCritHeight : kBattleTextHeight;
         Label(frame, c.X(px), c.Y(py), c.H(text_h), FormatPopupText(entry, plan), PopupColor(entry.kind),
               kCanvasLabelLayer + 1u);
+    }
+    if (m_crit_visual.banner_visible) {
+        Vec4 flash = kCritFlashColor;
+        flash.w = m_crit_visual.flash_alpha;
+        Rect(frame, 0.0f, 0.0f, 1.0f, 1.0f, flash, kCritFlashLayer);
+        Label(frame, c.X(kCritBannerX + m_crit_visual.camera_punch_px), c.Y(kCritBannerY), c.H(kPopupCritHeight),
+              "CRITICAL!", kPopupCritColor, kCanvasLabelLayer + 2u);
     }
     frame.location = "battle";
 }

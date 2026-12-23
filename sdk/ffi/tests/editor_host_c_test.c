@@ -95,6 +95,14 @@ static int TestAbiAndInvalidArgs(void) {
     CHECK(openbof_editor_trigger_feedback_cue(NULL, "ui.confirm", 0.5f, 50U) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
     CHECK(openbof_editor_list_subsystems(NULL, NULL, 0U, &written) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
     CHECK(openbof_editor_select_subsystem(NULL, "renderer", "software") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    uint64_t out_eid = 0U;
+    CHECK(openbof_editor_exec_script(NULL, "return 1", NULL, 0U, &written) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_spawn_entity(NULL, "{}", &out_eid) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_destroy_entity(NULL, 0U) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_load_scene(NULL, "{}") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_get_state_json(NULL, "party", NULL, 0U, &written) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_state_json(NULL, "party", "{}") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_time_scale(NULL, 1.0) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
     return 0;
 }
 
@@ -354,12 +362,90 @@ static int TestLiveEditCommands(void) {
     return 0;
 }
 
+static int TestFullRuntimeControlAbi(void) {
+    openbof_editor_config_t cfg = MakeDefaultConfig(32, 32, NULL);
+    openbof_editor_host_t* host = NULL;
+    CHECK(openbof_editor_create(&cfg, &host) == OPENBOF_EDITOR_STATUS_OK && host != NULL);
+
+    /* exec_script: valid Luau, syntax error, runtime error, query-size. */
+    size_t needed = 0U;
+    size_t written = 0U;
+    CHECK(openbof_editor_exec_script(host, "", NULL, 0U, &written) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_exec_script(host, "local x = 1 + 2", NULL, 0U, &needed) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(needed > 2U);
+    char buf[512];
+    CHECK(openbof_editor_exec_script(host, "local x = 1 + 2", buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(buf, "\"ok\":true") != NULL);
+    CHECK(openbof_editor_exec_script(host, "local x =", buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(buf, "\"ok\":false") != NULL && strstr(buf, "syntax") != NULL);
+
+    /* spawn_entity / destroy_entity with name, parent, and Transform. */
+    uint64_t parent_id = 0U;
+    uint64_t child_id = 0U;
+    CHECK(openbof_editor_spawn_entity(host, "{bad", &parent_id) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_spawn_entity(host, "{\"name\":\"Ryu\",\"components\":{\"Transform\":{\"position\":[2,3,4]}}}",
+                                      &parent_id) == OPENBOF_EDITOR_STATUS_OK);
+    char ent_spec[128];
+    /* NOLINTNEXTLINE(clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling) */
+    (void)snprintf(ent_spec, sizeof(ent_spec), "{\"name\":\"Nina\",\"parent\":%llu}", (unsigned long long)parent_id);
+    CHECK(openbof_editor_spawn_entity(host, ent_spec, &child_id) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(child_id != parent_id);
+    CHECK(openbof_editor_destroy_entity(host, child_id) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_destroy_entity(host, child_id) == OPENBOF_EDITOR_STATUS_NOT_FOUND);
+
+    /* load_scene validates JSON, spawns prefab entities, and merges scene patches. */
+    CHECK(openbof_editor_load_scene(host, "[]") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_load_scene(host,
+                                    "{\"area_id\":\"area042\",\"scene_id\":12,\"mode\":\"field\",\"spawn\":[10,0,20],"
+                                    "\"atmosphere\":{\"preset\":\"dusk\"},\"entities\":[{\"name\":\"Slime\"}]}") ==
+          OPENBOF_EDITOR_STATUS_OK);
+
+    /* All 12 runtime state domains respond, merge recursively, and delete null keys. */
+    static const char* const kDomains[12] = {"party",    "battle", "inventory",  "scaling", "atmosphere", "flags",
+                                             "dialogue", "shop",   "encounters", "camera",  "audio",      "locale"};
+    for (size_t i = 0U; i < 12U; ++i) {
+        CHECK(openbof_editor_get_state_json(host, kDomains[i], buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+        CHECK(buf[0] == '{');
+    }
+    CHECK(openbof_editor_get_state_json(host, "nonexistent", buf, sizeof(buf), &written) ==
+          OPENBOF_EDITOR_STATUS_NOT_FOUND);
+    CHECK(openbof_editor_set_state_json(host, "nonexistent", "{}") == OPENBOF_EDITOR_STATUS_NOT_FOUND);
+    CHECK(openbof_editor_set_state_json(host, "scaling", "[]") == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_state_json(host, "scaling", "{\"formula\":\"overdrive\",\"overdrive_boost\":true}") ==
+          OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_get_state_json(host, "scaling", buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(buf, "\"formula\":\"overdrive\"") != NULL && strstr(buf, "\"overdrive_boost\":true") != NULL);
+    CHECK(openbof_editor_set_state_json(host, "flags", "{\"story\":{\"intro_done\":true}}") ==
+          OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_set_state_json(host, "flags", "{\"story\":{\"extra\":1}}") == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_get_state_json(host, "flags", buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(buf, "\"intro_done\":true") != NULL && strstr(buf, "\"extra\":1") != NULL);
+    CHECK(openbof_editor_set_state_json(host, "flags", "{\"story\":{\"extra\":null}}") == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_get_state_json(host, "flags", buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(buf, "\"extra\"") == NULL);
+    CHECK(openbof_editor_get_state_json(host, "atmosphere", buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(strstr(buf, "\"preset\":\"dusk\"") != NULL);
+
+    /* set_time_scale bounds validation. */
+    CHECK(openbof_editor_set_time_scale(host, -0.1) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_time_scale(host, 20.0) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_time_scale(host, (double)NAN) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
+    CHECK(openbof_editor_set_time_scale(host, 2.0) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_set_mode(host, OPENBOF_EDITOR_MODE_PLAYING) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_tick(host, 1.0 / 60.0) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK(openbof_editor_step_frame(host) == OPENBOF_EDITOR_STATUS_OK);
+
+    openbof_editor_destroy(host);
+    return 0;
+}
+
 int main(void) {
     if (TestAbiAndInvalidArgs() != 0 || TestFsmEntitiesAndLogsWithoutModule() != 0 ||
-        TestDynamicModuleRenderInputAndReload() != 0 || TestLiveEditCommands() != 0) {
+        TestDynamicModuleRenderInputAndReload() != 0 || TestLiveEditCommands() != 0 ||
+        TestFullRuntimeControlAbi() != 0) {
         return 1;
     }
-    (void)puts("sdk_editor_host_c_test: ABI, FSM, reflection JSON, RGBA render, input, logs, hot-reload, and live-edit "
-               "PASSED");
+    (void)puts("sdk_editor_host_c_test: ABI, FSM, reflection JSON, RGBA render, input, logs, hot-reload, live-edit, "
+               "and full runtime control PASSED");
     return 0;
 }

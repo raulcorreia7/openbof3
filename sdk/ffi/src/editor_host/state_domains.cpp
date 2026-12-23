@@ -1,0 +1,152 @@
+#include <engine/base/io/json.hpp>
+#include <engine/base/log.hpp>
+
+#include "internal.hpp"
+
+#include <array>
+#include <map>
+#include <simdjson.h>
+#include <string>
+#include <utility>
+
+using namespace core;
+using openbof::editor_detail::Guard;
+using openbof::editor_detail::MergeJsonObjectPatch;
+using openbof::editor_detail::WriteStringOut;
+
+namespace {
+
+struct DomainDefault {
+    StrView name;
+    StrView json;
+};
+
+constexpr std::array<DomainDefault, 12> kDefaultDomains{{
+    {"party",
+     R"({"leader":"Ryu","members":[{"name":"Ryu","level":1,"hp":48,"max_hp":48,"ap":16,"max_ap":16,"power":14,"defense":10,"agility":12,"intelligence":9,"genes":[]}]})"},
+    {"battle",
+     R"({"active":false,"encounter_id":0,"tier":"Normal","turn":0,"phase":"idle","spell_crit_pct":10,"boss_ai_id":0})"},
+    {"inventory", R"({"zenny":100,"items":[{"id":"item.herb","count":3}],"equipment":[]})"},
+    {"scaling",
+     R"({"enabled":true,"formula":"balanced","overdrive_boost":false,"enemy_pack_scaling":"off","boss_scaling_mode":"tiered_bosses","dragon_trial":0})"},
+    {"atmosphere",
+     R"({"area_atmospheres":false,"preset":"neutral","ambient":[1.0,1.0,1.0],"fog_density":0.0,"bloom":0.0,"time_of_day":12.0})"},
+    {"flags", R"({"story":{},"events":{},"switches":{}})"},
+    {"dialogue", R"({"open":false,"speaker":"","text":"","choices":[],"speed":1,"locale":"en"})"},
+    {"shop", R"({"open":false,"title":"","rate_pct":100,"offers":[]})"},
+    {"encounters", R"({"encounter_id":0,"rate_pct":100,"tier":"Normal","pool":[],"safe_zone":false})"},
+    {"camera", R"({"target":[99.5,0.0,13.0],"yaw_deg":0.0,"distance":12.0,"fov_deg":45.0,"shake":0.0})"},
+    {"audio", R"({"master":1.0,"music":1.0,"sfx":1.0,"mono":false,"bgm_id":0})"},
+    {"locale", R"({"code":"en","font_mode":"pixel","fallback_font":"Inter","revision":0,"strings":{}})"},
+}};
+
+[[nodiscard]] Str SerializeMergedObject(const std::map<std::string, std::string, std::less<>>& fields) {
+    Str out;
+    out.push_back('{');
+    bool first = true;
+    for (const auto& [k, v] : fields) {
+        if (!first) out.push_back(',');
+        first = false;
+        json::Writer kw;
+        kw.value(StrView{k});
+        out += kw.Take();
+        out.push_back(':');
+        out += v;
+    }
+    out.push_back('}');
+    return out;
+}
+
+[[nodiscard]] openbof_editor_status_t MergeObjects(simdjson::dom::object base_obj, simdjson::dom::object patch_obj,
+                                                   Str& out_merged) {
+    std::map<std::string, std::string, std::less<>> fields;
+    for (auto entry : base_obj) {
+        fields.insert_or_assign(std::string{entry.key}, std::string{simdjson::minify(entry.value)});
+    }
+    for (auto entry : patch_obj) {
+        const std::string key{entry.key};
+        if (entry.value.is_null()) {
+            fields.erase(key);
+            continue;
+        }
+        if (entry.value.is_object()) {
+            const auto existing = fields.find(key);
+            if (existing != fields.end()) {
+                Str nested_merged;
+                if (MergeJsonObjectPatch(existing->second, simdjson::minify(entry.value), nested_merged) ==
+                    OPENBOF_EDITOR_STATUS_OK) {
+                    fields.insert_or_assign(key, std::move(nested_merged));
+                    continue;
+                }
+            }
+        }
+        fields.insert_or_assign(key, std::string{simdjson::minify(entry.value)});
+    }
+    out_merged = SerializeMergedObject(fields);
+    return OPENBOF_EDITOR_STATUS_OK;
+}
+
+} // namespace
+
+namespace openbof::editor_detail {
+
+void InitDefaultStateDomains(openbof_editor_host& host) {
+    host.state_domains.clear();
+    for (const auto& d : kDefaultDomains) {
+        host.state_domains.insert_or_assign(std::string{d.name}, std::string{d.json});
+    }
+}
+
+openbof_editor_status_t MergeJsonObjectPatch(StrView base_json, StrView patch_json, Str& out_merged) {
+    const simdjson::padded_string base_pad{base_json};
+    const simdjson::padded_string patch_pad{patch_json};
+    simdjson::dom::parser base_parser;
+    simdjson::dom::parser patch_parser;
+    simdjson::dom::element base_el;
+    simdjson::dom::element patch_el;
+    if (base_parser.parse(base_pad).get(base_el) != simdjson::SUCCESS || !base_el.is_object()) {
+        return OPENBOF_EDITOR_STATUS_INTERNAL_ERROR;
+    }
+    if (patch_parser.parse(patch_pad).get(patch_el) != simdjson::SUCCESS || !patch_el.is_object()) {
+        return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+    }
+    return MergeObjects(base_el.get_object().value(), patch_el.get_object().value(), out_merged);
+}
+
+} // namespace openbof::editor_detail
+
+extern "C" {
+
+openbof_editor_status_t openbof_editor_get_state_json(const openbof_editor_host_t* host, const char* domain,
+                                                      char* out_buf, usize cap, usize* out_written) {
+    if (!host || !domain || !out_written || (!out_buf && cap != 0u)) {
+        return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+    }
+    const StrView name{domain};
+    if (name.empty()) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+    return Guard([&] {
+        const auto it = host->state_domains.find(name);
+        if (it == host->state_domains.end()) return OPENBOF_EDITOR_STATUS_NOT_FOUND;
+        return WriteStringOut(it->second, out_buf, cap, out_written);
+    });
+}
+
+openbof_editor_status_t openbof_editor_set_state_json(openbof_editor_host_t* host, const char* domain,
+                                                      const char* patch_json) {
+    if (!host || !domain || !patch_json) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+    const StrView name{domain};
+    const StrView patch{patch_json};
+    if (name.empty() || patch.empty()) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
+    return Guard([&] {
+        const auto it = host->state_domains.find(name);
+        if (it == host->state_domains.end()) return OPENBOF_EDITOR_STATUS_NOT_FOUND;
+        Str merged;
+        const auto st = MergeJsonObjectPatch(it->second, patch, merged);
+        if (st != OPENBOF_EDITOR_STATUS_OK) return st;
+        it->second = std::move(merged);
+        host->console.AppendLine(Str{"patched domain "} + Str{name}, LogLevel::Info, "state");
+        return OPENBOF_EDITOR_STATUS_OK;
+    });
+}
+
+} // extern "C"

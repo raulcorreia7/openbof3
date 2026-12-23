@@ -74,7 +74,8 @@ openbof_editor_status_t WriteStringOut(StrView text, char* out_buf, usize cap, u
 
 openbof_editor_host::openbof_editor_host(const openbof_editor_config_t& config, f64 resolved_dt)
     : bridge(world.Registry().ctx().emplace<HostBridge>()), game_host(world, &jobs, &assets, nullptr, &rng),
-      transform_schema(MakeTransformSchema()), width(config.width), height(config.height), fixed_dt_sec(resolved_dt) {
+      luau_host(world), transform_schema(MakeTransformSchema()), width(config.width), height(config.height),
+      fixed_dt_sec(resolved_dt) {
     world.Reflection().RegisterSchema(transform_schema);
     bridge.width = width;
     bridge.height = height;
@@ -106,6 +107,8 @@ openbof_editor_host::openbof_editor_host(const openbof_editor_config_t& config, 
         console.AttachLogSink();
     }
     openbof::editor_detail::InitDefaultSubsystems(*this);
+    openbof::editor_detail::InitDefaultStateDomains(*this);
+    active_scene_json = R"({"area_id":"area024","scene_id":5,"mode":"title"})";
     RegisterCommands();
 }
 

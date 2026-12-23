@@ -1,9 +1,11 @@
 #pragma once
 
+#include <bof3/audio_cues.hpp>
 #include <bof3/battle_ai_director.hpp>
 #include <bof3/bmagic_rules.hpp>
 #include <bof3/boss_rules.hpp>
 #include <bof3/systems/battle.hpp>
+#include <bof3/systems/enemy_encounter_tier.hpp>
 #include <engine/base/rng.hpp>
 #include <engine/sim/world.hpp>
 #include <openbof/sdk/host_bridge.hpp>
@@ -43,10 +45,22 @@ enum class BattleTickResult : u8 {
     ReturnField,
 };
 
+inline constexpr u8 kDefaultEnemyHeightPx = 32u;
+inline constexpr u8 kLargeEnemyHeightThresholdPx = 44u;
+
+struct EnemySpawnCandidate {
+    u32 enemy_id = 0u;
+    u8 reach = 0u;
+    u8 height = kDefaultEnemyHeightPx;
+    bool is_normal = true;
+};
+
 struct EnemySpawnPlacement {
     i32 half_x = 0;
     i32 half_y = 0;
     u8 reach = 0u;
+    u8 height = kDefaultEnemyHeightPx;
+    u32 enemy_id = 0u;
     bool used_fallback_pass = false;
 };
 
@@ -55,7 +69,18 @@ struct EncounterPlacementConfig {
     i32 origin_half_y = 0;
     u8 scroll_dir = 0u;
     u8 default_reach = 0u;
+    u8 default_height = kDefaultEnemyHeightPx;
     std::vector<u8> enemy_reaches{};
+    std::vector<EnemySpawnCandidate> companion_candidates{};
+};
+
+struct CritVisualState {
+    f32 remaining_sec = 0.0f;
+    f32 duration_sec = 0.0f;
+    f32 flash_alpha = 0.0f;
+    f32 camera_punch_px = 0.0f;
+    bool banner_visible = false;
+    bool is_spell_crit = false;
 };
 
 struct BattleContextArgs {
@@ -89,9 +114,10 @@ public:
     [[nodiscard]] static Opt<EnemySpawnPlacement> FindEncounterEnemySlot(Span<const EnemySpawnPlacement> placed,
                                                                          u32 total_enemies, u32 placed_index, u8 reach,
                                                                          i32 origin_half_x, i32 origin_half_y,
-                                                                         u8 scroll_dir) noexcept;
+                                                                         u8 scroll_dir,
+                                                                         u8 height = kDefaultEnemyHeightPx) noexcept;
     [[nodiscard]] static bool ArePlacementsClear(const EnemySpawnPlacement& a, const EnemySpawnPlacement& b,
-                                                 i32 extra_half_tiles = 0) noexcept;
+                                                 i32 extra_half_tiles = -1, u8 scroll_dir = 0u) noexcept;
 
     void RenderTransition(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
     void RenderBattle(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio,
@@ -121,12 +147,18 @@ public:
     [[nodiscard]] bool HasActiveEnemyTicket() const noexcept { return m_active_enemy_ticket.Valid(); }
     [[nodiscard]] bool LastCoreBlocked() const noexcept { return m_last_core_blocked; }
     [[nodiscard]] bool LastSpellCrit() const noexcept { return m_last_spell_crit; }
+    [[nodiscard]] bool IsDefending() const noexcept { return m_defending; }
+    [[nodiscard]] u32 CritCueCount() const noexcept { return m_crit_cue_count; }
+    [[nodiscard]] systems::EnemyEncounterTier EncounterTier() const noexcept { return m_encounter_tier; }
+    [[nodiscard]] const CritVisualState& CritVisual() const noexcept { return m_crit_visual; }
     [[nodiscard]] i64 LastDamageAmount() const noexcept { return m_last_damage_amount; }
     [[nodiscard]] usize SkippedSpawnCount() const noexcept { return m_skipped_spawn_count; }
     [[nodiscard]] const BattleDamageFxQueue& DamageFx() const noexcept { return m_damage_fx; }
     [[nodiscard]] BattleDamageFxQueue& MutableDamageFx() noexcept { return m_damage_fx; }
 
 private:
+    void EmitCritFeedback(sim::EventBus* bus, bool is_spell_crit, bool& cast_emitted);
+    void AdvanceCritVisual(f64 dt) noexcept;
     void ConfigureRulesAndDirector(BattleContextArgs& args);
     void SpawnEnemies(BattleContextArgs& args);
     void BeginEnemyTurnTicket(entt::entity enemy, bool is_boss);
@@ -134,6 +166,8 @@ private:
     void ResolveEnemyTurn(BattleContextArgs& args, entt::entity enemy);
     [[nodiscard]] i64 ApplySideChannelSpellCrit(entt::registry& reg, sim::EventBus& bus, entt::entity hero,
                                                 entt::entity target, i64 damage);
+    [[nodiscard]] i64 FinalizeOffenseDamage(BattleContextArgs& args, entt::entity hero, entt::entity actual_target,
+                                            bool use_skill, const systems::SpellCastEvent& ev, bool& out_crit);
     void ExecuteOffense(BattleContextArgs& args, entt::entity hero, entt::entity target, bool use_skill);
     [[nodiscard]] bool ExecuteUtility(BattleContextArgs& args, entt::entity hero, BattleMenuCommand cmd);
     [[nodiscard]] BattleTickResult CheckBattleEnd(BattleContextArgs& args);
@@ -149,6 +183,8 @@ private:
     sim::TicketHandle m_active_enemy_ticket{};
     BattlePhase m_phase = BattlePhase::Idle;
     BattleRequest m_request{};
+    systems::EnemyEncounterTier m_encounter_tier = systems::EnemyEncounterTier::Normal;
+    CritVisualState m_crit_visual{};
     BattleMenuCommand m_selected_cmd = BattleMenuCommand::Attack;
     u32 m_transition_ticks = 0u;
     u32 m_turns_executed = 0u;
@@ -156,6 +192,7 @@ private:
     u32 m_examine_attempts = 0u;
     u32 m_tickets_acquired = 0u;
     u32 m_tickets_released = 0u;
+    u32 m_crit_cue_count = 0u;
     i32 m_spell_crit_base_pct = systems::kSpellCritDefaultModernPct;
     i64 m_last_damage_amount = 0;
     i64 m_reward_exp = 0;
@@ -165,6 +202,7 @@ private:
     bool m_last_examine_learned = false;
     bool m_last_core_blocked = false;
     bool m_last_spell_crit = false;
+    bool m_defending = false;
 };
 
 } // namespace bof3
