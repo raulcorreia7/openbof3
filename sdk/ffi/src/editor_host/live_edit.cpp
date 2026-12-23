@@ -9,10 +9,10 @@
 #include <string>
 
 using namespace core;
-using openbof::editor_detail::ApplyComponentJson;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::SubsystemSlot;
-using openbof::editor_detail::WriteStringOut;
+using openbof::detail::editor::ApplyComponentJson;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::SubsystemSlot;
+using openbof::detail::editor::WriteStringOut;
 
 namespace {
 
@@ -49,7 +49,7 @@ namespace {
 
 } // namespace
 
-namespace openbof::editor_detail {
+namespace openbof::detail::editor {
 
 void InitDefaultSubsystems(openbof_editor_host& host) {
     host.subsystems = {
@@ -61,7 +61,7 @@ void InitDefaultSubsystems(openbof_editor_host& host) {
     };
 }
 
-} // namespace openbof::editor_detail
+} // namespace openbof::detail::editor
 
 extern "C" {
 

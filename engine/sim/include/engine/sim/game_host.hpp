@@ -15,9 +15,9 @@
 #include <engine/base/rng.hpp>
 #include <engine/base/strings.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <engine/sim/game_api_abi.h>
 #include <engine/sim/world.hpp>
 
+#include <contract/game_module.hpp>
 #include <cstring>
 #include <entt/meta/factory.hpp>
 #include <memory>
@@ -50,7 +50,7 @@ public:
     [[nodiscard]] bool PollHotReload();
 
     // In-process entry-point binding helper used by unit tests; production engine/game builds are always dynamic.
-    [[nodiscard]] bool LoadStatic(EngineGameModuleGetApiFn get_module_fn);
+    [[nodiscard]] bool LoadStatic(contract::GameModuleEntryFn get_module_fn);
     [[nodiscard]] bool LoadStatic(EngineGameGetApiFn get_api_fn);
 
     // Lifecycle changes require an idle world. The host must outlive dispatch.
@@ -84,8 +84,8 @@ public:
     [[nodiscard]] const Str& SourcePath() const noexcept { return m_source_path; }
     [[nodiscard]] const Str& ShadowPath() const noexcept { return m_shadow_path; }
     [[nodiscard]] const Str& ShadowDir() const noexcept { return m_shadow_dir; }
-    [[nodiscard]] const ::EngineServices& Services() const noexcept { return m_services; }
-    [[nodiscard]] const ::GameModuleApi* ModuleApi() const noexcept { return m_game_module_api; }
+    [[nodiscard]] const contract::HostServiceTable& Services() const noexcept { return m_services; }
+    [[nodiscard]] const contract::GameModuleContract* ModuleApi() const noexcept { return m_game_module_api; }
     [[nodiscard]] const ::EngineApi& GetEngineApi() const noexcept { return m_api; }
     [[nodiscard]] const ::GameApi* GetGameApi() const noexcept { return m_game_api; }
 
@@ -115,9 +115,9 @@ private:
     };
 
     struct PodEventSub {
-        EngineEventSubHandle handle = 0;
+        contract::EventSubscription handle = 0;
         u64 type_id = 0;
-        EnginePodEventFn fn = nullptr;
+        contract::PodEventFn fn = nullptr;
         void* user_data = nullptr;
     };
 
@@ -126,7 +126,7 @@ private:
         Str shadow;
         Str resolved_source;
         Str entry_symbol;
-        const GameModuleApi* module_api = nullptr;
+        const contract::GameModuleContract* module_api = nullptr;
         const GameApi* legacy_api = nullptr;
     };
 
@@ -141,49 +141,49 @@ private:
     static void CbSceneReset(void* host_ptr, cstr scene_name, bool decommit_excess);
     static void* CbTlsfAlloc(void* host_ptr, usize size, usize align);
     static void CbTlsfFree(void* host_ptr, void* ptr);
-    static bool CbMemoryTelemetry(void* host_ptr, EngineMemoryTelemetry* out_telemetry);
+    static bool CbMemoryTelemetry(void* host_ptr, contract::MemoryStats* out_telemetry);
     static void CbLogWrite(u8 channel, u8 level, cstr file, u32 line, cstr message);
     static bool CbLogShouldEmit(u8 channel, u8 level);
     static bool CbEmitEvent(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size);
     static bool CbTriggerEvent(void* host_ptr, u64 event_type_id, const void* payload, usize payload_size);
-    static EngineEventSubHandle CbSubscribeEvent(void* host_ptr, u64 event_type_id, EnginePodEventFn fn,
-                                                 void* user_data);
-    static void CbUnsubscribeEvent(void* host_ptr, EngineEventSubHandle handle);
+    static contract::EventSubscription CbSubscribeEvent(void* host_ptr, u64 event_type_id, contract::PodEventFn fn,
+                                                        void* user_data);
+    static void CbUnsubscribeEvent(void* host_ptr, contract::EventSubscription handle);
     static u64 CbFrameIndex(void* host_ptr);
     static u64 CbRngNextU64(void* host_ptr, u64 stream_id);
     static void* CbInstanceStorage(void* host, usize size, usize alignment) noexcept;
-    static bool CbReadInput(void* host, EngineGameInput* out) noexcept;
-    static bool CbDraw2d(void* host, const EngineDrawList* frame) noexcept;
-    static bool CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_id, EngineSimSystemFn fn,
+    static bool CbReadInput(void* host, contract::GameInput* out) noexcept;
+    static bool CbDraw2d(void* host, const contract::DrawList2D* frame) noexcept;
+    static bool CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_id, contract::SimSystemFn fn,
                                        void* user_data, i32 priority);
-    static bool CbSubmitHud(void* host, const EngineFrameHud* hud) noexcept;
+    static bool CbSubmitHud(void* host, const contract::FrameHUD* hud) noexcept;
 
-    static bool CbUploadTexture(void* host, const EngineTexture* texture) noexcept;
+    static bool CbUploadTexture(void* host, const contract::TextureUpload* texture) noexcept;
     static bool CbSetPalette(void* host, u64 palette_id, const u32* rgba8, usize count) noexcept;
-    static bool CbSetCamera(void* host, const EngineCamera* camera) noexcept;
-    static bool CbSetEnvironment(void* host, const EngineEnvironment* env) noexcept;
-    static bool CbDrawMeshes(void* host, const EngineMesh* meshes, usize count) noexcept;
-    static bool CbDrawSprites(void* host, const EngineSprite* sprites, usize count) noexcept;
+    static bool CbSetCamera(void* host, const contract::CameraView* camera) noexcept;
+    static bool CbSetEnvironment(void* host, const contract::SceneEnvironment* env) noexcept;
+    static bool CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize count) noexcept;
+    static bool CbDrawSprites(void* host, const contract::SpriteDraw* sprites, usize count) noexcept;
 
     static bool CbLoadBank(void* host, u64 bank_id, const u8* data, usize size) noexcept;
     static bool CbPlayMusic(void* host, u64 track_id, f32 gain, bool loop) noexcept;
     static bool CbStopMusic(void* host, u32 fade_ms) noexcept;
-    static bool CbPlaySound(void* host, const EngineSound* sound) noexcept;
+    static bool CbPlaySound(void* host, const contract::SoundCue* sound) noexcept;
     static bool CbPlayVoice(void* host, u64 stream_id, f32 gain) noexcept;
     static bool CbSetReverb(void* host, u8 mode, u32 preset) noexcept;
     static bool CbSetVolume(void* host, f32 master, f32 music, f32 sfx, bool mono) noexcept;
     static bool CbSubmitPCM(void* host, const i16* stereo, usize frame_count, u32 sample_rate) noexcept;
 
-    static bool CbStatFile(void* host, cstr path, EngineFileInfo* out) noexcept;
+    static bool CbStatFile(void* host, cstr path, contract::FileStat* out) noexcept;
     static bool CbReadFile(void* host, cstr path, u8* out, usize capacity, usize* out_size) noexcept;
     static bool CbPrefetchFile(void* host, cstr path) noexcept;
     static bool CbGetContent(void* host, u64* out_schema, const void** out_data) noexcept;
 
     static bool CbShowScreen(void* host, cstr screen_id) noexcept;
     static bool CbHideScreen(void* host, cstr screen_id) noexcept;
-    static bool CbSetUIValue(void* host, cstr key, const EngineUIValue* value) noexcept;
+    static bool CbSetUIValue(void* host, cstr key, const contract::UIValue* value) noexcept;
     static bool CbNotify(void* host, u8 severity, cstr title, cstr body, f32 ttl_sec) noexcept;
-    static bool CbRumble(void* host, const EngineRumble* pulse) noexcept;
+    static bool CbRumble(void* host, const contract::RumblePulse* pulse) noexcept;
 
     void OnPodBoundaryEvent(const PodBoundaryEvent& ev);
 
@@ -202,11 +202,11 @@ private:
     SimWorld& m_world;
     core::RNGHub* m_rng = nullptr;
     EngineApi m_api{};
-    EngineServices m_services{};
-    EngineRender m_render_services{};
-    EngineAudio m_audio_services{};
-    EngineVFS m_vfs_services{};
-    EngineUI m_ui_services{};
+    contract::HostServiceTable m_services{};
+    contract::RenderServiceTable m_render_services{};
+    contract::AudioServiceTable m_audio_services{};
+    contract::VFSServiceTable m_vfs_services{};
+    contract::UIServiceTable m_ui_services{};
     std::unique_ptr<void, decltype(&core::HeapFree)> m_instance{nullptr, &core::HeapFree};
     usize m_instance_size{};
     usize m_instance_alignment{};
@@ -221,7 +221,7 @@ private:
     i64 m_source_mtime{};
     bool m_has_source_mtime = false;
     u64 m_reload_generation = 0;
-    const GameModuleApi* m_game_module_api = nullptr;
+    const contract::GameModuleContract* m_game_module_api = nullptr;
     const GameApi* m_game_api = nullptr;
     bool m_is_static = false;
 
@@ -236,8 +236,8 @@ private:
 
 // --- Flat C ABI convenience helpers for GameModuleApi modules (zero EnTT/STL across DLL boundary) ---
 inline constexpr usize kServiceLogBufferBytes = 512;
-inline void ServiceLog(const EngineServices* services, core::LogChannel channel, core::LogLevel level, StrView message,
-                       cstr file = nullptr, u32 line = 0) noexcept {
+inline void ServiceLog(const contract::HostServiceTable* services, core::LogChannel channel, core::LogLevel level,
+                       StrView message, cstr file = nullptr, u32 line = 0) noexcept {
     if (services == nullptr || services->log_write == nullptr) return;
     const u8 ch = static_cast<u8>(channel);
     const u8 lvl = static_cast<u8>(level);
@@ -257,7 +257,7 @@ inline void ServiceLog(const EngineServices* services, core::LogChannel channel,
 
 template <class PodT>
     requires std::is_trivially_copyable_v<PodT>
-[[nodiscard]] inline bool ServiceEmitPod(const EngineServices* services, u64 event_type_id,
+[[nodiscard]] inline bool ServiceEmitPod(const contract::HostServiceTable* services, u64 event_type_id,
                                          const PodT& payload) noexcept {
     if (services == nullptr || services->emit_event == nullptr) return false;
     return services->emit_event(services->host, event_type_id, &payload, sizeof(PodT));
@@ -265,7 +265,7 @@ template <class PodT>
 
 template <class PodT>
     requires std::is_trivially_copyable_v<PodT>
-[[nodiscard]] inline bool ServiceTriggerPod(const EngineServices* services, u64 event_type_id,
+[[nodiscard]] inline bool ServiceTriggerPod(const contract::HostServiceTable* services, u64 event_type_id,
                                             const PodT& payload) noexcept {
     if (services == nullptr || services->trigger_event == nullptr) return false;
     return services->trigger_event(services->host, event_type_id, &payload, sizeof(PodT));

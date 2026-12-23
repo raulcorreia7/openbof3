@@ -2,7 +2,7 @@
 
 #include <bof3/types.hpp>
 
-namespace bof3::sys {
+namespace bof3::domain::scenario {
 
 // Hook event IDs fired by SYS_SetFlag, SYS_ClearFlag and SYS_ToggleFlag.
 inline constexpr i32 kFlagSetHook = 224;
@@ -93,4 +93,4 @@ inline void CopyString(u8* dest, const u8* src, i32 limit) noexcept {
     return static_cast<i32>(count & 0xFFu);
 }
 
-} // namespace bof3::sys
+} // namespace bof3::domain::scenario

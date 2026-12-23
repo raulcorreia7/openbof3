@@ -170,7 +170,7 @@ Registered in [`engine/base/include/engine/base/format_adapters.hpp`](../../engi
 
 ### Replacement Texture Packs
 
-Use `media/render/<width>x<height>-<hash>.<ext>`. Width and height are native dimensions. Hash the original decoded RGBA bytes with FNV-1a64 and write 16 lowercase hex digits. Supply a 4× image along each axis. [TexturePack](../../games/bof3/src/sys/texture_pack.cpp) validates the selection before replacing the current generation.
+Use `media/render/<width>x<height>-<hash>.<ext>`. Width and height are native dimensions. Hash the original decoded RGBA bytes with FNV-1a64 and write 16 lowercase hex digits. Supply a 4× image along each axis. [TexturePack](../../games/bof3/src/ui/texture_pack.cpp) validates the selection before replacing the current generation.
 
 | Layer type                       | Accepted formats under `media/render/`                                            |
 | -------------------------------- | --------------------------------------------------------------------------------- |

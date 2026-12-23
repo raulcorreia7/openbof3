@@ -6,7 +6,7 @@ files:
   - "{engine,sdk,games,benchmarks,tests}/**/*.{hpp,cpp,hxx,cxx,hh,cc,inl,ixx,cppm,hpp.in,cpp.in}"
 ignores:
   - "engine/base/include/engine/base/scalars.hpp"
-  - "sdk/abi/include/openbof/contract.hpp"
+  - "sdk/abi/include/contract/game_module.hpp"
 rule:
   all:
     - any:

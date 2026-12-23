@@ -42,7 +42,7 @@ using I16Vec2 = glm::i16vec2;
 using I16Vec3 = glm::i16vec3;
 using I64Vec2 = glm::i64vec2;
 
-namespace vec_detail {
+namespace math::detail {
 inline constexpr glm::length_t kVec3Dim = 3;
 inline constexpr usize kI16Vec2Bytes = 4u;
 inline constexpr usize kI16Vec3Bytes = 6u;
@@ -51,18 +51,18 @@ inline constexpr usize kVec3Bytes = 12u;
 inline constexpr usize kVec4Bytes = 16u;
 inline constexpr usize kDVec3Bytes = 24u;
 inline constexpr usize kDVec4Bytes = 32u;
-} // namespace vec_detail
+} // namespace math::detail
 
-static_assert(sizeof(Vec2) == vec_detail::kVec2Bytes && sizeof(Vec3) == vec_detail::kVec3Bytes &&
-              sizeof(Vec4) == vec_detail::kVec4Bytes);
-static_assert(sizeof(DVec2) == vec_detail::kVec4Bytes && sizeof(DVec3) == vec_detail::kDVec3Bytes &&
-              sizeof(DVec4) == vec_detail::kDVec4Bytes);
-static_assert(sizeof(IVec2) == vec_detail::kVec2Bytes && sizeof(IVec3) == vec_detail::kVec3Bytes &&
-              sizeof(IVec4) == vec_detail::kVec4Bytes);
-static_assert(sizeof(UVec2) == vec_detail::kVec2Bytes && sizeof(UVec3) == vec_detail::kVec3Bytes &&
-              sizeof(UVec4) == vec_detail::kVec4Bytes);
-static_assert(sizeof(I16Vec2) == vec_detail::kI16Vec2Bytes && sizeof(I16Vec3) == vec_detail::kI16Vec3Bytes &&
-              sizeof(I64Vec2) == vec_detail::kVec4Bytes);
+static_assert(sizeof(Vec2) == math::detail::kVec2Bytes && sizeof(Vec3) == math::detail::kVec3Bytes &&
+              sizeof(Vec4) == math::detail::kVec4Bytes);
+static_assert(sizeof(DVec2) == math::detail::kVec4Bytes && sizeof(DVec3) == math::detail::kDVec3Bytes &&
+              sizeof(DVec4) == math::detail::kDVec4Bytes);
+static_assert(sizeof(IVec2) == math::detail::kVec2Bytes && sizeof(IVec3) == math::detail::kVec3Bytes &&
+              sizeof(IVec4) == math::detail::kVec4Bytes);
+static_assert(sizeof(UVec2) == math::detail::kVec2Bytes && sizeof(UVec3) == math::detail::kVec3Bytes &&
+              sizeof(UVec4) == math::detail::kVec4Bytes);
+static_assert(sizeof(I16Vec2) == math::detail::kI16Vec2Bytes && sizeof(I16Vec3) == math::detail::kI16Vec3Bytes &&
+              sizeof(I64Vec2) == math::detail::kVec4Bytes);
 static_assert(std::is_trivially_copyable_v<Vec2> && std::is_trivially_copyable_v<Vec3> &&
               std::is_trivially_copyable_v<Vec4> && std::is_trivially_copyable_v<DVec2> &&
               std::is_trivially_copyable_v<DVec3> && std::is_trivially_copyable_v<DVec4> &&
@@ -80,8 +80,8 @@ template <glm::length_t L, typename T, glm::qualifier Q>
 }
 
 template <typename T, glm::qualifier Q>
-[[nodiscard]] constexpr glm::vec<vec_detail::kVec3Dim, T, Q>
-Cross(const glm::vec<vec_detail::kVec3Dim, T, Q>& a, const glm::vec<vec_detail::kVec3Dim, T, Q>& b) noexcept {
+[[nodiscard]] constexpr glm::vec<math::detail::kVec3Dim, T, Q>
+Cross(const glm::vec<math::detail::kVec3Dim, T, Q>& a, const glm::vec<math::detail::kVec3Dim, T, Q>& b) noexcept {
     return glm::cross(a, b);
 }
 

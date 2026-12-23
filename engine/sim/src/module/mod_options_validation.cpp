@@ -5,7 +5,7 @@
 #include <limits>
 #include <utility>
 
-namespace sim::mod_options_detail {
+namespace sim::detail {
 
 namespace {
 
@@ -138,4 +138,4 @@ Expected<void, LuauError> ActivateEditable(LuauHost& host, MutSpan<ModOptionRow>
     return {};
 }
 
-} // namespace sim::mod_options_detail
+} // namespace sim::detail

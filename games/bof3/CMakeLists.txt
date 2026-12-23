@@ -10,20 +10,20 @@ if(NOT OPENBOF_BUILD_BOF3)
 endif()
 
 add_library(bof3_story STATIC
-	src/sys/flags.cpp
+	src/story/flags.cpp
 	src/ui/canvas.cpp
 	src/ui/canvas_windows.cpp
-	src/sys/save/party_save.cpp
-	src/sys/dialogue/story_save.cpp
-	src/sys/dialogue/story_save_codec.cpp
-	src/sys/dialogue/dialogue_state.cpp
-	src/sys/dialogue/dialogue_rules_parse.cpp
-	src/sys/dialogue/dialogue_data.cpp
-	src/sys/dialogue/dialogue_bundle.cpp
-	src/sys/dialogue/dialogue_bundle_ops.cpp
-	src/sys/dialogue/dialogue_session.cpp
-	src/sys/dialogue/dialogue_pack.cpp
-	src/sys/dialogue/dialogue_preview.cpp
+	src/save/party_save.cpp
+	src/dialogue/story_save.cpp
+	src/dialogue/story_save_codec.cpp
+	src/dialogue/dialogue_state.cpp
+	src/dialogue/dialogue_rules_parse.cpp
+	src/dialogue/dialogue_data.cpp
+	src/dialogue/dialogue_bundle.cpp
+	src/dialogue/dialogue_bundle_ops.cpp
+	src/dialogue/dialogue_session.cpp
+	src/dialogue/dialogue_pack.cpp
+	src/dialogue/dialogue_preview.cpp
 	src/systems/localization.cpp
 	src/systems/localization_font.cpp
 )
@@ -48,7 +48,7 @@ add_library(bof3_slice STATIC
 	src/field/triggers.cpp
 	src/field/chapter_triggers.cpp
 	src/field/field_simulation.cpp
-	src/sys/fade.cpp
+	src/ui/fade.cpp
 	src/title/title_screen.cpp
 	src/title/opening_flow.cpp
 	src/dialogue/dialogue_box.cpp
@@ -121,8 +121,8 @@ add_library(bof3_slice STATIC
 	src/systems/enemy_scaling_reactive.cpp
 	src/systems/ui_contracts.cpp
 	src/systems/area_registry.cpp
-	src/sys/texture_pack.cpp
-	src/sys/texture_pack_codec.cpp
+	src/ui/texture_pack.cpp
+	src/ui/texture_pack_codec.cpp
 )
 add_library(bof3::slice ALIAS bof3_slice)
 target_compile_features(bof3_slice PUBLIC cxx_std_23)
@@ -249,7 +249,7 @@ if(BUILD_TESTING)
 		tests/scripting_extensibility_test.cpp
 	)
 	foreach(rule IN ITEMS
-		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
+		field_requests placement play_clock scenario_conditions scenario_variables scenario_primitives
 		frame_dispatch
 		rpg_formulas
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision

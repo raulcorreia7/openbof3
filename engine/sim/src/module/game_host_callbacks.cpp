@@ -71,7 +71,7 @@ bool GameHost::CbRegisterSystem(void* host_ptr, u8 phase_raw, u64 system_id_raw,
     return true;
 }
 
-bool GameHost::CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_id, EngineSimSystemFn fn,
+bool GameHost::CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_id, contract::SimSystemFn fn,
                                       void* user_data, i32 priority) {
     if (host_ptr == nullptr || system_id == nullptr || system_id[0] == '\0' || fn == nullptr ||
         phase_raw >= static_cast<u8>(SimPhase::Count)) {
@@ -126,7 +126,7 @@ void GameHost::CbTlsfFree(void* host_ptr, void* ptr) {
     self.m_world.Memory().TlsfFree(ptr);
 }
 
-bool GameHost::CbMemoryTelemetry(void* host_ptr, EngineMemoryTelemetry* out_telemetry) {
+bool GameHost::CbMemoryTelemetry(void* host_ptr, contract::MemoryStats* out_telemetry) {
     if (host_ptr == nullptr || out_telemetry == nullptr) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
     const core::MemoryTelemetry t = self.m_world.Memory().Telemetry();
@@ -169,16 +169,16 @@ bool GameHost::CbTriggerEvent(void* host_ptr, u64 event_type_id, const void* pay
     return true;
 }
 
-EngineEventSubHandle GameHost::CbSubscribeEvent(void* host_ptr, u64 event_type_id, EnginePodEventFn fn,
-                                                void* user_data) {
+contract::EventSubscription GameHost::CbSubscribeEvent(void* host_ptr, u64 event_type_id, contract::PodEventFn fn,
+                                                       void* user_data) {
     if (host_ptr == nullptr || fn == nullptr) return 0u;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    const EngineEventSubHandle handle = self.m_next_pod_sub_handle++;
+    const contract::EventSubscription handle = self.m_next_pod_sub_handle++;
     self.m_pod_event_subs.push_back(PodEventSub{handle, event_type_id, fn, user_data});
     return handle;
 }
 
-void GameHost::CbUnsubscribeEvent(void* host_ptr, EngineEventSubHandle handle) {
+void GameHost::CbUnsubscribeEvent(void* host_ptr, contract::EventSubscription handle) {
     if (host_ptr == nullptr || handle == 0u) return;
     auto& self = *static_cast<GameHost*>(host_ptr);
     std::erase_if(self.m_pod_event_subs, [handle](const PodEventSub& s) { return s.handle == handle; });

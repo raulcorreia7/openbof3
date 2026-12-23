@@ -10,9 +10,9 @@
 #include <utility>
 
 using namespace core;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::MergeJsonObjectPatch;
-using openbof::editor_detail::WriteStringOut;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::MergeJsonObjectPatch;
+using openbof::detail::editor::WriteStringOut;
 
 namespace {
 
@@ -88,7 +88,7 @@ constexpr std::array<DomainDefault, 12> kDefaultDomains{{
 
 } // namespace
 
-namespace openbof::editor_detail {
+namespace openbof::detail::editor {
 
 void InitDefaultStateDomains(openbof_editor_host& host) {
     host.state_domains.clear();
@@ -113,7 +113,7 @@ openbof_editor_status_t MergeJsonObjectPatch(StrView base_json, StrView patch_js
     return MergeObjects(base_el.get_object().value(), patch_el.get_object().value(), out_merged);
 }
 
-} // namespace openbof::editor_detail
+} // namespace openbof::detail::editor
 
 extern "C" {
 

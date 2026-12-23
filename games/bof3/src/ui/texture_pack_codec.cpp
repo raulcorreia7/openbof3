@@ -4,7 +4,7 @@
 #include <cstring>
 #include <limits>
 
-namespace bof3::texture_detail {
+namespace bof3::detail {
 namespace {
 
 constexpr u64 kRgbaChannels = 4u;
@@ -224,4 +224,4 @@ std::string InvalidTextureMessage(TextureFormat format, const std::string& path)
     return "expected a 4x texture at " + path;
 }
 
-} // namespace bof3::texture_detail
+} // namespace bof3::detail

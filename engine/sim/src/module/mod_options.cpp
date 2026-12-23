@@ -8,7 +8,7 @@
 namespace sim {
 
 using namespace core;
-using namespace mod_options_detail;
+using namespace detail;
 using core::Str;
 using core::StrView;
 

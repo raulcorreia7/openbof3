@@ -109,7 +109,7 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrVi
     constexpr int kReturnStackHeadroom = 4;
     lua_checkstack(state, static_cast<int>(res->size()) + kReturnStackHeadroom);
     for (const auto& scalar : *res) {
-        luau_callbacks_detail::PushLuauScalar(state, scalar);
+        detail::PushLuauScalar(state, scalar);
     }
     return static_cast<int>(res->size());
 }

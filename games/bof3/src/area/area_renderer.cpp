@@ -8,7 +8,7 @@
 namespace bof3 {
 namespace {
 
-using namespace area_render_detail;
+using namespace detail;
 
 constexpr f64 kDefaultAnimFrameRateHz = 30.0;
 constexpr f64 kAnimStepEpsilon = 1e-6;

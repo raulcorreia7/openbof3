@@ -21,7 +21,7 @@
 #include <string>
 #include <vector>
 
-namespace openbof::editor_detail {
+namespace openbof::detail::editor {
 
 inline constexpr core::u32 kMaxViewportDim = 16384u;
 inline constexpr core::u64 kDefaultRngSeed = 0xED17'0001ULL;
@@ -76,14 +76,14 @@ void InitDefaultStateDomains(openbof_editor_host& host);
 [[nodiscard]] openbof_editor_status_t MergeJsonObjectPatch(core::StrView base_json, core::StrView patch_json,
                                                            core::Str& out_merged);
 
-} // namespace openbof::editor_detail
+} // namespace openbof::detail::editor
 
 // Global namespace is required to match `typedef struct openbof_editor_host openbof_editor_host_t;` in editor_host.h.
 struct openbof_editor_host {
     core::JobSystem jobs{2u};
     io::AsyncVFS vfs{jobs};
     core::AssetSystem assets{vfs};
-    core::RNGHub rng{openbof::editor_detail::kDefaultRngSeed};
+    core::RNGHub rng{openbof::detail::editor::kDefaultRngSeed};
     sim::SimWorld world;
     sim::HostBridge& bridge;
     sim::GameHost game_host;
@@ -92,7 +92,7 @@ struct openbof_editor_host {
     client::DevInspector inspector;
     sim::SchemaDesc transform_schema;
     std::vector<std::unique_ptr<io::IFileWatcher>> watchers;
-    std::vector<openbof::editor_detail::DrawItem> draw_items;
+    std::vector<openbof::detail::editor::DrawItem> draw_items;
     sim::WorldSnapshotBinary edit_snapshot{};
     bool has_edit_snapshot = false;
 
@@ -101,7 +101,7 @@ struct openbof_editor_host {
     openbof_editor_mode_t mode = OPENBOF_EDITOR_MODE_EDIT;
     core::u32 width = 0u;
     core::u32 height = 0u;
-    core::f64 fixed_dt_sec = openbof::editor_detail::kDefaultFixedDtSec;
+    core::f64 fixed_dt_sec = openbof::detail::editor::kDefaultFixedDtSec;
     core::f64 time_scale = 1.0;
     core::u64 tick_count = 0u;
     core::u64 game_reloads = 0u;
@@ -109,12 +109,12 @@ struct openbof_editor_host {
     core::u64 asset_reloads = 0u;
     core::u64 shader_reloads = 0u;
     core::u64 last_drained_log_seq = 0u;
-    std::vector<openbof::editor_detail::SubsystemSlot> subsystems;
+    std::vector<openbof::detail::editor::SubsystemSlot> subsystems;
     std::map<std::string, std::string, std::less<>> state_domains;
     std::map<core::u64, std::string> entity_names;
     core::Str active_scene_json;
     core::Str last_script_result;
-    openbof::editor_detail::FeedbackCueRecord last_feedback_cue{};
+    openbof::detail::editor::FeedbackCueRecord last_feedback_cue{};
     core::u64 feedback_cue_count = 0u;
     core::Str last_reloaded_asset;
 

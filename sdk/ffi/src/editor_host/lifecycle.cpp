@@ -8,11 +8,11 @@
 using namespace core;
 using client::DevInspectorSnapshot;
 using client::MakePollingFileWatcher;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::kDefaultFixedDtSec;
-using openbof::editor_detail::kMaxDtSec;
-using openbof::editor_detail::kMaxViewportDim;
-using openbof::editor_detail::MakeTransformSchema;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::kDefaultFixedDtSec;
+using openbof::detail::editor::kMaxDtSec;
+using openbof::detail::editor::kMaxViewportDim;
+using openbof::detail::editor::MakeTransformSchema;
 using sim::HostBridge;
 using sim::InputSnapshot;
 using sim::ModSources;
@@ -49,7 +49,7 @@ constexpr u32 kFileWatchPollIntervalMs = 100u;
 
 } // namespace
 
-namespace openbof::editor_detail {
+namespace openbof::detail::editor {
 
 openbof_editor_status_t WriteStringOut(StrView text, char* out_buf, usize cap, usize* out_written) noexcept {
     if (!out_written || (!out_buf && cap != 0u)) {
@@ -70,7 +70,7 @@ openbof_editor_status_t WriteStringOut(StrView text, char* out_buf, usize cap, u
     return OPENBOF_EDITOR_STATUS_OK;
 }
 
-} // namespace openbof::editor_detail
+} // namespace openbof::detail::editor
 
 openbof_editor_host::openbof_editor_host(const openbof_editor_config_t& config, f64 resolved_dt)
     : bridge(world.Registry().ctx().emplace<HostBridge>()), game_host(world, &jobs, &assets, nullptr, &rng),
@@ -106,8 +106,8 @@ openbof_editor_host::openbof_editor_host(const openbof_editor_config_t& config, 
     if ((config.flags & OPENBOF_EDITOR_CONFIG_FLAG_NO_LOG_SINK) == 0u) {
         console.AttachLogSink();
     }
-    openbof::editor_detail::InitDefaultSubsystems(*this);
-    openbof::editor_detail::InitDefaultStateDomains(*this);
+    openbof::detail::editor::InitDefaultSubsystems(*this);
+    openbof::detail::editor::InitDefaultStateDomains(*this);
     active_scene_json = R"({"area_id":"area024","scene_id":5,"mode":"title"})";
     RegisterCommands();
 }

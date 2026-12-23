@@ -6,9 +6,9 @@
 #include <engine/base/platform/directory_mount.hpp>
 #include <engine/sim/host_bridge.hpp>
 
-#include "sys/dialogue/dialogue_pack.hpp"
-#include "sys/dialogue/dialogue_preview.hpp"
-#include "sys/flags.hpp"
+#include "dialogue/dialogue_pack.hpp"
+#include "dialogue/dialogue_preview.hpp"
+#include "story/flags.hpp"
 #include "ui/canvas.hpp"
 
 #include <algorithm>

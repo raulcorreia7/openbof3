@@ -15,19 +15,19 @@ constexpr f32 kMinSoundPitch = 0.1f;
 constexpr f32 kMaxSoundPitch = 8.0f;
 constexpr f32 kMinNoticeTtlSec = 0.1f;
 
-[[nodiscard]] bool FiniteVec2(EngineVec2 v) noexcept {
+[[nodiscard]] bool FiniteVec2(contract::Float2 v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y);
 }
 
-[[nodiscard]] bool FiniteVec3(EngineVec3 v) noexcept {
+[[nodiscard]] bool FiniteVec3(contract::Float3 v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
-[[nodiscard]] bool FiniteQuat(EngineQuat q) noexcept {
+[[nodiscard]] bool FiniteQuat(contract::Quat4 q) noexcept {
     return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
 }
 
-[[nodiscard]] bool ValidColor(EngineColor c) noexcept {
+[[nodiscard]] bool ValidColor(contract::ColorRGBA c) noexcept {
     const auto unit = [](f32 v) { return std::isfinite(v) && v >= 0.0f && v <= 1.0f; };
     return unit(c.r) && unit(c.g) && unit(c.b) && unit(c.a);
 }
@@ -37,15 +37,15 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
     return BlendMode::Alpha;
 }
 
-[[nodiscard]] Vec4 ToVec4(EngineColor c) noexcept {
+[[nodiscard]] Vec4 ToVec4(contract::ColorRGBA c) noexcept {
     return {c.r, c.g, c.b, c.a};
 }
 
-[[nodiscard]] Vec3 ToVec3(EngineVec3 v) noexcept {
+[[nodiscard]] Vec3 ToVec3(contract::Float3 v) noexcept {
     return {v.x, v.y, v.z};
 }
 
-[[nodiscard]] Vec2 ToVec2(EngineVec2 v) noexcept {
+[[nodiscard]] Vec2 ToVec2(contract::Float2 v) noexcept {
     return {v.x, v.y};
 }
 
@@ -58,7 +58,7 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
                : nullptr;
 }
 
-[[nodiscard]] bool CopyMesh(const EngineMesh& src, SceneMesh& dst) {
+[[nodiscard]] bool CopyMesh(const contract::MeshDraw& src, SceneMesh& dst) {
     if (src.vertex_count > 0 && !src.vertices) return false;
     if (src.index_count > 0 && !src.indices) return false;
     dst.vertices.resize(src.vertex_count);
@@ -81,7 +81,7 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
     return true;
 }
 
-[[nodiscard]] bool CopySprite(const EngineSprite& src, SceneSprite& dst) noexcept {
+[[nodiscard]] bool CopySprite(const contract::SpriteDraw& src, SceneSprite& dst) noexcept {
     if (!FiniteVec3(src.position) || !FiniteVec2(src.size) || !FiniteVec2(src.pivot) || !FiniteVec2(src.uv_min) ||
         !FiniteVec2(src.uv_max) || !ValidColor(src.color)) {
         return false;
@@ -107,7 +107,7 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
 
 } // namespace
 
-bool GameHost::CbUploadTexture(void* host, const EngineTexture* texture) noexcept {
+bool GameHost::CbUploadTexture(void* host, const contract::TextureUpload* texture) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !texture || texture->id == 0u || texture->width == 0u || texture->height == 0u) return false;
     const usize expected = static_cast<usize>(texture->width) * static_cast<usize>(texture->height) * 4u;
@@ -144,7 +144,7 @@ bool GameHost::CbSetPalette(void* host, u64 palette_id, const u32* rgba8, usize 
     }
 }
 
-bool GameHost::CbSetCamera(void* host, const EngineCamera* camera) noexcept {
+bool GameHost::CbSetCamera(void* host, const contract::CameraView* camera) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !camera || !FiniteVec3(camera->target) || !FiniteVec3(camera->angles) ||
         !FiniteQuat(camera->rotation) || !std::isfinite(camera->distance) || !std::isfinite(camera->focal_length) ||
@@ -167,7 +167,7 @@ bool GameHost::CbSetCamera(void* host, const EngineCamera* camera) noexcept {
     return true;
 }
 
-bool GameHost::CbSetEnvironment(void* host, const EngineEnvironment* env) noexcept {
+bool GameHost::CbSetEnvironment(void* host, const contract::SceneEnvironment* env) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !env || !ValidColor(env->clear_color) || !ValidColor(env->ambient_color) ||
         !ValidColor(env->sun_color) || !FiniteVec3(env->sun_direction) || !std::isfinite(env->weather_intensity) ||
@@ -191,7 +191,7 @@ bool GameHost::CbSetEnvironment(void* host, const EngineEnvironment* env) noexce
     return true;
 }
 
-bool GameHost::CbDrawMeshes(void* host, const EngineMesh* meshes, usize count) noexcept {
+bool GameHost::CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize count) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || (count > 0 && !meshes)) return false;
     try {
@@ -209,7 +209,7 @@ bool GameHost::CbDrawMeshes(void* host, const EngineMesh* meshes, usize count) n
     }
 }
 
-bool GameHost::CbDrawSprites(void* host, const EngineSprite* sprites, usize count) noexcept {
+bool GameHost::CbDrawSprites(void* host, const contract::SpriteDraw* sprites, usize count) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || (count > 0 && !sprites)) return false;
     try {
@@ -272,7 +272,7 @@ bool GameHost::CbStopMusic(void* host, u32 fade_ms) noexcept {
     }
 }
 
-bool GameHost::CbPlaySound(void* host, const EngineSound* sound) noexcept {
+bool GameHost::CbPlaySound(void* host, const contract::SoundCue* sound) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !sound || !std::isfinite(sound->gain) || !std::isfinite(sound->pitch) ||
         !std::isfinite(sound->pan) || !FiniteVec3(sound->position)) {
@@ -353,7 +353,7 @@ bool GameHost::CbSubmitPCM(void* host, const i16* stereo, usize frame_count, u32
     }
 }
 
-bool GameHost::CbStatFile(void* host, cstr path, EngineFileInfo* out) noexcept {
+bool GameHost::CbStatFile(void* host, cstr path, contract::FileStat* out) noexcept {
     auto* bridge = FindActiveBridge(host, false);
     if (!bridge || !path || !out || !bridge->vfs_provider.stat_file) return false;
     *out = {};
@@ -404,27 +404,27 @@ bool GameHost::CbHideScreen(void* host, cstr screen_id) noexcept {
     }
 }
 
-bool GameHost::CbSetUIValue(void* host, cstr key, const EngineUIValue* value) noexcept {
+bool GameHost::CbSetUIValue(void* host, cstr key, const contract::UIValue* value) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !key || !value) return false;
     try {
         UIBindingUpdate upd{};
         upd.key.assign(key);
         switch (value->kind) {
-        case ENGINE_UI_BOOL:
+        case contract::kUIBool:
             upd.kind = UIBindingUpdate::Kind::Bool;
             upd.flag = value->flag;
             break;
-        case ENGINE_UI_INT:
+        case contract::kUIInt:
             upd.kind = UIBindingUpdate::Kind::Int;
             upd.integer = value->integer;
             break;
-        case ENGINE_UI_FLOAT:
+        case contract::kUIFloat:
             if (!std::isfinite(value->number)) return false;
             upd.kind = UIBindingUpdate::Kind::Float;
             upd.number = value->number;
             break;
-        case ENGINE_UI_TEXT:
+        case contract::kUIText:
             upd.kind = UIBindingUpdate::Kind::Text;
             upd.text.assign(value->text ? value->text : "");
             break;
@@ -450,7 +450,7 @@ bool GameHost::CbNotify(void* host, u8 severity, cstr title, cstr body, f32 ttl_
     }
 }
 
-bool GameHost::CbRumble(void* host, const EngineRumble* pulse) noexcept {
+bool GameHost::CbRumble(void* host, const contract::RumblePulse* pulse) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !pulse || !std::isfinite(pulse->low_frequency) || !std::isfinite(pulse->high_frequency)) {
         return false;

@@ -108,20 +108,18 @@ struct AnimOncePlayEffects {
 };
 
 template <class Callbacks> inline void ApplyAnimOnceStart(AnimOnceStartState state, const Callbacks& effects) {
-    namespace k = detail::anim_once;
     effects.SelectScene(state.script_section);
     effects.SetScaleFlag(1);
     effects.SetActiveFlags(0);
-    const u32 packed = effects.ActionByte() & k::kByteMask;
-    effects.SetMirror(packed >> k::kMirrorBitShift);
-    effects.SelectScript(packed & k::kScriptIdMask);
+    const u32 packed = effects.ActionByte() & detail::anim_once::kByteMask;
+    effects.SetMirror(packed >> detail::anim_once::kMirrorBitShift);
+    effects.SelectScript(packed & detail::anim_once::kScriptIdMask);
     effects.SetMode(1);
 }
 
 template <class Callbacks> inline void ApplyAnimOncePlay(const Callbacks& effects) {
-    namespace k = detail::anim_once;
-    if ((effects.StepOnce() & k::kByteMask) != 0u) {
-        const u32 remaining = (effects.Timer() - 1u) & k::kByteMask;
+    if ((effects.StepOnce() & detail::anim_once::kByteMask) != 0u) {
+        const u32 remaining = (effects.Timer() - 1u) & detail::anim_once::kByteMask;
         effects.SetTimer(remaining);
         if (remaining == 0u) effects.SetMode(2);
     }

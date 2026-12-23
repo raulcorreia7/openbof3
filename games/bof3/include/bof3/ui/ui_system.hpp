@@ -5,8 +5,7 @@
 
 #include <bof3/ui/ui_screen_validator.hpp>
 #include <bof3/ui/ui_view_model.hpp>
-#include <engine/client/notification_center.hpp>
-#include <engine/client/ui_backend.hpp>
+#include <openbof/sdk/ui.hpp>
 
 #include <utility>
 #include <vector>
@@ -38,8 +37,8 @@ public:
     UISystem() = default;
 
     void RegisterScreen(UIScreenSource source);
-    void AttachBackend(client::IUIBackend* backend);
-    [[nodiscard]] client::IUIBackend* Backend() const noexcept { return m_backend; }
+    void AttachBackend(openbof::IUIBackend* backend);
+    [[nodiscard]] openbof::IUIBackend* Backend() const noexcept { return m_backend; }
 
     void SetSafeAreaInsets(const SafeAreaInsets& insets);
     [[nodiscard]] const SafeAreaInsets& SafeArea() const noexcept { return m_safe_insets; }
@@ -57,29 +56,29 @@ public:
     bool SetActiveScreen(UIScreen screen);
     [[nodiscard]] UIScreen ActiveScreen() const noexcept { return m_active_screen; }
 
-    [[nodiscard]] u64 PushNotification(const client::NotificationRequest& request);
-    bool HandleInput(const client::UIInputEvent& event);
+    [[nodiscard]] u64 PushNotification(const openbof::NotificationRequest& request);
+    bool HandleInput(const openbof::UIInputEvent& event);
     usize SyncAndUpdate(f32 dt_seconds);
-    usize Render(const client::UIRenderTarget& target);
+    usize Render(const openbof::UIRenderTarget& target);
 
     [[nodiscard]] UIViewModel& ViewModel() noexcept { return m_view_model; }
     [[nodiscard]] const UIViewModel& ViewModel() const noexcept { return m_view_model; }
-    [[nodiscard]] const client::NotificationCenter& Notifications() const noexcept { return m_notifications; }
+    [[nodiscard]] const openbof::NotificationCenter& Notifications() const noexcept { return m_notifications; }
     [[nodiscard]] usize RegisteredScreenCount() const noexcept { return m_screens.size(); }
 
 private:
     const UIScreenSource* FindScreen(UIScreen screen) const noexcept;
     bool MountActiveOnBackend();
     void SyncSafeAreaToBackend() const;
-    [[nodiscard]] static StrView MarkupForBackend(const UIScreenSource& source, const client::IUIBackend& backend);
+    [[nodiscard]] static StrView MarkupForBackend(const UIScreenSource& source, const openbof::IUIBackend& backend);
 
     UIViewModel m_view_model;
-    client::NotificationCenter m_notifications;
+    openbof::NotificationCenter m_notifications;
     std::vector<UIScreenSource> m_screens;
     std::vector<Str> m_known_asset_paths;
     UIValidationReport m_last_validation;
     SafeAreaInsets m_safe_insets{};
-    client::IUIBackend* m_backend = nullptr;
+    openbof::IUIBackend* m_backend = nullptr;
     UIScreen m_active_screen = UIScreen::Title;
 };
 

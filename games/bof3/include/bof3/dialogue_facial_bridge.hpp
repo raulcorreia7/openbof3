@@ -1,12 +1,12 @@
 #pragma once
 
 // Pure bridge emitting speaker mood and typewriter syllable pulses from active
-// BoF3 DialogueFrame text so client::FacialRig animates 2D portraits and 3D faces.
+// BoF3 DialogueFrame text so openbof::FacialRig animates 2D portraits and 3D faces.
 
 #include <bof3/dialogue.hpp>
 #include <engine/base/strings.hpp>
 #include <engine/base/types.hpp>
-#include <engine/client/facial_anim.hpp>
+#include <openbof/sdk/ui.hpp>
 
 #include <initializer_list>
 
@@ -34,9 +34,9 @@ inline constexpr char32_t kReplacementCodepoint = 0xFFFDu;
 
 struct DialogueFacialEvent {
     core::StrView speaker{};
-    client::FacialMood mood = client::FacialMood::Neutral;
+    openbof::FacialMood mood = openbof::FacialMood::Neutral;
     char32_t codepoint = 0u;
-    client::Viseme viseme = client::Viseme::Silence;
+    openbof::Viseme viseme = openbof::Viseme::Silence;
     f32 syllable_duration_sec = 0.0f;
     bool mood_changed = false;
     bool has_syllable = false;
@@ -57,7 +57,7 @@ public:
         m_text = {};
         m_cursor = 0u;
         m_char_accum = 0.0f;
-        m_mood = client::FacialMood::Neutral;
+        m_mood = openbof::FacialMood::Neutral;
         m_mood_dirty = false;
     }
 
@@ -76,7 +76,7 @@ public:
         m_text = frame.text;
         m_cursor = 0u;
         m_char_accum = 0.0f;
-        const client::FacialMood next_mood = InferMood(frame.text, frame.speaker);
+        const openbof::FacialMood next_mood = InferMood(frame.text, frame.speaker);
         m_mood_dirty = next_mood != m_mood || m_cursor == 0u;
         m_mood = next_mood;
     }
@@ -108,13 +108,13 @@ public:
             return emit_mood;
         }
         out_event.codepoint = cp;
-        out_event.viseme = client::FacialRig::ClassifySyllable(cp);
-        out_event.has_syllable = out_event.viseme != client::Viseme::Silence;
+        out_event.viseme = openbof::FacialRig::ClassifySyllable(cp);
+        out_event.has_syllable = out_event.viseme != openbof::Viseme::Silence;
         out_event.syllable_duration_sec = out_event.has_syllable ? m_syllable_pulse_sec : 0.0f;
         return true;
     }
 
-    void ApplyToRig(f32 dt_sec, client::FacialRig& rig) noexcept {
+    void ApplyToRig(f32 dt_sec, openbof::FacialRig& rig) noexcept {
         if (!m_enabled) return;
         DialogueFacialEvent ev{};
         if (Step(dt_sec, ev)) {
@@ -128,31 +128,31 @@ public:
         rig.Update(dt_sec);
     }
 
-    [[nodiscard]] client::FacialMood CurrentMood() const noexcept { return m_mood; }
+    [[nodiscard]] openbof::FacialMood CurrentMood() const noexcept { return m_mood; }
     [[nodiscard]] usize CursorBytes() const noexcept { return m_cursor; }
     [[nodiscard]] bool Finished() const noexcept { return m_cursor >= m_text.size(); }
 
-    [[nodiscard]] static client::FacialMood InferMood(core::StrView line_text,
-                                                      core::StrView speaker_hint = {}) noexcept {
-        if (const auto tagged = ParseMoodTag(line_text); tagged != client::FacialMood::Neutral) {
+    [[nodiscard]] static openbof::FacialMood InferMood(core::StrView line_text,
+                                                       core::StrView speaker_hint = {}) noexcept {
+        if (const auto tagged = ParseMoodTag(line_text); tagged != openbof::FacialMood::Neutral) {
             return tagged;
         }
         if (ContainsAny(line_text, {"?!", "!?"})) {
-            return client::FacialMood::Surprised;
+            return openbof::FacialMood::Surprised;
         }
         if (ContainsAny(line_text, {"...", "sorry", "Sorry", "alas", "Alas"})) {
-            return client::FacialMood::Sad;
+            return openbof::FacialMood::Sad;
         }
         if (ContainsAny(line_text, {"!!", "fury", "Fury", "destroy", "Destroy", "fool", "Fool"})) {
-            return client::FacialMood::Angry;
+            return openbof::FacialMood::Angry;
         }
         if (ContainsAny(line_text, {"haha", "Haha", "smile", "thank", "Thank", "glad", "welcome", "Welcome"})) {
-            return client::FacialMood::Happy;
+            return openbof::FacialMood::Happy;
         }
         if (line_text.find('!') != core::StrView::npos || ContainsAny(speaker_hint, {"boss", "Boss"})) {
-            return client::FacialMood::Determined;
+            return openbof::FacialMood::Determined;
         }
-        return client::FacialMood::Neutral;
+        return openbof::FacialMood::Neutral;
     }
 
     [[nodiscard]] static bool DecodeNextUtf8(core::StrView text, usize& offset, char32_t& out_cp) noexcept {
@@ -210,14 +210,14 @@ private:
         return false;
     }
 
-    [[nodiscard]] static client::FacialMood ParseMoodTag(core::StrView text) noexcept {
-        if (text.find("[mood:happy]") != core::StrView::npos) return client::FacialMood::Happy;
-        if (text.find("[mood:sad]") != core::StrView::npos) return client::FacialMood::Sad;
-        if (text.find("[mood:angry]") != core::StrView::npos) return client::FacialMood::Angry;
-        if (text.find("[mood:surprised]") != core::StrView::npos) return client::FacialMood::Surprised;
-        if (text.find("[mood:determined]") != core::StrView::npos) return client::FacialMood::Determined;
-        if (text.find("[mood:blink]") != core::StrView::npos) return client::FacialMood::Blink;
-        return client::FacialMood::Neutral;
+    [[nodiscard]] static openbof::FacialMood ParseMoodTag(core::StrView text) noexcept {
+        if (text.find("[mood:happy]") != core::StrView::npos) return openbof::FacialMood::Happy;
+        if (text.find("[mood:sad]") != core::StrView::npos) return openbof::FacialMood::Sad;
+        if (text.find("[mood:angry]") != core::StrView::npos) return openbof::FacialMood::Angry;
+        if (text.find("[mood:surprised]") != core::StrView::npos) return openbof::FacialMood::Surprised;
+        if (text.find("[mood:determined]") != core::StrView::npos) return openbof::FacialMood::Determined;
+        if (text.find("[mood:blink]") != core::StrView::npos) return openbof::FacialMood::Blink;
+        return openbof::FacialMood::Neutral;
     }
 
     core::StrView m_node_id{};
@@ -227,7 +227,7 @@ private:
     f32 m_char_accum = 0.0f;
     f32 m_chars_per_sec = kDefaultTypewriterCharsPerSec;
     f32 m_syllable_pulse_sec = kDefaultSyllablePulseSec;
-    client::FacialMood m_mood = client::FacialMood::Neutral;
+    openbof::FacialMood m_mood = openbof::FacialMood::Neutral;
     bool m_mood_dirty = false;
     bool m_enabled = true;
 };

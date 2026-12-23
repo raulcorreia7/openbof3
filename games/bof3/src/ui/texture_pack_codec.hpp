@@ -9,7 +9,7 @@
 #include <string>
 #include <string_view>
 
-namespace bof3::texture_detail {
+namespace bof3::detail {
 
 using namespace core;
 using Image = std::shared_ptr<const core::DecodedImage>;
@@ -52,4 +52,4 @@ Image DecodeSource(const core::FormatRegistry& codecs, TextureFormat format, con
                    std::span<const byte> bytes);
 std::string InvalidTextureMessage(TextureFormat format, const std::string& path);
 
-} // namespace bof3::texture_detail
+} // namespace bof3::detail

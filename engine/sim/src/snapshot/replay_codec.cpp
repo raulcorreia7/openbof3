@@ -46,7 +46,7 @@ inline constexpr usize kMinEncodedEventBytes = sizeof(u64) + sizeof(u8);
 }
 
 [[nodiscard]] bool EncodeHeader(std::vector<byte>& out, const ReplaySessionHeader& header) {
-    if (header.format_version != kReplayFormatVersion || !replay_detail::HasValidTickRate(header)) return false;
+    if (header.format_version != kReplayFormatVersion || !detail::HasValidTickRate(header)) return false;
     out.insert(out.end(), reinterpret_cast<const byte*>(kReplayMagic.data()),
                reinterpret_cast<const byte*>(kReplayMagic.data() + kReplayMagic.size()));
     AppendLe<u32>(out, header.format_version);
@@ -56,7 +56,7 @@ inline constexpr usize kMinEncodedEventBytes = sizeof(u64) + sizeof(u8);
     AppendLe<u32>(out, header.tick_rate_den);
     AppendLe<u64>(out, header.checkpoint_interval_frames);
 
-    const auto settings = replay_detail::CanonicalizeSettings(header.settings);
+    const auto settings = detail::CanonicalizeSettings(header.settings);
     if (!FitsU32(settings.size()) || !FitsU32(header.mod_stack.size())) return false;
     AppendLe<u32>(out, static_cast<u32>(settings.size()));
     for (const auto& entry : settings) {
@@ -203,7 +203,7 @@ inline constexpr usize kMinEncodedEventBytes = sizeof(u64) + sizeof(u8);
     header.tick_rate_num = *tick_num;
     header.tick_rate_den = *tick_den;
     header.checkpoint_interval_frames = *checkpoint_interval;
-    if (!replay_detail::HasValidTickRate(header)) return false;
+    if (!detail::HasValidTickRate(header)) return false;
     return DecodeSettings(reader, header.settings) && DecodeModStack(reader, header.mod_stack);
 }
 
@@ -219,7 +219,7 @@ inline constexpr usize kMinEncodedEventBytes = sizeof(u64) + sizeof(u8);
         if (!event) return std::unexpected(event.error());
         events.push_back(std::move(*event));
     }
-    if (!replay_detail::EventsAreMonotonic(events)) return std::unexpected(ReplayError::NonMonotonicFrame);
+    if (!detail::EventsAreMonotonic(events)) return std::unexpected(ReplayError::NonMonotonicFrame);
     if (reader.Remaining() != 0u) return std::unexpected(ReplayError::Malformed);
     return events;
 }
@@ -230,7 +230,7 @@ std::expected<std::vector<byte>, ReplayError> EncodeReplay(const ReplayRecording
     if (recording.header.format_version != kReplayFormatVersion) {
         return std::unexpected(ReplayError::UnsupportedVersion);
     }
-    if (!replay_detail::EventsAreMonotonic(recording.events)) {
+    if (!detail::EventsAreMonotonic(recording.events)) {
         return std::unexpected(ReplayError::NonMonotonicFrame);
     }
     if (!FitsU32(recording.events.size())) return std::unexpected(ReplayError::Malformed);

@@ -98,10 +98,10 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/party/ladder_transit.hpp
 		include/bof3/domain/party/leader_switch.hpp
 		include/bof3/domain/party/party_modes_policy.hpp
-		include/bof3/domain/sys/flag_bits.hpp
-		include/bof3/domain/sys/setup_script.hpp
+		include/bof3/domain/scenario/flag_bits.hpp
+		include/bof3/domain/scenario/setup_script.hpp
 		include/bof3/domain/ui/dialogue_choices.hpp
-		include/bof3/domain/ui/dialogue_menu_controller.hpp
+		include/bof3/domain/ui/dialogue_menu.hpp
 		include/bof3/domain/ui/dialogue_pagination.hpp
 		include/bof3/domain/scenario/runtime.hpp
 		include/bof3/domain/scenario/manor_fights.hpp

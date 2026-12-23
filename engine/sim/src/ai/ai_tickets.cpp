@@ -18,11 +18,11 @@ namespace {
 
 } // namespace
 
-TicketCoordinator::TicketCoordinator() noexcept {
+TicketArbiter::TicketArbiter() noexcept {
     Reset();
 }
 
-void TicketCoordinator::Reset() noexcept {
+void TicketArbiter::Reset() noexcept {
     m_pools.fill(PoolState{});
     m_bids.fill(PendingBid{});
     m_leases.fill(TicketLease{});
@@ -40,17 +40,17 @@ void TicketCoordinator::Reset() noexcept {
     }
 }
 
-void TicketCoordinator::ClearBids() noexcept {
+void TicketArbiter::ClearBids() noexcept {
     m_bids.fill(PendingBid{});
     m_bid_count = 0u;
 }
 
-void TicketCoordinator::ClearTrace() noexcept {
+void TicketArbiter::ClearTrace() noexcept {
     m_trace_head = 0u;
     m_trace_count = 0u;
 }
 
-bool TicketCoordinator::RegisterPool(const TicketPoolConfig& config) noexcept {
+bool TicketArbiter::RegisterPool(const TicketPoolConfig& config) noexcept {
     if (config.pool_id.empty()) return false;
     TicketPoolConfig sanitized = config;
     if (sanitized.min_capacity > sanitized.max_capacity) std::swap(sanitized.min_capacity, sanitized.max_capacity);
@@ -67,23 +67,23 @@ bool TicketCoordinator::RegisterPool(const TicketPoolConfig& config) noexcept {
     return true;
 }
 
-bool TicketCoordinator::RegisterPool(BuiltinTicketPool pool) noexcept {
+bool TicketArbiter::RegisterPool(BuiltinTicketPool pool) noexcept {
     return RegisterPool(DefaultPoolConfig(pool));
 }
 
-Opt<TicketPoolConfig> TicketCoordinator::FindPoolConfig(TicketPoolId pool_id) const noexcept {
+Opt<TicketPoolConfig> TicketArbiter::FindPoolConfig(TicketPoolId pool_id) const noexcept {
     const auto idx = FindPoolIndex(pool_id);
     return idx.has_value() ? Opt<TicketPoolConfig>{m_pools[*idx].config} : std::nullopt;
 }
 
-void TicketCoordinator::SetDirector(const DirectorIntensity& director) noexcept {
+void TicketArbiter::SetDirector(const DirectorIntensity& director) noexcept {
     m_director.phase = director.phase;
     m_director.intensity = std::clamp(director.intensity, kMinDirectorIntensity, kMaxDirectorIntensity);
     m_director.pressure = std::clamp(director.pressure, kMinDirectorIntensity, kMaxDirectorIntensity);
     m_director.phase_elapsed_sec = std::max(0.0f, director.phase_elapsed_sec);
 }
 
-void TicketCoordinator::SetDirectorState(DirectorPhase phase, f32 intensity, f32 pressure) noexcept {
+void TicketArbiter::SetDirectorState(DirectorPhase phase, f32 intensity, f32 pressure) noexcept {
     const bool phase_changed = phase != m_director.phase;
     m_director.phase = phase;
     m_director.intensity = std::clamp(intensity, kMinDirectorIntensity, kMaxDirectorIntensity);
@@ -91,12 +91,12 @@ void TicketCoordinator::SetDirectorState(DirectorPhase phase, f32 intensity, f32
     if (phase_changed) m_director.phase_elapsed_sec = 0.0f;
 }
 
-u16 TicketCoordinator::EffectiveCapacity(TicketPoolId pool_id) const noexcept {
+u16 TicketArbiter::EffectiveCapacity(TicketPoolId pool_id) const noexcept {
     const auto idx = FindPoolIndex(pool_id);
     return idx.has_value() ? ScalePoolCapacity(m_pools[*idx].config, m_director) : 0u;
 }
 
-bool TicketCoordinator::SubmitBid(const TicketBid& bid) noexcept {
+bool TicketArbiter::SubmitBid(const TicketBid& bid) noexcept {
     if (bid.entity == entt::null || !FindPoolIndex(bid.pool_id).has_value()) return false;
     if (HasActiveLease(bid.entity, bid.pool_id)) return false;
     (void)EnsureStatsIndex(bid.entity, bid.pool_id);
@@ -119,14 +119,14 @@ bool TicketCoordinator::SubmitBid(const TicketBid& bid) noexcept {
     return false;
 }
 
-u16 TicketCoordinator::ResolveBids() noexcept {
+u16 TicketArbiter::ResolveBids() noexcept {
     u16 awarded = 0u;
     for (u16 p = 0u; p < m_pool_count; ++p) ResolvePoolBids(p, awarded);
     ClearBids();
     return awarded;
 }
 
-void TicketCoordinator::ResolvePoolBids(u16 pool_index, u16& awarded_total) noexcept {
+void TicketArbiter::ResolvePoolBids(u16 pool_index, u16& awarded_total) noexcept {
     PoolState& pool = m_pools[pool_index];
     if (pool.global_cooldown_remaining_sec > 0.0f) return;
     const u16 eff_cap = ScalePoolCapacity(pool.config, m_director);
@@ -164,7 +164,7 @@ void TicketCoordinator::ResolvePoolBids(u16 pool_index, u16& awarded_total) noex
     }
 }
 
-void TicketCoordinator::Tick(f32 dt_sec) noexcept {
+void TicketArbiter::Tick(f32 dt_sec) noexcept {
     const f32 step = std::max(0.0f, dt_sec);
     m_sim_time_sec += step;
     m_director.phase_elapsed_sec += step;
@@ -195,13 +195,13 @@ void TicketCoordinator::Tick(f32 dt_sec) noexcept {
     }
 }
 
-bool TicketCoordinator::Release(TicketHandle handle) noexcept {
+bool TicketArbiter::Release(TicketHandle handle) noexcept {
     if (!IsLeaseActive(handle)) return false;
     DeactivateLease(handle.slot, TicketEventKind::Released, true);
     return true;
 }
 
-u16 TicketCoordinator::RevokeEntity(entt::entity entity) noexcept {
+u16 TicketArbiter::RevokeEntity(entt::entity entity) noexcept {
     if (entity == entt::null) return 0u;
     u16 revoked = 0u;
     for (u16 i = 0u; i < kMaxTicketLeases; ++i) {

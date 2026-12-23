@@ -5,7 +5,7 @@
 #include <bof3/types.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
-#include "../flags.hpp"
+#include "../story/flags.hpp"
 #include "dialogue_bundle.hpp"
 
 #include <expected>

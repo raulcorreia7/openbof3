@@ -6,7 +6,7 @@
 #include <array>
 #include <span>
 
-namespace bof3::boss_detail {
+namespace bof3::detail {
 
 inline constexpr u16 kSndNone = 0xFFFF;
 inline constexpr u8 kMirrorBit = 0x80;
@@ -152,4 +152,4 @@ constexpr BossEnemySpec LookupEnemySpec(u32 ai_id, u8 var2) noexcept {
     return {};
 }
 
-} // namespace bof3::boss_detail
+} // namespace bof3::detail

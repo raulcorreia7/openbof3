@@ -5,7 +5,7 @@
 #include <bof3/systems/localization.hpp>
 #include <bof3/types.hpp>
 
-#include "../flags.hpp"
+#include "../story/flags.hpp"
 #include "dialogue_session.hpp"
 
 #include <expected>

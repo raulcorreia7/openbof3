@@ -26,36 +26,37 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
     m_api.track_connection = &GameHost::CbTrackConnection;
 
     m_render_services = {
-        ENGINE_CONTRACT_ABI_VERSION, static_cast<u32>(sizeof(EngineRender)),
-        &GameHost::CbUploadTexture,  &GameHost::CbSetPalette,
-        &GameHost::CbSetCamera,      &GameHost::CbSetEnvironment,
-        &GameHost::CbDrawMeshes,     &GameHost::CbDrawSprites,
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::RenderServiceTable)),
+        &GameHost::CbUploadTexture,    &GameHost::CbSetPalette,
+        &GameHost::CbSetCamera,        &GameHost::CbSetEnvironment,
+        &GameHost::CbDrawMeshes,       &GameHost::CbDrawSprites,
     };
     m_audio_services = {
-        ENGINE_CONTRACT_ABI_VERSION, static_cast<u32>(sizeof(EngineAudio)),
-        &GameHost::CbLoadBank,       &GameHost::CbPlayMusic,
-        &GameHost::CbStopMusic,      &GameHost::CbPlaySound,
-        &GameHost::CbPlayVoice,      &GameHost::CbSetReverb,
-        &GameHost::CbSetVolume,      &GameHost::CbSubmitPCM,
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::AudioServiceTable)),
+        &GameHost::CbLoadBank,         &GameHost::CbPlayMusic,
+        &GameHost::CbStopMusic,        &GameHost::CbPlaySound,
+        &GameHost::CbPlayVoice,        &GameHost::CbSetReverb,
+        &GameHost::CbSetVolume,        &GameHost::CbSubmitPCM,
     };
     m_vfs_services = {
-        ENGINE_CONTRACT_ABI_VERSION, static_cast<u32>(sizeof(EngineVFS)), &GameHost::CbStatFile,
-        &GameHost::CbReadFile,       &GameHost::CbPrefetchFile,           &GameHost::CbGetContent,
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VFSServiceTable)),
+        &GameHost::CbStatFile,         &GameHost::CbReadFile,
+        &GameHost::CbPrefetchFile,     &GameHost::CbGetContent,
     };
     m_ui_services = {
-        ENGINE_CONTRACT_ABI_VERSION, static_cast<u32>(sizeof(EngineUI)),
-        &GameHost::CbShowScreen,     &GameHost::CbHideScreen,
-        &GameHost::CbSetUIValue,     &GameHost::CbNotify,
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::UIServiceTable)),
+        &GameHost::CbShowScreen,       &GameHost::CbHideScreen,
+        &GameHost::CbSetUIValue,       &GameHost::CbNotify,
         &GameHost::CbRumble,
     };
 
-    m_services.abi_version = ENGINE_CONTRACT_ABI_VERSION;
-    m_services.struct_size = static_cast<u32>(sizeof(EngineServices));
+    m_services.abi_version = contract::kContractABIVersion;
+    m_services.struct_size = static_cast<u32>(sizeof(contract::HostServiceTable));
     m_services.capability_flags =
-        ENGINE_SERVICE_CAP_LOGGING | ENGINE_SERVICE_CAP_ARENA_TLSF | ENGINE_SERVICE_CAP_POD_EVENTS |
-        ENGINE_SERVICE_CAP_STATE_HANDOVER | ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT |
-        ENGINE_SERVICE_CAP_DRAW_2D | ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION | ENGINE_SERVICE_CAP_FRAME_HUD |
-        ENGINE_SERVICE_CAP_RENDER | ENGINE_SERVICE_CAP_AUDIO | ENGINE_SERVICE_CAP_VFS | ENGINE_SERVICE_CAP_UI;
+        contract::kServiceCapLogging | contract::kServiceCapArenaTlsf | contract::kServiceCapPodEvents |
+        contract::kServiceCapStateHandover | contract::kServiceCapInstanceStorage | contract::kServiceCapInput |
+        contract::kServiceCapDraw2D | contract::kServiceCapSystemRegistration | contract::kServiceCapFrameHUD |
+        contract::kServiceCapRender | contract::kServiceCapAudio | contract::kServiceCapVFS | contract::kServiceCapUI;
     m_services.reserved = 0u;
     m_services.host = this;
     m_services.heap_alloc = &core::HeapAlloc;

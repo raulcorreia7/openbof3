@@ -37,7 +37,7 @@ bool AllRegistered(const Registry& registry, const std::vector<Entry>& entries) 
 
 } // namespace
 
-namespace story_save_detail {
+namespace detail {
 
 bool ValidNamedIdentifier(std::string_view key) noexcept {
     return !key.empty() && !AllAsciiDigits(key);
@@ -84,7 +84,7 @@ bool ValidCursor(const DialogueCursor& cursor) noexcept {
     }
 }
 
-} // namespace story_save_detail
+} // namespace detail
 
 StorySaveState CaptureStoryState(const ScenarioState& scenario, const FlagStore& flags, const DialogueState& dialogue,
                                  const DialogueCursor& cursor) {
@@ -100,15 +100,14 @@ StorySaveState CaptureStoryState(const ScenarioState& scenario, const FlagStore&
 }
 
 std::expected<StoryArchive, StorySaveError> EncodeStoryState(const StorySaveState& state) {
-    if (!story_save_detail::ValidNamedEntries(state.named_flags) ||
-        !story_save_detail::ValidNamedEntries(state.named_variables)) {
+    if (!detail::ValidNamedEntries(state.named_flags) || !detail::ValidNamedEntries(state.named_variables)) {
         return std::unexpected(StorySaveError::InvalidIdentifier);
     }
-    if (!story_save_detail::ValidCursor(state.cursor)) {
+    if (!detail::ValidCursor(state.cursor)) {
         return std::unexpected(StorySaveError::InvalidState);
     }
 
-    const auto payload = story_save_detail::BuildPayload(state);
+    const auto payload = detail::BuildPayload(state);
     StoryArchive archive;
     AppendRecord(archive, RecordContract{kStorySaveMagic, kStorySaveVersion}, payload);
     return archive;
@@ -116,8 +115,8 @@ std::expected<StoryArchive, StorySaveError> EncodeStoryState(const StorySaveStat
 
 std::expected<StorySaveState, StorySaveError> DecodeStoryState(std::span<const byte> bytes) {
     const auto payload = ReadRecord(bytes, RecordContract{kStorySaveMagic, kStorySaveVersion});
-    if (!payload) return std::unexpected(story_save_detail::ArchiveError(payload.error()));
-    return story_save_detail::DecodeBody(*payload);
+    if (!payload) return std::unexpected(detail::ArchiveError(payload.error()));
+    return detail::DecodeBody(*payload);
 }
 
 StorySaveError ApplyStoryState(StorySaveState state, ScenarioState& scenario, FlagStore& flags, DialogueState& dialogue,

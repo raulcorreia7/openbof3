@@ -37,17 +37,16 @@ inline constexpr u32 kFightRequest = 7u;
 }
 
 constexpr void AwakenStep(State& state, const Input& input, Effects& out) noexcept {
-    namespace k = detail::awakening;
     switch (state.phase) {
     case Start:
         out.action = Action::Begin;
-        state.remaining = k::kDescendTicks;
+        state.remaining = detail::awakening::kDescendTicks;
         state.phase = Descend;
         break;
     case Descend:
     case DescendResumed:
         if (state.remaining) {
-            out.height = static_cast<i32>(state.remaining * k::kDescendHeightScale);
+            out.height = static_cast<i32>(state.remaining * detail::awakening::kDescendHeightScale);
             --state.remaining;
         } else {
             out.action = Action::ResetCamera;
@@ -55,8 +54,8 @@ constexpr void AwakenStep(State& state, const Input& input, Effects& out) noexce
         }
         break;
     case AwaitQuake:
-        if (input.request == k::kQuakeRequest) {
-            state.remaining = k::kTremorTicks;
+        if (input.request == detail::awakening::kQuakeRequest) {
+            state.remaining = detail::awakening::kTremorTicks;
             state.phase = Tremor;
             state.strength = 0;
         }
@@ -68,15 +67,15 @@ constexpr void AwakenStep(State& state, const Input& input, Effects& out) noexce
         }
         break;
     case AwaitBurst:
-        if (input.request == k::kBurstRequest) {
-            state.remaining = k::kBurstTicks;
+        if (input.request == detail::awakening::kBurstRequest) {
+            state.remaining = detail::awakening::kBurstTicks;
             state.phase = Burst;
         }
         break;
     case Burst:
         if (TickRemaining(state.remaining)) {
             out.action = Action::Spawn;
-            state.remaining = k::kAwaitFlashTicks;
+            state.remaining = detail::awakening::kAwaitFlashTicks;
             state.phase = AwaitFlash;
             out.request_delta = 1;
         }
@@ -87,28 +86,27 @@ constexpr void AwakenStep(State& state, const Input& input, Effects& out) noexce
 }
 
 constexpr void EncounterFlashStep(State& state, const Input& input, Effects& out) noexcept {
-    namespace k = detail::awakening;
     switch (state.phase) {
     case AwaitFlash:
         --state.remaining;
-        if (state.remaining == k::kWhiteOutThresholdTicks) {
+        if (state.remaining == detail::awakening::kWhiteOutThresholdTicks) {
             out.action = Action::WhiteOut;
             state.phase = Flash;
         }
         break;
     case Flash:
         if (TickRemaining(state.remaining)) {
-            out.request_delta = k::kReenterRequestTarget - static_cast<i32>(input.request);
-            state.remaining = k::kReenterTicks;
+            out.request_delta = detail::awakening::kReenterRequestTarget - static_cast<i32>(input.request);
+            state.remaining = detail::awakening::kReenterTicks;
             state.phase = Reenter;
         } else if (input.idle) {
             out.action = Action::HideArea;
         }
         break;
     case AwaitStream:
-        if (input.request == static_cast<u32>(k::kReenterRequestTarget)) {
+        if (input.request == static_cast<u32>(detail::awakening::kReenterRequestTarget)) {
             out.action = Action::Stream;
-            state.remaining = k::kStreamTicks;
+            state.remaining = detail::awakening::kStreamTicks;
             state.phase = Reenter;
         }
         break;
@@ -124,7 +122,6 @@ constexpr void EncounterFlashStep(State& state, const Input& input, Effects& out
 }
 
 constexpr void EncounterMineStep(State& state, const Input& input, Effects& out) noexcept {
-    namespace k = detail::awakening;
     switch (state.phase) {
     case FadeIn:
         if (input.idle) {
@@ -139,8 +136,8 @@ constexpr void EncounterMineStep(State& state, const Input& input, Effects& out)
         }
         break;
     case AwaitShake:
-        if (input.request == k::kShakeRequest) {
-            state.remaining = k::kShakeTicks;
+        if (input.request == detail::awakening::kShakeRequest) {
+            state.remaining = detail::awakening::kShakeTicks;
             state.phase = Shake;
         }
         break;
@@ -151,7 +148,7 @@ constexpr void EncounterMineStep(State& state, const Input& input, Effects& out)
             out.shake = input.quake;
         break;
     case AwaitFight:
-        if (input.request == k::kFightRequest) {
+        if (input.request == detail::awakening::kFightRequest) {
             out.action = Action::GaryAndMogu;
             state.phase = InBattle;
         }
@@ -175,17 +172,16 @@ constexpr void EncounterStep(State& state, const Input& input, Effects& out) noe
 }
 
 [[nodiscard]] constexpr Effects AdvanceAwakening(State& state, const Input& input, bool rolled) noexcept {
-    namespace k = detail::awakening;
     Effects out{};
     if (rolled) {
-        out.signal = 1u << (input.roll % k::kRollSignalSides);
-        if (out.signal > 1) state.strength = static_cast<u8>(state.strength + k::kTremorStrengthStep);
+        out.signal = 1u << (input.roll % detail::awakening::kRollSignalSides);
+        if (out.signal > 1) state.strength = static_cast<u8>(state.strength + detail::awakening::kTremorStrengthStep);
     }
     // The script shakes the focus on the last tick of both waits, even
     // when that tick also changes the phase.
     if ((state.phase == Tremor || state.phase == AwaitBurst) && state.strength != 0) {
         --state.strength;
-        out.focus = input.quake * k::kFocusQuakeScale;
+        out.focus = input.quake * detail::awakening::kFocusQuakeScale;
     }
     if (state.phase <= Burst)
         AwakenStep(state, input, out);

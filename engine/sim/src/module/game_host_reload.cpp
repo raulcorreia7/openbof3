@@ -9,8 +9,8 @@ namespace sim {
 namespace {
 
 template <typename HandoverT>
-void CaptureModuleHandover(const GameModuleApi* mod_api, const EngineServices& services, bool is_reload,
-                           HandoverT* out_handover) {
+void CaptureModuleHandover(const contract::GameModuleContract* mod_api, const contract::HostServiceTable& services,
+                           bool is_reload, HandoverT* out_handover) {
     if (!is_reload || out_handover == nullptr || mod_api == nullptr || mod_api->serialize_state == nullptr) {
         return;
     }
@@ -24,7 +24,7 @@ void CaptureModuleHandover(const GameModuleApi* mod_api, const EngineServices& s
         dst->present = true;
         return true;
     };
-    const EngineStateWriter writer{out_handover, write_cb};
+    const contract::StateWriter writer{out_handover, write_cb};
     if (!mod_api->serialize_state(&services, &writer)) {
         ENGINE_LOG_CH_WARN(core::LogChannel::HotReload, "game module serialize_state returned false");
         out_handover->present = false;
@@ -32,8 +32,8 @@ void CaptureModuleHandover(const GameModuleApi* mod_api, const EngineServices& s
     }
 }
 
-void NotifyModuleUnload(const GameModuleApi* mod_api, const EngineServices& services, const GameApi* legacy_api,
-                        const EngineApi& api, bool is_reload) {
+void NotifyModuleUnload(const contract::GameModuleContract* mod_api, const contract::HostServiceTable& services,
+                        const GameApi* legacy_api, const EngineApi& api, bool is_reload) {
     if (mod_api != nullptr) {
         if (mod_api->on_unload != nullptr) {
             mod_api->on_unload(&services, is_reload);

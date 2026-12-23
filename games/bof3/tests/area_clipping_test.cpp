@@ -8,7 +8,7 @@
 namespace {
 
 using namespace bof3;
-using namespace bof3::area_render_detail;
+using namespace bof3::detail;
 
 constexpr f32 kAspect16By9 = 16.0f / 9.0f;
 constexpr f32 kAspect21By9 = 21.0f / 9.0f;

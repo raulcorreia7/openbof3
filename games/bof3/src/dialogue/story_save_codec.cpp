@@ -7,7 +7,7 @@
 #include <string>
 #include <utility>
 
-namespace bof3::story_save_detail {
+namespace bof3::detail {
 namespace {
 
 using core::AppendLe;
@@ -202,4 +202,4 @@ StorySaveError ArchiveError(RecordError error) noexcept {
     return StorySaveError::Malformed;
 }
 
-} // namespace bof3::story_save_detail
+} // namespace bof3::detail

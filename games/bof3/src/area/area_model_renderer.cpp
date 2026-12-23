@@ -1,6 +1,6 @@
 #include "area/area_render_internal.hpp"
 
-namespace bof3::area_render_detail {
+namespace bof3::detail {
 namespace {
 
 constexpr Vec3 kModelLightDir{0.35f, 0.85f, 0.40f};
@@ -74,4 +74,4 @@ usize RenderAreaModels(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& sem
     return emitted_models;
 }
 
-} // namespace bof3::area_render_detail
+} // namespace bof3::detail

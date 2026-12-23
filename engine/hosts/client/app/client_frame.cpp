@@ -28,7 +28,7 @@ void Client::HandleHostCommands(Command& cmd) {
     const auto& options = m_sim.options;
     const auto* module = host.ModuleApi();
     const bool reloadable =
-        module ? (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) != 0 : bridge.frame.reload_safe;
+        module ? (module->flags & contract::kModuleFlagHotReloadable) != 0 : bridge.frame.reload_safe;
     if ((cmd.input.pressed_mask & InputKeyReloadGame) && reloadable) {
         ReclaimOverlays();
         m_overlays.mod_overlay.Invalidate();

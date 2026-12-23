@@ -20,18 +20,19 @@ namespace {
     return false;
 }
 
-[[nodiscard]] bool ResolveExplicitSymbol(core::DynLib& lib, cstr entry_symbol, const GameModuleApi*& mod_api,
-                                         const GameApi*& leg_api, Str& used_symbol) {
+[[nodiscard]] bool ResolveExplicitSymbol(core::DynLib& lib, cstr entry_symbol,
+                                         const contract::GameModuleContract*& mod_api, const GameApi*& leg_api,
+                                         Str& used_symbol) {
     void* sym = lib.Symbol(entry_symbol);
     if (sym == nullptr) {
         return LogAndClose(lib, "requested game module entry symbol not found");
     }
     used_symbol = entry_symbol;
     if (IsModuleSymbol(entry_symbol)) {
-        auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
+        auto* fn = reinterpret_cast<contract::GameModuleEntryFn>(sym);
         mod_api = fn();
-        if (!engine_validate_game_module_abi(mod_api)) {
-            return LogAndClose(lib, "GameModuleApi ABI validation failed");
+        if (!contract::ValidateGameModuleABI(mod_api)) {
+            return LogAndClose(lib, "contract::GameModuleContract ABI validation failed");
         }
         return true;
     }
@@ -43,14 +44,14 @@ namespace {
     return true;
 }
 
-[[nodiscard]] bool ResolveAutoSymbol(core::DynLib& lib, const GameModuleApi*& mod_api, const GameApi*& leg_api,
-                                     Str& used_symbol) {
+[[nodiscard]] bool ResolveAutoSymbol(core::DynLib& lib, const contract::GameModuleContract*& mod_api,
+                                     const GameApi*& leg_api, Str& used_symbol) {
     // Auto-negotiate: prefer flat C ABI GameModuleApi, fall back cleanly to legacy GameApi.
     if (void* sym = lib.Symbol(ENGINE_GAME_MODULE_SYMBOL)) {
-        auto* fn = reinterpret_cast<EngineGameModuleGetApiFn>(sym);
+        auto* fn = reinterpret_cast<contract::GameModuleEntryFn>(sym);
         mod_api = fn();
-        if (!engine_validate_game_module_abi(mod_api)) {
-            return LogAndClose(lib, "GameModuleApi ABI validation failed");
+        if (!contract::ValidateGameModuleABI(mod_api)) {
+            return LogAndClose(lib, "contract::GameModuleContract ABI validation failed");
         }
         used_symbol = ENGINE_GAME_MODULE_SYMBOL;
         return true;
@@ -73,8 +74,9 @@ namespace {
     return LogAndClose(lib, "no valid game module entry point exported");
 }
 
-[[nodiscard]] bool InvokeModuleOnLoad(const GameModuleApi* mod_api, const EngineServices& services,
-                                      const GameApi* legacy_api, const EngineApi& api, bool is_reload) {
+[[nodiscard]] bool InvokeModuleOnLoad(const contract::GameModuleContract* mod_api,
+                                      const contract::HostServiceTable& services, const GameApi* legacy_api,
+                                      const EngineApi& api, bool is_reload) {
     if (mod_api != nullptr) {
         return mod_api->on_load == nullptr || mod_api->on_load(&services, is_reload);
     }
@@ -85,14 +87,15 @@ namespace {
 }
 
 template <typename HandoverT>
-[[nodiscard]] bool RestoreHandoverState(const GameModuleApi* mod_api, const EngineServices& services, bool is_reload,
+[[nodiscard]] bool RestoreHandoverState(const contract::GameModuleContract* mod_api,
+                                        const contract::HostServiceTable& services, bool is_reload,
                                         const HandoverT* handover) {
     if (!is_reload || handover == nullptr || !handover->present || mod_api == nullptr ||
         mod_api->deserialize_state == nullptr) {
         return true;
     }
-    const EngineStateView view{handover->schema_version, 0u, handover->bytes.empty() ? nullptr : handover->bytes.data(),
-                               handover->bytes.size()};
+    const contract::StateView view{handover->schema_version, 0u,
+                                   handover->bytes.empty() ? nullptr : handover->bytes.data(), handover->bytes.size()};
     return mod_api->deserialize_state(&services, &view);
 }
 
@@ -136,7 +139,7 @@ bool GameHost::OpenShadowLibrary(StrView shadow_path, StrView resolved_source, c
         return false;
     }
 
-    const GameModuleApi* mod_api = nullptr;
+    const contract::GameModuleContract* mod_api = nullptr;
     const GameApi* leg_api = nullptr;
     Str used_symbol;
     const bool has_explicit = entry_symbol != nullptr && entry_symbol[0] != '\0';
@@ -213,14 +216,14 @@ bool GameHost::LoadDynamic(StrView path_or_stem, cstr entry_symbol) {
     return ActivateLoadedModule(std::move(mod), Activation::Load, nullptr, nullptr);
 }
 
-bool GameHost::LoadStatic(EngineGameModuleGetApiFn get_module_fn) {
+bool GameHost::LoadStatic(contract::GameModuleEntryFn get_module_fn) {
     if (m_world.Dispatching()) return false;
     if (IsLoaded()) Unload();
     if (get_module_fn == nullptr) return false;
 
-    const GameModuleApi* mod_api = get_module_fn();
-    if (!engine_validate_game_module_abi(mod_api)) {
-        ENGINE_LOG_CH_ERROR(core::LogChannel::Engine, "static GameModuleApi ABI validation failed");
+    const contract::GameModuleContract* mod_api = get_module_fn();
+    if (!contract::ValidateGameModuleABI(mod_api)) {
+        ENGINE_LOG_CH_ERROR(core::LogChannel::Engine, "static contract::GameModuleContract ABI validation failed");
         return false;
     }
 

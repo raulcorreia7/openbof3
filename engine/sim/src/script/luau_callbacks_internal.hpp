@@ -2,7 +2,7 @@
 
 #include "luau_values.hpp"
 
-namespace sim::luau_callbacks_detail {
+namespace sim::detail {
 
 [[nodiscard]] LuauHost::Impl& RegistrationHost(lua_State* state, cstr api);
 [[nodiscard]] i32 CheckedPriority(lua_State* state, int index);
@@ -19,4 +19,4 @@ void PushEventTable(lua_State* state, Span<const std::pair<Str, LuauScalar>> fie
 void RegisterLuauRules(lua_State* state, LuauHost::Impl* host);
 void RegisterLuauSystems(lua_State* state, LuauHost::Impl* host);
 
-} // namespace sim::luau_callbacks_detail
+} // namespace sim::detail

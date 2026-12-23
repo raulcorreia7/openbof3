@@ -23,22 +23,22 @@ constexpr Vec4 kModernTextRgba{0.961f, 0.969f, 0.984f, 1.0f};
     return std::clamp<i64>((value * kPercentScale) / maximum, 0, kPercentScale);
 }
 
-void BindCount(client::IUIBackend& backend, StrView key, usize value, usize& count) {
+void BindCount(openbof::IUIBackend& backend, StrView key, usize value, usize& count) {
     backend.BindModel(key, static_cast<i64>(value));
     ++count;
 }
 
-void BindStr(client::IUIBackend& backend, StrView key, StrView value, usize& count) {
+void BindStr(openbof::IUIBackend& backend, StrView key, StrView value, usize& count) {
     backend.BindModel(key, Str{value});
     ++count;
 }
 
-void BindInt(client::IUIBackend& backend, StrView key, i64 value, usize& count) {
+void BindInt(openbof::IUIBackend& backend, StrView key, i64 value, usize& count) {
     backend.BindModel(key, value);
     ++count;
 }
 
-void BindBool(client::IUIBackend& backend, StrView key, bool value, usize& count) {
+void BindBool(openbof::IUIBackend& backend, StrView key, bool value, usize& count) {
     backend.BindModel(key, value);
     ++count;
 }
@@ -53,9 +53,9 @@ StrView ThemeLabel(UITheme theme) noexcept {
     return theme == UITheme::Classic ? "bof3.classic" : "bof3.modern";
 }
 
-client::UIThemeSpec ThemeSpec(UITheme theme) noexcept {
+openbof::UIThemeSpec ThemeSpec(UITheme theme) noexcept {
     if (theme == UITheme::Classic) {
-        return client::UIThemeSpec{
+        return openbof::UIThemeSpec{
             .id = ThemeId(theme),
             .surface_rgba = kClassicSurfaceRgba,
             .accent_rgba = kClassicAccentRgba,
@@ -63,7 +63,7 @@ client::UIThemeSpec ThemeSpec(UITheme theme) noexcept {
             .scale = 1.0f,
         };
     }
-    return client::UIThemeSpec{
+    return openbof::UIThemeSpec{
         .id = ThemeId(theme),
         .surface_rgba = kModernSurfaceRgba,
         .accent_rgba = kModernAccentRgba,
@@ -154,12 +154,12 @@ void UIViewModel::SetSettings(SettingsView settings) {
     m_dirty_mask |= DirtyBit(DirtyFlag::Settings);
 }
 
-void UIViewModel::SyncNotifications(const client::NotificationCenter& center) {
+void UIViewModel::SyncNotifications(const openbof::NotificationCenter& center) {
     const usize next_count = center.ActiveCount();
     StrView next_title{};
     StrView next_body{};
     if (!center.empty()) {
-        const client::NotificationEntry& top = center.ActiveEntries()[0];
+        const openbof::NotificationEntry& top = center.ActiveEntries()[0];
         next_title = top.Title();
         next_body = top.Body();
     }
@@ -173,7 +173,7 @@ void UIViewModel::SyncNotifications(const client::NotificationCenter& center) {
     m_dirty_mask |= DirtyBit(DirtyFlag::Notifications);
 }
 
-usize UIViewModel::PushField(client::IUIBackend& backend) const {
+usize UIViewModel::PushField(openbof::IUIBackend& backend) const {
     usize n = 0u;
     BindStr(backend, "field.area_name", m_area_name, n);
     BindStr(backend, "field.play_clock", m_play_clock, n);
@@ -181,7 +181,7 @@ usize UIViewModel::PushField(client::IUIBackend& backend) const {
     return n;
 }
 
-usize UIViewModel::PushParty(client::IUIBackend& backend) const {
+usize UIViewModel::PushParty(openbof::IUIBackend& backend) const {
     usize n = 0u;
     BindCount(backend, "party.count", m_party.size(), n);
     if (!m_party.empty()) {
@@ -192,7 +192,7 @@ usize UIViewModel::PushParty(client::IUIBackend& backend) const {
     return n;
 }
 
-usize UIViewModel::PushBattle(client::IUIBackend& backend) const {
+usize UIViewModel::PushBattle(openbof::IUIBackend& backend) const {
     usize n = 0u;
     BindCount(backend, "battle.enemies.count", m_enemies.size(), n);
     BindBool(backend, "battle.boss.active", m_boss.active, n);
@@ -204,7 +204,7 @@ usize UIViewModel::PushBattle(client::IUIBackend& backend) const {
     return n;
 }
 
-usize UIViewModel::PushDialogue(client::IUIBackend& backend) const {
+usize UIViewModel::PushDialogue(openbof::IUIBackend& backend) const {
     usize n = 0u;
     BindStr(backend, "dialogue.speaker", m_dialogue.speaker, n);
     BindStr(backend, "dialogue.body", m_dialogue.body, n);
@@ -212,7 +212,7 @@ usize UIViewModel::PushDialogue(client::IUIBackend& backend) const {
     return n;
 }
 
-usize UIViewModel::PushShop(client::IUIBackend& backend) const {
+usize UIViewModel::PushShop(openbof::IUIBackend& backend) const {
     usize n = 0u;
     BindStr(backend, "shop.title", m_shop_title, n);
     BindCount(backend, "shop.items.count", m_shop_items.size(), n);
@@ -220,7 +220,7 @@ usize UIViewModel::PushShop(client::IUIBackend& backend) const {
     return n;
 }
 
-usize UIViewModel::PushSaves(client::IUIBackend& backend) const {
+usize UIViewModel::PushSaves(openbof::IUIBackend& backend) const {
     usize n = 0u;
     u32 diff_total = 0u;
     for (const SaveSlotDiffView& slot : m_save_slots) {
@@ -231,13 +231,13 @@ usize UIViewModel::PushSaves(client::IUIBackend& backend) const {
     return n;
 }
 
-usize UIViewModel::PushMods(client::IUIBackend& backend) const {
+usize UIViewModel::PushMods(openbof::IUIBackend& backend) const {
     usize n = 0u;
     BindCount(backend, "mods.count", m_mods.size(), n);
     return n;
 }
 
-usize UIViewModel::PushSettings(client::IUIBackend& backend) const {
+usize UIViewModel::PushSettings(openbof::IUIBackend& backend) const {
     usize n = 0u;
     BindStr(backend, "settings.backend_name", m_settings.backend_name, n);
     BindStr(backend, "settings.resolution", m_settings.resolution, n);
@@ -246,7 +246,7 @@ usize UIViewModel::PushSettings(client::IUIBackend& backend) const {
     return n;
 }
 
-usize UIViewModel::SyncDirtyTo(client::IUIBackend& backend) {
+usize UIViewModel::SyncDirtyTo(openbof::IUIBackend& backend) {
     if (m_dirty_mask == 0u) {
         return 0u;
     }

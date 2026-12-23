@@ -46,17 +46,17 @@ inline constexpr i32 kBreathFadeTick = 136;
 }
 
 [[nodiscard]] constexpr u32 BattleEscapeBase(i32 agility_diff, std::span<const u8> thresholds) noexcept {
-    namespace k = detail::combat;
     // Division truncates toward zero, so the first bucket starts at -47.
-    const auto bucket = (static_cast<i64>(agility_diff) + k::kEscapeDiffBias) / k::kEscapeBucketWidth;
-    if (bucket < 0) return k::kEscapeMinChance;
+    const auto bucket =
+        (static_cast<i64>(agility_diff) + detail::combat::kEscapeDiffBias) / detail::combat::kEscapeBucketWidth;
+    if (bucket < 0) return detail::combat::kEscapeMinChance;
     const auto index = static_cast<usize>(bucket);
-    return index < thresholds.size() ? thresholds[index] : k::kEscapeMaxBaseChance;
+    return index < thresholds.size() ? thresholds[index] : detail::combat::kEscapeMaxBaseChance;
 }
 
 [[nodiscard]] constexpr u32 BattleEscapePoints(u32 base, u32 attempt, bool low_hp) noexcept {
-    namespace k = detail::combat;
-    return base + (attempt == 2 ? k::kEscapeBonusStep : 0u) + (low_hp ? k::kEscapeBonusStep : 0u);
+    return base + (attempt == 2 ? detail::combat::kEscapeBonusStep : 0u) +
+           (low_hp ? detail::combat::kEscapeBonusStep : 0u);
 }
 
 // Four additive escape bonuses indexed by second attempt and low HP.
@@ -96,9 +96,9 @@ struct EscapeBonuses {
 }
 
 [[nodiscard]] constexpr i64 BattlePoisonDamage(i64 hp) noexcept {
-    namespace k = detail::combat;
     if (hp <= 0) return 0;
-    return hp / k::kPoisonDivisor + (hp % k::kPoisonDivisor >= k::kPoisonRoundThreshold ? 1 : 0);
+    return hp / detail::combat::kPoisonDivisor +
+           (hp % detail::combat::kPoisonDivisor >= detail::combat::kPoisonRoundThreshold ? 1 : 0);
 }
 
 // Scripted and random encounters share the walk from the field into combat.

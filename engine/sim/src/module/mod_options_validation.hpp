@@ -4,7 +4,7 @@
 
 #include <ankerl/unordered_dense.h>
 
-namespace sim::mod_options_detail {
+namespace sim::detail {
 
 using RestoredMap = ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, i32>>;
 
@@ -16,4 +16,4 @@ using RestoredMap = ankerl::unordered_dense::map<Str, ankerl::unordered_dense::m
 [[nodiscard]] Expected<void, LuauError> ActivateEditable(LuauHost& host, MutSpan<ModOptionRow> rows,
                                                          const RestoredMap& restored);
 
-} // namespace sim::mod_options_detail
+} // namespace sim::detail

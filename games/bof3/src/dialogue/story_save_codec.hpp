@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace bof3::story_save_detail {
+namespace bof3::detail {
 
 bool ValidStatus(DialogueStatus status) noexcept;
 bool ValidBlock(DialogueBlock block) noexcept;
@@ -33,4 +33,4 @@ std::vector<byte> BuildPayload(const StorySaveState& state);
 std::expected<StorySaveState, StorySaveError> DecodeBody(std::span<const byte> payload);
 [[nodiscard]] StorySaveError ArchiveError(core::RecordError error) noexcept;
 
-} // namespace bof3::story_save_detail
+} // namespace bof3::detail

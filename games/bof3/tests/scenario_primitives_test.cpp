@@ -1,5 +1,5 @@
-#include <bof3/domain/sys/flag_bits.hpp>
-#include <bof3/domain/sys/setup_script.hpp>
+#include <bof3/domain/scenario/flag_bits.hpp>
+#include <bof3/domain/scenario/setup_script.hpp>
 
 #include <array>
 #include <cstdint>
@@ -23,35 +23,35 @@ constexpr std::array<u8, 16> kOpcodeLengths = {
 TEST_CASE("sys_primitives flag operations handle set, clear, test, toggle and index wrap") {
     std::array<u8, 32> bits{};
 
-    CHECK(bof3::sys::SetFlagBit(bits.data(), 0u) == 0u);
+    CHECK(bof3::domain::scenario::SetFlagBit(bits.data(), 0u) == 0u);
     CHECK(bits[0] == 0x01u);
-    CHECK(bof3::sys::TestFlagBit(bits.data(), 0) == 1);
+    CHECK(bof3::domain::scenario::TestFlagBit(bits.data(), 0) == 1);
 
-    CHECK(bof3::sys::SetFlagBit(bits.data(), 255u) == 255u);
+    CHECK(bof3::domain::scenario::SetFlagBit(bits.data(), 255u) == 255u);
     CHECK(bits[31] == 0x80u);
-    CHECK(bof3::sys::TestFlagBit(bits.data(), 255) == 1);
-    CHECK(bof3::sys::TestFlagBit(bits.data(), -1) == 1);
+    CHECK(bof3::domain::scenario::TestFlagBit(bits.data(), 255) == 1);
+    CHECK(bof3::domain::scenario::TestFlagBit(bits.data(), -1) == 1);
 
     // Index >= 256 wraps modulo 256.
-    CHECK(bof3::sys::SetFlagBit(bits.data(), 256u + 13u) == 13u);
+    CHECK(bof3::domain::scenario::SetFlagBit(bits.data(), 256u + 13u) == 13u);
     CHECK(bits[1] == static_cast<u8>(1u << 5u));
-    CHECK(bof3::sys::TestFlagBit(bits.data(), 512 + 13) == 1);
-    CHECK(bof3::sys::ClearFlagBit(bits.data(), 768u + 13u) == 13u);
+    CHECK(bof3::domain::scenario::TestFlagBit(bits.data(), 512 + 13) == 1);
+    CHECK(bof3::domain::scenario::ClearFlagBit(bits.data(), 768u + 13u) == 13u);
     CHECK(bits[1] == 0u);
-    CHECK(bof3::sys::TestFlagBit(bits.data(), 13) == 0);
+    CHECK(bof3::domain::scenario::TestFlagBit(bits.data(), 13) == 0);
 
     // Setting an already-set bit and clearing an already-clear bit are idempotent.
-    CHECK(bof3::sys::SetFlagBit(bits.data(), 256u) == 0u);
+    CHECK(bof3::domain::scenario::SetFlagBit(bits.data(), 256u) == 0u);
     CHECK(bits[0] == 0x01u);
-    CHECK(bof3::sys::ClearFlagBit(bits.data(), 5u) == 5u);
+    CHECK(bof3::domain::scenario::ClearFlagBit(bits.data(), 5u) == 5u);
     CHECK(bits[0] == 0x01u);
 
-    bof3::sys::ToggleFlagBit(bits.data(), 0u);
-    CHECK(bof3::sys::TestFlagBit(bits.data(), 0) == 0);
-    bof3::sys::ToggleFlagBit(bits.data(), 0u);
-    CHECK(bof3::sys::TestFlagBit(bits.data(), 0) == 1);
-    bof3::sys::ToggleFlagBit(bits.data(), 255u);
-    CHECK(bof3::sys::TestFlagBit(bits.data(), 255) == 0);
+    bof3::domain::scenario::ToggleFlagBit(bits.data(), 0u);
+    CHECK(bof3::domain::scenario::TestFlagBit(bits.data(), 0) == 0);
+    bof3::domain::scenario::ToggleFlagBit(bits.data(), 0u);
+    CHECK(bof3::domain::scenario::TestFlagBit(bits.data(), 0) == 1);
+    bof3::domain::scenario::ToggleFlagBit(bits.data(), 255u);
+    CHECK(bof3::domain::scenario::TestFlagBit(bits.data(), 255) == 0);
 }
 
 TEST_CASE("sys_primitives copy_bytes_forward handles zero, non-overlapping and overlapping forward copy") {
@@ -59,22 +59,22 @@ TEST_CASE("sys_primitives copy_bytes_forward handles zero, non-overlapping and o
     const std::array<u8, 4> src = {1, 2, 3, 4};
 
     // count == 0 is a no-op.
-    bof3::sys::CopyBytesForward(dst.data(), src.data(), 0);
+    bof3::domain::scenario::CopyBytesForward(dst.data(), src.data(), 0);
     CHECK(dst[0] == 0xAA);
     CHECK(dst[1] == 0xBB);
 
     // Standard copy.
-    bof3::sys::CopyBytesForward(dst.data() + 2, src.data(), 4);
+    bof3::domain::scenario::CopyBytesForward(dst.data() + 2, src.data(), 4);
     CHECK(dst == std::array<u8, 8>{0xAA, 0xBB, 1, 2, 3, 4, 0x11, 0x22});
 
     // Overlapping forward copy (dest > src) propagates byte 0 across the range.
     std::array<u8, 6> fwd = {0x42, 0x01, 0x02, 0x03, 0x04, 0x99};
-    bof3::sys::CopyBytesForward(fwd.data() + 1, fwd.data(), 4);
+    bof3::domain::scenario::CopyBytesForward(fwd.data() + 1, fwd.data(), 4);
     CHECK(fwd == std::array<u8, 6>{0x42, 0x42, 0x42, 0x42, 0x42, 0x99});
 
     // Overlapping backward copy (dest < src) shifts left.
     std::array<u8, 6> bwd = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
-    bof3::sys::CopyBytesForward(bwd.data(), bwd.data() + 2, 4);
+    bof3::domain::scenario::CopyBytesForward(bwd.data(), bwd.data() + 2, 4);
     CHECK(bwd == std::array<u8, 6>{0x30, 0x40, 0x50, 0x60, 0x50, 0x60});
 }
 
@@ -89,19 +89,19 @@ TEST_CASE("sys_primitives copy_string enforces limit byte wrap, stops at NUL and
     dst.fill(0xCC);
 
     // limit == 0 writes only the terminator.
-    bof3::sys::CopyString(dst.data(), src.data(), 0);
+    bof3::domain::scenario::CopyString(dst.data(), src.data(), 0);
     CHECK(dst[0] == 0u);
     CHECK(dst[1] == 0xCCu);
 
     // limit == 256 wraps to 0.
     dst.fill(0xCC);
-    bof3::sys::CopyString(dst.data(), src.data(), 256);
+    bof3::domain::scenario::CopyString(dst.data(), src.data(), 256);
     CHECK(dst[0] == 0u);
     CHECK(dst[1] == 0xCCu);
 
     // limit == 259 wraps to 3.
     dst.fill(0xCC);
-    bof3::sys::CopyString(dst.data(), src.data(), 259);
+    bof3::domain::scenario::CopyString(dst.data(), src.data(), 259);
     CHECK(dst[0] == 'A');
     CHECK(dst[1] == 'B');
     CHECK(dst[2] == 'C');
@@ -111,7 +111,7 @@ TEST_CASE("sys_primitives copy_string enforces limit byte wrap, stops at NUL and
     // Stops early at source NUL.
     const std::array<u8, 6> short_src = {'h', 'i', 0u, 'x', 'y', 'z'};
     dst.fill(0xCC);
-    bof3::sys::CopyString(dst.data(), short_src.data(), 10);
+    bof3::domain::scenario::CopyString(dst.data(), short_src.data(), 10);
     CHECK(dst[0] == 'h');
     CHECK(dst[1] == 'i');
     CHECK(dst[2] == 0u);
@@ -119,7 +119,7 @@ TEST_CASE("sys_primitives copy_string enforces limit byte wrap, stops at NUL and
 
     // Max wrapped length (255).
     dst.fill(0xCC);
-    bof3::sys::CopyString(dst.data(), src.data(), 255);
+    bof3::domain::scenario::CopyString(dst.data(), src.data(), 255);
     CHECK(std::memcmp(dst.data(), src.data(), 255) == 0);
     CHECK(dst[255] == 0u);
     CHECK(dst[256] == 0xCCu);
@@ -128,27 +128,27 @@ TEST_CASE("sys_primitives copy_string enforces limit byte wrap, stops at NUL and
 TEST_CASE("sys_primitives count_command_glyphs matches Game_ReadCommand rules") {
     // Empty string.
     const std::array<u8, 1> empty = {0x00};
-    CHECK(bof3::sys::CountCommandGlyphs(empty.data()) == 0);
+    CHECK(bof3::domain::scenario::CountCommandGlyphs(empty.data()) == 0);
 
     // Plain ASCII-like stream stopping at NUL.
     const std::array<u8, 5> plain = {0x41, 0x42, 0x43, 0x00, 0x44};
-    CHECK(bof3::sys::CountCommandGlyphs(plain.data()) == 3);
+    CHECK(bof3::domain::scenario::CountCommandGlyphs(plain.data()) == 3);
 
     // Two-byte control codes (0x12, 0x13, 0x15) count as 1 glyph and consume 2 bytes.
     const std::array<u8, 9> controls = {0x12, 0x99, 0x13, 0x00, 0x15, 0x00, 0x41, 0x00, 0x42};
-    CHECK(bof3::sys::CountCommandGlyphs(controls.data()) == 4);
+    CHECK(bof3::domain::scenario::CountCommandGlyphs(controls.data()) == 4);
 
     // Stops once 12 raw bytes have been consumed (even without NUL).
     const std::array<u8, 16> long_plain = {
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0,
     };
-    CHECK(bof3::sys::CountCommandGlyphs(long_plain.data()) == 12);
+    CHECK(bof3::domain::scenario::CountCommandGlyphs(long_plain.data()) == 12);
 
     // A 2-byte control starting at raw offset 11 consumes bytes 11 and 12 (index=13 >= 12).
     const std::array<u8, 15> trailing_ctrl = {
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 0x12, 0xAA, 0x41, 0,
     };
-    CHECK(bof3::sys::CountCommandGlyphs(trailing_ctrl.data()) == 12);
+    CHECK(bof3::domain::scenario::CountCommandGlyphs(trailing_ctrl.data()) == 12);
 }
 
 TEST_CASE("sys_primitives setup script skip helpers traverse nested if blocks and chains") {
@@ -173,17 +173,17 @@ TEST_CASE("sys_primitives setup script skip helpers traverse nested if blocks an
         0x22, 0xF8, 0xF6, 0x04, 0xC2, 0x33, 0xF7, 0xC3, 0x44, 0xF5, 0xFE, 0xAA,
     };
 
-    u8* after_if = bof3::sys::SkipSetupBranch(stream.data(), kOpcodeLengths);
+    u8* after_if = bof3::domain::scenario::SkipSetupBranch(stream.data(), kOpcodeLengths);
     CHECK(after_if == stream.data() + stream.size() - 1);
     CHECK(*after_if == 0xAA);
 
     // Direct skip_setup_if_chain returns byte after 0xF5.
-    u8* after_chain = bof3::sys::SkipSetupIfChain(stream.data() + 9, kOpcodeLengths);
+    u8* after_chain = bof3::domain::scenario::SkipSetupIfChain(stream.data() + 9, kOpcodeLengths);
     CHECK(after_chain == stream.data() + 22);
     CHECK(*after_chain == 0xFE);
 
     // skip_setup_chain_body consumes 0xF8 and returns the byte after it.
-    u8* after_branch_end = bof3::sys::SkipSetupChainBody(stream.data() + 11, kOpcodeLengths);
+    u8* after_branch_end = bof3::domain::scenario::SkipSetupChainBody(stream.data() + 11, kOpcodeLengths);
     CHECK(after_branch_end == stream.data() + 14);
     CHECK(*after_branch_end == 0xF6);
 
@@ -194,7 +194,7 @@ TEST_CASE("sys_primitives setup script skip helpers traverse nested if blocks an
         0xF6, 0x04, // else-if
         0xF8,       // branch end
     };
-    u8* at_else_if = bof3::sys::SkipSetupChainBody(else_if_body.data(), kOpcodeLengths);
+    u8* at_else_if = bof3::domain::scenario::SkipSetupChainBody(else_if_body.data(), kOpcodeLengths);
     CHECK(at_else_if == else_if_body.data() + 3);
     CHECK(*at_else_if == 0xF6);
 }
@@ -225,7 +225,7 @@ TEST_CASE("sys_primitives run_setup_chain_body dispatches branch and record call
         return p + 2;
     };
 
-    u8* after = bof3::sys::RunSetupChainBody(stream.data(), run_branch, run_record);
+    u8* after = bof3::domain::scenario::RunSetupChainBody(stream.data(), run_branch, run_record);
     CHECK(trace.records == 1);
     CHECK(trace.branches == 1);
     CHECK(after == stream.data() + stream.size() - 1);

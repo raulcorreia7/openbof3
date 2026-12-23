@@ -3,7 +3,7 @@
 #include <engine/base/bytes.hpp>
 #include <engine/base/hash.hpp>
 
-#include "sys/save/party_save.hpp"
+#include "save/party_save.hpp"
 
 #include <algorithm>
 #include <doctest/doctest.h>

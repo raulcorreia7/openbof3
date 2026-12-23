@@ -5,7 +5,7 @@
 
 #include <array>
 
-namespace bof3::boss_detail {
+namespace bof3::detail {
 
 inline constexpr u8 kSampleVictorySubStep = 5;
 
@@ -171,4 +171,4 @@ constexpr BossEncounterSpec LookupEncounterSpec(u32 encounter_id) noexcept {
     return {};
 }
 
-} // namespace bof3::boss_detail
+} // namespace bof3::detail

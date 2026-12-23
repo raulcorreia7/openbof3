@@ -15,7 +15,7 @@
 namespace bof3 {
 namespace {
 
-using namespace texture_detail;
+using namespace detail;
 
 constexpr usize kTextureCacheMaxEntries = 1024u;
 constexpr usize kTextureCacheMaxBytes = 64u * 1024u * 1024u;

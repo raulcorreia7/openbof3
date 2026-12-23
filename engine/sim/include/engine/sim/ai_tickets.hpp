@@ -163,10 +163,10 @@ struct TicketSnapshot {
 [[nodiscard]] StrView TicketEventKindName(TicketEventKind kind) noexcept;
 [[nodiscard]] u16 ScalePoolCapacity(const TicketPoolConfig& cfg, const DirectorIntensity& director) noexcept;
 
-// Fixed-capacity, zero-allocation coordinator for combat and action tickets.
-class TicketCoordinator {
+// Fixed-capacity, zero-allocation arbiter for combat and action tickets.
+class TicketArbiter {
 public:
-    TicketCoordinator() noexcept;
+    TicketArbiter() noexcept;
 
     void Reset() noexcept;
     void ClearBids() noexcept;
@@ -253,7 +253,7 @@ private:
 };
 
 struct BtTicketBridge {
-    TicketCoordinator* coordinator = nullptr;
+    TicketArbiter* arbiter = nullptr;
     TicketPoolId default_pool{};
     void* user_data = nullptr;
 };

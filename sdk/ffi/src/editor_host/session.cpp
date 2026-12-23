@@ -7,9 +7,9 @@
 #include <string>
 
 using namespace core;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::kMaxDtSec;
-using openbof::editor_detail::ModeName;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::kMaxDtSec;
+using openbof::detail::editor::ModeName;
 using Clock = std::chrono::steady_clock;
 
 namespace {
@@ -27,7 +27,7 @@ namespace {
 
 } // namespace
 
-namespace openbof::editor_detail {
+namespace openbof::detail::editor {
 
 StrView ModeName(openbof_editor_mode_t mode) noexcept {
     switch (mode) {
@@ -43,7 +43,7 @@ StrView ModeName(openbof_editor_mode_t mode) noexcept {
     return "unknown";
 }
 
-} // namespace openbof::editor_detail
+} // namespace openbof::detail::editor
 
 openbof_editor_status_t openbof_editor_host::SetMode(u32 raw_mode) {
     if (!IsValidModeU32(raw_mode)) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;

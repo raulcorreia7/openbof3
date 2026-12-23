@@ -34,7 +34,7 @@ void HashStr(SHA256Hasher& hasher, StrView text) {
 
 } // namespace
 
-namespace replay_detail {
+namespace detail {
 
 std::vector<ReplaySettingEntry> CanonicalizeSettings(Span<ReplaySettingEntry> settings) {
     std::vector<ReplaySettingEntry> sorted(settings.begin(), settings.end());
@@ -56,7 +56,7 @@ bool EventsAreMonotonic(Span<ReplayEvent> events) noexcept {
     return true;
 }
 
-} // namespace replay_detail
+} // namespace detail
 
 Str ReplaySessionHeader::ComputeModStackSha256() const {
     SHA256Hasher hasher{};
@@ -82,7 +82,7 @@ Str ReplaySessionHeader::ComputeEnvelopeSha256() const {
     HashLe<u32>(hasher, tick_rate_den);
     HashLe<u64>(hasher, checkpoint_interval_frames);
 
-    const auto sorted_settings = replay_detail::CanonicalizeSettings(settings);
+    const auto sorted_settings = detail::CanonicalizeSettings(settings);
     HashLe<u64>(hasher, static_cast<u64>(sorted_settings.size()));
     for (const auto& entry : sorted_settings) {
         HashStr(hasher, entry.key);
@@ -103,9 +103,9 @@ ReplayEventKind ReplayEvent::Kind() const noexcept {
 std::expected<void, ReplayError> ReplaySession::BeginRecording(ReplaySessionHeader header) {
     if (m_mode != ReplayMode::Idle) return std::unexpected(ReplayError::InvalidState);
     if (header.format_version != kReplayFormatVersion) return std::unexpected(ReplayError::UnsupportedVersion);
-    if (!replay_detail::HasValidTickRate(header)) return std::unexpected(ReplayError::Malformed);
+    if (!detail::HasValidTickRate(header)) return std::unexpected(ReplayError::Malformed);
 
-    header.settings = replay_detail::CanonicalizeSettings(header.settings);
+    header.settings = detail::CanonicalizeSettings(header.settings);
     m_header = std::move(header);
     m_events.clear();
     m_last_desync.reset();
@@ -149,18 +149,18 @@ std::expected<void, ReplayError> ReplaySession::BeginPlayback(ReplayRecording re
     if (recording.header.format_version != kReplayFormatVersion) {
         return std::unexpected(ReplayError::UnsupportedVersion);
     }
-    if (!replay_detail::HasValidTickRate(recording.header)) return std::unexpected(ReplayError::Malformed);
+    if (!detail::HasValidTickRate(recording.header)) return std::unexpected(ReplayError::Malformed);
     if (recording.header.ComputeModStackSha256() != expected_env.ComputeModStackSha256()) {
         return std::unexpected(ReplayError::ModStackMismatch);
     }
-    auto canonical_settings = replay_detail::CanonicalizeSettings(recording.header.settings);
-    if (canonical_settings != replay_detail::CanonicalizeSettings(expected_env.settings)) {
+    auto canonical_settings = detail::CanonicalizeSettings(recording.header.settings);
+    if (canonical_settings != detail::CanonicalizeSettings(expected_env.settings)) {
         return std::unexpected(ReplayError::SettingsMismatch);
     }
     if (recording.header.ComputeEnvelopeSha256() != expected_env.ComputeEnvelopeSha256()) {
         return std::unexpected(ReplayError::EnvelopeMismatch);
     }
-    if (!replay_detail::EventsAreMonotonic(recording.events)) {
+    if (!detail::EventsAreMonotonic(recording.events)) {
         return std::unexpected(ReplayError::NonMonotonicFrame);
     }
 

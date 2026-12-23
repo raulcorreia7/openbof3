@@ -7,8 +7,8 @@
 #include <engine/base/math.hpp>
 #include <engine/base/perf_config.hpp>
 #include <engine/base/strings.hpp>
-#include <engine/sim/game_api_abi.h>
 
+#include <contract/game_module.hpp>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -20,29 +20,29 @@ using namespace core;
 using core::Str;
 
 enum HostInputBits : u32 {
-    HostInputNone = ENGINE_INPUT_NONE,
-    HostInputUp = ENGINE_INPUT_UP,
-    HostInputDown = ENGINE_INPUT_DOWN,
-    HostInputLeft = ENGINE_INPUT_LEFT,
-    HostInputRight = ENGINE_INPUT_RIGHT,
-    HostInputConfirm = ENGINE_INPUT_CONFIRM,
-    HostInputCancel = ENGINE_INPUT_CANCEL,
-    HostInputMenu = ENGINE_INPUT_MENU,
-    HostInputAuxWest = ENGINE_INPUT_AUX_WEST,
-    HostInputAuxNorth = ENGINE_INPUT_AUX_NORTH,
-    HostInputSave = ENGINE_INPUT_SAVE,
-    HostInputLoad = ENGINE_INPUT_LOAD,
-    HostInputRewind = ENGINE_INPUT_REWIND,
-    HostInputReload = ENGINE_INPUT_RELOAD,
-    HostInputNext = ENGINE_INPUT_NEXT,
-    HostInputPrevious = ENGINE_INPUT_PREVIOUS,
-    HostInputAction = ENGINE_INPUT_ACTION,
-    HostInputLeader = ENGINE_INPUT_LEADER,
-    HostInputLeftTrigger = ENGINE_INPUT_LEFT_TRIGGER,
-    HostInputRightTrigger = ENGINE_INPUT_RIGHT_TRIGGER,
-    HostInputSelect = ENGINE_INPUT_SELECT,
-    HostInputLeftStick = ENGINE_INPUT_LEFT_STICK,
-    HostInputRightStick = ENGINE_INPUT_RIGHT_STICK,
+    HostInputNone = contract::kInputNone,
+    HostInputUp = contract::kInputUp,
+    HostInputDown = contract::kInputDown,
+    HostInputLeft = contract::kInputLeft,
+    HostInputRight = contract::kInputRight,
+    HostInputConfirm = contract::kInputConfirm,
+    HostInputCancel = contract::kInputCancel,
+    HostInputMenu = contract::kInputMenu,
+    HostInputAuxWest = contract::kInputAuxWest,
+    HostInputAuxNorth = contract::kInputAuxNorth,
+    HostInputSave = contract::kInputSave,
+    HostInputLoad = contract::kInputLoad,
+    HostInputRewind = contract::kInputRewind,
+    HostInputReload = contract::kInputReload,
+    HostInputNext = contract::kInputNext,
+    HostInputPrevious = contract::kInputPrevious,
+    HostInputAction = contract::kInputAction,
+    HostInputLeader = contract::kInputLeader,
+    HostInputLeftTrigger = contract::kInputLeftTrigger,
+    HostInputRightTrigger = contract::kInputRightTrigger,
+    HostInputSelect = contract::kInputSelect,
+    HostInputLeftStick = contract::kInputLeftStick,
+    HostInputRightStick = contract::kInputRightStick,
 };
 
 struct InputSnapshot {

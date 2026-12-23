@@ -7,9 +7,9 @@
 #include <string_view>
 
 using namespace core;
-using openbof::ffi_detail::AsConstBytes;
-using openbof::ffi_detail::AsMutBytes;
-using openbof::ffi_detail::Guard;
+using openbof::detail::ffi::AsConstBytes;
+using openbof::detail::ffi::AsMutBytes;
+using openbof::detail::ffi::Guard;
 
 extern "C" {
 

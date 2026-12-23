@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace client::audio_detail {
+namespace client::detail {
 
 inline constexpr f32 kMinPanDistance = 1e-4f;
 
@@ -25,4 +25,4 @@ inline void AdvanceRampRt(f32& value, f32 target, f32 step, u32& ramp_frames) no
     value = (ramp_frames == 0u) ? target : (value + step);
 }
 
-} // namespace client::audio_detail
+} // namespace client::detail

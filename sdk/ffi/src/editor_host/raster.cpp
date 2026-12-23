@@ -7,9 +7,9 @@
 #include <span>
 
 using namespace core;
-using openbof::editor_detail::DrawItem;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::kMaxViewportDim;
+using openbof::detail::editor::DrawItem;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::kMaxViewportDim;
 using sim::BlendMode;
 using sim::RenderFrameOutput;
 using sim::RenderImage;

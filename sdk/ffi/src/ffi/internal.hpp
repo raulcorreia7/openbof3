@@ -7,7 +7,7 @@
 #include <span>
 #include <stdexcept>
 
-namespace openbof::ffi_detail {
+namespace openbof::detail::ffi {
 
 [[nodiscard]] inline std::span<const std::byte> AsConstBytes(const core::u8* data, core::usize len) noexcept {
     return {reinterpret_cast<const std::byte*>(data), len};
@@ -31,4 +31,4 @@ template <typename Fn> openbof_status_t Guard(Fn&& fn) noexcept {
     }
 }
 
-} // namespace openbof::ffi_detail
+} // namespace openbof::detail::ffi

@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace bof3::area_render_detail {
+namespace bof3::detail {
 
 using sim::BlendMode;
 
@@ -234,4 +234,4 @@ usize RenderAreaModels(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& sem
                        const FieldCamera& camera, const ViewportCanvas& canvas, const FieldStory& story,
                        Span<const ModelInstance> extra_models);
 
-} // namespace bof3::area_render_detail
+} // namespace bof3::detail

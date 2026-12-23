@@ -27,21 +27,19 @@ SimPhase CheckedPhase(lua_State* state) {
 }
 
 template <bool Enabled> int SystemsEnable(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, Enabled ? "systems.enable" : "systems.disable");
+    auto& host = detail::RegistrationHost(state, Enabled ? "systems.enable" : "systems.disable");
     const StrID id{CheckedName(state, 1)};
-    const bool ok =
-        luau_callbacks_detail::ApplySystemOverride(host, host.EnsureModRuntime(host.current_mod_id), id, Enabled);
-    return luau_callbacks_detail::RegistrationResult(state, ok);
+    const bool ok = detail::ApplySystemOverride(host, host.EnsureModRuntime(host.current_mod_id), id, Enabled);
+    return detail::RegistrationResult(state, ok);
 }
 
 int SystemsReplace(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, "systems.replace");
+    auto& host = detail::RegistrationHost(state, "systems.replace");
     const StrID id{CheckedName(state, 1)};
     luaL_checktype(state, 2, LUA_TFUNCTION);
     const int ref = lua_ref(state, 2);
-    const bool ok =
-        luau_callbacks_detail::ApplySystemOverride(host, host.EnsureModRuntime(host.current_mod_id), id, true, ref);
-    return luau_callbacks_detail::RegistrationResult(state, ok, ref);
+    const bool ok = detail::ApplySystemOverride(host, host.EnsureModRuntime(host.current_mod_id), id, true, ref);
+    return detail::RegistrationResult(state, ok, ref);
 }
 
 bool RegisterSystem(Host& host, SimPhase phase, StrID id, i32 priority, int ref) {
@@ -49,7 +47,7 @@ bool RegisterSystem(Host& host, SimPhase phase, StrID id, i32 priority, int ref)
     auto& scheduler = host.world.Scheduler();
     const auto own = std::ranges::find(rt.registered_systems, id, &Host::SavedSystem::id);
     if (own == rt.registered_systems.end()) {
-        auto fn = luau_callbacks_detail::MakeSystem(host, ref);
+        auto fn = detail::MakeSystem(host, ref);
         if (host.pending) {
             if (!host.pending->RegisterSystem(id)) return false;
         } else if (!scheduler.TryRegisterSystem(phase, id, fn, priority))
@@ -59,7 +57,7 @@ bool RegisterSystem(Host& host, SimPhase phase, StrID id, i32 priority, int ref)
         return true;
     }
     if (own->phase != phase || (!host.pending && !scheduler.SetPriority(id, priority))) return false;
-    if (!luau_callbacks_detail::ApplySystemOverride(host, rt, id, true, ref)) {
+    if (!detail::ApplySystemOverride(host, rt, id, true, ref)) {
         if (!host.pending) (void)scheduler.SetPriority(id, own->priority);
         return false;
     }
@@ -68,18 +66,18 @@ bool RegisterSystem(Host& host, SimPhase phase, StrID id, i32 priority, int ref)
 }
 
 int SystemsRegister(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, "systems.register");
+    auto& host = detail::RegistrationHost(state, "systems.register");
     const auto phase = CheckedPhase(state);
     const StrID id{CheckedName(state, 2)};
     constexpr int kSystemCallbackArgIndex = 3;
     luaL_checktype(state, kSystemCallbackArgIndex, LUA_TFUNCTION);
-    const i32 priority = lua_isnoneornil(state, 4) ? 0 : luau_callbacks_detail::CheckedPriority(state, 4);
+    const i32 priority = lua_isnoneornil(state, 4) ? 0 : detail::CheckedPriority(state, 4);
     const int ref = lua_ref(state, 3);
-    return luau_callbacks_detail::RegistrationResult(state, RegisterSystem(host, phase, id, priority, ref), ref);
+    return detail::RegistrationResult(state, RegisterSystem(host, phase, id, priority, ref), ref);
 }
 
 int SystemsWrap(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, "systems.wrap");
+    auto& host = detail::RegistrationHost(state, "systems.wrap");
     const StrID id{CheckedName(state, 1)};
     luaL_checktype(state, 2, LUA_TFUNCTION);
     const bool exists = host.pending ? host.pending->HasSystem(id) : host.world.Scheduler().HasSystem(id);
@@ -101,9 +99,9 @@ int SystemsWrap(lua_State* state) {
 }
 
 int SystemsSetPriority(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, "systems.set_priority");
+    auto& host = detail::RegistrationHost(state, "systems.set_priority");
     const StrID id{CheckedName(state, 1)};
-    const i32 priority = luau_callbacks_detail::CheckedPriority(state, 2);
+    const i32 priority = detail::CheckedPriority(state, 2);
     auto& rt = host.EnsureModRuntime(host.current_mod_id);
     bool ok = false;
     if (host.pending) {
@@ -251,7 +249,7 @@ void LuauHost::Impl::RunWrappedSystem(StrID system_id, entt::registry& reg, f64 
     InvokeWrapChain(state, dt);
 }
 
-namespace luau_callbacks_detail {
+namespace detail {
 
 SystemFn MakeSystem(Host& host, int ref) {
     return [&host, alive = host.alive_token, mod = Str(host.current_mod_id), ref](entt::registry&, f64 dt) {
@@ -298,6 +296,6 @@ void RegisterLuauSystems(lua_State* state, Host* host) {
                  });
 }
 
-} // namespace luau_callbacks_detail
+} // namespace detail
 
 } // namespace sim

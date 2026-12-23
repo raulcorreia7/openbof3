@@ -12,11 +12,11 @@ using client::DevConsole;
 using client::DevFrameStats;
 using client::DevInspector;
 using client::ParseDevInspectorTab;
-using openbof::editor_detail::FormatSingleEntityJson;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::LiveEntityCount;
-using openbof::editor_detail::ModeName;
-using openbof::editor_detail::WriteStringOut;
+using openbof::detail::editor::FormatSingleEntityJson;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::LiveEntityCount;
+using openbof::detail::editor::ModeName;
+using openbof::detail::editor::WriteStringOut;
 using sim::Transform;
 
 namespace {

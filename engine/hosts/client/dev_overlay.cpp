@@ -116,7 +116,7 @@ bool DevOverlay::ReloadGame() {
         return false;
     }
     const auto* module = m_ctx.host->ModuleApi();
-    if (module && (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) == 0u) {
+    if (module && (module->flags & contract::kModuleFlagHotReloadable) == 0u) {
         m_inspector.RecordReloadEvent("game", false, "module not hot-reloadable");
         return false;
     }
@@ -163,7 +163,7 @@ void DevOverlay::PollGameWatcher(u64 now_ms) {
     if (now_ms >= m_last_game_poll_ms && (now_ms - m_last_game_poll_ms) < kGamePollIntervalMs) return;
     m_last_game_poll_ms = now_ms;
     const auto* module = m_ctx.host->ModuleApi();
-    if (module && (module->flags & ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE) == 0u) return;
+    if (module && (module->flags & contract::kModuleFlagHotReloadable) == 0u) return;
 
     std::error_code ec;
     const auto mtime = std::filesystem::last_write_time(core::PathFromUtf8(m_ctx.host->SourcePath()), ec);

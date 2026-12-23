@@ -108,7 +108,7 @@ const UIScreenSource* UISystem::FindScreen(UIScreen screen) const noexcept {
     return it != m_screens.end() ? &(*it) : nullptr;
 }
 
-StrView UISystem::MarkupForBackend(const UIScreenSource& source, const client::IUIBackend& backend) {
+StrView UISystem::MarkupForBackend(const UIScreenSource& source, const openbof::IUIBackend& backend) {
     if (backend.BackendName() == "native_overlay") {
         return source.overlay_toml.empty() ? kFallbackOverlayToml : StrView{source.overlay_toml};
     }
@@ -141,7 +141,7 @@ void UISystem::RegisterScreen(UIScreenSource source) {
     }
 }
 
-void UISystem::AttachBackend(client::IUIBackend* backend) {
+void UISystem::AttachBackend(openbof::IUIBackend* backend) {
     if (m_backend == backend) {
         return;
     }
@@ -158,8 +158,8 @@ void UISystem::AttachBackend(client::IUIBackend* backend) {
     m_view_model.MarkAllDirty();
     m_backend->SetTheme(ThemeSpec(m_view_model.Theme()));
     SyncSafeAreaToBackend();
-    for (const client::NotificationEntry& entry : m_notifications.ActiveEntries()) {
-        (void)m_backend->PushNotification(client::NotificationRequest{
+    for (const openbof::NotificationEntry& entry : m_notifications.ActiveEntries()) {
+        (void)m_backend->PushNotification(openbof::NotificationRequest{
             .severity = entry.severity,
             .group_key = entry.group_key,
             .title = entry.Title(),
@@ -195,7 +195,7 @@ bool UISystem::SetActiveScreen(UIScreen screen) {
     return true;
 }
 
-u64 UISystem::PushNotification(const client::NotificationRequest& request) {
+u64 UISystem::PushNotification(const openbof::NotificationRequest& request) {
     const u64 id = m_notifications.Push(request);
     m_view_model.SyncNotifications(m_notifications);
     if (m_backend != nullptr && id != 0u) {
@@ -204,9 +204,9 @@ u64 UISystem::PushNotification(const client::NotificationRequest& request) {
     return id;
 }
 
-bool UISystem::HandleInput(const client::UIInputEvent& event) {
+bool UISystem::HandleInput(const openbof::UIInputEvent& event) {
     bool handled = false;
-    if (event.kind == client::UIInputKind::GamepadButton && event.pressed && event.code == 1u) {
+    if (event.kind == openbof::UIInputKind::GamepadButton && event.pressed && event.code == 1u) {
         handled = m_notifications.DismissTopGamepad();
         m_view_model.SyncNotifications(m_notifications);
     }
@@ -227,7 +227,7 @@ usize UISystem::SyncAndUpdate(f32 dt_seconds) {
     return synced;
 }
 
-usize UISystem::Render(const client::UIRenderTarget& target) {
+usize UISystem::Render(const openbof::UIRenderTarget& target) {
     if (m_backend == nullptr) {
         return 0u;
     }

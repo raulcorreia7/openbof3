@@ -1,13 +1,12 @@
 #pragma once
 
 // Unbounded reactive ViewModel binding BoF3 field, battle, dialogue, camp, shop, settings,
-// mods, Save v2 mod-diff badges, and NotificationCenter into client::IUIBackend.
+// mods, Save v2 mod-diff badges, and NotificationCenter into openbof::IUIBackend.
 
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
 #include <engine/base/types.hpp>
-#include <engine/client/notification_center.hpp>
-#include <engine/client/ui_backend.hpp>
+#include <openbof/sdk/ui.hpp>
 
 #include <vector>
 
@@ -25,7 +24,7 @@ enum class UITheme : u8 {
 
 [[nodiscard]] StrID ThemeId(UITheme theme) noexcept;
 [[nodiscard]] StrView ThemeLabel(UITheme theme) noexcept;
-[[nodiscard]] client::UIThemeSpec ThemeSpec(UITheme theme) noexcept;
+[[nodiscard]] openbof::UIThemeSpec ThemeSpec(UITheme theme) noexcept;
 
 enum class UIScreen : u8 {
     Title = 0,
@@ -139,14 +138,14 @@ public:
     void SetSaveSlots(std::vector<SaveSlotDiffView> slots);
     void SetMods(std::vector<ModEntryView> mods);
     void SetSettings(SettingsView settings);
-    void SyncNotifications(const client::NotificationCenter& center);
+    void SyncNotifications(const openbof::NotificationCenter& center);
 
     void MarkAllDirty() noexcept { m_dirty_mask = DirtyBit(DirtyFlag::All); }
     [[nodiscard]] u32 DirtyMask() const noexcept { return m_dirty_mask; }
     [[nodiscard]] bool IsDirty() const noexcept { return m_dirty_mask != 0u; }
 
     // Pushes only dirty sections into the attached UI backend and clears synced bits.
-    usize SyncDirtyTo(client::IUIBackend& backend);
+    usize SyncDirtyTo(openbof::IUIBackend& backend);
 
     [[nodiscard]] usize PartyCount() const noexcept { return m_party.size(); }
     [[nodiscard]] usize EnemyCount() const noexcept { return m_enemies.size(); }
@@ -154,14 +153,14 @@ public:
     [[nodiscard]] usize NotificationCount() const noexcept { return m_notification_count; }
 
 private:
-    usize PushField(client::IUIBackend& backend) const;
-    usize PushParty(client::IUIBackend& backend) const;
-    usize PushBattle(client::IUIBackend& backend) const;
-    usize PushDialogue(client::IUIBackend& backend) const;
-    usize PushShop(client::IUIBackend& backend) const;
-    usize PushSaves(client::IUIBackend& backend) const;
-    usize PushMods(client::IUIBackend& backend) const;
-    usize PushSettings(client::IUIBackend& backend) const;
+    usize PushField(openbof::IUIBackend& backend) const;
+    usize PushParty(openbof::IUIBackend& backend) const;
+    usize PushBattle(openbof::IUIBackend& backend) const;
+    usize PushDialogue(openbof::IUIBackend& backend) const;
+    usize PushShop(openbof::IUIBackend& backend) const;
+    usize PushSaves(openbof::IUIBackend& backend) const;
+    usize PushMods(openbof::IUIBackend& backend) const;
+    usize PushSettings(openbof::IUIBackend& backend) const;
 
     UITheme m_theme = UITheme::Modern;
     Str m_area_name;

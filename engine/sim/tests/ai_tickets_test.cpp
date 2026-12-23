@@ -20,7 +20,7 @@ using namespace sim;
 constexpr TicketPoolId kCustomPoolId = "mod.custom_breath"_id;
 
 TEST_CASE("ai_tickets: builtin pools, custom mod pool, and anti-dogpile AoE cap") {
-    TicketCoordinator coord;
+    TicketArbiter coord;
     CHECK(coord.PoolCount() == kBuiltinTicketPoolCount);
     CHECK(ParseBuiltinPool("HeavyAoE") == BuiltinTicketPool::HeavyAoE);
     CHECK_FALSE(ParseBuiltinPool("Nope").has_value());
@@ -56,7 +56,7 @@ TEST_CASE("ai_tickets: builtin pools, custom mod pool, and anti-dogpile AoE cap"
 }
 
 TEST_CASE("ai_tickets: deterministic entity tie-breaking and starvation-fair rotation") {
-    TicketCoordinator coord;
+    TicketArbiter coord;
     const TicketPoolId melee = "test.melee"_id;
     REQUIRE(coord.RegisterPool(TicketPoolConfig{
         .pool_id = melee,
@@ -102,7 +102,7 @@ TEST_CASE("ai_tickets: deterministic entity tie-breaking and starvation-fair rot
 }
 
 TEST_CASE("ai_tickets: TTL expiry, stun/KO RevokeEntity, global and per-entity cooldowns") {
-    TicketCoordinator coord;
+    TicketArbiter coord;
     const TicketPoolId pool = "test.cd"_id;
     REQUIRE(coord.RegisterPool(TicketPoolConfig{
         .pool_id = pool,
@@ -151,7 +151,7 @@ TEST_CASE("ai_tickets: TTL expiry, stun/KO RevokeEntity, global and per-entity c
 }
 
 TEST_CASE("ai_tickets: priority preemption respects preemptible and allow_preemption") {
-    TicketCoordinator coord;
+    TicketArbiter coord;
     const TicketPoolId pool = "test.preempt"_id;
     REQUIRE(coord.RegisterPool(TicketPoolConfig{
         .pool_id = pool,
@@ -187,7 +187,7 @@ TEST_CASE("ai_tickets: priority preemption respects preemptible and allow_preemp
 }
 
 TEST_CASE("ai_tickets: AI Director pacing scales effective pool capacities") {
-    TicketCoordinator coord;
+    TicketArbiter coord;
     const TicketPoolId melee = BuiltinPoolId(BuiltinTicketPool::MeleeAttack);
 
     coord.SetDirectorState(DirectorPhase::Relax, 0.0f, 1.0f);
@@ -204,7 +204,7 @@ TEST_CASE("ai_tickets: AI Director pacing scales effective pool capacities") {
 }
 
 TEST_CASE("ai_tickets: BehaviorTree and Blackboard bridge plus Studio snapshot") {
-    TicketCoordinator coord;
+    TicketArbiter coord;
     BtCallbackTable cb;
     RegisterTicketBtCallbacks(cb);
 
@@ -231,7 +231,7 @@ TEST_CASE("ai_tickets: BehaviorTree and Blackboard bridge plus Studio snapshot")
     bb.SetI64(kBbTicketPriorityTierKey, 1);
     bb.SetBool(kBbTicketPreemptibleKey, true);
 
-    BtTicketBridge bridge{.coordinator = &coord, .default_pool = pool};
+    BtTicketBridge bridge{.arbiter = &coord, .default_pool = pool};
     BtContext ctx{.entity = e, .blackboard = &bb, .dt = 0.016f, .user_data = &bridge};
 
     // First tick submits a bid and waits.
@@ -252,7 +252,7 @@ TEST_CASE("ai_tickets: BehaviorTree and Blackboard bridge plus Studio snapshot")
 }
 
 TEST_CASE("ai_tickets: zero heap allocations during steady-state bid/resolve/tick") {
-    TicketCoordinator coord;
+    TicketArbiter coord;
     const TicketPoolId melee = BuiltinPoolId(BuiltinTicketPool::MeleeAttack);
     entt::registry reg;
     std::array<entt::entity, 4> actors{};

@@ -12,7 +12,7 @@ namespace {
 using Host = LuauHost::Impl;
 
 int EventsSubscribe(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, "events.subscribe");
+    auto& host = detail::RegistrationHost(state, "events.subscribe");
     const StrID id{CheckedName(state, 1)};
     luaL_checktype(state, 2, LUA_TFUNCTION);
     const int ref = lua_ref(state, 2);
@@ -135,7 +135,7 @@ int EventsTrigger(lua_State* state) {
         if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
             const auto handlers = it->second;
             for (const auto& handler : handlers) {
-                luau_callbacks_detail::CallOneStructured(host, handler.mod_id, handler.fn_ref, fields);
+                detail::CallOneStructured(host, handler.mod_id, handler.fn_ref, fields);
             }
         }
         NotifyScriptEventHook(host, id, fields, true);
@@ -160,7 +160,7 @@ int EventsTrigger(lua_State* state) {
     if (const auto it = host.event_handlers.find(id); it != host.event_handlers.end()) {
         const auto handlers = it->second;
         for (const auto& handler : handlers) {
-            luau_callbacks_detail::CallOne(host, handler.mod_id, handler.fn_ref, payload);
+            detail::CallOne(host, handler.mod_id, handler.fn_ref, payload);
         }
     }
     std::vector<std::pair<Str, LuauScalar>> fields;
@@ -171,7 +171,7 @@ int EventsTrigger(lua_State* state) {
 
 } // namespace
 
-namespace luau_callbacks_detail {
+namespace detail {
 
 Host& RegistrationHost(lua_State* state, cstr api) {
     auto& host = *GetHost(state);
@@ -226,7 +226,7 @@ int RegistrationResult(lua_State* state, bool ok, int ref) {
     return 1;
 }
 
-} // namespace luau_callbacks_detail
+} // namespace detail
 
 void LuauHost::Impl::ConnectEvents() {
     if (event_bridge.Active()) return;
@@ -234,7 +234,7 @@ void LuauHost::Impl::ConnectEvents() {
         const auto it = event_handlers.find(event.name);
         if (it == event_handlers.end()) return;
         for (const auto& handler : it->second) {
-            luau_callbacks_detail::CallOne(*this, handler.mod_id, handler.fn_ref, event.payload);
+            detail::CallOne(*this, handler.mod_id, handler.fn_ref, event.payload);
         }
     });
 }
@@ -245,7 +245,7 @@ void LuauHost::Impl::ConnectStructuredEvents() {
         world.EventsBus().Subscribe<LuauStructuredEvent>([this](const LuauStructuredEvent& event) {
             if (const auto it = event_handlers.find(event.name); it != event_handlers.end()) {
                 for (const auto& handler : it->second) {
-                    luau_callbacks_detail::CallOneStructured(*this, handler.mod_id, handler.fn_ref, event.fields);
+                    detail::CallOneStructured(*this, handler.mod_id, handler.fn_ref, event.fields);
                 }
             }
             if (event.from_script && script_event_hook) {
@@ -280,15 +280,15 @@ void LuauHost::DispatchEvent(StrID name, Span<const std::pair<StrView, LuauScala
     for (const auto& [k, v] : fields) owned.emplace_back(Str(k), v);
     const auto handlers = it->second;
     for (const auto& handler : handlers) {
-        luau_callbacks_detail::CallOneStructured(*m_impl, handler.mod_id, handler.fn_ref, owned);
+        detail::CallOneStructured(*m_impl, handler.mod_id, handler.fn_ref, owned);
     }
 }
 
 void RegisterLuauCallbacks(lua_State* state, LuauHost::Impl* host) {
     PushLibTable(state, host, "events",
                  {{"subscribe", &EventsSubscribe}, {"emit", &EventsEmit}, {"trigger", &EventsTrigger}});
-    luau_callbacks_detail::RegisterLuauRules(state, host);
-    luau_callbacks_detail::RegisterLuauSystems(state, host);
+    detail::RegisterLuauRules(state, host);
+    detail::RegisterLuauSystems(state, host);
 }
 
 void PushLibTable(lua_State* state, LuauHost::Impl* host, cstr name, LuauLibrary functions) {

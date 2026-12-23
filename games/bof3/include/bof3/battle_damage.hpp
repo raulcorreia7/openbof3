@@ -119,21 +119,22 @@ namespace detail {
 } // namespace detail
 
 [[nodiscard]] constexpr i32 BattleScaleDamage(const BattleScaleDamageInput& in) noexcept {
-    namespace k = detail::damage;
-    i32 damage = detail::Shl32(in.damage, k::kFixedShift);
-    i32 value = (k::kFixedOne - detail::Shl32(damage / k::kScaleDenominator, k::kScaleSlopeShift)) >> k::kFixedShift;
-    value = std::max(value, k::kScaleMinFactor);
-    damage = detail::Mul32(damage, value) >> k::kFixedShift;
-    damage = detail::Mul32(damage, in.multiplier) >> k::kFixedShift;
+    i32 damage = detail::Shl32(in.damage, detail::damage::kFixedShift);
+    i32 value = (detail::damage::kFixedOne -
+                 detail::Shl32(damage / detail::damage::kScaleDenominator, detail::damage::kScaleSlopeShift)) >>
+                detail::damage::kFixedShift;
+    value = std::max(value, detail::damage::kScaleMinFactor);
+    damage = detail::Mul32(damage, value) >> detail::damage::kFixedShift;
+    damage = detail::Mul32(damage, in.multiplier) >> detail::damage::kFixedShift;
     if ((in.elements & kBattleElementMask) != 0u) {
-        damage = detail::Mul32(damage, in.element_modifier) / k::kPercentDivisor;
+        damage = detail::Mul32(damage, in.element_modifier) / detail::damage::kPercentDivisor;
     }
     if ((in.elements & kBattleElementHoly) != 0u) {
-        damage = detail::Mul32(damage, in.holy_rate) / k::kPercentDivisor;
+        damage = detail::Mul32(damage, in.holy_rate) / detail::damage::kPercentDivisor;
     }
-    if ((static_cast<u32>(damage) & k::kFractionByteMask) >= k::kHalfFractionByte)
-        damage = detail::Wrap32(static_cast<u32>(damage) + k::kFixedOneU);
-    return detail::Shl32(damage, k::kFixedShift) >> k::kRoundShift;
+    if ((static_cast<u32>(damage) & detail::damage::kFractionByteMask) >= detail::damage::kHalfFractionByte)
+        damage = detail::Wrap32(static_cast<u32>(damage) + detail::damage::kFixedOneU);
+    return detail::Shl32(damage, detail::damage::kFixedShift) >> detail::damage::kRoundShift;
 }
 
 [[nodiscard]] constexpr i32 BattleBaseDamage(const BattleBaseDamageInput& in) noexcept {
@@ -144,21 +145,22 @@ namespace detail {
 }
 
 [[nodiscard]] constexpr i32 BattlePartyBaseDamage(const BattlePartyBaseDamageInput& in) noexcept {
-    namespace k = detail::damage;
-    i32 damage = in.skip_reduction
-                     ? in.power
-                     : detail::Wrap32(static_cast<u32>(in.power) - (in.party_defense & k::kPartyDefenseMask));
+    i32 damage =
+        in.skip_reduction
+            ? in.power
+            : detail::Wrap32(static_cast<u32>(in.power) - (in.party_defense & detail::damage::kPartyDefenseMask));
     damage = std::max(damage, 0);
     // The provider clamps negative damage before selecting a band. Every
     // reachable result uses the first divisor, even on a zero-damage hit.
-    const i32 divisor =
-        in.band_divisors.empty() || !in.band_divisors.front() ? k::kDefaultBandDivisor : in.band_divisors.front();
-    damage = detail::Shl32(damage, k::kFixedShift);
-    const i32 level = detail::Shl32(in.attacker_level, k::kFixedShift);
-    const i32 style = detail::Shl32(detail::Wrap32(static_cast<u32>(in.random_style) + 2u), k::kFixedShift);
-    const i32 denominator = detail::Shl32(divisor, k::kFixedShift);
+    const i32 divisor = in.band_divisors.empty() || !in.band_divisors.front() ? detail::damage::kDefaultBandDivisor
+                                                                              : in.band_divisors.front();
+    damage = detail::Shl32(damage, detail::damage::kFixedShift);
+    const i32 level = detail::Shl32(in.attacker_level, detail::damage::kFixedShift);
+    const i32 style =
+        detail::Shl32(detail::Wrap32(static_cast<u32>(in.random_style) + 2u), detail::damage::kFixedShift);
+    const i32 denominator = detail::Shl32(divisor, detail::damage::kFixedShift);
     damage = detail::Wrap32(static_cast<u32>(damage) + static_cast<u32>(detail::Mul32(level, style) / denominator));
-    damage >>= k::kFixedShift;
+    damage >>= detail::damage::kFixedShift;
     return detail::Wrap32(static_cast<u32>(damage) + static_cast<u32>(in.random_low));
 }
 

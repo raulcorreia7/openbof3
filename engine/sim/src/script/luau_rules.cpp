@@ -98,11 +98,11 @@ void RunRule(Host& host, Host::RuleState& rule, int ref, LuauRuleContext& ctx, b
 }
 
 int RulesAdd(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, "rules.add");
+    auto& host = detail::RegistrationHost(state, "rules.add");
     const auto pipeline = CheckedName(state, 1);
     const auto name = CheckedName(state, 2);
     const auto stage = CheckedStage(state);
-    const auto priority = luau_callbacks_detail::CheckedPriority(state, 4);
+    const auto priority = detail::CheckedPriority(state, 4);
     constexpr int kRuleCallbackArgIndex = 5;
     luaL_checktype(state, kRuleCallbackArgIndex, LUA_TFUNCTION);
     const StrID pipe_id{pipeline};
@@ -132,7 +132,7 @@ int RulesAdd(lua_State* state) {
 }
 
 int RulesRemove(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, "rules.remove");
+    auto& host = detail::RegistrationHost(state, "rules.remove");
     const auto pipeline = CheckedName(state, 1);
     const auto name = CheckedName(state, 2);
     const StrID pipe_id{pipeline};
@@ -223,7 +223,7 @@ int RulesExecute(lua_State* state) {
 
 } // namespace
 
-namespace luau_callbacks_detail {
+namespace detail {
 
 void RegisterLuauRules(lua_State* state, Host* host) {
     PushLibTable(state, host, "rules",
@@ -234,6 +234,6 @@ void RegisterLuauRules(lua_State* state, Host* host) {
                   {"tag", &RulesTag}});
 }
 
-} // namespace luau_callbacks_detail
+} // namespace detail
 
 } // namespace sim

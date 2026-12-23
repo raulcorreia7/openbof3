@@ -1,0 +1,27 @@
+id: canonical-namespaces
+language: Cpp
+severity: error
+message: "Use canonical layer namespaces (no single-letter aliases, no *_detail/sys/anim_const namespaces, and no upward or cross-layer namespace references)."
+files:
+  - "{engine,sdk,games}/**/*.{hpp,cpp}"
+ignores:
+  - "benchmarks/**"
+  - "third_party/**"
+  - "games/**/content/retail/**"
+rule:
+  any:
+    - all:
+        - kind: namespace_alias_definition
+        - has:
+            field: name
+            regex: "^[A-Za-z]$"
+    - all:
+        - kind: namespace_definition
+        - has:
+            field: name
+            regex: "^([A-Za-z]|(color|vec|math|luau_callbacks|mod_options|replay|audio|editor|ffi|story_save|boss|texture|area_render)_detail|anim_const|sys)$"
+    - all:
+        - kind: namespace_definition
+        - has:
+            field: name
+            regex: "::(sys|anim_const|(color|vec|math|luau_callbacks|mod_options|replay|audio|editor|ffi|story_save|boss|texture|area_render)_detail)$"
