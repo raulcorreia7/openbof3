@@ -22,11 +22,32 @@
 namespace openbof {
 
 // Primary external C11 ABI contract (preferred for all new modules).
+using ::EngineAudio;
+using ::EngineBlend;
+using ::EngineCamera;
+using ::EngineEnvironment;
+using ::EngineFileInfo;
 using ::EngineGameModuleGetApiFn;
+using ::EngineMesh;
+using ::EngineQuat;
+using ::EngineRender;
+using ::EngineReverb;
+using ::EngineRumble;
 using ::EngineServices;
+using ::EngineSound;
+using ::EngineSprite;
 using ::EngineStateView;
 using ::EngineStateWriteFn;
 using ::EngineStateWriter;
+using ::EngineTexture;
+using ::EngineTonemap;
+using ::EngineUI;
+using ::EngineUIValue;
+using ::EngineUIValueKind;
+using ::EngineVec2;
+using ::EngineVec3;
+using ::EngineVertex;
+using ::EngineVFS;
 using ::GameModuleApi;
 
 // Zero-overhead segregated C++23 view over the flat C11 EngineServices table.
@@ -128,11 +149,115 @@ struct HostServices {
         }
     };
 
+    struct Render {
+        const EngineServices* raw = nullptr;
+
+        [[nodiscard]] bool Available() const noexcept { return engine_supports_render(raw); }
+        [[nodiscard]] bool UploadTexture(const EngineTexture& texture) const noexcept {
+            return Available() && raw->render->upload_texture && raw->render->upload_texture(raw->host, &texture);
+        }
+        [[nodiscard]] bool SetPalette(core::u64 palette_id, const core::u32* rgba8, core::usize count) const noexcept {
+            return Available() && raw->render->set_palette &&
+                   raw->render->set_palette(raw->host, palette_id, rgba8, count);
+        }
+        [[nodiscard]] bool SetCamera(const EngineCamera& camera) const noexcept {
+            return Available() && raw->render->set_camera && raw->render->set_camera(raw->host, &camera);
+        }
+        [[nodiscard]] bool SetEnvironment(const EngineEnvironment& env) const noexcept {
+            return Available() && raw->render->set_environment && raw->render->set_environment(raw->host, &env);
+        }
+        [[nodiscard]] bool DrawMeshes(const EngineMesh* meshes, core::usize count) const noexcept {
+            return Available() && raw->render->draw_meshes && raw->render->draw_meshes(raw->host, meshes, count);
+        }
+        [[nodiscard]] bool DrawSprites(const EngineSprite* sprites, core::usize count) const noexcept {
+            return Available() && raw->render->draw_sprites && raw->render->draw_sprites(raw->host, sprites, count);
+        }
+    };
+
+    struct Audio {
+        const EngineServices* raw = nullptr;
+
+        [[nodiscard]] bool Available() const noexcept { return engine_supports_audio(raw); }
+        [[nodiscard]] bool LoadBank(core::u64 bank_id, const core::u8* data, core::usize size) const noexcept {
+            return Available() && raw->audio->load_bank && raw->audio->load_bank(raw->host, bank_id, data, size);
+        }
+        [[nodiscard]] bool PlayMusic(core::u64 track_id, core::f32 gain = 1.0f, bool loop = true) const noexcept {
+            return Available() && raw->audio->play_music && raw->audio->play_music(raw->host, track_id, gain, loop);
+        }
+        [[nodiscard]] bool StopMusic(core::u32 fade_ms = 0u) const noexcept {
+            return Available() && raw->audio->stop_music && raw->audio->stop_music(raw->host, fade_ms);
+        }
+        [[nodiscard]] bool PlaySound(const EngineSound& sound) const noexcept {
+            return Available() && raw->audio->play_sound && raw->audio->play_sound(raw->host, &sound);
+        }
+        [[nodiscard]] bool PlayVoice(core::u64 stream_id, core::f32 gain = 1.0f) const noexcept {
+            return Available() && raw->audio->play_voice && raw->audio->play_voice(raw->host, stream_id, gain);
+        }
+        [[nodiscard]] bool SetReverb(core::u8 mode, core::u32 preset = 0u) const noexcept {
+            return Available() && raw->audio->set_reverb && raw->audio->set_reverb(raw->host, mode, preset);
+        }
+        [[nodiscard]] bool SetVolume(core::f32 master, core::f32 music, core::f32 sfx, bool mono) const noexcept {
+            return Available() && raw->audio->set_volume &&
+                   raw->audio->set_volume(raw->host, master, music, sfx, mono);
+        }
+        [[nodiscard]] bool SubmitPCM(const core::i16* stereo, core::usize frame_count,
+                                     core::u32 sample_rate) const noexcept {
+            return Available() && raw->audio->submit_pcm &&
+                   raw->audio->submit_pcm(raw->host, stereo, frame_count, sample_rate);
+        }
+    };
+
+    struct VFS {
+        const EngineServices* raw = nullptr;
+
+        [[nodiscard]] bool Available() const noexcept { return engine_supports_vfs(raw); }
+        [[nodiscard]] bool StatFile(core::cstr path, EngineFileInfo* out) const noexcept {
+            return Available() && raw->vfs->stat_file && raw->vfs->stat_file(raw->host, path, out);
+        }
+        [[nodiscard]] bool ReadFile(core::cstr path, core::u8* out, core::usize capacity,
+                                    core::usize* out_size) const noexcept {
+            return Available() && raw->vfs->read_file &&
+                   raw->vfs->read_file(raw->host, path, out, capacity, out_size);
+        }
+        [[nodiscard]] bool PrefetchFile(core::cstr path) const noexcept {
+            return Available() && raw->vfs->prefetch_file && raw->vfs->prefetch_file(raw->host, path);
+        }
+        [[nodiscard]] bool GetContent(core::u64* out_schema, const void** out_data) const noexcept {
+            return Available() && raw->vfs->get_content && raw->vfs->get_content(raw->host, out_schema, out_data);
+        }
+    };
+
+    struct UI {
+        const EngineServices* raw = nullptr;
+
+        [[nodiscard]] bool Available() const noexcept { return engine_supports_ui(raw); }
+        [[nodiscard]] bool ShowScreen(core::cstr screen_id) const noexcept {
+            return Available() && raw->ui->show_screen && raw->ui->show_screen(raw->host, screen_id);
+        }
+        [[nodiscard]] bool HideScreen(core::cstr screen_id) const noexcept {
+            return Available() && raw->ui->hide_screen && raw->ui->hide_screen(raw->host, screen_id);
+        }
+        [[nodiscard]] bool SetValue(core::cstr key, const EngineUIValue& value) const noexcept {
+            return Available() && raw->ui->set_value && raw->ui->set_value(raw->host, key, &value);
+        }
+        [[nodiscard]] bool Notify(core::u8 severity, core::cstr title, core::cstr body,
+                                  core::f32 ttl_sec = 3.0f) const noexcept {
+            return Available() && raw->ui->notify && raw->ui->notify(raw->host, severity, title, body, ttl_sec);
+        }
+        [[nodiscard]] bool Rumble(const EngineRumble& pulse) const noexcept {
+            return Available() && raw->ui->rumble && raw->ui->rumble(raw->host, &pulse);
+        }
+    };
+
     [[nodiscard]] constexpr struct Memory Memory() const noexcept { return {raw}; }
     [[nodiscard]] constexpr struct Log Log() const noexcept { return {raw}; }
     [[nodiscard]] constexpr struct Events Events() const noexcept { return {raw}; }
     [[nodiscard]] constexpr struct Runtime Runtime() const noexcept { return {raw}; }
     [[nodiscard]] constexpr struct Presentation Presentation() const noexcept { return {raw}; }
+    [[nodiscard]] constexpr struct Render Render() const noexcept { return {raw}; }
+    [[nodiscard]] constexpr struct Audio Audio() const noexcept { return {raw}; }
+    [[nodiscard]] constexpr struct VFS VFS() const noexcept { return {raw}; }
+    [[nodiscard]] constexpr struct UI UI() const noexcept { return {raw}; }
 };
 
 // @deprecated Legacy shared-registry ABI retained for backward compatibility.

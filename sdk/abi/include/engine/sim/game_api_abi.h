@@ -56,6 +56,10 @@ extern "C" {
 #define ENGINE_SERVICE_CAP_DRAW_2D (1u << 6u)
 #define ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION (1u << 7u)
 #define ENGINE_SERVICE_CAP_FRAME_HUD (1u << 8u)
+#define ENGINE_SERVICE_CAP_RENDER (1u << 9u)
+#define ENGINE_SERVICE_CAP_AUDIO (1u << 10u)
+#define ENGINE_SERVICE_CAP_VFS (1u << 11u)
+#define ENGINE_SERVICE_CAP_UI (1u << 12u)
 
 /* Simulation phases for EngineServices::register_system (matching engine::sim::SimPhase). */
 #define ENGINE_SIM_PHASE_PRE_SIM 0u
@@ -151,6 +155,193 @@ typedef struct EngineFrameHud {
     size_t counter_count;
 } EngineFrameHud;
 
+/* 3D world, sprite, palette, and environment contracts for EngineRender. */
+typedef enum EngineBlend {
+    ENGINE_BLEND_ALPHA = 0,
+    ENGINE_BLEND_ADDITIVE = 1,
+    ENGINE_BLEND_SUBTRACTIVE = 2,
+    ENGINE_BLEND_QUARTER_ADDITIVE = 3,
+} EngineBlend;
+
+typedef enum EngineTonemap {
+    ENGINE_TONEMAP_ORIGINAL = 0,
+    ENGINE_TONEMAP_PBR_NEUTRAL = 1,
+    ENGINE_TONEMAP_AGX = 2,
+    ENGINE_TONEMAP_ACES = 3,
+} EngineTonemap;
+
+typedef enum EngineReverb {
+    ENGINE_REVERB_HARDWARE = 0,
+    ENGINE_REVERB_STUDIO = 1,
+} EngineReverb;
+
+typedef struct EngineVec2 {
+    float x, y;
+} EngineVec2;
+
+typedef struct EngineVec3 {
+    float x, y, z;
+} EngineVec3;
+
+typedef struct EngineQuat {
+    float x, y, z, w;
+} EngineQuat;
+
+typedef struct EngineCamera {
+    EngineVec3 target;
+    EngineVec3 angles; /* pitch, roll, yaw in radians */
+    EngineQuat rotation;
+    float distance;
+    float focal_length;
+    float near_plane;
+    float far_plane;
+    uint64_t cut_epoch; /* Increment on camera or area cuts to snap interpolation. */
+    bool allow_widescreen;
+} EngineCamera;
+
+typedef struct EngineVertex {
+    EngineVec3 position;
+    EngineVec2 uv;
+    EngineColor color;
+    EngineVec3 normal;
+} EngineVertex;
+
+typedef struct EngineTexture {
+    uint64_t id;
+    uint32_t width;
+    uint32_t height;
+    const uint8_t* rgba8;
+    size_t byte_count;
+    bool nearest;
+} EngineTexture;
+
+typedef struct EngineMesh {
+    const EngineVertex* vertices;
+    size_t vertex_count;
+    const uint32_t* indices;
+    size_t index_count;
+    uint64_t texture_id;
+    uint64_t brightmap_id;
+    uint32_t layer;
+    uint8_t blend;
+    bool depth_test;
+    bool depth_write;
+    bool cutout;
+    bool flash;
+} EngineMesh;
+
+typedef struct EngineSprite {
+    EngineVec3 position; /* World coordinates when world_space is true, else normalized [0, 1]. */
+    EngineVec2 size;     /* World units when world_space is true, else normalized [0, 1]. */
+    EngineVec2 pivot;    /* Anchor fraction in [0, 1]. */
+    EngineVec2 uv_min;
+    EngineVec2 uv_max;
+    EngineColor color;
+    uint64_t texture_id;
+    uint64_t brightmap_id;
+    uint32_t layer;
+    uint8_t blend;
+    bool world_space;
+    bool mirror;
+    bool depth_test;
+    bool depth_write;
+    bool flash;
+} EngineSprite;
+
+typedef struct EngineEnvironment {
+    EngineColor clear_color;
+    EngineColor ambient_color;
+    EngineVec3 sun_direction;
+    EngineColor sun_color;
+    uint8_t weather_kind;
+    float weather_intensity;
+    float time_of_day;
+    uint8_t tonemap;
+    bool interior; /* Gates outdoor weather and atmosphere effects indoors. */
+    uint8_t widescreen_mode;
+    bool hd_lighting;
+} EngineEnvironment;
+
+typedef struct EngineRender {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    bool (*upload_texture)(void* host, const EngineTexture* texture);
+    bool (*set_palette)(void* host, uint64_t palette_id, const uint32_t* rgba8, size_t count);
+    bool (*set_camera)(void* host, const EngineCamera* camera);
+    bool (*set_environment)(void* host, const EngineEnvironment* env);
+    bool (*draw_meshes)(void* host, const EngineMesh* meshes, size_t count);
+    bool (*draw_sprites)(void* host, const EngineSprite* sprites, size_t count);
+} EngineRender;
+
+typedef struct EngineSound {
+    uint64_t sound_id;
+    float gain;
+    float pitch;
+    float pan;
+    EngineVec3 position;
+    bool spatial;
+} EngineSound;
+
+typedef struct EngineAudio {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    bool (*load_bank)(void* host, uint64_t bank_id, const uint8_t* data, size_t size);
+    bool (*play_music)(void* host, uint64_t track_id, float gain, bool loop);
+    bool (*stop_music)(void* host, uint32_t fade_ms);
+    bool (*play_sound)(void* host, const EngineSound* sound);
+    bool (*play_voice)(void* host, uint64_t stream_id, float gain);
+    bool (*set_reverb)(void* host, uint8_t mode, uint32_t preset);
+    bool (*set_volume)(void* host, float master, float music, float sfx, bool mono);
+    bool (*submit_pcm)(void* host, const int16_t* stereo, size_t frame_count, uint32_t sample_rate);
+} EngineAudio;
+
+typedef struct EngineFileInfo {
+    uint64_t size;
+    bool is_directory;
+    bool exists;
+} EngineFileInfo;
+
+typedef struct EngineVFS {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    bool (*stat_file)(void* host, const char* path, EngineFileInfo* out);
+    bool (*read_file)(void* host, const char* path, uint8_t* out, size_t capacity, size_t* out_size);
+    bool (*prefetch_file)(void* host, const char* path);
+    /* Optional opaque host-loaded content package handle (no STL across DSO). */
+    bool (*get_content)(void* host, uint64_t* out_schema, const void** out_data);
+} EngineVFS;
+
+typedef enum EngineUIValueKind {
+    ENGINE_UI_BOOL = 0,
+    ENGINE_UI_INT = 1,
+    ENGINE_UI_FLOAT = 2,
+    ENGINE_UI_TEXT = 3,
+} EngineUIValueKind;
+
+typedef struct EngineUIValue {
+    uint8_t kind;
+    bool flag;
+    int64_t integer;
+    double number;
+    const char* text;
+} EngineUIValue;
+
+typedef struct EngineRumble {
+    float low_frequency;
+    float high_frequency;
+    uint32_t duration_ms;
+} EngineRumble;
+
+typedef struct EngineUI {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    bool (*show_screen)(void* host, const char* screen_id);
+    bool (*hide_screen)(void* host, const char* screen_id);
+    bool (*set_value)(void* host, const char* key, const EngineUIValue* value);
+    bool (*notify)(void* host, uint8_t severity, const char* title, const char* body, float ttl_sec);
+    bool (*rumble)(void* host, const EngineRumble* pulse);
+} EngineUI;
+
 /* GameModuleApi capability flags. */
 #define ENGINE_GAME_MODULE_FLAG_NONE 0u
 #define ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE (1u << 0u)
@@ -231,6 +422,11 @@ typedef struct EngineServices {
     /* Optional tail: submit triangles, HUD labels, and telemetry counters after draw_2d.
      * The host copies all arrays and strings; failure preserves previous HUD data. */
     bool (*submit_hud)(void* host, const EngineFrameHud* hud);
+    /* Optional tail: versioned service tables for 3D scene/sprite rendering, audio, VFS, and UI. */
+    const EngineRender* render;
+    const EngineAudio* audio;
+    const EngineVFS* vfs;
+    const EngineUI* ui;
 } EngineServices;
 
 /* Versioned game-to-engine module contract with explicit state schema versioning and handover. */
@@ -314,6 +510,38 @@ static inline bool engine_supports_frame_hud(const EngineServices* services) {
     return engine_validate_services_abi(services) &&
            services->struct_size >= offsetof(EngineServices, submit_hud) + sizeof(services->submit_hud) &&
            (services->capability_flags & ENGINE_SERVICE_CAP_FRAME_HUD) != 0u && services->submit_hud;
+}
+
+static inline bool engine_supports_render(const EngineServices* services) {
+    return engine_validate_services_abi(services) &&
+           services->struct_size >= offsetof(EngineServices, render) + sizeof(services->render) &&
+           (services->capability_flags & ENGINE_SERVICE_CAP_RENDER) != 0u && services->render &&
+           services->render->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           services->render->struct_size >= (uint32_t)sizeof(EngineRender);
+}
+
+static inline bool engine_supports_audio(const EngineServices* services) {
+    return engine_validate_services_abi(services) &&
+           services->struct_size >= offsetof(EngineServices, audio) + sizeof(services->audio) &&
+           (services->capability_flags & ENGINE_SERVICE_CAP_AUDIO) != 0u && services->audio &&
+           services->audio->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           services->audio->struct_size >= (uint32_t)sizeof(EngineAudio);
+}
+
+static inline bool engine_supports_vfs(const EngineServices* services) {
+    return engine_validate_services_abi(services) &&
+           services->struct_size >= offsetof(EngineServices, vfs) + sizeof(services->vfs) &&
+           (services->capability_flags & ENGINE_SERVICE_CAP_VFS) != 0u && services->vfs &&
+           services->vfs->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           services->vfs->struct_size >= (uint32_t)sizeof(EngineVFS);
+}
+
+static inline bool engine_supports_ui(const EngineServices* services) {
+    return engine_validate_services_abi(services) &&
+           services->struct_size >= offsetof(EngineServices, ui) + sizeof(services->ui) &&
+           (services->capability_flags & ENGINE_SERVICE_CAP_UI) != 0u && services->ui &&
+           services->ui->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           services->ui->struct_size >= (uint32_t)sizeof(EngineUI);
 }
 
 static inline bool engine_validate_game_module_abi(const GameModuleApi* module_api) {

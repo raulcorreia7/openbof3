@@ -1,4 +1,4 @@
-#include <bof3/ui/bof3_ui_viewmodel.hpp>
+#include <bof3/ui/ui_view_model.hpp>
 
 #include <algorithm>
 
@@ -45,18 +45,18 @@ void BindBool(client::IUIBackend& backend, StrView key, bool value, usize& count
 
 } // namespace
 
-StrID Bof3ThemeId(Bof3UITheme theme) noexcept {
-    return theme == Bof3UITheme::Classic ? "bof3.classic"_id : "bof3.modern"_id;
+StrID ThemeId(UITheme theme) noexcept {
+    return theme == UITheme::Classic ? "bof3.classic"_id : "bof3.modern"_id;
 }
 
-StrView Bof3ThemeLabel(Bof3UITheme theme) noexcept {
-    return theme == Bof3UITheme::Classic ? "bof3.classic" : "bof3.modern";
+StrView ThemeLabel(UITheme theme) noexcept {
+    return theme == UITheme::Classic ? "bof3.classic" : "bof3.modern";
 }
 
-client::UIThemeSpec Bof3ThemeSpec(Bof3UITheme theme) noexcept {
-    if (theme == Bof3UITheme::Classic) {
+client::UIThemeSpec ThemeSpec(UITheme theme) noexcept {
+    if (theme == UITheme::Classic) {
         return client::UIThemeSpec{
-            .id = Bof3ThemeId(theme),
+            .id = ThemeId(theme),
             .surface_rgba = kClassicSurfaceRgba,
             .accent_rgba = kClassicAccentRgba,
             .text_rgba = kClassicTextRgba,
@@ -64,7 +64,7 @@ client::UIThemeSpec Bof3ThemeSpec(Bof3UITheme theme) noexcept {
         };
     }
     return client::UIThemeSpec{
-        .id = Bof3ThemeId(theme),
+        .id = ThemeId(theme),
         .surface_rgba = kModernSurfaceRgba,
         .accent_rgba = kModernAccentRgba,
         .text_rgba = kModernTextRgba,
@@ -72,27 +72,27 @@ client::UIThemeSpec Bof3ThemeSpec(Bof3UITheme theme) noexcept {
     };
 }
 
-StrID Bof3ScreenId(Bof3UIScreen screen) noexcept {
+StrID ScreenId(UIScreen screen) noexcept {
     switch (screen) {
-    case Bof3UIScreen::Title:
+    case UIScreen::Title:
         return "bof3.screen.title"_id;
-    case Bof3UIScreen::FieldHud:
+    case UIScreen::FieldHud:
         return "bof3.screen.field_hud"_id;
-    case Bof3UIScreen::BattleHud:
+    case UIScreen::BattleHud:
         return "bof3.screen.battle_hud"_id;
-    case Bof3UIScreen::DialogueOverlay:
+    case UIScreen::DialogueOverlay:
         return "bof3.screen.dialogue_overlay"_id;
-    case Bof3UIScreen::CampMenu:
+    case UIScreen::CampMenu:
         return "bof3.screen.camp_menu"_id;
-    case Bof3UIScreen::ShopMenu:
+    case UIScreen::ShopMenu:
         return "bof3.screen.shop_menu"_id;
-    case Bof3UIScreen::SettingsAndMods:
+    case UIScreen::SettingsAndMods:
         return "bof3.screen.settings_and_mods"_id;
     }
     return {};
 }
 
-void Bof3UIViewModel::SetTheme(Bof3UITheme theme) noexcept {
+void UIViewModel::SetTheme(UITheme theme) noexcept {
     if (m_theme == theme) {
         return;
     }
@@ -100,61 +100,61 @@ void Bof3UIViewModel::SetTheme(Bof3UITheme theme) noexcept {
     m_dirty_mask |= DirtyBit(DirtyFlag::Theme);
 }
 
-void Bof3UIViewModel::SetFieldState(StrView area_name, StrView play_clock, i64 currency) {
+void UIViewModel::SetFieldState(StrView area_name, StrView play_clock, i64 currency) {
     m_area_name.assign(area_name);
     m_play_clock.assign(play_clock);
     m_currency = currency;
     m_dirty_mask |= DirtyBit(DirtyFlag::Field);
 }
 
-void Bof3UIViewModel::SetParty(std::vector<PartyMemberView> roster) {
+void UIViewModel::SetParty(std::vector<PartyMemberView> roster) {
     m_party = std::move(roster);
     m_dirty_mask |= DirtyBit(DirtyFlag::Party);
 }
 
-void Bof3UIViewModel::SetEnemies(std::vector<EnemyView> enemies) {
+void UIViewModel::SetEnemies(std::vector<EnemyView> enemies) {
     m_enemies = std::move(enemies);
     m_dirty_mask |= DirtyBit(DirtyFlag::Battle);
 }
 
-void Bof3UIViewModel::SetBoss(BossPhaseBarView boss) {
+void UIViewModel::SetBoss(BossPhaseBarView boss) {
     m_boss = std::move(boss);
     m_dirty_mask |= DirtyBit(DirtyFlag::Battle);
 }
 
-void Bof3UIViewModel::SetDragonGenes(std::vector<DragonGeneSlotView> genes) {
+void UIViewModel::SetDragonGenes(std::vector<DragonGeneSlotView> genes) {
     m_dragon_genes = std::move(genes);
     m_dirty_mask |= DirtyBit(DirtyFlag::Battle);
 }
 
-void Bof3UIViewModel::SetDialogue(DialogueView dialogue) {
+void UIViewModel::SetDialogue(DialogueView dialogue) {
     m_dialogue = std::move(dialogue);
     m_dirty_mask |= DirtyBit(DirtyFlag::Dialogue);
 }
 
-void Bof3UIViewModel::SetShop(StrView title, std::vector<ShopItemView> items, bool confirm_open) {
+void UIViewModel::SetShop(StrView title, std::vector<ShopItemView> items, bool confirm_open) {
     m_shop_title.assign(title);
     m_shop_items = std::move(items);
     m_shop_confirm_open = confirm_open;
     m_dirty_mask |= DirtyBit(DirtyFlag::Shop);
 }
 
-void Bof3UIViewModel::SetSaveSlots(std::vector<SaveSlotDiffView> slots) {
+void UIViewModel::SetSaveSlots(std::vector<SaveSlotDiffView> slots) {
     m_save_slots = std::move(slots);
     m_dirty_mask |= DirtyBit(DirtyFlag::SaveSlots);
 }
 
-void Bof3UIViewModel::SetMods(std::vector<ModEntryView> mods) {
+void UIViewModel::SetMods(std::vector<ModEntryView> mods) {
     m_mods = std::move(mods);
     m_dirty_mask |= DirtyBit(DirtyFlag::Mods);
 }
 
-void Bof3UIViewModel::SetSettings(SettingsView settings) {
+void UIViewModel::SetSettings(SettingsView settings) {
     m_settings = std::move(settings);
     m_dirty_mask |= DirtyBit(DirtyFlag::Settings);
 }
 
-void Bof3UIViewModel::SyncNotifications(const client::NotificationCenter& center) {
+void UIViewModel::SyncNotifications(const client::NotificationCenter& center) {
     const usize next_count = center.ActiveCount();
     StrView next_title{};
     StrView next_body{};
@@ -173,7 +173,7 @@ void Bof3UIViewModel::SyncNotifications(const client::NotificationCenter& center
     m_dirty_mask |= DirtyBit(DirtyFlag::Notifications);
 }
 
-usize Bof3UIViewModel::PushField(client::IUIBackend& backend) const {
+usize UIViewModel::PushField(client::IUIBackend& backend) const {
     usize n = 0u;
     BindStr(backend, "field.area_name", m_area_name, n);
     BindStr(backend, "field.play_clock", m_play_clock, n);
@@ -181,7 +181,7 @@ usize Bof3UIViewModel::PushField(client::IUIBackend& backend) const {
     return n;
 }
 
-usize Bof3UIViewModel::PushParty(client::IUIBackend& backend) const {
+usize UIViewModel::PushParty(client::IUIBackend& backend) const {
     usize n = 0u;
     BindCount(backend, "party.count", m_party.size(), n);
     if (!m_party.empty()) {
@@ -192,7 +192,7 @@ usize Bof3UIViewModel::PushParty(client::IUIBackend& backend) const {
     return n;
 }
 
-usize Bof3UIViewModel::PushBattle(client::IUIBackend& backend) const {
+usize UIViewModel::PushBattle(client::IUIBackend& backend) const {
     usize n = 0u;
     BindCount(backend, "battle.enemies.count", m_enemies.size(), n);
     BindBool(backend, "battle.boss.active", m_boss.active, n);
@@ -204,7 +204,7 @@ usize Bof3UIViewModel::PushBattle(client::IUIBackend& backend) const {
     return n;
 }
 
-usize Bof3UIViewModel::PushDialogue(client::IUIBackend& backend) const {
+usize UIViewModel::PushDialogue(client::IUIBackend& backend) const {
     usize n = 0u;
     BindStr(backend, "dialogue.speaker", m_dialogue.speaker, n);
     BindStr(backend, "dialogue.body", m_dialogue.body, n);
@@ -212,7 +212,7 @@ usize Bof3UIViewModel::PushDialogue(client::IUIBackend& backend) const {
     return n;
 }
 
-usize Bof3UIViewModel::PushShop(client::IUIBackend& backend) const {
+usize UIViewModel::PushShop(client::IUIBackend& backend) const {
     usize n = 0u;
     BindStr(backend, "shop.title", m_shop_title, n);
     BindCount(backend, "shop.items.count", m_shop_items.size(), n);
@@ -220,7 +220,7 @@ usize Bof3UIViewModel::PushShop(client::IUIBackend& backend) const {
     return n;
 }
 
-usize Bof3UIViewModel::PushSaves(client::IUIBackend& backend) const {
+usize UIViewModel::PushSaves(client::IUIBackend& backend) const {
     usize n = 0u;
     u32 diff_total = 0u;
     for (const SaveSlotDiffView& slot : m_save_slots) {
@@ -231,13 +231,13 @@ usize Bof3UIViewModel::PushSaves(client::IUIBackend& backend) const {
     return n;
 }
 
-usize Bof3UIViewModel::PushMods(client::IUIBackend& backend) const {
+usize UIViewModel::PushMods(client::IUIBackend& backend) const {
     usize n = 0u;
     BindCount(backend, "mods.count", m_mods.size(), n);
     return n;
 }
 
-usize Bof3UIViewModel::PushSettings(client::IUIBackend& backend) const {
+usize UIViewModel::PushSettings(client::IUIBackend& backend) const {
     usize n = 0u;
     BindStr(backend, "settings.backend_name", m_settings.backend_name, n);
     BindStr(backend, "settings.resolution", m_settings.resolution, n);
@@ -246,7 +246,7 @@ usize Bof3UIViewModel::PushSettings(client::IUIBackend& backend) const {
     return n;
 }
 
-usize Bof3UIViewModel::SyncDirtyTo(client::IUIBackend& backend) {
+usize UIViewModel::SyncDirtyTo(client::IUIBackend& backend) {
     if (m_dirty_mask == 0u) {
         return 0u;
     }
@@ -260,9 +260,9 @@ usize Bof3UIViewModel::SyncDirtyTo(client::IUIBackend& backend) {
         return true;
     };
     if (take(DirtyFlag::Theme)) {
-        backend.SetTheme(Bof3ThemeSpec(m_theme));
-        BindStr(backend, "theme.id", Bof3ThemeLabel(m_theme), synced);
-        BindStr(backend, "theme.label", Bof3ThemeLabel(m_theme), synced);
+        backend.SetTheme(ThemeSpec(m_theme));
+        BindStr(backend, "theme.id", ThemeLabel(m_theme), synced);
+        BindStr(backend, "theme.label", ThemeLabel(m_theme), synced);
     }
     if (take(DirtyFlag::Field)) synced += PushField(backend);
     if (take(DirtyFlag::Party)) synced += PushParty(backend);

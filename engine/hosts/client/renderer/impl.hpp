@@ -22,6 +22,7 @@ struct Renderer::Impl {
     detail::GlyphAtlas atlas;
     detail::Scene scene;
     std::vector<detail::Texture> images;
+    ankerl::unordered_dense::map<detail::u64, detail::WorldTextureSlot> world_textures;
     detail::BufferHandle buffer{};
     detail::usize capacity = 0;
     detail::BufferHandle quad_buffer{};

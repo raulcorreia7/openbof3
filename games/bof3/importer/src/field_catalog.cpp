@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <array>
 #include <exception>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <utility>
 
@@ -169,14 +171,113 @@ std::vector<FieldMap> FieldCatalog(const CatalogSource& disc) {
     return areas;
 }
 
+struct LazyAreaSource {
+    io::Vfs files;
+    std::vector<DiscFileEntry> index;
+    io::Vfs overlays;
+    bool has_overlays = false;
+    std::vector<DiscFileEntry> area_files;
+    std::vector<byte> executable;
+    std::vector<byte> battle_module;
+    mutable std::mutex mutex;
+
+    bool Decode(u32 area_index, FieldMap& out, Str* error) const noexcept {
+        if (area_index >= area_files.size()) {
+            if (error != nullptr) *error = "area index out of range";
+            return false;
+        }
+        try {
+            std::lock_guard lock(mutex);
+            const CatalogSource disc(files, index, has_overlays ? &overlays : nullptr);
+            out = DecodeArea(disc, area_files[area_index], executable, battle_module, area_index);
+            std::erase_if(out.placements, [&](const bof3::Placement& p) {
+                return p.kind == bof3::PlacementKind::Warp && !p.return_to_previous && p.value >= area_files.size();
+            });
+            return true;
+        } catch (const std::exception& e) {
+            if (error != nullptr) *error = e.what();
+            return false;
+        } catch (...) {
+            if (error != nullptr) *error = "unknown error decoding area";
+            return false;
+        }
+    }
+};
+
+bool DecodeLazyAreaThunk(void* ctx, u32 index, FieldMap* out, Str* error) {
+    if (ctx == nullptr || out == nullptr) return false;
+    return static_cast<const LazyAreaSource*>(ctx)->Decode(index, *out, error);
+}
+
 } // namespace
 
 namespace bof3::importer {
 std::vector<bof3::FieldMap> LoadAreas(const CatalogSource& disc) {
     return FieldCatalog(disc);
 }
+
+void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, const io::Vfs& overlays,
+                        bool has_overlays, bof3::GameContent& content) {
+    auto state = std::make_shared<LazyAreaSource>();
+    state->files = files;
+    state->index.assign(index.begin(), index.end());
+    state->overlays = overlays;
+    state->has_overlays = has_overlays;
+    const CatalogSource disc(state->files, state->index, state->has_overlays ? &state->overlays : nullptr);
+    auto area_files = disc.ListFiles(".emi");
+    std::erase_if(area_files, [](const DiscFileEntry& f) {
+        return !std::filesystem::path(f.path).filename().string().starts_with("area");
+    });
+    if (area_files.empty()) throw std::runtime_error("no field archives found");
+    std::ranges::sort(area_files, {}, &DiscFileEntry::path);
+
+    const auto battle_archive = ReadArchive(disc, "bin/battle/battle.emi");
+    const auto battle = Entry(battle_archive, kUsaAddresses.modules[0]);
+    state->battle_module.assign(battle.begin(), battle.end());
+    const auto executable = disc.ReadFile("slus_004.22");
+    if (!executable) throw std::runtime_error(executable.error());
+    state->executable = *executable;
+
+    content.area_manifest.clear();
+    content.area_manifest.reserve(area_files.size());
+    for (usize i = 0; i < area_files.size(); ++i) {
+        content.area_manifest.push_back({std::filesystem::path(area_files[i].path).stem().string(),
+                                         area_files[i].path, static_cast<u32>(i)});
+    }
+    state->area_files = std::move(area_files);
+    content.area_source_ctx = state.get();
+    content.load_area_fn = &DecodeLazyAreaThunk;
+    content.area_source = std::move(state);
+}
 } // namespace bof3::importer
 
 extern "C" bool engine_load_areas(const char* source, std::vector<bof3::FieldMap>* areas, core::Str* error) {
     return bof3::importer::LoadCatalog(source, areas, error, FieldCatalog);
+}
+
+extern "C" bool engine_load_area(const char* source, core::u32 area_index, bof3::FieldMap* out, core::Str* error) {
+    if (!source || !*source || !out) {
+        if (error) *error = "missing area source or output";
+        return false;
+    }
+    try {
+        DiscSource disc;
+        if (const auto opened = disc.Open(source); !opened) throw std::runtime_error(opened.error());
+        const CatalogSource catalog(disc);
+        auto files = catalog.ListFiles(".emi");
+        std::erase_if(files, [](const DiscFileEntry& f) {
+            return !std::filesystem::path(f.path).filename().string().starts_with("area");
+        });
+        std::ranges::sort(files, {}, &DiscFileEntry::path);
+        if (area_index >= files.size()) throw std::runtime_error("area index out of range");
+        const auto battle_archive = ReadArchive(catalog, "bin/battle/battle.emi");
+        const auto battle = Entry(battle_archive, kUsaAddresses.modules[0]);
+        const auto executable = catalog.ReadFile("slus_004.22");
+        if (!executable) throw std::runtime_error(executable.error());
+        *out = DecodeArea(catalog, files[area_index], *executable, battle, area_index);
+        return true;
+    } catch (const std::exception& e) {
+        if (error) *error = e.what();
+        return false;
+    }
 }

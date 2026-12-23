@@ -1,4 +1,4 @@
-#include <bof3/ui/bof3_ui_system.hpp>
+#include <bof3/ui/ui_system.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -23,21 +23,21 @@ height = 120
     return std::to_string(rounded) + "dp";
 }
 
-[[nodiscard]] StrView ScreenValidationPath(Bof3UIScreen screen) noexcept {
+[[nodiscard]] StrView ScreenValidationPath(UIScreen screen) noexcept {
     switch (screen) {
-    case Bof3UIScreen::Title:
+    case UIScreen::Title:
         return "screens/title_screen.rml";
-    case Bof3UIScreen::FieldHud:
+    case UIScreen::FieldHud:
         return "screens/field_hud.rml";
-    case Bof3UIScreen::BattleHud:
+    case UIScreen::BattleHud:
         return "screens/battle_hud.rml";
-    case Bof3UIScreen::DialogueOverlay:
+    case UIScreen::DialogueOverlay:
         return "screens/dialogue_overlay.rml";
-    case Bof3UIScreen::CampMenu:
+    case UIScreen::CampMenu:
         return "screens/camp_menu.rml";
-    case Bof3UIScreen::ShopMenu:
+    case UIScreen::ShopMenu:
         return "screens/shop_menu.rml";
-    case Bof3UIScreen::SettingsAndMods:
+    case UIScreen::SettingsAndMods:
         return "screens/settings_and_mods.rml";
     }
     return "screens/unknown.rml";
@@ -45,7 +45,7 @@ height = 120
 
 } // namespace
 
-void Bof3UISystem::SyncSafeAreaToBackend() const {
+void UISystem::SyncSafeAreaToBackend() const {
     if (m_backend == nullptr) {
         return;
     }
@@ -59,7 +59,7 @@ void Bof3UISystem::SyncSafeAreaToBackend() const {
     m_backend->BindModel("safe_area.left_dp", static_cast<f64>(m_safe_insets.left_dp));
 }
 
-void Bof3UISystem::SetSafeAreaInsets(const SafeAreaInsets& insets) {
+void UISystem::SetSafeAreaInsets(const SafeAreaInsets& insets) {
     m_safe_insets = SafeAreaInsets{
         .top_dp = std::max(0.0f, insets.top_dp),
         .right_dp = std::max(0.0f, insets.right_dp),
@@ -68,15 +68,15 @@ void Bof3UISystem::SetSafeAreaInsets(const SafeAreaInsets& insets) {
     };
     SyncSafeAreaToBackend();
     if (m_backend != nullptr) {
-        m_backend->MarkDirty(Bof3ScreenId(m_active_screen));
+        m_backend->MarkDirty(ScreenId(m_active_screen));
     }
 }
 
-void Bof3UISystem::SetKnownAssetPaths(std::vector<Str> paths) {
+void UISystem::SetKnownAssetPaths(std::vector<Str> paths) {
     m_known_asset_paths = std::move(paths);
 }
 
-UIValidationReport Bof3UISystem::ValidateStartup(Span<const std::pair<Str, Str>> stylesheets,
+UIValidationReport UISystem::ValidateStartup(Span<const std::pair<Str, Str>> stylesheets,
                                                  Span<const std::pair<Str, Str>> components,
                                                  Span<const std::pair<Str, Str>> screens) {
     UIValidationReport combined;
@@ -97,25 +97,25 @@ UIValidationReport Bof3UISystem::ValidateStartup(Span<const std::pair<Str, Str>>
     return combined;
 }
 
-UIValidationReport Bof3UISystem::ValidateScreenSource(const UIScreenSource& source, bool is_screen) const {
+UIValidationReport UISystem::ValidateScreenSource(const UIScreenSource& source, bool is_screen) const {
     return UIScreenValidator::ValidateRml(ScreenValidationPath(source.screen), source.rml_markup, m_known_asset_paths,
                                           is_screen);
 }
 
-const UIScreenSource* Bof3UISystem::FindScreen(Bof3UIScreen screen) const noexcept {
+const UIScreenSource* UISystem::FindScreen(UIScreen screen) const noexcept {
     const auto it =
         std::ranges::find_if(m_screens, [screen](const UIScreenSource& entry) { return entry.screen == screen; });
     return it != m_screens.end() ? &(*it) : nullptr;
 }
 
-StrView Bof3UISystem::MarkupForBackend(const UIScreenSource& source, const client::IUIBackend& backend) {
+StrView UISystem::MarkupForBackend(const UIScreenSource& source, const client::IUIBackend& backend) {
     if (backend.BackendName() == "native_overlay") {
         return source.overlay_toml.empty() ? kFallbackOverlayToml : StrView{source.overlay_toml};
     }
     return source.rml_markup;
 }
 
-bool Bof3UISystem::MountActiveOnBackend() {
+bool UISystem::MountActiveOnBackend() {
     if (m_backend == nullptr) {
         return false;
     }
@@ -123,12 +123,12 @@ bool Bof3UISystem::MountActiveOnBackend() {
     if (src == nullptr) {
         return false;
     }
-    const StrID id = Bof3ScreenId(m_active_screen);
+    const StrID id = ScreenId(m_active_screen);
     return m_backend->MountDocument(id, MarkupForBackend(*src, *m_backend));
 }
 
-void Bof3UISystem::RegisterScreen(UIScreenSource source) {
-    const Bof3UIScreen registered = source.screen;
+void UISystem::RegisterScreen(UIScreenSource source) {
+    const UIScreen registered = source.screen;
     const auto it = std::ranges::find_if(
         m_screens, [registered](const UIScreenSource& entry) { return entry.screen == registered; });
     if (it != m_screens.end()) {
@@ -141,12 +141,12 @@ void Bof3UISystem::RegisterScreen(UIScreenSource source) {
     }
 }
 
-void Bof3UISystem::AttachBackend(client::IUIBackend* backend) {
+void UISystem::AttachBackend(client::IUIBackend* backend) {
     if (m_backend == backend) {
         return;
     }
     if (m_backend != nullptr) {
-        (void)m_backend->UnmountDocument(Bof3ScreenId(m_active_screen));
+        (void)m_backend->UnmountDocument(ScreenId(m_active_screen));
     }
     m_backend = backend;
     if (m_backend == nullptr) {
@@ -156,7 +156,7 @@ void Bof3UISystem::AttachBackend(client::IUIBackend* backend) {
         .backend_name = Str{m_backend->BackendName()},
     });
     m_view_model.MarkAllDirty();
-    m_backend->SetTheme(Bof3ThemeSpec(m_view_model.Theme()));
+    m_backend->SetTheme(ThemeSpec(m_view_model.Theme()));
     SyncSafeAreaToBackend();
     for (const client::NotificationEntry& entry : m_notifications.ActiveEntries()) {
         (void)m_backend->PushNotification(client::NotificationRequest{
@@ -173,20 +173,20 @@ void Bof3UISystem::AttachBackend(client::IUIBackend* backend) {
     (void)m_view_model.SyncDirtyTo(*m_backend);
 }
 
-void Bof3UISystem::SetTheme(Bof3UITheme theme) {
+void UISystem::SetTheme(UITheme theme) {
     m_view_model.SetTheme(theme);
     if (m_backend != nullptr) {
-        m_backend->SetTheme(Bof3ThemeSpec(theme));
-        m_backend->MarkDirty(Bof3ScreenId(m_active_screen));
+        m_backend->SetTheme(ThemeSpec(theme));
+        m_backend->MarkDirty(ScreenId(m_active_screen));
     }
 }
 
-bool Bof3UISystem::SetActiveScreen(Bof3UIScreen screen) {
+bool UISystem::SetActiveScreen(UIScreen screen) {
     if (FindScreen(screen) == nullptr) {
         return false;
     }
     if (m_backend != nullptr && m_active_screen != screen) {
-        (void)m_backend->UnmountDocument(Bof3ScreenId(m_active_screen));
+        (void)m_backend->UnmountDocument(ScreenId(m_active_screen));
     }
     m_active_screen = screen;
     if (m_backend != nullptr) {
@@ -195,7 +195,7 @@ bool Bof3UISystem::SetActiveScreen(Bof3UIScreen screen) {
     return true;
 }
 
-u64 Bof3UISystem::PushNotification(const client::NotificationRequest& request) {
+u64 UISystem::PushNotification(const client::NotificationRequest& request) {
     const u64 id = m_notifications.Push(request);
     m_view_model.SyncNotifications(m_notifications);
     if (m_backend != nullptr && id != 0u) {
@@ -204,7 +204,7 @@ u64 Bof3UISystem::PushNotification(const client::NotificationRequest& request) {
     return id;
 }
 
-bool Bof3UISystem::HandleInput(const client::UIInputEvent& event) {
+bool UISystem::HandleInput(const client::UIInputEvent& event) {
     bool handled = false;
     if (event.kind == client::UIInputKind::GamepadButton && event.pressed && event.code == 1u) {
         handled = m_notifications.DismissTopGamepad();
@@ -216,7 +216,7 @@ bool Bof3UISystem::HandleInput(const client::UIInputEvent& event) {
     return handled;
 }
 
-usize Bof3UISystem::SyncAndUpdate(f32 dt_seconds) {
+usize UISystem::SyncAndUpdate(f32 dt_seconds) {
     (void)m_notifications.Update(dt_seconds);
     m_view_model.SyncNotifications(m_notifications);
     usize synced = 0u;
@@ -227,7 +227,7 @@ usize Bof3UISystem::SyncAndUpdate(f32 dt_seconds) {
     return synced;
 }
 
-usize Bof3UISystem::Render(const client::UIRenderTarget& target) {
+usize UISystem::Render(const client::UIRenderTarget& target) {
     if (m_backend == nullptr) {
         return 0u;
     }

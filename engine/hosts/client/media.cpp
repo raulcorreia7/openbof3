@@ -126,7 +126,8 @@ void Present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 } // namespace
 
 void Media::Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode) {
-    if (!m_playlist->continuous || !m_audio->IsSdlStreamOpen() || (m_movie && m_movie->decoder)) return;
+    if (stereo.empty() || !m_audio->IsSdlStreamOpen() || (m_movie && m_movie->decoder)) return;
+    m_playlist->continuous = true;
     auto& sink = *m_playlist;
     sink.submitted += stereo.size() / 2u;
     for (usize i = 0; i + 1 < stereo.size(); i += 2) {

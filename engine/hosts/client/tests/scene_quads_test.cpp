@@ -191,4 +191,56 @@ TEST_CASE("scene: static terrain cache stays isolated from indexed quad stream")
     CHECK(scene.batches[1].indexed_quads);
 }
 
+TEST_CASE("world_scene: projects 3d meshes and depth-sorts billboard sprites with widescreen Hor+") {
+    Scene scene;
+    RenderFrameOutput frame;
+    frame.camera.active = true;
+    frame.camera.target = {0.0f, 0.0f, 0.0f};
+    frame.camera.angles = {0.0f, 0.0f, 0.0f};
+    frame.camera.distance = 10.0f;
+    frame.camera.focal_length = 1.6f;
+    frame.camera.near_plane = 0.1f;
+    frame.camera.far_plane = 100.0f;
+    frame.camera.allow_widescreen = true;
+
+    SceneMesh mesh{};
+    mesh.layer = 1u;
+    mesh.vertices = {
+        {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{0.0f, 1.0f, 0.0f}, {0.5f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+    };
+    frame.world_meshes.push_back(mesh);
+
+    // Near sprite (z=2, red) submitted before far sprite (z=-2, blue); far must draw first.
+    SceneSprite near_sp{};
+    near_sp.position = {0.0f, 0.0f, 2.0f};
+    near_sp.size = {2.0f, 2.0f};
+    near_sp.color = {1.0f, 0.0f, 0.0f, 1.0f};
+    near_sp.layer = 2u;
+    SceneSprite far_sp = near_sp;
+    far_sp.position = {0.0f, 0.0f, -2.0f};
+    far_sp.color = {0.0f, 0.0f, 1.0f, 1.0f};
+    frame.world_sprites.push_back(near_sp);
+    frame.world_sprites.push_back(far_sp);
+
+    const ankerl::unordered_dense::map<u64, WorldTextureSlot> textures;
+    AppendWorldGeometry(scene, frame, {2560u, 720u}, textures);
+    REQUIRE(scene.vertices.size() == 3u + 12u);
+    CHECK(scene.vertices[3].color.z == doctest::Approx(1.0f));
+    CHECK(scene.vertices[9].color.x == doctest::Approx(1.0f));
+
+    // Hor+ scaling: widening viewport from 4:3 to 32:9 shrinks horizontal NDC span while preserving vertical.
+    Scene wide_scene;
+    Scene narrow_scene;
+    AppendWorldGeometry(narrow_scene, frame, {960u, 720u}, textures);
+    AppendWorldGeometry(wide_scene, frame, {2560u, 720u}, textures);
+    const f32 narrow_dx = narrow_scene.vertices[1].position.x - narrow_scene.vertices[0].position.x;
+    const f32 wide_dx = wide_scene.vertices[1].position.x - wide_scene.vertices[0].position.x;
+    const f32 narrow_dy = narrow_scene.vertices[2].position.y - narrow_scene.vertices[0].position.y;
+    const f32 wide_dy = wide_scene.vertices[2].position.y - wide_scene.vertices[0].position.y;
+    CHECK(wide_dx < narrow_dx);
+    CHECK(wide_dy == doctest::Approx(narrow_dy));
+}
+
 } // namespace

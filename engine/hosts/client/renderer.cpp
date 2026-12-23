@@ -60,6 +60,11 @@ bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, T
 
 Renderer::Impl::~Impl() {
     DestroyPipelines(device, pipelines, present_pipeline);
+    for (auto& [id, slot] : world_textures) {
+        (void)id;
+        if (slot.texture.handle) device.DestroyTexture(slot.texture.handle);
+    }
+    world_textures.clear();
     if (depth) device.DestroyTexture(depth);
     if (window != nullptr) device.ReleaseWindow(window);
 }

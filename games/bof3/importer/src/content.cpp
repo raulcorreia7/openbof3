@@ -42,7 +42,7 @@ extern "C" bool engine_load_content_with_mods(const char* source, Span<const Str
         const auto overlays = OverlayFiles(paths);
         const CatalogSource disc(files, index, paths.empty() ? nullptr : &overlays);
         auto data = std::make_shared<bof3::GameContent>();
-        data->areas = bof3::importer::LoadAreas(disc);
+        bof3::importer::BindLazyAreaLoader(files, index, overlays, !paths.empty(), *data);
         data->items = bof3::importer::LoadItems(disc);
         data->art = bof3::importer::LoadArtCatalog(disc);
         data->abilities = bof3::importer::LoadAbilities(disc);

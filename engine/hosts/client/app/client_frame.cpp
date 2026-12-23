@@ -205,12 +205,78 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
         ProcessPlaybackStream(fast);
         // End the audio borrow before another game callback. Movies own the display while playing.
         if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);
+        if (!bridge.frame.pcm_buffer.empty() && bridge.frame.pcm_sample_rate != 0u) {
+            if (m_session.pcm.is_open()) {
+                const Span<const i16> samples{bridge.frame.pcm_buffer};
+                m_session.pcm.write(reinterpret_cast<const char*>(samples.data()),
+                                    static_cast<std::streamsize>(samples.size_bytes()));
+                if (!m_session.pcm) throw std::runtime_error("PCM capture write failed");
+            }
+            if (!fast) {
+                const auto mode = m_sim.options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
+                m_present.media.Submit(bridge.frame.pcm_buffer, bridge.frame, mode);
+            }
+            bridge.frame.pcm_buffer.clear();
+        }
+        if (!bridge.frame.audio_commands.empty()) {
+            for (const auto& cmd : bridge.frame.audio_commands) {
+                switch (cmd.kind) {
+                case AudioCommand::Kind::PlayMusic:
+                    bridge.frame.background_music = static_cast<u32>(cmd.id);
+                    bridge.frame.stop_media = false;
+                    break;
+                case AudioCommand::Kind::StopMusic:
+                    bridge.frame.background_music = 0u;
+                    bridge.frame.stop_media = true;
+                    break;
+                case AudioCommand::Kind::PlaySound:
+                    bridge.frame.audio_triggers.push_back(
+                        {static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
+                    break;
+                case AudioCommand::Kind::PlayVoice:
+                case AudioCommand::Kind::SetReverb:
+                    break;
+                }
+            }
+            bridge.frame.audio_commands.clear();
+        }
+        bridge.frame.audio_banks.clear();
         if (update_media) m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
         if (bridge.frame.rumble.duration_ms > 0u) {
             m_present.window.Rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
                                     bridge.frame.rumble.duration_ms);
             bridge.frame.rumble = {};
         }
+        if (m_services.ui_backend) {
+            for (const auto& screen : bridge.frame.ui_commands.show_screens) {
+                m_services.ui_backend->BindModel("screen." + screen + ".visible", true);
+            }
+            for (const auto& screen : bridge.frame.ui_commands.hide_screens) {
+                m_services.ui_backend->BindModel("screen." + screen + ".visible", false);
+            }
+            for (const auto& upd : bridge.frame.ui_commands.bindings) {
+                switch (upd.kind) {
+                case UIBindingUpdate::Kind::Bool:
+                    m_services.ui_backend->BindModel(upd.key, upd.flag);
+                    break;
+                case UIBindingUpdate::Kind::Int:
+                    m_services.ui_backend->BindModel(upd.key, upd.integer);
+                    break;
+                case UIBindingUpdate::Kind::Float:
+                    m_services.ui_backend->BindModel(upd.key, upd.number);
+                    break;
+                case UIBindingUpdate::Kind::Text:
+                    m_services.ui_backend->BindModel(upd.key, upd.text);
+                    break;
+                }
+            }
+        }
+        using core::operator""_id;
+        for (const auto& note : bridge.frame.ui_commands.notifications) {
+            const auto sev = static_cast<NotificationSeverity>(std::min<u8>(note.severity, 5u));
+            (void)m_services.notifications.Push({sev, "game.notify"_id, note.title, note.body, note.ttl_sec, 1u, true});
+        }
+        bridge.frame.ui_commands = {};
     }
     const f32 dt_f = static_cast<f32>(dt);
     NextGenFrameInputs ng_inputs{};

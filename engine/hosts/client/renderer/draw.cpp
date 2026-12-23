@@ -99,7 +99,10 @@ bool Renderer::Impl::EnsureQuadIndexBuffer(usize required_quads) {
 }
 
 bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 size) {
-    if (!SyncImages(frame.images) || !scene.Geometry(frame, images)) return false;
+    if (!SyncImages(frame.images) || !SyncWorldTextures(device, world_textures, frame.textures) ||
+        !scene.Geometry(frame, images))
+        return false;
+    AppendWorldGeometry(scene, frame, size, world_textures);
     scene.captions.resize(frame.labels.size());
     for (usize i = 0; i < frame.labels.size(); ++i) {
         if (!scene.Label(atlas, frame.labels[i], size, scene.captions[i])) return false;

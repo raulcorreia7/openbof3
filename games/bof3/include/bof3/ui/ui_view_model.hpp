@@ -18,16 +18,16 @@ using core::Str;
 using core::StrID;
 using core::StrView;
 
-enum class Bof3UITheme : u8 {
+enum class UITheme : u8 {
     Classic = 0,
     Modern,
 };
 
-[[nodiscard]] StrID Bof3ThemeId(Bof3UITheme theme) noexcept;
-[[nodiscard]] StrView Bof3ThemeLabel(Bof3UITheme theme) noexcept;
-[[nodiscard]] client::UIThemeSpec Bof3ThemeSpec(Bof3UITheme theme) noexcept;
+[[nodiscard]] StrID ThemeId(UITheme theme) noexcept;
+[[nodiscard]] StrView ThemeLabel(UITheme theme) noexcept;
+[[nodiscard]] client::UIThemeSpec ThemeSpec(UITheme theme) noexcept;
 
-enum class Bof3UIScreen : u8 {
+enum class UIScreen : u8 {
     Title = 0,
     FieldHud,
     BattleHud,
@@ -37,7 +37,7 @@ enum class Bof3UIScreen : u8 {
     SettingsAndMods,
 };
 
-[[nodiscard]] StrID Bof3ScreenId(Bof3UIScreen screen) noexcept;
+[[nodiscard]] StrID ScreenId(UIScreen screen) noexcept;
 
 struct PartyMemberView {
     Str name;
@@ -123,12 +123,12 @@ enum class DirtyFlag : u16 {
     return static_cast<u32>(flag);
 }
 
-class Bof3UIViewModel {
+class UIViewModel {
 public:
-    Bof3UIViewModel() = default;
+    UIViewModel() = default;
 
-    void SetTheme(Bof3UITheme theme) noexcept;
-    [[nodiscard]] Bof3UITheme Theme() const noexcept { return m_theme; }
+    void SetTheme(UITheme theme) noexcept;
+    [[nodiscard]] UITheme Theme() const noexcept { return m_theme; }
 
     void SetFieldState(StrView area_name, StrView play_clock, i64 currency);
     void SetParty(std::vector<PartyMemberView> roster);
@@ -164,7 +164,7 @@ private:
     usize PushMods(client::IUIBackend& backend) const;
     usize PushSettings(client::IUIBackend& backend) const;
 
-    Bof3UITheme m_theme = Bof3UITheme::Modern;
+    UITheme m_theme = UITheme::Modern;
     Str m_area_name;
     Str m_play_clock = "00:00:00";
     i64 m_currency = 0;

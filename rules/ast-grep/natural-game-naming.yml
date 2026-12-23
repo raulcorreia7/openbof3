@@ -1,0 +1,20 @@
+id: natural-game-naming
+language: Cpp
+severity: error
+message: "Use natural domain names in games/bof3 instead of *Controller, *Manager, *Helper, *Util, *Coordinator, *Processor, *Orchestrator, or Bof3* prefixes."
+files:
+  - "games/bof3/include/bof3/**/*.hpp"
+  - "games/bof3/src/**/*.hpp"
+  - "games/bof3/src/**/*.cpp"
+ignores:
+  - "games/bof3/include/bof3/domain/ui/dialogue_menu_controller.hpp"
+rule:
+  any:
+    - kind: class_specifier
+      has:
+        field: name
+        regex: "^Bof3|(Controller|Manager|Helper|Util|Coordinator|Processor|Orchestrator)$"
+    - kind: struct_specifier
+      has:
+        field: name
+        regex: "^Bof3|(Controller|Manager|Helper|Util|Coordinator|Processor|Orchestrator)$"

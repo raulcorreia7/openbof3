@@ -176,6 +176,17 @@ struct Scene {
     bool Geometry(const sim::RenderFrameOutput& frame, Span<Texture> images);
 };
 
+struct WorldTextureSlot {
+    Texture texture;
+    u64 revision = 0u;
+    bool nearest = true;
+};
+
+bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,
+                       Span<const sim::SceneTexture> uploads);
+void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
+                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures);
+
 bool Capture(Device& device, const Texture& target, cstr path);
 
 } // namespace client::detail

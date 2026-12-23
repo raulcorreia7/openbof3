@@ -1,6 +1,6 @@
 #include <bof3/battle_ai_director.hpp>
 #include <bof3/dialogue_facial_bridge.hpp>
-#include <bof3/ui/bof3_ui_system.hpp>
+#include <bof3/ui/ui_system.hpp>
 
 #include <array>
 #include <doctest/doctest.h>
@@ -238,7 +238,7 @@ TEST_CASE("bof3_ui_system: startup UIScreenValidator pass and --safe-inset-* syn
     CHECK(components.size() == kExpectedComponentCount);
     CHECK(screens.size() == kExpectedScreenCount);
 
-    Bof3UISystem ui;
+    UISystem ui;
     ui.SetKnownAssetPaths(std::move(asset_paths));
     const UIValidationReport report = ui.ValidateStartup(styles, components, screens);
     const char* err = report.errors.empty() ? "" : report.errors[0].c_str();

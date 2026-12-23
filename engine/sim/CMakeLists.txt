@@ -34,6 +34,7 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/module/game_host_loading.cpp
 	src/module/game_host_reload.cpp
 	src/module/game_host_play.cpp
+	src/module/game_host_services.cpp
 	src/script/luau_host.cpp
 	src/script/luau_prototypes.cpp
 	src/script/luau_ecs_bridge.cpp

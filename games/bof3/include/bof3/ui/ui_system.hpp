@@ -3,7 +3,7 @@
 // Runtime coordinator for BoF3 RmlUi screens and NativeOverlayBackend fallback.
 // Supports live bof3.classic <-> bof3.modern theme swaps and live backend hot-swapping.
 
-#include <bof3/ui/bof3_ui_viewmodel.hpp>
+#include <bof3/ui/ui_view_model.hpp>
 #include <bof3/ui/ui_screen_validator.hpp>
 #include <engine/client/notification_center.hpp>
 #include <engine/client/ui_backend.hpp>
@@ -28,14 +28,14 @@ struct SafeAreaInsets {
 };
 
 struct UIScreenSource {
-    Bof3UIScreen screen = Bof3UIScreen::Title;
+    UIScreen screen = UIScreen::Title;
     Str rml_markup{};
     Str overlay_toml{};
 };
 
-class Bof3UISystem {
+class UISystem {
 public:
-    Bof3UISystem() = default;
+    UISystem() = default;
 
     void RegisterScreen(UIScreenSource source);
     void AttachBackend(client::IUIBackend* backend);
@@ -51,36 +51,36 @@ public:
     [[nodiscard]] UIValidationReport ValidateScreenSource(const UIScreenSource& source, bool is_screen = true) const;
     [[nodiscard]] const UIValidationReport& LastValidation() const noexcept { return m_last_validation; }
 
-    void SetTheme(Bof3UITheme theme);
-    [[nodiscard]] Bof3UITheme Theme() const noexcept { return m_view_model.Theme(); }
+    void SetTheme(UITheme theme);
+    [[nodiscard]] UITheme Theme() const noexcept { return m_view_model.Theme(); }
 
-    bool SetActiveScreen(Bof3UIScreen screen);
-    [[nodiscard]] Bof3UIScreen ActiveScreen() const noexcept { return m_active_screen; }
+    bool SetActiveScreen(UIScreen screen);
+    [[nodiscard]] UIScreen ActiveScreen() const noexcept { return m_active_screen; }
 
     [[nodiscard]] u64 PushNotification(const client::NotificationRequest& request);
     bool HandleInput(const client::UIInputEvent& event);
     usize SyncAndUpdate(f32 dt_seconds);
     usize Render(const client::UIRenderTarget& target);
 
-    [[nodiscard]] Bof3UIViewModel& ViewModel() noexcept { return m_view_model; }
-    [[nodiscard]] const Bof3UIViewModel& ViewModel() const noexcept { return m_view_model; }
+    [[nodiscard]] UIViewModel& ViewModel() noexcept { return m_view_model; }
+    [[nodiscard]] const UIViewModel& ViewModel() const noexcept { return m_view_model; }
     [[nodiscard]] const client::NotificationCenter& Notifications() const noexcept { return m_notifications; }
     [[nodiscard]] usize RegisteredScreenCount() const noexcept { return m_screens.size(); }
 
 private:
-    const UIScreenSource* FindScreen(Bof3UIScreen screen) const noexcept;
+    const UIScreenSource* FindScreen(UIScreen screen) const noexcept;
     bool MountActiveOnBackend();
     void SyncSafeAreaToBackend() const;
     [[nodiscard]] static StrView MarkupForBackend(const UIScreenSource& source, const client::IUIBackend& backend);
 
-    Bof3UIViewModel m_view_model;
+    UIViewModel m_view_model;
     client::NotificationCenter m_notifications;
     std::vector<UIScreenSource> m_screens;
     std::vector<Str> m_known_asset_paths;
     UIValidationReport m_last_validation;
     SafeAreaInsets m_safe_insets{};
     client::IUIBackend* m_backend = nullptr;
-    Bof3UIScreen m_active_screen = Bof3UIScreen::Title;
+    UIScreen m_active_screen = UIScreen::Title;
 };
 
 } // namespace bof3::ui

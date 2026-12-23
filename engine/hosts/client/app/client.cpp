@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
@@ -72,6 +73,41 @@ void Client::ConfigureBridgeAndPerf() {
     bridge.quad_capacity = Renderer::QuadCapacity();
     if (options.mods.size() == 1) bridge.mod_path = options.mods.front();
     if (options.mods.size() > 1) world.Registry().ctx().emplace<ModSources>(ModSources{options.mods});
+    bridge.vfs_provider.context = &m_core.vfs;
+    bridge.vfs_provider.stat_file = [](void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
+        auto* vfs = static_cast<io::AsyncVFS*>(ctx);
+        if (!vfs || !path) return false;
+        const auto snap = vfs->Snapshot();
+        const auto st = snap.Stat(path);
+        if (!st) {
+            if (out_exists) *out_exists = false;
+            return true;
+        }
+        if (out_size) *out_size = st->size;
+        if (out_dir) *out_dir = st->directory;
+        if (out_exists) *out_exists = true;
+        return true;
+    };
+    bridge.vfs_provider.read_file = [](void* ctx, cstr path, u8* out, usize capacity, usize* out_size) {
+        auto* vfs = static_cast<io::AsyncVFS*>(ctx);
+        if (!vfs || !path || !out_size) return false;
+        const auto snap = vfs->Snapshot();
+        const auto st = snap.Stat(path);
+        if (!st || st->directory) return false;
+        *out_size = static_cast<usize>(st->size);
+        if (st->size > capacity || (st->size > 0 && !out)) return false;
+        if (st->size == 0) return true;
+        const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{reinterpret_cast<std::byte*>(out), *out_size});
+        if (!read) return false;
+        *out_size = *read;
+        return true;
+    };
+    bridge.vfs_provider.prefetch_file = [](void* ctx, cstr path) {
+        auto* vfs = static_cast<io::AsyncVFS*>(ctx);
+        if (!vfs || !path) return false;
+        vfs->ReadAsync(path, [](io::AsyncVFS::ReadResult) {});
+        return true;
+    };
     if (!options.mods.empty()) {
         m_overlays.mod_overlay.LoadProfile(options.profile);
         world.Registry().ctx().emplace<ModStateSnapshot>(m_overlays.mod_overlay.InitialState());
@@ -125,7 +161,7 @@ void Client::OpenStreamAndMedia() {
     const auto* stream = m_sim.world.Registry().ctx().find<PlaybackStream>();
     if (options.standalone && !stream && options.pcm_out.empty()) return;
     m_session.tick_seconds = ResolveTickSeconds(stream, m_session.tick_seconds);
-    OpenPcmCapture(options.pcm_out, stream != nullptr, m_session.pcm);
+    OpenPcmCapture(options.pcm_out, stream != nullptr || m_sim.host.IsModuleContract(), m_session.pcm);
     const u32 stream_rate = stream ? stream->sample_rate : 0u;
     if (!m_present.media.Open(m_adapter, options.disc.c_str(), *movie ? movie : nullptr, &m_sim.bridge.media_names,
                               options.mute_audio, stream_rate))

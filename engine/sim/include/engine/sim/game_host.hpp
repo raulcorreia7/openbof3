@@ -154,6 +154,33 @@ private:
                                        void* user_data, i32 priority);
     static bool CbSubmitHud(void* host, const EngineFrameHud* hud) noexcept;
 
+    static bool CbUploadTexture(void* host, const EngineTexture* texture) noexcept;
+    static bool CbSetPalette(void* host, u64 palette_id, const u32* rgba8, usize count) noexcept;
+    static bool CbSetCamera(void* host, const EngineCamera* camera) noexcept;
+    static bool CbSetEnvironment(void* host, const EngineEnvironment* env) noexcept;
+    static bool CbDrawMeshes(void* host, const EngineMesh* meshes, usize count) noexcept;
+    static bool CbDrawSprites(void* host, const EngineSprite* sprites, usize count) noexcept;
+
+    static bool CbLoadBank(void* host, u64 bank_id, const u8* data, usize size) noexcept;
+    static bool CbPlayMusic(void* host, u64 track_id, f32 gain, bool loop) noexcept;
+    static bool CbStopMusic(void* host, u32 fade_ms) noexcept;
+    static bool CbPlaySound(void* host, const EngineSound* sound) noexcept;
+    static bool CbPlayVoice(void* host, u64 stream_id, f32 gain) noexcept;
+    static bool CbSetReverb(void* host, u8 mode, u32 preset) noexcept;
+    static bool CbSetVolume(void* host, f32 master, f32 music, f32 sfx, bool mono) noexcept;
+    static bool CbSubmitPCM(void* host, const i16* stereo, usize frame_count, u32 sample_rate) noexcept;
+
+    static bool CbStatFile(void* host, cstr path, EngineFileInfo* out) noexcept;
+    static bool CbReadFile(void* host, cstr path, u8* out, usize capacity, usize* out_size) noexcept;
+    static bool CbPrefetchFile(void* host, cstr path) noexcept;
+    static bool CbGetContent(void* host, u64* out_schema, const void** out_data) noexcept;
+
+    static bool CbShowScreen(void* host, cstr screen_id) noexcept;
+    static bool CbHideScreen(void* host, cstr screen_id) noexcept;
+    static bool CbSetUIValue(void* host, cstr key, const EngineUIValue* value) noexcept;
+    static bool CbNotify(void* host, u8 severity, cstr title, cstr body, f32 ttl_sec) noexcept;
+    static bool CbRumble(void* host, const EngineRumble* pulse) noexcept;
+
     void OnPodBoundaryEvent(const PodBoundaryEvent& ev);
 
     [[nodiscard]] bool OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 generation,
@@ -172,6 +199,10 @@ private:
     core::RNGHub* m_rng = nullptr;
     EngineApi m_api{};
     EngineServices m_services{};
+    EngineRender m_render_services{};
+    EngineAudio m_audio_services{};
+    EngineVFS m_vfs_services{};
+    EngineUI m_ui_services{};
     std::unique_ptr<void, decltype(&core::EngineFree)> m_instance{nullptr, &core::EngineFree};
     usize m_instance_size{};
     usize m_instance_alignment{};

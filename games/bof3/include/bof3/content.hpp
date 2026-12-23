@@ -175,9 +175,17 @@ inline bool Placement::Active(const FieldStory& story, const FieldMap& data) con
     return false;
 }
 
+struct AreaEntry {
+    Str area_id;
+    Str emi_path;
+    u32 index = 0u;
+};
+
+using AreaDecodeFn = bool (*)(void* ctx, u32 index, FieldMap* out, Str* error);
+
 // Shared by the game module and its optional retail adapter. The engine only owns its lifetime.
 struct GameContent {
-    static constexpr u64 kSchema = 0x424f463300000007ULL;
+    static constexpr u64 kSchema = 0x424f463300000008ULL;
     std::vector<Str> system_messages;
     sim::PrototypeDb catalog;
     WorldMapContent world_map;
@@ -187,9 +195,39 @@ struct GameContent {
     std::vector<Shop> stores;
     std::vector<Item> items;
     std::vector<FieldMap> areas;
+    std::vector<AreaEntry> area_manifest;
+    std::shared_ptr<const void> area_source;
+    AreaDecodeFn load_area_fn = nullptr;
+    void* area_source_ctx = nullptr;
     std::vector<Str> scores;
     // Empty entries keep the current field score through the encounter.
     std::vector<Str> battle_packages;
+
+    [[nodiscard]] bool LoadArea(u32 index, FieldMap& out, Str* error = nullptr) const {
+        if (index < areas.size() && !areas[index].area_id.empty()) {
+            out = areas[index];
+            return true;
+        }
+        if (load_area_fn != nullptr && area_source_ctx != nullptr) {
+            return load_area_fn(area_source_ctx, index, &out, error);
+        }
+        if (error != nullptr) *error = "area loader unavailable";
+        return false;
+    }
+
+    [[nodiscard]] Opt<u32> FindAreaIndex(StrView area_id) const noexcept {
+        for (const auto& entry : area_manifest) {
+            if (entry.area_id == area_id) return entry.index;
+        }
+        for (usize i = 0; i < areas.size(); ++i) {
+            if (areas[i].area_id == area_id) return static_cast<u32>(i);
+        }
+        return {};
+    }
+
+    [[nodiscard]] usize AreaCount() const noexcept {
+        return area_manifest.empty() ? areas.size() : area_manifest.size();
+    }
 };
 
 inline const GameContent& GetGameContent(const sim::HostBridge& host) {

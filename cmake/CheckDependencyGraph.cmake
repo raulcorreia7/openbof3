@@ -87,7 +87,7 @@ function(openbof_check_dependency_graph)
 	set(layer_retail bof3_retail bof3_retail_mounted openbof_ffi)
 	set(layer_sdk openbof_sdk_modding_host openbof_sdk_api openbof_sdk_client openbof_sdk_modding openbof_sdk)
 	set(layer_gameplay bof3_gameplay)
-	set(layer_game bof3_slice bof3_story bof3_campaign_data bof3_game)
+	set(layer_game bof3_slice bof3_story bof3_game)
 	set(layer_adapters bof3_emi bof3_importer)
 	set(layer_hosts openbof_headless openbof_client openbof_editor_host openbof_web)
 

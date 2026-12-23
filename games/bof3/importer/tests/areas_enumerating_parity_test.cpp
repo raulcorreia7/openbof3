@@ -460,4 +460,27 @@ TEST_CASE("All USA field archives decode through the client adapter") {
         }
 }
 
+TEST_CASE("engine_load_content boots lazily and decodes area024 on demand") {
+    const char* source = std::getenv("BOF3_DISC");
+    if (!source || *source == '\0') return;
+    sim::ContentPackage pkg{};
+    Str error;
+    const bool loaded = engine_load_content(source, &pkg, &error);
+    REQUIRE_MESSAGE(loaded, error);
+    REQUIRE(pkg.schema == bof3::GameContent::kSchema);
+    REQUIRE(pkg.data != nullptr);
+    const auto& content = *static_cast<const bof3::GameContent*>(pkg.data.get());
+    CHECK(content.areas.empty());
+    CHECK(content.area_manifest.size() == 200u);
+    CHECK(content.catalog.find("character", "ryu") != nullptr);
+    CHECK(content.catalog.find("growth", "ryu_1") != nullptr);
+    CHECK(content.catalog.find("fairy", "0") != nullptr);
+    bof3::FieldMap dauna;
+    REQUIRE_MESSAGE(content.LoadArea(24u, dauna, &error), error.c_str());
+    CHECK(dauna.area_id == "area024");
+    CHECK(dauna.width > 0u);
+    CHECK(dauna.height > 0u);
+    CHECK_FALSE(dauna.geometry.empty());
+}
+
 } // namespace

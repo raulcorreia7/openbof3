@@ -4,7 +4,7 @@
 #include <bof3/systems/party.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/systems/ui_contracts.hpp>
-#include <bof3/ui/bof3_ui_system.hpp>
+#include <bof3/ui/ui_system.hpp>
 #include <engine/base/arena.hpp>
 #include <engine/base/sha256.hpp>
 #include <engine/client/error_assets.hpp>
@@ -188,12 +188,12 @@ TEST_CASE("ship_of_theseus: all 4 modding use cases operate cleanly together") {
     CHECK(ui_chain[0]->ImplId() == "rmlui_battle_hud");
     CHECK(ui_chain[1]->ImplId() == "base_hud");
 
-    bof3::ui::Bof3UISystem ui_system;
-    ui_system.RegisterScreen({bof3::ui::Bof3UIScreen::BattleHud, "<rml><body>Battle</body></rml>",
+    bof3::ui::UISystem ui_system;
+    ui_system.RegisterScreen({bof3::ui::UIScreen::BattleHud, "<rml><body>Battle</body></rml>",
                               "schema = 1\nid = \"battle\"\n[root]\nkind = \"panel\"\n"});
     ui_system.AttachBackend(registry.ResolveAs<UiSub>(openbof::subsystem_slots::kUIBackend)->Backend().get());
-    ui_system.SetTheme(bof3::ui::Bof3UITheme::Modern);
-    REQUIRE(ui_system.SetActiveScreen(bof3::ui::Bof3UIScreen::BattleHud));
+    ui_system.SetTheme(bof3::ui::UITheme::Modern);
+    REQUIRE(ui_system.SetActiveScreen(bof3::ui::UIScreen::BattleHud));
     (void)ui_system.SyncAndUpdate(kStepSec);
     core::VirtualArena ui_arena;
     client::ArenaUIDrawList draw_list{ui_arena};

@@ -28,6 +28,8 @@ void LowerMinigamesCatalog(const CatalogSource& disc, sim::PrototypeDb& db);
 void LoadWorldMap(const CatalogSource& disc, WorldMapContent& map);
 void LowerPartyCatalog(const CatalogSource& disc, sim::PrototypeDb& db);
 std::vector<bof3::FieldMap> LoadAreas(const CatalogSource& disc);
+void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, const io::Vfs& overlays,
+                        bool has_overlays, bof3::GameContent& content);
 std::vector<bof3::Item> LoadItems(const CatalogSource& disc);
 std::vector<bof3::Ability> LoadAbilities(const CatalogSource& disc);
 std::vector<bof3::Shop> LoadStores(const CatalogSource& disc);
