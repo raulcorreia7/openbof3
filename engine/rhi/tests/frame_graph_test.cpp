@@ -156,6 +156,12 @@ TEST_CASE("frame_graph_test: rhi_capabilities_and_strict_contract_validation") {
     CHECK(caps.max_uniform_slot_bytes >= 64u);
     CHECK(caps.supports_instanced_draw);
     CHECK(caps.supports_r8_textures);
+    CHECK(MakeVulkanApiVersion(1u, 3u) == 0x00403000u);
+    CHECK(MakeVulkanApiVersion(1u, 1u) == 0x00401000u);
+    CHECK(MakeVulkanApiVersion(1u, 0u) == 0x00400000u);
+    CHECK_FALSE(caps.supports_depth_clamping);
+    CHECK_FALSE(caps.supports_clip_distance);
+    CHECK_FALSE(caps.supports_indirect_draw_first_instance);
 
     // R8Unorm accepts upload_texture_r8, and rejects RGBA8 upload/download without touching caller buffer.
     const TextureHandle r8 = device.CreateTexture({4u, 4u, 1u, TextureFormat::R8Unorm, "r8_tex", false, true});

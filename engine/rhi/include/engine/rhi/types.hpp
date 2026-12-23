@@ -114,6 +114,12 @@ enum class FeatureTier : u8 {
 
 inline constexpr u32 kUltraMinFragmentSamplers = 16u;
 
+[[nodiscard]] constexpr u32 MakeVulkanApiVersion(u32 major, u32 minor, u32 patch = 0u) noexcept {
+    constexpr u32 kMajorShift = 22u;
+    constexpr u32 kMinorShift = 12u;
+    return (major << kMajorShift) | (minor << kMinorShift) | patch;
+}
+
 struct DeviceCapabilities {
     u32 max_fragment_samplers = 0;
     u32 max_vertex_uniform_slots = 0;
@@ -127,6 +133,12 @@ struct DeviceCapabilities {
     bool supports_depth_mrt = false;
     bool supports_msaa_4x = false;
     bool is_constrained_backend = false;
+    u32 vulkan_api_major = 0;
+    u32 vulkan_api_minor = 0;
+    bool supports_anisotropy = false;
+    bool supports_depth_clamping = false;
+    bool supports_clip_distance = false;
+    bool supports_indirect_draw_first_instance = false;
 };
 
 [[nodiscard]] constexpr StrView FeatureTierName(FeatureTier tier) noexcept {
