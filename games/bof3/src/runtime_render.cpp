@@ -160,6 +160,10 @@ void Runtime::Render() const {
     frame.counters.emplace_back("enemy_count", BattleController::ActiveEnemyCount(m_world.Registry()));
     frame.counters.emplace_back("triggers", static_cast<usize>(m_area_loader.SpawnedTriggerCount()));
     frame.counters.emplace_back("boss_phase", static_cast<usize>(m_battle.BossPhaseTier()));
+    frame.counters.emplace_back("movie_state", static_cast<usize>(m_movie.State()));
+    frame.counters.emplace_back("ui_bridge_enabled", m_menus.UiBridge().IsEnabled() ? 1u : 0u);
+    frame.counters.emplace_back("ui_bridge_syncs", static_cast<usize>(m_menus.UiBridge().SyncCount()));
+    frame.counters.emplace_back("audio_cues", static_cast<usize>(m_menus.CueRing().TotalPushed()));
 }
 
 } // namespace bof3

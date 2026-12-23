@@ -258,3 +258,233 @@ TEST_CASE("Runtime feature flags enforce pay-only-for-what-you-use") {
     REQUIRE(rig.runtime.Mode() == GameMode::Battle);
     CHECK_FALSE(rig.runtime.Battle().AiDirectorActive());
 }
+
+namespace {
+
+struct RecordingUiSink final : IUiBridgeSink {
+    std::vector<UiThemeMode> themes;
+    std::vector<UiScreenKind> screens;
+    u64 snapshots = 0u;
+    UiBridgeStateSnapshot last_snapshot{};
+
+    void OnThemeChanged(UiThemeMode theme) override { themes.push_back(theme); }
+    void OnScreenChanged(UiScreenKind screen) override { screens.push_back(screen); }
+    void OnSnapshotSynced(const UiBridgeStateSnapshot& snapshot) override {
+        ++snapshots;
+        last_snapshot = snapshot;
+    }
+};
+
+struct RecordingCueBus final {
+    std::vector<AudioCueEvent> events;
+    EventSubscription sub;
+
+    explicit RecordingCueBus(EventBus& bus) { sub = bus.Connect<AudioCueEvent, &RecordingCueBus::OnCue>(*this); }
+    void OnCue(const AudioCueEvent& ev) { events.push_back(ev); }
+    void Flush(EventBus& bus) { bus.Flush(); }
+    [[nodiscard]] bool Has(AudioCueKind kind) const noexcept {
+        for (const AudioCueEvent& ev : events) {
+            if (ev.kind == kind) return true;
+        }
+        return false;
+    }
+};
+
+} // namespace
+
+TEST_CASE("Runtime integrates MovieController unavailable->complete, skip, and disabled paths") {
+    TestRig rig;
+    RecordingCueBus cues(rig.runtime.GameWorld().EventsBus());
+
+    // Startup requested unmounted intro FMV -> starts Unavailable and completes on first tick without swallowing input.
+    CHECK(rig.runtime.Movie().State() == MovieState::Unavailable);
+    rig.Step(HostInputMenu);
+    CHECK(rig.runtime.Movie().State() == MovieState::Completed);
+    CHECK(rig.runtime.Mode() == GameMode::Title);
+
+    // Mounted movie plays until skipped and emits MovieSkip cue while returning to target mode.
+    rig.runtime.RequestMovie(
+        MovieRequest{
+            .movie_id = "cutscene_01",
+            .total_frames = 30u,
+            .frame_rate_hz = 15.0,
+            .allow_skip = true,
+            .stream_mounted = true,
+        },
+        GameMode::StartMenu);
+    REQUIRE(rig.runtime.Movie().State() == MovieState::Playing);
+    rig.Step(HostInputNone);
+    CHECK(rig.runtime.Movie().State() == MovieState::Playing);
+    rig.Step(HostInputConfirm);
+    CHECK(rig.runtime.Movie().State() == MovieState::Skipped);
+    CHECK(rig.runtime.Mode() == GameMode::StartMenu);
+    cues.Flush(rig.runtime.GameWorld().EventsBus());
+    CHECK(cues.Has(AudioCueKind::MovieSkip));
+    CHECK(rig.runtime.AudioCues().Contains(AudioCueKind::MovieSkip));
+
+    // Feature flag disabled -> bypasses MovieController directly to return mode.
+    RuntimeFeatureFlags flags = rig.runtime.FeatureFlags();
+    flags.enable_movies = false;
+    rig.runtime.SetFeatureFlags(flags);
+    rig.runtime.RequestMovie(
+        MovieRequest{
+            .movie_id = "cutscene_02",
+            .total_frames = 30u,
+            .frame_rate_hz = 15.0,
+            .allow_skip = true,
+            .stream_mounted = true,
+        },
+        GameMode::Field);
+    CHECK(rig.runtime.Movie().State() == MovieState::Idle);
+    CHECK(rig.runtime.Mode() == GameMode::Field);
+}
+
+TEST_CASE("Runtime integrates UiBridgeController live mode sync, theme reload, and disabled zero-cost path") {
+    TestRig rig;
+    RecordingUiSink sink;
+    rig.runtime.AttachUiBridgeSink(&sink);
+    REQUIRE(rig.runtime.UiBridge().IsEnabled());
+    CHECK(rig.runtime.UiBridge().MenuUi() != nullptr);
+
+    rig.runtime.SetUiTheme(UiThemeMode::Modern);
+    CHECK(rig.runtime.UiBridge().Theme() == UiThemeMode::Modern);
+    CHECK(rig.runtime.UiBridge().MenuUi()->StyleName() == systems::kModernStyleName);
+
+    // Traverse modes and verify active screen and snapshot syncs stay live.
+    rig.Step(HostInputMenu);
+    rig.Step(HostInputMenu);
+    rig.Step(HostInputNone, HostInputNone, 24u);
+    REQUIRE(rig.runtime.Mode() == GameMode::StartMenu);
+    rig.Step(HostInputConfirm);
+    REQUIRE(rig.runtime.Mode() == GameMode::NameEntry);
+    rig.Step(HostInputMenu);
+    REQUIRE(rig.runtime.Mode() == GameMode::Config);
+    CHECK(rig.runtime.UiBridge().ActiveScreen() == UiScreenKind::SettingsAndMods);
+    rig.Step(HostInputMenu);
+    REQUIRE(rig.runtime.Mode() == GameMode::Field);
+    CHECK(rig.runtime.UiBridge().ActiveScreen() == UiScreenKind::FieldHud);
+    CHECK(sink.last_snapshot.area_name == "Dauna Mine");
+    CHECK_FALSE(sink.last_snapshot.party.empty());
+
+    rig.runtime.RequestDialogue({.speaker = "Bunyan", .text = "Sync check.", .choices = {}});
+    rig.Step(HostInputNone);
+    CHECK(rig.runtime.UiBridge().ActiveScreen() == UiScreenKind::DialogueOverlay);
+    CHECK(sink.last_snapshot.dialogue.speaker == "Bunyan");
+
+    rig.runtime.RequestShop({.title = "Camp Shop", .offers = {}});
+    rig.Step(HostInputNone);
+    CHECK(rig.runtime.UiBridge().ActiveScreen() == UiScreenKind::ShopMenu);
+
+    rig.runtime.RequestBattle({.encounter_id = 5u,
+                               .boss_ai_id = 0u,
+                               .enemy_count = 1u,
+                               .enemy_level = 1,
+                               .transition_ticks = 0u,
+                               .is_boss = false});
+    rig.Step(HostInputNone);
+    CHECK(rig.runtime.UiBridge().ActiveScreen() == UiScreenKind::BattleHud);
+
+    rig.runtime.RequestCamp();
+    rig.Step(HostInputNone);
+    CHECK(rig.runtime.UiBridge().ActiveScreen() == UiScreenKind::CampMenu);
+    const u64 syncs_before_reload = rig.runtime.UiBridge().SyncCount();
+    CHECK(syncs_before_reload > 0u);
+
+    // Hot-reload preserves UiBridge enabled state and Modern theme.
+    rig.runtime.Suspend();
+    Runtime reloaded{rig.bridge};
+    reloaded.Start(true);
+    CHECK(reloaded.UiBridge().IsEnabled());
+    CHECK(reloaded.UiBridge().Theme() == UiThemeMode::Modern);
+
+    // Disabled zero-cost path drops MenuUi adapter and performs zero syncs.
+    RuntimeFeatureFlags flags = rig.runtime.FeatureFlags();
+    flags.enable_ui_bridge = false;
+    rig.runtime.SetFeatureFlags(flags);
+    CHECK_FALSE(rig.runtime.UiBridge().IsEnabled());
+    CHECK(rig.runtime.UiBridge().MenuUi() == nullptr);
+    const u64 snapshots_when_disabled = sink.snapshots;
+    rig.runtime.RequestAreaLoad({.area_id = "area001",
+                                 .spawn_pos = {2.0f, 2.0f},
+                                 .scene_id = 2u,
+                                 .scene_step = 0u,
+                                 .facing = 0u,
+                                 .loading_ticks = 0u,
+                                 .fade_in_frames = 0u});
+    rig.Step(HostInputNone);
+    CHECK(sink.snapshots == snapshots_when_disabled);
+    CHECK(rig.runtime.UiBridge().SyncCount() == syncs_before_reload);
+}
+
+TEST_CASE("Runtime emits top-level AudioCueEvent on battle start, victory, warp, save/load, and gameover") {
+    TestRig rig;
+    RecordingCueBus cues(rig.runtime.GameWorld().EventsBus());
+
+    // Enter Field.
+    rig.Step(HostInputMenu);
+    rig.Step(HostInputMenu);
+    rig.Step(HostInputNone, HostInputNone, 24u);
+    rig.Step(HostInputConfirm);
+    rig.Step(HostInputMenu);
+    rig.Step(HostInputMenu);
+    REQUIRE(rig.runtime.Mode() == GameMode::Field);
+
+    // DoorWarp + AreaLoaded.
+    rig.runtime.RequestAreaLoad({.area_id = "area001",
+                                 .spawn_pos = {4.0f, 4.0f},
+                                 .scene_id = 7u,
+                                 .scene_step = 0u,
+                                 .facing = 0u,
+                                 .loading_ticks = 0u,
+                                 .fade_in_frames = 0u});
+    rig.Step(HostInputNone);
+    REQUIRE(rig.runtime.Mode() == GameMode::Field);
+
+    // SaveSucceeded + LoadSucceeded (triggers DoorWarp/AreaLoaded too).
+    CHECK(rig.runtime.SaveToSlot(0u));
+    CHECK(rig.runtime.LoadFromSlot(0u));
+    rig.Step(HostInputNone);
+
+    // BattleStart + BattleVictory.
+    rig.runtime.RequestBattle({.encounter_id = 9u,
+                               .boss_ai_id = 0u,
+                               .enemy_count = 1u,
+                               .enemy_level = 1,
+                               .transition_ticks = 0u,
+                               .is_boss = false});
+    rig.Step(HostInputNone);
+    REQUIRE(rig.runtime.Mode() == GameMode::Battle);
+    for (u32 i = 0u; i < 32u && rig.runtime.Mode() == GameMode::Battle; ++i) {
+        rig.Step(HostInputConfirm);
+    }
+    REQUIRE(rig.runtime.Mode() == GameMode::BattleVictory);
+
+    // GameOver.
+    rig.runtime.RequestGameOver();
+    REQUIRE(rig.runtime.Mode() == GameMode::GameOver);
+
+    cues.Flush(rig.runtime.GameWorld().EventsBus());
+    CHECK(cues.Has(AudioCueKind::DoorWarp));
+    CHECK(cues.Has(AudioCueKind::AreaLoaded));
+    CHECK(cues.Has(AudioCueKind::SaveSucceeded));
+    CHECK(cues.Has(AudioCueKind::LoadSucceeded));
+    CHECK(cues.Has(AudioCueKind::BattleStart));
+    CHECK(cues.Has(AudioCueKind::BattleVictory));
+    CHECK(cues.Has(AudioCueKind::GameOver));
+
+    // Disabling audio cues suppresses top-level emissions.
+    RuntimeFeatureFlags flags = rig.runtime.FeatureFlags();
+    flags.enable_audio_cues = false;
+    rig.runtime.SetFeatureFlags(flags);
+    cues.events.clear();
+    const u64 pushed_before = rig.runtime.AudioCues().TotalPushed();
+    rig.runtime.RequestBattle({.encounter_id = 10u,
+                               .boss_ai_id = 0u,
+                               .enemy_count = 1u,
+                               .enemy_level = 1,
+                               .transition_ticks = 0u,
+                               .is_boss = false});
+    cues.Flush(rig.runtime.GameWorld().EventsBus());
+    CHECK_FALSE(cues.Has(AudioCueKind::BattleStart));
+    CHECK(rig.runtime.AudioCues().TotalPushed() == pushed_before);
+}

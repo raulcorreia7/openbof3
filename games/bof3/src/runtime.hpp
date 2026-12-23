@@ -17,6 +17,7 @@
 #include "menu/name_entry.hpp"
 #include "menu/start_screen.hpp"
 #include "menus_and_world.hpp"
+#include "movie_controller.hpp"
 #include "runtime_state.hpp"
 #include "sys/fade.hpp"
 #include "sys/flags.hpp"
@@ -43,7 +44,10 @@ public:
     void OnRenderExtract(const sim::RenderExtractEvent& event) const;
 
     // Explicit mode transition entry points (used by field actions, scripts, and E2E tests).
-    void SetFeatureFlags(const RuntimeFeatureFlags& flags) noexcept { m_features = flags; }
+    void SetFeatureFlags(const RuntimeFeatureFlags& flags);
+    void SetUiTheme(UiThemeMode theme);
+    void AttachUiBridgeSink(IUiBridgeSink* sink);
+    void RequestMovie(const MovieRequest& request, GameMode return_mode);
     void RequestAreaLoad(const AreaLoadRequest& request);
     void RequestDialogue(const DialogueRequest& request);
     void RequestBattle(const BattleRequest& request);
@@ -70,9 +74,19 @@ public:
     [[nodiscard]] const FieldController& Field() const noexcept { return m_field; }
     [[nodiscard]] const MenusAndWorldController& Menus() const noexcept { return m_menus; }
     [[nodiscard]] const AreaTransitionController& AreaLoader() const noexcept { return m_area_loader; }
+    [[nodiscard]] const MovieController& Movie() const noexcept { return m_movie; }
+    [[nodiscard]] MovieController& MutableMovie() noexcept { return m_movie; }
+    [[nodiscard]] const UiBridgeController& UiBridge() const noexcept { return m_menus.UiBridge(); }
+    [[nodiscard]] UiBridgeController& MutableUiBridge() noexcept { return m_menus.UiBridge(); }
+    [[nodiscard]] const AudioCueRing& AudioCues() const noexcept { return m_menus.CueRing(); }
+    [[nodiscard]] AudioCueRing& MutableAudioCues() noexcept { return m_menus.CueRing(); }
     [[nodiscard]] sim::SimWorld& GameWorld() noexcept { return m_world; }
 
 private:
+    void ApplyFeatureFlags();
+    void EmitCue(AudioCueKind kind, u32 tag = 0u);
+    void SyncUiBridgeForMode(const GameContent& content, bool force_party_sync);
+    [[nodiscard]] bool TickMovie(u32 pressed, f64 dt);
     void EnterNewGame(const GameContent& content);
     void TickMode(const GameContent& content, u32 repeated, u32 pressed, f64 dt);
     void TickFrontendMode(const GameContent& content, u32 repeated, u32 pressed);
@@ -106,6 +120,7 @@ private:
     FieldController m_field{};
     BattleController m_battle{};
     MenusAndWorldController m_menus{};
+    MovieController m_movie{};
 
     GameOptions m_options{};
     InputRepeat m_input_repeat{};
@@ -115,6 +130,8 @@ private:
     FadeState m_fade{};
     FieldCamera m_camera{};
 
+    GameMode m_movie_return_mode = GameMode::Title;
+    GameMode m_last_synced_mode = GameMode::Title;
     Str m_hero_name{"Ryu"};
     u32 m_area_index = 0u;
     u32 m_scene_id = 0u;
