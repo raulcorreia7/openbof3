@@ -62,6 +62,8 @@ add_library(bof3_slice STATIC
 	src/runtime_reload.cpp
 	src/area_transition.cpp
 	src/field_controller.cpp
+	src/field_party_chain.cpp
+	src/movie_controller.cpp
 	src/battle_controller.cpp
 	src/battle_controller_setup.cpp
 	src/battle_controller_render.cpp
@@ -224,6 +226,7 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_runtime_full_loop tests/runtime_full_loop_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_battle_runtime_wiring tests/battle_runtime_wiring_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_field_movie_wiring tests/field_movie_wiring_test.cpp)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
 		frame_dispatch

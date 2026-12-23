@@ -4,6 +4,7 @@
 #include <bof3/map_geometry.hpp>
 #include <bof3/personal_actions.hpp>
 
+#include "area_transition.hpp"
 #include "ui/canvas.hpp"
 
 #include <algorithm>
@@ -36,12 +37,8 @@ constexpr u32 kHudBgLayer = 18u;
 constexpr u32 kHudTextLayer = 22u;
 constexpr u32 kFacingDirections = 8u;
 constexpr f32 kFacingSectorScale = 4.0f / math::kPi;
-constexpr u32 kWarpAreaDigits = 3u;
+constexpr f32 kHeightUnitsToTiles = 1.0f / 16.0f;
 constexpr core::StrID kChestItemId{"item.herb"};
-
-[[nodiscard]] Str FormatAreaId(u32 area_num) {
-    return std::format("area{:0{}d}", area_num, kWarpAreaDigits);
-}
 
 [[nodiscard]] u32 FacingFromDelta(f32 dx, f32 dz, u32 fallback) noexcept {
     if (std::abs(dx) <= kMoveInputDeadzone && std::abs(dz) <= kMoveInputDeadzone) return fallback;
@@ -49,6 +46,17 @@ constexpr core::StrID kChestItemId{"item.herb"};
     const i32 sector = static_cast<i32>(std::lround(angle * kFacingSectorScale));
     return static_cast<u32>((sector % static_cast<i32>(kFacingDirections) + static_cast<i32>(kFacingDirections)) %
                             static_cast<i32>(kFacingDirections));
+}
+
+[[nodiscard]] party_ladder::ClimbInput LadderInputFromSnapshot(const sim::InputSnapshot& input) noexcept {
+    if ((input.pressed_mask & sim::HostInputCancel) != 0u) return party_ladder::ClimbInput::JumpOff;
+    if ((input.held_mask & sim::HostInputUp) != 0u || input.move_y < -kMoveInputDeadzone) {
+        return party_ladder::ClimbInput::Up;
+    }
+    if ((input.held_mask & sim::HostInputDown) != 0u || input.move_y > kMoveInputDeadzone) {
+        return party_ladder::ClimbInput::Down;
+    }
+    return party_ladder::ClimbInput::None;
 }
 
 [[nodiscard]] TriggerContext BuildTriggerContext(const FieldTickContext& ctx, u32 facing) noexcept {
@@ -89,7 +97,7 @@ constexpr core::StrID kChestItemId{"item.herb"};
     camera.target.x = std::clamp(camera.target.x + world_dx, kAreaEdgeMarginTiles, max_x);
     camera.target.z = std::clamp(camera.target.z + world_dz, kAreaEdgeMarginTiles, max_z);
     camera.target.y =
-        SampleTerrainHeight(area->width, area->height, area->corner_heights, Vec2{camera.target.x, camera.target.z});
+        SampleTerrainHeight(area->width, area->height, area->corner_heights, {camera.target.x, camera.target.z});
     return true;
 }
 
@@ -97,6 +105,7 @@ constexpr core::StrID kChestItemId{"item.herb"};
 
 void FieldController::Reset() noexcept {
     m_active_actors.clear();
+    m_party_chain.Reset();
     m_facing = 0u;
     m_encounter_counter = 0u;
     m_personal_action_count = 0u;
@@ -118,7 +127,7 @@ FieldAction FieldController::TranslateTriggerEffect(const TriggerEffect& effect,
     FieldAction action{};
     if (effect.warp_area != 0u) {
         action.kind = FieldActionKind::StartWarp;
-        action.area.area_id = FormatAreaId(effect.warp_area);
+        action.area.area_id = AreaTransitionController::FormatNumericAreaId(effect.warp_area);
         action.area.spawn_pos = effect.warp_pos;
         action.area.scene_id = effect.scene;
         action.area.scene_step = effect.sub_step;
@@ -129,36 +138,26 @@ FieldAction FieldController::TranslateTriggerEffect(const TriggerEffect& effect,
     if (effect.message_id != kNoMessage) {
         action.kind = FieldActionKind::OpenDialogue;
         action.dialogue.speaker = area.display_name.empty() ? area.area_id : area.display_name;
-        if (effect.message_id < area.messages.size()) {
-            action.dialogue.text = area.messages[effect.message_id];
-        } else {
-            action.dialogue.text = "...";
-        }
+        action.dialogue.text = effect.message_id < area.messages.size() ? area.messages[effect.message_id] : "...";
         return action;
     }
     if (effect.script_active && effect.scene != 0u && !session.area_is_safe_zone) {
         action.kind = FieldActionKind::StartBattle;
-        action.battle.encounter_id = effect.scene;
-        action.battle.enemy_count = kDefaultBattleEnemyCount;
-        return action;
+        action.battle = {.encounter_id = effect.scene, .enemy_count = kDefaultBattleEnemyCount};
     }
     return action;
 }
 
 FieldAction FieldController::CheckStepTriggers(FieldTickContext& ctx, Vec2 prev_pos, Vec2 next_pos) const {
     if (!ctx.features.enable_triggers || ctx.area == nullptr) return {};
-    const TriggerContext tctx = BuildTriggerContext(ctx, m_facing);
-    if (const auto hit = ProbeFieldTriggers(ctx.world, prev_pos, next_pos, tctx)) {
-        if (hit->effect.set_flag != 0u) {
-            ctx.story.conditions.push_back(static_cast<u16>(hit->effect.set_flag));
-        }
-        if (hit->effect.blocks_step) {
-            ctx.camera.target.x = prev_pos.x;
-            ctx.camera.target.z = prev_pos.y;
-        }
-        return TranslateTriggerEffect(hit->effect, *ctx.area, ctx.story, ctx.session);
+    const auto hit = ProbeFieldTriggers(ctx.world, prev_pos, next_pos, BuildTriggerContext(ctx, m_facing));
+    if (!hit) return {};
+    if (hit->effect.set_flag != 0u) ctx.story.conditions.push_back(static_cast<u16>(hit->effect.set_flag));
+    if (hit->effect.blocks_step) {
+        ctx.camera.target.x = prev_pos.x;
+        ctx.camera.target.z = prev_pos.y;
     }
-    return {};
+    return TranslateTriggerEffect(hit->effect, *ctx.area, ctx.story, ctx.session);
 }
 
 FieldAction FieldController::CheckPlacementInteract(const FieldMap& area, const FieldStory& story, Vec2 pos,
@@ -194,7 +193,7 @@ FieldAction FieldController::CheckPlacementInteract(const FieldMap& area, const 
         }
         if (p.kind == PlacementKind::Warp) {
             action.kind = FieldActionKind::StartWarp;
-            action.area.area_id = FormatAreaId(p.value);
+            action.area.area_id = AreaTransitionController::FormatNumericAreaId(p.value);
             action.area.spawn_pos = p.destination;
             action.area.loading_ticks = 1u;
             return action;
@@ -215,8 +214,11 @@ FieldAction FieldController::CheckInteract(FieldTickContext& ctx) {
         }
     }
     if (ctx.features.enable_personal_actions) {
-        const auto profile = PersonalActionRules::ActionProfile(ctx.session.leader_form);
-        if (profile.kind != PersonalActionKind::Clear) ++m_personal_action_count;
+        const party_modes::PersonalState pstate{.x = pos.x, .y = pos.y, .target_x = pos.x, .target_y = pos.y};
+        if (!FieldPartyChain::ShouldCancelPersonalAction(pstate)) {
+            const auto profile = PersonalActionRules::ActionProfile(ctx.session.leader_form);
+            if (profile.kind != PersonalActionKind::Clear) ++m_personal_action_count;
+        }
     }
     return CheckPlacementInteract(*ctx.area, ctx.story, pos, ctx.session);
 }
@@ -232,42 +234,46 @@ FieldAction FieldController::UpdateEncounterPacing(const FieldMap& area, const R
     m_encounter_counter += step_cost;
     if (m_encounter_counter < kEncounterStepThreshold) return {};
     m_encounter_counter = 0u;
-
-    FieldAction action{};
-    action.kind = FieldActionKind::StartBattle;
-    action.battle.encounter_id = zone->room + 1u;
-    action.battle.enemy_count = kDefaultBattleEnemyCount;
-    return action;
+    return FieldAction{
+        .kind = FieldActionKind::StartBattle,
+        .battle = {.encounter_id = zone->room + 1u, .enemy_count = kDefaultBattleEnemyCount},
+    };
 }
 
 FieldAction FieldController::Tick(FieldTickContext& ctx, const sim::InputSnapshot& input, f64 dt) {
-    if (ctx.area != nullptr) {
-        CollectAreaActors(*ctx.area, ctx.story);
+    if (ctx.area != nullptr) CollectAreaActors(*ctx.area, ctx.story);
+    const Vec2 start_pos{ctx.camera.target.x, ctx.camera.target.z};
+    m_party_chain.SyncPartySize(ctx.session.roster.ActiveCount(), start_pos, ctx.camera.target.y, m_facing);
+    if (m_party_chain.Mode() == FieldPartyMode::LeaderSwitch) {
+        (void)m_party_chain.TickLeaderSwitch(ctx.session.roster, ctx.camera, ctx.area);
+        return {};
     }
+    if (m_party_chain.Mode() == FieldPartyMode::LadderClimb || m_party_chain.Mode() == FieldPartyMode::JumpingOff) {
+        const auto next_mode = m_party_chain.TickLadderClimb(LadderInputFromSnapshot(input));
+        const auto& ladder = m_party_chain.LadderState();
+        ctx.camera.target.y =
+            static_cast<f32>(next_mode == FieldPartyMode::JumpingOff ? static_cast<i32>(ladder.fall_state.height)
+                                                                     : ladder.height) *
+            kHeightUnitsToTiles;
+        return {};
+    }
+    if ((input.pressed_mask & sim::HostInputMenu) != 0u) return {.kind = FieldActionKind::OpenFieldMenu};
+    if ((input.pressed_mask & sim::HostInputSelect) != 0u) return {.kind = FieldActionKind::OpenWorldMap};
 
-    if ((input.pressed_mask & sim::HostInputMenu) != 0u) {
-        return {.kind = FieldActionKind::OpenFieldMenu};
-    }
-    if ((input.pressed_mask & sim::HostInputSelect) != 0u) {
-        return {.kind = FieldActionKind::OpenWorldMap};
-    }
-
-    const Vec2 prev_pos{ctx.camera.target.x, ctx.camera.target.z};
     const bool moved = MoveFieldCamera(ctx.camera, input, ctx.area, dt, m_facing);
     const Vec2 next_pos{ctx.camera.target.x, ctx.camera.target.z};
 
     if ((input.pressed_mask & sim::HostInputConfirm) != 0u) {
-        if (FieldAction interact = CheckInteract(ctx); interact.kind != FieldActionKind::None) {
-            return interact;
-        }
+        if (FieldAction interact = CheckInteract(ctx); interact.kind != FieldActionKind::None) return interact;
     }
     if (moved) {
-        if (FieldAction hit = CheckStepTriggers(ctx, prev_pos, next_pos); hit.kind != FieldActionKind::None) {
+        const f32 dist = std::hypot(next_pos.x - start_pos.x, next_pos.y - start_pos.y);
+        m_party_chain.RecordLeaderMove(next_pos, ctx.camera.target.y, m_facing);
+        (void)m_party_chain.AccumulateDistanceAndRegen(ctx.world.Registry(), ctx.session.roster, dist);
+        if (FieldAction hit = CheckStepTriggers(ctx, start_pos, next_pos); hit.kind != FieldActionKind::None) {
             return hit;
         }
-        if (ctx.area != nullptr) {
-            return UpdateEncounterPacing(*ctx.area, ctx.session, prev_pos, next_pos);
-        }
+        if (ctx.area != nullptr) return UpdateEncounterPacing(*ctx.area, ctx.session, start_pos, next_pos);
     }
     return {};
 }
@@ -278,7 +284,6 @@ void FieldController::Render(sim::RenderFrameOutput& frame, const FieldMap* area
     if (area != nullptr) {
         frame.location = area->area_id;
         frame.position = camera.target;
-        // AreaRenderer already iterates area.placements with active model_index entries.
         AreaRenderer::Render(frame, *area, camera, canvas, story, sim_seconds, {});
     }
     Rect(frame, canvas.X(kHudPaddingX), canvas.Y(kHudPaddingY), canvas.W(kHudStripW), canvas.H(kHudStripH),
