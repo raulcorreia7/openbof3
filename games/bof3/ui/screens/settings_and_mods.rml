@@ -12,27 +12,44 @@
 <body data-model="bof3_ui" data-class-theme-classic="theme.id == 'bof3.classic'" data-class-theme-modern="theme.id == 'bof3.modern'">
     <div id="settings-menu" class="ui-panel">
         <div class="ui-panel-header">Settings and Mods</div>
-        <div class="ui-actions-row">
-            <button id="settings-theme-classic" class="ui-touch-target" nav-up="auto" nav-down="settings-backend-switch" nav-left="settings-theme-modern" nav-right="settings-theme-modern">Classic Theme (bof3.classic)</button>
-            <button id="settings-theme-modern" class="ui-touch-target" nav-up="auto" nav-down="settings-backend-switch" nav-left="settings-theme-classic" nav-right="settings-theme-classic">Modern Theme (bof3.modern)</button>
-            <button id="settings-backend-switch" class="ui-touch-target" nav-up="settings-theme-classic" nav-down="settings-mods-list" nav-left="auto" nav-right="auto">Backend: {{settings.backend_name}}</button>
+        <div id="overlay-tabs" class="ui-actions-row">
+            <button id="tab-play" class="ui-touch-target" nav-up="auto" nav-down="settings-theme-classic" nav-left="tab-system" nav-right="tab-gameplay">Play</button>
+            <button id="tab-gameplay" class="ui-touch-target" nav-up="auto" nav-down="settings-mods-list" nav-left="tab-play" nav-right="tab-display">Gameplay</button>
+            <button id="tab-display" class="ui-touch-target" nav-up="auto" nav-down="settings-theme-classic" nav-left="tab-gameplay" nav-right="tab-audio">Display</button>
+            <button id="tab-audio" class="ui-touch-target" nav-up="auto" nav-down="settings-backend-switch" nav-left="tab-display" nav-right="tab-controls">Audio</button>
+            <button id="tab-controls" class="ui-touch-target" nav-up="auto" nav-down="settings-backend-switch" nav-left="tab-audio" nav-right="tab-system">Controls</button>
+            <button id="tab-system" class="ui-touch-target" nav-up="auto" nav-down="system-accessibility" nav-left="tab-controls" nav-right="tab-play">System</button>
         </div>
-        <div class="ui-actions-row">
+        <div id="section-play" class="ui-actions-row">
+            <div id="settings-save-diff">
+                <button data-for="slot : save_slots" class="ui-item-row ui-touch-target" nav-up="tab-play" nav-down="settings-mods-list" nav-left="auto" nav-right="auto">
+                    <span>Slot {{slot.index}}: {{slot.label}}</span>
+                    <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
+                </button>
+            </div>
+        </div>
+        <div id="section-gameplay">
+            <div id="settings-mods-list">
+                <button data-for="mod : mods" class="ui-item-row ui-touch-target" nav-up="tab-gameplay" nav-down="settings-theme-classic" nav-left="auto" nav-right="auto">
+                    <span>{{mod.name}} ({{mod.version}})</span>
+                    <span class="ui-badge">{{mod.enabled}}</span>
+                </button>
+            </div>
+        </div>
+        <div id="section-display" class="ui-actions-row">
+            <button id="settings-theme-classic" class="ui-touch-target" nav-up="tab-display" nav-down="settings-backend-switch" nav-left="settings-theme-modern" nav-right="settings-theme-modern">Classic Theme (bof3.classic)</button>
+            <button id="settings-theme-modern" class="ui-touch-target" nav-up="tab-display" nav-down="settings-backend-switch" nav-left="settings-theme-classic" nav-right="settings-theme-classic">Modern Theme (bof3.modern)</button>
             <span class="ui-badge">Resolution: {{settings.resolution}}</span>
+        </div>
+        <div id="section-audio" class="ui-actions-row">
             <span class="ui-badge">Volume: {{settings.master_volume}}</span>
+        </div>
+        <div id="section-controls" class="ui-actions-row">
             <span class="ui-badge">Haptics: {{settings.haptics_enabled}}</span>
         </div>
-        <div id="settings-mods-list">
-            <button data-for="mod : mods" class="ui-item-row ui-touch-target" nav-up="settings-backend-switch" nav-down="settings-save-diff" nav-left="auto" nav-right="auto">
-                <span>{{mod.name}} ({{mod.version}})</span>
-                <span class="ui-badge">{{mod.enabled}}</span>
-            </button>
-        </div>
-        <div id="settings-save-diff">
-            <button data-for="slot : save_slots" class="ui-item-row ui-touch-target" nav-up="settings-mods-list" nav-down="auto" nav-left="auto" nav-right="auto">
-                <span>Slot {{slot.index}}: {{slot.label}}</span>
-                <span class="ui-badge ui-save-diff-badge" data-if="slot.mod_diff_count > 0">Mod diff: {{slot.mod_diff_count}}</span>
-            </button>
+        <div id="section-system" class="ui-actions-row">
+            <span id="system-accessibility" class="ui-badge">Accessibility</span>
+            <button id="settings-backend-switch" class="ui-touch-target" nav-up="settings-theme-classic" nav-down="auto" nav-left="auto" nav-right="auto">Backend: {{settings.backend_name}}</button>
         </div>
     </div>
 </body>

@@ -11,7 +11,15 @@ using namespace detail;
 
 Device::Device() : m_impl(std::make_unique<Impl>()) {
     m_impl->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
-    m_impl->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_SPIRV_BOOLEAN, true);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, false);
+    SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, false);
+    m_impl->gpu = SDL_CreateGPUDeviceWithProperties(props);
+    SDL_DestroyProperties(props);
     if (m_impl->gpu != nullptr) {
         const char* drv = SDL_GetGPUDeviceDriver(m_impl->gpu);
         m_impl->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
@@ -55,8 +63,18 @@ RHIBackendKind Device::Backend() noexcept {
 }
 
 DeviceCapabilities Device::Capabilities() noexcept {
-    return DeviceCapabilities{
-        kSdlMaxFragmentSamplers, kSdlMaxUniformSlots, kSdlMaxUniformSlots, kSdlMaxUniformBytes, true, true, true};
+    return DeviceCapabilities{kSdlMaxFragmentSamplers,
+                              kSdlMaxUniformSlots,
+                              kSdlMaxUniformSlots,
+                              kSdlMaxUniformBytes,
+                              true,
+                              true,
+                              true,
+                              true,
+                              true,
+                              true,
+                              true,
+                              false};
 }
 
 StrView Device::DriverName() const noexcept {

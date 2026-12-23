@@ -105,6 +105,15 @@ struct Viewport {
     f32 max_depth = 1.0f;
 };
 
+enum class FeatureTier : u8 {
+    Basic = 0,
+    Standard,
+    High,
+    Ultra,
+};
+
+inline constexpr u32 kUltraMinFragmentSamplers = 16u;
+
 struct DeviceCapabilities {
     u32 max_fragment_samplers = 0;
     u32 max_vertex_uniform_slots = 0;
@@ -113,7 +122,40 @@ struct DeviceCapabilities {
     bool supports_instanced_draw = false;
     bool supports_negative_vertex_offset = false;
     bool supports_r8_textures = false;
+    bool supports_hdr_float = false;
+    bool supports_compute = false;
+    bool supports_depth_mrt = false;
+    bool supports_msaa_4x = false;
+    bool is_constrained_backend = false;
 };
+
+[[nodiscard]] constexpr StrView FeatureTierName(FeatureTier tier) noexcept {
+    switch (tier) {
+    case FeatureTier::Basic:
+        return "basic";
+    case FeatureTier::Standard:
+        return "standard";
+    case FeatureTier::High:
+        return "high";
+    case FeatureTier::Ultra:
+        return "ultra";
+    }
+    return "basic";
+}
+
+[[nodiscard]] constexpr FeatureTier ClassifyFeatureTier(const DeviceCapabilities& caps) noexcept {
+    if (caps.is_constrained_backend ||
+        (!caps.supports_hdr_float && !caps.supports_compute && !caps.supports_depth_mrt)) {
+        return FeatureTier::Basic;
+    }
+    if (caps.supports_hdr_float && caps.supports_compute && caps.supports_depth_mrt) {
+        if (caps.supports_msaa_4x && caps.max_fragment_samplers >= kUltraMinFragmentSamplers) {
+            return FeatureTier::Ultra;
+        }
+        return FeatureTier::High;
+    }
+    return FeatureTier::Standard;
+}
 
 struct FrameStats {
     u32 pass_count = 0;

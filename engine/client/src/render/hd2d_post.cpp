@@ -35,6 +35,44 @@ constexpr u32 kLowPowerBloomMips = 2u;
     return std::max(kMinTargetDimPx, (dim + 1u) / 2u);
 }
 
+[[nodiscard]] LightingQuality ClampLightingQuality(LightingQuality value, LightingQuality max_allowed) noexcept {
+    const u8 raw = std::min(static_cast<u8>(value), static_cast<u8>(max_allowed));
+    return static_cast<LightingQuality>(raw);
+}
+
+[[nodiscard]] EffectIntensity ClampEffectIntensity(EffectIntensity value, EffectIntensity max_allowed) noexcept {
+    const u8 raw = std::min(static_cast<u8>(value), static_cast<u8>(max_allowed));
+    return static_cast<EffectIntensity>(raw);
+}
+
+void SetAllEffects(Hd2dPostConfig& cfg, LightingQuality lighting, EffectIntensity fx) noexcept {
+    cfg.radiance_cascades = lighting;
+    cfg.soft_shadows = lighting;
+    cfg.ambient_occlusion = lighting;
+    cfg.bloom_tier = fx;
+    cfg.depth_of_field_tier = fx;
+    cfg.depth_fog = fx;
+    cfg.rim_lighting = fx;
+    cfg.light_shafts = fx;
+    cfg.surface_sheen = fx;
+    cfg.water_effects = fx;
+    cfg.scene_detail = fx;
+}
+
+void ClampAllEffects(Hd2dPostConfig& cfg, LightingQuality max_lighting, EffectIntensity max_fx) noexcept {
+    cfg.radiance_cascades = ClampLightingQuality(cfg.radiance_cascades, max_lighting);
+    cfg.soft_shadows = ClampLightingQuality(cfg.soft_shadows, max_lighting);
+    cfg.ambient_occlusion = ClampLightingQuality(cfg.ambient_occlusion, max_lighting);
+    cfg.bloom_tier = ClampEffectIntensity(cfg.bloom_tier, max_fx);
+    cfg.depth_of_field_tier = ClampEffectIntensity(cfg.depth_of_field_tier, max_fx);
+    cfg.depth_fog = ClampEffectIntensity(cfg.depth_fog, max_fx);
+    cfg.rim_lighting = ClampEffectIntensity(cfg.rim_lighting, max_fx);
+    cfg.light_shafts = ClampEffectIntensity(cfg.light_shafts, max_fx);
+    cfg.surface_sheen = ClampEffectIntensity(cfg.surface_sheen, max_fx);
+    cfg.water_effects = ClampEffectIntensity(cfg.water_effects, max_fx);
+    cfg.scene_detail = ClampEffectIntensity(cfg.scene_detail, max_fx);
+}
+
 } // namespace
 
 StrView Hd2dPresetName(Hd2dPresetId id) noexcept {
@@ -73,6 +111,7 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.cas.enabled = true;
         cfg.cas.sharpness = kDefaultCasSharpness;
         cfg.vignette.enabled = false;
+        SetAllEffects(cfg, LightingQuality::Off, EffectIntensity::Off);
         break;
     case Hd2dPresetId::Hd2dBalanced:
         cfg.bloom.enabled = true;
@@ -81,6 +120,7 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.tonemap.mode = Hd2dTonemapMode::Agx;
         cfg.cas.enabled = true;
         cfg.vignette.enabled = true;
+        SetAllEffects(cfg, LightingQuality::High, EffectIntensity::Balanced);
         break;
     case Hd2dPresetId::Hd2dCinematic:
         cfg.bloom.enabled = true;
@@ -95,6 +135,7 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.cas.enabled = true;
         cfg.vignette.enabled = true;
         cfg.vignette.intensity = kCinematicVignetteIntensity;
+        SetAllEffects(cfg, LightingQuality::Ultra, EffectIntensity::Strong);
         break;
     case Hd2dPresetId::HandheldLowPower:
         cfg.bloom.enabled = true;
@@ -104,6 +145,10 @@ Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept {
         cfg.cas.enabled = true;
         cfg.cas.sharpness = kHandheldCasSharpness;
         cfg.vignette.enabled = false;
+        SetAllEffects(cfg, LightingQuality::Low, EffectIntensity::Subtle);
+        cfg.depth_of_field_tier = EffectIntensity::Off;
+        cfg.light_shafts = EffectIntensity::Off;
+        cfg.surface_sheen = EffectIntensity::Off;
         break;
     }
     return cfg;
@@ -134,6 +179,35 @@ Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept {
     return out;
 }
 
+Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config, const rhi::DeviceCapabilities& caps) noexcept {
+    Hd2dPostConfig out = SanitizeHd2dPostConfig(config);
+    const rhi::FeatureTier tier = rhi::ClassifyFeatureTier(caps);
+    if (!caps.supports_hdr_float) {
+        out.bloom.enabled = false;
+        out.bloom_tier = EffectIntensity::Off;
+        out.tonemap.exposure_ev = 0.0f;
+    }
+    if (!caps.supports_depth_mrt) {
+        out.dof.enabled = false;
+        out.depth_of_field_tier = EffectIntensity::Off;
+        out.depth_fog = EffectIntensity::Off;
+        out.surface_sheen = EffectIntensity::Off;
+        out.ambient_occlusion = LightingQuality::Off;
+    }
+    if (tier == rhi::FeatureTier::Basic) {
+        out.bloom.enabled = false;
+        out.dof.enabled = false;
+        out.vignette.enabled = false;
+        SetAllEffects(out, LightingQuality::Off, EffectIntensity::Off);
+    } else if (tier == rhi::FeatureTier::Standard) {
+        out.bloom.mip_count = std::min(out.bloom.mip_count, kLowPowerBloomMips);
+        ClampAllEffects(out, LightingQuality::High, EffectIntensity::Balanced);
+    } else {
+        ClampAllEffects(out, LightingQuality::Ultra, EffectIntensity::Strong);
+    }
+    return out;
+}
+
 Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px) noexcept {
     Hd2dPassPlan plan{};
     plan.source_width_px = width_px;
@@ -145,88 +219,33 @@ Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 heig
     const u32 half_h = HalfDim(height_px);
 
     if (safe.bloom.enabled && safe.bloom.intensity > 0.0f) {
-        plan.passes.push_back(Hd2dPassDesc{
-            Hd2dPassKind::BloomExtract,
-            "hd2d_bloom_extract",
-            "post_bloom_extract",
-            half_w,
-            half_h,
-            true,
-            safe.bloom.threshold_ev,
-            safe.bloom.intensity,
-            safe.bloom.scatter,
-            static_cast<f32>(safe.bloom.mip_count),
-        });
-        plan.passes.push_back(Hd2dPassDesc{
-            Hd2dPassKind::BloomBlur,
-            "hd2d_bloom_blur",
-            "post_bloom_blur",
-            half_w,
-            half_h,
-            true,
-            safe.bloom.scatter,
-            static_cast<f32>(safe.bloom.mip_count),
-            0.0f,
-            0.0f,
-        });
+        plan.passes.push_back(Hd2dPassDesc{Hd2dPassKind::BloomExtract, "hd2d_bloom_extract", "post_bloom_extract",
+                                           half_w, half_h, true, safe.bloom.threshold_ev, safe.bloom.intensity,
+                                           safe.bloom.scatter, static_cast<f32>(safe.bloom.mip_count)});
+        plan.passes.push_back(Hd2dPassDesc{Hd2dPassKind::BloomBlur, "hd2d_bloom_blur", "post_bloom_blur", half_w,
+                                           half_h, true, safe.bloom.scatter, static_cast<f32>(safe.bloom.mip_count),
+                                           0.0f, 0.0f});
     }
 
     if (safe.dof.enabled && safe.dof.max_blur_px > 0.0f) {
         plan.passes.push_back(Hd2dPassDesc{
-            Hd2dPassKind::TiltShiftDof,
-            "hd2d_tilt_shift_dof",
-            "post_tilt_shift_dof",
-            width_px,
-            height_px,
-            true,
-            safe.dof.focus_center_y,
-            safe.dof.focus_band_half_height,
-            safe.dof.falloff_width,
-            safe.dof.max_blur_px,
-        });
+            Hd2dPassKind::TiltShiftDof, "hd2d_tilt_shift_dof", "post_tilt_shift_dof", width_px, height_px, true,
+            safe.dof.focus_center_y, safe.dof.focus_band_half_height, safe.dof.falloff_width, safe.dof.max_blur_px});
     }
 
-    plan.passes.push_back(Hd2dPassDesc{
-        Hd2dPassKind::Tonemap,
-        "hd2d_tonemap",
-        Hd2dTonemapModeName(safe.tonemap.mode),
-        width_px,
-        height_px,
-        true,
-        safe.tonemap.exposure_ev,
-        safe.tonemap.contrast,
-        safe.tonemap.saturation,
-        static_cast<f32>(static_cast<u8>(safe.tonemap.mode)),
-    });
+    plan.passes.push_back(Hd2dPassDesc{Hd2dPassKind::Tonemap, "hd2d_tonemap", Hd2dTonemapModeName(safe.tonemap.mode),
+                                       width_px, height_px, true, safe.tonemap.exposure_ev, safe.tonemap.contrast,
+                                       safe.tonemap.saturation, static_cast<f32>(static_cast<u8>(safe.tonemap.mode))});
 
     if (safe.cas.enabled && safe.cas.sharpness > 0.0f) {
-        plan.passes.push_back(Hd2dPassDesc{
-            Hd2dPassKind::CasSharpen,
-            "hd2d_cas_sharpen",
-            "post_cas",
-            width_px,
-            height_px,
-            false,
-            safe.cas.sharpness,
-            0.0f,
-            0.0f,
-            0.0f,
-        });
+        plan.passes.push_back(Hd2dPassDesc{Hd2dPassKind::CasSharpen, "hd2d_cas_sharpen", "post_cas", width_px,
+                                           height_px, false, safe.cas.sharpness, 0.0f, 0.0f, 0.0f});
     }
 
     if (safe.vignette.enabled && safe.vignette.intensity > 0.0f) {
-        plan.passes.push_back(Hd2dPassDesc{
-            Hd2dPassKind::Vignette,
-            "hd2d_vignette",
-            "post_vignette",
-            width_px,
-            height_px,
-            false,
-            safe.vignette.intensity,
-            safe.vignette.roundness,
-            safe.vignette.smoothness,
-            0.0f,
-        });
+        plan.passes.push_back(Hd2dPassDesc{Hd2dPassKind::Vignette, "hd2d_vignette", "post_vignette", width_px,
+                                           height_px, false, safe.vignette.intensity, safe.vignette.roundness,
+                                           safe.vignette.smoothness, 0.0f});
     }
 
     return plan;
