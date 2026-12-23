@@ -116,6 +116,70 @@ struct ZipEntrySpec {
     return static_cast<bool>(ofs);
 }
 
+struct SanitizedReportFields {
+    Str bundle_id;
+    Str title;
+    Str reason;
+    Str log;
+    Str stack;
+    Str app_name;
+    Str app_version;
+    Str platform;
+    usize omitted = 0u;
+    std::vector<CrashAttachment> safe_attachments;
+};
+
+[[nodiscard]] Str BuildIssueMarkdown(const SanitizedReportFields& f) {
+    std::ostringstream md;
+    md << "# Crash Report: " << f.title << "\n\n";
+    md << "- **Application**: " << f.app_name << " `" << f.app_version << "`\n";
+    md << "- **Platform**: `" << f.platform << "`\n";
+    md << "- **Bundle ID**: `" << f.bundle_id << "`\n";
+    md << "- **Reason**: " << f.reason << "\n";
+    if (f.omitted > 0u) {
+        md << "- **Privacy filter**: " << f.omitted << " unsafe attachment(s) omitted automatically\n";
+    }
+    if (!f.stack.empty()) {
+        md << "\n## Stack Summary\n\n```\n" << f.stack << "\n```\n";
+    }
+    md << "\n## Steps to Reproduce\n\n1. Attach `" << f.bundle_id << ".share.zip` to this issue.\n";
+    return md.str();
+}
+
+[[nodiscard]] Str BuildCrashMetaToml(const SanitizedReportFields& f) {
+    std::ostringstream meta;
+    meta << "bundle_id = \"" << f.bundle_id << "\"\n";
+    meta << "app_name = \"" << f.app_name << "\"\n";
+    meta << "app_version = \"" << f.app_version << "\"\n";
+    meta << "platform = \"" << f.platform << "\"\n";
+    meta << "omitted_attachments = " << f.omitted << "\n";
+    return meta.str();
+}
+
+[[nodiscard]] SanitizedReportFields SanitizeReportInput(StrView bundle_id, const CrashReportInput& input) {
+    const auto sanitize = [&](StrView text) {
+        return SanitizeCrashText(text, input.private_roots, input.sensitive_tokens);
+    };
+    SanitizedReportFields out{};
+    out.bundle_id = Str(bundle_id);
+    out.title = sanitize(input.summary_title.empty() ? "Crash report" : input.summary_title);
+    out.reason = sanitize(input.reason);
+    out.log = sanitize(input.raw_log);
+    out.stack = sanitize(input.stack_summary);
+    out.app_name = sanitize(input.app_name);
+    out.app_version = sanitize(input.app_version);
+    out.platform = sanitize(input.platform);
+    // Filter attachments strictly before writing anything (never emit omitted filenames).
+    for (const CrashAttachment& att : input.extra_attachments) {
+        if (!IsSafeCrashAttachment(att.filename)) {
+            ++out.omitted;
+            continue;
+        }
+        out.safe_attachments.push_back(CrashAttachment{att.filename, sanitize(att.text_content)});
+    }
+    return out;
+}
+
 } // namespace
 
 Expected<usize, Str> PruneCrashBundles(StrView crash_dir, usize max_keep) {
@@ -161,58 +225,19 @@ Expected<CrashBundleResult, Str> CreateCrashBundle(StrView crash_dir, const Cras
     if (!IsValidBundleId(bundle_id)) {
         return std::unexpected(Str("invalid bundle_id: must match [A-Za-z0-9._-] without path traversal"));
     }
-    const auto sanitize = [&](StrView text) {
-        return SanitizeCrashText(text, input.private_roots, input.sensitive_tokens);
-    };
-
-    const Str clean_title = sanitize(input.summary_title.empty() ? "Crash report" : input.summary_title);
-    const Str clean_reason = sanitize(input.reason);
-    const Str clean_log = sanitize(input.raw_log);
-    const Str clean_stack = sanitize(input.stack_summary);
-
-    // Filter attachments strictly before writing anything (never emit omitted filenames).
-    std::vector<CrashAttachment> safe_attachments;
-    usize omitted = 0u;
-    for (const CrashAttachment& att : input.extra_attachments) {
-        if (!IsSafeCrashAttachment(att.filename)) {
-            ++omitted;
-            continue;
-        }
-        safe_attachments.push_back(CrashAttachment{att.filename, sanitize(att.text_content)});
-    }
-
-    std::ostringstream md;
-    md << "# Crash Report: " << clean_title << "\n\n";
-    md << "- **Application**: " << sanitize(input.app_name) << " `" << sanitize(input.app_version) << "`\n";
-    md << "- **Platform**: `" << sanitize(input.platform) << "`\n";
-    md << "- **Bundle ID**: `" << bundle_id << "`\n";
-    md << "- **Reason**: " << clean_reason << "\n";
-    if (omitted > 0u) {
-        md << "- **Privacy filter**: " << omitted << " unsafe attachment(s) omitted automatically\n";
-    }
-    if (!clean_stack.empty()) {
-        md << "\n## Stack Summary\n\n```\n" << clean_stack << "\n```\n";
-    }
-    md << "\n## Steps to Reproduce\n\n1. Attach `" << bundle_id << ".share.zip` to this issue.\n";
-    const Str issue_md = md.str();
-
-    std::ostringstream meta;
-    meta << "bundle_id = \"" << bundle_id << "\"\n";
-    meta << "app_name = \"" << sanitize(input.app_name) << "\"\n";
-    meta << "app_version = \"" << sanitize(input.app_version) << "\"\n";
-    meta << "platform = \"" << sanitize(input.platform) << "\"\n";
-    meta << "omitted_attachments = " << omitted << "\n";
-    const Str meta_toml = meta.str();
+    const SanitizedReportFields fields = SanitizeReportInput(bundle_id, input);
+    const Str issue_md = BuildIssueMarkdown(fields);
+    const Str meta_toml = BuildCrashMetaToml(fields);
 
     const fs::path zip_path = dir / (bundle_id + ".share.zip");
     const fs::path md_path = dir / (bundle_id + ".ISSUE.md");
 
     std::vector<ZipEntrySpec> zip_entries;
-    zip_entries.reserve(kFixedZipEntryCount + safe_attachments.size());
+    zip_entries.reserve(kFixedZipEntryCount + fields.safe_attachments.size());
     zip_entries.push_back({"ISSUE.md", issue_md});
     zip_entries.push_back({"crash_meta.toml", meta_toml});
-    zip_entries.push_back({"sanitized.log", clean_log});
-    for (const CrashAttachment& att : safe_attachments) {
+    zip_entries.push_back({"sanitized.log", fields.log});
+    for (const CrashAttachment& att : fields.safe_attachments) {
         zip_entries.push_back({att.filename, att.text_content});
     }
 
@@ -235,8 +260,8 @@ Expected<CrashBundleResult, Str> CreateCrashBundle(StrView crash_dir, const Cras
     result.share_zip_path = zip_path.string();
     result.issue_md_path = md_path.string();
     result.issue_markdown = issue_md;
-    result.github_issue_url = BuildGithubIssueUrl(repo, clean_title, issue_md, input.labels);
-    result.omitted_attachments = omitted;
+    result.github_issue_url = BuildGithubIssueUrl(repo, fields.title, issue_md, input.labels);
+    result.omitted_attachments = fields.omitted;
     result.pruned_bundles = *pruned;
     return result;
 }

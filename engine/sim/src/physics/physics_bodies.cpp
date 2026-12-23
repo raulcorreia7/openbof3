@@ -52,7 +52,7 @@ namespace {
 
 } // namespace
 
-void step_fallback_bodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodies, f32 dt) noexcept {
+void StepFallbackBodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodies, f32 dt) noexcept {
     for (auto& [id, body] : bodies) {
         if (body.desc.kind == BodyKind::Dynamic) {
             body.velocity.y += kDefaultGravityY * dt;

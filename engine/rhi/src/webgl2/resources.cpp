@@ -71,7 +71,7 @@ bool Device::UploadBuffer(BufferHandle h, ByteSpan data) {
     }
     ++m_impl->upload_stats.buffer_uploads;
     m_impl->upload_stats.bytes_uploaded += data.size();
-    m_impl->record_upload_submit();
+    m_impl->RecordUploadSubmit();
     return true;
 }
 
@@ -151,7 +151,7 @@ bool Device::UploadPixels(TextureHandle h, TextureFormat format, ByteSpan bytes)
     }
     ++m_impl->upload_stats.texture_uploads;
     m_impl->upload_stats.bytes_uploaded += expected;
-    m_impl->record_upload_submit();
+    m_impl->RecordUploadSubmit();
     return true;
 }
 

@@ -1,8 +1,35 @@
 #include <engine/base/sha256.hpp>
 #include <engine/client/mod_store_state.hpp>
 
+#include <array>
+
 namespace client {
 namespace {
+
+constexpr usize kPackLifecycleCount = 6u;
+
+[[nodiscard]] constexpr u32 PackStatusBit(PackLifecycleStatus status) noexcept {
+    return 1u << static_cast<u32>(status);
+}
+
+constexpr std::array<u32, kPackLifecycleCount> kPackTransitionMasks{
+    // Available
+    PackStatusBit(PackLifecycleStatus::Downloading),
+    // Downloading
+    PackStatusBit(PackLifecycleStatus::Verifying) | PackStatusBit(PackLifecycleStatus::Available) |
+        PackStatusBit(PackLifecycleStatus::UpdateAvailable) | PackStatusBit(PackLifecycleStatus::Installed),
+    // Verifying
+    PackStatusBit(PackLifecycleStatus::Installed) | PackStatusBit(PackLifecycleStatus::Available) |
+        PackStatusBit(PackLifecycleStatus::UpdateAvailable),
+    // Installed
+    PackStatusBit(PackLifecycleStatus::UpdateAvailable) | PackStatusBit(PackLifecycleStatus::Downloading) |
+        PackStatusBit(PackLifecycleStatus::Removing),
+    // UpdateAvailable
+    PackStatusBit(PackLifecycleStatus::Downloading) | PackStatusBit(PackLifecycleStatus::Removing),
+    // Removing
+    PackStatusBit(PackLifecycleStatus::Available) | PackStatusBit(PackLifecycleStatus::Installed) |
+        PackStatusBit(PackLifecycleStatus::UpdateAvailable),
+};
 
 [[nodiscard]] Str NormalizeHexLower(StrView hex) {
     Str out;
@@ -70,25 +97,10 @@ bool CatalogSyncMachine::Reset() {
 }
 
 bool ModStoreState::CanPackTransition(PackLifecycleStatus from, PackLifecycleStatus to) noexcept {
-    switch (from) {
-    case PackLifecycleStatus::Available:
-        return to == PackLifecycleStatus::Downloading;
-    case PackLifecycleStatus::UpdateAvailable:
-        return to == PackLifecycleStatus::Downloading || to == PackLifecycleStatus::Removing;
-    case PackLifecycleStatus::Downloading:
-        return to == PackLifecycleStatus::Verifying || to == PackLifecycleStatus::Available ||
-               to == PackLifecycleStatus::UpdateAvailable || to == PackLifecycleStatus::Installed;
-    case PackLifecycleStatus::Verifying:
-        return to == PackLifecycleStatus::Installed || to == PackLifecycleStatus::Available ||
-               to == PackLifecycleStatus::UpdateAvailable;
-    case PackLifecycleStatus::Installed:
-        return to == PackLifecycleStatus::UpdateAvailable || to == PackLifecycleStatus::Downloading ||
-               to == PackLifecycleStatus::Removing;
-    case PackLifecycleStatus::Removing:
-        return to == PackLifecycleStatus::Available || to == PackLifecycleStatus::Installed ||
-               to == PackLifecycleStatus::UpdateAvailable;
-    }
-    return false;
+    const auto from_idx = static_cast<usize>(from);
+    const auto to_idx = static_cast<usize>(to);
+    if (from_idx >= kPackTransitionMasks.size() || to_idx >= kPackTransitionMasks.size()) return false;
+    return (kPackTransitionMasks[from_idx] & PackStatusBit(to)) != 0u;
 }
 
 void ModStoreState::BumpRecord(PackStateRecord& rec) noexcept {

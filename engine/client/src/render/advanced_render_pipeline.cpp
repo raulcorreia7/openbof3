@@ -2,17 +2,60 @@
 
 #include <algorithm>
 #include <array>
+#include <span>
 
 namespace client {
 
 namespace {
 
 constexpr u32 kLightCullGroupSize = 64u;
+constexpr u32 kLightGridWidth = 16u;
+constexpr u32 kLightGridHeight = 9u;
+constexpr u32 kGiFieldSize = 64u;
+constexpr u32 kHd2dTargetWidth = 1280u;
+constexpr u32 kHd2dTargetHeight = 720u;
 constexpr u32 kRtxGiDispatchX = 16u;
 constexpr u32 kRtxGiDispatchY = 9u;
 constexpr u32 kRadianceGiDispatchXY = 8u;
 constexpr u32 kFullscreenTriangleVertices = 3u;
 constexpr Vec4 kForwardPlusClearColor{0.02f, 0.02f, 0.04f, 1.0f};
+
+[[nodiscard]] Expected<usize, Str> AppendModPostPasses(FrameGraph& fg, rhi::Device& device,
+                                                       FGResourceHandle input_target,
+                                                       std::span<const ModPostPassDesc* const> enabled_mods,
+                                                       rhi::ShaderCache& shader_cache) {
+    FGResourceHandle prev_target = input_target;
+    usize injected = 0u;
+    for (usize i = 0u; i < enabled_mods.size(); ++i) {
+        const ModPostPassDesc* mp = enabled_mods[i];
+        const rhi::ShaderCompileRequest req{mp->id, mp->source_path, mp->source_code, "ps_main",
+                                            rhi::ShaderTarget::NullIR};
+        const auto compiled = shader_cache.CompileOrLoad(req);
+        if (!compiled.has_value()) {
+            return std::unexpected(compiled.error());
+        }
+        const rhi::PipelineHandle mod_pso =
+            device.CreatePipeline(rhi::PipelineDesc{mp->id, compiled->content_hash, mp->source_path});
+        const FGResourceHandle out_target = fg.CreateTexture(
+            rhi::TextureDesc{kHd2dTargetWidth, kHd2dTargetHeight, 1u, rhi::TextureFormat::RGBA8Unorm, mp->source_path});
+        const bool is_final = (i + 1u == enabled_mods.size());
+        fg.AddPass(FGPassDesc{
+            "ModPostPass:" + mp->source_path,
+            {{prev_target, FGAccess::Read}, {out_target, FGAccess::Write}},
+            is_final,
+            [&fg, out_target, mod_pso](rhi::Device& dev, rhi::CommandListHandle cmd) {
+                const std::array<rhi::TextureHandle, 1> targets{fg.PhysicalTexture(out_target)};
+                dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"ModPostPass", targets, {}, false, Vec4{0.0f}});
+                dev.CmdBindPipeline(cmd, mod_pso);
+                dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u);
+                dev.CmdEndPass(cmd);
+            },
+        });
+        prev_target = out_target;
+        ++injected;
+    }
+    return injected;
+}
 
 } // namespace
 
@@ -46,12 +89,12 @@ std::vector<const ModPostPassDesc*> ModPostPassRegistry::OrderedEnabledPasses() 
 
 Expected<usize, Str> BuildAdvancedHd2dPipeline(FrameGraph& fg, rhi::Device& device, const AdvancedHd2dScene& scene,
                                                const ModPostPassRegistry& mod_passes, rhi::ShaderCache& shader_cache) {
-    const FGResourceHandle light_grid =
-        fg.CreateTexture(rhi::TextureDesc{16u, 9u, 1u, rhi::TextureFormat::RGBA16Float, "clustered_light_grid"});
-    const FGResourceHandle gi_field =
-        fg.CreateTexture(rhi::TextureDesc{64u, 64u, 1u, rhi::TextureFormat::RGBA16Float, "gi_irradiance_field"});
-    const FGResourceHandle hdr_target =
-        fg.CreateTexture(rhi::TextureDesc{1280u, 720u, 1u, rhi::TextureFormat::RGBA16Float, "hd2d_hdr"});
+    const FGResourceHandle light_grid = fg.CreateTexture(rhi::TextureDesc{
+        kLightGridWidth, kLightGridHeight, 1u, rhi::TextureFormat::RGBA16Float, "clustered_light_grid"});
+    const FGResourceHandle gi_field = fg.CreateTexture(
+        rhi::TextureDesc{kGiFieldSize, kGiFieldSize, 1u, rhi::TextureFormat::RGBA16Float, "gi_irradiance_field"});
+    const FGResourceHandle hdr_target = fg.CreateTexture(
+        rhi::TextureDesc{kHd2dTargetWidth, kHd2dTargetHeight, 1u, rhi::TextureFormat::RGBA16Float, "hd2d_hdr"});
 
     // Pass 1: Clustered Forward+ Light Culling Compute
     fg.AddPass(FGPassDesc{
@@ -95,38 +138,7 @@ Expected<usize, Str> BuildAdvancedHd2dPipeline(FrameGraph& fg, rhi::Device& devi
     });
 
     // Pass 4..N: Mod-Injectable Slang Post Passes in priority order
-    FGResourceHandle prev_target = hdr_target;
-    usize injected = 0u;
-    for (usize i = 0u; i < enabled_mods.size(); ++i) {
-        const ModPostPassDesc* mp = enabled_mods[i];
-        const rhi::ShaderCompileRequest req{mp->id, mp->source_path, mp->source_code, "ps_main",
-                                            rhi::ShaderTarget::NullIR};
-        const auto compiled = shader_cache.CompileOrLoad(req);
-        if (!compiled.has_value()) {
-            return std::unexpected(compiled.error());
-        }
-        const rhi::PipelineHandle mod_pso =
-            device.CreatePipeline(rhi::PipelineDesc{mp->id, compiled->content_hash, mp->source_path});
-        const FGResourceHandle out_target =
-            fg.CreateTexture(rhi::TextureDesc{1280u, 720u, 1u, rhi::TextureFormat::RGBA8Unorm, mp->source_path});
-        const bool is_final = (i + 1u == enabled_mods.size());
-        fg.AddPass(FGPassDesc{
-            "ModPostPass:" + mp->source_path,
-            {{prev_target, FGAccess::Read}, {out_target, FGAccess::Write}},
-            is_final,
-            [&fg, out_target, mod_pso](rhi::Device& dev, rhi::CommandListHandle cmd) {
-                const std::array<rhi::TextureHandle, 1> targets{fg.PhysicalTexture(out_target)};
-                dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"ModPostPass", targets, {}, false, Vec4{0.0f}});
-                dev.CmdBindPipeline(cmd, mod_pso);
-                dev.CmdDraw(cmd, kFullscreenTriangleVertices, 1u);
-                dev.CmdEndPass(cmd);
-            },
-        });
-        prev_target = out_target;
-        ++injected;
-    }
-
-    return injected;
+    return AppendModPostPasses(fg, device, hdr_target, enabled_mods, shader_cache);
 }
 
 } // namespace client
