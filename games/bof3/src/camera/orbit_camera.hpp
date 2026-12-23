@@ -27,9 +27,20 @@ public:
     static constexpr i32 kDefaultYawDeg = 45;
     static constexpr i32 kYawStepDeg = 90;
     static constexpr i32 kFullCircleDeg = 360;
-    static constexpr f32 kDefaultFocalLength = 1.6f;
-    static constexpr f32 kDefaultNearPlane = 0.1f;
-    static constexpr f32 kDefaultFarPlane = 500.0f;
+    static constexpr f32 kTileWorldUnits = 128.0f;
+    static constexpr f32 kVirtualScreenHeightPx = 240.0f;
+    static constexpr f32 kRetailBaseZ = 4500.0f;
+    static constexpr f32 kRetailGeomScreen = 1000.0f;
+    static constexpr f32 kRetailNearZ = 64.0f;
+    static constexpr f32 kRetailFarZ = 32768.0f;
+    static constexpr f32 kRetailPitchRad = -math::kPi / 6.0f;
+    static constexpr f32 kRetailDistanceTiles = kRetailBaseZ / kTileWorldUnits;
+    static constexpr f32 kRetailFocalLength = (2.0f * kRetailGeomScreen) / kVirtualScreenHeightPx;
+    static constexpr f32 kRetailNearPlane = kRetailNearZ / kTileWorldUnits;
+    static constexpr f32 kRetailFarPlane = kRetailFarZ / kTileWorldUnits;
+    static constexpr f32 kDefaultFocalLength = kRetailFocalLength;
+    static constexpr f32 kDefaultNearPlane = kRetailNearPlane;
+    static constexpr f32 kDefaultFarPlane = kRetailFarPlane;
 
     OrbitCamera() noexcept;
 
@@ -54,8 +65,8 @@ public:
     [[nodiscard]] openbof::CameraView ToCameraView(bool allow_widescreen = true) const noexcept;
 
 private:
-    static constexpr f32 kDefaultPitchRad = -0.58f;
-    static constexpr f32 kDefaultDistance = 14.0f;
+    static constexpr f32 kDefaultPitchRad = kRetailPitchRad;
+    static constexpr f32 kDefaultDistance = kRetailDistanceTiles;
 
     CameraPreset m_preset = CameraPreset::Standard;
     i32 m_target_yaw_deg = kDefaultYawDeg;

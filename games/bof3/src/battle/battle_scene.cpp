@@ -4,6 +4,8 @@
 #include <bof3/systems/enemy_scaling.hpp>
 #include <bof3/systems/world_tier.hpp>
 
+#include "camera/orbit_camera.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -12,10 +14,10 @@ namespace {
 
 constexpr f32 kEnemyRankOffsetX = 3.6f;
 constexpr f32 kEnemyRankSpacingZ = 1.6f;
-constexpr f32 kDefaultBattleDistance = 10.5f;
-constexpr f32 kZoomBattleDistance = 7.2f;
-constexpr f32 kWideBattleDistance = 13.5f;
-constexpr f32 kDefaultBattlePitch = -0.38f;
+constexpr f32 kDefaultBattleDistance = 28.0f;
+constexpr f32 kZoomBattleDistance = 19.2f;
+constexpr f32 kWideBattleDistance = 36.0f;
+constexpr f32 kDefaultBattlePitch = OrbitCamera::kRetailPitchRad;
 constexpr f32 kAllySpriteHeight = 1.65f;
 constexpr f32 kAllySpriteWidth = 1.15f;
 constexpr f32 kEnemySpriteHeight = 1.85f;
@@ -514,9 +516,9 @@ BattleRenderFrame BattleScene::BuildRenderFrame(const entt::registry& reg) const
         .angles = {m_camera_pitch_rad, 0.0f, m_camera_yaw_rad},
         .rotation = {0.0f, 0.0f, 0.0f, 1.0f},
         .distance = m_camera_distance,
-        .focal_length = 1.65f,
-        .near_plane = 0.2f,
-        .far_plane = 128.0f,
+        .focal_length = OrbitCamera::kRetailFocalLength,
+        .near_plane = OrbitCamera::kRetailNearPlane,
+        .far_plane = OrbitCamera::kRetailFarPlane,
         .cut_epoch = m_camera_cut_epoch,
         .allow_widescreen = true,
     };

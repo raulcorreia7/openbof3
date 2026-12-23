@@ -381,7 +381,7 @@ TEST_CASE("OrbitCamera keeps exact integer 90-degree yaw stepping, easing, prese
     cam.SnapCut({5.0f, 0.5f, 6.0f});
     CHECK(cam.CutEpoch() == initial_epoch + 1u);
     CHECK(cam.CurrentYawDegrees() == doctest::Approx(270.0f));
-    CHECK(cam.Distance() == doctest::Approx(20.0f));
+    CHECK(cam.Distance() == doctest::Approx(48.0f));
 
     const openbof::CameraView exported = cam.ToCameraView(true);
     CHECK(exported.allow_widescreen);

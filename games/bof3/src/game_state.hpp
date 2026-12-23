@@ -77,6 +77,14 @@ struct Game::ScreenState {
     usize present_geometry_count = 0u;
     usize present_model_count = 0u;
     bool overlay_prev_open = false;
+    bool story_script_active = false;
+    u8 story_game_request = 0u;
+    u8 story_area_draw_flags = domain::scenario::kAreaDrawAll;
+    u8 story_prev_selection = domain::scenario::kSlotNone;
+    u8 story_entry_mode = domain::scenario::kSlotNone;
+    u8 story_request_type = domain::scenario::kSlotNone;
+    u16 story_game_flags = 0u;
+    i32 story_party_preset = 0;
 };
 
 } // namespace bof3

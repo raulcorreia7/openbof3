@@ -13,6 +13,12 @@ constexpr f32 kYawEaseRate = 12.0f;
 constexpr f32 kParamEaseRate = 10.0f;
 constexpr f32 kTargetEaseRate = 14.0f;
 constexpr f32 kAngleSnapEpsilonDeg = 0.05f;
+constexpr f32 kClosePitchRad = -0.44f;
+constexpr f32 kCloseDistanceTiles = 24.0f;
+constexpr f32 kWidePitchRad = -0.56f;
+constexpr f32 kWideDistanceTiles = 48.0f;
+constexpr f32 kOverheadPitchRad = -1.05f;
+constexpr f32 kOverheadDistanceTiles = 42.0f;
 
 struct PresetParams {
     f32 pitch_rad;
@@ -23,15 +29,15 @@ struct PresetParams {
 [[nodiscard]] constexpr PresetParams ParamsForPreset(CameraPreset preset) noexcept {
     switch (preset) {
     case CameraPreset::Standard:
-        return {-0.58f, 14.0f, 1.6f};
+        return {OrbitCamera::kRetailPitchRad, OrbitCamera::kRetailDistanceTiles, OrbitCamera::kRetailFocalLength};
     case CameraPreset::Close:
-        return {-0.46f, 9.5f, 1.85f};
+        return {kClosePitchRad, kCloseDistanceTiles, OrbitCamera::kRetailFocalLength};
     case CameraPreset::Wide:
-        return {-0.62f, 20.0f, 1.45f};
+        return {kWidePitchRad, kWideDistanceTiles, OrbitCamera::kRetailFocalLength};
     case CameraPreset::Overhead:
-        return {-1.05f, 18.0f, 1.55f};
+        return {kOverheadPitchRad, kOverheadDistanceTiles, OrbitCamera::kRetailFocalLength};
     }
-    return {-0.58f, 14.0f, 1.6f};
+    return {OrbitCamera::kRetailPitchRad, OrbitCamera::kRetailDistanceTiles, OrbitCamera::kRetailFocalLength};
 }
 
 [[nodiscard]] constexpr i32 NormalizeYawInt(i32 deg) noexcept {

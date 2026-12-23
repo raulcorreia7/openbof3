@@ -67,6 +67,9 @@ entt::entity CyclePartyLeader(sim::SimWorld& world, GameContext& ctx, i32 step =
 PersonalActionOutcome PerformPersonalAction(sim::SimWorld& world, GameContext& ctx, const FieldMap* area,
                                             u32 front_cell_code = 0u);
 
+// Returns the unit horizontal XZ vector for an 8-way facing octant (0 = NW, clockwise by 45 deg).
+[[nodiscard]] Vec2 OctantUnitVector(u8 direction) noexcept;
+
 // Computes 8-way facing octant (0..7) and left mirror flag from a horizontal XZ direction vector.
 [[nodiscard]] Facing FacingFromDirection(Vec2 dir_xz, Facing fallback) noexcept;
 

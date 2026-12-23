@@ -45,20 +45,6 @@ void MarkFlagBit(std::vector<u64>& flags, u32 bit) {
     flags[word] |= (u64{1} << (bit & 63u));
 }
 
-[[nodiscard]] Vec2 OctantForward(u8 direction) noexcept {
-    static constexpr std::array<Vec2, 8> kDirs{{
-        {-0.70710678f, -0.70710678f},
-        {0.0f, -1.0f},
-        {0.70710678f, -0.70710678f},
-        {1.0f, 0.0f},
-        {0.70710678f, 0.70710678f},
-        {0.0f, 1.0f},
-        {-0.70710678f, 0.70710678f},
-        {-1.0f, 0.0f},
-    }};
-    return kDirs[direction & 7u];
-}
-
 [[nodiscard]] bool CirclesOverlap(Vec2 a, f32 ra, Vec2 b, f32 rb) noexcept {
     const f32 dx = a.x - b.x;
     const f32 dz = a.y - b.y;
@@ -127,7 +113,7 @@ void MarkFlagBit(std::vector<u64>& flags, u32 bit) {
 }
 
 [[nodiscard]] entt::entity FindBestInteractable(const entt::registry& reg, Vec3 origin, u8 facing_direction) noexcept {
-    const Vec2 fwd = OctantForward(facing_direction);
+    const Vec2 fwd = OctantUnitVector(facing_direction);
     f32 best_dist_sq = kInteractRadius * kInteractRadius;
     entt::entity best = entt::null;
 
@@ -488,7 +474,7 @@ FieldStepResult StepField(sim::SimWorld& world, GameContext& ctx, OrbitCamera& c
 
     if ((pressed & openbof::kInputAction) != 0u && ctx.leader != entt::null) {
         const auto* facing = reg.try_get<Facing>(ctx.leader);
-        const Vec2 fwd = OctantForward(facing != nullptr ? facing->direction : PersonalActionRules::kFacingDown);
+        const Vec2 fwd = OctantUnitVector(facing != nullptr ? facing->direction : PersonalActionRules::kFacingDown);
         const u32 front_x = static_cast<u32>(std::max(0.0f, std::floor(leader_pos.x + fwd.x)));
         const u32 front_z = static_cast<u32>(std::max(0.0f, std::floor(leader_pos.z + fwd.y)));
         const usize fidx = usize{front_z} * area.width + front_x;

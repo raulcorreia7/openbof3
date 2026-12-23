@@ -26,6 +26,8 @@ constexpr u64 kSplitMixIncrement = 0x9E3779B97F4A7C15ULL;
 constexpr u64 kSplitMixMul1 = 0xBF58476D1CE4E5B9ULL;
 constexpr u64 kSplitMixMul2 = 0x94D049BB133111EBULL;
 constexpr u32 kKickRollMod = 16u;
+constexpr f32 kInvSqrt2 = 0.70710678f;
+constexpr u8 kFacingOctantMask = 7u;
 
 [[nodiscard]] u64 NextRngU64(u64& state) noexcept {
     state += kSplitMixIncrement;
@@ -58,21 +60,6 @@ void CopyFixedName(std::array<c8, CharacterIdentity::kNameCapacity>& dst, StrVie
         if (item == target) return true;
     }
     return false;
-}
-
-[[nodiscard]] Vec2 OctantUnitVector(u8 direction) noexcept {
-    // Octant 0 = North-West (-x, -z) stepping clockwise by 45 deg.
-    static constexpr std::array<Vec2, 8> kDirs{{
-        {-0.70710678f, -0.70710678f},
-        {0.0f, -1.0f},
-        {0.70710678f, -0.70710678f},
-        {1.0f, 0.0f},
-        {0.70710678f, 0.70710678f},
-        {0.0f, 1.0f},
-        {-0.70710678f, 0.70710678f},
-        {-1.0f, 0.0f},
-    }};
-    return kDirs[direction & 7u];
 }
 
 void PopulateMemberComponents(entt::registry& reg, entt::entity entity, const PartyMemberSpec& spec,
@@ -246,6 +233,21 @@ void ApplyFormActionEffects(PersonalActionOutcome& out, const entt::registry& re
 }
 
 } // namespace
+
+Vec2 OctantUnitVector(u8 direction) noexcept {
+    // Octant 0 = North-West (-x, -z) stepping clockwise by 45 deg.
+    static constexpr std::array<Vec2, 8> kDirs{{
+        {-kInvSqrt2, -kInvSqrt2},
+        {0.0f, -1.0f},
+        {kInvSqrt2, -kInvSqrt2},
+        {1.0f, 0.0f},
+        {kInvSqrt2, kInvSqrt2},
+        {0.0f, 1.0f},
+        {-kInvSqrt2, kInvSqrt2},
+        {-1.0f, 0.0f},
+    }};
+    return kDirs[direction & kFacingOctantMask];
+}
 
 Facing FacingFromDirection(Vec2 dir_xz, Facing fallback) noexcept {
     const f32 len_sq = dir_xz.x * dir_xz.x + dir_xz.y * dir_xz.y;

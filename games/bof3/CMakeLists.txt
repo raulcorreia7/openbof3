@@ -65,8 +65,6 @@ add_library(bof3_slice STATIC
 	src/camera/camera.cpp
 	src/camera/orbit_camera.cpp
 	src/party/party_field.cpp
-	src/area/area_renderer.cpp
-	src/area/area_model_renderer.cpp
 	src/area/area_presenter.cpp
 	src/story/scene_runner.cpp
 	src/story/act1_scenes.cpp
@@ -109,7 +107,10 @@ add_library(bof3_slice STATIC
 	src/ui/enhanced_overlay.cpp
 	src/scripting/formula_bridge.cpp
 	src/scripting/luau_runtime.cpp
-	src/game_world.cpp
+	src/world/area_cache.cpp
+	src/world/world_lifecycle.cpp
+	src/world/world_step.cpp
+	src/world/world_render.cpp
 	src/battle_damage_fx.cpp
 	src/systems/stats.cpp
 	src/systems/party.cpp
@@ -221,7 +222,7 @@ if(BUILD_TESTING)
 	target_sources(bof3_runtime_tests PRIVATE
 		tests/texture_pack_test.cpp
 		tests/area_collision_test.cpp
-		tests/area_clipping_test.cpp
+		tests/camera_parity_test.cpp
 		tests/enemy_scaling_test.cpp
 		tests/localization_test.cpp
 		tests/bmagic_rules_test.cpp

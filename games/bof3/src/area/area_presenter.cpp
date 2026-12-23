@@ -35,6 +35,7 @@ constexpr u64 kPlacementOpenTexOffset = 0x100000ULL;
 constexpr Vec3 kModelLightDir{0.35f, 0.85f, 0.40f};
 constexpr f32 kModelAmbient = 0.55f;
 constexpr f32 kModelDiffuse = 0.45f;
+constexpr f32 kFacingMirrorDotEpsilon = 0.05f;
 constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
 constexpr std::array<f32, 8> kFacingAnglesRad{{
     3.0f * kFacingOctantRad,
@@ -350,6 +351,7 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
 
     const u32 cols = std::max(1u, options.sprite_sheet_columns);
     const f32 col_w = 1.0f / static_cast<f32>(cols);
+    const Vec2 cam_right = camera.Basis().right;
     const auto& reg = world.Registry();
 
     for (const auto [e, tr, spr] : reg.view<const Transform3D, const BillboardSprite>().each()) {
@@ -377,6 +379,16 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
         }
         const Vec3 rel{tr.position.x - eye.x, world_y - eye.y, tr.position.z - eye.z};
         const f32 depth = rel.x * fwd.x + rel.y * fwd.y + rel.z * fwd.z;
+        bool mirror = spr.mirror;
+        if (reg.any_of<LeaderTag, FollowerTag, NpcTag>(e)) {
+            if (const auto* facing = reg.try_get<Facing>(e); facing != nullptr) {
+                const Vec2 oct_dir = OctantUnitVector(facing->direction);
+                const f32 dot_right = oct_dir.x * cam_right.x + oct_dir.y * cam_right.y;
+                if (std::abs(dot_right) > kFacingMirrorDotEpsilon) {
+                    mirror = dot_right > 0.0f;
+                }
+            }
+        }
         const openbof::SpriteDraw out{
             {tr.position.x, world_y, tr.position.z},
             {spr.size.x, spr.size.y},
@@ -389,7 +401,7 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
             spr.layer,
             spr.blend,
             true,
-            spr.mirror,
+            mirror,
             spr.depth_test,
             spr.depth_write,
             spr.flash,
