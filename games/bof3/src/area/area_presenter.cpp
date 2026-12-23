@@ -1,0 +1,473 @@
+#include "area/area_presenter.hpp"
+
+#include "field/field_simulation.hpp"
+
+#include <bof3/map_geometry.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <numeric>
+
+namespace bof3 {
+namespace {
+
+constexpr u32 kTilePixels = 16u;
+constexpr u8 kTileBlendSemiMask = 1u;
+constexpr u8 kTileBlendAbrShift = 1u;
+constexpr u8 kTileBlendAbrMask = 3u;
+constexpr u8 kFacingMask = 7u;
+constexpr u16 kGateAlwaysOnA = 0x4001u;
+constexpr u16 kGateAlwaysOnB = 0xFC01u;
+constexpr u16 kGateAlwaysOff = 0x4000u;
+constexpr u16 kGateLocalNegatedMin = 0x2000u;
+constexpr u16 kGateLocalNegatedMax = 0x4000u;
+constexpr f64 kDefaultAnimRateHz = 30.0;
+constexpr f64 kAnimStepEpsilon = 1e-6;
+constexpr u32 kOpaqueTerrainLayer = 1u;
+constexpr u32 kOpaqueModelLayer = 2u;
+constexpr u32 kSemiLayer = 3u;
+constexpr u64 kAtlasTexBaseId = 0x100000ULL;
+constexpr u64 kModelTexBaseId = 0x200000ULL;
+constexpr u64 kSpriteTexBaseId = 0x300000ULL;
+constexpr u64 kPlacementTexBaseId = 0x500000ULL;
+constexpr u64 kPlacementOpenTexOffset = 0x100000ULL;
+constexpr Vec3 kModelLightDir{0.35f, 0.85f, 0.40f};
+constexpr f32 kModelAmbient = 0.55f;
+constexpr f32 kModelDiffuse = 0.45f;
+constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
+constexpr std::array<f32, 8> kFacingAnglesRad{{
+    3.0f * kFacingOctantRad, 4.0f * kFacingOctantRad, 5.0f * kFacingOctantRad,
+    6.0f * kFacingOctantRad, 7.0f * kFacingOctantRad, 0.0f,
+    kFacingOctantRad,        2.0f * kFacingOctantRad,
+}};
+
+[[nodiscard]] bool FiniteColor(Vec4 c) noexcept {
+    return std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z) && std::isfinite(c.w);
+}
+
+[[nodiscard]] EngineColor SafeColor(Vec4 c) noexcept {
+    if (!FiniteColor(c)) return {0.06f, 0.07f, 0.12f, 1.0f};
+    return {std::clamp(c.x, 0.0f, 1.0f), std::clamp(c.y, 0.0f, 1.0f), std::clamp(c.z, 0.0f, 1.0f),
+            std::clamp(c.w, 0.0f, 1.0f)};
+}
+
+[[nodiscard]] u8 BlendFromAbr(bool semi, u8 abr) noexcept {
+    if (!semi) return ENGINE_BLEND_ALPHA;
+    switch (abr & kTileBlendAbrMask) {
+    case 1u:
+        return ENGINE_BLEND_ADDITIVE;
+    case 2u:
+        return ENGINE_BLEND_SUBTRACTIVE;
+    case 3u:
+        return ENGINE_BLEND_QUARTER_ADDITIVE;
+    default:
+        return ENGINE_BLEND_ALPHA;
+    }
+}
+
+[[nodiscard]] bool GateOpen(const FieldStory& story, u16 gate, u32 initial_chapter, u32 room) {
+    if (gate == kGateAlwaysOnA || gate == kGateAlwaysOnB) return true;
+    if (gate == kGateAlwaysOff) return false;
+    if (gate >= kGateLocalNegatedMin && gate < kGateLocalNegatedMax) {
+        const u32 bank = ((gate >> 8u) & 31u) + ((gate & 255u) >> 6u);
+        return !story.Test(FieldStory::LocalFlag(bank, gate & 63u), initial_chapter, room);
+    }
+    return story.Test(gate, initial_chapter, room);
+}
+
+[[nodiscard]] bool AnimGateOpen(const TileAnimation& anim, const FieldStory& story) noexcept {
+    switch (anim.gate_kind) {
+    case TileAnimGate::Always:
+        return true;
+    case TileAnimGate::Disabled:
+        return false;
+    case TileAnimGate::LocalFlag:
+        return story.Test(anim.gate_flag, anim.gate_bank, 0u) != anim.gate_negated;
+    }
+    return false;
+}
+
+[[nodiscard]] u32 ResolveAnimSlot(const TileAnimation& anim, f64 sim_seconds) noexcept {
+    if (anim.period == 0u || anim.frames.empty()) return anim.slot;
+    const f64 rate = anim.frame_rate_hz > 0.0f ? static_cast<f64>(anim.frame_rate_hz) : kDefaultAnimRateHz;
+    const u64 step = static_cast<u64>(std::floor(std::max(0.0, sim_seconds) * rate + kAnimStepEpsilon)) % anim.period;
+    for (const auto& [last_step, target_slot] : anim.frames) {
+        if (step <= last_step) return target_slot;
+    }
+    return anim.frames.back().second;
+}
+
+[[nodiscard]] Vec3 RotateY(Vec3 v, u8 direction) noexcept {
+    const f32 rad = kFacingAnglesRad[direction & kFacingMask];
+    const f32 c = std::cos(rad);
+    const f32 s = std::sin(rad);
+    return {v.x * c - v.z * s, v.y, v.x * s + v.z * c};
+}
+
+[[nodiscard]] ByteSpan ImageBytes(const sim::RenderImage& img) noexcept {
+    return img.view.empty() ? ByteSpan{img.rgba.data(), img.rgba.size()} : img.view;
+}
+
+[[nodiscard]] bool ValidImage(const sim::RenderImage& img) noexcept {
+    const ByteSpan span = ImageBytes(img);
+    return img.width > 0u && img.height > 0u && span.size() == usize{img.width} * usize{img.height} * 4u;
+}
+
+void AppendQuad(std::vector<EngineVertex>& verts, std::vector<u32>& indices,
+                const std::array<Vec3, kQuadCornerCount>& p, const std::array<Vec2, kQuadCornerCount>& uv,
+                EngineVec3 normal, EngineColor color) {
+    const u32 base = static_cast<u32>(verts.size());
+    // Perimeter order from TL, TR, BL, BR corner layout.
+    verts.push_back({{p[0].x, p[0].y, p[0].z}, {uv[0].x, uv[0].y}, color, normal});
+    verts.push_back({{p[1].x, p[1].y, p[1].z}, {uv[1].x, uv[1].y}, color, normal});
+    verts.push_back({{p[3].x, p[3].y, p[3].z}, {uv[3].x, uv[3].y}, color, normal});
+    verts.push_back({{p[2].x, p[2].y, p[2].z}, {uv[2].x, uv[2].y}, color, normal});
+    indices.push_back(base + 0u);
+    indices.push_back(base + 1u);
+    indices.push_back(base + 2u);
+    indices.push_back(base + 0u);
+    indices.push_back(base + 2u);
+    indices.push_back(base + 3u);
+}
+
+[[nodiscard]] u64 ModelTexId(u32 area_index, usize model_tex_index) noexcept {
+    return kModelTexBaseId + (u64{area_index} << 16u) + model_tex_index;
+}
+
+} // namespace
+
+void AreaPresenter::ClearCache() noexcept {
+    m_tex_cache.clear();
+}
+
+bool AreaPresenter::UploadRawCached(const EngineServices* services, u64 tex_id, u32 width, u32 height, ByteSpan bytes,
+                                    u64 revision, PresentStats& stats) {
+    if (!engine_supports_render(services) || services->render->upload_texture == nullptr) return false;
+    if (width == 0u || height == 0u || bytes.size() != usize{width} * usize{height} * 4u) return false;
+
+    const TextureStamp stamp{reinterpret_cast<uptr>(bytes.data()), bytes.size(), width, height, revision};
+    if (const auto it = m_tex_cache.find(tex_id); it != m_tex_cache.end()) {
+        const auto& prev = it->second;
+        if (prev.data_ptr == stamp.data_ptr && prev.byte_count == stamp.byte_count && prev.width == stamp.width &&
+            prev.height == stamp.height && prev.revision == stamp.revision) {
+            ++stats.cache_hits;
+            return true;
+        }
+    }
+    const EngineTexture tex{tex_id, width, height, reinterpret_cast<const u8*>(bytes.data()), bytes.size(), true};
+    if (!services->render->upload_texture(services->host, &tex)) return false;
+    m_tex_cache[tex_id] = stamp;
+    ++stats.textures_uploaded;
+    return true;
+}
+
+bool AreaPresenter::UploadImageCached(const EngineServices* services, u64 tex_id, const sim::RenderImage& img,
+                                      u64 revision, PresentStats& stats) {
+    if (!ValidImage(img)) return false;
+    return UploadRawCached(services, tex_id, img.width, img.height, ImageBytes(img), revision, stats);
+}
+
+void AreaPresenter::UploadTextures(const EngineServices* services, const GameContent* content, const FieldMap& area,
+                                   u32 area_index, u64 revision, PresentStats& stats) {
+    if (area.atlas_width > 0u && area.atlas_height > 0u) {
+        (void)UploadRawCached(services, kAtlasTexBaseId + area_index, area.atlas_width, area.atlas_height,
+                              ByteSpan{area.atlas.data(), area.atlas.size()}, revision, stats);
+    }
+    for (usize i = 0u; i < area.model_textures.size(); ++i) {
+        (void)UploadImageCached(services, ModelTexId(area_index, i), area.model_textures[i], revision, stats);
+    }
+    if (content != nullptr) {
+        for (usize i = 0u; i < content->sprites.size(); ++i) {
+            (void)UploadImageCached(services, kSpriteTexBaseId + i, content->sprites[i], revision, stats);
+        }
+    }
+    for (const auto& p : area.placements) {
+        const u64 closed_id = kPlacementTexBaseId + (u64{area_index} << 16u) + p.id;
+        (void)UploadImageCached(services, closed_id, p.image, revision, stats);
+        if (ValidImage(p.opened)) {
+            (void)UploadImageCached(services, closed_id + kPlacementOpenTexOffset, p.opened, revision, stats);
+        }
+    }
+}
+
+AreaPresenter::MeshBatch& AreaPresenter::AcquireBatch(u64 texture_id, u32 layer, u8 blend, bool depth_write) {
+    for (auto& batch : m_batches) {
+        if (batch.texture_id == texture_id && batch.layer == layer && batch.blend == blend &&
+            batch.depth_write == depth_write) {
+            return batch;
+        }
+    }
+    m_batches.push_back(MeshBatch{texture_id, layer, blend, depth_write, {}, {}});
+    return m_batches.back();
+}
+
+void AreaPresenter::BuildTerrainAndWalls(const FieldMap& area, const FieldStory& story, u64 atlas_tex_id,
+                                         f64 sim_seconds, PresentStats& stats) {
+    const u32 cols = area.atlas_width / kTilePixels;
+    const u32 rows = area.atlas_height / kTilePixels;
+    const u32 total_slots = cols * rows;
+    const usize cell_count = usize{area.width} * usize{area.height};
+    if (total_slots == 0u || cell_count == 0u || area.grid.size() < cell_count ||
+        area.corner_heights.size() < cell_count) {
+        return;
+    }
+
+    m_slot_remap.resize(total_slots);
+    std::ranges::iota(m_slot_remap, 0u);
+    for (const auto& anim : area.animations) {
+        if (anim.slot >= total_slots || !AnimGateOpen(anim, story)) continue;
+        const u32 resolved = ResolveAnimSlot(anim, sim_seconds);
+        if (resolved < total_slots) {
+            m_slot_remap[anim.slot] = resolved;
+            ++stats.active_animations;
+        }
+    }
+
+    m_patched_grid.assign(area.grid.begin(), area.grid.begin() + static_cast<isize>(cell_count));
+    m_patched_heights.assign(area.corner_heights.begin(),
+                             area.corner_heights.begin() + static_cast<isize>(cell_count));
+    const u32 room = story.room.value_or(0u);
+    for (const auto& patch : area.cell_patches) {
+        if (patch.x >= area.width || patch.y >= area.height) continue;
+        if (!GateOpen(story, patch.gate, area.initial_chapter, room)) continue;
+        const usize idx = usize{patch.y} * area.width + patch.x;
+        if (patch.grid != 0u) m_patched_grid[idx] = patch.grid;
+        if (patch.has_corners) m_patched_heights[idx] = patch.corners;
+    }
+
+    const f32 inv_cols = 1.0f / static_cast<f32>(cols);
+    const f32 inv_rows = 1.0f / static_cast<f32>(rows);
+    const f32 inset_u = area.atlas_width > 0u ? (0.25f / static_cast<f32>(area.atlas_width)) : 0.0f;
+    const f32 inset_v = area.atlas_height > 0u ? (0.25f / static_cast<f32>(area.atlas_height)) : 0.0f;
+    constexpr EngineColor kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr EngineVec3 kUp{0.0f, 1.0f, 0.0f};
+
+    const auto emit_quad = [&](const std::array<Vec3, kQuadCornerCount>& verts, u32 raw_slot, bool default_semi,
+                               u8 default_abr) {
+        if (raw_slot >= total_slots) return;
+        const u32 slot = m_slot_remap[raw_slot];
+        if (slot >= total_slots) return;
+        const u32 sx = slot % cols;
+        const u32 sy = slot / cols;
+        const f32 u0 = static_cast<f32>(sx) * inv_cols + inset_u;
+        const f32 v0 = static_cast<f32>(sy) * inv_rows + inset_v;
+        const f32 u1 = static_cast<f32>(sx + 1u) * inv_cols - inset_u;
+        const f32 v1 = static_cast<f32>(sy + 1u) * inv_rows - inset_v;
+        const std::array<Vec2, kQuadCornerCount> uvs{Vec2{u0, v0}, Vec2{u1, v0}, Vec2{u0, v1}, Vec2{u1, v1}};
+
+        bool semi = default_semi;
+        u8 abr = default_abr;
+        if (slot < area.tile_blend.size()) {
+            const u8 tb = area.tile_blend[slot];
+            semi = (tb & kTileBlendSemiMask) != 0u;
+            abr = static_cast<u8>((tb >> kTileBlendAbrShift) & kTileBlendAbrMask);
+        }
+        auto& batch = AcquireBatch(atlas_tex_id, semi ? kSemiLayer : kOpaqueTerrainLayer, BlendFromAbr(semi, abr),
+                                   !semi);
+        AppendQuad(batch.vertices, batch.indices, verts, uvs, kUp, kWhite);
+        ++stats.terrain_quads;
+    };
+
+    for (u32 z = 0u; z < area.height; ++z) {
+        for (u32 x = 0u; x < area.width; ++x) {
+            const usize idx = usize{z} * area.width + x;
+            const u32 raw_slot = m_patched_grid[idx];
+            if (raw_slot == 0u) continue;
+            const auto& h = m_patched_heights[idx];
+            const f32 fx = static_cast<f32>(x);
+            const f32 fz = static_cast<f32>(z);
+            const std::array<Vec3, kQuadCornerCount> verts{Vec3{fx, h[0], fz}, Vec3{fx + 1.0f, h[1], fz},
+                                                           Vec3{fx, h[2], fz + 1.0f}, Vec3{fx + 1.0f, h[3], fz + 1.0f}};
+            emit_quad(verts, raw_slot, false, 0u);
+        }
+    }
+    for (const auto& q : area.geometry) {
+        if (!GateOpen(story, q.gate, area.initial_chapter, room)) continue;
+        emit_quad(q.vertices, q.texture, q.semi_transparent, q.abr);
+    }
+}
+
+void AreaPresenter::BuildAreaModels(const FieldMap& area, const FieldStory& story, u32 area_index,
+                                    PresentStats& stats) {
+    if (area.models.empty() || area.model_textures.empty()) return;
+    for (const auto& p : area.placements) {
+        if (!p.model_index.has_value() || !p.Active(story, area)) continue;
+        if (*p.model_index >= area.models.size()) continue;
+        const auto& model = area.models[*p.model_index];
+        const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, p.position);
+        const Vec3 origin{p.position.x, y, p.position.y};
+        const u8 blend = BlendFromAbr(model.semi_transparent, model.abr);
+        const u32 layer = model.semi_transparent ? kSemiLayer : kOpaqueModelLayer;
+
+        for (const auto& q : model.quads) {
+            if (q.texture >= area.model_textures.size()) continue;
+            const auto& tex = area.model_textures[q.texture];
+            std::array<Vec3, kQuadCornerCount> world_v{};
+            std::array<Vec2, kQuadCornerCount> norm_uv = q.uv;
+            for (usize k = 0u; k < kQuadCornerCount; ++k) {
+                world_v[k] = origin + RotateY(q.vertices[k], p.direction);
+                if (tex.width > 0u && tex.height > 0u && (std::abs(norm_uv[k].x) > 1.0f || std::abs(norm_uv[k].y) > 1.0f)) {
+                    norm_uv[k] = {norm_uv[k].x / static_cast<f32>(tex.width),
+                                  norm_uv[k].y / static_cast<f32>(tex.height)};
+                }
+            }
+            const Vec3 rn = RotateY(q.normal, p.direction);
+            f32 shade = 1.0f;
+            if (model.lit) {
+                const f32 ndotl = std::max(0.0f, rn.x * kModelLightDir.x + rn.y * kModelLightDir.y +
+                                                     rn.z * kModelLightDir.z);
+                shade = kModelAmbient + kModelDiffuse * ndotl;
+            }
+            auto& batch = AcquireBatch(ModelTexId(area_index, q.texture), layer, blend, !model.semi_transparent);
+            AppendQuad(batch.vertices, batch.indices, world_v, norm_uv, {rn.x, rn.y, rn.z},
+                       {shade, shade, shade, 1.0f});
+            ++stats.model_quads;
+        }
+    }
+}
+
+void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& area, const OrbitCamera& camera,
+                                    const PresentOptions& options, PresentStats& stats) {
+    m_sorted_sprites.clear();
+    m_sprites.clear();
+
+    const Vec3 eye = camera.EyePosition();
+    const Vec3 target = camera.Target();
+    Vec3 fwd{target.x - eye.x, target.y - eye.y, target.z - eye.z};
+    const f32 fwd_len = std::sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z);
+    if (fwd_len > 0.0001f) {
+        fwd = {fwd.x / fwd_len, fwd.y / fwd_len, fwd.z / fwd_len};
+    } else {
+        fwd = {0.0f, 0.0f, -1.0f};
+    }
+
+    const u32 cols = std::max(1u, options.sprite_sheet_columns);
+    const f32 col_w = 1.0f / static_cast<f32>(cols);
+    const auto& reg = world.Registry();
+
+    for (const auto [e, tr, spr] : reg.view<const Transform3D, const BillboardSprite>().each()) {
+        if (!spr.visible) continue;
+        u64 tex_id = spr.texture_id;
+        if (const auto* chest = reg.try_get<ChestState>(e); chest != nullptr && chest->opened) {
+            if (const auto* ref = reg.try_get<FieldPlacementRef>(e); ref != nullptr && ref->opened_texture_id != 0u) {
+                tex_id = ref->opened_texture_id;
+            }
+        }
+        Vec2 uv_min = spr.uv_min;
+        Vec2 uv_max = spr.uv_max;
+        if (cols > 1u) {
+            if (const auto* anim = reg.try_get<SpriteAnimator>(e)) {
+                const u32 frame = anim->frame_index % cols;
+                uv_min.x = static_cast<f32>(frame) * col_w;
+                uv_max.x = static_cast<f32>(frame + 1u) * col_w;
+            }
+        }
+        f32 world_y = tr.position.y;
+        if (area.width > 0u && area.height > 0u && !area.corner_heights.empty()) {
+            const f32 ground = SampleTerrainHeight(area.width, area.height, area.corner_heights,
+                                                   {tr.position.x, tr.position.z});
+            if (world_y < ground) world_y = ground;
+        }
+        const Vec3 rel{tr.position.x - eye.x, world_y - eye.y, tr.position.z - eye.z};
+        const f32 depth = rel.x * fwd.x + rel.y * fwd.y + rel.z * fwd.z;
+        const EngineSprite out{
+            {tr.position.x, world_y, tr.position.z},
+            {spr.size.x, spr.size.y},
+            {spr.pivot.x, spr.pivot.y},
+            {uv_min.x, uv_min.y},
+            {uv_max.x, uv_max.y},
+            SafeColor(spr.tint),
+            tex_id,
+            0u,
+            spr.layer,
+            spr.blend,
+            true,
+            spr.mirror,
+            spr.depth_test,
+            spr.depth_write,
+            spr.flash,
+        };
+        m_sorted_sprites.push_back({depth, out});
+    }
+
+    // Back-to-front ordering along camera view axis for clean alpha billboard sorting.
+    std::ranges::stable_sort(m_sorted_sprites,
+                             [](const SortedSprite& a, const SortedSprite& b) { return a.depth > b.depth; });
+    m_sprites.reserve(m_sorted_sprites.size());
+    for (const auto& entry : m_sorted_sprites) {
+        m_sprites.push_back(entry.sprite);
+    }
+    stats.sprite_count = m_sprites.size();
+}
+
+void AreaPresenter::EmitEnvironment(const EngineServices* services, const FieldMap& area,
+                                    const PresentOptions& options) const {
+    if (!engine_supports_render(services) || services->render->set_environment == nullptr) return;
+    const f32 weather_intensity = options.interior ? 0.0f : std::clamp(options.weather_intensity, 0.0f, 1.0f);
+    const u8 weather_kind = options.interior ? 0u : options.weather_kind;
+    const EngineEnvironment env{
+        SafeColor(area.clear_color),
+        options.interior ? EngineColor{0.48f, 0.46f, 0.44f, 1.0f} : EngineColor{0.58f, 0.62f, 0.68f, 1.0f},
+        {0.35f, 0.85f, 0.40f},
+        options.interior ? EngineColor{0.75f, 0.70f, 0.60f, 1.0f} : EngineColor{1.0f, 0.96f, 0.88f, 1.0f},
+        weather_kind,
+        weather_intensity,
+        options.time_of_day,
+        ENGINE_TONEMAP_ORIGINAL,
+        options.interior,
+        static_cast<u8>(options.allow_widescreen ? 1u : 0u),
+        false,
+    };
+    (void)services->render->set_environment(services->host, &env);
+}
+
+PresentStats AreaPresenter::Present(const EngineServices* services, const sim::SimWorld& world,
+                                    const GameContent* content, const FieldMap& area, u32 area_index,
+                                    const OrbitCamera& camera, const FieldStory& story, const PresentOptions& options) {
+    PresentStats stats{};
+    m_batches.clear();
+    m_meshes.clear();
+
+    if (!engine_supports_render(services)) return stats;
+    UploadTextures(services, content, area, area_index, options.content_revision, stats);
+    BuildTerrainAndWalls(area, story, kAtlasTexBaseId + area_index, options.sim_seconds, stats);
+    BuildAreaModels(area, story, area_index, stats);
+    BuildBillboards(world, area, camera, options, stats);
+
+    EmitEnvironment(services, area, options);
+    if (services->render->set_camera != nullptr) {
+        const EngineCamera cam = camera.ToEngineCamera(options.allow_widescreen);
+        (void)services->render->set_camera(services->host, &cam);
+    }
+
+    m_meshes.reserve(m_batches.size());
+    for (const auto& batch : m_batches) {
+        if (batch.vertices.empty() || batch.indices.empty()) continue;
+        m_meshes.push_back(EngineMesh{
+            batch.vertices.data(),
+            batch.vertices.size(),
+            batch.indices.data(),
+            batch.indices.size(),
+            batch.texture_id,
+            0u,
+            batch.layer,
+            batch.blend,
+            true,
+            batch.depth_write,
+            false,
+            false,
+        });
+    }
+    stats.mesh_count = m_meshes.size();
+
+    if (services->render->draw_meshes != nullptr) {
+        (void)services->render->draw_meshes(services->host, m_meshes.data(), m_meshes.size());
+    }
+    if (services->render->draw_sprites != nullptr) {
+        (void)services->render->draw_sprites(services->host, m_sprites.data(), m_sprites.size());
+    }
+    return stats;
+}
+
+} // namespace bof3
