@@ -13,18 +13,21 @@ RHIBackendKind Device::Backend() noexcept {
 }
 
 DeviceCapabilities Device::Capabilities() noexcept {
-    return DeviceCapabilities{detail::kNullMaxFragmentSamplers,
-                              detail::kNullMaxUniformSlots,
-                              detail::kNullMaxUniformSlots,
-                              detail::kNullMaxUniformBytes,
-                              true,
-                              true,
-                              true,
-                              true,
-                              false,
-                              false,
-                              false,
-                              false};
+    DeviceCapabilities caps{};
+    caps.max_fragment_samplers = detail::kNullMaxFragmentSamplers;
+    caps.max_vertex_uniform_slots = detail::kNullMaxUniformSlots;
+    caps.max_fragment_uniform_slots = detail::kNullMaxUniformSlots;
+    caps.max_uniform_slot_bytes = detail::kNullMaxUniformBytes;
+    caps.supports_instanced_draw = true;
+    caps.supports_negative_vertex_offset = true;
+    caps.supports_r8_textures = true;
+    caps.supports_hdr_float = true;
+    caps.supports_compute = false;
+    caps.supports_depth_mrt = false;
+    caps.supports_msaa_4x = false;
+    caps.is_constrained_backend = false;
+    caps.supports_async_compute = false;
+    return caps;
 }
 
 StrView Device::DriverName() const noexcept {

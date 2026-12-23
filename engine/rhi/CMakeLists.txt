@@ -57,6 +57,7 @@ elseif(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 		src/sdl_gpu/resources.cpp
 		src/sdl_gpu/transfers.cpp
 		src/sdl_gpu/pipelines.cpp
+		src/sdl_gpu/compute.cpp
 		src/sdl_gpu/swapchain.cpp
 		src/sdl_gpu/commands.cpp
 		src/sdl_gpu/draw_commands.cpp
@@ -73,6 +74,12 @@ elseif(ENGINE_RHI_BACKEND STREQUAL "webgl2")
 	)
 else()
 	message(FATAL_ERROR "engine_rhi: unsupported ENGINE_RHI_BACKEND='${ENGINE_RHI_BACKEND}'. Supported: null, sdl_gpu, webgl2.")
+endif()
+
+if(BUILD_TESTING)
+	add_executable(engine_rhi_nextgen_tests tests/rhi_nextgen_test.cpp)
+	target_link_libraries(engine_rhi_nextgen_tests PRIVATE engine::rhi engine::base engine::test_main engine::warnings)
+	add_test(NAME engine_rhi_${ENGINE_RHI_BACKEND}_nextgen COMMAND engine_rhi_nextgen_tests)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::slang AND ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")

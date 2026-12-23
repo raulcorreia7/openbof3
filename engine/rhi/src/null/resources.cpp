@@ -118,7 +118,8 @@ bool Device::DownloadTextureRgba8(TextureHandle h, std::vector<byte>& out_rgba) 
 }
 
 SamplerHandle Device::CreateSampler(const SamplerDesc& desc) {
-    const auto raw = m_impl->samplers.Create(detail::SamplerRecord{desc});
+    const SamplerDesc resolved = detail::ResolveSamplerDesc(desc, Capabilities().supports_anisotropy);
+    const auto raw = m_impl->samplers.Create(detail::SamplerRecord{resolved});
     return SamplerHandle{raw.index, raw.generation};
 }
 
@@ -128,6 +129,12 @@ void Device::DestroySampler(SamplerHandle h) {
 
 bool Device::Valid(SamplerHandle h) const noexcept {
     return m_impl->samplers.Alive(core::PoolArena<detail::SamplerRecord>::HandleType{h.index, h.generation});
+}
+
+Opt<SamplerDesc> Device::GetSamplerDesc(SamplerHandle h) const noexcept {
+    const auto* rec = m_impl->samplers.get(core::PoolArena<detail::SamplerRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr) return std::nullopt;
+    return rec->desc;
 }
 
 } // namespace rhi

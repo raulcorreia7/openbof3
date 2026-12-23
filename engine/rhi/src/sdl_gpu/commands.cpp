@@ -15,8 +15,11 @@ using detail::FnvMixU64;
 
 namespace {
 
+constexpr usize kMaxColorTargets = 8u;
+constexpr u64 kScissorHashTag = 0x5C15u;
+
 bool BuildColorTargets(core::PoolArena<TextureRecord>& textures, const RenderPassDesc& desc,
-                       std::array<SDL_GPUColorTargetInfo, 8>& out, u32& out_count) {
+                       std::array<SDL_GPUColorTargetInfo, kMaxColorTargets>& out, u32& out_count) {
     out_count = 0u;
     if (desc.color_targets.size() > out.size()) return false;
     for (const TextureHandle th : desc.color_targets) {
@@ -67,8 +70,9 @@ void InvalidatePassTargets(core::PoolArena<TextureRecord>& textures, const Rende
 
 } // namespace
 
-CommandListHandle Device::BeginCommandList() {
+CommandListHandle Device::BeginCommandList(QueueKind queue) {
     CommandListRecord rec{};
+    rec.queue = queue;
     rec.stats.frame_hash = core::kFnv1a64OffsetBasis;
     const auto raw = m_impl->cmd_lists.Create(std::move(rec));
     return CommandListHandle{raw.index, raw.generation};
@@ -82,6 +86,12 @@ void Device::CmdBarrier(CommandListHandle cmd, const Barrier& barrier) {
 void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
+    if (cl->in_compute_pass) CmdEndComputePass(cmd);
+    if (cl->async_work_pending) {
+        ++cl->stats.async_queue_syncs;
+        cl->async_work_pending = false;
+        FnvMixU64(cl->stats.frame_hash, kAsyncSyncHashTag ^ cl->stats.async_fence_value);
+    }
     if (cl->render_pass != nullptr) {
         SDL_EndGPURenderPass(cl->render_pass);
         cl->render_pass = nullptr;
@@ -99,7 +109,7 @@ void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
 
     if (m_impl->gpu == nullptr || desc.color_targets.empty()) return;
 
-    std::array<SDL_GPUColorTargetInfo, 8> color_infos{};
+    std::array<SDL_GPUColorTargetInfo, kMaxColorTargets> color_infos{};
     u32 color_count = 0u;
     if (!BuildColorTargets(m_impl->textures, desc, color_infos, color_count)) return;
     SDL_GPUDepthStencilTargetInfo depth_info{};
@@ -142,10 +152,11 @@ bool Device::CmdSetScissor(CommandListHandle cmd, const ScissorRect& scissor) {
         pso != nullptr && !pso->is_logical && cl->render_pass == nullptr) {
         return false;
     }
-    FnvMixU64(cl->stats.frame_hash, 0x5C15u);
+    FnvMixU64(cl->stats.frame_hash, kScissorHashTag);
+    FnvMixU64(cl->stats.frame_hash, (static_cast<u64>(static_cast<u32>(scissor.x)) << kHighWordShiftBits) |
+                                        static_cast<u64>(static_cast<u32>(scissor.y)));
     FnvMixU64(cl->stats.frame_hash,
-              (static_cast<u64>(static_cast<u32>(scissor.x)) << 32u) | static_cast<u64>(static_cast<u32>(scissor.y)));
-    FnvMixU64(cl->stats.frame_hash, (static_cast<u64>(scissor.width) << 32u) | static_cast<u64>(scissor.height));
+              (static_cast<u64>(scissor.width) << kHighWordShiftBits) | static_cast<u64>(scissor.height));
     if (cl->render_pass != nullptr) {
         const SDL_Rect rect{scissor.x, scissor.y, static_cast<int>(scissor.width), static_cast<int>(scissor.height)};
         SDL_SetGPUScissor(cl->render_pass, &rect);
@@ -169,6 +180,14 @@ FrameStats Device::Submit(CommandListHandle cmd) {
     const auto h = core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation};
     FrameStats out{};
     if (auto* cl = m_impl->cmd_lists.get(h)) {
+        if (cl->in_compute_pass) CmdEndComputePass(cmd);
+        if (cl->queue == QueueKind::AsyncCompute || cl->async_work_pending) {
+            if (cl->stats.async_fence_value == 0u) {
+                cl->stats.async_fence_value = ++m_impl->async_fence_value;
+            }
+            ++cl->stats.async_queue_syncs;
+            cl->async_work_pending = false;
+        }
         if (cl->render_pass != nullptr) {
             SDL_EndGPURenderPass(cl->render_pass);
             cl->render_pass = nullptr;
@@ -185,6 +204,10 @@ FrameStats Device::Submit(CommandListHandle cmd) {
     }
     (void)m_impl->cmd_lists.destroy(h);
     return out;
+}
+
+u64 Device::CompletedAsyncFence() const noexcept {
+    return m_impl->async_fence_value;
 }
 
 } // namespace rhi
