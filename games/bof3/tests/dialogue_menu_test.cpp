@@ -1,6 +1,8 @@
 #include <bof3/dialogue.hpp>
 #include <bof3/domain/ui/dialogue_menu_controller.hpp>
 
+#include "fixtures/dialogue_fixture.hpp"
+
 #include <doctest/doctest.h>
 #include <limits>
 #include <map>
@@ -14,88 +16,10 @@ namespace {
 
 using namespace bof3;
 
-struct TextEntry {
-    std::string locale;
-    std::string key;
-    std::string text;
-};
-
-struct Fixture {
-    std::map<std::string, bool, std::less<>> flags;
-    std::map<std::string, i64, std::less<>> variables;
-    std::vector<TextEntry> texts;
-    i64 chapter{};
-    u32 commits{};
-    bool reject{};
-
-    void AddText(std::string key, std::string text, std::string locale = "en") {
-        texts.push_back({std::move(locale), std::move(key), std::move(text)});
-    }
-};
-
-bool ReadFlag(void* user, std::string_view key, bool& out) noexcept {
-    const auto& fixture = *static_cast<Fixture*>(user);
-    const auto it = fixture.flags.find(key);
-    if (it == fixture.flags.end()) return false;
-    out = it->second;
-    return true;
-}
-
-bool ReadVariable(void* user, std::string_view key, i64& out) noexcept {
-    const auto& fixture = *static_cast<Fixture*>(user);
-    const auto it = fixture.variables.find(key);
-    if (it == fixture.variables.end()) return false;
-    out = it->second;
-    return true;
-}
-
-bool ReadChapter(void* user, i64& out) noexcept {
-    out = static_cast<Fixture*>(user)->chapter;
-    return true;
-}
-
-bool CommitBatch(void* user, std::span<const DialogueWrite> writes) noexcept {
-    auto& fixture = *static_cast<Fixture*>(user);
-    ++fixture.commits;
-    if (fixture.reject) return false;
-    for (const auto& write : writes) {
-        if (write.kind == DialogueValueKind::Chapter) continue;
-        if (write.key.empty()) return false;
-        if (write.kind != DialogueValueKind::Flag && write.kind != DialogueValueKind::Variable) return false;
-    }
-    for (const auto& write : writes) {
-        switch (write.kind) {
-        case DialogueValueKind::Flag:
-            fixture.flags[std::string(write.key)] = write.flag;
-            break;
-        case DialogueValueKind::Variable:
-            fixture.variables[std::string(write.key)] = write.value;
-            break;
-        case DialogueValueKind::Chapter:
-            fixture.chapter = write.value;
-            break;
-        }
-    }
-    return true;
-}
-
-std::string_view ResolveText(void* user, std::string_view key, std::string_view locale) noexcept {
-    for (const auto& entry : static_cast<Fixture*>(user)->texts) {
-        if (entry.locale == locale && entry.key == key) return entry.text;
-    }
-    return {};
-}
+using Fixture = bof3::test_fixtures::DialogueFixture;
 
 DialogueContext MakeContext(Fixture& fixture) {
-    DialogueContext context;
-    context.user = &fixture;
-    context.read_flag = ReadFlag;
-    context.read_variable = ReadVariable;
-    context.read_chapter = ReadChapter;
-    context.commit_batch = CommitBatch;
-    context.resolve_text = ResolveText;
-    context.locale = "en";
-    return context;
+    return fixture.MakeContext("en");
 }
 
 DialogueCondition FlagCondition(std::string key, bool value = true) {
@@ -245,7 +169,7 @@ TEST_CASE("DialogueMenu pages choice prompts before exposing only available sele
     REQUIRE(runner.Choose(result.choice_id));
     CHECK(runner.Status() == DialogueStatus::Ended);
     CHECK(fixture.flags["accepted"]);
-    CHECK(fixture.commits == 1u);
+    CHECK(fixture.commit_calls == 1u);
 }
 
 TEST_CASE("DialogueMenu navigates available choices by stable id and refreshes around it") {
