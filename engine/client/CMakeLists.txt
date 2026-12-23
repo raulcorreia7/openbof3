@@ -257,3 +257,5 @@ if(BUILD_TESTING)
 	target_link_libraries(engine_client_notification_center_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
 	add_test(NAME engine_client_notification_center COMMAND engine_client_notification_center_tests)
 endif()
+
+include(cmake/lighting_gi.cmake)
