@@ -48,23 +48,33 @@ constexpr bool ExtraMatches(TriggerExtraRule rule, const TriggerContext& ctx) no
     return false;
 }
 
+bool MatchesActorFilters(const FieldTrigger& trigger, const TriggerContext& ctx) noexcept {
+    if (trigger.required_room >= 0 && std::cmp_not_equal(ctx.room, trigger.required_room)) return false;
+    if (trigger.required_party_size >= 0 && std::cmp_not_equal(ctx.party_size, trigger.required_party_size))
+        return false;
+    if (trigger.required_script_var1 >= 0 &&
+        (ctx.script_var1 & kScriptVarByteMask) != static_cast<u32>(trigger.required_script_var1))
+        return false;
+    if (trigger.required_leader >= 0 && std::cmp_not_equal(ctx.leader_id, trigger.required_leader)) return false;
+    if (trigger.forbidden_leader >= 0 && std::cmp_equal(ctx.leader_id, trigger.forbidden_leader)) return false;
+    return true;
+}
+
+bool MatchesHeight(f32 max_z, f32 z) noexcept {
+    if (!std::isfinite(max_z)) return true;
+    if (!std::isfinite(z) || z < 0.0f || z >= kFieldCoordinateLimit) return false;
+    return static_cast<f64>(z) < static_cast<f64>(max_z) + kSubTileQuantum;
+}
+
 } // namespace
 
 bool FieldTrigger::Matches(Vec2 pos, const TriggerContext& ctx) const noexcept {
     if ((ctx.flags & required_flags) != required_flags) return false;
     if ((ctx.flags & forbidden_flags) != 0u) return false;
-    if (required_room >= 0 && std::cmp_not_equal(ctx.room, required_room)) return false;
-    if (required_party_size >= 0 && std::cmp_not_equal(ctx.party_size, required_party_size)) return false;
-    if (required_script_var1 >= 0 && (ctx.script_var1 & kScriptVarByteMask) != static_cast<u32>(required_script_var1))
-        return false;
-    if (required_leader >= 0 && std::cmp_not_equal(ctx.leader_id, required_leader)) return false;
-    if (forbidden_leader >= 0 && std::cmp_equal(ctx.leader_id, forbidden_leader)) return false;
+    if (!MatchesActorFilters(*this, ctx)) return false;
     if (facing_mask != triggers::kFacingAny && (facing_mask & triggers::FacingBit(ctx.facing)) == 0u) return false;
     if (!ExtraMatches(extra, ctx)) return false;
-    if (std::isfinite(max_z)) {
-        if (!std::isfinite(ctx.z) || ctx.z < 0.0f || ctx.z >= kFieldCoordinateLimit) return false;
-        if (static_cast<f64>(ctx.z) >= static_cast<f64>(max_z) + kSubTileQuantum) return false;
-    }
+    if (!MatchesHeight(max_z, ctx.z)) return false;
     return x.Matches(pos.x) && y.Matches(pos.y);
 }
 
@@ -155,6 +165,24 @@ Opt<TriggerEffect> EvaluateSpawnedPhase(const sim::SimWorld& world, TriggerPhase
     return best->effect;
 }
 
+Opt<TriggerHit> ProbeHitAt(const sim::SimWorld& world, Vec2 position, const TriggerContext& ctx) noexcept {
+    for (const auto phase : {TriggerPhase::Step, TriggerPhase::Arrive}) {
+        if (const auto effect = EvaluateSpawnedPhase(world, phase, position, ctx); effect && effect->Active())
+            return TriggerHit{*effect, position};
+    }
+    return {};
+}
+
+Vec2 AdvanceCrossingPoint(HalfCellCrossings& x, HalfCellCrossings& y, Vec2 from, Vec2 to) noexcept {
+    const bool horizontal = !y.Pending() || (x.Pending() && x.Time() <= y.Time());
+    auto& axis = horizontal ? x : y;
+    const f32 t = axis.Time();
+    const Vec2 point =
+        horizontal ? Vec2{x.coordinate, std::lerp(from.y, to.y, t)} : Vec2{std::lerp(from.x, to.x, t), y.coordinate};
+    axis.coordinate += axis.stride;
+    return point;
+}
+
 } // namespace
 
 Opt<TriggerHit> ProbeFieldTriggers(const sim::SimWorld& world, Vec2 from, Vec2 to, const TriggerContext& ctx) noexcept {
@@ -162,28 +190,14 @@ Opt<TriggerHit> ProbeFieldTriggers(const sim::SimWorld& world, Vec2 from, Vec2 t
 
     if (!std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(to.x) || !std::isfinite(to.y)) return {};
 
-    const auto hit_at = [&](Vec2 position) -> Opt<TriggerHit> {
-        for (const auto phase : {TriggerPhase::Step, TriggerPhase::Arrive}) {
-            if (const auto effect = EvaluateSpawnedPhase(world, phase, position, ctx); effect && effect->Active())
-                return TriggerHit{*effect, position};
-        }
-        return {};
-    };
-
     // Preserve insertion order on ties. X precedes Y, then the destination,
     // which is also the only sample for a stationary party.
     HalfCellCrossings x(from.x, to.x);
     HalfCellCrossings y(from.y, to.y);
     while (x.Pending() || y.Pending()) {
-        const bool horizontal = !y.Pending() || (x.Pending() && x.Time() <= y.Time());
-        auto& axis = horizontal ? x : y;
-        const f32 t = axis.Time();
-        const Vec2 point = horizontal ? Vec2{x.coordinate, std::lerp(from.y, to.y, t)}
-                                      : Vec2{std::lerp(from.x, to.x, t), y.coordinate};
-        if (const auto hit = hit_at(point)) return hit;
-        axis.coordinate += axis.stride;
+        if (const auto hit = ProbeHitAt(world, AdvanceCrossingPoint(x, y, from, to), ctx)) return hit;
     }
-    return hit_at(to);
+    return ProbeHitAt(world, to, ctx);
 }
 
 Opt<TriggerEffect> ProbeCellTriggers(const sim::SimWorld& world, u32 cell_x, u32 cell_y,
