@@ -30,6 +30,7 @@ struct Options {
     bool fluid = false;
     bool vanilla = false;
     bool dev_mode = false;
+    bool editor = false;
     bool log_level_explicit = false;
     bool standalone = false;
     bool game_explicit = false;

@@ -4,6 +4,7 @@
 #include "internal.hpp"
 
 #include <array>
+#include <cmath>
 #include <map>
 #include <simdjson.h>
 #include <string>
@@ -15,6 +16,9 @@ using openbof::detail::editor::MergeJsonObjectPatch;
 using openbof::detail::editor::WriteStringOut;
 
 namespace {
+
+constexpr f64 kRadToDeg = 57.29577951308232;
+constexpr f64 kDegToRad = 0.017453292519943295;
 
 struct DomainDefault {
     StrView name;
@@ -86,14 +90,177 @@ constexpr std::array<DomainDefault, 12> kDefaultDomains{{
     return OPENBOF_EDITOR_STATUS_OK;
 }
 
+void RecordPatchedKeys(openbof_editor_host& host, StrView domain, StrView patch_json) {
+    const simdjson::padded_string patch_pad{patch_json};
+    simdjson::dom::parser parser;
+    simdjson::dom::element el;
+    if (parser.parse(patch_pad).get(el) != simdjson::SUCCESS || !el.is_object()) return;
+    auto& keys = host.patched_domain_keys[std::string{domain}];
+    for (auto entry : el.get_object().value()) {
+        if (entry.value.is_null()) {
+            keys.erase(std::string{entry.key});
+        } else {
+            keys.insert(std::string{entry.key});
+        }
+    }
+}
+
+[[nodiscard]] bool IsKeyPatched(const openbof_editor_host& host, StrView domain, StrView key) noexcept {
+    const auto dit = host.patched_domain_keys.find(domain);
+    if (dit == host.patched_domain_keys.end()) return false;
+    return dit->second.contains(key);
+}
+
+void ApplyCameraPatch(sim::SceneCamera& cam, simdjson::dom::object obj) {
+    simdjson::dom::array arr;
+    if (obj["target"].get_array().get(arr) == simdjson::SUCCESS && arr.size() >= 2u) {
+        double v0 = 0.0;
+        double v1 = 0.0;
+        double v2 = 0.0;
+        if (arr.at(0u).get_double().get(v0) == simdjson::SUCCESS &&
+            arr.at(1u).get_double().get(v1) == simdjson::SUCCESS) {
+            if (arr.size() >= 3u && arr.at(2u).get_double().get(v2) == simdjson::SUCCESS) {
+                cam.target = {static_cast<f32>(v0), static_cast<f32>(v1), static_cast<f32>(v2)};
+            } else {
+                cam.target.x = static_cast<f32>(v0);
+                cam.target.z = static_cast<f32>(v1);
+            }
+            cam.active = true;
+        }
+    }
+    double yaw_deg = 0.0;
+    if (obj["yaw_deg"].get_double().get(yaw_deg) == simdjson::SUCCESS && std::isfinite(yaw_deg)) {
+        cam.angles.z = static_cast<f32>(yaw_deg * kDegToRad);
+        cam.active = true;
+    }
+    double dist = 0.0;
+    if (obj["distance"].get_double().get(dist) == simdjson::SUCCESS && std::isfinite(dist) && dist > 0.0) {
+        cam.distance = static_cast<f32>(dist);
+        cam.active = true;
+    }
+}
+
+void ApplyAtmospherePatch(sim::SceneEnvironment& env, simdjson::dom::object obj) {
+    double tod = 0.0;
+    if (obj["time_of_day"].get_double().get(tod) == simdjson::SUCCESS && std::isfinite(tod)) {
+        env.time_of_day = static_cast<f32>(tod);
+    }
+    simdjson::dom::array arr;
+    if (obj["ambient"].get_array().get(arr) == simdjson::SUCCESS && arr.size() >= 3u) {
+        double r = 1.0;
+        double g = 1.0;
+        double b = 1.0;
+        double a = 1.0;
+        if (arr.at(0u).get_double().get(r) == simdjson::SUCCESS &&
+            arr.at(1u).get_double().get(g) == simdjson::SUCCESS &&
+            arr.at(2u).get_double().get(b) == simdjson::SUCCESS) {
+            if (arr.size() >= 4u) {
+                double alpha = 1.0;
+                if (arr.at(3u).get_double().get(alpha) == simdjson::SUCCESS) a = alpha;
+            }
+            env.ambient_color = {static_cast<f32>(r), static_cast<f32>(g), static_cast<f32>(b), static_cast<f32>(a)};
+        }
+    }
+}
+
+void ApplyDomainPatchToBridge(openbof_editor_host& host, StrView domain, StrView patch_json) {
+    if (domain != "camera" && domain != "atmosphere") return;
+    const simdjson::padded_string patch_pad{patch_json};
+    simdjson::dom::parser parser;
+    simdjson::dom::element el;
+    if (parser.parse(patch_pad).get(el) != simdjson::SUCCESS || !el.is_object()) return;
+    if (domain == "camera") {
+        ApplyCameraPatch(host.bridge.frame.camera, el.get_object().value());
+    } else {
+        ApplyAtmospherePatch(host.bridge.frame.environment, el.get_object().value());
+    }
+}
+
+void MergeBridgePatch(openbof_editor_host& host, StrView domain, StrView patch_json) {
+    const auto it = host.state_domains.find(domain);
+    if (it == host.state_domains.end()) return;
+    Str merged;
+    if (MergeJsonObjectPatch(it->second, patch_json, merged) == OPENBOF_EDITOR_STATUS_OK) {
+        it->second = std::move(merged);
+    }
+}
+
 } // namespace
 
 namespace openbof::detail::editor {
 
 void InitDefaultStateDomains(openbof_editor_host& host) {
     host.state_domains.clear();
+    host.patched_domain_keys.clear();
     for (const auto& d : kDefaultDomains) {
         host.state_domains.insert_or_assign(std::string{d.name}, std::string{d.json});
+    }
+}
+
+void SyncLiveStateDomainsFromBridge(openbof_editor_host& host) {
+    const auto& frame = host.bridge.frame;
+    if (frame.camera.active) {
+        json::Writer w;
+        bool wrote = false;
+        w.BeginObject();
+        if (!IsKeyPatched(host, "camera", "target")) {
+            w.Key("target")
+                .BeginArray()
+                .value(static_cast<f64>(frame.camera.target.x))
+                .value(static_cast<f64>(frame.camera.target.y))
+                .value(static_cast<f64>(frame.camera.target.z))
+                .EndArray();
+            wrote = true;
+        }
+        if (!IsKeyPatched(host, "camera", "yaw_deg")) {
+            w.Key("yaw_deg").value(static_cast<f64>(frame.camera.angles.z) * kRadToDeg);
+            wrote = true;
+        }
+        if (!IsKeyPatched(host, "camera", "distance")) {
+            w.Key("distance").value(static_cast<f64>(frame.camera.distance));
+            wrote = true;
+        }
+        w.EndObject();
+        if (wrote) MergeBridgePatch(host, "camera", w.Take());
+    }
+
+    {
+        json::Writer w;
+        bool wrote = false;
+        w.BeginObject();
+        if (!IsKeyPatched(host, "atmosphere", "time_of_day")) {
+            w.Key("time_of_day").value(static_cast<f64>(frame.environment.time_of_day));
+            wrote = true;
+        }
+        if (!IsKeyPatched(host, "atmosphere", "ambient")) {
+            w.Key("ambient")
+                .BeginArray()
+                .value(static_cast<f64>(frame.environment.ambient_color.x))
+                .value(static_cast<f64>(frame.environment.ambient_color.y))
+                .value(static_cast<f64>(frame.environment.ambient_color.z))
+                .EndArray();
+            wrote = true;
+        }
+        w.EndObject();
+        if (wrote) MergeBridgePatch(host, "atmosphere", w.Take());
+    }
+
+    {
+        json::Writer hud;
+        hud.BeginObject()
+            .Key("location")
+            .value(StrView{frame.location})
+            .Key("active_mode")
+            .value(StrView{frame.active_mode})
+            .Key("banner")
+            .value(StrView{frame.status_banner})
+            .Key("counters")
+            .BeginObject();
+        for (const auto& [k, v] : frame.counters) {
+            hud.Key(StrView{k}).value(static_cast<u64>(v));
+        }
+        hud.EndObject().EndObject();
+        host.state_domains.insert_or_assign("hud", hud.Take());
     }
 }
 
@@ -144,6 +311,8 @@ openbof_editor_status_t openbof_editor_set_state_json(openbof_editor_host_t* hos
         const auto st = MergeJsonObjectPatch(it->second, patch, merged);
         if (st != OPENBOF_EDITOR_STATUS_OK) return st;
         it->second = std::move(merged);
+        RecordPatchedKeys(*host, name, patch);
+        ApplyDomainPatchToBridge(*host, name, patch);
         host->console.AppendLine(Str{"patched domain "} + Str{name}, LogLevel::Info, "state");
         return OPENBOF_EDITOR_STATUS_OK;
     });

@@ -3,7 +3,11 @@
 #include "client.hpp"
 
 #include <chrono>
+#include <cmath>
+#include <cstdlib>
 #include <iostream>
+#include <limits>
+#include <sstream>
 #include <stdexcept>
 
 namespace client {
@@ -71,6 +75,10 @@ void Client::PresentSingleFrame(const Command& cmd, bool last, bool snapshot, Cl
         const f64 ms = std::chrono::duration<f64, std::milli>(Clock::now() - frame_start).count();
         m_overlays.dev_overlay.RecordFrame(ms, 1u, m_sim.bridge.frame);
     }
+    if (m_overlays.editor_workspace.IsOpen()) {
+        const f64 ms = std::chrono::duration<f64, std::milli>(Clock::now() - frame_start).count();
+        m_overlays.editor_workspace.RecordFrame(ms, 1u, m_sim.bridge.frame);
+    }
     DrawOverlays();
     const cstr capture_path = last && !cmd.capture.empty() ? cmd.capture.c_str() : nullptr;
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_sim.bridge.width, m_sim.bridge.height, capture_path))
@@ -96,7 +104,23 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
         cmd.input = {};
     }
     if (!m_present.media.PresentOpening(bridge.frame, m_session.tick_seconds, bridge.width, bridge.height)) {
-        TickGame(cmd.input, m_session.tick_seconds, fast, extract);
+        const bool editor_open = m_overlays.editor_workspace.IsOpen();
+        const EditorPlayMode edit_mode = m_overlays.editor_workspace.PlayMode();
+        if (editor_open && (edit_mode == EditorPlayMode::Edit || edit_mode == EditorPlayMode::Paused)) {
+            if (present) {
+                PresentFrameWithOverlay(cmd, extract, snapshot && last, "editor frame presentation failed");
+                const f64 ms = std::chrono::duration<f64, std::milli>(Clock::now() - frame_start).count();
+                m_overlays.editor_workspace.RecordFrame(ms, 0u, bridge.frame);
+            }
+            return;
+        }
+        const f64 step_dt = editor_open
+                                ? (m_session.tick_seconds * static_cast<f64>(m_overlays.editor_workspace.TimeScale()))
+                                : m_session.tick_seconds;
+        if (editor_open && edit_mode == EditorPlayMode::Stepping) {
+            (void)m_overlays.editor_workspace.ConsumeStepTick();
+        }
+        TickGame(cmd.input, step_dt, fast, extract);
     }
     cmd.input.pressed_mask = 0;
     // Offscreen scripts exercise each draw. A delayed window presents the latest tick.
@@ -142,10 +166,231 @@ void Client::HandleDevCommand(Command& cmd) {
     PresentFrameWithOverlay(cmd, true, false, "dev command presentation failed");
 }
 
+namespace {
+
+[[nodiscard]] bool ParseEditorFloat(StrView text, f32& out) noexcept {
+    if (text.empty()) return false;
+    const Str owned{text};
+    char* end = nullptr;
+    const f32 val = std::strtof(owned.c_str(), &end);
+    if (end == owned.c_str() || *end != '\0' || !std::isfinite(val)) return false;
+    out = val;
+    return true;
+}
+
+[[nodiscard]] bool ParseEditorU32(StrView text, u32& out) noexcept {
+    if (text.empty()) return false;
+    u64 value = 0u;
+    for (const char ch : text) {
+        if (ch < '0' || ch > '9') return false;
+        value = value * 10u + static_cast<u64>(ch - '0');
+        if (value > std::numeric_limits<u32>::max()) return false;
+    }
+    out = static_cast<u32>(value);
+    return true;
+}
+
+Str ApplyEditorFreecamSubcmd(EditorWorkspace& ws, const sim::RenderFrameOutput& frame, std::istringstream& in) {
+    Str sub;
+    if (!(in >> sub)) return "usage: editor freecam <on|off|yaw|pitch|dist>";
+    if (sub == "on") {
+        ws.SetFreeCamEnabled(true, &frame);
+        return "freecam on";
+    }
+    if (sub == "off") {
+        ws.SetFreeCamEnabled(false);
+        return "freecam off";
+    }
+    Str val_str;
+    f32 val = 0.0f;
+    if (!(in >> val_str) || !ParseEditorFloat(val_str, val)) return "usage: editor freecam <yaw|pitch|dist> <val>";
+    ws.SetFreeCamEnabled(true, &frame);
+    if (sub == "yaw")
+        ws.FreeCam().yaw = val;
+    else if (sub == "pitch")
+        ws.FreeCam().pitch = val;
+    else if (sub == "dist")
+        ws.FreeCam().distance = val;
+    else
+        return "usage: editor freecam <on|off|yaw|pitch|dist>";
+    return "freecam " + sub + "=" + val_str;
+}
+
+Str ApplyEditorOptionSubcmd(EditorWorkspace& ws, const sim::RenderFrameOutput& frame, StrView verb,
+                            std::istringstream& in, const std::function<Str(StrView)>& exec_dev) {
+    if (verb == "tab") {
+        Str tab_name;
+        if (!(in >> tab_name)) return "usage: editor tab <console|project|profiler>";
+        const auto parsed = ParseEditorBottomTab(tab_name);
+        if (!parsed) return "usage: editor tab <console|project|profiler>";
+        ws.SetBottomTab(*parsed);
+        return "editor tab=" + Str{EditorBottomTabName(*parsed)};
+    }
+    if (verb == "select") {
+        Str idx_str;
+        u32 idx = 0u;
+        if (!(in >> idx_str) || !ParseEditorU32(idx_str, idx)) return "usage: editor select <idx>";
+        ws.SetSelectedEntity(idx);
+        return "editor select=" + std::to_string(idx);
+    }
+    if (verb == "gizmos") {
+        Str mode;
+        if (!(in >> mode) || (mode != "on" && mode != "off")) return "usage: editor gizmos <on|off>";
+        ws.SetAllGizmos(mode == "on");
+        return "editor gizmos=" + mode;
+    }
+    if (verb == "freecam") return ApplyEditorFreecamSubcmd(ws, frame, in);
+    if (verb == "timescale") {
+        Str val_str;
+        f32 val = 1.0f;
+        if (!(in >> val_str) || !ParseEditorFloat(val_str, val)) return "usage: editor timescale <val>";
+        ws.SetTimeScale(val);
+        return "editor timescale=" + val_str;
+    }
+    if (verb == "exec") {
+        Str rest;
+        std::getline(in >> std::ws, rest);
+        return exec_dev ? exec_dev(rest) : Str{"dev mode not active"};
+    }
+    return "unknown editor command: " + Str{verb};
+}
+
+Str DispatchEditorTextCommand(EditorWorkspace& ws, sim::SimWorld& world, sim::GameHost& host,
+                              const sim::RenderFrameOutput& frame, StrView command_line,
+                              const std::function<Str(StrView)>& exec_dev, bool& run_single_step) {
+    std::istringstream in{Str{command_line}};
+    Str verb;
+    if (!(in >> verb)) {
+        return "usage: editor <open|close|toggle|play|pause|stop|step|tab|select|gizmos|freecam|timescale|exec>";
+    }
+    if (verb == "open") {
+        ws.SetOpen(true);
+        return "editor open";
+    }
+    if (verb == "close") {
+        ws.SetOpen(false);
+        return "editor closed";
+    }
+    if (verb == "toggle") {
+        ws.Toggle();
+        return ws.IsOpen() ? "editor open" : "editor closed";
+    }
+    if (verb == "play") {
+        (void)ws.Play(world, &host);
+        return "editor play";
+    }
+    if (verb == "pause") {
+        (void)ws.Pause();
+        return "editor pause";
+    }
+    if (verb == "stop") {
+        (void)ws.Stop(world, &host);
+        return "editor stop";
+    }
+    if (verb == "step") {
+        (void)ws.Step(world, &host);
+        run_single_step = true;
+        return "editor step";
+    }
+    return ApplyEditorOptionSubcmd(ws, frame, verb, in, exec_dev);
+}
+
+} // namespace
+
+EditorSnapshot Client::BuildEditorSnapshot() {
+    EditorSnapshot snap{};
+    snap.world = &m_sim.world;
+    snap.host = &m_sim.host;
+    snap.assets = &m_core.assets;
+    snap.game_path = !m_sim.host.SourcePath().empty() ? StrView{m_sim.host.SourcePath()} : StrView{m_sim.options.game};
+    snap.game_generation = m_sim.host.ReloadGeneration();
+    snap.asset_dirs = m_sim.options.asset_dirs;
+    snap.mod_dirs = m_sim.options.mods;
+    snap.shader_dir = m_sim.options.shader_dir;
+    snap.last_shader_error = m_present.renderer.LastShaderError();
+    if (m_sim.options.dev_mode) {
+        snap.game_reloads = m_overlays.dev_overlay.GameReloads();
+        snap.mod_reloads = m_overlays.dev_overlay.ModReloads();
+        snap.asset_reloads = m_overlays.dev_overlay.AssetReloads();
+        snap.shader_reloads = m_overlays.dev_overlay.ShaderReloads();
+        constexpr usize kMaxCachedLogs = 8u;
+        const auto logs = m_overlays.dev_overlay.Console().SnapshotLogs(kMaxCachedLogs);
+        m_overlays.editor_log_cache.clear();
+        m_overlays.editor_log_cache.reserve(logs.size());
+        for (const auto& entry : logs) {
+            m_overlays.editor_log_cache.push_back("[" + entry.channel + "] " + entry.message);
+        }
+        snap.log_lines = m_overlays.editor_log_cache;
+        snap.console_input = m_overlays.dev_overlay.Console().InputLine();
+    }
+    snap.last_command_output = m_overlays.last_editor_output;
+    return snap;
+}
+
+EditorActions Client::BuildEditorActions() {
+    EditorActions actions{};
+    actions.reload_game = [this] {
+        if (m_sim.options.dev_mode) {
+            (void)m_overlays.dev_overlay.ReloadGame();
+        } else {
+            ReclaimOverlays();
+            (void)m_sim.host.ReloadDynamic(m_sim.options.game);
+        }
+    };
+    actions.reload_mods = [this] {
+        if (m_sim.options.dev_mode) {
+            m_overlays.dev_overlay.ReloadMods();
+        } else {
+            m_overlays.mod_overlay.Invalidate();
+        }
+    };
+    actions.reload_assets = [this] {
+        if (m_sim.options.dev_mode) {
+            (void)m_overlays.dev_overlay.ReloadAssets();
+        } else {
+            (void)m_core.assets.InvalidateAll();
+        }
+    };
+    actions.reload_shaders = [this] {
+        if (m_sim.options.dev_mode) {
+            (void)m_overlays.dev_overlay.ReloadShaders();
+        } else {
+            const cstr dir = m_sim.options.shader_dir.empty() ? nullptr : m_sim.options.shader_dir.c_str();
+            (void)m_present.renderer.ReloadShaders(dir);
+        }
+    };
+    actions.exec_command = [this](StrView line) {
+        return m_sim.options.dev_mode ? m_overlays.dev_overlay.ExecuteCommand(line) : Str{"dev mode not active"};
+    };
+    return actions;
+}
+
+void Client::HandleEditorCommand(Command& cmd) {
+    bool run_single_step = false;
+    const auto exec_dev = [this](StrView line) {
+        return m_sim.options.dev_mode ? m_overlays.dev_overlay.ExecuteCommand(line) : Str{"dev mode not active"};
+    };
+    const Str result = DispatchEditorTextCommand(m_overlays.editor_workspace, m_sim.world, m_sim.host,
+                                                 m_sim.bridge.frame, cmd.editor_command, exec_dev, run_single_step);
+    m_overlays.last_editor_output = result;
+    if (!result.empty()) std::cerr << "EDITOR " << result << '\n';
+    if (run_single_step) {
+        cmd = {};
+        cmd.frames = 1u;
+        RunCommandFrames(cmd, false, false);
+        return;
+    }
+    PresentFrameWithOverlay(cmd, true, false, "editor command presentation failed");
+}
+
 void Client::Step(Command cmd) {
     ReclaimOverlays();
     if (!cmd.dev_command.empty()) {
         HandleDevCommand(cmd);
+        return;
+    }
+    if (!cmd.editor_command.empty()) {
+        HandleEditorCommand(cmd);
         return;
     }
     if (m_sim.options.dev_mode) m_overlays.dev_overlay.ConsumeInput(cmd.input);
@@ -291,6 +536,7 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
 
 void Client::ReclaimOverlays() noexcept {
     m_overlays.dev_overlay.Reclaim(m_sim.bridge.frame);
+    m_overlays.editor_workspace.Reclaim(m_sim.bridge.frame);
     m_overlays.mod_overlay.Reclaim(m_sim.bridge.frame);
 }
 
@@ -303,6 +549,9 @@ void Client::DrawOverlays() {
         } else {
             m_overlays.mod_overlay.Draw(bridge.frame, *mod_options, bridge.width, bridge.height);
         }
+    }
+    if (m_overlays.editor_workspace.IsOpen()) {
+        m_overlays.editor_workspace.Draw(bridge.frame, BuildEditorSnapshot(), bridge.width, bridge.height);
     }
     if (m_sim.options.dev_mode) {
         m_overlays.dev_overlay.Draw(bridge.frame, bridge.width, bridge.height);

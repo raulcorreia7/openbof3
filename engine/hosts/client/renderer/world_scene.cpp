@@ -89,19 +89,61 @@ struct CameraBasis {
     return basis;
 }
 
-[[nodiscard]] bool ProjectWorldPoint(const CameraBasis& cam, Vec3 world_pos, Vec3& out_ndc) noexcept {
+constexpr usize kTriVertCount = 3u;
+constexpr usize kMaxNearClipVerts = 4u;
+
+struct ClipVertex {
+    Vec3 cam_pos{0.0f};
+    Vec2 uv{0.0f};
+    Vec4 color{1.0f};
+};
+
+[[nodiscard]] Vec3 WorldToCameraSpace(const CameraBasis& cam, Vec3 world_pos) noexcept {
     const Vec3 eye{cam.target.x - cam.forward.x * cam.distance, cam.target.y - cam.forward.y * cam.distance,
                    cam.target.z - cam.forward.z * cam.distance};
     const Vec3 d{world_pos.x - eye.x, world_pos.y - eye.y, world_pos.z - eye.z};
-    const f32 cx = d.x * cam.right.x + d.y * cam.right.y + d.z * cam.right.z;
-    const f32 cy = d.x * cam.up.x + d.y * cam.up.y + d.z * cam.up.z;
-    const f32 cz = d.x * cam.forward.x + d.y * cam.forward.y + d.z * cam.forward.z;
-    if (cz < cam.near_plane || cz > cam.far_plane) return false;
-    const f32 sx = 0.5f + 0.5f * (cx / cz) * cam.focal_x;
-    const f32 sy = 0.5f - 0.5f * (cy / cz) * cam.focal_y;
-    const f32 depth = std::clamp((cz - cam.near_plane) / (cam.far_plane - cam.near_plane), 0.0f, 1.0f);
+    return {d.x * cam.right.x + d.y * cam.right.y + d.z * cam.right.z, d.x * cam.up.x + d.y * cam.up.y + d.z * cam.up.z,
+            d.x * cam.forward.x + d.y * cam.forward.y + d.z * cam.forward.z};
+}
+
+[[nodiscard]] bool ProjectCameraSpacePoint(const CameraBasis& cam, Vec3 cam_pos, Vec3& out_ndc) noexcept {
+    if (cam_pos.z < cam.near_plane) return false;
+    const f32 sx = 0.5f + 0.5f * (cam_pos.x / cam_pos.z) * cam.focal_x;
+    const f32 sy = 0.5f - 0.5f * (cam_pos.y / cam_pos.z) * cam.focal_y;
+    const f32 depth = std::clamp((cam_pos.z - cam.near_plane) / (cam.far_plane - cam.near_plane), 0.0f, 1.0f);
     out_ndc = {sx, sy, depth};
     return true;
+}
+
+[[nodiscard]] bool ProjectWorldPoint(const CameraBasis& cam, Vec3 world_pos, Vec3& out_ndc) noexcept {
+    const Vec3 cam_pos = WorldToCameraSpace(cam, world_pos);
+    if (cam_pos.z > cam.far_plane) return false;
+    return ProjectCameraSpacePoint(cam, cam_pos, out_ndc);
+}
+
+[[nodiscard]] ClipVertex LerpClipVertex(const ClipVertex& a, const ClipVertex& b, f32 t) noexcept {
+    return {a.cam_pos + (b.cam_pos - a.cam_pos) * t, a.uv + (b.uv - a.uv) * t, a.color + (b.color - a.color) * t};
+}
+
+[[nodiscard]] usize ClipTriangleNearPlane(const std::array<ClipVertex, kTriVertCount>& tri, f32 near_z,
+                                          std::array<ClipVertex, kMaxNearClipVerts>& out) noexcept {
+    usize out_count = 0u;
+    for (usize i = 0u; i < kTriVertCount; ++i) {
+        const ClipVertex& prev = tri[(i + 2u) % kTriVertCount];
+        const ClipVertex& curr = tri[i];
+        const bool prev_in = prev.cam_pos.z >= near_z;
+        const bool curr_in = curr.cam_pos.z >= near_z;
+        if (curr_in != prev_in) {
+            const f32 dz = curr.cam_pos.z - prev.cam_pos.z;
+            const f32 t =
+                std::abs(dz) > kDepthRangeEpsilon ? std::clamp((near_z - prev.cam_pos.z) / dz, 0.0f, 1.0f) : 0.0f;
+            ClipVertex clipped = LerpClipVertex(prev, curr, t);
+            clipped.cam_pos.z = near_z;
+            if (out_count < out.size()) out[out_count++] = clipped;
+        }
+        if (curr_in && out_count < out.size()) out[out_count++] = curr;
+    }
+    return out_count;
 }
 
 [[nodiscard]] TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTextureSlot>& map, u64 id,
@@ -118,21 +160,47 @@ struct CameraBasis {
     return rgba;
 }
 
-void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVertex& b, const sim::SceneVertex& c,
-                  const CameraBasis& cam, Vec2 tex_size, TextureHandle tex, const sim::SceneMesh& mesh) {
+void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, const ClipVertex& vc,
+                      const CameraBasis& cam, Vec2 uv_scale, TextureHandle tex, const sim::SceneMesh& mesh) {
     Vec3 pa{};
     Vec3 pb{};
     Vec3 pc{};
-    if (!ProjectWorldPoint(cam, a.position, pa) || !ProjectWorldPoint(cam, b.position, pb) ||
-        !ProjectWorldPoint(cam, c.position, pc)) {
+    if (!ProjectCameraSpacePoint(cam, va.cam_pos, pa) || !ProjectCameraSpacePoint(cam, vb.cam_pos, pb) ||
+        !ProjectCameraSpacePoint(cam, vc.cam_pos, pc)) {
         return;
     }
     scene.begin(mesh.layer, tex, mesh.blend, mesh.depth_test, mesh.depth_write, mesh.flash);
-    const Vec2 uv_scale = tex ? tex_size : Vec2{1.0f, 1.0f};
-    scene.vertices.push_back({pa, a.uv * uv_scale, TintBlend(a.color, mesh.blend)});
-    scene.vertices.push_back({pb, b.uv * uv_scale, TintBlend(b.color, mesh.blend)});
-    scene.vertices.push_back({pc, c.uv * uv_scale, TintBlend(c.color, mesh.blend)});
+    scene.vertices.push_back({pa, va.uv * uv_scale, va.color});
+    scene.vertices.push_back({pb, vb.uv * uv_scale, vb.color});
+    scene.vertices.push_back({pc, vc.uv * uv_scale, vc.color});
     scene.batches.back().count += kTriangleVertexCount;
+}
+
+void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVertex& b, const sim::SceneVertex& c,
+                  const CameraBasis& cam, Vec2 tex_size, TextureHandle tex, const sim::SceneMesh& mesh) {
+    const std::array<ClipVertex, kTriVertCount> tri{{
+        {WorldToCameraSpace(cam, a.position), a.uv, TintBlend(a.color, mesh.blend)},
+        {WorldToCameraSpace(cam, b.position), b.uv, TintBlend(b.color, mesh.blend)},
+        {WorldToCameraSpace(cam, c.position), c.uv, TintBlend(c.color, mesh.blend)},
+    }};
+    const bool all_beyond_far =
+        tri[0].cam_pos.z > cam.far_plane && tri[1].cam_pos.z > cam.far_plane && tri[2].cam_pos.z > cam.far_plane;
+    const bool all_behind_near =
+        tri[0].cam_pos.z < cam.near_plane && tri[1].cam_pos.z < cam.near_plane && tri[2].cam_pos.z < cam.near_plane;
+    if (all_beyond_far || all_behind_near) return;
+
+    const Vec2 uv_scale = tex ? tex_size : Vec2{1.0f, 1.0f};
+    const bool all_in_front =
+        tri[0].cam_pos.z >= cam.near_plane && tri[1].cam_pos.z >= cam.near_plane && tri[2].cam_pos.z >= cam.near_plane;
+    if (all_in_front) {
+        EmitProjectedTri(scene, tri[0], tri[1], tri[2], cam, uv_scale, tex, mesh);
+        return;
+    }
+    std::array<ClipVertex, kMaxNearClipVerts> clipped{};
+    const usize count = ClipTriangleNearPlane(tri, cam.near_plane, clipped);
+    for (usize i = 1u; i + 1u < count; ++i) {
+        EmitProjectedTri(scene, clipped[0], clipped[i], clipped[i + 1u], cam, uv_scale, tex, mesh);
+    }
 }
 
 struct ProjectedSprite {

@@ -211,6 +211,7 @@ openbof_editor_status_t openbof_editor_load_scene(openbof_editor_host_t* host, c
         ApplyOptionalScenePatch(*host, root, "battle", "battle");
         ApplyOptionalScenePatch(*host, root, "encounters", "encounters");
         host->game_host.RenderExtract(0.0);
+        openbof::detail::editor::SyncLiveStateDomainsFromBridge(*host);
         host->console.AppendLine(Str{"loaded scene: "} + host->active_scene_json, LogLevel::Info, "scene");
         return OPENBOF_EDITOR_STATUS_OK;
     });

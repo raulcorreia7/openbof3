@@ -82,6 +82,9 @@ bool TryParseToggleFlag(StrView arg, Options& opts) {
         opts.log_level_explicit = true;
     } else if (arg == "--dev-mode") {
         opts.dev_mode = true;
+    } else if (arg == "--editor") {
+        opts.editor = true;
+        opts.dev_mode = true;
     } else {
         return TryParseModeFlag(arg, opts);
     }
@@ -256,6 +259,9 @@ void FinalizeOptions(Options& opts, StrView argv0) {
         ValidateStandaloneOptions(opts);
     } else {
         ValidateDiscOptions(opts);
+    }
+    if (opts.editor && opts.vanilla) {
+        throw std::invalid_argument("--editor is incompatible with --vanilla");
     }
     if (opts.dev_mode && opts.vanilla) {
         throw std::invalid_argument("--dev-mode is incompatible with --vanilla");

@@ -167,6 +167,7 @@ openbof_editor_status_t openbof_editor_create(const openbof_editor_config_t* con
                 return OPENBOF_EDITOR_STATUS_LOAD_FAILED;
             }
             host->game_host.RenderExtract(0.0);
+            openbof::detail::editor::SyncLiveStateDomainsFromBridge(*host);
         }
         *out_host = host.release();
         return OPENBOF_EDITOR_STATUS_OK;

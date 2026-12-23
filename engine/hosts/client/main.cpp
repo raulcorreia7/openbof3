@@ -47,6 +47,7 @@ int main(int argc, char** argv) try {
                 << "  --present-hz N        Target presentation refresh rate in fluid mode (30..1000)\n"
                 << "  --vanilla             Force strict vanilla/deterministic mode (all fluidity toggles off)\n"
                 << "  --dev-mode            Enable developer inspector (F11), console (`), and live hot-reload\n"
+                << "  --editor              Start with 4-dock in-engine Editor Workspace (F12, implies --dev-mode)\n"
                 << "  --shader-dir DIR      Load and watch GLSL shader overrides from DIR\n"
                 << "  --asset-dir DIR       Watch asset directory DIR and invalidate resident assets (repeatable)\n"
                 << "\nDiagnostics and replay\n"

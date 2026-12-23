@@ -56,6 +56,17 @@ enum InputKeyBits : u32 {
     InputKeyDevConsole = 1u << 31u,
 };
 
+inline constexpr u8 kMouseButtonLeft = 1u << 0u;
+inline constexpr u8 kMouseButtonRight = 1u << 1u;
+inline constexpr u8 kMouseButtonMiddle = 1u << 2u;
+
+struct MouseState {
+    Vec2 normalized_pos{0.5f, 0.5f};
+    u8 held_buttons = 0u;
+    u8 pressed_buttons = 0u;
+    i32 wheel_y = 0;
+};
+
 [[nodiscard]] bool SavePngRgba8(cstr path, u32 width, u32 height, MutByteSpan pixels);
 
 // Returns detected physical system RAM in MiB via SDL_GetSystemRAM() (0 when unavailable).
@@ -178,6 +189,8 @@ public:
     [[nodiscard]] std::vector<u32> DrainPressedScancodes();
     // Triggers controller rumble on all connected gamepads (frequencies in [0, 1]).
     void Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept;
+    [[nodiscard]] MouseState CurrentMouseState() const noexcept { return m_mouse_state; }
+    [[nodiscard]] bool ConsumeEditorTogglePressed() noexcept;
 
     [[nodiscard]] InputActionMap& ActionMap() noexcept { return m_action_map; }
     [[nodiscard]] const InputActionMap& ActionMap() const noexcept { return m_action_map; }
@@ -201,6 +214,8 @@ private:
     u32 m_mouse_mask = InputKeyNone;
     u32 m_last_pressed_scancode = 0u;
     Vec2 m_analog_move{0.0f, 0.0f};
+    MouseState m_mouse_state{};
+    bool m_editor_toggle_pressed = false;
     std::array<u8, kMaxScancodes> m_key_down{};
     Str m_text_input_buffer;
     std::vector<u32> m_pressed_scancodes;

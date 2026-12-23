@@ -159,6 +159,8 @@ void SDLWindowPlatform::PollEvents() {
                             m_mouse_mask,
                             m_last_pressed_scancode,
                             m_analog_move,
+                            m_mouse_state,
+                            m_editor_toggle_pressed,
                             m_key_down.data(),
                             m_key_down.size(),
                             m_text_input_enabled,
@@ -197,6 +199,12 @@ void SDLWindowPlatform::Rumble(f32 low_frequency, f32 high_frequency, u32 durati
     detail::RumbleGamepads(m_gamepads, low_frequency, high_frequency, duration_ms);
 }
 
+bool SDLWindowPlatform::ConsumeEditorTogglePressed() noexcept {
+    const bool pressed = m_editor_toggle_pressed;
+    m_editor_toggle_pressed = false;
+    return pressed;
+}
+
 void SDLWindowPlatform::Shutdown() {
     detail::CloseAllGamepads(m_gamepads);
 #if defined(ENGINE_HAS_SDL3)
@@ -218,6 +226,8 @@ void SDLWindowPlatform::Shutdown() {
     m_text_input_enabled = false;
     m_mouse_mask = m_pressed_mask = m_input_mask = m_last_pressed_scancode = InputKeyNone;
     m_analog_move = Vec2{0.0f, 0.0f};
+    m_mouse_state = MouseState{};
+    m_editor_toggle_pressed = false;
     m_key_down.fill(0u);
     m_text_input_buffer.clear();
     m_pressed_scancodes.clear();
