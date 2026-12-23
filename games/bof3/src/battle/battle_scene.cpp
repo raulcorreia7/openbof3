@@ -282,7 +282,7 @@ void BattleScene::QueueEnemyCommands(const entt::registry& reg) {
 }
 
 bool BattleScene::CommitCommand(entt::registry& reg, entt::entity actor, const CommandChoice& choice,
-                                sim::EventBus* bus) {
+                                sim::EventBus* bus, const sim::RulePipelineRegistry* rules) {
     if (!m_status.active || actor == entt::null || !reg.valid(actor)) return false;
     m_committed_allies.push_back(actor);
     m_committed_commands.push_back({actor, choice});
@@ -329,7 +329,7 @@ bool BattleScene::CommitCommand(entt::registry& reg, entt::entity actor, const C
                                     .ex_turn_enabled = true,
                                     .rng_mode = m_setup.options.rng_mode,
                                 },
-                                m_rng);
+                                m_rng, rules);
     m_status.round_number = m_scheduler.RoundNumber();
     m_status.phase = m_scheduler.Phase();
     return true;
@@ -348,10 +348,10 @@ bool BattleScene::AnyAlive(const entt::registry& reg, Span<const entt::entity> t
     return false;
 }
 
-void BattleScene::ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus) {
+void BattleScene::ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus, const sim::RulePipelineRegistry* rules) {
     const auto next = m_scheduler.PopNextTurn(bus);
     if (!next.has_value()) {
-        AdvanceRoundEnd(reg, bus);
+        AdvanceRoundEnd(reg, bus, rules);
         return;
     }
     const entt::entity actor = next->actor;
@@ -359,7 +359,7 @@ void BattleScene::ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus) {
     if (const auto* v = reg.try_get<systems::Vitals>(actor); v == nullptr || !v->Alive()) return;
 
     // Dragon AP drain upkeep runs at start of transformed ally's turn.
-    if (next->is_ally) (void)m_dragons.StepUpkeep(reg, actor, bus);
+    if (next->is_ally) (void)m_dragons.StepUpkeep(reg, actor, bus, rules);
 
     const auto it = std::ranges::find_if(m_committed_commands, [actor](const auto& p) { return p.first == actor; });
     CommandChoice choice = it != m_committed_commands.end() ? it->second : CommandChoice{.kind = ActionKind::Attack};
@@ -382,7 +382,7 @@ void BattleScene::ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus) {
 
     const ActionOutcome outcome =
         m_resolver.ResolveAction(reg, m_content, actor, choice, m_allies, m_enemies, m_formation, m_escape_attempts,
-                                 m_setup.scripted, m_setup.options, m_rng, bus, &m_damage_fx);
+                                 m_setup.scripted, m_setup.options, m_rng, bus, &m_damage_fx, rules);
     if (BattleActorSlot* s = FindActorSlot(actor)) s->attacking = true;
     if (choice.target != entt::null && outcome.hit) {
         if (BattleActorSlot* ts = FindActorSlot(choice.target)) ts->flash_timer = 0.25f;
@@ -407,26 +407,26 @@ void BattleScene::ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus) {
             m_boss_ai.UpdateBossPhase(m_enemies[i], m_enemy_defs[i].special_id, m_boss_phase_tier, ratio, bus);
         m_boss_phase_tier = phase.current_tier;
     }
-    EvaluateOutcome(reg, bus);
+    EvaluateOutcome(reg, bus, rules);
 }
 
-void BattleScene::AdvanceRoundEnd(entt::registry& reg, sim::EventBus* bus) {
+void BattleScene::AdvanceRoundEnd(entt::registry& reg, sim::EventBus* bus, const sim::RulePipelineRegistry* rules) {
     for (const BattleActorSlot& s : m_actor_slots) {
         if (const auto* st = reg.try_get<StatusAilments>(s.entity);
             st != nullptr && (st->mask & kBattleStatusPoisoned) != 0u) {
-            (void)CombatResolver::ApplyPoisonTick(reg, s.entity, bus, &m_damage_fx);
+            (void)CombatResolver::ApplyPoisonTick(reg, s.entity, bus, &m_damage_fx, rules);
         }
     }
     m_committed_allies.clear();
     m_committed_commands.clear();
-    EvaluateOutcome(reg, bus);
+    EvaluateOutcome(reg, bus, rules);
     if (!m_status.finished) {
         m_scheduler.SetPhase(RoundPhase::CommandCommit);
         m_status.phase = RoundPhase::CommandCommit;
     }
 }
 
-void BattleScene::EvaluateOutcome(entt::registry& reg, sim::EventBus* bus) {
+void BattleScene::EvaluateOutcome(entt::registry& reg, sim::EventBus* bus, const sim::RulePipelineRegistry* rules) {
     if (m_status.finished) return;
     if (!AnyAlive(reg, m_enemies)) {
         m_status.victory = true;
@@ -435,7 +435,7 @@ void BattleScene::EvaluateOutcome(entt::registry& reg, sim::EventBus* bus) {
         m_status.phase = RoundPhase::Finished;
         if (m_content != nullptr) {
             m_status.rewards = m_resolver.AwardVictory(reg, m_content->catalog, m_enemy_defs, m_allies, m_party_slugs,
-                                                       m_setup.options, m_rng, bus);
+                                                       m_setup.options, m_rng, bus, rules);
         }
         if (bus != nullptr) {
             bus->Emit<BattleEnded>(BattleEnded{
@@ -488,7 +488,7 @@ void BattleScene::UpdateVisualTimers(f32 dt_sec) noexcept {
     }
 }
 
-void BattleScene::Step(entt::registry& reg, f64 dt_sec, sim::EventBus* bus) {
+void BattleScene::Step(entt::registry& reg, f64 dt_sec, sim::EventBus* bus, const sim::RulePipelineRegistry* rules) {
     if (!m_status.active) return;
     UpdateVisualTimers(static_cast<f32>(std::max(0.0, dt_sec)));
 
@@ -497,9 +497,9 @@ void BattleScene::Step(entt::registry& reg, f64 dt_sec, sim::EventBus* bus) {
         m_scheduler.SetPhase(RoundPhase::ExecuteTurn);
     }
     if (m_scheduler.Phase() == RoundPhase::ExecuteTurn && !m_spell_playback.Active()) {
-        ExecuteNextTurn(reg, bus);
+        ExecuteNextTurn(reg, bus, rules);
     } else if (m_scheduler.Phase() == RoundPhase::RoundEnd) {
-        AdvanceRoundEnd(reg, bus);
+        AdvanceRoundEnd(reg, bus, rules);
     }
 }
 

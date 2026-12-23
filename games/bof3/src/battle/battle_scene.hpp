@@ -90,13 +90,14 @@ public:
 
     // Commits a command for `actor`, emits CommandCommitted, and triggers OrderTurns once all allies commit.
     bool CommitCommand(entt::registry& reg, entt::entity actor, const CommandChoice& choice,
-                       sim::EventBus* bus = nullptr);
+                       sim::EventBus* bus = nullptr, const sim::RulePipelineRegistry* rules = nullptr);
 
     // Switches active battle formation and recomputes 3D world positions & stat bonuses.
     void SetFormation(entt::registry& reg, FormationId formation);
 
     // Advances animations, active spell timeline, popups, and executes scheduled turns.
-    void Step(entt::registry& reg, f64 dt_sec, sim::EventBus* bus = nullptr);
+    void Step(entt::registry& reg, f64 dt_sec, sim::EventBus* bus = nullptr,
+              const sim::RulePipelineRegistry* rules = nullptr);
 
     // Produces the battle openbof::CameraView + depth-sorted world-space billboard SpriteDraws.
     [[nodiscard]] BattleRenderFrame BuildRenderFrame(const entt::registry& reg) const;
@@ -123,10 +124,10 @@ private:
     [[nodiscard]] f32 SampleTerrainHeight(f32 x, f32 z) const noexcept;
     void LayoutFormationPositions() noexcept;
     void SpawnEnemyEntities(entt::registry& reg, Span<const Enemy> enemies);
-    void ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus);
+    void ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus, const sim::RulePipelineRegistry* rules);
     void QueueEnemyCommands(const entt::registry& reg);
-    void EvaluateOutcome(entt::registry& reg, sim::EventBus* bus);
-    void AdvanceRoundEnd(entt::registry& reg, sim::EventBus* bus);
+    void EvaluateOutcome(entt::registry& reg, sim::EventBus* bus, const sim::RulePipelineRegistry* rules);
+    void AdvanceRoundEnd(entt::registry& reg, sim::EventBus* bus, const sim::RulePipelineRegistry* rules);
     void UpdateVisualTimers(f32 dt_sec) noexcept;
     void ApplySpellCameraCue(const SpellFrameCue& cue) noexcept;
     [[nodiscard]] bool AllAlliesCommitted(const entt::registry& reg) const noexcept;

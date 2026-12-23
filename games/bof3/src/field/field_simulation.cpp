@@ -2,6 +2,8 @@
 
 #include <bof3/map_geometry.hpp>
 
+#include "scripting/formula_bridge.hpp"
+
 #include <algorithm>
 #include <cmath>
 
@@ -259,8 +261,10 @@ void UpdateMusicAndEncounters(sim::SimWorld& world, GameContext& ctx, FieldState
 
     const u64 roll = NextRngU64(ctx.rng_state) % kEncounterRollMod;
     const f32 normalized = static_cast<f32>(roll) / static_cast<f32>(kEncounterRollMod);
-    const f32 chance =
+    const f32 base_chance =
         std::clamp(kEncounterBaseRollChance * static_cast<f32>(state.active_encounter_rate) * 0.25f, 0.05f, 1.0f);
+    const f32 chance = std::clamp(
+        static_cast<f32>(scripting::EvaluateFieldEncounterRate(&world.Rules(), base_chance, ctx.leader)), 0.0f, 1.0f);
     if (normalized <= chance) {
         const u32 slot =
             area.formations.empty() ? 0u : static_cast<u32>(NextRngU64(ctx.rng_state) % area.formations.size());
@@ -506,7 +510,9 @@ FieldStepResult StepField(sim::SimWorld& world, GameContext& ctx, OrbitCamera& c
 
             const f32 walk_spd = motion != nullptr ? motion->walk_speed : kDefaultWalkSpeed;
             const f32 run_spd = motion != nullptr ? motion->run_speed : kDefaultRunSpeed;
-            const f32 speed = dash ? run_spd : walk_spd;
+            const f32 base_speed = dash ? run_spd : walk_spd;
+            const f32 speed =
+                static_cast<f32>(scripting::EvaluateFieldMoveSpeed(&world.Rules(), base_speed, ctx.leader));
             const f32 step_len = speed * static_cast<f32>(dt);
             const Vec2 from_xz{tr->position.x, tr->position.z};
             const Vec2 next_xz{from_xz.x + move_dir.x * step_len, from_xz.y + move_dir.y * step_len};

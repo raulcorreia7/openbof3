@@ -477,7 +477,7 @@ void HandleFieldHotkeys(sim::SimWorld& world, GameContext& ctx, Game::ScreenStat
         return GameMode::Battle;
     }
     if (res.shop_opened && ctx.content != nullptr) {
-        scr.shop.Open(0u, *ctx.content, {}, &scr.menu_bus);
+        scr.shop.Open(0u, *ctx.content, {}, &scr.menu_bus, &world.Rules());
         s.return_mode = GameMode::Field;
         return GameMode::Shop;
     }
@@ -621,7 +621,7 @@ Opt<GameMode> StepDialogueMode(GameContext& ctx, Game::ScreenState& scr, f64 dt,
 Opt<GameMode> StepBattleMode(sim::SimWorld& world, Game::ScreenState& scr, f64 dt, u32 repeated, u32 pressed) {
     if (!scr.battle.Active()) return GameMode::Field;
     (void)scr.battle.HandleRingInput(world.Registry(), BuildRingInput(pressed, repeated), &world.EventsBus());
-    scr.battle.Step(world.Registry(), dt, &world.EventsBus());
+    scr.battle.Step(world.Registry(), dt, &world.EventsBus(), &world.Rules());
     if (!scr.battle.Status().finished) return {};
     const bool wiped = scr.battle.Status().party_wiped;
     scr.battle.Exit(world.Registry());
@@ -638,7 +638,8 @@ Opt<GameMode> StepMenuAndServiceModes(sim::SimWorld& world, GameContext& ctx, Ga
     }
     if (s.mode == GameMode::Shop) {
         if (ctx.content != nullptr) {
-            scr.shop.Tick(repeated, pressed, *ctx.content, ctx.inventory, &world.Registry(), ctx.leader);
+            scr.shop.Tick(repeated, pressed, *ctx.content, ctx.inventory, &world.Registry(), ctx.leader,
+                          &world.Rules());
         }
         return scr.shop.IsOpen() ? Opt<GameMode>{} : Opt<GameMode>{s.return_mode};
     }
@@ -682,13 +683,13 @@ Opt<GameMode> StepMinigameModes(sim::SimWorld& world, GameContext& ctx, Game::Sc
     const GameMode mode = ctx.session.mode;
     if (mode == GameMode::Fishing) {
         fishing::FishingInput fi{ctx.input.move_x, ctx.input.move_y, pressed, ctx.input.held_mask};
-        scr.fishing.Step(fi, static_cast<f32>(dt), &world.EventsBus(), &scr.audio_cues);
+        scr.fishing.Step(fi, static_cast<f32>(dt), &world.EventsBus(), &scr.audio_cues, &world.Rules());
         const bool exit =
             (pressed & openbof::kInputCancel) != 0u && scr.fishing.State() == fishing::FishingState::SpotSelect;
         return exit ? Opt<GameMode>{GameMode::Field} : Opt<GameMode>{};
     }
     if (mode == GameMode::FairyVillage) {
-        scr.fairy_village.StepTicks(1u, &world.EventsBus(), &scr.audio_cues);
+        scr.fairy_village.StepTicks(1u, &world.EventsBus(), &scr.audio_cues, &world.Rules());
         return (pressed & openbof::kInputCancel) != 0u ? Opt<GameMode>{GameMode::Field} : Opt<GameMode>{};
     }
     if (scr.scene_runner.Active()) {
