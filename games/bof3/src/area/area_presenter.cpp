@@ -1,8 +1,8 @@
 #include "area/area_presenter.hpp"
 
-#include "field/field_simulation.hpp"
-
 #include <bof3/map_geometry.hpp>
+
+#include "field/field_simulation.hpp"
 
 #include <algorithm>
 #include <array>
@@ -37,9 +37,14 @@ constexpr f32 kModelAmbient = 0.55f;
 constexpr f32 kModelDiffuse = 0.45f;
 constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
 constexpr std::array<f32, 8> kFacingAnglesRad{{
-    3.0f * kFacingOctantRad, 4.0f * kFacingOctantRad, 5.0f * kFacingOctantRad,
-    6.0f * kFacingOctantRad, 7.0f * kFacingOctantRad, 0.0f,
-    kFacingOctantRad,        2.0f * kFacingOctantRad,
+    3.0f * kFacingOctantRad,
+    4.0f * kFacingOctantRad,
+    5.0f * kFacingOctantRad,
+    6.0f * kFacingOctantRad,
+    7.0f * kFacingOctantRad,
+    0.0f,
+    kFacingOctantRad,
+    2.0f * kFacingOctantRad,
 }};
 
 [[nodiscard]] bool FiniteColor(Vec4 c) noexcept {
@@ -225,8 +230,7 @@ void AreaPresenter::BuildTerrainAndWalls(const FieldMap& area, const FieldStory&
     }
 
     m_patched_grid.assign(area.grid.begin(), area.grid.begin() + static_cast<isize>(cell_count));
-    m_patched_heights.assign(area.corner_heights.begin(),
-                             area.corner_heights.begin() + static_cast<isize>(cell_count));
+    m_patched_heights.assign(area.corner_heights.begin(), area.corner_heights.begin() + static_cast<isize>(cell_count));
     const u32 room = story.room.value_or(0u);
     for (const auto& patch : area.cell_patches) {
         if (patch.x >= area.width || patch.y >= area.height) continue;
@@ -263,8 +267,8 @@ void AreaPresenter::BuildTerrainAndWalls(const FieldMap& area, const FieldStory&
             semi = (tb & kTileBlendSemiMask) != 0u;
             abr = static_cast<u8>((tb >> kTileBlendAbrShift) & kTileBlendAbrMask);
         }
-        auto& batch = AcquireBatch(atlas_tex_id, semi ? kSemiLayer : kOpaqueTerrainLayer, BlendFromAbr(semi, abr),
-                                   !semi);
+        auto& batch =
+            AcquireBatch(atlas_tex_id, semi ? kSemiLayer : kOpaqueTerrainLayer, BlendFromAbr(semi, abr), !semi);
         AppendQuad(batch.vertices, batch.indices, verts, uvs, kUp, kWhite);
         ++stats.terrain_quads;
     };
@@ -307,7 +311,8 @@ void AreaPresenter::BuildAreaModels(const FieldMap& area, const FieldStory& stor
             std::array<Vec2, kQuadCornerCount> norm_uv = q.uv;
             for (usize k = 0u; k < kQuadCornerCount; ++k) {
                 world_v[k] = origin + RotateY(q.vertices[k], p.direction);
-                if (tex.width > 0u && tex.height > 0u && (std::abs(norm_uv[k].x) > 1.0f || std::abs(norm_uv[k].y) > 1.0f)) {
+                if (tex.width > 0u && tex.height > 0u &&
+                    (std::abs(norm_uv[k].x) > 1.0f || std::abs(norm_uv[k].y) > 1.0f)) {
                     norm_uv[k] = {norm_uv[k].x / static_cast<f32>(tex.width),
                                   norm_uv[k].y / static_cast<f32>(tex.height)};
                 }
@@ -315,8 +320,8 @@ void AreaPresenter::BuildAreaModels(const FieldMap& area, const FieldStory& stor
             const Vec3 rn = RotateY(q.normal, p.direction);
             f32 shade = 1.0f;
             if (model.lit) {
-                const f32 ndotl = std::max(0.0f, rn.x * kModelLightDir.x + rn.y * kModelLightDir.y +
-                                                     rn.z * kModelLightDir.z);
+                const f32 ndotl =
+                    std::max(0.0f, rn.x * kModelLightDir.x + rn.y * kModelLightDir.y + rn.z * kModelLightDir.z);
                 shade = kModelAmbient + kModelDiffuse * ndotl;
             }
             auto& batch = AcquireBatch(ModelTexId(area_index, q.texture), layer, blend, !model.semi_transparent);
@@ -365,8 +370,8 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
         }
         f32 world_y = tr.position.y;
         if (area.width > 0u && area.height > 0u && !area.corner_heights.empty()) {
-            const f32 ground = SampleTerrainHeight(area.width, area.height, area.corner_heights,
-                                                   {tr.position.x, tr.position.z});
+            const f32 ground =
+                SampleTerrainHeight(area.width, area.height, area.corner_heights, {tr.position.x, tr.position.z});
             if (world_y < ground) world_y = ground;
         }
         const Vec3 rel{tr.position.x - eye.x, world_y - eye.y, tr.position.z - eye.z};

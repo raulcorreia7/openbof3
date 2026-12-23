@@ -1,5 +1,5 @@
-#include <bof3/ui/ui_system.hpp>
 #include <bof3/ui/ui_screen_validator.hpp>
+#include <bof3/ui/ui_system.hpp>
 #include <engine/base/arena.hpp>
 
 #include <doctest/doctest.h>
@@ -171,10 +171,9 @@ TEST_CASE("bof3_ui_screens: live theme switching and RmlUi/NativeOverlay hot-swa
     };
 
     UISystem ui;
+    ui.RegisterScreen(UIScreenSource{.screen = UIScreen::BattleHud, .rml_markup = find_screen_text("battle_hud.rml")});
     ui.RegisterScreen(
-        UIScreenSource{.screen = UIScreen::BattleHud, .rml_markup = find_screen_text("battle_hud.rml")});
-    ui.RegisterScreen(UIScreenSource{.screen = UIScreen::SettingsAndMods,
-                                     .rml_markup = find_screen_text("settings_and_mods.rml")});
+        UIScreenSource{.screen = UIScreen::SettingsAndMods, .rml_markup = find_screen_text("settings_and_mods.rml")});
     REQUIRE(ui.SetActiveScreen(UIScreen::BattleHud));
 
     client::RmlUiBackend rml;

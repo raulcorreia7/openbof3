@@ -20,8 +20,7 @@ constexpr f32 kSlotFontPx = 10.0f;
 constexpr f32 kTitleTextPx = 12.0f;
 
 [[nodiscard]] GameOptions ExtractOptions(const SessionConfig& cfg) noexcept {
-    return {cfg.message_speed, cfg.window_style, cfg.window_clut,
-            cfg.mono_sound,    cfg.autorun,      cfg.controller_preset};
+    return {cfg.message_speed, cfg.window_style, cfg.window_clut, cfg.mono_sound, cfg.autorun, cfg.controller_preset};
 }
 
 void ApplyOptions(SessionConfig& cfg, const GameOptions& opt) noexcept {

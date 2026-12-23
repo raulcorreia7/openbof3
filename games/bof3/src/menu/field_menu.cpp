@@ -36,7 +36,15 @@ constexpr std::array<StrView, kTabCount> kTabLabels = {{
 }};
 
 constexpr std::array<cstr, ElementalAffinity::kElementCount> kElementNames = {{
-    "Fir", "Wat", "Wnd", "Ear", "Hol", "Dth", "Psn", "Slp", "Stn",
+    "Fir",
+    "Wat",
+    "Wnd",
+    "Ear",
+    "Hol",
+    "Dth",
+    "Psn",
+    "Slp",
+    "Stn",
 }};
 
 [[nodiscard]] const Item* FindItemForStack(const GameContent* content, core::StrID id) noexcept {
@@ -218,9 +226,9 @@ bool FieldMenu::EquipCatalogItem(entt::registry& reg, entt::entity member, syste
         systems::DetachModifiersBySource(reg, member, slot_id);
         const auto attach_stat = [&](systems::StatKind kind, i32 value) {
             if (value == 0) return;
-            (void)systems::AttachModifier(
-                reg, member,
-                {slot_id, member, kind, systems::ModifierOp::Flat, static_cast<f64>(value), 0, systems::kPermanentTurns});
+            (void)systems::AttachModifier(reg, member,
+                                          {slot_id, member, kind, systems::ModifierOp::Flat, static_cast<f64>(value), 0,
+                                           systems::kPermanentTurns});
         };
         attach_stat(systems::StatKind::Power, item.pwr);
         attach_stat(systems::StatKind::Defense, item.def);
@@ -358,7 +366,8 @@ void FieldMenu::TickSwitch(u32 repeated, u32 pressed, MenuBindings& bindings) {
     const usize reserve_count = bindings.roster->reserve_members.size();
     m_row = MoveCursor(m_row, reserve_count, repeated);
     if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && m_row < reserve_count && !bindings.roster->active_members.empty()) {
-        const entt::entity active = bindings.roster->active_members[m_member_index % bindings.roster->active_members.size()];
+        const entt::entity active =
+            bindings.roster->active_members[m_member_index % bindings.roster->active_members.size()];
         const entt::entity reserve = bindings.roster->reserve_members[m_row];
         if (systems::SwapPartyMemberAnywhere(*bindings.registry, *bindings.roster, active, reserve, mode)) {
             m_status = "Party swapped";
@@ -459,8 +468,8 @@ void FieldMenu::RenderItems(ChromeDrawBuffer& out, const ViewportCanvas& canvas,
         const Item* it = FindItemForStack(bindings.content, stack.item_id);
         const f32 y = kContentY + 8.0f + static_cast<f32>(i) * kRowStepPx;
         if (i == m_row) DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
-        const Str label = std::format("{}  x{}", it != nullptr ? it->name : std::format("Item {:X}", stack.item_id.hash),
-                                      stack.quantity);
+        const Str label = std::format(
+            "{}  x{}", it != nullptr ? it->name : std::format("Item {:X}", stack.item_id.hash), stack.quantity);
         DrawChromeText(out, canvas, 26.0f, y, kFontPx, label, i == m_row ? pal.accent : pal.text, 20u);
     }
     DrawChromeText(out, canvas, 180.0f, kContentY + 8.0f, kFontPx,
@@ -500,16 +509,16 @@ void FieldMenu::RenderEquip(ChromeDrawBuffer& out, const ViewportCanvas& canvas,
         if (drawn == m_row) {
             DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
             const auto d = PreviewEquipDelta(*bindings.registry, member, *it, it->slot, bindings.content);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 12.0f, kFontPx,
-                           std::format("PWR {:+}", d.power), pal.text, 20u);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 26.0f, kFontPx,
-                           std::format("DEF {:+}", d.defense), pal.text, 20u);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 40.0f, kFontPx,
-                           std::format("AGL {:+}", d.agility), pal.text, 20u);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 54.0f, kFontPx,
-                           std::format("INT {:+}", d.intelligence), pal.text, 20u);
-            DrawChromeText(out, canvas, 180.0f, kContentY + 72.0f, kFontPx,
-                           d.eligible ? "Eligible" : "Locked", pal.accent, 20u);
+            DrawChromeText(out, canvas, 180.0f, kContentY + 12.0f, kFontPx, std::format("PWR {:+}", d.power), pal.text,
+                           20u);
+            DrawChromeText(out, canvas, 180.0f, kContentY + 26.0f, kFontPx, std::format("DEF {:+}", d.defense),
+                           pal.text, 20u);
+            DrawChromeText(out, canvas, 180.0f, kContentY + 40.0f, kFontPx, std::format("AGL {:+}", d.agility),
+                           pal.text, 20u);
+            DrawChromeText(out, canvas, 180.0f, kContentY + 54.0f, kFontPx, std::format("INT {:+}", d.intelligence),
+                           pal.text, 20u);
+            DrawChromeText(out, canvas, 180.0f, kContentY + 72.0f, kFontPx, d.eligible ? "Eligible" : "Locked",
+                           pal.accent, 20u);
         }
         DrawChromeText(out, canvas, 26.0f, y, kFontPx, it->name, drawn == m_row ? pal.accent : pal.text, 20u);
         ++drawn;
@@ -533,10 +542,10 @@ void FieldMenu::RenderStatus(ChromeDrawBuffer& out, const ViewportCanvas& canvas
     if (vit != nullptr && res != nullptr) {
         DrawChromeText(out, canvas, 18.0f, kContentY + 24.0f, kFontPx,
                        std::format("HP {}/{}  AP {}/{}", vit->hp, res->max_hp, vit->ap, res->max_ap), pal.text, 20u);
-        DrawChromeText(out, canvas, 18.0f, kContentY + 38.0f, kFontPx,
-                       std::format("PWR {}  DEF {}  AGL {}  INT {}", res->power, res->defense, res->agility,
-                                   res->intelligence),
-                       pal.text, 20u);
+        DrawChromeText(
+            out, canvas, 18.0f, kContentY + 38.0f, kFontPx,
+            std::format("PWR {}  DEF {}  AGL {}  INT {}", res->power, res->defense, res->agility, res->intelligence),
+            pal.text, 20u);
     }
     if (prog != nullptr) {
         DrawChromeText(out, canvas, 18.0f, kContentY + 54.0f, kFontPx,
@@ -550,8 +559,8 @@ void FieldMenu::RenderStatus(ChromeDrawBuffer& out, const ViewportCanvas& canvas
         for (usize i = 0u; i < ElementalAffinity::kElementCount; ++i) {
             const f32 ex = 18.0f + static_cast<f32>(i % 3u) * 86.0f;
             const f32 ey = kContentY + 90.0f + static_cast<f32>(i / 3u) * 14.0f;
-            DrawChromeText(out, canvas, ex, ey, kFontPx,
-                           std::format("{} {}", kElementNames[i], aff->resistance[i]), pal.text, 20u);
+            DrawChromeText(out, canvas, ex, ey, kFontPx, std::format("{} {}", kElementNames[i], aff->resistance[i]),
+                           pal.text, 20u);
         }
     }
 }
@@ -563,8 +572,7 @@ void FieldMenu::RenderFormation(ChromeDrawBuffer& out, const ViewportCanvas& can
         const auto& spec = FormationPresetTable::kPresets[i];
         const f32 y = kContentY + 10.0f + static_cast<f32>(i) * 18.0f;
         if (i == m_formation_index) DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
-        DrawChromeText(out, canvas, 26.0f, y, kFontPx,
-                       std::format("{}  (Def {})", spec.name, spec.defense_weight),
+        DrawChromeText(out, canvas, 26.0f, y, kFontPx, std::format("{}  (Def {})", spec.name, spec.defense_weight),
                        i == m_formation_index ? pal.accent : pal.text, 20u);
     }
 }
@@ -577,7 +585,8 @@ void FieldMenu::RenderSwitch(ChromeDrawBuffer& out, const ViewportCanvas& canvas
     for (usize i = 0u; i < bindings.roster->reserve_members.size() && i < kMaxVisibleRows; ++i) {
         const f32 y = kContentY + 26.0f + static_cast<f32>(i) * kRowStepPx;
         if (i == m_row) DrawChromeCursor(out, canvas, 14.0f, y, kFontPx, pal.accent, 22u);
-        DrawChromeText(out, canvas, 26.0f, y, kFontPx, MemberName(*bindings.registry, bindings.roster->reserve_members[i]),
+        DrawChromeText(out, canvas, 26.0f, y, kFontPx,
+                       MemberName(*bindings.registry, bindings.roster->reserve_members[i]),
                        i == m_row ? pal.accent : pal.text, 20u);
     }
 }

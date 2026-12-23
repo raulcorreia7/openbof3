@@ -126,8 +126,7 @@ void DragnierChapter::ReportDragonLordVictory(DragnierState& state, LateAdultCon
     }
 }
 
-ChapterStatus DragnierChapter::Step(DragnierState& state, LateAdultContext& ctx,
-                                    const ChapterCallbacks& cb) noexcept {
+ChapterStatus DragnierChapter::Step(DragnierState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     if (state.phase == DragnierPhase::VillageSurface) {
         ScenarioBridge bridge{.ctx = &ctx, .cb = &cb};
         domain::scenario::Host host = bridge.MakeHost();

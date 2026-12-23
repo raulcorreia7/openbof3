@@ -92,12 +92,14 @@ bool SceneRunner::TestBranch(const SceneNode& node, const GameContext& ctx) cons
         return static_cast<i32>(*ctx.session.story.leader) == node.required_leader_id;
     }
     const u16 key = FieldStory::LocalFlag(node.flag_bank, node.flag_bit & 63u);
-    return ctx.session.story.Test(key, m_graph != nullptr ? m_graph->chapter : 0u, ctx.session.story.room.value_or(0u)) ||
+    return ctx.session.story.Test(key, m_graph != nullptr ? m_graph->chapter : 0u,
+                                  ctx.session.story.room.value_or(0u)) ||
            TestContextBit(ctx.flags, node.flag_bit);
 }
 
 StrView SceneRunner::ResolveMessage(const GameContext& ctx, u32 area_index, usize message_index) const noexcept {
-    if (const FieldMap* cached = ctx.areas.Find(area_index); cached != nullptr && message_index < cached->messages.size()) {
+    if (const FieldMap* cached = ctx.areas.Find(area_index);
+        cached != nullptr && message_index < cached->messages.size()) {
         return cached->messages[message_index];
     }
     if (ctx.content != nullptr) {

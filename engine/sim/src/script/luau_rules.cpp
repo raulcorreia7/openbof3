@@ -139,8 +139,8 @@ int RulesRemove(lua_State* state) {
     const StrID rule_id{name};
     const StrID owner{host.current_mod_id};
     auto& list = host.EnsureModRuntime(host.current_mod_id).registered_rules;
-    const auto it =
-        std::ranges::find_if(list, [&](const Host::SavedRule& r) { return r.pipe_id == pipe_id && r.rule_id == rule_id; });
+    const auto it = std::ranges::find_if(
+        list, [&](const Host::SavedRule& r) { return r.pipe_id == pipe_id && r.rule_id == rule_id; });
     if (it == list.end()) {
         lua_pushboolean(state, 0);
         return 1;
@@ -182,17 +182,19 @@ int RulesExecute(lua_State* state) {
     const auto pipeline = CheckedName(state, 1);
     f64 initial_value = 0.0;
     if (!ReadNumber(state, 2, initial_value)) luaL_error(state, "rules.execute value must be a finite number");
+    constexpr int kTagArgIdx = 3;
+    constexpr int kParamsArgIdx = 4;
     StrView tag{};
-    if (!lua_isnoneornil(state, 3)) {
-        luaL_checktype(state, 3, LUA_TSTRING);
+    if (!lua_isnoneornil(state, kTagArgIdx)) {
+        luaL_checktype(state, kTagArgIdx, LUA_TSTRING);
         usize tlen = 0;
-        const char* traw = lua_tolstring(state, 3, &tlen);
+        const char* traw = lua_tolstring(state, kTagArgIdx, &tlen);
         tag = StrView{traw, tlen};
     }
     host.pending_rule_params.clear();
-    if (!lua_isnoneornil(state, 4)) {
-        luaL_checktype(state, 4, LUA_TTABLE);
-        if (!ReadRuleParams(state, 4, host.pending_rule_params)) {
+    if (!lua_isnoneornil(state, kParamsArgIdx)) {
+        luaL_checktype(state, kParamsArgIdx, LUA_TTABLE);
+        if (!ReadRuleParams(state, kParamsArgIdx, host.pending_rule_params)) {
             host.pending_rule_params.clear();
             luaL_error(state, "rules.execute params must map non-empty strings to finite numbers");
         }

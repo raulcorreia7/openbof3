@@ -52,8 +52,7 @@ struct PersonalActionOutcome {
 };
 
 // Spawns canonical party members from GameContent::catalog into the SimWorld and PartyRoster.
-usize SpawnPartyFromCatalog(sim::SimWorld& world, GameContext& ctx, Vec3 origin,
-                            Span<const StrView> active_slugs = {});
+usize SpawnPartyFromCatalog(sim::SimWorld& world, GameContext& ctx, Vec3 origin, Span<const StrView> active_slugs = {});
 
 // Advances 3D PartyTrail followers behind the leader with terrain grounding, facing, and walk animation.
 void UpdatePartyFollowers(sim::SimWorld& world, const GameContext& ctx, const FieldMap* area, f64 dt);

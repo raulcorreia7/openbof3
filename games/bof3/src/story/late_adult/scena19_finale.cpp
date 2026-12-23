@@ -19,8 +19,8 @@ void StepLiftWhiteOut(FinaleState& state, LateAdultContext& ctx, const ChapterCa
     if (ctx.WindowBusy(cb)) return;
     if (cb.seq_stop != nullptr) cb.seq_stop(cb.user, 0, 0);
     ctx.EmitUiMode(cb, kUiLongWhiteIn);
-    ctx.EmitAreaChange(cb, kAreaEndGameSave, domain::scenario::TileCoord(0xB6),
-                       domain::scenario::TileHalfCoord(0x12), domain::scenario::kFacingLeft);
+    ctx.EmitAreaChange(cb, kAreaEndGameSave, domain::scenario::TileCoord(0xB6), domain::scenario::TileHalfCoord(0x12),
+                       domain::scenario::kFacingLeft);
     state.stage = FinaleStage::GoodEndingFlyover;
     ctx.EmitBgmPlay(cb, kBgmEndingFlyover);
 }
@@ -97,8 +97,7 @@ void FinaleChapter::BeginFinalBoss(FinaleState& state, LateAdultContext& ctx, co
     ctx.EmitBattle(cb, kBattleMyria);
 }
 
-void FinaleChapter::ReportMyriaVictory(FinaleState& state, LateAdultContext& ctx,
-                                       const ChapterCallbacks& cb) noexcept {
+void FinaleChapter::ReportMyriaVictory(FinaleState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     state.myria_boss_defeated = true;
     state.stage = FinaleStage::CollapseEscape;
     state.shake_active = true;
@@ -159,8 +158,7 @@ bool FinaleChapter::HandleAreaEntry(FinaleState& state, LateAdultContext& ctx, c
     return false;
 }
 
-ChapterStatus FinaleChapter::Step(FinaleState& state, LateAdultContext& ctx,
-                                  const ChapterCallbacks& cb) noexcept {
+ChapterStatus FinaleChapter::Step(FinaleState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     switch (state.stage) {
     case FinaleStage::FinalBossIntro:
         BeginFinalBoss(state, ctx, cb);

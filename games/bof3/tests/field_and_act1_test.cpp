@@ -1,3 +1,9 @@
+#include <bof3/content.hpp>
+#include <bof3/events.hpp>
+#include <bof3/systems/party.hpp>
+#include <bof3/systems/stats.hpp>
+#include <bof3/types.hpp>
+
 #include "area/area_presenter.hpp"
 #include "camera/orbit_camera.hpp"
 #include "field/field_simulation.hpp"
@@ -5,16 +11,10 @@
 #include "story/act1_scenes.hpp"
 #include "story/scene_runner.hpp"
 
-#include <bof3/content.hpp>
-#include <bof3/events.hpp>
-#include <bof3/systems/party.hpp>
-#include <bof3/systems/stats.hpp>
-#include <bof3/types.hpp>
-#include <doctest/doctest.h>
-
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <doctest/doctest.h>
 #include <vector>
 
 namespace {
@@ -63,7 +63,8 @@ GameContent MakeSyntheticContent() {
     content.catalog.Upsert(MakeCharacterRecord("character", "rei", "Rei", 4u, 60.0, 22.0, 10.0, 8.0, 14.0, 9.0));
     content.catalog.Upsert(MakeCharacterRecord("character", "momo", "Momo", 5u, 55.0, 30.0, 9.0, 9.0, 6.0, 14.0));
     content.catalog.Upsert(MakeCharacterRecord("character", "peco", "Peco", 6u, 80.0, 14.0, 13.0, 13.0, 6.0, 6.0));
-    content.catalog.Upsert(MakeCharacterRecord("dragon_form", "whelp", "Whelp", 10u, 120.0, 40.0, 20.0, 16.0, 12.0, 12.0));
+    content.catalog.Upsert(
+        MakeCharacterRecord("dragon_form", "whelp", "Whelp", 10u, 120.0, 40.0, 20.0, 16.0, 12.0, 12.0));
     for (u8 i = 0u; i < 8u; ++i) {
         content.sprites.push_back(MakeSolidImage(4u, 4u, static_cast<u8>(30u * i), 120u, 220u));
     }
@@ -257,14 +258,10 @@ struct MockRenderHost {
     }
 
     EngineRender table{
-        ENGINE_CONTRACT_ABI_VERSION,
-        static_cast<u32>(sizeof(EngineRender)),
-        &MockRenderHost::UploadTexture,
-        nullptr,
-        &MockRenderHost::SetCamera,
-        &MockRenderHost::SetEnvironment,
-        &MockRenderHost::DrawMeshes,
-        &MockRenderHost::DrawSprites,
+        ENGINE_CONTRACT_ABI_VERSION,    static_cast<u32>(sizeof(EngineRender)),
+        &MockRenderHost::UploadTexture, nullptr,
+        &MockRenderHost::SetCamera,     &MockRenderHost::SetEnvironment,
+        &MockRenderHost::DrawMeshes,    &MockRenderHost::DrawSprites,
     };
 
     EngineServices MakeServices() noexcept {
@@ -324,8 +321,8 @@ TEST_CASE("Party spawns from PrototypeDb, trails in 3D, cycles leader, and trigg
 
     // Exercise all 8 personal actions across every canonical member entity.
     u32 interactions = 0u;
-    const auto sub = world.EventsBus().Subscribe<InteractionTriggered>(
-        [&](const InteractionTriggered&) { ++interactions; });
+    const auto sub =
+        world.EventsBus().Subscribe<InteractionTriggered>([&](const InteractionTriggered&) { ++interactions; });
     (void)sub;
 
     std::vector<entt::entity> everyone;
@@ -602,8 +599,8 @@ TEST_CASE("Act 1 SCENA00 and SCENA01 SceneGraphs progress cleanly from Dauna bre
     CHECK(runner.WaitingFor() == SceneWaitKind::Dialogue);
     runner.AdvanceDialogue();
     (void)runner.Tick(0.016, world, ctx, &cam);
-    (void)runner.Tick(0.6, world, ctx, &cam); // fade out
-    (void)runner.Tick(0.6, world, ctx, &cam); // fade in
+    (void)runner.Tick(0.6, world, ctx, &cam);            // fade out
+    (void)runner.Tick(0.6, world, ctx, &cam);            // fade in
     CHECK(runner.WaitingFor() == SceneWaitKind::Battle); // Gary & Mogu
     runner.NotifyBattleWon();
     (void)runner.Tick(0.016, world, ctx, &cam);

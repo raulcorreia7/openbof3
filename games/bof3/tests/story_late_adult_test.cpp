@@ -1,8 +1,7 @@
-#include <doctest/doctest.h>
-
 #include "story/late_adult/late_adult_chapters.hpp"
 
 #include <array>
+#include <doctest/doctest.h>
 #include <vector>
 
 namespace {
@@ -49,7 +48,9 @@ struct RecordingHost {
     ChapterCallbacks Callbacks() noexcept {
         ChapterCallbacks cb{};
         cb.user = this;
-        cb.area_change = [](void* u, i32 area, i32, i32, i32) { Self(u)->area_changes.push_back(static_cast<u32>(area)); };
+        cb.area_change = [](void* u, i32 area, i32, i32, i32) {
+            Self(u)->area_changes.push_back(static_cast<u32>(area));
+        };
         cb.battle_scripted = [](void* u, u32 id) { Self(u)->battles.push_back(id); };
         cb.set_flag = [](void* u, u32 bit) { Self(u)->flags_set.push_back(bit); };
         cb.set_event_flag = [](void* u, u32 bit) { Self(u)->event_flags_set.push_back(bit); };

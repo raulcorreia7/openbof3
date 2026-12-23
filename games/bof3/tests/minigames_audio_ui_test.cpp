@@ -1,9 +1,3 @@
-#include "audio/sound_engine.hpp"
-#include "fairy_village/fairy_village.hpp"
-#include "fishing/fishing_game.hpp"
-#include "ui/enhanced_overlay.hpp"
-#include "ui/hud_bridge.hpp"
-
 #include <bof3/audio_cues.hpp>
 #include <bof3/events.hpp>
 #include <bof3/systems/inventory.hpp>
@@ -12,8 +6,14 @@
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/luau_host.hpp>
 
-#include <doctest/doctest.h>
+#include "audio/sound_engine.hpp"
+#include "fairy_village/fairy_village.hpp"
+#include "fishing/fishing_game.hpp"
+#include "ui/enhanced_overlay.hpp"
+#include "ui/hud_bridge.hpp"
+
 #include <cmath>
+#include <doctest/doctest.h>
 #include <map>
 #include <string>
 #include <vector>

@@ -436,8 +436,7 @@ PersonalActionOutcome PerformPersonalAction(sim::SimWorld& world, GameContext& c
         const f32 fx = tr->position.x + fwd.x;
         const f32 fz = tr->position.z + fwd.y;
         if (fx >= 0.0f && fz >= 0.0f && fx < static_cast<f32>(area->width) && fz < static_cast<f32>(area->height)) {
-            const usize fidx = usize{static_cast<u32>(std::floor(fz))} * area->width +
-                               static_cast<u32>(std::floor(fx));
+            const usize fidx = usize{static_cast<u32>(std::floor(fz))} * area->width + static_cast<u32>(std::floor(fx));
             if (fidx < area->tiles.size()) cell_code = area->tiles[fidx];
         }
     }

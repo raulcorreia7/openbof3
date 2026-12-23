@@ -1,12 +1,12 @@
 #pragma once
 
-#include "camera/orbit_camera.hpp"
-#include "party/party_field.hpp"
-
 #include <bof3/content.hpp>
 #include <bof3/mine_triggers.hpp>
 #include <bof3/woods_triggers.hpp>
 #include <bof3/world.hpp>
+
+#include "camera/orbit_camera.hpp"
+#include "party/party_field.hpp"
 
 #include <limits>
 #include <vector>

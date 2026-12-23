@@ -1,13 +1,13 @@
 #pragma once
 
-#include "menu/window_chrome.hpp"
-
 #include <bof3/content.hpp>
 #include <bof3/events.hpp>
 #include <bof3/types.hpp>
 #include <bof3/world_map_content.hpp>
 #include <bof3/world_map_controls.hpp>
 #include <openbof/sdk/game_api.hpp>
+
+#include "menu/window_chrome.hpp"
 
 #include <entt/signal/dispatcher.hpp>
 #include <vector>

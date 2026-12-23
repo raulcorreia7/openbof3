@@ -55,10 +55,9 @@ constexpr u32 kAbilitySiroccoSkill = 206u;
 constexpr u32 kAbilityKyrieSkill = 207u;
 constexpr u32 kAbilitySteal = 216u;
 
-[[nodiscard]] MasterRecord MakeMaster(
-    MasterId id, StrView slug, MasterStatDeltas deltas,
-    std::initializer_list<MasterMilestone> lessons,
-    std::initializer_list<MasterStatMod> mods = {}) {
+[[nodiscard]] MasterRecord MakeMaster(MasterId id, StrView slug, MasterStatDeltas deltas,
+                                      std::initializer_list<MasterMilestone> lessons,
+                                      std::initializer_list<MasterStatMod> mods = {}) {
     MasterRecord rec{};
     rec.id = id;
     rec.slug = slug;
@@ -86,9 +85,10 @@ std::array<MasterRecord, kMasterCount> BuildRetailMasters() {
     return {{
         MakeMaster(MasterId::Bunyan, "bunyan", {2, -2, 2, 1, 0, -3},
                    {{2u, kAbilityRiskyBlow}, {5u, kAbilityFocus}, {8u, kAbilitySuperCombo}, {10u, kAbilityDisembowel}}),
-        MakeMaster(MasterId::Mygas, "mygas", {0, 1, -1, -1, 0, 2},
-                   {{1u, kAbilityFrostSkill}, {4u, kAbilityMeditation}, {6u, kAbilityMagicBall}, {8u, kAbilityTyphoonSkill}},
-                   {{MasterModKind::SurpriseChance, 5}, {MasterModKind::Evasion, -2}}),
+        MakeMaster(
+            MasterId::Mygas, "mygas", {0, 1, -1, -1, 0, 2},
+            {{1u, kAbilityFrostSkill}, {4u, kAbilityMeditation}, {6u, kAbilityMagicBall}, {8u, kAbilityTyphoonSkill}},
+            {{MasterModKind::SurpriseChance, 5}, {MasterModKind::Evasion, -2}}),
         MakeMaster(MasterId::Yggdrasil, "yggdrasil", {-1, 1, -2, 1, 0, 2},
                    {{2u, kAbilitySanctuary}, {5u, kAbilityRecall}, {8u, kAbilityShieldSkill}},
                    {{MasterModKind::FireResist, -1}}),
@@ -96,8 +96,7 @@ std::array<MasterRecord, kMasterCount> BuildRetailMasters() {
                    {{2u, kAbilityMonopolize}, {3u, kAbilityIntimidate}, {4u, kAbilitySteal}},
                    {{MasterModKind::SurpriseChance, 10}, {MasterModKind::Evasion, 5}, {MasterModKind::Accuracy, 5}}),
         MakeMaster(MasterId::Fahl, "fahl", {4, 0, 1, 3, -3, -3},
-                   {{2u, kAbilityCharge}, {4u, kAbilityCounter}, {6u, kAbilityResist}},
-                   {{MasterModKind::Evasion, -5}}),
+                   {{2u, kAbilityCharge}, {4u, kAbilityCounter}, {6u, kAbilityResist}}, {{MasterModKind::Evasion, -5}}),
         MakeMaster(MasterId::Durandal, "durandal", {0, 0, 0, 0, 0, 0},
                    {{1u, kAbilityUnmotivate}, {2u, kAbilityFeignSwing}, {3u, kAbilityBackhand}}),
         MakeMaster(MasterId::Giotto, "giotto", {4, 3, -1, -1, -1, -1},
@@ -114,8 +113,7 @@ std::array<MasterRecord, kMasterCount> BuildRetailMasters() {
                     {11u, kAbilitySiroccoSkill},
                     {15u, kAbilityCelerity}}),
         MakeMaster(MasterId::Hachio, "hachio", {2, -2, 2, 1, -1, -1},
-                   {{2u, kAbilityMightyChop}, {4u, kAbilityDemonbane}},
-                   {{MasterModKind::CriticalChance, 3}}),
+                   {{2u, kAbilityMightyChop}, {4u, kAbilityDemonbane}}, {{MasterModKind::CriticalChance, 3}}),
         MakeMaster(MasterId::Bais, "bais", {0, 0, 1, 0, 0, 0},
                    {{5u, kAbilityRiskyBlow}, {8u, kAbilityFocus}, {12u, kAbilitySuperCombo}}),
         MakeMaster(MasterId::Lang, "lang", {0, 0, 0, 1, 0, 0},

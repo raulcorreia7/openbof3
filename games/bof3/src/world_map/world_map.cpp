@@ -70,7 +70,8 @@ void WorldMap::SyncFromContent(const WorldMapContent& content) {
         m_region_areas.push_back(static_cast<u32>(region.area));
         for (usize l = 0u; l < region.landmarks.size(); ++l) {
             const auto& lm = region.landmarks[l];
-            m_nodes.push_back({static_cast<u32>(lm.area), r, lm.position, std::format("Area {}", lm.area), false, false});
+            m_nodes.push_back(
+                {static_cast<u32>(lm.area), r, lm.position, std::format("Area {}", lm.area), false, false});
         }
     }
 }
@@ -92,7 +93,8 @@ void WorldMap::Enter(u32 from_area, const WorldMapContent& content, entt::dispat
         m_region_index = hit < m_region_areas.size() ? static_cast<u32>(hit) : 0u;
     }
     if (!m_nodes.empty()) {
-        m_pos = {m_nodes.front().position.x, SampleTerrainHeight(m_nodes.front().position.x, m_nodes.front().position.y),
+        m_pos = {m_nodes.front().position.x,
+                 SampleTerrainHeight(m_nodes.front().position.x, m_nodes.front().position.y),
                  m_nodes.front().position.y};
     }
     if (bus != nullptr) {
@@ -154,8 +156,8 @@ WorldMapStepResult WorldMap::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, f
     const bool banner_btn = (pressed & ENGINE_INPUT_NEXT) != 0u;
     const bool enter_btn = (pressed & ENGINE_INPUT_CONFIRM) != 0u;
 
-    const auto act = m_controls.choose({true, enter_btn, banner_btn, camp_btn, guide_btn, near_node != nullptr,
-                                        false, false, !m_nodes.empty()});
+    const auto act = m_controls.choose(
+        {true, enter_btn, banner_btn, camp_btn, guide_btn, near_node != nullptr, false, false, !m_nodes.empty()});
     switch (act) {
     case WorldMapControls::Action::Spot:
         if (near_node != nullptr) {
@@ -202,8 +204,8 @@ void WorldMap::BuildTerrainMesh(WorldMapRenderBatch& batch) const {
             const f32 h10 = SampleTerrainHeight(x1, z0);
             const f32 h11 = SampleTerrainHeight(x1, z1);
             const f32 h01 = SampleTerrainHeight(x0, z1);
-            const EngineColor col = h00 < 0.0f ? EngineColor{0.68f, 0.62f, 0.42f, 1.0f}
-                                               : EngineColor{0.24f, 0.56f, 0.24f, 1.0f};
+            const EngineColor col =
+                h00 < 0.0f ? EngineColor{0.68f, 0.62f, 0.42f, 1.0f} : EngineColor{0.24f, 0.56f, 0.24f, 1.0f};
             PushQuad(batch.terrain_vertices, batch.terrain_indices, {x0, h00, z0}, {x1, h10, z0}, {x1, h11, z1},
                      {x0, h01, z1}, col);
         }
@@ -278,24 +280,24 @@ void WorldMap::BuildRenderBatch(WorldMapRenderBatch& batch, ChromeDrawBuffer& hu
 
     // Location pins
     for (const auto& node : m_nodes) {
-        const EngineColor tint = node.fairy_village ? EngineColor{0.95f, 0.55f, 0.98f, 1.0f}
-                                                    : EngineColor{1.0f, 0.85f, 0.25f, 1.0f};
-        batch.sprites.push_back({{node.position.x, SampleTerrainHeight(node.position.x, node.position.y) + 0.6f,
-                                  node.position.y},
-                                 {0.7f, 1.0f},
-                                 {0.5f, 1.0f},
-                                 {0.0f, 0.0f},
-                                 {1.0f, 1.0f},
-                                 tint,
-                                 pin_tex,
-                                 0u,
-                                 3u,
-                                 ENGINE_BLEND_ALPHA,
-                                 true,
-                                 false,
-                                 true,
-                                 false,
-                                 false});
+        const EngineColor tint =
+            node.fairy_village ? EngineColor{0.95f, 0.55f, 0.98f, 1.0f} : EngineColor{1.0f, 0.85f, 0.25f, 1.0f};
+        batch.sprites.push_back(
+            {{node.position.x, SampleTerrainHeight(node.position.x, node.position.y) + 0.6f, node.position.y},
+             {0.7f, 1.0f},
+             {0.5f, 1.0f},
+             {0.0f, 0.0f},
+             {1.0f, 1.0f},
+             tint,
+             pin_tex,
+             0u,
+             3u,
+             ENGINE_BLEND_ALPHA,
+             true,
+             false,
+             true,
+             false,
+             false});
     }
 
     // Leader billboard

@@ -1,13 +1,13 @@
 #pragma once
 
-#include "menu/field_menu.hpp"
-#include "menu/window_chrome.hpp"
-
 #include <bof3/content.hpp>
 #include <bof3/events.hpp>
 #include <bof3/shop_prices.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/types.hpp>
+
+#include "menu/field_menu.hpp"
+#include "menu/window_chrome.hpp"
 
 #include <entt/entity/registry.hpp>
 #include <entt/signal/dispatcher.hpp>

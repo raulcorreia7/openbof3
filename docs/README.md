@@ -31,7 +31,7 @@ Developer and modder branch, worktree, and folder rules live in [`docs/AGENTS.md
 
 ## Modding and public SDK
 
-- [`MODDING.md`](MODDING.md): live mod walkthrough (`games/bof3/packs/astral`), `ui.*` menus,
+- [`MODDING.md`](MODDING.md): live mod walkthrough, `ui.*` menus,
   `pack.toml`, Stage 1/2 Luau examples, `vanilla_caps`, and headless Total Conversions.
 - [`sdk/include/openbof/sdk/README.md`](../sdk/include/openbof/sdk/README.md): public C/C++23 SDK
   headers shared by `games/bof3/` and community modules.

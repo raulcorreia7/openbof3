@@ -385,8 +385,8 @@ TEST_CASE("post_battle_recovery covers Cleanse, Revive, Full across active and b
         reg.emplace<BaseAttributes>(e, BaseAttributes{.max_hp = 1000, .max_ap = 200});
         reg.emplace<Vitals>(e, Vitals{hp, 10});
         reg.emplace<PartyCondition>(e, PartyCondition{status, fatigue, 10, 100, true});
-        (void)AttachModifier(
-            reg, e, StatModifier{"debuff.fatigue"_id, entt::null, StatKind::MaxHp, ModifierOp::Flat, -300.0});
+        (void)AttachModifier(reg, e,
+                             StatModifier{"debuff.fatigue"_id, entt::null, StatKind::MaxHp, ModifierOp::Flat, -300.0});
         REQUIRE(AddPartyMember(roster, e, active));
         return e;
     };

@@ -114,8 +114,7 @@ public:
                                                   sim::EventBus* bus = nullptr) const;
 
     // Formation-weighted target selector matching s_BattlePartialPartyTargetWeights / s_BattleFullPartyTargetWeights.
-    [[nodiscard]] static i32 PickFormationTarget(u8 formation_id, u8 party_count,
-                                                 Span<const bool> slot_alive,
+    [[nodiscard]] static i32 PickFormationTarget(u8 formation_id, u8 party_count, Span<const bool> slot_alive,
                                                  sim::DeterministicRng& rng) noexcept;
 
     // Retail Observe skill learning odds table (g_BattleLearnOdds).

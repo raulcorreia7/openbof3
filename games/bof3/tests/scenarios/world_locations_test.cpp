@@ -143,7 +143,8 @@ void RunAdulthoodChapter(entt::registry& reg, const DomainRegistry& catalog, Wor
     const UniqueItem broad_spec{"wpn_broad_sword"_id, "Broad Sword", kDefaultItemLevel};
     const entt::entity broad = CreateUniqueItem(reg, inv, broad_spec);
     REQUIRE(EquipUniqueItem(reg, ryu, inv, "slot_weapon"_id, broad));
-    AttachModifier(reg, ryu, StatModifier{"slot_weapon"_id, ryu, StatKind::Power, ModifierOp::Flat, kBroadSwordPowerBonus});
+    AttachModifier(reg, ryu,
+                   StatModifier{"slot_weapon"_id, ryu, StatKind::Power, ModifierOp::Flat, kBroadSwordPowerBonus});
     CHECK(ResolveDirtyStats(reg) >= 1u);
     CHECK(reg.get<ResolvedAttributes>(ryu).power == kRyuSeed.pwr + static_cast<i64>(kBroadSwordPowerBonus));
 

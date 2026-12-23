@@ -28,9 +28,7 @@ constexpr u8 kHolyResistIndex = 5u;
 //   src/engine/actor/task/actor_owner_run.c (g_FormationPartyOffsets)
 constexpr std::array<FormationLayout3D, battle::kFormationCount> kFormations{{
     // Normal
-    {.offset_x = {0.0f, 0.0f, 0.0f},
-     .offset_z = {-1.2f, 0.0f, 1.2f},
-     .target_weights = {6u, 6u, 4u}},
+    {.offset_x = {0.0f, 0.0f, 0.0f}, .offset_z = {-1.2f, 0.0f, 1.2f}, .target_weights = {6u, 6u, 4u}},
     // Attack: slot 0 +50% PWR, -25% DEF, 2x reprisal
     {.offset_x = {1.0f, -0.5f, -0.5f},
      .offset_z = {0.0f, -1.0f, 1.0f},
@@ -57,9 +55,7 @@ constexpr std::array<FormationLayout3D, battle::kFormationCount> kFormations{{
      .slot2_int_pct = 50,
      .front_int_pct = -25},
     // Refuge: back-row defensive posture
-    {.offset_x = {-1.2f, -0.4f, 0.8f},
-     .offset_z = {0.0f, 0.8f, -1.0f},
-     .target_weights = {8u, 5u, 3u}},
+    {.offset_x = {-1.2f, -0.4f, 0.8f}, .offset_z = {0.0f, 0.8f, -1.0f}, .target_weights = {8u, 5u, 3u}},
 }};
 
 [[nodiscard]] const Ability* FindAbility(const GameContent* content, u32 id) noexcept {
@@ -155,8 +151,7 @@ StrView CombatResolver::FormationName(FormationId id) noexcept {
     return "Normal";
 }
 
-void CombatResolver::ApplyFormationBonuses(entt::registry& reg, Span<const entt::entity> party_slots,
-                                           FormationId id) {
+void CombatResolver::ApplyFormationBonuses(entt::registry& reg, Span<const entt::entity> party_slots, FormationId id) {
     const FormationLayout3D& spec = FormationSpec(id);
     const core::StrID kSource = "bof3.formation"_id;
     for (const entt::entity e : party_slots) {
@@ -166,7 +161,9 @@ void CombatResolver::ApplyFormationBonuses(entt::registry& reg, Span<const entt:
     const auto add_pct = [&](entt::entity e, systems::StatKind stat, f64 pct) {
         if (e == entt::null || !reg.valid(e) || pct == 0.0) return;
         systems::AttachModifier(
-            reg, e, systems::StatModifier{.source_id = kSource, .stat = stat, .op = systems::ModifierOp::PercentAdd, .value = pct});
+            reg, e,
+            systems::StatModifier{
+                .source_id = kSource, .stat = stat, .op = systems::ModifierOp::PercentAdd, .value = pct});
     };
 
     if (id == FormationId::Attack && !party_slots.empty()) {
@@ -180,12 +177,11 @@ void CombatResolver::ApplyFormationBonuses(entt::registry& reg, Span<const entt:
         for (const entt::entity e : party_slots) {
             if (e == entt::null || !reg.valid(e)) continue;
             add_pct(e, systems::StatKind::Defense, spec.party_def_pct);
-            systems::AttachModifier(
-                reg, e,
-                systems::StatModifier{.source_id = kSource,
-                                      .stat = systems::StatKind::Agility,
-                                      .op = systems::ModifierOp::Override,
-                                      .value = lead_agi});
+            systems::AttachModifier(reg, e,
+                                    systems::StatModifier{.source_id = kSource,
+                                                          .stat = systems::StatKind::Agility,
+                                                          .op = systems::ModifierOp::Override,
+                                                          .value = lead_agi});
         }
     } else if (id == FormationId::Magic) {
         if (party_slots.size() >= 1u) add_pct(party_slots[0], systems::StatKind::Intelligence, spec.front_int_pct);
@@ -237,7 +233,8 @@ void CombatResolver::ApplyDamageAndEvents(entt::registry& reg, entt::entity atta
         }
     }
     const DamagePopupKind popup =
-        missed ? DamagePopupKind::Miss : (healed ? DamagePopupKind::Heal : (critical ? DamagePopupKind::Crit : DamagePopupKind::Damage));
+        missed ? DamagePopupKind::Miss
+               : (healed ? DamagePopupKind::Heal : (critical ? DamagePopupKind::Crit : DamagePopupKind::Damage));
     SpawnPopup(fx, reg, defender, mag, popup);
     if (bus != nullptr) {
         bus->Emit<DamageDealt>(DamageDealt{
@@ -272,8 +269,8 @@ i64 CombatResolver::RollPhysicalDamage(const systems::ResolvedAttributes& atk, c
         dmg = std::max<i64>(1, atk.power - (def.defense / 2));
     }
     if (charging) dmg *= 2;
-    const i32 crit_pct =
-        std::max(kPhysicalCritBasePct, static_cast<i32>(std::llround(atk.crit_rate))) + (opts.rng_mode == sim::RngMode::Lucky ? 3 : 0);
+    const i32 crit_pct = std::max(kPhysicalCritBasePct, static_cast<i32>(std::llround(atk.crit_rate))) +
+                         (opts.rng_mode == sim::RngMode::Lucky ? 3 : 0);
     if (rng.RollPercent(crit_pct, !target_is_ally)) {
         dmg = (dmg * 3) / 2;
         out_crit = true;
@@ -293,8 +290,9 @@ i64 CombatResolver::RollMagicDamage(const systems::ResolvedAttributes& atk, cons
     const i32 elem_mod = ElementModPercent(static_cast<u16>(ability.elements), affinity);
     i64 dmg = std::max<i64>(1, (base * elem_mod) / 100);
     if (opts.spell_crit && opts.spell_crit_base_pct > 0) {
-        const i32 bonus = opts.rng_mode == sim::RngMode::Modern ? systems::kSpellCritModernBonusPct
-                                                                : (opts.rng_mode == sim::RngMode::Lucky ? systems::kSpellCritLuckyBonusPct : 0);
+        const i32 bonus = opts.rng_mode == sim::RngMode::Modern
+                              ? systems::kSpellCritModernBonusPct
+                              : (opts.rng_mode == sim::RngMode::Lucky ? systems::kSpellCritLuckyBonusPct : 0);
         const i32 chance = systems::EvalSpellCritChancePct({
             .base_pct = opts.spell_crit_base_pct,
             .caster_int = atk.intelligence,
@@ -396,7 +394,8 @@ ActionOutcome CombatResolver::ResolveAbility(entt::registry& reg, const GameCont
     if (atk == nullptr) return out;
 
     const bool is_ally = reg.all_of<Combatant>(actor) && reg.get<Combatant>(actor).is_ally;
-    const Span<const entt::entity> target_pool = choice.target_all ? (is_ally ? enemies : allies) : Span<const entt::entity>{&choice.target, 1u};
+    const Span<const entt::entity> target_pool =
+        choice.target_all ? (is_ally ? enemies : allies) : Span<const entt::entity>{&choice.target, 1u};
 
     for (const entt::entity target : target_pool) {
         if (target == entt::null || !reg.valid(target)) continue;
@@ -593,9 +592,9 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
     }
     case ActionKind::Escape: {
         sim::PityAccumulator pity{};
-        return ActionOutcome{.executed = true,
-                             .escape = AttemptEscape(reg, allies, enemies, escape_attempts, is_scripted, false, opts,
-                                                     rng, pity)};
+        return ActionOutcome{
+            .executed = true,
+            .escape = AttemptEscape(reg, allies, enemies, escape_attempts, is_scripted, false, opts, rng, pity)};
     }
     case ActionKind::None:
         return {};
@@ -604,10 +603,9 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
 }
 
 RewardSummary CombatResolver::AwardVictory(entt::registry& reg, const sim::PrototypeDb& catalog,
-                                           Span<const Enemy> defeated_enemies,
-                                           Span<const entt::entity> party_entities, Span<const StrView> party_slugs,
-                                           const CombatOptions& opts, sim::DeterministicRng& rng,
-                                           sim::EventBus* bus) const {
+                                           Span<const Enemy> defeated_enemies, Span<const entt::entity> party_entities,
+                                           Span<const StrView> party_slugs, const CombatOptions& opts,
+                                           sim::DeterministicRng& rng, sim::EventBus* bus) const {
     RewardSummary out{};
     const auto trial = systems::EvalDragonTrialProfile(opts.dragon_trial);
     for (const Enemy& e : defeated_enemies) {

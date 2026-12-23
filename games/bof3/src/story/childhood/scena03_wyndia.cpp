@@ -11,7 +11,9 @@ constexpr u32 kMsgHideSeekComplete = 47u;
 constexpr u32 kMsgHoneyMeet = 18u;
 constexpr u32 kMsgBoumoreGate = 17u;
 
-u8 ZeroCameraMoving(void*) { return 0u; }
+u8 ZeroCameraMoving(void*) {
+    return 0u;
+}
 
 u32 RunActiveWyndiaScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {
     auto host = bridge.Bind(state, beat);
@@ -180,8 +182,8 @@ ChapterBeat StepWyndia(ChapterState& state, CatacombsPuzzle& puzzle, const StepI
         }
     }
 
-    const TriggerEffect effect = EvaluateTriggerPoint(static_cast<u32>(ChapterId::Wyndia), state.area_id,
-                                                      input.phase, input.position, state.ToTriggerContext(input));
+    const TriggerEffect effect = EvaluateTriggerPoint(static_cast<u32>(ChapterId::Wyndia), state.area_id, input.phase,
+                                                      input.position, state.ToTriggerContext(input));
     ApplyTriggerEffect(state, effect, beat);
     return beat;
 }

@@ -4,10 +4,11 @@
 // Display, Audio, Gameplay & QoL, Balance & Cheats, Mods & Localization (13 locales), and Dev Room (200 areas).
 // Strictly engine::client-free.
 
-#include "audio/sound_engine.hpp"
 #include <bof3/types.hpp>
 #include <bof3/world.hpp>
 #include <engine/sim/rng_modes.hpp>
+
+#include "audio/sound_engine.hpp"
 
 #include <array>
 #include <vector>

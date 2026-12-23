@@ -5,7 +5,9 @@
 namespace bof3::story::childhood {
 namespace {
 
-u8 ZeroFieldMode(void*) { return 0u; }
+u8 ZeroFieldMode(void*) {
+    return 0u;
+}
 void NoopSpawnSlug(void*, u8) {}
 
 u32 RunActiveTowerDomainScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {

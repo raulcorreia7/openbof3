@@ -1,11 +1,12 @@
-#include "luau_callbacks_internal.hpp"
-
 #include <engine/base/log.hpp>
+
+#include "luau_callbacks_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <memory>
 #include <new>
+#include <ranges>
 
 namespace sim {
 namespace {
@@ -199,8 +200,8 @@ void InvokeWrapChain(const std::shared_ptr<WrapChainState>& chain, f64 dt) {
         if (lua_type(state, -1) == LUA_TSTRING) {
             usize elen = 0;
             const char* eraw = lua_tolstring(state, -1, &elen);
-            ENGINE_LOG_CH_WARN(core::LogChannel::Mods, Str("Luau system wrapper error in '") + mod_id + "': " +
-                                                           Str(StrView{eraw, elen}));
+            ENGINE_LOG_CH_WARN(core::LogChannel::Mods,
+                               Str("Luau system wrapper error in '") + mod_id + "': " + Str(StrView{eraw, elen}));
         }
     }
     lua_settop(state, base_top);
@@ -239,8 +240,8 @@ void LuauHost::Impl::RunWrappedSystem(StrID system_id, entt::registry& reg, f64 
     }
     std::vector<std::pair<Str, int>> chain;
     chain.reserve(it->second.size());
-    for (auto rit = it->second.rbegin(); rit != it->second.rend(); ++rit) {
-        chain.emplace_back(rit->mod_id, rit->fn_ref);
+    for (const auto& entry : std::views::reverse(it->second)) {
+        chain.emplace_back(entry.mod_id, entry.fn_ref);
     }
     auto state = std::make_shared<WrapChainState>(WrapChainState{this, &reg, &base, std::move(chain), 0, dt, true});
     struct ActiveGuard {

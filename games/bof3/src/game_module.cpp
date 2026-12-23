@@ -69,8 +69,7 @@ bool ModuleDeserialize(const EngineServices* services, const EngineStateView* st
     if (slot == nullptr || slot->game == nullptr || state == nullptr || state->schema_version != kStateSchemaVersion) {
         return false;
     }
-    return slot->game->Deserialize(
-        core::ByteSpan{reinterpret_cast<const core::byte*>(state->data), state->size});
+    return slot->game->Deserialize(core::ByteSpan{reinterpret_cast<const core::byte*>(state->data), state->size});
 }
 
 const GameModuleApi kGameModuleApi{

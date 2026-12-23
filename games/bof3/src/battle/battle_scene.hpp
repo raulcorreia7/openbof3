@@ -3,6 +3,14 @@
 // Authentic on-field 3D BOF3 battle scene: active FieldMap terrain, orbiting battle camera,
 // depth-sorted 3D billboard EngineSprites, round-based command-commit loop (NO ATB gauge!).
 
+#include <bof3/content.hpp>
+#include <bof3/events.hpp>
+#include <bof3/types.hpp>
+#include <engine/base/math.hpp>
+#include <engine/sim/event_bus.hpp>
+#include <engine/sim/rng_modes.hpp>
+#include <openbof/sdk/game_api.hpp>
+
 #include "../battle_damage_fx.hpp"
 #include "../boss/boss_ai.hpp"
 #include "../character/character_growth.hpp"
@@ -12,22 +20,14 @@
 #include "command_ring.hpp"
 #include "turn_scheduler.hpp"
 
-#include <bof3/content.hpp>
-#include <bof3/events.hpp>
-#include <bof3/types.hpp>
-#include <engine/base/math.hpp>
-#include <engine/sim/event_bus.hpp>
-#include <engine/sim/rng_modes.hpp>
-#include <openbof/sdk/game_api.hpp>
-
 #include <entt/entity/registry.hpp>
 #include <span>
 #include <vector>
 
 namespace bof3 {
 
-inline constexpr u64 kBattlePartyTexBaseId = 0x500000ULL;
-inline constexpr u64 kBattleEnemyTexBaseId = 0x600000ULL;
+inline constexpr u64 kBattlePartyTexBaseId = 0x700000ULL;
+inline constexpr u64 kBattleEnemyTexBaseId = 0x800000ULL;
 
 struct BattleSetup {
     u32 area_index = 0u;

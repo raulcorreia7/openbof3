@@ -197,12 +197,7 @@ bool SoundEngine::PlaySfx(u64 sound_id, f32 gain, f32 pitch, Vec3 world_pos, boo
     const f32 pan = (spatial && !m_mix.mono) ? ComputeSpatialPan(world_pos, listener_pos) : 0.0f;
     const f32 mix_gain = m_mix.muted ? 0.0f : (Clamp01(gain) * atten * m_mix.sfx * m_mix.master);
     const EngineSound sound{
-        sound_id,
-        mix_gain,
-        std::clamp(pitch, 0.25f, 4.0f),
-        pan,
-        {world_pos.x, world_pos.y, world_pos.z},
-        spatial,
+        sound_id, mix_gain, std::clamp(pitch, 0.25f, 4.0f), pan, {world_pos.x, world_pos.y, world_pos.z}, spatial,
     };
     return svc->audio->play_sound(svc->host, &sound);
 }

@@ -1,8 +1,5 @@
 #pragma once
 
-#include "menu/field_menu.hpp"
-#include "title/opening_flow.hpp"
-
 #include <bof3/components.hpp>
 #include <bof3/events.hpp>
 #include <bof3/systems/inventory.hpp>
@@ -11,6 +8,9 @@
 #include <bof3/types.hpp>
 #include <bof3/world.hpp>
 #include <engine/base/io/save_archive.hpp>
+
+#include "menu/field_menu.hpp"
+#include "title/opening_flow.hpp"
 
 #include <array>
 #include <entt/entity/registry.hpp>

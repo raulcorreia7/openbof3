@@ -34,7 +34,8 @@ constexpr i32 kFallbackCore = 1;
 
 [[nodiscard]] i32 ScalePost99Stat(i32 base99, i64 over_levels, i32 minimum) noexcept {
     if (base99 <= 0) return minimum;
-    const f64 ratio = 1.0 - (0.35 * (static_cast<f64>(over_levels) / static_cast<f64>(over_levels + kPost99LevelWindow)));
+    const f64 ratio =
+        1.0 - (0.35 * (static_cast<f64>(over_levels) / static_cast<f64>(over_levels + kPost99LevelWindow)));
     return std::max(minimum, static_cast<i32>(std::llround(static_cast<f64>(base99) * ratio)));
 }
 
@@ -150,10 +151,10 @@ bool CharacterGrowth::AdvanceOneLevel(entt::registry& reg, const sim::PrototypeD
             systems::ScalePlayerLevelUpGain(step.ap, systems::ScalingFormula::Balanced, false, config.dragon_trial));
         step.power = static_cast<i32>(
             systems::ScalePlayerLevelUpGain(step.power, systems::ScalingFormula::Balanced, false, config.dragon_trial));
-        step.defense = static_cast<i32>(systems::ScalePlayerLevelUpGain(
-            step.defense, systems::ScalingFormula::Balanced, false, config.dragon_trial));
-        step.agility = static_cast<i32>(systems::ScalePlayerLevelUpGain(
-            step.agility, systems::ScalingFormula::Balanced, false, config.dragon_trial));
+        step.defense = static_cast<i32>(systems::ScalePlayerLevelUpGain(step.defense, systems::ScalingFormula::Balanced,
+                                                                        false, config.dragon_trial));
+        step.agility = static_cast<i32>(systems::ScalePlayerLevelUpGain(step.agility, systems::ScalingFormula::Balanced,
+                                                                        false, config.dragon_trial));
         step.intelligence = static_cast<i32>(systems::ScalePlayerLevelUpGain(
             step.intelligence, systems::ScalingFormula::Balanced, false, config.dragon_trial));
     }

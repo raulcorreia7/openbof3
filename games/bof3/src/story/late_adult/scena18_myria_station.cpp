@@ -133,8 +133,8 @@ void MyriaStationChapter::ReportDragonLordRematchVictory(MyriaStationState& stat
     ctx.EmitMessage(cb, kMsgMyriaChoicePrompt);
 }
 
-void MyriaStationChapter::ChooseMyriaOffer(MyriaStationState& state, LateAdultContext& ctx,
-                                           const ChapterCallbacks& cb, MyriaChoice choice) noexcept {
+void MyriaStationChapter::ChooseMyriaOffer(MyriaStationState& state, LateAdultContext& ctx, const ChapterCallbacks& cb,
+                                           MyriaChoice choice) noexcept {
     state.choice = choice;
     if (choice == MyriaChoice::Accept) {
         ctx.SetFlagBoth(cb, 0x12u);

@@ -121,8 +121,8 @@ StarField DesertChapter::ComputeStarBearings(i32 cell_x, i32 cell_y, i32 camera_
     const i32 glow_y = std::max((0xD00 - (dist_x + dist_y)) / 43 + 0x14, 0x28);
     const i32 clamped_x = std::clamp(fx, 0xB00, 0x1E00);
     const i32 clamped_y = std::clamp(fy, 0xF00, 0x1800);
-    const i32 bearing = camera_angle_z + ToCircleAngle(clamped_y - kOasisBeaconY, clamped_x - kOasisBeaconX) +
-                        kOasisAngleBias;
+    const i32 bearing =
+        camera_angle_z + ToCircleAngle(clamped_y - kOasisBeaconY, clamped_x - kOasisBeaconX) + kOasisAngleBias;
     stars.oasis_glow = {
         .kind = StarKind::OasisGlow,
         .screen_x = (bearing & kDesertCircleMask) * 5 / 16,
@@ -186,7 +186,8 @@ void DesertChapter::AnswerCampPrompt(DesertState& state, LateAdultContext& ctx, 
     state.water_reserve = kDesertInitialWater;
     ctx.SetEventBoth(cb, kEventDesertCampCleared);
     ctx.EmitAreaChange(cb, kAreaDesertEntranceCamp, domain::scenario::TileHalfCoord(26),
-                       domain::scenario::TileCoord(28), domain::scenario::kAreaEntryLoad | domain::scenario::kFacingRight);
+                       domain::scenario::TileCoord(28),
+                       domain::scenario::kAreaEntryLoad | domain::scenario::kFacingRight);
 }
 
 void DesertChapter::EncounterHoris(DesertState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
@@ -202,8 +203,7 @@ void DesertChapter::EncounterHoris(DesertState& state, LateAdultContext& ctx, co
     }
 }
 
-void DesertChapter::ReportManmoVictory(DesertState& state, LateAdultContext& ctx,
-                                       const ChapterCallbacks& cb) noexcept {
+void DesertChapter::ReportManmoVictory(DesertState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     state.manmo_defeated = true;
     state.crossed_desert = true;
     ctx.SetFlagBoth(cb, 4u);

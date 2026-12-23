@@ -60,9 +60,7 @@ struct LighthousePuzzle {
     bool beacon_left_lit = false;
     bool beacon_right_lit = false;
 
-    [[nodiscard]] bool BeaconReady() const noexcept {
-        return generator_powered && beacon_left_lit && beacon_right_lit;
-    }
+    [[nodiscard]] bool BeaconReady() const noexcept { return generator_powered && beacon_left_lit && beacon_right_lit; }
 };
 
 struct BeydTrainingState {

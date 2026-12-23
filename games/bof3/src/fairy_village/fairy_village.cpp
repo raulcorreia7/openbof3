@@ -194,10 +194,11 @@ void FairyVillage::LoadGifts(const sim::PrototypeDb& catalog) {
         m_gifts.push_back(VillageGift{
             .id = ParseId(id_str, 0u),
             .threshold_battles = NumberOr(*rec, "threshold", 0u),
-            .reward = RewardItem{
-                .item_id = NumberOr(*rec, "item", 0u),
-                .category = NumberOr(*rec, "category", 0u),
-            },
+            .reward =
+                RewardItem{
+                    .item_id = NumberOr(*rec, "item", 0u),
+                    .category = NumberOr(*rec, "category", 0u),
+                },
             .claimed = false,
         });
     }
@@ -426,7 +427,7 @@ Opt<CopyOrder> FairyVillage::CollectCopyOrder(u32 room_index, systems::Inventory
 }
 
 NumbersResult FairyVillage::PlayNumbersGame(u32 room_index, u32 guess, u32 difficulty, bool use_override,
-                                             u32 target_override) {
+                                            u32 target_override) {
     NumbersResult out{.won = false, .guess = guess, .target = 0u, .prize = {}};
     const VillageRoom* room = FindRoom(room_index);
     if (room == nullptr || room->kind != RoomKind::Casino || !room->built) return out;
@@ -434,7 +435,8 @@ NumbersResult FairyVillage::PlayNumbersGame(u32 room_index, u32 guess, u32 diffi
     out.won = (guess == out.target);
     if (out.won && !m_numbers_prizes.empty()) {
         const usize base = difficulty > 0u ? (m_numbers_prizes.size() / 2u) : 0u;
-        const usize idx = (base + (guess % std::max<usize>(1u, m_numbers_prizes.size() / 2u))) % m_numbers_prizes.size();
+        const usize idx =
+            (base + (guess % std::max<usize>(1u, m_numbers_prizes.size() / 2u))) % m_numbers_prizes.size();
         out.prize = m_numbers_prizes[idx];
     }
     return out;

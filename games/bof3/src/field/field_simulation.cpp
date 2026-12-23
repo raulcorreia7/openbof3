@@ -217,7 +217,8 @@ void CheckPortals(sim::SimWorld& world, GameContext& ctx, FieldState& state, Vec
         if (dx <= portal.half_extent.x && dz <= portal.half_extent.y) {
             state.portal_cooldown_ticks = kPortalSpawnCooldownTicks;
             world.EventsBus().Emit<PortalEntered>(portal.target_area, portal.destination, portal.return_to_previous);
-            const u32 target_area = portal.return_to_previous ? ctx.session.return_point.area_index : portal.target_area;
+            const u32 target_area =
+                portal.return_to_previous ? ctx.session.return_point.area_index : portal.target_area;
             const Vec2 spawn = portal.return_to_previous ? ctx.session.return_point.position : portal.destination;
             world.EventsBus().Emit<AreaRequested>(target_area, spawn, !portal.return_to_previous);
             result.portal_entered = true;
@@ -233,8 +234,8 @@ void EvaluateAreaStoryTriggers(GameContext& ctx, const FieldState& state, Vec2 n
         flag_bytes[i] = static_cast<u8>((word >> (i * 8u)) & 0xffu);
     }
     const u32 room = ctx.session.story.room.value_or(0u);
-    const auto mine = state.mine_triggers.Test(state.active_area_index, room, static_cast<i32>(std::floor(next_xz.x)),
-                                               flag_bytes);
+    const auto mine =
+        state.mine_triggers.Test(state.active_area_index, room, static_cast<i32>(std::floor(next_xz.x)), flag_bytes);
     if (mine.script_active || mine.scene != 0u) {
         result.story_trigger_hit = true;
         result.triggered_scene = mine.scene;
@@ -272,12 +273,11 @@ void UpdateMusicAndEncounters(sim::SimWorld& world, GameContext& ctx, FieldState
 
     const u64 roll = NextRngU64(ctx.rng_state) % kEncounterRollMod;
     const f32 normalized = static_cast<f32>(roll) / static_cast<f32>(kEncounterRollMod);
-    const f32 chance = std::clamp(kEncounterBaseRollChance * static_cast<f32>(state.active_encounter_rate) * 0.25f,
-                                  0.05f, 1.0f);
+    const f32 chance =
+        std::clamp(kEncounterBaseRollChance * static_cast<f32>(state.active_encounter_rate) * 0.25f, 0.05f, 1.0f);
     if (normalized <= chance) {
-        const u32 slot = area.formations.empty()
-                             ? 0u
-                             : static_cast<u32>(NextRngU64(ctx.rng_state) % area.formations.size());
+        const u32 slot =
+            area.formations.empty() ? 0u : static_cast<u32>(NextRngU64(ctx.rng_state) % area.formations.size());
         state.encounter_pending = true;
         world.EventsBus().Emit<BattleStarted>(state.active_area_index, slot, false, false, false);
         result.battle_started = true;
@@ -329,9 +329,8 @@ usize SpawnAreaEntities(sim::SimWorld& world, FieldState& state, const FieldMap&
 
         const u64 closed_tex = HasImage(p.image) ? (kPlacementTexBaseId + (u64{area_index} << 16u) + p.id)
                                                  : (kSpriteTextureBaseId + p.sprite);
-        const u64 open_tex = HasImage(p.opened) ? (kPlacementTexBaseId + kPlacementOpenTexOffset +
-                                                   (u64{area_index} << 16u) + p.id)
-                                                : 0u;
+        const u64 open_tex =
+            HasImage(p.opened) ? (kPlacementTexBaseId + kPlacementOpenTexOffset + (u64{area_index} << 16u) + p.id) : 0u;
 
         FieldPlacementRef ref{};
         ref.placement_id = p.id;
@@ -356,24 +355,53 @@ usize SpawnAreaEntities(sim::SimWorld& world, FieldState& state, const FieldMap&
                                                    area.initial_chapter, story.room.value_or(0u));
             reg.emplace<ChestState>(e, ChestState{p.id, p.id, p.item_proto_id, 1u, p.value, already_opened});
             reg.emplace<Collider>(e, Collider{0.4f, 0.9f, true});
-            reg.emplace<BillboardSprite>(
-                e, BillboardSprite{(already_opened && open_tex != 0u) ? open_tex : closed_tex, {0.9f, 0.9f},
-                                   {0.5f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, 2u, 0u,
-                                   !p.facing_left, true, false, false, true});
+            reg.emplace<BillboardSprite>(e, BillboardSprite{(already_opened && open_tex != 0u) ? open_tex : closed_tex,
+                                                            {0.9f, 0.9f},
+                                                            {0.5f, 1.0f},
+                                                            {0.0f, 0.0f},
+                                                            {1.0f, 1.0f},
+                                                            {1.0f, 1.0f, 1.0f, 1.0f},
+                                                            2u,
+                                                            0u,
+                                                            !p.facing_left,
+                                                            true,
+                                                            false,
+                                                            false,
+                                                            true});
         } else if (p.kind == PlacementKind::Actor || p.kind == PlacementKind::Shop || p.kind == PlacementKind::Inn) {
             reg.emplace<NpcTag>(e);
             reg.emplace<Collider>(e, Collider{0.35f, 1.2f, p.blocks_walk});
             reg.emplace<SpriteAnimator>(e);
-            reg.emplace<BillboardSprite>(
-                e, BillboardSprite{closed_tex, {1.0f, 1.55f}, {0.5f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                                   {1.0f, 1.0f, 1.0f, 1.0f}, 2u, 0u, !p.facing_left, true, false, false, true});
+            reg.emplace<BillboardSprite>(e, BillboardSprite{closed_tex,
+                                                            {1.0f, 1.55f},
+                                                            {0.5f, 1.0f},
+                                                            {0.0f, 0.0f},
+                                                            {1.0f, 1.0f},
+                                                            {1.0f, 1.0f, 1.0f, 1.0f},
+                                                            2u,
+                                                            0u,
+                                                            !p.facing_left,
+                                                            true,
+                                                            false,
+                                                            false,
+                                                            true});
         } else if (p.kind == PlacementKind::Decoration || p.kind == PlacementKind::Gene) {
             reg.emplace<PropTag>(e);
             if (p.blocks_walk) reg.emplace<Collider>(e, Collider{0.45f, 1.0f, true});
             if (HasImage(p.image)) {
-                reg.emplace<BillboardSprite>(
-                    e, BillboardSprite{closed_tex, {1.0f, 1.2f}, {0.5f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                                       {1.0f, 1.0f, 1.0f, 1.0f}, 2u, 0u, false, true, false, false, true});
+                reg.emplace<BillboardSprite>(e, BillboardSprite{closed_tex,
+                                                                {1.0f, 1.2f},
+                                                                {0.5f, 1.0f},
+                                                                {0.0f, 0.0f},
+                                                                {1.0f, 1.0f},
+                                                                {1.0f, 1.0f, 1.0f, 1.0f},
+                                                                2u,
+                                                                0u,
+                                                                false,
+                                                                true,
+                                                                false,
+                                                                false,
+                                                                true});
             }
         }
         state.area_entities.push_back(e);

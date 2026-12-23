@@ -100,8 +100,8 @@ void UploadFrameImages(const EngineServices* services, ankerl::unordered_dense::
         const u64 stamp = StampImage(img);
         const auto it = cache.find(tid);
         if (it == cache.end() || it->second != stamp) {
-            const EngineTexture tex{tid, img.width, img.height, reinterpret_cast<const u8*>(bytes.data()), bytes.size(),
-                                    true};
+            const EngineTexture tex{tid,          img.width, img.height, reinterpret_cast<const u8*>(bytes.data()),
+                                    bytes.size(), true};
             if (services->render->upload_texture(services->host, &tex)) cache[tid] = stamp;
         }
         if (img.w > 0.0f && img.h > 0.0f) {
@@ -214,8 +214,8 @@ void EnterFieldArea(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& s
     ctx.areas.PrefetchNeighbors(*ctx.content, area_index);
 }
 
-void StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, u32 encounter_slot,
-                          bool scripted, bool preemptive, bool ambush);
+[[nodiscard]] bool StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr,
+                                        u32 encounter_slot, bool scripted, bool preemptive, bool ambush);
 
 [[nodiscard]] StrView LookupCanonicalSlug(u32 character_id, StrView fallback) noexcept {
     for (const auto& spec : kCanonicalPartySpecs) {
@@ -234,8 +234,9 @@ void StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenSt
         if (action.kind == story::childhood::ChapterActionKind::ChangeArea) {
             EnterFieldArea(world, ctx, scr, action.id, Vec2{action.x, action.y});
         } else if (action.kind == story::childhood::ChapterActionKind::StartBattle) {
-            StartBattleFromField(world, ctx, scr, action.id, true, false, false);
-            next_mode = GameMode::Battle;
+            if (StartBattleFromField(world, ctx, scr, action.id, true, false, false)) {
+                next_mode = GameMode::Battle;
+            }
         }
     }
     if (beat.chapter_complete) {
@@ -286,6 +287,7 @@ void StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenSt
 }
 
 bool SaveCurrentSlot(GameContext& ctx, Game::ScreenState& scr, const entt::registry& reg, u32 slot = 1u) {
+    if (scr.luau) scr.luau->PersistModSaves();
     const SaveSnapshot snap = CaptureSnapshot(ctx, reg);
     if (!SaveToArchive(scr.save_archive, slot, snap, &scr.menu_bus)) return false;
     ++ctx.session.save_count;
@@ -297,19 +299,22 @@ bool LoadCurrentSlot(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& 
     const auto loaded = LoadFromArchive(scr.save_archive, slot, &scr.menu_bus);
     if (!loaded) return false;
     RestoreSnapshot(*loaded, ctx, world.Registry());
+    if (scr.luau) scr.luau->RestoreModSaves();
     EnterFieldArea(world, ctx, scr, ctx.session.current_area_index,
                    Vec2{ctx.session.player_position.x, ctx.session.player_position.z});
     ctx.session.status_banner = "Loaded slot " + std::to_string(slot);
     return true;
 }
 
-void StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, u32 encounter_slot,
+bool StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, u32 encounter_slot,
                           bool scripted, bool preemptive, bool ambush) {
     const FieldMap* area = ctx.areas.Find(ctx.session.current_area_index);
-    if (area == nullptr) return;
+    if (area == nullptr) return false;
     std::vector<Enemy> enemies;
-    if (scripted && encounter_slot < area->scripted_formations.size()) {
-        for (const u32 idx : area->scripted_formations[encounter_slot]) {
+    const bool use_scripted = scripted || area->formations.empty();
+    if (use_scripted && !area->scripted_formations.empty()) {
+        const auto& form = area->scripted_formations[encounter_slot % area->scripted_formations.size()];
+        for (const u32 idx : form) {
             if (idx < area->units.size()) enemies.push_back(area->units[idx]);
         }
     } else if (!area->formations.empty()) {
@@ -318,7 +323,7 @@ void StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenSt
             if (idx < area->units.size()) enemies.push_back(area->units[idx]);
         }
     }
-    if (enemies.empty()) return;
+    if (enemies.empty()) return false;
     std::vector<StrView> slugs;
     for (const entt::entity member : ctx.party.active_members) {
         if (const auto* id = world.Registry().try_get<CharacterIdentity>(member)) {
@@ -339,6 +344,7 @@ void StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenSt
     setup.party_slugs = slugs;
     setup.enemies = enemies;
     scr.battle.Enter(world.Registry(), ctx.content, area, setup, &world.EventsBus());
+    return true;
 }
 
 void UploadBattleSprites(const EngineServices* services, const BattleRenderFrame& frame,
@@ -363,8 +369,8 @@ void UploadBattleSprites(const EngineServices* services, const BattleRenderFrame
 void DrawWorldMeshBatch(const EngineServices* services, const std::vector<EngineVertex>& verts,
                         const std::vector<u32>& indices, u64 tex_id, u32 layer) {
     if (!engine_supports_render(services) || verts.empty()) return;
-    const EngineMesh mesh{verts.data(), verts.size(), indices.data(), indices.size(), tex_id, 0u,
-                          layer,        ENGINE_BLEND_ALPHA, true, true, false, false};
+    const EngineMesh mesh{verts.data(), verts.size(),       indices.data(), indices.size(), tex_id, 0u,
+                          layer,        ENGINE_BLEND_ALPHA, true,           true,           false,  false};
     (void)services->render->draw_meshes(services->host, &mesh, 1u);
 }
 
@@ -398,18 +404,108 @@ void PopulateHudExtras(const entt::registry& reg, const GameContext& ctx, const 
     extras.fairy_expeditions = static_cast<u32>(scr.fairy_village.ActiveExpeditionCount());
 }
 
-void DrainOverlayActions(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr) {
+[[nodiscard]] Opt<GameMode> DrainOverlayActions(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr) {
+    Opt<GameMode> next_mode{};
     const auto actions = scr.overlay.DrainActions();
     if (actions.warp_area) {
         EnterFieldArea(world, ctx, scr, *actions.warp_area);
-        ctx.session.mode = GameMode::Field;
+        scr.overlay.Close();
+        next_mode = GameMode::Field;
     }
     if (actions.trigger_encounter) {
-        StartBattleFromField(world, ctx, scr, *actions.trigger_encounter, false, false, false);
-        ctx.session.mode = GameMode::Battle;
+        if (StartBattleFromField(world, ctx, scr, *actions.trigger_encounter, false, false, false)) {
+            scr.overlay.Close();
+            next_mode = GameMode::Battle;
+        }
     }
     if (actions.sound_test_track) {
         (void)scr.sound.PlayBgm(*actions.sound_test_track, 1.0f, true, 0u, ctx.services);
+    }
+    return next_mode;
+}
+
+void RenderEnhancedOverlay(const ui::EnhancedOverlay& overlay, ChromeDrawBuffer& chrome, WindowSkin skin,
+                           const ViewportCanvas& canvas) {
+    const SkinPalette pal = LookupSkinPalette(skin);
+    static constexpr std::array<StrView, ui::kOverlayTabCount> kTabTitles{{
+        "Display",
+        "Audio",
+        "Gameplay",
+        "Balance",
+        "Mods",
+        "DevRoom",
+    }};
+    DrawChromeWindow(chrome, skin, canvas, {18.0f, 16.0f, 284.0f, 208.0f}, 30u);
+    DrawChromeTabs(chrome, skin, canvas, {24.0f, 22.0f, 272.0f, 20.0f}, kTabTitles,
+                   static_cast<usize>(overlay.ActiveTab()), 32u);
+    const ui::OverlayTab tab = overlay.ActiveTab();
+    DrawChromeText(chrome, canvas, 28.0f, 46.0f, 10.0f, ui::EnhancedOverlay::TabName(tab), pal.accent, 34u);
+    const usize count = overlay.RowCount(tab);
+    const usize cur = overlay.Cursor();
+    const usize max_visible = 10u;
+    const usize scroll = cur >= max_visible ? (cur - max_visible + 1u) : 0u;
+    for (usize i = scroll; i < count && i < scroll + max_visible; ++i) {
+        const auto row = overlay.DescribeRow(tab, i);
+        const f32 y = 64.0f + static_cast<f32>(i - scroll) * 14.0f;
+        const bool selected = (i == cur);
+        if (selected) DrawChromeCursor(chrome, canvas, 26.0f, y, 9.0f, pal.accent, 35u);
+        const EngineColor color = selected ? pal.accent : pal.text;
+        DrawChromeText(chrome, canvas, 38.0f, y, 9.0f, row.label, color, 34u);
+        DrawChromeText(chrome, canvas, 186.0f, y, 9.0f, row.value, color, 34u);
+    }
+    DrawChromeText(chrome, canvas, 28.0f, 206.0f, 8.0f, "Q/E Tab  Arrows Edit  Enter Run  Esc Close", pal.text, 34u);
+}
+
+void RenderBattleChrome(const BattleScene& battle, const entt::registry& reg, const GameContext& ctx,
+                        ChromeDrawBuffer& chrome, WindowSkin skin, const ViewportCanvas& canvas) {
+    const SkinPalette pal = LookupSkinPalette(skin);
+    const auto& ring = battle.Ring();
+    const bool tactical = ring.Layer() == RingLayer::Tactical;
+
+    // 4-icon diamond CommandRing (or tactical shoulder ring) anchored bottom-left.
+    DrawChromeWindow(chrome, skin, canvas, {10.0f, 150.0f, 128.0f, 82.0f}, 24u);
+    if (!tactical) {
+        const auto active = ring.PrimarySlot();
+        const bool obs = ring.ObserveMode();
+        const auto draw_slot = [&](PrimaryRingSlot slot, f32 lx, f32 ly) {
+            const bool sel = (slot == active);
+            DrawChromeText(chrome, canvas, lx, ly, 9.0f, CommandRing::PrimaryLabel(slot, obs),
+                           sel ? pal.accent : pal.text, 26u);
+        };
+        draw_slot(PrimaryRingSlot::Attack, 54.0f, 160.0f);
+        draw_slot(PrimaryRingSlot::Ability, 86.0f, 184.0f);
+        draw_slot(PrimaryRingSlot::Item, 58.0f, 208.0f);
+        draw_slot(PrimaryRingSlot::DefendOrObserve, 20.0f, 184.0f);
+    } else {
+        const auto active = ring.TacticalSlot();
+        for (usize i = 0u; i < kTacticalRingSlotCount; ++i) {
+            const auto slot = static_cast<TacticalRingSlot>(i);
+            const f32 lx = (i < 3u) ? 20.0f : 74.0f;
+            const f32 ly = 160.0f + static_cast<f32>(i % 3u) * 18.0f;
+            DrawChromeText(chrome, canvas, lx, ly, 8.5f, CommandRing::TacticalLabel(slot),
+                           slot == active ? pal.accent : pal.text, 26u);
+        }
+    }
+
+    // Active party HP/AP status cards anchored bottom-right.
+    DrawChromeWindow(chrome, skin, canvas, {146.0f, 158.0f, 166.0f, 74.0f}, 24u);
+    for (usize i = 0u; i < ctx.party.active_members.size() && i < 3u; ++i) {
+        const entt::entity member = ctx.party.active_members[i];
+        if (!reg.valid(member)) continue;
+        const f32 y = 166.0f + static_cast<f32>(i) * 20.0f;
+        const auto* id = reg.try_get<CharacterIdentity>(member);
+        const auto* base = reg.try_get<systems::BaseAttributes>(member);
+        const auto* vitals = reg.try_get<systems::Vitals>(member);
+        const StrView name = id ? StrView{id->name.data()} : StrView{"Hero"};
+        const i64 hp = vitals ? vitals->hp : 0;
+        const i64 max_hp = base ? std::max<i64>(1, base->max_hp) : 1;
+        const i64 ap = vitals ? vitals->ap : 0;
+        const Str stats_line = "HP " + std::to_string(hp) + "/" + std::to_string(max_hp) + "  AP " + std::to_string(ap);
+        DrawChromeText(chrome, canvas, 156.0f, y, 8.5f, name, pal.accent, 26u);
+        DrawChromeText(chrome, canvas, 206.0f, y, 8.5f, stats_line, pal.text, 26u);
+        DrawChromeGauge(chrome, canvas, {156.0f, y + 10.0f, 146.0f, 4.0f},
+                        static_cast<f32>(std::clamp(static_cast<f64>(hp) / static_cast<f64>(max_hp), 0.0, 1.0)),
+                        {0.25f, 0.85f, 0.45f, 1.0f}, 25u);
     }
 }
 
@@ -487,6 +583,38 @@ bool Game::Load(const EngineServices* services, bool reload) {
         ctx.session.mode = GameMode::Title;
         ctx.session.title_state = 0u;
         scr.orbit_camera.Reset(static_cast<i32>(kDefaultCameraYawDeg), Vec3{0.0f});
+        scr.luau = std::make_unique<scripting::LuauRuntime>(m_world, ctx, ctx.content);
+        scripting::RuntimeHooks hooks{};
+        hooks.on_set_mode = [this](GameMode next) { TransitionMode(next); };
+        hooks.on_warp = [this](u32 area_index, Vec2 spawn, bool push_return) {
+            if (push_return) {
+                auto& s = Context().session;
+                s.return_point = {s.current_area_index, {s.player_position.x, s.player_position.z}};
+            }
+            EnterFieldArea(m_world, Context(), *m_screens, area_index, spawn);
+        };
+        hooks.on_start_battle = [this](u32, u32 encounter_slot, bool scripted) {
+            if (StartBattleFromField(m_world, Context(), *m_screens, encounter_slot, scripted, false, false)) {
+                TransitionMode(GameMode::Battle);
+            }
+        };
+        hooks.on_open_shop = [this](u32 store_index) {
+            auto& c = Context();
+            if (c.content != nullptr) {
+                m_screens->shop.Open(store_index, *c.content, {}, &m_screens->menu_bus);
+                c.session.return_mode = c.session.mode;
+                TransitionMode(GameMode::Shop);
+            }
+        };
+        hooks.on_play_music = [this](StrView, i32 track) {
+            (void)m_screens->sound.PlayBgm(static_cast<u64>(std::max<i32>(0, track)), 1.0f, true, 0u,
+                                           Context().services);
+        };
+        hooks.on_notify = [this](StrView message) {
+            m_screens->hud.QueueNotice(0u, "Mod", message, 3.0f);
+            Context().session.status_banner.assign(message.data(), message.size());
+        };
+        scr.luau->SetHooks(std::move(hooks));
         RegisterSystems();
         m_initialized = true;
     }
@@ -497,6 +625,7 @@ bool Game::Load(const EngineServices* services, bool reload) {
 void Game::Quiesce(const EngineServices*, bool) noexcept {}
 
 void Game::Unload(const EngineServices*, bool) noexcept {
+    m_screens->luau.reset();
     m_screens->area_presenter.ClearCache();
     m_screens->uploaded_image_stamps.clear();
     m_screens->subscriptions.DisconnectAll();
@@ -507,8 +636,10 @@ void Game::RegisterSystems() {
     sched.RegisterSystem(sim::SimPhase::Input, "bof3.input"_id, [this](entt::registry&, f64 dt) { StepInput(dt); });
     sched.RegisterSystem(sim::SimPhase::PreSim, "bof3.presim"_id, [this](entt::registry&, f64 dt) { StepPreSim(dt); });
     sched.RegisterSystem(sim::SimPhase::Sim, "bof3.sim"_id, [this](entt::registry&, f64 dt) { StepSim(dt); });
-    sched.RegisterSystem(sim::SimPhase::PostSim, "bof3.postsim"_id, [this](entt::registry&, f64 dt) { StepPostSim(dt); });
-    sched.RegisterSystem(sim::SimPhase::RenderPrep, "bof3.cleanup"_id, [this](entt::registry&, f64 dt) { StepCleanup(dt); });
+    sched.RegisterSystem(sim::SimPhase::PostSim, "bof3.postsim"_id,
+                         [this](entt::registry&, f64 dt) { StepPostSim(dt); });
+    sched.RegisterSystem(sim::SimPhase::RenderPrep, "bof3.cleanup"_id,
+                         [this](entt::registry&, f64 dt) { StepCleanup(dt); });
 
     auto& bus = m_world.EventsBus();
     auto& scr = *m_screens;
@@ -521,9 +652,10 @@ void Game::RegisterSystems() {
     }));
     scr.subscriptions.Add(bus.Subscribe<BattleStarted>([this](const BattleStarted& ev) {
         if (Context().session.mode != GameMode::Battle) {
-            StartBattleFromField(m_world, Context(), *m_screens, ev.encounter_slot, ev.scripted, ev.preemptive,
-                                 ev.ambush);
-            TransitionMode(GameMode::Battle);
+            if (StartBattleFromField(m_world, Context(), *m_screens, ev.encounter_slot, ev.scripted, ev.preemptive,
+                                     ev.ambush)) {
+                TransitionMode(GameMode::Battle);
+            }
         }
     }));
     scr.subscriptions.Add(bus.Subscribe<ShopOpened>([this](const ShopOpened& ev) {
@@ -533,9 +665,8 @@ void Game::RegisterSystems() {
             TransitionMode(GameMode::Shop);
         }
     }));
-    scr.subscriptions.Add(bus.Subscribe<InnRested>([this](const InnRested&) {
-        InnService::RestoreAllMembers(m_world.Registry(), Context().party);
-    }));
+    scr.subscriptions.Add(bus.Subscribe<InnRested>(
+        [this](const InnRested&) { InnService::RestoreAllMembers(m_world.Registry(), Context().party); }));
     scr.subscriptions.Add(bus.Subscribe<CampEntered>([this](const CampEntered& ev) {
         m_screens->camp.Enter(ev.area_index, m_world.Registry(), Context().party, &m_screens->menu_bus);
         Context().session.return_mode = Context().session.mode;
@@ -595,14 +726,16 @@ void Game::StepSim(f64 dt) {
     const u32 pressed = ctx.input.pressed_mask;
     const u32 repeated = ctx.input.repeated_mask;
 
-    if ((pressed & ENGINE_INPUT_SELECT) != 0u && s.mode == GameMode::Field) {
+    if ((pressed & ENGINE_INPUT_SELECT) != 0u && (s.mode == GameMode::Field || scr.overlay.IsOpen())) {
         scr.overlay.Toggle();
         if (scr.overlay.IsOpen()) scr.overlay.SyncFromConfig(s.config);
     }
     if (scr.overlay.IsOpen()) {
         scr.overlay.HandleInput(pressed, &s.config, &scr.sound);
         scr.overlay.ApplyToConfig(s.config);
-        DrainOverlayActions(m_world, ctx, scr);
+        if (const auto next_mode = DrainOverlayActions(m_world, ctx, scr)) {
+            TransitionMode(*next_mode);
+        }
         s.menu_editing = true;
         return;
     }
@@ -650,9 +783,10 @@ void Game::StepSim(f64 dt) {
             s.camera_yaw_deg = static_cast<f32>(scr.orbit_camera.TargetYawDegrees());
             s.camera_cut_epoch = scr.orbit_camera.CutEpoch();
             if (res.battle_started) {
-                StartBattleFromField(m_world, ctx, scr, 0u, false, false, false);
-                TransitionMode(GameMode::Battle);
-                break;
+                if (StartBattleFromField(m_world, ctx, scr, 0u, false, false, false)) {
+                    TransitionMode(GameMode::Battle);
+                    break;
+                }
             }
             if (res.shop_opened && ctx.content != nullptr) {
                 scr.shop.Open(0u, *ctx.content, {}, &scr.menu_bus);
@@ -663,6 +797,9 @@ void Game::StepSim(f64 dt) {
             if (res.story_trigger_hit && s.current_area_index == kDaunaMineAreaIndex && !scr.scene_runner.Active()) {
                 (void)scr.scene_runner.Start(&DaunaMineWhelpScene(), m_world, ctx, &scr.orbit_camera);
             }
+        }
+        if (scr.luau) {
+            (void)scr.luau->StepCustomTriggers(s.current_area_index, {s.player_position.x, s.player_position.z});
         }
         if (scr.scene_runner.Active()) {
             (void)scr.scene_runner.Tick(dt, m_world, ctx, &scr.orbit_camera);
@@ -757,8 +894,9 @@ void Game::StepSim(f64 dt) {
         } else if (wm.action == WorldMapAction::EnterFairyVillage) {
             TransitionMode(GameMode::FairyVillage);
         } else if (wm.action == WorldMapAction::StartEncounter) {
-            StartBattleFromField(m_world, ctx, scr, wm.encounter_slot, false, false, false);
-            TransitionMode(GameMode::Battle);
+            if (StartBattleFromField(m_world, ctx, scr, wm.encounter_slot, false, false, false)) {
+                TransitionMode(GameMode::Battle);
+            }
         }
         break;
     }
@@ -779,8 +917,10 @@ void Game::StepSim(f64 dt) {
         if ((pressed & ENGINE_INPUT_CANCEL) != 0u) TransitionMode(GameMode::Field);
         break;
     case GameMode::Cutscene:
-        if (scr.scene_runner.Active()) (void)scr.scene_runner.Tick(dt, m_world, ctx, &scr.orbit_camera);
-        else TransitionMode(GameMode::Field);
+        if (scr.scene_runner.Active())
+            (void)scr.scene_runner.Tick(dt, m_world, ctx, &scr.orbit_camera);
+        else
+            TransitionMode(GameMode::Field);
         break;
     case GameMode::Ending: {
         const auto status = story::late_adult::LateAdultChapters::Step(scr.late_adult, {});
@@ -827,7 +967,7 @@ void Game::RenderExtract(const EngineServices* services, f64) {
     const u32 width = ctx.input.width > 0u ? ctx.input.width : 1280u;
     const u32 height = ctx.input.height > 0u ? ctx.input.height : 720u;
     const f32 ratio = static_cast<f32>(width) / static_cast<f32>(height);
-    const ViewportCanvas canvas{ratio};
+    const ViewportCanvas canvas = MakeViewportCanvas(ratio);
     const WindowSkin skin = ActiveSkin(s.config);
 
     scr.scratch = {};
@@ -844,8 +984,8 @@ void Game::RenderExtract(const EngineServices* services, f64) {
     case GameMode::StartMenu:
     case GameMode::NameEntry:
     case GameMode::Config: {
-        const Span<const sim::RenderImage> art = ctx.content ? Span<const sim::RenderImage>{ctx.content->art}
-                                                             : Span<const sim::RenderImage>{};
+        const Span<const sim::RenderImage> art =
+            ctx.content ? Span<const sim::RenderImage>{ctx.content->art} : Span<const sim::RenderImage>{};
         if (ctx.content != nullptr && s.mode == GameMode::NameEntry) {
             scr.scratch.sprites = ctx.content->sprites;
         }
@@ -875,8 +1015,8 @@ void Game::RenderExtract(const EngineServices* services, f64) {
             PresentOptions opts{};
             opts.sim_seconds = s.play_seconds;
             opts.allow_widescreen = s.config.widescreen;
-            const PresentStats stats = scr.area_presenter.Present(services, m_world, ctx.content, *area,
-                                                                  s.current_area_index, scr.orbit_camera, s.story, opts);
+            const PresentStats stats = scr.area_presenter.Present(
+                services, m_world, ctx.content, *area, s.current_area_index, scr.orbit_camera, s.story, opts);
             scr.present_geometry_count = stats.terrain_quads + stats.model_quads;
             scr.present_model_count = stats.model_quads;
             scr.chrome.clear_color = ToEngineColor(area->clear_color);
@@ -893,14 +1033,17 @@ void Game::RenderExtract(const EngineServices* services, f64) {
             (void)scr.area_presenter.Present(services, m_world, ctx.content, *area, s.current_area_index,
                                              scr.orbit_camera, s.story, opts);
         }
-        const BattleRenderFrame bf = scr.battle.BuildRenderFrame(m_world.Registry());
-        if (engine_supports_render(services)) {
-            (void)services->render->set_camera(services->host, &bf.camera);
-            UploadBattleSprites(services, bf, scr.uploaded_image_stamps);
-            (void)services->render->draw_sprites(services->host, bf.sprites.data(), bf.sprites.size());
+        if (scr.battle.Active()) {
+            const BattleRenderFrame bf = scr.battle.BuildRenderFrame(m_world.Registry());
+            if (engine_supports_render(services)) {
+                (void)services->render->set_camera(services->host, &bf.camera);
+                UploadBattleSprites(services, bf, scr.uploaded_image_stamps);
+                (void)services->render->draw_sprites(services->host, bf.sprites.data(), bf.sprites.size());
+            }
         }
-        const EngineDrawList draw{{0.04f, 0.05f, 0.10f, 1.0f}, nullptr, 0u};
-        (void)services->draw_2d(services->host, &draw);
+        scr.chrome.clear_color = {0.04f, 0.05f, 0.10f, 1.0f};
+        RenderBattleChrome(scr.battle, m_world.Registry(), ctx, scr.chrome, skin, canvas);
+        SubmitChrome(services, scr.chrome, scr.quads, scr.labels, scr.sprites);
         break;
     }
     case GameMode::Dialogue:
@@ -908,6 +1051,12 @@ void Game::RenderExtract(const EngineServices* services, f64) {
         SubmitChrome(services, scr.chrome, scr.quads, scr.labels, scr.sprites);
         break;
     case GameMode::Menu: {
+        if (engine_supports_render(services)) {
+            const EngineCamera inactive{};
+            (void)services->render->set_camera(services->host, &inactive);
+            (void)services->render->draw_meshes(services->host, nullptr, 0u);
+            (void)services->render->draw_sprites(services->host, nullptr, 0u);
+        }
         MenuBindings bind{};
         bind.registry = &m_world.Registry();
         bind.roster = &ctx.party;
@@ -961,6 +1110,15 @@ void Game::RenderExtract(const EngineServices* services, f64) {
         break;
     }
 
+    if (scr.overlay.IsOpen()) {
+        scr.chrome.Clear();
+        scr.quads.clear();
+        scr.labels.clear();
+        scr.sprites.clear();
+        RenderEnhancedOverlay(scr.overlay, scr.chrome, skin, canvas);
+        SubmitChrome(services, scr.chrome, scr.quads, scr.labels, scr.sprites);
+    }
+
     EmitHud(services);
 }
 
@@ -984,9 +1142,18 @@ void Game::EmitHud(const EngineServices* services) {
         {"loaded_areas", Context().areas.LoadedCount()},
     };
     const EngineFrameHud hud{
-        m_screens->tris.data(),  m_screens->tris.size(),   m_screens->labels.data(), m_screens->labels.size(),
-        ModeName(s.mode),        s.status_banner.c_str(),  s.current_area_id.c_str(), s.player_position.x,
-        s.player_position.y,     s.player_position.z,      counters,                 std::size(counters),
+        m_screens->tris.data(),
+        m_screens->tris.size(),
+        m_screens->labels.data(),
+        m_screens->labels.size(),
+        ModeName(s.mode),
+        s.status_banner.c_str(),
+        s.current_area_id.c_str(),
+        s.player_position.x,
+        s.player_position.y,
+        s.player_position.z,
+        counters,
+        std::size(counters),
     };
     (void)services->submit_hud(services->host, &hud);
 }
@@ -1037,6 +1204,10 @@ bool Game::Deserialize(ByteSpan data) {
     if (header_size + name_len > data.size()) return false;
     if (name_len > 0u) s.hero_name.assign(reinterpret_cast<const char*>(p), name_len);
     s.mode = static_cast<GameMode>(std::min<u32>(mode, static_cast<u32>(GameMode::Ending)));
+    auto& ctx = Context();
+    if (ctx.content != nullptr && (s.mode == GameMode::Field || s.mode == GameMode::Battle)) {
+        EnterFieldArea(m_world, ctx, *m_screens, s.current_area_index, Vec2{s.player_position.x, s.player_position.z});
+    }
     return true;
 }
 

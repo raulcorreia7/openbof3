@@ -81,7 +81,8 @@ struct ShisuChapterOps {
 [[nodiscard]] u8 EvaluateBeachArriveSubStep(u8 facing, u64 flags) noexcept;
 
 // Direct reuse wrappers for Gisshan camp / Urkan camp.
-void StepGisshanCampBattle(domain::scenario::Host& host, const domain::scenario::gisshan_camp::GisshanOps& ops) noexcept;
+void StepGisshanCampBattle(domain::scenario::Host& host,
+                           const domain::scenario::gisshan_camp::GisshanOps& ops) noexcept;
 void StepUrkanCampScene(domain::scenario::Host& host) noexcept;
 
 // Advances active SCENA11 step, delegating voyage, Shisu cooking, and Parch delivery to domain::scenario.

@@ -2,8 +2,6 @@
 
 // Reactive character growth reading retail 99-level catalog tables with uncapped post-99 scaling.
 
-#include "masters.hpp"
-
 #include <bof3/components.hpp>
 #include <bof3/events.hpp>
 #include <bof3/systems/enemy_scaling.hpp>
@@ -13,6 +11,8 @@
 #include <engine/base/strings.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/luau_host.hpp>
+
+#include "masters.hpp"
 
 #include <array>
 #include <entt/entity/registry.hpp>

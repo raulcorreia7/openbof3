@@ -3,12 +3,6 @@
 // Retail BOF3 combat math, all 6 formations, Enhanced balance options, Observe/Examine/Charge/Escape/Steal,
 // EventBus emission, and BattleDamageFxQueue floating popups.
 
-#include "../battle_damage_fx.hpp"
-#include "../boss/boss_ai.hpp"
-#include "../character/character_growth.hpp"
-#include "../dragon/dragon_system.hpp"
-#include "../magic/spell_timeline.hpp"
-
 #include <bof3/battle/battle_contracts.hpp>
 #include <bof3/components.hpp>
 #include <bof3/content.hpp>
@@ -18,6 +12,12 @@
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/luau_host.hpp>
 #include <engine/sim/rng_modes.hpp>
+
+#include "../battle_damage_fx.hpp"
+#include "../boss/boss_ai.hpp"
+#include "../character/character_growth.hpp"
+#include "../dragon/dragon_system.hpp"
+#include "../magic/spell_timeline.hpp"
 
 #include <array>
 #include <entt/entity/registry.hpp>
@@ -136,8 +136,8 @@ public:
                                 sim::EventBus* bus = nullptr, BattleDamageFxQueue* fx = nullptr);
 
     // Attempts retail Observe skill learning (with Modern/Lucky pity protection).
-    ObserveOutcome AttemptObserveLearn(entt::registry& reg, entt::entity observer, const Ability& ability,
-                                       bool is_peco, const CombatOptions& opts, sim::DeterministicRng& rng);
+    ObserveOutcome AttemptObserveLearn(entt::registry& reg, entt::entity observer, const Ability& ability, bool is_peco,
+                                       const CombatOptions& opts, sim::DeterministicRng& rng);
 
     // Attempts enemy item steal respecting RngMode and Dragon Trial drop/steal bonuses.
     static StealOutcome AttemptSteal(const Enemy& enemy, const CombatOptions& opts, sim::DeterministicRng& rng);
@@ -153,10 +153,10 @@ public:
                                             entt::entity target) noexcept;
 
     // Computes rewards (XP, zenny, drops) and routes party level-ups through CharacterGrowth.
-    RewardSummary AwardVictory(entt::registry& reg, const sim::PrototypeDb& catalog,
-                               Span<const Enemy> defeated_enemies, Span<const entt::entity> party_entities,
-                               Span<const StrView> party_slugs, const CombatOptions& opts,
-                               sim::DeterministicRng& rng, sim::EventBus* bus = nullptr) const;
+    RewardSummary AwardVictory(entt::registry& reg, const sim::PrototypeDb& catalog, Span<const Enemy> defeated_enemies,
+                               Span<const entt::entity> party_entities, Span<const StrView> party_slugs,
+                               const CombatOptions& opts, sim::DeterministicRng& rng,
+                               sim::EventBus* bus = nullptr) const;
 
     // Applies end-of-round poison damage using retail BattlePoisonDamage.
     static i64 ApplyPoisonTick(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr,

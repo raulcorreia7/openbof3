@@ -1,12 +1,12 @@
 #pragma once
 
-#include "camera/orbit_camera.hpp"
-
 #include <bof3/cage_escape.hpp>
 #include <bof3/domain/scene/cedar_scene.hpp>
 #include <bof3/domain/scene/whelp_scene.hpp>
 #include <bof3/types.hpp>
 #include <bof3/world.hpp>
+
+#include "camera/orbit_camera.hpp"
 
 #include <vector>
 

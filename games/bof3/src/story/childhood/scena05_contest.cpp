@@ -8,9 +8,15 @@ namespace bof3::story::childhood {
 namespace {
 
 void NoopVoid(void*) {}
-i8 ZeroVoiceTarget(void*) { return 0; }
-i32 LeadPosX(void* user) { return domain::scenario::TileCoord(static_cast<DomainBridge*>(user)->lead_tile_x); }
-i32 LeadPosY(void* user) { return domain::scenario::TileCoord(static_cast<DomainBridge*>(user)->lead_tile_y); }
+i8 ZeroVoiceTarget(void*) {
+    return 0;
+}
+i32 LeadPosX(void* user) {
+    return domain::scenario::TileCoord(static_cast<DomainBridge*>(user)->lead_tile_x);
+}
+i32 LeadPosY(void* user) {
+    return domain::scenario::TileCoord(static_cast<DomainBridge*>(user)->lead_tile_y);
+}
 
 u32 RunActiveContestScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {
     auto host = bridge.Bind(state, beat);
@@ -173,8 +179,8 @@ ChapterBeat StepContest(ChapterState& state, const StepInput& input) {
         }
     }
 
-    const TriggerEffect effect = EvaluateTriggerPoint(static_cast<u32>(ChapterId::Contest), state.area_id,
-                                                      input.phase, input.position, state.ToTriggerContext(input));
+    const TriggerEffect effect = EvaluateTriggerPoint(static_cast<u32>(ChapterId::Contest), state.area_id, input.phase,
+                                                      input.position, state.ToTriggerContext(input));
     ApplyTriggerEffect(state, effect, beat);
     return beat;
 }

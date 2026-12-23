@@ -28,8 +28,7 @@ constexpr f32 kFlashDecayRate = 4.0f;
 
 } // namespace
 
-BattleScene::BattleScene()
-    : m_growth(&m_masters), m_resolver(&m_spells, &m_dragons, &m_growth) {}
+BattleScene::BattleScene() : m_growth(&m_masters), m_resolver(&m_spells, &m_dragons, &m_growth) {}
 
 f32 BattleScene::SampleTerrainHeight(f32 x, f32 z) const noexcept {
     if (m_field == nullptr || m_field->width == 0u || m_field->height == 0u || m_field->corner_heights.empty()) {
@@ -47,9 +46,7 @@ void BattleScene::LayoutFormationPositions() noexcept {
     const FormationLayout3D& spec = CombatResolver::FormationSpec(m_formation);
     const f32 c = std::cos(m_setup.field_yaw_rad);
     const f32 s = std::sin(m_setup.field_yaw_rad);
-    const auto rotate = [c, s](f32 lx, f32 lz) -> Vec3 {
-        return {lx * c - lz * s, 0.0f, lx * s + lz * c};
-    };
+    const auto rotate = [c, s](f32 lx, f32 lz) -> Vec3 { return {lx * c - lz * s, 0.0f, lx * s + lz * c}; };
 
     for (BattleActorSlot& slot : m_actor_slots) {
         if (slot.is_ally) {
@@ -78,14 +75,18 @@ void BattleScene::SpawnEnemyEntities(entt::registry& reg, Span<const Enemy> enem
         m_enemies.push_back(e);
         m_enemy_defs.push_back(def);
 
-        const i64 scaled_hp = std::max<i64>(
-            1, static_cast<i64>(std::llround(static_cast<f64>(std::max(1, def.hp)) * trial.hp_mul *
-                                             std::max(0.1, m_setup.options.enemy_hp_scale))));
+        const i64 scaled_hp =
+            std::max<i64>(1, static_cast<i64>(std::llround(static_cast<f64>(std::max(1, def.hp)) * trial.hp_mul *
+                                                           std::max(0.1, m_setup.options.enemy_hp_scale))));
         const i64 scaled_ap = std::max<i64>(0, static_cast<i64>(std::llround(static_cast<f64>(def.ap) * trial.ap_mul)));
-        const i64 scaled_pwr = std::max<i64>(1, static_cast<i64>(std::llround(static_cast<f64>(std::max(1, def.pwr)) * trial.core_stat_mul)));
-        const i64 scaled_def = std::max<i64>(0, static_cast<i64>(std::llround(static_cast<f64>(def.def) * trial.def_mul)));
-        const i64 scaled_agl = std::max<i64>(1, static_cast<i64>(std::llround(static_cast<f64>(std::max(1, def.agl)) * trial.agi_mul)));
-        const i64 scaled_int = std::max<i64>(1, static_cast<i64>(std::llround(static_cast<f64>(std::max(1u, def.intellect)) * trial.core_stat_mul)));
+        const i64 scaled_pwr = std::max<i64>(
+            1, static_cast<i64>(std::llround(static_cast<f64>(std::max(1, def.pwr)) * trial.core_stat_mul)));
+        const i64 scaled_def =
+            std::max<i64>(0, static_cast<i64>(std::llround(static_cast<f64>(def.def) * trial.def_mul)));
+        const i64 scaled_agl =
+            std::max<i64>(1, static_cast<i64>(std::llround(static_cast<f64>(std::max(1, def.agl)) * trial.agi_mul)));
+        const i64 scaled_int = std::max<i64>(
+            1, static_cast<i64>(std::llround(static_cast<f64>(std::max(1u, def.intellect)) * trial.core_stat_mul)));
 
         reg.emplace<systems::BaseAttributes>(e, systems::BaseAttributes{
                                                     .level = static_cast<i64>(std::max(1u, def.level)),
@@ -97,25 +98,22 @@ void BattleScene::SpawnEnemyEntities(entt::registry& reg, Span<const Enemy> enem
                                                     .intelligence = scaled_int,
                                                 });
         reg.emplace<systems::Vitals>(e, systems::Vitals{.hp = scaled_hp, .ap = scaled_ap});
-        reg.emplace<Combatant>(e, Combatant{.slot = static_cast<u32>(i),
-                                            .enemy_id = def.id,
-                                            .is_ally = false,
-                                            .is_boss = def.boss});
+        reg.emplace<Combatant>(
+            e, Combatant{.slot = static_cast<u32>(i), .enemy_id = def.id, .is_ally = false, .is_boss = def.boss});
         ElementalAffinity aff{};
         aff.resistance.fill(2u);
         for (usize r = 0u; r < std::min(aff.resistance.size(), def.resistances.size()); ++r) {
             aff.resistance[r] = def.resistances[r];
         }
         reg.emplace<ElementalAffinity>(e, aff);
-        reg.emplace<CombatFlags>(e, CombatFlags{.undead = aff.resistance[5] == 0u,
-                                                .boss = def.boss,
-                                                .enemy_id = def.id});
+        reg.emplace<CombatFlags>(e,
+                                 CombatFlags{.undead = aff.resistance[5] == 0u, .boss = def.boss, .enemy_id = def.id});
         systems::MarkStatsDirty(reg, e);
 
         m_actor_slots.push_back(BattleActorSlot{
             .entity = e,
             .is_ally = false,
-            .anim_index = def.sprite_id,
+            .anim_index = def.id,
             .enemy_id = def.id,
             .slot_index = static_cast<u32>(i),
         });
@@ -156,10 +154,11 @@ void BattleScene::Enter(entt::registry& reg, const GameContent* content, const F
         comb.observing = false;
         comb.escaped = false;
         systems::MarkStatsDirty(reg, a);
+        const auto* ident = reg.try_get<CharacterIdentity>(a);
         m_actor_slots.push_back(BattleActorSlot{
             .entity = a,
             .is_ally = true,
-            .anim_index = static_cast<u32>(i),
+            .anim_index = ident != nullptr ? ident->character_id : static_cast<u32>(i),
             .slot_index = static_cast<u32>(i),
         });
     }
@@ -169,7 +168,8 @@ void BattleScene::Enter(entt::registry& reg, const GameContent* content, const F
     (void)systems::ResolveDirtyStats(reg);
     LayoutFormationPositions();
 
-    m_camera_target = {m_setup.field_origin.x + 0.8f, SampleTerrainHeight(m_setup.field_origin.x, m_setup.field_origin.z) + 0.8f,
+    m_camera_target = {m_setup.field_origin.x + 0.8f,
+                       SampleTerrainHeight(m_setup.field_origin.x, m_setup.field_origin.z) + 0.8f,
                        m_setup.field_origin.z};
     m_camera_yaw_rad = m_setup.field_yaw_rad + 0.65f;
     m_camera_pitch_rad = kDefaultBattlePitch;
@@ -296,8 +296,7 @@ bool BattleScene::CommitCommand(entt::registry& reg, entt::entity actor, const C
         const auto* v = reg.try_get<systems::Vitals>(a);
         const auto* r = reg.try_get<systems::ResolvedAttributes>(a);
         const auto* st = reg.try_get<StatusAilments>(a);
-        const auto it = std::ranges::find_if(m_committed_commands,
-                                             [a](const auto& p) { return p.first == a; });
+        const auto it = std::ranges::find_if(m_committed_commands, [a](const auto& p) { return p.first == a; });
         inputs.push_back(RoundCombatantInput{
             .entity = a,
             .is_ally = true,
@@ -360,8 +359,7 @@ void BattleScene::ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus) {
     // Dragon AP drain upkeep runs at start of transformed ally's turn.
     if (next->is_ally) (void)m_dragons.StepUpkeep(reg, actor, bus);
 
-    const auto it = std::ranges::find_if(m_committed_commands,
-                                         [actor](const auto& p) { return p.first == actor; });
+    const auto it = std::ranges::find_if(m_committed_commands, [actor](const auto& p) { return p.first == actor; });
     CommandChoice choice = it != m_committed_commands.end() ? it->second : CommandChoice{.kind = ActionKind::Attack};
     if (choice.kind == ActionKind::Escape) ++m_escape_attempts;
 
@@ -412,7 +410,8 @@ void BattleScene::ExecuteNextTurn(entt::registry& reg, sim::EventBus* bus) {
 
 void BattleScene::AdvanceRoundEnd(entt::registry& reg, sim::EventBus* bus) {
     for (const BattleActorSlot& s : m_actor_slots) {
-        if (const auto* st = reg.try_get<StatusAilments>(s.entity); st != nullptr && (st->mask & kBattleStatusPoisoned) != 0u) {
+        if (const auto* st = reg.try_get<StatusAilments>(s.entity);
+            st != nullptr && (st->mask & kBattleStatusPoisoned) != 0u) {
             (void)CombatResolver::ApplyPoisonTick(reg, s.entity, bus, &m_damage_fx);
         }
     }
@@ -536,13 +535,22 @@ BattleRenderFrame BattleScene::BuildRenderFrame(const entt::registry& reg) const
         if (v != nullptr && !v->Alive()) continue;
 
         const sim::RenderImage* sampled_image = nullptr;
-        const bool has_clip = m_content != nullptr &&
-                              (slot.is_ally ? (slot.anim_index < m_content->party_animations.size())
-                                            : (slot.anim_index < m_content->enemy_animations.size()));
+        const bool has_clip =
+            m_content != nullptr && (slot.is_ally ? (slot.anim_index < m_content->party_animations.size())
+                                                  : (slot.anim_index < m_content->enemy_animations.size()));
         if (has_clip) {
             const BattleAnimation& anim = slot.is_ally ? m_content->party_animations[slot.anim_index]
                                                        : m_content->enemy_animations[slot.anim_index];
             sampled_image = slot.attacking ? anim.attack.SampleAt(slot.anim_time) : anim.idle.SampleAt(slot.anim_time);
+        }
+        if ((sampled_image == nullptr || sampled_image->width == 0u) && m_content != nullptr) {
+            if (slot.is_ally && slot.anim_index < m_content->sprites.size() &&
+                m_content->sprites[slot.anim_index].width > 0u) {
+                sampled_image = &m_content->sprites[slot.anim_index];
+            } else if (!slot.is_ally && slot.enemy_id < m_content->enemies.size() &&
+                       m_content->enemies[slot.enemy_id].width > 0u) {
+                sampled_image = &m_content->enemies[slot.enemy_id];
+            }
         }
 
         const f32 depth = (slot.world_pos.x - m_camera_target.x) * cam_forward.x +
@@ -550,24 +558,25 @@ BattleRenderFrame BattleScene::BuildRenderFrame(const entt::registry& reg) const
         const bool flashing = slot.flash_timer > 0.01f;
         sorted.push_back(SortedSprite{
             .depth = depth,
-            .sprite = EngineSprite{
-                .position = ToEngineVec3(slot.world_pos),
-                .size = {slot.is_ally ? kAllySpriteWidth : kEnemySpriteWidth,
-                         slot.is_ally ? kAllySpriteHeight : kEnemySpriteHeight},
-                .pivot = {0.5f, 1.0f},
-                .uv_min = {0.0f, 0.0f},
-                .uv_max = {1.0f, 1.0f},
-                .color = flashing ? EngineColor{1.0f, 0.85f, 0.85f, 1.0f} : EngineColor{1.0f, 1.0f, 1.0f, 1.0f},
-                .texture_id = TextureIdForSlot(slot),
-                .brightmap_id = 0u,
-                .layer = 2u,
-                .blend = ENGINE_BLEND_ALPHA,
-                .world_space = true,
-                .mirror = !slot.is_ally,
-                .depth_test = true,
-                .depth_write = false,
-                .flash = flashing,
-            },
+            .sprite =
+                EngineSprite{
+                    .position = ToEngineVec3(slot.world_pos),
+                    .size = {slot.is_ally ? kAllySpriteWidth : kEnemySpriteWidth,
+                             slot.is_ally ? kAllySpriteHeight : kEnemySpriteHeight},
+                    .pivot = {0.5f, 1.0f},
+                    .uv_min = {0.0f, 0.0f},
+                    .uv_max = {1.0f, 1.0f},
+                    .color = flashing ? EngineColor{1.0f, 0.85f, 0.85f, 1.0f} : EngineColor{1.0f, 1.0f, 1.0f, 1.0f},
+                    .texture_id = TextureIdForSlot(slot),
+                    .brightmap_id = 0u,
+                    .layer = 2u,
+                    .blend = ENGINE_BLEND_ALPHA,
+                    .world_space = true,
+                    .mirror = !slot.is_ally,
+                    .depth_test = true,
+                    .depth_write = false,
+                    .flash = flashing,
+                },
             .image = sampled_image,
         });
     }

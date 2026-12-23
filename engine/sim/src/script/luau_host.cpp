@@ -1,7 +1,7 @@
+#include <engine/base/log.hpp>
+
 #include "luau_callbacks_internal.hpp"
 #include "luau_internal.hpp"
-
-#include <engine/base/log.hpp>
 
 #include <algorithm>
 #include <cstdlib>
@@ -106,7 +106,8 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrVi
         err_out = res.error().empty() ? Str("host function failed") : std::move(res.error());
         return -1;
     }
-    lua_checkstack(state, static_cast<int>(res->size()) + 4);
+    constexpr int kReturnStackHeadroom = 4;
+    lua_checkstack(state, static_cast<int>(res->size()) + kReturnStackHeadroom);
     for (const auto& scalar : *res) {
         luau_callbacks_detail::PushLuauScalar(state, scalar);
     }
@@ -115,15 +116,18 @@ int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrVi
 
 int HostFunctionTrampoline(lua_State* state) {
     auto* host = static_cast<LuauHost::Impl*>(lua_touserdata(state, lua_upvalueindex(1)));
+    constexpr int kUpvalueTableIndex = 2;
+    constexpr int kUpvalueFnIndex = 3;
+    constexpr usize kErrorBufBytes = 512u;
     usize tlen = 0;
-    const char* tname = lua_tolstring(state, lua_upvalueindex(2), &tlen);
+    const char* tname = lua_tolstring(state, lua_upvalueindex(kUpvalueTableIndex), &tlen);
     usize flen = 0;
-    const char* fname = lua_tolstring(state, lua_upvalueindex(3), &flen);
+    const char* fname = lua_tolstring(state, lua_upvalueindex(kUpvalueFnIndex), &flen);
     const int argc = lua_gettop(state);
     Opt<Str> err_out;
     const int nret = HostFnCall(state, host, StrView{tname, tlen}, StrView{fname, flen}, argc, err_out);
     if (nret >= 0) return nret;
-    char stack_buf[512];
+    char stack_buf[kErrorBufBytes];
     {
         const Str msg = err_out ? *err_out : Str("host function error");
         const usize copy_len = std::min(msg.size(), sizeof(stack_buf) - 1);
@@ -135,10 +139,12 @@ int HostFunctionTrampoline(lua_State* state) {
 }
 
 void PushHostClosure(lua_State* state, LuauHost::Impl* host, StrView table_name, StrView fn_name) {
+    constexpr int kUpvalueCount = 3;
+    const Str fn_debug_name{fn_name};
     lua_pushlightuserdata(state, host);
     lua_pushlstring(state, table_name.data(), table_name.size());
     lua_pushlstring(state, fn_name.data(), fn_name.size());
-    lua_pushcclosure(state, &HostFunctionTrampoline, fn_name.data(), 3);
+    lua_pushcclosure(state, &HostFunctionTrampoline, fn_debug_name.c_str(), kUpvalueCount);
 }
 
 } // namespace
@@ -172,13 +178,20 @@ LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : world(w), quotas(q) {
 }
 
 LuauHost::Impl::~Impl() {
-    if (alive_token) {
-        alive_token->store(false, std::memory_order_release);
-    }
-    ClearControls();
-    if (l != nullptr) {
-        lua_close(l);
-        l = nullptr;
+    try {
+        if (alive_token) {
+            alive_token->store(false, std::memory_order_release);
+        }
+        ClearControls();
+        if (l != nullptr) {
+            lua_close(l);
+            l = nullptr;
+        }
+    } catch (...) {
+        if (l != nullptr) {
+            lua_close(l);
+            l = nullptr;
+        }
     }
 }
 
@@ -332,7 +345,8 @@ void LuauHost::Impl::InstallHostFunction(StrView table_name, StrView fn_name) {
             }
             lua_createtable(l, 0, 1);
             lua_pushvalue(l, -1);
-            lua_setfield(l, -3, tkey.c_str());
+            constexpr int kParentEnvIdx = -3;
+            lua_setfield(l, kParentEnvIdx, tkey.c_str());
         } else {
             lua_setreadonly(l, -1, 0);
         }

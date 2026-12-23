@@ -70,8 +70,7 @@ bool FactoryChapter::CheckContainerYardTrigger(FactoryState& state, LateAdultCon
     const bool in_x = x_int >= kContainerYardMinX && x_int < kContainerYardMinX + kContainerYardSpan;
     const bool in_y = y_int >= kContainerYardMinY && y_int < kContainerYardMinY + kContainerYardSpan;
     const bool valid_facing = facing == domain::scenario::kFacingUpLeft ||
-                              facing == domain::scenario::kFacingDownLeft ||
-                              facing == domain::scenario::kFacingLeft;
+                              facing == domain::scenario::kFacingDownLeft || facing == domain::scenario::kFacingLeft;
     if (!in_x || !in_y || !valid_facing) return false;
     ctx.vars.bytes[0] = 0u;
     state.yard.trigger_activated = true;
@@ -107,8 +106,7 @@ LaserResult FactoryChapter::TraceColonyLaser(u16 frame, u8 mirror0_dir, u8 mirro
     return TraceMirror1(elapsed, step.next_stage, mirror1_dir, mirror2_dir);
 }
 
-void FactoryChapter::StartColonyLaser(FactoryState& state, LateAdultContext& ctx,
-                                      const ChapterCallbacks& cb) noexcept {
+void FactoryChapter::StartColonyLaser(FactoryState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     state.laser.firing = true;
     state.laser.trace_frame = 0u;
     ctx.SetEventBoth(cb, kEventColonyCraneActive);
@@ -122,8 +120,8 @@ LaserResult FactoryChapter::StepColonyLaser(FactoryState& state, LateAdultContex
     if (state.laser.trace_frame == 5u && cb.play_se != nullptr) {
         cb.play_se(cb.user, domain::scenario::AreaSe(6u));
     }
-    const LaserResult res = TraceColonyLaser(state.laser.trace_frame, state.laser.mirror0_dir,
-                                             state.laser.mirror1_dir, state.laser.mirror2_dir);
+    const LaserResult res = TraceColonyLaser(state.laser.trace_frame, state.laser.mirror0_dir, state.laser.mirror1_dir,
+                                             state.laser.mirror2_dir);
     if (res == LaserResult::Tracing) return res;
     state.laser.firing = false;
     ctx.ClearEventBoth(cb, kEventColonyCraneActive);
@@ -147,9 +145,8 @@ LaserResult FactoryChapter::StepColonyLaser(FactoryState& state, LateAdultContex
 
 bool FactoryChapter::HandleAreaEntry(FactoryState& state, LateAdultContext& ctx, const ChapterCallbacks& cb,
                                      u16 area_id, u8 cell_type) noexcept {
-    if (area_id == kAreaContainerYard || area_id == kAreaFactoryOutside ||
-        area_id == kAreaFactoryOutsideSecond || area_id == kAreaFactoryBlockRoom ||
-        area_id == kAreaColonyOutside) {
+    if (area_id == kAreaContainerYard || area_id == kAreaFactoryOutside || area_id == kAreaFactoryOutsideSecond ||
+        area_id == kAreaFactoryBlockRoom || area_id == kAreaColonyOutside) {
         state.entered_factory = true;
         return true;
     }
@@ -187,8 +184,7 @@ ChapterStatus FactoryChapter::StepOasisArrival(FactoryState& state, LateAdultCon
     return ChapterStatus::Running;
 }
 
-ChapterStatus FactoryChapter::Step(FactoryState& state, LateAdultContext& ctx,
-                                   const ChapterCallbacks& cb) noexcept {
+ChapterStatus FactoryChapter::Step(FactoryState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     if (state.laser.firing) {
         (void)StepColonyLaser(state, ctx, cb);
         return ChapterStatus::Running;

@@ -93,8 +93,7 @@ struct LuauNamedEvent {
 
 using LuauScalar = std::variant<std::monostate, bool, f64, Str>;
 using LuauHostFn = std::function<Expected<std::vector<LuauScalar>, Str>(StrView mod_id, Span<const LuauScalar> args)>;
-using ScriptEventHook =
-    std::function<void(StrID name, Span<const std::pair<Str, LuauScalar>> fields, bool immediate)>;
+using ScriptEventHook = std::function<void(StrID name, Span<const std::pair<Str, LuauScalar>> fields, bool immediate)>;
 
 class LuauHost;
 

@@ -1,13 +1,13 @@
 #pragma once
 
+#include <bof3/events.hpp>
+#include <bof3/world.hpp>
+
 #include "menu/config_window.hpp"
 #include "menu/name_entry.hpp"
 #include "menu/start_screen.hpp"
 #include "menu/window_chrome.hpp"
 #include "title/title_screen.hpp"
-
-#include <bof3/events.hpp>
-#include <bof3/world.hpp>
 
 #include <vector>
 

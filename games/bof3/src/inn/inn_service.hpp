@@ -1,12 +1,12 @@
 #pragma once
 
-#include "menu/window_chrome.hpp"
-
 #include <bof3/components.hpp>
 #include <bof3/events.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/types.hpp>
+
+#include "menu/window_chrome.hpp"
 
 #include <entt/entity/registry.hpp>
 #include <entt/signal/dispatcher.hpp>

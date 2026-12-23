@@ -3,8 +3,8 @@
 // Runtime coordinator for BoF3 RmlUi screens and NativeOverlayBackend fallback.
 // Supports live bof3.classic <-> bof3.modern theme swaps and live backend hot-swapping.
 
-#include <bof3/ui/ui_view_model.hpp>
 #include <bof3/ui/ui_screen_validator.hpp>
+#include <bof3/ui/ui_view_model.hpp>
 #include <engine/client/notification_center.hpp>
 #include <engine/client/ui_backend.hpp>
 

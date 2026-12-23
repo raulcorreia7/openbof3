@@ -26,42 +26,26 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
     m_api.track_connection = &GameHost::CbTrackConnection;
 
     m_render_services = {
-        ENGINE_CONTRACT_ABI_VERSION,
-        static_cast<u32>(sizeof(EngineRender)),
-        &GameHost::CbUploadTexture,
-        &GameHost::CbSetPalette,
-        &GameHost::CbSetCamera,
-        &GameHost::CbSetEnvironment,
-        &GameHost::CbDrawMeshes,
-        &GameHost::CbDrawSprites,
+        ENGINE_CONTRACT_ABI_VERSION, static_cast<u32>(sizeof(EngineRender)),
+        &GameHost::CbUploadTexture,  &GameHost::CbSetPalette,
+        &GameHost::CbSetCamera,      &GameHost::CbSetEnvironment,
+        &GameHost::CbDrawMeshes,     &GameHost::CbDrawSprites,
     };
     m_audio_services = {
-        ENGINE_CONTRACT_ABI_VERSION,
-        static_cast<u32>(sizeof(EngineAudio)),
-        &GameHost::CbLoadBank,
-        &GameHost::CbPlayMusic,
-        &GameHost::CbStopMusic,
-        &GameHost::CbPlaySound,
-        &GameHost::CbPlayVoice,
-        &GameHost::CbSetReverb,
-        &GameHost::CbSetVolume,
-        &GameHost::CbSubmitPCM,
+        ENGINE_CONTRACT_ABI_VERSION, static_cast<u32>(sizeof(EngineAudio)),
+        &GameHost::CbLoadBank,       &GameHost::CbPlayMusic,
+        &GameHost::CbStopMusic,      &GameHost::CbPlaySound,
+        &GameHost::CbPlayVoice,      &GameHost::CbSetReverb,
+        &GameHost::CbSetVolume,      &GameHost::CbSubmitPCM,
     };
     m_vfs_services = {
-        ENGINE_CONTRACT_ABI_VERSION,
-        static_cast<u32>(sizeof(EngineVFS)),
-        &GameHost::CbStatFile,
-        &GameHost::CbReadFile,
-        &GameHost::CbPrefetchFile,
-        &GameHost::CbGetContent,
+        ENGINE_CONTRACT_ABI_VERSION, static_cast<u32>(sizeof(EngineVFS)), &GameHost::CbStatFile,
+        &GameHost::CbReadFile,       &GameHost::CbPrefetchFile,           &GameHost::CbGetContent,
     };
     m_ui_services = {
-        ENGINE_CONTRACT_ABI_VERSION,
-        static_cast<u32>(sizeof(EngineUI)),
-        &GameHost::CbShowScreen,
-        &GameHost::CbHideScreen,
-        &GameHost::CbSetUIValue,
-        &GameHost::CbNotify,
+        ENGINE_CONTRACT_ABI_VERSION, static_cast<u32>(sizeof(EngineUI)),
+        &GameHost::CbShowScreen,     &GameHost::CbHideScreen,
+        &GameHost::CbSetUIValue,     &GameHost::CbNotify,
         &GameHost::CbRumble,
     };
 

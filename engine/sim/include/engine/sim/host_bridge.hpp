@@ -127,14 +127,19 @@ struct RumbleRequest {
     u32 duration_ms = 0u;
 };
 
+inline constexpr f32 kDefaultSceneNearPlane = 0.05f;
+inline constexpr f32 kDefaultSceneFarPlane = 500.0f;
+inline constexpr f32 kDefaultNoonHours = 12.0f;
+inline constexpr f32 kDefaultNotificationTtlSec = 3.0f;
+
 struct SceneCamera {
     Vec3 target{0.0f};
     Vec3 angles{0.0f};
     Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
     f32 distance = 0.0f;
     f32 focal_length = 0.0f;
-    f32 near_plane = 0.05f;
-    f32 far_plane = 500.0f;
+    f32 near_plane = kDefaultSceneNearPlane;
+    f32 far_plane = kDefaultSceneFarPlane;
     u64 cut_epoch = 0u;
     bool allow_widescreen = true;
     bool active = false;
@@ -194,7 +199,7 @@ struct SceneEnvironment {
     Vec4 sun_color{1.0f};
     u8 weather_kind = 0u;
     f32 weather_intensity = 0.0f;
-    f32 time_of_day = 12.0f;
+    f32 time_of_day = kDefaultNoonHours;
     u8 tonemap = 0u;
     bool interior = false;
     u8 widescreen_mode = 0u;
@@ -234,7 +239,7 @@ struct UINotification {
     u8 severity = 0u;
     Str title;
     Str body;
-    f32 ttl_sec = 3.0f;
+    f32 ttl_sec = kDefaultNotificationTtlSec;
 };
 
 struct UIFrameCommands {

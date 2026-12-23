@@ -401,10 +401,10 @@ static int TestFullRuntimeControlAbi(void) {
           OPENBOF_EDITOR_STATUS_OK);
 
     /* All 12 runtime state domains respond, merge recursively, and delete null keys. */
-    static const char* const kDomains[12] = {"party",    "battle", "inventory",  "scaling", "atmosphere", "flags",
-                                             "dialogue", "shop",   "encounters", "camera",  "audio",      "locale"};
+    static const char* const domains[12] = {"party",    "battle", "inventory",  "scaling", "atmosphere", "flags",
+                                            "dialogue", "shop",   "encounters", "camera",  "audio",      "locale"};
     for (size_t i = 0U; i < 12U; ++i) {
-        CHECK(openbof_editor_get_state_json(host, kDomains[i], buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+        CHECK(openbof_editor_get_state_json(host, domains[i], buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
         CHECK(buf[0] == '{');
     }
     CHECK(openbof_editor_get_state_json(host, "nonexistent", buf, sizeof(buf), &written) ==

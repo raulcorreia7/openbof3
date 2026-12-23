@@ -134,7 +134,8 @@ void FishingGame::LoadSpecies(const sim::PrototypeDb& catalog) {
         }
         m_species.push_back(std::move(spec));
     }
-    std::sort(m_species.begin(), m_species.end(), [](const FishSpecies& a, const FishSpecies& b) { return a.id < b.id; });
+    std::sort(m_species.begin(), m_species.end(),
+              [](const FishSpecies& a, const FishSpecies& b) { return a.id < b.id; });
 }
 
 void FishingGame::LoadRods(const sim::PrototypeDb& catalog) {
@@ -183,14 +184,16 @@ void FishingGame::LoadTrades(const sim::PrototypeDb& catalog) {
         for (const auto& [key, val] : rec->numbers) {
             const u32 fish_id = ParseFishKeyId(key);
             if (fish_id != 0u && val > 0.0) {
-                trade.cost.push_back(ManilloIngredient{.fish_id = fish_id, .quantity = static_cast<u32>(std::llround(val))});
+                trade.cost.push_back(
+                    ManilloIngredient{.fish_id = fish_id, .quantity = static_cast<u32>(std::llround(val))});
             }
         }
         std::sort(trade.cost.begin(), trade.cost.end(),
                   [](const ManilloIngredient& a, const ManilloIngredient& b) { return a.fish_id < b.fish_id; });
         m_trades.push_back(std::move(trade));
     }
-    std::sort(m_trades.begin(), m_trades.end(), [](const ManilloTrade& a, const ManilloTrade& b) { return a.id < b.id; });
+    std::sort(m_trades.begin(), m_trades.end(),
+              [](const ManilloTrade& a, const ManilloTrade& b) { return a.id < b.id; });
 }
 
 void FishingGame::LoadSpots(const sim::PrototypeDb& catalog) {
@@ -205,7 +208,8 @@ void FishingGame::LoadSpots(const sim::PrototypeDb& catalog) {
         for (const auto& [key, val] : rec->numbers) {
             const u32 fish_id = ParseFishKeyId(key);
             if (fish_id != 0u && val > 0.0) {
-                spot.stock.push_back(SpotFishEntry{.fish_id = fish_id, .population = static_cast<u32>(std::llround(val))});
+                spot.stock.push_back(
+                    SpotFishEntry{.fish_id = fish_id, .population = static_cast<u32>(std::llround(val))});
             }
         }
         for (usize slot = 0u; slot < kSpotTradeSlots; ++slot) {
@@ -218,7 +222,8 @@ void FishingGame::LoadSpots(const sim::PrototypeDb& catalog) {
                   [](const SpotFishEntry& a, const SpotFishEntry& b) { return a.fish_id < b.fish_id; });
         m_spots.push_back(std::move(spot));
     }
-    std::sort(m_spots.begin(), m_spots.end(), [](const FishingSpot& a, const FishingSpot& b) { return a.index < b.index; });
+    std::sort(m_spots.begin(), m_spots.end(),
+              [](const FishingSpot& a, const FishingSpot& b) { return a.index < b.index; });
 }
 
 bool FishingGame::EnterSpot(u32 spot_index) {
@@ -724,8 +729,8 @@ void FishingGame::AppendSprites(FishingRenderBatch& out, f32) const {
     }
 
     const f32 gauge_fill = m_state == FishingState::CastRadar ? m_cast_power : m_tension;
-    const EngineColor gauge_col = gauge_fill > 0.78f ? EngineColor{0.95f, 0.25f, 0.20f, 1.0f}
-                                                     : EngineColor{0.25f, 0.88f, 0.45f, 1.0f};
+    const EngineColor gauge_col =
+        gauge_fill > 0.78f ? EngineColor{0.95f, 0.25f, 0.20f, 1.0f} : EngineColor{0.25f, 0.88f, 0.45f, 1.0f};
     push_sprite({0.5f, 0.90f, 0.0f}, {std::max(0.02f, 0.40f * gauge_fill), 0.035f}, gauge_col, kGaugeTextureId, 6u,
                 false);
 }

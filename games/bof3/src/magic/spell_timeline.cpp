@@ -15,11 +15,12 @@ constexpr u16 kElemEarth = kBattleElementEarth;
 constexpr u16 kElemWind = kBattleElementWind;
 constexpr u16 kElemHoly = kBattleElementHoly;
 
-constexpr SpellTimelineDef MakeSpell(
-    u16 id, SpellCategory cat, SpellDispatchKind dispatch, u16 elem = kElemNone, u8 windup = 6u,
-    u8 cast = 10u, u8 impact = 8u, u8 recovery = 6u, u8 hits = 1u, SpellCameraCue cam = SpellCameraCue::PanTargets,
-    f32 shake = 0.0f, bool flash = false, Vec4 flash_col = {1.0f, 1.0f, 1.0f, 0.4f},
-    SpellBridgeKind bridge = SpellBridgeKind::None, bool target_all = false, u8 status_bit = 0u) noexcept {
+constexpr SpellTimelineDef MakeSpell(u16 id, SpellCategory cat, SpellDispatchKind dispatch, u16 elem = kElemNone,
+                                     u8 windup = 6u, u8 cast = 10u, u8 impact = 8u, u8 recovery = 6u, u8 hits = 1u,
+                                     SpellCameraCue cam = SpellCameraCue::PanTargets, f32 shake = 0.0f,
+                                     bool flash = false, Vec4 flash_col = {1.0f, 1.0f, 1.0f, 0.4f},
+                                     SpellBridgeKind bridge = SpellBridgeKind::None, bool target_all = false,
+                                     u8 status_bit = 0u) noexcept {
     return SpellTimelineDef{
         .effect_id = id,
         .category = cat,
@@ -140,15 +141,15 @@ constexpr std::array<SpellTimelineDef, kSpellTimelineCount> BuildSpellTable() no
         MakeSpell(88, C::Debuff, D::Debuff, kElemEarth, 6, 10, 8, 6, 1, K::PanTargets, 0.0f, false, kEarth),
         MakeSpell(91, C::AttackSpell, D::Damage, kElemFire, 6, 10, 10, 6, 1, K::PanTargets, 0.2f, true, kRed,
                   B::RingFlare),
-        MakeSpell(92, C::AttackSpell, D::Damage, kElemFire, 8, 12, 10, 6, 1, K::WideDramatic, 0.3f, true, kRed,
-                  B::None, true),
-        MakeSpell(93, C::AttackSpell, D::Damage, kElemFire, 10, 16, 14, 8, 1, K::OrbitSweep, 0.45f, true, kRed,
-                  B::None, true),
+        MakeSpell(92, C::AttackSpell, D::Damage, kElemFire, 8, 12, 10, 6, 1, K::WideDramatic, 0.3f, true, kRed, B::None,
+                  true),
+        MakeSpell(93, C::AttackSpell, D::Damage, kElemFire, 10, 16, 14, 8, 1, K::OrbitSweep, 0.45f, true, kRed, B::None,
+                  true),
         MakeSpell(94, C::AttackSpell, D::Damage, kElemFrost, 6, 10, 8, 6, 1, K::PanTargets, 0.1f, true, kIce),
         MakeSpell(95, C::AttackSpell, D::Damage, kElemFrost, 8, 12, 10, 6, 1, K::WideDramatic, 0.25f, true, kIce,
                   B::None, true),
-        MakeSpell(96, C::AttackSpell, D::Damage, kElemFrost, 10, 16, 14, 8, 1, K::OrbitSweep, 0.4f, true, kIce,
-                  B::None, true),
+        MakeSpell(96, C::AttackSpell, D::Damage, kElemFrost, 10, 16, 14, 8, 1, K::OrbitSweep, 0.4f, true, kIce, B::None,
+                  true),
         MakeSpell(97, C::AttackSpell, D::Damage, kElemElec, 6, 10, 8, 6, 1, K::PanTargets, 0.15f, true, kGold,
                   B::BoltChain),
         MakeSpell(98, C::AttackSpell, D::Damage, kElemElec, 8, 12, 10, 6, 1, K::WideDramatic, 0.3f, true, kGold,

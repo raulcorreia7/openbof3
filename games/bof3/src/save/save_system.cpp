@@ -791,7 +791,8 @@ Expected<u32, SaveError> WriteMemoryCardSave(MutByteSpan card, StrView filename,
     if (card.size() != kPs1MemCardSize) return std::unexpected(SaveError::InvalidCardSize);
     if (!ValidateMemoryCard(card)) return std::unexpected(SaveError::ChecksumMismatch);
     if (payload.size() > kPs1MemCardMaxSaveBytes) return std::unexpected(SaveError::NoSpace);
-    const usize blocks_needed = std::max<usize>(1u, (payload.size() + kPs1MemCardBlockSize - 1u) / kPs1MemCardBlockSize);
+    const usize blocks_needed =
+        std::max<usize>(1u, (payload.size() + kPs1MemCardBlockSize - 1u) / kPs1MemCardBlockSize);
     std::vector<u32> chosen;
     if (preferred_slot >= 1u && preferred_slot <= kPs1MemCardSlotCount) {
         const u8 st = static_cast<u8>(card[usize{preferred_slot} * kPs1MemCardFrameSize]);
@@ -808,10 +809,12 @@ Expected<u32, SaveError> WriteMemoryCardSave(MutByteSpan card, StrView filename,
         const u32 slot = chosen[i];
         MutByteSpan dir{card.data() + usize{slot} * kPs1MemCardFrameSize, kPs1MemCardFrameSize};
         std::fill(dir.begin(), dir.end(), byte{0u});
-        const u8 state = i == 0u ? kPs1StateInUseFirst : (i + 1u == chosen.size() ? kPs1StateInUseLast : kPs1StateInUseMid);
+        const u8 state =
+            i == 0u ? kPs1StateInUseFirst : (i + 1u == chosen.size() ? kPs1StateInUseLast : kPs1StateInUseMid);
         WriteLe32(dir, 0u, state);
         WriteLe32(dir, kPs1DirSizeOffset, static_cast<u32>(payload.size()));
-        WriteLe16(dir, kPs1DirNextBlockOffset, i + 1u < chosen.size() ? static_cast<u16>(chosen[i + 1u] - 1u) : kPs1NextEnd);
+        WriteLe16(dir, kPs1DirNextBlockOffset,
+                  i + 1u < chosen.size() ? static_cast<u16>(chosen[i + 1u] - 1u) : kPs1NextEnd);
         if (i == 0u) {
             const usize copy_len = std::min(kPs1DirFilenameBytes, filename.size());
             std::memcpy(dir.data() + kPs1DirFilenameOffset, filename.data(), copy_len);

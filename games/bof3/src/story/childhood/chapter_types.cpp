@@ -50,10 +50,8 @@ void BridgeBattleEncounter(void* user, i32 x, i32 y, i32 encounter) {
 
 void BridgeBattleScripted(void* user, i32 scripted_id) {
     auto* b = AsBridge(user);
-    b->beat->Emit({.kind = ChapterActionKind::StartBattle,
-                   .id = static_cast<u32>(scripted_id),
-                   .aux = 1u,
-                   .label = "scripted"});
+    b->beat->Emit(
+        {.kind = ChapterActionKind::StartBattle, .id = static_cast<u32>(scripted_id), .aux = 1u, .label = "scripted"});
 }
 
 void BridgeAreaChange(void* user, i32 area_id, i32 x, i32 y, i32 entry) {
@@ -107,7 +105,10 @@ void BridgePlaySe(void* user, u32 se_id) {
 void BridgeBgmPlay(void* user, i32 id, i32 level, i32 shape) {
     auto* b = AsBridge(user);
     b->state->bgm_id = static_cast<u8>(id);
-    b->beat->Emit({.kind = ChapterActionKind::PlayBgm, .id = static_cast<u32>(id), .aux = static_cast<u32>(level), .x = static_cast<f32>(shape)});
+    b->beat->Emit({.kind = ChapterActionKind::PlayBgm,
+                   .id = static_cast<u32>(id),
+                   .aux = static_cast<u32>(level),
+                   .x = static_cast<f32>(shape)});
 }
 
 void BridgeBgmPause(void* user, i32 id) {
@@ -119,19 +120,31 @@ void BridgeBgmResume(void* user, i32 id) {
 }
 
 void BridgeBgmFadeOut(void* user, i32 id, i32 level, i32 shape) {
-    AsBridge(user)->beat->Emit({.kind = ChapterActionKind::FadeOutBgm, .id = static_cast<u32>(id), .aux = static_cast<u32>(level), .x = static_cast<f32>(shape)});
+    AsBridge(user)->beat->Emit({.kind = ChapterActionKind::FadeOutBgm,
+                                .id = static_cast<u32>(id),
+                                .aux = static_cast<u32>(level),
+                                .x = static_cast<f32>(shape)});
 }
 
 void BridgeSeqFadeOut(void* user, i32 sep, i32 seq, i32 level, i32 ticks) {
-    AsBridge(user)->beat->Emit({.kind = ChapterActionKind::FadeOutSeq, .id = static_cast<u32>(seq), .aux = static_cast<u32>(sep), .x = static_cast<f32>(level), .y = static_cast<f32>(ticks)});
+    AsBridge(user)->beat->Emit({.kind = ChapterActionKind::FadeOutSeq,
+                                .id = static_cast<u32>(seq),
+                                .aux = static_cast<u32>(sep),
+                                .x = static_cast<f32>(level),
+                                .y = static_cast<f32>(ticks)});
 }
 
 void BridgeSeqStop(void* user, i32 sep, i32 seq) {
-    AsBridge(user)->beat->Emit({.kind = ChapterActionKind::StopSeq, .id = static_cast<u32>(seq), .aux = static_cast<u32>(sep)});
+    AsBridge(user)->beat->Emit(
+        {.kind = ChapterActionKind::StopSeq, .id = static_cast<u32>(seq), .aux = static_cast<u32>(sep)});
 }
 
 void BridgeSeqPlay(void* user, i32 sep, i32 seq, i32 level, i32 shape) {
-    AsBridge(user)->beat->Emit({.kind = ChapterActionKind::PlayBgm, .id = static_cast<u32>(seq), .aux = static_cast<u32>(sep), .x = static_cast<f32>(level), .y = static_cast<f32>(shape)});
+    AsBridge(user)->beat->Emit({.kind = ChapterActionKind::PlayBgm,
+                                .id = static_cast<u32>(seq),
+                                .aux = static_cast<u32>(sep),
+                                .x = static_cast<f32>(level),
+                                .y = static_cast<f32>(shape)});
 }
 
 void BridgeXaStart(void* user, i32 track, i32 mode) {
@@ -298,7 +311,8 @@ void ChapterState::JoinMember(PartyMember member, ChapterBeat* beat) noexcept {
     party_mask |= bit;
     active_party_mask |= bit;
     if (beat != nullptr) {
-        beat->Emit({.kind = ChapterActionKind::JoinParty, .id = static_cast<u32>(member), .party_mask = active_party_mask});
+        beat->Emit(
+            {.kind = ChapterActionKind::JoinParty, .id = static_cast<u32>(member), .party_mask = active_party_mask});
     }
 }
 
@@ -307,7 +321,8 @@ void ChapterState::LeaveMember(PartyMember member, ChapterBeat* beat) noexcept {
     party_mask &= ~bit;
     active_party_mask &= ~bit;
     if (beat != nullptr) {
-        beat->Emit({.kind = ChapterActionKind::LeaveParty, .id = static_cast<u32>(member), .party_mask = active_party_mask});
+        beat->Emit(
+            {.kind = ChapterActionKind::LeaveParty, .id = static_cast<u32>(member), .party_mask = active_party_mask});
     }
 }
 
@@ -356,13 +371,15 @@ void ChapterState::GrantItem(VitalItemId item, ChapterBeat* beat) noexcept {
 void ChapterState::ChangeArea(AreaId area, f32 x, f32 y, u32 entry_flags, ChapterBeat* beat) noexcept {
     area_id = static_cast<u32>(area);
     if (beat != nullptr) {
-        beat->Emit({.kind = ChapterActionKind::ChangeArea, .id = static_cast<u32>(area), .aux = entry_flags, .x = x, .y = y});
+        beat->Emit(
+            {.kind = ChapterActionKind::ChangeArea, .id = static_cast<u32>(area), .aux = entry_flags, .x = x, .y = y});
     }
 }
 
 void ChapterState::StartBattle(EncounterId encounter, StrView label, ChapterBeat* beat) noexcept {
     if (beat != nullptr) {
-        beat->Emit({.kind = ChapterActionKind::StartBattle, .id = static_cast<u32>(encounter), .aux = 1u, .label = label});
+        beat->Emit(
+            {.kind = ChapterActionKind::StartBattle, .id = static_cast<u32>(encounter), .aux = 1u, .label = label});
     }
 }
 

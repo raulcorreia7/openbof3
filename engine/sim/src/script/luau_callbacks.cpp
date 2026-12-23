@@ -1,6 +1,6 @@
-#include "luau_callbacks_internal.hpp"
-
 #include <engine/base/log.hpp>
+
+#include "luau_callbacks_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -76,7 +76,8 @@ int EventsEmit(lua_State* state) {
     if (payload_type == LUA_TTABLE) {
         if (!ReadEventTable(state, 2, host.pending_event_fields)) {
             host.pending_event_fields.clear();
-            luaL_error(state, "events.emit table payload must map non-empty strings to finite numbers, strings, or booleans");
+            luaL_error(state,
+                       "events.emit table payload must map non-empty strings to finite numbers, strings, or booleans");
         }
         if (host.pending) {
             host.pending->structured_events.push_back({id, std::move(host.pending_event_fields), true});
@@ -121,7 +122,9 @@ int EventsTrigger(lua_State* state) {
     if (payload_type == LUA_TTABLE) {
         if (!ReadEventTable(state, 2, host.pending_event_fields)) {
             host.pending_event_fields.clear();
-            luaL_error(state, "events.trigger table payload must map non-empty strings to finite numbers, strings, or booleans");
+            luaL_error(
+                state,
+                "events.trigger table payload must map non-empty strings to finite numbers, strings, or booleans");
         }
         std::vector<std::pair<Str, LuauScalar>> fields = std::move(host.pending_event_fields);
         host.pending_event_fields.clear();
@@ -196,11 +199,12 @@ void PushLuauScalar(lua_State* state, const LuauScalar& value) {
 }
 
 void PushEventTable(lua_State* state, Span<const std::pair<Str, LuauScalar>> fields) {
+    constexpr int kTableIndex = -3;
     lua_createtable(state, 0, static_cast<int>(fields.size()));
     for (const auto& [k, v] : fields) {
         lua_pushlstring(state, k.data(), k.size());
         PushLuauScalar(state, v);
-        lua_rawset(state, -3);
+        lua_rawset(state, kTableIndex);
     }
 }
 

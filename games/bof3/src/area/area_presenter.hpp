@@ -1,12 +1,12 @@
 #pragma once
 
-#include "camera/orbit_camera.hpp"
-
 #include <bof3/content.hpp>
 #include <bof3/field_story.hpp>
 #include <bof3/types.hpp>
 #include <bof3/world.hpp>
 #include <engine/sim/game_api_abi.h>
+
+#include "camera/orbit_camera.hpp"
 
 #include <ankerl/unordered_dense.h>
 #include <vector>

@@ -37,7 +37,22 @@ constexpr std::array<std::array<u8, kDefaultFormationPartyWidth>, kFullFormation
 
 // Verified byte-for-byte against g_BattleLearnOdds in src/overlays/battle/battle/15/battle_actor_effects.c.
 constexpr std::array<u8, kBattleLearnOddsCount> kLearnOdds{{
-    1u, 2u, 4u, 8u, 12u, 16u, 24u, 48u, 1u, 2u, 3u, 6u, 8u, 12u, 18u, 36u,
+    1u,
+    2u,
+    4u,
+    8u,
+    12u,
+    16u,
+    24u,
+    48u,
+    1u,
+    2u,
+    3u,
+    6u,
+    8u,
+    12u,
+    18u,
+    36u,
 }};
 
 BossDescriptor MakeBoss(u32 overlay_id, StrView overlay_name, bool phases = true, bool signature = true) noexcept {
@@ -140,16 +155,14 @@ std::array<BossDescriptor, kBossDescriptorCount> BuildBossTable() noexcept {
 BossAi::BossAi() : m_bosses(BuildBossTable()) {}
 
 const BossDescriptor* BossAi::FindBoss(u32 overlay_id) const noexcept {
-    const auto it = std::ranges::find_if(m_bosses, [overlay_id](const BossDescriptor& b) {
-        return b.overlay_id == overlay_id;
-    });
+    const auto it =
+        std::ranges::find_if(m_bosses, [overlay_id](const BossDescriptor& b) { return b.overlay_id == overlay_id; });
     return it != m_bosses.end() ? &(*it) : nullptr;
 }
 
 const BossDescriptor* BossAi::FindByEncounter(u32 encounter_id) const noexcept {
-    const auto it = std::ranges::find_if(m_bosses, [encounter_id](const BossDescriptor& b) {
-        return b.encounter_id == encounter_id;
-    });
+    const auto it = std::ranges::find_if(
+        m_bosses, [encounter_id](const BossDescriptor& b) { return b.encounter_id == encounter_id; });
     return it != m_bosses.end() ? &(*it) : nullptr;
 }
 
@@ -177,7 +190,8 @@ EnemyActionDecision BossAi::ChooseAction(const EnemyTacticsContext& ctx, sim::De
 
     const usize pattern = std::min<usize>(ctx.pattern_id, kEnemyTacticsPatternCount - 1u);
     const u32 slot = static_cast<u32>(rng.Range(0u, 3u));
-    const auto raw_choice = static_cast<EnemyChoiceKind>((kActionSlots[pattern] >> (slot * 2u)) & 0x03u);
+    const auto raw_choice =
+        static_cast<EnemyChoiceKind>((static_cast<u32>(kActionSlots[pattern]) >> (slot * 2u)) & 0x03u);
 
     switch (raw_choice) {
     case EnemyChoiceKind::Attack:
@@ -214,9 +228,8 @@ BossReactionEvent BossAi::EvaluateReactions(Span<const Tactics> reactions, f64 h
         }
         out.triggered = true;
         out.reaction_pattern = rx.pattern;
-        out.counter_attack =
-            rx.condition == static_cast<u32>(EnemyReactionTrigger::HitByMagic) ||
-            rx.condition == static_cast<u32>(EnemyReactionTrigger::HitByPhysical);
+        out.counter_attack = rx.condition == static_cast<u32>(EnemyReactionTrigger::HitByMagic) ||
+                             rx.condition == static_cast<u32>(EnemyReactionTrigger::HitByPhysical);
         if (!rx.skills.empty()) {
             const usize pick = static_cast<usize>(rng.Range(0u, static_cast<u64>(rx.skills.size() - 1u)));
             out.skill_id = rx.skills[pick];

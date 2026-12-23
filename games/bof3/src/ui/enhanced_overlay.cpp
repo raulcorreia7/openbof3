@@ -515,7 +515,8 @@ void EnhancedOverlay::AdjustDev(usize row, i32 delta) {
 OverlayRowView EnhancedOverlay::DescribeDisplay(usize row) const {
     switch (row) {
     case 0u:
-        return {"Resolution", kResolutions[std::min<usize>(m_display.resolution_index, kResolutions.size() - 1u)], true};
+        return {"Resolution", kResolutions[std::min<usize>(m_display.resolution_index, kResolutions.size() - 1u)],
+                true};
     case 1u:
         return {"Aspect Ratio", AspectLabel(m_display.aspect), true};
     case 2u:

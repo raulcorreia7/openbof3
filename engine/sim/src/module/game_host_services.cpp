@@ -11,6 +11,9 @@ namespace {
 constexpr usize kMaxTextureBytes = 256u * 1024u * 1024u;
 constexpr usize kMaxAudioBankBytes = 64u * 1024u * 1024u;
 constexpr usize kMaxPCMFramesPerCall = 192000u;
+constexpr f32 kMinSoundPitch = 0.1f;
+constexpr f32 kMaxSoundPitch = 8.0f;
+constexpr f32 kMinNoticeTtlSec = 0.1f;
 
 [[nodiscard]] bool FiniteVec2(EngineVec2 v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y);
@@ -132,7 +135,8 @@ bool GameHost::CbSetPalette(void* host, u64 palette_id, const u32* rgba8, usize 
     try {
         auto& palettes = bridge->frame.palettes;
         auto it = std::ranges::find_if(palettes, [palette_id](const auto& p) { return p.first == palette_id; });
-        auto& target = (it != palettes.end()) ? it->second : palettes.emplace_back(palette_id, std::vector<u32>{}).second;
+        auto& target =
+            (it != palettes.end()) ? it->second : palettes.emplace_back(palette_id, std::vector<u32>{}).second;
         target.assign(rgba8, rgba8 + count);
         return true;
     } catch (...) {
@@ -279,7 +283,7 @@ bool GameHost::CbPlaySound(void* host, const EngineSound* sound) noexcept {
         cmd.kind = AudioCommand::Kind::PlaySound;
         cmd.id = sound->sound_id;
         cmd.gain = std::clamp(sound->gain, 0.0f, 2.0f);
-        cmd.pitch = std::clamp(sound->pitch, 0.1f, 8.0f);
+        cmd.pitch = std::clamp(sound->pitch, kMinSoundPitch, kMaxSoundPitch);
         cmd.pan = std::clamp(sound->pan, -1.0f, 1.0f);
         cmd.position = ToVec3(sound->position);
         cmd.spatial = sound->spatial;
@@ -439,7 +443,7 @@ bool GameHost::CbNotify(void* host, u8 severity, cstr title, cstr body, f32 ttl_
     if (!bridge || !std::isfinite(ttl_sec)) return false;
     try {
         bridge->frame.ui_commands.notifications.push_back(
-            {severity, Str{title ? title : ""}, Str{body ? body : ""}, std::max(0.1f, ttl_sec)});
+            {severity, Str{title ? title : ""}, Str{body ? body : ""}, std::max(kMinNoticeTtlSec, ttl_sec)});
         return true;
     } catch (...) {
         return false;

@@ -631,8 +631,10 @@ void StepAdultMineLate(AdultMineStep step, Host& host, const AdultMineOps& ops) 
         StepSynCity(host, ops);
         break;
     case AdultMineStep::MikbaFight:
-        if (host.cursor->sub_step <= 5u || host.cursor->sub_step == 100u) StepMikbaEarly(host, ops);
-        else StepMikbaLate(host, ops);
+        if (host.cursor->sub_step <= 5u || host.cursor->sub_step == 100u)
+            StepMikbaEarly(host, ops);
+        else
+            StepMikbaLate(host, ops);
         break;
     default:
         break;
@@ -647,8 +649,10 @@ void StepAdultMine(Host& host, const AdultMineOps& ops) noexcept {
     }
     switch (step) {
     case AdultMineStep::Awakening:
-        if (host.cursor->sub_step <= 5u) StepAwakeningEarly(host, ops);
-        else StepAwakeningLate(host, ops);
+        if (host.cursor->sub_step <= 5u)
+            StepAwakeningEarly(host, ops);
+        else
+            StepAwakeningLate(host, ops);
         break;
     case AdultMineStep::EnterMine:
         StepEnterMine(host, ops);

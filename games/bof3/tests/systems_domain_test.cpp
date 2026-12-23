@@ -250,7 +250,8 @@ TEST_CASE("bof3 systems: 8v16 battle, boss phases, and ruleset swap") {
     CHECK(ResolveDirtyStats(reg) == 24u);
 
     const entt::entity caster = roster.active_members.back();
-    AttachModifier(reg, caster, StatModifier{"buff.enlighten"_id, caster, StatKind::Intelligence, ModifierOp::Flat, 40.0});
+    AttachModifier(reg, caster,
+                   StatModifier{"buff.enlighten"_id, caster, StatKind::Intelligence, ModifierOp::Flat, 40.0});
     CHECK(ResolveDirtyStats(reg) == 1u);
     CHECK(reg.get<ResolvedAttributes>(caster).intelligence == 220);
 

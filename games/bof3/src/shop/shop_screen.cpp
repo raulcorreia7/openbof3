@@ -224,8 +224,8 @@ void ShopScreen::TickQuantity(u32 repeated, u32 pressed) {
 void ShopScreen::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory) {
     const bool horiz = (repeated & (ENGINE_INPUT_LEFT | ENGINE_INPUT_RIGHT)) != 0u;
     if (horiz) m_confirm_yes = !m_confirm_yes;
-    const enum ShopReply reply = bof3::ShopReply(m_confirm_yes, (pressed & ENGINE_INPUT_CONFIRM) != 0u,
-                                                 (pressed & ENGINE_INPUT_CANCEL) != 0u);
+    const enum ShopReply reply =
+        bof3::ShopReply(m_confirm_yes, (pressed & ENGINE_INPUT_CONFIRM) != 0u, (pressed & ENGINE_INPUT_CANCEL) != 0u);
     if (reply == ShopReply::Reject) {
         m_mode = m_side == ShopSide::Buy ? ShopMode::Buy : ShopMode::Sell;
         return;

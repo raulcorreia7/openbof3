@@ -1,3 +1,5 @@
+#include <bof3/battle_damage.hpp>
+
 #include "../src/battle/battle_scene.hpp"
 #include "../src/boss/boss_ai.hpp"
 #include "../src/character/character_growth.hpp"
@@ -5,10 +7,8 @@
 #include "../src/dragon/dragon_system.hpp"
 #include "../src/magic/spell_timeline.hpp"
 
-#include <bof3/battle_damage.hpp>
-#include <doctest/doctest.h>
-
 #include <array>
+#include <doctest/doctest.h>
 #include <string>
 #include <vector>
 
@@ -276,24 +276,24 @@ TEST_CASE("Enhanced options: RngMode, spell_crit, heal-on-undead, Dragon Trials,
                              .spell_crit = true,
                              .spell_crit_base_pct = 100,
                              .heal_on_undead = true};
-    const auto heal_res = resolver.ResolveAction(reg, &content, hero,
-                                                 {.kind = ActionKind::Ability, .action_id = 70u, .target = undead},
-                                                 allies, enemies, FormationId::Normal, 0u, false, opts, rng, &bus, &fx);
+    const auto heal_res =
+        resolver.ResolveAction(reg, &content, hero, {.kind = ActionKind::Ability, .action_id = 70u, .target = undead},
+                               allies, enemies, FormationId::Normal, 0u, false, opts, rng, &bus, &fx);
     CHECK(heal_res.undead_reversed);
     CHECK(reg.get<systems::Vitals>(undead).hp < 500);
 
     // Guaranteed spell crit triggers on offensive spell.
-    const auto crit_res = resolver.ResolveAction(reg, &content, hero,
-                                                 {.kind = ActionKind::Ability, .action_id = 91u, .target = undead},
-                                                 allies, enemies, FormationId::Normal, 0u, false, opts, rng, &bus, &fx);
+    const auto crit_res =
+        resolver.ResolveAction(reg, &content, hero, {.kind = ActionKind::Ability, .action_id = 91u, .target = undead},
+                               allies, enemies, FormationId::Normal, 0u, false, opts, rng, &bus, &fx);
     CHECK(crit_res.critical);
 
     // Observe skill learn + Examine + Charge + Escape.
     const auto obs = resolver.ResolveAction(reg, &content, hero, {.kind = ActionKind::Observe}, allies, enemies,
                                             FormationId::Normal, 0u, false, opts, rng, &bus, &fx);
     CHECK(obs.observe.attempted);
-    const auto ex = resolver.ResolveAction(reg, &content, hero, {.kind = ActionKind::Examine, .target = undead},
-                                           allies, enemies, FormationId::Normal, 0u, false, opts, rng, &bus, &fx);
+    const auto ex = resolver.ResolveAction(reg, &content, hero, {.kind = ActionKind::Examine, .target = undead}, allies,
+                                           enemies, FormationId::Normal, 0u, false, opts, rng, &bus, &fx);
     CHECK(ex.examine.valid);
     CHECK(ex.examine.max_hp == 500);
     (void)resolver.ResolveAction(reg, &content, hero, {.kind = ActionKind::Charge}, allies, enemies,
@@ -405,11 +405,12 @@ TEST_CASE("SpellTimeline covers all 124 bmagic IDs and BossAi covers all 35 boss
 
     sim::DeterministicRng rng{7u, sim::RngMode::Original};
     const std::array<u32, 2> skills{91u, 92u};
-    const auto dec = boss_ai.ChooseAction(
-        EnemyTacticsContext{.pattern_id = 34u, .formation_id = 1u, .skill_pool = skills}, rng);
+    const auto dec =
+        boss_ai.ChooseAction(EnemyTacticsContext{.pattern_id = 34u, .formation_id = 1u, .skill_pool = skills}, rng);
     CHECK(dec.target_party_slot >= 0);
 
-    const std::array<Tactics, 1> reactions{Tactics{.pattern = 1u, .skills = {102u}, .condition = static_cast<u32>(EnemyReactionTrigger::HpBelow50)}};
+    const std::array<Tactics, 1> reactions{
+        Tactics{.pattern = 1u, .skills = {102u}, .condition = static_cast<u32>(EnemyReactionTrigger::HpBelow50)}};
     const auto rx = boss_ai.EvaluateReactions(reactions, 0.4, 3u, false, true, false, rng);
     CHECK(rx.triggered);
     CHECK(rx.skill_id == 102u);

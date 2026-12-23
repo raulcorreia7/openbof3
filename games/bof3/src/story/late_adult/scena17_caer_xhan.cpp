@@ -46,8 +46,7 @@ bool CaerXhanChapter::HandleAreaEntry(CaerXhanState& state, LateAdultContext& ct
         RestorePower(state, ctx, cb);
         return true;
     }
-    if (area_id == domain::scenario::kAreaCaerXhanLiftArea ||
-        area_id == domain::scenario::kAreaCaerXhanLiftRide) {
+    if (area_id == domain::scenario::kAreaCaerXhanLiftArea || area_id == domain::scenario::kAreaCaerXhanLiftRide) {
         state.entered_city = true;
         state.lift_started = true;
         return true;
@@ -59,8 +58,7 @@ bool CaerXhanChapter::HandleAreaEntry(CaerXhanState& state, LateAdultContext& ct
     return false;
 }
 
-ChapterStatus CaerXhanChapter::Step(CaerXhanState& state, LateAdultContext& ctx,
-                                    const ChapterCallbacks& cb) noexcept {
+ChapterStatus CaerXhanChapter::Step(CaerXhanState& state, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
     if (!state.lift_started) return ChapterStatus::Running;
     ScenarioBridge bridge{.ctx = &ctx, .cb = &cb};
     domain::scenario::Host host = bridge.MakeHost();

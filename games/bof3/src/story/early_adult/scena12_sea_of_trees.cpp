@@ -38,8 +38,10 @@ void MarkExclusiveCharFlag(Host& h) noexcept {
         return;
     }
     for (u32 bit = 0x1Au; bit <= 0x23u; ++bit) {
-        if (bit == keep) h.set_flag(h.user, bit);
-        else h.clear_flag(h.user, bit);
+        if (bit == keep)
+            h.set_flag(h.user, bit);
+        else
+            h.clear_flag(h.user, bit);
     }
 }
 
@@ -508,8 +510,10 @@ void StepShipTalkOrBeach(BlackShipStep step, Host& host) noexcept {
         }
         return;
     }
-    if (host.cursor->sub_step == 50u) WaitMessage(host, kMsgBeachPromptA, 51u);
-    else if (host.cursor->sub_step == 60u) WaitMessage(host, kMsgBeachPromptB, 51u);
+    if (host.cursor->sub_step == 50u)
+        WaitMessage(host, kMsgBeachPromptA, 51u);
+    else if (host.cursor->sub_step == 60u)
+        WaitMessage(host, kMsgBeachPromptB, 51u);
     else if (host.cursor->sub_step == 51u && host.game_request(host.user) != kRequestMessage) {
         host.clear_script(host.user);
         ReturnToStart(host);
@@ -524,8 +528,10 @@ void StepBlackShipChapter(Host& host, const BlackShipOps& ops) noexcept {
     }
     switch (step) {
     case BlackShipStep::ShipBoarding:
-        if (host.cursor->sub_step == 23u || host.cursor->sub_step == 24u) StepShipBoardingPalette(host, ops);
-        else StepShipBoarding(host);
+        if (host.cursor->sub_step == 23u || host.cursor->sub_step == 24u)
+            StepShipBoardingPalette(host, ops);
+        else
+            StepShipBoarding(host);
         break;
     case BlackShipStep::BoostGame:
         StepBoostGame(host, ops);
@@ -545,8 +551,10 @@ void StepBlackShipChapter(Host& host, const BlackShipOps& ops) noexcept {
         FinishScriptAndReset(host, true);
         break;
     case BlackShipStep::Ammonite:
-        if (host.cursor->sub_step <= 16u) StepAmmoniteEarly(host, ops);
-        else StepAmmoniteLate(host, ops);
+        if (host.cursor->sub_step <= 16u)
+            StepAmmoniteEarly(host, ops);
+        else
+            StepAmmoniteLate(host, ops);
         break;
     default:
         break;

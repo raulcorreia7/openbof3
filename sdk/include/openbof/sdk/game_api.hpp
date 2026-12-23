@@ -197,8 +197,7 @@ struct HostServices {
             return Available() && raw->audio->set_reverb && raw->audio->set_reverb(raw->host, mode, preset);
         }
         [[nodiscard]] bool SetVolume(core::f32 master, core::f32 music, core::f32 sfx, bool mono) const noexcept {
-            return Available() && raw->audio->set_volume &&
-                   raw->audio->set_volume(raw->host, master, music, sfx, mono);
+            return Available() && raw->audio->set_volume && raw->audio->set_volume(raw->host, master, music, sfx, mono);
         }
         [[nodiscard]] bool SubmitPCM(const core::i16* stereo, core::usize frame_count,
                                      core::u32 sample_rate) const noexcept {
@@ -216,8 +215,7 @@ struct HostServices {
         }
         [[nodiscard]] bool ReadFile(core::cstr path, core::u8* out, core::usize capacity,
                                     core::usize* out_size) const noexcept {
-            return Available() && raw->vfs->read_file &&
-                   raw->vfs->read_file(raw->host, path, out, capacity, out_size);
+            return Available() && raw->vfs->read_file && raw->vfs->read_file(raw->host, path, out, capacity, out_size);
         }
         [[nodiscard]] bool PrefetchFile(core::cstr path) const noexcept {
             return Available() && raw->vfs->prefetch_file && raw->vfs->prefetch_file(raw->host, path);

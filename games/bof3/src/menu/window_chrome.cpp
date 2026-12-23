@@ -144,8 +144,8 @@ void DrawNineSliceSprites(ChromeDrawBuffer& out, const ViewportCanvas& c, Chrome
 void DrawNineSliceQuads(ChromeDrawBuffer& out, const ViewportCanvas& c, ChromeRect r, const SkinPalette& pal,
                         bool ornate, u32 layer) {
     // Drop shadow
-    out.PushQuad(ToNorm(c, {r.x + kShadowOffsetPx, r.y + kShadowOffsetPx, r.w, r.h}),
-                 {0.0f, 0.0f, 0.0f, kDropAlpha}, layer);
+    out.PushQuad(ToNorm(c, {r.x + kShadowOffsetPx, r.y + kShadowOffsetPx, r.w, r.h}), {0.0f, 0.0f, 0.0f, kDropAlpha},
+                 layer);
     // Outer frame (top, bottom, left, right)
     const f32 thick = ornate ? kOuterBorderPx : kBorderPx;
     out.PushQuad(ToNorm(c, {r.x - thick, r.y - thick, r.w + 2.0f * thick, thick}), pal.outer_edge, layer);
@@ -202,8 +202,7 @@ void ChromeDrawBuffer::PushSprite(const EngineSprite& sprite) {
 WindowSkin SkinFromIndex(u8 skin_index, u8 backdrop) noexcept {
     const u8 wrapped = static_cast<u8>(skin_index % kWindowSkinCount);
     const u8 palette = static_cast<u8>(wrapped % kWindowPaletteCount);
-    const WindowFrameMode mode =
-        wrapped >= kWindowPaletteCount ? WindowFrameMode::Ornate : WindowFrameMode::Classic;
+    const WindowFrameMode mode = wrapped >= kWindowPaletteCount ? WindowFrameMode::Ornate : WindowFrameMode::Classic;
     return {palette, mode, static_cast<u8>(backdrop % kWindowBackdropCount)};
 }
 
@@ -257,9 +256,9 @@ void DrawChromeGauge(ChromeDrawBuffer& out, const ViewportCanvas& canvas, Chrome
                      EngineColor fill_color, u32 layer) {
     if (logical_rect.w <= 0.0f || logical_rect.h <= 0.0f) return;
     const f32 clamped = std::clamp(fill_ratio, 0.0f, 1.0f);
-    out.PushQuad(ToNorm(canvas, {logical_rect.x - 0.5f, logical_rect.y - 0.5f, logical_rect.w + 1.0f,
-                                 logical_rect.h + 1.0f}),
-                 {0.78f, 0.78f, 0.72f, 0.92f}, layer);
+    out.PushQuad(
+        ToNorm(canvas, {logical_rect.x - 0.5f, logical_rect.y - 0.5f, logical_rect.w + 1.0f, logical_rect.h + 1.0f}),
+        {0.78f, 0.78f, 0.72f, 0.92f}, layer);
     out.PushQuad(ToNorm(canvas, logical_rect), {0.04f, 0.05f, 0.08f, 0.95f}, layer);
     if (clamped > 0.0f) {
         out.PushQuad(ToNorm(canvas, {logical_rect.x, logical_rect.y, logical_rect.w * clamped, logical_rect.h}),
@@ -286,9 +285,9 @@ void DrawChromeTabs(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas
         const bool active = (i == active_index);
         const ChromeRect cell{logical_rect.x + static_cast<f32>(i) * tab_w, logical_rect.y, tab_w - 1.0f,
                               logical_rect.h};
-        const EngineColor bg = active ? EngineColor{pal.inner_edge.r * 0.45f, pal.inner_edge.g * 0.45f,
-                                                    pal.inner_edge.b * 0.45f, 0.96f}
-                                      : pal.shadow;
+        const EngineColor bg =
+            active ? EngineColor{pal.inner_edge.r * 0.45f, pal.inner_edge.g * 0.45f, pal.inner_edge.b * 0.45f, 0.96f}
+                   : pal.shadow;
         out.PushQuad(ToNorm(canvas, cell), bg, layer);
         DrawChromeText(out, canvas, cell.x + kTabPaddingPx, cell.y + (cell.h - kTabFontPx) * 0.5f, kTabFontPx,
                        titles[i], active ? pal.accent : pal.text, layer + 1u);

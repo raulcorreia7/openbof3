@@ -211,8 +211,8 @@ ChapterBeat StepRhapala(ChapterState& state, RhapalaProgress& progress, const St
     }
 
     ChapterBeat beat{.chapter = ChapterId::Rhapala, .scene = state.scene, .sub_step = state.sub_step};
-    const TriggerEffect effect = EvaluateTriggerPoint(static_cast<u32>(ChapterId::Rhapala), state.area_id,
-                                                      input.phase, input.position, state.ToTriggerContext(input));
+    const TriggerEffect effect = EvaluateTriggerPoint(static_cast<u32>(ChapterId::Rhapala), state.area_id, input.phase,
+                                                      input.position, state.ToTriggerContext(input));
     ApplyTriggerEffect(state, effect, beat);
     return beat;
 }

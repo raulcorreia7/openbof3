@@ -260,8 +260,10 @@ void StepRadioTuningOutcome(Host& h, const OuterSeaOps& ops) noexcept {
 void StepRadioInput(Host& h, const OuterSeaOps& ops) noexcept {
     RadioTuningDial dial{ops.radio_angle ? ops.radio_angle(h.user) : 0u};
     const u16 held = ops.pad_held ? ops.pad_held(h.user) : 0u;
-    if ((held & kPadRight) != 0u) dial.Step(1);
-    else if ((held & kPadLeft) != 0u) dial.Step(-1);
+    if ((held & kPadRight) != 0u)
+        dial.Step(1);
+    else if ((held & kPadLeft) != 0u)
+        dial.Step(-1);
     if (ops.set_radio_angle) ops.set_radio_angle(h.user, dial.angle);
     if (ops.pulse_voice_volume) ops.pulse_voice_volume(h.user, dial.angle);
     if (ops.pad_pressed && (ops.pad_pressed(h.user) & kPadConfirm) != 0u) h.cursor->sub_step = 3u;
@@ -446,8 +448,10 @@ void StepDragnierExit(Host& h) noexcept {
 } // namespace
 
 void RadioTuningDial::Step(i32 dir) noexcept {
-    if (dir > 0) angle = (angle + kRadioAngleStep) & kRadioAngleMask;
-    else if (dir < 0) angle = (angle + (kRadioAngleMask + 1u) - kRadioAngleStep) & kRadioAngleMask;
+    if (dir > 0)
+        angle = (angle + kRadioAngleStep) & kRadioAngleMask;
+    else if (dir < 0)
+        angle = (angle + (kRadioAngleMask + 1u) - kRadioAngleStep) & kRadioAngleMask;
 }
 
 bool RadioTuningDial::InTargetWindow() const noexcept {
@@ -492,8 +496,10 @@ void StepOuterSeaChapter(Host& host, const OuterSeaOps& ops) noexcept {
         dragnier_surface::StepDragnierSurface(host, ops.dragnier);
         break;
     case OuterSeaStep::ElderFight:
-        if (host.cursor->sub_step < 20u) StepElderEarly(host, ops);
-        else StepElderLate(host, ops);
+        if (host.cursor->sub_step < 20u)
+            StepElderEarly(host, ops);
+        else
+            StepElderLate(host, ops);
         break;
     case OuterSeaStep::DragnierExit:
         StepDragnierExit(host);

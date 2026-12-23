@@ -1,8 +1,8 @@
 #include "camp/camp_scene.hpp"
 
-#include "inn/inn_service.hpp"
-
 #include <bof3/systems/post_battle_recovery.hpp>
+
+#include "inn/inn_service.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -241,7 +241,7 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
         0.0f,  // weather_intensity = 0
         0.92f, // cozy dusk-lit interior
         ENGINE_TONEMAP_ORIGINAL,
-        true,  // interior = true strictly gates outdoor weather
+        true, // interior = true strictly gates outdoor weather
         0u,
         false,
     };

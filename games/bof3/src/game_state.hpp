@@ -1,5 +1,7 @@
 #pragma once
 
+#include <bof3/world.hpp>
+
 #include "area/area_presenter.hpp"
 #include "audio/sound_engine.hpp"
 #include "battle/battle_scene.hpp"
@@ -14,6 +16,7 @@
 #include "menu/window_chrome.hpp"
 #include "party/party_field.hpp"
 #include "save/save_system.hpp"
+#include "scripting/luau_runtime.hpp"
 #include "shop/shop_screen.hpp"
 #include "story/act1_scenes.hpp"
 #include "story/childhood/childhood_chapters.hpp"
@@ -24,8 +27,6 @@
 #include "ui/enhanced_overlay.hpp"
 #include "ui/hud_bridge.hpp"
 #include "world_map/world_map.hpp"
-
-#include <bof3/world.hpp>
 
 #include <entt/signal/dispatcher.hpp>
 #include <vector>
@@ -45,6 +46,7 @@ struct Game::ScreenState {
     domain::scenario::Cursor scenario_cursor{};
     domain::scenario::ScriptVars scenario_vars{};
     io::SaveArchive save_archive{};
+    std::unique_ptr<scripting::LuauRuntime> luau{};
     BattleScene battle{};
     DialogueBox dialogue{};
     FieldMenu menu{};

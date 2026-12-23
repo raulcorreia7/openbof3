@@ -117,8 +117,8 @@ public:
                                                               bool vanilla_caps) const;
 
     // Transfers a skill between party members using one SkillInk from the supplied count.
-    static SkillTransferResult TransferSkillWithInk(entt::registry& reg, entt::entity from_actor,
-                                                    entt::entity to_actor, u32 skill_id, u32& skill_ink_count);
+    static SkillTransferResult TransferSkillWithInk(entt::registry& reg, entt::entity from_actor, entt::entity to_actor,
+                                                    u32 skill_id, u32& skill_ink_count);
 
 private:
     static core::StrID MakeSkillStrID(u32 skill_id);

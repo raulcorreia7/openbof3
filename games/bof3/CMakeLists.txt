@@ -107,6 +107,7 @@ add_library(bof3_slice STATIC
 	src/audio/sound_engine.cpp
 	src/ui/hud_bridge.cpp
 	src/ui/enhanced_overlay.cpp
+	src/scripting/luau_runtime.cpp
 	src/game_world.cpp
 	src/battle_damage_fx.cpp
 	src/systems/stats.cpp
@@ -244,6 +245,7 @@ if(BUILD_TESTING)
 		tests/story_childhood_test.cpp
 		tests/story_early_adult_test.cpp
 		tests/story_late_adult_test.cpp
+		tests/scripting_extensibility_test.cpp
 	)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives

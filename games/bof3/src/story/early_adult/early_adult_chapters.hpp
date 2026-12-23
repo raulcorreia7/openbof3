@@ -1,14 +1,14 @@
 #pragma once
 
+#include <bof3/domain/scenario/runtime.hpp>
+#include <bof3/types.hpp>
+
 #include "scena08_adult_mine.hpp"
 #include "scena09_ogre_road.hpp"
 #include "scena10_thieves_tomb.hpp"
 #include "scena11_shisu.hpp"
 #include "scena12_sea_of_trees.hpp"
 #include "scena13_outer_sea.hpp"
-
-#include <bof3/domain/scenario/runtime.hpp>
-#include <bof3/types.hpp>
 
 namespace bof3::story::early_adult {
 

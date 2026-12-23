@@ -216,8 +216,8 @@ void DialogueBox::BuildPages(const ParsedMeta& meta) {
     usize global_offset = 0u;
     while (start <= meta.clean_text.size()) {
         const usize brk = meta.clean_text.find('\f', start);
-        const StrView chunk =
-            brk == StrView::npos ? StrView{meta.clean_text}.substr(start) : StrView{meta.clean_text}.substr(start, brk - start);
+        const StrView chunk = brk == StrView::npos ? StrView{meta.clean_text}.substr(start)
+                                                   : StrView{meta.clean_text}.substr(start, brk - start);
         const auto wrapped = WrapLines(chunk, m_config.max_chars_per_line);
         usize line_idx = 0u;
         usize chunk_pos = 0u;
@@ -435,8 +435,8 @@ void DialogueBox::Render(ChromeDrawBuffer& out, WindowSkin skin, const ViewportC
                             false,
                             false});
         } else {
-            out.PushQuad({canvas.X(px), canvas.Y(py), canvas.W(kPortraitSizePx), canvas.H(kPortraitSizePx)},
-                         pal.shadow, 31u);
+            out.PushQuad({canvas.X(px), canvas.Y(py), canvas.W(kPortraitSizePx), canvas.H(kPortraitSizePx)}, pal.shadow,
+                         31u);
         }
         text_x = px + kPortraitSizePx + 8.0f;
     }
@@ -469,8 +469,7 @@ void DialogueBox::Render(ChromeDrawBuffer& out, WindowSkin skin, const ViewportC
             const f32 row_y = cy + 6.0f + static_cast<f32>(i) * kLineStepPx;
             const bool active = (i == m_choice_cursor);
             if (active) DrawChromeCursor(out, canvas, cx + 6.0f, row_y, kFontPx, pal.accent, 33u);
-            DrawChromeText(out, canvas, cx + 16.0f, row_y, kFontPx, m_choices[i], active ? pal.accent : pal.text,
-                           32u);
+            DrawChromeText(out, canvas, cx + 16.0f, row_y, kFontPx, m_choices[i], active ? pal.accent : pal.text, 32u);
         }
     }
 }

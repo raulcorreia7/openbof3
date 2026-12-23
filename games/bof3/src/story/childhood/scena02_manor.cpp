@@ -15,29 +15,45 @@ constexpr u32 kMsgMcneilAfter = 56u;
 
 void NoopCameraOffset(void*, i16, i16, bool) {}
 void NoopSeedActor(void*, i32) {}
-i16 ZeroCameraAngleY(void*) { return 0; }
-u8 ZeroFieldMode(void*) { return 0u; }
-i32 ZeroCameraTurn(void*, i32, i32) { return 0; }
-i32 LeadTileX(void* user) { return static_cast<DomainBridge*>(user)->lead_tile_x; }
-i32 LeadTileY(void* user) { return static_cast<DomainBridge*>(user)->lead_tile_y; }
+i16 ZeroCameraAngleY(void*) {
+    return 0;
+}
+u8 ZeroFieldMode(void*) {
+    return 0u;
+}
+i32 ZeroCameraTurn(void*, i32, i32) {
+    return 0;
+}
+i32 LeadTileX(void* user) {
+    return static_cast<DomainBridge*>(user)->lead_tile_x;
+}
+i32 LeadTileY(void* user) {
+    return static_cast<DomainBridge*>(user)->lead_tile_y;
+}
 void NoopVoid(void*) {}
 void NoopSetMode(void*, u8) {}
 void NoopMemberFlag(void*, usize, u8) {}
 void NoopSpawnTyped(void*, u8) {}
-u16 BridgePadPressed(void* user) { return static_cast<DomainBridge*>(user)->pad_pressed; }
-u16 ZeroScriptPc(void*) { return 0u; }
-u8 ZeroByte(void*) { return 0u; }
+u16 BridgePadPressed(void* user) {
+    return static_cast<DomainBridge*>(user)->pad_pressed;
+}
+u16 ZeroScriptPc(void*) {
+    return 0u;
+}
+u8 ZeroByte(void*) {
+    return 0u;
+}
 
 u32 SceneStepForActiveScript(ChapterState& state, DomainBridge& bridge, ChapterBeat& beat) {
     auto host = bridge.Bind(state, beat);
     const domain::scenario::mcneil_approach::McneilOps mcneil_ops{NoopCameraOffset, NoopSeedActor};
     const domain::scenario::manor_fights::GalleryOps gallery_ops{ZeroCameraAngleY};
     const domain::scenario::manor_infiltration::RoofOps roof_ops{ZeroFieldMode, ZeroCameraTurn};
-    const domain::scenario::rooftop_confrontation::RooftopOps rooftop_ops{
-        LeadTileX, LeadTileY, NoopVoid, NoopSetMode, ZeroCameraTurn};
+    const domain::scenario::rooftop_confrontation::RooftopOps rooftop_ops{LeadTileX, LeadTileY, NoopVoid, NoopSetMode,
+                                                                          ZeroCameraTurn};
     const domain::scenario::bunyan_raid::RaidOps raid_ops{
-        ZeroByte, NoopVoid, NoopSpawnTyped, NoopMemberFlag, NoopMemberFlag,
-        BridgePadPressed, NoopSeedActor, ZeroScriptPc, ZeroByte, ZeroByte};
+        ZeroByte,         NoopVoid,      NoopSpawnTyped, NoopMemberFlag, NoopMemberFlag,
+        BridgePadPressed, NoopSeedActor, ZeroScriptPc,   ZeroByte,       ZeroByte};
 
     switch (state.scene) {
     case 2u:
@@ -227,8 +243,8 @@ ChapterBeat StepManor(ChapterState& state, const StepInput& input) {
         }
     }
 
-    const TriggerEffect effect = EvaluateTriggerPoint(static_cast<u32>(ChapterId::Manor), state.area_id,
-                                                      input.phase, input.position, state.ToTriggerContext(input));
+    const TriggerEffect effect = EvaluateTriggerPoint(static_cast<u32>(ChapterId::Manor), state.area_id, input.phase,
+                                                      input.position, state.ToTriggerContext(input));
     ApplyTriggerEffect(state, effect, beat);
     return beat;
 }

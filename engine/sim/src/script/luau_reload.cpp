@@ -1,5 +1,6 @@
-#include "luau_internal.hpp"
 #include "luau_reload.hpp"
+
+#include "luau_internal.hpp"
 
 #include <algorithm>
 #include <entt/entity/snapshot.hpp>

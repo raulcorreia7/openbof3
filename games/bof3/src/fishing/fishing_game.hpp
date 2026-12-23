@@ -9,8 +9,8 @@
 #include <bof3/systems/inventory.hpp>
 #include <bof3/types.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <engine/sim/rng_modes.hpp>
 #include <engine/sim/game_api_abi.h>
+#include <engine/sim/rng_modes.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <vector>

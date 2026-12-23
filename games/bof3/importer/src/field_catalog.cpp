@@ -241,8 +241,8 @@ void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, c
     content.area_manifest.clear();
     content.area_manifest.reserve(area_files.size());
     for (usize i = 0; i < area_files.size(); ++i) {
-        content.area_manifest.push_back({std::filesystem::path(area_files[i].path).stem().string(),
-                                         area_files[i].path, static_cast<u32>(i)});
+        content.area_manifest.push_back(
+            {std::filesystem::path(area_files[i].path).stem().string(), area_files[i].path, static_cast<u32>(i)});
     }
     state->area_files = std::move(area_files);
     content.area_source_ctx = state.get();

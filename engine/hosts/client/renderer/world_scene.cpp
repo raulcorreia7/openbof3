@@ -36,8 +36,7 @@ struct CameraBasis {
     basis.near_plane = std::max(kMinCameraDepth, cam.near_plane);
     basis.far_plane = std::max(basis.near_plane + 1.0f, cam.far_plane);
 
-    const f32 aspect =
-        viewport.y > 0u ? static_cast<f32>(viewport.x) / static_cast<f32>(viewport.y) : kReferenceAspect;
+    const f32 aspect = viewport.y > 0u ? static_cast<f32>(viewport.x) / static_cast<f32>(viewport.y) : kReferenceAspect;
     const f32 focal = cam.focal_length > 0.0f ? cam.focal_length : kDefaultFocalScale;
     basis.focal_y = focal;
     basis.focal_x = cam.allow_widescreen ? (focal / aspect) : (focal / kReferenceAspect);
@@ -71,9 +70,8 @@ struct CameraBasis {
     const f32 sy = std::sin(cam.angles.z);
     // Right-handed Y-up orbital camera looking at target.
     const Vec3 eye_offset{basis.distance * cp * sy, basis.distance * (-sp), basis.distance * cp * cy};
-    const f32 len = std::max(kDepthRangeEpsilon,
-                             std::sqrt(eye_offset.x * eye_offset.x + eye_offset.y * eye_offset.y +
-                                       eye_offset.z * eye_offset.z));
+    const f32 len = std::max(kDepthRangeEpsilon, std::sqrt(eye_offset.x * eye_offset.x + eye_offset.y * eye_offset.y +
+                                                           eye_offset.z * eye_offset.z));
     basis.forward = {-eye_offset.x / len, -eye_offset.y / len, -eye_offset.z / len};
     constexpr Vec3 kWorldUp{0.0f, 1.0f, 0.0f};
     const Vec3 r{basis.forward.y * kWorldUp.z - basis.forward.z * kWorldUp.y,
@@ -106,8 +104,8 @@ struct CameraBasis {
     return true;
 }
 
-[[nodiscard]] TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTextureSlot>& map,
-                                               u64 id, UVec2* out_size = nullptr) noexcept {
+[[nodiscard]] TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTextureSlot>& map, u64 id,
+                                               UVec2* out_size = nullptr) noexcept {
     if (id == 0u) return {};
     const auto it = map.find(id);
     if (it == map.end()) return {};

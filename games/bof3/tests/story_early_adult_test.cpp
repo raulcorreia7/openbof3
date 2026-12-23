@@ -1,8 +1,7 @@
-#include <doctest/doctest.h>
-
 #include "../src/story/early_adult/early_adult_chapters.hpp"
 
 #include <array>
+#include <doctest/doctest.h>
 #include <vector>
 
 namespace {
@@ -317,8 +316,8 @@ TEST_CASE("scena08 awakening, mine wages, Dragon Zombie, Ogre Road, Rei reunion,
     CHECK(wage_step.triggered);
     CHECK(wage_step.step == AdultMineStep::MineWages);
     CHECK(wage_step.sub_step == 5u);
-    const auto house_arrive = CheckAdultMineArrive(kAreaCedarWoodsHouseAfter, 0x1B, 0x11, kFacingUp,
-                                                   1ULL << kFlagMcNeilRestDone, 0);
+    const auto house_arrive =
+        CheckAdultMineArrive(kAreaCedarWoodsHouseAfter, 0x1B, 0x11, kFacingUp, 1ULL << kFlagMcNeilRestDone, 0);
     CHECK(house_arrive.triggered);
     CHECK(house_arrive.flag_to_set == kFlagHouseStep1);
 }
@@ -327,9 +326,8 @@ TEST_CASE("scena09 Hidden Factory console/terminal puzzles, Huge Slug, Shroom, a
     u64 flags = 0u;
     CHECK(EvaluateFactoryConsole(kCharRyuAdult, 0u, flags).sub_step == 0u);
     CHECK(EvaluateFactoryConsole(kCharMomo, 0u, flags).sub_step == 20u);
-    CHECK(EvaluateFactoryConsole(kCharMomo, 3u,
-                                 (1ULL << kFlagConsole5) | (1ULL << kFlagFactorySlugIntro) |
-                                     (1ULL << kFlagConsole4Ready))
+    CHECK(EvaluateFactoryConsole(
+              kCharMomo, 3u, (1ULL << kFlagConsole5) | (1ULL << kFlagFactorySlugIntro) | (1ULL << kFlagConsole4Ready))
               .sub_step == 7u);
     CHECK(EvaluateFactoryDoor(kCharMomo, true,
                               (1ULL << kFlagConsole1) | (1ULL << kFlagConsole3) | (1ULL << kFlagConsole2))

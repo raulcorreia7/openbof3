@@ -380,8 +380,7 @@ void StepSimpleClear(Host& h, u32 flag_bit, bool set_flag) noexcept {
     ReturnToStart(h);
 }
 
-[[nodiscard]] FactoryPuzzleAction EvalConsoleSub(u64 flags, u32 req1, u32 req2, u32 done_flag,
-                                                 u8 open_sub) noexcept {
+[[nodiscard]] FactoryPuzzleAction EvalConsoleSub(u64 flags, u32 req1, u32 req2, u32 done_flag, u8 open_sub) noexcept {
     if (!HasFlag(flags, req1)) return {true, OgreRoadChapterStep::FactoryConsoles, 2u};
     if (!HasFlag(flags, req2)) return {true, OgreRoadChapterStep::FactoryConsoles, 3u};
     return {true, OgreRoadChapterStep::FactoryConsoles, static_cast<u8>(HasFlag(flags, done_flag) ? 5u : open_sub)};

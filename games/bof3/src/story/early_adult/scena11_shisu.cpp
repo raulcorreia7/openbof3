@@ -16,9 +16,12 @@ void StepIngredientTreeRoll(Host& h, const ShisuChapterOps& ops) noexcept {
     }
     if (h.find_free_spawned(h.user) == kSlotNone) return;
     const TreeDropOutcome outcome = RollTreeDrop(ops.roll_tree_drop ? ops.roll_tree_drop(h.user) : 0u);
-    if (outcome == TreeDropOutcome::CaterpillarSting) h.cursor->sub_step = 1u;
-    else if (outcome == TreeDropOutcome::ShalySeed) h.cursor->sub_step = 5u;
-    else h.cursor->sub_step = 0x32u;
+    if (outcome == TreeDropOutcome::CaterpillarSting)
+        h.cursor->sub_step = 1u;
+    else if (outcome == TreeDropOutcome::ShalySeed)
+        h.cursor->sub_step = 5u;
+    else
+        h.cursor->sub_step = 0x32u;
 }
 
 void StepIngredientHuntLate(Host& h, const ShisuChapterOps& ops) noexcept {
@@ -59,9 +62,8 @@ void StepIngredientHunt(Host& h, const ShisuChapterOps& ops) noexcept {
         }
         break;
     case 5u: {
-        const u8 added = ops.add_item
-                             ? ops.add_item(h.user, kItemCategoryItem, kItemShalySeed, kShalySeedRewardCount)
-                             : 1u;
+        const u8 added =
+            ops.add_item ? ops.add_item(h.user, kItemCategoryItem, kItemShalySeed, kShalySeedRewardCount) : 1u;
         WaitMessage(h, added != 0u ? kMsgShalySeedFound : 0u, static_cast<u8>(added != 0u ? 6u : 2u));
         break;
     }

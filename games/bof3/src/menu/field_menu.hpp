@@ -1,14 +1,14 @@
 #pragma once
 
-#include "menu/config_window.hpp"
-#include "menu/window_chrome.hpp"
-
 #include <bof3/components.hpp>
 #include <bof3/content.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/world.hpp>
+
+#include "menu/config_window.hpp"
+#include "menu/window_chrome.hpp"
 
 #include <array>
 #include <entt/entity/registry.hpp>

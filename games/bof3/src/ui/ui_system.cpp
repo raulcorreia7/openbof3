@@ -77,8 +77,8 @@ void UISystem::SetKnownAssetPaths(std::vector<Str> paths) {
 }
 
 UIValidationReport UISystem::ValidateStartup(Span<const std::pair<Str, Str>> stylesheets,
-                                                 Span<const std::pair<Str, Str>> components,
-                                                 Span<const std::pair<Str, Str>> screens) {
+                                             Span<const std::pair<Str, Str>> components,
+                                             Span<const std::pair<Str, Str>> screens) {
     UIValidationReport combined;
     for (const auto& [path, text] : stylesheets) {
         const bool token_only = path.ends_with("components.rcss");

@@ -20,7 +20,7 @@ flowchart LR
 
 ### Pack order
 
-The [planner](../../engine/base/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. The [campaign](../../games/bof3/src/sys/campaign_data.cpp) selects `by_request` for [explicit player selections](client.md#change-menu-and-reward-timing). Each request visits its prerequisites in request order before applying the pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
+The [planner](../../engine/base/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. Explicit player selections visit prerequisites in request order before applying each pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
 
 `PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVFS](../../engine/base/include/engine/base/io/async_vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
 
@@ -42,7 +42,7 @@ The [cooker](../../tools/cook/openbof_cook.py) writes and flushes an adjacent te
 
 ### Progression limits
 
-Try `make run ARGS="--mod games/bof3/packs/wide_stats"` in a separate save profile. The [example pack](../../games/bof3/packs/wide_stats/scripts/data.luau) registers a single `progression` prototype named `limits`. Set at least one of the following fields to an integer from 0 to 65,535. The [campaign loader](../../games/bof3/src/sys/campaign_data.cpp) preserves the previous settings if validation fails.
+Try `make run ARGS="--mod games/bof3/packs/wide_stats"` in a separate save profile. The [example pack](../../games/bof3/packs/wide_stats/scripts/data.luau) registers a single `progression` prototype named `limits`. Set at least one of the following fields to an integer from 0 to 65,535. Validation preserves previous settings if a candidate fails.
 
 | Field  | Unset             | `0`     | Nonzero value |
 | ------ | ----------------- | ------- | ------------- |
@@ -58,7 +58,7 @@ For independent games, [CharacterStats and StatCaps](../../games/bof3/include/bo
 
 Pass script bytes to `LuauHost::reload_mod` or pass a mod ID, the host VFS and a virtual path to `reload_mod_from_file`. Both check `LuauQuotas::max_script_bytes` (4 MiB by default) before compilation. A mounted script is read from the resolved provider. A disappearing file fails the reload even if another provider has a file of the same size and name. The client owns directory watching and debounce timing.
 
-The data phases run in a temporary world. A successful load publishes frozen prototypes. The campaign prepares its [asset layers](../../games/bof3/src/sys/campaign_data.cpp) before asking [CampaignMods](../../games/bof3/src/sys/campaign_mods.cpp) to activate controls in the live simulation.
+The data phases run in a temporary world. A successful load publishes frozen prototypes. [LuauRuntime](../../games/bof3/src/scripting/luau_runtime.cpp) materializes overlays and activates controls in the live simulation.
 
 All control scripts in the selection share a staged set of entity, component, schema, relation, event and save changes. Later scripts see earlier writes. Options and media must validate before the old controls are detached. Rejected scripts leave prior registrations, system order, rule quarantine and saved values in place. Successful replacements run on the next host tick. The SDK rejects reloads inside callbacks.
 
@@ -118,8 +118,8 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/include/bof3
 
 An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP-based PK4 with the same root layout. The Enhanced v1 texture manifest has a separate contract.
 
-1. [CampaignData](../../games/bof3/src/sys/campaign_data.cpp) resolves dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
-   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. The campaign parses and validates them during prepare, before control activation, and rejects a selection with more than one story pack. The [game module](../../games/bof3/src/game.cpp) installs the prepared pack into the per-world `DialoguePreview`; selecting or reloading a pack never starts it. An explicit Select request starts it, and F6 preserves an active story only when its story ID is unchanged.
+1. Pack resolution orders dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
+   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/src/game_world.cpp) handles live dialogue playback cleanly per world.
 2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/importer/include/bof3/importer/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. `The disc adapter` publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 

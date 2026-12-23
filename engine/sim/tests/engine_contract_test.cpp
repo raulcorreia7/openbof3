@@ -921,8 +921,8 @@ TEST_CASE("engine_contract: render_audio_vfs_ui_subtables_and_probes") {
     REQUIRE(host.LoadStatic(&GetPlayModule));
 
     // Render camera, texture copy isolation, mesh, sprite.
-    const EngineCamera cam{{1.0f, 2.0f, 3.0f}, {0.5f, 0.0f, 0.7f}, {0.0f, 0.0f, 0.0f, 1.0f}, 14.0f, 1.6f, 0.1f, 300.0f,
-                           2u, true};
+    const EngineCamera cam{
+        {1.0f, 2.0f, 3.0f}, {0.5f, 0.0f, 0.7f}, {0.0f, 0.0f, 0.0f, 1.0f}, 14.0f, 1.6f, 0.1f, 300.0f, 2u, true};
     REQUIRE(svc.render->set_camera(svc.host, &cam));
     CHECK(bridge.frame.camera.active);
     CHECK(bridge.frame.camera.cut_epoch == 2u);
@@ -939,8 +939,21 @@ TEST_CASE("engine_contract: render_audio_vfs_ui_subtables_and_probes") {
     bad_cam.far_plane = 0.05f;
     CHECK_FALSE(svc.render->set_camera(svc.host, &bad_cam));
 
-    const EngineSprite sp{{0.0f, 1.0f, 2.0f}, {1.5f, 2.0f}, {0.5f, 1.0f}, {0.0f, 0.0f}, {1.0f, 1.0f},
-                          {1.0f, 1.0f, 1.0f, 1.0f}, 77u, 0u, 2u, ENGINE_BLEND_ALPHA, true, false, true, false, false};
+    const EngineSprite sp{{0.0f, 1.0f, 2.0f},
+                          {1.5f, 2.0f},
+                          {0.5f, 1.0f},
+                          {0.0f, 0.0f},
+                          {1.0f, 1.0f},
+                          {1.0f, 1.0f, 1.0f, 1.0f},
+                          77u,
+                          0u,
+                          2u,
+                          ENGINE_BLEND_ALPHA,
+                          true,
+                          false,
+                          true,
+                          false,
+                          false};
     REQUIRE(svc.render->draw_sprites(svc.host, &sp, 1u));
     CHECK(bridge.frame.world_sprites.size() == 1u);
 

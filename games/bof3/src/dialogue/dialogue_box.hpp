@@ -1,10 +1,11 @@
 #pragma once
 
-#include "menu/window_chrome.hpp"
-
 #include <bof3/events.hpp>
 #include <bof3/systems/localization.hpp>
 #include <bof3/types.hpp>
+
+#include "menu/window_chrome.hpp"
+
 #include <array>
 #include <entt/signal/dispatcher.hpp>
 #include <vector>

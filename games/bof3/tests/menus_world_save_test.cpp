@@ -1,3 +1,5 @@
+#include <bof3/systems/post_battle_recovery.hpp>
+
 #include "camp/camp_scene.hpp"
 #include "dialogue/dialogue_box.hpp"
 #include "inn/inn_service.hpp"
@@ -7,8 +9,6 @@
 #include "shop/shop_screen.hpp"
 #include "title/opening_flow.hpp"
 #include "world_map/world_map.hpp"
-
-#include <bof3/systems/post_battle_recovery.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -196,8 +196,13 @@ TEST_CASE("OpeningFlow advances full boot sequence and handles Load Game slot br
     flow.SetSlotPreviews({
         SaveSlotPreview{.slot = 0u, .occupied = false},
         SaveSlotPreview{.slot = 1u, .hero_name = "Bad", .occupied = true, .corrupt = true},
-        SaveSlotPreview{.slot = 2u, .hero_name = "Ryu", .area_id = "area024", .level = 9, .play_seconds = 123.0,
-                        .occupied = true, .corrupt = false},
+        SaveSlotPreview{.slot = 2u,
+                        .hero_name = "Ryu",
+                        .area_id = "area024",
+                        .level = 9,
+                        .play_seconds = 123.0,
+                        .occupied = true,
+                        .corrupt = false},
     });
     (void)flow.Tick(ENGINE_INPUT_DOWN, ENGINE_INPUT_CONFIRM, session); // Select Load Game
     REQUIRE(flow.SlotBrowserOpen());

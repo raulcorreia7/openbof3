@@ -1,8 +1,8 @@
-#include "story/childhood/childhood_chapters.hpp"
-
 #include <bof3/events.hpp>
 #include <bof3/field_story.hpp>
 #include <engine/sim/event_bus.hpp>
+
+#include "story/childhood/childhood_chapters.hpp"
 
 #include <doctest/doctest.h>
 
@@ -20,9 +20,9 @@ TEST_CASE("SCENA02 manor infiltration, guards, Amalgam, zenny, separation, and d
     state.JoinMember(PartyMember::Teepo);
 
     // Verify spatial trigger lookup reuses triggers_scena02_manor.hpp.
-    const auto step_hit = chapters.EvaluateFieldStep(
-        state, static_cast<u32>(AreaId::McneilManorArea), TriggerPhase::Step, {54.5f, 82.0f},
-        state.ToTriggerContext({.area_id = static_cast<u32>(AreaId::McneilManorArea)}));
+    const auto step_hit =
+        chapters.EvaluateFieldStep(state, static_cast<u32>(AreaId::McneilManorArea), TriggerPhase::Step, {54.5f, 82.0f},
+                                   state.ToTriggerContext({.area_id = static_cast<u32>(AreaId::McneilManorArea)}));
     CHECK(step_hit.handled);
     CHECK(step_hit.blocks_step);
     CHECK(state.scene == 5u);
@@ -44,12 +44,18 @@ TEST_CASE("SCENA02 manor infiltration, guards, Amalgam, zenny, separation, and d
     CHECK(state.TestFlag(kManorFlagCourtyardOpen));
     CHECK(state.TestFlag(kManorFlagGateCleared));
 
-    CHECK(chapters.DispatchTrigger(state, 2u, 26u, static_cast<u32>(ManorTrigger::GuardRocky)).HasBattle(EncounterId::Rocky));
-    CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GuardTorast)).HasBattle(EncounterId::Torast));
-    CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GuardKassen)).HasBattle(EncounterId::Kassen));
-    CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GuardGigo)).HasBattle(EncounterId::Galtel));
-    CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GuardMegaera)).HasBattle(EncounterId::Doksen));
-    CHECK(chapters.DispatchTrigger(state, 2u, 26u, static_cast<u32>(ManorTrigger::GuardAlarmPooch)).HasBattle(EncounterId::Pooch));
+    CHECK(chapters.DispatchTrigger(state, 2u, 26u, static_cast<u32>(ManorTrigger::GuardRocky))
+              .HasBattle(EncounterId::Rocky));
+    CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GuardTorast))
+              .HasBattle(EncounterId::Torast));
+    CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GuardKassen))
+              .HasBattle(EncounterId::Kassen));
+    CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GuardGigo))
+              .HasBattle(EncounterId::Galtel));
+    CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GuardMegaera))
+              .HasBattle(EncounterId::Doksen));
+    CHECK(chapters.DispatchTrigger(state, 2u, 26u, static_cast<u32>(ManorTrigger::GuardAlarmPooch))
+              .HasBattle(EncounterId::Pooch));
     CHECK(chapters.DispatchTrigger(state, 2u, 26u, static_cast<u32>(ManorTrigger::PoulWallet)).handled);
     CHECK(state.TestFlag(kManorFlagWalletReturned));
     CHECK(chapters.DispatchTrigger(state, 2u, 27u, static_cast<u32>(ManorTrigger::GhostHall)).handled);
@@ -109,7 +115,8 @@ TEST_CASE("SCENA03 Wyndia escape, Nina join, hide-and-seek, catacombs puzzle, an
     CHECK(state.HasMember(PartyMember::NinaYoung));
 
     // Hide-and-seek requires all 4 kids before granting Flier.
-    CHECK_FALSE(chapters.DispatchTrigger(state, 3u, 37u, static_cast<u32>(WyndiaTrigger::FindKidFirst)).HasAction(ChapterActionKind::GrantItem));
+    CHECK_FALSE(chapters.DispatchTrigger(state, 3u, 37u, static_cast<u32>(WyndiaTrigger::FindKidFirst))
+                    .HasAction(ChapterActionKind::GrantItem));
     CHECK_FALSE(AllHideAndSeekKidsFound(state));
     CHECK(chapters.DispatchTrigger(state, 3u, 37u, static_cast<u32>(WyndiaTrigger::FindKidSecond)).handled);
     CHECK(chapters.DispatchTrigger(state, 3u, 37u, static_cast<u32>(WyndiaTrigger::FindKidThird)).handled);
@@ -132,10 +139,13 @@ TEST_CASE("SCENA03 Wyndia escape, Nina join, hide-and-seek, catacombs puzzle, an
     CHECK(chapters.catacombs.solved);
     CHECK(state.TestFlag(kWyndiaFlagCatacombsCleared));
 
-    CHECK(chapters.DispatchTrigger(state, 3u, 56u, static_cast<u32>(WyndiaTrigger::CatacombsZombieFight)).HasLabel("catacombs_zombie"));
-    CHECK(chapters.DispatchTrigger(state, 3u, 56u, static_cast<u32>(WyndiaTrigger::CatacombsPainFight)).HasLabel("catacombs_pain"));
+    CHECK(chapters.DispatchTrigger(state, 3u, 56u, static_cast<u32>(WyndiaTrigger::CatacombsZombieFight))
+              .HasLabel("catacombs_zombie"));
+    CHECK(chapters.DispatchTrigger(state, 3u, 56u, static_cast<u32>(WyndiaTrigger::CatacombsPainFight))
+              .HasLabel("catacombs_pain"));
     CHECK(chapters.DispatchTrigger(state, 3u, 69u, static_cast<u32>(WyndiaTrigger::MeetHoneyMomo)).handled);
-    CHECK(chapters.DispatchTrigger(state, 3u, 99u, static_cast<u32>(WyndiaTrigger::BalioSunderRescue)).HasBattle(EncounterId::BalioSunderRescue));
+    CHECK(chapters.DispatchTrigger(state, 3u, 99u, static_cast<u32>(WyndiaTrigger::BalioSunderRescue))
+              .HasBattle(EncounterId::BalioSunderRescue));
     const auto cross = chapters.DispatchTrigger(state, 3u, 71u, static_cast<u32>(WyndiaTrigger::BoumoreCross));
     CHECK(cross.chapter_complete);
     CHECK(state.area_id == static_cast<u32>(AreaId::MomoTowerOutside));
@@ -222,15 +232,20 @@ TEST_CASE("SCENA05 Contest of Champions bouts, partner swaps, Garr join, and Mae
     CHECK_FALSE(state.HasMember(PartyMember::Peco));
     CHECK(state.TestFlag(kContestFlagSwapMomo));
 
-    CHECK(chapters.DispatchTrigger(state, 5u, 79u, static_cast<u32>(ContestTrigger::PreliminaryClaw)).HasBattle(EncounterId::ContestClaw));
-    CHECK(chapters.DispatchTrigger(state, 5u, 79u, static_cast<u32>(ContestTrigger::PreliminaryCawer)).HasBattle(EncounterId::ContestCawer));
-    CHECK(chapters.DispatchTrigger(state, 5u, 79u, static_cast<u32>(ContestTrigger::PreliminaryPatrio)).HasBattle(EncounterId::ContestPatrio));
+    CHECK(chapters.DispatchTrigger(state, 5u, 79u, static_cast<u32>(ContestTrigger::PreliminaryClaw))
+              .HasBattle(EncounterId::ContestClaw));
+    CHECK(chapters.DispatchTrigger(state, 5u, 79u, static_cast<u32>(ContestTrigger::PreliminaryCawer))
+              .HasBattle(EncounterId::ContestCawer));
+    CHECK(chapters.DispatchTrigger(state, 5u, 79u, static_cast<u32>(ContestTrigger::PreliminaryPatrio))
+              .HasBattle(EncounterId::ContestPatrio));
     CHECK(state.TestFlag(kContestFlagPrelimsDone));
 
-    CHECK(chapters.DispatchTrigger(state, 5u, 81u, static_cast<u32>(ContestTrigger::EmitaiMatch)).HasBattle(EncounterId::ContestEmitai));
+    CHECK(chapters.DispatchTrigger(state, 5u, 81u, static_cast<u32>(ContestTrigger::EmitaiMatch))
+              .HasBattle(EncounterId::ContestEmitai));
     CHECK(state.TestFlag(kContestFlagEmitaiCleared));
 
-    CHECK(chapters.DispatchTrigger(state, 5u, 80u, static_cast<u32>(ContestTrigger::GarrMatch)).HasBattle(EncounterId::ContestGarr));
+    CHECK(chapters.DispatchTrigger(state, 5u, 80u, static_cast<u32>(ContestTrigger::GarrMatch))
+              .HasBattle(EncounterId::ContestGarr));
     CHECK(state.TestFlag(kContestFlagGarrDefeated));
 
     CHECK(chapters.DispatchTrigger(state, 5u, 78u, static_cast<u32>(ContestTrigger::ContestEnding)).handled);
@@ -239,8 +254,10 @@ TEST_CASE("SCENA05 Contest of Champions bouts, partner swaps, Garr join, and Mae
     CHECK(state.HasMember(PartyMember::Momo));
     CHECK(state.TestFlag(kContestFlagEndingComplete));
 
-    CHECK(chapters.DispatchTrigger(state, 5u, 67u, static_cast<u32>(ContestTrigger::MaekyssBully)).HasBattle(EncounterId::Bully));
-    const auto stallion = chapters.DispatchTrigger(state, 5u, 67u, static_cast<u32>(ContestTrigger::MaekyssStallionBoss));
+    CHECK(chapters.DispatchTrigger(state, 5u, 67u, static_cast<u32>(ContestTrigger::MaekyssBully))
+              .HasBattle(EncounterId::Bully));
+    const auto stallion =
+        chapters.DispatchTrigger(state, 5u, 67u, static_cast<u32>(ContestTrigger::MaekyssStallionBoss));
     CHECK(stallion.HasBattle(EncounterId::Stallion));
     CHECK(stallion.chapter_complete);
     CHECK(state.area_id == static_cast<u32>(AreaId::RhapalaEntrance));
@@ -266,19 +283,24 @@ TEST_CASE("SCENA06 Rhapala, Lighthouse Radiance gene, Beyd nightly training, Zig
     chapters.rhapala.beyd.armor_equipped = true;
     CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydStartTraining)).handled);
     CHECK(state.TestFlag(kRhapalaFlagBeydGearReady));
-    CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydTrainNight)).HasAction(ChapterActionKind::ApplyStats));
+    CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydTrainNight))
+              .HasAction(ChapterActionKind::ApplyStats));
     CHECK(chapters.rhapala.beyd.power == kBeydBasePower + 9);
     CHECK(chapters.rhapala.beyd.defense == kBeydBaseDefense + 8);
     CHECK(chapters.rhapala.beyd.nights_trained == 1u);
 
-    CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydSparringFirst)).HasBattle(EncounterId::BeydTraining1));
-    CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydSparringSecond)).HasBattle(EncounterId::BeydTraining2));
+    CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydSparringFirst))
+              .HasBattle(EncounterId::BeydTraining1));
+    CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydSparringSecond))
+              .HasBattle(EncounterId::BeydTraining2));
     CHECK(state.zenny == kBeydTrainingRewardZenny);
-    CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydZigDuel)).HasBattle(EncounterId::BeydZigDuel));
+    CHECK(chapters.DispatchTrigger(state, 6u, 92u, static_cast<u32>(RhapalaTrigger::BeydZigDuel))
+              .HasBattle(EncounterId::BeydZigDuel));
     CHECK(state.TestFlag(kRhapalaFlagZigWon));
 
     // Lighthouse Chrysm puzzle blocks beacon and Gazer until solved.
-    CHECK(chapters.DispatchTrigger(state, 6u, 77u, static_cast<u32>(RhapalaTrigger::LighthouseInsertChrysm)).blocks_step);
+    CHECK(
+        chapters.DispatchTrigger(state, 6u, 77u, static_cast<u32>(RhapalaTrigger::LighthouseInsertChrysm)).blocks_step);
     CHECK(chapters.DispatchTrigger(state, 6u, 77u, static_cast<u32>(RhapalaTrigger::LighthouseGazerBoss)).blocks_step);
     CHECK(chapters.DispatchTrigger(state, 6u, 77u, static_cast<u32>(RhapalaTrigger::LighthousePickupChrysm)).handled);
     CHECK(state.has_flame_chrysm);
@@ -292,7 +314,8 @@ TEST_CASE("SCENA06 Rhapala, Lighthouse Radiance gene, Beyd nightly training, Zig
 
     // Mt. Zublo lava floor ticks damage unless heat ward is active.
     CHECK(chapters.DispatchTrigger(state, 6u, 97u, static_cast<u32>(RhapalaTrigger::ZubloEnter)).handled);
-    CHECK(chapters.DispatchTrigger(state, 6u, 102u, static_cast<u32>(RhapalaTrigger::ZubloStepLava)).HasLabel("zublo_lava_damage"));
+    CHECK(chapters.DispatchTrigger(state, 6u, 102u, static_cast<u32>(RhapalaTrigger::ZubloStepLava))
+              .HasLabel("zublo_lava_damage"));
     CHECK(chapters.rhapala.zublo.heat_damage_taken == kZubloLavaStepDamage);
     chapters.rhapala.zublo.heat_ward_active = true;
     CHECK(chapters.DispatchTrigger(state, 6u, 102u, static_cast<u32>(RhapalaTrigger::ZubloStepLava)).handled);
@@ -314,29 +337,34 @@ TEST_CASE("SCENA07 Urkan Tapa, Tidal Caves, Fairy Dolphin, Angel Tower trials, G
     state.JoinMember(PartyMember::Peco);
 
     // Angel Tower trials blocked without Garr in party.
-    CHECK(chapters.DispatchTrigger(state, 7u, 82u, static_cast<u32>(AngelTowerTrigger::AngelTowerTrialOne)).blocks_step);
+    CHECK(
+        chapters.DispatchTrigger(state, 7u, 82u, static_cast<u32>(AngelTowerTrigger::AngelTowerTrialOne)).blocks_step);
     CHECK_FALSE(chapters.angel_tower.trials.trial_one_passed);
 
     state.JoinMember(PartyMember::Garr);
     CHECK(chapters.DispatchTrigger(state, 7u, 74u, static_cast<u32>(AngelTowerTrigger::UrkanTapaArrive)).handled);
     CHECK(chapters.DispatchTrigger(state, 7u, 74u, static_cast<u32>(AngelTowerTrigger::UrkanTalkElder)).handled);
-    CHECK(chapters.DispatchTrigger(state, 7u, 74u, static_cast<u32>(AngelTowerTrigger::GrantGuildLetter)).HasAction(ChapterActionKind::GrantItem));
+    CHECK(chapters.DispatchTrigger(state, 7u, 74u, static_cast<u32>(AngelTowerTrigger::GrantGuildLetter))
+              .HasAction(ChapterActionKind::GrantItem));
     CHECK(chapters.DispatchTrigger(state, 7u, 53u, static_cast<u32>(AngelTowerTrigger::UrkanCamp)).handled);
 
     // Tidal Caves ebb/flow gates.
-    CHECK(chapters.DispatchTrigger(state, 7u, 105u, static_cast<u32>(AngelTowerTrigger::TidalCavesEnterInner)).blocks_step);
+    CHECK(chapters.DispatchTrigger(state, 7u, 105u, static_cast<u32>(AngelTowerTrigger::TidalCavesEnterInner))
+              .blocks_step);
     CHECK(chapters.DispatchTrigger(state, 7u, 106u, static_cast<u32>(AngelTowerTrigger::TidalCavesToggleTide)).handled);
     CHECK(chapters.angel_tower.tidal.InnerGatePassable());
     CHECK(chapters.DispatchTrigger(state, 7u, 106u, static_cast<u32>(AngelTowerTrigger::TidalCavesEnterInner)).handled);
     CHECK(state.TestEventFlag(kAngelEventTidalCaves));
 
     // Fairy Village Dolphin boss hook.
-    const auto dolphin = chapters.DispatchTrigger(state, 7u, 175u, static_cast<u32>(AngelTowerTrigger::FairyDolphinBoss));
+    const auto dolphin =
+        chapters.DispatchTrigger(state, 7u, 175u, static_cast<u32>(AngelTowerTrigger::FairyDolphinBoss));
     CHECK(dolphin.HasBattle(EncounterId::Dolphin));
     CHECK(state.TestFlag(kAngelFlagDolphinCleared));
 
     // Angel Tower trials -> door -> Garr confrontation -> timeskip.
-    CHECK(chapters.DispatchTrigger(state, 7u, 85u, static_cast<u32>(AngelTowerTrigger::ChildhoodClimaxTimeskip)).blocks_step);
+    CHECK(chapters.DispatchTrigger(state, 7u, 85u, static_cast<u32>(AngelTowerTrigger::ChildhoodClimaxTimeskip))
+              .blocks_step);
     CHECK(chapters.DispatchTrigger(state, 7u, 83u, static_cast<u32>(AngelTowerTrigger::AngelTowerTrialOne)).handled);
     CHECK(chapters.DispatchTrigger(state, 7u, 84u, static_cast<u32>(AngelTowerTrigger::AngelTowerTrialTwo)).handled);
     CHECK(chapters.DispatchTrigger(state, 7u, 82u, static_cast<u32>(AngelTowerTrigger::AngelTowerDoorOpen)).handled);
@@ -344,7 +372,8 @@ TEST_CASE("SCENA07 Urkan Tapa, Tidal Caves, Fairy Dolphin, Angel Tower trials, G
     CHECK(garr.HasBattle(EncounterId::GarrAngelTower));
     CHECK(state.TestFlag(kAngelFlagGarrDefeated));
 
-    const auto climax = chapters.DispatchTrigger(state, 7u, 85u, static_cast<u32>(AngelTowerTrigger::ChildhoodClimaxTimeskip));
+    const auto climax =
+        chapters.DispatchTrigger(state, 7u, 85u, static_cast<u32>(AngelTowerTrigger::ChildhoodClimaxTimeskip));
     CHECK(climax.chapter_complete);
     CHECK(climax.HasAction(ChapterActionKind::AdvanceToTimeskip));
     CHECK(state.timeskip_ready);

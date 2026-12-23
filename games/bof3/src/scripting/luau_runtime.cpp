@@ -444,10 +444,8 @@ void LuauRuntime::RegisterEventBridge() {
         ForwardToScript("game_loaded"_id, fields);
     }));
 
-    m_host.SetScriptEventHook(
-        [this](core::StrID name, Span<const std::pair<Str, sim::LuauScalar>> fields, bool immediate) {
-            EmitFromScript(name, fields, immediate);
-        });
+    m_host.SetScriptEventHook([this](core::StrID name, Span<const std::pair<Str, sim::LuauScalar>> fields,
+                                     bool immediate) { EmitFromScript(name, fields, immediate); });
 }
 
 void LuauRuntime::EmitFromScript(core::StrID name, Span<const std::pair<Str, sim::LuauScalar>> fields, bool immediate) {
@@ -972,8 +970,10 @@ void LuauRuntime::MaterializeCustomAreas() {
         next_index = std::max(next_index, area_index + 1u);
         area_key_to_index.insert_or_assign(id, area_index);
 
-        const u32 width = static_cast<u32>(std::clamp(NumOr(*rec, "width", 16.0), 1.0, static_cast<f64>(kMaxCustomAreaSize)));
-        const u32 height = static_cast<u32>(std::clamp(NumOr(*rec, "height", 16.0), 1.0, static_cast<f64>(kMaxCustomAreaSize)));
+        const u32 width =
+            static_cast<u32>(std::clamp(NumOr(*rec, "width", 16.0), 1.0, static_cast<f64>(kMaxCustomAreaSize)));
+        const u32 height =
+            static_cast<u32>(std::clamp(NumOr(*rec, "height", 16.0), 1.0, static_cast<f64>(kMaxCustomAreaSize)));
         const usize cells = usize{width} * usize{height};
 
         FieldMap map{};
@@ -1122,8 +1122,8 @@ void LuauRuntime::MaterializeCustomAreas() {
             entry.payload = NumOr(*tr, "payload", 0.0);
             entry.warp_area = StrOr(*tr, "warp_area");
             if (tr->numbers.contains("warp_x") || tr->numbers.contains("warp_y")) {
-                entry.warp_pos = Vec2{static_cast<f32>(NumOr(*tr, "warp_x", 0.0)),
-                                      static_cast<f32>(NumOr(*tr, "warp_y", 0.0))};
+                entry.warp_pos =
+                    Vec2{static_cast<f32>(NumOr(*tr, "warp_x", 0.0)), static_cast<f32>(NumOr(*tr, "warp_y", 0.0))};
             }
             triggers.push_back(std::move(entry));
         }
@@ -1137,8 +1137,9 @@ void LuauRuntime::MaterializeCustomAreas() {
         }
         m_overlay_content.areas[area_index] = std::move(map);
 
-        auto manifest_it = std::ranges::find_if(m_overlay_content.area_manifest,
-                                                [&](const AreaEntry& e) { return e.index == area_index || e.area_id == id; });
+        auto manifest_it = std::ranges::find_if(m_overlay_content.area_manifest, [&](const AreaEntry& e) {
+            return e.index == area_index || e.area_id == id;
+        });
         if (manifest_it != m_overlay_content.area_manifest.end()) {
             manifest_it->area_id = id;
             manifest_it->index = area_index;
@@ -1457,8 +1458,8 @@ void LuauRuntime::RegisterGameApi() {
 
     reg("party_swap", [this](StrView, Span<const sim::LuauScalar> args) -> Result {
         if (args.size() < 2) return std::vector<sim::LuauScalar>{false};
-        const bool ok = systems::SwapActiveReserve(m_ctx.party, ResolveActorEntity(args, 0),
-                                                   ResolveActorEntity(args, 1));
+        const bool ok =
+            systems::SwapActiveReserve(m_ctx.party, ResolveActorEntity(args, 0), ResolveActorEntity(args, 1));
         if (ok) m_ctx.leader = m_ctx.party.leader;
         return std::vector<sim::LuauScalar>{ok};
     });
@@ -1521,8 +1522,8 @@ void LuauRuntime::RegisterGameApi() {
 
     reg("start_battle", [this](StrView, Span<const sim::LuauScalar> args) -> Result {
         const u32 slot = args.size() >= 1 ? static_cast<u32>(std::max(0.0, ScalarNum(args[0]))) : 0u;
-        const u32 area = args.size() >= 2 ? static_cast<u32>(std::max(0.0, ScalarNum(args[1])))
-                                          : m_ctx.session.current_area_index;
+        const u32 area =
+            args.size() >= 2 ? static_cast<u32>(std::max(0.0, ScalarNum(args[1]))) : m_ctx.session.current_area_index;
         const bool scripted = args.size() >= 3 ? ScalarBool(args[2]) : false;
         if (m_hooks.on_start_battle) m_hooks.on_start_battle(area, slot, scripted);
         m_world.EventsBus().Emit<BattleStarted>(BattleStarted{area, slot, scripted, false, false});
@@ -1532,8 +1533,8 @@ void LuauRuntime::RegisterGameApi() {
     reg("start_dialogue", [this](StrView, Span<const sim::LuauScalar> args) -> Result {
         if (args.empty()) return std::vector<sim::LuauScalar>{false};
         const usize msg_idx = static_cast<usize>(std::max(0.0, ScalarNum(args[0])));
-        const u32 area = args.size() >= 2 ? static_cast<u32>(std::max(0.0, ScalarNum(args[1])))
-                                          : m_ctx.session.current_area_index;
+        const u32 area =
+            args.size() >= 2 ? static_cast<u32>(std::max(0.0, ScalarNum(args[1]))) : m_ctx.session.current_area_index;
         if (m_hooks.on_start_dialogue) m_hooks.on_start_dialogue(area, msg_idx);
         m_world.EventsBus().Emit<DialogueStarted>(DialogueStarted{area, msg_idx});
         return std::vector<sim::LuauScalar>{true};

@@ -1,10 +1,11 @@
-#include "../src/scripting/luau_runtime.hpp"
-
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/stats.hpp>
 
+#include "../src/scripting/luau_runtime.hpp"
+
 #include <cassert>
 #include <cmath>
+#include <doctest/doctest.h>
 #include <iostream>
 #include <vector>
 
@@ -66,8 +67,7 @@ int RunDlcExtensibilityTest() {
 
     // All 16 formula RulePipelines must exist right after construction.
     for (const StrView name : LuauRuntime::kFormulaPipelines) {
-        Check(world.Rules().find<sim::LuauRuleContext>(core::StrID{name}) != nullptr,
-              "missing formula rule pipeline");
+        Check(world.Rules().find<sim::LuauRuleContext>(core::StrID{name}) != nullptr, "missing formula rule pipeline");
     }
 
     sim::ModScriptSet dlc{};
@@ -330,8 +330,8 @@ int RunDlcExtensibilityTest() {
 
     // Bidirectional check: Luau events.trigger emits C++ ShopOpened on SimWorld::EventsBus().
     u32 observed_shop = 999u;
-    const auto shop_sub = world.EventsBus().Subscribe<ShopOpened>(
-        [&](const ShopOpened& ev) { observed_shop = ev.store_index; });
+    const auto shop_sub =
+        world.EventsBus().Subscribe<ShopOpened>([&](const ShopOpened& ev) { observed_shop = ev.store_index; });
     Check(runtime.Host()
               .EvalModChunk("sky_citadel_dlc", "emit_shop", R"luau(
                   events.trigger("shop_opened", { store_index = 7 })
@@ -347,6 +347,6 @@ int RunDlcExtensibilityTest() {
 
 } // namespace
 
-int main() {
-    return RunDlcExtensibilityTest();
+TEST_CASE("scripting: unshackled DLC and mod extensibility") {
+    CHECK(RunDlcExtensibilityTest() == 0);
 }

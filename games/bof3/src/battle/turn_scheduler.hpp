@@ -76,8 +76,8 @@ public:
     }
 
     // Retail EX-Turn test: agility >= 2 * avg_opponent_agility && agility >= max_opponent_agility.
-    [[nodiscard]] static bool QualifiesForExTurn(i64 actor_agility, i64 avg_opponent_agility,
-                                                 i64 max_opponent_agility, sim::RngMode rng_mode) noexcept;
+    [[nodiscard]] static bool QualifiesForExTurn(i64 actor_agility, i64 avg_opponent_agility, i64 max_opponent_agility,
+                                                 sim::RngMode rng_mode) noexcept;
 
 private:
     static u8 CommandToRetailType(ActionKind kind) noexcept;

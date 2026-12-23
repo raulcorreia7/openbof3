@@ -68,17 +68,17 @@ TEST_CASE("luau_extensibility: systems wrap, set_priority, has, and reload rollb
         SimPhase::Sim, "core_step"_id,
         [&](entt::registry&, f64 dt) { trace.push_back("core:" + std::to_string(static_cast<i32>(dt * 100.0))); }, 50);
     world.Scheduler().RegisterSystem(
-        SimPhase::Sim, "late_step"_id, [&](entt::registry&, f64) { trace.push_back("late"); }, 100);
+        SimPhase::Sim, "late_step"_id, [&](entt::registry&, f64) { trace.emplace_back("late"); }, 100);
 
     {
         LuauHost luau{world};
-        luau.RegisterHostFunction(
-            "probe", "mark", [&](StrView, Span<const LuauScalar> args) -> Expected<std::vector<LuauScalar>, Str> {
-                if (!args.empty()) {
-                    if (const auto* s = std::get_if<Str>(&args[0])) trace.push_back(*s);
-                }
-                return std::vector<LuauScalar>{};
-            });
+        luau.RegisterHostFunction("probe", "mark",
+                                  [&](StrView, Span<const LuauScalar> args) -> Expected<std::vector<LuauScalar>, Str> {
+                                      if (!args.empty()) {
+                                          if (const auto* s = std::get_if<Str>(args.data())) trace.push_back(*s);
+                                      }
+                                      return std::vector<LuauScalar>{};
+                                  });
 
         REQUIRE(luau.EvalModChunk("wrap_a", "control.luau", R"luau(
             assert(systems.has("core_step") == true)
@@ -308,7 +308,7 @@ TEST_CASE("luau_extensibility: ecs has_component, remove_component, query, and R
         "mathx", "add_and_tag",
         [](StrView mod_id, Span<const LuauScalar> args) -> Expected<std::vector<LuauScalar>, Str> {
             if (args.size() < 2) return std::unexpected(Str{"need two numbers"});
-            const auto* a = std::get_if<f64>(&args[0]);
+            const auto* a = std::get_if<f64>(args.data());
             const auto* b = std::get_if<f64>(&args[1]);
             if (!a || !b) return std::unexpected(Str{"args must be numbers"});
             return std::vector<LuauScalar>{*a + *b, Str(mod_id)};
