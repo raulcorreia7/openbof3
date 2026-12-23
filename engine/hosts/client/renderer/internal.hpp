@@ -117,14 +117,18 @@ public:
 
 private:
     static constexpr u32 kWidth = 1024;
-    u32 m_height = 128;
+    static constexpr u32 kInitialHeight = 128;
+    static constexpr usize kPixelChannels = 4u;
+    static constexpr u8 kWhiteChannel = 255u;
+    u32 m_height = kInitialHeight;
     u32 m_x = 2;
     u32 m_y = 1;
     u32 m_bottom = 1;
     bool m_dirty = true;
     ankerl::unordered_dense::map<u64, Glyph> m_glyphs;
-    using Pixel = std::array<u8, 4>;
-    std::vector<Pixel> m_pixels{static_cast<usize>(kWidth) * m_height, Pixel{255, 255, 255, 0}};
+    using Pixel = std::array<u8, kPixelChannels>;
+    std::vector<Pixel> m_pixels{static_cast<usize>(kWidth) * m_height,
+                                Pixel{kWhiteChannel, kWhiteChannel, kWhiteChannel, 0}};
 };
 
 struct Batch {

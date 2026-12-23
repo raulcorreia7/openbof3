@@ -176,4 +176,33 @@ TEST_CASE("bof3_ui_screens: live theme switching and RmlUi/NativeOverlay hot-swa
     CHECK(ui.Notifications().empty());
 }
 
+TEST_CASE("bof3_ui_screens: settings overlay aligns to 6 top-level tabs with Accessibility first in System") {
+    const UIAssetBundle bundle = LoadUiBundle();
+    Str settings_rml;
+    for (const auto& [path, text] : bundle.screens) {
+        if (path.ends_with("settings_and_mods.rml")) settings_rml = text;
+    }
+    REQUIRE(!settings_rml.empty());
+
+    const usize p_play = settings_rml.find(">Play</button>");
+    const usize p_gameplay = settings_rml.find(">Gameplay</button>");
+    const usize p_display = settings_rml.find(">Display</button>");
+    const usize p_audio = settings_rml.find(">Audio</button>");
+    const usize p_controls = settings_rml.find(">Controls</button>");
+    const usize p_system = settings_rml.find(">System</button>");
+    REQUIRE(p_play != Str::npos);
+    CHECK(p_play < p_gameplay);
+    CHECK(p_gameplay < p_display);
+    CHECK(p_display < p_audio);
+    CHECK(p_audio < p_controls);
+    CHECK(p_controls < p_system);
+
+    const usize sec_system = settings_rml.find("id=\"section-system\"");
+    const usize acc = settings_rml.find("id=\"system-accessibility\"");
+    const usize backend = settings_rml.find("id=\"settings-backend-switch\"");
+    REQUIRE(sec_system != Str::npos);
+    CHECK(sec_system < acc);
+    CHECK(acc < backend);
+}
+
 } // namespace
