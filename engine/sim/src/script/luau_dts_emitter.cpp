@@ -41,6 +41,7 @@ Str LuauHost::EmitDts(const SimWorld& world, StrView module_title) {
     out << "-- Generated Luau type definitions for " << module_title << "\n\n";
     out << "export type Entity = number\n";
     out << "export type StrID = number\n";
+    out << "export type StrId = StrID\n";
     out << "export type SimPhase = \"PreSim\" | \"Input\" | \"Sim\" | \"Rules\" | \"Physics\" | \"PostSim\" | "
            "\"RenderPrep\"\n";
     out << "export type RuleStage = \"before\" | \"resolve\" | \"after\"\n";
@@ -69,6 +70,11 @@ export type ComponentValue = number | string | boolean | vector | buffer
 export type FieldSchemaMap = { [string]: string }
 export type ComponentValues = { [string]: ComponentValue }
 export type PrototypePatch = { [string]: PrototypeValue }
+export type PrototypeTable = { [string]: PrototypeValue }
+export type EventFieldValue = number | string | boolean
+export type EventPayloadTable = { [string]: EventFieldValue }
+export type EventPayload = number | EventPayloadTable
+export type RuleParamMap = { [string]: number }
 export type EntityList = { Entity }
 export type StringList = { string }
 
@@ -81,9 +87,11 @@ export type PrototypeList = {
     read [number]: Prototype,
 }
 
-export type EventHandler = (payload: number) -> ()
+export type EventHandler = (payload: EventPayload) -> ()
 export type RuleCallback = (value: number, cancelled: boolean) -> (number, boolean)
 export type SystemCallback = (dt: number) -> ()
+export type SystemNextCallback = (dt: number?) -> ()
+export type SystemWrapCallback = (dt: number, nextFn: SystemNextCallback) -> ()
 export type BoolChangeHandler = (value: boolean) -> ()
 export type NumberChangeHandler = (value: number) -> ()
 export type ActionPressHandler = () -> string?
@@ -98,6 +106,9 @@ export type EcsApi = {
     define_component: (name: string, fields: FieldSchemaMap) -> boolean,
     set_component: (entity: Entity, name: string, values: ComponentValues) -> boolean,
     get_component: (entity: Entity, name: string) -> ComponentValues?,
+    has_component: (entity: Entity, name: string) -> boolean,
+    remove_component: (entity: Entity, name: string) -> boolean,
+    query: (name: string) -> EntityList,
     set_relation: (src: Entity, rel: string, tgt: Entity, slot: string?) -> (),
     get_relation: (src: Entity, rel: string, slot: string?) -> Entity?,
     add_multi_relation: (src: Entity, rel: string, tgt: Entity) -> (),
@@ -109,23 +120,32 @@ export type DataApi = {
     patch: (category: string, id: string, delta: PrototypePatch) -> boolean,
     remove: (category: string, id: string) -> boolean,
     count: (category: string?) -> number,
+    get: (category: string, id: string) -> PrototypeTable?,
+    ids: (category: string) -> StringList,
+    categories: () -> StringList,
 }
 
 export type EventsApi = {
     subscribe: (name: string, fn: EventHandler) -> (),
-    emit: (name: string, payload: number?) -> (),
+    emit: (name: string, payload: EventPayload?) -> (),
+    trigger: (name: string, payload: EventPayload?) -> (),
 }
 
 export type RulesApi = {
     param: (name: string) -> number?,
     tag: () -> string?,
     add: (pipeline: string, ruleId: string, stage: RuleStage, priority: number, fn: RuleCallback) -> (),
+    remove: (pipeline: string, ruleId: string) -> boolean,
+    execute: (pipeline: string, value: number, tag: string?, params: RuleParamMap?) -> (number, boolean),
 }
 
 export type SystemsApi = {
     disable: (name: string) -> boolean,
     enable: (name: string) -> boolean,
     replace: (name: string, fn: SystemCallback) -> boolean,
+    wrap: (name: string, fn: SystemWrapCallback) -> boolean,
+    set_priority: (name: string, priority: number) -> boolean,
+    has: (name: string) -> boolean,
     register: (phase: SimPhase, name: string, fn: SystemCallback, priority: number?) -> boolean,
 }
 

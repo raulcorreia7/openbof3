@@ -1,7 +1,11 @@
+#include "luau_callbacks_internal.hpp"
 #include "luau_internal.hpp"
+
+#include <engine/base/log.hpp>
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 
 namespace sim {
 
@@ -65,6 +69,78 @@ Expected<void, LuauError> CheckScriptSize(StrView label, StrView source, usize m
     return std::unexpected(LuauError{Str(label) + ": script too large"});
 }
 
+int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrView fn_name, int argc,
+               Opt<Str>& err_out) {
+    const auto tbl_it = host->host_functions.find(Str(table_name));
+    if (tbl_it == host->host_functions.end()) {
+        err_out = "host table not registered";
+        return -1;
+    }
+    const auto fn_it = tbl_it->second.find(Str(fn_name));
+    if (fn_it == tbl_it->second.end() || !fn_it->second) {
+        err_out = "host function not registered";
+        return -1;
+    }
+    std::vector<LuauScalar> args;
+    args.reserve(static_cast<usize>(argc));
+    for (int i = 1; i <= argc; ++i) {
+        const int t = lua_type(state, i);
+        if (t == LUA_TNIL || t == LUA_TNONE) {
+            args.emplace_back(std::monostate{});
+        } else if (t == LUA_TBOOLEAN) {
+            args.emplace_back(lua_toboolean(state, i) != 0);
+        } else if (t == LUA_TNUMBER) {
+            args.emplace_back(lua_tonumber(state, i));
+        } else if (t == LUA_TSTRING) {
+            usize len = 0;
+            const char* raw = lua_tolstring(state, i, &len);
+            args.emplace_back(Str{raw, len});
+        } else {
+            err_out = Str("host function '") + Str(table_name) + "." + Str(fn_name) +
+                      "' expects nil, boolean, number, or string arguments";
+            return -1;
+        }
+    }
+    auto res = fn_it->second(host->current_mod_id, args);
+    if (!res) {
+        err_out = res.error().empty() ? Str("host function failed") : std::move(res.error());
+        return -1;
+    }
+    lua_checkstack(state, static_cast<int>(res->size()) + 4);
+    for (const auto& scalar : *res) {
+        luau_callbacks_detail::PushLuauScalar(state, scalar);
+    }
+    return static_cast<int>(res->size());
+}
+
+int HostFunctionTrampoline(lua_State* state) {
+    auto* host = static_cast<LuauHost::Impl*>(lua_touserdata(state, lua_upvalueindex(1)));
+    usize tlen = 0;
+    const char* tname = lua_tolstring(state, lua_upvalueindex(2), &tlen);
+    usize flen = 0;
+    const char* fname = lua_tolstring(state, lua_upvalueindex(3), &flen);
+    const int argc = lua_gettop(state);
+    Opt<Str> err_out;
+    const int nret = HostFnCall(state, host, StrView{tname, tlen}, StrView{fname, flen}, argc, err_out);
+    if (nret >= 0) return nret;
+    char stack_buf[512];
+    {
+        const Str msg = err_out ? *err_out : Str("host function error");
+        const usize copy_len = std::min(msg.size(), sizeof(stack_buf) - 1);
+        std::copy_n(msg.data(), copy_len, stack_buf);
+        stack_buf[copy_len] = '\0';
+    }
+    err_out.reset();
+    luaL_error(state, "%s", stack_buf);
+}
+
+void PushHostClosure(lua_State* state, LuauHost::Impl* host, StrView table_name, StrView fn_name) {
+    lua_pushlightuserdata(state, host);
+    lua_pushlstring(state, table_name.data(), table_name.size());
+    lua_pushlstring(state, fn_name.data(), fn_name.size());
+    lua_pushcclosure(state, &HostFunctionTrampoline, fn_name.data(), 3);
+}
+
 } // namespace
 
 LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : world(w), quotas(q) {
@@ -108,11 +184,14 @@ LuauHost::Impl::~Impl() {
 
 void LuauHost::Impl::ClearControls() {
     event_bridge.Reset();
+    structured_event_bridge.Reset();
+    script_hook_bridge.Reset();
     for (auto& [mod_id, rt] : mods) {
         DetachModHooks(mod_id, rt);
         UnrefModRuntime(rt);
     }
     event_handlers.clear();
+    system_wrappers.clear();
     mods.clear();
     rule_errors.clear();
 }
@@ -136,10 +215,19 @@ void LuauHost::Impl::AddEventHandler(StrID event_id, EventHandlerRef handler) {
 
 void LuauHost::Impl::DetachModHooks(StrView mod_id, const ModRuntime& rt) {
     const StrID owner{mod_id};
+    for (auto it = system_wrappers.begin(); it != system_wrappers.end();) {
+        std::erase_if(it->second, [mod_id](const SystemWrapperRef& w) { return w.mod_id == mod_id; });
+        if (it->second.empty()) {
+            it = system_wrappers.erase(it);
+        } else {
+            ++it;
+        }
+    }
     for (const SavedSystemOverride& override : rt.system_overrides) {
         world.Scheduler().RetireOverride(override.id, owner);
     }
     for (const SavedSystem& sys : rt.registered_systems) {
+        wrapped_systems.erase(sys.id);
         world.Scheduler().RetireSystem(sys.id);
     }
 
@@ -164,6 +252,9 @@ void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
     for (const SavedSystem& sys : rt.registered_systems) {
         if (!world.Scheduler().TryRegisterSystem(sys.phase, sys.id, sys.fn, sys.priority)) {
             failed_base.push_back(sys.id);
+        } else if (const auto wit = system_wrappers.find(sys.id);
+                   wit != system_wrappers.end() && !wit->second.empty()) {
+            (void)EnsureTrampoline(sys.id);
         }
     }
 
@@ -174,6 +265,18 @@ void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
             const bool blocked = std::ranges::find(failed_base, override.id) != failed_base.end();
             if (blocked) continue;
             (void)world.Scheduler().RestoreOverride(override.id, owner, order, override.replacement, override.enabled);
+        }
+    }
+
+    for (const SavedPriorityOverride& prio : rt.priority_overrides) {
+        (void)world.Scheduler().SetPriority(prio.id, prio.priority);
+    }
+
+    if (!rt.system_wrappers.empty()) {
+        const Str mod_key(mod_id);
+        for (const SavedSystemWrapper& wrap : rt.system_wrappers) {
+            AddSystemWrapper(wrap.id, SystemWrapperRef{mod_key, wrap.fn_ref, wrap.mod_order, wrap.seq});
+            (void)EnsureTrampoline(wrap.id);
         }
     }
 
@@ -194,10 +297,61 @@ void LuauHost::Impl::AttachModHooks(StrView mod_id, ModRuntime& rt) {
     }
 }
 
+void LuauHost::Impl::AttachHostTables(int env_ref) {
+    if (!l || env_ref == LUA_NOREF || host_functions.empty()) return;
+    lua_getref(l, env_ref);
+    for (const auto& [table_name, funcs] : host_functions) {
+        if (funcs.empty()) continue;
+        lua_createtable(l, 0, static_cast<int>(funcs.size()));
+        for (const auto& [fn_name, fn] : funcs) {
+            if (!fn) continue;
+            PushHostClosure(l, this, table_name, fn_name);
+            lua_setfield(l, -2, fn_name.c_str());
+        }
+        lua_setreadonly(l, -1, 1);
+        lua_setfield(l, -2, table_name.c_str());
+    }
+    lua_pop(l, 1);
+}
+
+void LuauHost::Impl::InstallHostFunction(StrView table_name, StrView fn_name) {
+    if (!l) return;
+    const Str tkey(table_name);
+    const Str fkey(fn_name);
+    const auto tit = host_functions.find(tkey);
+    const bool present = tit != host_functions.end() && tit->second.contains(fkey);
+    for (auto& [_, rt] : mods) {
+        if (rt.env_ref == LUA_NOREF) continue;
+        lua_getref(l, rt.env_ref);
+        lua_getfield(l, -1, tkey.c_str());
+        if (!lua_istable(l, -1)) {
+            lua_pop(l, 1);
+            if (!present) {
+                lua_pop(l, 1);
+                continue;
+            }
+            lua_createtable(l, 0, 1);
+            lua_pushvalue(l, -1);
+            lua_setfield(l, -3, tkey.c_str());
+        } else {
+            lua_setreadonly(l, -1, 0);
+        }
+        if (present) {
+            PushHostClosure(l, this, tkey, fkey);
+        } else {
+            lua_pushnil(l);
+        }
+        lua_setfield(l, -2, fkey.c_str());
+        lua_setreadonly(l, -1, 1);
+        lua_pop(l, 2);
+    }
+}
+
 void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {
     if (!l) return;
     for (const auto& system : rt.registered_systems) lua_unref(l, system.fn_ref);
     for (const auto& layer : rt.system_overrides) lua_unref(l, layer.fn_ref);
+    for (const auto& wrap : rt.system_wrappers) lua_unref(l, wrap.fn_ref);
     for (const auto& rule : rt.registered_rules) lua_unref(l, rule.fn_ref);
     for (const auto& event : rt.registered_events) lua_unref(l, event.second);
     for (const auto& option : rt.option_callbacks) lua_unref(l, option.second);
@@ -259,6 +413,21 @@ Expected<void, LuauError> LuauHost::Impl::CompileAndRun(StrView mod_id, StrView 
 LuauHost::LuauHost(SimWorld& world, LuauQuotas quotas) : m_impl(std::make_unique<Impl>(world, quotas)) {}
 
 LuauHost::~LuauHost() = default;
+
+void LuauHost::RegisterHostFunction(StrView table_name, StrView fn_name, LuauHostFn fn) {
+    if (table_name.empty() || fn_name.empty()) return;
+    Str tkey(table_name);
+    Str fkey(fn_name);
+    if (!fn) {
+        if (auto it = m_impl->host_functions.find(tkey); it != m_impl->host_functions.end()) {
+            it->second.erase(fkey);
+            if (it->second.empty()) m_impl->host_functions.erase(it);
+        }
+    } else {
+        m_impl->host_functions[tkey][fkey] = std::move(fn);
+    }
+    m_impl->InstallHostFunction(table_name, fn_name);
+}
 
 Opt<LuauError> LuauHost::TakeRuleError() {
     auto& errors = m_impl->rule_errors;

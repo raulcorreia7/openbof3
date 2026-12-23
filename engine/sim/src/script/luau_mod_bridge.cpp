@@ -117,6 +117,61 @@ int DataCount(lua_State* l) {
     return 1;
 }
 
+int DataGet(lua_State* l) {
+    auto* host = GetHost(l);
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    const auto cat = PrototypeText(l, base);
+    const auto id = PrototypeText(l, base + 1);
+    const PrototypeRecord* rec = host->prototypes.find(cat, id);
+    if (!rec) {
+        lua_pushnil(l);
+        return 1;
+    }
+    const usize field_count = 2u + rec->numbers.size() + rec->strings.size() + rec->flags.size();
+    lua_createtable(l, 0, static_cast<int>(field_count));
+    lua_pushlstring(l, rec->category.data(), rec->category.size());
+    lua_setfield(l, -2, "type");
+    lua_pushlstring(l, rec->id.data(), rec->id.size());
+    lua_setfield(l, -2, "id");
+    for (const auto& [k, v] : rec->numbers) {
+        lua_pushnumber(l, v);
+        lua_setfield(l, -2, k.c_str());
+    }
+    for (const auto& [k, v] : rec->strings) {
+        lua_pushlstring(l, v.data(), v.size());
+        lua_setfield(l, -2, k.c_str());
+    }
+    for (const auto& [k, v] : rec->flags) {
+        lua_pushboolean(l, v ? 1 : 0);
+        lua_setfield(l, -2, k.c_str());
+    }
+    return 1;
+}
+
+int DataIds(lua_State* l) {
+    auto* host = GetHost(l);
+    const int base = lua_isstring(l, 1) ? 1 : 2;
+    const auto cat = PrototypeText(l, base);
+    const auto ids = host->prototypes.Ids(cat);
+    lua_createtable(l, static_cast<int>(ids.size()), 0);
+    for (usize i = 0; i < ids.size(); ++i) {
+        lua_pushlstring(l, ids[i].data(), ids[i].size());
+        lua_rawseti(l, -2, static_cast<int>(i + 1));
+    }
+    return 1;
+}
+
+int DataCategories(lua_State* l) {
+    auto* host = GetHost(l);
+    const auto cats = host->prototypes.Categories();
+    lua_createtable(l, static_cast<int>(cats.size()), 0);
+    for (usize i = 0; i < cats.size(); ++i) {
+        lua_pushlstring(l, cats[i].data(), cats[i].size());
+        lua_rawseti(l, -2, static_cast<int>(i + 1));
+    }
+    return 1;
+}
+
 // Option declarations are ordered so that links can only target earlier controls.
 Str OptionText(lua_State* state, cstr key) {
     lua_rawgetfield(state, 1, key);
@@ -263,6 +318,9 @@ void RegisterLuauModBridge(lua_State* l, LuauHost::Impl* host) {
                      {"patch", &DataPatch},
                      {"remove", &DataRemove},
                      {"count", &DataCount},
+                     {"get", &DataGet},
+                     {"ids", &DataIds},
+                     {"categories", &DataCategories},
                  });
 
     PushLibTable(l, host, "ui",

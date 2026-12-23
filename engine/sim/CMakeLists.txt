@@ -170,6 +170,7 @@ if(BUILD_TESTING)
 		tests/reflection_snapshot.cpp
 		tests/events_scheduler.cpp
 		tests/luau_mod_test.cpp
+		tests/luau_extensibility_test.cpp
 		tests/mod_options_test.cpp
 		tests/mod_profile_test.cpp
 		tests/luau_fields_test.cpp
