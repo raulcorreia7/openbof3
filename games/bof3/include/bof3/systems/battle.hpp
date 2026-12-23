@@ -218,8 +218,8 @@ inline constexpr i64 kStatusIntAnchor = 60;
 inline constexpr f64 kStatusIntDeltaScale = 28.0;
 inline constexpr i64 kStatusMinPct = 35;
 inline constexpr i64 kStatusMaxPct = 95;
-inline constexpr i64 kStatusModernBonusPct = 8;
-inline constexpr i64 kStatusLuckyBonusPct = 14;
+inline constexpr i64 kStatusModernBonusPct = 4;
+inline constexpr i64 kStatusLuckyBonusPct = 7;
 inline constexpr i64 kStatBuffMaxDelta = 50;
 inline constexpr i64 kStatDebuffNormalMaxMag = 25;
 inline constexpr i64 kStatDebuffBossMaxMag = 18;
@@ -251,6 +251,7 @@ struct StatChangeScaleRequest {
     bool target_is_boss = false;
     bool overdrive_boost = false;
     ScalingFormula formula = ScalingFormula::Balanced;
+    i32 dragon_trial = 0;
 };
 
 [[nodiscard]] i64 EvalTrueHitAboveHalf(i64 pct) noexcept;

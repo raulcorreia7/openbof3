@@ -23,8 +23,8 @@ inline constexpr i32 kSpellCritDefaultModernPct = 10;
 inline constexpr i32 kSpellCritMaxNonGuaranteedPct = 75;
 inline constexpr i32 kSpellCritIntDivisor = 20;
 inline constexpr i32 kSpellCritPhysShareDivisor = 4;
-inline constexpr i32 kSpellCritModernBonusPct = 3;
-inline constexpr i32 kSpellCritLuckyBonusPct = 8;
+inline constexpr i32 kSpellCritModernBonusPct = 2;
+inline constexpr i32 kSpellCritLuckyBonusPct = 4;
 inline constexpr i64 kSpellCritPartyEdgePct = 10;
 inline constexpr i64 kSpellCritDamagePct = 150;
 inline constexpr f64 kConsumableIntFactor = 0.50;
@@ -42,7 +42,7 @@ inline constexpr i64 kDefaultHazardRefHp = kLegacyRefVitalScale - 1;
 inline constexpr i64 kDefaultApDrainIntDivisor = 2;
 inline constexpr i64 kDefaultHpHybridScaleDivisor = 4;
 inline constexpr i32 kNeutralRatePct = 100;
-inline constexpr i32 kLuckyExtraEdgePct = 5;
+inline constexpr i32 kLuckyExtraEdgePct = 2;
 inline constexpr i32 kPartyHazardMitigationPct = 10;
 inline constexpr i64 kSentinelVitalValue = 65535;
 inline constexpr u32 kUnboundedPackSize = 0u;
@@ -211,6 +211,7 @@ struct ItemScaleRequest {
     i64 user_pwr = 0;
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
+    i32 dragon_trial = kDragonTrialNeutral;
 };
 struct RegenScaleRequest {
     i64 value = 0;
@@ -221,6 +222,7 @@ struct RegenScaleRequest {
     bool favored_party = false;
     bool enabled = true;
     Opt<ScalingFormula> formula = std::nullopt;
+    i32 dragon_trial = kDragonTrialNeutral;
 };
 struct HazardScaleRequest {
     i64 value = 0;
@@ -293,7 +295,8 @@ struct AdventureScaleRequest {
     return value == kSentinelVitalValue;
 }
 [[nodiscard]] bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept;
-[[nodiscard]] i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boost = false) noexcept;
+[[nodiscard]] i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boost = false,
+                                         i32 dragon_trial = kDragonTrialNeutral) noexcept;
 [[nodiscard]] f64 EvalEffectiveGrowthLevel(f64 lvl) noexcept;
 [[nodiscard]] f64 EvalAnchoredLevelRatio(i64 target_level, i64 base_level, ScalingFormula formula) noexcept;
 [[nodiscard]] f64 EvalCurveFactor(i64 target_level, i64 base_level, sim::ScaleCurve curve) noexcept;

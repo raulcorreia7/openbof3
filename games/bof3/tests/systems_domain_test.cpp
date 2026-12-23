@@ -327,14 +327,14 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
                                     .atk_agi = 50,
                                     .def_agi = 50,
                                     .is_party_attacker = true,
-                                    .rng_mode = sim::RngMode::Modern}) == sim::EvalTrueHit2rn(93));
+                                    .rng_mode = sim::RngMode::Modern}) == sim::EvalTrueHit2rn(92));
     CHECK(EvalPhysicalEvadeChancePct({.raw_evasion = 30,
                                       .atk_agi = 50,
                                       .def_agi = 50,
                                       .atk_accuracy = 90,
                                       .is_party_defender = true,
                                       .rng_mode = sim::RngMode::Modern,
-                                      .overdrive_scaling = true}) == 42);
+                                      .overdrive_scaling = true}) == 40);
     CHECK(EvalPhysicalEvadeChancePct({.raw_evasion = 90,
                                       .atk_agi = 1,
                                       .def_agi = 500,

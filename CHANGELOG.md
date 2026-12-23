@@ -28,6 +28,9 @@ prerelease tags and sections here.
     `weapon_effect_mult`, `buff_max_bonus_pct`, `debuff_ratio_scale`, `hit_evade_bias_pct`,
     `status_hit_bias_pct`, `stat_leverage_mult`, `regen_mult`, and `percent_hp_bonus_pct`),
     `ScalePlayerLevelUpGain`, `ItemUseSource`, and party `PercentHp` scaling.
+  - Synced restrained Modern/Lucky RNG bonuses (`Hit +2/+4`, `Evade +2/+4`, `Status +4/+7`,
+    `SpellCrit +2/+4`, `LuckyExtraEdge +2`) and `EvalDynamicDifficultyCoupling` (`growth +4%`,
+    `heal/item +24%`, `buff +12%`, `regen +20%` caps at positive Dragon Trials).
 - **Visuals & Audio**
   - Added unified physical and spell critical hit feedback (flash, banner, camera punch, and audio
     cue `AudioCueKind::CritHit`, deduplicated per cast) and Defend damage halving in

@@ -90,12 +90,15 @@ namespace {
 
 [[nodiscard]] bool IsRegenScalingActive(const RegenScaleRequest& req) noexcept {
     return req.formula.has_value() || req.field_regen_pct != 0 || req.max_hp > kDefaultPoolRefMax ||
-           req.defense_or_int > 0;
+           req.defense_or_int > 0 || req.dragon_trial > kDragonTrialNeutral;
 }
 
 [[nodiscard]] f64 RegenCurveMultiplier(const RegenScaleRequest& req, f64 scaled) noexcept {
     if (scaled <= 0.0) return 1.0;
-    return FormulaProfile(req.formula.value_or(ScalingFormula::Balanced)).regen_mult;
+    const ScalingFormula active_formula = req.formula.value_or(ScalingFormula::Balanced);
+    const f64 dt_mult =
+        EvalDynamicDifficultyCoupling(req.dragon_trial, active_formula == ScalingFormula::Classic).regen_dt_mult;
+    return FormulaProfile(active_formula).regen_mult * dt_mult;
 }
 
 } // namespace

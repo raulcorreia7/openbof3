@@ -32,11 +32,11 @@ constexpr f64 kEvadeAgiWeight = 22.0;
 constexpr i64 kHitLevelDivisor = 4;
 constexpr i64 kHitLevelDeltaMax = 5;
 constexpr i64 kHitMaxDefEvasionPen = 18;
-constexpr i64 kHitModernBonus = 3;
-constexpr i64 kHitLuckyBonus = 7;
+constexpr i64 kHitModernBonus = 2;
+constexpr i64 kHitLuckyBonus = 4;
 constexpr i64 kHitMinPct = 25;
-constexpr i64 kEvadeModernBonus = 4;
-constexpr i64 kEvadeLuckyBonus = 8;
+constexpr i64 kEvadeModernBonus = 2;
+constexpr i64 kEvadeLuckyBonus = 4;
 constexpr i64 kEvadeOverdriveBonus = 3;
 constexpr i64 kEvadeMaxPct = 65;
 constexpr f64 kBuffIntHalfK = 180.0;
@@ -169,8 +169,10 @@ i64 EvalStatChangeDelta(const StatChangeScaleRequest& req) noexcept {
     const ScalingFormulaProfile& profile = FormulaProfile(req.formula);
     if (req.delta > 0) {
         const f64 eff_int = static_cast<f64>(std::max<i64>(0, req.atk_int));
-        const f64 max_bonus =
-            profile.buff_max_bonus_pct + ((req.is_party_caster && req.overdrive_boost) ? kBuffOverdriveBonusPct : 0.0);
+        const f64 dt_bonus =
+            EvalDynamicDifficultyCoupling(req.dragon_trial, req.formula == ScalingFormula::Classic).buff_dt_bonus_pct;
+        const f64 max_bonus = profile.buff_max_bonus_pct +
+                              ((req.is_party_caster && req.overdrive_boost) ? kBuffOverdriveBonusPct : 0.0) + dt_bonus;
         const f64 bonus_pct = EvalHyperbolicCap(eff_int, max_bonus, kBuffIntHalfK);
         const i64 scaled = static_cast<i64>(
             std::llround(static_cast<f64>(req.delta) * (1.0 + (bonus_pct / static_cast<f64>(kMaxPercent)))));

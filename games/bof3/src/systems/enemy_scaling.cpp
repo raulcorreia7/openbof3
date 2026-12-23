@@ -195,6 +195,23 @@ struct OpposedPair {
     return ClampScaledResult(static_cast<f64>(scaled) * mul, kMinScaledStatValue, kUnboundedScaleCeiling);
 }
 
+[[nodiscard]] i64 ApplyHealPartyScaling(i64 base_out, const HealScaleRequest& req, const ScalingFormulaProfile& profile,
+                                        ScalingFormula formula) noexcept {
+    if (!req.favored_party) return base_out;
+    i64 scaled = base_out;
+    if (req.user_int > 0 && req.healing_int_scaling_pct != 0) {
+        const i64 bonus = EvalBoundedPlayerBonusPct(req.user_int, std::abs(req.healing_int_scaling_pct),
+                                                    profile.heal_cap_pct, req.overdrive_boost);
+        scaled = ApplyPct(base_out, kPercentScale + bonus + profile.party_edge_pct);
+    }
+    if (req.dragon_trial > kDragonTrialNeutral) {
+        const f64 dt_heal =
+            EvalDynamicDifficultyCoupling(req.dragon_trial, formula == ScalingFormula::Classic).heal_item_mult;
+        scaled = ClampScaledResult(static_cast<f64>(scaled) * dt_heal);
+    }
+    return scaled;
+}
+
 } // namespace
 
 bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept {
@@ -202,10 +219,13 @@ bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept {
            kind == EnemyAbilityKind::Breath;
 }
 
-i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boost) noexcept {
+i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boost, i32 dragon_trial) noexcept {
     if (gain <= 0) return gain;
-    if (formula == ScalingFormula::Classic && !overdrive_boost) return gain;
-    const i32 pct = FormulaProfile(formula).player_growth_pct + (overdrive_boost ? kOverdriveGrowthBonusPct : 0);
+    if (formula == ScalingFormula::Classic && !overdrive_boost && dragon_trial <= kDragonTrialNeutral) return gain;
+    const DynamicDifficultyCoupling dt =
+        EvalDynamicDifficultyCoupling(dragon_trial, formula == ScalingFormula::Classic);
+    const i32 pct = FormulaProfile(formula).player_growth_pct + (overdrive_boost ? kOverdriveGrowthBonusPct : 0) +
+                    dt.growth_bonus_pct;
     const i64 scaled = ApplyPct(gain, static_cast<i64>(pct));
     return std::max(gain, scaled);
 }
@@ -335,12 +355,7 @@ i64 ScaleHealAmount(const HealScaleRequest& req) noexcept {
                         FormulaBossPressure(formula, tier, req.dragon_trial, false, req.overdrive_boost);
         base_out = ClampScaledResult(static_cast<f64>(base_out) * mul);
     }
-    i64 scaled = base_out;
-    if (req.favored_party && req.user_int > 0 && req.healing_int_scaling_pct != 0) {
-        const i64 bonus = EvalBoundedPlayerBonusPct(req.user_int, std::abs(req.healing_int_scaling_pct),
-                                                    profile.heal_cap_pct, req.overdrive_boost);
-        scaled = ApplyPct(base_out, kPercentScale + bonus + profile.party_edge_pct);
-    }
+    const i64 scaled = ApplyHealPartyScaling(base_out, req, profile, formula);
     const i64 triage_pct = req.target.valid ? EvalTriageUrgencyPct(req.target.hp, req.target.max_hp) : kPercentScale;
     return ApplyPct(scaled, triage_pct);
 }
@@ -352,7 +367,8 @@ i64 ScaleItemEffect(const ItemScaleRequest& req) noexcept {
     const f64 source_mult =
         req.source == ItemUseSource::WeaponEffect ? profile.weapon_effect_mult : profile.item_effect_mult;
     if (req.kind == ItemEffectKind::Offensive) return ScaleOffensiveItemEffect(req, formula, source_mult);
-    const bool active = req.scaling_pct != 0 || req.target_max_pool > req.retail_ref_max || req.formula.has_value();
+    const bool active = req.scaling_pct != 0 || req.target_max_pool > req.retail_ref_max || req.formula.has_value() ||
+                        req.dragon_trial > kDragonTrialNeutral;
     if (!active) return req.amount;
     const bool neg = req.amount < 0;
     f64 mag = static_cast<f64>(neg ? -req.amount : req.amount);
@@ -363,7 +379,9 @@ i64 ScaleItemEffect(const ItemScaleRequest& req) noexcept {
     const auto gentle_pct = static_cast<i32>(std::llround(static_cast<f64>(req.scaling_pct) * kConsumableIntFactor));
     i64 out = ApplyPlayerEdgeAndComeback(rounded, req.user_int, gentle_pct, kPercentScale, req.curve, req.favored_party,
                                          req.lucky_bonus, 0, req.target_max_pool, formula, req.overdrive_boost);
-    out = ClampScaledResult(static_cast<f64>(out) * source_mult, kMinScaledStatValue, kUnboundedScaleCeiling);
+    const f64 dt_mult =
+        EvalDynamicDifficultyCoupling(req.dragon_trial, formula == ScalingFormula::Classic).heal_item_mult;
+    out = ClampScaledResult(static_cast<f64>(out) * source_mult * dt_mult, kMinScaledStatValue, kUnboundedScaleCeiling);
     if (req.target.valid) out = ApplyPct(out, EvalTriageUrgencyPct(req.target.hp, req.target.max_hp));
     return neg ? -out : out;
 }

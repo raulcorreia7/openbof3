@@ -463,6 +463,18 @@ TEST_CASE("enemy_scaling covers items, regen, hazards, economy, agile crits, and
                               .formula = ScalingFormula::Overdrive,
                               .overdrive_boost = true}) == 118);
 
+    // DynamicDifficultyCoupling across growth, heals, items, buffs, and regen.
+    const DynamicDifficultyCoupling dt16 = EvalDynamicDifficultyCoupling(16, false);
+    CHECK(dt16.growth_bonus_pct == 4);
+    CHECK(dt16.heal_item_mult == doctest::Approx(1.24));
+    CHECK(dt16.buff_dt_bonus_pct == doctest::Approx(12.0));
+    CHECK(dt16.regen_dt_mult == doctest::Approx(1.20));
+    const DynamicDifficultyCoupling dt16_classic = EvalDynamicDifficultyCoupling(16, true);
+    CHECK(dt16_classic.heal_item_mult == doctest::Approx(1.0 + (0.24 * 0.85)));
+    CHECK(ScalePlayerLevelUpGain(100, ScalingFormula::Balanced, false, 16) == 104);
+    CHECK(ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Balanced, .dragon_trial = 16}) >
+          ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Balanced, .dragon_trial = 0}));
+
     EnemyScalingConfig cfg{};
     cfg.enabled = true;
     entt::registry reg;
