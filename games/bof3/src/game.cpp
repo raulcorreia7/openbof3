@@ -55,6 +55,13 @@ right_stick = ["4"]
 )"};
 }
 
+void AutoLoadSessionLocalization(const bof3::CampaignData& data, bof3::systems::LocalizationCatalog& catalog,
+                                 std::string_view locale) {
+    if (!locale.empty() && catalog.LoadLanguagePackFromVFS(data.media, locale)) return;
+    if (catalog.LoadLanguagePackFromVFS(data.media, "en")) return;
+    (void)catalog.LoadFromVFS(data.media);
+}
+
 std::expected<void, std::string> InstallSession(const EngineApi* api, const bof3::Session& session,
                                                 bof3::CampaignData&& data) {
     auto& ctx = Context(api);
@@ -72,6 +79,8 @@ std::expected<void, std::string> InstallSession(const EngineApi* api, const bof3
     ctx.get<bof3::ScenarioState>().variables.resize(session.script_slots);
     ctx.emplace<bof3::CampaignCatalog>();
     auto& localization = ctx.emplace<bof3::systems::LocalizationCatalog>();
+    AutoLoadSessionLocalization(data, localization,
+                                data.dialogue ? std::string_view{data.dialogue->locale} : std::string_view{"en"});
     constexpr u32 kDialogueStockFlags = 256u;
     auto& preview = ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(),
                                                        kDialogueStockFlags, "en");

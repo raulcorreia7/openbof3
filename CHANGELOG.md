@@ -10,26 +10,33 @@ prerelease tags and sections here.
 
 ### Added
 
-- **For Players**
+- **Game**
   - Added five selectable enemy scaling formulas (`Classic`, `Balanced`, `Dynamic`, `Tactical`, and
     `Overdrive`), an optional Overdrive boost toggle, boss scaling modes (`Native`, `LevelMatched`,
     and `TieredBosses`), and encounter pack-size scaling (off by default, random normal encounters
     only).
-  - Classified all 56 retail encounters and enemy ID overrides into five tiers (`Normal`,
-    `ScriptedEvent`, `MiniBoss`, `MajorBoss`, and `SuperBoss`), with anchored level scaling
-    (`kEnemyLevelAnchor = 2.0`), lower Defense than Power growth exponents, bounded player scaling
-    bonuses, and no enemy spell triple-dipping or physical double-dipping.
+  - Verified all 56 retail encounter classifications and expanded `EnemyId` overrides across
+    `ScriptedEvent`, `MiniBoss`, `MajorBoss`, and `SuperBoss` tiers (with `ScriptedEvent`
+    encounters taking precedence over `enemy_type`), plus `EnemyFamily` matching (`None`, `Dragon`,
+    `Demon`).
+  - Added `HitChanceMode`, `EvalReviveHitChancePct` (`100%` in Modern/Lucky/scaling, `75%` retail
+    default), `EvalStatusAbilityHitChancePct` (smooth opposed-INT `[35%, 95%]`, `100%` helpful
+    allies, `0%` immune), and `EvalStatChangeDelta` (buffs capped at `+50`, debuffs capped at `-25`
+    normal / `-18` boss).
+- **Visuals & Audio**
   - Added unified physical and spell critical hit feedback (flash, banner, camera punch, and audio
     cue `AudioCueKind::CritHit`, deduplicated per cast) and Defend damage halving in
     `BattleController`.
+- **Localization & Text**
   - Added VFS-backed `version = 1` TOML localization loading (`[strings]`, `[game.*]`, `[master]`,
     and `[area]` with layer precedence), Unifont `.hex` bitmap font loading, TTF/OTF fallback
-    metadata, and atomic VFS hot-reload.
-  - Added `LocalizationCatalog::LoadLanguagePackFromVfs` (mirroring the `languages.pk4` layout
+    metadata, and atomic VFS hot-reload (`ComputeVFSFingerprint`, `LoadFromVFS`, `PollVFSReload`).
+  - Added `LocalizationCatalog::LoadLanguagePackFromVFS` (mirroring the `languages.pk4` layout
     under `assets/localizations/<code>.toml`, `assets/localizations/<code>/*.toml`, and optional
     `.hex` bitmap fonts), ten typed semantic lookup helpers (`ResolveItem` through `ResolveArea`),
-    and session-scoped `LocalizationCatalog` fallback wiring in `DialoguePreview`.
-- **For Modders**
+    session-scoped `LocalizationCatalog` auto-loading and `DialoguePreview` fallback wiring, and
+    the default English pack (`games/bof3/packs/languages/en.toml` and `en/game_data.toml`).
+- **Modding & Studio**
   - Added seven additive C11 functions to the editor host ABI (`sdk/ffi/include/openbof/editor_host.h`)
     while leaving all 21 ABI v1 functions and struct layouts unchanged: `openbof_editor_exec_script`,
     `openbof_editor_spawn_entity`, `openbof_editor_destroy_entity`, `openbof_editor_load_scene`,
@@ -40,7 +47,7 @@ prerelease tags and sections here.
 
 ### Changed
 
-- **For Developers**
+- **Developer Notes**
   - Consolidated fragmented doctest executables (`34 -> 18` in `linux-dev`) and CTest fan-out
     (`213 -> 32`) into cohesive per-module suite executables while preserving all `979` doctest test
     cases: merged 11 client allocation tests into `engine_client_alloc_tests`, 3 sim allocation
@@ -54,7 +61,7 @@ prerelease tags and sections here.
 
 ### Fixed
 
-- **For Players**
+- **Game**
   - Fixed Dragon form AP upkeep so it subtracts AP once without unsigned underflow and runs strictly
     before turn-end AP regeneration; AP regen is skipped when a party member is mid-revert.
   - Replaced zero-padding fallback reinforcement placement with strict grid breathing room and
@@ -70,6 +77,9 @@ prerelease tags and sections here.
   - Unified physical hit, 2RN above-50% smoothing, and evasion formulas (`EvalTrueHitAboveHalf`,
     `EvalPhysicalHitChancePct`, `EvalPhysicalEvadeChancePct`) and fixed `ModernRules::CheckHit` so
     player evasion is never halved (adding `IBattleRules::CheckHitWithAttacker`).
+- **Engine & Platform**
+  - Standardized VFS method casing on `LocalizationCatalog` (`ComputeVFSFingerprint`,
+    `LoadFromVFS`, `LoadLanguagePackFromVFS`, `PollVFSReload`).
 
 ## [0.1.0] - 2026-12-23
 

@@ -90,6 +90,12 @@ struct ScalingFormulaProfile {
     f64 opposed_exponent = kDefaultOpposedExponent;
 };
 
+enum class EnemyFamily : u8 {
+    None = 0,
+    Dragon = 1,
+    Demon = 4,
+};
+
 // Notable retail enemy IDs driving tier overrides regardless of encounter slot.
 namespace enemy_ids {
 inline constexpr u8 kGooNormal = 0x18u;
@@ -104,8 +110,10 @@ inline constexpr u8 kBeydB = 0x59u;
 inline constexpr u8 kArchMage = 0x7Cu;
 inline constexpr u8 kSampleFirst = 0x97u;
 inline constexpr u8 kSampleLast = 0xA2u;
+inline constexpr u8 kDragonLord = 0xA9u;
 inline constexpr u8 kDrak = 0xB3u;
 inline constexpr u8 kBerserker = 0xB4u;
+inline constexpr u8 kMyria = 0xB5u;
 } // namespace enemy_ids
 
 // Retail BattleEncounterId values (0..55).
@@ -187,48 +195,135 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
            tier == EnemyEncounterTier::SuperBoss;
 }
 
+namespace detail {
+
+inline constexpr u8 kNoTierOverride = 0xFFu;
+inline constexpr core::usize kEnemyTypeTableSize = 256u;
+
+[[nodiscard]] constexpr std::array<u8, kEnemyTypeTableSize> MakeEnemyTypeOverrideTable() noexcept {
+    std::array<u8, kEnemyTypeTableSize> t{};
+    for (auto& slot : t) slot = kNoTierOverride;
+    const auto set_all = [&](auto ids, EnemyEncounterTier tier) constexpr {
+        for (const u8 id : ids) t[id] = static_cast<u8>(tier);
+    };
+    constexpr std::array<u8, 8> kScripted{0x0Du,
+                                          0x1Du,
+                                          0x1Eu,
+                                          enemy_ids::kNina,
+                                          enemy_ids::kDodaiA,
+                                          enemy_ids::kDodaiB,
+                                          enemy_ids::kBeydA,
+                                          enemy_ids::kBeydB};
+    constexpr auto kSuper = std::to_array<u8>({enemy_ids::kGooKing, enemy_ids::kArchMage, enemy_ids::kDragonLord,
+                                               enemy_ids::kDrak, enemy_ids::kBerserker, enemy_ids::kMyria});
+    constexpr std::array<u8, 24> kMajor{0x0Eu, 0x29u, 0x2Au, 0x2Bu, 0x41u, 0x47u, 0x4Bu, 0x54u,
+                                        0x5Bu, 0x61u, 0x64u, 0x65u, 0x66u, 0x69u, 0x6Au, 0x6Eu,
+                                        0x75u, 0x77u, 0x94u, 0x95u, 0x96u, 0xA6u, 0xA7u, 0xA8u};
+    constexpr std::array<u8, 34> kMini{0x1Cu,
+                                       0x25u,
+                                       0x26u,
+                                       0x27u,
+                                       0x28u,
+                                       enemy_ids::kGooTitan,
+                                       enemy_ids::kBossGoblin,
+                                       0x3Du,
+                                       0x3Eu,
+                                       0x48u,
+                                       0x49u,
+                                       0x4Au,
+                                       0x4Cu,
+                                       0x4Du,
+                                       0x55u,
+                                       0x56u,
+                                       0x57u,
+                                       0x5Au,
+                                       0x62u,
+                                       0x63u,
+                                       0x67u,
+                                       0x7Bu,
+                                       0x7Du,
+                                       0x7Eu,
+                                       0x83u,
+                                       0x85u,
+                                       0x88u,
+                                       0x89u,
+                                       0x8Bu,
+                                       0x91u,
+                                       0x92u,
+                                       0x93u,
+                                       0xB0u,
+                                       0xB1u};
+    set_all(kScripted, EnemyEncounterTier::ScriptedEvent);
+    set_all(kSuper, EnemyEncounterTier::SuperBoss);
+    set_all(kMajor, EnemyEncounterTier::MajorBoss);
+    set_all(kMini, EnemyEncounterTier::MiniBoss);
+    for (u8 id = enemy_ids::kSampleFirst; id <= enemy_ids::kSampleLast; ++id) {
+        t[id] = static_cast<u8>(EnemyEncounterTier::MiniBoss);
+    }
+    return t;
+}
+
+inline constexpr std::array<u8, kEnemyTypeTableSize> kEnemyTypeOverrideTable = MakeEnemyTypeOverrideTable();
+
+} // namespace detail
+
+[[nodiscard]] constexpr EnemyEncounterTier ClassifyEnemyTypeOverride(u8 enemy_type, bool& matched) noexcept {
+    const u8 entry = detail::kEnemyTypeOverrideTable[enemy_type];
+    if (entry == detail::kNoTierOverride) {
+        matched = false;
+        return EnemyEncounterTier::Normal;
+    }
+    matched = true;
+    return static_cast<EnemyEncounterTier>(entry);
+}
+
 [[nodiscard]] constexpr bool IsScriptedEventEnemy(u8 enemy_type) noexcept {
-    return enemy_type == enemy_ids::kDodaiA || enemy_type == enemy_ids::kDodaiB || enemy_type == enemy_ids::kBeydA ||
-           enemy_type == enemy_ids::kBeydB || enemy_type == enemy_ids::kNina;
+    bool matched = false;
+    return ClassifyEnemyTypeOverride(enemy_type, matched) == EnemyEncounterTier::ScriptedEvent && matched;
 }
 
 [[nodiscard]] constexpr bool IsSuperBossEnemy(u8 enemy_type) noexcept {
-    return enemy_type == enemy_ids::kBerserker || enemy_type == enemy_ids::kArchMage ||
-           enemy_type == enemy_ids::kGooKing || enemy_type == enemy_ids::kDrak;
+    bool matched = false;
+    return ClassifyEnemyTypeOverride(enemy_type, matched) == EnemyEncounterTier::SuperBoss && matched;
 }
 
 [[nodiscard]] constexpr bool IsMiniBossEnemy(u8 enemy_type) noexcept {
-    return enemy_type == enemy_ids::kBossGoblin || enemy_type == enemy_ids::kGooTitan ||
-           (enemy_type >= enemy_ids::kSampleFirst && enemy_type <= enemy_ids::kSampleLast);
+    bool matched = false;
+    return ClassifyEnemyTypeOverride(enemy_type, matched) == EnemyEncounterTier::MiniBoss && matched;
+}
+
+[[nodiscard]] constexpr bool IsMajorBossEnemy(u8 enemy_type) noexcept {
+    bool matched = false;
+    return ClassifyEnemyTypeOverride(enemy_type, matched) == EnemyEncounterTier::MajorBoss && matched;
 }
 
 [[nodiscard]] constexpr EnemyEncounterTier ClassifyScriptedEncounterId(i32 encounter_id) noexcept {
     using T = EnemyEncounterTier;
     constexpr std::array<T, static_cast<core::usize>(kRetailEncounterCount)> kTable{{
         T::Normal,        // 0: Random
-        T::MajorBoss,     // 1: Gary/Mogu
-        T::MajorBoss,     // 2: Nue Mount Glaus
+        T::ScriptedEvent, // 1: Gary/Mogu
+        T::ScriptedEvent, // 2: Nue Mount Glaus
         T::MajorBoss,     // 3: Nue Cave
         T::Normal,        // 4: Miner/Engineer
         T::Normal,        // 5: Engineer/Foreman
         T::Normal,        // 6: Miner/Foreman
-        T::Normal,        // 7: Worker/Operator
+        T::MiniBoss,      // 7: Worker/Operator
         T::MiniBoss,      // 8: Torast
         T::MiniBoss,      // 9: Kassen
         T::MiniBoss,      // 10: Galtel
         T::MiniBoss,      // 11: Doksen
         T::MajorBoss,     // 12: Amalgam
         T::ScriptedEvent, // 13: Balio/Sunder Capture
-        T::Normal,        // 14: Rocky
-        T::Normal,        // 15: Pooch
+        T::MiniBoss,      // 14: Rocky
+        T::MiniBoss,      // 15: Pooch
         T::MajorBoss,     // 16: Balio/Sunder Rescue
         T::MajorBoss,     // 17: Mutant
         T::MiniBoss,      // 18: Contest Claw
         T::MiniBoss,      // 19: Contest Cawer
         T::MiniBoss,      // 20: Contest Patrio
-        T::MiniBoss,      // 21: Contest Emitai
-        T::MiniBoss,      // 22: Contest Garr
-        T::Normal,        // 23: Bully
+        T::MajorBoss,     // 21: Contest Emitai
+        T::MajorBoss,     // 22: Contest Garr
+        T::MiniBoss,      // 23: Bully
         T::MajorBoss,     // 24: Stallion
         T::ScriptedEvent, // 25: Beyd Training 1
         T::ScriptedEvent, // 26: Beyd Training 2
@@ -254,8 +349,8 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
         T::MiniBoss,      // 46: Sample 8
         T::MiniBoss,      // 47: Sample 9
         T::MiniBoss,      // 48: Sample 10
-        T::MiniBoss,      // 49: Manmo
-        T::MiniBoss,      // 50: Chimera
+        T::MajorBoss,     // 49: Manmo
+        T::MajorBoss,     // 50: Chimera
         T::MajorBoss,     // 51: Arwan
         T::SuperBoss,     // 52: Dragon Lord
         T::MiniBoss,      // 53: Huge Slug
@@ -268,10 +363,15 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
 
 [[nodiscard]] constexpr EnemyEncounterTier ClassifyEnemyEncounterTier(i32 encounter_id, u8 enemy_type = 0u,
                                                                       bool has_boss_hook = false) noexcept {
-    if (IsScriptedEventEnemy(enemy_type)) return EnemyEncounterTier::ScriptedEvent;
-    if (IsSuperBossEnemy(enemy_type)) return EnemyEncounterTier::SuperBoss;
+    // Explicit ScriptedEvent encounters take precedence over enemy_type overrides.
+    if (encounter_id > encounter_ids::kRandom && encounter_id < kRetailEncounterCount &&
+        ClassifyScriptedEncounterId(encounter_id) == EnemyEncounterTier::ScriptedEvent) {
+        return EnemyEncounterTier::ScriptedEvent;
+    }
     if (enemy_type == enemy_ids::kGooNormal) return EnemyEncounterTier::Normal;
-    if (IsMiniBossEnemy(enemy_type)) return EnemyEncounterTier::MiniBoss;
+    bool matched = false;
+    const EnemyEncounterTier override_tier = ClassifyEnemyTypeOverride(enemy_type, matched);
+    if (matched) return override_tier;
     if (encounter_id == encounter_ids::kRandom) {
         return has_boss_hook ? EnemyEncounterTier::MajorBoss : EnemyEncounterTier::Normal;
     }

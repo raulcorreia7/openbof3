@@ -361,6 +361,29 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
     }
     CHECK(hits_high_eva < hits_no_eva - 100);
 
+    // Revive, status/ability, and stat-change helpers.
+    CHECK(static_cast<u8>(HitChanceMode::StatChangeDelta) == 4u);
+    CHECK(EvalReviveHitChancePct({.rng_mode = sim::RngMode::Original, .scaling_active = false}) == 75);
+    CHECK(EvalReviveHitChancePct({.rng_mode = sim::RngMode::Modern}) == 100);
+    CHECK(EvalReviveHitChancePct({.rng_mode = sim::RngMode::Lucky}) == 100);
+    CHECK(EvalReviveHitChancePct({.rng_mode = sim::RngMode::Original, .scaling_active = true}) == 100);
+    CHECK(EvalStatusAbilityHitChancePct({.raw_hit_pct = 10, .resistance_pct = 0, .same_side_helpful = true}) == 100);
+    CHECK(EvalStatusAbilityHitChancePct({.raw_hit_pct = 90, .resistance_pct = 0}) == 0);
+    CHECK(EvalStatusAbilityHitChancePct(
+              {.raw_hit_pct = 10, .atk_int = 1, .def_int = 500, .resistance_pct = 50, .is_party_caster = false}) == 35);
+    CHECK(EvalStatusAbilityHitChancePct({.raw_hit_pct = 95,
+                                         .atk_int = 500,
+                                         .def_int = 1,
+                                         .resistance_pct = 100,
+                                         .is_party_caster = true,
+                                         .rng_mode = sim::RngMode::Original}) == 95);
+    CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 0}) == 10);
+    CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 180}) == 12);
+    CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 10000, .is_party_caster = true, .overdrive_boost = true}) == 15);
+    CHECK(EvalStatChangeDelta({.delta = 45, .atk_int = 10000, .is_party_caster = true, .overdrive_boost = true}) == 50);
+    CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = false}) == -25);
+    CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = true}) == -18);
+
     // Multi-phase boss StateMachine + blocking boss part.
     BaseAttributes boss_base{};
     boss_base.max_hp = 2400;

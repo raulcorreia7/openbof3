@@ -181,6 +181,14 @@ struct SpellCastEvent {
     bool crit_cue_emitted = false;
 };
 
+enum class HitChanceMode : u8 {
+    PhysicalOnEnemy = 0,
+    EvadeOnParty = 1,
+    Revive = 2,
+    StatusOrAbility = 3,
+    StatChangeDelta = 4,
+};
+
 struct HitChanceRequest {
     i64 raw_accuracy = 0;
     i64 atk_agi = 0;
@@ -202,9 +210,49 @@ struct EvadeChanceRequest {
     bool overdrive_scaling = false;
 };
 
+inline constexpr i64 kReviveClassicHitPct = 75;
+inline constexpr i64 kStatusIntAnchor = 60;
+inline constexpr f64 kStatusIntDeltaScale = 28.0;
+inline constexpr i64 kStatusMinPct = 35;
+inline constexpr i64 kStatusMaxPct = 95;
+inline constexpr i64 kStatusModernBonusPct = 8;
+inline constexpr i64 kStatusLuckyBonusPct = 14;
+inline constexpr i64 kStatBuffMaxDelta = 50;
+inline constexpr i64 kStatDebuffNormalMaxMag = 25;
+inline constexpr i64 kStatDebuffBossMaxMag = 18;
+
+struct ReviveHitRequest {
+    i64 raw_hit_pct = kReviveClassicHitPct;
+    bool is_party_target = true;
+    sim::RngMode rng_mode = sim::RngMode::Original;
+    bool scaling_active = false;
+};
+
+struct StatusHitRequest {
+    i64 raw_hit_pct = kDefaultAttackAccuracyPct;
+    i64 atk_int = 0;
+    i64 def_int = 0;
+    i64 resistance_pct = kDefaultAttackAccuracyPct;
+    bool is_party_caster = false;
+    bool same_side_helpful = false;
+    sim::RngMode rng_mode = sim::RngMode::Original;
+};
+
+struct StatChangeScaleRequest {
+    i64 delta = 0;
+    i64 atk_int = 0;
+    i64 def_int = 0;
+    bool is_party_caster = false;
+    bool target_is_boss = false;
+    bool overdrive_boost = false;
+};
+
 [[nodiscard]] i64 EvalTrueHitAboveHalf(i64 pct) noexcept;
 [[nodiscard]] i64 EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept;
 [[nodiscard]] i64 EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept;
+[[nodiscard]] i64 EvalReviveHitChancePct(const ReviveHitRequest& req) noexcept;
+[[nodiscard]] i64 EvalStatusAbilityHitChancePct(const StatusHitRequest& req) noexcept;
+[[nodiscard]] i64 EvalStatChangeDelta(const StatChangeScaleRequest& req) noexcept;
 
 class IBattleRules {
 public:

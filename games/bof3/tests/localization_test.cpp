@@ -1,8 +1,10 @@
 #include <bof3/systems/localization.hpp>
 #include <engine/base/io/vfs.hpp>
+#include <engine/base/platform/directory_mount.hpp>
 
 #include <cstddef>
 #include <doctest/doctest.h>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -117,14 +119,14 @@ TEST_CASE("localization loads Unifont .hex bitmap glyphs, TTF fallback metadata,
     });
 
     LocalizationCatalog cat;
-    REQUIRE(cat.LoadFromVfs(v1));
+    REQUIRE(cat.LoadFromVFS(v1));
     CHECK(cat.Resolve("greeting") == "Hello");
     CHECK(cat.ResolveSemantic("area", "1") == "McNeil");
     CHECK(cat.BitmapFont().Size() == 2u);
     CHECK(cat.OutlineFonts().HasCustomRegular());
     CHECK(cat.OutlineFonts().regular.format == OutlineFontFormat::Ttf);
     CHECK_FALSE(cat.OutlineFonts().HasCustomBold());
-    CHECK_FALSE(cat.PollVfsReload(v1));
+    CHECK_FALSE(cat.PollVFSReload(v1));
 
     // Valid edit triggers atomic reload.
     const io::Vfs v2 = MakeTestVfs({
@@ -132,14 +134,14 @@ TEST_CASE("localization loads Unifont .hex bitmap glyphs, TTF fallback metadata,
         {"localization.hex", kHex},
         {"localization/fonts/ui.ttf", "FAKE_TTF_DATA"},
     });
-    CHECK(cat.PollVfsReload(v2));
+    CHECK(cat.PollVFSReload(v2));
     CHECK(cat.Resolve("greeting") == "Updated Greeting!");
 
     // Corrupt edit preserves previous valid catalog.
     const io::Vfs v_bad = MakeTestVfs({
         {"localization.toml", "version = 999\n[broken toml"},
     });
-    CHECK_FALSE(cat.PollVfsReload(v_bad));
+    CHECK_FALSE(cat.PollVFSReload(v_bad));
     CHECK(cat.Resolve("greeting") == "Updated Greeting!");
 }
 
@@ -196,7 +198,7 @@ version = 1
     });
 
     LocalizationCatalog cat;
-    REQUIRE(cat.LoadLanguagePackFromVfs(vfs, "PT-BR"));
+    REQUIRE(cat.LoadLanguagePackFromVFS(vfs, "PT-BR"));
     const u64 rev_after_pt = cat.Revision();
     CHECK(rev_after_pt > 0u);
     CHECK(cat.Resolve("menu.confirm") == "Confirmar");
@@ -225,15 +227,51 @@ version = 1
 
     // Invalid path, missing pack, or bad schema preserve previous state and revision.
     const u64 rev_before_bad = cat.Revision();
-    CHECK_FALSE(cat.LoadLanguagePackFromVfs(vfs, "../escape"));
-    CHECK_FALSE(cat.LoadLanguagePackFromVfs(vfs, "missing-lang"));
-    CHECK_FALSE(cat.LoadLanguagePackFromVfs(vfs, "bad"));
+    CHECK_FALSE(cat.LoadLanguagePackFromVFS(vfs, "../escape"));
+    CHECK_FALSE(cat.LoadLanguagePackFromVFS(vfs, "missing-lang"));
+    CHECK_FALSE(cat.LoadLanguagePackFromVFS(vfs, "bad"));
     CHECK(cat.Revision() == rev_before_bad);
     CHECK(cat.ResolveItem("1") == "Maçã Verde");
 
     // Optional .hex font pack loads into the bitmap font catalog.
-    CHECK(cat.LoadLanguagePackFromVfs(vfs, "ja-jp"));
+    CHECK(cat.LoadLanguagePackFromVFS(vfs, "ja-jp"));
     CHECK(cat.BitmapFont().Size() == 2u);
     CHECK(cat.BitmapFont().Find(0x3042u) != nullptr);
     CHECK(cat.ResolveItem("1", "Missing") == "Missing");
 }
+
+#ifdef PACKS_DIR
+TEST_CASE("localization loads shipped default English pack across all 10 semantic domains and UI strings") {
+    const std::string lang_dir = std::string{PACKS_DIR} + "/languages";
+    auto mount = platform::MakeDirectoryMount(lang_dir);
+    REQUIRE(mount.has_value());
+    io::Vfs disk_vfs;
+    disk_vfs.Add(*mount);
+    const auto ui_text = io::ReadText(disk_vfs, "en.toml", kMaxLocalizationCatalogBytes);
+    const auto gd_text = io::ReadText(disk_vfs, "en/game_data.toml", kMaxLocalizationCatalogBytes);
+    REQUIRE(ui_text.has_value());
+    REQUIRE(gd_text.has_value());
+    const io::Vfs vfs = MakeTestVfs({
+        {"assets/localizations/en.toml", *ui_text},
+        {"assets/localizations/en/game_data.toml", *gd_text},
+    });
+
+    LocalizationCatalog cat;
+    REQUIRE(cat.LoadLanguagePackFromVFS(vfs, "en"));
+    CHECK(cat.HasTranslations());
+    CHECK(cat.ContainsPrefix("game.item."));
+    CHECK(cat.ContainsPrefix("game.vital_item."));
+    CHECK(cat.ContainsPrefix("game.weapon."));
+    CHECK(cat.ContainsPrefix("game.armor."));
+    CHECK(cat.ContainsPrefix("game.accessory."));
+    CHECK(cat.ContainsPrefix("game.ability."));
+    CHECK(cat.ContainsPrefix("game.character."));
+    CHECK(cat.ContainsPrefix("master."));
+    CHECK(cat.ContainsPrefix("area."));
+    CHECK_FALSE(cat.Resolve("action.language.help").empty());
+    CHECK_FALSE(cat.ResolveCharacter("0").empty());
+    CHECK_FALSE(cat.ResolveItem("1").empty());
+    CHECK_FALSE(cat.ResolveMaster("0").empty());
+    CHECK_FALSE(cat.ResolveArea("0").empty());
+}
+#endif

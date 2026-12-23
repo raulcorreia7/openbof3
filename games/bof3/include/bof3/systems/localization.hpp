@@ -82,13 +82,13 @@ public:
     [[nodiscard]] static bool IsValidKey(std::string_view key) noexcept;
     [[nodiscard]] static bool IsValidValue(std::string_view value) noexcept;
     [[nodiscard]] static bool IsValidEntry(std::string_view key, std::string_view value) noexcept;
-    [[nodiscard]] static u64 ComputeVfsFingerprint(const io::Vfs& vfs, std::string_view prefix = {});
+    [[nodiscard]] static u64 ComputeVFSFingerprint(const io::Vfs& vfs, std::string_view prefix = {});
 
     [[nodiscard]] bool LoadToml(std::string_view toml_data);
     [[nodiscard]] bool MergeToml(std::string_view toml_data, bool allow_override = true);
-    [[nodiscard]] bool LoadFromVfs(const io::Vfs& vfs, std::string_view prefix = {});
-    [[nodiscard]] bool LoadLanguagePackFromVfs(const io::Vfs& vfs, std::string_view code);
-    [[nodiscard]] bool PollVfsReload(const io::Vfs& vfs);
+    [[nodiscard]] bool LoadFromVFS(const io::Vfs& vfs, std::string_view prefix = {});
+    [[nodiscard]] bool LoadLanguagePackFromVFS(const io::Vfs& vfs, std::string_view code);
+    [[nodiscard]] bool PollVFSReload(const io::Vfs& vfs);
 
     void SetScriptLayer(StringMap entries);
     void SetModLayer(StringMap entries);
