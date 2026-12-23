@@ -68,6 +68,34 @@ void TickFieldCamera(FieldCamera& camera, const sim::InputSnapshot& input, const
         SampleTerrainHeight(area->width, area->height, area->corner_heights, Vec2{camera.target.x, camera.target.z});
 }
 
+void ClearFrame(RenderFrameOutput& frame) noexcept {
+    frame.quads.clear();
+    frame.triangles.clear();
+    frame.labels.clear();
+    frame.images.clear();
+    frame.audio_triggers.clear();
+    frame.counters.clear();
+    frame.status_banner.clear();
+    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+}
+
+void RenderFieldArea(RenderFrameOutput& frame, const FieldMap& area, const FieldCamera& camera, f32 ratio,
+                     const FieldStory& story, f64 sim_seconds, u32 scene_id) {
+    frame.location = area.area_id;
+    frame.position = camera.target;
+    const ViewportCanvas canvas = MakeViewportCanvas(ratio);
+
+    // Render Dauna Mine opening Chrysm crystal during SCENA00 intro until Pass 2B ports scena00 actors.
+    std::vector<ModelInstance> extra_models;
+    if (area.area_id == "area024" && scene_id == kOpeningMineIntroSceneId && !area.models.empty()) {
+        const f32 cy = SampleTerrainHeight(area.width, area.height, area.corner_heights,
+                                           Vec2{kOpeningCrystalTileX, kOpeningCrystalTileZ});
+        extra_models.push_back({kOpeningCrystalModelIndex, Vec3{kOpeningCrystalTileX, cy, kOpeningCrystalTileZ}, 0u});
+    }
+    AreaRenderer::Render(frame, area, camera, canvas, story, sim_seconds,
+                         Span<const ModelInstance>(extra_models.data(), extra_models.size()));
+}
+
 } // namespace
 
 void Runtime::Tick(f64 dt) {
@@ -138,14 +166,7 @@ void Runtime::OnRenderExtract(const sim::RenderExtractEvent& /*event*/) const {
 
 void Runtime::Render() const {
     auto& frame = m_host.frame;
-    frame.quads.clear();
-    frame.triangles.clear();
-    frame.labels.clear();
-    frame.images.clear();
-    frame.audio_triggers.clear();
-    frame.counters.clear();
-    frame.status_banner.clear();
-    frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
+    ClearFrame(frame);
     frame.window_style = m_options.window_style;
     frame.audio_mix.mono = m_options.mono_sound;
     frame.active_mode = ModeName(m_mode);
@@ -176,26 +197,11 @@ void Runtime::Render() const {
         m_config_window.Render(frame, art, ratio, m_options);
         frame.location = "config";
         break;
-    case GameMode::Field: {
-        const FieldMap* area = CurrentArea(content);
-        if (area != nullptr) {
-            frame.location = area->area_id;
-            frame.position = m_camera.target;
-            const ViewportCanvas canvas = MakeViewportCanvas(ratio);
-
-            // Render Dauna Mine opening Chrysm crystal during SCENA00 intro until Pass 2B ports scena00 actors.
-            std::vector<ModelInstance> extra_models;
-            if (area->area_id == "area024" && m_scene_id == kOpeningMineIntroSceneId && !area->models.empty()) {
-                const f32 cy = SampleTerrainHeight(area->width, area->height, area->corner_heights,
-                                                   Vec2{kOpeningCrystalTileX, kOpeningCrystalTileZ});
-                extra_models.push_back(
-                    {kOpeningCrystalModelIndex, Vec3{kOpeningCrystalTileX, cy, kOpeningCrystalTileZ}, 0u});
-            }
-            AreaRenderer::Render(frame, *area, m_camera, canvas, m_story, m_sim_seconds,
-                                 Span<const ModelInstance>(extra_models.data(), extra_models.size()));
+    case GameMode::Field:
+        if (const FieldMap* area = CurrentArea(content); area != nullptr) {
+            RenderFieldArea(frame, *area, m_camera, ratio, m_story, m_sim_seconds, m_scene_id);
         }
         break;
-    }
     }
 
     const Vec4 fade_color = m_fade.OverlayColor();

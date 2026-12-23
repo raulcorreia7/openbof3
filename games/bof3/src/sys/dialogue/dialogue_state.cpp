@@ -201,42 +201,34 @@ bool DialogueState::ReadChapter(i64& out) const noexcept {
     return true;
 }
 
+bool DialogueState::PlanWrite(const DialogueWrite& write, usize& flag_words) const noexcept {
+    if (write.kind == DialogueValueKind::Chapter) return std::in_range<i32>(write.value);
+
+    u64 index = 0;
+    const KeyKind kind = ClassifyKey(write.key, index);
+    if (kind == KeyKind::Invalid) return false;
+
+    if (write.kind == DialogueValueKind::Variable) {
+        if (kind == KeyKind::Named) return FindNamedVariable(write.key) != nullptr;
+        return index < static_cast<u64>(m_scenario->variables.size()) && std::in_range<i32>(write.value);
+    }
+    if (write.kind == DialogueValueKind::Flag) {
+        if (kind == KeyKind::Named) return FindNamedFlag(write.key) != nullptr;
+        if (!ValidStockFlag(index)) return false;
+        if (write.flag) {
+            constexpr u32 kFlagWordShift = 6u;
+            const u32 bit = static_cast<u32>(index);
+            flag_words = std::max(flag_words, static_cast<usize>(bit >> kFlagWordShift) + 1);
+        }
+        return true;
+    }
+    return false;
+}
+
 bool DialogueState::PlanCommit(std::span<const DialogueWrite> writes, usize& flag_words) const noexcept {
     flag_words = m_flags->words.size();
     for (const DialogueWrite& write : writes) {
-        if (write.kind == DialogueValueKind::Chapter) {
-            if (!std::in_range<i32>(write.value)) return false;
-            continue;
-        }
-        if (write.kind == DialogueValueKind::Variable) {
-            u64 index = 0;
-            const KeyKind kind = ClassifyKey(write.key, index);
-            if (kind == KeyKind::Invalid) return false;
-            if (kind == KeyKind::Named) {
-                if (FindNamedVariable(write.key) == nullptr) return false;
-                continue;
-            }
-            if (index >= static_cast<u64>(m_scenario->variables.size())) return false;
-            if (!std::in_range<i32>(write.value)) return false;
-            continue;
-        }
-        if (write.kind == DialogueValueKind::Flag) {
-            u64 index = 0;
-            const KeyKind kind = ClassifyKey(write.key, index);
-            if (kind == KeyKind::Invalid) return false;
-            if (kind == KeyKind::Named) {
-                if (FindNamedFlag(write.key) == nullptr) return false;
-                continue;
-            }
-            if (!ValidStockFlag(index)) return false;
-            if (write.flag) {
-                constexpr u32 kFlagWordShift = 6u;
-                const u32 bit = static_cast<u32>(index);
-                flag_words = std::max(flag_words, static_cast<usize>(bit >> kFlagWordShift) + 1);
-            }
-            continue;
-        }
-        return false;
+        if (!PlanWrite(write, flag_words)) return false;
     }
     return true;
 }

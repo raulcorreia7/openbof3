@@ -69,6 +69,7 @@ private:
     [[nodiscard]] NamedVariable* FindNamedVariable(std::string_view key) noexcept;
     [[nodiscard]] const NamedVariable* FindNamedVariable(std::string_view key) const noexcept;
     [[nodiscard]] bool ValidStockFlag(u64 index) const noexcept;
+    [[nodiscard]] bool PlanWrite(const DialogueWrite& write, usize& flag_words) const noexcept;
     [[nodiscard]] bool PlanCommit(std::span<const DialogueWrite> writes, usize& flag_words) const noexcept;
     void ApplyCommit(std::span<const DialogueWrite> writes) noexcept;
 

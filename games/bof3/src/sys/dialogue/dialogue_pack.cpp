@@ -154,6 +154,47 @@ std::expected<void, std::string> ValidateTexts(const DialogueStory& story, const
     return {};
 }
 
+std::expected<const DialoguePackLayer*, std::string> SelectDialogueLayer(std::span<const DialoguePackLayer> layers,
+                                                                         std::string_view pack_id) {
+    const DialoguePackLayer* chosen = nullptr;
+    for (const DialoguePackLayer& layer : layers) {
+        if (layer.pack_id != pack_id) continue;
+        if (chosen != nullptr) return std::unexpected("duplicate dialogue pack id '" + std::string(pack_id) + "'");
+        chosen = &layer;
+    }
+    if (chosen == nullptr) return std::unexpected("dialogue pack '" + std::string(pack_id) + "' is not selected");
+    if (chosen->files == nullptr) return std::unexpected("dialogue pack '" + std::string(pack_id) + "' has no files");
+    return chosen;
+}
+
+std::expected<DialogueTextTable, std::string> LoadMergedLocaleTexts(std::span<const DialoguePackLayer> layers,
+                                                                    const DialoguePackSelection& selection,
+                                                                    usize max_locale_bytes) {
+    const std::string text_path = LocaleFile(selection.locale);
+    DialogueTextTable texts;
+    usize locale_layers = 0u;
+    for (const DialoguePackLayer& layer : layers) {
+        if (layer.files == nullptr) continue;
+        auto source = io::ReadText(*layer.files, text_path, max_locale_bytes);
+        if (!source) {
+            const auto error = source.error();
+            if (error == io::VfsError::NotFound) continue;
+            return std::unexpected("cannot read '" + std::string(layer.pack_id) + "/" + text_path +
+                                   "': " + std::string(io::VfsErrorName(error)));
+        }
+        auto entries = ParseLocaleLayer(*source);
+        if (!entries) {
+            return std::unexpected(std::string(layer.pack_id) + "/" + text_path + ": " + entries.error());
+        }
+        MergeTextEntries(texts.entries, std::move(*entries));
+        ++locale_layers;
+    }
+    if (locale_layers == 0u) {
+        return std::unexpected("dialogue pack '" + selection.pack_id + "' has no " + text_path + " layer");
+    }
+    return texts;
+}
+
 } // namespace
 
 std::string_view DialogueTextTable::find(std::string_view key) const noexcept {
@@ -171,17 +212,11 @@ std::expected<DialoguePack, std::string> LoadDialoguePack(std::span<const Dialog
     if (limits.max_story_bytes == 0u || limits.max_locale_bytes == 0u)
         return std::unexpected(std::string("dialogue pack byte limits must be positive"));
 
-    const DialoguePackLayer* chosen = nullptr;
-    for (const DialoguePackLayer& layer : layers) {
-        if (layer.pack_id != selection.pack_id) continue;
-        if (chosen != nullptr) return std::unexpected("duplicate dialogue pack id '" + selection.pack_id + "'");
-        chosen = &layer;
-    }
-    if (chosen == nullptr) return std::unexpected("dialogue pack '" + selection.pack_id + "' is not selected");
-    if (chosen->files == nullptr) return std::unexpected("dialogue pack '" + selection.pack_id + "' has no files");
+    auto chosen = SelectDialogueLayer(layers, selection.pack_id);
+    if (!chosen) return std::unexpected(chosen.error());
 
     const std::string story_label = selection.pack_id + "/" + std::string(kDialogueStoryPath);
-    auto story_source = io::ReadText(*chosen->files, kDialogueStoryPath, limits.max_story_bytes);
+    auto story_source = io::ReadText(*(*chosen)->files, kDialogueStoryPath, limits.max_story_bytes);
     if (!story_source) {
         const auto error = story_source.error();
         if (error == io::VfsError::NotFound) {
@@ -193,28 +228,9 @@ std::expected<DialoguePack, std::string> LoadDialoguePack(std::span<const Dialog
     auto story = ParseDialogue(*story_source);
     if (!story) return std::unexpected(story_label + ": " + story.error());
 
-    const std::string text_path = LocaleFile(selection.locale);
-    DialogueTextTable texts;
-    usize locale_layers = 0u;
-    for (const DialoguePackLayer& layer : layers) {
-        if (layer.files == nullptr) continue;
-        auto source = io::ReadText(*layer.files, text_path, limits.max_locale_bytes);
-        if (!source) {
-            const auto error = source.error();
-            if (error == io::VfsError::NotFound) continue;
-            return std::unexpected("cannot read '" + std::string(layer.pack_id) + "/" + text_path +
-                                   "': " + std::string(io::VfsErrorName(error)));
-        }
-        auto entries = ParseLocaleLayer(*source);
-        if (!entries) {
-            return std::unexpected(std::string(layer.pack_id) + "/" + text_path + ": " + entries.error());
-        }
-        MergeTextEntries(texts.entries, std::move(*entries));
-        ++locale_layers;
-    }
-    if (locale_layers == 0u)
-        return std::unexpected("dialogue pack '" + selection.pack_id + "' has no " + text_path + " layer");
-    if (auto valid = ValidateTexts(*story, texts, selection.locale); !valid) return std::unexpected(valid.error());
+    auto texts = LoadMergedLocaleTexts(layers, selection, limits.max_locale_bytes);
+    if (!texts) return std::unexpected(texts.error());
+    if (auto valid = ValidateTexts(*story, *texts, selection.locale); !valid) return std::unexpected(valid.error());
 
     return DialoguePack{
         .pack_id = selection.pack_id,
@@ -222,7 +238,7 @@ std::expected<DialoguePack, std::string> LoadDialoguePack(std::span<const Dialog
         .locale = selection.locale,
         .story_source = std::move(*story_source),
         .story = std::move(*story),
-        .texts = std::move(texts),
+        .texts = std::move(*texts),
     };
 }
 

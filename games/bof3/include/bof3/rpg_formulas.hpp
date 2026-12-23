@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <limits>
 #include <span>
 
 namespace bof3 {
@@ -32,10 +31,123 @@ inline constexpr u16 kElementPsionic = 1u << 6u;
 inline constexpr u16 kElementStatus = 1u << 7u;
 inline constexpr u16 kElementDeath = 1u << 8u;
 
-// --- Character progression & AP rings ---
+// Progression, resistance, affinity, and healing bounds.
+inline constexpr u8 kMaxCharacterLevel = 100u;
+inline constexpr i32 kInvalidExpTotal = -1;
+inline constexpr u8 kMaxResistRank = 6u;
+inline constexpr u8 kImmuneResistRank = 7u;
+inline constexpr u8 kMaxPercentValue = 100u;
+inline constexpr usize kAffinityRankCount = 5u;
+inline constexpr i32 kAffinityIndexOffset = 2;
+inline constexpr i32 kMaxAffinityIndex = 4;
+inline constexpr usize kElementRankCount = 9u;
+inline constexpr usize kPrimaryElementCount = 5u;
+inline constexpr usize kResistRateCount = 8u;
+inline constexpr u8 kDefaultElementRank = 2u;
+inline constexpr u8 kDefaultHolyRank = 5u;
+inline constexpr usize kRankIndexHoly = 5u;
+inline constexpr usize kRankIndexPsionic = 6u;
+inline constexpr usize kRankIndexStatus = 7u;
+inline constexpr usize kRankIndexDeath = 8u;
+inline constexpr u32 kHealBaseIntOffset = 100u;
+inline constexpr u32 kHealScaleFactor = 100u;
+inline constexpr i32 kHealRateDivisor = 10000;
 
-[[nodiscard]] constexpr i32 exp_for_level(std::span<const u16> intervals, u8 level) noexcept {
-    if (level >= 100u) return -1;
+// Dragon battle sprite bank slots.
+inline constexpr usize kNoDragonSpriteSlot = ~usize{0};
+inline constexpr usize kSlotDragon = 34u;
+inline constexpr usize kSlotPygmy = 35u;
+inline constexpr usize kSlotHybrid67 = 36u;
+inline constexpr usize kSlotHybrid01 = 37u;
+inline constexpr usize kSlotTiamat = 38u;
+inline constexpr usize kSlotHybrid23 = 39u;
+inline constexpr usize kSlotBehemoth = 40u;
+inline constexpr usize kSlotWarrior = 41u;
+inline constexpr usize kSlotHybrid89 = 42u;
+inline constexpr usize kSlotWhelp = 46u;
+inline constexpr usize kSlotKaiser = 53u;
+inline constexpr usize kSlotWeretiger = 54u;
+inline constexpr usize kSlotDragonAlt = 55u;
+inline constexpr usize kSlotPygmyAlt = 56u;
+inline constexpr usize kSlotHybrid67Alt = 57u;
+inline constexpr usize kSlotHybrid01Alt = 58u;
+inline constexpr usize kSlotTiamatAlt = 59u;
+inline constexpr usize kSlotHybrid23Alt = 60u;
+inline constexpr usize kSlotBehemothAlt = 61u;
+inline constexpr usize kSlotWarriorAlt = 62u;
+inline constexpr usize kSlotHybrid89Alt = 63u;
+
+namespace detail {
+
+struct DragonSpriteEntry {
+    StrView key{};
+    usize slot{};
+};
+
+inline constexpr std::array<i8, kAffinityRankCount> kDragonAffinityBonuses{-5, -2, 0, 3, 6};
+inline constexpr std::array<i16, kResistRateCount> kElementDamageRates{300, 200, 100, 75, 50, 25, 0, -100};
+inline constexpr std::array<i16, kResistRateCount> kStatusHitRates{-1, 150, 100, 75, 50, 25, 0, 0};
+inline constexpr std::array<i16, kResistRateCount> kHolyHitRates{-1, 200, 100, 50, 25, 0, 0, 0};
+inline constexpr std::array<i16, kResistRateCount> kHealRates{-300, -200, -100, 0, 50, 100, 200, 400};
+
+inline constexpr auto kDragonSpriteTable = std::to_array<DragonSpriteEntry>({
+    {"whelp", kSlotWhelp},
+    {"whelp_failure", kSlotWhelp},
+    {"wildfire", kSlotWhelp},
+    {"flame_whelp", kSlotWhelp},
+    {"radiance_whelp", kSlotWhelp},
+    {"shadow_whelp", kSlotWhelp},
+    {"dragon", kSlotDragon},
+    {"pygmy", kSlotPygmy},
+    {"hybrid_6", kSlotHybrid67},
+    {"hybrid_7", kSlotHybrid67},
+    {"hybrid_0", kSlotHybrid01},
+    {"hybrid_1", kSlotHybrid01},
+    {"hybrid", kSlotHybrid01},
+    {"tiamat", kSlotTiamat},
+    {"hybrid_2", kSlotHybrid23},
+    {"hybrid_3", kSlotHybrid23},
+    {"behemoth", kSlotBehemoth},
+    {"warrior", kSlotWarrior},
+    {"hybrid_8", kSlotHybrid89},
+    {"hybrid_9", kSlotHybrid89},
+    {"kaiser_controlled", kSlotKaiser},
+    {"kaiser_berserk", kSlotKaiser},
+    {"kaiser_failure", kSlotKaiser},
+    {"kaiser", kSlotKaiser},
+    {"weretiger", kSlotWeretiger},
+    // Paired and elemental dragon variants map to the extended sprite bank (slots 55..63).
+    {"trygon", kSlotDragonAlt},
+    {"frost_dragon", kSlotDragonAlt},
+    {"thunder_dragon", kSlotDragonAlt},
+    {"frost_pygmy", kSlotPygmyAlt},
+    {"thunder_pygmy", kSlotPygmyAlt},
+    {"pygmy_alt", kSlotPygmyAlt},
+    {"hybrid_6_alt", kSlotHybrid67Alt},
+    {"hybrid_7_alt", kSlotHybrid67Alt},
+    {"hybrid_0_alt", kSlotHybrid01Alt},
+    {"hybrid_1_alt", kSlotHybrid01Alt},
+    {"frost_tiamat", kSlotTiamatAlt},
+    {"thunder_tiamat", kSlotTiamatAlt},
+    {"tiamat_alt", kSlotTiamatAlt},
+    {"hybrid_2_alt", kSlotHybrid23Alt},
+    {"hybrid_3_alt", kSlotHybrid23Alt},
+    {"mammoth", kSlotBehemothAlt},
+    {"frost_behemoth", kSlotBehemothAlt},
+    {"thunder_behemoth", kSlotBehemothAlt},
+    {"myrmidon", kSlotWarriorAlt},
+    {"frost_warrior", kSlotWarriorAlt},
+    {"thunder_warrior", kSlotWarriorAlt},
+    {"hybrid_8_alt", kSlotHybrid89Alt},
+    {"hybrid_9_alt", kSlotHybrid89Alt},
+});
+
+} // namespace detail
+
+// Character progression and AP rings.
+
+[[nodiscard]] constexpr i32 ExpForLevel(std::span<const u16> intervals, u8 level) noexcept {
+    if (level >= kMaxCharacterLevel) return kInvalidExpTotal;
     i32 total = 0;
     for (u8 i = 0u; i < level && i < intervals.size(); ++i) {
         total += intervals[i];
@@ -43,127 +155,120 @@ inline constexpr u16 kElementDeath = 1u << 8u;
     return total;
 }
 
-[[nodiscard]] constexpr i32 apply_resistance_delta(u8& rank, i8 delta) noexcept {
+[[nodiscard]] constexpr i32 ApplyResistanceDelta(u8& rank, i8 delta) noexcept {
     if (delta > 0) {
-        if (rank >= 6u) return 0;
+        if (rank >= kMaxResistRank) return 0;
         const i32 next = static_cast<i32>(rank) + static_cast<i32>(delta);
-        rank = static_cast<u8>(std::min(6, next));
+        rank = static_cast<u8>(std::min<i32>(kMaxResistRank, next));
         return 1;
     }
     if (delta < 0) {
-        if (rank >= 6u) return 0;
+        if (rank >= kMaxResistRank) return 0;
         const i32 next = static_cast<i32>(rank) + static_cast<i32>(delta);
-        rank = static_cast<u8>(std::max(0, next));
+        rank = static_cast<u8>(std::max<i32>(0, next));
         return 1;
     }
-    if (rank >= 7u) return 0;
-    rank = 7u;
+    if (rank >= kImmuneResistRank) return 0;
+    rank = kImmuneResistRank;
     return 1;
 }
 
-[[nodiscard]] constexpr u32 apply_percent_delta(u8& value, u8 delta) noexcept {
-    if (value == 100u) return 0u;
+[[nodiscard]] constexpr u32 ApplyPercentDelta(u8& value, u8 delta) noexcept {
+    if (value == kMaxPercentValue) return 0u;
     const auto next = static_cast<u8>(value + delta);
     if (static_cast<i8>(next) < 0) {
         value = 0u;
-    } else if (next > 100u) {
-        value = 100u;
+    } else if (next > kMaxPercentValue) {
+        value = kMaxPercentValue;
     } else {
         value = next;
     }
     return 1u;
 }
 
-[[nodiscard]] constexpr i32 level_up_stat_delta(i32 base_gain, i32 master_mod) noexcept {
+[[nodiscard]] constexpr i32 LevelUpStatDelta(i32 base_gain, i32 master_mod) noexcept {
     return std::max<i32>(0, base_gain + master_mod);
 }
 
-// --- Dragon forms, elemental resistances, and healing ---
+// Dragon forms, elemental resistances, and healing.
 
-[[nodiscard]] constexpr i8 dragon_affinity_bonus(i8 affinity) noexcept {
-    constexpr std::array<i8, 5> kBonuses{-5, -2, 0, 3, 6};
-    const i32 idx = std::clamp(static_cast<i32>(affinity) + 2, 0, 4);
-    return kBonuses[static_cast<usize>(idx)];
+[[nodiscard]] constexpr i8 DragonAffinityBonus(i8 affinity) noexcept {
+    const i32 idx = std::clamp<i32>(static_cast<i32>(affinity) + kAffinityIndexOffset, 0, kMaxAffinityIndex);
+    return detail::kDragonAffinityBonuses[static_cast<usize>(idx)];
 }
 
-[[nodiscard]] constexpr i16 element_damage_percent(const std::array<u8, 9>& ranks, u16 element_mask) noexcept {
-    constexpr std::array<i16, 8> kRates{300, 200, 100, 75, 50, 25, 0, -100};
+[[nodiscard]] constexpr i16 ElementDamagePercent(const std::array<u8, kElementRankCount>& ranks,
+                                                 u16 element_mask) noexcept {
     i32 total = 0;
-    for (usize i = 0; i < 5u; ++i) {
+    for (usize i = 0; i < kPrimaryElementCount; ++i) {
         if ((element_mask & (1u << i)) != 0u) {
-            const u8 r = ranks[i] < 8u ? ranks[i] : 2u;
-            total += kRates[r];
+            const u8 rank = ranks[i] < kResistRateCount ? ranks[i] : kDefaultElementRank;
+            total += detail::kElementDamageRates[rank];
         }
     }
     return static_cast<i16>(total);
 }
 
-[[nodiscard]] constexpr i16 element_status_hit_percent(const std::array<u8, 9>& ranks, u16 element_mask) noexcept {
-    constexpr std::array<i16, 8> kHitRates{-1, 150, 100, 75, 50, 25, 0, 0};
+[[nodiscard]] constexpr i16 ElementStatusHitPercent(const std::array<u8, kElementRankCount>& ranks,
+                                                    u16 element_mask) noexcept {
     if ((element_mask & (kElementPsionic | kElementStatus | kElementDeath)) == 0u) return -1;
     i32 value = 0;
-    if ((element_mask & kElementPsionic) != 0u) value = kHitRates[ranks[6] < 8u ? ranks[6] : 2u];
-    if ((element_mask & kElementStatus) != 0u) value = kHitRates[ranks[7] < 8u ? ranks[7] : 2u];
-    if ((element_mask & kElementDeath) != 0u) value = kHitRates[ranks[8] < 8u ? ranks[8] : 2u];
+    if ((element_mask & kElementPsionic) != 0u) {
+        value = detail::kStatusHitRates[ranks[kRankIndexPsionic] < kResistRateCount ? ranks[kRankIndexPsionic]
+                                                                                    : kDefaultElementRank];
+    }
+    if ((element_mask & kElementStatus) != 0u) {
+        value = detail::kStatusHitRates[ranks[kRankIndexStatus] < kResistRateCount ? ranks[kRankIndexStatus]
+                                                                                   : kDefaultElementRank];
+    }
+    if ((element_mask & kElementDeath) != 0u) {
+        value = detail::kStatusHitRates[ranks[kRankIndexDeath] < kResistRateCount ? ranks[kRankIndexDeath]
+                                                                                  : kDefaultElementRank];
+    }
     return static_cast<i16>(value);
 }
 
-[[nodiscard]] constexpr i16 element_mental_damage_percent(const std::array<u8, 9>& ranks, u16 element_mask) noexcept {
-    constexpr std::array<i16, 8> kDmgRates{300, 200, 100, 75, 50, 25, 0, -100};
+[[nodiscard]] constexpr i16 ElementMentalDamagePercent(const std::array<u8, kElementRankCount>& ranks,
+                                                       u16 element_mask) noexcept {
     i32 value = 0;
-    if ((element_mask & kElementPsionic) != 0u) value = kDmgRates[ranks[6] < 8u ? ranks[6] : 2u];
-    if ((element_mask & kElementStatus) != 0u) value = kDmgRates[ranks[7] < 8u ? ranks[7] : 2u];
-    if ((element_mask & kElementDeath) != 0u) value = kDmgRates[ranks[8] < 8u ? ranks[8] : 2u];
+    if ((element_mask & kElementPsionic) != 0u) {
+        value = detail::kElementDamageRates[ranks[kRankIndexPsionic] < kResistRateCount ? ranks[kRankIndexPsionic]
+                                                                                        : kDefaultElementRank];
+    }
+    if ((element_mask & kElementStatus) != 0u) {
+        value = detail::kElementDamageRates[ranks[kRankIndexStatus] < kResistRateCount ? ranks[kRankIndexStatus]
+                                                                                       : kDefaultElementRank];
+    }
+    if ((element_mask & kElementDeath) != 0u) {
+        value = detail::kElementDamageRates[ranks[kRankIndexDeath] < kResistRateCount ? ranks[kRankIndexDeath]
+                                                                                      : kDefaultElementRank];
+    }
     return static_cast<i16>(value);
 }
 
-[[nodiscard]] constexpr i16 holy_hit_percent(const std::array<u8, 9>& ranks, u16 rule_mask) noexcept {
-    constexpr std::array<i16, 8> kHolyRates{-1, 200, 100, 50, 25, 0, 0, 0};
+[[nodiscard]] constexpr i16 HolyHitPercent(const std::array<u8, kElementRankCount>& ranks, u16 rule_mask) noexcept {
     if ((rule_mask & kElementHoly) == 0u) return 0;
-    return kHolyRates[ranks[5] < 8u ? ranks[5] : 5u];
+    return detail::kHolyHitRates[ranks[kRankIndexHoly] < kResistRateCount ? ranks[kRankIndexHoly] : kDefaultHolyRank];
 }
 
 // Returns negative amount to heal and positive amount to harm undead.
-[[nodiscard]] constexpr i16 calculate_heal_amount(u8 power, u16 caster_intl, u8 holy_rank) noexcept {
-    constexpr std::array<i16, 8> kHealRates{-300, -200, -100, 0, 50, 100, 200, 400};
-    const u32 rate = static_cast<u32>(caster_intl) + 100u;
-    const i32 scale = static_cast<i32>(rate * 100u);
-    i32 amount = static_cast<i32>((static_cast<u32>(power) * static_cast<u32>(scale)) / 100u);
-    const u8 idx = holy_rank < 8u ? holy_rank : 5u;
-    amount = (amount * kHealRates[idx]) / 10000;
+[[nodiscard]] constexpr i16 CalculateHealAmount(u8 power, u16 caster_intl, u8 holy_rank) noexcept {
+    const u32 rate = static_cast<u32>(caster_intl) + kHealBaseIntOffset;
+    const i32 scale = static_cast<i32>(rate * kHealScaleFactor);
+    i32 amount = static_cast<i32>((static_cast<u32>(power) * static_cast<u32>(scale)) / kHealScaleFactor);
+    const u8 idx = holy_rank < kResistRateCount ? holy_rank : kDefaultHolyRank;
+    amount = (amount * detail::kHealRates[idx]) / kHealRateDivisor;
     return static_cast<i16>(-amount);
 }
 
-[[nodiscard]] constexpr usize dragon_sprite_slot(StrView form_id, StrView splice_id) noexcept {
-    constexpr usize kNone = ~usize{0};
+[[nodiscard]] constexpr usize DragonSpriteSlot(StrView form_id, StrView splice_id) noexcept {
     const StrView key = !splice_id.empty() ? splice_id : form_id;
-    if (key == "whelp" || key == "whelp_failure" || key == "wildfire" || key == "flame_whelp" ||
-        key == "radiance_whelp" || key == "shadow_whelp")
-        return 46u;
-    if (key == "dragon") return 34u;
-    if (key == "pygmy") return 35u;
-    if (key == "hybrid_6" || key == "hybrid_7") return 36u;
-    if (key == "hybrid_0" || key == "hybrid_1" || key == "hybrid") return 37u;
-    if (key == "tiamat") return 38u;
-    if (key == "hybrid_2" || key == "hybrid_3") return 39u;
-    if (key == "behemoth") return 40u;
-    if (key == "warrior") return 41u;
-    if (key == "hybrid_8" || key == "hybrid_9") return 42u;
-    if (key == "kaiser_controlled" || key == "kaiser_berserk" || key == "kaiser_failure" || key == "kaiser") return 53u;
-    if (key == "weretiger") return 54u;
-    // Paired and elemental dragon variants map to the extended sprite bank (slots 55..63).
-    if (key == "trygon" || key == "frost_dragon" || key == "thunder_dragon") return 55u;
-    if (key == "frost_pygmy" || key == "thunder_pygmy" || key == "pygmy_alt") return 56u;
-    if (key == "hybrid_6_alt" || key == "hybrid_7_alt") return 57u;
-    if (key == "hybrid_0_alt" || key == "hybrid_1_alt") return 58u;
-    if (key == "frost_tiamat" || key == "thunder_tiamat" || key == "tiamat_alt") return 59u;
-    if (key == "hybrid_2_alt" || key == "hybrid_3_alt") return 60u;
-    if (key == "mammoth" || key == "frost_behemoth" || key == "thunder_behemoth") return 61u;
-    if (key == "myrmidon" || key == "frost_warrior" || key == "thunder_warrior") return 62u;
-    if (key == "hybrid_8_alt" || key == "hybrid_9_alt") return 63u;
-    if (key.starts_with("frost_")) return 55u;
-    if (key.starts_with("thunder_")) return 56u;
-    return kNone;
+    for (const auto& entry : detail::kDragonSpriteTable) {
+        if (key == entry.key) return entry.slot;
+    }
+    if (key.starts_with("frost_")) return kSlotDragonAlt;
+    if (key.starts_with("thunder_")) return kSlotPygmyAlt;
+    return kNoDragonSpriteSlot;
 }
 
 } // namespace bof3
