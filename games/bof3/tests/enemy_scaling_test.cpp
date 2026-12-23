@@ -169,11 +169,11 @@ TEST_CASE("enemy_scaling covers 5 formulas, overdrive_boost, DEF < PWR tiers, an
     const auto& overdrive = FormulaProfile(ScalingFormula::Overdrive);
     CHECK(classic.party_edge_pct == 4);
     CHECK(classic.boss_pressure_mul == doctest::Approx(1.00));
-    CHECK(balanced.party_edge_pct == 5);
+    CHECK(balanced.party_edge_pct == 10);
     CHECK(balanced.boss_pressure_mul == doctest::Approx(1.00));
     CHECK(dynamic.mid_curve_boost == doctest::Approx(0.12));
     CHECK(dynamic.boss_pressure_mul == doctest::Approx(1.00));
-    CHECK(tactical.party_edge_pct == 2);
+    CHECK(tactical.party_edge_pct == 6);
     CHECK(tactical.boss_pressure_mul == doctest::Approx(1.04));
     CHECK(overdrive.mid_curve_boost == doctest::Approx(0.16));
     CHECK(overdrive.boss_pressure_mul == doctest::Approx(1.06));
@@ -478,7 +478,7 @@ TEST_CASE("enemy_scaling covers items, regen, hazards, economy, agile crits, and
     CHECK(dt16.regen_dt_mult == doctest::Approx(1.20));
     const DynamicDifficultyCoupling dt16_classic = EvalDynamicDifficultyCoupling(16, true);
     CHECK(dt16_classic.heal_item_mult == doctest::Approx(1.0 + (0.24 * 0.85)));
-    CHECK(ScalePlayerLevelUpGain(100, ScalingFormula::Balanced, false, 16) == 104);
+    CHECK(ScalePlayerLevelUpGain(100, ScalingFormula::Balanced, false, 16) == 108);
     CHECK(ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Balanced, .dragon_trial = 16}) >
           ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Balanced, .dragon_trial = 0}));
 

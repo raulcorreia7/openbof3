@@ -1,0 +1,172 @@
+name: release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux-x64:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    env:
+      SDL_VIDEO_DRIVER: offscreen
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Validate release version and changelog
+        id: meta
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          GITHUB_REF: ${{ github.ref }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re, sys
+
+          cmake = pathlib.Path("CMakeLists.txt").read_text(encoding="utf-8")
+          m = re.search(r"project\s*\(\s*OpenBOF\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.]+)?)", cmake)
+          if not m:
+              sys.exit("Could not parse project(OpenBOF VERSION ...) from CMakeLists.txt")
+          version = m.group(1)
+
+          ref = os.environ.get("GITHUB_REF", "")
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if ref.startswith("refs/tags/v"):
+              tag_version = ref_name[1:]
+              if tag_version != version:
+                  sys.exit(f"Tag version {tag_version} does not match CMakeLists.txt version {version}")
+
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          if not re.search(rf"^## \[{re.escape(version)}\]", changelog, flags=re.MULTILINE):
+              sys.exit(f"CHANGELOG.md is missing section '## [{version}]'")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"version={version}\n")
+              out.write(f"tag=v{version}\n")
+          print(f"Validated OpenBOF version={version}")
+          PY
+
+      - name: Install Linux build tools and libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git cmake ninja-build ccache pkg-config patchelf python3 python3-yaml \
+            libspdlog-dev libglm-dev zlib1g-dev libzstd-dev liblz4-dev \
+            libsimdjson-dev libopus-dev libdav1d-dev librecast-dev \
+            libminiaudio-dev libvorbis-dev libopusfile-dev libsdl3-dev \
+            libshaderc-dev libharfbuzz-dev libfreetype-dev
+
+      - name: Cache ccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.ccache
+          key: ccache-${{ runner.os }}-linux-game-release-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-linux-game-release-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
+            ccache-${{ runner.os }}-linux-game-release-
+
+      - name: Configure and package Linux x64 release
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          cmake --preset linux-game \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          python3 -B tools/package_linux.py build/linux-game "dist/openbof-${VERSION}-linux-x64" --game --jobs "$(nproc)"
+          tar -C dist -czf "dist/openbof-${VERSION}-linux-x64.tar.gz" "openbof-${VERSION}-linux-x64"
+          (
+            cd dist
+            sha256sum "openbof-${VERSION}-linux-x64.tar.gz" > "openbof-${VERSION}-linux-x64.tar.gz.sha256"
+            sha256sum "openbof-${VERSION}-linux-x64.tar.gz" > SHA256SUMS.txt
+            sha256sum --check SHA256SUMS.txt
+          )
+
+      - name: Upload Linux x64 release artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: openbof-linux-x64
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+      - name: Show ccache statistics
+        if: always()
+        run: ccache -s
+
+  release:
+    needs: [linux-x64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download release artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: openbof-linux-x64
+          path: dist
+
+      - name: Verify checksums and draft release notes
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          python3 - <<'PY'
+          import os, pathlib, re, subprocess, sys
+
+          tag = os.environ["TAG"]
+          version = tag[1:] if tag.startswith("v") else tag
+          repo = os.environ["REPO"]
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              text,
+              flags=re.MULTILINE | re.DOTALL,
+          )
+          if not m:
+              sys.exit(f"Could not extract release notes for {version}")
+          body = m.group(1).strip()
+          prev = subprocess.run(
+              ["git", "describe", "--tags", "--abbrev=0", f"{tag}^"],
+              capture_output=True,
+              text=True,
+              check=False,
+          ).stdout.strip()
+          if prev:
+              body += f"\n\n**Full Changelog:** https://github.com/{repo}/compare/{prev}...{tag}"
+          pathlib.Path("notes.md").write_text(body + "\n", encoding="utf-8")
+          PY
+
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION="${TAG#v}"
+          gh release create "$TAG" \
+            --draft \
+            --verify-tag \
+            --title "OpenBOF $VERSION" \
+            --notes-file notes.md \
+            dist/*.tar.gz dist/*.sha256 dist/SHA256SUMS.txt

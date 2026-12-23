@@ -23,11 +23,14 @@ using StableID = u64;
 
 namespace detail {
 
-[[nodiscard]] inline bool UniqueIds(std::span<const StableID> ids) {
+[[nodiscard]] inline bool UniqueIds(std::span<const StableID> ids) noexcept {
     if (ids.size() < 2) return true;
-    std::vector<StableID> sorted(ids.begin(), ids.end());
-    std::ranges::sort(sorted);
-    return std::ranges::adjacent_find(sorted) == sorted.end();
+    for (std::size_t i = 0; i < ids.size(); ++i) {
+        for (std::size_t j = i + 1; j < ids.size(); ++j) {
+            if (ids[i] == ids[j]) return false;
+        }
+    }
+    return true;
 }
 
 [[nodiscard]] inline bool HasId(std::span<const StableID> ids, StableID id) noexcept {
