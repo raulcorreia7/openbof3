@@ -10,6 +10,24 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
+### Added
+
+- **CI**
+  - Added automated Linux x64 release packaging workflow (`.github/workflows/release.yml`) on
+    `ubuntu-26.04` for version tags (`v*`) and `workflow_dispatch`, validating `CMakeLists.txt` and
+    `CHANGELOG.md`, running `tools/package_linux.py --game`, verifying `SHA256SUMS.txt`, and
+    creating a draft GitHub Release with extracted notes.
+
+### Changed
+
+- **Game**
+  - Synced the five overlapping scaling formula profiles (`Classic` through `Overdrive`) and
+    `kDefaultPartyEdgePct = 10` in `games/bof3/include/bof3/systems/enemy_encounter_tier.hpp` with
+    `bof3-enhanced` 0.8.0 curve tuning, updating the matching expectations in
+    `games/bof3/tests/enemy_scaling_test.cpp`.
+
 ## [0.2.1] - 2026-12-23
 
 ### Fixed
