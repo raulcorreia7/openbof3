@@ -107,24 +107,32 @@ struct RecordingHost {
 void DriveFactoryToOasisDone(LateAdultProgress& state, RecordingHost& host) {
     const ChapterCallbacks cb = host.Callbacks();
     CHECK(LateAdultChapters::HandleAreaEntry(state, cb, kAreaContainerYard));
-    CHECK_FALSE(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::GrabOrDrop));
-    CHECK(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::Right));
-    CHECK(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::GrabOrDrop));
-    CHECK(state.factory.yard.holding_container);
-    CHECK(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::Right));
-    CHECK(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::Right));
-    CHECK(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::Right));
-    CHECK_FALSE(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::Right));
-    CHECK(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::Up));
-    CHECK(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::Up));
-    CHECK_FALSE(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::Up));
-    CHECK(FactoryChapter::MoveCrane(state.factory, state.ctx, cb, CraneMove::GrabOrDrop));
-    REQUIRE(state.factory.yard.gate_unlocked);
-    CHECK(state.ctx.flags.TestEvent(kEventColonyOverride));
+    CHECK_FALSE(FactoryChapter::CheckContainerYardTrigger(state.factory, state.ctx, cb, 1u, 69, 43,
+                                                          domain::scenario::kFacingUpLeft));
+    state.ctx.flags.SetEvent(kEventContainerYardReady);
+    CHECK_FALSE(FactoryChapter::CheckContainerYardTrigger(state.factory, state.ctx, cb, 1u, 69, 43,
+                                                          domain::scenario::kFacingRight));
+    CHECK(FactoryChapter::CheckContainerYardTrigger(state.factory, state.ctx, cb, 1u, 69, 43,
+                                                    domain::scenario::kFacingUpLeft));
+    CHECK(state.factory.yard.trigger_activated);
 
-    CHECK_FALSE(FactoryChapter::AdjustTeleporter(state.factory, state.ctx, cb, 1, 2, 3));
-    CHECK(FactoryChapter::AdjustTeleporter(state.factory, state.ctx, cb, 7, 3, 5));
+    // Colony laser miss path (mirror0 = 1 blocks and times out at frame 56).
+    FactoryChapter::RotateColonyMirror(state.factory, 0u, 1u);
+    CHECK(FactoryChapter::TraceColonyLaser(55u, 1u, 0u, 0u) == LaserResult::Tracing);
+    CHECK(FactoryChapter::TraceColonyLaser(56u, 1u, 0u, 0u) == LaserResult::TimedOut);
+
+    // Colony laser authentic Path A: mirror0=0 -> stage1, mirror1=3 -> stage2, mirror2=3 -> hit (0) at frame 25.
+    FactoryChapter::RotateColonyMirror(state.factory, 0u, 0u);
+    FactoryChapter::RotateColonyMirror(state.factory, 1u, 3u);
+    FactoryChapter::RotateColonyMirror(state.factory, 2u, 3u);
+    FactoryChapter::StartColonyLaser(state.factory, state.ctx, cb);
+    for (u32 i = 0; i < 30u && state.factory.laser.firing; ++i) {
+        (void)LateAdultChapters::Step(state, cb);
+    }
+    REQUIRE(state.factory.laser.receiver_hit);
+    CHECK(state.factory.laser.trace_frame == 25u);
     CHECK(state.ctx.flags.TestEvent(kEventColonyCalibrated));
+    CHECK(state.ctx.flags.TestEvent(kEventColonyOverride));
 
     CHECK(LateAdultChapters::HandleAreaEntry(state, cb, domain::scenario::kAreaOasis));
     state.ctx.vars.bytes[0] = 2u;
@@ -218,13 +226,14 @@ TEST_CASE("Chapter ownership matches SCENA14 through SCENA19") {
     CHECK_FALSE(LateAdultChapters::OwnsChapter(20u));
 }
 
-TEST_CASE("SCENA14 Factory crane puzzle rejects before unlock and completes Oasis") {
+TEST_CASE("SCENA14 Container Yard trigger, Colony mirror laser, and Oasis arrival") {
     LateAdultProgress state{};
     RecordingHost host{};
     LateAdultChapters::Reset(state, LateAdultChapter::Factory, 12u);
-    const ChapterCallbacks cb = host.Callbacks();
 
-    CHECK_FALSE(FactoryChapter::AdjustTeleporter(state.factory, state.ctx, cb, 7, 3, 5));
+    // Authentic retail Path B: mirror0=3 -> stage2, mirror1=0 -> stage1, mirror2=0 -> hit (0) at frame 25.
+    CHECK(FactoryChapter::TraceColonyLaser(24u, 3u, 0u, 0u) == LaserResult::Tracing);
+    CHECK(FactoryChapter::TraceColonyLaser(25u, 3u, 0u, 0u) == LaserResult::MissOrHit);
     DriveFactoryToOasisDone(state, host);
 
     CHECK(host.nina_fatigue_clears == 1u);

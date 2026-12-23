@@ -1,40 +1,60 @@
 #include "scena14_factory.hpp"
 
-#include <algorithm>
+#include <array>
 
 namespace bof3::story::late_adult {
 namespace {
 
-bool ToggleCraneGrip(ContainerYardState& yard, LateAdultContext& ctx, const ChapterCallbacks& cb) noexcept {
-    if (!yard.holding_container) {
-        if (yard.crane_x != yard.container_x || yard.crane_y != yard.container_y) return false;
-        yard.holding_container = true;
-        ctx.SetEventBoth(cb, kEventColonyCraneActive);
-        return true;
-    }
-    yard.holding_container = false;
-    yard.container_x = yard.crane_x;
-    yard.container_y = yard.crane_y;
-    ctx.ClearEventBoth(cb, kEventColonyCraneActive);
-    if (yard.container_x == ContainerYardState::kTargetX && yard.container_y == ContainerYardState::kTargetY) {
-        yard.gate_unlocked = true;
-        yard.power_lock_released = true;
-        ctx.SetEventBoth(cb, kEventColonyOverride);
-    }
-    return true;
+// Exact mirror step tables from area145_14.c (g_AreaColonyMirror*Steps).
+constexpr std::array<MirrorStep, 4> kMirror0Steps{{
+    {0x00u, 0x05u, 0x01u, 0x00u},
+    {0x02u, 0x07u, 0x00u, 0x00u},
+    {0x04u, 0x07u, 0x00u, 0x00u},
+    {0x06u, 0x05u, 0x02u, 0x00u},
+}};
+
+constexpr std::array<MirrorStep, 4> kMirror1Stage1Steps{{
+    {0x07u, 0x0Bu, 0x00u, 0x00u},
+    {0x01u, 0x02u, 0x00u, 0x00u},
+    {0x03u, 0x0Du, 0x00u, 0x00u},
+    {0x05u, 0x0Au, 0x02u, 0x00u},
+}};
+
+constexpr std::array<MirrorStep, 4> kMirror1OtherSteps{{
+    {0x01u, 0x0Au, 0x01u, 0x00u},
+    {0x03u, 0x0Du, 0x00u, 0x00u},
+    {0x05u, 0x02u, 0x00u, 0x00u},
+    {0x07u, 0x0Bu, 0x00u, 0x00u},
+}};
+
+constexpr std::array<MirrorStep, 4> kMirror2Stage1Steps{{
+    {0x06u, 0x05u, 0x00u, 0x00u},
+    {0x00u, 0x02u, 0x02u, 0x00u},
+    {0x02u, 0x02u, 0x02u, 0x00u},
+    {0x04u, 0x05u, 0x02u, 0x00u},
+}};
+
+constexpr std::array<MirrorStep, 4> kMirror2OtherSteps{{
+    {0x02u, 0x05u, 0x02u, 0x00u},
+    {0x04u, 0x02u, 0x02u, 0x00u},
+    {0x06u, 0x02u, 0x02u, 0x00u},
+    {0x00u, 0x05u, 0x00u, 0x00u},
+}};
+
+LaserResult TraceMirror2(i32 t, u8 stage, u8 mirror2_dir) noexcept {
+    const u8 dir = static_cast<u8>(mirror2_dir & 3u);
+    const MirrorStep& step = stage == 1u ? kMirror2Stage1Steps[dir] : kMirror2OtherSteps[dir];
+    const i32 elapsed = t - 10;
+    if (elapsed < static_cast<i32>(step.duration)) return LaserResult::Tracing;
+    return static_cast<LaserResult>(step.next_stage);
 }
 
-bool TranslateCrane(ContainerYardState& yard, i32 dx, i32 dy) noexcept {
-    const i32 next_x = std::clamp(yard.crane_x + dx, 0, ContainerYardState::kGridWidth - 1);
-    const i32 next_y = std::clamp(yard.crane_y + dy, 0, ContainerYardState::kGridHeight - 1);
-    if (next_x == yard.crane_x && next_y == yard.crane_y) return false;
-    yard.crane_x = next_x;
-    yard.crane_y = next_y;
-    if (yard.holding_container) {
-        yard.container_x = next_x;
-        yard.container_y = next_y;
-    }
-    return true;
+LaserResult TraceMirror1(i32 t, u8 stage, u8 mirror1_dir, u8 mirror2_dir) noexcept {
+    const u8 dir = static_cast<u8>(mirror1_dir & 3u);
+    const MirrorStep& step = stage == 1u ? kMirror1Stage1Steps[dir] : kMirror1OtherSteps[dir];
+    const i32 elapsed = t - 5;
+    if (elapsed < static_cast<i32>(step.duration) || step.next_stage == 0u) return LaserResult::Tracing;
+    return TraceMirror2(elapsed, step.next_stage, mirror2_dir);
 }
 
 } // namespace
@@ -43,47 +63,86 @@ void FactoryChapter::Reset(FactoryState& state) noexcept {
     state = {};
 }
 
-bool FactoryChapter::MoveCrane(FactoryState& state, LateAdultContext& ctx, const ChapterCallbacks& cb,
-                               CraneMove move) noexcept {
-    bool moved = false;
-    switch (move) {
-    case CraneMove::Left:
-        moved = TranslateCrane(state.yard, -1, 0);
-        break;
-    case CraneMove::Right:
-        moved = TranslateCrane(state.yard, 1, 0);
-        break;
-    case CraneMove::Up:
-        moved = TranslateCrane(state.yard, 0, -1);
-        break;
-    case CraneMove::Down:
-        moved = TranslateCrane(state.yard, 0, 1);
-        break;
-    case CraneMove::GrabOrDrop:
-        moved = ToggleCraneGrip(state.yard, ctx, cb);
-        break;
-    }
-    if (moved) {
-        ++state.yard.moves_taken;
-        if (cb.play_se != nullptr) cb.play_se(cb.user, domain::scenario::AreaSe(0u));
-    }
-    return moved;
+// 1:1 translation of Area_ContainerYardCheckTrigger (area146_13.c).
+bool FactoryChapter::CheckContainerYardTrigger(FactoryState& state, LateAdultContext& ctx, const ChapterCallbacks& cb,
+                                               u8 cell_type, i32 x_int, i32 y_int, u8 facing) noexcept {
+    if (cell_type != 1u || !ctx.flags.TestEvent(kEventContainerYardReady)) return false;
+    const bool in_x = x_int >= kContainerYardMinX && x_int < kContainerYardMinX + kContainerYardSpan;
+    const bool in_y = y_int >= kContainerYardMinY && y_int < kContainerYardMinY + kContainerYardSpan;
+    const bool valid_facing = facing == domain::scenario::kFacingUpLeft ||
+                              facing == domain::scenario::kFacingDownLeft ||
+                              facing == domain::scenario::kFacingLeft;
+    if (!in_x || !in_y || !valid_facing) return false;
+    ctx.vars.bytes[0] = 0u;
+    state.yard.trigger_activated = true;
+    state.yard.event_2c_started = true;
+    if (cb.setup_party != nullptr) cb.setup_party(cb.user, 0);
+    return true;
 }
 
-bool FactoryChapter::AdjustTeleporter(FactoryState& state, LateAdultContext& ctx, const ChapterCallbacks& cb,
-                                      i32 freq, i32 phase, i32 gain) noexcept {
-    if (!state.yard.gate_unlocked) return false;
-    state.teleporter.freq = freq;
-    state.teleporter.phase = phase;
-    state.teleporter.gain = gain;
-    const bool matched = freq == TeleporterCalibration::kTargetFreq &&
-                         phase == TeleporterCalibration::kTargetPhase &&
-                         gain == TeleporterCalibration::kTargetGain;
-    if (!matched) return false;
-    state.teleporter.calibrated = true;
-    state.teleporter.override_enabled = true;
-    ctx.SetEventBoth(cb, kEventColonyCalibrated);
-    return true;
+void FactoryChapter::RotateColonyMirror(FactoryState& state, u8 mirror_index, u8 dir) noexcept {
+    const u8 masked = static_cast<u8>(dir & 3u);
+    switch (mirror_index) {
+    case 0u:
+        state.laser.mirror0_dir = masked;
+        break;
+    case 1u:
+        state.laser.mirror1_dir = masked;
+        break;
+    case 2u:
+        state.laser.mirror2_dir = masked;
+        break;
+    default:
+        break;
+    }
+}
+
+// 1:1 translation of Area_LaserTraceOrigin / Mirror0..2 (area145_14.c).
+LaserResult FactoryChapter::TraceColonyLaser(u16 frame, u8 mirror0_dir, u8 mirror1_dir, u8 mirror2_dir) noexcept {
+    if (frame < 5u) return LaserResult::Tracing;
+    if (frame >= ColonyLaserState::kMaxTraceFrame) return LaserResult::TimedOut;
+    const i32 elapsed = static_cast<i32>(frame) - 5;
+    const MirrorStep& step = kMirror0Steps[mirror0_dir & 3u];
+    if (elapsed < static_cast<i32>(step.duration) || step.next_stage == 0u) return LaserResult::Tracing;
+    return TraceMirror1(elapsed, step.next_stage, mirror1_dir, mirror2_dir);
+}
+
+void FactoryChapter::StartColonyLaser(FactoryState& state, LateAdultContext& ctx,
+                                      const ChapterCallbacks& cb) noexcept {
+    state.laser.firing = true;
+    state.laser.trace_frame = 0u;
+    ctx.SetEventBoth(cb, kEventColonyCraneActive);
+    if (cb.play_se != nullptr) cb.play_se(cb.user, domain::scenario::AreaSe(0u));
+}
+
+LaserResult FactoryChapter::StepColonyLaser(FactoryState& state, LateAdultContext& ctx,
+                                            const ChapterCallbacks& cb) noexcept {
+    if (!state.laser.firing) return LaserResult::Tracing;
+    ++state.laser.trace_frame;
+    if (state.laser.trace_frame == 5u && cb.play_se != nullptr) {
+        cb.play_se(cb.user, domain::scenario::AreaSe(6u));
+    }
+    const LaserResult res = TraceColonyLaser(state.laser.trace_frame, state.laser.mirror0_dir,
+                                             state.laser.mirror1_dir, state.laser.mirror2_dir);
+    if (res == LaserResult::Tracing) return res;
+    state.laser.firing = false;
+    ctx.ClearEventBoth(cb, kEventColonyCraneActive);
+    if (res == LaserResult::MissOrHit && !ctx.flags.TestEvent(kEventColonyCalibrated)) {
+        state.laser.receiver_hit = true;
+        state.laser.barrier_cleared = true;
+        ctx.SetEventBoth(cb, kEventColonyCalibrated);
+        ctx.SetEventBoth(cb, kEventColonyOverride);
+        if (cb.play_se != nullptr) {
+            cb.play_se(cb.user, domain::scenario::AreaSe(5u));
+            cb.play_se(cb.user, domain::scenario::AreaSe(7u));
+        }
+        ctx.EmitAreaChange(cb, kAreaColonyOutside, domain::scenario::TileHalfCoord(119),
+                           domain::scenario::TileCoord(93),
+                           domain::scenario::kAreaEntryLoad | domain::scenario::kFacingUpRight);
+    } else if (cb.play_se != nullptr) {
+        cb.play_se(cb.user, domain::scenario::AreaSe(5u));
+    }
+    return res;
 }
 
 bool FactoryChapter::HandleAreaEntry(FactoryState& state, LateAdultContext& ctx, const ChapterCallbacks& cb,
@@ -122,7 +181,7 @@ ChapterStatus FactoryChapter::StepOasisArrival(FactoryState& state, LateAdultCon
     domain::scenario::desert_lift::StepOasis(host, ops);
     if (ctx.flags.Test(0x0Cu) && !ctx.script_active) {
         state.oasis_rest_done = true;
-        state.ready_for_dragnier = state.teleporter.calibrated;
+        state.ready_for_dragnier = state.laser.receiver_hit;
         return state.ready_for_dragnier ? ChapterStatus::Advance : ChapterStatus::Running;
     }
     return ChapterStatus::Running;
@@ -130,10 +189,14 @@ ChapterStatus FactoryChapter::StepOasisArrival(FactoryState& state, LateAdultCon
 
 ChapterStatus FactoryChapter::Step(FactoryState& state, LateAdultContext& ctx,
                                    const ChapterCallbacks& cb) noexcept {
+    if (state.laser.firing) {
+        (void)StepColonyLaser(state, ctx, cb);
+        return ChapterStatus::Running;
+    }
     if (state.entered_oasis && !state.oasis_rest_done) {
         return StepOasisArrival(state, ctx, cb);
     }
-    if (state.yard.gate_unlocked && state.teleporter.calibrated && state.oasis_rest_done) {
+    if (state.yard.trigger_activated && state.laser.receiver_hit && state.oasis_rest_done) {
         state.ready_for_dragnier = true;
         return ChapterStatus::Advance;
     }
