@@ -10,49 +10,49 @@ namespace sim {
 
 namespace {
 
-bool ValidColor(EngineColor color) noexcept {
+bool ValidColor(contract::ColorRGBA color) noexcept {
     const auto channel = [](float value) { return value >= 0.0f && value <= 1.0f; };
     return channel(color.r) && channel(color.g) && channel(color.b) && channel(color.a);
 }
 
-Vec4 Rgba(EngineColor color) noexcept {
+Vec4 Rgba(contract::ColorRGBA color) noexcept {
     return {color.r, color.g, color.b, color.a};
 }
 
-bool ValidQuad(const EngineQuad& quad) noexcept {
+bool ValidQuad(const contract::Quad2D& quad) noexcept {
     return std::isfinite(quad.x) && std::isfinite(quad.y) && quad.w >= 0.0f && quad.h >= 0.0f &&
            std::isfinite(quad.x + quad.w) && std::isfinite(quad.y + quad.h) && ValidColor(quad.color);
 }
 
-bool ValidPoint(EnginePoint2D p) noexcept {
+bool ValidPoint(contract::Point2D p) noexcept {
     return std::isfinite(p.x) && std::isfinite(p.y);
 }
 
-bool ValidTriangle(const EngineTriangle2D& tri) noexcept {
+bool ValidTriangle(const contract::Triangle2D& tri) noexcept {
     return ValidPoint(tri.a) && ValidPoint(tri.b) && ValidPoint(tri.c) && ValidColor(tri.color);
 }
 
-bool ValidLabel(const EngineLabel2D& label) noexcept {
+bool ValidLabel(const contract::Label2D& label) noexcept {
     return std::isfinite(label.x) && std::isfinite(label.y) && std::isfinite(label.height) && label.height >= 0.0f &&
            label.text != nullptr && ValidColor(label.color);
 }
 
-bool ValidCounter(const EngineCounter& counter) noexcept {
+bool ValidCounter(const contract::HudCounter& counter) noexcept {
     return counter.name != nullptr;
 }
 
-bool ValidDrawListHeader(const EngineDrawList& frame) noexcept {
+bool ValidDrawListHeader(const contract::DrawList2D& frame) noexcept {
     return ValidColor(frame.clear_color) && (!frame.quad_count || frame.quads != nullptr);
 }
 
-bool ValidateQuads(const EngineQuad* quads, usize count) noexcept {
+bool ValidateQuads(const contract::Quad2D* quads, usize count) noexcept {
     for (usize i = 0; i < count; ++i) {
         if (!ValidQuad(quads[i])) return false;
     }
     return true;
 }
 
-void WriteDrawQuads(RenderFrameOutput& output, const EngineDrawList& frame) noexcept {
+void WriteDrawQuads(RenderFrameOutput& output, const contract::DrawList2D& frame) noexcept {
     output.clear_color = Rgba(frame.clear_color);
     output.sprites = {};
     output.triangles.clear();
@@ -64,7 +64,7 @@ void WriteDrawQuads(RenderFrameOutput& output, const EngineDrawList& frame) noex
     }
 }
 
-bool ValidHudHeader(const EngineFrameHud& hud) noexcept {
+bool ValidHudHeader(const contract::FrameHUD& hud) noexcept {
     if ((hud.triangle_count && !hud.triangles) || (hud.label_count && !hud.labels) ||
         (hud.counter_count && !hud.counters)) {
         return false;
@@ -72,12 +72,12 @@ bool ValidHudHeader(const EngineFrameHud& hud) noexcept {
     return std::isfinite(hud.pos_x) && std::isfinite(hud.pos_y) && std::isfinite(hud.pos_z);
 }
 
-bool HudFitsFrame(const EngineFrameHud& hud, const RenderFrameOutput& output) noexcept {
+bool HudFitsFrame(const contract::FrameHUD& hud, const RenderFrameOutput& output) noexcept {
     return hud.triangle_count <= output.triangles.max_size() && hud.label_count <= output.labels.max_size() &&
            hud.counter_count <= output.counters.max_size();
 }
 
-bool ValidateHudArrays(const EngineFrameHud& hud) noexcept {
+bool ValidateHudArrays(const contract::FrameHUD& hud) noexcept {
     for (usize i = 0; i < hud.triangle_count; ++i) {
         if (!ValidTriangle(hud.triangles[i])) return false;
     }
@@ -90,7 +90,7 @@ bool ValidateHudArrays(const EngineFrameHud& hud) noexcept {
     return true;
 }
 
-void CopyHudTriangles(RenderFrameOutput& output, const EngineFrameHud& hud) {
+void CopyHudTriangles(RenderFrameOutput& output, const contract::FrameHUD& hud) {
     output.triangles.resize(hud.triangle_count);
     for (usize i = 0; i < hud.triangle_count; ++i) {
         const auto& src = hud.triangles[i];
@@ -104,7 +104,7 @@ void CopyHudTriangles(RenderFrameOutput& output, const EngineFrameHud& hud) {
     }
 }
 
-void CopyHudLabels(RenderFrameOutput& output, const EngineFrameHud& hud) {
+void CopyHudLabels(RenderFrameOutput& output, const contract::FrameHUD& hud) {
     // Reuse existing String/vector capacity to avoid steady-state heap traffic.
     output.labels.resize(hud.label_count);
     for (usize i = 0; i < hud.label_count; ++i) {
@@ -119,7 +119,7 @@ void CopyHudLabels(RenderFrameOutput& output, const EngineFrameHud& hud) {
     }
 }
 
-void CopyHudCounters(RenderFrameOutput& output, const EngineFrameHud& hud) {
+void CopyHudCounters(RenderFrameOutput& output, const contract::FrameHUD& hud) {
     output.counters.resize(hud.counter_count);
     for (usize i = 0; i < hud.counter_count; ++i) {
         const auto& src = hud.counters[i];
@@ -128,7 +128,7 @@ void CopyHudCounters(RenderFrameOutput& output, const EngineFrameHud& hud) {
     }
 }
 
-void CopyHudMetadata(RenderFrameOutput& output, const EngineFrameHud& hud) {
+void CopyHudMetadata(RenderFrameOutput& output, const contract::FrameHUD& hud) {
     output.active_mode.assign(hud.active_mode ? hud.active_mode : "");
     output.status_banner.assign(hud.status_banner ? hud.status_banner : "");
     output.location.assign(hud.location ? hud.location : "");
@@ -142,7 +142,7 @@ void* GameHost::CbInstanceStorage(void* host, usize size, usize alignment) noexc
     auto& self = *static_cast<GameHost*>(host);
     if (!self.m_game_module_api) return nullptr;
     if (!self.m_instance) {
-        self.m_instance.reset(core::EngineAlloc(size, alignment));
+        self.m_instance.reset(core::HeapAlloc(size, alignment));
         if (!self.m_instance) return nullptr;
         std::memset(self.m_instance.get(), 0, size);
         self.m_instance_size = size;
@@ -152,7 +152,7 @@ void* GameHost::CbInstanceStorage(void* host, usize size, usize alignment) noexc
     return self.m_instance.get();
 }
 
-bool GameHost::CbReadInput(void* host, EngineGameInput* out) noexcept {
+bool GameHost::CbReadInput(void* host, contract::GameInput* out) noexcept {
     if (!host || !out) return false;
     const auto* bridge = static_cast<GameHost*>(host)->m_world.Registry().ctx().find<HostBridge>();
     if (!bridge) return false;
@@ -161,7 +161,7 @@ bool GameHost::CbReadInput(void* host, EngineGameInput* out) noexcept {
     return true;
 }
 
-bool GameHost::CbDraw2d(void* host, const EngineDrawList* frame) noexcept {
+bool GameHost::CbDraw2d(void* host, const contract::DrawList2D* frame) noexcept {
     if (!host || !frame || !ValidDrawListHeader(*frame)) return false;
     auto& self = *static_cast<GameHost*>(host);
     // A speculative load must not replace the last frame if activation fails.
@@ -182,11 +182,11 @@ bool GameHost::CbDraw2d(void* host, const EngineDrawList* frame) noexcept {
     return true;
 }
 
-bool GameHost::CbSubmitHud(void* host, const EngineFrameHud* hud) noexcept {
+bool GameHost::CbSubmitHud(void* host, const contract::FrameHUD* hud) noexcept {
     if (!host || !hud || !ValidHudHeader(*hud)) return false;
 
     auto& self = *static_cast<GameHost*>(host);
-    if (!self.m_module_active) return false;
+    if (!self.m_module_active && self.m_game_module_api == nullptr) return false;
     auto* bridge = self.m_world.Registry().ctx().find<HostBridge>();
     if (!bridge || !bridge->width || !bridge->height) return false;
 
@@ -202,6 +202,58 @@ bool GameHost::CbSubmitHud(void* host, const EngineFrameHud* hud) noexcept {
         return false;
     }
     return true;
+}
+
+bool GameHost::SaveModuleState(u32& out_schema_version, std::vector<byte>& out_bytes) const {
+    out_schema_version = 0u;
+    out_bytes.clear();
+    if (m_game_module_api == nullptr || m_game_module_api->serialize_state == nullptr) {
+        return false;
+    }
+    struct WriteBuffer {
+        u32 schema_version = 0u;
+        std::vector<byte>* bytes = nullptr;
+        bool wrote = false;
+    } buf{.schema_version = m_game_module_api->state_schema_version, .bytes = &out_bytes, .wrote = false};
+    const contract::StateWriter writer{
+        &buf,
+        +[](void* ctx, u32 schema_version, const void* data, usize size) -> bool {
+            if (ctx == nullptr || (size > 0u && data == nullptr)) return false;
+            auto& dst = *static_cast<WriteBuffer*>(ctx);
+            dst.schema_version = schema_version;
+            if (size > 0u) {
+                try {
+                    const auto* ptr = static_cast<const byte*>(data);
+                    dst.bytes->assign(ptr, ptr + size);
+                } catch (...) {
+                    return false;
+                }
+            } else {
+                dst.bytes->clear();
+            }
+            dst.wrote = true;
+            return true;
+        },
+    };
+    if (!m_game_module_api->serialize_state(&m_services, &writer) || !buf.wrote) {
+        out_bytes.clear();
+        return false;
+    }
+    out_schema_version = buf.schema_version;
+    return true;
+}
+
+bool GameHost::RestoreModuleState(u32 schema_version, ByteSpan bytes) {
+    if (m_game_module_api == nullptr || m_game_module_api->deserialize_state == nullptr) {
+        return false;
+    }
+    const contract::StateView view{
+        schema_version,
+        0u,
+        bytes.empty() ? nullptr : bytes.data(),
+        bytes.size(),
+    };
+    return m_game_module_api->deserialize_state(&m_services, &view);
 }
 
 } // namespace sim

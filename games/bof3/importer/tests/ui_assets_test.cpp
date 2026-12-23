@@ -14,22 +14,7 @@
 namespace bof3 {
 namespace {
 
-TEST_CASE("Disc artwork includes the mine props and activity animations") {
-    const auto* source = std::getenv("BOF3_DISC");
-    if (!source || !*source) return;
-
-    auto content = std::make_shared<GameContent>();
-    auto& art = content->art;
-    Str error;
-    REQUIRE_MESSAGE(engine_load_art(source, &art, &error), error);
-    REQUIRE(art.size() == std::to_underlying(UIArt::Count));
-    for (usize i = 0; i < art.size(); ++i) {
-        CAPTURE(i);
-        const auto& image = art[i];
-        REQUIRE(image.rgba.size() == usize{image.width} * image.height * 4);
-        CHECK(std::ranges::any_of(image.rgba, [](byte value) { return value != byte{}; }));
-    }
-
+void CheckTitleArt(const std::vector<sim::RenderImage>& art) {
     const auto& sky = art[std::to_underlying(UIArt::Night)];
     CHECK(sky.width == 256);
     CHECK(sky.height == 88);
@@ -60,7 +45,9 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
         if (r > 180u && g < 60u && b > 100u) ++cursor_magenta;
     }
     CHECK(cursor_magenta == 0u);
+}
 
+void CheckMenuChrome(const std::vector<sim::RenderImage>& art) {
     // Verify authentic retail menu chrome: ornate 9-slice frames, full-height tapestry strips,
     // 8x8 UI icons, style bevel colors, and zero-magenta window swatches.
     for (u32 i = 0; i < 4u; ++i) {
@@ -95,7 +82,9 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
           std::to_integer<u32>(style_colors.rgba[1u * 4u + 0u]));
     CHECK(std::to_integer<u32>(style_colors.rgba[2u * 4u + 1u]) >
           std::to_integer<u32>(style_colors.rgba[2u * 4u + 0u]));
+}
 
+void CheckWindowSwatches(const std::vector<sim::RenderImage>& art) {
     const auto& win = art[std::to_underlying(UIArt::Window)];
     REQUIRE(win.width == 80u);
     REQUIRE(win.height == 16u);
@@ -128,9 +117,10 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
     CHECK(avg_g[2] > avg_r[2]);
     CHECK(avg_g[2] > avg_b[2]);
     CHECK(avg_r[3] > avg_b[3]);
+}
 
-    // Verify rendering helpers emit ornate 9-slice frames, additive/subtractive bevels, backdrop,
-    // gauges, 8x8 icons, and portraits cleanly.
+void CheckMenuDrawing(const std::shared_ptr<GameContent>& content) {
+    const auto& art = content->art;
     sim::HostBridge host;
     host.content = {GameContent::kSchema, content};
     host.width = 640;
@@ -151,6 +141,28 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
     CHECK(std::ranges::any_of(host.frame.images, [&](const auto& img) {
         return img.view.data() == art[std::to_underlying(UIArt::Portraits)].rgba.data();
     }));
+}
+
+TEST_CASE("Disc artwork includes the mine props and activity animations") {
+    const auto* source = std::getenv("BOF3_DISC");
+    if (!source || !*source) return;
+
+    auto content = std::make_shared<GameContent>();
+    auto& art = content->art;
+    Str error;
+    REQUIRE_MESSAGE(engine_load_art(source, &art, &error), error);
+    REQUIRE(art.size() == std::to_underlying(UIArt::Count));
+    for (usize i = 0; i < art.size(); ++i) {
+        CAPTURE(i);
+        const auto& image = art[i];
+        REQUIRE(image.rgba.size() == usize{image.width} * image.height * 4);
+        CHECK(std::ranges::any_of(image.rgba, [](byte value) { return value != byte{}; }));
+    }
+
+    CheckTitleArt(art);
+    CheckMenuChrome(art);
+    CheckWindowSwatches(art);
+    CheckMenuDrawing(content);
 }
 } // namespace
 } // namespace bof3

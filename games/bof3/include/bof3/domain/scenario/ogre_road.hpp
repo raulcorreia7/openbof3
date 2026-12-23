@@ -4,6 +4,27 @@
 
 namespace bof3::domain::scenario::ogre_road {
 
+inline constexpr u8 kSubOgreCue4 = 3u;
+inline constexpr u8 kSubOgreBattlePrep = 4u;
+inline constexpr u8 kSubOgreWaitCam = 5u;
+inline constexpr u8 kSubOgreScripted = 6u;
+inline constexpr u8 kSubOgreWaitDone = 7u;
+inline constexpr u8 kSubOgreFinish = 8u;
+
+inline constexpr i32 kOgreBgmFadeTicks = 0x20;
+inline constexpr u16 kOgreFadeWaitTicks = 32u;
+inline constexpr i32 kOgreCam1AngleX = -0x318;
+inline constexpr u8 kOgreCam1Layer = 0x1Eu;
+inline constexpr i32 kOgreCam2AngleZ = 0x1C;
+inline constexpr u8 kOgreCam2Layer = 0xB4u;
+inline constexpr i32 kOgreCam3AngleX = -0x2AA;
+inline constexpr u8 kOgreCam3Layer = 0x5Au;
+inline constexpr i32 kOgreEncounterTileX = 0x43;
+inline constexpr i32 kOgreEncounterTileY = 0x38;
+inline constexpr i32 kEncounterWeretiger = 0x21;
+inline constexpr u8 kVarOgreBattleCue = 5u;
+inline constexpr u32 kFlagOgreRoadDone = 8u;
+
 struct OgreOps {
     void (*decrescendo_current_bgm)(void* user, i32 level, i32 ticks){};
     u8 (*active_cam_slot)(void* user){};
@@ -18,35 +39,36 @@ struct OgreOps {
 
 inline void StepOgreRoadLate(Host& h, const OgreOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 4u:
+    case kSubOgreBattlePrep:
         if ((ops.spawned_flags(h.user, ops.active_cam_slot(h.user)) & kActorInUse) == 0u) {
             const u8 slot = h.find_free_spawned(h.user);
             ops.set_active_cam_slot(h.user, slot);
             if (slot != kSlotNone) {
-                ops.spawn_cam_with_angles(h.user, slot, {-0x2AA, 0, kAngle45, 0x5Au});
+                ops.spawn_cam_with_angles(h.user, slot, {kOgreCam3AngleX, 0, kAngle45, kOgreCam3Layer});
             }
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
-            h.battle_encounter(h.user, TileCoord(0x43), TileCoord(0x38), 0x21);
+            h.battle_encounter(h.user, TileCoord(kOgreEncounterTileX), TileCoord(kOgreEncounterTileY),
+                               kEncounterWeretiger);
             h.setup_party(h.user, 1);
-            h.cursor->sub_step = 5u;
+            h.cursor->sub_step = kSubOgreWaitCam;
         }
         break;
-    case 5u:
+    case kSubOgreWaitCam:
         if ((ops.spawned_flags(h.user, ops.active_cam_slot(h.user)) & kActorInUse) == 0u) {
-            h.cursor->sub_step = 6u;
+            h.cursor->sub_step = kSubOgreScripted;
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
         }
         break;
-    case 6u:
-        if (h.vars->bytes[0] == 5u) {
+    case kSubOgreScripted:
+        if (h.vars->bytes[0] == kVarOgreBattleCue) {
             h.battle_scripted(h.user, static_cast<i32>(kBattleWeretiger));
-            h.cursor->sub_step = 7u;
+            h.cursor->sub_step = kSubOgreWaitDone;
         }
         break;
-    case 8u:
+    case kSubOgreFinish:
         h.vars->bytes[0] = 0u;
         h.clear_script(h.user);
-        h.set_flag(h.user, 8u);
+        h.set_flag(h.user, kFlagOgreRoadDone);
         ReturnToStart(h);
         h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~kFlagScrollLock)));
         break;
@@ -58,15 +80,15 @@ inline void StepOgreRoadLate(Host& h, const OgreOps& ops) noexcept {
 inline void StepOgreRoad(Host& h, const OgreOps& ops) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
-        ops.decrescendo_current_bgm(h.user, static_cast<i32>(kBgmCueLevel), 0x20);
-        h.cursor->timer = 32u;
+        ops.decrescendo_current_bgm(h.user, static_cast<i32>(kBgmCueLevel), kOgreBgmFadeTicks);
+        h.cursor->timer = kOgreFadeWaitTicks;
         h.cursor->sub_step = 1u;
         break;
     case 1u: {
         const u16 prev = h.cursor->timer;
         h.cursor->timer = static_cast<u16>(prev - 1u);
         if (prev == 0u) {
-            h.bgm_fade_out(h.user, h.bgm_id(h.user), static_cast<i32>(kBgmCueLevel), 0x20);
+            h.bgm_fade_out(h.user, h.bgm_id(h.user), static_cast<i32>(kBgmCueLevel), kOgreBgmFadeTicks);
             h.vars->bytes[0] = 0u;
             h.setup_party(h.user, 0);
             h.cursor->sub_step = 2u;
@@ -78,13 +100,14 @@ inline void StepOgreRoad(Host& h, const OgreOps& ops) noexcept {
             const u8 slot = h.find_free_spawned(h.user);
             ops.set_active_cam_slot(h.user, slot);
             if (slot != kSlotNone) {
-                ops.spawn_cam_with_angles(h.user, slot,
-                                          {-0x318, ops.camera_angle_y(h.user), ops.camera_angle_z(h.user), 0x1Eu});
+                ops.spawn_cam_with_angles(
+                    h.user, slot,
+                    {kOgreCam1AngleX, ops.camera_angle_y(h.user), ops.camera_angle_z(h.user), kOgreCam1Layer});
             }
-            h.cursor->sub_step = 3u;
+            h.cursor->sub_step = kSubOgreCue4;
         }
         break;
-    case 3u:
+    case kSubOgreCue4:
         if ((ops.spawned_flags(h.user, ops.active_cam_slot(h.user)) & kActorInUse) == 0u) {
             const u8 actor_slot = h.find_free_spawned(h.user);
             if (actor_slot != kSlotNone) {
@@ -93,10 +116,11 @@ inline void StepOgreRoad(Host& h, const OgreOps& ops) noexcept {
             const u8 cam_slot = h.find_free_spawned(h.user);
             ops.set_active_cam_slot(h.user, cam_slot);
             if (cam_slot != kSlotNone) {
-                ops.spawn_cam_with_angles(h.user, cam_slot,
-                                          {ops.camera_angle_x(h.user), ops.camera_angle_y(h.user), 0x1C, 0xB4u});
+                ops.spawn_cam_with_angles(
+                    h.user, cam_slot,
+                    {ops.camera_angle_x(h.user), ops.camera_angle_y(h.user), kOgreCam2AngleZ, kOgreCam2Layer});
             }
-            h.cursor->sub_step = 4u;
+            h.cursor->sub_step = kSubOgreBattlePrep;
             h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
         }
         break;

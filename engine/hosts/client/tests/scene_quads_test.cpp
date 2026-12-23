@@ -191,4 +191,117 @@ TEST_CASE("scene: static terrain cache stays isolated from indexed quad stream")
     CHECK(scene.batches[1].indexed_quads);
 }
 
+TEST_CASE("world_scene: projects 3d meshes and depth-sorts billboard sprites with widescreen Hor+") {
+    Scene scene;
+    RenderFrameOutput frame;
+    frame.camera.active = true;
+    frame.camera.target = {0.0f, 0.0f, 0.0f};
+    frame.camera.angles = {0.0f, 0.0f, 0.0f};
+    frame.camera.distance = 10.0f;
+    frame.camera.focal_length = 1.6f;
+    frame.camera.near_plane = 0.1f;
+    frame.camera.far_plane = 100.0f;
+    frame.camera.allow_widescreen = true;
+
+    SceneMesh mesh{};
+    mesh.layer = 1u;
+    mesh.vertices = {
+        {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{0.0f, 1.0f, 0.0f}, {0.5f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+    };
+    frame.world_meshes.push_back(mesh);
+
+    // Near sprite (z=2, red) submitted before far sprite (z=-2, blue); far must draw first.
+    SceneSprite near_sp{};
+    near_sp.position = {0.0f, 0.0f, 2.0f};
+    near_sp.size = {2.0f, 2.0f};
+    near_sp.color = {1.0f, 0.0f, 0.0f, 1.0f};
+    near_sp.layer = 2u;
+    SceneSprite far_sp = near_sp;
+    far_sp.position = {0.0f, 0.0f, -2.0f};
+    far_sp.color = {0.0f, 0.0f, 1.0f, 1.0f};
+    frame.world_sprites.push_back(near_sp);
+    frame.world_sprites.push_back(far_sp);
+
+    const ankerl::unordered_dense::map<u64, WorldTextureSlot> textures;
+    AppendWorldGeometry(scene, frame, {2560u, 720u}, textures);
+    REQUIRE(scene.vertices.size() == 3u + 12u);
+    CHECK(scene.vertices[3].color.z == doctest::Approx(1.0f));
+    CHECK(scene.vertices[9].color.x == doctest::Approx(1.0f));
+
+    // Hor+ scaling: widening viewport from 4:3 to 32:9 shrinks horizontal NDC span while preserving vertical.
+    Scene wide_scene;
+    Scene narrow_scene;
+    AppendWorldGeometry(narrow_scene, frame, {960u, 720u}, textures);
+    AppendWorldGeometry(wide_scene, frame, {2560u, 720u}, textures);
+    const f32 narrow_dx = narrow_scene.vertices[1].position.x - narrow_scene.vertices[0].position.x;
+    const f32 wide_dx = wide_scene.vertices[1].position.x - wide_scene.vertices[0].position.x;
+    const f32 narrow_dy = narrow_scene.vertices[2].position.y - narrow_scene.vertices[0].position.y;
+    const f32 wide_dy = wide_scene.vertices[2].position.y - wide_scene.vertices[0].position.y;
+    CHECK(wide_dx < narrow_dx);
+    CHECK(wide_dy == doctest::Approx(narrow_dy));
+}
+
+TEST_CASE("world_scene: clips quad straddling near plane and culls fully behind or far triangles") {
+    Scene scene;
+    RenderFrameOutput frame;
+    frame.camera.active = true;
+    frame.camera.target = {0.0f, 0.0f, 0.0f};
+    frame.camera.angles = {0.0f, 0.0f, 0.0f};
+    frame.camera.distance = 5.0f;
+    frame.camera.focal_length = 1.6f;
+    frame.camera.near_plane = 1.0f;
+    frame.camera.far_plane = 20.0f;
+    frame.camera.allow_widescreen = true;
+
+    // Camera eye sits at z=5 looking toward -Z; near plane lies at world z=4.
+    // Quad spans z=6 (behind near plane, cz=-1) to z=2 (in front, cz=3).
+    SceneMesh straddle{};
+    straddle.layer = 1u;
+    straddle.vertices = {
+        {{-1.0f, 0.0f, 6.0f}, {0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{1.0f, 0.0f, 6.0f}, {1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 1.0f}},
+        {{1.0f, 0.0f, 2.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, 1.0f, 1.0f}},
+        {{-1.0f, 0.0f, 2.0f}, {0.0f, 1.0f}, {0.0f, 0.0f, 1.0f, 1.0f}},
+    };
+    straddle.indices = {0u, 1u, 2u, 0u, 2u, 3u};
+    frame.world_meshes.push_back(straddle);
+
+    // Fully behind near plane (z=8 => cz=-3) and fully beyond far plane (z=-30 => cz=35).
+    SceneMesh culled{};
+    culled.layer = 1u;
+    culled.vertices = {
+        {{-1.0f, 0.0f, 8.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{1.0f, 0.0f, 8.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{0.0f, 1.0f, 9.0f}, {0.5f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{-1.0f, 0.0f, -30.0f}, {0.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{1.0f, 0.0f, -30.0f}, {1.0f, 0.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+        {{0.0f, 1.0f, -32.0f}, {0.5f, 1.0f}, {1.0f, 1.0f, 1.0f, 1.0f}},
+    };
+    frame.world_meshes.push_back(culled);
+
+    const ankerl::unordered_dense::map<u64, WorldTextureSlot> textures;
+    AppendWorldGeometry(scene, frame, {1280u, 720u}, textures);
+
+    // Tri (0,1,2) has 2 verts behind -> 1 clipped tri (3 verts); Tri (0,2,3) has 1 vert behind -> 2 tris (6 verts).
+    REQUIRE(scene.vertices.size() == 9u);
+    bool saw_near_clip = false;
+    bool saw_mid_blend = false;
+    for (const auto& v : scene.vertices) {
+        CHECK(v.position.z >= 0.0f);
+        CHECK(v.position.z <= 1.0f);
+        if (v.position.z == doctest::Approx(0.0f)) {
+            saw_near_clip = true;
+            // cz=1 lies halfway between cz=-1 (red, v=0) and cz=3 (blue, v=1).
+            if (v.texel.y == doctest::Approx(0.5f) && v.color.x == doctest::Approx(0.5f) &&
+                v.color.z == doctest::Approx(0.5f)) {
+                saw_mid_blend = true;
+            }
+        }
+    }
+    CHECK(saw_near_clip);
+    CHECK(saw_mid_blend);
+}
+
 } // namespace

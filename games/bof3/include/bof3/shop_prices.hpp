@@ -25,24 +25,23 @@ inline constexpr i64 kAntiqueSellMultiplier = 50;
 
 // A participating shop applies the flier instead of stacking both discounts.
 [[nodiscard]] constexpr u32 ShopPricePercent(ShopDiscounts discounts) noexcept {
-    namespace k = detail::shop;
-    if (discounts.flier && discounts.accepts_flier) return k::kFlierDiscountPercent;
-    return discounts.coupons ? k::kCouponDiscountPercent : k::kFullPricePercent;
+    if (discounts.flier && discounts.accepts_flier) return detail::shop::kFlierDiscountPercent;
+    return discounts.coupons ? detail::shop::kCouponDiscountPercent : detail::shop::kFullPricePercent;
 }
 
 [[nodiscard]] constexpr i64 ShopBuyPrice(i64 base, u32 percent) noexcept {
-    namespace k = detail::shop;
-    if (base < 0 || percent > k::kFullPricePercent) return -1;
+    if (base < 0 || percent > detail::shop::kFullPricePercent) return -1;
     const auto pct = static_cast<i64>(percent);
-    return std::max<i64>(1, (base / k::kPercentDivisor) * pct + (base % k::kPercentDivisor) * pct / k::kPercentDivisor);
+    return std::max<i64>(1, (base / detail::shop::kPercentDivisor) * pct +
+                                (base % detail::shop::kPercentDivisor) * pct / detail::shop::kPercentDivisor);
 }
 
 [[nodiscard]] constexpr i64 ShopSellPrice(i64 base, u32 category, u32 item, bool antique) noexcept {
-    namespace k = detail::shop;
     if (base < 0) return -1;
-    if (antique && category == 0u && item >= k::kAntiqueItemFirst && item <= k::kAntiqueItemLast) {
-        if (base > std::numeric_limits<i64>::max() / k::kAntiqueSellMultiplier) return -1;
-        return base * k::kAntiqueSellMultiplier;
+    if (antique && category == 0u && item >= detail::shop::kAntiqueItemFirst &&
+        item <= detail::shop::kAntiqueItemLast) {
+        if (base > std::numeric_limits<i64>::max() / detail::shop::kAntiqueSellMultiplier) return -1;
+        return base * detail::shop::kAntiqueSellMultiplier;
     }
     return base / 2;
 }

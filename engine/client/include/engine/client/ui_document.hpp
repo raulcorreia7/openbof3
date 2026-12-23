@@ -168,6 +168,9 @@ struct UIResolvedTree {
 // Parses a schema=1 TOML UI document with strict field validation and depth capping.
 [[nodiscard]] Expected<UIDocument, Str> ParseUiDocumentToml(StrView toml_text);
 
+// Parses an RML/RCSS markup document into a UIDocument tree with strict tag matching.
+[[nodiscard]] Expected<UIDocument, Str> ParseUiDocumentRml(StrView rml_markup);
+
 // Evaluates visible_if predicates, interpolates ${key} text, and computes Flexbox layout.
 [[nodiscard]] UIResolvedTree BuildUiTree(const UIDocument& doc, const UIDataStore& store, f32 viewport_w,
                                          f32 viewport_h);

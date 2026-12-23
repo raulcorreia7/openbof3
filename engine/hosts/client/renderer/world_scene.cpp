@@ -1,0 +1,365 @@
+#include "impl.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+namespace client::detail {
+namespace {
+
+constexpr f32 kReferenceAspect = 4.0f / 3.0f;
+constexpr f32 kDefaultWorldDistance = 12.0f;
+constexpr f32 kDefaultFocalScale = 1.6f;
+constexpr f32 kMinCameraDepth = 0.05f;
+constexpr f32 kDepthRangeEpsilon = 1e-4f;
+constexpr f32 kMinQuatNormSq = 1e-6f;
+constexpr u32 kQuadIndexCount = 6u;
+
+struct CameraBasis {
+    Vec3 target{0.0f};
+    Vec3 right{1.0f, 0.0f, 0.0f};
+    Vec3 up{0.0f, 1.0f, 0.0f};
+    Vec3 forward{0.0f, 0.0f, -1.0f};
+    f32 distance = kDefaultWorldDistance;
+    f32 focal_x = kDefaultFocalScale;
+    f32 focal_y = kDefaultFocalScale * kReferenceAspect;
+    f32 near_plane = kMinCameraDepth;
+    f32 far_plane = 500.0f;
+};
+
+[[nodiscard]] CameraBasis BuildCameraBasis(const sim::SceneCamera& cam, UVec2 viewport) noexcept {
+    CameraBasis basis{};
+    basis.target = cam.target;
+    basis.distance = cam.distance > 0.0f ? cam.distance : kDefaultWorldDistance;
+    basis.near_plane = std::max(kMinCameraDepth, cam.near_plane);
+    basis.far_plane = std::max(basis.near_plane + 1.0f, cam.far_plane);
+
+    const f32 aspect = viewport.y > 0u ? static_cast<f32>(viewport.x) / static_cast<f32>(viewport.y) : kReferenceAspect;
+    const f32 focal = cam.focal_length > 0.0f ? cam.focal_length : kDefaultFocalScale;
+    basis.focal_y = focal;
+    basis.focal_x = cam.allow_widescreen ? (focal / aspect) : (focal / kReferenceAspect);
+
+    // Build orthonormal camera axes from unit quaternion when provided (right-handed Y-up, -Z forward),
+    // falling back to pitch/yaw Euler angles when rotation is unset (zero) or identity with non-zero angles.
+    const Vec4 q = cam.rotation;
+    const f32 norm_sq = q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w;
+    const bool has_angles = (cam.angles.x != 0.0f || cam.angles.y != 0.0f || cam.angles.z != 0.0f);
+    const bool is_identity_q = (std::abs(q.x) < kDepthRangeEpsilon && std::abs(q.y) < kDepthRangeEpsilon &&
+                                std::abs(q.z) < kDepthRangeEpsilon && std::abs(q.w - 1.0f) < kDepthRangeEpsilon);
+    constexpr f32 kQuatUnitNormTolerance = 0.1f;
+    if (norm_sq > kMinQuatNormSq && std::abs(norm_sq - 1.0f) < kQuatUnitNormTolerance &&
+        !(is_identity_q && has_angles)) {
+        const f32 xx = q.x * q.x;
+        const f32 yy = q.y * q.y;
+        const f32 zz = q.z * q.z;
+        const f32 xy = q.x * q.y;
+        const f32 xz = q.x * q.z;
+        const f32 yz = q.y * q.z;
+        const f32 wx = q.w * q.x;
+        const f32 wy = q.w * q.y;
+        const f32 wz = q.w * q.z;
+        basis.right = {1.0f - 2.0f * (yy + zz), 2.0f * (xy + wz), 2.0f * (xz - wy)};
+        basis.up = {2.0f * (xy - wz), 1.0f - 2.0f * (xx + zz), 2.0f * (yz + wx)};
+        basis.forward = {-(2.0f * (xz + wy)), -(2.0f * (yz - wx)), -(1.0f - 2.0f * (xx + yy))};
+        return basis;
+    }
+
+    const f32 cp = std::cos(cam.angles.x);
+    const f32 sp = std::sin(cam.angles.x);
+    const f32 cy = std::cos(cam.angles.z);
+    const f32 sy = std::sin(cam.angles.z);
+    // Right-handed Y-up orbital camera looking at target.
+    const Vec3 eye_offset{basis.distance * cp * sy, basis.distance * (-sp), basis.distance * cp * cy};
+    const f32 len = std::max(kDepthRangeEpsilon, std::sqrt(eye_offset.x * eye_offset.x + eye_offset.y * eye_offset.y +
+                                                           eye_offset.z * eye_offset.z));
+    basis.forward = {-eye_offset.x / len, -eye_offset.y / len, -eye_offset.z / len};
+    constexpr Vec3 kWorldUp{0.0f, 1.0f, 0.0f};
+    const Vec3 r{basis.forward.y * kWorldUp.z - basis.forward.z * kWorldUp.y,
+                 basis.forward.z * kWorldUp.x - basis.forward.x * kWorldUp.z,
+                 basis.forward.x * kWorldUp.y - basis.forward.y * kWorldUp.x};
+    const f32 rlen = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
+    if (rlen > kDepthRangeEpsilon) {
+        basis.right = {r.x / rlen, r.y / rlen, r.z / rlen};
+    } else {
+        basis.right = {cy, 0.0f, -sy};
+    }
+    basis.up = {basis.right.y * basis.forward.z - basis.right.z * basis.forward.y,
+                basis.right.z * basis.forward.x - basis.right.x * basis.forward.z,
+                basis.right.x * basis.forward.y - basis.right.y * basis.forward.x};
+    return basis;
+}
+
+constexpr usize kTriVertCount = 3u;
+constexpr usize kMaxNearClipVerts = 4u;
+
+struct ClipVertex {
+    Vec3 cam_pos{0.0f};
+    Vec2 uv{0.0f};
+    Vec4 color{1.0f};
+};
+
+[[nodiscard]] Vec3 WorldToCameraSpace(const CameraBasis& cam, Vec3 world_pos) noexcept {
+    const Vec3 eye{cam.target.x - cam.forward.x * cam.distance, cam.target.y - cam.forward.y * cam.distance,
+                   cam.target.z - cam.forward.z * cam.distance};
+    const Vec3 d{world_pos.x - eye.x, world_pos.y - eye.y, world_pos.z - eye.z};
+    return {d.x * cam.right.x + d.y * cam.right.y + d.z * cam.right.z, d.x * cam.up.x + d.y * cam.up.y + d.z * cam.up.z,
+            d.x * cam.forward.x + d.y * cam.forward.y + d.z * cam.forward.z};
+}
+
+[[nodiscard]] bool ProjectCameraSpacePoint(const CameraBasis& cam, Vec3 cam_pos, Vec3& out_ndc) noexcept {
+    if (cam_pos.z < cam.near_plane) return false;
+    const f32 sx = 0.5f + 0.5f * (cam_pos.x / cam_pos.z) * cam.focal_x;
+    const f32 sy = 0.5f - 0.5f * (cam_pos.y / cam_pos.z) * cam.focal_y;
+    const f32 depth = std::clamp((cam_pos.z - cam.near_plane) / (cam.far_plane - cam.near_plane), 0.0f, 1.0f);
+    out_ndc = {sx, sy, depth};
+    return true;
+}
+
+[[nodiscard]] bool ProjectWorldPoint(const CameraBasis& cam, Vec3 world_pos, Vec3& out_ndc) noexcept {
+    const Vec3 cam_pos = WorldToCameraSpace(cam, world_pos);
+    if (cam_pos.z > cam.far_plane) return false;
+    return ProjectCameraSpacePoint(cam, cam_pos, out_ndc);
+}
+
+[[nodiscard]] ClipVertex LerpClipVertex(const ClipVertex& a, const ClipVertex& b, f32 t) noexcept {
+    return {a.cam_pos + (b.cam_pos - a.cam_pos) * t, a.uv + (b.uv - a.uv) * t, a.color + (b.color - a.color) * t};
+}
+
+[[nodiscard]] usize ClipTriangleNearPlane(const std::array<ClipVertex, kTriVertCount>& tri, f32 near_z,
+                                          std::array<ClipVertex, kMaxNearClipVerts>& out) noexcept {
+    usize out_count = 0u;
+    for (usize i = 0u; i < kTriVertCount; ++i) {
+        const ClipVertex& prev = tri[(i + 2u) % kTriVertCount];
+        const ClipVertex& curr = tri[i];
+        const bool prev_in = prev.cam_pos.z >= near_z;
+        const bool curr_in = curr.cam_pos.z >= near_z;
+        if (curr_in != prev_in) {
+            const f32 dz = curr.cam_pos.z - prev.cam_pos.z;
+            const f32 t =
+                std::abs(dz) > kDepthRangeEpsilon ? std::clamp((near_z - prev.cam_pos.z) / dz, 0.0f, 1.0f) : 0.0f;
+            ClipVertex clipped = LerpClipVertex(prev, curr, t);
+            clipped.cam_pos.z = near_z;
+            if (out_count < out.size()) out[out_count++] = clipped;
+        }
+        if (curr_in && out_count < out.size()) out[out_count++] = curr;
+    }
+    return out_count;
+}
+
+[[nodiscard]] TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTextureSlot>& map, u64 id,
+                                               UVec2* out_size = nullptr) noexcept {
+    if (id == 0u) return {};
+    const auto it = map.find(id);
+    if (it == map.end()) return {};
+    if (out_size != nullptr) *out_size = it->second.texture.size;
+    return it->second.texture.handle;
+}
+
+[[nodiscard]] Vec4 TintBlend(Vec4 rgba, sim::BlendMode blend) noexcept {
+    constexpr f32 kQuarterAdditiveAlpha = 0.25f;
+    if (blend == sim::BlendMode::QuarterAdditive) rgba.w *= kQuarterAdditiveAlpha;
+    return rgba;
+}
+
+void EmitProjectedTri(Scene& scene, const ClipVertex& va, const ClipVertex& vb, const ClipVertex& vc,
+                      const CameraBasis& cam, Vec2 uv_scale, TextureHandle tex, TextureHandle brightmap,
+                      const sim::SceneMesh& mesh) {
+    Vec3 pa{};
+    Vec3 pb{};
+    Vec3 pc{};
+    if (!ProjectCameraSpacePoint(cam, va.cam_pos, pa) || !ProjectCameraSpacePoint(cam, vb.cam_pos, pb) ||
+        !ProjectCameraSpacePoint(cam, vc.cam_pos, pc)) {
+        return;
+    }
+    scene.begin(mesh.layer, tex, mesh.blend, mesh.depth_test, mesh.depth_write, mesh.flash, false, brightmap);
+    scene.vertices.push_back({pa, va.uv * uv_scale, va.color});
+    scene.vertices.push_back({pb, vb.uv * uv_scale, vb.color});
+    scene.vertices.push_back({pc, vc.uv * uv_scale, vc.color});
+    scene.batches.back().count += kTriangleVertexCount;
+}
+
+void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVertex& b, const sim::SceneVertex& c,
+                  const CameraBasis& cam, Vec2 tex_size, TextureHandle tex, TextureHandle brightmap,
+                  const sim::SceneMesh& mesh) {
+    const std::array<ClipVertex, kTriVertCount> tri{{
+        {WorldToCameraSpace(cam, a.position), a.uv, TintBlend(a.color, mesh.blend)},
+        {WorldToCameraSpace(cam, b.position), b.uv, TintBlend(b.color, mesh.blend)},
+        {WorldToCameraSpace(cam, c.position), c.uv, TintBlend(c.color, mesh.blend)},
+    }};
+    const bool all_beyond_far =
+        tri[0].cam_pos.z > cam.far_plane && tri[1].cam_pos.z > cam.far_plane && tri[2].cam_pos.z > cam.far_plane;
+    const bool all_behind_near =
+        tri[0].cam_pos.z < cam.near_plane && tri[1].cam_pos.z < cam.near_plane && tri[2].cam_pos.z < cam.near_plane;
+    if (all_beyond_far || all_behind_near) return;
+
+    const Vec2 uv_scale = tex ? tex_size : Vec2{1.0f, 1.0f};
+    const bool all_in_front =
+        tri[0].cam_pos.z >= cam.near_plane && tri[1].cam_pos.z >= cam.near_plane && tri[2].cam_pos.z >= cam.near_plane;
+    if (all_in_front) {
+        EmitProjectedTri(scene, tri[0], tri[1], tri[2], cam, uv_scale, tex, brightmap, mesh);
+        return;
+    }
+    std::array<ClipVertex, kMaxNearClipVerts> clipped{};
+    const usize count = ClipTriangleNearPlane(tri, cam.near_plane, clipped);
+    for (usize i = 1u; i + 1u < count; ++i) {
+        EmitProjectedTri(scene, clipped[0], clipped[i], clipped[i + 1u], cam, uv_scale, tex, brightmap, mesh);
+    }
+}
+
+struct ProjectedSprite {
+    Vec3 tl{};
+    Vec3 tr{};
+    Vec3 br{};
+    Vec3 bl{};
+    Vec2 uv_min{};
+    Vec2 uv_max{};
+    Vec4 color{};
+    TextureHandle tex{};
+    TextureHandle brightmap{};
+    f32 sort_depth = 0.0f;
+    u32 layer = 2u;
+    sim::BlendMode blend = sim::BlendMode::Alpha;
+    bool depth_test = true;
+    bool depth_write = false;
+    bool flash = false;
+};
+
+[[nodiscard]] bool ProjectSprite(const sim::SceneSprite& sprite, const CameraBasis& cam, bool has_cam,
+                                 const ankerl::unordered_dense::map<u64, WorldTextureSlot>& textures,
+                                 ProjectedSprite& out) noexcept {
+    UVec2 tex_size{1u, 1u};
+    const TextureHandle tex = LookupWorldTexture(textures, sprite.texture_id, &tex_size);
+    const Vec2 uv_scale{static_cast<f32>(tex_size.x), static_cast<f32>(tex_size.y)};
+    const f32 u0 = (sprite.mirror ? sprite.uv_max.x : sprite.uv_min.x) * uv_scale.x;
+    const f32 u1 = (sprite.mirror ? sprite.uv_min.x : sprite.uv_max.x) * uv_scale.x;
+    out.uv_min = {u0, sprite.uv_min.y * uv_scale.y};
+    out.uv_max = {u1, sprite.uv_max.y * uv_scale.y};
+    out.color = TintBlend(sprite.color, sprite.blend);
+    out.tex = tex;
+    out.brightmap = LookupWorldTexture(textures, sprite.brightmap_id, nullptr);
+    out.layer = sprite.layer;
+    out.blend = sprite.blend;
+    out.depth_test = sprite.depth_test;
+    out.depth_write = sprite.depth_write;
+    out.flash = sprite.flash;
+
+    if (!sprite.world_space || !has_cam) {
+        const f32 x0 = sprite.position.x - sprite.pivot.x * sprite.size.x;
+        const f32 y0 = sprite.position.y - sprite.pivot.y * sprite.size.y;
+        const f32 x1 = x0 + sprite.size.x;
+        const f32 y1 = y0 + sprite.size.y;
+        out.tl = {x0, y0, 0.0f};
+        out.tr = {x1, y0, 0.0f};
+        out.br = {x1, y1, 0.0f};
+        out.bl = {x0, y1, 0.0f};
+        out.sort_depth = 0.0f;
+        return true;
+    }
+
+    const f32 left = -sprite.pivot.x * sprite.size.x;
+    const f32 right = (1.0f - sprite.pivot.x) * sprite.size.x;
+    const f32 bottom = -(1.0f - sprite.pivot.y) * sprite.size.y;
+    const f32 top = sprite.pivot.y * sprite.size.y;
+    const Vec3 w_tl = sprite.position + cam.right * left + cam.up * top;
+    const Vec3 w_tr = sprite.position + cam.right * right + cam.up * top;
+    const Vec3 w_br = sprite.position + cam.right * right + cam.up * bottom;
+    const Vec3 w_bl = sprite.position + cam.right * left + cam.up * bottom;
+    Vec3 anchor{};
+    if (!ProjectWorldPoint(cam, sprite.position, anchor) || !ProjectWorldPoint(cam, w_tl, out.tl) ||
+        !ProjectWorldPoint(cam, w_tr, out.tr) || !ProjectWorldPoint(cam, w_br, out.br) ||
+        !ProjectWorldPoint(cam, w_bl, out.bl)) {
+        return false;
+    }
+    out.sort_depth = anchor.z;
+    return true;
+}
+
+void AppendWorldMeshes(Scene& scene, Span<const sim::SceneMesh> meshes, const CameraBasis& cam,
+                       const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
+    for (const auto& mesh : meshes) {
+        UVec2 tex_size{1u, 1u};
+        const TextureHandle tex = LookupWorldTexture(world_textures, mesh.texture_id, &tex_size);
+        const TextureHandle brightmap = LookupWorldTexture(world_textures, mesh.brightmap_id, nullptr);
+        const Vec2 ts{static_cast<f32>(tex_size.x), static_cast<f32>(tex_size.y)};
+        if (!mesh.indices.empty()) {
+            for (usize i = 0; i + 2 < mesh.indices.size(); i += kTriVertCount) {
+                const u32 i0 = mesh.indices[i];
+                const u32 i1 = mesh.indices[i + 1];
+                const u32 i2 = mesh.indices[i + 2];
+                if (i0 < mesh.vertices.size() && i1 < mesh.vertices.size() && i2 < mesh.vertices.size()) {
+                    EmitTriangle(scene, mesh.vertices[i0], mesh.vertices[i1], mesh.vertices[i2], cam, ts, tex,
+                                 brightmap, mesh);
+                }
+            }
+        } else {
+            for (usize i = 0; i + 2 < mesh.vertices.size(); i += kTriVertCount) {
+                EmitTriangle(scene, mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2], cam, ts, tex,
+                             brightmap, mesh);
+            }
+        }
+    }
+}
+
+void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, const CameraBasis& cam, bool has_cam,
+                        const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
+    std::vector<ProjectedSprite> projected;
+    projected.reserve(sprites.size());
+    for (const auto& sprite : sprites) {
+        ProjectedSprite item{};
+        if (ProjectSprite(sprite, cam, has_cam, world_textures, item)) {
+            projected.push_back(item);
+        }
+    }
+    std::ranges::stable_sort(projected, [](const ProjectedSprite& a, const ProjectedSprite& b) {
+        if (a.layer != b.layer) return a.layer < b.layer;
+        return a.sort_depth > b.sort_depth;
+    });
+    for (const auto& sp : projected) {
+        scene.begin(sp.layer, sp.tex, sp.blend, sp.depth_test, sp.depth_write, sp.flash, false, sp.brightmap);
+        scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
+        scene.vertices.push_back({sp.tr, {sp.uv_max.x, sp.uv_min.y}, sp.color});
+        scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
+        scene.vertices.push_back({sp.tl, {sp.uv_min.x, sp.uv_min.y}, sp.color});
+        scene.vertices.push_back({sp.br, {sp.uv_max.x, sp.uv_max.y}, sp.color});
+        scene.vertices.push_back({sp.bl, {sp.uv_min.x, sp.uv_max.y}, sp.color});
+        scene.batches.back().count += kQuadIndexCount;
+    }
+}
+
+} // namespace
+
+bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,
+                       Span<const sim::SceneTexture> uploads) {
+    for (const auto& src : uploads) {
+        if (src.id == 0u || src.width == 0u || src.height == 0u) continue;
+        const usize expected = static_cast<usize>(src.width) * src.height * 4u;
+        if (src.rgba8.size() != expected || expected > std::numeric_limits<u32>::max()) return false;
+        auto& slot = cache[src.id];
+        if (slot.texture.handle && slot.revision == src.revision && slot.texture.size.x == src.width &&
+            slot.texture.size.y == src.height) {
+            continue;
+        }
+        if (!slot.texture.resize(device, {src.width, src.height}, false)) return false;
+        if (!device.UploadTextureRgba8(slot.texture.handle, ByteSpan{src.rgba8})) return false;
+        slot.revision = src.revision;
+        slot.nearest = src.nearest;
+    }
+    return true;
+}
+
+void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec2 viewport,
+                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
+    const bool has_cam = frame.camera.active;
+    const CameraBasis cam = has_cam ? BuildCameraBasis(frame.camera, viewport) : CameraBasis{};
+
+    if (has_cam && !frame.world_meshes.empty()) {
+        AppendWorldMeshes(scene, frame.world_meshes, cam, world_textures);
+    }
+    if (!frame.world_sprites.empty()) {
+        AppendWorldSprites(scene, frame.world_sprites, cam, has_cam, world_textures);
+    }
+}
+
+} // namespace client::detail

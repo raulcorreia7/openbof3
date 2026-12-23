@@ -85,15 +85,9 @@ def play(
     return trial_result(out, case, result.returncode, traced=bool(args.trace_build))
 
 
-def trial_result(
-    out: Path, case: dict, returncode: int = 0, *, traced: bool = False
-) -> dict:
-    """Check original artifacts both after capture and during offline review."""
-    enhanced = out / "enhanced"
-    profile = out / "openbof/profile"
-    report = json.loads((out / "summary.json").read_text())
-    reference = json.loads((enhanced / "report.json").read_text())
-    failures = report["failures"]
+def _check_reference_and_dimensions(
+    reference: dict, report: dict, case: dict, returncode: int, failures: list
+) -> None:
     if returncode and not failures:
         failures.append({"error": "runner failed"})
     if (
@@ -108,6 +102,9 @@ def trial_result(
         pair["openbof_size"] != case["dimensions"] for pair in report["comparisons"]
     ):
         failures.append({"error": "wrong capture dimensions"})
+
+
+def _check_audio_result(report: dict, case: dict, failures: list) -> dict:
     audio = report.get("audio", {})
     expected_pcm = case.get("pcm_sha256")
     if expected_pcm is not None and audio.get("openbof_sha256") != expected_pcm:
@@ -119,6 +116,46 @@ def trial_result(
         or audio.get("first_different_frame") is not None
     ):
         failures.append({"error": "source PCM differs"})
+    return audio
+
+
+def _record_overlay_trace(out: Path, case: dict, outputs: dict, failures: list) -> None:
+    try:
+        reference_trace, client_trace = out / "enhanced.tsv", out / "openbof.tsv"
+        if reference_trace.is_symlink() or client_trace.is_symlink():
+            raise ValueError("overlay traces must be local")
+        if image_trace.compare(reference_trace, client_trace) != case.get("residency"):
+            raise ValueError("ordered residency events differ from the recording")
+        outputs["enhanced.tsv"] = outputs["openbof.tsv"] = digest(reference_trace)
+    except (ValueError, OSError) as exc:
+        failures.append({"error": f"image trace comparison failed: {exc}"})
+
+
+def _record_card_outputs(
+    enhanced: Path, profile: Path, case: dict, outputs: dict, failures: list
+) -> None:
+    expected = case.get("final_cards", case.get("cards"))
+    for port in (1, 2):
+        name = f"card{port}.mcr"
+        for owner, folder in (("openbof", profile), ("enhanced", enhanced)):
+            outputs[f"{owner}/{name}"] = digest(folder / "saves" / name)
+        if outputs[f"openbof/{name}"] != outputs[f"enhanced/{name}"] or (
+            expected and outputs[f"openbof/{name}"] != expected[port - 1]
+        ):
+            failures.append({"error": "unexpected card contents", "card": name})
+
+
+def trial_result(
+    out: Path, case: dict, returncode: int = 0, *, traced: bool = False
+) -> dict:
+    """Check original artifacts both after capture and during offline review."""
+    enhanced = out / "enhanced"
+    profile = out / "openbof/profile"
+    report = json.loads((out / "summary.json").read_text())
+    reference = json.loads((enhanced / "report.json").read_text())
+    failures = report["failures"]
+    _check_reference_and_dimensions(reference, report, case, returncode, failures)
+    audio = _check_audio_result(report, case, failures)
     images = [[event["vblank"], event["image"]] for event in reference["images"]]
     if images != case["images"]:
         failures.append({"error": "reference image timeline differs"})
@@ -130,26 +167,8 @@ def trial_result(
         for p in base.glob("*.png")
     }
     if traced:
-        try:
-            reference_trace, client_trace = out / "enhanced.tsv", out / "openbof.tsv"
-            if reference_trace.is_symlink() or client_trace.is_symlink():
-                raise ValueError("overlay traces must be local")
-            if image_trace.compare(reference_trace, client_trace) != case.get(
-                "residency"
-            ):
-                raise ValueError("ordered residency events differ from the recording")
-            outputs["enhanced.tsv"] = outputs["openbof.tsv"] = digest(reference_trace)
-        except (ValueError, OSError) as exc:
-            failures.append({"error": f"image trace comparison failed: {exc}"})
-    for port in (1, 2):
-        name = f"card{port}.mcr"
-        for owner, folder in (("openbof", profile), ("enhanced", enhanced)):
-            outputs[f"{owner}/{name}"] = digest(folder / "saves" / name)
-        expected = case.get("final_cards", case.get("cards"))
-        if outputs[f"openbof/{name}"] != outputs[f"enhanced/{name}"] or (
-            expected and outputs[f"openbof/{name}"] != expected[port - 1]
-        ):
-            failures.append({"error": "unexpected card contents", "card": name})
+        _record_overlay_trace(out, case, outputs, failures)
+    _record_card_outputs(enhanced, profile, case, outputs, failures)
     return {
         "timeline": observed,
         "audio": audio,

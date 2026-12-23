@@ -40,10 +40,10 @@ TEST_CASE("format_adapters: test_tlsf_pool_and_purge") {
     pool.Free(big);
 
     // Tier-5 purge hook smoke test
-    void* heap_p = EngineAlloc(1024, 64);
-    REQUIRE_MESSAGE(heap_p != nullptr, "engine_alloc failed");
-    EngineFree(heap_p);
-    EnginePurgeMemory();
+    void* heap_p = HeapAlloc(1024, 64);
+    REQUIRE_MESSAGE(heap_p != nullptr, "HeapAlloc failed");
+    HeapFree(heap_p);
+    PurgeHeapMemory();
 }
 
 constexpr u8 kRed1x1Png[] = {
@@ -117,10 +117,7 @@ TEST_CASE("format_adapters: glTF dependencies, texture extensions and material b
         "images":[{"uri":"data:image/png;base64,AAAA"}],"textures":[{"source":0}]})")));
 }
 
-TEST_CASE("format_adapters: test_standard_format_adapters") {
-    FormatRegistry reg;
-    RegisterStandardFormatAdapters(reg);
-
+void VerifyPngAdapter(FormatRegistry& reg) {
     // 1. Valid 1x1 red RGBA PNG (70 bytes) — decoded via Wuffs memory-safe PNG decoder
     CHECK(StrView(core::ImageDecoderBackendName()) == "wuffs");
     auto png_res = reg.Decode(kFormatPng, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Png), sizeof(kRed1x1Png)});
@@ -129,7 +126,9 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     REQUIRE_MESSAGE((png_img && png_img->width == 1u && png_img->height == 1u && png_img->rgba8.size() == 4u &&
                      png_img->rgba8[0] == byte{0xFF} && png_img->rgba8[3] == byte{0xFF}),
                     "PNG decoded pixels mismatch");
+}
 
+void VerifyKtx2Adapter(FormatRegistry& reg) {
     // 2. Valid KTX2 header + RGBA8 level-0 pixel payload (VkFormat 37 = R8G8B8A8_UNORM)
     std::vector<u8> ktx2(80u + 24u + 16u, 0u);
     static constexpr u8 kKtx2Magic[12] = {0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A};
@@ -175,7 +174,9 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     CHECK_FALSE(reg.Decode(kFormatKtx2, container));
     std::memset(ktx2.data() + 80, 0xff, 8);
     CHECK_FALSE(reg.Decode(kFormatKtx2, container));
+}
 
+void VerifyGltfAndCsvAdapters(FormatRegistry& reg) {
     // 3. Minimal valid glTF 2.0 JSON via cgltf
     const Str minimal_gltf = R"({"asset":{"version":"2.0"},"nodes":[{"name":"root"}],"meshes":[{"primitives":[]}]})";
     auto gltf_res =
@@ -191,7 +192,9 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     auto csv = std::static_pointer_cast<const DecodedCSV>(csv_res->custom);
     REQUIRE_MESSAGE((csv && csv->rows.size() == 3u && csv->rows[1][1] == "Herb" && csv->rows[2][2] == "50"),
                     "CSV rows mismatch");
+}
 
+void VerifyWebmAdapter(FormatRegistry& reg) {
     // 5. WebM (AV1+Opus via dav1d+libopus) adapter registered & opens valid WebM header, rejects garbage
     const Str junk = "not_a_webm_stream";
     auto webm_bad = reg.Decode(kFormatWebm, ByteSpan{reinterpret_cast<const byte*>(junk.data()), junk.size()});
@@ -282,6 +285,16 @@ TEST_CASE("format_adapters: test_standard_format_adapters") {
     CHECK(StrView(core::Ktx2DecoderBackendName()) == "builtin");
 }
 
+TEST_CASE("format_adapters: test_standard_format_adapters") {
+    FormatRegistry reg;
+    RegisterStandardFormatAdapters(reg);
+
+    VerifyPngAdapter(reg);
+    VerifyKtx2Adapter(reg);
+    VerifyGltfAndCsvAdapters(reg);
+    VerifyWebmAdapter(reg);
+}
+
 namespace {
 
 u32 TestCrc32(const u8* data, usize len) noexcept {
@@ -354,10 +367,19 @@ TEST_CASE("format_adapters: rejects_oversized_and_malicious_png") {
     CHECK(res_corrupt.error() == AssetError::DecodeFailed);
 }
 
-TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
-    FormatRegistry reg;
-    RegisterStandardFormatAdapters(reg);
+void VerifyExact1x1Image(FormatRegistry& reg, StrID format, ByteSpan bytes, const char* fail_msg,
+                         const std::array<byte, 4>& expected_rgba) {
+    auto res = reg.Decode(format, bytes);
+    REQUIRE_MESSAGE(res.has_value(), fail_msg);
+    auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
+    REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
+    CHECK(img->rgba8[0] == expected_rgba[0]);
+    CHECK(img->rgba8[1] == expected_rgba[1]);
+    CHECK(img->rgba8[2] == expected_rgba[2]);
+    CHECK(img->rgba8[3] == expected_rgba[3]);
+}
 
+void VerifyJpeg1x1Wuffs(FormatRegistry& reg) {
     // 1. 1x1 JPEG (red, ~255,0,0,255) via Wuffs JPEG decoder
     static constexpr u8 kRed1x1Jpeg[] = {
         0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01,
@@ -397,116 +419,22 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
         0x0C, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3F, 0x00, 0xFC, 0x5F, 0xA2, 0x8A, 0x2B, 0xFC, 0xA7,
         0x3F, 0xEF, 0xE0, 0xFF, 0xD9,
     };
-    {
-        auto res = reg.Decode(kFormatJpeg, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Jpeg), sizeof(kRed1x1Jpeg)});
-        REQUIRE_MESSAGE(res.has_value(), "JPEG Wuffs decode failed");
-        auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-        REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-        CHECK(static_cast<u8>(img->rgba8[0]) > 240u);
-        CHECK(static_cast<u8>(img->rgba8[1]) < 15u);
-        CHECK(static_cast<u8>(img->rgba8[2]) < 15u);
-        CHECK(img->rgba8[3] == byte{0xFF});
-    }
+    auto res = reg.Decode(kFormatJpeg, ByteSpan{reinterpret_cast<const byte*>(kRed1x1Jpeg), sizeof(kRed1x1Jpeg)});
+    REQUIRE_MESSAGE(res.has_value(), "JPEG Wuffs decode failed");
+    auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
+    REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
+    CHECK(static_cast<u8>(img->rgba8[0]) > 240u);
+    CHECK(static_cast<u8>(img->rgba8[1]) < 15u);
+    CHECK(static_cast<u8>(img->rgba8[2]) < 15u);
+    CHECK(img->rgba8[3] == byte{0xFF});
+}
 
-    // 2. 1x1 BMP (green: 0,255,0,255) via Wuffs BMP decoder
-    static constexpr u8 kGreen1x1Bmp[] = {
-        0x42, 0x4D, 0x3A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00, 0x00, 0x00, 0x28,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x18, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xC4, 0x0E, 0x00, 0x00, 0xC4, 0x0E, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00,
-    };
-    {
-        auto res = reg.Decode(kFormatBmp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Bmp), sizeof(kGreen1x1Bmp)});
-        REQUIRE_MESSAGE(res.has_value(), "BMP Wuffs decode failed");
-        auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-        REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-        CHECK(img->rgba8[0] == byte{0x00});
-        CHECK(img->rgba8[1] == byte{0xFF});
-        CHECK(img->rgba8[2] == byte{0x00});
-        CHECK(img->rgba8[3] == byte{0xFF});
-    }
-
-    // 3. 1x1 GIF (blue: 0,0,255,255) via Wuffs GIF decoder
-    static constexpr u8 kBlue1x1Gif[] = {
-        0x47, 0x49, 0x46, 0x38, 0x37, 0x61, 0x01, 0x00, 0x01, 0x00, 0x81, 0x00, 0x00, 0x00, 0x00,
-        0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00,
-        0x01, 0x00, 0x01, 0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x04, 0x00, 0x3B,
-    };
-    {
-        auto res = reg.Decode(kFormatGif, ByteSpan{reinterpret_cast<const byte*>(kBlue1x1Gif), sizeof(kBlue1x1Gif)});
-        REQUIRE_MESSAGE(res.has_value(), "GIF Wuffs decode failed");
-        auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-        REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-        CHECK(img->rgba8[0] == byte{0x00});
-        CHECK(img->rgba8[1] == byte{0x00});
-        CHECK(img->rgba8[2] == byte{0xFF});
-        CHECK(img->rgba8[3] == byte{0xFF});
-    }
-
-    // 4. 1x1 TGA (yellow: 255,255,0,255) via Wuffs TARGA decoder
-    static constexpr u8 kYellow1x1Tga[] = {
-        0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
-        0x18, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x54, 0x52, 0x55,
-        0x45, 0x56, 0x49, 0x53, 0x49, 0x4F, 0x4E, 0x2D, 0x58, 0x46, 0x49, 0x4C, 0x45, 0x2E, 0x00,
-    };
-    {
-        auto res =
-            reg.Decode(kFormatTga, ByteSpan{reinterpret_cast<const byte*>(kYellow1x1Tga), sizeof(kYellow1x1Tga)});
-        REQUIRE_MESSAGE(res.has_value(), "TGA Wuffs decode failed");
-        auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-        REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-        CHECK(img->rgba8[0] == byte{0xFF});
-        CHECK(img->rgba8[1] == byte{0xFF});
-        CHECK(img->rgba8[2] == byte{0x00});
-        CHECK(img->rgba8[3] == byte{0xFF});
-    }
-
-    // 5. 1x1 WebP lossless VP8L (green: 0,255,0,255) via Wuffs WebP decoder
-    static constexpr u8 kGreen1x1Webp[] = {
-        0x52, 0x49, 0x46, 0x46, 0x1C, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4C, 0x0F, 0x00,
-        0x00, 0x00, 0x2F, 0x00, 0x00, 0x00, 0x00, 0x07, 0xD0, 0xFF, 0x88, 0xFE, 0x07, 0x22, 0xA2, 0xFF, 0x01, 0x00,
-    };
-    {
-        auto res =
-            reg.Decode(kFormatWebp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Webp), sizeof(kGreen1x1Webp)});
-        REQUIRE_MESSAGE(res.has_value(), "WebP Wuffs decode failed");
-        auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-        REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-        CHECK(img->rgba8[0] == byte{0x00});
-        CHECK(img->rgba8[1] == byte{0xFF});
-        CHECK(img->rgba8[2] == byte{0x00});
-        CHECK(img->rgba8[3] == byte{0xFF});
-    }
-
-    // 6. 1x1 QOI (0x11, 0x22, 0x33, 0xCC) via Wuffs QOI decoder
-    static constexpr u8 kPixel1x1Qoi[] = {
-        0x71, 0x6F, 0x69, 0x66, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00,
-        0xFF, 0x11, 0x22, 0x33, 0xCC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-    };
-    {
-        auto res = reg.Decode(kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(kPixel1x1Qoi), sizeof(kPixel1x1Qoi)});
-        REQUIRE_MESSAGE(res.has_value(), "QOI Wuffs decode failed");
-        auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-        REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-        CHECK(img->rgba8[0] == byte{0x11});
-        CHECK(img->rgba8[1] == byte{0x22});
-        CHECK(img->rgba8[2] == byte{0x33});
-        CHECK(img->rgba8[3] == byte{0xCC});
-    }
-
+void VerifyExoticFallbackAndBounds(FormatRegistry& reg) {
     // 7. Exotic format not handled by Wuffs (binary PPM P6) -> strictly guarded stb_image fallback
     static constexpr u8 kExotic1x1Ppm[] = {'P', '6', '\n', '1', ' ', '1', '\n', '2', '5', '5', '\n', 0x12, 0x34, 0x56};
-    {
-        auto res =
-            reg.Decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kExotic1x1Ppm), sizeof(kExotic1x1Ppm)});
-        REQUIRE_MESSAGE(res.has_value(), "Exotic PPM fallback via guarded stb_image failed");
-        auto img = std::static_pointer_cast<const DecodedImage>(res->custom);
-        REQUIRE((img && img->width == 1u && img->height == 1u && img->rgba8.size() == 4u));
-        CHECK(img->rgba8[0] == byte{0x12});
-        CHECK(img->rgba8[1] == byte{0x34});
-        CHECK(img->rgba8[2] == byte{0x56});
-        CHECK(img->rgba8[3] == byte{0xFF});
-    }
+    VerifyExact1x1Image(
+        reg, kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kExotic1x1Ppm), sizeof(kExotic1x1Ppm)},
+        "Exotic PPM fallback via guarded stb_image failed", {byte{0x12}, byte{0x34}, byte{0x56}, byte{0xFF}});
 
     // 8. Guarded stb_image fallback rejects oversized exotic images BEFORE stbi_load_from_memory
     static constexpr u8 kOversizedPpmDim[] = {
@@ -524,6 +452,59 @@ TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
         reg.Decode(kFormatImage, ByteSpan{reinterpret_cast<const byte*>(kOversizedPpmPx), sizeof(kOversizedPpmPx)});
     CHECK(!res_ppm_px.has_value());
     CHECK(res_ppm_px.error() == AssetError::DecodeFailed);
+}
+
+TEST_CASE("format_adapters: wuffs_multi_format_and_guarded_stb_fallback") {
+    FormatRegistry reg;
+    RegisterStandardFormatAdapters(reg);
+
+    VerifyJpeg1x1Wuffs(reg);
+
+    // 2. 1x1 BMP (green: 0,255,0,255) via Wuffs BMP decoder
+    static constexpr u8 kGreen1x1Bmp[] = {
+        0x42, 0x4D, 0x3A, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x36, 0x00, 0x00, 0x00, 0x28,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x18, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0xC4, 0x0E, 0x00, 0x00, 0xC4, 0x0E, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x00, 0x00,
+    };
+    VerifyExact1x1Image(reg, kFormatBmp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Bmp), sizeof(kGreen1x1Bmp)},
+                        "BMP Wuffs decode failed", {byte{0x00}, byte{0xFF}, byte{0x00}, byte{0xFF}});
+
+    // 3. 1x1 GIF (blue: 0,0,255,255) via Wuffs GIF decoder
+    static constexpr u8 kBlue1x1Gif[] = {
+        0x47, 0x49, 0x46, 0x38, 0x37, 0x61, 0x01, 0x00, 0x01, 0x00, 0x81, 0x00, 0x00, 0x00, 0x00,
+        0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00,
+        0x01, 0x00, 0x01, 0x00, 0x00, 0x08, 0x04, 0x00, 0x01, 0x04, 0x04, 0x00, 0x3B,
+    };
+    VerifyExact1x1Image(reg, kFormatGif, ByteSpan{reinterpret_cast<const byte*>(kBlue1x1Gif), sizeof(kBlue1x1Gif)},
+                        "GIF Wuffs decode failed", {byte{0x00}, byte{0x00}, byte{0xFF}, byte{0xFF}});
+
+    // 4. 1x1 TGA (yellow: 255,255,0,255) via Wuffs TARGA decoder
+    static constexpr u8 kYellow1x1Tga[] = {
+        0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00,
+        0x18, 0x00, 0x00, 0xFF, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x54, 0x52, 0x55,
+        0x45, 0x56, 0x49, 0x53, 0x49, 0x4F, 0x4E, 0x2D, 0x58, 0x46, 0x49, 0x4C, 0x45, 0x2E, 0x00,
+    };
+    VerifyExact1x1Image(reg, kFormatTga, ByteSpan{reinterpret_cast<const byte*>(kYellow1x1Tga), sizeof(kYellow1x1Tga)},
+                        "TGA Wuffs decode failed", {byte{0xFF}, byte{0xFF}, byte{0x00}, byte{0xFF}});
+
+    // 5. 1x1 WebP lossless VP8L (green: 0,255,0,255) via Wuffs WebP decoder
+    static constexpr u8 kGreen1x1Webp[] = {
+        0x52, 0x49, 0x46, 0x46, 0x1C, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x4C, 0x0F, 0x00,
+        0x00, 0x00, 0x2F, 0x00, 0x00, 0x00, 0x00, 0x07, 0xD0, 0xFF, 0x88, 0xFE, 0x07, 0x22, 0xA2, 0xFF, 0x01, 0x00,
+    };
+    VerifyExact1x1Image(reg, kFormatWebp, ByteSpan{reinterpret_cast<const byte*>(kGreen1x1Webp), sizeof(kGreen1x1Webp)},
+                        "WebP Wuffs decode failed", {byte{0x00}, byte{0xFF}, byte{0x00}, byte{0xFF}});
+
+    // 6. 1x1 QOI (0x11, 0x22, 0x33, 0xCC) via Wuffs QOI decoder
+    static constexpr u8 kPixel1x1Qoi[] = {
+        0x71, 0x6F, 0x69, 0x66, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00,
+        0xFF, 0x11, 0x22, 0x33, 0xCC, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+    };
+    VerifyExact1x1Image(reg, kFormatQoi, ByteSpan{reinterpret_cast<const byte*>(kPixel1x1Qoi), sizeof(kPixel1x1Qoi)},
+                        "QOI Wuffs decode failed", {byte{0x11}, byte{0x22}, byte{0x33}, byte{0xCC}});
+
+    VerifyExoticFallbackAndBounds(reg);
 }
 
 std::vector<u8> MakeKtx2Image(u32 vk_format, u32 width, u32 height, u32 level_count,

@@ -4,9 +4,9 @@
 #include <engine/base/hash.hpp>
 #include <engine/base/io/vfs.hpp>
 
+#include "dialogue/dialogue_bundle.hpp"
 #include "fixtures/dialogue_fixture.hpp"
-#include "sys/dialogue/dialogue_bundle.hpp"
-#include "sys/flags.hpp"
+#include "story/flags.hpp"
 
 #include <algorithm>
 #include <doctest/doctest.h>

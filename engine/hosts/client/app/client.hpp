@@ -1,11 +1,13 @@
 #pragma once
 
+#include <engine/base/arena.hpp>
 #include <engine/base/asset_store.hpp>
 #include <engine/base/dynlib.hpp>
 #include <engine/base/io/async_vfs.hpp>
 #include <engine/base/io/dev_overlay.hpp>
 #include <engine/base/jobs.hpp>
 #include <engine/base/rng.hpp>
+#include <engine/client/editor_workspace.hpp>
 #include <engine/client/feedback_world.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/nextgen_pipeline.hpp>
@@ -20,7 +22,6 @@
 #include "../media.hpp"
 #include "../mod_overlay.hpp"
 #include "../renderer.hpp"
-#include "../retro.hpp"
 #include "command.hpp"
 #include "options.hpp"
 
@@ -75,6 +76,9 @@ private:
     void DrawOverlays();
     void ReclaimOverlays() noexcept;
     void HandleDevCommand(Command& cmd);
+    void HandleEditorCommand(Command& cmd);
+    [[nodiscard]] EditorSnapshot BuildEditorSnapshot();
+    [[nodiscard]] EditorActions BuildEditorActions();
     void SyncDevConsoleInput();
     void ResetInputBindings();
     void LoadInputBindings();
@@ -97,6 +101,10 @@ private:
         std::shared_ptr<NativeOverlayBackend> overlay_ui{};
         std::shared_ptr<RmlUiBackend> rml_ui{};
         std::shared_ptr<IUIBackend> ui_backend{};
+        std::vector<Str> mounted_screens{};
+        core::VirtualArena ui_arena{};
+        usize lent_ui_quads = 0u;
+        usize lent_ui_labels = 0u;
     };
 
     struct SimulationState {
@@ -115,12 +123,14 @@ private:
         Media media{};
         SDLWindowPlatform window{};
         Renderer renderer{};
-        Opt<Retro> retro{};
     };
 
     struct OverlayState {
         ModOverlay mod_overlay{};
         DevOverlay dev_overlay{};
+        EditorWorkspace editor_workspace{};
+        std::vector<Str> editor_log_cache{};
+        Str last_editor_output{};
         std::vector<std::unique_ptr<io::IFileWatcher>> mod_watchers{};
     };
 

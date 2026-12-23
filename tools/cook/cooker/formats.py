@@ -26,6 +26,55 @@ def normalize_text_bytes(raw: bytes, rel_path: str) -> tuple[bytes, str]:
     return normalized.encode("utf-8"), normalized
 
 
+def _read_png_chunk(raw: bytes, pos: int, rel_path: str) -> tuple[bytes, bytes, int]:
+    if pos + 12 > len(raw):
+        raise CookError(f"{rel_path}: truncated PNG chunk header at offset {pos}")
+    length = struct.unpack(">I", raw[pos : pos + 4])[0]
+    chunk_type = raw[pos + 4 : pos + 8]
+    data_start = pos + 8
+    data_end = data_start + length
+    crc_end = data_end + 4
+    if crc_end > len(raw):
+        raise CookError(
+            f"{rel_path}: truncated PNG chunk {chunk_type!r} (length {length})"
+        )
+    chunk_data = raw[data_start:data_end]
+    expected_crc = struct.unpack(">I", raw[data_end:crc_end])[0]
+    actual_crc = zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF
+    if actual_crc != expected_crc:
+        raise CookError(
+            f"{rel_path}: PNG CRC32 mismatch in {chunk_type.decode('latin1')} chunk"
+        )
+    return chunk_type, chunk_data, crc_end
+
+
+def _parse_png_ihdr(
+    chunk_type: bytes, chunk_data: bytes, rel_path: str
+) -> dict[str, Any]:
+    if chunk_type != b"IHDR" or len(chunk_data) != 13:
+        raise CookError(f"{rel_path}: PNG must begin with 13-byte IHDR chunk")
+    width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack(
+        ">IIBBBBB", chunk_data
+    )
+    if width == 0 or height == 0:
+        raise CookError(f"{rel_path}: PNG dimensions must be non-zero")
+    if (
+        color_type not in PNG_VALID_DEPTHS
+        or bit_depth not in PNG_VALID_DEPTHS[color_type]
+    ):
+        raise CookError(
+            f"{rel_path}: invalid PNG color_type={color_type} bit_depth={bit_depth}"
+        )
+    if comp != 0 or filt != 0 or interlace not in (0, 1):
+        raise CookError(f"{rel_path}: unsupported PNG IHDR flags")
+    return {
+        "bit_depth": bit_depth,
+        "color_type": color_type,
+        "height": height,
+        "width": width,
+    }
+
+
 def validate_png(raw: bytes, rel_path: str) -> dict[str, Any]:
     if len(raw) < 33 or not raw.startswith(PNG_SIGNATURE):
         raise CookError(f"{rel_path}: invalid PNG signature")
@@ -37,59 +86,18 @@ def validate_png(raw: bytes, rel_path: str) -> dict[str, Any]:
     meta: dict[str, Any] = {}
 
     while pos < len(raw):
-        if pos + 12 > len(raw):
-            raise CookError(f"{rel_path}: truncated PNG chunk header at offset {pos}")
-        length = struct.unpack(">I", raw[pos : pos + 4])[0]
-        chunk_type = raw[pos + 4 : pos + 8]
-        data_start = pos + 8
-        data_end = data_start + length
-        crc_end = data_end + 4
-        if crc_end > len(raw):
-            raise CookError(
-                f"{rel_path}: truncated PNG chunk {chunk_type!r} (length {length})"
-            )
-
-        chunk_data = raw[data_start:data_end]
-        expected_crc = struct.unpack(">I", raw[data_end:crc_end])[0]
-        actual_crc = zlib.crc32(chunk_type + chunk_data) & 0xFFFFFFFF
-        if actual_crc != expected_crc:
-            raise CookError(
-                f"{rel_path}: PNG CRC32 mismatch in {chunk_type.decode('latin1')} chunk"
-            )
-
+        chunk_type, chunk_data, crc_end = _read_png_chunk(raw, pos, rel_path)
         if not seen_ihdr:
-            if chunk_type != b"IHDR" or length != 13:
-                raise CookError(f"{rel_path}: PNG must begin with 13-byte IHDR chunk")
-            width, height, bit_depth, color_type, comp, filt, interlace = struct.unpack(
-                ">IIBBBBB", chunk_data
-            )
-            if width == 0 or height == 0:
-                raise CookError(f"{rel_path}: PNG dimensions must be non-zero")
-            if (
-                color_type not in PNG_VALID_DEPTHS
-                or bit_depth not in PNG_VALID_DEPTHS[color_type]
-            ):
-                raise CookError(
-                    f"{rel_path}: invalid PNG color_type={color_type} bit_depth={bit_depth}"
-                )
-            if comp != 0 or filt != 0 or interlace not in (0, 1):
-                raise CookError(f"{rel_path}: unsupported PNG IHDR flags")
+            meta = _parse_png_ihdr(chunk_type, chunk_data, rel_path)
             seen_ihdr = True
-            meta = {
-                "bit_depth": bit_depth,
-                "color_type": color_type,
-                "height": height,
-                "width": width,
-            }
         elif chunk_type == b"IDAT":
             seen_idat = True
         elif chunk_type == b"IEND":
-            if length != 0:
+            if len(chunk_data) != 0:
                 raise CookError(f"{rel_path}: PNG IEND chunk must have zero length")
             seen_iend = True
             pos = crc_end
             break
-
         pos = crc_end
 
     if not seen_ihdr or not seen_idat or not seen_iend:
@@ -144,6 +152,32 @@ def validate_ktx2(raw: bytes, rel_path: str) -> dict[str, Any]:
     }
 
 
+def _parse_wav_fmt(
+    raw: bytes, data_start: int, chunk_size: int, rel_path: str
+) -> dict[str, Any]:
+    if chunk_size < 16:
+        raise CookError(f"{rel_path}: WAV fmt chunk too small ({chunk_size})")
+    audio_fmt, channels, sample_rate, _byte_rate, _block_align, bits = struct.unpack(
+        "<HHIIHH", raw[data_start : data_start + 16]
+    )
+    if audio_fmt not in (1, 3):
+        raise CookError(
+            f"{rel_path}: unsupported WAV format tag {audio_fmt} (expected PCM=1 or IEEE float=3)"
+        )
+    if channels < 1 or channels > 8:
+        raise CookError(f"{rel_path}: invalid WAV channel count {channels}")
+    if sample_rate < 8000 or sample_rate > 192000:
+        raise CookError(f"{rel_path}: invalid WAV sample rate {sample_rate}")
+    if bits not in (8, 16, 24, 32):
+        raise CookError(f"{rel_path}: unsupported WAV bit depth {bits}")
+    return {
+        "audio_format": "pcm" if audio_fmt == 1 else "float",
+        "bits_per_sample": bits,
+        "channels": channels,
+        "sample_rate": sample_rate,
+    }
+
+
 def validate_wav(raw: bytes, rel_path: str) -> dict[str, Any]:
     if len(raw) < 44 or raw[0:4] != b"RIFF" or raw[8:12] != b"WAVE":
         raise CookError(f"{rel_path}: invalid RIFF/WAVE header")
@@ -160,33 +194,11 @@ def validate_wav(raw: bytes, rel_path: str) -> dict[str, Any]:
         data_end = data_start + chunk_size
         if data_end > len(raw):
             raise CookError(f"{rel_path}: truncated WAV chunk {chunk_id!r}")
-
         if chunk_id == b"fmt ":
-            if chunk_size < 16:
-                raise CookError(f"{rel_path}: WAV fmt chunk too small ({chunk_size})")
-            audio_fmt, channels, sample_rate, _byte_rate, _block_align, bits = (
-                struct.unpack("<HHIIHH", raw[data_start : data_start + 16])
-            )
-            if audio_fmt not in (1, 3):
-                raise CookError(
-                    f"{rel_path}: unsupported WAV format tag {audio_fmt} (expected PCM=1 or IEEE float=3)"
-                )
-            if channels < 1 or channels > 8:
-                raise CookError(f"{rel_path}: invalid WAV channel count {channels}")
-            if sample_rate < 8000 or sample_rate > 192000:
-                raise CookError(f"{rel_path}: invalid WAV sample rate {sample_rate}")
-            if bits not in (8, 16, 24, 32):
-                raise CookError(f"{rel_path}: unsupported WAV bit depth {bits}")
-            fmt_meta = {
-                "audio_format": "pcm" if audio_fmt == 1 else "float",
-                "bits_per_sample": bits,
-                "channels": channels,
-                "sample_rate": sample_rate,
-            }
+            fmt_meta = _parse_wav_fmt(raw, data_start, chunk_size, rel_path)
         elif chunk_id == b"data":
             seen_data = True
             data_bytes = chunk_size
-
         # RIFF chunks are word-aligned (pad byte when odd size).
         pos = data_end + (chunk_size & 1)
 

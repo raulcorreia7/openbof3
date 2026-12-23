@@ -6,8 +6,7 @@ namespace bof3 {
 
 // Field task request gates: leader switch, field menu, camera look, scene
 // camera and field request eligibility. Each rule reads only explicit state;
-// the transition bridge performs the original task writes, route request and
-// sound in order once a gate returns true.
+// callers apply task writes, route requests, and sound cues once a gate returns true.
 struct FieldRequests {
     static constexpr u32 kMenuLock = 1u << 6;
     static constexpr u32 kCameraLock = 0x2000u;

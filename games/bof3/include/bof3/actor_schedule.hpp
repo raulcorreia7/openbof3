@@ -77,40 +77,58 @@ struct ActorSchedule {
     [[nodiscard]] bool Valid() const noexcept { return matches && blocked && delay; }
 
     template <class Stream> [[nodiscard]] u32 Run(Stream& stream, u32 facing) const {
-        while (advance(stream, facing)) {
+        while (Advance(stream, facing)) {
         }
         const Action action = stream.issue();
         if (std::holds_alternative<Hold>(action)) return facing;
         if (const auto* wait = std::get_if<Wait>(&action)) {
             if (blocked(wait->gate, wait->busy)) return facing;
-        } else if (const auto* pause = std::get_if<Delay>(&action)) {
-            stream.wait(delay(pause->ticks));
-        } else if (const auto* walk = std::get_if<Walk>(&action)) {
-            facing = walk->facing;
-            stream.walk(*walk);
-        } else if (const auto* turn = std::get_if<Turn>(&action)) {
-            if (const i32 frames = turn->frames) {
-                stream.turn(Turn{turn->x / frames, turn->y / frames, turn->z / frames, frames});
-            } else {
-                stream.turn(*turn);
-            }
-        } else if (const auto* cue = std::get_if<Cue>(&action)) {
-            if (cue->current != cue->previous && cue->current == cue->trigger) stream.play(*cue);
-        } else if (const auto* face = std::get_if<Face>(&action)) {
-            const u32 direction = stream.direction() & 7;
-            const u32 pose = face->align_axis ? direction / 2 : direction;
-            if (face->align_axis) stream.orient(2 * pose + 1);
-            facing = stream.select(face->base + pose);
-        } else if (const auto* spawn = std::get_if<Spawn>(&action)) {
-            stream.spawn(*spawn);
-        } else {
-            facing = stream.perform(facing);
+        } else if (!ApplyMovement(stream, action, facing)) {
+            ApplyEvent(stream, action, facing);
         }
         stream.finish();
         return facing;
     }
 
 private:
+    static constexpr u32 kDirectionMask = 7u;
+
+    template <class Stream> bool ApplyMovement(Stream& stream, const Action& action, u32& facing) const {
+        if (const auto* walk = std::get_if<Walk>(&action)) {
+            facing = walk->facing;
+            stream.walk(*walk);
+            return true;
+        }
+        if (const auto* turn = std::get_if<Turn>(&action)) {
+            if (const i32 frames = turn->frames) {
+                stream.turn(Turn{turn->x / frames, turn->y / frames, turn->z / frames, frames});
+            } else {
+                stream.turn(*turn);
+            }
+            return true;
+        }
+        if (const auto* face = std::get_if<Face>(&action)) {
+            const u32 direction = stream.direction() & kDirectionMask;
+            const u32 pose = face->align_axis ? direction / 2 : direction;
+            if (face->align_axis) stream.orient(2 * pose + 1);
+            facing = stream.select(face->base + pose);
+            return true;
+        }
+        return false;
+    }
+
+    template <class Stream> void ApplyEvent(Stream& stream, const Action& action, u32& facing) const {
+        if (const auto* pause = std::get_if<Delay>(&action)) {
+            stream.wait(delay(pause->ticks));
+        } else if (const auto* cue = std::get_if<Cue>(&action)) {
+            if (cue->current != cue->previous && cue->current == cue->trigger) stream.play(*cue);
+        } else if (const auto* spawn = std::get_if<Spawn>(&action)) {
+            stream.spawn(*spawn);
+        } else {
+            facing = stream.perform(facing);
+        }
+    }
+
     template <class Stream> bool Advance(Stream& stream, u32& facing) const {
         const Instruction op = stream.read();
         if (const auto* jump = std::get_if<Jump>(&op)) {

@@ -1,0 +1,21 @@
+id: natural-naming
+language: Cpp
+severity: error
+message: "Use natural domain names without Engine/Bof3/OpenBof prefixes or *Controller/*Manager/*Helper/*Util/*Coordinator/*Processor/*Orchestrator suffixes."
+files:
+  - "engine/{base,sim,rhi,slang,client,hosts}/**/*.{hpp,cpp}"
+  - "sdk/**/*.{hpp,cpp}"
+  - "games/**/*.{hpp,cpp}"
+ignores:
+  - "third_party/**"
+  - "games/**/content/retail/**"
+rule:
+  any:
+    - kind: class_specifier
+      has:
+        field: name
+        regex: "^(Engine|Bof3|OpenBof)|(Controller|Manager|Helper|Util|Coordinator|Processor|Orchestrator)$"
+    - kind: struct_specifier
+      has:
+        field: name
+        regex: "^(Engine|Bof3|OpenBof)|(Controller|Manager|Helper|Util|Coordinator|Processor|Orchestrator)$"

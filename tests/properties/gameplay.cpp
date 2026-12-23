@@ -25,6 +25,25 @@ using properties::Random;
 
 constexpr usize kSlots = 320;
 
+void CheckRosterReplace(const bof3::PartyRoster& roster, bof3::PartyRoster::Orders<unsigned>& orders,
+                        const std::array<unsigned, kSlots>& field, const std::array<unsigned, kSlots>& battle,
+                        Random& random) {
+    using Roster = bof3::PartyRoster;
+    const auto capacity = orders.active;
+    std::array<u8, kSlots> locked{};
+    locked.fill(1);
+    const bool force = random.Range(0, 1) == 0;
+    const auto at = static_cast<usize>(random.Range(0, capacity - 1));
+    if (force) locked[at] = 0;
+    const auto placed = roster.Add(orders, 400000u, std::span(locked.data(), capacity));
+    Check(placed == (force ? Roster::Placement::Replaced : Roster::Placement::Full), "roster placement");
+    if (force) {
+        Check(field[at] == 400000u && std::ranges::count(battle, 400000u) == 1 &&
+                  std::ranges::find(battle, static_cast<unsigned>(at + 1)) == battle.end(),
+              "roster replacement");
+    }
+}
+
 void CheckRoster(Random& random) {
     constexpr unsigned kVacant = ~0u;
     using Roster = bof3::PartyRoster;
@@ -39,17 +58,7 @@ void CheckRoster(Random& random) {
     Roster::Orders<unsigned> orders{std::span(field.data(), capacity), std::span(battle.data(), capacity), capacity,
                                     kVacant};
     Check(roster.Add(orders, 400000u) == Roster::Placement::Full, "roster full join rejected");
-    std::array<u8, kSlots> locked{};
-    locked.fill(1);
-    const bool force = random.Range(0, 1) == 0;
-    const auto at = static_cast<usize>(random.Range(0, capacity - 1));
-    if (force) locked[at] = 0;
-    const auto placed = roster.Add(orders, 400000u, std::span(locked.data(), capacity));
-    Check(placed == (force ? Roster::Placement::Replaced : Roster::Placement::Full), "roster placement");
-    if (force)
-        Check(field[at] == 400000u && std::ranges::count(battle, 400000u) == 1 &&
-                  std::ranges::find(battle, static_cast<unsigned>(at + 1)) == battle.end(),
-              "roster replacement");
+    CheckRosterReplace(roster, orders, field, battle, random);
     const auto pos = static_cast<usize>(random.Range(0, capacity - 1));
     const auto leaving = field[pos];
     usize selects = 0;
@@ -66,8 +75,49 @@ void CheckRoster(Random& random) {
           "removed roster accepts append");
 }
 
-template <std::unsigned_integral T> void CheckInventory(Random& random) {
+template <std::unsigned_integral T> u64 QuantityOf(std::span<const T> id_span, const std::array<T, kSlots>& qty, T id) {
+    const auto at = std::ranges::find(id_span, id);
+    return at == id_span.end() ? 0 : static_cast<u64>(qty[static_cast<usize>(at - id_span.begin())]);
+}
+
+template <std::unsigned_integral T>
+void StepInventoryAdd(const bof3::InventoryRules& rules, const bof3::InventoryRules::Row<T>& row,
+                      std::array<T, kSlots>& ids, std::array<T, kSlots>& quantities, std::array<u64, 16>& totals,
+                      u64& sum, T id, Random& random) {
     using Result = bof3::InventoryRules::Result;
+    constexpr auto kMax = static_cast<u64>(std::numeric_limits<T>::max());
+    const auto held = totals[id];
+    const auto amount = static_cast<u64>(random.Range(1, 400));
+    const auto limit = random.Range(0, 1) == 0 ? held + amount
+                                               : std::min(kMax, held + amount + static_cast<u64>(random.Range(0, 400)));
+    const auto matched = std::ranges::find(row.ids, id) != row.ids.end();
+    const auto free = std::ranges::find(row.ids, T{0});
+    const auto free_at = static_cast<usize>(free - row.ids.begin());
+    const auto on_new = free == row.ids.end() ? Result::Rejected : Result::Inserted;
+    const auto expected = matched ? Result::Applied : on_new;
+    const bool accepted = expected != Result::Rejected;
+    totals[id] += accepted ? amount : 0;
+    sum += accepted ? amount : 0;
+    Check(rules.Add(row, id, amount, limit) == expected && QuantityOf<T>(row.ids, quantities, id) == totals[id] &&
+              (expected != Result::Inserted || ids[free_at] == id),
+          "inventory add matches ledger");
+}
+
+template <std::unsigned_integral T>
+void StepInventoryRemove(const bof3::InventoryRules& rules, const bof3::InventoryRules::Row<T>& row,
+                         std::array<T, kSlots>& quantities, std::array<u64, 16>& totals, u64& sum, T id,
+                         Random& random) {
+    const auto held = totals[id];
+    const auto amount = random.Range(0, 4) == 0 ? held + 1 : random.Range(1, held ? held : u64{1});
+    const bool expected = held >= amount;
+    totals[id] -= expected ? amount : 0;
+    sum -= expected ? amount : 0;
+    Check(rules.Remove(row, id, amount) == expected && QuantityOf<T>(row.ids, quantities, id) == totals[id] &&
+              (!(expected && amount == held) || std::ranges::find(row.ids, id) == row.ids.end()),
+          "inventory remove matches ledger");
+}
+
+template <std::unsigned_integral T> void CheckInventory(Random& random) {
     const auto capacity = static_cast<usize>(random.Range(0, 2) == 0 ? random.Range(1, 8) : random.Range(256, 300));
     std::array<T, kSlots> ids{};
     std::array<T, kSlots> quantities{};
@@ -75,41 +125,12 @@ template <std::unsigned_integral T> void CheckInventory(Random& random) {
     u64 sum = 0;
     const bof3::InventoryRules rules{};
     const bof3::InventoryRules::Row<T> row{std::span(ids.data(), capacity), std::span(quantities.data(), capacity)};
-    const auto id_span = std::span(ids.data(), capacity);
-    constexpr auto kMax = static_cast<u64>(std::numeric_limits<T>::max());
-    const auto qty_of = [&](T id) -> u64 {
-        const auto at = std::ranges::find(id_span, id);
-        return at == id_span.end() ? 0 : static_cast<u64>(quantities[static_cast<usize>(at - id_span.begin())]);
-    };
     for (int step = 0; step < 6; ++step) {
         const auto id = static_cast<T>(random.Range(1, 15));
-        if (random.Range(0, 1) == 0) {
-            const auto held = totals[id];
-            const auto amount = static_cast<u64>(random.Range(1, 400));
-            const auto limit = random.Range(0, 1) == 0
-                                   ? held + amount
-                                   : std::min(kMax, held + amount + static_cast<u64>(random.Range(0, 400)));
-            const auto matched = std::ranges::find(id_span, id) != id_span.end();
-            const auto free = std::ranges::find(id_span, T{0});
-            const auto free_at = static_cast<usize>(free - id_span.begin());
-            const auto on_new = free == id_span.end() ? Result::Rejected : Result::Inserted;
-            const auto expected = matched ? Result::Applied : on_new;
-            const bool accepted = expected != Result::Rejected;
-            totals[id] += accepted ? amount : 0;
-            sum += accepted ? amount : 0;
-            Check(rules.Add(row, id, amount, limit) == expected && qty_of(id) == totals[id] &&
-                      (expected != Result::Inserted || ids[free_at] == id),
-                  "inventory add matches ledger");
-        } else {
-            const auto held = totals[id];
-            const auto amount = random.Range(0, 4) == 0 ? held + 1 : random.Range(1, held ? held : u64{1});
-            const bool expected = held >= amount;
-            totals[id] -= expected ? amount : 0;
-            sum -= expected ? amount : 0;
-            Check(rules.Remove(row, id, amount) == expected && qty_of(id) == totals[id] &&
-                      (!(expected && amount == held) || std::ranges::find(id_span, id) == id_span.end()),
-                  "inventory remove matches ledger");
-        }
+        if (random.Range(0, 1) == 0)
+            StepInventoryAdd<T>(rules, row, ids, quantities, totals, sum, id, random);
+        else
+            StepInventoryRemove<T>(rules, row, quantities, totals, sum, id, random);
         u64 total = 0;
         for (usize i = 0; i < capacity; ++i) total += quantities[i];
         Check(total == sum, "inventory totals match ledger");

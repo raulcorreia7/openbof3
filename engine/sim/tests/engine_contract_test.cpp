@@ -648,12 +648,12 @@ TEST_CASE("engine_contract: play_services_prefix_compatibility_and_tail_probes")
     CHECK(engine_supports_play(&host_svc));
     CHECK_FALSE(engine_supports_play(nullptr));
 
-    EngineServices legacy = host_svc;
-    legacy.struct_size = static_cast<u32>(offsetof(EngineServices, instance_storage));
-    CHECK(engine_validate_services_abi(&legacy));
-    CHECK_FALSE(engine_supports_play(&legacy));
-    legacy.struct_size -= 1u;
-    CHECK_FALSE(engine_validate_services_abi(&legacy));
+    EngineServices minimal_prefix = host_svc;
+    minimal_prefix.struct_size = static_cast<u32>(offsetof(EngineServices, instance_storage));
+    CHECK(engine_validate_services_abi(&minimal_prefix));
+    CHECK_FALSE(engine_supports_play(&minimal_prefix));
+    minimal_prefix.struct_size -= 1u;
+    CHECK_FALSE(engine_validate_services_abi(&minimal_prefix));
 
     EngineServices short_tail = host_svc;
     short_tail.struct_size = static_cast<u32>(offsetof(EngineServices, draw_2d));
@@ -868,6 +868,129 @@ TEST_CASE("engine_contract: play_input_and_copied_draws_reject_invalid_data") {
     EngineGameInput none{};
     CHECK_FALSE(bare_host.Services().read_input(bare_host.Services().host, &none));
     CHECK_FALSE(bare_host.Services().draw_2d(bare_host.Services().host, &list));
+}
+
+TEST_CASE("engine_contract: render_audio_vfs_ui_subtables_and_probes") {
+    SimWorld world;
+    GameHost host{world};
+    auto& bridge = world.Registry().ctx().emplace<HostBridge>();
+    bridge.vfs_provider.context = nullptr;
+    bridge.vfs_provider.stat_file = [](void*, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
+        const bool found = StrView{path} == "areas/test.bin";
+        if (out_exists) *out_exists = found;
+        if (out_size) *out_size = found ? 4u : 0u;
+        if (out_dir) *out_dir = false;
+        return true;
+    };
+    bridge.vfs_provider.read_file = [](void*, cstr path, u8* out, usize cap, usize* out_size) {
+        if (StrView{path} != "areas/test.bin" || !out_size) return false;
+        *out_size = 4u;
+        if (cap < 4u || !out) return false;
+        out[0] = 1u;
+        out[1] = 2u;
+        out[2] = 3u;
+        out[3] = 4u;
+        return true;
+    };
+
+    const EngineServices& svc = host.Services();
+    CHECK(engine_supports_render(&svc));
+    CHECK(engine_supports_audio(&svc));
+    CHECK(engine_supports_vfs(&svc));
+    CHECK(engine_supports_ui(&svc));
+
+    // Prefix compatibility: a host without the new sub-tables still validates the core ABI.
+    EngineServices legacy = svc;
+    legacy.struct_size = static_cast<u32>(offsetof(EngineServices, render));
+    CHECK(engine_validate_services_abi(&legacy));
+    CHECK_FALSE(engine_supports_render(&legacy));
+    CHECK_FALSE(engine_supports_audio(&legacy));
+    CHECK_FALSE(engine_supports_vfs(&legacy));
+    CHECK_FALSE(engine_supports_ui(&legacy));
+
+    // Missing capability bits fail probes individually.
+    EngineServices no_render = svc;
+    no_render.capability_flags &= ~ENGINE_SERVICE_CAP_RENDER;
+    CHECK_FALSE(engine_supports_render(&no_render));
+    CHECK(engine_supports_audio(&no_render));
+
+    EngineServices null_ui = svc;
+    null_ui.ui = nullptr;
+    CHECK_FALSE(engine_supports_ui(&null_ui));
+
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+
+    // Render camera, texture copy isolation, mesh, sprite.
+    const EngineCamera cam{
+        {1.0f, 2.0f, 3.0f}, {0.5f, 0.0f, 0.7f}, {0.0f, 0.0f, 0.0f, 1.0f}, 14.0f, 1.6f, 0.1f, 300.0f, 2u, true};
+    REQUIRE(svc.render->set_camera(svc.host, &cam));
+    CHECK(bridge.frame.camera.active);
+    CHECK(bridge.frame.camera.cut_epoch == 2u);
+    CHECK(bridge.frame.camera.allow_widescreen);
+
+    u8 px[16] = {255u, 0u, 0u, 255u, 0u, 255u, 0u, 255u, 0u, 0u, 255u, 255u, 255u, 255u, 255u, 255u};
+    const EngineTexture tex{77u, 2u, 2u, px, sizeof(px), true};
+    REQUIRE(svc.render->upload_texture(svc.host, &tex));
+    px[0] = 0u;
+    REQUIRE(bridge.frame.textures.size() == 1u);
+    CHECK(std::to_integer<u8>(bridge.frame.textures[0].rgba8[0]) == 255u);
+
+    EngineCamera bad_cam = cam;
+    bad_cam.far_plane = 0.05f;
+    CHECK_FALSE(svc.render->set_camera(svc.host, &bad_cam));
+
+    const EngineSprite sp{{0.0f, 1.0f, 2.0f},
+                          {1.5f, 2.0f},
+                          {0.5f, 1.0f},
+                          {0.0f, 0.0f},
+                          {1.0f, 1.0f},
+                          {1.0f, 1.0f, 1.0f, 1.0f},
+                          77u,
+                          0u,
+                          2u,
+                          ENGINE_BLEND_ALPHA,
+                          true,
+                          false,
+                          true,
+                          false,
+                          false};
+    REQUIRE(svc.render->draw_sprites(svc.host, &sp, 1u));
+    CHECK(bridge.frame.world_sprites.size() == 1u);
+
+    // Audio command + PCM copy.
+    REQUIRE(svc.audio->play_music(svc.host, 5u, 0.8f, true));
+    const i16 pcm[4] = {100, -100, 200, -200};
+    REQUIRE(svc.audio->submit_pcm(svc.host, pcm, 2u, 48000u));
+    CHECK(bridge.frame.audio_commands.size() == 1u);
+    CHECK(bridge.frame.pcm_buffer.size() == 4u);
+    CHECK(bridge.frame.pcm_sample_rate == 48000u);
+
+    // VFS stat + read.
+    EngineFileInfo info{};
+    REQUIRE(svc.vfs->stat_file(svc.host, "areas/test.bin", &info));
+    CHECK(info.exists);
+    CHECK(info.size == 4u);
+    u8 buf[4]{};
+    usize got = 0u;
+    REQUIRE(svc.vfs->read_file(svc.host, "areas/test.bin", buf, sizeof(buf), &got));
+    CHECK(got == 4u);
+    CHECK(buf[3] == 4u);
+
+    // UI binding + notification + rumble.
+    REQUIRE(svc.ui->show_screen(svc.host, "hud"));
+    EngineUIValue val{};
+    val.kind = ENGINE_UI_INT;
+    val.integer = 42;
+    REQUIRE(svc.ui->set_value(svc.host, "party.hp", &val));
+    REQUIRE(svc.ui->notify(svc.host, 1u, "Saved", "Slot 1", 2.0f));
+    const EngineRumble pulse{0.5f, 0.25f, 120u};
+    REQUIRE(svc.ui->rumble(svc.host, &pulse));
+    CHECK(bridge.frame.ui_commands.show_screens.size() == 1u);
+    CHECK(bridge.frame.ui_commands.bindings.size() == 1u);
+    CHECK(bridge.frame.ui_commands.notifications.size() == 1u);
+    CHECK(bridge.frame.rumble.duration_ms == 120u);
+
+    host.Unload();
 }
 
 } // namespace

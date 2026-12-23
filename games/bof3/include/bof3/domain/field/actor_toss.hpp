@@ -161,21 +161,20 @@ struct TossFallEffects {
 };
 
 template <class Callbacks> inline void ApplyTossStart(TossStartState state, const Callbacks& effects) {
-    namespace k = detail::toss;
-    const u32 direction = state.leader_facing & k::kFacingMask;
+    const u32 direction = state.leader_facing & detail::toss::kFacingMask;
     effects.SetDirection(direction);
-    effects.SelectScene(k::kTossSceneId);
+    effects.SelectScene(detail::toss::kTossSceneId);
     effects.SetScaleFlag(0);
     effects.SetActiveFlags(0);
     effects.SetMirror(0);
-    effects.SelectScript(k::kTossScriptId);
+    effects.SelectScript(detail::toss::kTossScriptId);
     const Position source = effects.SourcePosition();
     effects.SetPositionX(source.x);
     effects.SetPositionY(source.y);
     effects.SetTintFlags(0);
     effects.SetPositionZ(source.z);
     effects.SetTintRgb(0, 0, 0);
-    effects.MoveRoute(k::kTossRouteKind, 0, direction);
+    effects.MoveRoute(detail::toss::kTossRouteKind, 0, direction);
     effects.Launch();
 }
 

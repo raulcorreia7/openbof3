@@ -113,8 +113,11 @@ inline constexpr u32 kArchiveA108Se2 = 597u;
 inline constexpr u16 kPadR1 = 0x0008u;
 inline constexpr u16 kPadRUp = 0x0010u;
 
+inline constexpr u32 kSoundBankShift = 8u;
+inline constexpr usize kScriptVarCount = 4u;
+
 constexpr u32 AreaSe(u32 index) noexcept {
-    return (kSoundBankArea << 8u) + index;
+    return (kSoundBankArea << kSoundBankShift) + index;
 }
 
 struct Cursor {
@@ -128,12 +131,12 @@ struct Cursor {
 };
 
 struct ScriptVars {
-    std::array<u8, 4> bytes{};
+    std::array<u8, kScriptVarCount> bytes{};
 
     void ClearExceptChoice() noexcept {
-        bytes[1] = 0u;
-        bytes[2] = 0u;
-        bytes[3] = 0u;
+        for (usize i = 1u; i < kScriptVarCount; ++i) {
+            bytes[i] = 0u;
+        }
     }
 
     void ClearAll() noexcept { bytes = {}; }

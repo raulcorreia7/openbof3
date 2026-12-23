@@ -180,15 +180,63 @@ TEST_CASE("Field placement applies validated exit destinations with actor operan
     rejects(bad_prefix);
 }
 
+struct ActorShape {
+    u8 size;
+    u8 position;
+    bool scene;
+    bool facing;
+};
+
+void WriteActorShape(Bytes& module, usize type, const ActorShape& shape, usize at) {
+    const auto size = static_cast<usize>(shape.size);
+    const auto position = static_cast<usize>(shape.position);
+    module[at] = static_cast<byte>((type << 4u) | 2u);
+    if (position != 0) {
+        if (shape.scene) PutBe16(module, at + 1, 1);
+        PutBytes(module, at + position, {0x00, 0x01, 0x00, 0x01});
+    }
+    for (usize i = 1; i < size; ++i) {
+        const bool editable = position != 0 && i >= position && i < position + 4;
+        const bool scene = shape.scene && (i == 1 || i == 2);
+        if (!editable && !scene) {
+            module[at + i] = static_cast<byte>(0x40u + static_cast<u32>(type) + static_cast<u32>(i));
+        }
+    }
+}
+
+void CheckActorShape(const FieldPlacement& field, const Bytes& module, usize type, const ActorShape& shape,
+                     usize base) {
+    const auto size = static_cast<usize>(shape.size);
+    const auto position = static_cast<usize>(shape.position);
+    auto candidate = module;
+    if (position != 0) {
+        if (shape.facing) candidate[base] = static_cast<byte>((type << 4u) | 3u);
+        if (shape.scene) PutBe16(candidate, base + 1, 2);
+        PutBytes(candidate, base + position, {0x01, 0x02, 0x00, 0x03});
+    }
+
+    auto applied = module;
+    CHECK(ApplyFieldPlacement(field, std::span<byte>(applied), std::span<const byte>(candidate)));
+    CHECK(applied == candidate);
+
+    auto rejected = module;
+    auto damaged = candidate;
+    damaged[base + size - 1] ^= byte{1};
+    CHECK_FALSE(ApplyFieldPlacement(field, std::span<byte>(rejected), std::span<const byte>(damaged)));
+    CHECK(rejected == module);
+
+    if (position == 0) {
+        auto changed_op = module;
+        changed_op[base] ^= byte{1};
+        auto untouched = module;
+        CHECK_FALSE(ApplyFieldPlacement(field, std::span<byte>(untouched), std::span<const byte>(changed_op)));
+        CHECK(untouched == module);
+    }
+}
+
 TEST_CASE("Field placement covers every retail actor record shape") {
-    struct Shape {
-        u8 size;
-        u8 position;
-        bool scene;
-        bool facing;
-    };
     // Matches s_ScriptOpcodeLengths and the operand offsets in Area_RunSetupRecord.
-    constexpr std::array<Shape, 15> kShapes = {{
+    constexpr std::array<ActorShape, 15> kShapes = {{
         {17, 6, true, true},
         {16, 6, true, true},
         {19, 6, true, true},
@@ -217,56 +265,15 @@ TEST_CASE("Field placement covers every retail actor record shape") {
     std::array<usize, 15> offsets{};
     usize at = kStart;
     for (usize type = 0; type < kShapes.size(); ++type) {
-        const auto& shape = kShapes[type];
-        const auto size = static_cast<usize>(shape.size);
-        const auto position = static_cast<usize>(shape.position);
         offsets[type] = at;
-        module[at] = static_cast<byte>((type << 4u) | 2u);
-        if (position != 0) {
-            if (shape.scene) PutBe16(module, at + 1, 1);
-            PutBytes(module, at + position, {0x00, 0x01, 0x00, 0x01});
-        }
-        for (usize i = 1; i < size; ++i) {
-            const bool editable = position != 0 && i >= position && i < position + 4;
-            const bool scene = shape.scene && (i == 1 || i == 2);
-            if (!editable && !scene) {
-                module[at + i] = static_cast<byte>(0x40u + static_cast<u32>(type) + static_cast<u32>(i));
-            }
-        }
-        at += size;
+        WriteActorShape(module, type, kShapes[type], at);
+        at += static_cast<usize>(kShapes[type].size);
     }
     module[at] = byte{0xFF};
     const FieldPlacement field{kArea, 8, 6, std::span<const byte>(scenes), std::span<const byte>(executable)};
 
     for (usize type = 0; type < kShapes.size(); ++type) {
-        const auto& shape = kShapes[type];
-        const auto base = offsets[type];
-        const auto size = static_cast<usize>(shape.size);
-        const auto position = static_cast<usize>(shape.position);
-        auto candidate = module;
-        if (position != 0) {
-            if (shape.facing) candidate[base] = static_cast<byte>((type << 4u) | 3u);
-            if (shape.scene) PutBe16(candidate, base + 1, 2);
-            PutBytes(candidate, base + position, {0x01, 0x02, 0x00, 0x03});
-        }
-
-        auto applied = module;
-        CHECK(ApplyFieldPlacement(field, std::span<byte>(applied), std::span<const byte>(candidate)));
-        CHECK(applied == candidate);
-
-        auto rejected = module;
-        auto damaged = candidate;
-        damaged[base + size - 1] ^= byte{1};
-        CHECK_FALSE(ApplyFieldPlacement(field, std::span<byte>(rejected), std::span<const byte>(damaged)));
-        CHECK(rejected == module);
-
-        if (position == 0) {
-            auto changed_op = module;
-            changed_op[base] ^= byte{1};
-            auto untouched = module;
-            CHECK_FALSE(ApplyFieldPlacement(field, std::span<byte>(untouched), std::span<const byte>(changed_op)));
-            CHECK(untouched == module);
-        }
+        CheckActorShape(field, module, type, kShapes[type], offsets[type]);
     }
 }
 

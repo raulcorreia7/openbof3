@@ -14,6 +14,7 @@ struct Command {
     u32 frames = 1;
     Str capture;
     Str dev_command;
+    Str editor_command;
 };
 
 Command ParseCommand(const Str& line);

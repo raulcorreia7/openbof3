@@ -17,7 +17,6 @@ ignores:
   - "engine/base/src/dynlib/*.cpp"
   - "sdk/modding/src/host/package_host.cpp"
   - "sdk/modding/include/openbof/modding/package_host.hpp"
-  - "games/bof3/src/sys/campaign_data.cpp"
 rule:
   any:
     - kind: preproc_include

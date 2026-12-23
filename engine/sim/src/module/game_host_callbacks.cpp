@@ -27,51 +27,7 @@ namespace {
 
 } // namespace
 
-bool GameHost::CbRegisterComponent(void* host_ptr, u64 type_id_raw, u64 storage_id_raw, const void* schema_ptr,
-                                   EngineGameSnapshotFn snapshot_fn, EngineGameRestoreFn restore_fn) {
-    if (host_ptr == nullptr || schema_ptr == nullptr || snapshot_fn == nullptr || restore_fn == nullptr) return false;
-    auto& self = *static_cast<GameHost*>(host_ptr);
-    const auto& schema = *static_cast<const SchemaDesc*>(schema_ptr);
-    const StrID type_id{type_id_raw};
-
-    self.m_world.Reflection().RegisterSchema(schema);
-
-    for (RegisteredComponent& existing : self.m_registered_components) {
-        if (existing.type_id == type_id) {
-            existing.storage_id = static_cast<entt::id_type>(storage_id_raw);
-            existing.schema = schema;
-            existing.snapshot_fn = snapshot_fn;
-            existing.restore_fn = restore_fn;
-            return true;
-        }
-    }
-
-    self.m_registered_components.push_back(RegisteredComponent{
-        type_id,
-        static_cast<entt::id_type>(storage_id_raw),
-        schema,
-        snapshot_fn,
-        restore_fn,
-    });
-    return true;
-}
-
-bool GameHost::CbRegisterSystem(void* host_ptr, u8 phase_raw, u64 system_id_raw, EngineGameSystemFn fn, void* user_data,
-                                i32 priority) {
-    if (host_ptr == nullptr || fn == nullptr || phase_raw >= static_cast<u8>(SimPhase::Count)) return false;
-    auto& self = *static_cast<GameHost*>(host_ptr);
-    const StrID sys_id{system_id_raw};
-    const auto phase = static_cast<SimPhase>(phase_raw);
-
-    const bool registered = self.m_world.Scheduler().TryRegisterSystem(
-        phase, sys_id, [fn, user_data](entt::registry& reg, f64 dt) { fn(&reg, dt, user_data); }, priority);
-    if (!registered) return false;
-
-    self.m_registered_systems.push_back(sys_id);
-    return true;
-}
-
-bool GameHost::CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_id, EngineSimSystemFn fn,
+bool GameHost::CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_id, contract::SimSystemFn fn,
                                       void* user_data, i32 priority) {
     if (host_ptr == nullptr || system_id == nullptr || system_id[0] == '\0' || fn == nullptr ||
         phase_raw >= static_cast<u8>(SimPhase::Count)) {
@@ -87,13 +43,6 @@ bool GameHost::CbRegisterModuleSystem(void* host_ptr, u8 phase_raw, cstr system_
 
     self.m_registered_systems.push_back(sys_id);
     return true;
-}
-
-void GameHost::CbTrackConnection(void* host_ptr, void* scoped_conn_ptr) {
-    if (host_ptr == nullptr || scoped_conn_ptr == nullptr) return;
-    auto& self = *static_cast<GameHost*>(host_ptr);
-    auto& conn = *static_cast<entt::scoped_connection*>(scoped_conn_ptr);
-    self.m_game_connections.Add(std::move(conn));
 }
 
 void* GameHost::CbFrameAlloc(void* host_ptr, usize size, usize align) {
@@ -126,7 +75,7 @@ void GameHost::CbTlsfFree(void* host_ptr, void* ptr) {
     self.m_world.Memory().TlsfFree(ptr);
 }
 
-bool GameHost::CbMemoryTelemetry(void* host_ptr, EngineMemoryTelemetry* out_telemetry) {
+bool GameHost::CbMemoryTelemetry(void* host_ptr, contract::MemoryStats* out_telemetry) {
     if (host_ptr == nullptr || out_telemetry == nullptr) return false;
     auto& self = *static_cast<GameHost*>(host_ptr);
     const core::MemoryTelemetry t = self.m_world.Memory().Telemetry();
@@ -169,16 +118,16 @@ bool GameHost::CbTriggerEvent(void* host_ptr, u64 event_type_id, const void* pay
     return true;
 }
 
-EngineEventSubHandle GameHost::CbSubscribeEvent(void* host_ptr, u64 event_type_id, EnginePodEventFn fn,
-                                                void* user_data) {
+contract::EventSubscription GameHost::CbSubscribeEvent(void* host_ptr, u64 event_type_id, contract::PodEventFn fn,
+                                                       void* user_data) {
     if (host_ptr == nullptr || fn == nullptr) return 0u;
     auto& self = *static_cast<GameHost*>(host_ptr);
-    const EngineEventSubHandle handle = self.m_next_pod_sub_handle++;
+    const contract::EventSubscription handle = self.m_next_pod_sub_handle++;
     self.m_pod_event_subs.push_back(PodEventSub{handle, event_type_id, fn, user_data});
     return handle;
 }
 
-void GameHost::CbUnsubscribeEvent(void* host_ptr, EngineEventSubHandle handle) {
+void GameHost::CbUnsubscribeEvent(void* host_ptr, contract::EventSubscription handle) {
     if (host_ptr == nullptr || handle == 0u) return;
     auto& self = *static_cast<GameHost*>(host_ptr);
     std::erase_if(self.m_pod_event_subs, [handle](const PodEventSub& s) { return s.handle == handle; });

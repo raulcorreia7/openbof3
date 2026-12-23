@@ -130,6 +130,36 @@ TEST_CASE("platform: sdl_window_platform_lifecycle_and_synthetic_events") {
     REQUIRE(SDL_PushEvent(&wheel));
     platform.PollEvents();
     CHECK((platform.PressedMask() & InputKeyUp) != 0u);
+    CHECK(platform.CurrentMouseState().wheel_y == 1);
+
+    SDL_Event motion{};
+    motion.type = SDL_EVENT_MOUSE_MOTION;
+    motion.motion.x = 160.0f;
+    motion.motion.y = 180.0f;
+    SDL_Event mid_down{};
+    mid_down.type = SDL_EVENT_MOUSE_BUTTON_DOWN;
+    mid_down.button.button = SDL_BUTTON_MIDDLE;
+    mid_down.button.down = true;
+    mid_down.button.x = 160.0f;
+    mid_down.button.y = 180.0f;
+    SDL_Event f12{};
+    f12.type = SDL_EVENT_KEY_DOWN;
+    f12.key.scancode = SDL_SCANCODE_F12;
+    f12.key.down = true;
+    REQUIRE(SDL_PushEvent(&motion));
+    REQUIRE(SDL_PushEvent(&mid_down));
+    REQUIRE(SDL_PushEvent(&f12));
+    platform.PollEvents();
+    const MouseState ms = platform.CurrentMouseState();
+    CHECK(ms.normalized_pos.x == doctest::Approx(0.25f));
+    CHECK(ms.normalized_pos.y == doctest::Approx(0.5f));
+    CHECK((ms.held_buttons & kMouseButtonMiddle) != 0u);
+    CHECK((ms.pressed_buttons & kMouseButtonMiddle) != 0u);
+    CHECK(platform.ConsumeEditorTogglePressed());
+    CHECK_FALSE(platform.ConsumeEditorTogglePressed());
+    platform.PollEvents();
+    CHECK(platform.CurrentMouseState().pressed_buttons == 0u);
+    CHECK(platform.CurrentMouseState().wheel_y == 0);
 
     SDL_Event lost{};
     lost.type = SDL_EVENT_WINDOW_FOCUS_LOST;

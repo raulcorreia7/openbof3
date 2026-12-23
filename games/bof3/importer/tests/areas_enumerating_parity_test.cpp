@@ -31,17 +31,7 @@ TEST_CASE("Field catalog preserves the previous scene on load failure") {
     CHECK(areas.front().area_id == "previous");
 }
 
-TEST_CASE("All USA field archives decode through the client adapter") {
-    const char* source = std::getenv("BOF3_DISC");
-    if (!source || *source == '\0') {
-        std::cout << "[games_bof3_areas_enumerating_parity] BOF3_DISC unset; skipping disc area enumeration.\n";
-        return;
-    }
-
-    std::vector<FieldMap> areas;
-    Str error;
-    REQUIRE_MESSAGE(engine_load_areas(source, &areas, &error), error.c_str());
-    REQUIRE(areas.size() == 200u);
+struct AreaTotals {
     usize tiles = 0;
     usize cells = 0;
     usize traversable = 0;
@@ -54,137 +44,125 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     usize animated_maps = 0;
     usize timelines = 0;
     usize keyframes = 0;
-    for (const auto& area : areas) {
-        CAPTURE(area.area_id);
-        const usize count = usize{area.width} * area.height;
-        REQUIRE(count > 0u);
-        CHECK(area.tiles.size() == count);
-        REQUIRE(area.grid.size() == count);
-        CHECK(area.cell_flags.size() == count);
-        CHECK(area.corner_heights.size() == count);
-        CHECK((area.lifted_corner_heights.empty() || area.lifted_corner_heights.size() == count));
-        CHECK(area.colors.size() == count);
-        CHECK(area.atlas.size() == usize{area.atlas_width} * area.atlas_height * 4);
-        CHECK(usize{std::ranges::max(area.grid)} < area.atlas.size() / (16 * 16 * 4));
-        if (!area.animations.empty()) ++animated_maps;
-        timelines += area.animations.size();
-        for (const auto& track : area.animations) {
-            keyframes += track.frames.size();
-            REQUIRE_FALSE(track.frames.empty());
-            CHECK(track.slot < area.atlas.size() / (16 * 16 * 4));
-            CHECK(track.frames.back().first + 1 == track.period);
-            CHECK(std::ranges::is_sorted(track.frames));
-            CHECK(std::ranges::all_of(track.frames,
-                                      [&](auto frame) { return frame.second < area.atlas.size() / (16 * 16 * 4); }));
-        }
-        faces += area.geometry.size();
-        CHECK(std::ranges::all_of(area.geometry, [&](const bof3::MapQuad& face) {
-            return face.texture < area.atlas.size() / (16 * 16 * 4);
-        }));
-        tiles += count;
-        cells += area.decoded_cell_count;
-        units += area.units.size();
-        formations += area.formations.size();
-        for (const auto& formation : area.formations) {
-            REQUIRE_FALSE(formation.empty());
-            CHECK(std::ranges::max(formation) < area.units.size());
-        }
-        scripted += area.scripted_formations.size();
-        for (const auto& formation : area.scripted_formations) {
-            REQUIRE_FALSE(formation.empty());
-            REQUIRE(std::ranges::max(formation) < area.units.size());
-            CHECK(std::ranges::any_of(formation, [&](u32 i) { return area.units[i].special_id != 0; }));
-        }
-        const auto open = std::ranges::count(area.tiles, 0);
-        if (open > 0) ++traversable;
-        ordinary += static_cast<usize>(std::ranges::count_if(area.cell_flags, bof3::IsCellOrdinary));
-        ground += static_cast<usize>(open);
-    }
-
-    std::cout << "[games_bof3_areas_enumerating_parity] maps=" << areas.size() << " cells=" << cells
-              << " tiles=" << tiles << " traversable=" << traversable << " units=" << units << '\n';
-    CHECK(tiles == 1263531u);
-    CHECK(faces == 99535u);
-    CHECK(animated_maps == 117u);
-    // Multi-strip 0x80 CLUT rules touching the same tile are combined into one LCM timeline per slot.
-    CHECK(timelines == 12754u);
-    CHECK(keyframes == 85921u);
     usize patched_maps = 0;
     usize rated_zones = 0;
-    for (const auto& area : areas) {
-        CHECK(area.formation_weights.size() == area.formations.size());
-        if (!area.cell_patches.empty()) ++patched_maps;
-        for (const auto& z : area.music_zones) {
-            if (z.encounter_rate > 0u) ++rated_zones;
-        }
+};
+
+void CheckAreaSummary(const FieldMap& area, AreaTotals& totals) {
+    CAPTURE(area.area_id);
+    const usize count = usize{area.width} * area.height;
+    REQUIRE(count > 0u);
+    CHECK(area.tiles.size() == count);
+    REQUIRE(area.grid.size() == count);
+    CHECK(area.cell_flags.size() == count);
+    CHECK(area.corner_heights.size() == count);
+    CHECK((area.lifted_corner_heights.empty() || area.lifted_corner_heights.size() == count));
+    CHECK(area.colors.size() == count);
+    CHECK(area.atlas.size() == usize{area.atlas_width} * area.atlas_height * 4);
+    const usize tile_slots = area.atlas.size() / (16 * 16 * 4);
+    CHECK(usize{std::ranges::max(area.grid)} < tile_slots);
+    if (!area.animations.empty()) ++totals.animated_maps;
+    totals.timelines += area.animations.size();
+    for (const auto& track : area.animations) {
+        totals.keyframes += track.frames.size();
+        REQUIRE_FALSE(track.frames.empty());
+        CHECK(track.slot < tile_slots);
+        CHECK(track.frames.back().first + 1 == track.period);
+        CHECK(std::ranges::is_sorted(track.frames));
+        CHECK(std::ranges::all_of(track.frames, [&](auto frame) { return frame.second < tile_slots; }));
     }
-    CHECK(patched_maps > 0u);
-    CHECK(rated_zones > 0u);
+    totals.faces += area.geometry.size();
+    CHECK(std::ranges::all_of(area.geometry, [&](const bof3::MapQuad& face) { return face.texture < tile_slots; }));
+    totals.tiles += count;
+    totals.cells += area.decoded_cell_count;
+    totals.units += area.units.size();
+    totals.formations += area.formations.size();
+    for (const auto& formation : area.formations) {
+        REQUIRE_FALSE(formation.empty());
+        CHECK(std::ranges::max(formation) < area.units.size());
+    }
+    totals.scripted += area.scripted_formations.size();
+    for (const auto& formation : area.scripted_formations) {
+        REQUIRE_FALSE(formation.empty());
+        REQUIRE(std::ranges::max(formation) < area.units.size());
+        CHECK(std::ranges::any_of(formation, [&](u32 i) { return area.units[i].special_id != 0; }));
+    }
+    const auto open = std::ranges::count(area.tiles, 0);
+    if (open > 0) ++totals.traversable;
+    totals.ordinary += static_cast<usize>(std::ranges::count_if(area.cell_flags, bof3::IsCellOrdinary));
+    totals.ground += static_cast<usize>(open);
+    CHECK(area.formation_weights.size() == area.formations.size());
+    if (!area.cell_patches.empty()) ++totals.patched_maps;
+    for (const auto& z : area.music_zones) {
+        if (z.encounter_rate > 0u) ++totals.rated_zones;
+    }
+}
+
+void CheckArea075WaterEdges(const FieldMap& area075) {
     // Priority 08: AREA075 animates CLUT palettes (0x80) and its ABR=2 0x8000 semi-transparent
     // subtractive water-edge cell quads must NEVER bake opaque black (0,0,0,255).
-    const auto& area075 = areas.at(75);
     CHECK(area075.animations.size() >= 100u);
-    {
-        const u32 cols = area075.atlas_width / 16u;
-        usize checked_boundary_quads = 0;
-        for (const auto& face : area075.geometry) {
-            if (face.vertices[0].z < 47.0f || face.vertices[0].z > 55.0f || face.vertices[0].x > 22.0f) continue;
-            const u32 sx = (face.texture % cols) * 16u;
-            const u32 sy = (face.texture / cols) * 16u;
-            bool any_opaque_black = false;
-            for (u32 py = 0; py < 16u; ++py) {
-                for (u32 px = 0; px < 16u; ++px) {
-                    const usize off = ((sy + py) * area075.atlas_width + (sx + px)) * 4u;
-                    const u8 r = std::to_integer<u8>(area075.atlas[off + 0]);
-                    const u8 g = std::to_integer<u8>(area075.atlas[off + 1]);
-                    const u8 b = std::to_integer<u8>(area075.atlas[off + 2]);
-                    const u8 a = std::to_integer<u8>(area075.atlas[off + 3]);
-                    if (a == 255u && r == 0u && g == 0u && b == 0u) any_opaque_black = true;
-                }
+    const u32 cols = area075.atlas_width / 16u;
+    usize checked_boundary_quads = 0;
+    for (const auto& face : area075.geometry) {
+        if (face.vertices[0].z < 47.0f || face.vertices[0].z > 55.0f || face.vertices[0].x > 22.0f) continue;
+        const u32 sx = (face.texture % cols) * 16u;
+        const u32 sy = (face.texture / cols) * 16u;
+        bool any_opaque_black = false;
+        for (u32 py = 0; py < 16u; ++py) {
+            for (u32 px = 0; px < 16u; ++px) {
+                const usize off = ((sy + py) * area075.atlas_width + (sx + px)) * 4u;
+                const u8 r = std::to_integer<u8>(area075.atlas[off + 0]);
+                const u8 g = std::to_integer<u8>(area075.atlas[off + 1]);
+                const u8 b = std::to_integer<u8>(area075.atlas[off + 2]);
+                const u8 a = std::to_integer<u8>(area075.atlas[off + 3]);
+                if (a == 255u && r == 0u && g == 0u && b == 0u) any_opaque_black = true;
             }
-            CHECK_FALSE(any_opaque_black);
-            ++checked_boundary_quads;
         }
-        CHECK(checked_boundary_quads >= 30u);
+        CHECK_FALSE(any_opaque_black);
+        ++checked_boundary_quads;
     }
+    CHECK(checked_boundary_quads >= 30u);
+}
+
+void CheckArea024And067Models(const FieldMap& area024, const FieldMap& area067) {
     // Universal 3D AreaDefRow models: area024 (overlay-resident Chrysm meshes) and area067 (0x80117000 panel block),
     // plus multi-strip 0x80 CLUT animation frame-0 non-black verification on area024 wall lanterns & pit.
-    {
-        const auto& area024 = areas.at(24);
-        CHECK(area024.models.size() >= 3u);
-        CHECK(area024.models.front().quads.size() == 27u);
-        CHECK_FALSE(area024.model_textures.empty());
-        CHECK(area024.tile_blend.size() > 1000u);
-        CHECK(area024.tile_blend.size() <= area024.atlas.size() / (16u * 16u * 4u));
-        CHECK_FALSE(area024.animations.empty());
-        const u32 cols24 = area024.atlas_width / 16u;
-        usize non_black_anim_slots = 0u;
-        for (const auto& track : area024.animations) {
-            const u32 slot = track.frames.front().second;
-            const u32 sx = (slot % cols24) * 16u;
-            const u32 sy = (slot / cols24) * 16u;
-            bool has_lit_pixel = false;
-            for (u32 py = 0u; py < 16u && !has_lit_pixel; ++py) {
-                for (u32 px = 0u; px < 16u; ++px) {
-                    const usize off = ((sy + py) * area024.atlas_width + (sx + px)) * 4u;
-                    const u8 r = std::to_integer<u8>(area024.atlas[off + 0u]);
-                    const u8 g = std::to_integer<u8>(area024.atlas[off + 1u]);
-                    const u8 b = std::to_integer<u8>(area024.atlas[off + 2u]);
-                    const u8 a = std::to_integer<u8>(area024.atlas[off + 3u]);
-                    if (a > 0u && (r > 0u || g > 0u || b > 0u)) {
-                        has_lit_pixel = true;
-                        break;
-                    }
+    CHECK(area024.models.size() >= 3u);
+    CHECK(area024.models.front().quads.size() == 27u);
+    CHECK_FALSE(area024.model_textures.empty());
+    CHECK(area024.tile_blend.size() > 1000u);
+    CHECK(area024.tile_blend.size() <= area024.atlas.size() / (16u * 16u * 4u));
+    CHECK_FALSE(area024.animations.empty());
+    const u32 cols24 = area024.atlas_width / 16u;
+    usize non_black_anim_slots = 0u;
+    for (const auto& track : area024.animations) {
+        const u32 slot = track.frames.front().second;
+        const u32 sx = (slot % cols24) * 16u;
+        const u32 sy = (slot / cols24) * 16u;
+        bool has_lit_pixel = false;
+        for (u32 py = 0u; py < 16u && !has_lit_pixel; ++py) {
+            for (u32 px = 0u; px < 16u; ++px) {
+                const usize off = ((sy + py) * area024.atlas_width + (sx + px)) * 4u;
+                const u8 r = std::to_integer<u8>(area024.atlas[off + 0u]);
+                const u8 g = std::to_integer<u8>(area024.atlas[off + 1u]);
+                const u8 b = std::to_integer<u8>(area024.atlas[off + 2u]);
+                const u8 a = std::to_integer<u8>(area024.atlas[off + 3u]);
+                if (a > 0u && (r > 0u || g > 0u || b > 0u)) {
+                    has_lit_pixel = true;
+                    break;
                 }
             }
-            if (has_lit_pixel) ++non_black_anim_slots;
         }
-        CHECK(non_black_anim_slots == area024.animations.size());
-        const auto& area067 = areas.at(67);
-        CHECK(area067.models.size() >= 4u);
-        CHECK_FALSE(area067.models.front().quads.empty());
-        CHECK_FALSE(area067.model_textures.empty());
+        if (has_lit_pixel) ++non_black_anim_slots;
     }
+    CHECK(non_black_anim_slots == area024.animations.size());
+    CHECK(area067.models.size() >= 4u);
+    CHECK_FALSE(area067.models.front().quads.empty());
+    CHECK_FALSE(area067.model_textures.empty());
+}
+
+void CheckAreaGeometryAndAnimations(const std::vector<FieldMap>& areas) {
     const auto& mine_faces = areas.at(2).geometry;
     // Tile (52,13), grid 3, steps down on both the south and east.
     CHECK(std::ranges::any_of(mine_faces, [](const bof3::MapQuad& face) {
@@ -214,18 +192,11 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(ledge_step.TooHigh());
     CHECK(bof3::SampleTerrainHeight(manor.width, manor.height, manor.corner_heights, {29.0f, 16.0f}) >
           bof3::SampleTerrainHeight(manor.width, manor.height, manor.corner_heights, {29.0f, 17.0f}));
-    CHECK(cells == 26219u);
-    CHECK(formations == 544u);
-    CHECK(scripted == 55u);
-    CHECK(ordinary == 275084u);
-    CHECK(ground == 282435u);
     const auto& hazards = areas.at(103);
     REQUIRE(hazards.tiles.size() == hazards.cell_flags.size());
     CHECK(std::ranges::count_if(hazards.cell_flags,
                                 [](bof3::CellFlags f) { return bof3::HasFlag(f, bof3::CellFlags::Hazard); }) == 847);
     CHECK(std::ranges::count(hazards.tiles, 0) == 2133);
-    CHECK(traversable == 191u);
-    CHECK(units == 448u);
 
     const auto& first = areas.front();
     CHECK(first.area_id == "area000");
@@ -259,8 +230,12 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(animated.atlas.at(frame_pixel + 1) == byte{49});
     CHECK(animated.atlas.at(frame_pixel + 2) == byte{82});
     CHECK(std::ranges::any_of(areas.at(38).animations, [](const bof3::TileAnimation& track) {
-        return track.slot == 67 && track.gate_kind == bof3::TileAnimGate::Always && track.period == 8;
+        return track.slot == 67 && track.gate_kind == bof3::TileAnimGate::LookOrShop && track.gate_flag == 0xfc01u &&
+               track.period == 8;
     }));
+}
+
+void CheckAreaUnitsAndPlacements(const std::vector<FieldMap>& areas) {
     const auto& enemies = areas.at(3).units;
     REQUIRE(enemies.size() == 6u);
     CHECK(enemies.at(3).name == "Eye Goo");
@@ -308,6 +283,7 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     route.conditions.push_back(bof3::FieldStory::LocalFlag(2, 32));
     CHECK(doorway() == 12u);
 
+    const auto& first = areas.front();
     const auto walker = std::ranges::find(first.placements, 1899u, &Placement::id);
     REQUIRE(walker != first.placements.end());
     REQUIRE(walker->waypoints.size() == 5u);
@@ -343,7 +319,10 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     const auto& lift = placement(2, PlacementKind::Actor);
     CHECK(lift.position == Vec2(51.5f, 65.5f));
     CHECK(lift.talk_ref == 32u);
+}
 
+void CheckMonsterSprites(const char* source, const std::vector<FieldMap>& areas) {
+    Str error;
     std::vector<sim::RenderImage> monsters;
     REQUIRE_MESSAGE(engine_load_enemies(source, &monsters, &error), error.c_str());
     // 105 direct references and 70 scripted opponents, including both Torch slots from AREA120.
@@ -374,7 +353,10 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(monsters.at(23).rgba != monsters.at(24).rgba);
     CHECK(monsters.at(425).width == 228);
     CHECK(monsters.at(425).height == 186);
+}
 
+void CheckPartySprites(const char* source) {
+    Str error;
     std::vector<sim::RenderImage> sprites;
     REQUIRE_MESSAGE(engine_load_sprites(source, &sprites, &error), error.c_str());
     REQUIRE(sprites.size() == 64);
@@ -402,14 +384,16 @@ TEST_CASE("All USA field archives decode through the client adapter") {
     CHECK(sprites.at(7).rgba != sprites.at(8).rgba);
     CHECK(sprites.front().width == 24);
     CHECK(sprites.front().height == 40);
+}
 
+void CheckMessagesAndBattleAnimations(const char* source, std::vector<FieldMap> areas) {
     DiscCueReader disc;
     REQUIRE(disc.Open(source).has_value());
     bof3::GameContent content;
     content.areas = std::move(areas);
     LoadSystemMessages(disc, content);
     REQUIRE(content.system_messages.size() == 309);
-    CHECK(content.system_messages[0x02].empty());
+    CHECK(content.system_messages[0x02] == "You found:\n{item}");
     CHECK(content.system_messages[0xd5].empty());
     CHECK(content.system_messages[0xf8] == "I feel something...\nSomething incredibly\npowerful...The Brood?");
     CHECK(content.system_messages[0xf9] == "{hero_name} hears the voice\nof The Brood sealed\nin the chrysm");
@@ -458,6 +442,72 @@ TEST_CASE("All USA field archives decode through the client adapter") {
             CAPTURE(unit.name);
             CHECK(has_idle(clips.at(unit.sprite_id)));
         }
+}
+
+TEST_CASE("All USA field archives decode through the client adapter") {
+    const char* source = std::getenv("BOF3_DISC");
+    if (!source || *source == '\0') {
+        std::cout << "[games_bof3_areas_enumerating_parity] BOF3_DISC unset; skipping disc area enumeration.\n";
+        return;
+    }
+
+    std::vector<FieldMap> areas;
+    Str error;
+    REQUIRE_MESSAGE(engine_load_areas(source, &areas, &error), error.c_str());
+    REQUIRE(areas.size() == 200u);
+
+    AreaTotals totals;
+    for (const auto& area : areas) CheckAreaSummary(area, totals);
+
+    std::cout << "[games_bof3_areas_enumerating_parity] maps=" << areas.size() << " cells=" << totals.cells
+              << " tiles=" << totals.tiles << " traversable=" << totals.traversable << " units=" << totals.units
+              << '\n';
+    CHECK(totals.tiles == 1263531u);
+    CHECK(totals.faces == 99535u);
+    CHECK(totals.animated_maps == 117u);
+    // Multi-strip 0x80 CLUT rules touching the same tile are combined into one LCM timeline per slot.
+    CHECK(totals.timelines == 12754u);
+    CHECK(totals.keyframes == 85921u);
+    CHECK(totals.patched_maps > 0u);
+    CHECK(totals.rated_zones > 0u);
+    CHECK(totals.cells == 26219u);
+    CHECK(totals.formations == 544u);
+    CHECK(totals.scripted == 55u);
+    CHECK(totals.ordinary == 275084u);
+    CHECK(totals.ground == 282435u);
+    CHECK(totals.traversable == 191u);
+    CHECK(totals.units == 448u);
+
+    CheckArea075WaterEdges(areas.at(75));
+    CheckArea024And067Models(areas.at(24), areas.at(67));
+    CheckAreaGeometryAndAnimations(areas);
+    CheckAreaUnitsAndPlacements(areas);
+    CheckMonsterSprites(source, areas);
+    CheckPartySprites(source);
+    CheckMessagesAndBattleAnimations(source, std::move(areas));
+}
+
+TEST_CASE("engine_load_content boots lazily and decodes area024 on demand") {
+    const char* source = std::getenv("BOF3_DISC");
+    if (!source || *source == '\0') return;
+    sim::ContentPackage pkg{};
+    Str error;
+    const bool loaded = engine_load_content(source, &pkg, &error);
+    REQUIRE_MESSAGE(loaded, error);
+    REQUIRE(pkg.schema == bof3::GameContent::kSchema);
+    REQUIRE(pkg.data != nullptr);
+    const auto& content = *static_cast<const bof3::GameContent*>(pkg.data.get());
+    CHECK(content.areas.empty());
+    CHECK(content.area_manifest.size() == 200u);
+    CHECK(content.catalog.find("character", "ryu") != nullptr);
+    CHECK(content.catalog.find("growth", "ryu_1") != nullptr);
+    CHECK(content.catalog.find("fairy", "0") != nullptr);
+    bof3::FieldMap dauna;
+    REQUIRE_MESSAGE(content.LoadArea(24u, dauna, &error), error.c_str());
+    CHECK(dauna.area_id == "area024");
+    CHECK(dauna.width > 0u);
+    CHECK(dauna.height > 0u);
+    CHECK_FALSE(dauna.geometry.empty());
 }
 
 } // namespace

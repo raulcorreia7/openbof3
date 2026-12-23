@@ -7,6 +7,7 @@
 namespace {
 
 using namespace bof3::systems;
+using namespace core::literals;
 
 constexpr i64 kBaseLevel = 10;
 constexpr i64 kDoubleLevel = 20;
@@ -382,10 +383,10 @@ TEST_CASE("post_battle_recovery covers Cleanse, Revive, Full across active and b
     const auto make_member = [&](bool active, i64 hp, u32 status, i32 fatigue) {
         const entt::entity e = reg.create();
         reg.emplace<BaseAttributes>(e, BaseAttributes{.max_hp = 1000, .max_ap = 200});
-        reg.emplace<Vitals>(e, Vitals{hp, 10, 0.0, kDefaultAtbThreshold});
+        reg.emplace<Vitals>(e, Vitals{hp, 10});
         reg.emplace<PartyCondition>(e, PartyCondition{status, fatigue, 10, 100, true});
-        (void)AttachModifier(
-            reg, e, StatModifier{core::StrID{"debuff.fatigue"}, entt::null, StatKind::MaxHp, ModifierOp::Flat, -300.0});
+        (void)AttachModifier(reg, e,
+                             StatModifier{"debuff.fatigue"_id, entt::null, StatKind::MaxHp, ModifierOp::Flat, -300.0});
         REQUIRE(AddPartyMember(roster, e, active));
         return e;
     };
@@ -488,7 +489,7 @@ TEST_CASE("enemy_scaling covers items, regen, hazards, economy, agile crits, and
     const entt::entity foe = reg.create();
     reg.emplace<BaseAttributes>(foe,
                                 BaseAttributes{.level = kBaseLevel, .max_hp = kLargeBaseHp, .power = kLargeBasePower});
-    reg.emplace<Vitals>(foe, Vitals{kLargeBaseHp / 2, 20, 0.0, kDefaultAtbThreshold});
+    reg.emplace<Vitals>(foe, Vitals{kLargeBaseHp / 2, 20});
     ApplyUnboundedEnemyScaling(reg, foe, kHighTargetLevel, cfg);
     CHECK(ResolveDirtyStats(reg) == 1u);
     CHECK(reg.get<ResolvedAttributes>(foe).power > 999);

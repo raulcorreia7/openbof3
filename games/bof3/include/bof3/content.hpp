@@ -93,6 +93,7 @@ struct Placement {
     Vec2 destination{};
     Vec2 half_extent{};
     static constexpr u16 kNoTalkRef = 0xffffu;
+    std::vector<u8> script_program{};
     Opt<u32> model_index{};
     u16 talk_ref = kNoTalkRef;
     PlacementKind kind{};
@@ -132,6 +133,8 @@ struct FieldMap {
     u32 height = 0u;
     u32 decoded_cell_count = 0u;
     std::vector<u8> tiles;
+    std::vector<u8> cell_codes{};
+    std::vector<std::vector<u8>> setup_lists{};
     std::vector<std::array<f32, kQuadCornerCount>> corner_heights;
     std::vector<std::array<f32, kQuadCornerCount>> lifted_corner_heights;
     std::vector<CellFlags> cell_flags;
@@ -175,9 +178,17 @@ inline bool Placement::Active(const FieldStory& story, const FieldMap& data) con
     return false;
 }
 
+struct AreaEntry {
+    Str area_id;
+    Str emi_path;
+    u32 index = 0u;
+};
+
+using AreaDecodeFn = bool (*)(void* ctx, u32 index, FieldMap* out, Str* error);
+
 // Shared by the game module and its optional retail adapter. The engine only owns its lifetime.
 struct GameContent {
-    static constexpr u64 kSchema = 0x424f463300000007ULL;
+    static constexpr u64 kSchema = 0x424f463300000009ULL;
     std::vector<Str> system_messages;
     sim::PrototypeDb catalog;
     WorldMapContent world_map;
@@ -186,10 +197,44 @@ struct GameContent {
     std::vector<Ability> abilities;
     std::vector<Shop> stores;
     std::vector<Item> items;
+    std::vector<Enemy> enemy_catalog{};
     std::vector<FieldMap> areas;
+    std::vector<AreaEntry> area_manifest;
+    std::shared_ptr<const void> area_source;
+    AreaDecodeFn load_area_fn = nullptr;
+    void* area_source_ctx = nullptr;
     std::vector<Str> scores;
+    std::vector<u32> score_media_ids{};
     // Empty entries keep the current field score through the encounter.
     std::vector<Str> battle_packages;
+    std::vector<u32> battle_media_ids{};
+    std::vector<u32> xa_media_ids{};
+
+    [[nodiscard]] bool LoadArea(u32 index, FieldMap& out, Str* error = nullptr) const {
+        if (index < areas.size() && !areas[index].area_id.empty()) {
+            out = areas[index];
+            return true;
+        }
+        if (load_area_fn != nullptr && area_source_ctx != nullptr) {
+            return load_area_fn(area_source_ctx, index, &out, error);
+        }
+        if (error != nullptr) *error = "area loader unavailable";
+        return false;
+    }
+
+    [[nodiscard]] Opt<u32> FindAreaIndex(StrView area_id) const noexcept {
+        for (const auto& entry : area_manifest) {
+            if (entry.area_id == area_id) return entry.index;
+        }
+        for (usize i = 0; i < areas.size(); ++i) {
+            if (areas[i].area_id == area_id) return static_cast<u32>(i);
+        }
+        return {};
+    }
+
+    [[nodiscard]] usize AreaCount() const noexcept {
+        return area_manifest.empty() ? areas.size() : area_manifest.size();
+    }
 };
 
 inline const GameContent& GetGameContent(const sim::HostBridge& host) {

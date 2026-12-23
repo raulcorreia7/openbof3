@@ -229,18 +229,18 @@ TEST_CASE("arena: test_pool_arena_and_engine_heap") {
     pool.clear();
     REQUIRE_MESSAGE((pool.AliveCount() == 0 && !pool.Alive(h2) && !pool.Alive(h3)), "PoolArena clear failed");
 
-    // Tier-5 engine_alloc / engine_free
-    void* odd = EngineAlloc(3, 4096);
+    // Tier-5 HeapAlloc / HeapFree
+    void* odd = HeapAlloc(3, 4096);
     REQUIRE(odd != nullptr);
     CHECK(reinterpret_cast<uptr>(odd) % 4096 == 0);
-    EngineFree(odd);
-    void* mem = EngineAlloc(256, 64);
-    REQUIRE_MESSAGE(mem != nullptr, "engine_alloc failed");
-    REQUIRE_MESSAGE((reinterpret_cast<uptr>(mem) % 64u) == 0u, "engine_alloc alignment wrong");
+    HeapFree(odd);
+    void* mem = HeapAlloc(256, 64);
+    REQUIRE_MESSAGE(mem != nullptr, "HeapAlloc failed");
+    REQUIRE_MESSAGE((reinterpret_cast<uptr>(mem) % 64u) == 0u, "HeapAlloc alignment wrong");
     std::memset(mem, 0xAB, 256);
-    EngineFree(mem);
-    EngineFree(nullptr);
-    REQUIRE_MESSAGE(EngineAlloc(64, 3) == nullptr, "engine_alloc non-pow2 align should fail");
+    HeapFree(mem);
+    HeapFree(nullptr);
+    REQUIRE_MESSAGE(HeapAlloc(64, 3) == nullptr, "HeapAlloc non-pow2 align should fail");
 }
 
 TEST_CASE("arena: pmr_overflow_forwards_original_size_and_alignment") {

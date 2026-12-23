@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/base/dynlib.hpp>
+#include <engine/base/io/async_vfs.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/sim/host_bridge.hpp>
 
@@ -16,7 +17,8 @@ public:
     Media& operator=(const Media&) = delete;
 
     [[nodiscard]] bool Open(const core::DynLib& adapter, cstr source, cstr movie_path = nullptr,
-                            std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0);
+                            std::vector<Str>* catalog = nullptr, bool mute_audio = false, u32 stream_rate = 0,
+                            const io::AsyncVFS* vfs = nullptr);
     // A host-owned opening precedes the first game tick. Catalog previews run in the game.
     [[nodiscard]] bool PresentOpening(sim::RenderFrameOutput& frame, f64 dt, u32 width, u32 height);
     enum class Playback { Live, Offscreen };

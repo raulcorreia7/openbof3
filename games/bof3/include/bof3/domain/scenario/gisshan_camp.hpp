@@ -6,6 +6,43 @@ namespace bof3::domain::scenario::gisshan_camp {
 
 inline constexpr usize kVolcanoSpawnCount = 12u;
 
+inline constexpr u8 kSubGisshanFade = 3u;
+inline constexpr u8 kSubGisshanPillar = 4u;
+inline constexpr u8 kSubGisshanCam = 5u;
+inline constexpr u8 kSubGisshanCue12 = 6u;
+inline constexpr u8 kSubGisshanCue13 = 7u;
+inline constexpr u8 kSubGisshanRocks = 8u;
+inline constexpr u8 kSubGisshanBgm = 9u;
+inline constexpr u8 kSubGisshanStart = 10u;
+inline constexpr u8 kSubGisshanBattle = 11u;
+inline constexpr u8 kSubGisshanFinish = 12u;
+
+inline constexpr u8 kVarGisshanCue9 = 9u;
+inline constexpr u8 kVarGisshanCue10 = 0x0Au;
+inline constexpr u8 kVarGisshanCue12 = 0x0Cu;
+inline constexpr u8 kVarGisshanCue13 = 0x0Du;
+inline constexpr u8 kVarGisshanCue14 = 0x0Eu;
+inline constexpr u8 kVarGisshanCue15 = 0x0Fu;
+inline constexpr u8 kVarGisshanCue18 = 0x12u;
+
+inline constexpr i32 kGisshanTileX = 74;
+inline constexpr i32 kGisshanTileY = 34;
+inline constexpr i32 kEncounterGisshan = 0x1E;
+inline constexpr u16 kVolcanoPillarWaitTicks = 140u;
+inline constexpr i32 kCamAnglePillar = -0x33E;
+inline constexpr u8 kCamLayerPillar = 0xA0u;
+inline constexpr i32 kCamAngleRocks = -0x2AA;
+inline constexpr u8 kCamLayerRocks = 0x90u;
+inline constexpr u32 kSeVolcanoBurst = 5u;
+inline constexpr i32 kBgmGisshan = 0x5E;
+inline constexpr u32 kFlagGisshanCleared = 3u;
+inline constexpr u32 kFlagUrkanCampDone = 7u;
+inline constexpr u8 kPrevUrkanCamp = 0x4Du;
+inline constexpr i32 kCampEntryX = 0x120000;
+inline constexpr i32 kCampEntryY = 0x180000;
+inline constexpr i32 kUrkanMapX = 0x350000;
+inline constexpr i32 kUrkanMapY = 0x230000;
+
 struct GisshanOps {
     void (*spawn_lead_indicator)(void* user, u8 slot){};
     void (*set_member0_param)(void* user, u8 slot){};
@@ -18,46 +55,46 @@ struct GisshanOps {
 
 inline void StepGisshanBattleLate(Host& h, const GisshanOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 6u:
-        if (h.vars->bytes[0] == 0x0Cu) {
-            h.cursor->sub_step = 7u;
+    case kSubGisshanCue12:
+        if (h.vars->bytes[0] == kVarGisshanCue12) {
+            h.cursor->sub_step = kSubGisshanCue13;
         }
         break;
-    case 7u:
-        if (h.vars->bytes[0] == 0x0Du) {
+    case kSubGisshanCue13:
+        if (h.vars->bytes[0] == kVarGisshanCue13) {
             h.cursor->timer = 0u;
-            h.cursor->sub_step = 8u;
+            h.cursor->sub_step = kSubGisshanRocks;
         }
         break;
-    case 8u:
-        if (h.vars->bytes[0] == 0x0Eu) {
+    case kSubGisshanRocks:
+        if (h.vars->bytes[0] == kVarGisshanCue14) {
             const u8 slot = h.find_free_spawned(h.user);
             if (slot != kSlotNone) {
-                ops.spawn_camera_current_z(h.user, slot, -0x2AA, 0x90u);
-                h.cursor->sub_step = 9u;
+                ops.spawn_camera_current_z(h.user, slot, kCamAngleRocks, kCamLayerRocks);
+                h.cursor->sub_step = kSubGisshanBgm;
             }
         }
         ops.spawn_volcano_rocks(h.user, h.cursor->timer);
         h.cursor->timer = static_cast<u16>(h.cursor->timer + 1u);
         break;
-    case 9u:
-        if (h.vars->bytes[0] == 0x0Fu) {
-            h.bgm_play(h.user, 0x5E, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
+    case kSubGisshanBgm:
+        if (h.vars->bytes[0] == kVarGisshanCue15) {
+            h.bgm_play(h.user, kBgmGisshan, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
             h.cursor->timer = 0u;
-            h.cursor->sub_step = 10u;
+            h.cursor->sub_step = kSubGisshanStart;
             break;
         }
         ops.spawn_volcano_rocks(h.user, h.cursor->timer);
         h.cursor->timer = static_cast<u16>(h.cursor->timer + 1u);
         break;
-    case 10u:
-        if (h.vars->bytes[0] == 0x12u) {
+    case kSubGisshanStart:
+        if (h.vars->bytes[0] == kVarGisshanCue18) {
             h.battle_scripted(h.user, static_cast<i32>(kBattleGisshan));
-            h.cursor->sub_step = 11u;
+            h.cursor->sub_step = kSubGisshanBattle;
         }
         break;
-    case 12u:
-        h.set_flag(h.user, 3u);
+    case kSubGisshanFinish:
+        h.set_flag(h.user, kFlagGisshanCleared);
         h.clear_script(h.user);
         h.vars->bytes[0] = 0u;
         ReturnToStart(h);
@@ -87,35 +124,35 @@ inline void StepGisshanBattle(Host& h, const GisshanOps& ops) noexcept {
         break;
     case 2u:
         if (h.vars->bytes[0] == 2u) {
-            h.battle_encounter(h.user, TileCoord(74), TileCoord(34), 0x1E);
+            h.battle_encounter(h.user, TileCoord(kGisshanTileX), TileCoord(kGisshanTileY), kEncounterGisshan);
             h.setup_party(h.user, 0);
-            h.cursor->sub_step = 3u;
+            h.cursor->sub_step = kSubGisshanFade;
         }
         break;
-    case 3u:
-        if (h.vars->bytes[0] == 9u) {
+    case kSubGisshanFade:
+        if (h.vars->bytes[0] == kVarGisshanCue9) {
             h.bgm_fade_out(h.user, h.bgm_id(h.user), static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
-            h.cursor->sub_step = 4u;
+            h.cursor->sub_step = kSubGisshanPillar;
         }
         break;
-    case 4u:
-        if (h.vars->bytes[0] == 0x0Au) {
+    case kSubGisshanPillar:
+        if (h.vars->bytes[0] == kVarGisshanCue10) {
             const u8 slot = h.find_free_spawned(h.user);
             if (slot != kSlotNone) {
                 ops.spawn_volcano_pillar(h.user, slot);
-                h.cursor->timer = 140u;
-                h.cursor->sub_step = 5u;
+                h.cursor->timer = kVolcanoPillarWaitTicks;
+                h.cursor->sub_step = kSubGisshanCam;
             }
         }
         break;
-    case 5u:
+    case kSubGisshanCam:
         if (h.cursor->timer == 0u) {
             const u8 slot = h.find_free_spawned(h.user);
             if (slot != kSlotNone) {
-                ops.spawn_camera_current_z(h.user, slot, -0x33E, 0xA0u);
+                ops.spawn_camera_current_z(h.user, slot, kCamAnglePillar, kCamLayerPillar);
                 h.vars->bytes[0] = static_cast<u8>(h.vars->bytes[0] + 1u);
-                h.play_se(h.user, AreaSe(5u));
-                h.cursor->sub_step = 6u;
+                h.play_se(h.user, AreaSe(kSeVolcanoBurst));
+                h.cursor->sub_step = kSubGisshanCue12;
             }
         } else {
             h.cursor->timer = static_cast<u16>(h.cursor->timer - 1u);
@@ -130,8 +167,8 @@ inline void StepGisshanBattle(Host& h, const GisshanOps& ops) noexcept {
 inline void StepUrkanCamp(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u:
-        h.area_change(h.user, static_cast<i32>(kAreaCampBeforeAngelTower), 0x120000, 0x180000, kFacingUp);
-        h.set_prev_selection(h.user, 0x4Du);
+        h.area_change(h.user, static_cast<i32>(kAreaCampBeforeAngelTower), kCampEntryX, kCampEntryY, kFacingUp);
+        h.set_prev_selection(h.user, kPrevUrkanCamp);
         h.cursor->sub_step = 1u;
         break;
     case 1u:
@@ -140,9 +177,9 @@ inline void StepUrkanCamp(Host& h) noexcept {
         }
         break;
     case 2u:
-        if (h.vars->bytes[0] == 9u) {
-            h.set_flag(h.user, 7u);
-            h.area_change(h.user, static_cast<i32>(kAreaUrkanTapaWorldMap), 0x350000, 0x230000, kFacingRight);
+        if (h.vars->bytes[0] == kVarGisshanCue9) {
+            h.set_flag(h.user, kFlagUrkanCampDone);
+            h.area_change(h.user, static_cast<i32>(kAreaUrkanTapaWorldMap), kUrkanMapX, kUrkanMapY, kFacingRight);
             h.set_game_flags(h.user, static_cast<u16>(h.game_flags(h.user) & static_cast<u16>(~kFlagScrollLock)));
             h.clear_script(h.user);
             ReturnToStart(h);

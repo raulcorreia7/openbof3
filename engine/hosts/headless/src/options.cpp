@@ -2,8 +2,10 @@
 
 #include <engine/base/paths/utf8.hpp>
 #include <engine/base/platform/directory_mount.hpp>
+#include <engine/base/platform/zip_mount.hpp>
 
 #include <charconv>
+#include <filesystem>
 #include <iostream>
 #include <toml++/toml.hpp>
 #include <utility>
@@ -97,9 +99,12 @@ Opt<int> ParseHostOptions(int argc, char** argv, HostOptions& opts) {
 }
 
 Opt<MountedPack> MountPackDirs(StrView pack_dir) {
-    const auto mount = platform::MakeDirectoryMount(core::PathFromUtf8(pack_dir));
+    const auto fs_path = core::PathFromUtf8(pack_dir);
+    std::error_code ec;
+    const bool is_dir = std::filesystem::is_directory(fs_path, ec);
+    const auto mount = is_dir ? platform::MakeDirectoryMount(fs_path) : platform::MakeZipMount(fs_path);
     if (!mount) {
-        std::cerr << "headless: failed to mount pack directory: " << io::VfsErrorName(mount.error()) << '\n';
+        std::cerr << "headless: failed to mount pack: " << io::VfsErrorName(mount.error()) << '\n';
         return std::nullopt;
     }
 

@@ -1,5 +1,5 @@
 #include <engine/base/scalars.hpp>
-#include <engine/sim/game_api_abi.h>
+#include <openbof/contract.hpp>
 
 namespace {
 
@@ -17,8 +17,8 @@ struct EditorTestSnapshot {
     f32 pos_y = 0.25f;
 };
 
-bool TestOnLoad(const EngineServices* services, bool is_reload) {
-    if (!engine_validate_services_abi(services)) return false;
+bool TestOnLoad(const openbof::HostServiceTable* services, bool is_reload) {
+    if (!openbof::ValidateServicesABI(services)) return false;
     auto* state =
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
     if (!state) return false;
@@ -26,20 +26,20 @@ bool TestOnLoad(const EngineServices* services, bool is_reload) {
         *state = EditorTestState{};
     }
     if (services->log_write) {
-        services->log_write(ENGINE_LOG_CHANNEL_GAME, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<u32>(__LINE__),
+        services->log_write(openbof::kLogChannelGame, openbof::kLogLevelInfo, __FILE__, static_cast<u32>(__LINE__),
                             is_reload ? "editor_test_module reloaded" : "editor_test_module loaded");
     }
     return true;
 }
 
-void TestOnUnload(const EngineServices* services, bool is_reload) {
+void TestOnUnload(const openbof::HostServiceTable* services, bool is_reload) {
     if (services && services->log_write) {
-        services->log_write(ENGINE_LOG_CHANNEL_GAME, ENGINE_LOG_LEVEL_INFO, __FILE__, static_cast<u32>(__LINE__),
+        services->log_write(openbof::kLogChannelGame, openbof::kLogLevelInfo, __FILE__, static_cast<u32>(__LINE__),
                             is_reload ? "editor_test_module reloading" : "editor_test_module unloaded");
     }
 }
 
-void TestOnTick(const EngineServices* services, f64 dt) {
+void TestOnTick(const openbof::HostServiceTable* services, f64 dt) {
     auto* state =
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
     if (!state) return;
@@ -47,25 +47,25 @@ void TestOnTick(const EngineServices* services, f64 dt) {
         (void)services->frame_alloc(services->host, 256u, 16u);
     }
     ++state->ticks;
-    EngineGameInput input{};
+    openbof::GameInput input{};
     if (services->read_input && services->read_input(services->host, &input)) {
         const f32 step = static_cast<f32>(dt) * 0.5f;
         state->pos_x += input.move_x * step;
         state->pos_y += input.move_y * step;
-        if ((input.held_mask & ENGINE_INPUT_RIGHT) != 0u) state->pos_x += 0.25f;
-        if ((input.held_mask & ENGINE_INPUT_LEFT) != 0u) state->pos_x -= 0.25f;
+        if ((input.held_mask & openbof::kInputRight) != 0u) state->pos_x += 0.25f;
+        if ((input.held_mask & openbof::kInputLeft) != 0u) state->pos_x -= 0.25f;
     }
 }
 
-void TestOnRenderExtract(const EngineServices* services, f64) {
+void TestOnRenderExtract(const openbof::HostServiceTable* services, f64) {
     auto* state =
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
     if (!state || !services->draw_2d) return;
 
-    const EngineQuad quad{
+    const openbof::Quad2D quad{
         state->pos_x, state->pos_y, 0.25f, 0.25f, {0.2f, 0.8f, 0.4f, 1.0f}, 1u,
     };
-    const EngineDrawList list{
+    const openbof::DrawList2D list{
         {0.05f, 0.05f, 0.1f, 1.0f},
         &quad,
         1u,
@@ -73,7 +73,7 @@ void TestOnRenderExtract(const EngineServices* services, f64) {
     (void)services->draw_2d(services->host, &list);
 }
 
-bool TestSerializeState(const EngineServices* services, const EngineStateWriter* writer) {
+bool TestSerializeState(const openbof::HostServiceTable* services, const openbof::StateWriter* writer) {
     if (!services || !writer || !writer->write) return false;
     auto* state =
         static_cast<EditorTestState*>(services->instance_storage(services->host, sizeof(EditorTestState), 8u));
@@ -82,7 +82,7 @@ bool TestSerializeState(const EngineServices* services, const EngineStateWriter*
     return writer->write(writer->ctx, 1u, &snap, sizeof(snap));
 }
 
-bool TestDeserializeState(const EngineServices* services, const EngineStateView* view) {
+bool TestDeserializeState(const openbof::HostServiceTable* services, const openbof::StateView* view) {
     if (!services || !view || !view->data || view->schema_version != 1u || view->size != sizeof(EditorTestSnapshot)) {
         return false;
     }
@@ -96,11 +96,11 @@ bool TestDeserializeState(const EngineServices* services, const EngineStateView*
     return true;
 }
 
-const GameModuleApi kEditorTestModuleApi{
-    ENGINE_CONTRACT_ABI_VERSION,
-    static_cast<u32>(sizeof(GameModuleApi)),
+const openbof::GameModuleContract kEditorTestModuleApi{
+    openbof::kContractABIVersion,
+    static_cast<u32>(sizeof(openbof::GameModuleContract)),
     1u,
-    ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER,
+    openbof::kModuleFlagHotReloadable | openbof::kModuleFlagStateHandover,
     "editor.test.module",
     "1.0.0",
     &TestOnLoad,
@@ -118,7 +118,7 @@ extern "C" {
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((visibility("default")))
 #endif
-const GameModuleApi* engine_game_module_get_api(void) {
+const openbof::GameModuleContract* engine_game_module_get_api(void) {
     return &kEditorTestModuleApi;
 }
 }

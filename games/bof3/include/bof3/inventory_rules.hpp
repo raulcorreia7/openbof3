@@ -78,33 +78,43 @@ struct InventoryRules {
         }
     };
 
+    template <std::unsigned_integral T>
+    [[nodiscard]] constexpr Result ApplyExisting(const Row<T>& row, usize index, Quantity amount,
+                                                 Quantity stack_limit) const noexcept {
+        const auto next = gain(row.quantities[index], amount, stack_limit);
+        if (next.quantity > std::numeric_limits<T>::max()) return Result::Rejected;
+        row.quantities[index] = static_cast<T>(next.quantity);
+        return next.accepted ? Result::Applied : Result::Rejected;
+    }
+
+    template <std::unsigned_integral T>
+    [[nodiscard]] constexpr Result InsertAt(const Row<T>& row, usize index, T id, Quantity amount) const noexcept {
+        if (amount > std::numeric_limits<T>::max()) return Result::Rejected;
+        const auto initial = gain(0, amount, std::numeric_limits<T>::max());
+        if (!initial.accepted || !initial.quantity || initial.quantity > std::numeric_limits<T>::max())
+            return Result::Rejected;
+        row.ids[index] = id;
+        row.quantities[index] = static_cast<T>(initial.quantity);
+        return Result::Inserted;
+    }
+
     // Prefer a matching stack to a free slot, even when the matching quantity
     // is zero. A new slot stores the transfer in full.
     template <std::unsigned_integral T>
-    [[nodiscard]] constexpr Result Add(Row<T> row, T id, Quantity amount,
+    [[nodiscard]] constexpr Result Add(const Row<T>& row, T id, Quantity amount,
                                        Quantity stack_limit = std::numeric_limits<T>::max()) const noexcept {
         if (!id || !amount || row.ids.size() != row.quantities.size()) return Result::Rejected;
         auto free = row.ids.size();
         for (usize i = 0; i < row.ids.size(); ++i) {
-            if (row.ids[i] == id) {
-                const auto next = gain(row.quantities[i], amount, stack_limit);
-                if (next.quantity > std::numeric_limits<T>::max()) return Result::Rejected;
-                row.quantities[i] = static_cast<T>(next.quantity);
-                return next.accepted ? Result::Applied : Result::Rejected;
-            }
+            if (row.ids[i] == id) return ApplyExisting(row, i, amount, stack_limit);
             if (free == row.ids.size() && (!row.ids[i] || !row.quantities[i])) free = i;
         }
-        if (free == row.ids.size() || amount > std::numeric_limits<T>::max()) return Result::Rejected;
-        const auto initial = gain(0, amount, std::numeric_limits<T>::max());
-        if (!initial.accepted || !initial.quantity || initial.quantity > std::numeric_limits<T>::max())
-            return Result::Rejected;
-        row.ids[free] = id;
-        row.quantities[free] = static_cast<T>(initial.quantity);
-        return Result::Inserted;
+        if (free == row.ids.size()) return Result::Rejected;
+        return InsertAt(row, free, id, amount);
     }
 
     template <std::unsigned_integral T>
-    [[nodiscard]] constexpr bool Remove(Row<T> row, T id, Quantity amount) const noexcept {
+    [[nodiscard]] constexpr bool Remove(const Row<T>& row, T id, Quantity amount) const noexcept {
         if (!id || !amount || row.ids.size() != row.quantities.size()) return false;
         for (usize i = 0; i < row.ids.size(); ++i) {
             if (row.ids[i] != id) continue;

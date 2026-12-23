@@ -68,11 +68,56 @@ void HandleKeyEvent(const SDL_Event& ev, PollState& state) {
     state.key_down[sc] = ev.key.down ? 1u : 0u;
     if (!ev.key.down) return;
     state.last_pressed_scancode = static_cast<u32>(sc);
+    if (ev.key.scancode == SDL_SCANCODE_F12) state.editor_toggle_pressed = true;
     state.pressed_mask |= state.action_map.ActionMaskForKey(state.last_pressed_scancode);
+}
+
+Vec2 NormalizeMousePos(void* window, f32 x, f32 y, UVec2 size) noexcept {
+    f32 w = static_cast<f32>(size.x);
+    f32 h = static_cast<f32>(size.y);
+    if (window != nullptr) {
+        int log_w = 0;
+        int log_h = 0;
+        if (SDL_GetWindowSize(static_cast<SDL_Window*>(window), &log_w, &log_h) && log_w > 0 && log_h > 0) {
+            w = static_cast<f32>(log_w);
+            h = static_cast<f32>(log_h);
+        }
+    }
+    const f32 nx = w > 0.0f ? std::clamp(x / w, 0.0f, 1.0f) : 0.5f;
+    const f32 ny = h > 0.0f ? std::clamp(y / h, 0.0f, 1.0f) : 0.5f;
+    return {nx, ny};
+}
+
+u8 MouseButtonBit(u8 button) noexcept {
+    switch (button) {
+    case SDL_BUTTON_LEFT:
+        return kMouseButtonLeft;
+    case SDL_BUTTON_RIGHT:
+        return kMouseButtonRight;
+    case SDL_BUTTON_MIDDLE:
+        return kMouseButtonMiddle;
+    default:
+        return 0u;
+    }
+}
+
+void HandleMouseMotionEvent(const SDL_Event& ev, PollState& state) noexcept {
+    if (!state.has_focus) return;
+    state.mouse_state.normalized_pos = NormalizeMousePos(state.window, ev.motion.x, ev.motion.y, state.size);
 }
 
 void HandleMouseButtonEvent(const SDL_Event& ev, PollState& state) {
     if (!state.has_focus) return;
+    state.mouse_state.normalized_pos = NormalizeMousePos(state.window, ev.button.x, ev.button.y, state.size);
+    const u8 mouse_bit = MouseButtonBit(ev.button.button);
+    if (mouse_bit != 0u) {
+        if (ev.button.down) {
+            state.mouse_state.held_buttons |= mouse_bit;
+            state.mouse_state.pressed_buttons |= mouse_bit;
+        } else {
+            state.mouse_state.held_buttons &= static_cast<u8>(~mouse_bit);
+        }
+    }
     if (ev.button.button != SDL_BUTTON_LEFT && ev.button.button != SDL_BUTTON_RIGHT) return;
     const u32 bit = ev.button.button == SDL_BUTTON_LEFT ? InputKeyConfirm : InputKeyCancel;
     if (ev.button.down) {
@@ -85,9 +130,10 @@ void HandleMouseButtonEvent(const SDL_Event& ev, PollState& state) {
 
 void HandleMouseWheelEvent(const SDL_Event& ev, PollState& state) {
     if (!state.has_focus) return;
-    const auto y = ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev.wheel.y : ev.wheel.y;
-    if (y > 0) state.pressed_mask |= InputKeyUp;
-    if (y < 0) state.pressed_mask |= InputKeyDown;
+    const f32 y = ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -ev.wheel.y : ev.wheel.y;
+    state.mouse_state.wheel_y += static_cast<i32>(std::lround(y));
+    if (y > 0.0f) state.pressed_mask |= InputKeyUp;
+    if (y < 0.0f) state.pressed_mask |= InputKeyDown;
 }
 
 bool HandleGamepadEvent(const SDL_Event& ev, PollState& state) {
@@ -135,6 +181,10 @@ bool HandleWindowEvent(const SDL_Event& ev, PollState& state) {
         std::fill_n(state.key_down, state.key_down_size, static_cast<u8>(0u));
         state.mouse_mask = state.pressed_mask = InputKeyNone;
         state.analog_move = Vec2{0.0f, 0.0f};
+        state.mouse_state.held_buttons = 0u;
+        state.mouse_state.pressed_buttons = 0u;
+        state.mouse_state.wheel_y = 0;
+        state.editor_toggle_pressed = false;
         state.text_input_buffer.clear();
         state.pressed_scancodes.clear();
         return true;
@@ -157,6 +207,9 @@ void HandleSdlEvent(const SDL_Event& ev, PollState& state) {
         if (state.has_focus && state.text_input_enabled && ev.text.text != nullptr) {
             state.text_input_buffer += ev.text.text;
         }
+        break;
+    case SDL_EVENT_MOUSE_MOTION:
+        HandleMouseMotionEvent(ev, state);
         break;
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -246,6 +299,8 @@ void PollSdlEvents(PollState& state, u32& input_mask) {
 #if defined(ENGINE_HAS_SDL3)
     state.pressed_mask = InputKeyNone;
     state.last_pressed_scancode = 0u;
+    state.mouse_state.pressed_buttons = 0u;
+    state.mouse_state.wheel_y = 0;
     SDL_Event ev{};
     while (SDL_PollEvent(&ev)) HandleSdlEvent(ev, state);
 

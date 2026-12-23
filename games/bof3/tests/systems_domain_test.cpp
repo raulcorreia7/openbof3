@@ -15,11 +15,12 @@
 namespace {
 
 using namespace bof3::systems;
+using namespace core::literals;
 
 entt::entity SpawnCombatant(entt::registry& reg, const BaseAttributes& base, bool is_ally) {
     const entt::entity e = reg.create();
     reg.emplace<BaseAttributes>(e, base);
-    reg.emplace<Vitals>(e, Vitals{base.max_hp, base.max_ap, 0.0, 100.0});
+    reg.emplace<Vitals>(e, Vitals{base.max_hp, base.max_ap});
     if (is_ally) {
         reg.emplace<IsAlly>(e);
     } else {
@@ -52,14 +53,13 @@ TEST_CASE("bof3 systems: reactive 3-tier unbounded stats and scaling curve") {
     // Inline modifier list triggers reactive recompute via patch().
     reg.emplace<StatModifierList>(hero);
     reg.patch<StatModifierList>(hero, [hero](StatModifierList& list) {
-        list.items.push_back(StatModifier{core::StrID{"buff_inline"}, hero, StatKind::Power, ModifierOp::Flat, 300.0});
-        list.items.push_back(
-            StatModifier{core::StrID{"buff_inline"}, hero, StatKind::Power, ModifierOp::PercentAdd, 50.0});
+        list.items.push_back(StatModifier{"buff_inline"_id, hero, StatKind::Power, ModifierOp::Flat, 300.0});
+        list.items.push_back(StatModifier{"buff_inline"_id, hero, StatKind::Power, ModifierOp::PercentAdd, 50.0});
     });
 
     // Child-entity modifier multiplies on top of (base + flat) * (1 + pct_add).
-    const entt::entity child_mod = AttachModifier(
-        reg, hero, StatModifier{core::StrID{"relic_aura"}, hero, StatKind::Power, ModifierOp::PercentMul, 20.0});
+    const entt::entity child_mod =
+        AttachModifier(reg, hero, StatModifier{"relic_aura"_id, hero, StatKind::Power, ModifierOp::PercentMul, 20.0});
     REQUIRE(child_mod != entt::null);
 
     CHECK(ResolveDirtyStats(reg) == 1u);
@@ -73,14 +73,13 @@ TEST_CASE("bof3 systems: reactive 3-tier unbounded stats and scaling curve") {
     CHECK(reg.get<ResolvedAttributes>(hero).power == 2250);
 
     // Lowering MaxHp via Override clamps Vitals cleanly.
-    AttachModifier(reg, hero,
-                   StatModifier{core::StrID{"curse"}, hero, StatKind::MaxHp, ModifierOp::Override, 1000.0, 10});
+    AttachModifier(reg, hero, StatModifier{"curse"_id, hero, StatKind::MaxHp, ModifierOp::Override, 1000.0, 10});
     CHECK(ResolveDirtyStats(reg) == 1u);
     CHECK(reg.get<ResolvedAttributes>(hero).max_hp == 1000);
     CHECK(reg.get<Vitals>(hero).hp == 1000);
 
-    DetachModifiersBySource(reg, hero, core::StrID{"curse"});
-    DetachModifiersBySource(reg, hero, core::StrID{"buff_inline"});
+    DetachModifiersBySource(reg, hero, "curse"_id);
+    DetachModifiersBySource(reg, hero, "buff_inline"_id);
     CHECK(ResolveDirtyStats(reg) == 1u);
     CHECK(reg.get<ResolvedAttributes>(hero).power == 1200);
     CHECK(reg.get<ResolvedAttributes>(hero).max_hp == 50000);
@@ -128,13 +127,13 @@ TEST_CASE("bof3 systems: unbounded 8-member party, dragon genes, and master appr
 
     StringMap<GeneEntry> gene_catalog;
     GeneEntry flame{};
-    flame.gene_id = core::StrID{"gene_flame"};
+    flame.gene_id = "gene_flame"_id;
     flame.name = "Flame";
     flame.modifiers.push_back(StatModifier{{}, entt::null, StatKind::Power, ModifierOp::PercentAdd, 50.0});
     gene_catalog.emplace("flame", flame);
 
     GeneEntry force{};
-    force.gene_id = core::StrID{"gene_force"};
+    force.gene_id = "gene_force"_id;
     force.name = "Force";
     force.modifiers.push_back(StatModifier{{}, entt::null, StatKind::Power, ModifierOp::Flat, 25.0});
     gene_catalog.emplace("force", force);
@@ -142,7 +141,7 @@ TEST_CASE("bof3 systems: unbounded 8-member party, dragon genes, and master appr
     REQUIRE(UnlockGene(reg, ryu, flame.gene_id));
     REQUIRE(UnlockGene(reg, ryu, force.gene_id));
     const core::StrID spliced[2] = {flame.gene_id, force.gene_id};
-    REQUIRE(SpliceGenes(reg, ryu, spliced, gene_catalog, core::StrID{"form_flame_warrior"}));
+    REQUIRE(SpliceGenes(reg, ryu, spliced, gene_catalog, "form_flame_warrior"_id));
     CHECK(ResolveDirtyStats(reg) == 1u);
     CHECK(reg.get<DragonGenes>(ryu).transformed);
     CHECK(reg.get<ResolvedAttributes>(ryu).power > base_power);
@@ -154,21 +153,21 @@ TEST_CASE("bof3 systems: unbounded 8-member party, dragon genes, and master appr
 
     // Master apprenticeship applies level-up bonuses and grants milestone skills.
     MasterSpec master{};
-    master.master_id = core::StrID{"master_astral"};
-    master.name = "Astral";
+    master.master_id = "master_bunyan"_id;
+    master.name = "Bunyan";
     master.level_up_bonuses.push_back(StatModifier{{}, entt::null, StatKind::Power, ModifierOp::Flat, 4.0});
-    master.lessons.push_back(MasterLesson{2, core::StrID{"skill_celestial_slash"}});
-    master.lessons.push_back(MasterLesson{4, core::StrID{"skill_starfall"}});
+    master.lessons.push_back(MasterLesson{2, "skill_disembowel"_id});
+    master.lessons.push_back(MasterLesson{4, "skill_super_combo"_id});
 
     EnrollMaster(reg, ryu, master.master_id);
     CHECK(AdvanceMasterLevel(reg, ryu, master).empty());
     const auto lv2_skills = AdvanceMasterLevel(reg, ryu, master);
     REQUIRE(lv2_skills.size() == 1u);
-    CHECK(lv2_skills[0] == core::StrID{"skill_celestial_slash"});
+    CHECK(lv2_skills[0] == "skill_disembowel"_id);
     (void)AdvanceMasterLevel(reg, ryu, master);
     const auto lv4_skills = AdvanceMasterLevel(reg, ryu, master);
     REQUIRE(lv4_skills.size() == 1u);
-    CHECK(lv4_skills[0] == core::StrID{"skill_starfall"});
+    CHECK(lv4_skills[0] == "skill_super_combo"_id);
     CHECK(ResolveDirtyStats(reg) == 1u);
     CHECK(reg.get<ResolvedAttributes>(ryu).power == base_power + 16);
 }
@@ -182,25 +181,23 @@ TEST_CASE("bof3 systems: hybrid unbounded inventory and extensible gear slots") 
 
     Inventory inv{};
     inv.currency = 25000000;
-    CHECK(AddStack(inv, core::StrID{"healing_herb"}, 2500) == 2500);
-    CHECK(StackCount(inv, core::StrID{"healing_herb"}) == 2500);
-    CHECK(RemoveStack(inv, core::StrID{"healing_herb"}, 500));
-    CHECK(StackCount(inv, core::StrID{"healing_herb"}) == 2000);
+    CHECK(AddStack(inv, "healing_herb"_id, 2500) == 2500);
+    CHECK(StackCount(inv, "healing_herb"_id) == 2500);
+    CHECK(RemoveStack(inv, "healing_herb"_id, 500));
+    CHECK(StackCount(inv, "healing_herb"_id) == 2000);
 
     // Equip 8 simultaneous gear slots (exceeding retail 6-slot limit).
     const core::StrID slot_ids[8] = {
-        core::StrID{"weapon"}, core::StrID{"shield"}, core::StrID{"helm"},   core::StrID{"armor"},
-        core::StrID{"ring_a"}, core::StrID{"ring_b"}, core::StrID{"amulet"}, core::StrID{"crest"},
+        "weapon"_id, "shield"_id, "helm"_id, "armor"_id, "ring_a"_id, "ring_b"_id, "amulet"_id, "crest"_id,
     };
     for (usize i = 0u; i < 8u; ++i) {
         UniqueItem spec{};
-        spec.prototype_id = core::StrID{"unique_gear"};
-        spec.display_name = "Relic " + Str(std::to_string(i));
+        spec.prototype_id = "unique_gear"_id;
+        spec.display_name = "Gear " + Str(std::to_string(i));
         spec.item_level = 50;
-        spec.affix_ids.push_back(core::StrID{"blazing_vanguard"});
-        spec.rolled_modifiers.push_back(StatModifier{{}, entt::null, StatKind::Power, ModifierOp::Flat, 10.0});
         const entt::entity item = CreateUniqueItem(reg, inv, spec);
         REQUIRE(EquipUniqueItem(reg, hero, inv, slot_ids[i], item));
+        AttachModifier(reg, hero, StatModifier{slot_ids[i], hero, StatKind::Power, ModifierOp::Flat, 10.0});
     }
 
     CHECK(inv.unique_items.empty());
@@ -215,21 +212,19 @@ TEST_CASE("bof3 systems: hybrid unbounded inventory and extensible gear slots") 
     CHECK(reg.get<ResolvedAttributes>(hero).power == 80);
 }
 
-TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
+TEST_CASE("bof3 systems: 8v16 battle, boss phases, and ruleset swap") {
     entt::registry reg;
     RegisterStatReactors(reg);
     sim::EventBus bus;
 
     usize spell_events = 0u;
-    usize affix_events = 0u;
     usize phase_events = 0u;
     auto sub_spell = bus.Subscribe<SpellCastEvent>([&](const SpellCastEvent& ev) {
         ++spell_events;
         CHECK(ev.targets.size() == 16u);
-        CHECK(ev.particles.emitter_id == core::StrID{"fx_myollnir_storm"});
-        CHECK(ev.feedback.sfx_id == core::StrID{"sfx_magic_thunder_heavy"});
+        CHECK(ev.particles.emitter_id == "fx_myollnir_storm"_id);
+        CHECK(ev.feedback.sfx_id == "sfx_magic_thunder_heavy"_id);
     });
-    auto sub_affix = bus.Subscribe<AffixTriggeredEvent>([&](const AffixTriggeredEvent&) { ++affix_events; });
     auto sub_phase = bus.Subscribe<BossPhaseChangedEvent>([&](const BossPhaseChangedEvent&) { ++phase_events; });
 
     PartyRoster roster;
@@ -254,47 +249,33 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
 
     CHECK(ResolveDirtyStats(reg) == 24u);
 
-    // Apply Diablo/PoE affix with ally-affecting aura socket.
-    AffixPrototype vanguard{};
-    vanguard.id = core::StrID{"blazing_vanguard"};
-    vanguard.name = "Blazing Vanguard";
-    vanguard.modifiers.push_back(StatModifier{{}, entt::null, StatKind::Intelligence, ModifierOp::Flat, 40.0});
-    vanguard.on_hit_event = core::StrID{"affix.burn_pulse"};
-    vanguard.on_turn_start_event = core::StrID{"affix.ember_chant"};
-    vanguard.aura = AuraSocket{
-        core::StrID{"aura_ember_rally"},
-        8.0,
-        true,
-        false,
-        {StatModifier{{}, entt::null, StatKind::Power, ModifierOp::Flat, 15.0}},
-    };
     const entt::entity caster = roster.active_members.back();
-    ApplyAffix(reg, caster, vanguard, &bus);
-    CHECK(ResolveDirtyStats(reg) == 8u);
+    AttachModifier(reg, caster,
+                   StatModifier{"buff.enlighten"_id, caster, StatKind::Intelligence, ModifierOp::Flat, 40.0});
+    CHECK(ResolveDirtyStats(reg) == 1u);
     CHECK(reg.get<ResolvedAttributes>(caster).intelligence == 220);
 
-    // Tag-based turn advance selects fastest ally and tags IsCurrentTurn + WaitingForInput.
-    const entt::entity active = AdvanceTurnQueue(reg, 2.0);
+    // Agility-ordered turn advance selects fastest ally and tags IsCurrentTurn + WaitingForInput.
+    const entt::entity active = AdvanceTurnQueue(reg);
     REQUIRE(active == caster);
     CHECK(reg.all_of<IsCurrentTurn, WaitingForInput>(active));
 
     // Cast AoE spell across all 16 enemies using ModernRules.
     SpellPrototype myollnir{};
-    myollnir.id = core::StrID{"myollnir"};
+    myollnir.id = "myollnir"_id;
     myollnir.name = "Myollnir";
     myollnir.targeting = TargetScope::AllEnemies;
     myollnir.ap_cost = 24;
     myollnir.power_scale = 2.0;
     myollnir.base_power = 80.0;
-    myollnir.particles = ParticleEmitterDesc{core::StrID{"fx_myollnir_storm"}, 0.75f, 64u, Vec3{0.6f, 0.8f, 1.0f}};
-    myollnir.feedback = FeedbackCue{core::StrID{"sfx_magic_thunder_heavy"}, 0.8f, 0.5f, 0.6f, 0.25f};
+    myollnir.particles = ParticleEmitterDesc{"fx_myollnir_storm"_id, 0.75f, 64u, Vec3{0.6f, 0.8f, 1.0f}};
+    myollnir.feedback = FeedbackCue{"sfx_magic_thunder_heavy"_id, 0.8f, 0.5f, 0.6f, 0.25f};
 
     auto& battle_ctx = reg.ctx().emplace<BattleContext>();
     const SpellCastEvent modern_cast = ExecuteSpell(reg, caster, enemies, myollnir, &bus);
     CHECK(modern_cast.total_delta > 0);
     bus.Flush();
     CHECK(spell_events == 1u);
-    CHECK(affix_events == 17u); // 1 turn_start + 16 on_hit events.
 
     // Swap ruleset cleanly to VanillaRules and verify examine/escape pity behavior differs.
     battle_ctx.SetRules(std::make_unique<VanillaRules>());
@@ -430,13 +411,13 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
     graph.thresholds.push_back(BossPhaseThreshold{
         BossPhase::PhaseTwo,
         0.65,
-        core::StrID{"boss_phase_two"},
+        "boss_phase_two"_id,
         {StatModifier{{}, entt::null, StatKind::Power, ModifierOp::PercentAdd, 20.0}},
     });
     graph.thresholds.push_back(BossPhaseThreshold{
         BossPhase::Enraged,
         0.30,
-        core::StrID{"boss_enraged"},
+        "boss_enraged"_id,
         {StatModifier{{}, entt::null, StatKind::Agility, ModifierOp::PercentAdd, 30.0}},
     });
     CHECK(ResolveDirtyStats(reg) >= 1u);
@@ -465,7 +446,7 @@ TEST_CASE("bof3 systems: classic vs modern UI swap and typed domain catalog") {
 
     Inventory inv{};
     inv.currency = 150000;
-    AddStack(inv, core::StrID{"herb"}, 200);
+    AddStack(inv, "herb"_id, 200);
 
     const MenuViewModel vm = BuildMenuViewModel(reg, roster, &inv);
     CHECK(vm.party_cards.size() == 8u);
@@ -488,8 +469,7 @@ TEST_CASE("bof3 systems: classic vs modern UI swap and typed domain catalog") {
     active_ui = std::make_unique<ModernMenuUI>();
     CHECK(active_ui->StyleName() == "modern");
     active_ui->Sync(vm);
-    active_ui->EnqueueBattleIntent(
-        BattleIntent{BattleAction::CastSpell, roster.active_members[0], core::StrID{"flare"}, {}});
+    active_ui->EnqueueBattleIntent(BattleIntent{BattleAction::CastSpell, roster.active_members[0], "flare"_id, {}});
     const auto battle_intent = active_ui->PollBattleIntent();
     REQUIRE(battle_intent.has_value());
     CHECK(battle_intent->action == BattleAction::CastSpell);
@@ -500,19 +480,23 @@ TEST_CASE("bof3 systems: classic vs modern UI swap and typed domain catalog") {
     const WorldId world_child{"world_childhood"};
     const ChapterId scena00{"scena00"};
     const BossId boss001{"boss001"};
+    const BossId boss002{"boss002"};
     const MagicId flare{"flare"};
     const CommuId camp_talk{"camp_talk"};
 
-    catalog.RegisterArea(AreaEntry{area024, world_child, "area024", "Dauna Mine", "areas/area024.luau", {}, false});
-    catalog.RegisterChapter(ChapterEntry{scena00, "scena00", "Opening Mine", "chapters/scena00.luau", area024});
-    catalog.RegisterBoss(BossEntry{boss001, "boss001", "Mine Guardian", "bosses/boss001.luau", 6});
-    catalog.RegisterMagic(MagicEntry{flare, "flare", "Flare", "magic/bmagic_core.luau"});
-    catalog.RegisterCommu(CommuEntry{camp_talk, "camp_talk", "Campfire", "commu/camp.luau"});
+    catalog.RegisterArea(AreaEntry{area024, world_child, "area024", "Dauna Mine", {}, {}, false});
+    catalog.RegisterChapter(ChapterEntry{scena00, "scena00", "Dauna Mine", {}, area024});
+    catalog.RegisterBoss(BossEntry{boss001, "boss001", "Gary", {}, 6});
+    catalog.RegisterBoss(BossEntry{boss002, "boss002", "Nue", {}, 9});
+    catalog.RegisterMagic(MagicEntry{flare, "flare", "Flare", {}});
+    catalog.RegisterCommu(CommuEntry{camp_talk, "camp_talk", "Campfire", {}});
 
     REQUIRE(catalog.FindArea(area024) != nullptr);
     CHECK(catalog.FindArea("area024")->display_name == "Dauna Mine");
     CHECK(catalog.FindChapter("scena00")->entry_area == area024);
+    CHECK(catalog.FindBoss("boss001")->display_name == "Gary");
     CHECK(catalog.FindBoss("boss001")->base_level == 6);
+    CHECK(catalog.FindBoss("boss002")->display_name == "Nue");
     CHECK(catalog.FindMagic("flare")->display_name == "Flare");
     CHECK(catalog.FindCommu("camp_talk")->display_name == "Campfire");
 

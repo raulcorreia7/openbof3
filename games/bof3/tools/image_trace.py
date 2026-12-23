@@ -9,6 +9,39 @@ from pathlib import Path
 IMAGE = re.compile(r"[a-z0-9_]+(?:/[a-z0-9_]+)*")
 
 
+def _validate_residency_event(
+    event: object, previous: int, ticks: int
+) -> tuple[int, str]:
+    if not isinstance(event, list) or len(event) != 2:
+        raise ValueError(f"invalid residency event {event!r}")
+    tick, op = event
+    if (
+        type(tick) is not int
+        or not 1 <= tick <= ticks
+        or tick < previous
+        or (not previous and tick != 1)
+    ):
+        raise ValueError(f"invalid residency tick {tick!r}")
+    if not isinstance(op, str) or not IMAGE.fullmatch(op[1:]) or op[0] not in "+-":
+        raise ValueError(f"invalid residency operation {op!r}")
+    return tick, op
+
+
+def _apply_residency_op(
+    resident: list[str], first: dict[str, int], op: str, tick: int
+) -> None:
+    name = op[1:]
+    if op[0] == "+":
+        if name in resident:
+            raise ValueError(f"duplicate resident image {name} at tick {tick}")
+        resident.append(name)
+        first.setdefault(name, tick)
+        return
+    if name not in resident:
+        raise ValueError(f"eviction of absent image {name} at tick {tick}")
+    resident.remove(name)
+
+
 def timeline(
     events: list, ticks: int, stacks: list[list[str]] | None = None
 ) -> tuple[list, list]:
@@ -20,34 +53,14 @@ def timeline(
     tops: list[list] = []
     previous = 0
     for index, event in enumerate(events):
-        if not isinstance(event, list) or len(event) != 2:
-            raise ValueError(f"invalid residency event {event!r}")
-        tick, op = event
-        if (
-            type(tick) is not int
-            or not 1 <= tick <= ticks
-            or tick < previous
-            or (not previous and tick != 1)
-        ):
-            raise ValueError(f"invalid residency tick {tick!r}")
-        if not isinstance(op, str) or not IMAGE.fullmatch(op[1:]) or op[0] not in "+-":
-            raise ValueError(f"invalid residency operation {op!r}")
+        tick, op = _validate_residency_event(event, previous, ticks)
         # A same-tick replacement may momentarily empty the stack between the two callbacks.
         if previous and tick != previous:
             if not resident:
                 raise ValueError(f"no resident image at tick {previous}")
             tops.append([previous, resident[-1]])
         previous = tick
-        name = op[1:]
-        if op[0] == "+":
-            if name in resident:
-                raise ValueError(f"duplicate resident image {name} at tick {tick}")
-            resident.append(name)
-            first.setdefault(name, tick)
-        else:
-            if name not in resident:
-                raise ValueError(f"eviction of absent image {name} at tick {tick}")
-            resident.remove(name)
+        _apply_residency_op(resident, first, op, tick)
         if stacks is not None and stacks[index] != resident:
             raise ValueError(f"incorrect image stack after {op} at tick {tick}")
     if not resident:

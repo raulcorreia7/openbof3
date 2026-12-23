@@ -7,7 +7,7 @@
 namespace bof3 {
 
 // Field actor toss and one-shot animation task rules. Decisions live in this
-// policy; the transition bridge performs the packed reads and writes.
+// policy; callers apply the packed reads and writes.
 struct ActorEffects {
     using Arc = actor_effects::Arc;
     using Rules = actor_effects::Rules;

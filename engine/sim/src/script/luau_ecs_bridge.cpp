@@ -64,6 +64,36 @@ int EcsGetTransform(lua_State* l) {
     return 1;
 }
 
+int EcsHasComponent(lua_State* state) {
+    auto& host = *GetHost(state);
+    const auto entity = CheckEntity(state, 1);
+    const StrID id{CheckedName(state, 2)};
+    lua_pushboolean(state, (host.Valid(entity) && host.Storage().Has(id, entity)) ? 1 : 0);
+    return 1;
+}
+
+int EcsRemoveComponent(lua_State* state) {
+    auto& host = *GetHost(state);
+    const auto entity = CheckEntity(state, 1);
+    const StrID id{CheckedName(state, 2)};
+    lua_pushboolean(state, (host.Valid(entity) && host.Storage().Remove(id, entity)) ? 1 : 0);
+    return 1;
+}
+
+int EcsQuery(lua_State* state) {
+    auto& host = *GetHost(state);
+    const StrID id{CheckedName(state, 1)};
+    const auto entities = host.Storage().Entities(id);
+    lua_createtable(state, static_cast<int>(entities.size()), 0);
+    int out_idx = 1;
+    for (const entt::entity e : entities) {
+        if (!host.Valid(e)) continue;
+        PushEntity(state, e);
+        lua_rawseti(state, -2, out_idx++);
+    }
+    return 1;
+}
+
 int EcsSetRelation(lua_State* l) {
     auto* host = GetHost(l);
     const entt::entity src = CheckEntity(l, 1);
@@ -125,6 +155,9 @@ void RegisterLuauEcsBridge(lua_State* l, LuauHost::Impl* host) {
                      {"define_component", &EcsDefineComponent},
                      {"set_component", &EcsSetComponent},
                      {"get_component", &EcsGetComponent},
+                     {"has_component", &EcsHasComponent},
+                     {"remove_component", &EcsRemoveComponent},
+                     {"query", &EcsQuery},
                      {"set_relation", &EcsSetRelation},
                      {"get_relation", &EcsGetRelation},
                      {"add_multi_relation", &EcsAddMultiRelation},

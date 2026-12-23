@@ -9,12 +9,12 @@
 #include <string>
 
 using namespace core;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::kMaxTimeScale;
-using openbof::editor_detail::kMinTimeScale;
-using openbof::editor_detail::MergeJsonObjectPatch;
-using openbof::editor_detail::SpawnEntityFromPrefab;
-using openbof::editor_detail::WriteStringOut;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::kMaxTimeScale;
+using openbof::detail::editor::kMinTimeScale;
+using openbof::detail::editor::MergeJsonObjectPatch;
+using openbof::detail::editor::SpawnEntityFromPrefab;
+using openbof::detail::editor::WriteStringOut;
 using sim::Parent;
 using sim::Transform;
 
@@ -77,7 +77,7 @@ void SyncSceneDomainDefaults(openbof_editor_host& host, simdjson::dom::element r
 
 } // namespace
 
-namespace openbof::editor_detail {
+namespace openbof::detail::editor {
 
 openbof_editor_status_t SpawnEntityFromPrefab(openbof_editor_host& host, StrView prefab_json, u64& out_entity_id) {
     const StrView effective = prefab_json.empty() ? StrView{"{}"} : prefab_json;
@@ -127,7 +127,7 @@ openbof_editor_status_t SpawnEntityFromPrefab(openbof_editor_host& host, StrView
     return OPENBOF_EDITOR_STATUS_OK;
 }
 
-} // namespace openbof::editor_detail
+} // namespace openbof::detail::editor
 
 extern "C" {
 
@@ -211,6 +211,7 @@ openbof_editor_status_t openbof_editor_load_scene(openbof_editor_host_t* host, c
         ApplyOptionalScenePatch(*host, root, "battle", "battle");
         ApplyOptionalScenePatch(*host, root, "encounters", "encounters");
         host->game_host.RenderExtract(0.0);
+        openbof::detail::editor::SyncLiveStateDomainsFromBridge(*host);
         host->console.AppendLine(Str{"loaded scene: "} + host->active_scene_json, LogLevel::Info, "scene");
         return OPENBOF_EDITOR_STATUS_OK;
     });

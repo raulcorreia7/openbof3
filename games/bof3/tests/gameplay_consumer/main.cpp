@@ -3,7 +3,7 @@
 #include <bof3/character_stats.hpp>
 #include <bof3/combat_formulas.hpp>
 #include <bof3/dialogue.hpp>
-#include <bof3/domain/ui/dialogue_menu_controller.hpp>
+#include <bof3/domain/ui/dialogue_menu.hpp>
 #include <bof3/party_state.hpp>
 #include <bof3/roster.hpp>
 #include <bof3/types.hpp>

@@ -44,9 +44,11 @@ bool MatchesLayout(const EmiEntry& entry, const EmiEntry& source, std::span<cons
            entry.file_type == source.file_type && entry.table_unknown == source.table_unknown &&
            entry.padding.size() == Aligned(payload.size()) - payload.size();
 }
-} // namespace
-namespace properties {
-void CheckEmi(Random& random) {
+bool SameHeaders(const EmiArchive& a, const EmiArchive& b) {
+    return a.version == b.version && a.magic == b.magic && a.header_padding == b.header_padding &&
+           a.trailing_padding == b.trailing_padding;
+}
+EmiArchive MakeRandomEmi(properties::Random& random) {
     const auto count = static_cast<usize>(random.Range(1, 6));
     EmiArchive archive;
     archive.version = random.NextU32();
@@ -66,14 +68,50 @@ void CheckEmi(Random& random) {
         entry.table_unknown = static_cast<u16>(random.NextU32() & 0xffffu);
         archive.entries.push_back(std::move(entry));
     }
-    const auto same_headers = [&](const EmiArchive& other) {
-        return archive.version == other.version && archive.magic == other.magic &&
-               archive.header_padding == other.header_padding && archive.trailing_padding == other.trailing_padding;
-    };
+    return archive;
+}
+void CheckReplacedEmi(properties::Random& random, const EmiArchive& archive, const EmiArchive& parsed) {
+    const auto count = archive.entries.size();
+    auto edited = parsed;
+    const auto index = static_cast<usize>(random.Range(0, count - 1));
+    const auto replacement = RandomBytes(random, PayloadSize(random));
+    ReplaceEmiPayload(edited, index, replacement);
+    properties::Check(edited.entries[index].payload == replacement &&
+                          edited.entries[index].size == replacement.size() &&
+                          edited.entries[index].first_word == FirstWord(replacement),
+                      "replacement updates entry fields");
+    for (usize i = 0; i < count; ++i) {
+        if (i != index)
+            properties::Check(SameEntry(edited.entries[i], parsed.entries[i]), "untouched entries stay intact");
+    }
 
+    const auto encoded = EncodeEmi(edited);
+    const auto reparsed = ParseEmi(encoded);
+    properties::Check(SameHeaders(archive, reparsed) && reparsed.entries.size() == count,
+                      "headers stay stable on replace");
+    usize expected_size = kEmiSectorSize;
+    for (usize i = 0; i < count; ++i) {
+        const auto& expected_payload = i == index ? replacement : archive.entries[i].payload;
+        const auto& result = reparsed.entries[i];
+        properties::Check(MatchesLayout(result, archive.entries[i], expected_payload, expected_size),
+                          "reparsed entry matches layout");
+        if (i != index)
+            properties::Check(result.padding == archive.entries[i].padding, "untouched padding stays stable");
+        expected_size += Aligned(expected_payload.size());
+    }
+    expected_size += archive.trailing_padding.size();
+    properties::Check(encoded.size() == expected_size && encoded.size() % kEmiSectorSize == 0,
+                      "encoded size matches layout");
+    properties::Check(EncodeEmi(reparsed) == encoded, "replacement encode-parse-encode is byte stable");
+}
+} // namespace
+namespace properties {
+void CheckEmi(Random& random) {
+    const auto archive = MakeRandomEmi(random);
+    const auto count = archive.entries.size();
     const auto original = EncodeEmi(archive);
     const auto parsed = ParseEmi(original);
-    Check(same_headers(parsed) && parsed.entries.size() == count, "headers and count survive parse");
+    Check(SameHeaders(archive, parsed) && parsed.entries.size() == count, "headers and count survive parse");
     usize offset = kEmiSectorSize;
     for (usize i = 0; i < count; ++i) {
         Check(parsed.entries[i].offset == offset && SameEntry(parsed.entries[i], archive.entries[i]),
@@ -81,31 +119,6 @@ void CheckEmi(Random& random) {
         offset += Aligned(parsed.entries[i].payload.size());
     }
     Check(EncodeEmi(parsed) == original, "untouched encode-parse-encode is byte stable");
-
-    auto edited = parsed;
-    const auto index = static_cast<usize>(random.Range(0, count - 1));
-    const auto replacement = RandomBytes(random, PayloadSize(random));
-    ReplaceEmiPayload(edited, index, replacement);
-    Check(edited.entries[index].payload == replacement && edited.entries[index].size == replacement.size() &&
-              edited.entries[index].first_word == FirstWord(replacement),
-          "replacement updates entry fields");
-    for (usize i = 0; i < count; ++i)
-        if (i != index) Check(SameEntry(edited.entries[i], parsed.entries[i]), "untouched entries stay intact");
-
-    const auto encoded = EncodeEmi(edited);
-    const auto reparsed = ParseEmi(encoded);
-    Check(same_headers(reparsed) && reparsed.entries.size() == count, "headers stay stable on replace");
-    usize expected_size = kEmiSectorSize;
-    for (usize i = 0; i < count; ++i) {
-        const auto& expected_payload = i == index ? replacement : archive.entries[i].payload;
-        const auto& result = reparsed.entries[i];
-        Check(MatchesLayout(result, archive.entries[i], expected_payload, expected_size),
-              "reparsed entry matches layout");
-        if (i != index) Check(result.padding == archive.entries[i].padding, "untouched padding stays stable");
-        expected_size += Aligned(expected_payload.size());
-    }
-    expected_size += archive.trailing_padding.size();
-    Check(encoded.size() == expected_size && encoded.size() % kEmiSectorSize == 0, "encoded size matches layout");
-    Check(EncodeEmi(reparsed) == encoded, "replacement encode-parse-encode is byte stable");
+    CheckReplacedEmi(random, archive, parsed);
 }
 } // namespace properties

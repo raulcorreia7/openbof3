@@ -157,7 +157,7 @@ struct Frustum {
     }
 };
 
-namespace math_detail {
+namespace math::detail {
 
 [[nodiscard]] inline bool IsFiniteVec3(Vec3 v) noexcept {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
@@ -176,11 +176,11 @@ namespace math_detail {
     return t_min <= t_max;
 }
 
-} // namespace math_detail
+} // namespace math::detail
 
 // Returns nearest non-negative ray parameter t hitting `box`, or nullopt on miss/invalid ray.
 [[nodiscard]] inline std::optional<f32> IntersectRayAabb(const Ray& ray, const Bounds& box) noexcept {
-    if (!box.Valid() || !math_detail::IsFiniteVec3(ray.origin) || !math_detail::IsFiniteVec3(ray.dir)) {
+    if (!box.Valid() || !math::detail::IsFiniteVec3(ray.origin) || !math::detail::IsFiniteVec3(ray.dir)) {
         return std::nullopt;
     }
     const f32 dir_len_sq = math::LengthSq(ray.dir);
@@ -189,9 +189,9 @@ namespace math_detail {
     }
     f32 t_min = 0.0f;
     f32 t_max = std::numeric_limits<f32>::infinity();
-    if (!math_detail::ClipRaySlab(ray.origin.x, ray.dir.x, box.min.x, box.max.x, t_min, t_max)) return std::nullopt;
-    if (!math_detail::ClipRaySlab(ray.origin.y, ray.dir.y, box.min.y, box.max.y, t_min, t_max)) return std::nullopt;
-    if (!math_detail::ClipRaySlab(ray.origin.z, ray.dir.z, box.min.z, box.max.z, t_min, t_max)) return std::nullopt;
+    if (!math::detail::ClipRaySlab(ray.origin.x, ray.dir.x, box.min.x, box.max.x, t_min, t_max)) return std::nullopt;
+    if (!math::detail::ClipRaySlab(ray.origin.y, ray.dir.y, box.min.y, box.max.y, t_min, t_max)) return std::nullopt;
+    if (!math::detail::ClipRaySlab(ray.origin.z, ray.dir.z, box.min.z, box.max.z, t_min, t_max)) return std::nullopt;
     return std::isfinite(t_min) ? std::optional<f32>{t_min} : std::nullopt;
 }
 
@@ -201,8 +201,8 @@ namespace math_detail {
 
 // Returns nearest non-negative ray parameter t hitting `sphere`, or nullopt on miss/invalid ray.
 [[nodiscard]] inline std::optional<f32> IntersectRaySphere(const Ray& ray, const Sphere& sphere) noexcept {
-    if (!(sphere.radius >= 0.0f) || !std::isfinite(sphere.radius) || !math_detail::IsFiniteVec3(ray.origin) ||
-        !math_detail::IsFiniteVec3(ray.dir) || !math_detail::IsFiniteVec3(sphere.center)) {
+    if (!(sphere.radius >= 0.0f) || !std::isfinite(sphere.radius) || !math::detail::IsFiniteVec3(ray.origin) ||
+        !math::detail::IsFiniteVec3(ray.dir) || !math::detail::IsFiniteVec3(sphere.center)) {
         return std::nullopt;
     }
     const f32 a = math::LengthSq(ray.dir);
@@ -226,8 +226,8 @@ namespace math_detail {
 // Returns non-negative ray parameter t hitting `plane`, or nullopt if parallel/behind/invalid.
 [[nodiscard]] inline std::optional<f32> IntersectRayPlane(const Ray& ray, const Plane& plane) noexcept {
     constexpr f32 kParallelEps = 1e-7f;
-    if (!math_detail::IsFiniteVec3(ray.origin) || !math_detail::IsFiniteVec3(ray.dir) ||
-        !math_detail::IsFiniteVec3(plane.normal) || !std::isfinite(plane.distance)) {
+    if (!math::detail::IsFiniteVec3(ray.origin) || !math::detail::IsFiniteVec3(ray.dir) ||
+        !math::detail::IsFiniteVec3(plane.normal) || !std::isfinite(plane.distance)) {
         return std::nullopt;
     }
     const f32 denom = math::Dot(plane.normal, ray.dir);
@@ -244,8 +244,9 @@ namespace math_detail {
 // Moller-Trumbore double-sided ray-triangle intersection returning non-negative ray parameter t.
 [[nodiscard]] inline std::optional<f32> IntersectRayTriangle(const Ray& ray, const Triangle3D& tri) noexcept {
     constexpr f32 kEps = 1e-7f;
-    if (!math_detail::IsFiniteVec3(ray.origin) || !math_detail::IsFiniteVec3(ray.dir) ||
-        !math_detail::IsFiniteVec3(tri.a) || !math_detail::IsFiniteVec3(tri.b) || !math_detail::IsFiniteVec3(tri.c)) {
+    if (!math::detail::IsFiniteVec3(ray.origin) || !math::detail::IsFiniteVec3(ray.dir) ||
+        !math::detail::IsFiniteVec3(tri.a) || !math::detail::IsFiniteVec3(tri.b) ||
+        !math::detail::IsFiniteVec3(tri.c)) {
         return std::nullopt;
     }
     const Vec3 e1 = tri.b - tri.a;

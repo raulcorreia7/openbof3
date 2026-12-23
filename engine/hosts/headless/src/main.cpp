@@ -132,6 +132,50 @@ void PrintTelemetry(const MountedPack& packed, const HostOptions& opts, const si
               << '\n';
 }
 
+bool HeadlessVfsStat(void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) {
+    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
+    if (!vfs || !path) return false;
+    const auto snap = vfs->Snapshot();
+    const auto st = snap.Stat(path);
+    if (!st) {
+        if (out_exists) *out_exists = false;
+        return true;
+    }
+    if (out_size) *out_size = st->size;
+    if (out_dir) *out_dir = st->directory;
+    if (out_exists) *out_exists = true;
+    return true;
+}
+
+bool HeadlessVfsRead(void* ctx, cstr path, u8* out, usize capacity, usize* out_size) {
+    const auto* vfs = static_cast<const io::AsyncVFS*>(ctx);
+    if (!vfs || !path || !out_size) return false;
+    const auto snap = vfs->Snapshot();
+    const auto st = snap.Stat(path);
+    if (!st || st->directory) return false;
+    *out_size = static_cast<usize>(st->size);
+    if (st->size > capacity || (st->size > 0u && !out)) return false;
+    if (st->size == 0u) return true;
+    const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{reinterpret_cast<std::byte*>(out), *out_size});
+    if (!read) return false;
+    *out_size = *read;
+    return true;
+}
+
+bool HeadlessVfsPrefetch(void* ctx, cstr path) {
+    auto* vfs = static_cast<io::AsyncVFS*>(ctx);
+    if (!vfs || !path) return false;
+    vfs->ReadAsync(path, [](io::AsyncVFS::ReadResult) {});
+    return true;
+}
+
+void BindHeadlessVfs(sim::HostBridge& bridge, io::AsyncVFS& vfs) noexcept {
+    bridge.vfs_provider.context = &vfs;
+    bridge.vfs_provider.stat_file = HeadlessVfsStat;
+    bridge.vfs_provider.read_file = HeadlessVfsRead;
+    bridge.vfs_provider.prefetch_file = HeadlessVfsPrefetch;
+}
+
 int RunHeadlessHost(const HostOptions& opts) {
     const auto packed = headless::MountPackDirs(opts.pack_dir);
     if (!packed) return 2;
@@ -171,6 +215,7 @@ int RunHeadlessHost(const HostOptions& opts) {
     if (!opts.game_lib.empty()) {
         auto& bridge = world.Registry().ctx().emplace<sim::HostBridge>();
         bridge.width = bridge.height = 0;
+        BindHeadlessVfs(bridge, vfs);
         if (!game_host.LoadDynamic(opts.game_lib)) {
             std::cerr << "headless: failed to load game module: " << opts.game_lib << '\n';
             return kExitGameLoadFailed;

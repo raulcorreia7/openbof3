@@ -8,11 +8,17 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from source_index.index import index
-from source_index.model import GAME, OUTPUT, REVISION, SCENE
+from source_index.model import GAME, OUTPUT, REVISION, ROOT, SCENE
 from source_index.ports import PORTS
 
 
 class SourceMapTest(unittest.TestCase):
+    def test_port_files_exist(self):
+        for _image, name, impl, test, _scope in PORTS:
+            with self.subTest(port=name):
+                self.assertTrue((ROOT / "games/bof3" / impl).is_file(), impl)
+                self.assertTrue((ROOT / "games/bof3" / test).is_file(), test)
+
     def setUp(self):
         self.db = sqlite3.connect(":memory:")
         self.addCleanup(self.db.close)

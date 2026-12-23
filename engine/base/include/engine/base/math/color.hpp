@@ -7,7 +7,7 @@
 
 #include <cmath>
 
-namespace color_detail {
+namespace math::detail {
 
 inline constexpr u32 kByteMask = 0xFFu;
 inline constexpr u32 kShiftByte1 = 8u;
@@ -75,37 +75,37 @@ inline constexpr f32 kLmsToRgbBS = 1.7076147010f;
     return static_cast<u8>(std::lround(math::Saturate(v) * kByteScale));
 }
 
-} // namespace color_detail
+} // namespace math::detail
 
 struct Color {
     u8 r = 0u;
     u8 g = 0u;
     u8 b = 0u;
-    u8 a = color_detail::kOpaqueAlpha;
+    u8 a = math::detail::kOpaqueAlpha;
 
     constexpr bool operator==(const Color&) const noexcept = default;
 
     // Little-endian RGBA8 packing (R in LSB, A in MSB) matching memory byte order [r, g, b, a].
     [[nodiscard]] constexpr u32 PackRgba8() const noexcept {
-        return static_cast<u32>(r) | (static_cast<u32>(g) << color_detail::kShiftByte1) |
-               (static_cast<u32>(b) << color_detail::kShiftByte2) | (static_cast<u32>(a) << color_detail::kShiftByte3);
+        return static_cast<u32>(r) | (static_cast<u32>(g) << math::detail::kShiftByte1) |
+               (static_cast<u32>(b) << math::detail::kShiftByte2) | (static_cast<u32>(a) << math::detail::kShiftByte3);
     }
 
     [[nodiscard]] static constexpr Color UnpackRgba8(u32 packed) noexcept {
         return Color{
-            static_cast<u8>(packed & color_detail::kByteMask),
-            static_cast<u8>((packed >> color_detail::kShiftByte1) & color_detail::kByteMask),
-            static_cast<u8>((packed >> color_detail::kShiftByte2) & color_detail::kByteMask),
-            static_cast<u8>((packed >> color_detail::kShiftByte3) & color_detail::kByteMask),
+            static_cast<u8>(packed & math::detail::kByteMask),
+            static_cast<u8>((packed >> math::detail::kShiftByte1) & math::detail::kByteMask),
+            static_cast<u8>((packed >> math::detail::kShiftByte2) & math::detail::kByteMask),
+            static_cast<u8>((packed >> math::detail::kShiftByte3) & math::detail::kByteMask),
         };
     }
 
     // Interprets 0x00RRGGBB hex literal order.
-    [[nodiscard]] static constexpr Color FromHexRgb(u32 rgb, u8 alpha = color_detail::kOpaqueAlpha) noexcept {
+    [[nodiscard]] static constexpr Color FromHexRgb(u32 rgb, u8 alpha = math::detail::kOpaqueAlpha) noexcept {
         return Color{
-            static_cast<u8>((rgb >> color_detail::kShiftByte2) & color_detail::kByteMask),
-            static_cast<u8>((rgb >> color_detail::kShiftByte1) & color_detail::kByteMask),
-            static_cast<u8>(rgb & color_detail::kByteMask),
+            static_cast<u8>((rgb >> math::detail::kShiftByte2) & math::detail::kByteMask),
+            static_cast<u8>((rgb >> math::detail::kShiftByte1) & math::detail::kByteMask),
+            static_cast<u8>(rgb & math::detail::kByteMask),
             alpha,
         };
     }
@@ -113,39 +113,39 @@ struct Color {
     // Interprets 0xRRGGBBAA hex literal order.
     [[nodiscard]] static constexpr Color FromHexRgba(u32 rgba) noexcept {
         return Color{
-            static_cast<u8>((rgba >> color_detail::kShiftByte3) & color_detail::kByteMask),
-            static_cast<u8>((rgba >> color_detail::kShiftByte2) & color_detail::kByteMask),
-            static_cast<u8>((rgba >> color_detail::kShiftByte1) & color_detail::kByteMask),
-            static_cast<u8>(rgba & color_detail::kByteMask),
+            static_cast<u8>((rgba >> math::detail::kShiftByte3) & math::detail::kByteMask),
+            static_cast<u8>((rgba >> math::detail::kShiftByte2) & math::detail::kByteMask),
+            static_cast<u8>((rgba >> math::detail::kShiftByte1) & math::detail::kByteMask),
+            static_cast<u8>(rgba & math::detail::kByteMask),
         };
     }
 };
 
 using Color32 = Color;
 
-static_assert(sizeof(Color) == color_detail::kColorBytes);
+static_assert(sizeof(Color) == math::detail::kColorBytes);
 
 // IEC 61966-2-1 piecewise sRGB transfer functions clamped to [0, 1].
 [[nodiscard]] inline f32 SrgbToLinear(f32 c) noexcept {
     const f32 s = math::Saturate(c);
-    if (s <= color_detail::kSrgbToLinearThreshold) {
-        return s / color_detail::kSrgbLinearSlope;
+    if (s <= math::detail::kSrgbToLinearThreshold) {
+        return s / math::detail::kSrgbLinearSlope;
     }
     if (s >= 1.0f) {
         return 1.0f;
     }
-    return std::pow((s + color_detail::kSrgbOffset) / color_detail::kSrgbScale, color_detail::kSrgbGamma);
+    return std::pow((s + math::detail::kSrgbOffset) / math::detail::kSrgbScale, math::detail::kSrgbGamma);
 }
 
 [[nodiscard]] inline f32 LinearToSrgb(f32 c) noexcept {
     const f32 l = math::Saturate(c);
-    if (l <= color_detail::kLinearToSrgbThreshold) {
-        return l * color_detail::kSrgbLinearSlope;
+    if (l <= math::detail::kLinearToSrgbThreshold) {
+        return l * math::detail::kSrgbLinearSlope;
     }
     if (l >= 1.0f) {
         return 1.0f;
     }
-    return color_detail::kSrgbScale * std::pow(l, color_detail::kInvSrgbGamma) - color_detail::kSrgbOffset;
+    return math::detail::kSrgbScale * std::pow(l, math::detail::kInvSrgbGamma) - math::detail::kSrgbOffset;
 }
 
 struct LinearColor {
@@ -162,24 +162,24 @@ struct LinearColor {
 
     [[nodiscard]] Color ToColor32() const noexcept {
         return Color{
-            color_detail::UnitToU8(LinearToSrgb(r)),
-            color_detail::UnitToU8(LinearToSrgb(g)),
-            color_detail::UnitToU8(LinearToSrgb(b)),
-            color_detail::UnitToU8(a),
+            math::detail::UnitToU8(LinearToSrgb(r)),
+            math::detail::UnitToU8(LinearToSrgb(g)),
+            math::detail::UnitToU8(LinearToSrgb(b)),
+            math::detail::UnitToU8(a),
         };
     }
 
     [[nodiscard]] static LinearColor FromColor32(Color c) noexcept {
         return LinearColor{
-            SrgbToLinear(static_cast<f32>(c.r) * color_detail::kInvByteScale),
-            SrgbToLinear(static_cast<f32>(c.g) * color_detail::kInvByteScale),
-            SrgbToLinear(static_cast<f32>(c.b) * color_detail::kInvByteScale),
-            static_cast<f32>(c.a) * color_detail::kInvByteScale,
+            SrgbToLinear(static_cast<f32>(c.r) * math::detail::kInvByteScale),
+            SrgbToLinear(static_cast<f32>(c.g) * math::detail::kInvByteScale),
+            SrgbToLinear(static_cast<f32>(c.b) * math::detail::kInvByteScale),
+            static_cast<f32>(c.a) * math::detail::kInvByteScale,
         };
     }
 };
 
-static_assert(sizeof(LinearColor) == color_detail::kLinearColorBytes);
+static_assert(sizeof(LinearColor) == math::detail::kLinearColorBytes);
 
 inline constexpr LinearColor kWhite{1.0f, 1.0f, 1.0f, 1.0f};
 inline constexpr LinearColor kBlack{0.0f, 0.0f, 0.0f, 1.0f};
@@ -213,25 +213,25 @@ struct Oklab {
     constexpr bool operator==(const Oklab&) const noexcept = default;
 };
 
-static_assert(sizeof(Oklab) == color_detail::kOklabBytes);
+static_assert(sizeof(Oklab) == math::detail::kOklabBytes);
 
 [[nodiscard]] inline Oklab ToOklab(LinearColor c) noexcept {
-    const f32 r = color_detail::ClampFiniteNonNegative(c.r);
-    const f32 g = color_detail::ClampFiniteNonNegative(c.g);
-    const f32 b = color_detail::ClampFiniteNonNegative(c.b);
+    const f32 r = math::detail::ClampFiniteNonNegative(c.r);
+    const f32 g = math::detail::ClampFiniteNonNegative(c.g);
+    const f32 b = math::detail::ClampFiniteNonNegative(c.b);
 
-    const f32 l = color_detail::kRgbToLR * r + color_detail::kRgbToLG * g + color_detail::kRgbToLB * b;
-    const f32 m = color_detail::kRgbToMR * r + color_detail::kRgbToMG * g + color_detail::kRgbToMB * b;
-    const f32 s = color_detail::kRgbToSR * r + color_detail::kRgbToSG * g + color_detail::kRgbToSB * b;
+    const f32 l = math::detail::kRgbToLR * r + math::detail::kRgbToLG * g + math::detail::kRgbToLB * b;
+    const f32 m = math::detail::kRgbToMR * r + math::detail::kRgbToMG * g + math::detail::kRgbToMB * b;
+    const f32 s = math::detail::kRgbToSR * r + math::detail::kRgbToSG * g + math::detail::kRgbToSB * b;
 
     const f32 l_cbrt = std::cbrt(l);
     const f32 m_cbrt = std::cbrt(m);
     const f32 s_cbrt = std::cbrt(s);
 
     return Oklab{
-        color_detail::kLmsToOkLL * l_cbrt + color_detail::kLmsToOkLM * m_cbrt + color_detail::kLmsToOkLS * s_cbrt,
-        color_detail::kLmsToOkAL * l_cbrt + color_detail::kLmsToOkAM * m_cbrt + color_detail::kLmsToOkAS * s_cbrt,
-        color_detail::kLmsToOkBL * l_cbrt + color_detail::kLmsToOkBM * m_cbrt + color_detail::kLmsToOkBS * s_cbrt,
+        math::detail::kLmsToOkLL * l_cbrt + math::detail::kLmsToOkLM * m_cbrt + math::detail::kLmsToOkLS * s_cbrt,
+        math::detail::kLmsToOkAL * l_cbrt + math::detail::kLmsToOkAM * m_cbrt + math::detail::kLmsToOkAS * s_cbrt,
+        math::detail::kLmsToOkBL * l_cbrt + math::detail::kLmsToOkBM * m_cbrt + math::detail::kLmsToOkBS * s_cbrt,
         math::Saturate(c.a),
     };
 }
@@ -242,18 +242,18 @@ static_assert(sizeof(Oklab) == color_detail::kOklabBytes);
         return LinearColor{0.0f, 0.0f, 0.0f, safe_alpha};
     }
 
-    const f32 l_root = c.l + color_detail::kOkToLA * c.a + color_detail::kOkToLB * c.b;
-    const f32 m_root = c.l + color_detail::kOkToMA * c.a + color_detail::kOkToMB * c.b;
-    const f32 s_root = c.l + color_detail::kOkToSA * c.a + color_detail::kOkToSB * c.b;
+    const f32 l_root = c.l + math::detail::kOkToLA * c.a + math::detail::kOkToLB * c.b;
+    const f32 m_root = c.l + math::detail::kOkToMA * c.a + math::detail::kOkToMB * c.b;
+    const f32 s_root = c.l + math::detail::kOkToSA * c.a + math::detail::kOkToSB * c.b;
 
     const f32 l = l_root * l_root * l_root;
     const f32 m = m_root * m_root * m_root;
     const f32 s = s_root * s_root * s_root;
 
     return LinearColor{
-        math::Saturate(color_detail::kLmsToRgbRL * l + color_detail::kLmsToRgbRM * m + color_detail::kLmsToRgbRS * s),
-        math::Saturate(color_detail::kLmsToRgbGL * l + color_detail::kLmsToRgbGM * m + color_detail::kLmsToRgbGS * s),
-        math::Saturate(color_detail::kLmsToRgbBL * l + color_detail::kLmsToRgbBM * m + color_detail::kLmsToRgbBS * s),
+        math::Saturate(math::detail::kLmsToRgbRL * l + math::detail::kLmsToRgbRM * m + math::detail::kLmsToRgbRS * s),
+        math::Saturate(math::detail::kLmsToRgbGL * l + math::detail::kLmsToRgbGM * m + math::detail::kLmsToRgbGS * s),
+        math::Saturate(math::detail::kLmsToRgbBL * l + math::detail::kLmsToRgbBM * m + math::detail::kLmsToRgbBS * s),
         safe_alpha,
     };
 }

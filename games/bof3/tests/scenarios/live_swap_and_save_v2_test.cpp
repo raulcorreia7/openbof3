@@ -35,13 +35,13 @@ constexpr u32 kSaveStateTag = 0x53574150u;
 constexpr i32 kLowPriority = 10;
 constexpr i32 kMidPriority = 20;
 constexpr i32 kHighPriority = 30;
-constexpr core::StrID kUIBackendTag{"test.ui_backend"};
-constexpr core::StrID kUIMenuTag{"test.ui_menu"};
-constexpr core::StrID kBattleRulesTag{"test.battle_rules"};
-constexpr core::StrID kAssetValid{"char.ryu"};
-constexpr core::StrID kAssetMissingMesh{"char.missing_3d"};
-constexpr core::StrID kClipIdle{"idle"};
-constexpr core::StrID kSocketWeapon{"hand_r"};
+constexpr core::StrID kUIBackendTag = "test.ui_backend"_id;
+constexpr core::StrID kUIMenuTag = "test.ui_menu"_id;
+constexpr core::StrID kBattleRulesTag = "test.battle_rules"_id;
+constexpr core::StrID kAssetValid = "char.ryu"_id;
+constexpr core::StrID kAssetMissingMesh = "char.missing_3d"_id;
+constexpr core::StrID kClipIdle = "idle"_id;
+constexpr core::StrID kSocketWeapon = "hand_r"_id;
 
 class UIBackendAdapter final : public openbof::ISubsystem {
 public:
@@ -162,7 +162,7 @@ TEST_CASE("scenario live_swap_and_save_v2: SubsystemRegistry swaps preserve simu
         base.max_ap = kHeroAp;
         base.power = kHeroPower + i;
         reg.emplace<BaseAttributes>(member, base);
-        reg.emplace<Vitals>(member, Vitals{base.max_hp, base.max_ap, 0.0, kDefaultAtbThreshold});
+        reg.emplace<Vitals>(member, Vitals{base.max_hp, base.max_ap});
         reg.emplace<IsAlly>(member);
         REQUIRE(AddPartyMember(roster, member, true));
     }

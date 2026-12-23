@@ -44,6 +44,23 @@ struct TitleChoice {
     static constexpr u32 kMaxHeight = 128u;
     static constexpr u32 kSlideDurationTicks = 16u;
 
+    void AdvanceSlide() noexcept {
+        ++slide_ticks;
+        top = std::min(top + kSlideStep, new_game ? kMaxHeight : kMinHeight);
+        bottom = std::min(bottom + kSlideStep, new_game ? kMinHeight : kMaxHeight);
+        if (slide_ticks == kSlideDurationTicks) phase = Phase::Pick;
+    }
+
+    [[nodiscard]] Step AdvancePick(Input input) noexcept {
+        if (!input.enabled) return {};
+        const bool moved = has_save && input.vertical_pressed;
+        if (moved) new_game = !new_game;
+        top = new_game ? std::min(top + kSlideStep, kMaxHeight) : std::max(top - kSlideStep, kMinHeight);
+        bottom = new_game ? std::max(bottom - kSlideStep, kMinHeight) : std::min(bottom + kSlideStep, kMaxHeight);
+        if (input.accept_pressed) phase = Phase::Fade;
+        return {moved, input.accept_pressed};
+    }
+
     // Draw the current state before advancing. Input edges are not buffered across the slide.
     [[nodiscard]] Step Advance(Input input) noexcept {
         switch (phase) {
@@ -51,20 +68,10 @@ struct TitleChoice {
             phase = Phase::Slide;
             break;
         case Phase::Slide:
-            ++slide_ticks;
-            top = std::min(top + kSlideStep, new_game ? kMaxHeight : kMinHeight);
-            bottom = std::min(bottom + kSlideStep, new_game ? kMinHeight : kMaxHeight);
-            if (slide_ticks == kSlideDurationTicks) phase = Phase::Pick;
+            AdvanceSlide();
             break;
-        case Phase::Pick: {
-            if (!input.enabled) break;
-            const bool moved = has_save && input.vertical_pressed;
-            if (moved) new_game = !new_game;
-            top = new_game ? std::min(top + kSlideStep, kMaxHeight) : std::max(top - kSlideStep, kMinHeight);
-            bottom = new_game ? std::max(bottom - kSlideStep, kMinHeight) : std::min(bottom + kSlideStep, kMaxHeight);
-            if (input.accept_pressed) phase = Phase::Fade;
-            return {moved, input.accept_pressed};
-        }
+        case Phase::Pick:
+            return AdvancePick(input);
         case Phase::Fade:
             if (input.window_idle) return {.destination = new_game ? Destination::NewGame : Destination::Continue};
             break;

@@ -60,7 +60,7 @@ inline constexpr u32 kVsmPoolTexDimMin = 128u;
 inline constexpr i32 kMesh3dBackendPriority = 10;
 inline constexpr i32 kRig2dBackendPriority = 5;
 
-enum class NextGenSubsystem : u32 {
+enum class NextGenSubsystem : u16 {
     DrawBatcher = 1u << 0u,
     MaterialMaps = 1u << 1u,
     ShadowAtlas = 1u << 2u,

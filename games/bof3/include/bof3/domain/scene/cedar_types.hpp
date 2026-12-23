@@ -37,14 +37,43 @@ struct Angle {
     i32 pitch{}, roll{};
 };
 
+inline constexpr Position kDefaultTreePos{71, 29};
+inline constexpr Position kDefaultCabinPos{43, 32};
+inline constexpr Position kDefaultBedsidePos{82, 35};
+inline constexpr Position kDefaultDoorwayPos{79, 5};
+inline constexpr Position kDefaultDreamPos{96, 18};
+inline constexpr Position kDefaultMorningPos{95, 49};
+inline constexpr Position kDefaultOutlookPos{33, 0};
+inline constexpr Position kDefaultRoadPos{22, 0};
+inline constexpr Position kDefaultHutPos{84, 29};
+inline constexpr Angle kDefaultFirstAngle{-462, 622};
+inline constexpr Angle kDefaultMiddleAngle{-682, 512};
+inline constexpr Angle kDefaultCloseAngle{-858, 512};
+inline constexpr u32 kDefaultPanTicks{80};
+inline constexpr i32 kDefaultLift{32};
+inline constexpr i32 kDefaultHeight{2560};
+inline constexpr i32 kDefaultSpeed{32};
+
 struct Rules {
     Lineup opening{Lineup::Ryu::Pajamas, true, false, false};
     Lineup farm{Lineup::Ryu::Young, false, true, true};
-    Position tree{71, 29}, cabin{43, 32}, bedside{82, 35}, doorway{79, 5}, dream{96, 18}, morning{95, 49};
-    Position outlook{33, 0}, road{22, 0}, hut{84, 29};
-    Angle first{-462, 622}, middle{-682, 512}, close{-858, 512};
-    u32 pan_ticks{80};
-    i32 lift{32}, height{2560}, speed{32}, plates{1};
+    Position tree = kDefaultTreePos;
+    Position cabin = kDefaultCabinPos;
+    Position bedside = kDefaultBedsidePos;
+    Position doorway = kDefaultDoorwayPos;
+    Position dream = kDefaultDreamPos;
+    Position morning = kDefaultMorningPos;
+    Position outlook = kDefaultOutlookPos;
+    Position road = kDefaultRoadPos;
+    Position hut = kDefaultHutPos;
+    Angle first = kDefaultFirstAngle;
+    Angle middle = kDefaultMiddleAngle;
+    Angle close = kDefaultCloseAngle;
+    u32 pan_ticks = kDefaultPanTicks;
+    i32 lift = kDefaultLift;
+    i32 height = kDefaultHeight;
+    i32 speed = kDefaultSpeed;
+    i32 plates{1};
 };
 
 struct Input {

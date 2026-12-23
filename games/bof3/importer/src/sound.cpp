@@ -19,6 +19,7 @@ using sound::RenderEffect;
 using sound::RenderMusic;
 
 constexpr u16 kEmiTypeCues = 8u;
+constexpr u16 kEmiTypeSep = 10u;
 
 std::vector<AudioClip> SoundBank(const DiscSource& disc) {
     std::vector<AudioClip> clips;
@@ -126,6 +127,58 @@ extern "C" bool engine_select_media(void* catalog, u32 id, AudioClip* clip, std:
         *error = e.what();
         return false;
     }
+}
+
+struct ResolvedMediaIds {
+    std::vector<u32> score_media_ids;
+    std::vector<u32> battle_media_ids;
+    std::vector<u32> xa_media_ids;
+};
+
+namespace {
+
+void IndexMusicTracksOnly(const DiscSource& disc, StrView path, std::vector<Track>& tracks) {
+    const auto archive = ReadArchive(disc, path);
+    for (const auto& file : archive.entries) {
+        if (file.file_type != kEmiTypeSep) continue;
+        const auto package = bof3::retail::ParseSep(file.payload);
+        for (u32 i = 0u; i < package.sequences.size(); ++i) {
+            if (sound::HasNotes(package.sequences[i])) tracks.push_back({Str(path), file.ram_ptr, i, TrackKind::Music});
+        }
+    }
+}
+
+u32 FindMediaTrackId(Span<const Str> names, StrView target) noexcept {
+    const auto it = std::ranges::find(names, target);
+    return it == names.end() ? 0u : static_cast<u32>(it - names.begin()) + 1u;
+}
+
+} // namespace
+
+// Resolves 1-based MediaCatalog track IDs matching scores, battle packages (slot 0), and scenario XA cues.
+// Music and XA sort strictly ahead of Movie and Sample in MediaCatalog, so skipping VAB sample bodies preserves IDs.
+ResolvedMediaIds ResolveMediaCatalogIds(const DiscSource& disc, Span<const Str> scores,
+                                        Span<const Str> battle_packages) {
+    std::vector<Track> tracks;
+    for (const auto& file : disc.ListFiles(".emi")) IndexMusicTracksOnly(disc, file.path, tracks);
+    IndexStreams(disc, tracks);
+    std::ranges::sort(tracks, [](const Track& a, const Track& b) {
+        return std::tie(a.kind, a.path, a.bank, a.index) < std::tie(b.kind, b.path, b.bank, b.index);
+    });
+    std::vector<Str> names;
+    names.reserve(tracks.size());
+    ResolvedMediaIds out{};
+    for (usize i = 0u; i < tracks.size(); ++i) {
+        names.push_back(TrackName(tracks[i]));
+        if (tracks[i].kind == TrackKind::Xa) out.xa_media_ids.push_back(static_cast<u32>(i) + 1u);
+    }
+    out.score_media_ids.reserve(scores.size());
+    for (const Str& score : scores) out.score_media_ids.push_back(FindMediaTrackId(names, score));
+    out.battle_media_ids.reserve(battle_packages.size());
+    for (const Str& pkg : battle_packages) {
+        out.battle_media_ids.push_back(pkg.empty() ? 0u : FindMediaTrackId(names, ScoreName(pkg, 0u)));
+    }
+    return out;
 }
 
 } // namespace bof3::importer

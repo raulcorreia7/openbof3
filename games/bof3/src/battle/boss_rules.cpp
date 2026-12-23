@@ -19,7 +19,7 @@ constexpr u8 kBossPriorityEnraged = 4;
 
 MineCollapse BossRules::EvaluateMineCollapse(u32 ai_id, u32 encounter_id, u8 step, u16 shared_timer,
                                              u8 actor_timer) noexcept {
-    using namespace boss_detail;
+    using namespace detail;
     if (ai_id != kMineCrew && ai_id != kGary && ai_id != kMogu) {
         return {};
     }
@@ -60,11 +60,11 @@ MineCollapse BossRules::EvaluateMineCollapse(u32 ai_id, u32 encounter_id, u8 ste
 }
 
 BossEnemySpec BossRules::EnemySpec(u32 ai_id, u8 var2) noexcept {
-    return boss_detail::LookupEnemySpec(ai_id, var2);
+    return detail::LookupEnemySpec(ai_id, var2);
 }
 
 BossEncounterSpec BossRules::EncounterSpec(u32 encounter_id) noexcept {
-    return boss_detail::LookupEncounterSpec(encounter_id);
+    return detail::LookupEncounterSpec(encounter_id);
 }
 
 BossEndingDecision BossRules::EvaluateEnding(u32 encounter_id, u8 result_flags, u8 current_script_var0) noexcept {

@@ -40,7 +40,6 @@ inline constexpr i32 kPlateAwardRequest = 22;
 } // namespace detail::ambush
 
 [[nodiscard]] constexpr Cue AdvanceAmbushLift(State& state, const Rules& rules, Input input) noexcept {
-    namespace k = detail::ambush;
     switch (state.phase) {
     case 0:
         state.phase = 1;
@@ -48,16 +47,16 @@ inline constexpr i32 kPlateAwardRequest = 22;
     case 1:
     case 2: {
         const bool rising = state.phase == 1;
-        if (!rising && state.request != k::kLiftStartRequest) return {};
+        if (!rising && state.request != detail::ambush::kLiftStartRequest) return {};
         if (input.next_tick < rules.pan_ticks)
             return {.kind = Cue::Lift, .offset = rising ? rules.lift : -rules.lift, .tick = input.next_tick};
         ++state.phase;
         return {.kind = Cue::Settle, .offset = rising ? rules.height : 0};
     }
-    case k::kPhaseLiftSettled:
-        return {state.request == k::kPromptRequest ? Cue::Prompt : Cue::None};
-    case k::kPhaseLiftReady:
-        if (state.request == k::kReadyRequest && !input.moving) {
+    case detail::ambush::kPhaseLiftSettled:
+        return {state.request == detail::ambush::kPromptRequest ? Cue::Prompt : Cue::None};
+    case detail::ambush::kPhaseLiftReady:
+        if (state.request == detail::ambush::kReadyRequest && !input.moving) {
             state.phase = 0;
             return {Cue::AmbushReady};
         }
@@ -68,29 +67,31 @@ inline constexpr i32 kPlateAwardRequest = 22;
 }
 
 [[nodiscard]] constexpr Cue AdvanceAmbushShots(State& state, const Rules& rules, Input input) noexcept {
-    namespace k = detail::ambush;
     switch (state.phase) {
-    case k::kPhaseShotTheme:
-        if (state.request == k::kShotThemeRequest) {
-            state.phase = k::kPhaseShotMiddle;
+    case detail::ambush::kPhaseShotTheme:
+        if (state.request == detail::ambush::kShotThemeRequest) {
+            state.phase = detail::ambush::kPhaseShotMiddle;
             return {Cue::Theme};
         }
         return {};
-    case k::kPhaseShotMiddle:
-        return state.request == k::kShotMiddleRequest ? Cue{.kind = Cue::Shot, .angle = rules.middle} : Cue{};
-    case k::kPhaseShotClose:
-        return state.request == k::kShotCloseRequest ? Cue{.kind = Cue::Shot, .angle = rules.close} : Cue{};
-    case k::kPhaseShotLast:
-        return state.request == k::kShotLastRequest ? Cue{.kind = Cue::LastShot, .angle = rules.middle} : Cue{};
-    case k::kPhaseShotLock:
+    case detail::ambush::kPhaseShotMiddle:
+        return state.request == detail::ambush::kShotMiddleRequest ? Cue{.kind = Cue::Shot, .angle = rules.middle}
+                                                                   : Cue{};
+    case detail::ambush::kPhaseShotClose:
+        return state.request == detail::ambush::kShotCloseRequest ? Cue{.kind = Cue::Shot, .angle = rules.close}
+                                                                  : Cue{};
+    case detail::ambush::kPhaseShotLast:
+        return state.request == detail::ambush::kShotLastRequest ? Cue{.kind = Cue::LastShot, .angle = rules.middle}
+                                                                 : Cue{};
+    case detail::ambush::kPhaseShotLock:
         if (!input.actor_busy) {
-            state.phase = k::kPhaseShotEnd;
-            state.request = k::kShotLockRequest;
+            state.phase = detail::ambush::kPhaseShotEnd;
+            state.request = detail::ambush::kShotLockRequest;
             return {Cue::Lock};
         }
         return {};
-    case k::kPhaseShotEnd:
-        if (state.request == k::kShotEndRequest) {
+    case detail::ambush::kPhaseShotEnd:
+        if (state.request == detail::ambush::kShotEndRequest) {
             state = {.request = state.request};
             return {Cue::AmbushEnd};
         }
@@ -101,29 +102,28 @@ inline constexpr i32 kPlateAwardRequest = 22;
 }
 
 [[nodiscard]] constexpr Cue AdvanceAmbushRoad(State& state, const Rules& rules, Input input) noexcept {
-    namespace k = detail::ambush;
-    if (state.phase >= k::kPhaseShotTheme) return AdvanceAmbushShots(state, rules, input);
+    if (state.phase >= detail::ambush::kPhaseShotTheme) return AdvanceAmbushShots(state, rules, input);
     switch (state.phase) {
-    case k::kPhaseRoadStart:
-        state.phase = k::kPhaseRoadTrack;
+    case detail::ambush::kPhaseRoadStart:
+        state.phase = detail::ambush::kPhaseRoadTrack;
         return {Cue::RoadParty};
-    case k::kPhaseRoadTrack:
+    case detail::ambush::kPhaseRoadTrack:
         if (state.request == 1) {
-            state.phase = k::kPhaseRoadFirstMove;
+            state.phase = detail::ambush::kPhaseRoadFirstMove;
             return {.kind = Cue::Track, .target = rules.outlook, .speed = rules.speed};
         }
         return {};
-    case k::kPhaseRoadFirstMove:
-    case k::kPhaseRoadSecondMove:
+    case detail::ambush::kPhaseRoadFirstMove:
+    case detail::ambush::kPhaseRoadSecondMove:
         if (!input.moving) {
-            const bool first = state.phase == k::kPhaseRoadFirstMove;
-            state.phase = first ? k::kPhaseRoadFirstShot : k::kPhaseShotTheme;
-            state.request = first ? 2 : k::kRoadResumeRequest;
+            const bool first = state.phase == detail::ambush::kPhaseRoadFirstMove;
+            state.phase = first ? detail::ambush::kPhaseRoadFirstShot : detail::ambush::kPhaseShotTheme;
+            state.request = first ? 2 : detail::ambush::kRoadResumeRequest;
             return {Cue::Signal};
         }
         return {};
-    case k::kPhaseRoadFirstShot:
-        if (state.request == k::kRoadFirstShotRequest)
+    case detail::ambush::kPhaseRoadFirstShot:
+        if (state.request == detail::ambush::kRoadFirstShotRequest)
             return {.kind = Cue::FirstShot, .target = rules.road, .speed = rules.speed, .angle = rules.first};
         return {};
     default:
@@ -137,7 +137,6 @@ inline constexpr i32 kPlateAwardRequest = 22;
 }
 
 [[nodiscard]] constexpr Cue AdvancePlate(State& state, const Rules& rules, Input input) noexcept {
-    namespace k = detail::ambush;
     switch (state.phase) {
     case 0:
         state.phase = input.rei_leads ? 2 : 1;
@@ -150,19 +149,19 @@ inline constexpr i32 kPlateAwardRequest = 22;
         return {};
     case 2:
         if (!input.message) {
-            state.phase = k::kPhasePlateEnter;
+            state.phase = detail::ambush::kPhasePlateEnter;
             return {Cue::Unlock};
         }
         return {};
-    case k::kPhasePlateEnter:
-        state.phase = k::kPhasePlateInside;
+    case detail::ambush::kPhasePlateEnter:
+        state.phase = detail::ambush::kPhasePlateInside;
         return {Cue::EnterHut, rules.hut};
-    case k::kPhasePlateInside:
+    case detail::ambush::kPhasePlateInside:
         state.request = 2;
-        state.phase = k::kPhasePlateAward;
+        state.phase = detail::ambush::kPhasePlateAward;
         return {Cue::Inside};
-    case k::kPhasePlateAward:
-        if (state.request == k::kPlateAwardRequest) {
+    case detail::ambush::kPhasePlateAward:
+        if (state.request == detail::ambush::kPlateAwardRequest) {
             state = {0, state.request, 1, 2};
             return {.kind = Cue::Award, .plates = rules.plates};
         }

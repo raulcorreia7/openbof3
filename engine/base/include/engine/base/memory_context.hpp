@@ -5,7 +5,7 @@
 //   Tier 2: ScratchGuard / acquire_scratch() (thread-local leases with conflict avoidance)
 //   Tier 3: FrameArena (ping-pong A/B per-frame allocator)
 //   Tier 4: AreaArena (scene reset) + PoolArena<T> (generational handles) + TLSFPool (O(1) bounded pool)
-//   Tier 5: engine_alloc / engine_free (aligned engine heap boundary)
+//   Tier 5: core::HeapAlloc / core::HeapFree (aligned heap boundary)
 
 #include <engine/base/arena.hpp>
 #include <engine/base/tlsf_pool.hpp>
@@ -99,12 +99,12 @@ public:
     }
     [[nodiscard]] const TLSFPool& TlsfPool() const noexcept { return m_tlsf_pool; }
 
-    // Tier-5 aligned engine heap boundary.
+    // Tier-5 aligned heap boundary.
     [[nodiscard]] static void* HeapAlloc(usize size, usize alignment = kDefaultAlign) noexcept {
-        return EngineAlloc(size, alignment);
+        return core::HeapAlloc(size, alignment);
     }
 
-    static void HeapFree(void* ptr) noexcept { EngineFree(ptr); }
+    static void HeapFree(void* ptr) noexcept { core::HeapFree(ptr); }
 
     [[nodiscard]] MemoryTelemetry Telemetry() const noexcept;
 

@@ -16,7 +16,7 @@ Run [make run](../../README.md) with the USA CUE file and its BIN tracks togethe
 
 A profile's `input.toml` overrides the game defaults. For example, put `confirm = ["Z", "Space"]` under `[keyboard]`. A duplicate TOML key invalidates the override. A Start press skips the opening. Confirm leaves it running.
 
-Use `make run` to play through Dauna Mine. The `make run-legacy` comparison stops at the mine camera and uses WASD, Enter to confirm and Tab for Start. See [disc playback](compatibility.md) for the independent external core option.
+Use `make run` to play through Dauna Mine.
 
 ## Output filters
 
@@ -147,7 +147,6 @@ Both launch commands use `BOF3_DISC` unless you pass `DISC` for one run. Quote f
 
 ```sh
 make run DISC="$HOME/Downloads/Breath of Fire III (USA)"
-make run-legacy DISC='~/Downloads/Breath\ of\ Fire\ III\ \(USA\)/'
 ```
 
 Make and the replay tool prefer an existing filename, then expand `~/` and remove backslashes before spaces and parentheses as needed. When running `openbof` directly, pass the shell-expanded path to `--disc`.
@@ -171,11 +170,27 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 
 The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/importer/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/src/module/game_host.cpp) loads [game.so](../../games/bof3/src/game.cpp). The `session adapter` supplies a versioned table and keeps the private provider alive. Linux maps a private copy of the provider per package. Use distinct save profiles when running two worlds. The [campaign lifetime test](../../games/bof3/tests/runtime_test.cpp) advances them on the same thread, unloads one and continues the other. Simulation follows the provider clock. Only a tick advances the machine. The host drains the borrowed stereo stream before asking for a frame. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time. The native [comparison module](../../games/bof3/src/native_game.cpp) runs the [five-mode dispatcher](../../games/bof3/src/runtime.cpp) separately.
-
-The legacy `video adapter` and `OpenBOF::Video` surface library were archived at tag `archive/pre-cleanroom-cutoff`.
+[GameHost](../../engine/sim/src/module/game_host.cpp) loads [game.so](../../games/bof3/src/game_module.cpp), which wraps the single-world BOF3 runtime in [world/world_lifecycle.cpp](../../games/bof3/src/world/world_lifecycle.cpp). Use distinct save profiles when running two worlds. The [runtime test suite](../../games/bof3/tests/field_and_act1_test.cpp) and [scenario test suite](../../games/bof3/tests/scenarios) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
+
+### Cooked campaign packs and UI backends
+
+Cook a standalone `.pk4` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/importer/src/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
+
+```sh
+build/linux-dev-gpu/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.pk4
+python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.pk4
+```
+
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`world_lifecycle.cpp`](../../games/bof3/src/world/world_lifecycle.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/include/bof3/cooked_content.hpp) chunks over `AsyncVFS`:
+
+```sh
+build/linux-dev-gpu/bin/openbof --pack build/bof3_campaign.pk4
+build/linux-dev-gpu/bin/openbof_headless --pack build/bof3_campaign.pk4 --game build/linux-dev-gpu/lib/game.so --ticks 60
+```
+
+Select UI presentation with `--ui-backend overlay` (default) or `--ui-backend rml`. The `rml` backend runs the zero-network RML/RCSS Flexbox parser in [`ui_document_rml.cpp`](../../engine/client/src/ui/ui_document_rml.cpp) against [`games/bof3/ui/screens/`](../../games/bof3/ui/screens).
 
 ### HDR and companion brightmap status
 
@@ -184,10 +199,11 @@ Currently implemented in code:
 - `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::supports_swapchain_composition`, `rhi::Device::configure_swapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::swapchain_composition` in [`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/src/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/src/sdl_gpu/resources.cpp), alongside `swapchain_format` and `acquire_swapchain_texture` without leaking SDL headers into public interfaces.
 - `client::TonemapOperator`, `client::TonemapParams`, `client::agx_tonemap`, `client::aces_tonemap`, and `client::apply_tonemap` in [`frame_graph.hpp`](../../engine/client/include/engine/client/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
 - Companion brightmap sidecar resolution (`_e.png`, `_brightmap.png`, `_emissive.png` priority order with case-insensitive `io::vfs` lookup), decoding via `engine/base` image decoders, and emissive tint extraction in [`brightmap.hpp`](../../engine/client/include/engine/client/brightmap.hpp), plus `client::apply_brightmap_emissive` for `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp).
+- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), brightmap fragment sampler slot 1, half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer/draw.cpp`](../../engine/hosts/client/renderer/draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
 
 Planned / target (not yet wired in runtime presentation):
 
-- Live GPU tone-mapping shader passes, runtime client swapchain/brightmap wiring for replacement texture packs, and physical HDR monitor calibration.
+- Physical HDR monitor calibration and replacement-texture brightmap pack authoring.
 
 ## Reproduce the evidence
 
@@ -202,17 +218,20 @@ python3 -B games/bof3/tools/replay.py --audit path/to/evidence.json
 
 For custom recordings, put the original `.replay` path before `--audit`. Keep the entire run directory. Review reads both trials, compares the original PNGs at the specified ticks, checks card hashes and rechecks the stereo samples. A single trial cannot pass this review. A passing result describes the recorded build. It cannot certify another build, physical output or interactive coverage.
 
-To compare all image installs and evictions, use the two pinned Linux Ninja builds. The `trace builder` relinks private copies of both programs in a new directory. Give it the build directory containing the reference runner’s `build.ninja`. The registry source must match the pin.
-
-```sh
-python3 -B games/bof3/transition/trace/build.py --enhanced path/to/enhanced-build --out build/image-trace
-python3 -B games/bof3/tools/replay.py dauna-exit --trace-build build/image-trace --capture-only
-```
-
-Each trial keeps `enhanced.tsv` and `openbof.tsv`. The checker compares every byte, validates the complete stack at each event and matches the events to the recording. Run `python3 -B games/bof3/tools/image_trace.py path/to/enhanced.tsv path/to/openbof.tsv` from the repository root to print the recording metadata. A normal run without the tracing binaries checks the resident image at each command boundary. Older custom recordings with `images` metadata can still be played without tracing.
-
-To record a fresh opening, build the campaign and [reference runner](../plans/full-transparent-port.md#reproduce-a-session), set `BOF3_DISC` and run `python3 -B games/bof3/tools/replay.py new-game`. The real-disc client suite runs with `make test PRESET=linux-sdl-gpu JOBS=4`.
+Run `python3 -B games/bof3/tools/replay.py new-game` with `BOF3_DISC` set and both hosts built to record a fresh opening. The real-disc client suite runs with `make test PRESET=linux-sdl-gpu JOBS=4`.
 
 The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.
 
 The [rewrite dashboard](../REWRITE.md) distinguishes decoder coverage from interactive execution. There is no verified start-to-credits route in the current client.
+
+## In-engine editor workspace
+
+Start the interactive client with `--editor` (or press `F12` in `--dev-mode`) to open [`client::EditorWorkspace`](../../engine/client/include/engine/client/editor_workspace.hpp), a game-agnostic 4-dock workspace rendered with zero allocations when closed:
+
+- **Top transport toolbar:** Play-In-Editor controls (`Play`, `Pause`, `Stop`, `Step`, time scale `0.25x` to `4.0x`) backed by `SimWorld` plus `GameHost::SaveModuleState` / `RestoreModuleState` rollback snapshots, gizmo toggles, and live module/mod/asset/shader reload triggers.
+- **Left hierarchy dock:** Active scene/location, live entity list, camera/mesh/sprite telemetry, and click selection.
+- **Center 3D viewport:** Clear live render target framed with near-plane clipped 3D world geometry (`world_scene.cpp`), XZ tile grid, selected entity wire bounds with RGB axes, camera target reticle, and orbit Free-Cam override (right-mouse drag and scroll wheel).
+- **Right inspector dock:** Reflected entity component fields, telemetry counters, and live environment/post-processing overrides.
+- **Bottom tabbed dock:** `Console & Luau` command REPL, `Project & Prototypes` module/schema browser, and `Profiler & Memory` 120-frame histogram with 5-tier arena bars.
+
+In `--offscreen` mode, `editor <open|close|toggle|play|pause|stop|step|tab|select|gizmos|freecam|timescale|exec>` drives the workspace deterministically (angles in degrees for `freecam yaw|pitch`).

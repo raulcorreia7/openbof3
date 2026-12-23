@@ -81,8 +81,6 @@ add_subdirectory(vendor/openbof EXCLUDE_FROM_ALL)
 openbof_add_game(my_game src/game.cpp PACK pack)
 ```
 
-For modules that explicitly need direct EnTT registry access inside a matching C++23 build, link `openbof::sdk_api` and export the legacy `engine_game_get_api` entry point. That shared-registry path grants access to the [host bridge](host_bridge.hpp) but requires matching C++23, EnTT, and compiler layouts on both sides.
-
 An embedded build leaves the campaign, example, presentation libraries and importers off by default. Enable `OPENBOF_BUILD_CLIENT` and select `ENGINE_RHI_BACKEND=sdl_gpu` for the graphical host. For stand-alone gameplay rules, set `OPENBOF_BUILD_GAMEPLAY` before adding the subdirectory and link `bof3::gameplay`. The [gameplay consumer](../../../../games/bof3/tests/gameplay_consumer) exercises extended parties, vitals and wide effect slots without loading a disc or the campaign.
 
 ## Run the SDK tests
@@ -150,7 +148,6 @@ emcmake cmake -S games/bof3 -B build/wasm -G Ninja -DCMAKE_BUILD_TYPE=Release -D
 cmake --build build/wasm
 ctest --test-dir build/wasm --output-on-failure
 node build/wasm/gameplay_bench.js
-node build/wasm/video/video_bench.js
 ```
 
 For Android, install the headers as described above, then build the [example modules](../../../tests/external).
@@ -163,4 +160,4 @@ cmake -S sdk/tests/external -B build/android-modules -G Ninja \
 cmake --build build/android-modules
 ```
 
-See the [independent consumer](../../../../games/bof3/tests/gameplay_consumer/main.cpp) for standalone `OpenBOF::Gameplay` usage. The legacy `OpenBOF::Video` surface library is archived at tag `archive/pre-cleanroom-cutoff`.
+See the [independent consumer](../../../../games/bof3/tests/gameplay_consumer/main.cpp) for standalone `OpenBOF::Gameplay` usage.

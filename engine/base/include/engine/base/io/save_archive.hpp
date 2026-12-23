@@ -2,7 +2,7 @@
 
 // Portable, uncapped save archive container and slot-store seam.
 // Uses schema_version = 1 with IEEE CRC-32 integrity and extensible per-archive and
-// per-slot typed sections (metadata, mod data, DLC data, legacy imports, custom kinds).
+// per-slot typed sections (metadata, mod data, DLC data, classic imports, custom kinds).
 
 #include <engine/base/scalars.hpp>
 #include <engine/base/types.hpp>
@@ -36,7 +36,7 @@ enum class SectionKind : u16 {
     CoreMetadata = 1U,
     ModData = 2U,
     DlcData = 3U,
-    LegacyImport = 4U,
+    ClassicImport = 4U,
     Custom = 0x8000U,
 };
 

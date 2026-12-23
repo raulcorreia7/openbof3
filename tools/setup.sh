@@ -135,7 +135,4 @@ else
     output="build/$preset"
 fi
 cmake --preset "$preset" -B "$output" "$@"
-if [[ $preset == linux-game ]]; then
-    cmake --build "$output" --target campaign_runtime-configure
-fi
 echo "Ready for make build PRESET=$preset"

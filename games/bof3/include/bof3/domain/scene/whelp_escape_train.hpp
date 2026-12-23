@@ -42,29 +42,28 @@ inline constexpr u32 kEscapeMinersRequest = 4u;
 
 [[nodiscard]] constexpr Effects AdvanceCaptureHoist(State& state, const Input& input) noexcept {
     using enum Action;
-    namespace k = detail::escape;
     switch (state.phase) {
-    case k::kPhaseCaptureHold:
+    case detail::escape::kPhaseCaptureHold:
         // Count only frames with no active window effect. Unlike the
         // following pan, this wait ends on the last decrement.
         if (input.idle && --state.remaining == 0) {
-            state.remaining = k::kCaptureHoistTicks;
+            state.remaining = detail::escape::kCaptureHoistTicks;
             ++state.phase;
             return {Hoist};
         }
         break;
-    case k::kPhaseCapturePan:
+    case detail::escape::kPhaseCapturePan:
         if (!TickRemaining(state.remaining)) return {Pan};
         ++state.phase;
         return {.request_delta = 1};
-    case k::kPhaseCaptureRestore:
-        if (input.request == k::kCaptureRestoreRequest) {
+    case detail::escape::kPhaseCaptureRestore:
+        if (input.request == detail::escape::kCaptureRestoreRequest) {
             ++state.phase;
             return {RestoreMusic};
         }
         break;
-    case k::kPhaseCaptureDock:
-        if (input.request == k::kCaptureDockRequest) {
+    case detail::escape::kPhaseCaptureDock:
+        if (input.request == detail::escape::kCaptureDockRequest) {
             state.phase = 0;
             return {EnterDock};
         }
@@ -77,24 +76,23 @@ inline constexpr u32 kEscapeMinersRequest = 4u;
 
 [[nodiscard]] constexpr Effects AdvanceCapture(State& state, const Input& input) noexcept {
     using enum Action;
-    namespace k = detail::escape;
-    if (state.phase >= k::kPhaseCaptureHold) return AdvanceCaptureHoist(state, input);
+    if (state.phase >= detail::escape::kPhaseCaptureHold) return AdvanceCaptureHoist(state, input);
     switch (state.phase) {
     case 0:
         ++state.phase;
         return {OpenRoute};
     case 1:
-        if (input.request == k::kCaptureWorkerRequest) {
+        if (input.request == detail::escape::kCaptureWorkerRequest) {
             ++state.phase; // The battle supplies the continuation.
             return {WorkerAndOperator};
         }
         break;
-    case k::kPhaseCaptureFocus:
+    case detail::escape::kPhaseCaptureFocus:
         ++state.phase;
         return {CaptureMessage};
-    case k::kPhaseCaptureWait:
+    case detail::escape::kPhaseCaptureWait:
         if (!input.blocked) {
-            state.remaining = k::kCaptureFocusTicks;
+            state.remaining = detail::escape::kCaptureFocusTicks;
             ++state.phase;
             return {FocusCage};
         }
@@ -106,10 +104,9 @@ inline constexpr u32 kEscapeMinersRequest = 4u;
 }
 
 [[nodiscard]] constexpr Effects AdvanceDock(State& state) noexcept {
-    namespace k = detail::escape;
     // The area script reuses the quake byte for its synchronization signal.
-    if (state.phase == 0 && state.strength == k::kDockSyncSignal) {
-        state.remaining = k::kDockLeaveTicks;
+    if (state.phase == 0 && state.strength == detail::escape::kDockSyncSignal) {
+        state.remaining = detail::escape::kDockLeaveTicks;
         state.phase = 2;
     } else if (state.phase == 2 && TickRemaining(state.remaining)) {
         state.phase = 0;
@@ -120,22 +117,21 @@ inline constexpr u32 kEscapeMinersRequest = 4u;
 }
 
 [[nodiscard]] constexpr Effects AdvanceRailcar(State& state, const Input& input) noexcept {
-    namespace k = detail::escape;
     const auto signal = state.strength;
     if (state.phase == 0 && input.idle) {
-        state.remaining = k::kRailcarWaitTicks;
+        state.remaining = detail::escape::kRailcarWaitTicks;
         ++state.phase;
     } else if (state.phase == 1) {
         // The final rattle consumes both random draws before changing area.
-        const bool approach = signal == k::kRailcarApproachSignal && TickRemaining(state.remaining);
+        const bool approach = signal == detail::escape::kRailcarApproachSignal && TickRemaining(state.remaining);
         if (approach) ++state.phase;
         return {.action = approach ? Action::Approach : Action::Wait, .rattle = (signal & 1u) != 0};
     } else if (state.phase == 2 && input.idle) {
         ++state.phase;
-        state.strength = k::kRailcarReadySignal;
-    } else if (state.phase == k::kRailcarReadyPhase && signal == k::kRailcarBoardSignal) {
+        state.strength = detail::escape::kRailcarReadySignal;
+    } else if (state.phase == detail::escape::kRailcarReadyPhase && signal == detail::escape::kRailcarBoardSignal) {
         state.phase = 0;
-        state.remaining = k::kRailcarBoardTicks;
+        state.remaining = detail::escape::kRailcarBoardTicks;
         return {Action::Board};
     }
     return {};
@@ -148,14 +144,14 @@ inline constexpr u32 kEscapeMinersRequest = 4u;
 }
 
 [[nodiscard]] constexpr Effects AdvanceEscape(State& state, const Input& input) noexcept {
-    namespace k = detail::escape;
     if (state.phase == 0) {
         state.phase = input.room_step;
-    } else if (state.phase == k::kEscapePhaseLeave) {
+    } else if (state.phase == detail::escape::kEscapePhaseLeave) {
         state.phase = 0;
         return {Action::Leave};
-    } else if (state.phase == k::kEscapePhaseEngineerDone || state.phase == k::kEscapePhaseForemanDone ||
-               state.phase == k::kEscapePhaseMinersDone) {
+    } else if (state.phase == detail::escape::kEscapePhaseEngineerDone ||
+               state.phase == detail::escape::kEscapePhaseForemanDone ||
+               state.phase == detail::escape::kEscapePhaseMinersDone) {
         state.phase = 0;
         return {.action = Action::Resume, .request_delta = 1};
     } else {
@@ -163,12 +159,14 @@ inline constexpr u32 kEscapeMinersRequest = 4u;
             u32 start, request;
             Action meet, battle;
         };
-        constexpr Room kRooms[]{
-            {k::kEscapeEngineerStart, k::kEscapeEngineerRequest, Action::MeetEngineer, Action::FightEngineer},
-            {k::kEscapeForemanStart, k::kEscapeForemanRequest, Action::MeetForeman, Action::FightForeman},
-            {k::kEscapeMinersStart, k::kEscapeMinersRequest, Action::MeetMiners, Action::FightMiners}};
+        constexpr Room kRooms[]{{detail::escape::kEscapeEngineerStart, detail::escape::kEscapeEngineerRequest,
+                                 Action::MeetEngineer, Action::FightEngineer},
+                                {detail::escape::kEscapeForemanStart, detail::escape::kEscapeForemanRequest,
+                                 Action::MeetForeman, Action::FightForeman},
+                                {detail::escape::kEscapeMinersStart, detail::escape::kEscapeMinersRequest,
+                                 Action::MeetMiners, Action::FightMiners}};
         for (const auto& room : kRooms) {
-            if (state.phase == room.start && (room.start == k::kEscapeEngineerStart || !input.blocked)) {
+            if (state.phase == room.start && (room.start == detail::escape::kEscapeEngineerStart || !input.blocked)) {
                 ++state.phase;
                 return {room.meet};
             }

@@ -1,7 +1,7 @@
 #pragma once
 
-// Tag-based N-vs-M battle turn pipeline, multi-phase boss StateMachine,
-// Diablo/PoE affixes with aura sockets, spells with FeedbackCue, and swappable rulesets.
+// Agility-ordered N-vs-M battle turn pipeline, multi-phase boss StateMachine,
+// spells with FeedbackCue, and swappable rulesets.
 
 #include <bof3/systems/battle_turn_regen.hpp>
 #include <bof3/systems/enemy_encounter_tier.hpp>
@@ -19,11 +19,12 @@
 
 namespace bof3::systems {
 
+using core::operator""_id;
+
 constexpr StrView kVanillaRulesetName = "vanilla";
 constexpr StrView kModernRulesetName = "modern";
-constexpr core::StrID kAffixOnHitHookId{"on_hit"};
-constexpr core::StrID kBossDefeatedEventId{"defeated"};
-constexpr core::StrID kBossPhaseDefaultSourceId{"boss_phase"};
+constexpr core::StrID kBossDefeatedEventId = "defeated"_id;
+constexpr core::StrID kBossPhaseDefaultSourceId = "boss_phase"_id;
 
 constexpr f64 kDefaultBossPhaseThresholdRatio = 0.5;
 constexpr f32 kDefaultEmitterDurationSec = 0.5f;
@@ -32,14 +33,11 @@ constexpr f32 kDefaultFeedbackDurationSec = 0.15f;
 constexpr f64 kDefaultSpellPowerScale = 1.0;
 constexpr f64 kDefaultSpellBasePower = 10.0;
 constexpr f64 kDefaultSpellAccuracyPct = 95.0;
-constexpr i32 kDefaultAffixTier = 1;
 constexpr i32 kDefaultFavoredEdgePct = 10;
 constexpr i64 kUnboundDamageCap = 0;
-constexpr f64 kDefaultTurnDtSec = 1.0;
 constexpr u64 kDefaultBattleRngSeed = 1u;
 constexpr i64 kDefaultAttackAccuracyPct = 100;
 constexpr usize kInlinePhaseCapacity = 4u;
-constexpr usize kInlineActiveAffixCapacity = 8u;
 constexpr usize kInlineTargetCapacity = 8u;
 constexpr usize kInlineTurnHistoryCapacity = 16u;
 
@@ -101,36 +99,6 @@ struct BossPhaseChangedEvent {
     BossPhase previous = BossPhase::Dormant;
     BossPhase current = BossPhase::PhaseOne;
     core::StrID on_enter_event{};
-};
-
-struct AuraSocket {
-    core::StrID aura_id{};
-    f64 radius = 0.0;
-    bool affects_allies = true;
-    bool affects_enemies = false;
-    core::SmallVector<StatModifier, kInlinePhaseCapacity> aura_modifiers;
-};
-
-struct AffixPrototype {
-    core::StrID id{};
-    Str name;
-    core::SmallVector<StatModifier, kInlinePhaseCapacity> modifiers;
-    Opt<AuraSocket> aura;
-    core::StrID on_hit_event{};
-    core::StrID on_turn_start_event{};
-    i32 tier = kDefaultAffixTier;
-};
-
-struct ActiveAffixes {
-    core::SmallVector<core::StrID, kInlineActiveAffixCapacity> affix_ids;
-};
-
-struct AffixTriggeredEvent {
-    entt::entity source = entt::null;
-    entt::entity target = entt::null;
-    core::StrID affix_id{};
-    core::StrID hook_event{};
-    i64 magnitude = 0;
 };
 
 enum class TargetScope : u8 {
@@ -354,12 +322,10 @@ struct BattleContext {
 // Evaluates BossPhaseGraph thresholds against current HP ratio and emits BossPhaseChangedEvent.
 Opt<BossPhase> EvaluateBossPhases(entt::registry& reg, entt::entity boss, sim::EventBus* bus = nullptr);
 
-// Attaches an affix's modifiers, propagates its aura socket to eligible combatants, and emits trigger events.
-void ApplyAffix(entt::registry& reg, entt::entity target, const AffixPrototype& affix, sim::EventBus* bus = nullptr);
-
-// Advances ATB across all alive IsAlly and IsEnemy entities, assigns IsCurrentTurn (and WaitingForInput
-// for allies), resets the selected actor's ATB, optionally applies turn regen, and returns the active entity.
-entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step = kDefaultTurnDtSec, sim::EventBus* bus = nullptr);
+// Selects the next alive IsAlly or IsEnemy entity by agility order for the current turn round,
+// assigns IsCurrentTurn (and WaitingForInput for allies), runs Dragon upkeep before turn regen,
+// and returns the active entity.
+entt::entity AdvanceTurnQueue(entt::registry& reg, sim::EventBus* bus = nullptr);
 
 // Resolves a spell across targets via the active IBattleRules in BattleContext and emits SpellCastEvent.
 SpellCastEvent ExecuteSpell(entt::registry& reg, entt::entity caster, Span<const entt::entity> targets,

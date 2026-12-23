@@ -1,7 +1,7 @@
 #pragma once
 
 // Persistent per-world party state for the modern rules. Stable numeric IDs and
-// variable-length records replace the retail fixed slots; legacy stock records
+// variable-length records replace the retail fixed slots; classic stock records
 // keep their original numeric values (member 0 is young Ryu, item 0 is empty).
 // The live value belongs to the world's EnTT registry context; this header is a
 // plain value type with no engine or host dependency.
@@ -25,8 +25,8 @@ namespace detail {
 
 [[nodiscard]] inline bool UniqueIds(std::span<const StableID> ids) noexcept {
     if (ids.size() < 2) return true;
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        for (std::size_t j = i + 1; j < ids.size(); ++j) {
+    for (usize i = 0; i < ids.size(); ++i) {
+        for (usize j = i + 1; j < ids.size(); ++j) {
             if (ids[i] == ids[j]) return false;
         }
     }

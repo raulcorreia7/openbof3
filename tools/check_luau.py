@@ -100,6 +100,62 @@ def run_tool(label: str, cmd: list[str]) -> bool:
     return True
 
 
+def _run_luau_lsp(defs_path: Path, rel_runtime: list[str]) -> bool:
+    luau_lsp = resolve_bin("LUAU_LSP", "luau-lsp")
+    if not luau_lsp:
+        print("check_luau.py: luau-lsp not found", file=sys.stderr)
+        return False
+    return run_tool(
+        f"luau-lsp analyze ({len(rel_runtime)} scripts)",
+        luau_lsp
+        + ["analyze", "--platform=standard", f"--defs={defs_path}"]
+        + rel_runtime,
+    )
+
+
+def _run_luau_analyze(defs_path: Path, runtime: list[Path]) -> bool:
+    luau_analyze = resolve_bin("LUAU_ANALYZE", "luau-analyze")
+    if not luau_analyze:
+        print("check_luau.py: luau-analyze not found", file=sys.stderr)
+        return False
+    prelude = build_analyze_prelude(defs_path.read_text(encoding="utf-8"))
+    with tempfile.TemporaryDirectory(prefix="openbof3_luau_") as tmp:
+        tmp_root = Path(tmp)
+        shadow: list[str] = []
+        for script in runtime:
+            dst = tmp_root / script.relative_to(ROOT)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            body = script.read_text(encoding="utf-8").splitlines()
+            if body and body[0].strip() == "--!strict":
+                body = body[1:]
+            dst.write_text(prelude + "\n".join(body) + "\n", encoding="utf-8")
+            shadow.append(str(dst))
+        return run_tool(
+            f"luau-analyze --mode=strict ({len(runtime)} scripts)",
+            luau_analyze + ["--mode=strict"] + shadow,
+        )
+
+
+def _run_selene() -> bool:
+    selene = resolve_bin("SELENE", "selene")
+    if not selene:
+        print("check_luau.py: selene not found", file=sys.stderr)
+        return False
+    scan_roots = [d for d in SCAN_DIRS if (ROOT / d).exists()]
+    return run_tool("selene", selene + scan_roots)
+
+
+def _run_stylua(rel_runtime: list[str]) -> bool:
+    stylua = resolve_bin("STYLUA", "stylua")
+    if not stylua:
+        print("check_luau.py: stylua not found", file=sys.stderr)
+        return False
+    return run_tool(
+        f"stylua --check ({len(rel_runtime)} scripts)",
+        stylua + ["--check", "--config-path", str(ROOT / "stylua.toml")] + rel_runtime,
+    )
+
+
 def main() -> int:
     luau_files = collect_luau_files()
     defs_path = ROOT / DEFS_REL
@@ -109,8 +165,6 @@ def main() -> int:
 
     runtime = [p for p in luau_files if not p.name.endswith(".d.luau")]
     rel_runtime = [str(p.relative_to(ROOT)) for p in runtime]
-    ok = True
-
     conv_errors = [err for path in luau_files for err in check_strict_conventions(path)]
     if conv_errors:
         for err in conv_errors:
@@ -118,68 +172,15 @@ def main() -> int:
         ok = False
     else:
         print(f"check_luau.py: strict conventions clean ({len(luau_files)} files)")
+        ok = True
 
     if not runtime:
         return 0 if ok else 1
 
-    # 1. luau-lsp analyze (uses .luaurc strict + sdk/luau/openbof3.d.luau)
-    luau_lsp = resolve_bin("LUAU_LSP", "luau-lsp")
-    if not luau_lsp:
-        print("check_luau.py: luau-lsp not found", file=sys.stderr)
-        ok = False
-    else:
-        ok &= run_tool(
-            f"luau-lsp analyze ({len(runtime)} scripts)",
-            luau_lsp
-            + ["analyze", "--platform=standard", f"--defs={defs_path}"]
-            + rel_runtime,
-        )
-
-    # 2. luau-analyze --mode=strict
-    luau_analyze = resolve_bin("LUAU_ANALYZE", "luau-analyze")
-    if not luau_analyze:
-        print("check_luau.py: luau-analyze not found", file=sys.stderr)
-        ok = False
-    else:
-        prelude = build_analyze_prelude(defs_path.read_text(encoding="utf-8"))
-        with tempfile.TemporaryDirectory(prefix="openbof3_luau_") as tmp:
-            tmp_root = Path(tmp)
-            shadow: list[str] = []
-            for script in runtime:
-                dst = tmp_root / script.relative_to(ROOT)
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                body = script.read_text(encoding="utf-8").splitlines()
-                if body and body[0].strip() == "--!strict":
-                    body = body[1:]
-                dst.write_text(prelude + "\n".join(body) + "\n", encoding="utf-8")
-                shadow.append(str(dst))
-            ok &= run_tool(
-                f"luau-analyze --mode=strict ({len(runtime)} scripts)",
-                luau_analyze + ["--mode=strict"] + shadow,
-            )
-
-    # 3. selene (uses selene.toml + openbof3.yml)
-    selene = resolve_bin("SELENE", "selene")
-    if not selene:
-        print("check_luau.py: selene not found", file=sys.stderr)
-        ok = False
-    else:
-        scan_roots = [d for d in SCAN_DIRS if (ROOT / d).exists()]
-        ok &= run_tool("selene", selene + scan_roots)
-
-    # 4. stylua --check (uses stylua.toml)
-    stylua = resolve_bin("STYLUA", "stylua")
-    if not stylua:
-        print("check_luau.py: stylua not found", file=sys.stderr)
-        ok = False
-    else:
-        ok &= run_tool(
-            f"stylua --check ({len(runtime)} scripts)",
-            stylua
-            + ["--check", "--config-path", str(ROOT / "stylua.toml")]
-            + rel_runtime,
-        )
-
+    ok &= _run_luau_lsp(defs_path, rel_runtime)
+    ok &= _run_luau_analyze(defs_path, runtime)
+    ok &= _run_selene()
+    ok &= _run_stylua(rel_runtime)
     return 0 if ok else 1
 
 

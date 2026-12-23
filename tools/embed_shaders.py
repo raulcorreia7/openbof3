@@ -31,6 +31,7 @@ def collect_shaders(shader_dir: pathlib.Path) -> list[tuple[str, str]]:
 
 def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
     header = entries["common/scene_header.glsl"]
+    hd_header = entries["scene/scene_hd_header.glsl"]
     helpers = entries["common/present_helpers.glsl"]
     stages: list[tuple[str, str, str]] = [
         ("scene.vert", "vert", entries["scene/scene.vert"]),
@@ -42,6 +43,26 @@ def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
             "frag",
             header + entries["scene/scene_flash_cutout.frag"],
         ),
+        ("scene_hd.frag", "frag", hd_header + entries["scene/scene_hd.frag"]),
+        (
+            "scene_hd_cutout.frag",
+            "frag",
+            hd_header + entries["scene/scene_hd_cutout.frag"],
+        ),
+        (
+            "scene_hd_flash.frag",
+            "frag",
+            hd_header + entries["scene/scene_hd_flash.frag"],
+        ),
+        (
+            "scene_hd_flash_cutout.frag",
+            "frag",
+            hd_header + entries["scene/scene_hd_flash_cutout.frag"],
+        ),
+        ("fullscreen.vert", "vert", entries["post/fullscreen.vert"]),
+        ("hd2d_bloom_extract.frag", "frag", entries["post/hd2d_bloom_extract.frag"]),
+        ("hd2d_bloom_blur.frag", "frag", entries["post/hd2d_bloom_blur.frag"]),
+        ("hd2d_composite.frag", "frag", entries["post/hd2d_composite.frag"]),
         ("present_nearest.frag", "frag", header + entries["post/present_nearest.frag"]),
         (
             "present_linear.frag",

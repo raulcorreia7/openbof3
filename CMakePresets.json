@@ -261,12 +261,7 @@
     {
       "name": "linux-tsan",
       "inherits": "linux-test-base",
-      "configurePreset": "linux-tsan",
-      "filter": {
-        "include": {
-          "name": "^base_io_tests$|engine_base_types_strings|engine_base_jobs|engine_base_vfs_assets|engine_sim_events_scheduler|engine_client_audio"
-        }
-      }
+      "configurePreset": "linux-tsan"
     },
     {
       "name": "linux-sdl-gpu",

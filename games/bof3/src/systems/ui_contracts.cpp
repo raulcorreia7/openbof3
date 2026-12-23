@@ -7,9 +7,6 @@ namespace bof3::systems {
 
 namespace {
 
-constexpr f64 kMinAtbRatio = 0.0;
-constexpr f64 kMaxAtbRatio = 1.0;
-
 [[nodiscard]] ActorCardView BuildActorCard(const entt::registry& reg, entt::entity entity, bool is_ally) {
     ActorCardView card{};
     card.entity = entity;
@@ -24,9 +21,6 @@ constexpr f64 kMaxAtbRatio = 1.0;
     if (const auto* vitals = reg.try_get<Vitals>(entity)) {
         card.hp = vitals->hp;
         card.ap = vitals->ap;
-        card.atb_ratio = vitals->atb_threshold > 0.0
-                             ? std::clamp(vitals->atb / vitals->atb_threshold, kMinAtbRatio, kMaxAtbRatio)
-                             : kMinAtbRatio;
     }
     return card;
 }

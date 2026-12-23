@@ -7,8 +7,7 @@
 namespace bof3 {
 
 // Battle/03 participant availability, target cycling and command ordering.
-// Every decision reads an explicit snapshot; the transition adapter keeps
-// retail storage, masks, UI and messages.
+// Every decision reads an explicit snapshot; callers retain storage, masks, UI, and messages.
 struct BattleSelection {
     static constexpr u8 kNone = 0xFF;
     static constexpr u8 kPartySlots = 3;
@@ -137,21 +136,22 @@ struct BattleSelection {
         return kNone;
     }
 
+    [[nodiscard]] static bool CombatantCanCommand(const State& state, const Combatant* combatant, u16 status_mask,
+                                                  u32 action_mask, u8 blocked_surprise) noexcept {
+        if (!combatant || !combatant->present) return false;
+        if ((combatant->status & status_mask) != 0u) return false;
+        if (state.action_lock != 0u && (combatant->action_flags & kActionSuppressionExempt) == 0u) return false;
+        if ((combatant->action_flags & action_mask) != 0u) return false;
+        return state.surprise != blocked_surprise && state.surprise != kSurpriseBoth;
+    }
+
     [[nodiscard]] static bool CanCommandDefault(const State& state, u8 slot) noexcept {
         if (slot < kPartySlots) {
-            const Combatant* member = MemberAt(state, slot);
-            if (!member || !member->present) return false;
-            if ((member->status & kPartyCommandBlocked) != 0u) return false;
-            if (state.action_lock != 0u && (member->action_flags & kActionSuppressionExempt) == 0u) return false;
-            if ((member->action_flags & kCommandBlockingActions) != 0u) return false;
-            return state.surprise != kSurpriseParty && state.surprise != kSurpriseBoth;
+            return CombatantCanCommand(state, MemberAt(state, slot), kPartyCommandBlocked, kCommandBlockingActions,
+                                       kSurpriseParty);
         }
-        const Combatant* enemy = EnemyAt(state, static_cast<u8>(slot - kEnemyBase));
-        if (!enemy || !enemy->present) return false;
-        if ((enemy->status & kEnemyCommandBlocked) != 0u) return false;
-        if (state.action_lock != 0u && (enemy->action_flags & kActionSuppressionExempt) == 0u) return false;
-        if ((enemy->action_flags & kActionCharging) != 0u) return false;
-        return state.surprise != kSurpriseEnemy && state.surprise != kSurpriseBoth;
+        return CombatantCanCommand(state, EnemyAt(state, static_cast<u8>(slot - kEnemyBase)), kEnemyCommandBlocked,
+                                   kActionCharging, kSurpriseEnemy);
     }
 
     [[nodiscard]] static bool CanActDefault(const State& state, u8 slot) noexcept {

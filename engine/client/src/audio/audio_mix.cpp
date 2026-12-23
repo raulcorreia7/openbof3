@@ -71,7 +71,7 @@ void MixRampingChunkRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, u32
             const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
             MixSampleFrameRt(out_interleaved, clip_pcm, src_off, dst_off, channels, clip_ch, gain * pan_l, gain * pan_r,
                              gain * base_scale);
-            audio_detail::AdvanceRampRt(gain, target_gain, gain_step, gain_ramp);
+            detail::AdvanceRampRt(gain, target_gain, gain_step, gain_ramp);
         }
         v.gain = gain;
         v.gain_ramp_frames = gain_ramp;
@@ -85,8 +85,8 @@ void MixRampingChunkRt(VoiceT& v, f32* out_interleaved, const f32* clip_pcm, u32
         const usize src_off = (v.frame_cursor + f) * clip_ch;
         const usize dst_off = (static_cast<usize>(frames_done) + f) * channels;
         MixSampleFrameRt(out_interleaved, clip_pcm, src_off, dst_off, channels, clip_ch, gl, gr, v.gain * base_scale);
-        audio_detail::AdvanceRampRt(v.gain, v.target_gain, v.gain_step, v.gain_ramp_frames);
-        audio_detail::AdvanceRampRt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames);
+        detail::AdvanceRampRt(v.gain, v.target_gain, v.gain_step, v.gain_ramp_frames);
+        detail::AdvanceRampRt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames);
     }
 }
 
@@ -108,8 +108,7 @@ void MixVoiceRt(VoiceT& v, f32* out_interleaved, u32 frames, u32 channels, f32 s
     const bool ramping = v.gain_ramp_frames > 0u || v.pan_ramp_frames > 0u;
 
     // Constant-power stereo pan law (cos/sin, zero -3 dB center dip).
-    const f32 steady_pan =
-        v.use_manual_pan ? v.pan : audio_detail::ComputeSpatialPan(v.pos, listener_pos, listener_right);
+    const f32 steady_pan = v.use_manual_pan ? v.pan : detail::ComputeSpatialPan(v.pos, listener_pos, listener_right);
     const f32 steady_angle = (steady_pan + 1.0f) * (0.25f * std::numbers::pi_v<f32>);
     const f32 steady_gain_l = v.gain * base_scale * std::cos(steady_angle);
     const f32 steady_gain_r = v.gain * base_scale * std::sin(steady_angle);

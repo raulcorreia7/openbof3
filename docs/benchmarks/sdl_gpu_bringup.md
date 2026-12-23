@@ -32,5 +32,5 @@ Empirical hardware measurements captured on Linux (`x86_64`, `SDL3 3.4.22`, `sha
 In **both** `linux-debug` (`ENGINE_RHI_BACKEND=null`) and `linux-sdl-gpu` (`ENGINE_RHI_BACKEND=sdl_gpu`):
 
 - `openbof3_headless` links `engine::rhi_null` -> **0 `libSDL3`** dependency.
-- `game.so` (`libbof3_game.so` symlink) links `openbof3::sdk_api` (no `engine::rhi`) -> **0 `libSDL3`**, **0 `sdk_content_retail`**, **0 `game_legacy.so`**.
+- `game.so` (`libbof3_game.so` symlink) links `openbof::sdk_api` (no `engine::rhi`) -> **0 `libSDL3`**, **0 `bof3_retail`**, **0 `bof3_importer.so`**.
 - `libengine_core.so` and `libengine_sim.so` -> **0 `libSDL3`**.

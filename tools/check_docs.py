@@ -71,6 +71,58 @@ def collect_anchors(md: Path, cache: dict[Path, set[str]]) -> set[str]:
     return anchors
 
 
+def _check_link(
+    md: Path,
+    rel_md: str,
+    line_no: int,
+    target: str,
+    anchor_cache: dict[Path, set[str]],
+) -> str | None:
+    if "#" in target:
+        target_path, fragment = (part.strip() for part in target.split("#", 1))
+    else:
+        target_path, fragment = target, ""
+    resolved = (md.parent / target_path).resolve() if target_path else md.resolve()
+    if not resolved.exists():
+        return f"{rel_md}:{line_no}: broken link -> {target}"
+    if (
+        fragment
+        and resolved.is_file()
+        and resolved.suffix.lower() == ".md"
+        and fragment not in collect_anchors(resolved, anchor_cache)
+    ):
+        return f"{rel_md}:{line_no}: broken anchor -> {target}"
+    return None
+
+
+def _check_markdown_file(
+    md: Path, anchor_cache: dict[Path, set[str]]
+) -> tuple[int, list[str]]:
+    text = md.read_text(encoding="utf-8")
+    # Strip fenced code blocks so example snippets are not mistaken for broken links.
+    in_fence = False
+    rel_md = md.relative_to(ROOT).as_posix()
+    broken: list[str] = []
+    links_checked = 0
+    for line_no, line in enumerate(text.splitlines(), start=1):
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        for match in LINK_RE.finditer(line):
+            target = match.group(1).strip()
+            if not target or target.startswith(
+                ("http://", "https://", "mailto:", "file://")
+            ):
+                continue
+            links_checked += 1
+            error = _check_link(md, rel_md, line_no, target, anchor_cache)
+            if error is not None:
+                broken.append(error)
+    return links_checked, broken
+
+
 def main() -> int:
     md_files = collect_markdown_files()
     broken: list[str] = []
@@ -78,40 +130,9 @@ def main() -> int:
     links_checked = 0
 
     for md in md_files:
-        text = md.read_text(encoding="utf-8")
-        # Strip fenced code blocks so example snippets are not mistaken for broken links.
-        in_fence = False
-        rel_md = md.relative_to(ROOT).as_posix()
-        for line_no, line in enumerate(text.splitlines(), start=1):
-            stripped = line.strip()
-            if stripped.startswith("```"):
-                in_fence = not in_fence
-                continue
-            if in_fence:
-                continue
-            for match in LINK_RE.finditer(line):
-                target = match.group(1).strip()
-                if not target or target.startswith(
-                    ("http://", "https://", "mailto:", "file://")
-                ):
-                    continue
-                if "#" in target:
-                    target_path, fragment = target.split("#", 1)
-                    target_path = target_path.strip()
-                    fragment = fragment.strip()
-                else:
-                    target_path, fragment = target, ""
-                links_checked += 1
-                resolved = (
-                    (md.parent / target_path).resolve() if target_path else md.resolve()
-                )
-                if not resolved.exists():
-                    broken.append(f"{rel_md}:{line_no}: broken link -> {target}")
-                    continue
-                if fragment and resolved.is_file() and resolved.suffix.lower() == ".md":
-                    anchors = collect_anchors(resolved, anchor_cache)
-                    if fragment not in anchors:
-                        broken.append(f"{rel_md}:{line_no}: broken anchor -> {target}")
+        count, errors = _check_markdown_file(md, anchor_cache)
+        links_checked += count
+        broken.extend(errors)
 
     if broken:
         for item in broken:

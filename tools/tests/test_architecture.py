@@ -91,7 +91,7 @@ class ArchitectureTests(unittest.TestCase):
             ),
             "benchmarks/measure.cc": ("std::int64_t ticks;", "no-raw-scalars"),
             "games/bof3/include/bof3/party.hpp": ("unsigned age;", "gameplay-scalars"),
-            "games/bof3/src/sys/encounters.cpp": ("int hits;", "gameplay-scalars"),
+            "games/bof3/src/field/encounters.cpp": ("int hits;", "gameplay-scalars"),
             "engine/base/include/engine/base/clock.hpp": (
                 "std::uint64_t ticks;",
                 "no-raw-scalars",
@@ -116,6 +116,38 @@ class ArchitectureTests(unittest.TestCase):
                 "size_t count = 0;",
                 "no-raw-scalars",
             ),
+            "games/bof3/src/world/bad.cpp": (
+                "EngineCamera cam{};",
+                "no-engine-prefix-in-cpp",
+            ),
+            "engine/sim/src/bad_coord.cpp": (
+                "class FooCoordinator {};",
+                "natural-naming",
+            ),
+            "engine/base/include/engine/base/bad_ns.hpp": (
+                "namespace color_detail {}",
+                "canonical-namespaces",
+            ),
+            "sdk/abi/include/contract/bad_inc.hpp": (
+                "#include <vector>",
+                "strict-layer-includes-abi",
+            ),
+            "games/bof3/src/bad_inc.cpp": (
+                "#include <engine/client/platform.hpp>",
+                "strict-layer-includes-games",
+            ),
+            "games/bof3/src/bad_ns_ref.cpp": (
+                "client::Device* dev = nullptr;",
+                "cross-layer-namespaces-games",
+            ),
+            "engine/sim/src/bad_ns_ref.cpp": (
+                "openbof::HostServices s{};",
+                "cross-layer-namespaces-engine",
+            ),
+            "sdk/modding/src/bad_ns_ref.cpp": (
+                "bof3::Game* g = nullptr;",
+                "cross-layer-namespaces-sdk",
+            ),
         }
         accepted = {
             "sdk/modding/include/openbof/modding/package_host.hpp": (
@@ -137,6 +169,9 @@ class ArchitectureTests(unittest.TestCase):
             ),
             "games/sample/src/alias.cpp": "u32 value = 0;",
             "engine/base/src/hero.cpp": 'const char *hero = "Hero";',
+            "sdk/abi/include/contract/ok.hpp": "#include <engine/sim/game_api_abi.h>",
+            "games/bof3/src/ok_contract.cpp": "openbof::CameraView cam{};",
+            "engine/sim/src/ok_abi.cpp": "contract::CameraView cam{};",
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

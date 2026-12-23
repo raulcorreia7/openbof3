@@ -228,11 +228,13 @@ static int TestDynamicModuleRenderInputAndReload(void) {
     const size_t rgba_size = (size_t)w * (size_t)h * 4U;
     uint8_t* frame_a = (uint8_t*)calloc(rgba_size, 1U);
     uint8_t* frame_b = (uint8_t*)calloc(rgba_size, 1U);
-    if (frame_a == NULL || frame_b == NULL) {
+    uint8_t* frame_c = (uint8_t*)calloc(rgba_size, 1U);
+    if (frame_a == NULL || frame_b == NULL || frame_c == NULL) {
+        free(frame_c);
         free(frame_a);
         free(frame_b);
         openbof_editor_destroy(host);
-        return report_failure(__FILE__, __LINE__, "frame_a != NULL && frame_b != NULL");
+        return report_failure(__FILE__, __LINE__, "frame_a != NULL && frame_b != NULL && frame_c != NULL");
     }
 
     int rc = 0;
@@ -254,6 +256,31 @@ static int TestDynamicModuleRenderInputAndReload(void) {
     CHECK_CLEANUP(openbof_editor_render_rgba(host, frame_b, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
     CHECK_CLEANUP(memcmp(frame_a, frame_b, rgba_size) != 0);
 
+    /* Return to EDIT and confirm GameModuleContract snapshot rollback restores original rendered frame. */
+    CHECK_CLEANUP(openbof_editor_set_mode(host, OPENBOF_EDITOR_MODE_EDIT) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(openbof_editor_render_rgba(host, frame_c, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(memcmp(frame_a, frame_c, rgba_size) == 0);
+
+    /* Verify live camera/atmosphere patches apply and are not clobbered by EDIT ticks. */
+    char dom_buf[512];
+    size_t dom_written = 0U;
+    CHECK_CLEANUP(
+        openbof_editor_set_state_json(host, "camera", "{\"target\":[4,5,6],\"yaw_deg\":45.0,\"distance\":18.5}") ==
+        OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(
+        openbof_editor_set_state_json(host, "atmosphere", "{\"time_of_day\":20.5,\"ambient\":[0.5,0.6,0.7]}") ==
+        OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(openbof_editor_tick(host, 1.0 / 60.0) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(openbof_editor_get_state_json(host, "camera", dom_buf, sizeof(dom_buf), &dom_written) ==
+                  OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(strstr(dom_buf, "18.5") != NULL && strstr(dom_buf, "45") != NULL);
+    CHECK_CLEANUP(openbof_editor_get_state_json(host, "atmosphere", dom_buf, sizeof(dom_buf), &dom_written) ==
+                  OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(strstr(dom_buf, "20.5") != NULL && strstr(dom_buf, "0.6") != NULL);
+    CHECK_CLEANUP(openbof_editor_get_state_json(host, "hud", dom_buf, sizeof(dom_buf), &dom_written) ==
+                  OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(strstr(dom_buf, "\"counters\"") != NULL);
+
     /* Verify NaN input is rejected. */
     const openbof_editor_input_t bad_input = {0U, 0U, (float)NAN, 0.0f};
     CHECK_CLEANUP(openbof_editor_set_input(host, &bad_input) == OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT);
@@ -267,6 +294,7 @@ static int TestDynamicModuleRenderInputAndReload(void) {
     CHECK_CLEANUP(metrics.memory_bytes > 0U);
 
 cleanup:
+    free(frame_c);
     free(frame_b);
     free(frame_a);
     openbof_editor_destroy(host);
@@ -401,10 +429,10 @@ static int TestFullRuntimeControlAbi(void) {
           OPENBOF_EDITOR_STATUS_OK);
 
     /* All 12 runtime state domains respond, merge recursively, and delete null keys. */
-    static const char* const kDomains[12] = {"party",    "battle", "inventory",  "scaling", "atmosphere", "flags",
-                                             "dialogue", "shop",   "encounters", "camera",  "audio",      "locale"};
+    static const char* const domains[12] = {"party",    "battle", "inventory",  "scaling", "atmosphere", "flags",
+                                            "dialogue", "shop",   "encounters", "camera",  "audio",      "locale"};
     for (size_t i = 0U; i < 12U; ++i) {
-        CHECK(openbof_editor_get_state_json(host, kDomains[i], buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
+        CHECK(openbof_editor_get_state_json(host, domains[i], buf, sizeof(buf), &written) == OPENBOF_EDITOR_STATUS_OK);
         CHECK(buf[0] == '{');
     }
     CHECK(openbof_editor_get_state_json(host, "nonexistent", buf, sizeof(buf), &written) ==

@@ -1,5 +1,0 @@
-#pragma once
-
-namespace bof3 {
-inline constexpr char kCampaignPack[] = R"manifest(@campaign_manifest@)manifest";
-} // namespace bof3

@@ -111,7 +111,7 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
-	# The SDK owns the openbof namespace and legacy C entry points. Game
+	# The SDK owns the openbof namespace and C11 module entry points. Game
 	# names do not belong in game-agnostic SDK contracts or in standalone conversions.
 	if(path MATCHES "^sdk/(abi|include|pack|modding|content|ffi/include)/")
 		set(contract "${lower_path}\n${text}")
@@ -132,8 +132,7 @@ foreach(file IN LISTS files)
 	endif()
 
 	# Machine and provider headers must not become host, SDK or native game dependencies.
-	if(NOT path MATCHES "^games/bof3/transition/" AND
-			text MATCHES "#[ \t]*include[ \t]*[<\"](console/|runtime/machine[.]h|native_slots[.]h|psyz[./]|([^>\"]*/)?transition/)")
+	if(text MATCHES "#[ \t]*include[ \t]*[<\"](console/|runtime/machine[.]h|native_slots[.]h|psyz[./]|([^>\"]*/)?transition/)")
 		message(STATUS "layer-hygiene: private transition include in ${path}")
 		math(EXPR violations "${violations} + 1")
 	endif()

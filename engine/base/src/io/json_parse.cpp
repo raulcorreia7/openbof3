@@ -32,8 +32,7 @@ namespace {
     return Value{std::move(out)};
 }
 
-template <typename ElemType>
-[[nodiscard]] Str UnsupportedElementError(ElemType type) {
+template <typename ElemType> [[nodiscard]] Str UnsupportedElementError(ElemType type) {
     if constexpr (requires { ElemType::BIGINT; }) {
         if (type == ElemType::BIGINT) {
             return Str{"bigint json values are not supported"};

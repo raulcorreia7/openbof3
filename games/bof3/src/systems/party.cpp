@@ -7,7 +7,9 @@ namespace bof3::systems {
 
 namespace {
 
-constexpr core::StrID kDragonSpliceSource{"bof3.dragon_splice"};
+using namespace core::literals;
+
+constexpr core::StrID kDragonSpliceSource = "bof3.dragon_splice"_id;
 
 [[nodiscard]] bool VectorContainsEntity(const core::SmallVector<entt::entity, kInlineRosterCapacity>& list,
                                         entt::entity target) noexcept {
@@ -160,7 +162,7 @@ void RevertDragonForm(entt::registry& reg, entt::entity actor) {
     if (auto* genes = reg.try_get<DragonGenes>(actor)) {
         genes->spliced_genes.clear();
         genes->transformed = false;
-        genes->active_form = core::StrID{};
+        genes->active_form = {};
     }
 }
 

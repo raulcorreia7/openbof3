@@ -83,7 +83,7 @@ Vfs::mount_id AddRandomMount(Vfs& table, ref_model& model, usize index, Random& 
     return id;
 }
 
-void CheckTable(const Vfs& table, const ref_model& model, Random& random) {
+void CheckResolveAndRead(const Vfs& table, const ref_model& model, Random& random) {
     constexpr std::string_view kPaths[] = {"u0", "u1", "u2", "u3", "a", "b/c", "b/d", "e/f/g", "z"};
     for (const auto name : kPaths) {
         const auto q = Variant(name, random.NextU32());
@@ -106,6 +106,9 @@ void CheckTable(const Vfs& table, const ref_model& model, Random& random) {
         read && *read == n &&
             std::ranges::equal(std::span(out).first(n), std::span(file.bytes).subspan(static_cast<usize>(offset), n)),
         "read_range copies winning bytes");
+}
+
+void CheckOverlaps(const Vfs& table, const ref_model& model) {
     std::map<std::string, std::vector<u64>> holders;
     for (const auto& m : model)
         for (const auto& f : m.files) holders[f.path].push_back(m.id);
@@ -121,6 +124,11 @@ void CheckTable(const Vfs& table, const ref_model& model, Random& random) {
     }
     const auto overlaps = table.Overlaps();
     properties::Check(overlaps && *overlaps == expected, "overlaps match reference");
+}
+
+void CheckTable(const Vfs& table, const ref_model& model, Random& random) {
+    CheckResolveAndRead(table, model, random);
+    CheckOverlaps(table, model);
 }
 } // namespace
 

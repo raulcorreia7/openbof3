@@ -1,10 +1,8 @@
 """Command-line interface for the replay harness."""
 
 import argparse
-import csv
 import json
 import os
-import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -17,7 +15,7 @@ from .recording import digest, recording
 from .trial import play, preflight
 
 
-def main() -> int:
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "replay", type=Path, nargs="?", help="Enhanced-compatible .replay file"
@@ -46,11 +44,6 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=ROOT / "build/port/replays")
     parser.add_argument("--trials", type=int, default=2)
     parser.add_argument(
-        "--trace-build",
-        type=Path,
-        help="directory created by transition/trace/build.py",
-    )
-    parser.add_argument(
         "--capture-only", action="store_true", help="Present only at shot markers"
     )
     parser.add_argument(
@@ -58,25 +51,12 @@ def main() -> int:
         metavar="SHOT",
         help="Stop at the named shot marker; partial runs have no full PCM or card baseline",
     )
-    args = parser.parse_args()
-    if args.replay and args.replay.parent == Path(".") and not args.replay.suffix:
-        args.replay = REPLAYS / (args.replay.name + ".replay")
-    if args.audit:
-        if args.through:
-            parser.error(
-                "--through is recorded in evidence and is not used with --audit"
-            )
-        return audit(args.audit, args.replay)
-    if not args.replay:
-        if args.through:
-            parser.error("--through requires a recording")
-        if not args.preflight:
-            parser.error("choose a recording, --preflight or --audit")
-        return preflight(sorted(REPLAYS.glob("*.replay")))
-    route = args.replay.resolve()
-    if args.preflight:
-        return preflight([route], args.through)
-    case, commands = recording(route, args.through)
+    return parser
+
+
+def _prepare_replay_run(
+    parser: argparse.ArgumentParser, args: argparse.Namespace, case: dict
+) -> tuple[list[str], Path]:
     if not args.disc or args.trials < 1 or bool(case.get("cards")) != bool(args.cards):
         parser.error(
             "provide the USA CUE, positive trial count, and --cards only for a saved start"
@@ -92,25 +72,24 @@ def main() -> int:
     if tracks != case["track_sha256"]:
         parser.error("USA CUE track hashes differ from the replay")
     lib = args.build / "lib"
-    cache = (args.build / "CMakeCache.txt").read_text()
-    match = re.search(r"^BOF3_SESSION_LIBRARY:FILEPATH=(.+)$", cache, re.MULTILINE)
-    provider = (
-        Path(match[1]) if match else args.build / "campaign/libbof3_transition.so"
-    )
-    if not provider.is_file():
-        parser.error("run make game before replaying")
-    with (provider.parent / "retirement.tsv").open() as manifest:
-        pins = next(csv.DictReader(manifest, delimiter="\t"), None)
-        if not pins:
-            parser.error("missing runtime pin inventory")
-    if args.trace_build:
-        if "residency" not in case:
-            parser.error("a trace comparison requires recorded residency events")
-        args.trace_build = args.trace_build.resolve()
-        args.enhanced_bin = args.trace_build / "enhanced/bof3-enhanced"
-        provider = args.trace_build / "openbof/libbof3_transition.so"
-        if not (provider.is_file() and args.enhanced_bin.is_file()):
-            parser.error("missing instrumented binaries")
+    for required in (
+        args.build / "bin/openbof",
+        lib / "game.so",
+        lib / "bof3_importer.so",
+    ):
+        if not required.is_file():
+            parser.error("run make game before replaying")
+    return tracks, lib
+
+
+def _execute_trials(
+    args: argparse.Namespace,
+    route: Path,
+    case: dict,
+    commands: list[str],
+    tracks: list[str],
+    lib: Path,
+) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix=route.stem + "-", dir=args.out.resolve()))
     inputs = root / "commands.txt"
@@ -118,9 +97,8 @@ def main() -> int:
     files = [
         args.build / "bin/openbof",
         lib / "game.so",
-        lib / "game_session.so",
+        lib / "bof3_importer.so",
         *sorted(lib.glob("libengine*.so")),
-        provider,
         args.enhanced_bin,
         inputs,
         route,
@@ -131,9 +109,8 @@ def main() -> int:
         "parameters": case,
         "through": args.through,
         "capture_only": args.capture_only,
-        "traced": bool(args.trace_build),
+        "traced": False,
         "environment": ENVIRONMENT,
-        "provider": {k: pins[k] for k in ("decomp", "enhanced")},
         "openbof": subprocess.check_output(
             ["git", "describe", "--always", "--dirty", "--abbrev=40"],
             cwd=ROOT,
@@ -154,3 +131,28 @@ def main() -> int:
     partial = f" partial-through={args.through}" if args.through else ""
     print(f"{root} repeatable={evidence['repeatable']} exact={exact}{partial}")
     return int(not repeatable or not exact)
+
+
+def main() -> int:
+    parser = _build_parser()
+    args = parser.parse_args()
+    if args.replay and args.replay.parent == Path(".") and not args.replay.suffix:
+        args.replay = REPLAYS / (args.replay.name + ".replay")
+    if args.audit:
+        if args.through:
+            parser.error(
+                "--through is recorded in evidence and is not used with --audit"
+            )
+        return audit(args.audit, args.replay)
+    if not args.replay:
+        if args.through:
+            parser.error("--through requires a recording")
+        if not args.preflight:
+            parser.error("choose a recording, --preflight or --audit")
+        return preflight(sorted(REPLAYS.glob("*.replay")))
+    route = args.replay.resolve()
+    if args.preflight:
+        return preflight([route], args.through)
+    case, commands = recording(route, args.through)
+    tracks, lib = _prepare_replay_run(parser, args, case)
+    return _execute_trials(args, route, case, commands, tracks, lib)

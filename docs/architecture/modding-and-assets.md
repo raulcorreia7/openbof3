@@ -20,7 +20,7 @@ flowchart LR
 
 ### Pack order
 
-The [planner](../../engine/base/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. The [campaign](../../games/bof3/src/sys/campaign_data.cpp) selects `by_request` for [explicit player selections](client.md#change-menu-and-reward-timing). Each request visits its prerequisites in request order before applying the pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
+The [planner](../../engine/base/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. Explicit player selections visit prerequisites in request order before applying each pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
 
 `PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVFS](../../engine/base/include/engine/base/io/async_vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
 
@@ -42,7 +42,7 @@ The [cooker](../../tools/cook/openbof_cook.py) writes and flushes an adjacent te
 
 ### Progression limits
 
-Try `make run ARGS="--mod games/bof3/packs/wide_stats"` in a separate save profile. The [example pack](../../games/bof3/packs/wide_stats/scripts/data.luau) registers a single `progression` prototype named `limits`. Set at least one of the following fields to an integer from 0 to 65,535. The [campaign loader](../../games/bof3/src/sys/campaign_data.cpp) preserves the previous settings if validation fails.
+Try `make run ARGS="--mod games/bof3/packs/wide_stats"` in a separate save profile. The [example pack](../../games/bof3/packs/wide_stats/scripts/data.luau) registers a single `progression` prototype named `limits`. Set at least one of the following fields to an integer from 0 to 65,535. Validation preserves previous settings if a candidate fails.
 
 | Field  | Unset             | `0`     | Nonzero value |
 | ------ | ----------------- | ------- | ------------- |
@@ -58,7 +58,7 @@ For independent games, [CharacterStats and StatCaps](../../games/bof3/include/bo
 
 Pass script bytes to `LuauHost::reload_mod` or pass a mod ID, the host VFS and a virtual path to `reload_mod_from_file`. Both check `LuauQuotas::max_script_bytes` (4 MiB by default) before compilation. A mounted script is read from the resolved provider. A disappearing file fails the reload even if another provider has a file of the same size and name. The client owns directory watching and debounce timing.
 
-The data phases run in a temporary world. A successful load publishes frozen prototypes. The campaign prepares its [asset layers](../../games/bof3/src/sys/campaign_data.cpp) before asking [CampaignMods](../../games/bof3/src/sys/campaign_mods.cpp) to activate controls in the live simulation.
+The data phases run in a temporary world. A successful load publishes frozen prototypes. [LuauRuntime](../../games/bof3/src/scripting/luau_runtime.cpp) materializes overlays and activates controls in the live simulation.
 
 All control scripts in the selection share a staged set of entity, component, schema, relation, event and save changes. Later scripts see earlier writes. Options and media must validate before the old controls are detached. Rejected scripts leave prior registrations, system order, rule quarantine and saved values in place. Successful replacements run on the next host tick. The SDK rejects reloads inside callbacks.
 
@@ -90,7 +90,16 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof/modding/h
 | `HookRegistry`    | Synchronous `Before` / `Main` / `After` + `Cancel`/`AbortAll`, fault limits, `HookGuard` | Typed C++ `Ctx` channels + script-friendly `HookPayload` (`bridge_luau_rule_pipeline`)                  | Damage calculation, stat clamps, shop pricing, loot rolls, encounter rate modifiers      |
 | `TriggerRegistry` | Event-bucket dispatch with priority, `once`, `cooldown_ticks`, and error isolation       | `TriggerContext` (`event_name`, `tick`, `PrototypeFieldMap`) + composable `TriggerCondition` predicates | Field step/cell/arrive triggers, scenario chapter transitions, quest hooks, achievements |
 
-**Remaining integration work:** Wire live BOF3 gameplay hooks and area/chapter triggers onto `HookRegistry` and `TriggerRegistry` during Stage 2 ownership transfers ([`full-transparent-port.md`](../plans/full-transparent-port.md)), and emit typed hook/trigger definitions into [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau) via `LuauHost::emit_dts()`. (`games/bof3/compat/` holds test-only parity oracles, not runtime triggers.)
+### Live Gameplay Rule Bridge (`games/bof3/src/scripting`)
+
+[`formula_bridge.hpp`](../../games/bof3/src/scripting/formula_bridge.hpp) exposes zero-allocation fast-path evaluators over `sim::RulePipelineRegistry` that return the native C++ base value directly when no mod rules are registered on a pipeline. All 16 BOF3 formula pipelines listed in `LuauRuntime::kFormulaPipelines` ([`luau_runtime.hpp`](../../games/bof3/src/scripting/luau_runtime.hpp)) are wired into live gameplay:
+
+- **Battle (`8` pipelines):** `battle.damage`, `battle.hit`, `battle.crit`, `battle.turn_speed`, `battle.ex_turn`, `battle.escape`, `battle.exp`, `battle.zenny`
+- **Progression and Dragon (`2` pipelines):** `character.stat`, `dragon.ap_drain`
+- **Field (`2` pipelines):** `field.move_speed`, `field.encounter_rate`
+- **Economy and minigames (`4` pipelines):** `shop.buy_price`, `shop.sell_price`, `fishing.tension`, `fairy.growth`
+
+`LuauRuntime::LoadPackFromVFS` loads optional `data.luau`, `data-updates.luau`, `data-final-fixes.luau`, and `control.luau` scripts through `openbof::HostServices::VFS`, and exposes the `game.*` host table (`heal_party`, `set_weather`, `register_custom_area`, `custom_areas`, `trigger_battle`, and related helpers) for runtime mod and DLC extensions.
 
 ## Per-world rules
 
@@ -118,8 +127,8 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/include/bof3
 
 An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP-based PK4 with the same root layout. The Enhanced v1 texture manifest has a separate contract.
 
-1. [CampaignData](../../games/bof3/src/sys/campaign_data.cpp) resolves dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
-   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. The campaign parses and validates them during prepare, before control activation, and rejects a selection with more than one story pack. The [game module](../../games/bof3/src/game.cpp) installs the prepared pack into the per-world `DialoguePreview`; selecting or reloading a pack never starts it. An explicit Select request starts it, and F6 preserves an active story only when its story ID is unchanged.
+1. Pack resolution orders dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
+   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/src/world/world_step.cpp) handles live dialogue playback cleanly per world.
 2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/importer/include/bof3/importer/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. `The disc adapter` publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 
@@ -145,9 +154,9 @@ The [converter](../../games/bof3/tools/studio_pack.py) reads `assets/entries.tom
 - A [direct exit](../../games/bof3/importer/src/field_exits.cpp) can take its destination and facing from another direct exit in the same original table. A swap reads both original destinations before changing either row. Changing a trigger, conditional exit, pointer or instruction rejects the whole selection.
 - To compare every edited and untouched slot with the source, set `BOF3_DISC_DIR` to the extraction and `OPENBOF_TEST_STUDIO_PACK` to the converted pack when running `ctest --test-dir build/linux-debug -R games_bof3_studio_session -V`.
 
-### Comparison importer
+### Disc mount importer
 
-Use `make run-legacy ARGS="--mod /path/to/overrides"` for a directory or ZIP with an `emi/` tree. The [disc mount](../../games/bof3/importer/include/bof3/importer/disc_mount.hpp) exposes the source to [CatalogSource](../../games/bof3/importer/src/catalog_source.cpp) through the VFS. This path accepts raw layers in argument order, without campaign manifests. It uses the same slot policy and can resize decoded entries. It budgets 256 MiB of overrides per archive. EMI payload lengths fit a 32-bit field.
+Pass `--mod /path/to/overrides` for a directory or ZIP with an `emi/` tree. The [disc mount](../../games/bof3/importer/include/bof3/importer/disc_mount.hpp) exposes the source to [CatalogSource](../../games/bof3/importer/src/catalog_source.cpp) through the VFS. This path accepts raw layers in argument order, without campaign manifests. It uses the same slot policy and can resize decoded entries. It budgets 256 MiB of overrides per archive. EMI payload lengths fit a 32-bit field.
 
 ## Source Assets → `openbof_cook` Runtime Packs
 
@@ -170,7 +179,7 @@ Registered in [`engine/base/include/engine/base/format_adapters.hpp`](../../engi
 
 ### Replacement Texture Packs
 
-Use `media/render/<width>x<height>-<hash>.<ext>`. Width and height are native dimensions. Hash the original decoded RGBA bytes with FNV-1a64 and write 16 lowercase hex digits. Supply a 4× image along each axis. [TexturePack](../../games/bof3/src/sys/texture_pack.cpp) validates the selection before replacing the current generation.
+Use `media/render/<width>x<height>-<hash>.<ext>`. Width and height are native dimensions. Hash the original decoded RGBA bytes with FNV-1a64 and write 16 lowercase hex digits. Supply a 4× image along each axis. [TexturePack](../../games/bof3/src/ui/texture_pack.cpp) validates the selection before replacing the current generation.
 
 | Layer type                       | Accepted formats under `media/render/`                                            |
 | -------------------------------- | --------------------------------------------------------------------------------- |
@@ -201,7 +210,7 @@ Enhanced v1 archives instead use a root `mod.toml` with `api_version = 1`, `text
 
 ### Offline Cooker Pipeline (`openbof_cook`)
 
-The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); `bof3/content/retail/` C++ includes remain isolated to `games/bof3/content/retail/`, `games/bof3/legacy/`, and `sdk/ffi/src/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
+The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); `bof3/content/retail/` C++ includes remain isolated to `games/bof3/content/retail/`, `games/bof3/importer/`, and `sdk/ffi/src/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
 
 ```text
 Modder Loose Source Tree                     Optional Retail Disc (BOF3)
@@ -229,6 +238,6 @@ Modder Loose Source Tree                     Optional Retail Disc (BOF3)
 
 **Core cooking invariants:**
 
-1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game` runs identically without loading `game_legacy.{dll,so,dylib}` at runtime.
+1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
 2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.pk4` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `openbof_cook`.
 3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/base/include/engine/base/io/async_vfs.hpp`](../../engine/base/include/engine/base/io/async_vfs.hpp)) and full pack provenance.

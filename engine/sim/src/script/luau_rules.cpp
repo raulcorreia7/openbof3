@@ -98,11 +98,11 @@ void RunRule(Host& host, Host::RuleState& rule, int ref, LuauRuleContext& ctx, b
 }
 
 int RulesAdd(lua_State* state) {
-    auto& host = luau_callbacks_detail::RegistrationHost(state, "rules.add");
+    auto& host = detail::RegistrationHost(state, "rules.add");
     const auto pipeline = CheckedName(state, 1);
     const auto name = CheckedName(state, 2);
     const auto stage = CheckedStage(state);
-    const auto priority = luau_callbacks_detail::CheckedPriority(state, 4);
+    const auto priority = detail::CheckedPriority(state, 4);
     constexpr int kRuleCallbackArgIndex = 5;
     luaL_checktype(state, kRuleCallbackArgIndex, LUA_TFUNCTION);
     const StrID pipe_id{pipeline};
@@ -131,14 +131,109 @@ int RulesAdd(lua_State* state) {
     return 0;
 }
 
-} // namespace
-
-namespace luau_callbacks_detail {
-
-void RegisterLuauRules(lua_State* state, Host* host) {
-    PushLibTable(state, host, "rules", {{"add", &RulesAdd}, {"param", &RulesParam}, {"tag", &RulesTag}});
+int RulesRemove(lua_State* state) {
+    auto& host = detail::RegistrationHost(state, "rules.remove");
+    const auto pipeline = CheckedName(state, 1);
+    const auto name = CheckedName(state, 2);
+    const StrID pipe_id{pipeline};
+    const StrID rule_id{name};
+    const StrID owner{host.current_mod_id};
+    auto& list = host.EnsureModRuntime(host.current_mod_id).registered_rules;
+    const auto it = std::ranges::find_if(
+        list, [&](const Host::SavedRule& r) { return r.pipe_id == pipe_id && r.rule_id == rule_id; });
+    if (it == list.end()) {
+        lua_pushboolean(state, 0);
+        return 1;
+    }
+    if (!host.pending) {
+        if (auto* pipe = host.world.Rules().find<LuauRuleContext>(pipe_id)) {
+            (void)pipe->DetachRule(owner, rule_id);
+        }
+    }
+    lua_unref(state, it->fn_ref);
+    list.erase(it);
+    lua_pushboolean(state, 1);
+    return 1;
 }
 
-} // namespace luau_callbacks_detail
+bool ReadRuleParams(lua_State* state, int index, std::vector<std::pair<Str, f64>>& out) {
+    out.clear();
+    lua_pushnil(state);
+    while (lua_next(state, index) != 0) {
+        if (lua_type(state, -2) != LUA_TSTRING || lua_type(state, -1) != LUA_TNUMBER) {
+            lua_pop(state, 2);
+            return false;
+        }
+        usize klen = 0;
+        const char* kraw = lua_tolstring(state, -2, &klen);
+        const f64 num = lua_tonumber(state, -1);
+        if (klen == 0 || StrView{kraw, klen}.contains('\0') || !std::isfinite(num)) {
+            lua_pop(state, 2);
+            return false;
+        }
+        out.emplace_back(Str{kraw, klen}, num);
+        lua_pop(state, 1);
+    }
+    return true;
+}
+
+int RulesExecute(lua_State* state) {
+    auto& host = *GetHost(state);
+    const auto pipeline = CheckedName(state, 1);
+    f64 initial_value = 0.0;
+    if (!ReadNumber(state, 2, initial_value)) luaL_error(state, "rules.execute value must be a finite number");
+    constexpr int kTagArgIdx = 3;
+    constexpr int kParamsArgIdx = 4;
+    StrView tag{};
+    if (!lua_isnoneornil(state, kTagArgIdx)) {
+        luaL_checktype(state, kTagArgIdx, LUA_TSTRING);
+        usize tlen = 0;
+        const char* traw = lua_tolstring(state, kTagArgIdx, &tlen);
+        tag = StrView{traw, tlen};
+    }
+    host.pending_rule_params.clear();
+    if (!lua_isnoneornil(state, kParamsArgIdx)) {
+        luaL_checktype(state, kParamsArgIdx, LUA_TTABLE);
+        if (!ReadRuleParams(state, kParamsArgIdx, host.pending_rule_params)) {
+            host.pending_rule_params.clear();
+            luaL_error(state, "rules.execute params must map non-empty strings to finite numbers");
+        }
+    }
+    const StrID pipe_id{pipeline};
+    auto& registry = host.world.Rules();
+    if (!registry.Accepts<LuauRuleContext>(pipe_id)) {
+        host.pending_rule_params.clear();
+        luaL_error(state, "rules.execute pipeline context type mismatch");
+    }
+    auto& pipe = registry.GetOrCreate<LuauRuleContext>(pipe_id);
+    if (pipe.Dispatching()) {
+        host.pending_rule_params.clear();
+        luaL_error(state, "rules.execute cannot re-enter a dispatching pipeline");
+    }
+    LuauRuleContext ctx{initial_value, Str(tag), {}};
+    for (auto& [k, v] : host.pending_rule_params) {
+        ctx.params.insert_or_assign(std::move(k), v);
+    }
+    host.pending_rule_params.clear();
+    const bool completed = pipe.Execute(ctx);
+    lua_pushnumber(state, ctx.value);
+    lua_pushboolean(state, completed ? 0 : 1);
+    return 2;
+}
+
+} // namespace
+
+namespace detail {
+
+void RegisterLuauRules(lua_State* state, Host* host) {
+    PushLibTable(state, host, "rules",
+                 {{"add", &RulesAdd},
+                  {"remove", &RulesRemove},
+                  {"execute", &RulesExecute},
+                  {"param", &RulesParam},
+                  {"tag", &RulesTag}});
+}
+
+} // namespace detail
 
 } // namespace sim

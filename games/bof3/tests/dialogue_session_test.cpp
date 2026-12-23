@@ -4,9 +4,9 @@
 #include <engine/base/io/vfs.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
+#include "dialogue/dialogue_session.hpp"
 #include "fixtures/dialogue_fixture.hpp"
-#include "sys/dialogue/dialogue_session.hpp"
-#include "sys/flags.hpp"
+#include "story/flags.hpp"
 
 #include <algorithm>
 #include <doctest/doctest.h>

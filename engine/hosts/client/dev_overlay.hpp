@@ -53,6 +53,10 @@ public:
     [[nodiscard]] u64 TotalReloads() const noexcept {
         return m_game_reloads + m_mod_reloads + m_asset_reloads + m_shader_reloads;
     }
+    [[nodiscard]] u64 GameReloads() const noexcept { return m_game_reloads; }
+    [[nodiscard]] u64 ModReloads() const noexcept { return m_mod_reloads; }
+    [[nodiscard]] u64 AssetReloads() const noexcept { return m_asset_reloads; }
+    [[nodiscard]] u64 ShaderReloads() const noexcept { return m_shader_reloads; }
 
     [[nodiscard]] DevInspector& Inspector() noexcept { return m_inspector; }
     [[nodiscard]] const DevInspector& Inspector() const noexcept { return m_inspector; }

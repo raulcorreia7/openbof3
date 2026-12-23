@@ -7,9 +7,9 @@
 #include <string>
 
 using namespace core;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::kMaxDtSec;
-using openbof::editor_detail::ModeName;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::kMaxDtSec;
+using openbof::detail::editor::ModeName;
 using Clock = std::chrono::steady_clock;
 
 namespace {
@@ -27,7 +27,7 @@ namespace {
 
 } // namespace
 
-namespace openbof::editor_detail {
+namespace openbof::detail::editor {
 
 StrView ModeName(openbof_editor_mode_t mode) noexcept {
     switch (mode) {
@@ -43,7 +43,7 @@ StrView ModeName(openbof_editor_mode_t mode) noexcept {
     return "unknown";
 }
 
-} // namespace openbof::editor_detail
+} // namespace openbof::detail::editor
 
 openbof_editor_status_t openbof_editor_host::SetMode(u32 raw_mode) {
     if (!IsValidModeU32(raw_mode)) return OPENBOF_EDITOR_STATUS_INVALID_ARGUMENT;
@@ -54,14 +54,27 @@ openbof_editor_status_t openbof_editor_host::SetMode(u32 raw_mode) {
     if (mode == OPENBOF_EDITOR_MODE_EDIT && next == OPENBOF_EDITOR_MODE_PLAYING) {
         edit_snapshot = sim::SaveWorldBinary(world.Registry(), &world.DynamicStorage(), &world.ModSaves());
         has_edit_snapshot = true;
-    } else if (next == OPENBOF_EDITOR_MODE_EDIT && has_edit_snapshot) {
-        (void)sim::LoadWorldBinary(world.Registry(), edit_snapshot.bytes, &world.DynamicStorage(), &world.ModSaves());
-        edit_snapshot.bytes.clear();
-        has_edit_snapshot = false;
+        edit_module_bytes.clear();
+        edit_module_schema = 0u;
+        has_edit_module_snapshot = game_host.SaveModuleState(edit_module_schema, edit_module_bytes);
+    } else if (next == OPENBOF_EDITOR_MODE_EDIT) {
+        if (has_edit_snapshot) {
+            (void)sim::LoadWorldBinary(world.Registry(), edit_snapshot.bytes, &world.DynamicStorage(),
+                                       &world.ModSaves());
+            edit_snapshot.bytes.clear();
+            has_edit_snapshot = false;
+        }
+        if (has_edit_module_snapshot) {
+            (void)game_host.RestoreModuleState(edit_module_schema, edit_module_bytes);
+            edit_module_bytes.clear();
+            edit_module_schema = 0u;
+            has_edit_module_snapshot = false;
+        }
     }
     mode = next;
     if (mode == OPENBOF_EDITOR_MODE_EDIT) {
         game_host.RenderExtract(bridge.present_alpha);
+        openbof::detail::editor::SyncLiveStateDomainsFromBridge(*this);
     }
     console.AppendLine(Str{"mode -> "} + Str{ModeName(mode)}, LogLevel::Info, "editor");
     return OPENBOF_EDITOR_STATUS_OK;
@@ -74,6 +87,7 @@ void openbof_editor_host::RunSimTick(f64 dt_sec) {
     world.EndFrame();
     ++tick_count;
     game_host.RenderExtract(1.0);
+    openbof::detail::editor::SyncLiveStateDomainsFromBridge(*this);
     const f64 elapsed_ms = std::chrono::duration<f64, std::milli>(Clock::now() - start).count();
     inspector.RecordFrame(elapsed_ms, 1u, bridge.frame.quads.size(), bridge.frame.triangles.size(),
                           bridge.frame.labels.size(), bridge.frame.images.size());
@@ -90,6 +104,7 @@ openbof_editor_status_t openbof_editor_host::Tick(f64 dt_sec) {
         mode = OPENBOF_EDITOR_MODE_PAUSED;
     } else if (mode == OPENBOF_EDITOR_MODE_EDIT) {
         game_host.RenderExtract(0.0);
+        openbof::detail::editor::SyncLiveStateDomainsFromBridge(*this);
     }
     return OPENBOF_EDITOR_STATUS_OK;
 }

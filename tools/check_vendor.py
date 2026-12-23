@@ -148,24 +148,14 @@ def _check_file(
     result.verified.append(f"{key} {expected} ({label})")
 
 
-def _check_source(result: EntryResult, root: Path, entry: dict[str, Any]) -> None:
-    name = result.name
-    label = _optional_string(entry, "path", name)
-    if not label:
-        raise VendorError("missing path")
-    path = _resolve_relative(root, label, "path", name)
-    tree = _optional_hash(entry, "tree_sha256", name)
-    digest = _optional_hash(entry, "sha256", name)
-    member = _optional_string(entry, "file", name)
-    if member and (not digest or not path.is_dir()):
-        raise VendorError("file requires a directory path and sha256")
-    if path.is_file():
-        if tree or not digest:
-            raise VendorError("single-file vendor requires sha256 only")
-        _check_file(result, path, label, digest)
-        return
-    if not path.is_dir():
-        raise VendorError(f"vendored path missing: {label}")
+def _check_directory_source(
+    result: EntryResult,
+    path: Path,
+    label: str,
+    tree: str | None,
+    digest: str | None,
+    member: str | None,
+) -> None:
     tracked = git_tracked_files(path)
     if not tracked:
         raise VendorError(f"no git-tracked files under {label}")
@@ -190,6 +180,27 @@ def _check_source(result: EntryResult, root: Path, entry: dict[str, Any]) -> Non
         if target not in tracked:
             raise VendorError(f"untracked file {target!r}")
         _check_file(result, path / target, f"{label}/{target}", digest)
+
+
+def _check_source(result: EntryResult, root: Path, entry: dict[str, Any]) -> None:
+    name = result.name
+    label = _optional_string(entry, "path", name)
+    if not label:
+        raise VendorError("missing path")
+    path = _resolve_relative(root, label, "path", name)
+    tree = _optional_hash(entry, "tree_sha256", name)
+    digest = _optional_hash(entry, "sha256", name)
+    member = _optional_string(entry, "file", name)
+    if member and (not digest or not path.is_dir()):
+        raise VendorError("file requires a directory path and sha256")
+    if path.is_file():
+        if tree or not digest:
+            raise VendorError("single-file vendor requires sha256 only")
+        _check_file(result, path, label, digest)
+        return
+    if not path.is_dir():
+        raise VendorError(f"vendored path missing: {label}")
+    _check_directory_source(result, path, label, tree, digest, member)
 
 
 def _check_archive(

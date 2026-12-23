@@ -5,10 +5,33 @@
 #include <cmath>
 #include <cstring>
 #include <doctest/doctest.h>
+#include <entt/locator/locator.hpp>
+#include <entt/meta/factory.hpp>
+#include <entt/meta/resolve.hpp>
+#include <thread>
 #include <utility>
 #include <vector>
 
+static_assert(sizeof(entt::id_type) == sizeof(core::u64), "EnTT targets must share 64-bit ENTT_ID_TYPE");
+#if !defined(ENTT_USE_ATOMIC)
+  #error "EnTT targets must define ENTT_USE_ATOMIC"
+#endif
+
 namespace {
+
+struct ThreadOnlyTagA {
+    core::i32 v = 1;
+};
+struct ThreadOnlyTagB {
+    core::i32 v = 2;
+};
+struct MetaProbeA {
+    core::i32 x = 0;
+};
+struct MetaProbeB {
+    core::i32 x = 0;
+    core::i32 y = 0;
+};
 
 using namespace sim;
 using namespace core::literals;
@@ -411,6 +434,69 @@ TEST_CASE("entt_modern: reactive storage tracks construct update and destroy") {
     dirty.reset();
     reg.patch<ReactiveItem>(e1, [](ReactiveItem& item) { item.value = kReactivePostResetValue; });
     CHECK(dirty.empty());
+}
+
+TEST_CASE("entt_modern: independent worlds isolate meta contexts across threads") {
+    {
+        SimWorld cold_world;
+        CHECK_FALSE(static_cast<bool>(entt::resolve(cold_world.MetaCtx(), "MissingType"_id.hash)));
+    }
+
+    const entt::meta_ctx* const sentinel_ctx = &entt::locator<entt::meta_ctx>::value_or();
+
+    SimWorld world_a;
+    SimWorld world_b;
+
+    (void)entt::meta_factory<MetaProbeA>{world_a.MetaCtx()}.type("MetaProbe"_id.hash, "MetaProbe");
+    (void)entt::meta_factory<MetaProbeB>{world_b.MetaCtx()}.type("MetaProbe"_id.hash, "MetaProbe");
+
+    SchemaDesc schema_a{};
+    schema_a.type_id = "MetaProbe"_id;
+    schema_a.name = "MetaProbe";
+    schema_a.size = sizeof(MetaProbeA);
+    schema_a.align = alignof(MetaProbeA);
+    world_a.Reflection().RegisterSchema(schema_a);
+
+    SchemaDesc schema_b{};
+    schema_b.type_id = "MetaProbe"_id;
+    schema_b.name = "MetaProbe";
+    schema_b.size = sizeof(MetaProbeB);
+    schema_b.align = alignof(MetaProbeB);
+    world_b.Reflection().RegisterSchema(schema_b);
+
+    REQUIRE(entt::locator<entt::meta_ctx>::has_value());
+    CHECK(&entt::locator<entt::meta_ctx>::value() == sentinel_ctx);
+    CHECK_FALSE(static_cast<bool>(entt::resolve(*sentinel_ctx, "MetaProbe"_id.hash)));
+
+    REQUIRE(static_cast<bool>(entt::resolve(world_a.MetaCtx(), "MetaProbe"_id.hash)));
+    REQUIRE(static_cast<bool>(entt::resolve(world_b.MetaCtx(), "MetaProbe"_id.hash)));
+    CHECK(world_a.Reflection().find("MetaProbe"_id)->size == sizeof(MetaProbeA));
+    CHECK(world_b.Reflection().find("MetaProbe"_id)->size == sizeof(MetaProbeB));
+
+    world_b.Reflection().UnregisterType("MetaProbe"_id);
+    CHECK_FALSE(static_cast<bool>(entt::resolve(world_b.MetaCtx(), "MetaProbe"_id.hash)));
+    CHECK(world_b.Reflection().find("MetaProbe"_id) == nullptr);
+    CHECK(static_cast<bool>(entt::resolve(world_a.MetaCtx(), "MetaProbe"_id.hash)));
+    CHECK(world_a.Reflection().find("MetaProbe"_id) != nullptr);
+    CHECK(&entt::locator<entt::meta_ctx>::value() == sentinel_ctx);
+
+    entt::id_type id_a = 0;
+    entt::id_type id_b = 0;
+    std::thread t1([&] {
+        SimWorld w;
+        const auto e = w.Registry().create();
+        w.Registry().emplace<ThreadOnlyTagA>(e);
+        id_a = entt::type_index<ThreadOnlyTagA>::value();
+    });
+    std::thread t2([&] {
+        SimWorld w;
+        const auto e = w.Registry().create();
+        w.Registry().emplace<ThreadOnlyTagB>(e);
+        id_b = entt::type_index<ThreadOnlyTagB>::value();
+    });
+    t1.join();
+    t2.join();
+    CHECK(id_a != id_b);
 }
 
 } // namespace

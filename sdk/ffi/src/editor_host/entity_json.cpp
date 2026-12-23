@@ -13,10 +13,10 @@
 
 using namespace core;
 using core::literals::operator""_id;
-using openbof::editor_detail::FormatSingleEntityJson;
-using openbof::editor_detail::Guard;
-using openbof::editor_detail::LiveEntityCount;
-using openbof::editor_detail::WriteStringOut;
+using openbof::detail::editor::FormatSingleEntityJson;
+using openbof::detail::editor::Guard;
+using openbof::detail::editor::LiveEntityCount;
+using openbof::detail::editor::WriteStringOut;
 using sim::FieldDesc;
 using sim::FieldKind;
 using sim::Parent;
@@ -144,7 +144,7 @@ struct StagedDynamicEdit {
 
 } // namespace
 
-namespace openbof::editor_detail {
+namespace openbof::detail::editor {
 
 SchemaDesc MakeTransformSchema() {
     SchemaDesc schema{};
@@ -215,7 +215,7 @@ openbof_editor_status_t ApplyComponentJson(SimWorld& world, const SchemaDesc& tr
     return OPENBOF_EDITOR_STATUS_OK;
 }
 
-} // namespace openbof::editor_detail
+} // namespace openbof::detail::editor
 
 extern "C" {
 

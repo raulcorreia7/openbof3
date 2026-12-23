@@ -6,32 +6,78 @@ namespace bof3::domain::scenario::parch_shisu {
 
 inline constexpr u32 kMsgParchOutro = 64u;
 
+inline constexpr u8 kSubParchIntroWarp = 5u;
+inline constexpr u8 kSubParchIntroShow = 6u;
+inline constexpr u8 kSubParchIntroEnd = 7u;
+inline constexpr u8 kSubParchFadeStart = 10u;
+inline constexpr u8 kSubParchFadeWait = 11u;
+inline constexpr u8 kSubParchFadeWarp = 12u;
+inline constexpr u8 kSubParchFadeShow = 13u;
+inline constexpr u8 kSubParchFadeEnd = 14u;
+inline constexpr u8 kSubParchBranch = 20u;
+inline constexpr u8 kSubParchFailShow = 30u;
+inline constexpr u8 kSubParchFailXa1 = 31u;
+inline constexpr u8 kSubParchFailXa1Wait = 32u;
+inline constexpr u8 kSubParchFailXa2 = 33u;
+inline constexpr u8 kSubParchFailXa2Wait = 34u;
+inline constexpr u8 kSubParchFailFinish = 35u;
+inline constexpr u8 kSubParchOkShow = 40u;
+inline constexpr u8 kSubParchOkPlay = 41u;
+inline constexpr u8 kSubParchOkFade = 42u;
+inline constexpr u8 kSubParchOkBlackout = 43u;
+inline constexpr u8 kSubParchOkMsg = 44u;
+inline constexpr u8 kSubParchOkOutro = 45u;
+inline constexpr u8 kSubParchOkXa = 46u;
+inline constexpr u8 kSubParchOkXaWait = 47u;
+inline constexpr u8 kSubParchOkFinish = 48u;
+
+inline constexpr i32 kSeqFadeLevel = 4;
+inline constexpr i32 kSeqFadeTicks = 0x1E;
+inline constexpr i32 kParchCoordX = 0x290000;
+inline constexpr i32 kParchCoordY = 0x540000;
+inline constexpr i32 kParchOutroCoordY = 0x530000;
+inline constexpr u32 kFlagParchIntro = 0x0Au;
+inline constexpr u32 kFlagParchOk = 0x0Bu;
+inline constexpr u32 kFlagParchDone = 0x0Cu;
+inline constexpr u8 kVarParchIntroCue = 7u;
+inline constexpr u8 kVarParchEndCue = 3u;
+inline constexpr u8 kVarParchFailXa2 = 4u;
+inline constexpr u8 kVarParchFailStep = 5u;
+inline constexpr u8 kVarParchFailDone = 6u;
+inline constexpr u8 kVarParchOkPlay = 5u;
+inline constexpr u8 kVarParchOkCueA = 0x0Au;
+inline constexpr i32 kXaFailFirst = 7;
+inline constexpr i32 kXaFailSecond = 6;
+inline constexpr u16 kMaxHpDrain = 0xFFFFu;
+inline constexpr i32 kBgmParchOutro = 0x83;
+
 struct ParchOps {
     void (*lose_ryu_adult_hp)(void* user, u16 amount){};
 };
 
 inline void StepParchIntroFade(Host& h) noexcept {
     switch (h.cursor->sub_step) {
-    case 10u:
+    case kSubParchFadeStart:
         h.set_script(h.user);
         if (h.game_request(h.user) != kRequestMessage) {
             h.set_ui_mode(h.user, kUiLongFadeOut);
-            h.seq_fade_out(h.user, 0, 0, 4, 0x1E);
-            h.cursor->sub_step = 11u;
+            h.seq_fade_out(h.user, 0, 0, kSeqFadeLevel, kSeqFadeTicks);
+            h.cursor->sub_step = kSubParchFadeWait;
         }
         break;
-    case 11u:
+    case kSubParchFadeWait:
         if (h.window_busy(h.user) == 0u) {
             h.set_game_request(h.user, kRequestShisu);
             h.set_area_draw_flags(h.user, 0u);
             h.seq_play(h.user, 0, 1, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueLevel));
         }
         break;
-    case 12u:
+    case kSubParchFadeWarp:
         if (h.game_request(h.user) == kRequestIdle) {
-            h.cursor->sub_step = 13u;
+            h.cursor->sub_step = kSubParchFadeShow;
             h.vars->bytes[0] = 0u;
-            h.area_change(h.user, static_cast<i32>(kAreaParch), 0x290000, 0x540000, kAreaEntryLoad | kFacingUpRight);
+            h.area_change(h.user, static_cast<i32>(kAreaParch), kParchCoordX, kParchCoordY,
+                          kAreaEntryLoad | kFacingUpRight);
         }
         break;
     default:
@@ -40,7 +86,7 @@ inline void StepParchIntroFade(Host& h) noexcept {
 }
 
 inline void StepParchIntro(Host& h) noexcept {
-    if (h.cursor->sub_step >= 10u && h.cursor->sub_step <= 12u) {
+    if (h.cursor->sub_step >= kSubParchFadeStart && h.cursor->sub_step <= kSubParchFadeWarp) {
         StepParchIntroFade(h);
         return;
     }
@@ -53,27 +99,28 @@ inline void StepParchIntro(Host& h) noexcept {
         }
         break;
     case 1u:
-        if (h.vars->bytes[0] == 7u && h.game_request(h.user) != kRequestMessage) {
+        if (h.vars->bytes[0] == kVarParchIntroCue && h.game_request(h.user) != kRequestMessage) {
             h.set_game_request(h.user, kRequestShisu);
             h.set_area_draw_flags(h.user, 0u);
         }
         break;
-    case 5u:
+    case kSubParchIntroWarp:
         if (h.game_request(h.user) == kRequestIdle) {
-            h.cursor->sub_step = 6u;
+            h.cursor->sub_step = kSubParchIntroShow;
             h.vars->bytes[0] = 0u;
-            h.set_flag(h.user, 0x0Au);
-            h.area_change(h.user, static_cast<i32>(kAreaParch), 0x290000, 0x540000, kAreaEntryLoad | kFacingUpRight);
+            h.set_flag(h.user, kFlagParchIntro);
+            h.area_change(h.user, static_cast<i32>(kAreaParch), kParchCoordX, kParchCoordY,
+                          kAreaEntryLoad | kFacingUpRight);
         }
         break;
-    case 6u:
-    case 13u:
+    case kSubParchIntroShow:
+    case kSubParchFadeShow:
         h.set_area_draw_flags(h.user, kAreaDrawAll);
         h.cursor->sub_step = static_cast<u8>(h.cursor->sub_step + 1u);
         break;
-    case 7u:
-    case 14u:
-        if (h.vars->bytes[0] == 3u) {
+    case kSubParchIntroEnd:
+    case kSubParchFadeEnd:
+        if (h.vars->bytes[0] == kVarParchEndCue) {
             FinishScriptAndReset(h, false);
         }
         break;
@@ -84,36 +131,36 @@ inline void StepParchIntro(Host& h) noexcept {
 
 inline void StepParchFailBranch(Host& h, const ParchOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 30u:
+    case kSubParchFailShow:
         h.set_area_draw_flags(h.user, kAreaDrawAll);
-        h.cursor->sub_step = 31u;
+        h.cursor->sub_step = kSubParchFailXa1;
         break;
-    case 31u:
+    case kSubParchFailXa1:
         if (h.vars->bytes[0] == 1u) {
-            h.xa_start(h.user, 7, 1);
-            h.cursor->sub_step = 32u;
+            h.xa_start(h.user, kXaFailFirst, 1);
+            h.cursor->sub_step = kSubParchFailXa1Wait;
         }
         break;
-    case 32u:
+    case kSubParchFailXa1Wait:
         if (h.xa_idle(h.user) != 0u) {
-            h.cursor->sub_step = 33u;
+            h.cursor->sub_step = kSubParchFailXa2;
         }
         break;
-    case 33u:
-        if (h.vars->bytes[0] == 4u) {
-            h.xa_start(h.user, 6, 1);
-            h.cursor->sub_step = 34u;
+    case kSubParchFailXa2:
+        if (h.vars->bytes[0] == kVarParchFailXa2) {
+            h.xa_start(h.user, kXaFailSecond, 1);
+            h.cursor->sub_step = kSubParchFailXa2Wait;
         }
         break;
-    case 34u:
+    case kSubParchFailXa2Wait:
         if (h.xa_idle(h.user) != 0u) {
-            h.vars->bytes[0] = 5u;
-            h.cursor->sub_step = 35u;
+            h.vars->bytes[0] = kVarParchFailStep;
+            h.cursor->sub_step = kSubParchFailFinish;
         }
         break;
-    case 35u:
-        if (h.vars->bytes[0] == 6u) {
-            ops.lose_ryu_adult_hp(h.user, 0xFFFFu);
+    case kSubParchFailFinish:
+        if (h.vars->bytes[0] == kVarParchFailDone) {
+            ops.lose_ryu_adult_hp(h.user, kMaxHpDrain);
             FinishScriptAndReset(h, false);
         }
         break;
@@ -124,31 +171,32 @@ inline void StepParchFailBranch(Host& h, const ParchOps& ops) noexcept {
 
 inline void StepParchSuccessOutro(Host& h) noexcept {
     switch (h.cursor->sub_step) {
-    case 45u:
+    case kSubParchOkOutro:
         if (h.game_request(h.user) != kRequestMessage) {
-            h.cursor->sub_step = 46u;
+            h.cursor->sub_step = kSubParchOkXa;
             h.vars->bytes[2] = 1u;
-            h.set_flag(h.user, 0x0Bu);
-            h.area_change(h.user, static_cast<i32>(kAreaParch), 0x290000, 0x530000, kAreaEntryLoad | kFacingDown);
-            h.bgm_play(h.user, 0x83, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
+            h.set_flag(h.user, kFlagParchOk);
+            h.area_change(h.user, static_cast<i32>(kAreaParch), kParchCoordX, kParchOutroCoordY,
+                          kAreaEntryLoad | kFacingDown);
+            h.bgm_play(h.user, kBgmParchOutro, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
         }
         break;
-    case 46u:
-        if (h.vars->bytes[0] == 4u) {
-            h.bgm_pause(h.user, 0x83);
+    case kSubParchOkXa:
+        if (h.vars->bytes[0] == kVarParchFailXa2) {
+            h.bgm_pause(h.user, kBgmParchOutro);
             h.xa_start(h.user, 2, 1);
-            h.cursor->sub_step = 47u;
+            h.cursor->sub_step = kSubParchOkXaWait;
         }
         break;
-    case 47u:
+    case kSubParchOkXaWait:
         if (h.xa_idle(h.user) != 0u) {
-            h.bgm_resume(h.user, 0x83);
-            h.cursor->sub_step = 48u;
+            h.bgm_resume(h.user, kBgmParchOutro);
+            h.cursor->sub_step = kSubParchOkFinish;
         }
         break;
-    case 48u:
-        if (h.vars->bytes[0] == 0x0Au) {
-            h.set_flag(h.user, 0x0Cu);
+    case kSubParchOkFinish:
+        if (h.vars->bytes[0] == kVarParchOkCueA) {
+            h.set_flag(h.user, kFlagParchDone);
             FinishScriptAndReset(h, false);
         }
         break;
@@ -158,37 +206,37 @@ inline void StepParchSuccessOutro(Host& h) noexcept {
 }
 
 inline void StepParchSuccessBranch(Host& h) noexcept {
-    if (h.cursor->sub_step >= 45u) {
+    if (h.cursor->sub_step >= kSubParchOkOutro) {
         StepParchSuccessOutro(h);
         return;
     }
     switch (h.cursor->sub_step) {
-    case 40u:
+    case kSubParchOkShow:
         h.set_area_draw_flags(h.user, kAreaDrawAll);
-        h.cursor->sub_step = 41u;
+        h.cursor->sub_step = kSubParchOkPlay;
         break;
-    case 41u:
-        if (h.vars->bytes[0] == 5u) {
+    case kSubParchOkPlay:
+        if (h.vars->bytes[0] == kVarParchOkPlay) {
             h.seq_play(h.user, 0, 1, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueLevel));
-            h.cursor->sub_step = 42u;
+            h.cursor->sub_step = kSubParchOkFade;
         }
         break;
-    case 42u:
-        if (h.vars->bytes[0] == 0x0Au) {
-            h.seq_fade_out(h.user, 0, 1, 4, 0x1E);
+    case kSubParchOkFade:
+        if (h.vars->bytes[0] == kVarParchOkCueA) {
+            h.seq_fade_out(h.user, 0, 1, kSeqFadeLevel, kSeqFadeTicks);
             h.vars->bytes[0] = 0u;
-            h.cursor->sub_step = 43u;
+            h.cursor->sub_step = kSubParchOkBlackout;
             h.set_ui_mode(h.user, kUiLongFadeOut);
         }
         break;
-    case 43u:
+    case kSubParchOkBlackout:
         if (h.window_busy(h.user) == 0u) {
             h.set_area_draw_flags(h.user, 0u);
-            h.cursor->sub_step = 44u;
+            h.cursor->sub_step = kSubParchOkMsg;
         }
         break;
-    case 44u:
-        WaitMessage(h, kMsgParchOutro, 45u);
+    case kSubParchOkMsg:
+        WaitMessage(h, kMsgParchOutro, kSubParchOkOutro);
         break;
     default:
         break;
@@ -196,25 +244,27 @@ inline void StepParchSuccessBranch(Host& h) noexcept {
 }
 
 inline void StepParchShisu(Host& h, const ParchOps& ops) noexcept {
-    if (h.cursor->sub_step == 20u) {
+    if (h.cursor->sub_step == kSubParchBranch) {
         if (h.game_request(h.user) != kRequestIdle) {
             return;
         }
         h.vars->bytes[0] = 0u;
-        h.set_flag(h.user, 0x0Au);
+        h.set_flag(h.user, kFlagParchIntro);
         if (h.vars->bytes[3] == 1u) {
-            h.cursor->sub_step = 30u;
-            h.area_change(h.user, static_cast<i32>(kAreaParch), 0x290000, 0x540000, kAreaEntryLoad | kFacingRight);
+            h.cursor->sub_step = kSubParchFailShow;
+            h.area_change(h.user, static_cast<i32>(kAreaParch), kParchCoordX, kParchCoordY,
+                          kAreaEntryLoad | kFacingRight);
             h.set_prev_selection(h.user, kSlotNone);
         } else {
-            h.cursor->sub_step = 40u;
-            h.area_change(h.user, static_cast<i32>(kAreaParch), 0x290000, 0x540000, kAreaEntryLoad | kFacingDownRight);
+            h.cursor->sub_step = kSubParchOkShow;
+            h.area_change(h.user, static_cast<i32>(kAreaParch), kParchCoordX, kParchCoordY,
+                          kAreaEntryLoad | kFacingDownRight);
         }
         return;
     }
-    if (h.cursor->sub_step < 20u) {
+    if (h.cursor->sub_step < kSubParchBranch) {
         StepParchIntro(h);
-    } else if (h.cursor->sub_step < 40u) {
+    } else if (h.cursor->sub_step < kSubParchOkShow) {
         StepParchFailBranch(h, ops);
     } else {
         StepParchSuccessBranch(h);

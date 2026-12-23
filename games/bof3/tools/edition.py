@@ -37,12 +37,72 @@ def _verified_manifest(path: Path, entry: dict) -> tuple[dict, list[str], dict |
             return manifest, members, profile
 
 
+def _validate_profile_pack(
+    name: str,
+    path: Path,
+    manifest: dict,
+    members: list[str],
+    settings: dict | None,
+    current_profile: Path | None,
+) -> Path | None:
+    if (
+        manifest.get("api_version") != 1
+        or manifest.get("id") != path.stem
+        or manifest.get("profile") != "profile.toml"
+        or settings is None
+        or settings.get("schema_version") != 2
+        or "textures" in manifest
+        or any(member.startswith("media/render/") for member in members)
+    ):
+        raise ValueError(f"{name} is not a v1 display profile")
+    # Lighting variants also request a 4x display. Inspect the declared
+    # options so renaming an edition never changes the chosen profile.
+    display = settings.get("display", {})
+    if not isinstance(display, dict):
+        raise ValueError(f"{name} has malformed display settings")  # noqa: TRY004
+    if "atmosphere" in display:
+        return current_profile
+    if current_profile is not None:
+        raise ValueError("expected at most one display profile for 4x rendering")
+    return path
+
+
+def _validate_texture_pack(
+    name: str,
+    path: Path,
+    manifest: dict,
+    members: list[str],
+    keys: list,
+    seen: set[str],
+) -> None:
+    if (
+        manifest.get("api_version") != 1
+        or manifest.get("id") != path.stem
+        or manifest.get("textures") is not True
+    ):
+        raise ValueError(f"{name} is not a v1 texture pack")
+    actual = [
+        p.removeprefix("media/render/").removesuffix(".png")
+        for p in members
+        if p.startswith("media/render/") and p.endswith(".png")
+    ]
+    if not all(_is_texture_key(key) for key in [*keys, *actual]):
+        raise ValueError(f"{name} has non-canonical texture filenames")
+    if (
+        sorted(actual) != sorted(keys)
+        or len(set(keys)) != len(keys)
+        or seen.intersection(keys)
+    ):
+        raise ValueError(f"{name} has mismatched or duplicate texture keys")
+    seen.update(keys)
+
+
 def _verify_catalog(catalog: Path) -> tuple[list[Path], Path | None, int]:
     data = json.loads(catalog.read_bytes())
     if data["version"] != 1 or data["scale"] != 4:
         raise ValueError("expected a v1 catalog at scale 4")
     selected = []
-    seen = set()
+    seen: set[str] = set()
     profile = None
     for entry in data["packs"]:
         name = entry["file"]
@@ -54,49 +114,11 @@ def _verify_catalog(catalog: Path) -> tuple[list[Path], Path | None, int]:
         path = catalog.parent / name
         manifest, members, settings = _verified_manifest(path, entry)
         if not keys:
-            if (
-                manifest.get("api_version") != 1
-                or manifest.get("id") != path.stem
-                or manifest.get("profile") != "profile.toml"
-                or settings is None
-                or settings.get("schema_version") != 2
-                or "textures" in manifest
-                or any(member.startswith("media/render/") for member in members)
-            ):
-                raise ValueError(f"{name} is not a v1 display profile")
-            # Lighting variants also request a 4x display. Inspect the declared
-            # options so renaming an edition never changes the chosen profile.
-            display = settings.get("display", {})
-            if not isinstance(display, dict):
-                raise ValueError(f"{name} has malformed display settings")
-            if "atmosphere" in display:
-                continue
-            if profile is not None:
-                raise ValueError(
-                    "expected at most one display profile for 4x rendering"
-                )
-            profile = path
+            profile = _validate_profile_pack(
+                name, path, manifest, members, settings, profile
+            )
             continue
-        if (
-            manifest.get("api_version") != 1
-            or manifest.get("id") != path.stem
-            or manifest.get("textures") is not True
-        ):
-            raise ValueError(f"{name} is not a v1 texture pack")
-        actual = [
-            p.removeprefix("media/render/").removesuffix(".png")
-            for p in members
-            if p.startswith("media/render/") and p.endswith(".png")
-        ]
-        if not all(_is_texture_key(key) for key in [*keys, *actual]):
-            raise ValueError(f"{name} has non-canonical texture filenames")
-        if (
-            sorted(actual) != sorted(keys)
-            or len(set(keys)) != len(keys)
-            or seen.intersection(keys)
-        ):
-            raise ValueError(f"{name} has mismatched or duplicate texture keys")
-        seen.update(keys)
+        _validate_texture_pack(name, path, manifest, members, keys, seen)
         selected.append(path)
     if not selected:
         raise ValueError("no texture packs in catalog")

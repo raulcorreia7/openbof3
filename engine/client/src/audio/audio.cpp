@@ -63,7 +63,7 @@ void AutoPanCmdRt(MutSpan<VoiceT> voices, const CmdT& cmd, Vec3 listener_pos, Ve
     for (VoiceT& v : voices) {
         if (!v.active || v.handle != cmd.handle) continue;
         if (!v.use_manual_pan) {
-            v.pan = audio_detail::ComputeSpatialPan(v.pos, listener_pos, listener_right);
+            v.pan = detail::ComputeSpatialPan(v.pos, listener_pos, listener_right);
             v.use_manual_pan = true;
         }
         ConfigureRampRt(v.pan, v.target_pan, v.pan_step, v.pan_ramp_frames, cmd.target_value, cmd.duration_sec,

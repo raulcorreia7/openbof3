@@ -63,24 +63,20 @@ entt::entity SpawnHero(entt::registry& reg, HeroSeed seed) {
     const entt::entity e = reg.create();
     const BaseAttributes base{kRyuStartLevel, seed.hp, kRyuStartAp, seed.pwr, kRyuStartDef, kRyuStartAgi, seed.intl};
     reg.emplace<BaseAttributes>(e, base);
-    reg.emplace<Vitals>(e, Vitals{seed.hp, kRyuStartAp, 0.0, kDefaultAtbThreshold});
+    reg.emplace<Vitals>(e, Vitals{seed.hp, kRyuStartAp});
     return e;
 }
 
 void RegisterBof3World(DomainRegistry& catalog, WorldProgress& progress) {
     const WorldId world_id{"world.bof3"};
     for (const AreaEntry& area : {
-             AreaEntry{AreaId{"area.001"}, world_id, "cedar_woods", "Cedar Woods", "cedar.luau", "bgm_woods"_id, false},
-             AreaEntry{AreaId{"area.004"}, world_id, "childhood_camp", "Childhood Camp", "camp.luau", "bgm_camp"_id,
-                       true},
-             AreaEntry{AreaId{"area.024"}, world_id, "dauna_mines", "Dauna Mines", "dauna.luau", "bgm_mines"_id, false},
-             AreaEntry{AreaId{"area.031"}, world_id, "mcneil_manor", "McNeil Manor", "manor.luau", "bgm_manor"_id,
-                       false},
-             AreaEntry{AreaId{"area.042"}, world_id, "wyndia", "Wyndia", "wyndia.luau", "bgm_wyndia"_id, true},
-             AreaEntry{AreaId{"area.072"}, world_id, "desert_of_death", "Desert of Death", "desert.luau",
-                       "bgm_desert"_id, false},
-             AreaEntry{AreaId{"area.096"}, world_id, "myria_station", "Myria Station", "myria.luau", "bgm_myria"_id,
-                       false},
+             AreaEntry{AreaId{"area.001"}, world_id, "cedar_woods", "Cedar Woods", {}, "bgm_woods"_id, false},
+             AreaEntry{AreaId{"area.004"}, world_id, "childhood_camp", "Childhood Camp", {}, "bgm_camp"_id, true},
+             AreaEntry{AreaId{"area.024"}, world_id, "dauna_mines", "Dauna Mines", {}, "bgm_mines"_id, false},
+             AreaEntry{AreaId{"area.031"}, world_id, "mcneil_manor", "McNeil Manor", {}, "bgm_manor"_id, false},
+             AreaEntry{AreaId{"area.042"}, world_id, "wyndia", "Wyndia", {}, "bgm_wyndia"_id, true},
+             AreaEntry{AreaId{"area.072"}, world_id, "desert_of_death", "Desert of Death", {}, "bgm_desert"_id, false},
+             AreaEntry{AreaId{"area.096"}, world_id, "myria_station", "Myria Station", {}, "bgm_myria"_id, false},
          }) {
         catalog.RegisterArea(area);
         catalog.BindAreaHook(area.id, [&progress](entt::registry&, AreaId entered) {
@@ -89,9 +85,9 @@ void RegisterBof3World(DomainRegistry& catalog, WorldProgress& progress) {
         });
     }
     for (const ChapterEntry& ch : {
-             ChapterEntry{ChapterId{"ch.01"}, "childhood", "Childhood", "ch1.luau", AreaId{"area.001"}},
-             ChapterEntry{ChapterId{"ch.02"}, "adulthood", "Adulthood", "ch2.luau", AreaId{"area.024"}},
-             ChapterEntry{ChapterId{"ch.03"}, "endgame", "Myria Station", "ch3.luau", AreaId{"area.072"}},
+             ChapterEntry{ChapterId{"ch.01"}, "childhood", "Childhood", {}, AreaId{"area.001"}},
+             ChapterEntry{ChapterId{"ch.02"}, "adulthood", "Adulthood", {}, AreaId{"area.024"}},
+             ChapterEntry{ChapterId{"ch.03"}, "endgame", "Myria Station", {}, AreaId{"area.072"}},
          }) {
         catalog.RegisterChapter(ch);
         catalog.BindChapterHook(ch.id, [&progress](entt::registry&, ChapterId) { ++progress.chapter_starts; });
@@ -144,27 +140,19 @@ void RunAdulthoodChapter(entt::registry& reg, const DomainRegistry& catalog, Wor
     progress.story_flags.Set(kFlagClearedManor, true);
 
     CHECK(catalog.DispatchAreaEnter(reg, AreaId{"area.042"}) == 1u);
-    const UniqueItem broad_spec{
-        "wpn_broad_sword"_id,
-        "Broad Sword",
-        kDefaultItemLevel,
-        {},
-        {StatModifier{{}, entt::null, StatKind::Power, ModifierOp::Flat, kBroadSwordPowerBonus}},
-    };
+    const UniqueItem broad_spec{"wpn_broad_sword"_id, "Broad Sword", kDefaultItemLevel};
     const entt::entity broad = CreateUniqueItem(reg, inv, broad_spec);
     REQUIRE(EquipUniqueItem(reg, ryu, inv, "slot_weapon"_id, broad));
+    AttachModifier(reg, ryu,
+                   StatModifier{"slot_weapon"_id, ryu, StatKind::Power, ModifierOp::Flat, kBroadSwordPowerBonus});
     CHECK(ResolveDirtyStats(reg) >= 1u);
     CHECK(reg.get<ResolvedAttributes>(ryu).power == kRyuSeed.pwr + static_cast<i64>(kBroadSwordPowerBonus));
 
-    const UniqueItem dragon_spec{
-        "wpn_dragon_blade"_id,
-        "Dragon Blade",
-        kMidGameLevelBonus,
-        {"affix_Wyrmfire"_id},
-        {StatModifier{{}, entt::null, StatKind::Power, ModifierOp::Flat, kDragonBladePowerBonus}},
-    };
+    const UniqueItem dragon_spec{"wpn_dragon_blade"_id, "Dragon Blade", kMidGameLevelBonus};
     const entt::entity dragon_blade = CreateUniqueItem(reg, inv, dragon_spec);
     REQUIRE(EquipUniqueItem(reg, ryu, inv, "slot_weapon"_id, dragon_blade));
+    AttachModifier(reg, ryu,
+                   StatModifier{"slot_weapon"_id, ryu, StatKind::Power, ModifierOp::Flat, kDragonBladePowerBonus});
     CHECK(ResolveDirtyStats(reg) == 1u);
     CHECK(reg.get<ResolvedAttributes>(ryu).power == kRyuSeed.pwr + static_cast<i64>(kDragonBladePowerBonus));
     CHECK(UnequipSlot(reg, ryu, inv, "slot_weapon"_id).has_value());

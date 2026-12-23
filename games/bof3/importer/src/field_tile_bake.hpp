@@ -15,7 +15,7 @@ inline constexpr u32 kTileSize = 16u;
 inline constexpr u32 kAtlasColumns = 32u;
 inline constexpr usize kQuadCornerCount = 4u;
 
-namespace anim_const {
+namespace detail {
 inline constexpr u16 kGateAlwaysPrimary = 0x4001u;
 inline constexpr u16 kGateAlwaysAlt = 0xfc01u;
 inline constexpr u16 kGateDisabledMin = 0x4000u;
@@ -33,7 +33,7 @@ inline constexpr u32 kPaletteStripColors = 16u;
 inline constexpr u32 kPaletteRowColors = 256u;
 inline constexpr u64 kMaxCombinedPeriod = 1024u;
 inline constexpr u64 kRowHashShiftBits = 4u;
-} // namespace anim_const
+} // namespace detail
 
 using TextureQuad = std::array<bof3::retail::MapUv, kQuadCornerCount>;
 

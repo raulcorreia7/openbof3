@@ -132,3 +132,83 @@ invalid:
   - 'int bof3_state = 0;'
   - 'struct PsxHeader { int id; };'
   - 'void psyq_call();'
+---
+id: no-engine-prefix-in-cpp
+valid:
+  - 'openbof::CameraView cam = orbit.ToCameraView(true);'
+  - 'const contract::HostServiceTable* services = nullptr;'
+  - 'u32 mask = openbof::kInputConfirm;'
+invalid:
+  - 'EngineCamera cam = orbit.ToEngineCamera(true);'
+  - 'const EngineServices* services = nullptr;'
+  - 'u32 mask = ENGINE_INPUT_CONFIRM;'
+  - 'u8 blend = ENGINE_BLEND_ALPHA;'
+---
+id: natural-naming
+valid:
+  - 'class TicketArbiter {};'
+  - 'struct DialogueMenu {};'
+invalid:
+  - 'class TicketCoordinator {};'
+  - 'class Bof3Field {};'
+  - 'struct EngineCache {};'
+  - 'struct AudioManager {};'
+---
+id: canonical-namespaces
+valid:
+  - 'namespace math::detail {}'
+  - 'namespace bof3::domain::scenario {}'
+invalid:
+  - 'namespace color_detail {}'
+  - 'namespace bof3::sys {}'
+  - 'namespace k = detail::damage;'
+---
+id: strict-layer-includes-abi
+valid:
+  - '#include <engine/sim/game_api_abi.h>'
+  - '#include <cstdint>'
+invalid:
+  - '#include <engine/base/strings.hpp>'
+  - '#include <vector>'
+  - '#include <entt/entity/registry.hpp>'
+---
+id: strict-layer-includes-games
+valid:
+  - '#include <openbof/contract.hpp>'
+invalid:
+  - '#include <engine/client/platform.hpp>'
+  - '#include <engine/sim/game_api_abi.h>'
+---
+id: strict-layer-includes-base
+valid:
+  - '#include <engine/base/scalars.hpp>'
+invalid:
+  - '#include <engine/sim/world.hpp>'
+  - '#include <openbof/contract.hpp>'
+---
+id: strict-layer-includes-sim
+valid:
+  - '#include <contract/game_module.hpp>'
+invalid:
+  - '#include <engine/client/ui.hpp>'
+  - '#include <bof3/types.hpp>'
+---
+id: cross-layer-namespaces-games
+valid:
+  - 'openbof::CameraView cam{};'
+invalid:
+  - 'client::Device* dev = nullptr;'
+  - 'rhi::TextureHandle h{};'
+---
+id: cross-layer-namespaces-engine
+valid:
+  - 'contract::CameraView cam{};'
+invalid:
+  - 'openbof::HostServices s{};'
+  - 'bof3::Game g{};'
+---
+id: cross-layer-namespaces-sdk
+valid:
+  - 'openbof::modding::Registry r{};'
+invalid:
+  - 'bof3::Game g{};'

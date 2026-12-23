@@ -43,7 +43,6 @@ inline constexpr i32 kAmbushInputPhase = 4;
 }
 
 [[nodiscard]] constexpr Cue AdvanceWake(State& state, const Rules& rules, Input input) noexcept {
-    namespace k = detail::wake;
     // Room programs signal each camera cut through the request byte.
     struct Cut {
         u32 phase, request, route;
@@ -52,31 +51,32 @@ inline constexpr i32 kAmbushInputPhase = 4;
     };
     const Cut cuts[]{
         {0, 2, 1, Cue::Bedside, rules.bedside},
-        {1, k::kWakeRouteMorning, 2, Cue::Doorway, rules.doorway},
-        {2, k::kWakeDreamRequest, k::kWakeRouteDream, Cue::Dream, rules.dream},
-        {k::kWakePhaseMorning, k::kWakeMorningRequest, k::kWakeRouteMorning, Cue::Morning, rules.morning},
-        {k::kWakePhaseOutside, 1, k::kWakeRouteOutside, Cue::Outside, rules.doorway},
+        {1, detail::wake::kWakeRouteMorning, 2, Cue::Doorway, rules.doorway},
+        {2, detail::wake::kWakeDreamRequest, detail::wake::kWakeRouteDream, Cue::Dream, rules.dream},
+        {detail::wake::kWakePhaseMorning, detail::wake::kWakeMorningRequest, detail::wake::kWakeRouteMorning,
+         Cue::Morning, rules.morning},
+        {detail::wake::kWakePhaseOutside, 1, detail::wake::kWakeRouteOutside, Cue::Outside, rules.doorway},
     };
     for (const auto& cut : cuts) {
         if (state.phase != cut.phase || state.request != cut.request) continue;
         state.route = cut.route;
-        if (cut.cue == Cue::Dream) state.signal = k::kSignalBeam;
+        if (cut.cue == Cue::Dream) state.signal = detail::wake::kSignalBeam;
         if (cut.cue == Cue::Morning) state.signal = 0;
         ++state.phase;
         return {cut.cue, cut.target};
     }
-    if (state.phase == k::kWakePhaseFlash && state.request == 1) {
-        state.phase = k::kWakePhaseFade;
+    if (state.phase == detail::wake::kWakePhaseFlash && state.request == 1) {
+        state.phase = detail::wake::kWakePhaseFade;
         return {Cue::Flash};
     }
-    if (state.phase == k::kWakePhaseFade && input.idle) {
-        state.phase = k::kWakePhaseWaitIdle;
+    if (state.phase == detail::wake::kWakePhaseFade && input.idle) {
+        state.phase = detail::wake::kWakePhaseWaitIdle;
         return {Cue::Fade};
     }
-    if (state.phase == k::kWakePhaseWaitIdle && input.idle) {
+    if (state.phase == detail::wake::kWakePhaseWaitIdle && input.idle) {
         state.request = 2;
-        state.phase = k::kWakePhaseMorning;
-    } else if (state.phase == k::kWakePhaseControl && state.request == 1 && !input.moving) {
+        state.phase = detail::wake::kWakePhaseMorning;
+    } else if (state.phase == detail::wake::kWakePhaseControl && state.request == 1 && !input.moving) {
         state = {};
         return {Cue::Control};
     }
@@ -84,16 +84,15 @@ inline constexpr i32 kAmbushInputPhase = 4;
 }
 
 [[nodiscard]] constexpr Cue AdvanceCabinEntry(const State& state, Input input) noexcept {
-    namespace k = detail::wake;
     switch (state.signal) {
     case 0:
         return {input.complete ? Cue::None : Cue::ShowCabin};
-    case k::kSignalRevisitFirst:
-    case k::kSignalRevisitSecond:
+    case detail::wake::kSignalRevisitFirst:
+    case detail::wake::kSignalRevisitSecond:
         return {Cue::Revisit};
-    case k::kSignalBeam:
+    case detail::wake::kSignalBeam:
         return {input.complete ? Cue::None : Cue::Beam};
-    case k::kSignalReveal:
+    case detail::wake::kSignalReveal:
         return {Cue::Reveal};
     default:
         return {};

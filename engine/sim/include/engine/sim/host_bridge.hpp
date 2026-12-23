@@ -7,8 +7,8 @@
 #include <engine/base/math.hpp>
 #include <engine/base/perf_config.hpp>
 #include <engine/base/strings.hpp>
-#include <engine/sim/game_api_abi.h>
 
+#include <contract/game_module.hpp>
 #include <limits>
 #include <memory>
 #include <utility>
@@ -20,29 +20,29 @@ using namespace core;
 using core::Str;
 
 enum HostInputBits : u32 {
-    HostInputNone = ENGINE_INPUT_NONE,
-    HostInputUp = ENGINE_INPUT_UP,
-    HostInputDown = ENGINE_INPUT_DOWN,
-    HostInputLeft = ENGINE_INPUT_LEFT,
-    HostInputRight = ENGINE_INPUT_RIGHT,
-    HostInputConfirm = ENGINE_INPUT_CONFIRM,
-    HostInputCancel = ENGINE_INPUT_CANCEL,
-    HostInputMenu = ENGINE_INPUT_MENU,
-    HostInputAuxWest = ENGINE_INPUT_AUX_WEST,
-    HostInputAuxNorth = ENGINE_INPUT_AUX_NORTH,
-    HostInputSave = ENGINE_INPUT_SAVE,
-    HostInputLoad = ENGINE_INPUT_LOAD,
-    HostInputRewind = ENGINE_INPUT_REWIND,
-    HostInputReload = ENGINE_INPUT_RELOAD,
-    HostInputNext = ENGINE_INPUT_NEXT,
-    HostInputPrevious = ENGINE_INPUT_PREVIOUS,
-    HostInputAction = ENGINE_INPUT_ACTION,
-    HostInputLeader = ENGINE_INPUT_LEADER,
-    HostInputLeftTrigger = ENGINE_INPUT_LEFT_TRIGGER,
-    HostInputRightTrigger = ENGINE_INPUT_RIGHT_TRIGGER,
-    HostInputSelect = ENGINE_INPUT_SELECT,
-    HostInputLeftStick = ENGINE_INPUT_LEFT_STICK,
-    HostInputRightStick = ENGINE_INPUT_RIGHT_STICK,
+    HostInputNone = contract::kInputNone,
+    HostInputUp = contract::kInputUp,
+    HostInputDown = contract::kInputDown,
+    HostInputLeft = contract::kInputLeft,
+    HostInputRight = contract::kInputRight,
+    HostInputConfirm = contract::kInputConfirm,
+    HostInputCancel = contract::kInputCancel,
+    HostInputMenu = contract::kInputMenu,
+    HostInputAuxWest = contract::kInputAuxWest,
+    HostInputAuxNorth = contract::kInputAuxNorth,
+    HostInputSave = contract::kInputSave,
+    HostInputLoad = contract::kInputLoad,
+    HostInputRewind = contract::kInputRewind,
+    HostInputReload = contract::kInputReload,
+    HostInputNext = contract::kInputNext,
+    HostInputPrevious = contract::kInputPrevious,
+    HostInputAction = contract::kInputAction,
+    HostInputLeader = contract::kInputLeader,
+    HostInputLeftTrigger = contract::kInputLeftTrigger,
+    HostInputRightTrigger = contract::kInputRightTrigger,
+    HostInputSelect = contract::kInputSelect,
+    HostInputLeftStick = contract::kInputLeftStick,
+    HostInputRightStick = contract::kInputRightStick,
 };
 
 struct InputSnapshot {
@@ -127,6 +127,128 @@ struct RumbleRequest {
     u32 duration_ms = 0u;
 };
 
+inline constexpr f32 kDefaultSceneNearPlane = 0.05f;
+inline constexpr f32 kDefaultSceneFarPlane = 500.0f;
+inline constexpr f32 kDefaultNoonHours = 12.0f;
+inline constexpr f32 kDefaultNotificationTtlSec = 3.0f;
+
+struct SceneCamera {
+    Vec3 target{0.0f};
+    Vec3 angles{0.0f};
+    Vec4 rotation{0.0f, 0.0f, 0.0f, 1.0f};
+    f32 distance = 0.0f;
+    f32 focal_length = 0.0f;
+    f32 near_plane = kDefaultSceneNearPlane;
+    f32 far_plane = kDefaultSceneFarPlane;
+    u64 cut_epoch = 0u;
+    bool allow_widescreen = true;
+    bool active = false;
+};
+
+struct SceneVertex {
+    Vec3 position{0.0f};
+    Vec2 uv{0.0f};
+    Vec4 color{1.0f};
+    Vec3 normal{0.0f, 1.0f, 0.0f};
+};
+
+struct SceneTexture {
+    u64 id = 0u;
+    u32 width = 0u;
+    u32 height = 0u;
+    std::vector<byte> rgba8;
+    u64 revision = 0u;
+    bool nearest = true;
+};
+
+struct SceneMesh {
+    std::vector<SceneVertex> vertices;
+    std::vector<u32> indices;
+    u64 texture_id = 0u;
+    u64 brightmap_id = 0u;
+    u32 layer = 1u;
+    BlendMode blend = BlendMode::Alpha;
+    bool depth_test = true;
+    bool depth_write = true;
+    bool cutout = false;
+    bool flash = false;
+};
+
+struct SceneSprite {
+    Vec3 position{0.0f};
+    Vec2 size{1.0f};
+    Vec2 pivot{0.5f, 1.0f};
+    Vec2 uv_min{0.0f};
+    Vec2 uv_max{1.0f};
+    Vec4 color{1.0f};
+    u64 texture_id = 0u;
+    u64 brightmap_id = 0u;
+    u32 layer = 2u;
+    BlendMode blend = BlendMode::Alpha;
+    bool world_space = true;
+    bool mirror = false;
+    bool depth_test = true;
+    bool depth_write = false;
+    bool flash = false;
+};
+
+struct SceneEnvironment {
+    Vec4 clear_color{0.0f, 0.0f, 0.0f, 1.0f};
+    Vec4 ambient_color{1.0f};
+    Vec3 sun_direction{0.0f, -1.0f, 0.0f};
+    Vec4 sun_color{1.0f};
+    u8 weather_kind = 0u;
+    f32 weather_intensity = 0.0f;
+    f32 time_of_day = kDefaultNoonHours;
+    u8 tonemap = 0u;
+    bool interior = false;
+    u8 widescreen_mode = 0u;
+    bool hd_lighting = false;
+};
+
+struct AudioBankUpload {
+    u64 bank_id = 0u;
+    std::vector<byte> bytes;
+};
+
+struct AudioCommand {
+    enum class Kind : u8 { PlayMusic, StopMusic, PlaySound, PlayVoice, SetReverb };
+    Kind kind = Kind::PlaySound;
+    u64 id = 0u;
+    f32 gain = 1.0f;
+    f32 pitch = 1.0f;
+    f32 pan = 0.0f;
+    Vec3 position{0.0f};
+    u32 param = 0u;
+    u8 mode = 0u;
+    bool loop = true;
+    bool spatial = false;
+};
+
+struct UIBindingUpdate {
+    enum class Kind : u8 { Bool, Int, Float, Text };
+    Kind kind = Kind::Text;
+    Str key;
+    bool flag = false;
+    i64 integer = 0;
+    f64 number = 0.0;
+    Str text;
+};
+
+struct UINotification {
+    u8 severity = 0u;
+    Str title;
+    Str body;
+    f32 ttl_sec = kDefaultNotificationTtlSec;
+};
+
+struct UIFrameCommands {
+    std::vector<Str> show_screens;
+    std::vector<Str> hide_screens;
+    std::vector<UIBindingUpdate> bindings;
+    std::vector<UINotification> notifications;
+};
+
 struct RenderFrameOutput {
     Span<const RenderImage> sprites{};
     u32 media_selection = 0;
@@ -138,6 +260,17 @@ struct RenderFrameOutput {
     std::vector<RenderTriangle> triangles;
     std::vector<RenderLabel> labels;
     std::vector<RenderImage> images;
+    SceneCamera camera{};
+    SceneEnvironment environment{};
+    std::vector<SceneMesh> world_meshes;
+    std::vector<SceneSprite> world_sprites;
+    std::vector<SceneTexture> textures;
+    std::vector<std::pair<u64, std::vector<u32>>> palettes;
+    std::vector<AudioBankUpload> audio_banks;
+    std::vector<AudioCommand> audio_commands;
+    std::vector<i16> pcm_buffer;
+    u32 pcm_sample_rate = 0u;
+    UIFrameCommands ui_commands;
     std::vector<AudioTrigger> audio_triggers;
     AudioMixConfig audio_mix{};
     RumbleRequest rumble{};
@@ -191,8 +324,17 @@ struct PlaybackStream {
 inline constexpr u32 kDefaultViewportWidth = 1280;
 inline constexpr u32 kDefaultViewportHeight = 720;
 
+// Optional host file provider allowing modules to read virtual pack and disc paths over C11 VFS.
+struct HostVFSProvider {
+    void* context = nullptr;
+    bool (*stat_file)(void* ctx, cstr path, u64* out_size, bool* out_dir, bool* out_exists) = nullptr;
+    bool (*read_file)(void* ctx, cstr path, u8* out, usize capacity, usize* out_size) = nullptr;
+    bool (*prefetch_file)(void* ctx, cstr path) = nullptr;
+};
+
 struct HostBridge {
     ContentPackage content;
+    HostVFSProvider vfs_provider{};
     std::vector<Str> media_names;
     Str mod_path, profile_dir;
     InputSnapshot input;

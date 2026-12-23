@@ -4,7 +4,6 @@
 #include <bof3/types.hpp>
 #include <engine/base/strings.hpp>
 #include <openbof/sdk/ecs.hpp>
-#include <openbof/sdk/game_api.hpp>
 
 #include <cstddef>
 #include <utility>
@@ -21,50 +20,6 @@ struct BattleMemberStore {
     static constexpr core::StrID kCharacterTypeId{"bof3.battle_character_link"};
     static constexpr core::StrID kMemberTypeId{"bof3.battle_member"};
     static constexpr core::StrID kFormationTypeId{"bof3.battle_formation"};
-
-    static bool RegisterComponents(const EngineApi* api) {
-        using namespace sim;
-        using core::StrID;
-
-        SchemaDesc character{};
-        character.fields = {
-            FieldDesc{"character",
-                      {},
-                      offsetof(BattleCharacterLink, character),
-                      sizeof(BattleCharacterLink::character),
-                      FieldKind::U32},
-        };
-        if (!RegisterGameComponent<BattleCharacterLink>(api, kCharacterTypeId, "BattleCharacterLink",
-                                                        std::move(character)))
-            return false;
-
-        SchemaDesc member{};
-        member.fields = {
-            FieldDesc{
-                "character", {}, offsetof(BattleMember, character), sizeof(BattleMember::character), FieldKind::U32},
-            FieldDesc{"slot", {}, offsetof(BattleMember, slot), sizeof(BattleMember::slot), FieldKind::U32},
-            FieldDesc{"order", {}, offsetof(BattleMember, order), sizeof(BattleMember::order), FieldKind::U32},
-            FieldDesc{"x", {}, offsetof(BattleMember, x), sizeof(BattleMember::x), FieldKind::F64},
-            FieldDesc{"y", {}, offsetof(BattleMember, y), sizeof(BattleMember::y), FieldKind::F64},
-        };
-        if (!RegisterGameComponent<BattleMember>(api, kMemberTypeId, "BattleMember", std::move(member))) return false;
-
-        SchemaDesc formation{};
-        formation.fields = {
-            FieldDesc{"encounter",
-                      {},
-                      offsetof(BattleFormation, encounter),
-                      sizeof(BattleFormation::encounter),
-                      FieldKind::U32},
-            FieldDesc{
-                "spacing", {}, offsetof(BattleFormation, spacing), sizeof(BattleFormation::spacing), FieldKind::F64},
-            FieldDesc{
-                "origin_x", {}, offsetof(BattleFormation, origin_x), sizeof(BattleFormation::origin_x), FieldKind::F64},
-            FieldDesc{
-                "origin_y", {}, offsetof(BattleFormation, origin_y), sizeof(BattleFormation::origin_y), FieldKind::F64},
-        };
-        return RegisterGameComponent<BattleFormation>(api, kFormationTypeId, "BattleFormation", std::move(formation));
-    }
 
     [[nodiscard]] static entt::entity EntityOf(const entt::registry& registry, u32 character) noexcept {
         const auto view = registry.view<const BattleCharacterLink>();

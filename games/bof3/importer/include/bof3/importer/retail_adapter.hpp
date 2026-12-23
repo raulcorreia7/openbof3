@@ -74,6 +74,7 @@ extern "C" bool engine_load_content(const char* source, sim::ContentPackage* pac
 
 // Load the entire catalog transactionally so failed reads leave the previous scene intact.
 extern "C" bool engine_load_areas(const char* source, std::vector<bof3::FieldMap>* areas, core::Str* error);
+extern "C" bool engine_load_area(const char* source, core::u32 area_index, bof3::FieldMap* out, core::Str* error);
 extern "C" bool engine_load_sprites(const char* source, std::vector<sim::RenderImage>* sprites, core::Str* error);
 extern "C" bool engine_load_items(const char* source, std::vector<bof3::Item>* items, core::Str* error);
 

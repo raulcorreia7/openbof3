@@ -4,7 +4,7 @@
 #include <bof3/systems/party.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/systems/ui_contracts.hpp>
-#include <bof3/ui/bof3_ui_system.hpp>
+#include <bof3/ui/ui_system.hpp>
 #include <engine/base/arena.hpp>
 #include <engine/base/io/dev_overlay.hpp>
 #include <engine/base/io/json.hpp>
@@ -46,11 +46,11 @@ constexpr i64 kStartingCurrency = 25000;
 constexpr i64 kHerbQuantity = 12;
 constexpr u32 kFeedbackDeviceId = 0u;
 constexpr f32 kFeedbackGain = 0.9f;
-constexpr core::StrID kUiSubsystemTag{"integration.ui_backend"};
-constexpr core::StrID kAssetHero{"char.ryu"};
-constexpr core::StrID kAssetFallback{"char.missing"};
-constexpr core::StrID kClipWalk{"walk"};
-constexpr core::StrID kSocketHand{"hand_r"};
+constexpr core::StrID kUiSubsystemTag = "integration.ui_backend"_id;
+constexpr core::StrID kAssetHero = "char.ryu"_id;
+constexpr core::StrID kAssetFallback = "char.missing"_id;
+constexpr core::StrID kClipWalk = "walk"_id;
+constexpr core::StrID kSocketHand = "hand_r"_id;
 
 class IntegrationUiSub final : public openbof::ISubsystem {
 public:
@@ -133,7 +133,7 @@ TEST_CASE("scenario cleanroom_wiring: all clean-room subsystems interoperate cle
     CHECK(parsed_toml->GetI64("max_party") == 8);
     REQUIRE(dev_overlay.Detach(vfs));
 
-    // 2. Wire SubsystemRegistry, IUIBackend, Bof3UISystem, FeedbackWorld, NotificationCenter, VisualRegistry.
+    // 2. Wire SubsystemRegistry, IUIBackend, UISystem, FeedbackWorld, NotificationCenter, VisualRegistry.
     client::NotificationCenter notifications;
     client::VisualRegistry visuals;
     visuals.SetWarningCallback([&notifications](StrView msg) {
@@ -166,13 +166,13 @@ TEST_CASE("scenario cleanroom_wiring: all clean-room subsystems interoperate cle
                                     std::make_shared<IntegrationUiSub>("rmlui", rmlui_backend), kUiPriorityHigh));
     REQUIRE(subsystems.Select(openbof::subsystem_slots::kUIBackend, "rmlui"));
 
-    bof3::ui::Bof3UISystem ui_system;
-    ui_system.RegisterScreen({bof3::ui::Bof3UIScreen::Title, "<rml><body>Title</body></rml>",
+    bof3::ui::UISystem ui_system;
+    ui_system.RegisterScreen({bof3::ui::UIScreen::Title, "<rml><body>Title</body></rml>",
                               "schema = 1\nid = \"title\"\n[root]\nkind = \"panel\"\n"});
     ui_system.AttachBackend(
         subsystems.ResolveAs<IntegrationUiSub>(openbof::subsystem_slots::kUIBackend)->Backend().get());
-    ui_system.SetTheme(bof3::ui::Bof3UITheme::Modern);
-    REQUIRE(ui_system.SetActiveScreen(bof3::ui::Bof3UIScreen::Title));
+    ui_system.SetTheme(bof3::ui::UITheme::Modern);
+    REQUIRE(ui_system.SetActiveScreen(bof3::ui::UIScreen::Title));
     (void)ui_system.PushNotification(
         {client::NotificationSeverity::Info, "ui.boot"_id, "Boot", "Ready", kNoticeTtlSec, kNoticePriority, true});
     (void)ui_system.SyncAndUpdate(kFeedbackStepSec);
@@ -191,7 +191,7 @@ TEST_CASE("scenario cleanroom_wiring: all clean-room subsystems interoperate cle
     PartyRoster roster;
     const entt::entity hero = reg.create();
     reg.emplace<BaseAttributes>(hero, BaseAttributes{.max_hp = kBaseHp, .max_ap = kBaseAp, .power = kBasePower});
-    reg.emplace<Vitals>(hero, Vitals{kBaseHp, kBaseAp, 0.0, kDefaultAtbThreshold});
+    reg.emplace<Vitals>(hero, Vitals{kBaseHp, kBaseAp});
     reg.emplace<IsAlly>(hero);
     REQUIRE(AddPartyMember(roster, hero, true));
     CHECK(ResolveDirtyStats(reg) == 1u);

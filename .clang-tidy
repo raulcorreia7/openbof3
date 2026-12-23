@@ -47,7 +47,7 @@ CheckOptions:
   readability-identifier-naming.FunctionCase: CamelCase
   readability-identifier-naming.MethodCase: CamelCase
   readability-identifier-naming.MethodIgnoredRegexp: "^(begin|end|cbegin|cend|rbegin|rend|size|empty|data|push_back|emplace_back|pop_back|front|back|clear|reserve|resize|capacity|find|contains|insert|erase|at|swap|operator.*|get|value|has_value|error|transform|and_then|allocate|deallocate|construct|destroy|emplace|try_emplace|shrink_to_fit)$"
-  readability-identifier-naming.FunctionIgnoredRegexp: "^(swap|begin|end|operator.*|main|tag_invoke|format_as|openbof_.*|openbof3_.*|engine_game_.*|engine_load_.*|engine_open_media|engine_close_media|engine_select_media|engine_opening_policy|bof3_open_session)$"
+  readability-identifier-naming.FunctionIgnoredRegexp: "^(swap|begin|end|operator.*|main|tag_invoke|format_as|openbof_.*|openbof3_.*|engine_game_module_get_api|engine_editor_host_get_api|engine_load_.*|engine_cook_pack|engine_open_media|engine_close_media|engine_select_media|engine_opening_policy)$"
   readability-identifier-naming.PrivateMemberCase: lower_case
   readability-identifier-naming.PrivateMemberPrefix: "m_"
   readability-identifier-naming.ProtectedMemberCase: lower_case
@@ -63,5 +63,5 @@ CheckOptions:
   readability-magic-numbers.IgnoredIntegerValues: "0;1;2;-1"
   readability-magic-numbers.IgnoredFloatingPointValues: "0.0;1.0;0.5;2.0;-1.0"
   readability-magic-numbers.IgnoreBitFieldsWidths: true
-HeaderFilterRegex: "(engine|sdk|games|benchmarks|tests)/.*"
-ExcludeHeaderFilterRegex: "(.*third_party/.*|.*sdk/(abi|ffi)/include/.*\\.h$)"
+HeaderFilterRegex: "^(?!.*third_party/).*(engine|sdk|games|benchmarks|tests)/.*"
+ExcludeHeaderFilterRegex: "(^|.*/)third_party/.*|.*sdk/(abi|ffi)/include/.*\\.h$"

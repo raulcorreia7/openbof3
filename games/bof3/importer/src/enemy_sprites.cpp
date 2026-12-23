@@ -98,8 +98,8 @@ void RegisterEnemyEntry(const CatalogSource& disc, const AreaSprites& sprites, c
         result[index] = sprites.Render(actor, ready);
     }
     if (!content) return;
-    if (variant) {
-        for (auto& unit : content->areas.at(area).units) {
+    if (variant && area < content->areas.size()) {
+        for (auto& unit : content->areas[area].units) {
             if (unit.id == enemy.id) unit.sprite_id = index;
         }
     }

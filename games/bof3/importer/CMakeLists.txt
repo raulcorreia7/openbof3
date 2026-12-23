@@ -22,6 +22,7 @@ add_library(bof3_importer SHARED
 	src/catalog_source.cpp
 	src/boot.cpp
 	src/content.cpp
+	src/cook_disc.cpp
 	src/system_messages.cpp
 	src/field_catalog.cpp
 	src/field_tile_bake.cpp
@@ -67,6 +68,9 @@ target_sources(bof3_importer PUBLIC
 		include/bof3/importer/disc_mount.hpp
 		include/bof3/importer/disc_source.hpp
 )
+if(NOT TARGET ZLIB::ZLIB)
+	find_package(ZLIB 1.2.9 REQUIRED)
+endif()
 target_link_libraries(bof3_importer
 	PUBLIC
 		engine::base
@@ -77,6 +81,7 @@ target_link_libraries(bof3_importer
 		engine::paths
 		bof3::retail
 		content::localization
+		ZLIB::ZLIB
 		engine::warnings
 )
 
@@ -99,7 +104,7 @@ if(BUILD_TESTING)
 		tests/field_exits_test.cpp
 		tests/field_map_patch_test.cpp
 		tests/field_animation_test.cpp
-		tests/legacy_adapter_test.cpp
+		tests/retail_adapter_test.cpp
 		tests/ui_assets_test.cpp
 	)
 	foreach(name IN ITEMS retail_tables areas_enumerating media_overlays world_map)

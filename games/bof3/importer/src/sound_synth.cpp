@@ -5,6 +5,27 @@
 #include <stdexcept>
 
 namespace bof3::importer::sound {
+
+enum class AdsrStage : u8 { Attack = 0u, Decay, Sustain, Release, Done };
+
+struct AdsrState {
+    AdsrStage stage = AdsrStage::Attack;
+    f32 level = 0.0f;
+    f32 attack_step = 1.0f;
+    bool attack_exp = false;
+    f32 decay_step = 0.0f;
+    f32 sustain_level = 1.0f;
+    f32 sustain_step = 0.0f;
+    bool sustain_dec = false;
+    bool sustain_exp = false;
+    f32 release_step = kDefaultReleaseStep;
+    bool release_exp = false;
+};
+
+void PlayNoteAdsr(std::vector<Voice>& voices, std::vector<AdsrState>& envelopes, const Bank& bank, Channel controls,
+                  u8 channel, u8 key, u8 velocity);
+bool MixVoiceAdsr(Voice& voice, AdsrState& adsr, MutSpan<f32> output, const Channel& controls, MutSpan<f32> reverb_bus);
+
 namespace {
 
 using namespace bof3::retail;
@@ -34,6 +55,8 @@ constexpr usize kStereoChannels = 2u;
 constexpr f64 kMicrosecondsPerSecond = 1e6;
 constexpr StrView kSharedBankPath = "bin/bgm/bgm019.emi";
 constexpr StrView kSharedBankFallbackPath = "bin/bgm/bgm108.emi";
+constexpr usize kReverbTailFrames = kRate / 2u;
+constexpr usize kReverbTailChunkFrames = 1024u;
 constexpr f64 kMaxMusicFrames = 256.0 * 1024.0 * 1024.0 / (static_cast<f64>(kStereoChannels) * sizeof(f32));
 
 class ScoreReader {
@@ -70,6 +93,7 @@ private:
 struct Sequencer {
     std::array<Channel, kMidiChannelCount> channels{};
     std::vector<Voice> voices;
+    std::vector<AdsrState> envelopes;
     u8 status = 0;
     bool has_notes = false;
     bool reverb_used = false;
@@ -89,7 +113,7 @@ struct Sequencer {
         }
         if (velocity != 0u && kind == kMidiStatusNoteOn) {
             has_notes = true;
-            if (bank) PlayNote(voices, *bank, controls, channel, key, velocity);
+            if (bank) PlayNoteAdsr(voices, envelopes, *bank, controls, channel, key, velocity);
         }
     }
 
@@ -138,11 +162,21 @@ void MixSegment(Sequencer& sequencer, SeqReverb& reverb, std::vector<f32>& rever
         reverb_bus.assign(segment.size(), 0.0f);
         reverb_span = MutSpan<f32>(reverb_bus);
     }
-    for (auto& voice : sequencer.voices) {
-        if (!MixVoice(voice, segment, sequencer.channels[voice.channel], reverb_span)) voice.sample = nullptr;
+    usize write = 0u;
+    for (usize i = 0u; i < sequencer.voices.size(); ++i) {
+        if (!MixVoiceAdsr(sequencer.voices[i], sequencer.envelopes[i], segment,
+                          sequencer.channels[sequencer.voices[i].channel], reverb_span)) {
+            continue;
+        }
+        if (write != i) {
+            sequencer.voices[write] = sequencer.voices[i];
+            sequencer.envelopes[write] = sequencer.envelopes[i];
+        }
+        ++write;
     }
+    sequencer.voices.resize(write);
+    sequencer.envelopes.resize(write);
     if (sequencer.reverb_used) reverb.Process(segment, reverb_bus);
-    std::erase_if(sequencer.voices, [](const Voice& voice) { return !voice.sample; });
 }
 
 } // namespace
@@ -183,6 +217,15 @@ AudioClip RenderMusic(const DiscSource& disc, StrView path, u32 index) {
         out.resize(kStereoChannels * static_cast<usize>(frame));
         if (out.size() != offset) MixSegment(sequencer, reverb, reverb_bus, MutSpan<f32>(out).subspan(offset));
     } while (sequencer.Event(&bank, reader));
+    if (sequencer.reverb_used) {
+        for (auto& voice : sequencer.voices) voice.releasing = true;
+        for (usize drained = 0u; drained < kReverbTailFrames; drained += kReverbTailChunkFrames) {
+            const usize step = std::min(kReverbTailChunkFrames, kReverbTailFrames - drained);
+            const usize offset = out.size();
+            out.resize(offset + kStereoChannels * step);
+            MixSegment(sequencer, reverb, reverb_bus, MutSpan<f32>(out).subspan(offset));
+        }
+    }
     NormalizePcm(out);
     return music;
 }

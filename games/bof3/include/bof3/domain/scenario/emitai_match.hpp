@@ -7,6 +7,66 @@ namespace bof3::domain::scenario::emitai_match {
 inline constexpr u32 kMsgEmitaiAlt = 34u;
 inline constexpr u32 kMsgEmitaiMain = 32u;
 
+inline constexpr u8 kSubConfirmMain = 2u;
+inline constexpr u8 kSubCancel = 5u;
+inline constexpr u8 kSubBeginIntro = 6u;
+inline constexpr u8 kSubWaitIntroWarp = 7u;
+inline constexpr u8 kSubStartSweep = 8u;
+inline constexpr u8 kSubSweepWaitCue1 = 9u;
+inline constexpr u8 kSubSweepWaitCue5 = 10u;
+inline constexpr u8 kSubSweepLoop = 11u;
+inline constexpr u8 kSubSweepBgm = 12u;
+inline constexpr u8 kSubSweepReface = 15u;
+inline constexpr u8 kSubSweepEndSe = 16u;
+inline constexpr u8 kSubMatchEnter = 21u;
+inline constexpr u8 kSubMatchArena = 22u;
+inline constexpr u8 kSubMatchBattle = 24u;
+inline constexpr u8 kSubMatchWon = 25u;
+inline constexpr u8 kSubFinishFace = 26u;
+inline constexpr u8 kSubFinishOuter = 27u;
+inline constexpr u8 kSubFinishScroll = 28u;
+inline constexpr u8 kSubFinishEndFace = 29u;
+inline constexpr u8 kSubFinishClose = 30u;
+
+inline constexpr u8 kVarAcceptMatch = 3u;
+inline constexpr u8 kVarCue5 = 5u;
+inline constexpr u8 kVarCue6 = 6u;
+inline constexpr u8 kVarCue10 = 0x0Au;
+inline constexpr u8 kVarCue14 = 0x0Eu;
+inline constexpr u8 kVarCue15 = 0x0Fu;
+inline constexpr u8 kVarCue16 = 0x10u;
+inline constexpr u8 kVarCue17 = 0x11u;
+inline constexpr u8 kVarCue21 = 0x15u;
+
+inline constexpr u32 kFlagEmitaiIntro = 0x28u;
+inline constexpr u32 kFlagEmitaiReface = 0x29u;
+inline constexpr u32 kFlagEmitaiEnter = 0x2Au;
+inline constexpr u32 kFlagEmitaiEndFace = 0x2Bu;
+inline constexpr u32 kFlagEmitaiScroll = 0x2Cu;
+inline constexpr u32 kFlagEmitaiCleared = 0x3Cu;
+
+inline constexpr u32 kSeEmitaiCue = 8u;
+inline constexpr u32 kSeEmitaiSweepEnd = 9u;
+inline constexpr u16 kSweepTimeoutTicks = 200u;
+inline constexpr i8 kVoiceSweepTargetMin = 9;
+inline constexpr i32 kBgmEmitaiFight = 0x4E;
+inline constexpr u8 kPrevEmitaiFinish = 0x4Eu;
+inline constexpr u8 kPrevEmitaiOuter = 0x4Fu;
+inline constexpr i32 kOuterEntryFlags = 0x88;
+inline constexpr i32 kPartyPresetAlt = 8;
+inline constexpr i32 kPartyPresetMain = 7;
+
+inline constexpr i32 kFaceTileX53 = 53;
+inline constexpr i32 kFaceTileX52 = 52;
+inline constexpr i32 kFaceTileY7 = 7;
+inline constexpr i32 kFaceTileY9 = 9;
+inline constexpr i32 kOuterTileX = 40;
+inline constexpr i32 kOuterTileY = 173;
+inline constexpr i32 kEnterTileX = 90;
+inline constexpr i32 kEnterTileY = 6;
+inline constexpr i32 kArenaTileX = 197;
+inline constexpr i32 kArenaTileY = 14;
+
 struct EmitaiOps {
     void (*init_voice16)(void* user){};
     void (*sweep_voice16)(void* user){};
@@ -37,41 +97,41 @@ inline void StepEmitaiIntro(Host& h, const EmitaiOps& ops) noexcept {
             WaitMessage(h, kMsgEmitaiAlt, 1u);
         } else {
             h.vars->bytes[0] = 0u;
-            WaitMessage(h, kMsgEmitaiMain, 2u);
+            WaitMessage(h, kMsgEmitaiMain, kSubConfirmMain);
         }
         break;
     case 1u:
         if (h.game_request(h.user) != kRequestMessage) {
-            WaitMessage(h, kMsgEmitaiMain, 2u);
+            WaitMessage(h, kMsgEmitaiMain, kSubConfirmMain);
         }
         break;
-    case 2u:
+    case kSubConfirmMain:
         if (h.game_request(h.user) != kRequestMessage) {
-            h.cursor->sub_step = h.vars->bytes[0] == 3u ? 6u : 5u;
+            h.cursor->sub_step = h.vars->bytes[0] == kVarAcceptMatch ? kSubBeginIntro : kSubCancel;
         }
         break;
-    case 5u:
+    case kSubCancel:
         h.clear_script(h.user);
         h.vars->bytes[0] = 0u;
         ReturnToStart(h);
         break;
-    case 6u:
-        h.vars->bytes[0] = 5u;
-        h.cursor->sub_step = 7u;
+    case kSubBeginIntro:
+        h.vars->bytes[0] = kVarCue5;
+        h.cursor->sub_step = kSubWaitIntroWarp;
         break;
-    case 7u:
-        if (h.vars->bytes[0] == 6u) {
+    case kSubWaitIntroWarp:
+        if (h.vars->bytes[0] == kVarCue6) {
             h.vars->bytes[0] = 0u;
-            h.cursor->sub_step = 8u;
-            h.set_flag(h.user, 0x28u);
-            ChangeEmitaiFacing(h, 53, 7, kAreaEntryLoad, kFacingUp, 0, false);
+            h.cursor->sub_step = kSubStartSweep;
+            h.set_flag(h.user, kFlagEmitaiIntro);
+            ChangeEmitaiFacing(h, kFaceTileX53, kFaceTileY7, kAreaEntryLoad, kFacingUp, 0, false);
         }
         break;
-    case 8u:
+    case kSubStartSweep:
         h.seq_stop(h.user, 0, 0);
-        h.play_se(h.user, AreaSe(8u));
+        h.play_se(h.user, AreaSe(kSeEmitaiCue));
         ops.init_voice16(h.user);
-        h.cursor->sub_step = 9u;
+        h.cursor->sub_step = kSubSweepWaitCue1;
         break;
     default:
         break;
@@ -80,46 +140,47 @@ inline void StepEmitaiIntro(Host& h, const EmitaiOps& ops) noexcept {
 
 inline void StepEmitaiSweep(Host& h, const EmitaiOps& ops) noexcept {
     switch (h.cursor->sub_step) {
-    case 9u:
+    case kSubSweepWaitCue1:
         if (h.vars->bytes[0] == 1u) {
-            h.cursor->sub_step = 10u;
+            h.cursor->sub_step = kSubSweepWaitCue5;
         }
         break;
-    case 10u:
-        if (h.vars->bytes[0] == 5u) {
-            h.cursor->sub_step = 11u;
+    case kSubSweepWaitCue5:
+        if (h.vars->bytes[0] == kVarCue5) {
+            h.cursor->sub_step = kSubSweepLoop;
             h.cursor->timer = 0u;
         }
         break;
-    case 11u:
-        if (++h.cursor->timer >= 200u) {
-            h.play_se(h.user, AreaSe(9u));
+    case kSubSweepLoop:
+        if (++h.cursor->timer >= kSweepTimeoutTicks) {
+            h.play_se(h.user, AreaSe(kSeEmitaiSweepEnd));
             h.cursor->timer = 0u;
-            h.cursor->sub_step = 12u;
+            h.cursor->sub_step = kSubSweepBgm;
         }
         ops.sweep_voice16(h.user);
-        if (ops.voice16_target(h.user) < 9) {
-            h.play_se(h.user, AreaSe(9u));
+        if (ops.voice16_target(h.user) < kVoiceSweepTargetMin) {
+            h.play_se(h.user, AreaSe(kSeEmitaiSweepEnd));
             h.cursor->timer = 0u;
-            h.cursor->sub_step = 12u;
+            h.cursor->sub_step = kSubSweepBgm;
         }
         break;
-    case 12u:
-        if (h.vars->bytes[0] == 6u) {
-            h.bgm_play(h.user, 0x4E, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
-            h.cursor->sub_step = 15u;
+    case kSubSweepBgm:
+        if (h.vars->bytes[0] == kVarCue6) {
+            h.bgm_play(h.user, kBgmEmitaiFight, static_cast<i32>(kBgmCueLevel), static_cast<i32>(kBgmCueShape));
+            h.cursor->sub_step = kSubSweepReface;
         }
         break;
-    case 15u:
-        if (h.vars->bytes[0] == 0x0Fu) {
-            h.cursor->sub_step = 16u;
-            h.set_flag(h.user, 0x29u);
-            ChangeEmitaiFacing(h, 53, 7, kAreaEntryLoad, kFacingRight, kFacingUpRight, true, kSlotNone);
+    case kSubSweepReface:
+        if (h.vars->bytes[0] == kVarCue15) {
+            h.cursor->sub_step = kSubSweepEndSe;
+            h.set_flag(h.user, kFlagEmitaiReface);
+            ChangeEmitaiFacing(h, kFaceTileX53, kFaceTileY7, kAreaEntryLoad, kFacingRight, kFacingUpRight, true,
+                               kSlotNone);
         }
         break;
-    case 16u:
-        h.play_se(h.user, AreaSe(8u));
-        h.cursor->sub_step = 21u;
+    case kSubSweepEndSe:
+        h.play_se(h.user, AreaSe(kSeEmitaiCue));
+        h.cursor->sub_step = kSubMatchEnter;
         break;
     default:
         break;
@@ -128,34 +189,37 @@ inline void StepEmitaiSweep(Host& h, const EmitaiOps& ops) noexcept {
 
 inline void StepEmitaiFinish(Host& h) noexcept {
     switch (h.cursor->sub_step) {
-    case 26u:
-        if (h.vars->bytes[0] == 0x0Eu) {
-            h.cursor->sub_step = 27u;
-            ChangeEmitaiFacing(h, 52, 9, kAreaEntryLoad | kAreaEntryAlt, kFacingUpRight, kFacingUp, true, 0x4Eu);
+    case kSubFinishFace:
+        if (h.vars->bytes[0] == kVarCue14) {
+            h.cursor->sub_step = kSubFinishOuter;
+            ChangeEmitaiFacing(h, kFaceTileX52, kFaceTileY9, kAreaEntryLoad | kAreaEntryAlt, kFacingUpRight, kFacingUp,
+                               true, kPrevEmitaiFinish);
         }
         break;
-    case 27u:
-        if (h.vars->bytes[0] == 0x15u) {
-            h.cursor->sub_step = 28u;
-            h.area_change(h.user, static_cast<i32>(kAreaContestOuter), TileCoord(40), TileCoord(173), 0x88);
-            h.set_prev_selection(h.user, 0x4Fu);
+    case kSubFinishOuter:
+        if (h.vars->bytes[0] == kVarCue21) {
+            h.cursor->sub_step = kSubFinishScroll;
+            h.area_change(h.user, static_cast<i32>(kAreaContestOuter), TileCoord(kOuterTileX), TileCoord(kOuterTileY),
+                          kOuterEntryFlags);
+            h.set_prev_selection(h.user, kPrevEmitaiOuter);
         }
         break;
-    case 28u:
+    case kSubFinishScroll:
         if (h.vars->bytes[0] == 1u) {
             h.start_scroll(h.user, 0);
-            h.cursor->sub_step = 29u;
-            h.set_flag(h.user, 0x2Cu);
+            h.cursor->sub_step = kSubFinishEndFace;
+            h.set_flag(h.user, kFlagEmitaiScroll);
         }
         break;
-    case 29u:
-        if (h.vars->bytes[0] == 0x0Au) {
-            h.cursor->sub_step = 30u;
-            h.set_flag(h.user, 0x2Bu);
-            ChangeEmitaiFacing(h, 52, 7, kAreaEntryLoad | kAreaEntryAlt, kFacingDownRight, kFacingRight, false);
+    case kSubFinishEndFace:
+        if (h.vars->bytes[0] == kVarCue10) {
+            h.cursor->sub_step = kSubFinishClose;
+            h.set_flag(h.user, kFlagEmitaiEndFace);
+            ChangeEmitaiFacing(h, kFaceTileX52, kFaceTileY7, kAreaEntryLoad | kAreaEntryAlt, kFacingDownRight,
+                               kFacingRight, false);
         }
         break;
-    case 30u:
+    case kSubFinishClose:
         if (h.vars->bytes[0] == 1u) {
             h.clear_script(h.user);
             ReturnToStart(h);
@@ -167,41 +231,42 @@ inline void StepEmitaiFinish(Host& h) noexcept {
 }
 
 inline void StepEmitaiMatchEnd(Host& h) noexcept {
-    if (h.cursor->sub_step >= 26u) {
+    if (h.cursor->sub_step >= kSubFinishFace) {
         StepEmitaiFinish(h);
         return;
     }
     switch (h.cursor->sub_step) {
-    case 21u:
-        if (h.vars->bytes[0] == 0x11u) {
-            h.cursor->sub_step = 22u;
-            h.set_flag(h.user, 0x2Au);
-            h.area_change(h.user, static_cast<i32>(kAreaContestEmitaiFight), TileCoord(90), TileCoord(6),
-                          kAreaEntryLoad | kFacingDownRight);
+    case kSubMatchEnter:
+        if (h.vars->bytes[0] == kVarCue17) {
+            h.cursor->sub_step = kSubMatchArena;
+            h.set_flag(h.user, kFlagEmitaiEnter);
+            h.area_change(h.user, static_cast<i32>(kAreaContestEmitaiFight), TileCoord(kEnterTileX),
+                          TileCoord(kEnterTileY), kAreaEntryLoad | kFacingDownRight);
             h.set_prev_selection(h.user, kSlotNone);
         }
         break;
-    case 22u:
-        if (h.vars->bytes[0] == 0x10u) {
-            h.cursor->sub_step = 24u;
+    case kSubMatchArena:
+        if (h.vars->bytes[0] == kVarCue16) {
+            h.cursor->sub_step = kSubMatchBattle;
             h.vars->bytes[2] = 2u;
-            ChangeEmitaiFacing(h, 197, 14, kAreaEntryLoad, kFacingDownLeft, kFacingDown, true, kSlotNone);
+            ChangeEmitaiFacing(h, kArenaTileX, kArenaTileY, kAreaEntryLoad, kFacingDownLeft, kFacingDown, true,
+                               kSlotNone);
         }
         break;
-    case 24u:
-        if (h.vars->bytes[0] == 6u) {
-            h.play_se(h.user, AreaSe(9u));
+    case kSubMatchBattle:
+        if (h.vars->bytes[0] == kVarCue6) {
+            h.play_se(h.user, AreaSe(kSeEmitaiSweepEnd));
             h.battle_scripted(h.user, static_cast<i32>(kBattleContestEmitai));
-            h.cursor->sub_step = 25u;
+            h.cursor->sub_step = kSubMatchWon;
         }
         break;
-    case 25u:
-        if (h.vars->bytes[0] == 0x0Au) {
-            h.set_flag(h.user, 0x3Cu);
-            h.cursor->sub_step = 26u;
+    case kSubMatchWon:
+        if (h.vars->bytes[0] == kVarCue10) {
+            h.set_flag(h.user, kFlagEmitaiCleared);
+            h.cursor->sub_step = kSubFinishFace;
             const u8 idx = static_cast<u8>(h.emi_char_index(h.user) & kEmiIndexMask);
             if (idx == 1u || idx == 2u) {
-                h.setup_party(h.user, idx == 1u ? 8 : 7);
+                h.setup_party(h.user, idx == 1u ? kPartyPresetAlt : kPartyPresetMain);
             }
         }
         break;
@@ -211,9 +276,9 @@ inline void StepEmitaiMatchEnd(Host& h) noexcept {
 }
 
 inline void StepEmitaiFight(Host& h, const EmitaiOps& ops) noexcept {
-    if (h.cursor->sub_step <= 8u) {
+    if (h.cursor->sub_step <= kSubStartSweep) {
         StepEmitaiIntro(h, ops);
-    } else if (h.cursor->sub_step <= 16u) {
+    } else if (h.cursor->sub_step <= kSubSweepEndSe) {
         StepEmitaiSweep(h, ops);
     } else {
         StepEmitaiMatchEnd(h);

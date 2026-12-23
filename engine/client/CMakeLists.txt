@@ -31,6 +31,7 @@ add_library(engine_client STATIC
 	src/ui/ui_document.cpp
 	src/ui/ui_data_store.cpp
 	src/ui/ui_document_toml.cpp
+	src/ui/ui_document_rml.cpp
 	src/ui/notification_center.cpp
 	src/ui/ui_backend.cpp
 	src/ui/rmlui_backend.cpp
@@ -43,6 +44,9 @@ add_library(engine_client STATIC
 	src/dev/dev_inspector_view.cpp
 	src/dev/dev_console.cpp
 	src/dev/dev_console_view.cpp
+	src/editor/editor_workspace.cpp
+	src/editor/editor_panels.cpp
+	src/editor/editor_gizmos.cpp
 	src/mod/mod_menu.cpp
 	src/mod/mod_menu/model.cpp
 	src/mod/mod_menu/edit.cpp
@@ -114,6 +118,7 @@ target_sources(engine_client PUBLIC
 		include/engine/client/crash_share.hpp
 		include/engine/client/dev_inspector.hpp
 		include/engine/client/dev_console.hpp
+		include/engine/client/editor_workspace.hpp
 		include/engine/client/mod_menu.hpp
 		include/engine/client/mod_menu_input.hpp
 		include/engine/client/mod_menu_view.hpp
@@ -217,7 +222,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools editor_workspace platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		target_sources(engine_client_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)

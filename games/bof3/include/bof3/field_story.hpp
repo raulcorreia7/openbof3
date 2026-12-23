@@ -56,42 +56,44 @@ struct FieldStory {
         script_vars[index] = static_cast<i32>(std::clamp(next, kLow, kHigh));
     }
 
+    [[nodiscard]] bool HasCondition(u16 flag) const { return std::ranges::contains(conditions, flag); }
+
+    [[nodiscard]] bool TestLocalFlag(u16 key, u32 current) const {
+        const u32 bank = (key & kLocalFlagBankMask) >> kLocalFlagBankShift;
+        return HasCondition(key) || ((!chapter || current == bank) &&
+                                     HasCondition(static_cast<u16>(kLocalConditionBase | (key & kLocalFlagBitMask))));
+    }
+
+    [[nodiscard]] bool TestScriptVar(u16 key, u32 group, u32 value) const {
+        if (HasCondition(key)) return true;
+        const bool any_static =
+            std::ranges::any_of(conditions, [&](u16 flag) { return (u32{flag} >> kGroupShift) == group; });
+        return !any_static && std::cmp_equal(script_vars[group - kGroupScriptVarFirst], value);
+    }
+
     [[nodiscard]] bool Test(u16 key, u32 initial_chapter, u32 current_room) const {
         const u32 current = chapter.value_or(initial_chapter);
-        const auto has = [&](u16 flag) { return std::ranges::contains(conditions, flag); };
         const u32 group = key >> kGroupShift;
         const u32 value = key & kValueMask;
-        if (key & kLocalFlagBit) {
-            const u32 bank = (key & kLocalFlagBankMask) >> kLocalFlagBankShift;
-            return has(key) || ((!chapter || current == bank) &&
-                                has(static_cast<u16>(kLocalConditionBase | (key & kLocalFlagBitMask))));
-        }
+        if (key & kLocalFlagBit) return TestLocalFlag(key, current);
+        if (group >= kGroupScriptVarFirst && group <= kGroupScriptVarLast) return TestScriptVar(key, group, value);
         switch (group) {
         case 0:
             return current == value;
         case 2:
-            return has(key) || has(LocalFlag(current, value));
-        case kGroupScriptVarFirst:
-        case kGroupScriptVar1:
-        case kGroupScriptVar2:
-        case kGroupScriptVarLast: {
-            if (has(key)) return true;
-            const bool any_static =
-                std::ranges::any_of(conditions, [&](u16 flag) { return (u32{flag} >> kGroupShift) == group; });
-            return !any_static && std::cmp_equal(script_vars[group - kGroupScriptVarFirst], value);
-        }
+            return HasCondition(key) || HasCondition(LocalFlag(current, value));
         case kGroupScene:
             return scene == value;
         case kGroupRoom:
             return current_room == value;
         case kGroupSpecialFlag:
-            return has(kSpecialFlagKey) == (value == 1);
+            return HasCondition(kSpecialFlagKey) == (value == 1);
         case kGroupLeader:
-            return leader ? *leader == value : has(key);
+            return leader ? *leader == value : HasCondition(key);
         case kGroupChapterMax:
             return current <= value;
         default:
-            return has(key);
+            return HasCondition(key);
         }
     }
 

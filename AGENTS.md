@@ -70,8 +70,8 @@ Stack: C++23, EnTT `v4.0.0`, Luau `0.750`, SDL3 platform, `SDL_GPU` reference RH
   prototype freeze -> `control.luau`.
 - **Strict Luau (`tools/check_luau.py`):** Put `--!strict` on line 1 of every `.luau` file; use
   explicit named `type` / `export type` aliases with zero anonymous inline table types, untyped
-  parameters/returns, or `any` escapes. Keep `sdk/luau/openbof3.d.luau`,
-  `engine/sim/src/script/luau_dts_emitter.cpp`, and `games/bof3/packs/astral/` in sync.
+  parameters/returns, or `any` escapes. Keep `sdk/luau/openbof3.d.luau` and
+  `engine/sim/src/script/luau_dts_emitter.cpp` in sync.
 - **Zero synthetic placeholders:** Render and play real retail disc assets (via `BOF3_DISC`) or
   mod-provided cooked assets only.
 - **Semantic domain names:** Prove each subsystem on the Act 1 vertical slice

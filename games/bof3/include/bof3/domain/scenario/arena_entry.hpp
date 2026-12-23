@@ -10,6 +10,33 @@ inline constexpr u32 kMsgPromptAlt = 35u;
 inline constexpr u32 kMsgPromptMain = 36u;
 inline constexpr u32 kMsgPromptFollow = 37u;
 
+inline constexpr u8 kSubPromptFollow = 3u;
+inline constexpr u8 kSubPromptFinish = 4u;
+inline constexpr u8 kSubSwapWaitConfirm = 3u;
+inline constexpr u8 kSubSwapBranchA = 4u;
+inline constexpr u8 kSubSwapBranchB = 5u;
+inline constexpr u8 kSubSwapDone = 6u;
+inline constexpr u8 kSubSwapAltStart = 15u;
+inline constexpr u8 kSubSwapAltConfirm = 17u;
+inline constexpr u8 kSubSwapAltCommit = 18u;
+
+inline constexpr u8 kVarPromptBranch = 0x0Au;
+inline constexpr u8 kVarPromptDone = 0x14u;
+inline constexpr u8 kVarSwapDecline = 0x2Bu;
+inline constexpr u8 kVarSwapAccept = 0x2Cu;
+inline constexpr u8 kVarSwapDeclineAck = 0x2Du;
+inline constexpr u8 kVarSwapDeclineDone = 0x2Eu;
+inline constexpr u8 kVarSwapAcceptAck = 0x32u;
+inline constexpr u8 kVarSwapCommitReady = 0x33u;
+inline constexpr u8 kVar2SwapAlt = 5u;
+inline constexpr u8 kVar2SwapMain = 6u;
+
+inline constexpr u32 kFlagPromptDone = 0x1Au;
+inline constexpr u32 kFlagSwapMomo = 0x16u;
+inline constexpr u32 kFlagSwapPeco = 0x17u;
+inline constexpr i32 kArenaOuterX = 0x270000;
+inline constexpr i32 kArenaOuterY = 0xAD0000;
+
 inline void StepPromptArenaEntry(Host& h) noexcept {
     switch (h.cursor->sub_step) {
     case 0u: {
@@ -35,21 +62,21 @@ inline void StepPromptArenaEntry(Host& h) noexcept {
             }
             break;
         }
-        if (h.vars->bytes[0] == 0x0Au) {
-            h.cursor->sub_step = 4u;
+        if (h.vars->bytes[0] == kVarPromptBranch) {
+            h.cursor->sub_step = kSubPromptFinish;
         }
         break;
     case 2u:
-        WaitMessage(h, kMsgPromptFollow, 3u);
+        WaitMessage(h, kMsgPromptFollow, kSubPromptFollow);
         break;
-    case 3u:
+    case kSubPromptFollow:
         if (h.game_request(h.user) != kRequestMessage) {
             FinishScriptAndReset(h, true);
         }
         break;
-    case 4u:
-        if (h.vars->bytes[0] == 0x14u) {
-            h.set_flag(h.user, 0x1Au);
+    case kSubPromptFinish:
+        if (h.vars->bytes[0] == kVarPromptDone) {
+            h.set_flag(h.user, kFlagPromptDone);
             FinishScriptAndReset(h, true);
         }
         break;
@@ -62,38 +89,38 @@ inline void SwapArenaConfirmBranch(Host& h, u8 target_step) noexcept {
     if (h.game_request(h.user) == kRequestMessage) {
         return;
     }
-    if (h.vars->bytes[0] == 0x2Bu) {
-        h.vars->bytes[0] = 0x2Du;
-        h.cursor->sub_step = 4u;
-    } else if (h.vars->bytes[0] == 0x2Cu) {
-        h.vars->bytes[0] = 0x32u;
+    if (h.vars->bytes[0] == kVarSwapDecline) {
+        h.vars->bytes[0] = kVarSwapDeclineAck;
+        h.cursor->sub_step = kSubSwapBranchA;
+    } else if (h.vars->bytes[0] == kVarSwapAccept) {
+        h.vars->bytes[0] = kVarSwapAcceptAck;
         h.cursor->sub_step = target_step;
     }
 }
 
 inline void SwapArenaCommit(Host& h, u8 var2, u32 set_bit, u32 clear_bit) noexcept {
-    if (h.vars->bytes[0] != 0x33u || h.game_request(h.user) == kRequestMessage) {
+    if (h.vars->bytes[0] != kVarSwapCommitReady || h.game_request(h.user) == kRequestMessage) {
         return;
     }
     h.vars->bytes[2] = var2;
-    h.cursor->sub_step = 6u;
+    h.cursor->sub_step = kSubSwapDone;
     h.set_flag(h.user, set_bit);
     h.clear_flag(h.user, clear_bit);
-    h.area_change(h.user, static_cast<i32>(kAreaContestOuter), 0x270000, 0xAD0000, kFacingRight);
+    h.area_change(h.user, static_cast<i32>(kAreaContestOuter), kArenaOuterX, kArenaOuterY, kFacingRight);
 }
 
 inline void StepSwapArenaAlt(Host& h) noexcept {
     switch (h.cursor->sub_step) {
-    case 15u:
+    case kSubSwapAltStart:
         if ((h.message_flags(h.user) & kFrontendConfirm) != 0u) {
-            WaitMessage(h, kMsgSwapAlt, 17u);
+            WaitMessage(h, kMsgSwapAlt, kSubSwapAltConfirm);
         }
         break;
-    case 17u:
-        SwapArenaConfirmBranch(h, 18u);
+    case kSubSwapAltConfirm:
+        SwapArenaConfirmBranch(h, kSubSwapAltCommit);
         break;
-    case 18u:
-        SwapArenaCommit(h, 5u, 0x16u, 0x17u);
+    case kSubSwapAltCommit:
+        SwapArenaCommit(h, kVar2SwapAlt, kFlagSwapMomo, kFlagSwapPeco);
         break;
     default:
         break;
@@ -106,20 +133,20 @@ inline void StepSwapArenaSelect(Host& h) noexcept {
     }
     const u8 idx = static_cast<u8>(h.emi_char_index(h.user) & kEmiIndexMask);
     if (idx == 1u) {
-        h.cursor->sub_step = 15u;
+        h.cursor->sub_step = kSubSwapAltStart;
     } else if (idx == 2u) {
         h.cursor->sub_step = 1u;
     }
 }
 
 inline void StepSwapArenaMainFinish(Host& h) noexcept {
-    if (h.cursor->sub_step == 4u) {
-        if (h.vars->bytes[0] == 0x2Eu && h.game_request(h.user) != kRequestMessage) {
+    if (h.cursor->sub_step == kSubSwapBranchA) {
+        if (h.vars->bytes[0] == kVarSwapDeclineDone && h.game_request(h.user) != kRequestMessage) {
             FinishScriptAndReset(h, true);
         }
-    } else if (h.cursor->sub_step == 5u) {
-        SwapArenaCommit(h, 6u, 0x17u, 0x16u);
-    } else if (h.cursor->sub_step == 6u && h.vars->bytes[0] == 2u) {
+    } else if (h.cursor->sub_step == kSubSwapBranchB) {
+        SwapArenaCommit(h, kVar2SwapMain, kFlagSwapPeco, kFlagSwapMomo);
+    } else if (h.cursor->sub_step == kSubSwapDone && h.vars->bytes[0] == 2u) {
         h.vars->ClearExceptChoice();
         h.clear_script(h.user);
         ReturnToStart(h);
@@ -127,7 +154,7 @@ inline void StepSwapArenaMainFinish(Host& h) noexcept {
 }
 
 inline void StepSwapArenaPartner(Host& h) noexcept {
-    if (h.cursor->sub_step >= 15u) {
+    if (h.cursor->sub_step >= kSubSwapAltStart) {
         StepSwapArenaAlt(h);
         return;
     }
@@ -142,15 +169,15 @@ inline void StepSwapArenaPartner(Host& h) noexcept {
         break;
     case 2u:
         if (h.game_request(h.user) != kRequestMessage) {
-            h.cursor->sub_step = 3u;
+            h.cursor->sub_step = kSubSwapWaitConfirm;
         }
         break;
-    case 3u:
-        SwapArenaConfirmBranch(h, 5u);
+    case kSubSwapWaitConfirm:
+        SwapArenaConfirmBranch(h, kSubSwapBranchB);
         break;
-    case 4u:
-    case 5u:
-    case 6u:
+    case kSubSwapBranchA:
+    case kSubSwapBranchB:
+    case kSubSwapDone:
         StepSwapArenaMainFinish(h);
         break;
     default:

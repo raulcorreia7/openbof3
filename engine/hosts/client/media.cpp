@@ -2,11 +2,50 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
 
 namespace client {
+
+namespace {
+
+Opt<std::vector<byte>> ReadVfsBytes(const io::AsyncVFS& vfs, StrView path) {
+    const auto snap = vfs.Snapshot();
+    const auto st = snap.Stat(path);
+    if (!st || st->directory) return std::nullopt;
+    std::vector<byte> buf(static_cast<usize>(st->size));
+    if (st->size > 0u) {
+        const auto read = snap.ReadRange(path, 0u, std::span<std::byte>{buf});
+        if (!read || *read != buf.size()) return std::nullopt;
+    }
+    return buf;
+}
+
+void LoadVfsAudioClips(const io::AsyncVFS& vfs, u32 sample_rate, std::vector<AudioClip>& clips) {
+    constexpr u32 kMaxSfxSlots = 512u;
+    if (const auto startup = ReadVfsBytes(vfs, "assets/audio/startup.wav")) {
+        if (auto clip = DecodeAudioMemory(*startup, sample_rate, 2u)) {
+            clips.push_back(std::move(*clip));
+        }
+    }
+    if (clips.empty()) {
+        clips.emplace_back();
+    }
+    for (u32 i = 1u; i <= kMaxSfxSlots; ++i) {
+        const Str path = std::format("assets/audio/sfx/{:04}.wav", i);
+        const auto bytes = ReadVfsBytes(vfs, path);
+        if (!bytes) break;
+        if (auto clip = DecodeAudioMemory(*bytes, sample_rate, 2u)) {
+            clips.push_back(std::move(*clip));
+        } else {
+            clips.emplace_back();
+        }
+    }
+}
+
+} // namespace
 
 bool Media::Playlist::LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
                                       std::vector<Str>* catalog) {
@@ -62,12 +101,16 @@ Media::Media() : m_playlist(std::make_unique<Playlist>()) {}
 Media::~Media() = default;
 
 bool Media::Open(const core::DynLib& adapter, cstr source, cstr movie_path, std::vector<Str>* catalog, bool mute_audio,
-                 u32 stream_rate) {
+                 u32 stream_rate, const io::AsyncVFS* vfs) {
     if (m_audio && m_audio->IsSdlStreamOpen()) return false;
     m_playlist->continuous = stream_rate != 0;
-    m_audio = std::make_unique<SoundWorld>(stream_rate ? stream_rate : 48000u);
+    const u32 target_rate = stream_rate ? stream_rate : 48000u;
+    m_audio = std::make_unique<SoundWorld>(target_rate);
     if (!m_playlist->LoadAudioAssets(adapter, source, m_clips, catalog)) return false;
-    if (!m_clips.empty()) {
+    if (m_clips.empty() && vfs != nullptr && !adapter.IsLoaded()) {
+        LoadVfsAudioClips(*vfs, target_rate, m_clips);
+    }
+    if (!m_clips.empty() && !m_clips.front().pcm_interleaved.empty()) {
         m_playlist->startup = &m_clips.front();
         m_playlist->score.Request(std::nullopt);
         m_playlist->score.Update(*m_playlist);
@@ -126,7 +169,8 @@ void Present(sim::RenderFrameOutput& frame, const sim::RenderImage& image, u32 w
 } // namespace
 
 void Media::Submit(Span<const i16> stereo, sim::RenderFrameOutput& frame, Playback mode) {
-    if (!m_playlist->continuous || !m_audio->IsSdlStreamOpen() || (m_movie && m_movie->decoder)) return;
+    if (stereo.empty() || !m_audio->IsSdlStreamOpen() || (m_movie && m_movie->decoder)) return;
+    m_playlist->continuous = true;
     auto& sink = *m_playlist;
     sink.submitted += stereo.size() / 2u;
     for (usize i = 0; i + 1 < stereo.size(); i += 2) {

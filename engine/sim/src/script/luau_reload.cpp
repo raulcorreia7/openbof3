@@ -1,5 +1,7 @@
 #include "luau_reload.hpp"
 
+#include "luau_internal.hpp"
+
 #include <algorithm>
 #include <entt/entity/snapshot.hpp>
 
@@ -77,6 +79,12 @@ void LuauReload::Commit() {
     if (m_storage) m_world.DynamicStorage() = std::move(*m_storage);
     for (const auto id : schemas) m_world.Reflection().RegisterSchema(*m_world.DynamicStorage().FindSchema(id));
     for (const auto& event : events) m_world.EventsBus().Emit<LuauNamedEvent>(event);
+    for (const auto& event : structured_events) {
+        m_world.EventsBus().Emit<LuauStructuredEvent>(LuauStructuredEvent{event.name, event.fields, event.from_script});
+    }
+    for (const auto& event : hook_events) {
+        m_world.EventsBus().Emit<ScriptHookEvent>(ScriptHookEvent{event.name, event.fields});
+    }
 }
 
 void LuauReload::ExcludeSystem(StrID id) {

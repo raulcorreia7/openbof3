@@ -8,8 +8,7 @@ namespace bof3 {
 
 // Map cell and placement tests from the field progress state.
 // Every decision receives explicit coordinates, flags and non-owning callbacks;
-// the transition bridge narrows cell coordinates to the 16-bit provider calls
-// and observes the scratchpad step flag.
+// callers apply cell-coordinate narrowing and observe the step flag.
 struct PlacementRules {
     static constexpr i32 kByteMask = 0xFF;
     static constexpr i32 kCellTypeMask = 0xF0;
@@ -207,49 +206,61 @@ struct PlacementRules {
         return RangeClear(query, 0);
     }
 
-    [[nodiscard]] static i32 PlacementWideDefault(const PlacementQuery& query, const PlacementRules& rules) noexcept {
-        if (!rules.cells_blocked) return 1;
-        PlacementQuery blocked = query;
-        blocked.probe_flag = 1;
-        if (rules.cells_blocked(blocked, rules)) return 1;
-        if (!query.height_step || !query.height_read || !query.find_actor || !query.actor_height ||
-            !query.set_actor_height)
-            return 1;
+    [[nodiscard]] static bool HasPlacementHooks(const PlacementQuery& query) noexcept {
+        return query.height_step && query.height_read && query.find_actor && query.actor_height &&
+               query.set_actor_height;
+    }
 
+    [[nodiscard]] static bool WideAlignedXBlocked(const PlacementQuery& query, i32 x, i32 y, i32 half_x,
+                                                  i32 half_y) noexcept {
+        const auto x_left = OffsetFixed(x, -1);
+        const auto x_right = OffsetFixed(x, 1);
+        const auto y_down = OffsetFixed(y, 1);
+        return HeightStepBlocked(query, Fraction(x_left, kHalfFraction), y, kFacingLeft) ||
+               HeightStepBlocked(query, Fraction(x_left, kHalfFraction), y_down, kFacingLeft) ||
+               HeightStepBlocked(query, half_x, y_down, kFacingLeft) ||
+               HeightStepBlocked(query, x_left, half_y, kFacingUp) ||
+               HeightStepBlocked(query, x_right, half_y, kFacingUp);
+    }
+
+    [[nodiscard]] static bool WideAlignedYBlocked(const PlacementQuery& query, i32 x, i32 y, i32 half_x,
+                                                  i32 half_y) noexcept {
+        const auto y_up = OffsetFixed(y, -1);
+        const auto y_down = OffsetFixed(y, 1);
+        const auto x_right = OffsetFixed(x, 1);
+        return HeightStepBlocked(query, x, Fraction(y_up, kHalfFraction), kFacingUp) ||
+               HeightStepBlocked(query, x_right, Fraction(y_up, kHalfFraction), kFacingUp) ||
+               HeightStepBlocked(query, x_right, half_y, kFacingUp) ||
+               HeightStepBlocked(query, half_x, y_up, kFacingRight) ||
+               HeightStepBlocked(query, half_x, y_down, kFacingRight);
+    }
+
+    [[nodiscard]] static bool WideStepsBlocked(const PlacementQuery& query) noexcept {
         const i32 x = WholeFixed(query.pos_x);
         const i32 y = WholeFixed(query.pos_y);
         const bool x_aligned = (query.pos_x & kHalfMask) == 0;
         const bool y_aligned = (query.pos_y & kHalfMask) == 0;
         const auto half_x = Fraction(x, kHalfFraction);
         const auto half_y = Fraction(y, kHalfFraction);
-        if (HeightStepBlocked(query, half_x, half_y, kFacingDownRight)) return 1;
-        if (HeightStepBlocked(query, half_x, y, kFacingRight)) return 1;
-        if (HeightStepBlocked(query, x, half_y, kFacingDown)) return 1;
-        if (x_aligned) {
-            const auto x_left = OffsetFixed(x, -1);
-            const auto x_right = OffsetFixed(x, 1);
-            const auto y_down = OffsetFixed(y, 1);
-            if (HeightStepBlocked(query, Fraction(x_left, kHalfFraction), y, kFacingLeft)) return 1;
-            if (HeightStepBlocked(query, Fraction(x_left, kHalfFraction), y_down, kFacingLeft)) return 1;
-            if (HeightStepBlocked(query, half_x, y_down, kFacingLeft)) return 1;
-            if (HeightStepBlocked(query, x_left, half_y, kFacingUp)) return 1;
-            if (HeightStepBlocked(query, x_right, half_y, kFacingUp)) return 1;
-        }
-        if (y_aligned) {
-            const auto y_up = OffsetFixed(y, -1);
-            const auto y_down = OffsetFixed(y, 1);
-            const auto x_right = OffsetFixed(x, 1);
-            if (HeightStepBlocked(query, x, Fraction(y_up, kHalfFraction), kFacingUp)) return 1;
-            if (HeightStepBlocked(query, x_right, Fraction(y_up, kHalfFraction), kFacingUp)) return 1;
-            if (HeightStepBlocked(query, x_right, half_y, kFacingUp)) return 1;
-            if (HeightStepBlocked(query, half_x, y_up, kFacingRight)) return 1;
-            if (HeightStepBlocked(query, half_x, y_down, kFacingRight)) return 1;
-        }
+        if (HeightStepBlocked(query, half_x, half_y, kFacingDownRight)) return true;
+        if (HeightStepBlocked(query, half_x, y, kFacingRight)) return true;
+        if (HeightStepBlocked(query, x, half_y, kFacingDown)) return true;
+        if (x_aligned && WideAlignedXBlocked(query, x, y, half_x, half_y)) return true;
+        if (y_aligned && WideAlignedYBlocked(query, x, y, half_x, half_y)) return true;
         if (x_aligned && y_aligned) {
             const auto corner_x = Fraction(OffsetFixed(x, -1), kHalfFraction);
             const auto corner_y = Fraction(OffsetFixed(y, -1), kHalfFraction);
-            if (HeightStepBlocked(query, corner_x, corner_y, 0)) return 1;
+            if (HeightStepBlocked(query, corner_x, corner_y, 0)) return true;
         }
+        return false;
+    }
+
+    [[nodiscard]] static i32 PlacementWideDefault(const PlacementQuery& query, const PlacementRules& rules) noexcept {
+        if (!rules.cells_blocked) return 1;
+        PlacementQuery blocked = query;
+        blocked.probe_flag = 1;
+        if (rules.cells_blocked(blocked, rules)) return 1;
+        if (!HasPlacementHooks(query) || WideStepsBlocked(query)) return 1;
         return RangeClear(query, 1);
     }
 

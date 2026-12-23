@@ -23,6 +23,13 @@ public:
     const ModSaveStore* restored{};
 
     std::vector<LuauNamedEvent> events;
+    struct PendingStructuredEvent {
+        StrID name{};
+        std::vector<std::pair<Str, LuauScalar>> fields;
+        bool from_script = false;
+    };
+    std::vector<PendingStructuredEvent> structured_events;
+    std::vector<PendingStructuredEvent> hook_events;
     std::vector<StrID> schemas;
 
 private:

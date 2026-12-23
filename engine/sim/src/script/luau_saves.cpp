@@ -77,6 +77,7 @@ int LuauHost::Impl::GetOrCreateModEnv(StrView mod_id) {
         lua_setmetatable(l, -2);
         rt.env_ref = lua_ref(l, -1);
         lua_pop(l, 1);
+        AttachHostTables(rt.env_ref);
     }
     return rt.env_ref;
 }

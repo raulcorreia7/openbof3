@@ -18,7 +18,7 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/tests")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
-option(OPENBOF_BUILD_BOF3 "Build the campaign and comparison modules" ${PROJECT_IS_TOP_LEVEL})
+option(OPENBOF_BUILD_BOF3 "Build the BOF3 game module and retail importer" ${PROJECT_IS_TOP_LEVEL})
 option(OPENBOF_BUILD_GAMEPLAY "Expose standalone gameplay rules to other games" OFF)
 option(OPENBOF_BUILD_CONTENT "Build the optional content importers" OFF)
 option(OPENBOF_BUILD_CLIENT "Build presentation libraries" ${PROJECT_IS_TOP_LEVEL})
@@ -82,8 +82,6 @@ add_subdirectory(engine/base)
 add_subdirectory(sdk/abi)
 add_library(engine::game_abi ALIAS openbof_game_sdk)
 add_subdirectory(engine/sim)
-# Legacy shared-registry symbol retained for existing runtime_test checks.
-target_compile_definitions(engine_sim PRIVATE ENGINE_GAME_PRODUCT_LEGACY_SYMBOL="openbof3_game_get_api")
 if(OPENBOF_BUILD_CLIENT AND ENABLE_SLANG)
 	add_subdirectory(engine/slang)
 endif()
@@ -177,6 +175,15 @@ if(ENGINE_RHI_BACKEND STREQUAL "sdl_gpu")
 				${PROJECT_SOURCE_DIR}/games/bof3/tests/retail_boot_and_dauna.py
 				$<TARGET_FILE:openbof_client> ${PROJECT_BINARY_DIR}/captures/retail_boot)
 			set_tests_properties(bof3_client_retail_boot PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 180)
+			if(TARGET openbof_headless AND TARGET bof3_game)
+				add_test(NAME bof3_cooked_pack_e2e COMMAND ${Python3_EXECUTABLE} -B
+					${PROJECT_SOURCE_DIR}/games/bof3/tests/cooked_pack_and_gameplay_e2e.py
+					$<TARGET_FILE:openbof_client>
+					$<TARGET_FILE:openbof_headless>
+					$<TARGET_FILE:bof3_game>
+					${PROJECT_BINARY_DIR}/captures/cooked_pack_e2e)
+				set_tests_properties(bof3_cooked_pack_e2e PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 300)
+			endif()
 		endif()
 	else()
 		target_compile_definitions(openbof_client PRIVATE

@@ -43,35 +43,7 @@ TEST_CASE("media_overlays_parity_test: test_spu_synth_node_zero_xrun") {
     REQUIRE_MESSAGE((spu.rendered_frames == 512u && audio.XrunCount() == 0u), "SPU synth render failed");
 }
 
-TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playback") {
-    const char* source = std::getenv("BOF3_DISC");
-    if (!source || !*source) return;
-    std::vector<Str> names;
-    Str error;
-    DiscCueReader disc;
-    REQUIRE(disc.Open(source).has_value());
-    const auto path = OpeningMovie(disc);
-    REQUIRE(path == "logo/capcom30.str");
-    REQUIRE(disc.FindFile(path).value().lba == 186252u);
-    u32 limit = 0;
-    u32 skip = 0;
-    engine_opening_policy(&limit, &skip);
-    CHECK(limit == 220);
-    CHECK(skip == sim::HostInputMenu);
-    u32 movie_id = 0;
-    const std::unique_ptr<void, decltype(&engine_close_media)> catalog(
-        engine_open_media(source, &names, &error, &movie_id), engine_close_media);
-    REQUIRE_MESSAGE(catalog, error);
-    CHECK(names.size() == 7032);
-    const auto count = [&](StrView type) {
-        return std::ranges::count_if(names, [&](const Str& name) { return name.starts_with(type); });
-    };
-    CHECK(count("Music  ") == 290);
-    CHECK(count("Sample  ") == 6712);
-    CHECK(count("XA  ") == (movie_id ? 29 : 30));
-    std::cout << "[media] tracks=" << names.size() << " music=" << count("Music  ") << " samples=" << count("Sample  ")
-              << " XA=" << count("XA  ") << " movies=" << count("Movie  ") << '\n';
-
+void CheckBattleBanksAndMusicZones(DiscCueReader& disc, const std::vector<Str>& names) {
     const auto executable = disc.ReadFile("slus_004.22");
     REQUIRE(executable.has_value());
     bof3::GameContent content;
@@ -114,13 +86,16 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
         }
     }
     CHECK(zones == 666);
+}
 
+void CheckSelectedMediaAndOpeningMovie(void* catalog, const std::vector<Str>& names, u32 movie_id) {
+    Str error;
     core::AudioClip clip;
     std::vector<sim::RenderImage> frames;
     f32 fps = 0;
     bool loop = false;
     const auto play = [&](u32 id) {
-        REQUIRE_MESSAGE(engine_select_media(catalog.get(), id, &clip, &frames, &fps, &loop, &error), error);
+        REQUIRE_MESSAGE(engine_select_media(catalog, id, &clip, &frames, &fps, &loop, &error), error);
         client::SoundWorld audio;
         REQUIRE(audio.PlayClip(&clip, Vec3{0}, 1.0f, loop));
         std::vector<f32> mixed(4096 * 2);
@@ -147,21 +122,19 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
         }
     }
     REQUIRE(movie_id != 0u);
-    {
-        play(movie_id);
-        REQUIRE(frames.size() == 231);
-        CHECK(fps == 30.0f);
-        CHECK(frames.front().width == 320);
-        CHECK(frames.front().height == 240);
-        // Independent 24-bit slice decode of all 231 USA frames, in STR order with opaque alpha.
-        auto digest = core::kFnv1a64OffsetBasis;
-        for (const auto& frame : frames) {
-            REQUIRE(frame.rgba.size() == 320 * 240 * 4);
-            digest = core::Fnv1a64Update(digest, std::span{frame.rgba});
-        }
-        CHECK(digest == 0x0bcaa131f6d031baULL);
-        CHECK(clip.pcm_interleaved.size() == 732160);
+    play(movie_id);
+    REQUIRE(frames.size() == 231);
+    CHECK(fps == 30.0f);
+    CHECK(frames.front().width == 320);
+    CHECK(frames.front().height == 240);
+    // Independent 24-bit slice decode of all 231 USA frames, in STR order with opaque alpha.
+    auto digest = core::kFnv1a64OffsetBasis;
+    for (const auto& frame : frames) {
+        REQUIRE(frame.rgba.size() == 320 * 240 * 4);
+        digest = core::Fnv1a64Update(digest, std::span{frame.rgba});
     }
+    CHECK(digest == 0x0bcaa131f6d031baULL);
+    CHECK(clip.pcm_interleaved.size() == 732160);
     const char* audit = std::getenv("BOF3_AUDIT_MEDIA");
     if (audit && StrView{audit} == "1") {
         for (u32 id = 1; id <= names.size(); ++id) {
@@ -170,8 +143,41 @@ TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playba
             play(id);
         }
     }
-    CHECK_FALSE(engine_select_media(catalog.get(), 0, &clip, &frames, &fps, &loop, &error));
+    CHECK_FALSE(engine_select_media(catalog, 0, &clip, &frames, &fps, &loop, &error));
     CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("media_overlays_parity_test: disc music, XA, sample and opening playback") {
+    const char* source = std::getenv("BOF3_DISC");
+    if (!source || !*source) return;
+    std::vector<Str> names;
+    Str error;
+    DiscCueReader disc;
+    REQUIRE(disc.Open(source).has_value());
+    const auto path = OpeningMovie(disc);
+    REQUIRE(path == "logo/capcom30.str");
+    REQUIRE(disc.FindFile(path).value().lba == 186252u);
+    u32 limit = 0;
+    u32 skip = 0;
+    engine_opening_policy(&limit, &skip);
+    CHECK(limit == 220);
+    CHECK(skip == sim::HostInputMenu);
+    u32 movie_id = 0;
+    const std::unique_ptr<void, decltype(&engine_close_media)> catalog(
+        engine_open_media(source, &names, &error, &movie_id), engine_close_media);
+    REQUIRE_MESSAGE(catalog, error);
+    CHECK(names.size() == 7032);
+    const auto count = [&](StrView type) {
+        return std::ranges::count_if(names, [&](const Str& name) { return name.starts_with(type); });
+    };
+    CHECK(count("Music  ") == 290);
+    CHECK(count("Sample  ") == 6712);
+    CHECK(count("XA  ") == (movie_id ? 29 : 30));
+    std::cout << "[media] tracks=" << names.size() << " music=" << count("Music  ") << " samples=" << count("Sample  ")
+              << " XA=" << count("XA  ") << " movies=" << count("Movie  ") << '\n';
+
+    CheckBattleBanksAndMusicZones(disc, names);
+    CheckSelectedMediaAndOpeningMovie(catalog.get(), names, movie_id);
 }
 
 TEST_CASE("media_overlays_parity_test: test_retail_disc_media_and_battle_overlays") {

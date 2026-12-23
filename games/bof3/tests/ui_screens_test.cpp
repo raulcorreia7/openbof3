@@ -1,5 +1,5 @@
-#include <bof3/ui/bof3_ui_system.hpp>
 #include <bof3/ui/ui_screen_validator.hpp>
+#include <bof3/ui/ui_system.hpp>
 #include <engine/base/arena.hpp>
 
 #include <doctest/doctest.h>
@@ -53,7 +53,7 @@ TEST_CASE("bof3_ui_screens: validates all RCSS stylesheets, components, and scre
     const UIAssetBundle bundle = LoadUiBundle();
     CHECK(bundle.styles.size() == 4u);
     CHECK(bundle.components.size() == 8u);
-    CHECK(bundle.screens.size() == 7u);
+    CHECK(bundle.screens.size() == 9u);
 
     for (const auto& [path, text] : bundle.styles) {
         const bool token_only = path.ends_with("components.rcss");
@@ -122,7 +122,7 @@ TEST_CASE("bof3_ui_screens: WCAG AA contrast math and alpha compositing") {
 }
 
 TEST_CASE("bof3_ui_screens: unbounded rosters and dirty-only ViewModel syncing") {
-    Bof3UIViewModel vm;
+    UIViewModel vm;
     std::vector<PartyMemberView> party;
     party.reserve(12u);
     for (u32 i = 0u; i < 12u; ++i) {
@@ -132,7 +132,7 @@ TEST_CASE("bof3_ui_screens: unbounded rosters and dirty-only ViewModel syncing")
     std::vector<EnemyView> enemies;
     enemies.reserve(10u);
     for (u32 i = 0u; i < 10u; ++i) {
-        enemies.push_back(EnemyView{.name = "Foe", .hp = 300, .max_hp = 600, .affixes = {"Armored", "Swift"}});
+        enemies.push_back(EnemyView{.name = "Foe", .hp = 300, .max_hp = 600});
     }
     std::vector<DragonGeneSlotView> genes;
     genes.reserve(8u);
@@ -156,7 +156,7 @@ TEST_CASE("bof3_ui_screens: unbounded rosters and dirty-only ViewModel syncing")
     CHECK(!vm.IsDirty());
     CHECK(vm.SyncDirtyTo(backend) == 0u);
 
-    vm.SetTheme(Bof3UITheme::Classic);
+    vm.SetTheme(UITheme::Classic);
     CHECK(vm.SyncDirtyTo(backend) == 2u);
     CHECK(vm.SyncDirtyTo(backend) == 0u);
 }
@@ -170,12 +170,11 @@ TEST_CASE("bof3_ui_screens: live theme switching and RmlUi/NativeOverlay hot-swa
         return {};
     };
 
-    Bof3UISystem ui;
+    UISystem ui;
+    ui.RegisterScreen(UIScreenSource{.screen = UIScreen::BattleHud, .rml_markup = find_screen_text("battle_hud.rml")});
     ui.RegisterScreen(
-        UIScreenSource{.screen = Bof3UIScreen::BattleHud, .rml_markup = find_screen_text("battle_hud.rml")});
-    ui.RegisterScreen(UIScreenSource{.screen = Bof3UIScreen::SettingsAndMods,
-                                     .rml_markup = find_screen_text("settings_and_mods.rml")});
-    REQUIRE(ui.SetActiveScreen(Bof3UIScreen::BattleHud));
+        UIScreenSource{.screen = UIScreen::SettingsAndMods, .rml_markup = find_screen_text("settings_and_mods.rml")});
+    REQUIRE(ui.SetActiveScreen(UIScreen::BattleHud));
 
     client::RmlUiBackend rml;
     client::NativeOverlayBackend overlay;
@@ -192,15 +191,15 @@ TEST_CASE("bof3_ui_screens: live theme switching and RmlUi/NativeOverlay hot-swa
     draw_list.Reset();
     CHECK(ui.Render(client::UIRenderTarget{.draw_list = &draw_list}) >= 2u);
 
-    ui.SetTheme(Bof3UITheme::Classic);
-    CHECK(ui.Theme() == Bof3UITheme::Classic);
-    CHECK(Bof3ThemeLabel(ui.Theme()) == "bof3.classic");
+    ui.SetTheme(UITheme::Classic);
+    CHECK(ui.Theme() == UITheme::Classic);
+    CHECK(ThemeLabel(ui.Theme()) == "bof3.classic");
 
     // Hot-swap live to NativeOverlayBackend and verify notifications/theme remain coherent.
     ui.AttachBackend(&overlay);
-    CHECK(ui.ActiveScreen() == Bof3UIScreen::BattleHud);
+    CHECK(ui.ActiveScreen() == UIScreen::BattleHud);
     CHECK(overlay.MountedCount() == 1u);
-    CHECK(ui.SetActiveScreen(Bof3UIScreen::SettingsAndMods));
+    CHECK(ui.SetActiveScreen(UIScreen::SettingsAndMods));
     draw_list.Reset();
     CHECK(ui.Render(client::UIRenderTarget{.draw_list = &draw_list}) >= 1u);
 

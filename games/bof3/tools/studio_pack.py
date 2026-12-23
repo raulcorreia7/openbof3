@@ -121,6 +121,30 @@ class Export:
         return data
 
 
+def _parse_manifest_row(
+    index: int, row: object, seen_targets: set, seen_files: set
+) -> dict:
+    where = f"{MANIFEST} row {index}"
+    if not isinstance(row, dict) or set(row) != ENTRY_KEYS:
+        raise ValueError(f"{where}: expected fields {sorted(ENTRY_KEYS)}")
+    archive = row["archive"]
+    if not isinstance(archive, str) or not ARCHIVE_RE.fullmatch(archive):
+        raise ValueError(f"{where}: invalid canonical archive {archive!r}")
+    entry = integer(row["entry"], f"{where} entry", 0, MAX_SLOTS - 1)
+    sha256 = row["sha256"]
+    if not isinstance(sha256, str) or not DIGEST_RE.fullmatch(sha256):
+        raise ValueError(f"{where}: invalid original sha256")
+    file = safe_path(row["file"])
+    if not file.startswith("assets/") or file in {MANIFEST, CATALOG}:
+        raise ValueError(f"{where}: file must be a canonical assets/ path")
+    target = (archive, entry)
+    if target in seen_targets or file in seen_files:
+        raise ValueError(f"{where}: duplicate path or EMI target")
+    seen_targets.add(target)
+    seen_files.add(file)
+    return {"archive": archive, "entry": entry, "sha256": sha256, "file": file}
+
+
 def parse_manifest(export: Export) -> list[dict]:
     if not export.has(MANIFEST):
         raise ValueError(f"missing {MANIFEST}")
@@ -136,32 +160,12 @@ def parse_manifest(export: Export) -> list[dict]:
     ):
         raise ValueError(f"{MANIFEST}: expected nonempty [[entries]]")
 
-    rows = []
-    seen_targets = set()
-    seen_files = set()
-    for index, row in enumerate(document["entries"]):
-        where = f"{MANIFEST} row {index}"
-        if not isinstance(row, dict) or set(row) != ENTRY_KEYS:
-            raise ValueError(f"{where}: expected fields {sorted(ENTRY_KEYS)}")
-        archive = row["archive"]
-        if not isinstance(archive, str) or not ARCHIVE_RE.fullmatch(archive):
-            raise ValueError(f"{where}: invalid canonical archive {archive!r}")
-        entry = integer(row["entry"], f"{where} entry", 0, MAX_SLOTS - 1)
-        sha256 = row["sha256"]
-        if not isinstance(sha256, str) or not DIGEST_RE.fullmatch(sha256):
-            raise ValueError(f"{where}: invalid original sha256")
-        file = safe_path(row["file"])
-        if not file.startswith("assets/") or file in {MANIFEST, CATALOG}:
-            raise ValueError(f"{where}: file must be a canonical assets/ path")
-        target = (archive, entry)
-        if target in seen_targets or file in seen_files:
-            raise ValueError(f"{where}: duplicate path or EMI target")
-        seen_targets.add(target)
-        seen_files.add(file)
-        rows.append(
-            {"archive": archive, "entry": entry, "sha256": sha256, "file": file}
-        )
-    return rows
+    seen_targets: set = set()
+    seen_files: set = set()
+    return [
+        _parse_manifest_row(index, row, seen_targets, seen_files)
+        for index, row in enumerate(document["entries"])
+    ]
 
 
 def catalog_object(pairs: list[tuple[str, object]]) -> dict:
@@ -169,6 +173,31 @@ def catalog_object(pairs: list[tuple[str, object]]) -> dict:
     if len(obj) != len(pairs):
         raise ValueError(f"{CATALOG}: duplicate JSON field")
     return obj
+
+
+def _validate_catalog_record(index: int, record: object, row: dict) -> None:
+    where = f"{CATALOG} row {index}"
+    if not isinstance(record, dict) or set(record) != RECORD_KEYS:
+        raise ValueError(f"{where}: expected fields {sorted(RECORD_KEYS)}")
+    if (
+        record["archive"] != row["archive"].lower()
+        or record["file"] != row["file"]
+        or record["sha256"] != row["sha256"]
+    ):
+        raise ValueError(f"{where}: does not match {MANIFEST} row")
+    if integer(record["entry"], f"{where} entry", 0, MAX_SLOTS - 1) != row["entry"]:
+        raise ValueError(f"{where}: does not match {MANIFEST} row")
+    integer(record["type"], f"{where} type", 0, 0xFFFF)
+    integer(record["address"], f"{where} address", 0, 0xFFFFFFFF)
+    size = integer(record["size"], f"{where} size", 0, 0xFFFFFFFF)
+    replacement_size = integer(
+        record["replacement_size"], f"{where} replacement_size", 0, 0xFFFFFFFF
+    )
+    if size != replacement_size:
+        raise ValueError(f"{where}: size does not match replacement payload")
+    replacement_sha = record["replacement_sha256"]
+    if not isinstance(replacement_sha, str) or not DIGEST_RE.fullmatch(replacement_sha):
+        raise ValueError(f"{where}: invalid replacement sha256")
 
 
 def parse_catalog(export: Export, rows: list[dict]) -> list[dict] | None:
@@ -188,33 +217,8 @@ def parse_catalog(export: Export, rows: list[dict]) -> list[dict] | None:
     records = document["entries"]
     if not isinstance(records, list) or len(records) != len(rows):
         raise ValueError(f"{CATALOG}: entries must match {MANIFEST} rows")
-
     for index, (record, row) in enumerate(zip(records, rows)):
-        where = f"{CATALOG} row {index}"
-        if not isinstance(record, dict) or set(record) != RECORD_KEYS:
-            raise ValueError(f"{where}: expected fields {sorted(RECORD_KEYS)}")
-        if (
-            record["archive"] != row["archive"].lower()
-            or record["file"] != row["file"]
-            or record["sha256"] != row["sha256"]
-        ):
-            raise ValueError(f"{where}: does not match {MANIFEST} row")
-        entry = integer(record["entry"], f"{where} entry", 0, MAX_SLOTS - 1)
-        if entry != row["entry"]:
-            raise ValueError(f"{where}: does not match {MANIFEST} row")
-        integer(record["type"], f"{where} type", 0, 0xFFFF)
-        integer(record["address"], f"{where} address", 0, 0xFFFFFFFF)
-        size = integer(record["size"], f"{where} size", 0, 0xFFFFFFFF)
-        replacement_size = integer(
-            record["replacement_size"], f"{where} replacement_size", 0, 0xFFFFFFFF
-        )
-        if size != replacement_size:
-            raise ValueError(f"{where}: size does not match replacement payload")
-        replacement_sha = record["replacement_sha256"]
-        if not isinstance(replacement_sha, str) or not DIGEST_RE.fullmatch(
-            replacement_sha
-        ):
-            raise ValueError(f"{where}: invalid replacement sha256")
+        _validate_catalog_record(index, record, row)
     return records
 
 

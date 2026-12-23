@@ -5,8 +5,8 @@
 #include <cstring>
 
 using namespace core;
-using openbof::ffi_detail::AsConstBytes;
-using openbof::ffi_detail::Guard;
+using openbof::detail::ffi::AsConstBytes;
+using openbof::detail::ffi::Guard;
 
 extern "C" {
 

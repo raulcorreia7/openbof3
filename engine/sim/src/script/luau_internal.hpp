@@ -14,6 +14,17 @@
 
 namespace sim {
 
+struct LuauStructuredEvent {
+    StrID name{};
+    std::vector<std::pair<Str, LuauScalar>> fields;
+    bool from_script = false;
+};
+
+struct ScriptHookEvent {
+    StrID name{};
+    std::vector<std::pair<Str, LuauScalar>> fields;
+};
+
 struct LuauHost::Impl {
     SimWorld& world;
     LuauReload* pending{};
@@ -55,6 +66,25 @@ struct LuauHost::Impl {
         int fn_ref = LUA_NOREF;
     };
 
+    struct SavedSystemWrapper {
+        StrID id{};
+        int fn_ref = LUA_NOREF;
+        u64 mod_order = 0;
+        u64 seq = 0;
+    };
+
+    struct SavedPriorityOverride {
+        StrID id{};
+        i32 priority = 0;
+    };
+
+    struct SystemWrapperRef {
+        Str mod_id;
+        int fn_ref = LUA_NOREF;
+        u64 mod_order = 0;
+        u64 seq = 0;
+    };
+
     struct SavedRule {
         StrID owner{};
         StrID pipe_id{};
@@ -83,6 +113,8 @@ struct LuauHost::Impl {
         bool save_valid = true;
         std::vector<SavedSystem> registered_systems;
         std::vector<SavedSystemOverride> system_overrides;
+        std::vector<SavedSystemWrapper> system_wrappers;
+        std::vector<SavedPriorityOverride> priority_overrides;
         std::vector<SavedRule> registered_rules;
         std::vector<std::pair<StrID, int>> registered_events;
         // Validation may longjmp through a Luau C function. Keep owned strings off its stack.
@@ -100,7 +132,15 @@ struct LuauHost::Impl {
 
     ankerl::unordered_dense::segmented_map<Str, ModRuntime, ModKeyHash, std::equal_to<>> mods;
     ankerl::unordered_dense::map<StrID, std::vector<EventHandlerRef>> event_handlers;
+    ankerl::unordered_dense::map<StrID, std::vector<SystemWrapperRef>> system_wrappers;
+    ankerl::unordered_dense::map<StrID, bool> wrapped_systems;
+    ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, LuauHostFn>> host_functions;
+    std::vector<std::pair<Str, LuauScalar>> pending_event_fields;
+    std::vector<std::pair<Str, f64>> pending_rule_params;
+    ScriptEventHook script_event_hook;
     EventSubscription event_bridge;
+    EventSubscription structured_event_bridge;
+    EventSubscription script_hook_bridge;
     const LuauRuleContext* active_rule{};
     u64 next_system_order = 1;
     u64 save_revision = 0;
@@ -120,9 +160,16 @@ struct LuauHost::Impl {
     bool PersistSingleModSave(StrView mod_id, ModRuntime& rt);
     u64 SystemOrderFor(ModRuntime& rt) noexcept;
     void AddEventHandler(StrID event_id, EventHandlerRef handler);
+    void AddSystemWrapper(StrID system_id, SystemWrapperRef wrapper);
+    bool EnsureTrampoline(StrID system_id);
+    void RunWrappedSystem(StrID system_id, entt::registry& reg, f64 dt, const SystemFn& base);
+    void AttachHostTables(int env_ref);
+    void InstallHostFunction(StrView table_name, StrView fn_name);
     void DetachModHooks(StrView mod_id, const ModRuntime& rt);
     void AttachModHooks(StrView mod_id, ModRuntime& rt);
     void ConnectEvents();
+    void ConnectStructuredEvents();
+    void ConnectScriptHook();
     void ClearControls();
     void UnrefModRuntime(ModRuntime& rt) const;
     int Invoke(StrView mod_id, int nargs, int nresults, bool callback = false,

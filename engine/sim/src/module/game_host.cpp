@@ -7,34 +7,46 @@ namespace sim {
 GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* assets, core::StringInterner* interner,
                    core::RNGHub* rng)
     : m_world(world), m_rng(rng) {
-    core::StringInterner* effective_interner = interner != nullptr ? interner : &core::GlobalInterner();
+    (void)jobs;
+    (void)assets;
+    (void)interner;
 
-    m_api.abi_version = ENGINE_GAME_API_VERSION;
-    m_api.struct_size = static_cast<u32>(sizeof(EngineApi));
-    m_api.host = this;
-    m_api.world = &m_world;
-    m_api.registry = &m_world.Registry();
-    m_api.meta_ctx = &m_world.MetaCtx();
-    m_api.jobs = jobs;
-    m_api.assets = assets;
-    m_api.interner = effective_interner;
-    m_api.rng = rng;
-    m_api.alloc_fn = &core::EngineAlloc;
-    m_api.free_fn = &core::EngineFree;
-    m_api.register_component = &GameHost::CbRegisterComponent;
-    m_api.register_system = &GameHost::CbRegisterSystem;
-    m_api.track_connection = &GameHost::CbTrackConnection;
+    m_render_services = {
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::RenderServiceTable)),
+        &GameHost::CbUploadTexture,    &GameHost::CbSetPalette,
+        &GameHost::CbSetCamera,        &GameHost::CbSetEnvironment,
+        &GameHost::CbDrawMeshes,       &GameHost::CbDrawSprites,
+    };
+    m_audio_services = {
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::AudioServiceTable)),
+        &GameHost::CbLoadBank,         &GameHost::CbPlayMusic,
+        &GameHost::CbStopMusic,        &GameHost::CbPlaySound,
+        &GameHost::CbPlayVoice,        &GameHost::CbSetReverb,
+        &GameHost::CbSetVolume,        &GameHost::CbSubmitPCM,
+    };
+    m_vfs_services = {
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VFSServiceTable)),
+        &GameHost::CbStatFile,         &GameHost::CbReadFile,
+        &GameHost::CbPrefetchFile,     &GameHost::CbGetContent,
+    };
+    m_ui_services = {
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::UIServiceTable)),
+        &GameHost::CbShowScreen,       &GameHost::CbHideScreen,
+        &GameHost::CbSetUIValue,       &GameHost::CbNotify,
+        &GameHost::CbRumble,
+    };
 
-    m_services.abi_version = ENGINE_CONTRACT_ABI_VERSION;
-    m_services.struct_size = static_cast<u32>(sizeof(EngineServices));
+    m_services.abi_version = contract::kContractABIVersion;
+    m_services.struct_size = static_cast<u32>(sizeof(contract::HostServiceTable));
     m_services.capability_flags =
-        ENGINE_SERVICE_CAP_LOGGING | ENGINE_SERVICE_CAP_ARENA_TLSF | ENGINE_SERVICE_CAP_POD_EVENTS |
-        ENGINE_SERVICE_CAP_STATE_HANDOVER | ENGINE_SERVICE_CAP_INSTANCE_STORAGE | ENGINE_SERVICE_CAP_INPUT |
-        ENGINE_SERVICE_CAP_DRAW_2D | ENGINE_SERVICE_CAP_SYSTEM_REGISTRATION | ENGINE_SERVICE_CAP_FRAME_HUD;
+        contract::kServiceCapLogging | contract::kServiceCapArenaTlsf | contract::kServiceCapPodEvents |
+        contract::kServiceCapStateHandover | contract::kServiceCapInstanceStorage | contract::kServiceCapInput |
+        contract::kServiceCapDraw2D | contract::kServiceCapSystemRegistration | contract::kServiceCapFrameHUD |
+        contract::kServiceCapRender | contract::kServiceCapAudio | contract::kServiceCapVFS | contract::kServiceCapUI;
     m_services.reserved = 0u;
     m_services.host = this;
-    m_services.heap_alloc = &core::EngineAlloc;
-    m_services.heap_free = &core::EngineFree;
+    m_services.heap_alloc = &core::HeapAlloc;
+    m_services.heap_free = &core::HeapFree;
     m_services.frame_alloc = &GameHost::CbFrameAlloc;
     m_services.scene_alloc = &GameHost::CbSceneAlloc;
     m_services.scene_reset = &GameHost::CbSceneReset;
@@ -56,6 +68,10 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
     m_services.draw_2d = &GameHost::CbDraw2d;
     m_services.register_system = &GameHost::CbRegisterModuleSystem;
     m_services.submit_hud = &GameHost::CbSubmitHud;
+    m_services.render = &m_render_services;
+    m_services.audio = &m_audio_services;
+    m_services.vfs = &m_vfs_services;
+    m_services.ui = &m_ui_services;
 
     // Create the shared render channel in the engine before any reloadable module can subscribe.
     m_world.Events().reserve<RenderExtractEvent>(0);
@@ -72,9 +88,6 @@ StrView GameHost::ActiveGameId() const noexcept {
     if (m_game_module_api != nullptr && m_game_module_api->game_id != nullptr) {
         return StrView{m_game_module_api->game_id};
     }
-    if (m_game_api != nullptr && m_game_api->game_id != nullptr) {
-        return StrView{m_game_api->game_id};
-    }
     return {};
 }
 
@@ -84,12 +97,8 @@ bool GameHost::IsLibraryMapped(StrView path_substring) noexcept {
 
 void GameHost::Tick(f64 dt) {
     m_world.Tick(dt);
-    if (m_game_module_api != nullptr) {
-        if (m_game_module_api->on_tick != nullptr) {
-            m_game_module_api->on_tick(&m_services, dt);
-        }
-    } else if (m_game_api != nullptr && m_game_api->on_tick != nullptr) {
-        m_game_api->on_tick(&m_api, dt);
+    if (m_game_module_api != nullptr && m_game_module_api->on_tick != nullptr) {
+        m_game_module_api->on_tick(&m_services, dt);
     }
 }
 
@@ -97,8 +106,6 @@ void GameHost::RenderExtract(f64 alpha) {
     const f64 clamped = std::clamp(alpha, 0.0, 1.0);
     if (m_game_module_api != nullptr && m_game_module_api->on_render_extract != nullptr) {
         m_game_module_api->on_render_extract(&m_services, clamped);
-    } else if (m_game_api != nullptr) {
-        m_world.EventsBus().Trigger<RenderExtractEvent>(RenderExtractEvent{clamped});
     }
 }
 

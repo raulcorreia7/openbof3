@@ -54,13 +54,23 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
                                               StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
     ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
     const SceneShaderSources src = BuildSceneShaderSources(filter);
-    const std::array<ShaderStageSpec, 6> stages{{
+    constexpr usize kStageCount = 14u;
+    const std::array<ShaderStageSpec, kStageCount> stages{{
         {"scene.vs"_id, "scene.vert", src.vertex, rhi::ShaderStage::Vertex},
         {"scene.fs"_id, "scene.frag", src.frag_normal, rhi::ShaderStage::Fragment},
         {"scene_cutout.fs"_id, "scene_cutout.frag", src.frag_cutout, rhi::ShaderStage::Fragment},
         {"scene_flash.fs"_id, "scene_flash.frag", src.frag_flash, rhi::ShaderStage::Fragment},
         {"scene_flash_cutout.fs"_id, "scene_flash_cutout.frag", src.frag_flash_cutout, rhi::ShaderStage::Fragment},
         {src.present_id, src.present_path, src.frag_present, rhi::ShaderStage::Fragment},
+        {"scene_hd.fs"_id, "scene_hd.frag", src.frag_hd_normal, rhi::ShaderStage::Fragment},
+        {"scene_hd_cutout.fs"_id, "scene_hd_cutout.frag", src.frag_hd_cutout, rhi::ShaderStage::Fragment},
+        {"scene_hd_flash.fs"_id, "scene_hd_flash.frag", src.frag_hd_flash, rhi::ShaderStage::Fragment},
+        {"scene_hd_flash_cutout.fs"_id, "scene_hd_flash_cutout.frag", src.frag_hd_flash_cutout,
+         rhi::ShaderStage::Fragment},
+        {"fullscreen.vs"_id, "fullscreen.vert", src.fullscreen_vert, rhi::ShaderStage::Vertex},
+        {"hd2d_bloom_extract.fs"_id, "hd2d_bloom_extract.frag", src.frag_bloom_extract, rhi::ShaderStage::Fragment},
+        {"hd2d_bloom_blur.fs"_id, "hd2d_bloom_blur.frag", src.frag_bloom_blur, rhi::ShaderStage::Fragment},
+        {"hd2d_composite.fs"_id, "hd2d_composite.frag", src.frag_hd2d_composite, rhi::ShaderStage::Fragment},
     }};
     std::array<ShaderStageResult, stages.size()> results{};
     if (jobs != nullptr) {
@@ -91,6 +101,14 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
     constexpr usize kStageFlash = 3u;
     constexpr usize kStageFlashCutout = 4u;
     constexpr usize kStagePresent = 5u;
+    constexpr usize kStageHdNormal = 6u;
+    constexpr usize kStageHdCutout = 7u;
+    constexpr usize kStageHdFlash = 8u;
+    constexpr usize kStageHdFlashCutout = 9u;
+    constexpr usize kStageFullscreenVert = 10u;
+    constexpr usize kStageBloomExtract = 11u;
+    constexpr usize kStageBloomBlur = 12u;
+    constexpr usize kStageComposite = 13u;
     CompiledSceneShaders out{};
     out.vertex = std::move(results[kStageVertex].blob);
     out.frag_normal = std::move(results[kStageNormal].blob);
@@ -98,6 +116,14 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
     out.frag_flash = std::move(results[kStageFlash].blob);
     out.frag_flash_cutout = std::move(results[kStageFlashCutout].blob);
     out.frag_present = std::move(results[kStagePresent].blob);
+    out.frag_hd_normal = std::move(results[kStageHdNormal].blob);
+    out.frag_hd_cutout = std::move(results[kStageHdCutout].blob);
+    out.frag_hd_flash = std::move(results[kStageHdFlash].blob);
+    out.frag_hd_flash_cutout = std::move(results[kStageHdFlashCutout].blob);
+    out.fullscreen_vert = std::move(results[kStageFullscreenVert].blob);
+    out.frag_bloom_extract = std::move(results[kStageBloomExtract].blob);
+    out.frag_bloom_blur = std::move(results[kStageBloomBlur].blob);
+    out.frag_hd2d_composite = std::move(results[kStageComposite].blob);
     return out;
 }
 
@@ -141,6 +167,53 @@ PipelineHandle CreatePipeline(Device& device, const CompiledSceneShaders& shader
         desc.debug_name = "scene_subtractive";
         break;
     }
+    return device.CreateGraphicsPipeline(desc);
+}
+
+PipelineHandle CreateHdPipeline(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
+                                BlendState blend_state, bool depth_test, bool depth_write, bool solid_flash) {
+    const std::array<VertexAttributeDesc, 3> attributes{{
+        {0, 0, VertexFormat::Float3, offsetof(Vertex, position)},
+        {1, 0, VertexFormat::Float2, offsetof(Vertex, texel)},
+        {2, 0, VertexFormat::Float4, offsetof(Vertex, color)},
+    }};
+    GraphicsPipelineDesc desc{};
+    desc.vertex_spirv = shaders.vertex;
+    if (solid_flash) {
+        desc.fragment_spirv = depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash;
+    } else {
+        desc.fragment_spirv = depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
+    }
+    desc.vertex_stride = sizeof(Vertex);
+    desc.vertex_attributes = attributes;
+    desc.color_format = format;
+    desc.enable_blend = true;
+    desc.blend_state = blend_state;
+    desc.num_fragment_samplers = 2u;
+    desc.num_fragment_uniform_buffers = 1u;
+    desc.enable_depth_test = depth_test;
+    desc.enable_depth_write = depth_write;
+    desc.has_depth_target = true;
+    desc.depth_format = TextureFormat::D32Float;
+    desc.debug_name = "scene_hd";
+    return device.CreateGraphicsPipeline(desc);
+}
+
+PipelineHandle CreateFullscreenPostPipeline(Device& device, Span<const byte> vertex_spirv,
+                                            Span<const byte> fragment_spirv, TextureFormat format, u32 num_samplers,
+                                            u32 num_fragment_uniforms, cstr debug_name) {
+    GraphicsPipelineDesc desc{};
+    desc.vertex_spirv = vertex_spirv;
+    desc.fragment_spirv = fragment_spirv;
+    desc.vertex_stride = 0u;
+    desc.color_format = format;
+    desc.enable_blend = false;
+    desc.num_fragment_samplers = num_samplers;
+    desc.num_fragment_uniform_buffers = num_fragment_uniforms;
+    desc.enable_depth_test = false;
+    desc.enable_depth_write = false;
+    desc.has_depth_target = false;
+    desc.debug_name = debug_name;
     return device.CreateGraphicsPipeline(desc);
 }
 

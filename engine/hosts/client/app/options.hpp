@@ -7,6 +7,13 @@
 
 #include <vector>
 
+#ifndef DEFAULT_GAME_PATH
+  #define DEFAULT_GAME_PATH ""
+#endif
+#ifndef DEFAULT_ADAPTER_PATH
+  #define DEFAULT_ADAPTER_PATH ""
+#endif
+
 namespace client {
 
 using namespace core;
@@ -17,7 +24,9 @@ struct Options {
     PresentationFilter filter = PresentationFilter::Nearest;
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, core, shader_dir;
+    Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, shader_dir, cook_pack,
+                                                  ui_backend = "overlay";
+    std::vector<Str> packs;
     std::vector<Str> mods;
     std::vector<Str> asset_dirs;
     UVec2 size{1280, 720};
@@ -30,6 +39,7 @@ struct Options {
     bool fluid = false;
     bool vanilla = false;
     bool dev_mode = false;
+    bool editor = false;
     bool log_level_explicit = false;
     bool standalone = false;
     bool game_explicit = false;

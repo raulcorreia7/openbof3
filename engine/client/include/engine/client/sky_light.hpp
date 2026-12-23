@@ -21,17 +21,21 @@ inline constexpr f32 kDefaultNoonHour = 12.0f;
 inline constexpr f32 kDefaultSkyIntensity = 1.0f;
 inline constexpr f32 kDefaultSkyOcclusionAlbedo = 0.45f;
 inline constexpr f32 kHoursPerDay = 24.0f;
+inline constexpr Vec3 kDefaultZenithColor{0.18f, 0.36f, 0.78f};
+inline constexpr Vec3 kDefaultHorizonColor{0.62f, 0.76f, 0.92f};
+inline constexpr Vec3 kDefaultGroundColor{0.18f, 0.16f, 0.13f};
+inline constexpr Vec3 kDefaultSunColor{1.0f, 0.95f, 0.86f};
 
 struct SkyAtmosphereParams {
     f32 time_of_day_hours = kDefaultNoonHour;
     WeatherKind weather = WeatherKind::Clear;
     f32 weather_intensity = 1.0f;
     f32 sky_intensity = kDefaultSkyIntensity;
-    Vec3 zenith_color{0.18f, 0.36f, 0.78f};
-    Vec3 horizon_color{0.62f, 0.76f, 0.92f};
-    Vec3 ground_color{0.18f, 0.16f, 0.13f};
+    Vec3 zenith_color = kDefaultZenithColor;
+    Vec3 horizon_color = kDefaultHorizonColor;
+    Vec3 ground_color = kDefaultGroundColor;
     Vec3 sun_direction{0.0f, 1.0f, 0.0f};
-    Vec3 sun_color{1.0f, 0.95f, 0.86f};
+    Vec3 sun_color = kDefaultSunColor;
     f32 sun_intensity = 2.0f;
     f32 overcast = 0.0f;
 };

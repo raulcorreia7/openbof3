@@ -1,0 +1,66 @@
+id: idiomatic-strid
+language: Cpp
+severity: error
+message: "Use core::StrID, \"...\"_id for string literals, and {} for empty initialization (never StrId, StrID(\"...\"), StrID{\"...\"}, or StrID()/StrID{})."
+files:
+  - "games/bof3/include/**/*.{hpp,h,hxx,hh,inl,ipp}"
+  - "games/bof3/src/**/*.{cpp,cc,cxx,hpp,h,inl,ipp}"
+  - "games/bof3/tests/**/*.{cpp,cc,cxx,hpp,h,inl,ipp}"
+ignores:
+  - "games/bof3/content/retail/**"
+  - "third_party/**"
+rule:
+  any:
+    - all:
+        - any:
+            - kind: identifier
+            - kind: type_identifier
+        - regex: '^StrId$'
+    - all:
+        - kind: call_expression
+        - has:
+            field: function
+            regex: '^(?:core::)?StrID$'
+        - has:
+            field: arguments
+            any:
+              - has:
+                  kind: string_literal
+                  stopBy: neighbor
+              - all:
+                  - kind: argument_list
+                  - not:
+                      has:
+                        stopBy: neighbor
+                        regex: '[^()\s]'
+    - all:
+        - kind: compound_literal_expression
+        - has:
+            field: type
+            regex: '^(?:core::)?StrID$'
+        - has:
+            field: value
+            any:
+              - has:
+                  kind: string_literal
+                  stopBy: neighbor
+              - all:
+                  - kind: initializer_list
+                  - not:
+                      has:
+                        stopBy: neighbor
+                        regex: '[^{}\s]'
+    - all:
+        - kind: init_declarator
+        - has:
+            field: value
+            all:
+              - kind: initializer_list
+              - has:
+                  kind: string_literal
+                  stopBy: neighbor
+        - inside:
+            kind: declaration
+            has:
+              field: type
+              regex: '^(?:core::)?StrID$'

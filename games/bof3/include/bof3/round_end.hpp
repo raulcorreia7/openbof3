@@ -112,22 +112,26 @@ struct RoundEnd {
         return {kFollowUpMode, kFollowUpStep, 0u, 0u, static_cast<u8>(kHitHp | kHitHpLanded)};
     }
 
+    [[nodiscard]] static constexpr bool Regenerates(u64 accessory) noexcept {
+        return accessory == kAccessoryCupidsLyre || accessory == kAccessoryIvoryCharm;
+    }
+
+    [[nodiscard]] static constexpr bool IsDrainingDragon(const PartyTurnInput& in) noexcept {
+        const bool is_ryu = in.character_id == kCharacterRyuYoung || in.character_id == kCharacterRyuAdult;
+        return is_ryu && in.dragon_form && in.battle_dragon_form == kBattleDragonFormDrain;
+    }
+
     [[nodiscard]] static constexpr TurnDamage PartyTurnDefault(const PartyTurnInput& in) noexcept {
         const auto drain = PartyDrain(in.max_hp);
-        const bool dragon = (in.character_id == kCharacterRyuYoung || in.character_id == kCharacterRyuAdult) &&
-                            in.dragon_form && in.battle_dragon_form == kBattleDragonFormDrain;
-        const auto regenerates = [](u64 accessory) noexcept {
-            return accessory == kAccessoryCupidsLyre || accessory == kAccessoryIvoryCharm;
-        };
         i64 change = in.formation == kFormationPenalty ? -1 : 0;
-        if (in.character_id == kCharacterPeco || dragon) change -= drain;
+        if (in.character_id == kCharacterPeco || IsDrainingDragon(in)) change -= drain;
         if (in.weapon == kWeaponBeastSpear) {
             change += drain;
             if (change >= in.hp) change = in.hp > 0 ? in.hp - 1 : -1;
         }
         if (in.armor == kArmorLifeArmor) --change;
-        if (regenerates(in.accessory_first)) --change;
-        if (regenerates(in.accessory_second)) --change;
+        if (Regenerates(in.accessory_first)) --change;
+        if (Regenerates(in.accessory_second)) --change;
         if ((in.status & kStatusUnknown0) && in.max_hp > 0) change -= in.max_hp / 2;
         return {change, 0};
     }

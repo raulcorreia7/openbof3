@@ -1,11 +1,19 @@
-"""Resolve a recording's CUE or extract the verified data track with the pinned disc tools."""
+"""Resolve a disc path or extract ISO-9660 files from a USA CUE, CHD, or data track."""
+
+from __future__ import annotations
 
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+RAW_SECTOR_SIZE = 2352
+USER_SECTOR_SIZE = 2048
+MODE2_USER_OFFSET = 24
+PVD_SECTOR = 16
 
 
 def resolve_disc(value: str) -> str:
@@ -64,48 +72,120 @@ def unpack_chd(source: Path, folder: Path) -> Path:
     return cue
 
 
-def extract(campaign: Path, source: Path, output: Path) -> None:
-    revision = "b052e6127e818f5d84f0fb67c130ef404e1e3d2b"
-    snapshot = campaign / f"decomp-{revision}"
-    sys.path.insert(0, str(snapshot / "tools"))
-    from bof3.core import disc, disc_image
+def _detect_sector_layout(handle) -> tuple[int, int]:
+    """Return (sector_stride, user_data_offset) for a 2352-byte BIN or 2048-byte ISO."""
+    for stride, offset in (
+        (RAW_SECTOR_SIZE, MODE2_USER_OFFSET),
+        (USER_SECTOR_SIZE, 0),
+    ):
+        handle.seek(PVD_SECTOR * stride + offset)
+        header = handle.read(6)
+        if len(header) == 6 and header[0] == 1 and header[1:6] == b"CD001":
+            return stride, offset
+    raise ValueError(
+        "unrecognized ISO-9660 sector layout (expected Mode 2 2352 or 2048)"
+    )
 
-    catalog = disc.load_manifest(snapshot)
+
+def _read_user_sectors(
+    handle, stride: int, offset: int, lba: int, byte_len: int
+) -> bytes:
+    out = bytearray()
+    remaining = byte_len
+    sector = lba
+    while remaining > 0:
+        handle.seek(sector * stride + offset)
+        chunk = handle.read(min(USER_SECTOR_SIZE, remaining))
+        if not chunk:
+            raise ValueError(f"truncated disc image at sector {sector}")
+        out.extend(chunk)
+        remaining -= len(chunk)
+        sector += 1
+    return bytes(out)
+
+
+def _read_raw_sectors(handle, stride: int, lba: int, sector_count: int) -> bytes:
+    handle.seek(lba * stride)
+    data = handle.read(sector_count * stride)
+    if len(data) != sector_count * stride:
+        raise ValueError(f"truncated disc stream at sector {lba}")
+    return data
+
+
+def _extract_dir(
+    handle, stride: int, offset: int, lba: int, size: int, dest: Path
+) -> int:
+    dest.mkdir(parents=True, exist_ok=True)
+    raw = _read_user_sectors(handle, stride, offset, lba, size)
+    pos = 0
+    count = 0
+    while pos < len(raw):
+        rec_len = raw[pos]
+        if rec_len == 0:
+            next_block = ((pos // USER_SECTOR_SIZE) + 1) * USER_SECTOR_SIZE
+            pos = next_block
+            continue
+        if pos + rec_len > len(raw) or rec_len < 34:
+            break
+        child_lba = struct.unpack_from("<I", raw, pos + 2)[0]
+        child_size = struct.unpack_from("<I", raw, pos + 10)[0]
+        flags = raw[pos + 25]
+        name_len = raw[pos + 32]
+        name_bytes = raw[pos + 33 : pos + 33 + name_len]
+        pos += rec_len
+        if name_bytes in (b"\x00", b"\x01"):
+            continue
+        name = name_bytes.decode("ascii", errors="strict").split(";", 1)[0]
+        target = dest / name
+        if (flags & 0x02) != 0:
+            count += _extract_dir(handle, stride, offset, child_lba, child_size, target)
+            continue
+        if stride == RAW_SECTOR_SIZE and name.lower().endswith(".str"):
+            sectors = (child_size + USER_SECTOR_SIZE - 1) // USER_SECTOR_SIZE
+            payload = _read_raw_sectors(handle, stride, child_lba, sectors)
+        else:
+            payload = _read_user_sectors(handle, stride, offset, child_lba, child_size)
+        target.write_bytes(payload)
+        count += 1
+    return count
+
+
+def extract(source: Path, output: Path) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temp:
         stage = Path(temp)
         if source.is_file() and source.suffix.lower() == ".chd":
             source = unpack_chd(source, stage)
-        if source.suffix.lower() in {".bin", ".img"} and source.is_file():
+        if source.suffix.lower() in {".bin", ".img", ".iso"} and source.is_file():
             track = source
-            if disc.file_digest(track, "sha1") != catalog["disc"]["tracks"][0]["sha1"]:
-                raise ValueError("expected the original USA data track (Track 1)")
         else:
             _, tracks = cue_tracks(source)
-            errors = disc.verify_tracks(catalog, tracks)
-            if errors:
-                raise ValueError(errors[0])
             track = tracks[0]
 
         if output.exists():
-            errors = disc.verify_files(catalog, output)
-            if errors:
-                raise ValueError(f"preserving existing {output}: {errors[0]}")
-        else:
-            tree = stage / "disc"
-            disc_image.extract_files(catalog, track, tree)
-            errors = disc.verify_files(catalog, tree)
-            if errors:
-                raise ValueError(errors[0])
-            tree.rename(output)
-    print(f"Verified {len(catalog['iso']['files'])} files in {output}")
+            print(f"Preserving existing extracted directory {output}")
+            return
+
+        tree = stage / "disc"
+        with track.open("rb") as handle:
+            stride, offset = _detect_sector_layout(handle)
+            pvd = _read_user_sectors(
+                handle, stride, offset, PVD_SECTOR, USER_SECTOR_SIZE
+            )
+            root_lba = struct.unpack_from("<I", pvd, 156 + 2)[0]
+            root_size = struct.unpack_from("<I", pvd, 156 + 10)[0]
+            file_count = _extract_dir(handle, stride, offset, root_lba, root_size, tree)
+        tree.rename(output)
+    print(f"Extracted {file_count} files into {output}")
 
 
 if __name__ == "__main__":
     try:
         if len(sys.argv) == 2:
             print(resolve_disc(sys.argv[1]))
+        elif len(sys.argv) == 3:
+            extract(Path(sys.argv[1]), Path(sys.argv[2]))
         else:
-            extract(*map(Path, sys.argv[1:]))
+            raise ValueError("usage: disc_source.py <disc> [<output_dir>]")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))

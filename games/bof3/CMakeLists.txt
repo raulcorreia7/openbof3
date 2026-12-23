@@ -10,20 +10,20 @@ if(NOT OPENBOF_BUILD_BOF3)
 endif()
 
 add_library(bof3_story STATIC
-	src/sys/flags.cpp
+	src/story/flags.cpp
 	src/ui/canvas.cpp
 	src/ui/canvas_windows.cpp
-	src/sys/save/party_save.cpp
-	src/sys/dialogue/story_save.cpp
-	src/sys/dialogue/story_save_codec.cpp
-	src/sys/dialogue/dialogue_state.cpp
-	src/sys/dialogue/dialogue_rules_parse.cpp
-	src/sys/dialogue/dialogue_data.cpp
-	src/sys/dialogue/dialogue_bundle.cpp
-	src/sys/dialogue/dialogue_bundle_ops.cpp
-	src/sys/dialogue/dialogue_session.cpp
-	src/sys/dialogue/dialogue_pack.cpp
-	src/sys/dialogue/dialogue_preview.cpp
+	src/save/party_save.cpp
+	src/dialogue/story_save.cpp
+	src/dialogue/story_save_codec.cpp
+	src/dialogue/dialogue_state.cpp
+	src/dialogue/dialogue_rules_parse.cpp
+	src/dialogue/dialogue_data.cpp
+	src/dialogue/dialogue_bundle.cpp
+	src/dialogue/dialogue_bundle_ops.cpp
+	src/dialogue/dialogue_session.cpp
+	src/dialogue/dialogue_pack.cpp
+	src/dialogue/dialogue_preview.cpp
 	src/systems/localization.cpp
 	src/systems/localization_font.cpp
 )
@@ -45,36 +45,78 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_library(bof3_slice STATIC
-	src/battle/battle_ai_director.cpp
-	src/battle/battle_ai_director_setup.cpp
 	src/field/triggers.cpp
 	src/field/chapter_triggers.cpp
-	src/sys/input.cpp
-	src/sys/fade.cpp
+	src/field/field_simulation.cpp
+	src/ui/fade.cpp
 	src/title/title_screen.cpp
+	src/title/opening_flow.cpp
+	src/dialogue/dialogue_box.cpp
 	src/menu/start_screen.cpp
 	src/menu/name_entry.cpp
 	src/menu/config_window.cpp
+	src/menu/window_chrome.cpp
+	src/menu/field_menu.cpp
+	src/shop/shop_screen.cpp
+	src/inn/inn_service.cpp
+	src/camp/camp_scene.cpp
+	src/world_map/world_map.cpp
+	src/save/save_system.cpp
 	src/camera/camera.cpp
-	src/area/area_renderer.cpp
-	src/area/area_model_renderer.cpp
-	src/runtime.cpp
-	src/runtime_routes.cpp
-	src/runtime_render.cpp
-	src/runtime_reload.cpp
-	src/area_transition.cpp
-	src/field_controller.cpp
-	src/field_party_chain.cpp
-	src/movie_controller.cpp
-	src/battle_controller.cpp
-	src/battle_controller_setup.cpp
-	src/battle_controller_render.cpp
+	src/camera/orbit_camera.cpp
+	src/party/party_field.cpp
+	src/area/area_presenter.cpp
+	src/story/scene_runner.cpp
+	src/story/act1_scenes.cpp
+	src/story/childhood/chapter_types.cpp
+	src/story/childhood/scena02_manor.cpp
+	src/story/childhood/scena03_wyndia.cpp
+	src/story/childhood/scena04_momo_tower.cpp
+	src/story/childhood/scena05_contest.cpp
+	src/story/childhood/scena06_rhapala.cpp
+	src/story/childhood/scena07_angel_tower.cpp
+	src/story/childhood/childhood_chapters.cpp
+	src/story/early_adult/scena08_adult_mine.cpp
+	src/story/early_adult/scena09_ogre_road.cpp
+	src/story/early_adult/scena10_thieves_tomb.cpp
+	src/story/early_adult/scena11_shisu.cpp
+	src/story/early_adult/scena12_sea_of_trees.cpp
+	src/story/early_adult/scena13_outer_sea.cpp
+	src/story/early_adult/early_adult_chapters.cpp
+	src/story/late_adult/late_adult_types.cpp
+	src/story/late_adult/scena14_factory.cpp
+	src/story/late_adult/scena15_dragnier.cpp
+	src/story/late_adult/scena16_desert.cpp
+	src/story/late_adult/scena17_caer_xhan.cpp
+	src/story/late_adult/scena18_myria_station.cpp
+	src/story/late_adult/scena19_finale.cpp
+	src/story/late_adult/late_adult_chapters.cpp
+	src/character/character_growth.cpp
+	src/character/masters.cpp
+	src/dragon/dragon_system.cpp
+	src/magic/spell_timeline.cpp
+	src/boss/boss_ai.cpp
+	src/battle/command_ring.cpp
+	src/battle/turn_scheduler.cpp
+	src/battle/combat_resolver.cpp
+	src/battle/battle_scene.cpp
+	src/fishing/fishing_game.cpp
+	src/fairy_village/fairy_village.cpp
+	src/audio/sound_engine.cpp
+	src/ui/hud_bridge.cpp
+	src/ui/enhanced_overlay.cpp
+	src/scripting/formula_bridge.cpp
+	src/scripting/luau_runtime.cpp
+	src/scripting/luau_events.cpp
+	src/scripting/luau_prototypes.cpp
+	src/scripting/luau_custom_areas.cpp
+	src/scripting/luau_game_api.cpp
+	src/world/area_cache.cpp
+	src/world/cooked_content.cpp
+	src/world/world_lifecycle.cpp
+	src/world/world_step.cpp
+	src/world/world_render.cpp
 	src/battle_damage_fx.cpp
-	src/dialogue_controller.cpp
-	src/ui_bridge_controller.cpp
-	src/menus_and_world.cpp
-	src/menus_and_world_save.cpp
-	src/menus_and_world_render.cpp
 	src/systems/stats.cpp
 	src/systems/party.cpp
 	src/systems/inventory.cpp
@@ -85,6 +127,8 @@ add_library(bof3_slice STATIC
 	src/systems/enemy_scaling_reactive.cpp
 	src/systems/ui_contracts.cpp
 	src/systems/area_registry.cpp
+	src/ui/texture_pack.cpp
+	src/ui/texture_pack_codec.cpp
 )
 add_library(bof3::slice ALIAS bof3_slice)
 target_compile_features(bof3_slice PUBLIC cxx_std_23)
@@ -94,9 +138,12 @@ target_sources(bof3_slice PUBLIC
 	BASE_DIRS include
 	FILES
 		include/bof3/audio_cues.hpp
-		include/bof3/battle_ai_director.hpp
 		include/bof3/battle_animation.hpp
+		include/bof3/battle/battle_contracts.hpp
+		include/bof3/components.hpp
 		include/bof3/content.hpp
+		include/bof3/cooked_content.hpp
+		include/bof3/events.hpp
 		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
 		include/bof3/woods_triggers.hpp
@@ -106,23 +153,14 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/domain/scene/cedar_types.hpp
 		include/bof3/map_geometry.hpp
 		include/bof3/rpg_formulas.hpp
-		include/bof3/combat_bindings.hpp
-		include/bof3/field_bindings.hpp
-		include/bof3/menu_bindings.hpp
-		include/bof3/repeat_binding.hpp
-		include/bof3/story_bindings.hpp
-		include/bof3/session_controls.hpp
-		include/bof3/session.hpp
-		include/bof3/session_media.hpp
 		include/bof3/mine_triggers.hpp
-		include/bof3/campaign_entry.hpp
-		include/bof3/chapter_flow.hpp
 		include/bof3/cage_escape.hpp
 		include/bof3/domain/scene/whelp_awakening.hpp
 		include/bof3/domain/scene/whelp_escape_train.hpp
 		include/bof3/domain/scene/whelp_scene.hpp
 		include/bof3/domain/scene/whelp_types.hpp
 		include/bof3/ui_art.hpp
+		include/bof3/world.hpp
 		include/bof3/world_map_content.hpp
 		include/bof3/systems/stats.hpp
 		include/bof3/systems/party.hpp
@@ -147,52 +185,16 @@ target_link_libraries(bof3_slice
 		engine::warnings
 )
 
-add_library(bof3_game SHARED src/native_game.cpp)
+add_library(bof3_game SHARED src/game_module.cpp)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
 target_include_directories(bof3_game PRIVATE include src)
 target_link_libraries(bof3_game PRIVATE bof3::slice openbof::sdk_api engine::platform engine::warnings)
-# The game can launch from any working directory. Embed the base dependency
-# manifest in the module so a mod resolves against the version being played.
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml")
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/pack.toml" campaign_manifest)
-configure_file(src/sys/campaign_pack.hpp.in campaign_pack.hpp @ONLY)
-if(BUILD_TESTING)
-	add_library(bof3_campaign_data STATIC
-		src/sys/campaign_catalog.cpp
-		src/sys/campaign_catalog_readers.cpp
-		src/sys/campaign_data.cpp
-		src/sys/campaign_mount.cpp
-		src/sys/campaign_control.cpp
-		src/sys/campaign_mods.cpp
-		src/sys/texture_pack.cpp
-		src/sys/texture_pack_codec.cpp
-	)
-	target_include_directories(bof3_campaign_data PUBLIC include PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}")
-	target_link_libraries(bof3_campaign_data
-		PUBLIC
-			openbof::sdk_modding
-			bof3::story
-		PRIVATE
-			engine::warnings
-			tomlplusplus::tomlplusplus
-	)
-	if(UNIX AND NOT APPLE)
-		target_compile_options(bof3_campaign_data PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-	endif()
-endif()
-
-set(bof3_game_entry_sources
-	src/game.cpp
-	src/campaign_display.cpp
-	src/campaign_packs.cpp
-)
 
 add_subdirectory(content/retail)
 add_subdirectory(importer)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_slice PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-	# Existing isolation checks and local scripts still use the original module filename.
 	add_custom_command(TARGET bof3_game POST_BUILD
 		COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE_NAME:bof3_game>"
 			"$<TARGET_FILE_DIR:bof3_game>/libbof3_game.so" VERBATIM)
@@ -203,12 +205,14 @@ if(BUILD_TESTING)
 	add_test(NAME bof3_studio_pack COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_studio_pack.py")
 	add_test(NAME bof3_edition COMMAND ${Python3_EXECUTABLE} -B "${CMAKE_CURRENT_SOURCE_DIR}/tools/tests/test_edition.py")
 	add_test(NAME bof3_replay COMMAND ${Python3_EXECUTABLE} -B "${PROJECT_SOURCE_DIR}/tools/tests/test_verify_parity.py")
+
 	add_executable(bof3_runtime_tests)
 	target_include_directories(bof3_runtime_tests PRIVATE "${PROJECT_SOURCE_DIR}/sdk/tests/include")
 	target_include_directories(bof3_runtime_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(bof3_runtime_tests
 		PRIVATE
 			bof3::slice
+			bof3::story
 			openbof::sdk_client
 			engine::platform
 			engine::test_main
@@ -219,32 +223,12 @@ if(BUILD_TESTING)
 		PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs"
 		TESTS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests"
 	)
-	# Exercise the campaign entry under sanitizers with an in-process session fixture.
-	target_sources(bof3_runtime_tests PRIVATE ${bof3_game_entry_sources})
 	add_dependencies(bof3_runtime_tests bof3_game)
-	target_link_libraries(bof3_runtime_tests PRIVATE bof3_campaign_data)
-	add_executable(bof3_mod_tests "${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp")
-	target_include_directories(bof3_mod_tests PRIVATE src)
-	target_link_libraries(bof3_mod_tests PRIVATE bof3_campaign_data engine::test_main engine::warnings)
-	target_compile_definitions(bof3_mod_tests PRIVATE PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
-	target_sources(bof3_mod_tests PRIVATE
-		tests/campaign_catalog_test.cpp
-		tests/campaign_mods_test.cpp
-		tests/campaign_control_test.cpp
-		tests/campaign_data_test.cpp
-	)
-	add_test(NAME bof3_mod_tests COMMAND bof3_mod_tests)
-	set_tests_properties(bof3_mod_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
 	target_sources(bof3_runtime_tests PRIVATE
 		tests/texture_pack_test.cpp
-		tests/runtime_test.cpp
-		tests/runtime_full_loop_test.cpp
-		tests/battle_runtime_wiring_test.cpp
-		tests/field_movie_wiring_test.cpp
-		tests/ui_dialogue_audio_wiring_test.cpp
 		tests/area_collision_test.cpp
-		tests/area_clipping_test.cpp
+		tests/camera_parity_test.cpp
 		tests/enemy_scaling_test.cpp
 		tests/localization_test.cpp
 		tests/bmagic_rules_test.cpp
@@ -262,9 +246,18 @@ if(BUILD_TESTING)
 		tests/dialogue_session_test.cpp
 		tests/dialogue_preview_test.cpp
 		tests/systems_domain_test.cpp
+		tests/field_and_act1_test.cpp
+		tests/battle_and_dragon_test.cpp
+		tests/menus_world_save_test.cpp
+		tests/minigames_audio_ui_test.cpp
+		tests/story_childhood_test.cpp
+		tests/story_early_adult_test.cpp
+		tests/story_late_adult_test.cpp
+		tests/scripting_extensibility_test.cpp
+		tests/cooked_content_test.cpp
 	)
 	foreach(rule IN ITEMS
-		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
+		field_requests placement play_clock scenario_conditions scenario_variables scenario_primitives
 		frame_dispatch
 		rpg_formulas
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
@@ -278,7 +271,7 @@ if(BUILD_TESTING)
 	add_test(NAME bof3_runtime_tests COMMAND bof3_runtime_tests)
 	set_tests_properties(bof3_runtime_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
-	add_executable(bof3_scenario_tests tests/battle_ai_director_test.cpp)
+	add_executable(bof3_scenario_tests)
 	target_include_directories(bof3_scenario_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(bof3_scenario_tests
 		PRIVATE
@@ -294,22 +287,18 @@ if(BUILD_TESTING)
 	foreach(suite IN ITEMS
 		world_locations
 		multi_region_battles
-		boss_affix_roguelike
 		live_swap_and_save_v2
-		cleanroom_wiring
-		ship_of_theseus)
+		cleanroom_wiring)
 		target_sources(bof3_scenario_tests PRIVATE tests/scenarios/${suite}_test.cpp)
 	endforeach()
 	add_test(NAME bof3_scenario_tests COMMAND bof3_scenario_tests)
 	set_tests_properties(bof3_scenario_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()
 
-# RmlUi component library and 1:1 legacy/modern UI screen validation targets.
-# Kept strictly under a _test target so bof3_game and bof3_slice remain free of engine::client.
 if(BUILD_TESTING AND TARGET openbof::sdk_client)
 	add_library(bof3_ui_screens_test STATIC
-		src/ui/bof3_ui_viewmodel.cpp
-		src/ui/bof3_ui_system.cpp
+		src/ui/ui_view_model.cpp
+		src/ui/ui_system.cpp
 		src/ui/ui_screen_validator.cpp
 	)
 	target_compile_features(bof3_ui_screens_test PUBLIC cxx_std_23)
@@ -318,8 +307,8 @@ if(BUILD_TESTING AND TARGET openbof::sdk_client)
 		BASE_DIRS include
 		FILES
 			include/bof3/dialogue_facial_bridge.hpp
-			include/bof3/ui/bof3_ui_viewmodel.hpp
-			include/bof3/ui/bof3_ui_system.hpp
+			include/bof3/ui/ui_view_model.hpp
+			include/bof3/ui/ui_system.hpp
 			include/bof3/ui/ui_screen_validator.hpp
 	)
 	target_link_libraries(bof3_ui_screens_test

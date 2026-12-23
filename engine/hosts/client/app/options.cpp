@@ -82,6 +82,9 @@ bool TryParseToggleFlag(StrView arg, Options& opts) {
         opts.log_level_explicit = true;
     } else if (arg == "--dev-mode") {
         opts.dev_mode = true;
+    } else if (arg == "--editor") {
+        opts.editor = true;
+        opts.dev_mode = true;
     } else {
         return TryParseModeFlag(arg, opts);
     }
@@ -160,6 +163,16 @@ void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool
 bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
     if (arg == "--profile") {
         opts.profile = value;
+    } else if (arg == "--pack") {
+        opts.packs.push_back(RequireNonEmpty(value, arg));
+    } else if (arg == "--cook-pack") {
+        opts.cook_pack = RequireNonEmpty(value, arg);
+    } else if (arg == "--ui-backend") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "overlay" && val != "rml") {
+            throw std::invalid_argument("expected --ui-backend overlay or rml");
+        }
+        opts.ui_backend = val;
     } else if (arg == "--mod") {
         opts.mods.push_back(RequireNonEmpty(value, arg));
     } else if (arg == "--shader-dir") {
@@ -189,8 +202,6 @@ void ApplyPathOption(StrView arg, const char* value, Options& opts) {
     } else if (arg == "--game") {
         opts.game = RequireNonEmpty(value, arg);
         opts.game_explicit = true;
-    } else if (arg == "--core") {
-        opts.core = value;
     } else if (arg == "--adapter") {
         opts.adapter = RequireNonEmpty(value, arg);
         opts.adapter_explicit = true;
@@ -205,14 +216,12 @@ void ValidateStandaloneOptions(const Options& opts) {
         throw std::invalid_argument("--standalone is incompatible with a disc, --disc, or --source");
     if (opts.adapter_explicit) throw std::invalid_argument("--standalone is incompatible with --adapter");
     if (!opts.movie.empty()) throw std::invalid_argument("--standalone is incompatible with --movie");
-    if (!opts.core.empty()) throw std::invalid_argument("--standalone is incompatible with --core");
 }
 
 void ValidateDiscOptions(const Options& opts) {
     if (opts.disc.empty())
         throw std::invalid_argument(
             "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
-    if (!opts.core.empty()) return;
     if (opts.game.empty())
         throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
     if (opts.adapter.empty())
@@ -249,13 +258,30 @@ bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opt
     return false;
 }
 
+void ValidatePackOptions(const Options& opts) {
+    if (opts.game.empty()) {
+        throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
+    }
+    if (!opts.movie.empty() && opts.movie == "disc") {
+        throw std::invalid_argument("--pack without --disc cannot use --movie disc");
+    }
+}
+
 void FinalizeOptions(Options& opts, StrView argv0) {
     if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
     if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
-    if (opts.standalone) {
+    if (!opts.cook_pack.empty()) {
+        if (opts.disc.empty()) throw std::invalid_argument("--cook-pack requires --disc PATH");
+        if (opts.adapter.empty()) throw std::invalid_argument("--cook-pack requires --adapter FILE");
+    } else if (opts.standalone) {
         ValidateStandaloneOptions(opts);
+    } else if (!opts.packs.empty() && opts.disc.empty()) {
+        ValidatePackOptions(opts);
     } else {
         ValidateDiscOptions(opts);
+    }
+    if (opts.editor && opts.vanilla) {
+        throw std::invalid_argument("--editor is incompatible with --vanilla");
     }
     if (opts.dev_mode && opts.vanilla) {
         throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
@@ -263,8 +289,6 @@ void FinalizeOptions(Options& opts, StrView argv0) {
     if (opts.dev_mode && !opts.log_level_explicit) {
         opts.log_level = "debug";
     }
-    if (!opts.core.empty() && (!opts.movie.empty() || !opts.mods.empty()))
-        throw std::invalid_argument("--core is incompatible with --movie and --mod");
     ResolveDefaultProfile(opts);
 }
 

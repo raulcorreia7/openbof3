@@ -6,7 +6,7 @@ namespace bof3 {
 
 using namespace core;
 
-// Ordering of decoded retail UI artwork shared between the legacy adapter and the game module.
+// Ordering of decoded retail UI artwork shared between the retail importer and the game module.
 enum class UIArt : u16 {
     Mural = 0,
     Numeral = 1,

@@ -11,6 +11,8 @@
 #include <ankerl/unordered_dense.h>
 #include <functional>
 #include <memory>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace io {
@@ -89,6 +91,10 @@ struct LuauNamedEvent {
     f64 payload = 0.0;
 };
 
+using LuauScalar = std::variant<std::monostate, bool, f64, Str>;
+using LuauHostFn = std::function<Expected<std::vector<LuauScalar>, Str>(StrView mod_id, Span<const LuauScalar> args)>;
+using ScriptEventHook = std::function<void(StrID name, Span<const std::pair<Str, LuauScalar>> fields, bool immediate)>;
+
 class LuauHost;
 
 struct ControlActivation {
@@ -108,6 +114,15 @@ public:
 
     // Discard script environments and their registrations, keeping the world and quotas.
     void Reset();
+
+    // Exposes a sandboxed host function inside every mod environment under table_name.fn_name.
+    void RegisterHostFunction(StrView table_name, StrView fn_name, LuauHostFn fn);
+
+    // Observes events emitted or triggered by scripts via events.emit / events.trigger.
+    void SetScriptEventHook(ScriptEventHook hook);
+
+    // Dispatches a structured event immediately to all Luau subscribers without invoking ScriptEventHook.
+    void DispatchEvent(StrID name, Span<const std::pair<StrView, LuauScalar>> fields);
 
     // Evaluates a sandboxed Luau chunk inside a mod's isolated environment.
     [[nodiscard]] Expected<void, LuauError> EvalModChunk(StrView mod_id, StrView chunk_name, StrView source);

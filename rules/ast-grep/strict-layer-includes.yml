@@ -1,0 +1,42 @@
+id: strict-layer-includes-abi
+language: Cpp
+severity: error
+message: "sdk/abi/include/** must remain zero-dependency (no engine_base, engine_sim headers other than game_api_abi.h, entt, modding, or STL containers)."
+files:
+  - "sdk/abi/include/**/*.{h,hpp}"
+rule:
+  all:
+    - kind: preproc_include
+    - regex: '#\s*include\s*[<"](engine/base/|engine/sim/|entt/|openbof/modding/|vector>|string>|map>|unordered_map>|memory>)'
+    - not:
+        regex: 'engine/sim/game_api_abi\.h'
+---
+id: strict-layer-includes-games
+language: Cpp
+severity: error
+message: "games/*/{include,src}/** must not include engine/{client,rhi,slang,hosts} or raw engine/sim/game_api_abi.h (use <openbof/contract.hpp> or <contract/game_module.hpp>)."
+files:
+  - "games/*/{include,src}/**/*.{h,hpp,cpp,cc,inl}"
+rule:
+  kind: preproc_include
+  regex: '#\s*include\s*[<"](engine/(client|rhi|slang|hosts)/|engine/sim/game_api_abi\.h)'
+---
+id: strict-layer-includes-base
+language: Cpp
+severity: error
+message: "engine/base/** must not include higher layers (sim, client, rhi, slang, hosts, openbof, bof3, or abi)."
+files:
+  - "engine/base/{include,src}/**/*.{h,hpp,cpp,cc,inl}"
+rule:
+  kind: preproc_include
+  regex: '#\s*include\s*[<"](engine/(sim|client|rhi|slang|hosts)/|(openbof|bof3|contract)/)'
+---
+id: strict-layer-includes-sim
+language: Cpp
+severity: error
+message: "engine/sim/** must not include presentation or game layers (client, rhi, slang, hosts, openbof, or bof3)."
+files:
+  - "engine/sim/{include,src}/**/*.{h,hpp,cpp,cc,inl}"
+rule:
+  kind: preproc_include
+  regex: '#\s*include\s*[<"](engine/(client|rhi|slang|hosts)/|(openbof|bof3)/)'

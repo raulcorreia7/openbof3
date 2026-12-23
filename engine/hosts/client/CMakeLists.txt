@@ -15,11 +15,10 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	renderer/shaders.cpp
 	renderer/shader_sources.cpp
 	renderer/texture.cpp
+	renderer/world_scene.cpp
 	media.cpp
 	media/movie.cpp
 	media/playlist.cpp
-	retro.cpp
-	retro_callbacks.cpp
 	mod_overlay.cpp
 	dev_overlay.cpp
 	dev_overlay_commands.cpp
@@ -42,6 +41,7 @@ if(BUILD_TESTING)
 		renderer/shaders.cpp
 		renderer/shader_sources.cpp
 		renderer/texture.cpp
+		renderer/world_scene.cpp
 	)
 	target_compile_definitions(engine_hosts_client_tests PRIVATE
 		DEFAULT_GAME_PATH=""

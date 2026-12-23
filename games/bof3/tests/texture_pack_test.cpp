@@ -2,7 +2,7 @@
 #include <engine/base/hash.hpp>
 #include <engine/base/io/vfs.hpp>
 
-#include "sys/texture_pack.hpp"
+#include "ui/texture_pack.hpp"
 
 #include <array>
 #include <cstddef>

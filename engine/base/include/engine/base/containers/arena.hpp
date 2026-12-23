@@ -69,9 +69,9 @@ private:
     u64 m_frame_index = 0;
 };
 
-// Tier-5: Engine-owned aligned heap boundary (backed by system | mimalloc | rpmalloc).
-[[nodiscard]] void* EngineAlloc(usize size, usize align = kDefaultAlign) noexcept;
-void EngineFree(void* ptr) noexcept;
-void EnginePurgeMemory() noexcept;
+// Tier-5: Aligned heap boundary (backed by system | mimalloc | rpmalloc).
+[[nodiscard]] void* HeapAlloc(usize size, usize align = kDefaultAlign) noexcept;
+void HeapFree(void* ptr) noexcept;
+void PurgeHeapMemory() noexcept;
 
 } // namespace core
