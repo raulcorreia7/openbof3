@@ -68,11 +68,30 @@ struct WidescreenLayout {
     // Density-independent safe-area insets ordered [top, right, bottom, left].
     std::array<f32, kSafeInsetCount> safe_insets_dp{};
     AspectClass aspect_class = AspectClass::Wide16x9;
-    bool is_widescreen = true;
-    bool is_ultrawide = false;
-    bool is_super_ultrawide = false;
-    bool is_portrait = false;
     ViewportProjection projection{};
+
+    [[nodiscard]] constexpr bool IsPortrait() const noexcept { return aspect_class == AspectClass::Portrait; }
+    [[nodiscard]] constexpr bool IsWidescreen() const noexcept {
+        switch (aspect_class) {
+        case AspectClass::Wide16x10:
+        case AspectClass::Wide16x9:
+        case AspectClass::MobileWide:
+        case AspectClass::Ultrawide21x9:
+        case AspectClass::SuperUltrawide32x9:
+            return true;
+        case AspectClass::Portrait:
+        case AspectClass::Square:
+        case AspectClass::Standard4x3:
+            return false;
+        }
+        return false;
+    }
+    [[nodiscard]] constexpr bool IsUltrawide() const noexcept {
+        return aspect_class == AspectClass::Ultrawide21x9 || aspect_class == AspectClass::SuperUltrawide32x9;
+    }
+    [[nodiscard]] constexpr bool IsSuperUltrawide() const noexcept {
+        return aspect_class == AspectClass::SuperUltrawide32x9;
+    }
 };
 
 [[nodiscard]] WidescreenLayout DetectWidescreenLayout(const DisplayInput& input) noexcept;

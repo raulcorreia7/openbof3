@@ -66,10 +66,10 @@ TEST_CASE("display_layout: multi-device aspect matrix and deadzone") {
         CAPTURE(dc.name);
         const WidescreenLayout layout = DetectWidescreenLayout(MakeInput(dc));
         CHECK(layout.aspect_class == dc.expected_class);
-        CHECK(layout.is_widescreen == dc.expected_wide);
-        CHECK(layout.is_ultrawide == dc.expected_ultra);
-        CHECK(layout.is_super_ultrawide == dc.expected_super);
-        CHECK(layout.is_portrait == dc.expected_portrait);
+        CHECK(layout.IsWidescreen() == dc.expected_wide);
+        CHECK(layout.IsUltrawide() == dc.expected_ultra);
+        CHECK(layout.IsSuperUltrawide() == dc.expected_super);
+        CHECK(layout.IsPortrait() == dc.expected_portrait);
         CHECK(layout.drawable_rect == DisplayRectPx{0, 0, dc.draw_w, dc.draw_h});
         CHECK(layout.safe_drawable_rect == layout.drawable_rect);
         CHECK(layout.ui_scale == doctest::Approx(dc.scale));
@@ -85,8 +85,8 @@ TEST_CASE("display_layout: multi-device aspect matrix and deadzone") {
     sq.logical_height = 1080;
     const auto sq_layout = DetectWidescreenLayout(sq);
     CHECK(sq_layout.aspect_class == AspectClass::Square);
-    CHECK_FALSE(sq_layout.is_widescreen);
-    CHECK_FALSE(sq_layout.is_portrait);
+    CHECK_FALSE(sq_layout.IsWidescreen());
+    CHECK_FALSE(sq_layout.IsPortrait());
 
     // Deadzone boundary: 4:3 * 1.025 stays non-widescreen, just above switches to widescreen.
     DisplayInput at_dz{};
@@ -94,10 +94,10 @@ TEST_CASE("display_layout: multi-device aspect matrix and deadzone") {
     at_dz.drawable_height = 3000;
     at_dz.logical_width = 4100;
     at_dz.logical_height = 3000;
-    CHECK_FALSE(DetectWidescreenLayout(at_dz).is_widescreen);
+    CHECK_FALSE(DetectWidescreenLayout(at_dz).IsWidescreen());
 
     at_dz.drawable_width = 4101;
-    CHECK(DetectWidescreenLayout(at_dz).is_widescreen);
+    CHECK(DetectWidescreenLayout(at_dz).IsWidescreen());
 }
 
 TEST_CASE("display_layout: odyssey g9 32:9 centers 21:9 hud safe rect") {
@@ -109,10 +109,10 @@ TEST_CASE("display_layout: odyssey g9 32:9 centers 21:9 hud safe rect") {
     const WidescreenLayout layout = DetectWidescreenLayout(in);
 
     CHECK(layout.aspect_class == AspectClass::SuperUltrawide32x9);
-    CHECK(layout.is_widescreen);
-    CHECK(layout.is_ultrawide);
-    CHECK(layout.is_super_ultrawide);
-    CHECK_FALSE(layout.is_portrait);
+    CHECK(layout.IsWidescreen());
+    CHECK(layout.IsUltrawide());
+    CHECK(layout.IsSuperUltrawide());
+    CHECK_FALSE(layout.IsPortrait());
     CHECK(layout.drawable_rect == DisplayRectPx{0, 0, 5120, 1440});
     CHECK(layout.safe_drawable_rect == DisplayRectPx{0, 0, 5120, 1440});
     CHECK(layout.hud_safe_rect == DisplayRectPx{880, 0, 3360, 1440});
@@ -131,7 +131,7 @@ TEST_CASE("display_layout: mobile cutouts, dynamic island, and gesture bars") {
     android.display_scale = 2.75f;
     const WidescreenLayout a_layout = DetectWidescreenLayout(android);
     CHECK(a_layout.aspect_class == AspectClass::MobileWide);
-    CHECK(a_layout.is_widescreen);
+    CHECK(a_layout.IsWidescreen());
     CHECK(a_layout.safe_insets_dp == std::array<f32, 4>{0.0f, 0.0f, 16.0f, 36.0f});
     CHECK(a_layout.safe_drawable_rect.x == 99);
     CHECK(a_layout.safe_drawable_rect.y == 0);
@@ -180,8 +180,8 @@ TEST_CASE("display_layout: portrait phones and hybrid vert-plus fov protection")
         in.logical_height = h;
         const auto layout = DetectWidescreenLayout(in);
         CHECK(layout.aspect_class == AspectClass::Portrait);
-        CHECK(layout.is_portrait);
-        CHECK_FALSE(layout.is_widescreen);
+        CHECK(layout.IsPortrait());
+        CHECK_FALSE(layout.IsWidescreen());
         CHECK(layout.projection.vertical_fov_rad > base_vfov);
         CHECK(layout.projection.vertical_fov_rad <= kMaxVertPlusVfovRad + 1e-5f);
         const f32 naive_hfov = 2.0f * std::atan(std::tan(0.5f * base_vfov) * layout.usable_aspect);
@@ -210,7 +210,7 @@ TEST_CASE("display_layout: non-square pixel aspect ratio and degenerate inputs")
     const auto ana_layout = DetectWidescreenLayout(anamorphic);
     CHECK(ana_layout.physical_aspect == doctest::Approx(16.0f / 9.0f));
     CHECK(ana_layout.aspect_class == AspectClass::Wide16x9);
-    CHECK(ana_layout.is_widescreen);
+    CHECK(ana_layout.IsWidescreen());
 
     // Zero, negative, and NaN inputs degrade safely without UB or non-finite values.
     const f32 nan = std::numeric_limits<f32>::quiet_NaN();
@@ -260,9 +260,25 @@ TEST_CASE("display_layout: non-square pixel aspect ratio and degenerate inputs")
     REQUIRE(SDL_PushEvent(&resize));
     sdl.PollEvents();
     CHECK(sdl.CurrentDisplayLayout().aspect_class == AspectClass::Ultrawide21x9);
-    CHECK(sdl.CurrentDisplayLayout().is_ultrawide);
+    CHECK(sdl.CurrentDisplayLayout().IsUltrawide());
     sdl.Shutdown();
 #endif
 }
+
+constexpr bool CheckAspectClassQueries(AspectClass cls, bool portrait, bool wide, bool ultra, bool super) noexcept {
+    WidescreenLayout layout{};
+    layout.aspect_class = cls;
+    return layout.IsPortrait() == portrait && layout.IsWidescreen() == wide && layout.IsUltrawide() == ultra &&
+           layout.IsSuperUltrawide() == super;
+}
+
+static_assert(CheckAspectClassQueries(AspectClass::Portrait, true, false, false, false));
+static_assert(CheckAspectClassQueries(AspectClass::Square, false, false, false, false));
+static_assert(CheckAspectClassQueries(AspectClass::Standard4x3, false, false, false, false));
+static_assert(CheckAspectClassQueries(AspectClass::Wide16x10, false, true, false, false));
+static_assert(CheckAspectClassQueries(AspectClass::Wide16x9, false, true, false, false));
+static_assert(CheckAspectClassQueries(AspectClass::MobileWide, false, true, false, false));
+static_assert(CheckAspectClassQueries(AspectClass::Ultrawide21x9, false, true, true, false));
+static_assert(CheckAspectClassQueries(AspectClass::SuperUltrawide32x9, false, true, true, true));
 
 } // namespace
