@@ -61,7 +61,6 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/field_forage.hpp
 		include/bof3/field_actor.hpp
 		include/bof3/field_controls.hpp
-		include/bof3/field_motion.hpp
 		include/bof3/roster.hpp
 		include/bof3/walk_step.hpp
 		include/bof3/walk_steering.hpp
@@ -82,17 +81,9 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/vitals.hpp
 		include/bof3/inventory_rules.hpp
 		include/bof3/shop_prices.hpp
-		include/bof3/scripted_battle.hpp
-		include/bof3/title_sequence.hpp
 		include/bof3/title_choice.hpp
 		include/bof3/continue_menu.hpp
 		include/bof3/save_record.hpp
-		include/bof3/diary_menu.hpp
-		include/bof3/menu_exit.hpp
-		include/bof3/menu_labels.hpp
-		include/bof3/camera_orbit.hpp
-		include/bof3/config_menu.hpp
-		include/bof3/name_editor.hpp
 		include/bof3/world_map_controls.hpp
 		include/bof3/frame_dispatch.hpp
 		include/bof3/domain/battle/damage_number_motion.hpp

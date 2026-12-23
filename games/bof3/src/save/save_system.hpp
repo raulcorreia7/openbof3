@@ -50,8 +50,6 @@ struct SavedGearRecord {
     core::StrID prototype_id{};
     Str display_name{};
     i64 item_level = 1;
-    std::vector<core::StrID> affixes{};
-    std::vector<systems::StatModifier> modifiers{};
 };
 
 struct SavedMemberRecord {
@@ -95,8 +93,6 @@ struct SavedUniqueItemRecord {
     core::StrID prototype_id{};
     Str display_name{};
     i64 item_level = 1;
-    std::vector<core::StrID> affixes{};
-    std::vector<systems::StatModifier> modifiers{};
 };
 
 struct SaveSnapshot {

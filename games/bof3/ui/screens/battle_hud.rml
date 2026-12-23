@@ -26,9 +26,6 @@
                 <div class="ui-stat-bar-fill-hp" data-style-width="enemy.hp_percent + '%'"></div>
             </div>
             <span class="ui-muted">{{enemy.hp}} / {{enemy.max_hp}}</span>
-            <div class="ui-roster-grid">
-                <span data-for="affix : enemy.affixes" class="ui-badge ui-affix-badge">{{affix}}</span>
-            </div>
         </button>
     </div>
 

@@ -73,9 +73,9 @@ void SceneRunner::Stop() noexcept {
     m_active = false;
     m_finished = false;
     m_active_message_index = 0u;
-    m_active_speaker_id = core::StrID{};
+    m_active_speaker_id = {};
     m_resolved_text = {};
-    m_active_label = core::StrID{};
+    m_active_label = {};
 }
 
 void SceneRunner::SetStoryFlag(GameContext& ctx, u32 bank, u32 bit) const {
@@ -298,7 +298,7 @@ SceneStepReport SceneRunner::Tick(f64 dt, sim::SimWorld& world, GameContext& ctx
 void SceneRunner::AdvanceDialogue() noexcept {
     if (m_wait_kind == SceneWaitKind::Dialogue) {
         m_wait_kind = SceneWaitKind::None;
-        m_active_speaker_id = core::StrID{};
+        m_active_speaker_id = {};
         m_resolved_text = {};
     }
 }

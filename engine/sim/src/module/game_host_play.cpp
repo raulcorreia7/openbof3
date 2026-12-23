@@ -186,7 +186,7 @@ bool GameHost::CbSubmitHud(void* host, const EngineFrameHud* hud) noexcept {
     if (!host || !hud || !ValidHudHeader(*hud)) return false;
 
     auto& self = *static_cast<GameHost*>(host);
-    if (!self.m_module_active) return false;
+    if (!self.m_module_active && self.m_game_module_api == nullptr) return false;
     auto* bridge = self.m_world.Registry().ctx().find<HostBridge>();
     if (!bridge || !bridge->width || !bridge->height) return false;
 

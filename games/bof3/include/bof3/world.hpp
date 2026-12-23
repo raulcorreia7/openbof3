@@ -112,6 +112,8 @@ struct GameContext {
 
 class Game {
 public:
+    struct ScreenState;
+
     Game();
     ~Game();
     Game(const Game&) = delete;
@@ -142,7 +144,6 @@ private:
     void EmitHud(const EngineServices* services);
 
     sim::SimWorld m_world;
-    struct ScreenState;
     std::unique_ptr<ScreenState> m_screens;
     u32 m_repeat_held_mask = 0u;
     u32 m_repeat_timer = 0u;

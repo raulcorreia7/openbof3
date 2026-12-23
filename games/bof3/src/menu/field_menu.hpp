@@ -58,7 +58,7 @@ struct FormationSpec {
 };
 
 inline constexpr usize kFormationCount = 6u;
-inline constexpr core::StrID kSkillInkItemId = []() constexpr noexcept {
+inline constexpr core::StrID kSkillInkItemKey = []() constexpr noexcept {
     using namespace core::literals;
     return "item.skill_ink"_id;
 }();

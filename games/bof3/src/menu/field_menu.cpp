@@ -186,17 +186,14 @@ EquipStatDelta FieldMenu::PreviewEquipDelta(const entt::registry& reg, entt::ent
     i64 old_agl = 0;
     i64 old_int = 0;
     const core::StrID slot_id = SlotIdFromCategory(equip_slot != 0u ? equip_slot : candidate.slot);
-    if (const auto* gear = reg.try_get<systems::EquippedGear>(member)) {
-        const entt::entity old_ent = gear->find(slot_id);
-        if (old_ent != entt::null && reg.valid(old_ent)) {
-            if (const auto* uniq = reg.try_get<systems::UniqueItem>(old_ent)) {
-                for (const auto& mod : uniq->rolled_modifiers) {
-                    if (mod.stat == systems::StatKind::Power) old_pwr += static_cast<i64>(mod.value);
-                    if (mod.stat == systems::StatKind::Defense) old_def += static_cast<i64>(mod.value);
-                    if (mod.stat == systems::StatKind::Agility) old_agl += static_cast<i64>(mod.value);
-                    if (mod.stat == systems::StatKind::Intelligence) old_int += static_cast<i64>(mod.value);
-                }
-            }
+    if (const auto* mod_view = reg.storage<systems::StatModifier>(); mod_view != nullptr) {
+        for (const auto [mod_ent, mod] : reg.view<const systems::StatModifier>().each()) {
+            (void)mod_ent;
+            if (mod.owner != member || mod.source_id != slot_id) continue;
+            if (mod.stat == systems::StatKind::Power) old_pwr += static_cast<i64>(mod.value);
+            if (mod.stat == systems::StatKind::Defense) old_def += static_cast<i64>(mod.value);
+            if (mod.stat == systems::StatKind::Agility) old_agl += static_cast<i64>(mod.value);
+            if (mod.stat == systems::StatKind::Intelligence) old_int += static_cast<i64>(mod.value);
         }
     }
     (void)content;
@@ -215,22 +212,27 @@ bool FieldMenu::EquipCatalogItem(entt::registry& reg, entt::entity member, syste
     systems::UniqueItem spec{};
     spec.prototype_id = stack_id;
     spec.display_name = item.name;
-    spec.rolled_modifiers.push_back({slot_id, member, systems::StatKind::Power, systems::ModifierOp::Flat,
-                                     static_cast<f64>(item.pwr), 0, systems::kPermanentTurns});
-    spec.rolled_modifiers.push_back({slot_id, member, systems::StatKind::Defense, systems::ModifierOp::Flat,
-                                     static_cast<f64>(item.def), 0, systems::kPermanentTurns});
-    spec.rolled_modifiers.push_back({slot_id, member, systems::StatKind::Agility, systems::ModifierOp::Flat,
-                                     static_cast<f64>(item.agl), 0, systems::kPermanentTurns});
-    spec.rolled_modifiers.push_back({slot_id, member, systems::StatKind::Intelligence, systems::ModifierOp::Flat,
-                                     static_cast<f64>(item.intl), 0, systems::kPermanentTurns});
     const entt::entity gear_ent = systems::CreateUniqueItem(reg, inventory, spec);
     const bool equipped = systems::EquipUniqueItem(reg, member, inventory, slot_id, gear_ent);
+    if (equipped) {
+        systems::DetachModifiersBySource(reg, member, slot_id);
+        const auto attach_stat = [&](systems::StatKind kind, i32 value) {
+            if (value == 0) return;
+            (void)systems::AttachModifier(
+                reg, member,
+                {slot_id, member, kind, systems::ModifierOp::Flat, static_cast<f64>(value), 0, systems::kPermanentTurns});
+        };
+        attach_stat(systems::StatKind::Power, item.pwr);
+        attach_stat(systems::StatKind::Defense, item.def);
+        attach_stat(systems::StatKind::Agility, item.agl);
+        attach_stat(systems::StatKind::Intelligence, item.intl);
+    }
     (void)systems::ResolveDirtyStats(reg);
     return equipped;
 }
 
 i64 FieldMenu::SkillInkCount(const systems::Inventory& inventory, const GameContent* content) noexcept {
-    i64 total = systems::StackCount(inventory, kSkillInkItemId);
+    i64 total = systems::StackCount(inventory, kSkillInkItemKey);
     if (content != nullptr) {
         const core::StrID numeric_id{std::format("item.{}", kSkillInkItemIndex)};
         total += systems::StackCount(inventory, numeric_id);
@@ -247,7 +249,7 @@ bool FieldMenu::TransferSkillNote(entt::registry& reg, systems::Inventory& inven
     auto& recip_prog = reg.get_or_emplace<MemberProgression>(recipient);
     if (std::ranges::contains(recip_prog.learned_enemy_skills, skill_id)) return false;
     if (!free_skill_notes) {
-        if (!systems::RemoveStack(inventory, kSkillInkItemId, 1)) {
+        if (!systems::RemoveStack(inventory, kSkillInkItemKey, 1)) {
             const core::StrID num_id{std::format("item.{}", kSkillInkItemIndex)};
             if (!systems::RemoveStack(inventory, num_id, 1)) return false;
         }

@@ -119,7 +119,10 @@ public:
     [[nodiscard]] bool Finished() const noexcept { return m_finished; }
     [[nodiscard]] u32 CurrentNodeId() const noexcept { return m_current_id; }
     [[nodiscard]] SceneWaitKind WaitingFor() const noexcept { return m_wait_kind; }
-    [[nodiscard]] core::StrID ActiveSceneId() const noexcept { return m_graph != nullptr ? m_graph->id : core::StrID{}; }
+    [[nodiscard]] core::StrID ActiveSceneId() const noexcept {
+        if (m_graph != nullptr) return m_graph->id;
+        return {};
+    }
     [[nodiscard]] const std::vector<u32>& VisitedNodes() const noexcept { return m_visited; }
     [[nodiscard]] CageEscape& CageState() noexcept { return m_cage; }
 

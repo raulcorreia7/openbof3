@@ -202,7 +202,7 @@ void ClearExistingParty(entt::registry& reg, systems::PartyRoster& roster) {
     case CharacterForm::None:
         break;
     }
-    return core::StrID{};
+    return {};
 }
 
 void ApplyFormActionEffects(PersonalActionOutcome& out, const entt::registry& reg, u32 front_cell_code,

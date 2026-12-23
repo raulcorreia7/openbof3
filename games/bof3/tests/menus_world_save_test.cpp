@@ -263,7 +263,7 @@ version = 1
     CHECK(log.dialogue_started == 1u);
     CHECK(box.PageCount() == 2u);
     CHECK(box.PortraitSlot() == 1);
-    CHECK(box.CurrentMood() == client::FacialMood::Happy);
+    CHECK(box.CurrentMood() == PortraitMood::Happy);
 
     // Slow reveals fewer characters than Fast over same dt.
     DialogueBox slow_box;
@@ -376,9 +376,9 @@ TEST_CASE("WindowChrome emits all 8 skins and FieldMenu covers Auto-Sort, Equip 
     // SkillNotes transfer using Skill Ink
     reg.get<MemberProgression>(ryu).learned_enemy_skills.push_back(77u);
     CHECK(!FieldMenu::TransferSkillNote(reg, inv, ryu, nina, 77u, false)); // No ink yet
-    (void)systems::AddStack(inv, kSkillInkItemId, 1);
+    (void)systems::AddStack(inv, kSkillInkItemKey, 1);
     CHECK(FieldMenu::TransferSkillNote(reg, inv, ryu, nina, 77u, false));
-    CHECK(systems::StackCount(inv, kSkillInkItemId) == 0);
+    CHECK(systems::StackCount(inv, kSkillInkItemKey) == 0);
     CHECK(std::ranges::contains(reg.get<MemberProgression>(nina).learned_enemy_skills, 77u));
 
     chrome.Clear();

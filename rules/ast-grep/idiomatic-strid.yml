@@ -9,9 +9,6 @@ files:
 ignores:
   - "games/bof3/content/retail/**"
   - "third_party/**"
-  # Pending follow-up cleanup outside systems/ and tests/ scope (9 init_declarator hits).
-  - "games/bof3/include/bof3/battle_ai_director.hpp"
-  - "games/bof3/src/battle/battle_ai_director_setup.cpp"
 rule:
   any:
     - all:

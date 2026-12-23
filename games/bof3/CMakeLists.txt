@@ -45,18 +45,68 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_library(bof3_slice STATIC
-	src/battle/battle_ai_director.cpp
-	src/battle/battle_ai_director_setup.cpp
 	src/field/triggers.cpp
 	src/field/chapter_triggers.cpp
+	src/field/field_simulation.cpp
 	src/sys/fade.cpp
 	src/title/title_screen.cpp
+	src/title/opening_flow.cpp
+	src/dialogue/dialogue_box.cpp
 	src/menu/start_screen.cpp
 	src/menu/name_entry.cpp
 	src/menu/config_window.cpp
+	src/menu/window_chrome.cpp
+	src/menu/field_menu.cpp
+	src/shop/shop_screen.cpp
+	src/inn/inn_service.cpp
+	src/camp/camp_scene.cpp
+	src/world_map/world_map.cpp
+	src/save/save_system.cpp
 	src/camera/camera.cpp
+	src/camera/orbit_camera.cpp
+	src/party/party_field.cpp
 	src/area/area_renderer.cpp
 	src/area/area_model_renderer.cpp
+	src/area/area_presenter.cpp
+	src/story/scene_runner.cpp
+	src/story/act1_scenes.cpp
+	src/story/childhood/chapter_types.cpp
+	src/story/childhood/scena02_manor.cpp
+	src/story/childhood/scena03_wyndia.cpp
+	src/story/childhood/scena04_momo_tower.cpp
+	src/story/childhood/scena05_contest.cpp
+	src/story/childhood/scena06_rhapala.cpp
+	src/story/childhood/scena07_angel_tower.cpp
+	src/story/childhood/childhood_chapters.cpp
+	src/story/early_adult/scena08_adult_mine.cpp
+	src/story/early_adult/scena09_ogre_road.cpp
+	src/story/early_adult/scena10_thieves_tomb.cpp
+	src/story/early_adult/scena11_shisu.cpp
+	src/story/early_adult/scena12_sea_of_trees.cpp
+	src/story/early_adult/scena13_outer_sea.cpp
+	src/story/early_adult/early_adult_chapters.cpp
+	src/story/late_adult/late_adult_types.cpp
+	src/story/late_adult/scena14_factory.cpp
+	src/story/late_adult/scena15_dragnier.cpp
+	src/story/late_adult/scena16_desert.cpp
+	src/story/late_adult/scena17_caer_xhan.cpp
+	src/story/late_adult/scena18_myria_station.cpp
+	src/story/late_adult/scena19_finale.cpp
+	src/story/late_adult/late_adult_chapters.cpp
+	src/character/character_growth.cpp
+	src/character/masters.cpp
+	src/dragon/dragon_system.cpp
+	src/magic/spell_timeline.cpp
+	src/boss/boss_ai.cpp
+	src/battle/command_ring.cpp
+	src/battle/turn_scheduler.cpp
+	src/battle/combat_resolver.cpp
+	src/battle/battle_scene.cpp
+	src/fishing/fishing_game.cpp
+	src/fairy_village/fairy_village.cpp
+	src/audio/sound_engine.cpp
+	src/ui/hud_bridge.cpp
+	src/ui/enhanced_overlay.cpp
 	src/game_world.cpp
 	src/battle_damage_fx.cpp
 	src/systems/stats.cpp
@@ -80,8 +130,8 @@ target_sources(bof3_slice PUBLIC
 	BASE_DIRS include
 	FILES
 		include/bof3/audio_cues.hpp
-		include/bof3/battle_ai_director.hpp
 		include/bof3/battle_animation.hpp
+		include/bof3/battle/battle_contracts.hpp
 		include/bof3/components.hpp
 		include/bof3/content.hpp
 		include/bof3/events.hpp
@@ -95,8 +145,6 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/map_geometry.hpp
 		include/bof3/rpg_formulas.hpp
 		include/bof3/mine_triggers.hpp
-		include/bof3/campaign_entry.hpp
-		include/bof3/chapter_flow.hpp
 		include/bof3/cage_escape.hpp
 		include/bof3/domain/scene/whelp_awakening.hpp
 		include/bof3/domain/scene/whelp_escape_train.hpp
@@ -189,6 +237,13 @@ if(BUILD_TESTING)
 		tests/dialogue_session_test.cpp
 		tests/dialogue_preview_test.cpp
 		tests/systems_domain_test.cpp
+		tests/field_and_act1_test.cpp
+		tests/battle_and_dragon_test.cpp
+		tests/menus_world_save_test.cpp
+		tests/minigames_audio_ui_test.cpp
+		tests/story_childhood_test.cpp
+		tests/story_early_adult_test.cpp
+		tests/story_late_adult_test.cpp
 	)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
@@ -205,7 +260,7 @@ if(BUILD_TESTING)
 	add_test(NAME bof3_runtime_tests COMMAND bof3_runtime_tests)
 	set_tests_properties(bof3_runtime_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
-	add_executable(bof3_scenario_tests tests/battle_ai_director_test.cpp)
+	add_executable(bof3_scenario_tests)
 	target_include_directories(bof3_scenario_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(bof3_scenario_tests
 		PRIVATE
@@ -221,10 +276,8 @@ if(BUILD_TESTING)
 	foreach(suite IN ITEMS
 		world_locations
 		multi_region_battles
-		boss_affix_roguelike
 		live_swap_and_save_v2
-		cleanroom_wiring
-		ship_of_theseus)
+		cleanroom_wiring)
 		target_sources(bof3_scenario_tests PRIVATE tests/scenarios/${suite}_test.cpp)
 	endforeach()
 	add_test(NAME bof3_scenario_tests COMMAND bof3_scenario_tests)

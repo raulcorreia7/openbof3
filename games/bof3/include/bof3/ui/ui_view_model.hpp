@@ -53,7 +53,6 @@ struct EnemyView {
     Str name;
     i64 hp = 0;
     i64 max_hp = 1;
-    std::vector<Str> affixes;
 };
 
 struct BossPhaseBarView {

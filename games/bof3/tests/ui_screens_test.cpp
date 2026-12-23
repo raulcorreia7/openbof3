@@ -132,7 +132,7 @@ TEST_CASE("bof3_ui_screens: unbounded rosters and dirty-only ViewModel syncing")
     std::vector<EnemyView> enemies;
     enemies.reserve(10u);
     for (u32 i = 0u; i < 10u; ++i) {
-        enemies.push_back(EnemyView{.name = "Foe", .hp = 300, .max_hp = 600, .affixes = {"Armored", "Swift"}});
+        enemies.push_back(EnemyView{.name = "Foe", .hp = 300, .max_hp = 600});
     }
     std::vector<DragonGeneSlotView> genes;
     genes.reserve(8u);

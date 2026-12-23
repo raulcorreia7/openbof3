@@ -5,8 +5,6 @@
 #include <bof3/events.hpp>
 #include <bof3/systems/localization.hpp>
 #include <bof3/types.hpp>
-#include <engine/client/facial_anim.hpp>
-
 #include <array>
 #include <entt/signal/dispatcher.hpp>
 #include <vector>
@@ -14,6 +12,16 @@
 namespace bof3 {
 
 using namespace core;
+
+enum class PortraitMood : u8 {
+    Neutral = 0,
+    Happy,
+    Sad,
+    Angry,
+    Surprised,
+    Determined,
+    Blink,
+};
 
 inline constexpr usize kSupportedLocaleCount = 13u;
 
@@ -47,7 +55,7 @@ struct DialogueScriptRequest {
     Str fallback_text{};
     std::vector<Str> choices{};
     i32 portrait_slot = -1;
-    client::FacialMood mood = client::FacialMood::Neutral;
+    PortraitMood mood = PortraitMood::Neutral;
     bool allow_cancel = false;
 };
 
@@ -56,7 +64,7 @@ struct DialoguePage {
     std::vector<u32> pause_positions{};
     std::vector<u32> pause_ticks{};
     i32 portrait_slot = -1;
-    client::FacialMood mood = client::FacialMood::Neutral;
+    PortraitMood mood = PortraitMood::Neutral;
 };
 
 enum class DialogueBoxState : u8 {
@@ -105,7 +113,7 @@ public:
     [[nodiscard]] usize RevealedChars() const noexcept { return m_revealed; }
     [[nodiscard]] usize CurrentPageLength() const noexcept { return m_page_chars; }
     [[nodiscard]] i32 PortraitSlot() const noexcept { return m_portrait_slot; }
-    [[nodiscard]] client::FacialMood CurrentMood() const noexcept { return m_mood; }
+    [[nodiscard]] PortraitMood CurrentMood() const noexcept { return m_mood; }
     [[nodiscard]] const Str& Speaker() const noexcept { return m_speaker; }
     [[nodiscard]] usize SelectedChoice() const noexcept { return m_choice_cursor; }
     [[nodiscard]] i32 LastChoice() const noexcept { return m_last_choice; }
@@ -116,7 +124,7 @@ private:
     struct ParsedMeta {
         Str clean_text;
         i32 portrait_slot = -1;
-        client::FacialMood mood = client::FacialMood::Neutral;
+        PortraitMood mood = PortraitMood::Neutral;
         std::vector<u32> pause_pos;
         std::vector<u32> pause_dur;
     };
@@ -143,7 +151,7 @@ private:
     usize m_choice_cursor = 0u;
     i32 m_last_choice = -1;
     i32 m_portrait_slot = -1;
-    client::FacialMood m_mood = client::FacialMood::Neutral;
+    PortraitMood m_mood = PortraitMood::Neutral;
     bool m_allow_cancel = false;
     u32 m_blink_ticks = 0u;
     DialogueBoxState m_state = DialogueBoxState::Closed;

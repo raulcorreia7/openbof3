@@ -171,28 +171,6 @@ void PutStrIDVec(std::vector<byte>& out, const std::vector<core::StrID>& vec) {
     return true;
 }
 
-void PutModifier(std::vector<byte>& out, const systems::StatModifier& mod) {
-    PutStrID(out, mod.source_id);
-    out.push_back(byte{static_cast<u8>(mod.stat)});
-    out.push_back(byte{static_cast<u8>(mod.op)});
-    PutF64(out, mod.value);
-    AppendLe<u32>(out, std::bit_cast<u32>(mod.priority));
-    AppendLe<u32>(out, mod.remaining_turns);
-}
-
-[[nodiscard]] bool GetModifier(ByteReader& r, systems::StatModifier& mod) {
-    u8 stat = 0u;
-    u8 op = 0u;
-    i32 prio = 0;
-    if (!GetStrID(r, mod.source_id) || !GetU8(r, stat) || !GetU8(r, op) || !GetF64(r, mod.value) ||
-        !GetI32(r, prio) || !GetU32(r, mod.remaining_turns))
-        return false;
-    mod.stat = static_cast<systems::StatKind>(stat);
-    mod.op = static_cast<systems::ModifierOp>(op);
-    mod.priority = prio;
-    return true;
-}
-
 void PutU32Vec(std::vector<byte>& out, const std::vector<u32>& vec) {
     AppendLe<u32>(out, static_cast<u32>(vec.size()));
     for (const u32 v : vec) AppendLe<u32>(out, v);
@@ -350,9 +328,6 @@ void PutMember(std::vector<byte>& out, const SavedMemberRecord& m) {
         PutStrID(out, g.prototype_id);
         PutStr(out, g.display_name);
         PutI64(out, g.item_level);
-        PutStrIDVec(out, g.affixes);
-        AppendLe<u32>(out, static_cast<u32>(g.modifiers.size()));
-        for (const auto& mod : g.modifiers) PutModifier(out, mod);
     }
 }
 
@@ -378,15 +353,9 @@ void PutMember(std::vector<byte>& out, const SavedMemberRecord& m) {
     if (!GetU32(r, gear_count) || gear_count > r.Remaining()) return false;
     m.gear.resize(gear_count);
     for (auto& g : m.gear) {
-        u32 mod_count = 0u;
         if (!GetStrID(r, g.slot_id) || !GetStrID(r, g.prototype_id) || !GetStr(r, g.display_name) ||
-            !GetI64(r, g.item_level) || !GetStrIDVec(r, g.affixes) || !GetU32(r, mod_count) ||
-            mod_count > r.Remaining())
+            !GetI64(r, g.item_level))
             return false;
-        g.modifiers.resize(mod_count);
-        for (auto& mod : g.modifiers) {
-            if (!GetModifier(r, mod)) return false;
-        }
     }
     return true;
 }
@@ -408,9 +377,6 @@ void PutMember(std::vector<byte>& out, const SavedMemberRecord& m) {
         PutStrID(out, u.prototype_id);
         PutStr(out, u.display_name);
         PutI64(out, u.item_level);
-        PutStrIDVec(out, u.affixes);
-        AppendLe<u32>(out, static_cast<u32>(u.modifiers.size()));
-        for (const auto& mod : u.modifiers) PutModifier(out, mod);
     }
     AppendLe<u32>(out, static_cast<u32>(snap.flags.size()));
     for (const u64 f : snap.flags) AppendLe<u64>(out, f);
@@ -442,14 +408,8 @@ void PutMember(std::vector<byte>& out, const SavedMemberRecord& m) {
     if (!GetU32(r, uniq_count) || uniq_count > r.Remaining()) return std::unexpected(SaveError::Malformed);
     snap.unique_items.resize(uniq_count);
     for (auto& u : snap.unique_items) {
-        u32 mod_count = 0u;
-        if (!GetStrID(r, u.prototype_id) || !GetStr(r, u.display_name) || !GetI64(r, u.item_level) ||
-            !GetStrIDVec(r, u.affixes) || !GetU32(r, mod_count) || mod_count > r.Remaining()) {
+        if (!GetStrID(r, u.prototype_id) || !GetStr(r, u.display_name) || !GetI64(r, u.item_level)) {
             return std::unexpected(SaveError::Malformed);
-        }
-        u.modifiers.resize(mod_count);
-        for (auto& mod : u.modifiers) {
-            if (!GetModifier(r, mod)) return std::unexpected(SaveError::Malformed);
         }
     }
     u32 flag_count = 0u;
@@ -563,8 +523,6 @@ void WriteLe16(MutByteSpan bytes, usize off, u16 val) noexcept {
                 gr.prototype_id = uniq->prototype_id;
                 gr.display_name = uniq->display_name;
                 gr.item_level = uniq->item_level;
-                for (const auto a : uniq->affix_ids) gr.affixes.push_back(a);
-                for (const auto& mod : uniq->rolled_modifiers) gr.modifiers.push_back(mod);
                 rec.gear.push_back(std::move(gr));
             }
         }
@@ -605,8 +563,6 @@ SaveSnapshot CaptureSnapshot(const GameContext& ctx, const entt::registry& reg) 
             ur.prototype_id = u->prototype_id;
             ur.display_name = u->display_name;
             ur.item_level = u->item_level;
-            for (const auto a : u->affix_ids) ur.affixes.push_back(a);
-            for (const auto& mod : u->rolled_modifiers) ur.modifiers.push_back(mod);
             snap.unique_items.push_back(std::move(ur));
         }
     }
@@ -632,8 +588,6 @@ void RestoreSnapshot(const SaveSnapshot& snap, GameContext& ctx, entt::registry&
         spec.prototype_id = u.prototype_id;
         spec.display_name = u.display_name;
         spec.item_level = u.item_level;
-        for (const auto a : u.affixes) spec.affix_ids.push_back(a);
-        for (const auto& mod : u.modifiers) spec.rolled_modifiers.push_back(mod);
         (void)systems::CreateUniqueItem(reg, ctx.inventory, spec);
     }
     for (const auto& m : snap.members) {
@@ -669,8 +623,6 @@ void RestoreSnapshot(const SaveSnapshot& snap, GameContext& ctx, entt::registry&
             spec.prototype_id = g.prototype_id;
             spec.display_name = g.display_name;
             spec.item_level = g.item_level;
-            for (const auto a : g.affixes) spec.affix_ids.push_back(a);
-            for (const auto& mod : g.modifiers) spec.rolled_modifiers.push_back(mod);
             const entt::entity ge = systems::CreateUniqueItem(reg, ctx.inventory, spec);
             (void)systems::EquipUniqueItem(reg, e, ctx.inventory, g.slot_id, ge);
         }

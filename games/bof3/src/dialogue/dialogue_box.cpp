@@ -1,7 +1,5 @@
 #include "dialogue/dialogue_box.hpp"
 
-#include <bof3/dialogue_facial_bridge.hpp>
-
 #include <algorithm>
 #include <charconv>
 
@@ -19,14 +17,20 @@ constexpr f32 kLineStepPx = 13.0f;
 constexpr f32 kFontPx = 10.0f;
 constexpr u32 kBlinkMask = 0x10u;
 
-[[nodiscard]] client::FacialMood ParseMoodWord(StrView word) noexcept {
-    if (word == "happy") return client::FacialMood::Happy;
-    if (word == "sad") return client::FacialMood::Sad;
-    if (word == "angry") return client::FacialMood::Angry;
-    if (word == "surprised") return client::FacialMood::Surprised;
-    if (word == "determined") return client::FacialMood::Determined;
-    if (word == "blink") return client::FacialMood::Blink;
-    return client::FacialMood::Neutral;
+[[nodiscard]] PortraitMood ParseMoodWord(StrView word) noexcept {
+    if (word == "happy") return PortraitMood::Happy;
+    if (word == "sad") return PortraitMood::Sad;
+    if (word == "angry") return PortraitMood::Angry;
+    if (word == "surprised") return PortraitMood::Surprised;
+    if (word == "determined") return PortraitMood::Determined;
+    if (word == "blink") return PortraitMood::Blink;
+    return PortraitMood::Neutral;
+}
+
+[[nodiscard]] PortraitMood InferMood(StrView text) noexcept {
+    if (text.find('!') != StrView::npos) return PortraitMood::Surprised;
+    if (text.find("...") != StrView::npos) return PortraitMood::Sad;
+    return PortraitMood::Neutral;
 }
 
 [[nodiscard]] bool ParseU32(StrView text, u32& out) noexcept {
@@ -279,8 +283,8 @@ void DialogueBox::Open(const DialogueScriptRequest& request, const DialogueToken
     const StrView resolved = ResolveLocaleText(catalog, m_locale, request.text_key, request.fallback_text);
     const Str expanded = ExpandTokens(resolved, tokens);
     const ParsedMeta meta = ParseTags(expanded);
-    if (meta.mood == client::FacialMood::Neutral && request.mood == client::FacialMood::Neutral) {
-        m_mood = DialogueFacialBridge::InferMood(meta.clean_text, m_speaker);
+    if (meta.mood == PortraitMood::Neutral && request.mood == PortraitMood::Neutral) {
+        m_mood = InferMood(meta.clean_text);
     } else {
         m_mood = meta.mood;
     }
