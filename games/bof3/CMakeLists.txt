@@ -57,7 +57,17 @@ add_library(bof3_slice STATIC
 	src/area/area_renderer.cpp
 	src/area/area_model_renderer.cpp
 	src/runtime.cpp
+	src/runtime_routes.cpp
+	src/runtime_render.cpp
 	src/runtime_reload.cpp
+	src/area_transition.cpp
+	src/field_controller.cpp
+	src/battle_controller.cpp
+	src/battle_controller_setup.cpp
+	src/battle_controller_render.cpp
+	src/menus_and_world.cpp
+	src/menus_and_world_save.cpp
+	src/menus_and_world_render.cpp
 	src/systems/stats.cpp
 	src/systems/party.cpp
 	src/systems/inventory.cpp
@@ -210,6 +220,7 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_mod_tests bof3_campaign_catalog tests/campaign_catalog_test.cpp)
 	add_doctest_source(bof3_mod_tests bof3_campaign_mods tests/campaign_mods_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_runtime_full_loop tests/runtime_full_loop_test.cpp)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
 		frame_dispatch

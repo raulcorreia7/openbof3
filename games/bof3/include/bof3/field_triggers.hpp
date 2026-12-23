@@ -102,8 +102,9 @@ struct FieldTrigger {
     i32 required_script_var1 = -1;
     i32 required_leader = -1;
     i32 forbidden_leader = -1;
+    static constexpr u8 kFacingMaskAny = 0xffu;
     TriggerPhase phase = TriggerPhase::Step;
-    u8 facing_mask = 0xffu; // Bitmask of accepted 8-way facings (0..7); 0xff matches any.
+    u8 facing_mask = kFacingMaskAny; // Bitmask of accepted 8-way facings (0..7); kFacingMaskAny matches any.
     TriggerExtraRule extra = TriggerExtraRule::None;
     TriggerEffect effect{};
 

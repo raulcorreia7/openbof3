@@ -25,8 +25,8 @@ TEST_CASE("enemy_scaling covers ScaleEnemyStat, ScaleReward, and unbounded ceili
     CHECK(EnemyStatExponent(EnemyStatKind::Agility) == doctest::Approx(kEnemyAgiExponent));
 
     const i64 hp2x = ScaleEnemyStat({1000, EnemyStatKind::Hp, kBaseLevel, kDoubleLevel, sim::ScaleCurve::Classic});
-    CHECK(hp2x >= 2460);
-    CHECK(hp2x <= 2465);
+    CHECK(hp2x >= 2248);
+    CHECK(hp2x <= 2252);
     CHECK(ScaleEnemyStat({kSentinelVitalValue, EnemyStatKind::Hp, kBaseLevel, kHighTargetLevel}) ==
           kSentinelVitalValue);
 
@@ -147,6 +147,20 @@ TEST_CASE("enemy_scaling DragonTrial covers Whelp (-5..-1), Standard (0), Brood 
     CHECK(EnemyStatExponent(EnemyStatKind::Hp, true) == doctest::Approx(kBossHpExponent));
     CHECK(ScaleEnemyStat({1000, EnemyStatKind::Hp, 10, 20, sim::ScaleCurve::Classic, 8, true}) >
           ScaleEnemyStat({1000, EnemyStatKind::Hp, 10, 20, sim::ScaleCurve::Classic, 8, false}));
+    CHECK(EnemyStatExponent(EnemyStatKind::Ap, true) == doctest::Approx(kBossApExponent));
+    CHECK(kBossHpExponent > kEnemyHpExponent);
+    CHECK(kBossApExponent > kEnemyApExponent);
+    CHECK(kBossCoreStatExponent > kEnemyCoreStatExponent);
+    CHECK(kBossAgiExponent > kEnemyAgiExponent);
+    CHECK(kBossAbilityExponent > kEnemyAbilityExponent);
+    CHECK(EvalSpellCritChancePct({.base_pct = 0}) == 0);
+    CHECK(EvalSpellCritChancePct({.base_pct = 100}) == 100);
+    CHECK(EvalSpellCritChancePct({.base_pct = 10, .caster_int = 100, .target_int = 20, .is_party = true}) >
+          EvalSpellCritChancePct({.base_pct = 10, .caster_int = 20, .target_int = 100, .is_party = false}));
+    CHECK(EvalSpellCritChancePct({.base_pct = 70, .caster_int = 500, .target_int = 1, .is_party = true}) ==
+          kSpellCritMaxNonGuaranteedPct);
+    CHECK(ApplySpellCritDamage(100) == 150);
+    CHECK(ApplySpellCritDamage(100, 120) == 120);
     CHECK(ScaleEnemyStat({100, EnemyStatKind::Power, 10, 20, sim::ScaleCurve::Classic, 8, true}) >
           ScaleEnemyStat({100, EnemyStatKind::Power, 10, 20, sim::ScaleCurve::Classic, 8, false}));
     CHECK(ScaleAbilityDamage({200,

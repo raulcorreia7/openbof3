@@ -1,6 +1,5 @@
 #include <bof3/domain/scenario/bunyan_raid.hpp>
 #include <bof3/domain/scenario/cedar_woods_house.hpp>
-#include <bof3/domain/scenario/chapter_stub.hpp>
 #include <bof3/domain/scenario/manor_courtyard.hpp>
 #include <bof3/domain/scenario/manor_fights.hpp>
 #include <bof3/domain/scenario/manor_infiltration.hpp>
@@ -19,27 +18,6 @@ using namespace bof3;
 using namespace bof3::domain::scenario;
 
 using FakeScenario = bof3::test_fixtures::ScenarioHostFixture;
-
-TEST_CASE("bof3_domain chapter stub helpers advance modes and gate debug spawn") {
-    Cursor cursor{};
-    i32 spawned_count = 0;
-    chapter_stub::StubHost sh{.cursor = &cursor};
-    chapter_stub::SelectModeEnterArea(sh);
-    CHECK(cursor.mode == 1u);
-    chapter_stub::ModeEnterArea(sh);
-    CHECK(cursor.mode == 2u);
-    CHECK(chapter_stub::TestTriggerNone(10, 20) == 0);
-
-    auto find_free = [](void*) -> u8 { return 4u; };
-    auto mark = [](void* u, u8, u8 type) {
-        CHECK(type == chapter_stub::kDebugActorType);
-        ++(*static_cast<i32*>(u));
-    };
-    chapter_stub::TryDebugSpawn(0u, find_free, mark, &spawned_count);
-    CHECK(spawned_count == 0);
-    chapter_stub::TryDebugSpawn(kPadR1, find_free, mark, &spawned_count);
-    CHECK(spawned_count == 1);
-}
 
 TEST_CASE("bof3_domain manor fights advance through Kassen, Gallery, and Upper encounters") {
     FakeScenario fs{};
