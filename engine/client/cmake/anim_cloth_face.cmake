@@ -1,5 +1,6 @@
 target_sources(engine_client PRIVATE
 	src/anim/skeletal_rig.cpp
+	src/anim/skeletal_rig_gltf.cpp
 	src/anim/anim_graph.cpp
 	src/anim/cloth_sim.cpp
 	src/anim/facial_anim.cpp

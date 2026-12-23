@@ -118,7 +118,7 @@ void PhysicsWorld::Step(f32 dt, Span<const std::pair<u32, CharacterInput>> input
     }
 #else
     if (m_impl) {
-        step_fallback_bodies(m_impl->bodies, dt);
+        StepFallbackBodies(m_impl->bodies, dt);
     }
 #endif
 

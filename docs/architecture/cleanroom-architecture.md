@@ -13,12 +13,12 @@ Dependencies flow strictly downward. Lower tiers never include headers from high
 | 2    | `engine/sim` (`sim`)                                            | Deterministic fixed-timestep simulation, `SimWorld`, EnTT registry, `HostBridge`, `GameHost`, `ReflectionCatalog`, `EventBus`, rules.  | Tier 0, `sdk/abi`      |
 | 3    | `engine/client` (`engine_client`)                               | Frame graph, post-FX and weather presets, `FontHQ` upscaler, `DevConsole`, `DevInspector`, reactive UI documents, mod store FSMs.      | Tiers 0, 1, 2          |
 | 4    | `sdk/` (`sdk/abi`, `sdk/pack`, `sdk/modding`, `sdk/ffi`)        | Public C/C++ contracts, `.pk4` packaging, mod loader and Luau bridge, and C11 shared libraries (`openbof_ffi`, `openbof_editor_host`). | Tiers 0 to 3 as needed |
-| 5    | `games/<game>` (`games/bof3`, `games/sandbox`)                  | Loadable cleanroom game modules, pure gameplay rules, dialogue/save systems, and isolated retail format importers.                     | Tiers 0 to 4           |
+| 5    | `games/<game>` (`games/bof3`)                                   | Loadable cleanroom game modules, pure gameplay rules, dialogue/save systems, and isolated retail format importers.                     | Tiers 0 to 4           |
 | 6    | `engine/hosts/*`, external Studio and CLI consumers             | Composition roots (`openbof_client`, `openbof_headless`) and external tools consuming the narrow C11 `openbof_ffi`/`editor_host` ABIs. | Tiers 0 to 5 (or ABI)  |
 
 ```text
 Tier 6: Hosts, CLIs, Studio (C11 ABI consumers)
-Tier 5: Games (games/bof3, games/sandbox)
+Tier 5: Games (games/bof3)
 Tier 4: SDK (abi, pack, modding, ffi / editor_host)
 Tier 3: Client (presentation, presets, UI, dev tools)
 Tier 2: Sim (deterministic world, rules, EventBus, snapshots)
@@ -38,7 +38,7 @@ Tier 0: Base (core, io, jobs, VFS, AssetStore, SaveArchive)
 OpenBOF applies flat, idTech-inspired domain engineering documented in [`../coding-style.md`](../coding-style.md):
 
 - **Flat domain namespaces:** `core`, `io`, `sim`, `client`, `modding`, and game-specific namespaces such as `bof3`. No legacy prefixes on generic engine types.
-- **Action-verb functions:** concise names that read like prose (`load_dynamic`, `invalidate_path`, `apply_component_json`).
+- **Action-verb functions:** concise PascalCase names that read like prose (`LoadDynamic`, `InvalidatePath`, `ApplyComponentJson`).
 - **Explicit state machines:** prefer `enum class` states with validated transition functions over scattered booleans and nested condition trees (for example Play-In-Editor modes and mod store catalog/pack lifecycles).
 - **Data-oriented layout:** contiguous arrays, generational handles, and zero per-frame heap allocations on hot simulation and rendering paths.
 - **C++ core with C11 seams:** every engine, runtime, renderer, audio, format, and game layer is C++23. External tools, CLIs, and Studio UIs consume narrow C11 ABIs (`openbof_ffi` and `openbof_editor_host`) with explicit status codes and query-size buffer semantics.
