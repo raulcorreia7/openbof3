@@ -99,7 +99,7 @@ With `BOF3_DISC` set, select archives from one texture edition. Add one `--mod` 
 
 ```sh
 make game
-packs="$HOME/bof3-studio/editions/faithful/packs"
+packs="/path/to/your/packs"
 build/linux-game/bin/openbof --disc "$BOF3_DISC" --mod "$packs/faithful-title-01.pk4" --mod "$packs/faithful-menus-01.pk4"
 ```
 

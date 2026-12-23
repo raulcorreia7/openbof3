@@ -334,7 +334,7 @@ title = "Modded Title"
 }
 
 TEST_CASE("pack_test: cook_manifest_format_version_1_parse_and_validation") {
-    // Matches real remaster-assets cook_manifest.json schema (format_version = 1 + aliases + extra fields).
+    // Matches pack cook_manifest.json schema (format_version = 1 + aliases + extra fields).
     const StrView valid_with_aliases = R"json(
 {
   "aliases": {
