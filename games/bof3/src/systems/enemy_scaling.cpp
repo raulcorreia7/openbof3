@@ -211,4 +211,25 @@ i64 ScaleItemEffect(const ItemScaleRequest& req) noexcept {
     return neg ? -out : out;
 }
 
+i32 EvalSpellCritChancePct(const SpellCritRequest& req) noexcept {
+    if (req.base_pct <= 0) return 0;
+    if (req.base_pct >= kNeutralRatePct) return kNeutralRatePct;
+    const i64 eff_int = sim::EvalEffectiveStat(req.caster_int, kUnboundStatCap, req.curve);
+    const i64 int_bonus = eff_int > 0 ? (eff_int / kSpellCritIntDivisor) : 0;
+    const i64 phys_bonus = req.caster_phys_crit > 0 ? (req.caster_phys_crit / kSpellCritPhysShareDivisor) : 0;
+    const i64 raw = static_cast<i64>(req.base_pct) + int_bonus + phys_bonus;
+    const i64 opp = EvalOpposedFactorPct(req.caster_int, req.target_int, kNeutralRatePct, req.curve);
+    i64 pct = ApplyPct(raw, opp);
+    if (req.is_party) {
+        pct = ApplyPct(pct, kNeutralRatePct + kSpellCritPartyEdgePct) + req.rng_bonus_pct;
+    }
+    return static_cast<i32>(std::clamp<i64>(pct, 1, kSpellCritMaxNonGuaranteedPct));
+}
+
+i64 ApplySpellCritDamage(i64 damage, i64 cap) noexcept {
+    if (damage <= 0) return damage;
+    const i64 boosted = ApplyPct(damage, kSpellCritDamagePct);
+    return cap > 0 ? std::min(boosted, cap) : boosted;
+}
+
 } // namespace bof3::systems

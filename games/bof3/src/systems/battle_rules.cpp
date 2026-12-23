@@ -1,4 +1,5 @@
 #include <bof3/systems/battle.hpp>
+#include <bof3/systems/enemy_scaling.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -107,7 +108,27 @@ i64 ModernRules::ComputeDamage(const ResolvedAttributes& attacker, const Resolve
     const i64 base_pct =
         sim::ApplyAdvantageEdge(kModernBaseAdvantagePct, is_ally_attacker, m_favored_edge_pct, comeback);
     const f64 final_value = after_mitigation * (static_cast<f64>(base_pct) * kModernPercentToFactor);
-    return RoundClampedI64(final_value, kMinCombatDelta);
+    i64 dmg = RoundClampedI64(final_value, kMinCombatDelta);
+    if (spell != nullptr && !spell->is_heal && m_spell_crit_pct > 0) {
+        i32 bonus = 0;
+        if (rng.Mode() == sim::RngMode::Modern) {
+            bonus = kSpellCritModernBonusPct;
+        } else if (rng.Mode() == sim::RngMode::Lucky) {
+            bonus = kSpellCritLuckyBonusPct;
+        }
+        const i32 chance =
+            EvalSpellCritChancePct({.base_pct = m_spell_crit_pct,
+                                    .caster_int = attacker.intelligence,
+                                    .target_int = defender.intelligence,
+                                    .caster_phys_crit = static_cast<i32>(std::llround(attacker.crit_rate)),
+                                    .is_party = is_ally_attacker,
+                                    .curve = m_curve,
+                                    .rng_bonus_pct = bonus});
+        if (chance >= kNeutralRatePct || rng.RollPercent(chance, is_ally_attacker)) {
+            dmg = ApplySpellCritDamage(dmg);
+        }
+    }
+    return dmg;
 }
 
 bool ModernRules::CheckHit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,

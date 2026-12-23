@@ -214,9 +214,9 @@ private:
 
 class ModernRules final : public IBattleRules {
 public:
-    explicit ModernRules(sim::ScaleCurve curve = sim::ScaleCurve::Revamped,
-                         i32 edge_pct = kDefaultFavoredEdgePct) noexcept
-        : m_curve(curve), m_favored_edge_pct(edge_pct) {}
+    explicit ModernRules(sim::ScaleCurve curve = sim::ScaleCurve::Revamped, i32 edge_pct = kDefaultFavoredEdgePct,
+                         i32 spell_crit_pct = 0) noexcept
+        : m_curve(curve), m_favored_edge_pct(edge_pct), m_spell_crit_pct(spell_crit_pct) {}
 
     [[nodiscard]] StrView RulesetName() const noexcept override { return kModernRulesetName; }
     [[nodiscard]] i64 ComputeDamage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
@@ -232,6 +232,7 @@ public:
 private:
     sim::ScaleCurve m_curve = sim::ScaleCurve::Revamped;
     i32 m_favored_edge_pct = kDefaultFavoredEdgePct;
+    i32 m_spell_crit_pct = 0;
 };
 
 struct BattleContext {
