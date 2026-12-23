@@ -162,11 +162,11 @@ inline constexpr i32 kMyria = 55;
 
 // DEF < PWR tiered exponents matching the rebalanced multi-tier scaling model.
 inline constexpr std::array<TierExponentSpec, 5> kEncounterTierExponents{{
-    {.hp = 1.18, .ap = 0.88, .power = 0.90, .defense = 0.83, .agility = 0.58, .intelligence = 0.88, .ability = 0.40},
+    {.hp = 1.08, .ap = 0.80, .power = 0.86, .defense = 0.74, .agility = 0.50, .intelligence = 0.80, .ability = 0.40},
     {.hp = 0.00, .ap = 0.00, .power = 0.00, .defense = 0.00, .agility = 0.00, .intelligence = 0.00, .ability = 0.00},
-    {.hp = 1.24, .ap = 0.92, .power = 0.94, .defense = 0.86, .agility = 0.60, .intelligence = 0.92, .ability = 0.45},
-    {.hp = 1.30, .ap = 0.96, .power = 0.97, .defense = 0.88, .agility = 0.62, .intelligence = 0.95, .ability = 0.50},
-    {.hp = 1.36, .ap = 1.00, .power = 1.00, .defense = 0.90, .agility = 0.65, .intelligence = 0.98, .ability = 0.55},
+    {.hp = 1.12, .ap = 0.84, .power = 0.88, .defense = 0.76, .agility = 0.52, .intelligence = 0.83, .ability = 0.44},
+    {.hp = 1.16, .ap = 0.86, .power = 0.90, .defense = 0.78, .agility = 0.54, .intelligence = 0.85, .ability = 0.47},
+    {.hp = 1.20, .ap = 0.88, .power = 0.92, .defense = 0.80, .agility = 0.56, .intelligence = 0.87, .ability = 0.50},
 }};
 
 inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
@@ -175,11 +175,11 @@ inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
     // Balanced (default Modern): flat synchronized hits-to-kill across Lv 5..255.
     {ScalingFormula::Balanced, 0.08, 0.96, 1.00, 42, 48, 45, 12, 3, 10, 5, 78, 126, 0.28},
     // Dynamic: mild mid-game progression curve with crisp opposed payoff.
-    {ScalingFormula::Dynamic, 0.24, 0.90, 1.02, 48, 55, 50, 14, 4, 12, 6, 74, 134, 0.34},
+    {ScalingFormula::Dynamic, 0.12, 0.90, 1.02, 48, 55, 50, 14, 4, 12, 6, 74, 134, 0.34},
     // Tactical: tighter party edge (+2%), wider opposed [78%..128%], tougher bosses.
-    {ScalingFormula::Tactical, 0.14, 0.95, 1.10, 38, 42, 40, 10, 3, 8, 2, 78, 128, 0.36},
+    {ScalingFormula::Tactical, 0.14, 0.95, 1.05, 38, 42, 40, 10, 3, 8, 2, 78, 128, 0.36},
     // Overdrive: heroic power curve with elevated hyperbolic caps and boss counter-pressure.
-    {ScalingFormula::Overdrive, 0.32, 0.88, 1.14, 65, 75, 70, 22, 8, 18, 10, 72, 138, 0.35},
+    {ScalingFormula::Overdrive, 0.16, 0.88, 1.08, 65, 75, 70, 22, 8, 18, 10, 72, 138, 0.35},
 }};
 
 [[nodiscard]] constexpr bool IsBossEncounterTier(EnemyEncounterTier tier) noexcept {

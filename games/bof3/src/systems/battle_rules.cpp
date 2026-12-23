@@ -22,7 +22,23 @@ constexpr u64 kVanillaEscapeRollMax = 63u;
 constexpr f64 kModernMitigationScale = 120.0;
 constexpr i64 kModernBaseAdvantagePct = 100;
 constexpr f64 kModernPercentToFactor = 0.01;
-constexpr f64 kModernEvasionFactor = 0.5;
+constexpr i64 kMinPercent = 0;
+constexpr i64 kMaxPercent = 100;
+constexpr i64 kTrueHitThresholdPct = 50;
+constexpr i64 kHitMinRawAccuracy = 1;
+constexpr i64 kHitAgiDenomOffset = 30;
+constexpr f64 kHitAgiWeight = 16.0;
+constexpr f64 kEvadeAgiWeight = 22.0;
+constexpr i64 kHitLevelDivisor = 4;
+constexpr i64 kHitLevelDeltaMax = 5;
+constexpr i64 kHitMaxDefEvasionPen = 18;
+constexpr i64 kHitModernBonus = 3;
+constexpr i64 kHitLuckyBonus = 7;
+constexpr i64 kHitMinPct = 25;
+constexpr i64 kEvadeModernBonus = 4;
+constexpr i64 kEvadeLuckyBonus = 8;
+constexpr i64 kEvadeOverdriveBonus = 3;
+constexpr i64 kEvadeMaxPct = 65;
 constexpr i64 kModernEscapeBasePct = 40;
 constexpr i64 kModernEscapeAgilityStepPct = 2;
 constexpr i64 kModernEscapeMinPct = 20;
@@ -46,6 +62,60 @@ constexpr u64 kZeroRoll = 0u;
 }
 
 } // namespace
+
+i64 EvalTrueHitAboveHalf(i64 pct) noexcept {
+    if (pct > kTrueHitThresholdPct) return sim::EvalTrueHit2rn(pct);
+    return std::clamp<i64>(pct, kMinPercent, kMaxPercent);
+}
+
+i64 EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept {
+    const i64 base = std::clamp<i64>(req.raw_accuracy, kHitMinRawAccuracy, kMaxPercent);
+    const i64 agi_sum = req.atk_agi + req.def_agi + kHitAgiDenomOffset;
+    const i64 agi_delta =
+        agi_sum > 0 ? static_cast<i64>(std::llround(kHitAgiWeight * static_cast<f64>(req.atk_agi - req.def_agi) /
+                                                    static_cast<f64>(agi_sum)))
+                    : 0;
+    const i64 lvl_delta =
+        (req.atk_level > 0 && req.def_level > 0)
+            ? std::clamp<i64>((req.atk_level - req.def_level) / kHitLevelDivisor, -kHitLevelDeltaMax, kHitLevelDeltaMax)
+            : 0;
+    const i64 def_eva_pen = std::min<i64>(kHitMaxDefEvasionPen, std::max<i64>(kMinPercent, req.def_evasion) / 2);
+    i64 rng_bonus = 0;
+    if (req.is_party_attacker) {
+        if (req.rng_mode == sim::RngMode::Lucky) {
+            rng_bonus = kHitLuckyBonus;
+        } else if (req.rng_mode == sim::RngMode::Modern) {
+            rng_bonus = kHitModernBonus;
+        }
+    }
+    const i64 raw = std::clamp<i64>(base + agi_delta + lvl_delta - def_eva_pen + rng_bonus, kHitMinPct, kMaxPercent);
+    if (req.is_party_attacker && (req.rng_mode == sim::RngMode::Modern || req.rng_mode == sim::RngMode::Lucky)) {
+        return EvalTrueHitAboveHalf(raw);
+    }
+    return raw;
+}
+
+i64 EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept {
+    const i64 base = std::clamp<i64>(req.raw_evasion, kMinPercent, kMaxPercent);
+    const i64 agi_sum = req.def_agi + req.atk_agi + kHitAgiDenomOffset;
+    const i64 agi_delta =
+        agi_sum > 0 ? static_cast<i64>(std::llround(kEvadeAgiWeight * static_cast<f64>(req.def_agi - req.atk_agi) /
+                                                    static_cast<f64>(agi_sum)))
+                    : 0;
+    const i64 acc_gap =
+        (req.atk_accuracy > 0 && req.atk_accuracy < kMaxPercent) ? ((kMaxPercent - req.atk_accuracy) / 2) : 0;
+    i64 rng_bonus = 0;
+    if (req.is_party_defender) {
+        if (req.rng_mode == sim::RngMode::Lucky) {
+            rng_bonus = kEvadeLuckyBonus;
+        } else if (req.rng_mode == sim::RngMode::Modern) {
+            rng_bonus = kEvadeModernBonus;
+        }
+    }
+    const i64 od_bonus = (req.is_party_defender && req.overdrive_scaling) ? kEvadeOverdriveBonus : 0;
+    const i64 floor_eva = base > 0 ? std::max<i64>(1, base / 2) : 0;
+    return std::clamp<i64>(base + agi_delta + acc_gap + rng_bonus + od_bonus, floor_eva, kEvadeMaxPct);
+}
 
 i64 VanillaRules::ComputeDamage(const ResolvedAttributes& attacker, const ResolvedAttributes& defender,
                                 const SpellPrototype* spell, bool is_ally_attacker, const Vitals& attacker_vitals,
@@ -134,9 +204,41 @@ i64 ModernRules::ComputeDamage(const ResolvedAttributes& attacker, const Resolve
 
 bool ModernRules::CheckHit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
                            sim::DeterministicRng& rng) const {
-    const f64 raw_pct =
-        std::clamp(accuracy_pct - (defender.evasion * kModernEvasionFactor), kMinHitChancePct, kMaxHitChancePct);
-    return rng.RollPercent(static_cast<i32>(std::llround(raw_pct)), is_ally_attacker);
+    ResolvedAttributes neutral_attacker{};
+    neutral_attacker.agility = defender.agility;
+    neutral_attacker.level = defender.level;
+    return CheckHitWithAttacker(accuracy_pct, neutral_attacker, defender, is_ally_attacker, rng, false);
+}
+
+bool ModernRules::CheckHitWithAttacker(f64 accuracy_pct, const ResolvedAttributes& attacker,
+                                       const ResolvedAttributes& defender, bool is_ally_attacker,
+                                       sim::DeterministicRng& rng, bool overdrive_boost) const {
+    const i64 raw_acc = static_cast<i64>(std::llround(accuracy_pct));
+    const i64 def_eva = static_cast<i64>(std::llround(defender.evasion));
+    const i64 hit_pct = EvalPhysicalHitChancePct({
+        .raw_accuracy = raw_acc,
+        .atk_agi = attacker.agility,
+        .def_agi = defender.agility,
+        .atk_level = attacker.level,
+        .def_level = defender.level,
+        .def_evasion = def_eva,
+        .is_party_attacker = is_ally_attacker,
+        .rng_mode = rng.Mode(),
+    });
+    const auto hit_roll = static_cast<i64>(rng.Range(kPercentRollMin, kPercentRollMax));
+    if (hit_roll > hit_pct) return false;
+    const i64 evade_pct = EvalPhysicalEvadeChancePct({
+        .raw_evasion = def_eva,
+        .atk_agi = attacker.agility,
+        .def_agi = defender.agility,
+        .atk_accuracy = raw_acc,
+        .is_party_defender = !is_ally_attacker,
+        .rng_mode = rng.Mode(),
+        .overdrive_scaling = overdrive_boost,
+    });
+    if (evade_pct <= 0) return true;
+    const auto evade_roll = static_cast<i64>(rng.Range(kPercentRollMin, kPercentRollMax));
+    return evade_roll > evade_pct;
 }
 
 bool ModernRules::CheckEscape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,

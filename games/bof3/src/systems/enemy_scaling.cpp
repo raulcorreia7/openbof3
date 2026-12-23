@@ -24,7 +24,7 @@ constexpr f64 kMidCurveSpan = 60.0;
 }
 
 [[nodiscard]] f64 EvalLevelShape(f64 lvl, f64 boost, f64 late_exp) noexcept {
-    const f64 anchored = lvl + kEnemyLevelAnchor;
+    const f64 anchored = EvalEffectiveGrowthLevel(lvl);
     const f64 u = std::clamp((lvl - kMidCurveKnee) / kMidCurveSpan, 0.0, 1.0);
     const f64 mid = 1.0 + (boost * u * (2.0 - u));
     return std::pow(anchored, late_exp) * mid;
@@ -55,12 +55,20 @@ constexpr f64 kMidCurveSpan = 60.0;
     return ClampScaledResult(static_cast<f64>(value) * (static_cast<f64>(pct) / static_cast<f64>(kPercentScale)));
 }
 
-[[nodiscard]] f64 FormulaBossPressure(ScalingFormula formula, EnemyEncounterTier tier, i32 dragon_trial) noexcept {
-    if (!IsBossEncounterTier(tier)) return 1.0;
-    const f64 base_mul = FormulaProfile(formula).boss_pressure_mul;
-    const f64 trial_mul =
-        dragon_trial > kDragonTrialNeutral ? (1.0 + (kBossTrialBonusPerTier * static_cast<f64>(dragon_trial))) : 1.0;
-    return base_mul * trial_mul;
+[[nodiscard]] f64 FormulaBossPressure(ScalingFormula formula, EnemyEncounterTier tier, i32 dragon_trial, bool is_hp,
+                                      bool overdrive_boost) noexcept {
+    f64 mul = overdrive_boost ? kOverdrivePressureMul : 1.0;
+    if (!IsBossEncounterTier(tier)) return mul;
+    mul *= FormulaProfile(formula).boss_pressure_mul;
+    if (dragon_trial > kDragonTrialNeutral) {
+        const f64 per_tier = is_hp ? kBossTrialHpBonusPerTier : kBossTrialCoreBonusPerTier;
+        mul *= 1.0 + (per_tier * static_cast<f64>(dragon_trial));
+    }
+    return mul;
+}
+
+[[nodiscard]] i32 ClampLevelForTrial(i64 level) noexcept {
+    return static_cast<i32>(std::max<i64>(1, level));
 }
 
 struct OpposedPair {
@@ -120,9 +128,11 @@ struct OpposedPair {
     // Zero spell triple-dipping: scale enemy base value once by tier ability exponent.
     i64 base_out =
         ScaleAnchoredSigned(req.value, req.effective_level, req.base_level, ExponentsForTier(tier).ability, formula);
-    if (req.dragon_trial != kDragonTrialNeutral) {
-        const f64 mul =
-            EvalDragonTrialProfile(req.dragon_trial).ability_mul * FormulaBossPressure(formula, tier, req.dragon_trial);
+    if (!IsAbilityPowerDerived(req.kind) && !req.favored_party &&
+        (req.dragon_trial != kDragonTrialNeutral || IsBossEncounterTier(tier) || req.overdrive_boost)) {
+        const i32 eff_lvl = ClampLevelForTrial(req.effective_level);
+        const f64 mul = EvalDragonTrialProfile(req.dragon_trial, eff_lvl, eff_lvl).ability_mul *
+                        FormulaBossPressure(formula, tier, req.dragon_trial, false, req.overdrive_boost);
         base_out = ClampScaledResult(static_cast<f64>(base_out) * mul);
     }
     return base_out;
@@ -145,10 +155,17 @@ bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept {
            kind == EnemyAbilityKind::Breath;
 }
 
+f64 EvalEffectiveGrowthLevel(f64 lvl) noexcept {
+    if (lvl <= kGrowthEarlyKnee) return lvl + kEnemyLevelAnchor;
+    if (lvl <= kGrowthLegacyCap) return kGrowthEarlyEnd + (kGrowthMidSlope * (lvl - kGrowthEarlyKnee));
+    return kGrowthMidEnd + (kGrowthLateSlope * (lvl - kGrowthLegacyCap));
+}
+
 f64 EvalAnchoredLevelRatio(i64 target_level, i64 base_level, ScalingFormula formula) noexcept {
     if (target_level <= 0 || base_level <= 0 || target_level == base_level) return 1.0;
-    const f64 num = static_cast<f64>(target_level) + kEnemyLevelAnchor;
-    const f64 den = static_cast<f64>(base_level) + kEnemyLevelAnchor;
+    const f64 num = EvalEffectiveGrowthLevel(static_cast<f64>(target_level));
+    const f64 den = EvalEffectiveGrowthLevel(static_cast<f64>(base_level));
+    if (num <= 0.0 || den <= 0.0) return 1.0;
     const f64 base_ratio = num / den;
     const ScalingFormulaProfile& profile = FormulaProfile(formula);
     if (profile.mid_curve_boost <= 0.0 && profile.late_soft_exp == 1.0) return base_ratio;
@@ -218,12 +235,20 @@ i64 ScaleEnemyStat(const EnemyStatScaleRequest& req) noexcept {
     const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
     const f64 exp = EnemyTierStatExponent(req.kind, tier);
     const i64 scaled = ScaleAnchoredSigned(req.value, req.effective_level, req.base_level, exp, formula);
-    if (req.dragon_trial == kDragonTrialNeutral && !IsBossEncounterTier(tier)) return scaled;
-    const DragonTrialProfile dt = EvalDragonTrialProfile(req.dragon_trial);
-    f64 mul = DragonTrialStatMultiplier(dt, req.kind == EnemyStatKind::Hp, req.kind == EnemyStatKind::Ap,
-                                        req.kind == EnemyStatKind::Agility);
-    if (req.kind != EnemyStatKind::Ap && req.kind != EnemyStatKind::Agility) {
-        mul *= FormulaBossPressure(formula, tier, req.dragon_trial);
+    const bool is_hp = req.kind == EnemyStatKind::Hp;
+    const bool is_ap = req.kind == EnemyStatKind::Ap;
+    const bool is_def = req.kind == EnemyStatKind::Defense;
+    const bool is_agi = req.kind == EnemyStatKind::Agility;
+    const bool gets_pressure = !is_ap && !is_def && !is_agi;
+    if (req.dragon_trial == kDragonTrialNeutral && (!IsBossEncounterTier(tier) || !gets_pressure) &&
+        (!req.overdrive_boost || !gets_pressure)) {
+        return scaled;
+    }
+    const i32 eff_lvl = ClampLevelForTrial(req.effective_level);
+    const DragonTrialProfile dt = EvalDragonTrialProfile(req.dragon_trial, eff_lvl, eff_lvl);
+    f64 mul = DragonTrialStatMultiplier(dt, is_hp, is_ap, is_agi, is_def);
+    if (gets_pressure) {
+        mul *= FormulaBossPressure(formula, tier, req.dragon_trial, is_hp, req.overdrive_boost);
     }
     return ClampScaledResult(static_cast<f64>(scaled) * mul, kMinScaledStatValue, kUnboundedScaleCeiling);
 }
@@ -242,9 +267,13 @@ i64 ScaleAbilityDamage(const AbilityScaleRequest& req) noexcept {
     const i64 base_out = EvalAbilityBaseValue(req, tier, formula);
     const OpposedPair pair = ResolveOpposedPair(req);
     const i64 scaled = ApplyPartyAbilityBonus(base_out, req, pair, FormulaProfile(formula));
-    const i64 opposed_pct =
-        req.target.valid ? EvalOpposedFactorPct(pair.atk_stat, pair.def_stat, pair.scaling_pct, req.curve, formula)
-                         : kPercentScale;
+    i64 opposed_pct = req.target.valid
+                          ? EvalOpposedFactorPct(pair.atk_stat, pair.def_stat, pair.scaling_pct, req.curve, formula)
+                          : kPercentScale;
+    if (!req.favored_party) {
+        const bool is_phys = req.kind == EnemyAbilityKind::Physical || req.kind == EnemyAbilityKind::HybridPhysical;
+        opposed_pct = std::min<i64>(opposed_pct, is_phys ? kPercentScale : kEnemyMagicOpposedMaxPct);
+    }
     return ApplyPct(scaled, opposed_pct);
 }
 
@@ -257,9 +286,11 @@ i64 ScaleHealAmount(const HealScaleRequest& req) noexcept {
     i64 base_out = req.favored_party ? req.value
                                      : ScaleAnchoredSigned(req.value, req.effective_level, req.base_level,
                                                            ExponentsForTier(tier).ability, formula);
-    if (!req.favored_party && req.dragon_trial != kDragonTrialNeutral) {
-        const f64 mul =
-            EvalDragonTrialProfile(req.dragon_trial).ability_mul * FormulaBossPressure(formula, tier, req.dragon_trial);
+    if (!req.favored_party &&
+        (req.dragon_trial != kDragonTrialNeutral || IsBossEncounterTier(tier) || req.overdrive_boost)) {
+        const i32 eff_lvl = ClampLevelForTrial(req.effective_level);
+        const f64 mul = EvalDragonTrialProfile(req.dragon_trial, eff_lvl, eff_lvl).ability_mul *
+                        FormulaBossPressure(formula, tier, req.dragon_trial, false, req.overdrive_boost);
         base_out = ClampScaledResult(static_cast<f64>(base_out) * mul);
     }
     i64 scaled = base_out;

@@ -36,6 +36,7 @@ constexpr i32 kDefaultFavoredEdgePct = 10;
 constexpr i64 kUnboundDamageCap = 0;
 constexpr f64 kDefaultTurnDtSec = 1.0;
 constexpr u64 kDefaultBattleRngSeed = 1u;
+constexpr i64 kDefaultAttackAccuracyPct = 100;
 constexpr usize kInlinePhaseCapacity = 4u;
 constexpr usize kInlineActiveAffixCapacity = 8u;
 constexpr usize kInlineTargetCapacity = 8u;
@@ -180,6 +181,31 @@ struct SpellCastEvent {
     bool crit_cue_emitted = false;
 };
 
+struct HitChanceRequest {
+    i64 raw_accuracy = 0;
+    i64 atk_agi = 0;
+    i64 def_agi = 0;
+    i64 atk_level = 0;
+    i64 def_level = 0;
+    i64 def_evasion = 0;
+    bool is_party_attacker = false;
+    sim::RngMode rng_mode = sim::RngMode::Original;
+};
+
+struct EvadeChanceRequest {
+    i64 raw_evasion = 0;
+    i64 atk_agi = 0;
+    i64 def_agi = 0;
+    i64 atk_accuracy = kDefaultAttackAccuracyPct;
+    bool is_party_defender = false;
+    sim::RngMode rng_mode = sim::RngMode::Original;
+    bool overdrive_scaling = false;
+};
+
+[[nodiscard]] i64 EvalTrueHitAboveHalf(i64 pct) noexcept;
+[[nodiscard]] i64 EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept;
+[[nodiscard]] i64 EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept;
+
 class IBattleRules {
 public:
     virtual ~IBattleRules() = default;
@@ -190,6 +216,13 @@ public:
                                             const Vitals& attacker_vitals, sim::DeterministicRng& rng) const = 0;
     [[nodiscard]] virtual bool CheckHit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
                                         sim::DeterministicRng& rng) const = 0;
+    [[nodiscard]] virtual bool CheckHitWithAttacker(f64 accuracy_pct, const ResolvedAttributes& attacker,
+                                                    const ResolvedAttributes& defender, bool is_ally_attacker,
+                                                    sim::DeterministicRng& rng, bool overdrive_boost = false) const {
+        (void)attacker;
+        (void)overdrive_boost;
+        return CheckHit(accuracy_pct, defender, is_ally_attacker, rng);
+    }
     [[nodiscard]] virtual bool CheckEscape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,
                                            sim::DeterministicRng& rng, sim::PityAccumulator& pity) const = 0;
     [[nodiscard]] virtual bool CheckExamineLearn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
@@ -228,6 +261,9 @@ public:
                                     sim::DeterministicRng& rng) const override;
     [[nodiscard]] bool CheckHit(f64 accuracy_pct, const ResolvedAttributes& defender, bool is_ally_attacker,
                                 sim::DeterministicRng& rng) const override;
+    [[nodiscard]] bool CheckHitWithAttacker(f64 accuracy_pct, const ResolvedAttributes& attacker,
+                                            const ResolvedAttributes& defender, bool is_ally_attacker,
+                                            sim::DeterministicRng& rng, bool overdrive_boost = false) const override;
     [[nodiscard]] bool CheckEscape(const ResolvedAttributes& runner, i64 avg_enemy_agility, u32 attempts,
                                    sim::DeterministicRng& rng, sim::PityAccumulator& pity) const override;
     [[nodiscard]] bool CheckExamineLearn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
