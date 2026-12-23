@@ -40,10 +40,8 @@ constexpr i64 kEvadeLuckyBonus = 8;
 constexpr i64 kEvadeOverdriveBonus = 3;
 constexpr i64 kEvadeMaxPct = 65;
 constexpr f64 kBuffIntHalfK = 180.0;
-constexpr f64 kBuffMaxBonusPct = 40.0;
 constexpr f64 kBuffOverdriveBonusPct = 10.0;
 constexpr f64 kDebuffIntAnchor = 60.0;
-constexpr f64 kDebuffRatioScale = 0.35;
 constexpr f64 kDebuffMinFactor = 0.5;
 constexpr i64 kModernEscapeBasePct = 40;
 constexpr i64 kModernEscapeAgilityStepPct = 2;
@@ -75,12 +73,14 @@ i64 EvalTrueHitAboveHalf(i64 pct) noexcept {
 }
 
 i64 EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept {
+    const ScalingFormulaProfile& profile = FormulaProfile(req.formula);
     const i64 base = std::clamp<i64>(req.raw_accuracy, kHitMinRawAccuracy, kMaxPercent);
     const i64 agi_sum = req.atk_agi + req.def_agi + kHitAgiDenomOffset;
     const i64 agi_delta =
-        agi_sum > 0 ? static_cast<i64>(std::llround(kHitAgiWeight * static_cast<f64>(req.atk_agi - req.def_agi) /
-                                                    static_cast<f64>(agi_sum)))
-                    : 0;
+        agi_sum > 0
+            ? static_cast<i64>(std::llround(kHitAgiWeight * profile.stat_leverage_mult *
+                                            static_cast<f64>(req.atk_agi - req.def_agi) / static_cast<f64>(agi_sum)))
+            : 0;
     const i64 lvl_delta =
         (req.atk_level > 0 && req.def_level > 0)
             ? std::clamp<i64>((req.atk_level - req.def_level) / kHitLevelDivisor, -kHitLevelDeltaMax, kHitLevelDeltaMax)
@@ -93,6 +93,7 @@ i64 EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept {
         } else if (req.rng_mode == sim::RngMode::Modern) {
             rng_bonus = kHitModernBonus;
         }
+        rng_bonus += profile.hit_evade_bias_pct;
     }
     const i64 raw = std::clamp<i64>(base + agi_delta + lvl_delta - def_eva_pen + rng_bonus, kHitMinPct, kMaxPercent);
     if (req.is_party_attacker && (req.rng_mode == sim::RngMode::Modern || req.rng_mode == sim::RngMode::Lucky)) {
@@ -102,12 +103,14 @@ i64 EvalPhysicalHitChancePct(const HitChanceRequest& req) noexcept {
 }
 
 i64 EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept {
+    const ScalingFormulaProfile& profile = FormulaProfile(req.formula);
     const i64 base = std::clamp<i64>(req.raw_evasion, kMinPercent, kMaxPercent);
     const i64 agi_sum = req.def_agi + req.atk_agi + kHitAgiDenomOffset;
     const i64 agi_delta =
-        agi_sum > 0 ? static_cast<i64>(std::llround(kEvadeAgiWeight * static_cast<f64>(req.def_agi - req.atk_agi) /
-                                                    static_cast<f64>(agi_sum)))
-                    : 0;
+        agi_sum > 0
+            ? static_cast<i64>(std::llround(kEvadeAgiWeight * profile.stat_leverage_mult *
+                                            static_cast<f64>(req.def_agi - req.atk_agi) / static_cast<f64>(agi_sum)))
+            : 0;
     const i64 acc_gap =
         (req.atk_accuracy > 0 && req.atk_accuracy < kMaxPercent) ? ((kMaxPercent - req.atk_accuracy) / 2) : 0;
     i64 rng_bonus = 0;
@@ -117,6 +120,7 @@ i64 EvalPhysicalEvadeChancePct(const EvadeChanceRequest& req) noexcept {
         } else if (req.rng_mode == sim::RngMode::Modern) {
             rng_bonus = kEvadeModernBonus;
         }
+        rng_bonus += profile.hit_evade_bias_pct;
     }
     const i64 od_bonus = (req.is_party_defender && req.overdrive_scaling) ? kEvadeOverdriveBonus : 0;
     const i64 floor_eva = base > 0 ? std::max<i64>(1, base / 2) : 0;
@@ -134,14 +138,16 @@ i64 EvalReviveHitChancePct(const ReviveHitRequest& req) noexcept {
 i64 EvalStatusAbilityHitChancePct(const StatusHitRequest& req) noexcept {
     if (req.same_side_helpful) return kMaxPercent;
     if (req.resistance_pct <= 0) return kMinPercent;
+    const ScalingFormulaProfile& profile = FormulaProfile(req.formula);
     const i64 base = std::clamp<i64>(req.raw_hit_pct, kMinPercent, kMaxPercent);
     const i64 resisted = std::clamp<i64>(
         (base * std::clamp<i64>(req.resistance_pct, kMinPercent, kMaxPercent)) / kMaxPercent, kMinPercent, kMaxPercent);
     const i64 int_sum = req.atk_int + req.def_int + kStatusIntAnchor;
     const i64 int_delta =
-        int_sum > 0 ? static_cast<i64>(std::llround(kStatusIntDeltaScale * static_cast<f64>(req.atk_int - req.def_int) /
-                                                    static_cast<f64>(int_sum)))
-                    : 0;
+        int_sum > 0
+            ? static_cast<i64>(std::llround(kStatusIntDeltaScale * profile.stat_leverage_mult *
+                                            static_cast<f64>(req.atk_int - req.def_int) / static_cast<f64>(int_sum)))
+            : 0;
     i64 rng_bonus = 0;
     if (req.is_party_caster) {
         if (req.rng_mode == sim::RngMode::Lucky) {
@@ -149,6 +155,7 @@ i64 EvalStatusAbilityHitChancePct(const StatusHitRequest& req) noexcept {
         } else if (req.rng_mode == sim::RngMode::Modern) {
             rng_bonus = kStatusModernBonusPct;
         }
+        rng_bonus += profile.status_hit_bias_pct;
     }
     const i64 raw = std::clamp<i64>(resisted + int_delta + rng_bonus, kStatusMinPct, kStatusMaxPct);
     if (req.is_party_caster && (req.rng_mode == sim::RngMode::Modern || req.rng_mode == sim::RngMode::Lucky)) {
@@ -159,10 +166,11 @@ i64 EvalStatusAbilityHitChancePct(const StatusHitRequest& req) noexcept {
 
 i64 EvalStatChangeDelta(const StatChangeScaleRequest& req) noexcept {
     if (req.delta == 0) return 0;
+    const ScalingFormulaProfile& profile = FormulaProfile(req.formula);
     if (req.delta > 0) {
         const f64 eff_int = static_cast<f64>(std::max<i64>(0, req.atk_int));
         const f64 max_bonus =
-            kBuffMaxBonusPct + ((req.is_party_caster && req.overdrive_boost) ? kBuffOverdriveBonusPct : 0.0);
+            profile.buff_max_bonus_pct + ((req.is_party_caster && req.overdrive_boost) ? kBuffOverdriveBonusPct : 0.0);
         const f64 bonus_pct = EvalHyperbolicCap(eff_int, max_bonus, kBuffIntHalfK);
         const i64 scaled = static_cast<i64>(
             std::llround(static_cast<f64>(req.delta) * (1.0 + (bonus_pct / static_cast<f64>(kMaxPercent)))));
@@ -172,7 +180,8 @@ i64 EvalStatChangeDelta(const StatChangeScaleRequest& req) noexcept {
     const f64 atk = static_cast<f64>(std::max<i64>(0, req.atk_int));
     const f64 def = static_cast<f64>(std::max<i64>(0, req.def_int));
     const f64 denom = atk + def + kDebuffIntAnchor;
-    const f64 factor = denom > 0.0 ? std::max(kDebuffMinFactor, 1.0 + (kDebuffRatioScale * (atk - def) / denom)) : 1.0;
+    const f64 factor =
+        denom > 0.0 ? std::max(kDebuffMinFactor, 1.0 + (profile.debuff_ratio_scale * (atk - def) / denom)) : 1.0;
     const i64 max_mag = req.target_is_boss ? kStatDebuffBossMaxMag : kStatDebuffNormalMaxMag;
     const i64 mag = std::clamp<i64>(static_cast<i64>(std::llround(static_cast<f64>(-req.delta) * factor)), 1, max_mag);
     return -mag;

@@ -383,6 +383,32 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
     CHECK(EvalStatChangeDelta({.delta = 45, .atk_int = 10000, .is_party_caster = true, .overdrive_boost = true}) == 50);
     CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = false}) == -25);
     CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = true}) == -18);
+    CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 200, .formula = ScalingFormula::Overdrive}) >
+          EvalStatChangeDelta({.delta = 10, .atk_int = 200, .formula = ScalingFormula::Classic}));
+    CHECK(EvalPhysicalHitChancePct({.raw_accuracy = 80,
+                                    .atk_agi = 100,
+                                    .def_agi = 50,
+                                    .is_party_attacker = true,
+                                    .rng_mode = sim::RngMode::Original,
+                                    .formula = ScalingFormula::Overdrive}) >
+          EvalPhysicalHitChancePct({.raw_accuracy = 80,
+                                    .atk_agi = 100,
+                                    .def_agi = 50,
+                                    .is_party_attacker = true,
+                                    .rng_mode = sim::RngMode::Original,
+                                    .formula = ScalingFormula::Tactical}));
+    CHECK(EvalStatusAbilityHitChancePct({.raw_hit_pct = 60,
+                                         .atk_int = 120,
+                                         .def_int = 60,
+                                         .is_party_caster = true,
+                                         .rng_mode = sim::RngMode::Original,
+                                         .formula = ScalingFormula::Overdrive}) >
+          EvalStatusAbilityHitChancePct({.raw_hit_pct = 60,
+                                         .atk_int = 120,
+                                         .def_int = 60,
+                                         .is_party_caster = true,
+                                         .rng_mode = sim::RngMode::Original,
+                                         .formula = ScalingFormula::Classic}));
 
     // Multi-phase boss StateMachine + blocking boss part.
     BaseAttributes boss_base{};

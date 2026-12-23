@@ -23,6 +23,11 @@ prerelease tags and sections here.
     default), `EvalStatusAbilityHitChancePct` (smooth opposed-INT `[35%, 95%]`, `100%` helpful
     allies, `0%` immune), and `EvalStatChangeDelta` (buffs capped at `+50`, debuffs capped at `-25`
     normal / `-18` boss).
+  - Synced full-spectrum `ScalingFormulaProfile` fields across all five curves (`player_growth_pct`,
+    `enemy_stat_mult` with damped Defense, `enemy_reward_mult`, `item_effect_mult`,
+    `weapon_effect_mult`, `buff_max_bonus_pct`, `debuff_ratio_scale`, `hit_evade_bias_pct`,
+    `status_hit_bias_pct`, `stat_leverage_mult`, `regen_mult`, and `percent_hp_bonus_pct`),
+    `ScalePlayerLevelUpGain`, `ItemUseSource`, and party `PercentHp` scaling.
 - **Visuals & Audio**
   - Added unified physical and spell critical hit feedback (flash, banner, camera punch, and audio
     cue `AudioCueKind::CritHit`, deduplicated per cast) and Defend damage halving in

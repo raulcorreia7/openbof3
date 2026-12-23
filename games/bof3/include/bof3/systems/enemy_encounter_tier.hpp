@@ -69,6 +69,9 @@ inline constexpr i32 kDefaultPartyEdgePct = 6;
 inline constexpr i64 kDefaultOpposedMinPct = 75;
 inline constexpr i64 kDefaultOpposedMaxPct = 130;
 inline constexpr f64 kDefaultOpposedExponent = 0.30;
+inline constexpr i32 kDefaultPlayerGrowthPct = 100;
+inline constexpr f64 kDefaultBuffMaxBonusPct = 40.0;
+inline constexpr f64 kDefaultDebuffRatioScale = 0.35;
 inline constexpr i32 kPackSubtleMaxExtra = 1;
 inline constexpr i32 kPackBalancedMaxExtra = 2;
 inline constexpr i32 kPackSwarmMaxExtra = 3;
@@ -88,6 +91,18 @@ struct ScalingFormulaProfile {
     i64 opposed_min_pct = kDefaultOpposedMinPct;
     i64 opposed_max_pct = kDefaultOpposedMaxPct;
     f64 opposed_exponent = kDefaultOpposedExponent;
+    i32 player_growth_pct = kDefaultPlayerGrowthPct;
+    f64 enemy_stat_mult = 1.0;
+    f64 enemy_reward_mult = 1.0;
+    f64 item_effect_mult = 1.0;
+    f64 weapon_effect_mult = 1.0;
+    f64 buff_max_bonus_pct = kDefaultBuffMaxBonusPct;
+    f64 debuff_ratio_scale = kDefaultDebuffRatioScale;
+    i32 hit_evade_bias_pct = 0;
+    i32 status_hit_bias_pct = 0;
+    f64 stat_leverage_mult = 1.0;
+    f64 regen_mult = 1.0;
+    i32 percent_hp_bonus_pct = 0;
 };
 
 enum class EnemyFamily : u8 {
@@ -179,15 +194,140 @@ inline constexpr std::array<TierExponentSpec, 5> kEncounterTierExponents{{
 
 inline constexpr std::array<ScalingFormulaProfile, 5> kScalingFormulaProfiles{{
     // Classic: gentle retail-faithful anchored power-law.
-    {ScalingFormula::Classic, 0.00, 1.00, 1.00, 35, 35, 35, 8, 2, 0, 4, 80, 125, 0.25},
+    {ScalingFormula::Classic,
+     0.00,
+     1.00,
+     1.00,
+     35,
+     35,
+     35,
+     8,
+     2,
+     0,
+     4,
+     80,
+     125,
+     0.25,
+     100,
+     1.00,
+     1.00,
+     1.00,
+     1.00,
+     20.0,
+     0.20,
+     0,
+     0,
+     0.90,
+     1.00,
+     0},
     // Balanced (default Modern): flat synchronized hits-to-kill across Lv 5..255.
-    {ScalingFormula::Balanced, 0.08, 0.96, 1.00, 42, 48, 45, 12, 3, 10, 5, 78, 126, 0.28},
+    {ScalingFormula::Balanced,
+     0.08,
+     0.96,
+     1.00,
+     42,
+     48,
+     45,
+     12,
+     3,
+     10,
+     5,
+     78,
+     126,
+     0.28,
+     100,
+     1.00,
+     1.00,
+     1.05,
+     1.10,
+     40.0,
+     0.35,
+     0,
+     0,
+     1.00,
+     1.05,
+     5},
     // Dynamic: mild mid-game progression curve with crisp opposed payoff.
-    {ScalingFormula::Dynamic, 0.12, 0.90, 1.02, 48, 55, 50, 14, 4, 12, 6, 74, 134, 0.34},
+    {ScalingFormula::Dynamic,
+     0.12,
+     0.90,
+     1.02,
+     48,
+     55,
+     50,
+     14,
+     4,
+     12,
+     6,
+     74,
+     134,
+     0.34,
+     105,
+     1.02,
+     1.04,
+     1.10,
+     1.15,
+     45.0,
+     0.40,
+     2,
+     3,
+     1.08,
+     1.08,
+     8},
     // Tactical: tighter party edge (+2%), wider opposed [78%..128%], tougher bosses.
-    {ScalingFormula::Tactical, 0.14, 0.95, 1.05, 38, 42, 40, 10, 3, 8, 2, 78, 128, 0.36},
+    {ScalingFormula::Tactical,
+     0.14,
+     0.95,
+     1.05,
+     38,
+     42,
+     40,
+     10,
+     3,
+     8,
+     2,
+     78,
+     128,
+     0.36,
+     100,
+     1.06,
+     1.08,
+     1.08,
+     1.12,
+     50.0,
+     0.48,
+     -2,
+     4,
+     1.25,
+     1.00,
+     6},
     // Overdrive: heroic power curve with elevated hyperbolic caps and boss counter-pressure.
-    {ScalingFormula::Overdrive, 0.16, 0.88, 1.08, 65, 75, 70, 22, 8, 18, 10, 72, 138, 0.35},
+    {ScalingFormula::Overdrive,
+     0.16,
+     0.88,
+     1.08,
+     65,
+     75,
+     70,
+     22,
+     8,
+     18,
+     10,
+     72,
+     138,
+     0.35,
+     112,
+     1.08,
+     1.12,
+     1.20,
+     1.25,
+     55.0,
+     0.45,
+     4,
+     6,
+     1.12,
+     1.18,
+     12},
 }};
 
 [[nodiscard]] constexpr bool IsBossEncounterTier(EnemyEncounterTier tier) noexcept {

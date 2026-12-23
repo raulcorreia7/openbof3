@@ -148,11 +148,66 @@ struct OpposedPair {
     return ApplyPct(base_out, kPercentScale + bonus + edge);
 }
 
+[[nodiscard]] f64 EnemyCurveStatMul(ScalingFormula formula, bool is_def, bool level_or_trial) noexcept {
+    if (!level_or_trial) return 1.0;
+    const f64 mult = FormulaProfile(formula).enemy_stat_mult;
+    return is_def ? (1.0 + (kEnemyDefMultDamping * (mult - 1.0))) : mult;
+}
+
+[[nodiscard]] i64 ScalePercentHpAbility(const AbilityScaleRequest& req, ScalingFormula formula) noexcept {
+    if (!req.favored_party || (formula == ScalingFormula::Classic && !req.overdrive_boost)) return req.value;
+    const i32 bonus_pct =
+        FormulaProfile(formula).percent_hp_bonus_pct + (req.overdrive_boost ? kOverdrivePercentHpBonusPct : 0);
+    return ApplyPct(req.value, kPercentScale + bonus_pct);
+}
+
+[[nodiscard]] i64 ScaleOffensiveItemEffect(const ItemScaleRequest& req, ScalingFormula formula,
+                                           f64 source_mult) noexcept {
+    const bool is_weapon_eff = req.source == ItemUseSource::WeaponEffect;
+    const i64 eff_stat = is_weapon_eff ? std::max(req.user_int, req.user_pwr / 2) : req.user_int;
+    const i64 lvl_scaled =
+        ScaleAnchoredSigned(req.amount, req.effective_level, req.base_level, kEnemyAbilityExponent, formula);
+    const i64 scaled =
+        ApplyPlayerEdgeAndComeback(lvl_scaled, eff_stat, req.scaling_pct, kPercentScale, req.curve, req.favored_party,
+                                   req.lucky_bonus, 0, req.target_max_pool, formula, req.overdrive_boost);
+    const i64 opp = req.target.valid
+                        ? EvalOpposedFactorPct(eff_stat, req.target.intelligence, req.scaling_pct, req.curve, formula)
+                        : kPercentScale;
+    return ClampScaledResult(static_cast<f64>(ApplyPct(scaled, opp)) * source_mult);
+}
+
+[[nodiscard]] i64 ScaleEnemyStatMultiplier(i64 scaled, const EnemyStatScaleRequest& req, EnemyEncounterTier tier,
+                                           ScalingFormula formula) noexcept {
+    const bool is_hp = req.kind == EnemyStatKind::Hp;
+    const bool is_ap = req.kind == EnemyStatKind::Ap;
+    const bool is_def = req.kind == EnemyStatKind::Defense;
+    const bool is_agi = req.kind == EnemyStatKind::Agility;
+    const bool level_or_trial = req.effective_level != req.base_level || req.dragon_trial != kDragonTrialNeutral;
+    const bool gets_pressure = !is_ap && !is_def && !is_agi;
+    if (!level_or_trial && (!IsBossEncounterTier(tier) || !gets_pressure) && (!req.overdrive_boost || !gets_pressure)) {
+        return scaled;
+    }
+    const i32 eff_lvl = ClampLevelForTrial(req.effective_level);
+    const DragonTrialProfile dt = EvalDragonTrialProfile(req.dragon_trial, eff_lvl, eff_lvl);
+    f64 mul = DragonTrialStatMultiplier(dt, is_hp, is_ap, is_agi, is_def) *
+              EnemyCurveStatMul(formula, is_def, level_or_trial);
+    if (gets_pressure) mul *= FormulaBossPressure(formula, tier, req.dragon_trial, is_hp, req.overdrive_boost);
+    return ClampScaledResult(static_cast<f64>(scaled) * mul, kMinScaledStatValue, kUnboundedScaleCeiling);
+}
+
 } // namespace
 
 bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept {
     return kind == EnemyAbilityKind::Physical || kind == EnemyAbilityKind::HybridPhysical ||
            kind == EnemyAbilityKind::Breath;
+}
+
+i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boost) noexcept {
+    if (gain <= 0) return gain;
+    if (formula == ScalingFormula::Classic && !overdrive_boost) return gain;
+    const i32 pct = FormulaProfile(formula).player_growth_pct + (overdrive_boost ? kOverdriveGrowthBonusPct : 0);
+    const i64 scaled = ApplyPct(gain, static_cast<i64>(pct));
+    return std::max(gain, scaled);
 }
 
 f64 EvalEffectiveGrowthLevel(f64 lvl) noexcept {
@@ -235,26 +290,14 @@ i64 ScaleEnemyStat(const EnemyStatScaleRequest& req) noexcept {
     const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
     const f64 exp = EnemyTierStatExponent(req.kind, tier);
     const i64 scaled = ScaleAnchoredSigned(req.value, req.effective_level, req.base_level, exp, formula);
-    const bool is_hp = req.kind == EnemyStatKind::Hp;
-    const bool is_ap = req.kind == EnemyStatKind::Ap;
-    const bool is_def = req.kind == EnemyStatKind::Defense;
-    const bool is_agi = req.kind == EnemyStatKind::Agility;
-    const bool gets_pressure = !is_ap && !is_def && !is_agi;
-    if (req.dragon_trial == kDragonTrialNeutral && (!IsBossEncounterTier(tier) || !gets_pressure) &&
-        (!req.overdrive_boost || !gets_pressure)) {
-        return scaled;
-    }
-    const i32 eff_lvl = ClampLevelForTrial(req.effective_level);
-    const DragonTrialProfile dt = EvalDragonTrialProfile(req.dragon_trial, eff_lvl, eff_lvl);
-    f64 mul = DragonTrialStatMultiplier(dt, is_hp, is_ap, is_agi, is_def);
-    if (gets_pressure) {
-        mul *= FormulaBossPressure(formula, tier, req.dragon_trial, is_hp, req.overdrive_boost);
-    }
-    return ClampScaledResult(static_cast<f64>(scaled) * mul, kMinScaledStatValue, kUnboundedScaleCeiling);
+    return ScaleEnemyStatMultiplier(scaled, req, tier, formula);
 }
 
 i64 ScaleAbilityDamage(const AbilityScaleRequest& req) noexcept {
-    if (!req.enabled || req.value == 0 || IsUntouchedAbilityKind(req.kind)) return req.value;
+    if (!req.enabled || req.value == 0) return req.value;
+    const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
+    if (req.kind == EnemyAbilityKind::PercentHp) return ScalePercentHpAbility(req, formula);
+    if (IsUntouchedAbilityKind(req.kind)) return req.value;
     const EnemyEncounterTier tier = ResolveRequestTier(req.tier, req.is_boss, req.boss_scaling_mode);
     if (req.kind == EnemyAbilityKind::Heal || req.kind == EnemyAbilityKind::Revive) {
         return ScaleHealAmount({req.value, req.base_level, req.effective_level, req.user_stats.intelligence,
@@ -263,7 +306,6 @@ i64 ScaleAbilityDamage(const AbilityScaleRequest& req) noexcept {
                                 req.enabled, req.tier, req.boss_scaling_mode, req.formula, req.overdrive_boost});
     }
     if (tier == EnemyEncounterTier::ScriptedEvent && !req.favored_party) return req.value;
-    const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
     const i64 base_out = EvalAbilityBaseValue(req, tier, formula);
     const OpposedPair pair = ResolveOpposedPair(req);
     const i64 scaled = ApplyPartyAbilityBonus(base_out, req, pair, FormulaProfile(formula));
@@ -305,18 +347,13 @@ i64 ScaleHealAmount(const HealScaleRequest& req) noexcept {
 
 i64 ScaleItemEffect(const ItemScaleRequest& req) noexcept {
     if (!req.enabled || req.amount == 0) return req.amount;
-    if (req.kind == ItemEffectKind::Offensive) {
-        const i64 lvl_scaled = ScaleAnchoredSigned(req.amount, req.effective_level, req.base_level,
-                                                   kEnemyAbilityExponent, ScalingFormulaFromCurve(req.curve));
-        const i64 scaled =
-            ApplyPlayerEdgeAndComeback(lvl_scaled, req.user_int, req.scaling_pct, kPercentScale, req.curve,
-                                       req.favored_party, req.lucky_bonus, 0, req.target_max_pool);
-        const i64 opp = req.target.valid
-                            ? EvalOpposedFactorPct(req.user_int, req.target.intelligence, req.scaling_pct, req.curve)
-                            : kPercentScale;
-        return ApplyPct(scaled, opp);
-    }
-    if (req.scaling_pct == 0 && req.target_max_pool <= req.retail_ref_max) return req.amount;
+    const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
+    const ScalingFormulaProfile& profile = FormulaProfile(formula);
+    const f64 source_mult =
+        req.source == ItemUseSource::WeaponEffect ? profile.weapon_effect_mult : profile.item_effect_mult;
+    if (req.kind == ItemEffectKind::Offensive) return ScaleOffensiveItemEffect(req, formula, source_mult);
+    const bool active = req.scaling_pct != 0 || req.target_max_pool > req.retail_ref_max || req.formula.has_value();
+    if (!active) return req.amount;
     const bool neg = req.amount < 0;
     f64 mag = static_cast<f64>(neg ? -req.amount : req.amount);
     if (req.retail_ref_max > 0 && req.target_max_pool > req.retail_ref_max) {
@@ -325,7 +362,8 @@ i64 ScaleItemEffect(const ItemScaleRequest& req) noexcept {
     const i64 rounded = ClampScaledResult(mag, kMinScaledStatValue, kUnboundedScaleCeiling);
     const auto gentle_pct = static_cast<i32>(std::llround(static_cast<f64>(req.scaling_pct) * kConsumableIntFactor));
     i64 out = ApplyPlayerEdgeAndComeback(rounded, req.user_int, gentle_pct, kPercentScale, req.curve, req.favored_party,
-                                         req.lucky_bonus, 0, req.target_max_pool);
+                                         req.lucky_bonus, 0, req.target_max_pool, formula, req.overdrive_boost);
+    out = ClampScaledResult(static_cast<f64>(out) * source_mult, kMinScaledStatValue, kUnboundedScaleCeiling);
     if (req.target.valid) out = ApplyPct(out, EvalTriageUrgencyPct(req.target.hp, req.target.max_hp));
     return neg ? -out : out;
 }

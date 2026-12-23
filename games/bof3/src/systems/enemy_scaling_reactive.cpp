@@ -86,9 +86,22 @@ u32 ComputeEnemyPackDelta(EnemyPackScaling mode, i32 encounter_id, EnemyEncounte
     return static_cast<u32>(std::clamp<i64>(raw, 0, max_extra));
 }
 
+namespace {
+
+[[nodiscard]] bool IsRegenScalingActive(const RegenScaleRequest& req) noexcept {
+    return req.formula.has_value() || req.field_regen_pct != 0 || req.max_hp > kDefaultPoolRefMax ||
+           req.defense_or_int > 0;
+}
+
+[[nodiscard]] f64 RegenCurveMultiplier(const RegenScaleRequest& req, f64 scaled) noexcept {
+    if (scaled <= 0.0) return 1.0;
+    return FormulaProfile(req.formula.value_or(ScalingFormula::Balanced)).regen_mult;
+}
+
+} // namespace
+
 i64 ScaleRegenStep(const RegenScaleRequest& req) noexcept {
-    if (!req.enabled || req.value == 0) return req.value;
-    if (req.field_regen_pct == 0 && req.max_hp <= kDefaultPoolRefMax && req.defense_or_int <= 0) return req.value;
+    if (!req.enabled || req.value == 0 || !IsRegenScalingActive(req)) return req.value;
     f64 scaled = static_cast<f64>(req.value);
     if (req.max_hp > kDefaultRegenRefHp) {
         scaled *= std::sqrt(static_cast<f64>(req.max_hp) / static_cast<f64>(kDefaultRegenRefHp));
@@ -99,6 +112,7 @@ i64 ScaleRegenStep(const RegenScaleRequest& req) noexcept {
     if (req.field_regen_pct != 0) {
         scaled *= (1.0 + static_cast<f64>(req.field_regen_pct) / static_cast<f64>(kPercentScale));
     }
+    scaled *= RegenCurveMultiplier(req, scaled);
     if (scaled > 0.0 && req.current_hp > 0 && req.max_hp > 0) {
         scaled *= static_cast<f64>(EvalTriageUrgencyPct(req.current_hp, req.max_hp)) / static_cast<f64>(kPercentScale);
     }
@@ -121,16 +135,18 @@ i64 ScaleHazardDamage(const HazardScaleRequest& req) noexcept {
 namespace {
 
 [[nodiscard]] i64 ScaleRewardCurrency(const RewardScaleRequest& req) noexcept {
+    const ScalingFormula active_formula = req.formula.value_or(ScalingFormulaFromCurve(req.curve));
     const f64 exp = req.kind == RewardKind::Exp ? kEnemyExpExponent : kEnemyZennyExponent;
-    const i64 base_out =
-        ScaleAnchoredReward(req.value, req.effective_level, req.base_level, exp, ScalingFormulaFromCurve(req.curve));
+    const i64 base_out = ScaleAnchoredReward(req.value, req.effective_level, req.base_level, exp, active_formula);
     const i64 diff_pct = EvalEncounterDifficultyPct(req.effective_level - req.base_level, req.extra_pack_count);
     const DragonTrialProfile dt = EvalDragonTrialProfile(req.dragon_trial);
     const f64 dt_mul = req.kind == RewardKind::Exp ? dt.exp_mul : dt.zenny_mul;
     const bool is_scaled = req.effective_level != req.base_level || req.dragon_trial != kDragonTrialNeutral;
+    const f64 reward_mult = is_scaled ? FormulaProfile(active_formula).enemy_reward_mult : 1.0;
     const f64 boss_bonus = ((req.is_boss || IsBossEncounterTier(req.tier)) && is_scaled) ? kBossRewardBonusFactor : 1.0;
     return ClampScaledResult(static_cast<f64>(base_out) *
-                             (static_cast<f64>(diff_pct) / static_cast<f64>(kPercentScale)) * dt_mul * boss_bonus);
+                             (static_cast<f64>(diff_pct) / static_cast<f64>(kPercentScale)) * dt_mul * reward_mult *
+                             boss_bonus);
 }
 
 [[nodiscard]] i64 ScaleRewardReinforcements(const RewardScaleRequest& req) noexcept {

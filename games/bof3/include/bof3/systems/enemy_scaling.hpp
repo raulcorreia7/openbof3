@@ -52,6 +52,9 @@ inline constexpr f64 kPlayerStatHalfK = 220.0;
 inline constexpr f64 kOverdriveBoostBonusPct = 18.0;
 inline constexpr i32 kOverdriveEdgeBonusPct = 4;
 inline constexpr i32 kOverdriveSpellCritBonusPct = 4;
+inline constexpr i32 kOverdriveGrowthBonusPct = 6;
+inline constexpr i32 kOverdrivePercentHpBonusPct = 6;
+inline constexpr f64 kEnemyDefMultDamping = 0.5;
 inline constexpr f64 kGrowthEarlyKnee = 40.0;
 inline constexpr f64 kGrowthLegacyCap = 99.0;
 inline constexpr f64 kGrowthEarlyEnd = 42.0;
@@ -90,6 +93,7 @@ enum class EnemyAbilityKind : u8 {
     StatChange,
 };
 enum class ItemEffectKind : u8 { HpHeal = 0, ApRestore, Offensive };
+enum class ItemUseSource : u8 { Consumable = 0, WeaponEffect = 1, ArmorEffect = 2, AccessoryEffect = 3 };
 enum class RewardKind : u8 { Exp = 0, Zenny, PackCount, Reinforcements };
 enum class EconomyKind : u8 { ShopBuy = 0, ShopSell, InnCost, ApCost };
 enum class AdventureRateKind : u8 { CasinoPayout = 0, FairyBuildPower, FishingBite, DropRate, StealRate, EscapeRate };
@@ -203,6 +207,10 @@ struct ItemScaleRequest {
     bool lucky_bonus = false;
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
     bool enabled = true;
+    ItemUseSource source = ItemUseSource::Consumable;
+    i64 user_pwr = 0;
+    Opt<ScalingFormula> formula = std::nullopt;
+    bool overdrive_boost = false;
 };
 struct RegenScaleRequest {
     i64 value = 0;
@@ -212,6 +220,7 @@ struct RegenScaleRequest {
     i32 field_regen_pct = 0;
     bool favored_party = false;
     bool enabled = true;
+    Opt<ScalingFormula> formula = std::nullopt;
 };
 struct HazardScaleRequest {
     i64 value = 0;
@@ -234,6 +243,7 @@ struct RewardScaleRequest {
     EnemyEncounterTier tier = EnemyEncounterTier::Normal;
     EnemyPackScaling enemy_pack_scaling = EnemyPackScaling::Off;
     i32 encounter_id = encounter_ids::kRandom;
+    Opt<ScalingFormula> formula = std::nullopt;
 };
 struct EconomyScaleRequest {
     i64 value = 0;
@@ -283,6 +293,7 @@ struct AdventureScaleRequest {
     return value == kSentinelVitalValue;
 }
 [[nodiscard]] bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept;
+[[nodiscard]] i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boost = false) noexcept;
 [[nodiscard]] f64 EvalEffectiveGrowthLevel(f64 lvl) noexcept;
 [[nodiscard]] f64 EvalAnchoredLevelRatio(i64 target_level, i64 base_level, ScalingFormula formula) noexcept;
 [[nodiscard]] f64 EvalCurveFactor(i64 target_level, i64 base_level, sim::ScaleCurve curve) noexcept;

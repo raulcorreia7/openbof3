@@ -4,6 +4,7 @@
 // Diablo/PoE affixes with aura sockets, spells with FeedbackCue, and swappable rulesets.
 
 #include <bof3/systems/battle_turn_regen.hpp>
+#include <bof3/systems/enemy_encounter_tier.hpp>
 #include <bof3/systems/stats.hpp>
 #include <engine/base/containers/small_vector.hpp>
 #include <engine/base/containers/state_machine.hpp>
@@ -198,6 +199,7 @@ struct HitChanceRequest {
     i64 def_evasion = 0;
     bool is_party_attacker = false;
     sim::RngMode rng_mode = sim::RngMode::Original;
+    ScalingFormula formula = ScalingFormula::Balanced;
 };
 
 struct EvadeChanceRequest {
@@ -208,6 +210,7 @@ struct EvadeChanceRequest {
     bool is_party_defender = false;
     sim::RngMode rng_mode = sim::RngMode::Original;
     bool overdrive_scaling = false;
+    ScalingFormula formula = ScalingFormula::Balanced;
 };
 
 inline constexpr i64 kReviveClassicHitPct = 75;
@@ -226,6 +229,7 @@ struct ReviveHitRequest {
     bool is_party_target = true;
     sim::RngMode rng_mode = sim::RngMode::Original;
     bool scaling_active = false;
+    ScalingFormula formula = ScalingFormula::Balanced;
 };
 
 struct StatusHitRequest {
@@ -236,6 +240,7 @@ struct StatusHitRequest {
     bool is_party_caster = false;
     bool same_side_helpful = false;
     sim::RngMode rng_mode = sim::RngMode::Original;
+    ScalingFormula formula = ScalingFormula::Balanced;
 };
 
 struct StatChangeScaleRequest {
@@ -245,6 +250,7 @@ struct StatChangeScaleRequest {
     bool is_party_caster = false;
     bool target_is_boss = false;
     bool overdrive_boost = false;
+    ScalingFormula formula = ScalingFormula::Balanced;
 };
 
 [[nodiscard]] i64 EvalTrueHitAboveHalf(i64 pct) noexcept;

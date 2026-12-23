@@ -415,6 +415,54 @@ TEST_CASE("enemy_scaling covers items, regen, hazards, economy, agile crits, and
     CHECK(ScaleAdventureRate({100, AdventureRateKind::DropRate, 100, 100, 400, 0, 0u}) <
           ScaleAdventureRate({100, AdventureRateKind::DropRate, 100, 400, 100, 0, 0u}));
 
+    // Full-spectrum ScalingFormulaProfile differentiation across all domains.
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Classic, false) == 20);
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, false) >
+          ScalePlayerLevelUpGain(20, ScalingFormula::Dynamic, false));
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, true) >
+          ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, false));
+    CHECK(ScaleEnemyStat({1000, EnemyStatKind::Power, 10, 50, sim::ScaleCurve::Revamped, 0, false, true,
+                          EnemyEncounterTier::Normal, BossScalingMode::TieredBosses, ScalingFormula::Overdrive}) >
+          ScaleEnemyStat({1000, EnemyStatKind::Power, 10, 50, sim::ScaleCurve::Revamped, 0, false, true,
+                          EnemyEncounterTier::Normal, BossScalingMode::TieredBosses, ScalingFormula::Classic}));
+    CHECK(ScaleReward({100, RewardKind::Exp, 10, 10, 4, 0, 0u, sim::ScaleCurve::Revamped, 4, false, true,
+                       EnemyEncounterTier::Normal, EnemyPackScaling::Off, encounter_ids::kRandom,
+                       ScalingFormula::Overdrive}) >
+          ScaleReward({100, RewardKind::Exp, 10, 10, 4, 0, 0u, sim::ScaleCurve::Revamped, 4, false, true,
+                       EnemyEncounterTier::Normal, EnemyPackScaling::Off, encounter_ids::kRandom,
+                       ScalingFormula::Classic}));
+    CHECK(ScaleItemEffect({.amount = 100,
+                           .kind = ItemEffectKind::Offensive,
+                           .user_int = 40,
+                           .base_level = 10,
+                           .effective_level = 10,
+                           .scaling_pct = 100,
+                           .favored_party = true,
+                           .source = ItemUseSource::WeaponEffect,
+                           .user_pwr = 400,
+                           .formula = ScalingFormula::Overdrive}) >
+          ScaleItemEffect({.amount = 100,
+                           .kind = ItemEffectKind::Offensive,
+                           .user_int = 40,
+                           .base_level = 10,
+                           .effective_level = 10,
+                           .scaling_pct = 100,
+                           .favored_party = true,
+                           .source = ItemUseSource::Consumable,
+                           .user_pwr = 400,
+                           .formula = ScalingFormula::Classic}));
+    CHECK(ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Overdrive}) >
+          ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Classic}));
+    CHECK(ScaleAbilityDamage({.value = 100,
+                              .kind = EnemyAbilityKind::PercentHp,
+                              .favored_party = true,
+                              .formula = ScalingFormula::Classic}) == 100);
+    CHECK(ScaleAbilityDamage({.value = 100,
+                              .kind = EnemyAbilityKind::PercentHp,
+                              .favored_party = true,
+                              .formula = ScalingFormula::Overdrive,
+                              .overdrive_boost = true}) == 118);
+
     EnemyScalingConfig cfg{};
     cfg.enabled = true;
     entt::registry reg;
