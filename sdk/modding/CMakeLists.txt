@@ -103,41 +103,30 @@ foreach(target IN ITEMS openbof_sdk_modding_data openbof_sdk_modding_package ope
 endforeach()
 
 if(BUILD_TESTING)
-	add_executable(sdk_modding_data_tests)
-	target_link_libraries(sdk_modding_data_tests
-		PRIVATE
-			openbof::sdk_modding_data
-			engine::test_main
-			engine::warnings
+	add_executable(sdk_modding_tests
+		tests/prototype_registry_test.cpp
+		tests/package_read_test.cpp
+		tests/hooks_triggers_test.cpp
+		tests/trigger_lifetime_test.cpp
+		tests/two_stage_loader_test.cpp
+		tests/transaction_test.cpp
+		tests/mod_runtime_test.cpp
+		tests/custom_area_test.cpp
+		tests/unlocked_scale_test.cpp
+		tests/subsystem_registry_test.cpp
 	)
-	add_doctest_source(sdk_modding_data_tests sdk_modding_prototype_registry tests/prototype_registry_test.cpp)
-
-	add_executable(sdk_modding_package_tests)
-	target_link_libraries(sdk_modding_package_tests
-		PRIVATE
-			openbof::sdk_modding_package
-			engine::test_main
-			engine::warnings
-	)
-	add_doctest_source(sdk_modding_package_tests sdk_modding_package_read tests/package_read_test.cpp)
-
-	add_executable(sdk_modding_tests)
 	target_include_directories(sdk_modding_tests PRIVATE "${PROJECT_SOURCE_DIR}/sdk/tests/include")
 	target_link_libraries(sdk_modding_tests
 		PRIVATE
 			openbof::sdk_modding
+			openbof::sdk_modding_package
+			openbof::sdk_modding_data
 			engine::platform
 			engine::test_main
 			engine::warnings
 	)
-	add_doctest_source(sdk_modding_tests sdk_modding_hooks_triggers tests/hooks_triggers_test.cpp)
-	add_doctest_source(sdk_modding_tests sdk_modding_trigger_lifetime tests/trigger_lifetime_test.cpp)
-	add_doctest_source(sdk_modding_tests sdk_modding_two_stage_loader tests/two_stage_loader_test.cpp)
-	add_doctest_source(sdk_modding_tests sdk_modding_transaction tests/transaction_test.cpp)
-	add_doctest_source(sdk_modding_tests sdk_modding_mod_runtime tests/mod_runtime_test.cpp)
-	add_doctest_source(sdk_modding_tests sdk_modding_custom_area tests/custom_area_test.cpp)
-	add_doctest_source(sdk_modding_tests sdk_modding_unlocked_scale tests/unlocked_scale_test.cpp)
-	add_doctest_source(sdk_modding_tests sdk_modding_subsystem_registry tests/subsystem_registry_test.cpp)
+	add_test(NAME sdk_modding_tests COMMAND sdk_modding_tests)
+	set_tests_properties(sdk_modding_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
 	find_package(Python3 COMPONENTS Interpreter)
 	if(Python3_Interpreter_FOUND AND Python3_VERSION VERSION_GREATER_EQUAL "3.11")

@@ -338,27 +338,7 @@ if(BASE_BUILD_RUNTIME)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
-	add_executable(base_io_tests
-		tests/base/base.cpp
-		tests/base/record.cpp
-		tests/io/source.cpp
-		tests/io/path.cpp
-		tests/io/vfs.cpp
-		tests/io/packages.cpp
-		tests/io/read_queue.cpp
-		tests/io/save_archive.cpp
-		tests/io/dev_overlay_test.cpp
-		tests/platform/directory_mount.cpp
-		tests/platform/writable_directory.cpp
-	)
 	find_package(Threads REQUIRED)
-	target_link_libraries(base_io_tests PRIVATE engine::platform engine::test_main engine::warnings Threads::Threads)
-	if(BASE_ZIP)
-		target_sources(base_io_tests PRIVATE tests/platform/zip_mount.cpp)
-		target_link_libraries(base_io_tests PRIVATE ZLIB::ZLIB)
-	endif()
-	add_test(NAME base_io_tests COMMAND base_io_tests)
-	set_tests_properties(base_io_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 	if(NOT CMAKE_CROSSCOMPILING)
 		add_test(NAME base_consumer COMMAND "${CMAKE_CTEST_COMMAND}"
 			--build-and-test "${CMAKE_CURRENT_SOURCE_DIR}/tests/consumer" "${CMAKE_CURRENT_BINARY_DIR}/consumer"
@@ -388,8 +368,44 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::platform)
 endif()
 
 if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::base)
-	add_executable(engine_base_tests)
-	target_link_libraries(engine_base_tests PRIVATE engine::base engine::platform engine::paths engine::test_main engine::warnings)
+	add_executable(engine_base_tests
+		tests/base/base.cpp
+		tests/base/record.cpp
+		tests/io/source.cpp
+		tests/io/path.cpp
+		tests/io/vfs.cpp
+		tests/io/packages.cpp
+		tests/io/read_queue.cpp
+		tests/io/save_archive.cpp
+		tests/io/dev_overlay_test.cpp
+		tests/platform/directory_mount.cpp
+		tests/platform/writable_directory.cpp
+		tests/clock.cpp
+		tests/types_strings.cpp
+		tests/arena.cpp
+		tests/spsc_ring.cpp
+		tests/rng.cpp
+		tests/jobs.cpp
+		tests/vfs_assets.cpp
+		tests/format_adapters.cpp
+		tests/sha256.cpp
+		tests/markdown.cpp
+		tests/logging_memory.cpp
+		tests/crash_report_test.cpp
+		tests/achievements_test.cpp
+		tests/perf_primitives_test.cpp
+		tests/quad_geometry_test.cpp
+		tests/color_bounds_test.cpp
+		tests/math_test.cpp
+		tests/primitives_test.cpp
+		tests/containers_test.cpp
+		tests/io/json_toml_test.cpp
+	)
+	target_link_libraries(engine_base_tests PRIVATE engine::base engine::platform engine::paths engine::test_main engine::warnings Threads::Threads)
+	if(BASE_ZIP)
+		target_sources(engine_base_tests PRIVATE tests/platform/zip_mount.cpp)
+		target_link_libraries(engine_base_tests PRIVATE ZLIB::ZLIB)
+	endif()
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		# Shared library uses -fPIC while test executable uses -fPIE, so GCC cannot REUSE_FROM engine_base.
 		target_precompile_headers(engine_base_tests PRIVATE
@@ -406,16 +422,6 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::base)
 			<vector>
 		)
 	endif()
-	foreach(name IN ITEMS clock types_strings arena spsc_ring rng jobs vfs_assets format_adapters sha256 markdown logging_memory)
-		add_doctest_source(engine_base_tests engine_base_${name} tests/${name}.cpp)
-	endforeach()
-	add_doctest_source(engine_base_tests engine_base_crash_report tests/crash_report_test.cpp)
-	add_doctest_source(engine_base_tests engine_base_achievements tests/achievements_test.cpp)
-	add_doctest_source(engine_base_tests engine_base_perf_primitives tests/perf_primitives_test.cpp)
-	add_doctest_source(engine_base_tests engine_base_quad_geometry tests/quad_geometry_test.cpp)
-	add_doctest_source(engine_base_tests engine_base_color_bounds tests/color_bounds_test.cpp)
-	add_doctest_source(engine_base_tests engine_base_math tests/math_test.cpp)
-	add_doctest_source(engine_base_tests engine_base_primitives tests/primitives_test.cpp)
-	add_doctest_source(engine_base_tests engine_base_containers tests/containers_test.cpp)
-	add_doctest_source(engine_base_tests engine_base_json_toml tests/io/json_toml_test.cpp)
+	add_test(NAME engine_base_tests COMMAND engine_base_tests)
+	set_tests_properties(engine_base_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

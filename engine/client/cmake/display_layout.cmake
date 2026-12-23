@@ -8,5 +8,5 @@ target_sources(engine_client PUBLIC
 		include/engine/client/display_layout.hpp
 )
 if(BUILD_TESTING)
-	add_doctest_source(engine_client_tests engine_client_display_layout tests/display_layout_test.cpp)
+	target_sources(engine_client_tests PRIVATE tests/display_layout_test.cpp)
 endif()

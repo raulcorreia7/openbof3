@@ -12,7 +12,9 @@ target_sources(engine_client PUBLIC
 		include/engine/client/lightmaps.hpp
 )
 if(BUILD_TESTING)
-	add_doctest_source(engine_client_tests engine_client_vsm tests/vsm_test.cpp)
-	add_doctest_source(engine_client_tests engine_client_sky_light tests/sky_light_test.cpp)
-	add_doctest_source(engine_client_tests engine_client_lightmaps tests/lightmaps_test.cpp)
+	target_sources(engine_client_tests PRIVATE
+		tests/vsm_test.cpp
+		tests/sky_light_test.cpp
+		tests/lightmaps_test.cpp
+	)
 endif()

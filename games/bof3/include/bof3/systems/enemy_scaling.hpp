@@ -16,7 +16,6 @@ inline constexpr f64 kEnemyApExponent = kEncounterTierExponents[0].ap;
 inline constexpr f64 kEnemyCoreStatExponent = kEncounterTierExponents[0].power;
 inline constexpr f64 kEnemyDefenseExponent = kEncounterTierExponents[0].defense;
 inline constexpr f64 kEnemyAgiExponent = kEncounterTierExponents[0].agility;
-inline constexpr f64 kEnemyIntExponent = kEncounterTierExponents[0].intelligence;
 inline constexpr f64 kEnemyAbilityExponent = kEncounterTierExponents[0].ability;
 inline constexpr f64 kEnemyExpExponent = 2.00;
 inline constexpr f64 kEnemyZennyExponent = 1.60;

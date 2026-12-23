@@ -34,6 +34,20 @@ prerelease tags and sections here.
     `battle`, `inventory`, `scaling`, `atmosphere`, `flags`, `dialogue`, `shop`, `encounters`,
     `camera`, `audio`, and `locale`).
 
+### Changed
+
+- **For Developers**
+  - Consolidated fragmented doctest executables (`34 -> 18` in `linux-dev`) and CTest fan-out
+    (`213 -> 32`) into cohesive per-module suite executables while preserving all `979` doctest test
+    cases: merged 11 client allocation tests into `engine_client_alloc_tests`, 3 sim allocation
+    tests into `engine_sim_alloc_tests` using the shared `fixtures::AllocationCounter`, folded
+    `base_io_tests` into `engine_base_tests`, folded `audio_test.cpp` into `engine_client_tests`,
+    and merged `sdk_modding_data_tests` and `sdk_modding_package_tests` into `sdk_modding_tests`.
+  - Updated `Makefile` targets (`test-rpi3`, `test-steamdeck`, `tsan`) to invoke consolidated suite
+    binaries with `--source-file` filters.
+  - Removed 8 unreferenced duplicate exponent aliases (`kBoss*Exponent` in `world_tier.hpp` and
+    `kEnemyIntExponent` in `enemy_scaling.hpp`).
+
 ### Fixed
 
 - **For Players**

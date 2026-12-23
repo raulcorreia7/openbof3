@@ -13,15 +13,9 @@ target_sources(engine_client PUBLIC
 )
 
 if(BUILD_TESTING)
-	add_executable(engine_client_gpu_particles_tests tests/gpu_particles_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_gpu_particles_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_gpu_particles COMMAND engine_client_gpu_particles_tests)
-
-	add_executable(engine_client_fluid_sim_tests tests/fluid_sim_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_fluid_sim_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_fluid_sim COMMAND engine_client_fluid_sim_tests)
-
-	add_executable(engine_client_camera_shake_tests tests/camera_shake_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_camera_shake_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_camera_shake COMMAND engine_client_camera_shake_tests)
+	target_sources(engine_client_alloc_tests PRIVATE
+		tests/gpu_particles_test.cpp
+		tests/fluid_sim_test.cpp
+		tests/camera_shake_test.cpp
+	)
 endif()
