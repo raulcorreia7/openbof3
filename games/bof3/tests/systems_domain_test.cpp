@@ -303,6 +303,64 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
     CHECK(modern_rules.CheckExamineLearn(10, 4u, modern_rng, pity));
     CHECK(modern_rules.CheckEscape(runner, 100, 3u, modern_rng, pity));
 
+    // Unified hit/evasion helpers and non-halved evasion in ModernRules::CheckHit / CheckHitWithAttacker.
+    CHECK(EvalTrueHitAboveHalf(40) == 40);
+    CHECK(EvalTrueHitAboveHalf(50) == 50);
+    CHECK(EvalTrueHitAboveHalf(80) == sim::EvalTrueHit2rn(80));
+    CHECK(EvalPhysicalHitChancePct({.raw_accuracy = 90,
+                                    .atk_agi = 50,
+                                    .def_agi = 50,
+                                    .atk_level = 20,
+                                    .def_level = 20,
+                                    .def_evasion = 20,
+                                    .is_party_attacker = false,
+                                    .rng_mode = sim::RngMode::Original}) == 80);
+    CHECK(EvalPhysicalHitChancePct({.raw_accuracy = 10,
+                                    .atk_agi = 1,
+                                    .def_agi = 500,
+                                    .atk_level = 1,
+                                    .def_level = 99,
+                                    .def_evasion = 100,
+                                    .is_party_attacker = false,
+                                    .rng_mode = sim::RngMode::Original}) == 25);
+    CHECK(EvalPhysicalHitChancePct({.raw_accuracy = 90,
+                                    .atk_agi = 50,
+                                    .def_agi = 50,
+                                    .is_party_attacker = true,
+                                    .rng_mode = sim::RngMode::Modern}) == sim::EvalTrueHit2rn(93));
+    CHECK(EvalPhysicalEvadeChancePct({.raw_evasion = 30,
+                                      .atk_agi = 50,
+                                      .def_agi = 50,
+                                      .atk_accuracy = 90,
+                                      .is_party_defender = true,
+                                      .rng_mode = sim::RngMode::Modern,
+                                      .overdrive_scaling = true}) == 42);
+    CHECK(EvalPhysicalEvadeChancePct({.raw_evasion = 90,
+                                      .atk_agi = 1,
+                                      .def_agi = 500,
+                                      .atk_accuracy = 50,
+                                      .is_party_defender = true,
+                                      .rng_mode = sim::RngMode::Lucky,
+                                      .overdrive_scaling = true}) == 65);
+    ResolvedAttributes agile_defender{};
+    agile_defender.evasion = 40.0;
+    agile_defender.agility = 120;
+    agile_defender.level = 30;
+    ResolvedAttributes slow_attacker{};
+    slow_attacker.agility = 30;
+    slow_attacker.level = 20;
+    sim::DeterministicRng hit_rng_a{77u, sim::RngMode::Modern};
+    sim::DeterministicRng hit_rng_b{77u, sim::RngMode::Modern};
+    i32 hits_no_eva = 0;
+    i32 hits_high_eva = 0;
+    ResolvedAttributes no_eva_defender = agile_defender;
+    no_eva_defender.evasion = 0.0;
+    for (i32 i = 0; i < 400; ++i) {
+        if (modern_rules.CheckHitWithAttacker(95.0, slow_attacker, no_eva_defender, false, hit_rng_a)) ++hits_no_eva;
+        if (modern_rules.CheckHitWithAttacker(95.0, slow_attacker, agile_defender, false, hit_rng_b)) ++hits_high_eva;
+    }
+    CHECK(hits_high_eva < hits_no_eva - 100);
+
     // Multi-phase boss StateMachine + blocking boss part.
     BaseAttributes boss_base{};
     boss_base.max_hp = 2400;

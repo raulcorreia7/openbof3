@@ -42,6 +42,16 @@ prerelease tags and sections here.
   - Replaced zero-padding fallback reinforcement placement with strict grid breathing room and
     isometric camera-ray visual separation, scanning unused retail formation slots before spiraling
     and falling back to smaller or different normal area companions (skipping rather than overlapping).
+  - Recalibrated enemy scaling with piecewise effective growth levels (`EvalEffectiveGrowthLevel`),
+    lowered tier exponents (`Normal` HP `1.08` through `SuperBoss` HP `1.20`), gentler Dragon Trials
+    with separate `def_mul`, post-99 logarithmic progression, separated boss trial bonuses
+    (`+0.015` HP, `+0.008` PWR/INT/Ability per tier), and `1.04` Overdrive pressure restricted to
+    HP, PWR, INT, and Ability.
+  - Capped enemy opposed-stat modifiers at `100%` for physical/hybrid attacks and `112%` for
+    magic/dragon/drain while keeping downward mitigation intact.
+  - Unified physical hit, 2RN above-50% smoothing, and evasion formulas (`EvalTrueHitAboveHalf`,
+    `EvalPhysicalHitChancePct`, `EvalPhysicalEvadeChancePct`) and fixed `ModernRules::CheckHit` so
+    player evasion is never halved (adding `IBattleRules::CheckHitWithAttacker`).
 
 ## [0.1.0] - 2026-12-23
 
