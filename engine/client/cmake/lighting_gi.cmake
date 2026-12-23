@@ -14,6 +14,6 @@ target_sources(engine_client PUBLIC
 
 if(BUILD_TESTING)
 	foreach(name IN ITEMS material_maps shadow_atlas gi_volumetrics)
-		add_doctest_source(engine_client_tests engine_client_${name} tests/${name}_test.cpp)
+		target_sources(engine_client_tests PRIVATE tests/${name}_test.cpp)
 	endforeach()
 endif()

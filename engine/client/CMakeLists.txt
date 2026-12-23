@@ -198,7 +198,9 @@ if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_T
 endif()
 
 if(BUILD_TESTING)
-	add_executable(engine_client_tests)
+	add_executable(engine_client_tests
+		tests/audio_test.cpp
+	)
 	target_link_libraries(engine_client_tests PRIVATE engine::client engine::test_main engine::warnings)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		# Static library uses -fPIC while test executable uses -fPIE, so GCC cannot REUSE_FROM engine_client.
@@ -217,14 +219,16 @@ if(BUILD_TESTING)
 	endif()
 	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
-		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
+		target_sources(engine_client_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)
 	endif()
 	foreach(name IN LISTS client_test_names)
-		add_doctest_source(engine_client_tests engine_client_${name} tests/${name}_test.cpp)
+		target_sources(engine_client_tests PRIVATE tests/${name}_test.cpp)
 	endforeach()
+	add_test(NAME engine_client_tests COMMAND engine_client_tests)
+	set_tests_properties(engine_client_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 	if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-		set_tests_properties(engine_client_crash_share PROPERTIES
+		set_tests_properties(engine_client_tests PROPERTIES
 			ENVIRONMENT "XDG_DATA_HOME=${CMAKE_CURRENT_BINARY_DIR}/preferences")
 	endif()
 	if(ENGINE_SDL3_FOUND)
@@ -232,30 +236,18 @@ if(BUILD_TESTING)
 		target_compile_definitions(engine_client_tests PRIVATE ENGINE_HAS_SDL3=1)
 	endif()
 
-	# Only the allocation tests replace global operator new.
-	add_executable(engine_client_zero_frame_alloc_tests tests/zero_frame_alloc_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_zero_frame_alloc_tests PRIVATE engine::client engine::sim engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_zero_frame_alloc COMMAND engine_client_zero_frame_alloc_tests)
-
-	add_executable(engine_client_mod_menu_cache_tests tests/mod_menu_cache_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_mod_menu_cache_tests PRIVATE engine::client engine::sim engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_mod_menu_cache COMMAND engine_client_mod_menu_cache_tests)
-
-	add_executable(engine_client_audio_tests tests/audio_test.cpp)
-	target_link_libraries(engine_client_audio_tests PRIVATE engine::client engine::test_main engine::warnings)
-	add_test(NAME engine_client_audio COMMAND engine_client_audio_tests)
-
-	add_executable(engine_client_particles_tests tests/particles_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_particles_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_particles COMMAND engine_client_particles_tests)
-
-	add_executable(engine_client_feedback_world_tests tests/feedback_world_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_feedback_world_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_feedback_world COMMAND engine_client_feedback_world_tests)
-
-	add_executable(engine_client_notification_center_tests tests/notification_center_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_notification_center_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_notification_center COMMAND engine_client_notification_center_tests)
+	# Single shared operator-new allocation counter binary for all client alloc tests.
+	add_executable(engine_client_alloc_tests
+		tests/zero_frame_alloc_test.cpp
+		tests/mod_menu_cache_test.cpp
+		tests/particles_test.cpp
+		tests/feedback_world_test.cpp
+		tests/notification_center_test.cpp
+		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
+	)
+	target_link_libraries(engine_client_alloc_tests PRIVATE engine::client engine::sim engine::base engine::test_main engine::warnings)
+	add_test(NAME engine_client_alloc_tests COMMAND engine_client_alloc_tests)
+	set_tests_properties(engine_client_alloc_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()
 include(cmake/lighting_gi.cmake)
 include(cmake/vsm_sky_lm.cmake)

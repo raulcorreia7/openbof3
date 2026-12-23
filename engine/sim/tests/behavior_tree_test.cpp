@@ -7,23 +7,7 @@
 #include <new>
 
 #if defined(OPENBOF_BT_COUNT_ALLOCS) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-namespace {
-thread_local bool g_track_bt_allocs = false;
-std::atomic<core::u64> g_bt_alloc_count{0u};
-} // namespace
-
-void* operator new(core::usize size) {
-    if (g_track_bt_allocs) g_bt_alloc_count.fetch_add(1u, std::memory_order_relaxed);
-    void* p = std::malloc(size == 0u ? 1u : size);
-    if (p == nullptr) throw std::bad_alloc();
-    return p;
-}
-void operator delete(void* ptr) noexcept {
-    std::free(ptr);
-}
-void operator delete(void* ptr, core::usize) noexcept {
-    std::free(ptr);
-}
+  #include <fixtures/allocation_counter.hpp>
 #endif
 
 namespace {
@@ -261,15 +245,13 @@ TEST_CASE("behavior_tree: zero heap allocations during steady-state ticks") {
 
     CHECK(tree->Tick(inst, ctx) == BtStatus::Success);
 #if defined(OPENBOF_BT_COUNT_ALLOCS) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    g_bt_alloc_count.store(0u, std::memory_order_relaxed);
-    g_track_bt_allocs = true;
+    const fixtures::AllocationCounter alloc_counter;
 #endif
     for (u32 tick = 0u; tick < 200u; ++tick) {
         CHECK(tree->Tick(inst, ctx) == BtStatus::Success);
     }
 #if defined(OPENBOF_BT_COUNT_ALLOCS) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    g_track_bt_allocs = false;
-    CHECK(g_bt_alloc_count.load(std::memory_order_relaxed) == 0u);
+    CHECK(alloc_counter.Finish() == 0u);
 #endif
     CHECK(bb.GetI64(kKeyCounter) == 201);
 }

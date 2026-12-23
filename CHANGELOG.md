@@ -1,31 +1,59 @@
 # Changelog
 
-All notable changes to OpenBOF are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/2.0.0/), and versions follow
-[Semantic Versioning](https://semver.org/spec/v2.0.0.html). Legacy session releases
-(`session-33`, `session-35`, `sdk-play-1`) predate this changelog; future releases use SemVer
-prerelease tags and sections here.
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+Legacy session releases (`session-33`, `session-35`, `sdk-play-1`) predate this changelog; future
+releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
 ### Added
 
-- **For Players**
+- **Game**
   - Added five selectable enemy scaling formulas (`Classic`, `Balanced`, `Dynamic`, `Tactical`, and
     `Overdrive`), an optional Overdrive boost toggle, boss scaling modes (`Native`, `LevelMatched`,
     and `TieredBosses`), and encounter pack-size scaling (off by default, random normal encounters
     only).
-  - Classified all 56 retail encounters and enemy ID overrides into five tiers (`Normal`,
-    `ScriptedEvent`, `MiniBoss`, `MajorBoss`, and `SuperBoss`), with anchored level scaling
-    (`kEnemyLevelAnchor = 2.0`), lower Defense than Power growth exponents, bounded player scaling
-    bonuses, and no enemy spell triple-dipping or physical double-dipping.
+  - Verified all 56 retail encounter classifications and expanded `EnemyId` overrides across
+    `ScriptedEvent`, `MiniBoss`, `MajorBoss`, and `SuperBoss` tiers (with `ScriptedEvent`
+    encounters taking precedence over `enemy_type`), plus `EnemyFamily` matching (`None`, `Dragon`,
+    `Demon`).
+  - Added `HitChanceMode`, `EvalReviveHitChancePct` (`100%` in Modern/Lucky/scaling, `75%` retail
+    default), `EvalStatusAbilityHitChancePct` (smooth opposed-INT `[35%, 95%]`, `100%` helpful
+    allies, `0%` immune), and `EvalStatChangeDelta` (buffs capped at `+50`, debuffs capped at `-30`
+    normal / `-22` boss).
+  - Synced full-spectrum `ScalingFormulaProfile` fields across all five curves (`player_growth_pct`,
+    `enemy_stat_mult` with damped Defense, `enemy_reward_mult`, `item_effect_mult`,
+    `weapon_effect_mult`, `buff_max_bonus_pct`, `debuff_ratio_scale`, `hit_evade_bias_pct`,
+    `status_hit_bias_pct`, `stat_leverage_mult`, `regen_mult`, and `percent_hp_bonus_pct`),
+    `ScalePlayerLevelUpGain`, `ItemUseSource`, and party `PercentHp` scaling.
+  - Synced restrained Modern/Lucky RNG bonuses (`Hit +2/+4`, `Evade +2/+4`, `Status +4/+7`,
+    `SpellCrit +2/+4`, `LuckyExtraEdge +2`) and `EvalDynamicDifficultyCoupling` (`growth +4%`,
+    `heal/item +24%`, `buff +12%`, `regen +20%` caps at positive Dragon Trials).
+  - Added `PartyChangeMode` (`Off`, `AnywhereJoined`, `AnywhereAll`), `CanSwapPartyMember`, and
+    `SwapPartyMemberAnywhere` with optional VFS sprite and palette reload probing.
+  - Finalized orthogonal `#358` scaling balance: non-stacking `HeroicBoostActive`, `boss_pressure_mul`
+    (`1.00/1.00/1.00/1.04/1.06`), `enemy_stat_mult` (`1.00/1.00/1.00/1.03/1.05`), Tiered-only boss
+    trial bonuses (`+0.012` HP / `+0.006` core), `Adaptive` pack scaling as the sole pack-size knob,
+    pack-only `EvalEncounterDifficultyPct` (`+6%` per extra pack, `124%` cap), and boss/normal
+    debuff caps (`-22`/`-30` with `0.70` boss factor).
+- **Visuals & Audio**
   - Added unified physical and spell critical hit feedback (flash, banner, camera punch, and audio
     cue `AudioCueKind::CritHit`, deduplicated per cast) and Defend damage halving in
     `BattleController`.
+- **Localization & Text**
   - Added VFS-backed `version = 1` TOML localization loading (`[strings]`, `[game.*]`, `[master]`,
     and `[area]` with layer precedence), Unifont `.hex` bitmap font loading, TTF/OTF fallback
-    metadata, and atomic VFS hot-reload.
-- **For Modders**
+    metadata, and atomic VFS hot-reload (`ComputeVFSFingerprint`, `LoadFromVFS`, `PollVFSReload`).
+  - Added `LocalizationCatalog::LoadLanguagePackFromVFS` (mirroring the `languages.pk4` layout
+    under `assets/localizations/<code>.toml`, `assets/localizations/<code>/*.toml`, and optional
+    `.hex` bitmap fonts), ten typed semantic lookup helpers (`ResolveItem` through `ResolveArea`),
+    session-scoped `LocalizationCatalog` auto-loading and `DialoguePreview` fallback wiring, and
+    the default English pack (`games/bof3/packs/languages/en.toml` and `en/game_data.toml`).
+- **Modding & Studio**
   - Added seven additive C11 functions to the editor host ABI (`sdk/ffi/include/openbof/editor_host.h`)
     while leaving all 21 ABI v1 functions and struct layouts unchanged: `openbof_editor_exec_script`,
     `openbof_editor_spawn_entity`, `openbof_editor_destroy_entity`, `openbof_editor_load_scene`,
@@ -34,9 +62,23 @@ prerelease tags and sections here.
     `battle`, `inventory`, `scaling`, `atmosphere`, `flags`, `dialogue`, `shop`, `encounters`,
     `camera`, `audio`, and `locale`).
 
+### Changed
+
+- **Developer Notes**
+  - Consolidated fragmented doctest executables (`34 -> 18` in `linux-dev`) and CTest fan-out
+    (`213 -> 32`) into cohesive per-module suite executables while preserving all `979` doctest test
+    cases: merged 11 client allocation tests into `engine_client_alloc_tests`, 3 sim allocation
+    tests into `engine_sim_alloc_tests` using the shared `fixtures::AllocationCounter`, folded
+    `base_io_tests` into `engine_base_tests`, folded `audio_test.cpp` into `engine_client_tests`,
+    and merged `sdk_modding_data_tests` and `sdk_modding_package_tests` into `sdk_modding_tests`.
+  - Updated `Makefile` targets (`test-rpi3`, `test-steamdeck`, `tsan`) to invoke consolidated suite
+    binaries with `--source-file` filters.
+  - Removed 8 unreferenced duplicate exponent aliases (`kBoss*Exponent` in `world_tier.hpp` and
+    `kEnemyIntExponent` in `enemy_scaling.hpp`).
+
 ### Fixed
 
-- **For Players**
+- **Game**
   - Fixed Dragon form AP upkeep so it subtracts AP once without unsigned underflow and runs strictly
     before turn-end AP regeneration; AP regen is skipped when a party member is mid-revert.
   - Replaced zero-padding fallback reinforcement placement with strict grid breathing room and
@@ -52,6 +94,9 @@ prerelease tags and sections here.
   - Unified physical hit, 2RN above-50% smoothing, and evasion formulas (`EvalTrueHitAboveHalf`,
     `EvalPhysicalHitChancePct`, `EvalPhysicalEvadeChancePct`) and fixed `ModernRules::CheckHit` so
     player evasion is never halved (adding `IBattleRules::CheckHitWithAttacker`).
+- **Engine & Platform**
+  - Standardized VFS method casing on `LocalizationCatalog` (`ComputeVFSFingerprint`,
+    `LoadFromVFS`, `LoadLanguagePackFromVFS`, `PollVFSReload`).
 
 ## [0.1.0] - 2026-12-23
 

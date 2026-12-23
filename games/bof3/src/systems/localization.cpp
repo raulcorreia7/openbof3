@@ -225,6 +225,20 @@ void HashVfsFile(u64& hash, const io::Vfs& vfs, std::string_view path) {
     return it == map.end() ? std::string_view{} : std::string_view{it->second};
 }
 
+[[nodiscard]] bool NormalizeLanguageCode(std::string_view code, std::string& out) {
+    if (code.empty() || code.size() > kMaxLanguageCodeBytes) return false;
+    out.clear();
+    out.reserve(code.size());
+    for (const char raw : code) {
+        char ch = raw;
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch + ('a' - 'A'));
+        const bool valid = (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
+        if (!valid) return false;
+        out.push_back(ch);
+    }
+    return true;
+}
+
 [[nodiscard]] bool MapHasPrefix(const LocalizationCatalog::StringMap& map, std::string_view prefix) noexcept {
     const auto it = map.lower_bound(prefix);
     return it != map.end() && it->first.starts_with(prefix);
@@ -246,7 +260,7 @@ bool LocalizationCatalog::IsValidEntry(std::string_view key, std::string_view va
     return IsValidKey(key) && IsValidValue(value);
 }
 
-u64 LocalizationCatalog::ComputeVfsFingerprint(const io::Vfs& vfs, std::string_view prefix) {
+u64 LocalizationCatalog::ComputeVFSFingerprint(const io::Vfs& vfs, std::string_view prefix) {
     u64 hash = kFnvOffsetBasis;
     HashVfsFile(hash, vfs, JoinVfsPath(prefix, "localization.toml"));
     HashVfsFile(hash, vfs, JoinVfsPath(prefix, "localization.hex"));
@@ -290,9 +304,9 @@ bool LocalizationCatalog::MergeToml(std::string_view toml_data, bool allow_overr
     return true;
 }
 
-bool LocalizationCatalog::LoadFromVfs(const io::Vfs& vfs, std::string_view prefix) {
+bool LocalizationCatalog::LoadFromVFS(const io::Vfs& vfs, std::string_view prefix) {
     m_watch_prefix = std::string{prefix};
-    m_vfs_fingerprint = ComputeVfsFingerprint(vfs, prefix);
+    m_vfs_fingerprint = ComputeVFSFingerprint(vfs, prefix);
     LocalizationCatalog candidate;
     bool loaded_any = false;
     if (const auto base = io::ReadText(vfs, JoinVfsPath(prefix, "localization.toml"), kMaxLocalizationCatalogBytes)) {
@@ -319,13 +333,46 @@ bool LocalizationCatalog::LoadFromVfs(const io::Vfs& vfs, std::string_view prefi
     return loaded_any;
 }
 
-bool LocalizationCatalog::PollVfsReload(const io::Vfs& vfs) {
-    const u64 next_fp = ComputeVfsFingerprint(vfs, m_watch_prefix);
+bool LocalizationCatalog::LoadLanguagePackFromVFS(const io::Vfs& vfs, std::string_view code) {
+    std::string norm;
+    if (!NormalizeLanguageCode(code, norm)) return false;
+    const std::string base_dir = JoinVfsPath("assets/localizations", norm);
+    const std::string root_toml = base_dir + ".toml";
+    const std::string hex_path = base_dir + ".hex";
+
+    LocalizationCatalog candidate;
+    bool loaded_any = false;
+    bool loaded_hex = false;
+    if (const auto base = io::ReadText(vfs, root_toml, kMaxLocalizationCatalogBytes)) {
+        if (!candidate.LoadToml(*base)) return false;
+        loaded_any = true;
+    }
+    usize remaining = kMaxLocalizationTotalBytes;
+    for (const auto& file : SortedVfsTomlFiles(vfs, base_dir)) {
+        const auto chunk = io::ReadText(vfs, file, std::min(remaining, kMaxLocalizationCatalogBytes));
+        if (!chunk || !candidate.MergeToml(*chunk, true)) return false;
+        remaining -= chunk->size();
+        loaded_any = true;
+    }
+    if (const auto hex = io::ReadText(vfs, hex_path, kMaxLocalizationFontBytes)) {
+        if (!candidate.m_bitmap_font.LoadHex(*hex)) return false;
+        loaded_any = true;
+        loaded_hex = true;
+    }
+    if (!loaded_any) return false;
+    m_language_strings = std::move(candidate.m_local_strings);
+    if (loaded_hex) m_bitmap_font = std::move(candidate.m_bitmap_font);
+    ++m_revision;
+    return true;
+}
+
+bool LocalizationCatalog::PollVFSReload(const io::Vfs& vfs) {
+    const u64 next_fp = ComputeVFSFingerprint(vfs, m_watch_prefix);
     if (next_fp == m_vfs_fingerprint) return false;
     const auto prev_strings = m_local_strings;
     const auto prev_font = m_bitmap_font;
     const auto prev_meta = m_outline_meta;
-    if (!LoadFromVfs(vfs, m_watch_prefix)) {
+    if (!LoadFromVFS(vfs, m_watch_prefix)) {
         m_vfs_fingerprint = next_fp;
         m_local_strings = prev_strings;
         m_bitmap_font = prev_font;

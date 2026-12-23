@@ -211,6 +211,7 @@ TEST_CASE("ship_of_theseus: all 4 modding use cases operate cleanly together") {
     battle_ctx.SetRules(std::make_unique<ModernRules>());
     EnemyScalingConfig scaling_cfg{};
     scaling_cfg.enabled = true;
+    scaling_cfg.boss_scaling_mode = BossScalingMode::TieredBosses;
     scaling_cfg.enemy_pack_scaling = EnemyPackScaling::Swarm;
     const u32 pack_count =
         ComputeUnboundedPackCount(static_cast<u32>(kBasePack), kBaseEnemyLevel, kScaledTargetLevel, scaling_cfg);

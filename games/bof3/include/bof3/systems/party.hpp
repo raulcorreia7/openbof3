@@ -6,6 +6,7 @@
 #include <engine/base/containers/dynamic_bitset.hpp>
 #include <engine/base/containers/small_vector.hpp>
 #include <engine/base/containers/string_map.hpp>
+#include <engine/base/io/vfs.hpp>
 #include <engine/base/strings.hpp>
 
 #include <entt/entity/registry.hpp>
@@ -65,11 +66,30 @@ struct MasterApprenticeship {
     core::DynamicBitSet mastered_flags;
 };
 
+enum class PartyChangeMode : u8 {
+    Off = 0,
+    AnywhereJoined = 1,
+    AnywhereAll = 2,
+};
+
+struct PartySwapSpriteReload {
+    entt::entity member = entt::null;
+    Str sprite_vfs_path;
+    Str palette_vfs_path;
+    bool sprite_loaded = false;
+    bool palette_loaded = false;
+};
+
 // Party roster helpers.
 bool AddPartyMember(PartyRoster& roster, entt::entity member, bool active = true);
 bool RemovePartyMember(PartyRoster& roster, entt::entity member);
 bool SwapActiveReserve(PartyRoster& roster, entt::entity active_member, entt::entity reserve_member);
 bool SetPartyLeader(PartyRoster& roster, entt::entity member);
+[[nodiscard]] bool CanSwapPartyMember(const entt::registry& reg, const PartyRoster& roster, entt::entity candidate,
+                                      PartyChangeMode mode) noexcept;
+bool SwapPartyMemberAnywhere(entt::registry& reg, PartyRoster& roster, entt::entity active_member,
+                             entt::entity candidate_member, PartyChangeMode mode,
+                             PartySwapSpriteReload* out_reload = nullptr, const io::Vfs* vfs = nullptr);
 
 // Dragon gene splicing helpers (triggers reactive stat recomputation).
 bool UnlockGene(entt::registry& reg, entt::entity actor, core::StrID gene_id);

@@ -17,11 +17,10 @@ target_sources(engine_client PUBLIC
 target_link_libraries(engine_client PRIVATE cgltf::cgltf)
 
 if(BUILD_TESTING)
-	add_doctest_source(engine_client_tests engine_client_skeletal_rig tests/skeletal_rig_test.cpp)
-	add_doctest_source(engine_client_tests engine_client_anim_graph tests/anim_graph_test.cpp)
-	add_doctest_source(engine_client_tests engine_client_facial_anim tests/facial_anim_test.cpp)
-
-	add_executable(engine_client_cloth_sim_tests tests/cloth_sim_test.cpp ${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp)
-	target_link_libraries(engine_client_cloth_sim_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_cloth_sim COMMAND engine_client_cloth_sim_tests)
+	target_sources(engine_client_tests PRIVATE
+		tests/skeletal_rig_test.cpp
+		tests/anim_graph_test.cpp
+		tests/facial_anim_test.cpp
+	)
+	target_sources(engine_client_alloc_tests PRIVATE tests/cloth_sim_test.cpp)
 endif()

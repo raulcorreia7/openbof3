@@ -19,6 +19,10 @@
 
 namespace bof3 {
 
+namespace systems {
+class LocalizationCatalog;
+}
+
 class DialogueSession;
 
 enum class DialoguePreviewAction : u8 { Start };
@@ -70,6 +74,7 @@ public:
     [[nodiscard]] DialogueCursor Cursor() const;
     [[nodiscard]] DialogueStatus Status() const noexcept;
     [[nodiscard]] const DialogueSession& Session() const noexcept;
+    void SetLocalizationCatalog(const systems::LocalizationCatalog* catalog) noexcept;
 
 private:
     struct Impl;

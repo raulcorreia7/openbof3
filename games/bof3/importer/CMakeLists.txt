@@ -91,16 +91,20 @@ if(BUILD_TESTING)
 		engine::test_main
 		engine::warnings
 	)
-	add_doctest_source(bof3_importer_tests games_bof3_disc_mount tests/disc_mount_test.cpp)
-	add_doctest_source(bof3_importer_tests games_bof3_virtual_emi tests/virtual_emi_test.cpp)
-	add_doctest_source(bof3_importer_tests games_bof3_field_grid tests/field_grid_test.cpp)
-	add_doctest_source(bof3_importer_tests games_bof3_field_placement tests/field_placement_test.cpp)
-	add_doctest_source(bof3_importer_tests games_bof3_field_exits tests/field_exits_test.cpp)
-	add_doctest_source(bof3_importer_tests games_bof3_field_map_patch tests/field_map_patch_test.cpp)
-	add_doctest_source(bof3_importer_tests games_bof3_field_animation tests/field_animation_test.cpp)
-	add_doctest_source(bof3_importer_tests games_bof3_importer tests/legacy_adapter_test.cpp)
-	add_doctest_source(bof3_importer_tests games_bof3_ui_assets tests/ui_assets_test.cpp)
+	target_sources(bof3_importer_tests PRIVATE
+		tests/disc_mount_test.cpp
+		tests/virtual_emi_test.cpp
+		tests/field_grid_test.cpp
+		tests/field_placement_test.cpp
+		tests/field_exits_test.cpp
+		tests/field_map_patch_test.cpp
+		tests/field_animation_test.cpp
+		tests/legacy_adapter_test.cpp
+		tests/ui_assets_test.cpp
+	)
 	foreach(name IN ITEMS retail_tables areas_enumerating media_overlays world_map)
-		add_doctest_source(bof3_importer_tests games_bof3_${name}_parity tests/${name}_parity_test.cpp)
+		target_sources(bof3_importer_tests PRIVATE tests/${name}_parity_test.cpp)
 	endforeach()
+	add_test(NAME bof3_importer_tests COMMAND bof3_importer_tests)
+	set_tests_properties(bof3_importer_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()

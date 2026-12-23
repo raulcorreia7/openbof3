@@ -227,14 +227,42 @@ if(BUILD_TESTING)
 	target_include_directories(bof3_mod_tests PRIVATE src)
 	target_link_libraries(bof3_mod_tests PRIVATE bof3_campaign_data engine::test_main engine::warnings)
 	target_compile_definitions(bof3_mod_tests PRIVATE PACKS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/packs")
-	add_doctest_source(bof3_runtime_tests bof3_texture_pack tests/texture_pack_test.cpp)
-	add_doctest_source(bof3_mod_tests bof3_campaign_catalog tests/campaign_catalog_test.cpp)
-	add_doctest_source(bof3_mod_tests bof3_campaign_mods tests/campaign_mods_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_runtime_full_loop tests/runtime_full_loop_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_battle_runtime_wiring tests/battle_runtime_wiring_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_field_movie_wiring tests/field_movie_wiring_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_ui_dialogue_audio_wiring tests/ui_dialogue_audio_wiring_test.cpp)
+	target_sources(bof3_mod_tests PRIVATE
+		tests/campaign_catalog_test.cpp
+		tests/campaign_mods_test.cpp
+		tests/campaign_control_test.cpp
+		tests/campaign_data_test.cpp
+	)
+	add_test(NAME bof3_mod_tests COMMAND bof3_mod_tests)
+	set_tests_properties(bof3_mod_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+
+	target_sources(bof3_runtime_tests PRIVATE
+		tests/texture_pack_test.cpp
+		tests/runtime_test.cpp
+		tests/runtime_full_loop_test.cpp
+		tests/battle_runtime_wiring_test.cpp
+		tests/field_movie_wiring_test.cpp
+		tests/ui_dialogue_audio_wiring_test.cpp
+		tests/area_collision_test.cpp
+		tests/area_clipping_test.cpp
+		tests/enemy_scaling_test.cpp
+		tests/localization_test.cpp
+		tests/bmagic_rules_test.cpp
+		tests/boss_rules_test.cpp
+		tests/personal_actions_test.cpp
+		tests/field_triggers_test.cpp
+		tests/combat_modifiers_test.cpp
+		tests/party_save_test.cpp
+		tests/story_save_test.cpp
+		tests/dialogue_test.cpp
+		tests/dialogue_data_test.cpp
+		tests/dialogue_state_test.cpp
+		tests/dialogue_menu_test.cpp
+		tests/dialogue_bundle_test.cpp
+		tests/dialogue_session_test.cpp
+		tests/dialogue_preview_test.cpp
+		tests/systems_domain_test.cpp
+	)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
 		frame_dispatch
@@ -242,34 +270,15 @@ if(BUILD_TESTING)
 		actor_motion actor_turn block_motion actor_effects movement_step route_wait rock_collision
 		battle_damage battle_flow battle_members battle_selection battle_turn_vitals
 		turn_order status_fade character_stats progression round_end turn_queue battle_rewards damage_numbers)
-		add_doctest_source(bof3_runtime_tests bof3_${rule} tests/${rule}_test.cpp)
+		target_sources(bof3_runtime_tests PRIVATE tests/${rule}_test.cpp)
 	endforeach()
-	add_doctest_source(bof3_runtime_tests bof3_area_collision tests/area_collision_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_area_clipping tests/area_clipping_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_enemy_scaling tests/enemy_scaling_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_localization tests/localization_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_bmagic_rules tests/bmagic_rules_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_boss_rules tests/boss_rules_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_personal_actions tests/personal_actions_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_field_triggers tests/field_triggers_test.cpp)
-	add_doctest_source(bof3_mod_tests bof3_campaign_control tests/campaign_control_test.cpp)
-	add_doctest_source(bof3_mod_tests bof3_campaign_data tests/campaign_data_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_combat_modifiers tests/combat_modifiers_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_party_save tests/party_save_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_story_save tests/story_save_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_dialogue tests/dialogue_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_dialogue_data tests/dialogue_data_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_dialogue_state tests/dialogue_state_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_dialogue_menu tests/dialogue_menu_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_dialogue_bundle tests/dialogue_bundle_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_dialogue_session tests/dialogue_session_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_dialogue_preview tests/dialogue_preview_test.cpp)
-	add_doctest_source(bof3_runtime_tests bof3_systems_domain tests/systems_domain_test.cpp)
 	foreach(suite IN ITEMS scenario_act1 scenario_act2 scenario_act3 battle)
-		add_doctest_source(bof3_runtime_tests bof3_domain_${suite} tests/domain/domain_${suite}_test.cpp)
+		target_sources(bof3_runtime_tests PRIVATE tests/domain/domain_${suite}_test.cpp)
 	endforeach()
+	add_test(NAME bof3_runtime_tests COMMAND bof3_runtime_tests)
+	set_tests_properties(bof3_runtime_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
-	add_executable(bof3_scenario_tests)
+	add_executable(bof3_scenario_tests tests/battle_ai_director_test.cpp)
 	target_include_directories(bof3_scenario_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 	target_link_libraries(bof3_scenario_tests
 		PRIVATE
@@ -282,7 +291,6 @@ if(BUILD_TESTING)
 			engine::test_main
 			engine::warnings
 	)
-	add_doctest_source(bof3_scenario_tests bof3_battle_ai_director tests/battle_ai_director_test.cpp)
 	foreach(suite IN ITEMS
 		world_locations
 		multi_region_battles
@@ -290,8 +298,10 @@ if(BUILD_TESTING)
 		live_swap_and_save_v2
 		cleanroom_wiring
 		ship_of_theseus)
-		add_doctest_source(bof3_scenario_tests bof3_scenario_${suite} tests/scenarios/${suite}_test.cpp)
+		target_sources(bof3_scenario_tests PRIVATE tests/scenarios/${suite}_test.cpp)
 	endforeach()
+	add_test(NAME bof3_scenario_tests COMMAND bof3_scenario_tests)
+	set_tests_properties(bof3_scenario_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()
 
 # RmlUi component library and 1:1 legacy/modern UI screen validation targets.
@@ -321,7 +331,7 @@ if(BUILD_TESTING AND TARGET openbof::sdk_client)
 	)
 	target_link_libraries(bof3_runtime_tests PRIVATE bof3_ui_screens_test)
 	target_compile_definitions(bof3_runtime_tests PRIVATE BOF3_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui")
-	add_doctest_source(bof3_runtime_tests bof3_ui_screens tests/ui_screens_test.cpp)
+	target_sources(bof3_runtime_tests PRIVATE tests/ui_screens_test.cpp)
 	target_link_libraries(bof3_scenario_tests PRIVATE bof3_ui_screens_test)
 	target_compile_definitions(bof3_scenario_tests PRIVATE BOF3_UI_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui")
 endif()
