@@ -95,10 +95,6 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/name_editor.hpp
 		include/bof3/world_map_controls.hpp
 		include/bof3/frame_dispatch.hpp
-		include/bof3/message_dispatch.hpp
-		include/bof3/party_equip.hpp
-		include/bof3/item_catalog.hpp
-		include/bof3/ui_message_flow.hpp
 		include/bof3/domain/battle/damage_number_motion.hpp
 		include/bof3/domain/battle/damage_number_view.hpp
 		include/bof3/domain/battle/damage_numbers_policy.hpp
@@ -111,15 +107,11 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/party/ladder_transit.hpp
 		include/bof3/domain/party/leader_switch.hpp
 		include/bof3/domain/party/party_modes_policy.hpp
-		include/bof3/domain/state/boot_loader.hpp
-		include/bof3/domain/state/record_io.hpp
 		include/bof3/domain/sys/flag_bits.hpp
 		include/bof3/domain/sys/setup_script.hpp
 		include/bof3/domain/ui/dialogue_choices.hpp
 		include/bof3/domain/ui/dialogue_menu_controller.hpp
 		include/bof3/domain/ui/dialogue_pagination.hpp
-		include/bof3/domain/emi/party_archive.hpp
-		include/bof3/domain/world/world_projection.hpp
 		include/bof3/domain/scenario/runtime.hpp
 		include/bof3/domain/scenario/chapter_stub.hpp
 		include/bof3/domain/scenario/manor_fights.hpp
