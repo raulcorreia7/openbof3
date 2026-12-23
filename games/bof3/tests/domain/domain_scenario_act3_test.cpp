@@ -6,6 +6,8 @@
 #include <bof3/domain/scenario/parch_shisu.hpp>
 #include <bof3/domain/scenario/shisu_voyage.hpp>
 
+#include "../fixtures/scenario_host_fixture.hpp"
+
 #include <doctest/doctest.h>
 
 namespace {
@@ -13,80 +15,17 @@ namespace {
 using namespace bof3;
 using namespace bof3::domain::scenario;
 
-struct Act3Fake {
-    Cursor cursor{};
-    ScriptVars vars{};
-    u16 flags{};
-    u8 request{};
-    u8 busy{};
-    u8 draw_flags{};
-    u8 xa_done{1u};
-    u8 cam_slot{};
-    u8 actor_slot{};
-    u32 flags_bits{};
-    i32 last_area{-1};
-    i32 last_battle{-1};
-    u32 last_msg{};
-    i32 clears{};
-    i32 wraps{};
-    i32 hp_lost{};
+using Act3Fake = bof3::test_fixtures::ScenarioHostFixture;
 
-    static Act3Fake* Self(void* u) noexcept { return static_cast<Act3Fake*>(u); }
-
-    Host AsHost() noexcept {
-        return {
-            .user = this,
-            .cursor = &cursor,
-            .vars = &vars,
-            .setup_party = [](void*, i32) {},
-            .run_scenario = [](void*, i32) {},
-            .scenario_dispatch = [](void*, i32) {},
-            .start_scroll = [](void*, i32) {},
-            .advance_scroll = [](void*, i32) {},
-            .battle_encounter = [](void*, i32, i32, i32) {},
-            .battle_scripted = [](void* u, i32 id) { Self(u)->last_battle = id; },
-            .area_change = [](void* u, i32 a, i32, i32, i32) { Self(u)->last_area = a; },
-            .clear_script = [](void* u) { Self(u)->clears++; },
-            .set_script = [](void*) {},
-            .set_flag = [](void* u, u32 b) { Self(u)->flags_bits |= (1u << (b & 31u)); },
-            .clear_flag = [](void* u, u32 b) { Self(u)->flags_bits &= ~(1u << (b & 31u)); },
-            .test_flag = [](void*, u32) -> u8 { return 0u; },
-            .set_ui_mode = [](void*, i32) {},
-            .start_message = [](void* u, u32 m) { Self(u)->last_msg = m; },
-            .play_se = [](void*, u32) {},
-            .bgm_play = [](void*, i32, i32, i32) {},
-            .bgm_pause = [](void*, i32) {},
-            .bgm_resume = [](void*, i32) {},
-            .bgm_fade_out = [](void*, i32, i32, i32) {},
-            .seq_fade_out = [](void*, i32, i32, i32, i32) {},
-            .seq_stop = [](void*, i32, i32) {},
-            .seq_play = [](void*, i32, i32, i32, i32) {},
-            .xa_start = [](void*, i32, i32) {},
-            .xa_idle = [](void* u) -> u8 { return Self(u)->xa_done; },
-            .rebuild_party = [](void*) {},
-            .find_free_spawned = [](void*) -> u8 { return 3u; },
-            .spawn_camera_actor = [](void*, u8, const SpawnCameraSpec&) {},
-            .set_area_draw_flags = [](void* u, u8 f) { Self(u)->draw_flags = f; },
-            .window_busy = [](void* u) -> u8 { return Self(u)->busy; },
-            .game_request = [](void* u) -> u8 { return Self(u)->request; },
-            .set_game_request = [](void* u, u8 r) { Self(u)->request = r; },
-            .game_flags = [](void* u) -> u16 { return Self(u)->flags; },
-            .set_game_flags = [](void* u, u16 f) { Self(u)->flags = f; },
-            .set_prev_selection = [](void*, u8) {},
-            .set_entry_mode = [](void*, u8) {},
-            .set_request_type = [](void*, u8) {},
-            .party_size = [](void*) -> u8 { return 3u; },
-            .lead_char_id = [](void*) -> u8 { return kCharRyuAdult; },
-            .emi_char_index = [](void*) -> u8 { return 1u; },
-            .bgm_id = [](void*) -> u8 { return 0u; },
-            .message_flags = [](void*) -> u16 { return 0u; },
-            .message_request = [](void*) -> u16 { return 0u; },
-        };
-    }
-};
+Act3Fake MakeAct3Fake() noexcept {
+    Act3Fake fake{};
+    fake.lead_id = kCharRyuAdult;
+    fake.free_slot = 3u;
+    return fake;
+}
 
 TEST_CASE("bof3_domain boat voyage, arrival, and parch shisu handle transitions") {
-    Act3Fake bt{};
+    Act3Fake bt = MakeAct3Fake();
     Host bh = bt.AsHost();
     shisu_voyage::BoatOps bops{
         .lead_facing = [](void*) -> u8 { return kFacingLeft; },
@@ -101,7 +40,7 @@ TEST_CASE("bof3_domain boat voyage, arrival, and parch shisu handle transitions"
     shisu_voyage::StepBoatVoyage(bh, bops);
     CHECK(bt.cursor.sub_step == 12u);
 
-    Act3Fake ar{};
+    Act3Fake ar = MakeAct3Fake();
     Host ah = ar.AsHost();
     shisu_voyage::StepBoatArrival(ah);
     CHECK(ar.cursor.sub_step == 1u);
@@ -109,7 +48,7 @@ TEST_CASE("bof3_domain boat voyage, arrival, and parch shisu handle transitions"
     shisu_voyage::StepBoatArrival(ah);
     CHECK(ar.clears == 1);
 
-    Act3Fake pr{};
+    Act3Fake pr = MakeAct3Fake();
     Host ph = pr.AsHost();
     parch_shisu::ParchOps pops{.lose_ryu_adult_hp = [](void* u, u16 a) { static_cast<Act3Fake*>(u)->hp_lost = a; }};
     pr.cursor.sub_step = 35u;
@@ -120,7 +59,7 @@ TEST_CASE("bof3_domain boat voyage, arrival, and parch shisu handle transitions"
 }
 
 TEST_CASE("bof3_domain ogre road, mine dragon, and momo tower trigger scripted battles") {
-    Act3Fake og{};
+    Act3Fake og = MakeAct3Fake();
     Host oh = og.AsHost();
     ogre_road::OgreOps oops{
         .decrescendo_current_bgm = [](void*, i32, i32) {},
@@ -138,7 +77,7 @@ TEST_CASE("bof3_domain ogre road, mine dragon, and momo tower trigger scripted b
     ogre_road::StepOgreRoad(oh, oops);
     CHECK(og.last_battle == static_cast<i32>(kBattleWeretiger));
 
-    Act3Fake md{};
+    Act3Fake md = MakeAct3Fake();
     Host mh = md.AsHost();
     mine_dragon::MineDragonOps mops{
         .prepare_camera_scroll = [](void*) {},
@@ -156,7 +95,7 @@ TEST_CASE("bof3_domain ogre road, mine dragon, and momo tower trigger scripted b
     mine_dragon::StepMineDragon(mh, mops);
     CHECK(md.last_battle == static_cast<i32>(kBattleDragonZombie));
 
-    Act3Fake mt{};
+    Act3Fake mt = MakeAct3Fake();
     Host mth = mt.AsHost();
     momo_tower::FactoryOps fops{
         .member2_field_mode = [](void*) -> u8 { return 0u; },
@@ -169,7 +108,7 @@ TEST_CASE("bof3_domain ogre road, mine dragon, and momo tower trigger scripted b
 }
 
 TEST_CASE("bof3_domain dragnier surface, oasis, and caer xhan lift progress cleanly") {
-    Act3Fake dr{};
+    Act3Fake dr = MakeAct3Fake();
     Host dh = dr.AsHost();
     dragnier_surface::DragnierOps dops{
         .actor_slot = [](void* u) -> u8 { return static_cast<Act3Fake*>(u)->actor_slot; },
@@ -185,7 +124,7 @@ TEST_CASE("bof3_domain dragnier surface, oasis, and caer xhan lift progress clea
     CHECK(dr.last_area == static_cast<i32>(kAreaDragnierSurface));
     CHECK(dr.cursor.sub_step == 1u);
 
-    Act3Fake oa{};
+    Act3Fake oa = MakeAct3Fake();
     Host oh = oa.AsHost();
     desert_lift::OasisOps oops{
         .clear_nina_fatigue = [](void*) {},
@@ -195,7 +134,7 @@ TEST_CASE("bof3_domain dragnier surface, oasis, and caer xhan lift progress clea
     desert_lift::StepOasis(oh, oops);
     CHECK(oa.last_area == static_cast<i32>(kAreaOasis));
 
-    Act3Fake lf{};
+    Act3Fake lf = MakeAct3Fake();
     Host lfh = lf.AsHost();
     desert_lift::LiftOps lops{
         .spawn_lift_camera = [](void*, i16, i16, u8) -> u8 { return 1u; },

@@ -4,6 +4,7 @@
 #include <engine/base/io/vfs.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
+#include "fixtures/dialogue_fixture.hpp"
 #include "sys/dialogue/dialogue_session.hpp"
 #include "sys/flags.hpp"
 
@@ -133,29 +134,8 @@ void ReplaceAll(std::string& text, std::string_view from, std::string_view to) {
     }
 }
 
-struct TextEntry {
-    std::string locale;
-    std::string key;
-    std::string text;
-};
-
-struct Texts {
-    std::vector<TextEntry> entries;
-    usize calls = 0u;
-
-    void Add(std::string_view locale, std::string_view key, std::string_view text) {
-        entries.push_back({std::string(locale), std::string(key), std::string(text)});
-    }
-};
-
-std::string_view ResolveText(void* user, std::string_view key, std::string_view locale) noexcept {
-    auto& texts = *static_cast<Texts*>(user);
-    ++texts.calls;
-    for (const auto& entry : texts.entries) {
-        if (entry.locale == locale && entry.key == key) return entry.text;
-    }
-    return {};
-}
+using Texts = bof3::test_fixtures::DialogueTextStore;
+using bof3::test_fixtures::ResolveText;
 
 void AddOrchardTexts(Texts& texts) {
     texts.Add("en", "mira", "Mira");

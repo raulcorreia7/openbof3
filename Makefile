@@ -47,7 +47,7 @@ HEADLESS_ENV := env -u DISPLAY -u WAYLAND_DISPLAY \
 	WINEDLLOVERRIDES="winepulse.drv=d;winealsa.drv=d;wineoss.drv=d;mscoree,mshtml=" \
 	$(if $(OPENBOF_DISC),BOF3_DISC=$(DISC_PATH))
 
-.PHONY: help graph presets configure build release game psx psx-disc headless sdk gameplay bundle importer extract run run-dev run-importer test test-asan test-game asan tsan hygiene format lint check-fast check clean distclean
+.PHONY: help graph presets configure build release game headless sdk gameplay bundle importer extract run run-dev run-importer test test-asan test-game asan tsan hygiene format lint check-fast check clean distclean
 .PHONY: fuzz bench studio-pack
 .PHONY: dev dev-gpu test-dev test-rpi3 test-steamdeck ffi ffi-sdk new-mod new-game sync
 
@@ -93,11 +93,6 @@ build: build/$(BUILD_PRESET)/build.ninja ## Build PRESET, or an explicit GAME_PR
 
 release: ## Build RELEASE_PRESET into build/<release preset>/{bin,lib}.
 	$(MAKE) build PRESET=$(RELEASE_PRESET)
-
-PSX_SOURCE ?= ../decomp
-export PSX_SOURCE
-psx psx-disc: ## Verify matched PSX images or rebuild the local disc (psx-disc).
-	python3 -B tools/build_psx.py --source "$$PSX_SOURCE" --disc "$$OPENBOF_DISC" --output build/psx --jobs $(JOBS) $(if $(filter psx-disc,$@),--disc-image build/psx-rebuilt)
 
 graph: ## Refresh the first-party dependency diagrams from the campaign build.
 	cmake --preset linux-game
