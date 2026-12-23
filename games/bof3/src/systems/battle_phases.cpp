@@ -21,26 +21,6 @@ void EmitPhaseChange(entt::registry& reg, entt::entity boss, const BossPhaseThre
     }
 }
 
-void ApplyAuraToGroup(entt::registry& reg, const auto& view, const AuraSocket& aura, bool eligible) {
-    if (!eligible) return;
-    for (const entt::entity peer : view) {
-        for (const StatModifier& base_mod : aura.aura_modifiers) {
-            StatModifier mod = base_mod;
-            mod.source_id = aura.aura_id;
-            AttachModifier(reg, peer, mod);
-        }
-    }
-}
-
-void PropagateAffixAura(entt::registry& reg, entt::entity target, const AuraSocket& aura) {
-    const bool target_is_ally = reg.all_of<IsAlly>(target);
-    const bool target_is_enemy = reg.all_of<IsEnemy>(target);
-    const bool hits_allies = (target_is_ally && aura.affects_allies) || (target_is_enemy && aura.affects_enemies);
-    const bool hits_enemies = (target_is_enemy && aura.affects_allies) || (target_is_ally && aura.affects_enemies);
-    ApplyAuraToGroup(reg, reg.view<const IsAlly>(), aura, hits_allies);
-    ApplyAuraToGroup(reg, reg.view<const IsEnemy>(), aura, hits_enemies);
-}
-
 [[nodiscard]] bool HasValidPhaseState(const BossPhaseGraph* graph, const Vitals* vitals,
                                       const ResolvedAttributes* resolved) noexcept {
     return graph != nullptr && vitals != nullptr && resolved != nullptr && resolved->max_hp > kDefeatedHpThreshold;
@@ -86,27 +66,6 @@ Opt<BossPhase> EvaluateBossPhases(entt::registry& reg, entt::entity boss, sim::E
         EmitPhaseChange(reg, boss, threshold, graph->machine.Previous(), bus);
     }
     return entered;
-}
-
-void ApplyAffix(entt::registry& reg, entt::entity target, const AffixPrototype& affix, sim::EventBus* bus) {
-    if (target == entt::null || !reg.valid(target)) return;
-    auto& active = reg.get_or_emplace<ActiveAffixes>(target);
-    active.affix_ids.push_back(affix.id);
-
-    for (const StatModifier& base_mod : affix.modifiers) {
-        StatModifier mod = base_mod;
-        mod.source_id = affix.id;
-        AttachModifier(reg, target, mod);
-    }
-
-    if (affix.aura) {
-        PropagateAffixAura(reg, target, *affix.aura);
-    }
-
-    if (bus != nullptr && !affix.on_turn_start_event.empty()) {
-        bus->Emit<AffixTriggeredEvent>(
-            AffixTriggeredEvent{target, target, affix.id, affix.on_turn_start_event, affix.tier});
-    }
 }
 
 } // namespace bof3::systems

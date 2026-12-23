@@ -7,23 +7,11 @@ namespace bof3::systems {
 
 namespace {
 
+using namespace core::literals;
+
 static_assert(kTurnRegenSentinelVital == kSentinelVitalValue, "turn regen sentinel must match scaling sentinel");
 
-constexpr f64 kMinAtbGainPerSec = 1.0;
-constexpr f64 kInitialBestAtb = -1.0;
-constexpr f64 kZeroAtb = 0.0;
 constexpr i64 kZeroHpAp = 0;
-
-void TriggerOnHitAffixes(entt::registry& reg, entt::entity attacker, entt::entity target, i64 magnitude,
-                         sim::EventBus* bus) {
-    if (bus == nullptr) return;
-    if (const auto* affixes = reg.try_get<ActiveAffixes>(attacker)) {
-        for (const core::StrID affix_id : affixes->affix_ids) {
-            bus->Emit<AffixTriggeredEvent>(
-                AffixTriggeredEvent{attacker, target, affix_id, kAffixOnHitHookId, magnitude});
-        }
-    }
-}
 
 void ClearCurrentTurnTags(entt::registry& reg) {
     auto prev_turns = reg.view<IsCurrentTurn>();
@@ -37,36 +25,47 @@ void ClearCurrentTurnTags(entt::registry& reg) {
 
 } // namespace
 
-entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step, sim::EventBus* bus) {
+entt::entity AdvanceTurnQueue(entt::registry& reg, sim::EventBus* bus) {
     ClearCurrentTurnTags(reg);
 
-    entt::entity next_actor = entt::null;
-    f64 best_atb = kInitialBestAtb;
-
-    const auto tick_group = [&](const auto& view) {
-        for (const auto [entity, resolved, vitals] : view.each()) {
-            if (!vitals.Alive()) continue;
-            const f64 gain = std::max(kMinAtbGainPerSec, static_cast<f64>(resolved.agility)) * dt_step;
-            vitals.atb += gain;
-            if (vitals.atb >= vitals.atb_threshold && vitals.atb > best_atb) {
-                best_atb = vitals.atb;
-                next_actor = entity;
-            }
-        }
+    auto* ctx = reg.ctx().find<BattleContext>();
+    const auto already_acted = [ctx](entt::entity e) noexcept {
+        if (ctx == nullptr) return false;
+        return std::ranges::find(ctx->turn_history, e) != ctx->turn_history.end();
     };
 
-    tick_group(reg.view<const IsAlly, const ResolvedAttributes, Vitals>());
-    tick_group(reg.view<const IsEnemy, const ResolvedAttributes, Vitals>());
+    const auto pick_fastest = [&](bool skip_acted) {
+        entt::entity best = entt::null;
+        i64 best_agility = 0;
+        const auto scan = [&](const auto& view) {
+            for (const auto [entity, resolved, vitals] : view.each()) {
+                if (!vitals.Alive()) continue;
+                if (skip_acted && already_acted(entity)) continue;
+                if (best == entt::null || resolved.agility > best_agility ||
+                    (resolved.agility == best_agility && entity < best)) {
+                    best_agility = resolved.agility;
+                    best = entity;
+                }
+            }
+        };
+        scan(reg.view<const IsAlly, const ResolvedAttributes, const Vitals>());
+        scan(reg.view<const IsEnemy, const ResolvedAttributes, const Vitals>());
+        return best;
+    };
 
+    entt::entity next_actor = pick_fastest(true);
+    if (next_actor == entt::null && ctx != nullptr && !ctx->turn_history.empty()) {
+        ctx->turn_history.clear();
+        next_actor = pick_fastest(false);
+    }
     if (next_actor == entt::null) return entt::null;
 
     reg.emplace<IsCurrentTurn>(next_actor);
     if (reg.all_of<IsAlly>(next_actor)) {
         reg.emplace<WaitingForInput>(next_actor);
     }
-    reg.patch<Vitals>(next_actor, [](Vitals& v) { v.atb = std::max(kZeroAtb, v.atb - v.atb_threshold); });
 
-    if (auto* ctx = reg.ctx().find<BattleContext>()) {
+    if (ctx != nullptr) {
         ctx->turn_history.push_back(next_actor);
         ++ctx->round_index;
         // Order matters: run Dragon AP upkeep and revert check BEFORE turn AP regen.
@@ -129,13 +128,12 @@ SpellCastEvent ExecuteSpell(entt::registry& reg, entt::entity caster, Span<const
         event.total_delta += amount;
 
         if (!spell.is_heal) {
-            TriggerOnHitAffixes(reg, caster, target, amount, bus);
             (void)EvaluateBossPhases(reg, target, bus);
         }
     }
 
     if (any_crit && !event.crit_cue_emitted) {
-        constexpr core::StrID kCritSfxId{"sfx.battle.crit"};
+        constexpr core::StrID kCritSfxId = "sfx.battle.crit"_id;
         constexpr f32 kCritRumbleLow = 0.45f;
         constexpr f32 kCritRumbleHigh = 0.85f;
         constexpr f32 kCritShake = 6.0f;

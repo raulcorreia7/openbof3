@@ -46,11 +46,11 @@ constexpr i64 kStartingCurrency = 25000;
 constexpr i64 kHerbQuantity = 12;
 constexpr u32 kFeedbackDeviceId = 0u;
 constexpr f32 kFeedbackGain = 0.9f;
-constexpr core::StrID kUiSubsystemTag{"integration.ui_backend"};
-constexpr core::StrID kAssetHero{"char.ryu"};
-constexpr core::StrID kAssetFallback{"char.missing"};
-constexpr core::StrID kClipWalk{"walk"};
-constexpr core::StrID kSocketHand{"hand_r"};
+constexpr core::StrID kUiSubsystemTag = "integration.ui_backend"_id;
+constexpr core::StrID kAssetHero = "char.ryu"_id;
+constexpr core::StrID kAssetFallback = "char.missing"_id;
+constexpr core::StrID kClipWalk = "walk"_id;
+constexpr core::StrID kSocketHand = "hand_r"_id;
 
 class IntegrationUiSub final : public openbof::ISubsystem {
 public:
@@ -191,7 +191,7 @@ TEST_CASE("scenario cleanroom_wiring: all clean-room subsystems interoperate cle
     PartyRoster roster;
     const entt::entity hero = reg.create();
     reg.emplace<BaseAttributes>(hero, BaseAttributes{.max_hp = kBaseHp, .max_ap = kBaseAp, .power = kBasePower});
-    reg.emplace<Vitals>(hero, Vitals{kBaseHp, kBaseAp, 0.0, kDefaultAtbThreshold});
+    reg.emplace<Vitals>(hero, Vitals{kBaseHp, kBaseAp});
     reg.emplace<IsAlly>(hero);
     REQUIRE(AddPartyMember(roster, hero, true));
     CHECK(ResolveDirtyStats(reg) == 1u);

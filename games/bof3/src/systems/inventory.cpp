@@ -95,13 +95,6 @@ bool EquipUniqueItem(entt::registry& reg, entt::entity actor, Inventory& invento
     if (!updated) {
         gear.slots.push_back(EquippedEntry{slot_id, item_entity});
     }
-
-    const auto& unique = reg.get<UniqueItem>(item_entity);
-    for (const StatModifier& base_mod : unique.rolled_modifiers) {
-        StatModifier mod = base_mod;
-        mod.source_id = slot_id;
-        AttachModifier(reg, actor, mod);
-    }
     return true;
 }
 
