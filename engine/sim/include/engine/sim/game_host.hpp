@@ -59,6 +59,10 @@ public:
     // Invokes interpolated render extraction (alpha in [0, 1]) for decoupled presentation.
     void RenderExtract(f64 alpha);
 
+    // Captures/restores flat binary module state across Play-In-Editor rollback snapshots.
+    [[nodiscard]] bool SaveModuleState(u32& out_schema_version, std::vector<byte>& out_bytes) const;
+    [[nodiscard]] bool RestoreModuleState(u32 schema_version, ByteSpan bytes);
+
     // Engine-side typed helpers for sending/receiving flat C POD boundary events with GameModuleApi modules.
     template <class PodT>
         requires std::is_trivially_copyable_v<PodT>
@@ -203,7 +207,7 @@ private:
     EngineAudio m_audio_services{};
     EngineVFS m_vfs_services{};
     EngineUI m_ui_services{};
-    std::unique_ptr<void, decltype(&core::EngineFree)> m_instance{nullptr, &core::EngineFree};
+    std::unique_ptr<void, decltype(&core::HeapFree)> m_instance{nullptr, &core::HeapFree};
     usize m_instance_size{};
     usize m_instance_alignment{};
     bool m_module_active{};

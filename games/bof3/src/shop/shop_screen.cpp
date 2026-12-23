@@ -56,8 +56,8 @@ constexpr f32 kRowStepPx = 14.0f;
 [[nodiscard]] usize StepList(usize cur, usize count, u32 repeated) noexcept {
     if (count == 0u) return 0u;
     usize next = std::min(cur, count - 1u);
-    if ((repeated & ENGINE_INPUT_UP) != 0u) next = (next + count - 1u) % count;
-    if ((repeated & ENGINE_INPUT_DOWN) != 0u) next = (next + 1u) % count;
+    if ((repeated & openbof::kInputUp) != 0u) next = (next + count - 1u) % count;
+    if ((repeated & openbof::kInputDown) != 0u) next = (next + 1u) % count;
     return next;
 }
 
@@ -165,11 +165,11 @@ bool ShopScreen::SellItem(u32 item_id, u32 quantity, const GameContent& content,
 
 void ShopScreen::TickRoot(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory) {
     m_root_row = StepList(m_root_row, 3u, repeated);
-    if ((pressed & ENGINE_INPUT_CANCEL) != 0u) {
+    if ((pressed & openbof::kInputCancel) != 0u) {
         Close();
         return;
     }
-    if ((pressed & ENGINE_INPUT_CONFIRM) == 0u) return;
+    if ((pressed & openbof::kInputConfirm) == 0u) return;
     if (m_root_row == 0u) {
         m_side = ShopSide::Buy;
         m_row = 0u;
@@ -186,12 +186,12 @@ void ShopScreen::TickRoot(u32 repeated, u32 pressed, const GameContent& content,
 }
 
 void ShopScreen::TickList(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory) {
-    if ((pressed & ENGINE_INPUT_CANCEL) != 0u) {
+    if ((pressed & openbof::kInputCancel) != 0u) {
         m_mode = ShopMode::Root;
         return;
     }
-    if ((pressed & ENGINE_INPUT_NEXT) != 0u || (pressed & ENGINE_INPUT_PREVIOUS) != 0u) {
-        const i32 dir = (pressed & ENGINE_INPUT_NEXT) != 0u ? 1 : -1;
+    if ((pressed & openbof::kInputNext) != 0u || (pressed & openbof::kInputPrevious) != 0u) {
+        const i32 dir = (pressed & openbof::kInputNext) != 0u ? 1 : -1;
         m_tab = static_cast<ShopTab>((std::to_underlying(m_tab) + kTabCount + static_cast<usize>(dir)) % kTabCount);
         m_row = 0u;
         if (m_side == ShopSide::Buy) {
@@ -202,30 +202,30 @@ void ShopScreen::TickList(u32 repeated, u32 pressed, const GameContent& content,
         return;
     }
     m_row = StepList(m_row, m_listings.size(), repeated);
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && m_row < m_listings.size()) {
+    if ((pressed & openbof::kInputConfirm) != 0u && m_row < m_listings.size()) {
         m_quantity = 1u;
         m_mode = ShopMode::Quantity;
     }
 }
 
 void ShopScreen::TickQuantity(u32 repeated, u32 pressed) {
-    if ((pressed & ENGINE_INPUT_CANCEL) != 0u) {
+    if ((pressed & openbof::kInputCancel) != 0u) {
         m_mode = m_side == ShopSide::Buy ? ShopMode::Buy : ShopMode::Sell;
         return;
     }
-    if ((repeated & ENGINE_INPUT_RIGHT) != 0u && m_quantity < kMaxPurchaseQty) ++m_quantity;
-    if ((repeated & ENGINE_INPUT_LEFT) != 0u && m_quantity > 1u) --m_quantity;
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u) {
+    if ((repeated & openbof::kInputRight) != 0u && m_quantity < kMaxPurchaseQty) ++m_quantity;
+    if ((repeated & openbof::kInputLeft) != 0u && m_quantity > 1u) --m_quantity;
+    if ((pressed & openbof::kInputConfirm) != 0u) {
         m_confirm_yes = true;
         m_mode = ShopMode::Confirm;
     }
 }
 
 void ShopScreen::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory) {
-    const bool horiz = (repeated & (ENGINE_INPUT_LEFT | ENGINE_INPUT_RIGHT)) != 0u;
+    const bool horiz = (repeated & (openbof::kInputLeft | openbof::kInputRight)) != 0u;
     if (horiz) m_confirm_yes = !m_confirm_yes;
-    const enum ShopReply reply =
-        bof3::ShopReply(m_confirm_yes, (pressed & ENGINE_INPUT_CONFIRM) != 0u, (pressed & ENGINE_INPUT_CANCEL) != 0u);
+    const enum ShopReply reply = bof3::ShopReply(m_confirm_yes, (pressed & openbof::kInputConfirm) != 0u,
+                                                 (pressed & openbof::kInputCancel) != 0u);
     if (reply == ShopReply::Reject) {
         m_mode = m_side == ShopSide::Buy ? ShopMode::Buy : ShopMode::Sell;
         return;

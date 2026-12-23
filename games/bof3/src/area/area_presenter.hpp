@@ -4,7 +4,7 @@
 #include <bof3/field_story.hpp>
 #include <bof3/types.hpp>
 #include <bof3/world.hpp>
-#include <engine/sim/game_api_abi.h>
+#include <openbof/contract.hpp>
 
 #include "camera/orbit_camera.hpp"
 
@@ -37,15 +37,15 @@ struct PresentStats {
 };
 
 // Uploads area atlas/model/sprite textures with revision caching, emits terrain and
-// AreaModel EngineMeshes respecting cell patches, 30 Hz tile animations, and tile_blend,
-// submits depth-sorted 3D camera-facing billboard EngineSprites, and updates EngineEnvironment.
+// AreaModel MeshDraws respecting cell patches, 30 Hz tile animations, and tile_blend,
+// submits depth-sorted 3D camera-facing billboard SpriteDraws, and updates openbof::SceneEnvironment.
 class AreaPresenter {
 public:
     void ClearCache() noexcept;
 
-    PresentStats Present(const EngineServices* services, const sim::SimWorld& world, const GameContent* content,
-                         const FieldMap& area, u32 area_index, const OrbitCamera& camera, const FieldStory& story,
-                         const PresentOptions& options = {});
+    PresentStats Present(const openbof::HostServiceTable* services, const sim::SimWorld& world,
+                         const GameContent* content, const FieldMap& area, u32 area_index, const OrbitCamera& camera,
+                         const FieldStory& story, const PresentOptions& options = {});
 
     [[nodiscard]] usize CachedTextureCount() const noexcept { return m_tex_cache.size(); }
 
@@ -61,22 +61,22 @@ private:
     struct MeshBatch {
         u64 texture_id = 0u;
         u32 layer = 1u;
-        u8 blend = ENGINE_BLEND_ALPHA;
+        u8 blend = openbof::kBlendAlpha;
         bool depth_write = true;
-        std::vector<EngineVertex> vertices;
+        std::vector<openbof::MeshVertex> vertices;
         std::vector<u32> indices;
     };
 
     struct SortedSprite {
         f32 depth = 0.0f;
-        EngineSprite sprite{};
+        openbof::SpriteDraw sprite{};
     };
 
-    bool UploadRawCached(const EngineServices* services, u64 tex_id, u32 width, u32 height, ByteSpan bytes,
+    bool UploadRawCached(const openbof::HostServiceTable* services, u64 tex_id, u32 width, u32 height, ByteSpan bytes,
                          u64 revision, PresentStats& stats);
-    bool UploadImageCached(const EngineServices* services, u64 tex_id, const sim::RenderImage& img, u64 revision,
-                           PresentStats& stats);
-    void UploadTextures(const EngineServices* services, const GameContent* content, const FieldMap& area,
+    bool UploadImageCached(const openbof::HostServiceTable* services, u64 tex_id, const sim::RenderImage& img,
+                           u64 revision, PresentStats& stats);
+    void UploadTextures(const openbof::HostServiceTable* services, const GameContent* content, const FieldMap& area,
                         u32 area_index, u64 revision, PresentStats& stats);
     MeshBatch& AcquireBatch(u64 texture_id, u32 layer, u8 blend, bool depth_write);
     void BuildTerrainAndWalls(const FieldMap& area, const FieldStory& story, u64 atlas_tex_id, f64 sim_seconds,
@@ -84,16 +84,17 @@ private:
     void BuildAreaModels(const FieldMap& area, const FieldStory& story, u32 area_index, PresentStats& stats);
     void BuildBillboards(const sim::SimWorld& world, const FieldMap& area, const OrbitCamera& camera,
                          const PresentOptions& options, PresentStats& stats);
-    void EmitEnvironment(const EngineServices* services, const FieldMap& area, const PresentOptions& options) const;
+    void EmitEnvironment(const openbof::HostServiceTable* services, const FieldMap& area,
+                         const PresentOptions& options) const;
 
     ankerl::unordered_dense::map<u64, TextureStamp> m_tex_cache{};
     std::vector<u32> m_slot_remap{};
     std::vector<u16> m_patched_grid{};
     std::vector<std::array<f32, kQuadCornerCount>> m_patched_heights{};
     std::vector<MeshBatch> m_batches{};
-    std::vector<EngineMesh> m_meshes{};
+    std::vector<openbof::MeshDraw> m_meshes{};
     std::vector<SortedSprite> m_sorted_sprites{};
-    std::vector<EngineSprite> m_sprites{};
+    std::vector<openbof::SpriteDraw> m_sprites{};
 };
 
 } // namespace bof3

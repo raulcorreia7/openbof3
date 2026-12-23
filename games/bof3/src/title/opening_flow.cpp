@@ -7,7 +7,7 @@
 namespace bof3 {
 namespace {
 
-constexpr u32 kSkipMask = ENGINE_INPUT_CONFIRM | ENGINE_INPUT_MENU;
+constexpr u32 kSkipMask = openbof::kInputConfirm | openbof::kInputMenu;
 constexpr u32 kLogoFadeTicks = 18u;
 constexpr f32 kSlotBoxX = 36.0f;
 constexpr f32 kSlotBoxY = 26.0f;
@@ -124,19 +124,19 @@ OpeningOutcome OpeningFlow::TickTitle(u32 pressed, SessionState& session) {
 OpeningOutcome OpeningFlow::TickSlotBrowser(u32 repeated, u32 pressed, SessionState& session) {
     const u32 count = static_cast<u32>(m_slots.size());
     if (count > 0u) {
-        if ((repeated & ENGINE_INPUT_UP) != 0u) {
+        if ((repeated & openbof::kInputUp) != 0u) {
             m_selected_slot = (m_selected_slot + count - 1u) % count;
         }
-        if ((repeated & ENGINE_INPUT_DOWN) != 0u) {
+        if ((repeated & openbof::kInputDown) != 0u) {
             m_selected_slot = (m_selected_slot + 1u) % count;
         }
     }
-    if ((pressed & ENGINE_INPUT_CANCEL) != 0u) {
+    if ((pressed & openbof::kInputCancel) != 0u) {
         m_browsing_slots = false;
         session.status_banner.clear();
         return {OpeningResult::Active, m_mode, session.title_state, m_selected_slot, false};
     }
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && count > 0u) {
+    if ((pressed & openbof::kInputConfirm) != 0u && count > 0u) {
         const auto& slot = m_slots[m_selected_slot];
         if (!slot.occupied) {
             session.status_banner = "Empty slot";
@@ -251,9 +251,9 @@ void OpeningFlow::RenderSlotBrowser(ChromeDrawBuffer& chrome, const ViewportCanv
             line = std::format("{:02d}  {} Lv{} {} {}", slot.slot + 1u, slot.hero_name, slot.level, slot.area_id,
                                FormatClock(slot.play_seconds));
         }
-        const EngineColor color = slot.corrupt ? EngineColor{0.96f, 0.36f, 0.36f, 1.0f}
-                                  : active     ? pal.accent
-                                               : pal.text;
+        const openbof::ColorRGBA color = slot.corrupt ? openbof::ColorRGBA{0.96f, 0.36f, 0.36f, 1.0f}
+                                         : active     ? pal.accent
+                                                      : pal.text;
         DrawChromeText(chrome, canvas, kSlotBoxX + 18.0f, y, kSlotFontPx, line, color, 20u);
     }
 }

@@ -1,12 +1,12 @@
 #pragma once
 
-// Dirty-tracked bridge pushing GameContext, minigames, and notification state across flat C11 EngineUI.
+// Dirty-tracked bridge pushing GameContext, minigames, and notification state across flat C11 openbof::UIServiceTable.
 // Strictly engine::client-free so bof3_game can link it directly.
 
 #include <bof3/events.hpp>
 #include <bof3/types.hpp>
 #include <bof3/world.hpp>
-#include <engine/sim/game_api_abi.h>
+#include <openbof/contract.hpp>
 
 #include <vector>
 
@@ -123,9 +123,10 @@ public:
     void QueueNotice(u8 severity, StrView title, StrView body, f32 ttl_sec = 3.0f);
     void QueueRumble(f32 low_freq, f32 high_freq, u32 duration_ms);
 
-    // Pushes only dirty sections and queued notices/rumble across flat C11 EngineUI.
-    usize Sync(const EngineServices* services);
-    usize SyncFromContext(const GameContext& ctx, const EngineServices* services, const HudExtras& extras = {});
+    // Pushes only dirty sections and queued notices/rumble across flat C11 openbof::UIServiceTable.
+    usize Sync(const openbof::HostServiceTable* services);
+    usize SyncFromContext(const GameContext& ctx, const openbof::HostServiceTable* services,
+                          const HudExtras& extras = {});
 
     [[nodiscard]] const HudSnapshot& Snapshot() const noexcept { return m_current; }
     [[nodiscard]] StrView ActiveScreen() const noexcept { return m_active_screen; }
@@ -133,16 +134,16 @@ public:
     [[nodiscard]] static cstr ScreenForMode(GameMode mode) noexcept;
 
 private:
-    usize PushScreen(const EngineUI& ui, void* host);
-    usize PushSession(const EngineUI& ui, void* host) const;
-    usize PushParty(const EngineUI& ui, void* host) const;
-    usize PushBattle(const EngineUI& ui, void* host) const;
-    usize PushDialogue(const EngineUI& ui, void* host) const;
-    usize PushShop(const EngineUI& ui, void* host) const;
-    usize PushFishing(const EngineUI& ui, void* host) const;
-    usize PushFairyVillage(const EngineUI& ui, void* host) const;
-    usize PushNotifications(const EngineUI& ui, void* host) const;
-    usize FlushQueues(const EngineUI& ui, void* host);
+    usize PushScreen(const openbof::UIServiceTable& ui, void* host);
+    usize PushSession(const openbof::UIServiceTable& ui, void* host) const;
+    usize PushParty(const openbof::UIServiceTable& ui, void* host) const;
+    usize PushBattle(const openbof::UIServiceTable& ui, void* host) const;
+    usize PushDialogue(const openbof::UIServiceTable& ui, void* host) const;
+    usize PushShop(const openbof::UIServiceTable& ui, void* host) const;
+    usize PushFishing(const openbof::UIServiceTable& ui, void* host) const;
+    usize PushFairyVillage(const openbof::UIServiceTable& ui, void* host) const;
+    usize PushNotifications(const openbof::UIServiceTable& ui, void* host) const;
+    usize FlushQueues(const openbof::UIServiceTable& ui, void* host);
 
     HudSnapshot m_current{};
     Str m_active_screen{};

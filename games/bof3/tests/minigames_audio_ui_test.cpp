@@ -73,14 +73,14 @@ struct MockHost {
     MockUiState ui{};
 };
 
-bool MockDrawMeshes(void* host, const EngineMesh*, usize count) {
+bool MockDrawMeshes(void* host, const openbof::MeshDraw*, usize count) {
     auto* mh = static_cast<MockHost*>(host);
     ++mh->render.mesh_calls;
     mh->render.last_mesh_count = count;
     return true;
 }
 
-bool MockDrawSprites(void* host, const EngineSprite*, usize count) {
+bool MockDrawSprites(void* host, const openbof::SpriteDraw*, usize count) {
     auto* mh = static_cast<MockHost*>(host);
     ++mh->render.sprite_calls;
     mh->render.last_sprite_count = count;
@@ -105,7 +105,7 @@ bool MockStopMusic(void* host, u32) {
     return true;
 }
 
-bool MockPlaySound(void* host, const EngineSound* sound) {
+bool MockPlaySound(void* host, const openbof::SoundCue* sound) {
     auto& a = static_cast<MockHost*>(host)->audio;
     ++a.play_sound_calls;
     a.last_sound_id = sound->sound_id;
@@ -160,16 +160,16 @@ bool MockHideScreen(void* host, cstr screen_id) {
     return true;
 }
 
-bool MockSetValue(void* host, cstr key, const EngineUIValue* value) {
+bool MockSetValue(void* host, cstr key, const openbof::UIValue* value) {
     auto& u = static_cast<MockHost*>(host)->ui;
     ++u.set_value_calls;
-    if (value->kind == ENGINE_UI_TEXT && value->text != nullptr) {
+    if (value->kind == openbof::kUIText && value->text != nullptr) {
         u.text_values[key] = value->text;
-    } else if (value->kind == ENGINE_UI_INT) {
+    } else if (value->kind == openbof::kUIInt) {
         u.int_values[key] = value->integer;
-    } else if (value->kind == ENGINE_UI_FLOAT) {
+    } else if (value->kind == openbof::kUIFloat) {
         u.float_values[key] = value->number;
-    } else if (value->kind == ENGINE_UI_BOOL) {
+    } else if (value->kind == openbof::kUIBool) {
         u.bool_values[key] = value->flag;
     }
     return true;
@@ -182,24 +182,24 @@ bool MockNotify(void* host, u8, cstr title, cstr, f32) {
     return true;
 }
 
-bool MockRumble(void* host, const EngineRumble*) {
+bool MockRumble(void* host, const openbof::RumblePulse*) {
     ++static_cast<MockHost*>(host)->ui.rumble_calls;
     return true;
 }
 
-EngineRender MakeMockRender() {
-    EngineRender r{};
-    r.abi_version = ENGINE_CONTRACT_ABI_VERSION;
-    r.struct_size = static_cast<u32>(sizeof(EngineRender));
+openbof::RenderServiceTable MakeMockRender() {
+    openbof::RenderServiceTable r{};
+    r.abi_version = openbof::kContractABIVersion;
+    r.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
     r.draw_meshes = &MockDrawMeshes;
     r.draw_sprites = &MockDrawSprites;
     return r;
 }
 
-EngineAudio MakeMockAudio() {
-    EngineAudio a{};
-    a.abi_version = ENGINE_CONTRACT_ABI_VERSION;
-    a.struct_size = static_cast<u32>(sizeof(EngineAudio));
+openbof::AudioServiceTable MakeMockAudio() {
+    openbof::AudioServiceTable a{};
+    a.abi_version = openbof::kContractABIVersion;
+    a.struct_size = static_cast<u32>(sizeof(openbof::AudioServiceTable));
     a.load_bank = &MockLoadBank;
     a.play_music = &MockPlayMusic;
     a.stop_music = &MockStopMusic;
@@ -211,10 +211,10 @@ EngineAudio MakeMockAudio() {
     return a;
 }
 
-EngineUI MakeMockUi() {
-    EngineUI u{};
-    u.abi_version = ENGINE_CONTRACT_ABI_VERSION;
-    u.struct_size = static_cast<u32>(sizeof(EngineUI));
+openbof::UIServiceTable MakeMockUi() {
+    openbof::UIServiceTable u{};
+    u.abi_version = openbof::kContractABIVersion;
+    u.struct_size = static_cast<u32>(sizeof(openbof::UIServiceTable));
     u.show_screen = &MockShowScreen;
     u.hide_screen = &MockHideScreen;
     u.set_value = &MockSetValue;
@@ -223,11 +223,12 @@ EngineUI MakeMockUi() {
     return u;
 }
 
-EngineServices MakeMockServices(MockHost& host, const EngineRender* r, const EngineAudio* a, const EngineUI* u) {
-    EngineServices svc{};
-    svc.abi_version = ENGINE_CONTRACT_ABI_VERSION;
-    svc.struct_size = static_cast<u32>(sizeof(EngineServices));
-    svc.capability_flags = ENGINE_SERVICE_CAP_RENDER | ENGINE_SERVICE_CAP_AUDIO | ENGINE_SERVICE_CAP_UI;
+openbof::HostServiceTable MakeMockServices(MockHost& host, const openbof::RenderServiceTable* r,
+                                           const openbof::AudioServiceTable* a, const openbof::UIServiceTable* u) {
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+    svc.capability_flags = openbof::kServiceCapRender | openbof::kServiceCapAudio | openbof::kServiceCapUI;
     svc.host = &host;
     svc.render = r;
     svc.audio = a;
@@ -400,10 +401,10 @@ TEST_CASE("fishing: catalog load, full state cycle, events, snap, and Manillo ba
     CHECK(fish.TradesCompleted() == 1u);
     CHECK(systems::StackCount(inv, "item_10"_id) == 1);
 
-    // Verify EngineRender submission emits water mesh, cast arc, and sprites.
+    // Verify openbof::RenderServiceTable submission emits water mesh, cast arc, and sprites.
     MockHost host;
-    const EngineRender r = MakeMockRender();
-    const EngineServices svc = MakeMockServices(host, &r, nullptr, nullptr);
+    const openbof::RenderServiceTable r = MakeMockRender();
+    const openbof::HostServiceTable svc = MakeMockServices(host, &r, nullptr, nullptr);
     fishing::FishingRenderBatch batch;
     fish.SubmitRender(&svc, batch);
     CHECK(host.render.mesh_calls == 1u);
@@ -499,8 +500,8 @@ TEST_CASE("fairy_village: catalog load, jobs, 720-cap expansion, and all 10 room
 
     // Render batch check
     MockHost host;
-    const EngineRender r = MakeMockRender();
-    const EngineServices svc = MakeMockServices(host, &r, nullptr, nullptr);
+    const openbof::RenderServiceTable r = MakeMockRender();
+    const openbof::HostServiceTable svc = MakeMockServices(host, &r, nullptr, nullptr);
     fairy_village::FairyRenderBatch batch;
     village.SubmitRender(&svc, batch);
     CHECK(host.render.mesh_calls == 1u);
@@ -510,8 +511,8 @@ TEST_CASE("fairy_village: catalog load, jobs, 720-cap expansion, and all 10 room
 
 TEST_CASE("sound_engine: BGM crossfade, spatial SFX, XA voice, reverb profiles, and lock-free synth") {
     MockHost host;
-    const EngineAudio a = MakeMockAudio();
-    const EngineServices svc = MakeMockServices(host, nullptr, &a, nullptr);
+    const openbof::AudioServiceTable a = MakeMockAudio();
+    const openbof::HostServiceTable svc = MakeMockServices(host, nullptr, &a, nullptr);
     audio::SoundEngine snd;
     snd.AttachServices(&svc);
 
@@ -521,10 +522,10 @@ TEST_CASE("sound_engine: BGM crossfade, spatial SFX, XA voice, reverb profiles, 
 
     // Reverb profile switching: Hardware vs StudioHd.
     CHECK(snd.ApplyProfile(audio::AudioProfile::Hardware));
-    CHECK(host.audio.last_reverb_mode == static_cast<u8>(ENGINE_REVERB_HARDWARE));
+    CHECK(host.audio.last_reverb_mode == static_cast<u8>(openbof::kReverbHardware));
     CHECK(host.audio.last_reverb_preset == audio::SoundEngine::kHardwareReverbPreset);
     CHECK(snd.ApplyProfile(audio::AudioProfile::StudioHd));
-    CHECK(host.audio.last_reverb_mode == static_cast<u8>(ENGINE_REVERB_STUDIO));
+    CHECK(host.audio.last_reverb_mode == static_cast<u8>(openbof::kReverbStudio));
     CHECK(host.audio.last_reverb_preset == audio::SoundEngine::kStudioHdReverbPreset);
 
     // Volume bus mix, mute, and mono.
@@ -565,10 +566,10 @@ TEST_CASE("sound_engine: BGM crossfade, spatial SFX, XA voice, reverb profiles, 
     CHECK(host.audio.pcm_nonzero);
 }
 
-TEST_CASE("hud_bridge: dirty-only C11 EngineUI updates, notices, and rumble") {
+TEST_CASE("hud_bridge: dirty-only C11 openbof::UIServiceTable updates, notices, and rumble") {
     MockHost host;
-    const EngineUI u = MakeMockUi();
-    const EngineServices svc = MakeMockServices(host, nullptr, nullptr, &u);
+    const openbof::UIServiceTable u = MakeMockUi();
+    const openbof::HostServiceTable svc = MakeMockServices(host, nullptr, nullptr, &u);
     GameContext ctx;
     ctx.session.mode = GameMode::Field;
     ctx.session.current_area_id = "area024";

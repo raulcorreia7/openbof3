@@ -8,28 +8,28 @@ namespace bof3::ui {
 
 namespace {
 
-bool SendText(const EngineUI& ui, void* host, cstr key, StrView value) {
+bool SendText(const openbof::UIServiceTable& ui, void* host, cstr key, StrView value) {
     if (ui.set_value == nullptr) return false;
     const Str owned{value};
-    const EngineUIValue v{static_cast<u8>(ENGINE_UI_TEXT), false, 0, 0.0, owned.c_str()};
+    const openbof::UIValue v{static_cast<u8>(openbof::kUIText), false, 0, 0.0, owned.c_str()};
     return ui.set_value(host, key, &v);
 }
 
-bool SendInt(const EngineUI& ui, void* host, cstr key, i64 value) {
+bool SendInt(const openbof::UIServiceTable& ui, void* host, cstr key, i64 value) {
     if (ui.set_value == nullptr) return false;
-    const EngineUIValue v{static_cast<u8>(ENGINE_UI_INT), false, value, 0.0, nullptr};
+    const openbof::UIValue v{static_cast<u8>(openbof::kUIInt), false, value, 0.0, nullptr};
     return ui.set_value(host, key, &v);
 }
 
-bool SendBool(const EngineUI& ui, void* host, cstr key, bool value) {
+bool SendBool(const openbof::UIServiceTable& ui, void* host, cstr key, bool value) {
     if (ui.set_value == nullptr) return false;
-    const EngineUIValue v{static_cast<u8>(ENGINE_UI_BOOL), value, 0, 0.0, nullptr};
+    const openbof::UIValue v{static_cast<u8>(openbof::kUIBool), value, 0, 0.0, nullptr};
     return ui.set_value(host, key, &v);
 }
 
-bool SendFloat(const EngineUI& ui, void* host, cstr key, f64 value) {
+bool SendFloat(const openbof::UIServiceTable& ui, void* host, cstr key, f64 value) {
     if (ui.set_value == nullptr) return false;
-    const EngineUIValue v{static_cast<u8>(ENGINE_UI_FLOAT), false, 0, value, nullptr};
+    const openbof::UIValue v{static_cast<u8>(openbof::kUIFloat), false, 0, value, nullptr};
     return ui.set_value(host, key, &v);
 }
 
@@ -176,9 +176,9 @@ void HudBridge::QueueRumble(f32 low_freq, f32 high_freq, u32 duration_ms) {
     });
 }
 
-usize HudBridge::Sync(const EngineServices* services) {
-    if (!engine_supports_ui(services) || services->ui == nullptr) return 0u;
-    const EngineUI& ui = *services->ui;
+usize HudBridge::Sync(const openbof::HostServiceTable* services) {
+    if (!openbof::SupportsUI(services) || services->ui == nullptr) return 0u;
+    const openbof::UIServiceTable& ui = *services->ui;
     void* host = services->host;
     usize calls = 0u;
 
@@ -202,12 +202,13 @@ usize HudBridge::Sync(const EngineServices* services) {
     return calls;
 }
 
-usize HudBridge::SyncFromContext(const GameContext& ctx, const EngineServices* services, const HudExtras& extras) {
+usize HudBridge::SyncFromContext(const GameContext& ctx, const openbof::HostServiceTable* services,
+                                 const HudExtras& extras) {
     CaptureContext(ctx, extras);
     return Sync(services);
 }
 
-usize HudBridge::PushScreen(const EngineUI& ui, void* host) {
+usize HudBridge::PushScreen(const openbof::UIServiceTable& ui, void* host) {
     usize calls = 0u;
     const StrView next = ScreenForMode(m_current.mode);
     if (next == m_active_screen) return 0u;
@@ -221,7 +222,7 @@ usize HudBridge::PushScreen(const EngineUI& ui, void* host) {
     return calls;
 }
 
-usize HudBridge::PushSession(const EngineUI& ui, void* host) const {
+usize HudBridge::PushSession(const openbof::UIServiceTable& ui, void* host) const {
     usize calls = 0u;
     calls += SendText(ui, host, "session.mode", ModeName(m_current.mode)) ? 1u : 0u;
     calls += SendText(ui, host, "field.area_name", m_current.area_name) ? 1u : 0u;
@@ -231,7 +232,7 @@ usize HudBridge::PushSession(const EngineUI& ui, void* host) const {
     return calls;
 }
 
-usize HudBridge::PushParty(const EngineUI& ui, void* host) const {
+usize HudBridge::PushParty(const openbof::UIServiceTable& ui, void* host) const {
     usize calls = 0u;
     calls += SendInt(ui, host, "party.count", static_cast<i64>(m_current.party.size())) ? 1u : 0u;
     for (usize i = 0u; i < m_current.party.size(); ++i) {
@@ -247,7 +248,7 @@ usize HudBridge::PushParty(const EngineUI& ui, void* host) const {
     return calls;
 }
 
-usize HudBridge::PushBattle(const EngineUI& ui, void* host) const {
+usize HudBridge::PushBattle(const openbof::UIServiceTable& ui, void* host) const {
     usize calls = 0u;
     calls += SendInt(ui, host, "battle.enemies.count", static_cast<i64>(m_current.enemy_count)) ? 1u : 0u;
     calls += SendBool(ui, host, "battle.boss.active", m_current.boss_active) ? 1u : 0u;
@@ -257,7 +258,7 @@ usize HudBridge::PushBattle(const EngineUI& ui, void* host) const {
     return calls;
 }
 
-usize HudBridge::PushDialogue(const EngineUI& ui, void* host) const {
+usize HudBridge::PushDialogue(const openbof::UIServiceTable& ui, void* host) const {
     usize calls = 0u;
     calls += SendBool(ui, host, "dialogue.open", m_current.dialogue_open) ? 1u : 0u;
     calls += SendText(ui, host, "dialogue.speaker", m_current.dialogue_speaker) ? 1u : 0u;
@@ -265,7 +266,7 @@ usize HudBridge::PushDialogue(const EngineUI& ui, void* host) const {
     return calls;
 }
 
-usize HudBridge::PushShop(const EngineUI& ui, void* host) const {
+usize HudBridge::PushShop(const openbof::UIServiceTable& ui, void* host) const {
     usize calls = 0u;
     calls += SendBool(ui, host, "shop.open", m_current.shop_open) ? 1u : 0u;
     calls += SendText(ui, host, "shop.title", m_current.shop_title) ? 1u : 0u;
@@ -273,7 +274,7 @@ usize HudBridge::PushShop(const EngineUI& ui, void* host) const {
     return calls;
 }
 
-usize HudBridge::PushFishing(const EngineUI& ui, void* host) const {
+usize HudBridge::PushFishing(const openbof::UIServiceTable& ui, void* host) const {
     usize calls = 0u;
     calls += SendBool(ui, host, "fishing.active", m_current.fishing_active) ? 1u : 0u;
     calls += SendFloat(ui, host, "fishing.tension", static_cast<f64>(m_current.fishing_tension)) ? 1u : 0u;
@@ -282,7 +283,7 @@ usize HudBridge::PushFishing(const EngineUI& ui, void* host) const {
     return calls;
 }
 
-usize HudBridge::PushFairyVillage(const EngineUI& ui, void* host) const {
+usize HudBridge::PushFairyVillage(const openbof::UIServiceTable& ui, void* host) const {
     usize calls = 0u;
     calls += SendInt(ui, host, "fairy.count", static_cast<i64>(m_current.fairy_count)) ? 1u : 0u;
     calls += SendInt(ui, host, "fairy.food", static_cast<i64>(m_current.fairy_food)) ? 1u : 0u;
@@ -290,11 +291,11 @@ usize HudBridge::PushFairyVillage(const EngineUI& ui, void* host) const {
     return calls;
 }
 
-usize HudBridge::PushNotifications(const EngineUI& ui, void* host) const {
+usize HudBridge::PushNotifications(const openbof::UIServiceTable& ui, void* host) const {
     return SendInt(ui, host, "notifications.count", static_cast<i64>(m_current.notification_count)) ? 1u : 0u;
 }
 
-usize HudBridge::FlushQueues(const EngineUI& ui, void* host) {
+usize HudBridge::FlushQueues(const openbof::UIServiceTable& ui, void* host) {
     usize calls = 0u;
     if (ui.notify != nullptr) {
         for (const auto& note : m_pending_notices) {
@@ -305,7 +306,7 @@ usize HudBridge::FlushQueues(const EngineUI& ui, void* host) {
 
     if (ui.rumble != nullptr) {
         for (const auto& pulse : m_pending_rumbles) {
-            const EngineRumble raw{pulse.low_frequency, pulse.high_frequency, pulse.duration_ms};
+            const openbof::RumblePulse raw{pulse.low_frequency, pulse.high_frequency, pulse.duration_ms};
             if (ui.rumble(host, &raw)) ++calls;
         }
     }

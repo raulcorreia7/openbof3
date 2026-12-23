@@ -57,7 +57,8 @@ void InnService::RenderPrompt(ChromeDrawBuffer& out, WindowSkin skin, const View
     DrawChromeWindow(out, skin, canvas, {56.0f, 82.0f, 208.0f, 64.0f}, 24u);
     DrawChromeText(out, canvas, 68.0f, 92.0f, 10.0f, "Stay at the inn?", pal.accent, 26u);
     DrawChromeText(out, canvas, 68.0f, 110.0f, 9.0f, std::format("Cost: {}z  (Held: {}z)", cost, held_zenny),
-                   held_zenny >= static_cast<i64>(cost) ? pal.text : EngineColor{0.96f, 0.36f, 0.36f, 1.0f}, 26u);
+                   held_zenny >= static_cast<i64>(cost) ? pal.text : openbof::ColorRGBA{0.96f, 0.36f, 0.36f, 1.0f},
+                   26u);
 }
 
 } // namespace bof3

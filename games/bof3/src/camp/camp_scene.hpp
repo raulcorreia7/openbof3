@@ -5,7 +5,7 @@
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/types.hpp>
-#include <openbof/sdk/game_api.hpp>
+#include <openbof/contract.hpp>
 
 #include "menu/window_chrome.hpp"
 
@@ -43,11 +43,11 @@ struct CampStation {
 };
 
 struct CampMeshBatch {
-    std::vector<EngineVertex> vertices{};
+    std::vector<openbof::MeshVertex> vertices{};
     std::vector<u32> indices{};
-    std::vector<EngineSprite> sprites{};
-    EngineCamera camera{};
-    EngineEnvironment environment{};
+    std::vector<openbof::SpriteDraw> sprites{};
+    openbof::CameraView camera{};
+    openbof::SceneEnvironment environment{};
 };
 
 struct CampOutcome {
@@ -56,7 +56,7 @@ struct CampOutcome {
     entt::entity companion = entt::null;
 };
 
-// Walkable 3D camp tent staged via EngineRender with interior weather gating (interior = true).
+// Walkable 3D camp tent staged via openbof::RenderServiceTable with interior weather gating (interior = true).
 class CampScene {
 public:
     static constexpr f32 kTentHalfWidth = 4.2f;

@@ -51,23 +51,23 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     return std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z) && std::isfinite(c.w);
 }
 
-[[nodiscard]] EngineColor SafeColor(Vec4 c) noexcept {
+[[nodiscard]] openbof::ColorRGBA SafeColor(Vec4 c) noexcept {
     if (!FiniteColor(c)) return {0.06f, 0.07f, 0.12f, 1.0f};
     return {std::clamp(c.x, 0.0f, 1.0f), std::clamp(c.y, 0.0f, 1.0f), std::clamp(c.z, 0.0f, 1.0f),
             std::clamp(c.w, 0.0f, 1.0f)};
 }
 
 [[nodiscard]] u8 BlendFromAbr(bool semi, u8 abr) noexcept {
-    if (!semi) return ENGINE_BLEND_ALPHA;
+    if (!semi) return openbof::kBlendAlpha;
     switch (abr & kTileBlendAbrMask) {
     case 1u:
-        return ENGINE_BLEND_ADDITIVE;
+        return openbof::kBlendAdditive;
     case 2u:
-        return ENGINE_BLEND_SUBTRACTIVE;
+        return openbof::kBlendSubtractive;
     case 3u:
-        return ENGINE_BLEND_QUARTER_ADDITIVE;
+        return openbof::kBlendQuarterAdditive;
     default:
-        return ENGINE_BLEND_ALPHA;
+        return openbof::kBlendAlpha;
     }
 }
 
@@ -119,9 +119,9 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     return img.width > 0u && img.height > 0u && span.size() == usize{img.width} * usize{img.height} * 4u;
 }
 
-void AppendQuad(std::vector<EngineVertex>& verts, std::vector<u32>& indices,
+void AppendQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices,
                 const std::array<Vec3, kQuadCornerCount>& p, const std::array<Vec2, kQuadCornerCount>& uv,
-                EngineVec3 normal, EngineColor color) {
+                openbof::Float3 normal, openbof::ColorRGBA color) {
     const u32 base = static_cast<u32>(verts.size());
     // Perimeter order from TL, TR, BL, BR corner layout.
     verts.push_back({{p[0].x, p[0].y, p[0].z}, {uv[0].x, uv[0].y}, color, normal});
@@ -146,9 +146,9 @@ void AreaPresenter::ClearCache() noexcept {
     m_tex_cache.clear();
 }
 
-bool AreaPresenter::UploadRawCached(const EngineServices* services, u64 tex_id, u32 width, u32 height, ByteSpan bytes,
-                                    u64 revision, PresentStats& stats) {
-    if (!engine_supports_render(services) || services->render->upload_texture == nullptr) return false;
+bool AreaPresenter::UploadRawCached(const openbof::HostServiceTable* services, u64 tex_id, u32 width, u32 height,
+                                    ByteSpan bytes, u64 revision, PresentStats& stats) {
+    if (!openbof::SupportsRender(services) || services->render->upload_texture == nullptr) return false;
     if (width == 0u || height == 0u || bytes.size() != usize{width} * usize{height} * 4u) return false;
 
     const TextureStamp stamp{reinterpret_cast<uptr>(bytes.data()), bytes.size(), width, height, revision};
@@ -160,21 +160,22 @@ bool AreaPresenter::UploadRawCached(const EngineServices* services, u64 tex_id, 
             return true;
         }
     }
-    const EngineTexture tex{tex_id, width, height, reinterpret_cast<const u8*>(bytes.data()), bytes.size(), true};
+    const openbof::TextureUpload tex{tex_id,       width, height, reinterpret_cast<const u8*>(bytes.data()),
+                                     bytes.size(), true};
     if (!services->render->upload_texture(services->host, &tex)) return false;
     m_tex_cache[tex_id] = stamp;
     ++stats.textures_uploaded;
     return true;
 }
 
-bool AreaPresenter::UploadImageCached(const EngineServices* services, u64 tex_id, const sim::RenderImage& img,
-                                      u64 revision, PresentStats& stats) {
+bool AreaPresenter::UploadImageCached(const openbof::HostServiceTable* services, u64 tex_id,
+                                      const sim::RenderImage& img, u64 revision, PresentStats& stats) {
     if (!ValidImage(img)) return false;
     return UploadRawCached(services, tex_id, img.width, img.height, ImageBytes(img), revision, stats);
 }
 
-void AreaPresenter::UploadTextures(const EngineServices* services, const GameContent* content, const FieldMap& area,
-                                   u32 area_index, u64 revision, PresentStats& stats) {
+void AreaPresenter::UploadTextures(const openbof::HostServiceTable* services, const GameContent* content,
+                                   const FieldMap& area, u32 area_index, u64 revision, PresentStats& stats) {
     if (area.atlas_width > 0u && area.atlas_height > 0u) {
         (void)UploadRawCached(services, kAtlasTexBaseId + area_index, area.atlas_width, area.atlas_height,
                               ByteSpan{area.atlas.data(), area.atlas.size()}, revision, stats);
@@ -244,8 +245,8 @@ void AreaPresenter::BuildTerrainAndWalls(const FieldMap& area, const FieldStory&
     const f32 inv_rows = 1.0f / static_cast<f32>(rows);
     const f32 inset_u = area.atlas_width > 0u ? (0.25f / static_cast<f32>(area.atlas_width)) : 0.0f;
     const f32 inset_v = area.atlas_height > 0u ? (0.25f / static_cast<f32>(area.atlas_height)) : 0.0f;
-    constexpr EngineColor kWhite{1.0f, 1.0f, 1.0f, 1.0f};
-    constexpr EngineVec3 kUp{0.0f, 1.0f, 0.0f};
+    constexpr openbof::ColorRGBA kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr openbof::Float3 kUp{0.0f, 1.0f, 0.0f};
 
     const auto emit_quad = [&](const std::array<Vec3, kQuadCornerCount>& verts, u32 raw_slot, bool default_semi,
                                u8 default_abr) {
@@ -376,7 +377,7 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
         }
         const Vec3 rel{tr.position.x - eye.x, world_y - eye.y, tr.position.z - eye.z};
         const f32 depth = rel.x * fwd.x + rel.y * fwd.y + rel.z * fwd.z;
-        const EngineSprite out{
+        const openbof::SpriteDraw out{
             {tr.position.x, world_y, tr.position.z},
             {spr.size.x, spr.size.y},
             {spr.pivot.x, spr.pivot.y},
@@ -406,20 +407,21 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
     stats.sprite_count = m_sprites.size();
 }
 
-void AreaPresenter::EmitEnvironment(const EngineServices* services, const FieldMap& area,
+void AreaPresenter::EmitEnvironment(const openbof::HostServiceTable* services, const FieldMap& area,
                                     const PresentOptions& options) const {
-    if (!engine_supports_render(services) || services->render->set_environment == nullptr) return;
+    if (!openbof::SupportsRender(services) || services->render->set_environment == nullptr) return;
     const f32 weather_intensity = options.interior ? 0.0f : std::clamp(options.weather_intensity, 0.0f, 1.0f);
     const u8 weather_kind = options.interior ? 0u : options.weather_kind;
-    const EngineEnvironment env{
+    const openbof::SceneEnvironment env{
         SafeColor(area.clear_color),
-        options.interior ? EngineColor{0.48f, 0.46f, 0.44f, 1.0f} : EngineColor{0.58f, 0.62f, 0.68f, 1.0f},
+        options.interior ? openbof::ColorRGBA{0.48f, 0.46f, 0.44f, 1.0f}
+                         : openbof::ColorRGBA{0.58f, 0.62f, 0.68f, 1.0f},
         {0.35f, 0.85f, 0.40f},
-        options.interior ? EngineColor{0.75f, 0.70f, 0.60f, 1.0f} : EngineColor{1.0f, 0.96f, 0.88f, 1.0f},
+        options.interior ? openbof::ColorRGBA{0.75f, 0.70f, 0.60f, 1.0f} : openbof::ColorRGBA{1.0f, 0.96f, 0.88f, 1.0f},
         weather_kind,
         weather_intensity,
         options.time_of_day,
-        ENGINE_TONEMAP_ORIGINAL,
+        openbof::kTonemapOriginal,
         options.interior,
         static_cast<u8>(options.allow_widescreen ? 1u : 0u),
         false,
@@ -427,14 +429,14 @@ void AreaPresenter::EmitEnvironment(const EngineServices* services, const FieldM
     (void)services->render->set_environment(services->host, &env);
 }
 
-PresentStats AreaPresenter::Present(const EngineServices* services, const sim::SimWorld& world,
+PresentStats AreaPresenter::Present(const openbof::HostServiceTable* services, const sim::SimWorld& world,
                                     const GameContent* content, const FieldMap& area, u32 area_index,
                                     const OrbitCamera& camera, const FieldStory& story, const PresentOptions& options) {
     PresentStats stats{};
     m_batches.clear();
     m_meshes.clear();
 
-    if (!engine_supports_render(services)) return stats;
+    if (!openbof::SupportsRender(services)) return stats;
     UploadTextures(services, content, area, area_index, options.content_revision, stats);
     BuildTerrainAndWalls(area, story, kAtlasTexBaseId + area_index, options.sim_seconds, stats);
     BuildAreaModels(area, story, area_index, stats);
@@ -442,14 +444,14 @@ PresentStats AreaPresenter::Present(const EngineServices* services, const sim::S
 
     EmitEnvironment(services, area, options);
     if (services->render->set_camera != nullptr) {
-        const EngineCamera cam = camera.ToEngineCamera(options.allow_widescreen);
+        const openbof::CameraView cam = camera.ToCameraView(options.allow_widescreen);
         (void)services->render->set_camera(services->host, &cam);
     }
 
     m_meshes.reserve(m_batches.size());
     for (const auto& batch : m_batches) {
         if (batch.vertices.empty() || batch.indices.empty()) continue;
-        m_meshes.push_back(EngineMesh{
+        m_meshes.push_back(openbof::MeshDraw{
             batch.vertices.data(),
             batch.vertices.size(),
             batch.indices.data(),

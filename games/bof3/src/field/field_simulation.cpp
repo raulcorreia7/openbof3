@@ -105,10 +105,10 @@ void MarkFlagBit(std::vector<u64>& flags, u32 bit) {
 [[nodiscard]] Vec2 ReadCameraMoveVector(const FrameInput& input, const OrbitCamera& camera) noexcept {
     f32 sx = input.move_x;
     f32 sy = input.move_y;
-    if ((input.held_mask & ENGINE_INPUT_LEFT) != 0u) sx -= 1.0f;
-    if ((input.held_mask & ENGINE_INPUT_RIGHT) != 0u) sx += 1.0f;
-    if ((input.held_mask & ENGINE_INPUT_UP) != 0u) sy -= 1.0f;
-    if ((input.held_mask & ENGINE_INPUT_DOWN) != 0u) sy += 1.0f;
+    if ((input.held_mask & openbof::kInputLeft) != 0u) sx -= 1.0f;
+    if ((input.held_mask & openbof::kInputRight) != 0u) sx += 1.0f;
+    if ((input.held_mask & openbof::kInputUp) != 0u) sy -= 1.0f;
+    if ((input.held_mask & openbof::kInputDown) != 0u) sy += 1.0f;
     const f32 len_sq = sx * sx + sy * sy;
     if (len_sq <= kMoveEpsilonSq) return {0.0f, 0.0f};
     const f32 inv = 1.0f / std::sqrt(len_sq);
@@ -472,7 +472,7 @@ FieldStepResult StepField(sim::SimWorld& world, GameContext& ctx, OrbitCamera& c
     auto& reg = world.Registry();
     const u32 pressed = ctx.input.pressed_mask;
 
-    if ((pressed & ENGINE_INPUT_LEADER) != 0u) {
+    if ((pressed & openbof::kInputLeader) != 0u) {
         const entt::entity prev = ctx.leader;
         const entt::entity next = CyclePartyLeader(world, ctx, 1);
         result.leader_cycled = (next != prev && next != entt::null);
@@ -486,7 +486,7 @@ FieldStepResult StepField(sim::SimWorld& world, GameContext& ctx, OrbitCamera& c
     ctx.session.camera_yaw_deg = camera.CurrentYawDegrees();
     ctx.session.camera_cut_epoch = camera.CutEpoch();
 
-    if ((pressed & ENGINE_INPUT_ACTION) != 0u && ctx.leader != entt::null) {
+    if ((pressed & openbof::kInputAction) != 0u && ctx.leader != entt::null) {
         const auto* facing = reg.try_get<Facing>(ctx.leader);
         const Vec2 fwd = OctantForward(facing != nullptr ? facing->direction : PersonalActionRules::kFacingDown);
         const u32 front_x = static_cast<u32>(std::max(0.0f, std::floor(leader_pos.x + fwd.x)));
@@ -505,7 +505,7 @@ FieldStepResult StepField(sim::SimWorld& world, GameContext& ctx, OrbitCamera& c
 
     const Vec2 move_dir = ReadCameraMoveVector(ctx.input, camera);
     const bool wants_move = (move_dir.x * move_dir.x + move_dir.y * move_dir.y) > kMoveEpsilonSq;
-    const bool dash = ctx.session.config.autorun ^ ((ctx.input.held_mask & ENGINE_INPUT_CANCEL) != 0u);
+    const bool dash = ctx.session.config.autorun ^ ((ctx.input.held_mask & openbof::kInputCancel) != 0u);
     f32 distance_moved = 0.0f;
 
     if (wants_move && ctx.leader != entt::null && reg.valid(ctx.leader) && dt > 0.0) {
@@ -558,7 +558,7 @@ FieldStepResult StepField(sim::SimWorld& world, GameContext& ctx, OrbitCamera& c
     }
     UpdatePartyFollowers(world, ctx, &area, dt);
 
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u) {
+    if ((pressed & openbof::kInputConfirm) != 0u) {
         HandleConfirmInteraction(world, ctx, state, result);
     }
     CheckPortals(world, ctx, state, {leader_pos.x, leader_pos.z}, result);

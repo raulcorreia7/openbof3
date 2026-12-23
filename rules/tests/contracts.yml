@@ -132,3 +132,14 @@ invalid:
   - 'int bof3_state = 0;'
   - 'struct PsxHeader { int id; };'
   - 'void psyq_call();'
+---
+id: no-engine-prefix-in-game
+valid:
+  - 'openbof::CameraView cam = orbit.ToCameraView(true);'
+  - 'const openbof::HostServiceTable* services = nullptr;'
+  - 'u32 mask = openbof::kInputConfirm;'
+invalid:
+  - 'EngineCamera cam = orbit.ToEngineCamera(true);'
+  - 'const EngineServices* services = nullptr;'
+  - 'u32 mask = ENGINE_INPUT_CONFIRM;'
+  - 'u8 blend = ENGINE_BLEND_ALPHA;'

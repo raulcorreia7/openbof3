@@ -178,15 +178,15 @@ TEST_CASE("OpeningFlow advances full boot sequence and handles Load Game slot br
     REQUIRE(flow.CurrentMode() == GameMode::Logo);
 
     // Logo -> OpeningMovie -> Title
-    (void)flow.Tick(0u, ENGINE_INPUT_CONFIRM, session);
+    (void)flow.Tick(0u, openbof::kInputConfirm, session);
     CHECK(session.mode == GameMode::OpeningMovie);
-    (void)flow.Tick(0u, ENGINE_INPUT_CONFIRM, session);
+    (void)flow.Tick(0u, openbof::kInputConfirm, session);
     CHECK(session.mode == GameMode::Title);
 
     // Skip title fade and confirm -> StartMenu
-    (void)flow.Tick(0u, ENGINE_INPUT_CONFIRM, session);
+    (void)flow.Tick(0u, openbof::kInputConfirm, session);
     CHECK(session.title_state == static_cast<u32>(TitleState::WaitStart));
-    (void)flow.Tick(0u, ENGINE_INPUT_CONFIRM, session);
+    (void)flow.Tick(0u, openbof::kInputConfirm, session);
     for (u32 i = 0u; i < 24u && session.mode == GameMode::Title; ++i) {
         (void)flow.Tick(0u, 0u, session);
     }
@@ -204,27 +204,27 @@ TEST_CASE("OpeningFlow advances full boot sequence and handles Load Game slot br
                         .occupied = true,
                         .corrupt = false},
     });
-    (void)flow.Tick(ENGINE_INPUT_DOWN, ENGINE_INPUT_CONFIRM, session); // Select Load Game
+    (void)flow.Tick(openbof::kInputDown, openbof::kInputConfirm, session); // Select Load Game
     REQUIRE(flow.SlotBrowserOpen());
-    (void)flow.Tick(0u, ENGINE_INPUT_CONFIRM, session); // Empty slot blocked
+    (void)flow.Tick(0u, openbof::kInputConfirm, session); // Empty slot blocked
     CHECK(flow.SlotBrowserOpen());
     CHECK(session.status_banner == "Empty slot");
 
-    (void)flow.Tick(ENGINE_INPUT_DOWN, ENGINE_INPUT_CONFIRM, session); // Corrupt slot blocked
+    (void)flow.Tick(openbof::kInputDown, openbof::kInputConfirm, session); // Corrupt slot blocked
     CHECK(flow.SlotBrowserOpen());
     CHECK(session.status_banner == "Corrupt save");
 
-    const auto loaded = flow.Tick(ENGINE_INPUT_DOWN, ENGINE_INPUT_CONFIRM, session); // Valid slot 2
+    const auto loaded = flow.Tick(openbof::kInputDown, openbof::kInputConfirm, session); // Valid slot 2
     CHECK(loaded.result == OpeningResult::LoadSlot);
     CHECK(loaded.selected_slot == 2u);
     CHECK(!flow.SlotBrowserOpen());
 
     // New Game -> NameEntry -> Config -> Field (area024)
-    (void)flow.Tick(ENGINE_INPUT_UP, ENGINE_INPUT_CONFIRM, session);
+    (void)flow.Tick(openbof::kInputUp, openbof::kInputConfirm, session);
     CHECK(session.mode == GameMode::NameEntry);
-    (void)flow.Tick(0u, ENGINE_INPUT_MENU, session); // Commit default name
+    (void)flow.Tick(0u, openbof::kInputMenu, session); // Commit default name
     CHECK(session.mode == GameMode::Config);
-    const auto entered = flow.Tick(0u, ENGINE_INPUT_MENU, session); // Confirm Config
+    const auto entered = flow.Tick(0u, openbof::kInputMenu, session); // Confirm Config
     CHECK(entered.result == OpeningResult::EnterField);
     CHECK(session.mode == GameMode::Field);
     CHECK(session.current_area_index == kDaunaMineAreaIndex);
@@ -280,13 +280,13 @@ version = 1
     CHECK(fast_box.RevealedChars() > slow_box.RevealedChars());
 
     // Advance through page 1 -> page 2 -> choice 1
-    box.Tick(0.0, 0u, ENGINE_INPUT_CONFIRM, 1u, &bus); // instant reveal page 1
+    box.Tick(0.0, 0u, openbof::kInputConfirm, 1u, &bus); // instant reveal page 1
     CHECK(box.State() == DialogueBoxState::WaitPage);
-    box.Tick(0.0, 0u, ENGINE_INPUT_CONFIRM, 1u, &bus); // enter page 2
+    box.Tick(0.0, 0u, openbof::kInputConfirm, 1u, &bus); // enter page 2
     CHECK(box.CurrentPageIndex() == 1u);
-    box.Tick(0.0, 0u, ENGINE_INPUT_CONFIRM, 1u, &bus); // instant reveal page 2 -> Choosing
+    box.Tick(0.0, 0u, openbof::kInputConfirm, 1u, &bus); // instant reveal page 2 -> Choosing
     REQUIRE(box.State() == DialogueBoxState::Choosing);
-    box.Tick(0.0, ENGINE_INPUT_DOWN, ENGINE_INPUT_CONFIRM, 1u, &bus);
+    box.Tick(0.0, openbof::kInputDown, openbof::kInputConfirm, 1u, &bus);
     CHECK(!box.Active());
     CHECK(log.picked_choice == 1);
     CHECK(log.finished_choice == 1);
@@ -294,7 +294,7 @@ version = 1
 
     ChromeDrawBuffer chrome;
     box.Open(req, tokens, &catalog, nullptr);
-    box.Tick(0.0, 0u, ENGINE_INPUT_CONFIRM, 1u, nullptr);
+    box.Tick(0.0, 0u, openbof::kInputConfirm, 1u, nullptr);
     box.Render(chrome, SkinFromIndex(5u, 2u), MakeViewportCanvas(16.0f / 9.0f));
     CHECK(!chrome.quads.empty());
     CHECK(!chrome.labels.empty());
@@ -366,11 +366,11 @@ TEST_CASE("WindowChrome emits all 8 skins and FieldMenu covers Auto-Sort, Equip 
     MenuBindings bindings{&reg, &roster, &inv, &content, &cfg, {}, false};
     cfg.party_change = systems::PartyChangeMode::Off;
     menu.SelectTab(MenuTab::Switch);
-    (void)menu.Tick(0u, ENGINE_INPUT_CONFIRM, bindings);
+    (void)menu.Tick(0u, openbof::kInputConfirm, bindings);
     CHECK(roster.active_members[0] == ryu);
 
     cfg.party_change = systems::PartyChangeMode::AnywhereJoined;
-    (void)menu.Tick(0u, ENGINE_INPUT_CONFIRM, bindings); // Swap Ryu <-> Garr (joined)
+    (void)menu.Tick(0u, openbof::kInputConfirm, bindings); // Swap Ryu <-> Garr (joined)
     CHECK(roster.active_members[0] == garr);
     CHECK(roster.reserve_members[0] == ryu);
 
@@ -487,7 +487,7 @@ TEST_CASE("CampScene gates outdoor weather indoors and supports walk, rest, talk
 
     // Rest at bed
     camp.SetLeaderPosition({-2.9f, 0.0f, -1.6f});
-    const auto rest = camp.Tick(0.016, 0.0f, 0.0f, ENGINE_INPUT_CONFIRM, reg, roster, 1u);
+    const auto rest = camp.Tick(0.016, 0.0f, 0.0f, openbof::kInputConfirm, reg, roster, 1u);
     CHECK(rest.action == CampAction::Rested);
     CHECK(reg.get<systems::Vitals>(ryu).hp == 120);
 
@@ -497,13 +497,13 @@ TEST_CASE("CampScene gates outdoor weather indoors and supports walk, rest, talk
         if (s.kind == CampStationKind::Companion) comp_pos = s.position;
     }
     camp.SetLeaderPosition(comp_pos);
-    const auto talk = camp.Tick(0.016, 0.0f, 0.0f, ENGINE_INPUT_CONFIRM, reg, roster, 1u);
+    const auto talk = camp.Tick(0.016, 0.0f, 0.0f, openbof::kInputConfirm, reg, roster, 1u);
     CHECK(talk.action == CampAction::Talked);
     CHECK(talk.dialogue.find("Rei") != Str::npos);
 
     // Diary trigger
     camp.SetLeaderPosition({0.0f, 0.0f, -2.8f});
-    const auto diary = camp.Tick(0.016, 0.0f, 0.0f, ENGINE_INPUT_CONFIRM, reg, roster, 1u);
+    const auto diary = camp.Tick(0.016, 0.0f, 0.0f, openbof::kInputConfirm, reg, roster, 1u);
     CHECK(diary.action == CampAction::OpenDiary);
 }
 
@@ -534,20 +534,20 @@ TEST_CASE("WorldMap handles terrain/water movement, pin entry, Fairy Village, Ca
 
     // Pin entry emits PortalEntered
     wm.SetPosition({26.0f, 16.0f});
-    const auto enter = wm.Tick(0.016, 0.0f, 0.0f, ENGINE_INPUT_CONFIRM, 0.0f, &bus);
+    const auto enter = wm.Tick(0.016, 0.0f, 0.0f, openbof::kInputConfirm, 0.0f, &bus);
     CHECK(enter.action == WorldMapAction::EnterLocation);
     CHECK(enter.target_area == 30u);
     CHECK(log.portal_entered == 1u);
     CHECK(log.portal_target == 30u);
 
     // Camp trigger
-    const auto camp = wm.Tick(0.016, 0.0f, 0.0f, ENGINE_INPUT_MENU, 0.0f, &bus);
+    const auto camp = wm.Tick(0.016, 0.0f, 0.0f, openbof::kInputMenu, 0.0f, &bus);
     CHECK(camp.action == WorldMapAction::EnterCamp);
     CHECK(log.camp_entered == 1u);
 
     // Fairy Village entry
     wm.SetPosition({20.0f, 20.0f});
-    const auto fairy = wm.Tick(0.016, 0.0f, 0.0f, ENGINE_INPUT_CONFIRM, 0.0f, &bus);
+    const auto fairy = wm.Tick(0.016, 0.0f, 0.0f, openbof::kInputConfirm, 0.0f, &bus);
     CHECK(fairy.action == WorldMapAction::EnterFairyVillage);
     CHECK(fairy.target_area == 55u);
 

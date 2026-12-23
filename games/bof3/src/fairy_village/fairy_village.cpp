@@ -33,9 +33,9 @@ constexpr u32 kNumbersMaxTarget = 99u;
     return it != rec.strings.end() ? it->second : Str{fallback};
 }
 
-void PushQuad(FairyRenderBatch& out, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, EngineColor col) {
+void PushQuad(FairyRenderBatch& out, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, openbof::ColorRGBA col) {
     const u32 base = static_cast<u32>(out.vertices.size());
-    constexpr EngineVec3 kUp{0.0f, 1.0f, 0.0f};
+    constexpr openbof::Float3 kUp{0.0f, 1.0f, 0.0f};
     out.vertices.push_back({{p0.x, p0.y, p0.z}, {0.0f, 0.0f}, col, kUp});
     out.vertices.push_back({{p1.x, p1.y, p1.z}, {1.0f, 0.0f}, col, kUp});
     out.vertices.push_back({{p2.x, p2.y, p2.z}, {1.0f, 1.0f}, col, kUp});
@@ -48,7 +48,7 @@ void PushQuad(FairyRenderBatch& out, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, EngineC
     out.indices.push_back(base + 3u);
 }
 
-[[nodiscard]] EngineColor RoomColor(RoomKind kind) noexcept {
+[[nodiscard]] openbof::ColorRGBA RoomColor(RoomKind kind) noexcept {
     switch (kind) {
     case RoomKind::Empty:
         return {0.18f, 0.24f, 0.16f, 0.85f};
@@ -503,7 +503,7 @@ void FairyVillage::BuildRender(FairyRenderBatch& out) const {
         const f32 row_z = static_cast<f32>(room.index / 4u) * 3.0f;
         PushQuad(out, {col_x, 0.0f, row_z}, {col_x + 2.4f, 0.0f, row_z}, {col_x + 2.4f, 0.0f, row_z + 2.4f},
                  {col_x, 0.0f, row_z + 2.4f}, RoomColor(room.kind));
-        out.meshes.push_back(EngineMesh{
+        out.meshes.push_back(openbof::MeshDraw{
             out.vertices.data(),
             out.vertices.size(),
             out.indices.data() + index_start,
@@ -511,7 +511,7 @@ void FairyVillage::BuildRender(FairyRenderBatch& out) const {
             kRoomTextureId,
             0u,
             1u,
-            ENGINE_BLEND_ALPHA,
+            openbof::kBlendAlpha,
             true,
             true,
             false,
@@ -523,7 +523,7 @@ void FairyVillage::BuildRender(FairyRenderBatch& out) const {
         const auto& f = m_roster[i];
         const f32 rx = static_cast<f32>(f.assigned_room % 4u) * 3.0f + 0.5f + static_cast<f32>(i % 4u) * 0.4f;
         const f32 rz = static_cast<f32>(f.assigned_room / 4u) * 3.0f + 1.2f;
-        out.sprites.push_back(EngineSprite{
+        out.sprites.push_back(openbof::SpriteDraw{
             {rx, 0.5f, rz},
             {0.6f, 0.8f},
             {0.5f, 1.0f},
@@ -533,7 +533,7 @@ void FairyVillage::BuildRender(FairyRenderBatch& out) const {
             kFairyTextureId,
             0u,
             2u,
-            ENGINE_BLEND_ALPHA,
+            openbof::kBlendAlpha,
             true,
             false,
             true,
@@ -543,8 +543,8 @@ void FairyVillage::BuildRender(FairyRenderBatch& out) const {
     }
 }
 
-void FairyVillage::SubmitRender(const EngineServices* services, FairyRenderBatch& scratch) const {
-    if (!engine_supports_render(services)) return;
+void FairyVillage::SubmitRender(const openbof::HostServiceTable* services, FairyRenderBatch& scratch) const {
+    if (!openbof::SupportsRender(services)) return;
     BuildRender(scratch);
     if (!scratch.meshes.empty()) {
         (void)services->render->draw_meshes(services->host, scratch.meshes.data(), scratch.meshes.size());

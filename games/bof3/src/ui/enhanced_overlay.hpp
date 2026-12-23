@@ -176,7 +176,7 @@ public:
 
     void SyncFromConfig(const SessionConfig& cfg) noexcept;
     void ApplyToConfig(SessionConfig& cfg) const noexcept;
-    void ApplyAudioTo(audio::SoundEngine& sound, const EngineServices* services = nullptr) const;
+    void ApplyAudioTo(audio::SoundEngine& sound, const openbof::HostServiceTable* services = nullptr) const;
 
     // Balance & Cheats helpers (cheats strictly refused when vanilla_caps is active).
     void SetVanillaCaps(bool enabled, SessionConfig* cfg = nullptr) noexcept;

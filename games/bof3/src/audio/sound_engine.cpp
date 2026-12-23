@@ -104,7 +104,8 @@ void ToneSynth::MixStereo(i16* stereo_out, usize frame_count, u32 sample_rate) n
     }
 }
 
-const EngineServices* SoundEngine::ResolveServices(const EngineServices* override_services) const noexcept {
+const openbof::HostServiceTable*
+SoundEngine::ResolveServices(const openbof::HostServiceTable* override_services) const noexcept {
     return override_services != nullptr ? override_services : m_services;
 }
 
@@ -112,52 +113,52 @@ u64 SoundEngine::CueToSoundId(AudioCueKind kind) noexcept {
     return kCueSoundBaseId + static_cast<u64>(kind);
 }
 
-bool SoundEngine::LoadBank(u64 bank_id, ByteSpan data, const EngineServices* services) {
-    const EngineServices* svc = ResolveServices(services);
-    if (!engine_supports_audio(svc) || svc->audio->load_bank == nullptr || data.empty()) return false;
+bool SoundEngine::LoadBank(u64 bank_id, ByteSpan data, const openbof::HostServiceTable* services) {
+    const openbof::HostServiceTable* svc = ResolveServices(services);
+    if (!openbof::SupportsAudio(svc) || svc->audio->load_bank == nullptr || data.empty()) return false;
     return svc->audio->load_bank(svc->host, bank_id, reinterpret_cast<const u8*>(data.data()), data.size());
 }
 
 bool SoundEngine::ApplyProfile(AudioProfile profile, u32 preset_override, bool use_override,
-                               const EngineServices* services) {
+                               const openbof::HostServiceTable* services) {
     m_profile = profile;
     m_reverb_preset = use_override
                           ? preset_override
                           : (profile == AudioProfile::Hardware ? kHardwareReverbPreset : kStudioHdReverbPreset);
-    const EngineServices* svc = ResolveServices(services);
-    if (!engine_supports_audio(svc) || svc->audio->set_reverb == nullptr) return false;
-    const u8 mode = profile == AudioProfile::Hardware ? static_cast<u8>(ENGINE_REVERB_HARDWARE)
-                                                      : static_cast<u8>(ENGINE_REVERB_STUDIO);
+    const openbof::HostServiceTable* svc = ResolveServices(services);
+    if (!openbof::SupportsAudio(svc) || svc->audio->set_reverb == nullptr) return false;
+    const u8 mode = profile == AudioProfile::Hardware ? static_cast<u8>(openbof::kReverbHardware)
+                                                      : static_cast<u8>(openbof::kReverbStudio);
     return svc->audio->set_reverb(svc->host, mode, m_reverb_preset);
 }
 
-bool SoundEngine::ApplyVolume(const VolumeMix& mix, const EngineServices* services) {
+bool SoundEngine::ApplyVolume(const VolumeMix& mix, const openbof::HostServiceTable* services) {
     m_mix.master = Clamp01(mix.master);
     m_mix.music = Clamp01(mix.music);
     m_mix.sfx = Clamp01(mix.sfx);
     m_mix.voice = Clamp01(mix.voice);
     m_mix.mono = mix.mono;
     m_mix.muted = mix.muted;
-    const EngineServices* svc = ResolveServices(services);
-    if (!engine_supports_audio(svc) || svc->audio->set_volume == nullptr) return false;
+    const openbof::HostServiceTable* svc = ResolveServices(services);
+    if (!openbof::SupportsAudio(svc) || svc->audio->set_volume == nullptr) return false;
     const f32 effective_master = m_mix.muted ? 0.0f : m_mix.master;
     return svc->audio->set_volume(svc->host, effective_master, m_mix.music, m_mix.sfx, m_mix.mono);
 }
 
-bool SoundEngine::SetMuted(bool muted, const EngineServices* services) {
+bool SoundEngine::SetMuted(bool muted, const openbof::HostServiceTable* services) {
     VolumeMix next = m_mix;
     next.muted = muted;
     return ApplyVolume(next, services);
 }
 
-bool SoundEngine::SetMono(bool mono, const EngineServices* services) {
+bool SoundEngine::SetMono(bool mono, const openbof::HostServiceTable* services) {
     VolumeMix next = m_mix;
     next.mono = mono;
     return ApplyVolume(next, services);
 }
 
-bool SoundEngine::PlayBgm(u64 track_id, f32 gain, bool loop, u32 fade_ms, const EngineServices* services) {
-    const EngineServices* svc = ResolveServices(services);
+bool SoundEngine::PlayBgm(u64 track_id, f32 gain, bool loop, u32 fade_ms, const openbof::HostServiceTable* services) {
+    const openbof::HostServiceTable* svc = ResolveServices(services);
     const f32 clamped_gain = Clamp01(gain);
     if (m_active_track != 0u && m_active_track != track_id && fade_ms > 0u) {
         m_pending_track = track_id;
@@ -165,7 +166,7 @@ bool SoundEngine::PlayBgm(u64 track_id, f32 gain, bool loop, u32 fade_ms, const 
         m_pending_loop = loop;
         m_fade_remaining_sec = static_cast<f32>(fade_ms) * 0.001f;
         m_crossfading = true;
-        if (engine_supports_audio(svc) && svc->audio->stop_music != nullptr) {
+        if (openbof::SupportsAudio(svc) && svc->audio->stop_music != nullptr) {
             return svc->audio->stop_music(svc->host, fade_ms);
         }
         return true;
@@ -174,37 +175,37 @@ bool SoundEngine::PlayBgm(u64 track_id, f32 gain, bool loop, u32 fade_ms, const 
     m_bgm_gain = clamped_gain;
     m_crossfading = false;
     m_pending_track = 0u;
-    if (!engine_supports_audio(svc) || svc->audio->play_music == nullptr) return false;
+    if (!openbof::SupportsAudio(svc) || svc->audio->play_music == nullptr) return false;
     const f32 mix_gain = m_mix.muted ? 0.0f : (clamped_gain * m_mix.music * m_mix.master);
     return svc->audio->play_music(svc->host, track_id, mix_gain, loop);
 }
 
-bool SoundEngine::StopBgm(u32 fade_ms, const EngineServices* services) {
+bool SoundEngine::StopBgm(u32 fade_ms, const openbof::HostServiceTable* services) {
     m_active_track = 0u;
     m_pending_track = 0u;
     m_crossfading = false;
     m_fade_remaining_sec = 0.0f;
-    const EngineServices* svc = ResolveServices(services);
-    if (!engine_supports_audio(svc) || svc->audio->stop_music == nullptr) return false;
+    const openbof::HostServiceTable* svc = ResolveServices(services);
+    if (!openbof::SupportsAudio(svc) || svc->audio->stop_music == nullptr) return false;
     return svc->audio->stop_music(svc->host, fade_ms);
 }
 
 bool SoundEngine::PlaySfx(u64 sound_id, f32 gain, f32 pitch, Vec3 world_pos, bool spatial, Vec3 listener_pos,
-                          const EngineServices* services) {
-    const EngineServices* svc = ResolveServices(services);
-    if (!engine_supports_audio(svc) || svc->audio->play_sound == nullptr) return false;
+                          const openbof::HostServiceTable* services) {
+    const openbof::HostServiceTable* svc = ResolveServices(services);
+    if (!openbof::SupportsAudio(svc) || svc->audio->play_sound == nullptr) return false;
     const f32 atten = spatial ? ComputeSpatialAttenuation(world_pos, listener_pos) : 1.0f;
     const f32 pan = (spatial && !m_mix.mono) ? ComputeSpatialPan(world_pos, listener_pos) : 0.0f;
     const f32 mix_gain = m_mix.muted ? 0.0f : (Clamp01(gain) * atten * m_mix.sfx * m_mix.master);
-    const EngineSound sound{
+    const openbof::SoundCue sound{
         sound_id, mix_gain, std::clamp(pitch, 0.25f, 4.0f), pan, {world_pos.x, world_pos.y, world_pos.z}, spatial,
     };
     return svc->audio->play_sound(svc->host, &sound);
 }
 
-bool SoundEngine::PlayVoice(u64 stream_id, f32 gain, const EngineServices* services) {
-    const EngineServices* svc = ResolveServices(services);
-    if (!engine_supports_audio(svc) || svc->audio->play_voice == nullptr) return false;
+bool SoundEngine::PlayVoice(u64 stream_id, f32 gain, const openbof::HostServiceTable* services) {
+    const openbof::HostServiceTable* svc = ResolveServices(services);
+    if (!openbof::SupportsAudio(svc) || svc->audio->play_voice == nullptr) return false;
     const f32 mix_gain = m_mix.muted ? 0.0f : (Clamp01(gain) * m_mix.voice * m_mix.master);
     return svc->audio->play_voice(svc->host, stream_id, mix_gain);
 }
@@ -213,16 +214,16 @@ void SoundEngine::QueueChime(f32 freq_hz, f32 duration_sec, f32 gain, SynthWave 
     (void)m_synth.Trigger(freq_hz, duration_sec, gain, wave);
 }
 
-bool SoundEngine::SubmitSynth(usize frame_count, u32 sample_rate, const EngineServices* services) {
-    const EngineServices* svc = ResolveServices(services);
-    if (!engine_supports_audio(svc) || svc->audio->submit_pcm == nullptr) return false;
+bool SoundEngine::SubmitSynth(usize frame_count, u32 sample_rate, const openbof::HostServiceTable* services) {
+    const openbof::HostServiceTable* svc = ResolveServices(services);
+    if (!openbof::SupportsAudio(svc) || svc->audio->submit_pcm == nullptr) return false;
     const usize clamped = std::min<usize>(frame_count, ToneSynth::kDefaultBlockFrames);
     if (clamped == 0u) return false;
     m_synth.MixStereo(m_mix_buffer.data(), clamped, sample_rate);
     return svc->audio->submit_pcm(svc->host, m_mix_buffer.data(), clamped, sample_rate);
 }
 
-usize SoundEngine::ConsumeCueRing(AudioCueRing& cues, const EngineServices* services) {
+usize SoundEngine::ConsumeCueRing(AudioCueRing& cues, const openbof::HostServiceTable* services) {
     usize dispatched = 0u;
     AudioCueEvent ev{};
     while (cues.Pop(ev)) {
@@ -233,7 +234,7 @@ usize SoundEngine::ConsumeCueRing(AudioCueRing& cues, const EngineServices* serv
     return dispatched;
 }
 
-void SoundEngine::Tick(f64 dt, const EngineServices* services) {
+void SoundEngine::Tick(f64 dt, const openbof::HostServiceTable* services) {
     if (!m_crossfading) return;
     m_fade_remaining_sec -= static_cast<f32>(std::max(dt, 0.0));
     if (m_fade_remaining_sec > 0.0f) return;

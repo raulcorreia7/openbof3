@@ -1,7 +1,7 @@
 #pragma once
 
 // Fishing minigame simulation loaded from GameContent::catalog (fish, rod, lure, manillo, fishing_spot).
-// Strictly engine::client-free; emits FishHooked/FishCaught events and flat EngineRender batches.
+// Strictly engine::client-free; emits FishHooked/FishCaught events and flat openbof::RenderServiceTable batches.
 
 #include <bof3/audio_cues.hpp>
 #include <bof3/content.hpp>
@@ -9,8 +9,8 @@
 #include <bof3/systems/inventory.hpp>
 #include <bof3/types.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <engine/sim/game_api_abi.h>
 #include <engine/sim/rng_modes.hpp>
+#include <openbof/contract.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <vector>
@@ -115,10 +115,10 @@ struct FishingInput {
 };
 
 struct FishingRenderBatch {
-    std::vector<EngineVertex> vertices{};
+    std::vector<openbof::MeshVertex> vertices{};
     std::vector<u32> indices{};
-    std::vector<EngineMesh> meshes{};
-    std::vector<EngineSprite> sprites{};
+    std::vector<openbof::MeshDraw> meshes{};
+    std::vector<openbof::SpriteDraw> sprites{};
 
     void Clear() noexcept {
         vertices.clear();
@@ -159,7 +159,7 @@ public:
     void Step(const FishingInput& input, f32 dt, sim::EventBus* events = nullptr, AudioCueRing* cues = nullptr);
 
     void BuildRender(FishingRenderBatch& out, f32 viewport_aspect = 16.0f / 9.0f) const;
-    void SubmitRender(const EngineServices* services, FishingRenderBatch& scratch,
+    void SubmitRender(const openbof::HostServiceTable* services, FishingRenderBatch& scratch,
                       f32 viewport_aspect = 16.0f / 9.0f) const;
 
     [[nodiscard]] FishingState State() const noexcept { return m_state; }

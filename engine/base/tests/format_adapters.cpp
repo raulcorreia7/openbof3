@@ -40,10 +40,10 @@ TEST_CASE("format_adapters: test_tlsf_pool_and_purge") {
     pool.Free(big);
 
     // Tier-5 purge hook smoke test
-    void* heap_p = EngineAlloc(1024, 64);
-    REQUIRE_MESSAGE(heap_p != nullptr, "engine_alloc failed");
-    EngineFree(heap_p);
-    EnginePurgeMemory();
+    void* heap_p = HeapAlloc(1024, 64);
+    REQUIRE_MESSAGE(heap_p != nullptr, "HeapAlloc failed");
+    HeapFree(heap_p);
+    PurgeHeapMemory();
 }
 
 constexpr u8 kRed1x1Png[] = {

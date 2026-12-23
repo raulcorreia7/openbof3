@@ -350,8 +350,8 @@ void DialogueBox::AdvanceTypewriter(f64 dt, u8 message_speed) {
 void DialogueBox::Tick(f64 dt, u32 repeated, u32 pressed, u8 message_speed, entt::dispatcher* bus) {
     if (m_state == DialogueBoxState::Closed) return;
     ++m_blink_ticks;
-    const bool confirm = (pressed & ENGINE_INPUT_CONFIRM) != 0u;
-    const bool cancel = (pressed & ENGINE_INPUT_CANCEL) != 0u;
+    const bool confirm = (pressed & openbof::kInputConfirm) != 0u;
+    const bool cancel = (pressed & openbof::kInputCancel) != 0u;
 
     if (m_state == DialogueBoxState::Typing || m_state == DialogueBoxState::Paused) {
         if (confirm) {
@@ -379,8 +379,8 @@ void DialogueBox::Tick(f64 dt, u32 repeated, u32 pressed, u8 message_speed, entt
     if (m_state == DialogueBoxState::Choosing) {
         const usize count = m_choices.size();
         if (count > 0u) {
-            if ((repeated & ENGINE_INPUT_UP) != 0u) m_choice_cursor = (m_choice_cursor + count - 1u) % count;
-            if ((repeated & ENGINE_INPUT_DOWN) != 0u) m_choice_cursor = (m_choice_cursor + 1u) % count;
+            if ((repeated & openbof::kInputUp) != 0u) m_choice_cursor = (m_choice_cursor + count - 1u) % count;
+            if ((repeated & openbof::kInputDown) != 0u) m_choice_cursor = (m_choice_cursor + 1u) % count;
         }
         if (confirm) {
             FinishDialogue(static_cast<i32>(m_choice_cursor), bus);
@@ -428,7 +428,7 @@ void DialogueBox::Render(ChromeDrawBuffer& out, WindowSkin skin, const ViewportC
                             portrait_textures[idx],
                             0u,
                             31u,
-                            ENGINE_BLEND_ALPHA,
+                            openbof::kBlendAlpha,
                             false,
                             false,
                             false,

@@ -1,6 +1,6 @@
 #include <bof3/world.hpp>
+#include <openbof/contract.hpp>
 #include <openbof/sdk/game_api.h>
-#include <openbof/sdk/game_api.hpp>
 
 #include <memory>
 #include <new>
@@ -14,13 +14,13 @@ struct InstanceSlot {
     bof3::Game* game = nullptr;
 };
 
-InstanceSlot* Slot(const EngineServices* services) noexcept {
-    if (!engine_supports_play(services)) return nullptr;
+InstanceSlot* Slot(const openbof::HostServiceTable* services) noexcept {
+    if (!openbof::SupportsPlay(services)) return nullptr;
     return static_cast<InstanceSlot*>(
         services->instance_storage(services->host, sizeof(InstanceSlot), alignof(InstanceSlot)));
 }
 
-bool ModuleLoad(const EngineServices* services, bool is_reload) {
+bool ModuleLoad(const openbof::HostServiceTable* services, bool is_reload) {
     InstanceSlot* slot = Slot(services);
     if (slot == nullptr) return false;
     if (slot->game == nullptr) {
@@ -30,13 +30,13 @@ bool ModuleLoad(const EngineServices* services, bool is_reload) {
     return slot->game->Load(services, is_reload);
 }
 
-void ModuleQuiesce(const EngineServices* services, bool is_reload) {
+void ModuleQuiesce(const openbof::HostServiceTable* services, bool is_reload) {
     if (InstanceSlot* slot = Slot(services); slot != nullptr && slot->game != nullptr) {
         slot->game->Quiesce(services, is_reload);
     }
 }
 
-void ModuleUnload(const EngineServices* services, bool is_reload) {
+void ModuleUnload(const openbof::HostServiceTable* services, bool is_reload) {
     InstanceSlot* slot = Slot(services);
     if (slot == nullptr || slot->game == nullptr) return;
     slot->game->Unload(services, is_reload);
@@ -44,19 +44,19 @@ void ModuleUnload(const EngineServices* services, bool is_reload) {
     slot->game = nullptr;
 }
 
-void ModuleTick(const EngineServices* services, f64 dt) {
+void ModuleTick(const openbof::HostServiceTable* services, f64 dt) {
     if (InstanceSlot* slot = Slot(services); slot != nullptr && slot->game != nullptr) {
         slot->game->Tick(services, dt);
     }
 }
 
-void ModuleRenderExtract(const EngineServices* services, f64 alpha) {
+void ModuleRenderExtract(const openbof::HostServiceTable* services, f64 alpha) {
     if (InstanceSlot* slot = Slot(services); slot != nullptr && slot->game != nullptr) {
         slot->game->RenderExtract(services, alpha);
     }
 }
 
-bool ModuleSerialize(const EngineServices* services, const EngineStateWriter* writer) {
+bool ModuleSerialize(const openbof::HostServiceTable* services, const openbof::StateWriter* writer) {
     InstanceSlot* slot = Slot(services);
     if (slot == nullptr || slot->game == nullptr || writer == nullptr || writer->write == nullptr) return false;
     std::vector<core::byte> bytes;
@@ -64,7 +64,7 @@ bool ModuleSerialize(const EngineServices* services, const EngineStateWriter* wr
     return writer->write(writer->ctx, kStateSchemaVersion, bytes.data(), size);
 }
 
-bool ModuleDeserialize(const EngineServices* services, const EngineStateView* state) {
+bool ModuleDeserialize(const openbof::HostServiceTable* services, const openbof::StateView* state) {
     InstanceSlot* slot = Slot(services);
     if (slot == nullptr || slot->game == nullptr || state == nullptr || state->schema_version != kStateSchemaVersion) {
         return false;
@@ -72,12 +72,11 @@ bool ModuleDeserialize(const EngineServices* services, const EngineStateView* st
     return slot->game->Deserialize(core::ByteSpan{reinterpret_cast<const core::byte*>(state->data), state->size});
 }
 
-const GameModuleApi kGameModuleApi{
-    ENGINE_CONTRACT_ABI_VERSION,
-    static_cast<u32>(sizeof(GameModuleApi)),
+const openbof::GameModuleContract kGameModuleApi{
+    openbof::kContractABIVersion,
+    static_cast<u32>(sizeof(openbof::GameModuleContract)),
     kStateSchemaVersion,
-    ENGINE_GAME_MODULE_FLAG_HOT_RELOADABLE | ENGINE_GAME_MODULE_FLAG_STATE_HANDOVER |
-        ENGINE_GAME_MODULE_FLAG_RENDER_EXTRACT,
+    openbof::kModuleFlagHotReloadable | openbof::kModuleFlagStateHandover | openbof::kModuleFlagRenderExtract,
     "bof3",
     "0.3.0",
     &ModuleLoad,
@@ -91,6 +90,6 @@ const GameModuleApi kGameModuleApi{
 
 } // namespace
 
-extern "C" OPENBOF3_GAME_MODULE_VISIBLE const GameModuleApi* engine_game_module_get_api(void) {
+extern "C" OPENBOF3_GAME_MODULE_VISIBLE const openbof::GameModuleContract* engine_game_module_get_api(void) {
     return &kGameModuleApi;
 }

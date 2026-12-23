@@ -2,7 +2,7 @@
 
 #include <bof3/types.hpp>
 #include <engine/base/math.hpp>
-#include <engine/sim/game_api_abi.h>
+#include <openbof/contract.hpp>
 
 namespace bof3 {
 
@@ -51,7 +51,7 @@ public:
     [[nodiscard]] CameraPreset Preset() const noexcept { return m_preset; }
     [[nodiscard]] CameraBasis Basis() const noexcept;
     [[nodiscard]] Vec3 EyePosition() const noexcept;
-    [[nodiscard]] EngineCamera ToEngineCamera(bool allow_widescreen = true) const noexcept;
+    [[nodiscard]] openbof::CameraView ToCameraView(bool allow_widescreen = true) const noexcept;
 
 private:
     static constexpr f32 kDefaultPitchRad = -0.58f;

@@ -16,10 +16,10 @@ constexpr usize kRouteDotsPerEdge = 5u;
     return 0.25f + 0.35f * std::sin(x * 0.14f) * std::cos(z * 0.12f);
 }
 
-void PushQuad(std::vector<EngineVertex>& verts, std::vector<u32>& indices, EngineVec3 p0, EngineVec3 p1, EngineVec3 p2,
-              EngineVec3 p3, EngineColor color) {
+void PushQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices, openbof::Float3 p0,
+              openbof::Float3 p1, openbof::Float3 p2, openbof::Float3 p3, openbof::ColorRGBA color) {
     const u32 base = static_cast<u32>(verts.size());
-    constexpr EngineVec3 kUp{0.0f, 1.0f, 0.0f};
+    constexpr openbof::Float3 kUp{0.0f, 1.0f, 0.0f};
     verts.push_back({p0, {0.0f, 0.0f}, color, kUp});
     verts.push_back({p1, {1.0f, 0.0f}, color, kUp});
     verts.push_back({p2, {1.0f, 1.0f}, color, kUp});
@@ -151,10 +151,10 @@ WorldMapStepResult WorldMap::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, f
     }
 
     const WorldMapNode* near_node = NearestNode();
-    const bool camp_btn = (pressed & ENGINE_INPUT_MENU) != 0u;
-    const bool guide_btn = (pressed & ENGINE_INPUT_AUX_NORTH) != 0u;
-    const bool banner_btn = (pressed & ENGINE_INPUT_NEXT) != 0u;
-    const bool enter_btn = (pressed & ENGINE_INPUT_CONFIRM) != 0u;
+    const bool camp_btn = (pressed & openbof::kInputMenu) != 0u;
+    const bool guide_btn = (pressed & openbof::kInputAuxNorth) != 0u;
+    const bool banner_btn = (pressed & openbof::kInputNext) != 0u;
+    const bool enter_btn = (pressed & openbof::kInputConfirm) != 0u;
 
     const auto act = m_controls.choose(
         {true, enter_btn, banner_btn, camp_btn, guide_btn, near_node != nullptr, false, false, !m_nodes.empty()});
@@ -204,8 +204,8 @@ void WorldMap::BuildTerrainMesh(WorldMapRenderBatch& batch) const {
             const f32 h10 = SampleTerrainHeight(x1, z0);
             const f32 h11 = SampleTerrainHeight(x1, z1);
             const f32 h01 = SampleTerrainHeight(x0, z1);
-            const EngineColor col =
-                h00 < 0.0f ? EngineColor{0.68f, 0.62f, 0.42f, 1.0f} : EngineColor{0.24f, 0.56f, 0.24f, 1.0f};
+            const openbof::ColorRGBA col = h00 < 0.0f ? openbof::ColorRGBA{0.68f, 0.62f, 0.42f, 1.0f}
+                                                      : openbof::ColorRGBA{0.24f, 0.56f, 0.24f, 1.0f};
             PushQuad(batch.terrain_vertices, batch.terrain_indices, {x0, h00, z0}, {x1, h10, z0}, {x1, h11, z1},
                      {x0, h01, z1}, col);
         }
@@ -235,7 +235,7 @@ void WorldMap::BuildRenderBatch(WorldMapRenderBatch& batch, ChromeDrawBuffer& hu
         0u,
         0.0f,
         0.5f,
-        ENGINE_TONEMAP_ORIGINAL,
+        openbof::kTonemapOriginal,
         false, // outdoors
         0u,
         false,
@@ -269,7 +269,7 @@ void WorldMap::BuildRenderBatch(WorldMapRenderBatch& batch, ChromeDrawBuffer& hu
                                      pin_tex,
                                      0u,
                                      2u,
-                                     ENGINE_BLEND_ALPHA,
+                                     openbof::kBlendAlpha,
                                      true,
                                      false,
                                      true,
@@ -280,8 +280,8 @@ void WorldMap::BuildRenderBatch(WorldMapRenderBatch& batch, ChromeDrawBuffer& hu
 
     // Location pins
     for (const auto& node : m_nodes) {
-        const EngineColor tint =
-            node.fairy_village ? EngineColor{0.95f, 0.55f, 0.98f, 1.0f} : EngineColor{1.0f, 0.85f, 0.25f, 1.0f};
+        const openbof::ColorRGBA tint = node.fairy_village ? openbof::ColorRGBA{0.95f, 0.55f, 0.98f, 1.0f}
+                                                           : openbof::ColorRGBA{1.0f, 0.85f, 0.25f, 1.0f};
         batch.sprites.push_back(
             {{node.position.x, SampleTerrainHeight(node.position.x, node.position.y) + 0.6f, node.position.y},
              {0.7f, 1.0f},
@@ -292,7 +292,7 @@ void WorldMap::BuildRenderBatch(WorldMapRenderBatch& batch, ChromeDrawBuffer& hu
              pin_tex,
              0u,
              3u,
-             ENGINE_BLEND_ALPHA,
+             openbof::kBlendAlpha,
              true,
              false,
              true,
@@ -311,7 +311,7 @@ void WorldMap::BuildRenderBatch(WorldMapRenderBatch& batch, ChromeDrawBuffer& hu
                              leader_tex,
                              0u,
                              4u,
-                             ENGINE_BLEND_ALPHA,
+                             openbof::kBlendAlpha,
                              true,
                              false,
                              true,
@@ -330,7 +330,7 @@ void WorldMap::BuildRenderBatch(WorldMapRenderBatch& batch, ChromeDrawBuffer& hu
                                  pin_tex,
                                  0u,
                                  5u,
-                                 ENGINE_BLEND_ALPHA,
+                                 openbof::kBlendAlpha,
                                  true,
                                  false,
                                  false,

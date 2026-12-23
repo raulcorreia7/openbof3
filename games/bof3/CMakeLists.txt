@@ -107,6 +107,7 @@ add_library(bof3_slice STATIC
 	src/audio/sound_engine.cpp
 	src/ui/hud_bridge.cpp
 	src/ui/enhanced_overlay.cpp
+	src/scripting/formula_bridge.cpp
 	src/scripting/luau_runtime.cpp
 	src/game_world.cpp
 	src/battle_damage_fx.cpp

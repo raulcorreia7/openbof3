@@ -2,7 +2,8 @@
 
 #include <bof3/types.hpp>
 #include <bof3/ui_art.hpp>
-#include <openbof/sdk/game_api.hpp>
+#include <engine/base/strings.hpp>
+#include <openbof/contract.hpp>
 
 #include <vector>
 
@@ -32,14 +33,14 @@ struct WindowSkin {
 };
 
 struct SkinPalette {
-    EngineColor fill;
-    EngineColor inner_edge;
-    EngineColor outer_edge;
-    EngineColor highlight;
-    EngineColor shadow;
-    EngineColor text;
-    EngineColor accent;
-    EngineColor backdrop;
+    openbof::ColorRGBA fill;
+    openbof::ColorRGBA inner_edge;
+    openbof::ColorRGBA outer_edge;
+    openbof::ColorRGBA highlight;
+    openbof::ColorRGBA shadow;
+    openbof::ColorRGBA text;
+    openbof::ColorRGBA accent;
+    openbof::ColorRGBA backdrop;
 };
 
 struct ChromeRect {
@@ -50,16 +51,16 @@ struct ChromeRect {
 };
 
 struct ChromeDrawBuffer {
-    std::vector<EngineQuad> quads;
-    std::vector<EngineLabel2D> labels;
-    std::vector<EngineSprite> sprites;
+    std::vector<openbof::Quad2D> quads;
+    std::vector<openbof::Label2D> labels;
+    std::vector<openbof::SpriteDraw> sprites;
     std::vector<Str> label_storage;
-    EngineColor clear_color{0.03f, 0.04f, 0.08f, 1.0f};
+    openbof::ColorRGBA clear_color{0.03f, 0.04f, 0.08f, 1.0f};
 
     void Clear() noexcept;
-    void PushQuad(ChromeRect rect, EngineColor color, u32 layer);
-    void PushLabel(f32 x, f32 y, f32 height, StrView text, EngineColor color, u32 layer);
-    void PushSprite(const EngineSprite& sprite);
+    void PushQuad(ChromeRect rect, openbof::ColorRGBA color, u32 layer);
+    void PushLabel(f32 x, f32 y, f32 height, StrView text, openbof::ColorRGBA color, u32 layer);
+    void PushSprite(const openbof::SpriteDraw& sprite);
 };
 
 struct NineSliceTextures {
@@ -91,13 +92,13 @@ void DrawChromeWindow(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanv
                       u32 layer = 10u, const NineSliceTextures* textures = nullptr);
 
 void DrawChromeGauge(ChromeDrawBuffer& out, const ViewportCanvas& canvas, ChromeRect logical_rect, f32 fill_ratio,
-                     EngineColor fill_color, u32 layer = 14u);
+                     openbof::ColorRGBA fill_color, u32 layer = 14u);
 
 void DrawChromeCursor(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 size_px,
-                      EngineColor color, u32 layer = 22u);
+                      openbof::ColorRGBA color, u32 layer = 22u);
 
 void DrawChromeText(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px, StrView text,
-                    EngineColor color, u32 layer = 20u);
+                    openbof::ColorRGBA color, u32 layer = 20u);
 
 void DrawChromeTabs(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas, ChromeRect logical_rect,
                     Span<const StrView> titles, usize active_index, u32 layer = 12u);

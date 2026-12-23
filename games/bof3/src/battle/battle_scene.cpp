@@ -22,7 +22,7 @@ constexpr f32 kEnemySpriteHeight = 1.85f;
 constexpr f32 kEnemySpriteWidth = 1.65f;
 constexpr f32 kFlashDecayRate = 4.0f;
 
-[[nodiscard]] EngineVec3 ToEngineVec3(Vec3 v) noexcept {
+[[nodiscard]] openbof::Float3 ToEngineVec3(Vec3 v) noexcept {
     return {v.x, v.y, v.z};
 }
 
@@ -509,7 +509,7 @@ u64 BattleScene::TextureIdForSlot(const BattleActorSlot& slot) const noexcept {
 BattleRenderFrame BattleScene::BuildRenderFrame(const entt::registry& reg) const {
     BattleRenderFrame frame{};
     const f32 shake_x = m_camera_shake > 0.0f ? std::sin(m_camera_yaw_rad * 17.0f) * m_camera_shake * 0.25f : 0.0f;
-    frame.camera = EngineCamera{
+    frame.camera = openbof::CameraView{
         .target = {m_camera_target.x + shake_x, m_camera_target.y, m_camera_target.z},
         .angles = {m_camera_pitch_rad, 0.0f, m_camera_yaw_rad},
         .rotation = {0.0f, 0.0f, 0.0f, 1.0f},
@@ -524,7 +524,7 @@ BattleRenderFrame BattleScene::BuildRenderFrame(const entt::registry& reg) const
     const Vec3 cam_forward{std::sin(m_camera_yaw_rad), 0.0f, std::cos(m_camera_yaw_rad)};
     struct SortedSprite {
         f32 depth = 0.0f;
-        EngineSprite sprite{};
+        openbof::SpriteDraw sprite{};
         const sim::RenderImage* image = nullptr;
     };
     std::vector<SortedSprite> sorted{};
@@ -559,18 +559,19 @@ BattleRenderFrame BattleScene::BuildRenderFrame(const entt::registry& reg) const
         sorted.push_back(SortedSprite{
             .depth = depth,
             .sprite =
-                EngineSprite{
+                openbof::SpriteDraw{
                     .position = ToEngineVec3(slot.world_pos),
                     .size = {slot.is_ally ? kAllySpriteWidth : kEnemySpriteWidth,
                              slot.is_ally ? kAllySpriteHeight : kEnemySpriteHeight},
                     .pivot = {0.5f, 1.0f},
                     .uv_min = {0.0f, 0.0f},
                     .uv_max = {1.0f, 1.0f},
-                    .color = flashing ? EngineColor{1.0f, 0.85f, 0.85f, 1.0f} : EngineColor{1.0f, 1.0f, 1.0f, 1.0f},
+                    .color = flashing ? openbof::ColorRGBA{1.0f, 0.85f, 0.85f, 1.0f}
+                                      : openbof::ColorRGBA{1.0f, 1.0f, 1.0f, 1.0f},
                     .texture_id = TextureIdForSlot(slot),
                     .brightmap_id = 0u,
                     .layer = 2u,
-                    .blend = ENGINE_BLEND_ALPHA,
+                    .blend = openbof::kBlendAlpha,
                     .world_space = true,
                     .mirror = !slot.is_ally,
                     .depth_test = true,

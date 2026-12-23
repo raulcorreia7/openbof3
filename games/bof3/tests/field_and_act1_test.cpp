@@ -218,57 +218,57 @@ struct MockRenderHost {
     std::vector<u64> uploaded_ids{};
     u32 upload_calls = 0u;
     bool has_camera = false;
-    EngineCamera last_camera{};
+    openbof::CameraView last_camera{};
     bool has_env = false;
-    EngineEnvironment last_env{};
-    std::vector<EngineMesh> meshes{};
-    std::vector<EngineSprite> sprites{};
+    openbof::SceneEnvironment last_env{};
+    std::vector<openbof::MeshDraw> meshes{};
+    std::vector<openbof::SpriteDraw> sprites{};
 
-    static bool UploadTexture(void* host, const EngineTexture* tex) {
+    static bool UploadTexture(void* host, const openbof::TextureUpload* tex) {
         auto* self = static_cast<MockRenderHost*>(host);
         self->uploaded_ids.push_back(tex->id);
         ++self->upload_calls;
         return true;
     }
 
-    static bool SetCamera(void* host, const EngineCamera* cam) {
+    static bool SetCamera(void* host, const openbof::CameraView* cam) {
         auto* self = static_cast<MockRenderHost*>(host);
         self->has_camera = true;
         self->last_camera = *cam;
         return true;
     }
 
-    static bool SetEnvironment(void* host, const EngineEnvironment* env) {
+    static bool SetEnvironment(void* host, const openbof::SceneEnvironment* env) {
         auto* self = static_cast<MockRenderHost*>(host);
         self->has_env = true;
         self->last_env = *env;
         return true;
     }
 
-    static bool DrawMeshes(void* host, const EngineMesh* ptr, usize count) {
+    static bool DrawMeshes(void* host, const openbof::MeshDraw* ptr, usize count) {
         auto* self = static_cast<MockRenderHost*>(host);
         self->meshes.assign(ptr, ptr + count);
         return true;
     }
 
-    static bool DrawSprites(void* host, const EngineSprite* ptr, usize count) {
+    static bool DrawSprites(void* host, const openbof::SpriteDraw* ptr, usize count) {
         auto* self = static_cast<MockRenderHost*>(host);
         self->sprites.assign(ptr, ptr + count);
         return true;
     }
 
-    EngineRender table{
-        ENGINE_CONTRACT_ABI_VERSION,    static_cast<u32>(sizeof(EngineRender)),
+    openbof::RenderServiceTable table{
+        openbof::kContractABIVersion,   static_cast<u32>(sizeof(openbof::RenderServiceTable)),
         &MockRenderHost::UploadTexture, nullptr,
         &MockRenderHost::SetCamera,     &MockRenderHost::SetEnvironment,
         &MockRenderHost::DrawMeshes,    &MockRenderHost::DrawSprites,
     };
 
-    EngineServices MakeServices() noexcept {
-        EngineServices svc{};
-        svc.abi_version = ENGINE_CONTRACT_ABI_VERSION;
-        svc.struct_size = static_cast<u32>(sizeof(EngineServices));
-        svc.capability_flags = ENGINE_SERVICE_CAP_RENDER;
+    openbof::HostServiceTable MakeServices() noexcept {
+        openbof::HostServiceTable svc{};
+        svc.abi_version = openbof::kContractABIVersion;
+        svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+        svc.capability_flags = openbof::kServiceCapRender;
         svc.host = this;
         svc.render = &table;
         return svc;
@@ -359,7 +359,7 @@ TEST_CASE("OrbitCamera keeps exact integer 90-degree yaw stepping, easing, prese
     const u64 initial_epoch = cam.CutEpoch();
     CHECK(cam.TargetYawDegrees() == 0);
 
-    cam.Update(1.0 / 60.0, ENGINE_INPUT_NEXT, {2.0f, 0.0f, 3.0f});
+    cam.Update(1.0 / 60.0, openbof::kInputNext, {2.0f, 0.0f, 3.0f});
     CHECK(cam.TargetYawDegrees() == 90);
     CHECK(cam.CurrentYawDegrees() > 0.0f);
     CHECK(cam.CurrentYawDegrees() < 90.0f);
@@ -383,7 +383,7 @@ TEST_CASE("OrbitCamera keeps exact integer 90-degree yaw stepping, easing, prese
     CHECK(cam.CurrentYawDegrees() == doctest::Approx(270.0f));
     CHECK(cam.Distance() == doctest::Approx(20.0f));
 
-    const EngineCamera exported = cam.ToEngineCamera(true);
+    const openbof::CameraView exported = cam.ToCameraView(true);
     CHECK(exported.allow_widescreen);
     CHECK(exported.cut_epoch == cam.CutEpoch());
 }
@@ -450,7 +450,7 @@ TEST_CASE("Field simulation handles walkmesh, ladders, chests, NPCs, shops, inns
     auto& leader_facing = world.Registry().get<Facing>(ctx.leader);
     leader_tr.position = {1.2f, 0.0f, 2.0f};
     leader_facing = {PersonalActionRules::kFacingRight, false};
-    ctx.input = {0u, ENGINE_INPUT_CONFIRM, 0u, 0.0f, 0.0f, 1280u, 720u};
+    ctx.input = {0u, openbof::kInputConfirm, 0u, 0.0f, 0.0f, 1280u, 720u};
     const auto chest_res = StepField(world, ctx, cam, state, area, 1.0 / 60.0);
     world.EventsBus().Flush();
     CHECK(chest_res.opened_chest);
@@ -462,7 +462,7 @@ TEST_CASE("Field simulation handles walkmesh, ladders, chests, NPCs, shops, inns
         state.interact_cooldown_ticks = 0u;
         leader_tr.position = pos;
         leader_facing = {dir, false};
-        ctx.input = {0u, ENGINE_INPUT_CONFIRM, 0u, 0.0f, 0.0f, 1280u, 720u};
+        ctx.input = {0u, openbof::kInputConfirm, 0u, 0.0f, 0.0f, 1280u, 720u};
         (void)StepField(world, ctx, cam, state, area, 1.0 / 60.0);
         world.EventsBus().Flush();
     };
@@ -480,7 +480,7 @@ TEST_CASE("Field simulation handles walkmesh, ladders, chests, NPCs, shops, inns
     state.encounter_threshold = 2.0f;
     for (u32 i = 0u; i < 40u && battles == 0u; ++i) {
         leader_tr.position = {1.0f, 0.0f, 4.0f};
-        ctx.input = {ENGINE_INPUT_RIGHT, 0u, 0u, 0.0f, 0.0f, 1280u, 720u};
+        ctx.input = {openbof::kInputRight, 0u, 0u, 0.0f, 0.0f, 1280u, 720u};
         const auto res = StepField(world, ctx, cam, state, area, 0.1);
         CHECK(res.dashed);
         world.EventsBus().Flush();
@@ -498,7 +498,7 @@ TEST_CASE("Field simulation handles walkmesh, ladders, chests, NPCs, shops, inns
     // Pushable rock at (3, 4) moves when walking into it.
     leader_tr.position = {2.35f, 0.0f, 4.0f};
     state.push_cooldown_ticks = 0u;
-    ctx.input = {ENGINE_INPUT_RIGHT, 0u, 0u, 0.0f, 0.0f, 1280u, 720u};
+    ctx.input = {openbof::kInputRight, 0u, 0u, 0.0f, 0.0f, 1280u, 720u};
     const auto push_res = StepField(world, ctx, cam, state, area, 0.05);
     CHECK(push_res.pushed_block);
 
@@ -527,7 +527,7 @@ TEST_CASE("AreaPresenter caches texture uploads, emits patched/animated terrain 
     OrbitCamera cam{};
     cam.Reset(0, {5.0f, 0.0f, 5.0f});
     MockRenderHost host{};
-    const EngineServices svc = host.MakeServices();
+    const openbof::HostServiceTable svc = host.MakeServices();
 
     AreaPresenter presenter{};
     PresentOptions opts{};

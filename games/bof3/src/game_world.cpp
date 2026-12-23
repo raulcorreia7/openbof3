@@ -12,11 +12,11 @@ namespace {
 
 constexpr u32 kRepeatDelayFrames = 12u;
 constexpr u32 kRepeatIntervalFrames = 3u;
-constexpr u32 kRepeatButtonsMask = ENGINE_INPUT_UP | ENGINE_INPUT_DOWN | ENGINE_INPUT_LEFT | ENGINE_INPUT_RIGHT;
+constexpr u32 kRepeatButtonsMask = openbof::kInputUp | openbof::kInputDown | openbof::kInputLeft | openbof::kInputRight;
 constexpr u32 kStateMagic = 0x33464F42u;
 constexpr u64 kUiTextureBaseId = 0x200000ULL;
 
-[[nodiscard]] EngineColor ToEngineColor(Vec4 c) noexcept {
+[[nodiscard]] openbof::ColorRGBA ToEngineColor(Vec4 c) noexcept {
     const auto safe = [](f32 v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 1.0f; };
     return {safe(c.x), safe(c.y), safe(c.z), safe(c.w)};
 }
@@ -88,9 +88,9 @@ constexpr u64 kUiTextureBaseId = 0x200000ULL;
     return h;
 }
 
-void UploadFrameImages(const EngineServices* services, ankerl::unordered_dense::map<u64, u64>& cache,
-                       const sim::RenderFrameOutput& frame, std::vector<EngineSprite>& sprites) {
-    if (!engine_supports_render(services)) return;
+void UploadFrameImages(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
+                       const sim::RenderFrameOutput& frame, std::vector<openbof::SpriteDraw>& sprites) {
+    if (!openbof::SupportsRender(services)) return;
     for (usize i = 0u; i < frame.images.size(); ++i) {
         const auto& img = frame.images[i];
         const auto bytes = img.view.empty() ? ByteSpan{img.rgba} : img.view;
@@ -100,32 +100,32 @@ void UploadFrameImages(const EngineServices* services, ankerl::unordered_dense::
         const u64 stamp = StampImage(img);
         const auto it = cache.find(tid);
         if (it == cache.end() || it->second != stamp) {
-            const EngineTexture tex{tid,          img.width, img.height, reinterpret_cast<const u8*>(bytes.data()),
-                                    bytes.size(), true};
+            const openbof::TextureUpload tex{
+                tid, img.width, img.height, reinterpret_cast<const u8*>(bytes.data()), bytes.size(), true};
             if (services->render->upload_texture(services->host, &tex)) cache[tid] = stamp;
         }
         if (img.w > 0.0f && img.h > 0.0f) {
-            sprites.push_back(EngineSprite{{img.x, img.y, 0.0f},
-                                           {img.w, img.h},
-                                           {0.0f, 0.0f},
-                                           {0.0f, 0.0f},
-                                           {1.0f, 1.0f},
-                                           {1.0f, 1.0f, 1.0f, 1.0f},
-                                           tid,
-                                           0u,
-                                           img.layer,
-                                           ENGINE_BLEND_ALPHA,
-                                           false,
-                                           false,
-                                           false,
-                                           false,
-                                           false});
+            sprites.push_back(openbof::SpriteDraw{{img.x, img.y, 0.0f},
+                                                  {img.w, img.h},
+                                                  {0.0f, 0.0f},
+                                                  {0.0f, 0.0f},
+                                                  {1.0f, 1.0f},
+                                                  {1.0f, 1.0f, 1.0f, 1.0f},
+                                                  tid,
+                                                  0u,
+                                                  img.layer,
+                                                  openbof::kBlendAlpha,
+                                                  false,
+                                                  false,
+                                                  false,
+                                                  false,
+                                                  false});
         }
     }
 }
 
-void EmitUiTriangles(const sim::RenderFrameOutput& scratch, std::vector<EngineTriangle2D>& tris,
-                     std::vector<EngineSprite>& sprites) {
+void EmitUiTriangles(const sim::RenderFrameOutput& scratch, std::vector<openbof::Triangle2D>& tris,
+                     std::vector<openbof::SpriteDraw>& sprites) {
     for (usize idx = 0u; idx < scratch.triangles.size();) {
         const auto& t0 = scratch.triangles[idx];
         if (t0.texture > 0u && (t0.texture - 1u) < scratch.images.size() && idx + 1u < scratch.triangles.size() &&
@@ -143,21 +143,21 @@ void EmitUiTriangles(const sim::RenderFrameOutput& scratch, std::vector<EngineTr
                 const f32 u1 = t1.uv_b.x * inv_w;
                 const f32 v0 = t0.uv_a.y * inv_h;
                 const f32 v1 = t1.uv_b.y * inv_h;
-                sprites.push_back(EngineSprite{{min_x, min_y, 0.0f},
-                                               {w, h},
-                                               {0.0f, 0.0f},
-                                               {std::min(u0, u1), std::min(v0, v1)},
-                                               {std::max(u0, u1), std::max(v0, v1)},
-                                               ToEngineColor(t0.rgba),
-                                               kUiTextureBaseId + (t0.texture - 1u),
-                                               0u,
-                                               t0.layer,
-                                               static_cast<u8>(t0.blend),
-                                               false,
-                                               u0 > u1,
-                                               false,
-                                               false,
-                                               false});
+                sprites.push_back(openbof::SpriteDraw{{min_x, min_y, 0.0f},
+                                                      {w, h},
+                                                      {0.0f, 0.0f},
+                                                      {std::min(u0, u1), std::min(v0, v1)},
+                                                      {std::max(u0, u1), std::max(v0, v1)},
+                                                      ToEngineColor(t0.rgba),
+                                                      kUiTextureBaseId + (t0.texture - 1u),
+                                                      0u,
+                                                      t0.layer,
+                                                      static_cast<u8>(t0.blend),
+                                                      false,
+                                                      u0 > u1,
+                                                      false,
+                                                      false,
+                                                      false});
             }
             idx += 2u;
             continue;
@@ -169,16 +169,17 @@ void EmitUiTriangles(const sim::RenderFrameOutput& scratch, std::vector<EngineTr
     }
 }
 
-void SubmitChrome(const EngineServices* services, const ChromeDrawBuffer& chrome, std::vector<EngineQuad>& quads,
-                  std::vector<EngineLabel2D>& labels, std::vector<EngineSprite>& sprites) {
-    if (!engine_supports_play(services)) return;
+void SubmitChrome(const openbof::HostServiceTable* services, const ChromeDrawBuffer& chrome,
+                  std::vector<openbof::Quad2D>& quads, std::vector<openbof::Label2D>& labels,
+                  std::vector<openbof::SpriteDraw>& sprites) {
+    if (!openbof::SupportsPlay(services)) return;
     quads.insert(quads.end(), chrome.quads.begin(), chrome.quads.end());
     labels.insert(labels.end(), chrome.labels.begin(), chrome.labels.end());
     sprites.insert(sprites.end(), chrome.sprites.begin(), chrome.sprites.end());
-    if (engine_supports_render(services) && !sprites.empty()) {
+    if (openbof::SupportsRender(services) && !sprites.empty()) {
         (void)services->render->draw_sprites(services->host, sprites.data(), sprites.size());
     }
-    const EngineDrawList draw{chrome.clear_color, quads.data(), quads.size()};
+    const openbof::DrawList2D draw{chrome.clear_color, quads.data(), quads.size()};
     (void)services->draw_2d(services->host, &draw);
 }
 
@@ -256,7 +257,7 @@ void EnterFieldArea(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& s
         story::childhood::StepInput input{};
         input.area_id = s.current_area_index;
         input.position = {s.player_position.x, s.player_position.z};
-        input.confirmed = (pressed & ENGINE_INPUT_CONFIRM) != 0u;
+        input.confirmed = (pressed & openbof::kInputConfirm) != 0u;
         const auto beat = scr.childhood.Step(scr.childhood_state, input);
         scr.childhood_state.SyncToFieldStory(s.story);
         return ApplyChapterBeat(world, ctx, scr, beat);
@@ -347,30 +348,30 @@ bool StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenSt
     return true;
 }
 
-void UploadBattleSprites(const EngineServices* services, const BattleRenderFrame& frame,
+void UploadBattleSprites(const openbof::HostServiceTable* services, const BattleRenderFrame& frame,
                          ankerl::unordered_dense::map<u64, u64>& cache) {
-    if (!engine_supports_render(services)) return;
+    if (!openbof::SupportsRender(services)) return;
     for (usize i = 0u; i < frame.sprites.size() && i < frame.sprite_images.size(); ++i) {
         const sim::RenderImage* img = frame.sprite_images[i];
         if (img == nullptr || img->width == 0u || img->height == 0u) continue;
         const auto bytes = img->view.empty() ? ByteSpan{img->rgba} : img->view;
         if (bytes.size() != usize{img->width} * usize{img->height} * 4u) continue;
-        const EngineTexture tex{frame.sprites[i].texture_id,
-                                img->width,
-                                img->height,
-                                reinterpret_cast<const u8*>(bytes.data()),
-                                bytes.size(),
-                                true};
+        const openbof::TextureUpload tex{frame.sprites[i].texture_id,
+                                         img->width,
+                                         img->height,
+                                         reinterpret_cast<const u8*>(bytes.data()),
+                                         bytes.size(),
+                                         true};
         (void)services->render->upload_texture(services->host, &tex);
     }
     (void)cache;
 }
 
-void DrawWorldMeshBatch(const EngineServices* services, const std::vector<EngineVertex>& verts,
+void DrawWorldMeshBatch(const openbof::HostServiceTable* services, const std::vector<openbof::MeshVertex>& verts,
                         const std::vector<u32>& indices, u64 tex_id, u32 layer) {
-    if (!engine_supports_render(services) || verts.empty()) return;
-    const EngineMesh mesh{verts.data(), verts.size(),       indices.data(), indices.size(), tex_id, 0u,
-                          layer,        ENGINE_BLEND_ALPHA, true,           true,           false,  false};
+    if (!openbof::SupportsRender(services) || verts.empty()) return;
+    const openbof::MeshDraw mesh{verts.data(), verts.size(),         indices.data(), indices.size(), tex_id, 0u,
+                                 layer,        openbof::kBlendAlpha, true,           true,           false,  false};
     (void)services->render->draw_meshes(services->host, &mesh, 1u);
 }
 
@@ -449,7 +450,7 @@ void RenderEnhancedOverlay(const ui::EnhancedOverlay& overlay, ChromeDrawBuffer&
         const f32 y = 64.0f + static_cast<f32>(i - scroll) * 14.0f;
         const bool selected = (i == cur);
         if (selected) DrawChromeCursor(chrome, canvas, 26.0f, y, 9.0f, pal.accent, 35u);
-        const EngineColor color = selected ? pal.accent : pal.text;
+        const openbof::ColorRGBA color = selected ? pal.accent : pal.text;
         DrawChromeText(chrome, canvas, 38.0f, y, 9.0f, row.label, color, 34u);
         DrawChromeText(chrome, canvas, 186.0f, y, 9.0f, row.value, color, 34u);
     }
@@ -551,12 +552,12 @@ const GameContext& Game::Context() const noexcept {
     return *m_world.Registry().ctx().find<GameContext>();
 }
 
-bool Game::Load(const EngineServices* services, bool reload) {
+bool Game::Load(const openbof::HostServiceTable* services, bool reload) {
     auto& ctx = Context();
     ctx.services = services;
     auto& scr = *m_screens;
     scr.sound.AttachServices(services);
-    if (engine_supports_vfs(services)) {
+    if (openbof::SupportsVFS(services)) {
         u64 schema = 0u;
         const void* raw = nullptr;
         if (services->vfs->get_content(services->host, &schema, &raw) && schema == GameContent::kSchema) {
@@ -622,9 +623,9 @@ bool Game::Load(const EngineServices* services, bool reload) {
     return true;
 }
 
-void Game::Quiesce(const EngineServices*, bool) noexcept {}
+void Game::Quiesce(const openbof::HostServiceTable*, bool) noexcept {}
 
-void Game::Unload(const EngineServices*, bool) noexcept {
+void Game::Unload(const openbof::HostServiceTable*, bool) noexcept {
     m_screens->luau.reset();
     m_screens->area_presenter.ClearCache();
     m_screens->uploaded_image_stamps.clear();
@@ -691,8 +692,8 @@ void Game::TransitionMode(GameMode next) {
 
 void Game::StepInput(f64) {
     auto& ctx = Context();
-    if (!engine_supports_play(ctx.services)) return;
-    EngineGameInput raw{};
+    if (!openbof::SupportsPlay(ctx.services)) return;
+    openbof::GameInput raw{};
     if (!ctx.services->read_input(ctx.services->host, &raw)) return;
     const u32 masked_pressed = raw.pressed_mask & kRepeatButtonsMask;
     const u32 masked_held = raw.held_mask & kRepeatButtonsMask;
@@ -726,7 +727,7 @@ void Game::StepSim(f64 dt) {
     const u32 pressed = ctx.input.pressed_mask;
     const u32 repeated = ctx.input.repeated_mask;
 
-    if ((pressed & ENGINE_INPUT_SELECT) != 0u && (s.mode == GameMode::Field || scr.overlay.IsOpen())) {
+    if ((pressed & openbof::kInputSelect) != 0u && (s.mode == GameMode::Field || scr.overlay.IsOpen())) {
         scr.overlay.Toggle();
         if (scr.overlay.IsOpen()) scr.overlay.SyncFromConfig(s.config);
     }
@@ -766,12 +767,12 @@ void Game::StepSim(f64 dt) {
         break;
     }
     case GameMode::Field: {
-        if ((pressed & ENGINE_INPUT_SAVE) != 0u) {
+        if ((pressed & openbof::kInputSave) != 0u) {
             (void)SaveCurrentSlot(ctx, scr, m_world.Registry(), 1u);
-        } else if ((pressed & ENGINE_INPUT_LOAD) != 0u) {
+        } else if ((pressed & openbof::kInputLoad) != 0u) {
             (void)LoadCurrentSlot(m_world, ctx, scr, 1u);
         }
-        if ((pressed & ENGINE_INPUT_MENU) != 0u) {
+        if ((pressed & openbof::kInputMenu) != 0u) {
             scr.menu.Open();
             s.return_mode = GameMode::Field;
             TransitionMode(GameMode::Menu);
@@ -817,16 +818,16 @@ void Game::StepSim(f64 dt) {
         }
         RingInput ring_in{};
         const u32 nav = pressed | repeated;
-        ring_in.up = (nav & ENGINE_INPUT_UP) != 0u;
-        ring_in.down = (nav & ENGINE_INPUT_DOWN) != 0u;
-        ring_in.left = (nav & ENGINE_INPUT_LEFT) != 0u;
-        ring_in.right = (nav & ENGINE_INPUT_RIGHT) != 0u;
-        ring_in.shoulder_left = (pressed & ENGINE_INPUT_PREVIOUS) != 0u;
-        ring_in.shoulder_right = (pressed & ENGINE_INPUT_NEXT) != 0u;
-        ring_in.confirm = (pressed & ENGINE_INPUT_CONFIRM) != 0u;
-        ring_in.cancel = (pressed & ENGINE_INPUT_CANCEL) != 0u;
-        ring_in.toggle_all = (pressed & ENGINE_INPUT_ACTION) != 0u;
-        ring_in.toggle_observe = (pressed & ENGINE_INPUT_MENU) != 0u;
+        ring_in.up = (nav & openbof::kInputUp) != 0u;
+        ring_in.down = (nav & openbof::kInputDown) != 0u;
+        ring_in.left = (nav & openbof::kInputLeft) != 0u;
+        ring_in.right = (nav & openbof::kInputRight) != 0u;
+        ring_in.shoulder_left = (pressed & openbof::kInputPrevious) != 0u;
+        ring_in.shoulder_right = (pressed & openbof::kInputNext) != 0u;
+        ring_in.confirm = (pressed & openbof::kInputConfirm) != 0u;
+        ring_in.cancel = (pressed & openbof::kInputCancel) != 0u;
+        ring_in.toggle_all = (pressed & openbof::kInputAction) != 0u;
+        ring_in.toggle_observe = (pressed & openbof::kInputMenu) != 0u;
         (void)scr.battle.HandleRingInput(m_world.Registry(), ring_in, &m_world.EventsBus());
         scr.battle.Step(m_world.Registry(), dt, &m_world.EventsBus());
         if (scr.battle.Status().finished) {
@@ -863,10 +864,10 @@ void Game::StepSim(f64 dt) {
     case GameMode::Camp: {
         f32 mx = ctx.input.move_x;
         f32 mz = ctx.input.move_y;
-        if ((ctx.input.held_mask & ENGINE_INPUT_LEFT) != 0u) mx -= 1.0f;
-        if ((ctx.input.held_mask & ENGINE_INPUT_RIGHT) != 0u) mx += 1.0f;
-        if ((ctx.input.held_mask & ENGINE_INPUT_UP) != 0u) mz -= 1.0f;
-        if ((ctx.input.held_mask & ENGINE_INPUT_DOWN) != 0u) mz += 1.0f;
+        if ((ctx.input.held_mask & openbof::kInputLeft) != 0u) mx -= 1.0f;
+        if ((ctx.input.held_mask & openbof::kInputRight) != 0u) mx += 1.0f;
+        if ((ctx.input.held_mask & openbof::kInputUp) != 0u) mz -= 1.0f;
+        if ((ctx.input.held_mask & openbof::kInputDown) != 0u) mz += 1.0f;
         const CampOutcome out = scr.camp.Tick(dt, mx, mz, pressed, m_world.Registry(), ctx.party, s.chapter);
         if (out.action == CampAction::OpenDiary) {
             (void)SaveCurrentSlot(ctx, scr, m_world.Registry(), 1u);
@@ -879,10 +880,10 @@ void Game::StepSim(f64 dt) {
     case GameMode::WorldMap: {
         f32 mx = ctx.input.move_x;
         f32 mz = ctx.input.move_y;
-        if ((ctx.input.held_mask & ENGINE_INPUT_LEFT) != 0u) mx -= 1.0f;
-        if ((ctx.input.held_mask & ENGINE_INPUT_RIGHT) != 0u) mx += 1.0f;
-        if ((ctx.input.held_mask & ENGINE_INPUT_UP) != 0u) mz -= 1.0f;
-        if ((ctx.input.held_mask & ENGINE_INPUT_DOWN) != 0u) mz += 1.0f;
+        if ((ctx.input.held_mask & openbof::kInputLeft) != 0u) mx -= 1.0f;
+        if ((ctx.input.held_mask & openbof::kInputRight) != 0u) mx += 1.0f;
+        if ((ctx.input.held_mask & openbof::kInputUp) != 0u) mz -= 1.0f;
+        if ((ctx.input.held_mask & openbof::kInputDown) != 0u) mz += 1.0f;
         const auto wm = scr.world_map.Tick(dt, mx, mz, pressed, s.config.encounter_rate_scale, &scr.menu_bus);
         if (wm.action == WorldMapAction::EnterLocation) {
             EnterFieldArea(m_world, ctx, scr, wm.target_area);
@@ -907,14 +908,14 @@ void Game::StepSim(f64 dt) {
         fi.pressed_mask = pressed;
         fi.held_mask = ctx.input.held_mask;
         scr.fishing.Step(fi, static_cast<f32>(dt), &m_world.EventsBus(), &scr.audio_cues);
-        if ((pressed & ENGINE_INPUT_CANCEL) != 0u && scr.fishing.State() == fishing::FishingState::SpotSelect) {
+        if ((pressed & openbof::kInputCancel) != 0u && scr.fishing.State() == fishing::FishingState::SpotSelect) {
             TransitionMode(GameMode::Field);
         }
         break;
     }
     case GameMode::FairyVillage:
         scr.fairy_village.StepTicks(1u, &m_world.EventsBus(), &scr.audio_cues);
-        if ((pressed & ENGINE_INPUT_CANCEL) != 0u) TransitionMode(GameMode::Field);
+        if ((pressed & openbof::kInputCancel) != 0u) TransitionMode(GameMode::Field);
         break;
     case GameMode::Cutscene:
         if (scr.scene_runner.Active())
@@ -949,7 +950,7 @@ void Game::StepAudio(f64 dt) {
     m_screens->sound.Tick(dt, Context().services);
 }
 
-void Game::Tick(const EngineServices* services, f64 dt) {
+void Game::Tick(const openbof::HostServiceTable* services, f64 dt) {
     Context().services = services;
     m_screens->sound.AttachServices(services);
     m_world.BeginFrame(dt);
@@ -958,10 +959,10 @@ void Game::Tick(const EngineServices* services, f64 dt) {
     m_world.EndFrame();
 }
 
-void Game::RenderExtract(const EngineServices* services, f64) {
+void Game::RenderExtract(const openbof::HostServiceTable* services, f64) {
     auto& ctx = Context();
     ctx.services = services;
-    if (!engine_supports_play(services)) return;
+    if (!openbof::SupportsPlay(services)) return;
     auto& s = ctx.session;
     auto& scr = *m_screens;
     const u32 width = ctx.input.width > 0u ? ctx.input.width : 1280u;
@@ -991,7 +992,7 @@ void Game::RenderExtract(const EngineServices* services, f64) {
         }
         scr.opening.Render(scr.scratch, scr.chrome, art, ratio, s);
         scr.chrome.clear_color = (s.mode == GameMode::Logo || s.mode == GameMode::OpeningMovie)
-                                     ? EngineColor{0.03f, 0.04f, 0.08f, 1.0f}
+                                     ? openbof::ColorRGBA{0.03f, 0.04f, 0.08f, 1.0f}
                                      : ToEngineColor(scr.scratch.clear_color);
         for (const auto& q : scr.scratch.quads) {
             scr.quads.push_back({q.x, q.y, q.w, q.h, ToEngineColor(q.rgba), q.layer});
@@ -1000,8 +1001,8 @@ void Game::RenderExtract(const EngineServices* services, f64) {
         for (const auto& lbl : scr.scratch.labels) {
             scr.labels.push_back({lbl.x, lbl.y, lbl.height, lbl.text.c_str(), ToEngineColor(lbl.rgba), lbl.layer});
         }
-        if (engine_supports_render(services)) {
-            const EngineCamera inactive{};
+        if (openbof::SupportsRender(services)) {
+            const openbof::CameraView inactive{};
             (void)services->render->set_camera(services->host, &inactive);
             (void)services->render->draw_meshes(services->host, nullptr, 0u);
             UploadFrameImages(services, scr.uploaded_image_stamps, scr.scratch, scr.sprites);
@@ -1021,7 +1022,7 @@ void Game::RenderExtract(const EngineServices* services, f64) {
             scr.present_model_count = stats.model_quads;
             scr.chrome.clear_color = ToEngineColor(area->clear_color);
         }
-        const EngineDrawList draw{scr.chrome.clear_color, scr.quads.data(), scr.quads.size()};
+        const openbof::DrawList2D draw{scr.chrome.clear_color, scr.quads.data(), scr.quads.size()};
         (void)services->draw_2d(services->host, &draw);
         break;
     }
@@ -1035,7 +1036,7 @@ void Game::RenderExtract(const EngineServices* services, f64) {
         }
         if (scr.battle.Active()) {
             const BattleRenderFrame bf = scr.battle.BuildRenderFrame(m_world.Registry());
-            if (engine_supports_render(services)) {
+            if (openbof::SupportsRender(services)) {
                 (void)services->render->set_camera(services->host, &bf.camera);
                 UploadBattleSprites(services, bf, scr.uploaded_image_stamps);
                 (void)services->render->draw_sprites(services->host, bf.sprites.data(), bf.sprites.size());
@@ -1051,8 +1052,8 @@ void Game::RenderExtract(const EngineServices* services, f64) {
         SubmitChrome(services, scr.chrome, scr.quads, scr.labels, scr.sprites);
         break;
     case GameMode::Menu: {
-        if (engine_supports_render(services)) {
-            const EngineCamera inactive{};
+        if (openbof::SupportsRender(services)) {
+            const openbof::CameraView inactive{};
             (void)services->render->set_camera(services->host, &inactive);
             (void)services->render->draw_meshes(services->host, nullptr, 0u);
             (void)services->render->draw_sprites(services->host, nullptr, 0u);
@@ -1079,7 +1080,7 @@ void Game::RenderExtract(const EngineServices* services, f64) {
         break;
     case GameMode::Camp:
         scr.camp.BuildRenderBatch(scr.camp_batch, scr.chrome, skin, canvas, m_world.Registry(), ctx.party);
-        if (engine_supports_render(services)) {
+        if (openbof::SupportsRender(services)) {
             (void)services->render->set_camera(services->host, &scr.camp_batch.camera);
             (void)services->render->set_environment(services->host, &scr.camp_batch.environment);
             DrawWorldMeshBatch(services, scr.camp_batch.vertices, scr.camp_batch.indices, 0u, 1u);
@@ -1090,7 +1091,7 @@ void Game::RenderExtract(const EngineServices* services, f64) {
     case GameMode::WorldMap:
         if (ctx.content != nullptr) {
             scr.world_map.BuildRenderBatch(scr.world_batch, scr.chrome, skin, canvas);
-            if (engine_supports_render(services)) {
+            if (openbof::SupportsRender(services)) {
                 (void)services->render->set_camera(services->host, &scr.world_batch.camera);
                 (void)services->render->set_environment(services->host, &scr.world_batch.environment);
                 DrawWorldMeshBatch(services, scr.world_batch.terrain_vertices, scr.world_batch.terrain_indices, 0u, 1u);
@@ -1122,11 +1123,11 @@ void Game::RenderExtract(const EngineServices* services, f64) {
     EmitHud(services);
 }
 
-void Game::EmitHud(const EngineServices* services) {
-    if (!engine_supports_frame_hud(services)) return;
+void Game::EmitHud(const openbof::HostServiceTable* services) {
+    if (!openbof::SupportsFrameHUD(services)) return;
     const auto& s = Context().session;
     const i32 yaw_int = static_cast<i32>(std::lround(std::fmod(s.camera_yaw_deg + 360.0f, 360.0f))) % 360;
-    const EngineCounter counters[] = {
+    const openbof::HudCounter counters[] = {
         {"ticks", static_cast<usize>(s.tick_count)},
         {"title_state", s.title_state},
         {"scene", s.scene},
@@ -1141,7 +1142,7 @@ void Game::EmitHud(const EngineServices* services) {
         {"reload_count", static_cast<usize>(s.reload_count)},
         {"loaded_areas", Context().areas.LoadedCount()},
     };
-    const EngineFrameHud hud{
+    const openbof::FrameHUD hud{
         m_screens->tris.data(),
         m_screens->tris.size(),
         m_screens->labels.data(),

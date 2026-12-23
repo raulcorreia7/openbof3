@@ -5,7 +5,7 @@
 #include <bof3/types.hpp>
 #include <bof3/world_map_content.hpp>
 #include <bof3/world_map_controls.hpp>
-#include <openbof/sdk/game_api.hpp>
+#include <openbof/contract.hpp>
 
 #include "menu/window_chrome.hpp"
 
@@ -43,13 +43,13 @@ struct WorldMapNode {
 };
 
 struct WorldMapRenderBatch {
-    std::vector<EngineVertex> terrain_vertices{};
+    std::vector<openbof::MeshVertex> terrain_vertices{};
     std::vector<u32> terrain_indices{};
-    std::vector<EngineVertex> water_vertices{};
+    std::vector<openbof::MeshVertex> water_vertices{};
     std::vector<u32> water_indices{};
-    std::vector<EngineSprite> sprites{};
-    EngineCamera camera{};
-    EngineEnvironment environment{};
+    std::vector<openbof::SpriteDraw> sprites{};
+    openbof::CameraView camera{};
+    openbof::SceneEnvironment environment{};
 };
 
 struct WorldMapStepResult {

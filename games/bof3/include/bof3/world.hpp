@@ -10,7 +10,7 @@
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
 #include <engine/sim/world.hpp>
-#include <openbof/sdk/game_api.hpp>
+#include <openbof/contract.hpp>
 
 #include <ankerl/unordered_dense.h>
 #include <memory>
@@ -99,7 +99,7 @@ struct SessionState {
 
 struct GameContext {
     const GameContent* content = nullptr;
-    const EngineServices* services = nullptr;
+    const openbof::HostServiceTable* services = nullptr;
     SessionState session{};
     AreaCache areas{};
     FrameInput input{};
@@ -119,11 +119,11 @@ public:
     Game(const Game&) = delete;
     Game& operator=(const Game&) = delete;
 
-    [[nodiscard]] bool Load(const EngineServices* services, bool reload);
-    void Quiesce(const EngineServices* services, bool reload) noexcept;
-    void Unload(const EngineServices* services, bool reload) noexcept;
-    void Tick(const EngineServices* services, f64 dt);
-    void RenderExtract(const EngineServices* services, f64 alpha);
+    [[nodiscard]] bool Load(const openbof::HostServiceTable* services, bool reload);
+    void Quiesce(const openbof::HostServiceTable* services, bool reload) noexcept;
+    void Unload(const openbof::HostServiceTable* services, bool reload) noexcept;
+    void Tick(const openbof::HostServiceTable* services, f64 dt);
+    void RenderExtract(const openbof::HostServiceTable* services, f64 alpha);
     [[nodiscard]] usize Serialize(std::vector<byte>& out) const;
     [[nodiscard]] bool Deserialize(ByteSpan data);
 
@@ -141,7 +141,7 @@ private:
     void StepPostSim(f64 dt);
     void StepCleanup(f64 dt);
     void StepAudio(f64 dt);
-    void EmitHud(const EngineServices* services);
+    void EmitHud(const openbof::HostServiceTable* services);
 
     sim::SimWorld m_world;
     std::unique_ptr<ScreenState> m_screens;

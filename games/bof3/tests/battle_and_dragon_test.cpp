@@ -429,7 +429,7 @@ TEST_CASE("SpellTimeline covers all 124 bmagic IDs and BossAi covers all 35 boss
     CHECK(phase_events == 1);
 }
 
-TEST_CASE("BattleScene stages authentic 3D on-field battle emitting EngineCamera and billboard EngineSprites") {
+TEST_CASE("BattleScene stages authentic 3D on-field battle emitting openbof::CameraView and billboard SpriteDraws") {
     entt::registry reg;
     systems::RegisterStatReactors(reg);
     sim::EventBus bus;
@@ -478,7 +478,7 @@ TEST_CASE("BattleScene stages authentic 3D on-field battle emitting EngineCamera
     CHECK(frame.camera.distance > 0.0f);
     CHECK(frame.camera.cut_epoch > 0u);
     CHECK(frame.sprites.size() == 3u); // 1 ally + 2 enemies
-    for (const EngineSprite& sp : frame.sprites) {
+    for (const openbof::SpriteDraw& sp : frame.sprites) {
         CHECK(sp.world_space);
         CHECK(sp.depth_test);
         CHECK(sp.position.y == doctest::Approx(3.0f));

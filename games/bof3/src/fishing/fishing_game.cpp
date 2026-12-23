@@ -46,9 +46,9 @@ constexpr u32 kRankThresholdLegend = 1600u;
     return ParseId(key.substr(5u), 0u);
 }
 
-void PushQuad(FishingRenderBatch& out, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, EngineColor col) {
+void PushQuad(FishingRenderBatch& out, Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, openbof::ColorRGBA col) {
     const u32 base = static_cast<u32>(out.vertices.size());
-    constexpr EngineVec3 kNormal{0.0f, 1.0f, 0.0f};
+    constexpr openbof::Float3 kNormal{0.0f, 1.0f, 0.0f};
     out.vertices.push_back({{p0.x, p0.y, p0.z}, {0.0f, 0.0f}, col, kNormal});
     out.vertices.push_back({{p1.x, p1.y, p1.z}, {1.0f, 0.0f}, col, kNormal});
     out.vertices.push_back({{p2.x, p2.y, p2.z}, {1.0f, 1.0f}, col, kNormal});
@@ -383,28 +383,28 @@ void FishingGame::Step(const FishingInput& input, f32 dt, sim::EventBus* events,
 
 void FishingGame::StepSpotSelect(const FishingInput& input) {
     if (m_spots.empty()) return;
-    if ((input.pressed_mask & ENGINE_INPUT_RIGHT) != 0u) {
+    if ((input.pressed_mask & openbof::kInputRight) != 0u) {
         m_active_spot = m_spots[(m_active_spot + 1u) % m_spots.size()].index;
-    } else if ((input.pressed_mask & ENGINE_INPUT_LEFT) != 0u) {
+    } else if ((input.pressed_mask & openbof::kInputLeft) != 0u) {
         m_active_spot = (m_active_spot == 0u ? m_spots.back().index : m_active_spot - 1u);
     }
-    if ((input.pressed_mask & ENGINE_INPUT_CONFIRM) != 0u) {
+    if ((input.pressed_mask & openbof::kInputConfirm) != 0u) {
         (void)EnterSpot(m_active_spot);
     }
 }
 
 void FishingGame::StepTackleSelect(const FishingInput& input) {
-    if (input.exit_requested || (input.pressed_mask & ENGINE_INPUT_CANCEL) != 0u) {
+    if (input.exit_requested || (input.pressed_mask & openbof::kInputCancel) != 0u) {
         m_state = FishingState::SpotSelect;
         return;
     }
-    if ((input.pressed_mask & ENGINE_INPUT_CONFIRM) != 0u) {
+    if ((input.pressed_mask & openbof::kInputConfirm) != 0u) {
         (void)SelectTackle(m_selected_rod_id, m_selected_lure_id);
     }
 }
 
 void FishingGame::StepCastRadar(const FishingInput& input, f32 dt) {
-    if ((input.pressed_mask & ENGINE_INPUT_CANCEL) != 0u) {
+    if ((input.pressed_mask & openbof::kInputCancel) != 0u) {
         m_state = FishingState::TackleSelect;
         return;
     }
@@ -417,13 +417,13 @@ void FishingGame::StepCastRadar(const FishingInput& input, f32 dt) {
         m_cast_dir = 1.0f;
     }
     m_cast_aim_deg = std::clamp(m_cast_aim_deg + input.axis_x * 40.0f * dt, -45.0f, 45.0f);
-    if ((input.pressed_mask & ENGINE_INPUT_CONFIRM) != 0u) {
+    if ((input.pressed_mask & openbof::kInputConfirm) != 0u) {
         (void)BeginCast(m_cast_power, m_cast_aim_deg);
     }
 }
 
 void FishingGame::StepUnderwater(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues) {
-    if ((input.pressed_mask & ENGINE_INPUT_CANCEL) != 0u) {
+    if ((input.pressed_mask & openbof::kInputCancel) != 0u) {
         m_state = FishingState::CastRadar;
         return;
     }
@@ -454,28 +454,28 @@ void FishingGame::StepUnderwater(const FishingInput& input, f32 dt, sim::EventBu
 }
 
 void FishingGame::StepHooked(const FishingInput& input, f32 dt, sim::EventBus* events, AudioCueRing* cues) {
-    const bool fast = (input.held_mask & ENGINE_INPUT_CONFIRM) != 0u;
-    const bool slack = (input.held_mask & ENGINE_INPUT_CANCEL) != 0u;
+    const bool fast = (input.held_mask & openbof::kInputConfirm) != 0u;
+    const bool slack = (input.held_mask & openbof::kInputCancel) != 0u;
     (void)ReelStep(dt, fast, slack, events, cues);
 }
 
 void FishingGame::StepCatchCard(const FishingInput& input) {
-    if ((input.pressed_mask & (ENGINE_INPUT_CONFIRM | ENGINE_INPUT_CANCEL)) != 0u) {
+    if ((input.pressed_mask & (openbof::kInputConfirm | openbof::kInputCancel)) != 0u) {
         DismissCatchCard();
     }
 }
 
 void FishingGame::StepManilloShop(const FishingInput& input, AudioCueRing* cues) {
-    if ((input.pressed_mask & ENGINE_INPUT_CANCEL) != 0u || input.exit_requested) {
+    if ((input.pressed_mask & openbof::kInputCancel) != 0u || input.exit_requested) {
         CloseManilloShop();
         return;
     }
     if (m_trades.empty()) return;
-    if ((input.pressed_mask & ENGINE_INPUT_DOWN) != 0u) m_shop_cursor = (m_shop_cursor + 1u) % m_trades.size();
-    if ((input.pressed_mask & ENGINE_INPUT_UP) != 0u) {
+    if ((input.pressed_mask & openbof::kInputDown) != 0u) m_shop_cursor = (m_shop_cursor + 1u) % m_trades.size();
+    if ((input.pressed_mask & openbof::kInputUp) != 0u) {
         m_shop_cursor = (m_shop_cursor == 0u ? m_trades.size() - 1u : m_shop_cursor - 1u);
     }
-    if ((input.pressed_mask & ENGINE_INPUT_CONFIRM) != 0u) {
+    if ((input.pressed_mask & openbof::kInputConfirm) != 0u) {
         (void)ExchangeTrade(m_trades[m_shop_cursor].id, nullptr, cues);
     }
 }
@@ -642,9 +642,9 @@ const FishingSpot* FishingGame::FindSpot(u32 spot_index) const noexcept {
 
 void FishingGame::AppendWaterMesh(FishingRenderBatch& out) const {
     const u32 index_start = static_cast<u32>(out.indices.size());
-    constexpr EngineColor kWaterCol{0.08f, 0.36f, 0.62f, 0.88f};
+    constexpr openbof::ColorRGBA kWaterCol{0.08f, 0.36f, 0.62f, 0.88f};
     PushQuad(out, {-10.0f, 0.0f, -6.0f}, {10.0f, 0.0f, -6.0f}, {10.0f, 0.0f, 6.0f}, {-10.0f, 0.0f, 6.0f}, kWaterCol);
-    out.meshes.push_back(EngineMesh{
+    out.meshes.push_back(openbof::MeshDraw{
         out.vertices.data(),
         out.vertices.size(),
         out.indices.data() + index_start,
@@ -652,7 +652,7 @@ void FishingGame::AppendWaterMesh(FishingRenderBatch& out) const {
         kWaterTextureId,
         0u,
         1u,
-        ENGINE_BLEND_ALPHA,
+        openbof::kBlendAlpha,
         true,
         false,
         false,
@@ -662,7 +662,7 @@ void FishingGame::AppendWaterMesh(FishingRenderBatch& out) const {
 
 void FishingGame::AppendCastArcMesh(FishingRenderBatch& out) const {
     const u32 index_start = static_cast<u32>(out.indices.size());
-    constexpr EngineColor kArcCol{0.95f, 0.92f, 0.60f, 0.95f};
+    constexpr openbof::ColorRGBA kArcCol{0.95f, 0.92f, 0.60f, 0.95f};
     constexpr usize kSegments = 8u;
     const f32 reach = std::max(0.15f, m_cast_power) * 8.0f;
     const f32 aim_rad = m_cast_aim_deg * (math::kPi / 180.0f);
@@ -677,7 +677,7 @@ void FishingGame::AppendCastArcMesh(FishingRenderBatch& out) const {
                  {t1 * reach * dir_x, y1 + 0.08f, t1 * reach * dir_z},
                  {t0 * reach * dir_x, y0 + 0.08f, t0 * reach * dir_z}, kArcCol);
     }
-    out.meshes.push_back(EngineMesh{
+    out.meshes.push_back(openbof::MeshDraw{
         out.vertices.data(),
         out.vertices.size(),
         out.indices.data() + index_start,
@@ -685,7 +685,7 @@ void FishingGame::AppendCastArcMesh(FishingRenderBatch& out) const {
         kArcTextureId,
         0u,
         2u,
-        ENGINE_BLEND_ADDITIVE,
+        openbof::kBlendAdditive,
         true,
         false,
         false,
@@ -694,8 +694,8 @@ void FishingGame::AppendCastArcMesh(FishingRenderBatch& out) const {
 }
 
 void FishingGame::AppendSprites(FishingRenderBatch& out, f32) const {
-    const auto push_sprite = [&](Vec3 pos, Vec2 size, EngineColor color, u64 tex, u32 layer, bool world_space) {
-        out.sprites.push_back(EngineSprite{
+    const auto push_sprite = [&](Vec3 pos, Vec2 size, openbof::ColorRGBA color, u64 tex, u32 layer, bool world_space) {
+        out.sprites.push_back(openbof::SpriteDraw{
             {pos.x, pos.y, pos.z},
             {size.x, size.y},
             {0.5f, 0.5f},
@@ -705,7 +705,7 @@ void FishingGame::AppendSprites(FishingRenderBatch& out, f32) const {
             tex,
             0u,
             layer,
-            ENGINE_BLEND_ALPHA,
+            openbof::kBlendAlpha,
             world_space,
             false,
             world_space,
@@ -723,14 +723,14 @@ void FishingGame::AppendSprites(FishingRenderBatch& out, f32) const {
         const f32 sx = 0.15f + fish.x * 0.72f;
         const f32 sy = 0.25f + fish.depth * 0.55f;
         const f32 size = std::clamp(0.03f + static_cast<f32>(fish.size_cm) * 0.0005f, 0.03f, 0.09f);
-        const EngineColor tint = fish.mood == FishMood::Strike ? EngineColor{1.0f, 0.35f, 0.25f, 1.0f}
-                                                               : EngineColor{0.20f, 0.55f, 0.75f, 0.90f};
+        const openbof::ColorRGBA tint = fish.mood == FishMood::Strike ? openbof::ColorRGBA{1.0f, 0.35f, 0.25f, 1.0f}
+                                                                      : openbof::ColorRGBA{0.20f, 0.55f, 0.75f, 0.90f};
         push_sprite({sx, sy, 0.0f}, {size * 1.4f, size * 0.7f}, tint, kFishTextureId, 3u, false);
     }
 
     const f32 gauge_fill = m_state == FishingState::CastRadar ? m_cast_power : m_tension;
-    const EngineColor gauge_col =
-        gauge_fill > 0.78f ? EngineColor{0.95f, 0.25f, 0.20f, 1.0f} : EngineColor{0.25f, 0.88f, 0.45f, 1.0f};
+    const openbof::ColorRGBA gauge_col = gauge_fill > 0.78f ? openbof::ColorRGBA{0.95f, 0.25f, 0.20f, 1.0f}
+                                                            : openbof::ColorRGBA{0.25f, 0.88f, 0.45f, 1.0f};
     push_sprite({0.5f, 0.90f, 0.0f}, {std::max(0.02f, 0.40f * gauge_fill), 0.035f}, gauge_col, kGaugeTextureId, 6u,
                 false);
 }
@@ -742,8 +742,9 @@ void FishingGame::BuildRender(FishingRenderBatch& out, f32 viewport_aspect) cons
     AppendSprites(out, viewport_aspect);
 }
 
-void FishingGame::SubmitRender(const EngineServices* services, FishingRenderBatch& scratch, f32 viewport_aspect) const {
-    if (!engine_supports_render(services)) return;
+void FishingGame::SubmitRender(const openbof::HostServiceTable* services, FishingRenderBatch& scratch,
+                               f32 viewport_aspect) const {
+    if (!openbof::SupportsRender(services)) return;
     BuildRender(scratch, viewport_aspect);
     if (!scratch.meshes.empty()) {
         (void)services->render->draw_meshes(services->host, scratch.meshes.data(), scratch.meshes.size());

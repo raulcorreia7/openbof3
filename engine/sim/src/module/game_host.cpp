@@ -19,8 +19,8 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
     m_api.assets = assets;
     m_api.interner = effective_interner;
     m_api.rng = rng;
-    m_api.alloc_fn = &core::EngineAlloc;
-    m_api.free_fn = &core::EngineFree;
+    m_api.alloc_fn = &core::HeapAlloc;
+    m_api.free_fn = &core::HeapFree;
     m_api.register_component = &GameHost::CbRegisterComponent;
     m_api.register_system = &GameHost::CbRegisterSystem;
     m_api.track_connection = &GameHost::CbTrackConnection;
@@ -58,8 +58,8 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
         ENGINE_SERVICE_CAP_RENDER | ENGINE_SERVICE_CAP_AUDIO | ENGINE_SERVICE_CAP_VFS | ENGINE_SERVICE_CAP_UI;
     m_services.reserved = 0u;
     m_services.host = this;
-    m_services.heap_alloc = &core::EngineAlloc;
-    m_services.heap_free = &core::EngineFree;
+    m_services.heap_alloc = &core::HeapAlloc;
+    m_services.heap_free = &core::HeapFree;
     m_services.frame_alloc = &GameHost::CbFrameAlloc;
     m_services.scene_alloc = &GameHost::CbSceneAlloc;
     m_services.scene_reset = &GameHost::CbSceneReset;

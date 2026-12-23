@@ -142,7 +142,7 @@ void* GameHost::CbInstanceStorage(void* host, usize size, usize alignment) noexc
     auto& self = *static_cast<GameHost*>(host);
     if (!self.m_game_module_api) return nullptr;
     if (!self.m_instance) {
-        self.m_instance.reset(core::EngineAlloc(size, alignment));
+        self.m_instance.reset(core::HeapAlloc(size, alignment));
         if (!self.m_instance) return nullptr;
         std::memset(self.m_instance.get(), 0, size);
         self.m_instance_size = size;
@@ -202,6 +202,58 @@ bool GameHost::CbSubmitHud(void* host, const EngineFrameHud* hud) noexcept {
         return false;
     }
     return true;
+}
+
+bool GameHost::SaveModuleState(u32& out_schema_version, std::vector<byte>& out_bytes) const {
+    out_schema_version = 0u;
+    out_bytes.clear();
+    if (m_game_module_api == nullptr || m_game_module_api->serialize_state == nullptr) {
+        return false;
+    }
+    struct WriteBuffer {
+        u32 schema_version = 0u;
+        std::vector<byte>* bytes = nullptr;
+        bool wrote = false;
+    } buf{.schema_version = m_game_module_api->state_schema_version, .bytes = &out_bytes, .wrote = false};
+    const EngineStateWriter writer{
+        &buf,
+        +[](void* ctx, u32 schema_version, const void* data, usize size) -> bool {
+            if (ctx == nullptr || (size > 0u && data == nullptr)) return false;
+            auto& dst = *static_cast<WriteBuffer*>(ctx);
+            dst.schema_version = schema_version;
+            if (size > 0u) {
+                try {
+                    const auto* ptr = static_cast<const byte*>(data);
+                    dst.bytes->assign(ptr, ptr + size);
+                } catch (...) {
+                    return false;
+                }
+            } else {
+                dst.bytes->clear();
+            }
+            dst.wrote = true;
+            return true;
+        },
+    };
+    if (!m_game_module_api->serialize_state(&m_services, &writer) || !buf.wrote) {
+        out_bytes.clear();
+        return false;
+    }
+    out_schema_version = buf.schema_version;
+    return true;
+}
+
+bool GameHost::RestoreModuleState(u32 schema_version, ByteSpan bytes) {
+    if (m_game_module_api == nullptr || m_game_module_api->deserialize_state == nullptr) {
+        return false;
+    }
+    const EngineStateView view{
+        schema_version,
+        0u,
+        bytes.empty() ? nullptr : bytes.data(),
+        bytes.size(),
+    };
+    return m_game_module_api->deserialize_state(&m_services, &view);
 }
 
 } // namespace sim

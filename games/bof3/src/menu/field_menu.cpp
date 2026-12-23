@@ -81,8 +81,8 @@ constexpr std::array<cstr, ElementalAffinity::kElementCount> kElementNames = {{
 [[nodiscard]] usize MoveCursor(usize cur, usize count, u32 repeated) noexcept {
     if (count == 0u) return 0u;
     usize next = std::min(cur, count - 1u);
-    if ((repeated & ENGINE_INPUT_UP) != 0u) next = (next + count - 1u) % count;
-    if ((repeated & ENGINE_INPUT_DOWN) != 0u) next = (next + 1u) % count;
+    if ((repeated & openbof::kInputUp) != 0u) next = (next + count - 1u) % count;
+    if ((repeated & openbof::kInputDown) != 0u) next = (next + 1u) % count;
     return next;
 }
 
@@ -268,7 +268,7 @@ bool FieldMenu::TransferSkillNote(entt::registry& reg, systems::Inventory& inven
 
 void FieldMenu::TickItems(u32 repeated, u32 pressed, MenuBindings& bindings) {
     if (bindings.inventory == nullptr || bindings.registry == nullptr) return;
-    if ((pressed & ENGINE_INPUT_AUX_NORTH) != 0u) {
+    if ((pressed & openbof::kInputAuxNorth) != 0u) {
         AutoSortInventory(*bindings.inventory, bindings.content);
         m_status = "Inventory sorted";
         m_row = 0u;
@@ -276,7 +276,7 @@ void FieldMenu::TickItems(u32 repeated, u32 pressed, MenuBindings& bindings) {
     }
     const usize count = bindings.inventory->stacks.size();
     m_row = MoveCursor(m_row, count, repeated);
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && m_row < count) {
+    if ((pressed & openbof::kInputConfirm) != 0u && m_row < count) {
         const auto stack = bindings.inventory->stacks[m_row];
         const Item* item = FindItemForStack(bindings.content, stack.item_id);
         const entt::entity member = ActiveMember(bindings);
@@ -295,7 +295,7 @@ void FieldMenu::TickMagic(u32 repeated, u32 pressed, MenuBindings& bindings) {
     const auto* prog = member != entt::null ? bindings.registry->try_get<MemberProgression>(member) : nullptr;
     const usize count = prog != nullptr ? prog->learned_abilities.size() : 0u;
     m_row = MoveCursor(m_row, count, repeated);
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && prog != nullptr && m_row < count) {
+    if ((pressed & openbof::kInputConfirm) != 0u && prog != nullptr && m_row < count) {
         const Ability* ab = FindAbility(bindings.content, prog->learned_abilities[m_row]);
         auto* vit = bindings.registry->try_get<systems::Vitals>(member);
         const auto* res = bindings.registry->try_get<systems::ResolvedAttributes>(member);
@@ -322,7 +322,7 @@ void FieldMenu::TickEquip(u32 repeated, u32 pressed, MenuBindings& bindings) {
         }
     }
     m_row = MoveCursor(m_row, equippable.size(), repeated);
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && m_row < equippable.size()) {
+    if ((pressed & openbof::kInputConfirm) != 0u && m_row < equippable.size()) {
         const Item* item = equippable[m_row];
         const auto* prog = bindings.registry->try_get<MemberProgression>(member);
         const u32 char_bit = prog != nullptr ? prog->class_bit : 0u;
@@ -346,7 +346,7 @@ void FieldMenu::TickFormation(u32 repeated, u32 pressed, MenuBindings& bindings)
     if (m_formation_index != prev) {
         m_status = std::format("Formation: {}", GetFormationSpec(m_formation_index).name);
     }
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && bindings.roster != nullptr &&
+    if ((pressed & openbof::kInputConfirm) != 0u && bindings.roster != nullptr &&
         bindings.roster->active_members.size() >= 2u) {
         const usize a = m_sub_row % bindings.roster->active_members.size();
         const usize b = (a + 1u) % bindings.roster->active_members.size();
@@ -365,7 +365,7 @@ void FieldMenu::TickSwitch(u32 repeated, u32 pressed, MenuBindings& bindings) {
     }
     const usize reserve_count = bindings.roster->reserve_members.size();
     m_row = MoveCursor(m_row, reserve_count, repeated);
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && m_row < reserve_count && !bindings.roster->active_members.empty()) {
+    if ((pressed & openbof::kInputConfirm) != 0u && m_row < reserve_count && !bindings.roster->active_members.empty()) {
         const entt::entity active =
             bindings.roster->active_members[m_member_index % bindings.roster->active_members.size()];
         const entt::entity reserve = bindings.roster->reserve_members[m_row];
@@ -383,7 +383,7 @@ void FieldMenu::TickSkillNotes(u32 repeated, u32 pressed, MenuBindings& bindings
     const auto* prog = donor != entt::null ? bindings.registry->try_get<MemberProgression>(donor) : nullptr;
     const usize count = prog != nullptr ? prog->learned_enemy_skills.size() : 0u;
     m_row = MoveCursor(m_row, count, repeated);
-    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && prog != nullptr && m_row < count &&
+    if ((pressed & openbof::kInputConfirm) != 0u && prog != nullptr && m_row < count &&
         bindings.roster->active_members.size() >= 2u) {
         const usize target_idx = (m_member_index + 1u) % bindings.roster->active_members.size();
         const entt::entity target = bindings.roster->active_members[target_idx];
@@ -415,15 +415,15 @@ void FieldMenu::TickConfig(u32 repeated, u32 pressed, MenuBindings& bindings) {
 
 MenuResult FieldMenu::Tick(u32 repeated, u32 pressed, MenuBindings& bindings) {
     if (!m_open) return MenuResult::Closed;
-    if ((pressed & ENGINE_INPUT_CANCEL) != 0u && m_tab != MenuTab::Config) {
+    if ((pressed & openbof::kInputCancel) != 0u && m_tab != MenuTab::Config) {
         m_open = false;
         return MenuResult::Closed;
     }
-    if ((pressed & ENGINE_INPUT_NEXT) != 0u) {
+    if ((pressed & openbof::kInputNext) != 0u) {
         SelectTab(static_cast<MenuTab>((std::to_underlying(m_tab) + 1u) % kTabCount));
         return MenuResult::Active;
     }
-    if ((pressed & ENGINE_INPUT_PREVIOUS) != 0u) {
+    if ((pressed & openbof::kInputPrevious) != 0u) {
         SelectTab(static_cast<MenuTab>((std::to_underlying(m_tab) + kTabCount - 1u) % kTabCount));
         return MenuResult::Active;
     }

@@ -18,8 +18,8 @@ constexpr f32 kTentRoofPeakY = 4.6f;
 constexpr usize kRingSegments = 8u;
 constexpr f32 kFireRingRadius = 0.55f;
 
-void AddQuad(std::vector<EngineVertex>& verts, std::vector<u32>& indices, EngineVec3 p0, EngineVec3 p1, EngineVec3 p2,
-             EngineVec3 p3, EngineColor col, EngineVec3 normal) {
+void AddQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices, openbof::Float3 p0, openbof::Float3 p1,
+             openbof::Float3 p2, openbof::Float3 p3, openbof::ColorRGBA col, openbof::Float3 normal) {
     const u32 base = static_cast<u32>(verts.size());
     verts.push_back({p0, {0.0f, 0.0f}, col, normal});
     verts.push_back({p1, {1.0f, 0.0f}, col, normal});
@@ -33,8 +33,8 @@ void AddQuad(std::vector<EngineVertex>& verts, std::vector<u32>& indices, Engine
     indices.push_back(base + 3u);
 }
 
-void AddTri(std::vector<EngineVertex>& verts, std::vector<u32>& indices, EngineVec3 p0, EngineVec3 p1, EngineVec3 p2,
-            EngineColor col, EngineVec3 normal) {
+void AddTri(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices, openbof::Float3 p0, openbof::Float3 p1,
+            openbof::Float3 p2, openbof::ColorRGBA col, openbof::Float3 normal) {
     const u32 base = static_cast<u32>(verts.size());
     verts.push_back({p0, {0.0f, 0.0f}, col, normal});
     verts.push_back({p1, {1.0f, 0.0f}, col, normal});
@@ -147,12 +147,12 @@ CampOutcome CampScene::Tick(f64 dt, f32 move_x, f32 move_z, u32 pressed, entt::r
         SetLeaderPosition({m_leader_pos.x + move_x * inv * step, 0.0f, m_leader_pos.z + move_z * inv * step});
     }
 
-    if ((pressed & ENGINE_INPUT_CANCEL) != 0u) {
+    if ((pressed & openbof::kInputCancel) != 0u) {
         m_active = false;
         return {CampAction::ExitCamp, {}, entt::null};
     }
 
-    if ((pressed & ENGINE_INPUT_CONFIRM) == 0u) return {};
+    if ((pressed & openbof::kInputConfirm) == 0u) return {};
     const CampStation* station = NearestStation();
     if (station == nullptr) return {};
 
@@ -222,7 +222,7 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
                                  tent_tex,
                                  0u,
                                  1u,
-                                 ENGINE_BLEND_ALPHA,
+                                 openbof::kBlendAlpha,
                                  true,
                                  false,
                                  true,
@@ -240,7 +240,7 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
         0u,    // weather_kind = none
         0.0f,  // weather_intensity = 0
         0.92f, // cozy dusk-lit interior
-        ENGINE_TONEMAP_ORIGINAL,
+        openbof::kTonemapOriginal,
         true, // interior = true strictly gates outdoor weather
         0u,
         false,
@@ -268,7 +268,7 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
                              leader_tex,
                              0u,
                              3u,
-                             ENGINE_BLEND_ALPHA,
+                             openbof::kBlendAlpha,
                              true,
                              false,
                              true,
@@ -287,7 +287,7 @@ void CampScene::BuildRenderBatch(CampMeshBatch& batch, ChromeDrawBuffer& hud, Wi
                                  leader_tex,
                                  0u,
                                  3u,
-                                 ENGINE_BLEND_ALPHA,
+                                 openbof::kBlendAlpha,
                                  true,
                                  false,
                                  true,

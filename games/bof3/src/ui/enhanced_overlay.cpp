@@ -173,14 +173,14 @@ void EnhancedOverlay::Confirm(SessionConfig* cfg, audio::SoundEngine* sound) {
 
 void EnhancedOverlay::HandleInput(u32 pressed_mask, SessionConfig* cfg, audio::SoundEngine* sound) {
     if (!m_open) return;
-    if ((pressed_mask & ENGINE_INPUT_NEXT) != 0u) NextTab();
-    if ((pressed_mask & ENGINE_INPUT_PREVIOUS) != 0u) PrevTab();
-    if ((pressed_mask & ENGINE_INPUT_DOWN) != 0u) MoveCursor(1);
-    if ((pressed_mask & ENGINE_INPUT_UP) != 0u) MoveCursor(-1);
-    if ((pressed_mask & ENGINE_INPUT_RIGHT) != 0u) Adjust(1, cfg, sound);
-    if ((pressed_mask & ENGINE_INPUT_LEFT) != 0u) Adjust(-1, cfg, sound);
-    if ((pressed_mask & ENGINE_INPUT_CONFIRM) != 0u) Confirm(cfg, sound);
-    if ((pressed_mask & ENGINE_INPUT_CANCEL) != 0u) Cancel();
+    if ((pressed_mask & openbof::kInputNext) != 0u) NextTab();
+    if ((pressed_mask & openbof::kInputPrevious) != 0u) PrevTab();
+    if ((pressed_mask & openbof::kInputDown) != 0u) MoveCursor(1);
+    if ((pressed_mask & openbof::kInputUp) != 0u) MoveCursor(-1);
+    if ((pressed_mask & openbof::kInputRight) != 0u) Adjust(1, cfg, sound);
+    if ((pressed_mask & openbof::kInputLeft) != 0u) Adjust(-1, cfg, sound);
+    if ((pressed_mask & openbof::kInputConfirm) != 0u) Confirm(cfg, sound);
+    if ((pressed_mask & openbof::kInputCancel) != 0u) Cancel();
 }
 
 void EnhancedOverlay::SyncFromConfig(const SessionConfig& cfg) noexcept {
@@ -216,7 +216,7 @@ void EnhancedOverlay::ApplyToConfig(SessionConfig& cfg) const noexcept {
     cfg.xp_scale = m_balance.xp_scale;
 }
 
-void EnhancedOverlay::ApplyAudioTo(audio::SoundEngine& sound, const EngineServices* services) const {
+void EnhancedOverlay::ApplyAudioTo(audio::SoundEngine& sound, const openbof::HostServiceTable* services) const {
     const audio::VolumeMix mix{
         .master = static_cast<f32>(m_audio.master_volume) * 0.01f,
         .music = static_cast<f32>(m_audio.music_volume) * 0.01f,

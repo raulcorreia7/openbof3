@@ -109,7 +109,7 @@ void FrameArena::swap(bool decommit_excess) noexcept {
     m_buffers[m_active].Reset(decommit_excess);
 }
 
-void* EngineAlloc(usize size, usize align) noexcept {
+void* HeapAlloc(usize size, usize align) noexcept {
     if (!IsPowerOfTwo(align)) return nullptr;
     const usize eff_align = std::max(align, alignof(void*));
     const usize req_size = size == 0 ? eff_align : size;
@@ -120,7 +120,7 @@ void* EngineAlloc(usize size, usize align) noexcept {
 #endif
 }
 
-void EngineFree(void* ptr) noexcept {
+void HeapFree(void* ptr) noexcept {
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
     mi_free(ptr);
 #else
@@ -128,7 +128,7 @@ void EngineFree(void* ptr) noexcept {
 #endif
 }
 
-void EnginePurgeMemory() noexcept {
+void PurgeHeapMemory() noexcept {
 #if defined(ENGINE_ALLOCATOR_MIMALLOC)
     mi_collect(true);
 #endif

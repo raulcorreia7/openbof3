@@ -10,8 +10,8 @@
 #include <bof3/systems/inventory.hpp>
 #include <bof3/types.hpp>
 #include <engine/sim/event_bus.hpp>
-#include <engine/sim/game_api_abi.h>
 #include <engine/sim/rng_modes.hpp>
+#include <openbof/contract.hpp>
 
 #include <vector>
 
@@ -150,10 +150,10 @@ struct NumbersResult {
 };
 
 struct FairyRenderBatch {
-    std::vector<EngineVertex> vertices{};
+    std::vector<openbof::MeshVertex> vertices{};
     std::vector<u32> indices{};
-    std::vector<EngineMesh> meshes{};
-    std::vector<EngineSprite> sprites{};
+    std::vector<openbof::MeshDraw> meshes{};
+    std::vector<openbof::SpriteDraw> sprites{};
 
     void Clear() noexcept {
         vertices.clear();
@@ -202,7 +202,7 @@ public:
     Opt<RewardItem> ClaimFortuneGift(u32 room_index, systems::Inventory* inventory = nullptr);
 
     void BuildRender(FairyRenderBatch& out) const;
-    void SubmitRender(const EngineServices* services, FairyRenderBatch& scratch) const;
+    void SubmitRender(const openbof::HostServiceTable* services, FairyRenderBatch& scratch) const;
 
     [[nodiscard]] usize FairyCount() const noexcept { return m_roster.size(); }
     [[nodiscard]] usize RoomCount() const noexcept { return m_rooms.size(); }

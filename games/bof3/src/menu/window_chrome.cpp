@@ -91,7 +91,7 @@ constexpr std::array<SkinPalette, kWindowSkinCount> kSkinPalettes = {{
      {0.11f, 0.06f, 0.04f, 1.0f}},
 }};
 
-constexpr std::array<EngineColor, kWindowBackdropCount> kBackdropTints = {{
+constexpr std::array<openbof::ColorRGBA, kWindowBackdropCount> kBackdropTints = {{
     {0.11f, 0.09f, 0.08f, 1.0f},
     {0.06f, 0.08f, 0.15f, 1.0f},
     {0.06f, 0.12f, 0.08f, 1.0f},
@@ -102,22 +102,22 @@ constexpr std::array<EngineColor, kWindowBackdropCount> kBackdropTints = {{
     return {c.X(logical.x), c.Y(logical.y), c.W(logical.w), c.H(logical.h)};
 }
 
-void EmitUiSprite(ChromeDrawBuffer& out, u64 tex_id, ChromeRect rect, EngineColor tint, u32 layer) {
-    out.PushSprite(EngineSprite{{rect.x, rect.y, 0.0f},
-                                {rect.w, rect.h},
-                                {0.0f, 0.0f},
-                                {0.0f, 0.0f},
-                                {1.0f, 1.0f},
-                                tint,
-                                tex_id,
-                                0u,
-                                layer,
-                                ENGINE_BLEND_ALPHA,
-                                false,
-                                false,
-                                false,
-                                false,
-                                false});
+void EmitUiSprite(ChromeDrawBuffer& out, u64 tex_id, ChromeRect rect, openbof::ColorRGBA tint, u32 layer) {
+    out.PushSprite(openbof::SpriteDraw{{rect.x, rect.y, 0.0f},
+                                       {rect.w, rect.h},
+                                       {0.0f, 0.0f},
+                                       {0.0f, 0.0f},
+                                       {1.0f, 1.0f},
+                                       tint,
+                                       tex_id,
+                                       0u,
+                                       layer,
+                                       openbof::kBlendAlpha,
+                                       false,
+                                       false,
+                                       false,
+                                       false,
+                                       false});
 }
 
 void DrawNineSliceSprites(ChromeDrawBuffer& out, const ViewportCanvas& c, ChromeRect r, const NineSliceTextures& tex,
@@ -126,7 +126,7 @@ void DrawNineSliceSprites(ChromeDrawBuffer& out, const ViewportCanvas& c, Chrome
     const f32 ch = std::min(kOrnateCornerPx, r.h * 0.5f);
     const f32 iw = std::max(0.0f, r.w - 2.0f * cw);
     const f32 ih = std::max(0.0f, r.h - 2.0f * ch);
-    constexpr EngineColor kWhite{1.0f, 1.0f, 1.0f, 1.0f};
+    constexpr openbof::ColorRGBA kWhite{1.0f, 1.0f, 1.0f, 1.0f};
     EmitUiSprite(out, tex.corner_tl, ToNorm(c, {r.x, r.y, cw, ch}), kWhite, layer + 1u);
     EmitUiSprite(out, tex.corner_tr, ToNorm(c, {r.x + cw + iw, r.y, cw, ch}), kWhite, layer + 1u);
     EmitUiSprite(out, tex.corner_bl, ToNorm(c, {r.x, r.y + ch + ih, cw, ch}), kWhite, layer + 1u);
@@ -179,12 +179,12 @@ void ChromeDrawBuffer::Clear() noexcept {
     label_storage.clear();
 }
 
-void ChromeDrawBuffer::PushQuad(ChromeRect rect, EngineColor color, u32 layer) {
+void ChromeDrawBuffer::PushQuad(ChromeRect rect, openbof::ColorRGBA color, u32 layer) {
     if (rect.w <= 0.0f || rect.h <= 0.0f) return;
     quads.push_back({rect.x, rect.y, rect.w, rect.h, color, layer});
 }
 
-void ChromeDrawBuffer::PushLabel(f32 x, f32 y, f32 height, StrView text, EngineColor color, u32 layer) {
+void ChromeDrawBuffer::PushLabel(f32 x, f32 y, f32 height, StrView text, openbof::ColorRGBA color, u32 layer) {
     if (text.empty() || height <= 0.0f) return;
     label_storage.emplace_back(text);
     const cstr ptr = label_storage.back().c_str();
@@ -195,7 +195,7 @@ void ChromeDrawBuffer::PushLabel(f32 x, f32 y, f32 height, StrView text, EngineC
     }
 }
 
-void ChromeDrawBuffer::PushSprite(const EngineSprite& sprite) {
+void ChromeDrawBuffer::PushSprite(const openbof::SpriteDraw& sprite) {
     sprites.push_back(sprite);
 }
 
@@ -224,7 +224,7 @@ cstr WindowBackdropName(u8 backdrop) noexcept {
 
 void DrawChromeBackdrop(ChromeDrawBuffer& out, WindowSkin skin, f32 ratio, u32 layer, u64 backdrop_tex) {
     (void)ratio;
-    const EngineColor base = kBackdropTints[skin.backdrop % kWindowBackdropCount];
+    const openbof::ColorRGBA base = kBackdropTints[skin.backdrop % kWindowBackdropCount];
     out.clear_color = base;
     out.PushQuad({0.0f, 0.0f, 1.0f, 1.0f}, base, layer);
     if (backdrop_tex != 0u) {
@@ -232,8 +232,8 @@ void DrawChromeBackdrop(ChromeDrawBuffer& out, WindowSkin skin, f32 ratio, u32 l
         return;
     }
     const f32 stripe_w = 1.0f / static_cast<f32>(kBackdropStripeCount);
-    const EngineColor weave{std::min(1.0f, base.r + kStripeAlpha), std::min(1.0f, base.g + kStripeAlpha),
-                            std::min(1.0f, base.b + kStripeAlpha), 1.0f};
+    const openbof::ColorRGBA weave{std::min(1.0f, base.r + kStripeAlpha), std::min(1.0f, base.g + kStripeAlpha),
+                                   std::min(1.0f, base.b + kStripeAlpha), 1.0f};
     for (usize i = 0u; i < kBackdropStripeCount; i += 2u) {
         out.PushQuad({static_cast<f32>(i) * stripe_w, 0.0f, stripe_w * 0.5f, 1.0f}, weave, layer);
     }
@@ -253,7 +253,7 @@ void DrawChromeWindow(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanv
 }
 
 void DrawChromeGauge(ChromeDrawBuffer& out, const ViewportCanvas& canvas, ChromeRect logical_rect, f32 fill_ratio,
-                     EngineColor fill_color, u32 layer) {
+                     openbof::ColorRGBA fill_color, u32 layer) {
     if (logical_rect.w <= 0.0f || logical_rect.h <= 0.0f) return;
     const f32 clamped = std::clamp(fill_ratio, 0.0f, 1.0f);
     out.PushQuad(
@@ -267,12 +267,12 @@ void DrawChromeGauge(ChromeDrawBuffer& out, const ViewportCanvas& canvas, Chrome
 }
 
 void DrawChromeCursor(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 size_px,
-                      EngineColor color, u32 layer) {
+                      openbof::ColorRGBA color, u32 layer) {
     DrawChromeText(out, canvas, lx, ly, size_px, ">", color, layer);
 }
 
 void DrawChromeText(ChromeDrawBuffer& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px, StrView text,
-                    EngineColor color, u32 layer) {
+                    openbof::ColorRGBA color, u32 layer) {
     out.PushLabel(canvas.X(lx), canvas.Y(ly), canvas.H(height_px), text, color, layer);
 }
 
@@ -285,9 +285,9 @@ void DrawChromeTabs(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas
         const bool active = (i == active_index);
         const ChromeRect cell{logical_rect.x + static_cast<f32>(i) * tab_w, logical_rect.y, tab_w - 1.0f,
                               logical_rect.h};
-        const EngineColor bg =
-            active ? EngineColor{pal.inner_edge.r * 0.45f, pal.inner_edge.g * 0.45f, pal.inner_edge.b * 0.45f, 0.96f}
-                   : pal.shadow;
+        const openbof::ColorRGBA bg = active ? openbof::ColorRGBA{pal.inner_edge.r * 0.45f, pal.inner_edge.g * 0.45f,
+                                                                  pal.inner_edge.b * 0.45f, 0.96f}
+                                             : pal.shadow;
         out.PushQuad(ToNorm(canvas, cell), bg, layer);
         DrawChromeText(out, canvas, cell.x + kTabPaddingPx, cell.y + (cell.h - kTabFontPx) * 0.5f, kTabFontPx,
                        titles[i], active ? pal.accent : pal.text, layer + 1u);

@@ -57,7 +57,7 @@ usize SpawnPartyFromCatalog(sim::SimWorld& world, GameContext& ctx, Vec3 origin,
 // Advances 3D PartyTrail followers behind the leader with terrain grounding, facing, and walk animation.
 void UpdatePartyFollowers(sim::SimWorld& world, const GameContext& ctx, const FieldMap* area, f64 dt);
 
-// Rotates the active leader on ENGINE_INPUT_LEADER, swapping tags and preserving trail continuity.
+// Rotates the active leader on openbof::kInputLeader, swapping tags and preserving trail continuity.
 entt::entity CyclePartyLeader(sim::SimWorld& world, GameContext& ctx, i32 step = 1);
 
 // Maps a CharacterIdentity to its PersonalActionRules CharacterForm.

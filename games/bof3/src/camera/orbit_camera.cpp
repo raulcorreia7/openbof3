@@ -111,8 +111,8 @@ void OrbitCamera::StepPrevious() noexcept {
 }
 
 void OrbitCamera::Update(f64 dt, u32 pressed_mask, Vec3 desired_target) noexcept {
-    if ((pressed_mask & ENGINE_INPUT_NEXT) != 0u) StepNext();
-    if ((pressed_mask & ENGINE_INPUT_PREVIOUS) != 0u) StepPrevious();
+    if ((pressed_mask & openbof::kInputNext) != 0u) StepNext();
+    if ((pressed_mask & openbof::kInputPrevious) != 0u) StepPrevious();
 
     const f32 yaw_delta = ShortestAngleDelta(m_current_yaw_deg, static_cast<f32>(m_target_yaw_deg));
     if (std::abs(yaw_delta) <= kAngleSnapEpsilonDeg) {
@@ -153,8 +153,8 @@ Vec3 OrbitCamera::EyePosition() const noexcept {
     };
 }
 
-EngineCamera OrbitCamera::ToEngineCamera(bool allow_widescreen) const noexcept {
-    return EngineCamera{
+openbof::CameraView OrbitCamera::ToCameraView(bool allow_widescreen) const noexcept {
+    return openbof::CameraView{
         {m_current_target.x, m_current_target.y, m_current_target.z},
         {m_current_pitch_rad, 0.0f, m_current_yaw_deg * kDegToRad},
         {0.0f, 0.0f, 0.0f, 1.0f},

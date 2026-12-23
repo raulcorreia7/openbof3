@@ -1,7 +1,7 @@
 #pragma once
 
 // Authentic on-field 3D BOF3 battle scene: active FieldMap terrain, orbiting battle camera,
-// depth-sorted 3D billboard EngineSprites, round-based command-commit loop (NO ATB gauge!).
+// depth-sorted 3D billboard SpriteDraws, round-based command-commit loop (NO ATB gauge!).
 
 #include <bof3/content.hpp>
 #include <bof3/events.hpp>
@@ -9,7 +9,7 @@
 #include <engine/base/math.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
-#include <openbof/sdk/game_api.hpp>
+#include <openbof/contract.hpp>
 
 #include "../battle_damage_fx.hpp"
 #include "../boss/boss_ai.hpp"
@@ -58,8 +58,8 @@ struct BattleActorSlot {
 };
 
 struct BattleRenderFrame {
-    EngineCamera camera{};
-    std::vector<EngineSprite> sprites{};
+    openbof::CameraView camera{};
+    std::vector<openbof::SpriteDraw> sprites{};
     std::vector<const sim::RenderImage*> sprite_images{};
 };
 
@@ -98,7 +98,7 @@ public:
     // Advances animations, active spell timeline, popups, and executes scheduled turns.
     void Step(entt::registry& reg, f64 dt_sec, sim::EventBus* bus = nullptr);
 
-    // Produces the battle EngineCamera + depth-sorted world-space billboard EngineSprites.
+    // Produces the battle openbof::CameraView + depth-sorted world-space billboard SpriteDraws.
     [[nodiscard]] BattleRenderFrame BuildRenderFrame(const entt::registry& reg) const;
 
     [[nodiscard]] bool Active() const noexcept { return m_status.active; }

@@ -68,10 +68,10 @@ struct Game::ScreenState {
     WorldMapRenderBatch world_batch{};
     fishing::FishingRenderBatch fishing_batch{};
     fairy_village::FairyRenderBatch fairy_batch{};
-    std::vector<EngineQuad> quads{};
-    std::vector<EngineTriangle2D> tris{};
-    std::vector<EngineLabel2D> labels{};
-    std::vector<EngineSprite> sprites{};
+    std::vector<openbof::Quad2D> quads{};
+    std::vector<openbof::Triangle2D> tris{};
+    std::vector<openbof::Label2D> labels{};
+    std::vector<openbof::SpriteDraw> sprites{};
     ankerl::unordered_dense::map<u64, u64> uploaded_image_stamps{};
     sim::ConnectionGroup subscriptions{};
     usize present_geometry_count = 0u;
