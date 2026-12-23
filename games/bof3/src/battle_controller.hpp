@@ -4,13 +4,16 @@
 #include <bof3/bmagic_rules.hpp>
 #include <bof3/boss_rules.hpp>
 #include <bof3/systems/battle.hpp>
+#include <engine/base/rng.hpp>
 #include <engine/sim/world.hpp>
 #include <openbof/sdk/host_bridge.hpp>
 
+#include "battle_damage_fx.hpp"
 #include "runtime_state.hpp"
 #include "sys/fade.hpp"
 
 #include <memory>
+#include <vector>
 
 namespace bof3 {
 
@@ -40,6 +43,21 @@ enum class BattleTickResult : u8 {
     ReturnField,
 };
 
+struct EnemySpawnPlacement {
+    i32 half_x = 0;
+    i32 half_y = 0;
+    u8 reach = 0u;
+    bool used_fallback_pass = false;
+};
+
+struct EncounterPlacementConfig {
+    i32 origin_half_x = 0;
+    i32 origin_half_y = 0;
+    u8 scroll_dir = 0u;
+    u8 default_reach = 0u;
+    std::vector<u8> enemy_reaches{};
+};
+
 struct BattleContextArgs {
     sim::SimWorld& world;
     RuntimeSessionState& session;
@@ -63,6 +81,18 @@ public:
 
     [[nodiscard]] BattleTickResult ExecuteCommand(BattleContextArgs& args, BattleMenuCommand cmd);
 
+    void SetPlacementConfig(EncounterPlacementConfig cfg);
+    void SetSpellCritBasePct(i32 base_pct) noexcept { m_spell_crit_base_pct = base_pct; }
+    void SetSpellCritSeed(u64 seed) noexcept {
+        m_spell_crit_rng = core::Xoshiro256PlusPlus{core::SplitMix64{seed}.NextU64()};
+    }
+    [[nodiscard]] static Opt<EnemySpawnPlacement> FindEncounterEnemySlot(Span<const EnemySpawnPlacement> placed,
+                                                                         u32 total_enemies, u32 placed_index, u8 reach,
+                                                                         i32 origin_half_x, i32 origin_half_y,
+                                                                         u8 scroll_dir) noexcept;
+    [[nodiscard]] static bool ArePlacementsClear(const EnemySpawnPlacement& a, const EnemySpawnPlacement& b,
+                                                 i32 extra_half_tiles = 0) noexcept;
+
     void RenderTransition(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
     void RenderBattle(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio,
                       const entt::registry& reg, const RuntimeSessionState& session) const;
@@ -74,24 +104,49 @@ public:
     [[nodiscard]] u32 BossAiId() const noexcept { return m_request.boss_ai_id; }
     [[nodiscard]] bool IsBossBattle() const noexcept { return m_request.is_boss; }
     [[nodiscard]] static usize ActiveEnemyCount(const entt::registry& reg);
-    [[nodiscard]] u8 BossPhaseTier() const noexcept;
+    [[nodiscard]] u8 BossPhaseTier() const noexcept {
+        return m_ai_director != nullptr ? m_ai_director->BossPhaseTier() : 1u;
+    }
     [[nodiscard]] i64 RewardExp() const noexcept { return m_reward_exp; }
     [[nodiscard]] i64 RewardZenny() const noexcept { return m_reward_zenny; }
     [[nodiscard]] usize RecoveredCount() const noexcept { return m_recovered_count; }
     [[nodiscard]] u32 TurnsExecuted() const noexcept { return m_turns_executed; }
     [[nodiscard]] bool AiDirectorActive() const noexcept { return m_ai_director != nullptr; }
+    [[nodiscard]] BattleAiDirector* AiDirector() noexcept { return m_ai_director.get(); }
+    [[nodiscard]] const BattleAiDirector* AiDirector() const noexcept { return m_ai_director.get(); }
     [[nodiscard]] bool LastExamineLearned() const noexcept { return m_last_examine_learned; }
+    [[nodiscard]] u32 ExamineAttempts() const noexcept { return m_examine_attempts; }
+    [[nodiscard]] u32 TicketsAcquired() const noexcept { return m_tickets_acquired; }
+    [[nodiscard]] u32 TicketsReleased() const noexcept { return m_tickets_released; }
+    [[nodiscard]] bool HasActiveEnemyTicket() const noexcept { return m_active_enemy_ticket.Valid(); }
+    [[nodiscard]] bool LastCoreBlocked() const noexcept { return m_last_core_blocked; }
+    [[nodiscard]] bool LastSpellCrit() const noexcept { return m_last_spell_crit; }
+    [[nodiscard]] i64 LastDamageAmount() const noexcept { return m_last_damage_amount; }
+    [[nodiscard]] usize SkippedSpawnCount() const noexcept { return m_skipped_spawn_count; }
+    [[nodiscard]] const BattleDamageFxQueue& DamageFx() const noexcept { return m_damage_fx; }
+    [[nodiscard]] BattleDamageFxQueue& MutableDamageFx() noexcept { return m_damage_fx; }
 
 private:
     void ConfigureRulesAndDirector(BattleContextArgs& args);
     void SpawnEnemies(BattleContextArgs& args);
-    static void ResolveEnemyTurn(BattleContextArgs& args, entt::entity enemy);
+    void BeginEnemyTurnTicket(entt::entity enemy, bool is_boss);
+    void EndEnemyTurnTicket() noexcept;
+    void ResolveEnemyTurn(BattleContextArgs& args, entt::entity enemy);
+    [[nodiscard]] i64 ApplySideChannelSpellCrit(entt::registry& reg, sim::EventBus& bus, entt::entity hero,
+                                                entt::entity target, i64 damage);
     void ExecuteOffense(BattleContextArgs& args, entt::entity hero, entt::entity target, bool use_skill);
     [[nodiscard]] bool ExecuteUtility(BattleContextArgs& args, entt::entity hero, BattleMenuCommand cmd);
     [[nodiscard]] BattleTickResult CheckBattleEnd(BattleContextArgs& args);
     [[nodiscard]] static entt::entity FirstAliveEntity(const entt::registry& reg, bool allies);
+    [[nodiscard]] static entt::entity FindBlockingBossPart(const entt::registry& reg, entt::entity boss);
+
+    static constexpr u64 kDefaultSpellCritSeed = 0xB0F3C170C170001ULL;
 
     std::unique_ptr<BattleAiDirector> m_ai_director;
+    BattleDamageFxQueue m_damage_fx{};
+    EncounterPlacementConfig m_placement_cfg{};
+    core::Xoshiro256PlusPlus m_spell_crit_rng{core::SplitMix64{kDefaultSpellCritSeed}.NextU64()};
+    sim::TicketHandle m_active_enemy_ticket{};
     BattlePhase m_phase = BattlePhase::Idle;
     BattleRequest m_request{};
     BattleMenuCommand m_selected_cmd = BattleMenuCommand::Attack;
@@ -99,10 +154,17 @@ private:
     u32 m_turns_executed = 0u;
     u32 m_escape_attempts = 0u;
     u32 m_examine_attempts = 0u;
+    u32 m_tickets_acquired = 0u;
+    u32 m_tickets_released = 0u;
+    i32 m_spell_crit_base_pct = systems::kSpellCritDefaultModernPct;
+    i64 m_last_damage_amount = 0;
     i64 m_reward_exp = 0;
     i64 m_reward_zenny = 0;
     usize m_recovered_count = 0u;
+    usize m_skipped_spawn_count = 0u;
     bool m_last_examine_learned = false;
+    bool m_last_core_blocked = false;
+    bool m_last_spell_crit = false;
 };
 
 } // namespace bof3
