@@ -20,6 +20,11 @@ DeviceCapabilities Device::Capabilities() noexcept {
                               detail::kWebGL2MaxUniformBytes,
                               true,
                               false,
+                              true,
+                              false,
+                              false,
+                              false,
+                              false,
                               true};
 }
 

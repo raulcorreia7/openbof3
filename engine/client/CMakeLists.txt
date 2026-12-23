@@ -11,6 +11,7 @@ add_library(engine_client STATIC
 	src/render/pixel_aa.cpp
 	src/render/hd2d_post.cpp
 	src/render/sprite_shadow.cpp
+	src/render/shader_library.cpp
 	src/platform/platform.cpp
 	src/platform/sdl_events.cpp
 	src/platform/file_watcher.cpp
@@ -57,6 +58,32 @@ add_library(engine_client STATIC
 )
 add_library(engine::client ALIAS engine_client)
 target_compile_features(engine_client PUBLIC cxx_std_23)
+
+# Embed built-in GLSL snippets at build time and validate stages when glslangValidator is present.
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_program(ENGINE_GLSLANG_VALIDATOR NAMES glslangValidator)
+set(ENGINE_EMBEDDED_SHADERS_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+set(ENGINE_EMBEDDED_SHADERS_HPP "${ENGINE_EMBEDDED_SHADERS_DIR}/embedded_shaders.hpp")
+file(GLOB_RECURSE ENGINE_CLIENT_SHADER_FILES CONFIGURE_DEPENDS
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert"
+	"${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.frag"
+)
+set(_embed_glslang_args)
+if(ENGINE_GLSLANG_VALIDATOR)
+	set(_embed_glslang_args --glslang "${ENGINE_GLSLANG_VALIDATOR}")
+endif()
+add_custom_command(
+	OUTPUT "${ENGINE_EMBEDDED_SHADERS_HPP}"
+	COMMAND "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tools/embed_shaders.py"
+		--shader-dir "${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+		--output "${ENGINE_EMBEDDED_SHADERS_HPP}"
+		${_embed_glslang_args}
+	DEPENDS ${ENGINE_CLIENT_SHADER_FILES} "${PROJECT_SOURCE_DIR}/tools/embed_shaders.py"
+	VERBATIM
+)
+target_sources(engine_client PRIVATE "${ENGINE_EMBEDDED_SHADERS_HPP}")
+target_include_directories(engine_client PRIVATE "${ENGINE_EMBEDDED_SHADERS_DIR}")
 target_sources(engine_client PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
@@ -74,6 +101,7 @@ target_sources(engine_client PUBLIC
 		include/engine/client/pixel_aa.hpp
 		include/engine/client/hd2d_post.hpp
 		include/engine/client/sprite_shadow.hpp
+		include/engine/client/shader_library.hpp
 		include/engine/client/platform.hpp
 		include/engine/client/audio.hpp
 		include/engine/client/ui.hpp
@@ -187,7 +215,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
 	if(TARGET engine::slang)
 		add_doctest_source(engine_client_tests engine_rhi_frame_graph ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 		list(APPEND client_test_names advanced_render)

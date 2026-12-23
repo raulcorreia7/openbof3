@@ -1,52 +1,27 @@
 #include <engine/base/jobs.hpp>
-#include <engine/base/paths/utf8.hpp>
-#include <engine/base/platform/files.hpp>
 #include <engine/base/profile.hpp>
+#include <engine/client/shader_library.hpp>
 #include <engine/slang/shader_compiler.hpp>
 
 #include "shader_sources.hpp"
 
 #include <array>
 #include <cstddef>
-#include <filesystem>
 #include <iostream>
-#include <stdexcept>
 
 namespace client::detail {
 
 namespace {
 
-namespace fs = std::filesystem;
-
-constexpr usize kMaxShaderOverrideBytes = usize{1024} * 1024u;
-
-bool ResolveStageSource(StrView override_dir, cstr filename, StrView fallback, Str& out_path, Str& out_source,
-                        Str* error_out) {
-    out_path = filename;
-    out_source.assign(fallback.data(), fallback.size());
-    if (override_dir.empty()) return true;
-    const fs::path candidate = core::PathFromUtf8(override_dir) / filename;
-    std::error_code ec;
-    if (!fs::exists(candidate, ec) || ec || !fs::is_regular_file(candidate, ec) || ec) return true;
-    try {
-        out_source = platform::ReadFile(candidate, kMaxShaderOverrideBytes);
-        out_path = core::PathToUtf8(candidate);
-        return true;
-    } catch (const std::exception& e) {
-        if (error_out) *error_out = Str("shader override read failed for ") + filename + ": " + e.what();
-        return false;
-    }
-}
-
 bool CompileStage(rhi::ShaderCache& cache, StrID id, cstr filename, StrView fallback, rhi::ShaderStage stage,
                   StrView override_dir, std::vector<byte>& out_blob, Str* error_out) {
-    Str path;
-    Str source;
-    if (!ResolveStageSource(override_dir, filename, fallback, path, source, error_out)) return false;
-    const rhi::ShaderCompileRequest req{id, path, source, "main", rhi::ShaderTarget::SpirV, stage};
+    ShaderResolveResult resolved{};
+    const ShaderResolveRequest resolve_req{filename, override_dir, nullptr, fallback};
+    if (!ResolveShaderSource(resolve_req, resolved, error_out)) return false;
+    const rhi::ShaderCompileRequest req{id, resolved.path, resolved.source, "main", rhi::ShaderTarget::SpirV, stage};
     const auto compiled = cache.CompileOrLoad(req);
     if (!compiled) {
-        if (error_out) *error_out = Str("shader ") + path + ": " + compiled.error();
+        if (error_out) *error_out = Str("shader ") + resolved.path + ": " + compiled.error();
         return false;
     }
     out_blob = compiled->ir_blob;
@@ -110,13 +85,19 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
             return std::nullopt;
         }
     }
+    constexpr usize kStageVertex = 0u;
+    constexpr usize kStageNormal = 1u;
+    constexpr usize kStageCutout = 2u;
+    constexpr usize kStageFlash = 3u;
+    constexpr usize kStageFlashCutout = 4u;
+    constexpr usize kStagePresent = 5u;
     CompiledSceneShaders out{};
-    out.vertex = std::move(results[0].blob);
-    out.frag_normal = std::move(results[1].blob);
-    out.frag_cutout = std::move(results[2].blob);
-    out.frag_flash = std::move(results[3].blob);
-    out.frag_flash_cutout = std::move(results[4].blob);
-    out.frag_present = std::move(results[5].blob);
+    out.vertex = std::move(results[kStageVertex].blob);
+    out.frag_normal = std::move(results[kStageNormal].blob);
+    out.frag_cutout = std::move(results[kStageCutout].blob);
+    out.frag_flash = std::move(results[kStageFlash].blob);
+    out.frag_flash_cutout = std::move(results[kStageFlashCutout].blob);
+    out.frag_present = std::move(results[kStagePresent].blob);
     return out;
 }
 

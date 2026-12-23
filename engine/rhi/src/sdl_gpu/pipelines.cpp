@@ -73,11 +73,14 @@ void FillBlendState(SDL_GPUColorTargetBlendState& bs, BlendState blend_state) no
 }
 
 [[nodiscard]] u64 ComputeGraphicsShaderHash(const GraphicsPipelineDesc& desc) noexcept {
+    constexpr u64 kDepthWriteBit = 4u;
+    constexpr u32 kDepthFormatShift = 3u;
     u64 h = core::Fnv1a64(desc.vertex_spirv);
     FnvMixU64(h, core::Fnv1a64(desc.fragment_spirv));
     FnvMixU64(h, desc.enable_blend ? (static_cast<u64>(desc.blend_state) + 1u) : 0u);
     FnvMixU64(h, (desc.has_depth_target ? 1u : 0u) | (desc.enable_depth_test ? 2u : 0u) |
-                     (desc.enable_depth_write ? 4u : 0u) | (static_cast<u64>(desc.depth_format) << 3u));
+                     (desc.enable_depth_write ? kDepthWriteBit : 0u) |
+                     (static_cast<u64>(desc.depth_format) << kDepthFormatShift));
     return h;
 }
 
@@ -97,9 +100,11 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
     if (const auto it = m_impl->pso_cache.find(key); it != m_impl->pso_cache.end()) {
         blob = it->second;
     } else {
+        constexpr usize kBitsPerByte = 8u;
+        constexpr u64 kByteMask = 0xFFu;
         blob.resize(sizeof(u64));
         for (usize i = 0; i < sizeof(u64); ++i) {
-            blob[i] = static_cast<byte>((key >> (i * 8u)) & 0xFFu);
+            blob[i] = static_cast<byte>((key >> (i * kBitsPerByte)) & kByteMask);
         }
         m_impl->pso_cache.emplace(key, blob);
     }
@@ -159,6 +164,7 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     pipe_info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
     pipe_info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
     pipe_info.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    pipe_info.rasterizer_state.enable_depth_clip = true;
     pipe_info.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
     pipe_info.target_info.color_target_descriptions = &color_target;
     pipe_info.target_info.num_color_targets = 1u;

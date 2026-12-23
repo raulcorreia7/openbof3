@@ -59,3 +59,71 @@ TEST_CASE("hd2d_post sanitizes NaN and out-of-range parameters safely") {
     CHECK(safe.cas.sharpness == doctest::Approx(1.0f));
     CHECK(safe.vignette.intensity == doctest::Approx(0.0f));
 }
+
+TEST_CASE("hd2d_post gates features cleanly across all four GPU capability tiers") {
+    const Hd2dPostConfig full = MakeHd2dPostPreset(Hd2dPresetId::Hd2dCinematic);
+    const auto make_caps = [](bool hdr, bool compute, bool depth_mrt, bool msaa4x, u32 samplers, bool constrained) {
+        return rhi::DeviceCapabilities{
+            .max_fragment_samplers = samplers,
+            .supports_hdr_float = hdr,
+            .supports_compute = compute,
+            .supports_depth_mrt = depth_mrt,
+            .supports_msaa_4x = msaa4x,
+            .is_constrained_backend = constrained,
+        };
+    };
+
+    const rhi::DeviceCapabilities basic = make_caps(false, false, false, false, 8u, true);
+    CHECK(rhi::ClassifyFeatureTier(basic) == rhi::FeatureTier::Basic);
+    CHECK(rhi::FeatureTierName(rhi::FeatureTier::Basic) == "basic");
+    const Hd2dPostConfig basic_cfg = ResolveEffectivePostConfig(full, basic);
+    CHECK_FALSE(basic_cfg.bloom.enabled);
+    CHECK_FALSE(basic_cfg.dof.enabled);
+    CHECK_FALSE(basic_cfg.vignette.enabled);
+    CHECK(basic_cfg.cas.enabled);
+    CHECK(basic_cfg.radiance_cascades == LightingQuality::Off);
+    CHECK(basic_cfg.soft_shadows == LightingQuality::Off);
+    CHECK(basic_cfg.ambient_occlusion == LightingQuality::Off);
+    CHECK(basic_cfg.bloom_tier == EffectIntensity::Off);
+    CHECK(basic_cfg.rim_lighting == EffectIntensity::Off);
+    CHECK(basic_cfg.water_effects == EffectIntensity::Off);
+
+    const rhi::DeviceCapabilities standard = make_caps(true, false, false, false, 8u, false);
+    CHECK(rhi::ClassifyFeatureTier(standard) == rhi::FeatureTier::Standard);
+    const Hd2dPostConfig standard_cfg = ResolveEffectivePostConfig(full, standard);
+    CHECK(standard_cfg.bloom.enabled);
+    CHECK(standard_cfg.bloom.mip_count <= 2u);
+    CHECK_FALSE(standard_cfg.dof.enabled);
+    CHECK(standard_cfg.radiance_cascades == LightingQuality::High);
+    CHECK(standard_cfg.soft_shadows == LightingQuality::High);
+    CHECK(standard_cfg.ambient_occlusion == LightingQuality::Off);
+    CHECK(standard_cfg.depth_fog == EffectIntensity::Off);
+    CHECK(standard_cfg.rim_lighting == EffectIntensity::Balanced);
+    CHECK(standard_cfg.scene_detail == EffectIntensity::Balanced);
+
+    const rhi::DeviceCapabilities high = make_caps(true, true, true, false, 8u, false);
+    CHECK(rhi::ClassifyFeatureTier(high) == rhi::FeatureTier::High);
+    const Hd2dPostConfig high_cfg = ResolveEffectivePostConfig(full, high);
+    CHECK(high_cfg.bloom.enabled);
+    CHECK(high_cfg.dof.enabled);
+    CHECK(high_cfg.vignette.enabled);
+    CHECK(high_cfg.bloom.mip_count == full.bloom.mip_count);
+    CHECK(high_cfg.radiance_cascades == LightingQuality::Ultra);
+    CHECK(high_cfg.soft_shadows == LightingQuality::Ultra);
+    CHECK(high_cfg.ambient_occlusion == LightingQuality::Ultra);
+    CHECK(high_cfg.bloom_tier == EffectIntensity::Strong);
+
+    const rhi::DeviceCapabilities ultra = make_caps(true, true, true, true, 16u, false);
+    CHECK(rhi::ClassifyFeatureTier(ultra) == rhi::FeatureTier::Ultra);
+    const Hd2dPostConfig ultra_cfg = ResolveEffectivePostConfig(full, ultra);
+    CHECK(ultra_cfg.bloom.enabled);
+    CHECK(ultra_cfg.dof.enabled);
+    CHECK(ultra_cfg.vignette.enabled);
+    CHECK(ultra_cfg.radiance_cascades == LightingQuality::Ultra);
+    CHECK(ultra_cfg.soft_shadows == LightingQuality::Ultra);
+    CHECK(ultra_cfg.depth_of_field_tier == EffectIntensity::Strong);
+    CHECK(EffectIntensityScale(EffectIntensity::Off) == doctest::Approx(0.0f));
+    CHECK(EffectIntensityScale(EffectIntensity::Subtle) == doctest::Approx(0.55f));
+    CHECK(EffectIntensityScale(EffectIntensity::Balanced) == doctest::Approx(1.0f));
+    CHECK(EffectIntensityScale(EffectIntensity::Strong) == doctest::Approx(1.45f));
+}

@@ -6,6 +6,7 @@
 #include <engine/base/containers/small_vector.hpp>
 #include <engine/base/scalars.hpp>
 #include <engine/base/strings.hpp>
+#include <engine/rhi/types.hpp>
 
 namespace client {
 
@@ -44,6 +45,39 @@ enum class Hd2dTonemapMode : u8 {
     Agx,
     Aces,
 };
+
+enum class LightingQuality : u8 {
+    Off = 0,
+    Low = 1,
+    Medium = 2,
+    High = 3,
+    Ultra = 4,
+};
+
+enum class EffectIntensity : u8 {
+    Off = 0,
+    Subtle = 1,
+    Balanced = 2,
+    Strong = 3,
+};
+
+inline constexpr f32 kIntensitySubtleScale = 0.55f;
+inline constexpr f32 kIntensityBalancedScale = 1.0f;
+inline constexpr f32 kIntensityStrongScale = 1.45f;
+
+[[nodiscard]] constexpr f32 EffectIntensityScale(EffectIntensity level) noexcept {
+    switch (level) {
+    case EffectIntensity::Off:
+        return 0.0f;
+    case EffectIntensity::Subtle:
+        return kIntensitySubtleScale;
+    case EffectIntensity::Balanced:
+        return kIntensityBalancedScale;
+    case EffectIntensity::Strong:
+        return kIntensityStrongScale;
+    }
+    return 0.0f;
+}
 
 enum class Hd2dPassKind : u8 {
     BloomExtract = 0,
@@ -95,6 +129,17 @@ struct Hd2dPostConfig {
     TonemapConfig tonemap{};
     CasConfig cas{};
     VignetteConfig vignette{};
+    LightingQuality radiance_cascades = LightingQuality::Medium;
+    LightingQuality soft_shadows = LightingQuality::Medium;
+    LightingQuality ambient_occlusion = LightingQuality::Medium;
+    EffectIntensity bloom_tier = EffectIntensity::Balanced;
+    EffectIntensity depth_of_field_tier = EffectIntensity::Balanced;
+    EffectIntensity depth_fog = EffectIntensity::Balanced;
+    EffectIntensity rim_lighting = EffectIntensity::Balanced;
+    EffectIntensity light_shafts = EffectIntensity::Balanced;
+    EffectIntensity surface_sheen = EffectIntensity::Balanced;
+    EffectIntensity water_effects = EffectIntensity::Balanced;
+    EffectIntensity scene_detail = EffectIntensity::Balanced;
 };
 
 struct Hd2dPassDesc {
@@ -120,6 +165,8 @@ struct Hd2dPassPlan {
 [[nodiscard]] StrView Hd2dTonemapModeName(Hd2dTonemapMode mode) noexcept;
 [[nodiscard]] Hd2dPostConfig MakeHd2dPostPreset(Hd2dPresetId id) noexcept;
 [[nodiscard]] Hd2dPostConfig SanitizeHd2dPostConfig(const Hd2dPostConfig& config) noexcept;
+[[nodiscard]] Hd2dPostConfig ResolveEffectivePostConfig(const Hd2dPostConfig& config,
+                                                        const rhi::DeviceCapabilities& caps) noexcept;
 [[nodiscard]] Hd2dPassPlan PlanHd2dPasses(const Hd2dPostConfig& config, u32 width_px, u32 height_px) noexcept;
 
 } // namespace client
