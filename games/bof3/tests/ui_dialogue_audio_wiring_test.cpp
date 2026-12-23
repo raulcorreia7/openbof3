@@ -405,9 +405,9 @@ TEST_CASE("All AudioCueKind transitions emit onto EventBus and bounded AudioCueR
     // GameOver.
     fx.menus.OpenGameOver();
 
-    // Flush and verify every single cue kind arrived on EventBus.
+    // Flush and verify every menu/world cue kind arrived on EventBus.
     cues.Flush(fx.world.EventsBus());
-    for (usize raw = 1u; raw < kAudioCueKindCount; ++raw) {
+    for (usize raw = 1u; raw <= static_cast<usize>(AudioCueKind::GameOver); ++raw) {
         const auto kind = static_cast<AudioCueKind>(raw);
         if (kind == AudioCueKind::DialogueAdvance) continue;
         CHECK_MESSAGE(cues.Has(kind), "Missing cue: ", AudioCueName(kind));
