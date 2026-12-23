@@ -10,6 +10,15 @@ body.theme-modern {
     --color-accent: #ecc968ff;
     --color-focus: #ffe58fff;
 
+    --color-cta-bg: #ecc968ff;
+    --color-cta-text: #0b0e17ff;
+    --color-cta-border: #ffe58fff;
+    --color-card-bg: #1b2234ea;
+    --color-card-border: #39445eff;
+    --color-card-text: #f5f7fbff;
+    --color-meta-bg: #111521e0;
+    --color-meta-text: #a6b2caff;
+
     --color-hp: #38d37eff;
     --color-hp-low: #f05a5aff;
     --color-ap: #4ea5ffff;

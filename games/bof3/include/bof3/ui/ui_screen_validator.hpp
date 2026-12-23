@@ -27,9 +27,12 @@ public:
     [[nodiscard]] static UIValidationReport ValidateRml(StrView document_path, StrView rml_text,
                                                         Span<const Str> known_asset_paths, bool is_screen);
 
-    // Validates RCSS brace balance, touch target token floor (>=48dp), token discipline, and :focus rule.
+    // Validates RCSS brace balance, touch target floor, required tokens, WCAG AA contrast, and :focus rule.
     [[nodiscard]] static UIValidationReport ValidateRcss(StrView stylesheet_path, StrView rcss_text,
                                                          bool require_token_only);
+
+    // Computes WCAG 2.1 contrast ratio between #RRGGBB or #RRGGBBAA hex colors (returns 0.0 on invalid input).
+    [[nodiscard]] static f64 ComputeContrastRatio(StrView fg_hex, StrView bg_hex, StrView backdrop_hex = "#000000ff");
 };
 
 } // namespace bof3::ui

@@ -87,6 +87,38 @@ TEST_CASE("bof3_ui_screens: validator rejects malformed RML, bad href, and raw t
         UIScreenValidator::ValidateRcss("styles/components.rcss", ".x { color: #ff0000; width: 10px; }", true);
     CHECK(!bad_rcss.Ok());
     CHECK(bad_rcss.errors.size() >= 3u);
+
+    const UIValidationReport bad_hierarchy = UIScreenValidator::ValidateRml(
+        "screens/bad.rml",
+        "<rml><head></head><body data-model=\"bof3_ui\" nav-up=\"a\" nav-down=\"a\" nav-left=\"a\" nav-right=\"a\">"
+        "<div class=\"ui-panel\">"
+        "<button class=\"ui-cta-focal\">One</button>"
+        "<button class=\"ui-cta-focal\">Two</button>"
+        "</div></body></rml>",
+        empty_assets, false);
+    CHECK(!bad_hierarchy.Ok());
+
+    const UIValidationReport low_contrast = UIScreenValidator::ValidateRcss(
+        "styles/theme_modern.rcss", "body.theme-modern { --color-surface: #222222ff; --color-text: #333333ff; }",
+        false);
+    CHECK(!low_contrast.Ok());
+
+    const UIValidationReport missing_tokens =
+        UIScreenValidator::ValidateRcss("styles/tokens.rcss", ":root { --touch-min-size: 48dp; }", false);
+    CHECK(!missing_tokens.Ok());
+}
+
+TEST_CASE("bof3_ui_screens: WCAG AA contrast math and alpha compositing") {
+    constexpr f64 kMaxContrastRatio = 21.0;
+    constexpr f64 kWcagAaMinRatio = 4.5;
+    constexpr f64 kContrastEps = 0.01;
+    CHECK(UIScreenValidator::ComputeContrastRatio("#ffffffff", "#000000ff") ==
+          doctest::Approx(kMaxContrastRatio).epsilon(kContrastEps));
+    CHECK(UIScreenValidator::ComputeContrastRatio("#777777ff", "#777777ff") ==
+          doctest::Approx(1.0).epsilon(kContrastEps));
+    CHECK(UIScreenValidator::ComputeContrastRatio("invalid", "#000000ff") == 0.0);
+    CHECK(UIScreenValidator::ComputeContrastRatio("#0b1020ff", "#e5b84bff") >= kWcagAaMinRatio);
+    CHECK(UIScreenValidator::ComputeContrastRatio("#f5f7fbff", "#111521e0", "#07090fcc") >= kWcagAaMinRatio);
 }
 
 TEST_CASE("bof3_ui_screens: unbounded rosters and dirty-only ViewModel syncing") {
