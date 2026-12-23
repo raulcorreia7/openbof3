@@ -13,8 +13,6 @@ namespace {
 constexpr u64 kVertexUniformTag = 0x7655u;
 constexpr u64 kFragmentUniformTag = 0x6655u;
 constexpr u64 kScissorTag = 0x5C15u;
-constexpr u32 kDispatchGroupYShiftBits = 21u;
-constexpr u32 kDispatchGroupZShiftBits = 42u;
 
 bool PushUniform(detail::CommandListRecord* cl, u32 max_slots, u32 max_bytes, u64 tag, u32 slot,
                  ByteSpan data) noexcept {
@@ -25,8 +23,9 @@ bool PushUniform(detail::CommandListRecord* cl, u32 max_slots, u32 max_bytes, u6
 
 } // namespace
 
-CommandListHandle Device::BeginCommandList() {
+CommandListHandle Device::BeginCommandList(QueueKind queue) {
     detail::CommandListRecord rec{};
+    rec.queue = queue;
     rec.stats.frame_hash = core::kFnv1a64OffsetBasis;
     const auto raw = m_impl->cmd_lists.Create(rec);
     return CommandListHandle{raw.index, raw.generation};
@@ -40,6 +39,12 @@ void Device::CmdBarrier(CommandListHandle cmd, const Barrier& barrier) {
 void Device::CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc) {
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
+    if (cl->in_compute_pass) CmdEndComputePass(cmd);
+    if (cl->async_work_pending) {
+        ++cl->stats.async_queue_syncs;
+        cl->async_work_pending = false;
+        FnvMixU64(cl->stats.frame_hash, detail::kAsyncSyncHashTag ^ cl->stats.async_fence_value);
+    }
     cl->in_pass = true;
     cl->bound_pipeline = {};
     cl->bound_vb = {};
@@ -134,12 +139,65 @@ bool Device::CmdDrawIndexed(CommandListHandle cmd, u32 index_count, u32 instance
            const detail::IndexedRange&) noexcept { return true; });
 }
 
+bool Device::CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& desc) {
+    auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr) return false;
+    if (cl->in_pass) CmdEndPass(cmd);
+    if (cl->in_compute_pass) CmdEndComputePass(cmd);
+    cl->in_compute_pass = true;
+    cl->compute_queue = desc.queue;
+    cl->bound_compute_pipeline = {};
+    ++cl->stats.compute_pass_count;
+    FnvMixU64(cl->stats.frame_hash, detail::kComputePassHashTag ^ core::HashStr64(desc.debug_name));
+    FnvMixU64(cl->stats.frame_hash, static_cast<u64>(desc.queue));
+    return true;
+}
+
+void Device::CmdBindComputePipeline(CommandListHandle cmd, PipelineHandle pso) {
+    auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr) return;
+    cl->bound_compute_pipeline = pso;
+    if (const auto* rec =
+            m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{pso.index, pso.generation})) {
+        FnvMixU64(cl->stats.frame_hash, rec->cache_key);
+    }
+}
+
 void Device::CmdDispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z) {
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     ++cl->stats.dispatch_calls;
-    FnvMixU64(cl->stats.frame_hash,
-              u64{group_x} ^ (u64{group_y} << kDispatchGroupYShiftBits) ^ (u64{group_z} << kDispatchGroupZShiftBits));
+    if (cl->in_compute_pass && cl->compute_queue == QueueKind::AsyncCompute) {
+        ++cl->stats.async_compute_dispatches;
+    }
+    FnvMixU64(cl->stats.frame_hash, u64{group_x} ^ (u64{group_y} << detail::kDispatchGroupYShiftBits) ^
+                                        (u64{group_z} << detail::kDispatchGroupZShiftBits));
+}
+
+bool Device::CmdDispatchIndirect(CommandListHandle cmd, BufferHandle buffer, u32 offset) {
+    auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_compute_pass || !Valid(cl->bound_compute_pipeline)) return false;
+    const auto* buf =
+        m_impl->buffers.get(core::PoolArena<detail::BufferRecord>::HandleType{buffer.index, buffer.generation});
+    if (buf == nullptr || !detail::ValidIndirectDispatchBuffer(buf->desc, offset)) return false;
+    ++cl->stats.dispatch_calls;
+    ++cl->stats.indirect_dispatch_calls;
+    if (cl->compute_queue == QueueKind::AsyncCompute) {
+        ++cl->stats.async_compute_dispatches;
+    }
+    FnvMixU64(cl->stats.frame_hash, detail::kIndirectDispatchHashTag ^ buffer.Packed() ^ u64{offset});
+    return true;
+}
+
+void Device::CmdEndComputePass(CommandListHandle cmd) {
+    auto* cl = m_impl->cmd_lists.get(core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation});
+    if (cl == nullptr || !cl->in_compute_pass) return;
+    if (cl->compute_queue == QueueKind::AsyncCompute) {
+        cl->stats.async_fence_value = ++m_impl->async_fence_value;
+        cl->async_work_pending = true;
+    }
+    cl->bound_compute_pipeline = {};
+    cl->in_compute_pass = false;
 }
 
 void Device::CmdEndPass(CommandListHandle cmd) {
@@ -152,10 +210,22 @@ FrameStats Device::Submit(CommandListHandle cmd) {
     const auto h = core::PoolArena<detail::CommandListRecord>::HandleType{cmd.index, cmd.generation};
     FrameStats out{};
     if (auto* cl = m_impl->cmd_lists.get(h)) {
+        if (cl->in_compute_pass) CmdEndComputePass(cmd);
+        if (cl->queue == QueueKind::AsyncCompute || cl->async_work_pending) {
+            if (cl->stats.async_fence_value == 0u) {
+                cl->stats.async_fence_value = ++m_impl->async_fence_value;
+            }
+            ++cl->stats.async_queue_syncs;
+            cl->async_work_pending = false;
+        }
         out = cl->stats;
     }
     (void)m_impl->cmd_lists.destroy(h);
     return out;
+}
+
+u64 Device::CompletedAsyncFence() const noexcept {
+    return m_impl->async_fence_value;
 }
 
 } // namespace rhi

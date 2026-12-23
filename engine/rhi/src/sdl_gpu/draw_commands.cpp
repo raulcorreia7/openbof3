@@ -11,6 +11,9 @@ using detail::FnvMixU64;
 
 namespace {
 
+constexpr u64 kVertexUniformHashTag = 0x7655u;
+constexpr u64 kFragmentUniformHashTag = 0x6655u;
+
 [[nodiscard]] bool ValidDrawState(const CommandListRecord* cl, u32 index_count, u32 instance_count) noexcept {
     if (cl == nullptr || !cl->in_pass || index_count == 0u || instance_count == 0u) return false;
     return !cl->pass_requested_native || cl->render_pass != nullptr;
@@ -33,7 +36,7 @@ bool PushUniformData(SDL_GPUDevice* gpu, CommandListRecord* cl, u32 slot, u32 ma
         if (cl->cmd_buf == nullptr) return false;
     }
     push_fn(cl->cmd_buf, slot, data.data(), static_cast<Uint32>(data.size()));
-    FnvMixU64(cl->stats.frame_hash, hash_tag ^ (u64{slot} << 32u) ^ core::Fnv1a64(data));
+    FnvMixU64(cl->stats.frame_hash, hash_tag ^ (u64{slot} << kHighWordShiftBits) ^ core::Fnv1a64(data));
     return true;
 }
 
@@ -91,14 +94,14 @@ bool Device::CmdPushVertexUniform(CommandListHandle cmd, u32 slot, ByteSpan data
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const DeviceCapabilities caps = Capabilities();
     return PushUniformData(m_impl->gpu, cl, slot, caps.max_vertex_uniform_slots, caps.max_uniform_slot_bytes, data,
-                           0x7655u, SDL_PushGPUVertexUniformData);
+                           kVertexUniformHashTag, SDL_PushGPUVertexUniformData);
 }
 
 bool Device::CmdPushFragmentUniform(CommandListHandle cmd, u32 slot, ByteSpan data) {
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     const DeviceCapabilities caps = Capabilities();
     return PushUniformData(m_impl->gpu, cl, slot, caps.max_fragment_uniform_slots, caps.max_uniform_slot_bytes, data,
-                           0x6655u, SDL_PushGPUFragmentUniformData);
+                           kFragmentUniformHashTag, SDL_PushGPUFragmentUniformData);
 }
 
 bool Device::CmdBindFragmentSampler(CommandListHandle cmd, TextureHandle texture, SamplerHandle sampler, u32 slot) {
@@ -122,7 +125,7 @@ void Device::CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr || !cl->in_pass || vertex_count == 0u || instance_count == 0u) return;
     ++cl->stats.draw_calls;
-    FnvMixU64(cl->stats.frame_hash, (u64{vertex_count} << 32u) | u64{instance_count});
+    FnvMixU64(cl->stats.frame_hash, (u64{vertex_count} << kHighWordShiftBits) | u64{instance_count});
     if (cl->render_pass != nullptr && cl->has_gpu_pipeline_bound) {
         SDL_DrawGPUPrimitives(cl->render_pass, vertex_count, instance_count, 0u, 0u);
     }
@@ -149,7 +152,14 @@ void Device::CmdDispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 gr
     auto* cl = m_impl->cmd_lists.get(core::PoolArena<CommandListRecord>::HandleType{cmd.index, cmd.generation});
     if (cl == nullptr) return;
     ++cl->stats.dispatch_calls;
-    FnvMixU64(cl->stats.frame_hash, u64{group_x} ^ (u64{group_y} << 21u) ^ (u64{group_z} << 42u));
+    if (cl->in_compute_pass && cl->compute_queue == QueueKind::AsyncCompute) {
+        ++cl->stats.async_compute_dispatches;
+    }
+    if (cl->compute_pass != nullptr && cl->has_gpu_compute_pipeline_bound) {
+        SDL_DispatchGPUCompute(cl->compute_pass, group_x, group_y, group_z);
+    }
+    FnvMixU64(cl->stats.frame_hash,
+              u64{group_x} ^ (u64{group_y} << kDispatchGroupYShiftBits) ^ (u64{group_z} << kDispatchGroupZShiftBits));
 }
 
 } // namespace rhi

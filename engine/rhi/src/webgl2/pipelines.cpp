@@ -26,7 +26,7 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
         }
         m_impl->pso_cache.emplace(key, blob);
     }
-    const auto raw = m_impl->pipelines.Create(detail::PipelineRecord{desc, key, std::move(blob), 0});
+    const auto raw = m_impl->pipelines.Create(detail::PipelineRecord{desc, key, std::move(blob), 0, false});
     return PipelineHandle{raw.index, raw.generation};
 }
 
@@ -45,6 +45,18 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     const PipelineHandle h = CreatePipeline(pd);
     if (auto* rec = m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
         rec->vertex_stride = desc.vertex_stride;
+    }
+    return h;
+}
+
+PipelineHandle Device::CreateComputePipeline(const ComputePipelineDesc& desc) {
+    PipelineDesc pd{};
+    pd.shader_id = core::StrID{desc.debug_name.empty() ? "compute" : desc.debug_name};
+    pd.shader_hash = detail::ComputePipelineShaderHash(desc);
+    pd.debug_name = desc.debug_name;
+    const PipelineHandle h = CreatePipeline(pd);
+    if (auto* rec = m_impl->pipelines.get(core::PoolArena<detail::PipelineRecord>::HandleType{h.index, h.generation})) {
+        rec->is_compute = true;
     }
     return h;
 }

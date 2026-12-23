@@ -139,24 +139,28 @@ RHIBackendKind Device::Backend() noexcept {
 }
 
 DeviceCapabilities Device::Capabilities() noexcept {
-    return DeviceCapabilities{kSdlMaxFragmentSamplers,
-                              kSdlMaxUniformSlots,
-                              kSdlMaxUniformSlots,
-                              kSdlMaxUniformBytes,
-                              true,
-                              true,
-                              true,
-                              true,
-                              true,
-                              true,
-                              true,
-                              false,
-                              g_negotiated_api_major.load(std::memory_order_relaxed),
-                              g_negotiated_api_minor.load(std::memory_order_relaxed),
-                              g_negotiated_anisotropy.load(std::memory_order_relaxed),
-                              g_negotiated_depth_clamping.load(std::memory_order_relaxed),
-                              g_negotiated_clip_distance.load(std::memory_order_relaxed),
-                              g_negotiated_indirect_draw_first_instance.load(std::memory_order_relaxed)};
+    DeviceCapabilities caps{};
+    caps.max_fragment_samplers = kSdlMaxFragmentSamplers;
+    caps.max_vertex_uniform_slots = kSdlMaxUniformSlots;
+    caps.max_fragment_uniform_slots = kSdlMaxUniformSlots;
+    caps.max_uniform_slot_bytes = kSdlMaxUniformBytes;
+    caps.supports_instanced_draw = true;
+    caps.supports_negative_vertex_offset = true;
+    caps.supports_r8_textures = true;
+    caps.supports_hdr_float = true;
+    caps.supports_compute = true;
+    caps.supports_depth_mrt = true;
+    caps.supports_msaa_4x = true;
+    caps.is_constrained_backend = false;
+    caps.vulkan_api_major = g_negotiated_api_major.load(std::memory_order_relaxed);
+    caps.vulkan_api_minor = g_negotiated_api_minor.load(std::memory_order_relaxed);
+    caps.supports_anisotropy = g_negotiated_anisotropy.load(std::memory_order_relaxed);
+    caps.supports_depth_clamping = g_negotiated_depth_clamping.load(std::memory_order_relaxed);
+    caps.supports_clip_distance = g_negotiated_clip_distance.load(std::memory_order_relaxed);
+    caps.supports_indirect_draw_first_instance =
+        g_negotiated_indirect_draw_first_instance.load(std::memory_order_relaxed);
+    caps.supports_async_compute = false;
+    return caps;
 }
 
 StrView Device::DriverName() const noexcept {

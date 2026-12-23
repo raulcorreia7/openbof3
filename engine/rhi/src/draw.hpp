@@ -12,11 +12,58 @@ namespace rhi::detail {
 inline constexpr u64 kIndexedDrawHashTag = 0xD1Du;
 inline constexpr u64 kBarrierHashTag = 0xB1u;
 inline constexpr u64 kIndexBindHashTag = 0x1D3Cu;
+inline constexpr u64 kComputePassHashTag = 0xC09Fu;
+inline constexpr u64 kIndirectDispatchHashTag = 0x1D15u;
+inline constexpr u64 kAsyncSyncHashTag = 0xA57Cu;
 inline constexpr u32 kHighWordShiftBits = 32u;
 inline constexpr u32 kIndexFormatShiftBits = 40u;
+inline constexpr f32 kMinSamplerAnisotropy = 1.0f;
+inline constexpr f32 kMaxSamplerAnisotropy = 16.0f;
+inline constexpr u32 kDispatchGroupYShiftBits = 21u;
+inline constexpr u32 kDispatchGroupZShiftBits = 42u;
+inline constexpr u32 kIndirectDispatchAlignBytes = 4u;
+
+[[nodiscard]] constexpr SamplerDesc ResolveSamplerDesc(const SamplerDesc& desc, bool supports_anisotropy) noexcept {
+    SamplerDesc resolved = desc;
+    if (!supports_anisotropy || !desc.enable_anisotropy) {
+        resolved.enable_anisotropy = false;
+        resolved.max_anisotropy = kMinSamplerAnisotropy;
+        return resolved;
+    }
+    f32 clamped = desc.max_anisotropy;
+    if (!(clamped >= kMinSamplerAnisotropy)) {
+        clamped = kMinSamplerAnisotropy;
+    } else if (clamped > kMaxSamplerAnisotropy) {
+        clamped = kMaxSamplerAnisotropy;
+    }
+    resolved.enable_anisotropy = true;
+    resolved.max_anisotropy = clamped;
+    return resolved;
+}
+
+[[nodiscard]] constexpr bool ValidIndirectDispatchBuffer(const BufferDesc& buffer, u32 offset) noexcept {
+    if (buffer.usage != BufferUsage::Indirect) return false;
+    if ((offset % kIndirectDispatchAlignBytes) != 0u) return false;
+    return u64{offset} + sizeof(IndirectDispatchCommand) <= buffer.size;
+}
 
 constexpr void FnvMixU64(u64& h, u64 value) noexcept {
     h = core::Fnv1a64MixU64(h, value);
+}
+
+[[nodiscard]] constexpr u64 ComputePipelineShaderHash(const ComputePipelineDesc& desc) noexcept {
+    u64 h = core::Fnv1a64(desc.spirv);
+    FnvMixU64(h, core::HashStr64(desc.entry));
+    FnvMixU64(h, desc.threadcount_x);
+    FnvMixU64(h, desc.threadcount_y);
+    FnvMixU64(h, desc.threadcount_z);
+    FnvMixU64(h, desc.num_samplers);
+    FnvMixU64(h, desc.num_readonly_storage_textures);
+    FnvMixU64(h, desc.num_readonly_storage_buffers);
+    FnvMixU64(h, desc.num_readwrite_storage_textures);
+    FnvMixU64(h, desc.num_readwrite_storage_buffers);
+    FnvMixU64(h, desc.num_uniform_buffers);
+    return h;
 }
 
 [[nodiscard]] constexpr bool ValidScissorRect(const ScissorRect& rect) noexcept {

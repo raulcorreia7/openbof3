@@ -54,12 +54,14 @@ public:
 
     [[nodiscard]] PipelineHandle CreatePipeline(const PipelineDesc& desc);
     [[nodiscard]] PipelineHandle CreateGraphicsPipeline(const GraphicsPipelineDesc& desc);
+    [[nodiscard]] PipelineHandle CreateComputePipeline(const ComputePipelineDesc& desc);
     void DestroyPipeline(PipelineHandle h);
     [[nodiscard]] bool Valid(PipelineHandle h) const noexcept;
 
     [[nodiscard]] SamplerHandle CreateSampler(const SamplerDesc& desc);
     void DestroySampler(SamplerHandle h);
     [[nodiscard]] bool Valid(SamplerHandle h) const noexcept;
+    [[nodiscard]] Opt<SamplerDesc> GetSamplerDesc(SamplerHandle h) const noexcept;
 
     // Uncapped dynamic bindless descriptor table
     [[nodiscard]] u32 BindTextureBindless(TextureHandle h);
@@ -78,7 +80,7 @@ public:
                                                u32& out_w, u32& out_h);
 
     // Command list recording & submission
-    [[nodiscard]] CommandListHandle BeginCommandList();
+    [[nodiscard]] CommandListHandle BeginCommandList(QueueKind queue = QueueKind::Graphics);
     void CmdBarrier(CommandListHandle cmd, const Barrier& barrier);
     void CmdBeginPass(CommandListHandle cmd, const RenderPassDesc& desc);
     void CmdSetViewport(CommandListHandle cmd, const Viewport& viewport);
@@ -94,9 +96,14 @@ public:
     void CmdDraw(CommandListHandle cmd, u32 vertex_count, u32 instance_count = 1);
     [[nodiscard]] bool CmdDrawIndexed(CommandListHandle cmd, u32 index_count, u32 instance_count = 1,
                                       u32 first_index = 0, i32 vertex_offset = 0);
+    [[nodiscard]] bool CmdBeginComputePass(CommandListHandle cmd, const ComputePassDesc& desc);
+    void CmdBindComputePipeline(CommandListHandle cmd, PipelineHandle pso);
     void CmdDispatch(CommandListHandle cmd, u32 group_x, u32 group_y, u32 group_z);
+    [[nodiscard]] bool CmdDispatchIndirect(CommandListHandle cmd, BufferHandle buffer, u32 offset = 0);
+    void CmdEndComputePass(CommandListHandle cmd);
     void CmdEndPass(CommandListHandle cmd);
     [[nodiscard]] FrameStats Submit(CommandListHandle cmd);
+    [[nodiscard]] u64 CompletedAsyncFence() const noexcept;
 
     // PSO disk cache key/blob interface
     [[nodiscard]] static u64 ComputePsoKey(const PipelineDesc& desc, RHIBackendKind backend) noexcept;

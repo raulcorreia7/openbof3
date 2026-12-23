@@ -56,8 +56,10 @@ struct PipelineRecord {
     u64 cache_key = 0;
     std::vector<byte> cache_blob;
     SDL_GPUGraphicsPipeline* gpu_pipeline = nullptr;
+    SDL_GPUComputePipeline* gpu_compute_pipeline = nullptr;
     u32 vertex_stride = 0;
     bool is_logical = true;
+    bool is_compute = false;
     usize live_idx = 0;
 };
 
@@ -69,9 +71,15 @@ struct SamplerRecord {
 
 struct CommandListRecord {
     bool in_pass = false;
+    bool in_compute_pass = false;
     bool pass_requested_native = false;
     bool has_gpu_pipeline_bound = false;
+    bool has_gpu_compute_pipeline_bound = false;
+    QueueKind queue = QueueKind::Graphics;
+    QueueKind compute_queue = QueueKind::Graphics;
+    bool async_work_pending = false;
     PipelineHandle bound_pipeline{};
+    PipelineHandle bound_compute_pipeline{};
     BufferHandle bound_vb{};
     u32 bound_vb_offset = 0;
     BufferHandle bound_ib{};
@@ -80,6 +88,7 @@ struct CommandListRecord {
     FrameStats stats{};
     SDL_GPUCommandBuffer* cmd_buf = nullptr;
     SDL_GPURenderPass* render_pass = nullptr;
+    SDL_GPUComputePass* compute_pass = nullptr;
     std::vector<TextureHandle> transient_swapchain_handles;
 };
 
@@ -126,6 +135,7 @@ struct Device::Impl {
     bool depth_clamping_supported = false;
     bool clip_distance_supported = false;
     bool indirect_draw_first_instance_supported = false;
+    u64 async_fence_value = 0;
 
     core::PoolArena<detail::BufferRecord> buffers;
     core::PoolArena<detail::TextureRecord> textures;

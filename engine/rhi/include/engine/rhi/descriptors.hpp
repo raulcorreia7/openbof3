@@ -21,6 +21,7 @@ struct TextureDesc {
     Str debug_name;
     bool render_target = true;
     bool sampled = true;
+    bool storage = false;
 };
 
 struct PipelineDesc {
@@ -59,6 +60,42 @@ struct GraphicsPipelineDesc {
 struct SamplerDesc {
     bool linear = true;
     bool repeat = false;
+    bool enable_anisotropy = false;
+    f32 max_anisotropy = 1.0f;
+};
+
+struct ComputePipelineDesc {
+    ByteSpan spirv{};
+    Str entry = "main";
+    u32 num_samplers = 0;
+    u32 num_readonly_storage_textures = 0;
+    u32 num_readonly_storage_buffers = 0;
+    u32 num_readwrite_storage_textures = 0;
+    u32 num_readwrite_storage_buffers = 0;
+    u32 num_uniform_buffers = 0;
+    u32 threadcount_x = 1;
+    u32 threadcount_y = 1;
+    u32 threadcount_z = 1;
+    Str debug_name;
+};
+
+struct StorageTextureBinding {
+    TextureHandle texture{};
+    u32 mip_level = 0;
+    u32 layer = 0;
+    bool cycle = false;
+};
+
+struct StorageBufferBinding {
+    BufferHandle buffer{};
+    bool cycle = false;
+};
+
+struct ComputePassDesc {
+    core::StrView debug_name;
+    QueueKind queue = QueueKind::Graphics;
+    Span<const StorageTextureBinding> storage_textures{};
+    Span<const StorageBufferBinding> storage_buffers{};
 };
 
 struct Barrier {
