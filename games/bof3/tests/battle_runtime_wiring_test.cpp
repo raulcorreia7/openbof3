@@ -281,6 +281,97 @@ TEST_CASE("Spell crit applies 1.5x damage via side-channel stream without pertur
     CHECK(collect_crits(kFixedTestSeed) == collect_crits(kFixedTestSeed));
 }
 
+TEST_CASE("Spell crits emit unified visual and audio feedback cues deduplicated per cast") {
+    WiringRig rig(true);
+    rig.StartEncounter({.encounter_id = 79u, .enemy_count = 1u, .enemy_level = 1, .transition_ticks = 0u});
+    rig.ctrl.SetSpellCritBasePct(kFullCritPct);
+    rig.ctrl.SetSpellCritSeed(kFixedTestSeed);
+
+    u32 crit_audio_cues = 0u;
+    const auto sub = rig.world.EventsBus().Subscribe<AudioCueEvent>([&](const AudioCueEvent& ev) {
+        if (ev.kind == AudioCueKind::CritHit) ++crit_audio_cues;
+    });
+    (void)sub;
+    auto& reg = rig.world.Registry();
+    for (const auto [e, v] : reg.view<const systems::IsEnemy, systems::Vitals>().each()) {
+        v.hp = kBossHp;
+        (void)e;
+    }
+    BattleContextArgs args = rig.Args();
+    (void)rig.ctrl.ExecuteCommand(args, BattleMenuCommand::Skill);
+    rig.world.EventsBus().Flush();
+    CHECK(rig.ctrl.LastSpellCrit());
+    CHECK(rig.ctrl.CritCueCount() == 1u);
+    CHECK(crit_audio_cues == 1u);
+    CHECK(rig.ctrl.CritVisual().banner_visible);
+    CHECK(rig.ctrl.CritVisual().flash_alpha > 0.0f);
+    CHECK(rig.ctrl.CritVisual().camera_punch_px > 0.0f);
+    CHECK(rig.ctrl.CritVisual().is_spell_crit);
+
+    // Direct ModernRules ExecuteSpell path also flags SpellCastEvent::is_crit & feedback once.
+    auto& bctx = reg.ctx().get<systems::BattleContext>();
+    bctx.SetRules(std::make_unique<systems::ModernRules>(sim::ScaleCurve::Revamped, 10, kFullCritPct));
+    bool saw_spell_event_crit = false;
+    bool saw_dedup = false;
+    const auto ssub = rig.world.EventsBus().Subscribe<systems::SpellCastEvent>([&](const systems::SpellCastEvent& ev) {
+        saw_spell_event_crit = ev.is_crit;
+        saw_dedup = ev.crit_cue_emitted && ev.feedback.shake_intensity > 0.0f;
+    });
+    (void)ssub;
+    entt::entity foe = entt::null;
+    for (const auto [e, v] : reg.view<const systems::IsEnemy, systems::Vitals>().each()) {
+        foe = e;
+        v.hp = kBossHp;
+    }
+    REQUIRE(foe != entt::null);
+    reg.patch<systems::Vitals>(rig.hero, [](systems::Vitals& v) { v.ap = kHeroHighAp; });
+    systems::SpellPrototype bolt{};
+    bolt.id = core::StrID{"skill.test_bolt"};
+    bolt.name = "Bolt";
+    bolt.ap_cost = 4;
+    bolt.uses_intelligence = true;
+    const std::array<entt::entity, 1> targets{foe};
+    (void)systems::ExecuteSpell(reg, rig.hero, Span<const entt::entity>(targets), bolt, &rig.world.EventsBus());
+    rig.world.EventsBus().Flush();
+    CHECK(saw_spell_event_crit);
+    CHECK(saw_dedup);
+}
+
+TEST_CASE("Dragon form AP upkeep runs once without underflow and before turn AP regen") {
+    // Case 1: ap=5, cost=10 reverts cleanly without underflowing or receiving AP regen mid-revert.
+    {
+        WiringRig rig(true);
+        auto& reg = rig.world.Registry();
+        auto& bctx = reg.ctx().emplace<systems::BattleContext>();
+        bctx.turn_regen = {.enabled = true, .percent = 1000};
+        reg.emplace<systems::DragonFormState>(
+            rig.hero, systems::DragonFormState{.active = true, .reverting = false, .ap_upkeep_cost = 10});
+        reg.patch<systems::Vitals>(rig.hero, [](systems::Vitals& v) {
+            v.ap = 5;
+            v.atb = systems::kDefaultAtbThreshold * 2.0;
+        });
+        CHECK(systems::AdvanceTurnQueue(reg) == rig.hero);
+        CHECK_FALSE(reg.get<systems::DragonFormState>(rig.hero).active);
+        CHECK(reg.get<systems::Vitals>(rig.hero).ap == 5);
+    }
+    // Case 2: ap=12, cost=10 subtracts ONCE to 2 (zero double-subtraction underflow).
+    {
+        WiringRig rig(true);
+        auto& reg = rig.world.Registry();
+        auto& bctx = reg.ctx().emplace<systems::BattleContext>();
+        bctx.turn_regen = {.enabled = false, .percent = 0};
+        reg.emplace<systems::DragonFormState>(
+            rig.hero, systems::DragonFormState{.active = true, .reverting = false, .ap_upkeep_cost = 10});
+        reg.patch<systems::Vitals>(rig.hero, [](systems::Vitals& v) {
+            v.ap = 12;
+            v.atb = systems::kDefaultAtbThreshold * 2.0;
+        });
+        CHECK(systems::AdvanceTurnQueue(reg) == rig.hero);
+        CHECK(reg.get<systems::DragonFormState>(rig.hero).active);
+        CHECK(reg.get<systems::Vitals>(rig.hero).ap == 2);
+    }
+}
+
 TEST_CASE("Examine command learn pity increments on misses and resets on learn") {
     WiringRig rig(true);
     rig.StartEncounter({.encounter_id = 33u, .enemy_count = 1u, .enemy_level = 1, .transition_ticks = 0u});

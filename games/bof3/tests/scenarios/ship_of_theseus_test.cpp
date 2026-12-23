@@ -211,9 +211,10 @@ TEST_CASE("ship_of_theseus: all 4 modding use cases operate cleanly together") {
     battle_ctx.SetRules(std::make_unique<ModernRules>());
     EnemyScalingConfig scaling_cfg{};
     scaling_cfg.enabled = true;
+    scaling_cfg.enemy_pack_scaling = EnemyPackScaling::Swarm;
     const u32 pack_count =
         ComputeUnboundedPackCount(static_cast<u32>(kBasePack), kBaseEnemyLevel, kScaledTargetLevel, scaling_cfg);
-    CHECK(pack_count > 8u);
+    CHECK(pack_count == static_cast<u32>(kBasePack) + 3u);
 
     PartyRoster roster;
     const entt::entity hero = SpawnCombatant(reg, true, 90, 12000, 1400, 950);
@@ -242,8 +243,13 @@ TEST_CASE("ship_of_theseus: all 4 modding use cases operate cleanly together") {
     CHECK(reg.get<ResolvedAttributes>(boss).power > 999);
     CHECK(IsBossCoreBlocked(reg, boss));
 
-    // Scaled non-PWR enemy spell grows beyond legacy 999 cap; Breath stays un-multiplied by enemy exponent.
-    CHECK(ScaleEnemyAbilityValue(350, EnemyAbilityKind::Magic, kBaseEnemyLevel, kScaledTargetLevel, scaling_cfg) > 999);
+    // Scaled non-PWR enemy spell grows monotonically with tier; Breath stays un-multiplied by enemy exponent.
+    const i64 normal_spell =
+        ScaleEnemyAbilityValue(350, EnemyAbilityKind::Magic, kBaseEnemyLevel, kScaledTargetLevel, scaling_cfg);
+    const i64 super_spell = ScaleEnemyAbilityValue(350, EnemyAbilityKind::Magic, kBaseEnemyLevel, kScaledTargetLevel,
+                                                   scaling_cfg, EnemyEncounterTier::SuperBoss);
+    CHECK(normal_spell > 350);
+    CHECK(super_spell > normal_spell);
     CHECK(ScaleEnemyAbilityValue(350, EnemyAbilityKind::Breath, kBaseEnemyLevel, kScaledTargetLevel, scaling_cfg) ==
           350);
 

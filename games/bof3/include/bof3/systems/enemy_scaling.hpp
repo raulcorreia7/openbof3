@@ -2,6 +2,7 @@
 
 // Unbounded enemy/boss scaling around 9 typed *Request entrypoints. Zero legacy 8/999 clamps.
 
+#include <bof3/systems/enemy_encounter_tier.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/systems/world_tier.hpp>
 #include <engine/sim/scaling_math.hpp>
@@ -9,11 +10,14 @@
 #include <entt/entity/registry.hpp>
 
 namespace bof3::systems {
-inline constexpr f64 kEnemyHpExponent = 1.17;
-inline constexpr f64 kEnemyApExponent = 0.95;
-inline constexpr f64 kEnemyCoreStatExponent = 0.97;
-inline constexpr f64 kEnemyAgiExponent = 0.58;
-inline constexpr f64 kEnemyAbilityExponent = 0.81;
+// Normal-tier DEF < PWR exponents aligned with kEncounterTierExponents[Normal].
+inline constexpr f64 kEnemyHpExponent = kEncounterTierExponents[0].hp;
+inline constexpr f64 kEnemyApExponent = kEncounterTierExponents[0].ap;
+inline constexpr f64 kEnemyCoreStatExponent = kEncounterTierExponents[0].power;
+inline constexpr f64 kEnemyDefenseExponent = kEncounterTierExponents[0].defense;
+inline constexpr f64 kEnemyAgiExponent = kEncounterTierExponents[0].agility;
+inline constexpr f64 kEnemyIntExponent = kEncounterTierExponents[0].intelligence;
+inline constexpr f64 kEnemyAbilityExponent = kEncounterTierExponents[0].ability;
 inline constexpr f64 kEnemyExpExponent = 2.00;
 inline constexpr f64 kEnemyZennyExponent = 1.60;
 inline constexpr i32 kSpellCritDefaultModernPct = 10;
@@ -45,6 +49,10 @@ inline constexpr i64 kSentinelVitalValue = 65535;
 inline constexpr u32 kUnboundedPackSize = 0u;
 inline constexpr i64 kUnboundedScaleCeiling = i64{1} << 50;
 inline constexpr i64 kMinScaledStatValue = 1;
+inline constexpr f64 kPlayerStatHalfK = 220.0;
+inline constexpr f64 kOverdriveBoostBonusPct = 18.0;
+inline constexpr i32 kOverdriveEdgeBonusPct = 4;
+inline constexpr i32 kOverdriveSpellCritBonusPct = 4;
 
 // Sensible UI/config preset tuning bounds matching enhanced rules (engine data stays unbounded).
 namespace scaling_preset_bounds {
@@ -95,6 +103,10 @@ struct CombatantSnapshot {
 struct EnemyScalingConfig {
     bool enabled = false;
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
+    ScalingFormula formula = ScalingFormula::Balanced;
+    BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
+    EnemyPackScaling enemy_pack_scaling = EnemyPackScaling::Off;
+    bool overdrive_boost = false;
     f64 hp_exponent = kEnemyHpExponent;
     f64 ap_exponent = kEnemyApExponent;
     f64 core_stat_exponent = kEnemyCoreStatExponent;
@@ -104,11 +116,13 @@ struct EnemyScalingConfig {
     f64 zenny_exponent = kEnemyZennyExponent;
     i64 pack_delta_step = kDefaultPackDeltaStep;
     u32 max_pack_size = kUnboundedPackSize;
+    i32 dragon_trial = kDragonTrialNeutral;
 };
 struct ScaledEnemyResult {
     i64 base_level = kDefaultLevel;
     i64 effective_level = kDefaultLevel;
     u32 reinforcement_count = 0u;
+    EnemyEncounterTier resolved_tier = EnemyEncounterTier::Normal;
     BaseAttributes scaled_stats{};
 };
 struct EnemyStatScaleRequest {
@@ -120,6 +134,10 @@ struct EnemyStatScaleRequest {
     i32 dragon_trial = kDragonTrialNeutral;
     bool is_boss = false;
     bool enabled = true;
+    EnemyEncounterTier tier = EnemyEncounterTier::Normal;
+    BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
+    Opt<ScalingFormula> formula = std::nullopt;
+    bool overdrive_boost = false;
 };
 struct AbilityScaleRequest {
     i64 value = 0;
@@ -139,6 +157,10 @@ struct AbilityScaleRequest {
     i32 dragon_trial = kDragonTrialNeutral;
     bool is_boss = false;
     bool enabled = true;
+    EnemyEncounterTier tier = EnemyEncounterTier::Normal;
+    BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
+    Opt<ScalingFormula> formula = std::nullopt;
+    bool overdrive_boost = false;
 };
 struct HealScaleRequest {
     i64 value = 0;
@@ -156,6 +178,10 @@ struct HealScaleRequest {
     i32 dragon_trial = kDragonTrialNeutral;
     bool is_boss = false;
     bool enabled = true;
+    EnemyEncounterTier tier = EnemyEncounterTier::Normal;
+    BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
+    Opt<ScalingFormula> formula = std::nullopt;
+    bool overdrive_boost = false;
 };
 struct ItemScaleRequest {
     i64 amount = 0;
@@ -199,6 +225,9 @@ struct RewardScaleRequest {
     i32 dragon_trial = kDragonTrialNeutral;
     bool is_boss = false;
     bool enabled = true;
+    EnemyEncounterTier tier = EnemyEncounterTier::Normal;
+    EnemyPackScaling enemy_pack_scaling = EnemyPackScaling::Off;
+    i32 encounter_id = encounter_ids::kRandom;
 };
 struct EconomyScaleRequest {
     i64 value = 0;
@@ -217,21 +246,26 @@ struct AdventureScaleRequest {
     i32 dragon_trial = kDragonTrialNeutral;
 };
 
-// Reusable single-responsibility primitives.
-[[nodiscard]] constexpr f64 EnemyStatExponent(EnemyStatKind kind, bool is_boss = false) noexcept {
+[[nodiscard]] constexpr f64 EnemyTierStatExponent(EnemyStatKind kind, EnemyEncounterTier tier) noexcept {
+    const TierExponentSpec& spec = ExponentsForTier(tier);
     switch (kind) {
     case EnemyStatKind::Hp:
-        return is_boss ? kBossHpExponent : kEnemyHpExponent;
+        return spec.hp;
     case EnemyStatKind::Ap:
-        return is_boss ? kBossApExponent : kEnemyApExponent;
+        return spec.ap;
     case EnemyStatKind::Power:
+        return spec.power;
     case EnemyStatKind::Defense:
-    case EnemyStatKind::Intelligence:
-        return is_boss ? kBossCoreStatExponent : kEnemyCoreStatExponent;
+        return spec.defense;
     case EnemyStatKind::Agility:
-        return is_boss ? kBossAgiExponent : kEnemyAgiExponent;
+        return spec.agility;
+    case EnemyStatKind::Intelligence:
+        return spec.intelligence;
     }
-    return is_boss ? kBossCoreStatExponent : kEnemyCoreStatExponent;
+    return spec.power;
+}
+[[nodiscard]] constexpr f64 EnemyStatExponent(EnemyStatKind kind, bool is_boss = false) noexcept {
+    return EnemyTierStatExponent(kind, is_boss ? EnemyEncounterTier::MajorBoss : EnemyEncounterTier::Normal);
 }
 [[nodiscard]] constexpr i64 ClampNonLethalHp(i64 hp) noexcept {
     return hp < 1 ? 1 : hp;
@@ -243,18 +277,26 @@ struct AdventureScaleRequest {
     return value == kSentinelVitalValue;
 }
 [[nodiscard]] bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept;
+[[nodiscard]] f64 EvalAnchoredLevelRatio(i64 target_level, i64 base_level, ScalingFormula formula) noexcept;
 [[nodiscard]] f64 EvalCurveFactor(i64 target_level, i64 base_level, sim::ScaleCurve curve) noexcept;
+[[nodiscard]] i64 EvalBoundedPlayerBonusPct(i64 effective_stat, i32 scaling_pct, i32 max_cap_pct,
+                                            bool overdrive_boost = false) noexcept;
 [[nodiscard]] i64 ApplySoftCap(i64 raw, i64 soft_cap, sim::ScaleCurve curve) noexcept;
 [[nodiscard]] i64 ApplyPlayerEdgeAndComeback(i64 value, i64 effective_stat, i32 scaling_pct, i64 divisor,
                                              sim::ScaleCurve curve, bool favored_party, bool lucky_bonus,
-                                             i64 current_hp, i64 max_hp) noexcept;
+                                             i64 current_hp, i64 max_hp, Opt<ScalingFormula> formula = std::nullopt,
+                                             bool overdrive_boost = false) noexcept;
 [[nodiscard]] i64 EvalCompositeStat(const ResolvedAttributes& stats, StatKind primary, StatKind secondary) noexcept;
 [[nodiscard]] i64 ClampScaledResult(f64 value, i64 floor_val = -kUnboundedScaleCeiling,
                                     i64 ceil_val = kUnboundedScaleCeiling) noexcept;
 [[nodiscard]] i64 EvalOpposedFactorPct(i64 atk_stat, i64 def_stat, i32 scaling_pct,
-                                       sim::ScaleCurve curve = sim::ScaleCurve::Revamped) noexcept;
+                                       sim::ScaleCurve curve = sim::ScaleCurve::Revamped,
+                                       Opt<ScalingFormula> formula = std::nullopt) noexcept;
 [[nodiscard]] i64 EvalTriageUrgencyPct(i64 target_hp, i64 target_max_hp) noexcept;
 [[nodiscard]] i64 EvalEncounterDifficultyPct(i64 level_delta, u32 extra_pack_count) noexcept;
+[[nodiscard]] u32 ComputeEnemyPackDelta(EnemyPackScaling mode, i32 encounter_id, EnemyEncounterTier tier,
+                                        i64 base_level, i64 effective_level, i64 pack_delta_step,
+                                        i32 dragon_trial = kDragonTrialNeutral) noexcept;
 
 // 9 main reusable typed per-domain scaling entrypoints.
 [[nodiscard]] i64 ScaleEnemyStat(const EnemyStatScaleRequest& req) noexcept;
@@ -269,11 +311,15 @@ struct AdventureScaleRequest {
 
 // Convenience batch/ECS helpers composed directly from the 9 entrypoints.
 [[nodiscard]] u32 ComputeUnboundedPackCount(u32 base_pack_count, i64 base_level, i64 effective_level,
-                                            const EnemyScalingConfig& config) noexcept;
+                                            const EnemyScalingConfig& config, i32 encounter_id = encounter_ids::kRandom,
+                                            EnemyEncounterTier tier = EnemyEncounterTier::Normal) noexcept;
 [[nodiscard]] i64 ScaleEnemyAbilityValue(i64 value, EnemyAbilityKind kind, i64 base_level, i64 effective_level,
-                                         const EnemyScalingConfig& config) noexcept;
+                                         const EnemyScalingConfig& config,
+                                         EnemyEncounterTier tier = EnemyEncounterTier::Normal) noexcept;
 [[nodiscard]] ScaledEnemyResult ScaleEnemyAttributes(const BaseAttributes& base, i64 target_level, u32 base_pack_count,
-                                                     const EnemyScalingConfig& config) noexcept;
+                                                     const EnemyScalingConfig& config,
+                                                     EnemyEncounterTier tier = EnemyEncounterTier::Normal,
+                                                     i32 encounter_id = encounter_ids::kRandom) noexcept;
 struct SpellCritRequest {
     i32 base_pct = 0;
     i64 caster_int = 0;
@@ -282,9 +328,11 @@ struct SpellCritRequest {
     bool is_party = false;
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
     i32 rng_bonus_pct = 0;
+    Opt<ScalingFormula> formula = std::nullopt;
+    bool overdrive_boost = false;
 };
 [[nodiscard]] i32 EvalSpellCritChancePct(const SpellCritRequest& req) noexcept;
 [[nodiscard]] i64 ApplySpellCritDamage(i64 damage, i64 cap = kUnboundedScaleCeiling) noexcept;
 void ApplyUnboundedEnemyScaling(entt::registry& reg, entt::entity enemy, i64 target_level,
-                                const EnemyScalingConfig& config);
+                                const EnemyScalingConfig& config, EnemyEncounterTier tier = EnemyEncounterTier::Normal);
 } // namespace bof3::systems

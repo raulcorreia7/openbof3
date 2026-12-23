@@ -160,7 +160,12 @@ void BattleController::SpawnEnemies(BattleContextArgs& args) {
     auto& reg = args.world.Registry();
     CleanupEnemies(reg);
     m_skipped_spawn_count = 0u;
-    const u32 count = std::max(1u, m_request.enemy_count);
+    const u32 base_count = std::max(1u, m_request.enemy_count);
+    const u32 count = (args.features.enable_enemy_scaling && args.session.scaling_config.enabled)
+                          ? systems::ComputeUnboundedPackCount(
+                                base_count, 1, std::max<i64>(1, m_request.enemy_level), args.session.scaling_config,
+                                static_cast<i32>(m_request.encounter_id), m_encounter_tier)
+                          : base_count;
     std::vector<EnemySpawnPlacement> placed{};
     placed.reserve(count);
 
@@ -192,7 +197,7 @@ void BattleController::SpawnEnemies(BattleContextArgs& args) {
         reg.emplace<systems::IsEnemy>(enemy);
         reg.emplace<EnemySpawnPlacement>(enemy, *slot);
         if (args.features.enable_enemy_scaling && args.session.scaling_config.enabled) {
-            systems::ApplyUnboundedEnemyScaling(reg, enemy, base.level, args.session.scaling_config);
+            systems::ApplyUnboundedEnemyScaling(reg, enemy, base.level, args.session.scaling_config, m_encounter_tier);
         }
         if (is_boss) {
             systems::BossPhaseGraph graph{};
@@ -231,6 +236,11 @@ void BattleController::EnterBattle(BattleContextArgs& args) {
     m_last_examine_learned = false;
     m_last_core_blocked = false;
     m_last_spell_crit = false;
+    m_defending = false;
+    m_crit_visual = {};
+    m_crit_cue_count = 0u;
+    m_encounter_tier =
+        systems::ClassifyEnemyEncounterTier(static_cast<i32>(m_request.encounter_id), 0u, m_request.is_boss);
     SetSpellCritSeed(kDefaultSpellCritSeed ^ static_cast<u64>(m_request.encounter_id));
     args.session.last_battle_encounter_id = m_request.encounter_id;
     args.session.last_boss_ai_id = m_request.boss_ai_id;
@@ -250,7 +260,10 @@ void BattleController::EnterVictory(BattleContextArgs& args) {
                                         .base_level = 1,
                                         .effective_level = level,
                                         .is_boss = m_request.is_boss,
-                                        .enabled = args.features.enable_enemy_scaling};
+                                        .enabled = args.features.enable_enemy_scaling,
+                                        .tier = m_encounter_tier,
+                                        .enemy_pack_scaling = args.session.scaling_config.enemy_pack_scaling,
+                                        .encounter_id = static_cast<i32>(m_request.encounter_id)};
     systems::RewardScaleRequest zenny_req = exp_req;
     zenny_req.value = kBaseZennyReward * count;
     zenny_req.kind = systems::RewardKind::Zenny;

@@ -10,12 +10,15 @@
 #include <engine/client/platform.hpp>
 #include <engine/sim/game_host.hpp>
 #include <engine/sim/host_bridge.hpp>
+#include <engine/sim/luau_host.hpp>
 #include <engine/sim/reflection.hpp>
 #include <engine/sim/snapshot.hpp>
 #include <engine/sim/world.hpp>
 #include <openbof/editor_host.h>
 
+#include <map>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace openbof::editor_detail {
@@ -24,6 +27,8 @@ inline constexpr core::u32 kMaxViewportDim = 16384u;
 inline constexpr core::u64 kDefaultRngSeed = 0xED17'0001ULL;
 inline constexpr core::f64 kDefaultFixedDtSec = 1.0 / 60.0;
 inline constexpr core::f64 kMaxDtSec = 1.0;
+inline constexpr core::f64 kMinTimeScale = 0.0;
+inline constexpr core::f64 kMaxTimeScale = 16.0;
 
 struct DrawItem {
     core::u32 layer = 0u;
@@ -65,6 +70,11 @@ template <typename Fn> openbof_editor_status_t Guard(Fn&& fn) noexcept {
                                                          core::u64 entity_id, core::StrView component_name,
                                                          core::StrView component_json);
 void InitDefaultSubsystems(openbof_editor_host& host);
+void InitDefaultStateDomains(openbof_editor_host& host);
+[[nodiscard]] openbof_editor_status_t SpawnEntityFromPrefab(openbof_editor_host& host, core::StrView prefab_json,
+                                                            core::u64& out_entity_id);
+[[nodiscard]] openbof_editor_status_t MergeJsonObjectPatch(core::StrView base_json, core::StrView patch_json,
+                                                           core::Str& out_merged);
 
 } // namespace openbof::editor_detail
 
@@ -77,6 +87,7 @@ struct openbof_editor_host {
     sim::SimWorld world;
     sim::HostBridge& bridge;
     sim::GameHost game_host;
+    sim::LuauHost luau_host;
     client::DevConsole console;
     client::DevInspector inspector;
     sim::SchemaDesc transform_schema;
@@ -91,6 +102,7 @@ struct openbof_editor_host {
     core::u32 width = 0u;
     core::u32 height = 0u;
     core::f64 fixed_dt_sec = openbof::editor_detail::kDefaultFixedDtSec;
+    core::f64 time_scale = 1.0;
     core::u64 tick_count = 0u;
     core::u64 game_reloads = 0u;
     core::u64 mod_reloads = 0u;
@@ -98,6 +110,10 @@ struct openbof_editor_host {
     core::u64 shader_reloads = 0u;
     core::u64 last_drained_log_seq = 0u;
     std::vector<openbof::editor_detail::SubsystemSlot> subsystems;
+    std::map<std::string, std::string, std::less<>> state_domains;
+    std::map<core::u64, std::string> entity_names;
+    core::Str active_scene_json;
+    core::Str last_script_result;
     openbof::editor_detail::FeedbackCueRecord last_feedback_cue{};
     core::u64 feedback_cue_count = 0u;
     core::Str last_reloaded_asset;

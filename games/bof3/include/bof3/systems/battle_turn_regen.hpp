@@ -27,6 +27,43 @@ inline constexpr i64 kTurnRegenHpDrainFloor = 1;
 inline constexpr i64 kTurnRegenApDrainFloor = 0;
 inline constexpr i64 kTurnRegenSentinelVital = 65535;
 
+// Optional EnTT component representing an active Dragon form requiring per-turn AP upkeep.
+struct DragonFormState {
+    bool active = false;
+    bool reverting = false;
+    i64 ap_upkeep_cost = 0;
+};
+
+struct DragonUpkeepResult {
+    i64 ap_spent = 0;
+    bool reverted = false;
+};
+
+[[nodiscard]] inline bool IsDragonReverting(const entt::registry& reg, entt::entity actor) noexcept {
+    const auto* dragon = reg.try_get<DragonFormState>(actor);
+    return dragon != nullptr && dragon->reverting;
+}
+
+// Runs strictly BEFORE ApplyTurnRegen: single AP subtraction with zero underflow.
+[[nodiscard]] inline DragonUpkeepResult StepDragonFormUpkeep(entt::registry& reg, entt::entity actor) noexcept {
+    DragonUpkeepResult res{};
+    if (actor == entt::null || !reg.valid(actor)) return res;
+    auto* form = reg.try_get<DragonFormState>(actor);
+    auto* vitals = reg.try_get<Vitals>(actor);
+    if (form == nullptr || vitals == nullptr || !form->active || form->reverting) return res;
+    const i64 cost = std::max<i64>(0, form->ap_upkeep_cost);
+    if (cost == 0) return res;
+    if (vitals->ap < cost) {
+        form->active = false;
+        form->reverting = true;
+        res.reverted = true;
+        return res;
+    }
+    reg.patch<Vitals>(actor, [cost](Vitals& v) { v.ap -= cost; });
+    res.ap_spent = cost;
+    return res;
+}
+
 // Optional EnTT tag identifying combatants with the natural 110%/90% HP regen factor.
 struct HasNaturalRegenBonus {};
 
@@ -151,7 +188,9 @@ struct TurnRegenEvent {
     const u64 ap_fp =
         EvalTurnRegenPerRoundFp(static_cast<u64>(std::max<i64>(0, resolved->max_ap)), ev.ap_rate_bp, mag_pct);
     ev.hp_delta = StepTurnRegenPool(acc.hp_rem, hp_fp, vitals->hp, resolved->max_hp, healing, kTurnRegenHpDrainFloor);
-    ev.ap_delta = StepTurnRegenPool(acc.ap_rem, ap_fp, vitals->ap, resolved->max_ap, healing, kTurnRegenApDrainFloor);
+    ev.ap_delta = IsDragonReverting(reg, actor) ? 0
+                                                : StepTurnRegenPool(acc.ap_rem, ap_fp, vitals->ap, resolved->max_ap,
+                                                                    healing, kTurnRegenApDrainFloor);
 
     if (ev.hp_delta != 0 || ev.ap_delta != 0) {
         const i64 max_hp = resolved->max_hp;
