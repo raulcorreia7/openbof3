@@ -72,6 +72,8 @@ public:
             m_host.AttachModHooks(saved.id, current);
             m_host.PersistSingleModSave(saved.id, current);
         }
+        if (!m_changes.structured_events.empty()) m_host.ConnectStructuredEvents();
+        if (!m_changes.hook_events.empty()) m_host.ConnectScriptHook();
         m_host.pending = nullptr;
         m_changes.Commit();
     }
@@ -139,8 +141,12 @@ void LuauHost::Reset() {
     }
     SimWorld* const world = &m_impl->world;
     const LuauQuotas quotas = m_impl->quotas;
+    auto saved_host_fns = std::move(m_impl->host_functions);
+    auto saved_event_hook = std::move(m_impl->script_event_hook);
     m_impl.reset();
     m_impl = std::make_unique<Impl>(*world, quotas);
+    m_impl->host_functions = std::move(saved_host_fns);
+    m_impl->script_event_hook = std::move(saved_event_hook);
 }
 
 Expected<void, LuauError> LuauHost::EvalModChunk(StrView mod_id, StrView chunk_name, StrView source) {
