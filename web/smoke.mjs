@@ -17,14 +17,14 @@ assert.ok(fs.existsSync(headlessJs), `missing ${headlessJs}`);
 assert.ok(fs.existsSync(webJs), `missing ${webJs}`);
 
 const packToml = Buffer.from(
-  '[pack]\nid = "sandbox.tc"\nversion = "1.0.0"\nrequires_sdk = "1.0.0"\ntype = "total_conversion"\n',
+  '[pack]\nid = "openbof.smoke_pack"\nversion = "1.0.0"\nrequires_sdk = "1.0.0"\ntype = "total_conversion"\n',
 );
 const dataLuau = Buffer.from(
   '--!strict\nlocal _ = 1\n',
 );
 const require = createRequire(import.meta.url);
 
-// 1. Run openbof_headless.js under Node with MEMFS /sandbox populated via preRun.
+// 1. Run openbof_headless.js under Node with MEMFS /smoke_pack populated via preRun.
 const headlessOut = [];
 const headlessErr = [];
 const headlessExit = await new Promise((resolve) => {
@@ -52,13 +52,13 @@ const headlessExit = await new Promise((resolve) => {
       printErr: (line) => headlessErr.push(String(line)),
       preRun: [
         () => {
-          ctx.FS.mkdir("/sandbox");
-          ctx.FS.writeFile("/sandbox/pack.toml", packToml);
-          ctx.FS.writeFile("/sandbox/data.luau", dataLuau);
+          ctx.FS.mkdir("/smoke_pack");
+          ctx.FS.writeFile("/smoke_pack/pack.toml", packToml);
+          ctx.FS.writeFile("/smoke_pack/data.luau", dataLuau);
         },
       ],
       onRuntimeInitialized() {
-        const rc = ctx.callMain(["--pack", "/sandbox", "--ticks", "60", "--verify-formats"]);
+        const rc = ctx.callMain(["--pack", "/smoke_pack", "--ticks", "60", "--verify-formats"]);
         resolve(rc);
       },
     },
@@ -78,11 +78,11 @@ const mod = await createOpenBOF();
 
 assert.equal(mod._openbof_web_init(1280, 720), 1, "openbof_web_init failed");
 mod.FS.mkdir("/user");
-mod.FS.mkdir("/user/sandbox");
-mod.FS.writeFile("/user/sandbox/pack.toml", packToml);
-mod.FS.writeFile("/user/sandbox/data.luau", dataLuau);
+mod.FS.mkdir("/user/smoke_pack");
+mod.FS.writeFile("/user/smoke_pack/pack.toml", packToml);
+mod.FS.writeFile("/user/smoke_pack/data.luau", dataLuau);
 
-const mounted = mod.ccall("openbof_web_mount_pack_file", "number", ["string"], ["/user/sandbox"]);
+const mounted = mod.ccall("openbof_web_mount_pack_file", "number", ["string"], ["/user/smoke_pack"]);
 assert.equal(mounted, 1, "openbof_web_mount_pack_file failed");
 
 mod._openbof_web_push_input(0x15);

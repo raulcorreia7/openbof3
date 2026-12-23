@@ -126,7 +126,6 @@ struct CustomAreaSpec {
     bool safe_zone = true;
     bool all_items_shop = false;
     bool guaranteed_escape = true;
-    bool unlock_sandbox_kit = false;
     f32 encounter_rate = 0.0f;
     Str bgm_area;
     u32 bgm_track = 0;
