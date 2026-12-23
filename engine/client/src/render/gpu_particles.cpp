@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 #include <utility>
 
 namespace client {
@@ -11,7 +10,6 @@ namespace {
 
 using namespace core::literals;
 
-constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
 constexpr f32 kMinSpan = 1e-4f;
 constexpr f32 kMinNormalLenSq = 1e-12f;
 
@@ -62,7 +60,7 @@ constexpr PresetSpec kEmberSpec{40.0f, 0.8f, 2.2f, 0.8f, 2.4f, 0.4f, kDefaultGpu
 
 [[nodiscard]] Vec3 SampleDirection(core::Xoshiro256PlusPlus& rng) noexcept {
     const f32 z = rng.NextF32() * 2.0f - 1.0f;
-    const f32 phi = rng.NextF32() * kTwoPi;
+    const f32 phi = rng.NextF32() * math::kTwoPi;
     const f32 r = std::sqrt(std::max(0.0f, 1.0f - z * z));
     return Vec3{r * std::cos(phi), z, r * std::sin(phi)};
 }

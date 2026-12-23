@@ -23,12 +23,30 @@ struct VulkanDeviceProfile {
 };
 
 struct NegotiatedVulkanState {
-    u32 api_major = 0;
-    u32 api_minor = 0;
-    bool anisotropy = false;
-    bool depth_clamping = false;
-    bool clip_distance = false;
-    bool indirect_draw_first_instance = false;
+    std::atomic<u32> api_major{0};
+    std::atomic<u32> api_minor{0};
+    std::atomic<bool> anisotropy{false};
+    std::atomic<bool> depth_clamping{false};
+    std::atomic<bool> clip_distance{false};
+    std::atomic<bool> indirect_draw_first_instance{false};
+
+    void Store(const VulkanDeviceProfile& profile) noexcept {
+        api_major.store(profile.api_major, std::memory_order_relaxed);
+        api_minor.store(profile.api_minor, std::memory_order_relaxed);
+        anisotropy.store(profile.anisotropy, std::memory_order_relaxed);
+        depth_clamping.store(profile.depth_clamping, std::memory_order_relaxed);
+        clip_distance.store(profile.clip_distance, std::memory_order_relaxed);
+        indirect_draw_first_instance.store(profile.indirect_draw_first_instance, std::memory_order_relaxed);
+    }
+
+    void ApplyTo(DeviceCapabilities& caps) const noexcept {
+        caps.vulkan_api_major = api_major.load(std::memory_order_relaxed);
+        caps.vulkan_api_minor = api_minor.load(std::memory_order_relaxed);
+        caps.supports_anisotropy = anisotropy.load(std::memory_order_relaxed);
+        caps.supports_depth_clamping = depth_clamping.load(std::memory_order_relaxed);
+        caps.supports_clip_distance = clip_distance.load(std::memory_order_relaxed);
+        caps.supports_indirect_draw_first_instance = indirect_draw_first_instance.load(std::memory_order_relaxed);
+    }
 };
 
 // Upgrade rule: bump profile/options (including SDL_GPUVulkanOptions::feature_list for Vulkan
@@ -40,12 +58,7 @@ constexpr std::array<VulkanDeviceProfile, 4> kVulkanProfiles{{
     {1u, 0u, false, false, false, false},
 }};
 
-std::atomic<u32> g_negotiated_api_major{0};
-std::atomic<u32> g_negotiated_api_minor{0};
-std::atomic<bool> g_negotiated_anisotropy{false};
-std::atomic<bool> g_negotiated_depth_clamping{false};
-std::atomic<bool> g_negotiated_clip_distance{false};
-std::atomic<bool> g_negotiated_indirect_draw_first_instance{false};
+NegotiatedVulkanState g_negotiated_vulkan{};
 
 SDL_GPUDevice* TryCreateGpuDevice(const VulkanDeviceProfile& profile) {
     const SDL_PropertiesID props = SDL_CreateProperties();
@@ -70,12 +83,11 @@ SDL_GPUDevice* TryCreateGpuDevice(const VulkanDeviceProfile& profile) {
 
 Device::Device() : m_impl(std::make_unique<Impl>()) {
     m_impl->video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
-    NegotiatedVulkanState negotiated{};
+    VulkanDeviceProfile negotiated{.api_major = 0u};
     for (const VulkanDeviceProfile& profile : kVulkanProfiles) {
         m_impl->gpu = TryCreateGpuDevice(profile);
         if (m_impl->gpu != nullptr) {
-            negotiated = {profile.api_major,      profile.api_minor,     profile.anisotropy,
-                          profile.depth_clamping, profile.clip_distance, profile.indirect_draw_first_instance};
+            negotiated = profile;
             break;
         }
     }
@@ -85,12 +97,7 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {
     m_impl->depth_clamping_supported = negotiated.depth_clamping;
     m_impl->clip_distance_supported = negotiated.clip_distance;
     m_impl->indirect_draw_first_instance_supported = negotiated.indirect_draw_first_instance;
-    g_negotiated_api_major.store(negotiated.api_major, std::memory_order_relaxed);
-    g_negotiated_api_minor.store(negotiated.api_minor, std::memory_order_relaxed);
-    g_negotiated_anisotropy.store(negotiated.anisotropy, std::memory_order_relaxed);
-    g_negotiated_depth_clamping.store(negotiated.depth_clamping, std::memory_order_relaxed);
-    g_negotiated_clip_distance.store(negotiated.clip_distance, std::memory_order_relaxed);
-    g_negotiated_indirect_draw_first_instance.store(negotiated.indirect_draw_first_instance, std::memory_order_relaxed);
+    g_negotiated_vulkan.Store(negotiated);
     if (m_impl->gpu != nullptr) {
         const char* drv = SDL_GetGPUDeviceDriver(m_impl->gpu);
         m_impl->driver = drv != nullptr ? Str(drv) : Str("sdl_gpu");
@@ -152,13 +159,7 @@ DeviceCapabilities Device::Capabilities() noexcept {
     caps.supports_depth_mrt = true;
     caps.supports_msaa_4x = true;
     caps.is_constrained_backend = false;
-    caps.vulkan_api_major = g_negotiated_api_major.load(std::memory_order_relaxed);
-    caps.vulkan_api_minor = g_negotiated_api_minor.load(std::memory_order_relaxed);
-    caps.supports_anisotropy = g_negotiated_anisotropy.load(std::memory_order_relaxed);
-    caps.supports_depth_clamping = g_negotiated_depth_clamping.load(std::memory_order_relaxed);
-    caps.supports_clip_distance = g_negotiated_clip_distance.load(std::memory_order_relaxed);
-    caps.supports_indirect_draw_first_instance =
-        g_negotiated_indirect_draw_first_instance.load(std::memory_order_relaxed);
+    g_negotiated_vulkan.ApplyTo(caps);
     caps.supports_async_compute = false;
     return caps;
 }

@@ -60,6 +60,7 @@ void VorbisBackendUninit(void*, ma_data_source* backend, const ma_allocation_cal
     ma_free(vorbis, alloc_cb);
 }
 
+// Non-const because ma_decoder_config::ppCustomBackendVTables expects ma_decoding_backend_vtable**.
 ma_decoding_backend_vtable g_vorbis_vtable = {
     VorbisBackendInit, nullptr, nullptr, nullptr, VorbisBackendUninit,
 };
@@ -86,6 +87,7 @@ void OpusBackendUninit(void*, ma_data_source* backend, const ma_allocation_callb
     ma_free(opus, alloc_cb);
 }
 
+// Non-const because ma_decoder_config::ppCustomBackendVTables expects ma_decoding_backend_vtable**.
 ma_decoding_backend_vtable g_opus_vtable = {
     OpusBackendInit, nullptr, nullptr, nullptr, OpusBackendUninit,
 };

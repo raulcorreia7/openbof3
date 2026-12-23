@@ -1,3 +1,4 @@
+#include <engine/base/constants.hpp>
 #include <engine/base/io/json.hpp>
 #include <engine/base/io/vfs.hpp>
 #include <engine/base/paths/utf8.hpp>
@@ -18,10 +19,7 @@
 
 namespace {
 
-constexpr core::u32 kDefaultWidth = 1280u;
-constexpr core::u32 kDefaultHeight = 720u;
-constexpr core::usize kMaxRewindBytes = 4u * 1024u * 1024u;
-constexpr float kFixedDt = 1.0f / 60.0f;
+constexpr core::usize kMaxRewindBytes = core::usize{4} * core::kBytesPerMiB;
 
 struct WebRuntime {
     std::unique_ptr<rhi::Device> device;
@@ -29,8 +27,8 @@ struct WebRuntime {
     io::Vfs vfs;
     sim::SimWorld world;
     sim::RewindBuffer rewind{kMaxRewindBytes};
-    core::u32 width = kDefaultWidth;
-    core::u32 height = kDefaultHeight;
+    core::u32 width = core::kDefaultViewportWidth;
+    core::u32 height = core::kDefaultViewportHeight;
     core::u32 input_mask = 0u;
     core::u64 ticks = 0u;
     core::u32 packs_mounted = 0u;
@@ -67,7 +65,7 @@ void render_one_frame(WebRuntime& rt) {
 }
 
 void step_once(WebRuntime& rt) {
-    rt.world.Tick(kFixedDt);
+    rt.world.Tick(core::kFixedSimDt);
     ++rt.ticks;
     if ((rt.ticks % 30u) == 0u || rt.ticks == 1u) {
         const auto bin = sim::SaveWorldBinary(rt.world.Registry(), nullptr, nullptr);
@@ -89,9 +87,9 @@ int openbof_web_init(core::u32 width, core::u32 height) {
         g_runtime = nullptr;
     }
     auto rt = std::make_unique<WebRuntime>();
-    rt->width = width > 0u ? width : kDefaultWidth;
-    rt->height = height > 0u ? height : kDefaultHeight;
-    rt->idbfs_mounted = web::mount_idbfs_saves();
+    rt->width = width > 0u ? width : core::kDefaultViewportWidth;
+    rt->height = height > 0u ? height : core::kDefaultViewportHeight;
+    rt->idbfs_mounted = web::MountIdbfsSaves();
     rt->device = std::make_unique<rhi::Device>();
     rt->clear_pso = rt->device->CreatePipeline(rhi::PipelineDesc{core::StrID{"web.clear"}, 0x57454232ULL, "web_clear"});
     g_runtime = rt.release();
@@ -153,7 +151,7 @@ void openbof_web_push_input(core::u32 mask) {
 
 void openbof_web_sync_saves() {
     if (g_runtime == nullptr) return;
-    web::sync_idbfs_saves();
+    web::SyncIdbfsSaves();
 }
 
 const char* openbof_web_status_json() {
@@ -196,7 +194,7 @@ const char* openbof_web_status_json() {
 }
 
 void openbof_web_shutdown() {
-    web::stop_main_loop();
+    web::StopMainLoop();
     delete g_runtime;
     g_runtime = nullptr;
 }

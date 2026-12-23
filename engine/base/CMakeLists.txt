@@ -51,6 +51,7 @@ target_sources(engine_primitives INTERFACE
 	FILES
 		include/engine/base/bytes.hpp
 		include/engine/base/checked.hpp
+		include/engine/base/constants.hpp
 		include/engine/base/hash.hpp
 		include/engine/base/quad_geometry.hpp
 		include/engine/base/record.hpp

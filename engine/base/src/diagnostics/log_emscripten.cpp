@@ -16,17 +16,24 @@ constexpr std::array<ZStrView, kLogChannelCount> kChannelNames = {
     ZStrView{"game"},   ZStrView{"field"}, ZStrView{"battle"}, ZStrView{"scenario"}, ZStrView{"hotreload"},
 };
 
-std::atomic<u8> g_global_level{static_cast<u8>(LogLevel::Info)};
-std::array<std::atomic<u8>, kLogChannelCount> g_channel_levels = {
-    kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel,
-    kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel,
+struct LogState {
+    std::atomic<u8> global_level{static_cast<u8>(LogLevel::Info)};
+    std::array<std::atomic<u8>, kLogChannelCount> channel_levels = {
+        kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel,
+        kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel, kInheritLevel,
+    };
+
+    std::atomic<u64> log_sequence{0};
+    std::mutex sink_mutex;
+    StructuredLogSink structured_sink = nullptr;
+    void* structured_sink_ud = nullptr;
+    std::FILE* log_file = nullptr;
 };
 
-std::atomic<u64> g_log_sequence{0};
-std::mutex g_sink_mutex;
-StructuredLogSink g_structured_sink = nullptr;
-void* g_structured_sink_ud = nullptr;
-std::FILE* g_log_file = nullptr;
+LogState& GetLogState() noexcept {
+    static LogState state{};
+    return state;
+}
 
 [[nodiscard]] bool ascii_iequals(StrView a, StrView b) noexcept {
     if (a.size() != b.size()) return false;
@@ -66,20 +73,21 @@ void emit_line(LogChannel channel, LogLevel level, ZStrView category, StrView me
     const ZStrView ch_name = LogChannelName(channel);
     const ZStrView lvl_name = LogLevelName(level);
     const ZStrView cat = category.empty() ? ch_name : category;
-    const u64 seq = g_log_sequence.fetch_add(1, std::memory_order_relaxed);
+    LogState& state = GetLogState();
+    const u64 seq = state.log_sequence.fetch_add(1, std::memory_order_relaxed);
 
-    std::lock_guard lock(g_sink_mutex);
-    if (g_structured_sink != nullptr) {
+    std::lock_guard lock(state.sink_mutex);
+    if (state.structured_sink != nullptr) {
         const LogRecord rec{monotonic_now_ns(),        seq,  channel, level, ch_name, lvl_name,
                             ZStrView{buf.data(), len}, file, line};
-        g_structured_sink(rec, g_structured_sink_ud);
+        state.structured_sink(rec, state.structured_sink_ud);
     }
     std::fprintf(stderr, "[%.*s] [%.*s] %.*s\n", static_cast<int>(lvl_name.size()), lvl_name.data(),
                  static_cast<int>(cat.size()), cat.data(), static_cast<int>(len), buf.data());
-    if (g_log_file != nullptr) {
-        std::fprintf(g_log_file, "[%.*s] [%.*s] %.*s\n", static_cast<int>(lvl_name.size()), lvl_name.data(),
+    if (state.log_file != nullptr) {
+        std::fprintf(state.log_file, "[%.*s] [%.*s] %.*s\n", static_cast<int>(lvl_name.size()), lvl_name.data(),
                      static_cast<int>(cat.size()), cat.data(), static_cast<int>(len), buf.data());
-        std::fflush(g_log_file);
+        std::fflush(state.log_file);
     }
 }
 
@@ -153,75 +161,80 @@ Opt<LogLevel> ParseLogLevel(StrView name) noexcept {
 }
 
 void set_structured_log_sink(StructuredLogSink sink, void* user_data) noexcept {
-    std::lock_guard lock(g_sink_mutex);
-    g_structured_sink = sink;
-    g_structured_sink_ud = sink != nullptr ? user_data : nullptr;
+    LogState& state = GetLogState();
+    std::lock_guard lock(state.sink_mutex);
+    state.structured_sink = sink;
+    state.structured_sink_ud = sink != nullptr ? user_data : nullptr;
 }
 
 bool set_log_file(StrView path) noexcept {
-    std::lock_guard lock(g_sink_mutex);
-    if (g_log_file != nullptr) {
-        std::fclose(g_log_file);
-        g_log_file = nullptr;
+    LogState& state = GetLogState();
+    std::lock_guard lock(state.sink_mutex);
+    if (state.log_file != nullptr) {
+        std::fclose(state.log_file);
+        state.log_file = nullptr;
     }
     if (path.empty()) return true;
     const Str path_str(path);
-    g_log_file = std::fopen(path_str.c_str(), "ab");
-    return g_log_file != nullptr;
+    state.log_file = std::fopen(path_str.c_str(), "ab");
+    return state.log_file != nullptr;
 }
 
 void close_log_file() noexcept {
-    std::lock_guard lock(g_sink_mutex);
-    if (g_log_file != nullptr) {
-        std::fclose(g_log_file);
-        g_log_file = nullptr;
+    LogState& state = GetLogState();
+    std::lock_guard lock(state.sink_mutex);
+    if (state.log_file != nullptr) {
+        std::fclose(state.log_file);
+        state.log_file = nullptr;
     }
 }
 
 void SetLogLevel(LogLevel min_level) noexcept {
-    g_global_level.store(static_cast<u8>(min_level), std::memory_order_release);
+    GetLogState().global_level.store(static_cast<u8>(min_level), std::memory_order_release);
 }
 
 LogLevel GetLogLevel() noexcept {
-    return static_cast<LogLevel>(g_global_level.load(std::memory_order_acquire));
+    return static_cast<LogLevel>(GetLogState().global_level.load(std::memory_order_acquire));
 }
 
 void set_channel_log_level(LogChannel channel, LogLevel min_level) noexcept {
     const auto idx = static_cast<usize>(channel);
     if (idx < kLogChannelCount) {
-        g_channel_levels[idx].store(static_cast<u8>(min_level), std::memory_order_release);
+        GetLogState().channel_levels[idx].store(static_cast<u8>(min_level), std::memory_order_release);
     }
 }
 
 void clear_channel_log_level(LogChannel channel) noexcept {
     const auto idx = static_cast<usize>(channel);
     if (idx < kLogChannelCount) {
-        g_channel_levels[idx].store(kInheritLevel, std::memory_order_release);
+        GetLogState().channel_levels[idx].store(kInheritLevel, std::memory_order_release);
     }
 }
 
 Opt<LogLevel> get_channel_log_level(LogChannel channel) noexcept {
     const auto idx = static_cast<usize>(channel);
     if (idx >= kLogChannelCount) return std::nullopt;
-    const u8 raw = g_channel_levels[idx].load(std::memory_order_acquire);
+    const u8 raw = GetLogState().channel_levels[idx].load(std::memory_order_acquire);
     if (raw == kInheritLevel) return std::nullopt;
     return static_cast<LogLevel>(raw);
 }
 
 LogLevel effective_log_level(LogChannel channel) noexcept {
+    LogState& state = GetLogState();
     const auto idx = static_cast<usize>(channel);
     if (idx < kLogChannelCount) {
-        const u8 raw = g_channel_levels[idx].load(std::memory_order_acquire);
+        const u8 raw = state.channel_levels[idx].load(std::memory_order_acquire);
         if (raw != kInheritLevel) {
             return static_cast<LogLevel>(raw);
         }
     }
-    return static_cast<LogLevel>(g_global_level.load(std::memory_order_acquire));
+    return static_cast<LogLevel>(state.global_level.load(std::memory_order_acquire));
 }
 
 void reset_log_levels() noexcept {
-    g_global_level.store(static_cast<u8>(LogLevel::Info), std::memory_order_release);
-    for (auto& lvl : g_channel_levels) {
+    LogState& state = GetLogState();
+    state.global_level.store(static_cast<u8>(LogLevel::Info), std::memory_order_release);
+    for (auto& lvl : state.channel_levels) {
         lvl.store(kInheritLevel, std::memory_order_release);
     }
 }
