@@ -27,7 +27,7 @@
         <div id="shop-confirm" class="ui-confirm-modal" data-if="shop.confirm_open">
             <div class="ui-panel-header">Confirm Transaction</div>
             <div class="ui-actions-row">
-                <button id="shop-confirm-yes" class="ui-touch-target" nav-up="shop-items" nav-down="auto" nav-left="shop-confirm-no" nav-right="shop-confirm-no">Confirm</button>
+                <button id="shop-confirm-yes" class="ui-touch-target ui-cta-focal" nav-up="shop-items" nav-down="auto" nav-left="shop-confirm-no" nav-right="shop-confirm-no">Confirm</button>
                 <button id="shop-confirm-no" class="ui-touch-target" nav-up="shop-items" nav-down="auto" nav-left="shop-confirm-yes" nav-right="shop-confirm-yes">Cancel</button>
             </div>
         </div>

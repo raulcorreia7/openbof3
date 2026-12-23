@@ -24,6 +24,25 @@
     --font-size-lg: 20dp;
     --font-size-xl: 28dp;
 
+    --font-numeric-variant: tabular-nums;
+    --font-numeric-spacing: 0.02em;
+    --font-numeric-size: 14dp;
+
+    --tier-cta-weight: 700;
+    --tier-card-weight: 500;
+    --tier-meta-weight: 400;
+
+    --optical-play-nudge-x: 2dp;
+    --optical-icon-inset: 6dp;
+    --optical-badge-overshoot: -4dp;
+    --optical-cap-height-align: middle;
+    --optical-cap-height-offset: 1dp;
+
+    --safe-inset-top: 24dp;
+    --safe-inset-right: 32dp;
+    --safe-inset-bottom: 24dp;
+    --safe-inset-left: 32dp;
+
     --layer-hud: 10;
     --layer-menu: 40;
     --layer-dialogue: 60;
@@ -47,6 +66,15 @@
     --color-text-muted: #b3bed6ff;
     --color-accent: #e5b84bff;
     --color-focus: #ffe066ff;
+
+    --color-cta-bg: #e5b84bff;
+    --color-cta-text: #0b1020ff;
+    --color-cta-border: #ffe066ff;
+    --color-card-bg: #1c2438f0;
+    --color-card-border: #2e3b5eff;
+    --color-card-text: #f4f6fbff;
+    --color-meta-bg: #141a2be6;
+    --color-meta-text: #b3bed6ff;
 
     --color-hp: #3ec46dff;
     --color-hp-low: #e04f4fff;

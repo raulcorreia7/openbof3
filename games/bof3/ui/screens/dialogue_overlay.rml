@@ -16,7 +16,7 @@
             <button data-for="choice : dialogue.choices" class="ui-touch-target" nav-up="auto" nav-down="auto" nav-left="auto" nav-right="auto">{{choice}}</button>
         </div>
         <div class="ui-actions-row">
-            <button id="dialogue-next" class="ui-touch-target" nav-up="dialogue-choices" nav-down="auto" nav-left="auto" nav-right="auto">Continue</button>
+            <button id="dialogue-next" class="ui-touch-target ui-cta-focal" nav-up="dialogue-choices" nav-down="auto" nav-left="auto" nav-right="auto">Continue</button>
         </div>
     </div>
 </body>
