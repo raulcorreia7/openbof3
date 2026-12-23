@@ -19,6 +19,28 @@ namespace {
     return a.width == b.width && a.height == b.height && a.format == b.format && a.mip_levels == b.mip_levels;
 }
 
+[[nodiscard]] u64 BytesPerPixel(rhi::TextureFormat fmt) noexcept {
+    constexpr u64 kFourBytes = 4u;
+    constexpr u64 kEightBytes = 8u;
+    if (fmt == rhi::TextureFormat::R8Unorm) return 1u;
+    if (fmt == rhi::TextureFormat::RGBA16Float) return kEightBytes;
+    return kFourBytes;
+}
+
+[[nodiscard]] u64 EstimateTextureBytes(const rhi::TextureDesc& desc) noexcept {
+    const u64 bpp = BytesPerPixel(desc.format);
+    const u32 mips = desc.mip_levels > 0u ? desc.mip_levels : 1u;
+    u64 w = desc.width;
+    u64 h = desc.height;
+    u64 total = 0u;
+    for (u32 m = 0u; m < mips; ++m) {
+        total += w * h * bpp;
+        w = w > 1u ? (w / 2u) : 1u;
+        h = h > 1u ? (h / 2u) : 1u;
+    }
+    return total;
+}
+
 struct LifetimeInterval {
     rhi::TextureDesc desc{};
     u32 first_pass = ~0u;
@@ -77,31 +99,51 @@ void CullDeadPasses(const std::vector<FGPassDesc>& passes, const std::vector<std
     }
 }
 
-void AssignPhysicalSlots(std::vector<LifetimeInterval>& intervals, u32& aliased_resources) {
+struct AliasTelemetry {
+    u32 aliased_resources = 0u;
+    u32 physical_slots = 0u;
+    u64 logical_bytes = 0u;
+    u64 aliased_bytes = 0u;
+    u64 saved_bytes = 0u;
+};
+
+[[nodiscard]] AliasTelemetry AssignPhysicalSlots(std::vector<LifetimeInterval>& intervals) {
     struct PhysicalSlot {
         rhi::TextureDesc desc;
         u32 free_after_pass = 0;
+        u64 slot_bytes = 0u;
     };
     std::vector<PhysicalSlot> slots;
+    AliasTelemetry telemetry{};
 
     for (LifetimeInterval& iv : intervals) {
         if (iv.first_pass == ~0u) continue; // unused resource
+        const u64 res_bytes = EstimateTextureBytes(iv.desc);
+        telemetry.logical_bytes += res_bytes;
 
         u32 chosen_slot = ~0u;
         for (u32 s = 0; s < static_cast<u32>(slots.size()); ++s) {
             if (slots[s].free_after_pass < iv.first_pass && FormatsCompatible(slots[s].desc, iv.desc)) {
                 chosen_slot = s;
                 slots[s].free_after_pass = iv.last_pass;
-                ++aliased_resources;
+                ++telemetry.aliased_resources;
                 break;
             }
         }
         if (chosen_slot == ~0u) {
             chosen_slot = static_cast<u32>(slots.size());
-            slots.push_back(PhysicalSlot{iv.desc, iv.last_pass});
+            slots.push_back(PhysicalSlot{iv.desc, iv.last_pass, res_bytes});
         }
         iv.physical_slot = chosen_slot;
     }
+
+    telemetry.physical_slots = static_cast<u32>(slots.size());
+    for (const PhysicalSlot& slot : slots) {
+        telemetry.aliased_bytes += slot.slot_bytes;
+    }
+    telemetry.saved_bytes =
+        telemetry.logical_bytes >= telemetry.aliased_bytes ? (telemetry.logical_bytes - telemetry.aliased_bytes) : 0u;
+    return telemetry;
 }
 
 } // namespace
@@ -165,7 +207,14 @@ FGCompileResult FrameGraph::Compile() {
     for (const ResourceNode& node : m_resources) {
         intervals.push_back(LifetimeInterval{node.desc, node.first_pass, node.last_pass, ~0u});
     }
-    AssignPhysicalSlots(intervals, m_compiled.aliased_resources);
+    const AliasTelemetry telemetry = AssignPhysicalSlots(intervals);
+    m_compiled.total_passes = static_cast<u32>(m_passes.size());
+    m_compiled.alive_passes = static_cast<u32>(m_compiled.execution_order.size());
+    m_compiled.aliased_resources = telemetry.aliased_resources;
+    m_compiled.physical_slots = telemetry.physical_slots;
+    m_compiled.logical_bytes = telemetry.logical_bytes;
+    m_compiled.aliased_bytes = telemetry.aliased_bytes;
+    m_compiled.saved_bytes = telemetry.saved_bytes;
     for (u32 r = 0; r < num_res; ++r) {
         m_resources[r].physical_slot = intervals[r].physical_slot;
     }

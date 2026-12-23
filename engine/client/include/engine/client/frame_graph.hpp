@@ -41,6 +41,12 @@ struct FGCompileResult {
     u32 culled_passes = 0;
     u32 derived_barriers = 0;
     u32 aliased_resources = 0;
+    u32 total_passes = 0;
+    u32 alive_passes = 0;
+    u32 physical_slots = 0;
+    u64 logical_bytes = 0;
+    u64 aliased_bytes = 0;
+    u64 saved_bytes = 0;
 };
 
 class FrameGraph {

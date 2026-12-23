@@ -14,20 +14,22 @@ import subprocess
 import sys
 import tempfile
 
+SHADER_SUFFIXES = {".glsl", ".vert", ".frag", ".comp"}
+
 
 def collect_shaders(shader_dir: pathlib.Path) -> list[tuple[str, str]]:
     entries: list[tuple[str, str]] = []
     for path in sorted(shader_dir.rglob("*")):
         if not path.is_file():
             continue
-        if path.suffix not in {".glsl", ".vert", ".frag"}:
+        if path.suffix not in SHADER_SUFFIXES:
             continue
         rel = path.relative_to(shader_dir).as_posix()
         entries.append((rel, path.read_text(encoding="utf-8")))
     return entries
 
 
-def validate_stages(entries: dict[str, str], glslang: str) -> None:
+def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
     header = entries["common/scene_header.glsl"]
     helpers = entries["common/present_helpers.glsl"]
     stages: list[tuple[str, str, str]] = [
@@ -68,6 +70,29 @@ def validate_stages(entries: dict[str, str], glslang: str) -> None:
         ),
         ("ui_overlay.frag", "frag", header + entries["ui/ui_overlay.frag"]),
     ]
+
+    standalone: list[tuple[str, str]] = [
+        ("scene/scene_pbr_normal.frag", "frag"),
+        ("scene/shadow_depth.vert", "vert"),
+        ("scene/shadow_depth.frag", "frag"),
+        ("post/radiance_cascades.frag", "frag"),
+        ("post/volumetric_scatter.frag", "frag"),
+        ("post/dof_bokeh.frag", "frag"),
+        ("post/ssr_hiz.frag", "frag"),
+    ]
+    for key, stage in standalone:
+        if key in entries:
+            stages.append((pathlib.PurePosixPath(key).name, stage, entries[key]))
+
+    for key, source in sorted(entries.items()):
+        if key.endswith(".comp"):
+            stages.append((pathlib.PurePosixPath(key).name, "comp", source))
+
+    return stages
+
+
+def validate_stages(entries: dict[str, str], glslang: str) -> None:
+    stages = build_stage_list(entries)
     with tempfile.TemporaryDirectory(prefix="openbof_glsl_") as tmp:
         tmp_path = pathlib.Path(tmp)
         for name, stage, source in stages:
