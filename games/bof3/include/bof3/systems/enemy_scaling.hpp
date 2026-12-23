@@ -53,6 +53,13 @@ inline constexpr f64 kPlayerStatHalfK = 220.0;
 inline constexpr f64 kOverdriveBoostBonusPct = 18.0;
 inline constexpr i32 kOverdriveEdgeBonusPct = 4;
 inline constexpr i32 kOverdriveSpellCritBonusPct = 4;
+inline constexpr f64 kGrowthEarlyKnee = 40.0;
+inline constexpr f64 kGrowthLegacyCap = 99.0;
+inline constexpr f64 kGrowthEarlyEnd = 42.0;
+inline constexpr f64 kGrowthMidSlope = 0.28;
+inline constexpr f64 kGrowthMidEnd = 58.52;
+inline constexpr f64 kGrowthLateSlope = 0.14;
+inline constexpr i64 kEnemyMagicOpposedMaxPct = 112;
 
 // Sensible UI/config preset tuning bounds matching enhanced rules (engine data stays unbounded).
 namespace scaling_preset_bounds {
@@ -277,6 +284,7 @@ struct AdventureScaleRequest {
     return value == kSentinelVitalValue;
 }
 [[nodiscard]] bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept;
+[[nodiscard]] f64 EvalEffectiveGrowthLevel(f64 lvl) noexcept;
 [[nodiscard]] f64 EvalAnchoredLevelRatio(i64 target_level, i64 base_level, ScalingFormula formula) noexcept;
 [[nodiscard]] f64 EvalCurveFactor(i64 target_level, i64 base_level, sim::ScaleCurve curve) noexcept;
 [[nodiscard]] i64 EvalBoundedPlayerBonusPct(i64 effective_stat, i32 scaling_pct, i32 max_cap_pct,

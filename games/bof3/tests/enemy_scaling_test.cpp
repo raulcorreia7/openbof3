@@ -155,13 +155,25 @@ TEST_CASE("enemy_scaling covers 5 formulas, overdrive_boost, DEF < PWR tiers, an
     const auto& tactical = FormulaProfile(ScalingFormula::Tactical);
     const auto& overdrive = FormulaProfile(ScalingFormula::Overdrive);
     CHECK(classic.party_edge_pct == 4);
+    CHECK(classic.boss_pressure_mul == doctest::Approx(1.00));
     CHECK(balanced.party_edge_pct == 5);
-    CHECK(dynamic.mid_curve_boost > balanced.mid_curve_boost);
+    CHECK(balanced.boss_pressure_mul == doctest::Approx(1.00));
+    CHECK(dynamic.mid_curve_boost == doctest::Approx(0.12));
+    CHECK(dynamic.boss_pressure_mul == doctest::Approx(1.02));
     CHECK(tactical.party_edge_pct == 2);
+    CHECK(tactical.boss_pressure_mul == doctest::Approx(1.05));
+    CHECK(overdrive.mid_curve_boost == doctest::Approx(0.16));
+    CHECK(overdrive.boss_pressure_mul == doctest::Approx(1.08));
     CHECK(overdrive.skill_cap_pct == 65);
     CHECK(overdrive.magic_cap_pct == 75);
     CHECK(overdrive.heal_cap_pct == 70);
     CHECK(overdrive.party_edge_pct == 10);
+
+    // Piecewise effective growth level anchors early curve and softens post-40 and post-99 slopes.
+    CHECK(EvalEffectiveGrowthLevel(10.0) == doctest::Approx(12.0));
+    CHECK(EvalEffectiveGrowthLevel(40.0) == doctest::Approx(42.0));
+    CHECK(EvalEffectiveGrowthLevel(99.0) == doctest::Approx(58.52));
+    CHECK(EvalEffectiveGrowthLevel(255.0) == doctest::Approx(80.36));
 
     // Pack scaling defaults Off and only affects Normal random encounters.
     EnemyScalingConfig cfg{};
@@ -254,6 +266,16 @@ TEST_CASE("enemy_scaling prevents double/triple dipping and preserves opposed/tr
                               20, 0}) < ScaleAbilityDamage({300, EnemyAbilityKind::Physical, 10, 10, atk, low_res,
                                                             StatKind::Power, StatKind::Power, 20, 0}));
 
+    // Defensive opposed-modifier caps: enemy physical <= 100%, enemy magic/dragon/drain <= 112%.
+    ResolvedAttributes huge_atk{};
+    huge_atk.power = 10000;
+    huge_atk.intelligence = 10000;
+    CombatantSnapshot fragile{.level = 10, .defense = 1, .intelligence = 1, .is_party = true, .valid = true};
+    CHECK(ScaleAbilityDamage({300, EnemyAbilityKind::Physical, 10, 10, huge_atk, fragile, StatKind::Power,
+                              StatKind::Power, 100, 0}) <= 300);
+    CHECK(ScaleAbilityDamage({300, EnemyAbilityKind::Magic, 10, 10, huge_atk, fragile, StatKind::Intelligence,
+                              StatKind::Intelligence, 0, 100}) <= 336);
+
     // Triage boosts healing on critically wounded targets and dedup prevents double-scaling.
     CombatantSnapshot healthy{.hp = 1000, .max_hp = 1000, .valid = true};
     CombatantSnapshot critical{.hp = 100, .max_hp = 1000, .valid = true};
@@ -278,11 +300,50 @@ TEST_CASE("enemy_scaling DragonTrial and SpellCrit remain accurate and bounded")
     CHECK(EvalHyperbolicCap(100000.0, 50.0, kMagicWardHalfK) < 50.0);
 
     const DragonTrialProfile kaiser16 = EvalDragonTrialProfile(16);
-    CHECK(kaiser16.hp_mul > 24.0);
-    CHECK(kaiser16.hp_mul < 24.2);
+    CHECK(kaiser16.hp_mul == doctest::Approx(std::pow(1.10, 16.0)));
+    CHECK(kaiser16.ap_mul == doctest::Approx(std::pow(1.06, 16.0)));
+    CHECK(kaiser16.core_stat_mul == doctest::Approx(std::pow(1.032, 16.0)));
+    CHECK(kaiser16.def_mul == doctest::Approx(std::pow(1.016, 16.0)));
+    CHECK(kaiser16.agi_mul == doctest::Approx(std::pow(1.015, 16.0)));
+    CHECK(kaiser16.ability_mul == doctest::Approx(std::pow(1.035, 16.0)));
+    CHECK(kaiser16.exp_mul == doctest::Approx(std::pow(1.14, 16.0)));
+    CHECK(kaiser16.zenny_mul == doctest::Approx(std::pow(1.12, 16.0)));
     CHECK(kaiser16.pack_delta == 4);
     CHECK(kaiser16.rate_bonus_pct == 128);
     CHECK(EvalDragonTrialProfile(20).hp_mul > kaiser16.hp_mul);
+    CHECK(DragonTrialStatMultiplier(kaiser16, false, false, false, true) == doctest::Approx(kaiser16.def_mul));
+
+    // Post-99 logarithmic Dragon Trial progression activates only when both levels > 99 and tier > 0.
+    CHECK(EvalDragonTrialProgression(16, 99, 255) == doctest::Approx(1.0));
+    CHECK(EvalDragonTrialProgression(16, 149, 99) == doctest::Approx(1.0));
+    CHECK(EvalDragonTrialProgression(0, 200, 255) == doctest::Approx(1.0));
+    CHECK(EvalDragonTrialProgression(16, 149, 255) == doctest::Approx(1.0 + (0.08 * std::log(2.0))));
+
+    // Negative Whelp tiers scale gently and clamp rewards at 0.70.
+    const DragonTrialProfile whelp3 = EvalDragonTrialProfile(-3);
+    CHECK(whelp3.hp_mul == doctest::Approx(std::pow(0.86, 3.0)));
+    CHECK(whelp3.def_mul == doctest::Approx(std::pow(0.92, 3.0)));
+    CHECK(whelp3.agi_mul == doctest::Approx(std::pow(0.95, 3.0)));
+    CHECK(whelp3.exp_mul == doctest::Approx(std::pow(0.94, 3.0)));
+    CHECK(EvalDragonTrialProfile(-10).exp_mul == doctest::Approx(0.70));
+
+    // Boss Dragon Trial bonus (+0.015 HP, +0.008 PWR/INT/Ability) and overdrive_boost (1.04) never affect DEF/AP/AGI.
+    const i64 boss_def_base =
+        ScaleEnemyStat({1000, EnemyStatKind::Defense, 10, 10, sim::ScaleCurve::Classic, 10, true, true,
+                        EnemyEncounterTier::MajorBoss, BossScalingMode::TieredBosses, ScalingFormula::Classic, false});
+    const i64 boss_def_od =
+        ScaleEnemyStat({1000, EnemyStatKind::Defense, 10, 10, sim::ScaleCurve::Classic, 10, true, true,
+                        EnemyEncounterTier::MajorBoss, BossScalingMode::TieredBosses, ScalingFormula::Classic, true});
+    CHECK(boss_def_base == static_cast<i64>(std::llround(1000.0 * std::pow(1.016, 10.0))));
+    CHECK(boss_def_od == boss_def_base);
+    const i64 boss_hp_base =
+        ScaleEnemyStat({1000, EnemyStatKind::Hp, 10, 10, sim::ScaleCurve::Classic, 10, true, true,
+                        EnemyEncounterTier::MajorBoss, BossScalingMode::TieredBosses, ScalingFormula::Classic, false});
+    const i64 boss_hp_od =
+        ScaleEnemyStat({1000, EnemyStatKind::Hp, 10, 10, sim::ScaleCurve::Classic, 10, true, true,
+                        EnemyEncounterTier::MajorBoss, BossScalingMode::TieredBosses, ScalingFormula::Classic, true});
+    CHECK(boss_hp_base == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.15)));
+    CHECK(boss_hp_od == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.15 * 1.04)));
 
     CHECK(EvalSpellCritChancePct({.base_pct = 0}) == 0);
     CHECK(EvalSpellCritChancePct({.base_pct = 100}) == 100);
