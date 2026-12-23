@@ -2,6 +2,7 @@
 
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
+#include <engine/rhi/types.hpp>
 
 #include "presentation.hpp"
 
@@ -36,6 +37,8 @@ public:
     [[nodiscard]] bool ReloadShaders(cstr shader_override_dir = nullptr);
     [[nodiscard]] u64 ShaderReloadCount() const noexcept;
     [[nodiscard]] core::StrView LastShaderError() const noexcept;
+    [[nodiscard]] const rhi::DeviceCapabilities& Caps() const noexcept;
+    [[nodiscard]] bool AnisotropyEnabled() const noexcept;
 
 private:
     struct Impl;

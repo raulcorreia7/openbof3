@@ -8,6 +8,7 @@
 #include <engine/base/rng.hpp>
 #include <engine/client/feedback_world.hpp>
 #include <engine/client/interpolation.hpp>
+#include <engine/client/nextgen_pipeline.hpp>
 #include <engine/client/notification_center.hpp>
 #include <engine/client/platform.hpp>
 #include <engine/client/ui_backend.hpp>
@@ -91,6 +92,7 @@ private:
     struct CleanRoomServices {
         VisualRegistry visuals{};
         FeedbackWorld feedback{};
+        NextGenPipeline nextgen{};
         NotificationCenter notifications{};
         std::shared_ptr<NativeOverlayBackend> overlay_ui{};
         std::shared_ptr<RmlUiBackend> rml_ui{};

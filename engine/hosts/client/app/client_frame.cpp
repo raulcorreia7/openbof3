@@ -213,7 +213,11 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
         }
     }
     const f32 dt_f = static_cast<f32>(dt);
-    m_services.feedback.Update(dt_f);
+    NextGenFrameInputs ng_inputs{};
+    ng_inputs.dt_sec = dt_f;
+    ng_inputs.focus_world_pos = bridge.frame.position;
+    ng_inputs.update_feedback = true;
+    m_services.nextgen.StepFrame(ng_inputs);
     (void)m_services.notifications.Update(dt_f);
     if (m_services.ui_backend) m_services.ui_backend->Update(dt_f);
     m_sim.world.EndFrame();
