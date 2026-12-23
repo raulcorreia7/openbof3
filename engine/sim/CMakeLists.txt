@@ -163,7 +163,32 @@ if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_T
 endif()
 
 if(BUILD_TESTING)
-	add_executable(engine_sim_tests)
+	add_executable(engine_sim_tests
+		tests/ecs_churn.cpp
+		tests/hierarchy_relations_prefab.cpp
+		tests/reflection_snapshot.cpp
+		tests/events_scheduler.cpp
+		tests/luau_mod_test.cpp
+		tests/mod_options_test.cpp
+		tests/mod_profile_test.cpp
+		tests/luau_fields_test.cpp
+		tests/rule_pipeline_test.cpp
+		tests/scaling_math_test.cpp
+		tests/system_layers_test.cpp
+		tests/luau_system_override_test.cpp
+		tests/physics_test.cpp
+		tests/spatial_hash_test.cpp
+		tests/nav_anim_test.cpp
+		tests/replay_test.cpp
+		tests/save_schema_test.cpp
+		tests/entt_modern_test.cpp
+		tests/behavior_tree_test.cpp
+		tests/state_machine_test.cpp
+		tests/ai_tickets_test.cpp
+		tests/engine_contract_test.cpp
+		tests/hot_reload_test.cpp
+		tests/module_hot_reload_test.cpp
+	)
 	target_link_libraries(engine_sim_tests PRIVATE engine::sim engine::test_main engine::warnings)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		# Shared library uses -fPIC + ENTT_API_EXPORT; executable uses -fPIE + ENTT_API_IMPORT.
@@ -182,42 +207,27 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	foreach(name IN ITEMS ecs_churn hierarchy_relations_prefab reflection_snapshot events_scheduler)
-		add_doctest_source(engine_sim_tests engine_sim_${name} tests/${name}.cpp)
-	endforeach()
-	add_doctest_source(engine_sim_tests engine_sim_luau_mod tests/luau_mod_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_mod_options tests/mod_options_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_mod_profile tests/mod_profile_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_luau_fields tests/luau_fields_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_rule_pipeline tests/rule_pipeline_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_scaling_math tests/scaling_math_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_system_layers tests/system_layers_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_luau_system_override tests/luau_system_override_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_physics tests/physics_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_spatial_hash tests/spatial_hash_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_nav_anim tests/nav_anim_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_replay tests/replay_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_save_schema tests/save_schema_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_entt_modern tests/entt_modern_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_behavior_tree tests/behavior_tree_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_state_machine tests/state_machine_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_ai_tickets tests/ai_tickets_test.cpp)
-	add_executable(engine_sim_behavior_tree_alloc_tests tests/behavior_tree_test.cpp)
-	target_link_libraries(engine_sim_behavior_tree_alloc_tests PRIVATE engine::sim engine::test_main engine::warnings)
-	target_compile_definitions(engine_sim_behavior_tree_alloc_tests PRIVATE OPENBOF_BT_COUNT_ALLOCS=1)
-	add_test(NAME engine_sim_behavior_tree_alloc COMMAND engine_sim_behavior_tree_alloc_tests)
-	add_executable(engine_sim_state_machine_alloc_tests tests/state_machine_test.cpp)
-	target_link_libraries(engine_sim_state_machine_alloc_tests PRIVATE engine::sim engine::test_main engine::warnings)
-	target_compile_definitions(engine_sim_state_machine_alloc_tests PRIVATE OPENBOF_HFSM_COUNT_ALLOCS=1)
-	add_test(NAME engine_sim_state_machine_alloc COMMAND engine_sim_state_machine_alloc_tests)
-	add_executable(engine_sim_ai_tickets_alloc_tests tests/ai_tickets_test.cpp)
-	target_link_libraries(engine_sim_ai_tickets_alloc_tests PRIVATE engine::sim engine::test_main engine::warnings)
-	target_compile_definitions(engine_sim_ai_tickets_alloc_tests PRIVATE OPENBOF_AI_TICKETS_COUNT_ALLOCS=1)
-	add_test(NAME engine_sim_ai_tickets_alloc COMMAND engine_sim_ai_tickets_alloc_tests)
 	if(ENGINE_RECAST_FOUND)
 		set_source_files_properties(tests/nav_anim_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_HAS_RECAST=1)
 	endif()
-	add_doctest_source(engine_sim_tests engine_sim_engine_contract tests/engine_contract_test.cpp)
+	add_test(NAME engine_sim_tests COMMAND engine_sim_tests)
+	set_tests_properties(engine_sim_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+
+	# Single shared operator-new allocation counter binary for BT, HFSM, and AI tickets.
+	add_executable(engine_sim_alloc_tests
+		tests/behavior_tree_test.cpp
+		tests/state_machine_test.cpp
+		tests/ai_tickets_test.cpp
+		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
+	)
+	target_link_libraries(engine_sim_alloc_tests PRIVATE engine::sim engine::test_main engine::warnings)
+	target_compile_definitions(engine_sim_alloc_tests PRIVATE
+		OPENBOF_BT_COUNT_ALLOCS=1
+		OPENBOF_HFSM_COUNT_ALLOCS=1
+		OPENBOF_AI_TICKETS_COUNT_ALLOCS=1
+	)
+	add_test(NAME engine_sim_alloc_tests COMMAND engine_sim_alloc_tests)
+	set_tests_properties(engine_sim_alloc_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
 	add_library(test_game_v1 SHARED tests/test_game_v1.cpp)
 	target_link_libraries(test_game_v1 PRIVATE engine::sim engine::warnings)
@@ -241,8 +251,6 @@ if(BUILD_TESTING)
 		target_compile_options(test_module_bad_abi PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>" -fvisibility=hidden -fvisibility-inlines-hidden)
 	endif()
 
-	add_doctest_source(engine_sim_tests engine_sim_hot_reload tests/hot_reload_test.cpp)
-	add_doctest_source(engine_sim_tests engine_sim_module_hot_reload tests/module_hot_reload_test.cpp)
 	target_compile_definitions(engine_sim_tests PRIVATE
 		TEST_GAME_V1_PATH="$<TARGET_FILE:test_game_v1>"
 		TEST_GAME_V2_PATH="$<TARGET_FILE:test_game_v2>"

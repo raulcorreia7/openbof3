@@ -10,11 +10,10 @@ namespace {
 
 constexpr i64 kPercentScale = 100;
 constexpr f64 kTriageThresholdRatio = 0.50;
-constexpr f64 kDifficultyPerLevelPct = 2.0;
-constexpr f64 kDifficultyPerExtraPackPct = 5.0;
+constexpr f64 kDifficultyPerExtraPackPct = 6.0;
 constexpr f64 kRegenDefenseRef = 100.0;
 constexpr f64 kRegenDefenseBonusScale = 0.15;
-constexpr i64 kMaxDifficultyLevelDelta = 200;
+constexpr i64 kPackOnlyDifficultyMaxPct = 124;
 
 [[nodiscard]] i64 ScaleVitalProportional(i64 current, i64 old_max, i64 new_max) noexcept {
     if (current <= 0 || new_max <= 0) return 0;
@@ -65,11 +64,11 @@ i64 EvalTriageUrgencyPct(i64 target_hp, i64 target_max_hp) noexcept {
 }
 
 i64 EvalEncounterDifficultyPct(i64 level_delta, u32 extra_pack_count) noexcept {
-    if (level_delta <= 0 && extra_pack_count == 0u) return kPercentScale;
-    const i64 safe_delta = std::clamp<i64>(level_delta, 0, kMaxDifficultyLevelDelta);
-    const f64 bonus = (static_cast<f64>(safe_delta) * kDifficultyPerLevelPct) +
-                      (static_cast<f64>(extra_pack_count) * kDifficultyPerExtraPackPct);
-    return std::min<i64>(kMaxDifficultyRewardPct, kPercentScale + ClampScaledResult(bonus, 0, kMaxDifficultyRewardPct));
+    (void)level_delta;
+    if (extra_pack_count == 0u) return kPercentScale;
+    const f64 bonus = static_cast<f64>(extra_pack_count) * kDifficultyPerExtraPackPct;
+    return std::min<i64>(kPackOnlyDifficultyMaxPct,
+                         kPercentScale + ClampScaledResult(bonus, 0, kPackOnlyDifficultyMaxPct));
 }
 
 u32 ComputeEnemyPackDelta(EnemyPackScaling mode, i32 encounter_id, EnemyEncounterTier tier, i64 base_level,
@@ -79,6 +78,10 @@ u32 ComputeEnemyPackDelta(EnemyPackScaling mode, i32 encounter_id, EnemyEncounte
     }
     const i64 max_extra = MaxExtraPackForMode(mode);
     if (max_extra <= 0) return 0u;
+    if (mode == EnemyPackScaling::Adaptive) {
+        const i64 dt_extra = std::max<i32>(0, EvalDragonTrialProfile(dragon_trial).pack_delta);
+        return static_cast<u32>(std::clamp<i64>(dt_extra, 0, max_extra));
+    }
     const i64 level_extra = (base_level > 0 && effective_level > base_level && pack_delta_step > 0)
                                 ? ((effective_level - base_level) / pack_delta_step)
                                 : 0;
@@ -86,9 +89,25 @@ u32 ComputeEnemyPackDelta(EnemyPackScaling mode, i32 encounter_id, EnemyEncounte
     return static_cast<u32>(std::clamp<i64>(raw, 0, max_extra));
 }
 
+namespace {
+
+[[nodiscard]] bool IsRegenScalingActive(const RegenScaleRequest& req) noexcept {
+    return req.formula.has_value() || req.field_regen_pct != 0 || req.max_hp > kDefaultPoolRefMax ||
+           req.defense_or_int > 0 || req.dragon_trial > kDragonTrialNeutral;
+}
+
+[[nodiscard]] f64 RegenCurveMultiplier(const RegenScaleRequest& req, f64 scaled) noexcept {
+    if (scaled <= 0.0) return 1.0;
+    const ScalingFormula active_formula = req.formula.value_or(ScalingFormula::Balanced);
+    const f64 dt_mult =
+        EvalDynamicDifficultyCoupling(req.dragon_trial, active_formula == ScalingFormula::Classic).regen_dt_mult;
+    return FormulaProfile(active_formula).regen_mult * dt_mult;
+}
+
+} // namespace
+
 i64 ScaleRegenStep(const RegenScaleRequest& req) noexcept {
-    if (!req.enabled || req.value == 0) return req.value;
-    if (req.field_regen_pct == 0 && req.max_hp <= kDefaultPoolRefMax && req.defense_or_int <= 0) return req.value;
+    if (!req.enabled || req.value == 0 || !IsRegenScalingActive(req)) return req.value;
     f64 scaled = static_cast<f64>(req.value);
     if (req.max_hp > kDefaultRegenRefHp) {
         scaled *= std::sqrt(static_cast<f64>(req.max_hp) / static_cast<f64>(kDefaultRegenRefHp));
@@ -99,6 +118,7 @@ i64 ScaleRegenStep(const RegenScaleRequest& req) noexcept {
     if (req.field_regen_pct != 0) {
         scaled *= (1.0 + static_cast<f64>(req.field_regen_pct) / static_cast<f64>(kPercentScale));
     }
+    scaled *= RegenCurveMultiplier(req, scaled);
     if (scaled > 0.0 && req.current_hp > 0 && req.max_hp > 0) {
         scaled *= static_cast<f64>(EvalTriageUrgencyPct(req.current_hp, req.max_hp)) / static_cast<f64>(kPercentScale);
     }
@@ -121,29 +141,31 @@ i64 ScaleHazardDamage(const HazardScaleRequest& req) noexcept {
 namespace {
 
 [[nodiscard]] i64 ScaleRewardCurrency(const RewardScaleRequest& req) noexcept {
+    const ScalingFormula active_formula = req.formula.value_or(ScalingFormulaFromCurve(req.curve));
     const f64 exp = req.kind == RewardKind::Exp ? kEnemyExpExponent : kEnemyZennyExponent;
-    const i64 base_out =
-        ScaleAnchoredReward(req.value, req.effective_level, req.base_level, exp, ScalingFormulaFromCurve(req.curve));
+    const i64 base_out = ScaleAnchoredReward(req.value, req.effective_level, req.base_level, exp, active_formula);
     const i64 diff_pct = EvalEncounterDifficultyPct(req.effective_level - req.base_level, req.extra_pack_count);
-    const DragonTrialProfile dt = EvalDragonTrialProfile(req.dragon_trial);
+    const i32 eff_lvl = ResolvePartyAvgLevelForWorldTier(req.effective_level, req.party_avg_level);
+    const DragonTrialProfile dt = EvalDragonTrialProfile(req.dragon_trial, eff_lvl, std::max(req.max_level, eff_lvl));
     const f64 dt_mul = req.kind == RewardKind::Exp ? dt.exp_mul : dt.zenny_mul;
     const bool is_scaled = req.effective_level != req.base_level || req.dragon_trial != kDragonTrialNeutral;
-    const f64 boss_bonus = ((req.is_boss || IsBossEncounterTier(req.tier)) && is_scaled) ? kBossRewardBonusFactor : 1.0;
+    const f64 reward_mult = is_scaled ? FormulaProfile(active_formula).enemy_reward_mult : 1.0;
+    const f64 boss_bonus = (req.boss_scaling_mode == BossScalingMode::TieredBosses &&
+                            (req.is_boss || IsBossEncounterTier(req.tier)) && is_scaled)
+                               ? kBossRewardBonusFactor
+                               : 1.0;
     return ClampScaledResult(static_cast<f64>(base_out) *
-                             (static_cast<f64>(diff_pct) / static_cast<f64>(kPercentScale)) * dt_mul * boss_bonus);
+                             (static_cast<f64>(diff_pct) / static_cast<f64>(kPercentScale)) * dt_mul * reward_mult *
+                             boss_bonus);
 }
 
 [[nodiscard]] i64 ScaleRewardReinforcements(const RewardScaleRequest& req) noexcept {
-    if (req.encounter_id != encounter_ids::kRandom || req.tier != EnemyEncounterTier::Normal) return 0;
-    if (req.enemy_pack_scaling != EnemyPackScaling::Off) {
-        return static_cast<i64>(ComputeEnemyPackDelta(req.enemy_pack_scaling, req.encounter_id, req.tier,
-                                                      req.base_level, req.effective_level, req.pack_delta_step,
-                                                      req.dragon_trial));
+    if (req.encounter_id != encounter_ids::kRandom || req.tier != EnemyEncounterTier::Normal ||
+        req.enemy_pack_scaling == EnemyPackScaling::Off) {
+        return 0;
     }
-    const i64 level_extra = (req.base_level > 0 && req.effective_level > req.base_level && req.pack_delta_step > 0)
-                                ? ((req.effective_level - req.base_level) / req.pack_delta_step)
-                                : 0;
-    return level_extra + EvalDragonTrialProfile(req.dragon_trial).pack_delta;
+    return static_cast<i64>(ComputeEnemyPackDelta(req.enemy_pack_scaling, req.encounter_id, req.tier, req.base_level,
+                                                  req.effective_level, req.pack_delta_step, req.dragon_trial));
 }
 
 } // namespace

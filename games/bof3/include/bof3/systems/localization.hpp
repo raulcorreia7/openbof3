@@ -33,6 +33,7 @@ inline constexpr usize kMaxLocalizationValueBytes = 8192u;
 inline constexpr usize kMaxLocalizationTables = 8192u;
 inline constexpr usize kMaxLocalizationTableDepth = 8u;
 inline constexpr usize kMaxLocalizationGlyphs = 120000u;
+inline constexpr usize kMaxLanguageCodeBytes = 32u;
 
 struct BitmapGlyph {
     static constexpr usize kHeight = 16u;
@@ -81,12 +82,13 @@ public:
     [[nodiscard]] static bool IsValidKey(std::string_view key) noexcept;
     [[nodiscard]] static bool IsValidValue(std::string_view value) noexcept;
     [[nodiscard]] static bool IsValidEntry(std::string_view key, std::string_view value) noexcept;
-    [[nodiscard]] static u64 ComputeVfsFingerprint(const io::Vfs& vfs, std::string_view prefix = {});
+    [[nodiscard]] static u64 ComputeVFSFingerprint(const io::Vfs& vfs, std::string_view prefix = {});
 
     [[nodiscard]] bool LoadToml(std::string_view toml_data);
     [[nodiscard]] bool MergeToml(std::string_view toml_data, bool allow_override = true);
-    [[nodiscard]] bool LoadFromVfs(const io::Vfs& vfs, std::string_view prefix = {});
-    [[nodiscard]] bool PollVfsReload(const io::Vfs& vfs);
+    [[nodiscard]] bool LoadFromVFS(const io::Vfs& vfs, std::string_view prefix = {});
+    [[nodiscard]] bool LoadLanguagePackFromVFS(const io::Vfs& vfs, std::string_view code);
+    [[nodiscard]] bool PollVFSReload(const io::Vfs& vfs);
 
     void SetScriptLayer(StringMap entries);
     void SetModLayer(StringMap entries);
@@ -96,6 +98,39 @@ public:
     [[nodiscard]] std::string_view Resolve(std::string_view key, std::string_view fallback = {}) const noexcept;
     [[nodiscard]] std::string_view ResolveSemantic(std::string_view domain, std::string_view id,
                                                    std::string_view fallback = {}) const noexcept;
+    [[nodiscard]] std::string_view ResolveItem(std::string_view id, std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("game.item", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveVitalItem(std::string_view id,
+                                                    std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("game.vital_item", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveWeapon(std::string_view id, std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("game.weapon", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveArmor(std::string_view id, std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("game.armor", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveAccessory(std::string_view id,
+                                                    std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("game.accessory", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveAbility(std::string_view id, std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("game.ability", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveCharacter(std::string_view id,
+                                                    std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("game.character", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveEnemy(std::string_view id, std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("game.enemy", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveMaster(std::string_view id, std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("master", id, fallback);
+    }
+    [[nodiscard]] std::string_view ResolveArea(std::string_view id, std::string_view fallback = {}) const noexcept {
+        return ResolveSemantic("area", id, fallback);
+    }
     [[nodiscard]] bool ContainsPrefix(std::string_view prefix) const noexcept;
     [[nodiscard]] usize LocalEntryCount() const noexcept { return m_local_strings.size(); }
     [[nodiscard]] bool HasTranslations() const noexcept;

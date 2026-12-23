@@ -16,7 +16,6 @@ inline constexpr f64 kEnemyApExponent = kEncounterTierExponents[0].ap;
 inline constexpr f64 kEnemyCoreStatExponent = kEncounterTierExponents[0].power;
 inline constexpr f64 kEnemyDefenseExponent = kEncounterTierExponents[0].defense;
 inline constexpr f64 kEnemyAgiExponent = kEncounterTierExponents[0].agility;
-inline constexpr f64 kEnemyIntExponent = kEncounterTierExponents[0].intelligence;
 inline constexpr f64 kEnemyAbilityExponent = kEncounterTierExponents[0].ability;
 inline constexpr f64 kEnemyExpExponent = 2.00;
 inline constexpr f64 kEnemyZennyExponent = 1.60;
@@ -24,8 +23,8 @@ inline constexpr i32 kSpellCritDefaultModernPct = 10;
 inline constexpr i32 kSpellCritMaxNonGuaranteedPct = 75;
 inline constexpr i32 kSpellCritIntDivisor = 20;
 inline constexpr i32 kSpellCritPhysShareDivisor = 4;
-inline constexpr i32 kSpellCritModernBonusPct = 3;
-inline constexpr i32 kSpellCritLuckyBonusPct = 8;
+inline constexpr i32 kSpellCritModernBonusPct = 2;
+inline constexpr i32 kSpellCritLuckyBonusPct = 4;
 inline constexpr i64 kSpellCritPartyEdgePct = 10;
 inline constexpr i64 kSpellCritDamagePct = 150;
 inline constexpr f64 kConsumableIntFactor = 0.50;
@@ -43,7 +42,7 @@ inline constexpr i64 kDefaultHazardRefHp = kLegacyRefVitalScale - 1;
 inline constexpr i64 kDefaultApDrainIntDivisor = 2;
 inline constexpr i64 kDefaultHpHybridScaleDivisor = 4;
 inline constexpr i32 kNeutralRatePct = 100;
-inline constexpr i32 kLuckyExtraEdgePct = 5;
+inline constexpr i32 kLuckyExtraEdgePct = 2;
 inline constexpr i32 kPartyHazardMitigationPct = 10;
 inline constexpr i64 kSentinelVitalValue = 65535;
 inline constexpr u32 kUnboundedPackSize = 0u;
@@ -53,6 +52,9 @@ inline constexpr f64 kPlayerStatHalfK = 220.0;
 inline constexpr f64 kOverdriveBoostBonusPct = 18.0;
 inline constexpr i32 kOverdriveEdgeBonusPct = 4;
 inline constexpr i32 kOverdriveSpellCritBonusPct = 4;
+inline constexpr i32 kOverdriveGrowthBonusPct = 6;
+inline constexpr i32 kOverdrivePercentHpBonusPct = 6;
+inline constexpr f64 kEnemyDefMultDamping = 0.5;
 inline constexpr f64 kGrowthEarlyKnee = 40.0;
 inline constexpr f64 kGrowthLegacyCap = 99.0;
 inline constexpr f64 kGrowthEarlyEnd = 42.0;
@@ -91,6 +93,7 @@ enum class EnemyAbilityKind : u8 {
     StatChange,
 };
 enum class ItemEffectKind : u8 { HpHeal = 0, ApRestore, Offensive };
+enum class ItemUseSource : u8 { Consumable = 0, WeaponEffect = 1, ArmorEffect = 2, AccessoryEffect = 3 };
 enum class RewardKind : u8 { Exp = 0, Zenny, PackCount, Reinforcements };
 enum class EconomyKind : u8 { ShopBuy = 0, ShopSell, InnCost, ApCost };
 enum class AdventureRateKind : u8 { CasinoPayout = 0, FairyBuildPower, FishingBite, DropRate, StealRate, EscapeRate };
@@ -111,7 +114,7 @@ struct EnemyScalingConfig {
     bool enabled = false;
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
     ScalingFormula formula = ScalingFormula::Balanced;
-    BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
+    BossScalingMode boss_scaling_mode = BossScalingMode::Native;
     EnemyPackScaling enemy_pack_scaling = EnemyPackScaling::Off;
     bool overdrive_boost = false;
     f64 hp_exponent = kEnemyHpExponent;
@@ -145,6 +148,8 @@ struct EnemyStatScaleRequest {
     BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
+    i32 party_avg_level = 0;
+    i32 max_level = kTrialLegacyCapLevel;
 };
 struct AbilityScaleRequest {
     i64 value = 0;
@@ -168,6 +173,8 @@ struct AbilityScaleRequest {
     BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
+    i32 party_avg_level = 0;
+    i32 max_level = kTrialLegacyCapLevel;
 };
 struct HealScaleRequest {
     i64 value = 0;
@@ -189,6 +196,8 @@ struct HealScaleRequest {
     BossScalingMode boss_scaling_mode = BossScalingMode::TieredBosses;
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
+    i32 party_avg_level = 0;
+    i32 max_level = kTrialLegacyCapLevel;
 };
 struct ItemScaleRequest {
     i64 amount = 0;
@@ -204,6 +213,11 @@ struct ItemScaleRequest {
     bool lucky_bonus = false;
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
     bool enabled = true;
+    ItemUseSource source = ItemUseSource::Consumable;
+    i64 user_pwr = 0;
+    Opt<ScalingFormula> formula = std::nullopt;
+    bool overdrive_boost = false;
+    i32 dragon_trial = kDragonTrialNeutral;
 };
 struct RegenScaleRequest {
     i64 value = 0;
@@ -213,6 +227,8 @@ struct RegenScaleRequest {
     i32 field_regen_pct = 0;
     bool favored_party = false;
     bool enabled = true;
+    Opt<ScalingFormula> formula = std::nullopt;
+    i32 dragon_trial = kDragonTrialNeutral;
 };
 struct HazardScaleRequest {
     i64 value = 0;
@@ -235,6 +251,10 @@ struct RewardScaleRequest {
     EnemyEncounterTier tier = EnemyEncounterTier::Normal;
     EnemyPackScaling enemy_pack_scaling = EnemyPackScaling::Off;
     i32 encounter_id = encounter_ids::kRandom;
+    Opt<ScalingFormula> formula = std::nullopt;
+    BossScalingMode boss_scaling_mode = BossScalingMode::Native;
+    i32 party_avg_level = 0;
+    i32 max_level = kTrialLegacyCapLevel;
 };
 struct EconomyScaleRequest {
     i64 value = 0;
@@ -283,7 +303,13 @@ struct AdventureScaleRequest {
 [[nodiscard]] constexpr bool IsSentinelVital(i64 value) noexcept {
     return value == kSentinelVitalValue;
 }
+[[nodiscard]] constexpr i32 ResolvePartyAvgLevelForWorldTier(i64 effective_level, i32 party_avg_level) noexcept {
+    if (party_avg_level > 0) return party_avg_level;
+    return static_cast<i32>(effective_level > 0 ? effective_level : 1);
+}
 [[nodiscard]] bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept;
+[[nodiscard]] i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boost = false,
+                                         i32 dragon_trial = kDragonTrialNeutral) noexcept;
 [[nodiscard]] f64 EvalEffectiveGrowthLevel(f64 lvl) noexcept;
 [[nodiscard]] f64 EvalAnchoredLevelRatio(i64 target_level, i64 base_level, ScalingFormula formula) noexcept;
 [[nodiscard]] f64 EvalCurveFactor(i64 target_level, i64 base_level, sim::ScaleCurve curve) noexcept;

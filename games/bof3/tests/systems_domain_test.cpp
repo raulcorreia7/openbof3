@@ -2,8 +2,11 @@
 #include <bof3/systems/battle.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
+#include <bof3/systems/post_battle_recovery.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/systems/ui_contracts.hpp>
+#include <engine/base/io/vfs.hpp>
+#include <engine/base/platform/directory_mount.hpp>
 
 #include <doctest/doctest.h>
 #include <memory>
@@ -327,14 +330,14 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
                                     .atk_agi = 50,
                                     .def_agi = 50,
                                     .is_party_attacker = true,
-                                    .rng_mode = sim::RngMode::Modern}) == sim::EvalTrueHit2rn(93));
+                                    .rng_mode = sim::RngMode::Modern}) == sim::EvalTrueHit2rn(92));
     CHECK(EvalPhysicalEvadeChancePct({.raw_evasion = 30,
                                       .atk_agi = 50,
                                       .def_agi = 50,
                                       .atk_accuracy = 90,
                                       .is_party_defender = true,
                                       .rng_mode = sim::RngMode::Modern,
-                                      .overdrive_scaling = true}) == 42);
+                                      .overdrive_scaling = true}) == 40);
     CHECK(EvalPhysicalEvadeChancePct({.raw_evasion = 90,
                                       .atk_agi = 1,
                                       .def_agi = 500,
@@ -360,6 +363,57 @@ TEST_CASE("bof3 systems: 8v16 battle, affixes, boss phases, and ruleset swap") {
         if (modern_rules.CheckHitWithAttacker(95.0, slow_attacker, agile_defender, false, hit_rng_b)) ++hits_high_eva;
     }
     CHECK(hits_high_eva < hits_no_eva - 100);
+
+    // Revive, status/ability, and stat-change helpers.
+    CHECK(static_cast<u8>(HitChanceMode::StatChangeDelta) == 4u);
+    CHECK(EvalReviveHitChancePct({.rng_mode = sim::RngMode::Original, .scaling_active = false}) == 75);
+    CHECK(EvalReviveHitChancePct({.rng_mode = sim::RngMode::Modern}) == 100);
+    CHECK(EvalReviveHitChancePct({.rng_mode = sim::RngMode::Lucky}) == 100);
+    CHECK(EvalReviveHitChancePct({.rng_mode = sim::RngMode::Original, .scaling_active = true}) == 100);
+    CHECK(EvalStatusAbilityHitChancePct({.raw_hit_pct = 10, .resistance_pct = 0, .same_side_helpful = true}) == 100);
+    CHECK(EvalStatusAbilityHitChancePct({.raw_hit_pct = 90, .resistance_pct = 0}) == 0);
+    CHECK(EvalStatusAbilityHitChancePct(
+              {.raw_hit_pct = 10, .atk_int = 1, .def_int = 500, .resistance_pct = 50, .is_party_caster = false}) == 35);
+    CHECK(EvalStatusAbilityHitChancePct({.raw_hit_pct = 95,
+                                         .atk_int = 500,
+                                         .def_int = 1,
+                                         .resistance_pct = 100,
+                                         .is_party_caster = true,
+                                         .rng_mode = sim::RngMode::Original}) == 95);
+    CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 0}) == 10);
+    CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 180}) == 12);
+    CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 10000, .is_party_caster = true, .overdrive_boost = true}) == 15);
+    CHECK(EvalStatChangeDelta({.delta = 45, .atk_int = 10000, .is_party_caster = true, .overdrive_boost = true}) == 50);
+    CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = false}) == -26);
+    CHECK(EvalStatChangeDelta({.delta = -20, .atk_int = 500, .def_int = 1, .target_is_boss = true}) == -18);
+    CHECK(EvalStatChangeDelta({.delta = -30, .atk_int = 500, .def_int = 1, .target_is_boss = false}) == -30);
+    CHECK(EvalStatChangeDelta({.delta = -30, .atk_int = 500, .def_int = 1, .target_is_boss = true}) == -22);
+    CHECK(EvalStatChangeDelta({.delta = 10, .atk_int = 200, .formula = ScalingFormula::Overdrive}) >
+          EvalStatChangeDelta({.delta = 10, .atk_int = 200, .formula = ScalingFormula::Classic}));
+    CHECK(EvalPhysicalHitChancePct({.raw_accuracy = 80,
+                                    .atk_agi = 100,
+                                    .def_agi = 50,
+                                    .is_party_attacker = true,
+                                    .rng_mode = sim::RngMode::Original,
+                                    .formula = ScalingFormula::Overdrive}) >
+          EvalPhysicalHitChancePct({.raw_accuracy = 80,
+                                    .atk_agi = 100,
+                                    .def_agi = 50,
+                                    .is_party_attacker = true,
+                                    .rng_mode = sim::RngMode::Original,
+                                    .formula = ScalingFormula::Tactical}));
+    CHECK(EvalStatusAbilityHitChancePct({.raw_hit_pct = 60,
+                                         .atk_int = 120,
+                                         .def_int = 60,
+                                         .is_party_caster = true,
+                                         .rng_mode = sim::RngMode::Original,
+                                         .formula = ScalingFormula::Overdrive}) >
+          EvalStatusAbilityHitChancePct({.raw_hit_pct = 60,
+                                         .atk_int = 120,
+                                         .def_int = 60,
+                                         .is_party_caster = true,
+                                         .rng_mode = sim::RngMode::Original,
+                                         .formula = ScalingFormula::Classic}));
 
     // Multi-phase boss StateMachine + blocking boss part.
     BaseAttributes boss_base{};
@@ -485,6 +539,63 @@ TEST_CASE("bof3 systems: classic vs modern UI swap and typed domain catalog") {
     CHECK(catalog.DispatchBossSpawn(reg, boss001, roster.active_members[0]) == 1u);
     CHECK(catalog.DispatchMagicCast(reg, flare, roster.active_members[0]) == 1u);
     CHECK(hooks_fired == 4u);
+}
+
+TEST_CASE("bof3 systems: party change anywhere modes and VFS sprite/palette reload") {
+    entt::registry reg;
+    PartyRoster roster;
+
+    const entt::entity ryu = SpawnCombatant(reg, BaseAttributes{}, true);
+    const entt::entity nina = SpawnCombatant(reg, BaseAttributes{}, true);
+    const entt::entity peco = SpawnCombatant(reg, BaseAttributes{}, true);
+    reg.emplace<PartyCondition>(ryu, PartyCondition{kStatusNone, 0, 10, 100, true});
+    reg.emplace<PartyCondition>(nina, PartyCondition{kStatusNone, 0, 10, 100, true});
+    reg.emplace<PartyCondition>(peco, PartyCondition{kStatusNone, 0, 10, 100, false});
+
+    REQUIRE(AddPartyMember(roster, ryu, true));
+    REQUIRE(AddPartyMember(roster, nina, false));
+    REQUIRE(AddPartyMember(roster, peco, false));
+
+    // Off rejects all swaps.
+    CHECK_FALSE(CanSwapPartyMember(reg, roster, nina, PartyChangeMode::Off));
+    CHECK_FALSE(CanSwapPartyMember(reg, roster, peco, PartyChangeMode::Off));
+    CHECK_FALSE(SwapPartyMemberAnywhere(reg, roster, ryu, nina, PartyChangeMode::Off));
+
+    // AnywhereJoined accepts joined reserve members and rejects unjoined ones.
+    CHECK(CanSwapPartyMember(reg, roster, nina, PartyChangeMode::AnywhereJoined));
+    CHECK_FALSE(CanSwapPartyMember(reg, roster, peco, PartyChangeMode::AnywhereJoined));
+    CHECK_FALSE(SwapPartyMemberAnywhere(reg, roster, ryu, peco, PartyChangeMode::AnywhereJoined));
+
+    // Build an in-memory VFS with Nina's sprite and palette only (no peco palette).
+    auto mount = io::MakeMemoryMount({
+        {"sprites/nina.bin", {std::byte{0x01}}},
+        {"palettes/nina.pal", {std::byte{0x02}}},
+        {"sprites/peco.bin", {std::byte{0x03}}},
+    });
+    REQUIRE(mount.has_value());
+    io::Vfs vfs;
+    vfs.Add(*mount);
+
+    PartySwapSpriteReload nina_reload{};
+    nina_reload.sprite_vfs_path = "sprites/nina.bin";
+    nina_reload.palette_vfs_path = "palettes/nina.pal";
+    REQUIRE(SwapPartyMemberAnywhere(reg, roster, ryu, nina, PartyChangeMode::AnywhereJoined, &nina_reload, &vfs));
+    CHECK(roster.leader == nina);
+    CHECK(nina_reload.member == nina);
+    CHECK(nina_reload.sprite_loaded);
+    CHECK(nina_reload.palette_loaded);
+
+    // AnywhereAll allows unjoined reserve members, marks joined=true, and reports VFS reload status.
+    CHECK(CanSwapPartyMember(reg, roster, peco, PartyChangeMode::AnywhereAll));
+    PartySwapSpriteReload peco_reload{};
+    peco_reload.sprite_vfs_path = "sprites/peco.bin";
+    peco_reload.palette_vfs_path = "palettes/missing.pal";
+    REQUIRE(SwapPartyMemberAnywhere(reg, roster, nina, peco, PartyChangeMode::AnywhereAll, &peco_reload, &vfs));
+    CHECK(roster.leader == peco);
+    CHECK(reg.get<PartyCondition>(peco).joined);
+    CHECK(peco_reload.member == peco);
+    CHECK(peco_reload.sprite_loaded);
+    CHECK_FALSE(peco_reload.palette_loaded);
 }
 
 } // namespace

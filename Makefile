@@ -140,16 +140,20 @@ RPI3_MAX_RSS_MIB ?= 256
 STEAMDECK_MAX_RSS_MIB ?= 512
 
 test-rpi3: build/linux-dev/build.ninja ## Verify 4-core RPI3 memory budget and base/client/headless tests.
-	cmake --build --preset linux-dev -j 4 --target engine_client_zero_frame_alloc_tests engine_base_tests engine_client_tests openbof_headless
+	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests engine_base_tests engine_client_tests openbof_headless
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
-		ctest --preset linux-dev --output-on-failure -R '^(engine_client_zero_frame_alloc|engine_base_arena|engine_base_logging_memory|engine_client_platform)$$'
+		./build/linux-dev/tests/engine_client_alloc_tests '--source-file=*/zero_frame_alloc_test.cpp'
+	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
+		./build/linux-dev/tests/engine_base_tests '--source-file=*/arena.cpp,*/logging_memory.cpp'
+	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
+		./build/linux-dev/tests/engine_client_tests '--source-file=*/platform_test.cpp'
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
 		./build/linux-dev/bin/openbof_headless --pack sdk/tests/external --ticks 120 --verify-zero-alloc --verify-formats
 
 test-steamdeck: build/linux-dev/build.ninja ## Verify Steam Deck RSS budget and GLIBC compatibility ceiling.
-	cmake --build --preset linux-dev -j 4 --target engine_client_zero_frame_alloc_tests openbof_headless
+	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests openbof_headless
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile steamdeck --max-rss-mib $(STEAMDECK_MAX_RSS_MIB) -- \
-		ctest --preset linux-dev --output-on-failure -R '^engine_client_zero_frame_alloc$$'
+		./build/linux-dev/tests/engine_client_alloc_tests '--source-file=*/zero_frame_alloc_test.cpp'
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile steamdeck --max-rss-mib $(STEAMDECK_MAX_RSS_MIB) -- \
 		./build/linux-dev/bin/openbof_headless --pack sdk/tests/external --ticks 120 --verify-zero-alloc --verify-formats
 	python3 -B tools/check_target_profile.py --profile steamdeck --max-glibc $(GLIBC_MAX_VERSION) --elf-dir build/linux-dev/bin --elf-dir build/linux-dev/lib
@@ -226,7 +230,7 @@ bench: ## Measure release hot paths.
 	$(HEADLESS_ENV) build/bench/benchmarks/openbof_benchmarks
 
 tsan: build/linux-tsan/build.ninja ## Configure, build, and test concurrency suite with TSan (headless isolated).
-	cmake --build --preset linux-tsan -j $(JOBS) --target base_io_tests engine_base_tests engine_sim_tests engine_client_audio_tests
+	cmake --build --preset linux-tsan -j $(JOBS) --target engine_base_tests engine_sim_tests engine_client_tests
 	$(HEADLESS_ENV) ctest --preset linux-tsan -j $(JOBS)
 
 ##@ Check

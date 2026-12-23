@@ -7,23 +7,7 @@
 #include <vector>
 
 #if defined(OPENBOF_HFSM_COUNT_ALLOCS) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-namespace {
-thread_local bool g_track_hfsm_allocs = false;
-std::atomic<core::u64> g_hfsm_alloc_count{0u};
-} // namespace
-
-void* operator new(core::usize size) {
-    if (g_track_hfsm_allocs) g_hfsm_alloc_count.fetch_add(1u, std::memory_order_relaxed);
-    void* p = std::malloc(size == 0u ? 1u : size);
-    if (p == nullptr) throw std::bad_alloc();
-    return p;
-}
-void operator delete(void* ptr) noexcept {
-    std::free(ptr);
-}
-void operator delete(void* ptr, core::usize) noexcept {
-    std::free(ptr);
-}
+  #include <fixtures/allocation_counter.hpp>
 #endif
 
 namespace {
@@ -246,13 +230,11 @@ TEST_CASE("state_machine: builder validation and zero-alloc steady-state update"
     fsm.Update(0.016f, &log);
 
 #if defined(OPENBOF_HFSM_COUNT_ALLOCS) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    g_hfsm_alloc_count.store(0u, std::memory_order_relaxed);
-    g_track_hfsm_allocs = true;
+    const fixtures::AllocationCounter alloc_counter;
 #endif
     for (u32 i = 0u; i < 200u; ++i) fsm.Update(0.016f, &log);
 #if defined(OPENBOF_HFSM_COUNT_ALLOCS) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
-    g_track_hfsm_allocs = false;
-    CHECK(g_hfsm_alloc_count.load(std::memory_order_relaxed) == 0u);
+    CHECK(alloc_counter.Finish() == 0u);
 #endif
 }
 

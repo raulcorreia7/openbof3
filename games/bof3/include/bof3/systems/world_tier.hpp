@@ -23,16 +23,9 @@ inline constexpr i32 kDragonTrialBroodMax = 12;
 inline constexpr i32 kDragonTrialMaxPreset = 16;
 
 inline constexpr f64 kMagicWardHalfK = 250.0;
-inline constexpr f64 kBossHpExponent = 1.16;
-inline constexpr f64 kBossApExponent = 0.86;
-inline constexpr f64 kBossCoreStatExponent = 0.90;
-inline constexpr f64 kBossDefenseExponent = 0.78;
-inline constexpr f64 kBossAgiExponent = 0.54;
-inline constexpr f64 kBossIntExponent = 0.85;
-inline constexpr f64 kBossAbilityExponent = 0.47;
-inline constexpr f64 kBossTrialHpBonusPerTier = 0.015;
-inline constexpr f64 kBossTrialCoreBonusPerTier = 0.008;
-inline constexpr f64 kOverdrivePressureMul = 1.04;
+inline constexpr f64 kBossTrialHpBonusPerTier = 0.012;
+inline constexpr f64 kBossTrialCoreBonusPerTier = 0.006;
+inline constexpr f64 kOverdrivePressureMul = 1.03;
 inline constexpr f64 kBossRewardBonusFactor = 1.25;
 inline constexpr f64 kBroodHpBase = 1.10;
 inline constexpr f64 kBroodApBase = 1.06;
@@ -135,6 +128,38 @@ struct DragonTrialProfile {
     if (is_def) return profile.def_mul;
     if (is_agi) return profile.agi_mul;
     return profile.core_stat_mul;
+}
+
+inline constexpr i32 kCouplingGrowthStepTiers = 4;
+inline constexpr i32 kCouplingGrowthMaxBonusPct = 4;
+inline constexpr f64 kCouplingHealPerTier = 0.015;
+inline constexpr f64 kCouplingHealMaxBonus = 0.24;
+inline constexpr f64 kCouplingBuffPerTierPct = 0.75;
+inline constexpr f64 kCouplingBuffMaxBonusPct = 12.0;
+inline constexpr f64 kCouplingRegenPerTier = 0.02;
+inline constexpr f64 kCouplingRegenMaxBonus = 0.20;
+inline constexpr f64 kCouplingClassicCurveAdj = 0.85;
+
+struct DynamicDifficultyCoupling {
+    i32 growth_bonus_pct = 0;
+    f64 heal_item_mult = 1.0;
+    f64 buff_dt_bonus_pct = 0.0;
+    f64 regen_dt_mult = 1.0;
+};
+
+// Bounded positive Dragon Trial coupling keeping party growth, heals, buffs, and regen viable at DT+12/+16.
+[[nodiscard]] inline DynamicDifficultyCoupling EvalDynamicDifficultyCoupling(i32 dragon_trial,
+                                                                             bool is_classic = false) noexcept {
+    DynamicDifficultyCoupling out{};
+    if (dragon_trial <= kDragonTrialNeutral) return out;
+    const i32 pos_dt = std::min(dragon_trial, kDragonTrialMaxPreset);
+    const auto dt_f = static_cast<f64>(pos_dt);
+    const f64 curve_adj = is_classic ? kCouplingClassicCurveAdj : 1.0;
+    out.growth_bonus_pct = std::min(kCouplingGrowthMaxBonusPct, pos_dt / kCouplingGrowthStepTiers);
+    out.heal_item_mult = 1.0 + (std::min(kCouplingHealMaxBonus, kCouplingHealPerTier * dt_f) * curve_adj);
+    out.buff_dt_bonus_pct = std::min(kCouplingBuffMaxBonusPct, kCouplingBuffPerTierPct * dt_f) * curve_adj;
+    out.regen_dt_mult = 1.0 + std::min(kCouplingRegenMaxBonus, kCouplingRegenPerTier * dt_f);
+    return out;
 }
 
 } // namespace bof3::systems

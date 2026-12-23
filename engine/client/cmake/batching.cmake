@@ -7,10 +7,5 @@ target_sources(engine_client PUBLIC
 )
 
 if(BUILD_TESTING)
-	add_executable(engine_client_draw_batcher_tests
-		tests/draw_batcher_test.cpp
-		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
-	)
-	target_link_libraries(engine_client_draw_batcher_tests PRIVATE engine::client engine::base engine::test_main engine::warnings)
-	add_test(NAME engine_client_draw_batcher COMMAND engine_client_draw_batcher_tests)
+	target_sources(engine_client_alloc_tests PRIVATE tests/draw_batcher_test.cpp)
 endif()

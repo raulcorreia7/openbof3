@@ -40,10 +40,10 @@ TEST_CASE("enemy_scaling covers anchored ScaleEnemyStat, ScaleReward, and unboun
 
     CHECK(ScaleReward({100, RewardKind::Exp, kBaseLevel, kDoubleLevel, 4, 0, 0u, sim::ScaleCurve::Classic}) > 300);
     CHECK(ScaleReward({100, RewardKind::Zenny, kBaseLevel, kDoubleLevel, 4, 0, 0u, sim::ScaleCurve::Classic}) > 250);
-    CHECK(ScaleReward({kBasePackCount, RewardKind::PackCount, kBaseLevel, kHighTargetLevel, 4, 0}) == 36);
-    CHECK(ScaleReward({0, RewardKind::Reinforcements, kBaseLevel, kHighTargetLevel, 4, 0}) == 30);
+    CHECK(ScaleReward({kBasePackCount, RewardKind::PackCount, kBaseLevel, kHighTargetLevel, 4, 0}) == kBasePackCount);
+    CHECK(ScaleReward({0, RewardKind::Reinforcements, kBaseLevel, kHighTargetLevel, 4, 0}) == 0);
     CHECK(EvalEncounterDifficultyPct(0, 0u) == 100);
-    CHECK(EvalEncounterDifficultyPct(20, 4u) == 160);
+    CHECK(EvalEncounterDifficultyPct(20, 4u) == 124);
 
     EnemyScalingConfig cfg{};
     cfg.enabled = true;
@@ -92,21 +92,33 @@ TEST_CASE("enemy_scaling classifies all 56 retail encounter IDs and enemy ID ove
         CHECK(static_cast<u8>(tier) <= static_cast<u8>(EnemyEncounterTier::SuperBoss));
     }
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kMinerEngineer) == EnemyEncounterTier::Normal);
-    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kRocky) == EnemyEncounterTier::Normal);
-    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kPooch) == EnemyEncounterTier::Normal);
-    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kBully) == EnemyEncounterTier::Normal);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kGaryMogu) == EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kNueMountGlaus) == EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kNueCave) == EnemyEncounterTier::MajorBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kWorkerOperator) == EnemyEncounterTier::MiniBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kRocky) == EnemyEncounterTier::MiniBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kPooch) == EnemyEncounterTier::MiniBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kBully) == EnemyEncounterTier::MiniBoss);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kBalioSunderCapture) == EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kBalioSunderCapture, 0x41u) == EnemyEncounterTier::ScriptedEvent);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kBalioSunderRescue, 0x41u) == EnemyEncounterTier::MajorBoss);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kBeydTraining1) == EnemyEncounterTier::ScriptedEvent);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kTorast) == EnemyEncounterTier::MiniBoss);
-    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kContestGarr) == EnemyEncounterTier::MiniBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kContestEmitai) == EnemyEncounterTier::MajorBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kContestGarr) == EnemyEncounterTier::MajorBoss);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kBeydZigDuel) == EnemyEncounterTier::MiniBoss);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kSample1) == EnemyEncounterTier::MiniBoss);
-    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kManmo) == EnemyEncounterTier::MiniBoss);
-    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kChimera) == EnemyEncounterTier::MiniBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kManmo) == EnemyEncounterTier::MajorBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kChimera) == EnemyEncounterTier::MajorBoss);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kHugeSlug) == EnemyEncounterTier::MiniBoss);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kShroom) == EnemyEncounterTier::MiniBoss);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kMyria) == EnemyEncounterTier::SuperBoss);
     CHECK(ClassifyEnemyEncounterTier(encounter_ids::kDragonLord) == EnemyEncounterTier::SuperBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kRandom, enemy_ids::kDragonLord) == EnemyEncounterTier::SuperBoss);
+    CHECK(ClassifyEnemyEncounterTier(encounter_ids::kRandom, enemy_ids::kMyria) == EnemyEncounterTier::SuperBoss);
+    CHECK(IsMajorBossEnemy(0x41u));
+    CHECK(static_cast<u8>(EnemyFamily::Dragon) == 1u);
+    CHECK(static_cast<u8>(EnemyFamily::Demon) == 4u);
     CHECK(ClassifyEnemyEncounterTier(56) == EnemyEncounterTier::MajorBoss);
 
     CHECK_FALSE(IsBossEncounterTier(EnemyEncounterTier::Normal));
@@ -159,11 +171,11 @@ TEST_CASE("enemy_scaling covers 5 formulas, overdrive_boost, DEF < PWR tiers, an
     CHECK(balanced.party_edge_pct == 5);
     CHECK(balanced.boss_pressure_mul == doctest::Approx(1.00));
     CHECK(dynamic.mid_curve_boost == doctest::Approx(0.12));
-    CHECK(dynamic.boss_pressure_mul == doctest::Approx(1.02));
+    CHECK(dynamic.boss_pressure_mul == doctest::Approx(1.00));
     CHECK(tactical.party_edge_pct == 2);
-    CHECK(tactical.boss_pressure_mul == doctest::Approx(1.05));
+    CHECK(tactical.boss_pressure_mul == doctest::Approx(1.04));
     CHECK(overdrive.mid_curve_boost == doctest::Approx(0.16));
-    CHECK(overdrive.boss_pressure_mul == doctest::Approx(1.08));
+    CHECK(overdrive.boss_pressure_mul == doctest::Approx(1.06));
     CHECK(overdrive.skill_cap_pct == 65);
     CHECK(overdrive.magic_cap_pct == 75);
     CHECK(overdrive.heal_cap_pct == 70);
@@ -327,7 +339,7 @@ TEST_CASE("enemy_scaling DragonTrial and SpellCrit remain accurate and bounded")
     CHECK(whelp3.exp_mul == doctest::Approx(std::pow(0.94, 3.0)));
     CHECK(EvalDragonTrialProfile(-10).exp_mul == doctest::Approx(0.70));
 
-    // Boss Dragon Trial bonus (+0.015 HP, +0.008 PWR/INT/Ability) and overdrive_boost (1.04) never affect DEF/AP/AGI.
+    // Boss Dragon Trial bonus (+0.012 HP, +0.006 PWR/INT/Ability) and heroic boost (1.03) never affect DEF/AP/AGI.
     const i64 boss_def_base =
         ScaleEnemyStat({1000, EnemyStatKind::Defense, 10, 10, sim::ScaleCurve::Classic, 10, true, true,
                         EnemyEncounterTier::MajorBoss, BossScalingMode::TieredBosses, ScalingFormula::Classic, false});
@@ -342,8 +354,12 @@ TEST_CASE("enemy_scaling DragonTrial and SpellCrit remain accurate and bounded")
     const i64 boss_hp_od =
         ScaleEnemyStat({1000, EnemyStatKind::Hp, 10, 10, sim::ScaleCurve::Classic, 10, true, true,
                         EnemyEncounterTier::MajorBoss, BossScalingMode::TieredBosses, ScalingFormula::Classic, true});
-    CHECK(boss_hp_base == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.15)));
-    CHECK(boss_hp_od == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.15 * 1.04)));
+    CHECK(boss_hp_base == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.12)));
+    CHECK(boss_hp_od == static_cast<i64>(std::llround(1000.0 * std::pow(1.10, 10.0) * 1.12 * 1.03)));
+    CHECK_FALSE(HeroicBoostActive(ScalingFormula::Overdrive, true));
+    CHECK(HeroicBoostActive(ScalingFormula::Balanced, true));
+    CHECK(ComputeEnemyPackDelta(EnemyPackScaling::Adaptive, encounter_ids::kRandom, EnemyEncounterTier::Normal, 10, 50,
+                                4, 16) == 4u);
 
     CHECK(EvalSpellCritChancePct({.base_pct = 0}) == 0);
     CHECK(EvalSpellCritChancePct({.base_pct = 100}) == 100);
@@ -402,6 +418,68 @@ TEST_CASE("enemy_scaling covers items, regen, hazards, economy, agile crits, and
     CHECK(ScaleEconomyPrice({500, EconomyKind::InnCost, 150}) == 750);
     CHECK(ScaleAdventureRate({100, AdventureRateKind::DropRate, 100, 100, 400, 0, 0u}) <
           ScaleAdventureRate({100, AdventureRateKind::DropRate, 100, 400, 100, 0, 0u}));
+
+    // Full-spectrum ScalingFormulaProfile differentiation across all domains.
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Classic, false) == 20);
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, false) >
+          ScalePlayerLevelUpGain(20, ScalingFormula::Dynamic, false));
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, true) ==
+          ScalePlayerLevelUpGain(20, ScalingFormula::Overdrive, false));
+    CHECK(ScalePlayerLevelUpGain(20, ScalingFormula::Dynamic, true) >
+          ScalePlayerLevelUpGain(20, ScalingFormula::Dynamic, false));
+    CHECK(ScaleEnemyStat({1000, EnemyStatKind::Power, 10, 50, sim::ScaleCurve::Revamped, 0, false, true,
+                          EnemyEncounterTier::Normal, BossScalingMode::TieredBosses, ScalingFormula::Overdrive}) >
+          ScaleEnemyStat({1000, EnemyStatKind::Power, 10, 50, sim::ScaleCurve::Revamped, 0, false, true,
+                          EnemyEncounterTier::Normal, BossScalingMode::TieredBosses, ScalingFormula::Classic}));
+    CHECK(ScaleReward({100, RewardKind::Exp, 10, 10, 4, 0, 0u, sim::ScaleCurve::Revamped, 4, false, true,
+                       EnemyEncounterTier::Normal, EnemyPackScaling::Off, encounter_ids::kRandom,
+                       ScalingFormula::Overdrive}) >
+          ScaleReward({100, RewardKind::Exp, 10, 10, 4, 0, 0u, sim::ScaleCurve::Revamped, 4, false, true,
+                       EnemyEncounterTier::Normal, EnemyPackScaling::Off, encounter_ids::kRandom,
+                       ScalingFormula::Classic}));
+    CHECK(ScaleItemEffect({.amount = 100,
+                           .kind = ItemEffectKind::Offensive,
+                           .user_int = 40,
+                           .base_level = 10,
+                           .effective_level = 10,
+                           .scaling_pct = 100,
+                           .favored_party = true,
+                           .source = ItemUseSource::WeaponEffect,
+                           .user_pwr = 400,
+                           .formula = ScalingFormula::Overdrive}) >
+          ScaleItemEffect({.amount = 100,
+                           .kind = ItemEffectKind::Offensive,
+                           .user_int = 40,
+                           .base_level = 10,
+                           .effective_level = 10,
+                           .scaling_pct = 100,
+                           .favored_party = true,
+                           .source = ItemUseSource::Consumable,
+                           .user_pwr = 400,
+                           .formula = ScalingFormula::Classic}));
+    CHECK(ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Overdrive}) >
+          ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Classic}));
+    CHECK(ScaleAbilityDamage({.value = 100,
+                              .kind = EnemyAbilityKind::PercentHp,
+                              .favored_party = true,
+                              .formula = ScalingFormula::Classic}) == 100);
+    CHECK(ScaleAbilityDamage({.value = 100,
+                              .kind = EnemyAbilityKind::PercentHp,
+                              .favored_party = true,
+                              .formula = ScalingFormula::Overdrive,
+                              .overdrive_boost = true}) == 112);
+
+    // DynamicDifficultyCoupling across growth, heals, items, buffs, and regen.
+    const DynamicDifficultyCoupling dt16 = EvalDynamicDifficultyCoupling(16, false);
+    CHECK(dt16.growth_bonus_pct == 4);
+    CHECK(dt16.heal_item_mult == doctest::Approx(1.24));
+    CHECK(dt16.buff_dt_bonus_pct == doctest::Approx(12.0));
+    CHECK(dt16.regen_dt_mult == doctest::Approx(1.20));
+    const DynamicDifficultyCoupling dt16_classic = EvalDynamicDifficultyCoupling(16, true);
+    CHECK(dt16_classic.heal_item_mult == doctest::Approx(1.0 + (0.24 * 0.85)));
+    CHECK(ScalePlayerLevelUpGain(100, ScalingFormula::Balanced, false, 16) == 104);
+    CHECK(ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Balanced, .dragon_trial = 16}) >
+          ScaleRegenStep({.value = 100, .max_hp = 1000, .formula = ScalingFormula::Balanced, .dragon_trial = 0}));
 
     EnemyScalingConfig cfg{};
     cfg.enabled = true;
