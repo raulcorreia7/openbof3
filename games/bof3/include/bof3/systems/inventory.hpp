@@ -12,8 +12,6 @@ namespace bof3::systems {
 
 constexpr i64 kUnboundStackCap = 0;
 constexpr i64 kDefaultItemLevel = 1;
-constexpr usize kInlineAffixCapacity = 4u;
-constexpr usize kInlineItemModCapacity = 8u;
 constexpr usize kInlineGearSlotCapacity = 8u;
 constexpr usize kInlineInventoryCapacity = 16u;
 
@@ -27,8 +25,6 @@ struct UniqueItem {
     core::StrID prototype_id{};
     Str display_name;
     i64 item_level = kDefaultItemLevel;
-    core::SmallVector<core::StrID, kInlineAffixCapacity> affix_ids;
-    core::SmallVector<StatModifier, kInlineItemModCapacity> rolled_modifiers;
 };
 
 struct EquippedEntry {
@@ -61,8 +57,7 @@ bool RemoveStack(Inventory& inventory, core::StrID item_id, i64 quantity);
 // Spawns a unique item entity in the registry and appends its handle to inventory.
 entt::entity CreateUniqueItem(entt::registry& reg, Inventory& inventory, const UniqueItem& spec);
 
-// Equips a unique item entity from inventory into slot_id, replacing any prior item in that slot
-// and applying rolled modifiers via child StatModifier entities.
+// Equips a unique item entity from inventory into slot_id, replacing any prior item in that slot.
 bool EquipUniqueItem(entt::registry& reg, entt::entity actor, Inventory& inventory, core::StrID slot_id,
                      entt::entity item_entity);
 

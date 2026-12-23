@@ -27,7 +27,6 @@ struct ActorCardView {
     i64 max_hp = 0;
     i64 ap = 0;
     i64 max_ap = 0;
-    f64 atb_ratio = 0.0;
     bool is_current_turn = false;
     bool is_ally = false;
 };

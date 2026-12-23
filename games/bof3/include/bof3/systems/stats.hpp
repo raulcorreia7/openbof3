@@ -21,7 +21,6 @@ constexpr i64 kDefaultBaseLuck = 5;
 constexpr f64 kDefaultCritRatePct = 5.0;
 constexpr f64 kDefaultEvasionPct = 5.0;
 constexpr f64 kDefaultAccuracyPct = 95.0;
-constexpr f64 kDefaultAtbThreshold = 100.0;
 constexpr i64 kUnboundStatCap = 0;
 constexpr u32 kPermanentTurns = 0u;
 constexpr usize kInlineModifierCapacity = 8u;
@@ -102,8 +101,6 @@ struct ResolvedAttributes {
 struct Vitals {
     i64 hp = kDefaultBaseMaxHp;
     i64 ap = kDefaultBaseMaxAp;
-    f64 atb = 0.0;
-    f64 atb_threshold = kDefaultAtbThreshold;
 
     [[nodiscard]] constexpr bool Alive() const noexcept { return hp > 0; }
 };
@@ -114,7 +111,8 @@ struct StatScalingConfig {
     i64 soft_cap = kUnboundStatCap;
 };
 
-constexpr core::StrID kStatsDirtyReactiveId{"bof3.systems.stats_dirty"};
+using core::operator""_id;
+constexpr core::StrID kStatsDirtyReactiveId = "bof3.systems.stats_dirty"_id;
 
 // Idempotently connects EnTT 4.0 reactive storages and StatModifier signals.
 void RegisterStatReactors(entt::registry& reg);
