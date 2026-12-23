@@ -32,6 +32,16 @@ namespace {
     return Value{std::move(out)};
 }
 
+template <typename ElemType>
+[[nodiscard]] Str UnsupportedElementError(ElemType type) {
+    if constexpr (requires { ElemType::BIGINT; }) {
+        if (type == ElemType::BIGINT) {
+            return Str{"bigint json values are not supported"};
+        }
+    }
+    return Str{"unsupported json element type"};
+}
+
 [[nodiscard]] Expected<Value, Str> ConvertElement(simdjson::dom::element elem, usize depth) {
     if (depth > kMaxParseDepth) {
         return std::unexpected(Str{"json nesting depth exceeds limit"});
@@ -53,10 +63,9 @@ namespace {
         return ConvertArray(simdjson::dom::array{elem}, depth);
     case simdjson::dom::element_type::OBJECT:
         return ConvertObject(simdjson::dom::object{elem}, depth);
-    case simdjson::dom::element_type::BIGINT:
-        return std::unexpected(Str{"bigint json values are not supported"});
+    default:
+        return std::unexpected(UnsupportedElementError(elem.type()));
     }
-    return std::unexpected(Str{"unsupported json element type"});
 }
 
 } // namespace
