@@ -1,0 +1,105 @@
+#version 450
+
+// Double-buffered GPU particle simulation with SceneDepth bounce collision,
+// lifetime curves, flipbook stepping, and atomic indirect draw argument emission.
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct GpuParticle {
+    vec4 pos_age;
+    vec4 vel_inv_life;
+    vec4 color;
+    vec4 size_emissive_frame_flags;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer InParticles {
+    GpuParticle in_particles[];
+};
+
+layout(std430, set = 0, binding = 1) writeonly buffer OutParticles {
+    GpuParticle out_particles[];
+};
+
+layout(std430, set = 0, binding = 2) buffer IndirectArgs {
+    uint vertex_count;
+    uint instance_count;
+    uint first_vertex;
+    uint first_instance;
+} draw_args;
+
+layout(set = 0, binding = 3) uniform sampler2D scene_depth_tex;
+
+layout(push_constant) uniform SimParams {
+    vec4 gravity_dt;          // xyz = gravity, w = dt
+    vec4 drag_rest_fric_thk;  // x = drag, y = restitution, z = friction, w = thickness
+    vec4 world_bounds;        // xy = world_min.xz, zw = world_max.xz
+    uvec4 counts_flipbook;    // x = in_count, y = capacity, z = flipbook_frames, w = loop_flag
+    vec4 flipbook_size_curve; // x = flipbook_fps, y = size_start, z = size_end, w = emissive_end
+} params;
+
+vec3 SampleDepthNormal(vec2 uv) {
+    vec2 texel = 1.0 / vec2(max(textureSize(scene_depth_tex, 0), ivec2(1)));
+    float h_l = texture(scene_depth_tex, uv - vec2(texel.x, 0.0)).r;
+    float h_r = texture(scene_depth_tex, uv + vec2(texel.x, 0.0)).r;
+    float h_d = texture(scene_depth_tex, uv - vec2(0.0, texel.y)).r;
+    float h_u = texture(scene_depth_tex, uv + vec2(0.0, texel.y)).r;
+    vec2 world_span = max(params.world_bounds.zw - params.world_bounds.xy, vec2(0.001));
+    float dx = world_span.x * texel.x * 2.0;
+    float dz = world_span.y * texel.y * 2.0;
+    return normalize(vec3(-(h_r - h_l) / dx, 1.0, -(h_u - h_d) / dz));
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= params.counts_flipbook.x) {
+        return;
+    }
+
+    GpuParticle p = in_particles[idx];
+    float dt = params.gravity_dt.w;
+    float next_age = p.pos_age.w + dt;
+    float life_t = next_age * p.vel_inv_life.w;
+    if (life_t >= 1.0 || p.vel_inv_life.w <= 0.0) {
+        return;
+    }
+
+    float drag_factor = exp(-max(params.drag_rest_fric_thk.x, 0.0) * dt);
+    vec3 vel = p.vel_inv_life.xyz * drag_factor + params.gravity_dt.xyz * dt;
+    vec3 pos = p.pos_age.xyz + vel * dt;
+    float flags = 1.0;
+
+    vec2 world_span = max(params.world_bounds.zw - params.world_bounds.xy, vec2(0.001));
+    vec2 uv = (pos.xz - params.world_bounds.xy) / world_span;
+    if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
+        float surface_y = texture(scene_depth_tex, uv).r;
+        float floor_y = surface_y + params.drag_rest_fric_thk.w;
+        if (pos.y < floor_y && vel.y < 0.0) {
+            vec3 n = SampleDepthNormal(uv);
+            float vn = dot(vel, n);
+            if (vn < 0.0) {
+                vec3 v_normal = vn * n;
+                vec3 v_tangent = vel - v_normal;
+                vel = v_tangent * (1.0 - clamp(params.drag_rest_fric_thk.z, 0.0, 1.0)) -
+                      v_normal * clamp(params.drag_rest_fric_thk.y, 0.0, 1.0);
+                pos.y = floor_y;
+                flags = 3.0;
+            }
+        }
+    }
+
+    uint frames = max(params.counts_flipbook.z, 1u);
+    float raw_frame = next_age * max(params.flipbook_size_curve.x, 0.0);
+    float frame_idx = (params.counts_flipbook.w != 0u) ? mod(raw_frame, float(frames)) : min(raw_frame, float(frames - 1u));
+    float size_val = mix(params.flipbook_size_curve.y, params.flipbook_size_curve.z, life_t);
+    float emissive_val = mix(p.size_emissive_frame_flags.y, params.flipbook_size_curve.w, life_t);
+
+    uint dst = atomicAdd(draw_args.instance_count, 1u);
+    if (dst >= params.counts_flipbook.y) {
+        return;
+    }
+
+    p.pos_age = vec4(pos, next_age);
+    p.vel_inv_life = vec4(vel, p.vel_inv_life.w);
+    p.size_emissive_frame_flags = vec4(size_val, emissive_val, floor(frame_idx), flags);
+    out_particles[dst] = p;
+}

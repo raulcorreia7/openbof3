@@ -1,0 +1,114 @@
+#version 450
+
+// Multi-stage 2D stable fluids and smoke/fire compute kernel:
+//   stage 0: semi-Lagrangian advection
+//   stage 1: thermal buoyancy + vorticity confinement
+//   stage 2: divergence
+//   stage 3: Jacobi pressure iteration
+//   stage 4: gradient subtract
+//   stage 5: blackbody Kelvin -> HDR linear RGB emission
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer FieldA { float field_a[]; };
+layout(std430, set = 0, binding = 1) readonly buffer FieldB { float field_b[]; };
+layout(std430, set = 0, binding = 2) readonly buffer VelXIn { float vel_x_in[]; };
+layout(std430, set = 0, binding = 3) readonly buffer VelYIn { float vel_y_in[]; };
+layout(std430, set = 0, binding = 4) writeonly buffer OutScalar { float out_scalar[]; };
+layout(std430, set = 0, binding = 5) writeonly buffer OutHdr { vec4 out_hdr[]; };
+
+layout(push_constant) uniform SmokeFirePush {
+    uvec2 grid_size;
+    uint stage;
+    float dt;
+    float ambient_temp_k;
+    float buoyancy_alpha;
+    float buoyancy_beta;
+    float vorticity_eps;
+    float emission_gain;
+    float pad0;
+} params;
+
+uint Idx(uint x, uint y) {
+    return y * params.grid_size.x + x;
+}
+
+vec3 BlackbodyLinear(float kelvin, float intensity) {
+    float t = clamp(kelvin, 1000.0, 40000.0) * 0.01;
+    float r = (t <= 66.0) ? 1.0 : clamp(1.292936 * pow(t - 60.0, -0.133205), 0.0, 1.0);
+    float g = (t <= 66.0) ? clamp(0.390081 * log(t) - 0.631841, 0.0, 1.0)
+                          : clamp(1.129891 * pow(t - 60.0, -0.075515), 0.0, 1.0);
+    float b = (t >= 66.0) ? 1.0 : (t <= 19.0 ? 0.0 : clamp(0.543207 * log(t - 10.0) - 1.196254, 0.0, 1.0));
+    vec3 lin = pow(vec3(r, g, b), vec3(2.2));
+    float radiance = pow(clamp((kelvin - 600.0) / 1800.0, 0.0, 6.0), 2.0) * max(intensity, 0.0);
+    return lin * radiance;
+}
+
+float SampleBilinear(float x, float y) {
+    float fx = clamp(x, 0.5, float(params.grid_size.x) - 1.5);
+    float fy = clamp(y, 0.5, float(params.grid_size.y) - 1.5);
+    uint x0 = uint(floor(fx));
+    uint y0 = uint(floor(fy));
+    float sx = fx - float(x0);
+    float sy = fy - float(y0);
+    float v00 = field_a[Idx(x0, y0)];
+    float v10 = field_a[Idx(x0 + 1u, y0)];
+    float v01 = field_a[Idx(x0, y0 + 1u)];
+    float v11 = field_a[Idx(x0 + 1u, y0 + 1u)];
+    return mix(mix(v00, v10, sx), mix(v01, v11, sx), sy);
+}
+
+float ComputeCurl(uint x, uint y) {
+    uint xl = (x > 0u) ? (x - 1u) : x;
+    uint xr = (x + 1u < params.grid_size.x) ? (x + 1u) : x;
+    uint yd = (y > 0u) ? (y - 1u) : y;
+    uint yu = (y + 1u < params.grid_size.y) ? (y + 1u) : y;
+    float dvdx = vel_y_in[Idx(xr, y)] - vel_y_in[Idx(xl, y)];
+    float dudy = vel_x_in[Idx(x, yu)] - vel_x_in[Idx(x, yd)];
+    return 0.5 * (dvdx - dudy);
+}
+
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    if (x >= params.grid_size.x || y >= params.grid_size.y) {
+        return;
+    }
+
+    uint idx = Idx(x, y);
+    uint xl = (x > 0u) ? (x - 1u) : x;
+    uint xr = (x + 1u < params.grid_size.x) ? (x + 1u) : x;
+    uint yd = (y > 0u) ? (y - 1u) : y;
+    uint yu = (y + 1u < params.grid_size.y) ? (y + 1u) : y;
+
+    if (params.stage == 0u) {
+        float px = float(x) - params.dt * vel_x_in[idx];
+        float py = float(y) - params.dt * vel_y_in[idx];
+        out_scalar[idx] = SampleBilinear(px, py);
+    } else if (params.stage == 1u) {
+        float temp = field_a[idx];
+        float soot = field_b[idx];
+        float force_y = (temp - params.ambient_temp_k) * params.buoyancy_alpha - soot * params.buoyancy_beta;
+        float curl_c = ComputeCurl(x, y);
+        float grad_x = abs(ComputeCurl(xr, y)) - abs(ComputeCurl(xl, y));
+        float grad_y = abs(ComputeCurl(x, yu)) - abs(ComputeCurl(x, yd));
+        float len = length(vec2(grad_x, grad_y));
+        if (len > 0.0001) {
+            force_y += params.vorticity_eps * (grad_x / len) * curl_c;
+        }
+        out_scalar[idx] = vel_y_in[idx] + params.dt * force_y;
+    } else if (params.stage == 2u) {
+        out_scalar[idx] = -0.5 * ((vel_x_in[Idx(xr, y)] - vel_x_in[Idx(xl, y)]) +
+                                  (vel_y_in[Idx(x, yu)] - vel_y_in[Idx(x, yd)]));
+    } else if (params.stage == 3u) {
+        float sum = field_a[Idx(xl, y)] + field_a[Idx(xr, y)] + field_a[Idx(x, yd)] + field_a[Idx(x, yu)];
+        out_scalar[idx] = (field_b[idx] + sum) * 0.25;
+    } else if (params.stage == 4u) {
+        out_scalar[idx] = vel_x_in[idx] - 0.5 * (field_a[Idx(xr, y)] - field_a[Idx(xl, y)]);
+    } else {
+        float temp = field_a[idx];
+        float soot = clamp(field_b[idx], 0.0, 1.0);
+        vec3 rgb = BlackbodyLinear(temp, params.emission_gain);
+        out_hdr[idx] = vec4(rgb, soot);
+    }
+}

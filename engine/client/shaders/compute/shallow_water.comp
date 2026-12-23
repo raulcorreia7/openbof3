@@ -1,0 +1,72 @@
+#version 450
+
+// 2.5D shallow-water ripple heightfield propagation with normal and foam output.
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer PrevHeights {
+    float prev_h[];
+};
+
+layout(std430, set = 0, binding = 1) readonly buffer CurrHeights {
+    float curr_h[];
+};
+
+layout(std430, set = 0, binding = 2) writeonly buffer NextHeights {
+    float next_h[];
+};
+
+layout(std430, set = 0, binding = 3) writeonly buffer NormalFoamOut {
+    vec4 normal_foam[];
+};
+
+layout(push_constant) uniform ShallowWaterParams {
+    uvec2 grid_size;
+    float dt;
+    float cell_size;
+    float wave_speed;
+    float damping;
+    float foam_threshold;
+    float pad0;
+} params;
+
+uint CellIdx(uint x, uint y) {
+    return y * params.grid_size.x + x;
+}
+
+void main() {
+    uint x = gl_GlobalInvocationID.x;
+    uint y = gl_GlobalInvocationID.y;
+    if (x >= params.grid_size.x || y >= params.grid_size.y) {
+        return;
+    }
+
+    uint idx = CellIdx(x, y);
+    uint xl = (x > 0u) ? (x - 1u) : x;
+    uint xr = (x + 1u < params.grid_size.x) ? (x + 1u) : x;
+    uint yd = (y > 0u) ? (y - 1u) : y;
+    uint yu = (y + 1u < params.grid_size.y) ? (y + 1u) : y;
+
+    float h_c = curr_h[idx];
+    float h_p = prev_h[idx];
+    float h_l = curr_h[CellIdx(xl, y)];
+    float h_r = curr_h[CellIdx(xr, y)];
+    float h_d = curr_h[CellIdx(x, yd)];
+    float h_u = curr_h[CellIdx(x, yu)];
+
+    float inv_dx = 1.0 / max(params.cell_size, 0.001);
+    float c2 = params.wave_speed * params.wave_speed * params.dt * params.dt * inv_dx * inv_dx;
+    c2 = clamp(c2, 0.0, 0.45);
+
+    float laplacian = (h_l + h_r + h_d + h_u) - 4.0 * h_c;
+    float h_n = ((2.0 * h_c - h_p) + c2 * laplacian) * clamp(params.damping, 0.0, 1.0);
+    next_h[idx] = h_n;
+
+    float dhdx = (h_r - h_l) * 0.5 * inv_dx;
+    float dhdz = (h_u - h_d) * 0.5 * inv_dx;
+    vec3 normal = normalize(vec3(-dhdx, 1.0, -dhdz));
+    float speed = abs(h_n - h_c) / max(params.dt, 0.0001);
+    float steepness = sqrt(dhdx * dhdx + dhdz * dhdz);
+    float foam = clamp((steepness + speed * 0.1) - params.foam_threshold, 0.0, 1.0);
+    normal_foam[idx] = vec4(normal, foam);
+}
