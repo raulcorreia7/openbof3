@@ -11,8 +11,9 @@ namespace bof3 {
 
 // Round each discount up. Subtracting the savings also handles wide AP costs.
 [[nodiscard]] constexpr u32 AbilityApCost(u32 base, bool spirit, bool shaman) noexcept {
+    constexpr u32 kShamanDiscountDivisor = 4u;
     if (spirit) return base - base / 2;
-    return shaman ? base - base / 4 : base;
+    return shaman ? base - base / kShamanDiscountDivisor : base;
 }
 
 struct AbilityRules {

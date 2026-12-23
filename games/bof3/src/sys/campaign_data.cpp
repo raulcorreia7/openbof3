@@ -45,7 +45,9 @@ void RegisterCampaignSchemas(PrototypeRegistry& prototypes) {
                                    {"second_attempt_low_hp", PrototypeFieldType::Int, true, 0, kEscapeLimit, false, {}},
                                },
                                false});
-    prototypes.RegisterSchema({"encounter", {{"percent", PrototypeFieldType::Int, false, 0, 400, false, {}}}, false});
+    constexpr f64 kMaxEncounterPercent = 400.0;
+    prototypes.RegisterSchema(
+        {"encounter", {{"percent", PrototypeFieldType::Int, false, 0, kMaxEncounterPercent, false, {}}}, false});
     prototypes.RegisterSchema({"progression",
                                {
                                    {"hp", PrototypeFieldType::Int, false, 0, Progression::kFullCap, false, {}},

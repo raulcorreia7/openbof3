@@ -10,6 +10,16 @@ namespace bof3 {
 struct MovementStep {
     enum class Refresh : u8 { None = 0, Restart = 1, Finish = 2 };
 
+    static constexpr u32 kStepScaleBase = 16u;
+    static constexpr i32 kVerticalFixedScale = 256;
+    static constexpr i32 kVerticalFixedShift = 8;
+    static constexpr u32 kByteMask = 0xFFu;
+    static constexpr u32 kCameraOwnerId = 2u;
+    static constexpr i32 kHalfCellFixed = 0x8000;
+    static constexpr i32 kCameraSpeedScale = 8;
+    static constexpr u8 kNoLandingScript = 0xFFu;
+    static constexpr u8 kMirrorPreserveMode = 6u;
+
     struct InitSetup {
         bool active{};
         u8 timer{}, span{}, param{}, counter{};
@@ -86,31 +96,32 @@ struct MovementStep {
         result.timer = 0;
         result.span = static_cast<u8>(span);
         result.param = static_cast<u8>(span != 0 ? span - 1 : 0);
-        result.counter = static_cast<u8>(16u / size);
-        result.vel_z = static_cast<i32>(vz_start) * 256;
+        result.counter = static_cast<u8>(kStepScaleBase / size);
+        result.vel_z = static_cast<i32>(vz_start) * kVerticalFixedScale;
         return result;
     };
 
     // Owner 2 routes the step into the area camera scroll instead of actor velocity.
-    bool (*camera_owner)(u32 owner) noexcept = [](u32 owner) noexcept { return (owner & 0xFFu) == 2u; };
+    bool (*camera_owner)(u32 owner) noexcept = [](u32 owner) noexcept { return (owner & kByteMask) == kCameraOwnerId; };
 
     // The divisor uses the actor counter after the owner callback observes it.
     Velocity (*init_velocity)(i8 dir_x, i8 dir_y, u8 counter, u8 span) noexcept = [](i8 dir_x, i8 dir_y, u8 counter,
                                                                                      u8 span) noexcept {
         if (span == 0) return Velocity{};
         const auto divisor = static_cast<i32>(counter) * static_cast<i32>(span);
-        return Velocity{static_cast<i32>(dir_x) * 0x8000 / divisor, static_cast<i32>(dir_y) * 0x8000 / divisor};
+        return Velocity{static_cast<i32>(dir_x) * kHalfCellFixed / divisor,
+                        static_cast<i32>(dir_y) * kHalfCellFixed / divisor};
     };
 
     Camera (*init_camera)(u8 size, i8 dir_x, i8 dir_y, i32 party_x,
                           i32 party_y) noexcept = [](u8 size, i8 dir_x, i8 dir_y, i32 party_x, i32 party_y) noexcept {
         Camera result{};
-        result.speed = static_cast<i16>(static_cast<i32>(size) * 8);
+        result.speed = static_cast<i16>(static_cast<i32>(size) * kCameraSpeedScale);
         result.height_delta = 0;
         result.scroll_x =
-            static_cast<i32>(static_cast<u32>(party_x) + static_cast<u32>(static_cast<i32>(dir_x) * 0x8000));
+            static_cast<i32>(static_cast<u32>(party_x) + static_cast<u32>(static_cast<i32>(dir_x) * kHalfCellFixed));
         result.scroll_y =
-            static_cast<i32>(static_cast<u32>(party_y) + static_cast<u32>(static_cast<i32>(dir_y) * 0x8000));
+            static_cast<i32>(static_cast<u32>(party_y) + static_cast<u32>(static_cast<i32>(dir_y) * kHalfCellFixed));
         return result;
     };
 
@@ -120,7 +131,7 @@ struct MovementStep {
         Advance result{};
         result.pos_x = static_cast<i32>(static_cast<u32>(state.pos_x) + static_cast<u32>(state.vel_x));
         result.pos_y = static_cast<i32>(static_cast<u32>(state.pos_y) + static_cast<u32>(state.vel_y));
-        const auto dz = state.vel_z >> 8;
+        const auto dz = state.vel_z >> kVerticalFixedShift;
         result.pos_z = static_cast<i16>(static_cast<u16>(static_cast<i32>(state.pos_z) + dz));
         result.counter = static_cast<u8>(state.counter - 1u);
         result.vel_z =
@@ -142,9 +153,9 @@ struct MovementStep {
                 return result;
             }
         }
-        if (state.vel_z <= 0 && state.start_vel_z >= 0 && state.landing_script != 0xFFu) {
+        if (state.vel_z <= 0 && state.start_vel_z >= 0 && state.landing_script != kNoLandingScript) {
             result.landing = true;
-            if (state.mode != 6u) result.set_mirror = true;
+            if (state.mode != kMirrorPreserveMode) result.set_mirror = true;
         }
         return result;
     };
@@ -156,7 +167,7 @@ struct MovementStep {
     };
 
     Restart (*restart)(u8 param, u8 scale) noexcept = [](u8 param, u8 scale) noexcept {
-        return Restart{static_cast<u8>(0x10u / scale), static_cast<u8>(param - 1u)};
+        return Restart{static_cast<u8>(kStepScaleBase / scale), static_cast<u8>(param - 1u)};
     };
 
     [[nodiscard]] bool Valid() const noexcept {

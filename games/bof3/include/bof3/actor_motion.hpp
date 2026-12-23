@@ -53,14 +53,17 @@ struct ActorMotion {
         return position;
     };
 
+    static constexpr i32 kFullScaleFixed = 0x10000;
+    static constexpr u8 kNoCallbackIndex = 0xFFu;
+
     // Actor_ResetMotion restores the active work record and the independently
     // published current actor. Unnamed fields are cleared; full scale is 0x10000
     // and the absent callback index is 0xFF.
     ResetState (*reset)(ResetState) noexcept = [](ResetState) noexcept {
         ResetState state{};
-        state.self.scale_x = 0x10000;
-        state.self.scale_y = 0x10000;
-        state.current.callback_index = 0xFF;
+        state.self.scale_x = kFullScaleFixed;
+        state.self.scale_y = kFullScaleFixed;
+        state.current.callback_index = kNoCallbackIndex;
         return state;
     };
 

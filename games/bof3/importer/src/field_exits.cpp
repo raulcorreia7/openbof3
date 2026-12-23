@@ -22,6 +22,18 @@ using Bytes = std::span<const byte>;
 constexpr usize kExitRow = 12;
 constexpr usize kTablePointer = 0x20;
 constexpr usize kTableCount = 0x30;
+constexpr usize kDestAreaOffset = 2;
+constexpr usize kDestXOffset = 4;
+constexpr usize kDestYOffset = 6;
+constexpr usize kExitAxisOffset = 8;
+constexpr usize kExitLengthOffset = 9;
+constexpr usize kDestFacingOffset = 10;
+constexpr usize kExitReservedOffset = 11;
+constexpr byte kFacingMask{15};
+constexpr byte kMaxFacings{8};
+constexpr u32 kHalfCellAlignMask = 127u;
+constexpr u32 kHalfCellUnits = 128u;
+constexpr u32 kCellUnits = 256u;
 constexpr u32 kProgram = bof3::retail::kUsaAddresses.modules[6];
 // The load record encodes the last row index in one byte.
 constexpr usize kMaxExitRows = std::numeric_limits<u8>::max() + 1u;
@@ -36,29 +48,31 @@ struct Destination {
 };
 
 Destination ReadDestination(Bytes row) noexcept {
-    return {LoadLe<u16>(row.data() + 2), LoadLe<u16>(row.data() + 4), LoadLe<u16>(row.data() + 6), row[10]};
+    return {LoadLe<u16>(row.data() + kDestAreaOffset), LoadLe<u16>(row.data() + kDestXOffset),
+            LoadLe<u16>(row.data() + kDestYOffset), row[kDestFacingOffset]};
 }
 
 void WriteDestination(std::span<byte> row, Destination target) noexcept {
-    StoreLe<u16>(row.data() + 2, target.area);
-    StoreLe<u16>(row.data() + 4, target.x);
-    StoreLe<u16>(row.data() + 6, target.y);
-    row[10] = target.facing;
+    StoreLe<u16>(row.data() + kDestAreaOffset, target.area);
+    StoreLe<u16>(row.data() + kDestXOffset, target.x);
+    StoreLe<u16>(row.data() + kDestYOffset, target.y);
+    row[kDestFacingOffset] = target.facing;
 }
 
 bool DirectExit(Bytes row, u32 area, u8 width, u8 height) noexcept {
     const auto x = std::to_integer<u32>(row[0]);
     const auto y = std::to_integer<u32>(row[1]);
-    const auto vertical = std::to_integer<u8>(row[8]);
-    const auto length = std::to_integer<u32>(row[9]);
+    const auto vertical = std::to_integer<u8>(row[kExitAxisOffset]);
+    const auto length = std::to_integer<u32>(row[kExitLengthOffset]);
     if (x >= width || y >= height || vertical > 1 || !length) return false;
     if (vertical ? y + length > height : x + length > width) return false;
 
     const auto to = ReadDestination(row);
-    if (to.area >= field::kAreaCount || (to.facing & byte{15}) >= byte{8}) return false;
-    if ((to.x | to.y) & 127u) return false;
+    if (to.area >= field::kAreaCount || (to.facing & kFacingMask) >= kMaxFacings) return false;
+    if ((to.x | to.y) & kHalfCellAlignMask) return false;
     // Within this area a half-cell coordinate must also fit its upper neighbour.
-    return to.area != area || ((to.x + 128u) / 256u < width && (to.y + 128u) / 256u < height);
+    return to.area != area ||
+           ((to.x + kHalfCellUnits) / kCellUnits < width && (to.y + kHalfCellUnits) / kCellUnits < height);
 }
 
 struct ExitTable {
@@ -87,8 +101,9 @@ std::optional<ExitTable> FindExitTable(Bytes original, Bytes candidate, usize se
 }
 
 bool SameTrigger(Bytes before, Bytes after) noexcept {
-    return before[0] == after[0] && before[1] == after[1] && before[8] == after[8] && before[9] == after[9] &&
-           before[11] == after[11];
+    return before[0] == after[0] && before[1] == after[1] && before[kExitAxisOffset] == after[kExitAxisOffset] &&
+           before[kExitLengthOffset] == after[kExitLengthOffset] &&
+           before[kExitReservedOffset] == after[kExitReservedOffset];
 }
 
 usize CollectExitDonors(Bytes exits, u32 area, u8 width, u8 height, std::array<Destination, kMaxExitRows>& targets) {

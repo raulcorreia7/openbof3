@@ -16,6 +16,7 @@ using core::u8;
 using core::usize;
 
 inline constexpr usize kMaxHd2dPasses = 8u;
+inline constexpr u32 kDefaultBloomMipCount = 4u;
 inline constexpr u32 kMaxBloomMipCount = 6u;
 inline constexpr f32 kDefaultBloomThresholdEv = 1.0f;
 inline constexpr f32 kDefaultBloomIntensity = 0.25f;
@@ -58,7 +59,7 @@ struct BloomConfig {
     f32 threshold_ev = kDefaultBloomThresholdEv;
     f32 intensity = kDefaultBloomIntensity;
     f32 scatter = kDefaultBloomScatter;
-    u32 mip_count = 4u;
+    u32 mip_count = kDefaultBloomMipCount;
 };
 
 struct TiltShiftDofConfig {

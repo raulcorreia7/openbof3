@@ -15,6 +15,35 @@ using namespace wire;
 
 constexpr u32 kLzssFlagSentinel = 0x100u;
 constexpr u32 kLzssOffsetHiBit = 0x100u;
+constexpr u32 kLzssOffsetLoMask = 0xFFu;
+constexpr u32 kLzssOffsetHiShift = 4u;
+constexpr u32 kLzssLengthShift = 8u;
+constexpr u32 kLzssLengthMask = 0x0Fu;
+constexpr u32 kLzssMinMatch = 3u;
+constexpr usize kLzssHeaderBytes = 4u;
+constexpr usize kLzssWindowSize = 512u;
+constexpr u32 kLzssWindowMask = 511u;
+constexpr u64 kLzssInitialCursor = 494u;
+constexpr u64 kLzssMaxOutputPerByte = 9u;
+constexpr u64 kLzssOutputRoundBias = 8u;
+constexpr u32 kSheetStoragePacked = 1u;
+constexpr u32 kSheetStorageLzss = 2u;
+constexpr usize kSheetTypeOffset = 4u;
+constexpr usize kSheetHeaderBytes = 8u;
+constexpr u64 kPackedPixelsPerGroup = 6u;
+constexpr u64 kPackedGroupRoundBias = 5u;
+constexpr u64 kPackedGroupBytes = 4u;
+constexpr usize kPackedPixelsPerHalfword = 3u;
+constexpr u32 kPackedPixelBits = 5u;
+constexpr u16 kPackedPixelMask = 31u;
+constexpr u32 kSpriteSectionHeaderBytes = 16u;
+constexpr u32 kSpriteMultiSectionOffset = 12u;
+constexpr u32 kSpriteOffsetWidth = 4u;
+constexpr usize kSpritePaletteBytes = kSpritePaletteColorCount * sizeof(u16);
+constexpr usize kSpritePartCount = 4u;
+constexpr usize kSpritePartClips = 2u;
+constexpr usize kSpritePartRecords = 3u;
+constexpr usize kSpriteRecordBytes = 3u;
 
 void Check(bool valid) {
     if (!valid) throw std::runtime_error("invalid sprite table or record");
@@ -38,7 +67,7 @@ std::vector<Bytes> Split(Bytes bytes, u32 width) {
 // Token layout and ring bounds for both validation and expansion.
 template <class Literal, class Copy> void ScanLzss(Bytes body, u64 count, Literal literal, Copy copy) {
     Check(Read32(body, 0) == count);
-    usize at = 4;
+    usize at = kLzssHeaderBytes;
     u64 written = 0;
     u32 flags = 0;
     while (written < count) {
@@ -50,10 +79,10 @@ template <class Literal, class Copy> void ScanLzss(Bytes body, u64 count, Litera
         } else {
             auto ref = Read16(body, at);
             at += 2;
-            const u32 start = (ref & 255) | ((ref >> 4) & kLzssOffsetHiBit);
-            const u32 length = 3 + ((ref >> 8) & 15);
+            const u32 start = (ref & kLzssOffsetLoMask) | ((ref >> kLzssOffsetHiShift) & kLzssOffsetHiBit);
+            const u32 length = kLzssMinMatch + ((ref >> kLzssLengthShift) & kLzssLengthMask);
             // A wrapped ring index only lowers the position, so the first copied byte bounds every byte of the run.
-            Check(start < 494 + written && length <= count - written);
+            Check(start < kLzssInitialCursor + written && length <= count - written);
             copy(start, length, written);
             written += length;
         }
@@ -67,19 +96,20 @@ void CheckLzss(Bytes body, u64 count) {
 
 std::vector<u8> LzssPixels(Bytes body, u64 count) {
     // Each compressed byte after the header yields at most nine output bytes.
-    Check(body.size() >= 4 + (count + 8) / 9 && Read32(body, 0) == count);
+    Check(body.size() >= kLzssHeaderBytes + (count + kLzssOutputRoundBias) / kLzssMaxOutputPerByte &&
+          Read32(body, 0) == count);
     std::vector<u8> pixels(static_cast<usize>(count));
-    std::array<u8, 512> window{};
+    std::array<u8, kLzssWindowSize> window{};
     ScanLzss(
         body, count,
         [&](u8 value, u64 at) {
-            window[(494 + at) & 511u] = value;
+            window[(kLzssInitialCursor + at) & kLzssWindowMask] = value;
             pixels[static_cast<usize>(at)] = value;
         },
         [&](u32 start, u32 length, u64 at) {
             for (u32 i = 0; i < length; ++i) {
-                const u8 value = window[(start + i) & 511u];
-                window[(494 + at + i) & 511u] = value;
+                const u8 value = window[(start + i) & kLzssWindowMask];
+                window[(kLzssInitialCursor + at + i) & kLzssWindowMask] = value;
                 pixels[static_cast<usize>(at + i)] = value;
             }
         });
@@ -89,14 +119,16 @@ std::vector<u8> LzssPixels(Bytes body, u64 count) {
 SpriteSheet Sheet(Bytes bytes) {
     auto w = Read16(bytes, 0);
     auto h = Read16(bytes, 2);
-    auto type = Read32(bytes, 4);
-    auto body = bytes.subspan(8);
+    auto type = Read32(bytes, kSheetTypeOffset);
+    auto body = bytes.subspan(kSheetHeaderBytes);
     auto count = u64{w} * h * 2;
     Check(count != 0);
-    if (type == 2)
+    if (type == kSheetStorageLzss)
         CheckLzss(body, count);
     else
-        Check(body.size() >= (type == 1 ? (count + 5) / 6 * 4 : count));
+        Check(body.size() >= (type == kSheetStoragePacked
+                                  ? (count + kPackedGroupRoundBias) / kPackedPixelsPerGroup * kPackedGroupBytes
+                                  : count));
     return {w, h, type, {body.begin(), body.end()}};
 }
 
@@ -121,22 +153,22 @@ void ReadAnimations(Bytes bytes, SpriteSection& result) {
 }
 
 SpriteSection Section(Bytes bytes) {
-    Check(Read32(bytes, 0) == 16);
-    auto parts = Split(bytes, 4);
+    Check(Read32(bytes, 0) == kSpriteSectionHeaderBytes);
+    auto parts = Split(bytes, kSpriteOffsetWidth);
     SpriteSection result;
-    for (auto image : Split(parts[0], 4)) result.sheets.push_back(Sheet(image));
-    for (auto colors : Split(parts[1], 4)) {
-        Check(colors.size() == 64);
+    for (auto image : Split(parts[0], kSpriteOffsetWidth)) result.sheets.push_back(Sheet(image));
+    for (auto colors : Split(parts[1], kSpriteOffsetWidth)) {
+        Check(colors.size() == kSpritePaletteBytes);
         auto& palette = result.palettes.emplace_back();
         for (u32 i = 0; i < palette.size(); ++i) palette[i] = Read16(colors, 2 * i);
     }
-    ReadAnimations(parts[2], result);
+    ReadAnimations(parts[kSpritePartClips], result);
 
-    auto records = parts[3];
+    auto records = parts[kSpritePartRecords];
     auto used = records.size();
     while (used && records[used - 1] == std::byte{}) --used;
     usize pos = 0;
-    for (; pos < used && records.size() - pos >= 3; pos += 3) {
+    for (; pos < used && records.size() - pos >= kSpriteRecordBytes; pos += kSpriteRecordBytes) {
         auto image = Octet(records, pos);
         auto clip = Octet(records, pos + 1);
         auto mirror = Octet(records, pos + 2);
@@ -153,20 +185,20 @@ template <class Parts, class Write> void Table(Buffer& out, const Parts& parts, 
     auto cursor = start;
     for (const auto& part : parts) {
         auto offset = out.size() - start;
-        for (u32 i = 0; i < width; ++i) out[cursor++] = static_cast<std::byte>(offset >> (8 * i));
+        for (u32 i = 0; i < width; ++i) out[cursor++] = static_cast<std::byte>(offset >> (wire::kBitsPerByte * i));
         write(out, part);
     }
 }
 
 void WriteSection(Buffer& out, const SpriteSection& section) {
-    std::array<Buffer, 4> parts;
-    Table(parts[0], section.sheets, 4, [](Buffer& bytes, const SpriteSheet& image) {
+    std::array<Buffer, kSpritePartCount> parts;
+    Table(parts[0], section.sheets, kSpriteOffsetWidth, [](Buffer& bytes, const SpriteSheet& image) {
         Put16(bytes, image.width_words);
         Put16(bytes, image.height);
         Put32(bytes, image.storage);
         Append(bytes, image.body);
     });
-    Table(parts[1], section.palettes, 4, [](Buffer& bytes, const auto& colors) {
+    Table(parts[1], section.palettes, kSpriteOffsetWidth, [](Buffer& bytes, const auto& colors) {
         for (auto word : colors) Put16(bytes, word);
     });
     Buffer clips;
@@ -175,12 +207,13 @@ void WriteSection(Buffer& out, const SpriteSection& section) {
         offsets.push_back(static_cast<u16>(section.animation_slots.size() * 2 + clips.size()));
         Append(clips, EncodeAnimation({clip}));
     }
-    for (auto slot : section.animation_slots) Put16(parts[2], offsets[slot]);
-    Append(parts[2], clips);
+    for (auto slot : section.animation_slots) Put16(parts[kSpritePartClips], offsets[slot]);
+    Append(parts[kSpritePartClips], clips);
     for (auto r : section.records)
-        parts[3].insert(parts[3].end(), {std::byte{r.sheet}, std::byte{r.animation}, std::byte{r.mirror}});
-    Append(parts[3], section.tail);
-    Table(out, parts, 4, [](Buffer& bytes, const Buffer& part) { Append(bytes, part); });
+        parts[kSpritePartRecords].insert(parts[kSpritePartRecords].end(),
+                                         {std::byte{r.sheet}, std::byte{r.animation}, std::byte{r.mirror}});
+    Append(parts[kSpritePartRecords], section.tail);
+    Table(out, parts, kSpriteOffsetWidth, [](Buffer& bytes, const Buffer& part) { Append(bytes, part); });
 }
 
 } // namespace
@@ -189,25 +222,26 @@ std::vector<u8> DecodeSpriteSheet(const SpriteSheet& sheet) {
     const u64 total = u64{sheet.width_words} * 2 * sheet.height;
     Check(total != 0 && total <= std::numeric_limits<usize>::max());
     const auto count = static_cast<usize>(total);
-    if (sheet.storage == 1) {
-        Check(sheet.body.size() >= (total + 5) / 6 * 4);
+    if (sheet.storage == kSheetStoragePacked) {
+        Check(sheet.body.size() >= (total + kPackedGroupRoundBias) / kPackedPixelsPerGroup * kPackedGroupBytes);
         std::vector<u8> pixels(count);
-        for (usize i = 0, at = 0; i < count; i += 3, at += 2) {
-            const u16 word = std::to_integer<u16>(sheet.body[at]) | (u16{std::to_integer<u8>(sheet.body[at + 1])} << 8);
-            pixels[i] = static_cast<u8>(word & 31u);
-            if (i + 1 < count) pixels[i + 1] = static_cast<u8>((word >> 5) & 31u);
-            if (i + 2 < count) pixels[i + 2] = static_cast<u8>((word >> 10) & 31u);
+        for (usize i = 0, at = 0; i < count; i += kPackedPixelsPerHalfword, at += 2) {
+            const u16 word = std::to_integer<u16>(sheet.body[at]) |
+                             (u16{std::to_integer<u8>(sheet.body[at + 1])} << wire::kBitsPerByte);
+            pixels[i] = static_cast<u8>(word & kPackedPixelMask);
+            if (i + 1 < count) pixels[i + 1] = static_cast<u8>((word >> kPackedPixelBits) & kPackedPixelMask);
+            if (i + 2 < count) pixels[i + 2] = static_cast<u8>((word >> (2 * kPackedPixelBits)) & kPackedPixelMask);
         }
         return pixels;
     }
-    Check(sheet.storage == 2);
+    Check(sheet.storage == kSheetStorageLzss);
     return LzssPixels(sheet.body, total);
 }
 
 SpriteData ParseSprite(wire::Bytes payload) {
     SpriteData data;
-    if (wire::Read32(payload, 0) == 12) {
-        for (auto bytes : Split(payload, 4)) data.m_sections.push_back(Section(bytes));
+    if (wire::Read32(payload, 0) == kSpriteMultiSectionOffset) {
+        for (auto bytes : Split(payload, kSpriteOffsetWidth)) data.m_sections.push_back(Section(bytes));
     } else {
         data.m_sections.push_back(Section(payload));
     }
@@ -219,7 +253,7 @@ wire::Buffer EncodeSprite(const SpriteData& sprite) {
     if (sprite.Sections().size() == 1)
         WriteSection(out, sprite.Sections().front());
     else
-        Table(out, sprite.Sections(), 4, WriteSection);
+        Table(out, sprite.Sections(), kSpriteOffsetWidth, WriteSection);
     return out;
 }
 

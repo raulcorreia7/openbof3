@@ -12,7 +12,8 @@ Expected<std::vector<byte>, Str> CatalogSource::ReadFile(StrView path) const {
     auto source = m_files->Open(path);
     if (!source) return std::unexpected("cannot open catalog file " + Str(path));
     // A catalog entry is a bounded working set. Streaming media takes a separate path.
-    if ((*source)->size() > 256u * 1024u * 1024u) return std::unexpected("oversized catalog file " + Str(path));
+    constexpr u64 kMaxCatalogFileBytes = 256u * 1024u * 1024u;
+    if ((*source)->size() > kMaxCatalogFileBytes) return std::unexpected("oversized catalog file " + Str(path));
     std::vector<byte> bytes(static_cast<usize>((*source)->size()));
     if (!io::ReadExact(**source, 0, bytes)) return std::unexpected("cannot read catalog file " + Str(path));
     return bytes;

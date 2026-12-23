@@ -14,6 +14,8 @@ struct FieldRequests {
     static constexpr u32 kWalkBusyAll = 0x7u;
     static constexpr u32 kWalkAcceptLock = 1u << 4;
     static constexpr u32 kSceneLoadBlocks = (1u << 0) | (1u << 3) | (1u << 5) | (1u << 6);
+    static constexpr u32 kWaitFaceMode = 6u;
+    static constexpr u32 kFullPartySize = 3u;
 
     struct AcceptInput {
         u32 flags{}, walk_flags{}, party_size{}, second_mode{}, third_mode{};
@@ -46,8 +48,8 @@ struct FieldRequests {
     // merely waiting in a field face mode. Reads mirror the pinned order.
     bool (*can_accept)(AcceptInput in) noexcept = [](AcceptInput in) noexcept {
         if (((in.flags | in.walk_flags) & kWalkBusyAll) != 0u) return false;
-        if (in.party_size <= 1u || (in.second_mode != 1u && in.second_mode != 6u) || in.party_size != 3u ||
-            in.third_mode == 1u || in.third_mode == 6u)
+        if (in.party_size <= 1u || (in.second_mode != 1u && in.second_mode != kWaitFaceMode) ||
+            in.party_size != kFullPartySize || in.third_mode == 1u || in.third_mode == kWaitFaceMode)
             return true;
         return false;
     };

@@ -32,12 +32,15 @@ struct RetailTableCounts {
     usize emi_archives_scanned = 0;
 };
 
+inline constexpr i64 kDefaultMcHeroHp = 100;
+inline constexpr i64 kDefaultMcHeroPwr = 20;
+
 struct Ps1MemoryCardImport {
     Str area_id;
     i64 zenny = 0;
     u32 hero_level = 1;
-    i64 hero_hp = 100;
-    i64 hero_pwr = 20;
+    i64 hero_hp = kDefaultMcHeroHp;
+    i64 hero_pwr = kDefaultMcHeroPwr;
     std::vector<std::pair<u64, i64>> inventory_items;
 };
 

@@ -5,6 +5,40 @@ namespace bof3 {
 
 namespace {
 
+constexpr u8 kRingRadiusDecayThreshold = 4u;
+constexpr u8 kRingShadeDecayThreshold = 3u;
+constexpr u8 kBuffTimerStep = 8u;
+constexpr u8 kLastResortTimerMask = 3u;
+constexpr u8 kLastResortArgStride = 40u;
+constexpr u8 kLastResortArgBase = 17u;
+constexpr i32 kSpikeMaxSpeed = 4;
+constexpr i32 kSpikeSpeedUpTickMask = 7;
+constexpr u8 kSpikeFinalGlowFrames = 5u;
+constexpr u8 kSpikeFinalGlowMask = 0x40u;
+constexpr u8 kSpikeSpinGlowMask = 0x18u;
+constexpr i32 kSpikePostSpinCount = 8;
+constexpr i32 kSpikeOrbitAccel = 4;
+constexpr u8 kSpikeOrbitPhaseMask = 0x1Fu;
+constexpr u16 kSpikeOrbitAngleShift = 7u;
+constexpr i32 kSpikeOrbitBaseRadius = 0xB0;
+constexpr u8 kSpikeOrbitEndTimer = 0x10u;
+constexpr u8 kBoltJoltEffectId = 20u;
+constexpr u8 kBoltLightningEffectId = 14u;
+constexpr u8 kRandomNibbleMask = 0x0Fu;
+constexpr u8 kBoltRiseStep = 4u;
+constexpr u8 kBoltRiseLimit = 16u;
+constexpr u8 kBoltReleaseFrames = 8u;
+constexpr u8 kEnemyBattlerOffset = 3u;
+
+constexpr BMagicRingSpec kEbonfireRingSpec{52u, 6u, 1u, 6u, 16u, false};
+constexpr BMagicRingSpec kFlareRingSpec{22u, 6u, 1u, 6u, 16u, true};
+constexpr BMagicBuffSpec kCelerityBuffSpec{74u, 16u, 4u, 0u, true, false, false, false};
+constexpr BMagicBuffSpec kSteroidsBuffSpec{5u, 16u, 4u, 0u, true, false, true, false};
+constexpr BMagicBuffSpec kLastResortBuffSpec{0x47u, 16u, 8u, 0u, false, false, false, false};
+constexpr BMagicBuffSpec kReviveBuffSpec{98u, 60u, 0u, 1u, false, true, false, true};
+constexpr BMagicGroupHealSpec kVitalizeHealSpec{0x26u, 0u, 28u};
+constexpr BMagicGroupHealSpec kVigorHealSpec{0x24u, 1u, 28u};
+
 usize FindFreeSlot(const u8* flags_base, usize stride, usize count, u8 in_use_mask) noexcept {
     if (flags_base == nullptr || stride == 0u) {
         return BMagicRules::kNoSlotWide;
@@ -79,19 +113,9 @@ u8 BMagicRules::SparkleLaunchDelay(u8 delay_step, u8 index) noexcept {
 BMagicRingSpec BMagicRules::RingSpec(BMagicRingSpell spell) noexcept {
     switch (spell) {
     case BMagicRingSpell::Ebonfire:
-        return {.effect_id = 52u,
-                .band_count = 6u,
-                .first_delay = 1u,
-                .stagger = 6u,
-                .expand_limit = 16u,
-                .apply_damage_before_sound = false};
+        return kEbonfireRingSpec;
     case BMagicRingSpell::Flare:
-        return {.effect_id = 22u,
-                .band_count = 6u,
-                .first_delay = 1u,
-                .stagger = 6u,
-                .expand_limit = 16u,
-                .apply_damage_before_sound = true};
+        return kFlareRingSpec;
     }
     return {};
 }
@@ -107,10 +131,10 @@ bool BMagicRules::StepRingExpand(u8& radius_step, u8& shade_level, u8& mode, u8 
 }
 
 bool BMagicRules::StepRingEnd(u8 live_rings, u8& radius_step, u8& shade_level) noexcept {
-    if (live_rings < 4u && radius_step != 0u) {
+    if (live_rings < kRingRadiusDecayThreshold && radius_step != 0u) {
         radius_step = static_cast<u8>(radius_step - 1u);
     }
-    if (live_rings < 3u && shade_level != 0u) {
+    if (live_rings < kRingShadeDecayThreshold && shade_level != 0u) {
         shade_level = static_cast<u8>(shade_level - 1u);
     }
     return shade_level == 0u && live_rings == 0u;
@@ -119,41 +143,13 @@ bool BMagicRules::StepRingEnd(u8 live_rings, u8& radius_step, u8& shade_level) n
 BMagicBuffSpec BMagicRules::BuffSpec(BMagicBuffSpell spell) noexcept {
     switch (spell) {
     case BMagicBuffSpell::Celerity:
-        return {.effect_id = 74u,
-                .initial_count = 16u,
-                .child_count = 4u,
-                .root_arg_count = 0u,
-                .copy_palette = true,
-                .copy_revive_palettes = false,
-                .copy_variant_to_children = false,
-                .clear_local_pool = false};
+        return kCelerityBuffSpec;
     case BMagicBuffSpell::Steroids:
-        return {.effect_id = 5u,
-                .initial_count = 16u,
-                .child_count = 4u,
-                .root_arg_count = 0u,
-                .copy_palette = true,
-                .copy_revive_palettes = false,
-                .copy_variant_to_children = true,
-                .clear_local_pool = false};
+        return kSteroidsBuffSpec;
     case BMagicBuffSpell::LastResort:
-        return {.effect_id = 0x47u,
-                .initial_count = 16u,
-                .child_count = 8u,
-                .root_arg_count = 0u,
-                .copy_palette = false,
-                .copy_revive_palettes = false,
-                .copy_variant_to_children = false,
-                .clear_local_pool = false};
+        return kLastResortBuffSpec;
     case BMagicBuffSpell::Revive:
-        return {.effect_id = 98u,
-                .initial_count = 60u,
-                .child_count = 0u,
-                .root_arg_count = 1u,
-                .copy_palette = false,
-                .copy_revive_palettes = true,
-                .copy_variant_to_children = false,
-                .clear_local_pool = true};
+        return kReviveBuffSpec;
     }
     return {};
 }
@@ -161,22 +157,22 @@ BMagicBuffSpec BMagicRules::BuffSpec(BMagicBuffSpell spell) noexcept {
 BMagicBuffChildInit BMagicRules::BuffChildInit(BMagicBuffSpell spell, u8 index) noexcept {
     switch (spell) {
     case BMagicBuffSpell::Celerity:
-        return {.param_timer = static_cast<u8>(index * 8u),
-                .arg_count = static_cast<u8>((index * 8u) + 1u),
+        return {.param_timer = static_cast<u8>(index * kBuffTimerStep),
+                .arg_count = static_cast<u8>((index * kBuffTimerStep) + 1u),
                 .pick_vars = index,
                 .set_pick_vars = true,
                 .copy_owner_pos = false,
                 .copy_owner_count_to_timer = true};
     case BMagicBuffSpell::Steroids:
-        return {.param_timer = static_cast<u8>(index * 8u),
-                .arg_count = static_cast<u8>((index * 8u) + 1u),
+        return {.param_timer = static_cast<u8>(index * kBuffTimerStep),
+                .arg_count = static_cast<u8>((index * kBuffTimerStep) + 1u),
                 .pick_vars = 0u,
                 .set_pick_vars = false,
                 .copy_owner_pos = false,
                 .copy_owner_count_to_timer = true};
     case BMagicBuffSpell::LastResort:
-        return {.param_timer = static_cast<u8>((index & 3u) * 8u),
-                .arg_count = static_cast<u8>(((index >> 2u) * 40u) + 17u),
+        return {.param_timer = static_cast<u8>((index & kLastResortTimerMask) * kBuffTimerStep),
+                .arg_count = static_cast<u8>(((index >> 2u) * kLastResortArgStride) + kLastResortArgBase),
                 .pick_vars = 0u,
                 .set_pick_vars = false,
                 .copy_owner_pos = true,
@@ -190,21 +186,22 @@ BMagicBuffChildInit BMagicRules::BuffChildInit(BMagicBuffSpell spell, u8 index) 
 BMagicBuffSpikeSpinStep BMagicRules::StepBuffSpikeSpin(i32& var0, i32& var1, i32& var2, i32& var5, u8& arg_count,
                                                        u8& timer, u8 param_timer, u8& step) noexcept {
     BMagicBuffSpikeSpinStep result{};
-    result.glow_mask = (var0 == 4 && timer < 5u) ? 0x40u : 0x18u;
-    if (var0 < 4) {
+    result.glow_mask =
+        (var0 == kSpikeMaxSpeed && timer < kSpikeFinalGlowFrames) ? kSpikeFinalGlowMask : kSpikeSpinGlowMask;
+    if (var0 < kSpikeMaxSpeed) {
         var1 += 1;
-        if ((var1 & 7) == 0) {
+        if ((var1 & kSpikeSpeedUpTickMask) == 0) {
             var0 += 1;
         }
     }
     arg_count = static_cast<u8>(arg_count + static_cast<u8>(var0));
-    if (var0 == 4) {
+    if (var0 == kSpikeMaxSpeed) {
         timer = static_cast<u8>(timer - 1u);
         if (timer == 0u) {
             result.play_sound = (param_timer == 0u);
-            var1 = 8;
-            var2 = 8;
-            var5 = 8;
+            var1 = kSpikePostSpinCount;
+            var2 = kSpikePostSpinCount;
+            var5 = kSpikePostSpinCount;
             step = static_cast<u8>(step + 1u);
             result.advanced = true;
         }
@@ -214,22 +211,22 @@ BMagicBuffSpikeSpinStep BMagicRules::StepBuffSpikeSpin(i32& var0, i32& var1, i32
 
 BMagicBuffSpikeOrbitStep BMagicRules::StepBuffSpikeOrbit(i32 var0, i32& var1, u8& arg_count, u8& param_timer,
                                                          u8& timer) noexcept {
-    var1 += 4;
+    var1 += kSpikeOrbitAccel;
     arg_count = static_cast<u8>(arg_count + static_cast<u8>(var0));
     param_timer = static_cast<u8>(param_timer + 2u);
-    const auto phase = static_cast<u16>(param_timer & 0x1Fu);
-    const auto angle = static_cast<i16>(phase << 7u);
-    const i32 radius = (static_cast<i32>(timer) * var1) + 0xB0;
+    const auto phase = static_cast<u16>(param_timer & kSpikeOrbitPhaseMask);
+    const auto angle = static_cast<i16>(phase << kSpikeOrbitAngleShift);
+    const i32 radius = (static_cast<i32>(timer) * var1) + kSpikeOrbitBaseRadius;
     timer = static_cast<u8>(timer + 1u);
-    return {.angle = angle, .radius = radius, .finished = (timer == 0x10u)};
+    return {.angle = angle, .radius = radius, .finished = (timer == kSpikeOrbitEndTimer)};
 }
 
 u8 BMagicRules::BoltChildEffectId(BMagicBoltSpell spell) noexcept {
     switch (spell) {
     case BMagicBoltSpell::Jolt:
-        return 20u;
+        return kBoltJoltEffectId;
     case BMagicBoltSpell::Lightning:
-        return 14u;
+        return kBoltLightningEffectId;
     }
     return 0u;
 }
@@ -240,7 +237,7 @@ bool BMagicRules::StepCountdownPickRandom(u8& arg_count, u8& param_timer, u8& ti
     if (arg_count != 0u) {
         return false;
     }
-    param_timer = static_cast<u8>(random_nibble & 0x0Fu);
+    param_timer = static_cast<u8>(random_nibble & kRandomNibbleMask);
     arg_count = 0u;
     timer = 0u;
     step = static_cast<u8>(step + 1u);
@@ -249,11 +246,11 @@ bool BMagicRules::StepCountdownPickRandom(u8& arg_count, u8& param_timer, u8& ti
 
 bool BMagicRules::StepBoltRise(u8& param_timer, u8& timer, u8& arg_count, u8& step) noexcept {
     param_timer = static_cast<u8>(param_timer + 1u);
-    timer = static_cast<u8>(timer + 4u);
-    if (timer != 16u) {
+    timer = static_cast<u8>(timer + kBoltRiseStep);
+    if (timer != kBoltRiseLimit) {
         return false;
     }
-    arg_count = 8u;
+    arg_count = kBoltReleaseFrames;
     step = static_cast<u8>(step + 1u);
     return true;
 }
@@ -269,15 +266,15 @@ bool BMagicRules::StepReleaseTarget(u8& param_timer, u8& arg_count, u8& step) no
 }
 
 u8 BMagicRules::TargetBattlerId(bool enemy_side, u8 sub_battler) noexcept {
-    return enemy_side ? static_cast<u8>(sub_battler + 3u) : sub_battler;
+    return enemy_side ? static_cast<u8>(sub_battler + kEnemyBattlerOffset) : sub_battler;
 }
 
 BMagicGroupHealSpec BMagicRules::GroupHealSpec(BMagicGroupHealSpell spell) noexcept {
     switch (spell) {
     case BMagicGroupHealSpell::Vitalize:
-        return {.fade_handler_id = 0x26u, .task_variant = 0u, .stagger_frames = 28u};
+        return kVitalizeHealSpec;
     case BMagicGroupHealSpell::Vigor:
-        return {.fade_handler_id = 0x24u, .task_variant = 1u, .stagger_frames = 28u};
+        return kVigorHealSpec;
     }
     return {};
 }

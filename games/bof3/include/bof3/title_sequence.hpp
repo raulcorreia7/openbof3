@@ -8,11 +8,22 @@
 namespace bof3 {
 
 struct TitleFades {
+    static constexpr u32 kInitialScroll = 200u;
+    static constexpr u32 kPulsePeriod = 64u;
+    static constexpr u32 kMarkerBrightnessScale = 4u;
+    static constexpr usize kTileCount = 4u;
+    static constexpr i32 kViewportWidth = 320;
+    static constexpr i32 kTileStride = 255;
+    static constexpr i32 kTileWidth = 256;
+    static constexpr u32 kScrollSkipDivisor = 640u;
+    static constexpr u32 kMaxAlpha = 128u;
+    static constexpr u32 kPrimaryRiseStep = 4u;
+
     enum class Phase : u8 { Hidden, Rising, Full, Falling };
     Phase mural{}, prompt{};
     u32 scroll{}, alpha{}, primary{}, secondary{}, pulse{};
 
-    void begin() noexcept { *this = {.mural = Phase::Rising, .scroll = 200}; }
+    void begin() noexcept { *this = {.mural = Phase::Rising, .scroll = kInitialScroll}; }
 
     void OpenPrompt() noexcept {
         mural = Phase::Falling;
@@ -23,18 +34,19 @@ struct TitleFades {
 
     [[nodiscard]] i32 MarkerBrightness() const noexcept {
         if (!PromptOpen()) return -1;
-        return static_cast<i32>(std::min(pulse, 64u - pulse) * 4);
+        return static_cast<i32>(std::min(pulse, kPulsePeriod - pulse) * kMarkerBrightnessScale);
     }
 
     // Each visible tile advances the shared fade, including tiles in a wider viewport.
-    [[nodiscard]] std::array<u32, 4> Advance(i32 left) noexcept {
-        std::array<u32, 4> tiles{};
+    [[nodiscard]] std::array<u32, kTileCount> Advance(i32 left) noexcept {
+        std::array<u32, kTileCount> tiles{};
         if (mural != Phase::Hidden) {
             scroll += 2;
             bool visible = false;
             for (u32 i = 0; i < tiles.size(); ++i) {
-                const i32 right = 320 - static_cast<i32>(scroll) + 255 * static_cast<i32>(i) + 256;
-                if (i < scroll / 640 && right <= left) continue;
+                const i32 right =
+                    kViewportWidth - static_cast<i32>(scroll) + kTileStride * static_cast<i32>(i) + kTileWidth;
+                if (i < scroll / kScrollSkipDivisor && right <= left) continue;
                 visible = true;
                 AdvanceTile();
                 if (mural != Phase::Hidden) tiles[i] = alpha;
@@ -46,11 +58,11 @@ struct TitleFades {
             }
         }
         if (prompt == Phase::Rising) {
-            primary = std::min(primary + 4, 128u);
-            secondary = std::min(secondary + 2, 128u);
-            if (primary == 128 && secondary == 128) prompt = Phase::Full;
+            primary = std::min(primary + kPrimaryRiseStep, kMaxAlpha);
+            secondary = std::min(secondary + 2, kMaxAlpha);
+            if (primary == kMaxAlpha && secondary == kMaxAlpha) prompt = Phase::Full;
         }
-        pulse = PromptOpen() ? (pulse + 1) % 64 : 0;
+        pulse = PromptOpen() ? (pulse + 1) % kPulsePeriod : 0;
         return tiles;
     }
 
@@ -58,13 +70,13 @@ private:
     void AdvanceTile() noexcept {
         if (mural == Phase::Rising) {
             ++alpha;
-            if (alpha >= 128) mural = Phase::Full;
+            if (alpha >= kMaxAlpha) mural = Phase::Full;
         } else if (mural == Phase::Falling) {
             if (alpha > 0) --alpha;
             if (alpha == 0) mural = Phase::Hidden;
         } else {
             // Remaining tiles still reset alpha on the frame the mural disappears.
-            alpha = 128;
+            alpha = kMaxAlpha;
         }
     }
 };
@@ -97,8 +109,10 @@ struct TitleSequence {
     };
 
     struct Timing {
-        u32 banner{360};
-        u32 prompt{900};
+        static constexpr u32 kDefaultBannerTicks = 360u;
+        static constexpr u32 kDefaultPromptTicks = 900u;
+        u32 banner{kDefaultBannerTicks};
+        u32 prompt{kDefaultPromptTicks};
     };
 
     Phase phase = Phase::Load;

@@ -57,7 +57,7 @@ u32 BuildSlotRemap(std::span<u32> slot_remap, const FieldMap& area, const FieldS
 
 struct TerrainView {
     const u16* grid{};
-    const std::array<f32, 4>* heights{};
+    const std::array<f32, kQuadVertexCount>* heights{};
 };
 
 TerrainView BuildTerrainView(core::VirtualArena& arena, const FieldMap& area, const FieldStory& story, u32 room) {
@@ -67,7 +67,7 @@ TerrainView BuildTerrainView(core::VirtualArena& arena, const FieldMap& area, co
         return view;
     }
     auto g_span = arena.AllocSpan<u16>(cell_count);
-    auto h_span = arena.AllocSpan<std::array<f32, 4>>(cell_count);
+    auto h_span = arena.AllocSpan<std::array<f32, kQuadVertexCount>>(cell_count);
     if (g_span.size() != cell_count || h_span.size() != cell_count) return view;
 
     std::copy_n(area.grid.begin(), cell_count, g_span.begin());
@@ -95,8 +95,8 @@ struct TerrainContext {
     usize emitted_quads{};
 };
 
-void EmitTerrainQuad(TerrainContext& ctx, const std::array<Vec3, 4>& verts, u32 raw_slot, bool default_semi,
-                     u8 default_abr) {
+void EmitTerrainQuad(TerrainContext& ctx, const std::array<Vec3, kQuadVertexCount>& verts, u32 raw_slot,
+                     bool default_semi, u8 default_abr) {
     if (raw_slot == 0u || raw_slot >= ctx.total_slots) return;
     u32 slot = raw_slot < ctx.slot_remap.size() ? ctx.slot_remap[raw_slot] : raw_slot;
     if (slot >= ctx.total_slots) return;
@@ -107,7 +107,7 @@ void EmitTerrainQuad(TerrainContext& ctx, const std::array<Vec3, 4>& verts, u32 
     const f32 v0 = static_cast<f32>(row * kTilePixels) + kAtlasUvInsetPx;
     const f32 u1 = static_cast<f32>((col + 1u) * kTilePixels) - kAtlasUvInsetPx;
     const f32 v1 = static_cast<f32>((row + 1u) * kTilePixels) - kAtlasUvInsetPx;
-    const std::array<Vec2, 4> uvs{Vec2{u0, v0}, Vec2{u1, v0}, Vec2{u0, v1}, Vec2{u1, v1}};
+    const std::array<Vec2, kQuadVertexCount> uvs{Vec2{u0, v0}, Vec2{u1, v0}, Vec2{u0, v1}, Vec2{u1, v1}};
 
     ProjectedQuad pq{};
     if (!ProjectQuad(ctx.camera, ctx.canvas, verts, uvs, pq)) return;
@@ -136,8 +136,8 @@ void RenderFloorCells(TerrainContext& ctx, const TerrainView& view) {
             const auto& h = view.heights[idx];
             const f32 fx = static_cast<f32>(x);
             const f32 fz = static_cast<f32>(z);
-            const std::array<Vec3, 4> verts{Vec3{fx, h[0], fz}, Vec3{fx + 1.0f, h[1], fz}, Vec3{fx, h[2], fz + 1.0f},
-                                            Vec3{fx + 1.0f, h[3], fz + 1.0f}};
+            const std::array<Vec3, kQuadVertexCount> verts{Vec3{fx, h[0], fz}, Vec3{fx + 1.0f, h[1], fz},
+                                                           Vec3{fx, h[2], fz + 1.0f}, Vec3{fx + 1.0f, h[3], fz + 1.0f}};
             EmitTerrainQuad(ctx, verts, slot, false, 0u);
         }
     }

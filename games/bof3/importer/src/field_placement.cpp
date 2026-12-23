@@ -126,6 +126,14 @@ bool ValidActor(const FieldPlacement& field, Scenes scenes, field::Record actor,
     return std::ranges::equal(before.subspan(position + kHalfPair), after.subspan(position + kHalfPair));
 }
 
+constexpr u32 kFamilyShiftBits = 4u;
+constexpr usize kWorldSlashOffset = 11u;
+constexpr usize kAreaPrefixOffset = 12u;
+constexpr usize kAreaPrefixLen = 4u;
+constexpr u32 kDecimalBase = 10u;
+constexpr u32 kMaxDecimalDigit = 9u;
+constexpr usize kCanonicalEntryCount = 4u;
+
 bool ValidateModule(const FieldPlacement& field, Scenes scenes, std::span<const byte> original,
                     std::span<const byte> candidate, Setup setup) noexcept {
     // Exit table prefix edits are validated and rebuilt separately from the setup stream.
@@ -134,7 +142,7 @@ bool ValidateModule(const FieldPlacement& field, Scenes scenes, std::span<const 
         const auto op = Octet(original, at);
         usize size = 0;
         if (op < kBranch) {
-            const auto& actor = field::kActorRecords[op >> 4u];
+            const auto& actor = field::kActorRecords[op >> kFamilyShiftBits];
             size = actor.size;
             if (size == 0 || size > setup.limit - at) return false;
             if (!ValidActor(field, scenes, actor, original.subspan(at, size), candidate.subspan(at, size)))
@@ -158,7 +166,7 @@ void ApplyModule(std::span<byte> original, std::span<const byte> candidate, Setu
             at += field::kControlSizes[op - kBranch];
             continue;
         }
-        const auto& actor = field::kActorRecords[op >> 4u];
+        const auto& actor = field::kActorRecords[op >> kFamilyShiftBits];
         if (actor.facing) {
             original[at] = (original[at] & byte{kBranch}) | (candidate[at] & byte{kFacingMask});
         }
@@ -184,17 +192,18 @@ bool CanonicalFieldArea(std::string_view normalized_path, u32& area) noexcept {
     constexpr usize kPathSize = 23;
     if (normalized_path.size() != kPathSize) return false;
     if (!normalized_path.starts_with("bin/world") || !normalized_path.ends_with(".emi") ||
-        normalized_path.substr(12, 4) != "area" || normalized_path[11] != '/') {
+        normalized_path.substr(kAreaPrefixOffset, kAreaPrefixLen) != "area" ||
+        normalized_path[kWorldSlashOffset] != '/') {
         return false;
     }
     const auto digit = [](char value) noexcept -> u32 {
-        return value >= '0' && value <= '9' ? static_cast<u32>(value - '0') : 10u;
+        return value >= '0' && value <= '9' ? static_cast<u32>(value - '0') : kDecimalBase;
     };
     const auto world_digits = std::array{digit(normalized_path[9]), digit(normalized_path[10])};
     const auto area_digits =
         std::array{digit(normalized_path[16]), digit(normalized_path[17]), digit(normalized_path[18])};
-    if (std::ranges::any_of(world_digits, [](u32 d) { return d > 9u; }) ||
-        std::ranges::any_of(area_digits, [](u32 d) { return d > 9u; })) {
+    if (std::ranges::any_of(world_digits, [](u32 d) { return d > kMaxDecimalDigit; }) ||
+        std::ranges::any_of(area_digits, [](u32 d) { return d > kMaxDecimalDigit; })) {
         return false;
     }
     const auto world = world_digits[0] * 10u + world_digits[1];
@@ -227,7 +236,7 @@ bool CanonicalFieldEntries(const bof3::retail::EmiArchive& archive, u32 area, Fi
             return false;
         }
     }
-    if (matches != 4u || !found.module || found.module->payload.size() < sizeof(u32) ||
+    if (matches != kCanonicalEntryCount || !found.module || found.module->payload.size() < sizeof(u32) ||
         LoadLe<u32>(found.module->payload.data()) != field::kFirstAreaModule + area) {
         return false;
     }

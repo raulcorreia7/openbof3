@@ -40,12 +40,16 @@ void AppendFieldControl(Str& text, const openbof::l10n::TextControl& op) {
     }
 }
 
+constexpr char32_t kAsciiLimit = 128;
+constexpr usize kChoiceCountMask = 0xfu;
+constexpr usize kGeneMessageSlot = 0xfau;
+
 void AppendFieldGlyph(Str& current, char32_t ch) {
     if (ch == U'：') {
         current += ':';
     } else if (ch == U'，') {
         current += ',';
-    } else if (ch < 128) {
+    } else if (ch < kAsciiLimit) {
         current += static_cast<char>(ch);
     }
 }
@@ -60,7 +64,7 @@ bool ApplyFieldMessageControl(DecodedFieldMessage& result, Str& current, bool& s
         return true;
     }
     if (selecting && op.code == TextCode::Box) {
-        remaining = std::to_integer<usize>(op.operand.value()) & 0xfu;
+        remaining = std::to_integer<usize>(op.operand.value()) & kChoiceCountMask;
         return true;
     }
     if (op.code == TextCode::End || op.code == TextCode::BoxEnd) {
@@ -102,7 +106,7 @@ Str SystemMessage(usize slot, ByteSpan bytes) {
         if (const auto* glyph = std::get_if<char32_t>(&token)) {
             if (*glyph == U'：')
                 text += ':';
-            else if (*glyph < 128)
+            else if (*glyph < kAsciiLimit)
                 text += static_cast<char>(*glyph);
             else
                 return {};
@@ -125,7 +129,7 @@ Str SystemMessage(usize slot, ByteSpan bytes) {
             break;
         case TextCode::Variable:
             // GAME + 0x12c44 copies the gene name from bank two, slot 370 + gene ID.
-            if (slot != 0xfa || op->operand != byte{0}) return {};
+            if (slot != kGeneMessageSlot || op->operand != byte{0}) return {};
             text += "{gene}";
             break;
         default:

@@ -31,10 +31,13 @@ struct Vitals {
         return {std::max<i64>(0, current + amount), true};
     }
 
+    static constexpr i64 kLowHpDivisor = 4;
+    static constexpr u64 kConfusionPeriod = 40u;
+
     // Restore clears the warning at exactly one quarter. Field regeneration
     // must pass the threshold before it can clear the same warning.
     [[nodiscard]] static constexpr bool Warning(Action action, i64 hp, i64 maximum) noexcept {
-        return action == Action::Restore ? hp < maximum / 4 : hp <= maximum / 4;
+        return action == Action::Restore ? hp < maximum / kLowHpDivisor : hp <= maximum / kLowHpDivisor;
     }
 
     [[nodiscard]] static constexpr u64 ClearBits(u64 status, u64 mask) noexcept { return status & ~mask; }
@@ -54,7 +57,7 @@ struct Vitals {
     [[nodiscard]] static constexpr FieldTick Advance(Ailment effect, u64 remaining, bool start) noexcept {
         constexpr u64 kPoisonPeriod = 10;
         const bool poison = effect == Ailment::Poison;
-        if (start) return {poison ? kPoisonPeriod : 40u, 0, false};
+        if (start) return {poison ? kPoisonPeriod : kConfusionPeriod, 0, false};
         if (!remaining) return {};
         if (remaining > 1) return {remaining - 1, 0, false};
         return poison ? FieldTick{kPoisonPeriod, 1, true} : FieldTick{0, 0, true};

@@ -12,7 +12,8 @@ namespace bof3::retail {
 using namespace core;
 
 struct CellGrid {
-    using Values = std::array<u8, 10000>;
+    static constexpr usize kGridSideCells = 100;
+    using Values = std::array<u8, kGridSideCells * kGridSideCells>;
     const Values values;
 };
 

@@ -13,7 +13,8 @@ struct WalkVelocity {
         u32 ticks;
     };
 
-    i32 retry_rise{128};
+    static constexpr i32 kDefaultRetryRise = 128;
+    i32 retry_rise{kDefaultRetryRise};
     Plan (*plan)(WalkStep::Rules, WalkStep::Facing, u32, bool, f64, f64) noexcept =
         [](WalkStep::Rules timing, WalkStep::Facing facing, u32 rate, bool wide, f64 x, f64 y) noexcept {
             return Plan{x * rate, y * rate, timing.Duration(facing, rate, wide)};

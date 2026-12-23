@@ -137,7 +137,8 @@ private:
             row = 0;
             phase = Phase::Header;
         }
-        if (timer < 3) ++timer;
+        constexpr u32 kButtonTimerCap = 3u;
+        if (timer < kButtonTimerCap) ++timer;
         return result;
     }
 

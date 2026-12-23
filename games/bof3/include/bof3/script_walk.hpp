@@ -16,8 +16,13 @@ struct ScriptWalk {
         bool finished, message, blocked, locked, fade_out, fade_in, moving;
     };
 
+    static constexpr f64 kGridBiasNumerator = 9.0;
+    static constexpr f64 kGridBiasDenominator = 16.0;
+
     // Half-cell grid with a slight forward bias at the rounding boundary.
-    f64 (*align)(f64) noexcept = [](f64 position) noexcept { return std::floor(position * 2 + 9.0 / 16) * 0.5; };
+    f64 (*align)(f64) noexcept = [](f64 position) noexcept {
+        return std::floor(position * 2 + kGridBiasNumerator / kGridBiasDenominator) * 0.5;
+    };
     Action (*interpret)(Record) noexcept = [](Record next) noexcept {
         if (next.finished) return Action::Finish;
         if (next.message && !next.blocked) return next.locked ? Action::Message : Action::FaceMessage;

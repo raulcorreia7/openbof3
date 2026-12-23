@@ -39,6 +39,11 @@ struct TitleChoice {
         return Notice::NoSpace;
     }
 
+    static constexpr u32 kSlideStep = 8u;
+    static constexpr u32 kMinHeight = 64u;
+    static constexpr u32 kMaxHeight = 128u;
+    static constexpr u32 kSlideDurationTicks = 16u;
+
     // Draw the current state before advancing. Input edges are not buffered across the slide.
     [[nodiscard]] Step Advance(Input input) noexcept {
         switch (phase) {
@@ -47,16 +52,16 @@ struct TitleChoice {
             break;
         case Phase::Slide:
             ++slide_ticks;
-            top = std::min(top + 8, new_game ? 128u : 64u);
-            bottom = std::min(bottom + 8, new_game ? 64u : 128u);
-            if (slide_ticks == 16) phase = Phase::Pick;
+            top = std::min(top + kSlideStep, new_game ? kMaxHeight : kMinHeight);
+            bottom = std::min(bottom + kSlideStep, new_game ? kMinHeight : kMaxHeight);
+            if (slide_ticks == kSlideDurationTicks) phase = Phase::Pick;
             break;
         case Phase::Pick: {
             if (!input.enabled) break;
             const bool moved = has_save && input.vertical_pressed;
             if (moved) new_game = !new_game;
-            top = new_game ? std::min(top + 8, 128u) : std::max(top - 8, 64u);
-            bottom = new_game ? std::max(bottom - 8, 64u) : std::min(bottom + 8, 128u);
+            top = new_game ? std::min(top + kSlideStep, kMaxHeight) : std::max(top - kSlideStep, kMinHeight);
+            bottom = new_game ? std::max(bottom - kSlideStep, kMinHeight) : std::min(bottom + kSlideStep, kMaxHeight);
             if (input.accept_pressed) phase = Phase::Fade;
             return {moved, input.accept_pressed};
         }

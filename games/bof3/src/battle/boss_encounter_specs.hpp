@@ -7,13 +7,15 @@
 
 namespace bof3::boss_detail {
 
+inline constexpr u8 kSampleVictorySubStep = 5;
+
 constexpr BossEncounterSpec MakeSampleEnc() noexcept {
     BossEncounterSpec s{};
     s.parameterized_hooks = true;
     s.ending_kind = BossEndingKind::StandardVictory;
     s.end_battle_kind = BossEndBattleKind::None;
     s.set_sub_step = true;
-    s.victory_sub_step = 5;
+    s.victory_sub_step = kSampleVictorySubStep;
     return s;
 }
 

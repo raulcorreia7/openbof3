@@ -37,12 +37,15 @@ struct WalkCells {
         Check check{};
     };
 
+    static constexpr u32 kSharedLadderSelector = 8u;
+    static constexpr usize kWideExitMaxCells = 3u;
+
     // Six ladder selectors specify an exact heading. The shared approach
     // accepts both positive axes.
     [[nodiscard]] static constexpr bool AcceptsLadder(u32 selector, WalkStep::Facing facing) noexcept {
         using Facing = WalkStep::Facing;
         if (selector <= static_cast<u32>(Facing::South)) return selector == static_cast<u32>(facing);
-        return selector == 8 && (facing == Facing::East || facing == Facing::South);
+        return selector == kSharedLadderSelector && (facing == Facing::East || facing == Facing::South);
     }
 
     [[nodiscard]] static constexpr bool DifferentLayers(Cell a, Cell b) noexcept {
@@ -107,14 +110,14 @@ struct WalkCells {
     }
 
     [[nodiscard]] static constexpr Cell WideExit(Footprint row, bool straight) noexcept {
-        if (row.size() != 2 && row.size() != 3) return {Kind::Blocked};
+        if (row.size() != 2 && row.size() != kWideExitMaxCells) return {Kind::Blocked};
         const auto center = row[1];
         if (center.kind != Kind::Exit || center.variant == Edge || (center.variant == Passage && !straight) ||
             (center.variant == LadderEntry && row.size() != 2))
             return {Kind::Blocked};
         for (auto cell : row) {
             // Doorway edges can complete the outer samples of a three-cell entrance.
-            if (row.size() == 3 && center.variant == Door && cell == Cell{Kind::Exit, Edge}) continue;
+            if (row.size() == kWideExitMaxCells && center.variant == Door && cell == Cell{Kind::Exit, Edge}) continue;
             if (cell != center) return {Kind::Blocked};
         }
         return center;

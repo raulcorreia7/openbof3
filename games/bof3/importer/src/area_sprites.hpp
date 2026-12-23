@@ -8,7 +8,10 @@
 
 namespace bof3::importer {
 
-std::array<Opt<u16>, 8> ScriptedActors(const bof3::retail::EmiArchive& archive, ByteSpan executable, usize index);
+inline constexpr usize kMaxScriptedActors = 8;
+
+std::array<Opt<u16>, kMaxScriptedActors> ScriptedActors(const bof3::retail::EmiArchive& archive, ByteSpan executable,
+                                                        usize index);
 void LoadBattleParty(const CatalogSource& disc, GameContent& content);
 void LoadEnemyArt(const CatalogSource& disc, GameContent& content);
 

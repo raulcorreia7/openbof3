@@ -39,10 +39,12 @@ enum class EmiLayout : u8 {
     Fixed,
 };
 
+inline constexpr u64 kDefaultMaxTotalOverlayBytes = u64{256} * 1024 * 1024;
+
 struct VirtualEmiOptions {
     // Per-file cap; the EMI table stores 32-bit payload sizes.
     u64 max_overlay_bytes = std::numeric_limits<u32>::max();
-    u64 max_total_overlay_bytes = u64{256} * 1024 * 1024;
+    u64 max_total_overlay_bytes = kDefaultMaxTotalOverlayBytes;
     EmiLayout layout = EmiLayout::Rebuild;
     // Only actor edits need the original SLUS_004.22. The span must outlive composition.
     using Executable = std::expected<std::span<const std::byte>, std::string>;

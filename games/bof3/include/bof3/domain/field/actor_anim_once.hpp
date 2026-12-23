@@ -7,6 +7,12 @@ namespace bof3::actor_effects {
 
 inline constexpr u8 kActorInUseFlag = 0x01u;
 
+namespace detail::anim_once {
+inline constexpr u32 kByteMask = 0xFFu;
+inline constexpr u32 kMirrorBitShift = 7u;
+inline constexpr u32 kScriptIdMask = 0x7Fu;
+} // namespace detail::anim_once
+
 enum class AnimOnceStage : u8 { None, Start, Play, ClearSelf };
 
 [[nodiscard]] constexpr AnimOnceStage AnimOnceStageFor(u8 mode) noexcept {
@@ -102,18 +108,20 @@ struct AnimOncePlayEffects {
 };
 
 template <class Callbacks> inline void ApplyAnimOnceStart(AnimOnceStartState state, const Callbacks& effects) {
+    namespace k = detail::anim_once;
     effects.SelectScene(state.script_section);
     effects.SetScaleFlag(1);
     effects.SetActiveFlags(0);
-    const u32 packed = effects.ActionByte() & 0xFFu;
-    effects.SetMirror(packed >> 7);
-    effects.SelectScript(packed & 0x7Fu);
+    const u32 packed = effects.ActionByte() & k::kByteMask;
+    effects.SetMirror(packed >> k::kMirrorBitShift);
+    effects.SelectScript(packed & k::kScriptIdMask);
     effects.SetMode(1);
 }
 
 template <class Callbacks> inline void ApplyAnimOncePlay(const Callbacks& effects) {
-    if ((effects.StepOnce() & 0xFFu) != 0u) {
-        const u32 remaining = (effects.Timer() - 1u) & 0xFFu;
+    namespace k = detail::anim_once;
+    if ((effects.StepOnce() & k::kByteMask) != 0u) {
+        const u32 remaining = (effects.Timer() - 1u) & k::kByteMask;
         effects.SetTimer(remaining);
         if (remaining == 0u) effects.SetMode(2);
     }

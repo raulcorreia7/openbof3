@@ -2,6 +2,12 @@
 #include "boss_enemy_specs.hpp"
 
 namespace bof3 {
+namespace {
+
+constexpr u16 kMineCrewStartTimerFrames = 60;
+constexpr u8 kContestGarrPartyOrder = 3;
+
+} // namespace
 
 MineCollapse BossRules::EvaluateMineCollapse(u32 ai_id, u32 encounter_id, u8 step, u16 shared_timer,
                                              u8 actor_timer) noexcept {
@@ -17,7 +23,7 @@ MineCollapse BossRules::EvaluateMineCollapse(u32 ai_id, u32 encounter_id, u8 ste
     }
     if (step == 0) {
         result.phase = MineCollapsePhase::Start;
-        result.timer = ai_id == kGary ? shared_timer : 60;
+        result.timer = ai_id == kGary ? shared_timer : kMineCrewStartTimerFrames;
         return result;
     }
     if (step != 1) {
@@ -90,7 +96,7 @@ BossEndingDecision BossRules::EvaluateEnding(u32 encounter_id, u8 result_flags, 
         out.set_script_var0 = true;
         out.script_var0 = spec.victory_script_var0;
         out.set_party_order = true;
-        out.party_order = 3;
+        out.party_order = kContestGarrPartyOrder;
         out.set_bgm = true;
         out.bgm_before_exit = true;
         out.bgm_id = spec.victory_bgm_id;

@@ -16,6 +16,15 @@ constexpr Vec4 kDialogueTextColor{1.0f, 0.96f, 0.82f, 1.0f};
 constexpr Vec4 kDialogueSpeakerColor{1.0f, 0.88f, 0.52f, 1.0f};
 constexpr Vec4 kDialogueChoiceColor{0.92f, 0.94f, 1.0f, 1.0f};
 constexpr Vec4 kDialogueSelectedColor{1.0f, 0.96f, 0.62f, 1.0f};
+constexpr u32 kDialogueChoicesPerPage = 3u;
+constexpr f32 kDialogueBoxX = 16.0f;
+constexpr f32 kDialogueBoxY = 120.0f;
+constexpr f32 kDialogueBoxWidth = 288.0f;
+constexpr f32 kDialogueBoxHeight = 108.0f;
+constexpr f32 kDialoguePadX = 12.0f;
+constexpr f32 kDialoguePadY = 10.0f;
+constexpr f32 kDialogueLineHeight = 12.0f;
+constexpr f32 kDialogueLineStep = 16.0f;
 constexpr Vec4 kDialogueDisabledColor{0.55f, 0.57f, 0.62f, 1.0f};
 
 void DrawLines(RenderFrameOutput& frame, f32 x, f32& y, f32 height, f32 step, StrView text, Vec4 color, u32 layer) {
@@ -34,7 +43,7 @@ void DrawLines(RenderFrameOutput& frame, f32 x, f32& y, f32 height, f32 step, St
 
 DialogueSession::DialogueSession(ScenarioState& scenario, FlagStore& flags, u32 stock_flags, std::string_view locale)
     : m_bundle(scenario, flags, stock_flags, locale) {
-    m_bundle.Menu().choices_per_page = 3u;
+    m_bundle.Menu().choices_per_page = kDialogueChoicesPerPage;
 }
 
 void DialogueSession::SetTextResolver(DialogueContext::ResolveText resolver, void* user) {
@@ -163,14 +172,15 @@ void DialogueSession::Render(RenderFrameOutput& frame, std::span<const RenderIma
     const DialogueFrame& current = m_bundle.Frame();
     const DialogueMenu::Mode mode = DialogueMenu::CurrentMode(current);
     const ViewportCanvas canvas = MakeViewportCanvas(ratio);
-    const f32 x = canvas.X(16.0f);
-    const f32 y = canvas.Y(120.0f);
-    DrawWindowArt(frame, art, ratio, x, y, canvas.W(288.0f), canvas.H(108.0f), kPanelLayer, false);
+    const f32 x = canvas.X(kDialogueBoxX);
+    const f32 y = canvas.Y(kDialogueBoxY);
+    DrawWindowArt(frame, art, ratio, x, y, canvas.W(kDialogueBoxWidth), canvas.H(kDialogueBoxHeight), kPanelLayer,
+                  false);
 
-    const f32 left = x + canvas.W(12.0f);
-    const f32 line_height = canvas.H(12.0f);
-    const f32 line_step = canvas.H(16.0f);
-    f32 cursor_y = y + canvas.H(10.0f);
+    const f32 left = x + canvas.W(kDialoguePadX);
+    const f32 line_height = canvas.H(kDialogueLineHeight);
+    const f32 line_step = canvas.H(kDialogueLineStep);
+    f32 cursor_y = y + canvas.H(kDialoguePadY);
     if (!current.speaker.empty()) {
         Label(frame, left, cursor_y, line_height, current.speaker, kDialogueSpeakerColor, kTextLayer);
         cursor_y += line_step;

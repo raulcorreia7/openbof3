@@ -32,6 +32,20 @@ constexpr f32 kCursorStartX = 112.0f;
 constexpr f32 kCursorOptionX = 38.0f;
 constexpr f32 kCursorYOffset = 2.0f;
 constexpr f32 kFontHeight = 12.0f;
+constexpr f32 kWindowX = 32.0f;
+constexpr f32 kWindowY = 20.0f;
+constexpr f32 kWindowWidth = 256.0f;
+constexpr f32 kWindowHeight = 200.0f;
+constexpr f32 kTitleX = 56.0f;
+constexpr f32 kTitleY = 32.0f;
+constexpr f32 kOptionLabelX = 60.0f;
+constexpr f32 kOptionValueX = 176.0f;
+constexpr f32 kStartLabelX = 132.0f;
+constexpr Vec4 kTitleColor{1.0f, 0.96f, 0.72f, 1.0f};
+constexpr Vec4 kSelectedLabelColor{1.0f, 0.96f, 0.62f, 1.0f};
+constexpr Vec4 kIdleLabelColor{0.92f, 0.94f, 1.0f, 1.0f};
+constexpr Vec4 kSelectedValueColor{1.0f, 0.98f, 0.78f, 1.0f};
+constexpr Vec4 kIdleValueColor{0.82f, 0.88f, 0.98f, 1.0f};
 
 [[nodiscard]] u8 CycleOption(u8 current, i32 count, i32 dir) noexcept {
     return static_cast<u8>((static_cast<i32>(current) + count + dir) % count);
@@ -91,9 +105,10 @@ void ConfigWindow::Render(sim::RenderFrameOutput& frame, Span<const sim::RenderI
     DrawMenuBackdrop(frame, art, ratio, kBackdropLayer);
 
     frame.window_style = options.window_style % static_cast<u32>(kWindowStyleCount);
-    DrawWindowArt(frame, art, ratio, c.X(32.0f), c.Y(20.0f), c.W(256.0f), c.H(200.0f), kWindowLayer, true);
+    DrawWindowArt(frame, art, ratio, c.X(kWindowX), c.Y(kWindowY), c.W(kWindowWidth), c.H(kWindowHeight), kWindowLayer,
+                  true);
 
-    Label(frame, c.X(56.0f), c.Y(32.0f), c.H(kFontHeight), "Config", Vec4{1.0f, 0.96f, 0.72f, 1.0f}, kTextLayer);
+    Label(frame, c.X(kTitleX), c.Y(kTitleY), c.H(kFontHeight), "Config", kTitleColor, kTextLayer);
 
     const std::pair<const char*, const char*> rows[] = {
         {"Msg Speed", kMsgSpeedLabels[options.message_speed % static_cast<u32>(kMessageSpeedCount)]},
@@ -107,15 +122,15 @@ void ConfigWindow::Render(sim::RenderFrameOutput& frame, Span<const sim::RenderI
     for (u32 i = 0u; i < kOptionRowCount; ++i) {
         const f32 y = kFirstOptionY + static_cast<f32>(i) * kOptionRowStepY;
         const bool selected = (m_row == i);
-        const Vec4 label_color = selected ? Vec4{1.0f, 0.96f, 0.62f, 1.0f} : Vec4{0.92f, 0.94f, 1.0f, 1.0f};
-        const Vec4 value_color = selected ? Vec4{1.0f, 0.98f, 0.78f, 1.0f} : Vec4{0.82f, 0.88f, 0.98f, 1.0f};
-        Label(frame, c.X(60.0f), c.Y(y), c.H(kFontHeight), rows[i].first, label_color, kTextLayer);
-        Label(frame, c.X(176.0f), c.Y(y), c.H(kFontHeight), rows[i].second, value_color, kTextLayer);
+        const Vec4 label_color = selected ? kSelectedLabelColor : kIdleLabelColor;
+        const Vec4 value_color = selected ? kSelectedValueColor : kIdleValueColor;
+        Label(frame, c.X(kOptionLabelX), c.Y(y), c.H(kFontHeight), rows[i].first, label_color, kTextLayer);
+        Label(frame, c.X(kOptionValueX), c.Y(y), c.H(kFontHeight), rows[i].second, value_color, kTextLayer);
     }
 
     const bool start_selected = (m_row == kRowCount - 1u);
-    Label(frame, c.X(132.0f), c.Y(kStartRowY), c.H(kFontHeight), "Start",
-          start_selected ? Vec4{1.0f, 0.96f, 0.62f, 1.0f} : Vec4{0.92f, 0.94f, 1.0f, 1.0f}, kTextLayer);
+    Label(frame, c.X(kStartLabelX), c.Y(kStartRowY), c.H(kFontHeight), "Start",
+          start_selected ? kSelectedLabelColor : kIdleLabelColor, kTextLayer);
 
     const f32 cursor_x = start_selected ? kCursorStartX : kCursorOptionX;
     const f32 cursor_y = start_selected ? kStartRowY : (kFirstOptionY + static_cast<f32>(m_row) * kOptionRowStepY);

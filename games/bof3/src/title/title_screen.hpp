@@ -33,10 +33,12 @@ public:
     [[nodiscard]] u32 FrameCounter() const noexcept { return m_counter; }
 
 private:
+    static constexpr f32 kInitialMuralScroll = 200.0f;
+
     TitleState m_state = TitleState::Begin;
     u32 m_counter = 0u;
     u32 m_state_timer = 0u;
-    f32 m_mural_scroll = 200.0f;
+    f32 m_mural_scroll = kInitialMuralScroll;
     f32 m_mural_alpha = 0.0f;
     f32 m_primary_alpha = 0.0f;
     f32 m_secondary_alpha = 0.0f;

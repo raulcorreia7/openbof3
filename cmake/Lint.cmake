@@ -190,29 +190,48 @@ execute_process(
 if(NOT _rc EQUAL 0)
 	message(FATAL_ERROR "lint: .clang-tidy verification failed")
 endif()
+execute_process(
+	COMMAND ${_ct_cmd} "--config-file=${ROOT}/tests/.clang-tidy" --verify-config
+	WORKING_DIRECTORY "${ROOT}/tests"
+	RESULT_VARIABLE _rc
+)
+if(NOT _rc EQUAL 0)
+	message(FATAL_ERROR "lint: tests/.clang-tidy verification failed")
+endif()
 
 _lint_escape_regex("${ROOT}" _root_re)
 set(_source_filter "^${_root_re}/(engine|sdk|games|benchmarks|tests)/")
+set(_test_filter "^${_root_re}/((engine|sdk|games)/(.+/)?tests/|tests/)")
 
 find_program(_run_ct_bin NAMES run-clang-tidy)
 if(_run_ct_bin)
-	message(STATUS "lint: running run-clang-tidy -j ${JOBS} with ${_ct_bin}")
-	execute_process(
-		COMMAND "${_run_ct_bin}"
-			-clang-tidy-binary "${_ct_bin}"
-			-p "${_db_dir}"
-			-j "${JOBS}"
-			-quiet
-			-hide-progress
-			"-config-file=${ROOT}/.clang-tidy"
-			"${_source_filter}"
-		WORKING_DIRECTORY "${ROOT}"
-		RESULT_VARIABLE _rc
-	)
-	if(NOT _rc EQUAL 0)
-		set(_failed 1)
-		message(STATUS "lint: run-clang-tidy failed (exit ${_rc})")
-	endif()
+	# Production TUs run with strict magic-number enforcement; test TUs inherit tests/.clang-tidy.
+	foreach(_tier IN ITEMS "prod" "test")
+		if(_tier STREQUAL "prod")
+			set(_tier_cfg "${ROOT}/.clang-tidy")
+			set(_tier_re "^${_root_re}/(?!.*/tests/|tests/)(engine|sdk|games|benchmarks)/")
+		else()
+			set(_tier_cfg "${ROOT}/tests/.clang-tidy")
+			set(_tier_re "${_test_filter}")
+		endif()
+		message(STATUS "lint: running run-clang-tidy (${_tier}) -j ${JOBS} with ${_ct_bin}")
+		execute_process(
+			COMMAND "${_run_ct_bin}"
+				-clang-tidy-binary "${_ct_bin}"
+				-p "${_db_dir}"
+				-j "${JOBS}"
+				-quiet
+				-hide-progress
+				"-config-file=${_tier_cfg}"
+				"${_tier_re}"
+			WORKING_DIRECTORY "${ROOT}"
+			RESULT_VARIABLE _rc
+		)
+		if(NOT _rc EQUAL 0)
+			set(_failed 1)
+			message(STATUS "lint: run-clang-tidy (${_tier}) failed (exit ${_rc})")
+		endif()
+	endforeach()
 else()
 	message(STATUS "lint: run-clang-tidy not found; falling back to direct clang-tidy invocation")
 	string(JSON _entry_count LENGTH "${_db_text}")

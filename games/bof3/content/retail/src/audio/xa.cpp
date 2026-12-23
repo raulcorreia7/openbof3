@@ -16,6 +16,7 @@ constexpr usize kXaSectorSizeBytes = 2336u;
 constexpr usize kXaSubheaderBytes = 8u;
 constexpr usize kXaSubheaderCopyOffset = 4u;
 constexpr usize kXaPayloadBytes = 2328u;
+constexpr usize kXaSubheaderCodingOffset = 3u;
 
 void Validate(const XaSector& sector) {
     // Video, audio and data are mutually exclusive. Padding can have none.
@@ -32,7 +33,8 @@ XaSector ParseXa(wire::Bytes bytes) {
         throw std::runtime_error("invalid XA sector size or subheader copy");
     std::array<std::byte, kXaPayloadBytes> data;
     std::ranges::copy(bytes.subspan(kXaSubheaderBytes), data.begin());
-    XaSector sector{wire::Octet(bytes, 0), wire::Octet(bytes, 1), wire::Octet(bytes, 2), wire::Octet(bytes, 3), data};
+    XaSector sector{wire::Octet(bytes, 0), wire::Octet(bytes, 1), wire::Octet(bytes, 2),
+                    wire::Octet(bytes, kXaSubheaderCodingOffset), data};
     Validate(sector);
     return sector;
 }

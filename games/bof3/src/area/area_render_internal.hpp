@@ -36,6 +36,7 @@ inline constexpr f32 kMaxClipDepth = 1.0f;
 inline constexpr usize kQuadVertexCount = 4u;
 inline constexpr usize kMaxClippedVertices = 5u;
 inline constexpr usize kMaxClippedTriangles = 3u;
+inline constexpr usize kMinPolygonVertices = 3u;
 inline constexpr std::array<usize, kQuadVertexCount> kQuadPerimeterOrder = {0u, 1u, 3u, 2u};
 // Eight-way actor facing angles in radians (octant 0 = 3pi/4, stepping by pi/4).
 inline constexpr f32 kFacingOctantRad = math::kPi * 0.25f;
@@ -150,8 +151,8 @@ struct ProjectedQuad {
 }
 
 [[nodiscard]] inline bool ProjectQuad(const FieldCamera& camera, const ViewportCanvas& canvas,
-                                      const std::array<Vec3, 4>& verts, const std::array<Vec2, 4>& uvs,
-                                      ProjectedQuad& out) noexcept {
+                                      const std::array<Vec3, kQuadVertexCount>& verts,
+                                      const std::array<Vec2, kQuadVertexCount>& uvs, ProjectedQuad& out) noexcept {
     std::array<ClipVertex, kQuadVertexCount> poly{};
     bool any_inside = false;
     for (usize i = 0u; i < kQuadVertexCount; ++i) {
@@ -163,7 +164,7 @@ struct ProjectedQuad {
 
     std::array<ClipVertex, kMaxClippedVertices> clipped{};
     const usize clipped_count = ClipQuadAgainstNearPlane(poly, camera.near_z, clipped);
-    if (clipped_count < 3u) return false;
+    if (clipped_count < kMinPolygonVertices) return false;
 
     const f32 depth_span = std::max(kClipEpsilon, camera.far_z - camera.near_z);
     f32 min_x = 1.0f + kUltrawideGuardBand;
@@ -197,7 +198,7 @@ struct ProjectedQuad {
 
 inline void EmitQuadTriangles(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const ProjectedQuad& pq,
                               const Vec4& color, u32 layer, u32 texture, BlendMode blend, bool semi) {
-    if (pq.vertex_count < 3u) return;
+    if (pq.vertex_count < kMinPolygonVertices) return;
     SemiQuad sq{};
     sq.mean_cam_z = pq.mean_cam_z;
     const usize tri_count = std::min(pq.vertex_count - 2u, kMaxClippedTriangles);

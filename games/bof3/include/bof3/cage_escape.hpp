@@ -10,8 +10,22 @@ struct CageEscape {
     enum Phase : u8 { Enter = 0, Settle = 3, Prompt = 4, Rock = 5, Shake = 6, AwaitDrop = 7, Fade = 8, Leave = 9 };
 
     struct Rules {
-        u32 settle{60}, timeout{900}, reset_after{21}, presses{31};
+        static constexpr u32 kDefaultSettleTicks = 60u;
+        static constexpr u32 kDefaultTimeoutTicks = 900u;
+        static constexpr u32 kDefaultResetAfterTicks = 21u;
+        static constexpr u32 kDefaultRequiredPresses = 31u;
+        u32 settle{kDefaultSettleTicks}, timeout{kDefaultTimeoutTicks}, reset_after{kDefaultResetAfterTicks},
+            presses{kDefaultRequiredPresses};
     } rules;
+
+    static constexpr u32 kSignalStart = 16u;
+    static constexpr u32 kSignalPrompt = 17u;
+    static constexpr u32 kSignalTilt = 18u;
+    static constexpr u32 kSignalShake = 19u;
+    static constexpr u32 kSignalAwaitDrop = 21u;
+    static constexpr u32 kSignalFade = 23u;
+    static constexpr u32 kRattleIntervalFrames = 4u;
+    static constexpr u32 kFacingCycleCount = 4u;
 
     struct State {
         u32 phase{}, timer{}, taps{}, idle{}, signal{};
@@ -36,7 +50,7 @@ struct CageEscape {
         switch (state.phase) {
         case Enter:
             if (Expired()) {
-                state.signal = 16;
+                state.signal = kSignalStart;
                 cue = {Cue::Start, state};
                 state.timer = rules.settle;
                 state.phase = Settle;
@@ -46,7 +60,7 @@ struct CageEscape {
             if (state.timer) {
                 --state.timer;
             } else {
-                state.signal = 17;
+                state.signal = kSignalPrompt;
                 state.phase = Prompt;
                 state.timer = rules.timeout;
             }
@@ -56,14 +70,15 @@ struct CageEscape {
             return Press(input);
         case Shake:
             cue = {Cue::Rattle, state};
-            if (input.frame % 4 == 0) cue.direction = static_cast<i32>((input.facing + 1) % 4);
-            if (state.signal == 21) {
+            if (input.frame % kRattleIntervalFrames == 0)
+                cue.direction = static_cast<i32>((input.facing + 1) % kFacingCycleCount);
+            if (state.signal == kSignalAwaitDrop) {
                 cue.clear_after = true;
                 state.phase = AwaitDrop;
             }
             break;
         case AwaitDrop:
-            if (state.signal == 23) state.phase = Fade;
+            if (state.signal == kSignalFade) state.phase = Fade;
             break;
         case Fade:
             cue = {Cue::FadeOut, state};
@@ -91,7 +106,7 @@ private:
         if (state.phase == Prompt) {
             if (!Expired() && !pressed) return {};
             state.taps = state.idle = 0;
-            state.signal = 18;
+            state.signal = kSignalTilt;
             const Cue start{Cue::Tilt, state, x, y};
             state.phase = Rock;
             state.timer = rules.timeout;
@@ -111,7 +126,7 @@ private:
         cue.won = state.taps >= rules.presses;
         if (cue.won || Expired()) {
             state.timer = 0;
-            state.signal = 19;
+            state.signal = kSignalShake;
             state.phase = Shake;
         }
         return cue;

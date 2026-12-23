@@ -8,11 +8,19 @@ namespace {
 
 using namespace core::literals;
 
+constexpr i64 kPercentScale = 100;
+constexpr Vec4 kClassicSurfaceRgba{0.078f, 0.212f, 0.549f, 1.0f};
+constexpr Vec4 kClassicAccentRgba{1.0f, 0.902f, 0.502f, 1.0f};
+constexpr Vec4 kClassicTextRgba{1.0f, 1.0f, 1.0f, 1.0f};
+constexpr Vec4 kModernSurfaceRgba{0.067f, 0.082f, 0.129f, 0.88f};
+constexpr Vec4 kModernAccentRgba{0.925f, 0.788f, 0.408f, 1.0f};
+constexpr Vec4 kModernTextRgba{0.961f, 0.969f, 0.984f, 1.0f};
+
 [[nodiscard]] i64 SafePercent(i64 value, i64 maximum) noexcept {
     if (maximum <= 0) {
         return 0;
     }
-    return std::clamp<i64>((value * 100) / maximum, 0, 100);
+    return std::clamp<i64>((value * kPercentScale) / maximum, 0, kPercentScale);
 }
 
 void BindCount(client::IUIBackend& backend, StrView key, usize value, usize& count) {
@@ -49,17 +57,17 @@ client::UIThemeSpec Bof3ThemeSpec(Bof3UITheme theme) noexcept {
     if (theme == Bof3UITheme::Classic) {
         return client::UIThemeSpec{
             .id = Bof3ThemeId(theme),
-            .surface_rgba = Vec4{0.078f, 0.212f, 0.549f, 1.0f},
-            .accent_rgba = Vec4{1.0f, 0.902f, 0.502f, 1.0f},
-            .text_rgba = Vec4{1.0f, 1.0f, 1.0f, 1.0f},
+            .surface_rgba = kClassicSurfaceRgba,
+            .accent_rgba = kClassicAccentRgba,
+            .text_rgba = kClassicTextRgba,
             .scale = 1.0f,
         };
     }
     return client::UIThemeSpec{
         .id = Bof3ThemeId(theme),
-        .surface_rgba = Vec4{0.067f, 0.082f, 0.129f, 0.88f},
-        .accent_rgba = Vec4{0.925f, 0.788f, 0.408f, 1.0f},
-        .text_rgba = Vec4{0.961f, 0.969f, 0.984f, 1.0f},
+        .surface_rgba = kModernSurfaceRgba,
+        .accent_rgba = kModernAccentRgba,
+        .text_rgba = kModernTextRgba,
         .scale = 1.0f,
     };
 }

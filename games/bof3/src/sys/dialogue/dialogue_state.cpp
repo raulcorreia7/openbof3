@@ -230,8 +230,9 @@ bool DialogueState::PlanCommit(std::span<const DialogueWrite> writes, usize& fla
             }
             if (!ValidStockFlag(index)) return false;
             if (write.flag) {
+                constexpr u32 kFlagWordShift = 6u;
                 const u32 bit = static_cast<u32>(index);
-                flag_words = std::max(flag_words, static_cast<usize>(bit >> 6u) + 1);
+                flag_words = std::max(flag_words, static_cast<usize>(bit >> kFlagWordShift) + 1);
             }
             continue;
         }

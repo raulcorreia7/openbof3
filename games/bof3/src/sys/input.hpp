@@ -7,8 +7,11 @@ namespace bof3 {
 
 // Menu delays count polls while at least one of the original buttons remains held.
 struct InputRepeat {
+    static constexpr u32 kDefaultDelayFrames = 12u;
+    static constexpr u32 kDefaultIntervalFrames = 3u;
+
     struct Cadence {
-        u32 delay{12}, interval{3};
+        u32 delay{kDefaultDelayFrames}, interval{kDefaultIntervalFrames};
     } cadence;
 
     u32 repeat_delay = 0u;

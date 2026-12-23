@@ -7,6 +7,26 @@
 namespace bof3::texture_detail {
 namespace {
 
+constexpr u64 kRgbaChannels = 4u;
+constexpr usize kPngMinBytes = 33u;
+constexpr usize kPngSigBytes = 8u;
+constexpr usize kPngIhdrOffset = 12u;
+constexpr usize kPngChunkTagBytes = 4u;
+constexpr usize kPngIendTailBytes = 12u;
+constexpr usize kPngColorTypeOffset = 25u;
+constexpr byte kPngColorRgb{2};
+constexpr byte kPngColorRgba{6};
+constexpr usize kGifHeaderBytes = 6u;
+constexpr usize kWebpMinBytes = 12u;
+constexpr usize kWebpFourccBytes = 4u;
+constexpr usize kWebpTagOffset = 8u;
+constexpr u8 kJpegSoiHi = 0xffu;
+constexpr u8 kJpegSoiLo = 0xd8u;
+constexpr usize kQoiHeaderBytes = 4u;
+constexpr usize kTgaHeaderBytes = 18u;
+constexpr usize kDigestHexChars = 16u;
+constexpr i32 kHexBase = 16;
+
 std::optional<TextureFormat> ExtensionFormat(std::string_view extension) noexcept {
     if (extension == ".png") return TextureFormat::Png;
     if (extension == ".jpg" || extension == ".jpeg") return TextureFormat::Jpeg;
@@ -26,7 +46,7 @@ std::optional<RawLayout> LayoutFor(const TextureID& id, u64 max_bytes, u64 max_d
     if (width == 0 || height == 0 || width > max_dimension || height > max_dimension ||
         width > std::numeric_limits<u32>::max() || height > std::numeric_limits<u32>::max())
         return {};
-    const u64 row = width * 4u;
+    const u64 row = width * kRgbaChannels;
     if (row == 0 || height > max_bytes / row) return {};
     return RawLayout{static_cast<u32>(width), static_cast<u32>(height), row * height};
 }
@@ -36,20 +56,21 @@ u8 ByteAt(std::span<const byte> bytes, usize offset) noexcept {
 }
 
 bool MatchesPng(std::span<const byte> bytes) noexcept {
-    return bytes.size() >= 33u && std::memcmp(bytes.data(), "\x89PNG\r\n\x1a\n", 8) == 0 &&
-           std::memcmp(bytes.data() + 12, "IHDR", 4) == 0 &&
-           std::memcmp(bytes.data() + bytes.size() - 12, "\0\0\0\0IEND\xae\x42\x60\x82", 12) == 0 &&
-           (bytes[25] == byte{2} || bytes[25] == byte{6});
+    return bytes.size() >= kPngMinBytes && std::memcmp(bytes.data(), "\x89PNG\r\n\x1a\n", kPngSigBytes) == 0 &&
+           std::memcmp(bytes.data() + kPngIhdrOffset, "IHDR", kPngChunkTagBytes) == 0 &&
+           std::memcmp(bytes.data() + bytes.size() - kPngIendTailBytes, "\0\0\0\0IEND\xae\x42\x60\x82",
+                       kPngIendTailBytes) == 0 &&
+           (bytes[kPngColorTypeOffset] == kPngColorRgb || bytes[kPngColorTypeOffset] == kPngColorRgba);
 }
 
 bool MatchesGif(std::span<const byte> bytes) noexcept {
-    return bytes.size() >= 6u &&
-           (std::memcmp(bytes.data(), "GIF87a", 6) == 0 || std::memcmp(bytes.data(), "GIF89a", 6) == 0);
+    return bytes.size() >= kGifHeaderBytes && (std::memcmp(bytes.data(), "GIF87a", kGifHeaderBytes) == 0 ||
+                                               std::memcmp(bytes.data(), "GIF89a", kGifHeaderBytes) == 0);
 }
 
 bool MatchesWebp(std::span<const byte> bytes) noexcept {
-    return bytes.size() >= 12u && std::memcmp(bytes.data(), "RIFF", 4) == 0 &&
-           std::memcmp(bytes.data() + 8, "WEBP", 4) == 0;
+    return bytes.size() >= kWebpMinBytes && std::memcmp(bytes.data(), "RIFF", kWebpFourccBytes) == 0 &&
+           std::memcmp(bytes.data() + kWebpTagOffset, "WEBP", kWebpFourccBytes) == 0;
 }
 
 // Cheap extension/content agreement; adapters own full format validation and dimension parsing.
@@ -58,7 +79,7 @@ bool MatchesFormat(TextureFormat format, std::span<const byte> bytes) noexcept {
     case TextureFormat::Png:
         return MatchesPng(bytes);
     case TextureFormat::Jpeg:
-        return bytes.size() >= 2u && ByteAt(bytes, 0) == 0xffu && ByteAt(bytes, 1) == 0xd8u;
+        return bytes.size() >= 2u && ByteAt(bytes, 0) == kJpegSoiHi && ByteAt(bytes, 1) == kJpegSoiLo;
     case TextureFormat::Bmp:
         return bytes.size() >= 2u && std::memcmp(bytes.data(), "BM", 2) == 0;
     case TextureFormat::Gif:
@@ -66,9 +87,9 @@ bool MatchesFormat(TextureFormat format, std::span<const byte> bytes) noexcept {
     case TextureFormat::Webp:
         return MatchesWebp(bytes);
     case TextureFormat::Qoi:
-        return bytes.size() >= 4u && std::memcmp(bytes.data(), "qoif", 4) == 0;
+        return bytes.size() >= kQoiHeaderBytes && std::memcmp(bytes.data(), "qoif", kQoiHeaderBytes) == 0;
     case TextureFormat::Tga:
-        return bytes.size() >= 18u;
+        return bytes.size() >= kTgaHeaderBytes;
     case TextureFormat::Ktx2:
         return true;
     case TextureFormat::Raw:
@@ -110,7 +131,7 @@ Image DecodeImage(const core::FormatRegistry& codecs, TextureFormat format, cons
     const auto payload = codecs.Decode(AdapterId(format), bytes);
     if (!payload) return {};
     auto image = std::static_pointer_cast<const core::DecodedImage>(payload->custom);
-    if (!image || image->channels != 4u || !SameDimensions(image->width, image->height, layout) ||
+    if (!image || image->channels != kRgbaChannels || !SameDimensions(image->width, image->height, layout) ||
         static_cast<u64>(image->rgba8.size()) != layout.bytes)
         return {};
     return image;
@@ -126,7 +147,7 @@ Image DecodeKtx2(const core::FormatRegistry& codecs, const RawLayout& layout, st
     auto image = std::make_shared<core::DecodedImage>();
     image->width = layout.width;
     image->height = layout.height;
-    image->channels = 4;
+    image->channels = static_cast<i32>(kRgbaChannels);
     image->rgba8 = header->rgba8_level0;
     return image;
 }
@@ -144,12 +165,14 @@ std::optional<ParsedName> ParseName(std::string_view name) {
         name.remove_prefix(end + 1);
         return true;
     };
-    if (!dimension(id.width, 'x') || !dimension(id.height, '-') || name.size() <= 16 || name[16] != '.') return {};
-    const auto format = ExtensionFormat(name.substr(16));
+    if (!dimension(id.width, 'x') || !dimension(id.height, '-') || name.size() <= kDigestHexChars ||
+        name[kDigestHexChars] != '.')
+        return {};
+    const auto format = ExtensionFormat(name.substr(kDigestHexChars));
     if (!format) return {};
-    const auto digest = name.substr(0, 16);
+    const auto digest = name.substr(0, kDigestHexChars);
     if (digest.find_first_of("ABCDEF") != std::string_view::npos) return {};
-    const auto hash = std::from_chars(digest.data(), digest.data() + digest.size(), id.digest, 16);
+    const auto hash = std::from_chars(digest.data(), digest.data() + digest.size(), id.digest, kHexBase);
     if (hash.ec != std::errc{} || hash.ptr != digest.data() + digest.size()) return {};
     return ParsedName{id, *format};
 }
@@ -159,7 +182,7 @@ std::optional<RawLayout> ComputeRawLayout(const TextureID& id) noexcept {
 }
 
 std::optional<RawLayout> ComputeImageLayout(const TextureID& id) noexcept {
-    return LayoutFor(id, kMaxImagePixels * 4u, kMaxImageDimension);
+    return LayoutFor(id, kMaxImagePixels * kRgbaChannels, kMaxImageDimension);
 }
 
 Image DecodeSource(const core::FormatRegistry& codecs, TextureFormat format, const RawLayout& layout,
@@ -169,7 +192,7 @@ Image DecodeSource(const core::FormatRegistry& codecs, TextureFormat format, con
         auto image = std::make_shared<core::DecodedImage>();
         image->width = layout.width;
         image->height = layout.height;
-        image->channels = 4;
+        image->channels = static_cast<i32>(kRgbaChannels);
         image->rgba8.assign(bytes.begin(), bytes.end());
         return image;
     }

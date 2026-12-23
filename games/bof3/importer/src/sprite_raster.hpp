@@ -23,6 +23,15 @@ constexpr u32 kSpriteCellSizeMask = 3u;
 constexpr u32 kSpriteCellHeightShift = 2u;
 constexpr u32 kSpriteCellFlipFlag = 128u;
 constexpr u32 kSpriteLoopDelayBit = 128u;
+constexpr usize kRgbaBytesPerPixel = 4u;
+constexpr usize kPartyGroupSize = 3u;
+constexpr usize kSlotRyu = 0u;
+constexpr usize kSlotNina = 1u;
+constexpr usize kSlotRei = 2u;
+constexpr usize kSlotTeepo = 3u;
+constexpr usize kSlotMomo = 4u;
+constexpr usize kSlotPeco = 5u;
+constexpr usize kSlotGarr = 6u;
 
 struct FrameBounds {
     i32 left = std::numeric_limits<i32>::max();
@@ -52,7 +61,7 @@ inline void PaintCell(RenderImage& image, const auto& sample, const FrameBounds&
             const u32 local = (cell.size_flags & kSpriteCellFlipFlag) != 0u ? width - 1u - x : x;
             const u32 col = left + local;
             const usize row = top + y;
-            const usize pixel = (row * image.width + (mirror ? image.width - 1u - col : col)) * 4u;
+            const usize pixel = (row * image.width + (mirror ? image.width - 1u - col : col)) * kRgbaBytesPerPixel;
             WriteRgb555Rgba(image.rgba, pixel, color);
         }
     }
@@ -71,7 +80,7 @@ inline RenderImage Canvas(FrameBounds bounds) {
     RenderImage image{};
     image.width = static_cast<u32>(bounds.right - bounds.left);
     image.height = static_cast<u32>(bounds.bottom - bounds.top);
-    image.rgba.resize(usize{image.width} * image.height * 4u);
+    image.rgba.resize(usize{image.width} * image.height * kRgbaBytesPerPixel);
     return image;
 }
 

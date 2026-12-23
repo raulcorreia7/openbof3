@@ -14,24 +14,33 @@
 namespace bof3::retail {
 namespace {
 
-constexpr std::array<std::byte, 8> kEmiMagic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'}, std::byte{'H'},
-                                                std::byte{'_'}, std::byte{'T'}, std::byte{'B'}, std::byte{'L'}};
+constexpr std::array<std::byte, kEmiMagicSize> kEmiMagic = {std::byte{'M'}, std::byte{'A'}, std::byte{'T'},
+                                                            std::byte{'H'}, std::byte{'_'}, std::byte{'T'},
+                                                            std::byte{'B'}, std::byte{'L'}};
 constexpr std::byte kCanonicalHeaderFill{0x2e};
 constexpr std::byte kCanonicalPayloadFill{0x5f};
 constexpr usize kMaxEmiEntries = (kEmiSectorSize - kEmiHeaderSize) / kEmiTocEntrySize;
+constexpr u32 kByteMask = 0xffu;
+constexpr usize kWordBytes = 4u;
+constexpr usize kEmiVersionOffset = 4u;
+constexpr usize kEmiMagicOffset = 8u;
+constexpr usize kTocRamPtrOffset = 4u;
+constexpr usize kTocFirstWordOffset = 8u;
+constexpr usize kTocFileTypeOffset = 12u;
+constexpr usize kTocUnknownOffset = 14u;
 
 [[noreturn]] void Invalid(std::string_view message) {
     throw std::runtime_error("invalid EMI archive: " + std::string(message));
 }
 
 void WriteU16(std::vector<std::byte>& bytes, usize offset, u16 value) {
-    bytes[offset] = static_cast<std::byte>(value & 0xff);
-    bytes[offset + 1] = static_cast<std::byte>(value >> 8);
+    bytes[offset] = static_cast<std::byte>(value & kByteMask);
+    bytes[offset + 1] = static_cast<std::byte>(value >> wire::kBitsPerByte);
 }
 
 void WriteU32(std::vector<std::byte>& bytes, usize offset, u32 value) {
-    for (u32 index = 0; index < 4; ++index) {
-        bytes[offset + index] = static_cast<std::byte>((value >> (index * 8)) & 0xff);
+    for (u32 index = 0; index < kWordBytes; ++index) {
+        bytes[offset + index] = static_cast<std::byte>((value >> (index * wire::kBitsPerByte)) & kByteMask);
     }
 }
 
@@ -51,8 +60,8 @@ usize CheckedSize(u64 value) {
 
 u32 FirstWord(std::span<const std::byte> payload) {
     u32 word = 0;
-    for (usize index = 0; index < std::min<usize>(payload.size(), 4); ++index) {
-        word |= std::to_integer<u32>(payload[index]) << (index * 8);
+    for (usize index = 0; index < std::min<usize>(payload.size(), kWordBytes); ++index) {
+        word |= std::to_integer<u32>(payload[index]) << (index * wire::kBitsPerByte);
     }
     return word;
 }
@@ -82,12 +91,12 @@ EmiArchive ParseEmi(std::span<const std::byte> bytes) {
         Invalid("entry table does not fit before data");
     }
     if (table_end > bytes.size()) Invalid("entry table extends beyond end of file");
-    if (!std::equal(kEmiMagic.begin(), kEmiMagic.end(), bytes.begin() + 8)) {
+    if (!std::equal(kEmiMagic.begin(), kEmiMagic.end(), bytes.begin() + kEmiMagicOffset)) {
         Invalid("bad magic");
     }
 
     EmiArchive archive;
-    archive.version = wire::Read32(bytes, 4);
+    archive.version = wire::Read32(bytes, kEmiVersionOffset);
     archive.magic = kEmiMagic;
     archive.header_padding.assign(bytes.begin() + static_cast<isize>(table_end), bytes.begin() + kEmiSectorSize);
     archive.entries.reserve(count);
@@ -98,10 +107,10 @@ EmiArchive ParseEmi(std::span<const std::byte> bytes) {
         EmiEntry entry;
         entry.offset = offset;
         entry.size = wire::Read32(bytes, table_at);
-        entry.ram_ptr = wire::Read32(bytes, table_at + 4);
-        entry.first_word = wire::Read32(bytes, table_at + 8);
-        entry.file_type = wire::Read16(bytes, table_at + 12);
-        entry.table_unknown = wire::Read16(bytes, table_at + 14);
+        entry.ram_ptr = wire::Read32(bytes, table_at + kTocRamPtrOffset);
+        entry.first_word = wire::Read32(bytes, table_at + kTocFirstWordOffset);
+        entry.file_type = wire::Read16(bytes, table_at + kTocFileTypeOffset);
+        entry.table_unknown = wire::Read16(bytes, table_at + kTocUnknownOffset);
 
         const auto end = offset + entry.size;
         if (end < offset || end > bytes.size()) Invalid("entry extends beyond end of file");
@@ -129,8 +138,8 @@ std::vector<std::byte> EncodeEmi(const EmiArchive& archive) {
 
     std::vector<std::byte> bytes(kEmiSectorSize, std::byte{0});
     WriteU32(bytes, 0, static_cast<u32>(count));
-    WriteU32(bytes, 4, archive.version);
-    std::ranges::copy(archive.magic, bytes.begin() + 8);
+    WriteU32(bytes, kEmiVersionOffset, archive.version);
+    std::ranges::copy(archive.magic, bytes.begin() + kEmiMagicOffset);
 
     const auto header_pad = ResizedPadding(archive.header_padding, kEmiSectorSize - table_end, kCanonicalHeaderFill);
     std::ranges::copy(header_pad, bytes.begin() + static_cast<isize>(table_end));
@@ -143,10 +152,10 @@ std::vector<std::byte> EncodeEmi(const EmiArchive& archive) {
         }
         const auto table_at = kEmiHeaderSize + index * kEmiTocEntrySize;
         WriteU32(bytes, table_at, static_cast<u32>(entry.payload.size()));
-        WriteU32(bytes, table_at + 4, entry.ram_ptr);
-        WriteU32(bytes, table_at + 8, entry.first_word);
-        WriteU16(bytes, table_at + 12, entry.file_type);
-        WriteU16(bytes, table_at + 14, entry.table_unknown);
+        WriteU32(bytes, table_at + kTocRamPtrOffset, entry.ram_ptr);
+        WriteU32(bytes, table_at + kTocFirstWordOffset, entry.first_word);
+        WriteU16(bytes, table_at + kTocFileTypeOffset, entry.file_type);
+        WriteU16(bytes, table_at + kTocUnknownOffset, entry.table_unknown);
 
         const auto payload_start = CheckedSize(offset);
         if (payload_start > bytes.max_size() - entry.payload.size()) Invalid("archive size overflows");

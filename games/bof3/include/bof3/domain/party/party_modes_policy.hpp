@@ -21,13 +21,18 @@ struct PartyModes {
     using PersonalState = party_modes::PersonalState;
     using PersonalEffects = party_modes::PersonalEffects;
 
-    static constexpr std::array<Offset, 16> kDefaultOffsets{party_modes::kDefaultSwitchOffsets};
+    static constexpr usize kOffsetCount = party_modes::kSwitchOffsetCount;
+    static constexpr i32 kDefaultMaxStepHeight = 64;
+    static constexpr u32 kDefaultSpinFrames = 4u;
+    static constexpr u32 kDefaultSwitchCameraSpeed = 0x20u;
+    static constexpr f64 kDefaultPersonalRange = 1.5;
+    static constexpr std::array<Offset, kOffsetCount> kDefaultOffsets{party_modes::kDefaultSwitchOffsets};
 
-    std::array<Offset, 16> switch_offsets{kDefaultOffsets};
-    i32 max_step_height{64};
-    u32 spin_frames{4};
-    u32 switch_camera_speed{0x20};
-    f64 personal_range{1.5};
+    std::array<Offset, kOffsetCount> switch_offsets{kDefaultOffsets};
+    i32 max_step_height{kDefaultMaxStepHeight};
+    u32 spin_frames{kDefaultSpinFrames};
+    u32 switch_camera_speed{kDefaultSwitchCameraSpeed};
+    f64 personal_range{kDefaultPersonalRange};
     f64 wide_personal_range{2.0};
 
     void (*frame)(const FrameEffects&) = &party_modes::RunFrame;

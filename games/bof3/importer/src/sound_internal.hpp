@@ -51,10 +51,15 @@ struct Bank {
     [[nodiscard]] Span<const VabTone> ProgramTones(usize program_index) const noexcept;
 };
 
+constexpr u8 kDefaultChannelVolume = 127u;
+constexpr u8 kDefaultChannelPan = 64u;
+constexpr f32 kDefaultTonePan = 64.0f;
+constexpr f32 kDefaultReleaseStep = 0.01f;
+
 struct Channel {
     u8 program = 0;
-    u8 volume = 127;
-    u8 pan = 64;
+    u8 volume = kDefaultChannelVolume;
+    u8 pan = kDefaultChannelPan;
     u8 reverb = 0;
     f32 bend = 0.0f;
 };
@@ -65,13 +70,13 @@ struct Voice {
     u8 key = 0;
     f32 pitch = 1.0f;
     f32 base_gain = 1.0f;
-    f32 tone_pan = 64.0f;
+    f32 tone_pan = kDefaultTonePan;
     f32 left = 1.0f;
     f32 right = 1.0f;
     f32 reverb_send = 0.0f;
     f64 cursor = 0.0;
     f32 env = 1.0f;
-    f32 release_step = 0.01f;
+    f32 release_step = kDefaultReleaseStep;
     bool release_exp = false;
     bool releasing = false;
     bool dynamic_cc = false;

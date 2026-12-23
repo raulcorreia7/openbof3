@@ -41,7 +41,8 @@ struct WorldMapControls {
 
     decltype(&FindRegion) region{FindRegion};
     decltype(&FindLandmark) landmark{FindLandmark};
-    u32 banners{3};
+    static constexpr u32 kDefaultBannerCount = 3u;
+    u32 banners{kDefaultBannerCount};
     Action (*choose)(Input) noexcept = [](Input in) noexcept {
         if (!in.on_map) return Action::None;
         if (in.enter) {

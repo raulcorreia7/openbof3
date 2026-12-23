@@ -4,11 +4,18 @@
 
 namespace bof3::triggers {
 
+inline constexpr u32 kScena13Chapter = 13;
+inline constexpr u32 kDragnierDoorArea = 144;
+inline constexpr f32 kDragnierDoorMinX = 37.0f;
+inline constexpr f32 kDragnierDoorMaxX = 38.0f;
+inline constexpr f32 kDragnierDoorMinY = 29.0f;
+inline constexpr f32 kDragnierDoorMaxY = 31.0f;
+
 constexpr FieldTrigger DragnierDoor(FieldTrigger rule, u32 party) noexcept {
-    rule.chapter = 13;
-    rule.area = 144;
-    rule.x = AxisRange::HalfOpen(37.0f, 38.0f);
-    rule.y = AxisRange::HalfOpen(29.0f, 31.0f);
+    rule.chapter = kScena13Chapter;
+    rule.area = kDragnierDoorArea;
+    rule.x = AxisRange::HalfOpen(kDragnierDoorMinX, kDragnierDoorMaxX);
+    rule.y = AxisRange::HalfOpen(kDragnierDoorMinY, kDragnierDoorMaxY);
     rule.required_room = 2;
     rule.facing_mask = kFacingSea;
     rule.effect = {.setup_party = party, .script_var0 = 1, .blocks_step = true, .script_active = true};

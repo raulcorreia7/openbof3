@@ -12,8 +12,9 @@ struct ScenarioConditions {
     using BitTest = bool (*)(Byte, Byte) noexcept;
 
     [[nodiscard]] static constexpr bool Equal(Id record, Id current) noexcept { return record == current; }
+    static constexpr u32 kBitIndexMask = 7u;
     [[nodiscard]] static constexpr bool BitIsSet(Byte value, Byte bit) noexcept {
-        return ((static_cast<u32>(value) >> (bit & 7u)) & 1u) != 0u;
+        return ((static_cast<u32>(value) >> (bit & kBitIndexMask)) & 1u) != 0u;
     }
 
     Predicate scenario_equal = Equal;

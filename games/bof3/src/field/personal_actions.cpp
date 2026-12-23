@@ -5,6 +5,28 @@
 
 namespace bof3 {
 
+namespace {
+
+constexpr i32 kRyuChildWalkDistance = 10;
+constexpr i32 kRyuAdultWalkDistance = 20;
+constexpr i32 kRyuWalkFrames = 5;
+constexpr i32 kTeepoKickFrames = 8;
+constexpr i32 kPecoKickFrames = 11;
+constexpr u8 kScriptTurnDefault = 0x40;
+constexpr u8 kScriptTurnAlt = 0x41;
+constexpr u8 kScriptRyuSoloRight = 0x50;
+constexpr u8 kScriptRyuSoloDown = 0x52;
+constexpr u8 kFacingMask = 7U;
+constexpr i32 kCellLowByteMask = 0xFF;
+constexpr i32 kDebrisCellId = 0xF4;
+constexpr u32 kKickDebrisBonusThreshold = 6U;
+constexpr u32 kBerryOutcomeLimit = 7U;
+constexpr u32 kCaterpillarOutcomeThreshold = 12U;
+constexpr i32 kLinkedSpawnZOffset = 0x200;
+constexpr i32 kUnlinkedSpawnZOffset = 0x100;
+
+} // namespace
+
 FieldTurnProfile PersonalActionRules::RouteProfile(CharacterForm form) noexcept {
     switch (form) {
     case CharacterForm::RyuChild:
@@ -35,9 +57,9 @@ FieldTurnProfile PersonalActionRules::RouteProfile(CharacterForm form) noexcept 
 PersonalActionProfile PersonalActionRules::ActionProfile(CharacterForm form) noexcept {
     switch (form) {
     case CharacterForm::RyuChild:
-        return {PersonalActionKind::WalkInteract, 10, 5, false, false, false, false};
+        return {PersonalActionKind::WalkInteract, kRyuChildWalkDistance, kRyuWalkFrames, false, false, false, false};
     case CharacterForm::RyuAdult:
-        return {PersonalActionKind::WalkInteract, 20, 5, true, false, false, false};
+        return {PersonalActionKind::WalkInteract, kRyuAdultWalkDistance, kRyuWalkFrames, true, false, false, false};
     case CharacterForm::NinaChild:
     case CharacterForm::NinaAdult:
         return {PersonalActionKind::SpawnedActorTurn, 0, 0, false, false, false, false};
@@ -46,9 +68,9 @@ PersonalActionProfile PersonalActionRules::ActionProfile(CharacterForm form) noe
     case CharacterForm::Momo:
         return {PersonalActionKind::LinkSlot, 0, 0, false, false, false, false};
     case CharacterForm::Teepo:
-        return {PersonalActionKind::PersonalKick, 0, 8, false, false, false, false};
+        return {PersonalActionKind::PersonalKick, 0, kTeepoKickFrames, false, false, false, false};
     case CharacterForm::Peco:
-        return {PersonalActionKind::PersonalKick, 0, 11, false, true, true, true};
+        return {PersonalActionKind::PersonalKick, 0, kPecoKickFrames, false, true, true, true};
     case CharacterForm::Rei:
     case CharacterForm::Whelp:
     case CharacterForm::None:
@@ -80,8 +102,10 @@ PersonalActionRules::TurnStart PersonalActionRules::StartRouteTurn(CharacterForm
                 .timer = kTurnTimerTicks};
     case FieldTurnKind::RyuChild: {
         if (!cedar_flag_16) {
-            return {
-                .clear_mode = false, .target_facing = kFacingDown, .arrival_script = 0x41, .timer = kTurnTimerTicks};
+            return {.clear_mode = false,
+                    .target_facing = kFacingDown,
+                    .arrival_script = kScriptTurnAlt,
+                    .timer = kTurnTimerTicks};
         }
         if (field_party_count == 1 && !area_is_shop) {
             const i32 dist_down = std::abs(static_cast<i32>(direction) - static_cast<i32>(kFacingDown));
@@ -89,13 +113,18 @@ PersonalActionRules::TurnStart PersonalActionRules::StartRouteTurn(CharacterForm
             if (dist_down > dist_right) {
                 return {.clear_mode = false,
                         .target_facing = kFacingRight,
-                        .arrival_script = 0x50,
+                        .arrival_script = kScriptRyuSoloRight,
                         .timer = kTurnTimerTicks};
             }
-            return {
-                .clear_mode = false, .target_facing = kFacingDown, .arrival_script = 0x52, .timer = kTurnTimerTicks};
+            return {.clear_mode = false,
+                    .target_facing = kFacingDown,
+                    .arrival_script = kScriptRyuSoloDown,
+                    .timer = kTurnTimerTicks};
         }
-        return {.clear_mode = false, .target_facing = kFacingRight, .arrival_script = 0x40, .timer = kTurnTimerTicks};
+        return {.clear_mode = false,
+                .target_facing = kFacingRight,
+                .arrival_script = kScriptTurnDefault,
+                .timer = kTurnTimerTicks};
     }
     case FieldTurnKind::Turn:
         return {.clear_mode = false,
@@ -111,11 +140,11 @@ PersonalActionRules::TurnStep PersonalActionRules::AdvanceRouteTurn(CharacterFor
     const auto profile = RouteProfile(form);
     if (direction == target) {
         if (profile.kind == FieldTurnKind::RyuChild) {
-            if (ryu_script == 0x50) {
+            if (ryu_script == kScriptRyuSoloRight) {
                 return {.action = TurnAction::BeginScript,
                         .direction = direction,
                         .timer = timer,
-                        .script = 0x50,
+                        .script = kScriptRyuSoloRight,
                         .begin_code = 2,
                         .advance_step = true};
             }
@@ -130,7 +159,7 @@ PersonalActionRules::TurnStep PersonalActionRules::AdvanceRouteTurn(CharacterFor
             return {.action = TurnAction::RequestScript,
                     .direction = direction,
                     .timer = timer,
-                    .script = 0x40,
+                    .script = kScriptTurnDefault,
                     .begin_code = 0,
                     .advance_step = true};
         }
@@ -138,7 +167,7 @@ PersonalActionRules::TurnStep PersonalActionRules::AdvanceRouteTurn(CharacterFor
             return {.action = TurnAction::RequestScript,
                     .direction = direction,
                     .timer = timer,
-                    .script = 0x41,
+                    .script = kScriptTurnAlt,
                     .begin_code = 0,
                     .advance_step = true};
         }
@@ -168,7 +197,7 @@ PersonalActionRules::TurnStep PersonalActionRules::AdvanceRouteTurn(CharacterFor
 }
 
 u8 PersonalActionRules::SnapOddBack(u8 direction) noexcept {
-    return (direction & 1U) == 0U ? static_cast<u8>((direction - 1U) & 7U) : direction;
+    return (direction & 1U) == 0U ? static_cast<u8>((direction - 1U) & kFacingMask) : direction;
 }
 
 u8 PersonalActionRules::FacingScriptId(u8 direction, u8 base) noexcept {
@@ -189,19 +218,19 @@ bool PersonalActionRules::CellBlocksKick(i32 cell) noexcept {
 
 PersonalActionRules::KickCellKind PersonalActionRules::ClassifyKickCell(i32 cell) noexcept {
     const auto plus_10 = static_cast<u8>(static_cast<u32>(cell) + 0x10U);
-    if (plus_10 < 2U || (cell & 0xFF) == 0xF4) return KickCellKind::Debris;
+    if (plus_10 < 2U || (cell & kCellLowByteMask) == kDebrisCellId) return KickCellKind::Debris;
     const auto plus_a = static_cast<u8>(static_cast<u32>(cell) + 0x0AU);
     if (plus_a < 2U) return KickCellKind::BerryTree;
     return KickCellKind::None;
 }
 
 bool PersonalActionRules::KickDebrisBonus(u32 roll) noexcept {
-    return roll >= 6U;
+    return roll >= kKickDebrisBonusThreshold;
 }
 
 PersonalActionRules::BerryOutcome PersonalActionRules::KickBerryOutcome(u32 roll) noexcept {
-    if (roll < 7U) return BerryOutcome::Berries;
-    if (roll >= 12U) return BerryOutcome::Caterpillar;
+    if (roll < kBerryOutcomeLimit) return BerryOutcome::Berries;
+    if (roll >= kCaterpillarOutcomeThreshold) return BerryOutcome::Caterpillar;
     return BerryOutcome::Empty;
 }
 
@@ -240,7 +269,8 @@ PersonalActionRules::ReleaseAction PersonalActionRules::EvaluateReleaseSpawned(b
 }
 
 PersonalActionRules::SpawnParams PersonalActionRules::MakeSpawnParams(bool linked) noexcept {
-    return linked ? SpawnParams{.z_offset = 0x200, .link = 1U} : SpawnParams{.z_offset = 0x100, .link = 0U};
+    return linked ? SpawnParams{.z_offset = kLinkedSpawnZOffset, .link = 1U}
+                  : SpawnParams{.z_offset = kUnlinkedSpawnZOffset, .link = 0U};
 }
 
 } // namespace bof3
