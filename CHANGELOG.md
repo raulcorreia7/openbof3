@@ -10,6 +10,15 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-23
+
+### Fixed
+
+- **Engine**
+  - Guarded `simdjson::dom::element_type::BIGINT` behind a dependent C++23 `requires` check in
+    `engine/base/src/io/json_parse.cpp` so builds succeed cleanly on both older `simdjson`
+    releases (such as Ubuntu 26.04 `libsimdjson-dev`) and `simdjson` 5.x.
+
 ## [0.2.2] - 2026-12-23
 
 ### Added
