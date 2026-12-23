@@ -2,14 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numbers>
 
 namespace client {
 
 namespace {
 
-constexpr f32 kTwoPi = 2.0f * std::numbers::pi_v<f32>;
-constexpr f32 kMaxConeHalfAngle = std::numbers::pi_v<f32>;
+constexpr f32 kMaxConeHalfAngle = math::kPi;
 constexpr f32 kUnitToSignedScale = 2.0f;
 constexpr f32 kUnitToSignedBias = 1.0f;
 
@@ -22,7 +20,7 @@ constexpr f32 kUnitToSignedBias = 1.0f;
 
 [[nodiscard]] Vec3 SampleUnitSphere(core::Xoshiro256PlusPlus& rng) noexcept {
     const f32 z = rng.NextF32() * kUnitToSignedScale - kUnitToSignedBias;
-    const f32 phi = rng.NextF32() * kTwoPi;
+    const f32 phi = rng.NextF32() * math::kTwoPi;
     const f32 r = std::sqrt(std::max(0.0f, 1.0f - z * z));
     return Vec3{r * std::cos(phi), z, r * std::sin(phi)};
 }
@@ -32,7 +30,7 @@ constexpr f32 kUnitToSignedBias = 1.0f;
     const f32 cos_max = std::cos(safe_angle);
     const f32 cos_theta = cos_max + (1.0f - cos_max) * rng.NextF32();
     const f32 sin_theta = std::sqrt(std::max(0.0f, 1.0f - cos_theta * cos_theta));
-    const f32 phi = rng.NextF32() * kTwoPi;
+    const f32 phi = rng.NextF32() * math::kTwoPi;
     return Vec3{sin_theta * std::cos(phi), cos_theta, sin_theta * std::sin(phi)};
 }
 

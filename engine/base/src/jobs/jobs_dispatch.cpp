@@ -7,8 +7,12 @@ namespace core {
 
 namespace {
 
-std::atomic<TraceBeginHook> g_trace_begin{nullptr};
-std::atomic<TraceEndHook> g_trace_end{nullptr};
+struct JobTraceHooks {
+    std::atomic<TraceBeginHook> begin{nullptr};
+    std::atomic<TraceEndHook> end{nullptr};
+};
+
+JobTraceHooks g_trace_hooks{};
 
 } // namespace
 
@@ -135,12 +139,12 @@ void JobSystem::WaitForPinnedTask(const PinnedTask* task) {
 // --- TraceZone ---
 
 void SetTraceHooks(TraceBeginHook on_begin, TraceEndHook on_end) noexcept {
-    g_trace_begin.store(on_begin, std::memory_order_release);
-    g_trace_end.store(on_end, std::memory_order_release);
+    g_trace_hooks.begin.store(on_begin, std::memory_order_release);
+    g_trace_hooks.end.store(on_end, std::memory_order_release);
 }
 
 TraceZone::TraceZone(cstr name) noexcept {
-    const TraceBeginHook begin = g_trace_begin.load(std::memory_order_acquire);
+    const TraceBeginHook begin = g_trace_hooks.begin.load(std::memory_order_acquire);
     if (begin != nullptr) {
         begin(name);
         m_active = true;
@@ -149,7 +153,7 @@ TraceZone::TraceZone(cstr name) noexcept {
 
 TraceZone::~TraceZone() noexcept {
     if (m_active) {
-        const TraceEndHook end = g_trace_end.load(std::memory_order_acquire);
+        const TraceEndHook end = g_trace_hooks.end.load(std::memory_order_acquire);
         if (end != nullptr) {
             end();
         }

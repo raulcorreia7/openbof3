@@ -4,7 +4,7 @@
 
 namespace web {
 
-bool mount_idbfs_saves() noexcept {
+bool MountIdbfsSaves() noexcept {
     // clang-format off
     const int mounted = EM_ASM_INT({
         try {
@@ -29,7 +29,7 @@ bool mount_idbfs_saves() noexcept {
     return mounted != 0;
 }
 
-void sync_idbfs_saves() noexcept {
+void SyncIdbfsSaves() noexcept {
     // clang-format off
     EM_ASM({
         try {
@@ -45,11 +45,11 @@ void sync_idbfs_saves() noexcept {
     // clang-format on
 }
 
-void start_main_loop(FrameCallback callback, void* user_data) noexcept {
+void StartMainLoop(FrameCallback callback, void* user_data) noexcept {
     emscripten_set_main_loop_arg(callback, user_data, 0, 0);
 }
 
-void stop_main_loop() noexcept {
+void StopMainLoop() noexcept {
     emscripten_cancel_main_loop();
 }
 
