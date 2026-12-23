@@ -176,6 +176,8 @@ struct SpellCastEvent {
     i64 total_delta = 0;
     ParticleEmitterDesc particles;
     FeedbackCue feedback;
+    bool is_crit = false;
+    bool crit_cue_emitted = false;
 };
 
 class IBattleRules {
@@ -192,6 +194,7 @@ public:
                                            sim::DeterministicRng& rng, sim::PityAccumulator& pity) const = 0;
     [[nodiscard]] virtual bool CheckExamineLearn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
                                                  sim::PityAccumulator& pity) const = 0;
+    [[nodiscard]] virtual bool LastWasCrit() const noexcept { return false; }
 };
 
 class VanillaRules final : public IBattleRules {
@@ -229,11 +232,13 @@ public:
                                    sim::DeterministicRng& rng, sim::PityAccumulator& pity) const override;
     [[nodiscard]] bool CheckExamineLearn(i32 base_denom, u32 attempts, sim::DeterministicRng& rng,
                                          sim::PityAccumulator& pity) const override;
+    [[nodiscard]] bool LastWasCrit() const noexcept override { return m_last_crit; }
 
 private:
     sim::ScaleCurve m_curve = sim::ScaleCurve::Revamped;
     i32 m_favored_edge_pct = kDefaultFavoredEdgePct;
     i32 m_spell_crit_pct = 0;
+    mutable bool m_last_crit = false;
 };
 
 struct BattleContext {
@@ -244,6 +249,7 @@ struct BattleContext {
     BattleTurnRegenConfig turn_regen{};
     sim::EventBus* event_bus = nullptr;
     u32 round_index = 0u;
+    bool last_compute_crit = false;
     core::SmallVector<entt::entity, kInlineTurnHistoryCapacity> turn_history;
 
     BattleContext();

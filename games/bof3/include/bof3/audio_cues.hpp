@@ -38,9 +38,10 @@ enum class AudioCueKind : u8 {
     DoorWarp,
     AreaLoaded,
     MovieSkip,
+    CritHit,
 };
 
-inline constexpr usize kAudioCueKindCount = static_cast<usize>(AudioCueKind::MovieSkip) + 1u;
+inline constexpr usize kAudioCueKindCount = static_cast<usize>(AudioCueKind::CritHit) + 1u;
 
 enum class AudioCueChannel : u8 {
     Ui = 0,
@@ -89,6 +90,7 @@ inline constexpr std::array<AudioCueMeta, kAudioCueKindCount> kAudioCueTable{{
     {"door_warp", AudioCueChannel::System},
     {"area_loaded", AudioCueChannel::System},
     {"movie_skip", AudioCueChannel::System},
+    {"crit_hit", AudioCueChannel::Fanfare},
 }};
 
 [[nodiscard]] constexpr core::StrView AudioCueName(AudioCueKind kind) noexcept {

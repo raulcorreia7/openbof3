@@ -145,8 +145,16 @@ void BattleController::ResolveEnemyTurn(BattleContextArgs& args, entt::entity en
     const std::array<entt::entity, 1> targets{ally};
     const systems::SpellCastEvent ev =
         systems::ExecuteSpell(reg, enemy, Span<const entt::entity>(targets), strike, &args.world.EventsBus());
-    if (ev.total_delta > 0) {
-        m_damage_fx.Spawn({kHeroPopupBaseX, kHeroPopupBaseY, ev.total_delta, DamagePopupKind::Damage});
+    i64 shown_dmg = ev.total_delta;
+    if (m_defending && shown_dmg > 0) {
+        const i64 halved = std::max<i64>(1, shown_dmg / 2);
+        const i64 refund = shown_dmg - halved;
+        reg.patch<systems::Vitals>(ally, [refund](systems::Vitals& v) { v.hp += refund; });
+        shown_dmg = halved;
+        m_defending = false;
+    }
+    if (shown_dmg > 0) {
+        m_damage_fx.Spawn({kHeroPopupBaseX, kHeroPopupBaseY, shown_dmg, DamagePopupKind::Damage});
     }
 }
 
@@ -174,6 +182,23 @@ i64 BattleController::ApplySideChannelSpellCrit(entt::registry& reg, sim::EventB
     return boosted;
 }
 
+i64 BattleController::FinalizeOffenseDamage(BattleContextArgs& args, entt::entity hero, entt::entity actual_target,
+                                            bool use_skill, const systems::SpellCastEvent& ev, bool& out_crit) {
+    i64 final_damage = ev.total_delta;
+    bool crit_emitted = ev.crit_cue_emitted;
+    if (ev.is_crit) {
+        m_last_spell_crit = use_skill;
+        bool guard = false;
+        EmitCritFeedback(&args.world.EventsBus(), use_skill, guard);
+    } else if (use_skill && final_damage > 0 && args.features.use_modern_battle_rules && m_spell_crit_base_pct > 0) {
+        final_damage =
+            ApplySideChannelSpellCrit(args.world.Registry(), args.world.EventsBus(), hero, actual_target, final_damage);
+        if (m_last_spell_crit) EmitCritFeedback(&args.world.EventsBus(), true, crit_emitted);
+    }
+    out_crit = m_last_spell_crit || ev.is_crit;
+    return final_damage;
+}
+
 void BattleController::ExecuteOffense(BattleContextArgs& args, entt::entity hero, entt::entity target, bool use_skill) {
     auto& reg = args.world.Registry();
     m_last_core_blocked = false;
@@ -190,24 +215,26 @@ void BattleController::ExecuteOffense(BattleContextArgs& args, entt::entity hero
     const std::array<entt::entity, 1> targets{actual_target};
     const systems::SpellCastEvent ev =
         systems::ExecuteSpell(reg, hero, Span<const entt::entity>(targets), spell, &args.world.EventsBus());
-    i64 final_damage = ev.total_delta;
-    if (use_skill && final_damage > 0 && args.features.use_modern_battle_rules && m_spell_crit_base_pct > 0) {
-        final_damage = ApplySideChannelSpellCrit(reg, args.world.EventsBus(), hero, actual_target, final_damage);
+    bool any_crit = false;
+    m_last_damage_amount = FinalizeOffenseDamage(args, hero, actual_target, use_skill, ev, any_crit);
+    if (m_last_damage_amount > 0) {
+        m_damage_fx.Spawn({kEnemyPopupBaseX, kEnemyPopupBaseY, m_last_damage_amount,
+                           any_crit ? DamagePopupKind::Crit : DamagePopupKind::Damage});
     }
-    m_last_damage_amount = final_damage;
-    if (final_damage > 0) {
-        const auto kind = m_last_spell_crit ? DamagePopupKind::Crit : DamagePopupKind::Damage;
-        m_damage_fx.Spawn({kEnemyPopupBaseX, kEnemyPopupBaseY, final_damage, kind});
-    }
-    if (m_ai_director == nullptr) return;
-    if (const auto* tv = reg.try_get<systems::Vitals>(actual_target); tv != nullptr && !tv->Alive()) {
-        (void)m_ai_director->SetEntityDefeated(actual_target);
+    if (m_ai_director != nullptr) {
+        if (const auto* tv = reg.try_get<systems::Vitals>(actual_target); tv != nullptr && !tv->Alive()) {
+            (void)m_ai_director->SetEntityDefeated(actual_target);
+        }
     }
 }
 
 bool BattleController::ExecuteUtility(BattleContextArgs& args, entt::entity hero, BattleMenuCommand cmd) {
     auto& reg = args.world.Registry();
     auto& bctx = reg.ctx().get<systems::BattleContext>();
+    if (cmd == BattleMenuCommand::Defend) {
+        m_defending = true;
+        return false;
+    }
     if (cmd == BattleMenuCommand::Item) {
         if (!systems::RemoveStack(args.session.inventory, kHerbItemId, 1)) return false;
         const auto* stats = reg.try_get<systems::ResolvedAttributes>(hero);
@@ -274,6 +301,7 @@ BattleTickResult BattleController::TickTransition(BattleContextArgs& args) {
 
 BattleTickResult BattleController::TickBattle(BattleContextArgs& args, u32 repeated, u32 pressed, f64 dt) {
     m_damage_fx.Advance(dt);
+    AdvanceCritVisual(dt);
     if (m_ai_director != nullptr) (void)m_ai_director->Tick(static_cast<f32>(dt));
     u32 idx = static_cast<u32>(m_selected_cmd);
     if ((repeated & sim::HostInputDown) != 0u) idx = (idx + 1u) % kBattleCommandCount;

@@ -281,6 +281,97 @@ TEST_CASE("Spell crit applies 1.5x damage via side-channel stream without pertur
     CHECK(collect_crits(kFixedTestSeed) == collect_crits(kFixedTestSeed));
 }
 
+TEST_CASE("Spell crits emit unified visual and audio feedback cues deduplicated per cast") {
+    WiringRig rig(true);
+    rig.StartEncounter({.encounter_id = 79u, .enemy_count = 1u, .enemy_level = 1, .transition_ticks = 0u});
+    rig.ctrl.SetSpellCritBasePct(kFullCritPct);
+    rig.ctrl.SetSpellCritSeed(kFixedTestSeed);
+
+    u32 crit_audio_cues = 0u;
+    const auto sub = rig.world.EventsBus().Subscribe<AudioCueEvent>([&](const AudioCueEvent& ev) {
+        if (ev.kind == AudioCueKind::CritHit) ++crit_audio_cues;
+    });
+    (void)sub;
+    auto& reg = rig.world.Registry();
+    for (const auto [e, v] : reg.view<const systems::IsEnemy, systems::Vitals>().each()) {
+        v.hp = kBossHp;
+        (void)e;
+    }
+    BattleContextArgs args = rig.Args();
+    (void)rig.ctrl.ExecuteCommand(args, BattleMenuCommand::Skill);
+    rig.world.EventsBus().Flush();
+    CHECK(rig.ctrl.LastSpellCrit());
+    CHECK(rig.ctrl.CritCueCount() == 1u);
+    CHECK(crit_audio_cues == 1u);
+    CHECK(rig.ctrl.CritVisual().banner_visible);
+    CHECK(rig.ctrl.CritVisual().flash_alpha > 0.0f);
+    CHECK(rig.ctrl.CritVisual().camera_punch_px > 0.0f);
+    CHECK(rig.ctrl.CritVisual().is_spell_crit);
+
+    // Direct ModernRules ExecuteSpell path also flags SpellCastEvent::is_crit & feedback once.
+    auto& bctx = reg.ctx().get<systems::BattleContext>();
+    bctx.SetRules(std::make_unique<systems::ModernRules>(sim::ScaleCurve::Revamped, 10, kFullCritPct));
+    bool saw_spell_event_crit = false;
+    bool saw_dedup = false;
+    const auto ssub = rig.world.EventsBus().Subscribe<systems::SpellCastEvent>([&](const systems::SpellCastEvent& ev) {
+        saw_spell_event_crit = ev.is_crit;
+        saw_dedup = ev.crit_cue_emitted && ev.feedback.shake_intensity > 0.0f;
+    });
+    (void)ssub;
+    entt::entity foe = entt::null;
+    for (const auto [e, v] : reg.view<const systems::IsEnemy, systems::Vitals>().each()) {
+        foe = e;
+        v.hp = kBossHp;
+    }
+    REQUIRE(foe != entt::null);
+    reg.patch<systems::Vitals>(rig.hero, [](systems::Vitals& v) { v.ap = kHeroHighAp; });
+    systems::SpellPrototype bolt{};
+    bolt.id = core::StrID{"skill.test_bolt"};
+    bolt.name = "Bolt";
+    bolt.ap_cost = 4;
+    bolt.uses_intelligence = true;
+    const std::array<entt::entity, 1> targets{foe};
+    (void)systems::ExecuteSpell(reg, rig.hero, Span<const entt::entity>(targets), bolt, &rig.world.EventsBus());
+    rig.world.EventsBus().Flush();
+    CHECK(saw_spell_event_crit);
+    CHECK(saw_dedup);
+}
+
+TEST_CASE("Dragon form AP upkeep runs once without underflow and before turn AP regen") {
+    // Case 1: ap=5, cost=10 reverts cleanly without underflowing or receiving AP regen mid-revert.
+    {
+        WiringRig rig(true);
+        auto& reg = rig.world.Registry();
+        auto& bctx = reg.ctx().emplace<systems::BattleContext>();
+        bctx.turn_regen = {.enabled = true, .percent = 1000};
+        reg.emplace<systems::DragonFormState>(
+            rig.hero, systems::DragonFormState{.active = true, .reverting = false, .ap_upkeep_cost = 10});
+        reg.patch<systems::Vitals>(rig.hero, [](systems::Vitals& v) {
+            v.ap = 5;
+            v.atb = systems::kDefaultAtbThreshold * 2.0;
+        });
+        CHECK(systems::AdvanceTurnQueue(reg) == rig.hero);
+        CHECK_FALSE(reg.get<systems::DragonFormState>(rig.hero).active);
+        CHECK(reg.get<systems::Vitals>(rig.hero).ap == 5);
+    }
+    // Case 2: ap=12, cost=10 subtracts ONCE to 2 (zero double-subtraction underflow).
+    {
+        WiringRig rig(true);
+        auto& reg = rig.world.Registry();
+        auto& bctx = reg.ctx().emplace<systems::BattleContext>();
+        bctx.turn_regen = {.enabled = false, .percent = 0};
+        reg.emplace<systems::DragonFormState>(
+            rig.hero, systems::DragonFormState{.active = true, .reverting = false, .ap_upkeep_cost = 10});
+        reg.patch<systems::Vitals>(rig.hero, [](systems::Vitals& v) {
+            v.ap = 12;
+            v.atb = systems::kDefaultAtbThreshold * 2.0;
+        });
+        CHECK(systems::AdvanceTurnQueue(reg) == rig.hero);
+        CHECK(reg.get<systems::DragonFormState>(rig.hero).active);
+        CHECK(reg.get<systems::Vitals>(rig.hero).ap == 2);
+    }
+}
+
 TEST_CASE("Examine command learn pity increments on misses and resets on learn") {
     WiringRig rig(true);
     rig.StartEncounter({.encounter_id = 33u, .enemy_count = 1u, .enemy_level = 1, .transition_ticks = 0u});
@@ -395,4 +486,62 @@ TEST_CASE("Three large Orcs (reach=2) spawn without overlap across all scroll di
     const auto blocked = BattleController::FindEncounterEnemySlot(
         Span<const EnemySpawnPlacement>(wall.data(), wall.size()), 1u, 0u, kLargeOrcReach, 0, 0, 0u);
     CHECK_FALSE(blocked.has_value());
+}
+
+TEST_CASE("Reinforcement placement enforces isometric separation, Normal companion fallback, and graceful skip") {
+    // Tight isometric depth-axis pair is rejected even when grid clearance (combined == 3) passes.
+    const EnemySpawnPlacement front{.half_x = 0, .half_y = 0, .reach = 0u, .height = 56u};
+    const EnemySpawnPlacement behind_close{.half_x = 3, .half_y = 2, .reach = 0u, .height = 56u};
+    CHECK_FALSE(BattleController::ArePlacementsClear(front, behind_close, -1, 0u));
+    const EnemySpawnPlacement flank_clear{.half_x = 4, .half_y = -4, .reach = 0u, .height = 56u};
+    CHECK(BattleController::ArePlacementsClear(front, flank_clear, -1, 0u));
+
+    // When >= 2 large enemies are placed on a Normal random encounter with Swarm pack scaling,
+    // reinforcements pick smaller is_normal companions and strictly ignore !is_normal candidates.
+    WiringRig rig;
+    rig.features.enable_enemy_scaling = true;
+    rig.session.scaling_config.enabled = true;
+    rig.session.scaling_config.enemy_pack_scaling = systems::EnemyPackScaling::Swarm;
+    rig.ctrl.SetPlacementConfig({
+        .origin_half_x = 0,
+        .origin_half_y = 0,
+        .scroll_dir = 0u,
+        .default_reach = kLargeOrcReach,
+        .default_height = 56u,
+        .companion_candidates =
+            {
+                {.enemy_id = 999u, .reach = 0u, .height = 24u, .is_normal = false}, // Must be ignored.
+                {.enemy_id = 17u, .reach = 0u, .height = 28u, .is_normal = true},
+            },
+    });
+    rig.StartEncounter({.encounter_id = 0u, .enemy_count = 2u, .enemy_level = 20, .transition_ticks = 0u});
+
+    std::vector<EnemySpawnPlacement> spawned{};
+    bool saw_smaller_companion = false;
+    bool saw_non_normal = false;
+    for (const auto [e, p] : rig.world.Registry().view<const EnemySpawnPlacement>().each()) {
+        (void)e;
+        CHECK_FALSE(p.used_fallback_pass);
+        if (p.enemy_id == 17u && p.reach == 0u) saw_smaller_companion = true;
+        if (p.enemy_id == 999u) saw_non_normal = true;
+        spawned.push_back(p);
+    }
+    CHECK(saw_smaller_companion);
+    CHECK_FALSE(saw_non_normal);
+    for (usize i = 0u; i < spawned.size(); ++i) {
+        for (usize j = i + 1u; j < spawned.size(); ++j) {
+            CHECK(BattleController::ArePlacementsClear(spawned[i], spawned[j], -1, 0u));
+        }
+    }
+
+    // Graceful skip when primary and all companions are blocked in the formation search window.
+    std::vector<EnemySpawnPlacement> dense_wall{};
+    for (i32 gx = -12; gx <= 24; gx += 2) {
+        for (i32 gy = -12; gy <= 12; gy += 2) {
+            dense_wall.push_back({.half_x = gx, .half_y = gy, .reach = 1u, .height = 48u});
+        }
+    }
+    const auto skipped = BattleController::FindEncounterEnemySlot(
+        Span<const EnemySpawnPlacement>(dense_wall.data(), dense_wall.size()), 4u, 3u, 0u, 0, 0, 0u, 28u);
+    CHECK_FALSE(skipped.has_value());
 }

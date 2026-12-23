@@ -8,14 +8,35 @@ namespace bof3::systems {
 namespace {
 
 constexpr i64 kPercentScale = 100;
+constexpr i64 kMinNegativeScalePct = 25;
+constexpr f64 kMidCurveKnee = 30.0;
+constexpr f64 kMidCurveSpan = 60.0;
 
-[[nodiscard]] i64 ScaleRelativeSigned(i64 value, i64 target_lvl, i64 base_lvl, f64 exp,
-                                      sim::ScaleCurve curve) noexcept {
-    if (value == 0 || base_lvl <= 0 || target_lvl <= 0 || target_lvl == base_lvl) return value;
-    const bool neg = value < 0;
-    const i64 scaled = sim::ScaleRelativeLevel(neg ? -value : value, target_lvl, base_lvl, exp, curve,
-                                               kMinScaledStatValue, kUnboundedScaleCeiling);
-    return neg ? -scaled : scaled;
+[[nodiscard]] ScalingFormula ResolveFormula(Opt<ScalingFormula> explicit_formula, sim::ScaleCurve curve) noexcept {
+    return explicit_formula.has_value() ? *explicit_formula : ScalingFormulaFromCurve(curve);
+}
+
+[[nodiscard]] EnemyEncounterTier ResolveRequestTier(EnemyEncounterTier tier, bool is_boss,
+                                                    BossScalingMode mode) noexcept {
+    const EnemyEncounterTier base_tier =
+        (tier == EnemyEncounterTier::Normal && is_boss) ? EnemyEncounterTier::MajorBoss : tier;
+    return ResolveEnemyEncounterTier(base_tier, mode);
+}
+
+[[nodiscard]] f64 EvalLevelShape(f64 lvl, f64 boost, f64 late_exp) noexcept {
+    const f64 anchored = lvl + kEnemyLevelAnchor;
+    const f64 u = std::clamp((lvl - kMidCurveKnee) / kMidCurveSpan, 0.0, 1.0);
+    const f64 mid = 1.0 + (boost * u * (2.0 - u));
+    return std::pow(anchored, late_exp) * mid;
+}
+
+[[nodiscard]] i64 ScaleAnchoredSigned(i64 value, i64 target_lvl, i64 base_lvl, f64 exp,
+                                      ScalingFormula formula) noexcept {
+    if (value == 0 || exp <= 0.0 || base_lvl <= 0 || target_lvl <= 0 || target_lvl == base_lvl) return value;
+    const f64 ratio = EvalAnchoredLevelRatio(target_lvl, base_lvl, formula);
+    const f64 scaled = static_cast<f64>(value) * std::pow(ratio, exp);
+    if (value > 0) return ClampScaledResult(scaled, kMinScaledStatValue, kUnboundedScaleCeiling);
+    return ClampScaledResult(scaled, -kUnboundedScaleCeiling, -kMinScaledStatValue);
 }
 
 [[nodiscard]] i64 StatComponentScaled(const ResolvedAttributes& stats, StatKind kind) noexcept {
@@ -32,6 +53,14 @@ constexpr i64 kPercentScale = 100;
 [[nodiscard]] i64 ApplyPct(i64 value, i64 pct) noexcept {
     if (value == 0 || pct == kPercentScale) return value;
     return ClampScaledResult(static_cast<f64>(value) * (static_cast<f64>(pct) / static_cast<f64>(kPercentScale)));
+}
+
+[[nodiscard]] f64 FormulaBossPressure(ScalingFormula formula, EnemyEncounterTier tier, i32 dragon_trial) noexcept {
+    if (!IsBossEncounterTier(tier)) return 1.0;
+    const f64 base_mul = FormulaProfile(formula).boss_pressure_mul;
+    const f64 trial_mul =
+        dragon_trial > kDragonTrialNeutral ? (1.0 + (kBossTrialBonusPerTier * static_cast<f64>(dragon_trial))) : 1.0;
+    return base_mul * trial_mul;
 }
 
 struct OpposedPair {
@@ -81,6 +110,34 @@ struct OpposedPair {
     }
 }
 
+[[nodiscard]] i32 CapPctForAbility(const ScalingFormulaProfile& profile, EnemyAbilityKind kind) noexcept {
+    return IsAbilityPowerDerived(kind) ? profile.skill_cap_pct : profile.magic_cap_pct;
+}
+
+[[nodiscard]] i64 EvalAbilityBaseValue(const AbilityScaleRequest& req, EnemyEncounterTier tier,
+                                       ScalingFormula formula) noexcept {
+    if (IsAbilityPowerDerived(req.kind) || req.favored_party) return req.value;
+    // Zero spell triple-dipping: scale enemy base value once by tier ability exponent.
+    i64 base_out =
+        ScaleAnchoredSigned(req.value, req.effective_level, req.base_level, ExponentsForTier(tier).ability, formula);
+    if (req.dragon_trial != kDragonTrialNeutral) {
+        const f64 mul =
+            EvalDragonTrialProfile(req.dragon_trial).ability_mul * FormulaBossPressure(formula, tier, req.dragon_trial);
+        base_out = ClampScaledResult(static_cast<f64>(base_out) * mul);
+    }
+    return base_out;
+}
+
+[[nodiscard]] i64 ApplyPartyAbilityBonus(i64 base_out, const AbilityScaleRequest& req, const OpposedPair& pair,
+                                         const ScalingFormulaProfile& profile) noexcept {
+    if (!req.favored_party) return base_out;
+    const i64 bonus = EvalBoundedPlayerBonusPct(pair.atk_stat, std::abs(pair.scaling_pct),
+                                                CapPctForAbility(profile, req.kind), req.overdrive_boost);
+    const i32 edge = profile.party_edge_pct + (req.overdrive_boost ? kOverdriveEdgeBonusPct : 0) +
+                     (req.lucky_bonus ? kLuckyExtraEdgePct : 0);
+    return ApplyPct(base_out, kPercentScale + bonus + edge);
+}
+
 } // namespace
 
 bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept {
@@ -88,12 +145,29 @@ bool IsAbilityPowerDerived(EnemyAbilityKind kind) noexcept {
            kind == EnemyAbilityKind::Breath;
 }
 
+f64 EvalAnchoredLevelRatio(i64 target_level, i64 base_level, ScalingFormula formula) noexcept {
+    if (target_level <= 0 || base_level <= 0 || target_level == base_level) return 1.0;
+    const f64 num = static_cast<f64>(target_level) + kEnemyLevelAnchor;
+    const f64 den = static_cast<f64>(base_level) + kEnemyLevelAnchor;
+    const f64 base_ratio = num / den;
+    const ScalingFormulaProfile& profile = FormulaProfile(formula);
+    if (profile.mid_curve_boost <= 0.0 && profile.late_soft_exp == 1.0) return base_ratio;
+    const f64 target_shape =
+        EvalLevelShape(static_cast<f64>(target_level), profile.mid_curve_boost, profile.late_soft_exp);
+    const f64 base_shape = EvalLevelShape(static_cast<f64>(base_level), profile.mid_curve_boost, profile.late_soft_exp);
+    return base_shape > 0.0 ? (target_shape / base_shape) : base_ratio;
+}
+
 f64 EvalCurveFactor(i64 target_level, i64 base_level, sim::ScaleCurve curve) noexcept {
-    if (target_level <= 0 || base_level <= 0) return 1.0;
-    if (curve == sim::ScaleCurve::Classic) return static_cast<f64>(target_level) / static_cast<f64>(base_level);
-    const sim::StageCurveSpec spec = sim::LevelCurveSpec(curve);
-    const f64 base_eval = sim::EvalStageCurve(static_cast<f64>(base_level), spec);
-    return base_eval > 0.0 ? (sim::EvalStageCurve(static_cast<f64>(target_level), spec) / base_eval) : 1.0;
+    return EvalAnchoredLevelRatio(target_level, base_level, ScalingFormulaFromCurve(curve));
+}
+
+i64 EvalBoundedPlayerBonusPct(i64 effective_stat, i32 scaling_pct, i32 max_cap_pct, bool overdrive_boost) noexcept {
+    if (effective_stat <= 0 || scaling_pct <= 0 || max_cap_pct <= 0) return 0;
+    const f64 strength = std::clamp(static_cast<f64>(scaling_pct) / static_cast<f64>(kPercentScale), 0.0, 2.0);
+    const f64 cap = static_cast<f64>(max_cap_pct) + (overdrive_boost ? kOverdriveBoostBonusPct : 0.0);
+    const f64 bonus = EvalHyperbolicCap(static_cast<f64>(effective_stat) * strength, cap, kPlayerStatHalfK);
+    return ClampScaledResult(bonus, 0, static_cast<i64>(std::llround(cap)));
 }
 
 i64 ApplySoftCap(i64 raw, i64 soft_cap, sim::ScaleCurve curve) noexcept {
@@ -101,12 +175,27 @@ i64 ApplySoftCap(i64 raw, i64 soft_cap, sim::ScaleCurve curve) noexcept {
 }
 
 i64 ApplyPlayerEdgeAndComeback(i64 value, i64 effective_stat, i32 scaling_pct, i64 divisor, sim::ScaleCurve curve,
-                               bool favored_party, bool lucky_bonus, i64 current_hp, i64 max_hp) noexcept {
-    if (value == 0 || effective_stat <= 0 || scaling_pct == 0 || divisor <= 0) return value;
-    const i32 extra_edge = lucky_bonus ? kLuckyExtraEdgePct : 0;
-    const i32 comeback = sim::EvalComebackBonusPct(current_hp, max_hp, favored_party, curve);
-    const i64 pct = sim::ScaleCombatPercent(effective_stat, kUnboundStatCap, divisor, scaling_pct, favored_party, curve,
-                                            extra_edge, comeback);
+                               bool favored_party, bool lucky_bonus, i64 current_hp, i64 max_hp,
+                               Opt<ScalingFormula> formula, bool overdrive_boost) noexcept {
+    if (value == 0 || divisor <= 0) return value;
+    const ScalingFormula active_formula = ResolveFormula(formula, curve);
+    const ScalingFormulaProfile& profile = FormulaProfile(active_formula);
+    i64 pct = kPercentScale;
+    if (effective_stat > 0 && scaling_pct != 0) {
+        const i64 bonus =
+            EvalBoundedPlayerBonusPct(effective_stat, std::abs(scaling_pct), profile.magic_cap_pct, overdrive_boost);
+        pct = scaling_pct > 0 ? (kPercentScale + bonus) : std::max<i64>(kMinNegativeScalePct, kPercentScale - bonus);
+    }
+    if (favored_party) {
+        const i32 edge = profile.party_edge_pct + (overdrive_boost ? kOverdriveEdgeBonusPct : 0) +
+                         (lucky_bonus ? kLuckyExtraEdgePct : 0);
+        const i32 comeback = (max_hp > 0 && current_hp > 0 && current_hp * 2 < max_hp)
+                                 ? static_cast<i32>(std::llround(
+                                       static_cast<f64>(profile.comeback_max_pct) *
+                                       (1.0 - (2.0 * static_cast<f64>(current_hp) / static_cast<f64>(max_hp)))))
+                                 : 0;
+        pct += static_cast<i64>(edge + comeback);
+    }
     return ApplyPct(value, pct);
 }
 
@@ -124,62 +213,61 @@ i64 ClampScaledResult(f64 value, i64 floor_val, i64 ceil_val) noexcept {
 
 i64 ScaleEnemyStat(const EnemyStatScaleRequest& req) noexcept {
     if (!req.enabled || req.value <= 0 || IsSentinelVital(req.value)) return req.value;
-    const i64 scaled = ScaleRelativeSigned(req.value, req.effective_level, req.base_level,
-                                           EnemyStatExponent(req.kind, req.is_boss), req.curve);
-    if (req.dragon_trial == kDragonTrialNeutral) return scaled;
+    const EnemyEncounterTier tier = ResolveRequestTier(req.tier, req.is_boss, req.boss_scaling_mode);
+    if (tier == EnemyEncounterTier::ScriptedEvent) return req.value;
+    const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
+    const f64 exp = EnemyTierStatExponent(req.kind, tier);
+    const i64 scaled = ScaleAnchoredSigned(req.value, req.effective_level, req.base_level, exp, formula);
+    if (req.dragon_trial == kDragonTrialNeutral && !IsBossEncounterTier(tier)) return scaled;
     const DragonTrialProfile dt = EvalDragonTrialProfile(req.dragon_trial);
     f64 mul = DragonTrialStatMultiplier(dt, req.kind == EnemyStatKind::Hp, req.kind == EnemyStatKind::Ap,
                                         req.kind == EnemyStatKind::Agility);
-    if (req.is_boss && req.dragon_trial > kDragonTrialNeutral && req.kind != EnemyStatKind::Ap &&
-        req.kind != EnemyStatKind::Agility) {
-        mul *= 1.0 + (kBossTrialBonusPerTier * static_cast<f64>(req.dragon_trial));
+    if (req.kind != EnemyStatKind::Ap && req.kind != EnemyStatKind::Agility) {
+        mul *= FormulaBossPressure(formula, tier, req.dragon_trial);
     }
     return ClampScaledResult(static_cast<f64>(scaled) * mul, kMinScaledStatValue, kUnboundedScaleCeiling);
 }
 
 i64 ScaleAbilityDamage(const AbilityScaleRequest& req) noexcept {
     if (!req.enabled || req.value == 0 || IsUntouchedAbilityKind(req.kind)) return req.value;
+    const EnemyEncounterTier tier = ResolveRequestTier(req.tier, req.is_boss, req.boss_scaling_mode);
     if (req.kind == EnemyAbilityKind::Heal || req.kind == EnemyAbilityKind::Revive) {
         return ScaleHealAmount({req.value, req.base_level, req.effective_level, req.user_stats.intelligence,
                                 req.current_hp, req.user_stats.max_hp, req.target, req.magic_int_scaling_pct,
                                 req.favored_party, req.lucky_bonus, false, req.curve, req.dragon_trial, req.is_boss,
-                                req.enabled});
+                                req.enabled, req.tier, req.boss_scaling_mode, req.formula, req.overdrive_boost});
     }
-    const f64 ab_exp = req.is_boss ? kBossAbilityExponent : kEnemyAbilityExponent;
-    i64 base_out = IsAbilityPowerDerived(req.kind)
-                       ? req.value
-                       : ScaleRelativeSigned(req.value, req.effective_level, req.base_level, ab_exp, req.curve);
-    if (!IsAbilityPowerDerived(req.kind) && req.dragon_trial != kDragonTrialNeutral) {
-        f64 mul = EvalDragonTrialProfile(req.dragon_trial).ability_mul;
-        if (req.is_boss && req.dragon_trial > kDragonTrialNeutral) {
-            mul *= 1.0 + (kBossTrialBonusPerTier * static_cast<f64>(req.dragon_trial));
-        }
-        base_out = ClampScaledResult(static_cast<f64>(base_out) * mul);
-    }
+    if (tier == EnemyEncounterTier::ScriptedEvent && !req.favored_party) return req.value;
+    const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
+    const i64 base_out = EvalAbilityBaseValue(req, tier, formula);
     const OpposedPair pair = ResolveOpposedPair(req);
-    const i64 scaled =
-        ApplyPlayerEdgeAndComeback(base_out, pair.atk_stat, pair.scaling_pct, pair.divisor, req.curve,
-                                   req.favored_party, req.lucky_bonus, req.current_hp, req.user_stats.max_hp);
-    const i64 opposed_pct = req.target.valid
-                                ? EvalOpposedFactorPct(pair.atk_stat, pair.def_stat, pair.scaling_pct, req.curve)
-                                : kPercentScale;
+    const i64 scaled = ApplyPartyAbilityBonus(base_out, req, pair, FormulaProfile(formula));
+    const i64 opposed_pct =
+        req.target.valid ? EvalOpposedFactorPct(pair.atk_stat, pair.def_stat, pair.scaling_pct, req.curve, formula)
+                         : kPercentScale;
     return ApplyPct(scaled, opposed_pct);
 }
 
 i64 ScaleHealAmount(const HealScaleRequest& req) noexcept {
     if (!req.enabled || req.value == 0 || req.already_scaled_in_heal_hook) return req.value;
-    const f64 ab_exp = req.is_boss ? kBossAbilityExponent : kEnemyAbilityExponent;
-    i64 base_out = ScaleRelativeSigned(req.value, req.effective_level, req.base_level, ab_exp, req.curve);
-    if (req.dragon_trial != kDragonTrialNeutral) {
-        f64 mul = EvalDragonTrialProfile(req.dragon_trial).ability_mul;
-        if (req.is_boss && req.dragon_trial > kDragonTrialNeutral) {
-            mul *= 1.0 + (kBossTrialBonusPerTier * static_cast<f64>(req.dragon_trial));
-        }
+    const EnemyEncounterTier tier = ResolveRequestTier(req.tier, req.is_boss, req.boss_scaling_mode);
+    if (tier == EnemyEncounterTier::ScriptedEvent && !req.favored_party) return req.value;
+    const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
+    const ScalingFormulaProfile& profile = FormulaProfile(formula);
+    i64 base_out = req.favored_party ? req.value
+                                     : ScaleAnchoredSigned(req.value, req.effective_level, req.base_level,
+                                                           ExponentsForTier(tier).ability, formula);
+    if (!req.favored_party && req.dragon_trial != kDragonTrialNeutral) {
+        const f64 mul =
+            EvalDragonTrialProfile(req.dragon_trial).ability_mul * FormulaBossPressure(formula, tier, req.dragon_trial);
         base_out = ClampScaledResult(static_cast<f64>(base_out) * mul);
     }
-    const i64 scaled =
-        ApplyPlayerEdgeAndComeback(base_out, req.user_int, req.healing_int_scaling_pct, kPercentScale, req.curve,
-                                   req.favored_party, req.lucky_bonus, req.current_hp, req.max_hp);
+    i64 scaled = base_out;
+    if (req.favored_party && req.user_int > 0 && req.healing_int_scaling_pct != 0) {
+        const i64 bonus = EvalBoundedPlayerBonusPct(req.user_int, std::abs(req.healing_int_scaling_pct),
+                                                    profile.heal_cap_pct, req.overdrive_boost);
+        scaled = ApplyPct(base_out, kPercentScale + bonus + profile.party_edge_pct);
+    }
     const i64 triage_pct = req.target.valid ? EvalTriageUrgencyPct(req.target.hp, req.target.max_hp) : kPercentScale;
     return ApplyPct(scaled, triage_pct);
 }
@@ -187,8 +275,8 @@ i64 ScaleHealAmount(const HealScaleRequest& req) noexcept {
 i64 ScaleItemEffect(const ItemScaleRequest& req) noexcept {
     if (!req.enabled || req.amount == 0) return req.amount;
     if (req.kind == ItemEffectKind::Offensive) {
-        const i64 lvl_scaled =
-            ScaleRelativeSigned(req.amount, req.effective_level, req.base_level, kEnemyAbilityExponent, req.curve);
+        const i64 lvl_scaled = ScaleAnchoredSigned(req.amount, req.effective_level, req.base_level,
+                                                   kEnemyAbilityExponent, ScalingFormulaFromCurve(req.curve));
         const i64 scaled =
             ApplyPlayerEdgeAndComeback(lvl_scaled, req.user_int, req.scaling_pct, kPercentScale, req.curve,
                                        req.favored_party, req.lucky_bonus, 0, req.target_max_pool);
@@ -214,14 +302,18 @@ i64 ScaleItemEffect(const ItemScaleRequest& req) noexcept {
 i32 EvalSpellCritChancePct(const SpellCritRequest& req) noexcept {
     if (req.base_pct <= 0) return 0;
     if (req.base_pct >= kNeutralRatePct) return kNeutralRatePct;
+    const ScalingFormula formula = ResolveFormula(req.formula, req.curve);
+    const ScalingFormulaProfile& profile = FormulaProfile(formula);
     const i64 eff_int = sim::EvalEffectiveStat(req.caster_int, kUnboundStatCap, req.curve);
     const i64 int_bonus = eff_int > 0 ? (eff_int / kSpellCritIntDivisor) : 0;
     const i64 phys_bonus = req.caster_phys_crit > 0 ? (req.caster_phys_crit / kSpellCritPhysShareDivisor) : 0;
     const i64 raw = static_cast<i64>(req.base_pct) + int_bonus + phys_bonus;
-    const i64 opp = EvalOpposedFactorPct(req.caster_int, req.target_int, kNeutralRatePct, req.curve);
+    const i64 opp = EvalOpposedFactorPct(req.caster_int, req.target_int, kNeutralRatePct, req.curve, formula);
     i64 pct = ApplyPct(raw, opp);
     if (req.is_party) {
-        pct = ApplyPct(pct, kNeutralRatePct + kSpellCritPartyEdgePct) + req.rng_bonus_pct;
+        const i32 bonus =
+            profile.spell_crit_bonus_pct + (req.overdrive_boost ? kOverdriveSpellCritBonusPct : 0) + req.rng_bonus_pct;
+        pct = ApplyPct(pct, kNeutralRatePct + kSpellCritPartyEdgePct) + bonus;
     }
     return static_cast<i32>(std::clamp<i64>(pct, 1, kSpellCritMaxNonGuaranteedPct));
 }

@@ -24,6 +24,8 @@ add_library(bof3_story STATIC
 	src/sys/dialogue/dialogue_session.cpp
 	src/sys/dialogue/dialogue_pack.cpp
 	src/sys/dialogue/dialogue_preview.cpp
+	src/systems/localization.cpp
+	src/systems/localization_font.cpp
 )
 add_library(bof3::story ALIAS bof3_story)
 target_compile_features(bof3_story PUBLIC cxx_std_23)
@@ -127,7 +129,9 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/systems/inventory.hpp
 		include/bof3/systems/battle.hpp
 		include/bof3/systems/battle_turn_regen.hpp
+		include/bof3/systems/enemy_encounter_tier.hpp
 		include/bof3/systems/enemy_scaling.hpp
+		include/bof3/systems/localization.hpp
 		include/bof3/systems/post_battle_recovery.hpp
 		include/bof3/systems/world_tier.hpp
 		include/bof3/systems/ui_contracts.hpp
@@ -243,6 +247,7 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_runtime_tests bof3_area_collision tests/area_collision_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_area_clipping tests/area_clipping_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_enemy_scaling tests/enemy_scaling_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_localization tests/localization_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_bmagic_rules tests/bmagic_rules_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_boss_rules tests/boss_rules_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_personal_actions tests/personal_actions_test.cpp)

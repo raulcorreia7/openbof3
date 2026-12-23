@@ -263,6 +263,56 @@ OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_list_subsystems(const 
 OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_select_subsystem(openbof_editor_host_t* host,
                                                                            const char* kind, const char* backend_name);
 
+/*
+ * Additive full-runtime editor control ABI (strictly backward-compatible with ABI v1).
+ * External hosts may resolve these via optional dlsym so older libraries keep loading.
+ */
+
+/**
+ * Execute a sandboxed Luau script against the live SimWorld and write JSON result
+ * ({"ok":true|false,...}) into out_buf. Supports query-size semantics (NULL, 0).
+ */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_exec_script(openbof_editor_host_t* host,
+                                                                      const char* luau_source, char* out_buf,
+                                                                      size_t cap, size_t* out_written);
+
+/**
+ * Spawn a live entity from a JSON prefab object (or "{}" for default Transform).
+ * Writes the created entity id to out_entity_id.
+ */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_spawn_entity(openbof_editor_host_t* host,
+                                                                       const char* prefab_json,
+                                                                       uint64_t* out_entity_id);
+
+/** Destroy a live entity by id. Returns OPENBOF_EDITOR_STATUS_NOT_FOUND if invalid. */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_destroy_entity(openbof_editor_host_t* host,
+                                                                         uint64_t entity_id);
+
+/** Load/warp to a scene described by a JSON scene spec object. */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_load_scene(openbof_editor_host_t* host,
+                                                                     const char* scene_spec_json);
+
+/**
+ * Read a live runtime state domain as NUL-terminated JSON.
+ * Supported domains: party, battle, inventory, scaling, atmosphere, flags,
+ * dialogue, shop, encounters, camera, audio, locale.
+ * Supports query-size semantics (NULL, 0). Returns NOT_FOUND for unknown domains.
+ */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_get_state_json(const openbof_editor_host_t* host,
+                                                                         const char* domain, char* out_buf, size_t cap,
+                                                                         size_t* out_written);
+
+/**
+ * Merge a JSON object patch into a live runtime state domain.
+ * Returns NOT_FOUND for unknown domains and INVALID_ARGUMENT for invalid JSON.
+ */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_set_state_json(openbof_editor_host_t* host,
+                                                                         const char* domain, const char* patch_json);
+
+/** Set simulation time scale multiplier (finite value in [0.0, 16.0], default 1.0). */
+OPENBOF_EDITOR_API openbof_editor_status_t openbof_editor_set_time_scale(openbof_editor_host_t* host,
+                                                                         double time_scale);
+
 #ifdef __cplusplus
 }
 #endif

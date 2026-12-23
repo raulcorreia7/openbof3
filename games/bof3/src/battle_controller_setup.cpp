@@ -32,15 +32,31 @@ constexpr usize kEncounterSpawnOffsetCount = 49u;
 constexpr usize kEncounterEnemyOffsetCount = 36u;
 constexpr u32 kMaxRetailFormationEnemies = 8u;
 constexpr u32 kScrollDirMask = 0x3u;
+constexpr u32 kScrollDirCount = 4u;
 constexpr i32 kEncounterOriginOffsetHalfX = 10;
-constexpr i32 kEncounterBreathingHalfTiles = 1;
+constexpr i32 kBreathingSmallHalfTiles = 1;
+constexpr i32 kBreathingLargeHalfTiles = 2;
+constexpr u32 kLargePackSoftLimit = 2u;
+
+// Isometric visual separation constants (half-tile projected to 320x240 screen space).
+constexpr i32 kIsoHalfTilePxX = 16;
+constexpr i32 kIsoHalfTilePxY = 12;
+constexpr i32 kVisualBaseHalfWidthPx = 14;
+constexpr i32 kVisualReachWidthPx = 10;
+constexpr i32 kVisualMinHeightPx = 24;
+constexpr i32 kVisualMaxHeightPx = 80;
+constexpr i32 kVisualWidthPct = 85;
+constexpr i32 kVisualHeightPct = 38;
+constexpr i32 kVisualMinSepYPx = 16;
+constexpr i32 kVisualMaxSepYPx = 36;
+constexpr i32 kPercentDenom = 100;
 
 struct HalfOffset {
     i16 x = 0;
     i16 y = 0;
 };
 
-// Retail bof3-decomp s_EncounterSpawnOffsets[49] (half-tile search spiral, sentinel omitted).
+// Retail bof3-decomp s_EncounterSpawnOffsets[49] (half-tile search spiral, max 3 half-tiles).
 constexpr std::array<HalfOffset, kEncounterSpawnOffsetCount> kEncounterSpawnOffsets{{
     {0, 0},   {-1, -1}, {0, -1}, {1, -1}, {1, 0},   {1, 1},   {0, 1},   {-1, 1},  {-1, 0},  {-2, -2},
     {-1, -2}, {0, -2},  {1, -2}, {2, -2}, {2, -1},  {2, 0},   {2, 1},   {2, 2},   {1, 2},   {0, 2},
@@ -66,21 +82,119 @@ void RotateRetailScrollDir(i32& x, i32& y, u8 scroll_dir) noexcept {
     }
 }
 
-[[nodiscard]] bool SpotClearWithPadding(Span<const EnemySpawnPlacement> placed, i32 cand_x, i32 cand_y, u8 reach,
-                                        i32 extra_half_tiles) noexcept {
-    const EnemySpawnPlacement candidate{.half_x = cand_x, .half_y = cand_y, .reach = reach};
+[[nodiscard]] bool IsLargeEnemy(u8 reach, u8 height) noexcept {
+    return reach >= 1u || height >= kLargeEnemyHeightThresholdPx;
+}
+
+[[nodiscard]] i32 MinBreathingHalfTiles(const EnemySpawnPlacement& a, const EnemySpawnPlacement& b) noexcept {
+    return (a.reach >= 1u || b.reach >= 1u) ? kBreathingLargeHalfTiles : kBreathingSmallHalfTiles;
+}
+
+[[nodiscard]] i32 VisualHalfWidthPx(u8 reach) noexcept {
+    return kVisualBaseHalfWidthPx + static_cast<i32>(reach) * kVisualReachWidthPx;
+}
+
+[[nodiscard]] i32 VisualHeightPx(u8 height) noexcept {
+    const i32 h = height == 0u ? static_cast<i32>(kDefaultEnemyHeightPx) : static_cast<i32>(height);
+    return std::clamp(h, kVisualMinHeightPx, kVisualMaxHeightPx);
+}
+
+[[nodiscard]] bool IsIsometricVisuallyClear(const EnemySpawnPlacement& a, const EnemySpawnPlacement& b,
+                                            u8 scroll_dir) noexcept {
+    i32 dx = a.half_x - b.half_x;
+    i32 dy = a.half_y - b.half_y;
+    const u32 inv_dir = (kScrollDirCount - (static_cast<u32>(scroll_dir) & kScrollDirMask)) & kScrollDirMask;
+    RotateRetailScrollDir(dx, dy, static_cast<u8>(inv_dir));
+    const i32 iso_x_px = std::abs(dx - dy) * kIsoHalfTilePxX;
+    const i32 iso_y_px = (std::abs(dx + dy) * kIsoHalfTilePxY) / 2;
+    const i32 min_w = ((VisualHalfWidthPx(a.reach) + VisualHalfWidthPx(b.reach)) * kVisualWidthPct) / kPercentDenom;
+    const i32 raw_h = ((VisualHeightPx(a.height) + VisualHeightPx(b.height)) * kVisualHeightPct) / kPercentDenom;
+    const i32 min_h = std::clamp(raw_h, kVisualMinSepYPx, kVisualMaxSepYPx);
+    return iso_x_px >= min_w || iso_y_px >= min_h;
+}
+
+[[nodiscard]] bool SpotClear(Span<const EnemySpawnPlacement> placed, i32 cand_x, i32 cand_y, u8 reach, u8 height,
+                             u8 scroll_dir) noexcept {
+    const EnemySpawnPlacement candidate{.half_x = cand_x, .half_y = cand_y, .reach = reach, .height = height};
     return std::ranges::all_of(placed, [&](const EnemySpawnPlacement& other) {
-        return BattleController::ArePlacementsClear(candidate, other, extra_half_tiles);
+        return BattleController::ArePlacementsClear(candidate, other, -1, scroll_dir);
     });
 }
 
-[[nodiscard]] Opt<EnemySpawnPlacement> SearchPass(Span<const EnemySpawnPlacement> placed, i32 base_x, i32 base_y,
-                                                  u8 reach, i32 extra_half_tiles, bool fallback_pass) noexcept {
+[[nodiscard]] Opt<EnemySpawnPlacement> SearchFormationSlot(Span<const EnemySpawnPlacement> placed, u32 table_count,
+                                                           u32 slot_in_row, u8 reach, u8 height, i32 origin_half_x,
+                                                           i32 origin_half_y, u8 scroll_dir) noexcept {
+    const u32 row_base = (table_count * (table_count - 1u)) / 2u;
+    const usize slot_idx =
+        std::min<usize>(static_cast<usize>(row_base + slot_in_row), kEncounterEnemyOffsets.size() - 1u);
+    const HalfOffset off = kEncounterEnemyOffsets[slot_idx];
+    i32 x = static_cast<i32>(off.x) + kEncounterOriginOffsetHalfX;
+    i32 y = static_cast<i32>(off.y);
+    RotateRetailScrollDir(x, y, scroll_dir);
+    const i32 base_x = origin_half_x + x;
+    const i32 base_y = origin_half_y + y;
     for (const HalfOffset& step : kEncounterSpawnOffsets) {
         const i32 cx = base_x + step.x;
         const i32 cy = base_y + step.y;
-        if (SpotClearWithPadding(placed, cx, cy, reach, extra_half_tiles)) {
-            return EnemySpawnPlacement{.half_x = cx, .half_y = cy, .reach = reach, .used_fallback_pass = fallback_pass};
+        if (SpotClear(placed, cx, cy, reach, height, scroll_dir)) {
+            return EnemySpawnPlacement{
+                .half_x = cx, .half_y = cy, .reach = reach, .height = height, .used_fallback_pass = false};
+        }
+    }
+    return std::nullopt;
+}
+
+[[nodiscard]] bool IsStrictlySmaller(const EnemySpawnCandidate& cand, const EnemySpawnCandidate& primary) noexcept {
+    return cand.reach < primary.reach || (cand.reach == primary.reach && cand.height < primary.height);
+}
+
+[[nodiscard]] std::vector<EnemySpawnCandidate> BuildCandidateOrder(const EnemySpawnCandidate& primary,
+                                                                   Span<const EnemySpawnCandidate> companions,
+                                                                   bool is_reinforcement, u32 large_count) {
+    std::vector<EnemySpawnCandidate> normals{};
+    if (is_reinforcement) {
+        for (const EnemySpawnCandidate& c : companions) {
+            if (c.is_normal) normals.push_back(c);
+        }
+        std::ranges::sort(normals, [](const EnemySpawnCandidate& a, const EnemySpawnCandidate& b) {
+            if (a.reach != b.reach) return a.reach < b.reach;
+            if (a.height != b.height) return a.height < b.height;
+            return a.enemy_id < b.enemy_id;
+        });
+    }
+    std::vector<EnemySpawnCandidate> order{};
+    const bool prefer_smaller =
+        is_reinforcement && IsLargeEnemy(primary.reach, primary.height) && large_count >= kLargePackSoftLimit &&
+        std::ranges::any_of(normals, [&](const EnemySpawnCandidate& c) { return IsStrictlySmaller(c, primary); });
+    if (prefer_smaller) {
+        for (const EnemySpawnCandidate& c : normals) {
+            if (IsStrictlySmaller(c, primary)) order.push_back(c);
+        }
+        order.push_back(primary);
+        for (const EnemySpawnCandidate& c : normals) {
+            if (!IsStrictlySmaller(c, primary)) order.push_back(c);
+        }
+        return order;
+    }
+    order.push_back(primary);
+    for (const EnemySpawnCandidate& c : normals) order.push_back(c);
+    return order;
+}
+
+[[nodiscard]] Opt<EnemySpawnPlacement> PickSpawnSlot(const EncounterPlacementConfig& cfg, u32 encounter_id,
+                                                     const std::vector<EnemySpawnPlacement>& placed, u32 count,
+                                                     u32 index, bool is_reinforcement, u32 large_count) {
+    const u8 reach = index < cfg.enemy_reaches.size() ? cfg.enemy_reaches[index] : cfg.default_reach;
+    const EnemySpawnCandidate primary{.enemy_id = encounter_id, .reach = reach, .height = cfg.default_height};
+    const auto candidates = BuildCandidateOrder(primary, cfg.companion_candidates, is_reinforcement, large_count);
+    for (const EnemySpawnCandidate& cand : candidates) {
+        auto slot = BattleController::FindEncounterEnemySlot(
+            Span<const EnemySpawnPlacement>(placed.data(), placed.size()), count, static_cast<u32>(placed.size()),
+            cand.reach, cfg.origin_half_x, cfg.origin_half_y, cfg.scroll_dir, cand.height);
+        if (slot.has_value()) {
+            slot->enemy_id = cand.enemy_id;
+            slot->height = cand.height;
+            return slot;
         }
     }
     return std::nullopt;
@@ -93,31 +207,33 @@ void BattleController::SetPlacementConfig(EncounterPlacementConfig cfg) {
 }
 
 bool BattleController::ArePlacementsClear(const EnemySpawnPlacement& a, const EnemySpawnPlacement& b,
-                                          i32 extra_half_tiles) noexcept {
-    const i32 combined = static_cast<i32>(a.reach) + 1 + static_cast<i32>(b.reach) + 1 + extra_half_tiles;
-    return std::abs(a.half_x - b.half_x) >= combined || std::abs(a.half_y - b.half_y) >= combined;
+                                          i32 extra_half_tiles, u8 scroll_dir) noexcept {
+    const i32 min_breathing = MinBreathingHalfTiles(a, b);
+    const i32 padding = extra_half_tiles < 0 ? min_breathing : std::max(extra_half_tiles, min_breathing);
+    const i32 combined = static_cast<i32>(a.reach) + 1 + static_cast<i32>(b.reach) + 1 + padding;
+    const bool grid_clear = std::abs(a.half_x - b.half_x) >= combined || std::abs(a.half_y - b.half_y) >= combined;
+    return grid_clear && IsIsometricVisuallyClear(a, b, scroll_dir);
 }
 
 Opt<EnemySpawnPlacement> BattleController::FindEncounterEnemySlot(Span<const EnemySpawnPlacement> placed,
                                                                   u32 total_enemies, u32 placed_index, u8 reach,
-                                                                  i32 origin_half_x, i32 origin_half_y,
-                                                                  u8 scroll_dir) noexcept {
+                                                                  i32 origin_half_x, i32 origin_half_y, u8 scroll_dir,
+                                                                  u8 height) noexcept {
     if (total_enemies == 0u) return std::nullopt;
     const u32 table_count = std::min(total_enemies, kMaxRetailFormationEnemies);
-    const u32 row_base = (table_count * (table_count - 1u)) / 2u;
-    const usize slot_idx = std::min<usize>(static_cast<usize>(row_base + std::min(placed_index, table_count - 1u)),
-                                           kEncounterEnemyOffsets.size() - 1u);
-    const HalfOffset off = kEncounterEnemyOffsets[slot_idx];
-    i32 x = static_cast<i32>(off.x) + kEncounterOriginOffsetHalfX;
-    i32 y = static_cast<i32>(off.y);
-    RotateRetailScrollDir(x, y, scroll_dir);
-    const i32 base_x = origin_half_x + x;
-    const i32 base_y = origin_half_y + y;
-
-    if (const auto pass1 = SearchPass(placed, base_x, base_y, reach, kEncounterBreathingHalfTiles, false)) {
-        return pass1;
+    const u32 primary_slot = std::min(placed_index, table_count - 1u);
+    if (const auto hit = SearchFormationSlot(placed, table_count, primary_slot, reach, height, origin_half_x,
+                                             origin_half_y, scroll_dir)) {
+        return hit;
     }
-    return SearchPass(placed, base_x, base_y, reach, 0, true);
+    for (u32 slot = 0u; slot < table_count; ++slot) {
+        if (slot == primary_slot) continue;
+        if (const auto alt = SearchFormationSlot(placed, table_count, slot, reach, height, origin_half_x, origin_half_y,
+                                                 scroll_dir)) {
+            return alt;
+        }
+    }
+    return std::nullopt;
 }
 
 void BattleController::CleanupEnemies(entt::registry& reg) {
@@ -137,15 +253,12 @@ void BattleController::ConfigureRulesAndDirector(BattleContextArgs& args) {
     auto& reg = args.world.Registry();
     auto& bctx = reg.ctx().contains<systems::BattleContext>() ? reg.ctx().get<systems::BattleContext>()
                                                               : reg.ctx().emplace<systems::BattleContext>();
-    if (args.features.use_modern_battle_rules) {
-        bctx.SetRules(std::make_unique<systems::ModernRules>());
-    } else {
-        bctx.SetRules(std::make_unique<systems::VanillaRules>());
-    }
+    bctx.SetRules(args.features.use_modern_battle_rules
+                      ? std::unique_ptr<systems::IBattleRules>(std::make_unique<systems::ModernRules>())
+                      : std::unique_ptr<systems::IBattleRules>(std::make_unique<systems::VanillaRules>()));
     bctx.event_bus = &args.world.EventsBus();
     bctx.turn_history.clear();
     bctx.round_index = 0u;
-
     if (args.features.enable_ai_director) {
         m_ai_director = std::make_unique<BattleAiDirector>();
         DirectorPacingInput pacing{};
@@ -160,39 +273,42 @@ void BattleController::SpawnEnemies(BattleContextArgs& args) {
     auto& reg = args.world.Registry();
     CleanupEnemies(reg);
     m_skipped_spawn_count = 0u;
-    const u32 count = std::max(1u, m_request.enemy_count);
+    const u32 base_count = std::max(1u, m_request.enemy_count);
+    const u32 count = (args.features.enable_enemy_scaling && args.session.scaling_config.enabled)
+                          ? systems::ComputeUnboundedPackCount(
+                                base_count, 1, std::max<i64>(1, m_request.enemy_level), args.session.scaling_config,
+                                static_cast<i32>(m_request.encounter_id), m_encounter_tier)
+                          : base_count;
     std::vector<EnemySpawnPlacement> placed{};
     placed.reserve(count);
+    u32 large_count = 0u;
 
     for (u32 i = 0u; i < count; ++i) {
-        const u8 reach =
-            i < m_placement_cfg.enemy_reaches.size() ? m_placement_cfg.enemy_reaches[i] : m_placement_cfg.default_reach;
-        const auto slot = FindEncounterEnemySlot(Span<const EnemySpawnPlacement>(placed.data(), placed.size()), count,
-                                                 static_cast<u32>(placed.size()), reach, m_placement_cfg.origin_half_x,
-                                                 m_placement_cfg.origin_half_y, m_placement_cfg.scroll_dir);
+        const auto slot =
+            PickSpawnSlot(m_placement_cfg, m_request.encounter_id, placed, count, i, i >= base_count, large_count);
         if (!slot.has_value()) {
             ++m_skipped_spawn_count;
             continue;
         }
         placed.push_back(*slot);
+        if (IsLargeEnemy(slot->reach, slot->height)) ++large_count;
 
         const entt::entity enemy = reg.create();
         const bool is_boss = m_request.is_boss && i == 0u;
-        systems::BaseAttributes base{};
-        base.level = std::max<i64>(1, m_request.enemy_level);
-        base.max_hp = is_boss ? kEnemyBaseHp * kBossHpMultiplier : kEnemyBaseHp;
-        base.max_ap = kEnemyBaseAp;
-        base.power = kEnemyBasePower;
-        base.defense = kEnemyBaseDefense;
-        base.agility = kEnemyBaseAgility;
-        base.intelligence = kEnemyBaseInt;
+        systems::BaseAttributes base{.level = std::max<i64>(1, m_request.enemy_level),
+                                     .max_hp = is_boss ? kEnemyBaseHp * kBossHpMultiplier : kEnemyBaseHp,
+                                     .max_ap = kEnemyBaseAp,
+                                     .power = kEnemyBasePower,
+                                     .defense = kEnemyBaseDefense,
+                                     .agility = kEnemyBaseAgility,
+                                     .intelligence = kEnemyBaseInt};
         reg.emplace<systems::BaseAttributes>(enemy, base);
         reg.emplace<systems::Vitals>(enemy,
                                      systems::Vitals{base.max_hp, base.max_ap, 0.0, systems::kDefaultAtbThreshold});
         reg.emplace<systems::IsEnemy>(enemy);
         reg.emplace<EnemySpawnPlacement>(enemy, *slot);
         if (args.features.enable_enemy_scaling && args.session.scaling_config.enabled) {
-            systems::ApplyUnboundedEnemyScaling(reg, enemy, base.level, args.session.scaling_config);
+            systems::ApplyUnboundedEnemyScaling(reg, enemy, base.level, args.session.scaling_config, m_encounter_tier);
         }
         if (is_boss) {
             systems::BossPhaseGraph graph{};
@@ -207,11 +323,7 @@ void BattleController::SpawnEnemies(BattleContextArgs& args) {
                                     .role = is_boss ? EnemyAiRole::Boss : EnemyAiRole::Melee,
                                     .is_boss = is_boss,
                                     .boss_ai_id = m_request.boss_ai_id};
-            if (is_boss) {
-                (void)m_ai_director->RegisterBoss(desc);
-            } else {
-                (void)m_ai_director->RegisterEnemy(desc);
-            }
+            (void)(is_boss ? m_ai_director->RegisterBoss(desc) : m_ai_director->RegisterEnemy(desc));
         }
     }
     (void)systems::ResolveDirtyStats(reg);
@@ -231,6 +343,11 @@ void BattleController::EnterBattle(BattleContextArgs& args) {
     m_last_examine_learned = false;
     m_last_core_blocked = false;
     m_last_spell_crit = false;
+    m_defending = false;
+    m_crit_visual = {};
+    m_crit_cue_count = 0u;
+    m_encounter_tier =
+        systems::ClassifyEnemyEncounterTier(static_cast<i32>(m_request.encounter_id), 0u, m_request.is_boss);
     SetSpellCritSeed(kDefaultSpellCritSeed ^ static_cast<u64>(m_request.encounter_id));
     args.session.last_battle_encounter_id = m_request.encounter_id;
     args.session.last_boss_ai_id = m_request.boss_ai_id;
@@ -250,7 +367,10 @@ void BattleController::EnterVictory(BattleContextArgs& args) {
                                         .base_level = 1,
                                         .effective_level = level,
                                         .is_boss = m_request.is_boss,
-                                        .enabled = args.features.enable_enemy_scaling};
+                                        .enabled = args.features.enable_enemy_scaling,
+                                        .tier = m_encounter_tier,
+                                        .enemy_pack_scaling = args.session.scaling_config.enemy_pack_scaling,
+                                        .encounter_id = static_cast<i32>(m_request.encounter_id)};
     systems::RewardScaleRequest zenny_req = exp_req;
     zenny_req.value = kBaseZennyReward * count;
     zenny_req.kind = systems::RewardKind::Zenny;
@@ -263,17 +383,35 @@ void BattleController::EnterVictory(BattleContextArgs& args) {
     ++args.session.encounters_won;
     args.session.last_battle_outcome = systems::BattleOutcome::Victory;
 
-    if (args.features.enable_post_battle_recovery) {
-        m_recovered_count = systems::ApplyPostBattleRecovery(
-            args.world.Registry(), args.session.roster, args.features.recovery_mode, args.session.last_battle_outcome);
-    } else {
-        m_recovered_count = 0u;
-    }
+    m_recovered_count =
+        args.features.enable_post_battle_recovery
+            ? systems::ApplyPostBattleRecovery(args.world.Registry(), args.session.roster, args.features.recovery_mode,
+                                               args.session.last_battle_outcome)
+            : 0u;
     if (m_request.is_boss) {
         (void)BossRules::EvaluateEnding(m_request.encounter_id, BossRules::kBattleResultVictory, 0u);
     }
     CleanupEnemies(args.world.Registry());
     m_ai_director.reset();
+}
+
+[[nodiscard]] Opt<EnemySpawnPlacement> PickSpawnSlot(const EncounterPlacementConfig& cfg, u32 encounter_id,
+                                                     const std::vector<EnemySpawnPlacement>& placed, u32 count,
+                                                     u32 index, bool is_reinforcement, u32 large_count) {
+    const u8 reach = index < cfg.enemy_reaches.size() ? cfg.enemy_reaches[index] : cfg.default_reach;
+    const EnemySpawnCandidate primary{.enemy_id = encounter_id, .reach = reach, .height = cfg.default_height};
+    const auto candidates = BuildCandidateOrder(primary, cfg.companion_candidates, is_reinforcement, large_count);
+    for (const EnemySpawnCandidate& cand : candidates) {
+        auto slot = BattleController::FindEncounterEnemySlot(
+            Span<const EnemySpawnPlacement>(placed.data(), placed.size()), count, static_cast<u32>(placed.size()),
+            cand.reach, cfg.origin_half_x, cfg.origin_half_y, cfg.scroll_dir, cand.height);
+        if (slot.has_value()) {
+            slot->enemy_id = cand.enemy_id;
+            slot->height = cand.height;
+            return slot;
+        }
+    }
+    return std::nullopt;
 }
 
 } // namespace bof3
