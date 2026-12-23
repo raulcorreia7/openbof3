@@ -25,8 +25,8 @@ namespace detail {
 
 [[nodiscard]] inline bool UniqueIds(std::span<const StableID> ids) noexcept {
     if (ids.size() < 2) return true;
-    for (std::size_t i = 0; i < ids.size(); ++i) {
-        for (std::size_t j = i + 1; j < ids.size(); ++j) {
+    for (usize i = 0; i < ids.size(); ++i) {
+        for (usize j = i + 1; j < ids.size(); ++j) {
             if (ids[i] == ids[j]) return false;
         }
     }
