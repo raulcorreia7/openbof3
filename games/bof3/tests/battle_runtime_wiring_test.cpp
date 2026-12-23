@@ -487,3 +487,61 @@ TEST_CASE("Three large Orcs (reach=2) spawn without overlap across all scroll di
         Span<const EnemySpawnPlacement>(wall.data(), wall.size()), 1u, 0u, kLargeOrcReach, 0, 0, 0u);
     CHECK_FALSE(blocked.has_value());
 }
+
+TEST_CASE("Reinforcement placement enforces isometric separation, Normal companion fallback, and graceful skip") {
+    // Tight isometric depth-axis pair is rejected even when grid clearance (combined == 3) passes.
+    const EnemySpawnPlacement front{.half_x = 0, .half_y = 0, .reach = 0u, .height = 56u};
+    const EnemySpawnPlacement behind_close{.half_x = 3, .half_y = 2, .reach = 0u, .height = 56u};
+    CHECK_FALSE(BattleController::ArePlacementsClear(front, behind_close, -1, 0u));
+    const EnemySpawnPlacement flank_clear{.half_x = 4, .half_y = -4, .reach = 0u, .height = 56u};
+    CHECK(BattleController::ArePlacementsClear(front, flank_clear, -1, 0u));
+
+    // When >= 2 large enemies are placed on a Normal random encounter with Swarm pack scaling,
+    // reinforcements pick smaller is_normal companions and strictly ignore !is_normal candidates.
+    WiringRig rig;
+    rig.features.enable_enemy_scaling = true;
+    rig.session.scaling_config.enabled = true;
+    rig.session.scaling_config.enemy_pack_scaling = systems::EnemyPackScaling::Swarm;
+    rig.ctrl.SetPlacementConfig({
+        .origin_half_x = 0,
+        .origin_half_y = 0,
+        .scroll_dir = 0u,
+        .default_reach = kLargeOrcReach,
+        .default_height = 56u,
+        .companion_candidates =
+            {
+                {.enemy_id = 999u, .reach = 0u, .height = 24u, .is_normal = false}, // Must be ignored.
+                {.enemy_id = 17u, .reach = 0u, .height = 28u, .is_normal = true},
+            },
+    });
+    rig.StartEncounter({.encounter_id = 0u, .enemy_count = 2u, .enemy_level = 20, .transition_ticks = 0u});
+
+    std::vector<EnemySpawnPlacement> spawned{};
+    bool saw_smaller_companion = false;
+    bool saw_non_normal = false;
+    for (const auto [e, p] : rig.world.Registry().view<const EnemySpawnPlacement>().each()) {
+        (void)e;
+        CHECK_FALSE(p.used_fallback_pass);
+        if (p.enemy_id == 17u && p.reach == 0u) saw_smaller_companion = true;
+        if (p.enemy_id == 999u) saw_non_normal = true;
+        spawned.push_back(p);
+    }
+    CHECK(saw_smaller_companion);
+    CHECK_FALSE(saw_non_normal);
+    for (usize i = 0u; i < spawned.size(); ++i) {
+        for (usize j = i + 1u; j < spawned.size(); ++j) {
+            CHECK(BattleController::ArePlacementsClear(spawned[i], spawned[j], -1, 0u));
+        }
+    }
+
+    // Graceful skip when primary and all companions are blocked in the formation search window.
+    std::vector<EnemySpawnPlacement> dense_wall{};
+    for (i32 gx = -12; gx <= 24; gx += 2) {
+        for (i32 gy = -12; gy <= 12; gy += 2) {
+            dense_wall.push_back({.half_x = gx, .half_y = gy, .reach = 1u, .height = 48u});
+        }
+    }
+    const auto skipped = BattleController::FindEncounterEnemySlot(
+        Span<const EnemySpawnPlacement>(dense_wall.data(), dense_wall.size()), 4u, 3u, 0u, 0, 0, 0u, 28u);
+    CHECK_FALSE(skipped.has_value());
+}

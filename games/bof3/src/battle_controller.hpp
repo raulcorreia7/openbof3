@@ -45,10 +45,22 @@ enum class BattleTickResult : u8 {
     ReturnField,
 };
 
+inline constexpr u8 kDefaultEnemyHeightPx = 32u;
+inline constexpr u8 kLargeEnemyHeightThresholdPx = 44u;
+
+struct EnemySpawnCandidate {
+    u32 enemy_id = 0u;
+    u8 reach = 0u;
+    u8 height = kDefaultEnemyHeightPx;
+    bool is_normal = true;
+};
+
 struct EnemySpawnPlacement {
     i32 half_x = 0;
     i32 half_y = 0;
     u8 reach = 0u;
+    u8 height = kDefaultEnemyHeightPx;
+    u32 enemy_id = 0u;
     bool used_fallback_pass = false;
 };
 
@@ -57,7 +69,9 @@ struct EncounterPlacementConfig {
     i32 origin_half_y = 0;
     u8 scroll_dir = 0u;
     u8 default_reach = 0u;
+    u8 default_height = kDefaultEnemyHeightPx;
     std::vector<u8> enemy_reaches{};
+    std::vector<EnemySpawnCandidate> companion_candidates{};
 };
 
 struct CritVisualState {
@@ -100,9 +114,10 @@ public:
     [[nodiscard]] static Opt<EnemySpawnPlacement> FindEncounterEnemySlot(Span<const EnemySpawnPlacement> placed,
                                                                          u32 total_enemies, u32 placed_index, u8 reach,
                                                                          i32 origin_half_x, i32 origin_half_y,
-                                                                         u8 scroll_dir) noexcept;
+                                                                         u8 scroll_dir,
+                                                                         u8 height = kDefaultEnemyHeightPx) noexcept;
     [[nodiscard]] static bool ArePlacementsClear(const EnemySpawnPlacement& a, const EnemySpawnPlacement& b,
-                                                 i32 extra_half_tiles = 0) noexcept;
+                                                 i32 extra_half_tiles = -1, u8 scroll_dir = 0u) noexcept;
 
     void RenderTransition(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio) const;
     void RenderBattle(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, f32 ratio,
