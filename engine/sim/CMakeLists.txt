@@ -53,6 +53,9 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	src/physics/nav.cpp
 	src/physics/nav_build.cpp
 	src/anim/anim.cpp
+	src/ai/behavior_tree.cpp
+	src/ai/behavior_tree_loader.cpp
+	src/ai/state_machine.cpp
 )
 add_library(engine::sim ALIAS engine_sim)
 target_compile_features(engine_sim PUBLIC cxx_std_23)
@@ -90,6 +93,8 @@ target_sources(engine_sim PUBLIC
 		include/engine/sim/rewind.hpp
 		include/engine/sim/replay.hpp
 		include/engine/sim/save_schema.hpp
+		include/engine/sim/behavior_tree.hpp
+		include/engine/sim/state_machine.hpp
 )
 if(NOT EMSCRIPTEN)
 	target_compile_definitions(engine_sim
@@ -190,6 +195,16 @@ if(BUILD_TESTING)
 	add_doctest_source(engine_sim_tests engine_sim_replay tests/replay_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_save_schema tests/save_schema_test.cpp)
 	add_doctest_source(engine_sim_tests engine_sim_entt_modern tests/entt_modern_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_behavior_tree tests/behavior_tree_test.cpp)
+	add_doctest_source(engine_sim_tests engine_sim_state_machine tests/state_machine_test.cpp)
+	add_executable(engine_sim_behavior_tree_alloc_tests tests/behavior_tree_test.cpp)
+	target_link_libraries(engine_sim_behavior_tree_alloc_tests PRIVATE engine::sim engine::test_main engine::warnings)
+	target_compile_definitions(engine_sim_behavior_tree_alloc_tests PRIVATE OPENBOF_BT_COUNT_ALLOCS=1)
+	add_test(NAME engine_sim_behavior_tree_alloc COMMAND engine_sim_behavior_tree_alloc_tests)
+	add_executable(engine_sim_state_machine_alloc_tests tests/state_machine_test.cpp)
+	target_link_libraries(engine_sim_state_machine_alloc_tests PRIVATE engine::sim engine::test_main engine::warnings)
+	target_compile_definitions(engine_sim_state_machine_alloc_tests PRIVATE OPENBOF_HFSM_COUNT_ALLOCS=1)
+	add_test(NAME engine_sim_state_machine_alloc COMMAND engine_sim_state_machine_alloc_tests)
 	if(ENGINE_RECAST_FOUND)
 		set_source_files_properties(tests/nav_anim_test.cpp PROPERTIES COMPILE_DEFINITIONS ENGINE_HAS_RECAST=1)
 	endif()
