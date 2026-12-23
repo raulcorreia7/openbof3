@@ -143,6 +143,9 @@ void Client::ConfigureBridgeAndPerf() {
         ctx.request_step_frames = [this](u32 count) { m_session.pending_dev_steps = count; };
         m_overlays.dev_overlay.Initialize(std::move(ctx), options.asset_dirs, options.shader_dir);
     }
+    if (options.editor) {
+        m_overlays.editor_workspace.SetOpen(true);
+    }
 }
 
 void Client::OpenRuntimeModule() {

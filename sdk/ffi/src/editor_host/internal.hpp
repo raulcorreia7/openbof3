@@ -18,6 +18,7 @@
 
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -71,6 +72,7 @@ template <typename Fn> openbof_editor_status_t Guard(Fn&& fn) noexcept {
                                                          core::StrView component_json);
 void InitDefaultSubsystems(openbof_editor_host& host);
 void InitDefaultStateDomains(openbof_editor_host& host);
+void SyncLiveStateDomainsFromBridge(openbof_editor_host& host);
 [[nodiscard]] openbof_editor_status_t SpawnEntityFromPrefab(openbof_editor_host& host, core::StrView prefab_json,
                                                             core::u64& out_entity_id);
 [[nodiscard]] openbof_editor_status_t MergeJsonObjectPatch(core::StrView base_json, core::StrView patch_json,
@@ -95,6 +97,10 @@ struct openbof_editor_host {
     std::vector<openbof::detail::editor::DrawItem> draw_items;
     sim::WorldSnapshotBinary edit_snapshot{};
     bool has_edit_snapshot = false;
+    core::u32 edit_module_schema = 0u;
+    std::vector<core::byte> edit_module_bytes;
+    bool has_edit_module_snapshot = false;
+    std::map<std::string, std::set<std::string, std::less<>>, std::less<>> patched_domain_keys;
 
     core::Str game_module_path;
     core::Str shader_dir;

@@ -6,6 +6,7 @@
 #include <engine/base/io/dev_overlay.hpp>
 #include <engine/base/jobs.hpp>
 #include <engine/base/rng.hpp>
+#include <engine/client/editor_workspace.hpp>
 #include <engine/client/feedback_world.hpp>
 #include <engine/client/interpolation.hpp>
 #include <engine/client/nextgen_pipeline.hpp>
@@ -75,6 +76,9 @@ private:
     void DrawOverlays();
     void ReclaimOverlays() noexcept;
     void HandleDevCommand(Command& cmd);
+    void HandleEditorCommand(Command& cmd);
+    [[nodiscard]] EditorSnapshot BuildEditorSnapshot();
+    [[nodiscard]] EditorActions BuildEditorActions();
     void SyncDevConsoleInput();
     void ResetInputBindings();
     void LoadInputBindings();
@@ -121,6 +125,9 @@ private:
     struct OverlayState {
         ModOverlay mod_overlay{};
         DevOverlay dev_overlay{};
+        EditorWorkspace editor_workspace{};
+        std::vector<Str> editor_log_cache{};
+        Str last_editor_output{};
         std::vector<std::unique_ptr<io::IFileWatcher>> mod_watchers{};
     };
 

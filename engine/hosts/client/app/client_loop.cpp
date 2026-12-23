@@ -88,6 +88,19 @@ void Client::PollLiveInput(bool mod_live_reload, u32& suppressed) {
     const Vec2 stick = (rebinding || console_capturing) ? Vec2{} : window.AnalogMove();
     u32 live_held = window.InputMask() & ~suppressed;
     u32 live_pressed = window.PressedMask() & ~suppressed;
+    if (!options.vanilla && window.ConsumeEditorTogglePressed()) {
+        m_overlays.editor_workspace.Toggle();
+        suppressed |= InputKeyScreenshot;
+        live_pressed &= ~InputKeyScreenshot;
+    }
+    if (m_overlays.editor_workspace.IsOpen()) {
+        const MouseState mouse = window.CurrentMouseState();
+        if (m_overlays.editor_workspace.HandleMouse(mouse, m_sim.bridge.frame, &m_sim.world, &m_sim.host,
+                                                    BuildEditorActions())) {
+            live_pressed &= ~(InputKeyConfirm | InputKeyCancel);
+            live_held &= ~(InputKeyConfirm | InputKeyCancel);
+        }
+    }
     if (options.dev_mode) {
         const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
         m_overlays.dev_overlay.PollWatchers(ms > 0 ? static_cast<u64>(ms) : 0u);
@@ -114,9 +127,12 @@ void Client::PollLiveInput(bool mod_live_reload, u32& suppressed) {
 void Client::PresentDecoupledFrame(FixedTimestepClock& fixed_clock, f64 elapsed) {
     const auto res = fixed_clock.Advance(elapsed);
     m_sim.bridge.present_alpha = res.alpha;
-    if (res.sim_ticks > 0u) {
+    const bool editor_frozen =
+        m_overlays.editor_workspace.IsOpen() && (m_overlays.editor_workspace.PlayMode() == EditorPlayMode::Edit ||
+                                                 m_overlays.editor_workspace.PlayMode() == EditorPlayMode::Paused);
+    if (res.sim_ticks > 0u && !editor_frozen) {
         const auto latched = m_sim.late_input.Latch(true, {});
-        Step({latched, res.sim_ticks, {}, {}});
+        Step({latched, res.sim_ticks, {}, {}, {}});
         return;
     }
     ReclaimOverlays();
@@ -149,7 +165,7 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
     const auto ticks = schedule.Advance(Clock::now());
     if (ticks) {
         const auto latched = m_sim.late_input.Latch(true, {});
-        Step({latched, ticks, {}, {}});
+        Step({latched, ticks, {}, {}, {}});
     }
     if (schedule.SleepDuration(Clock::now()).count() > 0) {
         std::this_thread::sleep_until(schedule.Deadline());

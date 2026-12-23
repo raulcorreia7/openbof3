@@ -98,6 +98,26 @@ TEST_CASE("dev_overlay: CLI options parse dev-mode, shader-dir, asset-dir, and r
     CHECK(ParseCommand("dev").dev_command == "help");
     CHECK(ParseCommand("dev_overlay 1").input.pressed_mask == InputKeyDevOverlay);
     CHECK(ParseCommand("dev_console 1").input.pressed_mask == InputKeyDevConsole);
+
+    const Options editor = ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--editor"});
+    CHECK(editor.editor);
+    CHECK(editor.dev_mode);
+
+    bool editor_rejected = false;
+    Str editor_msg;
+    try {
+        (void)ParseVec({"openbof", "--standalone", "--game", "dummy.so", "--editor", "--vanilla"});
+    } catch (const std::invalid_argument& e) {
+        editor_rejected = true;
+        editor_msg = e.what();
+    }
+    CHECK(editor_rejected);
+    CHECK(editor_msg.contains("--editor is incompatible with --vanilla"));
+
+    const Command c_ed = ParseCommand("editor freecam yaw 1.25");
+    CHECK(c_ed.editor_command == "freecam yaw 1.25");
+    CHECK(c_ed.frames == 0u);
+    CHECK(ParseCommand("editor").editor_command == "toggle");
 }
 
 TEST_CASE("dev_overlay: coordinator commands, input consumption, and overlay reclaim") {

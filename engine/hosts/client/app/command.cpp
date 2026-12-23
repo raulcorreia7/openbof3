@@ -53,6 +53,12 @@ Command ParseCommand(const Str& line) {
         cmd.frames = 0u;
         return cmd;
     }
+    if (key == "editor") {
+        std::getline(input >> std::ws, cmd.editor_command);
+        if (cmd.editor_command.empty()) cmd.editor_command = "toggle";
+        cmd.frames = 0u;
+        return cmd;
+    }
     if (!(input >> cmd.frames) || !cmd.frames || cmd.frames > 36000) {
         throw std::invalid_argument("expected KEY FRAMES [PNG]");
     }

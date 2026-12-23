@@ -19,6 +19,8 @@ struct PollState {
     u32& mouse_mask;
     u32& last_pressed_scancode;
     Vec2& analog_move;
+    MouseState& mouse_state;
+    bool& editor_toggle_pressed;
     u8* key_down;
     usize key_down_size;
     bool& text_input_enabled;
