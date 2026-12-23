@@ -152,10 +152,6 @@ WidescreenLayout DetectWidescreenLayout(const DisplayInput& input) noexcept {
     out.ui_scale = ui_scale;
     out.safe_insets_dp = safe.insets_dp;
     out.aspect_class = aspect_class;
-    out.is_widescreen = physical_aspect > kWidescreenMinAspect;
-    out.is_ultrawide = aspect_class == AspectClass::Ultrawide21x9 || aspect_class == AspectClass::SuperUltrawide32x9;
-    out.is_super_ultrawide = aspect_class == AspectClass::SuperUltrawide32x9;
-    out.is_portrait = aspect_class == AspectClass::Portrait;
     out.projection = ComputeHybridProjection(usable_aspect, ref_aspect, input.base_vertical_fov_rad);
     return out;
 }
