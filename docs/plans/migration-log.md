@@ -62,7 +62,7 @@ The [gameplay library](../../sdk/include/openbof/sdk/README.md#standalone-gamepl
 
 The 85,000-tick save-and-load route reached Continue with zero reported stubs. All 18 PNGs, stereo PCM and both card files matched the preceding OpenBOF recording byte for byte. This regression check leaves the Enhanced pixel differences and the resident-image ambiguity at tick 14,503 open. The ledger remains at **974/974 Unit/Decoder and 3/974 Interactive Playable**.
 
-With sound enabled, unpaced scripts previously filled the audio queue before the device could play the opening. The [disc test](../../games/bof3/tests/retail_boot_and_dauna.py) now checks audible output and zero dropped PCM across the 600-tick opening. The release build also exercised all six [presentation filters](../architecture/client.md#output-filters) and the 4× Studio profile. The separate [PSX build](../../README.md#rebuild-the-original-playstation-images) reproduced 428 binaries, 887 files and both disc tracks.
+With sound enabled, unpaced scripts previously filled the audio queue before the device could play the opening. The [disc test](../../games/bof3/tests/retail_boot_and_dauna.py) now checks audible output and zero dropped PCM across the 600-tick opening. The release build also exercised all six [presentation filters](../architecture/client.md#output-filters) and the 4× Studio profile. The separate PSX build (now in the external `bof3-decomp` checkout) reproduced 428 binaries, 887 files and both disc tracks.
 
 ## Session 32 and Studio display profiles
 

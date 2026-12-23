@@ -4,6 +4,7 @@
 #include <engine/base/hash.hpp>
 #include <engine/base/io/vfs.hpp>
 
+#include "fixtures/dialogue_fixture.hpp"
 #include "sys/dialogue/dialogue_bundle.hpp"
 #include "sys/flags.hpp"
 
@@ -64,27 +65,8 @@ std::string ReadFixture() {
     return text.str();
 }
 
-struct TextEntry {
-    std::string locale;
-    std::string key;
-    std::string text;
-};
-
-struct Texts {
-    std::vector<TextEntry> entries;
-
-    void Add(std::string_view locale, std::string_view key, std::string_view text) {
-        entries.push_back({std::string(locale), std::string(key), std::string(text)});
-    }
-};
-
-std::string_view ResolveText(void* user, std::string_view key, std::string_view locale) noexcept {
-    const auto& texts = *static_cast<const Texts*>(user);
-    for (const auto& entry : texts.entries) {
-        if (entry.locale == locale && entry.key == key) return entry.text;
-    }
-    return {};
-}
+using Texts = bof3::test_fixtures::DialogueTextStore;
+using bof3::test_fixtures::ResolveText;
 
 void AddOrchardTexts(Texts& texts) {
     texts.Add("en", "mira", "Mira");

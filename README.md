@@ -55,10 +55,6 @@ To try a [Studio field export](docs/architecture/modding-and-assets.md#import-st
 
 For a local Linux bundle, run `make bundle` with `patchelf` on PATH. The output in `build/openbof-linux` includes the client, native game module, retail importer, SDK, two external examples, example mods, checksums and a list of system libraries. Pass a new `BUNDLE_DIR` to preserve an earlier build. Copy the entire directory to a compatible Linux system and follow `README.txt`. Supply the original disc separately.
 
-### Rebuild the original PlayStation images
-
-Set `BOF3_DISC` to the USA CUE file. Run `make psx` to check 428 original images or `make psx-disc` to also write verified tracks in `build/psx-rebuilt/`. The [builder](tools/build_psx.py) extracts commit `32ed89c` into `build/psx` from `PSX_SOURCE` (default `../decomp`). It needs the local PSX toolchains, PsyQ files, maspsx and Python environment from a prepared checkout. The matched C build reproduces the original software. The modern engine, SDK plugins and display filters run on the host.
-
 ### Build requirements
 
 On Arch, CachyOS, Debian 13, Fedora, or macOS, run these commands from this checkout. `make doctor` runs a fresh configuration in a temporary directory, reports optional WASM tooling (`emcc`/`emcmake`), and prints any missing packages. `make setup` asks the package manager to install missing build dependencies (or prints Windows `vcpkg`/MSYS2 guidance) and configures the selected preset. Use `make sync` to update submodules and verify vendored checksums. Use `make run-dev` to launch the standalone sandbox in `--dev-mode` without a disc.

@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 #include <filesystem>
+#include <fixtures/temporary_directory.hpp>
 #include <fstream>
 #include <vector>
 
@@ -19,29 +20,13 @@ namespace fs = std::filesystem;
                              reinterpret_cast<const byte*>(text.data() + text.size())};
 }
 
-struct ScopedTempDir {
-    fs::path path;
-
-    explicit ScopedTempDir(StrView name) : path(fs::temp_directory_path() / name) {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-        fs::create_directories(path, ec);
-    }
-
-    ~ScopedTempDir() {
-        std::error_code ec;
-        fs::remove_all(path, ec);
-    }
-
-    void Write(StrView rel, StrView content) const {
-        const fs::path target = path / rel;
-        std::error_code ec;
-        fs::create_directories(target.parent_path(), ec);
-        std::ofstream out(target, std::ios::binary);
-        REQUIRE(out.good());
-        out.write(content.data(), static_cast<std::streamsize>(content.size()));
-    }
-};
+void WriteTextFile(const fs::path& target, StrView content) {
+    std::error_code ec;
+    fs::create_directories(target.parent_path(), ec);
+    std::ofstream out(target, std::ios::binary);
+    REQUIRE(out.good());
+    out.write(content.data(), static_cast<std::streamsize>(content.size()));
+}
 
 } // namespace
 
@@ -74,9 +59,9 @@ TEST_CASE("shader_library honors dev > vfs > embedded override precedence") {
     CHECK(resolved.path == "shaders/scene/scene.frag");
     CHECK(resolved.source == "// vfs override\n");
 
-    const ScopedTempDir tmp("openbof_shader_override_test");
-    tmp.Write(key, "// dev override\n");
-    const Str dev_dir = core::PathToUtf8(tmp.path);
+    const fixtures::TemporaryDirectory tmp;
+    WriteTextFile(tmp.Path() / key, "// dev override\n");
+    const Str dev_dir = core::PathToUtf8(tmp.Path());
 
     CHECK(ResolveShaderSource(ShaderResolveRequest{key, dev_dir, &vfs, embedded}, resolved));
     CHECK(resolved.overridden);

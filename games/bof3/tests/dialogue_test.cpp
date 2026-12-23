@@ -1,6 +1,8 @@
 #include <bof3/dialogue.hpp>
 #include <bof3/scenario_state.hpp>
 
+#include "fixtures/dialogue_fixture.hpp"
+
 #include <algorithm>
 #include <doctest/doctest.h>
 #include <limits>
@@ -14,100 +16,10 @@ namespace {
 
 using namespace bof3;
 
-struct TextEntry {
-    std::string locale;
-    std::string key;
-    std::string text;
-};
-
-struct Fixture {
-    struct RecordedWrite {
-        DialogueValueKind kind{};
-        std::string key;
-        bool flag{};
-        i64 value{};
-    };
-
-    std::map<std::string, bool, std::less<>> flags;
-    std::map<std::string, i64, std::less<>> variables;
-    i64 chapter{};
-    std::vector<TextEntry> texts;
-    std::vector<RecordedWrite> writes;
-    u64 commit_calls{};
-    bool reject_commit{};
-};
-
-bool ReadFlag(void* user, std::string_view key, bool& out) noexcept {
-    const auto& fixture = *static_cast<Fixture*>(user);
-    const auto it = fixture.flags.find(key);
-    if (it == fixture.flags.end()) return false;
-    out = it->second;
-    return true;
-}
-
-bool ReadVariable(void* user, std::string_view key, i64& out) noexcept {
-    const auto& fixture = *static_cast<Fixture*>(user);
-    const auto it = fixture.variables.find(key);
-    if (it == fixture.variables.end()) return false;
-    out = it->second;
-    return true;
-}
-
-bool ReadChapter(void* user, i64& out) noexcept {
-    out = static_cast<Fixture*>(user)->chapter;
-    return true;
-}
-
-bool CommitBatch(void* user, std::span<const DialogueWrite> writes) noexcept {
-    auto& fixture = *static_cast<Fixture*>(user);
-    ++fixture.commit_calls;
-    fixture.writes.clear();
-    for (const auto& write : writes) {
-        fixture.writes.push_back({write.kind, std::string(write.key), write.flag, write.value});
-    }
-    if (fixture.reject_commit) return false;
-    for (const auto& write : writes) {
-        if (write.kind == DialogueValueKind::Flag || write.kind == DialogueValueKind::Variable) {
-            if (write.key.empty()) return false;
-        } else if (write.kind != DialogueValueKind::Chapter) {
-            return false;
-        }
-    }
-    for (const auto& write : writes) {
-        switch (write.kind) {
-        case DialogueValueKind::Flag:
-            fixture.flags[std::string(write.key)] = write.flag;
-            break;
-        case DialogueValueKind::Variable:
-            fixture.variables[std::string(write.key)] = write.value;
-            break;
-        case DialogueValueKind::Chapter:
-            fixture.chapter = write.value;
-            break;
-        default:
-            return false;
-        }
-    }
-    return true;
-}
-
-std::string_view ResolveText(void* user, std::string_view key, std::string_view locale) noexcept {
-    for (const auto& entry : static_cast<Fixture*>(user)->texts) {
-        if (std::string_view(entry.locale) == locale && std::string_view(entry.key) == key) return entry.text;
-    }
-    return {};
-}
+using Fixture = bof3::test_fixtures::DialogueFixture;
 
 DialogueContext MakeContext(Fixture& fixture, std::string_view locale = "en") {
-    DialogueContext context;
-    context.user = &fixture;
-    context.read_flag = ReadFlag;
-    context.read_variable = ReadVariable;
-    context.read_chapter = ReadChapter;
-    context.commit_batch = CommitBatch;
-    context.resolve_text = ResolveText;
-    context.locale = locale;
-    return context;
+    return fixture.MakeContext(locale);
 }
 
 DialogueCondition FlagCondition(std::string key, bool value = true) {
