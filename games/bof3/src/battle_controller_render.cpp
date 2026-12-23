@@ -32,6 +32,31 @@ constexpr f32 kVictoryLineStep = 14.0f;
 constexpr Vec4 kBattleBgColor{0.08f, 0.09f, 0.16f, 1.0f};
 constexpr Vec4 kBattleTextColor{0.96f, 0.94f, 0.86f, 1.0f};
 constexpr Vec4 kBattleHighlightColor{1.0f, 0.9f, 0.45f, 1.0f};
+constexpr Vec4 kPopupHealColor{0.42f, 0.96f, 0.56f, 1.0f};
+constexpr Vec4 kPopupCritColor{1.0f, 0.84f, 0.25f, 1.0f};
+constexpr Vec4 kPopupMissColor{0.72f, 0.78f, 0.90f, 1.0f};
+constexpr f32 kPopupCritHeight = 11.0f;
+
+[[nodiscard]] Vec4 PopupColor(DamagePopupKind kind) noexcept {
+    switch (kind) {
+    case DamagePopupKind::Heal:
+        return kPopupHealColor;
+    case DamagePopupKind::Crit:
+        return kPopupCritColor;
+    case DamagePopupKind::Miss:
+        return kPopupMissColor;
+    case DamagePopupKind::Damage:
+        return kBattleTextColor;
+    }
+    return kBattleTextColor;
+}
+
+[[nodiscard]] Str FormatPopupText(const DamagePopupEntry& entry, const DamageNumbers::DrawPlan& plan) {
+    if (plan.kind == DamageNumbers::DrawKind::Label) return "MISS";
+    if (entry.kind == DamagePopupKind::Heal) return std::format("+{}", entry.amount);
+    if (entry.kind == DamagePopupKind::Crit) return std::format("{}!", entry.amount);
+    return std::format("{}", entry.amount);
+}
 
 constexpr std::array<const char*, kBattleCommandCount> kCommandNames{
     "Attack", "Skill", "Defend", "Item", "Examine", "Escape",
@@ -67,6 +92,15 @@ void BattleController::RenderBattle(sim::RenderFrameOutput& frame, Span<const si
         const Str status = std::format("HP {}  AP {}  {}z", v != nullptr ? v->hp : 0, v != nullptr ? v->ap : 0,
                                        session.inventory.currency);
         Label(frame, c.X(kBattleInfoX), c.Y(kBattleCmdStartY), c.H(kBattleTextHeight), status, kBattleTextColor);
+    }
+    for (const DamagePopupEntry& entry : m_damage_fx.Entries()) {
+        const DamageNumbers::DrawPlan plan = m_damage_fx.BuildDrawPlan(entry);
+        if (plan.kind == DamageNumbers::DrawKind::None) continue;
+        const f32 px = static_cast<f32>(plan.kind == DamageNumbers::DrawKind::RollingDigits ? entry.ScreenX() : plan.x);
+        const f32 py = static_cast<f32>(plan.kind == DamageNumbers::DrawKind::RollingDigits ? entry.ScreenY() : plan.y);
+        const f32 text_h = entry.kind == DamagePopupKind::Crit ? kPopupCritHeight : kBattleTextHeight;
+        Label(frame, c.X(px), c.Y(py), c.H(text_h), FormatPopupText(entry, plan), PopupColor(entry.kind),
+              kCanvasLabelLayer + 1u);
     }
     frame.location = "battle";
 }

@@ -65,6 +65,7 @@ add_library(bof3_slice STATIC
 	src/battle_controller.cpp
 	src/battle_controller_setup.cpp
 	src/battle_controller_render.cpp
+	src/battle_damage_fx.cpp
 	src/menus_and_world.cpp
 	src/menus_and_world_save.cpp
 	src/menus_and_world_render.cpp
@@ -120,6 +121,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/systems/party.hpp
 		include/bof3/systems/inventory.hpp
 		include/bof3/systems/battle.hpp
+		include/bof3/systems/battle_turn_regen.hpp
 		include/bof3/systems/enemy_scaling.hpp
 		include/bof3/systems/post_battle_recovery.hpp
 		include/bof3/systems/world_tier.hpp
@@ -221,6 +223,7 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_mod_tests bof3_campaign_mods tests/campaign_mods_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_runtime tests/runtime_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_runtime_full_loop tests/runtime_full_loop_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_battle_runtime_wiring tests/battle_runtime_wiring_test.cpp)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
 		frame_dispatch

@@ -3,6 +3,7 @@
 // Tag-based N-vs-M battle turn pipeline, multi-phase boss StateMachine,
 // Diablo/PoE affixes with aura sockets, spells with FeedbackCue, and swappable rulesets.
 
+#include <bof3/systems/battle_turn_regen.hpp>
 #include <bof3/systems/stats.hpp>
 #include <engine/base/containers/small_vector.hpp>
 #include <engine/base/containers/state_machine.hpp>
@@ -240,6 +241,8 @@ struct BattleContext {
     sim::PityAccumulator escape_pity{};
     sim::PityAccumulator learn_pity{};
     std::unique_ptr<IBattleRules> rules;
+    BattleTurnRegenConfig turn_regen{};
+    sim::EventBus* event_bus = nullptr;
     u32 round_index = 0u;
     core::SmallVector<entt::entity, kInlineTurnHistoryCapacity> turn_history;
 
@@ -257,8 +260,8 @@ Opt<BossPhase> EvaluateBossPhases(entt::registry& reg, entt::entity boss, sim::E
 void ApplyAffix(entt::registry& reg, entt::entity target, const AffixPrototype& affix, sim::EventBus* bus = nullptr);
 
 // Advances ATB across all alive IsAlly and IsEnemy entities, assigns IsCurrentTurn (and WaitingForInput
-// for allies), resets the selected actor's ATB, and returns the active entity.
-entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step = kDefaultTurnDtSec);
+// for allies), resets the selected actor's ATB, optionally applies turn regen, and returns the active entity.
+entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step = kDefaultTurnDtSec, sim::EventBus* bus = nullptr);
 
 // Resolves a spell across targets via the active IBattleRules in BattleContext and emits SpellCastEvent.
 SpellCastEvent ExecuteSpell(entt::registry& reg, entt::entity caster, Span<const entt::entity> targets,
