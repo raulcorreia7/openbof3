@@ -10,13 +10,15 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
 - **Game**
   - Added five selectable enemy scaling formulas (`Classic`, `Balanced`, `Dynamic`, `Tactical`, and
-    `Overdrive`), an optional Overdrive boost toggle, boss scaling modes (`Native`, `LevelMatched`,
-    and `TieredBosses`), and encounter pack-size scaling (off by default, random normal encounters
-    only).
+    `Overdrive`), an optional non-stacking heroic boost toggle (`HeroicBoostActive`), boss scaling
+    modes (`Native` default, `LevelMatched`, and `TieredBosses`), and encounter pack-size scaling
+    (`Off` default, `Subtle`, `Balanced`, `Swarm`, and `Adaptive`, random normal encounters only).
   - Verified all 56 retail encounter classifications and expanded `EnemyId` overrides across
     `ScriptedEvent`, `MiniBoss`, `MajorBoss`, and `SuperBoss` tiers (with `ScriptedEvent`
     encounters taking precedence over `enemy_type`), plus `EnemyFamily` matching (`None`, `Dragon`,
@@ -24,7 +26,7 @@ releases use SemVer prerelease tags and sections here.
   - Added `HitChanceMode`, `EvalReviveHitChancePct` (`100%` in Modern/Lucky/scaling, `75%` retail
     default), `EvalStatusAbilityHitChancePct` (smooth opposed-INT `[35%, 95%]`, `100%` helpful
     allies, `0%` immune), and `EvalStatChangeDelta` (buffs capped at `+50`, debuffs capped at `-30`
-    normal / `-22` boss).
+    normal / `-22` boss with `0.70` boss factor).
   - Synced full-spectrum `ScalingFormulaProfile` fields across all five curves (`player_growth_pct`,
     `enemy_stat_mult` with damped Defense, `enemy_reward_mult`, `item_effect_mult`,
     `weapon_effect_mult`, `buff_max_bonus_pct`, `debuff_ratio_scale`, `hit_evade_bias_pct`,
@@ -35,16 +37,15 @@ releases use SemVer prerelease tags and sections here.
     `heal/item +24%`, `buff +12%`, `regen +20%` caps at positive Dragon Trials).
   - Added `PartyChangeMode` (`Off`, `AnywhereJoined`, `AnywhereAll`), `CanSwapPartyMember`, and
     `SwapPartyMemberAnywhere` with optional VFS sprite and palette reload probing.
-  - Finalized orthogonal `#358` scaling balance: non-stacking `HeroicBoostActive`, `boss_pressure_mul`
+  - Finalized orthogonal scaling defaults (`#189`): `boss_pressure_mul`
     (`1.00/1.00/1.00/1.04/1.06`), `enemy_stat_mult` (`1.00/1.00/1.00/1.03/1.05`), Tiered-only boss
     trial bonuses (`+0.012` HP / `+0.006` core), `Adaptive` pack scaling as the sole pack-size knob,
-    pack-only `EvalEncounterDifficultyPct` (`+6%` per extra pack, `124%` cap), and boss/normal
-    debuff caps (`-22`/`-30` with `0.70` boss factor).
-- **Visuals & Audio**
+    pack-only `EvalEncounterDifficultyPct` (`+6%` per extra pack, `124%` cap), and
+    `ResolvePartyAvgLevelForWorldTier` threading across stat, ability, heal, and reward requests.
   - Added unified physical and spell critical hit feedback (flash, banner, camera punch, and audio
     cue `AudioCueKind::CritHit`, deduplicated per cast) and Defend damage halving in
     `BattleController`.
-- **Localization & Text**
+- **Engine**
   - Added VFS-backed `version = 1` TOML localization loading (`[strings]`, `[game.*]`, `[master]`,
     and `[area]` with layer precedence), Unifont `.hex` bitmap font loading, TTF/OTF fallback
     metadata, and atomic VFS hot-reload (`ComputeVFSFingerprint`, `LoadFromVFS`, `PollVFSReload`).
@@ -53,7 +54,6 @@ releases use SemVer prerelease tags and sections here.
     `.hex` bitmap fonts), ten typed semantic lookup helpers (`ResolveItem` through `ResolveArea`),
     session-scoped `LocalizationCatalog` auto-loading and `DialoguePreview` fallback wiring, and
     the default English pack (`games/bof3/packs/languages/en.toml` and `en/game_data.toml`).
-- **Modding & Studio**
   - Added seven additive C11 functions to the editor host ABI (`sdk/ffi/include/openbof/editor_host.h`)
     while leaving all 21 ABI v1 functions and struct layouts unchanged: `openbof_editor_exec_script`,
     `openbof_editor_spawn_entity`, `openbof_editor_destroy_entity`, `openbof_editor_load_scene`,
@@ -64,7 +64,7 @@ releases use SemVer prerelease tags and sections here.
 
 ### Changed
 
-- **Developer Notes**
+- **Engine**
   - Consolidated fragmented doctest executables (`34 -> 18` in `linux-dev`) and CTest fan-out
     (`213 -> 32`) into cohesive per-module suite executables while preserving all `979` doctest test
     cases: merged 11 client allocation tests into `engine_client_alloc_tests`, 3 sim allocation
@@ -73,6 +73,9 @@ releases use SemVer prerelease tags and sections here.
     and merged `sdk_modding_data_tests` and `sdk_modding_package_tests` into `sdk_modding_tests`.
   - Updated `Makefile` targets (`test-rpi3`, `test-steamdeck`, `tsan`) to invoke consolidated suite
     binaries with `--source-file` filters.
+  - Standardized VFS method casing on `LocalizationCatalog` (`ComputeVFSFingerprint`,
+    `LoadFromVFS`, `LoadLanguagePackFromVFS`, `PollVFSReload`).
+- **Game**
   - Removed 8 unreferenced duplicate exponent aliases (`kBoss*Exponent` in `world_tier.hpp` and
     `kEnemyIntExponent` in `enemy_scaling.hpp`).
 
@@ -86,17 +89,15 @@ releases use SemVer prerelease tags and sections here.
     and falling back to smaller or different normal area companions (skipping rather than overlapping).
   - Recalibrated enemy scaling with piecewise effective growth levels (`EvalEffectiveGrowthLevel`),
     lowered tier exponents (`Normal` HP `1.08` through `SuperBoss` HP `1.20`), gentler Dragon Trials
-    with separate `def_mul`, post-99 logarithmic progression, separated boss trial bonuses
-    (`+0.015` HP, `+0.008` PWR/INT/Ability per tier), and `1.04` Overdrive pressure restricted to
-    HP, PWR, INT, and Ability.
+    with separate `def_mul`, post-99 logarithmic progression, Tiered-only boss trial bonuses
+    (`+0.012` HP, `+0.006` core per tier), and `1.03` non-stacking heroic boost pressure.
   - Capped enemy opposed-stat modifiers at `100%` for physical/hybrid attacks and `112%` for
     magic/dragon/drain while keeping downward mitigation intact.
   - Unified physical hit, 2RN above-50% smoothing, and evasion formulas (`EvalTrueHitAboveHalf`,
     `EvalPhysicalHitChancePct`, `EvalPhysicalEvadeChancePct`) and fixed `ModernRules::CheckHit` so
     player evasion is never halved (adding `IBattleRules::CheckHitWithAttacker`).
-- **Engine & Platform**
-  - Standardized VFS method casing on `LocalizationCatalog` (`ComputeVFSFingerprint`,
-    `LoadFromVFS`, `LoadLanguagePackFromVFS`, `PollVFSReload`).
+  - Unified `EvalAnchoredLevelRatio` across all five curves on `EvalEffectiveGrowthLevel` and kept
+    area transition loading (`loading_ticks = 0`) and camp rendering neutral by default.
 
 ## [0.1.0] - 2026-12-23
 
@@ -181,4 +182,5 @@ releases use SemVer prerelease tags and sections here.
     fields while keeping Luau VM `luaL_sandbox` security (`#172`).
 
 [0.1.0]: https://github.com/raulcorreia7/openbof3/releases/tag/v0.1.0
-[unreleased]: https://github.com/raulcorreia7/openbof3/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/raulcorreia7/openbof3/compare/v0.1.0...v0.2.0
+[unreleased]: https://github.com/raulcorreia7/openbof3/compare/v0.2.0...HEAD
