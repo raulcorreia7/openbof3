@@ -49,7 +49,15 @@ struct FeedbackCueDef {
     f32 cooldown_sec = kDefaultFeedbackCooldownSec;
     u8 priority = 1u;
     AdaptiveTriggerState triggers{};
+    // Optional ADSR envelope parameters. All-zero keeps legacy flat amplitude over duration_sec.
+    f32 attack_sec = 0.0f;
+    f32 sustain_sec = 0.0f;
+    f32 decay_sec = 0.0f;
+    f32 sustain_level = 1.0f;
 };
+
+// Evaluates the normalized [0, 1] ADSR haptic envelope at `elapsed_sec`.
+[[nodiscard]] f32 EvalAdsrEnvelope(const FeedbackCueDef& def, f32 elapsed_sec) noexcept;
 
 struct FeedbackDeviceOutput {
     u32 device_id = 0u;
@@ -64,19 +72,32 @@ public:
     FeedbackWorld() noexcept;
 
     bool RegisterCue(StrID id, const FeedbackCueDef& def) noexcept;
-    [[nodiscard]] const FeedbackCueDef* FindCue(StrID id) const noexcept;
+    [[nodiscard]] const FeedbackCueDef* FindCue(StrID id) const noexcept {
+        const usize idx = FindCueIndex(id);
+        return idx < m_cue_count ? &m_cues[idx].def : nullptr;
+    }
     [[nodiscard]] usize CueCount() const noexcept { return m_cue_count; }
 
     void SetMasterScale(f32 scale) noexcept;
     [[nodiscard]] f32 MasterScale() const noexcept { return m_master_scale; }
     bool SetDeviceScale(u32 device_id, f32 scale) noexcept;
-    [[nodiscard]] f32 DeviceScale(u32 device_id) const noexcept;
+    [[nodiscard]] f32 DeviceScale(u32 device_id) const noexcept {
+        for (const DeviceSlot& slot : m_devices) {
+            if (slot.used && slot.device_id == device_id) return slot.scale;
+        }
+        return 1.0f;
+    }
 
     bool Trigger(BuiltinFeedbackCue cue, u32 device_id = 0u, f32 gain = 1.0f) noexcept;
     bool Trigger(StrID cue_id, u32 device_id = 0u, f32 gain = 1.0f) noexcept;
 
     void Update(f32 dt_seconds) noexcept;
-    [[nodiscard]] FeedbackDeviceOutput DeviceOutput(u32 device_id) const noexcept;
+    [[nodiscard]] FeedbackDeviceOutput DeviceOutput(u32 device_id) const noexcept {
+        for (const DeviceSlot& slot : m_devices) {
+            if (slot.used && slot.device_id == device_id) return slot.output;
+        }
+        return FeedbackDeviceOutput{.device_id = device_id};
+    }
     [[nodiscard]] usize ActiveCount() const noexcept { return m_active_count; }
     void ClearActive() noexcept;
 
@@ -106,6 +127,7 @@ private:
         FeedbackCueDef def{};
         f32 gain = 1.0f;
         f32 remaining_sec = 0.0f;
+        f32 elapsed_sec = 0.0f;
     };
 
     usize FindCueIndex(StrID id) const noexcept;

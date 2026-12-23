@@ -27,8 +27,32 @@ using namespace core::literals;
     out.triggers.left_start = ClampFinite(def.triggers.left_start, 0.0f, 1.0f);
     out.triggers.right_resistance = ClampFinite(def.triggers.right_resistance, 0.0f, 1.0f);
     out.triggers.right_start = ClampFinite(def.triggers.right_start, 0.0f, 1.0f);
+    out.attack_sec = ClampFinite(def.attack_sec, 0.0f, kMaxFeedbackDurationSec);
+    out.sustain_sec = ClampFinite(def.sustain_sec, 0.0f, kMaxFeedbackDurationSec);
+    out.decay_sec = ClampFinite(def.decay_sec, 0.0f, kMaxFeedbackDurationSec);
+    out.sustain_level = ClampFinite(def.sustain_level, 0.0f, 1.0f);
     return out;
 }
+
+} // namespace
+
+f32 EvalAdsrEnvelope(const FeedbackCueDef& def, f32 elapsed_sec) noexcept {
+    if (!std::isfinite(elapsed_sec) || elapsed_sec < 0.0f) return 0.0f;
+    const f32 atk = std::max(0.0f, def.attack_sec);
+    const f32 sus = std::max(0.0f, def.sustain_sec);
+    const f32 dec = std::max(0.0f, def.decay_sec);
+    if (atk <= 0.0f && sus <= 0.0f && dec <= 0.0f) return elapsed_sec < def.duration_sec ? 1.0f : 0.0f;
+    if (atk > 0.0f && elapsed_sec < atk) return elapsed_sec / atk;
+    const f32 sus_level = std::clamp(def.sustain_level, 0.0f, 1.0f);
+    const f32 sus_end = atk + sus;
+    if (elapsed_sec < sus_end) return sus_level;
+    const f32 dec_len = dec > 0.0f ? dec : std::max(0.0f, def.duration_sec - sus_end);
+    if (dec_len > 0.0f && elapsed_sec < sus_end + dec_len)
+        return sus_level * (1.0f - (elapsed_sec - sus_end) / dec_len);
+    return 0.0f;
+}
+
+namespace {
 
 void MergeTrigger(AdaptiveTriggerState& dst, const AdaptiveTriggerState& src, f32 scale) noexcept {
     const f32 lr = ClampFinite(src.left_resistance * scale, 0.0f, 1.0f);
@@ -113,11 +137,6 @@ bool FeedbackWorld::RegisterCue(StrID id, const FeedbackCueDef& def) noexcept {
     return true;
 }
 
-const FeedbackCueDef* FeedbackWorld::FindCue(StrID id) const noexcept {
-    const usize idx = FindCueIndex(id);
-    return idx < m_cue_count ? &m_cues[idx].def : nullptr;
-}
-
 void FeedbackWorld::SetMasterScale(f32 scale) noexcept {
     m_master_scale = ClampFinite(scale, 0.0f, 2.0f);
     RecomputeOutputs();
@@ -149,15 +168,6 @@ bool FeedbackWorld::SetDeviceScale(u32 device_id, f32 scale) noexcept {
     m_devices[idx].scale = ClampFinite(scale, 0.0f, 2.0f);
     RecomputeOutputs();
     return true;
-}
-
-f32 FeedbackWorld::DeviceScale(u32 device_id) const noexcept {
-    for (const DeviceSlot& slot : m_devices) {
-        if (slot.used && slot.device_id == device_id) {
-            return slot.scale;
-        }
-    }
-    return 1.0f;
 }
 
 bool FeedbackWorld::CheckAndStampCooldown(u32 device_id, StrID cue_id, f32 cooldown_sec) noexcept {
@@ -195,21 +205,18 @@ bool FeedbackWorld::Trigger(StrID cue_id, u32 device_id, f32 gain) noexcept {
         return false;
     }
     const FeedbackCueDef& def = m_cues[cue_idx].def;
-    if (def.duration_sec <= 0.0f) {
-        return false;
-    }
-    if (!CheckAndStampCooldown(device_id, cue_id, def.cooldown_sec)) {
-        return false;
-    }
-    if (FindOrAddDevice(device_id) >= kMaxFeedbackDevices) {
-        return false;
-    }
+    const f32 env_dur = def.attack_sec + def.sustain_sec + def.decay_sec;
+    const f32 total_dur = env_dur > 0.0f ? std::max(def.duration_sec, env_dur) : def.duration_sec;
+    if (total_dur <= 0.0f) return false;
+    if (!CheckAndStampCooldown(device_id, cue_id, def.cooldown_sec)) return false;
+    if (FindOrAddDevice(device_id) >= kMaxFeedbackDevices) return false;
     const ActiveInstance inst{
         .device_id = device_id,
         .cue_id = cue_id,
         .def = def,
         .gain = ClampFinite(gain, 0.0f, 2.0f),
-        .remaining_sec = def.duration_sec,
+        .remaining_sec = total_dur,
+        .elapsed_sec = 0.0f,
     };
     if (m_active_count < kMaxActiveFeedbackInstances) {
         m_active[m_active_count++] = inst;
@@ -220,13 +227,10 @@ bool FeedbackWorld::Trigger(StrID cue_id, u32 device_id, f32 gain) noexcept {
     for (usize i = 1u; i < m_active_count; ++i) {
         if (m_active[i].def.priority < m_active[victim].def.priority ||
             (m_active[i].def.priority == m_active[victim].def.priority &&
-             m_active[i].remaining_sec < m_active[victim].remaining_sec)) {
+             m_active[i].remaining_sec < m_active[victim].remaining_sec))
             victim = i;
-        }
     }
-    if (inst.def.priority < m_active[victim].def.priority) {
-        return false;
-    }
+    if (inst.def.priority < m_active[victim].def.priority) return false;
     m_active[victim] = inst;
     RecomputeOutputs();
     return true;
@@ -240,13 +244,10 @@ void FeedbackWorld::Update(f32 dt_seconds) noexcept {
     usize write_idx = 0u;
     for (usize i = 0u; i < m_active_count; ++i) {
         ActiveInstance& inst = m_active[i];
+        inst.elapsed_sec += dt_seconds;
         inst.remaining_sec -= dt_seconds;
-        if (inst.remaining_sec <= 0.0f) {
-            continue;
-        }
-        if (write_idx != i) {
-            m_active[write_idx] = inst;
-        }
+        if (inst.remaining_sec <= 0.0f) continue;
+        if (write_idx != i) m_active[write_idx] = inst;
         ++write_idx;
     }
     m_active_count = write_idx;
@@ -265,7 +266,8 @@ void FeedbackWorld::RecomputeOutputs() noexcept {
             if (!slot.used || slot.device_id != inst.device_id) {
                 continue;
             }
-            const f32 scale = m_master_scale * slot.scale * inst.gain;
+            const f32 env = EvalAdsrEnvelope(inst.def, inst.elapsed_sec);
+            const f32 scale = m_master_scale * slot.scale * inst.gain * env;
             if (scale <= 0.0f) {
                 break;
             }
@@ -279,15 +281,6 @@ void FeedbackWorld::RecomputeOutputs() noexcept {
             break;
         }
     }
-}
-
-FeedbackDeviceOutput FeedbackWorld::DeviceOutput(u32 device_id) const noexcept {
-    for (const DeviceSlot& slot : m_devices) {
-        if (slot.used && slot.device_id == device_id) {
-            return slot.output;
-        }
-    }
-    return FeedbackDeviceOutput{.device_id = device_id};
 }
 
 void FeedbackWorld::ClearActive() noexcept {
