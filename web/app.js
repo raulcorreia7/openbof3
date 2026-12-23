@@ -126,6 +126,14 @@ function writeAndMountBytes(name, bytes) {
   return ok === 1;
 }
 
+function startLoop() {
+  if (running || !Module) return;
+  running = true;
+  el("btn-run").textContent = "Pause";
+  el("canvas")?.focus?.();
+  rafId = requestAnimationFrame(loopFrame);
+}
+
 function mountResolvedDisc(mount) {
   const target = mount.bfsPath || mount.folderPath || mount.cuePath;
   const cacheNote = mount.fromExtractedCache ? ", extracted cache hit" : "";
@@ -141,6 +149,9 @@ function mountResolvedDisc(mount) {
       : `Failed to mount ${mount.kind || mount.format} ${target}`,
   );
   updateHud();
+  if (ok === 1) {
+    startLoop();
+  }
 }
 
 async function mountUserEntries(entries) {
@@ -197,12 +208,40 @@ async function mountUserEntries(entries) {
   }
 }
 
+async function collectEntriesFromDirectoryHandle(dirHandle, prefix = "") {
+  const entries = [];
+  for await (const [name, handle] of dirHandle.entries()) {
+    const rel = prefix ? `${prefix}/${name}` : name;
+    if (handle.kind === "directory") {
+      entries.push(...await collectEntriesFromDirectoryHandle(handle, rel));
+    } else if (handle.kind === "file") {
+      const file = await handle.getFile();
+      entries.push({ path: sanitizeArchivePath(rel), data: new Uint8Array(await file.arrayBuffer()) });
+    }
+  }
+  return entries;
+}
+
 async function mountUserFiles(fileList) {
   try {
     const entries = await collectEntriesFromFiles(fileList);
     await mountUserEntries(entries);
   } catch (err) {
     logLine(`File load failed: ${err.message}`);
+  }
+}
+
+async function pickDiscFolder(ev) {
+  if (typeof window.showDirectoryPicker !== "function") return;
+  ev.preventDefault();
+  try {
+    const handle = await window.showDirectoryPicker({ mode: "read" });
+    const entries = await collectEntriesFromDirectoryHandle(handle);
+    await mountUserEntries(entries);
+  } catch (err) {
+    if (err?.name !== "AbortError") {
+      logLine(`Folder load failed: ${err.message}`);
+    }
   }
 }
 
@@ -381,12 +420,12 @@ async function boot() {
   }
 
   el("btn-run").addEventListener("click", () => {
-    running = !running;
-    el("btn-run").textContent = running ? "Pause" : "Start";
     if (running) {
-      rafId = requestAnimationFrame(loopFrame);
-    } else {
+      running = false;
+      el("btn-run").textContent = "Start";
       cancelAnimationFrame(rafId);
+    } else {
+      startLoop();
     }
   });
   el("btn-step").addEventListener("click", () => {
@@ -403,6 +442,7 @@ async function boot() {
     loadSourceFromUrl(el("source-url").value);
   });
   el("file-input").addEventListener("change", (ev) => mountUserFiles(ev.target.files));
+  el("folder-input").addEventListener("click", pickDiscFolder);
   el("folder-input").addEventListener("change", (ev) => mountUserFiles(ev.target.files));
   el("save-input").addEventListener("change", (ev) => importUserSaves(ev.target.files));
 
