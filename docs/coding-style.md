@@ -80,7 +80,7 @@ Isolate platform, vendor, and optional-backend switches inside dedicated adapter
 ## File decomposition and complexity limits
 
 - Keep each file focused on one cohesive responsibility.
-- Target cyclomatic complexity `CCN <= 15` (checked with `lizard -w`). Split large functions along domain boundaries rather than introducing pass-through wrappers.
+- Target cyclomatic complexity `CCN <= 15` for ordinary functions and helpers, with a soft ceiling of `CCN <= 25` (`lizard -C 25 -w`) reserved for genuinely complex state machines, binary codecs, parsers, and dispatchers. Split large functions along domain boundaries rather than introducing pass-through wrappers.
 - Place tests strictly under the owning module's `tests/` directory, shared game fixtures in `games/bof3/tests/fixtures/`, cross-module property tests in `tests/properties/`, and benchmarks in `benchmarks/`.
 
 ## EnTT 4.0 modeling and usage

@@ -30,8 +30,9 @@
 
 ## Migration and verification
 
-- [docs/plans/full-transparent-port.md](docs/plans/full-transparent-port.md): Architecture and staged behavioral port plan.
+- [docs/plans/full-transparent-port.md](docs/plans/full-transparent-port.md): Architecture, current parity status, and remaining interactive campaign stages.
 - [docs/REWRITE.md](docs/REWRITE.md): Dual-track parity ledger synced from `docs/rewrite_leaves.json`.
+- Cooked campaign packs and UI backends: `--cook-pack FILE` with `--disc PATH` cooks a standalone `.pk4`; `--pack PATH` boots `openbof` or `openbof_headless` without `bof3_importer.so` (tested by `games/bof3/tests/cooked_pack_and_gameplay_e2e.py`); `--ui-backend overlay|rml` selects native overlay or zero-network RML/RCSS Flexbox UI.
 - Key commands: `make help`, `make doctor`, `make setup`, `make sync`, `make dev`, `make build`, `make release`, `make run`, `make run-dev`, `make test`, `make test-asan`, `make test-rpi3`, `make test-steamdeck`, `make format CHECK=1`, `make lint PRESET=linux-debug`, `make check-fast`, `make check`, `make bench`, `make clean`, `make distclean`.
 - Disc env vars: `BOF3_DISC` (USA `.cue`) and `BOF3_DISC_DIR` (extracted disc root containing `BIN/`).
 

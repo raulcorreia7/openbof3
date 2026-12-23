@@ -174,6 +174,24 @@ The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, rende
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
+### Cooked campaign packs and UI backends
+
+Cook a standalone `.pk4` archive from a user-supplied USA disc with `engine_cook_pack` ([`cook_disc.cpp`](../../games/bof3/importer/src/cook_disc.cpp)) and verify its manifest and checksums with [`openbof_cook.py`](../../tools/cook/openbof_cook.py):
+
+```sh
+build/linux-dev-gpu/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campaign.pk4
+python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.pk4
+```
+
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`world_lifecycle.cpp`](../../games/bof3/src/world/world_lifecycle.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/include/bof3/cooked_content.hpp) chunks over `AsyncVFS`:
+
+```sh
+build/linux-dev-gpu/bin/openbof --pack build/bof3_campaign.pk4
+build/linux-dev-gpu/bin/openbof_headless --pack build/bof3_campaign.pk4 --game build/linux-dev-gpu/lib/game.so --ticks 60
+```
+
+Select UI presentation with `--ui-backend overlay` (default) or `--ui-backend rml`. The `rml` backend runs the zero-network RML/RCSS Flexbox parser in [`ui_document_rml.cpp`](../../engine/client/src/ui/ui_document_rml.cpp) against [`games/bof3/ui/screens/`](../../games/bof3/ui/screens).
+
 ### HDR and companion brightmap status
 
 Currently implemented in code:
@@ -181,10 +199,11 @@ Currently implemented in code:
 - `rhi::TextureFormat::RGB10A2Unorm`, `rhi::SwapchainComposition`, `rhi::PresentMode`, `rhi::Device::supports_swapchain_composition`, `rhi::Device::configure_swapchain` (with `SDR` and `VSync` fallback), and `rhi::Device::swapchain_composition` in [`rhi.hpp`](../../engine/rhi/include/engine/rhi/rhi.hpp), wired to SDL3 in [`swapchain.cpp`](../../engine/rhi/src/sdl_gpu/swapchain.cpp) and [`resources.cpp`](../../engine/rhi/src/sdl_gpu/resources.cpp), alongside `swapchain_format` and `acquire_swapchain_texture` without leaking SDL headers into public interfaces.
 - `client::TonemapOperator`, `client::TonemapParams`, `client::agx_tonemap`, `client::aces_tonemap`, and `client::apply_tonemap` in [`frame_graph.hpp`](../../engine/client/include/engine/client/frame_graph.hpp) for non-finite-safe SDR and extended-linear HDR tone mapping.
 - Companion brightmap sidecar resolution (`_e.png`, `_brightmap.png`, `_emissive.png` priority order with case-insensitive `io::vfs` lookup), decoding via `engine/base` image decoders, and emissive tint extraction in [`brightmap.hpp`](../../engine/client/include/engine/client/brightmap.hpp), plus `client::apply_brightmap_emissive` for `client::Hd2dSpriteMaterial` in [`advanced_render.hpp`](../../engine/client/include/engine/client/advanced_render.hpp).
+- Live GPU `RGBA16Float` HDR scene passes (`scene_hd*.frag`), brightmap fragment sampler slot 1, half-res bloom extract and blur (`hd2d_bloom_extract.frag`, `hd2d_bloom_blur.frag`), AgX/ACES/Neutral composite (`hd2d_composite.frag`), and the `ui_overlay` pass in [`renderer/draw.cpp`](../../engine/hosts/client/renderer/draw.cpp). Strict `--vanilla` runs and STR movie playback bypass HDR post-processing and stay on the 1-pass path.
 
 Planned / target (not yet wired in runtime presentation):
 
-- Live GPU tone-mapping shader passes, runtime client swapchain/brightmap wiring for replacement texture packs, and physical HDR monitor calibration.
+- Physical HDR monitor calibration and replacement-texture brightmap pack authoring.
 
 ## Reproduce the evidence
 
