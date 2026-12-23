@@ -74,8 +74,11 @@ struct CellWalk {
         return !wide || !aligned || raised(-0.5, Facing::East);
     };
 
-    i32 gravity{8};
-    i32 exit_depth{257};
+    static constexpr i32 kDefaultGravity = 8;
+    static constexpr i32 kDefaultExitDepth = 257;
+
+    i32 gravity{kDefaultGravity};
+    i32 exit_depth{kDefaultExitDepth};
     Fall (*spin)(Facing, i32, i32, i32) noexcept = [](Facing facing, i32 height, i32 velocity, i32 gravity) noexcept {
         const auto next = (static_cast<u32>(facing) + 1) % static_cast<u32>(Facing::None);
         const auto speed = i64{velocity} - gravity;

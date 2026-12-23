@@ -97,9 +97,10 @@ struct ModEntryView {
 };
 
 struct SettingsView {
+    static constexpr i64 kDefaultMasterVolume = 100;
     Str backend_name;
     Str resolution = "1280x720";
-    i64 master_volume = 100;
+    i64 master_volume = kDefaultMasterVolume;
     bool haptics_enabled = true;
 };
 

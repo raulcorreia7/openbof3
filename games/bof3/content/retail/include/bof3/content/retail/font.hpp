@@ -13,7 +13,8 @@ using namespace core;
 
 struct FontSheet {
     static constexpr u32 kUpload = 0x1e000200;
-    using Page = std::array<u8, 256 * 256>;
+    static constexpr usize kPageDimensionPx = 256;
+    using Page = std::array<u8, kPageDimensionPx * kPageDimensionPx>;
     const Page indices;
 };
 

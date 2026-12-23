@@ -12,6 +12,13 @@ namespace bof3 {
 // and X-first path traversal against the clearance grid only. They never advance a
 // scenario or actor.
 struct FieldPath {
+    static constexpr u64 kClearanceGradeStride = 4u;
+    static constexpr u32 kClearanceVertical = 3u;
+    static constexpr u32 kClearanceCorner = 4u;
+    static constexpr u32 kClearanceDiagonal = 5u;
+    static constexpr u32 kSubCellGradeCount = 4u;
+    static constexpr u32 kSubCellBothAllowed = 3u;
+
     struct Cell {
         i32 x{}, y{};
         bool operator==(const Cell&) const = default;
@@ -22,7 +29,7 @@ struct FieldPath {
     };
     struct Footprint {
         u32 reach{};
-        u64 minimum_clearance = u64{reach} * 4 + 1;
+        u64 minimum_clearance = u64{reach} * kClearanceGradeStride + 1;
     };
     using Clearance = u32 (*)(i32, i32);
 
@@ -31,12 +38,12 @@ struct FieldPath {
         if (a == b) return true;
         if (a.x > b.x || (a.x == b.x && a.y > b.y)) std::swap(a, b);
         const auto origin = clearance(a.x, a.y);
-        const bool horizontal = origin >= 2 && origin != 3;
+        const bool horizontal = origin >= 2 && origin != kClearanceVertical;
         if (a.y == b.y) return horizontal;
-        if (a.x == b.x) return origin >= 3;
-        if (a.y < b.y) return origin >= 5;
+        if (a.x == b.x) return origin >= kClearanceVertical;
+        if (a.y < b.y) return origin >= kClearanceDiagonal;
         const auto opposite = clearance(a.x, b.y);
-        return opposite >= 4 || (horizontal && opposite >= 3);
+        return opposite >= kClearanceCorner || (horizontal && opposite >= kClearanceVertical);
     };
 
     // True when two square footprints of half-extent (reach + 1) * 0.5 cells do not overlap.
@@ -62,12 +69,12 @@ struct FieldPath {
         const u32 tile = clearance(cell_x, cell_y);
         if (tile < size.minimum_clearance) return false;
         const auto sub = tile - size.minimum_clearance;
-        if (sub >= 4u) return true;
+        if (sub >= kSubCellGradeCount) return true;
         const bool half_x = x - cell_x >= 0.5;
         const bool half_y = y - cell_y >= 0.5;
         if (half_x && half_y) return false;
-        if (half_x) return sub == 1u || sub == 3u;
-        if (half_y) return sub == 2u || sub == 3u;
+        if (half_x) return sub == 1u || sub == kSubCellBothAllowed;
+        if (half_y) return sub == 2u || sub == kSubCellBothAllowed;
         return sub == 0u;
     };
 

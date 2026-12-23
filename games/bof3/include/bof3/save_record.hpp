@@ -35,13 +35,18 @@ struct SaveRecord {
         std::span<u8> portraits;
     };
 
+    static constexpr u32 kArchiveKeepReiFirst = 5u;
+    static constexpr u32 kArchiveKeepReiSecond = 12u;
+    static constexpr u32 kDefaultConfirmationTicks = 60u;
+
     // Save names use NUL padding. Rei has an alternate portrait in all but
     // two character archives, independently of his field position.
     static constexpr void OriginalSummary(Summary summary, u32 archive) noexcept {
         std::ranges::fill(std::ranges::find(summary.name, 0), summary.name.end(), 0);
         constexpr u8 kRei = 4;
         constexpr u8 kAlternate = 11;
-        if (archive != 5 && archive != 12) std::ranges::replace(summary.portraits, kRei, kAlternate);
+        if (archive != kArchiveKeepReiFirst && archive != kArchiveKeepReiSecond)
+            std::ranges::replace(summary.portraits, kRei, kAlternate);
     }
 
     struct Slot {
@@ -56,7 +61,7 @@ struct SaveRecord {
     decltype(&OriginalSummary) summarize{OriginalSummary};
     decltype(&VerifyPayload) verify{VerifyPayload};
     decltype(&RestoreControls) restore{RestoreControls};
-    u32 confirmation_ticks{60};
+    u32 confirmation_ticks{kDefaultConfirmationTicks};
 };
 
 } // namespace bof3

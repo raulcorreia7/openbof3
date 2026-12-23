@@ -39,6 +39,47 @@ constexpr u32 kGridFirstGapCol = 5u;
 constexpr f32 kGridOriginY = 109.0f;
 constexpr f32 kGridRowHeight = 14.0f;
 constexpr f32 kFontHeight = 12.0f;
+constexpr f32 kBannerX = 34.0f;
+constexpr f32 kBannerY = 18.0f;
+constexpr f32 kBannerWidth = 252.0f;
+constexpr f32 kBannerHeight = 16.0f;
+constexpr f32 kBannerLabelX = 38.0f;
+constexpr f32 kBannerLabelY = 20.0f;
+constexpr f32 kNameBoxX = 35.0f;
+constexpr f32 kNameBoxY = 46.0f;
+constexpr f32 kNameBoxWidth = 125.0f;
+constexpr f32 kNameBoxHeight = 47.0f;
+constexpr f32 kPortraitX = 38.0f;
+constexpr f32 kPortraitY = 45.0f;
+constexpr f32 kPortraitHeight = 48.0f;
+constexpr f32 kNameFieldX = 91.0f;
+constexpr f32 kNameHeaderY = 56.0f;
+constexpr f32 kNameHeaderHeight = 10.0f;
+constexpr f32 kNameValueY = 68.0f;
+constexpr f32 kNameCharStepX = 8.0f;
+constexpr f32 kNameUnderlineY = 81.0f;
+constexpr f32 kLegendBoxX = 171.0f;
+constexpr f32 kLegendBoxWidth = 120.0f;
+constexpr f32 kLegendTextX = 178.0f;
+constexpr f32 kLegendStartY = 48.5f;
+constexpr f32 kLegendRowStepY = 8.4f;
+constexpr f32 kLegendFontHeight = 7.0f;
+constexpr f32 kPreviewBoxX = 248.0f;
+constexpr f32 kPreviewBoxY = 49.0f;
+constexpr f32 kPreviewBoxWidth = 36.0f;
+constexpr f32 kPreviewBoxHeight = 40.0f;
+constexpr f32 kPreviewSpriteX = 266.0f;
+constexpr f32 kPreviewSpriteFeetY = 86.0f;
+constexpr f32 kPreviewSpriteHeight = 34.0f;
+constexpr f32 kGridBoxX = 24.0f;
+constexpr f32 kGridBoxY = 103.0f;
+constexpr f32 kGridBoxWidth = 272.0f;
+constexpr f32 kGridBoxHeight = 123.0f;
+constexpr f32 kCursorYOffset = 2.0f;
+constexpr Vec4 kNameHeaderColor{1.0f, 0.72f, 0.45f, 1.0f};
+constexpr Vec4 kPreviewBoxColor{0.08f, 0.07f, 0.06f, 0.88f};
+constexpr Vec4 kEditCommandColor{1.0f, 0.92f, 0.35f, 1.0f};
+constexpr Vec4 kExitCommandColor{0.92f, 0.42f, 0.36f, 1.0f};
 
 [[nodiscard]] usize PreviousCharacter(StrView name) noexcept {
     usize i = name.size() - 1u;
@@ -138,38 +179,43 @@ void NameEntry::Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImag
     const ViewportCanvas c = MakeViewportCanvas(ratio);
 
     // Top default-name banner.
-    DrawPanelBox(frame, art, ratio, c.X(34.0f), c.Y(18.0f), c.W(252.0f), c.H(16.0f), kWindowLayer, false);
-    Label(frame, c.X(38.0f), c.Y(20.0f), c.H(kFontHeight), "Default name: Ryu", Vec4{1.0f}, kTextLayer);
+    DrawPanelBox(frame, art, ratio, c.X(kBannerX), c.Y(kBannerY), c.W(kBannerWidth), c.H(kBannerHeight), kWindowLayer,
+                 false);
+    Label(frame, c.X(kBannerLabelX), c.Y(kBannerLabelY), c.H(kFontHeight), "Default name: Ryu", Vec4{1.0f}, kTextLayer);
 
     // Left member portrait and active name field.
-    DrawWindowArt(frame, art, ratio, c.X(35.0f), c.Y(46.0f), c.W(125.0f), c.H(47.0f), kWindowLayer, true);
-    DrawPortraitArt(frame, art, ratio, 0u, c.X(38.0f), c.Y(45.0f), c.H(48.0f), kPortraitLayer);
-    Label(frame, c.X(91.0f), c.Y(56.0f), c.H(10.0f), "NAME", Vec4{1.0f, 0.72f, 0.45f, 1.0f}, kTextLayer);
-    Label(frame, c.X(91.0f), c.Y(68.0f), c.H(kFontHeight), Preview(m_draft), Vec4{1.0f}, kTextLayer);
-    const f32 ul_x = 91.0f + static_cast<f32>(std::min<usize>(m_draft.size(), kUnderlineMaxChars)) * 8.0f;
-    Rect(frame, c.X(ul_x), c.Y(81.0f), c.W(8.0f), c.H(1.0f), Vec4{1.0f}, kCursorLayer);
+    DrawWindowArt(frame, art, ratio, c.X(kNameBoxX), c.Y(kNameBoxY), c.W(kNameBoxWidth), c.H(kNameBoxHeight),
+                  kWindowLayer, true);
+    DrawPortraitArt(frame, art, ratio, 0u, c.X(kPortraitX), c.Y(kPortraitY), c.H(kPortraitHeight), kPortraitLayer);
+    Label(frame, c.X(kNameFieldX), c.Y(kNameHeaderY), c.H(kNameHeaderHeight), "NAME", kNameHeaderColor, kTextLayer);
+    Label(frame, c.X(kNameFieldX), c.Y(kNameValueY), c.H(kFontHeight), Preview(m_draft), Vec4{1.0f}, kTextLayer);
+    const f32 ul_x =
+        kNameFieldX + static_cast<f32>(std::min<usize>(m_draft.size(), kUnderlineMaxChars)) * kNameCharStepX;
+    Rect(frame, c.X(ul_x), c.Y(kNameUnderlineY), c.W(kNameCharStepX), c.H(1.0f), Vec4{1.0f}, kCursorLayer);
 
     // Right control legend and child Ryu preview inset.
-    DrawWindowArt(frame, art, ratio, c.X(171.0f), c.Y(46.0f), c.W(120.0f), c.H(47.0f), kWindowLayer, true);
+    DrawWindowArt(frame, art, ratio, c.X(kLegendBoxX), c.Y(kNameBoxY), c.W(kLegendBoxWidth), c.H(kNameBoxHeight),
+                  kWindowLayer, true);
     for (u32 i = 0u; i < kLegendCount; ++i) {
-        Label(frame, c.X(178.0f), c.Y(48.5f + static_cast<f32>(i) * 8.4f), c.H(7.0f), kLegend[i], Vec4{1.0f},
-              kTextLayer);
+        Label(frame, c.X(kLegendTextX), c.Y(kLegendStartY + static_cast<f32>(i) * kLegendRowStepY),
+              c.H(kLegendFontHeight), kLegend[i], Vec4{1.0f}, kTextLayer);
     }
-    Rect(frame, c.X(248.0f), c.Y(49.0f), c.W(36.0f), c.H(40.0f), Vec4{0.08f, 0.07f, 0.06f, 0.88f}, kPreviewBoxLayer);
+    Rect(frame, c.X(kPreviewBoxX), c.Y(kPreviewBoxY), c.W(kPreviewBoxWidth), c.H(kPreviewBoxHeight), kPreviewBoxColor,
+         kPreviewBoxLayer);
     if (frame.sprites.size() > kChildRyuSpriteIndex && frame.sprites[kChildRyuSpriteIndex].height > 0u) {
-        DrawSprite(frame, frame.sprites[kChildRyuSpriteIndex], {c.X(266.0f), c.Y(86.0f)}, c.H(34.0f), ratio, false,
-                   kPortraitLayer);
+        DrawSprite(frame, frame.sprites[kChildRyuSpriteIndex], {c.X(kPreviewSpriteX), c.Y(kPreviewSpriteFeetY)},
+                   c.H(kPreviewSpriteHeight), ratio, false, kPortraitLayer);
     }
 
     // 7x12 retail character and command grid.
-    DrawWindowArt(frame, art, ratio, c.X(24.0f), c.Y(103.0f), c.W(272.0f), c.H(123.0f), kWindowLayer, true);
+    DrawWindowArt(frame, art, ratio, c.X(kGridBoxX), c.Y(kGridBoxY), c.W(kGridBoxWidth), c.H(kGridBoxHeight),
+                  kWindowLayer, true);
     for (u32 r = 0u; r < kRows; ++r) {
         const f32 cy = kGridOriginY + static_cast<f32>(r) * kGridRowHeight;
         for (u32 col = 0u; col < kColumns; ++col) {
             const f32 cx = GridCellX(col);
             if (r >= kCommandRowStart && col == kCommandColStart) {
-                const Vec4 color =
-                    r <= kCommandRowBack ? Vec4{1.0f, 0.92f, 0.35f, 1.0f} : Vec4{0.92f, 0.42f, 0.36f, 1.0f};
+                const Vec4 color = r <= kCommandRowBack ? kEditCommandColor : kExitCommandColor;
                 Label(frame, c.X(cx), c.Y(cy), c.H(kFontHeight), kRowCommands[r - kCommandRowStart], color, kTextLayer);
                 continue;
             }
@@ -184,7 +230,8 @@ void NameEntry::Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImag
 
     const f32 cur_x = GridCellX(m_col);
     const f32 cur_y = kGridOriginY + static_cast<f32>(m_row) * kGridRowHeight;
-    DrawCursorArt(frame, art, ratio, c.X(cur_x - kGridCellWidth), c.Y(cur_y + 2.0f), c.H(kFontHeight), kCursorLayer);
+    DrawCursorArt(frame, art, ratio, c.X(cur_x - kGridCellWidth), c.Y(cur_y + kCursorYOffset), c.H(kFontHeight),
+                  kCursorLayer);
 }
 
 } // namespace bof3

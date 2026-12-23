@@ -32,12 +32,14 @@ namespace {
 }
 
 [[nodiscard]] Opt<Str> ParseCueFileLine(StrView line) {
+    constexpr StrView kFileKeyword = "file";
     const StrView trimmed = TrimAscii(line);
-    if (trimmed.size() < 5u || Lowercase(trimmed.substr(0u, 4u)) != "file" ||
-        !std::isspace(static_cast<u8>(trimmed[4]))) {
+    if (trimmed.size() < kFileKeyword.size() + 1u ||
+        Lowercase(trimmed.substr(0u, kFileKeyword.size())) != kFileKeyword ||
+        !std::isspace(static_cast<u8>(trimmed[kFileKeyword.size()]))) {
         return std::nullopt;
     }
-    const StrView rest = TrimAscii(trimmed.substr(4u));
+    const StrView rest = TrimAscii(trimmed.substr(kFileKeyword.size()));
     if (rest.empty()) return std::nullopt;
     if (rest.front() == '"') {
         const usize q2 = rest.find('"', 1u);
@@ -49,8 +51,9 @@ namespace {
 }
 
 [[nodiscard]] Opt<Str> ParseCueFirstTrack(const io::ByteSource& source) {
+    constexpr u64 kMaxCueFileBytes = 64u * 1024u;
     const u64 size = source.size();
-    if (size == 0u || size > 64u * 1024u) return std::nullopt;
+    if (size == 0u || size > kMaxCueFileBytes) return std::nullopt;
     Str text(static_cast<usize>(size), '\0');
     if (!io::ReadExact(source, 0u, std::as_writable_bytes(std::span{text})).has_value()) {
         return std::nullopt;
@@ -112,16 +115,28 @@ Expected<Image, Str> OpenImage(fs::path path) {
     } else if (ext == ".cue")
         return std::unexpected("no Track 1 FILE entry in " + PathToUtf8(path));
 
-    constexpr SectorLayout kLayouts[] = {{2352, 24}, {2336, 8}, {2048, 0}, {2352, 16}};
+    constexpr u64 kPvdSector = 16;
+    constexpr usize kPvdIdOffset = 1;
+    constexpr usize kPvdIdLen = 5;
+    constexpr usize kPvdVersionOffset = 6;
+    constexpr usize kRoot = 156;
+    constexpr usize kRootExtentOffset = 2;
+    constexpr usize kRootSizeOffset = 10;
+    constexpr SectorLayout kLayouts[] = {{kRawSectorStride, kRawXaDataOffset},
+                                         {kMode2SectorStride, kMode2XaDataOffset},
+                                         {static_cast<u32>(kSectorBytes), 0},
+                                         {kRawSectorStride, kRawIsoDataOffset}};
     std::array<byte, kSectorBytes> sector{};
     const auto size = (*file)->size();
     for (const auto layout : kLayouts) {
-        if (size % layout.stride != 0 || size / layout.stride <= 16) continue;
-        if (!io::ReadExact(**file, layout.Offset(16), sector)) continue;
-        if (sector[0] != byte{1} || std::memcmp(sector.data() + 1, "CD001", 5) != 0 || sector[6] != byte{1}) continue;
-        constexpr usize kRoot = 156;
-        return Image{std::move(path), std::move(*file), layout, *ReadLe<u32>(ByteSpan(sector), kRoot + 2),
-                     *ReadLe<u32>(ByteSpan(sector), kRoot + 10)};
+        if (size % layout.stride != 0 || size / layout.stride <= kPvdSector) continue;
+        if (!io::ReadExact(**file, layout.Offset(kPvdSector), sector)) continue;
+        if (sector[0] != byte{1} || std::memcmp(sector.data() + kPvdIdOffset, "CD001", kPvdIdLen) != 0 ||
+            sector[kPvdVersionOffset] != byte{1})
+            continue;
+        return Image{std::move(path), std::move(*file), layout,
+                     *ReadLe<u32>(ByteSpan(sector), kRoot + kRootExtentOffset),
+                     *ReadLe<u32>(ByteSpan(sector), kRoot + kRootSizeOffset)};
     }
     return std::unexpected("invalid or unsupported disc image (expected ISO-9660 PVD): " + PathToUtf8(path));
 }

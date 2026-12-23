@@ -5,6 +5,27 @@
 
 namespace bof3::cedar_scene {
 
+namespace detail::wake {
+inline constexpr i32 kArriveHomeRequest = 30;
+inline constexpr u32 kWakeDreamRequest = 10u;
+inline constexpr u32 kWakeRouteDream = 3u;
+inline constexpr u32 kWakePhaseFlash = 3u;
+inline constexpr u32 kWakePhaseFade = 4u;
+inline constexpr u32 kWakePhaseWaitIdle = 8u;
+inline constexpr u32 kWakePhaseMorning = 9u;
+inline constexpr u32 kWakeMorningRequest = 3u;
+inline constexpr u32 kWakeRouteMorning = 4u;
+inline constexpr u32 kWakePhaseOutside = 10u;
+inline constexpr u32 kWakeRouteOutside = 5u;
+inline constexpr u32 kWakePhaseControl = 11u;
+inline constexpr u32 kSignalRevisitFirst = 3u;
+inline constexpr u32 kSignalRevisitSecond = 4u;
+inline constexpr u32 kSignalBeam = 7u;
+inline constexpr u32 kSignalReveal = 8u;
+inline constexpr i32 kAmbushInputRequest = 41;
+inline constexpr i32 kAmbushInputPhase = 4;
+} // namespace detail::wake
+
 [[nodiscard]] constexpr Cue AdvanceArrive(State& state, const Rules& rules) noexcept {
     if (state.phase == 0 && state.request == 1) {
         state = {1, state.request, 1, 1};
@@ -14,7 +35,7 @@ namespace bof3::cedar_scene {
         state.phase = 2;
         return {Cue::Pan};
     }
-    if (state.phase == 2 && state.request == 30) {
+    if (state.phase == 2 && state.request == detail::wake::kArriveHomeRequest) {
         state = {};
         return {Cue::Home, rules.cabin};
     }
@@ -22,6 +43,7 @@ namespace bof3::cedar_scene {
 }
 
 [[nodiscard]] constexpr Cue AdvanceWake(State& state, const Rules& rules, Input input) noexcept {
+    namespace k = detail::wake;
     // Room programs signal each camera cut through the request byte.
     struct Cut {
         u32 phase, request, route;
@@ -29,30 +51,32 @@ namespace bof3::cedar_scene {
         Position target;
     };
     const Cut cuts[]{
-        {0, 2, 1, Cue::Bedside, rules.bedside},  {1, 4, 2, Cue::Doorway, rules.doorway},
-        {2, 10, 3, Cue::Dream, rules.dream},     {9, 3, 4, Cue::Morning, rules.morning},
-        {10, 1, 5, Cue::Outside, rules.doorway},
+        {0, 2, 1, Cue::Bedside, rules.bedside},
+        {1, k::kWakeRouteMorning, 2, Cue::Doorway, rules.doorway},
+        {2, k::kWakeDreamRequest, k::kWakeRouteDream, Cue::Dream, rules.dream},
+        {k::kWakePhaseMorning, k::kWakeMorningRequest, k::kWakeRouteMorning, Cue::Morning, rules.morning},
+        {k::kWakePhaseOutside, 1, k::kWakeRouteOutside, Cue::Outside, rules.doorway},
     };
     for (const auto& cut : cuts) {
         if (state.phase != cut.phase || state.request != cut.request) continue;
         state.route = cut.route;
-        if (cut.cue == Cue::Dream) state.signal = 7;
+        if (cut.cue == Cue::Dream) state.signal = k::kSignalBeam;
         if (cut.cue == Cue::Morning) state.signal = 0;
         ++state.phase;
         return {cut.cue, cut.target};
     }
-    if (state.phase == 3 && state.request == 1) {
-        state.phase = 4;
+    if (state.phase == k::kWakePhaseFlash && state.request == 1) {
+        state.phase = k::kWakePhaseFade;
         return {Cue::Flash};
     }
-    if (state.phase == 4 && input.idle) {
-        state.phase = 8;
+    if (state.phase == k::kWakePhaseFade && input.idle) {
+        state.phase = k::kWakePhaseWaitIdle;
         return {Cue::Fade};
     }
-    if (state.phase == 8 && input.idle) {
+    if (state.phase == k::kWakePhaseWaitIdle && input.idle) {
         state.request = 2;
-        state.phase = 9;
-    } else if (state.phase == 11 && state.request == 1 && !input.moving) {
+        state.phase = k::kWakePhaseMorning;
+    } else if (state.phase == k::kWakePhaseControl && state.request == 1 && !input.moving) {
         state = {};
         return {Cue::Control};
     }
@@ -60,15 +84,16 @@ namespace bof3::cedar_scene {
 }
 
 [[nodiscard]] constexpr Cue AdvanceCabinEntry(const State& state, Input input) noexcept {
+    namespace k = detail::wake;
     switch (state.signal) {
     case 0:
         return {input.complete ? Cue::None : Cue::ShowCabin};
-    case 3:
-    case 4:
+    case k::kSignalRevisitFirst:
+    case k::kSignalRevisitSecond:
         return {Cue::Revisit};
-    case 7:
+    case k::kSignalBeam:
         return {input.complete ? Cue::None : Cue::Beam};
-    case 8:
+    case k::kSignalReveal:
         return {Cue::Reveal};
     default:
         return {};
@@ -83,8 +108,8 @@ namespace bof3::cedar_scene {
         return {.kind = Cue::Assemble, .lineup = rules.farm};
     case Stage::AmbushInput:
         if (!input.pressed) return {};
-        state.request = 41;
-        state.phase = 4;
+        state.request = detail::wake::kAmbushInputRequest;
+        state.phase = detail::wake::kAmbushInputPhase;
         return {Cue::Signal};
     case Stage::AmbushSpawned:
         ++state.phase;

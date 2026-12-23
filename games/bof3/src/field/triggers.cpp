@@ -9,6 +9,14 @@
 namespace bof3 {
 namespace {
 
+constexpr u32 kForbiddenScriptStep = 8u;
+constexpr u32 kScriptVarByteMask = 0xffu;
+constexpr usize kAreaIdLength = 7u;
+constexpr usize kAreaDigitsOffset = 4u;
+constexpr u32 kDecimalBase = 10u;
+constexpr u32 kChapterFlagBitCount = 64u;
+constexpr f32 kHalfCellCrossingEpsilon = 0.5e-6f;
+
 constexpr bool ExtraMatches(TriggerExtraRule rule, const TriggerContext& ctx) noexcept {
     constexpr u64 kEvents = triggers::FlagBit(5) | triggers::FlagBit(6);
     switch (rule) {
@@ -31,7 +39,7 @@ constexpr bool ExtraMatches(TriggerExtraRule rule, const TriggerContext& ctx) no
     case TriggerExtraRule::RequireNoStationEvent81:
         return !ctx.station_event_81;
     case TriggerExtraRule::RequireCurrentStepNot8:
-        return ctx.current_step != 8u;
+        return ctx.current_step != kForbiddenScriptStep;
     case TriggerExtraRule::RequireEventFlags5And6:
         return (ctx.event_flags & kEvents) == kEvents;
     case TriggerExtraRule::RequireNotEventFlags5And6:
@@ -47,7 +55,8 @@ bool FieldTrigger::Matches(Vec2 pos, const TriggerContext& ctx) const noexcept {
     if ((ctx.flags & forbidden_flags) != 0u) return false;
     if (required_room >= 0 && std::cmp_not_equal(ctx.room, required_room)) return false;
     if (required_party_size >= 0 && std::cmp_not_equal(ctx.party_size, required_party_size)) return false;
-    if (required_script_var1 >= 0 && (ctx.script_var1 & 0xffu) != static_cast<u32>(required_script_var1)) return false;
+    if (required_script_var1 >= 0 && (ctx.script_var1 & kScriptVarByteMask) != static_cast<u32>(required_script_var1))
+        return false;
     if (required_leader >= 0 && std::cmp_not_equal(ctx.leader_id, required_leader)) return false;
     if (forbidden_leader >= 0 && std::cmp_equal(ctx.leader_id, forbidden_leader)) return false;
     if (facing_mask != triggers::kFacingAny && (facing_mask & triggers::FacingBit(ctx.facing)) == 0u) return false;
@@ -60,19 +69,19 @@ bool FieldTrigger::Matches(Vec2 pos, const TriggerContext& ctx) const noexcept {
 }
 
 Opt<u32> ParseAreaIndex(StrView area_id) noexcept {
-    if (area_id.size() != 7u || !area_id.starts_with("area")) return {};
+    if (area_id.size() != kAreaIdLength || !area_id.starts_with("area")) return {};
     u32 value = 0;
-    for (usize i = 4; i < 7; ++i) {
+    for (usize i = kAreaDigitsOffset; i < kAreaIdLength; ++i) {
         const char ch = area_id[i];
         if (ch < '0' || ch > '9') return {};
-        value = value * 10u + static_cast<u32>(ch - '0');
+        value = value * kDecimalBase + static_cast<u32>(ch - '0');
     }
     return value;
 }
 
 u64 ChapterFlagMask(const FieldStory& story, u32 chapter) noexcept {
     u64 mask = 0;
-    for (u32 bit = 0; bit < 64u; ++bit) {
+    for (u32 bit = 0; bit < kChapterFlagBitCount; ++bit) {
         const u16 raw = static_cast<u16>(0x0200u | bit);
         const u16 local = FieldStory::LocalFlag(chapter, bit);
         if (std::ranges::contains(story.conditions, raw) || std::ranges::contains(story.conditions, local))
@@ -115,7 +124,7 @@ struct HalfCellCrossings {
         // have a representable direction and interpolation parameter.
         origin = from * 0.5f;
         delta = to * 0.5f - origin;
-        if (std::abs(delta) < 0.5e-6f) return;
+        if (std::abs(delta) < kHalfCellCrossingEpsilon) return;
         const f32 low = std::max(0.0f, std::min(from, to));
         const f32 high = std::min(kFieldCoordinateLimit - 0.5f, std::max(from, to));
         if (low > high) return;

@@ -75,8 +75,12 @@ struct PartyRoster {
         return Placement::Full;
     }
 
+    static constexpr u32 kMaxPairFormation = 3u;
+    static constexpr usize kDefaultMinInitiativeRolls = 5u;
+    static constexpr u32 kDefaultVacantInitiativeChance = 50u;
+
     u32 (*formation)(usize remaining, u32 current) noexcept = [](usize remaining, u32 current) noexcept {
-        if (remaining == 1 || (remaining == 2 && current >= 3)) return 0u;
+        if (remaining == 1 || (remaining == 2 && current >= kMaxPairFormation)) return 0u;
         return current;
     };
 
@@ -102,8 +106,8 @@ struct PartyRoster {
 
     enum class Surprise : u8 { Neither, Party, Enemy };
     struct Initiative {
-        usize minimum_rolls{5};
-        u32 vacant_chance{50};
+        usize minimum_rolls{kDefaultMinInitiativeRolls};
+        u32 vacant_chance{kDefaultVacantInitiativeChance};
         bool (*success)(u32 chance, u32 draw) noexcept = [](u32 chance, u32 draw) noexcept { return draw <= chance; };
         Surprise (*result)(usize wins, usize rolls) noexcept = [](usize wins, usize rolls) noexcept {
             if (rolls && wins == rolls) return Surprise::Party;

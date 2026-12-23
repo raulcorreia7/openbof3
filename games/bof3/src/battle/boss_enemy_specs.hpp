@@ -15,13 +15,19 @@ inline constexpr u32 kMineCrew = 3;
 inline constexpr u32 kGary = 6;
 inline constexpr u32 kMogu = 7;
 
+inline constexpr u32 kBullyAiId = 28;
+inline constexpr u8 kBullyVar3 = 3;
+inline constexpr u8 kBullyVar4 = 4;
+inline constexpr usize kFacingScriptCount = 12;
+
 enum class FacingMirror : u8 {
     Same,
     MirrorFirst,
     MirrorSecond,
 };
 
-consteval std::array<u8, 12> MakeFacingScripts(FacingMirror mode, u8 s0, u8 s1, u8 s2, u8 s3, u8 s4) noexcept {
+consteval std::array<u8, kFacingScriptCount> MakeFacingScripts(FacingMirror mode, u8 s0, u8 s1, u8 s2, u8 s3,
+                                                               u8 s4) noexcept {
     const auto pair = [mode](u8 s) -> std::array<u8, 2> {
         switch (mode) {
         case FacingMirror::Same:
@@ -133,9 +139,11 @@ inline constexpr std::array<EnemyEntry, 25> kEnemyTable{{
 
 constexpr BossEnemySpec LookupEnemySpec(u32 ai_id, u8 var2) noexcept {
     // boss023 Bully selects script/sound variant from actor.vars[2].
-    if (ai_id == 28) {
-        if (var2 == 3) return MakeEnemy(kScriptsBoss023Var3, kSnd600Only, false, BossEnemyInitKind::Boss023Variant);
-        if (var2 == 4) return MakeEnemy(kScriptsBoss023Default, kSnd601Only, false, BossEnemyInitKind::Boss023Variant);
+    if (ai_id == kBullyAiId) {
+        if (var2 == kBullyVar3)
+            return MakeEnemy(kScriptsBoss023Var3, kSnd600Only, false, BossEnemyInitKind::Boss023Variant);
+        if (var2 == kBullyVar4)
+            return MakeEnemy(kScriptsBoss023Default, kSnd601Only, false, BossEnemyInitKind::Boss023Variant);
         return MakeEnemy(kScriptsBoss023Default, kSnd602Only, false, BossEnemyInitKind::Boss023Variant);
     }
     for (const auto& entry : kEnemyTable) {

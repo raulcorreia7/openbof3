@@ -14,8 +14,14 @@ using bof3::retail::EmiArchive;
 using bof3::retail::WordGrid;
 using sim::RenderImage;
 
+inline constexpr u32 kUiTextureFileType = 3u;
+inline constexpr u32 kWordBits = 16u;
+inline constexpr usize kRgbaBytesPerPixel = 4u;
+inline constexpr u32 kBpp4 = 4u;
+inline constexpr u32 kBpp8 = 8u;
+
 inline WordGrid Texture(const EmiArchive& archive, u32 upload) {
-    return bof3::retail::ParseTexture(upload, Entry(archive, upload, 3u)).image;
+    return bof3::retail::ParseTexture(upload, Entry(archive, upload, kUiTextureFileType)).image;
 }
 
 inline std::vector<u16> Palette(const EmiArchive& archive, u32 address) {
@@ -28,7 +34,7 @@ struct Sheet {
     u32 bits;
 
     u16 Sample(u32 x, u32 y, u32 clut) const {
-        const u32 pixels = 16u / bits;
+        const u32 pixels = kWordBits / bits;
         if (x / pixels >= grid.width || y >= grid.height) throw std::runtime_error("invalid UI texture coordinates");
         const auto word = u32{grid.words[usize{y} * grid.width + x / pixels]};
         const auto count = 1u << bits;
@@ -42,12 +48,12 @@ inline RenderImage Decode(u32 width, u32 height, const auto& sample) {
     RenderImage image{};
     image.width = width;
     image.height = height;
-    image.rgba.resize(usize{width} * height * 4u);
+    image.rgba.resize(usize{width} * height * kRgbaBytesPerPixel);
     for (u32 y = 0; y < height; ++y) {
         for (u32 x = 0; x < width; ++x) {
             const u32 color = sample(x, y);
             if (color == 0u) continue;
-            WriteRgb555Rgba(image.rgba, (usize{y} * width + x) * 4u, color);
+            WriteRgb555Rgba(image.rgba, (usize{y} * width + x) * kRgbaBytesPerPixel, color);
         }
     }
     return image;

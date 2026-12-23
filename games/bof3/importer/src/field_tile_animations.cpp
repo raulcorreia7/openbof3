@@ -15,7 +15,7 @@ namespace {
 using namespace bof3::retail;
 
 struct PaletteCycleRule {
-    u16 gate = 0x4001u;
+    u16 gate = anim_const::kGateAlwaysPrimary;
     u32 period = 0u;
     u32 dst_row = 0u;
     u32 dst_sub = 0u;
@@ -23,22 +23,23 @@ struct PaletteCycleRule {
 };
 
 void ApplyAnimGate(bof3::TileAnimation& animation, u16 gate) noexcept {
-    if (gate == 0x4001u || gate == 0xfc01u) {
+    if (gate == anim_const::kGateAlwaysPrimary || gate == anim_const::kGateAlwaysAlt) {
         animation.gate_kind = bof3::TileAnimGate::Always;
         return;
     }
-    if (gate >= 0x4000u) {
+    if (gate >= anim_const::kGateDisabledMin) {
         animation.gate_kind = bof3::TileAnimGate::Disabled;
         return;
     }
     animation.gate_kind = bof3::TileAnimGate::LocalFlag;
-    animation.gate_bank = ((gate >> 8u) & 31u) + ((gate & 255u) >> 6u);
-    animation.gate_flag = bof3::FieldStory::LocalFlag(animation.gate_bank, gate & 63u);
-    animation.gate_negated = (gate & 0x2000u) != 0u;
+    animation.gate_bank = ((gate >> anim_const::kGateBankShift) & anim_const::kGateBankMask) +
+                          ((gate & (anim_const::kPaletteRowColors - 1u)) >> anim_const::kGateLowBankShift);
+    animation.gate_flag = bof3::FieldStory::LocalFlag(animation.gate_bank, gate & anim_const::kGateFlagMask);
+    animation.gate_negated = (gate & anim_const::kGateNegatedBit) != 0u;
 }
 
 bool IsUnconditionalGate(u16 gate) noexcept {
-    return gate == 0x4001u || gate == 0xfc01u;
+    return gate == anim_const::kGateAlwaysPrimary || gate == anim_const::kGateAlwaysAlt;
 }
 
 void PushAtlasSlot(std::vector<AtlasSlot>& slots, AtlasSlot slot) {
@@ -53,13 +54,14 @@ void AppendVramCopyCommand(const MapLayout& map, const FieldTexture& texture, co
                            const MapCommand& command, std::vector<AtlasSlot>& slots, bof3::FieldMap& area) {
     const auto& words = command.operands;
     const u32 period = (command.head & 255u) + 1u;
-    if (words.size() < 3u || words.size() % 2u == 0u || (words[words.size() - 2u] >> 24u) + 1u != period) {
+    if (words.size() < anim_const::kMinVramCopyWords || words.size() % 2u == 0u ||
+        (words[words.size() - 2u] >> anim_const::kCutoffShiftBits) + 1u != period) {
         throw std::runtime_error("invalid field animation sequence");
     }
     const auto gate = static_cast<u16>(words[0]);
     std::vector<TextureCopy> copies;
     for (usize i = 1u; i < words.size(); i += 2u) {
-        if (i > 1u && (words[i] >> 24u) <= (words[i - 2u] >> 24u)) {
+        if (i > 1u && (words[i] >> anim_const::kCutoffShiftBits) <= (words[i - 2u] >> anim_const::kCutoffShiftBits)) {
             throw std::runtime_error("unordered field animation cutoffs");
         }
         copies.push_back(MakeTextureCopy(texture.image, words[i], words[i + 1u]));
@@ -74,8 +76,8 @@ void AppendVramCopyCommand(const MapLayout& map, const FieldTexture& texture, co
         for (usize i = 0u; i < copies.size(); ++i) {
             const auto& copy = copies[i];
             const u64 key = (u64{desc} << 32u) | (copy.source_y * texture.image.width + copy.source_x);
-            const u32 cutoff = words[1u + 2u * i] >> 24u;
-            if (i == 0u && gate == 0x4001u) {
+            const u32 cutoff = words[1u + 2u * i] >> anim_const::kCutoffShiftBits;
+            if (i == 0u && gate == anim_const::kGateAlwaysPrimary) {
                 slots[slot].copy = copy;
                 sources.try_emplace(key, slot);
                 animation.frames.emplace_back(cutoff, slot);
@@ -94,7 +96,7 @@ void AppendVramCopyCommand(const MapLayout& map, const FieldTexture& texture, co
 void DecodeVramCopyAnimations(const MapLayout& map, const FieldTexture& texture, const std::vector<u32>& descriptors,
                               std::vector<AtlasSlot>& slots, bof3::FieldMap& area) {
     for (const auto& command : map.lists[1]) {
-        if (command.opcode == 0x82u) {
+        if (command.opcode == anim_const::kOpcodeVramCopy) {
             AppendVramCopyCommand(map, texture, descriptors, command, slots, area);
         }
     }
@@ -116,9 +118,11 @@ Opt<PaletteCycleRule> ParsePaletteRule(const MapCommand& command, u32 pal_rows) 
         const u32 ss = (w >> 12u) & 15u;
         const u32 raw_dr = (w >> 4u) & 255u;
         const u32 ds = w & 15u;
-        if (cutoff == 0u || cutoff > period || raw_sr < 3u || raw_dr < 3u) return std::nullopt;
-        const u32 sr = raw_sr - 3u;
-        const u32 dr = raw_dr - 3u;
+        if (cutoff == 0u || cutoff > period || raw_sr < anim_const::kVramPaletteRowBase ||
+            raw_dr < anim_const::kVramPaletteRowBase)
+            return std::nullopt;
+        const u32 sr = raw_sr - anim_const::kVramPaletteRowBase;
+        const u32 dr = raw_dr - anim_const::kVramPaletteRowBase;
         if (sr >= pal_rows || dr >= pal_rows) return std::nullopt;
         if (!frames.empty() && cutoff - 1u <= frames.back().first) return std::nullopt;
         frames.emplace_back(cutoff - 1u, PaletteCopy{dr, ds, sr, ss});
@@ -131,7 +135,7 @@ Opt<PaletteCycleRule> ParsePaletteRule(const MapCommand& command, u32 pal_rows) 
 std::vector<PaletteCycleRule> ParsePaletteCycleRules(const MapLayout& map, u32 pal_rows) {
     std::vector<PaletteCycleRule> pal_rules;
     for (const auto& command : map.lists[1]) {
-        if (command.opcode != 0x80u) continue;
+        if (command.opcode != anim_const::kOpcodePaletteCycle) continue;
         if (auto rule = ParsePaletteRule(command, pal_rows)) {
             pal_rules.push_back(std::move(*rule));
         }
@@ -140,9 +144,10 @@ std::vector<PaletteCycleRule> ParsePaletteCycleRules(const MapLayout& map, u32 p
 }
 
 u64 ClutStripHash(const FieldTexture& texture, u32 row, u32 sub) noexcept {
-    const usize base = usize{row} * 256u + usize{sub} * 16u;
-    if (base + 16u > texture.palette.size()) return 0u;
-    return core::Fnv1a64(ByteSpan{reinterpret_cast<const byte*>(texture.palette.data() + base), 16u * sizeof(u16)});
+    const usize base = usize{row} * anim_const::kPaletteRowColors + usize{sub} * anim_const::kPaletteStripColors;
+    if (base + anim_const::kPaletteStripColors > texture.palette.size()) return 0u;
+    return core::Fnv1a64(ByteSpan{reinterpret_cast<const byte*>(texture.palette.data() + base),
+                                  anim_const::kPaletteStripColors * sizeof(u16)});
 }
 
 PaletteCopy EvalPaletteRule(const PaletteCycleRule& rule, u32 phase) noexcept {
@@ -169,7 +174,7 @@ u64 HashSlotCopies(const FieldTexture& texture, u32 desc, const TextureCopy& cop
     key = core::Fnv1a64MixU64(key, u64{copy.source_y} * texture.image.width + copy.source_x);
     key = core::Fnv1a64MixU64(key, copies.size());
     for (const auto& pc : copies) {
-        key = core::Fnv1a64MixU64(key, (u64{pc.dst_row} << 4u) | pc.dst_sub);
+        key = core::Fnv1a64MixU64(key, (u64{pc.dst_row} << anim_const::kRowHashShiftBits) | pc.dst_sub);
         key = core::Fnv1a64MixU64(key, ClutStripHash(texture, pc.src_row, pc.src_sub));
     }
     return key;
@@ -180,7 +185,7 @@ u32 ComputeCombinedPeriod(Span<const PaletteCycleRule> rules, Span<const usize> 
     for (const usize r : matched) {
         if (rules[r].gate != gate) continue;
         const u64 next = std::lcm<u64>(combined_period, rules[r].period);
-        combined_period = static_cast<u32>(std::min<u64>(next, 1024u));
+        combined_period = static_cast<u32>(std::min<u64>(next, anim_const::kMaxCombinedPeriod));
     }
     return combined_period;
 }

@@ -83,8 +83,9 @@ inline bool MountTurnStep(Rules rule, const ClimbEffects& fx) {
         fx.flip_facing();
         return true;
     }
+    static constexpr u32 kEastTurnAnimBase = 7u;
     if (fx.facing() == Facing::East)
-        fx.request_anim(7u - frames);
+        fx.request_anim(kEastTurnAnimBase - frames);
     else
         fx.request_anim(frames + 1u);
     (void)fx.set_timer(1u);

@@ -9,28 +9,57 @@
 namespace bof3 {
 namespace {
 
-constexpr u32 kBlankGlyph = 3u * 31u;
+constexpr u32 kAtlasColumns = 31u;
+constexpr u32 kBlankGlyphRow = 3u;
+constexpr u32 kBlankGlyph = kBlankGlyphRow * kAtlasColumns;
+constexpr usize kArrowGlyphCount = 4u;
+constexpr u32 kArrowGlyphStart = 75u;
+constexpr u32 kUpperGlyphStart = 17u;
+constexpr u32 kLowerGlyphStart = 49u;
+constexpr u32 kQuestionGlyph = 44u;
+constexpr u32 kExclamationGlyph = 45u;
+constexpr u32 kPlusGlyph = 91u;
+constexpr u32 kTildeGlyph = 92u;
+constexpr u32 kPunctuationGlyphStart = 10u;
+constexpr f32 kMinAspectRatio = 0.25f;
+constexpr u32 kPortraitCount = 7u;
+constexpr u32 kIcon8Count = 16u;
+constexpr f32 kGaugeMaxBorderY = 0.0022f;
+constexpr f32 kGaugeBorderHeightRatio = 0.22f;
+constexpr f32 kGaugeBorderAspect = 0.6f;
+constexpr f32 kGaugeHighlightHeightRatio = 0.30f;
+constexpr Vec4 kGaugeHighlightTint{0.32f, 0.32f, 0.32f, 0.40f};
+constexpr f32 kGaugeShadeStartRatio = 0.75f;
+constexpr f32 kGaugeShadeHeightRatio = 0.25f;
+constexpr Vec4 kGaugeShadeTint{0.26f, 0.26f, 0.26f, 0.35f};
+constexpr u32 kGlyphWidthPx = 8u;
+constexpr u32 kGlyphHeightPx = 12u;
+constexpr u32 kDarkGlyphRowOffsetPx = 36u;
+constexpr f32 kMaxLabelRight = 0.99f;
+constexpr f32 kDarkInkLumaThreshold = 0.35f;
+constexpr f32 kDarkInkChannel = 0.75f;
+constexpr Vec4 kBrightInkGain{1.22f, 1.22f, 1.22f, 1.0f};
 
 Opt<u32> NextCell(StrView& text) {
-    constexpr std::array<StrView, 4> kArrows{"↑", "↓", "←", "→"};
+    constexpr std::array<StrView, kArrowGlyphCount> kArrows{"↑", "↓", "←", "→"};
     for (usize i = 0; i < kArrows.size(); ++i) {
         if (!text.starts_with(kArrows[i])) continue;
         text.remove_prefix(kArrows[i].size());
-        return 75u + static_cast<u32>(i);
+        return kArrowGlyphStart + static_cast<u32>(i);
     }
     const char c = text.front();
     text.remove_prefix(1);
     if (c == ' ') return kBlankGlyph;
-    if (c >= 'A' && c <= 'Z') return static_cast<u32>(c - 'A') + 17u;
-    if (c >= 'a' && c <= 'z') return static_cast<u32>(c - 'a') + 49u;
+    if (c >= 'A' && c <= 'Z') return static_cast<u32>(c - 'A') + kUpperGlyphStart;
+    if (c >= 'a' && c <= 'z') return static_cast<u32>(c - 'a') + kLowerGlyphStart;
     if (c >= '0' && c <= '9') return static_cast<u32>(c - '0');
-    if (c == '?') return 44u;
-    if (c == '!') return 45u;
-    if (c == '+') return 91u;
-    if (c == '~') return 92u;
+    if (c == '?') return kQuestionGlyph;
+    if (c == '!') return kExclamationGlyph;
+    if (c == '+') return kPlusGlyph;
+    if (c == '~') return kTildeGlyph;
     constexpr StrView kPunctuation = "(),-./=";
     const auto index = kPunctuation.find(c);
-    if (index != StrView::npos) return static_cast<u32>(index) + 10u;
+    if (index != StrView::npos) return static_cast<u32>(index) + kPunctuationGlyphStart;
     return std::nullopt;
 }
 
@@ -39,7 +68,8 @@ void DrawScaledArt(RenderFrameOutput& frame, Span<const RenderImage> art, usize 
     if (index >= art.size()) return;
     const auto& img = art[index];
     if (!img.width || !img.height) return;
-    const f32 width = height / std::max(ratio, 0.25f) * static_cast<f32>(img.width) / static_cast<f32>(img.height);
+    const f32 width =
+        height / std::max(ratio, kMinAspectRatio) * static_cast<f32>(img.width) / static_cast<f32>(img.height);
     frame.images.push_back({x, y, width, height, img.width, img.height, {}, layer, img.rgba});
 }
 
@@ -74,7 +104,7 @@ void DrawTintedArt(RenderFrameOutput& frame, Span<const RenderImage> art, UIArt 
 void DrawSprite(RenderFrameOutput& frame, const RenderImage& sprite, Vec2 feet, f32 height, f32 ratio, bool facing_left,
                 u32 layer) {
     if (!sprite.width || !sprite.height || height <= 0.0f) return;
-    const f32 safe_ratio = std::max(ratio, 0.25f);
+    const f32 safe_ratio = std::max(ratio, kMinAspectRatio);
     const f32 width = height / safe_ratio * static_cast<f32>(sprite.width) / static_cast<f32>(sprite.height);
     const u32 tex = BindArt(frame, sprite);
     const f32 u0 = facing_left ? static_cast<f32>(sprite.width) : 0.0f;
@@ -90,13 +120,13 @@ void DrawCursorArt(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ra
 
 void DrawPortraitArt(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, u32 actor, f32 x, f32 y,
                      f32 height, u32 layer) {
-    if (actor >= 7u || height <= 0.0f) return;
+    if (actor >= kPortraitCount || height <= 0.0f) return;
     DrawScaledArt(frame, art, std::to_underlying(UIArt::Portraits) + actor, ratio, x, y, height, layer);
 }
 
 void DrawIcon8Art(RenderFrameOutput& frame, Span<const RenderImage> art, f32 ratio, u32 icon_id, f32 x, f32 y,
                   f32 height, u32 layer) {
-    if (icon_id >= 16u || height <= 0.0f) return;
+    if (icon_id >= kIcon8Count || height <= 0.0f) return;
     DrawScaledArt(frame, art, std::to_underlying(UIArt::Icons8) + icon_id, ratio, x, y, height, layer);
 }
 
@@ -104,8 +134,8 @@ void DrawGauge(RenderFrameOutput& frame, f32 x, f32 y, f32 width, f32 height, f3
                u32 layer) {
     if (width <= 0.0f || height <= 0.0f) return;
     const f32 clamped = std::clamp(fill_ratio, 0.0f, 1.0f);
-    const f32 py = std::min(0.0022f, height * 0.22f);
-    const f32 px = py * 0.6f;
+    const f32 py = std::min(kGaugeMaxBorderY, height * kGaugeBorderHeightRatio);
+    const f32 px = py * kGaugeBorderAspect;
     constexpr Vec4 kOutline{0.78f, 0.78f, 0.74f, 0.95f};
     constexpr Vec4 kTrough{0.05f, 0.06f, 0.09f, 0.94f};
     constexpr Vec4 kInsetShadow{0.0f, 0.0f, 0.0f, 0.45f};
@@ -115,9 +145,9 @@ void DrawGauge(RenderFrameOutput& frame, f32 x, f32 y, f32 width, f32 height, f3
     const f32 fill_w = width * clamped;
     if (fill_w > 0.0f) {
         Rect(frame, x, y, fill_w, height, fill_color, layer);
-        Rect(frame, x, y, fill_w, height * 0.30f, {0.32f, 0.32f, 0.32f, 0.40f}, layer, BlendMode::Additive);
-        Rect(frame, x, y + height * 0.75f, fill_w, height * 0.25f, {0.26f, 0.26f, 0.26f, 0.35f}, layer,
-             BlendMode::Subtractive);
+        Rect(frame, x, y, fill_w, height * kGaugeHighlightHeightRatio, kGaugeHighlightTint, layer, BlendMode::Additive);
+        Rect(frame, x, y + height * kGaugeShadeStartRatio, fill_w, height * kGaugeShadeHeightRatio, kGaugeShadeTint,
+             layer, BlendMode::Subtractive);
     }
 }
 
@@ -127,10 +157,12 @@ void ApplyMenuFont(RenderFrameOutput& frame, Span<const RenderImage> art, u32 vi
     if (!latin.width || !latin.height) return;
     u32 font = 0u;
     std::vector<u32> cells;
+    constexpr f32 kGlyphWidthF = static_cast<f32>(kGlyphWidthPx);
+    constexpr f32 kGlyphHeightF = static_cast<f32>(kGlyphHeightPx);
     std::erase_if(frame.labels, [&](const sim::RenderLabel& line) {
         const Vec2 viewport{static_cast<f32>(viewport_w), static_cast<f32>(viewport_h)};
         const f32 requested = line.height * viewport.y;
-        if (requested < 12.0f) return false;
+        if (requested < kGlyphHeightF) return false;
         cells.clear();
         StrView text = line.text;
         while (!text.empty()) {
@@ -138,20 +170,21 @@ void ApplyMenuFont(RenderFrameOutput& frame, Span<const RenderImage> art, u32 vi
             if (!cell) return false;
             cells.push_back(*cell);
         }
-        const f32 pitch = std::round(requested * 8.0f / 12.0f);
+        const f32 pitch = std::round(requested * kGlyphWidthF / kGlyphHeightF);
         const Vec2 size = Vec2{pitch, std::round(requested)} / viewport;
-        if (line.x + size.x * static_cast<f32>(cells.size()) > 0.99f) return false;
-        const bool dark = std::max({line.rgba.x, line.rgba.y, line.rgba.z}) < 0.35f;
-        const Vec4 ink = dark ? Vec4{0.75f, 0.75f, 0.75f, line.rgba.w} : line.rgba * Vec4{1.22f, 1.22f, 1.22f, 1.0f};
+        if (line.x + size.x * static_cast<f32>(cells.size()) > kMaxLabelRight) return false;
+        const bool dark = std::max({line.rgba.x, line.rgba.y, line.rgba.z}) < kDarkInkLumaThreshold;
+        const Vec4 ink =
+            dark ? Vec4{kDarkInkChannel, kDarkInkChannel, kDarkInkChannel, line.rgba.w} : line.rgba * kBrightInkGain;
 
         if (font == 0u) font = BindArt(frame, latin);
         Vec2 pos = math::Round(Vec2{line.x, line.y} * viewport) / viewport;
         for (const u32 id : cells) {
             if (id != kBlankGlyph) {
-                const u32 col_x = (id % 31u) * 8u;
-                const u32 row_y = (id / 31u) * 12u + (dark ? 36u : 0u);
+                const u32 col_x = (id % kAtlasColumns) * kGlyphWidthPx;
+                const u32 row_y = (id / kAtlasColumns) * kGlyphHeightPx + (dark ? kDarkGlyphRowOffsetPx : 0u);
                 const Vec2 texel{static_cast<f32>(col_x), static_cast<f32>(row_y)};
-                Quad(frame, font, pos, pos + size, texel, texel + Vec2{8.0f, 12.0f}, ink, line.layer);
+                Quad(frame, font, pos, pos + size, texel, texel + Vec2{kGlyphWidthF, kGlyphHeightF}, ink, line.layer);
             }
             pos.x += size.x;
         }

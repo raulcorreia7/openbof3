@@ -16,6 +16,9 @@ inline constexpr u8 kMaxRiseDigits = 2;
 inline constexpr i32 kDigitDivisor = 0x64;
 inline constexpr i16 kStartOffsetY = 9;
 inline constexpr i16 kNumberXShift = 12;
+inline constexpr u32 kCoordIntShift = 16u;
+inline constexpr i32 kByteMask = 0xFF;
+inline constexpr i32 kDecimalRadix = 10;
 
 [[nodiscard]] constexpr i16 Wrap16(i32 value) noexcept {
     return static_cast<i16>(static_cast<u16>(static_cast<u32>(value)));
@@ -27,7 +30,7 @@ inline constexpr i16 kNumberXShift = 12;
 
 // COORD_INT reads the signed high half of a 16.16 fixed coordinate.
 [[nodiscard]] constexpr i16 CoordInt(i32 fixed) noexcept {
-    return static_cast<i16>(static_cast<u16>(static_cast<u32>(fixed) >> 16));
+    return static_cast<i16>(static_cast<u16>(static_cast<u32>(fixed) >> kCoordIntShift));
 }
 
 struct StartInput {
@@ -115,8 +118,8 @@ struct EndResult {
     u8 digits = kMaxRiseDigits;
     i32 divisor = kDigitDivisor;
     while (digits != 0u) {
-        if ((in.target_index / (divisor & 0xFF)) > 0) break;
-        divisor = (divisor & 0xFF) / 10;
+        if ((in.target_index / (divisor & kByteMask)) > 0) break;
+        divisor = (divisor & kByteMask) / kDecimalRadix;
         --digits;
     }
 

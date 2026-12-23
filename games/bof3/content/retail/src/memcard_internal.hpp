@@ -46,14 +46,18 @@ inline bool ValidDirectoryState(u32 state) noexcept {
     return masked == kBlockStateInUseMask || masked == kMemcardStateFree;
 }
 
+inline constexpr u32 kByteMask = 0xFFU;
+inline constexpr u32 kBitsPerByte = 8U;
+inline constexpr u32 kBytesPerWord = 4U;
+
 inline void WriteLe16(std::byte* dst, u16 value) noexcept {
-    dst[0] = static_cast<std::byte>(value & 0xFFU);
-    dst[1] = static_cast<std::byte>((value >> 8U) & 0xFFU);
+    dst[0] = static_cast<std::byte>(value & kByteMask);
+    dst[1] = static_cast<std::byte>((value >> kBitsPerByte) & kByteMask);
 }
 
 inline void WriteLe32(std::byte* dst, u32 value) noexcept {
-    for (u32 i = 0; i < 4U; ++i) {
-        dst[i] = static_cast<std::byte>((value >> (i * 8U)) & 0xFFU);
+    for (u32 i = 0; i < kBytesPerWord; ++i) {
+        dst[i] = static_cast<std::byte>((value >> (i * kBitsPerByte)) & kByteMask);
     }
 }
 

@@ -5,6 +5,8 @@
 namespace bof3::retail {
 namespace {
 
+constexpr u32 kVramUploadEntryType = 3u;
+
 template <openbof::l10n::TextEncoding mode> auto Field(std::string_view id) {
     return Codec<[](Input input) { return openbof::l10n::DecodeText(mode, input.bytes); },
                  [](const openbof::l10n::GameText& text) {
@@ -22,7 +24,7 @@ std::span<const Format> LocalizationFormats() {
         result.push_back(Field<openbof::l10n::TextEncoding::Name>("name"));
         result.push_back(Field<openbof::l10n::TextEncoding::Message>("message"));
         result.push_back(Codec<[](Input i) { return ParseFont(i.bytes); }, EncodeFont>(
-            "font", "font", [](Input i) { return i.type == 3 && i.address == FontSheet::kUpload; }));
+            "font", "font", [](Input i) { return i.type == kVramUploadEntryType && i.address == FontSheet::kUpload; }));
         return result;
     }();
     return catalog;

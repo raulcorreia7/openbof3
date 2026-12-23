@@ -25,10 +25,17 @@ using namespace bof3::importer::field_bake;
 using namespace bof3::retail;
 using bof3::FieldMap;
 
+constexpr u32 kFieldTextureType = 3u;
+constexpr usize kRgbaChannels = 4u;
+constexpr f32 kCornerHeightScale = 16.0f;
+constexpr usize kCornerBackRight = 3u;
+constexpr u8 kEmptyEncounterSlot = 255u;
+constexpr u32 kFieldLoadWorkerThreads = 3u;
+
 FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
     const auto map = ParseArea(Entry(archive, kUsaAddresses.map));
     const auto& layout = map.Layout();
-    FieldTexture texture{ParseTexture(kFieldUpload, Entry(archive, kFieldUpload, 3)).image,
+    FieldTexture texture{ParseTexture(kFieldUpload, Entry(archive, kFieldUpload, kFieldTextureType)).image,
                          ParsePalette(kFieldPalette, Entry(archive, kFieldPalette)).colors};
     area.width = layout.width;
     area.height = layout.height;
@@ -44,7 +51,7 @@ FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, Field
     const auto slots = BuildAnimatedSlots(layout, texture, descriptors, area);
     area.atlas_width = kAtlasColumns * kTileSize;
     area.atlas_height = static_cast<u32>((slots.size() + kAtlasColumns - 1u) / kAtlasColumns) * kTileSize;
-    area.atlas.resize(usize{area.atlas_width} * area.atlas_height * 4u);
+    area.atlas.resize(usize{area.atlas_width} * area.atlas_height * kRgbaChannels);
     area.tile_blend.resize(slots.size(), 0u);
     std::vector<u32> colors(slots.size());
     for (usize i = 0u; i < colors.size(); ++i) {
@@ -65,9 +72,10 @@ FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, Field
         area.tiles.push_back(bof3::HasFlag(flags, bof3::CellFlags::Blocked) ? 1u : 0u);
         area.cell_flags.push_back(flags);
         area.grid.push_back(tile.grid);
-        area.corner_heights.push_back(
-            {static_cast<f32>(tile.corners[0]) / 16.0f, static_cast<f32>(tile.corners[1]) / 16.0f,
-             static_cast<f32>(tile.corners[2]) / 16.0f, static_cast<f32>(tile.corners[3]) / 16.0f});
+        area.corner_heights.push_back({static_cast<f32>(tile.corners[0]) / kCornerHeightScale,
+                                       static_cast<f32>(tile.corners[1]) / kCornerHeightScale,
+                                       static_cast<f32>(tile.corners[2]) / kCornerHeightScale,
+                                       static_cast<f32>(tile.corners[kCornerBackRight]) / kCornerHeightScale});
         area.colors.push_back(colors.at(tile.grid));
     }
     if (!layout.heights.empty()) {
@@ -75,10 +83,11 @@ FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, Field
         for (usize i = 0u; i < layout.tiles.size(); ++i) {
             const i32 lift = i < layout.heights.size() ? static_cast<i8>(std::to_integer<u8>(layout.heights[i])) : 0;
             const auto& tc = layout.tiles[i].corners;
-            area.lifted_corner_heights.push_back({static_cast<f32>(static_cast<i8>(tc[0] + lift)) / 16.0f,
-                                                  static_cast<f32>(static_cast<i8>(tc[1] + lift)) / 16.0f,
-                                                  static_cast<f32>(static_cast<i8>(tc[2] + lift)) / 16.0f,
-                                                  static_cast<f32>(static_cast<i8>(tc[3] + lift)) / 16.0f});
+            area.lifted_corner_heights.push_back(
+                {static_cast<f32>(static_cast<i8>(tc[0] + lift)) / kCornerHeightScale,
+                 static_cast<f32>(static_cast<i8>(tc[1] + lift)) / kCornerHeightScale,
+                 static_cast<f32>(static_cast<i8>(tc[2] + lift)) / kCornerHeightScale,
+                 static_cast<f32>(static_cast<i8>(tc[kCornerBackRight] + lift)) / kCornerHeightScale});
         }
     }
     return texture;
@@ -97,7 +106,7 @@ void DecodeUnits(const EmiArchive& archive, ByteSpan battle, FieldMap& area) {
         const auto& encounter = block.encounters[slot];
         std::vector<u32> formation;
         for (u8 index : encounter.enemies) {
-            if (index != 255 && indices.at(index)) formation.push_back(*indices[index]);
+            if (index != kEmptyEncounterSlot && indices.at(index)) formation.push_back(*indices[index]);
         }
         // A populated zero-rate group is selected by a script, including repeated enemy slots.
         if (formation.empty()) continue;
@@ -138,7 +147,7 @@ std::vector<FieldMap> FieldCatalog(const CatalogSource& disc) {
     if (!executable) throw std::runtime_error(executable.error());
     std::vector<FieldMap> areas(files.size());
     std::vector<std::exception_ptr> errors(files.size());
-    core::JobSystem jobs(3);
+    core::JobSystem jobs(kFieldLoadWorkerThreads);
     jobs.ParallelFor(static_cast<u32>(files.size()), 2u, [&](u32 begin, u32 end, u32) {
         for (u32 i = begin; i < end; ++i) {
             try {

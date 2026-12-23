@@ -70,7 +70,9 @@ std::expected<void, std::string> InstallSession(const EngineApi* api, const bof3
     ctx.get<bof3::TurnRamps>().slots.resize(session.turn_slots);
     ctx.get<bof3::ScenarioState>().variables.resize(session.script_slots);
     ctx.emplace<bof3::CampaignCatalog>();
-    ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(), 256u, "en");
+    constexpr u32 kDialogueStockFlags = 256u;
+    ctx.emplace<bof3::DialoguePreview>(ctx.get<bof3::ScenarioState>(), ctx.get<bof3::FlagStore>(), kDialogueStockFlags,
+                                       "en");
     ctx.emplace<PlaybackStream>(PlaybackStream{session.sample_rate, session.tick_rate, {}});
     auto& events = static_cast<SimWorld*>(api->world)->EventsBus();
     ctx.emplace<bof3::CampaignDisplay>(ctx.get<HostBridge>(), events, ctx.find<bof3::DialoguePreview>());

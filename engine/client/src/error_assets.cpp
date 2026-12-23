@@ -4,6 +4,16 @@ namespace client {
 
 namespace {
 
+inline constexpr usize kAlphaChannelOffset = 3u;
+inline constexpr std::array<u16, kErrorMeshIndexCount> kErrorCubeIndices = {
+    0u, 2u, 1u, 0u, 3u, 2u, // back
+    4u, 5u, 6u, 4u, 6u, 7u, // front
+    0u, 4u, 7u, 0u, 7u, 3u, // left
+    1u, 2u, 6u, 1u, 6u, 5u, // right
+    3u, 7u, 6u, 3u, 6u, 2u, // top
+    0u, 1u, 5u, 0u, 5u, 4u, // bottom
+};
+
 [[nodiscard]] constexpr ErrorTextureData BuildErrorTexture() noexcept {
     ErrorTextureData tex{};
     for (u32 y = 0u; y < kErrorTextureSizePx; ++y) {
@@ -15,7 +25,7 @@ namespace {
             tex.rgba8[offset + 0u] = magenta ? kErrorMagentaR : kErrorBlackR;
             tex.rgba8[offset + 1u] = magenta ? kErrorMagentaG : kErrorBlackG;
             tex.rgba8[offset + 2u] = magenta ? kErrorMagentaB : kErrorBlackB;
-            tex.rgba8[offset + 3u] = kErrorOpaqueA;
+            tex.rgba8[offset + kAlphaChannelOffset] = kErrorOpaqueA;
         }
     }
     return tex;
@@ -34,14 +44,7 @@ namespace {
         {kH, kH, kH, 1.0f, 1.0f},
         {-kH, kH, kH, 0.0f, 1.0f},
     }};
-    mesh.indices = {{
-        0u, 2u, 1u, 0u, 3u, 2u, // back
-        4u, 5u, 6u, 4u, 6u, 7u, // front
-        0u, 4u, 7u, 0u, 7u, 3u, // left
-        1u, 2u, 6u, 1u, 6u, 5u, // right
-        3u, 7u, 6u, 3u, 6u, 2u, // top
-        0u, 1u, 5u, 0u, 5u, 4u, // bottom
-    }};
+    mesh.indices = kErrorCubeIndices;
     return mesh;
 }
 

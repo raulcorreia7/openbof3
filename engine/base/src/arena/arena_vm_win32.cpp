@@ -17,10 +17,12 @@ void AlignedFree(void* ptr) noexcept {
     ::_AlignedFree(ptr);
 }
 
+constexpr usize kDefaultWinPageBytes = 4096u;
+
 usize VmPageSize() noexcept {
     SYSTEM_INFO info{};
     ::GetSystemInfo(&info);
-    return info.dwPageSize > 0 ? static_cast<usize>(info.dwPageSize) : usize{4096};
+    return info.dwPageSize > 0 ? static_cast<usize>(info.dwPageSize) : kDefaultWinPageBytes;
 }
 
 void* VmReserve(usize size) noexcept {

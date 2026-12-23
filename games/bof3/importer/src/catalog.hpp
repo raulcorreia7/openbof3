@@ -70,22 +70,24 @@ inline void WriteRgb555Rgba(MutByteSpan rgba, usize pixel_offset, u32 color) noe
     constexpr u32 kChannelBits = 5u;
     constexpr u32 kChannelMask = 31u;
     constexpr u32 kByteMax = 255u;
-    for (u32 k = 0; k < 3u; ++k) {
+    constexpr u32 kRgbChannels = 3u;
+    for (u32 k = 0; k < kRgbChannels; ++k) {
         rgba[pixel_offset + k] =
             static_cast<byte>(((color >> (k * kChannelBits)) & kChannelMask) * kByteMax / kChannelMask);
     }
-    rgba[pixel_offset + 3u] = byte{255};
+    rgba[pixel_offset + kRgbChannels] = byte{kByteMax};
 }
 
 inline Str CatalogName(ByteSpan bytes) {
     using namespace openbof::l10n;
+    constexpr char32_t kAsciiMax = 127;
     const auto text = DecodeText(TextEncoding::Name, bytes);
     Str name;
     for (const auto& token : text.tokens) {
         const auto* control = std::get_if<TextControl>(&token);
         if (control && control->code == TextCode::End) break;
         const auto* glyph = std::get_if<char32_t>(&token);
-        if (!glyph || *glyph > 127) throw std::runtime_error("invalid USA catalog name");
+        if (!glyph || *glyph > kAsciiMax) throw std::runtime_error("invalid USA catalog name");
         name.push_back(static_cast<char>(*glyph));
     }
     return name;

@@ -22,6 +22,9 @@ constexpr u8 kEnemyPatternCount = 35u;
 constexpr u8 kUnusedEnemyActionCondition = 99u;
 constexpr u8 kBossMarkerByte = 255u;
 
+constexpr usize kSpecialIdOffset = 3u;
+constexpr usize kActionPatternOffset = 3u;
+
 Loot EnemyLoot(bof3::retail::EnemyItem item) {
     const auto& sizes = kUsaShops.category_sizes;
     if (item.category >= sizes.size() || item.index >= sizes[item.category] || item.rate > kMaxDropRate) {
@@ -120,7 +123,7 @@ Enemy DecodeEnemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
 
     // Every USA scripted opponent has a nonzero index at +0x84 and 0xffff at +0x16.
     // Invulnerable event actors also use this layout but have no fight to resolve.
-    unit.special_id = enemy.unknown_81[3];
+    unit.special_id = enemy.unknown_81[kSpecialIdOffset];
     if (enemy.hp == std::numeric_limits<u16>::max()) return unit;
     unit.boss =
         unit.special_id != 0 && enemy.unknown_15[1] == kBossMarkerByte && enemy.unknown_15[2] == kBossMarkerByte;
@@ -143,7 +146,7 @@ Enemy DecodeEnemy(const bof3::retail::Enemy& enemy, ByteSpan battle) {
         rule.modifier = action.parameters[0];
         rule.mask = action.parameters[1];
         rule.value = action.parameters[2];
-        rule.pattern = pattern(action.parameters[3]);
+        rule.pattern = pattern(action.parameters[kActionPatternOffset]);
         rule.skills.assign(action.skills.begin(), action.skills.end());
         add_skills(action.skills);
     }

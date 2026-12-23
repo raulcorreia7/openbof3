@@ -11,9 +11,20 @@ namespace {
 using namespace wire;
 
 constexpr u16 kSpriteHeaderMarker = 0xFFFFu;
+constexpr usize kSpriteHeaderMarkerOffset = 4u;
+constexpr usize kSpriteHeaderBytes = 6u;
 constexpr u32 kMaxSpriteRamBytes = 0x200000u;
 constexpr u8 kSpriteEndMarker = 0xFFu;
+constexpr u8 kLiteralControlFlag = 16u;
+constexpr u8 kLiteralLengthMask = 31u;
+constexpr u32 kLiteralBaseSize = 32u;
+constexpr u32 kLiteralExtendedThreshold = 16u;
 constexpr u8 kBackrefDistanceHiMask = 0xE0u;
+constexpr u32 kBackrefDistanceHiShift = 3u;
+constexpr u32 kBackrefDistanceBase = 2048u;
+constexpr u8 kBackrefLengthMask = 15u;
+constexpr u32 kBackrefMinSize = 3u;
+constexpr u32 kBackrefExtendedThreshold = 18u;
 
 u8 Take(Bytes& input) {
     if (input.empty()) throw std::runtime_error("truncated sprite stream");
@@ -24,13 +35,14 @@ u8 Take(Bytes& input) {
 
 SpriteRun ReadRun(Bytes& input) {
     SpriteRun run{Take(input), 0, 0};
-    if (run.control & 16) {
-        run.size = 32 - (run.control & 31);
-        if (run.size == 16) run.size += Take(input);
+    if (run.control & kLiteralControlFlag) {
+        run.size = kLiteralBaseSize - (run.control & kLiteralLengthMask);
+        if (run.size == kLiteralExtendedThreshold) run.size += Take(input);
     } else {
-        run.distance = 2048 - (((run.control & kBackrefDistanceHiMask) << 3) | Take(input));
-        run.size = 3 + (run.control & 15);
-        if (run.size == 18) run.size += Take(input);
+        run.distance =
+            kBackrefDistanceBase - (((run.control & kBackrefDistanceHiMask) << kBackrefDistanceHiShift) | Take(input));
+        run.size = kBackrefMinSize + (run.control & kBackrefLengthMask);
+        if (run.size == kBackrefExtendedThreshold) run.size += Take(input);
     }
     return run;
 }
@@ -41,9 +53,9 @@ PackedSprite::PackedSprite(SpriteData sprite) : m_sprite(std::move(sprite)) {}
 
 PackedSprite ParsePackedSprite(wire::Bytes input) {
     auto size = wire::Read32(input, 0);
-    if (wire::Read16(input, 4) != kSpriteHeaderMarker || !size || size > kMaxSpriteRamBytes)
+    if (wire::Read16(input, kSpriteHeaderMarkerOffset) != kSpriteHeaderMarker || !size || size > kMaxSpriteRamBytes)
         throw std::runtime_error("invalid sprite stream marker or RAM size");
-    input = input.subspan(6);
+    input = input.subspan(kSpriteHeaderBytes);
     wire::Buffer raw;
     raw.reserve(size);
     std::vector<SpriteRun> runs;
@@ -76,11 +88,13 @@ wire::Buffer EncodePackedSprite(const PackedSprite& sprite) {
     for (auto run : sprite.m_runs) {
         out.push_back(std::byte{run.control});
         if (run.distance == 0) {
-            if (run.size >= 16) out.push_back(static_cast<std::byte>(run.size - 16));
+            if (run.size >= kLiteralExtendedThreshold)
+                out.push_back(static_cast<std::byte>(run.size - kLiteralExtendedThreshold));
             wire::Append(out, wire::Bytes(raw).subspan(pos, run.size));
         } else {
-            out.push_back(static_cast<std::byte>(2048 - run.distance));
-            if (run.size >= 18) out.push_back(static_cast<std::byte>(run.size - 18));
+            out.push_back(static_cast<std::byte>(kBackrefDistanceBase - run.distance));
+            if (run.size >= kBackrefExtendedThreshold)
+                out.push_back(static_cast<std::byte>(run.size - kBackrefExtendedThreshold));
         }
         pos += run.size;
     }

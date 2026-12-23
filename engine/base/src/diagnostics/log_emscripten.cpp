@@ -55,8 +55,10 @@ std::FILE* g_log_file = nullptr;
     return static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
 }
 
+constexpr usize kLogBufferBytes = 512u;
+
 void emit_line(LogChannel channel, LogLevel level, ZStrView category, StrView message, cstr file, u32 line) noexcept {
-    std::array<char, 512> buf{};
+    std::array<char, kLogBufferBytes> buf{};
     const usize len = message.size() < buf.size() - 1 ? message.size() : buf.size() - 1;
     for (usize i = 0; i < len; ++i) buf[i] = message[i];
     buf[len] = '\0';

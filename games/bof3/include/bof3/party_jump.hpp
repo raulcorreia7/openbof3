@@ -9,8 +9,14 @@ namespace bof3 {
 struct PartyJump {
     enum class Phase : u8 { Start, Launch, Travel, Fall, Land };
     struct Rules {
-        u32 speed_grade{3}, distance{32};
-        i32 lift{64}, gravity{-8}, hard_landing{-128};
+        static constexpr u32 kDefaultSpeedGrade = 3u;
+        static constexpr u32 kDefaultDistance = 32u;
+        static constexpr i32 kDefaultLift = 64;
+        static constexpr i32 kDefaultGravity = -8;
+        static constexpr i32 kDefaultHardLanding = -128;
+        static constexpr u32 kCameraSpeedPerRate = 8u;
+        u32 speed_grade{kDefaultSpeedGrade}, distance{kDefaultDistance};
+        i32 lift{kDefaultLift}, gravity{kDefaultGravity}, hard_landing{kDefaultHardLanding};
     } rules;
     struct Approach {
         f64 x, y;
@@ -50,7 +56,7 @@ struct PartyJump {
             const f64 speed = static_cast<f64>(flight.rate) * flight.size;
             const auto size = static_cast<i64>(flight.size);
             effect.launch({flight.x * speed, flight.y * speed, rule.lift * size, rule.gravity * size,
-                           rule.distance / flight.rate, flight.rate * 8});
+                           rule.distance / flight.rate, flight.rate * Rules::kCameraSpeedPerRate});
             break;
         }
         case Phase::Travel:

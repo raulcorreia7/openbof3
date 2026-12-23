@@ -17,6 +17,12 @@ namespace {
 
 using namespace texture_detail;
 
+constexpr usize kTextureCacheMaxEntries = 1024u;
+constexpr usize kTextureCacheMaxBytes = 64u * 1024u * 1024u;
+constexpr u32 kDimensionPackShift = 32u;
+constexpr u32 kRgbMask = 0x00ffffffu;
+constexpr u32 kAlphaMask = 0xff000000u;
+
 struct LayerFile {
     usize index;
     TextureFormat format;
@@ -64,7 +70,7 @@ struct TexturePack::Generation {
     ankerl::unordered_dense::set<u64> dimensions;
     usize bytes{};
     std::mutex mutex;
-    core::BoundedLRUCache<TextureID, Image, Hash> cache{1024, 64 * 1024 * 1024};
+    core::BoundedLRUCache<TextureID, Image, Hash> cache{kTextureCacheMaxEntries, kTextureCacheMaxBytes};
 
     Generation() { core::RegisterStandardFormatAdapters(codecs); }
 
@@ -106,7 +112,7 @@ struct TexturePack::Generation {
         file.bytes = std::move(raw);
         file.format = format;
         bytes = retained_bytes + file.bytes.size();
-        dimensions.insert((u64{id.width} << 32u) | id.height);
+        dimensions.insert((u64{id.width} << kDimensionPackShift) | id.height);
         cache.Put(id, image, image->rgba8.size());
         return {};
     }
@@ -117,7 +123,7 @@ bool TexturePack::empty() const noexcept {
 }
 
 bool TexturePack::contains(u32 width, u32 height) const noexcept {
-    return m_generation && m_generation->dimensions.contains((u64{width} << 32u) | height);
+    return m_generation && m_generation->dimensions.contains((u64{width} << kDimensionPackShift) | height);
 }
 
 std::expected<TexturePack, std::string> TexturePack::Load(std::span<const Layer> layers) {
@@ -162,7 +168,7 @@ bool TexturePack::Resolve(u32 width, u32 height, const u32* native, u32* output)
         const auto* row = native + y / kScale * width;
         for (usize x = 0; x < image->width; ++x, ++output) {
             const auto pixel = row[x / kScale];
-            *output = pixel == 0 ? 0 : (*output & 0x00ffffffu) | (pixel & 0xff000000u);
+            *output = pixel == 0 ? 0 : (*output & kRgbMask) | (pixel & kAlphaMask);
         }
     }
     return true;

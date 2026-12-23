@@ -44,7 +44,8 @@ std::string ValidateDisplayProfile(std::string_view text) {
     auto* resolution = (*display)["resolution"].as_table();
     auto* rendering = (*display)["rendering"].as_table();
     if (display->size() != 2u || !resolution || !rendering) return "expected display.resolution and display.rendering";
-    if (resolution->size() != 1u || (*resolution)["internal_res"].value_exact<i64>() != 4)
+    constexpr i64 kEnhancedInternalResScale = 4;
+    if (resolution->size() != 1u || (*resolution)["internal_res"].value_exact<i64>() != kEnhancedInternalResScale)
         return "expected display.resolution.internal_res = 4";
     return ValidateDisplayRendering(*rendering);
 }
@@ -86,8 +87,9 @@ std::expected<EnhancedManifest, std::string> ValidateEnhancedManifest(const toml
 std::expected<MountedCampaign, std::string> MountEnhancedPk4(PackageSource& source, const std::string& fallback_error) {
     const auto error = std::unexpected(fallback_error);
     // Enhanced v1 archives use their filename as the package ID.
+    constexpr usize kPk4ExtensionLength = 4u;
     std::string_view stem = source.filename;
-    stem.remove_suffix(4);
+    stem.remove_suffix(kPk4ExtensionLength);
     auto& archive = source.files;
     auto root = archive->List("");
     if (!root) return error;

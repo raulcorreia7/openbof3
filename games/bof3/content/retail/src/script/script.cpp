@@ -11,6 +11,8 @@ namespace {
 
 using namespace wire;
 
+constexpr usize kScriptDirEntryBytes = 4;
+
 ScriptSection ReadSection(Bytes bytes) {
     auto length = Read16(bytes, 0);
     if (!length || length % 2 || length > bytes.size()) throw std::runtime_error("invalid script slot table");
@@ -56,12 +58,13 @@ Buffer WriteSection(const ScriptSection& section) {
 
 ScriptTable ParseScript(wire::Bytes bytes) {
     auto length = wire::Read32(bytes, 0);
-    if (!length || length % 4 || length >= bytes.size() || bytes.size() > std::numeric_limits<u32>::max())
+    if (!length || length % kScriptDirEntryBytes || length >= bytes.size() ||
+        bytes.size() > std::numeric_limits<u32>::max())
         throw std::runtime_error("invalid script directory");
     ScriptTable result;
-    for (usize i = 0; i < length; i += 4) {
+    for (usize i = 0; i < length; i += kScriptDirEntryBytes) {
         auto begin = wire::Read32(bytes, i);
-        auto end = i + 4 < length ? wire::Read32(bytes, i + 4) : bytes.size();
+        auto end = i + kScriptDirEntryBytes < length ? wire::Read32(bytes, i + kScriptDirEntryBytes) : bytes.size();
         if (end <= begin || end > bytes.size()) throw std::runtime_error("invalid script section span");
         result.m_sections.push_back(ReadSection(bytes.subspan(begin, end - begin)));
     }
@@ -71,7 +74,7 @@ ScriptTable ParseScript(wire::Bytes bytes) {
 wire::Buffer EncodeScript(const ScriptTable& scripts) {
     wire::Buffer out;
     wire::Buffer data;
-    auto directory = scripts.Sections().size() * 4;
+    auto directory = scripts.Sections().size() * kScriptDirEntryBytes;
     for (const auto& section : scripts.Sections()) {
         wire::Put32(out, static_cast<u32>(directory + data.size()));
         wire::Append(data, WriteSection(section));

@@ -14,6 +14,11 @@ namespace {
 using namespace wire;
 constexpr u32 kTimTileSideWords = 32u;
 constexpr u32 kTimBlockHeaderBytes = 12u;
+constexpr usize kTimFlagsOffset = 4u;
+constexpr usize kTimBlockXOffset = 4u;
+constexpr usize kTimBlockYOffset = 6u;
+constexpr usize kTimBlockWidthOffset = 8u;
+constexpr usize kTimBlockHeightOffset = 10u;
 constexpr usize kTimFileHeaderBytes = 8u;
 constexpr usize kBytesPerWord = sizeof(u16);
 constexpr u32 kUploadCoordMask = 63u;
@@ -43,10 +48,10 @@ u32 BlockSize(u16 width, u16 height) {
 
 WordGrid ReadBlock(Bytes& bytes) {
     auto size = Read32(bytes, 0);
-    auto width = Read16(bytes, 8);
-    auto height = Read16(bytes, 10);
+    auto width = Read16(bytes, kTimBlockWidthOffset);
+    auto height = Read16(bytes, kTimBlockHeightOffset);
     if (size != BlockSize(width, height) || size > bytes.size()) throw std::runtime_error("invalid TIM block size");
-    WordGrid grid{Read16(bytes, 4), Read16(bytes, 6), width, height,
+    WordGrid grid{Read16(bytes, kTimBlockXOffset), Read16(bytes, kTimBlockYOffset), width, height,
                   Words(bytes.subspan(kTimBlockHeaderBytes, size - kTimBlockHeaderBytes))};
     bytes = bytes.subspan(size);
     return grid;
@@ -102,7 +107,7 @@ void CheckPalette(u32 address, usize count, PaletteArena arena) {
 
 TimImage DecodeTim(wire::Bytes bytes) {
     if (wire::Read32(bytes, 0) != kTimMagic) throw std::runtime_error("invalid TIM magic");
-    auto flags = wire::Read32(bytes, 4);
+    auto flags = wire::Read32(bytes, kTimFlagsOffset);
     auto mode = static_cast<TimMode>(flags & kTimModeMask);
     CheckMode(mode, flags & kTimClutFlag);
     bytes = bytes.subspan(kTimFileHeaderBytes);
@@ -152,7 +157,7 @@ wire::Buffer EncodeTexture(const TextureData& texture) {
             for (usize i = 0; i < kTimTileSideWords; ++i) {
                 const auto word = grid.words[src + i];
                 out[dst + kBytesPerWord * i] = static_cast<std::byte>(word);
-                out[dst + kBytesPerWord * i + 1] = static_cast<std::byte>(word >> 8);
+                out[dst + kBytesPerWord * i + 1] = static_cast<std::byte>(word >> wire::kBitsPerByte);
             }
         }
     });

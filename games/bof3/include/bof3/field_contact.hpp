@@ -29,8 +29,10 @@ struct FieldContact {
         u32 ticks{};
     };
     struct Bounds {
-        u32 floor_tolerance{256};
-        u32 height_per_reach{128};
+        static constexpr u32 kDefaultFloorTolerance = 256u;
+        static constexpr u32 kDefaultHeightPerReach = 128u;
+        u32 floor_tolerance{kDefaultFloorTolerance};
+        u32 height_per_reach{kDefaultHeightPerReach};
     } bounds;
 
     [[nodiscard]] i32 FloorHeight(i32 actor, i32 floor) const noexcept {
@@ -72,7 +74,8 @@ struct FieldContact {
         return found;
     }
 
-    u32 push_ticks{16};
+    static constexpr u32 kDefaultPushTicks = 16u;
+    u32 push_ticks{kDefaultPushTicks};
     bool (*personal)(Role, bool, bool) noexcept = [](Role role, bool pressed, bool on_map) noexcept {
         return pressed && !on_map && role != Role::Garr && role != Role::Rei && role != Role::Pajamas &&
                role != Role::Whelp;

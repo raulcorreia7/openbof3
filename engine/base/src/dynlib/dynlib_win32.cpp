@@ -15,8 +15,9 @@ using core::PathFromUtf8;
 using core::PathToUtf8;
 
 namespace {
+constexpr u32 kMaxTempDirAttempts = 16u;
 std::atomic<u64> g_win_tmp_seq{0};
-}
+} // namespace
 
 Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
     const auto name = path_from_utf8(prefix.empty() ? StrView("engine_tmp_") : prefix);
@@ -29,7 +30,7 @@ Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
 
     // Only the creator owns the directory and may remove its tree after unloading.
     const Str stem = path_to_utf8(name) + std::to_string(static_cast<u64>(::GetCurrentProcessId())) + "_";
-    for (u32 attempt = 0; attempt < 16; ++attempt) {
+    for (u32 attempt = 0; attempt < kMaxTempDirAttempts; ++attempt) {
         const u64 seq = g_win_tmp_seq.fetch_add(1u, std::memory_order_relaxed) + 1u;
         const std::filesystem::path dir = base / path_from_utf8(stem + std::to_string(seq));
         ec.clear();

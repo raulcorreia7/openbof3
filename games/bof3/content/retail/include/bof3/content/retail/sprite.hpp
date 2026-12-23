@@ -22,9 +22,11 @@ struct SpriteRecord {
     u8 sheet, animation, mirror;
 };
 
+inline constexpr usize kSpritePaletteColorCount = 32;
+
 struct SpriteSection {
     std::vector<SpriteSheet> sheets;
-    std::vector<std::array<u16, 32>> palettes;
+    std::vector<std::array<u16, kSpritePaletteColorCount>> palettes;
     // Multiple actor animation slots can address the same stored clip.
     std::vector<u16> animation_slots;
     std::vector<SpriteAnimation> animations;

@@ -11,6 +11,11 @@ namespace bof3::importer::disc {
 
 using namespace core;
 inline constexpr usize kSectorBytes = 2048;
+inline constexpr u32 kRawSectorStride = 2352;
+inline constexpr u32 kRawXaDataOffset = 24;
+inline constexpr u32 kRawIsoDataOffset = 16;
+inline constexpr u32 kMode2SectorStride = 2336;
+inline constexpr u32 kMode2XaDataOffset = 8;
 
 struct SectorLayout {
     u32 stride;
@@ -18,7 +23,8 @@ struct SectorLayout {
 
     [[nodiscard]] constexpr u64 Offset(u64 sector) const noexcept { return sector * stride + data_offset; }
     [[nodiscard]] constexpr bool HasXa() const noexcept {
-        return (stride == 2352 && data_offset == 24) || (stride == 2336 && data_offset == 8);
+        return (stride == kRawSectorStride && data_offset == kRawXaDataOffset) ||
+               (stride == kMode2SectorStride && data_offset == kMode2XaDataOffset);
     }
 };
 

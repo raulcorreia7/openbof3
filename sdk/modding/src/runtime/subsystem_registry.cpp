@@ -21,9 +21,11 @@ inline constexpr std::array<StrView, 9> kFixedSlots = {
     return std::ranges::all_of(text, [](char ch) { return ch >= '0' && ch <= '9'; });
 }
 
+inline constexpr u32 kDecimalRadix = 10u;
+
 [[nodiscard]] Expected<Str, SubsystemError> FormatPrefixedSlot(StrView prefix, u32 index, usize digits) {
     u32 limit = 1u;
-    for (usize i = 0; i < digits; ++i) limit *= 10u;
+    for (usize i = 0; i < digits; ++i) limit *= kDecimalRadix;
     if (index >= limit) return std::unexpected(SubsystemError::InvalidSlot);
 
     Str result;
@@ -33,8 +35,8 @@ inline constexpr std::array<StrView, 9> kFixedSlots = {
     result.resize(start + digits, '0');
     u32 value = index;
     for (usize i = digits; i > 0u; --i) {
-        result[start + i - 1u] = static_cast<char>('0' + (value % 10u));
-        value /= 10u;
+        result[start + i - 1u] = static_cast<char>('0' + (value % kDecimalRadix));
+        value /= kDecimalRadix;
     }
     return result;
 }

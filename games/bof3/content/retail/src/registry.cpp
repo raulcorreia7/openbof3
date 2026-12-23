@@ -36,6 +36,24 @@ constexpr u32 kStrHeaderMagic = 0x80010160u;
 constexpr u32 kEmiMagicWord0 = 0x4854414Du; // "MATH"
 constexpr u32 kEmiMagicWord1 = 0x4C42545Fu; // "_TBL"
 constexpr u32 kTimMagic = 0x10u;
+constexpr usize kTimMinHeaderBytes = 8u;
+constexpr usize kEmiMinHeaderBytes = 16u;
+constexpr usize kEmiMagicWord0Offset = 8u;
+constexpr usize kEmiMagicWord1Offset = 12u;
+constexpr usize kStrMagicOffset = 8u;
+constexpr usize kXaSecondSubheaderOffset = 4u;
+constexpr usize kMagicScriptMinBytes = 10u;
+constexpr u32 kMagicScriptFirstOffset = 4u;
+constexpr usize kMagicScriptSlotOffset = 4u;
+constexpr u16 kMagicScriptFirstSlot = 6u;
+constexpr usize kRawSpriteMinBytes = 16u;
+constexpr u32 kRawSpriteSectionHeaderBytes = 16u;
+constexpr u32 kRawSpriteMultiSectionOffset = 12u;
+constexpr u32 kEntryTypeVramUpload = 3u;
+constexpr u32 kEntryTypeVabHeader = 6u;
+constexpr u32 kEntryTypeVabBody = 7u;
+constexpr u32 kEntryTypeCues = 8u;
+constexpr u32 kEntryTypeSep = 10u;
 
 ShopPayload ReadShops(Input input) {
     return {ParseShops(input.bytes), {input.bytes.begin(), input.bytes.end()}};
@@ -64,13 +82,13 @@ constexpr Format kEntries[]{
     Codec<[](Input i) { return ParseMessages(i.bytes); }, EncodeMessages>(
         "area-message", "area-message", [](Input i) { return i.type == 0 && i.address == i.layout.get().messages; }),
     Codec<[](Input i) { return ParseCues(i.bytes); }, EncodeCues>("cues", "audio-cues",
-                                                                  [](Input i) { return i.type == 8; }),
+                                                                  [](Input i) { return i.type == kEntryTypeCues; }),
     Codec<[](Input i) { return ParseSep(i.bytes); }, EncodeSep>("sep", "audio-sequence",
-                                                                [](Input i) { return i.type == 10; }),
-    Codec<[](Input i) { return ParseVabHeader(i.bytes); }, EncodeVabHeader>("vab-header", "audio-bank",
-                                                                            [](Input i) { return i.type == 6; }),
-    Codec<[](Input i) { return ParseVabBody(i.bytes); }, EncodeVabBody>("vab-body", "audio-bank",
-                                                                        [](Input i) { return i.type == 7; }),
+                                                                [](Input i) { return i.type == kEntryTypeSep; }),
+    Codec<[](Input i) { return ParseVabHeader(i.bytes); }, EncodeVabHeader>(
+        "vab-header", "audio-bank", [](Input i) { return i.type == kEntryTypeVabHeader; }),
+    Codec<[](Input i) { return ParseVabBody(i.bytes); }, EncodeVabBody>(
+        "vab-body", "audio-bank", [](Input i) { return i.type == kEntryTypeVabBody; }),
     Codec<[](Input i) { return ParseEncounters(i.bytes); }, EncodeEncounters>(
         "area-encounters", "area-encounters",
         [](Input i) { return i.type == 0 && i.address == i.layout.get().encounters; }),
@@ -80,9 +98,11 @@ constexpr Format kEntries[]{
     Codec<[](Input i) { return ParseScript(i.bytes); }, EncodeScript>(
         "bmagic-script", "bmagic-script",
         [](Input i) {
-            return i.type == 0 && (i.address == i.layout.get().magic_script ||
-                                   (i.address == i.layout.get().sprite_magic && i.bytes.size() >= 10 &&
-                                    wire::Read32(i.bytes, 0) == 4 && wire::Read16(i.bytes, 4) == 6));
+            return i.type == 0 &&
+                   (i.address == i.layout.get().magic_script ||
+                    (i.address == i.layout.get().sprite_magic && i.bytes.size() >= kMagicScriptMinBytes &&
+                     wire::Read32(i.bytes, 0) == kMagicScriptFirstOffset &&
+                     wire::Read16(i.bytes, kMagicScriptSlotOffset) == kMagicScriptFirstSlot));
         }),
     Codec<[](Input i) { return ParseScript(i.bytes); }, EncodeScript>(
         "area-script", "area-script", [](Input i) { return i.type == 0 && i.address == i.layout.get().area_script; }),
@@ -101,12 +121,13 @@ constexpr Format kEntries[]{
             return i.type == 0 &&
                    (i.address == i.layout.get().sprite_magic ||
                     std::ranges::contains(i.layout.get().sprites, i.address)) &&
-                   i.bytes.size() >= 16 &&
-                   (wire::Read32(i.bytes, 0) == 16 ||
-                    (wire::Read32(i.bytes, 0) == 12 && wire::Read32(i.bytes, 12) == 16));
+                   i.bytes.size() >= kRawSpriteMinBytes &&
+                   (wire::Read32(i.bytes, 0) == kRawSpriteSectionHeaderBytes ||
+                    (wire::Read32(i.bytes, 0) == kRawSpriteMultiSectionOffset &&
+                     wire::Read32(i.bytes, kRawSpriteMultiSectionOffset) == kRawSpriteSectionHeaderBytes));
         }),
-    Codec<[](Input i) { return ParseTexture(i.address, i.bytes); }, EncodeTexture>("vram-upload", "texture",
-                                                                                   [](Input i) { return i.type == 3; }),
+    Codec<[](Input i) { return ParseTexture(i.address, i.bytes); }, EncodeTexture>(
+        "vram-upload", "texture", [](Input i) { return i.type == kEntryTypeVramUpload; }),
     Codec<[](Input i) { return ParsePalette(i.address, i.bytes, i.layout.get().palettes); }, EncodePalette>(
         "clut", "palette",
         [](Input i) {
@@ -116,29 +137,34 @@ constexpr Format kEntries[]{
 };
 
 constexpr Format kExplicitFormats[]{
-    Codec<[](Input i) { return ParseStr(i.bytes); }, EncodeStr>(
-        "str", "movie",
-        [](Input i) { return i.bytes.size() >= kXaSectorBytes && wire::Read32(i.bytes, 8) == kStrHeaderMagic; }),
-    Codec<[](Input i) { return ParseXa(i.bytes); }, EncodeXa>("xa", "audio-stream",
-                                                              [](Input i) {
-                                                                  return i.bytes.size() == kXaSectorBytes &&
-                                                                         wire::Read32(i.bytes, 0) ==
-                                                                             wire::Read32(i.bytes, 4);
-                                                              }),
+    Codec<[](Input i) { return ParseStr(i.bytes); }, EncodeStr>("str", "movie",
+                                                                [](Input i) {
+                                                                    return i.bytes.size() >= kXaSectorBytes &&
+                                                                           wire::Read32(i.bytes, kStrMagicOffset) ==
+                                                                               kStrHeaderMagic;
+                                                                }),
+    Codec<[](Input i) { return ParseXa(i.bytes); }, EncodeXa>(
+        "xa", "audio-stream",
+        [](Input i) {
+            return i.bytes.size() == kXaSectorBytes &&
+                   wire::Read32(i.bytes, 0) == wire::Read32(i.bytes, kXaSecondSubheaderOffset);
+        }),
     Codec<[](Input i) { return ParseAbilities(i.bytes); }, EncodeAbilities>(
         "abilities", "data-table", [](Input i) { return i.type == 0 && i.address == i.layout.get().game; }),
     Codec<[](Input i) { return ParseAnimation(i.bytes); }, EncodeAnimation>("animation", "animation",
                                                                             [](Input) { return false; }),
-    Codec<[](Input i) { return ParseEmi(i.bytes); }, EncodeEmi>("emi", "archive",
-                                                                [](Input i) {
-                                                                    return i.bytes.size() >= 16 &&
-                                                                           wire::Read32(i.bytes, 8) == kEmiMagicWord0 &&
-                                                                           wire::Read32(i.bytes, 12) == kEmiMagicWord1;
-                                                                }),
+    Codec<[](Input i) { return ParseEmi(i.bytes); }, EncodeEmi>(
+        "emi", "archive",
+        [](Input i) {
+            return i.bytes.size() >= kEmiMinHeaderBytes &&
+                   wire::Read32(i.bytes, kEmiMagicWord0Offset) == kEmiMagicWord0 &&
+                   wire::Read32(i.bytes, kEmiMagicWord1Offset) == kEmiMagicWord1;
+        }),
     Codec<ReadShops, WriteShops>("shops", "data-table",
                                  [](Input i) { return i.type == 0 && i.address == i.layout.get().game; }),
     Codec<[](Input i) { return DecodeTim(i.bytes); }, EncodeTim>(
-        "tim", "texture", [](Input i) { return i.bytes.size() >= 8 && wire::Read32(i.bytes, 0) == kTimMagic; }),
+        "tim", "texture",
+        [](Input i) { return i.bytes.size() >= kTimMinHeaderBytes && wire::Read32(i.bytes, 0) == kTimMagic; }),
 };
 
 constexpr auto kRegistry = [] {

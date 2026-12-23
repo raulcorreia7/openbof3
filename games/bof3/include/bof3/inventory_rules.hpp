@@ -49,7 +49,8 @@ struct InventoryRules {
     }
 
     struct Rewards {
-        Quantity duration{30};
+        static constexpr Quantity kDefaultDurationTicks = 30;
+        Quantity duration{kDefaultDurationTicks};
 
         // Grant at least one unit per tick. A zero duration pays immediately.
         [[nodiscard]] constexpr Quantity Step(Quantity pool) const noexcept {

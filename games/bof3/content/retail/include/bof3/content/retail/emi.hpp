@@ -14,6 +14,7 @@ using namespace core;
 inline constexpr usize kEmiHeaderSize = 0x10;
 inline constexpr usize kEmiTocEntrySize = 0x10;
 inline constexpr usize kEmiSectorSize = 0x800;
+inline constexpr usize kEmiMagicSize = 8;
 
 struct EmiEntry {
     u64 offset = 0;
@@ -28,7 +29,7 @@ struct EmiEntry {
 
 struct EmiArchive {
     u32 version = 0;
-    std::array<std::byte, 8> magic{};
+    std::array<std::byte, kEmiMagicSize> magic{};
     std::vector<std::byte> header_padding;
     std::vector<EmiEntry> entries;
     std::vector<std::byte> trailing_padding;

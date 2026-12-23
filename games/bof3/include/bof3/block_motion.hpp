@@ -59,13 +59,26 @@ struct BlockMotion {
     static constexpr i32 kPushSpeed = 2;
     static constexpr u32 kBlockHeight = 0x10;
     static constexpr u32 kBlockCode = 0x11;
+    static constexpr u32 kByteMask = 0xFFu;
+    static constexpr u32 kCellTypeMask = 0xF0u;
+    static constexpr u32 kCellCodeThreshold = 0xC0u;
+    static constexpr u32 kCellCodeHazard = 0x80u;
+    static constexpr u32 kCellCodeAltBlocked = 0xA0u;
+    static constexpr u32 kCellCodeSplit = 0x20u;
+    static constexpr u32 kWholeFixedMask = 0xFFFF0000u;
+    static constexpr u32 kFixedOne = 0x10000u;
+    static constexpr u32 kFixedShift = 16u;
+    static constexpr u32 kShiftRightCell = 8u;
+    static constexpr u32 kShiftBelowCell = 16u;
+    static constexpr u32 kShiftDiagCell = 24u;
     static constexpr i32 kAngelX = (17 << 16) + 0x8000;
     static constexpr i32 kAngelY = (74 << 16) + 0x8000;
 
     bool (*solid)(u32 cell_code) noexcept = [](u32 code) noexcept {
-        const u32 low = code & 0xFFu;
-        const u32 high = code & 0xF0u;
-        return low != 0u && low != 0xC0u && high != 0x80u && high != 0xA0u && low != 0x20u;
+        const u32 low = code & kByteMask;
+        const u32 high = code & kCellTypeMask;
+        return low != 0u && low != kCellCodeThreshold && high != kCellCodeHazard && high != kCellCodeAltBlocked &&
+               low != kCellCodeSplit;
     };
 
     Response (*push_response)(bool blocked) noexcept = [](bool blocked) noexcept {
@@ -105,17 +118,17 @@ struct BlockMotion {
     };
 
     bool (*blocked)(PathProbe) noexcept = [](PathProbe probe) noexcept {
-        const u32 index = static_cast<u32>(probe.find(probe.x, probe.y, 1)) & 0xFFu;
-        if (index != 0xFFu) probe.signal(index);
+        const u32 index = static_cast<u32>(probe.find(probe.x, probe.y, 1)) & kByteMask;
+        if (index != kByteMask) probe.signal(index);
 
-        const auto base_x = static_cast<i32>(static_cast<u32>(probe.x) & 0xFFFF0000u);
-        const auto base_y = static_cast<i32>(static_cast<u32>(probe.y) & 0xFFFF0000u);
-        const i32 cell_x = static_cast<i16>(static_cast<u16>(static_cast<u32>(base_x) >> 16));
-        const i32 cell_y = static_cast<i16>(static_cast<u16>(static_cast<u32>(base_y) >> 16));
+        const auto base_x = static_cast<i32>(static_cast<u32>(probe.x) & kWholeFixedMask);
+        const auto base_y = static_cast<i32>(static_cast<u32>(probe.y) & kWholeFixedMask);
+        const i32 cell_x = static_cast<i16>(static_cast<u16>(static_cast<u32>(base_x) >> kFixedShift));
+        const i32 cell_y = static_cast<i16>(static_cast<u16>(static_cast<u32>(base_y) >> kFixedShift));
         const i32 next_x = static_cast<i16>(static_cast<u16>(cell_x) + 1u);
         const i32 next_y = static_cast<i16>(static_cast<u16>(cell_y) + 1u);
-        const auto one_x = static_cast<i32>(static_cast<u32>(base_x) + 0x10000u);
-        const auto one_y = static_cast<i32>(static_cast<u32>(base_y) + 0x10000u);
+        const auto one_x = static_cast<i32>(static_cast<u32>(base_x) + kFixedOne);
+        const auto one_y = static_cast<i32>(static_cast<u32>(base_y) + kFixedOne);
 
         if (probe.solid(cell_x, cell_y)) return true;
         const i32 dist0 = static_cast<i16>(probe.height(base_x, base_y));
@@ -131,16 +144,16 @@ struct BlockMotion {
 private:
     // The high bytes retain their slot even if an aligned edge skips a neighbour.
     static void VisitCells(i32 fixed_x, i32 fixed_y, auto visit) noexcept {
-        const i32 x = fixed_x >> 16;
-        const i32 y = fixed_y >> 16;
+        const i32 x = fixed_x >> kFixedShift;
+        const i32 y = fixed_y >> kFixedShift;
         const bool right = static_cast<u16>(fixed_x) != 0u;
         const bool below = static_cast<u16>(fixed_y) != 0u;
         const auto nx = static_cast<i16>(x + 1);
         const auto ny = static_cast<i16>(y + 1);
         visit(x, y, 0u);
-        if (right) visit(nx, y, 8u);
-        if (below) visit(x, ny, 16u);
-        if (right && below) visit(nx, ny, 24u);
+        if (right) visit(nx, y, kShiftRightCell);
+        if (below) visit(x, ny, kShiftBelowCell);
+        if (right && below) visit(nx, ny, kShiftDiagCell);
     }
 
 public:
@@ -148,7 +161,7 @@ public:
         u32 saved{};
         VisitCells(fixed_x, fixed_y, [&](i32 x, i32 y, u32 shift) {
             fx.height_set(x, y, kBlockHeight);
-            saved |= (fx.cell_get(x, y) & 0xFFu) << shift;
+            saved |= (fx.cell_get(x, y) & kByteMask) << shift;
             fx.cell_set(x, y, kBlockCode);
         });
         return saved;
@@ -158,7 +171,7 @@ public:
                                                               CellEffects fx) noexcept {
         VisitCells(fixed_x, fixed_y, [&](i32 x, i32 y, u32 shift) {
             fx.height_set(x, y, 0u);
-            fx.cell_set(x, y, (saved >> shift) & 0xFFu);
+            fx.cell_set(x, y, (saved >> shift) & kByteMask);
         });
     };
 

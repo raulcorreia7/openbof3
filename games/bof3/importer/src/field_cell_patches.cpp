@@ -34,6 +34,17 @@ struct DescriptorInterner {
     }
 };
 
+constexpr f32 kCornerHeightScale = 16.0f;
+constexpr usize kCornerCount = 4u;
+constexpr usize kLastCornerIndex = kCornerCount - 1u;
+constexpr u32 kByteMask = 0xffu;
+constexpr u32 kSubkindShiftBits = 16u;
+constexpr u32 kSubkindMask = 0xfu;
+constexpr u32 kByteShift1 = 8u;
+constexpr u32 kByteShift2 = 16u;
+constexpr u32 kByteShift3 = 24u;
+constexpr usize kPatchWordsStride3 = 3u;
+
 bof3::CellPatch& GetOrCreatePatch(const MapLayout& layout, const std::vector<u32>& descriptors, u16 gate, u8 col,
                                   u8 row, ankerl::unordered_dense::map<u16, usize>& cell_to_patch,
                                   bof3::FieldMap& area) {
@@ -50,8 +61,10 @@ bof3::CellPatch& GetOrCreatePatch(const MapLayout& layout, const std::vector<u32
     patch.grid = base.grid < descriptors.size() ? base.grid : 0u;
     patch.code = base.code;
     patch.flags = bof3::DecodeCellCodeFlags(base.code);
-    patch.corners = {static_cast<f32>(base.corners[0]) / 16.0f, static_cast<f32>(base.corners[1]) / 16.0f,
-                     static_cast<f32>(base.corners[2]) / 16.0f, static_cast<f32>(base.corners[3]) / 16.0f};
+    patch.corners = {static_cast<f32>(base.corners[0]) / kCornerHeightScale,
+                     static_cast<f32>(base.corners[1]) / kCornerHeightScale,
+                     static_cast<f32>(base.corners[2]) / kCornerHeightScale,
+                     static_cast<f32>(base.corners[kLastCornerIndex]) / kCornerHeightScale};
     cell_to_patch.emplace(key, area.cell_patches.size());
     area.cell_patches.push_back(patch);
     return area.cell_patches.back();
@@ -61,19 +74,19 @@ usize ApplyCellPatchCommand(const MapLayout& layout, const MapObject& object, us
                             ankerl::unordered_dense::map<u16, usize>& cell_to_patch, bof3::FieldMap& area) {
     const auto& words = object.words;
     const u32 head = words[index];
-    const u8 row = static_cast<u8>(head & 0xffu);
-    const u8 col = static_cast<u8>((head >> 8u) & 0xffu);
-    const u8 kind = static_cast<u8>(head >> 24u);
+    const u8 row = static_cast<u8>(head & kByteMask);
+    const u8 col = static_cast<u8>((head >> kByteShift1) & kByteMask);
+    const u8 kind = static_cast<u8>(head >> kByteShift3);
     const bool in_bounds = col < layout.width && row < layout.height;
 
     if (kind == 0u) {
         if (index + 2u >= words.size()) return words.size();
-        if (in_bounds && ((head >> 16u) & 0xfu) == 0u) {
+        if (in_bounds && ((head >> kSubkindShiftBits) & kSubkindMask) == 0u) {
             if (const auto slot = interner.Intern(words[index + 2u])) {
                 GetOrCreatePatch(layout, interner.descriptors, object.tag, col, row, cell_to_patch, area).grid = *slot;
             }
         }
-        return index + 3u;
+        return index + kPatchWordsStride3;
     }
     if (kind == 1u) {
         return (index + 1u >= words.size()) ? words.size() : (index + 2u);
@@ -84,18 +97,18 @@ usize ApplyCellPatchCommand(const MapLayout& layout, const MapObject& object, us
             const u32 packed = words[index + 2u];
             auto& patch = GetOrCreatePatch(layout, interner.descriptors, object.tag, col, row, cell_to_patch, area);
             patch.corners = {
-                static_cast<f32>(static_cast<i8>(packed & 0xffu)) / 16.0f,
-                static_cast<f32>(static_cast<i8>((packed >> 8u) & 0xffu)) / 16.0f,
-                static_cast<f32>(static_cast<i8>((packed >> 16u) & 0xffu)) / 16.0f,
-                static_cast<f32>(static_cast<i8>((packed >> 24u) & 0xffu)) / 16.0f,
+                static_cast<f32>(static_cast<i8>(packed & kByteMask)) / kCornerHeightScale,
+                static_cast<f32>(static_cast<i8>((packed >> kByteShift1) & kByteMask)) / kCornerHeightScale,
+                static_cast<f32>(static_cast<i8>((packed >> kByteShift2) & kByteMask)) / kCornerHeightScale,
+                static_cast<f32>(static_cast<i8>((packed >> kByteShift3) & kByteMask)) / kCornerHeightScale,
             };
             patch.has_corners = true;
         }
-        return index + 3u;
+        return index + kPatchWordsStride3;
     }
     if (index + 1u >= words.size()) return words.size();
     if (in_bounds) {
-        const u8 patched_code = static_cast<u8>((words[index + 1u] >> 16u) & 0xffu);
+        const u8 patched_code = static_cast<u8>((words[index + 1u] >> kByteShift2) & kByteMask);
         auto& patch = GetOrCreatePatch(layout, interner.descriptors, object.tag, col, row, cell_to_patch, area);
         patch.code = patched_code;
         patch.flags = bof3::DecodeCellCodeFlags(patched_code);

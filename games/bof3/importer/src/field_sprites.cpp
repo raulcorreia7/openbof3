@@ -19,6 +19,7 @@ constexpr u32 kAreaPaletteAddr = 0x80035800u;
 constexpr u16 kAreaMinTexPage = 7u;
 constexpr u32 kAreaTexPageWords = 64u;
 constexpr u32 kAreaPaletteBase = 4096u;
+constexpr u32 kAreaTextureFileType = 3u;
 constexpr i32 kMaxLayeredWidth = 1024;
 constexpr i32 kMaxLayeredHeight = 512;
 
@@ -46,7 +47,7 @@ void AccumulateLayerBounds(const SpriteAnimation& clip, SpriteLayer layer, Battl
 AreaSprites::AreaSprites(const EmiArchive& archive)
     : m_table(ParseActors(Entry(archive, kUsaAddresses.actors))),
       m_scripts(ParseScript(Entry(archive, kUsaAddresses.area_script))),
-      m_texture(ParseTexture(kAreaUploadAddr, Entry(archive, kAreaUploadAddr, 3u))),
+      m_texture(ParseTexture(kAreaUploadAddr, Entry(archive, kAreaUploadAddr, kAreaTextureFileType))),
       m_colors(ParsePalette(kAreaPaletteAddr, Entry(archive, kAreaPaletteAddr))) {
     m_table.ValidateSections(m_scripts.Sections().size());
 }

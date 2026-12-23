@@ -33,6 +33,14 @@ constexpr u16 kInnActorId = 510u;
 constexpr u16 kMineWhelpActorId = 404u;
 constexpr u32 kKaiserUploadAddr = 0x0a000400u;
 constexpr u32 kKaiserPaletteAddr = 0x80033c00u;
+constexpr usize kReadyRecordDefault = 4u;
+constexpr usize kWalkFrameRight = 4u;
+constexpr usize kMineWhelpFrameAlt = 3u;
+constexpr usize kShopSlot = 7u;
+constexpr usize kInnSlot = 8u;
+constexpr u32 kTextureFileType = 3u;
+constexpr u32 kByteBits = 8u;
+constexpr u32 kByteMask = 0xFFu;
 constexpr u32 kFallbackFrameTicks = 8u;
 
 PackedSprite ReadPackedGroup(const CatalogSource& disc, StrView path) {
@@ -84,7 +92,7 @@ void AppendSafe(std::vector<RenderImage>& result, std::vector<BattleAnimation>* 
 
 void AssignPartyGroup(const CatalogSource& disc, std::vector<RenderImage>& result,
                       std::vector<BattleAnimation>* animations, const Str& suffix,
-                      std::array<Opt<usize>, 3> positions) {
+                      std::array<Opt<usize>, sprites::kPartyGroupSize> positions) {
     // Right-facing battle stances in party order. Momo and Garr use different records.
     constexpr std::array<usize, 7> kReadyRecords{4u, 4u, 4u, 4u, 8u, 4u, 5u};
     const auto packed = ReadPackedGroup(disc, "bin/plchar/pl" + suffix);
@@ -103,7 +111,7 @@ void AssignPartyGroup(const CatalogSource& disc, std::vector<RenderImage>& resul
         try {
             result[slot] = Pose(parts[i], kStandRecord, 0u);
             result[kFieldStride + slot] = Pose(parts[i], walk, 2u, reverse);
-            result[2u * kFieldStride + slot] = Pose(parts[i], walk, 4u, reverse);
+            result[2u * kFieldStride + slot] = Pose(parts[i], walk, kWalkFrameRight, reverse);
             result[kBattleBase + slot] = Pose(poses[i], kReadyRecords.at(slot), 0u);
             if (animations) {
                 auto& action = animations->at(kBattleBase + slot);
@@ -149,19 +157,19 @@ void SelectKaiserClips(const ScriptSection& section, const SpriteAnimation*& idl
 }
 
 RenderImage LoadKaiserDragon(const CatalogSource& disc, BattleAnimation* anim) {
-    constexpr std::array<StrView, 3> kPaths{"bin/bmagic/kaizar_d.emi", "bin/bmagic/kaizar_n.emi",
-                                            "bin/bmagic/kaizar_f.emi"};
+    constexpr std::array<StrView, sprites::kPartyGroupSize> kPaths{"bin/bmagic/kaizar_d.emi", "bin/bmagic/kaizar_n.emi",
+                                                                   "bin/bmagic/kaizar_f.emi"};
     const auto archive = TryReadFirstArchive(disc, kPaths);
     if (!archive) throw std::runtime_error("missing Kaiser Dragon archive");
     const auto script = ParseScript(Entry(*archive, kUsaAddresses.sprite_magic, 0u));
-    const auto tex = ParseTexture(kKaiserUploadAddr, Entry(*archive, kKaiserUploadAddr, 3u));
+    const auto tex = ParseTexture(kKaiserUploadAddr, Entry(*archive, kKaiserUploadAddr, kTextureFileType));
     const auto pal = ParsePalette(kKaiserPaletteAddr, Entry(*archive, kKaiserPaletteAddr, 0u));
     if (script.Sections().empty()) throw std::runtime_error("empty Kaiser Dragon script");
     const auto sample = [&](u32 x, u32 y) -> u32 {
         const u32 col = x / 2u;
         if (y >= tex.image.height || col >= tex.image.width) return 0u;
         const u32 word = tex.image.words[usize{y} * tex.image.width + col];
-        const u32 index = (word >> ((x & 1u) * 8u)) & 0xFFu;
+        const u32 index = (word >> ((x & 1u) * kByteBits)) & kByteMask;
         return index < pal.colors.size() ? u32{pal.colors[index]} : 0u;
     };
     const SpriteAnimation* idle_clip = nullptr;
@@ -193,7 +201,7 @@ void AppendExtendedSprites(const CatalogSource& disc, std::vector<RenderImage>& 
         const auto battle_cabin = ReadPackedGroup(disc, "bin/bplchar/bpld349.emi");
         const auto battle_sections = battle_cabin.Sprite().Sections();
         if (battle_sections.size() <= 2u) throw std::runtime_error("missing pajama battle section");
-        return DecodeSectionBattle(battle_sections[2], 4u, kAttackRecord, false, 0u, nullptr, anim);
+        return DecodeSectionBattle(battle_sections[2], kReadyRecordDefault, kAttackRecord, false, 0u, nullptr, anim);
     });
     // Slots 51..52: Adult Ryu (char 7) and Adult Nina (char 8) from bpld278.emi.
     Opt<PackedSprite> adult_group;
@@ -207,8 +215,8 @@ void AppendExtendedSprites(const CatalogSource& disc, std::vector<RenderImage>& 
             if (!adult_group || adult_group->Sprite().Sections().size() <= section_idx) {
                 throw std::runtime_error("missing adult party battle archive");
             }
-            return DecodeSectionBattle(adult_group->Sprite().Sections()[section_idx], 4u, kAttackRecord, false, 0u,
-                                       nullptr, anim);
+            return DecodeSectionBattle(adult_group->Sprite().Sections()[section_idx], kReadyRecordDefault,
+                                       kAttackRecord, false, 0u, nullptr, anim);
         });
     }
     // Slot 53: Kaiser Dragon battle sprite.
@@ -220,7 +228,8 @@ void AppendExtendedSprites(const CatalogSource& disc, std::vector<RenderImage>& 
         if (!archive) throw std::runtime_error("missing Weretiger battle archive");
         const auto data = ParseSprite(Entry(*archive, kUsaAddresses.sprites.front()));
         if (data.Sections().empty()) throw std::runtime_error("invalid Weretiger sprite");
-        return DecodeSectionBattle(data.Sections().front(), 4u, kAttackRecord, false, 0u, nullptr, anim);
+        return DecodeSectionBattle(data.Sections().front(), kReadyRecordDefault, kAttackRecord, false, 0u, nullptr,
+                                   anim);
     });
     // Slots 55..63: Alternate elemental/paired dragon palettes for drg00..drg08 (palette row 1).
     for (u32 form = 0; form < kDragonFormCount; ++form) {
@@ -243,13 +252,13 @@ std::vector<RenderImage> PartySprites(const CatalogSource& disc, std::vector<Bat
     std::vector<RenderImage> result(kDragonBase);
     result.reserve(kTotalSlots);
     if (animations) animations->resize(kTotalSlots);
-    AssignPartyGroup(disc, result, animations, "012.emi", {0, 1, 6});            // Ryu, Nina, Garr
-    AssignPartyGroup(disc, result, animations, "034.emi", {std::nullopt, 3, 2}); // Teepo, Rei
-    AssignPartyGroup(disc, result, animations, "567.emi", {4, 5, std::nullopt}); // Momo, Peco
+    AssignPartyGroup(disc, result, animations, "012.emi", {sprites::kSlotRyu, sprites::kSlotNina, sprites::kSlotGarr});
+    AssignPartyGroup(disc, result, animations, "034.emi", {std::nullopt, sprites::kSlotTeepo, sprites::kSlotRei});
+    AssignPartyGroup(disc, result, animations, "567.emi", {sprites::kSlotMomo, sprites::kSlotPeco, std::nullopt});
     // The first area000 shop and inn are actor IDs 0x1ff and 0x1fe in the service table.
     const AreaSprites actors(ReadArchive(disc, "bin/world00/area000.emi"));
-    result.at(7) = actors.Render(kShopActorId, 1u, true);
-    result.at(8) = actors.Render(kInnActorId, 1u, true);
+    result.at(kShopSlot) = actors.Render(kShopActorId, 1u, true);
+    result.at(kInnSlot) = actors.Render(kInnActorId, 1u, true);
 
     for (u32 form = 0; form < kDragonFormCount; ++form) {
         const Str path = "bin/bplchar/drg0" + std::to_string(form) + "_00.emi";
@@ -259,17 +268,17 @@ std::vector<RenderImage> PartySprites(const CatalogSource& disc, std::vector<Bat
     const AreaSprites mine(ReadArchive(disc, "bin/world00/area002.emi"));
     result.push_back(mine.Render(kMineWhelpActorId));
     result.push_back(mine.Render(kMineWhelpActorId, 1u, false, 0u));
-    result.push_back(mine.Render(kMineWhelpActorId, 1u, false, 3u));
+    result.push_back(mine.Render(kMineWhelpActorId, 1u, false, kMineWhelpFrameAlt));
     result.push_back(LoadDragonPose(disc, result, animations, "bin/bplchar/papyd00.emi", false));
 
     // Scene_InitOpeningParty loads Teepo, Rei and Ryu in pajamas (character 9).
     const auto cabin = ReadPackedGroup(disc, "bin/plchar/pl349.emi");
     const auto sections = cabin.Sprite().Sections();
-    if (sections.size() != 3u) throw std::runtime_error("invalid cabin sprite group");
+    if (sections.size() != sprites::kPartyGroupSize) throw std::runtime_error("invalid cabin sprite group");
     const auto& pajamas = sections[2];
     result.push_back(Pose(pajamas, kStandRecord, 0u));
     result.push_back(Pose(pajamas, kWalkRecordDefault, 2u));
-    result.push_back(Pose(pajamas, kWalkRecordDefault, 4u));
+    result.push_back(Pose(pajamas, kWalkRecordDefault, kWalkFrameRight));
 
     AppendExtendedSprites(disc, result, animations);
     return result;

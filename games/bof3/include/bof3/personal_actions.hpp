@@ -33,11 +33,14 @@ enum class FieldTurnFinish : u8 {
 };
 
 struct FieldTurnProfile {
+    static constexpr u8 kDefaultFacingBack = 3u;
+    static constexpr u8 kDefaultFacingAway = 5u;
+
     FieldTurnKind kind{FieldTurnKind::Clear};
-    u8 facing_back{3};
-    u8 facing_away{5};
-    u8 script40_facing{3};
-    u8 script41_facing{5};
+    u8 facing_back{kDefaultFacingBack};
+    u8 facing_away{kDefaultFacingAway};
+    u8 script40_facing{kDefaultFacingBack};
+    u8 script41_facing{kDefaultFacingAway};
     FieldTurnFinish finish{FieldTurnFinish::EndRoute};
 };
 
@@ -52,8 +55,10 @@ enum class PersonalActionKind : u8 {
 };
 
 struct PersonalActionProfile {
+    static constexpr u8 kDefaultCueScale = 10u;
+
     PersonalActionKind kind{PersonalActionKind::Clear};
-    u8 cue_scale{10};
+    u8 cue_scale{kDefaultCueScale};
     u8 windup_ticks{0};
     bool adult_height_check{false};
     bool has_cue{false};
@@ -138,7 +143,8 @@ struct PersonalActionRules {
     };
 
     struct SpawnParams {
-        i32 z_offset{0x100};
+        static constexpr i32 kDefaultZOffset = 0x100;
+        i32 z_offset{kDefaultZOffset};
         u8 link{0};
     };
 

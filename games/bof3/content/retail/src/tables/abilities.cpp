@@ -8,21 +8,24 @@
 namespace bof3::retail {
 namespace {
 
+constexpr usize kMaxAbilityCount = 256;
+constexpr usize kAbilityRowBytes = 20;
+
 void CheckCount(usize count) {
-    if (count == 0 || count > 256) throw std::runtime_error("invalid ability count for byte indices");
+    if (count == 0 || count > kMaxAbilityCount) throw std::runtime_error("invalid ability count for byte indices");
 }
 
 } // namespace
 
 AbilityTable ParseAbilities(wire::Bytes payload, usize offset, usize count) {
     CheckCount(count);
-    if (offset > payload.size() || count > (payload.size() - offset) / 20)
+    if (offset > payload.size() || count > (payload.size() - offset) / kAbilityRowBytes)
         throw std::runtime_error("truncated ability table");
     std::vector<Ability> rows(count);
     auto pos = offset;
     for (auto& row : rows) {
-        std::ranges::copy(payload.subspan(pos, 12), row.name.begin());
-        pos += 12;
+        std::ranges::copy(payload.subspan(pos, kAbilityNameBytes), row.name.begin());
+        pos += kAbilityNameBytes;
         for (auto* field : {&row.flags, &row.type, &row.cost, &row.power, &row.elements, &row.ability_flags})
             *field = std::to_integer<u8>(payload[pos++]);
         std::ranges::copy(payload.subspan(pos, 2), row.reserved.begin());

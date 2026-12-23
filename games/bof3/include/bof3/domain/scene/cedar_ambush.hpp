@@ -5,7 +5,42 @@
 
 namespace bof3::cedar_scene {
 
+namespace detail::ambush {
+inline constexpr i32 kLiftStartRequest = 31;
+inline constexpr i32 kPromptRequest = 40;
+inline constexpr i32 kReadyRequest = 42;
+inline constexpr i32 kPhaseLiftSettled = 3;
+inline constexpr i32 kPhaseLiftReady = 4;
+
+inline constexpr i32 kPhaseRoadStart = 10;
+inline constexpr i32 kPhaseRoadTrack = 11;
+inline constexpr i32 kPhaseRoadFirstMove = 12;
+inline constexpr i32 kPhaseRoadFirstShot = 13;
+inline constexpr i32 kPhaseRoadSecondMove = 14;
+inline constexpr i32 kRoadFirstShotRequest = 3;
+inline constexpr i32 kRoadResumeRequest = 4;
+
+inline constexpr i32 kPhaseShotTheme = 17;
+inline constexpr i32 kPhaseShotMiddle = 18;
+inline constexpr i32 kPhaseShotClose = 19;
+inline constexpr i32 kPhaseShotLast = 20;
+inline constexpr i32 kPhaseShotLock = 21;
+inline constexpr i32 kPhaseShotEnd = 22;
+inline constexpr i32 kShotThemeRequest = 10;
+inline constexpr i32 kShotMiddleRequest = 11;
+inline constexpr i32 kShotCloseRequest = 16;
+inline constexpr i32 kShotLastRequest = 24;
+inline constexpr i32 kShotLockRequest = 25;
+inline constexpr i32 kShotEndRequest = 34;
+
+inline constexpr i32 kPhasePlateEnter = 10;
+inline constexpr i32 kPhasePlateInside = 11;
+inline constexpr i32 kPhasePlateAward = 12;
+inline constexpr i32 kPlateAwardRequest = 22;
+} // namespace detail::ambush
+
 [[nodiscard]] constexpr Cue AdvanceAmbushLift(State& state, const Rules& rules, Input input) noexcept {
+    namespace k = detail::ambush;
     switch (state.phase) {
     case 0:
         state.phase = 1;
@@ -13,16 +48,16 @@ namespace bof3::cedar_scene {
     case 1:
     case 2: {
         const bool rising = state.phase == 1;
-        if (!rising && state.request != 31) return {};
+        if (!rising && state.request != k::kLiftStartRequest) return {};
         if (input.next_tick < rules.pan_ticks)
             return {.kind = Cue::Lift, .offset = rising ? rules.lift : -rules.lift, .tick = input.next_tick};
         ++state.phase;
         return {.kind = Cue::Settle, .offset = rising ? rules.height : 0};
     }
-    case 3:
-        return {state.request == 40 ? Cue::Prompt : Cue::None};
-    case 4:
-        if (state.request == 42 && !input.moving) {
+    case k::kPhaseLiftSettled:
+        return {state.request == k::kPromptRequest ? Cue::Prompt : Cue::None};
+    case k::kPhaseLiftReady:
+        if (state.request == k::kReadyRequest && !input.moving) {
             state.phase = 0;
             return {Cue::AmbushReady};
         }
@@ -33,28 +68,29 @@ namespace bof3::cedar_scene {
 }
 
 [[nodiscard]] constexpr Cue AdvanceAmbushShots(State& state, const Rules& rules, Input input) noexcept {
+    namespace k = detail::ambush;
     switch (state.phase) {
-    case 17:
-        if (state.request == 10) {
-            state.phase = 18;
+    case k::kPhaseShotTheme:
+        if (state.request == k::kShotThemeRequest) {
+            state.phase = k::kPhaseShotMiddle;
             return {Cue::Theme};
         }
         return {};
-    case 18:
-        return state.request == 11 ? Cue{.kind = Cue::Shot, .angle = rules.middle} : Cue{};
-    case 19:
-        return state.request == 16 ? Cue{.kind = Cue::Shot, .angle = rules.close} : Cue{};
-    case 20:
-        return state.request == 24 ? Cue{.kind = Cue::LastShot, .angle = rules.middle} : Cue{};
-    case 21:
+    case k::kPhaseShotMiddle:
+        return state.request == k::kShotMiddleRequest ? Cue{.kind = Cue::Shot, .angle = rules.middle} : Cue{};
+    case k::kPhaseShotClose:
+        return state.request == k::kShotCloseRequest ? Cue{.kind = Cue::Shot, .angle = rules.close} : Cue{};
+    case k::kPhaseShotLast:
+        return state.request == k::kShotLastRequest ? Cue{.kind = Cue::LastShot, .angle = rules.middle} : Cue{};
+    case k::kPhaseShotLock:
         if (!input.actor_busy) {
-            state.phase = 22;
-            state.request = 25;
+            state.phase = k::kPhaseShotEnd;
+            state.request = k::kShotLockRequest;
             return {Cue::Lock};
         }
         return {};
-    case 22:
-        if (state.request == 34) {
+    case k::kPhaseShotEnd:
+        if (state.request == k::kShotEndRequest) {
             state = {.request = state.request};
             return {Cue::AmbushEnd};
         }
@@ -65,28 +101,29 @@ namespace bof3::cedar_scene {
 }
 
 [[nodiscard]] constexpr Cue AdvanceAmbushRoad(State& state, const Rules& rules, Input input) noexcept {
-    if (state.phase >= 17) return AdvanceAmbushShots(state, rules, input);
+    namespace k = detail::ambush;
+    if (state.phase >= k::kPhaseShotTheme) return AdvanceAmbushShots(state, rules, input);
     switch (state.phase) {
-    case 10:
-        state.phase = 11;
+    case k::kPhaseRoadStart:
+        state.phase = k::kPhaseRoadTrack;
         return {Cue::RoadParty};
-    case 11:
+    case k::kPhaseRoadTrack:
         if (state.request == 1) {
-            state.phase = 12;
+            state.phase = k::kPhaseRoadFirstMove;
             return {.kind = Cue::Track, .target = rules.outlook, .speed = rules.speed};
         }
         return {};
-    case 12:
-    case 14:
+    case k::kPhaseRoadFirstMove:
+    case k::kPhaseRoadSecondMove:
         if (!input.moving) {
-            const bool first = state.phase == 12;
-            state.phase = first ? 13 : 17;
-            state.request = first ? 2 : 4;
+            const bool first = state.phase == k::kPhaseRoadFirstMove;
+            state.phase = first ? k::kPhaseRoadFirstShot : k::kPhaseShotTheme;
+            state.request = first ? 2 : k::kRoadResumeRequest;
             return {Cue::Signal};
         }
         return {};
-    case 13:
-        if (state.request == 3)
+    case k::kPhaseRoadFirstShot:
+        if (state.request == k::kRoadFirstShotRequest)
             return {.kind = Cue::FirstShot, .target = rules.road, .speed = rules.speed, .angle = rules.first};
         return {};
     default:
@@ -95,11 +132,12 @@ namespace bof3::cedar_scene {
 }
 
 [[nodiscard]] constexpr Cue AdvanceAmbush(State& state, const Rules& rules, Input input) noexcept {
-    if (state.phase <= 4) return AdvanceAmbushLift(state, rules, input);
+    if (state.phase <= detail::ambush::kPhaseLiftReady) return AdvanceAmbushLift(state, rules, input);
     return AdvanceAmbushRoad(state, rules, input);
 }
 
 [[nodiscard]] constexpr Cue AdvancePlate(State& state, const Rules& rules, Input input) noexcept {
+    namespace k = detail::ambush;
     switch (state.phase) {
     case 0:
         state.phase = input.rei_leads ? 2 : 1;
@@ -112,19 +150,19 @@ namespace bof3::cedar_scene {
         return {};
     case 2:
         if (!input.message) {
-            state.phase = 10;
+            state.phase = k::kPhasePlateEnter;
             return {Cue::Unlock};
         }
         return {};
-    case 10:
-        state.phase = 11;
+    case k::kPhasePlateEnter:
+        state.phase = k::kPhasePlateInside;
         return {Cue::EnterHut, rules.hut};
-    case 11:
+    case k::kPhasePlateInside:
         state.request = 2;
-        state.phase = 12;
+        state.phase = k::kPhasePlateAward;
         return {Cue::Inside};
-    case 12:
-        if (state.request == 22) {
+    case k::kPhasePlateAward:
+        if (state.request == k::kPlateAwardRequest) {
             state = {0, state.request, 1, 2};
             return {.kind = Cue::Award, .plates = rules.plates};
         }

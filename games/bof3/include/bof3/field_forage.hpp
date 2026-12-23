@@ -31,10 +31,14 @@ struct FieldForage {
         if (row != y) probe(column, row + 1);
     }
 
+    static constexpr u32 kCoinMinRoll = 13u;
+    static constexpr u32 kCoinHighRoll = 15u;
+    static constexpr u32 kCoinHighReward = 5u;
+
     // The bonus roll is consumed only for a nonzero reward in an eligible area.
     u32 (*coins)(u32) noexcept = [](u32 roll) noexcept {
-        if (roll < 13) return 0u;
-        return roll < 15 ? 2u : 5u;
+        if (roll < kCoinMinRoll) return 0u;
+        return roll < kCoinHighRoll ? 2u : kCoinHighReward;
     };
     u32 quantity{1};
     [[nodiscard]] bool Valid() const noexcept { return advance && coins; }

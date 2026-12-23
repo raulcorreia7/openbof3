@@ -119,8 +119,9 @@ Expected<CookedAreaSummary, Str> StreamAndCookAreaAsync(const DiscSource& disc, 
     try {
         const auto archive = bof3::retail::ParseEmi(*raw_emi);
         summary.emi_entry_count = archive.entries.size();
+        constexpr usize kMinAreaEntryBytes = 64u;
         for (const auto& entry : archive.entries) {
-            if (entry.payload.size() < 64) continue;
+            if (entry.payload.size() < kMinAreaEntryBytes) continue;
             try {
                 const auto map = bof3::retail::ParseArea(entry.payload);
                 const auto& layout = map.Layout();

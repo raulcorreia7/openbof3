@@ -92,8 +92,9 @@ struct Placement {
     Vec2 position{};
     Vec2 destination{};
     Vec2 half_extent{};
+    static constexpr u16 kNoTalkRef = 0xffffu;
     Opt<u32> model_index{};
-    u16 talk_ref = 0xffffu;
+    u16 talk_ref = kNoTalkRef;
     PlacementKind kind{};
     bool facing_left = true;
     bool route_loops = false;
@@ -131,8 +132,8 @@ struct FieldMap {
     u32 height = 0u;
     u32 decoded_cell_count = 0u;
     std::vector<u8> tiles;
-    std::vector<std::array<f32, 4>> corner_heights;
-    std::vector<std::array<f32, 4>> lifted_corner_heights;
+    std::vector<std::array<f32, kQuadCornerCount>> corner_heights;
+    std::vector<std::array<f32, kQuadCornerCount>> lifted_corner_heights;
     std::vector<CellFlags> cell_flags;
     std::vector<u16> grid;
     std::vector<u32> colors;

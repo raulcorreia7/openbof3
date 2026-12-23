@@ -12,6 +12,25 @@ namespace bof3 {
 using namespace core;
 
 struct FieldStory {
+    static constexpr usize kScriptVarCount = 4u;
+    static constexpr u32 kLocalFlagBit = 0x8000u;
+    static constexpr u32 kLocalFlagBankShift = 6u;
+    static constexpr u32 kLocalFlagBankMask = 0x7fffu;
+    static constexpr u32 kLocalFlagBitMask = 63u;
+    static constexpr u32 kLocalConditionBase = 0x0200u;
+    static constexpr u32 kGroupShift = 8u;
+    static constexpr u32 kValueMask = 255u;
+    static constexpr u32 kGroupScriptVarFirst = 3u;
+    static constexpr u32 kGroupScriptVar1 = 4u;
+    static constexpr u32 kGroupScriptVar2 = 5u;
+    static constexpr u32 kGroupScriptVarLast = 6u;
+    static constexpr u32 kGroupScene = 7u;
+    static constexpr u32 kGroupRoom = 8u;
+    static constexpr u32 kGroupSpecialFlag = 9u;
+    static constexpr u16 kSpecialFlagKey = 0x0901u;
+    static constexpr u32 kGroupLeader = 11u;
+    static constexpr u32 kGroupChapterMax = 14u;
+
     Opt<u32> chapter;
     std::vector<u16> conditions;
     u32 scene = 0;
@@ -19,9 +38,11 @@ struct FieldStory {
     Opt<u32> scenario;
     Opt<u32> room{};
     Opt<u32> leader{}; // Derived from the current party, independent of player-edited names.
-    std::array<i32, 4> script_vars{};
+    std::array<i32, kScriptVarCount> script_vars{};
     // Keep chapter-local flags distinct even when a branch queries another chapter.
-    static constexpr u16 LocalFlag(u32 bank, u32 bit) { return static_cast<u16>(0x8000u | (bank << 6u) | bit); }
+    static constexpr u16 LocalFlag(u32 bank, u32 bit) {
+        return static_cast<u16>(kLocalFlagBit | (bank << kLocalFlagBankShift) | bit);
+    }
 
     void SetScriptVar(u32 index, i32 value) noexcept {
         if (index < script_vars.size()) script_vars[index] = value;
@@ -38,35 +59,36 @@ struct FieldStory {
     [[nodiscard]] bool Test(u16 key, u32 initial_chapter, u32 current_room) const {
         const u32 current = chapter.value_or(initial_chapter);
         const auto has = [&](u16 flag) { return std::ranges::contains(conditions, flag); };
-        const u32 group = key >> 8u;
-        const u32 value = key & 255u;
-        if (key & 0x8000u) {
-            const u32 bank = (key & 0x7fffu) >> 6u;
-            return has(key) || ((!chapter || current == bank) && has(static_cast<u16>(0x0200u | (key & 63u))));
+        const u32 group = key >> kGroupShift;
+        const u32 value = key & kValueMask;
+        if (key & kLocalFlagBit) {
+            const u32 bank = (key & kLocalFlagBankMask) >> kLocalFlagBankShift;
+            return has(key) || ((!chapter || current == bank) &&
+                                has(static_cast<u16>(kLocalConditionBase | (key & kLocalFlagBitMask))));
         }
         switch (group) {
         case 0:
             return current == value;
         case 2:
             return has(key) || has(LocalFlag(current, value));
-        case 3:
-        case 4:
-        case 5:
-        case 6: {
+        case kGroupScriptVarFirst:
+        case kGroupScriptVar1:
+        case kGroupScriptVar2:
+        case kGroupScriptVarLast: {
             if (has(key)) return true;
             const bool any_static =
-                std::ranges::any_of(conditions, [&](u16 flag) { return (u32{flag} >> 8u) == group; });
-            return !any_static && std::cmp_equal(script_vars[group - 3u], value);
+                std::ranges::any_of(conditions, [&](u16 flag) { return (u32{flag} >> kGroupShift) == group; });
+            return !any_static && std::cmp_equal(script_vars[group - kGroupScriptVarFirst], value);
         }
-        case 7:
+        case kGroupScene:
             return scene == value;
-        case 8:
+        case kGroupRoom:
             return current_room == value;
-        case 9:
-            return has(0x0901) == (value == 1);
-        case 11:
+        case kGroupSpecialFlag:
+            return has(kSpecialFlagKey) == (value == 1);
+        case kGroupLeader:
             return leader ? *leader == value : has(key);
-        case 14:
+        case kGroupChapterMax:
             return current <= value;
         default:
             return has(key);

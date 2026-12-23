@@ -14,8 +14,10 @@ void AlignedFree(void* ptr) noexcept {
     std::free(ptr);
 }
 
+constexpr usize kWebAsmPageBytes = 65536u;
+
 usize VmPageSize() noexcept {
-    return usize{65536};
+    return kWebAsmPageBytes;
 }
 
 void* VmReserve(usize size) noexcept {

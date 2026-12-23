@@ -22,7 +22,7 @@ std::vector<u32> BindModelTextures(sim::RenderFrameOutput& frame, const FieldMap
 void EmitModelQuad(sim::RenderFrameOutput& frame, std::vector<SemiQuad>& semi_quads, const FieldCamera& camera,
                    const ViewportCanvas& canvas, const AreaModel& model, const AreaModelQuad& q,
                    const ModelInstance& inst, u32 texture, BlendMode blend) {
-    std::array<Vec3, 4> world_verts{};
+    std::array<Vec3, kQuadVertexCount> world_verts{};
     for (usize j = 0; j < kQuadVertexCount; ++j) {
         world_verts[j] = inst.position + RotateYFacing(q.vertices[j], inst.direction);
     }

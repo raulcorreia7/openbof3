@@ -23,31 +23,50 @@
 
 namespace bof3 {
 
+namespace detail::combat {
+inline constexpr i64 kEscapeDiffBias = 32;
+inline constexpr i64 kEscapeBucketWidth = 16;
+inline constexpr u32 kEscapeMinChance = 28u;
+inline constexpr u32 kEscapeMaxBaseChance = 56u;
+inline constexpr u32 kEscapeBonusStep = 8u;
+inline constexpr u32 kEscapeBonusBoth = 16u;
+inline constexpr u32 kEscapeChanceLimit = 64u;
+inline constexpr i64 kPoisonDivisor = 10;
+inline constexpr i64 kPoisonRoundThreshold = 5;
+inline constexpr i32 kCameraPitchShift = 4;
+inline constexpr u32 kEntrySpeed = 64u;
+inline constexpr i32 kBreathImpactTick = 24;
+inline constexpr i32 kBreathHoldTick = 120;
+inline constexpr i32 kBreathFadeTick = 136;
+} // namespace detail::combat
+
 [[nodiscard]] constexpr bool IsAgilityHighForExTurn(i32 agility, i32 opponent_avg_agility,
                                                     i32 opponent_max_agility) noexcept {
     return 2LL * opponent_avg_agility <= agility && agility >= opponent_max_agility;
 }
 
 [[nodiscard]] constexpr u32 BattleEscapeBase(i32 agility_diff, std::span<const u8> thresholds) noexcept {
+    namespace k = detail::combat;
     // Division truncates toward zero, so the first bucket starts at -47.
-    const auto bucket = (static_cast<i64>(agility_diff) + 32) / 16;
-    if (bucket < 0) return 28;
+    const auto bucket = (static_cast<i64>(agility_diff) + k::kEscapeDiffBias) / k::kEscapeBucketWidth;
+    if (bucket < 0) return k::kEscapeMinChance;
     const auto index = static_cast<usize>(bucket);
-    return index < thresholds.size() ? thresholds[index] : 56u;
+    return index < thresholds.size() ? thresholds[index] : k::kEscapeMaxBaseChance;
 }
 
 [[nodiscard]] constexpr u32 BattleEscapePoints(u32 base, u32 attempt, bool low_hp) noexcept {
-    return base + (attempt == 2 ? 8u : 0u) + (low_hp ? 8u : 0u);
+    namespace k = detail::combat;
+    return base + (attempt == 2 ? k::kEscapeBonusStep : 0u) + (low_hp ? k::kEscapeBonusStep : 0u);
 }
 
 // Four additive escape bonuses indexed by second attempt and low HP.
 // Bounded by the 64-point chance clamp so the original byte conversion cannot wrap.
 struct EscapeBonuses {
-    static constexpr u32 kLimit = 64u;
+    static constexpr u32 kLimit = detail::combat::kEscapeChanceLimit;
     u32 first_attempt{};
-    u32 second_attempt{8u};
-    u32 first_attempt_low_hp{8u};
-    u32 second_attempt_low_hp{16u};
+    u32 second_attempt{detail::combat::kEscapeBonusStep};
+    u32 first_attempt_low_hp{detail::combat::kEscapeBonusStep};
+    u32 second_attempt_low_hp{detail::combat::kEscapeBonusBoth};
 
     [[nodiscard]] constexpr u32 Bonus(u32 attempt, bool low_hp) const noexcept {
         if (attempt == 2) return low_hp ? second_attempt_low_hp : second_attempt;
@@ -63,7 +82,7 @@ struct EscapeBonuses {
 [[nodiscard]] constexpr u8 BattleEscapeChance(i32 agility_diff, u8 attempt, bool low_hp) noexcept {
     constexpr auto kThresholds = std::to_array<u8>({32, 36, 40, 44, 48, 52});
     const auto base = BattleEscapeBase(agility_diff, kThresholds);
-    return static_cast<u8>(std::min(BattleEscapePoints(base, attempt, low_hp), 64u));
+    return static_cast<u8>(std::min(BattleEscapePoints(base, attempt, low_hp), detail::combat::kEscapeChanceLimit));
 }
 
 [[nodiscard]] constexpr i64 BattlePartyDefense(i64 party_def_sum, usize party_count, i64 target_defense) noexcept {
@@ -77,8 +96,9 @@ struct EscapeBonuses {
 }
 
 [[nodiscard]] constexpr i64 BattlePoisonDamage(i64 hp) noexcept {
+    namespace k = detail::combat;
     if (hp <= 0) return 0;
-    return hp / 10 + (hp % 10 >= 5 ? 1 : 0);
+    return hp / k::kPoisonDivisor + (hp % k::kPoisonDivisor >= k::kPoisonRoundThreshold ? 1 : 0);
 }
 
 // Scripted and random encounters share the walk from the field into combat.
@@ -94,7 +114,8 @@ struct BattleEntry {
     View (*prepare)(i64, u32, bool) noexcept = [](i64 height, u32 direction, bool stream) noexcept -> View {
         const auto side = (direction & 2u) ? Sprites::Up : Sprites::Down;
         // The camera pitches over sixteen ticks, rounding negative deltas down.
-        return {height >> 4, 64, 2, stream ? side : Sprites::Skip};
+        return {height >> detail::combat::kCameraPitchShift, detail::combat::kEntrySpeed, 2,
+                stream ? side : Sprites::Skip};
     };
     bool (*ready)(bool, bool, bool) noexcept = [](bool actors, bool archive, bool moving) noexcept {
         return actors && archive && !moving;
@@ -125,7 +146,8 @@ struct BattleEffects {
 
     Cue start{Action::Play}, hit{Action::Strike}, idle_hit{Action::Strike}, finish{Action::FinishTarget};
     Cue release{Action::Release}, underflow{Action::Release, 0, true};
-    Cue impact{Action::Impact, 24}, hold{Action::Advance, 120}, fade{Action::Idle, 136};
+    Cue impact{Action::Impact, detail::combat::kBreathImpactTick},
+        hold{Action::Advance, detail::combat::kBreathHoldTick}, fade{Action::Idle, detail::combat::kBreathFadeTick};
 };
 
 // Optional per-world modulation of final normal-attack damage. The callback
