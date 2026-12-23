@@ -43,6 +43,8 @@ if(UNIX AND NOT APPLE)
 endif()
 
 add_library(bof3_slice STATIC
+	src/battle/battle_ai_director.cpp
+	src/battle/battle_ai_director_setup.cpp
 	src/field/triggers.cpp
 	src/field/chapter_triggers.cpp
 	src/sys/input.cpp
@@ -74,6 +76,7 @@ target_sources(bof3_slice PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/bof3/battle_ai_director.hpp
 		include/bof3/battle_animation.hpp
 		include/bof3/content.hpp
 		include/bof3/field_story.hpp
@@ -254,6 +257,7 @@ if(BUILD_TESTING)
 			engine::test_main
 			engine::warnings
 	)
+	add_doctest_source(bof3_scenario_tests bof3_battle_ai_director tests/battle_ai_director_test.cpp)
 	foreach(suite IN ITEMS
 		world_locations
 		multi_region_battles
@@ -278,6 +282,7 @@ if(BUILD_TESTING AND TARGET openbof::sdk_client)
 		FILE_SET HEADERS
 		BASE_DIRS include
 		FILES
+			include/bof3/dialogue_facial_bridge.hpp
 			include/bof3/ui/bof3_ui_viewmodel.hpp
 			include/bof3/ui/bof3_ui_system.hpp
 			include/bof3/ui/ui_screen_validator.hpp
@@ -285,6 +290,7 @@ if(BUILD_TESTING AND TARGET openbof::sdk_client)
 	target_link_libraries(bof3_ui_screens_test
 		PUBLIC
 			openbof::sdk_client
+			bof3::gameplay
 		PRIVATE
 			engine::warnings
 	)

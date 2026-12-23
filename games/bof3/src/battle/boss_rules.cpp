@@ -6,6 +6,14 @@ namespace {
 
 constexpr u16 kMineCrewStartTimerFrames = 60;
 constexpr u8 kContestGarrPartyOrder = 3;
+constexpr f64 kBossPhaseTwoHpThreshold = 0.65;
+constexpr f64 kBossEnragedHpThreshold = 0.30;
+constexpr u8 kBossPhaseOneTier = 1;
+constexpr u8 kBossPhaseTwoTier = 2;
+constexpr u8 kBossEnragedTier = 3;
+constexpr u8 kBossPriorityPhaseOne = 2;
+constexpr u8 kBossPriorityPhaseTwo = 3;
+constexpr u8 kBossPriorityEnraged = 4;
 
 } // namespace
 
@@ -135,6 +143,32 @@ BossEndBattleDecision BossRules::EvaluateEndBattle(u32 encounter_id) noexcept {
         return out;
     }
     return out;
+}
+
+BossPhaseHint BossRules::EvaluatePhaseHint(u32 ai_id, f64 hp_ratio) noexcept {
+    const BossEnemySpec spec = EnemySpec(ai_id);
+    if (hp_ratio < kBossEnragedHpThreshold) {
+        return BossPhaseHint{
+            .phase_tier = kBossEnragedTier,
+            .ticket_priority_tier = kBossPriorityEnraged,
+            .allow_signature = true,
+            .escalate_aoe = true,
+        };
+    }
+    if (hp_ratio < kBossPhaseTwoHpThreshold) {
+        return BossPhaseHint{
+            .phase_tier = kBossPhaseTwoTier,
+            .ticket_priority_tier = kBossPriorityPhaseTwo,
+            .allow_signature = spec.own_mode || spec.parameterized || ai_id == 0u,
+            .escalate_aoe = spec.own_mode,
+        };
+    }
+    return BossPhaseHint{
+        .phase_tier = kBossPhaseOneTier,
+        .ticket_priority_tier = kBossPriorityPhaseOne,
+        .allow_signature = false,
+        .escalate_aoe = false,
+    };
 }
 
 } // namespace bof3

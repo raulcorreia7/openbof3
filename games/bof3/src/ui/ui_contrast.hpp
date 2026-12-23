@@ -85,7 +85,7 @@ inline constexpr std::array<ColorPair, 7u> kContrastPairs = {{
 [[nodiscard]] inline std::optional<f64> ParseHexByte(StrView hex, usize offset) noexcept {
     u32 val = 0u;
     const StrView pair = hex.substr(offset, kChannelChars);
-    const auto [ptr, ec] = std::from_chars(pair.data(), pair.data() + pair.size(), val, static_cast<int>(kHexBase));
+    const auto [ptr, ec] = std::from_chars(pair.data(), pair.data() + pair.size(), val, static_cast<i32>(kHexBase));
     if (ec != std::errc{} || ptr != pair.data() + pair.size()) return std::nullopt;
     return static_cast<f64>(val) / kHexChannelMax;
 }
