@@ -113,7 +113,6 @@ target_sources(bof3_gameplay PUBLIC
 		include/bof3/domain/ui/dialogue_menu_controller.hpp
 		include/bof3/domain/ui/dialogue_pagination.hpp
 		include/bof3/domain/scenario/runtime.hpp
-		include/bof3/domain/scenario/chapter_stub.hpp
 		include/bof3/domain/scenario/manor_fights.hpp
 		include/bof3/domain/scenario/manor_infiltration.hpp
 		include/bof3/domain/scenario/manor_roof.hpp

@@ -9,14 +9,21 @@
 #include <entt/entity/registry.hpp>
 
 namespace bof3::systems {
-
-inline constexpr f64 kEnemyHpExponent = 1.30;
-inline constexpr f64 kEnemyApExponent = 1.05;
-inline constexpr f64 kEnemyCoreStatExponent = 1.08;
-inline constexpr f64 kEnemyAgiExponent = 0.65;
-inline constexpr f64 kEnemyAbilityExponent = 0.90;
+inline constexpr f64 kEnemyHpExponent = 1.17;
+inline constexpr f64 kEnemyApExponent = 0.95;
+inline constexpr f64 kEnemyCoreStatExponent = 0.97;
+inline constexpr f64 kEnemyAgiExponent = 0.58;
+inline constexpr f64 kEnemyAbilityExponent = 0.81;
 inline constexpr f64 kEnemyExpExponent = 2.00;
 inline constexpr f64 kEnemyZennyExponent = 1.60;
+inline constexpr i32 kSpellCritDefaultModernPct = 10;
+inline constexpr i32 kSpellCritMaxNonGuaranteedPct = 75;
+inline constexpr i32 kSpellCritIntDivisor = 20;
+inline constexpr i32 kSpellCritPhysShareDivisor = 4;
+inline constexpr i32 kSpellCritModernBonusPct = 3;
+inline constexpr i32 kSpellCritLuckyBonusPct = 8;
+inline constexpr i64 kSpellCritPartyEdgePct = 10;
+inline constexpr i64 kSpellCritDamagePct = 150;
 inline constexpr f64 kConsumableIntFactor = 0.50;
 inline constexpr f64 kOpposedAnchor = 60.0;
 inline constexpr i64 kOpposedMinPct = 65;
@@ -41,28 +48,16 @@ inline constexpr i64 kMinScaledStatValue = 1;
 
 // Sensible UI/config preset tuning bounds matching enhanced rules (engine data stays unbounded).
 namespace scaling_preset_bounds {
-inline constexpr i64 kMinLevelOffset = -50;
-inline constexpr i64 kMaxLevelOffset = 50;
-inline constexpr i64 kMinLevelTarget = 0;
-inline constexpr i64 kMaxLevelTarget = 255;
-inline constexpr i32 kMinCombatScalePct = -200;
-inline constexpr i32 kMaxCombatScalePct = 300;
-inline constexpr i32 kMinLevelingSpeedPct = 0;
-inline constexpr i32 kMaxLevelingSpeedPct = 500;
-inline constexpr i32 kMaxBenchExpPct = 200;
-inline constexpr i32 kMaxEncounterRatePct = 400;
-inline constexpr i32 kMaxApCostPct = 300;
-inline constexpr i32 kMinShopRatePct = 10;
-inline constexpr i32 kMaxShopRatePct = 300;
-inline constexpr i32 kMinFastRunPct = 50;
-inline constexpr i32 kMaxFastRunPct = 300;
-inline constexpr i32 kMaxMultiplier = 10;
-inline constexpr i32 kMinFairySpeed = 1;
-inline constexpr i32 kMaxActionRatePct = 500;
+inline constexpr i64 kMinLevelOffset = -50, kMaxLevelOffset = 50, kMinLevelTarget = 0, kMaxLevelTarget = 255;
+inline constexpr i32 kMinCombatScalePct = -200, kMaxCombatScalePct = 300;
+inline constexpr i32 kMinLevelingSpeedPct = 0, kMaxLevelingSpeedPct = 500, kMaxBenchExpPct = 200;
+inline constexpr i32 kMaxEncounterRatePct = 400, kMaxApCostPct = 300;
+inline constexpr i32 kMinShopRatePct = 10, kMaxShopRatePct = 300;
+inline constexpr i32 kMinFastRunPct = 50, kMaxFastRunPct = 300;
+inline constexpr i32 kMaxMultiplier = 10, kMinFairySpeed = 1, kMaxActionRatePct = 500;
 } // namespace scaling_preset_bounds
 
 enum class EnemyStatKind : u8 { Hp = 0, Ap, Power, Defense, Agility, Intelligence };
-
 enum class EnemyAbilityKind : u8 {
     Physical = 0,
     HybridPhysical,
@@ -80,12 +75,10 @@ enum class EnemyAbilityKind : u8 {
     Utility,
     StatChange,
 };
-
 enum class ItemEffectKind : u8 { HpHeal = 0, ApRestore, Offensive };
 enum class RewardKind : u8 { Exp = 0, Zenny, PackCount, Reinforcements };
 enum class EconomyKind : u8 { ShopBuy = 0, ShopSell, InnCost, ApCost };
 enum class AdventureRateKind : u8 { CasinoPayout = 0, FairyBuildPower, FishingBite, DropRate, StealRate, EscapeRate };
-
 struct CombatantSnapshot {
     i64 level = 0;
     i64 hp = 0;
@@ -99,7 +92,6 @@ struct CombatantSnapshot {
     bool is_party = false;
     bool valid = false;
 };
-
 struct EnemyScalingConfig {
     bool enabled = false;
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
@@ -113,14 +105,12 @@ struct EnemyScalingConfig {
     i64 pack_delta_step = kDefaultPackDeltaStep;
     u32 max_pack_size = kUnboundedPackSize;
 };
-
 struct ScaledEnemyResult {
     i64 base_level = kDefaultLevel;
     i64 effective_level = kDefaultLevel;
     u32 reinforcement_count = 0u;
     BaseAttributes scaled_stats{};
 };
-
 struct EnemyStatScaleRequest {
     i64 value = 0;
     EnemyStatKind kind = EnemyStatKind::Hp;
@@ -131,7 +121,6 @@ struct EnemyStatScaleRequest {
     bool is_boss = false;
     bool enabled = true;
 };
-
 struct AbilityScaleRequest {
     i64 value = 0;
     EnemyAbilityKind kind = EnemyAbilityKind::Magic;
@@ -151,7 +140,6 @@ struct AbilityScaleRequest {
     bool is_boss = false;
     bool enabled = true;
 };
-
 struct HealScaleRequest {
     i64 value = 0;
     i64 base_level = kDefaultLevel;
@@ -169,7 +157,6 @@ struct HealScaleRequest {
     bool is_boss = false;
     bool enabled = true;
 };
-
 struct ItemScaleRequest {
     i64 amount = 0;
     ItemEffectKind kind = ItemEffectKind::HpHeal;
@@ -185,7 +172,6 @@ struct ItemScaleRequest {
     sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
     bool enabled = true;
 };
-
 struct RegenScaleRequest {
     i64 value = 0;
     i64 max_hp = 0;
@@ -195,14 +181,12 @@ struct RegenScaleRequest {
     bool favored_party = false;
     bool enabled = true;
 };
-
 struct HazardScaleRequest {
     i64 value = 0;
     i64 max_hp = 0;
     bool enemy_scaling_active = false;
     bool favored_party = false;
 };
-
 struct RewardScaleRequest {
     i64 value = 0;
     RewardKind kind = RewardKind::Exp;
@@ -216,13 +200,11 @@ struct RewardScaleRequest {
     bool is_boss = false;
     bool enabled = true;
 };
-
 struct EconomyScaleRequest {
     i64 value = 0;
     EconomyKind kind = EconomyKind::ShopBuy;
     i32 rate_pct = kNeutralRatePct;
 };
-
 struct AdventureScaleRequest {
     i64 value = 0;
     AdventureRateKind kind = AdventureRateKind::CasinoPayout;
@@ -292,7 +274,17 @@ struct AdventureScaleRequest {
                                          const EnemyScalingConfig& config) noexcept;
 [[nodiscard]] ScaledEnemyResult ScaleEnemyAttributes(const BaseAttributes& base, i64 target_level, u32 base_pack_count,
                                                      const EnemyScalingConfig& config) noexcept;
+struct SpellCritRequest {
+    i32 base_pct = 0;
+    i64 caster_int = 0;
+    i64 target_int = 0;
+    i32 caster_phys_crit = 0;
+    bool is_party = false;
+    sim::ScaleCurve curve = sim::ScaleCurve::Revamped;
+    i32 rng_bonus_pct = 0;
+};
+[[nodiscard]] i32 EvalSpellCritChancePct(const SpellCritRequest& req) noexcept;
+[[nodiscard]] i64 ApplySpellCritDamage(i64 damage, i64 cap = kUnboundedScaleCeiling) noexcept;
 void ApplyUnboundedEnemyScaling(entt::registry& reg, entt::entity enemy, i64 target_level,
                                 const EnemyScalingConfig& config);
-
 } // namespace bof3::systems
