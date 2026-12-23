@@ -39,8 +39,10 @@ inline constexpr f32 kDefaultGpuParticleThickness = 0.05f;
 inline constexpr f32 kDefaultGpuParticleSpawnRate = 30.0f;
 inline constexpr f32 kDefaultGpuParticleSizeEnd = 0.1f;
 
+inline constexpr usize kGpuParticleAlign = 16u;
+
 // std430-compatible 64-byte particle record mirroring gpu_particles_sim.comp.
-struct alignas(16) GpuParticle {
+struct alignas(kGpuParticleAlign) GpuParticle {
     Vec4 pos_age{0.0f};
     Vec4 vel_inv_life{0.0f};
     Vec4 color{1.0f};

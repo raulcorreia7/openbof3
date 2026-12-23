@@ -5,6 +5,7 @@
 #include <engine/base/io/async_vfs.hpp>
 #include <engine/base/math.hpp>
 #include <engine/base/strings.hpp>
+#include <engine/client/display_layout.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include <ankerl/unordered_dense.h>
@@ -82,6 +83,10 @@ public:
     virtual void PollEvents() = 0;
     [[nodiscard]] virtual bool ShouldClose() const noexcept = 0;
     [[nodiscard]] virtual UVec2 FramebufferSize() const noexcept = 0;
+    [[nodiscard]] virtual DisplayInput CurrentDisplayInput() const noexcept = 0;
+    [[nodiscard]] virtual WidescreenLayout CurrentDisplayLayout() const noexcept {
+        return DetectWidescreenLayout(CurrentDisplayInput());
+    }
     virtual void Shutdown() = 0;
 };
 
@@ -92,10 +97,14 @@ public:
     void PollEvents() override;
     [[nodiscard]] bool ShouldClose() const noexcept override { return m_closed; }
     [[nodiscard]] UVec2 FramebufferSize() const noexcept override { return m_size; }
+    [[nodiscard]] DisplayInput CurrentDisplayInput() const noexcept override { return m_display_input; }
+    [[nodiscard]] WidescreenLayout CurrentDisplayLayout() const noexcept override { return m_display_layout; }
     void Shutdown() override;
 
 private:
     UVec2 m_size{kDefaultWindowWidth, kDefaultWindowHeight};
+    DisplayInput m_display_input{};
+    WidescreenLayout m_display_layout{};
     bool m_closed = false;
 };
 
@@ -146,6 +155,8 @@ public:
     void WaitEventTimeoutMs(i32 timeout_ms);
     [[nodiscard]] bool ShouldClose() const noexcept override { return m_should_close; }
     [[nodiscard]] UVec2 FramebufferSize() const noexcept override { return m_size; }
+    [[nodiscard]] DisplayInput CurrentDisplayInput() const noexcept override { return m_display_input; }
+    [[nodiscard]] WidescreenLayout CurrentDisplayLayout() const noexcept override { return m_display_layout; }
     void Shutdown() override;
 
     [[nodiscard]] void* NativeWindow() const noexcept { return m_window; }
@@ -176,6 +187,8 @@ private:
 
     void* m_window = nullptr;
     UVec2 m_size{kDefaultWindowWidth, kDefaultWindowHeight};
+    DisplayInput m_display_input{};
+    WidescreenLayout m_display_layout{};
     bool m_should_close = false;
     bool m_has_focus = true;
     bool m_video_inited = false;

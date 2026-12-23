@@ -7,8 +7,11 @@
 namespace client::detail {
 
 struct PollState {
+    void* window;
     bool& should_close;
     UVec2& size;
+    DisplayInput& display_input;
+    WidescreenLayout& display_layout;
     bool& has_focus;
     std::vector<void*>& gamepads;
     const InputActionMap& action_map;
@@ -23,6 +26,8 @@ struct PollState {
     std::vector<u32>& pressed_scancodes;
 };
 
+void RefreshWindowDisplayMetrics(void* window, UVec2& size, DisplayInput& display_input,
+                                 WidescreenLayout& display_layout) noexcept;
 void OpenConnectedGamepads(std::vector<void*>& gamepads);
 void PollSdlEvents(PollState& state, u32& input_mask);
 void CloseAllGamepads(std::vector<void*>& gamepads) noexcept;

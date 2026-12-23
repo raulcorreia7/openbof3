@@ -74,6 +74,15 @@ Str ResolveDefaultModulePath(StrView compiled, StrView argv0) {
 
 bool HeadlessPlatform::Initialize(const WindowDesc& desc) {
     m_size = UVec2{desc.width, desc.height};
+    const i32 w = static_cast<i32>(desc.width);
+    const i32 h = static_cast<i32>(desc.height);
+    m_display_input = DisplayInput{};
+    m_display_input.drawable_width = w;
+    m_display_input.drawable_height = h;
+    m_display_input.logical_width = w;
+    m_display_input.logical_height = h;
+    m_display_input.safe_area_logical = DisplayRectPx{0, 0, w, h};
+    m_display_layout = DetectWidescreenLayout(m_display_input);
     m_closed = false;
     return true;
 }
@@ -96,9 +105,10 @@ bool SDLWindowPlatform::Initialize(const WindowDesc& desc) {
     if (!m_video_inited) return false;
     m_gamepad_inited = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
 
-    const int w = static_cast<int>(desc.width > 0u ? desc.width : 1280u);
-    const int h = static_cast<int>(desc.height > 0u ? desc.height : 720u);
-    const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | (desc.fullscreen ? SDL_WINDOW_FULLSCREEN : 0u);
+    const int w = static_cast<int>(desc.width > 0u ? desc.width : kDefaultWindowWidth);
+    const int h = static_cast<int>(desc.height > 0u ? desc.height : kDefaultWindowHeight);
+    const SDL_WindowFlags flags =
+        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (desc.fullscreen ? SDL_WINDOW_FULLSCREEN : 0u);
     SDL_Window* win = SDL_CreateWindow(desc.title.c_str(), w, h, flags);
     if (win == nullptr) {
         Shutdown();
@@ -107,13 +117,14 @@ bool SDLWindowPlatform::Initialize(const WindowDesc& desc) {
 
     m_window = win;
     if (m_gamepad_inited) detail::OpenConnectedGamepads(m_gamepads);
-    int px_w = w;
-    int px_h = h;
-    if (SDL_GetWindowSizeInPixels(win, &px_w, &px_h) && px_w > 0 && px_h > 0) {
-        m_size = UVec2{static_cast<u32>(px_w), static_cast<u32>(px_h)};
-    } else {
-        m_size = UVec2{static_cast<u32>(w), static_cast<u32>(h)};
-    }
+    m_size = UVec2{static_cast<u32>(w), static_cast<u32>(h)};
+    m_display_input = DisplayInput{};
+    m_display_input.drawable_width = w;
+    m_display_input.drawable_height = h;
+    m_display_input.logical_width = w;
+    m_display_input.logical_height = h;
+    m_display_input.safe_area_logical = DisplayRectPx{0, 0, w, h};
+    detail::RefreshWindowDisplayMetrics(win, m_size, m_display_input, m_display_layout);
     m_should_close = false;
     m_has_focus = true;
     m_input_mask = InputKeyNone;
@@ -136,13 +147,23 @@ void SDLWindowPlatform::WaitEventTimeoutMs(i32 timeout_ms) {
 }
 
 void SDLWindowPlatform::PollEvents() {
-    detail::PollState state{m_should_close,      m_size,
-                            m_has_focus,         m_gamepads,
-                            m_action_map,        m_pressed_mask,
-                            m_mouse_mask,        m_last_pressed_scancode,
-                            m_analog_move,       m_key_down.data(),
-                            m_key_down.size(),   m_text_input_enabled,
-                            m_text_input_buffer, m_pressed_scancodes};
+    detail::PollState state{m_window,
+                            m_should_close,
+                            m_size,
+                            m_display_input,
+                            m_display_layout,
+                            m_has_focus,
+                            m_gamepads,
+                            m_action_map,
+                            m_pressed_mask,
+                            m_mouse_mask,
+                            m_last_pressed_scancode,
+                            m_analog_move,
+                            m_key_down.data(),
+                            m_key_down.size(),
+                            m_text_input_enabled,
+                            m_text_input_buffer,
+                            m_pressed_scancodes};
     detail::PollSdlEvents(state, m_input_mask);
 }
 

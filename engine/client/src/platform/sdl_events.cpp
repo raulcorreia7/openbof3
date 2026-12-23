@@ -114,9 +114,20 @@ bool HandleWindowEvent(const SDL_Event& ev, PollState& state) {
     case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
         state.should_close = true;
         return true;
+    case SDL_EVENT_WINDOW_RESIZED:
+    case SDL_EVENT_WINDOW_SAFE_AREA_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+    case SDL_EVENT_DISPLAY_ORIENTATION:
+        RefreshWindowDisplayMetrics(state.window, state.size, state.display_input, state.display_layout);
+        return true;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+        RefreshWindowDisplayMetrics(state.window, state.size, state.display_input, state.display_layout);
         if (ev.window.data1 > 0 && ev.window.data2 > 0) {
             state.size = UVec2{static_cast<u32>(ev.window.data1), static_cast<u32>(ev.window.data2)};
+            state.display_input.drawable_width = ev.window.data1;
+            state.display_input.drawable_height = ev.window.data2;
+            state.display_layout = DetectWidescreenLayout(state.display_input);
         }
         return true;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
@@ -174,6 +185,51 @@ u32 MergeHeldInputs(u32 mouse_mask, const u8* key_down, usize key_down_size, con
 
 } // namespace
 #endif
+
+void RefreshWindowDisplayMetrics(void* window, UVec2& size, DisplayInput& display_input,
+                                 WidescreenLayout& display_layout) noexcept {
+#if defined(ENGINE_HAS_SDL3)
+    if (window == nullptr) return;
+    auto* win = static_cast<SDL_Window*>(window);
+    int log_w = 0;
+    int log_h = 0;
+    const bool has_log = SDL_GetWindowSize(win, &log_w, &log_h) && log_w > 0 && log_h > 0;
+    int px_w = 0;
+    int px_h = 0;
+    const bool has_px = SDL_GetWindowSizeInPixels(win, &px_w, &px_h) && px_w > 0 && px_h > 0;
+    if (has_px) {
+        size = UVec2{static_cast<u32>(px_w), static_cast<u32>(px_h)};
+        display_input.drawable_width = px_w;
+        display_input.drawable_height = px_h;
+    } else if (has_log) {
+        size = UVec2{static_cast<u32>(log_w), static_cast<u32>(log_h)};
+        display_input.drawable_width = log_w;
+        display_input.drawable_height = log_h;
+    }
+    if (has_log) {
+        display_input.logical_width = log_w;
+        display_input.logical_height = log_h;
+    } else if (has_px) {
+        display_input.logical_width = px_w;
+        display_input.logical_height = px_h;
+    }
+    SDL_Rect safe{};
+    if (SDL_GetWindowSafeArea(win, &safe) && safe.w > 0 && safe.h > 0) {
+        display_input.safe_area_logical = DisplayRectPx{safe.x, safe.y, safe.w, safe.h};
+    } else {
+        display_input.safe_area_logical =
+            DisplayRectPx{0, 0, display_input.logical_width, display_input.logical_height};
+    }
+    const float scale = SDL_GetWindowDisplayScale(win);
+    display_input.display_scale = (scale > 0.0f) ? scale : 1.0f;
+    display_layout = DetectWidescreenLayout(display_input);
+#else
+    (void)window;
+    (void)size;
+    (void)display_input;
+    (void)display_layout;
+#endif
+}
 
 void OpenConnectedGamepads(std::vector<void*>& gamepads) {
 #if defined(ENGINE_HAS_SDL3)
