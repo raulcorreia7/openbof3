@@ -314,21 +314,10 @@ bool EditorWorkspace::DispatchEnvAction(EditorActionId action, const sim::Render
     }
 }
 
-bool EditorWorkspace::DispatchHitAction(const EditorHitRect& hit, const sim::RenderFrameOutput& frame,
-                                        sim::SimWorld* world, sim::GameHost* host, const EditorActions& actions) {
-    if (DispatchToggleAction(hit.action, frame) || DispatchEnvAction(hit.action, frame)) return true;
-    switch (hit.action) {
-    case EditorActionId::Play:
-        return world ? Play(*world, host) : false;
-    case EditorActionId::Pause:
-        return Pause() || true;
-    case EditorActionId::Stop:
-        return world ? Stop(*world, host) : false;
-    case EditorActionId::Step:
-        return world ? Step(*world, host) : false;
-    case EditorActionId::CycleTimeScale:
-        CycleTimeScale();
-        return true;
+namespace {
+
+bool DispatchReloadAction(EditorActionId action, const EditorActions& actions) {
+    switch (action) {
     case EditorActionId::ReloadGame:
         if (actions.reload_game) actions.reload_game();
         return true;
@@ -340,6 +329,30 @@ bool EditorWorkspace::DispatchHitAction(const EditorHitRect& hit, const sim::Ren
         return true;
     case EditorActionId::ReloadShaders:
         if (actions.reload_shaders) actions.reload_shaders();
+        return true;
+    default:
+        return false;
+    }
+}
+
+} // namespace
+
+bool EditorWorkspace::DispatchHitAction(const EditorHitRect& hit, const sim::RenderFrameOutput& frame,
+                                        sim::SimWorld* world, sim::GameHost* host, const EditorActions& actions) {
+    if (DispatchToggleAction(hit.action, frame) || DispatchEnvAction(hit.action, frame)) return true;
+    if (DispatchReloadAction(hit.action, actions)) return true;
+    switch (hit.action) {
+    case EditorActionId::Play:
+        return world ? Play(*world, host) : false;
+    case EditorActionId::Pause:
+        (void)Pause();
+        return true;
+    case EditorActionId::Stop:
+        return world ? Stop(*world, host) : false;
+    case EditorActionId::Step:
+        return world ? Step(*world, host) : false;
+    case EditorActionId::CycleTimeScale:
+        CycleTimeScale();
         return true;
     case EditorActionId::SelectEntity:
         m_selected_entity = hit.payload;

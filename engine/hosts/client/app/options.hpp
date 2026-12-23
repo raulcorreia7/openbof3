@@ -7,6 +7,13 @@
 
 #include <vector>
 
+#ifndef DEFAULT_GAME_PATH
+  #define DEFAULT_GAME_PATH ""
+#endif
+#ifndef DEFAULT_ADAPTER_PATH
+  #define DEFAULT_ADAPTER_PATH ""
+#endif
+
 namespace client {
 
 using namespace core;

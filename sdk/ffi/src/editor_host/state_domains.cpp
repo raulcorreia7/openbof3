@@ -111,15 +111,20 @@ void RecordPatchedKeys(openbof_editor_host& host, StrView domain, StrView patch_
     return dit->second.contains(key);
 }
 
+constexpr usize kVec2Len = 2u;
+constexpr usize kVec3Len = 3u;
+constexpr usize kRgbaLen = 4u;
+constexpr usize kAlphaIndex = 3u;
+
 void ApplyCameraPatch(sim::SceneCamera& cam, simdjson::dom::object obj) {
     simdjson::dom::array arr;
-    if (obj["target"].get_array().get(arr) == simdjson::SUCCESS && arr.size() >= 2u) {
+    if (obj["target"].get_array().get(arr) == simdjson::SUCCESS && arr.size() >= kVec2Len) {
         double v0 = 0.0;
         double v1 = 0.0;
         double v2 = 0.0;
         if (arr.at(0u).get_double().get(v0) == simdjson::SUCCESS &&
             arr.at(1u).get_double().get(v1) == simdjson::SUCCESS) {
-            if (arr.size() >= 3u && arr.at(2u).get_double().get(v2) == simdjson::SUCCESS) {
+            if (arr.size() >= kVec3Len && arr.at(2u).get_double().get(v2) == simdjson::SUCCESS) {
                 cam.target = {static_cast<f32>(v0), static_cast<f32>(v1), static_cast<f32>(v2)};
             } else {
                 cam.target.x = static_cast<f32>(v0);
@@ -146,7 +151,7 @@ void ApplyAtmospherePatch(sim::SceneEnvironment& env, simdjson::dom::object obj)
         env.time_of_day = static_cast<f32>(tod);
     }
     simdjson::dom::array arr;
-    if (obj["ambient"].get_array().get(arr) == simdjson::SUCCESS && arr.size() >= 3u) {
+    if (obj["ambient"].get_array().get(arr) == simdjson::SUCCESS && arr.size() >= kVec3Len) {
         double r = 1.0;
         double g = 1.0;
         double b = 1.0;
@@ -154,9 +159,9 @@ void ApplyAtmospherePatch(sim::SceneEnvironment& env, simdjson::dom::object obj)
         if (arr.at(0u).get_double().get(r) == simdjson::SUCCESS &&
             arr.at(1u).get_double().get(g) == simdjson::SUCCESS &&
             arr.at(2u).get_double().get(b) == simdjson::SUCCESS) {
-            if (arr.size() >= 4u) {
+            if (arr.size() >= kRgbaLen) {
                 double alpha = 1.0;
-                if (arr.at(3u).get_double().get(alpha) == simdjson::SUCCESS) a = alpha;
+                if (arr.at(kAlphaIndex).get_double().get(alpha) == simdjson::SUCCESS) a = alpha;
             }
             env.ambient_color = {static_cast<f32>(r), static_cast<f32>(g), static_cast<f32>(b), static_cast<f32>(a)};
         }

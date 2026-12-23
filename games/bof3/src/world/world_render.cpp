@@ -536,7 +536,7 @@ constexpr std::array<RenderGroup, static_cast<usize>(GameMode::Ending) + 1u> kRe
 }};
 
 [[nodiscard]] constexpr RenderGroup ClassifyRenderMode(GameMode mode) noexcept {
-    const usize idx = static_cast<usize>(mode);
+    const auto idx = static_cast<usize>(mode);
     return idx < kRenderGroups.size() ? kRenderGroups[idx] : RenderGroup::Minigame;
 }
 

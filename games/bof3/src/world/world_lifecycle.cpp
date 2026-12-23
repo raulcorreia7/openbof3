@@ -220,7 +220,7 @@ bool StartBattleFromField(sim::SimWorld& world, GameContext& ctx, Game::ScreenSt
     return true;
 }
 
-void LoadVfsModPacks(const openbof::HostServiceTable* services, Game::ScreenState& scr) {
+void LoadVfsModPacks(const openbof::HostServiceTable* services, GameContext& ctx, Game::ScreenState& scr) {
     if (!scr.luau || !openbof::SupportsVFS(services)) return;
     std::vector<sim::ModScriptSet> packs;
     Str manifest;
@@ -241,7 +241,9 @@ void LoadVfsModPacks(const openbof::HostServiceTable* services, Game::ScreenStat
         if (HasAnyScript(root_pack)) packs.push_back(std::move(root_pack));
     }
     if (!packs.empty()) {
-        (void)scr.luau->LoadMods(packs);
+        if (const auto loaded = scr.luau->LoadMods(packs); !loaded) {
+            ctx.session.status_banner = "mod load failed: " + loaded.error().message;
+        }
     }
 }
 
@@ -270,7 +272,7 @@ bool Game::Load(const openbof::HostServiceTable* services, bool reload) {
     if (reload) ++ctx.session.reload_count;
     if (!m_initialized) {
         detail::InitializeSessionState(m_world, ctx, scr, [this](GameMode next) { TransitionMode(next); });
-        detail::LoadVfsModPacks(services, scr);
+        detail::LoadVfsModPacks(services, ctx, scr);
         RegisterSystems();
         m_initialized = true;
     }

@@ -180,10 +180,11 @@ namespace {
 
 [[nodiscard]] bool ParseEditorU32(StrView text, u32& out) noexcept {
     if (text.empty()) return false;
+    constexpr u64 kDecimalRadix = 10u;
     u64 value = 0u;
     for (const char ch : text) {
         if (ch < '0' || ch > '9') return false;
-        value = value * 10u + static_cast<u64>(ch - '0');
+        value = value * kDecimalRadix + static_cast<u64>(ch - '0');
         if (value > std::numeric_limits<u32>::max()) return false;
     }
     out = static_cast<u32>(value);
@@ -204,11 +205,12 @@ Str ApplyEditorFreecamSubcmd(EditorWorkspace& ws, const sim::RenderFrameOutput& 
     Str val_str;
     f32 val = 0.0f;
     if (!(in >> val_str) || !ParseEditorFloat(val_str, val)) return "usage: editor freecam <yaw|pitch|dist> <val>";
+    constexpr f32 kDegToRad = math::kPi / 180.0f;
     ws.SetFreeCamEnabled(true, &frame);
     if (sub == "yaw")
-        ws.FreeCam().yaw = val;
+        ws.FreeCam().yaw = val * kDegToRad;
     else if (sub == "pitch")
-        ws.FreeCam().pitch = val;
+        ws.FreeCam().pitch = val * kDegToRad;
     else if (sub == "dist")
         ws.FreeCam().distance = val;
     else

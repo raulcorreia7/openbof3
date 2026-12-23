@@ -142,6 +142,10 @@ private:
     void RegisterFormulaPipelines();
     void RegisterEventBridge();
     void RegisterGameApi();
+    void RegisterSessionGameApi();
+    void RegisterPartyGameApi();
+    void RegisterEconomyGameApi();
+    void RegisterWorldGameApi();
     void MaterializeItems();
     void MaterializeAbilities();
     void MaterializeShops();
@@ -151,6 +155,7 @@ private:
     void MaterializeChapters();
     void MaterializeBosses();
     void MaterializeCustomAreas();
+    void PublishAreaOverlay(u32 area_index, StrView id, StrView display_name, bool safe_zone, FieldMap&& map);
     void ForwardToScript(core::StrID name, Span<const std::pair<StrView, sim::LuauScalar>> fields);
     void EmitFromScript(core::StrID name, Span<const std::pair<Str, sim::LuauScalar>> fields, bool immediate);
     [[nodiscard]] Opt<u32> ResolveAreaIndex(const sim::LuauScalar& arg) const;
@@ -158,7 +163,7 @@ private:
     u32 RegisterCustomArea(StrView id, u32 width, u32 height, Vec2 spawn, StrView display_name, bool wall_border,
                            bool safe_zone = false, Opt<u32> explicit_index = {});
     void TriggerBattle(u32 slot, u32 area, bool scripted);
-    [[nodiscard]] core::StrID ResolveItemKey(const sim::LuauScalar& arg) const;
+    [[nodiscard]] static core::StrID ResolveItemKey(const sim::LuauScalar& arg);
     [[nodiscard]] entt::entity ResolveActorEntity(Span<const sim::LuauScalar> args, usize index) const;
     [[nodiscard]] bool GetFlagBit(u64 flag_id) const noexcept;
     void SetFlagBit(u64 flag_id, bool value);

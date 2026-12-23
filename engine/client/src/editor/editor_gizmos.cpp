@@ -23,6 +23,8 @@ constexpr f32 kAxisLength = 1.2f;
 constexpr f32 kReticleRadius = 0.35f;
 constexpr f32 kBoxHalfExtent = 0.45f;
 constexpr f32 kBoxHeight = 1.4f;
+constexpr f32 kMinActorHalfExtent = 0.35f;
+constexpr f32 kMinActorHeight = 0.8f;
 
 constexpr Vec4 kGridLineColor{0.34f, 0.46f, 0.60f, 0.42f};
 constexpr Vec4 kGridAxisXColor{0.92f, 0.34f, 0.34f, 0.78f};
@@ -126,18 +128,47 @@ struct GizmoCameraBasis {
     return true;
 }
 
+[[nodiscard]] bool ClipSegmentToRect(Vec2& a, Vec2& b, f32 rx, f32 ry, f32 rw, f32 rh) noexcept {
+    const f32 dx = b.x - a.x;
+    const f32 dy = b.y - a.y;
+    f32 t0 = 0.0f;
+    f32 t1 = 1.0f;
+    const auto clip_edge = [&](f32 p, f32 q) noexcept {
+        if (std::abs(p) <= kDepthRangeEpsilon) return q >= 0.0f;
+        const f32 r = q / p;
+        if (p < 0.0f) {
+            if (r > t1) return false;
+            t0 = std::max(t0, r);
+        } else {
+            if (r < t0) return false;
+            t1 = std::min(t1, r);
+        }
+        return true;
+    };
+    if (!clip_edge(-dx, a.x - rx) || !clip_edge(dx, (rx + rw) - a.x) || !clip_edge(-dy, a.y - ry) ||
+        !clip_edge(dy, (ry + rh) - a.y)) {
+        return false;
+    }
+    const Vec2 orig_a = a;
+    b = {orig_a.x + t1 * dx, orig_a.y + t1 * dy};
+    a = {orig_a.x + t0 * dx, orig_a.y + t0 * dy};
+    return true;
+}
+
 void EmitLine3D(sim::RenderFrameOutput& frame, const GizmoCameraBasis& cam, Vec3 wa, Vec3 wb, Vec4 rgba) {
     Vec2 pa{};
     Vec2 pb{};
     if (!ClipLineAndProject(cam, wa, wb, pa, pb)) return;
-    if (!PointInRect(pa, kViewportX, kViewportBodyY, kViewportW, kViewportBodyH) &&
-        !PointInRect(pb, kViewportX, kViewportBodyY, kViewportW, kViewportBodyH)) {
+    const f32 pad_x = kLineHalfWidth / std::max(0.5f, cam.aspect);
+    const f32 pad_y = kLineHalfWidth;
+    if (!ClipSegmentToRect(pa, pb, kViewportX + pad_x, kViewportBodyY + pad_y, kViewportW - 2.0f * pad_x,
+                           kViewportBodyH - 2.0f * pad_y)) {
         return;
     }
     const Vec2 dir = pb - pa;
     const f32 len = std::sqrt(dir.x * dir.x + dir.y * dir.y);
     if (len < kDepthRangeEpsilon) return;
-    const Vec2 perp{(-dir.y / len) * (kLineHalfWidth / std::max(0.5f, cam.aspect)), (dir.x / len) * kLineHalfWidth};
+    const Vec2 perp{(-dir.y / len) * pad_x, (dir.x / len) * pad_y};
 
     const auto push_tri = [&](Vec2 p0, Vec2 p1, Vec2 p2) {
         sim::RenderTriangle tri{};
@@ -167,9 +198,10 @@ void EmitGrid(sim::RenderFrameOutput& frame, const GizmoCameraBasis& cam) {
     }
 }
 
-void EmitSelectionBounds(sim::RenderFrameOutput& frame, const GizmoCameraBasis& cam, Vec3 center) {
-    const Vec3 lo{center.x - kBoxHalfExtent, center.y, center.z - kBoxHalfExtent};
-    const Vec3 hi{center.x + kBoxHalfExtent, center.y + kBoxHeight, center.z + kBoxHalfExtent};
+void EmitSelectionBounds(sim::RenderFrameOutput& frame, const GizmoCameraBasis& cam, Vec3 center,
+                         f32 half_extent = kBoxHalfExtent, f32 height = kBoxHeight) {
+    const Vec3 lo{center.x - half_extent, center.y, center.z - half_extent};
+    const Vec3 hi{center.x + half_extent, center.y + height, center.z + half_extent};
     const std::array<Vec3, 8u> c{{
         {lo.x, lo.y, lo.z},
         {hi.x, lo.y, lo.z},
@@ -224,13 +256,25 @@ void DrawEditorGizmos(sim::RenderFrameOutput& frame, const EditorGizmoFlags& fla
     if (flags.show_grid) EmitGrid(frame, cam);
     if (flags.show_bounds) {
         Vec3 anchor = frame.position;
+        f32 half_extent = kBoxHalfExtent;
+        f32 box_height = kBoxHeight;
+        bool resolved = false;
         if (world != nullptr) {
             const auto ent = static_cast<entt::entity>(selected_entity);
             if (world->Registry().valid(ent)) {
-                if (const auto* tx = world->Registry().try_get<sim::Transform>(ent)) anchor = tx->position;
+                if (const auto* tx = world->Registry().try_get<sim::Transform>(ent)) {
+                    anchor = tx->position;
+                    resolved = true;
+                }
             }
         }
-        EmitSelectionBounds(frame, cam, anchor);
+        if (!resolved && selected_entity < frame.world_sprites.size()) {
+            const auto& sp = frame.world_sprites[selected_entity];
+            anchor = sp.position;
+            half_extent = std::max(kMinActorHalfExtent, std::abs(sp.size.x) * 0.5f);
+            box_height = std::max(kMinActorHeight, std::abs(sp.size.y));
+        }
+        EmitSelectionBounds(frame, cam, anchor, half_extent, box_height);
     }
     if (flags.show_camera_reticle) EmitCameraReticle(frame, cam);
 }

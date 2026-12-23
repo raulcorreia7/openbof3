@@ -90,7 +90,16 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof/modding/h
 | `HookRegistry`    | Synchronous `Before` / `Main` / `After` + `Cancel`/`AbortAll`, fault limits, `HookGuard` | Typed C++ `Ctx` channels + script-friendly `HookPayload` (`bridge_luau_rule_pipeline`)                  | Damage calculation, stat clamps, shop pricing, loot rolls, encounter rate modifiers      |
 | `TriggerRegistry` | Event-bucket dispatch with priority, `once`, `cooldown_ticks`, and error isolation       | `TriggerContext` (`event_name`, `tick`, `PrototypeFieldMap`) + composable `TriggerCondition` predicates | Field step/cell/arrive triggers, scenario chapter transitions, quest hooks, achievements |
 
-**Remaining integration work:** Wire live BOF3 gameplay hooks and area/chapter triggers onto `HookRegistry` and `TriggerRegistry` during Stage 2 ownership transfers ([`full-transparent-port.md`](../plans/full-transparent-port.md)), and emit typed hook/trigger definitions into [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau) via `LuauHost::emit_dts()`. (`games/bof3/compat/` holds test-only parity oracles, not runtime triggers.)
+### Live Gameplay Rule Bridge (`games/bof3/src/scripting`)
+
+[`formula_bridge.hpp`](../../games/bof3/src/scripting/formula_bridge.hpp) exposes zero-allocation fast-path evaluators over `sim::RulePipelineRegistry` that return the native C++ base value directly when no mod rules are registered on a pipeline. All 16 BOF3 formula pipelines listed in `LuauRuntime::kFormulaPipelines` ([`luau_runtime.hpp`](../../games/bof3/src/scripting/luau_runtime.hpp)) are wired into live gameplay:
+
+- **Battle (`8` pipelines):** `battle.damage`, `battle.hit`, `battle.crit`, `battle.turn_speed`, `battle.ex_turn`, `battle.escape`, `battle.exp`, `battle.zenny`
+- **Progression and Dragon (`2` pipelines):** `character.stat`, `dragon.ap_drain`
+- **Field (`2` pipelines):** `field.move_speed`, `field.encounter_rate`
+- **Economy and minigames (`4` pipelines):** `shop.buy_price`, `shop.sell_price`, `fishing.tension`, `fairy.growth`
+
+`LuauRuntime::LoadPackFromVFS` loads optional `data.luau`, `data-updates.luau`, `data-final-fixes.luau`, and `control.luau` scripts through `openbof::HostServices::VFS`, and exposes the `game.*` host table (`heal_party`, `set_weather`, `register_custom_area`, `custom_areas`, `trigger_battle`, and related helpers) for runtime mod and DLC extensions. (`games/bof3/compat/` holds test-only parity oracles, not runtime triggers.)
 
 ## Per-world rules
 
@@ -119,7 +128,7 @@ Session ABI 39 binds rules through [FieldControls](../../games/bof3/include/bof3
 An EMI is a disc archive with numbered entries. Override one data slot by adding `emi/<archive path>/<slot>.bin` to an SDK pack with a root `pack.toml`. Use lowercase paths and a zero-based decimal slot. For example, `emi/bin/etc/demo.emi/7.bin` contains just the title palette. You can try it with the [local example](client.md#recolour-the-title-palette). Supply a folder or a ZIP-based PK4 with the same root layout. The Enhanced v1 texture manifest has a separate contract.
 
 1. Pack resolution orders dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
-   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/src/game_world.cpp) handles live dialogue playback cleanly per world.
+   Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/src/world/world_step.cpp) handles live dialogue playback cleanly per world.
 2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/importer/include/bof3/importer/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. `The disc adapter` publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 

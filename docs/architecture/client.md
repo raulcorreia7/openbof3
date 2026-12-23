@@ -171,7 +171,7 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 
 The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/importer/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
-[GameHost](../../engine/sim/src/module/game_host.cpp) loads [game.so](../../games/bof3/src/game_module.cpp), which wraps the single-world BOF3 runtime in [game_world.cpp](../../games/bof3/src/game_world.cpp). Use distinct save profiles when running two worlds. The [runtime test suite](../../games/bof3/tests/field_and_act1_test.cpp) and [scenario test suite](../../games/bof3/tests/scenarios) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
+[GameHost](../../engine/sim/src/module/game_host.cpp) loads [game.so](../../games/bof3/src/game_module.cpp), which wraps the single-world BOF3 runtime in [world/world_lifecycle.cpp](../../games/bof3/src/world/world_lifecycle.cpp). Use distinct save profiles when running two worlds. The [runtime test suite](../../games/bof3/tests/field_and_act1_test.cpp) and [scenario test suite](../../games/bof3/tests/scenarios) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
 The legacy `video adapter` and `OpenBOF::Video` surface library were archived at tag `archive/pre-cleanroom-cutoff`.
 
@@ -216,3 +216,15 @@ To record a fresh opening, build the campaign and [reference runner](../plans/fu
 The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.
 
 The [rewrite dashboard](../REWRITE.md) distinguishes decoder coverage from interactive execution. There is no verified start-to-credits route in the current client.
+
+## In-engine editor workspace
+
+Start the interactive client with `--editor` (or press `F12` in `--dev-mode`) to open [`client::EditorWorkspace`](../../engine/client/include/engine/client/editor_workspace.hpp), a game-agnostic 4-dock workspace rendered with zero allocations when closed:
+
+- **Top transport toolbar:** Play-In-Editor controls (`Play`, `Pause`, `Stop`, `Step`, time scale `0.25x` to `4.0x`) backed by `SimWorld` plus `GameHost::SaveModuleState` / `RestoreModuleState` rollback snapshots, gizmo toggles, and live module/mod/asset/shader reload triggers.
+- **Left hierarchy dock:** Active scene/location, live entity list, camera/mesh/sprite telemetry, and click selection.
+- **Center 3D viewport:** Clear live render target framed with near-plane clipped 3D world geometry (`world_scene.cpp`), XZ tile grid, selected entity wire bounds with RGB axes, camera target reticle, and orbit Free-Cam override (right-mouse drag and scroll wheel).
+- **Right inspector dock:** Reflected entity component fields, telemetry counters, and live environment/post-processing overrides.
+- **Bottom tabbed dock:** `Console & Luau` command REPL, `Project & Prototypes` module/schema browser, and `Profiler & Memory` 120-frame histogram with 5-tier arena bars.
+
+In `--offscreen` mode, `editor <open|close|toggle|play|pause|stop|step|tab|select|gizmos|freecam|timescale|exec>` drives the workspace deterministically (angles in degrees for `freecam yaw|pitch`).

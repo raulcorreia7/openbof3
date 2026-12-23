@@ -187,17 +187,12 @@ u8 HandleScenarioLeadCharId(void* user) {
 bool HandleLateHasPartyMember(void* user, u8 char_id) {
     auto* hc = static_cast<ScenarioHostContext*>(user);
     const auto& reg = hc->world->Registry();
-    for (const entt::entity member : hc->ctx->party.active_members) {
-        if (const auto* id = reg.try_get<CharacterIdentity>(member); id != nullptr && id->character_id == char_id) {
-            return true;
-        }
-    }
-    for (const entt::entity member : hc->ctx->party.reserve_members) {
-        if (const auto* id = reg.try_get<CharacterIdentity>(member); id != nullptr && id->character_id == char_id) {
-            return true;
-        }
-    }
-    return false;
+    const auto matches = [&](entt::entity member) {
+        const auto* id = reg.try_get<CharacterIdentity>(member);
+        return id != nullptr && id->character_id == char_id;
+    };
+    return std::ranges::any_of(hc->ctx->party.active_members, matches) ||
+           std::ranges::any_of(hc->ctx->party.reserve_members, matches);
 }
 
 void HandleScenarioClearScript(void* user) {
@@ -546,7 +541,7 @@ constexpr std::array<StepGroup, static_cast<usize>(GameMode::Ending) + 1u> kStep
 
 [[nodiscard]] Opt<GameMode> DispatchModeStep(sim::SimWorld& world, GameContext& ctx, Game::ScreenState& scr, f64 dt,
                                              u32 repeated, u32 pressed) {
-    const usize idx = static_cast<usize>(ctx.session.mode);
+    const auto idx = static_cast<usize>(ctx.session.mode);
     const StepGroup group = idx < kStepGroups.size() ? kStepGroups[idx] : StepGroup::Ending;
     switch (group) {
     case StepGroup::Opening:

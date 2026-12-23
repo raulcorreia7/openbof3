@@ -52,8 +52,23 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     return std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z) && std::isfinite(c.w);
 }
 
+constexpr f32 kFallbackClearR = 0.06f;
+constexpr f32 kFallbackClearG = 0.07f;
+constexpr f32 kFallbackClearB = 0.12f;
+constexpr u8 kAbrQuarterAdditive = 3u;
+constexpr u32 kLocalBankShift = 8u;
+constexpr u32 kLocalBankMask = 31u;
+constexpr u32 kLowByteMask = 255u;
+constexpr u32 kLocalFlagHighShift = 6u;
+constexpr u32 kLocalFlagBitMask = 63u;
+constexpr usize kRgbaBytesPerPixel = 4u;
+constexpr usize kCornerBL = 2u;
+constexpr usize kCornerBR = 3u;
+constexpr u32 kAreaModelTexShift = 16u;
+constexpr f32 kMinForwardLen = 0.0001f;
+
 [[nodiscard]] openbof::ColorRGBA SafeColor(Vec4 c) noexcept {
-    if (!FiniteColor(c)) return {0.06f, 0.07f, 0.12f, 1.0f};
+    if (!FiniteColor(c)) return {kFallbackClearR, kFallbackClearG, kFallbackClearB, 1.0f};
     return {std::clamp(c.x, 0.0f, 1.0f), std::clamp(c.y, 0.0f, 1.0f), std::clamp(c.z, 0.0f, 1.0f),
             std::clamp(c.w, 0.0f, 1.0f)};
 }
@@ -65,7 +80,7 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
         return openbof::kBlendAdditive;
     case 2u:
         return openbof::kBlendSubtractive;
-    case 3u:
+    case kAbrQuarterAdditive:
         return openbof::kBlendQuarterAdditive;
     default:
         return openbof::kBlendAlpha;
@@ -76,8 +91,8 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     if (gate == kGateAlwaysOnA || gate == kGateAlwaysOnB) return true;
     if (gate == kGateAlwaysOff) return false;
     if (gate >= kGateLocalNegatedMin && gate < kGateLocalNegatedMax) {
-        const u32 bank = ((gate >> 8u) & 31u) + ((gate & 255u) >> 6u);
-        return !story.Test(FieldStory::LocalFlag(bank, gate & 63u), initial_chapter, room);
+        const u32 bank = ((gate >> kLocalBankShift) & kLocalBankMask) + ((gate & kLowByteMask) >> kLocalFlagHighShift);
+        return !story.Test(FieldStory::LocalFlag(bank, gate & kLocalFlagBitMask), initial_chapter, room);
     }
     return story.Test(gate, initial_chapter, room);
 }
@@ -117,7 +132,8 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
 
 [[nodiscard]] bool ValidImage(const sim::RenderImage& img) noexcept {
     const ByteSpan span = ImageBytes(img);
-    return img.width > 0u && img.height > 0u && span.size() == usize{img.width} * usize{img.height} * 4u;
+    return img.width > 0u && img.height > 0u &&
+           span.size() == usize{img.width} * usize{img.height} * kRgbaBytesPerPixel;
 }
 
 void AppendQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices,
@@ -127,18 +143,20 @@ void AppendQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indic
     // Perimeter order from TL, TR, BL, BR corner layout.
     verts.push_back({{p[0].x, p[0].y, p[0].z}, {uv[0].x, uv[0].y}, color, normal});
     verts.push_back({{p[1].x, p[1].y, p[1].z}, {uv[1].x, uv[1].y}, color, normal});
-    verts.push_back({{p[3].x, p[3].y, p[3].z}, {uv[3].x, uv[3].y}, color, normal});
-    verts.push_back({{p[2].x, p[2].y, p[2].z}, {uv[2].x, uv[2].y}, color, normal});
+    verts.push_back(
+        {{p[kCornerBR].x, p[kCornerBR].y, p[kCornerBR].z}, {uv[kCornerBR].x, uv[kCornerBR].y}, color, normal});
+    verts.push_back(
+        {{p[kCornerBL].x, p[kCornerBL].y, p[kCornerBL].z}, {uv[kCornerBL].x, uv[kCornerBL].y}, color, normal});
     indices.push_back(base + 0u);
     indices.push_back(base + 1u);
     indices.push_back(base + 2u);
     indices.push_back(base + 0u);
     indices.push_back(base + 2u);
-    indices.push_back(base + 3u);
+    indices.push_back(base + kCornerBR);
 }
 
 [[nodiscard]] u64 ModelTexId(u32 area_index, usize model_tex_index) noexcept {
-    return kModelTexBaseId + (u64{area_index} << 16u) + model_tex_index;
+    return kModelTexBaseId + (u64{area_index} << kAreaModelTexShift) + model_tex_index;
 }
 
 } // namespace
@@ -150,7 +168,7 @@ void AreaPresenter::ClearCache() noexcept {
 bool AreaPresenter::UploadRawCached(const openbof::HostServiceTable* services, u64 tex_id, u32 width, u32 height,
                                     ByteSpan bytes, u64 revision, PresentStats& stats) {
     if (!openbof::SupportsRender(services) || services->render->upload_texture == nullptr) return false;
-    if (width == 0u || height == 0u || bytes.size() != usize{width} * usize{height} * 4u) return false;
+    if (width == 0u || height == 0u || bytes.size() != usize{width} * usize{height} * kRgbaBytesPerPixel) return false;
 
     const TextureStamp stamp{reinterpret_cast<uptr>(bytes.data()), bytes.size(), width, height, revision};
     if (const auto it = m_tex_cache.find(tex_id); it != m_tex_cache.end()) {
@@ -343,7 +361,7 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
     const Vec3 target = camera.Target();
     Vec3 fwd{target.x - eye.x, target.y - eye.y, target.z - eye.z};
     const f32 fwd_len = std::sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z);
-    if (fwd_len > 0.0001f) {
+    if (fwd_len > kMinForwardLen) {
         fwd = {fwd.x / fwd_len, fwd.y / fwd_len, fwd.z / fwd_len};
     } else {
         fwd = {0.0f, 0.0f, -1.0f};
@@ -375,7 +393,7 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
         if (area.width > 0u && area.height > 0u && !area.corner_heights.empty()) {
             const f32 ground =
                 SampleTerrainHeight(area.width, area.height, area.corner_heights, {tr.position.x, tr.position.z});
-            if (world_y < ground) world_y = ground;
+            world_y = std::max(world_y, ground);
         }
         const Vec3 rel{tr.position.x - eye.x, world_y - eye.y, tr.position.z - eye.z};
         const f32 depth = rel.x * fwd.x + rel.y * fwd.y + rel.z * fwd.z;
@@ -420,7 +438,7 @@ void AreaPresenter::BuildBillboards(const sim::SimWorld& world, const FieldMap& 
 }
 
 void AreaPresenter::EmitEnvironment(const openbof::HostServiceTable* services, const FieldMap& area,
-                                    const PresentOptions& options) const {
+                                    const PresentOptions& options) {
     if (!openbof::SupportsRender(services) || services->render->set_environment == nullptr) return;
     const f32 weather_intensity = options.interior ? 0.0f : std::clamp(options.weather_intensity, 0.0f, 1.0f);
     const u8 weather_kind = options.interior ? 0u : options.weather_kind;

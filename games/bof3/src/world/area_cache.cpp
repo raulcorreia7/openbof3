@@ -21,7 +21,7 @@ constexpr std::array<std::pair<i32, i32>, 4> kCardinalOffsets{{{1, 0}, {-1, 0}, 
 
 [[nodiscard]] bool IsWalkableCell(const FieldMap& area, i32 cx, i32 cz) noexcept {
     if (cx < 0 || cz < 0) return false;
-    if (cx >= static_cast<i32>(area.width) || cz >= static_cast<i32>(area.height)) return false;
+    if (std::cmp_greater_equal(cx, area.width) || std::cmp_greater_equal(cz, area.height)) return false;
     return !HasFlag(SampleCellFlags(area, cx, cz), CellFlags::Blocked);
 }
 

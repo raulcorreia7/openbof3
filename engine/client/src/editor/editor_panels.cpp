@@ -41,8 +41,26 @@ constexpr f32 kMemPanelX = 0.60f;
 constexpr f32 kMemBarW = 0.36f;
 constexpr f32 kMemBarH = 0.018f;
 constexpr f32 kTabBtnW = 0.17f;
+constexpr f32 kTabBtnProjectExtraW = 0.02f;
+constexpr f32 kTabBtnProfilerExtraW = 0.01f;
+constexpr f32 kTabBtnPadY = 0.003f;
+constexpr f32 kTabBtnInsetH = 0.006f;
 constexpr f32 kTabGap = 0.005f;
 constexpr f32 kRightPanelPadX = 0.008f;
+constexpr f32 kFreeCamBtnExtraW = 0.014f;
+constexpr f32 kRowHighlightYOff = 0.002f;
+constexpr f32 kRowTextIndentScale = 1.4f;
+constexpr f32 kCmdPromptBottomPad = 0.008f;
+constexpr f32 kCmdPromptPadY = 0.004f;
+constexpr f32 kMemRowGapY = 0.008f;
+constexpr f32 kMemBarTopGap = 0.003f;
+constexpr usize kEllipsisLen = 3u;
+constexpr usize kMaxBannerChars = 26u;
+constexpr usize kMaxDynFieldsShown = 3u;
+constexpr usize kMaxDynLineChars = 30u;
+constexpr usize kMaxCounterChars = 28u;
+constexpr usize kMaxPathChars = 96u;
+constexpr usize kMaxWatchedChars = 108u;
 
 constexpr Vec4 kBarGoodColor{0.26f, 0.78f, 0.44f, 0.92f};
 constexpr Vec4 kBarWarnColor{0.92f, 0.74f, 0.24f, 0.92f};
@@ -52,8 +70,14 @@ constexpr Vec4 kMemFillColor{0.34f, 0.68f, 0.96f, 0.92f};
 
 [[nodiscard]] Str Truncate(StrView text, usize max_chars) {
     if (text.size() <= max_chars) return Str{text};
-    if (max_chars <= 3u) return Str{text.substr(0u, max_chars)};
-    return Str{text.substr(0u, max_chars - 3u)} + "...";
+    if (max_chars <= kEllipsisLen) return Str{text.substr(0u, max_chars)};
+    return Str{text.substr(0u, max_chars - kEllipsisLen)} + "...";
+}
+
+[[nodiscard]] Vec4 FrameBarColor(f64 ms) noexcept {
+    if (ms >= kBarErrMs) return kBarBadColor;
+    if (ms >= kBarWarnMs) return kBarWarnColor;
+    return kBarGoodColor;
 }
 
 [[nodiscard]] Vec4 ModeBadgeColor(EditorPlayMode mode) noexcept {
@@ -120,10 +144,10 @@ void DrawTopToolbar(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
                      gz.show_camera_reticle ? kEditorBgButtonActive : kEditorBgButton,
                      EditorActionId::ToggleCameraReticle);
     x += kGizmoBtnW + kBtnGap;
-    PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW + 0.014f, kBtnH, "FreeCam",
+    PushEditorButton(frame, hits, x, kBtnY, kGizmoBtnW + kFreeCamBtnExtraW, kBtnH, "FreeCam",
                      ctx.workspace.FreeCam().enabled ? kEditorBgButtonActive : kEditorBgButton,
                      EditorActionId::ToggleFreeCam);
-    x += kGizmoBtnW + 0.014f + kBtnGap * 2.0f;
+    x += kGizmoBtnW + kFreeCamBtnExtraW + kBtnGap * 2.0f;
 
     PushEditorButton(frame, hits, x, kBtnY, kReloadBtnW, kBtnH, "Game", kEditorBgButton, EditorActionId::ReloadGame);
     x += kReloadBtnW + kBtnGap;
@@ -141,9 +165,41 @@ void DrawTopToolbar(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
               kEditorLabelLayer);
 }
 
+void DrawHierarchySceneActors(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx,
+                              std::vector<EditorHitRect>& hits, f32& y, f32 y_limit) {
+    char count_buf[kBufBytes]{};
+    std::snprintf(count_buf, sizeof(count_buf), "Scene Actors (%llu)",
+                  static_cast<unsigned long long>(frame.world_sprites.size()));
+    PushLabel(frame, kTextPadX, y, kTextRowH, Str{count_buf}, kEditorAccent, kEditorLabelLayer);
+    y += kTextRowStep;
+
+    const usize scroll = std::min(ctx.workspace.EntityScroll(), frame.world_sprites.size());
+    for (usize i = scroll; i < frame.world_sprites.size() && y + kTextRowH <= y_limit; ++i) {
+        const auto actor_idx = static_cast<u32>(i);
+        const bool selected = actor_idx == ctx.workspace.SelectedEntity();
+        if (selected) {
+            PushQuad(frame, kDockBorderT, y - kRowHighlightYOff, kLeftDockW - 2.0f * kDockBorderT, kTextRowStep,
+                     kEditorBgRowSelected, kEditorPanelLayer);
+        }
+        const auto& sp = frame.world_sprites[i];
+        char row_buf[kBufBytes]{};
+        std::snprintf(row_buf, sizeof(row_buf), "Actor #%u (%.1f, %.1f)", actor_idx, static_cast<f64>(sp.position.x),
+                      static_cast<f64>(sp.position.z));
+        PushLabel(frame, kTextPadX * kRowTextIndentScale, y, kTextRowH, Str{row_buf},
+                  selected ? kEditorTextPrimary : kEditorTextMuted, kEditorLabelLayer);
+        hits.push_back(EditorHitRect{kDockBorderT, y - kRowHighlightYOff, kLeftDockW - 2.0f * kDockBorderT,
+                                     kTextRowStep, EditorActionId::SelectEntity, actor_idx});
+        y += kTextRowStep;
+    }
+}
+
 void DrawHierarchyEntities(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx,
                            std::vector<EditorHitRect>& hits, f32& y, f32 y_limit) {
     if (!ctx.snapshot.world) {
+        if (!frame.world_sprites.empty()) {
+            DrawHierarchySceneActors(frame, ctx, hits, y, y_limit);
+            return;
+        }
         PushLabel(frame, kTextPadX, y, kTextRowH, "No SimWorld", kEditorTextMuted, kEditorLabelLayer);
         return;
     }
@@ -151,6 +207,10 @@ void DrawHierarchyEntities(sim::RenderFrameOutput& frame, const EditorPanelConte
     std::vector<entt::entity> entities;
     for (const entt::entity e : reg.view<entt::entity>()) {
         entities.push_back(e);
+    }
+    if (entities.empty() && !frame.world_sprites.empty()) {
+        DrawHierarchySceneActors(frame, ctx, hits, y, y_limit);
+        return;
     }
     std::ranges::sort(entities, [](entt::entity a, entt::entity b) {
         return static_cast<u64>(entt::to_integral(a)) < static_cast<u64>(entt::to_integral(b));
@@ -166,7 +226,7 @@ void DrawHierarchyEntities(sim::RenderFrameOutput& frame, const EditorPanelConte
         const u32 eid = static_cast<u32>(entt::to_integral(entities[i]));
         const bool selected = eid == ctx.workspace.SelectedEntity();
         if (selected) {
-            PushQuad(frame, kDockBorderT, y - 0.002f, kLeftDockW - 2.0f * kDockBorderT, kTextRowStep,
+            PushQuad(frame, kDockBorderT, y - kRowHighlightYOff, kLeftDockW - 2.0f * kDockBorderT, kTextRowStep,
                      kEditorBgRowSelected, kEditorPanelLayer);
         }
         Str label = "#" + std::to_string(eid);
@@ -175,10 +235,10 @@ void DrawHierarchyEntities(sim::RenderFrameOutput& frame, const EditorPanelConte
         } else if (reg.all_of<sim::Transform>(entities[i])) {
             label += " [Transform]";
         }
-        PushLabel(frame, kTextPadX * 1.4f, y, kTextRowH, std::move(label),
+        PushLabel(frame, kTextPadX * kRowTextIndentScale, y, kTextRowH, std::move(label),
                   selected ? kEditorTextPrimary : kEditorTextMuted, kEditorLabelLayer);
-        hits.push_back(EditorHitRect{kDockBorderT, y - 0.002f, kLeftDockW - 2.0f * kDockBorderT, kTextRowStep,
-                                     EditorActionId::SelectEntity, eid});
+        hits.push_back(EditorHitRect{kDockBorderT, y - kRowHighlightYOff, kLeftDockW - 2.0f * kDockBorderT,
+                                     kTextRowStep, EditorActionId::SelectEntity, eid});
         y += kTextRowStep;
     }
 }
@@ -196,7 +256,7 @@ void DrawLeftHierarchyDock(sim::RenderFrameOutput& frame, const EditorPanelConte
     PushLabel(frame, kTextPadX, y, kTextRowH, "Mode: " + mode, kEditorTextMuted, kEditorLabelLayer);
     y += kTextRowStep;
     if (!frame.status_banner.empty()) {
-        PushLabel(frame, kTextPadX, y, kTextRowH, Truncate(frame.status_banner, 26u), kEditorTextMuted,
+        PushLabel(frame, kTextPadX, y, kTextRowH, Truncate(frame.status_banner, kMaxBannerChars), kEditorTextMuted,
                   kEditorLabelLayer);
         y += kTextRowStep;
     }
@@ -231,17 +291,43 @@ void DrawViewportFrame(sim::RenderFrameOutput& frame, const EditorPanelContext& 
               kEditorTextPrimary, kEditorLabelLayer);
 }
 
+void DrawInspectorSceneActor(sim::RenderFrameOutput& frame, u32 actor_idx, f32 x, f32& y) {
+    const auto& sp = frame.world_sprites[actor_idx];
+    PushLabel(frame, x, y, kTextRowH, "Scene Actor #" + std::to_string(actor_idx), kEditorAccent, kEditorLabelLayer);
+    y += kTextRowStep;
+    char buf[kBufBytes]{};
+    std::snprintf(buf, sizeof(buf), "Pos (%.2f, %.2f, %.2f)", static_cast<f64>(sp.position.x),
+                  static_cast<f64>(sp.position.y), static_cast<f64>(sp.position.z));
+    PushLabel(frame, x, y, kTextRowH, Str{buf}, kEditorTextPrimary, kEditorLabelLayer);
+    y += kTextRowStep;
+    std::snprintf(buf, sizeof(buf), "Size (%.2f, %.2f) L:%u", static_cast<f64>(sp.size.x), static_cast<f64>(sp.size.y),
+                  sp.layer);
+    PushLabel(frame, x, y, kTextRowH, Str{buf}, kEditorTextMuted, kEditorLabelLayer);
+    y += kTextRowStep;
+    std::snprintf(buf, sizeof(buf), "Tex:%llu Mirror:%s", static_cast<unsigned long long>(sp.texture_id),
+                  sp.mirror ? "Y" : "N");
+    PushLabel(frame, x, y, kTextRowH, Str{buf}, kEditorTextMuted, kEditorLabelLayer);
+    y += kTextRowStep;
+}
+
 void DrawInspectorEntity(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx, f32& y) {
     const f32 x = kRightDockX + kRightPanelPadX;
-    if (!ctx.snapshot.world) return;
-    const auto& world = *ctx.snapshot.world;
     const u32 eid = ctx.workspace.SelectedEntity();
-    const auto ent = static_cast<entt::entity>(eid);
-    if (!world.Registry().valid(ent)) {
-        PushLabel(frame, x, y, kTextRowH, "Selected: none", kEditorTextMuted, kEditorLabelLayer);
-        y += kTextRowStep;
+    const bool has_valid_entity =
+        ctx.snapshot.world != nullptr && ctx.snapshot.world->Registry().valid(static_cast<entt::entity>(eid));
+    if (!has_valid_entity) {
+        if (eid < frame.world_sprites.size()) {
+            DrawInspectorSceneActor(frame, eid, x, y);
+            return;
+        }
+        if (ctx.snapshot.world != nullptr) {
+            PushLabel(frame, x, y, kTextRowH, "Selected: none", kEditorTextMuted, kEditorLabelLayer);
+            y += kTextRowStep;
+        }
         return;
     }
+    const auto& world = *ctx.snapshot.world;
+    const auto ent = static_cast<entt::entity>(eid);
     PushLabel(frame, x, y, kTextRowH, "Entity #" + std::to_string(eid), kEditorAccent, kEditorLabelLayer);
     y += kTextRowStep;
     if (const auto* tx = world.Registry().try_get<sim::Transform>(ent)) {
@@ -254,12 +340,12 @@ void DrawInspectorEntity(sim::RenderFrameOutput& frame, const EditorPanelContext
     const auto& dyn = world.DynamicStorage();
     usize shown = 0u;
     for (const core::StrID id : dyn.ComponentIds()) {
-        if (!dyn.Has(id, ent) || shown >= 3u) continue;
+        if (!dyn.Has(id, ent) || shown >= kMaxDynFieldsShown) continue;
         const auto* schema = dyn.FindSchema(id);
         const void* ptr = dyn.get(id, ent);
         if (!schema || !ptr) continue;
         Str line = schema->name + "=" + sim::ReflectionCatalog::SerializeJson(*schema, ptr);
-        PushLabel(frame, x, y, kTextRowH, Truncate(line, 30u), kEditorTextMuted, kEditorLabelLayer);
+        PushLabel(frame, x, y, kTextRowH, Truncate(line, kMaxDynLineChars), kEditorTextMuted, kEditorLabelLayer);
         y += kTextRowStep;
         ++shown;
     }
@@ -316,8 +402,8 @@ void DrawRightInspectorDock(sim::RenderFrameOutput& frame, const EditorPanelCont
         const usize count = std::min(frame.counters.size(), kMaxCountersShown);
         for (usize i = 0u; i < count && y + kTextRowStep < y_limit; ++i) {
             const auto& [k, v] = frame.counters[i];
-            PushLabel(frame, x, y, kTextRowH, Truncate(k + ": " + std::to_string(v), 28u), kEditorTextMuted,
-                      kEditorLabelLayer);
+            PushLabel(frame, x, y, kTextRowH, Truncate(k + ": " + std::to_string(v), kMaxCounterChars),
+                      kEditorTextMuted, kEditorLabelLayer);
             y += kTextRowStep;
         }
         y += kSectionGapY;
@@ -337,14 +423,14 @@ void DrawConsoleTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
                   kEditorLabelLayer);
         y += kTextRowStep;
     }
-    const f32 cmd_y = 1.0f - kTextRowStep - 0.008f;
-    PushQuad(frame, kTextPadX, cmd_y - 0.004f, 1.0f - 2.0f * kTextPadX, kTextRowStep + 0.004f, kEditorBgHeader,
-             kEditorPanelLayer);
+    const f32 cmd_y = 1.0f - kTextRowStep - kCmdPromptBottomPad;
+    PushQuad(frame, kTextPadX, cmd_y - kCmdPromptPadY, 1.0f - 2.0f * kTextPadX, kTextRowStep + kCmdPromptPadY,
+             kEditorBgHeader, kEditorPanelLayer);
     const Str prompt =
         "> " + Str{ctx.snapshot.console_input} +
         (ctx.snapshot.last_command_output.empty() ? Str{}
                                                   : ("   | " + Truncate(ctx.snapshot.last_command_output, 80u)));
-    PushLabel(frame, kTextPadX * 1.4f, cmd_y, kTextRowH, prompt, kEditorTextPrimary, kEditorLabelLayer);
+    PushLabel(frame, kTextPadX * kRowTextIndentScale, cmd_y, kTextRowH, prompt, kEditorTextPrimary, kEditorLabelLayer);
 }
 
 void DrawProjectTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx, f32 body_y) {
@@ -360,14 +446,14 @@ void DrawProjectTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
     y += kTextRowStep;
 
     if (!ctx.snapshot.game_path.empty()) {
-        PushLabel(frame, kTextPadX, y, kTextRowH, "Path: " + Truncate(ctx.snapshot.game_path, 96u), kEditorTextMuted,
-                  kEditorLabelLayer);
+        PushLabel(frame, kTextPadX, y, kTextRowH, "Path: " + Truncate(ctx.snapshot.game_path, kMaxPathChars),
+                  kEditorTextMuted, kEditorLabelLayer);
         y += kTextRowStep;
     }
     Str dirs = "Watched: assets=" + std::to_string(ctx.snapshot.asset_dirs.size()) +
                " mods=" + std::to_string(ctx.snapshot.mod_dirs.size()) +
                " shader=" + (ctx.snapshot.shader_dir.empty() ? Str{"<builtin>"} : Str{ctx.snapshot.shader_dir});
-    PushLabel(frame, kTextPadX, y, kTextRowH, Truncate(dirs, 108u), kEditorTextMuted, kEditorLabelLayer);
+    PushLabel(frame, kTextPadX, y, kTextRowH, Truncate(dirs, kMaxWatchedChars), kEditorTextMuted, kEditorLabelLayer);
     y += kTextRowStep;
 
     if (!ctx.snapshot.world) return;
@@ -387,7 +473,7 @@ void DrawProjectTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
 
 void DrawMemBar(sim::RenderFrameOutput& frame, f32 y, Str label, usize used, usize capacity) {
     PushLabel(frame, kMemPanelX, y, kTextRowH, std::move(label), kEditorTextMuted, kEditorLabelLayer);
-    const f32 by = y + kTextRowH + 0.003f;
+    const f32 by = y + kTextRowH + kMemBarTopGap;
     PushQuad(frame, kMemPanelX, by, kMemBarW, kMemBarH, kBarTrackColor, kEditorPanelLayer);
     const f32 ratio =
         capacity > 0u ? std::clamp(static_cast<f32>(used) / static_cast<f32>(capacity), 0.0f, 1.0f) : 0.0f;
@@ -415,7 +501,7 @@ void DrawProfilerTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ct
         const f64 ms = ctx.workspace.FrameHistorySampleMs(i);
         const f32 h_frac = std::clamp(static_cast<f32>(ms / kBarMaxMs), 0.02f, 1.0f);
         const f32 bh = kBarPlotH * h_frac;
-        const Vec4 col = ms >= kBarErrMs ? kBarBadColor : (ms >= kBarWarnMs ? kBarWarnColor : kBarGoodColor);
+        const Vec4 col = FrameBarColor(ms);
         PushQuad(frame, kBarPlotX + static_cast<f32>(i) * slot_w, kBarPlotY + kBarPlotH - bh, bar_w, bh, col,
                  kEditorAccentLayer);
     }
@@ -425,10 +511,10 @@ void DrawProfilerTab(sim::RenderFrameOutput& frame, const EditorPanelContext& ct
     f32 my = body_y + kSectionGapY + kTextRowStep;
     DrawMemBar(frame, my, "Frame Arena " + FormatBytes(mem.frame_used) + "/" + FormatBytes(mem.frame_committed),
                mem.frame_used, mem.frame_committed);
-    my += kTextRowStep + kMemBarH + 0.008f;
+    my += kTextRowStep + kMemBarH + kMemRowGapY;
     DrawMemBar(frame, my, "Scene Arena " + FormatBytes(mem.scene_used) + "/" + FormatBytes(mem.scene_committed),
                mem.scene_used, mem.scene_committed);
-    my += kTextRowStep + kMemBarH + 0.008f;
+    my += kTextRowStep + kMemBarH + kMemRowGapY;
     DrawMemBar(frame, my, "TLSF Pool " + FormatBytes(mem.tlsf_used) + "/" + FormatBytes(mem.tlsf_capacity),
                mem.tlsf_used, mem.tlsf_capacity);
 }
@@ -441,15 +527,17 @@ void DrawBottomDock(sim::RenderFrameOutput& frame, const EditorPanelContext& ctx
 
     const EditorBottomTab tab = ctx.workspace.BottomTab();
     f32 tx = kTextPadX;
-    PushEditorButton(frame, hits, tx, kBottomDockY + 0.003f, kTabBtnW, kTabBarH - 0.006f, "Console & Luau",
+    PushEditorButton(frame, hits, tx, kBottomDockY + kTabBtnPadY, kTabBtnW, kTabBarH - kTabBtnInsetH, "Console & Luau",
                      tab == EditorBottomTab::Console ? kEditorBgButtonActive : kEditorBgButton,
                      EditorActionId::SelectTabConsole);
     tx += kTabBtnW + kTabGap;
-    PushEditorButton(frame, hits, tx, kBottomDockY + 0.003f, kTabBtnW + 0.02f, kTabBarH - 0.006f,
-                     "Project & Prototypes", tab == EditorBottomTab::Project ? kEditorBgButtonActive : kEditorBgButton,
+    PushEditorButton(frame, hits, tx, kBottomDockY + kTabBtnPadY, kTabBtnW + kTabBtnProjectExtraW,
+                     kTabBarH - kTabBtnInsetH, "Project & Prototypes",
+                     tab == EditorBottomTab::Project ? kEditorBgButtonActive : kEditorBgButton,
                      EditorActionId::SelectTabProject);
-    tx += kTabBtnW + 0.02f + kTabGap;
-    PushEditorButton(frame, hits, tx, kBottomDockY + 0.003f, kTabBtnW + 0.01f, kTabBarH - 0.006f, "Profiler & Memory",
+    tx += kTabBtnW + kTabBtnProjectExtraW + kTabGap;
+    PushEditorButton(frame, hits, tx, kBottomDockY + kTabBtnPadY, kTabBtnW + kTabBtnProfilerExtraW,
+                     kTabBarH - kTabBtnInsetH, "Profiler & Memory",
                      tab == EditorBottomTab::Profiler ? kEditorBgButtonActive : kEditorBgButton,
                      EditorActionId::SelectTabProfiler);
 

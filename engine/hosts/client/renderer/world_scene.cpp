@@ -48,7 +48,9 @@ struct CameraBasis {
     const bool has_angles = (cam.angles.x != 0.0f || cam.angles.y != 0.0f || cam.angles.z != 0.0f);
     const bool is_identity_q = (std::abs(q.x) < kDepthRangeEpsilon && std::abs(q.y) < kDepthRangeEpsilon &&
                                 std::abs(q.z) < kDepthRangeEpsilon && std::abs(q.w - 1.0f) < kDepthRangeEpsilon);
-    if (norm_sq > kMinQuatNormSq && std::abs(norm_sq - 1.0f) < 0.1f && !(is_identity_q && has_angles)) {
+    constexpr f32 kQuatUnitNormTolerance = 0.1f;
+    if (norm_sq > kMinQuatNormSq && std::abs(norm_sq - 1.0f) < kQuatUnitNormTolerance &&
+        !(is_identity_q && has_angles)) {
         const f32 xx = q.x * q.x;
         const f32 yy = q.y * q.y;
         const f32 zz = q.z * q.z;
@@ -156,7 +158,8 @@ struct ClipVertex {
 }
 
 [[nodiscard]] Vec4 TintBlend(Vec4 rgba, sim::BlendMode blend) noexcept {
-    if (blend == sim::BlendMode::QuarterAdditive) rgba.w *= 0.25f;
+    constexpr f32 kQuarterAdditiveAlpha = 0.25f;
+    if (blend == sim::BlendMode::QuarterAdditive) rgba.w *= kQuarterAdditiveAlpha;
     return rgba;
 }
 
@@ -301,7 +304,7 @@ void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec
             const TextureHandle tex = LookupWorldTexture(world_textures, mesh.texture_id, &tex_size);
             const Vec2 ts{static_cast<f32>(tex_size.x), static_cast<f32>(tex_size.y)};
             if (!mesh.indices.empty()) {
-                for (usize i = 0; i + 2 < mesh.indices.size(); i += 3) {
+                for (usize i = 0; i + 2 < mesh.indices.size(); i += kTriVertCount) {
                     const u32 i0 = mesh.indices[i];
                     const u32 i1 = mesh.indices[i + 1];
                     const u32 i2 = mesh.indices[i + 2];
@@ -311,7 +314,7 @@ void AppendWorldGeometry(Scene& scene, const sim::RenderFrameOutput& frame, UVec
                     }
                 }
             } else {
-                for (usize i = 0; i + 2 < mesh.vertices.size(); i += 3) {
+                for (usize i = 0; i + 2 < mesh.vertices.size(); i += kTriVertCount) {
                     EmitTriangle(scene, mesh.vertices[i], mesh.vertices[i + 1], mesh.vertices[i + 2], cam, ts, tex,
                                  mesh);
                 }

@@ -171,4 +171,83 @@ TEST_CASE("editor_workspace: mouse hit-testing drives toolbar buttons, timescale
     ws.Reclaim(frame);
 }
 
+TEST_CASE("editor_workspace: gizmo lines clip to viewport and empty SimWorld selects scene actors") {
+    SimWorld empty_world;
+    RenderFrameOutput frame;
+    frame.camera.active = true;
+    frame.camera.target = {0.0f, 0.0f, 0.0f};
+    frame.camera.angles = {-0.52f, 0.0f, 0.78f};
+    frame.camera.distance = 8.0f;
+    frame.camera.focal_length = 2.0f;
+    frame.camera.allow_widescreen = true;
+
+    SceneSprite actor0{};
+    actor0.position = {0.0f, 0.0f, 0.0f};
+    actor0.size = {1.0f, 1.5f};
+    actor0.texture_id = 101u;
+    SceneSprite actor1{};
+    actor1.position = {2.5f, 0.0f, -1.5f};
+    actor1.size = {1.2f, 1.8f};
+    actor1.texture_id = 202u;
+    actor1.mirror = true;
+    frame.world_sprites.push_back(actor0);
+    frame.world_sprites.push_back(actor1);
+
+    EditorWorkspace ws;
+    ws.SetOpen(true);
+    EditorSnapshot snap{};
+    snap.world = &empty_world;
+    ws.Draw(frame, snap, 1280u, 720u);
+
+    constexpr f32 kEps = 1e-4f;
+    constexpr f32 kMinX = 0.21f;
+    constexpr f32 kMaxX = 0.77f;
+    constexpr f32 kMinY = 0.08f;
+    constexpr f32 kMaxY = 0.73f;
+    REQUIRE_FALSE(frame.triangles.empty());
+    for (const auto& tri : frame.triangles) {
+        for (const Vec2 v : {tri.a, tri.b, tri.c}) {
+            CHECK(v.x >= kMinX - kEps);
+            CHECK(v.x <= kMaxX + kEps);
+            CHECK(v.y >= kMinY - kEps);
+            CHECK(v.y <= kMaxY + kEps);
+        }
+    }
+
+    bool has_scene_actors_hdr = false;
+    for (const auto& lbl : frame.labels) {
+        if (lbl.text == "Scene Actors (2)") has_scene_actors_hdr = true;
+    }
+    CHECK(has_scene_actors_hdr);
+
+    bool clicked_actor1 = false;
+    EditorActions actions{};
+    for (const auto& hit : ws.HitRects()) {
+        if (hit.action != EditorActionId::SelectEntity || hit.payload != 1u) continue;
+        MouseState ms{};
+        ms.normalized_pos = {hit.x + hit.w * 0.5f, hit.y + hit.h * 0.5f};
+        ms.held_buttons = kMouseButtonLeft;
+        ms.pressed_buttons = kMouseButtonLeft;
+        clicked_actor1 = ws.HandleMouse(ms, frame, &empty_world, nullptr, actions);
+        break;
+    }
+    CHECK(clicked_actor1);
+    CHECK(ws.SelectedEntity() == 1u);
+
+    ws.Draw(frame, snap, 1280u, 720u);
+    bool has_inspector_actor1 = false;
+    bool has_inspector_pos1 = false;
+    bool has_inspector_tex1 = false;
+    for (const auto& lbl : frame.labels) {
+        if (lbl.text == "Scene Actor #1") has_inspector_actor1 = true;
+        if (lbl.text == "Pos (2.50, 0.00, -1.50)") has_inspector_pos1 = true;
+        if (lbl.text == "Tex:202 Mirror:Y") has_inspector_tex1 = true;
+    }
+    CHECK(has_inspector_actor1);
+    CHECK(has_inspector_pos1);
+    CHECK(has_inspector_tex1);
+
+    ws.Reclaim(frame);
+}
+
 } // namespace

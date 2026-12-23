@@ -40,8 +40,10 @@ Rust is allowed at the application/consumer layer (CLIs, Studio, tools); everyth
 
 Drop unnecessary project, game, and Hungarian prefixes (`bof3`, `openbof3`, `C*`, legacy `id*`) on generic `engine/`, `sdk/`, and `cmake/` code so those layers stay reusable across any game.
 
-- Reserve `bof3_` targets and `bof3::` namespaces strictly for `games/bof3/`.
+- Reserve `bof3_` targets and `bof3::` namespaces strictly for `games/bof3/`, using natural domain namespaces such as `bof3::domain::scenario` instead of cryptic PS1 `sys/` folders.
 - Never place `bof3` or `openbof3` tokens inside `engine/` paths, sources, headers, or CMake files (`cmake/CheckLayerHygiene.cmake`).
+- Use the zero-dependency module contract `<contract/game_module.hpp>` (`namespace contract`, re-exported as `<openbof/contract.hpp>` in `namespace openbof`) and `core::HeapAlloc`, `core::HeapFree`, and `core::PurgeHeapMemory` in `<engine/base/containers/arena.hpp>`. Do not use legacy `Engine*` or `ENGINE_*` prefixes in C++ code; keep C11 `extern "C"` ABI headers compatible for C11 and Rust consumers.
+- Enforce naming, prefix, namespace, and layer boundaries with the five AST rules in `rules/ast-grep/`: `natural-naming.yml`, `no-engine-prefix-in-cpp.yml`, `canonical-namespaces.yml`, `strict-layer-includes.yml`, and `cross-layer-namespaces.yml`.
 - Use `engine::warnings`, `engine::test_main`, `openbof_headless`, `openbof_client` (`OUTPUT_NAME openbof`), `openbof::sdk_*`, `openbof_benchmarks`, `openbof_layer_hygiene`, and `openbof_dependency_graph` for shared infrastructure.
 
 ## Functions, types, files, and arguments

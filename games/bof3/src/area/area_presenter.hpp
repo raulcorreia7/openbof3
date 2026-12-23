@@ -84,8 +84,8 @@ private:
     void BuildAreaModels(const FieldMap& area, const FieldStory& story, u32 area_index, PresentStats& stats);
     void BuildBillboards(const sim::SimWorld& world, const FieldMap& area, const OrbitCamera& camera,
                          const PresentOptions& options, PresentStats& stats);
-    void EmitEnvironment(const openbof::HostServiceTable* services, const FieldMap& area,
-                         const PresentOptions& options) const;
+    static void EmitEnvironment(const openbof::HostServiceTable* services, const FieldMap& area,
+                                const PresentOptions& options);
 
     ankerl::unordered_dense::map<u64, TextureStamp> m_tex_cache{};
     std::vector<u32> m_slot_remap{};
