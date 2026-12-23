@@ -367,7 +367,8 @@ void BattleController::EnterVictory(BattleContextArgs& args) {
                                         .base_level = 1,
                                         .effective_level = level,
                                         .is_boss = m_request.is_boss,
-                                        .enabled = args.features.enable_enemy_scaling,
+                                        .enabled =
+                                            args.features.enable_enemy_scaling && args.session.scaling_config.enabled,
                                         .tier = m_encounter_tier,
                                         .enemy_pack_scaling = args.session.scaling_config.enemy_pack_scaling,
                                         .encounter_id = static_cast<i32>(m_request.encounter_id)};
