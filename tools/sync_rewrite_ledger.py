@@ -268,7 +268,7 @@ def render_leaves_markdown(
         lines.append(f"## {meta.family_id}")
         lines.append("")
         lines.append(
-            f"**{meta.title}** — Unit/Decoder: `{unit} / {total}` · "
+            f"**{meta.title}**: Unit/Decoder: `{unit} / {total}` · "
             f"Interactive Playable: `{interactive} / {total}` · "
             f"Closure: `{meta.closure}` · Parity test: {meta.parity_test}"
         )
