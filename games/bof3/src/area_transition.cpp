@@ -9,6 +9,8 @@
 #include "ui/canvas.hpp"
 
 #include <algorithm>
+#include <format>
+#include <limits>
 #include <utility>
 
 namespace bof3 {
@@ -31,6 +33,10 @@ constexpr Vec4 kLoadBarColor{0.35f, 0.78f, 0.95f, 1.0f};
 constexpr Vec4 kLoadTextColor{0.96f, 0.95f, 0.88f, 1.0f};
 constexpr f64 kDefaultStartingWillpower = 10.0;
 constexpr core::StrID kHerbItemId{"item.herb"};
+constexpr u32 kNumericAreaMinDigits = 3u;
+constexpr u32 kDecimalBase = 10u;
+constexpr StrView kNumericAreaPrefix = "area";
+constexpr f32 kSpawnEdgeMarginTiles = 0.5f;
 
 void PopulateDomainRegistryFromContent(systems::DomainRegistry& registry, const GameContent& content) {
     for (const FieldMap& area : content.areas) {
@@ -42,11 +48,11 @@ void PopulateDomainRegistryFromContent(systems::DomainRegistry& registry, const 
         entry.safe_zone = area.units.empty() && area.formations.empty();
         registry.RegisterArea(std::move(entry));
     }
-    if (registry.FindArea(kDefaultStartAreaId) == nullptr) {
+    if (content.areas.empty() && registry.FindArea(kDefaultStartAreaId) == nullptr) {
         systems::AreaEntry fallback{};
         fallback.id = systems::AreaId{kDefaultStartAreaId};
         fallback.key = Str(kDefaultStartAreaId);
-        fallback.display_name = "Dauna Mine";
+        fallback.display_name = Str(kDefaultStartAreaId);
         fallback.safe_zone = false;
         registry.RegisterArea(std::move(fallback));
     }
@@ -54,9 +60,10 @@ void PopulateDomainRegistryFromContent(systems::DomainRegistry& registry, const 
 
 void ResetCameraForArea(FieldCamera& camera, const FieldMap* area, Vec2 spawn_pos) {
     camera = FieldCamera{};
+    const Vec2 resolved = AreaTransitionController::ResolveSpawnPosition(area, spawn_pos);
     const f32 ground_y =
-        area != nullptr ? SampleTerrainHeight(area->width, area->height, area->corner_heights, spawn_pos) : 0.0f;
-    camera.target = {spawn_pos.x, ground_y, spawn_pos.y};
+        area != nullptr ? SampleTerrainHeight(area->width, area->height, area->corner_heights, resolved) : 0.0f;
+    camera.target = {resolved.x, ground_y, resolved.y};
     camera.RebuildBasis();
 }
 
@@ -116,11 +123,41 @@ void InitializeDefaultSession(entt::registry& reg, RuntimeSessionState& session,
     PopulateDomainRegistryFromContent(session.domain_registry, content);
 }
 
-u32 AreaTransitionController::FindAreaIndex(const GameContent& content, StrView area_id) noexcept {
-    for (u32 i = 0u; i < content.areas.size(); ++i) {
-        if (content.areas[i].area_id == area_id) return i;
+Str AreaTransitionController::FormatNumericAreaId(u32 area_num) {
+    return std::format("{}{:0{}d}", kNumericAreaPrefix, area_num, kNumericAreaMinDigits);
+}
+
+Opt<u32> AreaTransitionController::ParseAnyAreaNumber(StrView area_id) noexcept {
+    StrView digits = area_id;
+    if (digits.starts_with(kNumericAreaPrefix)) {
+        digits.remove_prefix(kNumericAreaPrefix.size());
     }
-    return 0u;
+    if (digits.empty()) return {};
+    u64 value = 0u;
+    for (char ch : digits) {
+        if (ch < '0' || ch > '9') return {};
+        value = value * kDecimalBase + static_cast<u64>(ch - '0');
+        if (value > std::numeric_limits<u32>::max()) return {};
+    }
+    return static_cast<u32>(value);
+}
+
+Opt<u32> AreaTransitionController::TryFindAreaIndex(const GameContent& content, StrView area_id) noexcept {
+    for (usize i = 0u; i < content.areas.size(); ++i) {
+        if (content.areas[i].area_id == area_id) return static_cast<u32>(i);
+    }
+    if (const Opt<u32> parsed = ParseAnyAreaNumber(area_id)) {
+        for (usize i = 0u; i < content.areas.size(); ++i) {
+            if (const Opt<u32> candidate = ParseAnyAreaNumber(content.areas[i].area_id); candidate == parsed) {
+                return static_cast<u32>(i);
+            }
+        }
+    }
+    return {};
+}
+
+u32 AreaTransitionController::FindAreaIndex(const GameContent& content, StrView area_id) noexcept {
+    return TryFindAreaIndex(content, area_id).value_or(0u);
 }
 
 const FieldMap* AreaTransitionController::ResolveArea(const GameContent& content, u32 area_index) noexcept {
@@ -128,11 +165,49 @@ const FieldMap* AreaTransitionController::ResolveArea(const GameContent& content
     return content.areas.empty() ? nullptr : &content.areas.front();
 }
 
+const Placement* AreaTransitionController::FindPortal(const FieldMap& area, const FieldStory& story,
+                                                      StrView target_area_id) noexcept {
+    const Opt<u32> target_num = ParseAnyAreaNumber(target_area_id);
+    for (const Placement& placement : area.placements) {
+        if (placement.kind != PlacementKind::Warp || !placement.Active(story, area)) continue;
+        if (FormatNumericAreaId(placement.value) == target_area_id) return &placement;
+        if (target_num.has_value() && placement.value == *target_num) return &placement;
+    }
+    return nullptr;
+}
+
+const Placement* AreaTransitionController::FindPortalAt(const FieldMap& area, const FieldStory& story, Vec2 pos,
+                                                        f32 radius) noexcept {
+    const f32 radius_sq = radius * radius;
+    const Placement* best = nullptr;
+    f32 best_dist_sq = radius_sq;
+    for (const Placement& placement : area.placements) {
+        if (placement.kind != PlacementKind::Warp || !placement.Active(story, area)) continue;
+        const f32 dx = placement.position.x - pos.x;
+        const f32 dy = placement.position.y - pos.y;
+        const f32 dist_sq = dx * dx + dy * dy;
+        if (dist_sq <= best_dist_sq) {
+            best_dist_sq = dist_sq;
+            best = &placement;
+        }
+    }
+    return best;
+}
+
+Vec2 AreaTransitionController::ResolveSpawnPosition(const FieldMap* area, Vec2 requested_pos) noexcept {
+    if (area == nullptr || area->width == 0u || area->height == 0u) return requested_pos;
+    const f32 max_x = std::max(kSpawnEdgeMarginTiles, static_cast<f32>(area->width) - kSpawnEdgeMarginTiles);
+    const f32 max_z = std::max(kSpawnEdgeMarginTiles, static_cast<f32>(area->height) - kSpawnEdgeMarginTiles);
+    return Vec2{std::clamp(requested_pos.x, kSpawnEdgeMarginTiles, max_x),
+                std::clamp(requested_pos.y, kSpawnEdgeMarginTiles, max_z)};
+}
+
 void AreaTransitionController::BeginLoad(const GameContent& content, const AreaLoadRequest& request) {
     m_request = request;
     if (m_request.area_id.empty()) {
         m_request.area_id = !content.areas.empty() ? content.areas.front().area_id : Str(kDefaultStartAreaId);
     }
+    m_total_loading_ticks = request.loading_ticks;
     m_ticks_remaining = request.loading_ticks;
     m_phase = LoadingPhase::Preparing;
 }
@@ -163,7 +238,7 @@ void AreaTransitionController::ExecuteLoadNow(const AreaLoadRequest& request, Ar
 
     m_spawned_triggers = 0u;
     if (ctx.features.enable_triggers) {
-        const u32 area_num = ParseAreaIndex(resolved_id).value_or(ctx.area_index);
+        const u32 area_num = ParseAnyAreaNumber(resolved_id).value_or(ctx.area_index);
         SpawnAreaTriggers(ctx.world, chapter, area_num);
         m_spawned_triggers = static_cast<u32>(ctx.world.Registry().view<const FieldTrigger>().size());
     }
@@ -176,6 +251,7 @@ void AreaTransitionController::ExecuteLoadNow(const AreaLoadRequest& request, Ar
     if (m_request.fade_in_frames > 0u) {
         ctx.fade.Start(FadeKind::BlackIn, m_request.fade_in_frames);
     }
+    m_ticks_remaining = 0u;
     m_phase = LoadingPhase::Ready;
 }
 
@@ -196,6 +272,16 @@ AreaLoadResult AreaTransitionController::Tick(AreaLoadContext& ctx) {
     return AreaLoadResult::Complete;
 }
 
+f32 AreaTransitionController::LoadingProgress() const noexcept {
+    if (m_phase == LoadingPhase::Idle) return 0.0f;
+    if (m_phase == LoadingPhase::Ready) return 1.0f;
+    if (m_phase == LoadingPhase::Spawning) return kLoadPhaseSpawningFill;
+    if (m_total_loading_ticks == 0u) return kLoadPhasePreparingFill;
+    const u32 elapsed = m_total_loading_ticks > m_ticks_remaining ? (m_total_loading_ticks - m_ticks_remaining) : 0u;
+    return std::clamp(static_cast<f32>(elapsed) / static_cast<f32>(m_total_loading_ticks), kLoadPhasePreparingFill,
+                      kLoadPhaseSpawningFill);
+}
+
 void AreaTransitionController::Render(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art,
                                       f32 ratio) const {
     frame.clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
@@ -203,13 +289,7 @@ void AreaTransitionController::Render(sim::RenderFrameOutput& frame, Span<const 
     DrawPanelBox(frame, art, ratio, c.X(kLoadPanelX), c.Y(kLoadPanelY), c.W(kLoadPanelW), c.H(kLoadPanelH));
     const Str title = m_request.area_id.empty() ? Str("Loading...") : ("Loading " + m_request.area_id);
     Label(frame, c.X(kLoadTitleX), c.Y(kLoadTitleY), c.H(kLoadTextHeight), title, kLoadTextColor);
-    f32 fill = 1.0f;
-    if (m_phase == LoadingPhase::Preparing) {
-        fill = kLoadPhasePreparingFill;
-    } else if (m_phase == LoadingPhase::Spawning) {
-        fill = kLoadPhaseSpawningFill;
-    }
-    DrawGauge(frame, c.X(kLoadBarX), c.Y(kLoadBarY), c.W(kLoadBarW), c.H(kLoadBarH), fill, kLoadBarColor);
+    DrawGauge(frame, c.X(kLoadBarX), c.Y(kLoadBarY), c.W(kLoadBarW), c.H(kLoadBarH), LoadingProgress(), kLoadBarColor);
     frame.location = m_request.area_id;
 }
 
