@@ -196,7 +196,8 @@ public:
                                        bool vanilla_caps = false, sim::EventBus* bus = nullptr) const;
 
     // Deducts AP per turn while transformed; automatically reverts when AP is insufficient.
-    DragonUpkeepOutcome StepUpkeep(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr) const;
+    DragonUpkeepOutcome StepUpkeep(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr,
+                                   const sim::RulePipelineRegistry* rules = nullptr) const;
 
     // Restores original base stats and elemental resistances and emits DragonTransformed(active=false).
     bool RevertDragonForm(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr) const;

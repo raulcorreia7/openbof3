@@ -30,6 +30,7 @@ struct RuntimeHooks {
     std::function<void(StrView area_id, i32 track)> on_play_music;
     std::function<void(StrView cue_name)> on_play_sound;
     std::function<void(StrView message)> on_notify;
+    std::function<void(StrView weather, f32 intensity)> on_set_weather;
 };
 
 struct CustomCharacterProto {
@@ -101,6 +102,11 @@ public:
     [[nodiscard]] Expected<void, sim::LuauError> LoadMods(Span<const sim::ModScriptSet> ordered_mods,
                                                           const sim::ControlActivation& activation = {});
 
+    // Loads optional data.luau, data-updates.luau, data-final-fixes.luau, and control.luau via HostServices::VFS.
+    [[nodiscard]] Expected<void, sim::LuauError> LoadPackFromVFS(struct openbof::HostServices::VFS vfs, StrView pack_id,
+                                                                 StrView pack_prefix,
+                                                                 const sim::ControlActivation& activation = {});
+
     // Live transactional hot-reload of a single mod's control script.
     [[nodiscard]] Expected<void, sim::LuauError> ReloadMod(StrView mod_id, StrView new_control_source);
 
@@ -125,9 +131,12 @@ public:
     [[nodiscard]] AudioCueRing& AudioCues() noexcept { return m_audio_cues; }
     [[nodiscard]] const AudioCueRing& AudioCues() const noexcept { return m_audio_cues; }
     [[nodiscard]] Opt<Vec2> CustomAreaSpawn(u32 area_index) const noexcept;
+    [[nodiscard]] std::vector<u32> CustomAreaIndices() const;
     [[nodiscard]] std::vector<CustomAreaTrigger> TriggersForArea(u32 area_index) const;
     [[nodiscard]] const Str& LastMusicArea() const noexcept { return m_last_music_area; }
     [[nodiscard]] i32 LastMusicTrack() const noexcept { return m_last_music_track; }
+    [[nodiscard]] StrView WeatherKind() const noexcept { return m_weather_kind; }
+    [[nodiscard]] f32 WeatherIntensity() const noexcept { return m_weather_intensity; }
 
 private:
     void RegisterFormulaPipelines();
@@ -146,6 +155,9 @@ private:
     void EmitFromScript(core::StrID name, Span<const std::pair<Str, sim::LuauScalar>> fields, bool immediate);
     [[nodiscard]] Opt<u32> ResolveAreaIndex(const sim::LuauScalar& arg) const;
     [[nodiscard]] bool WarpToArea(u32 area_index, Opt<Vec2> explicit_spawn, bool push_return);
+    u32 RegisterCustomArea(StrView id, u32 width, u32 height, Vec2 spawn, StrView display_name, bool wall_border,
+                           bool safe_zone = false, Opt<u32> explicit_index = {});
+    void TriggerBattle(u32 slot, u32 area, bool scripted);
     [[nodiscard]] core::StrID ResolveItemKey(const sim::LuauScalar& arg) const;
     [[nodiscard]] entt::entity ResolveActorEntity(Span<const sim::LuauScalar> args, usize index) const;
     [[nodiscard]] bool GetFlagBit(u64 flag_id) const noexcept;
@@ -168,6 +180,8 @@ private:
     AudioCueRing m_audio_cues{};
     Str m_last_music_area{};
     i32 m_last_music_track = 0;
+    Str m_weather_kind{"clear"};
+    f32 m_weather_intensity = 0.0f;
     u32 m_next_character_id = 100u;
     bool m_forwarding_from_script = false;
     bool m_seeded = false;

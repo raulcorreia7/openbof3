@@ -7,6 +7,8 @@
 #include <bof3/systems/enemy_scaling.hpp>
 #include <bof3/systems/world_tier.hpp>
 
+#include "scripting/formula_bridge.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -19,7 +21,27 @@ constexpr i64 kVanillaDamageCap = 9999;
 constexpr i64 kDefaultEscapeBaseAttemptLimit = 3;
 constexpr i64 kLowHpThresholdDiv = 4;
 constexpr i32 kPhysicalCritBasePct = 6;
+constexpr f64 kMinPct = 0.0;
+constexpr f64 kMaxPct = 100.0;
+constexpr f64 kMaxEscapeChance64 = 64.0;
+constexpr i64 kMaxEscapeChance64Int = 64;
+constexpr i32 kEscapePctScale = 100;
 constexpr u8 kHolyResistIndex = 5u;
+
+[[nodiscard]] bool RollPercentWithRule(f64 base_pct, f64 final_pct, sim::DeterministicRng& rng, bool is_party) {
+    const f64 clamped = std::clamp(final_pct, kMinPct, kMaxPct);
+    if (clamped != base_pct) {
+        if (clamped <= kMinPct) return false;
+        if (clamped >= kMaxPct) return true;
+    }
+    return rng.RollPercent(static_cast<i32>(std::llround(clamped)), is_party);
+}
+
+[[nodiscard]] i64 ClampModdedDamage(i64 dmg, bool changed, bool vanilla_caps) noexcept {
+    if (!changed) return std::max<i64>(1, vanilla_caps ? std::min(dmg, kVanillaDamageCap) : dmg);
+    const i64 floor_val = std::max<i64>(0, dmg);
+    return vanilla_caps ? std::min(floor_val, kVanillaDamageCap) : floor_val;
+}
 
 // All 6 retail BOF3 formations verified against bof3-decomp origin/enhanced:
 //   src/overlays/battle/battle/15/battle_party_rescale.c (Battle_ApplyFormationStats)
@@ -253,8 +275,10 @@ void CombatResolver::ApplyDamageAndEvents(entt::registry& reg, entt::entity atta
 }
 
 i64 CombatResolver::RollPhysicalDamage(const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
-                                       bool charging, bool guarding, FormationId formation, bool target_is_ally,
-                                       const CombatOptions& opts, sim::DeterministicRng& rng, bool& out_crit) noexcept {
+                                       entt::entity attacker, entt::entity defender, bool charging, bool guarding,
+                                       FormationId formation, bool target_is_ally, const CombatOptions& opts,
+                                       sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules,
+                                       bool& out_crit) {
     out_crit = false;
     const i32 low_roll = static_cast<i32>(rng.Range(0u, 7u));
     const i32 raw = BattleBaseDamage(BattleBaseDamageInput{
@@ -271,7 +295,14 @@ i64 CombatResolver::RollPhysicalDamage(const systems::ResolvedAttributes& atk, c
     if (charging) dmg *= 2;
     const i32 crit_pct = std::max(kPhysicalCritBasePct, static_cast<i32>(std::llround(atk.crit_rate))) +
                          (opts.rng_mode == sim::RngMode::Lucky ? 3 : 0);
-    if (rng.RollPercent(crit_pct, !target_is_ally)) {
+    const std::array<std::pair<StrView, f64>, 3u> crit_params{{
+        {"power", static_cast<f64>(atk.power)},
+        {"defense", static_cast<f64>(def.defense)},
+        {"target_is_ally", target_is_ally ? 1.0 : 0.0},
+    }};
+    const f64 modded_crit =
+        scripting::EvaluateBattleCrit(rules, static_cast<f64>(crit_pct), attacker, defender, "physical", crit_params);
+    if (RollPercentWithRule(static_cast<f64>(crit_pct), modded_crit, rng, !target_is_ally)) {
         dmg = (dmg * 3) / 2;
         out_crit = true;
     }
@@ -279,21 +310,35 @@ i64 CombatResolver::RollPhysicalDamage(const systems::ResolvedAttributes& atk, c
         dmg = ApplyPercentDelta(dmg, FormationSpec(FormationId::Defense).incoming_dmg_pct);
     }
     if (guarding) dmg = std::max<i64>(1, dmg / 2);
-    return ClampDamage(dmg, opts.vanilla_caps);
+    const i64 base_dmg = ClampDamage(dmg, opts.vanilla_caps);
+    const std::array<std::pair<StrView, f64>, 5u> dmg_params{{
+        {"power", static_cast<f64>(atk.power)},
+        {"defense", static_cast<f64>(def.defense)},
+        {"charging", charging ? 1.0 : 0.0},
+        {"guarding", guarding ? 1.0 : 0.0},
+        {"critical", out_crit ? 1.0 : 0.0},
+    }};
+    const f64 modded_dmg =
+        scripting::EvaluateBattleDamage(rules, static_cast<f64>(base_dmg), attacker, defender, "physical", dmg_params);
+    const i64 final_dmg = static_cast<i64>(std::llround(modded_dmg));
+    return ClampModdedDamage(final_dmg, modded_dmg != static_cast<f64>(base_dmg), opts.vanilla_caps);
 }
 
 i64 CombatResolver::RollMagicDamage(const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
-                                    const Ability& ability, const ElementalAffinity* affinity,
-                                    const CombatOptions& opts, sim::DeterministicRng& rng, bool& out_crit) noexcept {
+                                    entt::entity attacker, entt::entity defender, const Ability& ability,
+                                    const ElementalAffinity* affinity, const CombatOptions& opts,
+                                    sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules,
+                                    bool& out_crit) {
     out_crit = false;
     const i64 base = std::max<i64>(1, static_cast<i64>(ability.power) + (atk.intelligence / 2));
     const i32 elem_mod = ElementModPercent(static_cast<u16>(ability.elements), affinity);
     i64 dmg = std::max<i64>(1, (base * elem_mod) / 100);
+    i32 base_crit_chance = 0;
     if (opts.spell_crit && opts.spell_crit_base_pct > 0) {
         const i32 bonus = opts.rng_mode == sim::RngMode::Modern
                               ? systems::kSpellCritModernBonusPct
                               : (opts.rng_mode == sim::RngMode::Lucky ? systems::kSpellCritLuckyBonusPct : 0);
-        const i32 chance = systems::EvalSpellCritChancePct({
+        base_crit_chance = systems::EvalSpellCritChancePct({
             .base_pct = opts.spell_crit_base_pct,
             .caster_int = atk.intelligence,
             .target_int = def.intelligence,
@@ -301,17 +346,36 @@ i64 CombatResolver::RollMagicDamage(const systems::ResolvedAttributes& atk, cons
             .is_party = true,
             .rng_bonus_pct = bonus,
         });
-        if (rng.RollPercent(chance, true)) {
-            dmg = systems::ApplySpellCritDamage(dmg);
-            out_crit = true;
-        }
     }
-    return ClampDamage(dmg, opts.vanilla_caps);
+    const std::array<std::pair<StrView, f64>, 3u> crit_params{{
+        {"ability_id", static_cast<f64>(ability.id)},
+        {"intelligence", static_cast<f64>(atk.intelligence)},
+        {"element_mod", static_cast<f64>(elem_mod)},
+    }};
+    const f64 modded_crit = scripting::EvaluateBattleCrit(rules, static_cast<f64>(base_crit_chance), attacker, defender,
+                                                          "magic", crit_params);
+    if (modded_crit > kMinPct && RollPercentWithRule(static_cast<f64>(base_crit_chance), modded_crit, rng, true)) {
+        dmg = systems::ApplySpellCritDamage(dmg);
+        out_crit = true;
+    }
+    const i64 base_dmg = ClampDamage(dmg, opts.vanilla_caps);
+    const std::array<std::pair<StrView, f64>, 5u> dmg_params{{
+        {"ability_id", static_cast<f64>(ability.id)},
+        {"ability_power", static_cast<f64>(ability.power)},
+        {"intelligence", static_cast<f64>(atk.intelligence)},
+        {"element_mod", static_cast<f64>(elem_mod)},
+        {"critical", out_crit ? 1.0 : 0.0},
+    }};
+    const f64 modded_dmg =
+        scripting::EvaluateBattleDamage(rules, static_cast<f64>(base_dmg), attacker, defender, "magic", dmg_params);
+    const i64 final_dmg = static_cast<i64>(std::llround(modded_dmg));
+    return ClampModdedDamage(final_dmg, modded_dmg != static_cast<f64>(base_dmg), opts.vanilla_caps);
 }
 
 ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity actor, entt::entity target,
                                             FormationId formation, const CombatOptions& opts,
-                                            sim::DeterministicRng& rng, sim::EventBus* bus, BattleDamageFxQueue* fx) {
+                                            sim::DeterministicRng& rng, sim::EventBus* bus, BattleDamageFxQueue* fx,
+                                            const sim::RulePipelineRegistry* rules) {
     ActionOutcome out{.executed = true};
     if (target == entt::null || !reg.valid(target)) return out;
     const auto* atk = reg.try_get<systems::ResolvedAttributes>(actor);
@@ -329,14 +393,21 @@ ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity ac
 
     for (u8 h = 0u; h < hits; ++h) {
         const i32 hit_pct = static_cast<i32>(std::clamp(atk->accuracy - def->evasion, 10.0, 100.0));
-        const bool landed = rng.RollPercent(hit_pct, !target_is_ally);
+        const std::array<std::pair<StrView, f64>, 2u> hit_params{{
+            {"accuracy", atk->accuracy},
+            {"evasion", def->evasion},
+        }};
+        const f64 modded_hit =
+            scripting::EvaluateBattleHit(rules, static_cast<f64>(hit_pct), actor, target, hit_params);
+        const bool landed = RollPercentWithRule(static_cast<f64>(hit_pct), modded_hit, rng, !target_is_ally);
         if (!landed) {
             bool fainted = false;
             ApplyDamageAndEvents(reg, actor, target, 0, false, true, bus, fx, fainted);
             continue;
         }
         bool crit = false;
-        const i64 dmg = RollPhysicalDamage(*atk, *def, charging, guarding, formation, target_is_ally, opts, rng, crit);
+        const i64 dmg = RollPhysicalDamage(*atk, *def, actor, target, charging, guarding, formation, target_is_ally,
+                                           opts, rng, rules, crit);
         bool fainted = false;
         ApplyDamageAndEvents(reg, actor, target, dmg, crit, false, bus, fx, fainted);
         out.hit = true;
@@ -356,8 +427,8 @@ ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity ac
             }
             if (rng.RollPercent(chance, target_is_ally)) {
                 bool ccrit = false;
-                const i64 cdmg =
-                    RollPhysicalDamage(*def, *atk, false, false, formation, !target_is_ally, opts, rng, ccrit);
+                const i64 cdmg = RollPhysicalDamage(*def, *atk, target, actor, false, false, formation, !target_is_ally,
+                                                    opts, rng, rules, ccrit);
                 bool afainted = false;
                 ApplyDamageAndEvents(reg, target, actor, cdmg, ccrit, false, bus, fx, afainted);
                 out.countered = true;
@@ -371,7 +442,7 @@ ActionOutcome CombatResolver::ResolveAbility(entt::registry& reg, const GameCont
                                              const CommandChoice& choice, Span<const entt::entity> allies,
                                              Span<const entt::entity> enemies, FormationId formation,
                                              const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
-                                             BattleDamageFxQueue* fx) {
+                                             BattleDamageFxQueue* fx, const sim::RulePipelineRegistry* rules) {
     (void)formation;
     ActionOutcome out{.executed = true};
     const Ability* ab = FindAbility(content, choice.action_id);
@@ -425,7 +496,7 @@ ActionOutcome CombatResolver::ResolveAbility(entt::registry& reg, const GameCont
 
         bool crit = false;
         const auto* elem = reg.try_get<ElementalAffinity>(target);
-        const i64 dmg = RollMagicDamage(*atk, *def, ability, elem, opts, rng, crit);
+        const i64 dmg = RollMagicDamage(*atk, *def, actor, target, ability, elem, opts, rng, rules, crit);
         bool fainted = false;
         ApplyDamageAndEvents(reg, actor, target, dmg, crit, false, bus, fx, fainted);
         out.hit = true;
@@ -499,7 +570,7 @@ StealOutcome CombatResolver::AttemptSteal(const Enemy& enemy, const CombatOption
 EscapeOutcome CombatResolver::AttemptEscape(const entt::registry& reg, Span<const entt::entity> allies,
                                             Span<const entt::entity> enemies, u8 attempt_number, bool is_scripted,
                                             bool preemptive, const CombatOptions& opts, sim::DeterministicRng& rng,
-                                            sim::PityAccumulator& escape_pity) {
+                                            sim::PityAccumulator& escape_pity, const sim::RulePipelineRegistry* rules) {
     EscapeOutcome out{.attempted = true};
     if (is_scripted) return out;
     if (attempt_number >= kDefaultEscapeBaseAttemptLimit || preemptive) {
@@ -510,12 +581,33 @@ EscapeOutcome CombatResolver::AttemptEscape(const entt::registry& reg, Span<cons
     const i64 party_agi = AvgTeamAgility(reg, allies);
     const i64 enemy_agi = AvgTeamAgility(reg, enemies);
     const i32 diff = static_cast<i32>(std::clamp<i64>(party_agi - enemy_agi, -1000, 1000));
-    const u8 chance64 = BattleEscapeChance(diff, attempt_number, TeamLowHp(reg, allies));
+    const bool low_hp = TeamLowHp(reg, allies);
+    const u8 base_chance64 = BattleEscapeChance(diff, attempt_number, low_hp);
+    const std::array<std::pair<StrView, f64>, 5u> esc_params{{
+        {"attempt", static_cast<f64>(attempt_number)},
+        {"party_agi", static_cast<f64>(party_agi)},
+        {"enemy_agi", static_cast<f64>(enemy_agi)},
+        {"low_hp", low_hp ? 1.0 : 0.0},
+        {"modern", opts.rng_mode == sim::RngMode::Original ? 0.0 : 1.0},
+    }};
+    const f64 modded = scripting::EvaluateBattleEscape(rules, static_cast<f64>(base_chance64), esc_params);
+    const bool changed = modded != static_cast<f64>(base_chance64);
+    const i64 clamped_chance = std::clamp<i64>(static_cast<i64>(std::llround(modded)), 0, kMaxEscapeChance64Int);
+    const u8 chance64 = static_cast<u8>(clamped_chance);
     out.chance = chance64;
+    if (changed && modded <= 0.0) {
+        out.escaped = false;
+        return out;
+    }
+    if (changed && modded >= kMaxEscapeChance64) {
+        out.escaped = true;
+        return out;
+    }
     if (opts.rng_mode == sim::RngMode::Original) {
         out.escaped = rng.Range(0u, 63u) <= chance64;
     } else {
-        escape_pity.base_chance = std::clamp<i32>((static_cast<i32>(chance64) * 100) / 64, 25, 95);
+        escape_pity.base_chance = std::clamp<i32>(
+            (static_cast<i32>(chance64) * kEscapePctScale) / static_cast<i32>(kMaxEscapeChance64Int), 25, 95);
         escape_pity.step = 20;
         escape_pity.ceiling = 100;
         escape_pity.max_misses = 3u;
@@ -553,7 +645,8 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
                                             const CommandChoice& choice, Span<const entt::entity> allies,
                                             Span<const entt::entity> enemies, FormationId formation, u8 escape_attempts,
                                             bool is_scripted, const CombatOptions& opts, sim::DeterministicRng& rng,
-                                            sim::EventBus* bus, BattleDamageFxQueue* fx) {
+                                            sim::EventBus* bus, BattleDamageFxQueue* fx,
+                                            const sim::RulePipelineRegistry* rules) {
     if (actor == entt::null || !reg.valid(actor)) return {};
     if (bus != nullptr) {
         bus->Emit<ActionExecuted>(ActionExecuted{.actor = actor, .action_id = choice.action_id});
@@ -565,10 +658,10 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
 
     switch (choice.kind) {
     case ActionKind::Attack:
-        return ResolveAttack(reg, actor, choice.target, formation, opts, rng, bus, fx);
+        return ResolveAttack(reg, actor, choice.target, formation, opts, rng, bus, fx, rules);
     case ActionKind::Ability:
     case ActionKind::Dragon:
-        return ResolveAbility(reg, content, actor, choice, allies, enemies, formation, opts, rng, bus, fx);
+        return ResolveAbility(reg, content, actor, choice, allies, enemies, formation, opts, rng, bus, fx, rules);
     case ActionKind::Item:
         return ResolveItem(reg, content, actor, choice, opts, bus, fx);
     case ActionKind::Defend:
@@ -594,7 +687,7 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
         sim::PityAccumulator pity{};
         return ActionOutcome{
             .executed = true,
-            .escape = AttemptEscape(reg, allies, enemies, escape_attempts, is_scripted, false, opts, rng, pity)};
+            .escape = AttemptEscape(reg, allies, enemies, escape_attempts, is_scripted, false, opts, rng, pity, rules)};
     }
     case ActionKind::None:
         return {};
@@ -605,7 +698,8 @@ ActionOutcome CombatResolver::ResolveAction(entt::registry& reg, const GameConte
 RewardSummary CombatResolver::AwardVictory(entt::registry& reg, const sim::PrototypeDb& catalog,
                                            Span<const Enemy> defeated_enemies, Span<const entt::entity> party_entities,
                                            Span<const StrView> party_slugs, const CombatOptions& opts,
-                                           sim::DeterministicRng& rng, sim::EventBus* bus) const {
+                                           sim::DeterministicRng& rng, sim::EventBus* bus,
+                                           const sim::RulePipelineRegistry* rules) const {
     RewardSummary out{};
     const auto trial = systems::EvalDragonTrialProfile(opts.dragon_trial);
     for (const Enemy& e : defeated_enemies) {
@@ -616,6 +710,14 @@ RewardSummary CombatResolver::AwardVictory(entt::registry& reg, const sim::Proto
             if (rng.RollPercent(pct, true)) out.drops.push_back({e.drop.id, e.drop.category});
         }
     }
+    const std::array<std::pair<StrView, f64>, 2u> reward_params{{
+        {"enemy_count", static_cast<f64>(defeated_enemies.size())},
+        {"dragon_trial", static_cast<f64>(opts.dragon_trial)},
+    }};
+    out.total_xp = std::max<i64>(0, static_cast<i64>(std::llround(scripting::EvaluateBattleExp(
+                                        rules, static_cast<f64>(out.total_xp), entt::null, reward_params))));
+    out.total_zenny = std::max<i64>(0, static_cast<i64>(std::llround(scripting::EvaluateBattleZenny(
+                                           rules, static_cast<f64>(out.total_zenny), reward_params))));
 
     if (m_growth != nullptr) {
         const GrowthConfig gcfg{
@@ -627,18 +729,20 @@ RewardSummary CombatResolver::AwardVictory(entt::registry& reg, const sim::Proto
             const entt::entity member = party_entities[i];
             if (member == entt::null || !reg.valid(member)) continue;
             const StrView slug = i < party_slugs.size() ? party_slugs[i] : StrView{"ryu"};
-            out.level_ups.push_back(m_growth->GrantExp(reg, catalog, member, slug, out.total_xp, gcfg, bus));
+            out.level_ups.push_back(m_growth->GrantExp(reg, catalog, member, slug, out.total_xp, gcfg, bus, rules));
         }
     }
     return out;
 }
 
 i64 CombatResolver::ApplyPoisonTick(entt::registry& reg, entt::entity actor, sim::EventBus* bus,
-                                    BattleDamageFxQueue* fx) {
+                                    BattleDamageFxQueue* fx, const sim::RulePipelineRegistry* rules) {
     if (actor == entt::null || !reg.valid(actor)) return 0;
     auto* vitals = reg.try_get<systems::Vitals>(actor);
     if (vitals == nullptr || !vitals->Alive()) return 0;
-    const i64 dmg = std::max<i64>(1, BattlePoisonDamage(vitals->hp));
+    const i64 base_dmg = std::max<i64>(1, BattlePoisonDamage(vitals->hp));
+    const f64 modded = scripting::EvaluateBattleDamage(rules, static_cast<f64>(base_dmg), entt::null, actor, "poison");
+    const i64 dmg = std::max<i64>(0, static_cast<i64>(std::llround(modded)));
     vitals->hp = std::max<i64>(0, vitals->hp - dmg);
     SpawnPopup(fx, reg, actor, dmg, DamagePopupKind::Damage);
     if (bus != nullptr) {

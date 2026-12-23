@@ -14,6 +14,10 @@
 #include <span>
 #include <vector>
 
+namespace sim {
+class RulePipelineRegistry;
+}
+
 namespace bof3 {
 
 enum class RoundPhase : u8 {
@@ -60,7 +64,7 @@ public:
 
     // Builds the round's ordered turn queue (agility + priority + optional EX-Turns; zero ATB).
     void BuildRoundOrder(Span<const RoundCombatantInput> combatants, const TurnOrderOptions& opts,
-                         sim::DeterministicRng& rng);
+                         sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules = nullptr);
 
     // Pops the next turn and emits TurnStarted on `bus`. Returns nullopt when the round ends.
     [[nodiscard]] Opt<ScheduledTurn> PopNextTurn(sim::EventBus* bus = nullptr) noexcept;

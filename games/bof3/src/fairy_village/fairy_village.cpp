@@ -1,5 +1,7 @@
 #include "fairy_village/fairy_village.hpp"
 
+#include "scripting/formula_bridge.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -279,9 +281,9 @@ bool FairyVillage::BuildRoom(u32 room_index, RoomKind kind, u32 style) {
     return true;
 }
 
-void FairyVillage::StepTicks(u32 ticks, sim::EventBus*, AudioCueRing* cues) {
+void FairyVillage::StepTicks(u32 ticks, sim::EventBus*, AudioCueRing* cues, const sim::RulePipelineRegistry* rules) {
     if (ticks == 0u) return;
-    StepWorkPower(ticks);
+    StepWorkPower(ticks, rules);
     StepExpeditions(ticks, cues);
     StepCopyOrders(ticks);
 }
@@ -295,7 +297,7 @@ void FairyVillage::AdvanceBattles(u32 count) {
     }
 }
 
-void FairyVillage::StepWorkPower(u32 ticks) {
+void FairyVillage::StepWorkPower(u32 ticks, const sim::RulePipelineRegistry* rules) {
     u32 hunt_power = 0u;
     u32 clear_power = 0u;
     u32 build_power = 0u;
@@ -313,10 +315,18 @@ void FairyVillage::StepWorkPower(u32 ticks) {
             f.energy = std::min(1.0f, f.energy + 0.04f * static_cast<f32>(ticks));
         }
     }
-    m_food_stock += hunt_power * ticks;
-    const u32 cleared = clear_power * ticks;
+    const u32 food_gain = static_cast<u32>(
+        std::max<i64>(0, static_cast<i64>(std::llround(scripting::EvaluateFairyGrowth(
+                             rules, static_cast<f64>(hunt_power * ticks), "food", m_culture, m_roster.size())))));
+    const u32 cleared = static_cast<u32>(
+        std::max<i64>(0, static_cast<i64>(std::llround(scripting::EvaluateFairyGrowth(
+                             rules, static_cast<f64>(clear_power * ticks), "clear", m_culture, m_roster.size())))));
+    const u32 build_gain = static_cast<u32>(
+        std::max<i64>(0, static_cast<i64>(std::llround(scripting::EvaluateFairyGrowth(
+                             rules, static_cast<f64>(build_power * ticks), "build", m_culture, m_roster.size())))));
+    m_food_stock += food_gain;
     m_uncleared_lots = cleared >= m_uncleared_lots ? 0u : (m_uncleared_lots - cleared);
-    m_build_progress += build_power * ticks;
+    m_build_progress += build_gain;
     m_culture = std::max<u32>(1u, 1u + m_build_progress / kCultureStepDivisor);
     if (m_build_progress >= kDefaultBuildThreshold) {
         for (auto& room : m_rooms) {

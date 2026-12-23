@@ -133,7 +133,8 @@ public:
                                 const CommandChoice& choice, Span<const entt::entity> allies,
                                 Span<const entt::entity> enemies, FormationId formation, u8 escape_attempts,
                                 bool is_scripted, const CombatOptions& opts, sim::DeterministicRng& rng,
-                                sim::EventBus* bus = nullptr, BattleDamageFxQueue* fx = nullptr);
+                                sim::EventBus* bus = nullptr, BattleDamageFxQueue* fx = nullptr,
+                                const sim::RulePipelineRegistry* rules = nullptr);
 
     // Attempts retail Observe skill learning (with Modern/Lucky pity protection).
     ObserveOutcome AttemptObserveLearn(entt::registry& reg, entt::entity observer, const Ability& ability, bool is_peco,
@@ -146,7 +147,8 @@ public:
     static EscapeOutcome AttemptEscape(const entt::registry& reg, Span<const entt::entity> allies,
                                        Span<const entt::entity> enemies, u8 attempt_number, bool is_scripted,
                                        bool preemptive, const CombatOptions& opts, sim::DeterministicRng& rng,
-                                       sim::PityAccumulator& escape_pity);
+                                       sim::PityAccumulator& escape_pity,
+                                       const sim::RulePipelineRegistry* rules = nullptr);
 
     // Builds an Examine inspection report for an enemy combatant.
     static ExamineReport BuildExamineReport(const entt::registry& reg, const Enemy* enemy_def,
@@ -155,21 +157,22 @@ public:
     // Computes rewards (XP, zenny, drops) and routes party level-ups through CharacterGrowth.
     RewardSummary AwardVictory(entt::registry& reg, const sim::PrototypeDb& catalog, Span<const Enemy> defeated_enemies,
                                Span<const entt::entity> party_entities, Span<const StrView> party_slugs,
-                               const CombatOptions& opts, sim::DeterministicRng& rng,
-                               sim::EventBus* bus = nullptr) const;
+                               const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus = nullptr,
+                               const sim::RulePipelineRegistry* rules = nullptr) const;
 
     // Applies end-of-round poison damage using retail BattlePoisonDamage.
     static i64 ApplyPoisonTick(entt::registry& reg, entt::entity actor, sim::EventBus* bus = nullptr,
-                               BattleDamageFxQueue* fx = nullptr);
+                               BattleDamageFxQueue* fx = nullptr, const sim::RulePipelineRegistry* rules = nullptr);
 
 private:
     ActionOutcome ResolveAttack(entt::registry& reg, entt::entity actor, entt::entity target, FormationId formation,
                                 const CombatOptions& opts, sim::DeterministicRng& rng, sim::EventBus* bus,
-                                BattleDamageFxQueue* fx);
+                                BattleDamageFxQueue* fx, const sim::RulePipelineRegistry* rules);
     ActionOutcome ResolveAbility(entt::registry& reg, const GameContent* content, entt::entity actor,
                                  const CommandChoice& choice, Span<const entt::entity> allies,
                                  Span<const entt::entity> enemies, FormationId formation, const CombatOptions& opts,
-                                 sim::DeterministicRng& rng, sim::EventBus* bus, BattleDamageFxQueue* fx);
+                                 sim::DeterministicRng& rng, sim::EventBus* bus, BattleDamageFxQueue* fx,
+                                 const sim::RulePipelineRegistry* rules);
     ActionOutcome ResolveItem(entt::registry& reg, const GameContent* content, entt::entity actor,
                               const CommandChoice& choice, const CombatOptions& opts, sim::EventBus* bus,
                               BattleDamageFxQueue* fx);
@@ -179,11 +182,13 @@ private:
     static void SpawnPopup(BattleDamageFxQueue* fx, const entt::registry& reg, entt::entity target, i64 amount,
                            DamagePopupKind kind);
     static i64 RollPhysicalDamage(const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
-                                  bool charging, bool guarding, FormationId formation, bool target_is_ally,
-                                  const CombatOptions& opts, sim::DeterministicRng& rng, bool& out_crit) noexcept;
+                                  entt::entity attacker, entt::entity defender, bool charging, bool guarding,
+                                  FormationId formation, bool target_is_ally, const CombatOptions& opts,
+                                  sim::DeterministicRng& rng, const sim::RulePipelineRegistry* rules, bool& out_crit);
     static i64 RollMagicDamage(const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def,
-                               const Ability& ability, const ElementalAffinity* affinity, const CombatOptions& opts,
-                               sim::DeterministicRng& rng, bool& out_crit) noexcept;
+                               entt::entity attacker, entt::entity defender, const Ability& ability,
+                               const ElementalAffinity* affinity, const CombatOptions& opts, sim::DeterministicRng& rng,
+                               const sim::RulePipelineRegistry* rules, bool& out_crit);
     static bool TargetIsUndead(const entt::registry& reg, entt::entity target) noexcept;
 
     const SpellTimelineTable* m_spells = nullptr;

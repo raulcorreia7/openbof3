@@ -73,12 +73,13 @@ public:
     // Adds EXP, applies all earned level-ups, Master deltas/milestones, marks stats dirty,
     // resolves derived stats, and emits LevelGained per level earned.
     LevelUpSummary GrantExp(entt::registry& reg, const sim::PrototypeDb& catalog, entt::entity member,
-                            StrView char_slug, i64 exp_gain, const GrowthConfig& config,
-                            sim::EventBus* bus = nullptr) const;
+                            StrView char_slug, i64 exp_gain, const GrowthConfig& config, sim::EventBus* bus = nullptr,
+                            const sim::RulePipelineRegistry* rules = nullptr) const;
 
     // Directly applies one level-up using retail row or uncapped extrapolation.
     bool AdvanceOneLevel(entt::registry& reg, const sim::PrototypeDb& catalog, entt::entity member, StrView char_slug,
-                         const GrowthConfig& config, LevelUpSummary& summary, sim::EventBus* bus = nullptr) const;
+                         const GrowthConfig& config, LevelUpSummary& summary, sim::EventBus* bus = nullptr,
+                         const sim::RulePipelineRegistry* rules = nullptr) const;
 
 private:
     static GrowthStep ReadCatalogRow(const sim::PrototypeRecord& rec);
