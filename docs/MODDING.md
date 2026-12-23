@@ -103,15 +103,15 @@ Link the smallest target that supplies the operations your tool needs.
 | CMake target                   | Entry point                                                                        | Use                                                                   |
 | ------------------------------ | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | `openbof::sdk_modding_data`    | [PrototypeRegistry](../sdk/modding/include/openbof/modding/prototype_registry.hpp) | Validate and apply TOML prototype edits in memory.                    |
-| `openbof::sdk_modding_package` | [mount_package](../sdk/modding/include/openbof/modding/package.hpp)                | Read a VFS mount and retain the same asset aliases for later lookups. |
-| `openbof::sdk_modding_host`    | [mount_package_from_path](../sdk/modding/include/openbof/modding/package_host.hpp) | Open a host folder or ZIP archive and run the same package reader.    |
+| `openbof::sdk_modding_package` | [MountPackage](../sdk/modding/include/openbof/modding/package.hpp)                 | Read a VFS mount and retain the same asset aliases for later lookups. |
+| `openbof::sdk_modding_host`    | [MountPackageFromPath](../sdk/modding/include/openbof/modding/package_host.hpp)    | Open a host folder or ZIP archive and run the same package reader.    |
 | `openbof::sdk_modding`         | [Two-stage loader](../sdk/modding/include/openbof/modding/mod_loader.hpp)          | Run scripts against the simulation.                                   |
 
-Use `load_package_from_mount` if you only need the owned documents and script text. The reader prefers `pack.toml` and falls back to `mod.toml` only when the first file is absent. A malformed manifest fails the load. Scripts are optional.
+Use `LoadPackageFromMount` if you only need the owned documents and script text. The reader prefers `pack.toml` and falls back to `mod.toml` only when the first file is absent. A malformed manifest fails the load. Scripts are optional.
 
 `PackageReadLimits` defaults to 4 MiB per script, 16 MiB per document and 128 MiB total. The reader checks the reported size against the smaller of the per-file limit and the remaining budget before opening a file. The total includes the cook manifest, pack manifest, TOML data, translations and scripts. Assets read later have their own limits.
 
-The [Luau bridge](../sdk/modding/include/openbof/modding/prototype_luau.hpp) provides `import_from_luau_db(registry, db)` and `export_to_luau_db(registry, db)`. Pass the registry as the first argument when migrating from the former member functions. A rejected prototype batch leaves existing rows and their provenance intact.
+The [Luau bridge](../sdk/modding/include/openbof/modding/prototype_luau.hpp) provides `ImportFromLuauDb(registry, db)` and `ExportToLuauDb(registry, db)`. Pass the registry as the first argument when migrating from the former member functions. A rejected prototype batch leaves existing rows and their provenance intact.
 
 ## Two-Stage Luau Loader
 
@@ -161,11 +161,11 @@ The [vanilla_caps script](../games/bof3/packs/vanilla_caps/scripts/control.luau)
 
 ## Total Conversions & Standalone Headless Boot
 
-A pack with `type = "total_conversion"` boots directly on `openbof_headless` with zero BOF3 assets or legacy adapters (see `games/sandbox/pack.toml`):
+A pack with `type = "total_conversion"` boots directly on `openbof_headless` with zero BOF3 assets or legacy adapters (see [`sdk/tests/external/pack.toml`](../sdk/tests/external/pack.toml) or scaffold one with `tools/scaffold.py`):
 
 ```sh
 ./build/linux-debug/bin/openbof_headless \
-  --pack games/sandbox \
-  --game ./build/linux-debug/lib/libsandbox_game.so \
+  --pack sdk/tests/external \
+  --game ./path/to/libyour_game.so \
   --ticks 120 --verify-zero-alloc --verify-formats
 ```

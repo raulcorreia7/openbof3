@@ -70,7 +70,7 @@ struct PhysicsWorld::Impl {
 };
 
 #if !defined(ENGINE_HAS_BOX3D)
-void step_fallback_bodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodies, f32 dt) noexcept;
+void StepFallbackBodies(ankerl::unordered_dense::map<u32, FallbackBody>& bodies, f32 dt) noexcept;
 #endif
 
 [[nodiscard]] CharacterInput FindCharacterInput(u32 char_id,

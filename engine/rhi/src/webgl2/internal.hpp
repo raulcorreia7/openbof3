@@ -108,7 +108,7 @@ struct Device::Impl {
         }
     }
 
-    void record_upload_submit() noexcept {
+    void RecordUploadSubmit() noexcept {
         if (upload_batch_active) {
             ++batch_pending_ops;
         } else {
