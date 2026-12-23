@@ -37,6 +37,8 @@ struct Renderer::Impl {
     core::JobSystem* jobs = nullptr;
     detail::u64 shader_reload_count = 0;
     detail::Str last_shader_error;
+    rhi::DeviceCapabilities caps{};
+    bool anisotropy_enabled = false;
 
     ~Impl();
 
