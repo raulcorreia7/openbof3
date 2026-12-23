@@ -68,6 +68,8 @@ add_library(bof3_slice STATIC
 	src/battle_controller_setup.cpp
 	src/battle_controller_render.cpp
 	src/battle_damage_fx.cpp
+	src/dialogue_controller.cpp
+	src/ui_bridge_controller.cpp
 	src/menus_and_world.cpp
 	src/menus_and_world_save.cpp
 	src/menus_and_world_render.cpp
@@ -89,6 +91,7 @@ target_sources(bof3_slice PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS include
 	FILES
+		include/bof3/audio_cues.hpp
 		include/bof3/battle_ai_director.hpp
 		include/bof3/battle_animation.hpp
 		include/bof3/content.hpp
@@ -227,6 +230,7 @@ if(BUILD_TESTING)
 	add_doctest_source(bof3_runtime_tests bof3_runtime_full_loop tests/runtime_full_loop_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_battle_runtime_wiring tests/battle_runtime_wiring_test.cpp)
 	add_doctest_source(bof3_runtime_tests bof3_field_movie_wiring tests/field_movie_wiring_test.cpp)
+	add_doctest_source(bof3_runtime_tests bof3_ui_dialogue_audio_wiring tests/ui_dialogue_audio_wiring_test.cpp)
 	foreach(rule IN ITEMS
 		field_requests placement play_clock scenario_conditions scenario_variables sys_primitives
 		frame_dispatch
