@@ -25,10 +25,13 @@ namespace fs = std::filesystem;
 
 constexpr f32 kVisualWarningTtlSec = 4.0f;
 constexpr u8 kVisualWarningPriority = 2u;
+constexpr f64 kMaxStreamTickRateHz = 1000.0;
+constexpr u64 kModWatcherDebounceMs = 100u;
+constexpr int kFramePrintPrecision = 9;
 
 f64 ResolveTickSeconds(const PlaybackStream* stream, f64 fallback) {
     if (!stream) return fallback;
-    if (!std::isfinite(stream->tick_rate) || stream->tick_rate < 1 || stream->tick_rate > 1000)
+    if (!std::isfinite(stream->tick_rate) || stream->tick_rate < 1 || stream->tick_rate > kMaxStreamTickRateHz)
         throw std::runtime_error("invalid stream tick rate");
     return 1.0 / stream->tick_rate;
 }
@@ -49,6 +52,10 @@ void Client::ConfigureCleanroomServices() {
     m_services.visuals.SetWarningCallback([this](StrView msg) {
         (void)m_services.notifications.Push({NotificationSeverity::Warning, "visual.fallback"_id, "Visual Fallback",
                                              msg, kVisualWarningTtlSec, kVisualWarningPriority, true});
+    });
+    m_services.nextgen.BindExternalServices(&m_services.visuals, &m_services.feedback);
+    m_services.nextgen.SetRumbleCallback([this](const NextGenRumbleEvent& evt) {
+        m_present.window.Rumble(evt.low_frequency, evt.high_frequency, evt.duration_ms);
     });
     m_services.overlay_ui = std::make_shared<NativeOverlayBackend>();
     m_services.rml_ui = std::make_shared<RmlUiBackend>();
@@ -77,7 +84,7 @@ void Client::ConfigureBridgeAndPerf() {
     bridge.perf = perf_cfg.Effective();
     if ((bridge.perf.mod_live_reload && !bridge.perf.vanilla_mode) || options.dev_mode) {
         for (const auto& path : options.mods) {
-            auto watcher = client::MakePollingFileWatcher(100u);
+            auto watcher = client::MakePollingFileWatcher(kModWatcherDebounceMs);
             if (watcher->WatchDirectory(path)) m_overlays.mod_watchers.push_back(std::move(watcher));
         }
     }
@@ -143,6 +150,14 @@ void Client::Open() {
                                  options.font.empty() ? nullptr : options.font.c_str(), options.filter,
                                  options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &m_core.jobs))
         throw std::runtime_error("graphics initialization failed");
+    NextGenConfig ng_cfg{};
+    ng_cfg.caps = m_present.renderer.Caps();
+    ng_cfg.viewport_width = bridge.width;
+    ng_cfg.viewport_height = bridge.height;
+    ng_cfg.post_preset = options.vanilla ? Hd2dPresetId::ClassicCrisp : Hd2dPresetId::Hd2dBalanced;
+    // Start lean: heavy optional sims stay null (0 bytes) until enabled by scene, area, or mod.
+    ng_cfg.subsystem_mask = options.vanilla ? kNextGenSubsystemsNone : kNextGenSubsystemsLean;
+    m_services.nextgen.Configure(ng_cfg);
     if (!options.core.empty()) {
         m_present.retro.emplace().Open(options.core, options.disc, options.profile);
         return;
@@ -216,7 +231,7 @@ void Client::PrintFrame() const {
     auto banner = f.status_banner;
     for (auto& ch : banner)
         if (ch <= ' ') ch = '_';
-    std::cout << std::setprecision(9) << "FRAME mode=" << f.active_mode
+    std::cout << std::setprecision(kFramePrintPrecision) << "FRAME mode=" << f.active_mode
               << " area=" << (f.location.empty() ? "-" : f.location) << " x=" << f.position.x << " z=" << f.position.z;
     for (const auto& [name, value] : f.counters) std::cout << ' ' << name << '=' << value;
     std::cout << " saves=" << f.save_count << " editing=" << f.menu_editing
@@ -233,6 +248,7 @@ void Client::PrintFrame() const {
 
 void Client::Close() {
     ReclaimOverlays();
+    m_services.nextgen.SetRumbleCallback({});
     if (m_core.vfs_dev_overlay.Active()) (void)m_core.vfs_dev_overlay.Detach(m_core.dev_vfs);
     m_overlays.dev_overlay.Shutdown();
     m_services.ui_backend.reset();

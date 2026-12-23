@@ -1,4 +1,5 @@
 #include <engine/base/profile.hpp>
+#include <engine/client/nextgen_pipeline.hpp>
 
 #include "renderer/impl.hpp"
 
@@ -13,7 +14,10 @@ using namespace detail;
 
 namespace {
 
-void DestroyPipelines(Device& device, std::array<PipelineHandle, 24>& pipelines, PipelineHandle& present_pipeline) {
+constexpr usize kScenePipelineCount = 24u;
+
+void DestroyPipelines(Device& device, std::array<PipelineHandle, kScenePipelineCount>& pipelines,
+                      PipelineHandle& present_pipeline) {
     for (PipelineHandle& pso : pipelines) {
         if (pso) {
             device.DestroyPipeline(pso);
@@ -27,7 +31,8 @@ void DestroyPipelines(Device& device, std::array<PipelineHandle, 24>& pipelines,
 }
 
 bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat format,
-                          std::array<PipelineHandle, 24>& pipelines, PipelineHandle& present_pipeline) {
+                          std::array<PipelineHandle, kScenePipelineCount>& pipelines,
+                          PipelineHandle& present_pipeline) {
     constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
     for (const BlendState blend : kBlends) {
         for (const bool dt : {false, true}) {
@@ -86,8 +91,10 @@ bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cst
     if (!CreateScenePipelines(device, *shaders, state->swapchain_format, state->pipelines, state->present_pipeline)) {
         return false;
     }
-    state->linear = device.CreateSampler({});
-    state->nearest = device.CreateSampler({false, false});
+    state->caps = Device::Capabilities();
+    state->linear = device.CreateSampler(MakeWorldSamplerDesc(state->caps));
+    state->nearest = device.CreateSampler(MakePixelSamplerDesc());
+    state->anisotropy_enabled = state->caps.supports_anisotropy;
     if (!device.Valid(state->linear) || !device.Valid(state->nearest)) {
         return false;
     }
@@ -108,7 +115,7 @@ bool Renderer::ReloadShaders(cstr shader_override_dir) {
         state.last_shader_error = error.empty() ? Str{"shader compilation failed"} : std::move(error);
         return false;
     }
-    std::array<PipelineHandle, 24> next_pipelines{};
+    std::array<PipelineHandle, kScenePipelineCount> next_pipelines{};
     PipelineHandle next_present{};
     if (!CreateScenePipelines(state.device, *shaders, state.swapchain_format, next_pipelines, next_present)) {
         state.last_shader_error = "pipeline creation failed";
@@ -129,6 +136,15 @@ u64 Renderer::ShaderReloadCount() const noexcept {
 
 core::StrView Renderer::LastShaderError() const noexcept {
     return m_impl ? core::StrView{m_impl->last_shader_error} : core::StrView{};
+}
+
+const rhi::DeviceCapabilities& Renderer::Caps() const noexcept {
+    static constexpr rhi::DeviceCapabilities kEmptyCaps{};
+    return m_impl ? m_impl->caps : kEmptyCaps;
+}
+
+bool Renderer::AnisotropyEnabled() const noexcept {
+    return m_impl && m_impl->anisotropy_enabled;
 }
 
 bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path) {
