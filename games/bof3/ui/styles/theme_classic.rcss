@@ -10,6 +10,15 @@ body.theme-classic {
     --color-accent: #ffe680ff;
     --color-focus: #fff2a8ff;
 
+    --color-cta-bg: #ffe680ff;
+    --color-cta-text: #081230ff;
+    --color-cta-border: #fff2a8ff;
+    --color-card-bg: #1f4bb3ff;
+    --color-card-border: #6e92e6ff;
+    --color-card-text: #ffffffff;
+    --color-meta-bg: #14368cff;
+    --color-meta-text: #c9dbffff;
+
     --color-hp: #5ee68aff;
     --color-hp-low: #ff6b6bff;
     --color-ap: #73c8ffff;

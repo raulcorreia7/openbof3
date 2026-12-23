@@ -55,7 +55,7 @@
     </div>
 
     <div id="battle-command-wheel" class="ui-command-wheel">
-        <button id="battle-cmd-attack" class="ui-touch-target" nav-up="battle-enemy-roster" nav-down="battle-cmd-ability" nav-left="battle-dragon-genes" nav-right="battle-cmd-gene">Attack</button>
+        <button id="battle-cmd-attack" class="ui-touch-target ui-cta-focal" nav-up="battle-enemy-roster" nav-down="battle-cmd-ability" nav-left="battle-dragon-genes" nav-right="battle-cmd-gene">Attack</button>
         <button id="battle-cmd-ability" class="ui-touch-target" nav-up="battle-cmd-attack" nav-down="battle-cmd-item" nav-left="battle-dragon-genes" nav-right="battle-cmd-defend">Ability</button>
         <button id="battle-cmd-item" class="ui-touch-target" nav-up="battle-cmd-ability" nav-down="battle-cmd-gene" nav-left="battle-dragon-genes" nav-right="battle-cmd-defend">Item</button>
         <button id="battle-cmd-gene" class="ui-touch-target" nav-up="battle-cmd-item" nav-down="battle-cmd-defend" nav-left="battle-dragon-genes" nav-right="battle-cmd-attack">Splice Gene</button>
