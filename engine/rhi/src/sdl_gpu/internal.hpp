@@ -120,6 +120,12 @@ struct Device::Impl {
     Str driver;
     bool video_inited = false;
     bool ray_queries_supported = false;
+    u32 vulkan_api_major = 0;
+    u32 vulkan_api_minor = 0;
+    bool anisotropy_supported = false;
+    bool depth_clamping_supported = false;
+    bool clip_distance_supported = false;
+    bool indirect_draw_first_instance_supported = false;
 
     core::PoolArena<detail::BufferRecord> buffers;
     core::PoolArena<detail::TextureRecord> textures;
