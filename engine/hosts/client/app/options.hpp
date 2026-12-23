@@ -24,7 +24,7 @@ struct Options {
     PresentationFilter filter = PresentationFilter::Nearest;
     Str game = DEFAULT_GAME_PATH;
     Str adapter = DEFAULT_ADAPTER_PATH;
-    Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, core, shader_dir;
+    Str disc, profile, config, pcm_out, log_file, log_level = "info", movie, font, shader_dir;
     std::vector<Str> mods;
     std::vector<Str> asset_dirs;
     UVec2 size{1280, 720};

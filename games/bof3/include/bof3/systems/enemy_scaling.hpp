@@ -1,6 +1,6 @@
 #pragma once
 
-// Unbounded enemy/boss scaling around 9 typed *Request entrypoints. Zero legacy 8/999 clamps.
+// Unbounded enemy/boss scaling around 9 typed *Request entrypoints. Zero classic 8/999 clamps.
 
 #include <bof3/systems/enemy_encounter_tier.hpp>
 #include <bof3/systems/stats.hpp>
@@ -34,11 +34,11 @@ inline constexpr i64 kOpposedMaxPct = 150;
 inline constexpr i64 kMaxTriageUrgencyPct = 15;
 inline constexpr i64 kMaxDifficultyRewardPct = 124;
 inline constexpr i64 kDefaultPackDeltaStep = 4;
-inline constexpr i64 kLegacyRefVitalScale = 1000;
+inline constexpr i64 kClassicRefVitalScale = 1000;
 inline constexpr i64 kDefaultBreathHpSoftCap = 1200;
-inline constexpr i64 kDefaultPoolRefMax = kLegacyRefVitalScale - 1;
+inline constexpr i64 kDefaultPoolRefMax = kClassicRefVitalScale - 1;
 inline constexpr i64 kDefaultRegenRefHp = 500;
-inline constexpr i64 kDefaultHazardRefHp = kLegacyRefVitalScale - 1;
+inline constexpr i64 kDefaultHazardRefHp = kClassicRefVitalScale - 1;
 inline constexpr i64 kDefaultApDrainIntDivisor = 2;
 inline constexpr i64 kDefaultHpHybridScaleDivisor = 4;
 inline constexpr i32 kNeutralRatePct = 100;
@@ -58,7 +58,7 @@ inline constexpr i32 kOverdriveGrowthBonusPct = 6;
 inline constexpr i32 kOverdrivePercentHpBonusPct = 6;
 inline constexpr f64 kEnemyDefMultDamping = 0.5;
 inline constexpr f64 kGrowthEarlyKnee = 40.0;
-inline constexpr f64 kGrowthLegacyCap = 99.0;
+inline constexpr f64 kGrowthClassicCap = 99.0;
 inline constexpr f64 kGrowthEarlyEnd = 42.0;
 inline constexpr f64 kGrowthMidSlope = 0.28;
 inline constexpr f64 kGrowthMidEnd = 58.52;
@@ -151,7 +151,7 @@ struct EnemyStatScaleRequest {
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
     i32 party_avg_level = 0;
-    i32 max_level = kTrialLegacyCapLevel;
+    i32 max_level = kTrialClassicCapLevel;
 };
 struct AbilityScaleRequest {
     i64 value = 0;
@@ -176,7 +176,7 @@ struct AbilityScaleRequest {
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
     i32 party_avg_level = 0;
-    i32 max_level = kTrialLegacyCapLevel;
+    i32 max_level = kTrialClassicCapLevel;
 };
 struct HealScaleRequest {
     i64 value = 0;
@@ -199,7 +199,7 @@ struct HealScaleRequest {
     Opt<ScalingFormula> formula = std::nullopt;
     bool overdrive_boost = false;
     i32 party_avg_level = 0;
-    i32 max_level = kTrialLegacyCapLevel;
+    i32 max_level = kTrialClassicCapLevel;
 };
 struct ItemScaleRequest {
     i64 amount = 0;
@@ -256,7 +256,7 @@ struct RewardScaleRequest {
     Opt<ScalingFormula> formula = std::nullopt;
     BossScalingMode boss_scaling_mode = BossScalingMode::Native;
     i32 party_avg_level = 0;
-    i32 max_level = kTrialLegacyCapLevel;
+    i32 max_level = kTrialClassicCapLevel;
 };
 struct EconomyScaleRequest {
     i64 value = 0;

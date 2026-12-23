@@ -45,7 +45,7 @@ On Linux, use a separate `--profile` directory for each simultaneous campaign. T
 
 To change one disc asset, try the [title palette mod](docs/architecture/client.md#recolour-the-title-palette). The example builds a local pack from your extracted game.
 
-For a loose-file copy, run `make extract` once (CHD input requires `chdman` on `PATH`) and then `make run DISC=build/disc/usa` or `make run-legacy DISC=build/disc/usa`. `make distclean` removes the CMake preset directories and keeps `build/disc` and `build/port`. A PC conversion's `game/DAT` files lack the original boot program and disc layout. Select the directory containing the CUE instead. [Disc layouts and source selection](docs/architecture/client.md#disc-sources) explains the differences.
+For a loose-file copy, run `make extract` once (CHD input requires `chdman` on `PATH`) and then `make run DISC=build/disc/usa`. `make distclean` removes the CMake preset directories and keeps `build/disc` and `build/port`. A PC conversion's `game/DAT` files lack the original boot program and disc layout. Select the directory containing the CUE instead. [Disc layouts and source selection](docs/architecture/client.md#disc-sources) explains the differences.
 
 Each preset stores programs in `bin/`, libraries in `lib/`, test executables in `tests/` and screenshots in `captures/`. Run `make help` for the other targets. The [migration plan](docs/plans/full-transparent-port.md) records the verified campaign routes, open parity issues and removal criteria for the temporary runtime.
 
@@ -71,7 +71,7 @@ The [vendored source libraries](third_party/vendor.toml) are pinned in Git. CMak
 
 Other Linux distributions need C++23, CMake 3.28 or newer, Ninja, Git, GNU binutils, Python 3.11 or newer with PyYAML, pkg-config, spdlog, GLM, zlib, Zstd, LZ4, simdjson, opus and dav1d. The graphical client adds miniaudio, SDL3 with GPU support, a Vulkan driver, shaderc, HarfBuzz and FreeType. Install Recast Navigation for mesh pathfinding and vorbisfile and opusfile for the corresponding miniaudio decoders. The [setup script](tools/setup.sh) includes these optional libraries where applicable.
 
-The cleanroom tree no longer builds or links the legacy C89 transition bridge (archived at tag `archive/pre-cleanroom-cutoff`). Retail disc decoding lives solely in `games/bof3/content/retail/`, `games/bof3/importer/`, and `sdk/ffi/src/`.
+The clean tree builds the native C++23 `game.so` module and optional retail importer `bof3_importer.so`. Retail disc decoding lives solely in `games/bof3/content/retail/`, `games/bof3/importer/`, and `sdk/ffi/src/`.
 
 If startup reports incompatible campaign modules, run `make game` from the checkout root and check that `LD_LIBRARY_PATH` does not point at an older campaign build. If disc verification fails, check that the source is the USA PlayStation release (SLUS-00422).
 
@@ -100,7 +100,6 @@ make lint PRESET=linux-debug
 
 # Run ASan, leak detection, UBSan and the threaded test selection
 make asan
-make asan-game
 make tsan
 
 # Run generated operation sequences, or replay a single trial
@@ -119,7 +118,7 @@ cmake --build --preset linux-debug --target all_verify_interface_header_sets
 
 `make bench` uses an independent release build. The optional archive measurement includes decompression, CRC checks, reads and a sampled checksum. It reports the median of nine runs after warmup. The job pool limits parallel readers to the smaller of the file count and reported hardware concurrency. Compare checksums and timings on the same machine and pack.
 
-Set `BOF3_DISC` for `make asan-game` and the GPU suite. The former instruments the separate campaign build, including the C code. The latter includes the input and screenshot test.
+Set `BOF3_DISC` for the GPU suite to include the input and screenshot test.
 
 ```sh
 make test PRESET=linux-sdl-gpu JOBS=4
@@ -140,7 +139,7 @@ make test PRESET=linux-sdl-gpu JOBS=4
 
 ## Documentation
 
-Start with the [documentation index](docs/README.md) for engine contracts, the SDK and benchmark reports. The [modding guide](docs/MODDING.md) covers packs, scripts and extensions. Check [rewrite progress](docs/REWRITE.md) for tested behavior and [provenance](docs/PROVENANCE.md) for dependencies and the archived audit. See the [changelog](CHANGELOG.md) and [agent guide](AGENTS.md).
+Start with the [documentation index](docs/README.md) for engine contracts, the SDK and benchmark reports. The [modding guide](docs/MODDING.md) covers packs, scripts and extensions. Check [rewrite progress](docs/REWRITE.md) for tested behavior and [provenance](docs/PROVENANCE.md) for dependencies. See the [changelog](CHANGELOG.md) and [agent guide](AGENTS.md).
 
 ## Contributing and branch workflow
 

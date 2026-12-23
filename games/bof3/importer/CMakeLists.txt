@@ -99,7 +99,7 @@ if(BUILD_TESTING)
 		tests/field_exits_test.cpp
 		tests/field_map_patch_test.cpp
 		tests/field_animation_test.cpp
-		tests/legacy_adapter_test.cpp
+		tests/retail_adapter_test.cpp
 		tests/ui_assets_test.cpp
 	)
 	foreach(name IN ITEMS retail_tables areas_enumerating media_overlays world_map)

@@ -7,14 +7,14 @@
 namespace bof3::retail {
 namespace {
 
-struct LegacySlotMeta {
+struct ClassicSlotMeta {
     u32 first_slot = 0U;
     u32 block_count = 0U;
     u32 declared_size = 0U;
     std::string filename;
 };
 
-std::vector<std::byte> EncodeLegacyMeta(const MemCardSaveEntry& entry) {
+std::vector<std::byte> EncodeClassicMeta(const MemCardSaveEntry& entry) {
     std::vector<std::byte> out;
     core::AppendLe(out, entry.first_slot);
     core::AppendLe(out, static_cast<u32>(entry.blocks.size()));
@@ -25,7 +25,7 @@ std::vector<std::byte> EncodeLegacyMeta(const MemCardSaveEntry& entry) {
     return out;
 }
 
-std::optional<LegacySlotMeta> DecodeLegacyMeta(std::span<const std::byte> data) {
+std::optional<ClassicSlotMeta> DecodeClassicMeta(std::span<const std::byte> data) {
     core::ByteReader reader{data};
     const auto first_slot = reader.Le<u32>();
     const auto block_count = reader.Le<u32>();
@@ -34,7 +34,7 @@ std::optional<LegacySlotMeta> DecodeLegacyMeta(std::span<const std::byte> data) 
     if (!first_slot || !block_count || !declared_size || !name_len) return std::nullopt;
     const auto name_bytes = reader.Take(static_cast<usize>(*name_len));
     if (!name_bytes) return std::nullopt;
-    return LegacySlotMeta{
+    return ClassicSlotMeta{
         .first_slot = *first_slot,
         .block_count = *block_count,
         .declared_size = *declared_size,
@@ -42,7 +42,7 @@ std::optional<LegacySlotMeta> DecodeLegacyMeta(std::span<const std::byte> data) 
     };
 }
 
-std::string DeriveCardFilename(const io::SaveSlotRecord& slot, const std::optional<LegacySlotMeta>& meta) {
+std::string DeriveCardFilename(const io::SaveSlotRecord& slot, const std::optional<ClassicSlotMeta>& meta) {
     if (meta && !meta->filename.empty() && meta->filename.size() <= kMemcardSlotNameBytes) {
         return meta->filename;
     }
@@ -76,10 +76,10 @@ std::expected<io::SaveArchive, std::string> ImportMemcardToArchive(std::span<con
         slot.format_version = io::kSaveArchiveSchemaVersion;
         slot.payload = std::move(entry.data);
         slot.UpsertSection({
-            .kind = io::SectionKind::LegacyImport,
-            .schema_version = kMemCardLegacySectionSchema,
-            .namespace_id = std::string{kMemCardLegacySectionNamespace},
-            .data = EncodeLegacyMeta(entry),
+            .kind = io::SectionKind::ClassicImport,
+            .schema_version = kMemCardClassicSectionSchema,
+            .namespace_id = std::string{kMemCardClassicSectionNamespace},
+            .data = EncodeClassicMeta(entry),
         });
         archive.slots.push_back(std::move(slot));
     }
@@ -104,9 +104,9 @@ std::expected<std::vector<std::byte>, std::string> ExportArchiveToMemcard(const 
     std::vector<std::byte> card = MakeBlankMemcard();
     try {
         for (const io::SaveSlotRecord& slot : archive.slots) {
-            const io::SaveSection* legacy =
-                slot.FindSection(kMemCardLegacySectionNamespace, io::SectionKind::LegacyImport);
-            const auto meta = legacy != nullptr ? DecodeLegacyMeta(legacy->data) : std::nullopt;
+            const io::SaveSection* classic =
+                slot.FindSection(kMemCardClassicSectionNamespace, io::SectionKind::ClassicImport);
+            const auto meta = classic != nullptr ? DecodeClassicMeta(classic->data) : std::nullopt;
             const std::string filename = DeriveCardFilename(slot, meta);
             const u32 preferred =
                 (meta && meta->first_slot >= 1U && meta->first_slot <= static_cast<u32>(kMemcardSlotCount))

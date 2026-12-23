@@ -7,23 +7,9 @@ namespace sim {
 GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* assets, core::StringInterner* interner,
                    core::RNGHub* rng)
     : m_world(world), m_rng(rng) {
-    core::StringInterner* effective_interner = interner != nullptr ? interner : &core::GlobalInterner();
-
-    m_api.abi_version = ENGINE_GAME_API_VERSION;
-    m_api.struct_size = static_cast<u32>(sizeof(EngineApi));
-    m_api.host = this;
-    m_api.world = &m_world;
-    m_api.registry = &m_world.Registry();
-    m_api.meta_ctx = &m_world.MetaCtx();
-    m_api.jobs = jobs;
-    m_api.assets = assets;
-    m_api.interner = effective_interner;
-    m_api.rng = rng;
-    m_api.alloc_fn = &core::HeapAlloc;
-    m_api.free_fn = &core::HeapFree;
-    m_api.register_component = &GameHost::CbRegisterComponent;
-    m_api.register_system = &GameHost::CbRegisterSystem;
-    m_api.track_connection = &GameHost::CbTrackConnection;
+    (void)jobs;
+    (void)assets;
+    (void)interner;
 
     m_render_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::RenderServiceTable)),
@@ -102,9 +88,6 @@ StrView GameHost::ActiveGameId() const noexcept {
     if (m_game_module_api != nullptr && m_game_module_api->game_id != nullptr) {
         return StrView{m_game_module_api->game_id};
     }
-    if (m_game_api != nullptr && m_game_api->game_id != nullptr) {
-        return StrView{m_game_api->game_id};
-    }
     return {};
 }
 
@@ -114,12 +97,8 @@ bool GameHost::IsLibraryMapped(StrView path_substring) noexcept {
 
 void GameHost::Tick(f64 dt) {
     m_world.Tick(dt);
-    if (m_game_module_api != nullptr) {
-        if (m_game_module_api->on_tick != nullptr) {
-            m_game_module_api->on_tick(&m_services, dt);
-        }
-    } else if (m_game_api != nullptr && m_game_api->on_tick != nullptr) {
-        m_game_api->on_tick(&m_api, dt);
+    if (m_game_module_api != nullptr && m_game_module_api->on_tick != nullptr) {
+        m_game_module_api->on_tick(&m_services, dt);
     }
 }
 
@@ -127,8 +106,6 @@ void GameHost::RenderExtract(f64 alpha) {
     const f64 clamped = std::clamp(alpha, 0.0, 1.0);
     if (m_game_module_api != nullptr && m_game_module_api->on_render_extract != nullptr) {
         m_game_module_api->on_render_extract(&m_services, clamped);
-    } else if (m_game_api != nullptr) {
-        m_world.EventsBus().Trigger<RenderExtractEvent>(RenderExtractEvent{clamped});
     }
 }
 

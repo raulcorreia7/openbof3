@@ -9,8 +9,6 @@
  *   - NEVER cross the EngineServices <-> GameModuleApi DLL boundary with entt::registry,
  *     entt::dispatcher, entt::meta_ctx, or C++ STL types. Each module owns its own ECS
  *     and entt::dispatcher internally.
- *   - Legacy EngineApi / GameApi is retained strictly for backward compatibility with
- *     existing modules.
  */
 
 #include <stdbool.h>
@@ -21,7 +19,6 @@
 extern "C" {
 #endif
 
-#define ENGINE_GAME_API_VERSION 1u
 #define ENGINE_CONTRACT_ABI_VERSION 1u
 #define ENGINE_GAME_MODULE_SYMBOL "engine_game_module_get_api"
 
@@ -448,43 +445,6 @@ typedef struct GameModuleApi {
 
 typedef const GameModuleApi* (*EngineGameModuleGetApiFn)(void);
 
-/* Legacy compatible engine/game ABI (retained unchanged for existing modules). */
-typedef void (*EngineGameSystemFn)(void* registry, double dt, void* user_data);
-typedef void (*EngineGameSnapshotEmitFn)(void* out_ctx, uint64_t entity_bits, const void* data, size_t size);
-typedef void (*EngineGameSnapshotFn)(void* registry, void* out_ctx, EngineGameSnapshotEmitFn emit);
-typedef void (*EngineGameRestoreFn)(void* registry, uint64_t entity_bits, const void* data, size_t size);
-
-typedef struct EngineApi {
-    uint32_t abi_version;
-    uint32_t struct_size;
-    void* host;
-    void* world;
-    void* registry;
-    void* meta_ctx;
-    void* jobs;
-    void* assets;
-    void* interner;
-    void* rng;
-    void* (*alloc_fn)(size_t size, size_t align);
-    void (*free_fn)(void* ptr);
-    bool (*register_component)(void* host, uint64_t type_id, uint64_t storage_id, const void* schema_desc,
-                               EngineGameSnapshotFn snapshot_fn, EngineGameRestoreFn restore_fn);
-    bool (*register_system)(void* host, uint8_t phase, uint64_t system_id, EngineGameSystemFn fn, void* user_data,
-                            int32_t priority);
-    void (*track_connection)(void* host, void* scoped_conn_ptr);
-} EngineApi;
-
-typedef struct GameApi {
-    uint32_t abi_version;
-    uint32_t struct_size;
-    const char* game_id;
-    bool (*on_load)(const EngineApi* api, bool is_reload);
-    void (*on_unload)(const EngineApi* api, bool is_reload);
-    void (*on_tick)(const EngineApi* api, double dt);
-} GameApi;
-
-typedef const GameApi* (*EngineGameGetApiFn)(void);
-
 static inline bool engine_validate_services_abi(const EngineServices* services) {
     return services && services->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            services->struct_size >= (uint32_t)offsetof(EngineServices, instance_storage) && services->host;
@@ -548,11 +508,6 @@ static inline bool engine_validate_game_module_abi(const GameModuleApi* module_a
     return module_api && module_api->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
            module_api->struct_size >= (uint32_t)sizeof(GameModuleApi) && module_api->game_id &&
            module_api->game_id[0] != '\0';
-}
-
-static inline bool engine_validate_legacy_game_abi(const GameApi* api) {
-    return api && api->abi_version == ENGINE_GAME_API_VERSION && api->struct_size >= (uint32_t)sizeof(GameApi) &&
-           api->game_id && api->game_id[0] != '\0';
 }
 
 #ifdef __cplusplus

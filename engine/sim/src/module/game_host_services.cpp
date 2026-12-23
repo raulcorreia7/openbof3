@@ -53,9 +53,7 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
     if (!host) return nullptr;
     auto& self = *static_cast<GameHost*>(host);
     if (require_active && !self.IsLoaded()) return nullptr;
-    return self.GetEngineApi().registry
-               ? static_cast<entt::registry*>(self.GetEngineApi().registry)->ctx().find<HostBridge>()
-               : nullptr;
+    return self.World().Registry().ctx().find<HostBridge>();
 }
 
 [[nodiscard]] bool CopyMesh(const contract::MeshDraw& src, SceneMesh& dst) {

@@ -44,7 +44,7 @@ inline constexpr f64 kWhelpAgiBase = 0.95;
 inline constexpr f64 kWhelpRewardBase = 0.94;
 inline constexpr f64 kWhelpRewardFloor = 0.70;
 
-inline constexpr i32 kTrialLegacyCapLevel = 99;
+inline constexpr i32 kTrialClassicCapLevel = 99;
 inline constexpr f64 kTrialPost99LogScale = 0.08;
 inline constexpr f64 kTrialPost99LevelStep = 50.0;
 
@@ -71,11 +71,11 @@ struct DragonTrialProfile {
 
 // Logarithmic post-99 progression escalation for positive Dragon Trial tiers.
 [[nodiscard]] inline f64 EvalDragonTrialProgression(i32 tier, i32 party_avg_level = 1,
-                                                    i32 max_level = kTrialLegacyCapLevel) noexcept {
-    if (tier <= kDragonTrialNeutral || party_avg_level <= kTrialLegacyCapLevel || max_level <= kTrialLegacyCapLevel) {
+                                                    i32 max_level = kTrialClassicCapLevel) noexcept {
+    if (tier <= kDragonTrialNeutral || party_avg_level <= kTrialClassicCapLevel || max_level <= kTrialClassicCapLevel) {
         return 1.0;
     }
-    const f64 over = static_cast<f64>(party_avg_level - kTrialLegacyCapLevel) / kTrialPost99LevelStep;
+    const f64 over = static_cast<f64>(party_avg_level - kTrialClassicCapLevel) / kTrialPost99LevelStep;
     const f64 tier_weight =
         static_cast<f64>(std::min(tier, kDragonTrialMaxPreset)) / static_cast<f64>(kDragonTrialMaxPreset);
     return 1.0 + (kTrialPost99LogScale * std::log(1.0 + over) * tier_weight);
@@ -83,7 +83,7 @@ struct DragonTrialProfile {
 
 // Computes a DragonTrialProfile with zero clamps on positive Brood/Kaiser tiers.
 [[nodiscard]] inline DragonTrialProfile EvalDragonTrialProfile(i32 tier, i32 party_avg_level = 1,
-                                                               i32 max_level = kTrialLegacyCapLevel) noexcept {
+                                                               i32 max_level = kTrialClassicCapLevel) noexcept {
     DragonTrialProfile out{};
     out.tier = tier;
     if (tier == kDragonTrialNeutral) return out;

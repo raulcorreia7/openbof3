@@ -161,7 +161,7 @@ void CheckLinks(StrView doc_path, StrView rml_text, Span<const Str> known_assets
     }
 }
 
-[[nodiscard]] bool HasLegacyCapLiteral(StrView text) noexcept {
+[[nodiscard]] bool HasClassicCapLiteral(StrView text) noexcept {
     return text.find("max=999") != StrView::npos || text.find("9999999") != StrView::npos ||
            text.find("party_cap=3") != StrView::npos;
 }
@@ -227,8 +227,8 @@ UIValidationReport UIScreenValidator::ValidateRml(StrView document_path, StrView
     if (is_screen && rml_text.find("theme_modern.rcss") == StrView::npos) {
         report.errors.emplace_back("screen missing theme_modern.rcss link");
     }
-    if (HasLegacyCapLiteral(rml_text)) {
-        report.errors.emplace_back("contains forbidden hardcoded legacy cap literal");
+    if (HasClassicCapLiteral(rml_text)) {
+        report.errors.emplace_back("contains forbidden hardcoded classic cap literal");
     }
     return report;
 }

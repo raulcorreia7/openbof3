@@ -648,12 +648,12 @@ TEST_CASE("engine_contract: play_services_prefix_compatibility_and_tail_probes")
     CHECK(engine_supports_play(&host_svc));
     CHECK_FALSE(engine_supports_play(nullptr));
 
-    EngineServices legacy = host_svc;
-    legacy.struct_size = static_cast<u32>(offsetof(EngineServices, instance_storage));
-    CHECK(engine_validate_services_abi(&legacy));
-    CHECK_FALSE(engine_supports_play(&legacy));
-    legacy.struct_size -= 1u;
-    CHECK_FALSE(engine_validate_services_abi(&legacy));
+    EngineServices minimal_prefix = host_svc;
+    minimal_prefix.struct_size = static_cast<u32>(offsetof(EngineServices, instance_storage));
+    CHECK(engine_validate_services_abi(&minimal_prefix));
+    CHECK_FALSE(engine_supports_play(&minimal_prefix));
+    minimal_prefix.struct_size -= 1u;
+    CHECK_FALSE(engine_validate_services_abi(&minimal_prefix));
 
     EngineServices short_tail = host_svc;
     short_tail.struct_size = static_cast<u32>(offsetof(EngineServices, draw_2d));

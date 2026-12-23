@@ -180,10 +180,9 @@ bundle: $(GAME_BUILD_DIR)/build.ninja ## Stage a private relocatable Linux build
 importer: $(GAME_BUILD_DIR)/build.ninja ## Build the native game and retail importer.
 	cmake --build --preset $(GAME_PRESET) --target openbof_client bof3_game bof3_importer -j $(JOBS)
 
-extract: $(GAME_BUILD_DIR)/build.ninja ## Extract the verified USA CUE, CHD, or data track into build/disc/usa.
+extract: ## Extract the USA CUE, CHD, or data track into build/disc/usa.
 	@test -n "$$OPENBOF_DISC" || { echo 'Set DISC or BOF3_DISC to the USA CUE, CHD, folder or Track 1 BIN/IMG.' >&2; exit 1; }
-	cmake --build --preset $(GAME_PRESET) --target campaign_runtime-configure -j $(JOBS)
-	python3 -B games/bof3/tools/disc_source.py "$(GAME_BUILD_DIR)/campaign" $(DISC_PATH) build/disc/usa
+	python3 -B games/bof3/tools/disc_source.py $(DISC_PATH) build/disc/usa
 
 export STUDIO_SOURCE := $(value STUDIO)
 export STUDIO_DISC := $(or $(value DISC),build/disc/usa)
@@ -229,14 +228,13 @@ bench: ## Measure release hot paths.
 	cmake --build build/bench --target openbof_benchmarks -j $(JOBS)
 	$(HEADLESS_ENV) build/bench/benchmarks/openbof_benchmarks
 
-tsan: build/linux-tsan/build.ninja ## Configure, build, and test concurrency suite with TSan (headless isolated).
-	cmake --build --preset linux-tsan -j $(JOBS) --target engine_base_tests engine_sim_tests engine_client_tests
+tsan: build/linux-tsan/build.ninja ## Configure, build, and test suite with TSan (headless isolated).
+	cmake --build --preset linux-tsan -j $(JOBS)
 	$(HEADLESS_ENV) ctest --preset linux-tsan -j $(JOBS)
 
 ##@ Check
-version versions: ## Show declared version, session ABI and checkout.
+version versions: ## Show declared version and checkout.
 	@awk '/^project\(OpenBOF VERSION/ {printf "OpenBOF %s", $$3}' CMakeLists.txt
-	@awk '/static constexpr .* version = / {gsub(";", "", $$NF); printf "  session %s", $$NF}' games/bof3/include/bof3/session.hpp
 	@printf '  %s\n' "$$(git rev-parse --short HEAD 2>/dev/null || echo archive)"
 
 vendors: ## Verify local source checksums and distribution notices.

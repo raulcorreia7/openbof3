@@ -37,8 +37,8 @@
 | `RW-02.006` | `title_module` | `decomp/src/overlays/title/game/01/title_data.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
 | `RW-02.007` | `title_module` | `decomp/src/overlays/title/game/01/title_draw.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
 | `RW-02.008` | `title_module` | `decomp/src/overlays/title/game/01/title_selection.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_client_boot_title_controls + bof3_client_boot_title_controls` |
-| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_input + boot_idle + boot_start + bof3_client_retail_boot` |
-| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_input + boot_idle + boot_start + bof3_client_retail_boot` |
+| `RW-02.009` | `title_module` | `decomp/src/overlays/title/game/01/title_update_start_button.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot` |
+| `RW-02.010` | `title_module` | `decomp/src/overlays/title/game/01/title_wait_fade.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot` |
 
 ## RW-03
 
@@ -46,7 +46,7 @@
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-03.001` | `engine_module` | `decomp/src/engine/input/pad/input_repeated_buttons.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_input + bof3_runtime + bof3_client_retail_boot` |
+| `RW-03.001` | `engine_module` | `decomp/src/engine/input/pad/input_repeated_buttons.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot` |
 | `RW-03.002` | `engine_module` | `decomp/src/engine/state/mode/game_read_command.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + engine_client_platform + bof3_client_boot_title_controls` |
 
 ## RW-04
@@ -55,10 +55,10 @@
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-04.001` | `engine_module` | `decomp/src/engine/state/progress/game_is_scenario_at_most.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_scene_rules + bof3_runtime + bof3_client_retail_boot` |
+| `RW-04.001` | `engine_module` | `decomp/src/engine/state/progress/game_is_scenario_at_most.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot` |
 | `RW-04.002` | `engine_module` | `decomp/src/engine/state/progress/game_placement_test.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
 | `RW-04.003` | `engine_module` | `decomp/src/engine/state/progress/game_scenario_tests.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
-| `RW-04.004` | `engine_module` | `decomp/src/engine/state/progress/game_script_vars.c` | Unit/Decoder Tested | Interactive Playable | `bof3_compat_scene_rules + bof3_runtime + bof3_client_retail_boot` |
+| `RW-04.004` | `engine_module` | `decomp/src/engine/state/progress/game_script_vars.c` | Unit/Decoder Tested | Interactive Playable | `bof3_runtime_tests + bof3_client_retail_boot` |
 | `RW-04.005` | `engine_module` | `decomp/src/engine/sys/flags/flags.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_scenario_dialogue_menus_parity + bof3_diary + bof3_client_boot_title_controls` |
 
 ## RW-05
@@ -90,51 +90,51 @@
 
 ## RW-07
 
-**Disc/EMI archive streaming & LZ77 decompression**: Unit/Decoder: `19 / 19` · Interactive Playable: `0 / 19` · Closure: `Individual` · Parity test: `games_bof3_legacy_test`
+**Disc/EMI archive streaming & LZ77 decompression**: Unit/Decoder: `19 / 19` · Interactive Playable: `0 / 19` · Closure: `Individual` · Parity test: `bof3_importer_tests`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-07.001` | `engine_module` | `decomp/src/engine/cd/drive/cd_idle.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.002` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_pause.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.003` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_read.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.004` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_ready.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.005` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_seek.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.006` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_sync.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.007` | `engine_module` | `decomp/src/engine/cd/drive/cd_pause.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.008` | `engine_module` | `decomp/src/engine/cd/drive/cd_read.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.009` | `engine_module` | `decomp/src/engine/cd/drive/cd_seek.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.010` | `engine_module` | `decomp/src/engine/cd/drive/cd_set_speed.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.011` | `engine_module` | `decomp/src/engine/cd/drive/cd_update.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.012` | `engine_module` | `decomp/src/engine/cd/lz77/lz77_decode_begin.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.013` | `engine_module` | `decomp/src/engine/cd/lz77/lz77_decode_step.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.014` | `engine_module` | `decomp/src/engine/emi/loader/emi.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.015` | `engine_module` | `decomp/src/engine/emi/loader/emi_do_nothing.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.016` | `engine_module` | `decomp/src/engine/emi/loader/emi_party_load.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.017` | `engine_module` | `decomp/src/engine/slus/LZ77_CopyBytes.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.018` | `engine_module` | `decomp/src/engine/slus/LZ77_RestoreRegisters.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-07.019` | `engine_module` | `decomp/src/engine/slus/cd_emi_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
+| `RW-07.001` | `engine_module` | `decomp/src/engine/cd/drive/cd_idle.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.002` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_pause.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.003` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_read.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.004` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_ready.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.005` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_seek.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.006` | `engine_module` | `decomp/src/engine/cd/drive/cd_on_sync.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.007` | `engine_module` | `decomp/src/engine/cd/drive/cd_pause.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.008` | `engine_module` | `decomp/src/engine/cd/drive/cd_read.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.009` | `engine_module` | `decomp/src/engine/cd/drive/cd_seek.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.010` | `engine_module` | `decomp/src/engine/cd/drive/cd_set_speed.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.011` | `engine_module` | `decomp/src/engine/cd/drive/cd_update.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.012` | `engine_module` | `decomp/src/engine/cd/lz77/lz77_decode_begin.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.013` | `engine_module` | `decomp/src/engine/cd/lz77/lz77_decode_step.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.014` | `engine_module` | `decomp/src/engine/emi/loader/emi.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.015` | `engine_module` | `decomp/src/engine/emi/loader/emi_do_nothing.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.016` | `engine_module` | `decomp/src/engine/emi/loader/emi_party_load.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.017` | `engine_module` | `decomp/src/engine/slus/LZ77_CopyBytes.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.018` | `engine_module` | `decomp/src/engine/slus/LZ77_RestoreRegisters.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-07.019` | `engine_module` | `decomp/src/engine/slus/cd_emi_handlers.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
 
 ## RW-08
 
-**Area maps, cell meshes, textures & palettes adapter**: Unit/Decoder: `15 / 15` · Interactive Playable: `0 / 15` · Closure: `Bulk Enumerating` · Parity test: `games_bof3_legacy_test`
+**Area maps, cell meshes, textures & palettes adapter**: Unit/Decoder: `15 / 15` · Interactive Playable: `0 / 15` · Closure: `Bulk Enumerating` · Parity test: `bof3_importer_tests`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
-| `RW-08.001` | `engine_module` | `decomp/src/engine/area/map/area_cell_corners.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.002` | `engine_module` | `decomp/src/engine/area/map/area_cell_draw_ring.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.003` | `engine_module` | `decomp/src/engine/area/map/area_cell_get_code.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.004` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_column_next.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.005` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_column_prev.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.006` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_rows_next.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.007` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_rows_prev.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.008` | `engine_module` | `decomp/src/engine/area/map/area_cell_reset_packet_lists.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.009` | `engine_module` | `decomp/src/engine/area/map/area_cell_sort_packets.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.010` | `engine_module` | `decomp/src/engine/area/map/area_cell_tiles.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.011` | `engine_module` | `decomp/src/engine/area/map/area_cell_upload.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
+| `RW-08.001` | `engine_module` | `decomp/src/engine/area/map/area_cell_corners.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.002` | `engine_module` | `decomp/src/engine/area/map/area_cell_draw_ring.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.003` | `engine_module` | `decomp/src/engine/area/map/area_cell_get_code.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.004` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_column_next.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.005` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_column_prev.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.006` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_rows_next.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.007` | `engine_module` | `decomp/src/engine/area/map/area_cell_load_rows_prev.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.008` | `engine_module` | `decomp/src/engine/area/map/area_cell_reset_packet_lists.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.009` | `engine_module` | `decomp/src/engine/area/map/area_cell_sort_packets.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.010` | `engine_module` | `decomp/src/engine/area/map/area_cell_tiles.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.011` | `engine_module` | `decomp/src/engine/area/map/area_cell_upload.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
 | `RW-08.012` | `engine_module` | `decomp/src/engine/area/map/area_draw_parts.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_areas_enumerating_parity + bof3_client_rendering_media_parity` |
 | `RW-08.013` | `engine_module` | `decomp/src/engine/area/map/area_run_cell_hook.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_areas_enumerating_parity + bof3_client_rendering_media_parity` |
-| `RW-08.014` | `engine_module` | `decomp/src/engine/area/map/area_scene_draw.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
-| `RW-08.015` | `engine_module` | `decomp/src/engine/area/map/area_sprite_draw.c` | Unit/Decoder Tested | Not Yet Wired | `games_bof3_legacy + games_bof3_areas_enumerating_parity` |
+| `RW-08.014` | `engine_module` | `decomp/src/engine/area/map/area_scene_draw.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
+| `RW-08.015` | `engine_module` | `decomp/src/engine/area/map/area_sprite_draw.c` | Unit/Decoder Tested | Not Yet Wired | `bof3_importer_tests` |
 
 ## RW-09
 

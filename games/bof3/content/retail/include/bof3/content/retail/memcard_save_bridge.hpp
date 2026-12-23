@@ -14,11 +14,11 @@
 
 namespace bof3::retail {
 
-inline constexpr u32 kMemCardLegacySectionSchema = 1U;
-inline constexpr std::string_view kMemCardLegacySectionNamespace = "ps1.memcard.slot";
+inline constexpr u32 kMemCardClassicSectionSchema = 1U;
+inline constexpr std::string_view kMemCardClassicSectionNamespace = "ps1.memcard.slot";
 
 // Validates a 128 KiB PS1 card image and imports all single/multi-block saves into a SaveArchive.
-// Each imported slot carries a SectionKind::LegacyImport section recording its original slot metadata.
+// Each imported slot carries a SectionKind::ClassicImport section recording its original slot metadata.
 [[nodiscard]] std::expected<io::SaveArchive, std::string>
 ImportMemcardToArchive(std::span<const std::byte> card, std::string_view profile_id = "memcard");
 

@@ -21,13 +21,12 @@ Developer and modder branch, worktree, and folder rules live in [`docs/AGENTS.md
 
 ## Client, retail compatibility, and refactor guides
 
-| Document                                                         | Scope                                                                                         |
-| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| [`architecture/client.md`](architecture/client.md)               | Opening screens, field camera, and host boundaries.                                           |
-| [`architecture/compatibility.md`](architecture/compatibility.md) | Original disc playback via optional external libretro core.                                   |
-| [`architecture/map.md`](architecture/map.md)                     | USA disc field geometry, cell collision, terrain faces, texture pages, and animated textures. |
-| [`architecture/media.md`](architecture/media.md)                 | Retail disc audio/video indexing, opening movie playback, and media browser behavior.         |
-| [`architecture/source-map.md`](architecture/source-map.md)       | Enhanced decomp source-map generator (`games/bof3/tools/source_map.py`) and walkthroughs.     |
+| Document                                                   | Scope                                                                                         |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| [`architecture/client.md`](architecture/client.md)         | Opening screens, field camera, and host boundaries.                                           |
+| [`architecture/map.md`](architecture/map.md)               | USA disc field geometry, cell collision, terrain faces, texture pages, and animated textures. |
+| [`architecture/media.md`](architecture/media.md)           | Retail disc audio/video indexing, opening movie playback, and media browser behavior.         |
+| [`architecture/source-map.md`](architecture/source-map.md) | Enhanced decomp source-map generator (`games/bof3/tools/source_map.py`) and walkthroughs.     |
 
 ## Modding and public SDK
 
@@ -43,7 +42,7 @@ Developer and modder branch, worktree, and folder rules live in [`docs/AGENTS.md
 - [`plans/full-transparent-port.md`](plans/full-transparent-port.md): runtime ownership map, pinned
   reference build, retirement inventory, and staged behavioral port.
 - [`REWRITE.md`](REWRITE.md): master rewrite parity checklist.
-- [`PROVENANCE.md`](PROVENANCE.md): third-party provenance and legacy audit.
+- [`PROVENANCE.md`](PROVENANCE.md): third-party provenance and dependency hashes.
 
 ### Benchmarks and rendering reports
 
@@ -57,13 +56,6 @@ Developer and modder branch, worktree, and folder rules live in [`docs/AGENTS.md
   rendering benchmarks.
 - [`benchmarks/perf-architecture.md`](benchmarks/perf-architecture.md): performance architecture
   and frame-budget analysis.
-
-## Historical archive
-
-- [`archive/psx-free-refactor.md`](archive/psx-free-refactor.md): pre-`e408c3b` PSX-free native
-  refactor ledger.
-- [`archive/legacy-audit.md`](archive/legacy-audit.md): pre-merge file-by-file legacy audit of
-  retired `engine/` and `reborn/` repositories.
 
 ## Verification
 

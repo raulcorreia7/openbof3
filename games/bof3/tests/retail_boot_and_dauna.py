@@ -17,7 +17,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from disc_source import resolve_disc
 from parity.png import decode_png_rgba
 from parity.runners import headless_env
-from replay_runner.recording import check_client_timeline, recording
 
 
 def check_disc_paths() -> None:
@@ -61,7 +60,6 @@ def run_session(
     size: str,
     movie: str,
     commands: list[str],
-    legacy: Path | None = None,
     pcm: Path | None = None,
     play_audio: bool = False,
     options: tuple[str, ...] = ("--vanilla",),
@@ -84,8 +82,6 @@ def run_session(
         args.append("--mute-audio")
     if pcm is not None:
         args.extend(["--pcm-out", str(pcm)])
-    if legacy is not None:
-        args.extend(["--game", str(legacy), "--adapter", str(legacy)])
     proc = subprocess.run(
         args,
         input="\n".join(commands) + "\n",
@@ -112,261 +108,7 @@ def run_session(
     return frames
 
 
-def check_transition(executable: Path, disc: str, run_dir: Path, output: Path) -> None:
-    """Check that the real title input loads the Start overlay in the client."""
-    fixture, timeline = recording(Path(__file__).parent / "replays/new-game.replay")
-    commands = []
-    shots = {}
-    for line in timeline:
-        key, count, *label = line.split()
-        command = f"{key} {count}"
-        if label:
-            path = run_dir / f"{label[0]}.png"
-            shots[len(commands)] = path
-            command += f" {path}"
-        commands.append(command)
-    pcm = run_dir / "new-game.pcm"
-    frames = run_session(
-        executable, disc, run_dir / "session", "1280x960", "none", commands, pcm=pcm
-    )
-    assert hashlib.sha256(pcm.read_bytes()).hexdigest() == fixture["pcm_sha256"]
-    for name in ("card1.mcr", "card2.mcr"):
-        card = (run_dir / "session" / "saves" / name).read_bytes()
-        assert len(card) == 131072 and card.startswith(b"MC")
-    assert all(f["mode"] == "Session" and f["stubs"] == "0" for f in frames), frames
-    assert {
-        path.stem: [int(frames[i]["ticks"]), frames[i]["area"]]
-        for i, path in shots.items()
-    } == fixture["markers"]
-    by_tick = {int(f["ticks"]): f["area"] for f in frames}
-    assert all(by_tick[tick] == area for tick, area in fixture["images"])
-    # The original dispatches on alternate display ticks. Start skips the
-    # last banner ticks, then a later Start leaves the prompt.
-    title = {
-        int(frame["ticks"]): (int(frame["title_phase"]), int(frame["title_ticks"]))
-        for frame in frames
-        if "title_phase" in frame
-    }
-    assert title[883] == (1, 0)
-    assert title[1601] == (2, 14)
-    assert title[1901] == (3, 751)
-    assert title[2501] == (3, 451)
-    payloads = set()
-    for i, path in shots.items():
-        assert int(frames[i]["samples"]) > 0
-        w, h, payload, non_black = inspect_png(path)
-        assert (w, h) == (1280, 960) and non_black > 500, path
-        payloads.add(payload)
-        path.replace(output / path.name)
-    assert len(payloads) == 4
-    check_menu_repeat(executable, disc, run_dir, output, timeline)
-
-
-def check_menu_repeat(
-    executable: Path, disc: str, run_dir: Path, output: Path, timeline: list[str]
-) -> None:
-    # Replay the same title input through Name Entry. Only a held direction
-    # should reveal the new cadence. Compare pixels after the cursor settles.
-    menu = Path(__file__).resolve().parents[1] / "packs/quick_menus"
-    for label, vanilla in (("normal", True), ("quick", False)):
-        profile = run_dir / label
-        before, after = output / f"{label}-start.png", output / f"{label}-held.png"
-        inputs = [" ".join(line.split()[:2]) for line in timeline]
-        inputs[-1] += f" {before}"
-        inputs.extend(["right 45", f"none 8 {after}", "reload 1"])
-        options = ("--capture-only", "--mod", str(menu)) + (
-            ("--vanilla",) if vanilla else ()
-        )
-        result = run_session(
-            executable, disc, profile, "1280x960", "none", inputs, options=options
-        )
-        assert all(frame["stubs"] == "0" for frame in result)
-        assert int(result[-1]["reloads"]) == int(not vanilla)
-        # Count actual moves in the game module. A static cursor or an unrelated
-        # animation change must not pass the held-button comparison.
-        assert int(result[-4]["name_column"]) == 0
-        assert int(result[-2]["name_column"]) == (5 if vanilla else 9)
-        assert inspect_png(before) == inspect_png(output / "name_entry.png")
-        assert inspect_png(after)[3] > 500
-    assert inspect_png(output / "normal-held.png") != inspect_png(
-        output / "quick-held.png"
-    )
-
-    # Long mod timers must survive both the yielding loader and the next
-    # dispatch. A 16-bit truncation in either direction would wrap here.
-    timers = run_dir / "timers"
-    (timers / "scripts").mkdir(parents=True)
-    (timers / "pack.toml").write_bytes((menu / "pack.toml").read_bytes())
-    (timers / "scripts/data.luau").write_text(
-        '--!strict\ndata.extend({{type="timing", id="campaign", title_banner=100000, title_prompt=90000}})\n'
-    )
-    extended = run_session(
-        executable,
-        disc,
-        run_dir / "extended",
-        "320x240",
-        "none",
-        ["none 907", "none 1", "none 2", "menu 12"],
-        options=("--capture-only", "--mod", str(timers)),
-    )
-    assert [(int(f["title_phase"]), int(f["title_ticks"])) for f in extended] == [
-        (1, 0),
-        (2, 100000),
-        (2, 99999),
-        (3, 89995),
-    ], extended
-    assert all(f["stubs"] == "0" for f in extended)
-
-
-def check_menu_label(executable: Path, disc: str, run_dir: Path, output: Path) -> None:
-    # Stop at the Config screen just before the recorded confirmation.
-    # The label mod must preserve all pixels outside the Quit button.
-    _, mine = recording(Path(__file__).parent / "replays/dauna-exit.replay")
-    config, ticks = [], 0
-    for line in mine:
-        key, count, *_ = line.split()
-        length = min(int(count), 2235 - ticks)
-        config.append(f"{key} {length}")
-        ticks += length
-        if ticks == 2235:
-            break
-    menu = Path(__file__).resolve().parents[1] / "packs/quick_menus"
-    labels = menu.parent / "menu_labels"
-    pixels = []
-    for label, flags in (("original", ("--vanilla",)), ("modded", ())):
-        shot = output / f"{label}-config.png"
-        commands = [*config[:-1], f"{config[-1]} {shot}"]
-        result = run_session(
-            executable,
-            disc,
-            run_dir / label,
-            "320x240",
-            "none",
-            commands,
-            options=(
-                "--capture-only",
-                "--mod",
-                str(labels),
-                "--mod",
-                str(menu),
-                *flags,
-            ),
-        )
-        assert (
-            result[-1]["ticks"] == "2235" and result[-1]["area"] == "emi/etc/start/09"
-        )
-        assert all(frame["stubs"] == "0" for frame in result)
-        w, h, rgba = decode_png_rgba(shot)
-        assert (w, h) == (320, 240)
-        pixels.append(rgba)
-    changed = [i // 4 for i, (a, b) in enumerate(zip(*pixels, strict=True)) if a != b]
-    assert changed and all(
-        112 <= i % 320 < 157 and 38 <= i // 320 < 58 for i in changed
-    )
-
-
-def check_movie(executable: Path, disc: str, run_dir: Path, output: Path) -> None:
-    # The uninterrupted movie fades to a uniform black frame before the title.
-    movie = run_dir / "movie.png"
-    fade = run_dir / "fade.png"
-    audio = run_session(
-        executable,
-        disc,
-        run_dir / "movie",
-        "1280x960",
-        "none",
-        ["none 200", "confirm 12", f"none 188 {movie}", f"none 200 {fade}"],
-        play_audio=True,
-    )
-    assert audio[2]["area"] == "exe/slus_004_22", audio
-    skipped = run_session(
-        executable,
-        disc,
-        run_dir / "movie",
-        "320x240",
-        "none",
-        ["none 200", "menu 12", "none 188"],
-    )
-    assert skipped[-1]["area"] == "emi/etc/game/01", skipped
-    assert int(audio[-1]["audible"]) > 0 and int(audio[-1]["pcm"]) > 0, audio
-    assert audio[-1]["dropped_pcm"] == "0", audio
-    assert audio[-1]["xruns"] == "0", audio
-    assert inspect_png(movie)[3] > 500
-    assert inspect_png(fade)[3] == 0
-    for path in (movie, fade):
-        path.replace(output / path.name)
-
-
-def check_corrupt_card(executable: Path, disc: str, run_dir: Path) -> None:
-    # Reject corrupt cards before a session can overwrite them with blank data.
-    bad_card = run_dir / "movie/saves/card1.mcr"
-    bad_card.write_bytes(b"damaged")
-    proc = subprocess.run(
-        [
-            str(executable),
-            "--disc",
-            disc,
-            "--profile",
-            str(run_dir / "movie"),
-            "--offscreen",
-            "--mute-audio",
-        ],
-        input="",
-        env=headless_env(),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    assert proc.returncode != 0 and "Could not open save cards" in proc.stderr, (
-        proc.stderr
-    )
-    assert bad_card.read_bytes() == b"damaged"
-
-
-def check_scene_progress(
-    executable: Path, disc: str, run_dir: Path, output: Path
-) -> None:
-    route = Path(__file__).parent / "replays/save-and-load.replay"
-    case, timeline = recording(route, through="train_cage")
-    shot = run_dir / "train_cage.png"
-    commands = [" ".join(line.split()[:2]) for line in timeline]
-    commands[-1] += f" {shot}"
-    pcm = run_dir / "train.pcm"
-    frames = run_session(
-        executable,
-        disc,
-        run_dir / "train",
-        "1280x960",
-        "none",
-        commands,
-        pcm=pcm,
-        options=("--vanilla", "--capture-only"),
-    )
-    samples = [(int(f["ticks"]), f["area"], int(f["stubs"])) for f in frames]
-    failures = check_client_timeline(samples, case)
-    assert not failures, failures
-    fields = ("chapter", "chapter_step", "chapter_substep", "script0")
-    progress = {int(f["ticks"]): tuple(int(f[key]) for key in fields) for f in frames}
-    assert progress[7187] == (0, 5, 15, 5)
-    assert progress[9747] == (0, 0, 0, 8)
-    assert progress[12253] == (0, 6, 12, 11)
-    assert progress[16300] == (0, 0, 0, 3)
-    assert progress[18100] == (0, 7, 3, 13)
-    assert progress[21100] == (0, 10, 3, 0)
-    # Pinned Enhanced output through the cage scene, before the next input.
-    assert (
-        inspect_png(shot)[2].hex()
-        == "3356e7a42ae03b87b0c9ee0ad0d8e20ea526b73e7db52e4b69970f6a943fc987"
-    )
-    with pcm.open("rb") as stream:
-        assert (
-            hashlib.file_digest(stream, "sha256").hexdigest()
-            == "4f4f54f25ab4d233a51f97793a2bd1cf75b2c2e39c34e9f9ba7c4909ae12b296"
-        )
-    shot.replace(output / shot.name)
-
-
-def main(executable: Path, output: Path, legacy: Path | None) -> int:
+def main(executable: Path, output: Path) -> int:
     if not __debug__:
         raise RuntimeError("This test requires Python assertions")
     check_disc_paths()
@@ -401,7 +143,6 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
             "320x240",
             "disc",
             [*commands, "none 1"],
-            legacy,
             play_audio=True,
         )
         for i, frame in enumerate(opening[:-1]):
@@ -437,7 +178,7 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
             f"next 1 {run_dir / '08-dauna-rot90.png'}",
             f"left 60 {run_dir / '09-dauna-pan.png'}",
         ]
-        s1 = run_session(executable, disc, profile, "1280x720", "disc", s1_cmds, legacy)
+        s1 = run_session(executable, disc, profile, "1280x720", "disc", s1_cmds)
 
         assert s1[0]["playing_movie"] == "1", s1[0]
         assert s1[1]["playing_movie"] == "0" and s1[1]["ticks"] == "1", s1[1]
@@ -476,7 +217,7 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
             "menu 1",
             f"none 20 {run_dir / '07-dauna-4x3.png'}",
         ]
-        s2 = run_session(executable, disc, profile, "640x480", "none", s2_cmds, legacy)
+        s2 = run_session(executable, disc, profile, "640x480", "none", s2_cmds)
         assert s2[-1]["mode"] == "Field" and s2[-1]["area"] == "area024", s2[-1]
 
         expected_names = [
@@ -508,13 +249,6 @@ def main(executable: Path, output: Path, legacy: Path | None) -> int:
             "expected all 9 captures to be visually distinct"
         )
 
-        if legacy is not None:
-            check_transition(executable, disc, run_dir, output)
-            check_menu_label(executable, disc, run_dir, output)
-            check_movie(executable, disc, run_dir, output)
-            check_corrupt_card(executable, disc, run_dir)
-            check_scene_progress(executable, disc, run_dir, output)
-
     return 0
 
 
@@ -522,8 +256,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable", type=Path)
     parser.add_argument("output", type=Path)
-    parser.add_argument("--legacy", type=Path)
     parsed = parser.parse_args()
-    raise SystemExit(
-        main(parsed.executable.resolve(), parsed.output.resolve(), parsed.legacy)
-    )
+    raise SystemExit(main(parsed.executable.resolve(), parsed.output.resolve()))

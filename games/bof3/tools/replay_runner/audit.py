@@ -127,12 +127,9 @@ def audit_file(path: Path, route: Path | None = None) -> None:
         raise ValueError("recording, commands or run settings changed")
     if not evidence["openbof"] or not all(
         re.fullmatch(r"[a-f0-9]{64}", evidence["files"][key])
-        for key in ("openbof", "game.so", "game_session.so", "libbof3_transition.so")
+        for key in ("openbof", "game.so", "bof3_importer.so")
     ):
         raise ValueError("missing build identity")
-    for key in ("decomp", "enhanced"):
-        if not re.fullmatch(r"[0-9a-f]{40}", evidence["provider"][key]):
-            raise ValueError(f"missing provider identity for {key}")
     trials = evidence["trials"]
     if (
         evidence["exact"] is not True

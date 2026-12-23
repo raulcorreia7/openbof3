@@ -188,7 +188,6 @@ if(BUILD_TESTING)
 		tests/state_machine_test.cpp
 		tests/ai_tickets_test.cpp
 		tests/engine_contract_test.cpp
-		tests/hot_reload_test.cpp
 		tests/module_hot_reload_test.cpp
 	)
 	target_link_libraries(engine_sim_tests PRIVATE engine::sim engine::test_main engine::warnings)
@@ -231,15 +230,6 @@ if(BUILD_TESTING)
 	add_test(NAME engine_sim_alloc_tests COMMAND engine_sim_alloc_tests)
 	set_tests_properties(engine_sim_alloc_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
-	add_library(test_game_v1 SHARED tests/test_game_v1.cpp)
-	target_link_libraries(test_game_v1 PRIVATE engine::sim engine::warnings)
-	add_library(test_game_v2 SHARED tests/test_game_v2.cpp)
-	target_link_libraries(test_game_v2 PRIVATE engine::sim engine::warnings)
-	if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-		target_compile_options(test_game_v1 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-		target_compile_options(test_game_v2 PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
-	endif()
-
 	# Strictly flat C ABI game modules: zero link dependency on libengine_sim or libengine_core.
 	add_library(test_module_v1 SHARED tests/test_module_v1.cpp)
 	target_link_libraries(test_module_v1 PRIVATE engine::game_abi engine::scalars EnTT::EnTT engine::warnings)
@@ -254,11 +244,9 @@ if(BUILD_TESTING)
 	endif()
 
 	target_compile_definitions(engine_sim_tests PRIVATE
-		TEST_GAME_V1_PATH="$<TARGET_FILE:test_game_v1>"
-		TEST_GAME_V2_PATH="$<TARGET_FILE:test_game_v2>"
 		TEST_MODULE_V1_PATH="$<TARGET_FILE:test_module_v1>"
 		TEST_MODULE_V2_PATH="$<TARGET_FILE:test_module_v2>"
 		TEST_MODULE_BAD_ABI_PATH="$<TARGET_FILE:test_module_bad_abi>"
 	)
-	add_dependencies(engine_sim_tests test_game_v1 test_game_v2 test_module_v1 test_module_v2 test_module_bad_abi)
+	add_dependencies(engine_sim_tests test_module_v1 test_module_v2 test_module_bad_abi)
 endif()

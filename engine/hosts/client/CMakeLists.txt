@@ -19,8 +19,6 @@ add_executable(${ENGINE_CLIENT_TARGET}
 	media.cpp
 	media/movie.cpp
 	media/playlist.cpp
-	retro.cpp
-	retro_callbacks.cpp
 	mod_overlay.cpp
 	dev_overlay.cpp
 	dev_overlay_commands.cpp

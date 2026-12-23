@@ -19,9 +19,9 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-bool ShouldPresentFrame(bool capture_only, bool offscreen, bool has_retro, bool last, const Str& capture) noexcept {
+bool ShouldPresentFrame(bool capture_only, bool offscreen, bool last, const Str& capture) noexcept {
     if (capture_only) return last && !capture.empty();
-    return last || (offscreen && !has_retro);
+    return last || offscreen;
 }
 
 } // namespace
@@ -60,8 +60,7 @@ void Client::HandleHostCommands(Command& cmd) {
 }
 
 void Client::PresentFrameWithOverlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg) {
-    if (extract_game && !m_present.retro && !m_present.media.PlayingMovie())
-        m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
+    if (extract_game && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(m_sim.bridge.present_alpha);
     if (take_screenshot) Screenshot();
     DrawOverlays();
     if (!m_present.renderer.Draw(m_sim.bridge.frame, m_sim.bridge.width, m_sim.bridge.height,
@@ -91,8 +90,7 @@ void Client::RunSingleFrame(Command& cmd, bool last, bool fast, bool snapshot) {
     const auto frame_start = Clock::now();
     const auto& options = m_sim.options;
     auto& bridge = m_sim.bridge;
-    const bool present =
-        ShouldPresentFrame(options.capture_only, options.offscreen, m_present.retro.has_value(), last, cmd.capture);
+    const bool present = ShouldPresentFrame(options.capture_only, options.offscreen, last, cmd.capture);
     const bool extract = present || (snapshot && last);
     ReclaimOverlays();
     if (cmd.input.pressed_mask & InputKeyReload) {
@@ -405,8 +403,8 @@ void Client::Step(Command cmd) {
     const bool single = (cmd.input.pressed_mask & InputKeyFrameStep) != 0;
     if (single) m_session.paused = true;
     const bool snapshot = (cmd.input.pressed_mask & InputKeyScreenshot) != 0;
-    const bool fast = !m_sim.options.vanilla && !m_session.paused && !m_present.retro &&
-                      !m_present.media.PlayingMovie() && (cmd.input.held_mask & InputKeyFastForward) != 0;
+    const bool fast = !m_sim.options.vanilla && !m_session.paused && !m_present.media.PlayingMovie() &&
+                      (cmd.input.held_mask & InputKeyFastForward) != 0;
     constexpr u32 kHostKeys = InputKeyPause | InputKeyFrameStep | InputKeyFastForward | InputKeyScreenshot;
     cmd.input.held_mask &= ~kHostKeys;
     cmd.input.pressed_mask &= ~kHostKeys;
@@ -444,87 +442,82 @@ void Client::TickGame(const InputSnapshot& input, f64 dt, bool fast, bool extrac
     const auto& options = m_sim.options;
     bridge.input = !options.standalone && m_present.media.PlayingMovie() ? InputSnapshot{} : input;
     m_sim.world.BeginFrame(dt);
-    if (m_present.retro) {
-        m_present.retro->Tick(bridge);
-    } else {
-        m_sim.host.Tick(dt);
-        const bool update_media = !options.standalone || m_sim.world.Registry().ctx().find<PlaybackStream>() != nullptr;
-        ProcessPlaybackStream(fast);
-        // End the audio borrow before another game callback. Movies own the display while playing.
-        if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);
-        if (!bridge.frame.pcm_buffer.empty() && bridge.frame.pcm_sample_rate != 0u) {
-            if (m_session.pcm.is_open()) {
-                const Span<const i16> samples{bridge.frame.pcm_buffer};
-                m_session.pcm.write(reinterpret_cast<const char*>(samples.data()),
-                                    static_cast<std::streamsize>(samples.size_bytes()));
-                if (!m_session.pcm) throw std::runtime_error("PCM capture write failed");
-            }
-            if (!fast) {
-                const auto mode = m_sim.options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
-                m_present.media.Submit(bridge.frame.pcm_buffer, bridge.frame, mode);
-            }
-            bridge.frame.pcm_buffer.clear();
+    m_sim.host.Tick(dt);
+    const bool update_media = !options.standalone || m_sim.world.Registry().ctx().find<PlaybackStream>() != nullptr;
+    ProcessPlaybackStream(fast);
+    // End the audio borrow before another game callback. Movies own the display while playing.
+    if (extract && !m_present.media.PlayingMovie()) m_sim.host.RenderExtract(bridge.present_alpha);
+    if (!bridge.frame.pcm_buffer.empty() && bridge.frame.pcm_sample_rate != 0u) {
+        if (m_session.pcm.is_open()) {
+            const Span<const i16> samples{bridge.frame.pcm_buffer};
+            m_session.pcm.write(reinterpret_cast<const char*>(samples.data()),
+                                static_cast<std::streamsize>(samples.size_bytes()));
+            if (!m_session.pcm) throw std::runtime_error("PCM capture write failed");
         }
-        if (!bridge.frame.audio_commands.empty()) {
-            for (const auto& cmd : bridge.frame.audio_commands) {
-                switch (cmd.kind) {
-                case AudioCommand::Kind::PlayMusic:
-                    bridge.frame.background_music = static_cast<u32>(cmd.id);
-                    bridge.frame.stop_media = false;
-                    break;
-                case AudioCommand::Kind::StopMusic:
-                    bridge.frame.background_music = 0u;
-                    bridge.frame.stop_media = true;
-                    break;
-                case AudioCommand::Kind::PlaySound:
-                    bridge.frame.audio_triggers.push_back(
-                        {static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
-                    break;
-                case AudioCommand::Kind::PlayVoice:
-                case AudioCommand::Kind::SetReverb:
-                    break;
-                }
-            }
-            bridge.frame.audio_commands.clear();
+        if (!fast) {
+            const auto mode = m_sim.options.offscreen ? Media::Playback::Offscreen : Media::Playback::Live;
+            m_present.media.Submit(bridge.frame.pcm_buffer, bridge.frame, mode);
         }
-        bridge.frame.audio_banks.clear();
-        if (update_media) m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
-        if (bridge.frame.rumble.duration_ms > 0u) {
-            m_present.window.Rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
-                                    bridge.frame.rumble.duration_ms);
-            bridge.frame.rumble = {};
-        }
-        if (m_services.ui_backend) {
-            for (const auto& screen : bridge.frame.ui_commands.show_screens) {
-                m_services.ui_backend->BindModel("screen." + screen + ".visible", true);
-            }
-            for (const auto& screen : bridge.frame.ui_commands.hide_screens) {
-                m_services.ui_backend->BindModel("screen." + screen + ".visible", false);
-            }
-            for (const auto& upd : bridge.frame.ui_commands.bindings) {
-                switch (upd.kind) {
-                case UIBindingUpdate::Kind::Bool:
-                    m_services.ui_backend->BindModel(upd.key, upd.flag);
-                    break;
-                case UIBindingUpdate::Kind::Int:
-                    m_services.ui_backend->BindModel(upd.key, upd.integer);
-                    break;
-                case UIBindingUpdate::Kind::Float:
-                    m_services.ui_backend->BindModel(upd.key, upd.number);
-                    break;
-                case UIBindingUpdate::Kind::Text:
-                    m_services.ui_backend->BindModel(upd.key, upd.text);
-                    break;
-                }
-            }
-        }
-        using core::operator""_id;
-        for (const auto& note : bridge.frame.ui_commands.notifications) {
-            const auto sev = static_cast<NotificationSeverity>(std::min<u8>(note.severity, 5u));
-            (void)m_services.notifications.Push({sev, "game.notify"_id, note.title, note.body, note.ttl_sec, 1u, true});
-        }
-        bridge.frame.ui_commands = {};
+        bridge.frame.pcm_buffer.clear();
     }
+    if (!bridge.frame.audio_commands.empty()) {
+        for (const auto& cmd : bridge.frame.audio_commands) {
+            switch (cmd.kind) {
+            case AudioCommand::Kind::PlayMusic:
+                bridge.frame.background_music = static_cast<u32>(cmd.id);
+                bridge.frame.stop_media = false;
+                break;
+            case AudioCommand::Kind::StopMusic:
+                bridge.frame.background_music = 0u;
+                bridge.frame.stop_media = true;
+                break;
+            case AudioCommand::Kind::PlaySound:
+                bridge.frame.audio_triggers.push_back({static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
+                break;
+            case AudioCommand::Kind::PlayVoice:
+            case AudioCommand::Kind::SetReverb:
+                break;
+            }
+        }
+        bridge.frame.audio_commands.clear();
+    }
+    bridge.frame.audio_banks.clear();
+    if (update_media) m_present.media.Update(bridge.frame, dt, bridge.width, bridge.height);
+    if (bridge.frame.rumble.duration_ms > 0u) {
+        m_present.window.Rumble(bridge.frame.rumble.low_frequency, bridge.frame.rumble.high_frequency,
+                                bridge.frame.rumble.duration_ms);
+        bridge.frame.rumble = {};
+    }
+    if (m_services.ui_backend) {
+        for (const auto& screen : bridge.frame.ui_commands.show_screens) {
+            m_services.ui_backend->BindModel("screen." + screen + ".visible", true);
+        }
+        for (const auto& screen : bridge.frame.ui_commands.hide_screens) {
+            m_services.ui_backend->BindModel("screen." + screen + ".visible", false);
+        }
+        for (const auto& upd : bridge.frame.ui_commands.bindings) {
+            switch (upd.kind) {
+            case UIBindingUpdate::Kind::Bool:
+                m_services.ui_backend->BindModel(upd.key, upd.flag);
+                break;
+            case UIBindingUpdate::Kind::Int:
+                m_services.ui_backend->BindModel(upd.key, upd.integer);
+                break;
+            case UIBindingUpdate::Kind::Float:
+                m_services.ui_backend->BindModel(upd.key, upd.number);
+                break;
+            case UIBindingUpdate::Kind::Text:
+                m_services.ui_backend->BindModel(upd.key, upd.text);
+                break;
+            }
+        }
+    }
+    using core::operator""_id;
+    for (const auto& note : bridge.frame.ui_commands.notifications) {
+        const auto sev = static_cast<NotificationSeverity>(std::min<u8>(note.severity, 5u));
+        (void)m_services.notifications.Push({sev, "game.notify"_id, note.title, note.body, note.ttl_sec, 1u, true});
+    }
+    bridge.frame.ui_commands = {};
     const f32 dt_f = static_cast<f32>(dt);
     NextGenFrameInputs ng_inputs{};
     ng_inputs.dt_sec = dt_f;

@@ -153,7 +153,7 @@ void Client::OpenRuntimeModule() {
         if (!m_sim.host.LoadDynamic(m_sim.options.game))
             throw std::runtime_error("cannot start game module " + m_sim.options.game + ": " +
                                      m_sim.bridge.frame.status_banner);
-    } else if (m_sim.options.core.empty()) {
+    } else {
         OpenGame();
     }
 }
@@ -179,7 +179,7 @@ void Client::Open() {
     fs::create_directories(PathFromUtf8(options.profile));
     ConfigureCleanroomServices();
     ConfigureBridgeAndPerf();
-    if (!options.pcm_out.empty() && (!options.offscreen || !options.core.empty()))
+    if (!options.pcm_out.empty() && !options.offscreen)
         throw std::invalid_argument("stream capture requires an offscreen game module");
     OpenRuntimeModule();
     if (!m_present.window.Initialize({DEFAULT_WINDOW_TITLE, bridge.width, bridge.height, false, options.fullscreen}))
@@ -197,10 +197,6 @@ void Client::Open() {
     // Start lean: heavy optional sims stay null (0 bytes) until enabled by scene, area, or mod.
     ng_cfg.subsystem_mask = options.vanilla ? kNextGenSubsystemsNone : kNextGenSubsystemsLean;
     m_services.nextgen.Configure(ng_cfg);
-    if (!options.core.empty()) {
-        m_present.retro.emplace().Open(options.core, options.disc, options.profile);
-        return;
-    }
     OpenStreamAndMedia();
 }
 
@@ -273,10 +269,8 @@ void Client::PrintFrame() const {
     std::cout << std::setprecision(kFramePrintPrecision) << "FRAME mode=" << f.active_mode
               << " area=" << (f.location.empty() ? "-" : f.location) << " x=" << f.position.x << " z=" << f.position.z;
     for (const auto& [name, value] : f.counters) std::cout << ' ' << name << '=' << value;
-    std::cout << " saves=" << f.save_count << " editing=" << f.menu_editing
-              << " xruns=" << (m_present.retro ? m_present.retro->XrunCount() : m_present.media.XrunCount())
-              << " audio=" << (m_present.retro ? m_present.retro->RenderedFrames() : m_present.media.RenderedFrames())
-              << " audible=" << (m_present.retro ? m_present.retro->AudibleFrames() : m_present.media.AudibleFrames())
+    std::cout << " saves=" << f.save_count << " editing=" << f.menu_editing << " xruns=" << m_present.media.XrunCount()
+              << " audio=" << m_present.media.RenderedFrames() << " audible=" << m_present.media.AudibleFrames()
               << " playing_movie=" << m_present.media.PlayingMovie() << " movie=" << m_present.media.MovieFrames()
               << " active_media=" << m_present.media.ActiveSelection() << " score=" << f.background_music.value_or(0)
               << " cues=" << f.audio_triggers.size() << " reloads=" << f.reload_count

@@ -6,8 +6,7 @@ namespace bof3 {
 
 // Battle/03 turn HP and AP application: party and enemy HP-change handlers
 // plus command AP payment. Every decision receives explicit combatant values;
-// the transition bridge keeps field-width narrowing, sound/effect calls and
-// hooks in the pinned order.
+// callers apply field-width narrowing, sound/effect cues, and hooks in order.
 struct BattleTurnVitals {
     static constexpr u16 kStatusKo = 1u << 14u;
     static constexpr u8 kHitHp = 1u << 0u;

@@ -1,6 +1,6 @@
 # Field geometry on the USA disc
 
-The legacy adapter reads the map from the AREA archive at 0x80104000 and builds the atlas and faces before play. The game receives coordinates in field units with positive Y up. A tile spans one unit in X and Z. Corner heights use sixteenths of a field unit.
+The retail importer reads the map from the AREA archive at 0x80104000 and builds the atlas and faces before play. The game receives coordinates in field units with positive Y up. A tile spans one unit in X and Z. Corner heights use sixteenths of a field unit.
 
 ## Static collision
 

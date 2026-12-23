@@ -88,7 +88,7 @@ constexpr CellFlags& operator|=(CellFlags& a, CellFlags b) noexcept {
 }
 
 // Pure cell-code decoders for custom mod-defined areas (matches retail walkmesh semantics
-// without pulling in any legacy/compat headers).
+// with zero importer dependencies).
 [[nodiscard]] constexpr bool CellCodeIsBlocked(u8 code) noexcept {
     // The low nibble selects a variant. A raw code of 1 is open, even though a baked occupancy bit of 1 blocks.
     const u32 type = code & kCellCodeTypeMask;

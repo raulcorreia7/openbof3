@@ -192,8 +192,6 @@ void ApplyPathOption(StrView arg, const char* value, Options& opts) {
     } else if (arg == "--game") {
         opts.game = RequireNonEmpty(value, arg);
         opts.game_explicit = true;
-    } else if (arg == "--core") {
-        opts.core = value;
     } else if (arg == "--adapter") {
         opts.adapter = RequireNonEmpty(value, arg);
         opts.adapter_explicit = true;
@@ -208,14 +206,12 @@ void ValidateStandaloneOptions(const Options& opts) {
         throw std::invalid_argument("--standalone is incompatible with a disc, --disc, or --source");
     if (opts.adapter_explicit) throw std::invalid_argument("--standalone is incompatible with --adapter");
     if (!opts.movie.empty()) throw std::invalid_argument("--standalone is incompatible with --movie");
-    if (!opts.core.empty()) throw std::invalid_argument("--standalone is incompatible with --core");
 }
 
 void ValidateDiscOptions(const Options& opts) {
     if (opts.disc.empty())
         throw std::invalid_argument(
             "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
-    if (!opts.core.empty()) return;
     if (opts.game.empty())
         throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
     if (opts.adapter.empty())
@@ -269,8 +265,6 @@ void FinalizeOptions(Options& opts, StrView argv0) {
     if (opts.dev_mode && !opts.log_level_explicit) {
         opts.log_level = "debug";
     }
-    if (!opts.core.empty() && (!opts.movie.empty() || !opts.mods.empty()))
-        throw std::invalid_argument("--core is incompatible with --movie and --mod");
     ResolveDefaultProfile(opts);
 }
 

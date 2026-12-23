@@ -1,10 +1,8 @@
 """Command-line interface for the replay harness."""
 
 import argparse
-import csv
 import json
 import os
-import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -45,11 +43,6 @@ def main() -> int:
     )
     parser.add_argument("--out", type=Path, default=ROOT / "build/port/replays")
     parser.add_argument("--trials", type=int, default=2)
-    parser.add_argument(
-        "--trace-build",
-        type=Path,
-        help="directory created by transition/trace/build.py",
-    )
     parser.add_argument(
         "--capture-only", action="store_true", help="Present only at shot markers"
     )
@@ -92,25 +85,13 @@ def main() -> int:
     if tracks != case["track_sha256"]:
         parser.error("USA CUE track hashes differ from the replay")
     lib = args.build / "lib"
-    cache = (args.build / "CMakeCache.txt").read_text()
-    match = re.search(r"^BOF3_SESSION_LIBRARY:FILEPATH=(.+)$", cache, re.MULTILINE)
-    provider = (
-        Path(match[1]) if match else args.build / "campaign/libbof3_transition.so"
-    )
-    if not provider.is_file():
-        parser.error("run make game before replaying")
-    with (provider.parent / "retirement.tsv").open() as manifest:
-        pins = next(csv.DictReader(manifest, delimiter="\t"), None)
-        if not pins:
-            parser.error("missing runtime pin inventory")
-    if args.trace_build:
-        if "residency" not in case:
-            parser.error("a trace comparison requires recorded residency events")
-        args.trace_build = args.trace_build.resolve()
-        args.enhanced_bin = args.trace_build / "enhanced/bof3-enhanced"
-        provider = args.trace_build / "openbof/libbof3_transition.so"
-        if not (provider.is_file() and args.enhanced_bin.is_file()):
-            parser.error("missing instrumented binaries")
+    for required in (
+        args.build / "bin/openbof",
+        lib / "game.so",
+        lib / "bof3_importer.so",
+    ):
+        if not required.is_file():
+            parser.error("run make game before replaying")
     args.out.mkdir(parents=True, exist_ok=True)
     root = Path(tempfile.mkdtemp(prefix=route.stem + "-", dir=args.out.resolve()))
     inputs = root / "commands.txt"
@@ -118,9 +99,8 @@ def main() -> int:
     files = [
         args.build / "bin/openbof",
         lib / "game.so",
-        lib / "game_session.so",
+        lib / "bof3_importer.so",
         *sorted(lib.glob("libengine*.so")),
-        provider,
         args.enhanced_bin,
         inputs,
         route,
@@ -131,9 +111,8 @@ def main() -> int:
         "parameters": case,
         "through": args.through,
         "capture_only": args.capture_only,
-        "traced": bool(args.trace_build),
+        "traced": False,
         "environment": ENVIRONMENT,
-        "provider": {k: pins[k] for k in ("decomp", "enhanced")},
         "openbof": subprocess.check_output(
             ["git", "describe", "--always", "--dirty", "--abbrev=40"],
             cwd=ROOT,

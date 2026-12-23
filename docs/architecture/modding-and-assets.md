@@ -99,7 +99,7 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof/modding/h
 - **Field (`2` pipelines):** `field.move_speed`, `field.encounter_rate`
 - **Economy and minigames (`4` pipelines):** `shop.buy_price`, `shop.sell_price`, `fishing.tension`, `fairy.growth`
 
-`LuauRuntime::LoadPackFromVFS` loads optional `data.luau`, `data-updates.luau`, `data-final-fixes.luau`, and `control.luau` scripts through `openbof::HostServices::VFS`, and exposes the `game.*` host table (`heal_party`, `set_weather`, `register_custom_area`, `custom_areas`, `trigger_battle`, and related helpers) for runtime mod and DLC extensions. (`games/bof3/compat/` holds test-only parity oracles, not runtime triggers.)
+`LuauRuntime::LoadPackFromVFS` loads optional `data.luau`, `data-updates.luau`, `data-final-fixes.luau`, and `control.luau` scripts through `openbof::HostServices::VFS`, and exposes the `game.*` host table (`heal_party`, `set_weather`, `register_custom_area`, `custom_areas`, `trigger_battle`, and related helpers) for runtime mod and DLC extensions.
 
 ## Per-world rules
 
@@ -154,9 +154,9 @@ The [converter](../../games/bof3/tools/studio_pack.py) reads `assets/entries.tom
 - A [direct exit](../../games/bof3/importer/src/field_exits.cpp) can take its destination and facing from another direct exit in the same original table. A swap reads both original destinations before changing either row. Changing a trigger, conditional exit, pointer or instruction rejects the whole selection.
 - To compare every edited and untouched slot with the source, set `BOF3_DISC_DIR` to the extraction and `OPENBOF_TEST_STUDIO_PACK` to the converted pack when running `ctest --test-dir build/linux-debug -R games_bof3_studio_session -V`.
 
-### Comparison importer
+### Disc mount importer
 
-Use `make run-legacy ARGS="--mod /path/to/overrides"` for a directory or ZIP with an `emi/` tree. The [disc mount](../../games/bof3/importer/include/bof3/importer/disc_mount.hpp) exposes the source to [CatalogSource](../../games/bof3/importer/src/catalog_source.cpp) through the VFS. This path accepts raw layers in argument order, without campaign manifests. It uses the same slot policy and can resize decoded entries. It budgets 256 MiB of overrides per archive. EMI payload lengths fit a 32-bit field.
+Pass `--mod /path/to/overrides` for a directory or ZIP with an `emi/` tree. The [disc mount](../../games/bof3/importer/include/bof3/importer/disc_mount.hpp) exposes the source to [CatalogSource](../../games/bof3/importer/src/catalog_source.cpp) through the VFS. This path accepts raw layers in argument order, without campaign manifests. It uses the same slot policy and can resize decoded entries. It budgets 256 MiB of overrides per archive. EMI payload lengths fit a 32-bit field.
 
 ## Source Assets → `openbof_cook` Runtime Packs
 
@@ -210,7 +210,7 @@ Enhanced v1 archives instead use a root `mod.toml` with `api_version = 1`, `text
 
 ### Offline Cooker Pipeline (`openbof_cook`)
 
-The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); `bof3/content/retail/` C++ includes remain isolated to `games/bof3/content/retail/`, `games/bof3/legacy/`, and `sdk/ffi/src/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
+The Python cooker CLI lives at [`tools/cook/openbof_cook.py`](../../tools/cook/openbof_cook.py) (with spec in [`tools/cook/ASSET_SPEC.md`](../../tools/cook/ASSET_SPEC.md)); `bof3/content/retail/` C++ includes remain isolated to `games/bof3/content/retail/`, `games/bof3/importer/`, and `sdk/ffi/src/` in [`cmake/CheckLayerHygiene.cmake`](../../cmake/CheckLayerHygiene.cmake):
 
 ```text
 Modder Loose Source Tree                     Optional Retail Disc (BOF3)
@@ -238,6 +238,6 @@ Modder Loose Source Tree                     Optional Retail Disc (BOF3)
 
 **Core cooking invariants:**
 
-1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game` runs identically without loading `game_legacy.{dll,so,dylib}` at runtime.
+1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
 2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.pk4` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `openbof_cook`.
 3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/base/include/engine/base/io/async_vfs.hpp`](../../engine/base/include/engine/base/io/async_vfs.hpp)) and full pack provenance.

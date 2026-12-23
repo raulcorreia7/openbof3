@@ -8,8 +8,7 @@ namespace bof3 {
 
 // Map cell and placement tests from the field progress state.
 // Every decision receives explicit coordinates, flags and non-owning callbacks;
-// the transition bridge narrows cell coordinates to the 16-bit provider calls
-// and observes the scratchpad step flag.
+// callers apply cell-coordinate narrowing and observe the step flag.
 struct PlacementRules {
     static constexpr i32 kByteMask = 0xFF;
     static constexpr i32 kCellTypeMask = 0xF0;

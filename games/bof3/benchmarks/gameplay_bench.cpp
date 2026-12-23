@@ -13,8 +13,8 @@
 
 namespace {
 
-constexpr bof3::usize kLegacyPartySize = 3;
-constexpr std::array<bof3::usize, 5> kPartySizes{kLegacyPartySize, 8, 32, 128, 1024};
+constexpr bof3::usize kClassicPartySize = 3;
+constexpr std::array<bof3::usize, 5> kPartySizes{kClassicPartySize, 8, 32, 128, 1024};
 constexpr bof3::u64 kTargetMemberOperations = 1'000'000;
 constexpr bof3::u64 kTargetTurnPairs = 4'000'000;
 constexpr bof3::u64 kMinimumTurnRounds = 16;

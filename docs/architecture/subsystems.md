@@ -6,7 +6,7 @@ The engine builds without a game. The C module SDK and the gameplay and video li
 
 Each arrow points from a CMake target to a first-party library it requires. Rounded nodes continue in another section. The diagrams omit a direct link when another visible path already reaches the same library. The command-line tool prints every direct link. A target with no outgoing edge in its own section has no first-party link dependency. The [configure check](../../cmake/CheckDependencyGraph.cmake) follows aliases, object libraries and both branches of conditional link expressions. It rejects unclassified production targets under `engine`, `sdk` and `games`, disallowed layer edges and cycles. The [include check](../../cmake/CheckLayerHygiene.cmake) separately protects portable headers and source files.
 
-The diagrams show the `linux-game` configuration. They omit third-party libraries, tests, build ordering and runtime module loads. The graphical host opens the game and adapter dynamically. Only `bof3_session` can link the imported provider. The provider has its own private build graph and uses the same video library as the standalone SDK.
+The diagrams show the `linux-game` configuration. They omit third-party libraries, tests, build ordering and runtime module loads. The graphical host opens `game.so` and `bof3_importer.so` dynamically.
 
 Use `make graph` to refresh these diagrams. To inspect just the dependencies of one target, configure the desired preset and run the [graph tool](../../tools/dependencies.py).
 
@@ -27,15 +27,15 @@ The tree follows a one-way dependency model: portable rules know nothing about t
 | `engine/client`                                                                                                                        | Window/input/audio platform seams, `SDL3/AVX2` runtime SIMD stereo mixing, `FrameGraph`, decoupled `60..240 Hz` interpolation, unified Hor+ `ViewportProjection`, `UITextureBank`, reactive TOML UI (`UIDocument`, `UIDataStore`, `UIViewState`), and HarfBuzz/FreeType shaping.                                                                                                                                                                                                                        | Depends on `engine/base`, `engine/sim`, RHI, and slang. Exposes UI/models to hosts without owning a game world.                                                                                        |
 | `engine/hosts/client`, `engine/hosts/headless`                                                                                         | Composition roots. Graphical host (`Client` with segregated domain structs) owns SDL window, scheduling, media playback, `--dev-mode` (`DevInspector`, `DevConsole`, hot-reload), captures, and dynamic game loading. Headless owns pack hosting, standalone module runs, determinism checks, and CTest execution.                                                                                                                                                                                      | Depends on `engine/client`, `engine/sim`, `engine/base`, and product-agnostic SDK contracts.                                                                                                           |
 | `sdk/abi`, `sdk/include`, `sdk/pack`, `sdk/modding`, `sdk/content`                                                                     | Versioned C ABI and public C++ headers, pack manifest resolution, staged package/mod loader, Luau bridge, prototype registry, and game-agnostic manifest/text contracts (`openbof::content`, `openbof::l10n`). `modding/src` mirrors its target split with `portable/data` (`sdk_modding_data`), `portable/package` (`sdk_modding_package`), `host` (`sdk_modding_host`), `registry` (hooks/triggers), `loader` (two-stage activation) and `runtime` (live options and Stage-1 bridges).                | Layers advance from contract -> pack/package -> host/runtime; portable package code cannot include host I/O, Luau or game headers. `sdk/content` has zero dependency on game-specific retail decoders. |
-| `games/bof3/content/retail` (`bof3::retail`)                                                                                           | Game-specific retail PS1 format decoders grouped as `archive`, `audio`, `graphics`, `map`, `script`, `tables` and `video` around shared `wire` helpers, font sheet codec, mounted disc helpers, and the format `registry`.                                                                                                                                                                                                                                                                              | Isolated behind `games/bof3/content/retail/include/bof3/content/retail/`; consumed only by `games/bof3/legacy/` and `sdk/ffi/src/`.                                                                    |
+| `games/bof3/content/retail` (`bof3::retail`)                                                                                           | Game-specific retail PS1 format decoders grouped as `archive`, `audio`, `graphics`, `map`, `script`, `tables` and `video` around shared `wire` helpers, font sheet codec, mounted disc helpers, and the format `registry`.                                                                                                                                                                                                                                                                              | Isolated behind `games/bof3/content/retail/include/bof3/content/retail/`; consumed only by `games/bof3/importer/` and `sdk/ffi/src/`.                                                                  |
 | `games/bof3/include/bof3` (`bof3::gameplay`)                                                                                           | Pure rules and value types: formulas, progression, movement, combat, dialogue AST/runner, inventory, party state, presentation-independent models.                                                                                                                                                                                                                                                                                                                                                      | Depends only on scalar aliases. No host, engine, RHI, provider or global mutable state. One policy owns one decision and accepts its context explicitly.                                               |
-| `games/bof3/src`                                                                                                                       | Game runtime composition. `src/dialogue` owns dialogue playback; `src/save` owns save records; `src/battle`, `src/field`, `src/menu`, `src/area`, `src/title`, `src/ui`, `src/camera`, `src/story`, `src/fishing`, `src/fairy_village`, `src/audio`, and `src/scripting` own their domains; `src/game_world.cpp` composes the per-world runtime.                                                                                                                                                        | Depends on `bof3::gameplay`, `bof3::story`, engine/sim table contracts, and `openbof::sdk_api`. `bof3_slice` composes all native subsystems and `bof3_game` exports the flat `GameModuleApi` module.   |
-| `games/bof3/transition`, `games/bof3/legacy`, `games/bof3/compat`                                                                      | Private compatibility boundary. `transition` projects pinned provider behavior and binds per-world controls; `legacy` imports disc/EMI/card formats; `compat` compiles pinned C oracle tests.                                                                                                                                                                                                                                                                                                           | Only this boundary may include console/provider headers. It talks to game code through typed session tables and callbacks; portable engine/SDK/gameplay headers never include it.                      |
+| `games/bof3/src`                                                                                                                       | Game runtime composition. `src/dialogue` owns dialogue playback; `src/save` owns save records; `src/battle`, `src/field`, `src/menu`, `src/area`, `src/title`, `src/ui`, `src/camera`, `src/story`, `src/fishing`, `src/fairy_village`, `src/audio`, and `src/scripting` own their domains; `src/world/` composes the per-world runtime.                                                                                                                                                                | Depends on `bof3::gameplay`, `bof3::story`, engine/sim table contracts, and `openbof::sdk_api`. `bof3_slice` composes all native subsystems and `bof3_game` exports the flat `GameModuleApi` module.   |
+| `games/bof3/importer`                                                                                                                  | Optional retail disc, EMI, and memory-card importer (`bof3_importer`, `bof3::emi`).                                                                                                                                                                                                                                                                                                                                                                                                                     | Isolated from `engine/`, `sdk/`, and `bof3_game`; loaded dynamically by the interactive host.                                                                                                          |
 | `games/bof3/packs`, `games/bof3/tools`, `tools`                                                                                        | Sample data packs and authoring/validation/replay/cook tools.                                                                                                                                                                                                                                                                                                                                                                                                                                           | Tools consume public SDK/gameplay contracts and published files. No tool becomes a runtime dependency of the engine or game module.                                                                    |
 
 **Ownership rules.** A single component owns each mutable value. Per-world state belongs to the EnTT registry or its context; host services stay in the host; provider state stays behind the session adapter; mod state is published as a validated snapshot. Cross-boundary calls use explicit value types or narrow C/callback tables, not shared globals. A helper receives the state it mutates; a public umbrella keeps include paths stable while private implementation files stay small and named for their responsibility. Prefer extending an existing cohesive module over adding a pass-through wrapper; split only when a file/type has a distinct responsibility or an independently testable boundary. The [layer-hygiene check](../../cmake/CheckLayerHygiene.cmake), its [nested-folder fixtures](../../cmake/tests/layer_hygiene.cmake), and the [dependency-graph check](../../cmake/CheckDependencyGraph.cmake) enforce the direction. Every new module must name its owner and replacement seam in this table or its module guide.
 
-Source trees follow the same domain ownership: `engine/base/src/{arena,memory,time,random,jobs,text,diagnostics,assets,io,archive,platform,dynlib,format,achievements}`, `engine/sim/src/{world,events,rules,module,script,snapshot,physics,anim}`, `engine/client/src/{platform,audio,render,ui,mod,diagnostics}`, `engine/rhi/src/{null,sdl_gpu,webgl2}`, `sdk/modding/src/{portable/data,portable/package,host,registry,loader,runtime}`, and `games/bof3/content/retail/src/{archive,audio,graphics,map,script,tables,video,wire}`. A new file belongs in the owning domain folder; keep portable headers in the module's `include/` tree and provider-only code in the game's private transition/legacy boundary.
+Source trees follow the same domain ownership: `engine/base/src/{arena,memory,time,random,jobs,text,diagnostics,assets,io,archive,platform,dynlib,format,achievements}`, `engine/sim/src/{world,events,rules,module,script,snapshot,physics,anim}`, `engine/client/src/{platform,audio,render,ui,mod,diagnostics}`, `engine/rhi/src/{null,sdl_gpu,webgl2}`, `sdk/modding/src/{portable/data,portable/package,host,registry,loader,runtime}`, and `games/bof3/content/retail/src/{archive,audio,graphics,map,script,tables,video,wire}`. A new file belongs in the owning domain folder; keep portable headers in the module's `include/` tree and retail decoding code under `games/bof3/content/retail/` or `games/bof3/importer/`.
 
 <!-- dependencies -->
 
@@ -43,29 +43,32 @@ Source trees follow the same domain ownership: `engine/base/src/{arena,memory,ti
 
 ```mermaid
 flowchart LR
+    engine_archive --> engine_io
+    engine_base --> engine_io
+    engine_base --> engine_math
+    engine_base --> engine_paths
+    engine_client --> engine_platform
     engine_client --> engine_rhi
     engine_client --> engine_sim
     engine_client --> engine_slang
-    engine_client --> foundation_host
-    engine_core --> foundation_io
-    engine_core --> foundation_paths
-    engine_rhi --> engine_core
+    engine_io --> engine_primitives
+    engine_math --> engine_scalars
+    engine_paths
+    engine_platform --> engine_archive
+    engine_platform --> engine_paths
+    engine_primitives --> engine_scalars
+    engine_rhi --> engine_base
     engine_rhi_null --> engine_rhi_null_objects
-    engine_rhi_null_objects --> engine_core
-    engine_sim --> engine_core
+    engine_rhi_null_objects --> engine_base
+    engine_scalars
+    engine_sim --> engine_base
     engine_sim --> openbof_game_sdk
-    engine_slang --> engine_core
-    foundation_archive --> foundation_io
-    foundation_base --> foundation_scalars
-    foundation_host --> foundation_archive
-    foundation_host --> foundation_paths
-    foundation_io --> foundation_base
-    foundation_paths
-    foundation_scalars
+    engine_slang --> engine_base
     openbof_client --> engine_client
+    openbof_editor_host --> engine_client
+    openbof_headless --> engine_platform
     openbof_headless --> engine_rhi_null
     openbof_headless --> engine_sim
-    openbof_headless --> foundation_host
     openbof_game_sdk(["openbof_game_sdk"])
 ```
 
@@ -73,89 +76,75 @@ flowchart LR
 
 ```mermaid
 flowchart LR
+    openbof_game_sdk
     openbof_sdk --> openbof_sdk_modding
-    openbof_sdk_api --> engine_core
+    openbof_sdk_api --> engine_base
+    openbof_sdk_api --> engine_primitives
     openbof_sdk_api --> engine_sim
-    openbof_sdk_api --> foundation_base
     openbof_sdk_api --> openbof_game_sdk
     openbof_sdk_client --> engine_client
     openbof_sdk_client --> openbof_sdk_api
     openbof_sdk_modding --> openbof_sdk_api
     openbof_sdk_modding --> openbof_sdk_modding_host
-    openbof_sdk_modding_data --> foundation_base
-    openbof_sdk_modding_host --> foundation_host
-    openbof_sdk_modding_host --> foundation_paths
+    openbof_sdk_modding_data --> engine_primitives
+    openbof_sdk_modding_host --> engine_paths
+    openbof_sdk_modding_host --> engine_platform
     openbof_sdk_modding_host --> openbof_sdk_modding_package
     openbof_sdk_modding_package --> openbof_sdk_modding_data
     openbof_sdk_modding_package --> openbof_sdk_pack
-    openbof_sdk_pack --> foundation_base
-    openbof_sdk_pack --> foundation_io
-    openbof_game_sdk
+    openbof_sdk_pack --> engine_io
+    openbof_sdk_pack --> engine_primitives
+    engine_base(["engine_base"])
     engine_client(["engine_client"])
-    engine_core(["engine_core"])
+    engine_io(["engine_io"])
+    engine_paths(["engine_paths"])
+    engine_platform(["engine_platform"])
+    engine_primitives(["engine_primitives"])
     engine_sim(["engine_sim"])
-    foundation_base(["foundation_base"])
-    foundation_host(["foundation_host"])
-    foundation_io(["foundation_io"])
-    foundation_paths(["foundation_paths"])
 ```
 
 ### Game modules and standalone libraries
 
 ```mermaid
 flowchart LR
-    bof3_slice --> bof3_story
     bof3_game --> bof3_slice
-    bof3_game --> foundation_host
-    bof3_gameplay --> foundation_scalars
+    bof3_gameplay --> engine_scalars
     bof3_slice --> bof3_story
-    bof3_slice --> bof3_video
-    bof3_slice --> foundation_host
+    bof3_slice --> engine_platform
     bof3_story --> bof3_gameplay
-    bof3_story --> engine_core
-    bof3_story --> foundation_io
+    bof3_story --> engine_base
+    bof3_story --> engine_io
     bof3_story --> openbof_sdk_api
-    bof3_video --> foundation_scalars
-    engine_core(["engine_core"])
-    foundation_host(["foundation_host"])
-    foundation_io(["foundation_io"])
-    foundation_scalars(["foundation_scalars"])
+    engine_base(["engine_base"])
+    engine_io(["engine_io"])
+    engine_platform(["engine_platform"])
+    engine_scalars(["engine_scalars"])
     openbof_sdk_api(["openbof_sdk_api"])
-    openbof_sdk_modding(["openbof_sdk_modding"])
-    openbof_game_sdk(["openbof_game_sdk"])
 ```
 
-### Content and legacy adapters
+### Content and retail adapters
 
 ```mermaid
 flowchart LR
-    bof3_compat --> foundation_scalars
-    bof3_emi --> content_retail
-    bof3_emi --> foundation_io
-    bof3_legacy --> bof3_compat
-    bof3_legacy --> bof3_emi
-    bof3_legacy --> bof3_slice
-    bof3_legacy --> content_localization
-    bof3_legacy --> engine_core
-    bof3_legacy --> foundation_host
-    bof3_legacy --> foundation_paths
-    bof3_session --> bof3_emi
-    bof3_session --> bof3_transition
-    bof3_session --> engine_core
-    bof3_session --> openbof_sdk_api
-    bof3_transition
-    content_data --> foundation_scalars
-    content_localization --> content_retail
-    content_mounted --> content_retail
-    content_mounted --> foundation_io
-    content_retail --> foundation_scalars
+    bof3_emi --> bof3_retail
+    bof3_emi --> engine_io
+    bof3_importer --> bof3_emi
+    bof3_importer --> bof3_slice
+    bof3_importer --> engine_base
+    bof3_importer --> engine_paths
+    bof3_importer --> engine_platform
+    bof3_retail --> content_localization
+    bof3_retail_mounted --> bof3_retail
+    bof3_retail_mounted --> engine_io
+    content_data --> engine_scalars
+    content_localization --> engine_scalars
+    openbof_ffi --> bof3_retail
     bof3_slice(["bof3_slice"])
-    engine_core(["engine_core"])
-    foundation_host(["foundation_host"])
-    foundation_io(["foundation_io"])
-    foundation_paths(["foundation_paths"])
-    foundation_scalars(["foundation_scalars"])
-    openbof_sdk_api(["openbof_sdk_api"])
+    engine_base(["engine_base"])
+    engine_io(["engine_io"])
+    engine_paths(["engine_paths"])
+    engine_platform(["engine_platform"])
+    engine_scalars(["engine_scalars"])
 ```
 
 <!-- /dependencies -->
@@ -236,7 +225,7 @@ The [archive benchmark](../../benchmarks/archive.cpp) mounts a new archive per t
 | Stored  |   1.028 ms |     0.279 ms |      0.351 ms |
 | Deflate |   3.396 ms |     0.887 ms |      0.506 ms |
 
-Extra workers helped the compressed case and cost time on the stored case beyond four readers. Keep worker counts configurable. Compare the same input, compiler settings and checksum before changing a default. See the [migration log](../plans/migration-log.md) for whole-route measurements.
+Extra workers helped the compressed case and cost time on the stored case beyond four readers. Keep worker counts configurable. Compare the same input, compiler settings and checksum before changing a default.
 
 The `surface benchmark` runs with `make gameplay`. It reports two checksums for each of 15 workloads. The field and battle workloads use synthetic draw packets and include display conversion. Use campaign replay for whole-game comparisons.
 
@@ -280,8 +269,8 @@ The engine exposes subsystems under flat idTech-style namespaces (`core`, `io`, 
 | `engine::anim`    | `engine/sim/anim.hpp` (`SkeletonDesc`, `AnimClip`, `PoseBuffer`, `SampleClip`, `BlendPoses`, `ComputeModelMatrices`)                                 | Built-in deterministic TRS/SLERP sampler and hierarchy solver in `anim.cpp`                                                                               | Built-in                                                                             |
 | `engine::sim`     | `engine/sim/{world,components,hierarchy,relations,reflection,prefab,scheduler,events,event_bus,game_host,host_bridge,luau_host,snapshot,rewind}.hpp` | EnTT `v4.0.0`, Luau `0.750`, LZ4                                                                                                                          | `cmake/entt.cmake`, `cmake/luau.cmake`                                               |
 | `engine::client`  | `engine/client/{frame_graph,interpolation,platform,ui,advanced_render,crash_share}.hpp`                                                              | SDL3, HarfBuzz, FreeType                                                                                                                                  | `pkg-config sdl3 harfbuzz freetype2`                                                 |
-| `sdk::*`          | `sdk/include/openbof/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/` (game-agnostic `openbof::content` / `openbof::l10n`)                        | Pure-C `GameApi` / `EngineServices` ABI + TOML/mod loaders                                                                                                | `openbof::sdk`                                                                       |
-| `bof3::*`         | Strictly inside `games/bof3/` (`game.so` + optional `game_legacy.{dll,so,dylib}`)                                                                    | Dynamic game module loaded via `dlopen` (zero SDL3 linkage)                                                                                               | Always dynamic                                                                       |
+| `sdk::*`          | `sdk/include/openbof/sdk/*`, `sdk/pack/`, `sdk/modding/`, `sdk/content/` (game-agnostic `openbof::content` / `openbof::l10n`)                        | Flat C11 `EngineServices` / `GameModuleApi` ABI + TOML/mod loaders                                                                                        | `openbof::sdk`                                                                       |
+| `bof3::*`         | Strictly inside `games/bof3/` (`game.so` + optional `bof3_importer.{dll,so,dylib}`)                                                                  | Dynamic game module loaded via `dlopen` (zero SDL3 linkage)                                                                                               | Always dynamic                                                                       |
 
 ## Engine Subsystems
 
@@ -376,7 +365,7 @@ Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 | `camera` & `area` | [`camera/orbit_camera.hpp`](../../games/bof3/src/camera/orbit_camera.hpp), [`area/area_presenter.hpp`](../../games/bof3/src/area/area_presenter.hpp), [`field/field_simulation.hpp`](../../games/bof3/src/field/field_simulation.hpp)                                                  | 1:1 retail `FieldCamera` long-lens orbital camera with Hor+ widescreen, camera-relative billboard facing, walkmesh, triggers, and party trails. |
 | `ui`              | [`ui/canvas.hpp`](../../games/bof3/src/ui/canvas.hpp), [`ui/hud_bridge.hpp`](../../games/bof3/src/ui/hud_bridge.hpp), [`ui/enhanced_overlay.hpp`](../../games/bof3/src/ui/enhanced_overlay.hpp), [`ui_art.hpp`](../../games/bof3/include/bof3/ui_art.hpp)                              | Retail 320x240 9-slice frames, tapestry backdrops, portraits, icons, dirty-tracked `UIServiceTable` bridge, and 6-tab Enhanced overlay.         |
 | Gameplay Domains  | `games/bof3/src/{battle,boss,camp,character,dialogue,dragon,fairy_village,fishing,inn,magic,party,save,shop,story,world_map}/`                                                                                                                                                         | Portable C++23 gameplay modules covering `SCENA00` to `SCENA19`, round-based 3D battle, Dragon genes, Masters, Fishing, and Fairy.              |
-| Compat / Legacy   | `games/bof3/compat/`, `games/bof3/legacy/`                                                                                                                                                                                                                                             | Verbatim C parity oracles (`bof3::compat`, test-only) and isolated disc importer library (`bof3_importer`).                                     |
+| Importer          | `games/bof3/importer/`                                                                                                                                                                                                                                                                 | Isolated retail disc, EMI, and memory-card importer library (`bof3_importer`).                                                                  |
 
 ## Build and review checks
 

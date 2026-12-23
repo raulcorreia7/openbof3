@@ -7,7 +7,7 @@
 namespace bof3 {
 
 // Battle/03 damage number layout, step timing and rolling digit animation.
-// The transition bridge owns the effect slot, battler flags and native draws;
+// Callers own the effect slot, battler flags, and draws;
 // every policy input is explicit so a world can replace one rule independently.
 struct DamageNumbers {
     static constexpr i32 kFixedOne = damage_numbers::kFixedOne;

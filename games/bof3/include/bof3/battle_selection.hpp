@@ -7,8 +7,7 @@
 namespace bof3 {
 
 // Battle/03 participant availability, target cycling and command ordering.
-// Every decision reads an explicit snapshot; the transition adapter keeps
-// retail storage, masks, UI and messages.
+// Every decision reads an explicit snapshot; callers retain storage, masks, UI, and messages.
 struct BattleSelection {
     static constexpr u8 kNone = 0xFF;
     static constexpr u8 kPartySlots = 3;

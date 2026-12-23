@@ -22,13 +22,6 @@ using core::PathFromUtf8;
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
 
-std::chrono::nanoseconds ComputeFramePeriod(const Opt<Retro>& retro, f64 tick_seconds) {
-    if (!retro) return std::chrono::nanoseconds{std::llround(1e9 * tick_seconds)};
-    const auto rate = retro->Fps();
-    if (!std::isfinite(rate) || rate < 1 || rate > 1000) throw std::runtime_error("invalid core frame rate");
-    return std::chrono::nanoseconds{std::llround(1e9 / rate)};
-}
-
 } // namespace
 
 void Client::ApplyResetBindings() {
@@ -175,11 +168,11 @@ void Client::StepPacedFrame(FrameSchedule& schedule, FrameSchedule& present_sche
 void Client::Run() {
     auto& bridge = m_sim.bridge;
     const auto& options = m_sim.options;
-    const auto period = ComputeFramePeriod(m_present.retro, m_session.tick_seconds);
+    const auto period = std::chrono::nanoseconds{std::llround(1e9 * m_session.tick_seconds)};
     FrameSchedule schedule(Clock::now(), period);
     const auto effective_perf = bridge.perf.Effective();
-    const bool decoupled_present = !options.offscreen && !m_present.retro && effective_perf.high_hz_interpolation &&
-                                   effective_perf.present_hz > 60u;
+    const bool decoupled_present =
+        !options.offscreen && effective_perf.high_hz_interpolation && effective_perf.present_hz > 60u;
     if (!decoupled_present && m_sim.host.ModuleApi()) bridge.present_alpha = 1.0;
     const auto present_period =
         decoupled_present ? std::chrono::nanoseconds{std::llround(1e9 / static_cast<f64>(effective_perf.present_hz))}

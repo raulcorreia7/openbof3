@@ -24,7 +24,7 @@ namespace {
 
 using namespace bof3::importer;
 
-TEST_CASE("legacy_adapter_test: test_adapter_registration_and_spu_hook") {
+TEST_CASE("retail_adapter_test: test_adapter_registration_and_spu_hook") {
     core::FormatRegistry registry;
     RegisterRetailFormatAdapters(registry);
 
@@ -54,10 +54,10 @@ TEST_CASE("legacy_adapter_test: test_adapter_registration_and_spu_hook") {
     CHECK(audio.AudibleFrames() == 512);
 }
 
-TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
+TEST_CASE("retail_adapter_test: test_async_retail_disc_streaming") {
     const char* disc_env = std::getenv("BOF3_DISC");
     if (!disc_env || *disc_env == '\0') {
-        std::cout << "[games_bof3_legacy] BOF3_DISC unset; skipping disc streaming assertions.\n";
+        std::cout << "[bof3_importer] BOF3_DISC unset; skipping disc streaming assertions.\n";
         return;
     }
 
@@ -81,7 +81,7 @@ TEST_CASE("legacy_adapter_test: test_async_retail_disc_streaming") {
         if (res && res->has_area_map && res->map_width > 0 && res->map_height > 0 && res->tile_count > 0) {
             if (first_area_path.empty()) first_area_path = entry.path;
             ++cooked_areas;
-            std::cout << "[games_bof3_legacy] streamed " << res->emi_path << " entries=" << res->emi_entry_count
+            std::cout << "[bof3_importer] streamed " << res->emi_path << " entries=" << res->emi_entry_count
                       << " map=" << res->map_width << "x" << res->map_height << " tiles=" << res->tile_count
                       << " cells=" << res->cell_count << '\n';
             if (cooked_areas >= 3) break;
@@ -152,7 +152,7 @@ Counts AuditFile(const DiscCueReader& disc, const DiscFileEntry& file) {
     return {{"executable-header", 1}};
 }
 
-TEST_CASE("legacy_adapter_test: disc asset inventory") {
+TEST_CASE("retail_adapter_test: disc asset inventory") {
     const char* source = std::getenv("BOF3_DISC");
     const char* output = std::getenv("BOF3_ASSET_INVENTORY");
     if (!source || !*source) {
@@ -202,7 +202,7 @@ TEST_CASE("legacy_adapter_test: disc asset inventory") {
     if (output && *output) platform::ReplaceFile(output, manifest.view());
 }
 
-TEST_CASE("legacy_adapter_test: priority_06_scan_only_consumers_and_negative_validation") {
+TEST_CASE("retail_adapter_test: priority_06_scan_only_consumers_and_negative_validation") {
     // 1. Missing and invalid files MUST fail cleanly without fabricating replacements.
     {
         DiscCueReader missing_disc;

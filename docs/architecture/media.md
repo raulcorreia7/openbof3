@@ -1,6 +1,6 @@
 # Disc media playback
 
-The [campaign session](../plans/full-transparent-port.md#audio-and-profile-ownership) supplies its own movie and continuous 44.1 kHz mix. The rest of this page describes the comparison importer used by `make run-legacy`.
+The retail importer decodes disc movies, XA audio, and sound banks for the client.
 
 ## Listen to a track or play the opening
 

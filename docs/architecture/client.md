@@ -16,7 +16,7 @@ Run [make run](../../README.md) with the USA CUE file and its BIN tracks togethe
 
 A profile's `input.toml` overrides the game defaults. For example, put `confirm = ["Z", "Space"]` under `[keyboard]`. A duplicate TOML key invalidates the override. A Start press skips the opening. Confirm leaves it running.
 
-Use `make run` to play through Dauna Mine. The `make run-legacy` comparison stops at the mine camera and uses WASD, Enter to confirm and Tab for Start. See [disc playback](compatibility.md) for the independent external core option.
+Use `make run` to play through Dauna Mine.
 
 ## Output filters
 
@@ -147,7 +147,6 @@ Both launch commands use `BOF3_DISC` unless you pass `DISC` for one run. Quote f
 
 ```sh
 make run DISC="$HOME/Downloads/Breath of Fire III (USA)"
-make run-legacy DISC='~/Downloads/Breath\ of\ Fire\ III\ \(USA\)/'
 ```
 
 Make and the replay tool prefer an existing filename, then expand `~/` and remove backslashes before spaces and parentheses as needed. When running `openbof` directly, pass the shell-expanded path to `--disc`.
@@ -172,8 +171,6 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/importer/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
 [GameHost](../../engine/sim/src/module/game_host.cpp) loads [game.so](../../games/bof3/src/game_module.cpp), which wraps the single-world BOF3 runtime in [world/world_lifecycle.cpp](../../games/bof3/src/world/world_lifecycle.cpp). Use distinct save profiles when running two worlds. The [runtime test suite](../../games/bof3/tests/field_and_act1_test.cpp) and [scenario test suite](../../games/bof3/tests/scenarios) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
-
-The legacy `video adapter` and `OpenBOF::Video` surface library were archived at tag `archive/pre-cleanroom-cutoff`.
 
 The default renderer uses SDL_GPU. Headless builds use the null backend. Mode, input, and session timing remain independent of GPU selection. Use `--size 960x720` to change the initial viewport.
 
@@ -202,16 +199,7 @@ python3 -B games/bof3/tools/replay.py --audit path/to/evidence.json
 
 For custom recordings, put the original `.replay` path before `--audit`. Keep the entire run directory. Review reads both trials, compares the original PNGs at the specified ticks, checks card hashes and rechecks the stereo samples. A single trial cannot pass this review. A passing result describes the recorded build. It cannot certify another build, physical output or interactive coverage.
 
-To compare all image installs and evictions, use the two pinned Linux Ninja builds. The `trace builder` relinks private copies of both programs in a new directory. Give it the build directory containing the reference runner’s `build.ninja`. The registry source must match the pin.
-
-```sh
-python3 -B games/bof3/transition/trace/build.py --enhanced path/to/enhanced-build --out build/image-trace
-python3 -B games/bof3/tools/replay.py dauna-exit --trace-build build/image-trace --capture-only
-```
-
-Each trial keeps `enhanced.tsv` and `openbof.tsv`. The checker compares every byte, validates the complete stack at each event and matches the events to the recording. Run `python3 -B games/bof3/tools/image_trace.py path/to/enhanced.tsv path/to/openbof.tsv` from the repository root to print the recording metadata. A normal run without the tracing binaries checks the resident image at each command boundary. Older custom recordings with `images` metadata can still be played without tracing.
-
-To record a fresh opening, build the campaign and [reference runner](../plans/full-transparent-port.md#reproduce-a-session), set `BOF3_DISC` and run `python3 -B games/bof3/tools/replay.py new-game`. The real-disc client suite runs with `make test PRESET=linux-sdl-gpu JOBS=4`.
+Run `python3 -B games/bof3/tools/replay.py new-game` with `BOF3_DISC` set and both hosts built to record a fresh opening. The real-disc client suite runs with `make test PRESET=linux-sdl-gpu JOBS=4`.
 
 The client accepts an input, tick count and optional PNG path per stdin line in offscreen mode and emits a `FRAME` record. Offscreen Vulkan readback and dummy audio cannot verify physical display presentation, speakers or controller hardware.
 

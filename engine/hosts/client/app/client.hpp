@@ -21,7 +21,6 @@
 #include "../media.hpp"
 #include "../mod_overlay.hpp"
 #include "../renderer.hpp"
-#include "../retro.hpp"
 #include "command.hpp"
 #include "options.hpp"
 
@@ -119,7 +118,6 @@ private:
         Media media{};
         SDLWindowPlatform window{};
         Renderer renderer{};
-        Opt<Retro> retro{};
     };
 
     struct OverlayState {

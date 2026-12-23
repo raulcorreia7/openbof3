@@ -6,8 +6,7 @@ namespace bof3 {
 
 // Pushed rock collision probes, hit responses and projectile hit tests.
 // Every rule and hook receives its inputs and non-owning context explicitly;
-// the transition bridge gathers the retail actor and area records and forwards
-// the original hooks in call order.
+// callers gather the actor and area records and invoke hooks in call order.
 struct RockCollision {
     static constexpr u8 kFacingUp = 1;
     static constexpr u8 kFacingRight = 3;

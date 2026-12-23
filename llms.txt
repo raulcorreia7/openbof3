@@ -7,7 +7,7 @@
 - [README.md](README.md): Build requirements, quick start without a disc, Linux campaign commands, packaging, and PSX rebuild overview.
 - [AGENTS.md](AGENTS.md): Authoritative layer DAG, shared-library isolation rules, C90 ABI rule, build presets, and mandatory verification gate.
 - [docs/coding-style.md](docs/coding-style.md): Interfaces, naming and prefix policy, scalar aliases, `#ifdef` policy, complexity limits, and authoritative C++23 / `openbof_ffi` vs Rust FFI consumer boundary.
-- [docs/README.md](docs/README.md): Full documentation index across architecture, modding, plans, benchmarks, and archive.
+- [docs/README.md](docs/README.md): Full documentation index across architecture, modding, plans, and benchmarks.
 - [docs/AGENTS.md](docs/AGENTS.md): Developer and modder branch, worktree, and folder rules.
 
 ## Architecture and contracts
@@ -30,14 +30,14 @@
 
 ## Migration and verification
 
-- [docs/plans/full-transparent-port.md](docs/plans/full-transparent-port.md): Historical migration plan (legacy transition bridge archived at tag `archive/pre-cleanroom-cutoff`).
+- [docs/plans/full-transparent-port.md](docs/plans/full-transparent-port.md): Architecture and staged behavioral port plan.
 - [docs/REWRITE.md](docs/REWRITE.md): Dual-track parity ledger synced from `docs/rewrite_leaves.json`.
 - Key commands: `make help`, `make doctor`, `make setup`, `make sync`, `make dev`, `make build`, `make release`, `make run`, `make run-dev`, `make test`, `make test-asan`, `make test-rpi3`, `make test-steamdeck`, `make format CHECK=1`, `make lint PRESET=linux-debug`, `make check-fast`, `make check`, `make bench`, `make clean`, `make distclean`.
 - Disc env vars: `BOF3_DISC` (USA `.cue`) and `BOF3_DISC_DIR` (extracted disc root containing `BIN/`).
 
 ## Known limitations
 
-- The cleanroom tree builds native C++23 `game.so` and optional retail importer `bof3_importer.so` with zero C89 decomp bridge (archived at tag `archive/pre-cleanroom-cutoff`).
+- The tree builds native C++23 `game.so` and optional retail importer `bof3_importer.so`.
 - External retail tests and `sdk_content_disc` require user-supplied USA disc files; no game data is committed or redistributed.
 - `engine/` and `sdk/include/` forbid any game/PSX/FFmpeg references (enforced by `cmake/CheckLayerHygiene.cmake`).
 

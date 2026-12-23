@@ -233,8 +233,8 @@ i64 ScalePlayerLevelUpGain(i64 gain, ScalingFormula formula, bool overdrive_boos
 
 f64 EvalEffectiveGrowthLevel(f64 lvl) noexcept {
     if (lvl <= kGrowthEarlyKnee) return lvl + kEnemyLevelAnchor;
-    if (lvl <= kGrowthLegacyCap) return kGrowthEarlyEnd + (kGrowthMidSlope * (lvl - kGrowthEarlyKnee));
-    return kGrowthMidEnd + (kGrowthLateSlope * (lvl - kGrowthLegacyCap));
+    if (lvl <= kGrowthClassicCap) return kGrowthEarlyEnd + (kGrowthMidSlope * (lvl - kGrowthEarlyKnee));
+    return kGrowthMidEnd + (kGrowthLateSlope * (lvl - kGrowthClassicCap));
 }
 
 f64 EvalAnchoredLevelRatio(i64 target_level, i64 base_level, ScalingFormula formula) noexcept {
