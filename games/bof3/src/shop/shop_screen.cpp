@@ -1,0 +1,311 @@
+#include "shop/shop_screen.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <format>
+#include <utility>
+
+namespace bof3 {
+namespace {
+
+constexpr u32 kMaxPurchaseQty = 99u;
+constexpr usize kTabCount = std::to_underlying(ShopTab::Count);
+constexpr std::array<StrView, kTabCount> kShopTabs = {{"All", "Wpn", "Arm", "Acc", "Item"}};
+constexpr f32 kWinX = 12.0f;
+constexpr f32 kWinY = 12.0f;
+constexpr f32 kWinW = 296.0f;
+constexpr f32 kWinH = 216.0f;
+constexpr f32 kFontPx = 9.0f;
+constexpr f32 kRowStepPx = 14.0f;
+
+[[nodiscard]] const Item* LookupItem(const GameContent& content, u32 item_id) noexcept {
+    for (const auto& item : content.items) {
+        if (item.id == item_id) return &item;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] bool MatchesTab(const Item& item, ShopTab tab) noexcept {
+    switch (tab) {
+    case ShopTab::All:
+        return true;
+    case ShopTab::Weapons:
+        return item.slot == 1u;
+    case ShopTab::Armor:
+        return item.slot == 2u;
+    case ShopTab::Accessories:
+        return item.slot == 3u;
+    case ShopTab::Items:
+        return item.slot == 0u;
+    case ShopTab::Count:
+        break;
+    }
+    return true;
+}
+
+[[nodiscard]] const Item* FindItemByStackID(const GameContent& content, core::StrID id) noexcept {
+    for (const auto& item : content.items) {
+        if (core::StrID{std::format("item.{}", item.id)} == id || core::StrID{item.name} == id) {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+[[nodiscard]] usize StepList(usize cur, usize count, u32 repeated) noexcept {
+    if (count == 0u) return 0u;
+    usize next = std::min(cur, count - 1u);
+    if ((repeated & ENGINE_INPUT_UP) != 0u) next = (next + count - 1u) % count;
+    if ((repeated & ENGINE_INPUT_DOWN) != 0u) next = (next + 1u) % count;
+    return next;
+}
+
+} // namespace
+
+void ShopScreen::Open(u32 store_index, const GameContent& content, const ShopConfig& config, entt::dispatcher* bus) {
+    m_store_index = store_index;
+    m_config = config;
+    m_tab = ShopTab::All;
+    m_side = ShopSide::Buy;
+    m_root_row = 0u;
+    m_row = 0u;
+    m_quantity = 1u;
+    m_confirm_yes = true;
+    m_status.clear();
+    m_mode = ShopMode::Root;
+    RebuildListings(content);
+    if (bus != nullptr) {
+        bus->trigger(ShopOpened{store_index});
+    }
+}
+
+void ShopScreen::Close() noexcept {
+    m_mode = ShopMode::Closed;
+    m_listings.clear();
+}
+
+void ShopScreen::SetTab(ShopTab tab, const GameContent& content) {
+    m_tab = tab;
+    m_row = 0u;
+    RebuildListings(content);
+}
+
+void ShopScreen::RebuildListings(const GameContent& content) {
+    m_listings.clear();
+    if (m_store_index >= content.stores.size()) return;
+    const u32 pct = ShopPricePercent(m_config.discounts);
+    for (const auto& [slot_cat, item_id] : content.stores[m_store_index].slots) {
+        const Item* item = LookupItem(content, item_id);
+        if (item == nullptr || !MatchesTab(*item, m_tab)) continue;
+        const i64 price = ShopBuyPrice(item->price, pct);
+        if (price <= 0) continue;
+        const bool is_gear = (item->slot != 0u);
+        const bool fishing_gear = (slot_cat == 4u);
+        m_listings.push_back({item->id, item->category, item->slot, price,
+                              ShopOfferEquip(m_config.offers_equip_on_buy, is_gear, fishing_gear)});
+    }
+}
+
+void ShopScreen::RebuildSellListings(const GameContent& content, const systems::Inventory& inventory) {
+    m_listings.clear();
+    for (const auto& stack : inventory.stacks) {
+        const Item* item = FindItemByStackID(content, stack.item_id);
+        if (item == nullptr || !MatchesTab(*item, m_tab)) continue;
+        const i64 resale = ShopSellPrice(item->price, item->category, item->id, m_config.antique_buyer);
+        if (resale < 0) continue;
+        m_listings.push_back({item->id, item->category, item->slot, resale, false});
+    }
+}
+
+bool ShopScreen::BuyItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory) {
+    if (quantity == 0u || m_store_index >= content.stores.size()) return false;
+    bool in_store = false;
+    for (const auto& [cat, sid] : content.stores[m_store_index].slots) {
+        (void)cat;
+        if (sid == item_id) {
+            in_store = true;
+            break;
+        }
+    }
+    if (!in_store) {
+        m_status = "Not stocked";
+        return false;
+    }
+    const Item* item = LookupItem(content, item_id);
+    if (item == nullptr) return false;
+    const i64 unit = ShopBuyPrice(item->price, ShopPricePercent(m_config.discounts));
+    if (unit <= 0) return false;
+    const i64 total = -ShopTradeDelta(ShopSide::Buy, static_cast<i32>(unit), quantity);
+    if (inventory.currency < total) {
+        m_status = "Not enough zenny";
+        return false;
+    }
+    inventory.currency -= total;
+    (void)systems::AddStack(inventory, core::StrID{std::format("item.{}", item->id)}, static_cast<i64>(quantity));
+    m_status = std::format("Bought {} x{}", item->name, quantity);
+    return true;
+}
+
+bool ShopScreen::SellItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory) {
+    if (quantity == 0u) return false;
+    const Item* item = LookupItem(content, item_id);
+    if (item == nullptr) return false;
+    const core::StrID key{std::format("item.{}", item->id)};
+    if (!systems::RemoveStack(inventory, key, static_cast<i64>(quantity))) {
+        m_status = "Not owned";
+        return false;
+    }
+    const i64 unit = ShopSellPrice(item->price, item->category, item->id, m_config.antique_buyer);
+    const i64 payout = ShopTradeDelta(ShopSide::Sell, static_cast<i32>(unit), quantity);
+    inventory.currency += payout;
+    m_status = std::format("Sold {} x{}", item->name, quantity);
+    return true;
+}
+
+void ShopScreen::TickRoot(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory) {
+    m_root_row = StepList(m_root_row, 3u, repeated);
+    if ((pressed & ENGINE_INPUT_CANCEL) != 0u) {
+        Close();
+        return;
+    }
+    if ((pressed & ENGINE_INPUT_CONFIRM) == 0u) return;
+    if (m_root_row == 0u) {
+        m_side = ShopSide::Buy;
+        m_row = 0u;
+        RebuildListings(content);
+        m_mode = ShopMode::Buy;
+    } else if (m_root_row == 1u) {
+        m_side = ShopSide::Sell;
+        m_row = 0u;
+        RebuildSellListings(content, inventory);
+        m_mode = ShopMode::Sell;
+    } else {
+        Close();
+    }
+}
+
+void ShopScreen::TickList(u32 repeated, u32 pressed, const GameContent& content, const systems::Inventory& inventory) {
+    if ((pressed & ENGINE_INPUT_CANCEL) != 0u) {
+        m_mode = ShopMode::Root;
+        return;
+    }
+    if ((pressed & ENGINE_INPUT_NEXT) != 0u || (pressed & ENGINE_INPUT_PREVIOUS) != 0u) {
+        const i32 dir = (pressed & ENGINE_INPUT_NEXT) != 0u ? 1 : -1;
+        m_tab = static_cast<ShopTab>((std::to_underlying(m_tab) + kTabCount + static_cast<usize>(dir)) % kTabCount);
+        m_row = 0u;
+        if (m_side == ShopSide::Buy) {
+            RebuildListings(content);
+        } else {
+            RebuildSellListings(content, inventory);
+        }
+        return;
+    }
+    m_row = StepList(m_row, m_listings.size(), repeated);
+    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u && m_row < m_listings.size()) {
+        m_quantity = 1u;
+        m_mode = ShopMode::Quantity;
+    }
+}
+
+void ShopScreen::TickQuantity(u32 repeated, u32 pressed) {
+    if ((pressed & ENGINE_INPUT_CANCEL) != 0u) {
+        m_mode = m_side == ShopSide::Buy ? ShopMode::Buy : ShopMode::Sell;
+        return;
+    }
+    if ((repeated & ENGINE_INPUT_RIGHT) != 0u && m_quantity < kMaxPurchaseQty) ++m_quantity;
+    if ((repeated & ENGINE_INPUT_LEFT) != 0u && m_quantity > 1u) --m_quantity;
+    if ((pressed & ENGINE_INPUT_CONFIRM) != 0u) {
+        m_confirm_yes = true;
+        m_mode = ShopMode::Confirm;
+    }
+}
+
+void ShopScreen::TickConfirm(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory) {
+    const bool horiz = (repeated & (ENGINE_INPUT_LEFT | ENGINE_INPUT_RIGHT)) != 0u;
+    if (horiz) m_confirm_yes = !m_confirm_yes;
+    const enum ShopReply reply = bof3::ShopReply(m_confirm_yes, (pressed & ENGINE_INPUT_CONFIRM) != 0u,
+                                                 (pressed & ENGINE_INPUT_CANCEL) != 0u);
+    if (reply == ShopReply::Reject) {
+        m_mode = m_side == ShopSide::Buy ? ShopMode::Buy : ShopMode::Sell;
+        return;
+    }
+    if (reply == ShopReply::Accept && m_row < m_listings.size()) {
+        const auto& listing = m_listings[m_row];
+        if (m_side == ShopSide::Buy) {
+            (void)BuyItem(listing.item_id, m_quantity, content, inventory);
+            m_mode = ShopMode::Buy;
+        } else {
+            (void)SellItem(listing.item_id, m_quantity, content, inventory);
+            RebuildSellListings(content, inventory);
+            m_row = std::min(m_row, m_listings.empty() ? 0u : m_listings.size() - 1u);
+            m_mode = ShopMode::Sell;
+        }
+    }
+}
+
+void ShopScreen::Tick(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory,
+                      entt::registry*, entt::entity) {
+    switch (m_mode) {
+    case ShopMode::Closed:
+        break;
+    case ShopMode::Root:
+        TickRoot(repeated, pressed, content, inventory);
+        break;
+    case ShopMode::Buy:
+    case ShopMode::Sell:
+        TickList(repeated, pressed, content, inventory);
+        break;
+    case ShopMode::Quantity:
+        TickQuantity(repeated, pressed);
+        break;
+    case ShopMode::Confirm:
+        TickConfirm(repeated, pressed, content, inventory);
+        break;
+    }
+}
+
+void ShopScreen::Render(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanvas& canvas,
+                        const GameContent& content, const systems::Inventory& inventory, const entt::registry* reg,
+                        entt::entity preview_member) const {
+    if (m_mode == ShopMode::Closed) return;
+    const SkinPalette pal = LookupSkinPalette(skin);
+    DrawChromeWindow(out, skin, canvas, {kWinX, kWinY, kWinW, kWinH}, 14u);
+    DrawChromeTabs(out, skin, canvas, {kWinX + 4.0f, kWinY + 4.0f, kWinW - 8.0f, 16.0f}, kShopTabs,
+                   std::to_underlying(m_tab), 15u);
+    DrawChromeText(out, canvas, 20.0f, 36.0f, kFontPx, std::format("Zenny: {}", inventory.currency), pal.accent, 20u);
+
+    if (m_mode == ShopMode::Root) {
+        constexpr std::array<cstr, 3u> kOpts = {"Buy", "Sell", "Exit"};
+        for (usize i = 0u; i < kOpts.size(); ++i) {
+            const f32 y = 60.0f + static_cast<f32>(i) * 18.0f;
+            if (i == m_root_row) DrawChromeCursor(out, canvas, 22.0f, y, kFontPx, pal.accent, 22u);
+            DrawChromeText(out, canvas, 34.0f, y, kFontPx, kOpts[i], i == m_root_row ? pal.accent : pal.text, 20u);
+        }
+    } else {
+        for (usize i = 0u; i < m_listings.size() && i < 10u; ++i) {
+            const auto& row = m_listings[i];
+            const Item* item = LookupItem(content, row.item_id);
+            const f32 y = 56.0f + static_cast<f32>(i) * kRowStepPx;
+            if (i == m_row) DrawChromeCursor(out, canvas, 18.0f, y, kFontPx, pal.accent, 22u);
+            const Str line = std::format("{}  {}z", item != nullptr ? item->name : "?", row.unit_price);
+            DrawChromeText(out, canvas, 30.0f, y, kFontPx, line, i == m_row ? pal.accent : pal.text, 20u);
+            if (i == m_row && item != nullptr && item->slot != 0u && reg != nullptr && preview_member != entt::null) {
+                const auto d = FieldMenu::PreviewEquipDelta(*reg, preview_member, *item, item->slot, &content);
+                DrawChromeText(out, canvas, 200.0f, 60.0f, kFontPx,
+                               std::format("PWR {:+} DEF {:+}", d.power, d.defense), pal.text, 20u);
+                DrawChromeText(out, canvas, 200.0f, 74.0f, kFontPx,
+                               std::format("AGL {:+} INT {:+}", d.agility, d.intelligence), pal.text, 20u);
+            }
+        }
+    }
+
+    if (m_mode == ShopMode::Quantity || m_mode == ShopMode::Confirm) {
+        DrawChromeText(out, canvas, 200.0f, 150.0f, kFontPx, std::format("Qty: {}", m_quantity), pal.accent, 21u);
+    }
+    if (!m_status.empty()) {
+        DrawChromeText(out, canvas, 20.0f, 208.0f, kFontPx, m_status, pal.accent, 20u);
+    }
+}
+
+} // namespace bof3
