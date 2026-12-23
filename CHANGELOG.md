@@ -10,6 +10,15 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-23
+
+### Fixed
+
+- **Game**
+  - Replaced the temporary `std::vector` copy inside `bof3::detail::UniqueIds` with a zero-allocation
+    `noexcept` pairwise scan in `games/bof3/include/bof3/party_state.hpp`, avoiding a GCC 15
+    `-O3` `-Werror=free-nonheap-object` failure on Ubuntu 26.04 release builds.
+
 ## [0.2.3] - 2026-12-23
 
 ### Fixed
