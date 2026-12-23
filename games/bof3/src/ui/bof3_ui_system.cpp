@@ -1,6 +1,8 @@
 #include <bof3/ui/bof3_ui_system.hpp>
 
 #include <algorithm>
+#include <cmath>
+#include <string>
 
 namespace bof3::ui {
 
@@ -16,7 +18,89 @@ width = 360
 height = 120
 )";
 
+[[nodiscard]] Str FormatDpToken(f32 dp) {
+    const i64 rounded = static_cast<i64>(std::llround(std::max(0.0f, dp)));
+    return std::to_string(rounded) + "dp";
+}
+
+[[nodiscard]] StrView ScreenValidationPath(Bof3UIScreen screen) noexcept {
+    switch (screen) {
+    case Bof3UIScreen::Title:
+        return "screens/title_screen.rml";
+    case Bof3UIScreen::FieldHud:
+        return "screens/field_hud.rml";
+    case Bof3UIScreen::BattleHud:
+        return "screens/battle_hud.rml";
+    case Bof3UIScreen::DialogueOverlay:
+        return "screens/dialogue_overlay.rml";
+    case Bof3UIScreen::CampMenu:
+        return "screens/camp_menu.rml";
+    case Bof3UIScreen::ShopMenu:
+        return "screens/shop_menu.rml";
+    case Bof3UIScreen::SettingsAndMods:
+        return "screens/settings_and_mods.rml";
+    }
+    return "screens/unknown.rml";
+}
+
 } // namespace
+
+void Bof3UISystem::SyncSafeAreaToBackend() const {
+    if (m_backend == nullptr) {
+        return;
+    }
+    m_backend->BindModel("--safe-inset-top", FormatDpToken(m_safe_insets.top_dp));
+    m_backend->BindModel("--safe-inset-right", FormatDpToken(m_safe_insets.right_dp));
+    m_backend->BindModel("--safe-inset-bottom", FormatDpToken(m_safe_insets.bottom_dp));
+    m_backend->BindModel("--safe-inset-left", FormatDpToken(m_safe_insets.left_dp));
+    m_backend->BindModel("safe_area.top_dp", static_cast<f64>(m_safe_insets.top_dp));
+    m_backend->BindModel("safe_area.right_dp", static_cast<f64>(m_safe_insets.right_dp));
+    m_backend->BindModel("safe_area.bottom_dp", static_cast<f64>(m_safe_insets.bottom_dp));
+    m_backend->BindModel("safe_area.left_dp", static_cast<f64>(m_safe_insets.left_dp));
+}
+
+void Bof3UISystem::SetSafeAreaInsets(const SafeAreaInsets& insets) {
+    m_safe_insets = SafeAreaInsets{
+        .top_dp = std::max(0.0f, insets.top_dp),
+        .right_dp = std::max(0.0f, insets.right_dp),
+        .bottom_dp = std::max(0.0f, insets.bottom_dp),
+        .left_dp = std::max(0.0f, insets.left_dp),
+    };
+    SyncSafeAreaToBackend();
+    if (m_backend != nullptr) {
+        m_backend->MarkDirty(Bof3ScreenId(m_active_screen));
+    }
+}
+
+void Bof3UISystem::SetKnownAssetPaths(std::vector<Str> paths) {
+    m_known_asset_paths = std::move(paths);
+}
+
+UIValidationReport Bof3UISystem::ValidateStartup(Span<const std::pair<Str, Str>> stylesheets,
+                                                 Span<const std::pair<Str, Str>> components,
+                                                 Span<const std::pair<Str, Str>> screens) {
+    UIValidationReport combined;
+    for (const auto& [path, text] : stylesheets) {
+        const bool token_only = path.ends_with("components.rcss");
+        const UIValidationReport report = UIScreenValidator::ValidateRcss(path, text, token_only);
+        combined.errors.insert(combined.errors.end(), report.errors.begin(), report.errors.end());
+    }
+    for (const auto& [path, text] : components) {
+        const UIValidationReport report = UIScreenValidator::ValidateRml(path, text, m_known_asset_paths, false);
+        combined.errors.insert(combined.errors.end(), report.errors.begin(), report.errors.end());
+    }
+    for (const auto& [path, text] : screens) {
+        const UIValidationReport report = UIScreenValidator::ValidateRml(path, text, m_known_asset_paths, true);
+        combined.errors.insert(combined.errors.end(), report.errors.begin(), report.errors.end());
+    }
+    m_last_validation = combined;
+    return combined;
+}
+
+UIValidationReport Bof3UISystem::ValidateScreenSource(const UIScreenSource& source, bool is_screen) const {
+    return UIScreenValidator::ValidateRml(ScreenValidationPath(source.screen), source.rml_markup, m_known_asset_paths,
+                                          is_screen);
+}
 
 const UIScreenSource* Bof3UISystem::FindScreen(Bof3UIScreen screen) const noexcept {
     const auto it =
@@ -73,6 +157,7 @@ void Bof3UISystem::AttachBackend(client::IUIBackend* backend) {
     });
     m_view_model.MarkAllDirty();
     m_backend->SetTheme(Bof3ThemeSpec(m_view_model.Theme()));
+    SyncSafeAreaToBackend();
     for (const client::NotificationEntry& entry : m_notifications.ActiveEntries()) {
         (void)m_backend->PushNotification(client::NotificationRequest{
             .severity = entry.severity,
