@@ -1,10 +1,13 @@
 #include <bof3/systems/battle.hpp>
+#include <bof3/systems/enemy_scaling.hpp>
 
 #include <algorithm>
 
 namespace bof3::systems {
 
 namespace {
+
+static_assert(kTurnRegenSentinelVital == kSentinelVitalValue, "turn regen sentinel must match scaling sentinel");
 
 constexpr f64 kMinAtbGainPerSec = 1.0;
 constexpr f64 kInitialBestAtb = -1.0;
@@ -34,7 +37,7 @@ void ClearCurrentTurnTags(entt::registry& reg) {
 
 } // namespace
 
-entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step) {
+entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step, sim::EventBus* bus) {
     ClearCurrentTurnTags(reg);
 
     entt::entity next_actor = entt::null;
@@ -66,6 +69,10 @@ entt::entity AdvanceTurnQueue(entt::registry& reg, f64 dt_step) {
     if (auto* ctx = reg.ctx().find<BattleContext>()) {
         ctx->turn_history.push_back(next_actor);
         ++ctx->round_index;
+        if (ctx->turn_regen.enabled && ctx->turn_regen.percent != 0) {
+            sim::EventBus* active_bus = bus != nullptr ? bus : ctx->event_bus;
+            (void)ApplyTurnRegen(reg, next_actor, ctx->turn_regen, reg.all_of<IsAlly>(next_actor), active_bus);
+        }
     }
     return next_actor;
 }
