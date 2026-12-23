@@ -139,7 +139,7 @@ bool VerifyStandardFormats(core::FormatRegistry& registry) {
     }
 
     // Exercise TOML, JSON, CSV, PNG, and glTF 2.0 decoders through FormatRegistry
-    const Str sample_toml = "title = \"sandbox\"\nversion = 1\n";
+    const Str sample_toml = "title = \"test_pack\"\nversion = 1\n";
     auto toml_res =
         registry.Decode(kFormatToml, ByteSpan{reinterpret_cast<const byte*>(sample_toml.data()), sample_toml.size()});
     if (!toml_res) return false;

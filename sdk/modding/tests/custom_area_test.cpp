@@ -14,7 +14,7 @@ TEST_CASE(
     TwoStageModLoader loader(world);
 
     ModPackage pkg{};
-    pkg.manifest.id = "mod.test_sandbox";
+    pkg.manifest.id = "mod.custom_area_test";
     pkg.manifest.version = {1, 0, 0};
     pkg.manifest.sdk_api_version = {1, 0, 0};
     pkg.manifest.kind = openbof::PackKind::Mod;
@@ -22,8 +22,8 @@ TEST_CASE(
 data.extend({
     {
         type = "custom_area",
-        id = "dev-gym",
-        name = "Sandbox Gym",
+        id = "custom_courtyard",
+        name = "Cedar Courtyard",
         atlas_source = "area002",
         width = 24,
         height = 20,
@@ -37,8 +37,8 @@ data.extend({
     },
     {
         type = "custom_area_region",
-        id = "dev-gym.terrace",
-        area = "dev-gym",
+        id = "custom_courtyard.terrace",
+        area = "custom_courtyard",
         order = 1,
         x = 3, y = 6, w = 4, h = 4,
         height = 0.75,
@@ -46,8 +46,8 @@ data.extend({
     },
     {
         type = "custom_area_region",
-        id = "dev-gym.ledge_top",
-        area = "dev-gym",
+        id = "custom_courtyard.ledge_top",
+        area = "custom_courtyard",
         order = 2,
         x = 4, y = 6, w = 2, h = 1,
         height = 0.75,
@@ -55,8 +55,8 @@ data.extend({
     },
     {
         type = "custom_area_region",
-        id = "dev-gym.ledge_bot",
-        area = "dev-gym",
+        id = "custom_courtyard.ledge_bot",
+        area = "custom_courtyard",
         order = 3,
         x = 4, y = 5, w = 2, h = 1,
         height = 0.0,
@@ -64,8 +64,8 @@ data.extend({
     },
     {
         type = "custom_area_region",
-        id = "dev-gym.ladder",
-        area = "dev-gym",
+        id = "custom_courtyard.ladder",
+        area = "custom_courtyard",
         order = 4,
         x = 7, y = 7, w = 1, h = 1,
         height = 0.375,
@@ -73,8 +73,8 @@ data.extend({
     },
     {
         type = "custom_area_region",
-        id = "dev-gym.ramp",
-        area = "dev-gym",
+        id = "custom_courtyard.ramp",
+        area = "custom_courtyard",
         order = 5,
         x = 3, y = 10, w = 2, h = 4,
         ramp_dir = "north",
@@ -83,8 +83,8 @@ data.extend({
     },
     {
         type = "custom_area_entity",
-        id = "dev-gym.portal_retail",
-        area = "dev-gym",
+        id = "custom_courtyard.portal_retail",
+        area = "custom_courtyard",
         kind = "portal",
         x = 12.5, y = 3.5,
         label = "To Area 000",
@@ -93,8 +93,8 @@ data.extend({
     },
     {
         type = "custom_area_entity",
-        id = "dev-gym.chapter_0",
-        area = "dev-gym",
+        id = "custom_courtyard.chapter_0",
+        area = "custom_courtyard",
         kind = "chapter_portal",
         x = 6.5, y = 3.5,
         label = "SCENA00",
@@ -102,8 +102,8 @@ data.extend({
     },
     {
         type = "custom_area_entity",
-        id = "dev-gym.boss",
-        area = "dev-gym",
+        id = "custom_courtyard.boss",
+        area = "custom_courtyard",
         kind = "boss_spawner",
         x = 18.5, y = 10.5,
         label = "Wildcard Boss",
@@ -111,12 +111,12 @@ data.extend({
     },
     {
         type = "custom_area_trigger",
-        id = "dev-gym.terrace_trig",
-        area = "dev-gym",
+        id = "custom_courtyard.terrace_trig",
+        area = "custom_courtyard",
         x = 4.0, y = 7.0, w = 2.0, h = 2.0,
         once = false,
         banner = "Entered Terrace",
-        event = "dev_gym.terrace",
+        event = "custom_courtyard.terrace",
         payload = 42,
     },
 })
@@ -130,8 +130,8 @@ data.extend({
     REQUIRE(from_db->size() == 1u);
 
     const CustomAreaSpec& area = from_db->front();
-    CHECK(area.id == "dev-gym");
-    CHECK(area.name == "Sandbox Gym");
+    CHECK(area.id == "custom_courtyard");
+    CHECK(area.name == "Cedar Courtyard");
     CHECK(area.atlas_source == "area002");
     CHECK(area.width == 24u);
     CHECK(area.height == 20u);
@@ -140,20 +140,20 @@ data.extend({
     CHECK(area.default_floor.y == 28u);
     CHECK(area.all_items_shop);
     REQUIRE(area.regions.size() == 5u);
-    CHECK(area.regions[0].id == "dev-gym.terrace");
+    CHECK(area.regions[0].id == "custom_courtyard.terrace");
     CHECK(area.regions[1].cell_code == Opt<u8>{0x70u});
     CHECK(area.regions[3].cell_code == Opt<u8>{0xB3u});
     CHECK(area.regions[4].ramp_dir == CustomRampDir::North);
     CHECK(area.entities.size() == 3u);
     REQUIRE(area.triggers.size() == 1u);
-    CHECK(area.triggers.front().event_name == "dev_gym.terrace");
+    CHECK(area.triggers.front().event_name == "custom_courtyard.terrace");
     CHECK(area.triggers.front().payload == doctest::Approx(42.0));
 
     // PrototypeRegistry round-trip must also succeed cleanly.
     auto from_reg = ExtractCustomAreas(loader.Prototypes());
     REQUIRE(from_reg.has_value());
     REQUIRE(from_reg->size() == 1u);
-    CHECK(from_reg->front().id == "dev-gym");
+    CHECK(from_reg->front().id == "custom_courtyard");
 }
 
 TEST_CASE("sdk::modding custom_area validates bounds and rejects malformed specs") {

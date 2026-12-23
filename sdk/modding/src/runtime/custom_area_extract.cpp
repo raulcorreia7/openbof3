@@ -51,7 +51,6 @@ void ExtractAreaSpecs(const sim::PrototypeDb& db, std::vector<CustomAreaSpec>& a
         spec.safe_zone = GetBool(*rec, "safe_zone").value_or(true);
         spec.all_items_shop = GetBool(*rec, "all_items_shop").value_or(false);
         spec.guaranteed_escape = GetBool(*rec, "guaranteed_escape").value_or(true);
-        spec.unlock_sandbox_kit = GetBool(*rec, "unlock_sandbox_kit").value_or(false);
         spec.encounter_rate = static_cast<f32>(GetNum(*rec, "encounter_rate").value_or(0.0));
         spec.bgm_area = Str(GetStr(*rec, "bgm_area").value_or(""));
         spec.bgm_track = GetU32(*rec, "bgm_track").value_or(0u);
