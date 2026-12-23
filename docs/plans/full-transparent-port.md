@@ -200,15 +200,15 @@ Verify the opening route above, then extend through every chapter, activity, bra
 
 | Families              | Move first                                                                              | Boundary to test before retiring the old path                                                          |
 | --------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| RW-01–06              | Clock, input, flags, dispatch and frontend into context resources                       | Reset, held input, repeat, fade, pause and RNG call order                                              |
-| RW-07–10, 48          | Archives, tables, scripts and presentation into content providers and render extraction | Replay equivalent disc and cooked records, compare camera, geometry, masks, colors and texture changes |
-| RW-11–16              | AreaMap, collision, camera, exits and encounters                                        | Evaluate the same cell, height, ladder, warp and encounter on each side of an area load                |
-| RW-17–21              | FieldActor components, script execution and ScenarioState                               | Preserve scheduling order, waits, yields, branch conditions and actor identity across saves            |
-| RW-22–24, 32–35       | Dialogue, localization, menus, commerce and persistence                                 | Match pagination, choice callbacks, cancel paths, currency, inventory deltas and save reload           |
-| RW-25–31, 36–43       | Party, growth, masters, genes, BattleParty, EnemyBattler, effects and rewards           | Match seeded turns, status ticks, animation events, drops, victory, defeat and field return            |
-| RW-44–47              | World travel, FishingRod, FairyJob, Desert and other activities                         | Compare route unlocks, timers, outcomes, inventory and persistent world changes                        |
+| RW-01-06              | Clock, input, flags, dispatch and frontend into context resources                       | Reset, held input, repeat, fade, pause and RNG call order                                              |
+| RW-07-10, 48          | Archives, tables, scripts and presentation into content providers and render extraction | Replay equivalent disc and cooked records, compare camera, geometry, masks, colors and texture changes |
+| RW-11-16              | AreaMap, collision, camera, exits and encounters                                        | Evaluate the same cell, height, ladder, warp and encounter on each side of an area load                |
+| RW-17-21              | FieldActor components, script execution and ScenarioState                               | Preserve scheduling order, waits, yields, branch conditions and actor identity across saves            |
+| RW-22-24, 32-35       | Dialogue, localization, menus, commerce and persistence                                 | Match pagination, choice callbacks, cancel paths, currency, inventory deltas and save reload           |
+| RW-25-31, 36-43       | Party, growth, masters, genes, BattleParty, EnemyBattler, effects and rewards           | Match seeded turns, status ticks, animation events, drops, victory, defeat and field return            |
+| RW-44-47              | World travel, FishingRod, FairyJob, Desert and other activities                         | Compare route unlocks, timers, outcomes, inventory and persistent world changes                        |
 | RW-21 across chapters | Replace each remaining scenario and effect overlay                                      | Re-enter from the prior chapter and resume after the last choice, including each ending                |
-| RW-49–50              | Replace remaining sound and movie providers                                             | Check timing, audio samples, skipped and uninterrupted movies, and release of buffers on unload        |
+| RW-49-50              | Replace remaining sound and movie providers                                             | Check timing, audio samples, skipped and uninterrupted movies, and release of buffers on unload        |
 
 ### Mod contracts to prove during each transfer
 
