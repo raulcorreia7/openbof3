@@ -74,6 +74,14 @@ enum class BufferUsage : u8 {
     Vertex = 0,
     Index,
     Uniform,
+    Indirect,
+    StorageRead,
+    StorageWrite,
+};
+
+enum class QueueKind : u8 {
+    Graphics = 0,
+    AsyncCompute = 1,
 };
 
 enum class VertexFormat : u8 {
@@ -139,6 +147,7 @@ struct DeviceCapabilities {
     bool supports_depth_clamping = false;
     bool supports_clip_distance = false;
     bool supports_indirect_draw_first_instance = false;
+    bool supports_async_compute = false;
 };
 
 [[nodiscard]] constexpr StrView FeatureTierName(FeatureTier tier) noexcept {
@@ -169,12 +178,23 @@ struct DeviceCapabilities {
     return FeatureTier::Standard;
 }
 
+struct IndirectDispatchCommand {
+    u32 group_count_x = 0;
+    u32 group_count_y = 0;
+    u32 group_count_z = 0;
+};
+
 struct FrameStats {
     u32 pass_count = 0;
     u32 draw_calls = 0;
     u32 dispatch_calls = 0;
     u32 barrier_count = 0;
     u64 frame_hash = 0;
+    u32 compute_pass_count = 0;
+    u32 indirect_dispatch_calls = 0;
+    u32 async_compute_dispatches = 0;
+    u32 async_queue_syncs = 0;
+    u64 async_fence_value = 0;
 };
 
 struct UploadStats {

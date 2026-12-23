@@ -110,7 +110,8 @@ PipelineHandle Device::CreatePipeline(const PipelineDesc& desc) {
     }
 
     const usize idx = m_impl->live_pipelines.size();
-    const auto raw = m_impl->pipelines.Create(PipelineRecord{desc, key, std::move(blob), nullptr, 0u, true, idx});
+    const auto raw =
+        m_impl->pipelines.Create(PipelineRecord{desc, key, std::move(blob), nullptr, nullptr, 0u, true, false, idx});
     const PipelineHandle h{raw.index, raw.generation};
     m_impl->live_pipelines.push_back(h);
     return h;
@@ -188,7 +189,8 @@ PipelineHandle Device::CreateGraphicsPipeline(const GraphicsPipelineDesc& desc) 
     const u64 key = ComputePsoKey(pd, Backend());
 
     const usize idx = m_impl->live_pipelines.size();
-    const auto raw = m_impl->pipelines.Create(PipelineRecord{pd, key, {}, gpu_pipe, desc.vertex_stride, false, idx});
+    const auto raw =
+        m_impl->pipelines.Create(PipelineRecord{pd, key, {}, gpu_pipe, nullptr, desc.vertex_stride, false, false, idx});
     const PipelineHandle h{raw.index, raw.generation};
     m_impl->live_pipelines.push_back(h);
     return h;
@@ -201,6 +203,10 @@ void Device::DestroyPipeline(PipelineHandle h) {
                                    SDL_ReleaseGPUGraphicsPipeline(gpu, rec.gpu_pipeline);
                                    rec.gpu_pipeline = nullptr;
                                }
+                               if (gpu != nullptr && rec.gpu_compute_pipeline != nullptr) {
+                                   SDL_ReleaseGPUComputePipeline(gpu, rec.gpu_compute_pipeline);
+                                   rec.gpu_compute_pipeline = nullptr;
+                               }
                            });
 }
 
@@ -209,21 +215,25 @@ bool Device::Valid(PipelineHandle h) const noexcept {
 }
 
 SamplerHandle Device::CreateSampler(const SamplerDesc& desc) {
+    const SamplerDesc resolved = ResolveSamplerDesc(desc, m_impl->anisotropy_supported);
     SDL_GPUSampler* gpu_sampler = nullptr;
     if (m_impl->gpu != nullptr) {
         SDL_GPUSamplerCreateInfo info{};
-        info.min_filter = desc.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
-        info.mag_filter = desc.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
-        info.mipmap_mode = desc.linear ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
-        const auto addr = desc.repeat ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        info.min_filter = resolved.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+        info.mag_filter = resolved.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
+        info.mipmap_mode = resolved.linear ? SDL_GPU_SAMPLERMIPMAPMODE_LINEAR : SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
+        const auto addr =
+            resolved.repeat ? SDL_GPU_SAMPLERADDRESSMODE_REPEAT : SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
         info.address_mode_u = addr;
         info.address_mode_v = addr;
         info.address_mode_w = addr;
+        info.enable_anisotropy = resolved.enable_anisotropy;
+        info.max_anisotropy = resolved.max_anisotropy;
         gpu_sampler = SDL_CreateGPUSampler(m_impl->gpu, &info);
     }
     if (gpu_sampler == nullptr) return {};
     const usize idx = m_impl->live_samplers.size();
-    const auto raw = m_impl->samplers.Create(SamplerRecord{desc, gpu_sampler, idx});
+    const auto raw = m_impl->samplers.Create(SamplerRecord{resolved, gpu_sampler, idx});
     const SamplerHandle h{raw.index, raw.generation};
     m_impl->live_samplers.push_back(h);
     return h;
@@ -241,6 +251,12 @@ void Device::DestroySampler(SamplerHandle h) {
 
 bool Device::Valid(SamplerHandle h) const noexcept {
     return m_impl->samplers.Alive(core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation});
+}
+
+Opt<SamplerDesc> Device::GetSamplerDesc(SamplerHandle h) const noexcept {
+    const auto* rec = m_impl->samplers.get(core::PoolArena<SamplerRecord>::HandleType{h.index, h.generation});
+    if (rec == nullptr) return std::nullopt;
+    return rec->desc;
 }
 
 u32 Device::BindTextureBindless(TextureHandle h) {

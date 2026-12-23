@@ -20,6 +20,13 @@ namespace {
         return SDL_GPU_BUFFERUSAGE_INDEX;
     case BufferUsage::Uniform:
         return SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+    case BufferUsage::Indirect:
+        return SDL_GPU_BUFFERUSAGE_INDIRECT;
+    case BufferUsage::StorageRead:
+        return SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
+    case BufferUsage::StorageWrite:
+        return SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
+               SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ;
     }
     return SDL_GPU_BUFFERUSAGE_VERTEX;
 }
@@ -60,7 +67,9 @@ void detail::InvalidateTextureContent(TextureRecord& rec) noexcept {
 
 BufferHandle Device::CreateBuffer(const BufferDesc& desc) {
     if (desc.usage == BufferUsage::Index) {
-        if ((desc.stride != 2u && desc.stride != 4u) || desc.size == 0u || (desc.size % desc.stride) != 0u) {
+        constexpr u32 kIndexStride32Bytes = 4u;
+        if ((desc.stride != 2u && desc.stride != kIndexStride32Bytes) || desc.size == 0u ||
+            (desc.size % desc.stride) != 0u) {
             return {};
         }
     }
@@ -133,6 +142,9 @@ TextureHandle Device::CreateTexture(const TextureDesc& desc) {
             SDL_GPUTextureUsageFlags usage = 0u;
             if (desc.render_target) usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
             if (desc.sampled) usage |= SDL_GPU_TEXTUREUSAGE_SAMPLER;
+            if (desc.storage) {
+                usage |= SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE;
+            }
             if (usage == 0u) usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
             info.usage = usage;
         }
