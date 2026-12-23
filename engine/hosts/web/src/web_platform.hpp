@@ -7,13 +7,13 @@ namespace web {
 using FrameCallback = void (*)(void* user_data);
 
 // Mounts /saves on IDBFS when running in a browser, falling back cleanly to MEMFS under Node.js.
-bool mount_idbfs_saves() noexcept;
+bool MountIdbfsSaves() noexcept;
 
 // Flushes /saves to IndexedDB when IDBFS is mounted; no-op under MEMFS.
-void sync_idbfs_saves() noexcept;
+void SyncIdbfsSaves() noexcept;
 
 // Starts or stops the browser requestAnimationFrame loop via Emscripten.
-void start_main_loop(FrameCallback callback, void* user_data) noexcept;
-void stop_main_loop() noexcept;
+void StartMainLoop(FrameCallback callback, void* user_data) noexcept;
+void StopMainLoop() noexcept;
 
 } // namespace web
