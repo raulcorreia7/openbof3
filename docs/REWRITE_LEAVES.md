@@ -4,7 +4,7 @@
 
 ## RW-01
 
-**Boot sequence & frontend state machine** — Unit/Decoder: `14 / 14` · Interactive Playable: `0 / 14` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
+**Boot sequence & frontend state machine**: Unit/Decoder: `14 / 14` · Interactive Playable: `0 / 14` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -25,7 +25,7 @@
 
 ## RW-02
 
-**Title screen, New Game & Name Entry** — Unit/Decoder: `10 / 10` · Interactive Playable: `2 / 10` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
+**Title screen, New Game & Name Entry**: Unit/Decoder: `10 / 10` · Interactive Playable: `2 / 10` · Closure: `Individual` · Parity test: `bof3_boot_title_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -42,7 +42,7 @@
 
 ## RW-03
 
-**Input mapping, button repeat & action bindings** — Unit/Decoder: `2 / 2` · Interactive Playable: `1 / 2` · Closure: `Individual` · Parity test: `bof3_input_repeat_parity_test`
+**Input mapping, button repeat & action bindings**: Unit/Decoder: `2 / 2` · Interactive Playable: `1 / 2` · Closure: `Individual` · Parity test: `bof3_input_repeat_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -51,7 +51,7 @@
 
 ## RW-04
 
-**Global flags, scenario progress & script variables** — Unit/Decoder: `5 / 5` · Interactive Playable: `2 / 5` · Closure: `Individual` · Parity test: `bof3_flags_progress_parity_test`
+**Global flags, scenario progress & script variables**: Unit/Decoder: `5 / 5` · Interactive Playable: `2 / 5` · Closure: `Individual` · Parity test: `bof3_flags_progress_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -63,7 +63,7 @@
 
 ## RW-05
 
-**Game clock, play timer & fade/lock transitions** — Unit/Decoder: `2 / 2` · Interactive Playable: `0 / 2` · Closure: `Individual` · Parity test: `bof3_clock_fade_parity_test`
+**Game clock, play timer & fade/lock transitions**: Unit/Decoder: `2 / 2` · Interactive Playable: `0 / 2` · Closure: `Individual` · Parity test: `bof3_clock_fade_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -72,7 +72,7 @@
 
 ## RW-06
 
-**Scene dispatch (inn, gene-found, chapter advance, return points)** — Unit/Decoder: `11 / 11` · Interactive Playable: `0 / 11` · Closure: `Individual` · Parity test: `bof3_scene_dispatch_parity_test`
+**Scene dispatch (inn, gene-found, chapter advance, return points)**: Unit/Decoder: `11 / 11` · Interactive Playable: `0 / 11` · Closure: `Individual` · Parity test: `bof3_scene_dispatch_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -90,7 +90,7 @@
 
 ## RW-07
 
-**Disc/EMI archive streaming & LZ77 decompression** — Unit/Decoder: `19 / 19` · Interactive Playable: `0 / 19` · Closure: `Individual` · Parity test: `games_bof3_legacy_test`
+**Disc/EMI archive streaming & LZ77 decompression**: Unit/Decoder: `19 / 19` · Interactive Playable: `0 / 19` · Closure: `Individual` · Parity test: `games_bof3_legacy_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -116,7 +116,7 @@
 
 ## RW-08
 
-**Area maps, cell meshes, textures & palettes adapter** — Unit/Decoder: `15 / 15` · Interactive Playable: `0 / 15` · Closure: `Bulk Enumerating` · Parity test: `games_bof3_legacy_test`
+**Area maps, cell meshes, textures & palettes adapter**: Unit/Decoder: `15 / 15` · Interactive Playable: `0 / 15` · Closure: `Bulk Enumerating` · Parity test: `games_bof3_legacy_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -138,7 +138,7 @@
 
 ## RW-09
 
-**Retail tables (items, abilities, enemies, shops, encounters) adapter** — Unit/Decoder: `20 / 20` · Interactive Playable: `0 / 20` · Closure: `Bulk Enumerating` · Parity test: `bof3_tables_parity_test`
+**Retail tables (items, abilities, enemies, shops, encounters) adapter**: Unit/Decoder: `20 / 20` · Interactive Playable: `0 / 20` · Closure: `Bulk Enumerating` · Parity test: `bof3_tables_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -165,7 +165,7 @@
 
 ## RW-10
 
-**Retail script bytecode -> ScenarioIR / Luau lowerer** — Unit/Decoder: `1 / 1` · Interactive Playable: `0 / 1` · Closure: `Bulk Enumerating` · Parity test: `bof3_script_lowerer_parity_test`
+**Retail script bytecode -> ScenarioIR / Luau lowerer**: Unit/Decoder: `1 / 1` · Interactive Playable: `0 / 1` · Closure: `Bulk Enumerating` · Parity test: `bof3_script_lowerer_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -173,7 +173,7 @@
 
 ## RW-11
 
-**Area loading, cell ring streaming & 201 area transitions** — Unit/Decoder: `231 / 231` · Interactive Playable: `0 / 231` · Closure: `Bulk Enumerating` · Parity test: `bof3_areas_enumerating_parity_test`
+**Area loading, cell ring streaming & 201 area transitions**: Unit/Decoder: `231 / 231` · Interactive Playable: `0 / 231` · Closure: `Bulk Enumerating` · Parity test: `bof3_areas_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -411,7 +411,7 @@
 
 ## RW-12
 
-**Field movement, walkability, heightfield, ladders & climbing** — Unit/Decoder: `14 / 14` · Interactive Playable: `0 / 14` · Closure: `Individual` · Parity test: `bof3_field_collision_parity_test`
+**Field movement, walkability, heightfield, ladders & climbing**: Unit/Decoder: `14 / 14` · Interactive Playable: `0 / 14` · Closure: `Individual` · Parity test: `bof3_field_collision_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -432,7 +432,7 @@
 
 ## RW-13
 
-**Party leader & follower chain traversal + leader switching** — Unit/Decoder: `13 / 13` · Interactive Playable: `0 / 13` · Closure: `Individual` · Parity test: `bof3_party_field_parity_test`
+**Party leader & follower chain traversal + leader switching**: Unit/Decoder: `13 / 13` · Interactive Playable: `0 / 13` · Closure: `Individual` · Parity test: `bof3_party_field_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -452,7 +452,7 @@
 
 ## RW-14
 
-**Field personal actions (slash, bash, push, picklock, cannon, roll, dash)** — Unit/Decoder: `11 / 11` · Interactive Playable: `0 / 11` · Closure: `Individual` · Parity test: `bof3_field_actions_parity_test`
+**Field personal actions (slash, bash, push, picklock, cannon, roll, dash)**: Unit/Decoder: `11 / 11` · Interactive Playable: `0 / 11` · Closure: `Individual` · Parity test: `bof3_field_actions_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -470,7 +470,7 @@
 
 ## RW-15
 
-**Field & battle camera (pan, zoom, orbit, encounter, cut snap)** — Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_camera_parity_test`
+**Field & battle camera (pan, zoom, orbit, encounter, cut snap)**: Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_camera_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -487,7 +487,7 @@
 
 ## RW-16
 
-**Random encounter zones, step danger & formation builder** — Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Bulk Enumerating` · Parity test: `bof3_encounter_parity_test`
+**Random encounter zones, step danger & formation builder**: Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Bulk Enumerating` · Parity test: `bof3_encounter_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -497,7 +497,7 @@
 
 ## RW-17
 
-**Actor entity spawning (field, party, scene, search spots, def rows)** — Unit/Decoder: `7 / 7` · Interactive Playable: `0 / 7` · Closure: `Individual` · Parity test: `bof3_actor_spawn_parity_test`
+**Actor entity spawning (field, party, scene, search spots, def rows)**: Unit/Decoder: `7 / 7` · Interactive Playable: `0 / 7` · Closure: `Individual` · Parity test: `bof3_actor_spawn_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -511,7 +511,7 @@
 
 ## RW-18
 
-**Actor locomotion (velocity, walk step, wander, pace, route, turn)** — Unit/Decoder: `16 / 16` · Interactive Playable: `0 / 16` · Closure: `Individual` · Parity test: `bof3_actor_motion_parity_test`
+**Actor locomotion (velocity, walk step, wander, pace, route, turn)**: Unit/Decoder: `16 / 16` · Interactive Playable: `0 / 16` · Closure: `Individual` · Parity test: `bof3_actor_motion_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -534,7 +534,7 @@
 
 ## RW-19
 
-**Actor interactions, facing probes, toss/shatter/popups & proximity SE** — Unit/Decoder: `27 / 27` · Interactive Playable: `0 / 27` · Closure: `Individual` · Parity test: `bof3_actor_interaction_parity_test`
+**Actor interactions, facing probes, toss/shatter/popups & proximity SE**: Unit/Decoder: `27 / 27` · Interactive Playable: `0 / 27` · Closure: `Individual` · Parity test: `bof3_actor_interaction_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -568,7 +568,7 @@
 
 ## RW-20
 
-**Actor script VM opcodes (control, flow, motion, face, spawn, stage, wait, sound, tint)** — Unit/Decoder: `25 / 25` · Interactive Playable: `0 / 25` · Closure: `Individual` · Parity test: `bof3_actor_script_parity_test`
+**Actor script VM opcodes (control, flow, motion, face, spawn, stage, wait, sound, tint)**: Unit/Decoder: `25 / 25` · Interactive Playable: `0 / 25` · Closure: `Individual` · Parity test: `bof3_actor_script_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -600,7 +600,7 @@
 
 ## RW-21
 
-**20-chapter Scenario overlays & scenario effect scripts** — Unit/Decoder: `21 / 21` · Interactive Playable: `0 / 21` · Closure: `Bulk Enumerating` · Parity test: `bof3_scenario_enumerating_parity_test`
+**20-chapter Scenario overlays & scenario effect scripts**: Unit/Decoder: `21 / 21` · Interactive Playable: `0 / 21` · Closure: `Bulk Enumerating` · Parity test: `bof3_scenario_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -628,7 +628,7 @@
 
 ## RW-22
 
-**Dialogue box state machine, paging, typewriter, wait markers & variables** — Unit/Decoder: `21 / 21` · Interactive Playable: `0 / 21` · Closure: `Individual` · Parity test: `bof3_dialogue_parity_test`
+**Dialogue box state machine, paging, typewriter, wait markers & variables**: Unit/Decoder: `21 / 21` · Interactive Playable: `0 / 21` · Closure: `Individual` · Parity test: `bof3_dialogue_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -656,7 +656,7 @@
 
 ## RW-23
 
-**Dialogue choices, scroll choices & answer dispatch** — Unit/Decoder: `21 / 21` · Interactive Playable: `0 / 21` · Closure: `Individual` · Parity test: `bof3_dialogue_choice_parity_test`
+**Dialogue choices, scroll choices & answer dispatch**: Unit/Decoder: `21 / 21` · Interactive Playable: `0 / 21` · Closure: `Individual` · Parity test: `bof3_dialogue_choice_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -684,7 +684,7 @@
 
 ## RW-24
 
-**13-language text shaping, MSDF fonts & localisation overrides** — Unit/Decoder: `11 / 11` · Interactive Playable: `0 / 11` · Closure: `Bulk Enumerating` · Parity test: `bof3_localisation_13lang_parity_test`
+**13-language text shaping, MSDF fonts & localisation overrides**: Unit/Decoder: `11 / 11` · Interactive Playable: `0 / 11` · Closure: `Bulk Enumerating` · Parity test: `bof3_localisation_13lang_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -702,7 +702,7 @@
 
 ## RW-25
 
-**Party roster, join/swap, active formation & zenny** — Unit/Decoder: `12 / 12` · Interactive Playable: `0 / 12` · Closure: `Individual` · Parity test: `bof3_party_stats_parity_test`
+**Party roster, join/swap, active formation & zenny**: Unit/Decoder: `12 / 12` · Interactive Playable: `0 / 12` · Closure: `Individual` · Parity test: `bof3_party_stats_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -721,7 +721,7 @@
 
 ## RW-26
 
-**Character stats, HP/AP, XP curve & level-up growth** — Unit/Decoder: `9 / 9` · Interactive Playable: `0 / 9` · Closure: `Individual` · Parity test: `bof3_levelup_parity_test`
+**Character stats, HP/AP, XP curve & level-up growth**: Unit/Decoder: `9 / 9` · Interactive Playable: `0 / 9` · Closure: `Individual` · Parity test: `bof3_levelup_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -737,7 +737,7 @@
 
 ## RW-27
 
-**Inventory, items, equipment slots & stat previews** — Unit/Decoder: `17 / 17` · Interactive Playable: `0 / 17` · Closure: `Bulk Enumerating` · Parity test: `bof3_inventory_equip_parity_test`
+**Inventory, items, equipment slots & stat previews**: Unit/Decoder: `17 / 17` · Interactive Playable: `0 / 17` · Closure: `Bulk Enumerating` · Parity test: `bof3_inventory_equip_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -761,7 +761,7 @@
 
 ## RW-28
 
-**Abilities, AP costs, elements & field/battle usability** — Unit/Decoder: `7 / 7` · Interactive Playable: `0 / 7` · Closure: `Bulk Enumerating` · Parity test: `bof3_abilities_parity_test`
+**Abilities, AP costs, elements & field/battle usability**: Unit/Decoder: `7 / 7` · Interactive Playable: `0 / 7` · Closure: `Bulk Enumerating` · Parity test: `bof3_abilities_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -775,7 +775,7 @@
 
 ## RW-29
 
-**Masters apprenticeship, stat growth modifiers & skill rewards** — Unit/Decoder: `4 / 4` · Interactive Playable: `0 / 4` · Closure: `Bulk Enumerating` · Parity test: `bof3_masters_parity_test`
+**Masters apprenticeship, stat growth modifiers & skill rewards**: Unit/Decoder: `4 / 4` · Interactive Playable: `0 / 4` · Closure: `Bulk Enumerating` · Parity test: `bof3_masters_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -786,7 +786,7 @@
 
 ## RW-30
 
-**Skill Notes (Skill Ink & Inoculation / transfer)** — Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Individual` · Parity test: `bof3_skill_notes_parity_test`
+**Skill Notes (Skill Ink & Inoculation / transfer)**: Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Individual` · Parity test: `bof3_skill_notes_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -796,7 +796,7 @@
 
 ## RW-31
 
-**Dragon Genes collection, fusion matrix & Dragon Forms** — Unit/Decoder: `2 / 2` · Interactive Playable: `0 / 2` · Closure: `Bulk Enumerating` · Parity test: `bof3_dragon_genes_parity_test`
+**Dragon Genes collection, fusion matrix & Dragon Forms**: Unit/Decoder: `2 / 2` · Interactive Playable: `0 / 2` · Closure: `Bulk Enumerating` · Parity test: `bof3_dragon_genes_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -805,7 +805,7 @@
 
 ## RW-32
 
-**Main menu (Items, Skills, Equip, Status, Formation, Config)** — Unit/Decoder: `40 / 40` · Interactive Playable: `0 / 40` · Closure: `Individual` · Parity test: `bof3_main_menu_parity_test`
+**Main menu (Items, Skills, Equip, Status, Formation, Config)**: Unit/Decoder: `40 / 40` · Interactive Playable: `0 / 40` · Closure: `Individual` · Parity test: `bof3_main_menu_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -852,7 +852,7 @@
 
 ## RW-33
 
-**Shops (Buy, Sell, Sell-Only) & Inns (Rest, Save, Party Swap)** — Unit/Decoder: `17 / 17` · Interactive Playable: `0 / 17` · Closure: `Bulk Enumerating` · Parity test: `bof3_playable_slice_test`
+**Shops (Buy, Sell, Sell-Only) & Inns (Rest, Save, Party Swap)**: Unit/Decoder: `17 / 17` · Interactive Playable: `0 / 17` · Closure: `Bulk Enumerating` · Parity test: `bof3_playable_slice_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -876,7 +876,7 @@
 
 ## RW-34
 
-**Camp screen (rest, party swap, talk, save, exit)** — Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Individual` · Parity test: `bof3_camp_parity_test`
+**Camp screen (rest, party swap, talk, save, exit)**: Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Individual` · Parity test: `bof3_camp_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -886,7 +886,7 @@
 
 ## RW-35
 
-**Semantic Save / Load & mod-namespaced save persistence** — Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_playable_slice_test`
+**Semantic Save / Load & mod-namespaced save persistence**: Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_playable_slice_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -903,7 +903,7 @@
 
 ## RW-36
 
-**Battle flow, init, enemy setup, party scaling & round lifecycle** — Unit/Decoder: `17 / 17` · Interactive Playable: `0 / 17` · Closure: `Individual` · Parity test: `bof3_playable_slice_test`
+**Battle flow, init, enemy setup, party scaling & round lifecycle**: Unit/Decoder: `17 / 17` · Interactive Playable: `0 / 17` · Closure: `Individual` · Parity test: `bof3_playable_slice_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -927,7 +927,7 @@
 
 ## RW-37
 
-**Turn order (AGL, EX-Turn), turn queue & action dispatch** — Unit/Decoder: `5 / 5` · Interactive Playable: `0 / 5` · Closure: `Individual` · Parity test: `bof3_battle_turn_order_parity_test`
+**Turn order (AGL, EX-Turn), turn queue & action dispatch**: Unit/Decoder: `5 / 5` · Interactive Playable: `0 / 5` · Closure: `Individual` · Parity test: `bof3_battle_turn_order_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -939,7 +939,7 @@
 
 ## RW-38
 
-**Battle commands (Attack, Ability, Defend, Item, Equip, Examine/Learn, Escape)** — Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_battle_commands_parity_test`
+**Battle commands (Attack, Ability, Defend, Item, Equip, Examine/Learn, Escape)**: Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_battle_commands_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -956,7 +956,7 @@
 
 ## RW-39
 
-**Damage, accuracy, crit, counter, elemental & range formulas** — Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Individual` · Parity test: `bof3_battle_damage_parity_test`
+**Damage, accuracy, crit, counter, elemental & range formulas**: Unit/Decoder: `3 / 3` · Interactive Playable: `0 / 3` · Closure: `Individual` · Parity test: `bof3_battle_damage_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -966,7 +966,7 @@
 
 ## RW-40
 
-**Status ailments, buffs/debuffs, counters & turn-end ticks** — Unit/Decoder: `8 / 8` · Interactive Playable: `0 / 8` · Closure: `Bulk Enumerating` · Parity test: `bof3_battle_status_parity_test`
+**Status ailments, buffs/debuffs, counters & turn-end ticks**: Unit/Decoder: `8 / 8` · Interactive Playable: `0 / 8` · Closure: `Bulk Enumerating` · Parity test: `bof3_battle_status_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -981,7 +981,7 @@
 
 ## RW-41
 
-**Enemy AI, scripted battle events & 35 Boss overlays** — Unit/Decoder: `38 / 38` · Interactive Playable: `0 / 38` · Closure: `Bulk Enumerating` · Parity test: `bof3_boss_ai_enumerating_parity_test`
+**Enemy AI, scripted battle events & 35 Boss overlays**: Unit/Decoder: `38 / 38` · Interactive Playable: `0 / 38` · Closure: `Bulk Enumerating` · Parity test: `bof3_boss_ai_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1026,7 +1026,7 @@
 
 ## RW-42
 
-**124 Battle Magic/Spell effects (`bmagic`) & 19 Playable Form overlays (`plchar`)** — Unit/Decoder: `144 / 144` · Interactive Playable: `0 / 144` · Closure: `Bulk Enumerating` · Parity test: `bof3_spells_forms_enumerating_parity_test`
+**124 Battle Magic/Spell effects (`bmagic`) & 19 Playable Form overlays (`plchar`)**: Unit/Decoder: `144 / 144` · Interactive Playable: `0 / 144` · Closure: `Bulk Enumerating` · Parity test: `bof3_spells_forms_enumerating_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1177,7 +1177,7 @@
 
 ## RW-43
 
-**Battle victory, XP/zenny/item drops, level-up screen & Game Over** — Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_battle_rewards_parity_test`
+**Battle victory, XP/zenny/item drops, level-up screen & Game Over**: Unit/Decoder: `10 / 10` · Interactive Playable: `0 / 10` · Closure: `Individual` · Parity test: `bof3_battle_rewards_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1194,7 +1194,7 @@
 
 ## RW-44
 
-**World Map traversal, Location Guide, secret spots & Camp/Fairy entry** — Unit/Decoder: `4 / 4` · Interactive Playable: `0 / 4` · Closure: `Individual` · Parity test: `bof3_worldmap_parity_test`
+**World Map traversal, Location Guide, secret spots & Camp/Fairy entry**: Unit/Decoder: `4 / 4` · Interactive Playable: `0 / 4` · Closure: `Individual` · Parity test: `bof3_worldmap_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1205,7 +1205,7 @@
 
 ## RW-45
 
-**Fishing minigame (rods, lures/bait, spots, casting, reeling, scoring)** — Unit/Decoder: `14 / 14` · Interactive Playable: `0 / 14` · Closure: `Bulk Enumerating` · Parity test: `bof3_fishing_parity_test`
+**Fishing minigame (rods, lures/bait, spots, casting, reeling, scoring)**: Unit/Decoder: `14 / 14` · Interactive Playable: `0 / 14` · Closure: `Bulk Enumerating` · Parity test: `bof3_fishing_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1226,7 +1226,7 @@
 
 ## RW-46
 
-**Fairy Village (`commu00..05`: jobs, construction, shops, expeditions, copy shop)** — Unit/Decoder: `7 / 7` · Interactive Playable: `0 / 7` · Closure: `Bulk Enumerating` · Parity test: `bof3_fairy_village_parity_test`
+**Fairy Village (`commu00..05`: jobs, construction, shops, expeditions, copy shop)**: Unit/Decoder: `7 / 7` · Interactive Playable: `0 / 7` · Closure: `Bulk Enumerating` · Parity test: `bof3_fairy_village_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1240,7 +1240,7 @@
 
 ## RW-47
 
-**Desert of Death, Shisu/Sushi minigame & scenario field minigames** — Unit/Decoder: `17 / 17` · Interactive Playable: `0 / 17` · Closure: `Individual` · Parity test: `bof3_minigames_parity_test`
+**Desert of Death, Shisu/Sushi minigame & scenario field minigames**: Unit/Decoder: `17 / 17` · Interactive Playable: `0 / 17` · Closure: `Individual` · Parity test: `bof3_minigames_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1264,7 +1264,7 @@
 
 ## RW-48
 
-**HD-2D terrain/sprites, CLUT palette animation, screen flashes & AgX HDR** — Unit/Decoder: `22 / 22` · Interactive Playable: `0 / 22` · Closure: `Individual` · Parity test: `bof3_render_effects_parity_test`
+**HD-2D terrain/sprites, CLUT palette animation, screen flashes & AgX HDR**: Unit/Decoder: `22 / 22` · Interactive Playable: `0 / 22` · Closure: `Individual` · Parity test: `bof3_render_effects_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1293,7 +1293,7 @@
 
 ## RW-49
 
-**Sound effects, proximity SE, VAB/SEP music & XA streaming audio** — Unit/Decoder: `12 / 12` · Interactive Playable: `0 / 12` · Closure: `Individual` · Parity test: `bof3_audio_parity_test`
+**Sound effects, proximity SE, VAB/SEP music & XA streaming audio**: Unit/Decoder: `12 / 12` · Interactive Playable: `0 / 12` · Closure: `Individual` · Parity test: `bof3_audio_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |
@@ -1312,7 +1312,7 @@
 
 ## RW-50
 
-**FMV / STR movie playback (logo, intro, cutscenes)** — Unit/Decoder: `9 / 9` · Interactive Playable: `0 / 9` · Closure: `Individual` · Parity test: `bof3_movie_parity_test`
+**FMV / STR movie playback (logo, intro, cutscenes)**: Unit/Decoder: `9 / 9` · Interactive Playable: `0 / 9` · Closure: `Individual` · Parity test: `bof3_movie_parity_test`
 
 | Leaf ID | Kind | Decomp Reference | Unit / Decoder Status | Interactive Runtime | Parity Test |
 | --- | --- | --- | --- | --- | --- |

@@ -5,7 +5,7 @@ OpenBOF developer and modder guide. Branch, worktree, upstream and engineering r
 ## OpenBOF workspace
 
 - Create a worktree per task: `git worktree add ../openbof3-<topic> -b feat/<topic>`. Build and verify there, then open a PR. Do not edit a shared `main` or `enhanced` checkout.
-- Treat sibling checkouts and inputs as read-only references: `bof3/decomp`, `bof3/enhanced`, `bof3/classic`, and `bof3/mods`. Point disc and card tests at temporary copies.
+- Treat sibling checkouts and inputs as read-only references: `bof3-decomp`, `bof3-enhanced`, `bof3-classic`, and `bof3-mods`. Point disc and card tests at temporary copies.
 - OpenBOF packs use `pack.toml`; Enhanced media packs use `mod.toml`. Keep pack sources and public releases in their own repositories and test a copy instead of patching an engine branch for one pack.
 - Retail behavior fixes land in `bof3-decomp` `main` first, then forward to `enhanced` and sync Enhanced, Classic and OpenBOF. Never keep a retail-only fix only downstream.
 

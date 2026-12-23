@@ -325,7 +325,7 @@ Portable types, virtual filesystems, memory arenas, threading, cryptography, ach
 - **CLI log controls ([`engine/hosts/client/main.cpp`](../../engine/hosts/client/main.cpp)):** `-v/--verbose`, `-q/--quiet`, `--log-level (error|warn|info|debug|trace or channel=level)`, and `--log-file PATH`.
 - **Privacy-safe crash/diagnostic bundler ([`engine/base/include/engine/base/crash_report.hpp`](../../engine/base/include/engine/base/crash_report.hpp)):** `SanitizeCrashText()` scrubs user home paths and caller-supplied `private_roots`/`sensitive_tokens`; `CreateCrashBundle()` emits `<bundle_id>.share.zip` + `<bundle_id>.ISSUE.md` with strict attachment allowlisting (never bundles saves or retail binaries) and last-5 retention pruning.
 
-### `physics` (`engine::physics` — [`physics.hpp`](../../engine/sim/include/engine/sim/physics.hpp))
+### `physics` (`engine::physics`: [`physics.hpp`](../../engine/sim/include/engine/sim/physics.hpp))
 
 - **Caller-agnostic 3D physics seam:** Exposes `PhysicsWorld`, `Heightfield`, `Aabb`, `CharacterBody`, `RigidBodyDesc` (static/kinematic/dynamic spheres, capsules, boxes), `Raycast()`, `OverlapAabb()`, and bit-exact `Snapshot()` / `Restore()`.
 - **Box3D backend (`third_party/box3d`, MIT C17):** Erin Catto's Box3D handles 3D rigid bodies, heightfield collision shapes, BVH raycasts, and AABB overlap queries. `<box3d/box3d.h>` is isolated strictly inside [`engine/sim/src/physics/physics.cpp`](../../engine/sim/src/physics/physics.cpp) via Pimpl, configured by [`cmake/box3d.cmake`](../../cmake/box3d.cmake) (`ENABLE_BOX3D=ON` by default, with a built-in deterministic fallback when `ENABLE_BOX3D=OFF`).

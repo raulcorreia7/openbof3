@@ -10,6 +10,24 @@ releases use SemVer prerelease tags and sections here.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+### Fixed
+
+- **Game**
+  - Synced enemy scaling parity constants in `games/bof3/include/bof3/systems/enemy_scaling.hpp`
+    (`kEnemyHpCap = 32767`, `kEnemyApCap = 32767`, `kOpposedAnchor = 120.0`,
+    `kMaxTriageUrgencyPct = 15`, `kDefaultBreathHpSoftCap = 1200`,
+    `kOverdriveBoostBonusPct = 20.0`, and `kMaxDifficultyRewardPct = 124`).
+
+### Changed
+
+- **Engine**
+  - Removed private workspace links and internal sibling path references from `README.md`,
+    `docs/README.md`, and `docs/AGENTS.md`.
+  - Replaced prose em and en dashes with ASCII punctuation in `tools/sync_rewrite_ledger.py`,
+    regenerated `docs/REWRITE_LEAVES.md`, and cleaned documentation under `docs/`.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added
@@ -183,4 +201,5 @@ releases use SemVer prerelease tags and sections here.
 
 [0.1.0]: https://github.com/raulcorreia7/openbof3/releases/tag/v0.1.0
 [0.2.0]: https://github.com/raulcorreia7/openbof3/compare/v0.1.0...v0.2.0
-[unreleased]: https://github.com/raulcorreia7/openbof3/compare/v0.2.0...HEAD
+[0.2.1]: https://github.com/raulcorreia7/openbof3/compare/v0.2.0...v0.2.1
+[unreleased]: https://github.com/raulcorreia7/openbof3/compare/v0.2.1...HEAD
