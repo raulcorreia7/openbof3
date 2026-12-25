@@ -7,13 +7,13 @@
 #include <array>
 #include <cmath>
 #include <format>
+#include <string_view>
 
 namespace bof3::scene {
 namespace {
 
-constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
-constexpr u64 kFnvPrime = 1099511628211ULL;
-constexpr usize kStampSampleCount = 32u;
+constexpr u64 kStampHashMix = 0x9e3779b97f4a7c15ULL;
+constexpr u32 kStampWidthShift = 32u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr u32 kSpriteLayer = 4u;
 constexpr u64 kEnemyTexBaseId = 0x400000ULL;
@@ -87,22 +87,11 @@ constexpr openbof::ColorRGBA kKoTintColor{0.55f, 0.55f, 0.62f, 0.65f};
 }
 
 [[nodiscard]] u64 StampBytes(u32 w, u32 h, ByteSpan bytes) noexcept {
-    u64 hash = kFnvOffsetBasis;
-    const auto mix = [&](u64 v) noexcept {
-        hash ^= v;
-        hash *= kFnvPrime;
-    };
-    mix(w);
-    mix(h);
-    mix(bytes.size());
-    if (!bytes.empty()) {
-        const usize stride = std::max<usize>(1u, bytes.size() / kStampSampleCount);
-        for (usize i = 0u; i < bytes.size(); i += stride) {
-            mix(static_cast<u64>(std::to_integer<u8>(bytes[i])));
-        }
-        mix(static_cast<u64>(std::to_integer<u8>(bytes.back())));
-    }
-    return hash;
+    const u64 dim = ankerl::unordered_dense::hash<u64>{}((u64{w} << kStampWidthShift) | u64{h});
+    if (bytes.empty()) return dim;
+    const std::string_view sv{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    const u64 data = ankerl::unordered_dense::hash<std::string_view>{}(sv);
+    return dim ^ (data + kStampHashMix + (dim << 6u) + (dim >> 2u));
 }
 
 void UploadRawCached(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,

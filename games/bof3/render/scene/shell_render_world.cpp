@@ -6,13 +6,13 @@
 #include <array>
 #include <cmath>
 #include <numeric>
+#include <string_view>
 
 namespace bof3::scene {
 namespace {
 
-constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
-constexpr u64 kFnvPrime = 1099511628211ULL;
-constexpr usize kStampSampleCount = 32u;
+constexpr u64 kStampHashMix = 0x9e3779b97f4a7c15ULL;
+constexpr u32 kStampWidthShift = 32u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr u32 kTilePixels = 16u;
 constexpr u8 kTileBlendSemiMask = 1u;
@@ -106,22 +106,11 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
 }
 
 [[nodiscard]] u64 StampBytes(u32 w, u32 h, ByteSpan bytes) noexcept {
-    u64 hash = kFnvOffsetBasis;
-    const auto mix = [&](u64 v) noexcept {
-        hash ^= v;
-        hash *= kFnvPrime;
-    };
-    mix(w);
-    mix(h);
-    mix(bytes.size());
-    if (!bytes.empty()) {
-        const usize stride = std::max<usize>(1u, bytes.size() / kStampSampleCount);
-        for (usize i = 0u; i < bytes.size(); i += stride) {
-            mix(static_cast<u64>(std::to_integer<u8>(bytes[i])));
-        }
-        mix(static_cast<u64>(std::to_integer<u8>(bytes.back())));
-    }
-    return hash;
+    const u64 dim = ankerl::unordered_dense::hash<u64>{}((u64{w} << kStampWidthShift) | u64{h});
+    if (bytes.empty()) return dim;
+    const std::string_view sv{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+    const u64 data = ankerl::unordered_dense::hash<std::string_view>{}(sv);
+    return dim ^ (data + kStampHashMix + (dim << 6u) + (dim >> 2u));
 }
 
 void UploadRawCached(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
@@ -218,12 +207,11 @@ void EmitTerrainQuad(const FieldMap& area, ShellRenderScratch& scratch, u64 atla
 void UploadAreaTextures(const openbof::HostServiceTable* services, const GameContent* content, const FieldMap& area,
                         u32 area_index, ankerl::unordered_dense::map<u64, u64>& cache) {
     if (area.atlas_width > 0u && area.atlas_height > 0u) {
-        UploadRawCached(services, cache, kAtlasTexBaseId + area_index, area.atlas_width, area.atlas_height,
+        UploadRawCached(services, cache, kAtlasTexBaseId, area.atlas_width, area.atlas_height,
                         ByteSpan{area.atlas.data(), area.atlas.size()});
     }
     for (usize i = 0u; i < area.model_textures.size(); ++i) {
-        const u64 tid = kModelTexBaseId + (u64{area_index} << kAreaModelTexShift) + i;
-        UploadImageCached(services, cache, tid, area.model_textures[i]);
+        UploadImageCached(services, cache, kModelTexBaseId + i, area.model_textures[i]);
     }
     if (content != nullptr) {
         for (usize i = 0u; i < content->sprites.size(); ++i) {
@@ -274,8 +262,7 @@ void ApplyActiveCellPatches(const FieldMap& area, const FieldStory& story, std::
     }
 }
 
-void BuildFieldTerrain(const FieldMap& area, u32 area_index, const FieldStory& story, u32 anim_tick,
-                       ShellRenderScratch& scratch) {
+void BuildFieldTerrain(const FieldMap& area, const FieldStory& story, u32 anim_tick, ShellRenderScratch& scratch) {
     const u32 cols = area.atlas_width / kTilePixels;
     const u32 rows = area.atlas_height / kTilePixels;
     const u32 total_slots = cols * rows;
@@ -284,7 +271,7 @@ void BuildFieldTerrain(const FieldMap& area, u32 area_index, const FieldStory& s
         area.corner_heights.size() < cell_count) {
         return;
     }
-    const u64 atlas_id = kAtlasTexBaseId + area_index;
+    const u64 atlas_id = kAtlasTexBaseId;
     scratch.slot_remap.resize(total_slots);
     std::ranges::iota(scratch.slot_remap, 0u);
     ApplyTileAnimations(area, story, anim_tick, scratch.slot_remap);
@@ -316,7 +303,7 @@ void BuildFieldTerrain(const FieldMap& area, u32 area_index, const FieldStory& s
     }
 }
 
-void EmitPlacementModel(const FieldMap& area, u32 area_index, const Placement& p, ShellRenderScratch& scratch) {
+void EmitPlacementModel(const FieldMap& area, const Placement& p, ShellRenderScratch& scratch) {
     const auto& model = area.models[*p.model_index];
     const f32 y = SampleTerrainHeight(area.width, area.height, area.corner_heights, p.position);
     const Vec3 origin{p.position.x, y, p.position.y};
@@ -346,7 +333,7 @@ void EmitPlacementModel(const FieldMap& area, u32 area_index, const Placement& p
                 std::max(0.0f, rn.x * kModelLightDir.x + rn.y * kModelLightDir.y + rn.z * kModelLightDir.z);
             shade = kModelAmbient + kModelDiffuse * ndotl;
         }
-        const u64 tid = kModelTexBaseId + (u64{area_index} << kAreaModelTexShift) + q.texture;
+        const u64 tid = kModelTexBaseId + q.texture;
         auto& batch = AcquireBatch(scratch, tid, model.semi_transparent ? kSemiLayer : kOpaqueModelLayer,
                                    BlendFromAbr(model.semi_transparent, model.abr), !model.semi_transparent);
         AppendQuad(batch.vertices, batch.indices, world_v, norm_uv, {rn.x, rn.y, rn.z}, {shade, shade, shade, 1.0f});
@@ -355,11 +342,11 @@ void EmitPlacementModel(const FieldMap& area, u32 area_index, const Placement& p
     }
 }
 
-void BuildFieldModels(const FieldMap& area, u32 area_index, const FieldStory& story, ShellRenderScratch& scratch) {
+void BuildFieldModels(const FieldMap& area, const FieldStory& story, ShellRenderScratch& scratch) {
     if (area.models.empty() || area.model_textures.empty()) return;
     for (const auto& p : area.placements) {
         if (!p.model_index.has_value() || !p.Active(story, area) || *p.model_index >= area.models.size()) continue;
-        EmitPlacementModel(area, area_index, p, scratch);
+        EmitPlacementModel(area, p, scratch);
     }
 }
 
@@ -627,8 +614,8 @@ void ShellHost::RenderFieldAreaGeometry(const openbof::HostServiceTable* service
     const u32 anim_tick = static_cast<u32>(m_game_clock.TotalTicks());
     const f32 interp_alpha = static_cast<f32>(m_game_clock.Alpha());
     UploadAreaTextures(services, m_content, area, area_index, m_render.uploaded_stamps);
-    BuildFieldTerrain(area, area_index, m_story, anim_tick, m_render);
-    BuildFieldModels(area, area_index, m_story, m_render);
+    BuildFieldTerrain(area, m_story, anim_tick, m_render);
+    BuildFieldModels(area, m_story, m_render);
     BuildFieldSprites(services, m_content, m_world.Registry(), m_roster, area, area_index, m_story, m_flags,
                       field_scene, hide_field_actors, anim_tick, interp_alpha, m_render);
 

@@ -2,6 +2,44 @@
 #include <bof3/systems/core/area_cache.hpp>
 
 namespace bof3::core {
+namespace {
+
+[[nodiscard]] usize ClipBytes(const BattleClip& clip) noexcept {
+    usize total = clip.steps.size() * sizeof(BattleStep);
+    for (const auto& frame : clip.frames) {
+        total += frame.rgba.size();
+    }
+    return total;
+}
+
+[[nodiscard]] usize FieldMapByteCost(const FieldMap& area) noexcept {
+    usize total = area.atlas.size() + area.geometry.size() * sizeof(MapQuad) + area.tiles.size() +
+                  area.cell_codes.size() + area.tile_blend.size() + area.grid.size() * sizeof(u16) +
+                  area.colors.size() * sizeof(u32) + area.cell_flags.size() * sizeof(CellFlags) +
+                  area.corner_heights.size() * sizeof(std::array<f32, kQuadCornerCount>) +
+                  area.lifted_corner_heights.size() * sizeof(std::array<f32, kQuadCornerCount>) +
+                  area.cell_patches.size() * sizeof(CellPatch) + area.models.size() * sizeof(AreaModel) +
+                  area.placements.size() * sizeof(Placement);
+    for (const auto& list : area.setup_lists) {
+        total += list.size();
+    }
+    for (const auto& anim : area.animations) {
+        total += sizeof(TileAnimation) + anim.frames.size() * sizeof(std::pair<u32, u32>);
+    }
+    for (const auto& model : area.models) {
+        total += model.quads.size() * sizeof(AreaModelQuad);
+    }
+    for (const auto& tex : area.model_textures) {
+        total += tex.rgba.size();
+    }
+    for (const auto& p : area.placements) {
+        total += p.waypoints.size() * sizeof(Vec2) + p.script_program.size() + p.image.rgba.size() +
+                 p.opened.rgba.size() + ClipBytes(p.motion);
+    }
+    return total;
+}
+
+} // namespace
 
 const FieldMap* AreaCache::Find(u32 area_index) const noexcept {
     return m_loaded.find(area_index);
@@ -11,7 +49,7 @@ const FieldMap* AreaCache::GetOrLoad(const GameContent& content, u32 area_index,
     if (auto* found = m_loaded.find(area_index)) return found;
     FieldMap area;
     if (!content.LoadArea(area_index, area, error)) return nullptr;
-    const usize byte_cost = area.atlas.size() + area.geometry.size() * sizeof(MapQuad);
+    const usize byte_cost = FieldMapByteCost(area);
     if (!m_loaded.Put(area_index, std::move(area), byte_cost)) return nullptr;
     return m_loaded.find(area_index);
 }

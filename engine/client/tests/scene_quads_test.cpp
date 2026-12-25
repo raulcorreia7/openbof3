@@ -304,4 +304,65 @@ TEST_CASE("world_scene: clips quad straddling near plane and culls fully behind 
     CHECK(saw_mid_blend);
 }
 
+TEST_CASE("SyncWorldTextures destroys evicted GPU slots and re-uploads on revisit") {
+    rhi::Device device;
+    ankerl::unordered_dense::map<u64, WorldTextureSlot> cache;
+    const auto make_tex = [](u64 id, u64 rev, byte r) {
+        SceneTexture t{};
+        t.id = id;
+        t.width = 2u;
+        t.height = 2u;
+        t.revision = rev;
+        t.rgba8.assign(16u, r);
+        return t;
+    };
+
+    const std::array<SceneTexture, 2> frame1{make_tex(10u, 1u, byte{0x11}), make_tex(20u, 1u, byte{0x22})};
+    REQUIRE(SyncWorldTextures(device, cache, frame1));
+    CHECK(cache.size() == 2u);
+    REQUIRE(cache.contains(10u));
+    REQUIRE(cache.contains(20u));
+    const rhi::TextureHandle h10 = cache[10u].texture.handle;
+    CHECK(device.Valid(h10));
+
+    // Evict ID 10 and insert ID 30 in the same frame; old GPU handle must be destroyed.
+    const std::array<SceneTexture, 2> frame2{make_tex(20u, 1u, byte{0x22}), make_tex(30u, 1u, byte{0x33})};
+    REQUIRE(SyncWorldTextures(device, cache, frame2));
+    CHECK(cache.size() == 2u);
+    CHECK_FALSE(cache.contains(10u));
+    CHECK_FALSE(device.Valid(h10));
+    CHECK(cache.contains(30u));
+
+    // Revisit ID 10 and verify seamless re-upload.
+    const std::array<SceneTexture, 2> frame3{make_tex(10u, 2u, byte{0x44}), make_tex(30u, 1u, byte{0x33})};
+    REQUIRE(SyncWorldTextures(device, cache, frame3));
+    CHECK(cache.size() == 2u);
+    REQUIRE(cache.contains(10u));
+    const rhi::TextureHandle h10_revisit = cache[10u].texture.handle;
+    CHECK(device.Valid(h10_revisit));
+    CHECK(cache[10u].revision == 2u);
+
+    // Resize ID 10 in-place; old GPU handle must be replaced cleanly.
+    SceneTexture resized{};
+    resized.id = 10u;
+    resized.width = 4u;
+    resized.height = 4u;
+    resized.revision = 3u;
+    resized.rgba8.assign(64u, byte{0x55});
+    const std::array<SceneTexture, 2> frame4{resized, make_tex(30u, 1u, byte{0x33})};
+    REQUIRE(SyncWorldTextures(device, cache, frame4));
+    CHECK(cache.size() == 2u);
+    CHECK_FALSE(device.Valid(h10_revisit));
+    CHECK(device.Valid(cache[10u].texture.handle));
+    CHECK(cache[10u].texture.size.x == 4u);
+    CHECK(cache[10u].texture.size.y == 4u);
+    CHECK(cache[10u].revision == 3u);
+
+    for (auto& [id, slot] : cache) {
+        (void)id;
+        if (slot.texture.handle) device.DestroyTexture(slot.texture.handle);
+    }
+    cache.clear();
+}
+
 } // namespace
