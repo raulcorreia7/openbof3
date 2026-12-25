@@ -26,8 +26,6 @@ add_library(engine_client STATIC
 	render/anim_graph.cpp
 	render/facial_anim.cpp
 	dev/platform.cpp
-	dev/sdl_events.cpp
-	dev/file_watcher.cpp
 	dev/input_map.cpp
 	audio/audio.cpp
 	audio/audio_mix.cpp
@@ -102,61 +100,109 @@ add_custom_command(
 )
 target_sources(engine_client PRIVATE "${ENGINE_EMBEDDED_SHADERS_HPP}")
 target_include_directories(engine_client PRIVATE "${ENGINE_EMBEDDED_SHADERS_DIR}")
+set(_client_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/staged_include")
+
+function(_stage_client_compat_headers _target)
+	set(_staged_files)
+	foreach(_rel IN LISTS ARGN)
+		get_filename_component(_name "${_rel}" NAME)
+		set(_shim "${_client_staged_inc}/engine/client/${_name}")
+		set(_content "#pragma once\n#include <engine/client/${_rel}>\n")
+		if(EXISTS "${_shim}")
+			file(READ "${_shim}" _existing)
+		else()
+			set(_existing "")
+		endif()
+		if(NOT _existing STREQUAL _content)
+			file(WRITE "${_shim}" "${_content}")
+		endif()
+		list(APPEND _staged_files "${_shim}")
+	endforeach()
+	target_sources(${_target} PUBLIC
+		FILE_SET staged_headers
+		TYPE HEADERS
+		BASE_DIRS "${_client_staged_inc}"
+		FILES ${_staged_files}
+	)
+endfunction()
+
+set(_client_umbrella_shim "${_client_staged_inc}/client/client.hpp")
+set(_client_umbrella_content "#pragma once\n#include <engine/client/client.hpp>\n")
+if(EXISTS "${_client_umbrella_shim}")
+	file(READ "${_client_umbrella_shim}" _existing_umbrella)
+else()
+	set(_existing_umbrella "")
+endif()
+if(NOT _existing_umbrella STREQUAL _client_umbrella_content)
+	file(WRITE "${_client_umbrella_shim}" "${_client_umbrella_content}")
+endif()
+
+set(_client_core_headers
+	audio/audio.hpp
+	dev/crash_share.hpp
+	dev/dev_console.hpp
+	dev/dev_inspector.hpp
+	dev/editor_workspace.hpp
+	dev/platform.hpp
+	render/anim_graph.hpp
+	render/brightmap.hpp
+	render/display_layout.hpp
+	render/draw_batcher.hpp
+	render/error_assets.hpp
+	render/facial_anim.hpp
+	render/frame_graph.hpp
+	render/gpu_particles.hpp
+	render/hd2d_post.hpp
+	render/interpolation.hpp
+	render/material_maps.hpp
+	render/nextgen_pipeline.hpp
+	render/particles.hpp
+	render/pixel_aa.hpp
+	render/postfx_presets.hpp
+	render/presentation.hpp
+	render/shader_library.hpp
+	render/skeletal_rig.hpp
+	render/sprite_shadow.hpp
+	render/visual_registry.hpp
+	render/weather_presets.hpp
+	ui/camera_shake.hpp
+	ui/feedback_world.hpp
+	ui/font_hq.hpp
+	ui/mod_menu.hpp
+	ui/mod_menu_input.hpp
+	ui/mod_menu_view.hpp
+	ui/mod_preferences.hpp
+	ui/mod_storage.hpp
+	ui/mod_store_state.hpp
+	ui/notification_center.hpp
+	ui/ui.hpp
+	ui/ui_backend.hpp
+	ui/ui_document.hpp
+	ui/ui_markdown.hpp
+	ui/ui_texture_bank.hpp
+)
 target_sources(engine_client PUBLIC
 	FILE_SET HEADERS
 	BASE_DIRS "${_engine_root}"
 	FILES
 		client.hpp
-		frame_graph.hpp
-		brightmap.hpp
-		interpolation.hpp
-		particles.hpp
-		postfx_presets.hpp
-		weather_presets.hpp
-		font_hq.hpp
-		mod_store_state.hpp
-		visual_registry.hpp
-		error_assets.hpp
-		pixel_aa.hpp
-		presentation.hpp
-		hd2d_post.hpp
-		sprite_shadow.hpp
-		shader_library.hpp
-		platform.hpp
-		audio.hpp
-		ui.hpp
-		ui_markdown.hpp
-		ui_texture_bank.hpp
-		ui_document.hpp
-		notification_center.hpp
-		ui_backend.hpp
-		feedback_world.hpp
-		crash_share.hpp
-		dev_inspector.hpp
-		dev_console.hpp
-		editor_workspace.hpp
-		mod_menu.hpp
-		mod_menu_input.hpp
-		mod_menu_view.hpp
-		mod_storage.hpp
-		mod_preferences.hpp
-		material_maps.hpp
-		draw_batcher.hpp
-		display_layout.hpp
-		gpu_particles.hpp
-		camera_shake.hpp
-		nextgen_pipeline.hpp
-		skeletal_rig.hpp
-		anim_graph.hpp
-		facial_anim.hpp
+		${_client_core_headers}
 )
+target_sources(engine_client PUBLIC
+	FILE_SET staged_headers
+	TYPE HEADERS
+	BASE_DIRS "${_client_staged_inc}"
+	FILES
+		"${_client_umbrella_shim}"
+)
+_stage_client_compat_headers(engine_client ${_client_core_headers})
 target_link_libraries(engine_client
 	PUBLIC
 		engine::rhi
 		engine::sim
 		engine::core
-	PRIVATE
 		engine::platform_host
+	PRIVATE
 		engine::warnings
 		engine::paths
 		engine::platform
@@ -201,8 +247,9 @@ if(TARGET engine::slang)
 		FILE_SET HEADERS
 		BASE_DIRS "${_engine_root}"
 		FILES
-			renderer.hpp
+			render/renderer.hpp
 	)
+	_stage_client_compat_headers(engine_client render/renderer.hpp)
 	target_link_libraries(engine_client PUBLIC engine::slang)
 	target_compile_definitions(engine_client PUBLIC ENGINE_HAS_SLANG=1)
 endif()
@@ -221,19 +268,23 @@ if(OPENBOF_ENABLE_NEXTGEN_FX)
 	)
 	add_library(engine::client_fx ALIAS engine_client_fx)
 	target_compile_features(engine_client_fx PUBLIC cxx_std_23)
+	set(_client_fx_headers
+		fx/shadow_atlas.hpp
+		fx/gi_volumetrics.hpp
+		fx/nextgen_fx_graph.hpp
+		fx/vsm.hpp
+		fx/sky_light.hpp
+		fx/lightmaps.hpp
+		fx/fluid_sim.hpp
+		fx/cloth_sim.hpp
+	)
 	target_sources(engine_client_fx PUBLIC
 		FILE_SET HEADERS
 		BASE_DIRS "${_engine_root}"
 		FILES
-			shadow_atlas.hpp
-			gi_volumetrics.hpp
-			nextgen_fx_graph.hpp
-			vsm.hpp
-			sky_light.hpp
-			lightmaps.hpp
-			fluid_sim.hpp
-			cloth_sim.hpp
+			${_client_fx_headers}
 	)
+	_stage_client_compat_headers(engine_client_fx ${_client_fx_headers})
 	target_link_libraries(engine_client_fx
 		PUBLIC
 			engine::client
@@ -251,8 +302,9 @@ if(OPENBOF_ENABLE_NEXTGEN_FX)
 			FILE_SET HEADERS
 			BASE_DIRS "${_engine_root}"
 			FILES
-				advanced_render.hpp
+				fx/advanced_render.hpp
 		)
+		_stage_client_compat_headers(engine_client_fx fx/advanced_render.hpp)
 		target_link_libraries(engine_client_fx PUBLIC engine::slang)
 	endif()
 endif()

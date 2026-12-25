@@ -496,6 +496,33 @@ constexpr std::array<u8, kGlyphHeight> kFallbackGlyph{0x1F, 0x11, 0x15, 0x15, 0x
     return kFallbackGlyph;
 }
 
+void RasterScaledGlyphCell(u8* out, u32 vp_w, u32 vp_h, i32 cell_x, i32 cell_y, u32 scale, const Vec4& rgba) noexcept {
+    for (u32 sy = 0u; sy < scale; ++sy) {
+        const i32 py = cell_y + static_cast<i32>(sy);
+        if (py < 0 || std::cmp_greater_equal(py, vp_h)) continue;
+        u8* row = out + static_cast<usize>(py) * static_cast<usize>(vp_w) * kRgbaBytesPerPixel;
+        for (u32 sx = 0u; sx < scale; ++sx) {
+            const i32 px = cell_x + static_cast<i32>(sx);
+            if (px < 0 || std::cmp_greater_equal(px, vp_w)) continue;
+            BlendPixelRgba(row + static_cast<usize>(px) * kRgbaBytesPerPixel, rgba.x, rgba.y, rgba.z, rgba.w,
+                           BlendMode::Alpha);
+        }
+    }
+}
+
+void RasterGlyph5x7(u8* out, u32 vp_w, u32 vp_h, i32 gx, i32 origin_y, u32 scale,
+                    const std::array<u8, kGlyphHeight>& rows, const Vec4& rgba) noexcept {
+    for (u32 r = 0u; r < kGlyphHeight; ++r) {
+        const u8 bits = rows[r];
+        if (bits == 0u) continue;
+        const i32 cell_y = origin_y + static_cast<i32>(r * scale);
+        for (u32 c = 0u; c < kGlyphWidth; ++c) {
+            if ((bits & (1u << (kGlyphTopBit - c))) == 0u) continue;
+            RasterScaledGlyphCell(out, vp_w, vp_h, gx + static_cast<i32>(c * scale), cell_y, scale, rgba);
+        }
+    }
+}
+
 void RasterLabel(u8* out, u32 vp_w, u32 vp_h, const RenderLabel& lbl) noexcept {
     if (lbl.text.empty() || lbl.height <= 0.0f || !std::isfinite(lbl.x) || !std::isfinite(lbl.y)) return;
     const f32 px_h = std::max(kGlyphHeightF, lbl.height * static_cast<f32>(vp_h));
@@ -505,27 +532,9 @@ void RasterLabel(u8* out, u32 vp_w, u32 vp_h, const RenderLabel& lbl) noexcept {
     const i32 advance = static_cast<i32>(kGlyphAdvance * scale);
 
     for (usize ci = 0u; ci < lbl.text.size(); ++ci) {
-        const auto rows = GlyphRows5x7(lbl.text[ci]);
         const i32 gx = origin_x + static_cast<i32>(ci) * advance;
         if (std::cmp_greater_equal(gx, vp_w)) break;
-        for (u32 r = 0u; r < kGlyphHeight; ++r) {
-            const u8 bits = rows[r];
-            if (bits == 0u) continue;
-            for (u32 c = 0u; c < kGlyphWidth; ++c) {
-                if ((bits & (1u << (kGlyphTopBit - c))) == 0u) continue;
-                for (u32 sy = 0u; sy < scale; ++sy) {
-                    const i32 py = origin_y + static_cast<i32>(r * scale + sy);
-                    if (py < 0 || std::cmp_greater_equal(py, vp_h)) continue;
-                    u8* row = out + static_cast<usize>(py) * static_cast<usize>(vp_w) * kRgbaBytesPerPixel;
-                    for (u32 sx = 0u; sx < scale; ++sx) {
-                        const i32 px = gx + static_cast<i32>(c * scale + sx);
-                        if (px < 0 || std::cmp_greater_equal(px, vp_w)) continue;
-                        BlendPixelRgba(row + static_cast<usize>(px) * kRgbaBytesPerPixel, lbl.rgba.x, lbl.rgba.y,
-                                       lbl.rgba.z, lbl.rgba.w, BlendMode::Alpha);
-                    }
-                }
-            }
-        }
+        RasterGlyph5x7(out, vp_w, vp_h, gx, origin_y, scale, GlyphRows5x7(lbl.text[ci]), lbl.rgba);
     }
 }
 

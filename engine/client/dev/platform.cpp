@@ -1,96 +1,82 @@
 #include <engine/client/platform.hpp>
-#include <engine/core/utf8.hpp>
 
-#include "sdl_events.hpp"
-
-#include <algorithm>
-#include <filesystem>
-#include <limits>
-
-#if defined(ENGINE_HAS_SDL3)
-  #include <SDL3/SDL.h>
-#endif
+#include <cmath>
 
 namespace client {
 
-using core::PathFromUtf8;
-using core::PathToUtf8;
+namespace {
+
+constexpr u32 kScancodeF12 = 69u;
+constexpr u32 kMaxGamepadButtonBits = 64u;
+constexpr f32 kTriggerPressThreshold = 0.25f;
+constexpr f32 kLeftStickDeadzone = 0.25f;
+constexpr f32 kLeftStickDirectionRatio = 0.35f;
+constexpr f32 kRightStickThreshold = 0.35f;
+
+[[nodiscard]] DisplayInput DisplayInputFromMetrics(const platform::DisplayMetrics& metrics) noexcept {
+    DisplayInput out{};
+    out.drawable_width = metrics.drawable_width;
+    out.drawable_height = metrics.drawable_height;
+    out.logical_width = metrics.logical_width;
+    out.logical_height = metrics.logical_height;
+    out.safe_area_logical = DisplayRectPx{metrics.safe_x, metrics.safe_y, metrics.safe_w, metrics.safe_h};
+    out.display_scale = metrics.display_scale;
+    return out;
+}
+
+[[nodiscard]] u32 MapGamepadHeld(const platform::RawGamepadState& gp, const InputActionMap& map,
+                                 Vec2& analog_out) noexcept {
+    u32 mask = InputKeyNone;
+    for (const auto& [button, bit] : map.GamepadBindings()) {
+        if (button < kMaxGamepadButtonBits && (gp.buttons_down_mask & (u64{1u} << button)) != 0u) mask |= bit;
+    }
+    if (gp.left_trigger >= kTriggerPressThreshold) mask |= InputKeyLeftTrigger;
+    if (gp.right_trigger >= kTriggerPressThreshold) mask |= InputKeyRightTrigger;
+
+    const f32 len = std::hypot(gp.left_stick.x, gp.left_stick.y);
+    if (len >= kLeftStickDeadzone) {
+        analog_out = gp.left_stick;
+        if (std::abs(gp.left_stick.x) >= kLeftStickDirectionRatio * len) {
+            mask |= gp.left_stick.x < 0.0f ? InputKeyLeft : InputKeyRight;
+        }
+        if (std::abs(gp.left_stick.y) >= kLeftStickDirectionRatio * len) {
+            mask |= gp.left_stick.y < 0.0f ? InputKeyUp : InputKeyDown;
+        }
+    }
+    if (std::hypot(gp.right_stick.x, gp.right_stick.y) >= kRightStickThreshold &&
+        std::abs(gp.right_stick.x) >= std::abs(gp.right_stick.y)) {
+        mask |= gp.right_stick.x < 0.0f ? InputKeyPrevious : InputKeyNext;
+    }
+    return mask;
+}
+
+} // namespace
 
 bool SavePngRgba8(cstr path, u32 width, u32 height, MutByteSpan pixels) {
-#if defined(ENGINE_HAS_SDL3)
-  #if SDL_VERSION_ATLEAST(3, 4, 0)
-    constexpr u32 kRgbaBytesPerPixel = 4u;
-    if (path == nullptr || width == 0 || height == 0 ||
-        width > static_cast<u32>(std::numeric_limits<int>::max()) / kRgbaBytesPerPixel ||
-        height > static_cast<u32>(std::numeric_limits<int>::max()) ||
-        static_cast<u64>(width) * height * kRgbaBytesPerPixel != pixels.size()) {
-        return false;
-    }
-    SDL_Surface* surface =
-        SDL_CreateSurfaceFrom(static_cast<int>(width), static_cast<int>(height), SDL_PIXELFORMAT_RGBA32, pixels.data(),
-                              static_cast<int>(width * kRgbaBytesPerPixel));
-    if (surface == nullptr) return false;
-    const bool saved = SDL_SavePNG(surface, path);
-    SDL_DestroySurface(surface);
-    return saved;
-  #endif
-#endif
-    (void)path;
-    (void)width;
-    (void)height;
-    (void)pixels;
-    return false;
+    return platform::SavePngRgba8(path, width, height, pixels);
 }
 
 u64 QuerySystemRamMb() noexcept {
-#if defined(ENGINE_HAS_SDL3)
-    const int ram_mb = SDL_GetSystemRAM();
-    return ram_mb > 0 ? static_cast<u64>(ram_mb) : 0u;
-#else
-    return 0u;
-#endif
+    return platform::QuerySystemRamMb();
 }
 
 Str ResolveDefaultModulePath(StrView compiled, StrView argv0) {
-    if (compiled.empty()) return {};
-    namespace fs = std::filesystem;
-    const fs::path module = PathFromUtf8(compiled);
-    if (module.empty()) return {};
-    if (module.is_absolute()) return Str{compiled};
-
-    fs::path base;
-#if defined(ENGINE_HAS_SDL3)
-    if (const char* dir = SDL_GetBasePath(); dir && *dir) base = PathFromUtf8(dir);
-#endif
-    if (base.empty()) {
-        const fs::path argv_path = PathFromUtf8(argv0.empty() ? StrView{"openbof"} : argv0);
-        if (argv_path.empty()) return {};
-        std::error_code ec;
-        base = fs::absolute(argv_path, ec).parent_path();
-        if (ec || base.empty()) return Str{compiled};
-    }
-    return PathToUtf8((base / ".." / "lib" / module).lexically_normal());
+    return platform::ResolveDefaultModulePath(compiled, argv0);
 }
 
 bool HeadlessPlatform::Initialize(const WindowDesc& desc) {
-    m_size = UVec2{desc.width, desc.height};
-    const i32 w = static_cast<i32>(desc.width);
-    const i32 h = static_cast<i32>(desc.height);
-    m_display_input = DisplayInput{};
-    m_display_input.drawable_width = w;
-    m_display_input.drawable_height = h;
-    m_display_input.logical_width = w;
-    m_display_input.logical_height = h;
-    m_display_input.safe_area_logical = DisplayRectPx{0, 0, w, h};
+    if (!m_host.Initialize(desc)) return false;
+    m_display_input = DisplayInputFromMetrics(m_host.CurrentDisplayMetrics());
     m_display_layout = DetectWidescreenLayout(m_display_input);
-    m_closed = false;
     return true;
 }
 
-void HeadlessPlatform::PollEvents() {}
+void HeadlessPlatform::PollEvents() {
+    m_host.PollEvents();
+}
 
 void HeadlessPlatform::Shutdown() {
-    m_closed = true;
+    m_host.Shutdown();
 }
 
 SDLWindowPlatform::~SDLWindowPlatform() {
@@ -98,105 +84,23 @@ SDLWindowPlatform::~SDLWindowPlatform() {
 }
 
 bool SDLWindowPlatform::Initialize(const WindowDesc& desc) {
-#if defined(ENGINE_HAS_SDL3)
-    Shutdown();
-    // Each owner holds a subsystem reference until its own shutdown.
-    m_video_inited = SDL_InitSubSystem(SDL_INIT_VIDEO);
-    if (!m_video_inited) return false;
-    m_gamepad_inited = SDL_InitSubSystem(SDL_INIT_GAMEPAD);
-
-    const int w = static_cast<int>(desc.width > 0u ? desc.width : kDefaultWindowWidth);
-    const int h = static_cast<int>(desc.height > 0u ? desc.height : kDefaultWindowHeight);
-    const SDL_WindowFlags flags =
-        SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | (desc.fullscreen ? SDL_WINDOW_FULLSCREEN : 0u);
-    SDL_Window* win = SDL_CreateWindow(desc.title.c_str(), w, h, flags);
-    if (win == nullptr) {
-        Shutdown();
-        return false;
-    }
-
-    m_window = win;
-    if (m_gamepad_inited) detail::OpenConnectedGamepads(m_gamepads);
-    m_size = UVec2{static_cast<u32>(w), static_cast<u32>(h)};
-    m_display_input = DisplayInput{};
-    m_display_input.drawable_width = w;
-    m_display_input.drawable_height = h;
-    m_display_input.logical_width = w;
-    m_display_input.logical_height = h;
-    m_display_input.safe_area_logical = DisplayRectPx{0, 0, w, h};
-    detail::RefreshWindowDisplayMetrics(win, m_size, m_display_input, m_display_layout);
-    m_should_close = false;
-    m_has_focus = true;
+    if (!m_host.Initialize(desc)) return false;
+    SyncDisplayMetrics();
     m_input_mask = InputKeyNone;
-    m_key_down.fill(0u);
+    m_pressed_mask = InputKeyNone;
+    m_analog_move = Vec2{0.0f, 0.0f};
+    m_editor_toggle_pressed = false;
     return true;
-#else
-    (void)desc;
-    return false;
-#endif
 }
 
 void SDLWindowPlatform::WaitEventTimeoutMs(i32 timeout_ms) {
-#if defined(ENGINE_HAS_SDL3)
-    // A null destination waits without removing the oldest input event.
-    (void)SDL_WaitEventTimeout(nullptr, std::max<i32>(0, timeout_ms));
-    PollEvents();
-#else
-    (void)timeout_ms;
-#endif
+    m_host.WaitEventTimeoutMs(timeout_ms);
+    SyncStateFromHost();
 }
 
 void SDLWindowPlatform::PollEvents() {
-    detail::PollState state{m_window,
-                            m_should_close,
-                            m_size,
-                            m_display_input,
-                            m_display_layout,
-                            m_has_focus,
-                            m_gamepads,
-                            m_action_map,
-                            m_pressed_mask,
-                            m_mouse_mask,
-                            m_last_pressed_scancode,
-                            m_analog_move,
-                            m_mouse_state,
-                            m_editor_toggle_pressed,
-                            m_key_down.data(),
-                            m_key_down.size(),
-                            m_text_input_enabled,
-                            m_text_input_buffer,
-                            m_pressed_scancodes};
-    detail::PollSdlEvents(state, m_input_mask);
-}
-
-void SDLWindowPlatform::SetTextInputEnabled(bool enabled) noexcept {
-    m_text_input_enabled = enabled;
-    if (!enabled) m_text_input_buffer.clear();
-#if defined(ENGINE_HAS_SDL3)
-    if (m_window == nullptr) return;
-    auto* win = static_cast<SDL_Window*>(m_window);
-    if (enabled) {
-        (void)SDL_StartTextInput(win);
-    } else {
-        (void)SDL_StopTextInput(win);
-    }
-#endif
-}
-
-Str SDLWindowPlatform::TakeTextInput() {
-    Str out;
-    out.swap(m_text_input_buffer);
-    return out;
-}
-
-std::vector<u32> SDLWindowPlatform::DrainPressedScancodes() {
-    std::vector<u32> out;
-    out.swap(m_pressed_scancodes);
-    return out;
-}
-
-void SDLWindowPlatform::Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept {
-    detail::RumbleGamepads(m_gamepads, low_frequency, high_frequency, duration_ms);
+    m_host.PollEvents();
+    SyncStateFromHost();
 }
 
 bool SDLWindowPlatform::ConsumeEditorTogglePressed() noexcept {
@@ -206,36 +110,54 @@ bool SDLWindowPlatform::ConsumeEditorTogglePressed() noexcept {
 }
 
 void SDLWindowPlatform::Shutdown() {
-    detail::CloseAllGamepads(m_gamepads);
-#if defined(ENGINE_HAS_SDL3)
-    if (m_window != nullptr) {
-        if (m_text_input_enabled) (void)SDL_StopTextInput(static_cast<SDL_Window*>(m_window));
-        SDL_DestroyWindow(static_cast<SDL_Window*>(m_window));
-        m_window = nullptr;
-    }
-    if (m_gamepad_inited) {
-        SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
-        m_gamepad_inited = false;
-    }
-    if (m_video_inited) {
-        SDL_QuitSubSystem(SDL_INIT_VIDEO);
-        m_video_inited = false;
-    }
-#endif
-    m_should_close = true;
-    m_text_input_enabled = false;
-    m_mouse_mask = m_pressed_mask = m_input_mask = m_last_pressed_scancode = InputKeyNone;
+    m_host.Shutdown();
+    m_input_mask = InputKeyNone;
+    m_pressed_mask = InputKeyNone;
     m_analog_move = Vec2{0.0f, 0.0f};
-    m_mouse_state = MouseState{};
     m_editor_toggle_pressed = false;
-    m_key_down.fill(0u);
-    m_text_input_buffer.clear();
-    m_pressed_scancodes.clear();
 }
 
-bool SDLWindowPlatform::IsKeyDown(u32 scancode) const noexcept {
-    if (scancode >= m_key_down.size()) return false;
-    return m_key_down[scancode] != 0u;
+void SDLWindowPlatform::SyncDisplayMetrics() noexcept {
+    m_display_input = DisplayInputFromMetrics(m_host.CurrentDisplayMetrics());
+    m_display_layout = DetectWidescreenLayout(m_display_input);
+}
+
+void SDLWindowPlatform::SyncStateFromHost() noexcept {
+    SyncDisplayMetrics();
+    if (!m_host.HasFocus()) {
+        m_input_mask = InputKeyNone;
+        m_pressed_mask = InputKeyNone;
+        m_analog_move = Vec2{0.0f, 0.0f};
+        m_editor_toggle_pressed = false;
+        return;
+    }
+
+    u32 pressed = InputKeyNone;
+    for (const u32 sc : m_host.FramePressedKeys()) {
+        if (sc == kScancodeF12) m_editor_toggle_pressed = true;
+        pressed |= m_action_map.ActionMaskForKey(sc);
+    }
+    for (const u32 button : m_host.FramePressedGamepadButtons()) {
+        pressed |= m_action_map.ActionMaskForGamepadButton(button);
+    }
+
+    const MouseState ms = m_host.CurrentMouseState();
+    if ((ms.pressed_buttons & kMouseButtonLeft) != 0u) pressed |= InputKeyConfirm;
+    if ((ms.pressed_buttons & kMouseButtonRight) != 0u) pressed |= InputKeyCancel;
+    if (ms.wheel_y > 0) pressed |= InputKeyUp;
+    if (ms.wheel_y < 0) pressed |= InputKeyDown;
+
+    u32 held = InputKeyNone;
+    if ((ms.held_buttons & kMouseButtonLeft) != 0u) held |= InputKeyConfirm;
+    if ((ms.held_buttons & kMouseButtonRight) != 0u) held |= InputKeyCancel;
+    for (const auto& [key, bit] : m_action_map.KeyBindings()) {
+        if (m_host.IsKeyDown(key)) held |= bit;
+    }
+    m_analog_move = Vec2{0.0f, 0.0f};
+    held |= MapGamepadHeld(m_host.CurrentGamepadState(), m_action_map, m_analog_move);
+
+    m_pressed_mask = pressed | (held & ~m_input_mask);
+    m_input_mask = held;
 }
 
 } // namespace client

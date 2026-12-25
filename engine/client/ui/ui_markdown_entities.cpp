@@ -1,3 +1,5 @@
+#include <engine/core/utf8.hpp>
+
 #include "ui_markdown_internal.hpp"
 
 namespace client::detail {
@@ -17,46 +19,8 @@ namespace {
 }
 
 constexpr u32 kMaxUnicodeCodepoint = 0x10FFFFu;
-constexpr u32 kSurrogateStart = 0xD800u;
-constexpr u32 kSurrogateEnd = 0xDFFFu;
-constexpr u32 kReplacementCodepoint = 0xFFFDu;
-constexpr u32 kMaxOneByteCp = 0x7Fu;
-constexpr u32 kMaxTwoByteCp = 0x7FFu;
-constexpr u32 kMaxThreeByteCp = 0xFFFFu;
-constexpr u32 kUtf8TwoByteTag = 0xC0u;
-constexpr u32 kUtf8TwoByteMask = 0x1Fu;
-constexpr u32 kUtf8ThreeByteTag = 0xE0u;
-constexpr u32 kUtf8ThreeByteMask = 0x0Fu;
-constexpr u32 kUtf8FourByteTag = 0xF0u;
-constexpr u32 kUtf8FourByteMask = 0x07u;
-constexpr u32 kUtf8ContTag = 0x80u;
-constexpr u32 kUtf8ContMask = 0x3Fu;
-constexpr u32 kUtf8Shift1 = 6u;
-constexpr u32 kUtf8Shift2 = 12u;
-constexpr u32 kUtf8Shift3 = 18u;
 constexpr int kHexAlphaBase = 10;
 constexpr usize kMinNumericEntityLen = 4u;
-
-void AppendUtf8Cp(Str& out, u32 cp) {
-    if (cp == 0u || cp > kMaxUnicodeCodepoint || (cp >= kSurrogateStart && cp <= kSurrogateEnd)) {
-        cp = kReplacementCodepoint;
-    }
-    if (cp <= kMaxOneByteCp) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp <= kMaxTwoByteCp) {
-        out.push_back(static_cast<char>(kUtf8TwoByteTag | ((cp >> kUtf8Shift1) & kUtf8TwoByteMask)));
-        out.push_back(static_cast<char>(kUtf8ContTag | (cp & kUtf8ContMask)));
-    } else if (cp <= kMaxThreeByteCp) {
-        out.push_back(static_cast<char>(kUtf8ThreeByteTag | ((cp >> kUtf8Shift2) & kUtf8ThreeByteMask)));
-        out.push_back(static_cast<char>(kUtf8ContTag | ((cp >> kUtf8Shift1) & kUtf8ContMask)));
-        out.push_back(static_cast<char>(kUtf8ContTag | (cp & kUtf8ContMask)));
-    } else {
-        out.push_back(static_cast<char>(kUtf8FourByteTag | ((cp >> kUtf8Shift3) & kUtf8FourByteMask)));
-        out.push_back(static_cast<char>(kUtf8ContTag | ((cp >> kUtf8Shift2) & kUtf8ContMask)));
-        out.push_back(static_cast<char>(kUtf8ContTag | ((cp >> kUtf8Shift1) & kUtf8ContMask)));
-        out.push_back(static_cast<char>(kUtf8ContTag | (cp & kUtf8ContMask)));
-    }
-}
 
 [[nodiscard]] int HexDigit(char c) noexcept {
     if (c >= '0' && c <= '9') return c - '0';
@@ -84,7 +48,7 @@ void AppendUtf8Cp(Str& out, u32 cp) {
         if (cp <= kMaxUnicodeCodepoint / base) cp = (cp * base) + static_cast<u32>(d);
     }
     if (!any || i + 1u != ent.size() || ent[i] != ';') return false;
-    AppendUtf8Cp(out, cp);
+    core::AppendUtf8Codepoint(out, cp);
     return true;
 }
 

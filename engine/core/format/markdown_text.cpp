@@ -1,3 +1,5 @@
+#include <engine/core/utf8.hpp>
+
 #include "markdown_internal.hpp"
 
 extern "C" {
@@ -27,13 +29,12 @@ constexpr bool IsAsciiAlnum(char ch) noexcept {
 
 constexpr u8 kUtf8AsciiLimit = 0x80u;
 constexpr u8 kUtf8ContMask = 0xC0u, kUtf8ContPrefix = 0x80u, kUtf8ContPayloadMask = 0x3Fu;
-constexpr u8 kUtf8Lead2Min = 0xC2u, kUtf8Lead2Max = 0xDFu, kUtf8Lead2Prefix = 0xC0u, kUtf8Lead2Mask = 0x1Fu;
-constexpr u8 kUtf8Lead3Min = 0xE0u, kUtf8Lead3Max = 0xEFu, kUtf8Lead3Prefix = 0xE0u, kUtf8Lead3Mask = 0x0Fu;
-constexpr u8 kUtf8Lead4Min = 0xF0u, kUtf8Lead4Max = 0xF4u, kUtf8Lead4Prefix = 0xF0u, kUtf8Lead4Mask = 0x07u;
+constexpr u8 kUtf8Lead2Min = 0xC2u, kUtf8Lead2Max = 0xDFu, kUtf8Lead2Mask = 0x1Fu;
+constexpr u8 kUtf8Lead3Min = 0xE0u, kUtf8Lead3Max = 0xEFu, kUtf8Lead3Mask = 0x0Fu;
+constexpr u8 kUtf8Lead4Min = 0xF0u, kUtf8Lead4Max = 0xF4u, kUtf8Lead4Mask = 0x07u;
 constexpr usize kUtf8FourByteExtra = 3u;
-constexpr u32 kUtf8Shift6 = 6u, kUtf8Shift12 = 12u, kUtf8Shift18 = 18u;
-constexpr u32 kUnicode1ByteMax = 0x7Fu, kUnicode2ByteMin = 0x800u, kUnicode2ByteMax = 0x7FFu;
-constexpr u32 kUnicode3ByteMax = 0xFFFFu, kUnicode4ByteMin = 0x10000u, kUnicodeMax = 0x10FFFFu;
+constexpr u32 kUtf8Shift6 = 6u;
+constexpr u32 kUnicode2ByteMin = 0x800u, kUnicode4ByteMin = 0x10000u, kUnicodeMax = 0x10FFFFu;
 constexpr u32 kSurrogateMin = 0xD800u, kSurrogateMax = 0xDFFFu, kReplacementChar = 0xFFFDu;
 constexpr u8 kAsciiControlLimit = 0x20u, kAsciiDel = 0x7Fu;
 constexpr int kHexAlphaValueBase = 10;
@@ -65,24 +66,7 @@ bool ValidUtf8Codepoint(usize extra, u32 codepoint) noexcept {
 }
 
 void AppendUtf8(Str& out, u32 codepoint) {
-    if (codepoint == 0u || codepoint > kUnicodeMax || (codepoint >= kSurrogateMin && codepoint <= kSurrogateMax)) {
-        codepoint = kReplacementChar;
-    }
-    if (codepoint <= kUnicode1ByteMax) {
-        out.push_back(static_cast<char>(codepoint));
-    } else if (codepoint <= kUnicode2ByteMax) {
-        out.push_back(static_cast<char>(kUtf8Lead2Prefix | ((codepoint >> kUtf8Shift6) & kUtf8Lead2Mask)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | (codepoint & kUtf8ContPayloadMask)));
-    } else if (codepoint <= kUnicode3ByteMax) {
-        out.push_back(static_cast<char>(kUtf8Lead3Prefix | ((codepoint >> kUtf8Shift12) & kUtf8Lead3Mask)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | ((codepoint >> kUtf8Shift6) & kUtf8ContPayloadMask)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | (codepoint & kUtf8ContPayloadMask)));
-    } else {
-        out.push_back(static_cast<char>(kUtf8Lead4Prefix | ((codepoint >> kUtf8Shift18) & kUtf8Lead4Mask)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | ((codepoint >> kUtf8Shift12) & kUtf8ContPayloadMask)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | ((codepoint >> kUtf8Shift6) & kUtf8ContPayloadMask)));
-        out.push_back(static_cast<char>(kUtf8ContPrefix | (codepoint & kUtf8ContPayloadMask)));
-    }
+    core::AppendUtf8Codepoint(out, codepoint);
 }
 
 int EntityDigitValue(char ch, bool hex) noexcept {

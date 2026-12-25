@@ -53,7 +53,7 @@ include(cmake/game.cmake)
 
 set(_sdk_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/include")
 foreach(_h IN ITEMS types.hpp ecs.hpp game_api.hpp host_bridge.hpp menu_edit.hpp render.hpp ui.hpp)
-	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/abi/${_h}" "${_sdk_staged_inc}/openbof/sdk/${_h}" COPYONLY)
+	configure_file("${CMAKE_CURRENT_SOURCE_DIR}/cpp/${_h}" "${_sdk_staged_inc}/openbof/sdk/${_h}" COPYONLY)
 endforeach()
 
 add_library(openbof_sdk_api INTERFACE)

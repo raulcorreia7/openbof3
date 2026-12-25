@@ -150,6 +150,73 @@ void MixReverbGenericChunkRt(f32* ENGINE_RESTRICT out, const f32* ENGINE_RESTRIC
     lp_r = cur_lp_r;
 }
 
+template <typename FdnState>
+void StepFdnFrameRt(FdnState& st, usize cursor, f32 in_l, f32 in_r, f32 dry_feed, f32 wet, f32* out_frame, u32 channels,
+                    bool flush_denorms) noexcept {
+    constexpr usize kMask = FdnState::kDelayFrames - 1u;
+    std::array<f32, kFdnLines> tap{};
+    f32 wet_l = 0.0f;
+    f32 wet_r = 0.0f;
+    for (usize k = 0u; k < kFdnLines; ++k) {
+        const usize ridx = (cursor + FdnState::kDelayFrames - kFdnDelays[k]) & kMask;
+        const f32 d = st.lines[k][ridx];
+        st.lp[k] = d * kFdnOneMinusDamp + st.lp[k] * kFdnDamp;
+        tap[k] = st.lp[k];
+        if ((k & 1u) == 0u) {
+            wet_l += d;
+        } else {
+            wet_r += d;
+        }
+    }
+
+    Hadamard8InPlace(tap);
+
+    const f32 inj_l = in_l * dry_feed;
+    const f32 inj_r = in_r * dry_feed;
+    for (usize k = 0u; k < kFdnLines; ++k) {
+        const f32 sign = (k & 2u) == 0u ? 1.0f : -1.0f;
+        const f32 inj = ((k & 1u) == 0u ? inj_l : inj_r) * sign;
+        st.lines[k][cursor] = inj + tap[k] * kFdnFeedback;
+    }
+
+    if (flush_denorms) {
+        for (usize k = 0u; k < kFdnLines; ++k) st.lp[k] = FlushReverbDenormRt(st.lp[k]);
+    }
+
+    if (channels == 2u) {
+        out_frame[0] = in_l + wet_l * kFdnOutputScale * wet;
+        out_frame[1] = in_r + wet_r * kFdnOutputScale * wet;
+    } else {
+        const f32 wet_mono = 0.5f * (wet_l + wet_r) * kFdnOutputScale * wet;
+        for (u32 c = 0u; c < channels; ++c) out_frame[c] += wet_mono;
+    }
+}
+
+template <typename FdnState> void ResetFdnReverbStateRt(FdnState& st) noexcept {
+    for (auto& line : st.lines) line.fill(0.0f);
+    st.lp.fill(0.0f);
+    st.cursor = 0u;
+    st.wet = 0.0f;
+    st.active = false;
+}
+
+void DispatchCombChunkRt(f32* out, const f32* read_l, const f32* read_r, f32* write_l, f32* write_r, usize chunk,
+                         u32 channels, f32 dry_feed, f32 wet_target, f32 wet_step, f32& wet, f32& lp_l,
+                         f32& lp_r) noexcept {
+    if (channels != 2u) {
+        MixReverbGenericChunkRt(out, read_l, read_r, write_l, write_r, chunk, channels, dry_feed, wet_target, wet_step,
+                                wet, lp_l, lp_r);
+        return;
+    }
+    if (wet == wet_target) {
+        MixReverbStereoChunkRt<false>(out, read_l, read_r, write_l, write_r, chunk, dry_feed, wet_target, wet_step, wet,
+                                      lp_l, lp_r);
+    } else {
+        MixReverbStereoChunkRt<true>(out, read_l, read_r, write_l, write_r, chunk, dry_feed, wet_target, wet_step, wet,
+                                     lp_l, lp_r);
+    }
+}
+
 } // namespace
 
 void SoundWorld::ApplyFdnReverbRt(f32* out_interleaved, u32 frames, u32 channels, bool active_request) noexcept {
@@ -168,65 +235,19 @@ void SoundWorld::ApplyFdnReverbRt(f32* out_interleaved, u32 frames, u32 channels
 
     usize cursor = st.cursor;
     f32 wet = st.wet;
-    std::array<f32, kFdnLines> tap{};
-
     for (u32 f = 0u; f < frames; ++f) {
         wet = StepWetRt(wet, wet_target, wet_step);
         const usize off = static_cast<usize>(f) * channels;
         const f32 in_l = out_interleaved[off];
         const f32 in_r = channels >= 2u ? out_interleaved[off + 1u] : in_l;
-
-        f32 wet_l = 0.0f;
-        f32 wet_r = 0.0f;
-        for (usize k = 0u; k < kFdnLines; ++k) {
-            const usize ridx = (cursor + FdnReverbState::kDelayFrames - kFdnDelays[k]) & kMask;
-            const f32 d = st.lines[k][ridx];
-            st.lp[k] = d * kFdnOneMinusDamp + st.lp[k] * kFdnDamp;
-            tap[k] = st.lp[k];
-            if ((k & 1u) == 0u) {
-                wet_l += d;
-            } else {
-                wet_r += d;
-            }
-        }
-
-        Hadamard8InPlace(tap);
-
-        const f32 inj_l = in_l * dry_feed;
-        const f32 inj_r = in_r * dry_feed;
-        for (usize k = 0u; k < kFdnLines; ++k) {
-            const f32 sign = (k & 2u) == 0u ? 1.0f : -1.0f;
-            const f32 inj = ((k & 1u) == 0u ? inj_l : inj_r) * sign;
-            st.lines[k][cursor] = inj + tap[k] * kFdnFeedback;
-        }
-
-        if ((f & (kReverbDenormSubChunk - 1u)) == (kReverbDenormSubChunk - 1u)) {
-            for (usize k = 0u; k < kFdnLines; ++k) {
-                st.lp[k] = FlushReverbDenormRt(st.lp[k]);
-            }
-        }
-
-        if (channels == 2u) {
-            out_interleaved[off] = in_l + wet_l * kFdnOutputScale * wet;
-            out_interleaved[off + 1u] = in_r + wet_r * kFdnOutputScale * wet;
-        } else {
-            const f32 wet_mono = 0.5f * (wet_l + wet_r) * kFdnOutputScale * wet;
-            for (u32 c = 0u; c < channels; ++c) out_interleaved[off + c] += wet_mono;
-        }
-
+        const bool flush = (f & (kReverbDenormSubChunk - 1u)) == (kReverbDenormSubChunk - 1u);
+        StepFdnFrameRt(st, cursor, in_l, in_r, dry_feed, wet, out_interleaved + off, channels, flush);
         cursor = (cursor + 1u) & kMask;
     }
 
     st.cursor = cursor;
     st.wet = wet;
-
-    if (!active_request && wet <= 0.0f) {
-        for (auto& line : st.lines) line.fill(0.0f);
-        st.lp.fill(0.0f);
-        st.cursor = 0u;
-        st.wet = 0.0f;
-        st.active = false;
-    }
+    if (!active_request && wet <= 0.0f) ResetFdnReverbStateRt(st);
 }
 
 void SoundWorld::ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) noexcept {
@@ -265,24 +286,10 @@ void SoundWorld::ApplyReverbRt(f32* out_interleaved, u32 frames, u32 channels) n
         const usize read_l = (cursor + kReverbDelayFrames - kReverbDelayL) & kMask;
         const usize read_r = (cursor + kReverbDelayFrames - kReverbDelayR) & kMask;
         // Capping chunk at kReverbDelayL guarantees disjoint read/write spans with zero modulo indexing.
-        usize chunk = std::min(remaining, kReverbDelayL);
-        chunk = std::min(chunk, kReverbDelayFrames - cursor);
-        chunk = std::min(chunk, kReverbDelayFrames - read_l);
-        chunk = std::min(chunk, kReverbDelayFrames - read_r);
-
-        if (channels == 2u) {
-            if (wet == wet_target) {
-                MixReverbStereoChunkRt<false>(out, delay_l + read_l, delay_r + read_r, delay_l + cursor,
-                                              delay_r + cursor, chunk, dry_feed, wet_target, wet_step, wet, lp_l, lp_r);
-            } else {
-                MixReverbStereoChunkRt<true>(out, delay_l + read_l, delay_r + read_r, delay_l + cursor,
-                                             delay_r + cursor, chunk, dry_feed, wet_target, wet_step, wet, lp_l, lp_r);
-            }
-        } else {
-            MixReverbGenericChunkRt(out, delay_l + read_l, delay_r + read_r, delay_l + cursor, delay_r + cursor, chunk,
-                                    channels, dry_feed, wet_target, wet_step, wet, lp_l, lp_r);
-        }
-
+        usize chunk = std::min({remaining, kReverbDelayL, kReverbDelayFrames - cursor, kReverbDelayFrames - read_l,
+                                kReverbDelayFrames - read_r});
+        DispatchCombChunkRt(out, delay_l + read_l, delay_r + read_r, delay_l + cursor, delay_r + cursor, chunk,
+                            channels, dry_feed, wet_target, wet_step, wet, lp_l, lp_r);
         cursor = (cursor + chunk) & kMask;
         out += chunk * channels;
         remaining -= chunk;

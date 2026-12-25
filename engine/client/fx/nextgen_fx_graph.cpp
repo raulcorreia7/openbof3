@@ -92,6 +92,183 @@ struct FxCompositeUniforms {
     return device.UploadTextureRgba8(out, ByteSpan{rgba});
 }
 
+#ifdef ENGINE_HAS_SLANG
+struct FxCompiledShaders {
+    std::vector<byte> fs_vert;
+    std::vector<byte> rc_frag;
+    std::vector<byte> comp_frag;
+    std::vector<byte> scene_vert;
+    std::vector<byte> scene_frag;
+};
+
+[[nodiscard]] bool CompileFxShaders(rhi::ShaderCache& cache, FxCompiledShaders& out) {
+    const Str scene_frag_src = Str{FindEmbeddedShader("common/scene_header.glsl").value_or(StrView{})} +
+                               Str{FindEmbeddedShader("scene/scene.frag").value_or(StrView{})};
+    return CompileSpirv(cache, "fx_fs.vs"_id, "fullscreen.vert",
+                        FindEmbeddedShader("post/fullscreen.vert").value_or(StrView{}), rhi::ShaderStage::Vertex,
+                        out.fs_vert) &&
+           CompileSpirv(cache, "fx_rc.fs"_id, "radiance_cascades.frag",
+                        FindEmbeddedShader("post/radiance_cascades.frag").value_or(StrView{}),
+                        rhi::ShaderStage::Fragment, out.rc_frag) &&
+           CompileSpirv(cache, "fx_comp.fs"_id, "hd2d_composite.frag",
+                        FindEmbeddedShader("post/hd2d_composite.frag").value_or(StrView{}), rhi::ShaderStage::Fragment,
+                        out.comp_frag) &&
+           CompileSpirv(cache, "fx_part.vs"_id, "scene.vert",
+                        FindEmbeddedShader("scene/scene.vert").value_or(StrView{}), rhi::ShaderStage::Vertex,
+                        out.scene_vert) &&
+           CompileSpirv(cache, "fx_part.fs"_id, "scene.frag", scene_frag_src, rhi::ShaderStage::Fragment,
+                        out.scene_frag);
+}
+
+[[nodiscard]] bool CreateSlangFxPipelines(rhi::Device& device, rhi::TextureFormat output_format,
+                                          rhi::ShaderCache* external_cache, rhi::PipelineHandle& radiance_pso,
+                                          rhi::PipelineHandle& tonemap_pso, rhi::PipelineHandle& particle_pso) {
+    rhi::ShaderCache local_cache;
+    rhi::ShaderCache& cache = external_cache != nullptr ? *external_cache : local_cache;
+    FxCompiledShaders shaders{};
+    if (!CompileFxShaders(cache, shaders)) return false;
+
+    rhi::GraphicsPipelineDesc rc_desc{};
+    rc_desc.vertex_spirv = shaders.fs_vert;
+    rc_desc.fragment_spirv = shaders.rc_frag;
+    rc_desc.color_format = rhi::TextureFormat::RGBA16Float;
+    rc_desc.num_fragment_samplers = kRadianceSamplerCount;
+    rc_desc.num_fragment_uniform_buffers = 1u;
+    rc_desc.debug_name = "fx_rc_gi";
+    radiance_pso = device.CreateGraphicsPipeline(rc_desc);
+
+    rhi::GraphicsPipelineDesc comp_desc{};
+    comp_desc.vertex_spirv = shaders.fs_vert;
+    comp_desc.fragment_spirv = shaders.comp_frag;
+    comp_desc.color_format = output_format;
+    comp_desc.num_fragment_samplers = 2u;
+    comp_desc.num_fragment_uniform_buffers = 1u;
+    comp_desc.debug_name = "fx_tonemap";
+    tonemap_pso = device.CreateGraphicsPipeline(comp_desc);
+
+    const std::array<rhi::VertexAttributeDesc, kParticleAttrCount> part_attrs{{
+        {0u, 0u, rhi::VertexFormat::Float3, offsetof(FxParticleVertex, position)},
+        {1u, 0u, rhi::VertexFormat::Float2, offsetof(FxParticleVertex, texel)},
+        {2u, 0u, rhi::VertexFormat::Float4, offsetof(FxParticleVertex, color)},
+    }};
+    rhi::GraphicsPipelineDesc part_desc{};
+    part_desc.vertex_spirv = shaders.scene_vert;
+    part_desc.fragment_spirv = shaders.scene_frag;
+    part_desc.vertex_stride = sizeof(FxParticleVertex);
+    part_desc.vertex_attributes = part_attrs;
+    part_desc.color_format = rhi::TextureFormat::RGBA16Float;
+    part_desc.enable_blend = true;
+    part_desc.blend_state = rhi::BlendState::Additive;
+    part_desc.num_fragment_samplers = 1u;
+    part_desc.debug_name = "fx_particles";
+    particle_pso = device.CreateGraphicsPipeline(part_desc);
+
+    return device.Valid(radiance_pso) && device.Valid(tonemap_pso) && device.Valid(particle_pso);
+}
+#endif
+
+[[nodiscard]] FGResourceHandle ImportOrCreateFxTexture(FrameGraph& fg, rhi::TextureHandle ext, u32 w, u32 h,
+                                                       rhi::TextureFormat fmt, cstr name) noexcept {
+    const rhi::TextureDesc desc{w, h, 1u, fmt, name, true, true};
+    return ext.Valid() ? fg.ImportTexture(ext, desc) : fg.CreateTexture(desc);
+}
+
+struct FxCascadeResources {
+    rhi::PipelineHandle radiance_pso{};
+    rhi::SamplerHandle linear{};
+    rhi::SamplerHandle nearest{};
+    rhi::TextureHandle black_tex{};
+};
+
+void AddRadianceCascadePasses(FrameGraph& fg, u32 width, u32 height, FGResourceHandle scene_emissive,
+                              FGResourceHandle scene_depth, const NextGenFxFrameParams& params,
+                              const FxCascadeResources& res, NextGenFxBuildResult& result) noexcept {
+    const u32 levels = std::min(params.radiance_cascades, kRadianceCascadeLevels);
+    if (levels == 0u) return;
+
+    const u32 half_w = HalfExtent(width);
+    const u32 half_h = HalfExtent(height);
+    FGResourceHandle prev_cascade{};
+    for (u32 i = 0u; i < levels; ++i) {
+        const u32 level_idx = levels - 1u - i;
+        const FGResourceHandle out = fg.CreateTexture(
+            rhi::TextureDesc{half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, Str{kFxCascadeTexNames[level_idx]}});
+        std::array<FGResourceAccess, kMaxCascadePassAccesses> acc{};
+        usize acc_count = 0u;
+        acc[acc_count++] = FGResourceAccess{scene_emissive, FGAccess::Read};
+        acc[acc_count++] = FGResourceAccess{scene_depth, FGAccess::Read};
+        if (prev_cascade.Valid()) acc[acc_count++] = FGResourceAccess{prev_cascade, FGAccess::Read};
+        acc[acc_count++] = FGResourceAccess{out, FGAccess::Write};
+
+        const RadianceCascadeUniforms rc_u{
+            Vec4{static_cast<f32>(level_idx), static_cast<f32>(levels), kDefaultFxRayLengthUv,
+                 static_cast<f32>(kDefaultFxRaySteps)},
+            Vec4{kDefaultFxCoarseWeight, params.gi_emissive_gain, 1.0f / static_cast<f32>(half_w),
+                 1.0f / static_cast<f32>(half_h)},
+        };
+
+        fg.AddPass(FGPassDesc{
+            kFxCascadePassNames[level_idx],
+            Span<const FGResourceAccess>{acc.data(), acc_count},
+            false,
+            fg.AllocCallback([&fg, out, scene_emissive, scene_depth, prev_cascade, rc_u, res,
+                              label = kFxCascadePassNames[level_idx]](rhi::Device& dev, rhi::CommandListHandle cmd) {
+                const std::array targets{fg.PhysicalTexture(out)};
+                dev.CmdBeginPass(cmd, rhi::RenderPassDesc{label, targets, {}, false, Vec4{0.0f}});
+                dev.CmdBindPipeline(cmd, res.radiance_pso);
+                const rhi::TextureHandle em_tex = fg.PhysicalTexture(scene_emissive);
+                const rhi::TextureHandle dp_tex = fg.PhysicalTexture(scene_depth);
+                const rhi::TextureHandle coarse_tex =
+                    prev_cascade.Valid() ? fg.PhysicalTexture(prev_cascade) : res.black_tex;
+                (void)dev.CmdBindFragmentSampler(cmd, em_tex.Valid() ? em_tex : res.black_tex, res.linear, 0u);
+                (void)dev.CmdBindFragmentSampler(cmd, dp_tex.Valid() ? dp_tex : res.black_tex, res.nearest, 1u);
+                (void)dev.CmdBindFragmentSampler(cmd, coarse_tex.Valid() ? coarse_tex : res.black_tex, res.linear, 2u);
+                (void)dev.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&rc_u, 1u}));
+                dev.CmdDraw(cmd, kFullscreenTriVerts, 1u);
+                dev.CmdEndPass(cmd);
+            }),
+        });
+        prev_cascade = out;
+    }
+    result.gi_radiance = prev_cascade;
+    result.active_cascades = levels;
+}
+
+void AddCompositePass(FrameGraph& fg, FGResourceHandle hdr_scene, FGResourceHandle gi_radiance,
+                      FGResourceHandle ldr_output, const NextGenFxFrameParams& params, rhi::PipelineHandle tonemap_pso,
+                      rhi::SamplerHandle linear, rhi::TextureHandle black_tex) noexcept {
+    const f32 gi_gain = gi_radiance.Valid() ? params.gi_strength : 0.0f;
+    const FxCompositeUniforms comp_u{
+        Vec4{params.exposure, params.contrast, params.saturation, TonemapOperatorCode(params.tonemap)},
+        Vec4{gi_gain, params.vignette_intensity, kDefaultVignetteRoundness, kDefaultVignetteSmoothness},
+        Vec4{0.0f, 0.0f, 0.0f, 0.0f},
+    };
+    std::array<FGResourceAccess, kMaxCompositePassAccesses> comp_acc{};
+    usize comp_count = 0u;
+    comp_acc[comp_count++] = FGResourceAccess{hdr_scene, FGAccess::Read};
+    if (gi_radiance.Valid()) comp_acc[comp_count++] = FGResourceAccess{gi_radiance, FGAccess::Read};
+    comp_acc[comp_count++] = FGResourceAccess{ldr_output, FGAccess::Write};
+
+    fg.AddPass(FGPassDesc{
+        "fx_hdr_tonemap",
+        Span<const FGResourceAccess>{comp_acc.data(), comp_count},
+        true,
+        fg.AllocCallback([&fg, hdr_scene, gi = gi_radiance, ldr_output, comp_u, tonemap_pso, linear,
+                          black_tex](rhi::Device& dev, rhi::CommandListHandle cmd) {
+            const std::array targets{fg.PhysicalTexture(ldr_output)};
+            dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"fx_hdr_tonemap", targets, {}, false, Vec4{0.0f}});
+            dev.CmdBindPipeline(cmd, tonemap_pso);
+            const rhi::TextureHandle hdr_tex = fg.PhysicalTexture(hdr_scene);
+            const rhi::TextureHandle gi_tex = gi.Valid() ? fg.PhysicalTexture(gi) : black_tex;
+            (void)dev.CmdBindFragmentSampler(cmd, hdr_tex.Valid() ? hdr_tex : black_tex, linear, 0u);
+            (void)dev.CmdBindFragmentSampler(cmd, gi_tex.Valid() ? gi_tex : black_tex, linear, 1u);
+            (void)dev.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&comp_u, 1u}));
+            dev.CmdDraw(cmd, kFullscreenTriVerts, 1u);
+            dev.CmdEndPass(cmd);
+        }),
+    });
+}
+
 } // namespace
 
 bool NextGenFxGraph::Initialize(rhi::Device& device, rhi::TextureFormat output_format, usize max_particles,
@@ -104,23 +281,17 @@ bool NextGenFxGraph::Initialize(rhi::Device& device, rhi::TextureFormat output_f
 
     m_linear = device.CreateSampler(rhi::SamplerDesc{true, false, false, 1.0f});
     m_nearest = device.CreateSampler(rhi::SamplerDesc{false, false, false, 1.0f});
-    if (!device.Valid(m_linear) || !device.Valid(m_nearest)) {
-        Shutdown(device);
-        return false;
-    }
-
     const std::array<byte, kRgba8Channels> black_px{kChannelZero, kChannelZero, kChannelZero, kChannelMax};
     const std::array<byte, kRgba8Channels> white_px{kChannelMax, kChannelMax, kChannelMax, kChannelMax};
-    if (!CreateSolid1x1Texture(device, m_black_tex, black_px, "fx_black") ||
-        !CreateSolid1x1Texture(device, m_white_tex, white_px, "fx_white")) {
-        Shutdown(device);
-        return false;
-    }
-
     const usize vb_bytes = m_max_particles * kParticleQuadVerts * sizeof(FxParticleVertex);
     m_particle_vb = device.CreateBuffer(
         rhi::BufferDesc{vb_bytes, static_cast<u32>(sizeof(FxParticleVertex)), "fx_part_vb", rhi::BufferUsage::Vertex});
-    if (!device.Valid(m_particle_vb)) {
+
+    const bool base_ok = device.Valid(m_linear) && device.Valid(m_nearest) &&
+                         CreateSolid1x1Texture(device, m_black_tex, black_px, "fx_black") &&
+                         CreateSolid1x1Texture(device, m_white_tex, white_px, "fx_white") &&
+                         device.Valid(m_particle_vb);
+    if (!base_ok) {
         Shutdown(device);
         return false;
     }
@@ -140,72 +311,8 @@ bool NextGenFxGraph::Initialize(rhi::Device& device, rhi::TextureFormat output_f
     }
 
 #ifdef ENGINE_HAS_SLANG
-    rhi::ShaderCache local_cache;
-    rhi::ShaderCache& cache = external_cache != nullptr ? *external_cache : local_cache;
-
-    std::vector<byte> fs_vert;
-    std::vector<byte> rc_frag;
-    std::vector<byte> comp_frag;
-    std::vector<byte> scene_vert;
-    std::vector<byte> scene_frag;
-
-    const Str scene_frag_src = Str{FindEmbeddedShader("common/scene_header.glsl").value_or(StrView{})} +
-                               Str{FindEmbeddedShader("scene/scene.frag").value_or(StrView{})};
-
-    const bool compiled_all =
-        CompileSpirv(cache, "fx_fs.vs"_id, "fullscreen.vert",
-                     FindEmbeddedShader("post/fullscreen.vert").value_or(StrView{}), rhi::ShaderStage::Vertex,
-                     fs_vert) &&
-        CompileSpirv(cache, "fx_rc.fs"_id, "radiance_cascades.frag",
-                     FindEmbeddedShader("post/radiance_cascades.frag").value_or(StrView{}), rhi::ShaderStage::Fragment,
-                     rc_frag) &&
-        CompileSpirv(cache, "fx_comp.fs"_id, "hd2d_composite.frag",
-                     FindEmbeddedShader("post/hd2d_composite.frag").value_or(StrView{}), rhi::ShaderStage::Fragment,
-                     comp_frag) &&
-        CompileSpirv(cache, "fx_part.vs"_id, "scene.vert", FindEmbeddedShader("scene/scene.vert").value_or(StrView{}),
-                     rhi::ShaderStage::Vertex, scene_vert) &&
-        CompileSpirv(cache, "fx_part.fs"_id, "scene.frag", scene_frag_src, rhi::ShaderStage::Fragment, scene_frag);
-    if (!compiled_all) {
-        Shutdown(device);
-        return false;
-    }
-
-    rhi::GraphicsPipelineDesc rc_desc{};
-    rc_desc.vertex_spirv = fs_vert;
-    rc_desc.fragment_spirv = rc_frag;
-    rc_desc.color_format = rhi::TextureFormat::RGBA16Float;
-    rc_desc.num_fragment_samplers = kRadianceSamplerCount;
-    rc_desc.num_fragment_uniform_buffers = 1u;
-    rc_desc.debug_name = "fx_rc_gi";
-    m_radiance_pso = device.CreateGraphicsPipeline(rc_desc);
-
-    rhi::GraphicsPipelineDesc comp_desc{};
-    comp_desc.vertex_spirv = fs_vert;
-    comp_desc.fragment_spirv = comp_frag;
-    comp_desc.color_format = m_output_format;
-    comp_desc.num_fragment_samplers = 2u;
-    comp_desc.num_fragment_uniform_buffers = 1u;
-    comp_desc.debug_name = "fx_tonemap";
-    m_tonemap_pso = device.CreateGraphicsPipeline(comp_desc);
-
-    const std::array<rhi::VertexAttributeDesc, kParticleAttrCount> part_attrs{{
-        {0u, 0u, rhi::VertexFormat::Float3, offsetof(FxParticleVertex, position)},
-        {1u, 0u, rhi::VertexFormat::Float2, offsetof(FxParticleVertex, texel)},
-        {2u, 0u, rhi::VertexFormat::Float4, offsetof(FxParticleVertex, color)},
-    }};
-    rhi::GraphicsPipelineDesc part_desc{};
-    part_desc.vertex_spirv = scene_vert;
-    part_desc.fragment_spirv = scene_frag;
-    part_desc.vertex_stride = sizeof(FxParticleVertex);
-    part_desc.vertex_attributes = part_attrs;
-    part_desc.color_format = rhi::TextureFormat::RGBA16Float;
-    part_desc.enable_blend = true;
-    part_desc.blend_state = rhi::BlendState::Additive;
-    part_desc.num_fragment_samplers = 1u;
-    part_desc.debug_name = "fx_particles";
-    m_particle_pso = device.CreateGraphicsPipeline(part_desc);
-
-    m_ready = device.Valid(m_radiance_pso) && device.Valid(m_tonemap_pso) && device.Valid(m_particle_pso);
+    m_ready =
+        CreateSlangFxPipelines(device, m_output_format, external_cache, m_radiance_pso, m_tonemap_pso, m_particle_pso);
     if (!m_ready) Shutdown(device);
     return m_ready;
 #else
@@ -295,76 +402,21 @@ NextGenFxBuildResult NextGenFxGraph::Build(FrameGraph& fg, rhi::Device& device,
     const u32 height = params.height;
     result.tonemap_op = params.tonemap;
 
-    const auto import_or_create = [&](rhi::TextureHandle ext, u32 w, u32 h, rhi::TextureFormat fmt,
-                                      cstr name) -> FGResourceHandle {
-        const rhi::TextureDesc desc{w, h, 1u, fmt, name, true, true};
-        return ext.Valid() ? fg.ImportTexture(ext, desc) : fg.CreateTexture(desc);
-    };
-
-    const FGResourceHandle hdr_scene =
-        import_or_create(params.external_hdr_scene, width, height, rhi::TextureFormat::RGBA16Float, "fx_hdr");
-    const FGResourceHandle scene_depth =
-        import_or_create(params.external_scene_depth, width, height, rhi::TextureFormat::D32Float, "fx_depth");
-    const FGResourceHandle scene_emissive =
-        import_or_create(params.external_emissive, width, height, rhi::TextureFormat::RGBA16Float, "fx_emissive");
+    const FGResourceHandle hdr_scene = ImportOrCreateFxTexture(fg, params.external_hdr_scene, width, height,
+                                                               rhi::TextureFormat::RGBA16Float, "fx_hdr");
+    const FGResourceHandle scene_depth = ImportOrCreateFxTexture(fg, params.external_scene_depth, width, height,
+                                                                 rhi::TextureFormat::D32Float, "fx_depth");
+    const FGResourceHandle scene_emissive = ImportOrCreateFxTexture(fg, params.external_emissive, width, height,
+                                                                    rhi::TextureFormat::RGBA16Float, "fx_emissive");
     const FGResourceHandle ldr_output =
-        import_or_create(params.external_output_target, width, height, m_output_format, "fx_ldr_out");
+        ImportOrCreateFxTexture(fg, params.external_output_target, width, height, m_output_format, "fx_ldr_out");
 
     result.hdr_scene = hdr_scene;
     result.ldr_output = ldr_output;
 
     // 1. Holographic Radiance Cascades GI merge chain (far-to-near, half-res RGBA16Float).
-    const u32 levels = std::min(params.radiance_cascades, kRadianceCascadeLevels);
-    FGResourceHandle prev_cascade{};
-    if (levels > 0u) {
-        const u32 half_w = HalfExtent(width);
-        const u32 half_h = HalfExtent(height);
-        for (u32 i = 0u; i < levels; ++i) {
-            const u32 level_idx = levels - 1u - i;
-            const FGResourceHandle out = fg.CreateTexture(rhi::TextureDesc{
-                half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, Str{kFxCascadeTexNames[level_idx]}});
-            std::array<FGResourceAccess, kMaxCascadePassAccesses> acc{};
-            usize acc_count = 0u;
-            acc[acc_count++] = FGResourceAccess{scene_emissive, FGAccess::Read};
-            acc[acc_count++] = FGResourceAccess{scene_depth, FGAccess::Read};
-            if (prev_cascade.Valid()) acc[acc_count++] = FGResourceAccess{prev_cascade, FGAccess::Read};
-            acc[acc_count++] = FGResourceAccess{out, FGAccess::Write};
-
-            const RadianceCascadeUniforms rc_u{
-                Vec4{static_cast<f32>(level_idx), static_cast<f32>(levels), kDefaultFxRayLengthUv,
-                     static_cast<f32>(kDefaultFxRaySteps)},
-                Vec4{kDefaultFxCoarseWeight, params.gi_emissive_gain, 1.0f / static_cast<f32>(half_w),
-                     1.0f / static_cast<f32>(half_h)},
-            };
-
-            fg.AddPass(FGPassDesc{
-                kFxCascadePassNames[level_idx],
-                Span<const FGResourceAccess>{acc.data(), acc_count},
-                false,
-                fg.AllocCallback(
-                    [&fg, out, scene_emissive, scene_depth, prev_cascade, rc_u, pso = m_radiance_pso, lin = m_linear,
-                     near_s = m_nearest, black = m_black_tex,
-                     label = kFxCascadePassNames[level_idx]](rhi::Device& dev, rhi::CommandListHandle cmd) {
-                        const std::array targets{fg.PhysicalTexture(out)};
-                        dev.CmdBeginPass(cmd, rhi::RenderPassDesc{label, targets, {}, false, Vec4{0.0f}});
-                        dev.CmdBindPipeline(cmd, pso);
-                        const rhi::TextureHandle em_tex = fg.PhysicalTexture(scene_emissive);
-                        const rhi::TextureHandle dp_tex = fg.PhysicalTexture(scene_depth);
-                        const rhi::TextureHandle coarse_tex =
-                            prev_cascade.Valid() ? fg.PhysicalTexture(prev_cascade) : black;
-                        (void)dev.CmdBindFragmentSampler(cmd, em_tex.Valid() ? em_tex : black, lin, 0u);
-                        (void)dev.CmdBindFragmentSampler(cmd, dp_tex.Valid() ? dp_tex : black, near_s, 1u);
-                        (void)dev.CmdBindFragmentSampler(cmd, coarse_tex.Valid() ? coarse_tex : black, lin, 2u);
-                        (void)dev.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&rc_u, 1u}));
-                        dev.CmdDraw(cmd, kFullscreenTriVerts, 1u);
-                        dev.CmdEndPass(cmd);
-                    }),
-            });
-            prev_cascade = out;
-        }
-        result.gi_radiance = prev_cascade;
-        result.active_cascades = levels;
-    }
+    AddRadianceCascadePasses(fg, width, height, scene_emissive, scene_depth, params,
+                             FxCascadeResources{m_radiance_pso, m_linear, m_nearest, m_black_tex}, result);
 
     // 2. GPU Compute / Batched Particle pass into HDR scene target.
     if (params.enable_particles && params.particles != nullptr) {
@@ -414,37 +466,7 @@ NextGenFxBuildResult NextGenFxGraph::Build(FrameGraph& fg, rhi::Device& device,
     }
 
     // 3. Linear HDR Tonemapping & GI Composite pass -> LDR output (side_effect = true).
-    const f32 gi_gain = result.gi_radiance.Valid() ? params.gi_strength : 0.0f;
-    const FxCompositeUniforms comp_u{
-        Vec4{params.exposure, params.contrast, params.saturation, TonemapOperatorCode(params.tonemap)},
-        Vec4{gi_gain, params.vignette_intensity, kDefaultVignetteRoundness, kDefaultVignetteSmoothness},
-        Vec4{0.0f, 0.0f, 0.0f, 0.0f},
-    };
-    std::array<FGResourceAccess, kMaxCompositePassAccesses> comp_acc{};
-    usize comp_count = 0u;
-    comp_acc[comp_count++] = FGResourceAccess{hdr_scene, FGAccess::Read};
-    if (result.gi_radiance.Valid()) comp_acc[comp_count++] = FGResourceAccess{result.gi_radiance, FGAccess::Read};
-    comp_acc[comp_count++] = FGResourceAccess{ldr_output, FGAccess::Write};
-
-    fg.AddPass(FGPassDesc{
-        "fx_hdr_tonemap",
-        Span<const FGResourceAccess>{comp_acc.data(), comp_count},
-        true,
-        fg.AllocCallback([&fg, hdr_scene, gi = result.gi_radiance, ldr_output, comp_u, pso = m_tonemap_pso,
-                          lin = m_linear, black = m_black_tex](rhi::Device& dev, rhi::CommandListHandle cmd) {
-            const std::array targets{fg.PhysicalTexture(ldr_output)};
-            dev.CmdBeginPass(cmd, rhi::RenderPassDesc{"fx_hdr_tonemap", targets, {}, false, Vec4{0.0f}});
-            dev.CmdBindPipeline(cmd, pso);
-            const rhi::TextureHandle hdr_tex = fg.PhysicalTexture(hdr_scene);
-            const rhi::TextureHandle gi_tex = gi.Valid() ? fg.PhysicalTexture(gi) : black;
-            (void)dev.CmdBindFragmentSampler(cmd, hdr_tex.Valid() ? hdr_tex : black, lin, 0u);
-            (void)dev.CmdBindFragmentSampler(cmd, gi_tex.Valid() ? gi_tex : black, lin, 1u);
-            (void)dev.CmdPushFragmentUniform(cmd, 0u, std::as_bytes(std::span{&comp_u, 1u}));
-            dev.CmdDraw(cmd, kFullscreenTriVerts, 1u);
-            dev.CmdEndPass(cmd);
-        }),
-    });
-
+    AddCompositePass(fg, hdr_scene, result.gi_radiance, ldr_output, params, m_tonemap_pso, m_linear, m_black_tex);
     return result;
 }
 

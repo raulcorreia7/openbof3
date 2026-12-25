@@ -186,45 +186,38 @@ struct DirectoryImageScan {
     bool has_loose_entries = false;
 };
 
-[[nodiscard]] std::expected<DirectoryImageScan, VfsError> ScanDirectoryForImage(const fs::path& root) {
-    std::error_code ec;
+struct RawDirectoryEntries {
     std::vector<fs::path> cues;
     std::vector<fs::path> images;
     bool has_subdirs = false;
     usize regular_count = 0u;
+};
 
+[[nodiscard]] std::expected<RawDirectoryEntries, VfsError> CollectDirectoryEntries(const fs::path& root) {
+    std::error_code ec;
+    RawDirectoryEntries entries{};
     for (fs::directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
         const fs::path entry_path = it->path();
         if (it->is_directory(ec)) {
-            has_subdirs = true;
+            entries.has_subdirs = true;
             continue;
         }
         if (!it->is_regular_file(ec)) continue;
-        ++regular_count;
+        ++entries.regular_count;
         const std::string ext = LowercaseAscii(PathToUtf8(entry_path.extension()));
         if (ext == ".cue") {
-            cues.push_back(entry_path);
+            entries.cues.push_back(entry_path);
         } else if (IsImageExtension(ext)) {
-            images.push_back(entry_path);
+            entries.images.push_back(entry_path);
         }
     }
     if (ec) return std::unexpected(VfsError::Io);
+    return entries;
+}
 
-    DirectoryImageScan scan{};
-    if (cues.size() > 1u) return std::unexpected(VfsError::Ambiguous);
-
-    std::optional<fs::path> selected_track;
-    if (!cues.empty()) {
-        auto track = ResolveCueTrackPath(cues.front());
-        if (!track) return std::unexpected(track.error());
-        scan.image_path = cues.front();
-        selected_track = *track;
-        scan.image_filenames.push_back(LowercaseAscii(PathToUtf8(cues.front().filename())));
-        if (track->parent_path() == root) {
-            scan.image_filenames.push_back(LowercaseAscii(PathToUtf8(track->filename())));
-        }
-    }
-
+[[nodiscard]] std::expected<void, VfsError> MergeDirectIsoCandidates(const std::vector<fs::path>& images,
+                                                                     const std::optional<fs::path>& selected_track,
+                                                                     DirectoryImageScan& scan) {
     for (const fs::path& candidate : images) {
         std::error_code eq_ec;
         if (selected_track && fs::equivalent(*selected_track, candidate, eq_ec)) continue;
@@ -234,8 +227,32 @@ struct DirectoryImageScan {
         scan.image_path = candidate;
         scan.image_filenames.push_back(LowercaseAscii(PathToUtf8(candidate.filename())));
     }
+    return {};
+}
 
-    scan.has_loose_entries = has_subdirs || regular_count > scan.image_filenames.size();
+[[nodiscard]] std::expected<DirectoryImageScan, VfsError> ScanDirectoryForImage(const fs::path& root) {
+    auto entries = CollectDirectoryEntries(root);
+    if (!entries) return std::unexpected(entries.error());
+    if (entries->cues.size() > 1u) return std::unexpected(VfsError::Ambiguous);
+
+    DirectoryImageScan scan{};
+    std::optional<fs::path> selected_track;
+    if (!entries->cues.empty()) {
+        auto track = ResolveCueTrackPath(entries->cues.front());
+        if (!track) return std::unexpected(track.error());
+        scan.image_path = entries->cues.front();
+        selected_track = *track;
+        scan.image_filenames.push_back(LowercaseAscii(PathToUtf8(entries->cues.front().filename())));
+        if (track->parent_path() == root) {
+            scan.image_filenames.push_back(LowercaseAscii(PathToUtf8(track->filename())));
+        }
+    }
+
+    if (auto merged = MergeDirectIsoCandidates(entries->images, selected_track, scan); !merged) {
+        return std::unexpected(merged.error());
+    }
+
+    scan.has_loose_entries = entries->has_subdirs || entries->regular_count > scan.image_filenames.size();
     return scan;
 }
 

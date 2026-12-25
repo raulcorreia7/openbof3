@@ -227,6 +227,18 @@ struct IsoIndexer {
         return true;
     }
 
+    [[nodiscard]] static bool IsValidIsoName(std::string_view name) noexcept {
+        return !name.empty() && name != "." && name != ".." && name.find_first_of("/\\") == std::string_view::npos &&
+               !name.contains('\0');
+    }
+
+    [[nodiscard]] bool IsMode2Stream(ByteSpan data, usize name_len, std::string_view full_path, u32 lba,
+                                     u32 size) const {
+        if (!layout.HasMode2Subheader() || size == 0u) return false;
+        return HasXaSystemUseMode2(data, name_len) || IsStreamExtension(full_path) ||
+               HasMode2StreamSubheader(backing, layout, lba);
+    }
+
     [[nodiscard]] bool ParseRecord(std::string_view parent, ByteSpan data) {
         if (data.size() < kMinDirRecordBytes) return false;
         const auto name_len = std::to_integer<usize>(data[kDirNameLenOffset]);
@@ -235,10 +247,7 @@ struct IsoIndexer {
 
         std::string_view name(reinterpret_cast<const char*>(data.data() + kDirNameOffset), name_len);
         name = name.substr(0u, name.find(';'));
-        if (name.empty() || name == "." || name == ".." || name.find_first_of("/\\") != std::string_view::npos ||
-            name.contains('\0')) {
-            return false;
-        }
+        if (!IsValidIsoName(name)) return false;
 
         std::string full_path(parent);
         if (!full_path.empty()) full_path += '/';
@@ -249,11 +258,7 @@ struct IsoIndexer {
         if (!lba || !size) return false;
 
         const bool is_dir = (std::to_integer<u8>(data[kDirFlagsOffset]) & kDirFlagDirectory) != 0u;
-        bool mode2_stream = false;
-        if (!is_dir && layout.HasMode2Subheader() && *size > 0u) {
-            mode2_stream = HasXaSystemUseMode2(data, name_len) || IsStreamExtension(full_path) ||
-                           HasMode2StreamSubheader(backing, layout, *lba);
-        }
+        const bool mode2_stream = !is_dir && IsMode2Stream(data, name_len, full_path, *lba, *size);
         return AddEntry(IsoEntry{std::move(full_path), *lba, *size, mode2_stream}, is_dir);
     }
 
@@ -275,6 +280,27 @@ struct IsoIndexer {
     }
 };
 
+[[nodiscard]] std::expected<usize, ReadError> ReadIsoSectorRange(const ByteSource& backing, IsoSectorLayout layout,
+                                                                 u64 lba, u64 size, usize sector_bytes,
+                                                                 bool use_subheader, u64 offset, MutByteSpan out) {
+    if (offset > size) return std::unexpected(ReadError::OutOfRange);
+    const auto count = static_cast<usize>(std::min<u64>(size - offset, out.size()));
+    MutByteSpan dst = out.first(count);
+    while (!dst.empty()) {
+        const auto inner = static_cast<usize>(offset % sector_bytes);
+        const usize chunk =
+            layout.stride == static_cast<u32>(sector_bytes) ? dst.size() : std::min(dst.size(), sector_bytes - inner);
+        const u64 sector_lba = lba + offset / sector_bytes;
+        const u64 pos = (use_subheader ? layout.SubheaderOffset(sector_lba) : layout.SectorOffset(sector_lba)) + inner;
+        if (!ReadExact(backing, pos, dst.first(chunk)).has_value()) {
+            return std::unexpected(ReadError::SourceFailed);
+        }
+        dst = dst.subspan(chunk);
+        offset += chunk;
+    }
+    return count;
+}
+
 class IsoForm1Source final : public ByteSource {
 public:
     IsoForm1Source(std::shared_ptr<const ByteSource> backing, u64 lba, u64 size, IsoSectorLayout layout)
@@ -283,22 +309,7 @@ public:
     [[nodiscard]] u64 size() const noexcept override { return m_size; }
 
     [[nodiscard]] std::expected<usize, ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
-        if (offset > m_size) return std::unexpected(ReadError::OutOfRange);
-        const auto count = static_cast<usize>(std::min<u64>(m_size - offset, out.size()));
-        MutByteSpan dst = out.first(count);
-        while (!dst.empty()) {
-            const auto inner = static_cast<usize>(offset % kIsoSectorBytes);
-            const usize chunk = m_layout.stride == static_cast<u32>(kIsoSectorBytes)
-                                    ? dst.size()
-                                    : std::min(dst.size(), kIsoSectorBytes - inner);
-            const u64 pos = m_layout.SectorOffset(m_lba + offset / kIsoSectorBytes) + inner;
-            if (!ReadExact(*m_backing, pos, dst.first(chunk)).has_value()) {
-                return std::unexpected(ReadError::SourceFailed);
-            }
-            dst = dst.subspan(chunk);
-            offset += chunk;
-        }
-        return count;
+        return ReadIsoSectorRange(*m_backing, m_layout, m_lba, m_size, kIsoSectorBytes, false, offset, out);
     }
 
 private:
@@ -316,22 +327,7 @@ public:
     [[nodiscard]] u64 size() const noexcept override { return m_size; }
 
     [[nodiscard]] std::expected<usize, ReadError> ReadAt(u64 offset, MutByteSpan out) const override {
-        if (offset > m_size) return std::unexpected(ReadError::OutOfRange);
-        const auto count = static_cast<usize>(std::min<u64>(m_size - offset, out.size()));
-        MutByteSpan dst = out.first(count);
-        while (!dst.empty()) {
-            const auto inner = static_cast<usize>(offset % kMode2SectorBytes);
-            const usize chunk = m_layout.stride == static_cast<u32>(kMode2SectorBytes)
-                                    ? dst.size()
-                                    : std::min(dst.size(), kMode2SectorBytes - inner);
-            const u64 pos = m_layout.SubheaderOffset(m_lba + offset / kMode2SectorBytes) + inner;
-            if (!ReadExact(*m_backing, pos, dst.first(chunk)).has_value()) {
-                return std::unexpected(ReadError::SourceFailed);
-            }
-            dst = dst.subspan(chunk);
-            offset += chunk;
-        }
-        return count;
+        return ReadIsoSectorRange(*m_backing, m_layout, m_lba, m_size, kMode2SectorBytes, true, offset, out);
     }
 
 private:

@@ -41,7 +41,19 @@ struct DisplayMetrics {
     i32 drawable_height = static_cast<i32>(kDefaultWindowHeight);
     i32 logical_width = static_cast<i32>(kDefaultWindowWidth);
     i32 logical_height = static_cast<i32>(kDefaultWindowHeight);
+    i32 safe_x = 0;
+    i32 safe_y = 0;
+    i32 safe_w = static_cast<i32>(kDefaultWindowWidth);
+    i32 safe_h = static_cast<i32>(kDefaultWindowHeight);
     f32 display_scale = 1.0f;
+};
+
+struct RawGamepadState {
+    u64 buttons_down_mask = 0u;
+    Vec2 left_stick{0.0f, 0.0f};
+    Vec2 right_stick{0.0f, 0.0f};
+    f32 left_trigger = 0.0f;
+    f32 right_trigger = 0.0f;
 };
 
 struct MouseState {
@@ -111,6 +123,11 @@ public:
     [[nodiscard]] std::vector<u32> DrainPressedScancodes();
     void Rumble(f32 low_frequency, f32 high_frequency, u32 duration_ms) noexcept;
     [[nodiscard]] MouseState CurrentMouseState() const noexcept { return m_mouse_state; }
+    [[nodiscard]] const std::vector<u32>& FramePressedKeys() const noexcept { return m_frame_pressed_keys; }
+    [[nodiscard]] const std::vector<u32>& FramePressedGamepadButtons() const noexcept {
+        return m_frame_pressed_gamepad_buttons;
+    }
+    [[nodiscard]] RawGamepadState CurrentGamepadState() const noexcept { return m_gamepad_state; }
 
 private:
     static constexpr usize kMaxScancodes = 512u;
@@ -126,9 +143,12 @@ private:
     std::vector<void*> m_gamepads;
     u32 m_last_pressed_scancode = 0u;
     MouseState m_mouse_state{};
+    RawGamepadState m_gamepad_state{};
     std::array<u8, kMaxScancodes> m_key_down{};
     Str m_text_input_buffer;
     std::vector<u32> m_pressed_scancodes;
+    std::vector<u32> m_frame_pressed_keys;
+    std::vector<u32> m_frame_pressed_gamepad_buttons;
 };
 
 } // namespace platform
