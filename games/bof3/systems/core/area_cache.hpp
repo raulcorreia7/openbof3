@@ -30,8 +30,13 @@ struct AreaSpawnPoint {
 class AreaCache {
 public:
     static constexpr usize kDefaultPrefetchNeighbors = 2u;
-    static constexpr usize kDefaultMaxAreas = 32u;
-    static constexpr usize kDefaultMaxBytes = usize{128} * 1024u * 1024u;
+#if defined(__EMSCRIPTEN__)
+    static constexpr bool kConstrainedMemory = true;
+#else
+    static constexpr bool kConstrainedMemory = (sizeof(void*) == 4u);
+#endif
+    static constexpr usize kDefaultMaxAreas = kConstrainedMemory ? 8u : 32u;
+    static constexpr usize kDefaultMaxBytes = (kConstrainedMemory ? usize{16} : usize{128}) * 1024u * 1024u;
 
     explicit AreaCache(usize max_areas = kDefaultMaxAreas, usize max_bytes = kDefaultMaxBytes)
         : m_loaded(max_areas, max_bytes) {}

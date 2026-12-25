@@ -25,8 +25,13 @@ using disc_src::SectorFile;
 using io::ByteSource;
 using io::ReadExact;
 
-constexpr usize kDefaultCacheEntries = 128u;
-constexpr usize kDefaultCacheBytes = usize{16} * 1024u * 1024u;
+#if defined(__EMSCRIPTEN__)
+constexpr bool kConstrainedMemory = true;
+#else
+constexpr bool kConstrainedMemory = (sizeof(void*) == 4u);
+#endif
+constexpr usize kDefaultCacheEntries = kConstrainedMemory ? 64u : 128u;
+constexpr usize kDefaultCacheBytes = (kConstrainedMemory ? usize{8} : usize{16}) * 1024u * 1024u;
 
 } // namespace
 
