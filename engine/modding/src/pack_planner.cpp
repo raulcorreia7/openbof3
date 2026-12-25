@@ -291,7 +291,7 @@ struct GraphNode {
 }
 
 [[nodiscard]] Expected<PackPlan, PackProblem> RunTopoSort(Span<const PackManifest> active,
-                                                          std::vector<GraphNode>& graph, std::set<Str> dropped) {
+                                                          std::vector<GraphNode>& graph, const std::set<Str>& dropped) {
     auto cmp = [&](usize a, usize b) {
         if (graph[a].level != graph[b].level) return graph[a].level > graph[b].level;
         if (active[a].kind != active[b].kind) return static_cast<u8>(active[a].kind) > static_cast<u8>(active[b].kind);
@@ -458,7 +458,7 @@ Expected<PackPlan, PackProblem> PackPlanner::Resolve(Span<const PackManifest> pa
     std::vector<GraphNode> graph(active.size());
     for (usize i = 0; i < active.size(); ++i) graph[i].pack_idx = i;
     if (auto err = AddDependencyEdges(active, by_id, graph)) return std::unexpected(std::move(*err));
-    return RunTopoSort(active, graph, std::move(dropped));
+    return RunTopoSort(active, graph, dropped);
 }
 
 Expected<Str, Str> PackPlanner::ComputeContentDigest(const io::Mount& mount) {

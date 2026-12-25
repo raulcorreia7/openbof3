@@ -74,7 +74,7 @@ Use [ModRuntime](../../sdk/modding/include/openbof/modding/mod_runtime.hpp) to b
 
 ### Engine Runtime Extension Points (`engine/sim`)
 
-Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/include/engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/include/engine/sim/scheduler.hpp), and [`sdk/luau/openbof3.d.luau`](../../sdk/luau/openbof3.d.luau) provides four extension points:
+Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/include/engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/include/engine/sim/scheduler.hpp), and [`sdk/luau/openbof.d.luau`](../../sdk/luau/openbof.d.luau) provides four extension points:
 
 1. `rules.add(pipeline, id, stage, priority, fn)` registers a rule owned by the active mod. Order is `(stage, priority, owner, id)` with `before`, `resolve`, then `after`. The callback receives the current value and cancellation flag. A nil return field leaves that field unchanged. After rules always run and cancellation is permanent. A thrown error, non-finite value or wrong result type leaves both fields unchanged and quarantines that rule until a successful reload. `rules.tag()` and `rules.param(name)` expose the active context. They return nil outside a rule, as does a missing parameter.
 2. `events.emit` delivers named events at the next phase barrier. `events.subscribe` preserves mod and registration order across reload. Events emitted during a flush wait until the following barrier.

@@ -29,7 +29,7 @@ make run ARGS="--mod games/bof3/tests/fixtures/campaign_control --profile build/
 
 Create a directory with `pack.toml` and `scripts/control.luau`. Pass one `--mod` per directory or ZIP archive. Each mod with controls gets its own page. A single page opens directly. Press X to back out of a submenu.
 
-Declare each control with a Luau table in `scripts/control.luau`. The client shows rows in declaration order. The [SDK declarations](../sdk/luau/openbof3.d.luau) describe the argument types.
+Declare each control with a Luau table in `scripts/control.luau`. The client shows rows in declaration order. The [SDK declarations](../sdk/luau/openbof.d.luau) describe the argument types.
 
 ```luau
 local enabled = false

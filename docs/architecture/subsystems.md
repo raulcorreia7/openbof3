@@ -348,7 +348,7 @@ A [rule pipeline](../../engine/sim/include/engine/sim/rule_pipeline.hpp) is a sy
 Sandboxed Luau `0.750` host (`LuauHost`) embedded in `libengine_sim`:
 
 - **Quotas:** Custom allocator enforces `max_memory_bytes = 64 MiB`; interrupt callback aborts runaway scripts after `max_interrupt_ticks = 200,000`. `require` blocks absolute paths, `..`, and drive prefixes.
-- Scripts use `ecs.*`, `data.*`, `events.*`, `rules.*`, `systems.*`, `saves.*` and `ui.*`. Creating script tables, registering callbacks and serializing saves can allocate. Keep frequent numerical work in the native policy. The [generated declarations](../../sdk/luau/openbof3.d.luau) describe the script interface.
+- Scripts use `ecs.*`, `data.*`, `events.*`, `rules.*`, `systems.*`, `saves.*` and `ui.*`. Creating script tables, registering callbacks and serializing saves can allocate. Keep frequent numerical work in the native policy. The [generated declarations](../../sdk/luau/openbof.d.luau) describe the script interface.
 
 ## BOF3 Game Subsystems (`games/bof3/`)
 
