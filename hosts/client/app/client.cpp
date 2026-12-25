@@ -318,9 +318,11 @@ void Client::Open() {
             {DEFAULT_WINDOW_TITLE, m_session.window_size.x, m_session.window_size.y, false, options.fullscreen}))
         throw std::runtime_error("window creation failed");
     LoadInputBindings();
+    const Str shader_cache_dir = PathToUtf8(PathFromUtf8(options.profile) / "shader_cache");
     if (!m_present.renderer.Open(options.offscreen ? nullptr : m_present.window.NativeWindow(),
                                  options.font.empty() ? nullptr : options.font.c_str(), options.filter,
-                                 options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &m_core.jobs))
+                                 options.shader_dir.empty() ? nullptr : options.shader_dir.c_str(), &m_core.jobs,
+                                 shader_cache_dir.c_str()))
         throw std::runtime_error("graphics initialization failed");
     m_present.renderer.SetDisplayConfig(options.display);
     SyncViewportForFrame();

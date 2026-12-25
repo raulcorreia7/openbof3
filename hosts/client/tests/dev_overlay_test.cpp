@@ -222,6 +222,7 @@ TEST_CASE("dev_overlay: renderer shader override and atomic rollback on broken G
     }
     fixtures::TemporaryDirectory temp;
     const fs::path shader_dir = temp.Path() / "shaders";
+    const fs::path shader_cache_dir = temp.Path() / "shader_cache";
     const fs::path frag_path = shader_dir / "scene.frag";
 
     constexpr StrView kValidFrag = R"(#version 450
@@ -233,14 +234,42 @@ void main() {
     pixel = tint * texture(image, uv / vec2(textureSize(image, 0)));
 }
 )";
+    constexpr StrView kAltValidFrag = R"(#version 450
+layout(set = 2, binding = 0) uniform sampler2D image;
+layout(location = 0) in vec2 uv;
+layout(location = 1) in vec4 tint;
+layout(location = 0) out vec4 pixel;
+void main() {
+    pixel = vec4((tint * texture(image, uv / vec2(textureSize(image, 0)))).rgb, 1.0);
+}
+)";
     constexpr StrView kBrokenFrag = R"(#version 450
 void main() { THIS_IS_NOT_VALID_GLSL
 )";
 
+    auto count_pso = [](const fs::path& dir) {
+        usize n = 0u;
+        for (const auto& entry : fs::directory_iterator(dir)) {
+            if (entry.path().extension() == ".pso") ++n;
+        }
+        return n;
+    };
+
     WriteTextFile(frag_path, kValidFrag);
     JobSystem jobs{2u};
     Renderer renderer;
-    REQUIRE(renderer.Open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str(), &jobs));
+    REQUIRE(renderer.Open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str(), &jobs,
+                          shader_cache_dir.string().c_str()));
+    const usize initial_pso_count = count_pso(shader_cache_dir);
+    CHECK(initial_pso_count == 14u);
+
+    // Reopening with the same parallel job system and disk cache reuses all cached .pso entries.
+    {
+        Renderer warm_renderer;
+        REQUIRE(warm_renderer.Open(nullptr, nullptr, PresentationFilter::Nearest, shader_dir.string().c_str(), &jobs,
+                                   shader_cache_dir.string().c_str()));
+        CHECK(count_pso(shader_cache_dir) == initial_pso_count);
+    }
 
     RenderFrameOutput frame;
     RenderQuad2D q{};
@@ -261,12 +290,19 @@ void main() { THIS_IS_NOT_VALID_GLSL
     CHECK_FALSE(renderer.LastShaderError().empty());
     CHECK(renderer.Draw(frame, 64u, 64u));
 
-    // Restoring valid GLSL succeeds and bumps reload count.
+    // Restoring valid GLSL succeeds and bumps reload count without creating extra cache entries.
     WriteTextFile(frag_path, kValidFrag);
     REQUIRE(renderer.ReloadShaders());
     CHECK(renderer.ShaderReloadCount() == 1u);
     CHECK(renderer.LastShaderError().empty());
     CHECK(renderer.Draw(frame, 64u, 64u));
+    CHECK(count_pso(shader_cache_dir) == initial_pso_count);
+
+    // Changing valid GLSL source misses the cache and persists a new .pso entry.
+    WriteTextFile(frag_path, kAltValidFrag);
+    REQUIRE(renderer.ReloadShaders());
+    CHECK(renderer.ShaderReloadCount() == 2u);
+    CHECK(count_pso(shader_cache_dir) == initial_pso_count + 1u);
 }
 
 TEST_CASE("dev_overlay: F6 atomic UI/asset/mod hotswap rolls back on syntax error with toast") {

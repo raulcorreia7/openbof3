@@ -72,6 +72,7 @@ public:
     void InvalidatePath(StrView source_path);
     void ClearMemoryCache();
 
+    [[nodiscard]] StrView CacheDir() const noexcept;
     [[nodiscard]] u64 CompileCount() const noexcept;
     [[nodiscard]] u64 CacheHitCount() const noexcept;
 

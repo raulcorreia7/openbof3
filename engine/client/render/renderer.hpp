@@ -31,7 +31,7 @@ public:
     // A null window selects offscreen rendering and enables PNG readback.
     [[nodiscard]] bool Open(void* window, cstr font_path = nullptr,
                             PresentationFilter filter = PresentationFilter::Nearest, cstr shader_override_dir = nullptr,
-                            core::JobSystem* jobs = nullptr);
+                            core::JobSystem* jobs = nullptr, cstr shader_cache_dir = nullptr);
     [[nodiscard]] bool Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path = nullptr);
     void SetPostConfig(const Hd2dPostConfig& config) noexcept;
     void SetDisplayConfig(const DisplayConfig& config) noexcept;
