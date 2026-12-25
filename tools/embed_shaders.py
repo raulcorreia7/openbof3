@@ -35,6 +35,7 @@ def build_stage_list(entries: dict[str, str]) -> list[tuple[str, str, str]]:
     helpers = entries["common/present_helpers.glsl"]
     stages: list[tuple[str, str, str]] = [
         ("scene.vert", "vert", entries["scene/scene.vert"]),
+        ("scene_world.vert", "vert", entries["scene/scene_world.vert"]),
         ("scene.frag", "frag", header + entries["scene/scene.frag"]),
         ("scene_cutout.frag", "frag", header + entries["scene/scene_cutout.frag"]),
         ("scene_flash.frag", "frag", header + entries["scene/scene_flash.frag"]),

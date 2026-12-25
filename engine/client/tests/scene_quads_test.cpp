@@ -304,4 +304,68 @@ TEST_CASE("world_scene: clips quad straddling near plane and culls fully behind 
     CHECK(saw_mid_blend);
 }
 
+TEST_CASE("world_scene: camera uniform, transform normalization, retained vertices, and hyperbolic depth match GPU") {
+    SceneCamera cam{};
+    cam.active = true;
+    cam.target = {2.0f, 1.0f, -3.0f};
+    cam.angles = {0.0f, 0.0f, 0.0f};
+    cam.distance = 8.0f;
+    cam.focal_length = 1.6f;
+    cam.near_plane = 0.5f;
+    cam.far_plane = 100.5f;
+    cam.allow_widescreen = true;
+
+    const WorldCameraBasis basis = BuildWorldCameraBasis(cam, {1280u, 720u});
+    const std::array<f32, 16> zero_model{};
+    const WorldCameraUniform u_id =
+        BuildWorldCameraUniform(basis, {256.0f, 128.0f}, NormalizeModelTransform(zero_model));
+    CHECK(u_id.eye_and_focal_x.x == doctest::Approx(2.0f));
+    CHECK(u_id.eye_and_focal_x.y == doctest::Approx(1.0f));
+    CHECK(u_id.eye_and_focal_x.z == doctest::Approx(5.0f));
+    CHECK(u_id.eye_and_focal_x.w == doctest::Approx(basis.focal_x));
+    CHECK(u_id.right_and_focal_y.w == doctest::Approx(basis.focal_y));
+    CHECK(u_id.up_and_near.w == doctest::Approx(0.5f));
+    CHECK(u_id.forward_and_far.w == doctest::Approx(100.5f));
+    CHECK(u_id.uv_scale.x == doctest::Approx(256.0f));
+    CHECK(u_id.uv_scale.y == doctest::Approx(128.0f));
+    CHECK(u_id.model[0] == doctest::Approx(1.0f));
+    CHECK(u_id.model[5] == doctest::Approx(1.0f));
+    CHECK(u_id.model[10] == doctest::Approx(1.0f));
+    CHECK(u_id.model[15] == doctest::Approx(1.0f));
+
+    std::array<f32, 16> custom_model = u_id.model;
+    custom_model[12] = 4.0f;
+    const WorldCameraUniform u_custom =
+        BuildWorldCameraUniform(basis, {1.0f, 1.0f}, NormalizeModelTransform(custom_model));
+    CHECK(u_custom.model[12] == doctest::Approx(4.0f));
+
+    SceneMesh mesh{};
+    mesh.blend = BlendMode::QuarterAdditive;
+    mesh.vertices = {
+        {{1.0f, 2.0f, 3.0f}, {0.25f, 0.75f}, {0.8f, 0.6f, 0.4f, 1.0f}},
+    };
+    std::vector<Vertex> gpu_verts;
+    FillRetainedMeshVertices(mesh, gpu_verts);
+    REQUIRE(gpu_verts.size() == 1u);
+    CHECK(gpu_verts[0].position == Vec3{1.0f, 2.0f, 3.0f});
+    CHECK(gpu_verts[0].texel == Vec2{0.25f, 0.75f});
+    CHECK(gpu_verts[0].color.w == doctest::Approx(kQuarterAlphaScale));
+
+    // Verify CPU sprite depth matches GPU scene_world.vert clip_z / cz formula at mid-depth (world z=-3 => cz=8).
+    Scene scene;
+    RenderFrameOutput frame;
+    frame.camera = cam;
+    SceneSprite sp{};
+    sp.position = {2.0f, 1.0f, -3.0f};
+    sp.size = {1.0f, 1.0f};
+    sp.pivot = {0.5f, 0.5f};
+    frame.world_sprites.push_back(sp);
+    const ankerl::unordered_dense::map<u64, WorldTextureSlot> textures;
+    AppendWorldGeometry(scene, frame, {1280u, 720u}, textures);
+    REQUIRE(scene.vertices.size() == 6u);
+    const f32 cz = 8.0f;
+    const f32 expected_z = ((cz - cam.near_plane) * cam.far_plane) / ((cam.far_plane - cam.near_plane) * cz);
+    CHECK(scene.vertices[0].position.z == doctest::Approx(expected_z));
+}
+
 } // namespace

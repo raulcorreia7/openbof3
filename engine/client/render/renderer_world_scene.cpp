@@ -19,16 +19,10 @@ constexpr f32 kDepthRangeEpsilon = 1e-4f;
 constexpr f32 kMinQuatNormSq = 1e-6f;
 constexpr u32 kQuadIndexCount = 6u;
 
-struct CameraBasis {
-    Vec3 target{0.0f};
-    Vec3 right{1.0f, 0.0f, 0.0f};
-    Vec3 up{0.0f, 1.0f, 0.0f};
-    Vec3 forward{0.0f, 0.0f, -1.0f};
-    f32 distance = kDefaultWorldDistance;
-    f32 focal_x = kDefaultFocalScale;
-    f32 focal_y = kDefaultFocalScale * kReferenceAspect;
-    f32 near_plane = kMinCameraDepth;
-    f32 far_plane = 500.0f;
+using CameraBasis = WorldCameraBasis;
+
+constexpr std::array<f32, 16> kIdentityModel{
+    1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
 };
 
 [[nodiscard]] CameraBasis BuildCameraBasis(const sim::SceneCamera& cam, UVec2 viewport) noexcept {
@@ -115,7 +109,8 @@ struct ClipVertex {
     if (cam_pos.z < cam.near_plane) return false;
     const f32 sx = 0.5f + 0.5f * (cam_pos.x / cam_pos.z) * cam.focal_x;
     const f32 sy = 0.5f - 0.5f * (cam_pos.y / cam_pos.z) * cam.focal_y;
-    const f32 depth = std::clamp((cam_pos.z - cam.near_plane) / (cam.far_plane - cam.near_plane), 0.0f, 1.0f);
+    const f32 depth = std::clamp(
+        ((cam_pos.z - cam.near_plane) * cam.far_plane) / ((cam.far_plane - cam.near_plane) * cam_pos.z), 0.0f, 1.0f);
     out_ndc = {sx, sy, depth};
     return true;
 }
@@ -149,15 +144,6 @@ struct ClipVertex {
         if (curr_in && out_count < out.size()) out[out_count++] = curr;
     }
     return out_count;
-}
-
-[[nodiscard]] TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTextureSlot>& map, u64 id,
-                                               UVec2* out_size = nullptr) noexcept {
-    if (id == 0u) return {};
-    const auto it = map.find(id);
-    if (it == map.end()) return {};
-    if (out_size != nullptr) *out_size = it->second.texture.size;
-    return it->second.texture.handle;
 }
 
 [[nodiscard]] Vec4 TintBlend(Vec4 rgba, sim::BlendMode blend) noexcept {
@@ -210,24 +196,6 @@ void EmitTriangle(Scene& scene, const sim::SceneVertex& a, const sim::SceneVerte
         EmitProjectedTri(scene, clipped[0], clipped[i], clipped[i + 1u], cam, uv_scale, tex, brightmap, mesh);
     }
 }
-
-struct ProjectedSprite {
-    Vec3 tl{};
-    Vec3 tr{};
-    Vec3 br{};
-    Vec3 bl{};
-    Vec2 uv_min{};
-    Vec2 uv_max{};
-    Vec4 color{};
-    TextureHandle tex{};
-    TextureHandle brightmap{};
-    f32 sort_depth = 0.0f;
-    u32 layer = 2u;
-    sim::BlendMode blend = sim::BlendMode::Alpha;
-    bool depth_test = true;
-    bool depth_write = false;
-    bool flash = false;
-};
 
 [[nodiscard]] bool ProjectSprite(const sim::SceneSprite& sprite, const CameraBasis& cam, bool has_cam,
                                  const ankerl::unordered_dense::map<u64, WorldTextureSlot>& textures,
@@ -307,8 +275,11 @@ void AppendWorldMeshes(Scene& scene, Span<const sim::SceneMesh> meshes, const Ca
 
 void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, const CameraBasis& cam, bool has_cam,
                         const ankerl::unordered_dense::map<u64, WorldTextureSlot>& world_textures) {
-    std::vector<ProjectedSprite> projected;
-    projected.reserve(sprites.size());
+    auto& projected = scene.projected_sprites;
+    projected.clear();
+    if (projected.capacity() < sprites.size()) {
+        projected.reserve(sprites.size());
+    }
     for (const auto& sprite : sprites) {
         ProjectedSprite item{};
         if (ProjectSprite(sprite, cam, has_cam, world_textures, item)) {
@@ -332,6 +303,48 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, cons
 }
 
 } // namespace
+
+WorldCameraBasis BuildWorldCameraBasis(const sim::SceneCamera& cam, UVec2 viewport) noexcept {
+    return BuildCameraBasis(cam, viewport);
+}
+
+std::array<f32, 16> NormalizeModelTransform(const std::array<f32, 16>& raw) noexcept {
+    for (const f32 v : raw) {
+        if (v != 0.0f) return raw;
+    }
+    return kIdentityModel;
+}
+
+WorldCameraUniform BuildWorldCameraUniform(const WorldCameraBasis& cam, Vec2 uv_scale,
+                                           const std::array<f32, 16>& model) noexcept {
+    const Vec3 eye{cam.target.x - cam.forward.x * cam.distance, cam.target.y - cam.forward.y * cam.distance,
+                   cam.target.z - cam.forward.z * cam.distance};
+    return WorldCameraUniform{
+        Vec4{eye, cam.focal_x},
+        Vec4{cam.right, cam.focal_y},
+        Vec4{cam.up, cam.near_plane},
+        Vec4{cam.forward, cam.far_plane},
+        Vec4{uv_scale.x, uv_scale.y, 0.0f, 0.0f},
+        model,
+    };
+}
+
+void FillRetainedMeshVertices(const sim::SceneMesh& mesh, std::vector<Vertex>& out) {
+    out.resize(mesh.vertices.size());
+    for (usize i = 0u; i < mesh.vertices.size(); ++i) {
+        const auto& src = mesh.vertices[i];
+        out[i] = Vertex{src.position, src.uv, TintBlend(src.color, mesh.blend)};
+    }
+}
+
+TextureHandle LookupWorldTexture(const ankerl::unordered_dense::map<u64, WorldTextureSlot>& map, u64 id,
+                                 UVec2* out_size) noexcept {
+    if (id == 0u) return {};
+    const auto it = map.find(id);
+    if (it == map.end()) return {};
+    if (out_size != nullptr) *out_size = it->second.texture.size;
+    return it->second.texture.handle;
+}
 
 bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,
                        Span<const sim::SceneTexture> uploads) {

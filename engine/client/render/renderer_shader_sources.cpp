@@ -41,6 +41,7 @@ SceneShaderSources BuildSceneShaderSources(PresentationFilter filter) {
     const Str hd_header{RequireEmbedded("scene/scene_hd_header.glsl")};
     SceneShaderSources out{};
     out.vertex = Str{RequireEmbedded("scene/scene.vert")};
+    out.world_vertex = Str{RequireEmbedded("scene/scene_world.vert")};
     out.frag_normal = frag_header + Str{RequireEmbedded("scene/scene.frag")};
     out.frag_cutout = frag_header + Str{RequireEmbedded("scene/scene_cutout.frag")};
     out.frag_flash = frag_header + Str{RequireEmbedded("scene/scene_flash.frag")};

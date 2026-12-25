@@ -546,6 +546,7 @@ bool ShellHost::Load(const openbof::HostServiceTable* services, bool is_reload) 
     AttachContentFromServices(services);
     EnsureDefaultParty();
     InitializeModdingAndAudio(services);
+    m_render.ReleaseRetainedMeshes(services);
     m_render.uploaded_stamps.clear();
     m_ui_presenter.Unload(services);
     if (m_content != nullptr && openbof::SupportsRender(services)) {
@@ -569,6 +570,7 @@ void ShellHost::Unload(const openbof::HostServiceTable* services, bool /*is_relo
     m_ui_presenter.Unload(services);
     m_spu_attached = false;
     m_services = nullptr;
+    m_render.ReleaseRetainedMeshes(services);
     m_render.uploaded_stamps.clear();
 }
 

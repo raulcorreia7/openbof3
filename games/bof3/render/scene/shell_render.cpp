@@ -902,6 +902,9 @@ void ShellHost::EmitFrameHud(const openbof::HostServiceTable* services) const {
 
 void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 /*alpha*/) const {
     if (!openbof::SupportsPlay(services)) return;
+    if (openbof::SupportsRender(services) && services->render->draw_retained_meshes != nullptr) {
+        (void)services->render->draw_retained_meshes(services->host, nullptr, 0u);
+    }
     if (!m_ui_presenter.IsUploaded() && m_content != nullptr && openbof::SupportsRender(services)) {
         (void)m_ui_presenter.Upload(services, *m_content);
     }

@@ -29,7 +29,7 @@ namespace {
 [[nodiscard]] usize MaxQuadBatchCount(Span<const Batch> batches) noexcept {
     usize max_quads = 0u;
     for (const auto& batch : batches) {
-        if (batch.indexed_quads) {
+        if (batch.indexed_quads && batch.retained_draw_idx == kInvalidRetainedDraw) {
             max_quads = std::max(max_quads, batch.count / core::kQuadVertexCount);
         }
     }
@@ -204,11 +204,114 @@ bool Renderer::Impl::EnsureQuadIndexBuffer(usize required_quads) {
     return true;
 }
 
-bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 size) {
+void Renderer::Impl::DestroyRetainedMeshBuffers() noexcept {
+    for (auto& [id, gpu] : retained_gpu_meshes) {
+        (void)id;
+        if (gpu.vb) device.DestroyBuffer(gpu.vb);
+        if (gpu.ib) device.DestroyBuffer(gpu.ib);
+    }
+    retained_gpu_meshes.clear();
+}
+
+void Renderer::Impl::DrainRetiredMeshes(sim::HostBridge& bridge) noexcept {
+    for (const u64 id : bridge.retired_mesh_ids) {
+        if (const auto it = retained_gpu_meshes.find(id); it != retained_gpu_meshes.end()) {
+            if (it->second.vb) device.DestroyBuffer(it->second.vb);
+            if (it->second.ib) device.DestroyBuffer(it->second.ib);
+            retained_gpu_meshes.erase(it);
+        }
+    }
+    bridge.retired_mesh_ids.clear();
+}
+
+bool Renderer::Impl::UploadRetainedMesh(u64 handle, const sim::SceneMesh& mesh) {
+    if (mesh.vertices.empty()) return true;
+    FillRetainedMeshVertices(mesh, retained_upload_verts);
+    const auto vbytes = std::as_bytes(std::span{retained_upload_verts});
+    if (vbytes.size() > kMaxBufferBytes) return false;
+    BufferHandle vb = device.CreateBuffer({vbytes.size(), sizeof(Vertex), "world_retained_vb"});
+    if (!device.Valid(vb)) return false;
+    if (!device.UploadBuffer(vb, vbytes)) {
+        device.DestroyBuffer(vb);
+        return false;
+    }
+    BufferHandle ib{};
+    const bool has_indices = !mesh.indices.empty();
+    if (has_indices) {
+        const auto ibytes = std::as_bytes(std::span{mesh.indices});
+        if (ibytes.size() > kMaxBufferBytes) {
+            device.DestroyBuffer(vb);
+            return false;
+        }
+        ib = device.CreateBuffer({ibytes.size(), sizeof(u32), "world_retained_ib", BufferUsage::Index});
+        if (!device.Valid(ib) || !device.UploadBuffer(ib, ibytes)) {
+            if (ib) device.DestroyBuffer(ib);
+            device.DestroyBuffer(vb);
+            return false;
+        }
+    }
+    retained_gpu_meshes.emplace(handle, GpuRetainedMesh{
+                                            vb,
+                                            ib,
+                                            static_cast<u32>(mesh.vertices.size()),
+                                            static_cast<u32>(mesh.indices.size()),
+                                            mesh.texture_id,
+                                            mesh.brightmap_id,
+                                            mesh.layer,
+                                            mesh.blend,
+                                            mesh.depth_test,
+                                            mesh.depth_write,
+                                            mesh.flash,
+                                            has_indices,
+                                        });
+    return true;
+}
+
+bool Renderer::Impl::SyncRetainedMeshes(const sim::RenderFrameOutput& frame, const sim::HostBridge* retained_bridge) {
+    if (retained_bridge == nullptr || frame.retained_mesh_draws.empty()) return true;
+    for (const auto& draw : frame.retained_mesh_draws) {
+        if (draw.mesh_handle == 0u || retained_gpu_meshes.contains(draw.mesh_handle)) continue;
+        const auto it = retained_bridge->retained_meshes.find(draw.mesh_handle);
+        if (it == retained_bridge->retained_meshes.end()) continue;
+        if (!UploadRetainedMesh(draw.mesh_handle, it->second)) return false;
+    }
+    return true;
+}
+
+void Renderer::Impl::AppendRetainedMeshes(const sim::RenderFrameOutput& frame) {
+    scene.retained_draws.clear();
+    if (!has_world_cam || frame.retained_mesh_draws.empty()) return;
+    if (scene.retained_draws.capacity() < frame.retained_mesh_draws.size()) {
+        scene.retained_draws.reserve(frame.retained_mesh_draws.size());
+    }
+    for (const auto& draw : frame.retained_mesh_draws) {
+        const auto it = retained_gpu_meshes.find(draw.mesh_handle);
+        if (it == retained_gpu_meshes.end()) continue;
+        const GpuRetainedMesh& gpu = it->second;
+        const u32 count = gpu.has_indices ? gpu.index_count : gpu.vertex_count;
+        if (count == 0u) continue;
+        UVec2 tex_size{1u, 1u};
+        const TextureHandle tex = LookupWorldTexture(world_textures, gpu.texture_id, &tex_size);
+        const TextureHandle brightmap = LookupWorldTexture(world_textures, gpu.brightmap_id, nullptr);
+        const Vec2 uv_scale = tex ? Vec2{static_cast<f32>(tex_size.x), static_cast<f32>(tex_size.y)} : Vec2{1.0f, 1.0f};
+        const usize draw_idx = scene.retained_draws.size();
+        scene.retained_draws.push_back(
+            RetainedDrawItem{draw.mesh_handle, uv_scale, NormalizeModelTransform(draw.transform)});
+        scene.batches.push_back(Batch{draw.layer, tex, brightmap, 0u, count, true, gpu.has_indices, gpu.blend,
+                                      gpu.depth_test, gpu.depth_write, draw.flash || gpu.flash, false,
+                                      scene.next_batch_order++, Vec4{}, draw_idx});
+    }
+}
+
+bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 size,
+                                    const sim::HostBridge* retained_bridge) {
     if (!EnsurePresentVertexBuffer()) return false;
     if (!SyncImages(frame.images) || !SyncWorldTextures(device, world_textures, frame.textures) ||
-        !scene.Geometry(frame, images))
+        !SyncRetainedMeshes(frame, retained_bridge) || !scene.Geometry(frame, images))
         return false;
+    has_world_cam = frame.camera.active;
+    active_world_cam = has_world_cam ? BuildWorldCameraBasis(frame.camera, size) : WorldCameraBasis{};
+    AppendRetainedMeshes(frame);
     AppendWorldGeometry(scene, frame, size, world_textures);
     if (!BuildSceneCaptions(scene, atlas, frame.labels, size)) return false;
     // A movie decoder can begin with a clear-only frame before the first picture.
@@ -233,9 +336,9 @@ bool Renderer::Impl::PrepareUploads(const sim::RenderFrameOutput& frame, UVec2 s
     return true;
 }
 
-bool Renderer::Impl::Prepare(const sim::RenderFrameOutput& frame, UVec2 size) {
+bool Renderer::Impl::Prepare(const sim::RenderFrameOutput& frame, UVec2 size, const sim::HostBridge* retained_bridge) {
     device.BeginUploadBatch();
-    const bool ok = PrepareUploads(frame, size);
+    const bool ok = PrepareUploads(frame, size, retained_bridge);
     const bool flushed = device.EndUploadBatch();
     return ok && flushed;
 }
@@ -246,15 +349,51 @@ PipelineHandle Renderer::Impl::PipelineFor(sim::BlendMode blend, bool depth_test
     return hdr ? hd_pipelines[idx] : pipelines[idx];
 }
 
-bool Renderer::Impl::IssueBatchDraw(CommandListHandle cmd, const Batch& batch, bool& index_buffer_bound) {
+PipelineHandle Renderer::Impl::EnsureWorldPipeline(sim::BlendMode blend, bool depth_test, bool depth_write,
+                                                   bool solid_flash, bool hdr) {
+    const BlendState rhi_blend = ToRhiBlend(blend);
+    const auto idx = PipelineIndex(rhi_blend, depth_test, depth_write, solid_flash);
+    auto& table = hdr ? world_hd_pipelines : world_pipelines;
+    if (table[idx]) return table[idx];
+    const TextureFormat target_fmt = hdr ? TextureFormat::RGBA16Float : swapchain_format;
+    const PipelineHandle pso =
+        CreateWorldPipeline(device, world_shaders, target_fmt, rhi_blend, depth_test, depth_write, solid_flash, hdr);
+    if (!device.Valid(pso)) return {};
+    table[idx] = pso;
+    return pso;
+}
+
+bool Renderer::Impl::IssueRetainedDraw(CommandListHandle cmd, const Batch& batch, BufferHandle& bound_index_buffer) {
+    const RetainedDrawItem& item = scene.retained_draws[batch.retained_draw_idx];
+    const auto it = retained_gpu_meshes.find(item.mesh_handle);
+    if (it == retained_gpu_meshes.end()) return false;
+    const GpuRetainedMesh& gpu = it->second;
+    const WorldCameraUniform cam_u = BuildWorldCameraUniform(active_world_cam, item.uv_scale, item.model);
+    if (!device.CmdPushVertexUniform(cmd, 0u, std::as_bytes(std::span{&cam_u, 1u}))) return false;
+    device.CmdBindVertexBuffer(cmd, gpu.vb, 0u, 0u);
+    if (gpu.has_indices) {
+        if (bound_index_buffer != gpu.ib) {
+            if (!device.CmdBindIndexBuffer(cmd, gpu.ib, IndexFormat::Uint32, 0u)) return false;
+            bound_index_buffer = gpu.ib;
+        }
+        return device.CmdDrawIndexed(cmd, gpu.index_count, 1u, 0u, 0);
+    }
+    device.CmdDraw(cmd, gpu.vertex_count);
+    return true;
+}
+
+bool Renderer::Impl::IssueBatchDraw(CommandListHandle cmd, const Batch& batch, BufferHandle& bound_index_buffer) {
+    if (batch.retained_draw_idx != kInvalidRetainedDraw) {
+        return IssueRetainedDraw(cmd, batch, bound_index_buffer);
+    }
     if (batch.indexed_quads) {
         const usize quad_count = batch.count / core::kQuadVertexCount;
         const usize index_count = quad_count * core::kQuadTriangleIndexCount;
         if (index_count == 0u || index_count > kMaxBufferBytes) return false;
         device.CmdBindVertexBuffer(cmd, quad_buffer, 0u, static_cast<u32>(batch.start * sizeof(Vertex)));
-        if (!index_buffer_bound) {
+        if (bound_index_buffer != quad_index_buffer) {
             if (!device.CmdBindIndexBuffer(cmd, quad_index_buffer, IndexFormat::Uint32, 0u)) return false;
-            index_buffer_bound = true;
+            bound_index_buffer = quad_index_buffer;
         }
         return device.CmdDrawIndexed(cmd, static_cast<u32>(index_count), 1u, 0u, 0);
     }
@@ -266,10 +405,15 @@ bool Renderer::Impl::IssueBatchDraw(CommandListHandle cmd, const Batch& batch, b
 
 bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, DisplayRectPx present_dst,
                                const Viewport& full_viewport, PipelineHandle& bound_pipeline, bool& custom_viewport,
-                               bool& index_buffer_bound, bool hdr) {
+                               BufferHandle& bound_index_buffer, bool hdr) {
+    const bool is_retained = batch.retained_draw_idx != kInvalidRetainedDraw;
     const PipelineHandle desired =
-        batch.present_image ? present_pipeline
-                            : PipelineFor(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash, hdr);
+        batch.present_image
+            ? present_pipeline
+            : (is_retained
+                   ? EnsureWorldPipeline(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash, hdr)
+                   : PipelineFor(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash, hdr));
+    if (!desired) return false;
     if (desired != bound_pipeline) {
         device.CmdBindPipeline(cmd, desired);
         bound_pipeline = desired;
@@ -288,20 +432,20 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, Displa
         const auto bm = batch.brightmap ? batch.brightmap : black_tex;
         if (!device.CmdBindFragmentSampler(cmd, bm, nearest, 1u)) return false;
     }
-    return IssueBatchDraw(cmd, batch, index_buffer_bound);
+    return IssueBatchDraw(cmd, batch, bound_index_buffer);
 }
 
 bool Renderer::Impl::RenderBatchRange(CommandListHandle cmd, UVec2 extent, DisplayRectPx present_dst, bool hdr,
                                       bool only_world, bool only_ui) {
     PipelineHandle bound_pipeline{};
     bool custom_viewport = false;
-    bool index_buffer_bound = false;
+    BufferHandle bound_index_buffer{};
     const Viewport full_viewport{0.0f, 0.0f, static_cast<f32>(extent.x), static_cast<f32>(extent.y), 0.0f, 1.0f};
     for (const auto& batch : scene.batches) {
         if (batch.count == 0u) continue;
         if (only_world && batch.layer >= kUiOverlayMinLayer) continue;
         if (only_ui && batch.layer < kUiOverlayMinLayer) continue;
-        if (!DrawBatch(cmd, batch, present_dst, full_viewport, bound_pipeline, custom_viewport, index_buffer_bound,
+        if (!DrawBatch(cmd, batch, present_dst, full_viewport, bound_pipeline, custom_viewport, bound_index_buffer,
                        hdr)) {
             return false;
         }

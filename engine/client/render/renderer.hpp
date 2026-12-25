@@ -14,8 +14,9 @@ class JobSystem;
 }
 
 namespace sim {
+struct HostBridge;
 struct RenderFrameOutput;
-}
+} // namespace sim
 
 namespace client {
 
@@ -32,7 +33,9 @@ public:
     [[nodiscard]] bool Open(void* window, cstr font_path = nullptr,
                             PresentationFilter filter = PresentationFilter::Nearest, cstr shader_override_dir = nullptr,
                             core::JobSystem* jobs = nullptr);
-    [[nodiscard]] bool Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path = nullptr);
+    [[nodiscard]] bool Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path = nullptr,
+                            const sim::HostBridge* retained_bridge = nullptr);
+    void DrainRetiredMeshes(sim::HostBridge& bridge) noexcept;
     void SetPostConfig(const Hd2dPostConfig& config) noexcept;
     void SetDisplayConfig(const DisplayConfig& config) noexcept;
     [[nodiscard]] ViewportPlan ResolveViewport(u32 width, u32 height,

@@ -8,6 +8,7 @@
 #include <engine/core/perf_config.hpp>
 #include <engine/core/strings.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <atomic>
 #include <contract/game_module.hpp>
@@ -467,12 +468,16 @@ struct HostVideoProvider {
     void (*close)(void* ctx, u64 stream_handle) = nullptr;
 };
 
+using RetainedMeshMap = ankerl::unordered_dense::map<u64, SceneMesh>;
+
 struct HostBridge {
     ContentPackage content;
     HostVFSProvider vfs_provider{};
     HostVideoProvider video_provider{};
-    std::vector<std::pair<u64, SceneMesh>> retained_meshes;
+    RetainedMeshMap retained_meshes;
+    std::vector<u64> retired_mesh_ids;
     u64 next_retained_mesh_id = 1u;
+    bool track_retired_meshes = false;
     std::vector<Str> media_names;
     Str mod_path, profile_dir;
     InputSnapshot input;
