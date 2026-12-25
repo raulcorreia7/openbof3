@@ -162,4 +162,41 @@ TEST_CASE("ui_backend: RmlRenderBridge compiles, renders, and releases geometry"
     CHECK(bridge.RenderGeometry(handle, Vec2{0.0f, 0.0f}, draw_list, 0u) == 0u);
 }
 
+TEST_CASE("ui_backend: RmlUiBackend DataModelHandle hot-swaps live theme pack colors immediately") {
+    core::VirtualArena arena;
+    ArenaUIDrawList draw_list(arena, 64u);
+    RmlUiBackend rml;
+    REQUIRE(rml.ThemeModelHandle().Valid());
+    REQUIRE(rml.MountDocument("theme.test"_id,
+                              "<rml><body><panel style=\"width:200px;height:60px\">Panel</panel></body></rml>"));
+    (void)rml.PushNotification(
+        NotificationRequest{.severity = NotificationSeverity::Info, .title = "Swap", .ttl_sec = 10.0f});
+
+    const UIThemeSpec warm{
+        .id = "warm"_id,
+        .accent_rgba = Vec4{0.95f, 0.45f, 0.10f, 1.0f},
+        .scale = 1.0f,
+    };
+    const UIThemeSpec cool{
+        .id = "cool"_id,
+        .accent_rgba = Vec4{0.15f, 0.65f, 0.95f, 1.0f},
+        .scale = 1.15f,
+    };
+
+    REQUIRE(rml.HotSwapThemePack(warm));
+    CHECK(rml.ThemeBindings().theme_id == "warm"_id);
+    CHECK(rml.ThemeBindings().generation == 1u);
+    draw_list.Reset();
+    REQUIRE(rml.Render(UIRenderTarget{1280.0f, 720.0f, 1.0f, &draw_list}) >= 2u);
+    CHECK(draw_list.Quads()[draw_list.Count() - 1u].rgba.x == doctest::Approx(0.95f));
+
+    REQUIRE(rml.HotSwapThemePack(cool));
+    CHECK(rml.ThemeBindings().theme_id == "cool"_id);
+    CHECK(rml.ThemeBindings().generation == 2u);
+    CHECK(rml.ThemeDirtyCount() == 2u);
+    draw_list.Reset();
+    REQUIRE(rml.Render(UIRenderTarget{1280.0f, 720.0f, 1.0f, &draw_list}) >= 2u);
+    CHECK(draw_list.Quads()[draw_list.Count() - 1u].rgba.z == doctest::Approx(0.95f));
+}
+
 } // namespace

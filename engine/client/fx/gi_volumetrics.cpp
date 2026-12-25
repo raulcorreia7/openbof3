@@ -1,6 +1,7 @@
 #include <engine/client/gi_volumetrics.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <utility>
 
@@ -14,6 +15,12 @@ constexpr u32 kHalfDivisor = 2u;
 constexpr u32 kStandardCascadeCap = 3u;
 constexpr u32 kHighCascadeCap = 4u;
 constexpr u32 kStandardRayStepsCap = 8u;
+constexpr usize kMaxAuxAccesses = 3u;
+constexpr usize kMaxOutAccesses = 4u;
+constexpr usize kMaxCascadeAccesses = 5u;
+constexpr std::array<StrView, kRadianceCascadeLevels> kCascadeResNames{"rc_c0", "rc_c1", "rc_c2", "rc_c3", "rc_c4"};
+constexpr std::array<StrView, kRadianceCascadeLevels> kCascadePassNames{"rc_pass_0", "rc_pass_1", "rc_pass_2",
+                                                                        "rc_pass_3", "rc_pass_4"};
 
 [[nodiscard]] u32 HalfDim(u32 dim) noexcept {
     return std::max(kMinTargetDim, (dim + 1u) / kHalfDivisor);
@@ -47,15 +54,22 @@ void AddHalfAndFullEffectPass(FrameGraph& fg, FGResourceHandle& current, FGResou
     const u32 half_h = HalfDim(height);
     const FGResourceHandle aux =
         fg.CreateTexture(rhi::TextureDesc{half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, Str(half_tex)});
-    std::vector<FGResourceAccess> aux_acc{{current, FGAccess::Read}, {aux, FGAccess::Write}};
-    if (scene_depth.Valid()) aux_acc.push_back(FGResourceAccess{scene_depth, FGAccess::Read});
-    AddFullscreenPass(fg, Str(half_pass), std::move(aux_acc), false, pso);
+    std::array<FGResourceAccess, kMaxAuxAccesses> aux_acc{};
+    usize aux_count = 0u;
+    aux_acc[aux_count++] = FGResourceAccess{current, FGAccess::Read};
+    aux_acc[aux_count++] = FGResourceAccess{aux, FGAccess::Write};
+    if (scene_depth.Valid()) aux_acc[aux_count++] = FGResourceAccess{scene_depth, FGAccess::Read};
+    AddFullscreenPass(fg, half_pass, Span<const FGResourceAccess>{aux_acc.data(), aux_count}, false, pso);
 
     const FGResourceHandle out =
         fg.CreateTexture(rhi::TextureDesc{width, height, 1u, rhi::TextureFormat::RGBA16Float, Str(full_tex)});
-    std::vector<FGResourceAccess> out_acc{{current, FGAccess::Read}, {aux, FGAccess::Read}, {out, FGAccess::Write}};
-    if (extra_read.Valid()) out_acc.push_back(FGResourceAccess{extra_read, FGAccess::Read});
-    AddFullscreenPass(fg, Str(full_pass), out_acc, false, pso);
+    std::array<FGResourceAccess, kMaxOutAccesses> out_acc{};
+    usize out_count = 0u;
+    out_acc[out_count++] = FGResourceAccess{current, FGAccess::Read};
+    out_acc[out_count++] = FGResourceAccess{aux, FGAccess::Read};
+    out_acc[out_count++] = FGResourceAccess{out, FGAccess::Write};
+    if (extra_read.Valid()) out_acc[out_count++] = FGResourceAccess{extra_read, FGAccess::Read};
+    AddFullscreenPass(fg, full_pass, Span<const FGResourceAccess>{out_acc.data(), out_count}, false, pso);
     current = out;
 }
 
@@ -63,13 +77,17 @@ void AddFinalScreenSpaceSink(FrameGraph& fg, FGResourceHandle& current, FGResour
                              u32 width, u32 height, bool enable_cmaa2, bool mark_side_effect,
                              rhi::PipelineHandle cmaa2_pso, rhi::PipelineHandle fallback_pso) {
     if (!enable_cmaa2 && !mark_side_effect) return;
-    const StrView tex_name = enable_cmaa2 ? StrView{"cmaa2_out"} : StrView{"lighting_gi_out"};
-    const StrView pass_name = enable_cmaa2 ? StrView{"screen_space_cmaa2"} : StrView{"lighting_gi_present_sink"};
+    const StrView tex_name = enable_cmaa2 ? StrView{"cmaa2_out"} : StrView{"gi_final_out"};
+    const StrView pass_name = enable_cmaa2 ? StrView{"ss_cmaa2"} : StrView{"gi_sink"};
     const FGResourceHandle out =
         fg.CreateTexture(rhi::TextureDesc{width, height, 1u, rhi::TextureFormat::RGBA16Float, Str(tex_name)});
-    std::vector<FGResourceAccess> acc{{current, FGAccess::Read}, {out, FGAccess::Write}};
-    if (!has_bloom && volumetric_tex.Valid()) acc.push_back(FGResourceAccess{volumetric_tex, FGAccess::Read});
-    AddFullscreenPass(fg, Str(pass_name), acc, mark_side_effect, enable_cmaa2 ? cmaa2_pso : fallback_pso);
+    std::array<FGResourceAccess, kMaxAuxAccesses> acc{};
+    usize acc_count = 0u;
+    acc[acc_count++] = FGResourceAccess{current, FGAccess::Read};
+    acc[acc_count++] = FGResourceAccess{out, FGAccess::Write};
+    if (!has_bloom && volumetric_tex.Valid()) acc[acc_count++] = FGResourceAccess{volumetric_tex, FGAccess::Read};
+    AddFullscreenPass(fg, pass_name, Span<const FGResourceAccess>{acc.data(), acc_count}, mark_side_effect,
+                      enable_cmaa2 ? cmaa2_pso : fallback_pso);
     current = out;
 }
 
@@ -154,18 +172,19 @@ FGResourceHandle BuildRadianceCascadesGiPass(FrameGraph& fg, const RadianceCasca
     FGResourceHandle prev_cascade{};
     for (u32 i = 0u; i < levels; ++i) {
         const u32 level_idx = levels - 1u - i;
-        const Str res_name = Str("rc_cascade_") + std::to_string(level_idx);
-        const FGResourceHandle out =
-            fg.CreateTexture(rhi::TextureDesc{half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, res_name});
+        const FGResourceHandle out = fg.CreateTexture(
+            rhi::TextureDesc{half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, Str(kCascadeResNames[level_idx])});
 
-        std::vector<FGResourceAccess> accesses{{out, FGAccess::Write}};
-        if (scene_depth.Valid()) accesses.push_back(FGResourceAccess{scene_depth, FGAccess::Read});
-        if (scene_emissive.Valid()) accesses.push_back(FGResourceAccess{scene_emissive, FGAccess::Read});
-        if (shadow_atlas.Valid()) accesses.push_back(FGResourceAccess{shadow_atlas, FGAccess::Read});
-        if (prev_cascade.Valid()) accesses.push_back(FGResourceAccess{prev_cascade, FGAccess::Read});
+        std::array<FGResourceAccess, kMaxCascadeAccesses> accesses{};
+        usize acc_count = 0u;
+        accesses[acc_count++] = FGResourceAccess{out, FGAccess::Write};
+        if (scene_depth.Valid()) accesses[acc_count++] = FGResourceAccess{scene_depth, FGAccess::Read};
+        if (scene_emissive.Valid()) accesses[acc_count++] = FGResourceAccess{scene_emissive, FGAccess::Read};
+        if (shadow_atlas.Valid()) accesses[acc_count++] = FGResourceAccess{shadow_atlas, FGAccess::Read};
+        if (prev_cascade.Valid()) accesses[acc_count++] = FGResourceAccess{prev_cascade, FGAccess::Read};
 
-        AddFullscreenPass(fg, Str("radiance_cascade_") + std::to_string(level_idx), std::move(accesses), false,
-                          cfg.pipeline);
+        AddFullscreenPass(fg, kCascadePassNames[level_idx], Span<const FGResourceAccess>{accesses.data(), acc_count},
+                          false, cfg.pipeline);
         prev_cascade = out;
     }
     return prev_cascade;
@@ -178,19 +197,25 @@ FGResourceHandle BuildVolumetricScatteringPass(FrameGraph& fg, const VolumetricC
     const u32 half_w = HalfDim(target_width);
     const u32 half_h = HalfDim(target_height);
 
-    const FGResourceHandle froxel_grid = fg.CreateTexture(
-        rhi::TextureDesc{half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, "volumetric_froxel_scatter"});
-    std::vector<FGResourceAccess> froxel_acc{{froxel_grid, FGAccess::Write}};
-    if (scene_depth.Valid()) froxel_acc.push_back(FGResourceAccess{scene_depth, FGAccess::Read});
-    if (shadow_atlas.Valid()) froxel_acc.push_back(FGResourceAccess{shadow_atlas, FGAccess::Read});
-    if (gi_radiance.Valid()) froxel_acc.push_back(FGResourceAccess{gi_radiance, FGAccess::Read});
-    AddFullscreenPass(fg, "volumetric_froxel_inject", froxel_acc, false, cfg.pipeline);
+    const FGResourceHandle froxel_grid =
+        fg.CreateTexture(rhi::TextureDesc{half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, "vol_froxel"});
+    std::array<FGResourceAccess, kMaxOutAccesses> froxel_acc{};
+    usize froxel_count = 0u;
+    froxel_acc[froxel_count++] = FGResourceAccess{froxel_grid, FGAccess::Write};
+    if (scene_depth.Valid()) froxel_acc[froxel_count++] = FGResourceAccess{scene_depth, FGAccess::Read};
+    if (shadow_atlas.Valid()) froxel_acc[froxel_count++] = FGResourceAccess{shadow_atlas, FGAccess::Read};
+    if (gi_radiance.Valid()) froxel_acc[froxel_count++] = FGResourceAccess{gi_radiance, FGAccess::Read};
+    AddFullscreenPass(fg, "vol_inject", Span<const FGResourceAccess>{froxel_acc.data(), froxel_count}, false,
+                      cfg.pipeline);
 
     const FGResourceHandle resolved =
-        fg.CreateTexture(rhi::TextureDesc{half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, "volumetric_scatter"});
-    std::vector<FGResourceAccess> res_acc{{froxel_grid, FGAccess::Read}, {resolved, FGAccess::Write}};
-    if (scene_depth.Valid()) res_acc.push_back(FGResourceAccess{scene_depth, FGAccess::Read});
-    AddFullscreenPass(fg, "volumetric_screen_rays", res_acc, false, cfg.pipeline);
+        fg.CreateTexture(rhi::TextureDesc{half_w, half_h, 1u, rhi::TextureFormat::RGBA16Float, "vol_scatter"});
+    std::array<FGResourceAccess, kMaxAuxAccesses> res_acc{};
+    usize res_count = 0u;
+    res_acc[res_count++] = FGResourceAccess{froxel_grid, FGAccess::Read};
+    res_acc[res_count++] = FGResourceAccess{resolved, FGAccess::Write};
+    if (scene_depth.Valid()) res_acc[res_count++] = FGResourceAccess{scene_depth, FGAccess::Read};
+    AddFullscreenPass(fg, "vol_rays", Span<const FGResourceAccess>{res_acc.data(), res_count}, false, cfg.pipeline);
     return resolved;
 }
 
@@ -214,8 +239,7 @@ FGResourceHandle BuildDofAndScreenSpacePass(FrameGraph& fg, const ScreenSpaceEff
     }
     if (cfg.enable_bloom) {
         AddHalfAndFullEffectPass(fg, current, {}, volumetric_tex, target_width, target_height, cfg.bloom_pipeline,
-                                 "bloom_hdr", "hdr_after_bloom", "screen_space_bloom",
-                                 "screen_space_bloom_vol_composite");
+                                 "bloom_hdr", "hdr_bloom", "ss_bloom", "ss_bloom_comp");
     }
     AddFinalScreenSpaceSink(fg, current, volumetric_tex, cfg.enable_bloom, target_width, target_height,
                             cfg.enable_cmaa2, mark_side_effect, cfg.cmaa2_pipeline, cfg.bloom_pipeline);

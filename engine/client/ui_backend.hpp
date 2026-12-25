@@ -168,6 +168,18 @@ struct RmlGeometryVertex {
 struct RmlGeometryTag {};
 using RmlGeometryHandle = core::Handle<RmlGeometryTag>;
 
+struct RmlDataModelTag {};
+using RmlDataModelHandle = core::Handle<RmlDataModelTag>;
+
+struct RmlThemeBindings {
+    StrID theme_id{};
+    Vec4 surface_rgba = kDefaultUiSurfaceRgba;
+    Vec4 accent_rgba = kDefaultUiAccentRgba;
+    Vec4 text_rgba = kDefaultUiTextRgba;
+    f32 scale = 1.0f;
+    u64 generation = 0u;
+};
+
 // Engine-neutral geometry cache bridging RmlUi CompileGeometry/RenderGeometry/ReleaseGeometry
 // onto ArenaUIDrawList without exposing RmlUi headers to downstream modules.
 class RmlRenderBridge {
@@ -201,7 +213,7 @@ private:
 // otherwise parses RML/RCSS into UIDocument and renders Flexbox layout via RmlRenderBridge.
 class RmlUiBackend final : public IUIBackend {
 public:
-    RmlUiBackend() = default;
+    RmlUiBackend() noexcept;
 
     [[nodiscard]] static constexpr bool CompiledWithRmlui() noexcept {
 #if defined(ENGINE_HAS_RMLUI) && ENGINE_HAS_RMLUI
@@ -215,6 +227,8 @@ public:
     [[nodiscard]] bool MountDocument(StrID id, StrView source_markup) override;
     bool UnmountDocument(StrID id) override;
     void SetTheme(const UIThemeSpec& theme) override;
+    // Live zero-allocation theme-pack hot-swap updating the RmlUi 6 DataModelHandle in place.
+    [[nodiscard]] bool HotSwapThemePack(const UIThemeSpec& theme) noexcept;
     void BindModel(StrView key, UIDataValue value) override;
     void MarkDirty(StrID id) override;
     [[nodiscard]] u64 PushNotification(const NotificationRequest& request) override;
@@ -223,6 +237,9 @@ public:
     usize Render(const UIRenderTarget& target) override;
     [[nodiscard]] bool HotReload(StrID id, StrView updated_markup) override;
 
+    [[nodiscard]] RmlDataModelHandle ThemeModelHandle() const noexcept { return m_theme_model_handle; }
+    [[nodiscard]] const RmlThemeBindings& ThemeBindings() const noexcept { return m_theme_bindings; }
+    [[nodiscard]] u64 ThemeDirtyCount() const noexcept { return m_theme_dirty_count; }
     [[nodiscard]] usize MountedCount() const noexcept { return m_documents.size(); }
     [[nodiscard]] const NotificationCenter& Notifications() const noexcept { return m_notifications; }
     [[nodiscard]] const UIDataStore& DataStore() const noexcept { return m_store; }
@@ -249,6 +266,9 @@ private:
     UIMarkdownLayoutCache m_md_cache;
     NotificationCenter m_notifications;
     UIThemeSpec m_theme{};
+    RmlThemeBindings m_theme_bindings{};
+    RmlDataModelHandle m_theme_model_handle{};
+    u64 m_theme_dirty_count = 0u;
     std::vector<DocumentSlot> m_documents;
     f32 m_last_viewport_w = 0.0f;
     f32 m_last_viewport_h = 0.0f;

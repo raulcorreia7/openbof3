@@ -21,7 +21,10 @@
 #include <engine/core/scalars.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/rhi/rhi.hpp>
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#if defined(ENGINE_HAS_NEXTGEN_FX) && defined(ENGINE_CLIENT_BUILT_WITH_FX)
+  #define ENGINE_NEXTGEN_PIPELINE_FX 1
+#endif
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
   #include <engine/client/cloth_sim.hpp>
   #include <engine/client/fluid_sim.hpp>
   #include <engine/client/gi_volumetrics.hpp>
@@ -126,13 +129,13 @@ struct NextGenConfig {
     rhi::DeviceCapabilities caps{};
     u32 viewport_width = kDefaultHd2dTargetWidth, viewport_height = kDefaultHd2dTargetHeight;
     Hd2dPresetId post_preset = Hd2dPresetId::Hd2dBalanced;
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     DirectionalLight sun = MakeDirectionalLightFromAngles(kDefaultSunElevationDeg, kDefaultSunAzimuthDeg,
                                                           kDefaultSunRadianceColor, kDefaultSunIntensity);
 #endif
     WeatherKind weather = WeatherKind::Clear;
     f32 weather_intensity = 1.0f;
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     f32 time_of_day_hours = kDefaultNoonHour;
 #else
     f32 time_of_day_hours = 12.0f;
@@ -150,7 +153,7 @@ struct NextGenFrameInputs {
     Vec3 focus_world_pos{0.0f}, owner_velocity{0.0f};
     WeatherKind weather = WeatherKind::Clear;
     f32 weather_intensity = 1.0f;
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     f32 time_of_day_hours = kDefaultNoonHour;
 #else
     f32 time_of_day_hours = 12.0f;
@@ -178,11 +181,11 @@ struct NextGenFrameReport {
     rhi::FeatureTier feature_tier = rhi::FeatureTier::Basic;
     ShadowBackendKind shadow_backend = ShadowBackendKind::None;
     Hd2dPostConfig effective_post{};
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     LightingGiOutputs gi_outputs{};
 #endif
     DrawBatchStats batch_stats{};
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     VsmFrameStats vsm_stats{};
 #endif
     FGCompileResult graph_stats{};
@@ -218,7 +221,7 @@ public:
 
     void ResolveMaterialBundle(const io::Vfs* vfs, StrView dev_root, StrView diffuse_path);
     [[nodiscard]] const MaterialMaps& ActiveMaterials() const noexcept { return m_materials; }
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     void SetLightmap(Opt<LightmapSet> lightmap);
     [[nodiscard]] const LightmapSet* Lightmap() const noexcept { return m_lightmap.get(); }
     [[nodiscard]] Vec3 EvaluateIndirectIrradiance(Vec2 lightmap_uv, Vec3 world_normal) const noexcept;
@@ -238,7 +241,7 @@ public:
     [[nodiscard]] ShadowBackendKind ActiveShadowBackend() const noexcept { return m_shadow_backend; }
     [[nodiscard]] const Hd2dPostConfig& EffectivePostConfig() const noexcept { return m_effective_post; }
     [[nodiscard]] const NextGenFrameReport& LastReport() const noexcept { return m_report; }
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     [[nodiscard]] const LightingGiOutputs& GiOutputs() const noexcept { return m_gi_outputs; }
 #endif
     [[nodiscard]] FrameGraph& Graph() noexcept { return m_frame_graph; }
@@ -246,7 +249,7 @@ public:
 
     // Non-allocating nullable accessors.
     [[nodiscard]] const DrawBatcher* TryBatcher() const noexcept { return m_batcher.get(); }
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     [[nodiscard]] const ShadowAtlas* TryShadows() const noexcept { return m_shadow_atlas.get(); }
     [[nodiscard]] const VirtualShadowMap* TryVsm() const noexcept { return m_vsm.get(); }
     [[nodiscard]] const SkyLightProbe* TrySky() const noexcept { return m_sky_probe.get(); }
@@ -261,7 +264,7 @@ public:
 
     // Mutable accessors lazily enable and allocate the subsystem if currently disabled.
     [[nodiscard]] DrawBatcher& Batcher();
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     [[nodiscard]] ShadowAtlas& Shadows();
     [[nodiscard]] VirtualShadowMap& Vsm();
     [[nodiscard]] ShallowWaterSim& Water();
@@ -279,7 +282,7 @@ public:
 private:
     void ApplySubsystemMask();
     void EnsureVisualBackends();
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     void UpdateSkyIfNeeded(WeatherKind weather, f32 intensity, f32 time_of_day_hours) noexcept;
 #endif
     void StepVfxAndFeel(const NextGenFrameInputs& inputs, const Vec3& wind_vec) noexcept;
@@ -293,13 +296,13 @@ private:
     MaterialMaps m_materials{};
     FrameGraph m_frame_graph{};
     FGCompileResult m_compile_result{};
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     LightingGiOutputs m_gi_outputs{};
 #endif
     core::Xoshiro256PlusPlus m_rng;
 
     std::unique_ptr<DrawBatcher> m_batcher{};
-#ifdef ENGINE_HAS_NEXTGEN_FX
+#ifdef ENGINE_NEXTGEN_PIPELINE_FX
     std::unique_ptr<ShadowAtlas> m_shadow_atlas{};
     std::unique_ptr<VirtualShadowMap> m_vsm{};
     std::unique_ptr<SkyLightProbe> m_sky_probe{};
