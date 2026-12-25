@@ -13,7 +13,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFS_REL = Path("sdk/luau/openbof3.d.luau")
+DEFS_REL = Path("sdk/luau/openbof.d.luau")
+GAME_DEFS_REL = Path("games/bof3/luau/bof3.d.luau")
 SCAN_DIRS = ("sdk", "games", "mods", "tests")
 SKIP_PARTS = ("build", "third_party", ".git")
 
@@ -100,25 +101,25 @@ def run_tool(label: str, cmd: list[str]) -> bool:
     return True
 
 
-def _run_luau_lsp(defs_path: Path, rel_runtime: list[str]) -> bool:
+def _run_luau_lsp(defs_paths: list[Path], rel_runtime: list[str]) -> bool:
     luau_lsp = resolve_bin("LUAU_LSP", "luau-lsp")
     if not luau_lsp:
         print("check_luau.py: luau-lsp not found", file=sys.stderr)
         return False
+    defs_args = [f"--defs={path}" for path in defs_paths]
     return run_tool(
         f"luau-lsp analyze ({len(rel_runtime)} scripts)",
-        luau_lsp
-        + ["analyze", "--platform=standard", f"--defs={defs_path}"]
-        + rel_runtime,
+        luau_lsp + ["analyze", "--platform=standard"] + defs_args + rel_runtime,
     )
 
 
-def _run_luau_analyze(defs_path: Path, runtime: list[Path]) -> bool:
+def _run_luau_analyze(defs_paths: list[Path], runtime: list[Path]) -> bool:
     luau_analyze = resolve_bin("LUAU_ANALYZE", "luau-analyze")
     if not luau_analyze:
         print("check_luau.py: luau-analyze not found", file=sys.stderr)
         return False
-    prelude = build_analyze_prelude(defs_path.read_text(encoding="utf-8"))
+    combined_defs = "\n".join(p.read_text(encoding="utf-8") for p in defs_paths)
+    prelude = build_analyze_prelude(combined_defs)
     with tempfile.TemporaryDirectory(prefix="openbof3_luau_") as tmp:
         tmp_root = Path(tmp)
         shadow: list[str] = []
@@ -136,13 +137,12 @@ def _run_luau_analyze(defs_path: Path, runtime: list[Path]) -> bool:
         )
 
 
-def _run_selene() -> bool:
+def _run_selene(rel_runtime: list[str]) -> bool:
     selene = resolve_bin("SELENE", "selene")
     if not selene:
         print("check_luau.py: selene not found", file=sys.stderr)
         return False
-    scan_roots = [d for d in SCAN_DIRS if (ROOT / d).exists()]
-    return run_tool("selene", selene + scan_roots)
+    return run_tool(f"selene ({len(rel_runtime)} scripts)", selene + rel_runtime)
 
 
 def _run_stylua(rel_runtime: list[str]) -> bool:
@@ -177,9 +177,14 @@ def main() -> int:
     if not runtime:
         return 0 if ok else 1
 
-    ok &= _run_luau_lsp(defs_path, rel_runtime)
-    ok &= _run_luau_analyze(defs_path, runtime)
-    ok &= _run_selene()
+    defs_paths = [defs_path]
+    game_defs = ROOT / GAME_DEFS_REL
+    if game_defs.is_file():
+        defs_paths.append(game_defs)
+
+    ok &= _run_luau_lsp(defs_paths, rel_runtime)
+    ok &= _run_luau_analyze(defs_paths, runtime)
+    ok &= _run_selene(rel_runtime)
     ok &= _run_stylua(rel_runtime)
     return 0 if ok else 1
 

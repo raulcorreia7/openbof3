@@ -121,6 +121,8 @@ struct LuauHost::Impl {
         LuauOption pending_option;
         std::vector<LuauOption> options;
         ankerl::unordered_dense::map<Str, int> option_callbacks;
+        ankerl::unordered_dense::map<Str, int> require_cache;
+        std::vector<Str> require_stack;
     };
 
     struct EventHandlerRef {
@@ -135,6 +137,7 @@ struct LuauHost::Impl {
     ankerl::unordered_dense::map<StrID, std::vector<SystemWrapperRef>> system_wrappers;
     ankerl::unordered_dense::map<StrID, bool> wrapped_systems;
     ankerl::unordered_dense::map<Str, ankerl::unordered_dense::map<Str, LuauHostFn>> host_functions;
+    ankerl::unordered_dense::map<Str, std::shared_ptr<const io::Mount>, ModKeyHash, std::equal_to<>> mod_mounts;
     std::vector<std::pair<Str, LuauScalar>> pending_event_fields;
     std::vector<std::pair<Str, f64>> pending_rule_params;
     ScriptEventHook script_event_hook;

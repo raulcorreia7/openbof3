@@ -146,11 +146,15 @@ bool TriggerRegistry::Unregister(StrView trigger_id) {
 }
 
 usize TriggerRegistry::UnregisterMod(StrView mod_id) {
+    return UnregisterModBefore(mod_id, m_next_seq);
+}
+
+usize TriggerRegistry::UnregisterModBefore(StrView mod_id, u64 max_seq) {
     usize removed = 0;
     for (auto it = m_buckets.begin(); it != m_buckets.end();) {
         auto& entries = it->second.entries;
         for (Entry& entry : entries) {
-            if (!entry.alive || entry.spec.mod_id != mod_id) continue;
+            if (!entry.alive || entry.spec.mod_id != mod_id || entry.seq > max_seq) continue;
             entry.alive = false;
             UnindexEntry(entry.spec);
             ++removed;
@@ -166,7 +170,41 @@ usize TriggerRegistry::UnregisterMod(StrView mod_id) {
     }
 
     for (Entry& entry : m_pending_entries) {
-        if (!entry.alive || entry.spec.mod_id != mod_id) continue;
+        if (!entry.alive || entry.spec.mod_id != mod_id || entry.seq > max_seq) continue;
+        entry.alive = false;
+        UnindexEntry(entry.spec);
+        ++removed;
+    }
+    if (m_dispatch_depth == 0) {
+        std::erase_if(m_pending_entries, [](const Entry& entry) { return !entry.alive; });
+    } else if (removed > 0) {
+        m_deferred_cleanup = true;
+    }
+    return removed;
+}
+
+usize TriggerRegistry::UnregisterModAfter(StrView mod_id, u64 min_seq) {
+    usize removed = 0;
+    for (auto it = m_buckets.begin(); it != m_buckets.end();) {
+        auto& entries = it->second.entries;
+        for (Entry& entry : entries) {
+            if (!entry.alive || entry.spec.mod_id != mod_id || entry.seq <= min_seq) continue;
+            entry.alive = false;
+            UnindexEntry(entry.spec);
+            ++removed;
+        }
+        if (m_dispatch_depth == 0) {
+            std::erase_if(entries, [](const Entry& entry) { return !entry.alive; });
+            if (entries.empty()) {
+                it = m_buckets.erase(it);
+                continue;
+            }
+        }
+        ++it;
+    }
+
+    for (Entry& entry : m_pending_entries) {
+        if (!entry.alive || entry.spec.mod_id != mod_id || entry.seq <= min_seq) continue;
         entry.alive = false;
         UnindexEntry(entry.spec);
         ++removed;

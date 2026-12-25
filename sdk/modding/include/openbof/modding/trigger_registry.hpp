@@ -112,6 +112,9 @@ public:
 
     bool Unregister(StrView trigger_id);
     usize UnregisterMod(StrView mod_id);
+    [[nodiscard]] u64 CurrentSeq() const noexcept { return m_next_seq; }
+    usize UnregisterModBefore(StrView mod_id, u64 max_seq);
+    usize UnregisterModAfter(StrView mod_id, u64 min_seq);
     bool SetEnabled(StrView trigger_id, bool enabled);
     bool Reset(StrView trigger_id);
 

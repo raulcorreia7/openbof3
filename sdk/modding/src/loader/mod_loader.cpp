@@ -201,11 +201,15 @@ Expected<void, ModLoadError> TwoStageModLoader::ReloadControl(StrView mod_id, St
         return std::unexpected(
             ModLoadError{m_stage, Str(mod_id), "reload_control requires loader to be in Stage2Active stage", {}});
     }
+    const u64 hook_cutoff = m_hooks.CurrentToken();
+    const u64 trigger_cutoff = m_triggers.CurrentSeq();
     if (auto res = m_luau.ReloadMod(mod_id, new_control_source); !res) {
+        (void)m_hooks.UnregisterModAfter(mod_id, hook_cutoff);
+        (void)m_triggers.UnregisterModAfter(mod_id, trigger_cutoff);
         return std::unexpected(ModLoadError{m_stage, Str(mod_id), "control reload failed: " + res.error().message, {}});
     }
-    (void)m_hooks.UnregisterMod(mod_id);
-    (void)m_triggers.UnregisterMod(mod_id);
+    (void)m_hooks.UnregisterModBefore(mod_id, hook_cutoff);
+    (void)m_triggers.UnregisterModBefore(mod_id, trigger_cutoff);
     return {};
 }
 
