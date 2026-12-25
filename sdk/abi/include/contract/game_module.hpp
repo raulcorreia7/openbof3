@@ -18,10 +18,15 @@ using RenderServiceTable = ::EngineRender;
 using AudioServiceTable = ::EngineAudio;
 using VFSServiceTable = ::EngineVFS;
 using UIServiceTable = ::EngineUI;
+using VideoServiceTable = ::EngineVideo;
 using GameModuleContract = ::GameModuleApi;
 using GameModuleEntryFn = ::EngineGameModuleGetApiFn;
 
-// POD geometry, draw, render, audio, VFS, UI, and state handover types.
+// POD geometry, draw, render, audio, video, VFS, UI, and state handover types.
+using ByteView = ::EngineByteView;
+using StrView = ::EngineStrView;
+using ScissorRect = ::EngineScissorRect;
+using ActionState = ::EngineActionState;
 using ColorRGBA = ::EngineColor;
 using Float2 = ::EngineVec2;
 using Float3 = ::EngineVec3;
@@ -36,11 +41,15 @@ using FrameHUD = ::EngineFrameHud;
 using GameInput = ::EngineGameInput;
 using MeshVertex = ::EngineVertex;
 using MeshDraw = ::EngineMesh;
+using RetainedMeshDraw = ::EngineRetainedMeshDraw;
 using SpriteDraw = ::EngineSprite;
 using TextureUpload = ::EngineTexture;
+using TextureFormat = ::EngineTextureFormat;
 using CameraView = ::EngineCamera;
 using SceneEnvironment = ::EngineEnvironment;
 using SoundCue = ::EngineSound;
+using AudioSynthFn = ::EngineAudioSynthFn;
+using VideoFrame = ::EngineVideoFrame;
 using RumblePulse = ::EngineRumble;
 using UIValue = ::EngineUIValue;
 using UIValueKind = ::EngineUIValueKind;
@@ -75,6 +84,7 @@ inline constexpr std::uint32_t kServiceCapRender = ENGINE_SERVICE_CAP_RENDER;
 inline constexpr std::uint32_t kServiceCapAudio = ENGINE_SERVICE_CAP_AUDIO;
 inline constexpr std::uint32_t kServiceCapVFS = ENGINE_SERVICE_CAP_VFS;
 inline constexpr std::uint32_t kServiceCapUI = ENGINE_SERVICE_CAP_UI;
+inline constexpr std::uint32_t kServiceCapVideo = ENGINE_SERVICE_CAP_VIDEO;
 
 // Simulation phases for register_system.
 inline constexpr std::uint8_t kSimPhasePreSim = ENGINE_SIM_PHASE_PRE_SIM;
@@ -143,6 +153,9 @@ inline constexpr std::uint8_t kTonemapAces = static_cast<std::uint8_t>(ENGINE_TO
 inline constexpr std::uint8_t kReverbHardware = static_cast<std::uint8_t>(ENGINE_REVERB_HARDWARE);
 inline constexpr std::uint8_t kReverbStudio = static_cast<std::uint8_t>(ENGINE_REVERB_STUDIO);
 
+inline constexpr std::uint8_t kTextureFormatRGBA8 = static_cast<std::uint8_t>(ENGINE_TEXTURE_FORMAT_RGBA8);
+inline constexpr std::uint8_t kTextureFormatR8Indexed = static_cast<std::uint8_t>(ENGINE_TEXTURE_FORMAT_R8_INDEXED);
+
 inline constexpr std::uint8_t kUIBool = static_cast<std::uint8_t>(ENGINE_UI_BOOL);
 inline constexpr std::uint8_t kUIInt = static_cast<std::uint8_t>(ENGINE_UI_INT);
 inline constexpr std::uint8_t kUIFloat = static_cast<std::uint8_t>(ENGINE_UI_FLOAT);
@@ -183,8 +196,24 @@ inline constexpr float kDefaultNotifyTtlSec = 3.0f;
     return engine_supports_ui(services);
 }
 
+[[nodiscard]] inline bool SupportsVideo(const HostServiceTable* services) noexcept {
+    return engine_supports_video(services);
+}
+
 [[nodiscard]] inline bool ValidateGameModuleABI(const GameModuleContract* module_api) noexcept {
     return engine_validate_game_module_abi(module_api);
+}
+
+[[nodiscard]] inline bool ModuleSupportsReloadMods(const GameModuleContract* module_api) noexcept {
+    return engine_module_supports_reload_mods(module_api);
+}
+
+[[nodiscard]] inline bool ModuleSupportsQueryDomainJson(const GameModuleContract* module_api) noexcept {
+    return engine_module_supports_query_domain_json(module_api);
+}
+
+[[nodiscard]] inline bool ModuleSupportsExecDevCommand(const GameModuleContract* module_api) noexcept {
+    return engine_module_supports_exec_dev_command(module_api);
 }
 
 // Zero-overhead segregated C++23 view over the flat C11 HostServiceTable.
@@ -311,6 +340,31 @@ struct HostServices {
         [[nodiscard]] bool DrawSprites(const SpriteDraw* sprites, std::size_t count) const noexcept {
             return Available() && raw->render->draw_sprites && raw->render->draw_sprites(raw->host, sprites, count);
         }
+        [[nodiscard]] std::uint64_t CreateMesh(const MeshDraw& mesh) const noexcept {
+            if (!Available()) return 0u;
+            const auto need = offsetof(RenderServiceTable, create_mesh) + sizeof(raw->render->create_mesh);
+            if (raw->render->struct_size < need || !raw->render->create_mesh) return 0u;
+            return raw->render->create_mesh(raw->host, &mesh);
+        }
+        void DestroyMesh(std::uint64_t mesh_handle) const noexcept {
+            if (!Available()) return;
+            const auto need = offsetof(RenderServiceTable, destroy_mesh) + sizeof(raw->render->destroy_mesh);
+            if (raw->render->struct_size < need || !raw->render->destroy_mesh) return;
+            raw->render->destroy_mesh(raw->host, mesh_handle);
+        }
+        [[nodiscard]] bool DrawRetainedMeshes(const RetainedMeshDraw* draws, std::size_t count) const noexcept {
+            if (!Available()) return false;
+            const auto need =
+                offsetof(RenderServiceTable, draw_retained_meshes) + sizeof(raw->render->draw_retained_meshes);
+            return raw->render->struct_size >= need && raw->render->draw_retained_meshes &&
+                   raw->render->draw_retained_meshes(raw->host, draws, count);
+        }
+        [[nodiscard]] bool CaptureBackdrop(std::uint64_t target_texture_id) const noexcept {
+            if (!Available()) return false;
+            const auto need = offsetof(RenderServiceTable, capture_backdrop) + sizeof(raw->render->capture_backdrop);
+            return raw->render->struct_size >= need && raw->render->capture_backdrop &&
+                   raw->render->capture_backdrop(raw->host, target_texture_id);
+        }
     };
 
     struct Audio {
@@ -342,6 +396,19 @@ struct HostServices {
                                      std::uint32_t sample_rate) const noexcept {
             return Available() && raw->audio->submit_pcm &&
                    raw->audio->submit_pcm(raw->host, stereo, frame_count, sample_rate);
+        }
+        [[nodiscard]] bool SetVoiceParams(std::uint64_t voice_id, float gain, float pitch, float pan,
+                                          const Float3* position = nullptr, bool spatial = false) const noexcept {
+            if (!Available()) return false;
+            const auto need = offsetof(AudioServiceTable, set_voice_params) + sizeof(raw->audio->set_voice_params);
+            return raw->audio->struct_size >= need && raw->audio->set_voice_params &&
+                   raw->audio->set_voice_params(raw->host, voice_id, gain, pitch, pan, position, spatial);
+        }
+        [[nodiscard]] bool AttachSynth(const char* name, AudioSynthFn fn, void* user_data) const noexcept {
+            if (!Available()) return false;
+            const auto need = offsetof(AudioServiceTable, attach_synth) + sizeof(raw->audio->attach_synth);
+            return raw->audio->struct_size >= need && raw->audio->attach_synth &&
+                   raw->audio->attach_synth(raw->host, name, fn, user_data);
         }
     };
 
@@ -386,6 +453,21 @@ struct HostServices {
         }
     };
 
+    struct Video {
+        const HostServiceTable* raw = nullptr;
+
+        [[nodiscard]] bool Available() const noexcept { return SupportsVideo(raw); }
+        [[nodiscard]] std::uint64_t Open(StrView path) const noexcept {
+            return Available() && raw->video->open ? raw->video->open(raw->host, path) : 0u;
+        }
+        [[nodiscard]] bool ReadFrame(std::uint64_t stream_handle, VideoFrame* out_frame) const noexcept {
+            return Available() && raw->video->read_frame && raw->video->read_frame(raw->host, stream_handle, out_frame);
+        }
+        void Close(std::uint64_t stream_handle) const noexcept {
+            if (Available() && raw->video->close) raw->video->close(raw->host, stream_handle);
+        }
+    };
+
     [[nodiscard]] constexpr struct Memory Memory() const noexcept { return {raw}; }
     [[nodiscard]] constexpr struct Log Log() const noexcept { return {raw}; }
     [[nodiscard]] constexpr struct Events Events() const noexcept { return {raw}; }
@@ -395,6 +477,7 @@ struct HostServices {
     [[nodiscard]] constexpr struct Audio Audio() const noexcept { return {raw}; }
     [[nodiscard]] constexpr struct VFS VFS() const noexcept { return {raw}; }
     [[nodiscard]] constexpr struct UI UI() const noexcept { return {raw}; }
+    [[nodiscard]] constexpr struct Video Video() const noexcept { return {raw}; }
 };
 
 } // namespace contract

@@ -50,12 +50,38 @@ void LoadVfsAudioClips(const io::AsyncVFS& vfs, u32 sample_rate, std::vector<Aud
 bool Media::Playlist::LoadAudioAssets(const core::DynLib& adapter, cstr source, std::vector<AudioClip>& clips,
                                       std::vector<Str>* catalog) {
     if (!source || !*source || !adapter.IsLoaded()) return true;
-    using LoadAudio = bool (*)(cstr, std::vector<AudioClip>*, Str*);
-    const auto load = reinterpret_cast<LoadAudio>(adapter.Symbol("engine_load_audio"));
-    Str error;
-    if (load && !load(source, &clips, &error)) {
-        std::cerr << "Audio asset decoding failed: " << error << '\n';
-        return false;
+    using OpenAudio = void* (*)(cstr, usize*, char*, usize);
+    using GetClip = bool (*)(void*, usize, u32*, u32*, const f32**, usize*);
+    using CloseAudio = void (*)(void*);
+    const auto open_audio = reinterpret_cast<OpenAudio>(adapter.Symbol("engine_adapter_open_audio"));
+    const auto get_clip = reinterpret_cast<GetClip>(adapter.Symbol("engine_adapter_get_audio_clip"));
+    const auto close_audio = reinterpret_cast<CloseAudio>(adapter.Symbol("engine_adapter_close_audio"));
+    if (open_audio && get_clip && close_audio) {
+        usize count = 0u;
+        char err_buf[512]{};
+        const std::unique_ptr<void, CloseAudio> audio_handle(open_audio(source, &count, err_buf, sizeof(err_buf)),
+                                                             close_audio);
+        if (!audio_handle) {
+            std::cerr << "Audio asset decoding failed: " << err_buf << '\n';
+            return false;
+        }
+        clips.clear();
+        clips.reserve(count);
+        for (usize i = 0u; i < count; ++i) {
+            u32 sample_rate = 0u;
+            u32 channels = 0u;
+            const f32* samples = nullptr;
+            usize sample_count = 0u;
+            if (!get_clip(audio_handle.get(), i, &sample_rate, &channels, &samples, &sample_count)) {
+                clips.emplace_back();
+                continue;
+            }
+            AudioClip clip{};
+            clip.sample_rate = sample_rate;
+            clip.channels = channels;
+            if (samples && sample_count > 0u) clip.pcm_interleaved.assign(samples, samples + sample_count);
+            clips.push_back(std::move(clip));
+        }
     }
     std::vector<Str> names;
     return OpenCatalog(adapter, source, catalog ? *catalog : names);
@@ -66,7 +92,7 @@ bool Media::Playlist::OpenDiscIntro(const core::DynLib& adapter, u32& opening_sk
         std::cerr << "The content adapter has no supported movie decoder or movie asset.\n";
         return false;
     }
-    auto intro = Decode(select, library.get(), movie_id);
+    auto intro = Decode(media_api, library.get(), movie_id);
     if (intro.images.empty()) {
         std::cerr << "Intro movie failed: " << intro.error << '\n';
         return false;

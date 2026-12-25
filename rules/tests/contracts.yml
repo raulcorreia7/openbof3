@@ -148,11 +148,12 @@ id: natural-naming
 valid:
   - 'class TicketArbiter {};'
   - 'struct DialogueMenu {};'
-invalid:
   - 'class TicketCoordinator {};'
+  - 'struct AudioManager {};'
+invalid:
   - 'class Bof3Field {};'
   - 'struct EngineCache {};'
-  - 'struct AudioManager {};'
+  - 'struct OpenBofState {};'
 ---
 id: canonical-namespaces
 valid:

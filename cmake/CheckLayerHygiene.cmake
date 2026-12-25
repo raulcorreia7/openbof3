@@ -137,9 +137,11 @@ foreach(file IN LISTS files)
 		math(EXPR violations "${violations} + 1")
 	endif()
 
-	# 2. SDL includes only under engine/client/ or engine/rhi/src/sdl_gpu/; zero SDL/Vulkan/DX12/X11/Wayland in core/sim/headless
-	if(text MATCHES "${sdl_include}" AND NOT path MATCHES "^engine/client/(src|tests)/" AND NOT path MATCHES "^engine/rhi/src/sdl_gpu/")
-		message(STATUS "layer-hygiene: SDL include outside engine/client/ or engine/rhi/src/sdl_gpu/ in ${path}")
+	# 2. SDL includes only under engine/client/, engine/platform/src/, or engine/rhi/src/sdl_gpu/; zero SDL/Vulkan/DX12/X11/Wayland in core/sim/headless
+	if(text MATCHES "${sdl_include}" AND NOT path MATCHES "^engine/client/(src|tests)/"
+			AND NOT path MATCHES "^engine/platform/src/"
+			AND NOT path MATCHES "^engine/rhi/src/sdl_gpu/")
+		message(STATUS "layer-hygiene: SDL include outside engine/client/, engine/platform/src/, or engine/rhi/src/sdl_gpu/ in ${path}")
 		math(EXPR violations "${violations} + 1")
 	endif()
 	if(path MATCHES "^engine/(base|sim|hosts/headless)/" AND text MATCHES "${gpu_win_include}")
@@ -200,7 +202,7 @@ foreach(file IN LISTS files)
 		message(STATUS "layer-hygiene: scalar header depends on '${CMAKE_MATCH_0}' in ${path}")
 		math(EXPR violations "${violations} + 1")
 	endif()
-	if(path STREQUAL "games/bof3/include/bof3/types.hpp")
+	if(path STREQUAL "games/bof3/domains/schema/include/bof3/types.hpp")
 		if(text MATCHES "${include_prefix}(console|game|runtime|openbof3?|platform|entt|sdk|content)/")
 			message(STATUS "layer-hygiene: scalar vocabulary reaches higher layer '${CMAKE_MATCH_0}' in ${path}")
 			math(EXPR violations "${violations} + 1")

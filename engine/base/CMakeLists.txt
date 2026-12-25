@@ -227,7 +227,9 @@ if(BASE_BUILD_RUNTIME)
 		FILE_SET HEADERS
 		BASE_DIRS include
 		FILES
+			include/core/core.hpp
 			include/engine/base/base.hpp
+			include/engine/base/fn_view.hpp
 			include/engine/base/color.hpp
 			include/engine/base/bounds.hpp
 			include/engine/base/audio_clip.hpp
@@ -370,6 +372,7 @@ endif()
 if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::base)
 	add_executable(engine_base_tests
 		tests/base/base.cpp
+		tests/base/fn_view_test.cpp
 		tests/base/record.cpp
 		tests/io/source.cpp
 		tests/io/path.cpp

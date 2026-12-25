@@ -157,7 +157,22 @@ bool GameHost::CbReadInput(void* host, contract::GameInput* out) noexcept {
     const auto* bridge = static_cast<GameHost*>(host)->m_world.Registry().ctx().find<HostBridge>();
     if (!bridge) return false;
     const auto& input = bridge->input;
-    *out = {input.held_mask, input.pressed_mask, input.move_x, input.move_y, bridge->width, bridge->height};
+    *out = {
+        input.held_mask,
+        input.pressed_mask,
+        input.move_x,
+        input.move_y,
+        bridge->width,
+        bridge->height,
+        input.look_x,
+        input.look_y,
+        input.trigger_l,
+        input.trigger_r,
+        input.released_mask,
+        input.repeated_mask,
+        input.actions.empty() ? nullptr : input.actions.data(),
+        input.actions.size(),
+    };
     return true;
 }
 
@@ -254,6 +269,62 @@ bool GameHost::RestoreModuleState(u32 schema_version, ByteSpan bytes) {
         bytes.size(),
     };
     return m_game_module_api->deserialize_state(&m_services, &view);
+}
+
+bool GameHost::ReloadMods(Span<const StrView> mod_paths) const {
+    if (!contract::ModuleSupportsReloadMods(m_game_module_api)) return false;
+    std::vector<contract::StrView> views;
+    views.reserve(mod_paths.size());
+    for (const StrView p : mod_paths) {
+        views.push_back({p.data(), p.size()});
+    }
+    return m_game_module_api->reload_mods(&m_services, views.empty() ? nullptr : views.data(), views.size());
+}
+
+bool GameHost::QueryDomainJson(StrView domain_name, Str& out_json) const {
+    constexpr usize kInitialQueryBytes = 4096u;
+    out_json.clear();
+    if (!contract::ModuleSupportsQueryDomainJson(m_game_module_api)) return false;
+    const contract::StrView name_view{domain_name.data(), domain_name.size()};
+    usize needed = 0u;
+    out_json.resize(kInitialQueryBytes);
+    if (m_game_module_api->query_domain_json(&m_services, name_view, out_json.data(), out_json.size(), &needed)) {
+        if (needed <= out_json.size()) {
+            out_json.resize(needed);
+            return true;
+        }
+        out_json.resize(needed);
+        if (m_game_module_api->query_domain_json(&m_services, name_view, out_json.data(), out_json.size(), &needed) &&
+            needed <= out_json.size()) {
+            out_json.resize(needed);
+            return true;
+        }
+    }
+    out_json.clear();
+    return false;
+}
+
+bool GameHost::ExecDevCommand(StrView command_line, Str& out_reply) const {
+    constexpr usize kInitialReplyBytes = 4096u;
+    out_reply.clear();
+    if (!contract::ModuleSupportsExecDevCommand(m_game_module_api)) return false;
+    const contract::StrView cmd_view{command_line.data(), command_line.size()};
+    usize needed = 0u;
+    out_reply.resize(kInitialReplyBytes);
+    if (m_game_module_api->exec_dev_command(&m_services, cmd_view, out_reply.data(), out_reply.size(), &needed)) {
+        if (needed <= out_reply.size()) {
+            out_reply.resize(needed);
+            return true;
+        }
+        out_reply.resize(needed);
+        if (m_game_module_api->exec_dev_command(&m_services, cmd_view, out_reply.data(), out_reply.size(), &needed) &&
+            needed <= out_reply.size()) {
+            out_reply.resize(needed);
+            return true;
+        }
+    }
+    out_reply.clear();
+    return false;
 }
 
 } // namespace sim

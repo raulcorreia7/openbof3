@@ -993,4 +993,213 @@ TEST_CASE("engine_contract: render_audio_vfs_ui_subtables_and_probes") {
     host.Unload();
 }
 
+TEST_CASE("engine_contract: v1_0_compat_and_v1_1_extensions") {
+    SimWorld world;
+    GameHost host{world};
+    auto& bridge = world.Registry().ctx().emplace<HostBridge>();
+
+    // 1. v1.0 GameModuleApi (struct_size == offsetof(GameModuleApi, reload_mods)) must validate and load cleanly.
+    static const GameModuleApi v10_module = [] {
+        GameModuleApi api{};
+        api.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+        api.struct_size = static_cast<u32>(offsetof(GameModuleApi, reload_mods));
+        api.state_schema_version = 1u;
+        api.flags = ENGINE_GAME_MODULE_FLAG_NONE;
+        api.game_id = "compat.v1_0.module";
+        api.game_version = "1.0.0";
+        api.on_load = &PlayLoad;
+        api.on_unload = &PlayUnload;
+        api.on_tick = &PlayTick;
+        return api;
+    }();
+    CHECK(engine_validate_game_module_abi(&v10_module));
+    CHECK_FALSE(engine_module_supports_reload_mods(&v10_module));
+    CHECK_FALSE(engine_module_supports_query_domain_json(&v10_module));
+    CHECK_FALSE(engine_module_supports_exec_dev_command(&v10_module));
+
+    REQUIRE(host.LoadStatic([]() -> const GameModuleApi* { return &v10_module; }));
+    Str reply;
+    CHECK_FALSE(host.ReloadMods({}));
+    CHECK_FALSE(host.QueryDomainJson("party", reply));
+    CHECK_FALSE(host.ExecDevCommand("ping", reply));
+
+    // 2. v1.0 EngineRender & EngineAudio sub-tables validate cleanly and safely guard v1.1 tail calls.
+    EngineRender v10_render = *host.Services().render;
+    v10_render.struct_size = static_cast<u32>(offsetof(EngineRender, create_mesh));
+    EngineAudio v10_audio = *host.Services().audio;
+    v10_audio.struct_size = static_cast<u32>(offsetof(EngineAudio, set_voice_params));
+    EngineServices v10_svc = host.Services();
+    v10_svc.render = &v10_render;
+    v10_svc.audio = &v10_audio;
+    CHECK(engine_supports_render(&v10_svc));
+    CHECK(engine_supports_audio(&v10_svc));
+    const contract::HostServices v10_view{&v10_svc};
+    const EngineMesh empty_mesh{};
+    CHECK(v10_view.Render().CreateMesh(empty_mesh) == 0u);
+    CHECK_FALSE(v10_view.Render().CaptureBackdrop(1u));
+    CHECK_FALSE(v10_view.Audio().SetVoiceParams(1u, 1.0f, 1.0f, 0.0f));
+    CHECK_FALSE(v10_view.Audio().AttachSynth("test", nullptr, nullptr));
+
+    // 3. v1.1 Render: R8_INDEXED texture, overbright [0, 16] Gouraud color, scissor, retained mesh, backdrop capture.
+    const contract::HostServices v11_view{&host.Services()};
+    u8 idx_pixels[8] = {0u, 1u, 2u, 0u, 3u, 4u, 5u, 0u}; // 3x2 R8_INDEXED with 4-byte row pitch align
+    EngineTexture idx_tex{};
+    idx_tex.id = 900u;
+    idx_tex.width = 3u;
+    idx_tex.height = 2u;
+    idx_tex.rgba8 = idx_pixels;
+    idx_tex.byte_count = sizeof(idx_pixels);
+    idx_tex.nearest = true;
+    idx_tex.format = ENGINE_TEXTURE_FORMAT_R8_INDEXED;
+    idx_tex.row_pitch_align = 4u;
+    REQUIRE(v11_view.Render().UploadTexture(idx_tex));
+    REQUIRE(bridge.frame.textures.size() == 1u);
+    CHECK(bridge.frame.textures[0].format == ENGINE_TEXTURE_FORMAT_R8_INDEXED);
+    CHECK(bridge.frame.textures[0].row_pitch_align == 4u);
+
+    const EngineVertex overbright_verts[3] = {
+        {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f}, {2.0f, 4.0f, 16.0f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}, {1.5f, 1.5f, 1.5f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+        {{0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}, {0.5f, 0.5f, 0.5f, 1.0f}, {0.0f, 1.0f, 0.0f}},
+    };
+    const u32 mesh_indices[3] = {0u, 1u, 2u};
+    EngineMesh v11_mesh{};
+    v11_mesh.vertices = overbright_verts;
+    v11_mesh.vertex_count = 3u;
+    v11_mesh.indices = mesh_indices;
+    v11_mesh.index_count = 3u;
+    v11_mesh.texture_id = 900u;
+    v11_mesh.palette_id = 42u;
+    v11_mesh.palette_row = 3u;
+    v11_mesh.abr_mode = 1u;
+    v11_mesh.semi_transparent = true;
+    v11_mesh.scissor = {10, 20, 300, 200, true};
+    REQUIRE(v11_view.Render().DrawMeshes(&v11_mesh, 1u));
+    REQUIRE(bridge.frame.world_meshes.size() == 1u);
+    CHECK(bridge.frame.world_meshes[0].palette_id == 42u);
+    CHECK(bridge.frame.world_meshes[0].palette_row == 3u);
+    CHECK(bridge.frame.world_meshes[0].abr_mode == 1u);
+    CHECK(bridge.frame.world_meshes[0].semi_transparent);
+    CHECK(bridge.frame.world_meshes[0].scissor.enabled);
+    CHECK(bridge.frame.world_meshes[0].scissor.w == 300);
+
+    // Reject color > 16.0f.
+    EngineVertex too_bright = overbright_verts[0];
+    too_bright.color.r = 16.5f;
+    EngineMesh bad_mesh = v11_mesh;
+    bad_mesh.vertices = &too_bright;
+    bad_mesh.vertex_count = 1u;
+    bad_mesh.index_count = 0u;
+    bad_mesh.indices = nullptr;
+    CHECK_FALSE(v11_view.Render().DrawMeshes(&bad_mesh, 1u));
+
+    const u64 mesh_handle = v11_view.Render().CreateMesh(v11_mesh);
+    REQUIRE(mesh_handle != 0u);
+    EngineRetainedMeshDraw draw_cmd{};
+    draw_cmd.mesh_handle = mesh_handle;
+    draw_cmd.transform[0] = draw_cmd.transform[5] = draw_cmd.transform[10] = draw_cmd.transform[15] = 1.0f;
+    draw_cmd.palette_id = 42u;
+    draw_cmd.palette_row = 5u;
+    draw_cmd.layer = 2u;
+    REQUIRE(v11_view.Render().DrawRetainedMeshes(&draw_cmd, 1u));
+    REQUIRE(bridge.frame.retained_mesh_draws.size() == 1u);
+    CHECK(bridge.frame.retained_mesh_draws[0].mesh_handle == mesh_handle);
+    REQUIRE(v11_view.Render().CaptureBackdrop(777u));
+    REQUIRE(bridge.frame.backdrop_captures.size() == 1u);
+    CHECK(bridge.frame.backdrop_captures[0] == 777u);
+    v11_view.Render().DestroyMesh(mesh_handle);
+    CHECK(bridge.retained_meshes.empty());
+
+    // 4. v1.1 Audio & Video & Input.
+    const EngineVec3 voice_pos{1.0f, 2.0f, 3.0f};
+    REQUIRE(v11_view.Audio().SetVoiceParams(11u, 0.75f, 1.25f, -0.5f, &voice_pos, true));
+    const auto dummy_synth = +[](void*, f32*, u32, u32, u32) {};
+    REQUIRE(v11_view.Audio().AttachSynth("spu", dummy_synth, nullptr));
+    CHECK(bridge.frame.audio_synths.size() == 1u);
+
+    bridge.video_provider.open = [](void*, contract::StrView path) -> u64 {
+        return StrView{path.utf8, path.size} == "movies/intro.webm" ? 55u : 0u;
+    };
+    bridge.video_provider.read_frame = [](void*, u64 handle, contract::VideoFrame* out) -> bool {
+        if (handle != 55u || !out) return false;
+        out->width = 320u;
+        out->height = 240u;
+        out->pts_seconds = 0.033;
+        out->end_of_stream = false;
+        return true;
+    };
+    bridge.video_provider.close = [](void*, u64) {};
+    REQUIRE(v11_view.Video().Available());
+    const u64 vid = v11_view.Video().Open({"movies/intro.webm", 17u});
+    REQUIRE(vid == 55u);
+    EngineVideoFrame frame{};
+    REQUIRE(v11_view.Video().ReadFrame(vid, &frame));
+    CHECK(frame.width == 320u);
+    v11_view.Video().Close(vid);
+
+    bridge.input.look_x = 0.25f;
+    bridge.input.look_y = -0.5f;
+    bridge.input.trigger_l = 0.8f;
+    bridge.input.trigger_r = 0.4f;
+    bridge.input.released_mask = ENGINE_INPUT_CANCEL;
+    bridge.input.repeated_mask = ENGINE_INPUT_UP;
+    bridge.input.actions.push_back({("dash"_id).hash, 1.0f, true, true, false, false});
+    EngineGameInput in_v11{};
+    REQUIRE(v11_view.Presentation().ReadInput(&in_v11));
+    CHECK(in_v11.look_x == doctest::Approx(0.25f));
+    CHECK(in_v11.trigger_l == doctest::Approx(0.8f));
+    CHECK(in_v11.released_mask == ENGINE_INPUT_CANCEL);
+    CHECK(in_v11.repeated_mask == ENGINE_INPUT_UP);
+    REQUIRE(in_v11.action_count == 1u);
+    CHECK(in_v11.actions[0].action_id == ("dash"_id).hash);
+
+    host.Unload();
+
+    // 5. v1.1 GameModuleApi callbacks.
+    static const GameModuleApi v11_module = [] {
+        GameModuleApi api{};
+        api.abi_version = ENGINE_CONTRACT_ABI_VERSION;
+        api.struct_size = static_cast<u32>(sizeof(GameModuleApi));
+        api.state_schema_version = 1u;
+        api.flags = ENGINE_GAME_MODULE_FLAG_NONE;
+        api.game_id = "compat.v1_1.module";
+        api.game_version = "1.1.0";
+        api.on_load = &PlayLoad;
+        api.on_unload = &PlayUnload;
+        api.on_tick = &PlayTick;
+        api.reload_mods = [](const EngineServices*, const EngineStrView* paths, usize count) -> bool {
+            return count == 1u && paths != nullptr && StrView{paths[0].utf8, paths[0].size} == "mods/a.pk4";
+        };
+        api.query_domain_json = [](const EngineServices*, EngineStrView domain, char* out, usize cap,
+                                   usize* out_size) -> bool {
+            if (!out_size || StrView{domain.utf8, domain.size} != "party") return false;
+            constexpr StrView kJson = "{\"hp\":100}";
+            *out_size = kJson.size();
+            if (cap < kJson.size() || !out) return true;
+            std::memcpy(out, kJson.data(), kJson.size());
+            return true;
+        };
+        api.exec_dev_command = [](const EngineServices*, EngineStrView cmd, char* out, usize cap,
+                                  usize* out_size) -> bool {
+            if (!out_size || StrView{cmd.utf8, cmd.size} != "ping") return false;
+            constexpr StrView kPong = "pong";
+            *out_size = kPong.size();
+            if (cap < kPong.size() || !out) return true;
+            std::memcpy(out, kPong.data(), kPong.size());
+            return true;
+        };
+        return api;
+    }();
+    REQUIRE(host.LoadStatic([]() -> const GameModuleApi* { return &v11_module; }));
+    const std::array<StrView, 1> mod_list{"mods/a.pk4"};
+    CHECK(host.ReloadMods(mod_list));
+    Str json_out;
+    REQUIRE(host.QueryDomainJson("party", json_out));
+    CHECK(json_out == "{\"hp\":100}");
+    Str dev_out;
+    REQUIRE(host.ExecDevCommand("ping", dev_out));
+    CHECK(dev_out == "pong");
+    host.Unload();
+}
+
 } // namespace

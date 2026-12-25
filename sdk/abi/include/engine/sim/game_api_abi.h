@@ -17,6 +17,9 @@
 
 #ifdef __cplusplus
 extern "C" {
+  #define ENGINE_ABI_DEFAULT(val) = val
+#else
+  #define ENGINE_ABI_DEFAULT(val)
 #endif
 
 #define ENGINE_CONTRACT_ABI_VERSION 1u
@@ -57,6 +60,7 @@ extern "C" {
 #define ENGINE_SERVICE_CAP_AUDIO (1u << 10u)
 #define ENGINE_SERVICE_CAP_VFS (1u << 11u)
 #define ENGINE_SERVICE_CAP_UI (1u << 12u)
+#define ENGINE_SERVICE_CAP_VIDEO (1u << 13u)
 
 /* Simulation phases for EngineServices::register_system (matching engine::sim::SimPhase). */
 #define ENGINE_SIM_PHASE_PRE_SIM 0u
@@ -94,10 +98,43 @@ typedef void (*EngineSimSystemFn)(double dt, void* user_data);
 #define ENGINE_INPUT_LEFT_STICK (1u << 23u)
 #define ENGINE_INPUT_RIGHT_STICK (1u << 24u)
 
+typedef struct EngineByteView {
+    const uint8_t* data;
+    size_t size;
+} EngineByteView;
+
+typedef struct EngineStrView {
+    const char* utf8;
+    size_t size;
+} EngineStrView;
+
+typedef struct EngineScissorRect {
+    int32_t x, y, w, h;
+    bool enabled;
+} EngineScissorRect;
+
+typedef struct EngineActionState {
+    uint64_t action_id; /* core::StrID hash */
+    float value;
+    bool held;
+    bool pressed;
+    bool released;
+    bool repeated;
+} EngineActionState;
+
 typedef struct EngineGameInput {
     uint32_t held_mask, pressed_mask;
     float move_x, move_y;
     uint32_t width, height; /* Zero for simulation without a display. */
+    /* v1.1 tail */
+    float look_x ENGINE_ABI_DEFAULT(0.0f);
+    float look_y ENGINE_ABI_DEFAULT(0.0f);
+    float trigger_l ENGINE_ABI_DEFAULT(0.0f);
+    float trigger_r ENGINE_ABI_DEFAULT(0.0f);
+    uint32_t released_mask ENGINE_ABI_DEFAULT(0u);
+    uint32_t repeated_mask ENGINE_ABI_DEFAULT(0u);
+    const EngineActionState* actions ENGINE_ABI_DEFAULT(NULL);
+    size_t action_count ENGINE_ABI_DEFAULT(0u);
 } EngineGameInput;
 
 typedef struct EngineColor {
@@ -203,6 +240,11 @@ typedef struct EngineVertex {
     EngineVec3 normal;
 } EngineVertex;
 
+typedef enum EngineTextureFormat {
+    ENGINE_TEXTURE_FORMAT_RGBA8 = 0,
+    ENGINE_TEXTURE_FORMAT_R8_INDEXED = 1,
+} EngineTextureFormat;
+
 typedef struct EngineTexture {
     uint64_t id;
     uint32_t width;
@@ -210,6 +252,9 @@ typedef struct EngineTexture {
     const uint8_t* rgba8;
     size_t byte_count;
     bool nearest;
+    /* v1.1 tail */
+    uint8_t format ENGINE_ABI_DEFAULT(0u); /* 0 = RGBA8, 1 = R8_INDEXED */
+    uint16_t row_pitch_align ENGINE_ABI_DEFAULT(0u);
 } EngineTexture;
 
 typedef struct EngineMesh {
@@ -225,6 +270,12 @@ typedef struct EngineMesh {
     bool depth_write;
     bool cutout;
     bool flash;
+    /* v1.1 tail */
+    uint64_t palette_id ENGINE_ABI_DEFAULT(0u);
+    uint16_t palette_row ENGINE_ABI_DEFAULT(0u);
+    uint8_t abr_mode ENGINE_ABI_DEFAULT(0u);
+    bool semi_transparent ENGINE_ABI_DEFAULT(false);
+    EngineScissorRect scissor ENGINE_ABI_DEFAULT({});
 } EngineMesh;
 
 typedef struct EngineSprite {
@@ -243,7 +294,22 @@ typedef struct EngineSprite {
     bool depth_test;
     bool depth_write;
     bool flash;
+    /* v1.1 tail */
+    uint64_t palette_id ENGINE_ABI_DEFAULT(0u);
+    uint16_t palette_row ENGINE_ABI_DEFAULT(0u);
+    uint8_t abr_mode ENGINE_ABI_DEFAULT(0u);
+    bool semi_transparent ENGINE_ABI_DEFAULT(false);
+    EngineScissorRect scissor ENGINE_ABI_DEFAULT({});
 } EngineSprite;
+
+typedef struct EngineRetainedMeshDraw {
+    uint64_t mesh_handle;
+    float transform[16];
+    uint64_t palette_id;
+    uint16_t palette_row;
+    uint32_t layer;
+    bool flash;
+} EngineRetainedMeshDraw;
 
 typedef struct EngineEnvironment {
     EngineColor clear_color;
@@ -268,6 +334,12 @@ typedef struct EngineRender {
     bool (*set_environment)(void* host, const EngineEnvironment* env);
     bool (*draw_meshes)(void* host, const EngineMesh* meshes, size_t count);
     bool (*draw_sprites)(void* host, const EngineSprite* sprites, size_t count);
+    /* v1.1 tail */
+    uint64_t (*create_mesh)(void* host, const EngineMesh* mesh) ENGINE_ABI_DEFAULT(NULL);
+    void (*destroy_mesh)(void* host, uint64_t mesh_handle) ENGINE_ABI_DEFAULT(NULL);
+    bool (*draw_retained_meshes)(void* host, const EngineRetainedMeshDraw* draws, size_t count)
+        ENGINE_ABI_DEFAULT(NULL);
+    bool (*capture_backdrop)(void* host, uint64_t target_texture_id) ENGINE_ABI_DEFAULT(NULL);
 } EngineRender;
 
 typedef struct EngineSound {
@@ -278,6 +350,9 @@ typedef struct EngineSound {
     EngineVec3 position;
     bool spatial;
 } EngineSound;
+
+typedef void (*EngineAudioSynthFn)(void* user_data, float* interleaved_out, uint32_t frame_count, uint32_t channels,
+                                   uint32_t sample_rate);
 
 typedef struct EngineAudio {
     uint32_t abi_version;
@@ -290,7 +365,28 @@ typedef struct EngineAudio {
     bool (*set_reverb)(void* host, uint8_t mode, uint32_t preset);
     bool (*set_volume)(void* host, float master, float music, float sfx, bool mono);
     bool (*submit_pcm)(void* host, const int16_t* stereo, size_t frame_count, uint32_t sample_rate);
+    /* v1.1 tail */
+    bool (*set_voice_params)(void* host, uint64_t voice_id, float gain, float pitch, float pan,
+                             const EngineVec3* position, bool spatial) ENGINE_ABI_DEFAULT(NULL);
+    bool (*attach_synth)(void* host, const char* name, EngineAudioSynthFn fn, void* user_data) ENGINE_ABI_DEFAULT(NULL);
 } EngineAudio;
+
+typedef struct EngineVideoFrame {
+    uint32_t width;
+    uint32_t height;
+    const uint8_t* rgba8;
+    size_t byte_count;
+    double pts_seconds;
+    bool end_of_stream;
+} EngineVideoFrame;
+
+typedef struct EngineVideo {
+    uint32_t abi_version;
+    uint32_t struct_size;
+    uint64_t (*open)(void* host, EngineStrView path);
+    bool (*read_frame)(void* host, uint64_t stream_handle, EngineVideoFrame* out_frame);
+    void (*close)(void* host, uint64_t stream_handle);
+} EngineVideo;
 
 typedef struct EngineFileInfo {
     uint64_t size;
@@ -424,6 +520,8 @@ typedef struct EngineServices {
     const EngineAudio* audio;
     const EngineVFS* vfs;
     const EngineUI* ui;
+    /* v1.1 tail: versioned streaming video table. */
+    const EngineVideo* video ENGINE_ABI_DEFAULT(NULL);
 } EngineServices;
 
 /* Versioned game-to-engine module contract with explicit state schema versioning and handover. */
@@ -441,6 +539,13 @@ typedef struct GameModuleApi {
     void (*on_render_extract)(const EngineServices* services, double alpha);
     bool (*serialize_state)(const EngineServices* services, const EngineStateWriter* writer);
     bool (*deserialize_state)(const EngineServices* services, const EngineStateView* state);
+    /* v1.1 optional tail: guard every call by struct_size >= offsetof(GameModuleApi, field) + sizeof(field). */
+    bool (*reload_mods)(const EngineServices* services, const EngineStrView* mod_paths, size_t mod_count)
+        ENGINE_ABI_DEFAULT(NULL);
+    bool (*query_domain_json)(const EngineServices* services, EngineStrView domain_name, char* out_json,
+                              size_t capacity, size_t* out_size) ENGINE_ABI_DEFAULT(NULL);
+    bool (*exec_dev_command)(const EngineServices* services, EngineStrView command_line, char* out_reply,
+                             size_t capacity, size_t* out_size) ENGINE_ABI_DEFAULT(NULL);
 } GameModuleApi;
 
 typedef const GameModuleApi* (*EngineGameModuleGetApiFn)(void);
@@ -477,7 +582,7 @@ static inline bool engine_supports_render(const EngineServices* services) {
            services->struct_size >= offsetof(EngineServices, render) + sizeof(services->render) &&
            (services->capability_flags & ENGINE_SERVICE_CAP_RENDER) != 0u && services->render &&
            services->render->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
-           services->render->struct_size >= (uint32_t)sizeof(EngineRender);
+           services->render->struct_size >= (uint32_t)offsetof(EngineRender, create_mesh);
 }
 
 static inline bool engine_supports_audio(const EngineServices* services) {
@@ -485,7 +590,7 @@ static inline bool engine_supports_audio(const EngineServices* services) {
            services->struct_size >= offsetof(EngineServices, audio) + sizeof(services->audio) &&
            (services->capability_flags & ENGINE_SERVICE_CAP_AUDIO) != 0u && services->audio &&
            services->audio->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
-           services->audio->struct_size >= (uint32_t)sizeof(EngineAudio);
+           services->audio->struct_size >= (uint32_t)offsetof(EngineAudio, set_voice_params);
 }
 
 static inline bool engine_supports_vfs(const EngineServices* services) {
@@ -493,7 +598,8 @@ static inline bool engine_supports_vfs(const EngineServices* services) {
            services->struct_size >= offsetof(EngineServices, vfs) + sizeof(services->vfs) &&
            (services->capability_flags & ENGINE_SERVICE_CAP_VFS) != 0u && services->vfs &&
            services->vfs->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
-           services->vfs->struct_size >= (uint32_t)sizeof(EngineVFS);
+           services->vfs->struct_size >=
+               (uint32_t)(offsetof(EngineVFS, get_content) + sizeof(services->vfs->get_content));
 }
 
 static inline bool engine_supports_ui(const EngineServices* services) {
@@ -501,14 +607,45 @@ static inline bool engine_supports_ui(const EngineServices* services) {
            services->struct_size >= offsetof(EngineServices, ui) + sizeof(services->ui) &&
            (services->capability_flags & ENGINE_SERVICE_CAP_UI) != 0u && services->ui &&
            services->ui->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
-           services->ui->struct_size >= (uint32_t)sizeof(EngineUI);
+           services->ui->struct_size >= (uint32_t)(offsetof(EngineUI, rumble) + sizeof(services->ui->rumble));
+}
+
+static inline bool engine_supports_video(const EngineServices* services) {
+    return engine_validate_services_abi(services) &&
+           services->struct_size >= offsetof(EngineServices, video) + sizeof(services->video) &&
+           (services->capability_flags & ENGINE_SERVICE_CAP_VIDEO) != 0u && services->video &&
+           services->video->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
+           services->video->struct_size >= (uint32_t)(offsetof(EngineVideo, close) + sizeof(services->video->close));
 }
 
 static inline bool engine_validate_game_module_abi(const GameModuleApi* module_api) {
     return module_api && module_api->abi_version == ENGINE_CONTRACT_ABI_VERSION &&
-           module_api->struct_size >= (uint32_t)sizeof(GameModuleApi) && module_api->game_id &&
+           module_api->struct_size >= (uint32_t)offsetof(GameModuleApi, reload_mods) && module_api->game_id &&
            module_api->game_id[0] != '\0';
 }
+
+static inline bool engine_module_supports_reload_mods(const GameModuleApi* module_api) {
+    return engine_validate_game_module_abi(module_api) &&
+           module_api->struct_size >=
+               (uint32_t)(offsetof(GameModuleApi, reload_mods) + sizeof(module_api->reload_mods)) &&
+           module_api->reload_mods != NULL;
+}
+
+static inline bool engine_module_supports_query_domain_json(const GameModuleApi* module_api) {
+    return engine_validate_game_module_abi(module_api) &&
+           module_api->struct_size >=
+               (uint32_t)(offsetof(GameModuleApi, query_domain_json) + sizeof(module_api->query_domain_json)) &&
+           module_api->query_domain_json != NULL;
+}
+
+static inline bool engine_module_supports_exec_dev_command(const GameModuleApi* module_api) {
+    return engine_validate_game_module_abi(module_api) &&
+           module_api->struct_size >=
+               (uint32_t)(offsetof(GameModuleApi, exec_dev_command) + sizeof(module_api->exec_dev_command)) &&
+           module_api->exec_dev_command != NULL;
+}
+
+#undef ENGINE_ABI_DEFAULT
 
 #ifdef __cplusplus
 }

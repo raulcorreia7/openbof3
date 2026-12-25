@@ -4,18 +4,14 @@
 
 namespace sim {
 
-GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* assets, core::StringInterner* interner,
-                   core::RNGHub* rng)
-    : m_world(world), m_rng(rng) {
-    (void)jobs;
-    (void)assets;
-    (void)interner;
-
+void GameHost::InitServiceTables() noexcept {
     m_render_services = {
-        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::RenderServiceTable)),
-        &GameHost::CbUploadTexture,    &GameHost::CbSetPalette,
-        &GameHost::CbSetCamera,        &GameHost::CbSetEnvironment,
-        &GameHost::CbDrawMeshes,       &GameHost::CbDrawSprites,
+        contract::kContractABIVersion,   static_cast<u32>(sizeof(contract::RenderServiceTable)),
+        &GameHost::CbUploadTexture,      &GameHost::CbSetPalette,
+        &GameHost::CbSetCamera,          &GameHost::CbSetEnvironment,
+        &GameHost::CbDrawMeshes,         &GameHost::CbDrawSprites,
+        &GameHost::CbCreateMesh,         &GameHost::CbDestroyMesh,
+        &GameHost::CbDrawRetainedMeshes, &GameHost::CbCaptureBackdrop,
     };
     m_audio_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::AudioServiceTable)),
@@ -23,6 +19,7 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
         &GameHost::CbStopMusic,        &GameHost::CbPlaySound,
         &GameHost::CbPlayVoice,        &GameHost::CbSetReverb,
         &GameHost::CbSetVolume,        &GameHost::CbSubmitPCM,
+        &GameHost::CbSetVoiceParams,   &GameHost::CbAttachSynth,
     };
     m_vfs_services = {
         contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VFSServiceTable)),
@@ -35,6 +32,21 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
         &GameHost::CbSetUIValue,       &GameHost::CbNotify,
         &GameHost::CbRumble,
     };
+    m_video_services = {
+        contract::kContractABIVersion, static_cast<u32>(sizeof(contract::VideoServiceTable)),
+        &GameHost::CbVideoOpen,        &GameHost::CbVideoReadFrame,
+        &GameHost::CbVideoClose,
+    };
+}
+
+GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* assets, core::StringInterner* interner,
+                   core::RNGHub* rng)
+    : m_world(world), m_rng(rng) {
+    (void)jobs;
+    (void)assets;
+    (void)interner;
+
+    InitServiceTables();
 
     m_services.abi_version = contract::kContractABIVersion;
     m_services.struct_size = static_cast<u32>(sizeof(contract::HostServiceTable));
@@ -42,7 +54,8 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
         contract::kServiceCapLogging | contract::kServiceCapArenaTlsf | contract::kServiceCapPodEvents |
         contract::kServiceCapStateHandover | contract::kServiceCapInstanceStorage | contract::kServiceCapInput |
         contract::kServiceCapDraw2D | contract::kServiceCapSystemRegistration | contract::kServiceCapFrameHUD |
-        contract::kServiceCapRender | contract::kServiceCapAudio | contract::kServiceCapVFS | contract::kServiceCapUI;
+        contract::kServiceCapRender | contract::kServiceCapAudio | contract::kServiceCapVFS | contract::kServiceCapUI |
+        contract::kServiceCapVideo;
     m_services.reserved = 0u;
     m_services.host = this;
     m_services.heap_alloc = &core::HeapAlloc;
@@ -72,6 +85,7 @@ GameHost::GameHost(SimWorld& world, core::JobSystem* jobs, core::AssetSystem* as
     m_services.audio = &m_audio_services;
     m_services.vfs = &m_vfs_services;
     m_services.ui = &m_ui_services;
+    m_services.video = &m_video_services;
 
     // Create the shared render channel in the engine before any reloadable module can subscribe.
     m_world.Events().reserve<RenderExtractEvent>(0);

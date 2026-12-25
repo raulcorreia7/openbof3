@@ -1,29 +1,82 @@
 #include "internal.hpp"
 
 #include <chrono>
+#include <cstring>
 #include <iostream>
 
 namespace client {
 
 bool Media::Playlist::OpenCatalog(const core::DynLib& adapter, cstr source, std::vector<Str>& names) {
-    const auto create = reinterpret_cast<Open>(adapter.Symbol("engine_open_media"));
-    const auto close = reinterpret_cast<Close>(adapter.Symbol("engine_close_media"));
-    select = reinterpret_cast<Select>(adapter.Symbol("engine_select_media"));
-    if (!create || !close || !select) return true;
-    Str error;
-    library = std::unique_ptr<void, Close>{create(source, &names, &error, &movie_id), close};
+    const auto create = reinterpret_cast<Open>(adapter.Symbol("engine_adapter_open_media"));
+    const auto name_at = reinterpret_cast<NameAt>(adapter.Symbol("engine_adapter_media_name"));
+    const auto close = reinterpret_cast<Close>(adapter.Symbol("engine_adapter_close_media"));
+    media_api.select = reinterpret_cast<Select>(adapter.Symbol("engine_adapter_select_media"));
+    media_api.info = reinterpret_cast<TrackInfo>(adapter.Symbol("engine_adapter_media_track_info"));
+    media_api.frame = reinterpret_cast<TrackFrame>(adapter.Symbol("engine_adapter_media_track_frame"));
+    media_api.release = reinterpret_cast<ReleaseTrack>(adapter.Symbol("engine_adapter_release_media_track"));
+    if (!create || !name_at || !close || !media_api.select || !media_api.info || !media_api.frame ||
+        !media_api.release) {
+        return true;
+    }
+    usize count = 0u;
+    char err_buf[512]{};
+    library = std::unique_ptr<void, Close>{create(source, &count, &movie_id, err_buf, sizeof(err_buf)), close};
     if (!library) {
-        std::cerr << "Media catalog failed: " << error << '\n';
+        std::cerr << "Media catalog failed: " << err_buf << '\n';
         return false;
+    }
+    names.clear();
+    names.reserve(count);
+    for (usize i = 0u; i < count; ++i) {
+        const cstr label = name_at(library.get(), i);
+        names.emplace_back(label ? label : "");
     }
     return true;
 }
 
-Media::Playlist::Track Media::Playlist::Decode(Select load, void* catalog, u32 id) {
+Media::Playlist::Track Media::Playlist::Decode(MediaApi api, void* catalog, u32 id) {
     Track track;
     track.id = id;
-    if (!load(catalog, id, &track.clip, &track.images, &track.fps, &track.loop, &track.error) && track.error.empty())
-        track.error = "media selection failed";
+    if (!api.select || !api.info || !api.frame || !api.release) {
+        track.error = "media adapter unavailable";
+        return track;
+    }
+    char err_buf[512]{};
+    const std::unique_ptr<void, ReleaseTrack> raw(api.select(catalog, id, err_buf, sizeof(err_buf)), api.release);
+    if (!raw) {
+        track.error = err_buf[0] != '\0' ? Str{err_buf} : Str{"media selection failed"};
+        return track;
+    }
+    u32 sample_rate = 0u;
+    u32 channels = 0u;
+    const f32* samples = nullptr;
+    usize sample_count = 0u;
+    usize frame_count = 0u;
+    if (!api.info(raw.get(), &sample_rate, &channels, &samples, &sample_count, &frame_count, &track.fps, &track.loop)) {
+        track.error = "media track info failed";
+        return track;
+    }
+    track.clip.sample_rate = sample_rate;
+    track.clip.channels = channels;
+    if (samples && sample_count > 0u) track.clip.pcm_interleaved.assign(samples, samples + sample_count);
+    track.images.reserve(frame_count);
+    for (usize i = 0u; i < frame_count; ++i) {
+        u32 width = 0u;
+        u32 height = 0u;
+        const u8* rgba = nullptr;
+        usize rgba_size = 0u;
+        u32 layer = 0u;
+        if (!api.frame(raw.get(), i, &width, &height, &rgba, &rgba_size, &layer)) continue;
+        sim::RenderImage img{};
+        img.width = width;
+        img.height = height;
+        img.layer = layer;
+        if (rgba && rgba_size > 0u) {
+            img.rgba.resize(rgba_size);
+            std::memcpy(img.rgba.data(), rgba, rgba_size);
+        }
+        track.images.push_back(std::move(img));
+    }
     return track;
 }
 
@@ -112,7 +165,7 @@ bool Media::Playlist::Stream::Update(const Playlist& playlist) {
     if (pending && playlist.library) {
         pending = false;
         decoding =
-            std::async(std::launch::async, &Playlist::Decode, playlist.select, playlist.library.get(), *requested);
+            std::async(std::launch::async, &Playlist::Decode, playlist.media_api, playlist.library.get(), *requested);
     }
     return false;
 }

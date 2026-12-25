@@ -42,9 +42,20 @@ struct Media::Movie {
 };
 
 struct Media::Playlist {
-    using Open = void* (*)(cstr, std::vector<Str>*, Str*, u32*);
+    using Open = void* (*)(cstr, usize*, u32*, char*, usize);
+    using NameAt = cstr (*)(void*, usize);
     using Close = void (*)(void*);
-    using Select = bool (*)(void*, u32, AudioClip*, std::vector<sim::RenderImage>*, f32*, bool*, Str*);
+    using Select = void* (*)(void*, u32, char*, usize);
+    using TrackInfo = bool (*)(void*, u32*, u32*, const f32**, usize*, usize*, f32*, bool*);
+    using TrackFrame = bool (*)(void*, usize, u32*, u32*, const u8**, usize*, u32*);
+    using ReleaseTrack = void (*)(void*);
+
+    struct MediaApi {
+        Select select = nullptr;
+        TrackInfo info = nullptr;
+        TrackFrame frame = nullptr;
+        ReleaseTrack release = nullptr;
+    };
 
     struct Track {
         AudioClip clip;
@@ -76,7 +87,7 @@ struct Media::Playlist {
     };
 
     std::unique_ptr<void, Close> library{nullptr, nullptr};
-    Select select = nullptr;
+    MediaApi media_api{};
     const AudioClip* startup = nullptr;
     std::atomic<u32> active{0};
     u32 movie_id = 0;
@@ -89,7 +100,7 @@ struct Media::Playlist {
     bool OpenDiscIntro(const core::DynLib& adapter, u32& opening_skip_mask);
     bool OpenConfiguredMovie(const core::DynLib& adapter, cstr movie_path, std::unique_ptr<Movie>& movie_out,
                              SoundWorld& audio, u32& opening_skip_mask);
-    static Track Decode(Select load, void* catalog, u32 id);
+    static Track Decode(MediaApi api, void* catalog, u32 id);
     void Update(const sim::RenderFrameOutput& frame);
     static void Mix(void* user, float* output, u32 count, u32 channels, u32);
     bool Attach(SoundWorld& audio);

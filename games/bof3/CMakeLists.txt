@@ -9,6 +9,8 @@ if(NOT OPENBOF_BUILD_BOF3)
 	return()
 endif()
 
+add_subdirectory(domains/schema)
+
 add_library(bof3_story STATIC
 	src/story/flags.cpp
 	src/ui/canvas.cpp
@@ -33,6 +35,7 @@ target_include_directories(bof3_story PUBLIC include PRIVATE src)
 target_link_libraries(bof3_story
 	PUBLIC
 		bof3::gameplay
+		bof3::schema
 	PRIVATE
 		engine::base
 		engine::io
@@ -112,7 +115,6 @@ add_library(bof3_slice STATIC
 	src/scripting/luau_custom_areas.cpp
 	src/scripting/luau_game_api.cpp
 	src/world/area_cache.cpp
-	src/world/cooked_content.cpp
 	src/world/world_lifecycle.cpp
 	src/world/world_step.cpp
 	src/world/world_render.cpp
@@ -138,20 +140,15 @@ target_sources(bof3_slice PUBLIC
 	BASE_DIRS include
 	FILES
 		include/bof3/audio_cues.hpp
-		include/bof3/battle_animation.hpp
 		include/bof3/battle/battle_contracts.hpp
 		include/bof3/components.hpp
-		include/bof3/content.hpp
-		include/bof3/cooked_content.hpp
 		include/bof3/events.hpp
-		include/bof3/field_story.hpp
 		include/bof3/field_triggers.hpp
 		include/bof3/woods_triggers.hpp
 		include/bof3/domain/scene/cedar_ambush.hpp
 		include/bof3/domain/scene/cedar_arrival_wake.hpp
 		include/bof3/domain/scene/cedar_scene.hpp
 		include/bof3/domain/scene/cedar_types.hpp
-		include/bof3/map_geometry.hpp
 		include/bof3/rpg_formulas.hpp
 		include/bof3/mine_triggers.hpp
 		include/bof3/cage_escape.hpp
@@ -159,9 +156,7 @@ target_sources(bof3_slice PUBLIC
 		include/bof3/domain/scene/whelp_escape_train.hpp
 		include/bof3/domain/scene/whelp_scene.hpp
 		include/bof3/domain/scene/whelp_types.hpp
-		include/bof3/ui_art.hpp
 		include/bof3/world.hpp
-		include/bof3/world_map_content.hpp
 		include/bof3/systems/stats.hpp
 		include/bof3/systems/party.hpp
 		include/bof3/systems/inventory.hpp
@@ -178,6 +173,7 @@ target_sources(bof3_slice PUBLIC
 target_link_libraries(bof3_slice
 	PUBLIC
 		bof3::gameplay
+		bof3::schema
 		openbof::sdk_api
 	PRIVATE
 		bof3::story

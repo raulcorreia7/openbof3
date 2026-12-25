@@ -10,6 +10,7 @@
 #include <engine/base/clock.hpp>
 #include <engine/base/crash_report.hpp>
 #include <engine/base/dynlib.hpp>
+#include <engine/base/fn_view.hpp>
 #include <engine/base/format_adapters.hpp>
 #include <engine/base/io/async_vfs.hpp>
 #include <engine/base/jobs.hpp>

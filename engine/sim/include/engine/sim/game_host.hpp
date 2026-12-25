@@ -58,6 +58,11 @@ public:
     [[nodiscard]] bool SaveModuleState(u32& out_schema_version, std::vector<byte>& out_bytes) const;
     [[nodiscard]] bool RestoreModuleState(u32 schema_version, ByteSpan bytes);
 
+    // Optional v1.1 module callbacks (guarded by struct_size >= offsetof + sizeof).
+    [[nodiscard]] bool ReloadMods(Span<const StrView> mod_paths) const;
+    [[nodiscard]] bool QueryDomainJson(StrView domain_name, Str& out_json) const;
+    [[nodiscard]] bool ExecDevCommand(StrView command_line, Str& out_reply) const;
+
     // Engine-side typed helpers for sending/receiving flat C POD boundary events with GameModuleContract modules.
     template <class PodT>
         requires std::is_trivially_copyable_v<PodT>
@@ -137,6 +142,10 @@ private:
     static bool CbSetEnvironment(void* host, const contract::SceneEnvironment* env) noexcept;
     static bool CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize count) noexcept;
     static bool CbDrawSprites(void* host, const contract::SpriteDraw* sprites, usize count) noexcept;
+    static u64 CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept;
+    static void CbDestroyMesh(void* host, u64 mesh_handle) noexcept;
+    static bool CbDrawRetainedMeshes(void* host, const contract::RetainedMeshDraw* draws, usize count) noexcept;
+    static bool CbCaptureBackdrop(void* host, u64 target_texture_id) noexcept;
 
     static bool CbLoadBank(void* host, u64 bank_id, const u8* data, usize size) noexcept;
     static bool CbPlayMusic(void* host, u64 track_id, f32 gain, bool loop) noexcept;
@@ -146,6 +155,9 @@ private:
     static bool CbSetReverb(void* host, u8 mode, u32 preset) noexcept;
     static bool CbSetVolume(void* host, f32 master, f32 music, f32 sfx, bool mono) noexcept;
     static bool CbSubmitPCM(void* host, const i16* stereo, usize frame_count, u32 sample_rate) noexcept;
+    static bool CbSetVoiceParams(void* host, u64 voice_id, f32 gain, f32 pitch, f32 pan,
+                                 const contract::Float3* position, bool spatial) noexcept;
+    static bool CbAttachSynth(void* host, cstr name, contract::AudioSynthFn fn, void* user_data) noexcept;
 
     static bool CbStatFile(void* host, cstr path, contract::FileStat* out) noexcept;
     static bool CbReadFile(void* host, cstr path, u8* out, usize capacity, usize* out_size) noexcept;
@@ -158,6 +170,11 @@ private:
     static bool CbNotify(void* host, u8 severity, cstr title, cstr body, f32 ttl_sec) noexcept;
     static bool CbRumble(void* host, const contract::RumblePulse* pulse) noexcept;
 
+    static u64 CbVideoOpen(void* host, contract::StrView path) noexcept;
+    static bool CbVideoReadFrame(void* host, u64 stream_handle, contract::VideoFrame* out_frame) noexcept;
+    static void CbVideoClose(void* host, u64 stream_handle) noexcept;
+
+    void InitServiceTables() noexcept;
     void OnPodBoundaryEvent(const PodBoundaryEvent& ev);
 
     [[nodiscard]] bool OpenShadowModule(StrView resolved_source, cstr entry_symbol, u64 generation,
@@ -177,6 +194,7 @@ private:
     contract::AudioServiceTable m_audio_services{};
     contract::VFSServiceTable m_vfs_services{};
     contract::UIServiceTable m_ui_services{};
+    contract::VideoServiceTable m_video_services{};
     std::unique_ptr<void, decltype(&core::HeapFree)> m_instance{nullptr, &core::HeapFree};
     usize m_instance_size{};
     usize m_instance_alignment{};

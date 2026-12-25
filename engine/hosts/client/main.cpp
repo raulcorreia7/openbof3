@@ -21,14 +21,18 @@ int RunCookPack(const Options& options) {
     if (!adapter.Open(resolved)) {
         throw std::runtime_error("cannot open content adapter " + options.adapter);
     }
-    using CookPackFn = bool (*)(cstr, core::Span<const core::Str>, cstr, core::Str*);
-    const auto cook = reinterpret_cast<CookPackFn>(adapter.Symbol("engine_cook_pack"));
-    if (!cook) {
-        throw std::runtime_error("content adapter does not export engine_cook_pack");
+    using CookPk4Fn = bool (*)(cstr, const cstr*, usize, cstr, char*, usize);
+    const auto cook_c11 = reinterpret_cast<CookPk4Fn>(adapter.Symbol("engine_adapter_cook_pk4"));
+    if (!cook_c11) {
+        throw std::runtime_error("content adapter does not export engine_adapter_cook_pk4");
     }
-    Str error;
-    if (!cook(options.disc.c_str(), options.mods, options.cook_pack.c_str(), &error)) {
-        throw std::runtime_error("pack cooking failed: " + error);
+    std::vector<cstr> mod_ptrs;
+    mod_ptrs.reserve(options.mods.size());
+    for (const auto& m : options.mods) mod_ptrs.push_back(m.c_str());
+    char err_buf[512]{};
+    if (!cook_c11(options.disc.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(), mod_ptrs.size(),
+                  options.cook_pack.c_str(), err_buf, sizeof(err_buf))) {
+        throw std::runtime_error("pack cooking failed: " + Str{err_buf});
     }
     std::cout << "Cooked pack: " << options.cook_pack << '\n';
     return 0;

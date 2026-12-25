@@ -27,9 +27,15 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
     return std::isfinite(q.x) && std::isfinite(q.y) && std::isfinite(q.z) && std::isfinite(q.w);
 }
 
+constexpr f32 kMaxColorComponent = 16.0f;
+
 [[nodiscard]] bool ValidColor(contract::ColorRGBA c) noexcept {
-    const auto unit = [](f32 v) { return std::isfinite(v) && v >= 0.0f && v <= 1.0f; };
-    return unit(c.r) && unit(c.g) && unit(c.b) && unit(c.a);
+    const auto in_range = [](f32 v) { return std::isfinite(v) && v >= 0.0f && v <= kMaxColorComponent; };
+    return in_range(c.r) && in_range(c.g) && in_range(c.b) && in_range(c.a);
+}
+
+[[nodiscard]] SceneScissorRect ToScissor(contract::ScissorRect s) noexcept {
+    return {s.x, s.y, s.w, s.h, s.enabled};
 }
 
 [[nodiscard]] BlendMode ClampBlend(u8 raw) noexcept {
@@ -76,6 +82,11 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
     dst.depth_write = src.depth_write;
     dst.cutout = src.cutout;
     dst.flash = src.flash;
+    dst.palette_id = src.palette_id;
+    dst.palette_row = src.palette_row;
+    dst.abr_mode = src.abr_mode;
+    dst.semi_transparent = src.semi_transparent;
+    dst.scissor = ToScissor(src.scissor);
     return true;
 }
 
@@ -100,6 +111,11 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
     dst.depth_test = src.depth_test;
     dst.depth_write = src.depth_write;
     dst.flash = src.flash;
+    dst.palette_id = src.palette_id;
+    dst.palette_row = src.palette_row;
+    dst.abr_mode = src.abr_mode;
+    dst.semi_transparent = src.semi_transparent;
+    dst.scissor = ToScissor(src.scissor);
     return true;
 }
 
@@ -108,7 +124,20 @@ constexpr f32 kMinNoticeTtlSec = 0.1f;
 bool GameHost::CbUploadTexture(void* host, const contract::TextureUpload* texture) noexcept {
     auto* bridge = FindActiveBridge(host);
     if (!bridge || !texture || texture->id == 0u || texture->width == 0u || texture->height == 0u) return false;
-    const usize expected = static_cast<usize>(texture->width) * static_cast<usize>(texture->height) * 4u;
+    constexpr usize kRgbaBytesPerPixel = 4u;
+    usize bpp = 0u;
+    if (texture->format == contract::kTextureFormatR8Indexed) {
+        bpp = 1u;
+    } else if (texture->format == contract::kTextureFormatRGBA8) {
+        bpp = kRgbaBytesPerPixel;
+    }
+    if (bpp == 0u) return false;
+    usize row_bytes = static_cast<usize>(texture->width) * bpp;
+    if (texture->row_pitch_align > 1u) {
+        const auto align = static_cast<usize>(texture->row_pitch_align);
+        row_bytes = ((row_bytes + align - 1u) / align) * align;
+    }
+    const usize expected = row_bytes * static_cast<usize>(texture->height);
     if (!texture->rgba8 || texture->byte_count != expected || expected > kMaxTextureBytes) return false;
     try {
         auto& textures = bridge->frame.textures;
@@ -118,6 +147,8 @@ bool GameHost::CbUploadTexture(void* host, const contract::TextureUpload* textur
         dst.width = texture->width;
         dst.height = texture->height;
         dst.nearest = texture->nearest;
+        dst.format = texture->format;
+        dst.row_pitch_align = texture->row_pitch_align;
         dst.rgba8.resize(expected);
         std::memcpy(dst.rgba8.data(), texture->rgba8, expected);
         ++dst.revision;
@@ -219,6 +250,70 @@ bool GameHost::CbDrawSprites(void* host, const contract::SpriteDraw* sprites, us
                 return false;
             }
         }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+u64 GameHost::CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || !mesh) return 0u;
+    try {
+        SceneMesh copy{};
+        if (!CopyMesh(*mesh, copy)) return 0u;
+        const u64 handle = bridge->next_retained_mesh_id++;
+        bridge->retained_meshes.emplace_back(handle, std::move(copy));
+        return handle;
+    } catch (...) {
+        return 0u;
+    }
+}
+
+void GameHost::CbDestroyMesh(void* host, u64 mesh_handle) noexcept {
+    auto* bridge = FindActiveBridge(host, false);
+    if (!bridge || mesh_handle == 0u) return;
+    std::erase_if(bridge->retained_meshes, [mesh_handle](const auto& entry) { return entry.first == mesh_handle; });
+}
+
+bool GameHost::CbDrawRetainedMeshes(void* host, const contract::RetainedMeshDraw* draws, usize count) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || (count > 0u && !draws)) return false;
+    try {
+        auto& out = bridge->frame.retained_mesh_draws;
+        out.resize(count);
+        for (usize i = 0; i < count; ++i) {
+            const auto& src = draws[i];
+            if (src.mesh_handle == 0u) {
+                out.clear();
+                return false;
+            }
+            for (const f32 v : src.transform) {
+                if (!std::isfinite(v)) {
+                    out.clear();
+                    return false;
+                }
+            }
+            RetainedMeshDrawCmd dst{};
+            dst.mesh_handle = src.mesh_handle;
+            std::memcpy(dst.transform.data(), src.transform, sizeof(src.transform));
+            dst.palette_id = src.palette_id;
+            dst.palette_row = src.palette_row;
+            dst.layer = src.layer;
+            dst.flash = src.flash;
+            out[i] = dst;
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool GameHost::CbCaptureBackdrop(void* host, u64 target_texture_id) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || target_texture_id == 0u) return false;
+    try {
+        bridge->frame.backdrop_captures.push_back(target_texture_id);
         return true;
     } catch (...) {
         return false;
@@ -351,6 +446,40 @@ bool GameHost::CbSubmitPCM(void* host, const i16* stereo, usize frame_count, u32
     }
 }
 
+bool GameHost::CbSetVoiceParams(void* host, u64 voice_id, f32 gain, f32 pitch, f32 pan,
+                                const contract::Float3* position, bool spatial) noexcept {
+    auto* bridge = FindActiveBridge(host);
+    if (!bridge || voice_id == 0u || !std::isfinite(gain) || !std::isfinite(pitch) || !std::isfinite(pan)) {
+        return false;
+    }
+    if (position && !FiniteVec3(*position)) return false;
+    try {
+        AudioCommand cmd{};
+        cmd.kind = AudioCommand::Kind::SetVoiceParams;
+        cmd.id = voice_id;
+        cmd.gain = std::clamp(gain, 0.0f, 2.0f);
+        cmd.pitch = std::clamp(pitch, kMinSoundPitch, kMaxSoundPitch);
+        cmd.pan = std::clamp(pan, -1.0f, 1.0f);
+        cmd.position = position ? ToVec3(*position) : Vec3{0.0f};
+        cmd.spatial = spatial;
+        bridge->frame.audio_commands.push_back(cmd);
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+bool GameHost::CbAttachSynth(void* host, cstr name, contract::AudioSynthFn fn, void* user_data) noexcept {
+    auto* bridge = FindActiveBridge(host, false);
+    if (!bridge || !name || name[0] == '\0' || !fn) return false;
+    try {
+        bridge->frame.audio_synths.push_back({Str{name}, fn, user_data});
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 bool GameHost::CbStatFile(void* host, cstr path, contract::FileStat* out) noexcept {
     auto* bridge = FindActiveBridge(host, false);
     if (!bridge || !path || !out || !bridge->vfs_provider.stat_file) return false;
@@ -459,6 +588,25 @@ bool GameHost::CbRumble(void* host, const contract::RumblePulse* pulse) noexcept
         pulse->duration_ms,
     };
     return true;
+}
+
+u64 GameHost::CbVideoOpen(void* host, contract::StrView path) noexcept {
+    auto* bridge = FindActiveBridge(host, false);
+    if (!bridge || !path.utf8 || path.size == 0u || !bridge->video_provider.open) return 0u;
+    return bridge->video_provider.open(bridge->video_provider.context, path);
+}
+
+bool GameHost::CbVideoReadFrame(void* host, u64 stream_handle, contract::VideoFrame* out_frame) noexcept {
+    auto* bridge = FindActiveBridge(host, false);
+    if (!bridge || stream_handle == 0u || !out_frame || !bridge->video_provider.read_frame) return false;
+    *out_frame = {};
+    return bridge->video_provider.read_frame(bridge->video_provider.context, stream_handle, out_frame);
+}
+
+void GameHost::CbVideoClose(void* host, u64 stream_handle) noexcept {
+    auto* bridge = FindActiveBridge(host, false);
+    if (!bridge || stream_handle == 0u || !bridge->video_provider.close) return;
+    bridge->video_provider.close(bridge->video_provider.context, stream_handle);
 }
 
 } // namespace sim

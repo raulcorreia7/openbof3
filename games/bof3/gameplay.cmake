@@ -21,9 +21,9 @@ if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 endif()
 target_sources(bof3_gameplay PUBLIC
 	FILE_SET HEADERS
-	BASE_DIRS include
+	BASE_DIRS include domains/schema/include
 	FILES
-		include/bof3/types.hpp
+		domains/schema/include/bof3/types.hpp
 		include/bof3/dialogue.hpp
 		include/bof3/party_state.hpp
 		include/bof3/field_requests.hpp
@@ -168,6 +168,7 @@ add_custom_target(gameplay_check
 		--check-level=exhaustive --quiet --error-exitcode=1
 		"--file-list=${CMAKE_CURRENT_BINARY_DIR}/gameplay-files.txt"
 		"-I${CMAKE_CURRENT_SOURCE_DIR}/include"
+		"-I${CMAKE_CURRENT_SOURCE_DIR}/domains/schema/include"
 		"-I${CMAKE_CURRENT_SOURCE_DIR}/../../engine/base/include"
 	WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
 	VERBATIM)

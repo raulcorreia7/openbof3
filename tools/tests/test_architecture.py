@@ -120,8 +120,8 @@ class ArchitectureTests(unittest.TestCase):
                 "EngineCamera cam{};",
                 "no-engine-prefix-in-cpp",
             ),
-            "engine/sim/src/bad_coord.cpp": (
-                "class FooCoordinator {};",
+            "engine/sim/src/bad_prefix.cpp": (
+                "class EngineCache {};",
                 "natural-naming",
             ),
             "engine/base/include/engine/base/bad_ns.hpp": (
@@ -172,6 +172,7 @@ class ArchitectureTests(unittest.TestCase):
             "sdk/abi/include/contract/ok.hpp": "#include <engine/sim/game_api_abi.h>",
             "games/bof3/src/ok_contract.cpp": "openbof::CameraView cam{};",
             "engine/sim/src/ok_abi.cpp": "contract::CameraView cam{};",
+            "engine/sim/src/ok_coord.cpp": "class FooCoordinator {};",
         }
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

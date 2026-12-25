@@ -168,7 +168,7 @@ Strict paired playback accepts the CUE or a folder with one CUE. It verifies bot
 
 ## Runtime boundaries
 
-The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/importer/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
+The [client host](../../engine/hosts/client/main.cpp) owns the SDL window, renderer, media, dynamic adapter and outer simulation world. The [bridge](../../engine/sim/include/engine/sim/host_bridge.hpp) holds an opaque content package, inputs, frame submissions, counters and reload state. The [import adapter](../../games/bof3/importer/src/content.cpp) publishes the package after loading succeeds. Only the game and adapter include the [game content schema](../../games/bof3/domains/schema/include/bof3/content.hpp). They must share a compatible compiler, runtime and headers. The adapter stays loaded until its media and content objects have been released.
 
 [GameHost](../../engine/sim/src/module/game_host.cpp) loads [game.so](../../games/bof3/src/game_module.cpp), which wraps the single-world BOF3 runtime in [world/world_lifecycle.cpp](../../games/bof3/src/world/world_lifecycle.cpp). Use distinct save profiles when running two worlds. The [runtime test suite](../../games/bof3/tests/field_and_act1_test.cpp) and [scenario test suite](../../games/bof3/tests/scenarios) verify multi-world isolation, module lifecycle, and gameplay contracts. The host drains queued PCM samples, audio commands, and UI state across the flat C ABI sub-tables. A paused or repeated presentation can refit the last image to the viewport without writing pixels or advancing time.
 
@@ -183,7 +183,7 @@ build/linux-dev-gpu/bin/openbof --disc "$BOF3_DISC" --cook-pack build/bof3_campa
 python3 -B tools/cook/openbof_cook.py verify build/bof3_campaign.pk4
 ```
 
-Boot the cooked archive directly without `bof3_importer.so` in either host. [`world_lifecycle.cpp`](../../games/bof3/src/world/world_lifecycle.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/include/bof3/cooked_content.hpp) chunks over `AsyncVFS`:
+Boot the cooked archive directly without `bof3_importer.so` in either host. [`world_lifecycle.cpp`](../../games/bof3/src/world/world_lifecycle.cpp) hydrates [`cooked_content.hpp`](../../games/bof3/domains/schema/include/bof3/cooked_content.hpp) chunks over `AsyncVFS`:
 
 ```sh
 build/linux-dev-gpu/bin/openbof --pack build/bof3_campaign.pk4

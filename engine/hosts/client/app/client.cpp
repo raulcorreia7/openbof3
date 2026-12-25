@@ -247,14 +247,28 @@ void Client::OpenGame() {
     Str resolved_adapter = core::ResolveModulePath(options.adapter);
     if (resolved_adapter.empty()) resolved_adapter = options.adapter;
     if (!m_adapter.Open(resolved_adapter)) throw std::runtime_error("cannot open content adapter " + options.adapter);
-    const auto load = reinterpret_cast<LoadContent>(m_adapter.Symbol("engine_load_content"));
-    const auto modded = options.vanilla || options.mods.empty()
-                            ? nullptr
-                            : reinterpret_cast<LoadContentWithMods>(m_adapter.Symbol("engine_load_content_with_mods"));
-    Str error;
-    const bool loaded = modded ? modded(options.disc.c_str(), options.mods, &bridge.content, &error)
-                               : load && load(options.disc.c_str(), &bridge.content, &error);
-    if (!loaded) throw std::runtime_error("cannot load disc content: " + error);
+    using LoadContentC11 =
+        bool (*)(cstr, const cstr*, usize, u64*, const void**, void**, void (**)(void*), char*, usize);
+    const auto load_c11 = reinterpret_cast<LoadContentC11>(m_adapter.Symbol("engine_adapter_load_content"));
+    if (!load_c11) throw std::runtime_error("content adapter does not export engine_adapter_load_content");
+    std::vector<cstr> mod_ptrs;
+    if (!options.vanilla) {
+        mod_ptrs.reserve(options.mods.size());
+        for (const auto& m : options.mods) mod_ptrs.push_back(m.c_str());
+    }
+    u64 schema = 0u;
+    const void* raw_data = nullptr;
+    void* raw_handle = nullptr;
+    void (*release_fn)(void*) = nullptr;
+    char err_buf[512]{};
+    if (!load_c11(options.disc.c_str(), mod_ptrs.empty() ? nullptr : mod_ptrs.data(), mod_ptrs.size(), &schema,
+                  &raw_data, &raw_handle, &release_fn, err_buf, sizeof(err_buf))) {
+        throw std::runtime_error("cannot load disc content: " + Str{err_buf});
+    }
+    bridge.content.schema = schema;
+    bridge.content.data = std::shared_ptr<const void>(raw_data, [raw_handle, release_fn](const void*) {
+        if (release_fn && raw_handle) release_fn(raw_handle);
+    });
     if (!m_sim.host.LoadDynamic(options.game))
         throw std::runtime_error("cannot start game: " + bridge.frame.status_banner);
 }

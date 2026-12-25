@@ -8,6 +8,7 @@
 #include <engine/base/perf_config.hpp>
 #include <engine/base/strings.hpp>
 
+#include <array>
 #include <contract/game_module.hpp>
 #include <limits>
 #include <memory>
@@ -50,6 +51,13 @@ struct InputSnapshot {
     u32 pressed_mask = HostInputNone;
     f32 move_x = 0.0f;
     f32 move_y = 0.0f;
+    f32 look_x = 0.0f;
+    f32 look_y = 0.0f;
+    f32 trigger_l = 0.0f;
+    f32 trigger_r = 0.0f;
+    u32 released_mask = HostInputNone;
+    u32 repeated_mask = HostInputNone;
+    std::vector<contract::ActionState> actions{};
 };
 
 // Blend mode for 2D quads and triangles (maps PS1 ABR modes to native GPU blend pipelines).
@@ -152,6 +160,14 @@ struct SceneVertex {
     Vec3 normal{0.0f, 1.0f, 0.0f};
 };
 
+struct SceneScissorRect {
+    i32 x = 0;
+    i32 y = 0;
+    i32 w = 0;
+    i32 h = 0;
+    bool enabled = false;
+};
+
 struct SceneTexture {
     u64 id = 0u;
     u32 width = 0u;
@@ -159,6 +175,8 @@ struct SceneTexture {
     std::vector<byte> rgba8;
     u64 revision = 0u;
     bool nearest = true;
+    u8 format = contract::kTextureFormatRGBA8;
+    u16 row_pitch_align = 0u;
 };
 
 struct SceneMesh {
@@ -171,6 +189,20 @@ struct SceneMesh {
     bool depth_test = true;
     bool depth_write = true;
     bool cutout = false;
+    bool flash = false;
+    u64 palette_id = 0u;
+    u16 palette_row = 0u;
+    u8 abr_mode = 0u;
+    bool semi_transparent = false;
+    SceneScissorRect scissor{};
+};
+
+struct RetainedMeshDrawCmd {
+    u64 mesh_handle = 0u;
+    std::array<f32, 16> transform{};
+    u64 palette_id = 0u;
+    u16 palette_row = 0u;
+    u32 layer = 1u;
     bool flash = false;
 };
 
@@ -190,6 +222,11 @@ struct SceneSprite {
     bool depth_test = true;
     bool depth_write = false;
     bool flash = false;
+    u64 palette_id = 0u;
+    u16 palette_row = 0u;
+    u8 abr_mode = 0u;
+    bool semi_transparent = false;
+    SceneScissorRect scissor{};
 };
 
 struct SceneEnvironment {
@@ -212,7 +249,7 @@ struct AudioBankUpload {
 };
 
 struct AudioCommand {
-    enum class Kind : u8 { PlayMusic, StopMusic, PlaySound, PlayVoice, SetReverb };
+    enum class Kind : u8 { PlayMusic, StopMusic, PlaySound, PlayVoice, SetReverb, SetVoiceParams };
     Kind kind = Kind::PlaySound;
     u64 id = 0u;
     f32 gain = 1.0f;
@@ -223,6 +260,12 @@ struct AudioCommand {
     u8 mode = 0u;
     bool loop = true;
     bool spatial = false;
+};
+
+struct AudioSynthRegistration {
+    Str name;
+    contract::AudioSynthFn fn = nullptr;
+    void* user_data = nullptr;
 };
 
 struct UIBindingUpdate {
@@ -263,11 +306,14 @@ struct RenderFrameOutput {
     SceneCamera camera{};
     SceneEnvironment environment{};
     std::vector<SceneMesh> world_meshes;
+    std::vector<RetainedMeshDrawCmd> retained_mesh_draws;
+    std::vector<u64> backdrop_captures;
     std::vector<SceneSprite> world_sprites;
     std::vector<SceneTexture> textures;
     std::vector<std::pair<u64, std::vector<u32>>> palettes;
     std::vector<AudioBankUpload> audio_banks;
     std::vector<AudioCommand> audio_commands;
+    std::vector<AudioSynthRegistration> audio_synths;
     std::vector<i16> pcm_buffer;
     u32 pcm_sample_rate = 0u;
     UIFrameCommands ui_commands;
@@ -332,9 +378,20 @@ struct HostVFSProvider {
     bool (*prefetch_file)(void* ctx, cstr path) = nullptr;
 };
 
+// Optional host video streaming provider over C11 EngineVideo.
+struct HostVideoProvider {
+    void* context = nullptr;
+    u64 (*open)(void* ctx, contract::StrView path) = nullptr;
+    bool (*read_frame)(void* ctx, u64 stream_handle, contract::VideoFrame* out_frame) = nullptr;
+    void (*close)(void* ctx, u64 stream_handle) = nullptr;
+};
+
 struct HostBridge {
     ContentPackage content;
     HostVFSProvider vfs_provider{};
+    HostVideoProvider video_provider{};
+    std::vector<std::pair<u64, SceneMesh>> retained_meshes;
+    u64 next_retained_mesh_id = 1u;
     std::vector<Str> media_names;
     Str mod_path, profile_dir;
     InputSnapshot input;

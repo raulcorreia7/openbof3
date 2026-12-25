@@ -3,7 +3,10 @@
 #include <bof3/content/retail/packed_sprite.hpp>
 #include <bof3/content/retail/registry.hpp>
 #include <bof3/content/retail/str.hpp>
+#include <bof3/cooked_content.hpp>
+#include <bof3/importer/importer_abi.h>
 #include <bof3/importer/retail_adapter.hpp>
+#include <bof3/prototype_keys.hpp>
 #include <engine/base/platform/files.hpp>
 #include <engine/client/audio.hpp>
 
@@ -488,5 +491,40 @@ TEST_CASE("retail_adapter_test: priority_06_scan_only_consumers_and_negative_val
 
     CheckConsumerFamilies(disc);
     CheckMediaCatalogBounds(source);
+}
+
+TEST_CASE("retail_adapter_test: c11_importer_abi_and_schema_prototype_keys") {
+    CHECK(bof3::PrototypeKey("item", "healing_herb") == "item.healing_herb");
+    CHECK(bof3::ItemKey(7u) == "item.7");
+    CHECK(bof3::AbilityKey(12u) == "ability.12");
+    CHECK(bof3::EnemyKey(99u) == "enemy.99");
+    CHECK(bof3::AreaKey(24u) == "area.24");
+    CHECK(bof3::CharacterKey("ryu") == "character.ryu");
+    CHECK(bof3::ShopKey(3u) == "shop.3");
+    CHECK(bof3::FormationKey(5u) == "formation.5");
+
+    char err[256]{};
+    CHECK(bof3_importer_open(nullptr, err, sizeof(err)) == nullptr);
+    CHECK(err[0] != '\0');
+    CHECK(bof3_importer_open("/nonexistent/disc.cue", err, sizeof(err)) == nullptr);
+    Bof3ImporterByteView view{};
+    CHECK_FALSE(bof3_importer_read_chunk(nullptr, "cooked/bof3/header.bin", &view, err, sizeof(err)));
+    CHECK_FALSE(bof3_importer_cook_pk4(nullptr, nullptr, 0u, nullptr, err, sizeof(err)));
+    CHECK_FALSE(bof3_importer_verify_pk4("/nonexistent/missing.pk4", err, sizeof(err)));
+    bof3_importer_close(nullptr);
+
+    const char* source = std::getenv("BOF3_DISC");
+    if (!source || !*source) return;
+    Bof3ImporterHandle* handle = bof3_importer_open(source, err, sizeof(err));
+    REQUIRE_MESSAGE(handle != nullptr, err);
+    REQUIRE_MESSAGE(bof3_importer_read_chunk(handle, "cooked/bof3/header.bin", &view, err, sizeof(err)), err);
+    REQUIRE(view.data != nullptr);
+    REQUIRE(view.size > 0u);
+    const auto hdr = bof3::DecodeCookedHeader({reinterpret_cast<const byte*>(view.data), view.size});
+    REQUIRE(hdr.has_value());
+    CHECK(hdr->schema == bof3::GameContent::kSchema);
+    CHECK(hdr->area_count > 0u);
+    CHECK_FALSE(bof3_importer_read_chunk(handle, "cooked/bof3/unknown.bin", &view, err, sizeof(err)));
+    bof3_importer_close(handle);
 }
 } // namespace
