@@ -1,6 +1,7 @@
 #pragma once
 
 #include <engine/sim/physics.hpp>
+#include <engine/sim/spatial_hash.hpp>
 
 #include <ankerl/unordered_dense.h>
 
@@ -67,6 +68,20 @@ struct PhysicsWorld::Impl {
 #else
     ankerl::unordered_dense::map<u32, FallbackBody> bodies;
 #endif
+
+    void EnsureStaticGridBuilt(Span<const StaticCollider> static_boxes);
+    void ResolveCharacterBoxes(Span<const StaticCollider> static_boxes, CharacterBody& ch, Vec3 move_delta);
+    void ResolveCharacterGroundBoxes(Span<const StaticCollider> static_boxes, CharacterBody& ch);
+
+    static constexpr usize kBroadphaseThreshold = 16u;
+    static constexpr usize kInputMapThreshold = 8u;
+
+    SpatialHashGrid static_grid{kDefaultSpatialCellSize};
+    std::vector<usize> large_static_indices;
+    std::vector<entt::entity> query_entities;
+    std::vector<usize> candidate_indices;
+    ankerl::unordered_dense::map<u32, CharacterInput> input_map;
+    bool static_grid_dirty = true;
 };
 
 #if !defined(ENGINE_HAS_BOX3D)

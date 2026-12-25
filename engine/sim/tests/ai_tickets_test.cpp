@@ -276,4 +276,51 @@ TEST_CASE("ai_tickets: zero heap allocations during steady-state bid/resolve/tic
     CHECK(snap.sim_time_sec == doctest::Approx(50.0f));
 }
 
+TEST_CASE("ai_tickets: 64-bidder resolution preserves deterministic order, cooldowns, and revocation") {
+    TicketArbiter coord;
+    const TicketPoolId melee = BuiltinPoolId(BuiltinTicketPool::MeleeAttack);
+    const TicketPoolId ranged = BuiltinPoolId(BuiltinTicketPool::RangedAttack);
+    coord.SetDirectorState(DirectorPhase::Peak, 2.0f, 2.0f);
+
+    entt::registry reg;
+    constexpr usize kCount = 64u;
+    std::array<entt::entity, kCount> actors{};
+    for (auto& a : actors) a = reg.create();
+
+    // Submit in reverse order so lowest entity ID wins ties within each priority tier.
+    for (usize i = kCount; i > 0u; --i) {
+        const usize idx = i - 1u;
+        const TicketPoolId pool = (idx % 2u == 0u) ? melee : ranged;
+        REQUIRE(coord.SubmitBid(TicketBid{
+            .entity = actors[idx],
+            .pool_id = pool,
+            .base_score = 10.0f,
+            .requested_ttl_sec = 0.5f,
+            .per_entity_cooldown_sec = 0.25f,
+            .priority_tier = static_cast<u8>(idx % 4u),
+        }));
+    }
+
+    const u16 melee_cap = coord.EffectiveCapacity(melee);
+    const u16 ranged_cap = coord.EffectiveCapacity(ranged);
+    CHECK(coord.ResolveBids() == melee_cap + ranged_cap);
+    CHECK(coord.ActiveLeaseCount(melee) == melee_cap);
+    CHECK(coord.ActiveLeaseCount(ranged) == ranged_cap);
+
+    // Highest tier in melee (even indices) is tier 2 (idx % 4 == 2), starting at lowest entity ID (2, 6, 10, ...).
+    CHECK(coord.HasActiveLease(actors[2], melee));
+    CHECK(coord.HasActiveLease(actors[6], melee));
+    // Highest tier in ranged (odd indices) is tier 3 (idx % 4 == 3), starting at lowest entity ID (3, 7, 11, ...).
+    CHECK(coord.HasActiveLease(actors[3], ranged));
+    CHECK(coord.HasActiveLease(actors[7], ranged));
+
+    CHECK(coord.RevokeEntity(actors[2]) == 1u);
+    CHECK_FALSE(coord.HasActiveLease(actors[2], melee));
+    CHECK(coord.EntityCooldownRemaining(actors[2], melee) == doctest::Approx(0.25f));
+
+    coord.Tick(0.6f);
+    CHECK(coord.TotalActiveLeaseCount() == 0u);
+    CHECK(coord.TimeSinceLastAward(actors[0], melee) == doctest::Approx(0.6f));
+}
+
 } // namespace

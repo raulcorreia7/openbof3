@@ -22,6 +22,7 @@ inline constexpr usize kMaxTicketPools = 32u;
 inline constexpr usize kMaxTicketBids = 64u;
 inline constexpr usize kMaxTicketLeases = 64u;
 inline constexpr usize kMaxTicketStatsEntries = 128u;
+inline constexpr usize kTicketStatsHashSize = 256u;
 inline constexpr usize kMaxTicketTraceEvents = 64u;
 
 inline constexpr u16 kDefaultPoolCapacity = 2u;
@@ -122,6 +123,7 @@ struct TicketLease {
     f32 total_ttl_sec = 0.0f;
     f32 awarded_score = 0.0f;
     f32 per_entity_cooldown_sec = 0.0f;
+    u16 stats_slot = kInvalidTicketSlot;
     u8 priority_tier = 0u;
     bool preemptible = true;
     bool active = false;
@@ -223,31 +225,39 @@ private:
         TicketPoolId pool_id{};
         f32 time_since_last_award_sec = 0.0f;
         f32 cooldown_remaining_sec = 0.0f;
+        u16 active_lease_slot = kInvalidTicketSlot;
         bool active = false;
     };
 
     [[nodiscard]] Opt<u16> FindPoolIndex(TicketPoolId pool_id) const noexcept;
     [[nodiscard]] Opt<u16> FindStatsIndex(entt::entity entity, TicketPoolId pool_id) const noexcept;
     [[nodiscard]] u16 EnsureStatsIndex(entt::entity entity, TicketPoolId pool_id) noexcept;
-    [[nodiscard]] u16 FindFreeLeaseSlot() const noexcept;
+    void InsertStatsHash(u16 stats_index) noexcept;
+    void RebuildStatsHash() noexcept;
+    [[nodiscard]] u16 FindFreeLeaseSlot(u16 start_slot = 0u) const noexcept;
     [[nodiscard]] Opt<u16> FindPreemptionVictim(TicketPoolId pool_id, u8 challenger_tier) const noexcept;
-    [[nodiscard]] f32 ComputeBidScore(const TicketBid& bid) const noexcept;
     void DeactivateLease(u16 slot, TicketEventKind kind, bool start_cooldowns,
                          f32 elapsed_after_expiry = 0.0f) noexcept;
-    [[nodiscard]] TicketHandle ActivateLease(u16 slot, const PoolState& pool, const PendingBid& pending) noexcept;
+    [[nodiscard]] TicketHandle ActivateLease(u16 slot, u16 pool_index, u16 stats_index,
+                                             const PendingBid& pending) noexcept;
     void RecordEvent(TicketEventKind kind, const TicketLease& lease) noexcept;
-    void ResolvePoolBids(u16 pool_index, u16& awarded_total) noexcept;
+    void ResolvePoolBids(u16 pool_index, std::span<u16> candidates, Span<const u16> stats_of_bid,
+                         u16& free_lease_cursor, u16& awarded_total) noexcept;
 
     std::array<PoolState, kMaxTicketPools> m_pools{};
     std::array<PendingBid, kMaxTicketBids> m_bids{};
     std::array<TicketLease, kMaxTicketLeases> m_leases{};
     std::array<EntityPoolStats, kMaxTicketStatsEntries> m_stats{};
+    std::array<u16, kTicketStatsHashSize> m_stats_hash{};
     std::array<TicketTraceEvent, kMaxTicketTraceEvents> m_trace{};
     DirectorIntensity m_director{};
     f32 m_sim_time_sec = 0.0f;
     u32 m_next_generation = 1u;
     u16 m_pool_count = 0u;
     u16 m_bid_count = 0u;
+    u16 m_bid_high_water = 0u;
+    u16 m_stats_high_water = 0u;
+    u16 m_lease_high_water = 0u;
     u16 m_trace_head = 0u;
     u16 m_trace_count = 0u;
 };

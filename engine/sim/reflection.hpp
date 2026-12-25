@@ -177,6 +177,7 @@ private:
     static bool RemoveFromPool(Pool& pool, entt::entity entity) noexcept;
 
     ankerl::unordered_dense::segmented_map<StrID, Pool> m_pools;
+    ankerl::unordered_dense::map<entt::entity, usize> m_attached_counts;
 };
 
 } // namespace sim
