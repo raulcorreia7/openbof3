@@ -1202,4 +1202,90 @@ TEST_CASE("engine_contract: v1_0_compat_and_v1_1_extensions") {
     host.Unload();
 }
 
+TEST_CASE("engine_contract: bounded_texture_and_palette_cache_eviction_and_reupload") {
+    SimWorld world;
+    GameHost host{world};
+    auto& bridge = world.Registry().ctx().emplace<HostBridge>();
+    bridge.texture_cache.max_entries = 4u;
+    bridge.texture_cache.max_bytes = 64u;
+    bridge.palette_cache.max_entries = 3u;
+
+    REQUIRE(host.LoadStatic(&GetPlayModule));
+    const contract::HostServices svc{&host.Services()};
+    const std::array<u8, 16> px_a{1u, 2u, 3u, 255u, 1u, 2u, 3u, 255u, 1u, 2u, 3u, 255u, 1u, 2u, 3u, 255u};
+    const std::array<u8, 16> px_b{9u, 8u, 7u, 255u, 9u, 8u, 7u, 255u, 9u, 8u, 7u, 255u, 9u, 8u, 7u, 255u};
+    const auto upload = [&](u64 id, const std::array<u8, 16>& px) {
+        const EngineTexture tex{id, 2u, 2u, px.data(), px.size(), true};
+        return svc.Render().UploadTexture(tex);
+    };
+
+    REQUIRE(upload(1u, px_a));
+    REQUIRE(upload(2u, px_a));
+    REQUIRE(upload(3u, px_a));
+    REQUIRE(upload(4u, px_a));
+    CHECK(bridge.frame.textures.size() == 4u);
+    CHECK(bridge.texture_cache.bytes_used == 64u);
+
+    // Drawing texture 1 promotes it to MRU so uploading texture 5 evicts texture 2 instead of 1.
+    const EngineSprite sp{{0.0f, 0.0f, 0.0f},
+                          {1.0f, 1.0f},
+                          {0.5f, 0.5f},
+                          {0.0f, 0.0f},
+                          {1.0f, 1.0f},
+                          {1.0f, 1.0f, 1.0f, 1.0f},
+                          1u,
+                          0u,
+                          1u,
+                          ENGINE_BLEND_ALPHA,
+                          false,
+                          false,
+                          false,
+                          false,
+                          false};
+    REQUIRE(svc.Render().DrawSprites(&sp, 1u));
+    REQUIRE(upload(5u, px_b));
+    CHECK(bridge.frame.textures.size() == 4u);
+    CHECK(bridge.texture_cache.by_id.contains(1u));
+    CHECK_FALSE(bridge.texture_cache.by_id.contains(2u));
+    CHECK(bridge.texture_cache.by_id.contains(5u));
+    CHECK(bridge.texture_cache.bytes_used == 64u);
+
+    // Re-uploading evicted texture 2 succeeds cleanly and evicts texture 3 (the new LRU tail).
+    REQUIRE(upload(2u, px_b));
+    CHECK(bridge.frame.textures.size() == 4u);
+    CHECK(bridge.texture_cache.by_id.contains(2u));
+    CHECK_FALSE(bridge.texture_cache.by_id.contains(3u));
+    const auto idx2 = bridge.texture_cache.by_id.at(2u);
+    CHECK(std::to_integer<u8>(bridge.frame.textures[idx2].rgba8[0]) == 9u);
+    const u64 rev2_before = bridge.frame.textures[idx2].revision;
+
+    // Identical re-upload skips revision bump (zero GPU re-upload churn) and promotes to MRU.
+    REQUIRE(upload(2u, px_b));
+    CHECK(bridge.frame.textures[bridge.texture_cache.by_id.at(2u)].revision == rev2_before);
+
+    // Resizing an existing ID to a larger payload evicts older entries to stay within max_bytes.
+    std::array<u8, 36> px_big{};
+    px_big.fill(7u);
+    const EngineTexture big_tex{2u, 3u, 3u, px_big.data(), px_big.size(), true};
+    REQUIRE(svc.Render().UploadTexture(big_tex));
+    REQUIRE(bridge.texture_cache.by_id.contains(2u));
+    const auto big_idx = bridge.texture_cache.by_id.at(2u);
+    CHECK(bridge.frame.textures[big_idx].width == 3u);
+    CHECK(bridge.frame.textures[big_idx].height == 3u);
+    CHECK(bridge.frame.textures[big_idx].revision == rev2_before + 1u);
+    CHECK(bridge.texture_cache.bytes_used <= bridge.texture_cache.max_bytes);
+
+    // Palette cache stays bounded to max_entries and evicts LRU tail.
+    const std::array<u32, 2> pal{0xffffffffu, 0xff0000ffu};
+    REQUIRE(svc.Render().SetPalette(10u, pal.data(), pal.size()));
+    REQUIRE(svc.Render().SetPalette(20u, pal.data(), pal.size()));
+    REQUIRE(svc.Render().SetPalette(30u, pal.data(), pal.size()));
+    REQUIRE(svc.Render().SetPalette(40u, pal.data(), pal.size()));
+    CHECK(bridge.frame.palettes.size() == 3u);
+    CHECK_FALSE(bridge.palette_cache.by_id.contains(10u));
+    CHECK(bridge.palette_cache.by_id.contains(40u));
+
+    host.Unload();
+}
+
 } // namespace

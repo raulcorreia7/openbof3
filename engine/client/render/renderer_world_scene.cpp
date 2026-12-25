@@ -335,10 +335,12 @@ void AppendWorldSprites(Scene& scene, Span<const sim::SceneSprite> sprites, cons
 
 bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,
                        Span<const sim::SceneTexture> uploads) {
+    usize valid_count = 0u;
     for (const auto& src : uploads) {
         if (src.id == 0u || src.width == 0u || src.height == 0u) continue;
         const usize expected = static_cast<usize>(src.width) * src.height * 4u;
         if (src.rgba8.size() != expected || expected > std::numeric_limits<u32>::max()) return false;
+        ++valid_count;
         auto& slot = cache[src.id];
         if (slot.texture.handle && slot.revision == src.revision && slot.texture.size.x == src.width &&
             slot.texture.size.y == src.height) {
@@ -348,6 +350,21 @@ bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTe
         if (!device.UploadTextureRgba8(slot.texture.handle, ByteSpan{src.rgba8})) return false;
         slot.revision = src.revision;
         slot.nearest = src.nearest;
+    }
+    if (cache.size() > valid_count) {
+        for (const auto& src : uploads) {
+            if (src.id == 0u || src.width == 0u || src.height == 0u) continue;
+            if (auto it = cache.find(src.id); it != cache.end()) it->second.seen = true;
+        }
+        for (auto it = cache.begin(); it != cache.end();) {
+            if (!it->second.seen) {
+                if (it->second.texture.handle) device.DestroyTexture(it->second.texture.handle);
+                it = cache.erase(it);
+            } else {
+                it->second.seen = false;
+                ++it;
+            }
+        }
     }
     return true;
 }

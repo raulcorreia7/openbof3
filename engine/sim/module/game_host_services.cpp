@@ -119,6 +119,91 @@ constexpr f32 kMaxColorComponent = 16.0f;
     return true;
 }
 
+template <typename T, typename GetIdFn, typename GetBytesFn>
+void RebuildCacheIndex(std::vector<T>& items, CachedResourceIndex& cache, GetIdFn get_id, GetBytesFn get_bytes) {
+    cache.Reset();
+    cache.by_id.reserve(items.size());
+    cache.lru.resize(items.size());
+    for (usize i = 0u; i < items.size(); ++i) {
+        const auto idx = static_cast<u32>(i);
+        cache.by_id[get_id(items[i])] = i;
+        cache.bytes_used += get_bytes(items[i]);
+        cache.PushFront(idx);
+    }
+}
+
+template <typename T, typename GetIdFn, typename GetBytesFn>
+void SwapEraseCacheSlot(std::vector<T>& items, CachedResourceIndex& cache, u32 victim, GetIdFn get_id,
+                        GetBytesFn get_bytes) noexcept {
+    const auto last = static_cast<u32>(items.size() - 1u);
+    cache.Unlink(victim);
+    cache.by_id.erase(get_id(items[victim]));
+    cache.bytes_used -= get_bytes(items[victim]);
+    if (victim != last) {
+        items[victim] = std::move(items[last]);
+        cache.lru[victim] = cache.lru[last];
+        if (cache.lru[victim].prev != CachedResourceIndex::kInvalid) {
+            cache.lru[cache.lru[victim].prev].next = victim;
+        } else {
+            cache.head = victim;
+        }
+        if (cache.lru[victim].next != CachedResourceIndex::kInvalid) {
+            cache.lru[cache.lru[victim].next].prev = victim;
+        } else {
+            cache.tail = victim;
+        }
+        cache.by_id[get_id(items[victim])] = victim;
+    }
+    items.pop_back();
+    cache.lru.pop_back();
+}
+
+void TouchCacheId(CachedResourceIndex& cache, usize item_count, u64 id) noexcept {
+    if (id == 0u || cache.lru.size() != item_count) return;
+    if (const auto it = cache.by_id.find(id); it != cache.by_id.end()) {
+        cache.Touch(static_cast<u32>(it->second));
+    }
+}
+
+void TouchTextureAndPalette(HostBridge& bridge, u64 tex_id, u64 brightmap_id, u64 palette_id) noexcept {
+    const usize tex_count = bridge.frame.textures.size();
+    TouchCacheId(bridge.texture_cache, tex_count, tex_id);
+    TouchCacheId(bridge.texture_cache, tex_count, brightmap_id);
+    TouchCacheId(bridge.palette_cache, bridge.frame.palettes.size(), palette_id);
+}
+
+[[nodiscard]] std::vector<byte> EvictTexturesFor(std::vector<SceneTexture>& textures, CachedResourceIndex& cache,
+                                                 usize needed_bytes, usize reserved_old_bytes, bool allow_insert) {
+    const auto get_id = [](const SceneTexture& t) noexcept { return t.id; };
+    const auto get_bytes = [](const SceneTexture& t) noexcept { return t.rgba8.size(); };
+    std::vector<byte> recycled{};
+    const usize min_count = allow_insert ? 0u : 1u;
+    while (textures.size() > min_count) {
+        const bool over_entries = allow_insert && textures.size() >= cache.max_entries;
+        const bool over_bytes =
+            cache.max_bytes > 0u && (cache.bytes_used - reserved_old_bytes) + needed_bytes > cache.max_bytes;
+        if (!over_entries && !over_bytes) break;
+        const u32 victim = cache.tail;
+        if (victim == CachedResourceIndex::kInvalid) break;
+        if (recycled.empty()) {
+            recycled = std::move(textures[victim].rgba8);
+            cache.bytes_used -= recycled.size();
+        }
+        SwapEraseCacheSlot(textures, cache, victim, get_id, get_bytes);
+    }
+    return recycled;
+}
+
+void EvictPalettesForInsert(std::vector<std::pair<u64, std::vector<u32>>>& palettes, CachedResourceIndex& cache) {
+    const auto get_id = [](const auto& p) noexcept { return p.first; };
+    const auto get_bytes = [](const auto&) noexcept { return usize{0u}; };
+    while (!palettes.empty() && palettes.size() >= cache.max_entries) {
+        const u32 victim = cache.tail;
+        if (victim == CachedResourceIndex::kInvalid) break;
+        SwapEraseCacheSlot(palettes, cache, victim, get_id, get_bytes);
+    }
+}
+
 } // namespace
 
 bool GameHost::CbUploadTexture(void* host, const contract::TextureUpload* texture) noexcept {
@@ -141,17 +226,54 @@ bool GameHost::CbUploadTexture(void* host, const contract::TextureUpload* textur
     if (!texture->rgba8 || texture->byte_count != expected || expected > kMaxTextureBytes) return false;
     try {
         auto& textures = bridge->frame.textures;
-        auto it = std::ranges::find(textures, texture->id, &SceneTexture::id);
-        SceneTexture& dst = (it != textures.end()) ? *it : textures.emplace_back();
+        auto& cache = bridge->texture_cache;
+        const auto get_id = [](const SceneTexture& t) noexcept { return t.id; };
+        const auto get_bytes = [](const SceneTexture& t) noexcept { return t.rgba8.size(); };
+        if (cache.lru.size() != textures.size()) {
+            RebuildCacheIndex(textures, cache, get_id, get_bytes);
+        }
+        const auto* src_bytes = reinterpret_cast<const byte*>(texture->rgba8);
+        if (const auto it = cache.by_id.find(texture->id); it != cache.by_id.end()) {
+            const auto old_idx = static_cast<u32>(it->second);
+            SceneTexture& existing = textures[old_idx];
+            cache.Touch(old_idx);
+            if (existing.width == texture->width && existing.height == texture->height &&
+                existing.nearest == texture->nearest && existing.format == texture->format &&
+                existing.row_pitch_align == texture->row_pitch_align && existing.rgba8.size() == expected &&
+                std::memcmp(existing.rgba8.data(), texture->rgba8, expected) == 0) {
+                return true;
+            }
+            const usize old_size = existing.rgba8.size();
+            (void)EvictTexturesFor(textures, cache, expected, old_size, false);
+            const usize idx = cache.by_id.at(texture->id);
+            SceneTexture& dst = textures[idx];
+            dst.rgba8.assign(src_bytes, src_bytes + expected);
+            cache.bytes_used = (cache.bytes_used - old_size) + expected;
+            dst.id = texture->id;
+            dst.width = texture->width;
+            dst.height = texture->height;
+            dst.nearest = texture->nearest;
+            dst.format = texture->format;
+            dst.row_pitch_align = texture->row_pitch_align;
+            ++dst.revision;
+            return true;
+        }
+        std::vector<byte> recycled = EvictTexturesFor(textures, cache, expected, 0u, true);
+        recycled.assign(src_bytes, src_bytes + expected);
+        const auto new_idx = static_cast<u32>(textures.size());
+        SceneTexture& dst = textures.emplace_back();
         dst.id = texture->id;
         dst.width = texture->width;
         dst.height = texture->height;
         dst.nearest = texture->nearest;
         dst.format = texture->format;
         dst.row_pitch_align = texture->row_pitch_align;
-        dst.rgba8.resize(expected);
-        std::memcpy(dst.rgba8.data(), texture->rgba8, expected);
+        dst.rgba8 = std::move(recycled);
         ++dst.revision;
+        cache.by_id.emplace(texture->id, new_idx);
+        cache.lru.emplace_back();
+        cache.PushFront(new_idx);
+        cache.bytes_used += expected;
         return true;
     } catch (...) {
         return false;
@@ -163,10 +285,25 @@ bool GameHost::CbSetPalette(void* host, u64 palette_id, const u32* rgba8, usize 
     if (!bridge || palette_id == 0u || (count > 0 && !rgba8)) return false;
     try {
         auto& palettes = bridge->frame.palettes;
-        auto it = std::ranges::find_if(palettes, [palette_id](const auto& p) { return p.first == palette_id; });
-        auto& target =
-            (it != palettes.end()) ? it->second : palettes.emplace_back(palette_id, std::vector<u32>{}).second;
-        target.assign(rgba8, rgba8 + count);
+        auto& cache = bridge->palette_cache;
+        const auto get_id = [](const auto& p) noexcept { return p.first; };
+        const auto get_bytes = [](const auto&) noexcept { return usize{0u}; };
+        if (cache.lru.size() != palettes.size()) {
+            RebuildCacheIndex(palettes, cache, get_id, get_bytes);
+        }
+        if (const auto it = cache.by_id.find(palette_id); it != cache.by_id.end()) {
+            const auto idx = static_cast<u32>(it->second);
+            palettes[idx].second.assign(rgba8, rgba8 + count);
+            cache.Touch(idx);
+            return true;
+        }
+        EvictPalettesForInsert(palettes, cache);
+        const auto new_idx = static_cast<u32>(palettes.size());
+        auto& entry = palettes.emplace_back(palette_id, std::vector<u32>{});
+        entry.second.assign(rgba8, rgba8 + count);
+        cache.by_id.emplace(palette_id, new_idx);
+        cache.lru.emplace_back();
+        cache.PushFront(new_idx);
         return true;
     } catch (...) {
         return false;
@@ -231,6 +368,7 @@ bool GameHost::CbDrawMeshes(void* host, const contract::MeshDraw* meshes, usize 
                 out.clear();
                 return false;
             }
+            TouchTextureAndPalette(*bridge, out[i].texture_id, out[i].brightmap_id, out[i].palette_id);
         }
         return true;
     } catch (...) {
@@ -249,6 +387,7 @@ bool GameHost::CbDrawSprites(void* host, const contract::SpriteDraw* sprites, us
                 out.clear();
                 return false;
             }
+            TouchTextureAndPalette(*bridge, out[i].texture_id, out[i].brightmap_id, out[i].palette_id);
         }
         return true;
     } catch (...) {

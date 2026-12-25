@@ -222,6 +222,7 @@ struct WorldTextureSlot {
     Texture texture;
     u64 revision = 0u;
     bool nearest = true;
+    bool seen = false;
 };
 
 bool SyncWorldTextures(Device& device, ankerl::unordered_dense::map<u64, WorldTextureSlot>& cache,

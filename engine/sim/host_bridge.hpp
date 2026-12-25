@@ -8,6 +8,7 @@
 #include <engine/core/perf_config.hpp>
 #include <engine/core/strings.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <array>
 #include <atomic>
 #include <contract/game_module.hpp>
@@ -467,6 +468,70 @@ struct HostVideoProvider {
     void (*close)(void* ctx, u64 stream_handle) = nullptr;
 };
 
+inline constexpr usize kMaxCachedSceneTextures = 1024u;
+inline constexpr usize kMaxCachedSceneTextureBytes = usize{32} * 1024u * 1024u;
+inline constexpr usize kMaxCachedScenePalettes = 1024u;
+
+struct CachedResourceIndex {
+    static constexpr u32 kInvalid = std::numeric_limits<u32>::max();
+    struct Node {
+        u32 prev = kInvalid;
+        u32 next = kInvalid;
+    };
+    ankerl::unordered_dense::map<u64, usize> by_id;
+    std::vector<Node> lru;
+    u32 head = kInvalid;
+    u32 tail = kInvalid;
+    usize bytes_used = 0u;
+    usize max_entries = kMaxCachedSceneTextures;
+    usize max_bytes = kMaxCachedSceneTextureBytes;
+
+    CachedResourceIndex(usize max_entries_ = kMaxCachedSceneTextures, usize max_bytes_ = kMaxCachedSceneTextureBytes)
+        : max_entries(max_entries_), max_bytes(max_bytes_) {}
+
+    void Reset() noexcept {
+        by_id.clear();
+        lru.clear();
+        head = kInvalid;
+        tail = kInvalid;
+        bytes_used = 0u;
+    }
+
+    void Unlink(u32 idx) noexcept {
+        const u32 p = lru[idx].prev;
+        const u32 n = lru[idx].next;
+        if (p != kInvalid) {
+            lru[p].next = n;
+        } else {
+            head = n;
+        }
+        if (n != kInvalid) {
+            lru[n].prev = p;
+        } else {
+            tail = p;
+        }
+        lru[idx].prev = kInvalid;
+        lru[idx].next = kInvalid;
+    }
+
+    void PushFront(u32 idx) noexcept {
+        lru[idx].prev = kInvalid;
+        lru[idx].next = head;
+        if (head != kInvalid) {
+            lru[head].prev = idx;
+        } else {
+            tail = idx;
+        }
+        head = idx;
+    }
+
+    void Touch(u32 idx) noexcept {
+        if (idx >= lru.size() || head == idx) return;
+        Unlink(idx);
+        PushFront(idx);
+    }
+};
+
 struct HostBridge {
     ContentPackage content;
     HostVFSProvider vfs_provider{};
@@ -478,6 +543,8 @@ struct HostBridge {
     InputSnapshot input;
     u32 width = kDefaultViewportWidth, height = kDefaultViewportHeight;
     RenderFrameOutput frame;
+    CachedResourceIndex texture_cache{kMaxCachedSceneTextures, kMaxCachedSceneTextureBytes};
+    CachedResourceIndex palette_cache{kMaxCachedScenePalettes, 0u};
     std::vector<byte> reload_state;
     std::vector<std::pair<core::StrID, i32>> reload_options;
     core::RuntimePerfConfig perf{};

@@ -189,5 +189,36 @@ TEST_CASE("CatalogView queries growth, masters, dragon genes, and items from Gam
     CHECK(item->pwr == 14);
 }
 
+TEST_CASE("AreaCache byte cost accounts for models, heights, grid, cell_codes, and placements") {
+    GameContent content{};
+    for (u32 i = 0u; i < 2u; ++i) {
+        FieldMap area{};
+        area.area_id = i == 0u ? "area_a" : "area_b";
+        area.grid.assign(256u, 1u);
+        area.cell_codes.assign(256u, 0u);
+        area.corner_heights.assign(256u, {0.0f, 0.0f, 0.0f, 0.0f});
+        AreaModel model{};
+        model.quads.resize(64u);
+        area.models.push_back(std::move(model));
+        Placement p{};
+        p.image.rgba.assign(1024u, ::core::byte{1});
+        p.opened.rgba.assign(512u, ::core::byte{2});
+        area.placements.push_back(std::move(p));
+        sim::RenderImage model_tex{};
+        model_tex.rgba.assign(512u, ::core::byte{3});
+        area.model_textures.push_back(std::move(model_tex));
+        content.areas.push_back(std::move(area));
+    }
+
+    // Budget fits one full area (atlas/geometry are empty, so only full accounting triggers eviction).
+    AreaCache cache{32u, 16u * 1024u};
+    REQUIRE(cache.GetOrLoad(content, 0u) != nullptr);
+    CHECK(cache.LoadedCount() == 1u);
+    REQUIRE(cache.GetOrLoad(content, 1u) != nullptr);
+    CHECK(cache.LoadedCount() == 1u);
+    CHECK(cache.Find(0u) == nullptr);
+    CHECK(cache.Find(1u) != nullptr);
+}
+
 } // namespace
 } // namespace bof3::core

@@ -208,6 +208,8 @@ void ShellHost::CloseVideoStream(const openbof::HostServiceTable* services) noex
 void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     m_current_area = nullptr;
     m_current_area_index = field.area_id;
+    m_render.uploaded_stamps.clear();
+    m_ui_presenter.Unload(m_services);
 
     if (m_content != nullptr) {
         u32 area_idx = field.area_id;
