@@ -193,15 +193,17 @@ target_link_libraries(bof3_slice
 		engine::warnings
 )
 
-add_library(bof3_game SHARED src/game_module.cpp)
+add_subdirectory(battle)
+add_subdirectory(menu)
+add_subdirectory(shell)
+
+add_library(bof3_game SHARED shell/game_module.cpp)
 set_target_properties(bof3_game PROPERTIES PREFIX "" OUTPUT_NAME game)
-target_include_directories(bof3_game PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." src)
-target_link_libraries(bof3_game PRIVATE bof3::slice openbof::sdk_api engine::platform engine::warnings)
+target_include_directories(bof3_game PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_link_libraries(bof3_game PRIVATE bof3::shell openbof::sdk_api engine::platform engine::warnings)
 
 add_subdirectory(retail)
 add_subdirectory(importer)
-add_subdirectory(battle)
-add_subdirectory(menu)
 if(UNIX AND NOT APPLE)
 	target_compile_options(bof3_slice PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	target_compile_options(bof3_game PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
