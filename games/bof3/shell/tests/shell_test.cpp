@@ -228,4 +228,138 @@ TEST_CASE("bof3_shell: ShellHost defaults to RetailParity and plumbs ModernConti
     CHECK(modern_field->controller.Precision().IsModernContinuous());
 }
 
+TEST_CASE("bof3_shell: GameModuleApi v1.1 ReloadMods, QueryDomainJson, and ExecDevCommand work natively") {
+    ShellHost host{};
+    char buf[512]{};
+    usize out_size = 0u;
+
+    REQUIRE(host.QueryDomainJson("world", buf, sizeof(buf), &out_size));
+    CHECK(StrView{buf, out_size}.find(R"("mode":"Title")") != StrView::npos);
+
+    REQUIRE(host.QueryDomainJson("party", buf, sizeof(buf), &out_size));
+    CHECK(StrView{buf, out_size}.find(R"("hero":"Ryu")") != StrView::npos);
+
+    REQUIRE(host.QueryDomainJson("entities", buf, sizeof(buf), &out_size));
+    CHECK_FALSE(host.QueryDomainJson("nonexistent", buf, sizeof(buf), &out_size));
+
+    REQUIRE(host.ExecDevCommand("help", buf, sizeof(buf), &out_size));
+    REQUIRE(host.ExecDevCommand("open_menu", buf, sizeof(buf), &out_size));
+    CHECK(host.ActiveSceneKind() == SceneKind::Menu);
+
+    REQUIRE(host.ExecDevCommand("enter_battle 1", buf, sizeof(buf), &out_size));
+    CHECK(host.ActiveSceneKind() == SceneKind::Battle);
+
+    REQUIRE(host.ExecDevCommand("enter_fishing 0", buf, sizeof(buf), &out_size));
+    CHECK(host.ActiveSceneKind() == SceneKind::Fishing);
+
+    REQUIRE(host.ExecDevCommand("enter_fairy_village 2", buf, sizeof(buf), &out_size));
+    CHECK(host.ActiveSceneKind() == SceneKind::FairyVillage);
+
+    REQUIRE(host.ExecDevCommand("warp 24", buf, sizeof(buf), &out_size));
+    CHECK(host.ActiveSceneKind() == SceneKind::Field);
+
+    REQUIRE(host.ExecDevCommand("precision modern", buf, sizeof(buf), &out_size));
+    CHECK(host.PrecisionMode() == bof3::core::QuantizationMode::ModernContinuous);
+
+    CHECK(host.ReloadMods(nullptr, nullptr, 2u));
+    CHECK(host.ReloadCount() == 1u);
+}
+
+TEST_CASE("bof3_shell: native Title -> Dauna Mine -> camera rot90 + HUD telemetry without bof3::slice") {
+    struct MockHost {
+        openbof::GameInput input{};
+        Str last_mode{};
+        Str last_location{};
+        usize ticks = 0u;
+        usize title_state = 0u;
+        usize scene = 0u;
+        usize step = 0u;
+        usize camera_yaw = 0u;
+        u32 draw_2d_calls = 0u;
+        bool synth_attached = false;
+    } mock{};
+
+    openbof::AudioServiceTable audio{};
+    audio.abi_version = openbof::kContractABIVersion;
+    audio.struct_size = static_cast<u32>(sizeof(openbof::AudioServiceTable));
+    audio.attach_synth = [](void* h, const char*, openbof::AudioSynthFn, void*) -> bool {
+        static_cast<MockHost*>(h)->synth_attached = true;
+        return true;
+    };
+
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
+                           openbof::kServiceCapDraw2D | openbof::kServiceCapFrameHUD | openbof::kServiceCapAudio;
+    svc.host = &mock;
+    svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = static_cast<MockHost*>(h)->input;
+        return true;
+    };
+    svc.draw_2d = [](void* h, const openbof::DrawList2D*) -> bool {
+        ++static_cast<MockHost*>(h)->draw_2d_calls;
+        return true;
+    };
+    svc.submit_hud = [](void* h, const openbof::FrameHUD* hud) -> bool {
+        auto* m = static_cast<MockHost*>(h);
+        m->last_mode = hud->active_mode ? hud->active_mode : "";
+        m->last_location = hud->location ? hud->location : "";
+        for (usize i = 0u; i < hud->counter_count; ++i) {
+            const StrView k = hud->counters[i].name ? StrView{hud->counters[i].name} : StrView{};
+            if (k == "ticks") m->ticks = hud->counters[i].value;
+            if (k == "title_state") m->title_state = hud->counters[i].value;
+            if (k == "scene") m->scene = hud->counters[i].value;
+            if (k == "step") m->step = hud->counters[i].value;
+            if (k == "camera_yaw") m->camera_yaw = hud->counters[i].value;
+        }
+        return true;
+    };
+    svc.audio = &audio;
+
+    ShellHost host{};
+    REQUIRE(host.Load(&svc, false));
+    CHECK(mock.synth_attached);
+
+    auto step_input = [&](u32 pressed, u32 count = 1u) {
+        for (u32 i = 0u; i < count; ++i) {
+            mock.input = {};
+            mock.input.held_mask = (i == 0u) ? pressed : 0u;
+            mock.input.pressed_mask = (i == 0u) ? pressed : 0u;
+            mock.input.width = 1280u;
+            mock.input.height = 720u;
+            host.Tick(&svc, 1.0 / 60.0);
+        }
+        host.RenderExtract(&svc, 1.0);
+    };
+
+    step_input(0u, 1u);
+    CHECK(mock.ticks == 1u);
+    CHECK(mock.title_state == 1u);
+    CHECK(mock.last_mode == "Title");
+
+    step_input(openbof::kInputMenu, 1u); // Skip mural -> WaitStart
+    step_input(openbof::kInputMenu, 1u); // Trigger FadeOut
+    step_input(0u, 24u);                 // Complete FadeOut -> StartMenu
+    CHECK(mock.last_mode == "StartMenu");
+
+    step_input(openbof::kInputConfirm, 1u); // New Game -> NameEntry
+    CHECK(mock.last_mode == "NameEntry");
+
+    step_input(openbof::kInputMenu, 1u); // Accept Ryu -> Config
+    CHECK(mock.last_mode == "Config");
+
+    step_input(openbof::kInputMenu, 1u); // Confirm Config -> Field (area024, scene=5, step=0)
+    CHECK(mock.last_mode == "Field");
+    CHECK(mock.last_location == "area024");
+    CHECK(mock.scene == 5u);
+    CHECK(mock.step == 0u);
+    CHECK(mock.draw_2d_calls > 0u);
+
+    const usize yaw_before = mock.camera_yaw;
+    step_input(openbof::kInputNext, 1u);
+    CHECK(mock.camera_yaw == (yaw_before + 90u) % 360u);
+}
+
 } // namespace

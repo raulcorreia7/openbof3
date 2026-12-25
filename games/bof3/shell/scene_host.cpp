@@ -1,7 +1,6 @@
 #include "scene_host.hpp"
 
 #include <bof3/core/precision.hpp>
-#include <bof3/world.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -22,6 +21,9 @@ constexpr f64 kDefaultAccuracyPct = 100.0;
 constexpr f64 kDefaultEnemyAccuracyPct = 95.0;
 constexpr f64 kDefaultCritPct = 6.0;
 constexpr u64 kMaxSnapshotHours = 99u;
+constexpr u32 kOpeningDaunaScene = 5u;
+constexpr f64 kDefaultFixedDt = 1.0 / 60.0;
+constexpr f32 kAxisThreshold = 0.25f;
 
 [[nodiscard]] Str ReadMemberName(const entt::registry& reg, entt::entity e) {
     if (const auto* id = reg.try_get<CharacterIdentity>(e)) {
@@ -37,11 +39,49 @@ void WriteMemberName(CharacterIdentity& id, StrView name) noexcept {
     std::memcpy(id.name.data(), name.data(), n);
 }
 
+[[nodiscard]] field::FieldInput BuildFieldInput(u32 held, u32 pressed, f32 move_x, f32 move_y, f32 look_x, f32 look_y,
+                                                const field::FieldCamera& camera,
+                                                bof3::core::PrecisionPolicy precision) noexcept {
+    field::FieldInput fi{};
+    i32 dx = 0;
+    i32 dy = 0;
+    if ((held & openbof::kInputLeft) != 0u || move_x < -kAxisThreshold) dx -= 1;
+    if ((held & openbof::kInputRight) != 0u || move_x > kAxisThreshold) dx += 1;
+    if ((held & openbof::kInputUp) != 0u || move_y < -kAxisThreshold) dy -= 1;
+    if ((held & openbof::kInputDown) != 0u || move_y > kAxisThreshold) dy += 1;
+
+    if (dx != 0 || dy != 0) {
+        const f32 yaw = camera.YawRadians();
+        const f32 c = std::cos(yaw);
+        const f32 s = std::sin(yaw);
+        const f32 rx = static_cast<f32>(dx) * c + static_cast<f32>(dy) * s;
+        const f32 rz = -static_cast<f32>(dx) * s + static_cast<f32>(dy) * c;
+        fi.move_x = rx > kAxisThreshold ? 1 : (rx < -kAxisThreshold ? -1 : 0);
+        fi.move_y = rz > kAxisThreshold ? 1 : (rz < -kAxisThreshold ? -1 : 0);
+        if (precision.IsModernContinuous()) {
+            fi.analog_x = rx;
+            fi.analog_y = rz;
+        }
+    }
+
+    fi.dash = (held & openbof::kInputCancel) != 0u;
+    fi.interact = (pressed & openbof::kInputConfirm) != 0u;
+    fi.personal_action = (pressed & openbof::kInputAction) != 0u;
+    fi.switch_leader = (pressed & openbof::kInputLeader) != 0u;
+    fi.camera.snap_right_90 = (pressed & openbof::kInputNext) != 0u;
+    fi.camera.snap_left_90 = (pressed & openbof::kInputPrevious) != 0u;
+    fi.camera.view_held = (held & openbof::kInputAuxNorth) != 0u;
+    fi.camera.analog_yaw = look_x;
+    fi.camera.analog_pitch = look_y;
+    return fi;
+}
+
 } // namespace
 
 ShellHost::ShellHost() {
     RegisterAllOverlays();
     EnsureDefaultParty();
+    EnterTitle(nullptr);
 }
 
 void ShellHost::RegisterAllOverlays() {
@@ -55,6 +95,7 @@ void ShellHost::RegisterAllOverlays() {
 
     overlays::bmagic::RegisterAllBMagicPrograms(m_bmagic);
     overlays::boss::RegisterAllBossPrograms(m_bosses);
+    overlays::RegisterAllPlCharPrograms(m_plchars);
 }
 
 ShellHost::~ShellHost() = default;
@@ -100,32 +141,28 @@ void ShellHost::EnsureDefaultParty() {
 }
 
 bool ShellHost::Load(const openbof::HostServiceTable* services, bool is_reload) {
+    m_services = services;
     EnsureDefaultParty();
+    AttachContentFromServices(services);
+    InitializeModdingAndAudio(services);
+    m_render.uploaded_stamps.clear();
     if (is_reload) {
         ++m_reload_count;
     } else {
         EnterTitle(nullptr);
     }
-    if (services != nullptr) {
-        if (m_client_runtime == nullptr) {
-            m_client_runtime = std::make_unique<bof3::Game>();
-        }
-        return m_client_runtime->Load(services, is_reload);
-    }
     return true;
 }
 
-void ShellHost::Quiesce(const openbof::HostServiceTable* services, bool is_reload) noexcept {
-    if (m_client_runtime != nullptr) {
-        m_client_runtime->Quiesce(services, is_reload);
-    }
+void ShellHost::Quiesce(const openbof::HostServiceTable* services, bool /*is_reload*/) noexcept {
+    CloseVideoStream(services);
 }
 
-void ShellHost::Unload(const openbof::HostServiceTable* services, bool is_reload) noexcept {
-    if (m_client_runtime != nullptr) {
-        m_client_runtime->Unload(services, is_reload);
-        m_client_runtime.reset();
-    }
+void ShellHost::Unload(const openbof::HostServiceTable* services, bool /*is_reload*/) noexcept {
+    CloseVideoStream(services);
+    m_spu_attached = false;
+    m_services = nullptr;
+    m_render.uploaded_stamps.clear();
 }
 
 SceneKind ShellHost::ActiveSceneKind() const noexcept {
@@ -133,9 +170,55 @@ SceneKind ShellHost::ActiveSceneKind() const noexcept {
     return idx <= static_cast<usize>(SceneKind::FairyVillage) ? static_cast<SceneKind>(idx) : SceneKind::Title;
 }
 
+const char* ShellHost::ActiveModeName() const noexcept {
+    if (const auto* title = std::get_if<TitleScene>(&m_scene)) {
+        switch (title->overlay.Stage()) {
+        case overlays::title::TitleStage::LogoFmv:
+            return "Logo";
+        case overlays::title::TitleStage::OpeningFmv:
+            return "OpeningMovie";
+        case overlays::title::TitleStage::TitleScreen:
+            return "Title";
+        case overlays::title::TitleStage::StartMenu:
+        case overlays::title::TitleStage::LoadBrowser:
+            return "StartMenu";
+        case overlays::title::TitleStage::NameEntry:
+            return "NameEntry";
+        case overlays::title::TitleStage::Config:
+            return "Config";
+        }
+    }
+    if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+        return field->dialogue_box.Active() ? "Dialogue" : "Field";
+    }
+    switch (ActiveSceneKind()) {
+    case SceneKind::Title:
+        return "Title";
+    case SceneKind::Field:
+        return "Field";
+    case SceneKind::Battle:
+        return "Battle";
+    case SceneKind::Camp:
+        return "Camp";
+    case SceneKind::Menu:
+        return "Menu";
+    case SceneKind::Inn:
+        return "Inn";
+    case SceneKind::Shop:
+        return "Shop";
+    case SceneKind::WorldMap:
+        return "WorldMap";
+    case SceneKind::Fishing:
+        return "Fishing";
+    case SceneKind::FairyVillage:
+        return "FairyVillage";
+    }
+    return "Title";
+}
+
 void ShellHost::EnterTitle(const io::Vfs* vfs) {
     auto& title = m_scene.emplace<TitleScene>();
-    title.overlay.Reset(m_hero_name, vfs);
+    title.overlay.Reset(m_hero_name, vfs, m_spu_synth.get());
     m_cadence.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
 }
 
@@ -157,10 +240,8 @@ void ShellHost::EnterField(u16 area_id, StrView area_slug, Vec3 spawn_pos) {
     FieldScene field{};
     field.area_id = area_id;
     field.area_slug = Str(area_slug);
-    field.controller.SetPrecisionPolicy(m_precision);
-    FieldMap dummy_area{};
-    dummy_area.area_id = field.area_slug;
-    field.controller.LoadArea(dummy_area, spawn_pos);
+    const Opt<Vec3> explicit_spawn = (m_content == nullptr) ? Opt<Vec3>{spawn_pos} : Opt<Vec3>{};
+    LoadFieldAreaData(field, explicit_spawn);
     m_scene = std::move(field);
     m_cadence.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
@@ -248,7 +329,13 @@ bool ShellHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, cons
                               u16 return_from_area) {
     WorldMapScene wm{};
     wm.world_area_id = world_area_id;
-    if (!wm.controller.EnterRegion(world_area_id, field_map, content, return_from_area, &m_bus)) {
+    const WorldMapContent* resolved_content =
+        content != nullptr ? content : (m_content ? &m_content->world_map : nullptr);
+    const FieldMap* resolved_map = field_map;
+    if (resolved_map == nullptr && m_content != nullptr) {
+        resolved_map = m_area_cache.GetOrLoad(*m_content, world_area_id);
+    }
+    if (!wm.controller.EnterRegion(world_area_id, resolved_map, resolved_content, return_from_area, &m_bus)) {
         return false;
     }
     m_scene = std::move(wm);
@@ -259,8 +346,10 @@ bool ShellHost::EnterWorldMap(u16 world_area_id, const FieldMap* field_map, cons
 bool ShellHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* catalog) {
     FishingScene fishing{};
     fishing.spot_index = spot_index;
-    if (catalog != nullptr) {
-        fishing.controller.HydrateFromCatalog(*catalog);
+    const bof3::core::CatalogView* resolved =
+        catalog != nullptr ? catalog : (m_catalog_view.HasCatalog() ? &m_catalog_view : nullptr);
+    if (resolved != nullptr) {
+        fishing.controller.HydrateFromCatalog(*resolved);
     }
     if (!fishing.controller.EnterSpot(spot_index)) {
         return false;
@@ -273,24 +362,68 @@ bool ShellHost::EnterFishing(u32 spot_index, const bof3::core::CatalogView* cata
 void ShellHost::EnterFairyVillage(minigames::CommuZone zone, const bof3::core::CatalogView* catalog) {
     FairyVillageScene village{};
     village.zone = zone;
-    if (catalog != nullptr) {
-        village.controller.HydrateFromCatalog(*catalog);
+    const bof3::core::CatalogView* resolved =
+        catalog != nullptr ? catalog : (m_catalog_view.HasCatalog() ? &m_catalog_view : nullptr);
+    if (resolved != nullptr) {
+        village.controller.HydrateFromCatalog(*resolved);
     }
     village.controller.SetActiveZone(zone);
     m_scene = std::move(village);
     m_cadence.SetMode(bof3::core::TickMode::Gameplay30Hz);
 }
 
-void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f64 fixed_dt) {
-    (void)held;
+void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y,
+                              f32 look_x, f32 look_y, f64 fixed_dt) {
+    if (field.dialogue_box.Active()) {
+        (void)field.dialogue_box.Tick(fixed_dt, repeated, pressed);
+        return;
+    }
+    if ((pressed & openbof::kInputMenu) != 0u) {
+        EnterMenu(menu::CampMenuTab::Item, true);
+        return;
+    }
+    const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
+    const field::FieldInput fi =
+        BuildFieldInput(held, pressed, move_x, move_y, look_x, look_y, field.controller.Camera(), m_precision);
+    const field::FieldTickReport report = field.controller.Tick(m_world, area, fi);
+    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_tick != nullptr) {
+        overlays::AreaScriptContext actx{};
+        actx.area_id = field.area_id;
+        actx.prim_emitter = &m_render.emitter;
+        area_prog->on_tick(actx);
+    }
+    if (report.swirl_completed && !area.units.empty()) {
+        std::vector<Enemy> foes{};
+        if (!area.formations.empty()) {
+            for (const u32 idx : area.formations.front()) {
+                if (idx < area.units.size()) foes.push_back(area.units[idx]);
+            }
+        }
+        if (foes.empty()) foes.push_back(area.units.front());
+        EnterBattle(0u, foes, false);
+    }
+}
+
+void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x, f32 look_y,
+                               f64 fixed_dt) {
     ++m_tick_count;
-    m_play_clock.play_clock = bof3::core::PlayClock::Advance(m_play_clock.play_clock);
+    m_play_seconds += fixed_dt;
+    if ((m_tick_count & 1u) == 0u) {
+        m_play_clock.play_clock = bof3::core::PlayClock::Advance(m_play_clock.play_clock);
+    }
 
     if (auto* title = std::get_if<TitleScene>(&m_scene)) {
         const overlays::title::TitleOutcome out = title->overlay.Tick(repeated, pressed, m_hero_name, title->config);
         if (out.result == overlays::title::TitleFlowResult::EnterNewGame) {
+            m_scene_number = kOpeningDaunaScene;
+            m_scene_step = 0u;
             EnterField(kDaunaMineAreaId, "area024");
         }
+        return;
+    }
+
+    if (auto* field = std::get_if<FieldScene>(&m_scene)) {
+        StepFieldTick(*field, held, pressed, repeated, move_x, move_y, look_x, look_y, fixed_dt);
         return;
     }
 
@@ -365,42 +498,38 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
 
     if (auto* village = std::get_if<FairyVillageScene>(&m_scene)) {
         village->controller.StepTicks(1u, &m_inventory);
-        return;
     }
 }
 
 void ShellHost::Tick(const openbof::HostServiceTable* services, f64 dt) {
-    if (m_client_runtime != nullptr && services != nullptr) {
-        m_client_runtime->Tick(services, dt);
-        m_tick_count = m_client_runtime->Context().session.tick_count;
-        return;
-    }
+    m_services = services;
     u32 held = 0u;
     u32 pressed = 0u;
+    u32 repeated = 0u;
     f32 move_x = 0.0f;
     f32 move_y = 0.0f;
+    f32 look_x = 0.0f;
+    f32 look_y = 0.0f;
     if (services != nullptr && services->read_input != nullptr) {
         openbof::GameInput in{};
         if (services->read_input(services->host, &in)) {
             held = in.held_mask;
             pressed = in.pressed_mask;
+            repeated = in.repeated_mask;
             move_x = in.move_x;
             move_y = in.move_y;
+            look_x = in.look_x;
+            look_y = in.look_y;
+            if (in.width > 0u) m_viewport_w = in.width;
+            if (in.height > 0u) m_viewport_h = in.height;
         }
     }
     if (pressed == 0u) pressed = held & ~m_prev_buttons;
+    if (repeated == 0u) repeated = pressed;
     m_prev_buttons = held;
 
-    const bof3::core::TickStepBatch batch = m_cadence.Accumulate(dt);
-    for (u32 s = 0u; s < batch.steps; ++s) {
-        StepSingleTick(held, s == 0u ? pressed : 0u, s == 0u ? pressed : 0u, move_x, move_y, batch.fixed_dt);
-    }
-}
-
-void ShellHost::RenderExtract(const openbof::HostServiceTable* services, f64 alpha) const {
-    if (m_client_runtime != nullptr && services != nullptr) {
-        m_client_runtime->RenderExtract(services, alpha);
-    }
+    const f64 step_dt = (dt > 0.0 && std::isfinite(dt)) ? dt : kDefaultFixedDt;
+    StepSingleTick(held, pressed, repeated, move_x, move_y, look_x, look_y, step_dt);
 }
 
 save::WorldSnapshot ShellHost::CaptureSnapshot() const {
@@ -511,7 +640,6 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     m_flags.LoadWords(snap.flags.extended_flags);
     m_inventory.currency = snap.inventory.zenny;
 
-    // Rebuild party entities from snapshot.
     auto& reg = m_world.Registry();
     reg.clear();
     m_roster = {};
@@ -585,18 +713,12 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
 }
 
 usize ShellHost::Serialize(std::vector<byte>& out_bytes) const {
-    if (m_client_runtime != nullptr) {
-        return m_client_runtime->Serialize(out_bytes);
-    }
     const save::WorldSnapshot snap = CaptureSnapshot();
     out_bytes = save::SerializeWorldSnapshot(snap);
     return out_bytes.size();
 }
 
 bool ShellHost::Deserialize(ByteSpan bytes) {
-    if (m_client_runtime != nullptr) {
-        return m_client_runtime->Deserialize(bytes);
-    }
     const auto parsed = save::DeserializeWorldSnapshot(bytes);
     if (!parsed.has_value()) return false;
     return RestoreSnapshot(*parsed);

@@ -1,0 +1,245 @@
+#include <bof3/schema/cooked_content.hpp>
+#include <bof3/schema/ui_art.hpp>
+
+#include "scene_host.hpp"
+
+#include <utility>
+
+namespace bof3::shell {
+namespace {
+
+constexpr usize kMaxCookedChunkBytes = 64u * 1024u * 1024u;
+constexpr usize kMaxCookedAreaBytes = 32u * 1024u * 1024u;
+
+struct VfsCookedAreaSource {
+    const openbof::HostServiceTable* services = nullptr;
+};
+
+[[nodiscard]] bool ReadVfsBytes(const openbof::HostServiceTable* services, StrView path, usize max_bytes,
+                                std::vector<byte>& out) {
+    out.clear();
+    if (!openbof::SupportsVFS(services) || services->vfs->stat_file == nullptr || services->vfs->read_file == nullptr) {
+        return false;
+    }
+    const Str path_str{path};
+    openbof::FileStat info{};
+    if (!services->vfs->stat_file(services->host, path_str.c_str(), &info)) return false;
+    if (!info.exists || info.is_directory || info.size == 0u || info.size > max_bytes) return false;
+    out.resize(static_cast<usize>(info.size));
+    usize read_size = 0u;
+    if (!services->vfs->read_file(services->host, path_str.c_str(), reinterpret_cast<u8*>(out.data()), out.size(),
+                                  &read_size)) {
+        out.clear();
+        return false;
+    }
+    out.resize(read_size);
+    return !out.empty();
+}
+
+bool LoadCookedAreaFromVfsThunk(void* ctx, u32 index, FieldMap* out, Str* error) {
+    auto* src = static_cast<VfsCookedAreaSource*>(ctx);
+    if (src == nullptr || out == nullptr) {
+        if (error != nullptr) *error = "cooked area loader missing context";
+        return false;
+    }
+    std::vector<byte> bytes;
+    const Str path = CookedAreaPath(index);
+    if (!ReadVfsBytes(src->services, path, kMaxCookedAreaBytes, bytes)) {
+        if (error != nullptr) *error = "missing cooked area: " + path;
+        return false;
+    }
+    auto decoded = DecodeFieldMap(bytes);
+    if (!decoded) {
+        if (error != nullptr) *error = decoded.error();
+        return false;
+    }
+    *out = std::move(*decoded);
+    return true;
+}
+
+[[nodiscard]] bool LoadCookedImages(const openbof::HostServiceTable* services, StrView path,
+                                    std::vector<sim::RenderImage>& target, std::vector<byte>& buf) {
+    if (!ReadVfsBytes(services, path, kMaxCookedChunkBytes, buf)) return true;
+    auto decoded = DecodeRenderImageTable(buf);
+    if (!decoded) return false;
+    target = std::move(*decoded);
+    return true;
+}
+
+[[nodiscard]] bool LoadCookedEnemyAnims(const openbof::HostServiceTable* services, u32 shard_count,
+                                        std::vector<BattleAnimation>& target, std::vector<byte>& buf) {
+    for (u32 i = 0u; i < shard_count; ++i) {
+        if (!ReadVfsBytes(services, CookedEnemyAnimShardPath(i), kMaxCookedChunkBytes, buf)) return false;
+        if (!DecodeBattleAnimationShard(buf, target)) return false;
+    }
+    return true;
+}
+
+void ShellSpuSynthCallback(void* user_data, f32* out_interleaved, u32 frame_count, u32 channels, u32 sample_rate) {
+    auto* synth = static_cast<media::SPUSynth*>(user_data);
+    if (synth == nullptr || out_interleaved == nullptr || frame_count == 0u) return;
+    const AudioSynthNode node = synth->AsSynthNode();
+    if (node.render_fn != nullptr) {
+        node.render_fn(node.userdata, out_interleaved, frame_count, channels, sample_rate);
+    }
+}
+
+} // namespace
+
+bool ShellHost::AttachCookedContentFromVfs(const openbof::HostServiceTable* services) {
+    std::vector<byte> buf;
+    if (!ReadVfsBytes(services, kCookedHeaderPath, kMaxCookedChunkBytes, buf)) return false;
+    const auto hdr = DecodeCookedHeader(buf);
+    if (!hdr) return false;
+
+    auto cooked = std::make_shared<GameContent>();
+    if (!ReadVfsBytes(services, kCookedCatalogPath, kMaxCookedChunkBytes, buf) || !DecodeCookedCatalog(buf, *cooked)) {
+        return false;
+    }
+    if (!LoadCookedImages(services, kCookedSpritesPath, cooked->sprites, buf) ||
+        !LoadCookedImages(services, kCookedArtPath, cooked->art, buf) ||
+        !LoadCookedImages(services, kCookedEnemiesPath, cooked->enemies, buf)) {
+        return false;
+    }
+    if (ReadVfsBytes(services, kCookedPartyAnimPath, kMaxCookedChunkBytes, buf) &&
+        !DecodeBattleAnimationShard(buf, cooked->party_animations)) {
+        return false;
+    }
+    if (!LoadCookedEnemyAnims(services, hdr->enemy_anim_shard_count, cooked->enemy_animations, buf)) {
+        return false;
+    }
+
+    auto source = std::make_shared<VfsCookedAreaSource>(VfsCookedAreaSource{services});
+    cooked->area_source_ctx = source.get();
+    cooked->load_area_fn = &LoadCookedAreaFromVfsThunk;
+    cooked->area_source = std::move(source);
+    m_cooked_content = std::move(cooked);
+    m_content = m_cooked_content.get();
+    return true;
+}
+
+void ShellHost::RefreshCookedVfsServices(const openbof::HostServiceTable* services) noexcept {
+    if (!m_cooked_content || m_cooked_content->load_area_fn != &LoadCookedAreaFromVfsThunk ||
+        m_cooked_content->area_source_ctx == nullptr) {
+        return;
+    }
+    static_cast<VfsCookedAreaSource*>(m_cooked_content->area_source_ctx)->services = services;
+}
+
+void ShellHost::AttachContentFromServices(const openbof::HostServiceTable* services) {
+    m_content = nullptr;
+    if (openbof::SupportsVFS(services)) {
+        if (services->vfs->get_content != nullptr) {
+            u64 schema = 0u;
+            const void* raw = nullptr;
+            if (services->vfs->get_content(services->host, &schema, &raw) && schema == GameContent::kSchema &&
+                raw != nullptr) {
+                m_content = static_cast<const GameContent*>(raw);
+            }
+        }
+        if (m_content == nullptr) {
+            if (m_cooked_content != nullptr) {
+                RefreshCookedVfsServices(services);
+                m_content = m_cooked_content.get();
+            } else {
+                (void)AttachCookedContentFromVfs(services);
+            }
+        }
+    }
+
+    if (m_content != nullptr) {
+        m_catalog_view = bof3::core::CatalogView(*m_content);
+        const usize latin_idx = std::to_underlying(UIArt::Latin);
+        if (latin_idx < m_content->art.size()) {
+            m_font_metrics = ui::BuildFontMetrics(m_content->art[latin_idx]);
+        }
+    } else {
+        m_catalog_view = {};
+    }
+}
+
+void ShellHost::InitializeModdingAndAudio(const openbof::HostServiceTable* services) {
+    if (!m_rules_registered) {
+        bof3::modding::RegisterLuauRulePipelines(m_world.Rules());
+        m_rules_registered = true;
+    }
+    if (m_spu_synth == nullptr) {
+        m_spu_synth = std::make_unique<media::SPUSynth>();
+    }
+    if (!m_spu_attached && openbof::SupportsAudio(services)) {
+        const openbof::HostServices host_svc{services};
+        m_spu_attached = host_svc.Audio().AttachSynth("bof3_spu", &ShellSpuSynthCallback, m_spu_synth.get());
+    }
+}
+
+void ShellHost::PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept {
+    if (!openbof::SupportsAudio(m_services) || m_services->audio->play_music == nullptr) return;
+    const MusicZone* zone = area.Zone(pos);
+    if (zone == nullptr) return;
+    const u32 score_idx = zone->Track(m_story, area.initial_chapter);
+    u64 track_id = score_idx;
+    if (m_content != nullptr && score_idx < m_content->score_media_ids.size()) {
+        track_id = m_content->score_media_ids[score_idx];
+    }
+    if (track_id != 0u && track_id != m_active_music_track) {
+        (void)m_services->audio->play_music(m_services->host, track_id, 1.0f, true);
+        m_active_music_track = track_id;
+    }
+}
+
+void ShellHost::CloseVideoStream(const openbof::HostServiceTable* services) noexcept {
+    if (m_video_stream == 0u) return;
+    if (openbof::SupportsVideo(services) && services->video->close != nullptr) {
+        services->video->close(services->host, m_video_stream);
+    }
+    m_video_stream = 0u;
+}
+
+void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
+    m_current_area = nullptr;
+    m_current_area_index = field.area_id;
+
+    if (m_content != nullptr) {
+        u32 area_idx = field.area_id;
+        if (const auto found = m_content->FindAreaIndex(field.area_slug); found.has_value()) {
+            area_idx = *found;
+        }
+        Str err{};
+        if (const FieldMap* loaded = m_area_cache.GetOrLoad(*m_content, area_idx, &err); loaded != nullptr) {
+            m_current_area = loaded;
+            m_current_area_index = area_idx;
+            if (!loaded->area_id.empty()) {
+                field.area_slug = loaded->area_id;
+            }
+            m_area_cache.PrefetchNeighbors(*m_content, area_idx);
+        } else if (!err.empty()) {
+            m_status_banner = err;
+        }
+    }
+
+    if (m_current_area == nullptr) {
+        m_fallback_area = {};
+        m_fallback_area.area_id = field.area_slug;
+        m_current_area = &m_fallback_area;
+    }
+
+    Opt<Vec2> spawn_xz{};
+    if (explicit_spawn.has_value()) {
+        spawn_xz = Vec2{explicit_spawn->x, explicit_spawn->z};
+    }
+    const auto sp = bof3::core::AreaCache::ResolveRetailSpawn(*m_current_area, spawn_xz, 0u, m_precision);
+    const Vec3 final_spawn = explicit_spawn.value_or(Vec3{sp.xz.x, sp.height, sp.xz.y});
+    field.controller.SetPrecisionPolicy(m_precision);
+    field.controller.LoadArea(*m_current_area, final_spawn, sp.direction);
+
+    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_enter != nullptr) {
+        overlays::AreaScriptContext actx{};
+        actx.area_id = field.area_id;
+        actx.prim_emitter = &m_render.emitter;
+        area_prog->on_enter(actx);
+    }
+
+    PlayAreaMusic(*m_current_area, {final_spawn.x, final_spawn.z});
+}
+
+} // namespace bof3::shell
