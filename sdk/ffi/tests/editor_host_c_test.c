@@ -261,6 +261,18 @@ static int TestDynamicModuleRenderInputAndReload(void) {
     CHECK_CLEANUP(openbof_editor_render_rgba(host, frame_c, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
     CHECK_CLEANUP(memcmp(frame_a, frame_c, rgba_size) == 0);
 
+    /* Repeated clear/inspector/3D renders must be byte-identical (verifies zbuf reset and texture index reuse). */
+    char inspect_reply[64];
+    size_t inspect_written = 0U;
+    CHECK_CLEANUP(openbof_editor_exec_command(host, "inspect summary", inspect_reply, sizeof(inspect_reply),
+                                              &inspect_written) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(openbof_editor_render_rgba(host, frame_b, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(memcmp(frame_a, frame_b, rgba_size) != 0);
+    CHECK_CLEANUP(openbof_editor_render_rgba(host, frame_c, rgba_size, &w, &h) == OPENBOF_EDITOR_STATUS_OK);
+    CHECK_CLEANUP(memcmp(frame_b, frame_c, rgba_size) == 0);
+    CHECK_CLEANUP(openbof_editor_exec_command(host, "inspect off", inspect_reply, sizeof(inspect_reply),
+                                              &inspect_written) == OPENBOF_EDITOR_STATUS_OK);
+
     /* Verify live camera/atmosphere patches apply and are not clobbered by EDIT ticks. */
     char dom_buf[512];
     size_t dom_written = 0U;

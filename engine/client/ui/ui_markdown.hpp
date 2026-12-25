@@ -154,9 +154,11 @@ struct MarkdownLayout {
 // via MIT md4c. Dangerous link schemes (javascript:, vbscript:, data:) are stripped.
 [[nodiscard]] Expected<UIMarkdownDocument, Str> ParseUiMarkdown(StrView utf8, bool enable_gfm = true);
 
-// Caches word-wrapped MarkdownLayout results keyed by source hash, length, width, theme hash, and GFM flag.
+// Bounded LRU cache of word-wrapped MarkdownLayout results keyed by source hash, length, width, theme hash, and GFM.
 class UIMarkdownLayoutCache {
 public:
+    static constexpr usize kCapacity = 32u;
+
     UIMarkdownLayoutCache() = default;
 
     [[nodiscard]] const MarkdownLayout& GetOrBuild(StrView utf8, f32 max_width, const MarkdownTheme& theme = {},
@@ -164,17 +166,24 @@ public:
 
     void Invalidate() noexcept;
     [[nodiscard]] u64 RebuildCount() const noexcept { return m_rebuild_count; }
-    [[nodiscard]] bool IsValid() const noexcept { return m_valid; }
+    [[nodiscard]] bool IsValid() const noexcept;
 
 private:
-    u64 m_cached_source_hash = 0u;
-    usize m_cached_source_len = 0u;
-    u64 m_cached_theme_hash = 0u;
-    f32 m_cached_max_width = 0.0f;
-    bool m_cached_gfm = true;
-    bool m_valid = false;
+    struct EntryKey {
+        u64 source_hash = 0u;
+        usize source_len = 0u;
+        u64 theme_hash = 0u;
+        f32 max_width = 0.0f;
+        bool gfm = true;
+        bool valid = false;
+    };
+
+    std::array<EntryKey, kCapacity> m_keys{};
+    std::array<u64, kCapacity> m_last_used{};
+    std::array<MarkdownLayout, kCapacity> m_layouts{};
+    usize m_last_hit = 0u;
+    u64 m_use_tick = 0u;
     u64 m_rebuild_count = 0u;
-    MarkdownLayout m_cached_layout;
 };
 
 // Emits clipped, scrolled markdown quads and labels into RenderFrameOutput (normalized [0, 1] coords).
