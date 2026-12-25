@@ -91,6 +91,7 @@ function(openbof_check_dependency_graph)
 	set(layer_game bof3_slice bof3_story bof3_shell bof3_game sandbox_game
 		bof3_core bof3_modding bof3_field bof3_battle bof3_menu bof3_party bof3_inventory bof3_scenario bof3_dialogue
 		bof3_script bof3_overlays_shared bof3_overlays_plchar bof3_overlays_scenario bof3_overlays_area
+		bof3_overlays_bmagic bof3_overlays_boss
 		bof3_ui bof3_audio bof3_media bof3_world_map bof3_minigames bof3_scripting bof3_save bof3_title)
 	set(layer_adapters bof3_emi bof3_importer)
 	set(layer_hosts openbof_headless openbof_client openbof_editor_host openbof_web)

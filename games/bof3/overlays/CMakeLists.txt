@@ -87,7 +87,47 @@ target_link_libraries(bof3_overlays_area
 		engine::warnings
 )
 
-foreach(_ovl_tgt IN ITEMS bof3_overlays_shared bof3_overlays_plchar bof3_overlays_scenario bof3_overlays_area)
+add_library(bof3_overlays_bmagic STATIC
+	bmagic/bmagic_shared.cpp
+	bmagic/bmagic_registry.cpp
+)
+add_library(bof3::overlays_bmagic ALIAS bof3_overlays_bmagic)
+target_compile_features(bof3_overlays_bmagic PUBLIC cxx_std_23)
+target_sources(bof3_overlays_bmagic PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS "${_games_root}"
+	FILES
+		bmagic/bmagic_program.hpp
+)
+target_link_libraries(bof3_overlays_bmagic
+	PUBLIC
+		bof3::overlays_shared
+		bof3::gameplay
+	PRIVATE
+		engine::warnings
+)
+
+add_library(bof3_overlays_boss STATIC
+	boss/boss_shared.cpp
+	boss/boss_registry.cpp
+)
+add_library(bof3::overlays_boss ALIAS bof3_overlays_boss)
+target_compile_features(bof3_overlays_boss PUBLIC cxx_std_23)
+target_sources(bof3_overlays_boss PUBLIC
+	FILE_SET HEADERS
+	BASE_DIRS "${_games_root}"
+	FILES
+		boss/boss_program.hpp
+)
+target_link_libraries(bof3_overlays_boss
+	PUBLIC
+		bof3::overlays_shared
+		bof3::gameplay
+	PRIVATE
+		engine::warnings
+)
+
+foreach(_ovl_tgt IN ITEMS bof3_overlays_shared bof3_overlays_plchar bof3_overlays_scenario bof3_overlays_area bof3_overlays_bmagic bof3_overlays_boss)
 	if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
 		target_compile_options(${_ovl_tgt} PRIVATE "$<$<COMPILE_LANG_AND_ID:CXX,GNU>:-fno-gnu-unique>")
 	endif()
@@ -110,4 +150,18 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	)
 	add_test(NAME bof3_overlays_tests COMMAND bof3_overlays_tests)
 	set_tests_properties(bof3_overlays_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
+
+	add_executable(bof3_combat_overlays_tests
+		tests/combat_overlays_test.cpp
+	)
+	target_link_libraries(bof3_combat_overlays_tests
+		PRIVATE
+			bof3::overlays_shared
+			bof3::overlays_bmagic
+			bof3::overlays_boss
+			engine::test_main
+			engine::warnings
+	)
+	add_test(NAME bof3_combat_overlays_tests COMMAND bof3_combat_overlays_tests)
+	set_tests_properties(bof3_combat_overlays_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 endif()
