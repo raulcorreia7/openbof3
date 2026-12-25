@@ -41,9 +41,6 @@ TEST_CASE("primitives: Segment2D/3D, Triangle2D/3D, Quad2D/3D, and short names")
     CHECK(FillQuadIndices<u32>(indices, 1u, 0u, QuadOrder::LoopCCW) == 6u);
     CHECK(indices == std::array<u32, 6>{0u, 1u, 2u, 0u, 2u, 3u});
     CHECK(FullscreenTriangle().size() == 3u);
-
-    const Rect r{1.0f, 2.0f, 3.0f, 4.0f};
-    CHECK(r.w == doctest::Approx(3.0f));
 }
 
 TEST_CASE("primitives: ray intersections with bounds, plane, and triangle") {

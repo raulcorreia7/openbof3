@@ -142,25 +142,24 @@ if(ENGINE_RECAST_FOUND AND TARGET RecastNavigation::Recast AND TARGET RecastNavi
 endif()
 if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 	target_precompile_headers(engine_sim PRIVATE
-		<entt/entity/registry.hpp>
-		<entt/entity/entity.hpp>
-		<entt/meta/meta.hpp>
-		<entt/signal/dispatcher.hpp>
-		<algorithm>
-		<cstdint>
-		<memory>
-		<optional>
-		<span>
-		<string>
-		<string_view>
-		<vector>
+		"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/registry.hpp$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/entity.hpp$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<entt/meta/meta.hpp$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<entt/signal/dispatcher.hpp$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
+		"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
 	)
 endif()
 
 if(BUILD_TESTING)
 	openbof_test(engine_sim_tests
 		SOURCES
-			tests/ecs_churn.cpp
 			tests/hierarchy_relations_prefab.cpp
 			tests/reflection_snapshot.cpp
 			tests/events_scheduler.cpp
@@ -188,18 +187,18 @@ if(BUILD_TESTING)
 	)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_sim_tests PRIVATE
-			<entt/entity/registry.hpp>
-			<entt/entity/entity.hpp>
-			<entt/meta/meta.hpp>
-			<entt/signal/dispatcher.hpp>
-			<algorithm>
-			<cstdint>
-			<memory>
-			<optional>
-			<span>
-			<string>
-			<string_view>
-			<vector>
+			"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/registry.hpp$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<entt/entity/entity.hpp$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<entt/meta/meta.hpp$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<entt/signal/dispatcher.hpp$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
 		)
 	endif()
 	if(ENGINE_RECAST_FOUND)

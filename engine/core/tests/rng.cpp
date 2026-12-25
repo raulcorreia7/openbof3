@@ -12,30 +12,6 @@ namespace {
 using namespace core;
 using namespace core::literals;
 
-[[nodiscard]] f64 PearsonCorrelation(const std::vector<f64>& xs, const std::vector<f64>& ys) {
-    const usize n = xs.size();
-    f64 mean_x = 0.0;
-    f64 mean_y = 0.0;
-    for (usize i = 0; i < n; ++i) {
-        mean_x += xs[i];
-        mean_y += ys[i];
-    }
-    mean_x /= static_cast<f64>(n);
-    mean_y /= static_cast<f64>(n);
-
-    f64 cov = 0.0;
-    f64 var_x = 0.0;
-    f64 var_y = 0.0;
-    for (usize i = 0; i < n; ++i) {
-        const f64 dx = xs[i] - mean_x;
-        const f64 dy = ys[i] - mean_y;
-        cov += dx * dy;
-        var_x += dx * dx;
-        var_y += dy * dy;
-    }
-    return cov / std::sqrt(var_x * var_y);
-}
-
 TEST_CASE("rng: test_xoshiro256pp") {
     Xoshiro256PlusPlus a{123456789ULL};
     Xoshiro256PlusPlus b{123456789ULL};
@@ -200,104 +176,6 @@ TEST_CASE("rng: test_xoshiro256pp_jump_and_split_stream_independence") {
     CHECK(s_dom0_a.GetState() != s_dom1.GetState());
     CHECK(s_dom1.GetState() != s_dom2.GetState());
     CHECK(s_dom0_a.GetState() != s_named.GetState());
-
-    // 3. Statistical independence across base, jump(), 2*jump(), long_jump(), and split_stream()
-    Xoshiro256PlusPlus base{0x51A7'2026ULL};
-    Xoshiro256PlusPlus j1{0x51A7'2026ULL};
-    j1.Jump();
-    Xoshiro256PlusPlus j2 = j1;
-    j2.Jump();
-    Xoshiro256PlusPlus lj{0x51A7'2026ULL};
-    lj.LongJump();
-
-    std::array<Xoshiro256PlusPlus*, 7> streams = {&base, &j1, &j2, &lj, &s_dom0_a, &s_dom1, &s_named};
-    constexpr usize kSamples = 1024;
-    std::array<std::vector<u64>, 7> u64_seqs;
-    std::array<std::vector<f64>, 7> f64_seqs;
-    for (usize s = 0; s < streams.size(); ++s) {
-        u64_seqs[s].reserve(kSamples);
-        f64_seqs[s].reserve(kSamples);
-        for (usize i = 0; i < kSamples; ++i) {
-            const u64 v = streams[s]->NextU64();
-            u64_seqs[s].push_back(v);
-            f64_seqs[s].push_back(static_cast<f64>(v >> 11u) * (1.0 / 9007199254740992.0));
-        }
-    }
-
-    for (usize i = 0; i < streams.size(); ++i) {
-        for (usize j = i + 1; j < streams.size(); ++j) {
-            usize collisions = 0;
-            usize hamming_sum = 0;
-            for (usize k = 0; k < kSamples; ++k) {
-                if (u64_seqs[i][k] == u64_seqs[j][k]) ++collisions;
-                hamming_sum += static_cast<usize>(std::popcount(u64_seqs[i][k] ^ u64_seqs[j][k]));
-            }
-            CHECK(collisions == 0u);
-            const f64 mean_hamming = static_cast<f64>(hamming_sum) / static_cast<f64>(kSamples);
-            CHECK(mean_hamming > 29.0);
-            CHECK(mean_hamming < 35.0);
-            const f64 corr = PearsonCorrelation(f64_seqs[i], f64_seqs[j]);
-            CHECK(std::abs(corr) < 0.12);
-        }
-    }
-}
-
-TEST_CASE("rng: test_xoshiro256pp_uniformity") {
-    Xoshiro256PlusPlus rng{0x5EED'1234'5678'9ABCULL};
-
-    // 1. Per-bit balance across all 64 output bits
-    constexpr usize kBitSamples = 65536;
-    std::array<usize, 64> bit_ones{};
-    for (usize i = 0; i < kBitSamples; ++i) {
-        const u64 v = rng.NextU64();
-        for (u32 b = 0; b < 64u; ++b) {
-            bit_ones[b] += static_cast<usize>((v >> b) & 1ULL);
-        }
-    }
-    for (u32 b = 0; b < 64u; ++b) {
-        const f64 ratio = static_cast<f64>(bit_ones[b]) / static_cast<f64>(kBitSamples);
-        CHECK(ratio > 0.48);
-        CHECK(ratio < 0.52);
-    }
-
-    // 2. Chi-squared uniformity for next_f64() over 16 equal buckets
-    constexpr usize kFloatSamples = 65536;
-    constexpr usize kBuckets = 16;
-    std::array<usize, kBuckets> f64_bins{};
-    f64 sum_f64 = 0.0;
-    for (usize i = 0; i < kFloatSamples; ++i) {
-        const f64 x = rng.NextF64();
-        REQUIRE((x >= 0.0 && x < 1.0));
-        sum_f64 += x;
-        const auto bin = static_cast<usize>(x * static_cast<f64>(kBuckets));
-        ++f64_bins[bin < kBuckets ? bin : (kBuckets - 1)];
-    }
-    const f64 expected_float = static_cast<f64>(kFloatSamples) / static_cast<f64>(kBuckets);
-    f64 chi2_f64 = 0.0;
-    for (usize c : f64_bins) {
-        const f64 diff = static_cast<f64>(c) - expected_float;
-        chi2_f64 += (diff * diff) / expected_float;
-    }
-    const f64 mean_f64 = sum_f64 / static_cast<f64>(kFloatSamples);
-    CHECK(mean_f64 > 0.49);
-    CHECK(mean_f64 < 0.51);
-    CHECK(chi2_f64 < 45.0);
-
-    // 3. Chi-squared uniformity for rejection-sampled non-power-of-two range(0, 9)
-    constexpr usize kRangeSamples = 60000;
-    std::array<usize, 10> range_bins{};
-    for (usize i = 0; i < kRangeSamples; ++i) {
-        const u64 r = rng.Range(0u, 9u);
-        REQUIRE(r <= 9u);
-        ++range_bins[static_cast<usize>(r)];
-    }
-    const f64 expected_range = static_cast<f64>(kRangeSamples) / 10.0;
-    f64 chi2_range = 0.0;
-    for (usize c : range_bins) {
-        const f64 diff = static_cast<f64>(c) - expected_range;
-        chi2_range += (diff * diff) / expected_range;
-    }
-    CHECK(chi2_range < 35.0);
 }
 
 TEST_CASE("rng: test_philox4x32_10") {

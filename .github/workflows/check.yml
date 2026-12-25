@@ -51,11 +51,11 @@ jobs:
             if command -v apt-get >/dev/null 2>&1; then
               sudo apt-get update
               sudo apt-get install -y --no-install-recommends \
-                build-essential git cmake ninja-build ccache pkg-config python3 python3-yaml \
+                build-essential git cmake ninja-build ccache mold pkg-config python3 python3-yaml \
                 libspdlog-dev libglm-dev zlib1g-dev libzstd-dev liblz4-dev \
                 libsimdjson-dev libopus-dev libdav1d-dev librecast-dev \
                 libminiaudio-dev libvorbis-dev libopusfile-dev libsdl3-dev \
-                libshaderc-dev libharfbuzz-dev libfreetype-dev \
+                libshaderc-dev libharfbuzz-dev libfreetype-dev fonts-dejavu-core \
                 mesa-vulkan-drivers libvulkan1
             fi
           fi
@@ -65,8 +65,9 @@ jobs:
           echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
           echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
           echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV"
           echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-          echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
           if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
             echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
           else
@@ -94,12 +95,17 @@ jobs:
           fi
       - name: Configure, build and test
         run: |
-          cmake --preset linux-debug -DENGINE_PCH=ON -DENGINE_SPLIT_DWARF=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --preset linux-debug \
+            -DENGINE_PCH=ON \
+            -DCMAKE_C_FLAGS_DEBUG="-Og -g1" \
+            -DCMAKE_CXX_FLAGS_DEBUG="-Og -g1" \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           make test PRESET=linux-debug JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
       - name: Verify interface header sets
         run: cmake --build build/linux-debug --target all_verify_interface_header_sets -j "$(nproc)" -- -l "$(nproc)"
       - name: Build and test standalone gameplay packages
-        run: make gameplay JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
+        run: make gameplay BENCH=0 JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
       - name: Show ccache statistics
         if: always()
         run: ccache -s

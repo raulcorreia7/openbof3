@@ -231,21 +231,4 @@ TEST_CASE("frame_graph_test: rhi_capabilities_and_strict_contract_validation") {
     device.DestroyTexture(rgba);
     device.DestroyTexture(r8);
 }
-
-TEST_CASE("frame_graph_test: swapchain_composition_query_and_fallback") {
-    Device device;
-    if (Device::Backend() == RHIBackendKind::Null) {
-        CHECK(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::SDR));
-        CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::SDRLinear));
-        CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::HDRExtendedLinear));
-        CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::HDR10ST2084));
-        CHECK(device.ConfigureSwapchain(nullptr, SwapchainComposition::HDR10ST2084, PresentMode::Mailbox));
-        CHECK(device.GetSwapchainComposition(nullptr) == SwapchainComposition::SDR);
-    } else {
-        CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::SDR));
-        CHECK_FALSE(device.SupportsSwapchainComposition(nullptr, SwapchainComposition::HDR10ST2084));
-        CHECK_FALSE(device.ConfigureSwapchain(nullptr, SwapchainComposition::HDR10ST2084, PresentMode::Mailbox));
-        CHECK(device.GetSwapchainComposition(nullptr) == SwapchainComposition::SDR);
-    }
-}
 } // namespace

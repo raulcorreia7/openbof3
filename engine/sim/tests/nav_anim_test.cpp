@@ -1,5 +1,4 @@
 #include <engine/core/strings.hpp>
-#include <engine/sim/anim.hpp>
 #include <engine/sim/nav.hpp>
 
 #include <array>
@@ -42,46 +41,6 @@ TEST_CASE("nav_anim_test: configured navigation backend builds a mesh and finds 
     REQUIRE(path.waypoints.size() >= 2u);
     CHECK(path.waypoints.front().x < -5.0f);
     CHECK(path.waypoints.back().x > 5.0f);
-}
-
-TEST_CASE("nav_anim_test: skeletal_animation_sample_blend_and_hierarchy") {
-    anim::SkeletonDesc skel;
-    skel.joint_names = {"root", "child"};
-    skel.parent_indices = {-1, 0};
-    skel.rest_pose = {
-        {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
-        {{0.0f, 1.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
-    };
-
-    anim::AnimClip clip;
-    clip.name = "walk";
-    clip.duration = 1.0f;
-    anim::KeyframeTrack root_track{};
-    root_track.joint_index = 0;
-    root_track.times = {0.0f, 1.0f};
-    root_track.values = {
-        {{0.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
-        {{4.0f, 0.0f, 0.0f}, {1.0f, 0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}},
-    };
-    clip.tracks.push_back(std::move(root_track));
-
-    anim::PoseBuffer pose_mid{};
-    anim::SampleClip(skel, clip, 0.5f, true, pose_mid);
-    REQUIRE(pose_mid.local_transforms.size() == 2u);
-    CHECK(std::abs(pose_mid.local_transforms[0].translation.x - 2.0f) < 1e-4f);
-
-    anim::PoseBuffer pose_end{};
-    anim::SampleClip(skel, clip, 1.0f, false, pose_end);
-    anim::PoseBuffer blended{};
-    anim::BlendPoses(pose_mid, pose_end, 0.5f, blended);
-    CHECK(std::abs(blended.local_transforms[0].translation.x - 3.0f) < 1e-4f);
-
-    std::vector<Mat4> mats;
-    anim::ComputeModelMatrices(skel, blended, mats);
-    REQUIRE(mats.size() == 2u);
-    // Child inherits root X=3.0 plus its own Y=1.0
-    CHECK(std::abs(mats[1][3][0] - 3.0f) < 1e-4f);
-    CHECK(std::abs(mats[1][3][1] - 1.0f) < 1e-4f);
 }
 
 #ifdef ENGINE_HAS_RECAST

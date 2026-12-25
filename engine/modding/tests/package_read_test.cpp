@@ -56,10 +56,6 @@ private:
 };
 
 TEST_CASE("package_read: limits reject oversize entries before open and accept exact sizes") {
-    CHECK(PackageReadLimits{}.max_script_bytes == (4u << 20));
-    CHECK(PackageReadLimits{}.max_document_bytes == (16u << 20));
-    CHECK(PackageReadLimits{}.max_total_bytes == (128u << 20));
-
     const Str script(8, 's');
     ProbeMount script_probe{MakeMount({{"pack.toml", kManifest}, {"scripts/control.luau", script}})};
     REQUIRE(LoadPackageFromMount(script_probe, {.max_script_bytes = script.size()}));

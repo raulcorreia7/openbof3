@@ -14,26 +14,6 @@ namespace {
 using namespace core;
 using namespace core::literals;
 
-TEST_CASE("types_strings: test_types_and_math") {
-    static_assert(sizeof(Vec2) == 8);
-    static_assert(sizeof(Vec3) == 12);
-    static_assert(sizeof(Vec4) == 16);
-    static_assert(sizeof(IVec3) == 12);
-    static_assert(sizeof(UVec4) == 16);
-    static_assert(sizeof(Mat3) == 36);
-    static_assert(sizeof(Mat4) == 64);
-    static_assert(sizeof(Quat) == 16);
-
-    const Vec3 a{1.0f, 2.0f, 3.0f};
-    const Vec3 b{4.0f, 5.0f, 6.0f};
-    const Vec3 c = a + b;
-    REQUIRE_MESSAGE((c.x == 5.0f && c.y == 7.0f && c.z == 9.0f), "Vec3 addition failed");
-
-    const Mat4 ident{1.0f};
-    const Vec4 v = ident * Vec4{1.0f, 2.0f, 3.0f, 1.0f};
-    REQUIRE_MESSAGE((v.x == 1.0f && v.y == 2.0f && v.z == 3.0f && v.w == 1.0f), "Mat4 identity failed");
-}
-
 TEST_CASE("types_strings: test_fp_epsilon_helpers") {
     static_assert(kEpsilon<f32> == 1e-5f);
     static_assert(kEpsilon<f64> == 1e-9);

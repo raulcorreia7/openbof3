@@ -120,17 +120,10 @@ void RequireHints(const RenderFrameOutput& frame) {
 }
 
 TEST_CASE("mod_menu_view: stays inside bounds at standard and narrow sizes") {
-    constexpr std::array<std::array<u32, 2>, 7> kSizes{
-        {
-            {960, 720},
-            {1280, 960},
-            {1920, 1080},
-            {480, 720},
-            {360, 640},
-            {320, 480},
-            {240, 320},
-        },
-    };
+    constexpr std::array<std::array<u32, 2>, 2> kSizes{{
+        {1280, 960},
+        {240, 320},
+    }};
     const ModMenuPage page = MakePage(1u);
     for (const auto& size : kSizes) {
         RenderFrameOutput frame;

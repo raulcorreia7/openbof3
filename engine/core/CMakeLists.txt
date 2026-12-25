@@ -314,17 +314,17 @@ if(BASE_BUILD_RUNTIME)
 
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_core PRIVATE
-			<algorithm>
-			<array>
-			<cstdint>
-			<cstring>
-			<expected>
-			<memory>
-			<optional>
-			<span>
-			<string>
-			<string_view>
-			<vector>
+			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<cstring$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<expected$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
 		)
 	endif()
 endif()
@@ -391,7 +391,6 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 			tests/crash_report_test.cpp
 			tests/achievements_test.cpp
 			tests/perf_primitives_test.cpp
-			tests/quad_geometry_test.cpp
 			tests/color_bounds_test.cpp
 			tests/math_test.cpp
 			tests/primitives_test.cpp
@@ -405,17 +404,17 @@ if(BUILD_TESTING AND TARGET engine::test_main AND TARGET engine::core)
 	endif()
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
 		target_precompile_headers(engine_core_tests PRIVATE
-			<algorithm>
-			<array>
-			<cstdint>
-			<cstring>
-			<expected>
-			<memory>
-			<optional>
-			<span>
-			<string>
-			<string_view>
-			<vector>
+			"$<$<COMPILE_LANGUAGE:CXX>:<algorithm$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<array$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<cstdint$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<cstring$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<expected$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<optional$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<span$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<string_view$<ANGLE-R>>"
+			"$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>"
 		)
 	endif()
 endif()

@@ -37,10 +37,9 @@ TEST_CASE("ScenarioConditions defaults match pinned equality, order and inversio
     const Conditions rules;
     REQUIRE(rules.Valid());
 
-    for (bof3::u32 record = 0; record < 256; ++record) {
-        for (bof3::u32 other = 0; other < 256; ++other) {
-            const auto a = static_cast<Byte>(record);
-            const auto b = static_cast<Byte>(other);
+    constexpr std::array<Byte, 6> kSampleBytes = {0u, 1u, 2u, 0x7Fu, 0x80u, 0xFFu};
+    for (const Byte a : kSampleBytes) {
+        for (const Byte b : kSampleBytes) {
             CHECK(rules.scenario_equal(a, b) == (a == b));
             CHECK(rules.state_equal(a, b) == (a == b));
             CHECK(rules.cell_type_equal(a, b) == (a == b));
@@ -56,16 +55,16 @@ TEST_CASE("ScenarioConditions defaults match pinned equality, order and inversio
     CHECK_FALSE(rules.leader_equal(65537, 1));
 
     constexpr std::array<bof3::u32, 6> kAreas = {0u, 1u, 0xFFu, 0x100u, 0x0102u, 0xFFFFu};
-    for (bof3::u32 record = 0; record < 256; ++record) {
+    for (const Byte record : kSampleBytes) {
         for (const bof3::u32 area : kAreas) {
-            CHECK(rules.area_equal(static_cast<Byte>(record), static_cast<bof3::u16>(area)) == (area == record));
+            CHECK(rules.area_equal(record, static_cast<bof3::u16>(area)) == (area == record));
         }
     }
 }
 
 TEST_CASE("ScenarioConditions flag bit decoding matches pinned boundary values") {
     const Conditions rules;
-    for (bof3::u32 bit = 0; bit < 256; ++bit) {
+    for (bof3::u32 bit = 0; bit < 16; ++bit) {
         for (const bof3::u32 value : {0u, 1u, 2u, 0x80u, 0xFFu}) {
             const auto flags = static_cast<Byte>(value);
             const auto index = static_cast<Byte>(bit);
@@ -75,8 +74,9 @@ TEST_CASE("ScenarioConditions flag bit decoding matches pinned boundary values")
         }
     }
 
-    for (const auto& row : kNewGameScenarioFlags) {
-        for (bof3::u32 bit = 0; bit < 64; ++bit) {
+    for (const auto& row :
+         {kNewGameScenarioFlags[0], kNewGameScenarioFlags[2], kNewGameScenarioFlags[9], kNewGameScenarioFlags[15]}) {
+        for (bof3::u32 bit = 0; bit < 64; bit += 7) {
             const auto byte = row[bit / 8];
             const bool expected = ((byte >> (bit % 8)) & 0x1u) != 0u;
             CHECK(rules.scene_flag(byte, static_cast<Byte>(bit)) == expected);

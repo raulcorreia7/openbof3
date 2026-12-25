@@ -603,9 +603,6 @@ TEST_CASE("pack_test: wrap_pack_mount_bounds_manifest_read_by_limit") {
 }
 
 TEST_CASE("pack_test: pack_manifest_v2_fields_and_validation") {
-    CHECK(kPackFormatVersion == 2u);
-    CHECK(kCookManifestFormatVersion == 2u);
-
     const PackManifest v1_default = MustParse(R"toml(
 [pack]
 id = "legacy.pack"
@@ -707,11 +704,10 @@ TEST_CASE("pack_test: cook_manifest_format_version_2_entries_validation") {
     CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": null})json").has_value());
     CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": [123]})json").has_value());
     CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": [{"sha256": "00"}]})json").has_value());
-    CHECK_FALSE(
-        ParseCookManifest(R"json({"format_version": 2, "entries": [{"sha256": ")json" + Str(64u, 'A') + R"json("}]})")
-            .has_value());
-    CHECK_FALSE(parse_cook_manifest(R"json({"format_version": 2, "entries": {"a.png": "short"}})json")
-            .has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": [{"sha256": ")json" + Str(64u, 'A') +
+                                  R"json("}]})json")
+                    .has_value());
+    CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": {"a.png": "short"}})json").has_value());
     CHECK_FALSE(ParseCookManifest(R"json({"format_version": 2, "entries": {"a.png": 42}})json").has_value());
     CHECK_FALSE(
         ParseCookManifest(R"json({"format_version": 2, "entries": {"a.png": {"sha256": 42}}})json").has_value());

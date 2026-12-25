@@ -83,7 +83,8 @@ TEST_CASE("ui_test: test_flexbox_responsive_aspect_ratios") {
 }
 
 Str FindSystemFont() {
-    const std::array<const char*, 4> preferred{
+    const std::array<const char*, 5> preferred{
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
         "/usr/share/fonts/TTF/FiraSans-Book.ttf",
         "/usr/share/fonts/TTF/OpenSans-CondensedLight.ttf",
@@ -176,9 +177,6 @@ TEST_CASE("ui_test: test_debug_hud_and_gamepads") {
     hud.RenderAll(ctx);
     REQUIRE_MESSAGE((ctx.lines.size() == 1u && ctx.lines[0] == "FPS: 120"), "DebugHUDRegistry render mismatch");
     REQUIRE_MESSAGE((hud.UnregisterPanel("fps"_id) && hud.PanelCount() == 0u), "DebugHUDRegistry unregister failed");
-
-    const auto pads = PollGamepads();
-    (void)pads;
 }
 
 UISelectToEditController MakeSampleOptionController() {
