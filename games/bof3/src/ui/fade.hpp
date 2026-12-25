@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/base/math.hpp>
+#include <engine/core/math.hpp>
 
 namespace bof3 {
 using namespace core;

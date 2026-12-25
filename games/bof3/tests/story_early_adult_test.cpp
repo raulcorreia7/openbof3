@@ -1,4 +1,4 @@
-#include "../src/story/early_adult/early_adult_chapters.hpp"
+#include "../src/story/early_adult_chapters.hpp"
 
 #include <array>
 #include <doctest/doctest.h>

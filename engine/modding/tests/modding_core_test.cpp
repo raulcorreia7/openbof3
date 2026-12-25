@@ -1,6 +1,6 @@
-#include <engine/base/io/vfs.hpp>
-#include <engine/base/jobs.hpp>
-#include <engine/base/sha256.hpp>
+#include <engine/core/io/vfs.hpp>
+#include <engine/core/jobs.hpp>
+#include <engine/core/sha256.hpp>
 
 #include <doctest/doctest.h>
 #include <memory>

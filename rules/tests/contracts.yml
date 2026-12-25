@@ -169,7 +169,7 @@ valid:
   - '#include <engine/sim/game_api_abi.h>'
   - '#include <cstdint>'
 invalid:
-  - '#include <engine/base/strings.hpp>'
+  - '#include <engine/core/strings.hpp>'
   - '#include <vector>'
   - '#include <entt/entity/registry.hpp>'
 ---
@@ -180,9 +180,9 @@ invalid:
   - '#include <engine/client/platform.hpp>'
   - '#include <engine/sim/game_api_abi.h>'
 ---
-id: strict-layer-includes-base
+id: strict-layer-includes-core
 valid:
-  - '#include <engine/base/scalars.hpp>'
+  - '#include <engine/core/scalars.hpp>'
 invalid:
   - '#include <engine/sim/world.hpp>'
   - '#include <openbof/contract.hpp>'

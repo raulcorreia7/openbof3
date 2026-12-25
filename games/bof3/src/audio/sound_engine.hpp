@@ -6,7 +6,7 @@
 
 #include <bof3/audio_cues.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/math.hpp>
+#include <engine/core/math.hpp>
 #include <openbof/contract.hpp>
 
 #include <array>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bof3/components.hpp>
-#include <bof3/content.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/systems/stats.hpp>

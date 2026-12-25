@@ -1,0 +1,308 @@
+#include "options.hpp"
+
+#include <engine/client/platform.hpp>
+#include <engine/core/log.hpp>
+#include <engine/core/utf8.hpp>
+
+#include <cstdlib>
+#include <filesystem>
+#include <limits>
+#include <sstream>
+#include <stdexcept>
+
+namespace client {
+
+namespace {
+
+using core::PathFromUtf8;
+using core::PathToUtf8;
+namespace fs = std::filesystem;
+
+PresentationFilter PresentationFilter(StrView name) {
+    if (name == "nearest") return PresentationFilter::Nearest;
+    if (name == "linear") return PresentationFilter::Linear;
+    if (name == "sharp") return PresentationFilter::Sharp;
+    if (name == "cubic") return PresentationFilter::Cubic;
+    if (name == "crt") return PresentationFilter::Crt;
+    if (name == "scale2x") return PresentationFilter::Scale2x;
+    throw std::invalid_argument("expected --filter nearest, linear, sharp, cubic, crt or scale2x");
+}
+
+bool TryParseInfoFlag(StrView arg, Options& opts) noexcept {
+    if (arg == "--help" || arg == "-h") {
+        opts.help = true;
+        return true;
+    }
+    if (arg == "--help-all") {
+        opts.help_all = true;
+        return true;
+    }
+    if (arg == "--version" || arg == "-V") {
+        opts.version = true;
+        return true;
+    }
+    return false;
+}
+
+bool TryParseModeFlag(StrView arg, Options& opts) {
+    if (arg == "--mute-audio") {
+        opts.mute_audio = true;
+    } else if (arg == "--capture-only") {
+        opts.capture_only = true;
+    } else if (arg == "--offscreen") {
+        opts.offscreen = true;
+    } else if (arg == "--standalone") {
+        opts.standalone = true;
+    } else if (arg == "--fluid") {
+        opts.fluid = true;
+        if (opts.present_hz == 60u) opts.present_hz = 120u;
+    } else if (arg == "--vanilla" || arg == "--deterministic") {
+        opts.vanilla = true;
+        opts.fluid = false;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+bool TryParseToggleFlag(StrView arg, Options& opts) {
+    if (arg == "--fullscreen") {
+        opts.fullscreen = true;
+    } else if (arg == "--windowed") {
+        opts.fullscreen = false;
+    } else if (arg == "--verbose" || arg == "-v") {
+        opts.verbose = true;
+        opts.quiet = false;
+        opts.log_level = "debug";
+        opts.log_level_explicit = true;
+    } else if (arg == "--quiet" || arg == "-q") {
+        opts.quiet = true;
+        opts.verbose = false;
+        opts.log_level = "error";
+        opts.log_level_explicit = true;
+    } else if (arg == "--dev-mode") {
+        opts.dev_mode = true;
+    } else if (arg == "--editor") {
+        opts.editor = true;
+        opts.dev_mode = true;
+    } else {
+        return TryParseModeFlag(arg, opts);
+    }
+    return true;
+}
+
+bool TryParseInlineSource(StrView arg, Options& opts) {
+    if (arg.starts_with("--disc=")) {
+        const StrView value = arg.substr(7u);
+        if (value.empty()) throw std::invalid_argument("missing value for --disc");
+        opts.disc = value;
+        return true;
+    }
+    if (arg.starts_with("--source=")) {
+        const StrView value = arg.substr(9u);
+        if (value.empty()) throw std::invalid_argument("missing value for --source");
+        opts.disc = value;
+        return true;
+    }
+    return false;
+}
+
+u32 ParseFastForward(StrView speed) {
+    if (speed.size() != 1 || speed.front() < '2' || speed.front() > '4')
+        throw std::invalid_argument("expected --fast-forward 2, 3 or 4");
+    return static_cast<u32>(speed.front() - '0');
+}
+
+u32 ParsePresentHz(const char* value, bool& fluid) {
+    const long hz = std::strtol(value, nullptr, 10);
+    if (hz < 30 || hz > 1000) throw std::invalid_argument("expected --present-hz in [30, 1000]");
+    fluid = hz > 60;
+    return static_cast<u32>(hz);
+}
+
+Str ValidateLogLevel(StrView lvl) {
+    if (!core::ParseLogLevel(lvl) && !lvl.contains('=') && !lvl.contains(',') && !lvl.contains(';'))
+        throw std::invalid_argument("invalid --log-level (expected error|warn|info|debug|trace or channel=level)");
+    return Str(lvl);
+}
+
+UVec2 ParseSize(const char* value) {
+    UVec2 size{};
+    std::istringstream dims{value};
+    char separator = 0;
+    if (!(dims >> size.x >> separator >> size.y) || separator != 'x' || !dims.eof() || !size.x || !size.y ||
+        static_cast<u64>(size.x) * size.y > std::numeric_limits<u32>::max() / 4) {
+        throw std::invalid_argument("expected --size WIDTHxHEIGHT");
+    }
+    return size;
+}
+
+Str RequireNonEmpty(const char* value, StrView flag) {
+    if (!value || !*value) throw std::invalid_argument("missing value for " + Str(flag));
+    return {value};
+}
+
+void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool& handled) {
+    handled = true;
+    if (arg == "--fast-forward") {
+        opts.fast_forward = ParseFastForward(value);
+    } else if (arg == "--present-hz") {
+        opts.present_hz = ParsePresentHz(value, opts.fluid);
+    } else if (arg == "--size") {
+        opts.size = ParseSize(value);
+    } else if (arg == "--log-level") {
+        opts.log_level = ValidateLogLevel(value);
+        opts.log_level_explicit = true;
+    } else if (arg == "--filter") {
+        opts.filter = PresentationFilter(value);
+    } else {
+        handled = false;
+    }
+}
+
+bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
+    if (arg == "--profile") {
+        opts.profile = value;
+    } else if (arg == "--pack") {
+        opts.packs.push_back(RequireNonEmpty(value, arg));
+    } else if (arg == "--cook-pack") {
+        opts.cook_pack = RequireNonEmpty(value, arg);
+    } else if (arg == "--ui-backend") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "overlay" && val != "rml") {
+            throw std::invalid_argument("expected --ui-backend overlay or rml");
+        }
+        opts.ui_backend = val;
+    } else if (arg == "--mod") {
+        opts.mods.push_back(RequireNonEmpty(value, arg));
+    } else if (arg == "--shader-dir") {
+        opts.shader_dir = RequireNonEmpty(value, arg);
+    } else if (arg == "--asset-dir") {
+        opts.asset_dirs.push_back(RequireNonEmpty(value, arg));
+    } else if (arg == "--movie") {
+        opts.movie = value;
+    } else if (arg == "--font") {
+        opts.font = value;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void ApplyPathOption(StrView arg, const char* value, Options& opts) {
+    if (arg == "--disc" || arg == "--source") {
+        opts.disc = value;
+    } else if (arg == "--config") {
+        opts.config = value;
+        if (opts.profile.empty()) opts.profile = value;
+    } else if (arg == "--pcm-out") {
+        opts.pcm_out = value;
+    } else if (arg == "--log-file") {
+        opts.log_file = value;
+    } else if (arg == "--game") {
+        opts.game = RequireNonEmpty(value, arg);
+        opts.game_explicit = true;
+    } else if (arg == "--adapter") {
+        opts.adapter = RequireNonEmpty(value, arg);
+        opts.adapter_explicit = true;
+    } else if (!TryApplyExtraPathOption(arg, value, opts)) {
+        throw std::invalid_argument("unknown option " + Str(arg));
+    }
+}
+
+void ValidateStandaloneOptions(const Options& opts) {
+    if (!opts.game_explicit || opts.game.empty()) throw std::invalid_argument("--standalone requires --game FILE");
+    if (!opts.disc.empty())
+        throw std::invalid_argument("--standalone is incompatible with a disc, --disc, or --source");
+    if (opts.adapter_explicit) throw std::invalid_argument("--standalone is incompatible with --adapter");
+    if (!opts.movie.empty()) throw std::invalid_argument("--standalone is incompatible with --movie");
+}
+
+void ValidateDiscOptions(const Options& opts) {
+    if (opts.disc.empty())
+        throw std::invalid_argument(
+            "game disc is required: pass [DISC] or --disc PATH (.cue/.bin/.iso/.img or folder; see --help)");
+    if (opts.game.empty())
+        throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
+    if (opts.adapter.empty())
+        throw std::invalid_argument(
+            "content adapter is required: pass --adapter FILE (no default content adapter was configured)");
+}
+
+void ResolveDefaultProfile(Options& opts) {
+    if (!opts.profile.empty()) return;
+    const char* home = std::getenv("HOME");
+    if (!home) throw std::invalid_argument("specify --config or --profile DIRECTORY");
+    const fs::path profile_name =
+        opts.game_explicit ? PathFromUtf8(opts.game).stem() : PathFromUtf8(DEFAULT_PROFILE_NAME);
+    opts.profile = PathToUtf8(PathFromUtf8(home) / ".local/share" / profile_name);
+}
+
+bool ParseCliArg(int& i, int argc, char** argv, bool& end_of_flags, Options& opts) {
+    const StrView arg(argv[i]);
+    if (!end_of_flags && arg == "--") {
+        end_of_flags = true;
+        return false;
+    }
+    if (end_of_flags || arg.empty() || arg.front() != '-') {
+        if (!opts.disc.empty()) throw std::invalid_argument("unexpected extra positional argument " + Str(arg));
+        opts.disc = arg;
+        return false;
+    }
+    if (TryParseInfoFlag(arg, opts)) return true;
+    if (TryParseToggleFlag(arg, opts) || TryParseInlineSource(arg, opts)) return false;
+    if (++i == argc) throw std::invalid_argument("missing value for " + Str(arg));
+    bool handled = false;
+    ApplyNumericOrLogOption(arg, argv[i], opts, handled);
+    if (!handled) ApplyPathOption(arg, argv[i], opts);
+    return false;
+}
+
+void ValidatePackOptions(const Options& opts) {
+    if (opts.game.empty()) {
+        throw std::invalid_argument("game module is required: pass --game FILE (no default game was configured)");
+    }
+    if (!opts.movie.empty() && opts.movie == "disc") {
+        throw std::invalid_argument("--pack without --disc cannot use --movie disc");
+    }
+}
+
+void FinalizeOptions(Options& opts, StrView argv0) {
+    if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
+    if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
+    if (!opts.cook_pack.empty()) {
+        if (opts.disc.empty()) throw std::invalid_argument("--cook-pack requires --disc PATH");
+        if (opts.adapter.empty()) throw std::invalid_argument("--cook-pack requires --adapter FILE");
+    } else if (opts.standalone) {
+        ValidateStandaloneOptions(opts);
+    } else if (!opts.packs.empty() && opts.disc.empty()) {
+        ValidatePackOptions(opts);
+    } else {
+        ValidateDiscOptions(opts);
+    }
+    if (opts.editor && opts.vanilla) {
+        throw std::invalid_argument("--editor is incompatible with --vanilla");
+    }
+    if (opts.dev_mode && opts.vanilla) {
+        throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
+    }
+    if (opts.dev_mode && !opts.log_level_explicit) {
+        opts.log_level = "debug";
+    }
+    ResolveDefaultProfile(opts);
+}
+
+} // namespace
+
+Options ParseOptions(int argc, char** argv) {
+    Options opts;
+    bool end_of_flags = false;
+    for (int i = 1; i < argc; ++i) {
+        if (ParseCliArg(i, argc, argv, end_of_flags, opts)) return opts;
+    }
+    const StrView argv0 = argc > 0 && argv[0] ? argv[0] : "";
+    FinalizeOptions(opts, argv0);
+    return opts;
+}
+
+} // namespace client

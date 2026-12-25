@@ -1,12 +1,12 @@
-#include <bof3/content/retail/addresses.hpp>
-#include <bof3/content/retail/area.hpp>
-#include <bof3/content/retail/emi.hpp>
 #include <bof3/importer/disc_source.hpp>
+#include <bof3/retail/addresses.hpp>
+#include <bof3/retail/area.hpp>
+#include <bof3/retail/emi.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/bytes.hpp>
+#include <engine/core/bytes.hpp>
 
-#include "../src/field_exits.hpp"
-#include "../src/field_placement.hpp"
+#include "../field_exits.hpp"
+#include "../field_placement.hpp"
 
 #include <algorithm>
 #include <array>

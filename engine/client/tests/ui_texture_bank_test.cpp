@@ -1,5 +1,5 @@
-#include <engine/base/arena.hpp>
 #include <engine/client/ui_texture_bank.hpp>
+#include <engine/core/memory/arena.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

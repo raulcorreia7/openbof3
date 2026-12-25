@@ -3,14 +3,14 @@
 #include <bof3/woods_triggers.hpp>
 
 #include "childhood_triggers.hpp"
-#include "triggers/scena08_adult_timeskip.hpp"
-#include "triggers/scena09_hidden_factory.hpp"
-#include "triggers/scena10_sea_and_guild.hpp"
-#include "triggers/scena11_mariner_voyage.hpp"
-#include "triggers/scena12_black_ship.hpp"
-#include "triggers/scena13_dragnier_elder.hpp"
-#include "triggers/scena14_desert_caer_xhan.hpp"
-#include "triggers/scena15_myria_station.hpp"
+#include "scena08_adult_timeskip.hpp"
+#include "scena09_hidden_factory.hpp"
+#include "scena10_sea_and_guild.hpp"
+#include "scena11_mariner_voyage.hpp"
+#include "scena12_black_ship.hpp"
+#include "scena13_dragnier_elder.hpp"
+#include "scena14_desert_caer_xhan.hpp"
+#include "scena15_myria_station.hpp"
 
 #include <array>
 #include <iterator>

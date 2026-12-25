@@ -5,8 +5,8 @@
 // across Factorio-style Stage 1 (data -> data-updates -> data-final-fixes) and Stage 2 (control).
 
 #include <bof3/audio_cues.hpp>
-#include <bof3/content.hpp>
 #include <bof3/events.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/systems/area_registry.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/types.hpp>

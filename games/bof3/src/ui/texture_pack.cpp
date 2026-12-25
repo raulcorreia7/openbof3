@@ -1,8 +1,8 @@
 #include "texture_pack.hpp"
 
-#include <engine/base/hash.hpp>
-#include <engine/base/io/vfs.hpp>
-#include <engine/base/lru_cache.hpp>
+#include <engine/core/hash.hpp>
+#include <engine/core/io/vfs.hpp>
+#include <engine/core/memory/lru_cache.hpp>
 
 #include "texture_pack_codec.hpp"
 

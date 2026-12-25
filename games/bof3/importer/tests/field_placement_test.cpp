@@ -1,8 +1,8 @@
-#include <bof3/content/retail/addresses.hpp>
-#include <bof3/content/retail/emi.hpp>
+#include <bof3/retail/addresses.hpp>
+#include <bof3/retail/emi.hpp>
 #include <bof3/types.hpp>
 
-#include "../src/field_placement.hpp"
+#include "../field_placement.hpp"
 #include "fixtures/area_fixture.hpp"
 
 #include <array>

@@ -1,11 +1,15 @@
 include(GNUInstallDirs)
 
+set(_ffi_staged_inc "${CMAKE_CURRENT_BINARY_DIR}/include")
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/ffi.h" "${_ffi_staged_inc}/openbof/ffi.h" COPYONLY)
+configure_file("${CMAKE_CURRENT_SOURCE_DIR}/editor_host.h" "${_ffi_staged_inc}/openbof/editor_host.h" COPYONLY)
+
 add_library(openbof_ffi SHARED
-	src/ffi/abi.cpp
-	src/ffi/memcard.cpp
-	src/ffi/emi.cpp
-	src/ffi/tim.cpp
-	src/ffi/vab.cpp
+	abi.cpp
+	memcard.cpp
+	emi.cpp
+	tim.cpp
+	vab.cpp
 )
 add_library(openbof::ffi ALIAS openbof_ffi)
 
@@ -13,9 +17,9 @@ target_compile_features(openbof_ffi PRIVATE cxx_std_23)
 target_compile_definitions(openbof_ffi PRIVATE OPENBOF_FFI_BUILD=1)
 target_sources(openbof_ffi PUBLIC
 	FILE_SET HEADERS
-	BASE_DIRS include
+	BASE_DIRS "${_ffi_staged_inc}"
 	FILES
-		include/openbof/ffi.h
+		"${_ffi_staged_inc}/openbof/ffi.h"
 )
 if(TARGET bof3::retail)
 	target_link_libraries(openbof_ffi PRIVATE bof3::retail)
@@ -81,14 +85,14 @@ endif()
 
 if(TARGET engine_client)
 	add_library(openbof_editor_host SHARED
-		src/editor_host/lifecycle.cpp
-		src/editor_host/session.cpp
-		src/editor_host/raster.cpp
-		src/editor_host/entity_json.cpp
-		src/editor_host/console.cpp
-		src/editor_host/live_edit.cpp
-		src/editor_host/runtime_control.cpp
-		src/editor_host/state_domains.cpp
+		editor_host/lifecycle.cpp
+		editor_host/session.cpp
+		editor_host/raster.cpp
+		editor_host/entity_json.cpp
+		editor_host/console.cpp
+		editor_host/live_edit.cpp
+		editor_host/runtime_control.cpp
+		editor_host/state_domains.cpp
 	)
 	add_library(openbof::editor_host ALIAS openbof_editor_host)
 
@@ -96,14 +100,14 @@ if(TARGET engine_client)
 	target_compile_definitions(openbof_editor_host PRIVATE OPENBOF_EDITOR_HOST_BUILD=1)
 	target_sources(openbof_editor_host PUBLIC
 		FILE_SET HEADERS
-		BASE_DIRS include
+		BASE_DIRS "${_ffi_staged_inc}"
 		FILES
-			include/openbof/editor_host.h
+			"${_ffi_staged_inc}/openbof/editor_host.h"
 	)
 	target_link_libraries(openbof_editor_host PRIVATE
 		engine::client
 		engine::sim
-		engine::base
+		engine::core
 		engine::primitives
 		PkgConfig::SIMDJSON
 	)

@@ -1,7 +1,7 @@
 #include "party_save.hpp"
 
-#include <engine/base/bytes.hpp>
-#include <engine/base/record.hpp>
+#include <engine/core/bytes.hpp>
+#include <engine/core/record.hpp>
 
 #include <bit>
 #include <span>

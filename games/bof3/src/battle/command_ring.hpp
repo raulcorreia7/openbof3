@@ -4,8 +4,8 @@
 
 #include <bof3/components.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/math.hpp>
-#include <engine/base/strings.hpp>
+#include <engine/core/math.hpp>
+#include <engine/core/strings.hpp>
 
 #include <array>
 #include <entt/entity/entity.hpp>

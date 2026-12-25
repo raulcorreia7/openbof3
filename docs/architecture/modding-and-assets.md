@@ -4,7 +4,7 @@ OpenBOF uses a Factorio-inspired two-stage modding model (`Data` → `Control`) 
 
 ## Factorio-Style Data + Control Modding
 
-Packs declare metadata in `pack.toml` (or loose `mod.toml`), resolved before simulation boot by [`resolve_pack_load_order()`](../../sdk/include/openbof/sdk/pack.hpp). Incompatible `requires_sdk` semver versions, duplicate IDs, missing dependencies, dependency cycles, and declared `conflicts` fail fast with structured `PackProblem` diagnostics before any script executes.
+Packs declare metadata in `pack.toml` (or loose `mod.toml`), resolved before simulation boot by [`resolve_pack_load_order()`](../../engine/modding/pack/pack.hpp). Incompatible `requires_sdk` semver versions, duplicate IDs, missing dependencies, dependency cycles, and declared `conflicts` fail fast with structured `PackProblem` diagnostics before any script executes.
 
 ```mermaid
 flowchart LR
@@ -20,13 +20,13 @@ flowchart LR
 
 ### Pack order
 
-The [planner](../../engine/base/src/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. Explicit player selections visit prerequisites in request order before applying each pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
+The [planner](../../engine/core/io/packages.cpp) validates requests before a script runs. Its default order sorts by dependency depth and then ID. This gives tools the same order regardless of directory enumeration. Explicit player selections visit prerequisites in request order before applying each pack. Prerequisites include required dependencies and any present `load_after` entries. A pack runs once, even in a diamond dependency.
 
-`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVFS](../../engine/base/include/engine/base/io/async_vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
+`PlannedPack::priority_level` always means dependency depth. In request mode, use the index in `PackPlan::order` when assigning VFS priorities. A later independent override can have a smaller depth. [AsyncVFS](../../engine/core/io/async_vfs.hpp) reports the winning mount through `resolve_provenance`. The campaign snapshots supported [replacement textures](client.md#replace-textures) from the resolved order and keeps their decoded cache local to that generation.
 
 ### Package snapshots
 
-The [portable ZIP reader](../../engine/base/include/engine/base/archive/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/base/include/engine/base/platform/zip_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
+The [portable ZIP reader](../../engine/core/io/zip_mount.hpp) takes a shared byte source. The [host adapter](../../engine/core/platform/zip_mount.hpp) opens a file once and passes the source to that reader. A tool can also use memory or a slice of a larger source. Parallel readers require a source that supports concurrent offset reads.
 
 Each mount owns its index. Each open checks the decoded length and CRC and returns independently owned bytes. The reader accepts single-volume stored and deflated archives, including streaming writers and ZIP64 records as described in the [ZIP specification](https://pkware.cachefly.net/webdocs/casestudies/APPNOTE.TXT). It skips Unix symbolic links and rejects encrypted entries. The caller can set limits for file count, directory bytes, per-file bytes, total decoded bytes and expansion ratio.
 
@@ -34,10 +34,10 @@ The [cooker](../../tools/cook/openbof_cook.py) writes and flushes an adjacent te
 
 ### Publishing data
 
-[TwoStageModLoader](../../sdk/modding/src/loader/mod_loader.cpp) builds an isolated world and Luau environment for the data phase. The loader reads prototypes from TOML, merges locale layers by key and runs each of the three data phases across all packs. The VM defaults to 64 MiB and 200,000 interrupt ticks. Scripts that run during this phase cannot publish save writes or systems to the live world.
+[TwoStageModLoader](../../engine/modding/runtime/mod_loader.cpp) builds an isolated world and Luau environment for the data phase. The loader reads prototypes from TOML, merges locale layers by key and runs each of the three data phases across all packs. The VM defaults to 64 MiB and 200,000 interrupt ticks. Scripts that run during this phase cannot publish save writes or systems to the live world.
 
-- [PrototypeDb](../../engine/sim/include/engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
-- [PrototypeRegistry](../../sdk/modding/include/openbof/modding/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
+- [PrototypeDb](../../engine/sim/luau_host.hpp) indexes script records by category and ID. A batch passed to `data.extend` must be a dense array of valid records. An error caught with `pcall` cannot leave a partial batch. `data.patch` records the writer of each changed field. `data.remove` also removes the corresponding TOML record when the data is published.
+- [PrototypeRegistry](../../engine/modding/data/prototype_registry.hpp) checks types, ranges, custom validators and cross-references. Patching one field preserves untouched TOML integers and lists. Each row keeps its original source, ordered override history and revision. Reacquire handles by category and ID after publishing a new registry.
 - The loader publishes frozen records and merged locales together. A failed data phase leaves previously published records, locales and saves intact. The new plan remains available for correction. The campaign applies validated timing, labels, [escape bonuses](client.md#change-escape-bonuses), progression limits, texture changes and opt-in dialogue packs together to one world.
 
 ### Progression limits
@@ -52,7 +52,7 @@ Try `make run ARGS="--mod games/bof3/packs/wide_stats"` in a separate save profi
 
 The `campaign bridge` applies these limits during growth, stat changes and battle scaling. Its default cap is 999 before hooks. A zero value selects the full unsigned 16-bit range. The 99-level growth table, memory cards and display fields still use the original layouts.
 
-For independent games, [CharacterStats and StatCaps](../../games/bof3/include/bof3/character_stats.hpp) support signed 64-bit stats and experience. Zero means no configured cap. Gains saturate at the chosen cap or the largest representable value.
+For independent games, [CharacterStats and StatCaps](../../games/bof3/character_stats.hpp) support signed 64-bit stats and experience. Zero means no configured cap. Gains saturate at the chosen cap or the largest representable value.
 
 ### Control scripts
 
@@ -62,7 +62,7 @@ The data phases run in a temporary world. A successful load publishes frozen pro
 
 All control scripts in the selection share a staged set of entity, component, schema, relation, event and save changes. Later scripts see earlier writes. Options and media must validate before the old controls are detached. Rejected scripts leave prior registrations, system order, rule quarantine and saved values in place. Successful replacements run on the next host tick. The SDK rejects reloads inside callbacks.
 
-Use [ModRuntime](../../sdk/modding/include/openbof/modding/mod_runtime.hpp) to bind editable options to a live world. `publish_snapshot` skips unchanged generations. The [client](client.md#open-the-mod-menu) reads the active options through the world context. On unload the game removes that reference before destroying the runtime.
+Use [ModRuntime](../../engine/modding/runtime/mod_runtime.hpp) to bind editable options to a live world. `publish_snapshot` skips unchanged generations. The [client](client.md#open-the-mod-menu) reads the active options through the world context. On unload the game removes that reference before destroying the runtime.
 
 ### Script components
 
@@ -74,7 +74,7 @@ Use [ModRuntime](../../sdk/modding/include/openbof/modding/mod_runtime.hpp) to b
 
 ### Engine Runtime Extension Points (`engine/sim`)
 
-Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/include/engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/include/engine/sim/scheduler.hpp), and [`sdk/luau/openbof.d.luau`](../../sdk/luau/openbof.d.luau) provides four extension points:
+Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engine/sim/events.hpp), [`scheduler.hpp`](../../engine/sim/scheduler.hpp), and [`sdk/luau/openbof.d.luau`](../../sdk/luau/openbof.d.luau) provides four extension points:
 
 1. `rules.add(pipeline, id, stage, priority, fn)` registers a rule owned by the active mod. Order is `(stage, priority, owner, id)` with `before`, `resolve`, then `after`. The callback receives the current value and cancellation flag. A nil return field leaves that field unchanged. After rules always run and cancellation is permanent. A thrown error, non-finite value or wrong result type leaves both fields unchanged and quarantines that rule until a successful reload. `rules.tag()` and `rules.param(name)` expose the active context. They return nil outside a rule, as does a missing parameter.
 2. `events.emit` delivers named events at the next phase barrier. `events.subscribe` preserves mod and registration order across reload. Events emitted during a flush wait until the following barrier.
@@ -83,7 +83,7 @@ Runtime extensibility in [`engine/sim/include/engine/sim/events.hpp`](../../engi
 
 ### SDK Hook & Trigger Registries (`sdk/modding`)
 
-Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof/modding/hook_registry.hpp) and [`trigger_registry.hpp`](../../sdk/modding/include/openbof/modding/trigger_registry.hpp) and owned by `TwoStageModLoader`:
+Implemented in [`hook_registry.hpp`](../../engine/modding/runtime/hook_registry.hpp) and [`trigger_registry.hpp`](../../engine/modding/runtime/trigger_registry.hpp) and owned by `TwoStageModLoader`:
 
 | Registry          | Execution Model                                                                          | Payload Typing                                                                                          | Primary Use Cases                                                                        |
 | ----------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
@@ -103,25 +103,25 @@ Implemented in [`hook_registry.hpp`](../../sdk/modding/include/openbof/modding/h
 
 ## Per-world rules
 
-Session ABI 39 binds rules through [FieldControls](../../games/bof3/include/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/include/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
+Session ABI 39 binds rules through [FieldControls](../../games/bof3/field_controls.hpp) and [CombatFormulas](../../games/bof3/combat_formulas.hpp). Replace individual C++ callbacks before binding a world. The campaign still uses private adapters for its original data and effects.
 
-| Policy                                                                                 | Responsibility                                              |
-| -------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
-| [ActorMotion](../../games/bof3/include/bof3/actor_motion.hpp)                          | Velocity, grid alignment and motion reset                   |
-| [ActorTurn](../../games/bof3/include/bof3/actor_turn.hpp)                              | Ramp state, angle deltas and random facing                  |
-| [MovementStep](../../games/bof3/include/bof3/movement_step.hpp)                        | Velocity, slope probes and movement completion              |
-| [RouteWait](../../games/bof3/include/bof3/route_wait.hpp)                              | Route timers, contact, alternatives and resuming movement   |
-| [RockCollision](../../games/bof3/include/bof3/rock_collision.hpp)                      | Cell and edge probes, rock and projectile contacts          |
-| [BlockMotion](../../games/bof3/include/bof3/block_motion.hpp)                          | Cell claims, path probes, pushes, slides and shattering     |
-| [ActorEffects](../../games/bof3/include/bof3/domain/field/actor_effects_policy.hpp)    | Toss arcs, landing and one-shot animations                  |
-| [BattleDamage](../../games/bof3/include/bof3/battle_damage.hpp)                        | Hits, damage rolls, defenses and status effects             |
-| [TurnOrder](../../games/bof3/include/bof3/turn_order.hpp)                              | Eligibility, priority, preemptive turns and sorting         |
-| [TurnQueue](../../games/bof3/include/bof3/turn_queue.hpp)                              | Cancellation, insertion, attack commands and reprisals      |
-| [RoundEnd](../../games/bof3/include/bof3/round_end.hpp)                                | Recovery, poison and regeneration at the end of a round     |
-| [BattleRewards](../../games/bof3/include/bof3/battle_rewards.hpp)                      | Experience grants, eligible recipients and target selection |
-| [DamageNumbers](../../games/bof3/include/bof3/domain/battle/damage_numbers_policy.hpp) | Damage labels, rolling digits, motion and lifetime          |
-| [StatusFade](../../games/bof3/include/bof3/status_fade.hpp)                            | Poison palettes, recovery chances, countdowns and flashes   |
-| [Progression](../../games/bof3/include/bof3/progression.hpp)                           | Gains, scaling and [campaign limits](#progression-limits)   |
+| Policy                                                                    | Responsibility                                              |
+| ------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| [ActorMotion](../../games/bof3/actor_motion.hpp)                          | Velocity, grid alignment and motion reset                   |
+| [ActorTurn](../../games/bof3/actor_turn.hpp)                              | Ramp state, angle deltas and random facing                  |
+| [MovementStep](../../games/bof3/movement_step.hpp)                        | Velocity, slope probes and movement completion              |
+| [RouteWait](../../games/bof3/route_wait.hpp)                              | Route timers, contact, alternatives and resuming movement   |
+| [RockCollision](../../games/bof3/rock_collision.hpp)                      | Cell and edge probes, rock and projectile contacts          |
+| [BlockMotion](../../games/bof3/block_motion.hpp)                          | Cell claims, path probes, pushes, slides and shattering     |
+| [ActorEffects](../../games/bof3/domain/field/actor_effects_policy.hpp)    | Toss arcs, landing and one-shot animations                  |
+| [BattleDamage](../../games/bof3/battle_damage.hpp)                        | Hits, damage rolls, defenses and status effects             |
+| [TurnOrder](../../games/bof3/turn_order.hpp)                              | Eligibility, priority, preemptive turns and sorting         |
+| [TurnQueue](../../games/bof3/turn_queue.hpp)                              | Cancellation, insertion, attack commands and reprisals      |
+| [RoundEnd](../../games/bof3/round_end.hpp)                                | Recovery, poison and regeneration at the end of a round     |
+| [BattleRewards](../../games/bof3/battle_rewards.hpp)                      | Experience grants, eligible recipients and target selection |
+| [DamageNumbers](../../games/bof3/domain/battle/damage_numbers_policy.hpp) | Damage labels, rolling digits, motion and lifetime          |
+| [StatusFade](../../games/bof3/status_fade.hpp)                            | Poison palettes, recovery chances, countdowns and flashes   |
+| [Progression](../../games/bof3/progression.hpp)                           | Gains, scaling and [campaign limits](#progression-limits)   |
 
 ## Replace EMI data in a campaign
 
@@ -129,7 +129,7 @@ An EMI is a disc archive with numbered entries. Override one data slot by adding
 
 1. Pack resolution orders dependencies across all selected packs. The later layer in that order wins for each path. The same mounted files supply scripts, art and archives.
    Dialogue packs additionally supply a root `dialogue.toml` and `locales/<locale>.toml` layers. Validation runs before control activation and rejects a selection with more than one story pack. The [game module](../../games/bof3/src/world/world_step.cpp) handles live dialogue playback cleanly per world.
-2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/importer/include/bof3/importer/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
+2. `The session loader` reads the original archives affected by the selection. [Virtual EMI](../../games/bof3/importer/virtual_emi.hpp) chooses a decoder from each original slot and validates the replacement with it. Known formats use their data decoders. Field edits also use the original map and module to identify eligible operands. Raw code changes, auxiliary modules, unidentified slots and ambiguous names such as `0.bin` with `00.bin` fail the load. Message and resource tables must keep every previously populated message slot. Mod authors remain responsible for cross-file references and scripted behaviour. Native code comes from the compiled provider.
 3. `The disc adapter` publishes the complete set before the first tick. It preserves the original sector addresses, headers, trailers and unrelated files. Each session owns its bytes. The base source stays untouched.
 
 The campaign requires each replacement to have exactly the original length. That preserves offsets used by streaming reads. Staged original archives and replacement payloads each have a 256 MiB budget for the full selection. F6 accepts the same effective archive bytes. Restart to add, change or remove an archive once the game has started. A rejected reload preserves the previous settings and media.
@@ -146,17 +146,17 @@ make run DISC=build/disc/usa ARGS="--mod build/packs/orchard"
 
 The [converter](../../games/bof3/tools/studio_pack.py) reads `assets/entries.toml`. Each `[[entries]]` names an uppercase `archive`, a zero-based `entry`, the `sha256` of the original slot without sector padding and a replacement `file`. The optional `assets/catalog.json` must describe the same rows in order, identify `SLUS_004.22` and use version 1. Its addresses, types, sizes and original and replacement hashes must match. Conversion streams one slot at a time and publishes `pack.toml` and the `emi/` files together. The game checks what each payload can change when it opens the pack.
 
-- A [field grid](../../games/bof3/importer/src/field_grid.hpp) has 5,000 bytes. Width and height come from the original map. Cell zero uses the high nibble. A final unused low nibble and all trailing bytes must match the original, including in an initially empty grid.
-- A [field map](../../games/bof3/importer/src/field_map_patch.cpp) keeps the same dimensions, descriptor count and height table layout in a campaign. You can edit cell corners, terrain codes the game recognizes, grid indices, tile references and heights. Banks, command lists, objects, cells and padding stay fixed. The comparison importer also accepts rebuilt layouts with matching dimensions.
-- A [field animation](../../games/bof3/importer/src/field_animation.cpp) can change a pose or its timing. The archive path must match `bin/worldNN/areaNNN.emi` for the area and have exactly one type 0 script at `0x800D3800`. Keep its length unchanged and within 65,536 bytes, including for rebuilt layouts. Both poses must refer to declared frames. Both delays must be below 128. A delay of zero holds for 256 ticks. Jumps, external frame references, empty frames, aliases, cells and padding stay fixed.
+- A [field grid](../../games/bof3/importer/field_grid.hpp) has 5,000 bytes. Width and height come from the original map. Cell zero uses the high nibble. A final unused low nibble and all trailing bytes must match the original, including in an initially empty grid.
+- A [field map](../../games/bof3/importer/field_map_patch.cpp) keeps the same dimensions, descriptor count and height table layout in a campaign. You can edit cell corners, terrain codes the game recognizes, grid indices, tile references and heights. Banks, command lists, objects, cells and padding stay fixed. The comparison importer also accepts rebuilt layouts with matching dimensions.
+- A [field animation](../../games/bof3/importer/field_animation.cpp) can change a pose or its timing. The archive path must match `bin/worldNN/areaNNN.emi` for the area and have exactly one type 0 script at `0x800D3800`. Keep its length unchanged and within 65,536 bytes, including for rebuilt layouts. Both poses must refer to declared frames. Both delays must be below 128. A delay of zero holds for 256 ticks. Jumps, external frame references, empty frames, aliases, cells and padding stay fixed.
 - Actor appearance edits in a fixed campaign archive preserve IDs and script sections. Each changed row must reference a local palette, page 7, 9, 11 or 13, a vertical texture offset divisible by 8 and mode 1 through 4. Preview the result in motion. A valid texture offset can still crop a sprite.
-- [Field placement](../../games/bof3/importer/src/field_placement.cpp) requires a unique area module and matching area number. The game reads the original disc executable once per load to locate the setup. It walks the original instructions, checks in-bounds positions, supported facing values and scene changes within the same script section, then rebuilds those operands on a copy. The executable counts toward the original archive budget.
-- A [direct exit](../../games/bof3/importer/src/field_exits.cpp) can take its destination and facing from another direct exit in the same original table. A swap reads both original destinations before changing either row. Changing a trigger, conditional exit, pointer or instruction rejects the whole selection.
+- [Field placement](../../games/bof3/importer/field_placement.cpp) requires a unique area module and matching area number. The game reads the original disc executable once per load to locate the setup. It walks the original instructions, checks in-bounds positions, supported facing values and scene changes within the same script section, then rebuilds those operands on a copy. The executable counts toward the original archive budget.
+- A [direct exit](../../games/bof3/importer/field_exits.cpp) can take its destination and facing from another direct exit in the same original table. A swap reads both original destinations before changing either row. Changing a trigger, conditional exit, pointer or instruction rejects the whole selection.
 - To compare every edited and untouched slot with the source, set `BOF3_DISC_DIR` to the extraction and `OPENBOF_TEST_STUDIO_PACK` to the converted pack when running `ctest --test-dir build/linux-debug -R games_bof3_studio_session -V`.
 
 ### Disc mount importer
 
-Pass `--mod /path/to/overrides` for a directory or ZIP with an `emi/` tree. The [disc mount](../../games/bof3/importer/include/bof3/importer/disc_mount.hpp) exposes the source to [CatalogSource](../../games/bof3/importer/src/catalog_source.cpp) through the VFS. This path accepts raw layers in argument order, without campaign manifests. It uses the same slot policy and can resize decoded entries. It budgets 256 MiB of overrides per archive. EMI payload lengths fit a 32-bit field.
+Pass `--mod /path/to/overrides` for a directory or ZIP with an `emi/` tree. The [disc mount](../../games/bof3/importer/disc_mount.hpp) exposes the source to [CatalogSource](../../games/bof3/importer/catalog_source.cpp) through the VFS. This path accepts raw layers in argument order, without campaign manifests. It uses the same slot policy and can resize decoded entries. It budgets 256 MiB of overrides per archive. EMI payload lengths fit a 32-bit field.
 
 ## Source Assets → `openbof_cook` Runtime Packs
 
@@ -164,7 +164,7 @@ Modders edit open file formats directly instead of proprietary binary containers
 
 ### Modding-Friendly Source Formats (Baseline)
 
-Registered in [`engine/base/include/engine/base/format_adapters.hpp`](../../engine/base/include/engine/base/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVFS`:
+Registered in [`engine/base/include/engine/base/format_adapters.hpp`](../../engine/core/format_adapters.hpp) and decoded asynchronously on `JobSystem` workers through `AssetStore` + `AsyncVFS`:
 
 | Asset Class     | Authoring Formats                                                                                        | Engine Decoder (`engine/core` or `engine/client`)                                                                                                          |
 | --------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -240,4 +240,4 @@ Modder Loose Source Tree                     Optional Retail Disc (BOF3)
 
 1. **Zero runtime retail parsing in cooked builds:** Once `openbof_cook` lowers retail disc archives (`EMI`, `AREA`, `SCENA00`-`SCENA19`, `CLUT` palettes, `XA`/`VAB`) into standard RGBA/KTX2 textures, PCM/OGG audio, and declarative `ScenarioGraph` / `PrototypeRegistry` blobs, `game.so` runs identically without loading `bof3_importer.{dll,so,dylib}` at runtime.
 2. **Loose source always wins in dev:** Mounting a loose mod directory at higher priority than cooked `.pk4` archives lets creators edit a PNG, TOML, or `.luau` file and see changes immediately via `IFileWatcher` → `AssetStore::invalidate()` or F6 script reload without re-running `openbof_cook`.
-3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/base/include/engine/base/io/async_vfs.hpp`](../../engine/base/include/engine/base/io/async_vfs.hpp)) and full pack provenance.
+3. **Deterministic, content-addressed packs:** Identical inputs produce bit-identical `.pk4` packs with bounded Zstd decompression caps (`256 MiB` default in [`engine/base/include/engine/base/io/async_vfs.hpp`](../../engine/core/io/async_vfs.hpp)) and full pack provenance.

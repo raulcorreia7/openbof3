@@ -1,6 +1,6 @@
 #include "field/field_simulation.hpp"
 
-#include <bof3/map_geometry.hpp>
+#include <bof3/schema/map_geometry.hpp>
 
 #include "scripting/formula_bridge.hpp"
 

@@ -24,24 +24,24 @@ Profiling and static inspection across `engine/`, `sdk/`, and `games/bof3/` iden
 
 ## 3. Architectural Components & Deterministic Safety
 
-All non-vanilla fluidity and background optimizations are gated behind `core::RuntimePerfConfig` ([perf_config.hpp](../../engine/base/include/engine/base/perf_config.hpp)) and **forced OFF** whenever `deterministic_mode` (`--offscreen`, tests) or `vanilla_mode` (`--vanilla`) is active:
+All non-vanilla fluidity and background optimizations are gated behind `core::RuntimePerfConfig` ([perf_config.hpp](../../engine/core/perf_config.hpp)) and **forced OFF** whenever `deterministic_mode` (`--offscreen`, tests) or `vanilla_mode` (`--vanilla`) is active:
 
 - **Zero-alloc steady-state hot paths**:
-  - `client::ArenaUIDrawList` backed by `FrameArena` ([ui.hpp](../../engine/client/include/engine/client/ui.hpp)): **0 heap allocs/frame**.
-  - Transparent `StrView` hashing in `openbof::modding::HookRegistry` ([hook_registry.hpp](../../sdk/modding/include/openbof/modding/hook_registry.hpp)): **0 heap allocs per hook dispatch**.
-  - `EventQueue::reserve<Event>()` ([events.hpp](../../engine/sim/include/engine/sim/events.hpp)) preserves ping-pong capacity across flushes.
+  - `client::ArenaUIDrawList` backed by `FrameArena` ([ui.hpp](../../engine/client/ui.hpp)): **0 heap allocs/frame**.
+  - Transparent `StrView` hashing in `openbof::modding::HookRegistry` ([hook_registry.hpp](../../engine/modding/runtime/hook_registry.hpp)): **0 heap allocs per hook dispatch**.
+  - `EventQueue::reserve<Event>()` ([events.hpp](../../engine/sim/events.hpp)) preserves ping-pong capacity across flushes.
 - **Bounded O(1) LRU + Predictive Prefetch + Off-Thread Wuffs PNG Decode**:
-  - `core::BoundedLRUCache<K, V>` ([lru_cache.hpp](../../engine/base/include/engine/base/lru_cache.hpp)): flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.
-  - `core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/base/include/engine/base/format_adapters.hpp)): off-thread Wuffs PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
-  - `bof3::importer::DiscSource` ([disc_source.hpp](../../games/bof3/importer/include/bof3/importer/disc_source.hpp)) pins the image for positional reads, indexes paths and caches whole files in a bounded 16 MiB LRU. Deterministic runs skip background `prefetch_files()` jobs.
+  - `core::BoundedLRUCache<K, V>` ([lru_cache.hpp](../../engine/core/memory/lru_cache.hpp)): flat contiguous slots + intrusive index list + open-addressed table, enforcing both entry-count and byte budgets with zero per-node heap allocations.
+  - `core::AsyncTextureDecoder` ([format_adapters.hpp](../../engine/core/format_adapters.hpp)): off-thread Wuffs PNG decode into a byte-budgeted LRU cache with in-flight deduplication and live-reload `invalidate()`.
+  - `bof3::importer::DiscSource` ([disc_source.hpp](../../games/bof3/importer/disc_source.hpp)) pins the image for positional reads, indexes paths and caches whole files in a bounded 16 MiB LRU. Deterministic runs skip background `prefetch_files()` jobs.
 - **Static Area VB Caching + VRAM/0x80-CLUT Deduplication + Coalesced SDL_GPU Staging**:
-  - `rhi::Device::begin_upload_batch()` / `end_upload_batch()` ([rhi.hpp](../../engine/rhi/include/engine/rhi/rhi.hpp), [sdl_gpu/transfers.cpp](../../engine/rhi/src/sdl_gpu/transfers.cpp)): single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.
+  - `rhi::Device::begin_upload_batch()` / `end_upload_batch()` ([rhi.hpp](../../engine/rhi/rhi.hpp), [sdl_gpu/transfers.cpp](../../engine/rhi/sdl_gpu/transfers.cpp)): single persistent `SDL_GPUTransferBuffer` (`cycle=true`), single `SDL_GPUCopyPass`, and `fnv1a64` content-hash deduplication.
   - `engine/hosts/client/renderer.cpp`: dedicated cached static terrain VB (`scene_static`) + content-hash texture deduplication.
   - `games/bof3/importer/src/field_catalog.cpp`: `0x80` CLUT strip content-hash deduplication collapses identical 16-color palette frames into shared atlas slots.
 - **High-Hz Fluidity, Late-Latch Input, Async Zstd Saves & `/mods/` Live-Reload**:
-  - `FixedTimestepClock`, `interpolate_camera()`, and lock-free `LateLatchInput` ([interpolation.hpp](../../engine/client/include/engine/client/interpolation.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../engine/hosts/client/main.cpp).
-  - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/include/engine/sim/snapshot.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR` saves and synchronous in deterministic mode.
-  - Client `make_polling_file_watcher()` ([platform.hpp](../../engine/client/include/engine/client/platform.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
+  - `FixedTimestepClock`, `interpolate_camera()`, and lock-free `LateLatchInput` ([interpolation.hpp](../../engine/client/interpolation.hpp)), wired to `--fluid` / `--present-hz N` in [main.cpp](../../hosts/client/main.cpp).
+  - `AsyncSnapshotSaver` + `SNPZ` Zstd envelope ([snapshot.hpp](../../engine/sim/snapshot.hpp)), backward-compatible with uncompressed `SNAP`/`DIAR` saves and synchronous in deterministic mode.
+  - Client `make_polling_file_watcher()` ([platform.hpp](../../engine/client/platform.hpp)) classifying `.luau` scripts, `.png`/`.ktx2` textures, and `locales/*.toml` for clean `/mods/` live-reload.
 
 ## 4. Measured Before / After Benchmarks (`linux-release`)
 

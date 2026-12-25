@@ -1,8 +1,8 @@
-#include <bof3/content/retail/area.hpp>
+#include <bof3/retail/area.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/scalars.hpp>
+#include <engine/core/scalars.hpp>
 
-#include "../src/field_map_patch.hpp"
+#include "../field_map_patch.hpp"
 
 #include <array>
 #include <cstddef>

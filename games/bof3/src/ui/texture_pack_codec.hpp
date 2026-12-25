@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bof3/types.hpp>
-#include <engine/base/format_adapters.hpp>
+#include <engine/core/format_adapters.hpp>
 
 #include <memory>
 #include <optional>

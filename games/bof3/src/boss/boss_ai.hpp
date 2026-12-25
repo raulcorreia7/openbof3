@@ -4,10 +4,10 @@
 // and Observe learn odds.
 
 #include <bof3/boss_rules.hpp>
-#include <bof3/content.hpp>
 #include <bof3/events.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/strings.hpp>
+#include <engine/core/strings.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
 

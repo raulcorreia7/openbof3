@@ -6,21 +6,21 @@ PORTS = [
     (
         SCENE,
         "Scene_TestStepTrigger",
-        "include/bof3/mine_triggers.hpp",
+        "mine_triggers.hpp",
         "tests/field_triggers_test.cpp",
         "Mine movement triggers",
     ),
     (
         GAME,
         "g_GameShopStock",
-        "importer/src/shop_catalog.cpp",
+        "importer/shop_catalog.cpp",
         "importer/tests/retail_tables_parity_test.cpp",
         "Shop catalog import",
     ),
     (
         EXE,
         "g_AreaMapBundle",
-        "importer/src/field_catalog.cpp",
+        "importer/field_catalog.cpp",
         "importer/tests/areas_enumerating_parity_test.cpp",
         "Terrain import",
     ),
@@ -53,7 +53,7 @@ record_ports(
 )
 record_ports(
     "emi/etc/start/08",
-    "include/bof3/title_choice.hpp",
+    "title_choice.hpp",
     "tests/menus_world_save_test.cpp",
     {
         "Menu_CampChoiceScanCards": "Selection and notice after both card reads",
@@ -73,7 +73,7 @@ record_ports(
 )
 record_ports(
     WOODS,
-    "include/bof3/woods_triggers.hpp",
+    "woods_triggers.hpp",
     "tests/field_triggers_test.cpp",
     {
         "Scene_StartPositionEvent": "All seven SCENA01 area position guards",
@@ -83,7 +83,7 @@ record_ports(
 )
 record_ports(
     GAME,
-    "include/bof3/walk_cells.hpp",
+    "walk_cells.hpp",
     "tests/area_collision_test.cpp",
     {
         "Party_GetWalkType": "Split-layer 0x20/0x21 player walkability rule",
@@ -91,7 +91,7 @@ record_ports(
 )
 record_ports(
     GAME,
-    "importer/src/field_actors.cpp",
+    "importer/field_actors.cpp",
     FIELD_TEST,
     {
         "Area_RunSetupRecords": "Spawn stream record lengths and conditional branches",
@@ -101,7 +101,7 @@ record_ports(
 
 record_ports(
     "emi/etc/shop/00",
-    "include/bof3/shop_prices.hpp",
+    "shop_prices.hpp",
     "tests/menus_world_save_test.cpp",
     {
         "Shop_GetSellPrice": "Standard resale and antique item range",
@@ -111,7 +111,7 @@ record_ports(
 
 record_ports(
     EXE,
-    "importer/src/boot.cpp",
+    "importer/boot.cpp",
     "importer/tests/media_overlays_parity_test.cpp",
     {
         "g_LogoExePath": "Read the ISO path from the boot executable text segment",
@@ -122,7 +122,7 @@ record_ports(
 
 record_ports(
     GAME,
-    "include/bof3/walk_cells.hpp",
+    "walk_cells.hpp",
     "tests/area_collision_test.cpp",
     {
         "Area_CellIsBlocked": "Static collision for all 256 map cell codes",
@@ -130,7 +130,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "include/bof3/terrain.hpp",
+    "terrain.hpp",
     "tests/area_collision_test.cpp",
     {
         "Area_HeightSample": "Four-corner heightfield and per-cell height offset sampling on the half-cell lattice",
@@ -141,7 +141,7 @@ record_ports(
 )
 record_ports(
     GAME,
-    "include/bof3/terrain.hpp",
+    "terrain.hpp",
     "tests/area_collision_test.cpp",
     {
         "Area_IsStepTooHighAt": "Height step threshold (> 0x40 on step flag)",
@@ -157,7 +157,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "include/bof3/progression.hpp",
+    "progression.hpp",
     "tests/progression_test.cpp",
     {
         "Char_AddResistance": "Bounded resistance rank delta (cap 6, floor 0, zero sets 7 absorb)",
@@ -167,7 +167,7 @@ record_ports(
 )
 record_ports(
     "emi/etc/shop/00",
-    "include/bof3/progression.hpp",
+    "progression.hpp",
     "tests/progression_test.cpp",
     {
         "Char_GetExpForLevel": "Cumulative EXP threshold table lookup up to level 99",
@@ -175,7 +175,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "importer/src/party_catalog.cpp",
+    "importer/party_catalog.cpp",
     "importer/tests/retail_tables_parity_test.cpp",
     {
         "EMI_PartyFindArchive": "19-row party trio archive selector table",
@@ -186,7 +186,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "importer/src/streams.hpp",
+    "importer/streams.hpp",
     "importer/tests/retail_adapter_test.cpp",
     {
         "EMI_ReadToc": "EMI archive TOC parsing, 887-file disc inventory, scan-only consumer mapping, and negative error handling",
@@ -194,7 +194,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "include/bof3/frame_dispatch.hpp",
+    "frame_dispatch.hpp",
     "tests/frame_dispatch_test.cpp",
     {
         "INPUT_GetRepeatedButtons": "Edge fire, 12-frame hold delay, 3-frame repeat cadence, chord overlap and release",
@@ -228,7 +228,7 @@ record_ports(
 )
 record_ports(
     "emi/etc/shisu/00",
-    "include/bof3/domain/scenario/parch_shisu.hpp",
+    "domain/scenario/parch_shisu.hpp",
     "tests/domain/domain_scenario_act2_test.cpp",
     {
         "Shisu_GetToppingSize": "Mackerel length thresholds 9..16",
@@ -297,7 +297,7 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena08/00",
-    "src/field/triggers/scena08_adult_timeskip.hpp",
+    "src/field/scena08_adult_timeskip.hpp",
     "tests/story_early_adult_test.cpp",
     {
         "Scene_CheckAdultStep": "Dauna Mine Adult and Mt. Levett step guards",
@@ -306,7 +306,7 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena09/00",
-    "src/field/triggers/scena09_hidden_factory.hpp",
+    "src/field/scena09_hidden_factory.hpp",
     "tests/story_early_adult_test.cpp",
     {
         "Scene_Scenario9TestStepTrigger": "Wyndia, Rhapala, Plant, Durandal, Hidden Factory and Angel Tower door step guards",
@@ -314,7 +314,7 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena10/00",
-    "src/field/triggers/scena10_sea_and_guild.hpp",
+    "src/field/scena10_sea_and_guild.hpp",
     "tests/story_early_adult_test.cpp",
     {
         "Scene_Scenario10TestStepTrigger": "Steel Beach, Angel Tower, Cliff Gaist and Machine Guild Dock step guards",
@@ -323,7 +323,7 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena11/00",
-    "src/field/triggers/scena11_mariner_voyage.hpp",
+    "src/field/scena11_mariner_voyage.hpp",
     "tests/story_early_adult_test.cpp",
     {
         "Scene_Scenario11TestArriveTrigger": "Steel Beach Map facing-aware sea arrive guard",
@@ -331,7 +331,7 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena12/00",
-    "src/field/triggers/scena12_black_ship.hpp",
+    "src/field/scena12_black_ship.hpp",
     "tests/story_early_adult_test.cpp",
     {
         "Scene_Scenario12TestStepTrigger": "Black Ship Ammonite, Boat, Boost Counter and Ship Deck step guards",
@@ -343,7 +343,7 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena13/00",
-    "src/field/triggers/scena13_dragnier_elder.hpp",
+    "src/field/scena13_dragnier_elder.hpp",
     "tests/story_late_adult_test.cpp",
     {
         "Scene_Scenario13TestStepTrigger": "Freighter, Portal, Steel Grave, Dragnier Surface, Elder Fight, Colony and Kombinat step guards",
@@ -352,7 +352,7 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena14/00",
-    "src/field/triggers/scena14_desert_caer_xhan.hpp",
+    "src/field/scena14_desert_caer_xhan.hpp",
     "tests/story_late_adult_test.cpp",
     {
         "Scene_Scenario14TestStepTrigger": "Caer Xhan Lift and Desert Camp 0xA6 sand-pit step guards",
@@ -361,7 +361,7 @@ record_ports(
 )
 record_ports(
     "emi/scenario/scena15/00",
-    "src/field/triggers/scena15_myria_station.hpp",
+    "src/field/scena15_myria_station.hpp",
     "tests/story_late_adult_test.cpp",
     {
         "Scene_Scenario15TestStepTrigger": "Myria Station After Samples and Myria Room character-swap step guards",
@@ -370,7 +370,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "include/bof3/scenario_conditions.hpp",
+    "scenario_conditions.hpp",
     "tests/scenario_conditions_test.cpp",
     {
         "Game_IsScenarioAtMost": "Scenario upper-bound progress predicate",
@@ -383,7 +383,7 @@ record_ports(
 )
 record_ports(
     EXE,
-    "include/bof3/scenario_variables.hpp",
+    "scenario_variables.hpp",
     "tests/scenario_variables_test.cpp",
     {
         "Game_ScriptVarSet": "Masked 2-bit script variable selector write (0x0C >> 2)",

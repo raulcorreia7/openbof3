@@ -1,5 +1,5 @@
 #include <engine/rhi/rhi.hpp>
-#include <engine/slang/shader_compiler.hpp>
+#include <engine/rhi/shader_compiler.hpp>
 
 #include <array>
 #include <chrono>

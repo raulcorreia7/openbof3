@@ -1,6 +1,6 @@
 #include <bof3/ui/ui_screen_validator.hpp>
 #include <bof3/ui/ui_system.hpp>
-#include <engine/base/arena.hpp>
+#include <engine/core/memory/arena.hpp>
 
 #include <doctest/doctest.h>
 #include <filesystem>

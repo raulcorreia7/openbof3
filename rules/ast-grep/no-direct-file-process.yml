@@ -3,20 +3,19 @@ language: Cpp
 severity: error
 message: "Use a mounted byte source in portable code. Host adapters own file operations."
 files:
-  - "engine/{base,sim}/{include,src}/**"
-  - "sdk/{include,abi/include,pack/src,modding/src,modding/include}/**"
-  - "games/*/{include,src}/**"
+  - "engine/{core,sim,modding}/**"
+  - "sdk/abi/**"
+  - "games/**"
 ignores:
+  - "**/tests/**"
   - "games/*/importer/**"
-  - "engine/base/include/engine/base/paths/**"
-  - "engine/base/include/engine/base/platform/**"
-  - "engine/base/src/platform/**"
-  - "engine/base/src/diagnostics/crash_report.cpp"
-  - "engine/base/src/diagnostics/log_emscripten.cpp"
-  - "engine/base/src/dynlib_*.cpp"
-  - "engine/base/src/dynlib/*.cpp"
-  - "sdk/modding/src/host/package_host.cpp"
-  - "sdk/modding/include/openbof/modding/package_host.hpp"
+  - "games/*/retail/**"
+  - "engine/core/utf8.hpp"
+  - "engine/core/platform/**"
+  - "engine/core/crash_report.cpp"
+  - "engine/core/log_emscripten.cpp"
+  - "engine/core/dynlib_*.cpp"
+  - "engine/modding/host/**"
 rule:
   any:
     - kind: preproc_include

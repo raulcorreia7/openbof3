@@ -1,4 +1,4 @@
-#include <engine/base/scalars.hpp>
+#include <engine/core/scalars.hpp>
 #include <openbof/contract.hpp>
 
 namespace {

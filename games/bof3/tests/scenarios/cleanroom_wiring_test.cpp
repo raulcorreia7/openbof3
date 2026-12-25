@@ -5,15 +5,15 @@
 #include <bof3/systems/stats.hpp>
 #include <bof3/systems/ui_contracts.hpp>
 #include <bof3/ui/ui_system.hpp>
-#include <engine/base/arena.hpp>
-#include <engine/base/io/dev_overlay.hpp>
-#include <engine/base/io/json.hpp>
-#include <engine/base/io/toml.hpp>
-#include <engine/base/sha256.hpp>
 #include <engine/client/feedback_world.hpp>
 #include <engine/client/notification_center.hpp>
 #include <engine/client/ui_backend.hpp>
 #include <engine/client/visual_registry.hpp>
+#include <engine/core/io/dev_overlay.hpp>
+#include <engine/core/io/json.hpp>
+#include <engine/core/io/toml.hpp>
+#include <engine/core/memory/arena.hpp>
+#include <engine/core/sha256.hpp>
 #include <engine/sim/save_schema.hpp>
 #include <openbof/modding/subsystem_registry.hpp>
 

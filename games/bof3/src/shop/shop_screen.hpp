@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/content.hpp>
 #include <bof3/events.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/shop_prices.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/types.hpp>

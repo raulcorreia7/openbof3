@@ -1,6 +1,6 @@
 #include "story_save_codec.hpp"
 
-#include <engine/base/bytes.hpp>
+#include <engine/core/bytes.hpp>
 
 #include <bit>
 #include <limits>

@@ -1,6 +1,6 @@
 #include "story_save.hpp"
 
-#include <engine/base/record.hpp>
+#include <engine/core/record.hpp>
 
 #include "story_save_codec.hpp"
 

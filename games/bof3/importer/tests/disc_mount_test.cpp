@@ -1,9 +1,9 @@
 #include <bof3/importer/disc_mount.hpp>
 #include <bof3/importer/retail_adapter.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/paths/utf8.hpp>
+#include <engine/core/utf8.hpp>
 
-#include "../src/streams.hpp"
+#include "../streams.hpp"
 
 #include <algorithm>
 #include <array>

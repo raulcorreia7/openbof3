@@ -1,4 +1,4 @@
-#include "../src/catalog.hpp"
+#include "../catalog.hpp"
 
 #include <algorithm>
 #include <array>

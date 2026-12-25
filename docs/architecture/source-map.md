@@ -47,7 +47,7 @@ The last query lists reviewed examples with paths relative to `games/bof3/`. Rea
 
 In retail `AREA123`, actor 633 sits at (16, 17). The spawn script contains `F1 10 0E`. Test 16 queries the found-genes mask, so the crystal appears when bit 14 is clear. The actor label `C000` selects a local condition list. Test 11 compares the leader's character ID. Nina sees message `20F8`. Young and adult Ryu see `20F9`, followed by `D0 08 80 26`.
 
-The [area importer](../../games/bof3/importer/src/field_actors.cpp) verifies the guard against the scene object's selection. In the enhanced C source the `SCENE_HANDLERS` macro supplies 66 addresses. The scanner preserves those in `constants` by slot. Restrict the address lookup to the loaded area image.
+The [area importer](../../games/bof3/importer/field_actors.cpp) verifies the guard against the scene object's selection. In the enhanced C source the `SCENE_HANDLERS` macro supplies 66 addresses. The scanner preserves those in `constants` by slot. Restrict the address lookup to the loaded area image.
 
 ```sql
 SELECT caller, slot, target FROM links

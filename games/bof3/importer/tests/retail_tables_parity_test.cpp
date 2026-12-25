@@ -1,6 +1,6 @@
-#include <bof3/content.hpp>
 #include <bof3/importer/retail_adapter.hpp>
 #include <bof3/importer/retail_tables.hpp>
+#include <bof3/schema/content.hpp>
 #include <engine/sim/host_bridge.hpp>
 #include <engine/sim/luau_host.hpp>
 

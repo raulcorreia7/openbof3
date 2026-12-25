@@ -1,21 +1,21 @@
 #include <bof3/boss_rules.hpp>
-#include <bof3/content/retail/abilities.hpp>
-#include <bof3/content/retail/addresses.hpp>
-#include <bof3/content/retail/emi.hpp>
-#include <bof3/content/retail/messages.hpp>
-#include <bof3/content/retail/packed_sprite.hpp>
-#include <bof3/content/retail/sprite.hpp>
 #include <bof3/importer/retail_adapter.hpp>
+#include <bof3/retail/abilities.hpp>
+#include <bof3/retail/addresses.hpp>
+#include <bof3/retail/emi.hpp>
+#include <bof3/retail/messages.hpp>
+#include <bof3/retail/packed_sprite.hpp>
+#include <bof3/retail/sprite.hpp>
 #include <bof3/types.hpp>
 #include <content/localization/text.hpp>
-#include <engine/base/bytes.hpp>
-#include <engine/base/hash.hpp>
 #include <engine/client/audio.hpp>
+#include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
 #include <engine/sim/host_bridge.hpp>
 
-#include "../src/area_sprites.hpp"
-#include "../src/catalog.hpp"
-#include "../src/streams.hpp"
+#include "../area_sprites.hpp"
+#include "../catalog.hpp"
+#include "../streams.hpp"
 
 #include <algorithm>
 #include <atomic>

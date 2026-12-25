@@ -1,5 +1,5 @@
-#include <engine/base/strings.hpp>
-#include <engine/base/tlsf_pool.hpp>
+#include <engine/core/memory/tlsf_pool.hpp>
+#include <engine/core/strings.hpp>
 
 #if defined(__GNUC__) || defined(__clang__)
   #pragma GCC diagnostic push

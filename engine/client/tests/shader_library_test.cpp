@@ -1,6 +1,6 @@
-#include <engine/base/io/vfs/mount.hpp>
-#include <engine/base/paths/utf8.hpp>
 #include <engine/client/shader_library.hpp>
+#include <engine/core/io/vfs_mount.hpp>
+#include <engine/core/utf8.hpp>
 
 #include <doctest/doctest.h>
 #include <filesystem>

@@ -1,0 +1,242 @@
+#include <engine/client/nextgen_pipeline.hpp>
+#include <engine/core/profile.hpp>
+
+#include "renderer/impl.hpp"
+
+#include <array>
+#include <iostream>
+#include <memory>
+#include <utility>
+
+namespace client {
+
+using namespace detail;
+
+namespace {
+
+constexpr usize kScenePipelineCount = 24u;
+
+struct PipelineSet {
+    std::array<PipelineHandle, kScenePipelineCount> pipelines{};
+    std::array<PipelineHandle, kScenePipelineCount> hd_pipelines{};
+    PipelineHandle present_pipeline{};
+    PipelineHandle bloom_extract_pso{};
+    PipelineHandle bloom_blur_pso{};
+    PipelineHandle composite_pso{};
+};
+
+void DestroyHandle(Device& device, PipelineHandle& pso) noexcept {
+    if (pso) {
+        device.DestroyPipeline(pso);
+        pso = {};
+    }
+}
+
+void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
+    for (PipelineHandle& pso : set.pipelines) DestroyHandle(device, pso);
+    for (PipelineHandle& pso : set.hd_pipelines) DestroyHandle(device, pso);
+    DestroyHandle(device, set.present_pipeline);
+    DestroyHandle(device, set.bloom_extract_pso);
+    DestroyHandle(device, set.bloom_blur_pso);
+    DestroyHandle(device, set.composite_pso);
+}
+
+bool CreateHdPipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat swap_fmt, PipelineSet& out) {
+    constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
+    for (const BlendState blend : kBlends) {
+        for (const bool dt : {false, true}) {
+            for (const bool dw : {false, true}) {
+                for (const bool flash : {false, true}) {
+                    const PipelineHandle pso =
+                        CreateHdPipeline(device, shaders, TextureFormat::RGBA16Float, blend, dt, dw, flash);
+                    if (!device.Valid(pso)) return false;
+                    out.hd_pipelines[PipelineIndex(blend, dt, dw, flash)] = pso;
+                }
+            }
+        }
+    }
+    out.bloom_extract_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_bloom_extract,
+                                                         TextureFormat::RGBA16Float, 1u, 1u, "hd2d_bloom_extract");
+    out.bloom_blur_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_bloom_blur,
+                                                      TextureFormat::RGBA16Float, 1u, 1u, "hd2d_bloom_blur");
+    out.composite_pso = CreateFullscreenPostPipeline(device, shaders.fullscreen_vert, shaders.frag_hd2d_composite,
+                                                     swap_fmt, 2u, 1u, "hd2d_composite");
+    return device.Valid(out.bloom_extract_pso) && device.Valid(out.bloom_blur_pso) && device.Valid(out.composite_pso);
+}
+
+bool CreateScenePipelines(Device& device, const CompiledSceneShaders& shaders, TextureFormat format, PipelineSet& out,
+                          bool enable_hd) {
+    constexpr std::array kBlends{BlendState::Alpha, BlendState::Additive, BlendState::Subtractive};
+    for (const BlendState blend : kBlends) {
+        for (const bool dt : {false, true}) {
+            for (const bool dw : {false, true}) {
+                for (const bool flash : {false, true}) {
+                    const PipelineHandle pso = CreatePipeline(device, shaders, format, blend, dt, dw, flash);
+                    if (!device.Valid(pso)) {
+                        DestroyPipelineSet(device, out);
+                        return false;
+                    }
+                    out.pipelines[PipelineIndex(blend, dt, dw, flash)] = pso;
+                }
+            }
+        }
+    }
+    out.present_pipeline = CreatePipeline(device, shaders, format, BlendState::Alpha, false, false, false, true);
+    if (!device.Valid(out.present_pipeline) || (enable_hd && !CreateHdPipelines(device, shaders, format, out))) {
+        DestroyPipelineSet(device, out);
+        return false;
+    }
+    return true;
+}
+
+[[nodiscard]] bool ShouldRunHdPost(const sim::RenderFrameOutput& frame, const Hd2dPostConfig& post,
+                                   const rhi::DeviceCapabilities& caps) noexcept {
+    if (!caps.supports_hdr_float) return false;
+    const bool has_world = frame.camera.active || !frame.world_meshes.empty() || !frame.world_sprites.empty();
+    if (!has_world) return false;
+    return frame.environment.hd_lighting || frame.environment.tonemap != 0u || post.bloom.enabled ||
+           post.vignette.enabled;
+}
+
+} // namespace
+
+Renderer::Impl::~Impl() {
+    PipelineSet set{pipelines, hd_pipelines, present_pipeline, bloom_extract_pso, bloom_blur_pso, composite_pso};
+    DestroyPipelineSet(device, set);
+    for (auto& [id, slot] : world_textures) {
+        (void)id;
+        if (slot.texture.handle) device.DestroyTexture(slot.texture.handle);
+    }
+    world_textures.clear();
+    for (TextureHandle* th : {&depth, &hdr_color, &bloom_a, &bloom_b, &black_tex}) {
+        if (*th) device.DestroyTexture(*th);
+        *th = {};
+    }
+    if (window != nullptr) device.ReleaseWindow(window);
+}
+
+Renderer::Renderer() = default;
+Renderer::~Renderer() = default;
+
+usize Renderer::QuadCapacity() noexcept {
+    // The device accepts 32-bit vertex and index buffer byte counts. One quad emits
+    // 4 shared vertices and draws 6 uint32 indices from the shared index buffer.
+    return kMaxIndexedQuadCapacity;
+}
+
+void Renderer::SetPostConfig(const Hd2dPostConfig& config) noexcept {
+    if (m_impl) m_impl->post_config = config;
+}
+
+bool Renderer::Open(void* window, cstr font_path, PresentationFilter filter, cstr shader_override_dir,
+                    core::JobSystem* jobs) {
+    if (m_impl || Device::Backend() != RHIBackendKind::SDLGPU) return false;
+    auto state = std::make_unique<Impl>();
+    auto& device = state->device;
+    if (!device.IsReady() || !state->atlas.Load(font_path)) return false;
+    if (window != nullptr && !device.ClaimWindow(window)) return false;
+    state->window = window;
+    state->filter = filter;
+    state->shader_dir = shader_override_dir != nullptr ? Str{shader_override_dir} : Str{};
+    state->jobs = jobs;
+    state->caps = Device::Capabilities();
+    const auto shaders =
+        CompileSceneShaders(filter, state->shader_cache, state->shader_dir, &state->last_shader_error, state->jobs);
+    if (!shaders) return false;
+    state->swapchain_format = device.SwapchainFormat(window);
+    PipelineSet set{};
+    if (!CreateScenePipelines(device, *shaders, state->swapchain_format, set, state->caps.supports_hdr_float)) {
+        return false;
+    }
+    state->pipelines = set.pipelines;
+    state->hd_pipelines = set.hd_pipelines;
+    state->present_pipeline = set.present_pipeline;
+    state->bloom_extract_pso = set.bloom_extract_pso;
+    state->bloom_blur_pso = set.bloom_blur_pso;
+    state->composite_pso = set.composite_pso;
+    state->linear = device.CreateSampler(MakeWorldSamplerDesc(state->caps));
+    state->nearest = device.CreateSampler(MakePixelSamplerDesc());
+    state->anisotropy_enabled = state->caps.supports_anisotropy;
+    if (!device.Valid(state->linear) || !device.Valid(state->nearest)) {
+        return false;
+    }
+    state->last_shader_error.clear();
+    std::cout << "SDL_GPU driver=" << device.DriverName() << (window ? " swapchain" : " offscreen") << '\n';
+    m_impl = std::move(state);
+    return true;
+}
+
+bool Renderer::ReloadShaders(cstr shader_override_dir) {
+    if (!m_impl) return false;
+    auto& state = *m_impl;
+    const Str next_dir = shader_override_dir != nullptr ? Str{shader_override_dir} : state.shader_dir;
+    state.shader_cache.ClearMemoryCache();
+    Str error;
+    const auto shaders = CompileSceneShaders(state.filter, state.shader_cache, next_dir, &error, state.jobs);
+    if (!shaders) {
+        state.last_shader_error = error.empty() ? Str{"shader compilation failed"} : std::move(error);
+        return false;
+    }
+    PipelineSet next{};
+    if (!CreateScenePipelines(state.device, *shaders, state.swapchain_format, next, state.caps.supports_hdr_float)) {
+        state.last_shader_error = "pipeline creation failed";
+        return false;
+    }
+    PipelineSet old{state.pipelines,         state.hd_pipelines,   state.present_pipeline,
+                    state.bloom_extract_pso, state.bloom_blur_pso, state.composite_pso};
+    DestroyPipelineSet(state.device, old);
+    state.pipelines = next.pipelines;
+    state.hd_pipelines = next.hd_pipelines;
+    state.present_pipeline = next.present_pipeline;
+    state.bloom_extract_pso = next.bloom_extract_pso;
+    state.bloom_blur_pso = next.bloom_blur_pso;
+    state.composite_pso = next.composite_pso;
+    state.shader_dir = next_dir;
+    ++state.shader_reload_count;
+    state.last_shader_error.clear();
+    return true;
+}
+
+u64 Renderer::ShaderReloadCount() const noexcept {
+    return m_impl ? m_impl->shader_reload_count : 0u;
+}
+
+core::StrView Renderer::LastShaderError() const noexcept {
+    return m_impl ? core::StrView{m_impl->last_shader_error} : core::StrView{};
+}
+
+const rhi::DeviceCapabilities& Renderer::Caps() const noexcept {
+    static constexpr rhi::DeviceCapabilities kEmptyCaps{};
+    return m_impl ? m_impl->caps : kEmptyCaps;
+}
+
+bool Renderer::AnisotropyEnabled() const noexcept {
+    return m_impl && m_impl->anisotropy_enabled;
+}
+
+bool Renderer::Draw(const sim::RenderFrameOutput& frame, u32 width, u32 height, cstr png_path) {
+    ENGINE_PROFILE_ZONE_NAMED("renderer_draw");
+    if (!m_impl || width == 0 || height == 0 || (m_impl->window != nullptr && png_path != nullptr)) return false;
+    auto& state = *m_impl;
+    state.active_env = frame.environment;
+    state.hd_post_active =
+        ShouldRunHdPost(frame, state.post_config, state.caps) && state.device.Valid(state.composite_pso);
+    if (!state.Prepare(frame, {width, height})) return false;
+    auto& device = state.device;
+    if (state.window == nullptr) {
+        if (!state.offscreen.resize(device, {width, height}, true)) return false;
+        if (!state.Render(device.BeginCommandList(), state.offscreen.handle, {width, height}, frame.clear_color))
+            return false;
+        return png_path == nullptr || Capture(device, state.offscreen, png_path);
+    }
+    const auto cmd = device.BeginCommandList();
+    TextureHandle target{};
+    const bool acquired = device.AcquireSwapchainTexture(cmd, state.window, target, width, height);
+    if (!acquired || !target) {
+        (void)device.Submit(cmd);
+        return acquired;
+    }
+    return state.Render(cmd, target, {width, height}, frame.clear_color);
+}
+
+} // namespace client

@@ -1,4 +1,4 @@
-#include <engine/base/rng.hpp>
+#include <engine/core/rng.hpp>
 #include <engine/sim/spatial_hash.hpp>
 
 #include <algorithm>

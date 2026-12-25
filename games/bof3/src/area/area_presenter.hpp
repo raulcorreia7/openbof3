@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/content.hpp>
-#include <bof3/field_story.hpp>
+#include <bof3/schema/content.hpp>
+#include <bof3/schema/field_story.hpp>
 #include <bof3/types.hpp>
 #include <bof3/world.hpp>
 #include <openbof/contract.hpp>

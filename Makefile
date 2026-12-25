@@ -139,12 +139,12 @@ GLIBC_MAX_VERSION ?= 2.41
 RPI3_MAX_RSS_MIB ?= 256
 STEAMDECK_MAX_RSS_MIB ?= 512
 
-test-rpi3: build/linux-dev/build.ninja ## Verify 4-core RPI3 memory budget and base/client/headless tests.
-	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests engine_base_tests engine_client_tests openbof_headless
+test-rpi3: build/linux-dev/build.ninja ## Verify 4-core RPI3 memory budget and core/client/headless tests.
+	cmake --build --preset linux-dev -j 4 --target engine_client_alloc_tests engine_core_tests engine_client_tests openbof_headless
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
 		./build/linux-dev/tests/engine_client_alloc_tests '--source-file=*/zero_frame_alloc_test.cpp'
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
-		./build/linux-dev/tests/engine_base_tests '--source-file=*/arena.cpp,*/logging_memory.cpp'
+		./build/linux-dev/tests/engine_core_tests '--source-file=*/arena.cpp,*/logging_memory.cpp'
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \
 		./build/linux-dev/tests/engine_client_tests '--source-file=*/platform_test.cpp'
 	$(HEADLESS_ENV) python3 -B tools/check_target_profile.py --profile rpi3 --taskset 0-3 --max-rss-mib $(RPI3_MAX_RSS_MIB) -- \

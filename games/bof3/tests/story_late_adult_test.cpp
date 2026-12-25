@@ -1,4 +1,4 @@
-#include "story/late_adult/late_adult_chapters.hpp"
+#include "story/late_adult_chapters.hpp"
 
 #include <array>
 #include <doctest/doctest.h>

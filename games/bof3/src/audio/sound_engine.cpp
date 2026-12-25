@@ -1,6 +1,6 @@
 #include "audio/sound_engine.hpp"
 
-#include <bof3/content.hpp>
+#include <bof3/schema/content.hpp>
 
 #include <algorithm>
 #include <cmath>

@@ -1,10 +1,10 @@
-#include <bof3/content/retail/addresses.hpp>
-#include <bof3/content/retail/emi.hpp>
-#include <bof3/content/retail/script.hpp>
 #include <bof3/importer/disc_source.hpp>
+#include <bof3/retail/addresses.hpp>
+#include <bof3/retail/emi.hpp>
+#include <bof3/retail/script.hpp>
 #include <bof3/types.hpp>
 
-#include "../src/field_animation.hpp"
+#include "../field_animation.hpp"
 
 #include <algorithm>
 #include <cstddef>

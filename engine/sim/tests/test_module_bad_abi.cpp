@@ -1,4 +1,4 @@
-#include <engine/base/scalars.hpp>
+#include <engine/core/scalars.hpp>
 #include <engine/sim/game_api_abi.h>
 
 namespace {

@@ -1,6 +1,6 @@
-#include <engine/base/io/path.hpp>
-#include <engine/base/io/vfs.hpp>
-#include <engine/base/scalars.hpp>
+#include <engine/core/io/path.hpp>
+#include <engine/core/io/vfs.hpp>
+#include <engine/core/scalars.hpp>
 
 #include "trial.hpp"
 

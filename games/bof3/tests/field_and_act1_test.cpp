@@ -1,5 +1,5 @@
-#include <bof3/content.hpp>
 #include <bof3/events.hpp>
+#include <bof3/schema/content.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/systems/stats.hpp>
 #include <bof3/types.hpp>

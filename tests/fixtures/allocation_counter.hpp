@@ -1,6 +1,6 @@
 #pragma once
 
-#include <engine/base/scalars.hpp>
+#include <engine/core/scalars.hpp>
 
 namespace fixtures {
 

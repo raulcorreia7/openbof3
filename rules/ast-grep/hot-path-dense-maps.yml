@@ -1,16 +1,14 @@
 id: hot-path-dense-maps
 language: Cpp
 severity: error
-message: "Use ankerl::unordered_dense::map (or segmented_map / EnTT pools) instead of std::unordered_map/std::map in engine/base and engine/sim."
+message: "Use ankerl::unordered_dense::map (or segmented_map / EnTT pools) instead of std::unordered_map/std::map in engine/core and engine/sim."
 files:
-  - "engine/base/include/**/*.hpp"
-  - "engine/base/src/**/*.cpp"
-  - "engine/sim/include/**/*.hpp"
-  - "engine/sim/src/**/*.hpp"
-  - "engine/sim/src/**/*.cpp"
+  - "engine/core/**/*.{hpp,cpp}"
+  - "engine/sim/**/*.{hpp,cpp}"
 ignores:
+  - "engine/{core,sim}/tests/**"
   # Standalone zero-dependency engine_io cold mount-ordering table.
-  - "engine/base/src/io/packages.cpp"
+  - "engine/core/io/packages.cpp"
 rule:
   any:
     - pattern: std::unordered_map<$$$ARGS>

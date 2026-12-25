@@ -3,12 +3,12 @@ language: Cpp
 severity: error
 message: "Keep real-time mixing bounded. Prepare buffers and perform blocking work off the device thread."
 files:
-  - "engine/client/include/engine/client/audio.hpp"
-  - "engine/client/src/audio/audio.cpp"
-  - "engine/client/src/audio/audio_internal.hpp"
-  - "engine/client/src/audio/audio_mix.cpp"
-  - "engine/client/src/audio/audio_reverb.cpp"
-  - "engine/client/src/audio/audio_simd.cpp"
+  - "engine/client/audio.hpp"
+  - "engine/client/audio/audio.cpp"
+  - "engine/client/audio/audio_internal.hpp"
+  - "engine/client/audio/audio_mix.cpp"
+  - "engine/client/audio/audio_reverb.cpp"
+  - "engine/client/audio/audio_simd.cpp"
 rule:
   all:
     - any:

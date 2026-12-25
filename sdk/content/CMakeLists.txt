@@ -1,35 +1,37 @@
+set(_content_base "${CMAKE_CURRENT_SOURCE_DIR}/..")
+
 option(OPENBOF_CONTENT_DATA "Build campaign and add-on JSON readers" ON)
 if(OPENBOF_CONTENT_DATA)
-	add_library(content_data STATIC src/data/manifest.cpp)
+	add_library(content_data STATIC data/manifest.cpp)
 	add_library(content::data ALIAS content_data)
 	target_compile_features(content_data PUBLIC cxx_std_23)
 	target_sources(content_data PUBLIC
 		FILE_SET HEADERS
-		BASE_DIRS include
+		BASE_DIRS "${_content_base}"
 		FILES
-			include/content/data/addon.hpp
-			include/content/data/campaign.hpp
+			data/addon.hpp
+			data/campaign.hpp
 	)
 	target_link_libraries(content_data PUBLIC engine::scalars PRIVATE PkgConfig::SIMDJSON)
 endif()
 
 add_library(content_localization STATIC
-	src/localization/text.cpp
+	localization/text.cpp
 )
 add_library(content::localization ALIAS content_localization)
 target_compile_features(content_localization PUBLIC cxx_std_23)
 target_compile_options(content_localization PRIVATE $<$<CXX_COMPILER_ID:GNU,Clang,AppleClang>:-Wall -Wextra>)
 target_sources(content_localization PUBLIC
 	FILE_SET HEADERS
-	BASE_DIRS include
+	BASE_DIRS "${_content_base}"
 	FILES
-		include/content/localization/text.hpp
+		localization/text.hpp
 )
 target_link_libraries(content_localization PUBLIC engine::scalars)
 
 if(BUILD_TESTING)
 	add_executable(sdk_content_tests
-		tests/localization/text.cpp
+		tests/text_test.cpp
 	)
 	target_link_libraries(sdk_content_tests PRIVATE content::localization engine::test_main)
 

@@ -1,8 +1,8 @@
 #include <bof3/scenario_state.hpp>
 #include <bof3/types.hpp>
-#include <engine/base/bytes.hpp>
-#include <engine/base/hash.hpp>
-#include <engine/base/io/vfs.hpp>
+#include <engine/core/bytes.hpp>
+#include <engine/core/hash.hpp>
+#include <engine/core/io/vfs.hpp>
 
 #include "dialogue/dialogue_bundle.hpp"
 #include "fixtures/dialogue_fixture.hpp"

@@ -1,8 +1,8 @@
 #pragma once
 
+#include <bof3/schema/ui_art.hpp>
 #include <bof3/types.hpp>
-#include <bof3/ui_art.hpp>
-#include <engine/base/strings.hpp>
+#include <engine/core/strings.hpp>
 #include <openbof/contract.hpp>
 
 #include <vector>

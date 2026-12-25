@@ -3,9 +3,8 @@ language: Cpp
 severity: error
 message: "Give gameplay values an explicit portable width from <bof3/types.hpp>."
 files:
-  - "games/bof3/include/**/*.hpp"
-  - "games/bof3/src/**/*.cpp"
-  - "games/bof3/src/**/*.hpp"
+  - "games/bof3/*.hpp"
+  - "games/bof3/{battle,domain,systems,ui,src}/**/*.{hpp,cpp}"
 rule:
   all:
     - any:

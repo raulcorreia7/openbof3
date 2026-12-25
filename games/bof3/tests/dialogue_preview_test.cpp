@@ -1,9 +1,9 @@
 #include <bof3/dialogue.hpp>
 #include <bof3/scenario_state.hpp>
+#include <bof3/schema/ui_art.hpp>
 #include <bof3/types.hpp>
-#include <bof3/ui_art.hpp>
-#include <engine/base/io/vfs.hpp>
-#include <engine/base/platform/directory_mount.hpp>
+#include <engine/core/io/vfs.hpp>
+#include <engine/core/platform/directory_mount.hpp>
 #include <engine/sim/host_bridge.hpp>
 
 #include "dialogue/dialogue_pack.hpp"

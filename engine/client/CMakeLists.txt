@@ -1,64 +1,78 @@
+set(_engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
 add_library(engine_client STATIC
-	src/render/frame_graph.cpp
-	src/render/tonemap.cpp
-	src/render/brightmap.cpp
-	src/render/interpolation.cpp
-	src/render/particles.cpp
-	src/render/postfx_presets.cpp
-	src/render/weather_presets.cpp
-	src/render/visual_registry.cpp
-	src/error_assets.cpp
-	src/render/pixel_aa.cpp
-	src/render/hd2d_post.cpp
-	src/render/sprite_shadow.cpp
-	src/render/shader_library.cpp
-	src/platform/platform.cpp
-	src/platform/sdl_events.cpp
-	src/platform/file_watcher.cpp
-	src/platform/input_map.cpp
-	src/audio/audio.cpp
-	src/audio/audio_mix.cpp
-	src/audio/audio_reverb.cpp
-	src/audio/decode.cpp
-	src/audio/sdl_stream.cpp
-	src/audio/audio_simd.cpp
-	src/ui/ui.cpp
-	src/ui/ui_markdown.cpp
-	src/ui/ui_markdown_entities.cpp
-	src/ui/ui_markdown_layout.cpp
-	src/ui/ui_markdown_parse.cpp
-	src/ui/ui_texture_bank.cpp
-	src/ui/ui_document.cpp
-	src/ui/ui_data_store.cpp
-	src/ui/ui_document_toml.cpp
-	src/ui/ui_document_rml.cpp
-	src/ui/notification_center.cpp
-	src/ui/ui_backend.cpp
-	src/ui/rmlui_backend.cpp
-	src/feedback/feedback_world.cpp
-	src/ui/text_shaper.cpp
-	src/ui/text_bidi.cpp
-	src/ui/font_hq.cpp
-	src/diagnostics/crash_share.cpp
-	src/dev/dev_inspector.cpp
-	src/dev/dev_inspector_view.cpp
-	src/dev/dev_console.cpp
-	src/dev/dev_console_view.cpp
-	src/editor/editor_workspace.cpp
-	src/editor/editor_panels.cpp
-	src/editor/editor_gizmos.cpp
-	src/mod/mod_menu.cpp
-	src/mod/mod_menu/model.cpp
-	src/mod/mod_menu/edit.cpp
-	src/mod/mod_menu_input.cpp
-	src/mod/mod_menu_view.cpp
-	src/mod/mod_menu_view/draw.cpp
-	src/mod/mod_menu_view/rows.cpp
-	src/mod/mod_menu_view/metrics.cpp
-	src/mod/mod_menu_view/text.cpp
-	src/mod/mod_storage.cpp
-	src/mod/mod_preferences.cpp
-	src/mods/mod_store_state.cpp
+	render/frame_graph.cpp
+	render/tonemap.cpp
+	render/brightmap.cpp
+	render/interpolation.cpp
+	render/particles.cpp
+	render/postfx_presets.cpp
+	render/weather_presets.cpp
+	render/visual_registry.cpp
+	render/error_assets.cpp
+	render/pixel_aa.cpp
+	render/hd2d_post.cpp
+	render/sprite_shadow.cpp
+	render/shader_library.cpp
+	render/material_maps.cpp
+	render/draw_batcher.cpp
+	render/display_layout.cpp
+	render/gpu_particles.cpp
+	render/nextgen_pipeline.cpp
+	render/nextgen_pipeline_subsystems.cpp
+	render/nextgen_pipeline_graph.cpp
+	render/skeletal_rig.cpp
+	render/skeletal_rig_gltf.cpp
+	render/anim_graph.cpp
+	render/facial_anim.cpp
+	dev/platform.cpp
+	dev/sdl_events.cpp
+	dev/file_watcher.cpp
+	dev/input_map.cpp
+	audio/audio.cpp
+	audio/audio_mix.cpp
+	audio/audio_reverb.cpp
+	audio/decode.cpp
+	audio/sdl_stream.cpp
+	audio/audio_simd.cpp
+	ui/ui.cpp
+	ui/ui_markdown.cpp
+	ui/ui_markdown_entities.cpp
+	ui/ui_markdown_layout.cpp
+	ui/ui_markdown_parse.cpp
+	ui/ui_texture_bank.cpp
+	ui/ui_document.cpp
+	ui/ui_data_store.cpp
+	ui/ui_document_toml.cpp
+	ui/ui_document_rml.cpp
+	ui/notification_center.cpp
+	ui/ui_backend.cpp
+	ui/rmlui_backend.cpp
+	ui/feedback_world.cpp
+	ui/camera_shake.cpp
+	ui/text_shaper.cpp
+	ui/text_bidi.cpp
+	ui/font_hq.cpp
+	dev/crash_share.cpp
+	dev/dev_inspector.cpp
+	dev/dev_inspector_view.cpp
+	dev/dev_console.cpp
+	dev/dev_console_view.cpp
+	dev/editor_workspace.cpp
+	dev/editor_panels.cpp
+	dev/editor_gizmos.cpp
+	ui/mod_menu.cpp
+	ui/mod_menu_model.cpp
+	ui/mod_menu_edit.cpp
+	ui/mod_menu_input.cpp
+	ui/mod_menu_view.cpp
+	ui/mod_menu_view_draw.cpp
+	ui/mod_menu_view_rows.cpp
+	ui/mod_menu_view_metrics.cpp
+	ui/mod_menu_view_text.cpp
+	ui/mod_storage.cpp
+	ui/mod_preferences.cpp
+	ui/mod_store_state.cpp
 )
 add_library(engine::client ALIAS engine_client)
 target_compile_features(engine_client PUBLIC cxx_std_23)
@@ -90,52 +104,62 @@ target_sources(engine_client PRIVATE "${ENGINE_EMBEDDED_SHADERS_HPP}")
 target_include_directories(engine_client PRIVATE "${ENGINE_EMBEDDED_SHADERS_DIR}")
 target_sources(engine_client PUBLIC
 	FILE_SET HEADERS
-	BASE_DIRS include
+	BASE_DIRS "${_engine_root}"
 	FILES
-		include/client/client.hpp
-		include/engine/client/frame_graph.hpp
-		include/engine/client/brightmap.hpp
-		include/engine/client/interpolation.hpp
-		include/engine/client/particles.hpp
-		include/engine/client/postfx_presets.hpp
-		include/engine/client/weather_presets.hpp
-		include/engine/client/font_hq.hpp
-		include/engine/client/mod_store_state.hpp
-		include/engine/client/visual_registry.hpp
-		include/engine/client/error_assets.hpp
-		include/engine/client/pixel_aa.hpp
-		include/engine/client/hd2d_post.hpp
-		include/engine/client/sprite_shadow.hpp
-		include/engine/client/shader_library.hpp
-		include/engine/client/platform.hpp
-		include/engine/client/audio.hpp
-		include/engine/client/ui.hpp
-		include/engine/client/ui_markdown.hpp
-		include/engine/client/ui_texture_bank.hpp
-		include/engine/client/ui_document.hpp
-		include/engine/client/notification_center.hpp
-		include/engine/client/ui_backend.hpp
-		include/engine/client/feedback_world.hpp
-		include/engine/client/crash_share.hpp
-		include/engine/client/dev_inspector.hpp
-		include/engine/client/dev_console.hpp
-		include/engine/client/editor_workspace.hpp
-		include/engine/client/mod_menu.hpp
-		include/engine/client/mod_menu_input.hpp
-		include/engine/client/mod_menu_view.hpp
-		include/engine/client/mod_storage.hpp
-		include/engine/client/mod_preferences.hpp
+		client.hpp
+		frame_graph.hpp
+		brightmap.hpp
+		interpolation.hpp
+		particles.hpp
+		postfx_presets.hpp
+		weather_presets.hpp
+		font_hq.hpp
+		mod_store_state.hpp
+		visual_registry.hpp
+		error_assets.hpp
+		pixel_aa.hpp
+		hd2d_post.hpp
+		sprite_shadow.hpp
+		shader_library.hpp
+		platform.hpp
+		audio.hpp
+		ui.hpp
+		ui_markdown.hpp
+		ui_texture_bank.hpp
+		ui_document.hpp
+		notification_center.hpp
+		ui_backend.hpp
+		feedback_world.hpp
+		crash_share.hpp
+		dev_inspector.hpp
+		dev_console.hpp
+		editor_workspace.hpp
+		mod_menu.hpp
+		mod_menu_input.hpp
+		mod_menu_view.hpp
+		mod_storage.hpp
+		mod_preferences.hpp
+		material_maps.hpp
+		draw_batcher.hpp
+		display_layout.hpp
+		gpu_particles.hpp
+		camera_shake.hpp
+		nextgen_pipeline.hpp
+		skeletal_rig.hpp
+		anim_graph.hpp
+		facial_anim.hpp
 )
 target_link_libraries(engine_client
 	PUBLIC
 		engine::rhi
 		engine::sim
-		engine::base
+		engine::core
 	PRIVATE
 		engine::platform_host
 		engine::warnings
 		engine::paths
 		engine::platform
+		cgltf::cgltf
 		tomlplusplus::tomlplusplus
 		md4c::client
 		ankerl::unordered_dense
@@ -146,7 +170,7 @@ target_include_directories(engine_client SYSTEM PRIVATE ${ENGINE_MINIAUDIO_INCLU
 if(TARGET PkgConfig::ENGINE_MINIAUDIO)
 	target_link_libraries(engine_client PRIVATE PkgConfig::ENGINE_MINIAUDIO)
 else()
-	target_sources(engine_client PRIVATE src/audio/miniaudio.c)
+	target_sources(engine_client PRIVATE audio/miniaudio.c)
 	target_link_libraries(engine_client PRIVATE ${CMAKE_DL_LIBS})
 endif()
 find_path(ENGINE_VORBIS_ADAPTER miniaudio_libvorbis.h HINTS ${ENGINE_MINIAUDIO_INCLUDE_DIR} PATH_SUFFIXES extras)
@@ -169,27 +193,27 @@ endif()
 option(OPENBOF_ENABLE_NEXTGEN_FX "Enable optional next-gen FX leaf library (advanced_render, vsm, fluid_sim, cloth_sim, gi_volumetrics, lightmaps, shadow_atlas, sky_light)" OFF)
 if(OPENBOF_ENABLE_NEXTGEN_FX)
 	add_library(engine_client_fx STATIC
-		src/render/shadow_atlas.cpp
-		src/render/gi_volumetrics.cpp
-		src/render/vsm.cpp
-		src/render/sky_light.cpp
-		src/render/lightmaps.cpp
-		src/render/fluid_sim.cpp
-		src/anim/cloth_sim.cpp
+		fx/shadow_atlas.cpp
+		fx/gi_volumetrics.cpp
+		fx/vsm.cpp
+		fx/sky_light.cpp
+		fx/lightmaps.cpp
+		fx/fluid_sim.cpp
+		fx/cloth_sim.cpp
 	)
 	add_library(engine::client_fx ALIAS engine_client_fx)
 	target_compile_features(engine_client_fx PUBLIC cxx_std_23)
 	target_sources(engine_client_fx PUBLIC
 		FILE_SET HEADERS
-		BASE_DIRS include
+		BASE_DIRS "${_engine_root}"
 		FILES
-			include/engine/client/shadow_atlas.hpp
-			include/engine/client/gi_volumetrics.hpp
-			include/engine/client/vsm.hpp
-			include/engine/client/sky_light.hpp
-			include/engine/client/lightmaps.hpp
-			include/engine/client/fluid_sim.hpp
-			include/engine/client/cloth_sim.hpp
+			shadow_atlas.hpp
+			gi_volumetrics.hpp
+			vsm.hpp
+			sky_light.hpp
+			lightmaps.hpp
+			fluid_sim.hpp
+			cloth_sim.hpp
 	)
 	target_link_libraries(engine_client_fx
 		PUBLIC
@@ -200,15 +224,15 @@ if(OPENBOF_ENABLE_NEXTGEN_FX)
 	target_compile_definitions(engine_client_fx PUBLIC ENGINE_HAS_NEXTGEN_FX=1)
 	if(TARGET engine::slang)
 		target_sources(engine_client_fx PRIVATE
-			src/render/advanced_render.cpp
-			src/render/advanced_render_gi.cpp
-			src/render/advanced_render_pipeline.cpp
+			fx/advanced_render.cpp
+			fx/advanced_render_gi.cpp
+			fx/advanced_render_pipeline.cpp
 		)
 		target_sources(engine_client_fx PUBLIC
 			FILE_SET HEADERS
-			BASE_DIRS include
+			BASE_DIRS "${_engine_root}"
 			FILES
-				include/engine/client/advanced_render.hpp
+				advanced_render.hpp
 		)
 		target_link_libraries(engine_client_fx PUBLIC engine::slang)
 	endif()
@@ -247,7 +271,6 @@ if(BUILD_TESTING)
 	)
 	target_link_libraries(engine_client_tests PRIVATE engine::client engine::test_main engine::warnings)
 	if(ENGINE_PCH AND NOT CMAKE_DISABLE_PRECOMPILE_HEADERS AND NOT CMAKE_CXX_CLANG_TIDY)
-		# Static library uses -fPIC while test executable uses -fPIE, so GCC cannot REUSE_FROM engine_client.
 		target_precompile_headers(engine_client_tests PRIVATE
 			<entt/entity/registry.hpp>
 			<algorithm>
@@ -261,7 +284,7 @@ if(BUILD_TESTING)
 			<vector>
 		)
 	endif()
-	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools editor_workspace platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences)
+	set(client_test_names brightmap interpolation presets font_hq mod_store_state visual_registry error_assets pixel_aa hd2d_post sprite_shadow shader_library ui ui_markdown ui_texture_bank ui_document ui_backend crash_share dev_tools editor_workspace platform mod_menu mod_menu_input mod_menu_view mod_storage mod_preferences material_maps display_layout skeletal_rig anim_graph facial_anim)
 	if(TARGET engine::slang)
 		target_sources(engine_client_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/rhi/tests/frame_graph_test.cpp)
 	endif()
@@ -286,9 +309,13 @@ if(BUILD_TESTING)
 		tests/particles_test.cpp
 		tests/feedback_world_test.cpp
 		tests/notification_center_test.cpp
+		tests/draw_batcher_test.cpp
+		tests/gpu_particles_test.cpp
+		tests/camera_shake_test.cpp
+		tests/nextgen_pipeline_test.cpp
 		${PROJECT_SOURCE_DIR}/tests/fixtures/allocation_counter.cpp
 	)
-	target_link_libraries(engine_client_alloc_tests PRIVATE engine::client engine::sim engine::base engine::test_main engine::warnings)
+	target_link_libraries(engine_client_alloc_tests PRIVATE engine::client engine::sim engine::core engine::test_main engine::warnings)
 	add_test(NAME engine_client_alloc_tests COMMAND engine_client_alloc_tests)
 	set_tests_properties(engine_client_alloc_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 
@@ -311,9 +338,3 @@ if(BUILD_TESTING)
 		set_tests_properties(engine_client_fx_tests PROPERTIES FAIL_REGULAR_EXPRESSION "test cases: +0 +[|]")
 	endif()
 endif()
-include(cmake/lighting_gi.cmake)
-include(cmake/batching.cmake)
-include(cmake/vfx_fluids.cmake)
-include(cmake/anim_cloth_face.cmake)
-include(cmake/nextgen_pipeline.cmake)
-include(cmake/display_layout.cmake)
