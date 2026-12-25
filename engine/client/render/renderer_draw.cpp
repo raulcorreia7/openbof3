@@ -214,12 +214,17 @@ void Renderer::Impl::DestroyRetainedMeshBuffers() noexcept {
 }
 
 void Renderer::Impl::DrainRetiredMeshes(sim::HostBridge& bridge) noexcept {
-    for (const u64 id : bridge.retired_mesh_ids) {
-        if (const auto it = retained_gpu_meshes.find(id); it != retained_gpu_meshes.end()) {
-            if (it->second.vb) device.DestroyBuffer(it->second.vb);
-            if (it->second.ib) device.DestroyBuffer(it->second.ib);
-            retained_gpu_meshes.erase(it);
+    try {
+        for (const u64 id : bridge.retired_mesh_ids) {
+            if (const auto it = retained_gpu_meshes.find(id); it != retained_gpu_meshes.end()) {
+                if (it->second.vb) device.DestroyBuffer(it->second.vb);
+                if (it->second.ib) device.DestroyBuffer(it->second.ib);
+                retained_gpu_meshes.erase(it);
+            }
         }
+    } catch (...) {
+        bridge.retired_mesh_ids.clear();
+        return;
     }
     bridge.retired_mesh_ids.clear();
 }
@@ -269,13 +274,12 @@ bool Renderer::Impl::UploadRetainedMesh(u64 handle, const sim::SceneMesh& mesh) 
 
 bool Renderer::Impl::SyncRetainedMeshes(const sim::RenderFrameOutput& frame, const sim::HostBridge* retained_bridge) {
     if (retained_bridge == nullptr || frame.retained_mesh_draws.empty()) return true;
-    for (const auto& draw : frame.retained_mesh_draws) {
-        if (draw.mesh_handle == 0u || retained_gpu_meshes.contains(draw.mesh_handle)) continue;
+    return std::ranges::all_of(frame.retained_mesh_draws, [&](const sim::RetainedMeshDrawCmd& draw) {
+        if (draw.mesh_handle == 0u || retained_gpu_meshes.contains(draw.mesh_handle)) return true;
         const auto it = retained_bridge->retained_meshes.find(draw.mesh_handle);
-        if (it == retained_bridge->retained_meshes.end()) continue;
-        if (!UploadRetainedMesh(draw.mesh_handle, it->second)) return false;
-    }
-    return true;
+        if (it == retained_bridge->retained_meshes.end()) return true;
+        return UploadRetainedMesh(draw.mesh_handle, it->second);
+    });
 }
 
 void Renderer::Impl::AppendRetainedMeshes(const sim::RenderFrameOutput& frame) {
@@ -407,12 +411,14 @@ bool Renderer::Impl::DrawBatch(CommandListHandle cmd, const Batch& batch, Displa
                                const Viewport& full_viewport, PipelineHandle& bound_pipeline, bool& custom_viewport,
                                BufferHandle& bound_index_buffer, bool hdr) {
     const bool is_retained = batch.retained_draw_idx != kInvalidRetainedDraw;
-    const PipelineHandle desired =
-        batch.present_image
-            ? present_pipeline
-            : (is_retained
-                   ? EnsureWorldPipeline(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash, hdr)
-                   : PipelineFor(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash, hdr));
+    PipelineHandle desired{};
+    if (batch.present_image) {
+        desired = present_pipeline;
+    } else if (is_retained) {
+        desired = EnsureWorldPipeline(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash, hdr);
+    } else {
+        desired = PipelineFor(batch.blend, batch.depth_test, batch.depth_write, batch.solid_flash, hdr);
+    }
     if (!desired) return false;
     if (desired != bound_pipeline) {
         device.CmdBindPipeline(cmd, desired);

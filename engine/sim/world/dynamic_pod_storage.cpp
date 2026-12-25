@@ -133,24 +133,32 @@ bool DynamicPodStorage::RemoveFromPool(Pool& pool, entt::entity entity) noexcept
 }
 
 bool DynamicPodStorage::Remove(StrID type_id, entt::entity entity) noexcept {
-    const auto it = m_pools.find(type_id);
-    if (it == m_pools.end()) return false;
-    if (!RemoveFromPool(it->second, entity)) return false;
-    if (const auto cnt = m_attached_counts.find(entity); cnt != m_attached_counts.end()) {
-        if (--cnt->second == 0u) m_attached_counts.erase(cnt);
+    try {
+        const auto it = m_pools.find(type_id);
+        if (it == m_pools.end()) return false;
+        if (!RemoveFromPool(it->second, entity)) return false;
+        if (const auto cnt = m_attached_counts.find(entity); cnt != m_attached_counts.end()) {
+            if (--cnt->second == 0u) m_attached_counts.erase(cnt);
+        }
+        return true;
+    } catch (...) {
+        return false;
     }
-    return true;
 }
 
 void DynamicPodStorage::OnEntityDestroyed(entt::entity entity) noexcept {
-    if (m_attached_counts.empty()) return;
-    const auto it = m_attached_counts.find(entity);
-    if (it == m_attached_counts.end()) return;
-    usize remaining = it->second;
-    m_attached_counts.erase(it);
-    for (auto& [_, pool] : m_pools) {
-        if (!RemoveFromPool(pool, entity)) continue;
-        if (--remaining == 0u) break;
+    try {
+        if (m_attached_counts.empty()) return;
+        const auto it = m_attached_counts.find(entity);
+        if (it == m_attached_counts.end()) return;
+        usize remaining = it->second;
+        m_attached_counts.erase(it);
+        for (auto& [_, pool] : m_pools) {
+            if (!RemoveFromPool(pool, entity)) continue;
+            if (--remaining == 0u) break;
+        }
+    } catch (...) {
+        return;
     }
 }
 

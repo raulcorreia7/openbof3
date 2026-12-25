@@ -151,13 +151,16 @@ struct WorldCameraBasis {
     f32 far_plane = 500.0f;
 };
 
+inline constexpr usize kMat4ElementCount = 16u;
+using ModelMatrix4 = std::array<f32, kMat4ElementCount>;
+
 struct alignas(16) WorldCameraUniform {
     Vec4 eye_and_focal_x{};
     Vec4 right_and_focal_y{};
     Vec4 up_and_near{};
     Vec4 forward_and_far{};
     Vec4 uv_scale{1.0f, 1.0f, 0.0f, 0.0f};
-    std::array<f32, 16> model{};
+    ModelMatrix4 model{};
 };
 
 static_assert(sizeof(WorldCameraUniform) == 144u);

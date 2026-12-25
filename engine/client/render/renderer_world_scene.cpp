@@ -21,7 +21,7 @@ constexpr u32 kQuadIndexCount = 6u;
 
 using CameraBasis = WorldCameraBasis;
 
-constexpr std::array<f32, 16> kIdentityModel{
+constexpr ModelMatrix4 kIdentityModel{
     1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f,
 };
 
@@ -308,7 +308,7 @@ WorldCameraBasis BuildWorldCameraBasis(const sim::SceneCamera& cam, UVec2 viewpo
     return BuildCameraBasis(cam, viewport);
 }
 
-std::array<f32, 16> NormalizeModelTransform(const std::array<f32, 16>& raw) noexcept {
+ModelMatrix4 NormalizeModelTransform(const ModelMatrix4& raw) noexcept {
     for (const f32 v : raw) {
         if (v != 0.0f) return raw;
     }
@@ -316,7 +316,7 @@ std::array<f32, 16> NormalizeModelTransform(const std::array<f32, 16>& raw) noex
 }
 
 WorldCameraUniform BuildWorldCameraUniform(const WorldCameraBasis& cam, Vec2 uv_scale,
-                                           const std::array<f32, 16>& model) noexcept {
+                                           const ModelMatrix4& model) noexcept {
     const Vec3 eye{cam.target.x - cam.forward.x * cam.distance, cam.target.y - cam.forward.y * cam.distance,
                    cam.target.z - cam.forward.z * cam.distance};
     return WorldCameraUniform{

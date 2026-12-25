@@ -266,14 +266,20 @@ PipelineHandle CreateWorldPipeline(Device& device, const WorldShaderBlobs& shade
     GraphicsPipelineDesc desc{};
     desc.vertex_spirv = shaders.vertex;
     if (hdr) {
-        desc.fragment_spirv = solid_flash ? (depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash)
-                                          : (depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal);
+        if (solid_flash) {
+            desc.fragment_spirv = depth_write ? shaders.frag_hd_flash_cutout : shaders.frag_hd_flash;
+        } else {
+            desc.fragment_spirv = depth_write ? shaders.frag_hd_cutout : shaders.frag_hd_normal;
+        }
         desc.num_fragment_samplers = 2u;
         desc.num_fragment_uniform_buffers = 1u;
         desc.debug_name = "scene_world_hd";
     } else {
-        desc.fragment_spirv = solid_flash ? (depth_write ? shaders.frag_flash_cutout : shaders.frag_flash)
-                                          : (depth_write ? shaders.frag_cutout : shaders.frag_normal);
+        if (solid_flash) {
+            desc.fragment_spirv = depth_write ? shaders.frag_flash_cutout : shaders.frag_flash;
+        } else {
+            desc.fragment_spirv = depth_write ? shaders.frag_cutout : shaders.frag_normal;
+        }
         desc.num_fragment_samplers = 1u;
         desc.debug_name = "scene_world";
     }

@@ -134,7 +134,7 @@ void RebuildCacheIndex(std::vector<T>& items, CachedResourceIndex& cache, GetIdF
 
 template <typename T, typename GetIdFn, typename GetBytesFn>
 void SwapEraseCacheSlot(std::vector<T>& items, CachedResourceIndex& cache, u32 victim, GetIdFn get_id,
-                        GetBytesFn get_bytes) noexcept {
+                        GetBytesFn get_bytes) {
     const auto last = static_cast<u32>(items.size() - 1u);
     cache.Unlink(victim);
     cache.by_id.erase(get_id(items[victim]));
@@ -412,12 +412,12 @@ u64 GameHost::CbCreateMesh(void* host, const contract::MeshDraw* mesh) noexcept 
 void GameHost::CbDestroyMesh(void* host, u64 mesh_handle) noexcept {
     auto* bridge = FindActiveBridge(host, false);
     if (!bridge || mesh_handle == 0u) return;
-    if (bridge->retained_meshes.erase(mesh_handle) > 0u && bridge->track_retired_meshes) {
-        try {
+    try {
+        if (bridge->retained_meshes.erase(mesh_handle) > 0u && bridge->track_retired_meshes) {
             bridge->retired_mesh_ids.push_back(mesh_handle);
-        } catch (...) {
-            // Best-effort retirement notification.
         }
+    } catch (...) {
+        return;
     }
 }
 

@@ -67,9 +67,13 @@ constexpr f32 kGlyphHeightF = 7.0f;
     return true;
 }
 
+constexpr u8 kMaxByteU8 = 255u;
+constexpr usize kChannelLutSize = 256u;
+constexpr usize kLutAreaThreshold = 256u;
+
 [[nodiscard]] u8 ClampByte(f32 v) noexcept {
     if (!(v > 0.0f)) return 0u;
-    if (v >= 1.0f) return 255u;
+    if (v >= 1.0f) return kMaxByteU8;
     const f32 scaled = v * kByteMaxF;
     const auto trunc = static_cast<u32>(scaled);
     return static_cast<u8>(trunc + static_cast<u32>((scaled - static_cast<f32>(trunc)) >= 0.5f));
@@ -100,7 +104,7 @@ void FillPackedRgba(u8* dst, usize pixel_count, u32 packed) noexcept {
     }
 }
 
-using ChannelLut = std::array<u8, 256u>;
+using ChannelLut = std::array<u8, kChannelLutSize>;
 
 struct QuadBlendLuts {
     ChannelLut r{};
@@ -216,9 +220,9 @@ void RasterQuad(u8* out, u32 vp_w, u32 vp_h, const RenderQuad2D& q) noexcept {
     const f32 alpha = std::clamp(q.rgba.w, 0.0f, 1.0f);
     if (alpha <= 0.0f && q.blend != BlendMode::Alpha) return;
 
-    const usize span_w = static_cast<usize>(b.x1 - b.x0);
+    const auto span_w = static_cast<usize>(b.x1 - b.x0);
     if (alpha >= 1.0f && q.blend == BlendMode::Alpha) {
-        const u32 packed = PackRgba(ClampByte(q.rgba.x), ClampByte(q.rgba.y), ClampByte(q.rgba.z), 255u);
+        const u32 packed = PackRgba(ClampByte(q.rgba.x), ClampByte(q.rgba.y), ClampByte(q.rgba.z), kMaxByteU8);
         for (u32 y = b.y0; y < b.y1; ++y) {
             u8* dst = out + (static_cast<usize>(y) * static_cast<usize>(vp_w) + static_cast<usize>(b.x0)) *
                                 kRgbaBytesPerPixel;
@@ -228,7 +232,7 @@ void RasterQuad(u8* out, u32 vp_w, u32 vp_h, const RenderQuad2D& q) noexcept {
     }
 
     const usize area = span_w * static_cast<usize>(b.y1 - b.y0);
-    if (area >= 256u) {
+    if (area >= kLutAreaThreshold) {
         QuadBlendLuts luts{};
         BuildQuadBlendLuts(q.rgba.x, q.rgba.y, q.rgba.z, q.rgba.w, q.blend, luts);
         for (u32 y = b.y0; y < b.y1; ++y) {

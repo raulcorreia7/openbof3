@@ -15,6 +15,8 @@ constexpr u64 kStampHashMix = 0x9e3779b97f4a7c15ULL;
 constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
 constexpr u64 kFnvPrime = 1099511628211ULL;
 constexpr u32 kStampWidthShift = 32u;
+constexpr u32 kStampShiftLeft = 6u;
+constexpr u32 kModelActiveBitShift = 32u;
 constexpr usize kRgbaBytesPerPixel = 4u;
 constexpr u32 kTilePixels = 16u;
 constexpr u8 kTileBlendSemiMask = 1u;
@@ -112,7 +114,7 @@ constexpr std::array<f32, 8> kFacingAnglesRad{{
     if (bytes.empty()) return dim;
     const std::string_view sv{reinterpret_cast<const char*>(bytes.data()), bytes.size()};
     const u64 data = ankerl::unordered_dense::hash<std::string_view>{}(sv);
-    return dim ^ (data + kStampHashMix + (dim << 6u) + (dim >> 2u));
+    return dim ^ (data + kStampHashMix + (dim << kStampShiftLeft) + (dim >> 2u));
 }
 
 void UploadRawCached(const openbof::HostServiceTable* services, ankerl::unordered_dense::map<u64, u64>& cache,
@@ -692,7 +694,7 @@ constexpr std::array<f32, 16> kIdentityTransform{{
     u64 hash = kFnvOffsetBasis;
     for (const auto& p : area.placements) {
         if (!p.model_index.has_value()) continue;
-        hash ^= u64{p.id} ^ (p.Active(story, area) ? (1ULL << 32u) : 0ULL);
+        hash ^= u64{p.id} ^ (p.Active(story, area) ? (1ULL << kModelActiveBitShift) : 0ULL);
         hash *= kFnvPrime;
     }
     return hash;

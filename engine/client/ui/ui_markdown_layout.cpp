@@ -325,10 +325,7 @@ void UIMarkdownLayoutCache::Invalidate() noexcept {
 }
 
 bool UIMarkdownLayoutCache::IsValid() const noexcept {
-    for (const EntryKey& key : m_keys) {
-        if (key.valid) return true;
-    }
-    return false;
+    return std::ranges::any_of(m_keys, [](const EntryKey& key) { return key.valid; });
 }
 
 } // namespace client

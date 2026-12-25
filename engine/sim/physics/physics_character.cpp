@@ -56,7 +56,7 @@ void GatherStaticCandidates(SpatialHashGrid& grid, Span<const usize> large_indic
     grid.QueryAabb(qbox, query_entities);
     out_candidates.clear();
     for (const entt::entity e : query_entities) {
-        const usize idx = static_cast<usize>(entt::to_integral(e));
+        const auto idx = static_cast<usize>(entt::to_integral(e));
         if (!has_min_index || idx > min_index) out_candidates.push_back(idx);
     }
     for (const usize idx : large_indices) {
