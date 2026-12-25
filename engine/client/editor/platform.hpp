@@ -169,6 +169,7 @@ public:
     [[nodiscard]] void* NativeWindow() const noexcept { return m_host.NativeWindow(); }
     [[nodiscard]] bool IsKeyDown(u32 scancode) const noexcept { return m_host.IsKeyDown(scancode); }
     [[nodiscard]] bool HasFocus() const noexcept { return m_host.HasFocus(); }
+    [[nodiscard]] f32 DisplayRefreshHz() const noexcept { return m_host.DisplayRefreshHz(); }
     [[nodiscard]] u32 InputMask() const noexcept { return m_input_mask; }
     // Includes wheel steps and taps released before the end of the last poll.
     [[nodiscard]] u32 PressedMask() const noexcept { return m_pressed_mask; }

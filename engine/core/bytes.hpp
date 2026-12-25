@@ -3,9 +3,11 @@
 #include <engine/core/scalars.hpp>
 
 #include <array>
+#include <bit>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -32,6 +34,15 @@ template <std::unsigned_integral T, bool big_endian>
 
 template <std::unsigned_integral T, bool big_endian, byte_like B>
 [[nodiscard]] constexpr T Load(const B* bytes) noexcept {
+    if !consteval {
+        T value{};
+        std::memcpy(&value, bytes, sizeof(T));
+        if constexpr ((big_endian && std::endian::native == std::endian::little) ||
+                      (!big_endian && std::endian::native == std::endian::big)) {
+            value = std::byteswap(value);
+        }
+        return value;
+    }
     T value = 0;
     for (core::usize i = 0; i < sizeof(T); ++i)
         value = static_cast<T>(value | static_cast<T>(static_cast<T>(Octet(bytes[i])) << ShiftOf<T, big_endian>(i)));
@@ -39,6 +50,14 @@ template <std::unsigned_integral T, bool big_endian, byte_like B>
 }
 
 template <std::unsigned_integral T, bool big_endian, byte_like B> constexpr void Store(B* bytes, T value) noexcept {
+    if !consteval {
+        if constexpr ((big_endian && std::endian::native == std::endian::little) ||
+                      (!big_endian && std::endian::native == std::endian::big)) {
+            value = std::byteswap(value);
+        }
+        std::memcpy(bytes, &value, sizeof(T));
+        return;
+    }
     for (core::usize i = 0; i < sizeof(T); ++i)
         bytes[i] = static_cast<B>(static_cast<core::u8>(value >> ShiftOf<T, big_endian>(i)));
 }

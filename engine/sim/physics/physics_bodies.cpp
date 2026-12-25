@@ -26,7 +26,7 @@ namespace {
     const std::array<f32, kAxisCount> bmax{box.max.x, box.max.y, box.max.z};
 
     for (usize axis = 0u; axis < kAxisCount; ++axis) {
-        if (NearZero(d[axis], kRayDirEps)) {
+        if (core::NearZero(d[axis], kRayDirEps)) {
             if (o[axis] < bmin[axis] || o[axis] > bmax[axis]) return false;
             continue;
         }

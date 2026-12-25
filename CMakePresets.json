@@ -120,13 +120,80 @@
       }
     },
     {
+      "name": "macos-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "BUILD_TESTING": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "ENABLE_STRICT_WARNINGS": "ON"
+      }
+    },
+    {
+      "name": "macos-dev",
+      "displayName": "macOS Fast Dev (Ninja, -Og -g1, PCH)",
+      "inherits": "macos-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-Og -g1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1",
+        "ENGINE_PCH": "ON"
+      }
+    },
+    {
+      "name": "macos-release",
+      "displayName": "macOS RelWithDebInfo (Ninja)",
+      "inherits": "macos-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "windows-base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "BUILD_TESTING": "ON",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "ENABLE_STRICT_WARNINGS": "ON"
+      }
+    },
+    {
+      "name": "windows-dev",
+      "displayName": "Windows Fast Dev (Ninja, PCH)",
+      "inherits": "windows-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ENGINE_PCH": "ON"
+      }
+    },
+    {
+      "name": "windows-release",
+      "displayName": "Windows RelWithDebInfo (Ninja)",
+      "inherits": "windows-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
       "name": "wasm-base",
       "hidden": true,
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
-      "toolchainFile": "/usr/lib/emscripten/cmake/Modules/Platform/Emscripten.cmake",
+      "toolchainFile": "${sourceDir}/cmake/EmscriptenToolchain.cmake",
       "environment": {
-        "PATH": "/usr/lib/emscripten:$penv{PATH}",
         "EM_CACHE": "${sourceDir}/build/.em_cache"
       },
       "cacheVariables": {
@@ -207,6 +274,22 @@
         "bof3_game",
         "bof3_importer"
       ]
+    },
+    {
+      "name": "macos-dev",
+      "configurePreset": "macos-dev"
+    },
+    {
+      "name": "macos-release",
+      "configurePreset": "macos-release"
+    },
+    {
+      "name": "windows-dev",
+      "configurePreset": "windows-dev"
+    },
+    {
+      "name": "windows-release",
+      "configurePreset": "windows-release"
     },
     {
       "name": "wasm-dev",

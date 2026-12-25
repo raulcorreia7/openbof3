@@ -58,17 +58,13 @@ namespace core::math {
     return Conjugate(q) * (1.0f / len_sq);
 }
 
-// 15-multiply Rodrigues vector rotation by a unit quaternion.
 [[nodiscard]] constexpr Vec3 Rotate(const Quat& q, const Vec3& v) noexcept {
-    const Vec3 u{q.x, q.y, q.z};
-    const Vec3 t = 2.0f * glm::cross(u, v);
-    return v + q.w * t + glm::cross(u, t);
+    return q * v;
 }
 
 [[nodiscard]] inline Quat QuatFromAxisAngle(const Vec3& axis, f32 angle_rad) noexcept {
     const Vec3 n = SafeNormalize(axis, Vec3{0.0f, 1.0f, 0.0f});
-    const auto sc = Sincos(0.5f * angle_rad);
-    return Normalize(Quat{sc.c, n.x * sc.s, n.y * sc.s, n.z * sc.s});
+    return Normalize(glm::angleAxis(angle_rad, n));
 }
 
 // Tait-Bryan (x = pitch, y = yaw, z = roll) radians matching GLM euler conventions.

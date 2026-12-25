@@ -131,7 +131,7 @@ Expected<Table, Str> ParseText(StrView text) {
     if (!result) {
         return std::unexpected(Str{result.error().description()});
     }
-    return convert_table(result.table());
+    return ConvertTable(result.table());
 #endif
 }
 

@@ -77,15 +77,27 @@ function(_fmt_run_parallel label cmd_list flags files out_rc)
 	if(_total EQUAL 0)
 		return()
 	endif()
-	find_program(_xargs_bin xargs)
-	if(_xargs_bin AND NOT WIN32)
+	find_program(_py_bin NAMES python3 python)
+	if(_py_bin)
 		string(JOIN "\n" _joined ${files})
 		set(_list_file "${CMAKE_CURRENT_BINARY_DIR}/.fmt_${label}_files.txt")
 		file(WRITE "${_list_file}" "${_joined}\n")
+		set(_py_code
+			"import concurrent.futures, pathlib, subprocess, sys\n"
+			"jobs = int(sys.argv[1])\n"
+			"list_path = sys.argv[2]\n"
+			"cmd = sys.argv[3:]\n"
+			"files = [l for l in pathlib.Path(list_path).read_text(encoding='utf-8').splitlines() if l]\n"
+			"chunks = [files[i:i+64] for i in range(0, len(files), 64)]\n"
+			"def run(c): return subprocess.run(cmd + c).returncode\n"
+			"with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as ex:\n"
+			"    rcs = list(ex.map(run, chunks))\n"
+			"sys.exit(0 if all(r == 0 for r in rcs) else 1)\n"
+		)
+		string(CONCAT _py_script ${_py_code})
 		execute_process(
-			COMMAND "${_xargs_bin}" -n 64 -P "${JOBS}" ${cmd_list} ${flags}
+			COMMAND "${_py_bin}" -B -c "${_py_script}" "${JOBS}" "${_list_file}" ${cmd_list} ${flags}
 			WORKING_DIRECTORY "${ROOT}"
-			INPUT_FILE "${_list_file}"
 			RESULT_VARIABLE _rc
 		)
 		file(REMOVE "${_list_file}")

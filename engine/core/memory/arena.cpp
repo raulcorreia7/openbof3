@@ -230,8 +230,8 @@ bool Arena::Owns(const void* ptr) const noexcept {
 
 ArenaTemp Scratch(Span<const Arena* const> conflicts) noexcept {
     thread_local std::array<Arena, 2> tls_scratch{
-        Arena{usize{64} * kBytesPerMiB, kDefaultVirtualCommitGranularity, "scratch_0", MemTag::Scratch},
-        Arena{usize{64} * kBytesPerMiB, kDefaultVirtualCommitGranularity, "scratch_1", MemTag::Scratch},
+        Arena{kDefaultScratchReserveBytes, kDefaultVirtualCommitGranularity, "scratch_0", MemTag::Scratch},
+        Arena{kDefaultScratchReserveBytes, kDefaultVirtualCommitGranularity, "scratch_1", MemTag::Scratch},
     };
     const bool conflict0 = std::ranges::contains(conflicts, &tls_scratch[0]);
     return ArenaTemp{conflict0 ? tls_scratch[1] : tls_scratch[0]};

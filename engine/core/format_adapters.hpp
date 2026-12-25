@@ -70,6 +70,7 @@ struct DecodedImage {
 };
 
 [[nodiscard]] Expected<DecodedImage, AssetError> DecodeImage(ByteSpan raw, const ImageDecodeLimits& limits = {});
+[[nodiscard]] Expected<std::vector<byte>, Str> EncodePNG(u32 width, u32 height, ByteSpan rgba8);
 
 struct DecodedKTX2Level {
     u64 byte_offset = 0;

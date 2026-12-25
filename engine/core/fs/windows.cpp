@@ -31,7 +31,7 @@ io::VfsError error_of(unsigned long error) noexcept {
     switch (error) {
     case ERROR_FILE_NOT_FOUND:
     case ERROR_PATH_NOT_FOUND:
-        return io::VfsError::not_found;
+        return io::VfsError::NotFound;
     case ERROR_ACCESS_DENIED:
     case ERROR_PRIVILEGE_NOT_HELD:
     case ERROR_SHARING_VIOLATION:
@@ -40,9 +40,9 @@ io::VfsError error_of(unsigned long error) noexcept {
     case ERROR_CANT_ACCESS_FILE:
     case ERROR_CANT_RESOLVE_FILENAME:
     case ERROR_NO_UNICODE_TRANSLATION:
-        return io::VfsError::denied;
+        return io::VfsError::Denied;
     default:
-        return io::VfsError::io;
+        return io::VfsError::Io;
     }
 }
 
@@ -108,7 +108,7 @@ std::expected<std::wstring, VfsError> final_path_of(HANDLE file) {
         }
         out.resize(static_cast<usize>(length));
     }
-    return std::unexpected(VfsError::io);
+    return std::unexpected(VfsError::Io);
 }
 
 std::expected<directory_handle, VfsError> open_child(const directory_handle& parent, std::wstring_view name,
@@ -120,8 +120,8 @@ std::expected<directory_handle, VfsError> open_child(const directory_handle& par
         if (opened) {
             auto status = detail::status_of_handle(opened.get());
             if (!status) return std::unexpected(status.error());
-            if (status->reparse) return std::unexpected(VfsError::denied);
-            if (!status->directory) return std::unexpected(create ? VfsError::denied : VfsError::not_found);
+            if (status->reparse) return std::unexpected(VfsError::Denied);
+            if (!status->directory) return std::unexpected(create ? VfsError::Denied : VfsError::NotFound);
             return std::make_shared<directory_node>(std::move(opened), child_path, parent);
         }
 
@@ -133,7 +133,7 @@ std::expected<directory_handle, VfsError> open_child(const directory_handle& par
         if (directory_error == ERROR_ALREADY_EXISTS) continue;
         return std::unexpected(error_of(directory_error));
     }
-    return std::unexpected(VfsError::denied);
+    return std::unexpected(VfsError::Denied);
 }
 
 bool is_dot_name(const wchar_t* name) {
@@ -146,12 +146,12 @@ std::expected<void, VfsError> visit_entry(const directory_node& node, const WIN3
     try {
         name = core::PathToUtf8(std::filesystem::path{std::wstring(data.cFileName)});
     } catch (...) {
-        return std::unexpected(VfsError::io);
+        return std::unexpected(VfsError::Io);
     }
     const std::wstring entry_path = detail::join_path(node.path_, data.cFileName);
     auto status = detail::status_at_path(entry_path);
     if (!status) {
-        if (status.error() == VfsError::not_found) return {};
+        if (status.error() == VfsError::NotFound) return {};
         return std::unexpected(status.error());
     }
     return visit(name, *status);
@@ -165,7 +165,7 @@ namespace platform::backend::detail {
 
 std::expected<std::wstring, io::VfsError> host_path(const std::filesystem::path& path) {
     std::wstring native = path.native();
-    if (native.contains(L'\0') || is_device_namespace(native)) return std::unexpected(io::VfsError::denied);
+    if (native.contains(L'\0') || is_device_namespace(native)) return std::unexpected(io::VfsError::Denied);
     return native;
 }
 
@@ -179,19 +179,19 @@ std::wstring join_path(const std::wstring& base, std::wstring_view name) {
 }
 
 std::expected<std::wstring, io::VfsError> component_name(std::string_view text) {
-    if (text.empty()) return std::unexpected(io::VfsError::not_found);
-    if (text == "." || text == "..") return std::unexpected(io::VfsError::denied);
-    if (text.find_first_of("\\/:") != std::string_view::npos) return std::unexpected(io::VfsError::denied);
+    if (text.empty()) return std::unexpected(io::VfsError::NotFound);
+    if (text == "." || text == "..") return std::unexpected(io::VfsError::Denied);
+    if (text.find_first_of("\\/:") != std::string_view::npos) return std::unexpected(io::VfsError::Denied);
     auto path = core::PathFromUtf8(text);
-    if (path.empty()) return std::unexpected(io::VfsError::denied);
+    if (path.empty()) return std::unexpected(io::VfsError::Denied);
     return path.native();
 }
 
-std::expected<entry_status, io::VfsError> status_of_handle(HANDLE file) {
-    if (::GetFileType(file) != FILE_TYPE_DISK) return std::unexpected(io::VfsError::denied);
+std::expected<EntryStatus, io::VfsError> status_of_handle(HANDLE file) {
+    if (::GetFileType(file) != FILE_TYPE_DISK) return std::unexpected(io::VfsError::Denied);
     BY_HANDLE_FILE_INFORMATION info{};
     if (!::GetFileInformationByHandle(file, &info)) return std::unexpected(error_of(::GetLastError()));
-    entry_status status;
+    EntryStatus status;
     status.reparse = (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
     status.directory = !status.reparse && (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
     const bool device = (info.dwFileAttributes & FILE_ATTRIBUTE_DEVICE) != 0;
@@ -201,7 +201,7 @@ std::expected<entry_status, io::VfsError> status_of_handle(HANDLE file) {
     return status;
 }
 
-std::expected<entry_status, io::VfsError> status_at_path(const std::wstring& path) {
+std::expected<EntryStatus, io::VfsError> status_at_path(const std::wstring& path) {
     handle opened(::CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, file_share, nullptr, OPEN_EXISTING, directory_flags,
                                 nullptr));
     if (!opened) return std::unexpected(error_of(::GetLastError()));
@@ -214,7 +214,7 @@ std::expected<opened_file, io::VfsError> open_regular_at_path(const std::wstring
     if (!opened) return std::unexpected(error_of(::GetLastError()));
     auto status = status_of_handle(opened.get());
     if (!status) return std::unexpected(status.error());
-    if (status->reparse || !status->regular) return std::unexpected(io::VfsError::denied);
+    if (status->reparse || !status->regular) return std::unexpected(io::VfsError::Denied);
     return opened_file{std::move(opened), status->size};
 }
 
@@ -222,8 +222,8 @@ std::expected<opened_file, io::VfsError> open_regular_at_path(const std::wstring
 
 namespace platform::backend {
 
-std::expected<directory_handle, io::VfsError> open_root(const std::filesystem::path& path, root_access access) {
-    if (access == root_access::write) {
+std::expected<directory_handle, io::VfsError> OpenRoot(const std::filesystem::path& path, RootAccess access) {
+    if (access == RootAccess::Write) {
         std::error_code error;
         std::filesystem::create_directories(path, error);
         if (error) return std::unexpected(error_of(static_cast<DWORD>(error.value())));
@@ -231,19 +231,19 @@ std::expected<directory_handle, io::VfsError> open_root(const std::filesystem::p
     auto native = detail::host_path(path);
     if (!native) return std::unexpected(native.error());
     handle opened(::CreateFileW(native->c_str(), directory_access, directory_share, nullptr, OPEN_EXISTING,
-                                access == root_access::write ? directory_flags : FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+                                access == RootAccess::Write ? directory_flags : FILE_FLAG_BACKUP_SEMANTICS, nullptr));
     if (!opened) return std::unexpected(error_of(::GetLastError()));
     auto status = detail::status_of_handle(opened.get());
     if (!status) return std::unexpected(status.error());
-    if (!status->directory) return std::unexpected(io::VfsError::denied);
+    if (!status->directory) return std::unexpected(io::VfsError::Denied);
     auto path_on_disk = final_path_of(opened.get());
     if (!path_on_disk) return std::unexpected(path_on_disk.error());
     return std::make_shared<directory_node>(std::move(opened), std::move(*path_on_disk), nullptr);
 }
 
-std::expected<directory_handle, io::VfsError> open_directory(const directory_handle& root, std::string_view relative,
-                                                             bool create) {
-    if (!root) return std::unexpected(io::VfsError::io);
+std::expected<directory_handle, io::VfsError> OpenDirectory(const directory_handle& root, std::string_view relative,
+                                                            bool create) {
+    if (!root) return std::unexpected(io::VfsError::Io);
     auto current = root;
     if (relative.empty()) return current;
 
@@ -262,8 +262,8 @@ std::expected<directory_handle, io::VfsError> open_directory(const directory_han
     return current;
 }
 
-std::expected<void, io::VfsError> for_each_entry(const directory_handle& opened, const entry_visitor& visit) {
-    if (!opened) return std::unexpected(io::VfsError::io);
+std::expected<void, io::VfsError> ForEachEntry(const directory_handle& opened, const entry_visitor& visit) {
+    if (!opened) return std::unexpected(io::VfsError::Io);
     const auto& node = *opened;
     const std::wstring pattern = detail::join_path(node.path_, L"*");
     WIN32_FIND_DATAW data{};
@@ -287,8 +287,8 @@ std::expected<void, io::VfsError> for_each_entry(const directory_handle& opened,
     }
 }
 
-std::expected<entry_status, io::VfsError> stat_entry(const directory_handle& opened, std::string_view name) {
-    if (!opened) return std::unexpected(io::VfsError::io);
+std::expected<EntryStatus, io::VfsError> StatEntry(const directory_handle& opened, std::string_view name) {
+    if (!opened) return std::unexpected(io::VfsError::Io);
     auto wide = detail::component_name(name);
     if (!wide) return std::unexpected(wide.error());
     const auto& node = *opened;
@@ -296,7 +296,7 @@ std::expected<entry_status, io::VfsError> stat_entry(const directory_handle& ope
 }
 
 // Files are flushed before a write-through rename. There is no separate Win32 directory fsync.
-std::expected<void, io::VfsError> flush_directory(const directory_handle&) {
+std::expected<void, io::VfsError> FlushDirectory(const directory_handle&) {
     return {};
 }
 

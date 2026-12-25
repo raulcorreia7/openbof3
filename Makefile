@@ -14,7 +14,7 @@ GAME_BUILD_DIR = build/$(GAME_PRESET)
 BUNDLE_DIR ?= build/openbof-linux
 CMAKE_ARGS ?=
 ifeq ($(origin JOBS),undefined)
-JOBS := $(shell nproc 2>/dev/null || echo 4)
+JOBS := $(shell nproc 2>/dev/null || sysctl -n hw.logicalcpu 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 endif
 # Nested CMake builds inherit the requested parallelism as well.
 export CMAKE_BUILD_PARALLEL_LEVEL ?= $(JOBS)

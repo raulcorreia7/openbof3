@@ -59,6 +59,7 @@ using core::format::image::BackendName;
 using core::format::image::Decode;
 using core::format::image::DecodedImage;
 using core::format::image::DecodedKTX2Header;
+using core::format::image::EncodePNG;
 using core::format::image::ImageDecodeLimits;
 } // namespace core::image
 

@@ -115,7 +115,8 @@ public:
 
     [[nodiscard]] void* NativeWindow() const noexcept { return m_window; }
     [[nodiscard]] bool IsKeyDown(u32 scancode) const noexcept;
-    [[nodiscard]] bool HasFocus() const noexcept { return m_has_focus; }
+    [[nodiscard]] bool HasFocus() const noexcept;
+    [[nodiscard]] f32 DisplayRefreshHz() const noexcept;
     [[nodiscard]] u32 LastPressedScancode() const noexcept { return m_last_pressed_scancode; }
     void SetTextInputEnabled(bool enabled) noexcept;
     [[nodiscard]] bool TextInputEnabled() const noexcept { return m_text_input_enabled; }

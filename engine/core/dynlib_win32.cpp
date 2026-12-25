@@ -20,7 +20,7 @@ std::atomic<u64> g_win_tmp_seq{0};
 } // namespace
 
 Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
-    const auto name = path_from_utf8(prefix.empty() ? StrView("engine_tmp_") : prefix);
+    const auto name = PathFromUtf8(prefix.empty() ? StrView("engine_tmp_") : prefix);
     if (name.empty() || name.has_parent_path()) return std::unexpected(Str("invalid temp directory prefix"));
     std::error_code ec;
     const std::filesystem::path base = std::filesystem::temp_directory_path(ec);
@@ -29,12 +29,12 @@ Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
     }
 
     // Only the creator owns the directory and may remove its tree after unloading.
-    const Str stem = path_to_utf8(name) + std::to_string(static_cast<u64>(::GetCurrentProcessId())) + "_";
+    const Str stem = PathToUtf8(name) + std::to_string(static_cast<u64>(::GetCurrentProcessId())) + "_";
     for (u32 attempt = 0; attempt < kMaxTempDirAttempts; ++attempt) {
         const u64 seq = g_win_tmp_seq.fetch_add(1u, std::memory_order_relaxed) + 1u;
-        const std::filesystem::path dir = base / path_from_utf8(stem + std::to_string(seq));
+        const std::filesystem::path dir = base / PathFromUtf8(stem + std::to_string(seq));
         ec.clear();
-        if (std::filesystem::create_directory(dir, ec)) return path_to_utf8(dir);
+        if (std::filesystem::create_directory(dir, ec)) return PathToUtf8(dir);
         if (ec && ec != std::errc::file_exists) {
             return std::unexpected(Str("failed to create private temp dir: ") + ec.message());
         }
@@ -44,7 +44,7 @@ Expected<Str, Str> CreatePrivateTempDir(StrView prefix) {
 
 bool DynLib::Open(StrView path) noexcept {
     Close();
-    const auto native = path_from_utf8(path);
+    const auto native = PathFromUtf8(path);
     if (native.empty()) return false;
     m_handle = static_cast<void*>(::LoadLibraryW(native.c_str()));
     return m_handle != nullptr;
@@ -63,7 +63,7 @@ void* DynLib::Symbol(cstr name) const noexcept {
 }
 
 bool DynLib::IsModuleMapped(StrView path_substring) noexcept {
-    const auto native = path_from_utf8(path_substring);
+    const auto native = PathFromUtf8(path_substring);
     if (native.empty()) return false;
     return ::GetModuleHandleW(native.c_str()) != nullptr;
 }

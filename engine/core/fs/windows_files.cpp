@@ -20,8 +20,8 @@ public:
 
     [[nodiscard]] u64 size() const noexcept override { return file_.size; }
 
-    [[nodiscard]] std::expected<usize, io::ReadError> read_at(u64 offset, std::span<std::byte> out) const override {
-        if (offset > file_.size) return std::unexpected(io::ReadError::out_of_range);
+    [[nodiscard]] std::expected<usize, io::ReadError> ReadAt(u64 offset, std::span<std::byte> out) const override {
+        if (offset > file_.size) return std::unexpected(io::ReadError::OutOfRange);
         const auto wanted = static_cast<usize>(std::min<u64>(out.size(), file_.size - offset));
         usize count = 0;
         while (count < wanted) {
@@ -34,9 +34,9 @@ public:
             DWORD received = 0;
             // Explicit offsets keep parallel reads on one handle independent and leave its file position alone.
             if (!::ReadFile(file_.file.get(), out.data() + count, chunk, &received, &overlapped))
-                return std::unexpected(io::ReadError::source_failed);
+                return std::unexpected(io::ReadError::SourceFailed);
             // A file that shrank after it was opened cannot keep the size it promised.
-            if (received == 0) return std::unexpected(io::ReadError::source_failed);
+            if (received == 0) return std::unexpected(io::ReadError::SourceFailed);
             count += static_cast<usize>(received);
         }
         return count;
@@ -64,8 +64,8 @@ std::expected<void, DWORD> flush_file(HANDLE file) {
 
 std::expected<void, DWORD> replace_native_paths(const std::wstring& source, const std::wstring& target) {
     const auto target_status = detail::status_at_path(target);
-    if (!target_status && target_status.error() != io::VfsError::not_found)
-        return std::unexpected(target_status.error() == io::VfsError::denied ? ERROR_ACCESS_DENIED : ERROR_GEN_FAILURE);
+    if (!target_status && target_status.error() != io::VfsError::NotFound)
+        return std::unexpected(target_status.error() == io::VfsError::Denied ? ERROR_ACCESS_DENIED : ERROR_GEN_FAILURE);
     if (target_status && target_status->directory) return std::unexpected(ERROR_ACCESS_DENIED);
     // A reparse point is not a mounted file. Detach it before publishing the replacement.
     if (target_status && target_status->reparse && !::DeleteFileW(target.c_str()))
@@ -85,15 +85,23 @@ std::wstring temporary_suffix(u64 instance, u64 sequence) {
 
 } // namespace
 
-std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> open_file(const directory_handle& opened,
-                                                                       std::string_view name) {
-    if (!opened) return std::unexpected(io::VfsError::io);
+std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenFile(const directory_handle& opened,
+                                                                      std::string_view name) {
+    if (!opened) return std::unexpected(io::VfsError::Io);
     auto wide = detail::component_name(name);
     if (!wide) return std::unexpected(wide.error());
     const auto& node = *opened;
     auto file = detail::open_regular_at_path(detail::join_path(node.path_, *wide));
     if (!file) return std::unexpected(file.error());
     return std::make_unique<file_source>(std::move(*file));
+}
+
+std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> OpenRelative(const directory_handle& root,
+                                                                          std::string_view path) {
+    const PathParts parts = Split(path);
+    auto parent = OpenDirectory(root, parts.parent, false);
+    if (!parent) return std::unexpected(parent.error());
+    return OpenFile(*parent, parts.name);
 }
 
 } // namespace platform::backend
@@ -132,18 +140,18 @@ std::expected<opened_file, io::VfsError> open_path_file(const std::filesystem::p
 
 namespace platform::backend {
 
-std::string temporary_name(std::string_view name, u64 instance, u64 sequence) {
+std::string TemporaryName(std::string_view name, u64 instance, u64 sequence) {
     const std::wstring suffix = temporary_suffix(instance, sequence);
-    return std::string(name) + core::path_to_utf8(std::filesystem::path{suffix});
+    return std::string(name) + core::PathToUtf8(std::filesystem::path{suffix});
 }
 
 std::wstring temporary_path(std::wstring_view path, u64 instance, u64 sequence) {
     return std::wstring(path) + temporary_suffix(instance, sequence);
 }
 
-std::expected<void, io::VfsError> replace_file_contents(const directory_handle& parent, std::string_view name,
-                                                        std::string_view temporary, std::span<const std::byte> bytes) {
-    if (!parent) return std::unexpected(io::VfsError::io);
+std::expected<void, io::VfsError> ReplaceFileContents(const directory_handle& parent, std::string_view name,
+                                                      std::string_view temporary, std::span<const std::byte> bytes) {
+    if (!parent) return std::unexpected(io::VfsError::Io);
     auto wide_name = detail::component_name(name);
     if (!wide_name) return std::unexpected(wide_name.error());
     auto wide_temporary = detail::component_name(temporary);
@@ -155,8 +163,8 @@ std::expected<void, io::VfsError> replace_file_contents(const directory_handle& 
     return {};
 }
 
-std::expected<void, io::VfsError> remove_entry(const directory_handle& parent, std::string_view name) {
-    if (!parent) return std::unexpected(io::VfsError::io);
+std::expected<void, io::VfsError> RemoveEntry(const directory_handle& parent, std::string_view name) {
+    if (!parent) return std::unexpected(io::VfsError::Io);
     auto wide = detail::component_name(name);
     if (!wide) return std::unexpected(wide.error());
     const auto& node = *parent;
@@ -177,17 +185,17 @@ namespace platform {
 namespace {
 
 [[noreturn]] void throw_os_error(const std::filesystem::path& path, DWORD error) {
-    throw std::system_error(static_cast<i32>(error), std::system_category(), core::path_to_utf8(path));
+    throw std::system_error(static_cast<i32>(error), std::system_category(), core::PathToUtf8(path));
 }
 
 } // namespace
 
-void replace_file(const std::filesystem::path& path, std::string_view bytes) {
+void ReplaceFile(const std::filesystem::path& path, std::string_view bytes) {
     const auto parent_path = path.parent_path();
     if (!parent_path.empty()) {
         std::error_code error;
         std::filesystem::create_directories(parent_path, error);
-        if (error) throw std::system_error(error, core::path_to_utf8(path));
+        if (error) throw std::system_error(error, core::PathToUtf8(path));
     }
     auto native = backend::detail::host_path(path);
     if (!native) throw_os_error(path, ERROR_ACCESS_DENIED);
