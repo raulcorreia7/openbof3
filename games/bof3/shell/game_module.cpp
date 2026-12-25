@@ -72,13 +72,35 @@ bool ModuleDeserialize(const openbof::HostServiceTable* services, const openbof:
     return slot->host->Deserialize(ByteSpan{reinterpret_cast<const byte*>(state->data), state->size});
 }
 
+bool ModuleReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* mod_paths, usize mod_count) {
+    ShellInstanceSlot* slot = Slot(services);
+    if (slot == nullptr || slot->host == nullptr) return false;
+    return slot->host->ReloadMods(services, mod_paths, mod_count);
+}
+
+bool ModuleQueryDomainJson(const openbof::HostServiceTable* services, openbof::StrView domain_name, char* out_json,
+                           usize capacity, usize* out_size) {
+    ShellInstanceSlot* slot = Slot(services);
+    if (slot == nullptr || slot->host == nullptr) return false;
+    const StrView domain = domain_name.utf8 != nullptr ? StrView{domain_name.utf8, domain_name.size} : StrView{};
+    return slot->host->QueryDomainJson(domain, out_json, capacity, out_size);
+}
+
+bool ModuleExecDevCommand(const openbof::HostServiceTable* services, openbof::StrView command_line, char* out_reply,
+                          usize capacity, usize* out_size) {
+    ShellInstanceSlot* slot = Slot(services);
+    if (slot == nullptr || slot->host == nullptr) return false;
+    const StrView cmd = command_line.utf8 != nullptr ? StrView{command_line.utf8, command_line.size} : StrView{};
+    return slot->host->ExecDevCommand(cmd, out_reply, capacity, out_size);
+}
+
 const openbof::GameModuleContract kShellModuleApi{
     openbof::kContractABIVersion,
     static_cast<u32>(sizeof(openbof::GameModuleContract)),
     bof3::shell::kShellStateSchemaVersion,
     openbof::kModuleFlagHotReloadable | openbof::kModuleFlagStateHandover | openbof::kModuleFlagRenderExtract,
     "bof3",
-    "0.4.0",
+    "0.5.0",
     &ModuleLoad,
     &ModuleQuiesce,
     &ModuleUnload,
@@ -86,6 +108,9 @@ const openbof::GameModuleContract kShellModuleApi{
     &ModuleRenderExtract,
     &ModuleSerialize,
     &ModuleDeserialize,
+    &ModuleReloadMods,
+    &ModuleQueryDomainJson,
+    &ModuleExecDevCommand,
 };
 
 } // namespace

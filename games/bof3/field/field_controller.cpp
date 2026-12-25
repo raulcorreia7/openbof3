@@ -681,18 +681,7 @@ void FieldController::StepGather() {
     }
 }
 
-FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area, const FieldInput& input) {
-    FieldTickReport report{};
-
-    if (m_swirl.Active()) {
-        m_swirl.Tick();
-        report.battle_triggered = true;
-        report.swirl_completed = m_swirl.Finished();
-        m_camera.Tick({}, m_party[0].position);
-        return report;
-    }
-
-    // 1. PartyWalk leader intent arbitration.
+PartyWalk::Intent FieldController::EvaluateLeaderIntent(const FieldInput& input) {
     g_tls_interact_flag = input.interact;
     g_tls_switch_flag = input.switch_leader;
     g_tls_personal_flag = input.personal_action;
@@ -711,7 +700,160 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
         .turning = []() -> i32 { return 0; },
         .input = []() -> i32 { return g_tls_has_input ? 1 : 0; },
     };
-    report.leader_intent = m_party_walk.leader(m_switch_active || m_jump_active, leader_probe);
+    return m_party_walk.leader(m_switch_active || m_jump_active, leader_probe);
+}
+
+std::vector<PersonalActionHitResult> FieldController::StepPersonalAction(sim::SimWorld& world, const FieldMap& area,
+                                                                         const FieldInput& input) {
+    if (input.personal_action && !m_personal_actions.HasActive()) {
+        m_personal_actions.Spawn(world, m_party[0].form, m_party[0].position, m_party[0].facing);
+    }
+    const Vec2 dir_ahead = kFacingDirVec[m_party[0].facing & kFacingMask];
+    const i32 ahead_cx = static_cast<i32>(std::floor(m_party[0].position.x + dir_ahead.x));
+    const i32 ahead_cz = static_cast<i32>(std::floor(m_party[0].position.z + dir_ahead.y));
+    i32 ahead_code = 0;
+    if (InAreaBounds(area, ahead_cx, ahead_cz)) {
+        const usize idx = static_cast<usize>(ahead_cz) * area.width + static_cast<usize>(ahead_cx);
+        if (idx < area.cell_codes.size()) {
+            ahead_code = static_cast<i32>(area.cell_codes[idx]);
+        }
+    }
+    return m_personal_actions.Tick(world, m_sim_rng, m_rock_collision, m_field_forage, true, ahead_code);
+}
+
+void FieldController::StepRetailMovement(const FieldMap& area, const FieldInput& input, FieldTickReport& report) {
+    if (m_walk_ticks_remaining > 0u) {
+        m_party[0].position.x += m_walk_step_delta.x;
+        m_party[0].position.z += m_walk_step_delta.y;
+        m_party[0].position_precise =
+            DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
+                  static_cast<f64>(m_party[0].position.z)};
+        --m_walk_ticks_remaining;
+        report.moved = true;
+        report.walk_action = WalkStep::Action::Walk;
+        if (m_walk_ticks_remaining == 0u) {
+            report.stepped_cell = true;
+            ++m_encounter_progress.steps;
+        }
+        return;
+    }
+    if (report.leader_intent != PartyWalk::Intent::TryStep) {
+        return;
+    }
+    const WalkStep::Facing facing = InputToFacing(input.move_x, input.move_y);
+    if (facing >= WalkStep::Facing::None) {
+        return;
+    }
+    m_party[0].facing = static_cast<u8>(facing);
+    const Vec2 dir = kFacingDirVec[static_cast<usize>(facing)];
+    const i32 target_cx = static_cast<i32>(std::floor(m_party[0].position.x + dir.x));
+    const i32 target_cz = static_cast<i32>(std::floor(m_party[0].position.z + dir.y));
+    const WalkStep::Terrain terrain = ClassifyCellTerrain(area, target_cx, target_cz);
+    const u32 rate = input.dash ? kDashRate : kWalkRate;
+
+    g_tls_actor_height = m_party[0].height_fixed;
+    g_tls_next_height = SampleCellHeightFixed(area, target_cx, target_cz);
+    g_tls_has_exit = (terrain == WalkStep::Terrain::Exit || terrain == WalkStep::Terrain::Ladder);
+
+    const WalkStep::Attempt attempt{
+        .terrain = terrain,
+        .facing = facing,
+        .rate = rate,
+        .wide = false,
+        .camera = false,
+    };
+    const WalkStep::Effects effects{
+        .probe = [](u32, u32, bool) -> WalkStep::Hit { return WalkStep::Hit::Clear; },
+        .sample = [](bool) -> WalkStep::Height {
+            const i32 delta = g_tls_next_height - g_tls_actor_height;
+            return {.floor = delta, .actor = g_tls_actor_height, .step = delta > 0};
+        },
+        .link = [](bool) -> WalkStep::Link { return {.found = g_tls_has_exit, .leader = true}; },
+        .read_floor = []() {},
+        .set_palette = []() -> bool { return false; },
+        .play_exit = [](bool) {},
+    };
+
+    const auto decision = m_walk_step.advance(m_walk_step.rules, attempt, effects);
+    report.walk_action = decision.action;
+    report.walk_entry = decision.entry;
+
+    if (decision.action == WalkStep::Action::Walk || decision.action == WalkStep::Action::Ladder) {
+        const u32 ticks = std::max(1u, m_walk_step.rules.Duration(facing, rate));
+        m_walk_step_delta = Vec2{dir.x / static_cast<f32>(ticks), dir.y / static_cast<f32>(ticks)};
+        m_walk_ticks_remaining = ticks - 1u;
+        m_party[0].position.x += m_walk_step_delta.x;
+        m_party[0].position.z += m_walk_step_delta.y;
+        m_party[0].position_precise =
+            DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
+                  static_cast<f64>(m_party[0].position.z)};
+        m_party[0].height_fixed = g_tls_next_height;
+        report.moved = true;
+        if (m_walk_ticks_remaining == 0u) {
+            report.stepped_cell = true;
+            ++m_encounter_progress.steps;
+        }
+    }
+}
+
+void FieldController::UpdateFollowerPositions(const FieldTickReport& report) {
+    for (usize i = 1u; i < m_party_count; ++i) {
+        const auto follower_act = m_party_walk.move(true, report.walk_action);
+        if (follower_act != WalkStep::Action::Walk || !report.moved) {
+            continue;
+        }
+        if (m_precision.IsModernContinuous()) {
+            const DVec3 target = m_party[i - 1u].position_precise;
+            m_party[i].position_precise =
+                m_party[i].position_precise + (target - m_party[i].position_precise) * kFollowerFollowLerpF64;
+            m_party[i].position =
+                Vec3{static_cast<f32>(m_party[i].position_precise.x), static_cast<f32>(m_party[i].position_precise.y),
+                     static_cast<f32>(m_party[i].position_precise.z)};
+            m_party[i].heading_rad = m_party[i - 1u].heading_rad;
+        } else {
+            const Vec3 target = m_party[i - 1u].position;
+            m_party[i].position = m_party[i].position + (target - m_party[i].position) * kFollowerFollowLerp;
+            m_party[i].position_precise =
+                DVec3{static_cast<f64>(m_party[i].position.x), static_cast<f64>(m_party[i].position.y),
+                      static_cast<f64>(m_party[i].position.z)};
+        }
+        m_party[i].facing = m_party[i - 1u].facing;
+    }
+}
+
+void FieldController::StepEncounterCheck(const FieldInput& input, FieldTickReport& report) {
+    if (!report.stepped_cell || m_encounter_progress.threshold == 0u) {
+        return;
+    }
+    const u32 final_dist = m_encounter_pacing.FinalDistance(m_encounter_progress.steps, input.dash);
+    const EncounterPacing::Approach approach{
+        .distance = final_dist,
+        .threshold = m_encounter_progress.threshold,
+        .draw_time = m_draw_time,
+        .blocked = false,
+        .on_map = false,
+        .hidden = false,
+    };
+    report.encounter_route = m_encounter_pacing.DecideRoute(approach, m_encounter_pacing.last_draw_time);
+    if (report.encounter_route != EncounterPacing::Route::Wait) {
+        (void)m_encounter_progress.Release();
+        m_swirl.Start();
+        report.battle_triggered = true;
+    }
+}
+
+FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area, const FieldInput& input) {
+    FieldTickReport report{};
+
+    if (m_swirl.Active()) {
+        m_swirl.Tick();
+        report.battle_triggered = true;
+        report.swirl_completed = m_swirl.Finished();
+        m_camera.Tick({}, m_party[0].position);
+        return report;
+    }
+
+    report.leader_intent = EvaluateLeaderIntent(input);
 
     if (input.switch_leader && !m_switch_active) {
         TriggerLeaderSwitch();
@@ -734,144 +876,19 @@ FieldTickReport FieldController::Tick(sim::SimWorld& world, const FieldMap& area
         report.gather_active = m_party_gather.active;
     }
 
-    // 2. Physical personal-action entities.
-    if (input.personal_action && !m_personal_actions.HasActive()) {
-        m_personal_actions.Spawn(world, m_party[0].form, m_party[0].position, m_party[0].facing);
-    }
-    const i32 leader_cx = static_cast<i32>(std::floor(m_party[0].position.x));
-    const i32 leader_cz = static_cast<i32>(std::floor(m_party[0].position.z));
-    const Vec2 dir_ahead = kFacingDirVec[m_party[0].facing & kFacingMask];
-    const i32 ahead_cx = static_cast<i32>(std::floor(m_party[0].position.x + dir_ahead.x));
-    const i32 ahead_cz = static_cast<i32>(std::floor(m_party[0].position.z + dir_ahead.y));
-    i32 ahead_code = 0;
-    if (InAreaBounds(area, ahead_cx, ahead_cz)) {
-        const usize idx = static_cast<usize>(ahead_cz) * area.width + static_cast<usize>(ahead_cx);
-        if (idx < area.cell_codes.size()) {
-            ahead_code = static_cast<i32>(area.cell_codes[idx]);
-        }
-    }
-    report.personal_hits =
-        m_personal_actions.Tick(world, m_sim_rng, m_rock_collision, m_field_forage, true, ahead_code);
+    report.personal_hits = StepPersonalAction(world, area, input);
 
-    // 3. Movement: RetailParity 16.16/WalkStep tick movement vs ModernContinuous unbounded 360-degree walkmesh.
     if (m_precision.IsModernContinuous()) {
         if (report.leader_intent == PartyWalk::Intent::TryStep) {
             StepContinuousMovement(world, area, input, report);
         }
-    } else if (m_walk_ticks_remaining > 0u) {
-        m_party[0].position.x += m_walk_step_delta.x;
-        m_party[0].position.z += m_walk_step_delta.y;
-        m_party[0].position_precise =
-            DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
-                  static_cast<f64>(m_party[0].position.z)};
-        --m_walk_ticks_remaining;
-        report.moved = true;
-        report.walk_action = WalkStep::Action::Walk;
-        if (m_walk_ticks_remaining == 0u) {
-            report.stepped_cell = true;
-            ++m_encounter_progress.steps;
-        }
-    } else if (report.leader_intent == PartyWalk::Intent::TryStep) {
-        const WalkStep::Facing facing = InputToFacing(input.move_x, input.move_y);
-        if (facing < WalkStep::Facing::None) {
-            m_party[0].facing = static_cast<u8>(facing);
-            const Vec2 dir = kFacingDirVec[static_cast<usize>(facing)];
-            const i32 target_cx = static_cast<i32>(std::floor(m_party[0].position.x + dir.x));
-            const i32 target_cz = static_cast<i32>(std::floor(m_party[0].position.z + dir.y));
-            const WalkStep::Terrain terrain = ClassifyCellTerrain(area, target_cx, target_cz);
-            const u32 rate = input.dash ? kDashRate : kWalkRate;
-
-            g_tls_actor_height = m_party[0].height_fixed;
-            g_tls_next_height = SampleCellHeightFixed(area, target_cx, target_cz);
-            g_tls_has_exit = (terrain == WalkStep::Terrain::Exit || terrain == WalkStep::Terrain::Ladder);
-
-            const WalkStep::Attempt attempt{
-                .terrain = terrain,
-                .facing = facing,
-                .rate = rate,
-                .wide = false,
-                .camera = false,
-            };
-            const WalkStep::Effects effects{
-                .probe = [](u32, u32, bool) -> WalkStep::Hit { return WalkStep::Hit::Clear; },
-                .sample = [](bool) -> WalkStep::Height {
-                    const i32 delta = g_tls_next_height - g_tls_actor_height;
-                    return {.floor = delta, .actor = g_tls_actor_height, .step = delta > 0};
-                },
-                .link = [](bool) -> WalkStep::Link { return {.found = g_tls_has_exit, .leader = true}; },
-                .read_floor = []() {},
-                .set_palette = []() -> bool { return false; },
-                .play_exit = [](bool) {},
-            };
-
-            const auto decision = m_walk_step.advance(m_walk_step.rules, attempt, effects);
-            report.walk_action = decision.action;
-            report.walk_entry = decision.entry;
-
-            if (decision.action == WalkStep::Action::Walk || decision.action == WalkStep::Action::Ladder) {
-                const u32 ticks = std::max(1u, m_walk_step.rules.Duration(facing, rate));
-                m_walk_step_delta = Vec2{dir.x / static_cast<f32>(ticks), dir.y / static_cast<f32>(ticks)};
-                m_walk_ticks_remaining = ticks - 1u;
-                m_party[0].position.x += m_walk_step_delta.x;
-                m_party[0].position.z += m_walk_step_delta.y;
-                m_party[0].position_precise =
-                    DVec3{static_cast<f64>(m_party[0].position.x), static_cast<f64>(m_party[0].position.y),
-                          static_cast<f64>(m_party[0].position.z)};
-                m_party[0].height_fixed = g_tls_next_height;
-                report.moved = true;
-                if (m_walk_ticks_remaining == 0u) {
-                    report.stepped_cell = true;
-                    ++m_encounter_progress.steps;
-                }
-            }
-        }
+    } else {
+        StepRetailMovement(area, input, report);
     }
 
-    // 4. Follower trailing positions gated by PartyWalk::move.
-    for (usize i = 1u; i < m_party_count; ++i) {
-        const auto follower_act = m_party_walk.move(true, report.walk_action);
-        if (follower_act == WalkStep::Action::Walk && report.moved) {
-            if (m_precision.IsModernContinuous()) {
-                const DVec3 target = m_party[i - 1u].position_precise;
-                m_party[i].position_precise =
-                    m_party[i].position_precise + (target - m_party[i].position_precise) * kFollowerFollowLerpF64;
-                m_party[i].position = Vec3{static_cast<f32>(m_party[i].position_precise.x),
-                                           static_cast<f32>(m_party[i].position_precise.y),
-                                           static_cast<f32>(m_party[i].position_precise.z)};
-                m_party[i].heading_rad = m_party[i - 1u].heading_rad;
-            } else {
-                const Vec3 target = m_party[i - 1u].position;
-                m_party[i].position = m_party[i].position + (target - m_party[i].position) * kFollowerFollowLerp;
-                m_party[i].position_precise =
-                    DVec3{static_cast<f64>(m_party[i].position.x), static_cast<f64>(m_party[i].position.y),
-                          static_cast<f64>(m_party[i].position.z)};
-            }
-            m_party[i].facing = m_party[i - 1u].facing;
-        }
-    }
+    UpdateFollowerPositions(report);
+    StepEncounterCheck(input, report);
 
-    // 5. EncounterPacing step distance & deterministic battle trigger (zero SplitMix64).
-    if (report.stepped_cell && m_encounter_progress.threshold > 0u) {
-        const u32 final_dist = m_encounter_pacing.FinalDistance(m_encounter_progress.steps, input.dash);
-        const EncounterPacing::Approach approach{
-            .distance = final_dist,
-            .threshold = m_encounter_progress.threshold,
-            .draw_time = m_draw_time,
-            .blocked = false,
-            .on_map = false,
-            .hidden = false,
-        };
-        report.encounter_route = m_encounter_pacing.DecideRoute(approach, m_encounter_pacing.last_draw_time);
-        if (report.encounter_route != EncounterPacing::Route::Wait) {
-            (void)m_encounter_progress.Release();
-            m_swirl.Start();
-            report.battle_triggered = true;
-        }
-    }
-
-    // 6. Camera tick: retail AREA_CAMERA_STEP = 22 (RetailParity) or smooth continuous orbit (ModernContinuous).
-    (void)leader_cx;
-    (void)leader_cz;
     if (m_precision.IsModernContinuous()) {
         m_camera.TickPrecise(input.camera, m_party[0].position_precise);
     } else {

@@ -1,20 +1,22 @@
 #pragma once
 
-// std::variant scene host (bof3::shell::ShellHost) replacing monolithic bof3_slice,
-// orphaned bof3_story, and Game::ScreenState god-struct for game.so.
-// Connects all 10 domain modules + Act 1 overlays with complete <50 ms WorldSnapshot hot-reload.
+// std::variant scene host (bof3::shell::ShellHost) running 100% natively on Wave 3-7 domain modules
+// with zero dependency on legacy bof3::slice or bof3::story, and complete <50 ms WorldSnapshot hot-reload.
 
 #include <bof3/battle/combat_resolver.hpp>
 #include <bof3/battle/command_ring.hpp>
 #include <bof3/battle/turn_scheduler.hpp>
 #include <bof3/core/area_cache.hpp>
+#include <bof3/core/catalog_view.hpp>
 #include <bof3/core/flag_bank.hpp>
 #include <bof3/core/game_rand.hpp>
 #include <bof3/core/play_clock.hpp>
 #include <bof3/core/precision.hpp>
 #include <bof3/core/tick_cadence.hpp>
 #include <bof3/dialogue/dialogue_box.hpp>
+#include <bof3/field/area_presenter.hpp>
 #include <bof3/field/field_controller.hpp>
+#include <bof3/media/spu_synth.hpp>
 #include <bof3/menu/camp_menu.hpp>
 #include <bof3/menu/camp_scene.hpp>
 #include <bof3/menu/inn_controller.hpp>
@@ -31,9 +33,11 @@
 #include <bof3/overlays/bmagic/bmagic_program.hpp>
 #include <bof3/overlays/boss/boss001.hpp>
 #include <bof3/overlays/boss/boss_program.hpp>
+#include <bof3/overlays/plchar/plchar_program.hpp>
 #include <bof3/overlays/scenario/scena_adult.hpp>
 #include <bof3/overlays/scenario/scena_childhood.hpp>
 #include <bof3/overlays/scenario/scenario_program.hpp>
+#include <bof3/overlays/shared/psx_prim_emitter.hpp>
 #include <bof3/overlays/title/title_overlay.hpp>
 #include <bof3/party/dragon.hpp>
 #include <bof3/party/equipment.hpp>
@@ -45,6 +49,7 @@
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/ui/bitmap_font.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <bof3/ui/view_model_snapshot.hpp>
 #include <bof3/ui/window_chrome.hpp>
 #include <bof3/worldmap/world_map_controller.hpp>
@@ -52,14 +57,11 @@
 #include <engine/sim/world.hpp>
 #include <openbof/contract.hpp>
 
+#include <ankerl/unordered_dense.h>
 #include <entt/entity/registry.hpp>
 #include <memory>
 #include <variant>
 #include <vector>
-
-namespace bof3 {
-class Game;
-}
 
 namespace bof3::shell {
 
@@ -67,6 +69,8 @@ using namespace ::core;
 
 inline constexpr u32 kShellStateSchemaVersion = 2u;
 inline constexpr u16 kDaunaMineAreaId = 24u;
+inline constexpr u32 kDefaultViewportW = 640u;
+inline constexpr u32 kDefaultViewportH = 480u;
 
 struct TitleScene {
     overlays::title::TitleOverlay overlay{};
@@ -148,6 +152,38 @@ enum class SceneKind : u8 {
     FairyVillage = 9,
 };
 
+struct ShellMeshBatch {
+    u64 texture_id = 0u;
+    u32 layer = 1u;
+    u8 blend = openbof::kBlendAlpha;
+    bool depth_write = true;
+    std::vector<openbof::MeshVertex> vertices{};
+    std::vector<u32> indices{};
+};
+
+struct ShellRenderScratch {
+    ankerl::unordered_dense::map<u64, u64> uploaded_stamps{};
+    sim::RenderFrameOutput frame{};
+    ui::ChromeDrawBuffer chrome{};
+    std::vector<openbof::Quad2D> quads{};
+    std::vector<openbof::Triangle2D> tris{};
+    std::vector<openbof::Label2D> labels{};
+    std::vector<openbof::SpriteDraw> sprites{};
+    std::vector<ShellMeshBatch> batches{};
+    std::vector<openbof::MeshDraw> meshes{};
+    std::vector<u32> slot_remap{};
+    std::vector<u16> patched_grid{};
+    std::vector<std::array<f32, kQuadCornerCount>> patched_heights{};
+    menu::CampRenderBatch camp_batch{};
+    overlays::PsxPrimEmitter emitter{};
+    std::vector<openbof::MeshVertex> emitter_verts{};
+    std::vector<u32> emitter_indices{};
+    std::vector<openbof::MeshDraw> emitter_draws{};
+    ui::UiDrawBatch ui_batch{};
+    usize last_geometry_count = 0u;
+    usize last_model_count = 0u;
+};
+
 class ShellHost {
 public:
     ShellHost();
@@ -166,6 +202,11 @@ public:
     // Complete WorldSnapshot hot-reload serialization (<50 ms mid-battle F5 round-trip).
     [[nodiscard]] usize Serialize(std::vector<byte>& out_bytes) const;
     [[nodiscard]] bool Deserialize(ByteSpan bytes);
+
+    // GameModuleApi v1.1 dev/modding hooks.
+    bool ReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* mod_paths, usize mod_count);
+    [[nodiscard]] bool QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const;
+    bool ExecDevCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size);
 
     // Explicit typed scene transitions (zero god-struct flags).
     void EnterTitle(const io::Vfs* vfs = nullptr);
@@ -192,8 +233,12 @@ public:
     [[nodiscard]] const overlays::ProgramRegistry<overlays::boss::BossOverlayProgram>& Bosses() const noexcept {
         return m_bosses;
     }
+    [[nodiscard]] const overlays::ProgramRegistry<overlays::PlCharProgram>& PlChars() const noexcept {
+        return m_plchars;
+    }
 
     [[nodiscard]] SceneKind ActiveSceneKind() const noexcept;
+    [[nodiscard]] const char* ActiveModeName() const noexcept;
     [[nodiscard]] SceneVariant& ActiveScene() noexcept { return m_scene; }
     [[nodiscard]] const SceneVariant& ActiveScene() const noexcept { return m_scene; }
 
@@ -209,7 +254,12 @@ public:
     [[nodiscard]] const bof3::core::GameRand& Rng() const noexcept { return m_game_rand; }
     [[nodiscard]] bof3::core::PlayClock::State& Clock() noexcept { return m_play_clock; }
     [[nodiscard]] const bof3::core::PlayClock::State& Clock() const noexcept { return m_play_clock; }
+    [[nodiscard]] const GameContent* Content() const noexcept { return m_content; }
+    [[nodiscard]] const bof3::core::CatalogView& Catalog() const noexcept { return m_catalog_view; }
+    [[nodiscard]] const FieldMap* CurrentArea() const noexcept { return m_current_area; }
+    [[nodiscard]] media::SPUSynth* SpuSynth() noexcept { return m_spu_synth.get(); }
     [[nodiscard]] const Str& HeroName() const noexcept { return m_hero_name; }
+    [[nodiscard]] const Str& StatusBanner() const noexcept { return m_status_banner; }
     [[nodiscard]] u64 TickCount() const noexcept { return m_tick_count; }
     [[nodiscard]] u64 ReloadCount() const noexcept { return m_reload_count; }
 
@@ -227,7 +277,36 @@ public:
 private:
     void RegisterAllOverlays();
     void EnsureDefaultParty();
-    void StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f64 fixed_dt);
+    void StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x, f32 look_y,
+                        f64 fixed_dt);
+    void StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y, f32 look_x,
+                       f32 look_y, f64 fixed_dt);
+
+    // Native content, modding, audio, and video wiring (shell_content.cpp).
+    void AttachContentFromServices(const openbof::HostServiceTable* services);
+    [[nodiscard]] bool AttachCookedContentFromVfs(const openbof::HostServiceTable* services);
+    void RefreshCookedVfsServices(const openbof::HostServiceTable* services) noexcept;
+    void InitializeModdingAndAudio(const openbof::HostServiceTable* services);
+    void PlayAreaMusic(const FieldMap& area, Vec2 pos) noexcept;
+    void CloseVideoStream(const openbof::HostServiceTable* services) noexcept;
+    void LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn);
+
+    // Native render extraction helpers (shell_render.cpp).
+    void RenderTitleScene(const openbof::HostServiceTable* services, const TitleScene& title) const;
+    void RenderFieldScene(const openbof::HostServiceTable* services, const FieldScene& field) const;
+    void RenderBattleScene(const openbof::HostServiceTable* services, const BattleScene& battle) const;
+    void RenderCampScene(const openbof::HostServiceTable* services, const CampSceneState& camp) const;
+    void RenderWorldMapScene(const openbof::HostServiceTable* services, const WorldMapScene& wm) const;
+    void RenderFishingScene(const openbof::HostServiceTable* services, const FishingScene& fishing) const;
+    void RenderFairyVillageScene(const openbof::HostServiceTable* services, const FairyVillageScene& village) const;
+    void RenderMenuScene(const openbof::HostServiceTable* services, const MenuScene& menu_scene) const;
+    void RenderInnScene(const openbof::HostServiceTable* services, const InnScene& inn) const;
+    void RenderShopScene(const openbof::HostServiceTable* services, const ShopScene& shop) const;
+    [[nodiscard]] ui::WindowSkin ActiveWindowSkin() const noexcept;
+    void RenderFieldAreaGeometry(const openbof::HostServiceTable* services, const FieldMap& area, u32 area_index,
+                                 const field::FieldCamera& camera, const FieldScene* field_scene,
+                                 bool hide_field_actors) const;
+    void EmitFrameHud(const openbof::HostServiceTable* services) const;
 
     sim::SimWorld m_world{};
     sim::EventBus m_bus{};
@@ -238,23 +317,49 @@ private:
     bof3::core::TickCadence m_cadence{bof3::core::TickMode::Gameplay30Hz};
     bof3::core::FlagBank m_flags{};
     bof3::core::AreaCache m_area_cache{};
+    bof3::core::CatalogView m_catalog_view{};
+    ui::BitmapFontMetrics m_font_metrics{};
     bof3::party::MasterRoster m_masters{};
     bof3::party::DragonCatalog m_dragons{};
     overlays::ProgramRegistry<overlays::ScenarioProgram> m_scenarios{};
     overlays::ProgramRegistry<overlays::AreaProgram> m_areas{};
     overlays::ProgramRegistry<overlays::bmagic::BMagicProgram> m_bmagic{};
     overlays::ProgramRegistry<overlays::boss::BossOverlayProgram> m_bosses{};
+    overlays::ProgramRegistry<overlays::PlCharProgram> m_plchars{};
 
     systems::PartyRoster m_roster{};
     systems::Inventory m_inventory{};
+    FieldStory m_story{};
+    FieldMap m_fallback_area{};
     Str m_hero_name{"Ryu"};
+    Str m_status_banner{};
     u64 m_tick_count = 0u;
     u64 m_save_count = 0u;
     u64 m_reload_count = 0u;
     u32 m_chapter = 0u;
+    u32 m_scene_number = 0u;
+    u32 m_scene_step = 0u;
+    u8 m_window_style = 0u;
+    u8 m_window_clut = 0u;
     u32 m_prev_buttons = 0u;
+    u32 m_viewport_w = kDefaultViewportW;
+    u32 m_viewport_h = kDefaultViewportH;
+    u32 m_current_area_index = kDaunaMineAreaId;
+    f64 m_play_seconds = 0.0;
+    u64 m_video_stream = 0u;
+    u64 m_active_music_track = 0u;
+    bool m_rules_registered = false;
+    bool m_spu_attached = false;
+
+    const openbof::HostServiceTable* m_services = nullptr;
+    std::shared_ptr<GameContent> m_cooked_content{};
     const GameContent* m_content = nullptr;
-    std::unique_ptr<bof3::Game> m_client_runtime{};
+    const FieldMap* m_current_area = nullptr;
+    std::unique_ptr<media::SPUSynth> m_spu_synth{};
+
+    mutable field::AreaPresenter m_area_presenter{};
+    mutable ui::RetailUiPresenter m_ui_presenter{};
+    mutable ShellRenderScratch m_render{};
 
     SceneVariant m_scene{std::in_place_type<TitleScene>};
 };

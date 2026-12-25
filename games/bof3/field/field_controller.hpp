@@ -125,6 +125,12 @@ private:
     [[nodiscard]] static i32 SampleCellHeightFixed(const FieldMap& area, i32 cx, i32 cz) noexcept;
     void StepContinuousMovement(sim::SimWorld& world, const FieldMap& area, const FieldInput& input,
                                 FieldTickReport& report);
+    [[nodiscard]] PartyWalk::Intent EvaluateLeaderIntent(const FieldInput& input);
+    [[nodiscard]] std::vector<PersonalActionHitResult> StepPersonalAction(sim::SimWorld& world, const FieldMap& area,
+                                                                          const FieldInput& input);
+    void StepRetailMovement(const FieldMap& area, const FieldInput& input, FieldTickReport& report);
+    void UpdateFollowerPositions(const FieldTickReport& report);
+    void StepEncounterCheck(const FieldInput& input, FieldTickReport& report);
     void StepLeaderSwitch();
     void StepJump(const FieldMap& area);
     void StepGather();

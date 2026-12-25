@@ -1,0 +1,178 @@
+#include "scene_host.hpp"
+
+#include <charconv>
+#include <cstring>
+#include <format>
+
+namespace bof3::shell {
+namespace {
+
+[[nodiscard]] bool WriteBufferReply(StrView text, char* out_buf, usize capacity, usize* out_size) noexcept {
+    if (out_size != nullptr) *out_size = text.size();
+    if (out_buf == nullptr || capacity == 0u) return false;
+    const usize n = std::min(text.size(), capacity - 1u);
+    if (n > 0u) std::memcpy(out_buf, text.data(), n);
+    out_buf[n] = '\0';
+    return text.size() < capacity;
+}
+
+[[nodiscard]] StrView NextToken(StrView& rest) noexcept {
+    while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) rest.remove_prefix(1u);
+    const usize sp = rest.find_first_of(" \t");
+    const StrView tok = sp == StrView::npos ? rest : rest.substr(0u, sp);
+    rest = sp == StrView::npos ? StrView{} : rest.substr(sp);
+    return tok;
+}
+
+[[nodiscard]] Opt<u32> ParseU32(StrView tok) noexcept {
+    if (tok.empty()) return {};
+    u32 val = 0u;
+    const auto [ptr, ec] = std::from_chars(tok.data(), tok.data() + tok.size(), val);
+    if (ec != std::errc{} || ptr != tok.data() + tok.size()) return {};
+    return val;
+}
+
+} // namespace
+
+bool ShellHost::ReloadMods(const openbof::HostServiceTable* services, const openbof::StrView* /*mod_paths*/,
+                           usize mod_count) {
+    m_services = services;
+    m_rules_registered = false;
+    InitializeModdingAndAudio(services);
+    ++m_reload_count;
+    m_status_banner = std::format("Reloaded {} mod(s)", mod_count);
+    return true;
+}
+
+bool ShellHost::QueryDomainJson(StrView domain_name, char* out_json, usize capacity, usize* out_size) const {
+    Str json{};
+    if (domain_name == "world" || domain_name == "stats") {
+        json = std::format(
+            R"({{"mode":"{}","ticks":{},"reloads":{},"chapter":{},"zenny":{},"loaded_areas":{},"precision":"{}"}})",
+            ActiveModeName(), m_tick_count, m_reload_count, m_chapter, m_inventory.currency, m_area_cache.LoadedCount(),
+            m_precision.IsModernContinuous() ? "modern" : "retail");
+    } else if (domain_name == "party") {
+        json = std::format(R"({{"hero":"{}","active_count":{},"zenny":{}}})", m_hero_name, m_roster.ActiveCount(),
+                           m_inventory.currency);
+    } else if (domain_name == "field") {
+        if (const auto* field = std::get_if<FieldScene>(&m_scene)) {
+            const Vec3 pos = field->controller.Leader().position;
+            json = std::format(R"({{"area_id":{},"area":"{}","x":{:.3f},"y":{:.3f},"z":{:.3f},"steps":{}}})",
+                               field->area_id, field->area_slug, pos.x, pos.y, pos.z, field->controller.StepCount());
+        } else {
+            json = R"({"active":false})";
+        }
+    } else if (domain_name == "battle") {
+        if (const auto* battle = std::get_if<BattleScene>(&m_scene)) {
+            json = std::format(R"({{"active":true,"encounter_id":{},"enemies":{},"round":{}}})", battle->encounter_id,
+                               battle->enemies.size(), battle->scheduler.RoundNumber());
+        } else {
+            json = R"({"active":false})";
+        }
+    } else if (domain_name == "inventory") {
+        json = std::format(R"({{"zenny":{}}})", m_inventory.currency);
+    } else if (domain_name == "entities") {
+        const auto* storage = m_world.Registry().storage<entt::entity>();
+        const usize count = storage != nullptr ? storage->free_list() : 0u;
+        json = std::format(R"({{"count":{}}})", count);
+    } else {
+        return false;
+    }
+    return WriteBufferReply(json, out_json, capacity, out_size);
+}
+
+bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capacity, usize* out_size) {
+    StrView rest = command_line;
+    const StrView verb = NextToken(rest);
+    if (verb.empty()) return false;
+
+    if (verb == "help") {
+        return WriteBufferReply(
+            "commands: help status open_menu enter_battle enter_world_map enter_fishing enter_fairy_village warp "
+            "precision",
+            out_reply, capacity, out_size);
+    }
+    if (verb == "status") {
+        const Str msg = std::format("mode={} ticks={} area={} precision={}", ActiveModeName(), m_tick_count,
+                                    m_current_area_index, m_precision.IsModernContinuous() ? "modern" : "retail");
+        return WriteBufferReply(msg, out_reply, capacity, out_size);
+    }
+    if (verb == "open_menu") {
+        EnterMenu(menu::CampMenuTab::Item, true);
+        return WriteBufferReply("ok: Menu", out_reply, capacity, out_size);
+    }
+    if (verb == "open_dialogue") {
+        auto* field = std::get_if<FieldScene>(&m_scene);
+        if (field == nullptr) {
+            EnterField(kDaunaMineAreaId, "area024");
+            field = std::get_if<FieldScene>(&m_scene);
+        }
+        if (field != nullptr) {
+            dialogue::RetailMessageRequest req{};
+            req.area_index = field->area_id;
+            req.message_index = ParseU32(NextToken(rest)).value_or(0u);
+            req.speaker = "Ryu";
+            req.portrait_id = 0;
+            if (m_current_area != nullptr && req.message_index < m_current_area->messages.size() &&
+                !m_current_area->messages[req.message_index].empty()) {
+                req.raw_text = m_current_area->messages[req.message_index];
+            } else {
+                req.raw_text = "Look at that chrysm ore! Let's check it out!";
+            }
+            field->dialogue_box.Open(req, {.hero_name = m_hero_name});
+        }
+        return WriteBufferReply("ok: Dialogue", out_reply, capacity, out_size);
+    }
+    if (verb == "enter_battle") {
+        const u16 enc = static_cast<u16>(ParseU32(NextToken(rest)).value_or(1u));
+        std::vector<Enemy> foes{};
+        if (m_current_area != nullptr && !m_current_area->units.empty()) {
+            foes.push_back(m_current_area->units.front());
+        } else {
+            Enemy e{};
+            e.id = 1u;
+            e.name = "Gary";
+            e.hp = 85;
+            e.pwr = 14;
+            e.def = 6;
+            e.agl = 11;
+            foes.push_back(std::move(e));
+        }
+        EnterBattle(enc, foes, enc == 1u);
+        return WriteBufferReply("ok: Battle", out_reply, capacity, out_size);
+    }
+    if (verb == "enter_world_map") {
+        const u16 warea = static_cast<u16>(ParseU32(NextToken(rest)).value_or(16u));
+        if (!EnterWorldMap(warea, nullptr, nullptr)) {
+            return WriteBufferReply("err: world map unavailable", out_reply, capacity, out_size);
+        }
+        return WriteBufferReply("ok: WorldMap", out_reply, capacity, out_size);
+    }
+    if (verb == "enter_fishing") {
+        const u32 spot = ParseU32(NextToken(rest)).value_or(0u);
+        if (!EnterFishing(spot)) {
+            return WriteBufferReply("err: fishing spot unavailable", out_reply, capacity, out_size);
+        }
+        return WriteBufferReply("ok: Fishing", out_reply, capacity, out_size);
+    }
+    if (verb == "enter_fairy_village") {
+        const u32 zone = ParseU32(NextToken(rest)).value_or(0u);
+        EnterFairyVillage(static_cast<minigames::CommuZone>(zone % minigames::kCommuOverlayCount));
+        return WriteBufferReply("ok: FairyVillage", out_reply, capacity, out_size);
+    }
+    if (verb == "warp") {
+        const auto area_opt = ParseU32(NextToken(rest));
+        if (!area_opt.has_value()) return false;
+        const Str slug = std::format("area{:03d}", *area_opt);
+        EnterField(static_cast<u16>(*area_opt), slug);
+        return WriteBufferReply("ok: warped to " + slug, out_reply, capacity, out_size);
+    }
+    if (verb == "precision") {
+        const StrView mode = NextToken(rest);
+        if (!SetPrecisionFromName(mode)) return false;
+        return WriteBufferReply("ok: precision=" + Str{mode}, out_reply, capacity, out_size);
+    }
+    return false;
+}
+
+} // namespace bof3::shell

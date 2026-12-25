@@ -2,6 +2,9 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_shell STATIC
 	scene_host.cpp
+	shell_content.cpp
+	shell_dev.cpp
+	shell_render.cpp
 )
 add_library(bof3::shell ALIAS bof3_shell)
 target_compile_features(bof3_shell PUBLIC cxx_std_23)
@@ -14,6 +17,7 @@ target_sources(bof3_shell PUBLIC
 target_link_libraries(bof3_shell
 	PUBLIC
 		bof3::core
+		bof3::media
 		bof3::party
 		bof3::modding
 		bof3::ui
@@ -32,7 +36,6 @@ target_link_libraries(bof3_shell
 		bof3::overlays_boss
 		bof3::worldmap
 		bof3::minigames
-		bof3::slice
 		openbof::sdk_api
 	PRIVATE
 		engine::platform
