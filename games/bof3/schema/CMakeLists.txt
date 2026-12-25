@@ -4,7 +4,9 @@
 set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_schema STATIC
-	cooked_content.cpp
+	cooked_areas.cpp
+	cooked_catalog.cpp
+	cooked_media.cpp
 )
 add_library(bof3::schema ALIAS bof3_schema)
 target_compile_features(bof3_schema PUBLIC cxx_std_23)

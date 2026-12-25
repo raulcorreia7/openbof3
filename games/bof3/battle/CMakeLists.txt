@@ -3,6 +3,7 @@ set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 add_library(bof3_battle STATIC
 	command_ring.cpp
 	turn_scheduler.cpp
+	combat_actions.cpp
 	combat_resolver.cpp
 	../overlays/battle/batl_overlays.cpp
 	../overlays/boss/boss001.cpp

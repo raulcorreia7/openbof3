@@ -4,6 +4,7 @@ add_library(bof3_media STATIC
 	reverb_presets.cpp
 	spu_dsp.cpp
 	spu_reverb.cpp
+	spu_sequencer.cpp
 	spu_synth.cpp
 	str_stream_player.cpp
 )

@@ -113,6 +113,35 @@ MasterStatusView MasterMenuController::InspectMember(const entt::registry& reg, 
     return view;
 }
 
+namespace {
+
+bool GrantMasterSpecialReward(party::MasterSpecialRewardKind kind, systems::Inventory* inventory,
+                              u32* out_formation_flags) {
+    switch (kind) {
+    case party::MasterSpecialRewardKind::GrantCupidsLyre:
+        if (inventory != nullptr) {
+            (void)systems::AddStack(
+                *inventory, menu::ShopController::ItemStackId(kAccessoryShopCategory, party::kCupidsLyreAccessoryId),
+                1);
+        }
+        return true;
+    case party::MasterSpecialRewardKind::UnlockAttackFormation:
+        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << 1u);
+        return true;
+    case party::MasterSpecialRewardKind::UnlockChainFormation:
+        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << 2u);
+        return true;
+    case party::MasterSpecialRewardKind::UnlockRefugeFormation:
+        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << kRefugeFormationBit);
+        return true;
+    case party::MasterSpecialRewardKind::None:
+        return false;
+    }
+    return false;
+}
+
+} // namespace
+
 bool MasterMenuController::ClaimSpecialReward(entt::registry& reg, entt::entity member, systems::Inventory* inventory,
                                               u32* out_formation_flags) const {
     if (!m_open || m_roster == nullptr || !reg.valid(member)) return false;
@@ -123,29 +152,8 @@ bool MasterMenuController::ClaimSpecialReward(entt::registry& reg, entt::entity 
         app->levels_under_master < rec.special_reward_levels) {
         return false;
     }
-
     app->special_reward_claimed = true;
-    switch (rec.special_reward) {
-    case party::MasterSpecialRewardKind::GrantCupidsLyre:
-        if (inventory != nullptr) {
-            (void)systems::AddStack(
-                *inventory, menu::ShopController::ItemStackId(kAccessoryShopCategory, party::kCupidsLyreAccessoryId),
-                1);
-        }
-        break;
-    case party::MasterSpecialRewardKind::UnlockAttackFormation:
-        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << 1u);
-        break;
-    case party::MasterSpecialRewardKind::UnlockChainFormation:
-        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << 2u);
-        break;
-    case party::MasterSpecialRewardKind::UnlockRefugeFormation:
-        if (out_formation_flags != nullptr) *out_formation_flags |= (1u << kRefugeFormationBit);
-        break;
-    case party::MasterSpecialRewardKind::None:
-        return false;
-    }
-    return true;
+    return GrantMasterSpecialReward(rec.special_reward, inventory, out_formation_flags);
 }
 
 // ---------------------------------------------------------------------------

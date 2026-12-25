@@ -4,7 +4,9 @@ add_library(bof3_field STATIC
 	field_camera.cpp
 	personal_action_entity.cpp
 	area_presenter.cpp
+	field_collision.cpp
 	field_controller.cpp
+	field_party_actions.cpp
 )
 add_library(bof3::field ALIAS bof3_field)
 target_compile_features(bof3_field PUBLIC cxx_std_23)

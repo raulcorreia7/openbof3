@@ -113,6 +113,43 @@ void IndexStreams(const DiscSource& disc, std::vector<Track>& tracks) {
     }
 }
 
+namespace {
+
+void DecodeMovieStream(const DiscSource& disc, StrView path, u32 channel_index, XaClipResampler& resampler,
+                       std::vector<RenderImage>& frames, f32& fps) {
+    auto stream = disc.OpenStream(path);
+    if (!stream) throw std::runtime_error(stream.error());
+
+    codecs::str::StreamDemuxer demux;
+    demux.Reset(**stream);
+
+    codecs::str::VideoFrameView view{};
+    u64 total_pixels = 0u;
+    while (demux.NextFrame(view, [&](const codecs::xa::Header& hdr, ByteSpan sec) {
+        if (hdr.channel == channel_index) resampler.AppendSector(hdr, sec);
+    })) {
+        const u64 frame_pixels = u64{view.header.width} * view.header.height;
+        total_pixels += frame_pixels;
+        if (total_pixels > kMovieRgbaBudgetBytes / kRgbaChannels) {
+            throw std::runtime_error("movie exceeds RGBA budget");
+        }
+        RenderImage image{};
+        image.width = view.header.width;
+        image.height = view.header.height;
+        image.rgba.resize(static_cast<usize>(frame_pixels * kRgbaChannels));
+        const auto decoded =
+            codecs::mdec::DecodeFrame(view.bitstream, view.header.width, view.header.height, image.rgba);
+        if (!decoded) throw std::runtime_error(std::string(decoded.error()));
+        frames.push_back(std::move(image));
+    }
+    if (demux.SectorsRead() > 0u) {
+        fps = static_cast<f32>(kCdDoubleSpeedSectorsPerSec) * static_cast<f32>(frames.size()) /
+              static_cast<f32>(demux.SectorsRead());
+    }
+}
+
+} // namespace
+
 AudioClip DecodeStream(const DiscSource& disc, const Track& track, std::vector<RenderImage>& frames, f32& fps) {
     auto file = disc.FindFile(track.path);
     if (!file) throw std::runtime_error("missing XA source");
@@ -124,35 +161,7 @@ AudioClip DecodeStream(const DiscSource& disc, const Track& track, std::vector<R
 
     XaClipResampler resampler{};
     if (track.kind == TrackKind::Movie) {
-        auto stream = disc.OpenStream(file->path);
-        if (!stream) throw std::runtime_error(stream.error());
-
-        codecs::str::StreamDemuxer demux;
-        demux.Reset(**stream);
-
-        codecs::str::VideoFrameView view{};
-        u64 total_pixels = 0u;
-        while (demux.NextFrame(view, [&](const codecs::xa::Header& hdr, ByteSpan sec) {
-            if (hdr.channel == track.index) resampler.AppendSector(hdr, sec);
-        })) {
-            const u64 frame_pixels = u64{view.header.width} * view.header.height;
-            total_pixels += frame_pixels;
-            if (total_pixels > kMovieRgbaBudgetBytes / kRgbaChannels) {
-                throw std::runtime_error("movie exceeds RGBA budget");
-            }
-            RenderImage image{};
-            image.width = view.header.width;
-            image.height = view.header.height;
-            image.rgba.resize(static_cast<usize>(frame_pixels * kRgbaChannels));
-            const auto decoded =
-                codecs::mdec::DecodeFrame(view.bitstream, view.header.width, view.header.height, image.rgba);
-            if (!decoded) throw std::runtime_error(std::string(decoded.error()));
-            frames.push_back(std::move(image));
-        }
-        if (demux.SectorsRead() > 0u) {
-            fps = static_cast<f32>(kCdDoubleSpeedSectorsPerSec) * static_cast<f32>(frames.size()) /
-                  static_cast<f32>(demux.SectorsRead());
-        }
+        DecodeMovieStream(disc, file->path, track.index, resampler, frames, fps);
     } else {
         Sectors(disc, *file, [&](ByteSpan raw) {
             const auto header = codecs::xa::ParseHeader(raw);

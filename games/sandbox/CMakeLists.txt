@@ -3,6 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 openbof_add_game(sandbox_game
 	PACK packs/base
 	world.cpp
+	world_commands.cpp
 	game_module.cpp
 )
 target_compile_features(sandbox_game PRIVATE cxx_std_23)

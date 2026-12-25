@@ -147,6 +147,49 @@ BitmapFontMetrics BuildFontMetrics(const sim::RenderImage& latin_atlas) noexcept
     return metrics;
 }
 
+namespace {
+
+[[nodiscard]] Opt<u32> AsciiToGlyphCell(char c) noexcept {
+    if (c == ' ') return kBlankGlyphCell;
+    if (c >= 'A' && c <= 'Z') return static_cast<u32>(c - 'A') + kUpperGlyphStart;
+    if (c >= 'a' && c <= 'z') return static_cast<u32>(c - 'a') + kLowerGlyphStart;
+    if (c >= '0' && c <= '9') return static_cast<u32>(c - '0');
+    switch (c) {
+    case '?':
+        return kQuestionGlyph;
+    case '!':
+        return kExclamationGlyph;
+    case '+':
+        return kPlusGlyph;
+    case '~':
+        return kTildeGlyph;
+    default:
+        break;
+    }
+    constexpr StrView kPunctuation = "(),-./=";
+    const auto idx = kPunctuation.find(c);
+    return idx != StrView::npos ? Opt<u32>{static_cast<u32>(idx) + kPunctuationGlyphStart} : std::nullopt;
+}
+
+struct ParsedGlyph {
+    u32 cell;
+    char ch;
+};
+
+[[nodiscard]] bool ParseGlyphString(StrView text, std::vector<ParsedGlyph>& out) {
+    out.reserve(text.size());
+    StrView cur = text;
+    while (!cur.empty()) {
+        const char ch = cur.front();
+        const auto cell = NextRetailGlyphCell(cur);
+        if (!cell) return false;
+        out.push_back({*cell, ch});
+    }
+    return true;
+}
+
+} // namespace
+
 Opt<u32> NextRetailGlyphCell(StrView& text) noexcept {
     if (text.empty()) return std::nullopt;
     constexpr std::array<StrView, kArrowCount> kArrows{"↑", "↓", "←", "→"};
@@ -157,18 +200,7 @@ Opt<u32> NextRetailGlyphCell(StrView& text) noexcept {
     }
     const char c = text.front();
     text.remove_prefix(1u);
-    if (c == ' ') return kBlankGlyphCell;
-    if (c >= 'A' && c <= 'Z') return static_cast<u32>(c - 'A') + kUpperGlyphStart;
-    if (c >= 'a' && c <= 'z') return static_cast<u32>(c - 'a') + kLowerGlyphStart;
-    if (c >= '0' && c <= '9') return static_cast<u32>(c - '0');
-    if (c == '?') return kQuestionGlyph;
-    if (c == '!') return kExclamationGlyph;
-    if (c == '+') return kPlusGlyph;
-    if (c == '~') return kTildeGlyph;
-    constexpr StrView kPunctuation = "(),-./=";
-    const auto idx = kPunctuation.find(c);
-    if (idx != StrView::npos) return static_cast<u32>(idx) + kPunctuationGlyphStart;
-    return std::nullopt;
+    return AsciiToGlyphCell(c);
 }
 
 f32 MeasureProportionalTextPx(const BitmapFontMetrics& metrics, StrView text, f32 height_px) noexcept {
@@ -202,19 +234,8 @@ u32 DrawProportionalText(sim::RenderFrameOutput& frame, Span<const sim::RenderIm
     const auto& latin = art[latin_idx];
     if (latin.width == 0u || latin.height == 0u) return 0u;
 
-    struct ParsedGlyph {
-        u32 cell;
-        char ch;
-    };
     std::vector<ParsedGlyph> parsed;
-    parsed.reserve(text.size());
-    StrView cur = text;
-    while (!cur.empty()) {
-        const char ch = cur.front();
-        const auto cell = NextRetailGlyphCell(cur);
-        if (!cell) return 0u;
-        parsed.push_back({*cell, ch});
-    }
+    if (!ParseGlyphString(text, parsed)) return 0u;
 
     const Vec2 vp{static_cast<f32>(viewport_w), static_cast<f32>(viewport_h)};
     const f32 height_px = std::round(norm_height * vp.y);

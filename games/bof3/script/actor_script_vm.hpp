@@ -129,6 +129,10 @@ public:
     [[nodiscard]] static Opt<u16> FindLabel(Span<const u8> bytecode, u8 label_id) noexcept;
 
 private:
+    static bool DispatchOp(Span<const u8> bytecode, u8 op, ActorScriptState& state, ActorScriptHost& host,
+                           ActorStepOutcome& out);
+    static bool DispatchHighGroup(Span<const u8> bytecode, u8 group, u8 op, ActorScriptState& state,
+                                  ActorScriptHost& host, ActorStepOutcome& out);
     static bool ExecFlow(Span<const u8> code, u8 op, ActorScriptState& state, ActorScriptHost& host,
                          ActorStepOutcome& out);
     static bool ExecWalkAndWait(u8 op, ActorScriptState& state, ActorScriptHost& host, ActorStepOutcome& out);

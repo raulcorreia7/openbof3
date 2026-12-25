@@ -163,13 +163,13 @@ struct ShellMeshBatch {
 
 struct ShellRenderScratch {
     ankerl::unordered_dense::map<u64, u64> uploaded_stamps{};
-    sim::RenderFrameOutput frame{};
     ui::ChromeDrawBuffer chrome{};
     std::vector<openbof::Quad2D> quads{};
     std::vector<openbof::Triangle2D> tris{};
     std::vector<openbof::Label2D> labels{};
     std::vector<openbof::SpriteDraw> sprites{};
     std::vector<ShellMeshBatch> batches{};
+    usize active_batch_count = 0u;
     std::vector<openbof::MeshDraw> meshes{};
     std::vector<u32> slot_remap{};
     std::vector<u16> patched_grid{};
@@ -182,6 +182,9 @@ struct ShellRenderScratch {
     ui::UiDrawBatch ui_batch{};
     usize last_geometry_count = 0u;
     usize last_model_count = 0u;
+
+    void PreReserve();
+    void ResetBatches() noexcept;
 };
 
 class ShellHost {

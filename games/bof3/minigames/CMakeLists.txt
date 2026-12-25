@@ -1,6 +1,7 @@
 set(_games_root "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
 add_library(bof3_minigames STATIC
+	fishing_catalog.cpp
 	fishing_controller.cpp
 	fairy_village_controller.cpp
 	menu_overlay_helpers.cpp

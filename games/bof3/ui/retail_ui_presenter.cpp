@@ -384,6 +384,34 @@ void RetailUiPresenter::DrawHeaderBar(UiDrawBatch& out, WindowSkin skin, const V
     }
 }
 
+namespace {
+
+u32 EmitColonGlyph(UiDrawBatch& out, const ViewportCanvas& canvas, const BitmapFontMetrics& metrics, u64 latin_tex,
+                   f32 inv_w, f32 inv_h, f32 scale, f32& pen_x, f32 ly, f32 height_px, bool dark,
+                   openbof::ColorRGBA ink, u32 layer) {
+    StrView dot = ".";
+    const Opt<u32> dot_cell = NextRetailGlyphCell(dot);
+    if (!dot_cell) {
+        pen_x += static_cast<f32>(metrics.space_advance) * scale;
+        return 0u;
+    }
+    const GlyphMetric& gm = metrics.glyphs[*dot_cell];
+    const u32 col_x = (*dot_cell % kFontAtlasColumns) * kFontCellWidthPx + gm.left_bearing;
+    const u32 row_y = (*dot_cell / kFontAtlasColumns) * kFontCellHeightPx + (dark ? kFontDarkRowOffsetPx : 0u);
+    const f32 gw = static_cast<f32>(gm.width) * scale;
+    const Vec2 uv0{static_cast<f32>(col_x) * inv_w, static_cast<f32>(row_y) * inv_h};
+    const Vec2 uv1{static_cast<f32>(col_x + gm.width) * inv_w, static_cast<f32>(row_y + kFontCellHeightPx) * inv_h};
+    out.PushSprite(MakeScreenSprite(latin_tex,
+                                    ToNorm(canvas, {pen_x, ly - height_px * kColonTopShiftRatio, gw, height_px}), ink,
+                                    layer, uv0, uv1, false));
+    out.PushSprite(
+        MakeScreenSprite(latin_tex, ToNorm(canvas, {pen_x, ly, gw, height_px}), ink, layer, uv0, uv1, false));
+    pen_x += static_cast<f32>(gm.advance) * scale;
+    return 2u;
+}
+
+} // namespace
+
 u32 RetailUiPresenter::DrawText(UiDrawBatch& out, const ViewportCanvas& canvas, f32 lx, f32 ly, f32 height_px,
                                 StrView text, openbof::ColorRGBA color, u32 layer, u32 viewport_w,
                                 u32 viewport_h) const {
@@ -414,40 +442,16 @@ u32 RetailUiPresenter::DrawText(UiDrawBatch& out, const ViewportCanvas& canvas, 
         const char ch = cur.front();
         const Opt<u32> cell = NextRetailGlyphCell(cur);
         if (!cell) {
-            // Gracefully advance for punctuation not present in UIArt::Latin (e.g. ':' in play clocks).
             if (ch == ':') {
-                StrView dot = ".";
-                const Opt<u32> dot_cell = NextRetailGlyphCell(dot);
-                if (dot_cell) {
-                    const GlyphMetric& gm = m_font_metrics.glyphs[*dot_cell];
-                    const u32 col_x = (*dot_cell % kFontAtlasColumns) * kFontCellWidthPx + gm.left_bearing;
-                    const u32 row_y =
-                        (*dot_cell / kFontAtlasColumns) * kFontCellHeightPx + (dark ? kFontDarkRowOffsetPx : 0u);
-                    const f32 gw = static_cast<f32>(gm.width) * scale;
-                    const Vec2 uv0{static_cast<f32>(col_x) * inv_w, static_cast<f32>(row_y) * inv_h};
-                    const Vec2 uv1{static_cast<f32>(col_x + gm.width) * inv_w,
-                                   static_cast<f32>(row_y + kFontCellHeightPx) * inv_h};
-                    out.PushSprite(MakeScreenSprite(
-                        latin_tex, ToNorm(canvas, {pen_x, ly - height_px * kColonTopShiftRatio, gw, height_px}), ink,
-                        layer, uv0, uv1, false));
-                    out.PushSprite(MakeScreenSprite(latin_tex, ToNorm(canvas, {pen_x, ly, gw, height_px}), ink, layer,
-                                                    uv0, uv1, false));
-                    emitted += 2u;
-                    pen_x += static_cast<f32>(gm.advance) * scale;
-                } else {
-                    pen_x += static_cast<f32>(m_font_metrics.space_advance) * scale;
-                }
+                emitted += EmitColonGlyph(out, canvas, m_font_metrics, latin_tex, inv_w, inv_h, scale, pen_x, ly,
+                                          height_px, dark, ink, layer);
             } else {
                 pen_x += static_cast<f32>(m_font_metrics.space_advance) * scale;
             }
             prev_ch = '\0';
             continue;
         }
-
-        if (prev_ch != '\0') {
-            pen_x += BitmapFontMetrics::KerningPx(prev_ch, ch) * scale;
-        }
-
+        if (prev_ch != '\0') pen_x += BitmapFontMetrics::KerningPx(prev_ch, ch) * scale;
         if (*cell != kBlankGlyphCell) {
             const GlyphMetric& gm = m_font_metrics.glyphs[*cell];
             const u32 col_x = (*cell % kFontAtlasColumns) * kFontCellWidthPx + gm.left_bearing;

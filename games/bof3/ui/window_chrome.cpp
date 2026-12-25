@@ -284,6 +284,38 @@ void DrawChromeWindow(ChromeDrawBuffer& out, WindowSkin skin, const ViewportCanv
     }
 }
 
+namespace {
+
+void DrawRetailWindowSwatch(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, WindowSkin skin,
+                            const ViewportCanvas& canvas, ChromeRect logical_rect, u32 layer) {
+    const usize win_idx = std::to_underlying(UIArt::Window);
+    if (win_idx >= art.size() || art[win_idx].width < static_cast<u32>(kSwatchPx) ||
+        art[win_idx].height < static_cast<u32>(kSwatchPx)) {
+        return;
+    }
+    const u32 swatch_tex = BindImage(frame, art[win_idx]);
+    const u32 style = skin.palette % kWindowPaletteCount;
+    const f32 u0 = static_cast<f32>(style) * kSwatchPx + kUvInset;
+    const f32 u1 = u0 + kSwatchPx - 2.0f * kUvInset;
+    const f32 v1 = kSwatchPx - kUvInset;
+    const u32 cols = static_cast<u32>(std::ceil(logical_rect.w / kSwatchPx));
+    const u32 rows = static_cast<u32>(std::ceil(logical_rect.h / kSwatchPx));
+    for (u32 r = 0u; r < rows; ++r) {
+        const f32 ry = logical_rect.y + static_cast<f32>(r) * kSwatchPx;
+        const f32 rh = std::min(kSwatchPx, logical_rect.y + logical_rect.h - ry);
+        for (u32 col = 0u; col < cols; ++col) {
+            const f32 rx = logical_rect.x + static_cast<f32>(col) * kSwatchPx;
+            const f32 rw = std::min(kSwatchPx, logical_rect.x + logical_rect.w - rx);
+            EmitTexturedQuad(frame, swatch_tex, {canvas.X(rx), canvas.Y(ry)}, {canvas.X(rx + rw), canvas.Y(ry + rh)},
+                             {u0, kUvInset},
+                             {u0 + (u1 - u0) * (rw / kSwatchPx), kUvInset + (v1 - kUvInset) * (rh / kSwatchPx)},
+                             {1.0f, 1.0f, 1.0f, kSwatchAlpha}, layer);
+        }
+    }
+}
+
+} // namespace
+
 void DrawRetailWindow(sim::RenderFrameOutput& frame, Span<const sim::RenderImage> art, WindowSkin skin,
                       const ViewportCanvas& canvas, ChromeRect logical_rect, u32 layer) {
     if (logical_rect.w <= 0.0f || logical_rect.h <= 0.0f) return;
@@ -298,29 +330,7 @@ void DrawRetailWindow(sim::RenderFrameOutput& frame, Span<const sim::RenderImage
                            layer,
                            sim::BlendMode::Alpha});
 
-    const usize win_idx = std::to_underlying(UIArt::Window);
-    if (win_idx < art.size() && art[win_idx].width >= static_cast<u32>(kSwatchPx) &&
-        art[win_idx].height >= static_cast<u32>(kSwatchPx)) {
-        const u32 swatch_tex = BindImage(frame, art[win_idx]);
-        const u32 style = skin.palette % kWindowPaletteCount;
-        const f32 u0 = static_cast<f32>(style) * kSwatchPx + kUvInset;
-        const f32 u1 = u0 + kSwatchPx - 2.0f * kUvInset;
-        const f32 v1 = kSwatchPx - kUvInset;
-        const u32 cols = static_cast<u32>(std::ceil(logical_rect.w / kSwatchPx));
-        const u32 rows = static_cast<u32>(std::ceil(logical_rect.h / kSwatchPx));
-        for (u32 r = 0u; r < rows; ++r) {
-            const f32 ry = logical_rect.y + static_cast<f32>(r) * kSwatchPx;
-            const f32 rh = std::min(kSwatchPx, logical_rect.y + logical_rect.h - ry);
-            for (u32 col = 0u; col < cols; ++col) {
-                const f32 rx = logical_rect.x + static_cast<f32>(col) * kSwatchPx;
-                const f32 rw = std::min(kSwatchPx, logical_rect.x + logical_rect.w - rx);
-                EmitTexturedQuad(frame, swatch_tex, {canvas.X(rx), canvas.Y(ry)},
-                                 {canvas.X(rx + rw), canvas.Y(ry + rh)}, {u0, kUvInset},
-                                 {u0 + (u1 - u0) * (rw / kSwatchPx), kUvInset + (v1 - kUvInset) * (rh / kSwatchPx)},
-                                 {1.0f, 1.0f, 1.0f, kSwatchAlpha}, layer);
-            }
-        }
-    }
+    DrawRetailWindowSwatch(frame, art, skin, canvas, logical_rect, layer);
 
     const usize corners = std::to_underlying(UIArt::FrameCorners);
     const usize edges = std::to_underlying(UIArt::FrameEdges);
