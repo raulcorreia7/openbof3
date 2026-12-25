@@ -457,15 +457,17 @@ Expected<WorldSnapshot, SnapshotError> DeserializeWorldSnapshot(ByteSpan bytes) 
     if (!GetFlagBank(r, snap.flags)) return std::unexpected(SnapshotError::Malformed);
 
     u8 fairy_cnt = 0u;
+    u16 desert_clock = 0u;
     if (!GetU32(r, snap.progression.chapter) || !GetU32(r, snap.progression.battle_count) ||
         !GetU32(r, snap.progression.total_zenny_earned) || !GetU32(r, snap.progression.chests_opened) ||
         !GetU32(r, snap.progression.search_spots_found) || !GetU32(r, snap.progression.fishing_sessions) ||
         !GetU8(r, snap.progression.fishing_rank) || !GetU8(r, snap.progression.master_battle_streak) ||
         !GetU8(r, fairy_cnt) || !GetU8(r, snap.progression.fairy_culture) ||
-        !GetU8(r, snap.progression.fairy_job_progress) || !GetU16(r, snap.progression.desert.clock) ||
+        !GetU8(r, snap.progression.fairy_job_progress) || !GetU16(r, desert_clock) ||
         !GetU8(r, snap.progression.desert.days) || !GetU8(r, snap.progression.desert.reserve)) {
         return std::unexpected(SnapshotError::Malformed);
     }
+    snap.progression.desert.clock = desert_clock;
     snap.progression.fairy_count = static_cast<i8>(fairy_cnt);
 
     u32 party_count = 0u;
