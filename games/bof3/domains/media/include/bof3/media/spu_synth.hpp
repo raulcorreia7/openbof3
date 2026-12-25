@@ -256,8 +256,8 @@ private:
     [[nodiscard]] u32 ReverbProcessChunk(u32 pairs, const i16* in_l, const i16* in_r, i32* out_l, i32* out_r) noexcept;
     [[nodiscard]] i16 StepReverbNetworkScalar(u32 ch, i32 input) noexcept;
 
-    static void SynthRenderCallback(void* userdata, float* out_interleaved, uint32_t frames, uint32_t channels,
-                                    uint32_t sample_rate) noexcept;
+    static void SynthRenderCallback(void* userdata, f32* out_interleaved, u32 frames, u32 channels,
+                                    u32 sample_rate) noexcept;
 
     std::array<u8, kSpuRamBytes> m_ram{};
     std::array<Voice, kSpuVoiceCount> m_voices{};

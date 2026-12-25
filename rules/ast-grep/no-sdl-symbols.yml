@@ -9,6 +9,8 @@ files:
 ignores:
   - "engine/client/src/**"
   - "engine/client/tests/**"
+  - "engine/platform/src/**"
+  - "engine/platform/tests/**"
   - "engine/rhi/src/sdl_gpu/**"
 rule:
   any:

@@ -752,8 +752,8 @@ void SPUSynth::RenderStereoF32(f32* out_interleaved, u32 frames) noexcept {
     }
 }
 
-void SPUSynth::SynthRenderCallback(void* userdata, float* out_interleaved, uint32_t frames, uint32_t channels,
-                                   uint32_t sample_rate) noexcept {
+void SPUSynth::SynthRenderCallback(void* userdata, f32* out_interleaved, u32 frames, u32 channels,
+                                   u32 sample_rate) noexcept {
     auto* self = static_cast<SPUSynth*>(userdata);
     if (self == nullptr || out_interleaved == nullptr || frames == 0u || channels != 2u) return;
     if (sample_rate == kSpuSampleRateHz || sample_rate == 0u) {
@@ -791,7 +791,7 @@ void SPUSynth::SynthRenderCallback(void* userdata, float* out_interleaved, uint3
 
 AudioSynthNode SPUSynth::AsSynthNode() noexcept {
     return AudioSynthNode{
-        ENGINE_AUDIO_SYNTH_ABI_VERSION, static_cast<uint32_t>(sizeof(AudioSynthNode)), "bof3.spu", this,
+        ENGINE_AUDIO_SYNTH_ABI_VERSION, static_cast<u32>(sizeof(AudioSynthNode)), "bof3.spu", this,
         &SPUSynth::SynthRenderCallback,
     };
 }
