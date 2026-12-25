@@ -1,3 +1,4 @@
+#include <bof3/assets/schema/content.hpp>
 #include <bof3/systems/core/precision.hpp>
 #include <bof3/systems/field/field_camera.hpp>
 #include <bof3/systems/field/field_controller.hpp>

@@ -370,4 +370,63 @@ Expected<void, Str> DecodeCookedCatalog(ByteSpan bytes, GameContent& out) {
     return {};
 }
 
+Str ScoreName(const Str& package, u32 slot) {
+    return "Music  " + package + " / " + std::to_string(slot);
+}
+
+u32 MusicZone::Track(const FieldStory& story, u32 chapter) const {
+    for (const auto& [flag, id] : variations) {
+        if (story.Test(flag, chapter, room)) return id;
+    }
+    return music;
+}
+
+const MusicZone* FieldMap::Zone(Vec2 position) const {
+    for (const auto& region : music_zones) {
+        if (position.x >= region.start.x && position.y >= region.start.y && position.x < region.end.x &&
+            position.y < region.end.y) {
+            return &region;
+        }
+    }
+    return nullptr;
+}
+
+bool Placement::Active(const FieldStory& story, const FieldMap& data) const {
+    if (story.room) return guard.Matches(story, data.initial_chapter, *story.room);
+    for (u32 room = 0; room <= data.last_room; ++room) {
+        if (guard.Matches(story, data.initial_chapter, room)) return true;
+    }
+    return false;
+}
+
+bool GameContent::LoadArea(u32 index, FieldMap& out, Str* error) const {
+    if (index < areas.size() && !areas[index].area_id.empty()) {
+        out = areas[index];
+        return true;
+    }
+    if (load_area_fn != nullptr && area_source_ctx != nullptr) {
+        return load_area_fn(area_source_ctx, index, &out, error);
+    }
+    if (error != nullptr) *error = "area loader unavailable";
+    return false;
+}
+
+Opt<u32> GameContent::FindAreaIndex(StrView area_id) const noexcept {
+    for (const auto& entry : area_manifest) {
+        if (entry.area_id == area_id) return entry.index;
+    }
+    for (usize i = 0; i < areas.size(); ++i) {
+        if (areas[i].area_id == area_id) return static_cast<u32>(i);
+    }
+    return {};
+}
+
+const GameContent& GetGameContent(const sim::HostBridge& host) {
+    if (host.content.schema == GameContent::kSchema && host.content.data) {
+        return *static_cast<const GameContent*>(host.content.data.get());
+    }
+    static const GameContent empty{};
+    return empty;
+}
+
 } // namespace bof3

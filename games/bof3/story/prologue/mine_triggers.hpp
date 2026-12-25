@@ -5,7 +5,6 @@
 
 #include <array>
 #include <span>
-#include <utility>
 #include <vector>
 
 namespace bof3 {
@@ -33,17 +32,7 @@ struct MineTriggers {
     // Each world owns its ordered rules. The first matching step wins.
     std::vector<Rule> rules{kDefaults.begin(), kDefaults.end()};
 
-    [[nodiscard]] Effect Test(u32 area, u32 room, i32 column, std::span<const u8> flags) const noexcept {
-        for (const auto& rule : rules) {
-            if (area != rule.area || std::cmp_not_equal(column, rule.column)) continue;
-            if (rule.room >= 0 && std::cmp_not_equal(room, rule.room)) continue;
-            const auto index = rule.flag / 8;
-            if (index >= flags.size()) continue;
-            const bool set = (flags[index] & (1u << (rule.flag % 8))) != 0;
-            if (set == rule.required) return rule.effect;
-        }
-        return {};
-    }
+    [[nodiscard]] Effect Test(u32 area, u32 room, i32 column, std::span<const u8> flags) const noexcept;
 };
 
 } // namespace bof3

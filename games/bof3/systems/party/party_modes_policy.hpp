@@ -51,35 +51,15 @@ struct PartyModes {
         return party_modes::PlaceMember(switch_offsets, max_step_height, fx, member, slot, facing);
     }
 
-    void (*leader_switch)(const PartyModes&, SwitchStep, const SwitchEffects&) =
-        [](const PartyModes& rules, SwitchStep step, const SwitchEffects& fx) {
-            switch (step) {
-            case SwitchStep::Gather:
-                party_modes::GatherSwitchMembers(rules.switch_offsets, rules.max_step_height, fx);
-                return;
-            case SwitchStep::SpinDarken:
-                party_modes::SpinDarkenMembers(rules.spin_frames, fx);
-                return;
-            case SwitchStep::PlaceMembers:
-                party_modes::PlaceSwitchMembers(rules.switch_offsets, rules.max_step_height, rules.spin_frames,
-                                                rules.switch_camera_speed, rules.camera_steps, fx);
-                return;
-            case SwitchStep::SpinRestore:
-                party_modes::SpinRestoreMembers(fx);
-                return;
-            case SwitchStep::End:
-                if (!fx.camera_moving()) fx.finish_switch();
-                return;
-            }
-        };
+    static void DefaultLeaderSwitch(const PartyModes& rules, SwitchStep step, const SwitchEffects& fx);
+    static void DefaultPersonalAction(const PartyModes& rules, const PersonalState& state, const PersonalEffects& fx);
+
+    void (*leader_switch)(const PartyModes&, SwitchStep, const SwitchEffects&) = &DefaultLeaderSwitch;
 
     void (*menu_run)(u32 step, const MenuEffects&) = &party_modes::RunMenu;
     void (*battle_gather)(u32 step, const BattleGatherEffects&) = &party_modes::RunBattleGather;
 
-    void (*personal_action)(const PartyModes&, const PersonalState&, const PersonalEffects&) =
-        [](const PartyModes& rules, const PersonalState& state, const PersonalEffects& fx) {
-            party_modes::RunPersonalAction(rules.personal_range, rules.wide_personal_range, state, fx);
-        };
+    void (*personal_action)(const PartyModes&, const PersonalState&, const PersonalEffects&) = &DefaultPersonalAction;
 
     bool (*follower_resume)(bool active) noexcept = &party_modes::CanFollowerResume;
 

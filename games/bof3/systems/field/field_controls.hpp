@@ -53,46 +53,15 @@ struct FieldControls {
     RouteWait route_wait{};
     RockCollision rocks{};
 
-    u32 (*directions)(u32, bool) noexcept = [](u32 keys, bool confused) noexcept {
-        if (!confused) return keys;
-        return ((keys & (Up | Right)) << 2) | ((keys & (Down | Left)) >> 2);
-    };
+    static u32 DefaultDirections(u32 keys, bool confused) noexcept;
+    static Facing DefaultFace(u32 keys) noexcept;
+    static Pace DefaultPace(Speed state) noexcept;
+    static Stride DefaultStride(u32 ticks, bool running) noexcept;
 
-    Facing (*face)(u32 directions) noexcept = [](u32 keys) noexcept {
-        switch (keys) {
-        case Up:
-            return Facing::NorthWest;
-        case Up | Right:
-            return Facing::North;
-        case Right:
-            return Facing::NorthEast;
-        case Right | Down:
-            return Facing::East;
-        case Down:
-            return Facing::SouthEast;
-        case Down | Left:
-            return Facing::South;
-        case Left:
-            return Facing::SouthWest;
-        case Left | Up:
-            return Facing::West;
-        default:
-            return Facing::None;
-        }
-    };
-
-    Pace (*pace)(Speed) noexcept = [](Speed state) noexcept {
-        if (state.poisoned) return Pace::Walk;
-        if (state.locked) return Pace::Keep;
-        // The save byte is compared to the held bit, even for noncanonical saves.
-        return state.walk_only || state.auto_run == static_cast<u32>(state.held) ? Pace::Walk : Pace::Run;
-    };
-
-    // The last move consumes one tick. Arrival effects wait for the next dispatch.
-    // The regular animation step still runs after the leader's mode handler.
-    Stride (*stride)(u32, bool) noexcept = [](u32 ticks, bool running) noexcept {
-        return Stride{ticks ? ticks - 1 : 0, ticks == 0, ticks && running};
-    };
+    u32 (*directions)(u32, bool) noexcept = &DefaultDirections;
+    Facing (*face)(u32 directions) noexcept = &DefaultFace;
+    Pace (*pace)(Speed) noexcept = &DefaultPace;
+    Stride (*stride)(u32, bool) noexcept = &DefaultStride;
     [[nodiscard]] bool NavigationValid() const noexcept {
         return requests.Valid() && placement.Valid() && routine.Valid() && walk.test && walk.advance &&
                velocity.Valid() && steering.Valid() && path.Valid() && arrival.Valid();

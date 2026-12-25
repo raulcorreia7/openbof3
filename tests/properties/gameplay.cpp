@@ -1,6 +1,6 @@
-#include <bof3/rules/character_stats.hpp>
-#include <bof3/rules/inventory_rules.hpp>
-#include <bof3/rules/roster.hpp>
+#include <bof3/systems/party/character_stats.hpp>
+#include <bof3/systems/party/inventory_rules.hpp>
+#include <bof3/systems/party/roster.hpp>
 #include <engine/core/scalars.hpp>
 
 #include "trial.hpp"

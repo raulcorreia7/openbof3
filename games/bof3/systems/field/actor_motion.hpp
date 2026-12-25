@@ -36,36 +36,14 @@ struct ActorMotion {
         bool operator==(const ResetState&) const = default;
     };
 
-    // Actor_ApplyVelocity: positive planar velocity integrates into the 16.16
-    // coordinate, then both axes clear the low 15 bits to the 0x8000 grid.
-    // Negative or zero velocity contributes nothing but still applies the grid.
-    Point (*apply_velocity)(Point, i32 velocity_x, i32 velocity_y) noexcept = [](Point position, i32 velocity_x,
-                                                                                 i32 velocity_y) noexcept {
-        constexpr u32 kGridMask = 0xFFFF8000u;
-        if (velocity_x > 0) {
-            position.x = static_cast<i32>(static_cast<u32>(position.x) + static_cast<u32>(velocity_x));
-        }
-        position.x = static_cast<i32>(static_cast<u32>(position.x) & kGridMask);
-        if (velocity_y > 0) {
-            position.y = static_cast<i32>(static_cast<u32>(position.y) + static_cast<u32>(velocity_y));
-        }
-        position.y = static_cast<i32>(static_cast<u32>(position.y) & kGridMask);
-        return position;
-    };
-
     static constexpr i32 kFullScaleFixed = 0x10000;
     static constexpr u8 kNoCallbackIndex = 0xFFu;
 
-    // Actor_ResetMotion restores the active work record and the independently
-    // published current actor. Unnamed fields are cleared; full scale is 0x10000
-    // and the absent callback index is 0xFF.
-    ResetState (*reset)(ResetState) noexcept = [](ResetState) noexcept {
-        ResetState state{};
-        state.self.scale_x = kFullScaleFixed;
-        state.self.scale_y = kFullScaleFixed;
-        state.current.callback_index = kNoCallbackIndex;
-        return state;
-    };
+    static Point DefaultApplyVelocity(Point position, i32 velocity_x, i32 velocity_y) noexcept;
+    static ResetState DefaultReset(ResetState) noexcept;
+
+    Point (*apply_velocity)(Point, i32 velocity_x, i32 velocity_y) noexcept = &DefaultApplyVelocity;
+    ResetState (*reset)(ResetState) noexcept = &DefaultReset;
 
     [[nodiscard]] bool Valid() const noexcept { return apply_velocity && reset; }
 };

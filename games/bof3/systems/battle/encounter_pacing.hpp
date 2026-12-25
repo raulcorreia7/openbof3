@@ -3,9 +3,6 @@
 #include <bof3/assets/schema/types.hpp>
 #include <bof3/systems/battle/encounter_layout.hpp>
 
-#include <algorithm>
-#include <limits>
-
 namespace bof3 {
 
 // Optional per-world modulation of the final field encounter distance. The
@@ -90,49 +87,21 @@ struct EncounterPacing {
     };
     enum class Route : u8 { Wait, World, Field };
 
-    bool (*contains)(Zone, u32, u32) noexcept = [](Zone zone, u32 x, u32 y) noexcept {
-        return zone.left <= x && x <= zone.right && zone.top <= y && y <= zone.bottom;
-    };
-    Threshold (*arm)(u32, u32, u32, bool, Providers) = [](u32 base, u32 cap, u32 previous, bool keep,
-                                                          Providers providers) -> Threshold {
-        if (!base) return {};
-        if (keep && previous) return {std::min(base, previous)};
-        u32 steps = base + std::min(cap, providers.random());
-        const u32 count = providers.party_size();
-        // Each accessory gets a separate, short-circuiting pass over field order.
-        const auto worn = [&](bool mantle) {
-            for (u32 i = 0; i < count; ++i) {
-                if (providers.equipped(i, mantle)) return true;
-            }
-            return false;
-        };
-        if (worn(true)) steps *= 2;
-        return {steps, worn(false)};
-    };
-    u32 (*distance)(u32, bool) noexcept = [](u32 steps, bool running) noexcept {
-        return running ? steps : static_cast<u32>(u64{steps} * kWalkDistanceNumerator / kWalkDistanceDenominator);
-    };
+    static bool DefaultContains(Zone zone, u32 x, u32 y) noexcept;
+    static Threshold DefaultArm(u32 base, u32 cap, u32 previous, bool keep, Providers providers);
+    static u32 DefaultDistance(u32 steps, bool running) noexcept;
+    static Route DefaultRoute(Approach a, i32 last_draw) noexcept;
+
+    bool (*contains)(Zone, u32, u32) noexcept = &DefaultContains;
+    Threshold (*arm)(u32, u32, u32, bool, Providers) = &DefaultArm;
+    u32 (*distance)(u32, bool) noexcept = &DefaultDistance;
     u32 percent{kDefaultPercent};
     i32 last_draw_time{kDefaultLastDrawTime};
     EncounterDistanceModifier distance_modifier{};
-    Route (*route)(Approach, i32) noexcept = [](Approach a, i32 last_draw) noexcept {
-        if (a.distance < a.threshold || a.blocked || a.hidden || (!a.on_map && a.draw_time > last_draw))
-            return Route::Wait;
-        return a.on_map ? Route::World : Route::Field;
-    };
+    Route (*route)(Approach, i32) noexcept = &DefaultRoute;
 
-    [[nodiscard]] u32 ScaledDistance(u32 value) const noexcept {
-        if (percent == kDefaultPercent) return value;
-        if (percent == 0u) return 0u;
-        const auto scaled = static_cast<u64>(value) * percent / kDefaultPercent;
-        return static_cast<u32>(std::min<u64>(scaled, std::numeric_limits<u32>::max()));
-    }
-
-    [[nodiscard]] u32 FinalDistance(u32 steps, bool running) const noexcept {
-        const u32 scaled = ScaledDistance(distance(steps, running));
-        if (percent == 0u) return 0u;
-        return distance_modifier.Modulate(scaled, running);
-    }
+    [[nodiscard]] u32 ScaledDistance(u32 value) const noexcept;
+    [[nodiscard]] u32 FinalDistance(u32 steps, bool running) const noexcept;
 
     [[nodiscard]] Route DecideRoute(Approach a, i32 last_draw) const noexcept {
         return percent == 0u ? Route::Wait : route(a, last_draw);

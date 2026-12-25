@@ -39,58 +39,10 @@ struct Host {
     void (*play_se)(void* user, u32 se_id){};
 };
 
-inline void StepEnemyTarget(Host& h, u16 trigger) noexcept {
-    const i32 upper = static_cast<i32>(h.enemy_count(h.user)) + 2;
-    if ((trigger & kPadRight) != 0u) {
-        const i32 next = static_cast<i32>(static_cast<i8>(h.current_target(h.user))) + 1;
-        h.set_target(h.user, h.target_next(h.user, h.wrap_target(h.user, upper, 3, next)));
-        h.play_se(h.user, kSoundCursorMove);
-    }
-    if ((trigger & kPadLeft) != 0u) {
-        const i32 prev = static_cast<i32>(static_cast<i8>(h.current_target(h.user))) - 1;
-        h.set_target(h.user, h.target_prev(h.user, h.wrap_target(h.user, upper, 3, prev)));
-        h.play_se(h.user, kSoundCursorMove);
-    }
-}
-
-inline void StartTarget(Host& h) noexcept {
-    h.set_target(h.user, h.target_next(h.user, 3u));
-    h.set_action_name(h.user, 2, 0);
-    h.set_selection_latch(h.user, 1u);
-    h.reset_repeat(h.user);
-    h.set_ui_step(h.user, static_cast<u8>(h.ui_step(h.user) + 1u));
-}
-
-inline void SelectTarget(Host& h) noexcept {
-    const u16 held = h.pressed_buttons(h.user);
-    if ((held & h.cancel_mask(h.user)) != 0u) {
-        h.set_ui_step(h.user, 3u);
-        return;
-    }
-    if ((held & h.confirm_mask(h.user)) != 0u) {
-        h.set_ui_step(h.user, 2u);
-        return;
-    }
-    StepEnemyTarget(h, h.repeated_buttons(h.user, static_cast<u16>(held & kPadDirectional)));
-}
-
-inline void Confirm(Host& h) noexcept {
-    h.play_se(h.user, kSoundConfirm);
-    h.set_selection_latch(h.user, 0u);
-    h.set_command_type(h.user, kCommandExamine);
-    h.set_damage_flag(h.user, kDamageFlagExamining);
-    h.set_message_mode(h.user, 2u);
-    h.set_phase(h.user, 1u, 0u);
-    h.set_ui_step(h.user, 0u);
-    h.increment_command_count(h.user);
-}
-
-inline void Cancel(Host& h) noexcept {
-    h.play_se(h.user, kSoundCancel);
-    h.dismiss_target_panels(h.user);
-    h.set_selection_latch(h.user, 0u);
-    h.set_phase(h.user, 2u, 0u);
-    h.set_ui_step(h.user, 0u);
-}
+void StepEnemyTarget(Host& h, u16 trigger) noexcept;
+void StartTarget(Host& h) noexcept;
+void SelectTarget(Host& h) noexcept;
+void Confirm(Host& h) noexcept;
+void Cancel(Host& h) noexcept;
 
 } // namespace bof3::core::battle::examine_command

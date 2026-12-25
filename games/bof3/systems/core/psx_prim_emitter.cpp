@@ -171,19 +171,29 @@ usize PsxPrimEmitter::ActivePaletteFadeCount() const noexcept {
 }
 
 void PsxPrimEmitter::CellSetPalette(u16 cell_x, u16 cell_y, u16 palette_id) {
-    m_cell_palettes[PackCellKey(cell_x, cell_y)] = palette_id;
+    const u32 key = PackCellKey(cell_x, cell_y);
+    for (auto& [k, v] : m_cell_palettes) {
+        if (k == key) {
+            v = palette_id;
+            return;
+        }
+    }
+    m_cell_palettes.emplace_back(key, palette_id);
 }
 
 void PsxPrimEmitter::CellClearPalette(u16 cell_x, u16 cell_y) {
-    m_cell_palettes.erase(PackCellKey(cell_x, cell_y));
+    const u32 key = PackCellKey(cell_x, cell_y);
+    std::erase_if(m_cell_palettes, [key](const auto& entry) noexcept { return entry.first == key; });
 }
 
 Opt<u16> PsxPrimEmitter::CellGetPalette(u16 cell_x, u16 cell_y) const noexcept {
-    const auto it = m_cell_palettes.find(PackCellKey(cell_x, cell_y));
-    if (it == m_cell_palettes.end()) {
-        return std::nullopt;
+    const u32 key = PackCellKey(cell_x, cell_y);
+    for (const auto& [k, v] : m_cell_palettes) {
+        if (k == key) {
+            return v;
+        }
     }
-    return it->second;
+    return std::nullopt;
 }
 
 void PsxPrimEmitter::FlushToMeshDraws(std::vector<openbof::MeshVertex>& out_vertices, std::vector<u32>& out_indices,

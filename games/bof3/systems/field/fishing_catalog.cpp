@@ -301,7 +301,8 @@ bool FishingController::PurchaseManilloTrade(u32 trade_id, party::Inventory* inv
             if (BagCount(ing.fish_id) < ing.quantity) return false;
         }
         for (const auto& ing : trade->fish_cost) {
-            m_fish_bag[ing.fish_id] -= ing.quantity;
+            auto it = std::ranges::find_if(m_fish_bag, [id = ing.fish_id](const auto& e) { return e.first == id; });
+            if (it != m_fish_bag.end()) it->second -= ing.quantity;
         }
     }
 
@@ -321,13 +322,22 @@ u32 FishingController::FisherRank() const noexcept {
     return 0u;
 }
 
+void FishingController::GrantFish(u32 fish_id, u32 quantity) {
+    auto it = std::ranges::find_if(m_fish_bag, [fish_id](const auto& e) { return e.first == fish_id; });
+    if (it != m_fish_bag.end()) {
+        it->second += quantity;
+    } else {
+        m_fish_bag.emplace_back(fish_id, quantity);
+    }
+}
+
 u32 FishingController::RecordCm(u32 fish_id) const noexcept {
-    const auto it = m_record_cm.find(fish_id);
+    const auto it = std::ranges::find_if(m_record_cm, [fish_id](const auto& e) { return e.first == fish_id; });
     return it != m_record_cm.end() ? it->second : 0u;
 }
 
 u32 FishingController::BagCount(u32 fish_id) const noexcept {
-    const auto it = m_fish_bag.find(fish_id);
+    const auto it = std::ranges::find_if(m_fish_bag, [fish_id](const auto& e) { return e.first == fish_id; });
     return it != m_fish_bag.end() ? it->second : 0u;
 }
 

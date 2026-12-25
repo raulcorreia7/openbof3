@@ -26,9 +26,8 @@ constexpr u16 kAreaLowByteMask = 0xFFu;
 constexpr usize kScriptVarSlot3 = 3u;
 constexpr usize kIfHeaderBytes = 3u;
 
-[[nodiscard]] bool MapTest(const ankerl::unordered_dense::map<u32, bool>& table, u32 key) noexcept {
-    const auto it = table.find(key);
-    return it != table.end() && it->second;
+[[nodiscard]] bool MapTest(const std::array<bool, kSetupFlagTableSize>& table, u32 key) noexcept {
+    return key < table.size() && table[key];
 }
 
 } // namespace

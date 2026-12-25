@@ -1,3 +1,5 @@
+#include <bof3/assets/formats/addresses.hpp>
+
 #include "area_sprites.hpp"
 #include "field_actors_internal.hpp"
 #include "field_conditions.hpp"
@@ -6,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -396,6 +399,141 @@ void ConnectFieldEntrances(std::vector<FieldMap>& areas) {
         entrance.kind = PlacementKind::Entrance;
         entrance.position = *arrivals[i];
         areas[i].placements.push_back(std::move(entrance));
+    }
+}
+
+namespace {
+
+struct RouteDecoderState {
+    Vec2 pos{};
+    std::vector<Vec2> path;
+    u32 pause_ticks = 0;
+    u32 pause_stops = 0;
+    bool in_pause_run = false;
+    bool saw_turn_or_wait = false;
+};
+
+constexpr u32 kRouteOpMoveMin = 0x10u;
+constexpr u32 kRouteOpWaitMin = 0x50u;
+constexpr u32 kRouteOpWaitMax = 0x5fu;
+constexpr u32 kRouteOpFaceMin = 0x60u;
+constexpr u32 kRouteOpFaceMax = 0x66u;
+constexpr u32 kRouteOpTurnParty = 0xceu;
+constexpr u32 kRouteOpEnd = 0xffu;
+constexpr usize kDirectionEntryBytes = 8u;
+constexpr usize kDirectionYOffset = 4u;
+constexpr f32 kFixedPointScale = 65536.0f;
+constexpr f32 kRouteTicksPerSecond = 30.0f;
+constexpr f32 kRouteSpeedDivisor = 32.0f;
+constexpr f32 kDefaultPauseSeconds = 0.25f;
+constexpr usize kActorSpeedByteOffset = 11u;
+constexpr usize kRouteDirectoryEntryBytes = 4u;
+
+bool StepRouteNonMove(ByteSpan stream, usize& pc, u32 op, RouteDecoderState& state) noexcept {
+    if (op == kRouteOpLabel) {
+        if (pc + 1u >= stream.size()) return false;
+        pc += 2u;
+        return true;
+    }
+    if (op >= kRouteOpWaitMin && op <= kRouteOpWaitMax) {
+        const u32 ticks = op & 0xfu;
+        if (ticks > 0u) {
+            if (!state.in_pause_run) {
+                ++state.pause_stops;
+                state.in_pause_run = true;
+            }
+            state.pause_ticks += ticks;
+            state.saw_turn_or_wait = true;
+        }
+        ++pc;
+        return true;
+    }
+    if ((op >= kRouteOpFaceMin && op <= kRouteOpFaceMax) || op == kRouteOpTurnParty) {
+        state.saw_turn_or_wait = true;
+        ++pc;
+        return true;
+    }
+    if (op == kRouteOpTurn) {
+        if (pc + 2u >= stream.size()) return false;
+        state.saw_turn_or_wait = true;
+        pc += kRouteTurnBytes;
+        return true;
+    }
+    return false;
+}
+
+void StepRouteMove(ByteSpan executable, usize directions_offset, u32 op, RouteDecoderState& state) noexcept {
+    const u32 steps = op & 7u;
+    if (!steps) {
+        state.saw_turn_or_wait = true;
+        return;
+    }
+    state.in_pause_run = false;
+    const auto direction = (op - kRouteOpMoveMin) >> 3u;
+    const auto* delta = executable.data() + directions_offset + kDirectionEntryBytes * direction;
+    const i32 ticks = (direction == 2u || direction == 6u) ? 32 : 16;
+    const auto axis = [&](usize offset) {
+        const auto displacement = std::bit_cast<i32>(core::LoadLe<u32>(delta + offset));
+        return static_cast<f32>(displacement) * static_cast<f32>(ticks) / kFixedPointScale;
+    };
+    state.pos += Vec2{axis(0u), axis(kDirectionYOffset)} * static_cast<f32>(steps);
+    state.path.push_back(state.pos);
+}
+
+void CommitRoute(Placement& npc, u32 speed, bool loops, RouteDecoderState& state) {
+    if (state.path.empty() || (loops && state.pos != npc.position)) return;
+    npc.waypoints = std::move(state.path);
+    npc.route_loops = loops;
+    npc.speed = static_cast<f32>(speed) * (kRouteTicksPerSecond / kRouteSpeedDivisor);
+    if (state.saw_turn_or_wait) {
+        npc.paces = true;
+        npc.pause_seconds = state.pause_stops > 0u ? static_cast<f32>(state.pause_ticks) /
+                                                         (kRouteTicksPerSecond * static_cast<f32>(state.pause_stops))
+                                                   : kDefaultPauseSeconds;
+    }
+}
+
+Opt<usize> ResolveRouteProgram(ByteSpan row, ByteSpan module, ByteSpan header) noexcept {
+    using core::LoadLe;
+    const auto family = std::to_integer<u32>(row[0]) >> 4u;
+    if (family == 1u || family > kMaxRouteFamily || row[kActorSpeedByteOffset] == byte{}) return std::nullopt;
+    const auto directory = LoadLe<u32>(header.data() + 16u);
+    if (!directory) return std::nullopt;
+    constexpr u32 kBase = bof3::assets::formats::kUsaAddresses.modules[6];
+    const usize entry =
+        static_cast<usize>(directory - kBase) + kRouteDirectoryEntryBytes * std::to_integer<usize>(row[16]);
+    if (entry + kRouteDirectoryEntryBytes > module.size()) return std::nullopt;
+    const usize program = LoadLe<u32>(module.data() + entry) - kBase;
+    if (program >= module.size()) return std::nullopt;
+    return program;
+}
+
+} // namespace
+
+void DecodeRoute(Placement& npc, ByteSpan row, ByteSpan module, ByteSpan header, ByteSpan executable) {
+    const auto program = ResolveRouteProgram(row, module, header);
+    if (!program) return;
+
+    constexpr usize kSpeedsOffset = 0xebbd4u;
+    constexpr usize kDirectionsOffset = 0xebac0u;
+    const usize speed_index = kSpeedsOffset + std::to_integer<usize>(row[kActorSpeedByteOffset]);
+    if (speed_index >= executable.size()) throw std::runtime_error("truncated NPC speed table");
+    const auto speed = std::to_integer<u32>(executable[speed_index]);
+    if (!speed) return;
+
+    RouteDecoderState state{};
+    state.pos = npc.position;
+    const auto stream = module.subspan(*program);
+    for (usize pc = 0; pc < stream.size();) {
+        const auto op = std::to_integer<u32>(stream[pc]);
+        if (op == kRouteOpLoop || op == kRouteOpEnd || op == kRouteOpHold) {
+            CommitRoute(npc, speed, op == kRouteOpLoop, state);
+            return;
+        }
+        if (StepRouteNonMove(stream, pc, op, state)) continue;
+        if (op < kRouteOpMoveMin || op >= kRouteOpWaitMin) return;
+        ++pc;
+        StepRouteMove(executable, kDirectionsOffset, op, state);
     }
 }
 
