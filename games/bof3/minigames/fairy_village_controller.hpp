@@ -120,7 +120,8 @@ struct CasinoNumbersOutcome {
 };
 
 struct CasinoSlotsOutcome {
-    std::array<u8, 3> reels{0u, 0u, 0u};
+    static constexpr usize kReelCount = 3u;
+    std::array<u8, kReelCount> reels{0u, 0u, 0u};
     u32 bet = 0u;
     u32 payout = 0u;
     bool jackpot = false;

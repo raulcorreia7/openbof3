@@ -117,13 +117,12 @@ TEST_CASE("bof3_battle: Offensive battle items damage enemies instead of healing
     (void)systems::AddStack(inv, "item.0.42"_id, 2);
     (void)systems::AddStack(inv, "item.0.1"_id, 2);
 
-    CombatResolver resolver{};
     const CombatOptions opts{};
     sim::DeterministicRng rng(0x1111ULL, sim::RngMode::Original);
 
     const CommandChoice throw_molotov{.kind = ActionKind::Item, .action_id = 42u, .target = goblin};
     const ActionOutcome off_res =
-        resolver.ResolveItem(reg, &content, ryu, throw_molotov, FormationId::Normal, opts, rng, &inv);
+        CombatResolver::ResolveItem(reg, &content, ryu, throw_molotov, FormationId::Normal, opts, rng, &inv);
     CHECK(off_res.executed);
     CHECK(off_res.hit);
     CHECK_FALSE(off_res.healed);
@@ -135,7 +134,7 @@ TEST_CASE("bof3_battle: Offensive battle items damage enemies instead of healing
     reg.get<systems::Vitals>(ryu).hp = 30;
     const CommandChoice use_herb{.kind = ActionKind::Item, .action_id = 1u, .target = ryu};
     const ActionOutcome heal_res =
-        resolver.ResolveItem(reg, &content, ryu, use_herb, FormationId::Normal, opts, rng, &inv);
+        CombatResolver::ResolveItem(reg, &content, ryu, use_herb, FormationId::Normal, opts, rng, &inv);
     CHECK(heal_res.healed);
     CHECK(reg.get<systems::Vitals>(ryu).hp == 70);
 }

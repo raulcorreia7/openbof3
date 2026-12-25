@@ -560,7 +560,7 @@ void FishingController::CompleteCatch(sim::EventBus* events) {
         .new_record = is_new,
         .valid = true,
     };
-    m_active_fish.erase(m_active_fish.begin() + static_cast<std::ptrdiff_t>(m_hooked_index));
+    m_active_fish.erase(m_active_fish.begin() + static_cast<isize>(m_hooked_index));
     m_has_hooked = false;
     m_phase = FishingPhase::CatchCard;
 
