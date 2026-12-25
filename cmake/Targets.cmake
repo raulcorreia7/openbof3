@@ -11,6 +11,10 @@ if(NOT TARGET engine_warnings)
 		$<$<AND:$<BOOL:${UNIX}>,$<NOT:$<BOOL:${APPLE}>>,$<COMPILE_LANG_AND_ID:CXX,GNU>>:-fno-gnu-unique>
 		$<$<AND:$<BOOL:${UNIX}>,$<NOT:$<BOOL:${APPLE}>>,$<COMPILE_LANG_AND_ID:C,GNU>>:-fno-gnu-unique>
 	)
+	target_compile_definitions(engine_warnings INTERFACE
+		$<$<PLATFORM_ID:Windows>:NOMINMAX WIN32_LEAN_AND_MEAN>
+		$<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>
+	)
 endif()
 
 # Uniform target helper for OpenBOF engine, SDK, host, and game libraries.

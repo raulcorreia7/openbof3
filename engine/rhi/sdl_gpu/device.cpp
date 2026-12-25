@@ -105,11 +105,7 @@ SDL_GPUDevice* TryCreateGpuDevice(const VulkanDeviceProfile& profile) {
 
 [[nodiscard]] bool PreferPlatformDefaultGpuDriver() noexcept {
     const char* hint = SDL_GetHint(SDL_HINT_GPU_DRIVER);
-#if defined(__APPLE__)
-    return hint == nullptr || StrView{hint} != "vulkan";
-#else
     return hint != nullptr && *hint != '\0' && StrView{hint} != "vulkan";
-#endif
 }
 
 } // namespace
@@ -126,10 +122,9 @@ Device::Device() : m_impl(std::make_unique<Impl>()) {
             }
         }
     }
-    // Fall back to SDL3 default backend selection (Metal / D3D12 / SDL_GPU_DRIVER) when Vulkan is unavailable.
+    // Fall back to SDL3 default SPIR-V backend selection (Vulkan / MoltenVK / SDL_GPU_DRIVER).
     if (m_impl->gpu == nullptr) {
-        m_impl->gpu = SDL_CreateGPUDevice(
-            SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, false, nullptr);
+        m_impl->gpu = SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_SPIRV, false, nullptr);
         if (m_impl->gpu != nullptr) {
             negotiated.anisotropy = true;
         }

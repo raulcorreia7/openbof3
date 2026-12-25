@@ -317,6 +317,15 @@ void ResolveDefaultProfile(Options& opts) {
         opts.profile = PathToUtf8(PathFromUtf8(home) / "Library" / "Application Support" / profile_name);
         return;
     }
+#elif defined(__ANDROID__)
+    for (const char* env_key : {"XDG_DATA_HOME", "HOME", "TMPDIR"}) {
+        if (const char* base = std::getenv(env_key); base != nullptr && *base != '\0') {
+            opts.profile = PathToUtf8(PathFromUtf8(base) / profile_name);
+            return;
+        }
+    }
+    opts.profile = PathToUtf8(fs::path(".") / profile_name);
+    return;
 #else
     if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg != nullptr && *xdg != '\0') {
         opts.profile = PathToUtf8(PathFromUtf8(xdg) / profile_name);
