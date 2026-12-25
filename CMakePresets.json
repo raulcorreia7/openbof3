@@ -39,6 +39,11 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
+        "ENGINE_PCH": "ON",
+        "ENGINE_SPLIT_DWARF": "ON",
         "OPENBOF_BUILD_BOF3": "OFF",
         "OPENBOF_BUILD_CLIENT": "OFF",
         "OPENBOF_BUILD_SANDBOX": "ON"
@@ -54,7 +59,8 @@
         "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
         "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
         "ENGINE_PCH": "ON",
-        "ENGINE_SPLIT_DWARF": "ON"
+        "ENGINE_SPLIT_DWARF": "ON",
+        "ENGINE_THIN_ARCHIVES": "ON"
       }
     },
     {
@@ -62,7 +68,9 @@
       "displayName": "Linux Debug (Ninja)",
       "inherits": "linux-base",
       "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug"
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ENGINE_PCH": "ON",
+        "ENGINE_SPLIT_DWARF": "ON"
       }
     },
     {
@@ -71,6 +79,11 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
+        "ENGINE_PCH": "ON",
+        "ENGINE_SPLIT_DWARF": "ON",
         "ENGINE_RHI_BACKEND": "null"
       }
     },
@@ -88,6 +101,11 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
+        "ENGINE_PCH": "ON",
+        "ENGINE_SPLIT_DWARF": "ON",
         "ENGINE_RHI_BACKEND": "null",
         "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer"
@@ -99,6 +117,11 @@
       "inherits": "linux-base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1 -fno-omit-frame-pointer",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "OFF",
+        "ENGINE_PCH": "ON",
+        "ENGINE_SPLIT_DWARF": "ON",
         "ENGINE_RHI_BACKEND": "null",
         "CMAKE_C_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fsanitize=thread -fno-omit-frame-pointer"

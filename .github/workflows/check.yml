@@ -59,10 +59,24 @@ jobs:
                 mesa-vulkan-drivers libvulkan1
             fi
           fi
+      - name: Configure ccache
+        run: |
+          echo "CCACHE_COMPRESS=1" >> "$GITHUB_ENV"
+          echo "CCACHE_COMPRESSLEVEL=1" >> "$GITHUB_ENV"
+          echo "CCACHE_DEPEND=1" >> "$GITHUB_ENV"
+          echo "CCACHE_NOHASHDIR=1" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=time_macros,include_file_mtime,include_file_ctime" >> "$GITHUB_ENV"
+          if [ "${{ runner.environment }}" = "self-hosted" ] && [ -d /cache/ccache ]; then
+            echo "CCACHE_DIR=/cache/ccache" >> "$GITHUB_ENV"
+          else
+            echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
+          fi
       - name: Cache ccache
+        if: runner.environment != 'self-hosted'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.ccache
+          path: .ccache
           key: ccache-${{ runner.os }}-linux-debug-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-${{ github.sha }}
           restore-keys: |
             ccache-${{ runner.os }}-linux-debug-${{ hashFiles('CMakeLists.txt', 'CMakePresets.json', 'cmake/**/*.cmake', '**/CMakeLists.txt') }}-
@@ -80,12 +94,12 @@ jobs:
           fi
       - name: Configure, build and test
         run: |
-          cmake --preset linux-debug -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          make test PRESET=linux-debug JOBS="$(nproc)"
+          cmake --preset linux-debug -DENGINE_PCH=ON -DENGINE_SPLIT_DWARF=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          make test PRESET=linux-debug JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
       - name: Verify interface header sets
-        run: cmake --build build/linux-debug --target all_verify_interface_header_sets -j "$(nproc)"
+        run: cmake --build build/linux-debug --target all_verify_interface_header_sets -j "$(nproc)" -- -l "$(nproc)"
       - name: Build and test standalone gameplay packages
-        run: make gameplay JOBS="$(nproc)"
+        run: make gameplay JOBS="$(nproc)" LOAD_LIMIT="$(nproc)"
       - name: Show ccache statistics
         if: always()
         run: ccache -s
