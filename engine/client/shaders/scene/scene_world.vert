@@ -10,8 +10,8 @@ layout(std140, set = 1, binding = 0) uniform WorldCameraUniform {
     vec4 uv_scale;
     mat4 model;
 } u_cam;
-layout(location = 0) out vec2 uv;
-layout(location = 1) out vec4 tint;
+layout(location = 0) noperspective out vec2 uv;
+layout(location = 1) noperspective out vec4 tint;
 void main() {
     vec3 world_pos = (u_cam.model * vec4(position, 1.0)).xyz;
     vec3 d = world_pos - u_cam.eye_and_focal_x.xyz;

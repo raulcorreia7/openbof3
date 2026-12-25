@@ -56,10 +56,22 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
                                               StrView shader_override_dir, Str* error_out, core::JobSystem* jobs) {
     ENGINE_PROFILE_ZONE_NAMED("compile_scene_shaders");
     const SceneShaderSources src = BuildSceneShaderSources(filter);
-    constexpr usize kStageCount = 15u;
+    constexpr usize kStageCount = 23u;
     const std::array<ShaderStageSpec, kStageCount> stages{{
         {"scene.vs"_id, "scene.vert", src.vertex, rhi::ShaderStage::Vertex},
         {"scene_world.vs"_id, "scene_world.vert", src.world_vertex, rhi::ShaderStage::Vertex},
+        {"scene_world.fs"_id, "scene_world.frag", src.world_frag_normal, rhi::ShaderStage::Fragment},
+        {"scene_world_cutout.fs"_id, "scene_world_cutout.frag", src.world_frag_cutout, rhi::ShaderStage::Fragment},
+        {"scene_world_flash.fs"_id, "scene_world_flash.frag", src.world_frag_flash, rhi::ShaderStage::Fragment},
+        {"scene_world_flash_cutout.fs"_id, "scene_world_flash_cutout.frag", src.world_frag_flash_cutout,
+         rhi::ShaderStage::Fragment},
+        {"scene_world_hd.fs"_id, "scene_world_hd.frag", src.world_frag_hd_normal, rhi::ShaderStage::Fragment},
+        {"scene_world_hd_cutout.fs"_id, "scene_world_hd_cutout.frag", src.world_frag_hd_cutout,
+         rhi::ShaderStage::Fragment},
+        {"scene_world_hd_flash.fs"_id, "scene_world_hd_flash.frag", src.world_frag_hd_flash,
+         rhi::ShaderStage::Fragment},
+        {"scene_world_hd_flash_cutout.fs"_id, "scene_world_hd_flash_cutout.frag", src.world_frag_hd_flash_cutout,
+         rhi::ShaderStage::Fragment},
         {"scene.fs"_id, "scene.frag", src.frag_normal, rhi::ShaderStage::Fragment},
         {"scene_cutout.fs"_id, "scene_cutout.frag", src.frag_cutout, rhi::ShaderStage::Fragment},
         {"scene_flash.fs"_id, "scene_flash.frag", src.frag_flash, rhi::ShaderStage::Fragment},
@@ -100,22 +112,38 @@ Opt<CompiledSceneShaders> CompileSceneShaders(PresentationFilter filter, rhi::Sh
     }
     constexpr usize kStageVertex = 0u;
     constexpr usize kStageWorldVertex = 1u;
-    constexpr usize kStageNormal = 2u;
-    constexpr usize kStageCutout = 3u;
-    constexpr usize kStageFlash = 4u;
-    constexpr usize kStageFlashCutout = 5u;
-    constexpr usize kStagePresent = 6u;
-    constexpr usize kStageHdNormal = 7u;
-    constexpr usize kStageHdCutout = 8u;
-    constexpr usize kStageHdFlash = 9u;
-    constexpr usize kStageHdFlashCutout = 10u;
-    constexpr usize kStageFullscreenVert = 11u;
-    constexpr usize kStageBloomExtract = 12u;
-    constexpr usize kStageBloomBlur = 13u;
-    constexpr usize kStageComposite = 14u;
+    constexpr usize kStageWorldNormal = 2u;
+    constexpr usize kStageWorldCutout = 3u;
+    constexpr usize kStageWorldFlash = 4u;
+    constexpr usize kStageWorldFlashCutout = 5u;
+    constexpr usize kStageWorldHdNormal = 6u;
+    constexpr usize kStageWorldHdCutout = 7u;
+    constexpr usize kStageWorldHdFlash = 8u;
+    constexpr usize kStageWorldHdFlashCutout = 9u;
+    constexpr usize kStageNormal = 10u;
+    constexpr usize kStageCutout = 11u;
+    constexpr usize kStageFlash = 12u;
+    constexpr usize kStageFlashCutout = 13u;
+    constexpr usize kStagePresent = 14u;
+    constexpr usize kStageHdNormal = 15u;
+    constexpr usize kStageHdCutout = 16u;
+    constexpr usize kStageHdFlash = 17u;
+    constexpr usize kStageHdFlashCutout = 18u;
+    constexpr usize kStageFullscreenVert = 19u;
+    constexpr usize kStageBloomExtract = 20u;
+    constexpr usize kStageBloomBlur = 21u;
+    constexpr usize kStageComposite = 22u;
     CompiledSceneShaders out{};
     out.vertex = std::move(results[kStageVertex].blob);
     out.world_vertex = std::move(results[kStageWorldVertex].blob);
+    out.world_frag_normal = std::move(results[kStageWorldNormal].blob);
+    out.world_frag_cutout = std::move(results[kStageWorldCutout].blob);
+    out.world_frag_flash = std::move(results[kStageWorldFlash].blob);
+    out.world_frag_flash_cutout = std::move(results[kStageWorldFlashCutout].blob);
+    out.world_frag_hd_normal = std::move(results[kStageWorldHdNormal].blob);
+    out.world_frag_hd_cutout = std::move(results[kStageWorldHdCutout].blob);
+    out.world_frag_hd_flash = std::move(results[kStageWorldHdFlash].blob);
+    out.world_frag_hd_flash_cutout = std::move(results[kStageWorldHdFlashCutout].blob);
     out.frag_normal = std::move(results[kStageNormal].blob);
     out.frag_cutout = std::move(results[kStageCutout].blob);
     out.frag_flash = std::move(results[kStageFlash].blob);

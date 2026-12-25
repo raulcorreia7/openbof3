@@ -51,9 +51,9 @@ void DestroyPipelineSet(Device& device, PipelineSet& set) noexcept {
 
 [[nodiscard]] WorldShaderBlobs ExtractWorldShaders(const CompiledSceneShaders& shaders) {
     return WorldShaderBlobs{
-        shaders.world_vertex,   shaders.frag_normal,       shaders.frag_cutout,
-        shaders.frag_flash,     shaders.frag_flash_cutout, shaders.frag_hd_normal,
-        shaders.frag_hd_cutout, shaders.frag_hd_flash,     shaders.frag_hd_flash_cutout,
+        shaders.world_vertex,         shaders.world_frag_normal,       shaders.world_frag_cutout,
+        shaders.world_frag_flash,     shaders.world_frag_flash_cutout, shaders.world_frag_hd_normal,
+        shaders.world_frag_hd_cutout, shaders.world_frag_hd_flash,     shaders.world_frag_hd_flash_cutout,
     };
 }
 
