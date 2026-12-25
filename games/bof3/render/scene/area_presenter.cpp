@@ -101,6 +101,9 @@ AreaPresentStats AreaPresenter::Present(const FieldMap& area, const FieldCamera&
     }
 
     emitter.FlushToMeshDraws(m_vertices, m_indices, m_draws);
+    // Drain flushed terrain/plume primitives so callers appending overlays to the same emitter never double-submit
+    // them.
+    emitter.BeginFrame();
     stats.draw_calls = m_draws.size();
     return stats;
 }

@@ -154,6 +154,8 @@ TEST_CASE("FieldCamera uses retail AREA_CAMERA_STEP = 22 and AreaPresenter isola
     CHECK(stats_43.palette_overrides_applied == 1u);
     CHECK(stats_43.plume_particles == 0u);
     CHECK(stats_329.plume_particles > 0u);
+    CHECK(em_43.PrimitiveCount() == 0u);
+    CHECK(em_329.PrimitiveCount() == 0u);
     CHECK(sim_43.NextU32() == sim_329.NextU32());
 }
 

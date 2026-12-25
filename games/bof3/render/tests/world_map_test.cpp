@@ -121,6 +121,8 @@ TEST_CASE("WorldMapController handles FieldMap traversal, ? encounters, camp, se
     CHECK(stats.terrain_stats.terrain_quads == 32u * 32u);
     CHECK(stats.pin_sprites == wm.Nodes().size());
     CHECK(stats.route_dot_sprites > 0u);
+    CHECK(emitter.PrimitiveCount() ==
+          stats.route_dot_sprites + stats.pin_sprites + 1u + (stats.question_mark_drawn ? 1u : 0u));
 }
 
 TEST_CASE("Desert camp and Outer Sea crossing rules") {
@@ -169,6 +171,8 @@ TEST_CASE("Real-disc all 5 regional worlds (world00..04) load FieldMap geometry 
         REQUIRE(wm.EnterRegion(spec.area_id, &area, &content->world_map));
         const auto render_stats = world::RenderWorldMap(wm, presenter, emitter);
         CHECK(render_stats.terrain_stats.terrain_quads == static_cast<usize>(area.width) * area.height);
+        CHECK(emitter.PrimitiveCount() == render_stats.route_dot_sprites + render_stats.pin_sprites + 1u +
+                                              (render_stats.question_mark_drawn ? 1u : 0u));
         worlds_verified[spec.world_index] = true;
     }
 
