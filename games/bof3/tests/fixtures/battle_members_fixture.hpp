@@ -1,8 +1,8 @@
 #pragma once
 
-#include <bof3/battle_members.hpp>
-#include <bof3/party_gather.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/battle_members.hpp>
+#include <bof3/rules/party_gather.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <vector>
 

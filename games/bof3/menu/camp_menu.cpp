@@ -97,7 +97,7 @@ StrView CampMenu::TabName(CampMenuTab tab) noexcept {
     case CampMenuTab::Status:
         return "Status";
     case CampMenuTab::Formation:
-        return "Formation";
+        return "Form";
     case CampMenuTab::Skill:
         return "Skill";
     case CampMenuTab::Config:

@@ -5,9 +5,9 @@
 // magic008, magic009, magic010, magic012, magic013, magic015, magic017, magic020 (Whelp Breath),
 // magic021.
 
-#include <bof3/bmagic_rules.hpp>
 #include <bof3/overlays/bmagic/bmagic_prim_emitter.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/bmagic_rules.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 #include <optional>

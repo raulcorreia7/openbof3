@@ -3,12 +3,12 @@
 // Interactive retail ShopController (namespace bof3::menu):
 // Root -> Buy/Sell -> Quantity -> Confirm state machine reading real GameContent::stores & items.
 
-#include <bof3/events.hpp>
 #include <bof3/menu/camp_menu.hpp>
+#include <bof3/rules/events.hpp>
+#include <bof3/rules/shop_prices.hpp>
+#include <bof3/rules/systems/inventory.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/schema/content.hpp>
-#include <bof3/shop_prices.hpp>
-#include <bof3/systems/inventory.hpp>
-#include <bof3/types.hpp>
 #include <bof3/ui/retail_ui_presenter.hpp>
 #include <openbof/contract.hpp>
 

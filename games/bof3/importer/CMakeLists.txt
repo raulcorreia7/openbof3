@@ -93,9 +93,9 @@ if(BUILD_TESTING)
 	add_executable(bof3_importer_tests)
 	target_link_libraries(bof3_importer_tests PRIVATE
 		bof3::emi
+		bof3::gameplay
 		bof3::importer
 		bof3::schema
-		bof3::story
 		openbof::sdk_client
 		bof3::retail
 		engine::test_main

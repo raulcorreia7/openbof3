@@ -182,6 +182,27 @@ Opt<u16> ActorScriptVM::FindLabel(Span<const u8> bytecode, u8 label_id) noexcept
     return std::nullopt;
 }
 
+namespace {
+
+[[nodiscard]] bool EvalFlowCondition(u8 op, u8 lhs, u8 rhs) noexcept {
+    if (op == kOpFlowIfVarEq || op == kOpFlowIfVarsEq) return rhs == lhs;
+    if (op == kOpFlowIfVarLt || op == kOpFlowIfVarsLt) return rhs < lhs;
+    return (rhs & lhs) != 0u;
+}
+
+void ExecFlowBranch(Span<const u8> code, u8 op, usize pc, ActorScriptState& state, ActorScriptHost& host) {
+    host.RecordModule(ActorScriptModule::FlowBranch);
+    const u8 lhs_raw = ReadU8(code, pc + 1u);
+    const u8 rhs = host.vars[ReadU8(code, pc + 2u) & kVarIndexMask];
+    const bool lhs_is_var = (op == kOpFlowIfVarsEq || op == kOpFlowIfVarsLt || op == kOpFlowIfVarsMask);
+    const u8 lhs = lhs_is_var ? host.vars[lhs_raw & kVarIndexMask] : lhs_raw;
+    const u16 then_tgt = ResolveJumpTarget(code, ReadBeU16(code, pc + kArgOff3));
+    const u16 else_tgt = ResolveJumpTarget(code, ReadBeU16(code, pc + kArgOff5));
+    state.pc = EvalFlowCondition(op, lhs, rhs) ? then_tgt : else_tgt;
+}
+
+} // namespace
+
 bool ActorScriptVM::ExecFlow(Span<const u8> code, u8 op, ActorScriptState& state, ActorScriptHost& host,
                              ActorStepOutcome& out) {
     const usize pc = state.pc;
@@ -190,18 +211,15 @@ bool ActorScriptVM::ExecFlow(Span<const u8> code, u8 op, ActorScriptState& state
         state.ended = true;
         out.ended = true;
         return false;
-    case kOpFlowJump: {
+    case kOpFlowJump:
         host.RecordModule(ActorScriptModule::FlowJump);
         state.pc = ResolveJumpTarget(code, ReadBeU16(code, pc + 1u));
         return true;
-    }
     case kOpFlowLoop: {
         host.RecordModule(ActorScriptModule::FlowLoop);
         const u8 offset = ReadU8(code, pc + 1u);
         const u8 times = ReadU8(code, pc + 2u);
-        if (state.loop_count == 0u) {
-            state.loop_count = times;
-        }
+        if (state.loop_count == 0u) state.loop_count = times;
         if (state.loop_count > 1u) {
             --state.loop_count;
             state.pc = state.pc >= offset ? static_cast<u16>(state.pc - offset) : 0u;
@@ -223,27 +241,9 @@ bool ActorScriptVM::ExecFlow(Span<const u8> code, u8 op, ActorScriptState& state
     case kOpFlowIfVarLt:
     case kOpFlowIfVarsLt:
     case kOpFlowIfVarMask:
-    case kOpFlowIfVarsMask: {
-        host.RecordModule(ActorScriptModule::FlowBranch);
-        const u8 lhs_raw = ReadU8(code, pc + 1u);
-        const u8 rhs_idx = ReadU8(code, pc + 2u) & kVarIndexMask;
-        const u8 rhs = host.vars[rhs_idx];
-        const u8 lhs = (op == kOpFlowIfVarsEq || op == kOpFlowIfVarsLt || op == kOpFlowIfVarsMask)
-                           ? host.vars[lhs_raw & kVarIndexMask]
-                           : lhs_raw;
-        bool cond = false;
-        if (op == kOpFlowIfVarEq || op == kOpFlowIfVarsEq) {
-            cond = (rhs == lhs);
-        } else if (op == kOpFlowIfVarLt || op == kOpFlowIfVarsLt) {
-            cond = (rhs < lhs);
-        } else {
-            cond = ((rhs & lhs) != 0u);
-        }
-        const u16 then_tgt = ResolveJumpTarget(code, ReadBeU16(code, pc + kArgOff3));
-        const u16 else_tgt = ResolveJumpTarget(code, ReadBeU16(code, pc + kArgOff5));
-        state.pc = cond ? then_tgt : else_tgt;
+    case kOpFlowIfVarsMask:
+        ExecFlowBranch(code, op, pc, state, host);
         return true;
-    }
     case kOpFlowSkipLabel:
         host.RecordModule(ActorScriptModule::FlowJump);
         state.pc = static_cast<u16>(pc + 2u);

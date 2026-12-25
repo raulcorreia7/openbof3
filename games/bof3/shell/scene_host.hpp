@@ -43,11 +43,11 @@
 #include <bof3/party/equipment.hpp>
 #include <bof3/party/masters.hpp>
 #include <bof3/party/progression.hpp>
+#include <bof3/rules/systems/inventory.hpp>
+#include <bof3/rules/systems/party.hpp>
 #include <bof3/save/world_snapshot.hpp>
 #include <bof3/script/actor_script_vm.hpp>
 #include <bof3/script/setup_stream_vm.hpp>
-#include <bof3/systems/inventory.hpp>
-#include <bof3/systems/party.hpp>
 #include <bof3/ui/bitmap_font.hpp>
 #include <bof3/ui/retail_ui_presenter.hpp>
 #include <bof3/ui/view_model_snapshot.hpp>

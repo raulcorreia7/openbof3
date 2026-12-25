@@ -1,5 +1,5 @@
-#include <bof3/dialogue.hpp>
-#include <bof3/domain/ui/dialogue_menu.hpp>
+#include <bof3/rules/dialogue.hpp>
+#include <bof3/rules/ui/dialogue_menu.hpp>
 
 #include "fixtures/dialogue_fixture.hpp"
 

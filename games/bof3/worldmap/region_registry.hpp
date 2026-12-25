@@ -4,7 +4,7 @@
 // regional FieldMap overlays loaded from disc (nodes, coastal ports, Outer Sea crossings,
 // and desert regions).
 
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 

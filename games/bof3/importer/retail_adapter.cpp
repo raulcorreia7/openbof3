@@ -14,7 +14,7 @@
 #include <bof3/retail/texture.hpp>
 #include <bof3/retail/vab.hpp>
 #include <bof3/retail/xa.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 #include <content/localization/text.hpp>
 #include <engine/core/utf8.hpp>
 

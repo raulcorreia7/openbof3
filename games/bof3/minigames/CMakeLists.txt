@@ -24,7 +24,6 @@ target_link_libraries(bof3_minigames
 		bof3::party
 		bof3::save
 		bof3::schema
-		bof3::slice
 		engine::core
 		engine::sim
 		openbof::sdk_api

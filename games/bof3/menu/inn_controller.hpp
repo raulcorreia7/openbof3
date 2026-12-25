@@ -3,11 +3,11 @@
 // Interactive retail InnController (namespace bof3::menu):
 // Prompt -> Resting -> Result state machine with Zenny check, full HP/AP/ailment recovery, and InnRested event.
 
-#include <bof3/components.hpp>
-#include <bof3/events.hpp>
-#include <bof3/systems/inventory.hpp>
-#include <bof3/systems/party.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/components.hpp>
+#include <bof3/rules/events.hpp>
+#include <bof3/rules/systems/inventory.hpp>
+#include <bof3/rules/systems/party.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/ui/retail_ui_presenter.hpp>
 #include <openbof/contract.hpp>
 

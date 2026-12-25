@@ -1,8 +1,8 @@
 #pragma once
 
-#include <bof3/terrain.hpp>
-#include <bof3/types.hpp>
-#include <bof3/walk_cells.hpp>
+#include <bof3/rules/terrain.hpp>
+#include <bof3/rules/types.hpp>
+#include <bof3/rules/walk_cells.hpp>
 #include <engine/core/math.hpp>
 
 #include <algorithm>

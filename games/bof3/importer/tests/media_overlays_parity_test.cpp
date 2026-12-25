@@ -1,4 +1,3 @@
-#include <bof3/boss_rules.hpp>
 #include <bof3/importer/retail_adapter.hpp>
 #include <bof3/retail/abilities.hpp>
 #include <bof3/retail/addresses.hpp>
@@ -6,7 +5,8 @@
 #include <bof3/retail/messages.hpp>
 #include <bof3/retail/packed_sprite.hpp>
 #include <bof3/retail/sprite.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/boss_rules.hpp>
+#include <bof3/rules/types.hpp>
 #include <content/localization/text.hpp>
 #include <engine/client/audio.hpp>
 #include <engine/core/bytes.hpp>

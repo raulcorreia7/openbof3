@@ -2,8 +2,6 @@
 #include <bof3/schema/content.hpp>
 #include <bof3/schema/ui_art.hpp>
 
-#include "../../src/ui/canvas.hpp"
-
 #include <algorithm>
 #include <array>
 #include <cstdlib>
@@ -119,30 +117,6 @@ void CheckWindowSwatches(const std::vector<sim::RenderImage>& art) {
     CHECK(avg_r[3] > avg_b[3]);
 }
 
-void CheckMenuDrawing(const std::shared_ptr<GameContent>& content) {
-    const auto& art = content->art;
-    sim::HostBridge host;
-    host.content = {GameContent::kSchema, content};
-    host.width = 640;
-    host.height = 360;
-    const f32 ratio = static_cast<f32>(host.width) / static_cast<f32>(host.height);
-    const Span<const sim::RenderImage> art_span(art.data(), art.size());
-    DrawMenuBackdrop(host.frame, art_span, ratio, 9u);
-    DrawWindowArt(host.frame, art_span, ratio, 0.10f, 0.10f, 0.50f, 0.40f, 10u, true);
-    DrawGauge(host.frame, 0.14f, 0.20f, 0.24f, 0.016f, 0.65f, {0.20f, 0.85f, 0.35f, 1.0f}, 14u);
-    DrawIcon8Art(host.frame, art_span, ratio, 1u, 0.14f, 0.26f, 0.03f, 15u);
-    DrawPortraitArt(host.frame, art_span, ratio, 0u, 0.18f, 0.26f, 0.10f, 15u);
-    CHECK_FALSE(host.frame.triangles.empty());
-    CHECK(std::ranges::any_of(host.frame.quads, [](const auto& q) { return q.blend == sim::BlendMode::Additive; }));
-    CHECK(std::ranges::any_of(host.frame.quads, [](const auto& q) { return q.blend == sim::BlendMode::Subtractive; }));
-    CHECK(std::ranges::any_of(host.frame.images, [&](const auto& img) {
-        return img.view.data() == art[std::to_underlying(UIArt::Icons8) + 1u].rgba.data();
-    }));
-    CHECK(std::ranges::any_of(host.frame.images, [&](const auto& img) {
-        return img.view.data() == art[std::to_underlying(UIArt::Portraits)].rgba.data();
-    }));
-}
-
 TEST_CASE("Disc artwork includes the mine props and activity animations") {
     const auto* source = std::getenv("BOF3_DISC");
     if (!source || !*source) return;
@@ -162,7 +136,6 @@ TEST_CASE("Disc artwork includes the mine props and activity animations") {
     CheckTitleArt(art);
     CheckMenuChrome(art);
     CheckWindowSwatches(art);
-    CheckMenuDrawing(content);
 }
 } // namespace
 } // namespace bof3

@@ -1,7 +1,7 @@
 #pragma once
 
 #include <bof3/overlays/shared/psx_prim_emitter.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/core/math.hpp>
 
 #include <array>

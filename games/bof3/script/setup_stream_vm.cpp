@@ -127,19 +127,23 @@ usize SetupStreamVM::EmitRecord(Span<const u8> stream, usize pc, SetupStreamResu
     return next;
 }
 
+namespace {
+
+[[nodiscard]] bool IsNestedBranchOp(u8 op) noexcept {
+    return op == kControlIf || op == kControlIfNot || op == kControlIfChain;
+}
+
+} // namespace
+
 usize SetupStreamVM::SkipBranch(Span<const u8> stream, usize pc) const noexcept {
-    if (pc >= stream.size()) {
-        return stream.size();
-    }
+    if (pc >= stream.size()) return stream.size();
     const u8 op = stream[pc];
     if (op == kControlIf || op == kControlIfNot) {
         usize cursor = std::min(stream.size(), pc + kIfHeaderBytes);
         u32 depth = 1u;
         while (cursor < stream.size() && depth > 0u) {
             const u8 cur = stream[cursor];
-            if (cur == kControlIf || cur == kControlIfNot) {
-                cursor = SkipBranch(stream, cursor);
-            } else if (cur == kControlIfChain) {
+            if (IsNestedBranchOp(cur)) {
                 cursor = SkipBranch(stream, cursor);
             } else if (cur == kControlBlockEnd) {
                 --depth;
@@ -160,14 +164,12 @@ usize SetupStreamVM::SkipBranch(Span<const u8> stream, usize pc) const noexcept 
         usize cursor = std::min(stream.size(), pc + 2u);
         while (cursor < stream.size()) {
             const u8 cur = stream[cursor];
-            if (cur == kControlChainEnd) {
-                return cursor + 1u;
-            }
+            if (cur == kControlChainEnd) return cursor + 1u;
             if (cur == kControlChainElseIf || cur == kControlSetScenarioIdByte) {
                 cursor = std::min(stream.size(), cursor + 2u);
             } else if (cur == kControlChainElse || cur == kControlChainBranchEnd || cur == kControlSetScenarioId) {
                 ++cursor;
-            } else if (cur == kControlIf || cur == kControlIfNot || cur == kControlIfChain) {
+            } else if (IsNestedBranchOp(cur)) {
                 cursor = SkipBranch(stream, cursor);
             } else if (cur == kControlStreamEnd) {
                 return cursor;
@@ -177,10 +179,7 @@ usize SetupStreamVM::SkipBranch(Span<const u8> stream, usize pc) const noexcept 
         }
         return cursor;
     }
-    if (op == kControlSetScenarioIdByte) {
-        return std::min(stream.size(), pc + 2u);
-    }
-    return std::min(stream.size(), pc + 1u);
+    return std::min(stream.size(), pc + (op == kControlSetScenarioIdByte ? 2u : 1u));
 }
 
 usize SetupStreamVM::RunIfBlock(Span<const u8> stream, usize pc, bool negate, SetupStreamState& state,

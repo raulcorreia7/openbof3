@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 
 namespace bof3::importer {
 // US regional overlays store (destination, sprite slot) pairs before the portal

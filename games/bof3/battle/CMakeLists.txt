@@ -25,12 +25,13 @@ target_sources(bof3_battle PUBLIC
 )
 target_link_libraries(bof3_battle
 	PUBLIC
+		bof3::core
 		bof3::gameplay
+		bof3::party
 		bof3::schema
 		bof3::ui
 		openbof::sdk_api
 	PRIVATE
-		bof3::slice
 		engine::warnings
 )
 if(UNIX AND NOT APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
@@ -44,7 +45,6 @@ if(BUILD_TESTING AND TARGET engine::test_main)
 	target_link_libraries(bof3_battle_tests
 		PRIVATE
 			bof3::battle
-			bof3::slice
 			engine::test_main
 			engine::warnings
 	)

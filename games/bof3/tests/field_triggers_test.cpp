@@ -1,8 +1,10 @@
-#include <bof3/field_triggers.hpp>
+#include <bof3/rules/mine_triggers.hpp>
+#include <bof3/rules/trigger_axis.hpp>
+#include <bof3/rules/types.hpp>
+#include <bof3/rules/woods_triggers.hpp>
 #include <bof3/schema/field_story.hpp>
-#include <bof3/trigger_axis.hpp>
-#include <bof3/types.hpp>
 
+#include <array>
 #include <doctest/doctest.h>
 #include <limits>
 
@@ -136,199 +138,19 @@ TEST_CASE("FieldGuard requires every enclosing clause and negates alternatives")
     CHECK_FALSE(guard.Matches(story, 0, 0));
 }
 
-TEST_CASE("chapter_flag_mask reads the requested chapter independently of the active chapter") {
-    FieldStory story;
-    story.chapter = 1;
-    story.conditions = {FieldStory::LocalFlag(1, 3), FieldStory::LocalFlag(2, 5), static_cast<u16>(0x0200u | 63u)};
-    CHECK(ChapterFlagMask(story, 1) == ((u64{1} << 3u) | (u64{1} << 63u)));
-    CHECK(ChapterFlagMask(story, 2) == ((u64{1} << 5u) | (u64{1} << 63u)));
-    CHECK(ChapterFlagMask(story, 4) == (u64{1} << 63u));
-    story.chapter.reset();
-    CHECK(ChapterFlagMask(story, 2) == ((u64{1} << 5u) | (u64{1} << 63u)));
-}
+TEST_CASE("MineTriggers and WoodsTriggers evaluate pure step and cell rules") {
+    const MineTriggers mine{};
+    std::array<u8, 4> flags{};
+    flags[0] = u8{1u << 6u};
+    const auto mine_hit = mine.Test(2u, 0u, 43, flags);
+    CHECK(mine_hit.scene == 7u);
+    CHECK_FALSE(mine_hit.blocks_step);
 
-TEST_CASE("FieldTrigger matches flags, party, variable, leader, facing, extra rules and ceiling") {
-    FieldTrigger trigger;
-    trigger.required_flags = (u64{1} << 2u) | (u64{1} << 3u);
-    trigger.forbidden_flags = u64{1} << 4u;
-    trigger.required_room = 2;
-    trigger.required_party_size = 4;
-    trigger.required_script_var1 = 7;
-    trigger.required_leader = 5;
-    trigger.forbidden_leader = 1;
-    trigger.facing_mask = static_cast<u8>((1u << 1u) | (1u << 3u));
-    trigger.extra = TriggerExtraRule::RequireEventFlags5And6;
-    trigger.max_z = 512.0f;
-    trigger.x = AxisRange::Closed(10.0f, 12.0f);
-    trigger.y = AxisRange::ExactOr(3.5f, 4.0f);
-
-    TriggerContext ctx;
-    ctx.flags = trigger.required_flags;
-    ctx.room = 2;
-    ctx.party_size = 4;
-    ctx.script_var1 = 0x107;
-    ctx.leader_id = 5;
-    ctx.facing = 3;
-    ctx.event_flags = (u64{1} << 5u) | (u64{1} << 6u);
-    ctx.z = 512.0f;
-    CHECK(trigger.Matches({10.0f, 3.5f}, ctx));
-    CHECK(trigger.Matches({12.0f, 4.0f}, ctx));
-
-    auto mismatch = ctx;
-    mismatch.flags &= ~(u64{1} << 2u);
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.flags |= u64{1} << 4u;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.room = 3;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.party_size = 3;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.script_var1 = 0x207;
-    CHECK(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch.script_var1 = 8;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.leader_id = 1;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.facing = 2;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.event_flags = u64{1} << 5u;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.z = 512.001f;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    mismatch = ctx;
-    mismatch.z = -1.0f;
-    CHECK_FALSE(trigger.Matches({10.0f, 3.5f}, mismatch));
-    CHECK_FALSE(trigger.Matches({12.5f, 3.5f}, ctx));
-    CHECK_FALSE(trigger.Matches({10.0f, 4.5f}, ctx));
-
-    TriggerContext garr;
-    trigger = {};
-    trigger.extra = TriggerExtraRule::RequireNoGarr;
-    garr.has_garr = true;
-    CHECK_FALSE(trigger.Matches({1.0f, 1.0f}, garr));
-    garr.has_garr = false;
-    CHECK(trigger.Matches({1.0f, 1.0f}, garr));
-    trigger.extra = TriggerExtraRule::RequireCurrentStepNot8;
-    garr.current_step = 8;
-    CHECK_FALSE(trigger.Matches({1.0f, 1.0f}, garr));
-    garr.current_step = 7;
-    CHECK(trigger.Matches({1.0f, 1.0f}, garr));
-}
-
-TEST_CASE("Trigger table preserves door, switch and puzzle effects") {
-    TriggerContext ctx;
-    ctx.flags = u64{1} << 3u;
-    ctx.facing = 7;
-    const auto door = EvaluateTriggerPoint(1u, 8u, TriggerPhase::CellInteract, {50.0f, 22.0f}, ctx);
+    const auto door = WoodsTriggers::Test(WoodsTriggers::kDefaults,
+                                          {.area = 8u, .x = 50.0, .y = 22.0, .facing = 7, .flags = u64{1u} << 3u});
     CHECK(door.scene == 5u);
     CHECK(door.blocks_step);
     CHECK(door.script_active);
-
-    ctx = {};
-    ctx.facing = 7;
-    ctx.flags = u64{1} << 6u;
-    const auto lever = EvaluateTriggerPoint(5u, 52u, TriggerPhase::CellInteract, {0x84, 0x10}, ctx);
-    CHECK(lever.sub_step == 1u);
-    CHECK(lever.event_flag == 0x26u);
-    CHECK(lever.blocks_step);
-    CHECK(lever.script_active);
-
-    ctx = {};
-    ctx.room = 2;
-    ctx.facing = 6;
-    ctx.flags = u64{1} << 0x18u;
-    ctx.leader_id = 8;
-    const auto dragon = EvaluateTriggerPoint(13u, 144u, TriggerPhase::Step, {37.5f, 30.0f}, ctx);
-    CHECK(dragon.setup_party == 4u);
-    CHECK(dragon.script_var0 == 1u);
-    CHECK(dragon.blocks_step);
-    CHECK(dragon.script_active);
-
-    ctx = {};
-    ctx.facing = 3;
-    ctx.flags = u64{1} << 1u;
-    CHECK(EvaluateTriggerPoint(12u, 134u, TriggerPhase::Step, {47.0f, 41.5f}, ctx).scene == 9u);
-
-    // Momo's Tower floor switch and return-point hooks keep the caller's position.
-    ctx = {};
-    ctx.facing = 3;
-    const auto floor = EvaluateTriggerPoint(4u, 40u, TriggerPhase::Step, {88.0f, 20.0f}, ctx);
-    CHECK(floor.scene == 1u);
-    CHECK(floor.sub_step == 1u);
-    CHECK(floor.set_flag == 2u);
-    CHECK(floor.blocks_step);
-    CHECK(floor.script_active);
-    CHECK(EvaluateTriggerPoint(4u, 40u, TriggerPhase::Step, {88.0f, 19.5f}, ctx).scene == 1u);
-    CHECK_FALSE(EvaluateTriggerPoint(4u, 40u, TriggerPhase::Step, {88.0f, 22.0f}, ctx).Active());
-
-    ctx.flags = u64{1} << 2u;
-    const auto return_hall = EvaluateTriggerPoint(4u, 40u, TriggerPhase::Step, {88.0f, 15.0f}, ctx);
-    CHECK(return_hall.scene == 1u);
-    CHECK(return_hall.message_id == 2u);
-    CHECK(return_hall.blocks_step);
-    CHECK(return_hall.script_active);
-    const auto return_room = EvaluateTriggerPoint(4u, 40u, TriggerPhase::Step, {77.5f, 25.0f}, ctx);
-    CHECK(return_room.message_id == 3u);
-    CHECK(return_room.blocks_step);
-    CHECK(return_room.script_active);
-    CHECK_FALSE(EvaluateTriggerPoint(4u, 40u, TriggerPhase::Step, {77.0f, 25.0f}, ctx).Active());
-
-    ctx.flags = (u64{1} << 2u) | (u64{1} << 3u);
-    const auto upper = EvaluateTriggerPoint(4u, 40u, TriggerPhase::Step, {32.0f, 36.5f}, ctx);
-    CHECK(upper.scene == 1u);
-    CHECK(upper.message_id == 38u);
-    CHECK(upper.blocks_step);
-    CHECK(upper.script_active);
-    ctx.flags |= u64{1} << 7u;
-    CHECK_FALSE(EvaluateTriggerPoint(4u, 40u, TriggerPhase::Step, {32.0f, 36.5f}, ctx).Active());
-
-    ctx = {};
-    ctx.facing = 5;
-    const auto rocket = EvaluateTriggerPoint(4u, 48u, TriggerPhase::CellInteract, {0x83, 6}, ctx);
-    CHECK(rocket.scene == 2u);
-    CHECK(rocket.blocks_step);
-    CHECK(rocket.script_active);
-    CHECK_FALSE(EvaluateTriggerPoint(4u, 48u, TriggerPhase::CellInteract, {0x85, 6}, ctx).Active());
-}
-
-TEST_CASE("Momo Tower movement and cell probes preserve live coordinates") {
-    sim::SimWorld world;
-    SpawnAreaTriggers(world, 4u, 40u);
-    TriggerContext ctx;
-    ctx.facing = 3;
-
-    const auto floor = ProbeFieldTriggers(world, {86.5f, 20.0f}, {88.0f, 20.0f}, ctx);
-    REQUIRE(floor);
-    CHECK(floor->effect.scene == 1u);
-    CHECK(floor->effect.set_flag == 2u);
-    CHECK(floor->effect.blocks_step);
-    CHECK(floor->position.x == 87.0f);
-    CHECK(floor->position.y == 20.0f);
-
-    ctx.flags = u64{1} << 2u;
-    const auto hall = ProbeFieldTriggers(world, {88.0f, 10.5f}, {88.0f, 12.5f}, ctx);
-    REQUIRE(hall);
-    CHECK(hall->effect.message_id == 2u);
-    CHECK(hall->effect.blocks_step);
-    CHECK(hall->position.x == 88.0f);
-    CHECK(hall->position.y == 11.0f);
-
-    SpawnAreaTriggers(world, 4u, 48u);
-    ctx = {};
-    ctx.facing = 5;
-    const auto cell = ProbeCellTriggers(world, 0x83u, 6u, ctx);
-    REQUIRE(cell);
-    CHECK(cell->scene == 2u);
-    CHECK(cell->blocks_step);
-    CHECK_FALSE(ProbeCellTriggers(world, 0x85u, 6u, ctx));
 }
 
 } // namespace

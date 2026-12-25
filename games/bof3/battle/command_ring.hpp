@@ -2,8 +2,8 @@
 
 // Authentic BOF3 textured rotating 4-icon diamond command ring + 6-slot tactical shoulder ring.
 
-#include <bof3/components.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/components.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/ui/retail_ui_presenter.hpp>
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>

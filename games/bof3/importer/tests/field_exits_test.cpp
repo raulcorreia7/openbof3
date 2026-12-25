@@ -2,7 +2,7 @@
 #include <bof3/retail/addresses.hpp>
 #include <bof3/retail/area.hpp>
 #include <bof3/retail/emi.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/core/bytes.hpp>
 
 #include "../field_exits.hpp"

@@ -1,20 +1,20 @@
 #pragma once
 
-#include <bof3/cell_walk.hpp>
 #include <bof3/core/precision.hpp>
-#include <bof3/domain/party/leader_switch.hpp>
-#include <bof3/encounter_pacing.hpp>
 #include <bof3/field/area_presenter.hpp>
 #include <bof3/field/field_camera.hpp>
 #include <bof3/field/personal_action_entity.hpp>
-#include <bof3/field_forage.hpp>
-#include <bof3/party_gather.hpp>
-#include <bof3/party_jump.hpp>
-#include <bof3/party_walk.hpp>
-#include <bof3/rock_collision.hpp>
+#include <bof3/rules/cell_walk.hpp>
+#include <bof3/rules/encounter_pacing.hpp>
+#include <bof3/rules/field_forage.hpp>
+#include <bof3/rules/party/leader_switch.hpp>
+#include <bof3/rules/party_gather.hpp>
+#include <bof3/rules/party_jump.hpp>
+#include <bof3/rules/party_walk.hpp>
+#include <bof3/rules/rock_collision.hpp>
+#include <bof3/rules/types.hpp>
+#include <bof3/rules/walk_step.hpp>
 #include <bof3/schema/content.hpp>
-#include <bof3/types.hpp>
-#include <bof3/walk_step.hpp>
 #include <engine/sim/rng_modes.hpp>
 #include <engine/sim/world.hpp>
 

@@ -7,10 +7,10 @@
 
 #include <bof3/core/catalog_view.hpp>
 #include <bof3/core/game_rand.hpp>
-#include <bof3/events.hpp>
 #include <bof3/overlays/shared/psx_prim_emitter.hpp>
-#include <bof3/systems/inventory.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/events.hpp>
+#include <bof3/rules/systems/inventory.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>
 

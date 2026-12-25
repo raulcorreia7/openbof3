@@ -4,7 +4,7 @@
 // Covers POLY_G3, POLY_G4, POLY_FT4, SPRT, GFX_PaletteAllocFade, Area_CellSetPalette,
 // ABR 0..3 semi-transparency, STP, and 2x Gouraud modulation.
 
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 #include <span>

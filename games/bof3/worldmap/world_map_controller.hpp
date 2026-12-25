@@ -4,14 +4,14 @@
 // Operates strictly on real FieldMap geometry/walkability/corner_heights and WorldMapContent
 // regional overlays loaded from disc (zero synthetic sin*cos terrain slab).
 
-#include <bof3/events.hpp>
 #include <bof3/field/area_presenter.hpp>
 #include <bof3/field/field_camera.hpp>
 #include <bof3/overlays/shared/psx_prim_emitter.hpp>
+#include <bof3/rules/events.hpp>
+#include <bof3/rules/types.hpp>
+#include <bof3/rules/world_map_controls.hpp>
 #include <bof3/schema/content.hpp>
 #include <bof3/schema/world_map_content.hpp>
-#include <bof3/types.hpp>
-#include <bof3/world_map_controls.hpp>
 #include <bof3/worldmap/region_registry.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>

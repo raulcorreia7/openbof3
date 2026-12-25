@@ -1,4 +1,4 @@
-#include <bof3/rpg_formulas.hpp>
+#include <bof3/rules/rpg_formulas.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

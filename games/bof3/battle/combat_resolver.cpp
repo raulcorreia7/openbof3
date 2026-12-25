@@ -419,6 +419,120 @@ bool CombatResolver::RollStatusHit(i64 caster_int, i64 target_int, u8 status_res
     return rng.RollPercent(static_cast<i32>(pct), false);
 }
 
+namespace {
+
+void ApplyHealOrReviveEffect(entt::registry& reg, entt::entity actor, entt::entity target, i64 magnitude,
+                             bool is_revive, const CombatOptions& opts, sim::EventBus* bus, ActionOutcome& out) {
+    const bool reverse = CombatResolver::TargetIsUndead(reg, target) && opts.heal_on_undead;
+    if (is_revive && !reverse) {
+        if (auto* v = reg.try_get<systems::Vitals>(target); v != nullptr && !v->Alive()) {
+            const auto* r = reg.try_get<systems::ResolvedAttributes>(target);
+            v->hp = std::min(r != nullptr ? r->max_hp : magnitude, magnitude);
+        }
+    }
+    bool fainted = false;
+    CombatResolver::ApplyDamageAndEvents(reg, actor, target, reverse ? magnitude : -magnitude, false, false, bus,
+                                         fainted);
+    out.hit = true;
+    out.healed = out.healed || !reverse;
+    out.undead_reversed = out.undead_reversed || reverse;
+    out.fainted = out.fainted || fainted;
+    out.total_amount += magnitude;
+    ++out.hits_landed;
+}
+
+void ResolveOffensiveItemEffect(entt::registry& reg, entt::entity actor, entt::entity target, i64 magnitude, u16 elems,
+                                FormationId formation, const CombatOptions& opts, sim::DeterministicRng& rng,
+                                sim::EventBus* bus, ActionOutcome& out) {
+    const auto* atk = reg.try_get<systems::ResolvedAttributes>(actor);
+    const auto* def = reg.try_get<systems::ResolvedAttributes>(target);
+    const auto* def_comb = reg.try_get<Combatant>(target);
+    const auto* def_flags = reg.try_get<CombatFlags>(target);
+    const auto* aff = reg.try_get<ElementalAffinity>(target);
+    const i64 caster_int = atk != nullptr ? atk->intelligence : 0;
+    const i64 target_int = def != nullptr ? def->intelligence : 0;
+    const bool target_is_ally = def_comb != nullptr && def_comb->is_ally;
+    const bool guarding = def_comb != nullptr && def_comb->guarding;
+    const bool immune = def_flags != nullptr && def_flags->damage_immune;
+
+    const i64 dmg = CombatResolver::RollMagicDamage(magnitude, caster_int, target_int, elems, aff, formation,
+                                                    target_is_ally, guarding, immune, opts, rng);
+    bool fainted = false;
+    CombatResolver::ApplyDamageAndEvents(reg, actor, target, dmg, false, false, bus, fainted);
+    out.hit = true;
+    out.healed = dmg < 0;
+    out.fainted = fainted;
+    out.total_amount = std::abs(dmg);
+    out.hits_landed = 1u;
+}
+
+void ApplyMagicOnTarget(entt::registry& reg, entt::entity actor, entt::entity target, const Ability& ability,
+                        const systems::ResolvedAttributes& atk, FormationId formation, const CombatOptions& opts,
+                        sim::DeterministicRng& rng, sim::EventBus* bus, ActionOutcome& out) {
+    const auto* def = reg.try_get<systems::ResolvedAttributes>(target);
+    if (def == nullptr) return;
+    const auto* def_comb = reg.try_get<Combatant>(target);
+    const bool target_is_ally = def_comb != nullptr && def_comb->is_ally;
+    const bool guarding = def_comb != nullptr && def_comb->guarding;
+    const auto* def_flags = reg.try_get<CombatFlags>(target);
+    const bool immune = def_flags != nullptr && def_flags->damage_immune;
+
+    if ((ability.flags & (kAbilityFlagHeal | kAbilityFlagRevive)) != 0u) {
+        const bool reverse = CombatResolver::TargetIsUndead(reg, target) && opts.heal_on_undead;
+        const i32 heal_amt = CalculateHealAmount(static_cast<u8>(std::min<u32>(ability.power, kMaxRetailElemPower)),
+                                                 static_cast<u16>(std::min<i64>(atk.intelligence, kMaxRetailInt)),
+                                                 reverse ? 0u : kHolyNeutralRank);
+        const i64 mag = std::max<i64>(1, std::abs(heal_amt));
+        ApplyHealOrReviveEffect(reg, actor, target, mag, (ability.flags & kAbilityFlagRevive) != 0u, opts, bus, out);
+        return;
+    }
+    if ((ability.flags & kAbilityFlagStatus) != 0u) {
+        const auto* aff = reg.try_get<ElementalAffinity>(target);
+        const u8 status_rank = aff != nullptr ? aff->resistance[6] : kDefaultElementRank;
+        if (CombatResolver::RollStatusHit(atk.intelligence, def->intelligence, status_rank, rng)) {
+            auto& st = reg.get_or_emplace<StatusAilments>(target);
+            st.mask |= kBattleStatusPoisoned;
+            out.status_applied = true;
+            out.hit = true;
+        }
+        return;
+    }
+    const auto* aff = reg.try_get<ElementalAffinity>(target);
+    const i64 dmg = CombatResolver::RollMagicDamage(static_cast<i64>(ability.power), atk.intelligence,
+                                                    def->intelligence, static_cast<u16>(ability.elements), aff,
+                                                    formation, target_is_ally, guarding, immune, opts, rng);
+    bool fainted = false;
+    CombatResolver::ApplyDamageAndEvents(reg, actor, target, dmg, false, false, bus, fainted);
+    out.hit = true;
+    out.healed = out.healed || (dmg < 0);
+    out.fainted = out.fainted || fainted;
+    out.total_amount += std::abs(dmg);
+    ++out.hits_landed;
+}
+
+void TryResolveCounter(const CombatResolver& resolver, entt::registry& reg, entt::entity actor, entt::entity target,
+                       const systems::ResolvedAttributes& atk, const systems::ResolvedAttributes& def, u32 party_def,
+                       const Combatant* def_comb, bool target_is_ally, const CombatFlags& atk_flags,
+                       const CombatFlags& def_flags, FormationId formation, const CombatOptions& opts,
+                       sim::DeterministicRng& rng, sim::EventBus* bus, ActionOutcome& out) {
+    if (!out.hit || out.fainted || !def_flags.can_counter) return;
+    i32 chance = static_cast<i32>(def_flags.reprisal_pct);
+    if (target_is_ally && formation == FormationId::Attack && def_comb != nullptr && def_comb->slot == 0u) {
+        chance = std::min<i32>(static_cast<i32>(kPercentFull), chance * 2);
+    }
+    if (!rng.RollPercent(chance, target_is_ally)) return;
+    bool ccrit = false;
+    const auto* atk_st = reg.try_get<StatusAilments>(actor);
+    const i64 cdmg =
+        resolver.RollPhysicalDamage(def, atk, party_def, static_cast<u16>(atk_st != nullptr ? atk_st->mask : 0u), false,
+                                    false, formation, !target_is_ally, def_flags, atk_flags, opts, rng, ccrit);
+    bool afainted = false;
+    CombatResolver::ApplyDamageAndEvents(reg, target, actor, cdmg, ccrit, false, bus, afainted);
+    out.countered = true;
+}
+
+} // namespace
+
 ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity actor, entt::entity target,
                                             Span<const entt::entity> allies, FormationId formation,
                                             const CombatOptions& opts, sim::DeterministicRng& rng,
@@ -464,24 +578,8 @@ ActionOutcome CombatResolver::ResolveAttack(entt::registry& reg, entt::entity ac
         ++out.hits_landed;
     }
 
-    if (out.hit && !out.fainted && def_flags.can_counter) {
-        i32 chance = static_cast<i32>(def_flags.reprisal_pct);
-        if (target_is_ally && formation == FormationId::Attack && def_comb != nullptr && def_comb->slot == 0u) {
-            chance = std::min<i32>(static_cast<i32>(kPercentFull), chance * 2);
-        }
-        if (rng.RollPercent(chance, target_is_ally)) {
-            bool ccrit = false;
-            const auto* atk_st = reg.try_get<StatusAilments>(actor);
-            const CombatFlags& counter_atk_flags = def_flags;
-            const CombatFlags& counter_def_flags = atk_flags;
-            const i64 cdmg = RollPhysicalDamage(
-                *def, *atk, party_def, static_cast<u16>(atk_st != nullptr ? atk_st->mask : 0u), false, false, formation,
-                !target_is_ally, counter_atk_flags, counter_def_flags, opts, rng, ccrit);
-            bool afainted = false;
-            ApplyDamageAndEvents(reg, target, actor, cdmg, ccrit, false, bus, afainted);
-            out.countered = true;
-        }
-    }
+    TryResolveCounter(*this, reg, actor, target, *atk, *def, party_def, def_comb, target_is_ally, atk_flags, def_flags,
+                      formation, opts, rng, bus, out);
     return out;
 }
 
@@ -513,55 +611,7 @@ ActionOutcome CombatResolver::ResolveMagic(entt::registry& reg, const GameConten
 
     for (const entt::entity target : targets) {
         if (target == entt::null || !reg.valid(target)) continue;
-        const auto* def = reg.try_get<systems::ResolvedAttributes>(target);
-        if (def == nullptr) continue;
-        const auto* def_comb = reg.try_get<Combatant>(target);
-        const bool target_is_ally = def_comb != nullptr && def_comb->is_ally;
-        const bool guarding = def_comb != nullptr && def_comb->guarding;
-        const auto* def_flags = reg.try_get<CombatFlags>(target);
-        const bool immune = def_flags != nullptr && def_flags->damage_immune;
-
-        if ((ability.flags & (kAbilityFlagHeal | kAbilityFlagRevive)) != 0u) {
-            const bool reverse = TargetIsUndead(reg, target) && opts.heal_on_undead;
-            const i32 heal_amt = CalculateHealAmount(static_cast<u8>(std::min<u32>(ability.power, kMaxRetailElemPower)),
-                                                     static_cast<u16>(std::min<i64>(atk->intelligence, kMaxRetailInt)),
-                                                     reverse ? 0u : kHolyNeutralRank);
-            const i64 mag = std::max<i64>(1, std::abs(heal_amt));
-            if ((ability.flags & kAbilityFlagRevive) != 0u && !reverse) {
-                if (auto* v = reg.try_get<systems::Vitals>(target); v != nullptr && !v->Alive()) {
-                    v->hp = std::min(def->max_hp, mag);
-                }
-            }
-            bool fainted = false;
-            ApplyDamageAndEvents(reg, actor, target, reverse ? mag : -mag, false, false, bus, fainted);
-            out.hit = true;
-            out.healed = out.healed || !reverse;
-            out.undead_reversed = out.undead_reversed || reverse;
-            out.fainted = out.fainted || fainted;
-            out.total_amount += mag;
-            ++out.hits_landed;
-        } else if ((ability.flags & kAbilityFlagStatus) != 0u) {
-            const auto* aff = reg.try_get<ElementalAffinity>(target);
-            const u8 status_rank = aff != nullptr ? aff->resistance[6] : kDefaultElementRank;
-            if (RollStatusHit(atk->intelligence, def->intelligence, status_rank, rng)) {
-                auto& st = reg.get_or_emplace<StatusAilments>(target);
-                st.mask |= kBattleStatusPoisoned;
-                out.status_applied = true;
-                out.hit = true;
-            }
-        } else {
-            const auto* aff = reg.try_get<ElementalAffinity>(target);
-            const i64 dmg = RollMagicDamage(static_cast<i64>(ability.power), atk->intelligence, def->intelligence,
-                                            static_cast<u16>(ability.elements), aff, formation, target_is_ally,
-                                            guarding, immune, opts, rng);
-            bool fainted = false;
-            ApplyDamageAndEvents(reg, actor, target, dmg, false, false, bus, fainted);
-            out.hit = true;
-            out.healed = out.healed || (dmg < 0);
-            out.fainted = out.fainted || fainted;
-            out.total_amount += std::abs(dmg);
-            ++out.hits_landed;
-        }
+        ApplyMagicOnTarget(reg, actor, target, ability, *atk, formation, opts, rng, bus, out);
     }
     return out;
 }
@@ -587,30 +637,10 @@ ActionOutcome CombatResolver::ResolveItem(entt::registry& reg, const GameContent
     const ItemEffectKind kind = item != nullptr ? ClassifyBattleItem(*item) : ItemEffectKind::HealHp;
 
     if (kind == ItemEffectKind::OffensiveDamage) {
-        const auto* atk = reg.try_get<systems::ResolvedAttributes>(actor);
-        const auto* def = reg.try_get<systems::ResolvedAttributes>(target);
-        const auto* def_comb = reg.try_get<Combatant>(target);
-        const auto* def_flags = reg.try_get<CombatFlags>(target);
-        const auto* aff = reg.try_get<ElementalAffinity>(target);
-        const i64 caster_int = atk != nullptr ? atk->intelligence : 0;
-        const i64 target_int = def != nullptr ? def->intelligence : 0;
         const u16 elems = item != nullptr ? static_cast<u16>(item->elements) : 0u;
-        const bool target_is_ally = def_comb != nullptr && def_comb->is_ally;
-        const bool guarding = def_comb != nullptr && def_comb->guarding;
-        const bool immune = def_flags != nullptr && def_flags->damage_immune;
-
-        const i64 dmg = RollMagicDamage(magnitude, caster_int, target_int, elems, aff, formation, target_is_ally,
-                                        guarding, immune, opts, rng);
-        bool fainted = false;
-        ApplyDamageAndEvents(reg, actor, target, dmg, false, false, bus, fainted);
-        out.hit = true;
-        out.healed = dmg < 0;
-        out.fainted = fainted;
-        out.total_amount = std::abs(dmg);
-        out.hits_landed = 1u;
+        ResolveOffensiveItemEffect(reg, actor, target, magnitude, elems, formation, opts, rng, bus, out);
         return out;
     }
-
     if (kind == ItemEffectKind::HealAp) {
         if (auto* v = reg.try_get<systems::Vitals>(target)) {
             const auto* r = reg.try_get<systems::ResolvedAttributes>(target);
@@ -623,7 +653,6 @@ ActionOutcome CombatResolver::ResolveItem(entt::registry& reg, const GameContent
         out.hits_landed = 1u;
         return out;
     }
-
     if (kind == ItemEffectKind::CureStatus) {
         if (auto* st = reg.try_get<StatusAilments>(target)) st->mask &= ~kCureStatusMask;
         out.hit = true;
@@ -631,36 +660,7 @@ ActionOutcome CombatResolver::ResolveItem(entt::registry& reg, const GameContent
         out.hits_landed = 1u;
         return out;
     }
-
-    if (kind == ItemEffectKind::Revive) {
-        const bool reverse = TargetIsUndead(reg, target) && opts.heal_on_undead;
-        if (!reverse) {
-            if (auto* v = reg.try_get<systems::Vitals>(target); v != nullptr && !v->Alive()) {
-                const auto* r = reg.try_get<systems::ResolvedAttributes>(target);
-                v->hp = std::min(r != nullptr ? r->max_hp : magnitude, magnitude);
-            }
-        }
-        bool fainted = false;
-        ApplyDamageAndEvents(reg, actor, target, reverse ? magnitude : -magnitude, false, false, bus, fainted);
-        out.hit = true;
-        out.healed = !reverse;
-        out.undead_reversed = reverse;
-        out.fainted = fainted;
-        out.total_amount = magnitude;
-        out.hits_landed = 1u;
-        return out;
-    }
-
-    // Default: HealHp (reverses on undead if enabled).
-    const bool reverse = TargetIsUndead(reg, target) && opts.heal_on_undead;
-    bool fainted = false;
-    ApplyDamageAndEvents(reg, actor, target, reverse ? magnitude : -magnitude, false, false, bus, fainted);
-    out.hit = true;
-    out.healed = !reverse;
-    out.undead_reversed = reverse;
-    out.fainted = fainted;
-    out.total_amount = magnitude;
-    out.hits_landed = 1u;
+    ApplyHealOrReviveEffect(reg, actor, target, magnitude, kind == ItemEffectKind::Revive, opts, bus, out);
     return out;
 }
 

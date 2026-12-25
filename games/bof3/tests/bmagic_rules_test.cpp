@@ -1,5 +1,5 @@
-#include <bof3/bmagic_rules.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/bmagic_rules.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

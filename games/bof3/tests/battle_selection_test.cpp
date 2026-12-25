@@ -1,4 +1,4 @@
-#include <bof3/battle_selection.hpp>
+#include <bof3/rules/battle_selection.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

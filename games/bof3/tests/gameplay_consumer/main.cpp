@@ -1,13 +1,13 @@
-#include <bof3/battle_party.hpp>
-#include <bof3/bmagic_rules.hpp>
-#include <bof3/character_stats.hpp>
-#include <bof3/combat_formulas.hpp>
-#include <bof3/dialogue.hpp>
-#include <bof3/domain/ui/dialogue_menu.hpp>
-#include <bof3/party_state.hpp>
-#include <bof3/roster.hpp>
-#include <bof3/types.hpp>
-#include <bof3/vitals.hpp>
+#include <bof3/rules/battle_party.hpp>
+#include <bof3/rules/bmagic_rules.hpp>
+#include <bof3/rules/character_stats.hpp>
+#include <bof3/rules/combat_formulas.hpp>
+#include <bof3/rules/dialogue.hpp>
+#include <bof3/rules/party_state.hpp>
+#include <bof3/rules/roster.hpp>
+#include <bof3/rules/types.hpp>
+#include <bof3/rules/ui/dialogue_menu.hpp>
+#include <bof3/rules/vitals.hpp>
 
 #include <array>
 #include <cstdio>

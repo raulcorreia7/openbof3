@@ -268,13 +268,9 @@ core::f32 SandboxWorld::NextUnitFloat() noexcept {
     return static_cast<core::f32>((mixed >> kXorShiftRight) & kUnitMantissaMask) * kInv24;
 }
 
-void SandboxWorld::StepFixed(const openbof::GameInput& input) noexcept {
-    if (m_paused || !m_registry.valid(m_player)) return;
+namespace {
 
-    const auto dt = static_cast<core::f32>(kFixedStepDt);
-    auto& player_tf = m_registry.get<Transform2D>(m_player);
-    auto& player_vel = m_registry.get<Velocity2D>(m_player);
-
+[[nodiscard]] std::pair<core::f32, core::f32> ComputePlayerMove(const openbof::GameInput& input) noexcept {
     core::f32 move_x = IsFiniteInRange(input.move_x, -1.0f, 1.0f) ? input.move_x : 0.0f;
     core::f32 move_y = IsFiniteInRange(input.move_y, -1.0f, 1.0f) ? input.move_y : 0.0f;
     if (move_x == 0.0f) {
@@ -285,14 +281,35 @@ void SandboxWorld::StepFixed(const openbof::GameInput& input) noexcept {
         if ((input.held_mask & openbof::kInputUp) != 0u) move_y -= 1.0f;
         if ((input.held_mask & openbof::kInputDown) != 0u) move_y += 1.0f;
     }
-
     const core::f32 len_sq = move_x * move_x + move_y * move_y;
     if (len_sq > 1.0f) {
         const core::f32 inv_len = 1.0f / std::sqrt(len_sq);
         move_x *= inv_len;
         move_y *= inv_len;
     }
+    return {move_x, move_y};
+}
 
+void BounceAxis(core::f32& pos, core::f32& vel, core::f32 radius) noexcept {
+    if (pos < radius) {
+        pos = radius;
+        if (vel < 0.0f) vel = -vel;
+    } else if (pos > 1.0f - radius) {
+        pos = 1.0f - radius;
+        if (vel > 0.0f) vel = -vel;
+    }
+}
+
+} // namespace
+
+void SandboxWorld::StepFixed(const openbof::GameInput& input) noexcept {
+    if (m_paused || !m_registry.valid(m_player)) return;
+
+    const auto dt = static_cast<core::f32>(kFixedStepDt);
+    auto& player_tf = m_registry.get<Transform2D>(m_player);
+    auto& player_vel = m_registry.get<Velocity2D>(m_player);
+
+    const auto [move_x, move_y] = ComputePlayerMove(input);
     player_vel.vx = move_x * m_player_speed;
     player_vel.vy = move_y * m_player_speed;
     player_tf.x = std::clamp(player_tf.x + player_vel.vx * dt, player_tf.radius, 1.0f - player_tf.radius);
@@ -305,20 +322,8 @@ void SandboxWorld::StepFixed(const openbof::GameInput& input) noexcept {
         auto& vel = m_registry.get<Velocity2D>(e);
         tf.x += vel.vx * dt;
         tf.y += vel.vy * dt;
-        if (tf.x < tf.radius) {
-            tf.x = tf.radius;
-            if (vel.vx < 0.0f) vel.vx = -vel.vx;
-        } else if (tf.x > 1.0f - tf.radius) {
-            tf.x = 1.0f - tf.radius;
-            if (vel.vx > 0.0f) vel.vx = -vel.vx;
-        }
-        if (tf.y < tf.radius) {
-            tf.y = tf.radius;
-            if (vel.vy < 0.0f) vel.vy = -vel.vy;
-        } else if (tf.y > 1.0f - tf.radius) {
-            tf.y = 1.0f - tf.radius;
-            if (vel.vy > 0.0f) vel.vy = -vel.vy;
-        }
+        BounceAxis(tf.x, vel.vx, tf.radius);
+        BounceAxis(tf.y, vel.vy, tf.radius);
         if (Overlaps(player_tf, tf)) {
             ++m_hits;
             vel.vx = -vel.vx;
@@ -334,9 +339,7 @@ void SandboxWorld::StepFixed(const openbof::GameInput& input) noexcept {
         auto& tf = m_registry.get<Transform2D>(e);
         auto& st = m_registry.get<EntityState>(e);
         if (st.active == 0u) {
-            if (st.respawn_ticks > 0u) {
-                --st.respawn_ticks;
-            }
+            if (st.respawn_ticks > 0u) --st.respawn_ticks;
             if (st.respawn_ticks == 0u) {
                 tf.x = kSpawnMargin + (1.0f - 2.0f * kSpawnMargin) * NextUnitFloat();
                 tf.y = kSpawnMargin + (1.0f - 2.0f * kSpawnMargin) * NextUnitFloat();

@@ -5,16 +5,16 @@
 // DivideExperienceAmongSurvivors, and Zenny + item drop deposition into Inventory.
 
 #include <bof3/battle/battle_contracts.hpp>
-#include <bof3/battle_damage.hpp>
-#include <bof3/battle_rewards.hpp>
-#include <bof3/combat_formulas.hpp>
-#include <bof3/components.hpp>
-#include <bof3/events.hpp>
-#include <bof3/rpg_formulas.hpp>
+#include <bof3/rules/battle_damage.hpp>
+#include <bof3/rules/battle_rewards.hpp>
+#include <bof3/rules/combat_formulas.hpp>
+#include <bof3/rules/components.hpp>
+#include <bof3/rules/events.hpp>
+#include <bof3/rules/rpg_formulas.hpp>
+#include <bof3/rules/systems/inventory.hpp>
+#include <bof3/rules/systems/stats.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/schema/content.hpp>
-#include <bof3/systems/inventory.hpp>
-#include <bof3/systems/stats.hpp>
-#include <bof3/types.hpp>
 #include <engine/sim/event_bus.hpp>
 #include <engine/sim/rng_modes.hpp>
 
@@ -186,13 +186,13 @@ public:
 
     [[nodiscard]] static i64 ApplyPoisonTick(entt::registry& reg, entt::entity actor,
                                              sim::EventBus* bus = nullptr) noexcept;
-
-private:
     [[nodiscard]] static bool TargetIsUndead(const entt::registry& reg, entt::entity target) noexcept;
-    [[nodiscard]] const Enemy* FindEnemyDef(const GameContent* content, u32 id) const noexcept;
     static void ApplyDamageAndEvents(entt::registry& reg, entt::entity attacker, entt::entity defender,
                                      i64 signed_delta, bool critical, bool missed, sim::EventBus* bus,
                                      bool& out_fainted) noexcept;
+
+private:
+    [[nodiscard]] const Enemy* FindEnemyDef(const GameContent* content, u32 id) const noexcept;
 
     BattleDamage m_damage_rules{};
     BattleRewards m_reward_rules{};

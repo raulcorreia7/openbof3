@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/domain/scenario/setup_script.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/scenario/setup_script.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/core/types.hpp>
 
 #include <ankerl/unordered_dense.h>

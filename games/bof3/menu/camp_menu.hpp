@@ -4,12 +4,12 @@
 // Item, 6-slot Equip, field Magic (Warp/Escape/Cure), Status, Formation, Skill, Config.
 
 #include <bof3/battle/battle_contracts.hpp>
-#include <bof3/components.hpp>
+#include <bof3/rules/components.hpp>
+#include <bof3/rules/systems/inventory.hpp>
+#include <bof3/rules/systems/party.hpp>
+#include <bof3/rules/systems/stats.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/schema/content.hpp>
-#include <bof3/systems/inventory.hpp>
-#include <bof3/systems/party.hpp>
-#include <bof3/systems/stats.hpp>
-#include <bof3/types.hpp>
 #include <bof3/ui/retail_ui_presenter.hpp>
 #include <openbof/contract.hpp>
 

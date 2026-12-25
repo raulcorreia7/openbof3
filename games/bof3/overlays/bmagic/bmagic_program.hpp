@@ -5,10 +5,10 @@
 // Uses ProgramRegistry<BMagicProgram> and shared PsxPrimEmitter (POLY_G3/G4/FT4/SPRT,
 // ABR 0..3, STP, 2x Gouraud, GFX_PaletteAllocFade, and camera pitch shake).
 
-#include <bof3/bmagic_rules.hpp>
 #include <bof3/overlays/shared/program_registry.hpp>
 #include <bof3/overlays/shared/psx_prim_emitter.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/bmagic_rules.hpp>
+#include <bof3/rules/types.hpp>
 
 namespace bof3::overlays::bmagic {
 

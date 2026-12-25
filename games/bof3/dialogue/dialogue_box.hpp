@@ -1,7 +1,7 @@
 #pragma once
 
-#include <bof3/events.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/events.hpp>
+#include <bof3/rules/types.hpp>
 #include <bof3/ui/retail_ui_presenter.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>

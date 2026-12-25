@@ -1,5 +1,5 @@
-#include <bof3/boss_rules.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/boss_rules.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <doctest/doctest.h>
 

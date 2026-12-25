@@ -1,5 +1,5 @@
-#include <bof3/field_controls.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/field_controls.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <doctest/doctest.h>
 #include <limits>

@@ -203,18 +203,20 @@ void PutMember(std::vector<byte>& out, const SnapshotPartyMember& m) {
     AppendLe<u16>(out, m.dragon_form_id);
 }
 
-[[nodiscard]] bool GetMember(ByteReader& r, SnapshotPartyMember& m) {
-    if (!GetU32(r, m.character_id) || !GetStr(r, m.name) || !GetU8(r, m.age_stage)) return false;
-    if (!GetBool(r, m.joined) || !GetBool(r, m.active) || !GetBool(r, m.is_leader)) return false;
-    if (!GetU32(r, m.level) || !GetU64(r, m.exp)) return false;
+[[nodiscard]] bool GetMemberStats(ByteReader& r, SnapshotPartyMember& m) {
     if (!GetI64(r, m.hp) || !GetI64(r, m.max_hp) || !GetI64(r, m.ap) || !GetI64(r, m.max_ap)) return false;
     if (!GetI64(r, m.power) || !GetI64(r, m.defense) || !GetI64(r, m.agility) || !GetI64(r, m.intelligence) ||
         !GetI64(r, m.willpower)) {
         return false;
     }
-    if (!GetU32(r, m.status_mask) || !GetI32(r, m.fatigue) || !GetU8(r, m.master_id) || !GetU8(r, m.master_level)) {
-        return false;
-    }
+    return GetU32(r, m.status_mask) && GetI32(r, m.fatigue) && GetU8(r, m.master_id) && GetU8(r, m.master_level);
+}
+
+[[nodiscard]] bool GetMember(ByteReader& r, SnapshotPartyMember& m) {
+    if (!GetU32(r, m.character_id) || !GetStr(r, m.name) || !GetU8(r, m.age_stage)) return false;
+    if (!GetBool(r, m.joined) || !GetBool(r, m.active) || !GetBool(r, m.is_leader)) return false;
+    if (!GetU32(r, m.level) || !GetU64(r, m.exp)) return false;
+    if (!GetMemberStats(r, m)) return false;
     if (!GetVec(r, m.equip_slots)) return false;
     if (!GetVec(r, m.learned_abilities) || !GetVec(r, m.learned_enemy_skills) || !GetVec(r, m.spliced_genes)) {
         return false;
@@ -250,6 +252,21 @@ void PutField(std::vector<byte>& out, const SnapshotFieldState& f) {
     }
 }
 
+[[nodiscard]] bool GetFieldActors(ByteReader& r, std::vector<SnapshotFieldActor>& actors) {
+    u32 count = 0u;
+    if (!GetU32(r, count) || count > r.Remaining()) return false;
+    actors.resize(count);
+    for (auto& a : actors) {
+        if (!GetU16(r, a.actor_id) || !GetI32(r, a.x_fixed) || !GetI32(r, a.y_fixed) || !GetI32(r, a.z_fixed)) {
+            return false;
+        }
+        if (!GetU8(r, a.facing) || !GetU8(r, a.anim_id) || !GetU8(r, a.state) || !GetBool(r, a.visible)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 [[nodiscard]] bool GetField(ByteReader& r, SnapshotFieldState& f) {
     if (!GetU16(r, f.area_id) || !GetStr(r, f.area_slug)) return false;
     if (!GetI32(r, f.player_x_fixed) || !GetI32(r, f.player_y_fixed) || !GetI32(r, f.player_z_fixed)) return false;
@@ -259,18 +276,7 @@ void PutField(std::vector<byte>& out, const SnapshotFieldState& f) {
         !GetU8(r, f.return_pending)) {
         return false;
     }
-    u32 count = 0u;
-    if (!GetU32(r, count) || count > r.Remaining()) return false;
-    f.actors.resize(count);
-    for (auto& a : f.actors) {
-        if (!GetU16(r, a.actor_id) || !GetI32(r, a.x_fixed) || !GetI32(r, a.y_fixed) || !GetI32(r, a.z_fixed)) {
-            return false;
-        }
-        if (!GetU8(r, a.facing) || !GetU8(r, a.anim_id) || !GetU8(r, a.state) || !GetBool(r, a.visible)) {
-            return false;
-        }
-    }
-    return true;
+    return GetFieldActors(r, f.actors);
 }
 
 void PutBattle(std::vector<byte>& out, const SnapshotBattleState& b) {
@@ -418,6 +424,68 @@ std::vector<byte> SerializeWorldSnapshot(const WorldSnapshot& snap) {
     return out;
 }
 
+namespace {
+
+[[nodiscard]] bool GetMetaAndConfig(ByteReader& r, WorldSnapshot& snap) {
+    if (!GetU8(r, snap.game_mode) || !GetU8(r, snap.return_mode) || !GetStr(r, snap.hero_name) ||
+        !GetU64(r, snap.tick_count) || !GetU64(r, snap.save_count)) {
+        return false;
+    }
+    if (!GetU8(r, snap.play_clock.hours) || !GetU8(r, snap.play_clock.minutes) || !GetU8(r, snap.play_clock.seconds) ||
+        !GetU8(r, snap.play_clock.thirtieths)) {
+        return false;
+    }
+    if (!GetU32(r, snap.rng.retail_seed) || !GetU64(r, snap.rng.sideband_seed) || !GetU8(r, snap.rng.rng_mode)) {
+        return false;
+    }
+    u8 msg_spd = 0u;
+    if (!GetU8(r, msg_spd) || !GetU8(r, snap.config.window_style) || !GetU8(r, snap.config.window_clut) ||
+        !GetBool(r, snap.config.mono_sound) || !GetBool(r, snap.config.autorun) ||
+        !GetU8(r, snap.config.controller_preset) || !GetBool(r, snap.config.widescreen) ||
+        !GetU8(r, snap.config.ui_backend)) {
+        return false;
+    }
+    snap.config.message_speed = static_cast<i8>(msg_spd);
+    return GetFlagBank(r, snap.flags);
+}
+
+[[nodiscard]] bool GetProgression(ByteReader& r, SnapshotProgression& prog) {
+    u8 fairy_cnt = 0u;
+    u16 desert_clock = 0u;
+    if (!GetU32(r, prog.chapter) || !GetU32(r, prog.battle_count) || !GetU32(r, prog.total_zenny_earned) ||
+        !GetU32(r, prog.chests_opened) || !GetU32(r, prog.search_spots_found) || !GetU32(r, prog.fishing_sessions) ||
+        !GetU8(r, prog.fishing_rank) || !GetU8(r, prog.master_battle_streak) || !GetU8(r, fairy_cnt) ||
+        !GetU8(r, prog.fairy_culture) || !GetU8(r, prog.fairy_job_progress) || !GetU16(r, desert_clock) ||
+        !GetU8(r, prog.desert.days) || !GetU8(r, prog.desert.reserve)) {
+        return false;
+    }
+    prog.desert.clock = desert_clock;
+    prog.fairy_count = static_cast<i8>(fairy_cnt);
+    return true;
+}
+
+[[nodiscard]] bool GetPartyAndInventory(ByteReader& r, WorldSnapshot& snap) {
+    u32 party_count = 0u;
+    if (!GetU32(r, party_count) || party_count > r.Remaining()) return false;
+    snap.party.resize(party_count);
+    for (auto& m : snap.party) {
+        if (!GetMember(r, m)) return false;
+    }
+    u32 stack_count = 0u;
+    if (!GetI64(r, snap.inventory.zenny) || !GetU32(r, stack_count) || stack_count > r.Remaining()) {
+        return false;
+    }
+    snap.inventory.stacks.resize(stack_count);
+    for (auto& st : snap.inventory.stacks) {
+        if (!GetU16(r, st.item_id) || !GetU8(r, st.category) || !GetI32(r, st.quantity)) {
+            return false;
+        }
+    }
+    return GetVec(r, snap.inventory.vital_items) && GetVec(r, snap.inventory.ability_stock);
+}
+
+} // namespace
+
 Expected<WorldSnapshot, SnapshotError> DeserializeWorldSnapshot(ByteSpan bytes) {
     if (bytes.size() < kHeaderBytes) return std::unexpected(SnapshotError::Truncated);
     const u32 magic = core::LoadLe<u32>(bytes.data() + 0u);
@@ -434,67 +502,10 @@ Expected<WorldSnapshot, SnapshotError> DeserializeWorldSnapshot(ByteSpan bytes) 
 
     ByteReader r{payload};
     WorldSnapshot snap{};
-    if (!GetU8(r, snap.game_mode) || !GetU8(r, snap.return_mode) || !GetStr(r, snap.hero_name) ||
-        !GetU64(r, snap.tick_count) || !GetU64(r, snap.save_count)) {
+    if (!GetMetaAndConfig(r, snap) || !GetProgression(r, snap.progression) || !GetPartyAndInventory(r, snap) ||
+        !GetField(r, snap.field) || !GetBattle(r, snap.battle) || !GetVm(r, snap.vm) || r.Remaining() != 0u) {
         return std::unexpected(SnapshotError::Malformed);
     }
-    if (!GetU8(r, snap.play_clock.hours) || !GetU8(r, snap.play_clock.minutes) || !GetU8(r, snap.play_clock.seconds) ||
-        !GetU8(r, snap.play_clock.thirtieths)) {
-        return std::unexpected(SnapshotError::Malformed);
-    }
-    if (!GetU32(r, snap.rng.retail_seed) || !GetU64(r, snap.rng.sideband_seed) || !GetU8(r, snap.rng.rng_mode)) {
-        return std::unexpected(SnapshotError::Malformed);
-    }
-    u8 msg_spd = 0u;
-    if (!GetU8(r, msg_spd) || !GetU8(r, snap.config.window_style) || !GetU8(r, snap.config.window_clut) ||
-        !GetBool(r, snap.config.mono_sound) || !GetBool(r, snap.config.autorun) ||
-        !GetU8(r, snap.config.controller_preset) || !GetBool(r, snap.config.widescreen) ||
-        !GetU8(r, snap.config.ui_backend)) {
-        return std::unexpected(SnapshotError::Malformed);
-    }
-    snap.config.message_speed = static_cast<i8>(msg_spd);
-
-    if (!GetFlagBank(r, snap.flags)) return std::unexpected(SnapshotError::Malformed);
-
-    u8 fairy_cnt = 0u;
-    u16 desert_clock = 0u;
-    if (!GetU32(r, snap.progression.chapter) || !GetU32(r, snap.progression.battle_count) ||
-        !GetU32(r, snap.progression.total_zenny_earned) || !GetU32(r, snap.progression.chests_opened) ||
-        !GetU32(r, snap.progression.search_spots_found) || !GetU32(r, snap.progression.fishing_sessions) ||
-        !GetU8(r, snap.progression.fishing_rank) || !GetU8(r, snap.progression.master_battle_streak) ||
-        !GetU8(r, fairy_cnt) || !GetU8(r, snap.progression.fairy_culture) ||
-        !GetU8(r, snap.progression.fairy_job_progress) || !GetU16(r, desert_clock) ||
-        !GetU8(r, snap.progression.desert.days) || !GetU8(r, snap.progression.desert.reserve)) {
-        return std::unexpected(SnapshotError::Malformed);
-    }
-    snap.progression.desert.clock = desert_clock;
-    snap.progression.fairy_count = static_cast<i8>(fairy_cnt);
-
-    u32 party_count = 0u;
-    if (!GetU32(r, party_count) || party_count > r.Remaining()) return std::unexpected(SnapshotError::Malformed);
-    snap.party.resize(party_count);
-    for (auto& m : snap.party) {
-        if (!GetMember(r, m)) return std::unexpected(SnapshotError::Malformed);
-    }
-
-    u32 stack_count = 0u;
-    if (!GetI64(r, snap.inventory.zenny) || !GetU32(r, stack_count) || stack_count > r.Remaining()) {
-        return std::unexpected(SnapshotError::Malformed);
-    }
-    snap.inventory.stacks.resize(stack_count);
-    for (auto& st : snap.inventory.stacks) {
-        if (!GetU16(r, st.item_id) || !GetU8(r, st.category) || !GetI32(r, st.quantity)) {
-            return std::unexpected(SnapshotError::Malformed);
-        }
-    }
-    if (!GetVec(r, snap.inventory.vital_items) || !GetVec(r, snap.inventory.ability_stock)) {
-        return std::unexpected(SnapshotError::Malformed);
-    }
-
-    if (!GetField(r, snap.field) || !GetBattle(r, snap.battle) || !GetVm(r, snap.vm)) {
-        return std::unexpected(SnapshotError::Malformed);
-    }
-    if (r.Remaining() != 0u) return std::unexpected(SnapshotError::Malformed);
     return snap;
 }
 

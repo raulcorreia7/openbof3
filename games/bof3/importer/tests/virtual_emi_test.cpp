@@ -1,6 +1,6 @@
 #include <bof3/importer/virtual_emi.hpp>
 #include <bof3/retail/emi.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 #include <engine/core/io/vfs.hpp>
 
 #include <cstddef>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <bof3/types.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <span>
 

@@ -1,5 +1,5 @@
-#include <bof3/domain/field/actor_effects_policy.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/field/actor_effects_policy.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <array>
 #include <doctest/doctest.h>

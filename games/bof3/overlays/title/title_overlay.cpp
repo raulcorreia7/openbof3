@@ -378,28 +378,40 @@ TitleOutcome TitleOverlay::TickLoadBrowser(u32 repeated, u32 pressed) {
     return {TitleFlowResult::Active, m_stage, m_cards.ActivePort(), m_cards.SelectedSlot(), false};
 }
 
+namespace {
+
+void CommitHeroName(Str& draft, Str& hero_name) {
+    while (!draft.empty() && draft.back() == ' ') draft.pop_back();
+    hero_name = draft.empty() ? Str{"Ryu"} : draft;
+}
+
+void MoveNameCursor(u32 repeated, u32& row, u32& col) noexcept {
+    if ((repeated & sim::HostInputUp) != 0u) {
+        row = (row + TitleOverlay::kNameGridRows - 1u) % TitleOverlay::kNameGridRows;
+    }
+    if ((repeated & sim::HostInputDown) != 0u) row = (row + 1u) % TitleOverlay::kNameGridRows;
+    if (row >= kCommandRowStart && col == kCommandColMax) col = kCommandColStart;
+    const u32 max_col = row >= kCommandRowStart ? kCommandColMax : TitleOverlay::kNameGridCols;
+    if ((repeated & sim::HostInputLeft) != 0u) col = (col + max_col - 1u) % max_col;
+    if ((repeated & sim::HostInputRight) != 0u) col = (col + 1u) % max_col;
+}
+
+} // namespace
+
 TitleOutcome TitleOverlay::TickNameEntry(u32 repeated, u32 pressed, Str& hero_name) {
     if ((pressed & sim::HostInputMenu) != 0u) {
-        while (!m_name_draft.empty() && m_name_draft.back() == ' ') m_name_draft.pop_back();
-        hero_name = m_name_draft.empty() ? Str{"Ryu"} : m_name_draft;
+        CommitHeroName(m_name_draft, hero_name);
         m_config_row = 0u;
         return EnterStage(TitleStage::Config);
     }
     if ((pressed & sim::HostInputCancel) != 0u) {
-        if (m_name_draft.empty()) {
-            return EnterStage(TitleStage::StartMenu);
-        }
+        if (m_name_draft.empty()) return EnterStage(TitleStage::StartMenu);
         m_name_draft.pop_back();
         m_name_replace = false;
         return {TitleFlowResult::Active, m_stage, m_cards.ActivePort(), m_cards.SelectedSlot(), false};
     }
 
-    if ((repeated & sim::HostInputUp) != 0u) m_name_row = (m_name_row + kNameGridRows - 1u) % kNameGridRows;
-    if ((repeated & sim::HostInputDown) != 0u) m_name_row = (m_name_row + 1u) % kNameGridRows;
-    if (m_name_row >= kCommandRowStart && m_name_col == kCommandColMax) m_name_col = kCommandColStart;
-    const u32 max_col = m_name_row >= kCommandRowStart ? kCommandColMax : kNameGridCols;
-    if ((repeated & sim::HostInputLeft) != 0u) m_name_col = (m_name_col + max_col - 1u) % max_col;
-    if ((repeated & sim::HostInputRight) != 0u) m_name_col = (m_name_col + 1u) % max_col;
+    MoveNameCursor(repeated, m_name_row, m_name_col);
 
     if ((pressed & sim::HostInputConfirm) != 0u) {
         if (m_name_col < kCommandColStart || m_name_row < kCommandRowStart) {
@@ -419,8 +431,7 @@ TitleOutcome TitleOverlay::TickNameEntry(u32 repeated, u32 pressed, Str& hero_na
             m_name_draft.clear();
             return EnterStage(TitleStage::StartMenu);
         } else {
-            while (!m_name_draft.empty() && m_name_draft.back() == ' ') m_name_draft.pop_back();
-            hero_name = m_name_draft.empty() ? Str{"Ryu"} : m_name_draft;
+            CommitHeroName(m_name_draft, hero_name);
             m_config_row = 0u;
             return EnterStage(TitleStage::Config);
         }

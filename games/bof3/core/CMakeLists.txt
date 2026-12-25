@@ -19,9 +19,13 @@ target_sources(bof3_core PUBLIC
 		play_clock.hpp
 		precision.hpp
 		tick_cadence.hpp
+		../rules/components.hpp
+		../rules/events.hpp
+		../rules/rpg_formulas.hpp
 )
 target_link_libraries(bof3_core
 	PUBLIC
+		bof3::gameplay
 		bof3::schema
 		engine::core
 		engine::sim

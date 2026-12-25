@@ -5,8 +5,8 @@
 #include <bof3/battle/combat_resolver.hpp>
 #include <bof3/battle/command_ring.hpp>
 #include <bof3/battle/turn_scheduler.hpp>
-#include <bof3/combat_formulas.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/combat_formulas.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <entt/entity/registry.hpp>
 #include <vector>

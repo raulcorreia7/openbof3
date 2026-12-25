@@ -1,5 +1,5 @@
-#include <bof3/movement_step.hpp>
-#include <bof3/types.hpp>
+#include <bof3/rules/movement_step.hpp>
+#include <bof3/rules/types.hpp>
 
 #include <algorithm>
 #include <doctest/doctest.h>

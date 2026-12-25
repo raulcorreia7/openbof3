@@ -261,6 +261,31 @@ void DialogueBox::FinishDialogue(i32 choice, entt::dispatcher* bus) {
     }
 }
 
+namespace {
+
+void ApplyRevealedChar(const std::vector<Str>& lines, usize char_idx, SpeechViseme& last_viseme, FacialCue& cue) {
+    usize rem = char_idx;
+    for (const auto& line : lines) {
+        if (rem < line.size()) {
+            const auto cp = static_cast<char32_t>(static_cast<u8>(line[rem]));
+            last_viseme = DialogueBox::ClassifyViseme(cp);
+            cue.codepoint = cp;
+            cue.viseme = last_viseme;
+            cue.syllable_pulse = (last_viseme != SpeechViseme::Silence);
+            return;
+        }
+        rem -= line.size();
+    }
+}
+
+void StepChoiceCursor(u32 repeated_mask, usize choice_count, usize& cursor) noexcept {
+    if (choice_count == 0u) return;
+    if ((repeated_mask & DialogueBox::kInputUp) != 0u) cursor = (cursor + choice_count - 1u) % choice_count;
+    if ((repeated_mask & DialogueBox::kInputDown) != 0u) cursor = (cursor + 1u) % choice_count;
+}
+
+} // namespace
+
 FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, entt::dispatcher* bus) {
     FacialCue cue{
         .portrait_id = m_portrait_id,
@@ -271,9 +296,8 @@ FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, ent
         .syllable_pulse = false,
     };
     m_mood_dirty = false;
-    if (m_state == BoxState::Closed) {
-        return cue;
-    }
+    if (m_state == BoxState::Closed) return cue;
+
     const bool confirm = (pressed_mask & kInputConfirm) != 0u;
     const bool cancel = (pressed_mask & kInputCancel) != 0u;
 
@@ -283,30 +307,15 @@ FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, ent
             m_pause_remaining = 0u;
             m_state = BoxState::WaitPage;
         } else if (m_state == BoxState::Paused) {
-            if (m_pause_remaining > 0u) {
-                --m_pause_remaining;
-            }
-            if (m_pause_remaining == 0u) {
-                m_state = BoxState::Typing;
-            }
+            if (m_pause_remaining > 0u) --m_pause_remaining;
+            if (m_pause_remaining == 0u) m_state = BoxState::Typing;
         } else {
             const auto& page = m_pages[m_page_index];
             m_char_accum += std::max(0.0, dt_sec) * static_cast<f64>(SpeedCharsPerSecond(m_config.message_speed));
             while (m_char_accum >= 1.0 && m_revealed < m_page_chars) {
                 m_char_accum -= 1.0;
                 ++m_revealed;
-                usize rem = m_revealed - 1u;
-                for (const auto& line : page.lines) {
-                    if (rem < line.size()) {
-                        const auto cp = static_cast<char32_t>(static_cast<u8>(line[rem]));
-                        m_last_viseme = ClassifyViseme(cp);
-                        cue.codepoint = cp;
-                        cue.viseme = m_last_viseme;
-                        cue.syllable_pulse = (m_last_viseme != SpeechViseme::Silence);
-                        break;
-                    }
-                    rem -= line.size();
-                }
+                ApplyRevealedChar(page.lines, m_revealed - 1u, m_last_viseme, cue);
                 if (m_next_pause_idx < page.pause_positions.size() &&
                     m_revealed == page.pause_positions[m_next_pause_idx]) {
                     m_pause_remaining = page.pause_ticks[m_next_pause_idx];
@@ -315,27 +324,18 @@ FacialCue DialogueBox::Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, ent
                     break;
                 }
             }
-            if (m_revealed >= m_page_chars && m_state != BoxState::Paused) {
-                m_state = BoxState::WaitPage;
-            }
+            if (m_revealed >= m_page_chars && m_state != BoxState::Paused) m_state = BoxState::WaitPage;
         }
-    } else if (m_state == BoxState::WaitPage) {
-        if (confirm) {
-            if (m_page_index + 1u < m_pages.size()) {
-                EnterPage(m_page_index + 1u);
-            } else if (!m_choices.empty()) {
-                m_state = BoxState::Choosing;
-            } else {
-                FinishDialogue(0, bus);
-            }
+    } else if (m_state == BoxState::WaitPage && confirm) {
+        if (m_page_index + 1u < m_pages.size()) {
+            EnterPage(m_page_index + 1u);
+        } else if (!m_choices.empty()) {
+            m_state = BoxState::Choosing;
+        } else {
+            FinishDialogue(0, bus);
         }
     } else if (m_state == BoxState::Choosing) {
-        if ((repeated_mask & kInputUp) != 0u && !m_choices.empty()) {
-            m_choice_cursor = (m_choice_cursor + m_choices.size() - 1u) % m_choices.size();
-        }
-        if ((repeated_mask & kInputDown) != 0u && !m_choices.empty()) {
-            m_choice_cursor = (m_choice_cursor + 1u) % m_choices.size();
-        }
+        StepChoiceCursor(repeated_mask, m_choices.size(), m_choice_cursor);
         if (confirm) {
             FinishDialogue(static_cast<i32>(m_choice_cursor), bus);
         } else if (cancel && m_allow_cancel) {
