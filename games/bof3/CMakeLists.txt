@@ -195,6 +195,8 @@ target_link_libraries(bof3_slice
 
 add_subdirectory(battle)
 add_subdirectory(menu)
+add_subdirectory(worldmap)
+add_subdirectory(minigames)
 add_subdirectory(shell)
 
 add_library(bof3_game SHARED shell/game_module.cpp)

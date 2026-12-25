@@ -11,9 +11,6 @@ constexpr f32 kCoastBorder = 4.0f;
 constexpr usize kRouteDotsPerEdge = 5u;
 constexpr f32 kCoastFloorY = -0.6f;
 constexpr f32 kLandBaseY = 0.25f;
-constexpr f32 kLandAmpY = 0.35f;
-constexpr f32 kLandFreqX = 0.14f;
-constexpr f32 kLandFreqZ = 0.12f;
 constexpr u32 kQuadLastVertexOffset = 3u;
 constexpr f32 kWalkSpeed = 6.5f;
 constexpr f32 kShipSpeed = 10.0f;
@@ -72,7 +69,7 @@ constexpr usize kMaxGuideRows = 8u;
 [[nodiscard]] f32 SampleTerrainHeight(f32 x, f32 z) noexcept {
     const f32 edge_dist = std::min({x, z, WorldMap::kDefaultMapExtent - x, WorldMap::kDefaultMapExtent - z});
     if (edge_dist < kCoastBorder) return kCoastFloorY;
-    return kLandBaseY + kLandAmpY * std::sin(x * kLandFreqX) * std::cos(z * kLandFreqZ);
+    return kLandBaseY;
 }
 
 void PushQuad(std::vector<openbof::MeshVertex>& verts, std::vector<u32>& indices, openbof::Float3 p0,
