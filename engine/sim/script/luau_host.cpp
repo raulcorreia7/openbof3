@@ -85,39 +85,41 @@ Opt<Str> ReadRequireSource(const io::Mount& mount, StrView normalized, usize max
     return std::nullopt;
 }
 
-int LuauSafeRequire(lua_State* l) {
-    auto* host = static_cast<LuauHost::Impl*>(lua_touserdata(l, lua_upvalueindex(1)));
-    usize len = 0;
-    const char* raw = luaL_checklstring(l, 1, &len);
-    const StrView path{raw, len};
+bool PushRequireError(lua_State* l, StrView message) {
+    luaL_where(l, 1);
+    lua_pushlstring(l, message.data(), message.size());
+    lua_concat(l, 2);
+    return false;
+}
+
+bool LuauSafeRequireImpl(lua_State* l, LuauHost::Impl* host, StrView path) {
     if (IsUnsafeRequirePath(path)) {
-        luaL_error(l, "sandbox: blocked unsafe require path");
+        return PushRequireError(l, "sandbox: blocked unsafe require path");
     }
     if (host == nullptr || host->current_mod_id.empty()) {
-        luaL_error(l, "sandbox: module not found");
+        return PushRequireError(l, "sandbox: module not found");
     }
     const auto mount_it = host->mod_mounts.find(host->current_mod_id);
     if (mount_it == host->mod_mounts.end() || !mount_it->second) {
-        luaL_error(l, "sandbox: module not found");
+        return PushRequireError(l, "sandbox: module not found");
     }
     const Str key = NormalizeRequireKey(path);
     auto& rt = host->EnsureModRuntime(host->current_mod_id);
     if (const auto cached = rt.require_cache.find(key); cached != rt.require_cache.end()) {
         lua_getref(l, cached->second);
-        return 1;
+        return true;
     }
     if (std::ranges::find(rt.require_stack, key) != rt.require_stack.end()) {
-        luaL_error(l, "sandbox: require cycle detected");
+        return PushRequireError(l, "sandbox: require cycle detected");
     }
     auto source = ReadRequireSource(*mount_it->second, key, host->quotas.max_script_bytes);
     if (!source) {
-        luaL_error(l, "sandbox: module not found");
+        return PushRequireError(l, "sandbox: module not found");
     }
     const Str chunk_name = Str(host->current_mod_id) + "/" + key + ".luau";
     auto loaded = host->CompileAndLoadChunk(chunk_name, *source);
     if (!loaded) {
-        const Str err = loaded.error().message;
-        luaL_error(l, "%s", err.c_str());
+        return PushRequireError(l, loaded.error().message);
     }
     const int env_ref = host->GetOrCreateModEnv(host->current_mod_id);
     lua_getref(l, env_ref);
@@ -126,7 +128,7 @@ int LuauSafeRequire(lua_State* l) {
     const int rc = host->Invoke(host->current_mod_id, 0, 1);
     rt.require_stack.pop_back();
     if (rc != 0) {
-        lua_error(l);
+        return false;
     }
     if (lua_isnil(l, -1)) {
         lua_pop(l, 1);
@@ -134,6 +136,17 @@ int LuauSafeRequire(lua_State* l) {
     }
     const int ref = lua_ref(l, -1);
     rt.require_cache.insert_or_assign(key, ref);
+    return true;
+}
+
+int LuauSafeRequire(lua_State* l) {
+    auto* host = static_cast<LuauHost::Impl*>(lua_touserdata(l, lua_upvalueindex(1)));
+    usize len = 0;
+    const char* raw = luaL_checklstring(l, 1, &len);
+    const StrView path{raw, len};
+    if (!LuauSafeRequireImpl(l, host, path)) {
+        lua_error(l);
+    }
     return 1;
 }
 

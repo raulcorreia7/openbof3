@@ -43,41 +43,43 @@ void InterruptCb(lua_State* l, int gc) {
     }
 }
 
-int SafeRequire(lua_State* l) {
-    auto* vm = static_cast<SandboxVm*>(lua_touserdata(l, lua_upvalueindex(1)));
-    usize len = 0;
-    const char* raw = luaL_checklstring(l, 1, &len);
-    const StrView path{raw, len};
+bool PushRequireError(lua_State* l, StrView message) {
+    luaL_where(l, 1);
+    lua_pushlstring(l, message.data(), message.size());
+    lua_concat(l, 2);
+    return false;
+}
+
+bool SafeRequireImpl(lua_State* l, SandboxVm* vm, StrView path) {
     if (IsUnsafeRequirePath(path)) {
-        luaL_error(l, "sandbox: blocked unsafe require path");
+        return PushRequireError(l, "sandbox: blocked unsafe require path");
     }
     if (vm == nullptr || vm->current_mod_id.empty()) {
-        luaL_error(l, "sandbox: module not found");
+        return PushRequireError(l, "sandbox: module not found");
     }
     const Str mod_key(vm->current_mod_id);
     const auto mit = vm->mod_mounts.find(mod_key);
     if (mit == vm->mod_mounts.end() || !mit->second) {
-        luaL_error(l, "sandbox: module not found");
+        return PushRequireError(l, "sandbox: module not found");
     }
     const Str norm = NormalizeRequirePath(path);
     auto& cache = vm->require_caches[mod_key];
     if (const auto cit = cache.find(norm); cit != cache.end()) {
         lua_getref(l, cit->second);
-        return 1;
+        return true;
     }
     auto& stack = vm->require_stacks[mod_key];
     if (std::ranges::find(stack, norm) != stack.end()) {
-        luaL_error(l, "sandbox: require cycle detected");
+        return PushRequireError(l, "sandbox: require cycle detected");
     }
     auto src = LoadRequireSource(*mit->second, norm, vm->quotas.max_script_bytes);
     if (!src) {
-        luaL_error(l, "sandbox: module not found");
+        return PushRequireError(l, "sandbox: module not found");
     }
     const Str chunk = mod_key + "/" + norm + ".luau";
     auto loaded = vm->CompileAndLoad(chunk, *src);
     if (!loaded) {
-        const Str& err = loaded.error();
-        luaL_error(l, "%s", err.c_str());
+        return PushRequireError(l, loaded.error());
     }
     const int env_ref = vm->GetOrCreateEnv(mod_key);
     lua_getref(l, env_ref);
@@ -86,7 +88,7 @@ int SafeRequire(lua_State* l) {
     const int rc = vm->PcallWithQuota(mod_key, 0, 1);
     stack.pop_back();
     if (rc != 0) {
-        lua_error(l);
+        return false;
     }
     if (lua_isnil(l, -1)) {
         lua_pop(l, 1);
@@ -94,6 +96,17 @@ int SafeRequire(lua_State* l) {
     }
     const int ref = lua_ref(l, -1);
     cache.insert_or_assign(norm, ref);
+    return true;
+}
+
+int SafeRequire(lua_State* l) {
+    auto* vm = static_cast<SandboxVm*>(lua_touserdata(l, lua_upvalueindex(1)));
+    usize len = 0;
+    const char* raw = luaL_checklstring(l, 1, &len);
+    const StrView path{raw, len};
+    if (!SafeRequireImpl(l, vm, path)) {
+        lua_error(l);
+    }
     return 1;
 }
 
