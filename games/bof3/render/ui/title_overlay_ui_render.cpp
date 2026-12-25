@@ -157,9 +157,6 @@ void TitleOverlay::RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::Ui
     constexpr f32 kDividerW = 1.0f;
     constexpr f32 kDividerH = static_cast<f32>(detail::kConfigOptionCount) * detail::kConfigRowStepY - 4.0f;
     constexpr openbof::ColorRGBA kDividerColor{0.68f, 0.70f, 0.74f, 0.75f};
-    constexpr openbof::ColorRGBA kChoiceMutedColor{0.58f, 0.60f, 0.65f, 1.0f};
-    constexpr f32 kChoiceStartX = 156.0f;
-    constexpr f32 kChoiceFontPx = 8.5f;
     out.PushQuad({c.X(kDividerX), c.Y(detail::kConfigRowStartY), c.W(kDividerW), c.H(kDividerH)}, kDividerColor,
                  detail::kLayerText - 1u);
 
@@ -171,6 +168,9 @@ void TitleOverlay::RenderConfigUi(const ui::RetailUiPresenter& presenter, ui::Ui
     constexpr auto kPadChoices = std::to_array<StrView>({"Type A", "Type B"});
 
     const auto draw_choices = [&](f32 y, Span<const StrView> choices, usize active_idx, bool row_sel) {
+        constexpr openbof::ColorRGBA kChoiceMutedColor{0.58f, 0.60f, 0.65f, 1.0f};
+        constexpr f32 kChoiceStartX = 156.0f;
+        constexpr f32 kChoiceFontPx = 8.5f;
         constexpr f32 kChoiceAreaW = 122.0f;
         const f32 step = kChoiceAreaW / static_cast<f32>(choices.size());
         for (usize j = 0u; j < choices.size(); ++j) {
