@@ -14,6 +14,7 @@ target_sources(bof3_dialogue PUBLIC
 target_link_libraries(bof3_dialogue
 	PUBLIC
 		bof3::gameplay
+		bof3::ui
 		openbof::sdk_api
 		EnTT::EnTT
 	PRIVATE

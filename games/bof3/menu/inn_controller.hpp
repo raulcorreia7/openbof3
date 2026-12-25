@@ -8,6 +8,7 @@
 #include <bof3/systems/inventory.hpp>
 #include <bof3/systems/party.hpp>
 #include <bof3/types.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <openbof/contract.hpp>
 
 #include <entt/entity/registry.hpp>
@@ -57,6 +58,11 @@ public:
 
     [[nodiscard]] InnOutcome Tick(u32 pressed, entt::registry& reg, const systems::PartyRoster& roster,
                                   systems::Inventory& inventory, entt::dispatcher* bus = nullptr);
+
+    // Renders the retail textured Inn prompt/resting/result windows with Zenny display and white-glove cursor.
+    void Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const systems::PartyRoster& roster,
+                const systems::Inventory& inventory, ui::WindowSkin skin, u32 tick, u32 viewport_w = 640u,
+                u32 viewport_h = 480u) const;
 
 private:
     InnMode m_mode = InnMode::Closed;

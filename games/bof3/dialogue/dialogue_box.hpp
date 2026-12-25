@@ -2,6 +2,7 @@
 
 #include <bof3/events.hpp>
 #include <bof3/types.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <engine/core/strings.hpp>
 #include <engine/core/types.hpp>
 
@@ -107,6 +108,11 @@ public:
     void Close() noexcept;
 
     FacialCue Tick(f64 dt_sec, u32 repeated_mask, u32 pressed_mask, entt::dispatcher* bus = nullptr);
+
+    // Emits textured 9-slice retail dialogue box, 4bpp speaker portrait, proportional bitmap text,
+    // animated page-advance cursor, and choice popup window (zero untextured gray rectangles).
+    void Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, ui::WindowSkin skin, u32 tick,
+                u32 viewport_w = 640u, u32 viewport_h = 480u) const;
 
     [[nodiscard]] bool Active() const noexcept { return m_state != BoxState::Closed; }
     [[nodiscard]] BoxState State() const noexcept { return m_state; }

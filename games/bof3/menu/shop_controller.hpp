@@ -9,6 +9,7 @@
 #include <bof3/shop_prices.hpp>
 #include <bof3/systems/inventory.hpp>
 #include <bof3/types.hpp>
+#include <bof3/ui/retail_ui_presenter.hpp>
 #include <openbof/contract.hpp>
 
 #include <entt/entity/registry.hpp>
@@ -68,6 +69,11 @@ public:
 
     void SetTab(ShopTab tab, const GameContent& content);
     void Tick(u32 repeated, u32 pressed, const GameContent& content, systems::Inventory& inventory);
+
+    // Renders retail textured Shop windows (Header, Zenny, Root/Buy/Sell/Quantity/Confirm) with white-glove cursor.
+    void Render(const ui::RetailUiPresenter& presenter, ui::UiDrawBatch& out, const GameContent& content,
+                const systems::Inventory& inventory, ui::WindowSkin skin, u32 tick, u32 viewport_w = 640u,
+                u32 viewport_h = 480u) const;
 
     [[nodiscard]] bool BuyItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory);
     [[nodiscard]] bool SellItem(u32 item_id, u32 quantity, const GameContent& content, systems::Inventory& inventory);
