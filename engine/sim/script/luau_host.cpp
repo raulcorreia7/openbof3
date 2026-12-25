@@ -12,131 +12,28 @@ namespace sim {
 
 namespace {
 
-void* LuauQuotaAlloc(void* ud, void* ptr, usize osize, usize nsize) {
-    auto* impl = static_cast<LuauHost::Impl*>(ud);
-    if (nsize == 0) {
-        if (ptr != nullptr) {
-            if (impl->bytes_allocated >= osize) {
-                impl->bytes_allocated -= osize;
-            } else {
-                impl->bytes_allocated = 0;
-            }
-            std::free(ptr);
-        }
-        return nullptr;
-    }
-
-    const usize old_bytes = ptr != nullptr ? osize : 0u;
-    if (nsize > old_bytes) {
-        const usize delta = nsize - old_bytes;
-        if (delta > impl->quotas.max_memory_bytes || impl->bytes_allocated > impl->quotas.max_memory_bytes - delta) {
-            return nullptr;
-        }
-    }
-
-    void* mem = std::realloc(ptr, nsize);
-    if (mem == nullptr) return nullptr;
-
-    if (nsize >= old_bytes) {
-        impl->bytes_allocated += (nsize - old_bytes);
-    } else {
-        const usize shrink = old_bytes - nsize;
-        impl->bytes_allocated = impl->bytes_allocated >= shrink ? (impl->bytes_allocated - shrink) : 0u;
-    }
-    return mem;
-}
-
-void LuauInterruptCb(lua_State* l, int gc) {
-    if (gc >= 0) return;
-    auto* impl = static_cast<LuauHost::Impl*>(lua_getthreaddata(l));
-    if (impl == nullptr || !impl->interrupt_armed) return;
-    if (++impl->interrupt_ticks > impl->quotas.max_interrupt_ticks) {
-        luaL_error(l, "luau instruction quota exceeded");
-    }
-}
-
-bool IsUnsafeRequirePath(StrView path) noexcept {
-    return path.empty() || path.front() == '/' || path.front() == '\\' || path.contains("..") || path.contains(':') ||
-           path.contains('\0');
-}
-
-Str NormalizeRequireKey(StrView raw) {
-    Str out;
-    out.reserve(raw.size());
-    for (char ch : raw) {
-        if (ch == '.' || ch == '\\') {
-            out.push_back('/');
-        } else {
-            out.push_back(ch);
-        }
-    }
-    constexpr StrView kLuauSuffix = "/luau";
-    if (out.ends_with(kLuauSuffix)) {
-        out.resize(out.size() - kLuauSuffix.size());
-    }
-    return out;
-}
-
-Opt<Str> ReadRequireSource(const io::Mount& mount, StrView normalized, usize max_bytes) {
-    const Str direct = Str(normalized) + ".luau";
-    if (auto src = io::ReadText(mount, direct, max_bytes)) return std::move(*src);
-    const Str scripts_path = "scripts/" + direct;
-    if (auto src = io::ReadText(mount, scripts_path, max_bytes)) return std::move(*src);
-    return std::nullopt;
-}
-
-bool PushRequireError(lua_State* l, StrView message) {
-    luaL_where(l, 1);
-    lua_pushlstring(l, message.data(), message.size());
-    lua_concat(l, 2);
-    return false;
-}
-
 bool LuauSafeRequireImpl(lua_State* l, LuauHost::Impl* host, StrView path) {
-    if (IsUnsafeRequirePath(path)) {
-        return PushRequireError(l, "sandbox: blocked unsafe require path");
-    }
     if (host == nullptr || host->current_mod_id.empty()) {
-        return PushRequireError(l, "sandbox: module not found");
+        return luau_sandbox::PushLuaErrorMessage(l, "sandbox: module not found");
     }
     const auto mount_it = host->mod_mounts.find(host->current_mod_id);
     if (mount_it == host->mod_mounts.end() || !mount_it->second) {
-        return PushRequireError(l, "sandbox: module not found");
+        return luau_sandbox::PushLuaErrorMessage(l, "sandbox: module not found");
     }
-    const Str key = NormalizeRequireKey(path);
     auto& rt = host->EnsureModRuntime(host->current_mod_id);
-    if (const auto cached = rt.require_cache.find(key); cached != rt.require_cache.end()) {
-        lua_getref(l, cached->second);
-        return true;
-    }
-    if (std::ranges::find(rt.require_stack, key) != rt.require_stack.end()) {
-        return PushRequireError(l, "sandbox: require cycle detected");
-    }
-    auto source = ReadRequireSource(*mount_it->second, key, host->quotas.max_script_bytes);
-    if (!source) {
-        return PushRequireError(l, "sandbox: module not found");
-    }
-    const Str chunk_name = Str(host->current_mod_id) + "/" + key + ".luau";
-    auto loaded = host->CompileAndLoadChunk(chunk_name, *source);
-    if (!loaded) {
-        return PushRequireError(l, loaded.error().message);
-    }
-    const int env_ref = host->GetOrCreateModEnv(host->current_mod_id);
-    lua_getref(l, env_ref);
-    lua_setfenv(l, -2);
-    rt.require_stack.push_back(key);
-    const int rc = host->Invoke(host->current_mod_id, 0, 1);
-    rt.require_stack.pop_back();
-    if (rc != 0) {
-        return false;
-    }
-    if (lua_isnil(l, -1)) {
-        lua_pop(l, 1);
-        lua_pushboolean(l, 1);
-    }
-    const int ref = lua_ref(l, -1);
-    rt.require_cache.insert_or_assign(key, ref);
-    return true;
+    const luau_sandbox::SafeRequireContext ctx{
+        .mod_id = host->current_mod_id,
+        .mount = mount_it->second.get(),
+        .max_script_bytes = host->quotas.max_script_bytes,
+        .require_cache = &rt.require_cache,
+        .require_stack = &rt.require_stack,
+        .get_or_create_env = [](void* u,
+                                StrView mod_id) { return static_cast<LuauHost::Impl*>(u)->GetOrCreateModEnv(mod_id); },
+        .invoke = [](void* u, StrView mod_id, int nargs,
+                     int nresults) { return static_cast<LuauHost::Impl*>(u)->Invoke(mod_id, nargs, nresults); },
+        .user = host,
+    };
+    return luau_sandbox::ExecuteSafeRequire(l, ctx, path);
 }
 
 int LuauSafeRequire(lua_State* l) {
@@ -148,11 +45,6 @@ int LuauSafeRequire(lua_State* l) {
         lua_error(l);
     }
     return 1;
-}
-
-Expected<void, LuauError> CheckScriptSize(StrView label, StrView source, usize max_bytes) {
-    if (source.size() <= max_bytes) return {};
-    return std::unexpected(LuauError{Str(label) + ": script too large"});
 }
 
 int HostFnCall(lua_State* state, LuauHost::Impl* host, StrView table_name, StrView fn_name, int argc,
@@ -235,26 +127,11 @@ void PushHostClosure(lua_State* state, LuauHost::Impl* host, StrView table_name,
 
 } // namespace
 
-LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : world(w), quotas(q) {
-    l = lua_newstate(&LuauQuotaAlloc, this);
+LuauHost::Impl::Impl(SimWorld& w, LuauQuotas q) : QuotaState{q}, world(w) {
+    l = luau_sandbox::CreateSandboxedState(*this, &LuauSafeRequire, this);
     if (l == nullptr) {
         return;
     }
-    lua_setthreaddata(l, this);
-    lua_callbacks(l)->interrupt = &LuauInterruptCb;
-
-    luaL_openlibs(l);
-
-    // Strip any unsafe or host-escaping globals before sandboxing.
-    for (const char* blocked : {"os", "io", "dofile", "loadfile", "load", "loadstring", "collectgarbage", "debug"}) {
-        lua_pushnil(l);
-        lua_setglobal(l, blocked);
-    }
-
-    // Install capability-gated safe require that resolves intra-pack VFS modules and rejects traversal/cycles.
-    lua_pushlightuserdata(l, this);
-    lua_pushcclosure(l, &LuauSafeRequire, "require", 1);
-    lua_setglobal(l, "require");
 
     RegisterLuauEcsBridge(l, this);
     RegisterLuauModBridge(l, this);
@@ -463,31 +340,8 @@ void LuauHost::Impl::UnrefModRuntime(ModRuntime& rt) const {
 }
 
 Expected<void, LuauError> LuauHost::Impl::CompileAndLoadChunk(StrView chunk_name, StrView source) const {
-    if (l == nullptr) {
-        return std::unexpected(LuauError{"Luau VM not initialized"});
-    }
-
-    if (auto size = CheckScriptSize(chunk_name, source, quotas.max_script_bytes); !size) return size;
-    lua_CompileOptions opts{};
-    opts.optimizationLevel = 2;
-    opts.debugLevel = 1;
-
-    usize bytecode_size = 0;
-    char* bytecode = luau_compile(source.data(), source.size(), &opts, &bytecode_size);
-    if (bytecode == nullptr) {
-        return std::unexpected(LuauError{"luau_compile returned null"});
-    }
-
-    const Str cname = "@" + Str(chunk_name);
-    const int load_rc = luau_load(l, cname.c_str(), bytecode, bytecode_size, 0);
-    std::free(bytecode);
-
-    if (load_rc != 0) {
-        const char* err = lua_tostring(l, -1);
-        LuauError out{err != nullptr ? Str(err) : Str("luau load error")};
-        lua_pop(l, 1);
-        return std::unexpected(std::move(out));
-    }
+    auto res = luau_sandbox::CompileAndLoadChunk(l, chunk_name, source, quotas.max_script_bytes);
+    if (!res) return std::unexpected(LuauError{std::move(res.error())});
     return {};
 }
 

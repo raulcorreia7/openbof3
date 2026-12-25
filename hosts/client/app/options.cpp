@@ -166,7 +166,28 @@ void ApplyNumericOrLogOption(StrView arg, const char* value, Options& opts, bool
     }
 }
 
+bool TryApplyEnumOption(StrView arg, const char* value, Options& opts) {
+    if (arg == "--ui-backend") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "overlay" && val != "rml") {
+            throw std::invalid_argument("expected --ui-backend overlay or rml");
+        }
+        opts.ui_backend = val;
+        return true;
+    }
+    if (arg == "--precision") {
+        const Str val = RequireNonEmpty(value, arg);
+        if (val != "retail" && val != "modern") {
+            throw std::invalid_argument("expected --precision retail or modern");
+        }
+        opts.precision = val;
+        return true;
+    }
+    return false;
+}
+
 bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
+    if (TryApplyEnumOption(arg, value, opts)) return true;
     if (arg == "--profile") {
         opts.profile = value;
     } else if (arg == "--pack") {
@@ -175,18 +196,6 @@ bool TryApplyExtraPathOption(StrView arg, const char* value, Options& opts) {
         opts.cook_pack = RequireNonEmpty(value, arg);
     } else if (arg == "--compare-golden") {
         opts.compare_golden = RequireNonEmpty(value, arg);
-    } else if (arg == "--ui-backend") {
-        const Str val = RequireNonEmpty(value, arg);
-        if (val != "overlay" && val != "rml") {
-            throw std::invalid_argument("expected --ui-backend overlay or rml");
-        }
-        opts.ui_backend = val;
-    } else if (arg == "--precision") {
-        const Str val = RequireNonEmpty(value, arg);
-        if (val != "retail" && val != "modern") {
-            throw std::invalid_argument("expected --precision retail or modern");
-        }
-        opts.precision = val;
     } else if (arg == "--mod") {
         opts.mods.push_back(RequireNonEmpty(value, arg));
     } else if (arg == "--shader-dir") {
@@ -281,28 +290,37 @@ void ValidatePackOptions(const Options& opts) {
     }
 }
 
-void FinalizeOptions(Options& opts, StrView argv0) {
-    if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
-    if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
+void ValidateLaunchMode(const Options& opts) {
     if (!opts.cook_pack.empty()) {
         if (opts.disc.empty()) throw std::invalid_argument("--cook-pack requires --disc PATH");
         if (opts.adapter.empty()) throw std::invalid_argument("--cook-pack requires --adapter FILE");
-    } else if (opts.standalone) {
+        return;
+    }
+    if (opts.standalone) {
         ValidateStandaloneOptions(opts);
-    } else if (!opts.packs.empty() && opts.disc.empty()) {
+        return;
+    }
+    if (!opts.packs.empty() && opts.disc.empty()) {
         ValidatePackOptions(opts);
-    } else {
-        ValidateDiscOptions(opts);
+        return;
     }
-    if (opts.editor && opts.vanilla) {
-        throw std::invalid_argument("--editor is incompatible with --vanilla");
-    }
-    if (opts.dev_mode && opts.vanilla) {
-        throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
-    }
-    if (opts.precision == "modern" && opts.vanilla) {
+    ValidateDiscOptions(opts);
+}
+
+void ValidateVanillaConflicts(const Options& opts) {
+    if (!opts.vanilla) return;
+    if (opts.editor) throw std::invalid_argument("--editor is incompatible with --vanilla");
+    if (opts.dev_mode) throw std::invalid_argument("--dev-mode is incompatible with --vanilla");
+    if (opts.precision == "modern") {
         throw std::invalid_argument("--precision modern is incompatible with --vanilla");
     }
+}
+
+void FinalizeOptions(Options& opts, StrView argv0) {
+    if (!opts.game_explicit) opts.game = ResolveDefaultModulePath(DEFAULT_GAME_PATH, argv0);
+    if (!opts.adapter_explicit) opts.adapter = ResolveDefaultModulePath(DEFAULT_ADAPTER_PATH, argv0);
+    ValidateLaunchMode(opts);
+    ValidateVanillaConflicts(opts);
     if (opts.dev_mode && !opts.log_level_explicit) {
         opts.log_level = "debug";
     }

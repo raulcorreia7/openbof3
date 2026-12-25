@@ -12,6 +12,8 @@ add_library(engine_modding STATIC
 	prototype_store.cpp
 	storage_codec.cpp
 	control_stage.cpp
+	control_bindings.cpp
+	control_lifecycle.cpp
 )
 add_library(engine::modding ALIAS engine_modding)
 target_compile_features(engine_modding PUBLIC cxx_std_23)

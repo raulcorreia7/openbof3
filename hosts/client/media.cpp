@@ -210,7 +210,7 @@ void Media::BindVideoProvider(sim::HostBridge& bridge, const io::AsyncVFS* vfs) 
     bridge.video_provider.close = &VideoStreams::CbClose;
 }
 
-void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
+void Media::SyncFrameAudioAssets(sim::RenderFrameOutput& frame) {
     if (m_audio) {
         for (const auto& bank : frame.audio_banks) {
             if (bank.bank_id == 0u || bank.bytes.empty()) continue;
@@ -228,53 +228,64 @@ void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
     }
     frame.audio_banks.clear();
     frame.audio_synths.clear();
+}
 
+void Media::PlayVoiceCommand(const sim::AudioCommand& cmd, const Vec3& listener_pos) {
+    if (!m_audio) return;
+    const AudioClip* clip = nullptr;
+    if (const auto it = m_bank_clips.find(cmd.id); it != m_bank_clips.end()) {
+        clip = &it->second;
+    } else if (cmd.id < m_clips.size()) {
+        clip = &m_clips[static_cast<usize>(cmd.id)];
+    }
+    if (clip == nullptr) return;
+    const Vec3 pos = cmd.spatial ? cmd.position : listener_pos;
+    const VoiceHandle vh = m_audio->PlayVoice(clip, pos, cmd.gain, cmd.loop);
+    if (vh.Valid()) m_voice_handles.insert_or_assign(cmd.id, vh);
+}
+
+void Media::ApplyVoiceParams(const sim::AudioCommand& cmd) {
+    if (!m_audio) return;
+    VoiceHandle vh{static_cast<u32>(cmd.id)};
+    if (const auto it = m_voice_handles.find(cmd.id); it != m_voice_handles.end()) {
+        vh = it->second;
+    }
+    if (!vh.Valid()) return;
+    (void)m_audio->SetVoiceAutoVol(vh, cmd.gain, 0.0f);
+    (void)m_audio->SetVoicePitchRatio(vh, cmd.pitch);
+    (void)m_audio->SetVoicePan(vh, cmd.pan);
+}
+
+void Media::ApplyAudioCommand(const sim::AudioCommand& cmd, sim::RenderFrameOutput& frame) {
+    switch (cmd.kind) {
+    case sim::AudioCommand::Kind::PlayMusic:
+        frame.background_music = static_cast<u32>(cmd.id);
+        frame.stop_media = false;
+        break;
+    case sim::AudioCommand::Kind::StopMusic:
+        frame.background_music = 0u;
+        frame.stop_media = true;
+        break;
+    case sim::AudioCommand::Kind::PlaySound:
+        frame.audio_triggers.push_back({static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
+        break;
+    case sim::AudioCommand::Kind::PlayVoice:
+        PlayVoiceCommand(cmd, frame.audio_mix.listener_pos);
+        break;
+    case sim::AudioCommand::Kind::SetReverb:
+        if (m_audio) m_audio->SetReverbEnabled(cmd.mode != 0u);
+        break;
+    case sim::AudioCommand::Kind::SetVoiceParams:
+        ApplyVoiceParams(cmd);
+        break;
+    }
+}
+
+void Media::ApplyFrameAudio(sim::RenderFrameOutput& frame) {
+    SyncFrameAudioAssets(frame);
     if (frame.audio_commands.empty()) return;
     for (const auto& cmd : frame.audio_commands) {
-        switch (cmd.kind) {
-        case sim::AudioCommand::Kind::PlayMusic:
-            frame.background_music = static_cast<u32>(cmd.id);
-            frame.stop_media = false;
-            break;
-        case sim::AudioCommand::Kind::StopMusic:
-            frame.background_music = 0u;
-            frame.stop_media = true;
-            break;
-        case sim::AudioCommand::Kind::PlaySound:
-            frame.audio_triggers.push_back({static_cast<u32>(cmd.id), cmd.gain, cmd.position, cmd.spatial});
-            break;
-        case sim::AudioCommand::Kind::PlayVoice: {
-            if (!m_audio) break;
-            const AudioClip* clip = nullptr;
-            if (const auto it = m_bank_clips.find(cmd.id); it != m_bank_clips.end()) {
-                clip = &it->second;
-            } else if (cmd.id < m_clips.size()) {
-                clip = &m_clips[static_cast<usize>(cmd.id)];
-            }
-            if (clip != nullptr) {
-                const Vec3 pos = cmd.spatial ? cmd.position : frame.audio_mix.listener_pos;
-                const VoiceHandle vh = m_audio->PlayVoice(clip, pos, cmd.gain, cmd.loop);
-                if (vh.Valid()) m_voice_handles.insert_or_assign(cmd.id, vh);
-            }
-            break;
-        }
-        case sim::AudioCommand::Kind::SetReverb:
-            if (m_audio) m_audio->SetReverbEnabled(cmd.mode != 0u);
-            break;
-        case sim::AudioCommand::Kind::SetVoiceParams: {
-            if (!m_audio) break;
-            VoiceHandle vh{static_cast<u32>(cmd.id)};
-            if (const auto it = m_voice_handles.find(cmd.id); it != m_voice_handles.end()) {
-                vh = it->second;
-            }
-            if (vh.Valid()) {
-                (void)m_audio->SetVoiceAutoVol(vh, cmd.gain, 0.0f);
-                (void)m_audio->SetVoicePitchRatio(vh, cmd.pitch);
-                (void)m_audio->SetVoicePan(vh, cmd.pan);
-            }
-            break;
-        }
-        }
+        ApplyAudioCommand(cmd, frame);
     }
     frame.audio_commands.clear();
 }

@@ -61,37 +61,21 @@ inline constexpr usize kMinEncodedRecordBytes = sizeof(u32) * 3u;
     return true;
 }
 
-[[nodiscard]] Expected<std::vector<const SaveModRef*>, SaveSchemaError>
-SortAndValidateMods(const std::vector<SaveModRef>& mods) {
-    if (!FitsU32(mods.size())) return std::unexpected(SaveSchemaError::SizeLimitExceeded);
-    std::vector<const SaveModRef*> sorted;
-    sorted.reserve(mods.size());
-    for (const auto& mod : mods) {
-        if (mod.pack_id.empty()) return std::unexpected(SaveSchemaError::InvalidModRef);
-        sorted.push_back(&mod);
+template <typename T, typename KeyFn>
+[[nodiscard]] Expected<std::vector<const T*>, SaveSchemaError>
+SortAndValidateByKey(const std::vector<T>& items, KeyFn key_of, SaveSchemaError invalid_err,
+                     SaveSchemaError duplicate_err) {
+    if (!FitsU32(items.size())) return std::unexpected(SaveSchemaError::SizeLimitExceeded);
+    std::vector<const T*> sorted;
+    sorted.reserve(items.size());
+    for (const auto& item : items) {
+        if (key_of(item).empty()) return std::unexpected(invalid_err);
+        sorted.push_back(&item);
     }
-    std::ranges::sort(sorted, [](const SaveModRef* a, const SaveModRef* b) { return a->pack_id < b->pack_id; });
+    std::ranges::sort(sorted, [&](const T* a, const T* b) { return key_of(*a) < key_of(*b); });
     for (usize i = 1u; i < sorted.size(); ++i) {
-        if (sorted[i - 1u]->pack_id == sorted[i]->pack_id) {
-            return std::unexpected(SaveSchemaError::DuplicateMod);
-        }
-    }
-    return sorted;
-}
-
-[[nodiscard]] Expected<std::vector<const SaveRecord*>, SaveSchemaError>
-SortAndValidateRecords(const std::vector<SaveRecord>& records) {
-    if (!FitsU32(records.size())) return std::unexpected(SaveSchemaError::SizeLimitExceeded);
-    std::vector<const SaveRecord*> sorted;
-    sorted.reserve(records.size());
-    for (const auto& record : records) {
-        if (record.id.empty()) return std::unexpected(SaveSchemaError::InvalidRecord);
-        sorted.push_back(&record);
-    }
-    std::ranges::sort(sorted, [](const SaveRecord* a, const SaveRecord* b) { return a->id < b->id; });
-    for (usize i = 1u; i < sorted.size(); ++i) {
-        if (sorted[i - 1u]->id == sorted[i]->id) {
-            return std::unexpected(SaveSchemaError::DuplicateKey);
+        if (key_of(*sorted[i - 1u]) == key_of(*sorted[i])) {
+            return std::unexpected(duplicate_err);
         }
     }
     return sorted;
@@ -148,9 +132,13 @@ Expected<std::vector<byte>, SaveSchemaError> EncodeSaveV2(const SaveEnvelope& en
     if (envelope.magic != kSaveSchemaMagic) return std::unexpected(SaveSchemaError::BadMagic);
     if (envelope.schema != kSaveSchemaVersion) return std::unexpected(SaveSchemaError::UnsupportedSchema);
 
-    const auto mods = SortAndValidateMods(envelope.mods);
+    const auto mods = SortAndValidateByKey(
+        envelope.mods, [](const SaveModRef& m) -> StrView { return m.pack_id; }, SaveSchemaError::InvalidModRef,
+        SaveSchemaError::DuplicateMod);
     if (!mods) return std::unexpected(mods.error());
-    const auto records = SortAndValidateRecords(envelope.records);
+    const auto records = SortAndValidateByKey(
+        envelope.records, [](const SaveRecord& r) -> StrView { return r.id; }, SaveSchemaError::InvalidRecord,
+        SaveSchemaError::DuplicateKey);
     if (!records) return std::unexpected(records.error());
 
     std::vector<byte> out;

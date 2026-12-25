@@ -61,6 +61,9 @@ private:
     void OpenRuntimeModule();
     void OpenStreamAndMedia();
     void HandleHostCommands(Command& cmd);
+    void ReloadHotSwapMods(bool& all_ok, Str& error_detail);
+    void ReloadHotSwapShaders(bool& all_ok, Str& error_detail);
+    void ReloadHotSwapUiDocs(bool& all_ok, Str& error_detail);
     void PerformAtomicHotSwap();
     void PresentFrameWithOverlay(const Command& cmd, bool extract_game, bool take_screenshot, cstr error_msg);
     void PresentSingleFrame(const Command& cmd, bool last, bool snapshot, std::chrono::steady_clock::time_point start);
@@ -78,6 +81,9 @@ private:
     void ReclaimOverlays() noexcept;
     void HandleDevCommand(Command& cmd);
     void HandleEditorCommand(Command& cmd);
+    void PopulateEditorDevLogs(EditorSnapshot& snap);
+    void PopulateEditorTelemetry(EditorSnapshot& snap);
+    void PopulateEditorGoldenDiff(EditorSnapshot& snap);
     [[nodiscard]] EditorSnapshot BuildEditorSnapshot();
     [[nodiscard]] EditorActions BuildEditorActions();
     void SyncDevConsoleInput();

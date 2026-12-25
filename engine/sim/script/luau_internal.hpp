@@ -1,5 +1,7 @@
 #pragma once
 
+#include <engine/sim/luau_sandbox.hpp>
+
 #include "luau_reload.hpp"
 
 #include <ankerl/unordered_dense.h>
@@ -25,7 +27,7 @@ struct ScriptHookEvent {
     std::vector<std::pair<Str, LuauScalar>> fields;
 };
 
-struct LuauHost::Impl {
+struct LuauHost::Impl : luau_sandbox::QuotaState {
     SimWorld& world;
     LuauReload* pending{};
     std::vector<byte> component_patch;
@@ -34,10 +36,6 @@ struct LuauHost::Impl {
     }
     [[nodiscard]] DynamicPodStorage& Storage() { return pending ? pending->Storage() : world.DynamicStorage(); }
     [[nodiscard]] RelationStore& Relations() { return pending ? pending->Relations() : world.Relations(); }
-    LuauQuotas quotas{};
-    usize bytes_allocated = 0;
-    u64 interrupt_ticks = 0;
-    bool interrupt_armed = false;
 
     lua_State* l = nullptr;
     PrototypeDb prototypes{};

@@ -37,6 +37,7 @@ add_library(engine_sim ${_engine_sim_lib_type}
 	module/game_host_play.cpp
 	module/game_host_services.cpp
 	script/luau_host.cpp
+	script/luau_sandbox.cpp
 	script/luau_prototypes.cpp
 	script/luau_ecs_bridge.cpp
 	script/luau_fields.cpp
@@ -91,6 +92,7 @@ target_sources(engine_sim PUBLIC
 		game_host.hpp
 		host_bridge.hpp
 		luau_host.hpp
+		luau_sandbox.hpp
 		physics.hpp
 		spatial_hash.hpp
 		nav.hpp
