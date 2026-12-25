@@ -102,6 +102,7 @@ struct ReturnLocation {
 struct ScreenFade {
     bool active = false;
     bool fading_out = false;
+    bool fade_only = false;
     f32 alpha = 0.0f;
     u16 target_area = kDaunaMineAreaId;
     Str target_slug{};
@@ -151,6 +152,14 @@ struct NpcRuntimeState {
     f32 pause_timer = 0.0f;
     bool facing_left = true;
     bool reverse = false;
+    script::ActorScriptState script_state{};
+};
+
+enum class FieldDialogueAction : u8 {
+    None = 0,
+    SaveStatue,
+    InnConfirm,
+    StoryChoice,
 };
 
 struct FieldScene {
@@ -161,9 +170,15 @@ struct FieldScene {
     script::SetupStreamVM setup_vm{};
     script::ActorScriptVM actor_vm{};
     std::vector<NpcRuntimeState> npc_states{};
-    Vec3 prev_leader_pos{12.0f, 0.0f, 12.0f};
-    Vec3 curr_leader_pos{12.0f, 0.0f, 12.0f};
+    std::array<Vec3, field::kMaxFieldPartySlots> prev_party_pos{};
+    std::array<Vec3, field::kMaxFieldPartySlots> curr_party_pos{};
     u32 active_music_zone_track = 0u;
+    usize setup_records_executed = 0u;
+    u16 last_probe_tile_x = 0xFFFFu;
+    u16 last_probe_tile_z = 0xFFFFu;
+    FieldDialogueAction pending_dialogue_action = FieldDialogueAction::None;
+    u32 pending_dialogue_param = 0u;
+    i32 last_dialogue_choice = -1;
 };
 
 enum class BattlePhase : u8 {
@@ -192,8 +207,12 @@ struct BattleScene {
     battle::CommandRing ring{};
     battle::CombatResolver resolver{};
     story::boss::GaryMoguEncounterState gary_mogu{};
+    story::boss::BossOverlayContext boss_ctx{};
     story::spells::BMagicExecutionState active_magic{};
+    story::spells::BMagicContext bmagic_ctx{};
+    const story::spells::BMagicProgram* active_bmagic_prog = nullptr;
     story::spells::PsxPrimEmitter prim_emitter{};
+    mutable story::PsxPrimEmitter vfx_emitter{};
     story::battle::BatlEndState end_state{};
     std::vector<entt::entity> enemies{};
     std::vector<Enemy> enemy_defs{};
@@ -204,6 +223,8 @@ struct BattleScene {
     StrView submenu_title{};
     std::vector<StrView> submenu_entries{};
     std::vector<u32> submenu_ids{};
+    std::vector<u32> submenu_ap_costs{};
+    std::vector<::core::StrID> submenu_stack_ids{};
     usize submenu_cursor = 0u;
     Str banner{};
 };
@@ -389,6 +410,20 @@ public:
 
     [[nodiscard]] save::WorldSnapshot CaptureSnapshot() const;
     bool RestoreSnapshot(const save::WorldSnapshot& snap);
+    [[nodiscard]] save::SaveGame BuildSaveGame() const;
+    bool ApplySaveGame(const save::SaveGame& game);
+    bool SaveToSlot(u32 slot_1_based, save::MemoryCardPort port = save::MemoryCardPort::Port1);
+    bool LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port = save::MemoryCardPort::Port1);
+    void RunScenarioInit(u32 scenario_id);
+    void ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::FormationId formation) noexcept;
+
+    [[nodiscard]] battle::FormationId ActiveFormation() const noexcept { return m_battle_formation; }
+    [[nodiscard]] const story::ScenarioState& ScenarioState() const noexcept { return m_scenario_state; }
+    [[nodiscard]] u8 WindowStyle() const noexcept { return m_window_style; }
+    [[nodiscard]] u8 MessageSpeed() const noexcept { return m_message_speed; }
+    [[nodiscard]] bool MonoSound() const noexcept { return m_mono_sound; }
+    [[nodiscard]] u32 SfxCueCount() const noexcept { return m_sfx_cue_count; }
+    [[nodiscard]] const ScreenFade& FadeState() const noexcept { return m_fade; }
 
 private:
     void RegisterAllOverlays();
@@ -400,8 +435,19 @@ private:
     void StepBattleTick(BattleScene& battle, u32 pressed, u32 repeated, f64 fixed_dt);
     void StepFadeTick(f64 fixed_dt);
     void StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixed_dt);
+    void StepFieldActorScripts(FieldScene& field, const FieldMap& area);
     [[nodiscard]] bool TryFieldInteract(FieldScene& field, const FieldMap& area);
     void CheckFieldPortalsAndMusic(FieldScene& field, const FieldMap& area);
+    void SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_mask) noexcept;
+    void ExecuteScenarioActions(FieldScene* field);
+    void ApplyStoryPartySetup(u32 preset_id);
+    void HydrateDefaultSpuBank();
+    void StepTitleSceneTick(TitleScene& title, u32 repeated, u32 pressed);
+    void StepFieldDialogue(FieldScene& field, u32 repeated, u32 pressed, f64 fixed_dt);
+    void StepFieldScenarioAndArea(FieldScene& field, u32 pressed);
+    bool ExecuteSingleScenarioAction(const story::ScenarioAction& act, FieldScene* field);
+    void InteractWithChest(FieldScene& field, const Placement& chest);
+    void RestoreSnapshotScene(const save::WorldSnapshot& snap);
 
     // Native content, modding, audio, and video wiring (shell_content.cpp).
     void AttachContentFromServices(const openbof::HostServiceTable* services);
@@ -485,6 +531,14 @@ private:
     u64 m_active_music_track = 0u;
     bool m_rules_registered = false;
     bool m_spu_attached = false;
+    bool m_spu_bank_loaded = false;
+
+    std::array<Opt<save::SaveGame>, save::kPs1MemCardSlotCount> m_save_slots{};
+    std::array<std::vector<byte>, save::kPs1MemCardPortCount> m_memcards{};
+    story::ScenarioState m_scenario_state{};
+    story::ScenarioHost m_scenario_host{};
+    script::ActorScriptHost m_actor_script_host{};
+    battle::FormationId m_battle_formation = battle::FormationId::Normal;
 
     const openbof::HostServiceTable* m_services = nullptr;
     const GameContent* m_content = nullptr;

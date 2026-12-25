@@ -191,7 +191,11 @@ bool StepOverlaySceneTick(ShellHost& host, SceneVariant& scene, const TickInputF
     if (auto* menu_scene = std::get_if<MenuScene>(&scene)) {
         menu::CampMenuBindings bindings{&host.Registry(), &host.Roster(),      &host.Inventory(),
                                         host.Content(),   &menu_scene->config, menu_scene->in_dungeon};
-        if (menu_scene->camp_menu.Tick(in.repeated, in.pressed, bindings) != menu::CampMenuResult::Active) {
+        const auto res = menu_scene->camp_menu.Tick(in.repeated, in.pressed, bindings);
+        host.ApplyMenuConfig(menu_scene->config, menu_scene->camp_menu.SelectedFormation());
+        if (res == menu::CampMenuResult::WarpRequested || res == menu::CampMenuResult::EscapeRequested) {
+            host.BeginFieldWarpFade(kDefaultWorldAreaId, "world", {}, true);
+        } else if (res != menu::CampMenuResult::Active) {
             host.ReturnToField();
         }
         return true;
@@ -264,6 +268,95 @@ void OpenSimpleDialogue(FieldScene& field, const Str& hero_name, StrView text) {
     field.dialogue_box.Open(req, {.hero_name = hero_name});
 }
 
+[[nodiscard]] const Item* FindItemById(const GameContent* content, u32 item_id) noexcept {
+    if (content == nullptr || item_id == 0u) return nullptr;
+    for (const auto& it : content->items) {
+        if (it.id == item_id) return &it;
+    }
+    return nullptr;
+}
+
+[[nodiscard]] std::vector<Enemy> BuildScenarioBattleFoes(const FieldMap* area, u32 encounter_id) {
+    std::vector<Enemy> foes{};
+    if (area != nullptr && !area->units.empty()) {
+        foes.push_back(area->units.front());
+        return foes;
+    }
+    Enemy boss{};
+    boss.id = std::max<u32>(1u, encounter_id);
+    boss.name = "Boss";
+    boss.hp = 90;
+    boss.pwr = 14;
+    boss.def = 6;
+    boss.agl = 11;
+    boss.boss = true;
+    foes.push_back(std::move(boss));
+    return foes;
+}
+
+[[nodiscard]] bool IsSaveStatueMessage(StrView text) noexcept {
+    return text.find("Record") != StrView::npos || text.find("record") != StrView::npos ||
+           text.find("Save") != StrView::npos || text.find("Dragon Statue") != StrView::npos;
+}
+
+void OpenPlacementDialogue(FieldScene& field, const FieldMap& area, const Placement& best, const Str& hero_name) {
+    const StrView raw = area.messages[*best.message_index];
+    dialogue::RetailMessageRequest req{};
+    req.area_index = field.area_id;
+    req.message_index = *best.message_index;
+    req.speaker = hero_name;
+    req.portrait_id = 0;
+    req.raw_text = raw;
+    if (*best.message_index < area.message_choices.size()) {
+        req.choices = area.message_choices[*best.message_index];
+    }
+    if (IsSaveStatueMessage(raw)) {
+        if (req.choices.empty()) req.choices = {"Yes", "No"};
+        field.pending_dialogue_action = FieldDialogueAction::SaveStatue;
+        field.pending_dialogue_param = best.value > 0u ? best.value : 1u;
+    } else if (!req.choices.empty()) {
+        field.pending_dialogue_action = FieldDialogueAction::StoryChoice;
+    }
+    field.dialogue_box.Open(req, {.hero_name = hero_name});
+}
+
+void SyncPartyPosArray(FieldScene& field, bool update_prev) noexcept {
+    const auto party = field.controller.Party();
+    for (usize i = 0u; i < field::kMaxFieldPartySlots; ++i) {
+        if (update_prev) field.prev_party_pos[i] = field.curr_party_pos[i];
+        if (i < party.size()) field.curr_party_pos[i] = party[i].position;
+    }
+}
+
+void AppendPartyMemberEntity(entt::registry& reg, party::PartyRoster& roster, u32 char_id, StrView name) {
+    for (const entt::entity e : roster.active_members) {
+        if (const auto* id = reg.try_get<CharacterIdentity>(e); id != nullptr && id->character_id == char_id) return;
+    }
+    const entt::entity e = reg.create();
+    CharacterIdentity ident{};
+    ident.character_id = char_id;
+    ident.joined = true;
+    ident.name.fill('\0');
+    const usize n = std::min<usize>(name.size(), CharacterIdentity::kNameCapacity - 1u);
+    std::memcpy(ident.name.data(), name.data(), n);
+    reg.emplace<CharacterIdentity>(e, ident);
+    reg.emplace<Combatant>(e, Combatant{.slot = static_cast<u32>(roster.ActiveCount()), .is_ally = true});
+    party::ResolvedAttributes attrs{};
+    attrs.max_hp = 45;
+    attrs.max_ap = 12;
+    attrs.power = 12;
+    attrs.defense = 9;
+    attrs.agility = 10;
+    attrs.intelligence = 9;
+    attrs.level = 1;
+    attrs.accuracy = 100.0;
+    reg.emplace<party::ResolvedAttributes>(e, attrs);
+    reg.emplace<party::Vitals>(e, party::Vitals{.hp = attrs.max_hp, .ap = attrs.max_ap});
+    reg.emplace<bof3::party::CharacterProgression>(e);
+    reg.emplace<bof3::party::EquipmentLoadout>(e);
+    (void)party::AddPartyMember(roster, e, roster.ActiveCount() < 3u);
+}
+
 void StepNpcFacingForInteract(FieldScene& field, u32 placement_id, f32 leader_x) noexcept {
     for (auto& st : field.npc_states) {
         if (st.placement_id == placement_id) {
@@ -319,6 +412,13 @@ bool StepWorldOrMinigameTick(ShellHost& host, SceneVariant& scene, const TickInp
 
 ShellHost::ShellHost() {
     m_render.PreReserve();
+    m_scenario_host.actions.reserve(16u);
+    m_scenario_host.flags.reserve(64u);
+    m_actor_script_host.events.reserve(16u);
+    for (auto& card : m_memcards) {
+        card = save::MakeBlankMemoryCard();
+    }
+    HydrateDefaultSpuBank();
     RegisterAllOverlays();
     EnsureDefaultParty();
     EnterTitle(nullptr);
@@ -416,6 +516,166 @@ void ShellHost::StepNpcPatrols(FieldScene& field, const FieldMap& area, f64 fixe
     }
 }
 
+void ShellHost::StepFieldActorScripts(FieldScene& field, const FieldMap& area) {
+    if (field.npc_states.empty()) return;
+    m_actor_script_host.party_position = field.controller.Leader().position;
+    m_actor_script_host.leader_facing = field.controller.Leader().facing;
+    m_actor_script_host.message_busy = field.dialogue_box.Active();
+    m_actor_script_host.prim_emitter = &m_render.emitter;
+    for (auto& st : field.npc_states) {
+        const Placement* p = FindPlacement(area, st.placement_id);
+        if (p == nullptr || p->script_program.empty() || st.script_state.ended) continue;
+        m_actor_script_host.events.clear();
+        (void)field.actor_vm.Step(p->script_program, st.script_state, m_actor_script_host);
+        st.position = Vec2{st.script_state.position.x, st.script_state.position.z};
+        st.facing_left = (st.script_state.direction >= 5u);
+        for (const auto& ev : m_actor_script_host.events) {
+            if (ev.kind == script::ActorScriptEvent::Kind::PlaySe) {
+                PlaySfxCue(static_cast<u8>(ev.param_a & 0xFFu));
+            } else if (ev.kind == script::ActorScriptEvent::Kind::WarpArea) {
+                const u16 dst = static_cast<u16>(ev.param_a);
+                BeginFieldWarpFade(dst, std::format("area{:03d}", dst), ev.target_pos, false);
+                return;
+            }
+        }
+    }
+}
+
+void ShellHost::SyncScenarioHostFromShell(const FieldScene* field, u32 pressed_mask) noexcept {
+    auto& st = m_scenario_state;
+    st.scenario_id = static_cast<u8>(m_scene_number & 0xFFu);
+    st.step = static_cast<u8>(m_scene_step & 0xFFu);
+    st.area_id = field != nullptr ? field->area_id : m_current_area_index;
+    st.party_size = static_cast<u32>(m_roster.ActiveCount());
+    st.pressed_mask = pressed_mask;
+    st.fade_busy = m_fade.active;
+    st.message_busy = field != nullptr && field->dialogue_box.Active();
+    st.battle_busy = ActiveSceneKind() == SceneKind::Battle;
+    m_scenario_host.state = st;
+    m_scenario_host.prim_emitter = &m_render.emitter;
+    m_scenario_host.actions.clear();
+}
+
+void ShellHost::ApplyStoryPartySetup(u32 preset_id) {
+    EnsureDefaultParty();
+    constexpr StrView kCompanionNames[] = {"Ryu", "Rei", "Teepo", "Nina", "Momo", "Garr", "Peco"};
+    if (preset_id >= 1u && preset_id < std::size(kCompanionNames)) {
+        AppendPartyMemberEntity(m_world.Registry(), m_roster, preset_id, kCompanionNames[preset_id]);
+    }
+}
+
+[[nodiscard]] StrView ResolveAreaMessage(const FieldMap* area, u32 msg_idx) noexcept {
+    if (area != nullptr && msg_idx < area->messages.size() && !area->messages[msg_idx].empty()) {
+        return area->messages[msg_idx];
+    }
+    return "The story unfolds...";
+}
+
+[[nodiscard]] u64 ResolveScoreTrackId(const GameContent* content, u32 score_idx) noexcept {
+    if (content != nullptr && score_idx < content->score_media_ids.size()) {
+        return content->score_media_ids[score_idx];
+    }
+    return score_idx;
+}
+
+bool ShellHost::ExecuteSingleScenarioAction(const story::ScenarioAction& act, FieldScene* field) {
+    switch (act.kind) {
+    case story::ScenarioAction::Kind::WarpArea: {
+        const u16 dst = static_cast<u16>(act.area_id);
+        const Opt<Vec3> pos = (act.param_a != 0u || act.param_b != 0u)
+                                  ? Opt<Vec3>{Vec3{static_cast<f32>(act.param_a), 0.0f, static_cast<f32>(act.param_b)}}
+                                  : Opt<Vec3>{};
+        BeginFieldWarpFade(dst, std::format("area{:03d}", dst), pos, false);
+        return true;
+    }
+    case story::ScenarioAction::Kind::StartBattle: {
+        const auto foes = BuildScenarioBattleFoes(m_current_area, act.param_a);
+        EnterBattle(static_cast<u16>(act.param_a), foes, true);
+        return true;
+    }
+    case story::ScenarioAction::Kind::RequestMessage:
+        if (field != nullptr) OpenSimpleDialogue(*field, m_hero_name, ResolveAreaMessage(m_current_area, act.param_a));
+        return false;
+    case story::ScenarioAction::Kind::FadeOut:
+    case story::ScenarioAction::Kind::FadeIn: {
+        const bool out = act.kind == story::ScenarioAction::Kind::FadeOut;
+        m_fade.active = true;
+        m_fade.fading_out = out;
+        m_fade.fade_only = true;
+        m_fade.alpha = out ? 0.0f : 1.0f;
+        m_game_clock.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
+        return false;
+    }
+    case story::ScenarioAction::Kind::PlayBgm:
+        if (openbof::SupportsAudio(m_services) && m_services->audio->play_music != nullptr) {
+            if (const u64 tid = ResolveScoreTrackId(m_content, act.param_a); tid != 0u) {
+                (void)m_services->audio->play_music(m_services->host, tid, 1.0f, true);
+                m_active_music_track = tid;
+            }
+        }
+        return false;
+    case story::ScenarioAction::Kind::PlaySe:
+        PlaySfxCue(static_cast<u8>(act.param_a & 0xFFu));
+        return false;
+    case story::ScenarioAction::Kind::SetFlag:
+        if (act.param_b != 0u)
+            m_flags.Set(act.param_a);
+        else
+            m_flags.Clear(act.param_a);
+        return false;
+    case story::ScenarioAction::Kind::SetupParty:
+        ApplyStoryPartySetup(act.param_a);
+        return false;
+    case story::ScenarioAction::Kind::AdvanceScenario:
+        RunScenarioInit(act.param_a > 0u ? act.param_a : (m_scene_number + 1u));
+        return true;
+    default:
+        return false;
+    }
+}
+
+void ShellHost::ExecuteScenarioActions(FieldScene* field) {
+    m_scenario_state = m_scenario_host.state;
+    m_scene_step = m_scenario_state.step;
+    m_story.scene = m_scene_number;
+    m_story.step = m_scene_step;
+    if (m_scenario_host.actions.empty()) return;
+
+    const auto actions = m_scenario_host.actions;
+    for (const auto& act : actions) {
+        if (ExecuteSingleScenarioAction(act, field)) return;
+    }
+}
+
+void ShellHost::RunScenarioInit(u32 scenario_id) {
+    m_scene_number = scenario_id;
+    m_scene_step = 0u;
+    m_story.scene = m_scene_number;
+    m_story.step = 0u;
+    m_scenario_state.scenario_id = static_cast<u8>(scenario_id & 0xFFu);
+    m_scenario_state.step = 0u;
+    m_scenario_state.sub_step = 0u;
+    auto* field = std::get_if<FieldScene>(&m_scene);
+    SyncScenarioHostFromShell(field, 0u);
+    if (const auto* scen = m_scenarios.Find(scenario_id); scen != nullptr && scen->on_init != nullptr) {
+        scen->on_init(m_scenario_host);
+        ExecuteScenarioActions(field);
+    }
+}
+
+void ShellHost::InteractWithChest(FieldScene& field, const Placement& chest) {
+    PlaySfxCue(kSfxChest);
+    if (const Item* item = FindItemById(m_content, chest.value); item != nullptr) {
+        const ::core::StrID stack_key(std::format("item.{}.{}", item->category, item->id));
+        (void)party::AddStack(m_inventory, stack_key, 1);
+        OpenSimpleDialogue(field, m_hero_name, "Obtained " + item->name + "!");
+        return;
+    }
+    const u32 zenny = chest.value > 0u ? chest.value : 50u;
+    m_inventory.currency += static_cast<i64>(zenny);
+    OpenSimpleDialogue(field, m_hero_name, "Found " + std::to_string(zenny) + " Zenny!");
+}
+
 bool ShellHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
     const Vec3 lp = field.controller.Leader().position;
     const Placement* best = FindBestInteractTarget(area, m_story, lp, field.controller.Leader().facing);
@@ -425,9 +685,7 @@ bool ShellHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
         const u32 flag_bit = kChestFlagBase + (u32{field.area_id} * 32u + (best->id & 31u));
         if (m_flags.Test(flag_bit)) return false;
         m_flags.Set(flag_bit);
-        m_inventory.currency += 50;
-        PlaySfxCue(kSfxChest);
-        OpenSimpleDialogue(field, m_hero_name, "Found a treasure chest!");
+        InteractWithChest(field, *best);
         return true;
     }
     if (best->kind == PlacementKind::Shop && m_content != nullptr) {
@@ -444,21 +702,24 @@ bool ShellHost::TryFieldInteract(FieldScene& field, const FieldMap& area) {
         OpenSimpleDialogue(field, m_hero_name, "Discovered a Dragon Gene!");
         return true;
     }
-    if (!best->message_index.has_value() || *best->message_index >= area.messages.size()) return false;
-    const StrView raw = area.messages[*best->message_index];
-    if (raw.empty()) return false;
-
-    StepNpcFacingForInteract(field, best->id, lp.x);
-    dialogue::RetailMessageRequest req{};
-    req.area_index = field.area_id;
-    req.message_index = *best->message_index;
-    req.speaker = m_hero_name;
-    req.portrait_id = 0;
-    req.raw_text = raw;
-    if (*best->message_index < area.message_choices.size()) {
-        req.choices = area.message_choices[*best->message_index];
+    if (!best->script_program.empty()) {
+        for (auto& st : field.npc_states) {
+            if (st.placement_id == best->id) {
+                st.script_state.ended = false;
+                st.script_state.pc = 0u;
+                st.script_state.script_active = true;
+                break;
+            }
+        }
+        StepFieldActorScripts(field, area);
+        if (!best->message_index.has_value()) return true;
     }
-    field.dialogue_box.Open(req, {.hero_name = m_hero_name});
+    if (!best->message_index.has_value() || *best->message_index >= area.messages.size() ||
+        area.messages[*best->message_index].empty()) {
+        return false;
+    }
+    StepNpcFacingForInteract(field, best->id, lp.x);
+    OpenPlacementDialogue(field, area, *best, m_hero_name);
     return true;
 }
 
@@ -497,6 +758,12 @@ void ShellHost::StepFadeTick(f64 fixed_dt) {
         m_fade.alpha = std::min(1.0f, m_fade.alpha + delta);
         if (m_fade.alpha >= 1.0f) {
             m_fade.fading_out = false;
+            if (m_fade.fade_only) {
+                m_fade.active = false;
+                m_fade.fade_only = false;
+                m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+                return;
+            }
             if (m_fade.to_world_map) {
                 (void)EnterWorldMap(m_fade.target_area, nullptr, nullptr);
             } else {
@@ -508,19 +775,63 @@ void ShellHost::StepFadeTick(f64 fixed_dt) {
         m_fade.alpha = std::max(0.0f, m_fade.alpha - delta);
         if (m_fade.alpha <= 0.0f) {
             m_fade.active = false;
+            m_fade.fade_only = false;
             m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
         }
     }
 }
 
+void ShellHost::StepFieldDialogue(FieldScene& field, u32 repeated, u32 pressed, f64 fixed_dt) {
+    dialogue::BoxConfig cfg = field.dialogue_box.Config();
+    cfg.message_speed = m_message_speed;
+    field.dialogue_box.SetConfig(cfg);
+    (void)field.dialogue_box.Tick(fixed_dt, repeated, pressed);
+    if (field.dialogue_box.Active()) return;
+
+    const i32 choice = field.dialogue_box.LastChoice();
+    field.last_dialogue_choice = choice;
+    const auto action = field.pending_dialogue_action;
+    const u32 param = field.pending_dialogue_param;
+    field.pending_dialogue_action = FieldDialogueAction::None;
+    field.pending_dialogue_param = 0u;
+    if (action == FieldDialogueAction::SaveStatue && choice == 0) {
+        (void)SaveToSlot(std::clamp<u32>(param, 1u, static_cast<u32>(save::kPs1MemCardSlotCount)));
+        OpenSimpleDialogue(field, m_hero_name, "Recorded your adventure.");
+    } else if (action == FieldDialogueAction::InnConfirm && choice == 0) {
+        EnterInn(menu::InnOffer{.base_cost = std::max<u32>(10u, param)});
+    } else if (action == FieldDialogueAction::StoryChoice && choice >= 0) {
+        m_scenario_state.script_vars[0] = static_cast<u8>(choice & 0xFF);
+    }
+}
+
+void ShellHost::StepFieldScenarioAndArea(FieldScene& field, u32 pressed) {
+    if (const auto* scen = m_scenarios.Find(m_scene_number); scen != nullptr) {
+        SyncScenarioHostFromShell(&field, pressed);
+        const Vec3 lp = field.controller.Leader().position;
+        const auto tx = static_cast<u16>(std::max(0.0f, std::floor(lp.x)));
+        const auto tz = static_cast<u16>(std::max(0.0f, std::floor(lp.z)));
+        if (scen->probe_position != nullptr && (tx != field.last_probe_tile_x || tz != field.last_probe_tile_z)) {
+            field.last_probe_tile_x = tx;
+            field.last_probe_tile_z = tz;
+            (void)scen->probe_position(m_scenario_host, tx, tz);
+        }
+        if (scen->on_frame != nullptr) scen->on_frame(m_scenario_host);
+        ExecuteScenarioActions(&field);
+        if (!std::holds_alternative<FieldScene>(m_scene)) return;
+    }
+    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_tick != nullptr) {
+        story::AreaScriptContext actx{};
+        actx.area_id = field.area_id;
+        actx.prim_emitter = &m_render.emitter;
+        area_prog->on_tick(actx);
+    }
+}
+
 void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repeated, f32 move_x, f32 move_y,
                               f32 look_x, f32 look_y, f64 fixed_dt) {
-    field.prev_leader_pos = field.curr_leader_pos;
+    SyncPartyPosArray(field, true);
     if (field.dialogue_box.Active()) {
-        dialogue::BoxConfig cfg = field.dialogue_box.Config();
-        cfg.message_speed = m_message_speed;
-        field.dialogue_box.SetConfig(cfg);
-        (void)field.dialogue_box.Tick(fixed_dt, repeated, pressed);
+        StepFieldDialogue(field, repeated, pressed, fixed_dt);
         return;
     }
     if ((pressed & openbof::kInputMenu) != 0u) {
@@ -535,23 +846,50 @@ void ShellHost::StepFieldTick(FieldScene& field, u32 held, u32 pressed, u32 repe
                                                  field.controller.Camera(), m_precision, m_autorun);
     if (fi.personal_action) PlaySfxCue(kSfxLeaderAction);
     const field::FieldTickReport report = field.controller.Tick(m_world, area, fi);
-    field.curr_leader_pos = field.controller.Leader().position;
+    SyncPartyPosArray(field, false);
     StepNpcPatrols(field, area, fixed_dt);
 
-    if (const auto* scen = m_scenarios.Find(m_scene_number); scen != nullptr && scen->on_frame != nullptr) {
-        story::ScenarioHost shost{};
-        shost.prim_emitter = &m_render.emitter;
-        scen->on_frame(shost);
-    }
-    if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_tick != nullptr) {
-        story::AreaScriptContext actx{};
-        actx.area_id = field.area_id;
-        actx.prim_emitter = &m_render.emitter;
-        area_prog->on_tick(actx);
-    }
+    m_render.emitter.BeginFrame();
+    StepFieldActorScripts(field, area);
+    if (!std::holds_alternative<FieldScene>(m_scene)) return;
+    StepFieldScenarioAndArea(field, pressed);
+    if (!std::holds_alternative<FieldScene>(m_scene)) return;
+
     CheckFieldPortalsAndMusic(field, area);
     if (report.swirl_completed && !area.units.empty()) {
         TriggerAreaEncounter(*this, area);
+    }
+}
+
+void ShellHost::StepTitleSceneTick(TitleScene& title, u32 repeated, u32 pressed) {
+    const auto out = title.overlay.Tick(repeated, pressed, m_hero_name, title.config);
+    m_window_style = title.config.window_style;
+    m_window_clut = title.config.window_clut;
+    m_message_speed = title.config.message_speed;
+    m_autorun = title.config.autorun;
+    m_mono_sound = title.config.mono_sound;
+    m_controller_preset = title.config.controller_preset;
+    m_game_clock.SetMode(IsTitleMovieOrFade(title.overlay) ? bof3::core::TickMode::MovieOrFade60Hz
+                                                           : bof3::core::TickMode::Gameplay30Hz);
+    if (out.result == ui::title::TitleFlowResult::EnterNewGame) {
+        m_scene_number = kOpeningDaunaScene;
+        m_scene_step = 0u;
+        m_story.scene = m_scene_number;
+        m_story.step = m_scene_step;
+        m_scenario_state = {};
+        m_scenario_state.scenario_id = static_cast<u8>(m_scene_number);
+        EnterField(kDaunaMineAreaId, "area024");
+    } else if (out.result == ui::title::TitleFlowResult::LoadSaveSlot) {
+        const usize port_idx = out.load_port == save::MemoryCardPort::Port2 ? 1u : 0u;
+        const auto card_bytes = title.overlay.MemoryCards().CardBytes(out.load_port);
+        if (card_bytes.size() == save::kPs1MemCardSize) {
+            m_memcards[port_idx].assign(card_bytes.begin(), card_bytes.end());
+        }
+        if (!LoadFromSlot(out.load_slot, out.load_port)) {
+            EnterField(m_return_location.valid ? m_return_location.area_id : kDaunaMineAreaId,
+                       m_return_location.valid ? StrView{m_return_location.area_slug} : StrView{"area024"},
+                       m_return_location.valid ? Opt<Vec3>{m_return_location.position} : Opt<Vec3>{});
+        }
     }
 }
 
@@ -569,26 +907,7 @@ void ShellHost::StepSingleTick(u32 held, u32 pressed, u32 repeated, f32 move_x, 
 
     const TickInputFrame in{held, pressed, repeated, move_x, move_y, look_x, look_y, fixed_dt};
     if (auto* title = std::get_if<TitleScene>(&m_scene)) {
-        const auto out = title->overlay.Tick(repeated, pressed, m_hero_name, title->config);
-        m_window_style = title->config.window_style;
-        m_window_clut = title->config.window_clut;
-        m_message_speed = title->config.message_speed;
-        m_autorun = title->config.autorun;
-        m_mono_sound = title->config.mono_sound;
-        m_controller_preset = title->config.controller_preset;
-        m_game_clock.SetMode(IsTitleMovieOrFade(title->overlay) ? bof3::core::TickMode::MovieOrFade60Hz
-                                                                : bof3::core::TickMode::Gameplay30Hz);
-        if (out.result == ui::title::TitleFlowResult::EnterNewGame) {
-            m_scene_number = kOpeningDaunaScene;
-            m_scene_step = 0u;
-            m_story.scene = m_scene_number;
-            m_story.step = m_scene_step;
-            EnterField(kDaunaMineAreaId, "area024");
-        } else if (out.result == ui::title::TitleFlowResult::LoadSaveSlot) {
-            EnterField(m_return_location.valid ? m_return_location.area_id : kDaunaMineAreaId,
-                       m_return_location.valid ? StrView{m_return_location.area_slug} : StrView{"area024"},
-                       m_return_location.valid ? Opt<Vec3>{m_return_location.position} : Opt<Vec3>{});
-        }
+        StepTitleSceneTick(*title, repeated, pressed);
         return;
     }
     if (auto* field = std::get_if<FieldScene>(&m_scene)) {

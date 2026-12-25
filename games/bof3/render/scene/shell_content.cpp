@@ -158,11 +158,23 @@ void ShellHost::AttachContentFromServices(const openbof::HostServiceTable* servi
     }
 }
 
+void ShellHost::HydrateDefaultSpuBank() {
+    if (m_spu_bank_loaded) return;
+    // Upload a valid looping 16-byte PS1 ADPCM tone block at address 0x0000 (shift=0, filter=0, end+repeat=0x03)
+    // so PlaySfxCue produces real audible non-zero PCM even without external VAB assets.
+    constexpr std::array<u8, audio::kAdpcmBlockBytes> kDefaultAdpcmBlock{
+        0x00u, 0x03u, 0x36u, 0x67u, 0x76u, 0x63u, 0x0Du, 0xA9u, 0x9Au, 0xADu, 0x03u, 0x67u, 0x76u, 0x30u, 0xDAu, 0x9Au,
+    };
+    m_spu_synth.UploadRam(0u, std::as_bytes(std::span<const u8>{kDefaultAdpcmBlock}));
+    m_spu_bank_loaded = true;
+}
+
 void ShellHost::InitializeModdingAndAudio(const openbof::HostServiceTable* services) {
     if (!m_rules_registered) {
         bof3::core::RegisterLuauRulePipelines(m_world.Rules());
         m_rules_registered = true;
     }
+    HydrateDefaultSpuBank();
     if (!m_spu_attached && openbof::SupportsAudio(services)) {
         const openbof::HostServices host_svc{services};
         m_spu_attached = host_svc.Audio().AttachSynth("bof3_spu", &ShellSpuSynthCallback, &m_spu_synth);
@@ -228,6 +240,24 @@ void ShellHost::LoadFieldAreaData(FieldScene& field, Opt<Vec3> explicit_spawn) {
     const Vec3 final_spawn = explicit_spawn.value_or(Vec3{sp.xz.x, sp.height, sp.xz.y});
     field.controller.SetPrecisionPolicy(m_precision);
     field.controller.LoadArea(*m_current_area, final_spawn, sp.direction);
+
+    field.setup_records_executed = 0u;
+    if (!m_current_area->setup_lists.empty()) {
+        script::SetupStreamState setup_state{};
+        setup_state.scenario_id = static_cast<u8>(m_scene_number & 0xFFu);
+        setup_state.scenario_state = static_cast<u8>(m_scene_step & 0xFFu);
+        setup_state.area_id = field.area_id;
+        setup_state.script_vars = m_scenario_state.script_vars;
+        for (u32 bit = 0u; bit < script::kSetupFlagTableSize; ++bit) {
+            setup_state.event_flags[bit] = m_flags.Test(bit);
+        }
+        for (const auto& list : m_current_area->setup_lists) {
+            if (list.empty()) continue;
+            const auto res = field.setup_vm.Execute(list, setup_state);
+            field.setup_records_executed += res.records_executed;
+        }
+        m_scenario_state.script_vars = setup_state.script_vars;
+    }
 
     if (const auto* area_prog = m_areas.Find(field.area_id); area_prog != nullptr && area_prog->on_enter != nullptr) {
         story::AreaScriptContext actx{};

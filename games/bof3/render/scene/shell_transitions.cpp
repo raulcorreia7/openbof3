@@ -27,16 +27,31 @@ void PopulateNpcStates(FieldScene& field, const FieldMap& area) {
     field.npc_states.clear();
     field.npc_states.reserve(area.placements.size());
     for (const auto& p : area.placements) {
-        if (p.waypoints.size() >= 2u || p.paces || p.kind == PlacementKind::Actor) {
-            field.npc_states.push_back(NpcRuntimeState{
+        if (p.waypoints.size() >= 2u || p.paces || p.kind == PlacementKind::Actor || !p.script_program.empty()) {
+            NpcRuntimeState st{
                 .placement_id = p.id,
                 .position = p.position,
                 .waypoint_index = p.waypoints.size() >= 2u ? 1u : 0u,
                 .pause_timer = 0.0f,
                 .facing_left = p.facing_left,
                 .reverse = false,
-            });
+                .script_state = {},
+            };
+            st.script_state.actor_id = p.id;
+            st.script_state.position = Vec3{p.position.x, 0.0f, p.position.y};
+            st.script_state.direction = p.direction;
+            st.script_state.script_active = !p.script_program.empty();
+            field.npc_states.push_back(st);
         }
+    }
+}
+
+void SyncFieldPartyPositions(FieldScene& field, bool init_both) noexcept {
+    const auto party = field.controller.Party();
+    for (usize i = 0u; i < field::kMaxFieldPartySlots; ++i) {
+        const Vec3 p = i < party.size() ? party[i].position : Vec3{0.0f};
+        field.curr_party_pos[i] = p;
+        if (init_both) field.prev_party_pos[i] = p;
     }
 }
 
@@ -129,6 +144,7 @@ void ShellHost::ReturnToField() {
 void ShellHost::BeginFieldWarpFade(u16 target_area, StrView target_slug, Opt<Vec3> target_pos, bool to_world_map) {
     m_fade.active = true;
     m_fade.fading_out = true;
+    m_fade.fade_only = false;
     m_fade.alpha = 0.0f;
     m_fade.target_area = target_area;
     m_fade.target_slug = Str{target_slug};
@@ -140,10 +156,15 @@ void ShellHost::BeginFieldWarpFade(u16 target_area, StrView target_slug, Opt<Vec
 void ShellHost::PlaySfxCue(u8 cue_id) noexcept {
     ++m_sfx_cue_count;
     m_last_sfx_cue = cue_id;
+    HydrateDefaultSpuBank();
     audio::VoiceParams vp{};
+    vp.start_addr = 0u;
+    vp.loop_addr = 0u;
     vp.pitch = static_cast<u16>(0x0C00u + (u32{cue_id} * 0x0120u));
     vp.vol_left = m_mono_sound ? 0x2000 : 0x2400;
     vp.vol_right = m_mono_sound ? 0x2000 : 0x2400;
+    vp.adsr1 = 0x00FFu;
+    vp.adsr2 = 0x0000u;
     m_spu_synth.KeyOn(static_cast<u32>(cue_id % 8u), vp);
 }
 
@@ -160,6 +181,18 @@ void ShellHost::EnterTitle(const io::Vfs* vfs) {
     m_memory.ResetScene(true);
     auto& title = m_scene.emplace<TitleScene>();
     title.overlay.Reset(m_hero_name, vfs, &m_spu_synth);
+    title.config.window_style = m_window_style;
+    title.config.window_clut = m_window_clut;
+    title.config.message_speed = m_message_speed;
+    title.config.mono_sound = m_mono_sound;
+    title.config.autorun = m_autorun;
+    title.config.controller_preset = m_controller_preset;
+    for (usize p = 0u; p < save::kPs1MemCardPortCount; ++p) {
+        if (m_memcards[p].size() == save::kPs1MemCardSize) {
+            const auto port = p == 0u ? save::MemoryCardPort::Port1 : save::MemoryCardPort::Port2;
+            title.overlay.MemoryCards().LoadCard(port, m_memcards[p]);
+        }
+    }
     m_game_clock.SetMode(bof3::core::TickMode::MovieOrFade60Hz);
 }
 
@@ -171,9 +204,8 @@ void ShellHost::EnterField(u16 area_id, StrView area_slug, Opt<Vec3> explicit_sp
     LoadFieldAreaData(field, explicit_spawn);
     const FieldMap& area = m_current_area != nullptr ? *m_current_area : m_fallback_area;
     PopulateNpcStates(field, area);
-    field.prev_leader_pos = field.controller.Leader().position;
-    field.curr_leader_pos = field.prev_leader_pos;
-    if (const MusicZone* mz = area.Zone({field.curr_leader_pos.x, field.curr_leader_pos.z}); mz != nullptr) {
+    SyncFieldPartyPositions(field, true);
+    if (const MusicZone* mz = area.Zone({field.curr_party_pos[0].x, field.curr_party_pos[0].z}); mz != nullptr) {
         field.active_music_zone_track = mz->Track(m_story, m_chapter);
     }
     m_scene = std::move(field);
@@ -187,10 +219,13 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
     BattleScene battle{};
     battle.encounter_id = encounter_id;
     battle.scripted = scripted;
+    battle.formation = m_battle_formation;
     battle.enemy_defs.assign(enemies.begin(), enemies.end());
     battle.popups.reserve(16u);
-    battle.submenu_entries.reserve(8u);
-    battle.submenu_ids.reserve(8u);
+    battle.submenu_entries.reserve(16u);
+    battle.submenu_ids.reserve(16u);
+    battle.submenu_ap_costs.reserve(16u);
+    battle.submenu_stack_ids.reserve(16u);
 
     auto& reg = m_world.Registry();
     for (usize i = 0u; i < battle.enemy_defs.size(); ++i) {
@@ -228,10 +263,23 @@ void ShellHost::EnterBattle(u16 encounter_id, Span<const Enemy> enemies, bool sc
         story::boss::GaryMoguBoss::OnBattleEvent(battle.gary_mogu, story::boss::BossEventMode::BattleReset, 0u, 0u,
                                                  false, 0u);
     }
+    battle.boss_ctx = {};
+    battle.boss_ctx.boss_id = encounter_id;
+    battle.boss_ctx.prim_emitter = &battle.vfx_emitter;
+    if (const auto* bprog = m_bosses.Find(encounter_id); bprog != nullptr && bprog->on_init != nullptr) {
+        bprog->on_init(*bprog, battle.boss_ctx);
+    }
 
     PlayBattleMusic();
     m_scene = std::move(battle);
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);
+}
+
+void ShellHost::ApplyMenuConfig(const menu::CampMenuConfig& cfg, battle::FormationId formation) noexcept {
+    m_window_style = cfg.window_skin;
+    m_message_speed = cfg.message_speed;
+    m_mono_sound = !cfg.stereo;
+    m_battle_formation = formation;
 }
 
 void ShellHost::EnterCamp(u16 return_area_id, const FieldMap* camp_map,
@@ -252,6 +300,7 @@ void ShellHost::EnterMenu(menu::CampMenuTab tab, bool in_dungeon) {
     menu_scene.config.window_skin = m_window_style;
     menu_scene.config.message_speed = m_message_speed;
     menu_scene.config.stereo = !m_mono_sound;
+    menu_scene.camp_menu.SetFormation(m_battle_formation);
     menu_scene.camp_menu.Open(tab);
     m_scene = std::move(menu_scene);
     m_game_clock.SetMode(bof3::core::TickMode::Gameplay30Hz);

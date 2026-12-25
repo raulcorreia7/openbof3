@@ -349,37 +349,37 @@ void BuildPartySprites(const openbof::HostServiceTable* services, const GameCont
     constexpr u64 kPartyAnimTexBase = 0x700000ULL;
     const auto party = field_scene.controller.Party();
     const f32 clamped_alpha = std::clamp(alpha, 0.0f, 1.0f);
+    const i32 cam_oct = static_cast<i32>(std::lround(field_scene.controller.Camera().YawRadians() / kFacingOctantRad));
     for (usize i = 0u; i < party.size(); ++i) {
         if (!party[i].active) continue;
+        const usize rel_oct = static_cast<usize>((static_cast<i32>(party[i].facing & kFacingMask) - cam_oct) & 7);
         u64 tex_id = 0u;
-        if (content != nullptr && i < content->party_animations.size()) {
+        if (content != nullptr && !content->sprites.empty()) {
+            const u32 rate = (party[i].mode >= 2u) ? 4u : 6u;
+            const usize frame_step = (party[i].mode != 0u) ? ((anim_tick / rate) % 4u) : 0u;
+            tex_id = kSpriteTexBaseId + ((i * 8u + rel_oct + frame_step) % content->sprites.size());
+        } else if (content != nullptr && i < content->party_animations.size()) {
             const sim::RenderImage* frame = content->party_animations[i].idle.Sample(anim_tick);
             if (frame != nullptr && ValidImage(*frame)) {
                 tex_id = kPartyAnimTexBase + i;
                 UploadImageCached(services, scratch.uploaded_stamps, tex_id, *frame);
             }
         }
-        if (tex_id == 0u && content != nullptr && !content->sprites.empty()) {
-            const usize frame_step = (party[i].mode != 0u) ? ((anim_tick / 6u) % 4u) : 0u;
-            const usize dir_idx = static_cast<usize>(party[i].facing & kFacingMask);
-            tex_id = kSpriteTexBaseId + ((i * 8u + dir_idx + frame_step) % content->sprites.size());
-        }
         Vec3 pos = party[i].position;
-        if (i == 0u) {
+        if (i < field::kMaxFieldPartySlots) {
+            const Vec3& prev = field_scene.prev_party_pos[i];
+            const Vec3& curr = field_scene.curr_party_pos[i];
             pos = Vec3{
-                field_scene.prev_leader_pos.x +
-                    (field_scene.curr_leader_pos.x - field_scene.prev_leader_pos.x) * clamped_alpha,
-                field_scene.prev_leader_pos.y +
-                    (field_scene.curr_leader_pos.y - field_scene.prev_leader_pos.y) * clamped_alpha,
-                field_scene.prev_leader_pos.z +
-                    (field_scene.curr_leader_pos.z - field_scene.prev_leader_pos.z) * clamped_alpha,
+                prev.x + (curr.x - prev.x) * clamped_alpha,
+                prev.y + (curr.y - prev.y) * clamped_alpha,
+                prev.z + (curr.z - prev.z) * clamped_alpha,
             };
         }
         const f32 y =
             area.corner_heights.empty()
                 ? pos.y
                 : std::max(pos.y, SampleTerrainHeight(area.width, area.height, area.corner_heights, {pos.x, pos.z}));
-        const bool flip_x = ((party[i].facing & kFacingMask) >= 5u);
+        const bool flip_x = (rel_oct >= 5u);
         scratch.sprites.push_back(openbof::SpriteDraw{{pos.x, y, pos.z},
                                                       {1.0f, kPartySpriteHeight},
                                                       {0.5f, 0.0f},

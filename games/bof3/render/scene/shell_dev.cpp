@@ -84,6 +84,16 @@ bool ExecEnterBattle(ShellHost& host, StrView rest, char* out_reply, usize capac
 
 bool ExecSceneTransitionCmd(ShellHost& host, StrView verb, StrView rest, char* out_reply, usize capacity,
                             usize* out_size) {
+    if (verb == "save") {
+        const u32 slot = ParseU32(NextToken(rest)).value_or(1u);
+        if (!host.SaveToSlot(slot)) return WriteBufferReply("err: invalid save slot", out_reply, capacity, out_size);
+        return WriteBufferReply("Recorded your adventure.", out_reply, capacity, out_size);
+    }
+    if (verb == "load") {
+        const u32 slot = ParseU32(NextToken(rest)).value_or(1u);
+        if (!host.LoadFromSlot(slot)) return WriteBufferReply("err: empty save slot", out_reply, capacity, out_size);
+        return WriteBufferReply(std::format("ok: loaded slot {}", slot), out_reply, capacity, out_size);
+    }
     if (verb == "open_menu") {
         host.EnterMenu(menu::CampMenuTab::Item, true);
         return WriteBufferReply("ok: Menu", out_reply, capacity, out_size);
@@ -169,8 +179,8 @@ bool ShellHost::ExecDevCommand(StrView command_line, char* out_reply, usize capa
 
     if (verb == "help") {
         return WriteBufferReply(
-            "commands: help status trace open_menu enter_battle enter_world_map enter_fishing enter_fairy_village warp "
-            "precision",
+            "commands: help status trace save load open_menu enter_battle enter_world_map enter_fishing "
+            "enter_fairy_village warp precision",
             out_reply, capacity, out_size);
     }
     if (verb == "trace") {

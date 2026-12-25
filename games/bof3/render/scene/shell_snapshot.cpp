@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <format>
 
 namespace bof3::scene {
 namespace {
@@ -135,7 +136,35 @@ save::WorldSnapshot ShellHost::CaptureSnapshot() const {
     };
     snap.flags.extended_flags = m_flags.Bits();
     snap.progression.chapter = m_chapter;
+    snap.config.message_speed = static_cast<::core::i8>(m_message_speed);
+    snap.config.window_style = m_window_style;
+    snap.config.window_clut = m_window_clut;
+    snap.config.mono_sound = m_mono_sound;
+    snap.config.autorun = m_autorun;
+    snap.config.controller_preset = m_controller_preset;
+    snap.vm.scenario_id = static_cast<u16>(m_scene_number);
+    snap.vm.scene_step = static_cast<u8>(m_scene_step & 0xFFu);
+    snap.vm.scene_substep = m_scenario_state.sub_step;
+    for (usize i = 0u; i < snap.vm.script_vars.size() && i < m_scenario_state.script_vars.size(); ++i) {
+        snap.vm.script_vars[i] = m_scenario_state.script_vars[i];
+    }
     snap.inventory.zenny = m_inventory.currency;
+    if (m_content != nullptr) {
+        for (const auto& st : m_inventory.stacks) {
+            if (st.quantity <= 0) continue;
+            for (const auto& it : m_content->items) {
+                const ::core::StrID drop_id(std::format("item.{}.{}", it.category, it.id));
+                if (st.item_id == drop_id || st.item_id == ::core::StrID(it.name)) {
+                    snap.inventory.stacks.push_back(save::ItemStack{
+                        .item_id = static_cast<u16>(it.id),
+                        .category = static_cast<u8>(it.category),
+                        .quantity = static_cast<::core::i32>(st.quantity),
+                    });
+                    break;
+                }
+            }
+        }
+    }
 
     const auto& reg = m_world.Registry();
     for (const entt::entity e : m_roster.active_members) {
@@ -150,8 +179,16 @@ save::WorldSnapshot ShellHost::CaptureSnapshot() const {
         snap.field.player_x_fixed = static_cast<i32>(std::llround(pos.x * kFixedScale));
         snap.field.player_y_fixed = static_cast<i32>(std::llround(pos.y * kFixedScale));
         snap.field.player_z_fixed = static_cast<i32>(std::llround(pos.z * kFixedScale));
+        snap.field.player_facing = field->controller.Leader().facing;
     } else if (const auto* battle = std::get_if<BattleScene>(&m_scene)) {
         CaptureBattleSnapshot(reg, *battle, snap);
+    } else if (m_return_location.valid) {
+        snap.field.area_id = m_return_location.area_id;
+        snap.field.area_slug = m_return_location.area_slug;
+        snap.field.player_x_fixed = static_cast<i32>(std::llround(m_return_location.position.x * kFixedScale));
+        snap.field.player_y_fixed = static_cast<i32>(std::llround(m_return_location.position.y * kFixedScale));
+        snap.field.player_z_fixed = static_cast<i32>(std::llround(m_return_location.position.z * kFixedScale));
+        snap.field.player_facing = m_return_location.facing;
     }
 
     return snap;
@@ -162,6 +199,22 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     m_tick_count = snap.tick_count;
     m_save_count = snap.save_count;
     m_chapter = snap.progression.chapter;
+    m_message_speed = static_cast<u8>(std::clamp<i32>(snap.config.message_speed, 0, 2));
+    m_window_style = snap.config.window_style;
+    m_window_clut = snap.config.window_clut;
+    m_mono_sound = snap.config.mono_sound;
+    m_autorun = snap.config.autorun;
+    m_controller_preset = snap.config.controller_preset;
+    m_scene_number = snap.vm.scenario_id;
+    m_scene_step = snap.vm.scene_step;
+    m_story.scene = m_scene_number;
+    m_story.step = m_scene_step;
+    m_scenario_state.scenario_id = static_cast<u8>(m_scene_number & 0xFFu);
+    m_scenario_state.step = static_cast<u8>(m_scene_step & 0xFFu);
+    m_scenario_state.sub_step = snap.vm.scene_substep;
+    for (usize i = 0u; i < m_scenario_state.script_vars.size() && i < snap.vm.script_vars.size(); ++i) {
+        m_scenario_state.script_vars[i] = static_cast<u8>(snap.vm.script_vars[i] & 0xFF);
+    }
     m_play_clock.play_clock = bof3::core::PlayClock::Time{
         .hours = snap.play_clock.hours,
         .minutes = snap.play_clock.minutes,
@@ -175,6 +228,12 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
         m_flags.Set(static_cast<u32>(bit));
     }
     m_inventory.currency = snap.inventory.zenny;
+    m_inventory.stacks.clear();
+    for (const auto& st : snap.inventory.stacks) {
+        if (st.quantity <= 0) continue;
+        const ::core::StrID key(std::format("item.{}.{}", st.category, st.item_id));
+        (void)party::AddStack(m_inventory, key, st.quantity);
+    }
 
     auto& reg = m_world.Registry();
     reg.clear();
@@ -182,7 +241,13 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     for (usize i = 0u; i < snap.party.size(); ++i) {
         RestorePartyMember(reg, m_roster, snap.party[i], i);
     }
+    EnsureDefaultParty();
+    RestoreSnapshotScene(snap);
+    return true;
+}
 
+void ShellHost::RestoreSnapshotScene(const save::WorldSnapshot& snap) {
+    auto& reg = m_world.Registry();
     const auto kind = static_cast<SceneKind>(snap.game_mode);
     if (kind == SceneKind::Battle && snap.battle.in_battle) {
         std::vector<Enemy> defs{};
@@ -209,7 +274,12 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
         const Vec3 pos{static_cast<f32>(snap.field.player_x_fixed) / kFixedScale,
                        static_cast<f32>(snap.field.player_y_fixed) / kFixedScale,
                        static_cast<f32>(snap.field.player_z_fixed) / kFixedScale};
-        EnterField(snap.field.area_id, snap.field.area_slug, pos);
+        const Str slug =
+            snap.field.area_slug.empty() ? std::format("area{:03d}", snap.field.area_id) : snap.field.area_slug;
+        EnterField(snap.field.area_id, slug, pos);
+        if (auto* f = std::get_if<FieldScene>(&m_scene)) {
+            f->controller.SetLeaderFacing(snap.field.player_facing);
+        }
     } else if (kind == SceneKind::Camp) {
         EnterCamp(snap.field.area_id);
     } else if (kind == SceneKind::Menu) {
@@ -219,7 +289,62 @@ bool ShellHost::RestoreSnapshot(const save::WorldSnapshot& snap) {
     } else {
         EnterTitle(nullptr);
     }
+}
+
+save::SaveGame ShellHost::BuildSaveGame() const {
+    save::SaveGame game = CaptureSnapshot();
+    game.game_mode = static_cast<u8>(SceneKind::Field);
+    return game;
+}
+
+bool ShellHost::ApplySaveGame(const save::SaveGame& game) {
+    save::SaveGame restored = game;
+    restored.game_mode = static_cast<u8>(SceneKind::Field);
+    return RestoreSnapshot(restored);
+}
+
+bool ShellHost::SaveToSlot(u32 slot_1_based, save::MemoryCardPort port) {
+    if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
+    ++m_save_count;
+    const save::SaveGame game = BuildSaveGame();
+    const usize idx = static_cast<usize>(slot_1_based - 1u);
+    if (port == save::MemoryCardPort::Port1) {
+        m_save_slots[idx] = game;
+    }
+    const usize port_idx = port == save::MemoryCardPort::Port2 ? 1u : 0u;
+    if (m_memcards[port_idx].size() != save::kPs1MemCardSize) {
+        m_memcards[port_idx] = save::MakeBlankMemoryCard();
+    }
+    if (const auto raw = save::MemoryCardFormat::ExportRawPs1Block(game);
+        raw.has_value() && raw->size() == save::kRetailSaveBlockSize) {
+        save::RetailSaveData sd{};
+        std::memcpy(&sd, raw->data(), save::kRetailSaveBlockSize);
+        save::Obs2Extension obs2{};
+        obs2.version = save::kObs2Version;
+        obs2.area_slug = game.field.area_slug;
+        obs2.hero_full_name = game.hero_name;
+        (void)save::WriteRetailSaveToCard(m_memcards[port_idx], slot_1_based, sd, "BREATH OF FIRE III", &obs2);
+    }
+    if (auto* title = std::get_if<TitleScene>(&m_scene)) {
+        title->overlay.MemoryCards().LoadCard(port, m_memcards[port_idx]);
+    }
     return true;
+}
+
+bool ShellHost::LoadFromSlot(u32 slot_1_based, save::MemoryCardPort port) {
+    if (slot_1_based < 1u || slot_1_based > save::kPs1MemCardSlotCount) return false;
+    const usize idx = static_cast<usize>(slot_1_based - 1u);
+    if (port == save::MemoryCardPort::Port1 && m_save_slots[idx].has_value()) {
+        return ApplySaveGame(*m_save_slots[idx]);
+    }
+    const usize port_idx = port == save::MemoryCardPort::Port2 ? 1u : 0u;
+    if (m_memcards[port_idx].size() == save::kPs1MemCardSize) {
+        if (const auto imported = save::MemoryCardFormat::ImportMemoryCard(m_memcards[port_idx], slot_1_based);
+            imported.has_value()) {
+            return ApplySaveGame(*imported);
+        }
+    }
+    return false;
 }
 
 usize ShellHost::Serialize(std::vector<byte>& out_bytes) const {

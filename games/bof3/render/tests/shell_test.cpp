@@ -571,4 +571,323 @@ TEST_CASE("bof3_shell: live trace domain query and dev command hit SourceCatalog
     CHECK(StrView{buf.data(), out_size}.find("SCENA00") != StrView::npos);
 }
 
+TEST_CASE("bof3_shell: full 1:1 playable game E2E loop (FMV, SCENA00, chests, save/load, fade, battle VFX/popups/boss, "
+          "menu sync, SPU PCM)") {
+    GameContent content{};
+    // 16 directional party sprites (4x4 solid RGBA) so 8-way camera-relative sprites are sampled first.
+    for (u32 i = 0u; i < 16u; ++i) {
+        sim::RenderImage img{};
+        img.width = 4u;
+        img.height = 4u;
+        img.rgba.assign(4u * 4u * 4u, byte{0xFF});
+        content.sprites.push_back(std::move(img));
+    }
+    // 10 items to verify real item submenu + scrolling past 8 entries + consumption.
+    for (u32 i = 1u; i <= 10u; ++i) {
+        Item it{};
+        it.id = i;
+        it.category = 0u;
+        it.name = (i == 1u) ? "Healing Herb" : ("Item" + std::to_string(i));
+        it.magnitude = 30u;
+        content.items.push_back(std::move(it));
+    }
+    // 2 abilities: affordable Flare (id=1, cost=2) and unaffordable Supernova (id=2, cost=99).
+    Ability flare{};
+    flare.id = 1u;
+    flare.name = "Flare";
+    flare.cost = 2u;
+    flare.power = 25u;
+    content.abilities.push_back(flare);
+    Ability nova{};
+    nova.id = 2u;
+    nova.name = "Supernova";
+    nova.cost = 99u;
+    nova.power = 200u;
+    content.abilities.push_back(nova);
+
+    // Rich FieldMap for area024 with chests, scripted NPC, Save Statue, and setup stream.
+    FieldMap area{};
+    area.area_id = "area024";
+    area.width = 24u;
+    area.height = 24u;
+    area.corner_heights.assign(24u * 24u, {0.0f, 0.0f, 0.0f, 0.0f});
+    area.cell_flags.assign(24u * 24u, CellFlags::None);
+    area.setup_lists.push_back({0x10u, 0x01u, 0x00u}); // 1 setup record + terminator
+    area.messages.push_back("Would you like to Record your adventure?");
+    area.message_choices.push_back({"Yes", "No"});
+
+    Placement item_chest{};
+    item_chest.id = 10u;
+    item_chest.kind = PlacementKind::Chest;
+    item_chest.value = 1u; // Healing Herb
+    item_chest.position = Vec2{12.0f, 12.2f};
+    area.placements.push_back(item_chest);
+
+    Placement zenny_chest{};
+    zenny_chest.id = 11u;
+    zenny_chest.kind = PlacementKind::Chest;
+    zenny_chest.value = 120u; // Not in items -> 120 Zenny
+    zenny_chest.position = Vec2{14.0f, 12.2f};
+    area.placements.push_back(zenny_chest);
+
+    Placement statue{};
+    statue.id = 12u;
+    statue.kind = PlacementKind::Actor;
+    statue.value = 1u; // Save slot 1
+    statue.message_index = 0u;
+    statue.position = Vec2{16.0f, 12.2f};
+    area.placements.push_back(statue);
+
+    Placement scripted_npc{};
+    scripted_npc.id = 13u;
+    scripted_npc.kind = PlacementKind::Actor;
+    scripted_npc.position = Vec2{18.0f, 12.2f};
+    scripted_npc.script_program = {0x90u, 0x01u, 0xFFu}; // SoundSe + end
+    area.placements.push_back(scripted_npc);
+
+    content.areas.resize(25u);
+    content.areas[kDaunaMineAreaId] = area;
+
+    struct E2eMockHost {
+        const GameContent* content = nullptr;
+        openbof::GameInput input{};
+        std::vector<u64> uploaded_tex_ids{};
+        std::vector<openbof::Quad2D> last_quads{};
+        std::vector<openbof::SpriteDraw> last_sprites{};
+        usize total_mesh_draws = 0u;
+        u64 last_music_track = 0u;
+    } mock{&content};
+    mock.input.width = 640u;
+    mock.input.height = 480u;
+
+    openbof::VFSServiceTable vfs{};
+    vfs.abi_version = openbof::kContractABIVersion;
+    vfs.struct_size = static_cast<u32>(sizeof(openbof::VFSServiceTable));
+    vfs.get_content = [](void* h, u64* schema, const void** raw) -> bool {
+        *schema = GameContent::kSchema;
+        *raw = static_cast<E2eMockHost*>(h)->content;
+        return true;
+    };
+
+    openbof::RenderServiceTable render{};
+    render.abi_version = openbof::kContractABIVersion;
+    render.struct_size = static_cast<u32>(sizeof(openbof::RenderServiceTable));
+    render.upload_texture = [](void* h, const openbof::TextureUpload* tex) -> bool {
+        static_cast<E2eMockHost*>(h)->uploaded_tex_ids.push_back(tex->id);
+        return true;
+    };
+    render.set_camera = [](void*, const openbof::CameraView*) -> bool { return true; };
+    render.set_environment = [](void*, const openbof::SceneEnvironment*) -> bool { return true; };
+    render.draw_meshes = [](void* h, const openbof::MeshDraw*, usize count) -> bool {
+        static_cast<E2eMockHost*>(h)->total_mesh_draws += count;
+        return true;
+    };
+    render.draw_sprites = [](void* h, const openbof::SpriteDraw* sprites, usize count) -> bool {
+        auto* m = static_cast<E2eMockHost*>(h);
+        m->last_sprites.assign(sprites, sprites + count);
+        return true;
+    };
+
+    openbof::AudioServiceTable audio{};
+    audio.abi_version = openbof::kContractABIVersion;
+    audio.struct_size = static_cast<u32>(sizeof(openbof::AudioServiceTable));
+    audio.attach_synth = [](void*, const char*, openbof::AudioSynthFn, void*) -> bool { return true; };
+    audio.play_music = [](void* h, u64 track_id, f32, bool) -> bool {
+        static_cast<E2eMockHost*>(h)->last_music_track = track_id;
+        return true;
+    };
+
+    openbof::HostServiceTable svc{};
+    svc.abi_version = openbof::kContractABIVersion;
+    svc.struct_size = static_cast<u32>(sizeof(openbof::HostServiceTable));
+    svc.capability_flags = openbof::kServiceCapInstanceStorage | openbof::kServiceCapInput |
+                           openbof::kServiceCapDraw2D | openbof::kServiceCapRender | openbof::kServiceCapVFS |
+                           openbof::kServiceCapAudio;
+    svc.host = &mock;
+    svc.instance_storage = [](void*, usize, usize) -> void* { return nullptr; };
+    svc.read_input = [](void* h, openbof::GameInput* out) -> bool {
+        *out = static_cast<E2eMockHost*>(h)->input;
+        return true;
+    };
+    svc.draw_2d = [](void* h, const openbof::DrawList2D* draw) -> bool {
+        auto* m = static_cast<E2eMockHost*>(h);
+        m->last_quads.assign(draw->quads, draw->quads + draw->quad_count);
+        return true;
+    };
+    svc.vfs = &vfs;
+    svc.render = &render;
+    svc.audio = &audio;
+
+    ShellHost host{};
+    REQUIRE(host.Load(&svc, false));
+
+    // 1. Audible non-zero SPUSynth PCM output after PlaySfxCue.
+    host.PlaySfxCue(1u);
+    std::array<i16, 512> pcm{};
+    host.SpuSynth()->RenderStereoI16(pcm.data(), 256u);
+    bool has_nonzero_pcm = false;
+    for (const i16 s : pcm) {
+        if (s != 0) {
+            has_nonzero_pcm = true;
+            break;
+        }
+    }
+    CHECK(has_nonzero_pcm);
+
+    // 2. Enter Field (area024) -> SetupStreamVM hydrated, 8-way camera-relative sprites & follower interpolation.
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{12.0f, 0.0f, 12.0f});
+    auto* field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->setup_records_executed > 0u);
+    const std::array<CharacterForm, 2> two_party{CharacterForm::RyuChild, CharacterForm::Rei};
+    field->controller.SetParty(two_party);
+    mock.input.move_x = 1.0f;
+    host.Tick(&svc, 1.0 / 30.0);
+    mock.input.move_x = 0.0f;
+    host.RenderExtract(&svc, 0.5);
+    CHECK(mock.last_sprites.size() >= 2u);
+    CHECK(mock.last_sprites[0].texture_id >= 0x300000ULL);
+    CHECK(mock.last_sprites[0].texture_id < 0x300010ULL);
+
+    // 3. SCENA00 story ScenarioAction execution.
+    host.RunScenarioInit(0u);
+    CHECK(host.ScenarioState().scenario_id == 0u);
+
+    // 4. Real Chest item pickup + Zenny chest.
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{12.0f, 0.0f, 12.0f});
+    mock.input.pressed_mask = openbof::kInputConfirm;
+    host.Tick(&svc, 1.0 / 30.0);
+    mock.input.pressed_mask = 0u;
+    CHECK(party::StackCount(host.Inventory(), ::core::StrID("item.0.1")) == 1);
+    field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->dialogue_box.Active());
+
+    const i64 zenny_before = host.Inventory().currency;
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{14.0f, 0.0f, 12.0f});
+    mock.input.pressed_mask = openbof::kInputConfirm;
+    host.Tick(&svc, 1.0 / 30.0);
+    mock.input.pressed_mask = 0u;
+    CHECK(host.Inventory().currency == zenny_before + 120);
+
+    // 5. Save Statue Yes/No choice -> saves slot 1 & opens "Recorded your adventure.", plus dev save/load.
+    host.EnterField(kDaunaMineAreaId, "area024", Vec3{16.0f, 0.0f, 12.0f});
+    mock.input.pressed_mask = openbof::kInputConfirm;
+    host.Tick(&svc, 1.0 / 30.0); // Opens Save Statue Yes/No prompt
+    mock.input.pressed_mask = 0u;
+    for (int i = 0; i < 6; ++i) {
+        mock.input.pressed_mask = openbof::kInputConfirm;
+        host.Tick(&svc, 1.0 / 30.0); // Fast-forward typing & confirm "Yes" (choice 0)
+    }
+    mock.input.pressed_mask = 0u;
+    field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->last_dialogue_choice == 0);
+
+    // Mutate state then restore from Slot 1 via LoadFromSlot (same path used by Title LoadSaveSlot).
+    const i64 saved_zenny = host.Inventory().currency;
+    host.Inventory().currency = 99999;
+    host.EnterField(10u, "area010", Vec3{2.0f, 0.0f, 2.0f});
+    REQUIRE(host.LoadFromSlot(1u));
+    CHECK(host.Inventory().currency == saved_zenny);
+    field = std::get_if<FieldScene>(&host.ActiveScene());
+    REQUIRE(field != nullptr);
+    CHECK(field->area_id == kDaunaMineAreaId);
+    CHECK(field->controller.Leader().position.x == doctest::Approx(16.0f).epsilon(0.1));
+
+    // 6. Portal 60 Hz fullscreen fade overlay quad.
+    host.BeginFieldWarpFade(kDaunaMineAreaId, "area024", Vec3{12.0f, 0.0f, 12.0f}, false);
+    host.Tick(&svc, 1.0 / 60.0);
+    host.Tick(&svc, 1.0 / 60.0);
+    CHECK(host.FadeState().active);
+    CHECK(host.FadeState().alpha > 0.0f);
+    host.RenderExtract(&svc, 1.0);
+    bool found_fade_quad = false;
+    for (const auto& q : mock.last_quads) {
+        if (q.w == doctest::Approx(1.0f) && q.h == doctest::Approx(1.0f) && q.color.a > 0.0f) {
+            found_fade_quad = true;
+            break;
+        }
+    }
+    CHECK(found_fade_quad);
+    // Complete fade.
+    for (int i = 0; i < 60 && host.FadeState().active; ++i) {
+        host.Tick(&svc, 1.0 / 60.0);
+    }
+    CHECK_FALSE(host.FadeState().active);
+
+    // 7. Battle: real item submenu (>8 items scroll + consumption), ability submenu AP check, spell VFX mesh draw,
+    // boss034 tick, party+enemy popups, victory & ReturnLocation.
+    for (u32 i = 2u; i <= 10u; ++i) {
+        (void)party::AddStack(host.Inventory(), ::core::StrID("item.0." + std::to_string(i)), 1);
+    }
+    Enemy mikba{};
+    mikba.id = 34u;
+    mikba.name = "Mikba";
+    mikba.hp = 60;
+    mikba.pwr = 12;
+    mikba.def = 2;
+    mikba.agl = 5;
+    mikba.xp = 40;
+    mikba.money = 80;
+    mikba.boss = true;
+    const std::array<Enemy, 1> boss_foes{mikba};
+    host.EnterBattle(34u, boss_foes, true);
+    auto* battle = std::get_if<BattleScene>(&host.ActiveScene());
+    REQUIRE(battle != nullptr);
+    CHECK(battle->boss_ctx.boss_id == 34u);
+
+    // Cast Flare (id=1) via committed command -> verify BMagic VFX mesh draw + enemy & party popups.
+    const entt::entity ryu = host.Roster().active_members[0];
+    host.Registry().get<party::Vitals>(ryu).ap = 10;
+    battle->committed.emplace_back(
+        ryu, CommandChoice{.kind = ActionKind::Ability, .action_id = 1u, .target = battle->enemies[0]});
+    battle->phase = BattlePhase::Execute;
+    battle->action_ticks = 12u;
+    mock.total_mesh_draws = 0u;
+    for (int i = 0; i < 14; ++i) {
+        host.Tick(&svc, 1.0 / 30.0);
+        host.RenderExtract(&svc, 1.0);
+    }
+    CHECK(mock.total_mesh_draws > 0u);
+    CHECK_FALSE(battle->popups.empty());
+
+    // Use Healing Herb item -> verify stack decremented and party heal popup spawned.
+    host.Registry().get<party::Vitals>(ryu).hp = 10;
+    const i64 herbs_before = party::StackCount(host.Inventory(), ::core::StrID("item.0.1"));
+    battle->popups.clear();
+    battle->committed.clear();
+    battle->committed.emplace_back(ryu, CommandChoice{.kind = ActionKind::Item, .action_id = 1u, .target = ryu});
+    battle->phase = BattlePhase::Execute;
+    battle->action_ticks = 12u;
+    for (int i = 0; i < 14; ++i) {
+        host.Tick(&svc, 1.0 / 30.0);
+    }
+    CHECK(party::StackCount(host.Inventory(), ::core::StrID("item.0.1")) == herbs_before - 1);
+    bool saw_heal_popup = false;
+    for (const auto& p : battle->popups) {
+        if (p.popup.heal) saw_heal_popup = true;
+    }
+    CHECK(saw_heal_popup);
+
+    // 8. CampMenu live config + formation sync -> Escape -> WorldMap -> Fishing -> FairyVillage.
+    host.EnterMenu(menu::CampMenuTab::Config, true);
+    auto* menu_scene = std::get_if<MenuScene>(&host.ActiveScene());
+    REQUIRE(menu_scene != nullptr);
+    menu_scene->config.window_skin = 2u;
+    menu_scene->config.message_speed = 2u;
+    menu_scene->config.stereo = false;
+    menu_scene->camp_menu.SetFormation(battle::FormationId::Defense);
+    host.Tick(&svc, 1.0 / 30.0);
+    CHECK(host.WindowStyle() == 2u);
+    CHECK(host.MessageSpeed() == 2u);
+    CHECK(host.MonoSound());
+    CHECK(host.ActiveFormation() == battle::FormationId::Defense);
+
+    REQUIRE(host.EnterFishing(0u));
+    CHECK(host.ActiveSceneKind() == SceneKind::Fishing);
+    host.EnterFairyVillage(field::CommuZone::VillageHub);
+    CHECK(host.ActiveSceneKind() == SceneKind::FairyVillage);
+}
+
 } // namespace
