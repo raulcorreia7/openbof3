@@ -237,7 +237,8 @@ TEST_CASE("bof3_ui real-disc VFS opens FIRST.EMI from BOF3_DISC or BOF3_DISC_DIR
     }
     if (const char* disc_cue = std::getenv("BOF3_DISC"); disc_cue != nullptr && disc_cue[0] != '\0') {
         if (std::filesystem::exists(disc_cue)) {
-            auto m = platform::MakeIsoMount(disc_cue);
+            auto m = std::filesystem::is_directory(disc_cue) ? platform::MakeDirectoryMount(disc_cue)
+                                                             : platform::MakeIsoMount(disc_cue);
             REQUIRE(m.has_value());
             check_mount(*m);
         }
