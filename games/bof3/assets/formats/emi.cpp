@@ -81,24 +81,24 @@ void ValidateIndex(const EmiArchive& archive, usize index) {
 
 } // namespace
 
-EmiArchive ParseEmi(std::span<const std::byte> bytes) {
-    if (bytes.size() < kEmiHeaderSize) Invalid("file is shorter than the header");
-    if (bytes.size() % kEmiSectorSize != 0) Invalid("container size is not sector aligned");
+EmiArchive ParseEmiToc(std::span<const std::byte> header_sector, u64 file_size) {
+    if (file_size < kEmiHeaderSize) Invalid("file is shorter than the header");
+    if (file_size % kEmiSectorSize != 0) Invalid("container size is not sector aligned");
+    if (header_sector.size() < kEmiSectorSize) Invalid("file is shorter than the header");
 
-    const auto count = wire::Read32(bytes, 0);
+    const auto count = wire::Read32(header_sector, 0);
     const auto table_end = static_cast<u64>(kEmiHeaderSize) + static_cast<u64>(count) * kEmiTocEntrySize;
     if (count == 0 || count > kMaxEmiEntries || table_end > kEmiSectorSize) {
         Invalid("entry table does not fit before data");
     }
-    if (table_end > bytes.size()) Invalid("entry table extends beyond end of file");
-    if (!std::equal(kEmiMagic.begin(), kEmiMagic.end(), bytes.begin() + kEmiMagicOffset)) {
+    if (table_end > file_size) Invalid("entry table extends beyond end of file");
+    if (!std::equal(kEmiMagic.begin(), kEmiMagic.end(), header_sector.begin() + kEmiMagicOffset)) {
         Invalid("bad magic");
     }
 
     EmiArchive archive;
-    archive.version = wire::Read32(bytes, kEmiVersionOffset);
+    archive.version = wire::Read32(header_sector, kEmiVersionOffset);
     archive.magic = kEmiMagic;
-    archive.header_padding.assign(bytes.begin() + static_cast<isize>(table_end), bytes.begin() + kEmiSectorSize);
     archive.entries.reserve(count);
 
     u64 offset = kEmiSectorSize;
@@ -106,24 +106,38 @@ EmiArchive ParseEmi(std::span<const std::byte> bytes) {
         const auto table_at = kEmiHeaderSize + index * kEmiTocEntrySize;
         EmiEntry entry;
         entry.offset = offset;
-        entry.size = wire::Read32(bytes, table_at);
-        entry.ram_ptr = wire::Read32(bytes, table_at + kTocRamPtrOffset);
-        entry.first_word = wire::Read32(bytes, table_at + kTocFirstWordOffset);
-        entry.file_type = wire::Read16(bytes, table_at + kTocFileTypeOffset);
-        entry.table_unknown = wire::Read16(bytes, table_at + kTocUnknownOffset);
+        entry.size = wire::Read32(header_sector, table_at);
+        entry.ram_ptr = wire::Read32(header_sector, table_at + kTocRamPtrOffset);
+        entry.first_word = wire::Read32(header_sector, table_at + kTocFirstWordOffset);
+        entry.file_type = wire::Read16(header_sector, table_at + kTocFileTypeOffset);
+        entry.table_unknown = wire::Read16(header_sector, table_at + kTocUnknownOffset);
 
         const auto end = offset + entry.size;
-        if (end < offset || end > bytes.size()) Invalid("entry extends beyond end of file");
+        if (end < offset || end > file_size) Invalid("entry extends beyond end of file");
         const auto aligned_end = AlignSector(end);
-        if (aligned_end > bytes.size()) Invalid("entry padding extends beyond end of file");
-        const auto payload_start = CheckedSize(offset);
+        if (aligned_end > file_size) Invalid("entry padding extends beyond end of file");
+        archive.entries.push_back(std::move(entry));
+        offset = aligned_end;
+    }
+    return archive;
+}
+
+EmiArchive ParseEmi(std::span<const std::byte> bytes) {
+    EmiArchive archive = ParseEmiToc(bytes, bytes.size());
+    const auto table_end =
+        static_cast<u64>(kEmiHeaderSize) + static_cast<u64>(archive.entries.size()) * kEmiTocEntrySize;
+    archive.header_padding.assign(bytes.begin() + static_cast<isize>(table_end), bytes.begin() + kEmiSectorSize);
+    u64 offset = kEmiSectorSize;
+    for (auto& entry : archive.entries) {
+        const auto end = entry.offset + entry.size;
+        const auto aligned_end = AlignSector(end);
+        const auto payload_start = CheckedSize(entry.offset);
         const auto payload_end = CheckedSize(end);
         const auto padding_end = CheckedSize(aligned_end);
         entry.payload.assign(bytes.begin() + static_cast<isize>(payload_start),
                              bytes.begin() + static_cast<isize>(payload_end));
         entry.padding.assign(bytes.begin() + static_cast<isize>(payload_end),
                              bytes.begin() + static_cast<isize>(padding_end));
-        archive.entries.push_back(std::move(entry));
         offset = aligned_end;
     }
     archive.trailing_padding.assign(bytes.begin() + static_cast<isize>(CheckedSize(offset)), bytes.end());

@@ -29,7 +29,9 @@ void LoadWorldMap(const CatalogSource& disc, WorldMapContent& map);
 void LowerPartyCatalog(const CatalogSource& disc, sim::PrototypeDb& db);
 std::vector<bof3::FieldMap> LoadAreas(const CatalogSource& disc);
 void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, const io::Vfs& overlays,
-                        bool has_overlays, bof3::GameContent& content);
+                        bool has_overlays, bof3::GameContent& content, std::shared_ptr<const DiscSource> reader = {});
+[[nodiscard]] bool LoadLazyAreaEncoded(const bof3::GameContent& content, u32 area_index,
+                                       std::shared_ptr<const std::vector<byte>>& out_bytes, Str* error = nullptr);
 std::vector<bof3::Item> LoadItems(const CatalogSource& disc);
 std::vector<bof3::Ability> LoadAbilities(const CatalogSource& disc);
 std::vector<bof3::Shop> LoadStores(const CatalogSource& disc);

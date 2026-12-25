@@ -6,6 +6,8 @@
 #include <expected>
 #include <filesystem>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace platform {
 
@@ -44,9 +46,16 @@ struct IsoSectorLayout {
 [[nodiscard]] std::expected<std::shared_ptr<const io::Mount>, io::VfsError>
 MakeIsoMount(const std::filesystem::path& path);
 
+struct IsoFileRecord {
+    std::string path;
+    core::u32 lba = 0u;
+    core::u32 size = 0u;
+};
+
 // Mounts an already-opened ISO-9660 / Mode-2 optical image ByteSource.
+// When out_entries is non-null, receives the normalized lowercase file records from the same directory walk.
 [[nodiscard]] std::expected<std::shared_ptr<const io::Mount>, io::VfsError>
-MakeIsoMount(std::shared_ptr<const io::ByteSource> backing);
+MakeIsoMount(std::shared_ptr<const io::ByteSource> backing, std::vector<IsoFileRecord>* out_entries = nullptr);
 
 // Resolves a CUE sheet's first Track 1 FILE target relative to the CUE directory.
 // Returns std::nullopt if the file is not a CUE sheet; returns VfsError if the CUE is invalid or

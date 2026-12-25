@@ -1,6 +1,7 @@
 #include "sound_internal.hpp"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <memory>
 #include <stdexcept>
@@ -138,13 +139,31 @@ struct ResolvedMediaIds {
 
 namespace {
 
-void IndexMusicTracksOnly(const DiscSource& disc, StrView path, std::vector<Track>& tracks) {
-    const auto archive = ReadArchive(disc, path);
-    for (const auto& file : archive.entries) {
-        if (file.file_type != kEmiTypeSep) continue;
-        const auto package = bof3::assets::formats::ParseSep(file.payload);
+void ReadEntryRange(io::ByteSource& source, const bof3::assets::formats::EmiEntry& entry, std::vector<byte>& buf) {
+    buf.resize(entry.size);
+    if (entry.size > 0u && !io::ReadExact(source, entry.offset, buf)) {
+        throw std::runtime_error("short EMI entry read");
+    }
+}
+
+void IndexMusicTracksOnly(const DiscSource& disc, StrView path, std::vector<byte>& sep_buf,
+                          std::vector<Track>& tracks) {
+    using bof3::assets::formats::kEmiSectorSize;
+    using bof3::assets::formats::ParseEmiToc;
+    auto file = disc.OpenFile(path);
+    if (!file) throw std::runtime_error(file.error());
+    const u64 file_size = (*file)->size();
+    if (file_size < kEmiSectorSize) throw std::runtime_error("invalid EMI archive: file is shorter than the header");
+    std::array<byte, kEmiSectorSize> toc_sector{};
+    if (!io::ReadExact(**file, 0u, toc_sector)) throw std::runtime_error("short disc file read: " + Str(path));
+    const auto toc = ParseEmiToc(toc_sector, file_size);
+    for (const auto& entry : toc.entries) {
+        if (entry.file_type != kEmiTypeSep) continue;
+        ReadEntryRange(**file, entry, sep_buf);
+        const auto package = bof3::assets::formats::ParseSep(sep_buf);
         for (u32 i = 0u; i < package.sequences.size(); ++i) {
-            if (sound::HasNotes(package.sequences[i])) tracks.push_back({Str(path), file.ram_ptr, i, TrackKind::Music});
+            if (sound::HasNotes(package.sequences[i]))
+                tracks.push_back({Str(path), entry.ram_ptr, i, TrackKind::Music});
         }
     }
 }
@@ -161,7 +180,8 @@ u32 FindMediaTrackId(Span<const Str> names, StrView target) noexcept {
 ResolvedMediaIds ResolveMediaCatalogIds(const DiscSource& disc, Span<const Str> scores,
                                         Span<const Str> battle_packages) {
     std::vector<Track> tracks;
-    for (const auto& file : disc.ListFiles(".emi")) IndexMusicTracksOnly(disc, file.path, tracks);
+    std::vector<byte> sep_buf;
+    for (const auto& file : disc.ListFiles(".emi")) IndexMusicTracksOnly(disc, file.path, sep_buf, tracks);
     IndexStreams(disc, tracks);
     std::ranges::sort(tracks, [](const Track& a, const Track& b) {
         return std::tie(a.kind, a.path, a.bank, a.index) < std::tie(b.kind, b.path, b.bank, b.index);

@@ -55,6 +55,8 @@ VabHeader ParseVabHeader(std::span<const std::byte> bytes);
 VabBody ParseVabBody(std::span<const std::byte> bytes);
 std::vector<std::byte> EncodeVabHeader(const VabHeader& header);
 std::vector<std::byte> EncodeVabBody(const VabBody& body);
+void ValidateVabBodyBytes(std::span<const std::byte> bytes);
 void ValidateBank(const VabHeader& header, const VabBody& body);
+void ValidateBank(const VabHeader& header, std::span<const std::byte> body_bytes);
 
 } // namespace bof3::assets::formats

@@ -37,8 +37,11 @@ void Synthetic() {
     audio.back() = byte{0xa5};
     auto body = ParseVabBody(audio);
     ValidateBank(header, body);
+    ValidateBank(header, std::span<const byte>{audio});
+    ValidateVabBodyBytes(audio);
     Require(EncodeVabBody(body) == audio, "ADPCM bytes");
     Reject([&] { ValidateBank(header, VabBody{}); });
+    Reject([&] { ValidateBank(header, std::span<const byte>{}); });
     for (auto offset : {0, 4, 12, 18, 20, 22, 64, 2100, 2594}) {
         auto bad = bytes;
         bad[offset] ^= byte{1};
@@ -46,9 +49,11 @@ void Synthetic() {
     }
     audio[0] = byte{0x50};
     Reject([&] { ParseVabBody(audio); });
+    Reject([&] { ValidateVabBodyBytes(audio); });
     audio[0] = byte{};
     audio.pop_back();
     Reject([&] { ParseVabBody(audio); });
+    Reject([&] { ValidateVabBodyBytes(audio); });
 }
 
 void Retail(const Disc& bin) {

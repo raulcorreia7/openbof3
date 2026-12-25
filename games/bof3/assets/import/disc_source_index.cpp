@@ -188,16 +188,11 @@ Expected<void, Str> Index::Overlay(const disc::Location& location) {
     return {};
 }
 
-Expected<Index, Str> IndexFiles(const disc::Location& location) {
+namespace {
+
+Expected<Index, Str> FinalizeIndex(const disc::Location& location, std::vector<DiscFileEntry> image_entries) {
     Index index;
-    if (location.image) {
-        auto files = disc::ImageFiles(*location.image);
-        if (!files) {
-            if (location.tree != disc::Tree::Complete) return std::unexpected(files.error());
-        } else {
-            index.entries = std::move(*files);
-        }
-    }
+    index.entries = std::move(image_entries);
     index.by_path.reserve(index.entries.size());
     for (usize i = 0; i < index.entries.size(); ++i) {
         if (!index.by_path.emplace(index.entries[i].path, i).second) {
@@ -213,6 +208,26 @@ Expected<Index, Str> IndexFiles(const disc::Location& location) {
         }
     }
     return index;
+}
+
+} // namespace
+
+Expected<Index, Str> IndexFiles(const disc::Location& location) {
+    std::vector<DiscFileEntry> image_entries;
+    if (location.image) {
+        auto files = disc::ImageFiles(*location.image);
+        if (!files) {
+            if (location.tree != disc::Tree::Complete) return std::unexpected(files.error());
+        } else {
+            image_entries = std::move(*files);
+        }
+    }
+    return FinalizeIndex(location, std::move(image_entries));
+}
+
+Expected<Index, Str> IndexFiles(const disc::Location& location, std::vector<DiscFileEntry> image_entries) {
+    std::ranges::sort(image_entries, {}, &DiscFileEntry::path);
+    return FinalizeIndex(location, std::move(image_entries));
 }
 
 } // namespace bof3::assets::import::disc_src

@@ -125,9 +125,10 @@ void AssignPartyGroup(const CatalogSource& disc, std::vector<RenderImage>& resul
 }
 
 RenderImage LoadDragonPose(const CatalogSource& disc, std::vector<RenderImage>& result,
-                           std::vector<BattleAnimation>* animations, const Str& path, bool mirror) {
+                           std::vector<BattleAnimation>* animations, const Str& path, bool mirror,
+                           Opt<SpriteData>* out_sprite = nullptr) {
     const auto archive = ReadArchive(disc, path);
-    const auto data = ParseSprite(Entry(archive, kUsaAddresses.sprites.front()));
+    auto data = ParseSprite(Entry(archive, kUsaAddresses.sprites.front()));
     if (data.Sections().size() != 1u) throw std::runtime_error("invalid dragon sprite " + path);
     const auto& part = data.Sections().front();
     if (animations) {
@@ -139,7 +140,9 @@ RenderImage LoadDragonPose(const CatalogSource& disc, std::vector<RenderImage>& 
         const auto* resident = use_resident ? &part.sheets.at(part.records.at(0).sheet) : nullptr;
         action.attack = Movement(part, kAttackRecord, mirror, resident);
     }
-    return Pose(part, 0u, 0u, mirror);
+    RenderImage pose = Pose(part, 0u, 0u, mirror);
+    if (out_sprite) out_sprite->emplace(std::move(data));
+    return pose;
 }
 
 void SelectKaiserClips(const ScriptSection& section, const SpriteAnimation*& idle_clip,
@@ -194,8 +197,8 @@ RenderImage LoadKaiserDragon(const CatalogSource& disc, BattleAnimation* anim) {
     return img;
 }
 
-void AppendExtendedSprites(const CatalogSource& disc, std::vector<RenderImage>& result,
-                           std::vector<BattleAnimation>* animations) {
+void AppendExtendedSprites(const CatalogSource& disc, Span<const Opt<SpriteData>> dragon_sprites,
+                           std::vector<RenderImage>& result, std::vector<BattleAnimation>* animations) {
     // Slot 50: Pajama Ryu battle stance (character 9 in bpld349.emi section 2).
     AppendSafe(result, animations, [&](BattleAnimation* anim) {
         const auto battle_cabin = ReadPackedGroup(disc, "bin/bplchar/bpld349.emi");
@@ -235,8 +238,10 @@ void AppendExtendedSprites(const CatalogSource& disc, std::vector<RenderImage>& 
     for (u32 form = 0; form < kDragonFormCount; ++form) {
         AppendSafe(result, animations, [&, form](BattleAnimation* anim) {
             const Str path = "bin/bplchar/drg0" + std::to_string(form) + "_00.emi";
-            const auto archive = ReadArchive(disc, path);
-            const auto data = ParseSprite(Entry(archive, kUsaAddresses.sprites.front()));
+            if (form >= dragon_sprites.size() || !dragon_sprites[form]) {
+                throw std::runtime_error("missing dragon sprite " + path);
+            }
+            const auto& data = *dragon_sprites[form];
             if (data.Sections().size() != 1u) throw std::runtime_error("invalid dragon sprite " + path);
             const auto& part = data.Sections().front();
             const usize alt_palette = part.palettes.size() > 1u ? 1u : 0u;
@@ -260,9 +265,11 @@ std::vector<RenderImage> PartySprites(const CatalogSource& disc, std::vector<Bat
     result.at(kShopSlot) = actors.Render(kShopActorId, 1u, true);
     result.at(kInnSlot) = actors.Render(kInnActorId, 1u, true);
 
+    std::array<Opt<SpriteData>, kDragonFormCount> dragon_sprites;
     for (u32 form = 0; form < kDragonFormCount; ++form) {
         const Str path = "bin/bplchar/drg0" + std::to_string(form) + "_00.emi";
-        result.push_back(LoadDragonPose(disc, result, animations, path, form == kMirroredDragonForm));
+        result.push_back(
+            LoadDragonPose(disc, result, animations, path, form == kMirroredDragonForm, &dragon_sprites[form]));
     }
     // The Dauna Mine Whelp has separate field and combat drawings.
     const AreaSprites mine(ReadArchive(disc, "bin/world00/area002.emi"));
@@ -280,7 +287,7 @@ std::vector<RenderImage> PartySprites(const CatalogSource& disc, std::vector<Bat
     result.push_back(Pose(pajamas, kWalkRecordDefault, 2u));
     result.push_back(Pose(pajamas, kWalkRecordDefault, kWalkFrameRight));
 
-    AppendExtendedSprites(disc, result, animations);
+    AppendExtendedSprites(disc, dragon_sprites, result, animations);
     return result;
 }
 

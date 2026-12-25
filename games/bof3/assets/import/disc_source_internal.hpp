@@ -42,5 +42,6 @@ struct Index {
 
 bool IsStream(StrView name);
 Expected<Index, Str> IndexFiles(const disc::Location& location);
+Expected<Index, Str> IndexFiles(const disc::Location& location, std::vector<DiscFileEntry> image_entries);
 
 } // namespace bof3::assets::import::disc_src

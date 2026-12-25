@@ -2,6 +2,7 @@
 #include <bof3/assets/formats/encounters.hpp>
 #include <bof3/assets/formats/texture.hpp>
 #include <bof3/assets/import/retail_tables.hpp>
+#include <bof3/assets/schema/cooked_content.hpp>
 #include <bof3/assets/schema/map_geometry.hpp>
 
 #include "catalog.hpp"
@@ -33,6 +34,8 @@ constexpr f32 kCornerHeightScale = 16.0f;
 constexpr usize kCornerBackRight = 3u;
 constexpr u8 kEmptyEncounterSlot = 255u;
 constexpr u32 kFieldLoadWorkerThreads = 0u;
+constexpr usize kLazyAreaCacheEntries = 16u;
+constexpr usize kLazyAreaCacheBytes = usize{32} * 1024u * 1024u;
 
 FieldTexture DecodeTerrain(const EmiArchive& archive, ByteSpan executable, FieldMap& area) {
     const auto map = ParseArea(Entry(archive, kUsaAddresses.map));
@@ -174,6 +177,7 @@ std::vector<FieldMap> FieldCatalog(const CatalogSource& disc) {
 }
 
 struct LazyAreaSource {
+    std::shared_ptr<const DiscSource> reader;
     io::Vfs files;
     std::vector<DiscFileEntry> index;
     io::Vfs overlays;
@@ -182,6 +186,19 @@ struct LazyAreaSource {
     std::vector<byte> executable;
     std::vector<byte> battle_module;
     mutable std::mutex mutex;
+    mutable core::BoundedLRUCache<u32, std::shared_ptr<const std::vector<byte>>> encoded_cache{kLazyAreaCacheEntries,
+                                                                                               kLazyAreaCacheBytes};
+
+    [[nodiscard]] FieldMap DecodeLocked(u32 area_index) const {
+        const io::Vfs* overlay_ptr = has_overlays ? &overlays : nullptr;
+        const CatalogSource disc =
+            reader ? CatalogSource(*reader, overlay_ptr) : CatalogSource(files, index, overlay_ptr);
+        FieldMap decoded = DecodeArea(disc, area_files[area_index], executable, battle_module, area_index);
+        std::erase_if(decoded.placements, [&](const bof3::Placement& p) {
+            return p.kind == bof3::PlacementKind::Warp && !p.return_to_previous && p.value >= area_files.size();
+        });
+        return decoded;
+    }
 
     bool Decode(u32 area_index, FieldMap& out, Str* error) const noexcept {
         if (area_index >= area_files.size()) {
@@ -190,11 +207,41 @@ struct LazyAreaSource {
         }
         try {
             std::lock_guard lock(mutex);
-            const CatalogSource disc(files, index, has_overlays ? &overlays : nullptr);
-            out = DecodeArea(disc, area_files[area_index], executable, battle_module, area_index);
-            std::erase_if(out.placements, [&](const bof3::Placement& p) {
-                return p.kind == bof3::PlacementKind::Warp && !p.return_to_previous && p.value >= area_files.size();
-            });
+            if (auto* hit = encoded_cache.find(area_index); hit != nullptr && *hit != nullptr) {
+                auto decoded = bof3::DecodeFieldMap(**hit);
+                if (decoded) {
+                    out = std::move(*decoded);
+                    return true;
+                }
+            }
+            out = DecodeLocked(area_index);
+            return true;
+        } catch (const std::exception& e) {
+            if (error != nullptr) *error = e.what();
+            return false;
+        } catch (...) {
+            if (error != nullptr) *error = "unknown error decoding area";
+            return false;
+        }
+    }
+
+    bool LoadEncoded(u32 area_index, std::shared_ptr<const std::vector<byte>>& out_bytes, Str* error) const noexcept {
+        if (area_index >= area_files.size()) {
+            if (error != nullptr) *error = "area index out of range";
+            return false;
+        }
+        try {
+            std::lock_guard lock(mutex);
+            if (auto* hit = encoded_cache.find(area_index); hit != nullptr && *hit != nullptr) {
+                out_bytes = *hit;
+                return true;
+            }
+            const FieldMap decoded = DecodeLocked(area_index);
+            auto encoded = bof3::EncodeFieldMap(decoded);
+            const usize cost = encoded.size();
+            auto shared = std::make_shared<const std::vector<byte>>(std::move(encoded));
+            if (cost <= kLazyAreaCacheBytes) (void)encoded_cache.Put(area_index, shared, cost);
+            out_bytes = std::move(shared);
             return true;
         } catch (const std::exception& e) {
             if (error != nullptr) *error = e.what();
@@ -219,13 +266,16 @@ std::vector<bof3::FieldMap> LoadAreas(const CatalogSource& disc) {
 }
 
 void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, const io::Vfs& overlays,
-                        bool has_overlays, bof3::GameContent& content) {
+                        bool has_overlays, bof3::GameContent& content, std::shared_ptr<const DiscSource> reader) {
     auto state = std::make_shared<LazyAreaSource>();
+    state->reader = std::move(reader);
     state->files = files;
     state->index.assign(index.begin(), index.end());
     state->overlays = overlays;
     state->has_overlays = has_overlays;
-    const CatalogSource disc(state->files, state->index, state->has_overlays ? &state->overlays : nullptr);
+    const io::Vfs* overlay_ptr = state->has_overlays ? &state->overlays : nullptr;
+    const CatalogSource disc = state->reader ? CatalogSource(*state->reader, overlay_ptr)
+                                             : CatalogSource(state->files, state->index, overlay_ptr);
     auto area_files = disc.ListFiles(".emi");
     std::erase_if(area_files, [](const DiscFileEntry& f) {
         return !std::filesystem::path(f.path).filename().string().starts_with("area");
@@ -250,6 +300,11 @@ void BindLazyAreaLoader(const io::Vfs& files, Span<const DiscFileEntry> index, c
     content.area_source_ctx = state.get();
     content.load_area_fn = &DecodeLazyAreaThunk;
     content.area_source = std::move(state);
+}
+bool LoadLazyAreaEncoded(const bof3::GameContent& content, u32 area_index,
+                         std::shared_ptr<const std::vector<byte>>& out_bytes, Str* error) {
+    if (content.area_source_ctx == nullptr || content.load_area_fn != &DecodeLazyAreaThunk) return false;
+    return static_cast<const LazyAreaSource*>(content.area_source_ctx)->LoadEncoded(area_index, out_bytes, error);
 }
 } // namespace bof3::assets::import
 

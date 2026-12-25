@@ -523,6 +523,14 @@ TEST_CASE("retail_adapter_test: c11_importer_abi_and_schema_prototype_keys") {
     REQUIRE(hdr.has_value());
     CHECK(hdr->schema == bof3::GameContent::kSchema);
     CHECK(hdr->area_count > 0u);
+    REQUIRE_MESSAGE(bof3_importer_read_chunk(handle, "cooked/bof3/areas/0024.bin", &view, err, sizeof(err)), err);
+    REQUIRE(view.data != nullptr);
+    const std::vector<u8> area24_first(view.data, view.data + view.size);
+    REQUIRE_MESSAGE(bof3_importer_read_chunk(handle, "cooked/bof3/areas/0000.bin", &view, err, sizeof(err)), err);
+    REQUIRE(view.size > 0u);
+    REQUIRE_MESSAGE(bof3_importer_read_chunk(handle, "cooked/bof3/areas/0024.bin", &view, err, sizeof(err)), err);
+    REQUIRE(view.size == area24_first.size());
+    CHECK(std::equal(area24_first.begin(), area24_first.end(), view.data));
     CHECK_FALSE(bof3_importer_read_chunk(handle, "cooked/bof3/unknown.bin", &view, err, sizeof(err)));
     bof3_importer_close(handle);
 }

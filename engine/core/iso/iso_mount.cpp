@@ -440,7 +440,8 @@ std::expected<fs::path, VfsError> ResolveCueTrackPath(const fs::path& cue_path) 
     return *resolved;
 }
 
-std::expected<std::shared_ptr<const Mount>, VfsError> MakeIsoMount(std::shared_ptr<const ByteSource> backing) {
+std::expected<std::shared_ptr<const Mount>, VfsError> MakeIsoMount(std::shared_ptr<const ByteSource> backing,
+                                                                   std::vector<IsoFileRecord>* out_entries) {
     if (!backing) return std::unexpected(VfsError::Io);
     auto pvd = ProbePvd(*backing);
     if (!pvd) return std::unexpected(pvd.error());
@@ -453,6 +454,14 @@ std::expected<std::shared_ptr<const Mount>, VfsError> MakeIsoMount(std::shared_p
         IsoEntry folder = std::move(indexer.pending_dirs.back());
         indexer.pending_dirs.pop_back();
         if (!indexer.WalkDirectory(folder)) return std::unexpected(VfsError::Corrupt);
+    }
+
+    if (out_entries) {
+        out_entries->clear();
+        out_entries->reserve(indexer.files.size());
+        for (const IsoEntry& entry : indexer.files) {
+            out_entries->push_back(IsoFileRecord{entry.path, entry.lba, entry.logical_size});
+        }
     }
 
     std::vector<std::string_view> raw_names;
