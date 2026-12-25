@@ -387,6 +387,9 @@ bool Renderer::Impl::RenderHdPost(CommandListHandle cmd, TextureHandle target, U
     if (!ok || (use_bloom && !RenderBloomPasses(cmd))) return false;
     if (!RenderCompositePass(cmd, target, use_bloom)) return false;
 
+    const bool has_ui_overlay = std::ranges::any_of(
+        scene.batches, [](const Batch& batch) { return batch.count > 0u && batch.layer >= kUiOverlayMinLayer; });
+    if (!has_ui_overlay) return true;
     const std::array out_targets{target};
     device.CmdBeginPass(cmd, {"ui_overlay", out_targets, depth, false, clear, false, 1.0f});
     ok = RenderBatchRange(cmd, extent, full_rect, false, false, true);
