@@ -22,13 +22,17 @@ FieldMap MakeTestArea(u32 width = 12u, u32 height = 12u) {
     area.cell_flags.assign(count, CellFlags::None);
     area.cell_codes.assign(count, 0u);
     area.corner_heights.assign(count, {0.0f, 0.0f, 0.0f, 0.0f});
-    // Mark border wall at x=10
-    for (u32 z = 0u; z < height; ++z) {
-        area.cell_flags[static_cast<usize>(z) * width + 10u] = CellFlags::Blocked;
-        area.cell_codes[static_cast<usize>(z) * width + 10u] = 0x10u;
+    // Mark border wall at x=10 when within bounds.
+    if (width > 10u) {
+        for (u32 z = 0u; z < height; ++z) {
+            area.cell_flags[static_cast<usize>(z) * width + 10u] = CellFlags::Blocked;
+            area.cell_codes[static_cast<usize>(z) * width + 10u] = 0x10u;
+        }
     }
     // Berry tree cell code (0xF6 -> (u8)(0xF6 + 0x0A) == 0 < 2 -> BerryTree) at (6, 5)
-    area.cell_codes[5u * width + 6u] = 0xF6u;
+    if (width > 6u && height > 5u) {
+        area.cell_codes[5u * width + 6u] = 0xF6u;
+    }
     return area;
 }
 
