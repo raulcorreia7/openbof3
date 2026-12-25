@@ -19,6 +19,7 @@
 #include <engine/core/utf8.hpp>
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <future>
 #include <utility>

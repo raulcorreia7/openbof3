@@ -5,8 +5,8 @@
 #include <engine/core/types.hpp>
 #include <openbof/contract.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <array>
+#include <utility>
 #include <vector>
 
 namespace bof3::story {
@@ -153,7 +153,7 @@ private:
 
     std::vector<PsxPrimitive> m_prims{};
     std::array<PaletteFadeSlot, kPsxPaletteFadeSlots> m_palette_fades{};
-    ankerl::unordered_dense::map<u32, u16> m_cell_palettes{};
+    std::vector<std::pair<u32, u16>> m_cell_palettes{};
 };
 
 } // namespace bof3::story

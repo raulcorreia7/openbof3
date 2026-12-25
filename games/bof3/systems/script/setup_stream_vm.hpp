@@ -4,7 +4,6 @@
 #include <bof3/systems/core/setup_script.hpp>
 #include <engine/core/types.hpp>
 
-#include <ankerl/unordered_dense.h>
 #include <array>
 #include <vector>
 
@@ -50,6 +49,8 @@ struct SetupRecord {
     std::vector<u8> payload{};
 };
 
+inline constexpr usize kSetupFlagTableSize = 256u;
+
 struct SetupStreamState {
     u8 scenario_id = 0u;
     u8 scenario_state = 0u;
@@ -57,12 +58,12 @@ struct SetupStreamState {
     u8 cell_type = 0u;
     u8 leader_id = 0u;
     std::array<u8, kSetupScriptVarCount> script_vars{};
-    ankerl::unordered_dense::map<u32, bool> scene_flags{};
-    ankerl::unordered_dense::map<u32, bool> scenario_flags{};
-    ankerl::unordered_dense::map<u32, bool> event_flags{};
-    ankerl::unordered_dense::map<u32, bool> party_flags{};
-    ankerl::unordered_dense::map<u32, bool> vital_items{};
-    ankerl::unordered_dense::map<u32, bool> genes_found{};
+    std::array<bool, kSetupFlagTableSize> scene_flags{};
+    std::array<bool, kSetupFlagTableSize> scenario_flags{};
+    std::array<bool, kSetupFlagTableSize> event_flags{};
+    std::array<bool, kSetupFlagTableSize> party_flags{};
+    std::array<bool, kSetupFlagTableSize> vital_items{};
+    std::array<bool, kSetupFlagTableSize> genes_found{};
 };
 
 struct SetupStreamResult {

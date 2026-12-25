@@ -13,7 +13,7 @@
 #include <engine/sim/event_bus.hpp>
 #include <openbof/contract.hpp>
 
-#include <ankerl/unordered_dense.h>
+#include <utility>
 #include <vector>
 
 namespace bof3::field {
@@ -151,7 +151,7 @@ public:
     void DismissCatchCard() noexcept;
     bool PurchaseManilloTrade(u32 trade_id, party::Inventory* inventory, bool use_coins = false);
     void AddCoins(u32 coins) noexcept { m_coins += coins; }
-    void GrantFish(u32 fish_id, u32 quantity) noexcept { m_fish_bag[fish_id] += quantity; }
+    void GrantFish(u32 fish_id, u32 quantity);
 
     FishingRenderStats Render(story::PsxPrimEmitter& emitter, u64 atlas_texture_id = 0xA0300001ULL) const;
 
@@ -205,8 +205,8 @@ private:
     std::vector<FishingSpotDef> m_spots{};
     std::vector<ActiveFishActor> m_active_fish{};
 
-    ankerl::unordered_dense::map<u32, u32> m_record_cm{};
-    ankerl::unordered_dense::map<u32, u32> m_fish_bag{};
+    std::vector<std::pair<u32, u32>> m_record_cm{};
+    std::vector<std::pair<u32, u32>> m_fish_bag{};
 
     bof3::core::GameRand m_rng{kDefaultSeed};
     FishingPhase m_phase = FishingPhase::SpotSelect;

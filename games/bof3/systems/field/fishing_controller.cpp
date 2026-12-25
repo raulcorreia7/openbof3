@@ -284,9 +284,16 @@ void FishingController::CompleteCatch(sim::EventBus* events) {
     const u32 pts = spec != nullptr ? spec->points : kDefaultFishPoints;
     const u32 prev_rec = RecordCm(fish.fish_id);
     const bool is_new = fish.size_cm > prev_rec;
-    if (is_new) m_record_cm[fish.fish_id] = fish.size_cm;
+    if (is_new) {
+        auto it = std::ranges::find_if(m_record_cm, [id = fish.fish_id](const auto& e) { return e.first == id; });
+        if (it != m_record_cm.end()) {
+            it->second = fish.size_cm;
+        } else {
+            m_record_cm.emplace_back(fish.fish_id, fish.size_cm);
+        }
+    }
 
-    m_fish_bag[fish.fish_id] += 1u;
+    GrantFish(fish.fish_id, 1u);
     m_total_points += pts;
     m_coins += std::max(1u, pts / kPointsPerCoin);
     m_last_catch = CatchRecord{

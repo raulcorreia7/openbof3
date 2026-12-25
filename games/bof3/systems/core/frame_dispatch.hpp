@@ -60,69 +60,12 @@ struct AreaFrameSteps {
     StepFn area_scene_draw;
 };
 
-inline void RunSceneFrame(const SceneFrameSteps& steps) {
-    steps.party_run_frame();
-    steps.camera_update();
-    steps.area_draw_indicator();
-    steps.area_update_party();
-    steps.area_queue_party_draw();
-    steps.area_assign_draw_layers();
-    steps.actor_dispatch_all();
-    steps.actor_palette_fades_apply();
-    steps.area_scene_draw();
-}
-
-inline void RunMenuUpdateFrame(const MenuFrameSteps& steps) {
-    steps.game_scenario_update();
-    steps.menu_dispatch_step();
-    steps.ui_panel_update_tasks();
-}
-
-inline void RunFieldFrame(const FieldFrameSteps& steps) {
-    steps.camera_update();
-    steps.area_update_party();
-    steps.area_queue_party_draw();
-    steps.area_queue_actors();
-    steps.actor_dispatch_all();
-    steps.area_scene_draw();
-    steps.ui_panel_update_tasks();
-    steps.menu_dispatch_screen();
-}
-
-inline void RunTwoStepFrame(const TwoStepFrame& steps) {
-    steps.update();
-    steps.ui_panel_update_tasks();
-}
-
-inline void RunAreaFrame(const AreaFrameSteps& steps) {
-    steps.actor_update_scroll_mode();
-    steps.area_step_party_actors();
-    steps.party_run_frame();
-    steps.actor_run_interactions();
-    steps.camera_update();
-    steps.area_update_party();
-    steps.area_queue_party_draw();
-    steps.area_queue_actors();
-    steps.actor_dispatch_all();
-    steps.gfx_palette_update_animations();
-    steps.actor_palette_fades_apply();
-    steps.area_scene_draw();
-}
-
-inline void RunAreaScenarioFrame(const AreaFrameSteps& steps) {
-    steps.game_scenario_update();
-    steps.ui_panel_update_tasks();
-    RunAreaFrame(steps);
-}
-
-inline void RunAreaLoadingFrame(const AreaFrameSteps& steps) {
-    steps.camera_update();
-    steps.area_update_party();
-    steps.area_queue_party_draw();
-    steps.area_queue_actors();
-    steps.actor_dispatch_all();
-    steps.actor_palette_fades_apply();
-    steps.area_scene_draw();
-}
+void RunSceneFrame(const SceneFrameSteps& steps);
+void RunMenuUpdateFrame(const MenuFrameSteps& steps);
+void RunFieldFrame(const FieldFrameSteps& steps);
+void RunTwoStepFrame(const TwoStepFrame& steps);
+void RunAreaFrame(const AreaFrameSteps& steps);
+void RunAreaScenarioFrame(const AreaFrameSteps& steps);
+void RunAreaLoadingFrame(const AreaFrameSteps& steps);
 
 } // namespace bof3::frame

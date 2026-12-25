@@ -41,28 +41,6 @@ struct Host {
     void (*select_script)(void* user, u8 slot){};
 };
 
-inline void StartIcon(Host& h) noexcept {
-    IconState s = h.read_self(h.user);
-    s.draw_layer = kDefaultDrawLayer;
-    s.sheet_page = kDefaultSheetPage;
-    s.sheet_row = kDefaultSheetRow;
-    s.active_flags = kDefaultActiveFlags;
-    s.clut_select = kDefaultClutSelect;
-    s.palette_8bit = kDefaultPalette8Bit;
-    s.rotation = 0u;
-    s.script_section = kDefaultScriptSection;
-    s.mirror = 0u;
-    s.script_record = kDefaultScriptRecord;
-    s.pos_z = 0;
-
-    const i16 row_base = h.panel_row_base(h.user);
-    const u8 slot = h.combo_entry(h.user, static_cast<i32>(row_base) + static_cast<i32>(s.arg_count), s.timer);
-    if (slot != kSlotNone) {
-        h.select_script(h.user, slot);
-    }
-    h.set_panel_saved_row(h.user, row_base);
-    s.header_mode = static_cast<u8>(s.header_mode + 1u);
-    h.write_self(h.user, s);
-}
+void StartIcon(Host& h) noexcept;
 
 } // namespace bof3::core::battle::command_grid_icon

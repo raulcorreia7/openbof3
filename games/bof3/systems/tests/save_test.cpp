@@ -1,16 +1,50 @@
 #include <bof3/systems/save/memory_card.hpp>
 #include <bof3/systems/save/ps1_save_data.hpp>
 #include <bof3/systems/save/world_snapshot.hpp>
-#include <engine/core/io/memory_mount.hpp>
 #include <engine/core/save/vfs_save_store.hpp>
+#include <engine/core/vfs/vfs_mount.hpp>
 
 #include <cstring>
 #include <doctest/doctest.h>
+#include <map>
 
 using namespace bof3::save;
 using namespace core;
 
 namespace {
+
+class InMemoryWritableMount final : public io::WritableMount {
+public:
+    std::expected<io::EntryInfo, io::VfsError> Stat(std::string_view path) const override {
+        const auto it = m_files.find(std::string{path});
+        if (it == m_files.end()) return std::unexpected(io::VfsError::NotFound);
+        return io::EntryInfo{.size = it->second.size(), .directory = false};
+    }
+    std::expected<std::unique_ptr<io::ByteSource>, io::VfsError> Open(std::string_view path) const override {
+        const auto it = m_files.find(std::string{path});
+        if (it == m_files.end()) return std::unexpected(io::VfsError::NotFound);
+        return std::make_unique<io::MemorySource>(std::span<const std::byte>{it->second});
+    }
+    std::expected<std::vector<io::DirEntry>, io::VfsError> List(std::string_view) const override {
+        std::vector<io::DirEntry> out;
+        for (const auto& [name, data] : m_files) {
+            (void)data;
+            out.push_back(io::DirEntry{.name = name, .directory = false});
+        }
+        return out;
+    }
+    std::expected<void, io::VfsError> Replace(std::string_view path, std::span<const std::byte> bytes) const override {
+        m_files[std::string{path}].assign(bytes.begin(), bytes.end());
+        return {};
+    }
+    std::expected<void, io::VfsError> Remove(std::string_view path) const override {
+        m_files.erase(std::string{path});
+        return {};
+    }
+
+private:
+    mutable std::map<std::string, std::vector<std::byte>> m_files;
+};
 
 RetailSaveData MakeSampleRetailSave(u16 area_id, u32 zenny, u8 level, u8 hours) {
     RetailSaveData sd{};
@@ -275,7 +309,7 @@ TEST_CASE(
     REQUIRE(loaded_from_store.has_value());
     CHECK(*loaded_from_store == src);
 
-    auto mem_mount = std::make_shared<io::MemoryMount>();
+    auto mem_mount = std::make_shared<InMemoryWritableMount>();
     io::VFSSaveStore vfs_store{
         mem_mount,
         io::VFSSaveStoreOptions{.profile_id = "player1", .archive_path = "bof3_saves.obsz", .compress_zstd = true}};

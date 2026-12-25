@@ -11,7 +11,6 @@
 #include <engine/core/math.hpp>
 #include <engine/core/strings.hpp>
 
-#include <filesystem>
 #include <functional>
 #include <memory>
 #include <vector>

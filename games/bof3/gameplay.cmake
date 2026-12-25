@@ -1,24 +1,26 @@
 # Pure rules can run in a conversion's own world without the campaign or host.
 include("${CMAKE_CURRENT_LIST_DIR}/../../engine/core/scalars.cmake")
 add_library(bof3_gameplay STATIC
-	systems/battle/bmagic_rules.cpp
-	systems/battle/boss_rules.cpp
+	systems/core/core_rules.cpp
+	systems/party/party_rules.cpp
+	systems/party/personal_actions.cpp
+	systems/field/actor_rules.cpp
 	systems/field/dialogue.cpp
 	systems/field/dialogue_eval.cpp
 	systems/field/dialogue_validate.cpp
-	systems/party/personal_actions.cpp
+	systems/field/walk_rules.cpp
+	systems/battle/battle_rules.cpp
+	systems/battle/bmagic_rules.cpp
+	systems/battle/boss_rules.cpp
+	story/prologue/prologue_rules.cpp
+	story/childhood/childhood_rules.cpp
+	story/adult/adult_rules.cpp
 )
 add_library(bof3::gameplay ALIAS bof3_gameplay)
 target_compile_features(bof3_gameplay PUBLIC cxx_std_23)
 set_target_properties(bof3_gameplay PROPERTIES EXPORT_NAME Gameplay POSITION_INDEPENDENT_CODE ON)
 add_library(OpenBOF::Gameplay ALIAS bof3_gameplay)
 target_link_libraries(bof3_gameplay PUBLIC $<BUILD_INTERFACE:engine::scalars>)
-# Staged build-dir compat headers for external tests/properties/gameplay.cpp (read-only during parallel work).
-set(_gameplay_compat_dir "${CMAKE_CURRENT_BINARY_DIR}/gameplay_compat_include")
-foreach(_hdr IN ITEMS character_stats.hpp inventory_rules.hpp roster.hpp)
-	file(WRITE "${_gameplay_compat_dir}/bof3/rules/${_hdr}" "#pragma once\n#include <bof3/systems/party/${_hdr}>\n")
-endforeach()
-target_include_directories(bof3_gameplay INTERFACE $<BUILD_INTERFACE:${_gameplay_compat_dir}>)
 if(TARGET engine::warnings)
 	target_link_libraries(bof3_gameplay PRIVATE $<BUILD_INTERFACE:engine::warnings>)
 endif()
@@ -158,9 +160,9 @@ install(EXPORT OpenBOFGameplayTargets FILE OpenBOFGameplayConfig.cmake
 )
 
 if(OPENBOF_GAMEPLAY_BENCHMARK AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-	include(../../cmake/nanobench.cmake)
 	add_executable(gameplay_bench benchmarks/gameplay_bench.cpp)
-	target_link_libraries(gameplay_bench PRIVATE bof3::gameplay nanobench)
+	target_link_libraries(gameplay_bench PRIVATE bof3::gameplay)
+	target_include_directories(gameplay_bench SYSTEM PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../../third_party/nanobench/include")
 	target_compile_features(gameplay_bench PRIVATE cxx_std_23)
 	if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 		target_compile_options(gameplay_bench PRIVATE -Wall -Wextra -Wconversion)
@@ -171,4 +173,5 @@ if(BUILD_TESTING AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 	target_link_libraries(bof3_gameplay_consumer_test PRIVATE bof3::gameplay)
 	target_compile_features(bof3_gameplay_consumer_test PRIVATE cxx_std_23)
 	add_test(NAME bof3_gameplay_consumer_test COMMAND bof3_gameplay_consumer_test)
+	add_custom_target(gameplay_check DEPENDS bof3_gameplay bof3_gameplay_consumer_test)
 endif()

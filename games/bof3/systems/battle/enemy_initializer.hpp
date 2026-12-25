@@ -67,28 +67,6 @@ struct Host {
     void (*increment_enemy_count)(void* user){};
 };
 
-inline void InitEnemy(Host& h, u8 enemy_slot, u16 enemy_index, i32 x, i32 y) noexcept {
-    h.arm_self(h.user, enemy_slot);
-    const EncounterInfo info = h.encounter_info(h.user, enemy_index);
-    const bool special = info.scene_id == kSpecialSceneIdA || info.scene_id == kSpecialSceneIdB;
-
-    EnemySlotState s{};
-    s.flags = special ? kSpecialBossFlags : kActorFlagInUse;
-    s.draw_layer = kDefaultEnemyLayer;
-    s.slot = static_cast<u8>(enemy_slot + kEnemySlotBase);
-    s.facing = static_cast<u8>(h.scroll_dir(h.user) ^ 2u);
-    s.script_record = kScriptRecordUnset;
-    s.pos_x = x;
-    s.pos_y = y;
-    s.pos_z_int = h.sample_height(h.user, x, y);
-    s.scene_id = info.scene_id;
-
-    h.write_slot(h.user, enemy_slot, s);
-    h.select_scene_record(h.user, info.scene_id);
-    h.load_enemy_battler(h.user, enemy_slot, enemy_index);
-    h.set_panel_offset(h.user, enemy_slot, enemy_index);
-    h.set_identified(h.user, enemy_slot, h.is_enemy_defeated(h.user, info.enemy_type));
-    h.increment_enemy_count(h.user);
-}
+void InitEnemy(Host& h, u8 enemy_slot, u16 enemy_index, i32 x, i32 y) noexcept;
 
 } // namespace bof3::core::battle::enemy_initializer

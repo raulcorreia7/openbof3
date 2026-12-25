@@ -199,39 +199,9 @@ struct Host {
     u16 (*message_request)(void* user){};
 };
 
-inline void ReturnToStart(Host& h) noexcept {
-    h.cursor->sub_step = 0u;
-    h.cursor->step = 0;
-}
-
-inline void FinishScriptAndReset(Host& h, bool clear_all_vars) noexcept {
-    if (clear_all_vars) {
-        h.vars->ClearAll();
-    } else {
-        h.vars->ClearExceptChoice();
-    }
-    h.clear_script(h.user);
-    ReturnToStart(h);
-}
-
-inline void WaitMessage(Host& h, u32 msg_id, u8 next_step) noexcept {
-    h.start_message(h.user, msg_id);
-    h.set_game_request(h.user, kRequestMessage);
-    h.cursor->sub_step = next_step;
-}
-
-inline void ShowWarningStep(Host& h, u32 msg_id, i8 next_step) noexcept {
-    if (h.cursor->sub_step == 0u) {
-        h.start_message(h.user, msg_id);
-        h.set_game_request(h.user, kRequestMessage);
-        h.cursor->sub_step = 1u;
-        return;
-    }
-    if (h.cursor->sub_step == 1u && h.game_request(h.user) != kRequestMessage) {
-        h.clear_script(h.user);
-        h.cursor->sub_step = 0u;
-        h.cursor->step = next_step;
-    }
-}
+void ReturnToStart(Host& h) noexcept;
+void FinishScriptAndReset(Host& h, bool clear_all_vars) noexcept;
+void WaitMessage(Host& h, u32 msg_id, u8 next_step) noexcept;
+void ShowWarningStep(Host& h, u32 msg_id, i8 next_step) noexcept;
 
 } // namespace bof3::story

@@ -43,96 +43,16 @@ struct PartyLadder {
     void (*climb_down)(const Rules&, const ClimbEffects&) = &party_ladder::ClimbDownStep;
     void (*jump_off)(Rules, const ClimbEffects&) = &party_ladder::JumpOffStep;
 
-    void (*mount)(const PartyLadder&, MountPhase, const ClimbEffects&) = [](const PartyLadder& self, MountPhase phase,
-                                                                            const ClimbEffects& fx) {
-        switch (phase) {
-        case MountPhase::ApproachBegin:
-            self.mount_approach_begin(self.rules, fx);
-            if (fx.leader() && fx.can_scroll()) fx.scroll_walk();
-            fx.set_phase(static_cast<u32>(MountPhase::Approach));
-            break;
-        case MountPhase::Approach:
-            if (self.mount_approach(self.rules, fx)) fx.set_phase(static_cast<u32>(MountPhase::Turn));
-            break;
-        case MountPhase::Turn:
-            if (self.mount_turn(self.rules, fx)) fx.set_phase(static_cast<u32>(MountPhase::TurnWait));
-            break;
-        case MountPhase::TurnWait:
-            if (self.mount_turn_wait(self.rules, fx)) fx.set_phase(static_cast<u32>(MountPhase::Lower));
-            break;
-        case MountPhase::Lower:
-            if (self.mount_lower(self.rules, fx)) {
-                fx.set_step(ClimbStep::Ladder);
-                fx.set_phase(static_cast<u32>(MountPhase::ApproachBegin));
-            }
-            break;
-        }
-    };
+    static void DefaultMount(const PartyLadder& self, MountPhase phase, const ClimbEffects& fx);
+    static void DefaultDismount(const PartyLadder& self, DismountPhase phase, const ClimbEffects& fx);
+    static void DefaultClimbLadder(const PartyLadder& self, ClimbMode mode, const ClimbEffects& fx);
+    static void DefaultClimb(const PartyLadder& self, ClimbMode mode, ClimbStep step, u32 phase,
+                             const ClimbEffects& fx);
 
-    void (*dismount)(const PartyLadder&, DismountPhase,
-                     const ClimbEffects&) = [](const PartyLadder& self, DismountPhase phase, const ClimbEffects& fx) {
-        switch (phase) {
-        case DismountPhase::Begin:
-            self.dismount_begin(self.rules, fx);
-            fx.set_phase(static_cast<u32>(DismountPhase::Rise));
-            break;
-        case DismountPhase::Rise:
-            if (self.dismount_rise(self.rules, fx)) fx.set_phase(static_cast<u32>(DismountPhase::ExitBegin));
-            break;
-        case DismountPhase::ExitBegin:
-            if (self.dismount_exit_begin(self.rules, fx)) {
-                if (fx.leader() && fx.can_scroll()) fx.scroll_walk();
-                fx.set_phase(static_cast<u32>(DismountPhase::Exit));
-            }
-            break;
-        case DismountPhase::Exit:
-            (void)self.dismount_exit(self.rules, fx);
-            break;
-        }
-    };
-
-    void (*climb_ladder)(const PartyLadder&, ClimbMode,
-                         const ClimbEffects&) = [](const PartyLadder& self, ClimbMode mode, const ClimbEffects& fx) {
-        const ClimbInput input =
-            mode == ClimbMode::Leader ? fx.leader_input() : self.follower_action(self.rules, fx.follower_guide());
-        switch (input) {
-        case ClimbInput::Up:
-            self.climb_up(self.rules, fx);
-            break;
-        case ClimbInput::Down:
-            self.climb_down(self.rules, fx);
-            break;
-        case ClimbInput::JumpOff:
-            self.jump_off(self.rules, fx);
-            break;
-        case ClimbInput::None:
-            break;
-        }
-        if (mode == ClimbMode::Leader && fx.can_scroll()) {
-            fx.scroll_advance(fx.height());
-            fx.scroll_walk();
-        }
-    };
-
-    void (*climb)(const PartyLadder&, ClimbMode, ClimbStep, u32, const ClimbEffects&) =
-        [](const PartyLadder& self, ClimbMode mode, ClimbStep step, u32 phase, const ClimbEffects& fx) {
-            switch (step) {
-            case ClimbStep::Grab:
-                self.grab(self.rules, fx);
-                fx.set_step(ClimbStep::Ladder);
-                break;
-            case ClimbStep::Mount:
-                if (phase <= static_cast<u32>(MountPhase::Lower)) self.mount(self, static_cast<MountPhase>(phase), fx);
-                break;
-            case ClimbStep::Ladder:
-                self.climb_ladder(self, mode, fx);
-                break;
-            case ClimbStep::Dismount:
-                if (phase <= static_cast<u32>(DismountPhase::Exit))
-                    self.dismount(self, static_cast<DismountPhase>(phase), fx);
-                break;
-            }
-        };
+    void (*mount)(const PartyLadder&, MountPhase, const ClimbEffects&) = &DefaultMount;
+    void (*dismount)(const PartyLadder&, DismountPhase, const ClimbEffects&) = &DefaultDismount;
+    void (*climb_ladder)(const PartyLadder&, ClimbMode, const ClimbEffects&) = &DefaultClimbLadder;
+    void (*climb)(const PartyLadder&, ClimbMode, ClimbStep, u32, const ClimbEffects&) = &DefaultClimb;
 
     [[nodiscard]] bool MountValid() const noexcept {
         return grab && mount_approach_begin && mount_approach && mount_turn && mount_turn_wait && mount_lower;

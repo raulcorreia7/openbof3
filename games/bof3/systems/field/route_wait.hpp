@@ -32,32 +32,17 @@ struct RouteWait {
         bool moving{}, reset{};
     };
 
-    Timer (*advance)(u32) noexcept = [](u32 ticks) noexcept { return Timer{ticks ? ticks - 1 : 0, !ticks}; };
+    static Timer DefaultAdvance(u32 ticks) noexcept;
+    static Facing DefaultAlternative(Facing, std::span<const u8> preferred, usize attempt) noexcept;
+    static Facing DefaultRotate(Facing facing) noexcept;
+    static Step DefaultRespond(Contact contact) noexcept;
+    static Update DefaultSynchronize(Activity activity) noexcept;
 
-    Facing (*alternative)(Facing, std::span<const u8>, usize) noexcept = [](Facing, std::span<const u8> preferred,
-                                                                            usize attempt) noexcept {
-        if (attempt >= preferred.size() || preferred[attempt] >= static_cast<u32>(Facing::None)) return Facing::None;
-        return static_cast<Facing>(preferred[attempt]);
-    };
-
-    Facing (*rotate)(Facing) noexcept = [](Facing facing) noexcept {
-        constexpr auto kCount = static_cast<u32>(Facing::None);
-        constexpr u32 kQuarterTurnDivisor = 4u;
-        if (facing >= Facing::None) return Facing::None;
-        return static_cast<Facing>((static_cast<u32>(facing) + kCount / kQuarterTurnDivisor) % kCount);
-    };
-
-    Step (*respond)(Contact) noexcept = [](Contact contact) noexcept {
-        if (!contact.clear || !contact.walking) return Step::Blocked;
-        if (!contact.waiting) return Step::Move;
-        return contact.scripted ? Step::Restore : Step::Resume;
-    };
-
-    Update (*synchronize)(Activity) noexcept = [](Activity activity) noexcept {
-        if (activity.slope) return Update{activity.walking && activity.moving ? Motion::Slope : Motion::Keep};
-        if (activity.locked) return Update{Motion::Stop};
-        return Update{Motion::Update, activity.unset || !activity.matches, activity.unset};
-    };
+    Timer (*advance)(u32) noexcept = &DefaultAdvance;
+    Facing (*alternative)(Facing, std::span<const u8>, usize) noexcept = &DefaultAlternative;
+    Facing (*rotate)(Facing) noexcept = &DefaultRotate;
+    Step (*respond)(Contact) noexcept = &DefaultRespond;
+    Update (*synchronize)(Activity) noexcept = &DefaultSynchronize;
 
     [[nodiscard]] bool Valid() const noexcept { return advance && alternative && rotate && respond && synchronize; }
 };

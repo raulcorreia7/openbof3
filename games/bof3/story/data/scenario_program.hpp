@@ -6,6 +6,8 @@
 #include <bof3/systems/core/psx_prim_emitter.hpp>
 
 #include <array>
+#include <utility>
+#include <vector>
 
 namespace bof3::story {
 
@@ -65,18 +67,28 @@ struct ScenarioHost {
     ScenarioState state{};
     PsxPrimEmitter* prim_emitter = nullptr;
     std::vector<ScenarioAction> actions{};
-    ankerl::unordered_dense::map<u32, bool> flags{};
+    std::vector<std::pair<u32, bool>> flags{};
 
     void Emit(ScenarioAction action) { actions.push_back(action); }
 
     void SetFlag(u32 flag_id, bool value = true) {
-        flags[flag_id] = value;
+        bool updated = false;
+        for (auto& [k, v] : flags) {
+            if (k == flag_id) {
+                v = value;
+                updated = true;
+                break;
+            }
+        }
+        if (!updated) flags.emplace_back(flag_id, value);
         Emit(ScenarioAction{.kind = ScenarioAction::Kind::SetFlag, .param_a = flag_id, .param_b = value ? 1u : 0u});
     }
 
     [[nodiscard]] bool TestFlag(u32 flag_id) const noexcept {
-        const auto it = flags.find(flag_id);
-        return it != flags.end() && it->second;
+        for (const auto& [k, v] : flags) {
+            if (k == flag_id) return v;
+        }
+        return false;
     }
 };
 

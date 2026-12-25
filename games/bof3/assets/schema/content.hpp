@@ -122,9 +122,7 @@ struct Placement {
     [[nodiscard]] bool Active(const FieldStory& story, const FieldMap& data) const;
 };
 
-inline Str ScoreName(const Str& package, u32 slot) {
-    return "Music  " + package + " / " + std::to_string(slot);
-}
+Str ScoreName(const Str& package, u32 slot);
 
 struct MusicZone {
     Vec2 start, end;
@@ -133,11 +131,7 @@ struct MusicZone {
     std::vector<std::pair<u16, u32>> variations;
     u32 encounter_rate = 0;
 
-    [[nodiscard]] u32 Track(const FieldStory& story, u32 chapter) const {
-        for (const auto& [flag, id] : variations)
-            if (story.Test(flag, chapter, room)) return id;
-        return music;
-    }
+    [[nodiscard]] u32 Track(const FieldStory& story, u32 chapter) const;
 };
 
 // Field terrain, actors, 3D models, and encounters share the same area coordinates.
@@ -176,22 +170,8 @@ struct FieldMap {
     std::vector<RenderImage> model_textures;
 
     // Retail room bounds are inclusive tile indices. The adapter converts to half-open world coordinates.
-    [[nodiscard]] const MusicZone* Zone(Vec2 position) const {
-        for (const auto& region : music_zones) {
-            if (position.x >= region.start.x && position.y >= region.start.y && position.x < region.end.x &&
-                position.y < region.end.y)
-                return &region;
-        }
-        return nullptr;
-    }
+    [[nodiscard]] const MusicZone* Zone(Vec2 position) const;
 };
-
-inline bool Placement::Active(const FieldStory& story, const FieldMap& data) const {
-    if (story.room) return guard.Matches(story, data.initial_chapter, *story.room);
-    for (u32 room = 0; room <= data.last_room; ++room)
-        if (guard.Matches(story, data.initial_chapter, room)) return true;
-    return false;
-}
 
 struct AreaEntry {
     Str area_id;
@@ -228,39 +208,14 @@ struct GameContent {
     [[nodiscard]] sim::PrototypeDb& Catalog();
     [[nodiscard]] const sim::PrototypeDb* CatalogPtr() const noexcept { return catalog_ptr.get(); }
 
-    [[nodiscard]] bool LoadArea(u32 index, FieldMap& out, Str* error = nullptr) const {
-        if (index < areas.size() && !areas[index].area_id.empty()) {
-            out = areas[index];
-            return true;
-        }
-        if (load_area_fn != nullptr && area_source_ctx != nullptr) {
-            return load_area_fn(area_source_ctx, index, &out, error);
-        }
-        if (error != nullptr) *error = "area loader unavailable";
-        return false;
-    }
-
-    [[nodiscard]] Opt<u32> FindAreaIndex(StrView area_id) const noexcept {
-        for (const auto& entry : area_manifest) {
-            if (entry.area_id == area_id) return entry.index;
-        }
-        for (usize i = 0; i < areas.size(); ++i) {
-            if (areas[i].area_id == area_id) return static_cast<u32>(i);
-        }
-        return {};
-    }
-
+    [[nodiscard]] bool LoadArea(u32 index, FieldMap& out, Str* error = nullptr) const;
+    [[nodiscard]] Opt<u32> FindAreaIndex(StrView area_id) const noexcept;
     [[nodiscard]] usize AreaCount() const noexcept {
         return area_manifest.empty() ? areas.size() : area_manifest.size();
     }
 };
 
-inline const GameContent& GetGameContent(const sim::HostBridge& host) {
-    if (host.content.schema == GameContent::kSchema && host.content.data)
-        return *static_cast<const GameContent*>(host.content.data.get());
-    static const GameContent empty{};
-    return empty;
-}
+const GameContent& GetGameContent(const sim::HostBridge& host);
 
 using Content = GameContent;
 
